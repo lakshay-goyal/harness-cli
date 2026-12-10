@@ -10,7 +10,7 @@ import (
 	"harness_cli/internal/apperrors/deployerrors"
 	"harness_cli/internal/apperrors/sharederrors"
 	"harness_cli/internal/models"
-	"harness_cli/internal/repositories"
+	"harness_cli/internal/repositories/deployrepositories"
 	"harness_cli/internal/storage"
 	"harness_cli/internal/testutil"
 )
@@ -28,7 +28,7 @@ func deployApprovalTestStore(t *testing.T) *deployCountingFileStore {
 	t.Helper()
 
 	fileStore := &deployCountingFileStore{MemoryFileStore: storage.NewMemoryFileStore()}
-	repository := repositories.NewApprovalRepository(fileStore)
+	repository := deployrepositories.NewApprovalRepository(fileStore)
 	runA := &models.ApprovalFile{SchemaVersion: 1, RunID: deployApprovalRunA, Entries: []models.ApprovalEntry{
 		{NodeID: "approve", Status: models.ApprovalStatusPending, Channel: "cli", Summary: "would post to x: hello",
 			Payload: json.RawMessage(`{"text":"key ` + deployTestSecretValue + `"}`), RequestedAt: "2026-11-28T08:00:05.000Z", TimeoutAt: deployTestFutureTimeout},
@@ -52,7 +52,7 @@ func deployApprovalTestStore(t *testing.T) *deployCountingFileStore {
 
 // deployNewApprovalService builds the real approval service on the store with the fixed clock.
 func deployNewApprovalService(fileStore storage.FileStore) ApprovalService {
-	return NewApprovalService(repositories.NewApprovalRepository(fileStore), deployFakeSecretScanner{}, testutil.DiscardLogger(), testutil.FixedClock())
+	return NewApprovalService(deployrepositories.NewApprovalRepository(fileStore), deployFakeSecretScanner{}, testutil.DiscardLogger(), testutil.FixedClock())
 }
 
 // T37 (R27, D14): pending entries of every file come oldest requested_at first, decided ones are hidden, expired is
@@ -103,7 +103,7 @@ func TestDecideApprovalChangesOnlyPendingEntries(t *testing.T) {
 		if entry.Status != models.ApprovalStatusApproved || entry.DecidedAt != "2026-11-28T09:00:00.000Z" || entry.DecidedBy != "cli" {
 			t.Errorf("expected an approval stamped now by cli, got %+v", entry)
 		}
-		saved, err := repositories.NewApprovalRepository(fileStore).FindApprovalFile(deployApprovalRunA)
+		saved, err := deployrepositories.NewApprovalRepository(fileStore).FindApprovalFile(deployApprovalRunA)
 		if err != nil || saved.Entries[0].Status != models.ApprovalStatusApproved || saved.Entries[1].DecidedAt != "2026-11-28T08:30:00.000Z" {
 			t.Errorf("expected only the pending entry changed in the file, got %+v (%v)", saved, err)
 		}
@@ -201,7 +201,7 @@ func TestDecideApprovalChangesOnlyPendingEntries(t *testing.T) {
 		t.Run(noNodeCase.name, func(t *testing.T) {
 			fileStore := &deployCountingFileStore{MemoryFileStore: storage.NewMemoryFileStore()}
 			approvalFile := &models.ApprovalFile{SchemaVersion: 1, RunID: deployApprovalRunA, Entries: noNodeCase.entries}
-			if err := repositories.NewApprovalRepository(fileStore).SaveApprovalFile(approvalFile); err != nil {
+			if err := deployrepositories.NewApprovalRepository(fileStore).SaveApprovalFile(approvalFile); err != nil {
 				t.Fatalf("could not save the approval file: %v", err)
 			}
 			before, _ := fileStore.MemoryFileStore.ReadFile("approvals/" + deployApprovalRunA + ".json")

@@ -16,7 +16,9 @@ import (
 	"harness_cli/internal/apperrors/simulateerrors"
 	"harness_cli/internal/apperrors/verifyerrors"
 	"harness_cli/internal/models"
-	"harness_cli/internal/repositories"
+	"harness_cli/internal/repositories/intakerepositories"
+	"harness_cli/internal/repositories/sharedrepositories"
+	"harness_cli/internal/repositories/verifyrepositories"
 	"harness_cli/internal/requests"
 	"harness_cli/internal/services/shared"
 	"harness_cli/internal/services/simulate"
@@ -113,7 +115,7 @@ func TestRunVerificationReturnsInputErrorsBeforeAnyLayer(t *testing.T) {
 			checkError: func(t *testing.T, err error) {
 				t.Helper()
 
-				var decodeError *repositories.IntentDecodeError
+				var decodeError *intakerepositories.IntentDecodeError
 				if !errors.As(err, &decodeError) {
 					t.Errorf("expected the IntentDecodeError unchanged, got %v", err)
 				}
@@ -1139,7 +1141,7 @@ func TestRunVerificationSavesReportThenHTML(t *testing.T) {
 		if outcome.ReportPath != verifyLadderTestReportPath || outcome.HTMLReportPath != verifyLadderTestHTMLPath {
 			t.Errorf("unexpected paths %q %q", outcome.ReportPath, outcome.HTMLReportPath)
 		}
-		savedReport, err := repositories.NewReportRepository(fixture.forgeStore).FindReport(verifyLadderTestReportPath)
+		savedReport, err := verifyrepositories.NewReportRepository(fixture.forgeStore).FindReport(verifyLadderTestReportPath)
 		if err != nil {
 			t.Fatalf("expected a saved report, got %v", err)
 		}
@@ -1665,7 +1667,7 @@ func TestRunVerificationRecordsMissingAgentEvalRunsBeforeScoring(t *testing.T) {
 		fixture.saveEvalCases(t, "evals/triage/cases.jsonl", "c1")
 		fixture.saveEvalCases(t, "evals/reply/cases.jsonl", "r1")
 		fixture.appendEvent(t, AgentEvalRunID(fixture.specHash(t), "reply", "r1"))
-		fixture.countingEventRepository = &verifyLadderCountingEventRepository{EventRepository: repositories.NewEventRepository(fixture.forgeStore)}
+		fixture.countingEventRepository = &verifyLadderCountingEventRepository{EventRepository: sharedrepositories.NewEventRepository(fixture.forgeStore)}
 
 		_, err := fixture.run(t, requests.VerifyRequest{})
 
@@ -1864,7 +1866,7 @@ func verifyLadderSaveEarlierReport(t *testing.T, fixture *verifyLadderServiceFix
 	report := testutil.NewTestVerifyReport()
 	report.CreatedAt = createdAt
 	report.Layers[models.LayerL1] = models.LayerResult{Status: models.CheckStatusPass, Nodes: nodes}
-	if _, err := repositories.NewReportRepository(fixture.forgeStore).SaveReport(report); err != nil {
+	if _, err := verifyrepositories.NewReportRepository(fixture.forgeStore).SaveReport(report); err != nil {
 		t.Fatalf("could not save the earlier report: %v", err)
 	}
 }

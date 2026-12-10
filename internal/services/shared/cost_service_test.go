@@ -11,7 +11,7 @@ import (
 	"harness_cli/internal/adapters"
 	"harness_cli/internal/apperrors/sharederrors"
 	"harness_cli/internal/models"
-	"harness_cli/internal/repositories"
+	"harness_cli/internal/repositories/designrepositories"
 	"harness_cli/internal/services/lintrules"
 	"harness_cli/internal/testutil"
 )
@@ -234,7 +234,7 @@ func costTestLoadXPostingSpec(t *testing.T) *models.WorkflowSpec {
 	t.Helper()
 
 	fileStore := testutil.NewMemoryStoreWithSpec(t, "x_posting_valid.yaml", models.DefaultSpecPath)
-	spec, err := repositories.NewSpecRepository(fileStore).FindSpec(models.DefaultSpecPath)
+	spec, err := designrepositories.NewSpecRepository(fileStore).FindSpec(models.DefaultSpecPath)
 	if err != nil {
 		t.Fatalf("could not load the x-posting spec: %v", err)
 	}

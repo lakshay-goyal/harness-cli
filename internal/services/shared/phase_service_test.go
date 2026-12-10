@@ -12,7 +12,7 @@ import (
 
 	"harness_cli/internal/apperrors/sharederrors"
 	"harness_cli/internal/models"
-	"harness_cli/internal/repositories"
+	"harness_cli/internal/repositories/sharedrepositories"
 	"harness_cli/internal/requests"
 	"harness_cli/internal/storage"
 	"harness_cli/internal/testutil"
@@ -30,8 +30,8 @@ const (
 
 // newTestPhaseService builds a real phase service on top of any FileStore.
 func newTestPhaseService(fileStore storage.FileStore, currentTime func() time.Time) PhaseService {
-	projectRepository := repositories.NewProjectRepository(fileStore)
-	auditRepository := repositories.NewAuditRepository(fileStore)
+	projectRepository := sharedrepositories.NewProjectRepository(fileStore)
+	auditRepository := sharedrepositories.NewAuditRepository(fileStore)
 	return NewPhaseService(projectRepository, auditRepository, testutil.DiscardLogger(), currentTime)
 }
 
@@ -199,7 +199,7 @@ func requireGateNotApproved(t *testing.T, err error, latestDecision string) {
 func loadStoredState(t *testing.T, fileStore storage.FileStore) *models.ProjectState {
 	t.Helper()
 
-	state, err := repositories.NewProjectRepository(fileStore).FindProjectState()
+	state, err := sharedrepositories.NewProjectRepository(fileStore).FindProjectState()
 	requireNoError(t, err, "loading the stored state")
 	return state
 }
@@ -229,7 +229,7 @@ func requireStoredBytesUnchanged(t *testing.T, fileStore storage.FileStore, file
 func listStoredAudit(t *testing.T, fileStore storage.FileStore) []models.AuditEntry {
 	t.Helper()
 
-	entries, err := repositories.NewAuditRepository(fileStore).FindAuditEntries()
+	entries, err := sharedrepositories.NewAuditRepository(fileStore).FindAuditEntries()
 	requireNoError(t, err, "reading the audit log")
 	return entries
 }
@@ -265,7 +265,7 @@ func newVersionTwoState(lastPassed models.ProjectPhase) *models.ProjectState {
 func saveState(t *testing.T, fileStore storage.FileStore, state *models.ProjectState) {
 	t.Helper()
 
-	requireNoError(t, repositories.NewProjectRepository(fileStore).SaveProjectState(state), "saving the test state")
+	requireNoError(t, sharedrepositories.NewProjectRepository(fileStore).SaveProjectState(state), "saving the test state")
 }
 
 // writeRawFile stores raw bytes under a file name.

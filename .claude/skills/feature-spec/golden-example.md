@@ -38,7 +38,7 @@ type InitProjectRequest struct { Name string; Goal string }
 |---|---|---|---|---|---|
 | 1 | internal/models/project_state.go | new | model | ProjectState + phases | — |
 | 2 | internal/apperrors/sharederrors/project_errors.go | new | errors | AlreadyInitialized, NotFound, Saving, Loading | validation_errors.go |
-| 3 | internal/repositories/project_repository.go | new | repository | save/find/exists on FileStore | — |
+| 3 | internal/repositories/sharedrepositories/project_repository.go | new | repository | save/find/exists on FileStore | — |
 | 4 | internal/requests/init_project_request.go | new | request | Validate() | — |
 | 5 | internal/services/shared/project_service.go (+ guards) | new | service | InitProject | — |
 | 6 | internal/cli/init_command.go | new | cli | the command | version_command.go |

@@ -16,7 +16,7 @@ import (
 	"harness_cli/internal/apperrors/researcherrors"
 	"harness_cli/internal/apperrors/sharederrors"
 	"harness_cli/internal/models"
-	"harness_cli/internal/repositories"
+	"harness_cli/internal/repositories/researchrepositories"
 	"harness_cli/internal/storage"
 	"harness_cli/internal/testutil"
 )
@@ -492,20 +492,20 @@ func (fixture *researchFacetTestFixture) service() ResearchFacetService {
 		ProfileService:          fixture.profiles,
 		CoreAdapter:             fixture.core,
 		EventSink:               fixture.sink,
-		ResearchRepository:      repositories.NewResearchRepository(fixture.fileStore),
-		FacetProgressRepository: repositories.NewFacetProgressRepository(fixture.fileStore),
+		ResearchRepository:      researchrepositories.NewResearchRepository(fixture.fileStore),
+		FacetProgressRepository: researchrepositories.NewFacetProgressRepository(fixture.fileStore),
 	}
 	return NewResearchFacetService(dependencies, fixture.settings, fixture.logger, fixture.clock)
 }
 
 // repositoryForSeeding is a real S06 repository on the unwrapped memory store, for arranging claims.
-func (fixture *researchFacetTestFixture) repositoryForSeeding() repositories.ResearchRepository {
-	return repositories.NewResearchRepository(fixture.memoryStore)
+func (fixture *researchFacetTestFixture) repositoryForSeeding() researchrepositories.ResearchRepository {
+	return researchrepositories.NewResearchRepository(fixture.memoryStore)
 }
 
 // progressRepositoryForChecks is a real facet progress repository on the unwrapped memory store, for assertions.
-func (fixture *researchFacetTestFixture) progressRepositoryForChecks() repositories.FacetProgressRepository {
-	return repositories.NewFacetProgressRepository(fixture.memoryStore)
+func (fixture *researchFacetTestFixture) progressRepositoryForChecks() researchrepositories.FacetProgressRepository {
+	return researchrepositories.NewFacetProgressRepository(fixture.memoryStore)
 }
 
 // runFacets builds the service and runs every facet with a live background context.
@@ -657,7 +657,7 @@ func researchFacetSetRecord(progress *models.FacetProgress, record models.FacetR
 // researchFacetSeedProgress saves a progress through the real repository.
 func researchFacetSeedProgress(t *testing.T, store storage.FileStore, progress *models.FacetProgress) {
 	t.Helper()
-	if err := repositories.NewFacetProgressRepository(store).SaveFacetProgress(progress); err != nil {
+	if err := researchrepositories.NewFacetProgressRepository(store).SaveFacetProgress(progress); err != nil {
 		t.Fatalf("seed facets.json failed: %v", err)
 	}
 }
@@ -696,7 +696,7 @@ func researchFacetSeedOutput(t *testing.T, store storage.FileStore, facet string
 		RunID:         runID,
 		Claims:        researchFacetStagedClaims(facet, claimCount),
 	}
-	if err := repositories.NewFacetProgressRepository(store).SaveFacetOutput(output); err != nil {
+	if err := researchrepositories.NewFacetProgressRepository(store).SaveFacetOutput(output); err != nil {
 		t.Fatalf("seed staged output of %s failed: %v", facet, err)
 	}
 }
@@ -729,7 +729,7 @@ func researchFacetReadText(t *testing.T, store storage.FileStore, relativePath s
 // researchFacetClaimsInFile reads claims.jsonl through the real S06 repository.
 func researchFacetClaimsInFile(t *testing.T, store storage.FileStore) []models.Claim {
 	t.Helper()
-	claims, err := repositories.NewResearchRepository(store).FindClaims()
+	claims, err := researchrepositories.NewResearchRepository(store).FindClaims()
 	if err != nil {
 		t.Fatalf("find claims failed: %v", err)
 	}

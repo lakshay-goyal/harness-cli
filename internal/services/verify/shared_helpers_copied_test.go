@@ -9,7 +9,7 @@ import (
 	"harness_cli/internal/apperrors/sharederrors"
 	"harness_cli/internal/assets"
 	"harness_cli/internal/models"
-	"harness_cli/internal/repositories"
+	"harness_cli/internal/repositories/sharedrepositories"
 	"harness_cli/internal/services/shared"
 	"harness_cli/internal/storage"
 	"harness_cli/internal/testutil"
@@ -75,7 +75,7 @@ func requireInvalidInputField(t *testing.T, err error, field string) *sharederro
 
 // newTestProfileService builds a real profile service on the real embedded assets and a forge store.
 func newTestProfileService(forgeFileStore storage.FileStore) shared.ProfileService {
-	profileRepository := repositories.NewProfileRepository(forgeFileStore, assets.ProfileFiles)
+	profileRepository := sharedrepositories.NewProfileRepository(forgeFileStore, assets.ProfileFiles)
 	return shared.NewProfileService(profileRepository, testutil.DiscardLogger())
 }
 

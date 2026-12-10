@@ -16,7 +16,7 @@ import (
 	"harness_cli/internal/apperrors/sharederrors"
 	"harness_cli/internal/assets"
 	"harness_cli/internal/models"
-	"harness_cli/internal/repositories"
+	"harness_cli/internal/repositories/verifyrepositories"
 	"harness_cli/internal/services/shared"
 	"harness_cli/internal/storage"
 	"harness_cli/internal/testutil"
@@ -58,8 +58,8 @@ func newReportRenderFixture() *reportRenderFixture {
 // newReportRenderRealFixture builds the service on real report repositories over memory stores.
 func newReportRenderRealFixture() *reportRenderFixture {
 	fixture := newReportRenderFixture()
-	forgeRepository := repositories.NewReportRepository(fixture.forgeStore)
-	projectRepository := repositories.NewReportRepository(fixture.projectStore)
+	forgeRepository := verifyrepositories.NewReportRepository(fixture.forgeStore)
+	projectRepository := verifyrepositories.NewReportRepository(fixture.projectStore)
 	logger := slog.New(slog.NewTextHandler(fixture.logOutput, nil))
 	fixture.service = NewReportRenderService(forgeRepository, projectRepository, fixture.forgeStore, fixture.projectStore, nil, logger)
 	return fixture
@@ -809,7 +809,7 @@ func TestRenderReportFileWithNullJSONReturnsAnError(t *testing.T) {
 func TestRenderReportFileNeverFallsBackToAnOlderReport(t *testing.T) {
 	fixture := newReportRenderRealFixture()
 	older := testutil.NewTestVerifyReport()
-	olderPath, err := repositories.NewReportRepository(fixture.forgeStore).SaveReport(older)
+	olderPath, err := verifyrepositories.NewReportRepository(fixture.forgeStore).SaveReport(older)
 	if err != nil {
 		t.Fatalf("setup: %v", err)
 	}

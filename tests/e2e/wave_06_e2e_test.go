@@ -13,7 +13,7 @@ import (
 	"time"
 
 	"harness_cli/internal/models"
-	"harness_cli/internal/repositories"
+	"harness_cli/internal/repositories/sharedrepositories"
 	"harness_cli/internal/services/shared"
 	"harness_cli/internal/storage"
 	"harness_cli/internal/testutil"
@@ -260,8 +260,8 @@ func waveSixSeedVerifyPassed(t *testing.T, workingDirectory string) {
 	t.Helper()
 
 	forgeFileStore := storage.NewLocalFileStore(filepath.Join(workingDirectory, ".forge"))
-	phaseService := shared.NewPhaseService(repositories.NewProjectRepository(forgeFileStore),
-		repositories.NewAuditRepository(forgeFileStore), testutil.DiscardLogger(), time.Now)
+	phaseService := shared.NewPhaseService(sharedrepositories.NewProjectRepository(forgeFileStore),
+		sharedrepositories.NewAuditRepository(forgeFileStore), testutil.DiscardLogger(), time.Now)
 	if err := phaseService.StartPhase(models.PhaseVerify); err != nil {
 		t.Fatalf("could not start verify: %v", err)
 	}

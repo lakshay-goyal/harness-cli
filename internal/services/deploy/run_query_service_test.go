@@ -9,7 +9,7 @@ import (
 	"harness_cli/internal/apperrors/deployerrors"
 	"harness_cli/internal/apperrors/sharederrors"
 	"harness_cli/internal/models"
-	"harness_cli/internal/repositories"
+	"harness_cli/internal/repositories/deployrepositories"
 	"harness_cli/internal/storage"
 	"harness_cli/internal/testutil"
 )
@@ -27,7 +27,7 @@ func deployQueryStore(t *testing.T) *storage.MemoryFileStore {
 	t.Helper()
 
 	fileStore := storage.NewMemoryFileStore()
-	runRepository := repositories.NewRunRepository(fileStore)
+	runRepository := deployrepositories.NewRunRepository(fileStore)
 	lines := []struct {
 		runID     string
 		status    string
@@ -63,7 +63,7 @@ func deployQueryStore(t *testing.T) *storage.MemoryFileStore {
 
 // deployNewRunQueryService builds the real run query service on the store.
 func deployNewRunQueryService(fileStore storage.FileStore) RunQueryService {
-	return NewRunQueryService(repositories.NewRunRepository(fileStore), deployFakeSecretScanner{}, testutil.DiscardLogger())
+	return NewRunQueryService(deployrepositories.NewRunRepository(fileStore), deployFakeSecretScanner{}, testutil.DiscardLogger())
 }
 
 // T41 (R32, R33, R29, D14; E42; finder E43): runs lists the latest line of each run, newest started_at first, at most

@@ -17,7 +17,9 @@ import (
 	"harness_cli/internal/apperrors/simulateerrors"
 	"harness_cli/internal/apperrors/verifyerrors"
 	"harness_cli/internal/models"
-	"harness_cli/internal/repositories"
+	"harness_cli/internal/repositories/designrepositories"
+	"harness_cli/internal/repositories/simulaterepositories"
+	"harness_cli/internal/repositories/verifyrepositories"
 	"harness_cli/internal/services/design"
 	"harness_cli/internal/services/shared"
 	"harness_cli/internal/storage"
@@ -137,7 +139,7 @@ func (store *labelEvalRecordingStore) DeleteFile(relativePath string) error {
 
 // labelEvalCountingNodeInputReader counts FindNodeInputs calls and passes them to the real reader.
 type labelEvalCountingNodeInputReader struct {
-	inner repositories.SimulationNodeInputReader
+	inner simulaterepositories.SimulationNodeInputReader
 	calls []string
 }
 
@@ -164,7 +166,7 @@ func newLabelEvalTestRig(t *testing.T, specText string) *labelEvalTestRig {
 	rig := &labelEvalTestRig{
 		projectStore:    projectStore,
 		forgeStore:      forgeStore,
-		nodeInputReader: &labelEvalCountingNodeInputReader{inner: repositories.NewSimulationNodeInputReader(forgeStore)},
+		nodeInputReader: &labelEvalCountingNodeInputReader{inner: simulaterepositories.NewSimulationNodeInputReader(forgeStore)},
 		logs:            &bytes.Buffer{},
 	}
 	if specText != "" {
@@ -185,9 +187,9 @@ func newLabelEvalXPostingRig(t *testing.T) *labelEvalTestRig {
 // service builds the real LabelEvalCaseService on the rig's stores, with a real S05 spec service.
 func (rig *labelEvalTestRig) service() LabelEvalCaseService {
 	logger := slog.New(slog.NewTextHandler(rig.logs, nil))
-	specService := design.NewSpecService(repositories.NewSpecRepository(rig.forgeStore), logger)
-	acceptanceRepository := repositories.NewAcceptanceRepository(rig.forgeStore)
-	evalRepository := repositories.NewEvalRepository(rig.projectStore, rig.forgeStore)
+	specService := design.NewSpecService(designrepositories.NewSpecRepository(rig.forgeStore), logger)
+	acceptanceRepository := verifyrepositories.NewAcceptanceRepository(rig.forgeStore)
+	evalRepository := verifyrepositories.NewEvalRepository(rig.projectStore, rig.forgeStore)
 	return NewLabelEvalCaseService(specService, acceptanceRepository, rig.nodeInputReader, evalRepository, shared.NewSecretScanner(), logger)
 }
 
@@ -195,7 +197,7 @@ func (rig *labelEvalTestRig) service() LabelEvalCaseService {
 func (rig *labelEvalTestRig) writeLabels(t *testing.T, labels ...models.AcceptanceLabel) {
 	t.Helper()
 
-	if err := repositories.NewAcceptanceRepository(rig.forgeStore.MemoryFileStore).AppendAcceptanceLabels(labels); err != nil {
+	if err := verifyrepositories.NewAcceptanceRepository(rig.forgeStore.MemoryFileStore).AppendAcceptanceLabels(labels); err != nil {
 		t.Fatalf("could not write the labels: %v", err)
 	}
 }
@@ -220,7 +222,7 @@ func (rig *labelEvalTestRig) writeDraftInput(t *testing.T, simulationRunID strin
 func (rig *labelEvalTestRig) writeVisibleCases(t *testing.T, path string, cases ...models.EvalCase) {
 	t.Helper()
 
-	evalRepository := repositories.NewEvalRepository(rig.projectStore.MemoryFileStore, rig.forgeStore.MemoryFileStore)
+	evalRepository := verifyrepositories.NewEvalRepository(rig.projectStore.MemoryFileStore, rig.forgeStore.MemoryFileStore)
 	if err := evalRepository.SaveEvalCases(path, cases); err != nil {
 		t.Fatalf("could not write %s: %v", path, err)
 	}
@@ -230,7 +232,7 @@ func (rig *labelEvalTestRig) writeVisibleCases(t *testing.T, path string, cases 
 func (rig *labelEvalTestRig) writeHeldOutCases(t *testing.T, cases ...models.EvalCase) {
 	t.Helper()
 
-	evalRepository := repositories.NewEvalRepository(rig.projectStore.MemoryFileStore, rig.forgeStore.MemoryFileStore)
+	evalRepository := verifyrepositories.NewEvalRepository(rig.projectStore.MemoryFileStore, rig.forgeStore.MemoryFileStore)
 	if err := evalRepository.SaveHeldOutCases("draft", cases); err != nil {
 		t.Fatalf("could not write the held-out cases: %v", err)
 	}
@@ -240,7 +242,7 @@ func (rig *labelEvalTestRig) writeHeldOutCases(t *testing.T, cases ...models.Eva
 func (rig *labelEvalTestRig) visibleCases(t *testing.T, path string) []models.EvalCase {
 	t.Helper()
 
-	cases, err := repositories.NewEvalRepository(rig.projectStore.MemoryFileStore, rig.forgeStore.MemoryFileStore).FindEvalCases(path)
+	cases, err := verifyrepositories.NewEvalRepository(rig.projectStore.MemoryFileStore, rig.forgeStore.MemoryFileStore).FindEvalCases(path)
 	if err != nil {
 		t.Fatalf("could not read %s: %v", path, err)
 	}
@@ -251,7 +253,7 @@ func (rig *labelEvalTestRig) visibleCases(t *testing.T, path string) []models.Ev
 func (rig *labelEvalTestRig) heldOutCases(t *testing.T) []models.EvalCase {
 	t.Helper()
 
-	cases, err := repositories.NewEvalRepository(rig.projectStore.MemoryFileStore, rig.forgeStore.MemoryFileStore).FindHeldOutCases("draft")
+	cases, err := verifyrepositories.NewEvalRepository(rig.projectStore.MemoryFileStore, rig.forgeStore.MemoryFileStore).FindHeldOutCases("draft")
 	if err != nil {
 		t.Fatalf("could not read the held-out cases: %v", err)
 	}

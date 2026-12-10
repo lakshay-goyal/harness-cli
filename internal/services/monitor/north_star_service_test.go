@@ -15,7 +15,9 @@ import (
 	"harness_cli/internal/apperrors/monitorerrors"
 	"harness_cli/internal/apperrors/sharederrors"
 	"harness_cli/internal/models"
-	"harness_cli/internal/repositories"
+	"harness_cli/internal/repositories/deployrepositories"
+	"harness_cli/internal/repositories/sharedrepositories"
+	"harness_cli/internal/repositories/verifyrepositories"
 	"harness_cli/internal/requests"
 	"harness_cli/internal/storage"
 	"harness_cli/internal/testutil"
@@ -92,7 +94,7 @@ func (fixture *northStarFixture) setState(t *testing.T, name string, gates []mod
 		CreatedAt:     testutil.FixedTime.Add(-40 * 24 * time.Hour),
 		UpdatedAt:     testutil.FixedTime.Add(-30 * 24 * time.Hour),
 	}
-	if err := repositories.NewProjectRepository(fixture.store).SaveProjectState(state); err != nil {
+	if err := sharedrepositories.NewProjectRepository(fixture.store).SaveProjectState(state); err != nil {
 		t.Fatalf("could not save the state: %v", err)
 	}
 }
@@ -117,7 +119,7 @@ func (fixture *northStarFixture) setReport(t *testing.T, verdict string, specHas
 		Layers:        map[string]models.LayerResult{},
 		CreatedAt:     testutil.FixedTime.Add(-25 * 24 * time.Hour),
 	}
-	if _, err := repositories.NewReportRepository(fixture.store).SaveReport(report); err != nil {
+	if _, err := verifyrepositories.NewReportRepository(fixture.store).SaveReport(report); err != nil {
 		t.Fatalf("could not save the report: %v", err)
 	}
 }
@@ -133,7 +135,7 @@ func (fixture *northStarFixture) setDeployment(t *testing.T, status string, spec
 		SpecHash:      specHash,
 		DeployedAt:    deployedAt,
 	}
-	if err := repositories.NewDeploymentRepository(fixture.store).SaveDeployment(deployment); err != nil {
+	if err := deployrepositories.NewDeploymentRepository(fixture.store).SaveDeployment(deployment); err != nil {
 		t.Fatalf("could not save the deployment: %v", err)
 	}
 }
@@ -144,7 +146,7 @@ func (fixture *northStarFixture) setRuns(t *testing.T, entries []models.RunIndex
 	if err := fixture.store.DeleteFile("deploy/runs.jsonl"); err != nil {
 		t.Fatalf("could not delete the run index: %v", err)
 	}
-	runRepository := repositories.NewRunRepository(fixture.store)
+	runRepository := deployrepositories.NewRunRepository(fixture.store)
 	for _, entry := range entries {
 		if err := runRepository.AppendRunIndexEntry(entry); err != nil {
 			t.Fatalf("could not append a run: %v", err)
@@ -158,7 +160,7 @@ func (fixture *northStarFixture) setLabels(t *testing.T, labels []models.Accepta
 	if err := fixture.store.DeleteFile(models.AcceptanceLabelsFile); err != nil {
 		t.Fatalf("could not delete the labels: %v", err)
 	}
-	if err := repositories.NewAcceptanceRepository(fixture.store).AppendAcceptanceLabels(labels); err != nil {
+	if err := verifyrepositories.NewAcceptanceRepository(fixture.store).AppendAcceptanceLabels(labels); err != nil {
 		t.Fatalf("could not append the labels: %v", err)
 	}
 }
@@ -182,11 +184,11 @@ func (fixture *northStarFixture) removeFile(t *testing.T, relativePath string) {
 // project builds the repositories of the fixture on the store a test can see.
 func (fixture *northStarFixture) project() NorthStarProject {
 	return NorthStarProject{
-		ProjectRepository:    repositories.NewProjectRepository(fixture.visibleStore),
-		ReportRepository:     repositories.NewReportRepository(fixture.visibleStore),
-		DeploymentRepository: repositories.NewDeploymentRepository(fixture.visibleStore),
-		RunRepository:        repositories.NewRunRepository(fixture.visibleStore),
-		AcceptanceRepository: repositories.NewAcceptanceRepository(fixture.visibleStore),
+		ProjectRepository:    sharedrepositories.NewProjectRepository(fixture.visibleStore),
+		ReportRepository:     verifyrepositories.NewReportRepository(fixture.visibleStore),
+		DeploymentRepository: deployrepositories.NewDeploymentRepository(fixture.visibleStore),
+		RunRepository:        deployrepositories.NewRunRepository(fixture.visibleStore),
+		AcceptanceRepository: verifyrepositories.NewAcceptanceRepository(fixture.visibleStore),
 	}
 }
 

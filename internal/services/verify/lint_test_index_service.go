@@ -6,7 +6,10 @@ import (
 
 	"harness_cli/internal/apperrors/designerrors"
 	"harness_cli/internal/models"
-	"harness_cli/internal/repositories"
+	"harness_cli/internal/repositories/designrepositories"
+	"harness_cli/internal/repositories/intakerepositories"
+	"harness_cli/internal/repositories/researchrepositories"
+	"harness_cli/internal/repositories/verifyrepositories"
 	"harness_cli/internal/services/design"
 	"harness_cli/internal/services/lintrules"
 	"harness_cli/internal/storage"
@@ -17,9 +20,9 @@ const lintStateArtifact = "state.json"
 
 type testIndexedSpecLintService struct {
 	plainService       design.SpecLintService
-	specRepository     repositories.SpecRepository
-	intentRepository   repositories.IntentRepository
-	researchRepository repositories.ResearchRepository
+	specRepository     designrepositories.SpecRepository
+	intentRepository   intakerepositories.IntentRepository
+	researchRepository researchrepositories.ResearchRepository
 	rules              []lintrules.Rule
 	clock              func() time.Time
 	logger             *slog.Logger
@@ -29,15 +32,15 @@ type testIndexedSpecLintService struct {
 
 // NewTestIndexedSpecLintService lints like NewSpecLintService, and after a passed build also gives L0-07 the real test ids.
 func NewTestIndexedSpecLintService(
-	specRepository repositories.SpecRepository,
-	intentRepository repositories.IntentRepository,
-	researchRepository repositories.ResearchRepository,
+	specRepository designrepositories.SpecRepository,
+	intentRepository intakerepositories.IntentRepository,
+	researchRepository researchrepositories.ResearchRepository,
 	rules []lintrules.Rule,
 	clock func() time.Time,
 	logger *slog.Logger,
 	buildStateReader LintBuildStateReader,
 	projectFileStore storage.FileStore, // root = FORGE_PROJECT_DIR (the compiled project)
-	evalRepository repositories.EvalRepository, // S40, on the project and forge stores
+	evalRepository verifyrepositories.EvalRepository, // S40, on the project and forge stores
 	trajectorySource AgentTrajectorySource, // S41 port; NewNoTrajectorySource() gives agent nodes no evidence
 ) design.SpecLintService {
 	return &testIndexedSpecLintService{

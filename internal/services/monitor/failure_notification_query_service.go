@@ -6,7 +6,7 @@ import (
 
 	"harness_cli/internal/apperrors/monitorerrors"
 	"harness_cli/internal/models"
-	"harness_cli/internal/repositories"
+	"harness_cli/internal/repositories/monitorrepositories"
 )
 
 // maxUnseenNotificationsShown is how many notifications one command call shows (R20).
@@ -30,12 +30,12 @@ type FailureNotificationQueryService interface {
 }
 
 type failureNotificationQueryService struct {
-	notificationRepository repositories.NotificationRepository
+	notificationRepository monitorrepositories.NotificationRepository
 	logger                 *slog.Logger
 }
 
 // NewFailureNotificationQueryService builds the service, or returns ErrPostRunMonitorsMisconfigured (R27).
-func NewFailureNotificationQueryService(notificationRepository repositories.NotificationRepository, logger *slog.Logger) (FailureNotificationQueryService, error) {
+func NewFailureNotificationQueryService(notificationRepository monitorrepositories.NotificationRepository, logger *slog.Logger) (FailureNotificationQueryService, error) {
 	if notificationRepository == nil {
 		return nil, monitorerrors.NewErrPostRunMonitorsMisconfigured("notificationRepository")
 	}

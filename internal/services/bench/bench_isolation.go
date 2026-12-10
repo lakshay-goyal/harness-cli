@@ -12,7 +12,7 @@ import (
 	"harness_cli/internal/adapters"
 	"harness_cli/internal/apperrors/sharederrors"
 	"harness_cli/internal/models"
-	"harness_cli/internal/repositories"
+	"harness_cli/internal/repositories/benchrepositories"
 )
 
 // The fixed values of one bench task's child process (spec S67 §4.3).
@@ -60,16 +60,16 @@ type BenchWorkspace struct {
 
 // PlanBenchWorkspace computes a task's folders. projectDirectory is absolute.
 func PlanBenchWorkspace(projectDirectory string, outputDirectory string, runID string, taskID string) BenchWorkspace {
-	taskFolderRelative := repositories.BenchTaskFolder(outputDirectory, runID, taskID)
+	taskFolderRelative := benchrepositories.BenchTaskFolder(outputDirectory, runID, taskID)
 	taskFolder := filepath.Join(projectDirectory, filepath.FromSlash(taskFolderRelative))
-	workspaceFolder := filepath.Join(taskFolder, repositories.BenchWorkspaceFolderName)
+	workspaceFolder := filepath.Join(taskFolder, benchrepositories.BenchWorkspaceFolderName)
 	return BenchWorkspace{
 		TaskFolderRelative: taskFolderRelative,
 		TaskFolder:         taskFolder,
 		WorkspaceFolder:    workspaceFolder,
-		ForgeFolder:        filepath.Join(workspaceFolder, repositories.BenchForgeFolderName),
-		TemporaryFolder:    filepath.Join(taskFolder, repositories.BenchTemporaryFolderName),
-		PersonaPath:        filepath.Join(taskFolder, repositories.BenchPersonaFileName),
+		ForgeFolder:        filepath.Join(workspaceFolder, benchrepositories.BenchForgeFolderName),
+		TemporaryFolder:    filepath.Join(taskFolder, benchrepositories.BenchTemporaryFolderName),
+		PersonaPath:        filepath.Join(taskFolder, benchrepositories.BenchPersonaFileName),
 	}
 }
 

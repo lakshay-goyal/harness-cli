@@ -15,7 +15,8 @@ import (
 
 	"harness_cli/internal/adapters"
 	"harness_cli/internal/models"
-	"harness_cli/internal/repositories"
+	"harness_cli/internal/repositories/researchrepositories"
+	"harness_cli/internal/repositories/sharedrepositories"
 	"harness_cli/internal/storage"
 	"harness_cli/internal/testutil"
 )
@@ -339,7 +340,7 @@ func waveEightSeedClaimPage(t *testing.T, workingDirectory string, pageText stri
 	t.Helper()
 
 	forgeFileStore := storage.NewLocalFileStore(filepath.Join(workingDirectory, ".forge"))
-	pageCacheRepository := repositories.NewPageCacheRepository(forgeFileStore)
+	pageCacheRepository := researchrepositories.NewPageCacheRepository(forgeFileStore)
 	if err := pageCacheRepository.SavePageFinalURL(waveEightQuoteURL, waveEightQuoteURL); err != nil {
 		t.Fatalf("could not save the page URL: %v", err)
 	}
@@ -372,7 +373,7 @@ func TestClaimsRecheckConfirmsAStaleClaimWithScriptedCore(t *testing.T) {
 	forgeFileStore := storage.NewLocalFileStore(filepath.Join(workingDirectory, ".forge"))
 	claims := testutil.NewXPostingClaims()
 	claims[0].Stale = true
-	if err := repositories.NewResearchRepository(forgeFileStore).AppendClaims(claims); err != nil {
+	if err := researchrepositories.NewResearchRepository(forgeFileStore).AppendClaims(claims); err != nil {
 		t.Fatalf("could not seed the claims: %v", err)
 	}
 	waveEightSeedClaimPage(t, workingDirectory, "Rate limits. "+waveEightOldQuote+". Other text.")
@@ -393,7 +394,7 @@ func TestClaimsRecheckConfirmsAStaleClaimWithScriptedCore(t *testing.T) {
 	if !strings.Contains(strings.Join(strings.Fields(standardOutput), " "), "C7 confirmed") {
 		t.Errorf("expected 'C7  confirmed' in:\n%s", standardOutput)
 	}
-	storedClaims, err := repositories.NewResearchRepository(forgeFileStore).FindClaims()
+	storedClaims, err := researchrepositories.NewResearchRepository(forgeFileStore).FindClaims()
 	if err != nil || len(storedClaims) != 1 {
 		t.Fatalf("could not read the claims back: %v (%d claims)", err, len(storedClaims))
 	}
@@ -439,7 +440,7 @@ func waveEightSeedBenchTask(t *testing.T, runDirectory string, taskID string, wi
 	}
 	environment := forgeEnvironment(workspaceDirectory, "FORGE_PROJECT_DIR="+workspaceDirectory)
 	waveFiveRunExpecting(t, workspaceDirectory, environment, 0, "init", "demo", "--goal", "bench task")
-	eventRepository := repositories.NewEventRepository(storage.NewLocalFileStore(filepath.Join(workspaceDirectory, ".forge")))
+	eventRepository := sharedrepositories.NewEventRepository(storage.NewLocalFileStore(filepath.Join(workspaceDirectory, ".forge")))
 	event := adapters.Event{At: time.Now().UTC(), RunID: "run-1", Type: adapters.EventTypeRunStarted, Data: json.RawMessage(`{"task":"bench"}`), SchemaVersion: 1}
 	if err := eventRepository.AppendEvent(event); err != nil {
 		t.Fatalf("could not append the event: %v", err)

@@ -21,7 +21,7 @@ import (
 	"harness_cli/internal/apperrors/simulateerrors"
 	"harness_cli/internal/cron"
 	"harness_cli/internal/models"
-	"harness_cli/internal/repositories"
+	"harness_cli/internal/repositories/simulaterepositories"
 	"harness_cli/internal/requests"
 	"harness_cli/internal/services/build"
 	"harness_cli/internal/services/design"
@@ -63,7 +63,7 @@ type SimulationDependencies struct {
 	PhaseService         shared.PhaseService
 	SpecService          design.SpecService
 	IntentService        intake.IntentService
-	SimulationRepository repositories.SimulationRepository
+	SimulationRepository simulaterepositories.SimulationRepository
 	NodeRunner           adapters.NodeRunner
 }
 
@@ -80,7 +80,7 @@ type simulationService struct {
 	phaseService         shared.PhaseService
 	specService          design.SpecService
 	intentService        intake.IntentService
-	simulationRepository repositories.SimulationRepository
+	simulationRepository simulaterepositories.SimulationRepository
 	nodeRunner           adapters.NodeRunner
 	settings             SimulationSettings
 	logger               *slog.Logger

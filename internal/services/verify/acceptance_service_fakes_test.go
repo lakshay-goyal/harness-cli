@@ -11,7 +11,8 @@ import (
 	"time"
 
 	"harness_cli/internal/models"
-	"harness_cli/internal/repositories"
+	"harness_cli/internal/repositories/simulaterepositories"
+	"harness_cli/internal/repositories/verifyrepositories"
 	"harness_cli/internal/services/shared"
 	"harness_cli/internal/storage"
 	"harness_cli/internal/testutil"
@@ -102,7 +103,7 @@ func (service *acceptanceFakePhaseService) BlockPhase(phase models.ProjectPhase,
 
 // acceptanceFakeReportRepository returns a canned latest report or error.
 type acceptanceFakeReportRepository struct {
-	repositories.ReportRepository
+	verifyrepositories.ReportRepository
 	report *models.VerifyReport
 	err    error
 	calls  int
@@ -211,8 +212,8 @@ func (setup *acceptanceSetup) rebuildService() {
 	setup.service = NewAcceptanceService(
 		setup.phase,
 		setup.reports,
-		repositories.NewSimulationOutputReader(setup.readerStore),
-		repositories.NewAcceptanceRepository(setup.labelStore),
+		simulaterepositories.NewSimulationOutputReader(setup.readerStore),
+		verifyrepositories.NewAcceptanceRepository(setup.labelStore),
 		acceptanceFakeScanner{},
 		logger,
 		testutil.FixedClock(),
@@ -227,7 +228,7 @@ func (setup *acceptanceSetup) collect(runID string) (models.AcceptanceResult, er
 // savedLabels reads every label saved so far.
 func (setup *acceptanceSetup) savedLabels(t *testing.T) []models.AcceptanceLabel {
 	t.Helper()
-	labels, err := repositories.NewAcceptanceRepository(setup.memoryStore).FindAcceptanceLabels()
+	labels, err := verifyrepositories.NewAcceptanceRepository(setup.memoryStore).FindAcceptanceLabels()
 	if err != nil {
 		t.Fatalf("could not read the saved labels: %v", err)
 	}

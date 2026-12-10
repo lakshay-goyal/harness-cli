@@ -18,7 +18,7 @@ import (
 	"harness_cli/internal/apperrors/executionerrors"
 	"harness_cli/internal/apperrors/sharederrors"
 	"harness_cli/internal/models"
-	"harness_cli/internal/repositories"
+	"harness_cli/internal/repositories/benchrepositories"
 	"harness_cli/internal/requests"
 	"harness_cli/internal/services/deploy"
 	"harness_cli/internal/services/pipeline"
@@ -541,7 +541,7 @@ func (opener execInputOpener) OpenAnswerFile(path string) (shared.Prompter, erro
 
 // OpenPersona loads the persona with S59's repository rooted at the file's folder, then checks it (R10).
 func (opener execInputOpener) OpenPersona(path string) (*models.Persona, error) {
-	personaRepository := repositories.NewBenchTaskRepository(os.DirFS(filepath.Dir(path)), ".")
+	personaRepository := benchrepositories.NewBenchTaskRepository(os.DirFS(filepath.Dir(path)), ".")
 	persona, err := personaRepository.FindPersona(filepath.Base(path))
 	if errors.Is(err, fs.ErrNotExist) {
 		return nil, executionerrors.NewErrExecInputNotFound(execPersonaFlag, path)
@@ -566,7 +566,7 @@ func (opener execInputOpener) BenchWorkspaceMarkerExists(projectDirectory string
 	if projectDirectory == "" || !filepath.IsAbs(projectDirectory) {
 		return false, nil
 	}
-	markerInfo, err := os.Stat(filepath.Join(projectDirectory, repositories.BenchWorkspaceMarkerFileName))
+	markerInfo, err := os.Stat(filepath.Join(projectDirectory, benchrepositories.BenchWorkspaceMarkerFileName))
 	if errors.Is(err, fs.ErrNotExist) {
 		return false, nil
 	}

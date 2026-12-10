@@ -9,7 +9,9 @@ import (
 	"time"
 
 	"harness_cli/internal/models"
-	"harness_cli/internal/repositories"
+	"harness_cli/internal/repositories/deployrepositories"
+	"harness_cli/internal/repositories/intakerepositories"
+	"harness_cli/internal/repositories/monitorrepositories"
 	"harness_cli/internal/storage"
 	"harness_cli/internal/testutil"
 )
@@ -176,9 +178,9 @@ func (store *postRunPathFailingFileStore) AppendFile(relativePath string, data [
 type postRunHarness struct {
 	memoryStore            *storage.MemoryFileStore
 	fileStore              storage.FileStore
-	intentRepository       repositories.IntentRepository
-	runRepository          repositories.RunRepository
-	notificationRepository repositories.NotificationRepository
+	intentRepository       intakerepositories.IntentRepository
+	runRepository          deployrepositories.RunRepository
+	notificationRepository monitorrepositories.NotificationRepository
 	logBuffer              *bytes.Buffer
 	clock                  func() time.Time
 	service                FailureNotificationService
@@ -198,9 +200,9 @@ func postRunNewHarness(t *testing.T, wrap func(storage.FileStore) storage.FileSt
 	harness := &postRunHarness{
 		memoryStore:            memoryStore,
 		fileStore:              fileStore,
-		intentRepository:       repositories.NewIntentRepository(fileStore),
-		runRepository:          repositories.NewRunRepository(fileStore),
-		notificationRepository: repositories.NewNotificationRepository(fileStore),
+		intentRepository:       intakerepositories.NewIntentRepository(fileStore),
+		runRepository:          deployrepositories.NewRunRepository(fileStore),
+		notificationRepository: monitorrepositories.NewNotificationRepository(fileStore),
 		logBuffer:              logBuffer,
 		clock:                  testutil.FixedClock(),
 	}

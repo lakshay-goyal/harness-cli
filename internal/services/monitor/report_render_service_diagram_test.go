@@ -12,7 +12,7 @@ import (
 	"harness_cli/internal/apperrors/monitorerrors"
 	"harness_cli/internal/apperrors/sharederrors"
 	"harness_cli/internal/models"
-	"harness_cli/internal/repositories"
+	"harness_cli/internal/repositories/designrepositories"
 	"harness_cli/internal/services/design"
 	"harness_cli/internal/services/shared"
 	"harness_cli/internal/storage"
@@ -60,7 +60,7 @@ func newSpecDiagramReportFixture(t *testing.T, specYAML string, report *models.V
 	projectStore := storage.NewMemoryFileStore()
 	logger := slog.New(slog.NewTextHandler(fixture.logOutput, nil))
 	specService := newTestSpecService(specStore)
-	diagramService := design.NewSpecDiagramService(specService, repositories.NewVariantRepository(specStore), projectStore, nil, logger)
+	diagramService := design.NewSpecDiagramService(specService, designrepositories.NewVariantRepository(specStore), projectStore, nil, logger)
 	projectRepository := &reportRenderFakeRepository{reportsByPath: map[string]*models.VerifyReport{}}
 	fixture.service = NewReportRenderServiceWithDiagram(fixture.forgeRepository, projectRepository, fixture.forgeStore, projectStore, nil, logger, specService, diagramService)
 	return fixture

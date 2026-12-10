@@ -6,7 +6,7 @@ import (
 	"testing"
 
 	"harness_cli/internal/models"
-	"harness_cli/internal/repositories"
+	"harness_cli/internal/repositories/designrepositories"
 	"harness_cli/internal/storage"
 	"harness_cli/internal/testutil"
 )
@@ -83,7 +83,7 @@ func newN8nSupportedKindsSpec() *models.WorkflowSpec {
 // T16 (R20, R06): the S05 x_posting fixture compiles to the golden files of golden/n8n/x_posting.
 func TestN8nTargetMatchesGoldenXPosting(t *testing.T) {
 	fileStore := testutil.NewMemoryStoreWithSpec(t, "x_posting_valid.yaml", "spec.yaml")
-	spec, err := repositories.NewSpecRepository(fileStore).FindSpec("spec.yaml")
+	spec, err := designrepositories.NewSpecRepository(fileStore).FindSpec("spec.yaml")
 	if err != nil {
 		t.Fatalf("could not load the x_posting fixture: %v", err)
 	}

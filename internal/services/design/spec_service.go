@@ -11,7 +11,7 @@ import (
 	"harness_cli/internal/apperrors/designerrors"
 	"harness_cli/internal/assets"
 	"harness_cli/internal/models"
-	"harness_cli/internal/repositories"
+	"harness_cli/internal/repositories/designrepositories"
 )
 
 // errNoSpecToHash is the cause of ErrSpecUnhashable when SpecHash is given a nil spec.
@@ -38,13 +38,13 @@ type SpecService interface {
 }
 
 type specService struct {
-	specRepository repositories.SpecRepository
+	specRepository designrepositories.SpecRepository
 	logger         *slog.Logger
 }
 
 // NewSpecService is the factory for SpecService. Every dependency is passed in, so tests can
 // give it an in-memory repository.
-func NewSpecService(specRepository repositories.SpecRepository, logger *slog.Logger) SpecService {
+func NewSpecService(specRepository designrepositories.SpecRepository, logger *slog.Logger) SpecService {
 	return &specService{
 		specRepository: specRepository,
 		logger:         logger,

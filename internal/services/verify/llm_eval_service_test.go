@@ -18,7 +18,8 @@ import (
 	"harness_cli/internal/apperrors/verifyerrors"
 	"harness_cli/internal/assets"
 	"harness_cli/internal/models"
-	"harness_cli/internal/repositories"
+	"harness_cli/internal/repositories/designrepositories"
+	"harness_cli/internal/repositories/researchrepositories"
 	"harness_cli/internal/services/design"
 	"harness_cli/internal/testutil"
 )
@@ -277,7 +278,7 @@ func TestEvaluateNodeWithMissingIntentOrBadEvalSetPathReturnsTypedErrors(t *test
 		failingPrefix string
 	}{
 		{"intent", true, "intent.yaml"},
-		{"claims", true, repositories.ResearchClaimsFile},
+		{"claims", true, researchrepositories.ResearchClaimsFile},
 		{"held-out set", true, llmEvalHeldOutPath},
 		{"visible set", false, llmEvalVisiblePath},
 		{"rubric", false, llmEvalRubricPath},
@@ -910,7 +911,7 @@ func TestEvaluateNodeSendsRubricCriteriaAndVerdictSchemaToTheJudge(t *testing.T)
 		{"no claims file", func(t *testing.T, rig *llmEvalTestRig) {
 			t.Helper()
 
-			if err := rig.forgeStore.DeleteFile(repositories.ResearchClaimsFile); err != nil {
+			if err := rig.forgeStore.DeleteFile(researchrepositories.ResearchClaimsFile); err != nil {
 				t.Fatalf("could not delete the claims file: %v", err)
 			}
 		}, append([]string{"SC3"}, llmEvalFixedCriterionIDs...), ""},
@@ -918,7 +919,7 @@ func TestEvaluateNodeSendsRubricCriteriaAndVerdictSchemaToTheJudge(t *testing.T)
 			t.Helper()
 
 			collidingClaim := testutil.NewTestClaim("faithful_to_input", models.ClaimFacetPlatform, models.ClaimLevelMust)
-			if err := repositories.NewResearchRepository(rig.forgeStore).AppendClaims([]models.Claim{collidingClaim}); err != nil {
+			if err := researchrepositories.NewResearchRepository(rig.forgeStore).AppendClaims([]models.Claim{collidingClaim}); err != nil {
 				t.Fatalf("could not add the claim: %v", err)
 			}
 		}, append([]string{"SC3", "C15"}, llmEvalFixedCriterionIDs...), ""},
@@ -1235,7 +1236,7 @@ func TestEvaluateNodeSavesResultsWithoutHeldOutOutputs(t *testing.T) {
 	result, err := rig.evaluate(1)
 
 	requireNoError(t, err, "EvaluateNode")
-	specService := design.NewSpecService(repositories.NewSpecRepository(rig.forgeStore), testutil.DiscardLogger())
+	specService := design.NewSpecService(designrepositories.NewSpecRepository(rig.forgeStore), testutil.DiscardLogger())
 	spec, specErr := specService.GetSpec("")
 	requireNoError(t, specErr, "GetSpec")
 	expectedHash, hashErr := specService.SpecHash(spec)

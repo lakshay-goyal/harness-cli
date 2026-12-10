@@ -6,7 +6,7 @@ import (
 
 	"harness_cli/internal/apperrors/sharederrors"
 	"harness_cli/internal/models"
-	"harness_cli/internal/repositories"
+	"harness_cli/internal/repositories/sharedrepositories"
 	"harness_cli/internal/services/shared"
 	"harness_cli/internal/storage"
 	"harness_cli/internal/testutil"
@@ -17,7 +17,7 @@ import (
 func TestLintBuildStateReaderTreatsNoProjectAsNotBuilt(t *testing.T) {
 	t.Run("no project", func(t *testing.T) {
 		fileStore := storage.NewMemoryFileStore()
-		phaseService := shared.NewPhaseService(repositories.NewProjectRepository(fileStore), repositories.NewAuditRepository(fileStore), testutil.DiscardLogger(), testutil.FixedClock())
+		phaseService := shared.NewPhaseService(sharedrepositories.NewProjectRepository(fileStore), sharedrepositories.NewAuditRepository(fileStore), testutil.DiscardLogger(), testutil.FixedClock())
 
 		state, err := NewLintBuildStateReader(phaseService).CurrentState()
 
@@ -28,12 +28,12 @@ func TestLintBuildStateReaderTreatsNoProjectAsNotBuilt(t *testing.T) {
 
 	t.Run("a project", func(t *testing.T) {
 		fileStore := storage.NewMemoryFileStore()
-		projectRepository := repositories.NewProjectRepository(fileStore)
+		projectRepository := sharedrepositories.NewProjectRepository(fileStore)
 		buildPassed := &models.ProjectState{SchemaVersion: models.CurrentProjectStateSchemaVersion, Name: "demo", Phases: map[models.ProjectPhase]models.PhaseRecord{models.PhaseBuild: {Status: models.PhaseStatusPassed}}}
 		if err := projectRepository.SaveProjectState(buildPassed); err != nil {
 			t.Fatal(err)
 		}
-		phaseService := shared.NewPhaseService(projectRepository, repositories.NewAuditRepository(fileStore), testutil.DiscardLogger(), testutil.FixedClock())
+		phaseService := shared.NewPhaseService(projectRepository, sharedrepositories.NewAuditRepository(fileStore), testutil.DiscardLogger(), testutil.FixedClock())
 
 		state, err := NewLintBuildStateReader(phaseService).CurrentState()
 
@@ -47,7 +47,7 @@ func TestLintBuildStateReaderTreatsNoProjectAsNotBuilt(t *testing.T) {
 		if err := fileStore.WriteFile("state.json", []byte("not json")); err != nil {
 			t.Fatal(err)
 		}
-		phaseService := shared.NewPhaseService(repositories.NewProjectRepository(fileStore), repositories.NewAuditRepository(fileStore), testutil.DiscardLogger(), testutil.FixedClock())
+		phaseService := shared.NewPhaseService(sharedrepositories.NewProjectRepository(fileStore), sharedrepositories.NewAuditRepository(fileStore), testutil.DiscardLogger(), testutil.FixedClock())
 
 		_, err := NewLintBuildStateReader(phaseService).CurrentState()
 

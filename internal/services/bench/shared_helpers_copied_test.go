@@ -7,7 +7,7 @@ import (
 
 	"harness_cli/internal/apperrors/sharederrors"
 	"harness_cli/internal/models"
-	"harness_cli/internal/repositories"
+	"harness_cli/internal/repositories/sharedrepositories"
 	"harness_cli/internal/requests"
 	"harness_cli/internal/services/shared"
 	"harness_cli/internal/storage"
@@ -18,8 +18,8 @@ import (
 
 // newTestPhaseService builds a real phase service on top of any FileStore.
 func newTestPhaseService(fileStore storage.FileStore, currentTime func() time.Time) shared.PhaseService {
-	projectRepository := repositories.NewProjectRepository(fileStore)
-	auditRepository := repositories.NewAuditRepository(fileStore)
+	projectRepository := sharedrepositories.NewProjectRepository(fileStore)
+	auditRepository := sharedrepositories.NewAuditRepository(fileStore)
 	return shared.NewPhaseService(projectRepository, auditRepository, testutil.DiscardLogger(), currentTime)
 }
 
@@ -68,7 +68,7 @@ func requireExitCode(t *testing.T, err error, expectedExitCode int) {
 func loadStoredState(t *testing.T, fileStore storage.FileStore) *models.ProjectState {
 	t.Helper()
 
-	state, err := repositories.NewProjectRepository(fileStore).FindProjectState()
+	state, err := sharedrepositories.NewProjectRepository(fileStore).FindProjectState()
 	requireNoError(t, err, "loading the stored state")
 	return state
 }
@@ -77,13 +77,13 @@ func loadStoredState(t *testing.T, fileStore storage.FileStore) *models.ProjectS
 func listStoredAudit(t *testing.T, fileStore storage.FileStore) []models.AuditEntry {
 	t.Helper()
 
-	entries, err := repositories.NewAuditRepository(fileStore).FindAuditEntries()
+	entries, err := sharedrepositories.NewAuditRepository(fileStore).FindAuditEntries()
 	requireNoError(t, err, "reading the audit log")
 	return entries
 }
 
 // newTestProjectService builds a real service on top of any FileStore.
 func newTestProjectService(fileStore storage.FileStore) shared.ProjectService {
-	projectRepository := repositories.NewProjectRepository(fileStore)
+	projectRepository := sharedrepositories.NewProjectRepository(fileStore)
 	return shared.NewProjectService(projectRepository, testutil.DiscardLogger(), testutil.FixedClock())
 }

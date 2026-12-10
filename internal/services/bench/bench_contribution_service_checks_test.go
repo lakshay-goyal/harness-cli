@@ -8,7 +8,7 @@ import (
 	"harness_cli/internal/apperrors/bencherrors"
 	"harness_cli/internal/apperrors/sharederrors"
 	"harness_cli/internal/models"
-	"harness_cli/internal/repositories"
+	"harness_cli/internal/repositories/designrepositories"
 	"harness_cli/internal/services/design"
 	"harness_cli/internal/storage"
 	"harness_cli/internal/testutil"
@@ -16,13 +16,13 @@ import (
 
 // benchContributionChecksSpecService is a real S05 spec service; CheckContributionDraft only calls CheckSpec.
 func benchContributionChecksSpecService() design.SpecService {
-	return design.NewSpecService(repositories.NewSpecRepository(storage.NewMemoryFileStore()), testutil.DiscardLogger())
+	return design.NewSpecService(designrepositories.NewSpecRepository(storage.NewMemoryFileStore()), testutil.DiscardLogger())
 }
 
 // benchContributionChecksReferenceSpec is the S05 x-posting spec with the task id as its id.
 func benchContributionChecksReferenceSpec(t *testing.T) *models.WorkflowSpec {
 	t.Helper()
-	specRepository := repositories.NewSpecRepository(testutil.NewMemoryStoreWithSpec(t, "x_posting_valid.yaml", "spec.yaml"))
+	specRepository := designrepositories.NewSpecRepository(testutil.NewMemoryStoreWithSpec(t, "x_posting_valid.yaml", "spec.yaml"))
 	spec, err := specRepository.FindSpec("spec.yaml")
 	if err != nil {
 		t.Fatalf("could not load the x-posting spec: %v", err)

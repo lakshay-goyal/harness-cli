@@ -10,7 +10,8 @@ import (
 	"harness_cli/internal/apperrors/intakeerrors"
 	"harness_cli/internal/apperrors/researcherrors"
 	"harness_cli/internal/models"
-	"harness_cli/internal/repositories"
+	"harness_cli/internal/repositories/researchrepositories"
+	"harness_cli/internal/repositories/sharedrepositories"
 	"harness_cli/internal/requests"
 	"harness_cli/internal/services/design"
 	"harness_cli/internal/services/intake"
@@ -49,7 +50,7 @@ type pipelineStepOutcome struct {
 type pipelineTestFixture struct {
 	t                    *testing.T
 	store                storage.FileStore
-	projectRepository    repositories.ProjectRepository
+	projectRepository    sharedrepositories.ProjectRepository
 	realProjectService   shared.ProjectService
 	realPhaseService     shared.PhaseService
 	projectService       *pipelineRecordingProjectService
@@ -79,8 +80,8 @@ type pipelineTestFixture struct {
 func newPipelineTestFixture(t *testing.T) *pipelineTestFixture {
 	t.Helper()
 	store := storage.NewMemoryFileStore()
-	projectRepository := repositories.NewProjectRepository(store)
-	auditRepository := repositories.NewAuditRepository(store)
+	projectRepository := sharedrepositories.NewProjectRepository(store)
+	auditRepository := sharedrepositories.NewAuditRepository(store)
 	fixture := &pipelineTestFixture{
 		t:                  t,
 		store:              store,
@@ -430,7 +431,7 @@ func (service *pipelineFakeResearchFacetService) ResetFacets() error {
 
 // pipelineFakeResearchRepository keeps claims in memory; only FindClaims is used by the pipeline.
 type pipelineFakeResearchRepository struct {
-	repositories.ResearchRepository
+	researchrepositories.ResearchRepository
 	fixture *pipelineTestFixture
 	claims  []models.Claim
 }

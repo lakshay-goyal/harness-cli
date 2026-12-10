@@ -18,7 +18,10 @@ import (
 	"harness_cli/internal/apperrors/bencherrors"
 	"harness_cli/internal/apperrors/sharederrors"
 	"harness_cli/internal/models"
-	"harness_cli/internal/repositories"
+	"harness_cli/internal/repositories/benchrepositories"
+	"harness_cli/internal/repositories/researchrepositories"
+	"harness_cli/internal/repositories/sharedrepositories"
+	"harness_cli/internal/repositories/verifyrepositories"
 	"harness_cli/internal/services/research"
 	"harness_cli/internal/storage"
 	"harness_cli/internal/testutil"
@@ -332,12 +335,12 @@ func TestScoreRunBlocksTasksWithUnreadableArtifacts(t *testing.T) {
 		{"gaps.json", func(t *testing.T, store *storage.MemoryFileStore) {
 			t.Helper()
 
-			scorecardTestStopOnError(t, "gaps", store.WriteFile(repositories.ResearchGapsFile, []byte("{")))
+			scorecardTestStopOnError(t, "gaps", store.WriteFile(researchrepositories.ResearchGapsFile, []byte("{")))
 		}, "unreadable:research/gaps.json"},
 		{"claims.jsonl", func(t *testing.T, store *storage.MemoryFileStore) {
 			t.Helper()
 
-			scorecardTestStopOnError(t, "claims", store.WriteFile(repositories.ResearchClaimsFile, []byte("not json\n")))
+			scorecardTestStopOnError(t, "claims", store.WriteFile(researchrepositories.ResearchClaimsFile, []byte("not json\n")))
 		}, "unreadable:research/claims.jsonl"},
 		{"variant.json", func(t *testing.T, store *storage.MemoryFileStore) {
 			t.Helper()
@@ -391,7 +394,7 @@ func TestScoreRunBlocksTaskWhenStateLookupFails(t *testing.T) {
 	dependencies.OpenTaskArtifacts = func(forgeDirectory string) ScorecardTaskArtifacts {
 		artifacts := world.openTaskArtifacts(forgeDirectory)
 		failingStore := scorecardTestExistsFailingStore{FileStore: world.taskStore(scorecardTestTaskID)}
-		artifacts.ProjectRepository = repositories.NewProjectRepository(failingStore)
+		artifacts.ProjectRepository = sharedrepositories.NewProjectRepository(failingStore)
 		return artifacts
 	}
 	var logBuffer bytes.Buffer
@@ -556,7 +559,7 @@ func TestScoreRunWithoutIntentRecallsNothing(t *testing.T) {
 func TestScoreRunWithoutGapsFileFindsNoGaps(t *testing.T) {
 	world := newScorecardTestWorld()
 	world.addCompleteTask(t, scorecardTestTaskID)
-	scorecardTestStopOnError(t, "gaps", world.taskStore(scorecardTestTaskID).DeleteFile(repositories.ResearchGapsFile))
+	scorecardTestStopOnError(t, "gaps", world.taskStore(scorecardTestTaskID).DeleteFile(researchrepositories.ResearchGapsFile))
 
 	scorecard, err := world.newService().ScoreRun(context.Background(), scorecardTestRequest(scorecardTestTaskID))
 
@@ -943,7 +946,7 @@ func TestScoreRunRefusesUnsafeTaskIDsBeforeOpeningArtifacts(t *testing.T) {
 	for _, unsafeID := range []string{"../x", "a/b", "/abs", "A", "a "} {
 		t.Run(unsafeID, func(t *testing.T) {
 			world := newScorecardTestWorld()
-			world.taskSet = repositories.NewBenchTaskRepository(fstest.MapFS{}, "tasks")
+			world.taskSet = benchrepositories.NewBenchTaskRepository(fstest.MapFS{}, "tasks")
 
 			scorecard, err := world.newService().ScoreRun(context.Background(), scorecardTestRequest(unsafeID))
 
@@ -1013,7 +1016,7 @@ func ablationSeedMandatoryReport(t *testing.T, store storage.FileStore, verdict 
 		Layers:          map[string]models.LayerResult{models.LayerL0: {Status: models.CheckStatusPass}, models.LayerL1: {Status: models.CheckStatusPass}},
 		CreatedAt:       testutil.FixedTime,
 	}
-	_, err = repositories.NewReportRepository(store).SaveReport(report)
+	_, err = verifyrepositories.NewReportRepository(store).SaveReport(report)
 	scorecardTestStopOnError(t, "report", err)
 }
 

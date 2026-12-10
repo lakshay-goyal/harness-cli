@@ -12,7 +12,7 @@ import (
 	"harness_cli/internal/apperrors/builderrors"
 	"harness_cli/internal/assets"
 	"harness_cli/internal/models"
-	"harness_cli/internal/repositories"
+	"harness_cli/internal/repositories/deployrepositories"
 	"harness_cli/internal/services/design"
 	"harness_cli/internal/services/intake"
 	"harness_cli/internal/services/shared"
@@ -48,7 +48,7 @@ type BuildDependencies struct {
 	CoreAdapter           adapters.CoreAdapter
 	EventSink             adapters.EventSink // the S07 EventLogService; it adds each run's cost to the project
 	ProjectFileStore      storage.FileStore
-	DeploymentRepository  repositories.DeploymentRepository // S51; a canary or live deployment is never rebuilt in place
+	DeploymentRepository  deployrepositories.DeploymentRepository // S51; a canary or live deployment is never rebuilt in place
 }
 
 // BuildSettings are the folder and random source of a build.
@@ -68,7 +68,7 @@ type buildService struct {
 	coreAdapter           adapters.CoreAdapter
 	eventSink             adapters.EventSink
 	projectFileStore      storage.FileStore
-	deploymentRepository  repositories.DeploymentRepository
+	deploymentRepository  deployrepositories.DeploymentRepository
 	settings              BuildSettings
 	logger                *slog.Logger
 	currentTime           func() time.Time

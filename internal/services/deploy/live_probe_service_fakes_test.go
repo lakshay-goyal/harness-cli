@@ -11,7 +11,8 @@ import (
 
 	"harness_cli/internal/adapters"
 	"harness_cli/internal/models"
-	"harness_cli/internal/repositories"
+	"harness_cli/internal/repositories/deployrepositories"
+	"harness_cli/internal/repositories/designrepositories"
 	"harness_cli/internal/requests"
 	"harness_cli/internal/services/design"
 	"harness_cli/internal/services/shared"
@@ -145,8 +146,8 @@ func newLiveProbeFixture(t *testing.T) *liveProbeFixture {
 	liveProbeWrite(t, fixture.projectStore, liveProbeTestConnectorsPath, `{"schema_version":1,"connectors":{}}`)
 	logger := slog.New(slog.NewTextHandler(fixture.logBuffer, &slog.HandlerOptions{Level: slog.LevelDebug}))
 	fixture.dependencies = LiveProbeDependencies{
-		SpecService:         design.NewSpecService(repositories.NewSpecRepository(fixture.forgeStore), testutil.DiscardLogger()),
-		LiveProbeRepository: repositories.NewLiveProbeRepository(fixture.forgeStore),
+		SpecService:         design.NewSpecService(designrepositories.NewSpecRepository(fixture.forgeStore), testutil.DiscardLogger()),
+		LiveProbeRepository: deployrepositories.NewLiveProbeRepository(fixture.forgeStore),
 		NodeRunner:          fixture.runner,
 		ProjectFileStore:    fixture.projectStore,
 		ForgeFileStore:      fixture.forgeStore,
@@ -188,7 +189,7 @@ func (fixture *liveProbeFixture) probeLive(t *testing.T, nodeIDs ...string) (*mo
 func (fixture *liveProbeFixture) replaceSpec(t *testing.T, spec *models.WorkflowSpec) {
 	t.Helper()
 
-	if err := repositories.NewSpecRepository(fixture.forgeStore).SaveSpec(models.DefaultSpecPath, spec); err != nil {
+	if err := designrepositories.NewSpecRepository(fixture.forgeStore).SaveSpec(models.DefaultSpecPath, spec); err != nil {
 		t.Fatalf("could not save the spec: %v", err)
 	}
 }

@@ -11,7 +11,7 @@ import (
 	"harness_cli/internal/apperrors/monitorerrors"
 	"harness_cli/internal/apperrors/sharederrors"
 	"harness_cli/internal/models"
-	"harness_cli/internal/repositories"
+	"harness_cli/internal/repositories/monitorrepositories"
 	"harness_cli/internal/storage"
 	"harness_cli/internal/testutil"
 )
@@ -20,7 +20,7 @@ import (
 type postRunQueryWorld struct {
 	memoryStore            *storage.MemoryFileStore
 	failingStore           *postRunPathFailingFileStore
-	notificationRepository repositories.NotificationRepository
+	notificationRepository monitorrepositories.NotificationRepository
 	logBuffer              *bytes.Buffer
 	service                FailureNotificationQueryService
 }
@@ -35,7 +35,7 @@ func postRunNewQueryWorld(t *testing.T, configure func(store *postRunPathFailing
 		configure(failingStore)
 	}
 	logger, logBuffer := postRunLogger()
-	notificationRepository := repositories.NewNotificationRepository(failingStore)
+	notificationRepository := monitorrepositories.NewNotificationRepository(failingStore)
 	service, err := NewFailureNotificationQueryService(notificationRepository, logger)
 	if err != nil {
 		t.Fatalf("arrange: %v", err)

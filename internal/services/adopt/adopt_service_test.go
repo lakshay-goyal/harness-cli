@@ -21,7 +21,8 @@ import (
 	"harness_cli/internal/apperrors/verifyerrors"
 	"harness_cli/internal/assets"
 	"harness_cli/internal/models"
-	"harness_cli/internal/repositories"
+	"harness_cli/internal/repositories/designrepositories"
+	"harness_cli/internal/repositories/intakerepositories"
 	"harness_cli/internal/requests"
 	"harness_cli/internal/services/design"
 	"harness_cli/internal/services/intake"
@@ -352,8 +353,8 @@ func newAdoptTestHarness(t *testing.T) *adoptTestHarness {
 // useStores rebuilds the dependencies on the given stores (used to wrap the stores with recorders).
 func (harness *adoptTestHarness) useStores(projectStore storage.FileStore, forgeStore storage.FileStore) {
 	logger := slog.New(slog.NewTextHandler(harness.logBuffer, &slog.HandlerOptions{Level: slog.LevelDebug}))
-	specRepository := repositories.NewSpecRepository(forgeStore)
-	intentRepository := repositories.NewIntentRepository(forgeStore)
+	specRepository := designrepositories.NewSpecRepository(forgeStore)
+	intentRepository := intakerepositories.NewIntentRepository(forgeStore)
 	harness.dependencies = AdoptDependencies{
 		PhaseService:     harness.phase,
 		SpecService:      design.NewSpecService(specRepository, testutil.DiscardLogger()),

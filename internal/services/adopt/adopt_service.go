@@ -11,7 +11,8 @@ import (
 	"harness_cli/internal/adapters"
 	"harness_cli/internal/apperrors/adopterrors"
 	"harness_cli/internal/models"
-	"harness_cli/internal/repositories"
+	"harness_cli/internal/repositories/designrepositories"
+	"harness_cli/internal/repositories/intakerepositories"
 	"harness_cli/internal/requests"
 	"harness_cli/internal/services/design"
 	"harness_cli/internal/services/intake"
@@ -63,28 +64,28 @@ type AdoptService interface {
 
 // AdoptDependencies are what adoption needs. None may be nil.
 type AdoptDependencies struct {
-	PhaseService     shared.PhaseService           // S03
-	SpecService      design.SpecService            // S05
-	SpecRepository   repositories.SpecRepository   // S05
-	IntentService    intake.IntentService          // S04
-	IntentRepository repositories.IntentRepository // S04
-	VerifyService    verify.VerifyService          // S54
-	ProfileService   shared.ProfileService         // S08
-	CoreAdapter      adapters.CoreAdapter          // S07
-	EventSink        adapters.EventSink            // S07 EventLogService
-	SecretScanner    shared.SecretScanner          // S13
-	ProjectFileStore storage.FileStore             // reads the source, writes prompts/
-	ForgeFileStore   storage.FileStore             // deletes intent.yaml and spec.yaml after a failed save
-	N8nNodeTypesJSON []byte                        // assets.N8nNodeTypesJSON (S57)
+	PhaseService     shared.PhaseService                 // S03
+	SpecService      design.SpecService                  // S05
+	SpecRepository   designrepositories.SpecRepository   // S05
+	IntentService    intake.IntentService                // S04
+	IntentRepository intakerepositories.IntentRepository // S04
+	VerifyService    verify.VerifyService                // S54
+	ProfileService   shared.ProfileService               // S08
+	CoreAdapter      adapters.CoreAdapter                // S07
+	EventSink        adapters.EventSink                  // S07 EventLogService
+	SecretScanner    shared.SecretScanner                // S13
+	ProjectFileStore storage.FileStore                   // reads the source, writes prompts/
+	ForgeFileStore   storage.FileStore                   // deletes intent.yaml and spec.yaml after a failed save
+	N8nNodeTypesJSON []byte                              // assets.N8nNodeTypesJSON (S57)
 	Logger           *slog.Logger
 }
 
 type adoptService struct {
 	phaseService     shared.PhaseService
 	specService      design.SpecService
-	specRepository   repositories.SpecRepository
+	specRepository   designrepositories.SpecRepository
 	intentService    intake.IntentService
-	intentRepository repositories.IntentRepository
+	intentRepository intakerepositories.IntentRepository
 	verifyService    verify.VerifyService
 	profileService   shared.ProfileService
 	coreAdapter      adapters.CoreAdapter

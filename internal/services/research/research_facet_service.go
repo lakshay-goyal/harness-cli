@@ -18,7 +18,7 @@ import (
 	"harness_cli/internal/apperrors/sharederrors"
 	"harness_cli/internal/assets"
 	"harness_cli/internal/models"
-	"harness_cli/internal/repositories"
+	"harness_cli/internal/repositories/researchrepositories"
 	"harness_cli/internal/services/intake"
 	"harness_cli/internal/services/shared"
 )
@@ -36,7 +36,7 @@ const (
 	researchClaimIDPrefix           = "C"
 	unknownResearchErrorCode        = "unknown"
 	// facetResetFileNames names both places ResetFacets deletes from, since the failing file is not known.
-	facetResetFileNames = repositories.FacetProgressFile + " and " + repositories.FacetOutputDirectory
+	facetResetFileNames = researchrepositories.FacetProgressFile + " and " + researchrepositories.FacetOutputDirectory
 )
 
 // Facet failure codes and the fixed failure reason (spec S30 §4.4). Stop reasons are used as codes too.
@@ -79,13 +79,13 @@ type ResearchFacetService interface {
 
 // ResearchFacetDependencies groups what the service uses (all required).
 type ResearchFacetDependencies struct {
-	PhaseService            shared.PhaseService                  // S03: CurrentState (gate check)
-	IntentService           intake.IntentService                 // S04: IntentHash
-	ProfileService          shared.ProfileService                // S08
-	CoreAdapter             adapters.CoreAdapter                 // S07
-	EventSink               adapters.EventSink                   // S07 EventLogService in production
-	ResearchRepository      repositories.ResearchRepository      // S06
-	FacetProgressRepository repositories.FacetProgressRepository // this spec
+	PhaseService            shared.PhaseService                          // S03: CurrentState (gate check)
+	IntentService           intake.IntentService                         // S04: IntentHash
+	ProfileService          shared.ProfileService                        // S08
+	CoreAdapter             adapters.CoreAdapter                         // S07
+	EventSink               adapters.EventSink                           // S07 EventLogService in production
+	ResearchRepository      researchrepositories.ResearchRepository      // S06
+	FacetProgressRepository researchrepositories.FacetProgressRepository // this spec
 }
 
 // ResearchFacetSettings are plain values from wiring.
@@ -101,8 +101,8 @@ type researchFacetService struct {
 	profileService          shared.ProfileService
 	coreAdapter             adapters.CoreAdapter
 	eventSink               adapters.EventSink
-	researchRepository      repositories.ResearchRepository
-	facetProgressRepository repositories.FacetProgressRepository
+	researchRepository      researchrepositories.ResearchRepository
+	facetProgressRepository researchrepositories.FacetProgressRepository
 	settings                ResearchFacetSettings
 	logger                  *slog.Logger
 	currentTime             func() time.Time
@@ -276,7 +276,7 @@ func (service *researchFacetService) ResetFacets() error {
 	}
 	// 2. Replace claims.jsonl with an empty file.
 	if err := service.researchRepository.ReplaceClaims([]models.Claim{}); err != nil {
-		return service.logResearchFailure(researcherrors.NewErrSavingResearch(repositories.ResearchClaimsFile, err))
+		return service.logResearchFailure(researcherrors.NewErrSavingResearch(researchrepositories.ResearchClaimsFile, err))
 	}
 	service.logger.Info("research facets reset")
 	return nil
@@ -904,13 +904,13 @@ func researchClaimIDSet(claims []models.Claim) map[string]bool {
 
 // facetOutputFileName is research/facet_outputs/<facet>.json, for error messages.
 func facetOutputFileName(facet string) string {
-	return repositories.FacetOutputDirectory + "/" + facet + ".json"
+	return researchrepositories.FacetOutputDirectory + "/" + facet + ".json"
 }
 
 // saveFacetProgress saves facets.json, turning a storage failure into ErrSavingFacetProgress.
 func (service *researchFacetService) saveFacetProgress(progress *models.FacetProgress) error {
 	if err := service.facetProgressRepository.SaveFacetProgress(progress); err != nil {
-		return researcherrors.NewErrSavingFacetProgress(repositories.FacetProgressFile, err)
+		return researcherrors.NewErrSavingFacetProgress(researchrepositories.FacetProgressFile, err)
 	}
 	return nil
 }
@@ -927,13 +927,13 @@ func (service *researchFacetService) findAllClaims() ([]models.Claim, error) {
 	if errors.As(err, &corruptError) || errors.As(err, &versionError) {
 		return nil, err
 	}
-	return nil, researcherrors.NewErrLoadingResearch(repositories.ResearchClaimsFile, err)
+	return nil, researcherrors.NewErrLoadingResearch(researchrepositories.ResearchClaimsFile, err)
 }
 
 // appendClaims appends claims to claims.jsonl with one call, turning a failure into ErrSavingResearch.
 func (service *researchFacetService) appendClaims(claims []models.Claim) error {
 	if err := service.researchRepository.AppendClaims(claims); err != nil {
-		return researcherrors.NewErrSavingResearch(repositories.ResearchClaimsFile, err)
+		return researcherrors.NewErrSavingResearch(researchrepositories.ResearchClaimsFile, err)
 	}
 	return nil
 }

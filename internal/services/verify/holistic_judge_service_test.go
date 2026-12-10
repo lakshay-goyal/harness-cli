@@ -25,7 +25,10 @@ import (
 	"harness_cli/internal/apperrors/verifyerrors"
 	"harness_cli/internal/assets"
 	"harness_cli/internal/models"
-	"harness_cli/internal/repositories"
+	"harness_cli/internal/repositories/intakerepositories"
+	"harness_cli/internal/repositories/researchrepositories"
+	"harness_cli/internal/repositories/simulaterepositories"
+	"harness_cli/internal/repositories/verifyrepositories"
 	"harness_cli/internal/services/intake"
 	"harness_cli/internal/storage"
 	"harness_cli/internal/testutil"
@@ -176,12 +179,12 @@ type holisticTestRig struct {
 
 // newHolisticTestService builds the real service with real S04, S06 and S44 pieces on one store.
 func newHolisticTestService(fileStore storage.FileStore, judge adapters.JudgeAdapter, labelSource HumanLabelSource, logger *slog.Logger, clock func() time.Time) HolisticJudgeService {
-	intentService := intake.NewIntentService(repositories.NewIntentRepository(fileStore), testutil.DiscardLogger())
+	intentService := intake.NewIntentService(intakerepositories.NewIntentRepository(fileStore), testutil.DiscardLogger())
 	return NewHolisticJudgeService(
 		intentService,
-		repositories.NewResearchRepository(fileStore),
-		repositories.NewSimulationOutputReader(fileStore),
-		repositories.NewHolisticJudgeRepository(fileStore),
+		researchrepositories.NewResearchRepository(fileStore),
+		simulaterepositories.NewSimulationOutputReader(fileStore),
+		verifyrepositories.NewHolisticJudgeRepository(fileStore),
 		labelSource,
 		judge,
 		logger,
@@ -237,7 +240,7 @@ func newHolisticTestIntent() *models.IntentContract {
 func holisticSaveIntent(t *testing.T, fileStore storage.FileStore, intent *models.IntentContract) {
 	t.Helper()
 
-	if err := repositories.NewIntentRepository(fileStore).SaveIntent(intent); err != nil {
+	if err := intakerepositories.NewIntentRepository(fileStore).SaveIntent(intent); err != nil {
 		t.Fatalf("could not save the intent for the test: %v", err)
 	}
 }
@@ -246,7 +249,7 @@ func holisticSaveIntent(t *testing.T, fileStore storage.FileStore, intent *model
 func holisticSaveGaps(t *testing.T, fileStore storage.FileStore, gaps []models.Gap) {
 	t.Helper()
 
-	if err := repositories.NewResearchRepository(fileStore).SaveGaps(testutil.NewTestGapList(gaps)); err != nil {
+	if err := researchrepositories.NewResearchRepository(fileStore).SaveGaps(testutil.NewTestGapList(gaps)); err != nil {
 		t.Fatalf("could not save the gaps for the test: %v", err)
 	}
 }

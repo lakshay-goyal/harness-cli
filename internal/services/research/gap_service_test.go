@@ -18,7 +18,7 @@ import (
 	"harness_cli/internal/apperrors/sharederrors"
 	"harness_cli/internal/assets"
 	"harness_cli/internal/models"
-	"harness_cli/internal/repositories"
+	"harness_cli/internal/repositories/researchrepositories"
 	"harness_cli/internal/testutil"
 )
 
@@ -512,7 +512,7 @@ func TestAnalyzeGapsSavesReferenceBriefThenGaps(t *testing.T) {
 			gapList, err := harness.analyze()
 
 			requireNoError(t, err, "analysing the gaps")
-			expectedOrder := []string{repositories.ResearchReferenceFile, repositories.ResearchBriefFile, repositories.ResearchGapsFile}
+			expectedOrder := []string{researchrepositories.ResearchReferenceFile, researchrepositories.ResearchBriefFile, researchrepositories.ResearchGapsFile}
 			if !reflect.DeepEqual(harness.store.researchWritePaths(), expectedOrder) {
 				t.Errorf("expected writes %v, got %v", expectedOrder, harness.store.researchWritePaths())
 			}
@@ -525,14 +525,14 @@ func TestAnalyzeGapsSavesReferenceBriefThenGaps(t *testing.T) {
 			if gapList == nil || !reflect.DeepEqual(gapList.Gaps, savedGaps.Gaps) || len(savedGaps.Gaps) != len(testCase.proposal.Gaps) {
 				t.Errorf("expected the returned list to equal the saved one, got %+v and %+v", gapList, savedGaps)
 			}
-			if len(testCase.proposal.Gaps) == 0 && !strings.Contains(string(readStoredBytes(t, harness.store, repositories.ResearchGapsFile)), `"gaps": []`) {
-				t.Errorf("expected gaps.json to hold an empty list, got %s", readStoredBytes(t, harness.store, repositories.ResearchGapsFile))
+			if len(testCase.proposal.Gaps) == 0 && !strings.Contains(string(readStoredBytes(t, harness.store, researchrepositories.ResearchGapsFile)), `"gaps": []`) {
+				t.Errorf("expected gaps.json to hold an empty list, got %s", readStoredBytes(t, harness.store, researchrepositories.ResearchGapsFile))
 			}
 			claims, err := harness.researchRepository.FindClaims()
 			requireNoError(t, err, "reading the claims")
 			expectedBrief := renderGapBrief(gapTestGoal, reference, savedGaps, claims)
-			if !bytes.Equal(readStoredBytes(t, harness.store, repositories.ResearchBriefFile), expectedBrief) {
-				t.Errorf("expected brief.md rendered from the saved files, got\n%s\nwant\n%s", readStoredBytes(t, harness.store, repositories.ResearchBriefFile), expectedBrief)
+			if !bytes.Equal(readStoredBytes(t, harness.store, researchrepositories.ResearchBriefFile), expectedBrief) {
+				t.Errorf("expected brief.md rendered from the saved files, got\n%s\nwant\n%s", readStoredBytes(t, harness.store, researchrepositories.ResearchBriefFile), expectedBrief)
 			}
 			if harness.phaseStatus(t, models.PhaseResearch) != models.PhaseStatusRunning {
 				t.Errorf("expected research running after an analysis, got %q", harness.phaseStatus(t, models.PhaseResearch))
@@ -562,12 +562,12 @@ func requireGapSavingResearchFile(t *testing.T, err error, fileName string) {
 func TestAnalyzeGapsWhenBriefSaveFailsLeavesNoGapsFile(t *testing.T) {
 	harness := newGapTestHarness(t, gapTestOptions{})
 	harness.seedVerifiedClaims(t, "C1", "C2")
-	harness.store.failWritePath = repositories.ResearchBriefFile
+	harness.store.failWritePath = researchrepositories.ResearchBriefFile
 
 	_, err := harness.analyze()
 
-	requireGapSavingResearchFile(t, err, repositories.ResearchBriefFile)
-	if harness.fileExists(t, repositories.ResearchGapsFile) {
+	requireGapSavingResearchFile(t, err, researchrepositories.ResearchBriefFile)
+	if harness.fileExists(t, researchrepositories.ResearchGapsFile) {
 		t.Errorf("expected no gaps.json after a failed brief save")
 	}
 	harness.store.failWritePath = ""
@@ -586,10 +586,10 @@ func TestAnalyzeGapsWhenReferenceOrGapsSaveFailsReturnsSavingResearch(t *testing
 		failPath      string
 		expectedFiles map[string]bool
 	}{
-		{name: "reference save fails", failPath: repositories.ResearchReferenceFile, expectedFiles: map[string]bool{
-			repositories.ResearchReferenceFile: false, repositories.ResearchBriefFile: false, repositories.ResearchGapsFile: false}},
-		{name: "gaps save fails", failPath: repositories.ResearchGapsFile, expectedFiles: map[string]bool{
-			repositories.ResearchReferenceFile: true, repositories.ResearchBriefFile: true, repositories.ResearchGapsFile: false}},
+		{name: "reference save fails", failPath: researchrepositories.ResearchReferenceFile, expectedFiles: map[string]bool{
+			researchrepositories.ResearchReferenceFile: false, researchrepositories.ResearchBriefFile: false, researchrepositories.ResearchGapsFile: false}},
+		{name: "gaps save fails", failPath: researchrepositories.ResearchGapsFile, expectedFiles: map[string]bool{
+			researchrepositories.ResearchReferenceFile: true, researchrepositories.ResearchBriefFile: true, researchrepositories.ResearchGapsFile: false}},
 	}
 
 	for _, testCase := range testCases {
@@ -636,7 +636,7 @@ func TestRefreshOverDecidedGapsAppendsAuditEntry(t *testing.T) {
 		t.Fatalf("expected one entry %+v, got %+v", expectedEntry, refreshedEntries)
 	}
 	auditIndex := harness.store.indexOf("append", testAuditFileName, "gaps_refreshed")
-	gapsWriteIndex := harness.store.indexOf("write", repositories.ResearchGapsFile, "")
+	gapsWriteIndex := harness.store.indexOf("write", researchrepositories.ResearchGapsFile, "")
 	if auditIndex < 0 || gapsWriteIndex < 0 || auditIndex > gapsWriteIndex {
 		t.Errorf("expected the audit entry (at %d) before the gaps.json save (at %d)", auditIndex, gapsWriteIndex)
 	}
@@ -686,8 +686,8 @@ func TestRefreshWhenASaveFailsKeepsTheEarlierAnalysis(t *testing.T) {
 		failPath          string
 		expectedBriefText string
 	}{
-		{name: "brief save fails", failPath: repositories.ResearchBriefFile, expectedBriefText: "# Research brief"},
-		{name: "gaps save fails", failPath: repositories.ResearchGapsFile, expectedBriefText: "First step"},
+		{name: "brief save fails", failPath: researchrepositories.ResearchBriefFile, expectedBriefText: "# Research brief"},
+		{name: "gaps save fails", failPath: researchrepositories.ResearchGapsFile, expectedBriefText: "First step"},
 	}
 
 	for _, testCase := range testCases {
@@ -695,17 +695,17 @@ func TestRefreshWhenASaveFailsKeepsTheEarlierAnalysis(t *testing.T) {
 			harness := newGapTestHarness(t, gapTestOptions{})
 			harness.seedSavedAnalysis(t, []models.Gap{gapTestDecidedGap("G1", models.GapSeverityMust, models.GapDecisionAdopted, "", false)})
 			harness.passPhase(t, models.PhaseResearch, models.GateGapsAcknowledged)
-			referenceBefore := readStoredBytes(t, harness.store, repositories.ResearchReferenceFile)
-			gapsBefore := readStoredBytes(t, harness.store, repositories.ResearchGapsFile)
+			referenceBefore := readStoredBytes(t, harness.store, researchrepositories.ResearchReferenceFile)
+			gapsBefore := readStoredBytes(t, harness.store, researchrepositories.ResearchGapsFile)
 			harness.store.failWritePath = testCase.failPath
 
 			_, err := harness.service.LoadOrAnalyzeGaps(context.Background(), true)
 
 			requireGapSavingResearchFile(t, err, testCase.failPath)
 			harness.store.failWritePath = ""
-			requireStoredBytesUnchanged(t, harness.store, repositories.ResearchReferenceFile, referenceBefore)
-			requireStoredBytesUnchanged(t, harness.store, repositories.ResearchGapsFile, gapsBefore)
-			brief := string(readStoredBytes(t, harness.store, repositories.ResearchBriefFile))
+			requireStoredBytesUnchanged(t, harness.store, researchrepositories.ResearchReferenceFile, referenceBefore)
+			requireStoredBytesUnchanged(t, harness.store, researchrepositories.ResearchGapsFile, gapsBefore)
+			brief := string(readStoredBytes(t, harness.store, researchrepositories.ResearchBriefFile))
 			if strings.Contains(brief, "one-click unsubscribe header") || !strings.Contains(brief, testCase.expectedBriefText) {
 				t.Errorf("expected brief.md of the earlier analysis (with %q), got\n%s", testCase.expectedBriefText, brief)
 			}
@@ -946,7 +946,7 @@ func TestGapsWithCorruptGapsFileReturnsALoadingError(t *testing.T) {
 		t.Run(testCase.name, func(t *testing.T) {
 			harness := newGapTestHarness(t, gapTestOptions{})
 			harness.seedSavedAnalysis(t, []models.Gap{gapTestPendingGap("G1", models.GapSeverityMust)})
-			requireNoError(t, harness.store.MemoryFileStore.WriteFile(repositories.ResearchGapsFile, []byte(testCase.contents)), "corrupting gaps.json")
+			requireNoError(t, harness.store.MemoryFileStore.WriteFile(researchrepositories.ResearchGapsFile, []byte(testCase.contents)), "corrupting gaps.json")
 			prompter := newScriptedGapPrompter(map[string]string{"G1": "adopt"})
 
 			decideError := harness.service.DecideGaps(prompter)
@@ -958,8 +958,8 @@ func TestGapsWithCorruptGapsFileReturnsALoadingError(t *testing.T) {
 					t.Fatalf("expected a load failure, got %v", err)
 				}
 				requireExitCode(t, err, sharederrors.ExitCodeInternalError)
-				if !strings.Contains(err.Error(), repositories.ResearchGapsFile) {
-					t.Errorf("expected the error to name %s, got %q", repositories.ResearchGapsFile, err.Error())
+				if !strings.Contains(err.Error(), researchrepositories.ResearchGapsFile) {
+					t.Errorf("expected the error to name %s, got %q", researchrepositories.ResearchGapsFile, err.Error())
 				}
 			}
 			if len(prompter.asked) != 0 {
@@ -980,8 +980,8 @@ func TestLoadOrAnalyzeGapsWithoutReferenceFileReturnsNotFound(t *testing.T) {
 	analysis, err := harness.service.LoadOrAnalyzeGaps(context.Background(), false)
 
 	var notFoundError *researcherrors.ErrResearchArtifactNotFound
-	if !errors.As(err, &notFoundError) || notFoundError.FileName != repositories.ResearchReferenceFile {
-		t.Fatalf("expected ErrResearchArtifactNotFound for %s, got %v (analysis %+v)", repositories.ResearchReferenceFile, err, analysis)
+	if !errors.As(err, &notFoundError) || notFoundError.FileName != researchrepositories.ResearchReferenceFile {
+		t.Fatalf("expected ErrResearchArtifactNotFound for %s, got %v (analysis %+v)", researchrepositories.ResearchReferenceFile, err, analysis)
 	}
 	requireExitCode(t, err, sharederrors.ExitCodeNotFound)
 	harness.requireCoreNotCalled(t)
@@ -1058,8 +1058,8 @@ func TestLoadSavedGapsReadsOnlyTheSavedList(t *testing.T) {
 		_, err := harness.service.LoadSavedGaps()
 
 		var notFoundError *researcherrors.ErrResearchArtifactNotFound
-		if !errors.As(err, &notFoundError) || notFoundError.FileName != repositories.ResearchGapsFile {
-			t.Fatalf("expected ErrResearchArtifactNotFound for %s, got %v", repositories.ResearchGapsFile, err)
+		if !errors.As(err, &notFoundError) || notFoundError.FileName != researchrepositories.ResearchGapsFile {
+			t.Fatalf("expected ErrResearchArtifactNotFound for %s, got %v", researchrepositories.ResearchGapsFile, err)
 		}
 		harness.requireCoreNotCalled(t)
 		harness.requireNoResearchFilesWritten(t)
@@ -1074,8 +1074,8 @@ func TestDecideGapsWithoutGapsFileReturnsNotFound(t *testing.T) {
 	err := harness.service.DecideGaps(prompter)
 
 	var notFoundError *researcherrors.ErrResearchArtifactNotFound
-	if !errors.As(err, &notFoundError) || notFoundError.FileName != repositories.ResearchGapsFile {
-		t.Fatalf("expected ErrResearchArtifactNotFound for %s, got %v", repositories.ResearchGapsFile, err)
+	if !errors.As(err, &notFoundError) || notFoundError.FileName != researchrepositories.ResearchGapsFile {
+		t.Fatalf("expected ErrResearchArtifactNotFound for %s, got %v", researchrepositories.ResearchGapsFile, err)
 	}
 	requireExitCode(t, err, sharederrors.ExitCodeNotFound)
 	if len(prompter.asked) != 0 {
@@ -1262,7 +1262,7 @@ func TestDecideGapsMustOverrideWritesAuditAndPasses(t *testing.T) {
 		t.Fatalf("expected one entry %+v, got %+v", expectedEntry, overrideEntries)
 	}
 	auditIndex := harness.store.indexOf("append", testAuditFileName, "gap_override")
-	overrideSaveIndex := harness.store.indexOf("write", repositories.ResearchGapsFile, `"override": true`)
+	overrideSaveIndex := harness.store.indexOf("write", researchrepositories.ResearchGapsFile, `"override": true`)
 	if auditIndex < 0 || overrideSaveIndex < 0 || auditIndex > overrideSaveIndex {
 		t.Errorf("expected the audit line (at %d) before the override is saved (at %d)", auditIndex, overrideSaveIndex)
 	}
@@ -1270,7 +1270,7 @@ func TestDecideGapsMustOverrideWritesAuditAndPasses(t *testing.T) {
 	if harness.phaseStatus(t, models.PhaseResearch) != models.PhaseStatusPassed {
 		t.Errorf("expected research passed, got %q", harness.phaseStatus(t, models.PhaseResearch))
 	}
-	if !strings.Contains(string(readStoredBytes(t, harness.store, repositories.ResearchBriefFile)), "rejected (override): "+gapTestRejectReason) {
+	if !strings.Contains(string(readStoredBytes(t, harness.store, researchrepositories.ResearchBriefFile)), "rejected (override): "+gapTestRejectReason) {
 		t.Errorf("expected brief.md re-rendered with the override")
 	}
 }
@@ -1302,7 +1302,7 @@ func TestDecideGapsRejectedMustWithoutOverrideReturnsMustGapRejected(t *testing.
 		if record.Status != models.PhaseStatusBlocked || record.BlockedReason != "must gap G1 was rejected without an override" {
 			t.Errorf("expected research blocked naming G1, got %+v", record)
 		}
-		if !strings.Contains(string(readStoredBytes(t, harness.store, repositories.ResearchBriefFile)), "rejected: "+gapTestRejectReason) {
+		if !strings.Contains(string(readStoredBytes(t, harness.store, researchrepositories.ResearchBriefFile)), "rejected: "+gapTestRejectReason) {
 			t.Errorf("expected brief.md re-rendered with the rejection")
 		}
 	})
@@ -1437,12 +1437,12 @@ func TestDecideGapsWithAnswerOutsideTheOptionsReturnsInvalidInput(t *testing.T) 
 func TestDecideGapsWhenSavingFailsRecordsNoGate(t *testing.T) {
 	harness := newGapTestHarness(t, gapTestOptions{})
 	harness.seedSavedAnalysis(t, []models.Gap{gapTestPendingGap("G1", models.GapSeverityShould)})
-	harness.store.failWritePath = repositories.ResearchGapsFile
+	harness.store.failWritePath = researchrepositories.ResearchGapsFile
 	prompter := newScriptedGapPrompter(map[string]string{"G1": "adopt"})
 
 	err := harness.service.DecideGaps(prompter)
 
-	requireGapSavingResearchFile(t, err, repositories.ResearchGapsFile)
+	requireGapSavingResearchFile(t, err, researchrepositories.ResearchGapsFile)
 	requireNoGapGate(t, harness)
 	if harness.phaseStatus(t, models.PhaseResearch) == models.PhaseStatusPassed {
 		t.Errorf("expected research not passed after a failed save")
@@ -1526,7 +1526,7 @@ func TestDecideGapsAfterResearchPassedReturnsAlreadyDecided(t *testing.T) {
 	harness.seedSavedAnalysis(t, []models.Gap{gapTestDecidedGap("G1", models.GapSeverityMust, models.GapDecisionAdopted, "", false)})
 	harness.passPhase(t, models.PhaseResearch, models.GateGapsAcknowledged)
 	harness.passPhase(t, models.PhaseDesign, models.GateVariantPicked)
-	fileNames := []string{testStateFileName, testAuditFileName, repositories.ResearchGapsFile, repositories.ResearchBriefFile}
+	fileNames := []string{testStateFileName, testAuditFileName, researchrepositories.ResearchGapsFile, researchrepositories.ResearchBriefFile}
 	before := map[string][]byte{}
 	for _, fileName := range fileNames {
 		before[fileName] = readStoredBytes(t, harness.store, fileName)

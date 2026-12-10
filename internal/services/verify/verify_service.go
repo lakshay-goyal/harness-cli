@@ -13,7 +13,9 @@ import (
 	"harness_cli/internal/apperrors/monitorerrors"
 	"harness_cli/internal/apperrors/verifyerrors"
 	"harness_cli/internal/models"
-	"harness_cli/internal/repositories"
+	"harness_cli/internal/repositories/intakerepositories"
+	"harness_cli/internal/repositories/sharedrepositories"
+	"harness_cli/internal/repositories/verifyrepositories"
 	"harness_cli/internal/requests"
 	"harness_cli/internal/services/build"
 	"harness_cli/internal/services/design"
@@ -56,23 +58,23 @@ type VerifyHTMLWriter interface {
 
 // VerifyDependencies are the services the ladder calls. Only HTMLWriter and AgentEvalRunner may be nil.
 type VerifyDependencies struct {
-	PhaseService          shared.PhaseService           // S03
-	SpecService           design.SpecService            // S05
-	IntentRepository      repositories.IntentRepository // S04
-	LintService           design.SpecLintService        // S12 (with the S22 and S23 rules)
-	CostService           shared.CostService            // S22
-	NodeTestService       build.L1RunnerService         // S42
-	LLMEvalService        LLMEvalService                // S40
-	TrajectoryEvalService TrajectoryEvalService         // S41
-	EvalRepository        repositories.EvalRepository   // S40; agent eval cases (R26)
-	EventRepository       repositories.EventRepository  // S07; which agent-eval runs exist (R26)
-	AgentEvalRunner       AgentEvalRunner               // S58, wired by S61; nil = score recorded runs only (R28)
-	EdgeTestService       build.EdgeTestService         // S43
-	SimulationService     simulate.SimulationService    // S44
-	HolisticJudgeService  HolisticJudgeService          // S48
-	TraceabilityService   design.TraceabilityService    // S47
-	ReportRepository      repositories.ReportRepository // S21
-	HTMLWriter            VerifyHTMLWriter              // S50; nil = no HTML page
+	PhaseService          shared.PhaseService                 // S03
+	SpecService           design.SpecService                  // S05
+	IntentRepository      intakerepositories.IntentRepository // S04
+	LintService           design.SpecLintService              // S12 (with the S22 and S23 rules)
+	CostService           shared.CostService                  // S22
+	NodeTestService       build.L1RunnerService               // S42
+	LLMEvalService        LLMEvalService                      // S40
+	TrajectoryEvalService TrajectoryEvalService               // S41
+	EvalRepository        verifyrepositories.EvalRepository   // S40; agent eval cases (R26)
+	EventRepository       sharedrepositories.EventRepository  // S07; which agent-eval runs exist (R26)
+	AgentEvalRunner       AgentEvalRunner                     // S58, wired by S61; nil = score recorded runs only (R28)
+	EdgeTestService       build.EdgeTestService               // S43
+	SimulationService     simulate.SimulationService          // S44
+	HolisticJudgeService  HolisticJudgeService                // S48
+	TraceabilityService   design.TraceabilityService          // S47
+	ReportRepository      verifyrepositories.ReportRepository // S21
+	HTMLWriter            VerifyHTMLWriter                    // S50; nil = no HTML page
 	Clock                 func() time.Time
 	Logger                *slog.Logger
 }
@@ -539,7 +541,7 @@ func (service *verifyService) loadAgentEvalCases(node models.SpecNode) ([]models
 	if errors.Is(err, fs.ErrNotExist) {
 		return nil, nil
 	}
-	var decodeError *repositories.EvalDecodeError
+	var decodeError *verifyrepositories.EvalDecodeError
 	if errors.As(err, &decodeError) {
 		return nil, agentEvalProblem(node, models.CheckStatusUnknown, verifyAssertionAgentEvalCases, err)
 	}

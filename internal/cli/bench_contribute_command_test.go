@@ -10,7 +10,11 @@ import (
 
 	"harness_cli/internal/apperrors/sharederrors"
 	"harness_cli/internal/models"
-	"harness_cli/internal/repositories"
+	"harness_cli/internal/repositories/benchrepositories"
+	"harness_cli/internal/repositories/deployrepositories"
+	"harness_cli/internal/repositories/designrepositories"
+	"harness_cli/internal/repositories/intakerepositories"
+	"harness_cli/internal/repositories/monitorrepositories"
 	"harness_cli/internal/requests"
 	"harness_cli/internal/services/bench"
 	"harness_cli/internal/services/design"
@@ -58,17 +62,17 @@ func benchContributeCommandSeed(t *testing.T, fileStore *storage.MemoryFileStore
 	t.Helper()
 	entry := models.RunIndexEntry{SchemaVersion: 1, RunID: benchContributeCommandRunID, Status: models.RunStatusFailed, Trigger: models.RunTriggerSchedule,
 		StartedAt: testutil.FixedTime, RecordedAt: testutil.FixedTime}
-	if err := repositories.NewRunRepository(fileStore).AppendRunIndexEntry(entry); err != nil {
+	if err := deployrepositories.NewRunRepository(fileStore).AppendRunIndexEntry(entry); err != nil {
 		t.Fatalf("could not seed the run index: %v", err)
 	}
-	specRepository := repositories.NewSpecRepository(testutil.NewMemoryStoreWithSpec(t, "x_posting_valid.yaml", "spec.yaml"))
+	specRepository := designrepositories.NewSpecRepository(testutil.NewMemoryStoreWithSpec(t, "x_posting_valid.yaml", "spec.yaml"))
 	spec, err := specRepository.FindSpec("spec.yaml")
 	if err != nil {
 		t.Fatalf("could not load the x-posting spec: %v", err)
 	}
 	spec.Nodes[4].Verify.Assert = []string{"ledger: at most 3 posts per day"}
-	specService := design.NewSpecService(repositories.NewSpecRepository(fileStore), testutil.DiscardLogger())
-	if err := repositories.NewSpecRepository(fileStore).SaveSpec(models.DefaultSpecPath, spec); err != nil {
+	specService := design.NewSpecService(designrepositories.NewSpecRepository(fileStore), testutil.DiscardLogger())
+	if err := designrepositories.NewSpecRepository(fileStore).SaveSpec(models.DefaultSpecPath, spec); err != nil {
 		t.Fatalf("could not seed spec.yaml: %v", err)
 	}
 	savedSpec, err := specService.GetSpec(models.DefaultSpecPath)
@@ -81,41 +85,41 @@ func benchContributeCommandSeed(t *testing.T, fileStore *storage.MemoryFileStore
 	}
 	fixture := &models.RegressionFixture{SchemaVersion: 1, RunID: benchContributeCommandRunID, SpecHash: specHash, FailedNode: "publish",
 		ErrorCode: "unauthorized", Reason: "x/create_post answered 401", StartedAt: testutil.FixedTime, CapturedAt: testutil.FixedTime}
-	if _, err := repositories.NewRegressionFixtureRepository(fileStore).SaveRegressionFixture(fixture); err != nil {
+	if _, err := monitorrepositories.NewRegressionFixtureRepository(fileStore).SaveRegressionFixture(fixture); err != nil {
 		t.Fatalf("could not seed the fixture: %v", err)
 	}
 	intent := testutil.NewXPostingIntent()
 	intent.Goal = "Post my content calendar to X for jane.doe@example.com"
 	intent.Constraints = []string{"never post on weekends", "Call +44 20 7946 0958 if it breaks"}
-	if err := repositories.NewIntentRepository(fileStore).SaveIntent(intent); err != nil {
+	if err := intakerepositories.NewIntentRepository(fileStore).SaveIntent(intent); err != nil {
 		t.Fatalf("could not seed intent.yaml: %v", err)
 	}
 }
 
 // benchContributeCommandService builds the real contribution service on the memory store.
 func benchContributeCommandService(fileStore *storage.MemoryFileStore) bench.BenchContributionService {
-	specRepository := repositories.NewSpecRepository(fileStore)
-	openContributionTasks := func() repositories.BenchTaskRepository {
+	specRepository := designrepositories.NewSpecRepository(fileStore)
+	openContributionTasks := func() benchrepositories.BenchTaskRepository {
 		taskFiles := fstest.MapFS{}
-		filePaths, err := fileStore.ListFiles(path.Join(repositories.BenchContributionsDirectory, benchContributeCommandTaskID))
+		filePaths, err := fileStore.ListFiles(path.Join(benchrepositories.BenchContributionsDirectory, benchContributeCommandTaskID))
 		if err != nil {
-			return repositories.NewBenchTaskRepository(taskFiles, ".")
+			return benchrepositories.NewBenchTaskRepository(taskFiles, ".")
 		}
 		for _, filePath := range filePaths {
 			data, err := fileStore.ReadFile(filePath)
 			if err == nil {
-				taskFiles[strings.TrimPrefix(filePath, repositories.BenchContributionsDirectory+"/")] = &fstest.MapFile{Data: data}
+				taskFiles[strings.TrimPrefix(filePath, benchrepositories.BenchContributionsDirectory+"/")] = &fstest.MapFile{Data: data}
 			}
 		}
-		return repositories.NewBenchTaskRepository(taskFiles, ".")
+		return benchrepositories.NewBenchTaskRepository(taskFiles, ".")
 	}
 	return bench.NewBenchContributionService(bench.BenchContributionDependencies{
-		RunRepository:               repositories.NewRunRepository(fileStore),
-		RegressionFixtureRepository: repositories.NewRegressionFixtureRepository(fileStore),
-		IntentRepository:            repositories.NewIntentRepository(fileStore),
+		RunRepository:               deployrepositories.NewRunRepository(fileStore),
+		RegressionFixtureRepository: monitorrepositories.NewRegressionFixtureRepository(fileStore),
+		IntentRepository:            intakerepositories.NewIntentRepository(fileStore),
 		SpecService:                 design.NewSpecService(specRepository, testutil.DiscardLogger()),
 		SpecRepository:              specRepository,
-		BenchContributionRepository: repositories.NewBenchContributionRepository(fileStore),
+		BenchContributionRepository: benchrepositories.NewBenchContributionRepository(fileStore),
 		OpenContributionTasks:       openContributionTasks,
 		SecretScanner:               shared.NewSecretScanner(),
 		Logger:                      testutil.DiscardLogger(),
@@ -126,7 +130,7 @@ func benchContributeCommandService(fileStore *storage.MemoryFileStore) bench.Ben
 // benchContributeCommandDraftFiles lists the files in the draft folder of the test run.
 func benchContributeCommandDraftFiles(t *testing.T, fileStore *storage.MemoryFileStore) []string {
 	t.Helper()
-	filePaths, err := fileStore.ListFiles(path.Join(repositories.BenchContributionsDirectory, benchContributeCommandTaskID))
+	filePaths, err := fileStore.ListFiles(path.Join(benchrepositories.BenchContributionsDirectory, benchContributeCommandTaskID))
 	if err != nil {
 		t.Fatalf("could not list the draft folder: %v", err)
 	}
@@ -145,7 +149,7 @@ func TestBenchContributeCommandPrintsTheDraftFolderAndReviewNotes(t *testing.T) 
 	if result.ExitCode != sharederrors.ExitCodeSuccess {
 		t.Fatalf("expected exit 0, got %d: %s", result.ExitCode, result.Stderr)
 	}
-	folder := repositories.NewBenchContributionRepository(fileStore).ContributionFolder(benchContributeCommandTaskID)
+	folder := benchrepositories.NewBenchContributionRepository(fileStore).ContributionFolder(benchContributeCommandTaskID)
 	expectedLines := []string{
 		"Draft ForgeBench task prod-157f0f67e47d written for your review (nothing was sent anywhere):",
 		"  " + strings.TrimSuffix(folder, "/") + "/",

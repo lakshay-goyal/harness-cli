@@ -7,7 +7,12 @@ import (
 
 	"harness_cli/internal/adapters"
 	"harness_cli/internal/models"
-	"harness_cli/internal/repositories"
+	"harness_cli/internal/repositories/designrepositories"
+	"harness_cli/internal/repositories/intakerepositories"
+	"harness_cli/internal/repositories/researchrepositories"
+	"harness_cli/internal/repositories/sharedrepositories"
+	"harness_cli/internal/repositories/simulaterepositories"
+	"harness_cli/internal/repositories/verifyrepositories"
 	"harness_cli/internal/storage"
 	"harness_cli/internal/testutil"
 )
@@ -101,7 +106,7 @@ func scorecardTestSeedState(t *testing.T, store storage.FileStore, costUSD float
 		CreatedAt:     testutil.FixedTime,
 		UpdatedAt:     testutil.FixedTime,
 	}
-	scorecardTestStopOnError(t, "state.json", repositories.NewProjectRepository(store).SaveProjectState(state))
+	scorecardTestStopOnError(t, "state.json", sharedrepositories.NewProjectRepository(store).SaveProjectState(state))
 }
 
 // scorecardTestSeedIntent saves intent.yaml; "hubspot" never appears, "weekend" and "google_sheets" do.
@@ -109,14 +114,14 @@ func scorecardTestSeedIntent(t *testing.T, store storage.FileStore) {
 	t.Helper()
 	intent := testutil.NewJobSearchIntent()
 	intent.Constraints = []string{"never post on weekends"}
-	scorecardTestStopOnError(t, "intent.yaml", repositories.NewIntentRepository(store).SaveIntent(intent))
+	scorecardTestStopOnError(t, "intent.yaml", intakerepositories.NewIntentRepository(store).SaveIntent(intent))
 }
 
 // scorecardTestSeedEvents replaces events.jsonl with the given events.
 func scorecardTestSeedEvents(t *testing.T, store storage.FileStore, events []adapters.Event) {
 	t.Helper()
 	scorecardTestStopOnError(t, "events.jsonl", store.DeleteFile("events.jsonl"))
-	eventRepository := repositories.NewEventRepository(store)
+	eventRepository := sharedrepositories.NewEventRepository(store)
 	for _, event := range events {
 		scorecardTestStopOnError(t, "events.jsonl", eventRepository.AppendEvent(event))
 	}
@@ -151,8 +156,8 @@ func scorecardTestClaim(claimID string, status string) models.Claim {
 // scorecardTestSeedClaims replaces research/claims.jsonl with the given claims.
 func scorecardTestSeedClaims(t *testing.T, store storage.FileStore, claims []models.Claim) {
 	t.Helper()
-	scorecardTestStopOnError(t, "claims.jsonl", store.DeleteFile(repositories.ResearchClaimsFile))
-	scorecardTestStopOnError(t, "claims.jsonl", repositories.NewResearchRepository(store).AppendClaims(claims))
+	scorecardTestStopOnError(t, "claims.jsonl", store.DeleteFile(researchrepositories.ResearchClaimsFile))
+	scorecardTestStopOnError(t, "claims.jsonl", researchrepositories.NewResearchRepository(store).AppendClaims(claims))
 }
 
 // scorecardTestGap builds one Forge gap.
@@ -164,13 +169,13 @@ func scorecardTestGap(gapID string, severity string, requestSays string, practic
 func scorecardTestSeedGaps(t *testing.T, store storage.FileStore, gaps []models.Gap) {
 	t.Helper()
 	gapList := &models.GapList{SchemaVersion: models.CurrentGapListSchemaVersion, Gaps: gaps}
-	scorecardTestStopOnError(t, "gaps.json", repositories.NewResearchRepository(store).SaveGaps(gapList))
+	scorecardTestStopOnError(t, "gaps.json", researchrepositories.NewResearchRepository(store).SaveGaps(gapList))
 }
 
 // scorecardTestSeedVariant saves variants/<letter>/variant.json and, unless lintMode says missing, lint.json.
 func scorecardTestSeedVariant(t *testing.T, store storage.FileStore, letter string, attempts int, lintMode int) {
 	t.Helper()
-	variantRepository := repositories.NewVariantRepository(store)
+	variantRepository := designrepositories.NewVariantRepository(store)
 	record := &models.VariantRecord{
 		SchemaVersion: models.CurrentVariantRecordSchemaVersion,
 		Letter:        letter,
@@ -209,7 +214,7 @@ func scorecardTestSeedReport(t *testing.T, store storage.FileStore, verdict stri
 		Layers:        layers,
 		CreatedAt:     testutil.FixedTime,
 	}
-	_, err = repositories.NewReportRepository(store).SaveReport(report)
+	_, err = verifyrepositories.NewReportRepository(store).SaveReport(report)
 	scorecardTestStopOnError(t, "report", err)
 }
 
@@ -265,7 +270,7 @@ func scorecardTestSeedSimulation(t *testing.T, store storage.FileStore, simulati
 		Timeline:      []models.TimelineEntry{},
 		CreatedAt:     testutil.FixedTime,
 	}
-	scorecardTestStopOnError(t, "sim run", repositories.NewSimulationRepository(store, storage.NewMemoryFileStore()).SaveRun(run))
+	scorecardTestStopOnError(t, "sim run", simulaterepositories.NewSimulationRepository(store, storage.NewMemoryFileStore()).SaveRun(run))
 
 	summary := models.SimulationSummary{
 		SchemaVersion:  models.CurrentSimulationSchemaVersion,

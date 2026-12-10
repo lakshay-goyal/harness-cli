@@ -15,7 +15,10 @@ import (
 	"time"
 
 	"harness_cli/internal/models"
-	"harness_cli/internal/repositories"
+	"harness_cli/internal/repositories/deployrepositories"
+	"harness_cli/internal/repositories/intakerepositories"
+	"harness_cli/internal/repositories/researchrepositories"
+	"harness_cli/internal/repositories/sharedrepositories"
 	"harness_cli/internal/services/intake"
 	"harness_cli/internal/services/shared"
 	"harness_cli/internal/storage"
@@ -111,7 +114,7 @@ func scriptedWaveSevenEnvironment(t *testing.T, workingDirectory string, scriptJ
 func waveSevenSignedReadOnlyIntent(t *testing.T, forgeFileStore storage.FileStore) {
 	t.Helper()
 
-	intentRepository := repositories.NewIntentRepository(forgeFileStore)
+	intentRepository := intakerepositories.NewIntentRepository(forgeFileStore)
 	intent := testutil.NewXPostingIntent()
 	intent.IrreversibleActions = nil
 	intent.SuccessCriteria = intent.SuccessCriteria[:1]
@@ -129,8 +132,8 @@ func waveSevenSignedReadOnlyIntent(t *testing.T, forgeFileStore storage.FileStor
 func waveSevenPassPhasesUpToVerify(t *testing.T, forgeFileStore storage.FileStore) {
 	t.Helper()
 
-	phaseService := shared.NewPhaseService(repositories.NewProjectRepository(forgeFileStore),
-		repositories.NewAuditRepository(forgeFileStore), testutil.DiscardLogger(), time.Now)
+	phaseService := shared.NewPhaseService(sharedrepositories.NewProjectRepository(forgeFileStore),
+		sharedrepositories.NewAuditRepository(forgeFileStore), testutil.DiscardLogger(), time.Now)
 	for _, phaseGate := range models.PipelinePhases() {
 		if phaseGate.Phase == models.PhaseVerify {
 			return
@@ -670,7 +673,7 @@ func seedPromotedVersions(t *testing.T, workingDirectory string) {
 	t.Helper()
 
 	forgeFileStore := storage.NewLocalFileStore(filepath.Join(workingDirectory, ".forge"))
-	versionRepository := repositories.NewVersionRepository(forgeFileStore, storage.NewLocalFileStore(workingDirectory))
+	versionRepository := deployrepositories.NewVersionRepository(forgeFileStore, storage.NewLocalFileStore(workingDirectory))
 	createdAt := time.Now().UTC().Add(-48 * time.Hour).Truncate(time.Second)
 	parentVersion := ""
 	for versionIndex, version := range []string{"v1.0.0", "v1.1.0"} {
@@ -827,7 +830,7 @@ func waveSevenSeedRecurringProject(t *testing.T, projectDirectory string) {
 	}
 	claim := testutil.NewTestClaim("C1", models.ClaimFacetPlatform, models.ClaimLevelMust)
 	claim.Claim = "The X API free tier allows 17 posts per 24 hours per user."
-	if err := repositories.NewResearchRepository(forgeFileStore).AppendClaims([]models.Claim{claim}); err != nil {
+	if err := researchrepositories.NewResearchRepository(forgeFileStore).AppendClaims([]models.Claim{claim}); err != nil {
 		t.Fatalf("could not append the claim: %v", err)
 	}
 	waveSevenPinXPostingRecipe(t, projectDirectory)
@@ -850,7 +853,7 @@ func waveSevenPinXPostingRecipe(t *testing.T, projectDirectory string) {
 	}
 	lock := &models.ForgeLock{SchemaVersion: models.CurrentForgeLockSchemaVersion,
 		Recipes: []models.LockedItem{{ID: "social/x-posting", Version: shown.Version, Hash: shown.ContentHash}}}
-	if err := repositories.NewLockRepository(storage.NewLocalFileStore(projectDirectory)).SaveLock(lock); err != nil {
+	if err := sharedrepositories.NewLockRepository(storage.NewLocalFileStore(projectDirectory)).SaveLock(lock); err != nil {
 		t.Fatalf("could not save forge.lock: %v", err)
 	}
 }

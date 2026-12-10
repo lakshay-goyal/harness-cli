@@ -17,7 +17,9 @@ import (
 
 	"harness_cli/internal/adapters"
 	"harness_cli/internal/models"
-	"harness_cli/internal/repositories"
+	"harness_cli/internal/repositories/deployrepositories"
+	"harness_cli/internal/repositories/designrepositories"
+	"harness_cli/internal/repositories/intakerepositories"
 	"harness_cli/internal/services/design"
 	"harness_cli/internal/services/intake"
 	"harness_cli/internal/services/shared"
@@ -443,8 +445,8 @@ func newDeployServiceFixture(t *testing.T) *deployServiceFixture {
 	if err := projectStore.WriteFile(models.CompiledEntryFile, []byte("// main\n")); err != nil {
 		t.Fatalf("could not write src/main.ts: %v", err)
 	}
-	realSpecService := design.NewSpecService(repositories.NewSpecRepository(storage.NewMemoryFileStore()), testutil.DiscardLogger())
-	realIntentService := intake.NewIntentService(repositories.NewIntentRepository(storage.NewMemoryFileStore()), testutil.DiscardLogger())
+	realSpecService := design.NewSpecService(designrepositories.NewSpecRepository(storage.NewMemoryFileStore()), testutil.DiscardLogger())
+	realIntentService := intake.NewIntentService(intakerepositories.NewIntentRepository(storage.NewMemoryFileStore()), testutil.DiscardLogger())
 	forgeStore := &deployCountingFileStore{MemoryFileStore: forgeMemory}
 	return &deployServiceFixture{
 		forgeMemory:   forgeMemory,
@@ -485,14 +487,14 @@ func (fixture *deployServiceFixture) build() DeployService {
 		runStore = fixture.forgeStore
 	}
 	logger := slog.New(slog.NewJSONHandler(fixture.logOutput, &slog.HandlerOptions{Level: slog.LevelDebug}))
-	approvalService := NewApprovalService(repositories.NewApprovalRepository(fixture.forgeStore), deployFakeSecretScanner{}, logger, fixture.clock.currentTime)
+	approvalService := NewApprovalService(deployrepositories.NewApprovalRepository(fixture.forgeStore), deployFakeSecretScanner{}, logger, fixture.clock.currentTime)
 	dependencies := DeployDependencies{
 		PhaseService:         fixture.phaseService,
 		IntentService:        fixture.intentService,
 		SpecService:          fixture.specService,
 		ApprovalService:      approvalService,
-		DeploymentRepository: repositories.NewDeploymentRepository(deploymentStore),
-		RunRepository:        repositories.NewRunRepository(runStore),
+		DeploymentRepository: deployrepositories.NewDeploymentRepository(deploymentStore),
+		RunRepository:        deployrepositories.NewRunRepository(runStore),
 		Deployer:             fixture.deployer,
 		NodeRunner:           fixture.nodeRunner,
 		ProcessRunner:        fixture.processRunner,
@@ -545,7 +547,7 @@ func (fixture *deployServiceFixture) canaryDeployment(t *testing.T) *models.Depl
 func (fixture *deployServiceFixture) writeDeployment(t *testing.T, deployment *models.Deployment) {
 	t.Helper()
 
-	if err := repositories.NewDeploymentRepository(fixture.forgeMemory).SaveDeployment(deployment); err != nil {
+	if err := deployrepositories.NewDeploymentRepository(fixture.forgeMemory).SaveDeployment(deployment); err != nil {
 		t.Fatalf("could not save the deployment: %v", err)
 	}
 }
@@ -554,7 +556,7 @@ func (fixture *deployServiceFixture) writeDeployment(t *testing.T, deployment *m
 func (fixture *deployServiceFixture) savedDeployment(t *testing.T) *models.Deployment {
 	t.Helper()
 
-	deployment, err := repositories.NewDeploymentRepository(fixture.forgeMemory).FindDeployment()
+	deployment, err := deployrepositories.NewDeploymentRepository(fixture.forgeMemory).FindDeployment()
 	if err != nil {
 		t.Fatalf("expected a saved deployment, got %v", err)
 	}
@@ -576,7 +578,7 @@ func (fixture *deployServiceFixture) deploymentFileExists(t *testing.T) bool {
 func (fixture *deployServiceFixture) indexEntries(t *testing.T) []models.RunIndexEntry {
 	t.Helper()
 
-	entries, err := repositories.NewRunRepository(fixture.forgeMemory).ListRunIndexEntries()
+	entries, err := deployrepositories.NewRunRepository(fixture.forgeMemory).ListRunIndexEntries()
 	if err != nil {
 		t.Fatalf("could not read the run index: %v", err)
 	}
@@ -587,7 +589,7 @@ func (fixture *deployServiceFixture) indexEntries(t *testing.T) []models.RunInde
 func (fixture *deployServiceFixture) runOutput(t *testing.T, runID string) string {
 	t.Helper()
 
-	output, err := repositories.NewRunRepository(fixture.forgeMemory).FindRunOutput(runID)
+	output, err := deployrepositories.NewRunRepository(fixture.forgeMemory).FindRunOutput(runID)
 	if err != nil {
 		t.Fatalf("could not read output.log: %v", err)
 	}
@@ -607,7 +609,7 @@ func (fixture *deployServiceFixture) approvalFileText(runID string) string {
 func (fixture *deployServiceFixture) approvalEntry(t *testing.T, runID string, nodeID string) models.ApprovalEntry {
 	t.Helper()
 
-	approvalFile, err := repositories.NewApprovalRepository(fixture.forgeMemory).FindApprovalFile(runID)
+	approvalFile, err := deployrepositories.NewApprovalRepository(fixture.forgeMemory).FindApprovalFile(runID)
 	if err != nil {
 		t.Fatalf("could not read the approval file: %v", err)
 	}

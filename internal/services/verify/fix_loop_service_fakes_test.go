@@ -14,7 +14,8 @@ import (
 	"harness_cli/internal/apperrors/sharederrors"
 	"harness_cli/internal/apperrors/verifyerrors"
 	"harness_cli/internal/models"
-	"harness_cli/internal/repositories"
+	"harness_cli/internal/repositories/deployrepositories"
+	"harness_cli/internal/repositories/verifyrepositories"
 	"harness_cli/internal/requests"
 	"harness_cli/internal/services/design"
 	"harness_cli/internal/services/intake"
@@ -471,8 +472,8 @@ func (fixture *fixLoopFixture) dependencies() FixLoopDependencies {
 		CoreAdapter:             fixture.coreAdapter,
 		EventSink:               fixture.eventSink,
 		ProjectFileStore:        fixture.projectStore,
-		BlockedReportRepository: repositories.NewBlockedReportRepository(fixture.forgeStore),
-		DeploymentRepository:    repositories.NewDeploymentRepository(fixture.deployStore),
+		BlockedReportRepository: verifyrepositories.NewBlockedReportRepository(fixture.forgeStore),
+		DeploymentRepository:    deployrepositories.NewDeploymentRepository(fixture.deployStore),
 		Clock:                   fixture.clock,
 		RandomSource:            bytes.NewReader(fixLoopRandomBytes),
 		Logger:                  slog.New(slog.NewJSONHandler(fixture.logOutput, &slog.HandlerOptions{Level: slog.LevelDebug})),

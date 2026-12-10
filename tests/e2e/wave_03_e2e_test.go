@@ -9,7 +9,8 @@ import (
 	"strings"
 	"testing"
 
-	"harness_cli/internal/repositories"
+	"harness_cli/internal/repositories/intakerepositories"
+	"harness_cli/internal/repositories/researchrepositories"
 	"harness_cli/internal/storage"
 	"harness_cli/internal/testutil"
 )
@@ -27,10 +28,10 @@ func seedXPostingProject(t *testing.T, workingDirectory string, budgetUSDPerMont
 	forgeFileStore := storage.NewLocalFileStore(filepath.Join(workingDirectory, ".forge"))
 	intent := testutil.NewXPostingIntent()
 	intent.Budget.LLMUSDPerMonth = budgetUSDPerMonth
-	if err := repositories.NewIntentRepository(forgeFileStore).SaveIntent(intent); err != nil {
+	if err := intakerepositories.NewIntentRepository(forgeFileStore).SaveIntent(intent); err != nil {
 		t.Fatalf("could not save the intent: %v", err)
 	}
-	if err := repositories.NewResearchRepository(forgeFileStore).AppendClaims(testutil.NewXPostingClaims()); err != nil {
+	if err := researchrepositories.NewResearchRepository(forgeFileStore).AppendClaims(testutil.NewXPostingClaims()); err != nil {
 		t.Fatalf("could not append the claims: %v", err)
 	}
 }

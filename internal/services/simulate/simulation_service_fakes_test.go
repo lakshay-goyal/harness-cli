@@ -13,7 +13,7 @@ import (
 
 	"harness_cli/internal/adapters"
 	"harness_cli/internal/models"
-	"harness_cli/internal/repositories"
+	"harness_cli/internal/repositories/simulaterepositories"
 	"harness_cli/internal/services/design"
 	"harness_cli/internal/services/intake"
 	"harness_cli/internal/services/shared"
@@ -390,7 +390,7 @@ func newSimulationServiceFixture(t *testing.T) *simulationServiceFixture {
 // build makes the simulation service from the fixture on a real repository.
 func (fixture *simulationServiceFixture) build() SimulationService {
 	fixture.nodeRunner.forgeStore = fixture.forgeStore
-	simulationRepository := repositories.NewSimulationRepository(fixture.forgeStore, fixture.projectStore)
+	simulationRepository := simulaterepositories.NewSimulationRepository(fixture.forgeStore, fixture.projectStore)
 	logger := slog.New(slog.NewJSONHandler(fixture.logOutput, &slog.HandlerOptions{Level: slog.LevelDebug}))
 	dependencies := SimulationDependencies{
 		PhaseService:         fixture.phaseService,
@@ -406,7 +406,7 @@ func (fixture *simulationServiceFixture) build() SimulationService {
 func (fixture *simulationServiceFixture) savedRun(t *testing.T, runID string) *models.SimulationRun {
 	t.Helper()
 
-	run, err := repositories.NewSimulationOutputReader(fixture.forgeStore).FindRun(runID)
+	run, err := simulaterepositories.NewSimulationOutputReader(fixture.forgeStore).FindRun(runID)
 	if err != nil {
 		t.Fatalf("expected a saved result.json for %s, got %v", runID, err)
 	}

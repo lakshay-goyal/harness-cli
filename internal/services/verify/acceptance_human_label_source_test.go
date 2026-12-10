@@ -7,7 +7,7 @@ import (
 	"testing"
 
 	"harness_cli/internal/models"
-	"harness_cli/internal/repositories"
+	"harness_cli/internal/repositories/verifyrepositories"
 	"harness_cli/internal/storage"
 )
 
@@ -109,7 +109,7 @@ func TestFindHumanLabelsReturnsRepositoryErrorUnchanged(t *testing.T) {
 // S53 T18 (E03, E02): a corrupt labels file gives *AcceptanceDecodeError unchanged; a missing file gives an empty list.
 func TestFindHumanLabelsWithACorruptOrMissingLabelsFile(t *testing.T) {
 	fileStore := storage.NewMemoryFileStore()
-	source := NewAcceptanceHumanLabelSource(repositories.NewAcceptanceRepository(fileStore))
+	source := NewAcceptanceHumanLabelSource(verifyrepositories.NewAcceptanceRepository(fileStore))
 
 	missing, missingError := source.FindHumanLabels("run-A")
 	if missingError != nil || missing == nil || len(missing) != 0 {
@@ -121,7 +121,7 @@ func TestFindHumanLabelsWithACorruptOrMissingLabelsFile(t *testing.T) {
 	}
 	got, err := source.FindHumanLabels("run-A")
 
-	var decodeError *repositories.AcceptanceDecodeError
+	var decodeError *verifyrepositories.AcceptanceDecodeError
 	if !errors.As(err, &decodeError) {
 		t.Fatalf("expected an *AcceptanceDecodeError, got %v", err)
 	}

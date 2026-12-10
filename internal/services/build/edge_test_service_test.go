@@ -13,7 +13,7 @@ import (
 	"harness_cli/internal/assets"
 	"harness_cli/internal/logger"
 	"harness_cli/internal/models"
-	"harness_cli/internal/repositories"
+	"harness_cli/internal/repositories/designrepositories"
 	"harness_cli/internal/services/design"
 	"harness_cli/internal/storage"
 	"harness_cli/internal/testutil"
@@ -163,7 +163,7 @@ func newEdgeServiceForTest(t *testing.T, specText string, runner EdgeTestFileRun
 	if settings.SpecPath != "" {
 		specStore = newMemoryStoreWithText(t, settings.SpecPath, specText)
 	}
-	specService := design.NewSpecService(repositories.NewSpecRepository(specStore), testutil.DiscardLogger())
+	specService := design.NewSpecService(designrepositories.NewSpecRepository(specStore), testutil.DiscardLogger())
 	return NewEdgeTestService(specService, runner, projectStore, settings, testutil.DiscardLogger())
 }
 
@@ -236,7 +236,7 @@ func TestEdgeTestFilePathAndDefaultSettings(t *testing.T) {
 func TestRunEdgeTestsReturnsSpecErrorsAndUnknownForNoEdges(t *testing.T) {
 	projectStore := storage.NewMemoryFileStore()
 	runner := newEdgeFakeRunner()
-	specService := design.NewSpecService(repositories.NewSpecRepository(storage.NewMemoryFileStore()), testutil.DiscardLogger())
+	specService := design.NewSpecService(designrepositories.NewSpecRepository(storage.NewMemoryFileStore()), testutil.DiscardLogger())
 	missingSpecService := NewEdgeTestService(specService, runner, projectStore, DefaultEdgeTestSettings(), testutil.DiscardLogger())
 
 	layer, err := missingSpecService.RunEdgeTests(context.Background())
@@ -275,7 +275,7 @@ func TestRunEdgeTestsReturnsUnknownForASpecWithNoEdges(t *testing.T) {
 // T24 (R01, E03): a corrupt spec file returns the spec service's own error unchanged (same text, same exit code).
 func TestRunEdgeTestsReturnsACorruptSpecErrorUnchanged(t *testing.T) {
 	specStore := testutil.NewMemoryStoreWithSpec(t, "broken_not_yaml.yaml", edgeSpecPathInStore)
-	specService := design.NewSpecService(repositories.NewSpecRepository(specStore), testutil.DiscardLogger())
+	specService := design.NewSpecService(designrepositories.NewSpecRepository(specStore), testutil.DiscardLogger())
 	_, expectedError := specService.GetSpec(edgeSpecPathInStore)
 	if expectedError == nil {
 		t.Fatal("expected the corrupt test data to fail in GetSpec")
@@ -949,7 +949,7 @@ func TestRunEdgeTestsLogsStatusesButNotTestOutput(t *testing.T) {
 		edgePublishToRecordPath: {Status: models.CheckStatusErrorInfra, Failures: []models.CheckFailure{{Assertion: "sample", Message: "[forge-infra] " + secretOutputText}}},
 	}
 	specText := edgeServiceSpecYAML("[next_post, draft]", "[draft, publish]", "[publish, record]")
-	specService := design.NewSpecService(repositories.NewSpecRepository(newMemoryStoreWithText(t, edgeSpecPathInStore, specText)), testutil.DiscardLogger())
+	specService := design.NewSpecService(designrepositories.NewSpecRepository(newMemoryStoreWithText(t, edgeSpecPathInStore, specText)), testutil.DiscardLogger())
 	service := NewEdgeTestService(specService, runner, storage.NewMemoryFileStore(), DefaultEdgeTestSettings(), logger.NewWithWriter(&logOutput, "debug"))
 
 	if _, err := service.RunEdgeTests(context.Background()); err != nil {

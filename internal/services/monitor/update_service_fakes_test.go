@@ -17,7 +17,10 @@ import (
 	"harness_cli/internal/adapters"
 	"harness_cli/internal/apperrors/sharederrors"
 	"harness_cli/internal/models"
-	"harness_cli/internal/repositories"
+	"harness_cli/internal/repositories/deployrepositories"
+	"harness_cli/internal/repositories/designrepositories"
+	"harness_cli/internal/repositories/monitorrepositories"
+	"harness_cli/internal/repositories/sharedrepositories"
 	"harness_cli/internal/requests"
 	"harness_cli/internal/services/deploy"
 	"harness_cli/internal/services/design"
@@ -414,7 +417,7 @@ func (build *updateFakeBuildService) Build(ctx context.Context) (models.BuildRes
 		return models.BuildResult{}, build.err
 	}
 	if build.lockToWrite != nil {
-		if err := repositories.NewLockRepository(build.projectStore).SaveLock(build.lockToWrite); err != nil {
+		if err := sharedrepositories.NewLockRepository(build.projectStore).SaveLock(build.lockToWrite); err != nil {
 			return models.BuildResult{}, err
 		}
 	}
@@ -498,7 +501,7 @@ func (fakeVerify *updateFakeVerifyService) report(scopedNodeIDs []string) *model
 
 // updateFakeSpecRepository fails SaveSpec and otherwise uses the real repository.
 type updateFakeSpecRepository struct {
-	repositories.SpecRepository
+	designrepositories.SpecRepository
 	saveError error
 }
 
@@ -564,7 +567,7 @@ func (factory *updateFakeCandidateFactory) OpenWorkspace(workspace models.Update
 	}
 	forgeStore := updatePrefixFileStore{inner: factory.forgeStore, prefix: workspace.ForgeDirectory}
 	projectStore := updatePrefixFileStore{inner: factory.forgeStore, prefix: workspace.ProjectDirectory}
-	var specRepository = repositories.NewSpecRepository(forgeStore)
+	var specRepository = designrepositories.NewSpecRepository(forgeStore)
 	if factory.specSaveError != nil && workspace.Name == "candidate" {
 		specRepository = updateFakeSpecRepository{SpecRepository: specRepository, saveError: factory.specSaveError}
 	}
@@ -581,7 +584,7 @@ func (factory *updateFakeCandidateFactory) OpenWorkspace(workspace models.Update
 		VerifyService:        workspaceVerify,
 		SimulationService:    &shadowFakeSimulationService{side: workspace.Name},
 		SimulationRepository: &shadowFakeSimulationRepository{},
-		LockRepository:       repositories.NewLockRepository(projectStore),
+		LockRepository:       sharedrepositories.NewLockRepository(projectStore),
 	}
 	factory.opens = append(factory.opens, open)
 	return open.services, nil
@@ -682,7 +685,7 @@ func (service *updateFakeSpecDiffService) NextVersion(currentVersion string, bum
 type updateFakeDeployService struct {
 	callOrder            *[]string
 	forgeStore           storage.FileStore
-	deploymentRepository repositories.DeploymentRepository
+	deploymentRepository deployrepositories.DeploymentRepository
 	specService          design.SpecService
 	undeployErrors       []error // per call, 1-based by index; nil = success
 	deployErrors         []error
@@ -832,7 +835,7 @@ func (service *updateFakeVersionService) Rollback(request deploy.RollbackRequest
 
 // updateRecordingVersionRepository records every ReadVersionFile and otherwise uses the real repository.
 type updateRecordingVersionRepository struct {
-	repositories.VersionRepository
+	deployrepositories.VersionRepository
 	callOrder     *[]string
 	readFileError map[string]error
 }
@@ -861,7 +864,7 @@ func (service *updateFakeMonitorService) CheckMonitors(ctx context.Context) (mod
 
 // updateFakeRegressionRepository fails the listing and otherwise uses the real repository (finder E33).
 type updateFakeRegressionRepository struct {
-	repositories.RegressionFixtureRepository
+	monitorrepositories.RegressionFixtureRepository
 	listError error
 }
 
@@ -921,7 +924,7 @@ func newUpdateTestKit(t *testing.T) *updateTestKit {
 	kit := &updateTestKit{forgeStore: newUpdateTrackingFileStore(), projectStore: newUpdateTrackingFileStore(), logBuffer: &bytes.Buffer{}}
 	kit.ctx, kit.cancel = context.WithCancel(context.Background())
 	t.Cleanup(kit.cancel)
-	kit.liveSpecService = design.NewSpecService(repositories.NewSpecRepository(kit.forgeStore), testutil.DiscardLogger())
+	kit.liveSpecService = design.NewSpecService(designrepositories.NewSpecRepository(kit.forgeStore), testutil.DiscardLogger())
 	kit.seedLiveFolders(t)
 	kit.wireFakes()
 	kit.forgeStore.resetTracking()
@@ -952,11 +955,11 @@ func (kit *updateTestKit) seedLiveFolders(t *testing.T) {
 	for filePath, content := range projectFiles {
 		updateTestWrite(t, kit.projectStore, filePath, content)
 	}
-	if err := repositories.NewLockRepository(kit.projectStore).SaveLock(updateTestLiveLock()); err != nil {
+	if err := sharedrepositories.NewLockRepository(kit.projectStore).SaveLock(updateTestLiveLock()); err != nil {
 		t.Fatalf("could not save forge.lock: %v", err)
 	}
 	kit.liveSpecHash = updateTestSpecHashOfText(t, kit.liveSpecText)
-	if err := repositories.NewDeploymentRepository(kit.forgeStore).SaveDeployment(updateTestDeployment(models.DeploymentStatusLive, kit.liveSpecHash)); err != nil {
+	if err := deployrepositories.NewDeploymentRepository(kit.forgeStore).SaveDeployment(updateTestDeployment(models.DeploymentStatusLive, kit.liveSpecHash)); err != nil {
 		t.Fatalf("could not save the deployment: %v", err)
 	}
 	updateTestSeedVersion(t, kit, updateTestLiveVersion, kit.liveSpecText, kit.liveSpecHash)
@@ -971,7 +974,7 @@ func (kit *updateTestKit) wireFakes() {
 	kit.factory = newUpdateFakeCandidateFactory(kit.forgeStore, &kit.callOrder)
 	kit.shadow = &updateFakeShadowRunService{callOrder: &kit.callOrder, comparison: updatePassingComparison(1)}
 	kit.specDiffService = newUpdateFakeSpecDiffService()
-	deploymentRepository := repositories.NewDeploymentRepository(kit.forgeStore)
+	deploymentRepository := deployrepositories.NewDeploymentRepository(kit.forgeStore)
 	kit.deployService = &updateFakeDeployService{callOrder: &kit.callOrder, forgeStore: kit.forgeStore, deploymentRepository: deploymentRepository, specService: kit.liveSpecService}
 	kit.versionService = &updateFakeVersionService{callOrder: &kit.callOrder, forgeStore: kit.forgeStore, promoteDecision: models.PromotionDecision{Allowed: true}}
 	kit.monitorService = &updateFakeMonitorService{callOrder: &kit.callOrder, report: updateTestMonitorReport(models.MonitorStatusOK)}
@@ -985,15 +988,15 @@ func (kit *updateTestKit) wireFakes() {
 		DeploymentRepository:        deploymentRepository,
 		DeployService:               kit.deployService,
 		VersionService:              kit.versionService,
-		VersionRepository:           updateRecordingVersionRepository{VersionRepository: repositories.NewVersionRepository(kit.forgeStore, kit.projectStore), callOrder: &kit.callOrder, readFileError: map[string]error{}},
+		VersionRepository:           updateRecordingVersionRepository{VersionRepository: deployrepositories.NewVersionRepository(kit.forgeStore, kit.projectStore), callOrder: &kit.callOrder, readFileError: map[string]error{}},
 		SpecDiffService:             kit.specDiffService,
 		MonitorService:              kit.monitorService,
-		RegressionFixtureRepository: repositories.NewRegressionFixtureRepository(kit.forgeStore),
-		LockRepository:              repositories.NewLockRepository(kit.projectStore),
+		RegressionFixtureRepository: monitorrepositories.NewRegressionFixtureRepository(kit.forgeStore),
+		LockRepository:              sharedrepositories.NewLockRepository(kit.projectStore),
 		ProfileService:              kit.profileService,
 		CoreAdapter:                 kit.core,
 		EventSink:                   kit.eventSink,
-		WorkspaceRepository:         repositories.NewUpdateWorkspaceRepository(kit.forgeStore, kit.projectStore),
+		WorkspaceRepository:         monitorrepositories.NewUpdateWorkspaceRepository(kit.forgeStore, kit.projectStore),
 		CandidateFactory:            kit.factory,
 		ShadowRunService:            kit.shadow,
 		LiveProbeService:            kit.liveProbe,
@@ -1044,7 +1047,7 @@ func (kit *updateTestKit) runUpdateToCanary(t *testing.T) models.UpdateResult {
 func (kit *updateTestKit) setDeployment(t *testing.T, status string, goodCanaryRuns int) {
 	t.Helper()
 
-	repository := repositories.NewDeploymentRepository(kit.forgeStore)
+	repository := deployrepositories.NewDeploymentRepository(kit.forgeStore)
 	deployment, err := repository.FindDeployment()
 	if err != nil {
 		t.Fatalf("could not load the deployment: %v", err)
@@ -1061,7 +1064,7 @@ func (kit *updateTestKit) setDeployment(t *testing.T, status string, goodCanaryR
 func (kit *updateTestKit) saveRecord(t *testing.T, record *models.UpdateRecord) {
 	t.Helper()
 
-	if err := repositories.NewUpdateWorkspaceRepository(kit.forgeStore, kit.projectStore).SaveCurrentUpdate(record); err != nil {
+	if err := monitorrepositories.NewUpdateWorkspaceRepository(kit.forgeStore, kit.projectStore).SaveCurrentUpdate(record); err != nil {
 		t.Fatalf("could not save the record: %v", err)
 	}
 	kit.forgeStore.resetTracking()
@@ -1071,7 +1074,7 @@ func (kit *updateTestKit) saveRecord(t *testing.T, record *models.UpdateRecord) 
 func (kit *updateTestKit) seedRecordWithWorkspaces(t *testing.T, status string) *models.UpdateRecord {
 	t.Helper()
 
-	repository := repositories.NewUpdateWorkspaceRepository(kit.forgeStore, kit.projectStore)
+	repository := monitorrepositories.NewUpdateWorkspaceRepository(kit.forgeStore, kit.projectStore)
 	nodeIDs := []string{"next_post", "draft", "guard", "approve", "publish", "record"}
 	baseline, err := repository.CopyLive(models.UpdateWorkspace{Name: "baseline", ForgeDirectory: "updates/current/baseline/project/.forge", ProjectDirectory: "updates/current/baseline/project"}, nodeIDs)
 	if err != nil {
@@ -1218,7 +1221,7 @@ func updateTestMonitorReport(status string) models.MonitorReport {
 func updateTestSeedVersion(t *testing.T, kit *updateTestKit, version string, specText string, specHash string) {
 	t.Helper()
 
-	versionRepository := repositories.NewVersionRepository(kit.forgeStore, kit.projectStore)
+	versionRepository := deployrepositories.NewVersionRepository(kit.forgeStore, kit.projectStore)
 	files := map[string]string{
 		"spec.yaml":        specText,
 		"forge.lock":       "schema_version: 1\nrecipes: []\nconnectors: []\nprompts: []\n",
@@ -1252,7 +1255,7 @@ func updateTestSetLivePointer(t *testing.T, kit *updateTestKit, version string) 
 	t.Helper()
 
 	pointer := &models.LiveVersionPointer{SchemaVersion: models.CurrentVersionStoreSchemaVersion, LiveVersion: version, UpdatedAt: testutil.FixedTime.Add(-48 * time.Hour), Changes: []models.LiveVersionChange{}}
-	if err := repositories.NewVersionRepository(kit.forgeStore, kit.projectStore).SaveLivePointer(pointer); err != nil {
+	if err := deployrepositories.NewVersionRepository(kit.forgeStore, kit.projectStore).SaveLivePointer(pointer); err != nil {
 		t.Fatalf("could not save live.json: %v", err)
 	}
 }
@@ -1263,7 +1266,7 @@ func updateTestSpecHashOfText(t *testing.T, specText string) string {
 
 	store := storage.NewMemoryFileStore()
 	updateTestWrite(t, store, models.DefaultSpecPath, specText)
-	specService := design.NewSpecService(repositories.NewSpecRepository(store), testutil.DiscardLogger())
+	specService := design.NewSpecService(designrepositories.NewSpecRepository(store), testutil.DiscardLogger())
 	spec, err := specService.GetSpec(models.DefaultSpecPath)
 	if err != nil {
 		t.Fatalf("could not load the spec: %v", err)
@@ -1279,7 +1282,7 @@ func updateTestSpecHashOfText(t *testing.T, specText string) string {
 func updateTestSpecHash(t *testing.T, spec *models.WorkflowSpec) string {
 	t.Helper()
 
-	specHash, err := design.NewSpecService(repositories.NewSpecRepository(storage.NewMemoryFileStore()), testutil.DiscardLogger()).SpecHash(spec)
+	specHash, err := design.NewSpecService(designrepositories.NewSpecRepository(storage.NewMemoryFileStore()), testutil.DiscardLogger()).SpecHash(spec)
 	if err != nil {
 		t.Fatalf("could not hash the spec: %v", err)
 	}
@@ -1411,12 +1414,12 @@ func (kit *updateTestKit) rawService(t *testing.T) UpdateService {
 func (kit *updateTestKit) replaceLiveSpec(t *testing.T, spec *models.WorkflowSpec) {
 	t.Helper()
 
-	if err := repositories.NewSpecRepository(kit.forgeStore).SaveSpec(models.DefaultSpecPath, spec); err != nil {
+	if err := designrepositories.NewSpecRepository(kit.forgeStore).SaveSpec(models.DefaultSpecPath, spec); err != nil {
 		t.Fatalf("could not save the live spec: %v", err)
 	}
 	kit.liveSpecText = kit.read(t, models.DefaultSpecPath)
 	kit.liveSpecHash = updateTestSpecHash(t, spec)
-	if err := repositories.NewDeploymentRepository(kit.forgeStore).SaveDeployment(updateTestDeployment(models.DeploymentStatusLive, kit.liveSpecHash)); err != nil {
+	if err := deployrepositories.NewDeploymentRepository(kit.forgeStore).SaveDeployment(updateTestDeployment(models.DeploymentStatusLive, kit.liveSpecHash)); err != nil {
 		t.Fatalf("could not save the deployment: %v", err)
 	}
 	updateTestSeedVersion(t, kit, updateTestLiveVersion, kit.liveSpecText, kit.liveSpecHash)
@@ -1483,7 +1486,7 @@ func updateTestSaveFixture(t *testing.T, kit *updateTestKit, runID string, faile
 		CapturedAt:    testutil.FixedTime.Add(-23 * time.Hour),
 		Spans:         []models.RegressionSpan{},
 	}
-	if _, err := repositories.NewRegressionFixtureRepository(kit.forgeStore).SaveRegressionFixture(fixture); err != nil {
+	if _, err := monitorrepositories.NewRegressionFixtureRepository(kit.forgeStore).SaveRegressionFixture(fixture); err != nil {
 		t.Fatalf("could not save the regression fixture %s: %v", runID, err)
 	}
 	kit.forgeStore.resetTracking()

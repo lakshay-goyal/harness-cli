@@ -6,7 +6,7 @@ import (
 	"testing"
 
 	"harness_cli/internal/models"
-	"harness_cli/internal/repositories"
+	"harness_cli/internal/repositories/designrepositories"
 	"harness_cli/internal/services/lintrules"
 	"harness_cli/internal/services/shared"
 	"harness_cli/internal/testutil"
@@ -42,7 +42,7 @@ func policyM0Input(t *testing.T, fileName string) lintrules.LintInput {
 	t.Helper()
 
 	fileStore := testutil.NewMemoryStoreWithSpec(t, fileName, policyM0SpecPath)
-	spec, err := repositories.NewSpecRepository(fileStore).FindSpec(policyM0SpecPath)
+	spec, err := designrepositories.NewSpecRepository(fileStore).FindSpec(policyM0SpecPath)
 	if err != nil {
 		t.Fatalf("could not load spec test data %q: %v", fileName, err)
 	}

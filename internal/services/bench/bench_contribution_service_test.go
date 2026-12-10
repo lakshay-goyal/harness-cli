@@ -13,7 +13,8 @@ import (
 	"harness_cli/internal/apperrors/monitorerrors"
 	"harness_cli/internal/apperrors/sharederrors"
 	"harness_cli/internal/models"
-	"harness_cli/internal/repositories"
+	"harness_cli/internal/repositories/benchrepositories"
+	"harness_cli/internal/repositories/intakerepositories"
 	"harness_cli/internal/testutil"
 )
 
@@ -227,7 +228,7 @@ func TestContributeRejectsMissingOrBrokenInputs(t *testing.T) {
 			t.Helper()
 
 			var loading *bencherrors.ErrLoadingBenchContributionInput
-			var decodeError *repositories.IntentDecodeError
+			var decodeError *intakerepositories.IntentDecodeError
 			if !errors.As(err, &loading) || loading.Artifact != "intent.yaml" || !errors.As(err, &decodeError) {
 				t.Errorf("expected ErrLoadingBenchContributionInput for intent.yaml wrapping the decode error, got %v", err)
 			}
@@ -402,8 +403,8 @@ func TestContributeTwiceReturnsExistsAndChangesNothing(t *testing.T) {
 	t.Run("crashed attempt is rewritten", func(t *testing.T) {
 		harness := newBenchContributionHarness()
 		harness.seedFailedRun(t)
-		harness.writeRaw(t, repositories.BenchContributionFilePath(benchContributionTestTaskID, "task.yaml"), "stale: true\n")
-		harness.writeRaw(t, repositories.BenchContributionFilePath(benchContributionTestTaskID, "persona.yaml"), "stale: true\n")
+		harness.writeRaw(t, benchrepositories.BenchContributionFilePath(benchContributionTestTaskID, "task.yaml"), "stale: true\n")
+		harness.writeRaw(t, benchrepositories.BenchContributionFilePath(benchContributionTestTaskID, "persona.yaml"), "stale: true\n")
 
 		result, err := harness.contribute()
 
@@ -553,7 +554,7 @@ func TestContributeRemovesTheDraftWhenItDoesNotReload(t *testing.T) {
 			harness := newBenchContributionHarness()
 			harness.seedFailedRun(t)
 			failingRepository := testCase.repository
-			harness.dependencies.OpenContributionTasks = func() repositories.BenchTaskRepository { return failingRepository }
+			harness.dependencies.OpenContributionTasks = func() benchrepositories.BenchTaskRepository { return failingRepository }
 
 			_, err := harness.contribute()
 
@@ -620,7 +621,7 @@ func TestContributeReadsOnlyItsInputsAndWritesOnlyItsFolder(t *testing.T) {
 	harness := newBenchContributionHarness()
 	harness.seedFailedRun(t)
 	allowedInputs := map[string]bool{"deploy/runs.jsonl": true, benchContributionTestFixturePath: true, "intent.yaml": true, "spec.yaml": true}
-	draftFolder := repositories.BenchContributionsDirectory + "/" + benchContributionTestTaskID + "/"
+	draftFolder := benchrepositories.BenchContributionsDirectory + "/" + benchContributionTestTaskID + "/"
 
 	_, err := harness.contribute()
 
@@ -687,7 +688,7 @@ func TestContributeReportsAFailedExistsCheck(t *testing.T) {
 
 	benchContributionRequireExitCode(t, err, sharederrors.ExitCodeInternalError)
 	var loading *bencherrors.ErrLoadingBenchContributionInput
-	expectedArtifact := repositories.BenchContributionFilePath(benchContributionTestTaskID, repositories.BenchContributionRecordFileName)
+	expectedArtifact := benchrepositories.BenchContributionFilePath(benchContributionTestTaskID, benchrepositories.BenchContributionRecordFileName)
 	if !errors.As(err, &loading) || loading.Artifact != expectedArtifact || !errors.Is(err, testutil.ErrDiskFull) {
 		t.Errorf("expected ErrLoadingBenchContributionInput for %s wrapping the disk error, got %v", expectedArtifact, err)
 	}

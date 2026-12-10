@@ -19,7 +19,7 @@ import (
 	"harness_cli/internal/apperrors/sharederrors"
 	"harness_cli/internal/apperrors/simulateerrors"
 	"harness_cli/internal/models"
-	"harness_cli/internal/repositories"
+	"harness_cli/internal/repositories/simulaterepositories"
 	"harness_cli/internal/requests"
 	"harness_cli/internal/storage"
 	"harness_cli/internal/testutil"
@@ -195,7 +195,7 @@ func simulationExpectXPostingSavedRun(t *testing.T, fixture *simulationServiceFi
 		firstEntry.Operation != "posts.create" || firstEntry.PayloadPreview != `{"text":"Post number 1"}` {
 		t.Errorf("unexpected first timeline entry %+v", firstEntry)
 	}
-	latestRun, err := repositories.NewSimulationOutputReader(fixture.forgeStore).FindLatestRun()
+	latestRun, err := simulaterepositories.NewSimulationOutputReader(fixture.forgeStore).FindLatestRun()
 	if err != nil || latestRun.RunID != simulationTestRunID {
 		t.Errorf("expected latest.json to point at the run, got %v", err)
 	}

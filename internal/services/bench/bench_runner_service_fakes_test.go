@@ -15,7 +15,7 @@ import (
 
 	"harness_cli/internal/adapters"
 	"harness_cli/internal/models"
-	"harness_cli/internal/repositories"
+	"harness_cli/internal/repositories/benchrepositories"
 	"harness_cli/internal/storage"
 	"harness_cli/internal/testutil"
 )
@@ -346,7 +346,7 @@ type benchRunnerFixture struct {
 	settings              BenchRunnerSettings
 	runContext            context.Context
 	cancelRunContext      context.CancelFunc
-	openTaskDirectoryHook func(absoluteDirectory string) repositories.BenchTaskRepository
+	openTaskDirectoryHook func(absoluteDirectory string) benchrepositories.BenchTaskRepository
 	projectStoreOverride  storage.FileStore // when set, the runner saves here instead of fileStore
 }
 
@@ -394,7 +394,7 @@ func benchRunnerRepositoryOf(tasks []models.BenchTask) *benchRunnerFakeTaskRepos
 }
 
 // openTaskDirectory records the folder and returns the directory repository (or the hook's repository).
-func (fixture *benchRunnerFixture) openTaskDirectory(absoluteDirectory string) repositories.BenchTaskRepository {
+func (fixture *benchRunnerFixture) openTaskDirectory(absoluteDirectory string) benchrepositories.BenchTaskRepository {
 	fixture.openedDirectories = append(fixture.openedDirectories, absoluteDirectory)
 	if fixture.openTaskDirectoryHook != nil {
 		return fixture.openTaskDirectoryHook(absoluteDirectory)
@@ -410,7 +410,7 @@ func (fixture *benchRunnerFixture) service() BenchRunnerService {
 	}
 	dependencies := BenchRunnerDependencies{
 		ProcessRunner:          fixture.processRunner,
-		BenchRunRepository:     repositories.NewBenchRunRepository(projectStore),
+		BenchRunRepository:     benchrepositories.NewBenchRunRepository(projectStore),
 		EmbeddedTaskRepository: fixture.embeddedRepository,
 		OpenTaskDirectory:      fixture.openTaskDirectory,
 		Logger:                 slog.New(slog.NewTextHandler(fixture.logOutput, nil)),

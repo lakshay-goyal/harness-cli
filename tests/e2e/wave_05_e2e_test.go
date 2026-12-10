@@ -16,7 +16,10 @@ import (
 	"harness_cli/internal/app"
 	"harness_cli/internal/config"
 	"harness_cli/internal/models"
-	"harness_cli/internal/repositories"
+	"harness_cli/internal/repositories/designrepositories"
+	"harness_cli/internal/repositories/intakerepositories"
+	"harness_cli/internal/repositories/researchrepositories"
+	"harness_cli/internal/repositories/sharedrepositories"
 	"harness_cli/internal/services/intake"
 	"harness_cli/internal/services/shared"
 	"harness_cli/internal/storage"
@@ -75,7 +78,7 @@ func waveFiveSeedSignedXPostingProject(t *testing.T, workingDirectory string) {
 func waveFiveSaveSignedIntent(t *testing.T, forgeFileStore storage.FileStore) {
 	t.Helper()
 
-	intentRepository := repositories.NewIntentRepository(forgeFileStore)
+	intentRepository := intakerepositories.NewIntentRepository(forgeFileStore)
 	intentService := intake.NewIntentService(intentRepository, testutil.DiscardLogger())
 	intent := testutil.NewXPostingIntent()
 	contentHash, err := intentService.IntentHash(intent)
@@ -100,7 +103,7 @@ func waveFiveSaveTodayClaims(t *testing.T, forgeFileStore storage.FileStore) {
 			claims[claimIndex].Sources[sourceIndex].Published = today
 		}
 	}
-	if err := repositories.NewResearchRepository(forgeFileStore).AppendClaims(claims); err != nil {
+	if err := researchrepositories.NewResearchRepository(forgeFileStore).AppendClaims(claims); err != nil {
 		t.Fatalf("could not append the claims: %v", err)
 	}
 }
@@ -109,8 +112,8 @@ func waveFiveSaveTodayClaims(t *testing.T, forgeFileStore storage.FileStore) {
 func waveFivePassIntake(t *testing.T, forgeFileStore storage.FileStore) {
 	t.Helper()
 
-	phaseService := shared.NewPhaseService(repositories.NewProjectRepository(forgeFileStore),
-		repositories.NewAuditRepository(forgeFileStore), testutil.DiscardLogger(), time.Now)
+	phaseService := shared.NewPhaseService(sharedrepositories.NewProjectRepository(forgeFileStore),
+		sharedrepositories.NewAuditRepository(forgeFileStore), testutil.DiscardLogger(), time.Now)
 	if err := phaseService.StartPhase(models.PhaseIntake); err != nil {
 		t.Fatalf("could not start intake: %v", err)
 	}
@@ -189,7 +192,7 @@ func waveFiveFixtureSpec(t *testing.T, dropIdempotencyKey bool) *models.Workflow
 	if err := os.WriteFile(filepath.Join(specDirectory, "spec.yaml"), testutil.SpecTestdata(t, "x_posting_valid.yaml"), 0o644); err != nil {
 		t.Fatal(err)
 	}
-	spec, err := repositories.NewSpecRepository(storage.NewLocalFileStore(specDirectory)).FindSpec("spec.yaml")
+	spec, err := designrepositories.NewSpecRepository(storage.NewLocalFileStore(specDirectory)).FindSpec("spec.yaml")
 	if err != nil {
 		t.Fatalf("could not load the fixture spec: %v", err)
 	}
