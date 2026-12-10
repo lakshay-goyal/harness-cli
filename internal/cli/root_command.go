@@ -25,6 +25,7 @@ func NewRootCommand(application *app.App) *cobra.Command {
 
 	benchCommand := newBenchCommand(application.BenchRunnerService)                  // S67: has "run"
 	benchCommand.AddCommand(newBenchScoreCommand(application.BenchScorecardService)) // S66
+	benchCommand.AddCommand(newBenchABCommand(application.BenchABService))           // S70
 
 	rootCommand.AddCommand(
 		newVersionCommand(),
@@ -58,6 +59,9 @@ func NewRootCommand(application *app.App) *cobra.Command {
 		newAdoptCommand(application.AdoptService),         // S64
 		newClaimsCommand(application.ClaimRecheckService), // S65: adds "recheck"
 		benchCommand,
+		newNewCommand(application.PipelineService),      // S69
+		newResumeCommand(application.PipelineService),   // S69
+		newResearchCommand(application.PipelineService), // S69
 	)
 
 	return rootCommand
