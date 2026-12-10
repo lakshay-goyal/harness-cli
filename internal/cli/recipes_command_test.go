@@ -30,18 +30,22 @@ func recipesCommandNewEmptyService() services.RecipeService {
 	return services.NewRecipeService(recipeRepository, lockRepository, testutil.DiscardLogger())
 }
 
-// T25 (R18): the table has a header and the three recipes in id order.
-func TestRecipesListPrintsTableSortedByID(t *testing.T) {
+// T13 (S82 R12; S14 T25 updated): the table has a header and the ten recipes in id order.
+func TestRecipesListPrintsTenRowsSortedByID(t *testing.T) {
 	result := runCommandForTest(t, newRecipesCommand(recipesCommandNewService()), "", "list")
 
 	if result.ExitCode != apperrors.ExitCodeSuccess {
 		t.Fatalf("expected success, got %d: %s", result.ExitCode, result.Stderr)
 	}
 	lines := strings.Split(strings.TrimRight(result.Stdout, "\n"), "\n")
-	if len(lines) != 4 || strings.Fields(lines[0])[0] != "ID" || strings.Fields(lines[0])[1] != "VERSION" || strings.Fields(lines[0])[2] != "TITLE" {
-		t.Fatalf("expected a header and three rows, got:\n%s", result.Stdout)
+	if len(lines) != 11 || strings.Fields(lines[0])[0] != "ID" || strings.Fields(lines[0])[1] != "VERSION" || strings.Fields(lines[0])[2] != "TITLE" {
+		t.Fatalf("expected a header and ten rows, got:\n%s", result.Stdout)
 	}
-	expectedIDs := []string{"email/lead-follow-up", "jobs/job-search", "social/x-posting"}
+	expectedIDs := []string{
+		"connectors/gmail", "connectors/google-sheets", "email/cold-outreach", "email/lead-follow-up",
+		"finance/invoice-reminders", "jobs/job-search", "reporting/weekly-report", "sales/lead-enrichment",
+		"social/x-posting", "support/ticket-triage",
+	}
 	for index, expectedID := range expectedIDs {
 		if !strings.HasPrefix(lines[index+1], expectedID) {
 			t.Errorf("row %d should start with %s, got %q", index, expectedID, lines[index+1])
@@ -49,8 +53,9 @@ func TestRecipesListPrintsTableSortedByID(t *testing.T) {
 	}
 }
 
-// T26 (R18, E14): --json prints the RecipeListDTO, and an empty library prints an empty list, not null.
-func TestRecipesListJSONPrintsRecipeListDTO(t *testing.T) {
+// T14 (S82 R12, E19, E20; S14 T26 updated): --json prints ten recipes, an empty library prints an empty list,
+// and show works for a new connector recipe while an uppercase id exits 2.
+func TestRecipesListJSONPrintsTenRecipes(t *testing.T) {
 	result := runCommandForTest(t, newRecipesCommand(recipesCommandNewService()), "", "list", "--json")
 	emptyResult := runCommandForTest(t, newRecipesCommand(recipesCommandNewEmptyService()), "", "list", "--json")
 
@@ -58,11 +63,23 @@ func TestRecipesListJSONPrintsRecipeListDTO(t *testing.T) {
 	if err := json.Unmarshal([]byte(result.Stdout), &listDTO); err != nil {
 		t.Fatalf("stdout is not JSON: %v\n%s", err, result.Stdout)
 	}
-	if len(listDTO.Recipes) != 3 || result.ExitCode != apperrors.ExitCodeSuccess {
-		t.Errorf("expected 3 recipes and exit 0, got %d and exit %d", len(listDTO.Recipes), result.ExitCode)
+	if len(listDTO.Recipes) != 10 || result.ExitCode != apperrors.ExitCodeSuccess {
+		t.Errorf("expected 10 recipes and exit 0, got %d and exit %d", len(listDTO.Recipes), result.ExitCode)
 	}
 	if !strings.Contains(emptyResult.Stdout, `"recipes": []`) || emptyResult.ExitCode != apperrors.ExitCodeSuccess {
 		t.Errorf("an empty library must print an empty list, got %q", emptyResult.Stdout)
+	}
+
+	showResult := runCommandForTest(t, newRecipesCommand(recipesCommandNewService()), "", "show", "connectors/gmail")
+	if showResult.ExitCode != apperrors.ExitCodeSuccess {
+		t.Fatalf("show connectors/gmail: expected success, got %d: %s", showResult.ExitCode, showResult.Stderr)
+	}
+	if !strings.HasPrefix(showResult.Stdout, "Recipe:       connectors/gmail@v1.0.0\n") || !strings.Contains(showResult.Stdout, "## Key verification") {
+		t.Errorf("unexpected show output:\n%s", showResult.Stdout)
+	}
+	upperResult := runCommandForTest(t, newRecipesCommand(recipesCommandNewService()), "", "show", "Connectors/Gmail")
+	if upperResult.ExitCode != apperrors.ExitCodeInvalidInput || !strings.Contains(upperResult.Stderr, "recipe id") {
+		t.Errorf("an uppercase id must exit 2 for recipe id, got %d and %q", upperResult.ExitCode, upperResult.Stderr)
 	}
 }
 
