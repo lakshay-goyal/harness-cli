@@ -39,7 +39,7 @@ func (e *ErrProjectNotFound) ErrorCode() string { return "project_not_found" }
 | 7 | `ExitCodeBlocked` | work stopped and needs a human (fix budget spent, rejected must gap) | `ErrFixBudgetExhausted`, `ErrMustGapRejected` |
 | 8 | `ExitCodePolicyRefused` | the use policy refuses the request (§14) | `ErrRequestRefused` |
 | 9 | `ExitCodeDependencyUnavailable` | a needed tool is missing or broken (node, sidecar, codex, crontab) | `ErrSidecarUnavailable`, `ErrNodeNotInstalled` |
-| 10 | `ExitCodeCancelled` | the user or a budget aborted the run | `ErrRunCancelled` |
+| 10 | `ExitCodeCancelled` | the user or a budget aborted the run | `ErrPipelineCancelled`, `ErrVerificationCancelled` |
 
 Codes 0–10 were all added in wave 0 of 002 (ADR 0006). A spec that needs a new code records an open question.
 

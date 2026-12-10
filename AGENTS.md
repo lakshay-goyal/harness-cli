@@ -11,8 +11,10 @@ automation idea into a researched, verified workflow. The product spec is
 [`architecture.html`](architecture.html) (the Forge PRD). How we build is
 [`guide.html`](guide.html).
 
-Status: **skeleton**. Only `forge init`, `forge status` and `forge version` exist. They are the
-*reference example* that every new feature copies.
+Status: **v1** (feature 002). The full pipeline exists: init, intake, research, design, build, verify,
+simulate, deploy, monitor, update, adopt, bench and exec. The command list is in
+[`docs/features/002-forge-v1/README.md`](docs/features/002-forge-v1/README.md). `forge init`, `forge status`
+and `forge version` stay the *reference example* that every new feature copies.
 
 ## 2. The golden rule: write simple code
 
