@@ -263,3 +263,40 @@ Format: `- YYYY-MM-DD HH:MM · <skill> · done|blocked|skipped · <summary>`
 - 2026-12-09 · feature-tdd · done · S73: 8 rows red, 0 new rows, guard ok
 - 2026-12-09 · feature-execute · blocked · S73: 4/10 rows green; verify fmt/vet/build/test/cover passed, e2e failed (T03-T07, T10 disputes), lint not run
 - 2026-12-10 · build-feature · done · wave 11 built (workflow wf_2ee05088-ba8 + repair runs wf_edf60e1f-868, wf_b74ab24e-102): S73 ready after decisions G–J (D1465); merged; flaky A/B e2e scoped to wall-clock noise (D1466); integration make verify: fmt-check, vet, build, test, test-race, test-e2e (S53 T16 and journey steps 5–6 NOT RUN), typescript-sidecar, python-sidecar, typescript-runtime, cover (92.3%) passed; lint NOT RUN
+- 2026-12-09 · feature-tdd · done · S78: 41 rows red, 6 new rows, guard ok
+- 2026-12-09 · feature-tdd · done · S84: 26 rows red, 8 new rows, guard ok
+- 2026-12-09 · feature-tdd · done · S74: 38 rows red, 11 new rows, guard ok
+- 2026-12-09 · feature-tdd · done · S82: 17 rows red, 4 new rows, guard ok
+- 2026-12-09 · feature-tdd · done · S81: 29 rows red, 2 new rows, guard ok
+- 2026-12-09 · feature-tdd · done · S80: 57 rows red, 21 new rows, guard ok
+- 2026-12-09 · feature-tdd · done · S83: 16 rows red, 5 new rows, guard ok
+- 2026-12-09 · feature-tdd · done · S79: 45 rows red, 8 new rows, guard ok
+- 2026-12-09 · feature-execute · done · S78: 40/41 rows green (T08 disputed); verify: fmt/vet/build/e2e/cover passed, test failed on T08 only, lint not run
+- 2026-12-09 · feature-execute · done · S84: 27/27 rows green; verify: fmt/vet/build/test/e2e/cover/sidecars/runtime passed, lint not run, test-race failed on unrelated TestRedactTextHandlesLargeTexts (secret scanner timing), so make verify did not finish
+- 2026-12-09 · feature-tdd · done · S75: 48 rows red, 5 new rows, guard ok
+- 2026-12-09 · feature-execute · done · S74: 36/36 rows green (T28 and T29 are e2e rows handed to wire-wave-12); verify: fmt/vet/build/test/e2e/cover passed, lint not run, test-race fails only on an unrelated timing test (TestRedactTextHandlesLargeTexts)
+- 2026-12-09 · feature-tdd · done · S76: 42 rows red (T01–T30, T33–T44; T31–T32 e2e handed to wiring S85), 12 new rows, guard ok
+- 2026-12-09 · feature-execute · done · S82: 18/18 rows green (T15 is handed to S85); verify: fmt, vet, build, e2e and cover pass, lint not run, test-race fails on the unrelated timing test TestRedactTextHandlesLargeTexts
+- 2026-12-09 · feature-tdd · done · S77: 36 rows red, 6 new rows, guard ok (T01–T31 + new T36–T41 written; T02 green-before as an S27 regression guard; T32–T35 e2e handed to S85; manifest specs/S77-live-read-probe.tests.md; commit 9be63a9)
+- 2026-12-09 · feature-execute · done · S83: 19/20 rows green (T14, T15 handed to S85); verify: fmt/vet/build ok, test red (T02 persona-id dispute), e2e red (wave-10 A/B filter outreach_email now matches 2 tasks), cover not measured, lint NOT RUN
+- 2026-12-09 · feature-execute · done · S80: 60/60 rows green; verify: fmt, vet, build, test, e2e, cover, sidecars and runtime pass; test-race fails on unrelated TestRedactTextHandlesLargeTexts timing; lint not run
+- 2026-12-09 · feature-execute · done · S81: 29/29 rows green; verify fmt/vet/build/test/e2e/cover passed, lint not run, test-race fails only on unrelated timing test TestRedactTextHandlesLargeTexts
+- 2026-12-09 · feature-execute · done · S79: 45/45 rows green (T38-T39 handed to S85 e2e); verify exit 0: fmt-check, vet, build, test, test-race, e2e, test-sidecars, test-runtime and cover (92.4%) passed; lint NOT RUN (golangci-lint missing)
+- 2026-12-09 · feature-execute · done · S77: 37/41 rows green (T32–T35 are e2e rows handed to S85 and were not written); verify: fmt-check, vet, build, test, e2e, runtime, sidecars and cover (92.2%) passed; lint not run (no golangci-lint); test-race failed only on the pre-existing, load-dependent S13 timing test TestRedactTextHandlesLargeTexts, while every other race test passes
+- 2026-12-09 · feature-execute · done · S75: 48/51 rows green (T40-T42 e2e handed to S85); verify fmt/vet/build/test/e2e/cover(92.4%)/sidecars/runtime passed, test-race failed only on the load-sensitive TestRedactTextHandlesLargeTexts (untouched secret_scanner, passes without -race), lint NOT RUN
+- 2026-12-09 · feature-review · done · S78: ready, 8 findings (8 fixed), verify fmt/vet/build/test/e2e/cover passed, lint not run, test-race fails on unrelated timing test TestRedactTextHandlesLargeTexts
+- 2026-12-09 · feature-review · done · S84: ready, 5 findings (5 fixed), verify all required checks passed; lint not run; test-race fails on unrelated timing test TestRedactTextHandlesLargeTexts
+- 2026-12-09 · feature-review · done · S82: not ready, 8 findings (7 fixed), verify stops at test-race (S13 timing test under load; other checks pass, lint not run)
+- 2026-12-09 · feature-execute · done · S76: 42/44 rows green (T31-T32 e2e handed to S85); verify fmt-check/vet/build/test/e2e/sidecars/runtime passed, cover 92.5%, lint NOT RUN (golangci-lint missing); test-race failed 4/4 only on the existing S13 TestRedactTextHandlesLargeTexts 30s timing limit under machine load 15-36 (passes alone under -race; all other services and S76 tests race-clean), so make verify exited 2
+- 2026-12-09 · feature-review · done · S80: ready, 6 findings (5 fixed, F05 partly fixed and open as a minor), verify exit 2 at test-race (S13 wall-clock test under load); fmt, vet, build, test, e2e, cover passed; lint not run
+- 2026-12-09 · feature-review · done · S81: not ready, 8 findings (6 fixed), verify exit 2 at test-race (S13 timing test under load; other targets passed when run alone)
+- 2026-12-09 · feature-review · done · S74: ready, 9 findings (9 fixed), verify fmt/vet/build/test/e2e/cover passed, lint not run, test-race fails on a secret-scanner timeout unrelated to S74 (also on the base commit per the fixer)
+- 2026-12-09 · feature-review · done · S83: ready, 3 findings (3 fixed), verify all required checks passed; make verify stops at test-race (pre-existing slow TestRedactTextHandlesLargeTexts); lint not run
+- 2026-12-09 · feature-review · done · S79: ready, 4 findings (4 fixed), verify exit 0 (lint not run)
+- 2026-12-09 · feature-review · done · S82: not ready, 10 findings (9 fixed), verify failed at test-race on the S13 timing test (F01, open major, human)
+- 2026-12-09 · feature-review · done · S81: ready, 7 findings (6 fixed), verify passed (lint NOT RUN)
+- 2026-12-09 · feature-review · done · S75: ready, 8 findings (4 fixed), verify exit 0 (lint not run)
+- 2026-12-09 · feature-review · done · S77: ready, 8 findings (8 fixed), verify all green except lint NOT RUN (exit 0)
+- 2026-12-09 · feature-review · done · S82: ready, 13 findings (12 fixed), verify exit 0 (lint not run)
+- 2026-12-09 · feature-review · done · S76: ready, 4 findings (4 fixed), verify passed (lint not run)
+- 2026-12-10 · build-feature · done · wave 12 built (workflow wf_d39d36a4-b10, 75 agents): S74–S84 all ready, merged with no conflicts; race-mode time limit of the S13 large-text redaction test scaled (D1634); integration make verify: fmt-check, vet, build, test, test-race, test-e2e, typescript-sidecar, python-sidecar, typescript-runtime, cover (92.8%) passed; lint NOT RUN
