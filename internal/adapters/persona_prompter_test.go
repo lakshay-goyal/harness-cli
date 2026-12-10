@@ -271,6 +271,72 @@ func TestPersonaAnswersUntouchedQuestionsWithoutRevealing(t *testing.T) {
 	}
 }
 
+// S73 (orchestrator decision H): an untouched question for a typed intake slot (S25 budget, owner_timezone) gets a
+// neutral value intake accepts (S29 checks), not the neutral free-text sentence; the question's own default still wins.
+func TestPersonaAnswersUntouchedTypedSlotsWithValidValues(t *testing.T) {
+	testCases := []struct {
+		name           string
+		question       models.Question
+		expectedValues []string
+	}{
+		{"budget without a default", models.Question{ID: "budget", Slot: "budget", Kind: models.QuestionKindFreeText, Text: "What is the most it may spend on model calls per month, in US dollars?"}, []string{"$20 per month"}},
+		{"time zone without a default", models.Question{ID: "owner_timezone", Slot: "owner_timezone", Kind: models.QuestionKindFreeText, Text: "Which zone should its clock use?"}, []string{"UTC"}},
+		{"time zone with its own default", models.Question{ID: "owner_timezone", Slot: "owner_timezone", Kind: models.QuestionKindFreeText, Text: "Which zone should its clock use?", Default: "Europe/Paris"}, []string{"Europe/Paris"}},
+		{"untyped slot keeps the neutral sentence", models.Question{ID: "accounts", Slot: "accounts", Kind: models.QuestionKindFreeText, Text: "Which accounts will it use?"}, []string{"No preference; use your best judgement."}},
+	}
+	for _, testCase := range testCases {
+		t.Run(testCase.name, func(t *testing.T) {
+			prompter := personaTestNewPrompter(t, personaTestJobSearchPersona(), nil)
+
+			answer := personaTestAsk(t, prompter, testCase.question)
+
+			if !reflect.DeepEqual(answer.Values, testCase.expectedValues) {
+				t.Errorf("expected %q, got %q", testCase.expectedValues, answer.Values)
+			}
+			if len(prompter.RevealedRequirementIDs()) != 0 {
+				t.Errorf("expected nothing revealed, got %v", prompter.RevealedRequirementIDs())
+			}
+		})
+	}
+}
+
+// S73 (orchestrator decision H): a keyword hit cannot fill a typed slot with prose. The intake time zone question
+// says "time zone", which is a keyword of the seed persona's H1; the answer is still a valid zone and H1 stays hidden.
+func TestPersonaKeywordHitDoesNotFillTypedSlot(t *testing.T) {
+	prompter := personaTestNewPrompter(t, personaTestJobSearchPersona(), nil)
+	question := models.Question{ID: "owner_timezone", Slot: "owner_timezone", Kind: models.QuestionKindFreeText,
+		Text: "Which time zone should its schedule use? For example: Europe/Berlin."}
+
+	answer := personaTestAsk(t, prompter, question)
+
+	if !reflect.DeepEqual(answer.Values, []string{"UTC"}) {
+		t.Errorf("expected [UTC], got %q", answer.Values)
+	}
+	if len(prompter.RevealedRequirementIDs()) != 0 {
+		t.Errorf("expected nothing revealed, got %v", prompter.RevealedRequirementIDs())
+	}
+}
+
+// S73 (orchestrator decision H): a hidden requirement that names a typed slot still answers it and is revealed.
+func TestPersonaRequirementNamingTypedSlotStillAnswersIt(t *testing.T) {
+	persona := personaTestJobSearchPersona()
+	persona.HiddenRequirements = append(persona.HiddenRequirements, models.HiddenRequirement{
+		ID: "H4", Text: "Keep model spend tiny.", Slots: []string{"budget"}, Answer: "$5 per month",
+		Recall: models.PersonaRecall{Fields: []string{"budget"}, ContainsAny: []string{"5"}},
+	})
+	prompter := personaTestNewPrompter(t, persona, nil)
+	question := models.Question{ID: "budget", Slot: "budget", Kind: models.QuestionKindFreeText, Text: "What is the most it may spend per month?"}
+
+	answer := personaTestAsk(t, prompter, question)
+
+	if !reflect.DeepEqual(answer.Values, []string{"$5 per month"}) {
+		t.Errorf("expected [$5 per month], got %q", answer.Values)
+	}
+	if !reflect.DeepEqual(prompter.RevealedRequirementIDs(), []string{"H4"}) {
+		t.Errorf("expected H4 revealed, got %v", prompter.RevealedRequirementIDs())
+	}
+}
+
 // T16 (R12): over a scripted intake, no answer holds a hidden text, the background, or the answer of an untouched requirement.
 func TestPersonaNeverAnswersHiddenTextOrBackground(t *testing.T) {
 	persona := personaTestJobSearchPersona()
