@@ -32,3 +32,12 @@ Once S85 wires it: `forge metrics north-star ./a ./b --json`.
 ## Notes
 Per D39 the spec's section 5 files `north_star_service_runs.go` and `north_star_service_checks.go` are merged into
 `north_star_service.go` and `north_star_service_guards.go`. The window constant is `northStarRequiredAge` because the test file owns `northStarKeepWindow`.
+The opener stays in `north_star_service_opener.go` because it is the storage seam of §4.2 (D13), shared by the tests and S85's wiring.
+The age rule (`not_deployed` / `too_young`) lives in `decideNorthStarEligibility` in the guards file.
+
+Reason texts the spec's §4.5 table does not list (kept on purpose, the spec leaves these cases open):
+- `deployed_spec_matches` fail: `no verify report to compare`, `a spec hash is missing, so the specs cannot be compared`
+- `deployed_spec_matches` / `deployment_live` / `still_running` unknown: `could not compare: <err>`, `could not read the deployment: <err>`
+- `deployment_live` fail with an empty status: `status (empty), not live`
+- `still_running` pass with an unknown rate: `success rate unknown: only N finished runs (need M)`
+- zero `deployed_at`: error `deployment.json has no deployed_at` (code `north_star_no_deployed_at`, exit 1)

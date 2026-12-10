@@ -58,30 +58,37 @@ func NewReadOnlyFileStore(inner storage.FileStore) storage.FileStore {
 	return &readOnlyFileStore{inner: inner}
 }
 
+// ReadFile passes the read to the inner store.
 func (store *readOnlyFileStore) ReadFile(relativePath string) ([]byte, error) {
 	return store.inner.ReadFile(relativePath)
 }
 
+// FileExists passes the check to the inner store.
 func (store *readOnlyFileStore) FileExists(relativePath string) (bool, error) {
 	return store.inner.FileExists(relativePath)
 }
 
+// ListFiles passes the listing to the inner store.
 func (store *readOnlyFileStore) ListFiles(relativeDirectory string) ([]string, error) {
 	return store.inner.ListFiles(relativeDirectory)
 }
 
+// RootDirectory passes the question to the inner store.
 func (store *readOnlyFileStore) RootDirectory() string {
 	return store.inner.RootDirectory()
 }
 
+// WriteFile refuses: a measured project is never changed (R04).
 func (store *readOnlyFileStore) WriteFile(relativePath string, data []byte) error {
 	return apperrors.NewErrNorthStarReadOnly(relativePath)
 }
 
+// AppendFile refuses: a measured project is never changed (R04).
 func (store *readOnlyFileStore) AppendFile(relativePath string, data []byte) error {
 	return apperrors.NewErrNorthStarReadOnly(relativePath)
 }
 
+// DeleteFile refuses: a measured project is never changed (R04).
 func (store *readOnlyFileStore) DeleteFile(relativePath string) error {
 	return apperrors.NewErrNorthStarReadOnly(relativePath)
 }

@@ -9,6 +9,7 @@ import (
 	"sort"
 	"time"
 
+	"harness_cli/internal/apperrors"
 	"harness_cli/internal/models"
 	"harness_cli/internal/requests"
 )
@@ -45,10 +46,12 @@ type northStarInputs struct {
 	reportError     error
 	deployment      *models.Deployment
 	deploymentError error
-	runs            []models.RunIndexEntry
-	runsError       error
-	labels          []models.AcceptanceLabel
-	labelsError     error
+	// deploymentMissing is true when deployment.json does not exist (the workflow was never deployed).
+	deploymentMissing bool
+	runs              []models.RunIndexEntry
+	runsError         error
+	labels            []models.AcceptanceLabel
+	labelsError       error
 }
 
 // MeasureNorthStar measures every folder in argument order and returns the counts and the rate.
@@ -87,21 +90,16 @@ func (service *northStarService) measureProject(projectDirectory string, now tim
 
 	inputs := readNorthStarInputs(project)
 	workflow := models.NorthStarWorkflow{Directory: projectDirectory, Name: northStarWorkflowName(inputs, projectDirectory), Reasons: []string{}}
-	if errors.Is(inputs.deploymentError, errNorthStarNoDeployment) {
-		workflow.Status = models.NorthStarStatusNotDeployed
-		workflow.Reasons = []string{"no deployment"}
-		return workflow, nil
-	}
 	if inputs.deploymentError == nil {
 		workflow.DeployedAt = &inputs.deployment.DeployedAt
 		workflow.AgeDays = northStarAgeInDays(inputs.deployment.DeployedAt, now)
-		if now.Sub(inputs.deployment.DeployedAt) < northStarRequiredAge {
-			eligibleAt := inputs.deployment.DeployedAt.Add(northStarRequiredAge)
-			workflow.Status = models.NorthStarStatusTooYoung
-			workflow.EligibleAt = &eligibleAt
-			workflow.Reasons = []string{"deployed less than 14 days ago"}
-			return workflow, nil
-		}
+	}
+	status, eligibleAt, reason, eligible := decideNorthStarEligibility(inputs, now)
+	if !eligible {
+		workflow.Status = status
+		workflow.EligibleAt = eligibleAt
+		workflow.Reasons = []string{reason}
+		return workflow, nil
 	}
 
 	workflow.Checks = evaluateNorthStarChecks(inputs, now)
@@ -110,12 +108,6 @@ func (service *northStarService) measureProject(projectDirectory string, now tim
 	return workflow, nil
 }
 
-// errNorthStarNoDeployment marks a project that has no deployment.json.
-var errNorthStarNoDeployment = errors.New("no deployment")
-
-// errNorthStarNoDeployedAt marks a deployment that does not say when it was deployed.
-var errNorthStarNoDeployedAt = errors.New("deployment.json has no deployed_at")
-
 // readNorthStarInputs reads every file the five checks need, once.
 func readNorthStarInputs(project NorthStarProject) northStarInputs {
 	inputs := northStarInputs{}
@@ -123,10 +115,10 @@ func readNorthStarInputs(project NorthStarProject) northStarInputs {
 	inputs.report, inputs.reportError = project.ReportRepository.FindLatestReport()
 	inputs.deployment, inputs.deploymentError = project.DeploymentRepository.FindDeployment()
 	if northStarFileIsMissing(inputs.deploymentError) {
-		inputs.deploymentError = errNorthStarNoDeployment
+		inputs.deploymentMissing = true
 	}
 	if inputs.deploymentError == nil && inputs.deployment.DeployedAt.IsZero() {
-		inputs.deploymentError = errNorthStarNoDeployedAt
+		inputs.deploymentError = apperrors.NewErrNorthStarNoDeployedAt()
 	}
 	inputs.runs, inputs.runsError = project.RunRepository.ListRunIndexEntries()
 	inputs.labels, inputs.labelsError = project.AcceptanceRepository.FindAcceptanceLabels()
