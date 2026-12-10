@@ -3,8 +3,10 @@ package services
 import (
 	"bytes"
 	"errors"
+	"io/fs"
 	"log/slog"
 	"reflect"
+	"regexp"
 	"strings"
 	"testing"
 	"testing/fstest"
@@ -148,10 +150,11 @@ func recipeServiceEmbeddedHash(t *testing.T, recipeID string) string {
 	return recipe.ContentHash
 }
 
-// T05 (R01, R05, R20): the embedded library holds exactly the three recipes and each passes every content rule.
+// T02 (S82 R01, R02, R03, R11, E13, E14; S14 T05 updated): the embedded library holds exactly the ten recipes,
+// each passes every content rule, has the five body headings in order, version v1.0.0 and schema_version 1.
 func TestEmbeddedRecipesPassEveryContentRule(t *testing.T) {
 	recipeService := recipeServiceOnEmbedded(storage.NewMemoryFileStore(), testutil.DiscardLogger())
-	expectedIDs := []string{"email/lead-follow-up", "jobs/job-search", "social/x-posting"}
+	expectedIDs := recipeExpansionAllIDs()
 	headings := []string{"## When this recipe fits", "## Research to re-verify on every run", "## Ideal workflow", "## Key verification"}
 
 	summaries, listError := recipeService.ListRecipes()
@@ -171,6 +174,12 @@ func TestEmbeddedRecipesPassEveryContentRule(t *testing.T) {
 		if err != nil {
 			t.Errorf("GetRecipe(%s) failed: %v", recipeID, err)
 			continue
+		}
+		if recipe.Version != "v1.0.0" || recipe.SchemaVersion != 1 {
+			t.Errorf("%s: expected v1.0.0 and schema 1, got %s and %d", recipeID, recipe.Version, recipe.SchemaVersion)
+		}
+		if !strings.HasPrefix(recipe.Body, "# "+recipe.Title+"\n") {
+			t.Errorf("%s: the body must start with a level-1 heading equal to the title %q", recipeID, recipe.Title)
 		}
 		lastPosition := -1
 		for _, heading := range headings {
@@ -349,17 +358,19 @@ func TestListRecipesFailsWholeWhenTwoRecipesShareAnID(t *testing.T) {
 	}
 }
 
-// T08 (R06): three summaries, sorted by id.
-func TestListRecipesReturnsSummariesWithoutBodies(t *testing.T) {
+// T12 (S82 R01; S14 T08 updated): ten summaries, sorted by id.
+func TestListRecipesReturnsTenSummariesWithoutBodies(t *testing.T) {
 	recipeService := recipeServiceOnEmbedded(storage.NewMemoryFileStore(), testutil.DiscardLogger())
 
 	summaries, err := recipeService.ListRecipes()
 
-	if err != nil || len(summaries) != 3 {
-		t.Fatalf("expected 3 summaries, got %d and %v", len(summaries), err)
+	if err != nil || len(summaries) != 10 {
+		t.Fatalf("expected 10 summaries, got %d and %v", len(summaries), err)
 	}
-	if summaries[0].ID > summaries[1].ID || summaries[1].ID > summaries[2].ID {
-		t.Errorf("summaries are not sorted by id: %v", summaries)
+	for index := 1; index < len(summaries); index++ {
+		if summaries[index-1].ID >= summaries[index].ID {
+			t.Errorf("summaries are not sorted by id: %v", summaries)
+		}
 	}
 	if summaries[0].Title == "" || summaries[0].Description == "" || len(summaries[0].Keywords) == 0 {
 		t.Errorf("summary fields are missing: %+v", summaries[0])
@@ -788,5 +799,447 @@ func TestRecipeServiceReportsLibraryAndLockExistenceFailures(t *testing.T) {
 	}
 	if containsWordRun([]string{"a"}, nil) {
 		t.Errorf("an empty run never matches")
+	}
+}
+
+// recipeExpansionAllIDs lists the ten recipe ids of the library in id order.
+func recipeExpansionAllIDs() []string {
+	return []string{
+		"connectors/gmail",
+		"connectors/google-sheets",
+		"email/cold-outreach",
+		"email/lead-follow-up",
+		"finance/invoice-reminders",
+		"jobs/job-search",
+		"reporting/weekly-report",
+		"sales/lead-enrichment",
+		"social/x-posting",
+		"support/ticket-triage",
+	}
+}
+
+// recipeExpansionNewIDs lists the seven recipes S82 adds.
+func recipeExpansionNewIDs() []string {
+	return []string{
+		"sales/lead-enrichment",
+		"finance/invoice-reminders",
+		"reporting/weekly-report",
+		"support/ticket-triage",
+		"email/cold-outreach",
+		"connectors/gmail",
+		"connectors/google-sheets",
+	}
+}
+
+// recipeExpansionLoad loads one embedded recipe through the real service or stops the test.
+func recipeExpansionLoad(t *testing.T, recipeID string) *models.Recipe {
+	t.Helper()
+
+	recipe, err := recipeServiceOnEmbedded(storage.NewMemoryFileStore(), testutil.DiscardLogger()).GetRecipe(recipeID)
+	if err != nil {
+		t.Fatalf("could not load %s: %v", recipeID, err)
+	}
+	return recipe
+}
+
+// recipeExpansionFailAfterStore is a memory store whose writes fail once allowedWrites have been made.
+type recipeExpansionFailAfterStore struct {
+	*storage.MemoryFileStore
+	allowedWrites int
+	writeCount    int
+}
+
+// WriteFile saves the data until the allowed number of writes is used up, then fails.
+func (store *recipeExpansionFailAfterStore) WriteFile(relativePath string, data []byte) error {
+	if store.writeCount >= store.allowedWrites {
+		return testutil.ErrDiskFull
+	}
+	store.writeCount++
+	return store.MemoryFileStore.WriteFile(relativePath, data)
+}
+
+// T03 (S82 R02): each new recipe has the title, keywords, slot ids and entry counts of the spec.
+func TestNewRecipesHaveTheFrontMatterOfTheSpec(t *testing.T) {
+	testCases := []struct {
+		id             string
+		title          string
+		keywords       []string
+		slotIDs        []string
+		checklistCount int
+		limitsCount    int
+	}{
+		{"sales/lead-enrichment", "Enrich leads with company and contact data",
+			[]string{"enrich", "enriching", "enrichment", "lead enrichment", "enrich leads", "company data", "contact data", "lead data"},
+			[]string{"enrichment_source", "lead_store", "fields_to_add", "overwrite_rule", "people_in_leads", "lookup_again_after"}, 8, 3},
+		{"finance/invoice-reminders", "Invoice payment reminders",
+			[]string{"invoice", "invoices", "invoicing", "invoice reminder", "invoice reminders", "payment reminder", "payment reminders", "overdue invoice", "overdue invoices", "unpaid invoice", "unpaid invoices"},
+			[]string{"invoice_source", "paid_signal", "sending_mailbox", "reminder_schedule", "never_remind", "reminder_tone"}, 8, 3},
+		{"reporting/weekly-report", "Scheduled report from your data",
+			[]string{"report", "reports", "reporting", "weekly report", "weekly reports", "monthly report", "monthly reports", "summary report", "status report"},
+			[]string{"data_sources", "report_metrics", "report_audience", "delivery_channel", "missing_data_rule", "compare_with"}, 7, 3},
+		{"support/ticket-triage", "Support ticket triage",
+			[]string{"triage", "triaging", "ticket triage", "support ticket", "support tickets", "helpdesk", "help desk", "support inbox", "support requests", "customer support"},
+			[]string{"ticket_source", "ticket_categories", "person_only_topics", "urgency_rules", "reply_mode", "unsure_rule", "reply_time_promise"}, 7, 3},
+		{"email/cold-outreach", "Cold outreach emails",
+			[]string{"cold outreach", "cold emails", "first email", "first touch", "prospecting", "prospect", "prospects", "outbound email"},
+			[]string{"list_origin", "contact_basis", "sending_mailbox", "offer_summary", "personalisation_facts", "physical_address", "daily_send_cap"}, 8, 3},
+		{"connectors/gmail", "Gmail connector notes",
+			[]string{"gmail", "google mail"},
+			[]string{"gmail_account", "mail_access", "credential_reference", "mail_scope", "reply_handling"}, 8, 3},
+		{"connectors/google-sheets", "Google Sheets connector notes",
+			[]string{"google sheets", "google sheet", "spreadsheet", "spreadsheets"},
+			[]string{"sheet_location", "sheet_columns", "sheet_access", "status_column", "shared_editing"}, 8, 3},
+	}
+	for _, testCase := range testCases {
+		t.Run(testCase.id, func(t *testing.T) {
+			recipe := recipeExpansionLoad(t, testCase.id)
+
+			if recipe.Title != testCase.title {
+				t.Errorf("title: expected %q, got %q", testCase.title, recipe.Title)
+			}
+			if !reflect.DeepEqual(recipe.Keywords, testCase.keywords) {
+				t.Errorf("keywords: expected %v, got %v", testCase.keywords, recipe.Keywords)
+			}
+			slotIDs := []string{}
+			for _, slot := range recipe.Slots {
+				slotIDs = append(slotIDs, slot.ID)
+			}
+			if !reflect.DeepEqual(slotIDs, testCase.slotIDs) {
+				t.Errorf("slot ids: expected %v, got %v", testCase.slotIDs, slotIDs)
+			}
+			if len(recipe.Checklist) != testCase.checklistCount || len(recipe.KnownLimits) != testCase.limitsCount {
+				t.Errorf("expected %d checklist and %d known_limits entries, got %d and %d", testCase.checklistCount, testCase.limitsCount, len(recipe.Checklist), len(recipe.KnownLimits))
+			}
+		})
+	}
+}
+
+// T03b (S82 E18): the yes/no options of the sheet and lead slots stay strings, and the defaults are among the options.
+func TestNewRecipeSlotOptionsStayStrings(t *testing.T) {
+	sheetRecipe := recipeExpansionLoad(t, "connectors/google-sheets")
+	foundSharedEditing := false
+	for _, slot := range sheetRecipe.Slots {
+		if slot.ID != "shared_editing" {
+			continue
+		}
+		foundSharedEditing = true
+		if !reflect.DeepEqual(slot.Options, []string{"yes", "no", "not sure"}) || slot.Default != "not sure" {
+			t.Errorf("shared_editing: unexpected options %v default %q", slot.Options, slot.Default)
+		}
+	}
+	if !foundSharedEditing {
+		t.Errorf("connectors/google-sheets has no shared_editing slot")
+	}
+}
+
+// T04 (S82 R04, E19, E21, E22): new slots never reuse a base slot id, have leverage 0-89, an empty intent_field and at least four per recipe.
+func TestRecipeSlotsNeverReuseABaseSlotID(t *testing.T) {
+	baseSlotIDs := map[string]bool{
+		"autonomy": true, "irreversible_actions": true, "accounts": true, "goal": true, "schedule": true,
+		"outputs": true, "inputs": true, "budget": true, "owner_timezone": true, "failure_notify": true, "constraints": true,
+	}
+	for _, recipeID := range recipeExpansionNewIDs() {
+		recipe := recipeExpansionLoad(t, recipeID)
+		if len(recipe.Slots) < 4 {
+			t.Errorf("%s: expected at least four slots, got %d", recipeID, len(recipe.Slots))
+		}
+		for _, slot := range recipe.Slots {
+			if baseSlotIDs[slot.ID] {
+				t.Errorf("%s: slot id %s is a base slot id", recipeID, slot.ID)
+			}
+			if slot.Leverage < 0 || slot.Leverage > 89 {
+				t.Errorf("%s: slot %s has leverage %d outside 0-89", recipeID, slot.ID, slot.Leverage)
+			}
+			if slot.IntentField != "" {
+				t.Errorf("%s: slot %s has intent_field %q, expected empty", recipeID, slot.ID, slot.IntentField)
+			}
+		}
+	}
+}
+
+// recipeExpansionTextsWithoutAllowedDigits returns the text parts that R05 scans, with RFC 8058, L0-L3 and SC1-SC9 removed.
+func recipeExpansionTextsWithoutAllowedDigits(recipe *models.Recipe) []string {
+	texts := []string{recipe.Description, recipe.Body}
+	texts = append(texts, recipe.Checklist...)
+	texts = append(texts, recipe.KnownLimits...)
+	allowedForms := regexp.MustCompile(`RFC 8058|\bL[0-3]\b|\bSC[1-9]\b`)
+	cleanedTexts := []string{}
+	for _, text := range texts {
+		cleanedTexts = append(cleanedTexts, allowedForms.ReplaceAllString(text, ""))
+	}
+	return cleanedTexts
+}
+
+// T05 (S82 R05, E16, E24, E26): the seven new recipes hold no digit outside the allowed forms,
+// and a recipe that speaks of limits, quotas, rules or tiers says to re-verify or re-check them.
+func TestNewRecipesStateNoPlatformNumbers(t *testing.T) {
+	digitPattern := regexp.MustCompile(`[0-9]`)
+	for _, recipeID := range recipeExpansionNewIDs() {
+		recipe := recipeExpansionLoad(t, recipeID)
+		for _, text := range recipeExpansionTextsWithoutAllowedDigits(recipe) {
+			if digitPattern.MatchString(text) {
+				t.Errorf("%s: a digit was found in %q", recipeID, text)
+			}
+		}
+		checkedText := strings.ToLower(strings.Join(append(append([]string{}, recipe.Checklist...), recipe.KnownLimits...), "\n"))
+		allText := strings.ToLower(recipe.Description + "\n" + recipe.Body + "\n" + checkedText)
+		namesAPlatformRule := false
+		for _, word := range []string{"limit", "quota", "rule", "tier"} {
+			if strings.Contains(allText, word) {
+				namesAPlatformRule = true
+			}
+		}
+		if namesAPlatformRule && !strings.Contains(checkedText, "re-verif") && !strings.Contains(checkedText, "re-check") {
+			t.Errorf("%s: names limits or rules but never says re-verify or re-check in checklist or known_limits", recipeID)
+		}
+	}
+}
+
+// T06 (S82 R06, E18, E27): every <library domain>/<name> token in a body or checklist is an existing recipe id.
+func TestRecipeTextOnlyNamesRecipeIDsThatExist(t *testing.T) {
+	existingIDs := map[string]bool{}
+	for _, recipeID := range recipeExpansionAllIDs() {
+		existingIDs[recipeID] = true
+	}
+	libraryDomains := map[string]bool{"connectors": true, "email": true, "finance": true, "jobs": true, "reporting": true, "sales": true, "social": true, "support": true}
+	tokenPattern := regexp.MustCompile(`[a-z0-9-]+/[a-z0-9-]+`)
+	for _, recipeID := range recipeExpansionAllIDs() {
+		recipe := recipeExpansionLoad(t, recipeID)
+		text := recipe.Body + "\n" + strings.Join(recipe.Checklist, "\n")
+		for _, token := range tokenPattern.FindAllString(text, -1) {
+			domain := strings.Split(token, "/")[0]
+			if libraryDomains[domain] && !existingIDs[token] {
+				t.Errorf("%s: names %q, which is not a recipe id", recipeID, token)
+			}
+		}
+	}
+	coldOutreach := recipeExpansionLoad(t, "email/cold-outreach")
+	if !strings.Contains(coldOutreach.Body, "email/lead-follow-up") {
+		t.Errorf("email/cold-outreach must name email/lead-follow-up")
+	}
+}
+
+// T07 (S82 R07, E06, E17): no normalized keyword belongs to two of the ten recipes, and none repeats inside a recipe.
+func TestNoKeywordIsSharedByTwoRecipes(t *testing.T) {
+	ownerOfKeyword := map[string]string{}
+	for _, recipeID := range recipeExpansionAllIDs() {
+		recipe := recipeExpansionLoad(t, recipeID)
+		for _, keyword := range recipe.Keywords {
+			normalizedKeyword := strings.Join(splitIntoWords(keyword), " ")
+			owner, taken := ownerOfKeyword[normalizedKeyword]
+			if taken {
+				t.Errorf("keyword %q is in both %s and %s", normalizedKeyword, owner, recipeID)
+			}
+			ownerOfKeyword[normalizedKeyword] = recipeID
+		}
+	}
+	if len(ownerOfKeyword) < 60 {
+		t.Errorf("expected the ten recipes to hold many keywords, got only %d", len(ownerOfKeyword))
+	}
+}
+
+// T08 (S82 R08, E01, E02, E12): each recipe matches its own sample request; a tie would give nil, so a winner is a strict winner.
+func TestMatchRecipeFindsEachRecipeFromItsSampleRequest(t *testing.T) {
+	recipeService := recipeServiceOnEmbedded(storage.NewMemoryFileStore(), testutil.DiscardLogger())
+	testCases := []struct {
+		goal       string
+		expectedID string
+	}{
+		{"Enrich new leads with company data from my sheet", "sales/lead-enrichment"},
+		{"Remind clients about overdue invoices every week", "finance/invoice-reminders"},
+		{"Send me a weekly report of new signups every Monday", "reporting/weekly-report"},
+		{"Triage incoming support tickets and route them to the right team", "support/ticket-triage"},
+		{"Start cold outreach to new prospects with a personalised first email", "email/cold-outreach"},
+		{"Label and archive newsletters in my Gmail inbox", "connectors/gmail"},
+		{"Add a row to my Google Sheet whenever a form comes in", "connectors/google-sheets"},
+		{"Send follow-up emails to leads in my sheet 3 days after first contact.", "email/lead-follow-up"},
+		{"Post my content calendar to X three times a day.", "social/x-posting"},
+		{"Build me a job-searching agent that applies for me.", "jobs/job-search"},
+		{"Send invoice reminder emails to customers", "finance/invoice-reminders"},
+	}
+	for _, testCase := range testCases {
+		matched, err := recipeService.MatchRecipe(testCase.goal)
+
+		if err != nil || matched == nil || matched.ID != testCase.expectedID {
+			t.Errorf("goal %q: expected %s, got %v and %v", testCase.goal, testCase.expectedID, matched, err)
+		}
+	}
+}
+
+// T09 (S82 R09, E01, E03 to E09): requests that matched or did not match before give the same result with ten recipes.
+func TestMatchRecipeKeepsEarlierResultsWithTenRecipes(t *testing.T) {
+	recipeService := recipeServiceOnEmbedded(storage.NewMemoryFileStore(), testutil.DiscardLogger())
+	testCases := []struct {
+		goal       string
+		expectedID string // "" means no match
+	}{
+		{"post my content calendar to X 3x a day", "social/x-posting"},
+		{"Summarise the Berlin weather forecast for me every morning", ""},
+		{"email me job alerts", ""},
+		{"water my plants", ""},
+		{"email my purchased list every day", "email/lead-follow-up"},
+		{"post every day at 9am", "social/x-posting"},
+		{"post to X", "social/x-posting"},
+		{"Apply to remote senior backend roles that fit me, with tailored materials", "jobs/job-search"},
+		{"send a cold email to my leads", "email/lead-follow-up"},
+	}
+	for _, testCase := range testCases {
+		matched, err := recipeService.MatchRecipe(testCase.goal)
+
+		if err != nil {
+			t.Errorf("goal %q: unexpected error %v", testCase.goal, err)
+			continue
+		}
+		if testCase.expectedID == "" && matched != nil {
+			t.Errorf("goal %q: expected no match, got %s", testCase.goal, matched.ID)
+		}
+		if testCase.expectedID != "" && (matched == nil || matched.ID != testCase.expectedID) {
+			t.Errorf("goal %q: expected %s, got %v", testCase.goal, testCase.expectedID, matched)
+		}
+	}
+
+	_, blankError := recipeService.MatchRecipe("  ")
+	var invalidError *apperrors.ErrInvalidInput
+	if !errors.As(blankError, &invalidError) || invalidError.Field != "goal" {
+		t.Errorf("a blank goal must stay ErrInvalidInput for goal, got %v", blankError)
+	}
+	// Ten recipes must be loaded for this table to mean anything.
+	summaries, listError := recipeService.ListRecipes()
+	if listError != nil || len(summaries) != 10 {
+		t.Errorf("expected ten recipes, got %d and %v", len(summaries), listError)
+	}
+}
+
+// T10 (S82 R08, E10, E11): a domain recipe beats a connector recipe when it scores higher; the known limit is pinned.
+func TestMatchRecipePrefersTheDomainRecipeOverAConnectorRecipe(t *testing.T) {
+	recipeService := recipeServiceOnEmbedded(storage.NewMemoryFileStore(), testutil.DiscardLogger())
+	testCases := map[string]string{
+		"Weekly report from my Google Sheet":  "reporting/weekly-report",
+		"Enrich new leads from Google Sheets": "connectors/google-sheets",
+	}
+	for goal, expectedID := range testCases {
+		matched, err := recipeService.MatchRecipe(goal)
+
+		if err != nil || matched == nil || matched.ID != expectedID {
+			t.Errorf("goal %q: expected %s, got %v and %v", goal, expectedID, matched, err)
+		}
+	}
+}
+
+// T16 (S82 E02, new row): uppercase, punctuation and hyphens are normalised for the new keywords.
+func TestMatchRecipeNormalisesCaseAndHyphensForNewKeywords(t *testing.T) {
+	recipeService := recipeServiceOnEmbedded(storage.NewMemoryFileStore(), testutil.DiscardLogger())
+	testCases := map[string]string{
+		"GMAIL!":                        "connectors/gmail",
+		"Use Google-Sheets for my data": "connectors/google-sheets",
+		"WEEKLY-REPORT":                 "reporting/weekly-report",
+		"e-mail":                        "",
+	}
+	for goal, expectedID := range testCases {
+		matched, err := recipeService.MatchRecipe(goal)
+
+		if err != nil {
+			t.Errorf("goal %q: unexpected error %v", goal, err)
+			continue
+		}
+		if expectedID == "" && matched != nil {
+			t.Errorf("goal %q: expected no match, got %s", goal, matched.ID)
+		}
+		if expectedID != "" && (matched == nil || matched.ID != expectedID) {
+			t.Errorf("goal %q: expected %s, got %v", goal, expectedID, matched)
+		}
+	}
+}
+
+// T11 (S82 R10, E32, E33, E34, E35): pinning all ten gives ten entries sorted by id with the content hashes;
+// a second pass writes nothing; a wrong version is refused; a write that fails halfway keeps the earlier pins.
+func TestPinRecipeWritesAnEntryForEveryEmbeddedRecipe(t *testing.T) {
+	countingStore := &recipeServiceCountingStore{MemoryFileStore: storage.NewMemoryFileStore()}
+	recipeService := recipeServiceOnEmbedded(countingStore, testutil.DiscardLogger())
+	allIDs := recipeExpansionAllIDs()
+	hexPattern := regexp.MustCompile(`^[0-9a-f]{64}$`)
+
+	// Pin in reverse order so the sorting is the service's work.
+	for index := len(allIDs) - 1; index >= 0; index-- {
+		if err := recipeService.PinRecipe(allIDs[index], "v1.0.0"); err != nil {
+			t.Fatalf("PinRecipe(%s) failed: %v", allIDs[index], err)
+		}
+	}
+
+	lockText := recipeServiceReadLock(t, countingStore)
+	lastPosition := -1
+	for _, recipeID := range allIDs {
+		position := strings.Index(lockText, "id: "+recipeID+"\n")
+		if position <= lastPosition {
+			t.Errorf("%s is missing or out of order in the lock:\n%s", recipeID, lockText)
+		}
+		lastPosition = position
+		hash := recipeServiceEmbeddedHash(t, recipeID)
+		if !hexPattern.MatchString(hash) || !strings.Contains(lockText, "hash: "+hash) {
+			t.Errorf("%s: the lock must hold the content hash %q", recipeID, hash)
+		}
+	}
+	if strings.Count(lockText, "version: v1.0.0") != 10 {
+		t.Errorf("expected ten pinned entries, lock is:\n%s", lockText)
+	}
+
+	writesAfterFirstPass := countingStore.writeCount
+	for _, recipeID := range allIDs {
+		if err := recipeService.PinRecipe(recipeID, "v1.0.0"); err != nil {
+			t.Fatalf("second PinRecipe(%s) failed: %v", recipeID, err)
+		}
+	}
+	if countingStore.writeCount != writesAfterFirstPass || recipeServiceReadLock(t, countingStore) != lockText {
+		t.Errorf("a second pass must not write")
+	}
+
+	for _, wrongVersion := range []string{"v1.0.1", "1.0.0"} {
+		if err := recipeService.PinRecipe("sales/lead-enrichment", wrongVersion); err == nil {
+			t.Errorf("version %q must be refused for a new recipe", wrongVersion)
+		}
+	}
+}
+
+// T17 (S82 E33, new row): when the fifth write fails, the first four pins stay in the lock and the error is ErrSavingLock.
+func TestPinRecipeKeepsEarlierPinsWhenALaterWriteFails(t *testing.T) {
+	failAfterStore := &recipeExpansionFailAfterStore{MemoryFileStore: storage.NewMemoryFileStore(), allowedWrites: 4}
+	recipeService := recipeServiceOnEmbedded(failAfterStore, testutil.DiscardLogger())
+	allIDs := recipeExpansionAllIDs()
+	var lastError error
+
+	for _, recipeID := range allIDs[:5] {
+		lastError = recipeService.PinRecipe(recipeID, "v1.0.0")
+	}
+
+	var savingError *apperrors.ErrSavingLock
+	if !errors.As(lastError, &savingError) {
+		t.Fatalf("expected ErrSavingLock on the fifth pin, got %v", lastError)
+	}
+	lockText := recipeServiceReadLock(t, failAfterStore.MemoryFileStore)
+	for _, recipeID := range allIDs[:4] {
+		if !strings.Contains(lockText, "id: "+recipeID+"\n") {
+			t.Errorf("the earlier pin %s must stay in the lock:\n%s", recipeID, lockText)
+		}
+	}
+	if strings.Contains(lockText, "id: "+allIDs[4]+"\n") {
+		t.Errorf("the failed pin must not be in the lock:\n%s", lockText)
+	}
+}
+
+// T18 (S82 E40, new row): the embedded library has exactly ten recipe files, so a stray extra recipe folder fails here.
+func TestEmbeddedLibraryHoldsExactlyTenRecipeFiles(t *testing.T) {
+	recipeCount := 0
+	walkError := fs.WalkDir(assets.RecipeFiles, assets.RecipeLibraryDirectory, func(path string, entry fs.DirEntry, err error) error {
+		if err != nil {
+			return err
+		}
+		if !entry.IsDir() && entry.Name() == "RECIPE.md" {
+			recipeCount++
+		}
+		return nil
+	})
+
+	if walkError != nil || recipeCount != 10 {
+		t.Errorf("expected ten RECIPE.md files, got %d and %v", recipeCount, walkError)
 	}
 }
