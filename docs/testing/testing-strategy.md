@@ -41,6 +41,9 @@ Go tests never need Node, Python, codex or the network. The sidecar and runtime 
 - Python: Python ≥ 3.11, run with `pytest`.
 - `make test-sidecars` and `make test-runtime` run these suites. When the tool is missing they print
   `NOT RUN (<reason>)` and exit 0. That line is reported as not run, never as passed.
+- When a suite passes but skipped some tests (for example the TypeScript conformance transcripts that
+  need the agent SDK), the line reads `<label>: passed (<N> skipped: NOT RUN)`. Report those N tests as
+  not run.
 
 ## Coverage gates
 
