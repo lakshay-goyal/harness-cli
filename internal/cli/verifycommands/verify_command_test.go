@@ -9,8 +9,8 @@ import (
 
 	"harness_cli/internal/apperrors/sharederrors"
 	"harness_cli/internal/apperrors/verifyerrors"
-	"harness_cli/internal/dtos"
-	"harness_cli/internal/mappers"
+	"harness_cli/internal/dtos/verifydtos"
+	"harness_cli/internal/mappers/verifymappers"
 	"harness_cli/internal/models"
 	"harness_cli/internal/requests"
 	"harness_cli/internal/services/verify"
@@ -153,11 +153,11 @@ func TestVerifyCommandPassesFlagsAndPrintsTheReport(t *testing.T) {
 
 		result := runCommandForTest(t, newVerifyCommand(service), "", "--json")
 
-		var printed dtos.VerifyReportDTO
+		var printed verifydtos.VerifyReportDTO
 		if err := json.Unmarshal([]byte(result.Stdout), &printed); err != nil {
 			t.Fatalf("expected JSON output, got %v:\n%s", err, result.Stdout)
 		}
-		expected := mappers.ToVerifyReportDTO(outcome.Report, outcome.ReportPath, outcome.HTMLReportPath, outcome.GateRecorded)
+		expected := verifymappers.ToVerifyReportDTO(outcome.Report, outcome.ReportPath, outcome.HTMLReportPath, outcome.GateRecorded)
 		if !reflect.DeepEqual(printed, expected) {
 			t.Errorf("expected %+v, got %+v", expected, printed)
 		}

@@ -9,8 +9,8 @@ import (
 
 	"harness_cli/internal/apperrors/sharederrors"
 	"harness_cli/internal/cli/sharedcommands"
-	"harness_cli/internal/dtos"
-	"harness_cli/internal/mappers"
+	"harness_cli/internal/dtos/designdtos"
+	"harness_cli/internal/mappers/designmappers"
 	"harness_cli/internal/services/design"
 )
 
@@ -37,7 +37,7 @@ func NewDiffCommand(designService design.DesignService) *cobra.Command {
 			}
 
 			// 2. Map to a DTO and print it as JSON or as text.
-			diffDTO := mappers.ToVariantDiffDTO(diff)
+			diffDTO := designmappers.ToVariantDiffDTO(diff)
 			if printJSON {
 				return sharedcommands.PrintIndentedJSON(command.OutOrStdout(), diffDTO)
 			}
@@ -59,7 +59,7 @@ func requireTwoVariantLetters(command *cobra.Command, arguments []string) error 
 }
 
 // printDiffText prints the side-by-side table, then the node and edge differences.
-func printDiffText(output io.Writer, diffDTO dtos.VariantDiffDTO) {
+func printDiffText(output io.Writer, diffDTO designdtos.VariantDiffDTO) {
 	left := diffDTO.Left
 	right := diffDTO.Right
 	fmt.Fprintf(output, "diff %s %s\n", left.Letter, right.Letter)
@@ -90,7 +90,7 @@ func formatDiffCriterionScore(score *float64, weight int) string {
 }
 
 // formatChangedNodes is "send (effects, human), draft (prompt)", or "(none)".
-func formatChangedNodes(changes []dtos.NodeFieldChangeDTO) string {
+func formatChangedNodes(changes []designdtos.NodeFieldChangeDTO) string {
 	changeTexts := []string{}
 	for _, change := range changes {
 		changeTexts = append(changeTexts, change.NodeID+" ("+strings.Join(change.Fields, ", ")+")")

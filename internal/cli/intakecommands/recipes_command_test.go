@@ -8,7 +8,7 @@ import (
 
 	"harness_cli/internal/apperrors/sharederrors"
 	"harness_cli/internal/assets"
-	"harness_cli/internal/dtos"
+	"harness_cli/internal/dtos/intakedtos"
 	"harness_cli/internal/repositories/intakerepositories"
 	"harness_cli/internal/repositories/sharedrepositories"
 	"harness_cli/internal/services/intake"
@@ -60,7 +60,7 @@ func TestRecipesListJSONPrintsTenRecipes(t *testing.T) {
 	result := runCommandForTest(t, NewRecipesCommand(recipesCommandNewService()), "", "list", "--json")
 	emptyResult := runCommandForTest(t, NewRecipesCommand(recipesCommandNewEmptyService()), "", "list", "--json")
 
-	var listDTO dtos.RecipeListDTO
+	var listDTO intakedtos.RecipeListDTO
 	if err := json.Unmarshal([]byte(result.Stdout), &listDTO); err != nil {
 		t.Fatalf("stdout is not JSON: %v\n%s", err, result.Stdout)
 	}
@@ -107,7 +107,7 @@ func TestRecipesShowPrintsTheFullRecipe(t *testing.T) {
 func TestRecipesShowJSONPrintsRecipeDetailDTO(t *testing.T) {
 	result := runCommandForTest(t, NewRecipesCommand(recipesCommandNewService()), "", "show", "jobs/job-search", "--json")
 
-	var detailDTO dtos.RecipeDetailDTO
+	var detailDTO intakedtos.RecipeDetailDTO
 	if err := json.Unmarshal([]byte(result.Stdout), &detailDTO); err != nil {
 		t.Fatalf("stdout is not JSON: %v\n%s", err, result.Stdout)
 	}

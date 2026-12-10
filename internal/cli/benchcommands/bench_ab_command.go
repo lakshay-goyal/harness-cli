@@ -9,8 +9,8 @@ import (
 
 	"harness_cli/internal/apperrors/sharederrors"
 	"harness_cli/internal/cli/sharedcommands"
-	"harness_cli/internal/dtos"
-	"harness_cli/internal/mappers"
+	"harness_cli/internal/dtos/benchdtos"
+	"harness_cli/internal/mappers/benchmappers"
 	"harness_cli/internal/requests"
 	"harness_cli/internal/services/bench"
 	"harness_cli/internal/services/shared"
@@ -49,7 +49,7 @@ func NewBenchABCommand(benchABService bench.BenchABService) *cobra.Command {
 			// 3. Print the result whenever one came back, even with an error;
 			//    Execute then prints the error once and exits with its code.
 			if result != nil {
-				resultDTO := mappers.ToABResultDTO(result)
+				resultDTO := benchmappers.ToABResultDTO(result)
 				if printError := printBenchABResult(command.OutOrStdout(), resultDTO, printAsJSON); printError != nil {
 					return printError
 				}
@@ -82,7 +82,7 @@ func benchABFlagError(command *cobra.Command, err error) error {
 }
 
 // printBenchABResult prints the DTO as indented JSON or as the text summary.
-func printBenchABResult(output io.Writer, resultDTO dtos.ABResultDTO, printAsJSON bool) error {
+func printBenchABResult(output io.Writer, resultDTO benchdtos.ABResultDTO, printAsJSON bool) error {
 	if !printAsJSON {
 		printBenchABSummary(output, resultDTO)
 		return nil
@@ -92,7 +92,7 @@ func printBenchABResult(output io.Writer, resultDTO dtos.ABResultDTO, printAsJSO
 
 // printBenchABSummary prints the run line, both arms, the ablation (only when there is one), the pair table,
 // the metric table (only with a headline), the verdict with its reasons, and where ab_result.json is.
-func printBenchABSummary(output io.Writer, resultDTO dtos.ABResultDTO) {
+func printBenchABSummary(output io.Writer, resultDTO benchdtos.ABResultDTO) {
 	fmt.Fprintf(output, "A/B run %s: %d pairs (baseline first in %d, candidate first in %d)\n",
 		resultDTO.RunID, len(resultDTO.Pairs), resultDTO.BaselineFirstCount, resultDTO.CandidateFirstCount)
 	fmt.Fprintf(output, "baseline:  %s (%s)\n", resultDTO.Baseline.BinaryPath, resultDTO.Baseline.Version)
@@ -117,7 +117,7 @@ func printBenchABSummary(output io.Writer, resultDTO dtos.ABResultDTO) {
 }
 
 // printBenchABPairTable prints one aligned line per pair: index, task, first arm and both arm statuses.
-func printBenchABPairTable(output io.Writer, pairs []dtos.ABPairDTO) {
+func printBenchABPairTable(output io.Writer, pairs []benchdtos.ABPairDTO) {
 	indexWidth, taskWidth := benchABPairColumnWidths(pairs)
 	printBenchABPairLine(output, indexWidth, taskWidth, "pair", "task", "first", "baseline", "candidate")
 	for _, pair := range pairs {
@@ -137,7 +137,7 @@ func printBenchABPairLine(output io.Writer, indexWidth int, taskWidth int, index
 }
 
 // benchABPairColumnWidths returns the widths of the pair and task columns, at least as wide as their headers.
-func benchABPairColumnWidths(pairs []dtos.ABPairDTO) (indexWidth int, taskWidth int) {
+func benchABPairColumnWidths(pairs []benchdtos.ABPairDTO) (indexWidth int, taskWidth int) {
 	indexWidth = len("pair")
 	taskWidth = len("task")
 	for _, pair := range pairs {
@@ -148,7 +148,7 @@ func benchABPairColumnWidths(pairs []dtos.ABPairDTO) (indexWidth int, taskWidth 
 }
 
 // printBenchABMetricTable prints one aligned line per compared metric; an unavailable value prints n/a.
-func printBenchABMetricTable(output io.Writer, comparisons []dtos.ABMetricComparisonDTO) {
+func printBenchABMetricTable(output io.Writer, comparisons []benchdtos.ABMetricComparisonDTO) {
 	printBenchABMetricLine(output, "metric", "baseline", "candidate", "status")
 	for _, comparison := range comparisons {
 		baselineText := benchABMetricValueText(comparison.BaselineAvailable, comparison.BaselineValue)

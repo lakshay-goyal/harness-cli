@@ -5,7 +5,7 @@ import (
 
 	"github.com/spf13/cobra"
 
-	"harness_cli/internal/mappers"
+	"harness_cli/internal/mappers/intakemappers"
 	"harness_cli/internal/requests"
 	"harness_cli/internal/services/intake"
 )
@@ -32,7 +32,7 @@ func NewIntentSignCommand(intakeService intake.IntakeService) *cobra.Command {
 			}
 
 			// 3. Map to a DTO and print.
-			signedDTO := mappers.ToIntentSignedDTO(intent)
+			signedDTO := intakemappers.ToIntentSignedDTO(intent)
 			output := command.OutOrStdout()
 			fmt.Fprintf(output, "intent signed by %s at %s\n", signedDTO.SignedBy, signedDTO.SignedAt)
 			fmt.Fprintf(output, "content hash: %s\n", signedDTO.ContentHash)

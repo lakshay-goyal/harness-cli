@@ -9,8 +9,8 @@ import (
 	"github.com/spf13/cobra"
 
 	"harness_cli/internal/cli/sharedcommands"
-	"harness_cli/internal/dtos"
-	"harness_cli/internal/mappers"
+	"harness_cli/internal/dtos/intakedtos"
+	"harness_cli/internal/mappers/intakemappers"
 	"harness_cli/internal/services/intake"
 )
 
@@ -44,7 +44,7 @@ func newRecipesListCommand(recipeService intake.RecipeService) *cobra.Command {
 			}
 
 			// 2. Map to a DTO and print it.
-			listDTO := mappers.ToRecipeListDTO(summaries)
+			listDTO := intakemappers.ToRecipeListDTO(summaries)
 			if printJSON {
 				return sharedcommands.PrintIndentedJSON(command.OutOrStdout(), listDTO)
 			}
@@ -72,7 +72,7 @@ func newRecipesShowCommand(recipeService intake.RecipeService) *cobra.Command {
 			}
 
 			// 2. Map to a DTO and print it.
-			detailDTO := mappers.ToRecipeDetailDTO(recipe)
+			detailDTO := intakemappers.ToRecipeDetailDTO(recipe)
 			if printJSON {
 				return sharedcommands.PrintIndentedJSON(command.OutOrStdout(), detailDTO)
 			}
@@ -86,7 +86,7 @@ func newRecipesShowCommand(recipeService intake.RecipeService) *cobra.Command {
 }
 
 // printRecipeTable prints the header and one row per recipe: ID, VERSION, TITLE.
-func printRecipeTable(output io.Writer, listDTO dtos.RecipeListDTO) error {
+func printRecipeTable(output io.Writer, listDTO intakedtos.RecipeListDTO) error {
 	table := tabwriter.NewWriter(output, 0, 0, recipeTablePadding, ' ', 0)
 	fmt.Fprintln(table, "ID\tVERSION\tTITLE")
 	for _, row := range listDTO.Recipes {
@@ -96,7 +96,7 @@ func printRecipeTable(output io.Writer, listDTO dtos.RecipeListDTO) error {
 }
 
 // printRecipeDetail prints one recipe: header lines, slots, checklist, known limits, then the body.
-func printRecipeDetail(output io.Writer, detailDTO dtos.RecipeDetailDTO) {
+func printRecipeDetail(output io.Writer, detailDTO intakedtos.RecipeDetailDTO) {
 	fmt.Fprintf(output, "Recipe:       %s@%s\n", detailDTO.ID, detailDTO.Version)
 	fmt.Fprintf(output, "Title:        %s\n", detailDTO.Title)
 	fmt.Fprintf(output, "Description:  %s\n", detailDTO.Description)
@@ -114,7 +114,7 @@ func printRecipeDetail(output io.Writer, detailDTO dtos.RecipeDetailDTO) {
 }
 
 // describeRecipeSlot writes one slot as "id (required, leverage 85): question [a | b] default: a".
-func describeRecipeSlot(slot dtos.RecipeSlotDTO) string {
+func describeRecipeSlot(slot intakedtos.RecipeSlotDTO) string {
 	requirement := "optional"
 	if slot.Required {
 		requirement = "required"

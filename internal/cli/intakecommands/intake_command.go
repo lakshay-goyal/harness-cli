@@ -9,8 +9,8 @@ import (
 
 	"harness_cli/internal/adapters"
 	"harness_cli/internal/cli/sharedcommands"
-	"harness_cli/internal/dtos"
-	"harness_cli/internal/mappers"
+	"harness_cli/internal/dtos/intakedtos"
+	"harness_cli/internal/mappers/intakemappers"
 	"harness_cli/internal/requests"
 	"harness_cli/internal/services/intake"
 	"harness_cli/internal/services/shared"
@@ -53,7 +53,7 @@ func NewIntakeCommand(intakeService intake.IntakeService) *cobra.Command {
 			}
 
 			// 5. Map to a DTO and print.
-			printIntakeResult(command.OutOrStdout(), mappers.ToIntakeResultDTO(intent))
+			printIntakeResult(command.OutOrStdout(), intakemappers.ToIntakeResultDTO(intent))
 			return nil
 		},
 	}
@@ -87,7 +87,7 @@ func chooseIntakePrompter(command *cobra.Command, request requests.IntakeRequest
 }
 
 // printIntakeResult prints the draft summary (spec S29 §4.8).
-func printIntakeResult(output io.Writer, resultDTO dtos.IntakeResultDTO) {
+func printIntakeResult(output io.Writer, resultDTO intakedtos.IntakeResultDTO) {
 	recipeID := resultDTO.RecipeID
 	if recipeID == "" {
 		recipeID = "none"

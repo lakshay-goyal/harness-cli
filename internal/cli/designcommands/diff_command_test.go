@@ -6,7 +6,7 @@ import (
 	"testing"
 
 	"harness_cli/internal/apperrors/sharederrors"
-	"harness_cli/internal/dtos"
+	"harness_cli/internal/dtos/designdtos"
 	"harness_cli/internal/models"
 )
 
@@ -106,7 +106,7 @@ func TestDiffCommandPrintsTheSideBySideComparison(t *testing.T) {
 
 		decoder := json.NewDecoder(strings.NewReader(result.Stdout))
 		decoder.DisallowUnknownFields()
-		var diffResult dtos.VariantDiffDTO
+		var diffResult designdtos.VariantDiffDTO
 		if err := decoder.Decode(&diffResult); err != nil {
 			t.Fatalf("expected a VariantDiffDTO on stdout, got %q: %v", result.Stdout, err)
 		}

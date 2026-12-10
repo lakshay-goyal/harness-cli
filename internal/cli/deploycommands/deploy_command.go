@@ -9,8 +9,8 @@ import (
 
 	"harness_cli/internal/apperrors/deployerrors"
 	"harness_cli/internal/cli/sharedcommands"
-	"harness_cli/internal/dtos"
-	"harness_cli/internal/mappers"
+	"harness_cli/internal/dtos/deploydtos"
+	"harness_cli/internal/mappers/deploymappers"
 	"harness_cli/internal/models"
 	"harness_cli/internal/services/deploy"
 )
@@ -52,7 +52,7 @@ func buildDeployCommand(deployService deploy.DeployService, probeDeployService d
 			}
 
 			// 3. Map to a DTO and print it as JSON or as text.
-			deploymentDTO := mappers.ToDeploymentDTO(deployment)
+			deploymentDTO := deploymappers.ToDeploymentDTO(deployment)
 			if printAsJSON {
 				return sharedcommands.PrintIndentedJSON(command.OutOrStdout(), deploymentDTO)
 			}
@@ -75,7 +75,7 @@ func runDeployWithProbe(command *cobra.Command, probeDeployService deploy.ProbeD
 	if probed == nil || probed.Probe == nil {
 		return err
 	}
-	probedDTO := mappers.ToProbedDeploymentDTO(probed, probeRecordPath(probed.Probe.RunID))
+	probedDTO := deploymappers.ToProbedDeploymentDTO(probed, probeRecordPath(probed.Probe.RunID))
 	if printAsJSON {
 		if printError := sharedcommands.PrintIndentedJSON(command.OutOrStdout(), probedDTO); printError != nil {
 			return printError
@@ -103,7 +103,7 @@ func NewUndeployCommand(deployService deploy.DeployService) *cobra.Command {
 			}
 
 			// 2. Map to a DTO and print one line.
-			deploymentDTO := mappers.ToDeploymentDTO(deployment)
+			deploymentDTO := deploymappers.ToDeploymentDTO(deployment)
 			fmt.Fprintf(command.OutOrStdout(), "Undeployed %s (%s)\n", sharedcommands.StatusPrintableText(deploymentDTO.EntryID), sharedcommands.StatusPrintableText(deploymentDTO.Scheduler))
 			return nil
 		},
@@ -113,7 +113,7 @@ func NewUndeployCommand(deployService deploy.DeployService) *cobra.Command {
 }
 
 // printDeploymentText prints the §4.8 deploy summary; the secrets line only when names are needed.
-func printDeploymentText(output io.Writer, deploymentDTO dtos.DeploymentDTO) {
+func printDeploymentText(output io.Writer, deploymentDTO deploydtos.DeploymentDTO) {
 	fmt.Fprintf(output, "Deployed %s with %s (canary: %d of %d good runs)\n",
 		sharedcommands.StatusPrintableText(deploymentDTO.EntryID), sharedcommands.StatusPrintableText(deploymentDTO.Scheduler),
 		deploymentDTO.GoodCanaryRuns, deploymentDTO.CanaryRunsRequired)

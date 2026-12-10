@@ -8,8 +8,8 @@ import (
 
 	"harness_cli/internal/apperrors/sharederrors"
 	"harness_cli/internal/cli/sharedcommands"
-	"harness_cli/internal/dtos"
-	"harness_cli/internal/mappers"
+	"harness_cli/internal/dtos/designdtos"
+	"harness_cli/internal/mappers/designmappers"
 	"harness_cli/internal/models"
 	"harness_cli/internal/services/design"
 )
@@ -35,7 +35,7 @@ func NewLintCommand(specLintService design.SpecLintService) *cobra.Command {
 			}
 
 			// 3. Map to a DTO and print it as JSON or as text, then hand back the service's verdict.
-			reportDTO := mappers.ToLintReportDTO(report)
+			reportDTO := designmappers.ToLintReportDTO(report)
 			if printJSON {
 				if printErr := sharedcommands.PrintIndentedJSON(command.OutOrStdout(), reportDTO); printErr != nil {
 					return printErr
@@ -61,7 +61,7 @@ func requireNoLintArguments(command *cobra.Command, arguments []string) error {
 }
 
 // printLintReportText prints the header line, then one "<severity> <rule_id> <path>: <message>" line per finding.
-func printLintReportText(output io.Writer, reportDTO dtos.LintReportDTO) {
+func printLintReportText(output io.Writer, reportDTO designdtos.LintReportDTO) {
 	verdict := "FAIL"
 	if reportDTO.Passed {
 		verdict = "PASS"

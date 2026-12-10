@@ -7,8 +7,8 @@ import (
 	"github.com/spf13/cobra"
 
 	"harness_cli/internal/cli/sharedcommands"
-	"harness_cli/internal/dtos"
-	"harness_cli/internal/mappers"
+	"harness_cli/internal/dtos/monitordtos"
+	"harness_cli/internal/mappers/monitormappers"
 	"harness_cli/internal/models"
 	"harness_cli/internal/services/monitor"
 )
@@ -47,7 +47,7 @@ func NewMonitorCommandWithNotifications(monitorService monitor.MonitorService,
 			}
 
 			// 2. Map to a DTO, with the notifications the user has not seen yet.
-			reportDTO := mappers.ToMonitorReportDTO(report)
+			reportDTO := monitormappers.ToMonitorReportDTO(report)
 			reportDTO.Notifications = takeUnseenNotificationDTOs(command, notificationQueryService)
 
 			// 3. Print it, then return the service's error (exit 6 when a monitor tripped).
@@ -69,7 +69,7 @@ func NewMonitorCommandWithNotifications(monitorService monitor.MonitorService,
 }
 
 // printMonitorReportText prints the header, one line per check, the new fixtures, the notes and the alert count.
-func printMonitorReportText(output io.Writer, reportDTO dtos.MonitorReportDTO) {
+func printMonitorReportText(output io.Writer, reportDTO monitordtos.MonitorReportDTO) {
 	fmt.Fprintf(output, monitorHeaderFormat, monitorShortSpecHash(reportDTO.SpecHash), reportDTO.DeploymentStatus, reportDTO.RunsSinceDeploy)
 	for _, check := range reportDTO.Checks {
 		fmt.Fprintf(output, monitorCheckLineFormat, check.Name, check.Status, sharedcommands.StatusPrintableText(monitorShownValue(check)), sharedcommands.StatusPrintableText(check.Threshold))
@@ -80,7 +80,7 @@ func printMonitorReportText(output io.Writer, reportDTO dtos.MonitorReportDTO) {
 }
 
 // monitorShownValue is the check's value, or its message when the check is unknown (it has no value to show).
-func monitorShownValue(check dtos.MonitorCheckDTO) string {
+func monitorShownValue(check monitordtos.MonitorCheckDTO) string {
 	if check.Status == models.MonitorStatusUnknown {
 		return check.Message
 	}

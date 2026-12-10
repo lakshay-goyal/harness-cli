@@ -8,8 +8,8 @@ import (
 
 	"harness_cli/internal/apperrors/designerrors"
 	"harness_cli/internal/apperrors/sharederrors"
-	"harness_cli/internal/dtos"
-	"harness_cli/internal/mappers"
+	"harness_cli/internal/dtos/designdtos"
+	"harness_cli/internal/mappers/designmappers"
 	"harness_cli/internal/models"
 	"harness_cli/internal/repositories/designrepositories"
 	"harness_cli/internal/repositories/intakerepositories"
@@ -150,7 +150,7 @@ func TestLintCommandJSONOutputMatchesTheReport(t *testing.T) {
 	for _, testCase := range testCases {
 		t.Run(testCase.name, func(t *testing.T) {
 			lintService := &fakeSpecLintService{report: testCase.report, err: testCase.err}
-			expectedJSON, err := json.MarshalIndent(mappers.ToLintReportDTO(testCase.report), "", "  ")
+			expectedJSON, err := json.MarshalIndent(designmappers.ToLintReportDTO(testCase.report), "", "  ")
 			if err != nil {
 				t.Fatalf("could not encode the expected DTO: %v", err)
 			}
@@ -163,7 +163,7 @@ func TestLintCommandJSONOutputMatchesTheReport(t *testing.T) {
 			if strings.TrimRight(result.Stdout, "\n") != string(expectedJSON) {
 				t.Errorf("expected:\n%s\ngot:\n%s", expectedJSON, result.Stdout)
 			}
-			var reportDTO dtos.LintReportDTO
+			var reportDTO designdtos.LintReportDTO
 			if err := json.Unmarshal([]byte(result.Stdout), &reportDTO); err != nil {
 				t.Fatalf("expected stdout to be one JSON report, got %v:\n%s", err, result.Stdout)
 			}

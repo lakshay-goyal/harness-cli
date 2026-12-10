@@ -9,8 +9,8 @@ import (
 
 	"harness_cli/internal/apperrors/deployerrors"
 	"harness_cli/internal/cli/sharedcommands"
-	"harness_cli/internal/dtos"
-	"harness_cli/internal/mappers"
+	"harness_cli/internal/dtos/deploydtos"
+	"harness_cli/internal/mappers/deploymappers"
 	"harness_cli/internal/models"
 	"harness_cli/internal/requests"
 	"harness_cli/internal/services/deploy"
@@ -45,7 +45,7 @@ func NewProbeCommand(liveProbeService deploy.LiveProbeService) *cobra.Command {
 			}
 
 			// 4. Map to a DTO and print it as JSON or as text.
-			probeDTO := mappers.ToLiveProbeDTO(record, probeRecordPath(record.RunID))
+			probeDTO := deploymappers.ToLiveProbeDTO(record, probeRecordPath(record.RunID))
 			if printAsJSON {
 				if printError := sharedcommands.PrintIndentedJSON(command.OutOrStdout(), probeDTO); printError != nil {
 					return printError
@@ -75,7 +75,7 @@ func probeRanButDidNotPass(record *models.LiveProbeRecord, err error) bool {
 }
 
 // printLiveProbeText prints the §4.10 block: a header, one line per node, and where the record is.
-func printLiveProbeText(output io.Writer, probeDTO dtos.LiveProbeDTO) {
+func printLiveProbeText(output io.Writer, probeDTO deploydtos.LiveProbeDTO) {
 	fmt.Fprintf(output, "Live read probe %s: %s (%s)\n", sharedcommands.StatusPrintableText(probeDTO.RunID), sharedcommands.StatusPrintableText(probeDTO.Status), liveProbeSummaryText(probeDTO))
 	for _, node := range probeDTO.Nodes {
 		fmt.Fprintf(output, "  %s  %s.%s  %s", sharedcommands.StatusPrintableText(node.NodeID), sharedcommands.StatusPrintableText(node.Connector), sharedcommands.StatusPrintableText(node.Operation), sharedcommands.StatusPrintableText(node.Status))
@@ -91,7 +91,7 @@ func printLiveProbeText(output io.Writer, probeDTO dtos.LiveProbeDTO) {
 }
 
 // liveProbeSummaryText is the header's parenthesis: "<n ok> of <n> read nodes ok", or "no read node to probe".
-func liveProbeSummaryText(probeDTO dtos.LiveProbeDTO) string {
+func liveProbeSummaryText(probeDTO deploydtos.LiveProbeDTO) string {
 	if probeDTO.Status == models.LiveProbeStatusNoReadNodes {
 		return "no read node to probe"
 	}
