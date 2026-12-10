@@ -37,24 +37,14 @@ Nothing new on disk from S85 itself; each wave 12 service writes its own files (
   Every other state-read error stays an error.
 - `newFixLoopService` is shared by the live and the no-research fix loop, so a bad `FORGE_FIX_MAX_TRIES` gives the same stand-in (D12).
 
-## Disputes (tests that contradict a spec; left red, not edited)
-Rows of this manifest:
-- T10 `TestMetricsNorthStarDefaultsToTheProjectFolder`: the test puts FORGE_DIR (`<root>/.forge`) outside the project folder (`<root>/project`); spec D13 reads `<project>/.forge`.
-- T12 `TestBenchHelpListsContribute`: calls `bench contribute` without `--category`; S76 E16 says invalid input (exit 2) comes before the consent check (exit 5).
-- T13 `TestExecWithAnUnknownAblation...`: `bogus` message does not name `bogus` (S75 text), and an ablated exec outside a bench workspace is refused first (S75 R36), so the fix-budget error is never reached.
-- T17: expects no research files, but S75's no-research gap service writes empty `brief.md`, `gaps.json`, `reference.json` by design.
-- T19: expects the label `ab-candidate-l1-only` in `ab_result.json`; S75 puts it in the bench run label only.
-- T21: the scenario intent has no constraints or assumptions, so S76 cannot build a persona (needs one hidden requirement).
-- T24: passes when `GOOGLE_SHEETS_TOKEN` and `X_API_TOKEN` are set; without them S77 R14 gives exit 9, not 6. The test does not set them.
-- T29, T30: look for eval cases in `.forge/evals`; eval sets live in the project's `tests/evals/`.
-- T32: `waveTwelveChangeSpecContent` edits `name:` lines but the spec has none, so the hash does not change.
-- T35, T37: the intent's failure_policy lists only `auth_error`; the tests never call `waveTwelveSetFailurePolicyEvents`.
-- T42: deleting `guard.test.ts` leaves SC1 and SC2 covered by other nodes' tests, so L0-07 has nothing to report (deleting all of `tests/nodes` gives exit 6).
-Older rows broken by the S84 lint swap or the new `bench contribute` command (S85 owns `cli_test.go` and should fix them):
-`TestVerifyThroughTheAppWritesTheHTMLPage` and e2e `TestVerifyFastPathApprovesTheGateForAReadOnlyWorkflow`,
-`TestVerifyWritesAReportThatDecodes` (built project without generated tests now fails L0-07);
-`TestRootCommandRegistersWaveEightCommands`, `TestRootCommandRegistersWaveNineCommands` (expect `bench` to list only ab, run, score).
+## Review fixes (F01 to F18)
+The rows listed as disputes in the first build were test mistakes, not product faults. The review fixed the tests, never the product:
+- Old rows: the seeded "built" projects now also write the generated node tests that S84's index reads (cli `waveSevenNewAppWithBuiltReadOnlyProject`; e2e helper `waveSevenWriteGeneratedNodeTests` in `wave_07_e2e_test.go`, outside the Owns cell, helper-only change). `bench` is now expected to list `ab, contribute, run, score`.
+- T10 builds the App with the forge folder inside the project folder. T12 passes `--category` and `--difficulty`. T13 asserts `invalid ablation`; the bad fix budget (E05, D12) is proven in `internal/app` by `TestABadFixBudgetGivesBothFixLoopsTheSameStandIn`.
+- T17 checks the empty research files (no steps, no gaps, empty brief); the claim page under `research/pages/` is seeded by the fixture, so the "no facet run" half stays with the S75 unit rows. T19 looks for the label in the A/B output tree. T21 seeds a constraint and a simulated-clock criterion. T24 sets fake tokens. T29 and T30 read `tests/evals`. T32 edits a `timeout:` value. T35 turns on `3_consecutive_failures`; T37 gives the waiting run an approval file and `--reason` (S51 exits 0 and prints `run failed`). T42 deletes every generated node test.
+- Errors in `addAblationServices` and `newNoResearchVerifyService` are no longer wrapped twice. `addGapAndDesignServices` reads the project folder from the App, as `newDesignDependencies` does.
+- `readFileOrFail` is now `waveTwelveReadFileOrFail`.
 
 ## Checks
-fmt-check, vet (also `-tags e2e`) and build passed. `make test`, `make test-e2e` and `make cover` failed on the rows above.
-`make lint`: NOT RUN (golangci-lint not installed). Node was available (v24), so the Node rows ran.
+`make verify` exits 0: fmt-check, vet, build, test, test-e2e (Node 24 present, so the Node rows ran) and cover (92.7%) passed.
+`make lint`: NOT RUN (golangci-lint not installed).

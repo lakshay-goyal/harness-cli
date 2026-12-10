@@ -664,7 +664,7 @@ func addWaveFiveServices(application *App, builtRepositories repositorySet) erro
 	if err != nil {
 		return err
 	}
-	addGapAndDesignServices(application, builtRepositories, projectDirectory)
+	addGapAndDesignServices(application, builtRepositories)
 	err = addNodeTestServices(application)
 	if err != nil {
 		return err
@@ -693,9 +693,9 @@ func builderModelName() string {
 }
 
 // addGapAndDesignServices builds gap analysis (S37) and design variants (S38).
-func addGapAndDesignServices(application *App, builtRepositories repositorySet, projectDirectory string) {
+func addGapAndDesignServices(application *App, builtRepositories repositorySet) {
 	application.GapService = services.NewGapService(newGapDependencies(application, builtRepositories),
-		services.GapSettings{WorkingDirectory: projectDirectory}, application.Logger, application.CurrentTime)
+		services.GapSettings{WorkingDirectory: application.AbsoluteProjectDirectory}, application.Logger, application.CurrentTime)
 	application.DesignService = services.NewDesignService(newDesignDependencies(application, builtRepositories,
 		application.SpecLintService))
 }
@@ -1425,7 +1425,7 @@ func addAblationServices(application *App, builtRepositories repositorySet, forg
 	}
 	noResearchFixLoopService, err := newFixLoopService(application, builtRepositories, projectDirectory, noResearchVerifyService)
 	if err != nil {
-		return apperrors.NewErrBuildingApplication(ablationsPart, err)
+		return err // already a typed building error
 	}
 	// 5. The design service, still wrapped by the data-handling guard (D10), and 6. the gap service.
 	noResearchDesignService := newNoResearchDesignService(application, builtRepositories, noResearchLintService)
@@ -1447,7 +1447,7 @@ func newNoResearchVerifyService(application *App, builtRepositories repositorySe
 	projectDirectory string, forgeDirectory string) (services.VerifyService, error) {
 	agentEvalRunner, err := newAgentEvalRunner(application, builtRepositories, projectDirectory, forgeDirectory)
 	if err != nil {
-		return nil, apperrors.NewErrBuildingApplication(ablationsPart, err)
+		return nil, err // already a typed building error
 	}
 	verifyDependencies := newVerifyDependencies(application, builtRepositories, agentEvalRunner)
 	verifyDependencies.LintService = noResearchLintService

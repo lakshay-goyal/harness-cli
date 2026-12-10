@@ -125,9 +125,9 @@ Wave 12 is wired (S85, see `built/S85-wire-wave-12.md`): the lint service is S84
 Wave 12 open review items (for the RFC and the branch review):
 - S83 Q07: two seed tasks have no `by HH:MM` oracle check (S44 approval timing is undefined).
 - S75 Q13: `--ablation` is refused outside a ForgeBench task workspace; S75 Q02/Q03: scorecard fields are not printed and L2 to L4 are not listed in the verify report.
-- S85 build disputes: see `built/S85-wire-wave-12.md` ("Disputes"): older rows and some handed-over e2e rows contradict S76, S75 or S84 behaviour and stay red.
+- S85 review: the first build left 3 old rows, 6 command rows and 12 e2e rows red; all were test mistakes and are fixed (see `built/S85-wire-wave-12.md`, "Review fixes"). No wave 12 row is red.
 
-Wave 12 NOT RUN: Node rows (T17, T18, T19, T21, T24, T25, T29, T30, T34 to T38, T40 to T42) skip with `node >= 22.18 not available` on a host without Node >= 22.18; they ran on the build host (Node 24). `make lint`: NOT RUN (golangci-lint not installed).
+Wave 12 NOT RUN: Node rows (T17, T18, T19, T21, T24, T25, T29, T30, T34 to T38, T40 to T42) skip with `node >= 22.18 not available` on a host without Node >= 22.18; they ran on the build host (Node 24) and passed after the review fixes. `make lint`: NOT RUN (golangci-lint not installed).
 
 `make test-runtime` (changed by wire-wave-3) now runs every `*.test.ts` under `internal/assets/typescript`, not only `runtime/`.
 
