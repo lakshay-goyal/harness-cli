@@ -65,7 +65,8 @@ func TestAdaptersImportOnlyTheStandardLibraryAndForge(t *testing.T) {
 	}
 }
 
-// T03 (R01, D23): EventTypes lists the twelve event types once each, outcome_check last.
+// T03 (R01, D23): EventTypes lists the event types once each, in order. S75 row 16b (R11, D35): ablation_applied
+// joins the closed list as its last (13th) entry; only the expected value changes.
 func TestEventTypesListsTwelveUniqueTypes(t *testing.T) {
 	expectedEventTypes := []string{
 		adapters.EventTypeRunStarted,
@@ -80,6 +81,7 @@ func TestEventTypesListsTwelveUniqueTypes(t *testing.T) {
 		adapters.EventTypeQuestion,
 		adapters.EventTypeAnswer,
 		adapters.EventTypeOutcomeCheck,
+		adapters.EventTypeAblationApplied,
 	}
 
 	actualEventTypes := adapters.EventTypes
@@ -97,8 +99,8 @@ func TestEventTypesListsTwelveUniqueTypes(t *testing.T) {
 		}
 		seenEventTypes[eventType] = true
 	}
-	if actualEventTypes[len(actualEventTypes)-1] != "outcome_check" {
-		t.Errorf("expected outcome_check last, got %q", actualEventTypes[len(actualEventTypes)-1])
+	if actualEventTypes[len(actualEventTypes)-1] != "ablation_applied" {
+		t.Errorf("expected ablation_applied last, got %q", actualEventTypes[len(actualEventTypes)-1])
 	}
 }
 
