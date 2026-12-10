@@ -455,3 +455,152 @@ func TestNewAblatedGapServiceAcceptsOnlyNoResearch(t *testing.T) {
 		}
 	})
 }
+
+// Review F03: LoadSavedGaps returns the saved gaps.json, and is ErrResearchArtifactNotFound (exit 3) without one.
+func TestAblatedLoadSavedGapsReturnsTheSavedListOrNotFound(t *testing.T) {
+	t.Run("gaps.json saved", func(t *testing.T) {
+		harness := newAblationGapHarness(t, gapTestOptions{})
+		harness.seedSavedAnalysis(t, []models.Gap{gapTestPendingGap("G1", models.GapSeverityMust)})
+
+		gapList, err := harness.ablated.LoadSavedGaps()
+
+		requireNoError(t, err, "loading the saved gaps")
+		if gapList == nil || len(gapList.Gaps) != 1 || gapList.Gaps[0].ID != "G1" {
+			t.Errorf("expected the saved gap G1, got %+v", gapList)
+		}
+		harness.requireCoreNotCalled(t)
+	})
+
+	t.Run("gaps.json missing", func(t *testing.T) {
+		harness := newAblationGapHarness(t, gapTestOptions{})
+
+		gapList, err := harness.ablated.LoadSavedGaps()
+
+		var notFoundError *apperrors.ErrResearchArtifactNotFound
+		if gapList != nil || !errors.As(err, &notFoundError) || notFoundError.FileName != repositories.ResearchGapsFile {
+			t.Fatalf("expected ErrResearchArtifactNotFound for gaps.json and no list, got %+v %v", gapList, err)
+		}
+		requireExitCode(t, err, apperrors.ExitCodeNotFound)
+	})
+}
+
+// Review F03: every error path of the no-research gap service returns its typed error, or the phase service's
+// own error unchanged, and never records a gate.
+func TestAblatedGapServiceReturnsTypedErrorsOnEveryFailure(t *testing.T) {
+	testCases := []struct {
+		name             string
+		arrange          func(t *testing.T, harness *ablationGapHarness)
+		act              func(harness *ablationGapHarness) error
+		expectedExitCode int
+		checkError       func(t *testing.T, err error)
+	}{
+		{
+			name: "AnalyzeGaps with a failing store",
+			arrange: func(t *testing.T, harness *ablationGapHarness) {
+				harness.startResearch(t)
+				harness.store.failWritePath = repositories.ResearchGapsFile
+			},
+			act: func(harness *ablationGapHarness) error {
+				_, err := harness.ablated.AnalyzeGaps(context.Background())
+				return err
+			},
+			expectedExitCode: apperrors.ExitCodeInternalError,
+			checkError: func(t *testing.T, err error) {
+				var savingError *apperrors.ErrSavingResearch
+				if !errors.As(err, &savingError) || savingError.FileName != repositories.ResearchGapsFile {
+					t.Errorf("expected ErrSavingResearch for gaps.json, got %v", err)
+				}
+			},
+		},
+		{
+			name: "DecideGaps when the state cannot be read",
+			arrange: func(t *testing.T, harness *ablationGapHarness) {
+				harness.startResearch(t)
+				_, err := harness.ablated.LoadOrAnalyzeGaps(context.Background(), false)
+				requireNoError(t, err, "writing the empty research")
+				harness.phaseService.failing["CurrentState"] = testutil.ErrDiskFull
+			},
+			act: func(harness *ablationGapHarness) error {
+				return harness.ablated.DecideGaps(newScriptedGapPrompter(map[string]string{}))
+			},
+			expectedExitCode: apperrors.ExitCodeFor(testutil.ErrDiskFull),
+			checkError: func(t *testing.T, err error) {
+				if !errors.Is(err, testutil.ErrDiskFull) {
+					t.Errorf("expected the CurrentState error unchanged, got %v", err)
+				}
+			},
+		},
+		{
+			name: "saved gaps.json without reference.json",
+			arrange: func(t *testing.T, harness *ablationGapHarness) {
+				requireNoError(t, harness.researchRepository.SaveGaps(testutil.NewTestGapList(nil)), "seeding gaps.json")
+			},
+			act: func(harness *ablationGapHarness) error {
+				_, err := harness.ablated.LoadOrAnalyzeGaps(context.Background(), false)
+				return err
+			},
+			expectedExitCode: apperrors.ExitCodeNotFound,
+			checkError: func(t *testing.T, err error) {
+				var notFoundError *apperrors.ErrResearchArtifactNotFound
+				if !errors.As(err, &notFoundError) || notFoundError.FileName != repositories.ResearchReferenceFile {
+					t.Errorf("expected ErrResearchArtifactNotFound for reference.json, got %v", err)
+				}
+			},
+		},
+		{
+			name: "saved analysis with unreadable claims",
+			arrange: func(t *testing.T, harness *ablationGapHarness) {
+				harness.seedSavedAnalysis(t, nil)
+				requireNoError(t, harness.store.MemoryFileStore.WriteFile(repositories.ResearchClaimsFile, []byte("not json\n")), "corrupting claims.jsonl")
+			},
+			act: func(harness *ablationGapHarness) error {
+				_, err := harness.ablated.LoadOrAnalyzeGaps(context.Background(), false)
+				return err
+			},
+			expectedExitCode: apperrors.ExitCodeInternalError,
+			checkError: func(t *testing.T, err error) {
+				var loadingError *apperrors.ErrLoadingResearch
+				if !errors.As(err, &loadingError) || loadingError.FileName != repositories.ResearchClaimsFile {
+					t.Errorf("expected ErrLoadingResearch for claims.jsonl, got %v", err)
+				}
+			},
+		},
+		{
+			name: "saved analysis when the state cannot be read",
+			arrange: func(t *testing.T, harness *ablationGapHarness) {
+				harness.seedSavedAnalysis(t, nil)
+				harness.phaseService.failing["CurrentState"] = testutil.ErrDiskFull
+			},
+			act: func(harness *ablationGapHarness) error {
+				_, err := harness.ablated.LoadOrAnalyzeGaps(context.Background(), false)
+				return err
+			},
+			expectedExitCode: apperrors.ExitCodeFor(testutil.ErrDiskFull),
+			checkError: func(t *testing.T, err error) {
+				if !errors.Is(err, testutil.ErrDiskFull) {
+					t.Errorf("expected the CurrentState error unchanged, got %v", err)
+				}
+			},
+		},
+	}
+
+	for _, testCase := range testCases {
+		t.Run(testCase.name, func(t *testing.T) {
+			harness := newAblationGapHarness(t, gapTestOptions{})
+			testCase.arrange(t, harness)
+			gatesBefore := len(harness.gapGateRecords(t))
+
+			err := testCase.act(harness)
+
+			if err == nil {
+				t.Fatal("expected an error, got nil")
+			}
+			testCase.checkError(t, err)
+			requireExitCode(t, err, testCase.expectedExitCode)
+			if len(harness.gapGateRecords(t)) != gatesBefore {
+				t.Errorf("expected no new gate, got %+v", harness.gapGateRecords(t))
+			}
+			harness.requireCoreNotCalled(t)
+		})
+	}
+}

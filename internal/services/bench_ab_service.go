@@ -124,6 +124,8 @@ func (service *benchABService) RunAB(ctx context.Context, request requests.Bench
 		return nil, err
 	}
 
+	// Steps 5 to 8 all end in finishABRun, which labels an ablated run first and never lets it ship:
+	// a ship or must_not_ship verdict becomes "ablated" with exit 6 (S75 R29, R30).
 	// 5. A cancelled run publishes nothing.
 	if ctx.Err() != nil {
 		result.Verdict = models.ABVerdictCancelled
@@ -145,7 +147,8 @@ func (service *benchABService) RunAB(ctx context.Context, request requests.Bench
 		return service.finishABRun(result, markABRunNoHeadline(result, scoring.blockedTaskIDs, scoring.blockedReasons))
 	}
 
-	// 8. Compare the two headlines with the ship rule, then save the result as the last file.
+	// 8. Compare the two headlines with the ship rule, then save the result as the last file
+	//    (an ablated candidate is refused here, never shipped).
 	return service.finishABRun(result, applyABShipRule(result, scoring))
 }
 

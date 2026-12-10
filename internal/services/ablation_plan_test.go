@@ -392,13 +392,15 @@ func TestL1OnlyFixLoopPassDecidesTheGateOnMandatoryLayers(t *testing.T) {
 			phaseService.failing[testCase.failingMethod] = testutil.ErrDiskFull
 			report := ablationPassedReport(models.VerdictPass, "L0", "L1")
 			inner := &ablationFakeFixLoopService{log: log, report: report}
-			var fixLoop FixLoopService = &l1OnlyFixLoopService{inner: inner, phaseService: phaseService, logger: testutil.DiscardLogger()}
+			logger, logOutput := ablationTestLogger()
+			var fixLoop FixLoopService = &l1OnlyFixLoopService{inner: inner, phaseService: phaseService, logger: logger}
 
 			actualReport, _, err := fixLoop.VerifyUntilGreen(context.Background(), requests.VerifyRequest{})
 
 			if !errors.Is(err, testutil.ErrDiskFull) {
 				t.Errorf("expected the %s error, got %v", testCase.failingMethod, err)
 			}
+			ablationRequireLogLine(t, logOutput, "level=ERROR", "ablation=l1-only", testutil.ErrDiskFull.Error())
 			if actualReport != report {
 				t.Errorf("expected the wrapped report back, got %v", actualReport)
 			}
@@ -497,13 +499,15 @@ func TestL1OnlyFixLoopReturnsStartPhaseErrorsUnchanged(t *testing.T) {
 	startError := apperrors.NewErrPhaseOutOfOrder("verify", "build", "pending")
 	phaseService.failing["StartPhase"] = startError
 	inner := &ablationFakeFixLoopService{log: log, report: ablationPassedReport(models.VerdictPass, "L0", "L1")}
-	var fixLoop FixLoopService = &l1OnlyFixLoopService{inner: inner, phaseService: phaseService, logger: testutil.DiscardLogger()}
+	logger, logOutput := ablationTestLogger()
+	var fixLoop FixLoopService = &l1OnlyFixLoopService{inner: inner, phaseService: phaseService, logger: logger}
 
 	report, blocked, err := fixLoop.VerifyUntilGreen(context.Background(), requests.VerifyRequest{})
 
 	if err != startError {
 		t.Errorf("expected the StartPhase error unchanged, got %v", err)
 	}
+	ablationRequireLogLine(t, logOutput, "level=ERROR", "ablation=l1-only")
 	requireExitCode(t, err, apperrors.ExitCodeGateNotPassed)
 	if report != nil || blocked != nil {
 		t.Errorf("expected no report, got %v %v", report, blocked)
