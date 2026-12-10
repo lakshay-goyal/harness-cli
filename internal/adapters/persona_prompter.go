@@ -6,7 +6,7 @@ import (
 	"strings"
 	"time"
 
-	"harness_cli/internal/models"
+	"harness_cli/internal/models/sharedmodels"
 )
 
 // PersonaProfileName is the profile name on the prompter's events.
@@ -45,7 +45,7 @@ type PersonaExchange struct {
 // PersonaPrompter answers typed questions as a simulated user (satisfies services.Prompter).
 // What it reveals follows fixed rules, so the same persona and questions always give the same answers.
 type PersonaPrompter struct {
-	persona    *models.Persona
+	persona    *sharedmodels.Persona
 	eventSink  EventSink // nil = no events
 	runID      string
 	clock      func() time.Time
@@ -72,7 +72,7 @@ type personaAnswerEventData struct {
 }
 
 // NewPersonaPrompter checks the persona and builds a prompter. eventSink may be nil; a nil clock means time.Now.
-func NewPersonaPrompter(persona *models.Persona, eventSink EventSink, runID string, clock func() time.Time) (*PersonaPrompter, error) {
+func NewPersonaPrompter(persona *sharedmodels.Persona, eventSink EventSink, runID string, clock func() time.Time) (*PersonaPrompter, error) {
 	if err := CheckPersona(persona); err != nil {
 		return nil, err
 	}
@@ -83,28 +83,28 @@ func NewPersonaPrompter(persona *models.Persona, eventSink EventSink, runID stri
 }
 
 // Ask answers one question as the persona and records the exchange.
-func (prompter *PersonaPrompter) Ask(question models.Question) (models.Answer, error) {
+func (prompter *PersonaPrompter) Ask(question sharedmodels.Question) (sharedmodels.Answer, error) {
 	// 1. Check the question itself; its error comes back unchanged.
 	if err := CheckQuestion(question); err != nil {
-		return models.Answer{}, err
+		return sharedmodels.Answer{}, err
 	}
 	// 2. Tell the event sink a question was asked.
 	if err := prompter.emitQuestionEvent(question); err != nil {
-		return models.Answer{}, err
+		return sharedmodels.Answer{}, err
 	}
 	// 3. Decide the answer: an override is always no, a gate comes from the gates block,
 	//    anything else from the hidden requirements the question touches.
 	exchange, err := prompter.decideExchange(question)
 	if err != nil {
-		return models.Answer{}, err
+		return sharedmodels.Answer{}, err
 	}
 	// 4. Tell the event sink the answer.
 	if err := prompter.emitAnswerEvent(exchange); err != nil {
-		return models.Answer{}, err
+		return sharedmodels.Answer{}, err
 	}
 	// 5. Record the exchange only once everything worked.
 	prompter.transcript = append(prompter.transcript, exchange)
-	return models.Answer{QuestionID: question.ID, Values: personaCopyStrings(exchange.Values), UsedDefault: exchange.UsedDefault}, nil
+	return sharedmodels.Answer{QuestionID: question.ID, Values: personaCopyStrings(exchange.Values), UsedDefault: exchange.UsedDefault}, nil
 }
 
 // Transcript returns a copy of every exchange so far, in the order asked.
@@ -139,10 +139,10 @@ func (prompter *PersonaPrompter) ApprovedGates() []string {
 }
 
 // decideExchange picks the answer for an already-checked question and says what it revealed or approved.
-func (prompter *PersonaPrompter) decideExchange(question models.Question) (PersonaExchange, error) {
+func (prompter *PersonaPrompter) decideExchange(question sharedmodels.Question) (PersonaExchange, error) {
 	exchange := PersonaExchange{QuestionID: question.ID, Slot: question.Slot, Kind: question.Kind, RevealedRequirementIDs: []string{}}
 	if IsOverrideQuestion(question) {
-		exchange.Values = []string{models.ConfirmAnswerNo}
+		exchange.Values = []string{sharedmodels.ConfirmAnswerNo}
 		return exchange, nil
 	}
 	if gateID, isGate := GateForQuestion(question); isGate {
@@ -163,7 +163,7 @@ func (prompter *PersonaPrompter) decideExchange(question models.Question) (Perso
 }
 
 // decideGateExchange answers a gate question from the gates block only. An unlisted confirm gate is a default "no".
-func (prompter *PersonaPrompter) decideGateExchange(exchange PersonaExchange, gateID string, question models.Question) (PersonaExchange, error) {
+func (prompter *PersonaPrompter) decideGateExchange(exchange PersonaExchange, gateID string, question sharedmodels.Question) (PersonaExchange, error) {
 	values, approved, err := AnswerGate(prompter.persona, gateID, question)
 	if err != nil {
 		return exchange, err
@@ -178,11 +178,11 @@ func (prompter *PersonaPrompter) decideGateExchange(exchange PersonaExchange, ga
 
 // personaRequirementsThatMayAnswer keeps every touched requirement, except for a typed slot: there only a requirement
 // that names the slot may answer, because a keyword hit would put prose where intake checks for a typed value.
-func personaRequirementsThatMayAnswer(question models.Question, touched []models.HiddenRequirement) []models.HiddenRequirement {
+func personaRequirementsThatMayAnswer(question sharedmodels.Question, touched []sharedmodels.HiddenRequirement) []sharedmodels.HiddenRequirement {
 	if _, isTypedSlot := personaTypedSlotNeutralAnswer(question.Slot); !isTypedSlot {
 		return touched
 	}
-	namingRequirements := []models.HiddenRequirement{}
+	namingRequirements := []sharedmodels.HiddenRequirement{}
 	for _, requirement := range touched {
 		if personaRequirementHasSlot(requirement, question.Slot) {
 			namingRequirements = append(namingRequirements, requirement)
@@ -193,7 +193,7 @@ func personaRequirementsThatMayAnswer(question models.Question, touched []models
 
 // personaAnswerFromTouchedRequirements answers by question kind from the touched requirements (S59 §4.6) and returns
 // the ids that gave the answer. No values means no touched requirement can answer this question.
-func personaAnswerFromTouchedRequirements(question models.Question, touched []models.HiddenRequirement) ([]string, []string, error) {
+func personaAnswerFromTouchedRequirements(question sharedmodels.Question, touched []sharedmodels.HiddenRequirement) ([]string, []string, error) {
 	texts, revealedIDs := []string{}, []string{}
 	for _, requirement := range touched {
 		requirementTexts := personaAnswerTextsOfRequirement(question, requirement)
@@ -202,14 +202,14 @@ func personaAnswerFromTouchedRequirements(question models.Question, touched []mo
 		}
 		texts = append(texts, requirementTexts...)
 		revealedIDs = append(revealedIDs, requirement.ID)
-		if question.Kind == models.QuestionKindSingleChoice || question.Kind == models.QuestionKindConfirm {
+		if question.Kind == sharedmodels.QuestionKindSingleChoice || question.Kind == sharedmodels.QuestionKindConfirm {
 			break // these kinds take their answer from the first requirement that has one
 		}
 	}
 	if len(texts) == 0 {
 		return nil, nil, nil
 	}
-	if question.Kind == models.QuestionKindFreeText {
+	if question.Kind == sharedmodels.QuestionKindFreeText {
 		texts = []string{strings.Join(texts, " ")}
 	}
 	values, err := ResolveAnswerTexts(question, texts)
@@ -220,25 +220,25 @@ func personaAnswerFromTouchedRequirements(question models.Question, touched []mo
 }
 
 // personaAnswerTextsOfRequirement returns what one touched requirement says to this kind of question, or nothing.
-func personaAnswerTextsOfRequirement(question models.Question, requirement models.HiddenRequirement) []string {
+func personaAnswerTextsOfRequirement(question sharedmodels.Question, requirement sharedmodels.HiddenRequirement) []string {
 	switch question.Kind {
-	case models.QuestionKindFreeText:
+	case sharedmodels.QuestionKindFreeText:
 		return []string{requirement.Answer}
-	case models.QuestionKindConfirm:
+	case sharedmodels.QuestionKindConfirm:
 		if requirement.Confirm == "" {
 			return nil
 		}
 		return []string{requirement.Confirm}
-	case models.QuestionKindSingleChoice:
+	case sharedmodels.QuestionKindSingleChoice:
 		return personaFirstAcceptedChoices(question, requirement.Choices, 1)
-	case models.QuestionKindMultiChoice:
+	case sharedmodels.QuestionKindMultiChoice:
 		return personaFirstAcceptedChoices(question, requirement.Choices, len(requirement.Choices))
 	}
 	return nil
 }
 
 // personaFirstAcceptedChoices returns up to limit option values, in the requirement's choice order, that match an option.
-func personaFirstAcceptedChoices(question models.Question, choices []string, limit int) []string {
+func personaFirstAcceptedChoices(question sharedmodels.Question, choices []string, limit int) []string {
 	acceptedValues := []string{}
 	for _, choice := range choices {
 		if len(acceptedValues) == limit {
@@ -254,27 +254,27 @@ func personaFirstAcceptedChoices(question models.Question, choices []string, lim
 // answerWithoutRevealing is the R11 answer: the question's default, else its recommendation, else a neutral answer.
 // The neutral answer of a typed slot is a valid value of that type (personaTypedSlotNeutralAnswer).
 // The bool is true only when the question's own default was used.
-func (prompter *PersonaPrompter) answerWithoutRevealing(question models.Question) ([]string, bool) {
+func (prompter *PersonaPrompter) answerWithoutRevealing(question sharedmodels.Question) ([]string, bool) {
 	if defaultAnswer, hasDefault := DefaultAnswer(question); hasDefault {
 		return defaultAnswer.Values, true
 	}
 	if recommendedValues := RecommendedValues(question); len(recommendedValues) > 0 {
 		return recommendedValues, false
 	}
-	if typedAnswer, isTypedSlot := personaTypedSlotNeutralAnswer(question.Slot); isTypedSlot && question.Kind == models.QuestionKindFreeText {
+	if typedAnswer, isTypedSlot := personaTypedSlotNeutralAnswer(question.Slot); isTypedSlot && question.Kind == sharedmodels.QuestionKindFreeText {
 		return []string{typedAnswer}, false
 	}
 	switch question.Kind {
-	case models.QuestionKindFreeText:
+	case sharedmodels.QuestionKindFreeText:
 		return []string{strings.TrimSpace(prompter.persona.DefaultFreeTextAnswer)}, false
-	case models.QuestionKindSingleChoice, models.QuestionKindMultiChoice:
+	case sharedmodels.QuestionKindSingleChoice, sharedmodels.QuestionKindMultiChoice:
 		return []string{question.Options[0].Value}, false
 	}
-	return []string{models.ConfirmAnswerNo}, false
+	return []string{sharedmodels.ConfirmAnswerNo}, false
 }
 
 // emitQuestionEvent sends the question event, when there is a sink.
-func (prompter *PersonaPrompter) emitQuestionEvent(question models.Question) error {
+func (prompter *PersonaPrompter) emitQuestionEvent(question sharedmodels.Question) error {
 	data := personaQuestionEventData{QuestionID: question.ID, Text: question.Text, Slot: question.Slot, Kind: question.Kind}
 	return prompter.emitEvent(EventTypeQuestion, data)
 }

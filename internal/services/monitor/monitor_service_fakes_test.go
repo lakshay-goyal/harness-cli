@@ -11,7 +11,10 @@ import (
 	"time"
 
 	"harness_cli/internal/adapters"
-	"harness_cli/internal/models"
+	"harness_cli/internal/models/deploymodels"
+	"harness_cli/internal/models/monitormodels"
+	"harness_cli/internal/models/sharedmodels"
+	"harness_cli/internal/models/verifymodels"
 	"harness_cli/internal/repositories/deployrepositories"
 	"harness_cli/internal/repositories/intakerepositories"
 	"harness_cli/internal/repositories/monitorrepositories"
@@ -52,21 +55,21 @@ func monitorTestStartTime(index int) time.Time {
 }
 
 // monitorTestRun is one final runs.jsonl entry. Finished runs get FinishedAt = StartedAt + duration.
-func monitorTestRun(runID string, status string, startedAt time.Time, duration time.Duration, errorCode string) models.RunIndexEntry {
-	entry := models.RunIndexEntry{
-		SchemaVersion: models.CurrentRunIndexSchemaVersion,
+func monitorTestRun(runID string, status string, startedAt time.Time, duration time.Duration, errorCode string) deploymodels.RunIndexEntry {
+	entry := deploymodels.RunIndexEntry{
+		SchemaVersion: deploymodels.CurrentRunIndexSchemaVersion,
 		RunID:         runID,
 		Status:        status,
-		Trigger:       models.RunTriggerSchedule,
+		Trigger:       deploymodels.RunTriggerSchedule,
 		StartedAt:     startedAt,
 		RecordedAt:    startedAt.Add(duration),
 	}
-	if status == models.RunStatusFailed {
+	if status == deploymodels.RunStatusFailed {
 		entry.FailedNode = "publish"
 		entry.ErrorCode = errorCode
 		entry.Reason = "publish failed"
 	}
-	if status == models.RunStatusSucceeded || status == models.RunStatusFailed {
+	if status == deploymodels.RunStatusSucceeded || status == deploymodels.RunStatusFailed {
 		finishedAt := startedAt.Add(duration)
 		entry.FinishedAt = &finishedAt
 	}
@@ -74,8 +77,8 @@ func monitorTestRun(runID string, status string, startedAt time.Time, duration t
 }
 
 // monitorTestSpan is one trace span with the given output JSON and cost.
-func monitorTestSpan(runID string, nodeID string, outputJSON string, costUSD float64) models.TraceSpan {
-	return models.TraceSpan{
+func monitorTestSpan(runID string, nodeID string, outputJSON string, costUSD float64) deploymodels.TraceSpan {
+	return deploymodels.TraceSpan{
 		SchemaVersion: 1,
 		RunID:         runID,
 		NodeID:        nodeID,
@@ -88,11 +91,11 @@ func monitorTestSpan(runID string, nodeID string, outputJSON string, costUSD flo
 
 // monitorFakeRunRepository is an S51 RunRepository holding fixed index lines, records and spans, with canned errors.
 type monitorFakeRunRepository struct {
-	entries             []models.RunIndexEntry
+	entries             []deploymodels.RunIndexEntry
 	listError           error
-	recordsByRunID      map[string]*models.RuntimeRunRecord
+	recordsByRunID      map[string]*deploymodels.RuntimeRunRecord
 	recordErrorsByRunID map[string]error
-	spansByRunID        map[string][]models.TraceSpan
+	spansByRunID        map[string][]deploymodels.TraceSpan
 	spanErrorsByRunID   map[string]error
 	listCalls           int
 	traceReadsByRunID   map[string]int
@@ -101,33 +104,33 @@ type monitorFakeRunRepository struct {
 // newMonitorFakeRunRepository returns an empty fake run repository.
 func newMonitorFakeRunRepository() *monitorFakeRunRepository {
 	return &monitorFakeRunRepository{
-		recordsByRunID:      map[string]*models.RuntimeRunRecord{},
+		recordsByRunID:      map[string]*deploymodels.RuntimeRunRecord{},
 		recordErrorsByRunID: map[string]error{},
-		spansByRunID:        map[string][]models.TraceSpan{},
+		spansByRunID:        map[string][]deploymodels.TraceSpan{},
 		spanErrorsByRunID:   map[string]error{},
 		traceReadsByRunID:   map[string]int{},
 	}
 }
 
 // AppendRunIndexEntry adds a line to the fake index.
-func (repository *monitorFakeRunRepository) AppendRunIndexEntry(entry models.RunIndexEntry) error {
+func (repository *monitorFakeRunRepository) AppendRunIndexEntry(entry deploymodels.RunIndexEntry) error {
 	repository.entries = append(repository.entries, entry)
 	return nil
 }
 
 // ListRunIndexEntries returns a copy of the lines in file order, or the canned error.
-func (repository *monitorFakeRunRepository) ListRunIndexEntries() ([]models.RunIndexEntry, error) {
+func (repository *monitorFakeRunRepository) ListRunIndexEntries() ([]deploymodels.RunIndexEntry, error) {
 	repository.listCalls++
 	if repository.listError != nil {
 		return nil, repository.listError
 	}
-	entries := []models.RunIndexEntry{}
+	entries := []deploymodels.RunIndexEntry{}
 	entries = append(entries, repository.entries...)
 	return entries, nil
 }
 
 // FindRuntimeRunRecord returns the canned error, the record, or an fs.ErrNotExist error like the real repository.
-func (repository *monitorFakeRunRepository) FindRuntimeRunRecord(runID string) (*models.RuntimeRunRecord, error) {
+func (repository *monitorFakeRunRepository) FindRuntimeRunRecord(runID string) (*deploymodels.RuntimeRunRecord, error) {
 	if recordError, found := repository.recordErrorsByRunID[runID]; found {
 		return nil, recordError
 	}
@@ -140,12 +143,12 @@ func (repository *monitorFakeRunRepository) FindRuntimeRunRecord(runID string) (
 
 // FindTraceSpans counts the read and returns the canned error, or the spans; a run without spans has an empty
 // list like the real one.
-func (repository *monitorFakeRunRepository) FindTraceSpans(runID string) ([]models.TraceSpan, error) {
+func (repository *monitorFakeRunRepository) FindTraceSpans(runID string) ([]deploymodels.TraceSpan, error) {
 	repository.traceReadsByRunID[runID]++
 	if spanError, found := repository.spanErrorsByRunID[runID]; found {
 		return nil, spanError
 	}
-	spans := []models.TraceSpan{}
+	spans := []deploymodels.TraceSpan{}
 	spans = append(spans, repository.spansByRunID[runID]...)
 	return spans, nil
 }
@@ -300,7 +303,7 @@ func newMonitorTestHarness(t *testing.T) *monitorTestHarness {
 		judge:         &monitorFakeJudge{observedStore: store, answerEveryPairWith: "pass"},
 		clock:         testutil.FixedClock(),
 	}
-	harness.saveDeployment(t, models.DeploymentStatusLive, monitorTestDeployedAt)
+	harness.saveDeployment(t, deploymodels.DeploymentStatusLive, monitorTestDeployedAt)
 	if err := intakerepositories.NewIntentRepository(store).SaveIntent(testutil.NewXPostingIntent()); err != nil {
 		t.Fatalf("arrange intent: %v", err)
 	}
@@ -311,15 +314,15 @@ func newMonitorTestHarness(t *testing.T) *monitorTestHarness {
 }
 
 // monitorTestVerifyReport is a report created at the fixed time whose L4 criteria all passed (baseline 1.0).
-func monitorTestVerifyReport() *models.VerifyReport {
+func monitorTestVerifyReport() *verifymodels.VerifyReport {
 	report := testutil.NewTestVerifyReport()
 	report.SpecHash = monitorTestSpecHash
-	report.Layers[models.LayerL4] = models.LayerResult{
-		Status: models.CheckStatusPass,
-		Criteria: []models.CriterionResult{
-			{ID: "SC1", Status: models.CheckStatusPass},
-			{ID: "SC2", Status: models.CheckStatusPass},
-			{ID: "SC3", Status: models.CheckStatusPass},
+	report.Layers[verifymodels.LayerL4] = verifymodels.LayerResult{
+		Status: sharedmodels.CheckStatusPass,
+		Criteria: []verifymodels.CriterionResult{
+			{ID: "SC1", Status: sharedmodels.CheckStatusPass},
+			{ID: "SC2", Status: sharedmodels.CheckStatusPass},
+			{ID: "SC3", Status: sharedmodels.CheckStatusPass},
 		},
 	}
 	return report
@@ -328,9 +331,9 @@ func monitorTestVerifyReport() *models.VerifyReport {
 // saveDeployment writes deploy/deployment.json with the given status and deploy time.
 func (harness *monitorTestHarness) saveDeployment(t *testing.T, status string, deployedAt time.Time) {
 	t.Helper()
-	deployment := &models.Deployment{
-		SchemaVersion: models.CurrentDeploymentSchemaVersion,
-		Target:        models.DeployTargetLocalCron,
+	deployment := &deploymodels.Deployment{
+		SchemaVersion: deploymodels.CurrentDeploymentSchemaVersion,
+		Target:        deploymodels.DeployTargetLocalCron,
 		Scheduler:     "fake",
 		EntryID:       "forge-9f2c41aa07be",
 		Status:        status,
@@ -338,7 +341,7 @@ func (harness *monitorTestHarness) saveDeployment(t *testing.T, status string, d
 		Autonomy:      "L1",
 		Schedule:      "0 9,13,18 * * 1-5",
 		TimeZone:      "Europe/London",
-		ScheduleMode:  models.ScheduleModeCalendar,
+		ScheduleMode:  deploymodels.ScheduleModeCalendar,
 		DeployedAt:    deployedAt,
 	}
 	if err := deployrepositories.NewDeploymentRepository(harness.store).SaveDeployment(deployment); err != nil {
@@ -347,7 +350,7 @@ func (harness *monitorTestHarness) saveDeployment(t *testing.T, status string, d
 }
 
 // addRun adds one index line and the run's spans.
-func (harness *monitorTestHarness) addRun(entry models.RunIndexEntry, spans ...models.TraceSpan) {
+func (harness *monitorTestHarness) addRun(entry deploymodels.RunIndexEntry, spans ...deploymodels.TraceSpan) {
 	harness.runRepository.entries = append(harness.runRepository.entries, entry)
 	if len(spans) > 0 {
 		harness.runRepository.spansByRunID[entry.RunID] = spans
@@ -358,7 +361,7 @@ func (harness *monitorTestHarness) addRun(entry models.RunIndexEntry, spans ...m
 func (harness *monitorTestHarness) addSucceededRun(index int) {
 	runID := monitorTestRunID(index)
 	harness.addRun(
-		monitorTestRun(runID, models.RunStatusSucceeded, monitorTestStartTime(index), monitorTestRunDuration, ""),
+		monitorTestRun(runID, deploymodels.RunStatusSucceeded, monitorTestStartTime(index), monitorTestRunDuration, ""),
 		monitorTestSpan(runID, "draft", `{"step":"draft"}`, monitorTestSpanCostUSD),
 		monitorTestSpan(runID, "publish", fmt.Sprintf(`{"text":"post %d"}`, index), 0),
 	)
@@ -375,7 +378,7 @@ func (harness *monitorTestHarness) addSucceededRuns(firstIndex int, lastIndex in
 func (harness *monitorTestHarness) addFailedRun(index int, errorCode string) {
 	runID := monitorTestRunID(index)
 	harness.addRun(
-		monitorTestRun(runID, models.RunStatusFailed, monitorTestStartTime(index), monitorTestRunDuration, errorCode),
+		monitorTestRun(runID, deploymodels.RunStatusFailed, monitorTestStartTime(index), monitorTestRunDuration, errorCode),
 		monitorTestSpan(runID, "publish", "null", monitorTestSpanCostUSD),
 	)
 }
@@ -441,7 +444,7 @@ func (harness *monitorTestHarness) alertsFileContent(t *testing.T) string {
 }
 
 // listAlerts reads alerts.jsonl through the real repository.
-func (harness *monitorTestHarness) listAlerts(t *testing.T) []models.Alert {
+func (harness *monitorTestHarness) listAlerts(t *testing.T) []monitormodels.Alert {
 	t.Helper()
 	alerts, err := monitorrepositories.NewAlertRepository(harness.store.MemoryFileStore).ListAlerts()
 	if err != nil {
@@ -465,7 +468,7 @@ func (harness *monitorTestHarness) requireNothingWritten(t *testing.T) {
 }
 
 // monitorCheckByName returns the report's check with the given name, or fails.
-func monitorCheckByName(t *testing.T, report models.MonitorReport, checkName string) models.MonitorCheck {
+func monitorCheckByName(t *testing.T, report monitormodels.MonitorReport, checkName string) monitormodels.MonitorCheck {
 	t.Helper()
 	for _, check := range report.Checks {
 		if check.Name == checkName {
@@ -473,11 +476,11 @@ func monitorCheckByName(t *testing.T, report models.MonitorReport, checkName str
 		}
 	}
 	t.Fatalf("expected a %s check in %+v", checkName, report.Checks)
-	return models.MonitorCheck{}
+	return monitormodels.MonitorCheck{}
 }
 
 // monitorAlertKeys returns the keys of the alerts, in order.
-func monitorAlertKeys(alerts []models.Alert) []string {
+func monitorAlertKeys(alerts []monitormodels.Alert) []string {
 	keys := []string{}
 	for _, alert := range alerts {
 		keys = append(keys, alert.Key)
@@ -486,7 +489,7 @@ func monitorAlertKeys(alerts []models.Alert) []string {
 }
 
 // monitorAlertByKey returns the alert with the key, or fails.
-func monitorAlertByKey(t *testing.T, alerts []models.Alert, key string) models.Alert {
+func monitorAlertByKey(t *testing.T, alerts []monitormodels.Alert, key string) monitormodels.Alert {
 	t.Helper()
 	for _, alert := range alerts {
 		if alert.Key == key {
@@ -494,5 +497,5 @@ func monitorAlertByKey(t *testing.T, alerts []models.Alert, key string) models.A
 		}
 	}
 	t.Fatalf("expected an alert with key %q in %v", key, monitorAlertKeys(alerts))
-	return models.Alert{}
+	return monitormodels.Alert{}
 }

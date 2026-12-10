@@ -13,7 +13,8 @@ import (
 	"harness_cli/internal/apperrors/monitorerrors"
 	"harness_cli/internal/apperrors/researcherrors"
 	"harness_cli/internal/apperrors/sharederrors"
-	"harness_cli/internal/models"
+	"harness_cli/internal/models/designmodels"
+	"harness_cli/internal/models/researchmodels"
 	"harness_cli/internal/testutil"
 )
 
@@ -38,9 +39,9 @@ func claimRecheckAssertNothingWritten(t *testing.T, fixture *claimRecheckFixture
 
 // T07 (R04, R05, R10, E16, E26): an unchanged claim is confirmed with a fresh CheckedAt and no audit entry.
 func TestRecheckClaimsConfirmsAnUnchangedClaim(t *testing.T) {
-	claims := []models.Claim{claimRecheckTestDueClaim("C7", claimRecheckTestOldText), claimRecheckTestDueClaim("C12", "Another platform fact.")}
+	claims := []researchmodels.Claim{claimRecheckTestDueClaim("C7", claimRecheckTestOldText), claimRecheckTestDueClaim("C12", "Another platform fact.")}
 	fixture := newClaimRecheckFixture(t, claims, nil)
-	fixture.core.answers["C7"] = claimRecheckCoreAnswer{output: claimRecheckTestAnswer(models.ClaimFacetPlatform, "x api basic tier allows  100 posts per 24 hours per user.", models.ClaimLevelMust)}
+	fixture.core.answers["C7"] = claimRecheckCoreAnswer{output: claimRecheckTestAnswer(researchmodels.ClaimFacetPlatform, "x api basic tier allows  100 posts per 24 hours per user.", researchmodels.ClaimLevelMust)}
 
 	result, err := claimRecheckRun(fixture, ClaimRecheckRequest{})
 
@@ -63,7 +64,7 @@ func TestRecheckClaimsConfirmsAnUnchangedClaim(t *testing.T) {
 		t.Fatalf("expected file order C7, C12, got %+v", saved)
 	}
 	for _, claim := range saved {
-		if claim.Stale || claim.CheckedAt == nil || !claim.CheckedAt.Equal(testutil.FixedTime) || claim.Status != models.ClaimStatusVerified {
+		if claim.Stale || claim.CheckedAt == nil || !claim.CheckedAt.Equal(testutil.FixedTime) || claim.Status != researchmodels.ClaimStatusVerified {
 			t.Errorf("claim %s: expected verified, not stale, CheckedAt %v, got %+v", claim.ID, testutil.FixedTime, claim)
 		}
 	}
@@ -86,7 +87,7 @@ func TestRecheckClaimsWithChangedLimitRecordsAuditAndImpact(t *testing.T) {
 	claims := testutil.NewXPostingClaims()
 	claims[0].Claim = claimRecheckTestOldText
 	fixture := newClaimRecheckFixture(t, claims, claimRecheckTestLoadXPostingSpec(t))
-	fixture.core.answers["C7"] = claimRecheckCoreAnswer{output: claimRecheckTestAnswer(models.ClaimFacetPlatform, claimRecheckTestNewText, models.ClaimLevelMust)}
+	fixture.core.answers["C7"] = claimRecheckCoreAnswer{output: claimRecheckTestAnswer(researchmodels.ClaimFacetPlatform, claimRecheckTestNewText, researchmodels.ClaimLevelMust)}
 
 	result, err := claimRecheckRun(fixture, ClaimRecheckRequest{})
 
@@ -115,7 +116,7 @@ func TestRecheckClaimsWithChangedLimitRecordsAuditAndImpact(t *testing.T) {
 	if result.Impact == nil || !claimRecheckContains(result.Impact.ImpactedNodes, "publish") {
 		t.Errorf("expected publish among the impacted nodes, got %+v", result.Impact)
 	}
-	if result.Plan == nil || result.Plan.Bump != models.VersionBumpMinor || result.Plan.Reaccept != models.ReacceptIfLimitTightened || !reflect.DeepEqual(result.Plan.ClaimsToRecheck, []string{"C7"}) {
+	if result.Plan == nil || result.Plan.Bump != designmodels.VersionBumpMinor || result.Plan.Reaccept != designmodels.ReacceptIfLimitTightened || !reflect.DeepEqual(result.Plan.ClaimsToRecheck, []string{"C7"}) {
 		t.Errorf("expected minor bump, if_limit_tightened and claims [C7], got %+v", result.Plan)
 	}
 	wantOrder := []string{"audit:claim_changed:C7", "replace"}
@@ -147,18 +148,18 @@ func TestRecheckClaimsKeepsUnconfirmedClaimsStaleAndReturnsBlocked(t *testing.T)
 		wantReason string
 	}{
 		{"E08 two claims", claimRecheckCoreAnswer{output: twoClaims}, claimRecheckVerifierOutcome{}, 0, "invalid_output:claims"},
-		{"E09 wrong facet", claimRecheckCoreAnswer{output: claimRecheckTestAnswer(models.ClaimFacetLegal, "A", "must")}, claimRecheckVerifierOutcome{}, 0, "invalid_output:facet"},
+		{"E09 wrong facet", claimRecheckCoreAnswer{output: claimRecheckTestAnswer(researchmodels.ClaimFacetLegal, "A", "must")}, claimRecheckVerifierOutcome{}, 0, "invalid_output:facet"},
 		{"E10 empty claims", claimRecheckCoreAnswer{output: `{"facet":"platform","claims":[]}`}, claimRecheckVerifierOutcome{}, 0, "no_claim_returned"},
 		{"E11 max turns", claimRecheckCoreAnswer{stopReason: adapters.StopReasonMaxTurns}, claimRecheckVerifierOutcome{}, 0, "stopped:max_turns"},
 		{"budget stop", claimRecheckCoreAnswer{stopReason: adapters.StopReasonBudget}, claimRecheckVerifierOutcome{}, 0, "stopped:budget"},
 		{"E12 deadline", claimRecheckCoreAnswer{waitForContext: true}, claimRecheckVerifierOutcome{}, 20 * time.Millisecond, "timeout"},
-		{"E15 single source", claimRecheckCoreAnswer{}, claimRecheckVerifierOutcome{status: models.ClaimStatusSingleSource}, 0, "not_verified:single_source"},
-		{"rejected by the verifier", claimRecheckCoreAnswer{}, claimRecheckVerifierOutcome{status: models.ClaimStatusRejected}, 0, "not_verified:rejected"},
-		{"E30 verified but stale", claimRecheckCoreAnswer{}, claimRecheckVerifierOutcome{status: models.ClaimStatusVerified, stale: true}, 0, "stale_source"},
+		{"E15 single source", claimRecheckCoreAnswer{}, claimRecheckVerifierOutcome{status: researchmodels.ClaimStatusSingleSource}, 0, "not_verified:single_source"},
+		{"rejected by the verifier", claimRecheckCoreAnswer{}, claimRecheckVerifierOutcome{status: researchmodels.ClaimStatusRejected}, 0, "not_verified:rejected"},
+		{"E30 verified but stale", claimRecheckCoreAnswer{}, claimRecheckVerifierOutcome{status: researchmodels.ClaimStatusVerified, stale: true}, 0, "stale_source"},
 	}
 	for _, testCase := range testCases {
 		t.Run(testCase.name, func(t *testing.T) {
-			claims := []models.Claim{claimRecheckTestDueClaim("C9", "first fact"), claimRecheckTestDueClaim("C10", "second fact")}
+			claims := []researchmodels.Claim{claimRecheckTestDueClaim("C9", "first fact"), claimRecheckTestDueClaim("C10", "second fact")}
 			fixture := newClaimRecheckFixture(t, claims, nil)
 			fixture.settings.CallTimeout = testCase.timeout
 			fixture.core.answers["C9"] = testCase.answer
@@ -208,7 +209,7 @@ func TestRecheckClaimsWithNothingDueWritesNothing(t *testing.T) {
 		}
 	})
 	t.Run("nine current claims", func(t *testing.T) {
-		claims := []models.Claim{}
+		claims := []researchmodels.Claim{}
 		for _, identifier := range []string{"C1", "C2", "C3", "C4", "C5", "C6", "C7", "C8", "C9"} {
 			claims = append(claims, claimRecheckTestCurrentClaim(identifier, "fact "+identifier))
 		}
@@ -226,7 +227,7 @@ func TestRecheckClaimsWithNothingDueWritesNothing(t *testing.T) {
 		}
 	})
 	t.Run("a cancelled context with nothing due is still no error (R06)", func(t *testing.T) {
-		fixture := newClaimRecheckFixture(t, []models.Claim{claimRecheckTestCurrentClaim("C1", "fact")}, nil)
+		fixture := newClaimRecheckFixture(t, []researchmodels.Claim{claimRecheckTestCurrentClaim("C1", "fact")}, nil)
 		cancelledContext, cancel := context.WithCancel(context.Background())
 		cancel()
 
@@ -241,12 +242,12 @@ func TestRecheckClaimsWithNothingDueWritesNothing(t *testing.T) {
 // T11 (R01, E23): All re-checks every non-rejected claim in order; a second run only repeats unconfirmed ones.
 func TestRecheckClaimsAllRechecksEveryNonRejectedClaim(t *testing.T) {
 	legal := claimRecheckTestCurrentClaim("C1", "Law text")
-	legal.Facet = models.ClaimFacetLegal
+	legal.Facet = researchmodels.ClaimFacetLegal
 	rejected := claimRecheckTestDueClaim("C2", "Rejected fact")
-	rejected.Status = models.ClaimStatusRejected
+	rejected.Status = researchmodels.ClaimStatusRejected
 	rejected.Stale = true
-	fixture := newClaimRecheckFixture(t, []models.Claim{legal, rejected, claimRecheckTestDueClaim("C3", "Platform fact"), claimRecheckTestDueClaim("C4", "Unconfirmable fact")}, nil)
-	fixture.verifier.outcomes["C4"] = claimRecheckVerifierOutcome{status: models.ClaimStatusSingleSource}
+	fixture := newClaimRecheckFixture(t, []researchmodels.Claim{legal, rejected, claimRecheckTestDueClaim("C3", "Platform fact"), claimRecheckTestDueClaim("C4", "Unconfirmable fact")}, nil)
+	fixture.verifier.outcomes["C4"] = claimRecheckVerifierOutcome{status: researchmodels.ClaimStatusSingleSource}
 
 	result, err := claimRecheckRun(fixture, ClaimRecheckRequest{All: true})
 
@@ -273,10 +274,10 @@ func TestRecheckClaimsAllRechecksEveryNonRejectedClaim(t *testing.T) {
 func TestRecheckClaimsWithoutSpecUsesRecencyScopeOnly(t *testing.T) {
 	t.Run("no spec.yaml", func(t *testing.T) {
 		bestPractice := claimRecheckTestDueClaim("C1", "Best practice text")
-		bestPractice.Facet = models.ClaimFacetBestPractice
+		bestPractice.Facet = researchmodels.ClaimFacetBestPractice
 		bestPractice.CheckedAt = nil
-		fixture := newClaimRecheckFixture(t, []models.Claim{bestPractice, claimRecheckTestDueClaim("C7", claimRecheckTestOldText)}, nil)
-		fixture.core.answers["C7"] = claimRecheckCoreAnswer{output: claimRecheckTestAnswer(models.ClaimFacetPlatform, claimRecheckTestNewText, models.ClaimLevelMust)}
+		fixture := newClaimRecheckFixture(t, []researchmodels.Claim{bestPractice, claimRecheckTestDueClaim("C7", claimRecheckTestOldText)}, nil)
+		fixture.core.answers["C7"] = claimRecheckCoreAnswer{output: claimRecheckTestAnswer(researchmodels.ClaimFacetPlatform, claimRecheckTestNewText, researchmodels.ClaimLevelMust)}
 
 		result, err := claimRecheckRun(fixture, ClaimRecheckRequest{})
 
@@ -288,7 +289,7 @@ func TestRecheckClaimsWithoutSpecUsesRecencyScopeOnly(t *testing.T) {
 		}
 	})
 	t.Run("malformed spec", func(t *testing.T) {
-		fixture := newClaimRecheckFixture(t, []models.Claim{claimRecheckTestDueClaim("C7", "fact")}, nil)
+		fixture := newClaimRecheckFixture(t, []researchmodels.Claim{claimRecheckTestDueClaim("C7", "fact")}, nil)
 		specProblem := errors.New("spec.yaml is malformed")
 		fixture.specs.err = specProblem
 		before := fixture.claimsFileBytes()
@@ -313,7 +314,7 @@ func TestRecheckClaimsWithoutSpecUsesRecencyScopeOnly(t *testing.T) {
 		}
 	})
 	t.Run("a blank line in the middle of the claims file is corrupt", func(t *testing.T) {
-		fixture := newClaimRecheckFixture(t, []models.Claim{claimRecheckTestDueClaim("C1", "a")}, nil)
+		fixture := newClaimRecheckFixture(t, []researchmodels.Claim{claimRecheckTestDueClaim("C1", "a")}, nil)
 		data := append(fixture.claimsFileBytes(), []byte("\n")...)
 		data = append(data, fixture.claimsFileBytes()...)
 		if err := fixture.store.WriteFile("research/claims.jsonl", data); err != nil {
@@ -327,7 +328,7 @@ func TestRecheckClaimsWithoutSpecUsesRecencyScopeOnly(t *testing.T) {
 		}
 	})
 	t.Run("an unreadable claims file", func(t *testing.T) {
-		fixture := newClaimRecheckFixture(t, []models.Claim{claimRecheckTestDueClaim("C1", "a")}, nil)
+		fixture := newClaimRecheckFixture(t, []researchmodels.Claim{claimRecheckTestDueClaim("C1", "a")}, nil)
 		fixture.store.failReads = true
 
 		_, err := claimRecheckRun(fixture, ClaimRecheckRequest{})
@@ -358,7 +359,7 @@ func TestRecheckClaimsAbortsWithoutSavingOnDependencyErrors(t *testing.T) {
 		{"system prompt error", func(fixture *claimRecheckFixture) { fixture.profiles.systemPromptError = genericProblem }, sharederrors.ExitCodeInternalError, genericProblem, "", 0},
 		{"core upstream on claim 2", func(fixture *claimRecheckFixture) {
 			fixture.core.answers["C2"] = claimRecheckCoreAnswer{err: sharederrors.NewErrCoreUpstream("overloaded")}
-			fixture.core.answers["C1"] = claimRecheckCoreAnswer{output: claimRecheckTestAnswer(models.ClaimFacetPlatform, "a changed text", models.ClaimLevelMust)}
+			fixture.core.answers["C1"] = claimRecheckCoreAnswer{output: claimRecheckTestAnswer(researchmodels.ClaimFacetPlatform, "a changed text", researchmodels.ClaimLevelMust)}
 		}, sharederrors.ExitCodeDependencyUnavailable, nil, "", 2},
 		{"CheckClaim error", func(fixture *claimRecheckFixture) {
 			fixture.verifier.outcomes["C1"] = claimRecheckVerifierOutcome{err: genericProblem}
@@ -367,7 +368,7 @@ func TestRecheckClaimsAbortsWithoutSavingOnDependencyErrors(t *testing.T) {
 	}
 	for _, testCase := range testCases {
 		t.Run(testCase.name, func(t *testing.T) {
-			claims := []models.Claim{claimRecheckTestDueClaim("C1", "first"), claimRecheckTestDueClaim("C2", "second"), claimRecheckTestDueClaim("C3", "third")}
+			claims := []researchmodels.Claim{claimRecheckTestDueClaim("C1", "first"), claimRecheckTestDueClaim("C2", "second"), claimRecheckTestDueClaim("C3", "third")}
 			fixture := newClaimRecheckFixture(t, claims, nil)
 			testCase.prepare(fixture)
 			before := fixture.claimsFileBytes()
@@ -394,7 +395,7 @@ func TestRecheckClaimsAbortsWithoutSavingOnDependencyErrors(t *testing.T) {
 	}
 
 	t.Run("no project reads nothing else", func(t *testing.T) {
-		fixture := newClaimRecheckFixture(t, []models.Claim{claimRecheckTestDueClaim("C1", "first")}, nil)
+		fixture := newClaimRecheckFixture(t, []researchmodels.Claim{claimRecheckTestDueClaim("C1", "first")}, nil)
 		fixture.phase.stateError = sharederrors.NewErrProjectNotFound("/x")
 
 		_, _ = claimRecheckRun(fixture, ClaimRecheckRequest{})
@@ -410,9 +411,9 @@ func TestRecheckClaimsCancelledSavesNothing(t *testing.T) {
 	newThreeClaims := func(t *testing.T) *claimRecheckFixture {
 		t.Helper()
 
-		claims := []models.Claim{claimRecheckTestDueClaim("C1", "first"), claimRecheckTestDueClaim("C2", "second"), claimRecheckTestDueClaim("C3", "third")}
+		claims := []researchmodels.Claim{claimRecheckTestDueClaim("C1", "first"), claimRecheckTestDueClaim("C2", "second"), claimRecheckTestDueClaim("C3", "third")}
 		fixture := newClaimRecheckFixture(t, claims, nil)
-		fixture.core.answers["C1"] = claimRecheckCoreAnswer{output: claimRecheckTestAnswer(models.ClaimFacetPlatform, "a changed text", models.ClaimLevelMust)}
+		fixture.core.answers["C1"] = claimRecheckCoreAnswer{output: claimRecheckTestAnswer(researchmodels.ClaimFacetPlatform, "a changed text", researchmodels.ClaimLevelMust)}
 		return fixture
 	}
 	assertCancelled := func(t *testing.T, fixture *claimRecheckFixture, err error, before []byte) {
@@ -499,12 +500,12 @@ func TestRecheckClaimsWritesAuditBeforeClaimsAndReportsSaveFailures(t *testing.T
 	threeChanges := func(t *testing.T) *claimRecheckFixture {
 		t.Helper()
 
-		claims := []models.Claim{claimRecheckTestDueClaim("C1", "one"), claimRecheckTestDueClaim("C2", "two"), claimRecheckTestDueClaim("C3", "three")}
+		claims := []researchmodels.Claim{claimRecheckTestDueClaim("C1", "one"), claimRecheckTestDueClaim("C2", "two"), claimRecheckTestDueClaim("C3", "three")}
 		fixture := newClaimRecheckFixture(t, claims, nil)
 		for _, identifier := range []string{"C1", "C2", "C3"} {
-			fixture.core.answers[identifier] = claimRecheckCoreAnswer{output: claimRecheckTestAnswer(models.ClaimFacetPlatform, "new "+identifier, models.ClaimLevelMust)}
+			fixture.core.answers[identifier] = claimRecheckCoreAnswer{output: claimRecheckTestAnswer(researchmodels.ClaimFacetPlatform, "new "+identifier, researchmodels.ClaimLevelMust)}
 		}
-		fixture.verifier.outcomes["C2"] = claimRecheckVerifierOutcome{status: models.ClaimStatusSingleSource}
+		fixture.verifier.outcomes["C2"] = claimRecheckVerifierOutcome{status: researchmodels.ClaimStatusSingleSource}
 		return fixture
 	}
 
@@ -570,9 +571,9 @@ func TestRecheckClaimsLogsIdsAndOutcomesOnly(t *testing.T) {
 	changed.Sources[0].Quote = claimRecheckTestQuoteMarker
 	changed.Sources[0].URL = claimRecheckTestURLMarker
 	unconfirmed := claimRecheckTestDueClaim("C9", claimRecheckTestTextMarker+" other")
-	fixture := newClaimRecheckFixture(t, []models.Claim{changed, unconfirmed}, nil)
-	fixture.core.answers["C7"] = claimRecheckCoreAnswer{output: claimRecheckTestAnswer(models.ClaimFacetPlatform, claimRecheckTestTextMarker+" new", models.ClaimLevelMust)}
-	fixture.verifier.outcomes["C9"] = claimRecheckVerifierOutcome{status: models.ClaimStatusSingleSource}
+	fixture := newClaimRecheckFixture(t, []researchmodels.Claim{changed, unconfirmed}, nil)
+	fixture.core.answers["C7"] = claimRecheckCoreAnswer{output: claimRecheckTestAnswer(researchmodels.ClaimFacetPlatform, claimRecheckTestTextMarker+" new", researchmodels.ClaimLevelMust)}
+	fixture.verifier.outcomes["C9"] = claimRecheckVerifierOutcome{status: researchmodels.ClaimStatusSingleSource}
 
 	_, _ = claimRecheckRun(fixture, ClaimRecheckRequest{})
 
@@ -592,7 +593,7 @@ func TestRecheckClaimsLogsIdsAndOutcomesOnly(t *testing.T) {
 // T29 (E14): a clock in another zone still stamps CheckedAt and the audit in UTC dates.
 func TestRecheckClaimsUsesUTCForCheckedAt(t *testing.T) {
 	zone := time.FixedZone("plus14", 14*60*60)
-	fixture := newClaimRecheckFixture(t, []models.Claim{claimRecheckTestDueClaim("C7", claimRecheckTestOldText)}, nil)
+	fixture := newClaimRecheckFixture(t, []researchmodels.Claim{claimRecheckTestDueClaim("C7", claimRecheckTestOldText)}, nil)
 	fixture.now = func() time.Time { return testutil.FixedTime.In(zone) }
 
 	if _, err := claimRecheckRun(fixture, ClaimRecheckRequest{}); err != nil {

@@ -13,7 +13,10 @@ import (
 	"harness_cli/internal/adapters"
 	"harness_cli/internal/apperrors/sharederrors"
 	"harness_cli/internal/apperrors/verifyerrors"
-	"harness_cli/internal/models"
+	"harness_cli/internal/models/designmodels"
+	"harness_cli/internal/models/intakemodels"
+	"harness_cli/internal/models/sharedmodels"
+	"harness_cli/internal/models/verifymodels"
 	"harness_cli/internal/repositories/deployrepositories"
 	"harness_cli/internal/repositories/verifyrepositories"
 	"harness_cli/internal/requests"
@@ -54,30 +57,30 @@ var fixLoopRandomBytes = []byte{
 var errFixLoopUnscripted = errors.New("fix loop test: unscripted call")
 
 // fixLoopXPostingSpec is the S05 x-posting spec: next_post, draft, guard, approve, publish, record.
-func fixLoopXPostingSpec() *models.WorkflowSpec {
-	return &models.WorkflowSpec{
+func fixLoopXPostingSpec() *designmodels.WorkflowSpec {
+	return &designmodels.WorkflowSpec{
 		Version: 1,
 		ID:      "x-scheduled-posts",
 		Intent:  ".forge/intent.yaml",
-		Trigger: models.SpecTrigger{Type: models.SpecTriggerSchedule, Cron: "0 9,13,18 * * 1-5", Timezone: "Europe/London"},
-		Schemas: map[string]models.JSONSchemaSubset{
-			"PostRow":   {Type: "object", Required: []string{"row_id"}, Properties: map[string]models.JSONSchemaSubset{"row_id": {Type: "string"}}},
-			"DraftPost": {Type: "object", Required: []string{"text"}, Properties: map[string]models.JSONSchemaSubset{"text": {Type: "string"}}},
+		Trigger: designmodels.SpecTrigger{Type: designmodels.SpecTriggerSchedule, Cron: "0 9,13,18 * * 1-5", Timezone: "Europe/London"},
+		Schemas: map[string]designmodels.JSONSchemaSubset{
+			"PostRow":   {Type: "object", Required: []string{"row_id"}, Properties: map[string]designmodels.JSONSchemaSubset{"row_id": {Type: "string"}}},
+			"DraftPost": {Type: "object", Required: []string{"text"}, Properties: map[string]designmodels.JSONSchemaSubset{"text": {Type: "string"}}},
 		},
-		Nodes: []models.SpecNode{
-			{ID: "next_post", Kind: models.NodeKindAction, Uses: "mcp:google-sheets/read_rows", Effects: models.NodeEffectRead, Out: models.NodeOutput{Schema: "PostRow"}, Covers: []string{"SC1"}},
-			{ID: "draft", Kind: models.NodeKindLLM, Model: "tier:fast", Prompt: "prompts/draft.md@3", Out: models.NodeOutput{Schema: "DraftPost"}, Covers: []string{"SC3"}},
-			{ID: "guard", Kind: models.NodeKindCheck, Rules: []string{"no_duplicate_last_30d"}, Covers: []string{"SC2"}},
-			{ID: "approve", Kind: models.NodeKindHuman},
-			{ID: "publish", Kind: models.NodeKindAction, Uses: "mcp:x/create_post", Effects: models.NodeEffectExternalWrite, Covers: []string{"SC1", "SC2"}},
-			{ID: "record", Kind: models.NodeKindStore},
+		Nodes: []designmodels.SpecNode{
+			{ID: "next_post", Kind: designmodels.NodeKindAction, Uses: "mcp:google-sheets/read_rows", Effects: designmodels.NodeEffectRead, Out: designmodels.NodeOutput{Schema: "PostRow"}, Covers: []string{"SC1"}},
+			{ID: "draft", Kind: designmodels.NodeKindLLM, Model: "tier:fast", Prompt: "prompts/draft.md@3", Out: designmodels.NodeOutput{Schema: "DraftPost"}, Covers: []string{"SC3"}},
+			{ID: "guard", Kind: designmodels.NodeKindCheck, Rules: []string{"no_duplicate_last_30d"}, Covers: []string{"SC2"}},
+			{ID: "approve", Kind: designmodels.NodeKindHuman},
+			{ID: "publish", Kind: designmodels.NodeKindAction, Uses: "mcp:x/create_post", Effects: designmodels.NodeEffectExternalWrite, Covers: []string{"SC1", "SC2"}},
+			{ID: "record", Kind: designmodels.NodeKindStore},
 		},
 		Edges: [][2]string{{"next_post", "draft"}, {"draft", "guard"}, {"guard", "approve"}, {"approve", "publish"}, {"publish", "record"}},
 	}
 }
 
 // fixLoopSpecNode returns one node of a spec, failing the test when it is missing.
-func fixLoopSpecNode(t *testing.T, spec *models.WorkflowSpec, nodeID string) models.SpecNode {
+func fixLoopSpecNode(t *testing.T, spec *designmodels.WorkflowSpec, nodeID string) designmodels.SpecNode {
 	t.Helper()
 	for _, node := range spec.Nodes {
 		if node.ID == nodeID {
@@ -85,17 +88,17 @@ func fixLoopSpecNode(t *testing.T, spec *models.WorkflowSpec, nodeID string) mod
 		}
 	}
 	t.Fatalf("no node %s in the spec", nodeID)
-	return models.SpecNode{}
+	return designmodels.SpecNode{}
 }
 
 // fixLoopReport is a saved-looking verify report with the given verdict and layers.
-func fixLoopReport(verdict string, layers map[string]models.LayerResult) *models.VerifyReport {
-	return &models.VerifyReport{
-		SchemaVersion:   models.CurrentVerifyReportSchemaVersion,
+func fixLoopReport(verdict string, layers map[string]verifymodels.LayerResult) *verifymodels.VerifyReport {
+	return &verifymodels.VerifyReport{
+		SchemaVersion:   verifymodels.CurrentVerifyReportSchemaVersion,
 		Workflow:        "x-scheduled-posts",
 		SpecHash:        fixLoopSpecHash,
 		Verdict:         verdict,
-		MandatoryLayers: []string{models.LayerL0, models.LayerL1, models.LayerL2, models.LayerL3, models.LayerL4},
+		MandatoryLayers: []string{verifymodels.LayerL0, verifymodels.LayerL1, verifymodels.LayerL2, verifymodels.LayerL3, verifymodels.LayerL4},
 		Layers:          layers,
 		CreatedAt:       testutil.FixedTime,
 	}
@@ -110,58 +113,58 @@ type fixLoopVerifyAnswer struct {
 
 // fixLoopNodeFailAnswer is a fail verdict with one node failing L1 with one assertion.
 func fixLoopNodeFailAnswer(reportPath string, nodeID string, nodeKind string, assertion string, message string) fixLoopVerifyAnswer {
-	report := fixLoopReport(models.VerdictFail, map[string]models.LayerResult{
-		models.LayerL0: {Status: models.CheckStatusPass, Rules: 14},
-		models.LayerL1: {Status: models.CheckStatusFail, Nodes: []models.NodeResult{{
-			ID: nodeID, Kind: nodeKind, Status: models.CheckStatusFail,
-			Failures: []models.CheckFailure{{Assertion: assertion, Message: message, NodeID: nodeID}},
+	report := fixLoopReport(verifymodels.VerdictFail, map[string]verifymodels.LayerResult{
+		verifymodels.LayerL0: {Status: sharedmodels.CheckStatusPass, Rules: 14},
+		verifymodels.LayerL1: {Status: sharedmodels.CheckStatusFail, Nodes: []verifymodels.NodeResult{{
+			ID: nodeID, Kind: nodeKind, Status: sharedmodels.CheckStatusFail,
+			Failures: []sharedmodels.CheckFailure{{Assertion: assertion, Message: message, NodeID: nodeID}},
 		}}},
 	})
 	return fixLoopVerifyAnswer{
 		outcome: VerifyOutcome{Report: report, ReportPath: reportPath},
-		err:     verifyerrors.NewErrVerificationFailed(reportPath, []string{models.LayerL1}),
+		err:     verifyerrors.NewErrVerificationFailed(reportPath, []string{verifymodels.LayerL1}),
 	}
 }
 
 // fixLoopDraftFailAnswer is draft failing L1 with the §4.2 assertion and the given message.
 func fixLoopDraftFailAnswer(reportPath string, message string) fixLoopVerifyAnswer {
-	return fixLoopNodeFailAnswer(reportPath, "draft", models.NodeKindLLM, fixLoopDraftAssertion, message)
+	return fixLoopNodeFailAnswer(reportPath, "draft", designmodels.NodeKindLLM, fixLoopDraftAssertion, message)
 }
 
 // fixLoopEdgeFailAnswer is L0 and L1 passing and one L2 edge failing with a failure that names a node.
 func fixLoopEdgeFailAnswer(reportPath string, from string, to string, nodeID string) fixLoopVerifyAnswer {
-	report := fixLoopReport(models.VerdictFail, map[string]models.LayerResult{
-		models.LayerL0: {Status: models.CheckStatusPass, Rules: 14},
-		models.LayerL1: {Status: models.CheckStatusPass},
-		models.LayerL2: {Status: models.CheckStatusFail, Edges: []models.EdgeResult{{
-			From: from, To: to, Status: models.CheckStatusFail,
-			Failures: []models.CheckFailure{{Assertion: from + ".out matches " + to + ".in", Message: "missing field text", NodeID: nodeID}},
+	report := fixLoopReport(verifymodels.VerdictFail, map[string]verifymodels.LayerResult{
+		verifymodels.LayerL0: {Status: sharedmodels.CheckStatusPass, Rules: 14},
+		verifymodels.LayerL1: {Status: sharedmodels.CheckStatusPass},
+		verifymodels.LayerL2: {Status: sharedmodels.CheckStatusFail, Edges: []verifymodels.EdgeResult{{
+			From: from, To: to, Status: sharedmodels.CheckStatusFail,
+			Failures: []sharedmodels.CheckFailure{{Assertion: from + ".out matches " + to + ".in", Message: "missing field text", NodeID: nodeID}},
 		}}},
 	})
 	return fixLoopVerifyAnswer{
 		outcome: VerifyOutcome{Report: report, ReportPath: reportPath},
-		err:     verifyerrors.NewErrVerificationFailed(reportPath, []string{models.LayerL2}),
+		err:     verifyerrors.NewErrVerificationFailed(reportPath, []string{verifymodels.LayerL2}),
 	}
 }
 
 // fixLoopPassAnswer is a passing verify run.
 func fixLoopPassAnswer(reportPath string, gateRecorded bool) fixLoopVerifyAnswer {
-	report := fixLoopReport(models.VerdictPass, map[string]models.LayerResult{
-		models.LayerL0: {Status: models.CheckStatusPass, Rules: 14},
-		models.LayerL1: {Status: models.CheckStatusPass},
+	report := fixLoopReport(verifymodels.VerdictPass, map[string]verifymodels.LayerResult{
+		verifymodels.LayerL0: {Status: sharedmodels.CheckStatusPass, Rules: 14},
+		verifymodels.LayerL1: {Status: sharedmodels.CheckStatusPass},
 	})
 	return fixLoopVerifyAnswer{outcome: VerifyOutcome{Report: report, ReportPath: reportPath, GateRecorded: gateRecorded}}
 }
 
 // fixLoopInfraAnswer is a verify run whose L1 hit an infrastructure error (verdict error, exit 9).
 func fixLoopInfraAnswer(reportPath string) fixLoopVerifyAnswer {
-	report := fixLoopReport(models.VerdictError, map[string]models.LayerResult{
-		models.LayerL0: {Status: models.CheckStatusPass, Rules: 14},
-		models.LayerL1: {Status: models.CheckStatusErrorInfra},
+	report := fixLoopReport(verifymodels.VerdictError, map[string]verifymodels.LayerResult{
+		verifymodels.LayerL0: {Status: sharedmodels.CheckStatusPass, Rules: 14},
+		verifymodels.LayerL1: {Status: sharedmodels.CheckStatusErrorInfra},
 	})
 	return fixLoopVerifyAnswer{
 		outcome: VerifyOutcome{Report: report, ReportPath: reportPath},
-		err:     verifyerrors.NewErrVerificationInfrastructure(reportPath, []string{models.LayerL1}),
+		err:     verifyerrors.NewErrVerificationInfrastructure(reportPath, []string{verifymodels.LayerL1}),
 	}
 }
 
@@ -174,7 +177,7 @@ type fixLoopFakeVerifyService struct {
 }
 
 // Verify returns the report and error of the next scripted run.
-func (service *fixLoopFakeVerifyService) Verify(ctx context.Context, request requests.VerifyRequest) (*models.VerifyReport, error) {
+func (service *fixLoopFakeVerifyService) Verify(ctx context.Context, request requests.VerifyRequest) (*verifymodels.VerifyReport, error) {
 	outcome, err := service.RunVerification(ctx, request)
 	return outcome.Report, err
 }
@@ -197,19 +200,19 @@ func (service *fixLoopFakeVerifyService) RunVerification(ctx context.Context, re
 // fixLoopFakePhaseService records audit entries and BlockPhase calls. Other methods are not used by the loop.
 type fixLoopFakePhaseService struct {
 	shared.PhaseService
-	auditEntries []models.AuditEntry
+	auditEntries []sharedmodels.AuditEntry
 	appendError  error
 	blockCalls   int
 }
 
 // AppendAudit records the entry and returns the canned error.
-func (service *fixLoopFakePhaseService) AppendAudit(entry models.AuditEntry) error {
+func (service *fixLoopFakePhaseService) AppendAudit(entry sharedmodels.AuditEntry) error {
 	service.auditEntries = append(service.auditEntries, entry)
 	return service.appendError
 }
 
 // BlockPhase records the call; the fix loop must never call it (R20).
-func (service *fixLoopFakePhaseService) BlockPhase(phase models.ProjectPhase, reason string) error {
+func (service *fixLoopFakePhaseService) BlockPhase(phase sharedmodels.ProjectPhase, reason string) error {
 	service.blockCalls++
 	return nil
 }
@@ -217,7 +220,7 @@ func (service *fixLoopFakePhaseService) BlockPhase(phase models.ProjectPhase, re
 // fixLoopFakeSpecService returns a fixed spec and hash, or a canned error.
 type fixLoopFakeSpecService struct {
 	design.SpecService
-	spec      *models.WorkflowSpec
+	spec      *designmodels.WorkflowSpec
 	specHash  string
 	getError  error
 	hashError error
@@ -225,7 +228,7 @@ type fixLoopFakeSpecService struct {
 }
 
 // GetSpec counts the call and returns the spec or the error.
-func (service *fixLoopFakeSpecService) GetSpec(path string) (*models.WorkflowSpec, error) {
+func (service *fixLoopFakeSpecService) GetSpec(path string) (*designmodels.WorkflowSpec, error) {
 	service.getCalls++
 	if service.getError != nil {
 		return nil, service.getError
@@ -234,7 +237,7 @@ func (service *fixLoopFakeSpecService) GetSpec(path string) (*models.WorkflowSpe
 }
 
 // SpecHash returns the fixed hash or the canned error.
-func (service *fixLoopFakeSpecService) SpecHash(spec *models.WorkflowSpec) (string, error) {
+func (service *fixLoopFakeSpecService) SpecHash(spec *designmodels.WorkflowSpec) (string, error) {
 	if service.hashError != nil {
 		return "", service.hashError
 	}
@@ -244,13 +247,13 @@ func (service *fixLoopFakeSpecService) SpecHash(spec *models.WorkflowSpec) (stri
 // fixLoopFakeIntentService returns a fixed intent or a canned error.
 type fixLoopFakeIntentService struct {
 	intake.IntentService
-	intent   *models.IntentContract
+	intent   *intakemodels.IntentContract
 	getError error
 	getCalls int
 }
 
 // GetIntent counts the call and returns the intent or the error.
-func (service *fixLoopFakeIntentService) GetIntent() (*models.IntentContract, error) {
+func (service *fixLoopFakeIntentService) GetIntent() (*intakemodels.IntentContract, error) {
 	service.getCalls++
 	if service.getError != nil {
 		return nil, service.getError
@@ -261,7 +264,7 @@ func (service *fixLoopFakeIntentService) GetIntent() (*models.IntentContract, er
 // fixLoopFakeProfileService returns the builder profile and its system prompt, or canned errors.
 type fixLoopFakeProfileService struct {
 	shared.ProfileService
-	profile        models.AgentProfile
+	profile        sharedmodels.AgentProfile
 	profileError   error
 	promptError    error
 	profileCalls   int
@@ -269,7 +272,7 @@ type fixLoopFakeProfileService struct {
 }
 
 // GetProfile counts the call and returns a copy of the profile or the error.
-func (service *fixLoopFakeProfileService) GetProfile(name string) (*models.AgentProfile, error) {
+func (service *fixLoopFakeProfileService) GetProfile(name string) (*sharedmodels.AgentProfile, error) {
 	service.profileCalls++
 	service.requestedNames = append(service.requestedNames, name)
 	if service.profileError != nil {
@@ -280,7 +283,7 @@ func (service *fixLoopFakeProfileService) GetProfile(name string) (*models.Agent
 }
 
 // GetSystemPrompt returns the fixed system prompt or the error.
-func (service *fixLoopFakeProfileService) GetSystemPrompt(profile models.AgentProfile) (string, error) {
+func (service *fixLoopFakeProfileService) GetSystemPrompt(profile sharedmodels.AgentProfile) (string, error) {
 	if service.promptError != nil {
 		return "", service.promptError
 	}
@@ -426,7 +429,7 @@ func newFixLoopFixture(t *testing.T) *fixLoopFixture {
 	fixLoopWriteProjectFile(t, projectStore.MemoryFileStore, "src/nodes/draft/body.ts", fixLoopStartBody)
 	fixLoopWriteProjectFile(t, projectStore.MemoryFileStore, "prompts/draft.md", fixLoopStartPrompt)
 	fixLoopWriteProjectFile(t, projectStore.MemoryFileStore, "src/nodes/guard/body.ts", "// body of guard\nexport const body = \"stub\";\n")
-	builderProfile := testutil.TestAgentProfile(models.ProfileBuilder, models.ProfileModeBuild,
+	builderProfile := testutil.TestAgentProfile(sharedmodels.ProfileBuilder, sharedmodels.ProfileModeBuild,
 		[]string{"Read", "Glob", "Grep", "Write", "Edit"}, []string{"src/nodes/*/body.ts", "prompts/**"}, []string{".forge/judge/**"})
 	builderProfile.MaxTurns = 60
 	builderProfile.TokenBudget = fixLoopProfileBudget
@@ -517,13 +520,13 @@ func (fixture *fixLoopFixture) projectFile(relativePath string) string {
 }
 
 // savedBlockedReport reads and decodes a saved blocked report, failing the test when it cannot.
-func (fixture *fixLoopFixture) savedBlockedReport(relativePath string) models.BlockedReport {
+func (fixture *fixLoopFixture) savedBlockedReport(relativePath string) verifymodels.BlockedReport {
 	fixture.t.Helper()
 	content, err := fixture.forgeStore.ReadFile(relativePath)
 	if err != nil {
 		fixture.t.Fatalf("expected a blocked report at %s, got %v", relativePath, err)
 	}
-	var report models.BlockedReport
+	var report verifymodels.BlockedReport
 	if err := json.Unmarshal(content, &report); err != nil {
 		fixture.t.Fatalf("could not decode %s: %v", relativePath, err)
 	}
@@ -561,7 +564,7 @@ func fixLoopExpectBudgetExhausted(t *testing.T, err error, expectedStopReason st
 }
 
 // fixLoopAttemptOutcomes lists the outcome of every attempt in order.
-func fixLoopAttemptOutcomes(attempts []models.FixAttempt) []string {
+func fixLoopAttemptOutcomes(attempts []verifymodels.FixAttempt) []string {
 	outcomes := []string{}
 	for _, attempt := range attempts {
 		outcomes = append(outcomes, attempt.Outcome)

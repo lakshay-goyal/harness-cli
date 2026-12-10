@@ -15,7 +15,10 @@ import (
 	"harness_cli/internal/adapters"
 	"harness_cli/internal/apperrors/designerrors"
 	"harness_cli/internal/apperrors/sharederrors"
-	"harness_cli/internal/models"
+	"harness_cli/internal/models/designmodels"
+	"harness_cli/internal/models/intakemodels"
+	"harness_cli/internal/models/researchmodels"
+	"harness_cli/internal/models/sharedmodels"
 	"harness_cli/internal/repositories/designrepositories"
 	"harness_cli/internal/repositories/intakerepositories"
 	"harness_cli/internal/repositories/researchrepositories"
@@ -48,12 +51,12 @@ func designTestRandomBytes() io.Reader {
 // designTestStyleOf returns the fixed style of a letter (D01).
 func designTestStyleOf(letter string) string {
 	switch letter {
-	case models.VariantLetterA:
-		return models.VariantStyleConservative
-	case models.VariantLetterB:
-		return models.VariantStyleBalanced
+	case designmodels.VariantLetterA:
+		return designmodels.VariantStyleConservative
+	case designmodels.VariantLetterB:
+		return designmodels.VariantStyleBalanced
 	}
-	return models.VariantStyleAutonomous
+	return designmodels.VariantStyleAutonomous
 }
 
 // designTestSpecID is the spec id each letter's proposal uses, so fakes can tell the variants apart.
@@ -62,7 +65,7 @@ func designTestSpecID(letter string) string {
 }
 
 // designTestSpec loads the S05 x-posting spec and gives it the letter's id.
-func designTestSpec(t *testing.T, letter string) *models.WorkflowSpec {
+func designTestSpec(t *testing.T, letter string) *designmodels.WorkflowSpec {
 	t.Helper()
 
 	spec := loadTestdataSpec(t, "x_posting_valid.yaml")
@@ -71,11 +74,11 @@ func designTestSpec(t *testing.T, letter string) *models.WorkflowSpec {
 }
 
 // designTestProposal returns a valid proposal for a letter.
-func designTestProposal(t *testing.T, letter string) models.VariantProposal {
+func designTestProposal(t *testing.T, letter string) designmodels.VariantProposal {
 	t.Helper()
 
-	return models.VariantProposal{
-		SchemaVersion: models.CurrentVariantProposalSchemaVersion,
+	return designmodels.VariantProposal{
+		SchemaVersion: designmodels.CurrentVariantProposalSchemaVersion,
 		Variant:       letter,
 		Style:         designTestStyleOf(letter),
 		Title:         "Variant " + letter + " " + designTestTitleMarker,
@@ -86,7 +89,7 @@ func designTestProposal(t *testing.T, letter string) models.VariantProposal {
 }
 
 // designTestProposalJSON marshals a proposal the way the architect would return it.
-func designTestProposalJSON(t *testing.T, proposal models.VariantProposal) string {
+func designTestProposalJSON(t *testing.T, proposal designmodels.VariantProposal) string {
 	t.Helper()
 
 	data, err := json.Marshal(proposal)
@@ -136,9 +139,9 @@ func newDesignFakeCoreAdapter(t *testing.T) *designFakeCoreAdapter {
 	return &designFakeCoreAdapter{
 		replies: map[string][]designCoreReply{},
 		defaultProposals: map[string]string{
-			models.VariantLetterA: designTestValidProposalJSON(t, models.VariantLetterA),
-			models.VariantLetterB: designTestValidProposalJSON(t, models.VariantLetterB),
-			models.VariantLetterC: designTestValidProposalJSON(t, models.VariantLetterC),
+			designmodels.VariantLetterA: designTestValidProposalJSON(t, designmodels.VariantLetterA),
+			designmodels.VariantLetterB: designTestValidProposalJSON(t, designmodels.VariantLetterB),
+			designmodels.VariantLetterC: designTestValidProposalJSON(t, designmodels.VariantLetterC),
 		},
 		forkErrors: map[int]error{},
 	}
@@ -271,11 +274,11 @@ func (core *designFakeCoreAdapter) requestsWithKey(key string) []adapters.AgentR
 // ErrPhaseNotRunning once CompletePhase passed the design phase, like the real S03 service.
 type designFakePhaseService struct {
 	callOrder        *[]string
-	startedPhases    []models.ProjectPhase
-	gates            []models.GateRecord
-	completedPhases  []models.ProjectPhase
+	startedPhases    []sharedmodels.ProjectPhase
+	gates            []sharedmodels.GateRecord
+	completedPhases  []sharedmodels.ProjectPhase
 	blockReasons     []string
-	auditEntries     []models.AuditEntry
+	auditEntries     []sharedmodels.AuditEntry
 	startError       error
 	recordGateError  error
 	completeError    error
@@ -289,45 +292,45 @@ func (phase *designFakePhaseService) record(call string) {
 }
 
 // CurrentState returns an empty state; the design service does not need it.
-func (phase *designFakePhaseService) CurrentState() (*models.ProjectState, error) {
-	return &models.ProjectState{}, nil
+func (phase *designFakePhaseService) CurrentState() (*sharedmodels.ProjectState, error) {
+	return &sharedmodels.ProjectState{}, nil
 }
 
 // StartPhase records the phase and returns the scripted error.
-func (phase *designFakePhaseService) StartPhase(projectPhase models.ProjectPhase) error {
+func (phase *designFakePhaseService) StartPhase(projectPhase sharedmodels.ProjectPhase) error {
 	phase.record("StartPhase " + string(projectPhase))
 	phase.startedPhases = append(phase.startedPhases, projectPhase)
 	return phase.startError
 }
 
 // RecordGate records the gate unless it is scripted to fail or the design phase passed.
-func (phase *designFakePhaseService) RecordGate(gate models.GateRecord) error {
+func (phase *designFakePhaseService) RecordGate(gate sharedmodels.GateRecord) error {
 	phase.record("RecordGate " + string(gate.Gate))
 	if phase.recordGateError != nil {
 		return phase.recordGateError
 	}
 	if phase.designPassed {
-		return sharederrors.NewErrPhaseNotRunning(string(models.PhaseDesign), string(models.PhaseStatusPassed))
+		return sharederrors.NewErrPhaseNotRunning(string(sharedmodels.PhaseDesign), string(sharedmodels.PhaseStatusPassed))
 	}
 	phase.gates = append(phase.gates, gate)
 	return nil
 }
 
 // CompletePhase records the phase and marks design passed unless it is scripted to fail.
-func (phase *designFakePhaseService) CompletePhase(projectPhase models.ProjectPhase) error {
+func (phase *designFakePhaseService) CompletePhase(projectPhase sharedmodels.ProjectPhase) error {
 	phase.record("CompletePhase " + string(projectPhase))
 	if phase.completeError != nil {
 		return phase.completeError
 	}
 	phase.completedPhases = append(phase.completedPhases, projectPhase)
-	if projectPhase == models.PhaseDesign {
+	if projectPhase == sharedmodels.PhaseDesign {
 		phase.designPassed = true
 	}
 	return nil
 }
 
 // BlockPhase records the reason and returns the scripted error.
-func (phase *designFakePhaseService) BlockPhase(projectPhase models.ProjectPhase, reason string) error {
+func (phase *designFakePhaseService) BlockPhase(projectPhase sharedmodels.ProjectPhase, reason string) error {
 	phase.record("BlockPhase " + string(projectPhase))
 	phase.blockReasons = append(phase.blockReasons, reason)
 	return phase.blockError
@@ -339,7 +342,7 @@ func (phase *designFakePhaseService) AddBuildCost(costUSD float64) error {
 }
 
 // AppendAudit records the entry unless it is scripted to fail.
-func (phase *designFakePhaseService) AppendAudit(entry models.AuditEntry) error {
+func (phase *designFakePhaseService) AppendAudit(entry sharedmodels.AuditEntry) error {
 	phase.record("AppendAudit " + entry.Kind)
 	if phase.appendAuditError != nil {
 		return phase.appendAuditError
@@ -349,24 +352,24 @@ func (phase *designFakePhaseService) AppendAudit(entry models.AuditEntry) error 
 }
 
 // ListAudit returns the recorded entries.
-func (phase *designFakePhaseService) ListAudit() ([]models.AuditEntry, error) {
+func (phase *designFakePhaseService) ListAudit() ([]sharedmodels.AuditEntry, error) {
 	return phase.auditEntries, nil
 }
 
 // designFakeProfileService returns the architect profile and its prompt, or the scripted errors.
 type designFakeProfileService struct {
-	profile           models.AgentProfile
+	profile           sharedmodels.AgentProfile
 	getProfileError   error
 	systemPromptError error
 	askedNames        []string
 }
 
 func newDesignFakeProfileService() *designFakeProfileService {
-	profile := testutil.TestAgentProfile(models.ProfileArchitect, models.ProfileModePlan, []string{"Read", "Grep"}, []string{".forge/**"}, []string{})
+	profile := testutil.TestAgentProfile(sharedmodels.ProfileArchitect, sharedmodels.ProfileModePlan, []string{"Read", "Grep"}, []string{".forge/**"}, []string{})
 	return &designFakeProfileService{profile: profile}
 }
 
-func (service *designFakeProfileService) GetProfile(name string) (*models.AgentProfile, error) {
+func (service *designFakeProfileService) GetProfile(name string) (*sharedmodels.AgentProfile, error) {
 	service.askedNames = append(service.askedNames, name)
 	if service.getProfileError != nil {
 		return nil, service.getProfileError
@@ -375,18 +378,18 @@ func (service *designFakeProfileService) GetProfile(name string) (*models.AgentP
 	return &profile, nil
 }
 
-func (service *designFakeProfileService) ListProfiles() ([]models.AgentProfile, error) {
-	return []models.AgentProfile{service.profile}, nil
+func (service *designFakeProfileService) ListProfiles() ([]sharedmodels.AgentProfile, error) {
+	return []sharedmodels.AgentProfile{service.profile}, nil
 }
 
-func (service *designFakeProfileService) GetSystemPrompt(profile models.AgentProfile) (string, error) {
+func (service *designFakeProfileService) GetSystemPrompt(profile sharedmodels.AgentProfile) (string, error) {
 	if service.systemPromptError != nil {
 		return "", service.systemPromptError
 	}
 	return designTestSystemPrompt, nil
 }
 
-func (service *designFakeProfileService) GetToolCatalog() (*models.ToolCatalog, error) {
+func (service *designFakeProfileService) GetToolCatalog() (*sharedmodels.ToolCatalog, error) {
 	catalog := testutil.TestToolCatalog()
 	return &catalog, nil
 }
@@ -406,22 +409,22 @@ func newDesignFakeSpecLintService() *designFakeSpecLintService {
 }
 
 // LintSpec returns a passed report, a failed report with ErrLintFailed, or the scripted error.
-func (service *designFakeSpecLintService) LintSpec(specPath string) (models.LintReport, error) {
+func (service *designFakeSpecLintService) LintSpec(specPath string) (designmodels.LintReport, error) {
 	service.lintedPaths = append(service.lintedPaths, specPath)
 	if err, found := service.errorsByPath[specPath]; found {
-		return models.LintReport{}, err
+		return designmodels.LintReport{}, err
 	}
 	errorCount := service.errorCountByPath[specPath]
-	report := models.LintReport{SpecPath: specPath, Findings: []models.LintFinding{}, RulesRun: 2, Passed: errorCount == 0}
+	report := designmodels.LintReport{SpecPath: specPath, Findings: []designmodels.LintFinding{}, RulesRun: 2, Passed: errorCount == 0}
 	if errorCount == 0 {
 		return report, nil
 	}
 	for index := 0; index < errorCount; index++ {
-		report.Findings = append(report.Findings, models.LintFinding{RuleID: "L0-03", Severity: "error", NodeID: "publish", Path: "nodes[4]", Message: "missing idempotency key"})
+		report.Findings = append(report.Findings, designmodels.LintFinding{RuleID: "L0-03", Severity: "error", NodeID: "publish", Path: "nodes[4]", Message: "missing idempotency key"})
 	}
 	lintError := designerrors.NewErrLintFailed(specPath, errorCount)
 	if service.emptyReportOnFailure {
-		return models.LintReport{}, lintError
+		return designmodels.LintReport{}, lintError
 	}
 	if service.wrapLintFailed {
 		lintError = fmt.Errorf("lint of %s: %w", specPath, lintError)
@@ -442,18 +445,18 @@ func newDesignFakeSpecReviewService() *designFakeSpecReviewService {
 }
 
 // ReviewSpec returns a passing review of the spec at specPath, or the scripted error.
-func (service *designFakeSpecReviewService) ReviewSpec(ctx context.Context, specPath string) (models.SpecReview, error) {
+func (service *designFakeSpecReviewService) ReviewSpec(ctx context.Context, specPath string) (designmodels.SpecReview, error) {
 	service.reviewedPath = append(service.reviewedPath, specPath)
 	if err, found := service.errorsByPath[specPath]; found {
-		return models.SpecReview{}, err
+		return designmodels.SpecReview{}, err
 	}
 	spec, err := service.specService.GetSpec(specPath)
 	if err != nil {
-		return models.SpecReview{}, err
+		return designmodels.SpecReview{}, err
 	}
 	hash, err := service.specService.SpecHash(spec)
 	if err != nil {
-		return models.SpecReview{}, err
+		return designmodels.SpecReview{}, err
 	}
 	if service.hashOverride != "" {
 		hash = service.hashOverride
@@ -462,15 +465,15 @@ func (service *designFakeSpecReviewService) ReviewSpec(ctx context.Context, spec
 }
 
 // designTestReview is a passing review of a spec with the given hash.
-func designTestReview(specPath string, hash string) models.SpecReview {
-	return models.SpecReview{
-		SchemaVersion: models.SpecReviewSchemaVersion,
-		Tag:           models.SpecReviewTag,
+func designTestReview(specPath string, hash string) designmodels.SpecReview {
+	return designmodels.SpecReview{
+		SchemaVersion: designmodels.SpecReviewSchemaVersion,
+		Tag:           designmodels.SpecReviewTag,
 		Reviewer:      "codex",
 		SpecPath:      specPath,
 		SpecHash:      hash,
-		Verdict:       models.SpecReviewVerdictPass,
-		Findings:      []models.SpecReviewFinding{},
+		Verdict:       designmodels.SpecReviewVerdictPass,
+		Findings:      []designmodels.SpecReviewFinding{},
 		RunID:         "review-run",
 		ModelFamily:   "gpt",
 		RubricHash:    strings.Repeat("0", 64),
@@ -492,17 +495,17 @@ func (service *designFakeCostService) PriceUsage(usage adapters.Usage) (float64,
 	return usage.CostUSD, nil
 }
 
-func (service *designFakeCostService) ProjectMonthlyCost(spec *models.WorkflowSpec, intent *models.IntentContract) (models.CostProjection, error) {
+func (service *designFakeCostService) ProjectMonthlyCost(spec *designmodels.WorkflowSpec, intent *intakemodels.IntentContract) (sharedmodels.CostProjection, error) {
 	service.projectedIDs = append(service.projectedIDs, spec.ID)
 	if err, found := service.errorsBySpecID[spec.ID]; found {
-		return models.CostProjection{}, err
+		return sharedmodels.CostProjection{}, err
 	}
 	return designTestCostProjection(), nil
 }
 
 // designTestCostProjection is the projection every known cost uses.
-func designTestCostProjection() models.CostProjection {
-	return models.CostProjection{
+func designTestCostProjection() sharedmodels.CostProjection {
+	return sharedmodels.CostProjection{
 		RunsPerMonth:     66,
 		LLMUSDPerMonth:   2.1,
 		TotalUSDPerMonth: 2.1,
@@ -515,36 +518,36 @@ func designTestCostProjection() models.CostProjection {
 // designFakeDesignScoringService scores by spec id and remembers the cost it was given per spec id.
 type designFakeDesignScoringService struct {
 	totalsBySpecID map[string]float64
-	seenCosts      map[string]*models.CostProjection
+	seenCosts      map[string]*sharedmodels.CostProjection
 	seenClaimCount map[string]int
 }
 
 func newDesignFakeDesignScoringService() *designFakeDesignScoringService {
 	return &designFakeDesignScoringService{
 		totalsBySpecID: map[string]float64{
-			designTestSpecID(models.VariantLetterA): 0.81,
-			designTestSpecID(models.VariantLetterB): 0.88,
-			designTestSpecID(models.VariantLetterC): 0.74,
+			designTestSpecID(designmodels.VariantLetterA): 0.81,
+			designTestSpecID(designmodels.VariantLetterB): 0.88,
+			designTestSpecID(designmodels.VariantLetterC): 0.74,
 		},
-		seenCosts:      map[string]*models.CostProjection{},
+		seenCosts:      map[string]*sharedmodels.CostProjection{},
 		seenClaimCount: map[string]int{},
 	}
 }
 
-func (service *designFakeDesignScoringService) ScoreVariant(spec *models.WorkflowSpec, intent *models.IntentContract, claims []models.Claim, cost *models.CostProjection) models.DesignScore {
+func (service *designFakeDesignScoringService) ScoreVariant(spec *designmodels.WorkflowSpec, intent *intakemodels.IntentContract, claims []researchmodels.Claim, cost *sharedmodels.CostProjection) designmodels.DesignScore {
 	service.seenCosts[spec.ID] = cost
 	service.seenClaimCount[spec.ID] = len(claims)
 	return designTestScore(spec.ID, service.totalsBySpecID[spec.ID], cost != nil)
 }
 
 // designTestScore is a score.json with a total and whether the cost is known.
-func designTestScore(specID string, total float64, costKnown bool) models.DesignScore {
-	return models.DesignScore{
-		SchemaVersion:           models.CurrentDesignScoreSchemaVersion,
+func designTestScore(specID string, total float64, costKnown bool) designmodels.DesignScore {
+	return designmodels.DesignScore{
+		SchemaVersion:           designmodels.CurrentDesignScoreSchemaVersion,
 		SpecID:                  specID,
 		Total:                   total,
-		Weights:                 models.DesignWeights{IntentCoverage: 30, Reliability: 20, BestPractice: 15, RiskCompliance: 15, RunCost: 10, HumanEffort: 10},
-		Criteria:                []models.DesignCriterionScore{},
+		Weights:                 designmodels.DesignWeights{IntentCoverage: 30, Reliability: 20, BestPractice: 15, RiskCompliance: 15, RunCost: 10, HumanEffort: 10},
+		Criteria:                []designmodels.DesignCriterionScore{},
 		CostKnown:               costKnown,
 		MonthlyCostUSD:          2.1,
 		ApprovalsKnown:          true,
@@ -559,15 +562,15 @@ func designTestScore(specID string, total float64, costKnown bool) models.Design
 type designScriptedPrompter struct {
 	answer    string
 	err       error
-	questions []models.Question
+	questions []sharedmodels.Question
 }
 
-func (prompter *designScriptedPrompter) Ask(question models.Question) (models.Answer, error) {
+func (prompter *designScriptedPrompter) Ask(question sharedmodels.Question) (sharedmodels.Answer, error) {
 	prompter.questions = append(prompter.questions, question)
 	if prompter.err != nil {
-		return models.Answer{}, prompter.err
+		return sharedmodels.Answer{}, prompter.err
 	}
-	return models.Answer{QuestionID: question.ID, Values: []string{prompter.answer}}, nil
+	return sharedmodels.Answer{QuestionID: question.ID, Values: []string{prompter.answer}}, nil
 }
 
 // designFailingRandomSource is a random source that always fails.
@@ -766,8 +769,8 @@ func (harness *designTestHarness) saveVariantFilesForSpec(t *testing.T, letter s
 	specPath := "variants/" + letter + "/spec.yaml"
 	hash := harness.specHashAt(t, specPath)
 	repository := harness.variantRepository()
-	record := &models.VariantRecord{
-		SchemaVersion: models.CurrentVariantRecordSchemaVersion,
+	record := &designmodels.VariantRecord{
+		SchemaVersion: designmodels.CurrentVariantRecordSchemaVersion,
 		Letter:        letter,
 		Style:         designTestStyleOf(letter),
 		Title:         "Variant " + letter,
@@ -780,11 +783,11 @@ func (harness *designTestHarness) saveVariantFilesForSpec(t *testing.T, letter s
 		Attempts:      1,
 		CreatedAt:     testutil.FixedTime,
 	}
-	lint := &models.VariantLint{
-		SchemaVersion: models.CurrentVariantLintSchemaVersion,
+	lint := &designmodels.VariantLint{
+		SchemaVersion: designmodels.CurrentVariantLintSchemaVersion,
 		Passed:        lintErrorCount == 0,
 		ErrorCount:    lintErrorCount,
-		Report:        models.LintReport{SpecPath: specPath, Findings: []models.LintFinding{}, RulesRun: 2, Passed: lintErrorCount == 0},
+		Report:        designmodels.LintReport{SpecPath: specPath, Findings: []designmodels.LintFinding{}, RulesRun: 2, Passed: lintErrorCount == 0},
 	}
 	review := designTestReview(specPath, hash)
 	score := designTestScore(designTestSpecID(letter), total, true)

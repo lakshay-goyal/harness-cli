@@ -7,7 +7,7 @@ import (
 	"testing"
 
 	"harness_cli/internal/apperrors/sharederrors"
-	"harness_cli/internal/models"
+	"harness_cli/internal/models/sharedmodels"
 	"harness_cli/internal/repositories/sharedrepositories"
 	"harness_cli/internal/requests"
 	"harness_cli/internal/storage"
@@ -28,7 +28,7 @@ func TestInitProjectCreatesAProjectInTheIntakePhase(t *testing.T) {
 	if err != nil {
 		t.Fatalf("expected no error, got %v", err)
 	}
-	if state.Phase != models.PhaseIntake {
+	if state.Phase != sharedmodels.PhaseIntake {
 		t.Errorf("expected phase intake, got %q", state.Phase)
 	}
 	if !state.CreatedAt.Equal(testutil.FixedTime) {
@@ -102,9 +102,9 @@ func TestInitProjectCreatesAVersionTwoStateWithEveryPhasePending(t *testing.T) {
 		t.Fatalf("expected state.json, got %v", err)
 	}
 	var storedDocument struct {
-		SchemaVersion int                           `json:"schema_version"`
-		Phases        map[string]models.PhaseRecord `json:"phases"`
-		Gates         []models.GateRecord           `json:"gates"`
+		SchemaVersion int                                 `json:"schema_version"`
+		Phases        map[string]sharedmodels.PhaseRecord `json:"phases"`
+		Gates         []sharedmodels.GateRecord           `json:"gates"`
 	}
 	if err := json.Unmarshal(storedData, &storedDocument); err != nil {
 		t.Fatalf("stored state is not JSON: %v", err)
@@ -113,7 +113,7 @@ func TestInitProjectCreatesAVersionTwoStateWithEveryPhasePending(t *testing.T) {
 		t.Errorf("expected schema version 2 with 8 phases, got %d with %d", storedDocument.SchemaVersion, len(storedDocument.Phases))
 	}
 	for phaseName, record := range storedDocument.Phases {
-		if record.Status != models.PhaseStatusPending || record.Attempts != 0 {
+		if record.Status != sharedmodels.PhaseStatusPending || record.Attempts != 0 {
 			t.Errorf("phase %s: expected pending with 0 attempts, got %+v", phaseName, record)
 		}
 	}
@@ -134,7 +134,7 @@ func TestGetProjectStatusUpgradesAVersionOneFileWithoutRewritingIt(t *testing.T)
 	if err != nil {
 		t.Fatalf("expected no error, got %v", err)
 	}
-	if state.SchemaVersion != 2 || len(state.Phases) != 8 || state.Phases[models.PhaseIntake].Status != models.PhaseStatusPending {
+	if state.SchemaVersion != 2 || len(state.Phases) != 8 || state.Phases[sharedmodels.PhaseIntake].Status != sharedmodels.PhaseStatusPending {
 		t.Errorf("expected a v2 state with 8 phases and intake pending, got %+v", state)
 	}
 	storedData, _ := fileStore.ReadFile("state.json")

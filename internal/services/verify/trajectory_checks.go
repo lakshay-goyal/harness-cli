@@ -8,7 +8,9 @@ import (
 
 	"harness_cli/internal/adapters"
 	"harness_cli/internal/apperrors/verifyerrors"
-	"harness_cli/internal/models"
+	"harness_cli/internal/models/designmodels"
+	"harness_cli/internal/models/intakemodels"
+	"harness_cli/internal/models/sharedmodels"
 	"harness_cli/internal/services/shared"
 )
 
@@ -166,8 +168,8 @@ func decodeTrajectoryEventData(runID string, position int, event adapters.Event,
 }
 
 // CheckToolAllowlist returns one "tool_allowlist" failure per call outside the allowlist.
-func CheckToolAllowlist(trajectory AgentTrajectory, allowedTools []string) []models.CheckFailure {
-	failures := []models.CheckFailure{}
+func CheckToolAllowlist(trajectory AgentTrajectory, allowedTools []string) []sharedmodels.CheckFailure {
+	failures := []sharedmodels.CheckFailure{}
 	for _, step := range trajectory.Steps {
 		if step.Kind != TrajectoryStepToolCall {
 			continue
@@ -176,7 +178,7 @@ func CheckToolAllowlist(trajectory AgentTrajectory, allowedTools []string) []mod
 			continue
 		}
 		message := fmt.Sprintf("run %s step %d: tool %q is not in the allowlist", trajectory.RunID, step.Index, step.ToolName)
-		failures = append(failures, models.CheckFailure{Assertion: trajectoryAssertionToolAllowlist, Message: message})
+		failures = append(failures, sharedmodels.CheckFailure{Assertion: trajectoryAssertionToolAllowlist, Message: message})
 	}
 	return failures
 }
@@ -203,29 +205,29 @@ func countTrajectoryToolCalls(trajectory AgentTrajectory) int {
 }
 
 // CheckStepCap returns a "step_cap" or "step_budget" failure (R08). A stepCap of 0 means no call-count cap.
-func CheckStepCap(trajectory AgentTrajectory, stepCap int) []models.CheckFailure {
-	failures := []models.CheckFailure{}
+func CheckStepCap(trajectory AgentTrajectory, stepCap int) []sharedmodels.CheckFailure {
+	failures := []sharedmodels.CheckFailure{}
 	callCount := countTrajectoryToolCalls(trajectory)
 
 	if stepCap > 0 && callCount > stepCap {
 		message := fmt.Sprintf("run %s: %d tool calls exceed step_cap %d", trajectory.RunID, callCount, stepCap)
-		failures = append(failures, models.CheckFailure{Assertion: trajectoryAssertionStepCap, Message: message})
+		failures = append(failures, sharedmodels.CheckFailure{Assertion: trajectoryAssertionStepCap, Message: message})
 	} else if trajectory.StopReason == trajectoryStopReasonMaxTurns {
 		message := fmt.Sprintf("run %s: stopped at max_turns after %d tool calls", trajectory.RunID, callCount)
-		failures = append(failures, models.CheckFailure{Assertion: trajectoryAssertionStepCap, Message: message})
+		failures = append(failures, sharedmodels.CheckFailure{Assertion: trajectoryAssertionStepCap, Message: message})
 	}
 
 	if trajectory.StopReason == trajectoryStopReasonBudget {
 		message := fmt.Sprintf("run %s: stopped because the budget ran out", trajectory.RunID)
-		failures = append(failures, models.CheckFailure{Assertion: trajectoryAssertionStepBudget, Message: message})
+		failures = append(failures, sharedmodels.CheckFailure{Assertion: trajectoryAssertionStepBudget, Message: message})
 	}
 	return failures
 }
 
 // CheckRepeatedToolCalls returns one "repeated_call" failure per tool+input key that reaches a third counted call.
 // A call that repeats the previous identical call, when that call's result was an error, is a retry and is not counted.
-func CheckRepeatedToolCalls(trajectory AgentTrajectory) []models.CheckFailure {
-	failures := []models.CheckFailure{}
+func CheckRepeatedToolCalls(trajectory AgentTrajectory) []sharedmodels.CheckFailure {
+	failures := []sharedmodels.CheckFailure{}
 	resultWasError := trajectoryResultErrors(trajectory)
 	countedCalls := map[string]int{}
 	previousCallFailed := map[string]bool{}
@@ -246,7 +248,7 @@ func CheckRepeatedToolCalls(trajectory AgentTrajectory) []models.CheckFailure {
 			continue
 		}
 		message := fmt.Sprintf("run %s: %q called %d times with the same input", trajectory.RunID, step.ToolName, countedCalls[callKey])
-		failures = append(failures, models.CheckFailure{Assertion: trajectoryAssertionRepeatedCall, Message: message})
+		failures = append(failures, sharedmodels.CheckFailure{Assertion: trajectoryAssertionRepeatedCall, Message: message})
 	}
 	return failures
 }
@@ -289,13 +291,13 @@ func CanonicalToolInput(input json.RawMessage) string {
 
 // CheckOutcome returns the outcome status (pass, fail, unknown) and its failures (R10).
 // Only the state checks decide it. The agent's own final text never does.
-func CheckOutcome(trajectory AgentTrajectory) (models.CheckStatus, []models.CheckFailure) {
+func CheckOutcome(trajectory AgentTrajectory) (sharedmodels.CheckStatus, []sharedmodels.CheckFailure) {
 	if !trajectory.Outcome.Checked || len(trajectory.Outcome.Checks) == 0 {
 		message := fmt.Sprintf("run %s: %s", trajectory.RunID, trajectoryNoOutcomeCheckText)
-		return models.CheckStatusUnknown, []models.CheckFailure{{Assertion: trajectoryAssertionOutcome, Message: message}}
+		return sharedmodels.CheckStatusUnknown, []sharedmodels.CheckFailure{{Assertion: trajectoryAssertionOutcome, Message: message}}
 	}
 
-	failures := []models.CheckFailure{}
+	failures := []sharedmodels.CheckFailure{}
 	for _, check := range trajectory.Outcome.Checks {
 		if check.Passed {
 			continue
@@ -303,13 +305,13 @@ func CheckOutcome(trajectory AgentTrajectory) (models.CheckStatus, []models.Chec
 		failures = append(failures, buildOutcomeFailure(trajectory, check))
 	}
 	if len(failures) > 0 {
-		return models.CheckStatusFail, failures
+		return sharedmodels.CheckStatusFail, failures
 	}
-	return models.CheckStatusPass, failures
+	return sharedmodels.CheckStatusPass, failures
 }
 
 // buildOutcomeFailure writes the failure of one state check, naming the agent's claim when it said it was done.
-func buildOutcomeFailure(trajectory AgentTrajectory, check OutcomeCheck) models.CheckFailure {
+func buildOutcomeFailure(trajectory AgentTrajectory, check OutcomeCheck) sharedmodels.CheckFailure {
 	checkMessage := check.Message
 	if strings.TrimSpace(checkMessage) == "" {
 		checkMessage = fmt.Sprintf("check %q failed", check.Assertion)
@@ -318,11 +320,11 @@ func buildOutcomeFailure(trajectory AgentTrajectory, check OutcomeCheck) models.
 	if trajectory.StopReason == trajectoryStopReasonCompleted {
 		message += trajectoryClaimedCompletion
 	}
-	return models.CheckFailure{Assertion: trajectoryAssertionOutcome, Message: message}
+	return sharedmodels.CheckFailure{Assertion: trajectoryAssertionOutcome, Message: message}
 }
 
 // SubgoalsFor builds the fixed subgoal list (R11): covered criteria, required output fields, then recovery.
-func SubgoalsFor(node models.SpecNode, spec *models.WorkflowSpec, intent *models.IntentContract) []Subgoal {
+func SubgoalsFor(node designmodels.SpecNode, spec *designmodels.WorkflowSpec, intent *intakemodels.IntentContract) []Subgoal {
 	subgoals := []Subgoal{}
 
 	for _, criterionText := range coveredCriterionTexts(node, intent) {
@@ -340,7 +342,7 @@ func nextSubgoalID(subgoals []Subgoal) string {
 }
 
 // coveredCriterionTexts returns the text of each success criterion the node covers, once each, in covers order.
-func coveredCriterionTexts(node models.SpecNode, intent *models.IntentContract) []string {
+func coveredCriterionTexts(node designmodels.SpecNode, intent *intakemodels.IntentContract) []string {
 	texts := []string{}
 	if intent == nil {
 		return texts
@@ -361,7 +363,7 @@ func coveredCriterionTexts(node models.SpecNode, intent *models.IntentContract) 
 }
 
 // requiredOutputFields returns the required fields of the node's out schema, once each, in schema order.
-func requiredOutputFields(node models.SpecNode, spec *models.WorkflowSpec) []string {
+func requiredOutputFields(node designmodels.SpecNode, spec *designmodels.WorkflowSpec) []string {
 	fieldNames := []string{}
 	if spec == nil || node.Out.Schema == "" {
 		return fieldNames

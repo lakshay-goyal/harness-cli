@@ -7,7 +7,7 @@ import (
 	"io"
 
 	"harness_cli/internal/apperrors/designerrors"
-	"harness_cli/internal/models"
+	"harness_cli/internal/models/designmodels"
 	"harness_cli/internal/repositories/sharedrepositories"
 	"harness_cli/internal/storage"
 )
@@ -32,21 +32,21 @@ type VariantRepository interface {
 	// VariantFilePath returns "variants/<x>/<file>".
 	VariantFilePath(letter string, fileName string) string
 	// SaveVariantRecord writes variant.json; the path comes from record.Letter.
-	SaveVariantRecord(record *models.VariantRecord) error
+	SaveVariantRecord(record *designmodels.VariantRecord) error
 	// FindVariantRecord reads variant.json.
-	FindVariantRecord(letter string) (*models.VariantRecord, error)
+	FindVariantRecord(letter string) (*designmodels.VariantRecord, error)
 	// SaveVariantLint writes lint.json.
-	SaveVariantLint(letter string, lint *models.VariantLint) error
+	SaveVariantLint(letter string, lint *designmodels.VariantLint) error
 	// FindVariantLint reads lint.json.
-	FindVariantLint(letter string) (*models.VariantLint, error)
+	FindVariantLint(letter string) (*designmodels.VariantLint, error)
 	// SaveVariantReview writes review.json.
-	SaveVariantReview(letter string, review *models.SpecReview) error
+	SaveVariantReview(letter string, review *designmodels.SpecReview) error
 	// FindVariantReview reads review.json.
-	FindVariantReview(letter string) (*models.SpecReview, error)
+	FindVariantReview(letter string) (*designmodels.SpecReview, error)
 	// SaveVariantScore writes score.json.
-	SaveVariantScore(letter string, score *models.DesignScore) error
+	SaveVariantScore(letter string, score *designmodels.DesignScore) error
 	// FindVariantScore reads score.json.
-	FindVariantScore(letter string) (*models.DesignScore, error)
+	FindVariantScore(letter string) (*designmodels.DesignScore, error)
 	// DeleteVariant removes the five files of one variant; a missing file is fine.
 	DeleteVariant(letter string) error
 }
@@ -71,72 +71,72 @@ func (repository *variantRepository) VariantFilePath(letter string, fileName str
 }
 
 // SaveVariantRecord writes variant.json as two-space-indented JSON with one atomic write.
-func (repository *variantRepository) SaveVariantRecord(record *models.VariantRecord) error {
+func (repository *variantRepository) SaveVariantRecord(record *designmodels.VariantRecord) error {
 	return repository.saveVariantFile(repository.VariantFilePath(record.Letter, variantRecordFileName), record)
 }
 
 // FindVariantRecord reads variant.json strictly.
-func (repository *variantRepository) FindVariantRecord(letter string) (*models.VariantRecord, error) {
+func (repository *variantRepository) FindVariantRecord(letter string) (*designmodels.VariantRecord, error) {
 	path := repository.VariantFilePath(letter, variantRecordFileName)
-	var record models.VariantRecord
+	var record designmodels.VariantRecord
 	if err := repository.findVariantFile(path, &record); err != nil {
 		return nil, err
 	}
-	if err := checkVariantFileVersion(path, record.SchemaVersion, models.CurrentVariantRecordSchemaVersion); err != nil {
+	if err := checkVariantFileVersion(path, record.SchemaVersion, designmodels.CurrentVariantRecordSchemaVersion); err != nil {
 		return nil, err
 	}
 	return &record, nil
 }
 
 // SaveVariantLint writes lint.json as two-space-indented JSON with one atomic write.
-func (repository *variantRepository) SaveVariantLint(letter string, lint *models.VariantLint) error {
+func (repository *variantRepository) SaveVariantLint(letter string, lint *designmodels.VariantLint) error {
 	return repository.saveVariantFile(repository.VariantFilePath(letter, variantLintFileName), lint)
 }
 
 // FindVariantLint reads lint.json strictly.
-func (repository *variantRepository) FindVariantLint(letter string) (*models.VariantLint, error) {
+func (repository *variantRepository) FindVariantLint(letter string) (*designmodels.VariantLint, error) {
 	path := repository.VariantFilePath(letter, variantLintFileName)
-	var lint models.VariantLint
+	var lint designmodels.VariantLint
 	if err := repository.findVariantFile(path, &lint); err != nil {
 		return nil, err
 	}
-	if err := checkVariantFileVersion(path, lint.SchemaVersion, models.CurrentVariantLintSchemaVersion); err != nil {
+	if err := checkVariantFileVersion(path, lint.SchemaVersion, designmodels.CurrentVariantLintSchemaVersion); err != nil {
 		return nil, err
 	}
 	return &lint, nil
 }
 
 // SaveVariantReview writes review.json as two-space-indented JSON with one atomic write.
-func (repository *variantRepository) SaveVariantReview(letter string, review *models.SpecReview) error {
+func (repository *variantRepository) SaveVariantReview(letter string, review *designmodels.SpecReview) error {
 	return repository.saveVariantFile(repository.VariantFilePath(letter, variantReviewFileName), review)
 }
 
 // FindVariantReview reads review.json strictly.
-func (repository *variantRepository) FindVariantReview(letter string) (*models.SpecReview, error) {
+func (repository *variantRepository) FindVariantReview(letter string) (*designmodels.SpecReview, error) {
 	path := repository.VariantFilePath(letter, variantReviewFileName)
-	var review models.SpecReview
+	var review designmodels.SpecReview
 	if err := repository.findVariantFile(path, &review); err != nil {
 		return nil, err
 	}
-	if err := checkVariantFileVersion(path, review.SchemaVersion, models.SpecReviewSchemaVersion); err != nil {
+	if err := checkVariantFileVersion(path, review.SchemaVersion, designmodels.SpecReviewSchemaVersion); err != nil {
 		return nil, err
 	}
 	return &review, nil
 }
 
 // SaveVariantScore writes score.json as two-space-indented JSON with one atomic write.
-func (repository *variantRepository) SaveVariantScore(letter string, score *models.DesignScore) error {
+func (repository *variantRepository) SaveVariantScore(letter string, score *designmodels.DesignScore) error {
 	return repository.saveVariantFile(repository.VariantFilePath(letter, variantScoreFileName), score)
 }
 
 // FindVariantScore reads score.json strictly.
-func (repository *variantRepository) FindVariantScore(letter string) (*models.DesignScore, error) {
+func (repository *variantRepository) FindVariantScore(letter string) (*designmodels.DesignScore, error) {
 	path := repository.VariantFilePath(letter, variantScoreFileName)
-	var score models.DesignScore
+	var score designmodels.DesignScore
 	if err := repository.findVariantFile(path, &score); err != nil {
 		return nil, err
 	}
-	if err := checkVariantFileVersion(path, score.SchemaVersion, models.CurrentDesignScoreSchemaVersion); err != nil {
+	if err := checkVariantFileVersion(path, score.SchemaVersion, designmodels.CurrentDesignScoreSchemaVersion); err != nil {
 		return nil, err
 	}
 	return &score, nil

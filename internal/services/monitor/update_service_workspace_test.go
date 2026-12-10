@@ -5,7 +5,7 @@ import (
 	"testing"
 
 	"harness_cli/internal/apperrors/sharederrors"
-	"harness_cli/internal/models"
+	"harness_cli/internal/models/monitormodels"
 	"harness_cli/internal/storage"
 	"harness_cli/internal/testutil"
 )
@@ -31,7 +31,7 @@ func TestOpenWorkspaceRefusesFoldersOutsideTheForgeFolder(t *testing.T) {
 			callOrder := []string{}
 			factory := newUpdateFakeCandidateFactory(storage.NewMemoryFileStore(), &callOrder)
 			service := &updateService{dependencies: UpdateDependencies{CandidateFactory: factory, Logger: testutil.DiscardLogger()}}
-			workspace := models.UpdateWorkspace{Name: "candidate", ForgeDirectory: testCase.forgeDirectory, ProjectDirectory: testCase.projectFolder}
+			workspace := monitormodels.UpdateWorkspace{Name: "candidate", ForgeDirectory: testCase.forgeDirectory, ProjectDirectory: testCase.projectFolder}
 
 			_, err := service.openWorkspace(workspace, testutil.FixedClock())
 

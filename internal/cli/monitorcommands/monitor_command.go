@@ -9,7 +9,7 @@ import (
 	"harness_cli/internal/cli/sharedcommands"
 	"harness_cli/internal/dtos/monitordtos"
 	"harness_cli/internal/mappers/monitormappers"
-	"harness_cli/internal/models"
+	"harness_cli/internal/models/monitormodels"
 	"harness_cli/internal/services/monitor"
 )
 
@@ -81,7 +81,7 @@ func printMonitorReportText(output io.Writer, reportDTO monitordtos.MonitorRepor
 
 // monitorShownValue is the check's value, or its message when the check is unknown (it has no value to show).
 func monitorShownValue(check monitordtos.MonitorCheckDTO) string {
-	if check.Status == models.MonitorStatusUnknown {
+	if check.Status == monitormodels.MonitorStatusUnknown {
 		return check.Message
 	}
 	return check.Value

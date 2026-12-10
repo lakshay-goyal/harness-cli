@@ -5,7 +5,7 @@ import (
 	"strings"
 	"unicode"
 
-	"harness_cli/internal/models"
+	"harness_cli/internal/models/designmodels"
 )
 
 // Fixed texts of the short data phrase shown in the pick question (R10).
@@ -18,7 +18,7 @@ const (
 )
 
 // shortDataText is the short phrase after " · data: " in a pick option: stays local, undeclared ids or the hosts.
-func shortDataText(summary models.DataHandlingSummary) string {
+func shortDataText(summary designmodels.DataHandlingSummary) string {
 	if len(summary.Flows) == 0 {
 		return dataStaysLocalText
 	}

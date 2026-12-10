@@ -4,7 +4,7 @@ import (
 	"fmt"
 	"strings"
 
-	"harness_cli/internal/models"
+	"harness_cli/internal/models/designmodels"
 )
 
 // DataEgressRuleID is the id of the rule that checks nodes declare where their data goes.
@@ -39,13 +39,13 @@ func (rule dataEgressRule) Title() string { return dataEgressRuleTitle }
 
 // Check looks at every node in order: a node that sends data off the machine needs a data_egress entry,
 // and every entry must be a host name.
-func (rule dataEgressRule) Check(input LintInput) []models.LintFinding {
+func (rule dataEgressRule) Check(input LintInput) []designmodels.LintFinding {
 	spec := input.Spec
 	if spec == nil {
 		return nil
 	}
 
-	var findings []models.LintFinding
+	var findings []designmodels.LintFinding
 	for index, node := range spec.Nodes {
 		shownNodeID := DisplayName(node.ID)
 		path := nodePath(index) + ".data_egress"
@@ -67,23 +67,23 @@ func (rule dataEgressRule) Check(input LintInput) []models.LintFinding {
 }
 
 // newDataEgressError builds one L0-09 error finding.
-func newDataEgressError(nodeID string, path string, message string) models.LintFinding {
-	return newLintFinding(DataEgressRuleID, models.LintSeverityError, nodeID, path, message)
+func newDataEgressError(nodeID string, path string, message string) designmodels.LintFinding {
+	return newLintFinding(DataEgressRuleID, designmodels.LintSeverityError, nodeID, path, message)
 }
 
 // egressReason returns why the node sends data off the machine, first that applies in the order llm, agent,
 // external write, connector; false when it keeps its data local.
-func egressReason(node models.SpecNode) (string, bool) {
-	if node.Kind == models.NodeKindLLM {
+func egressReason(node designmodels.SpecNode) (string, bool) {
+	if node.Kind == designmodels.NodeKindLLM {
 		return "it is an llm node", true
 	}
-	if node.Kind == models.NodeKindAgent {
+	if node.Kind == designmodels.NodeKindAgent {
 		return "it is an agent node", true
 	}
-	if node.Effects == models.NodeEffectExternalWrite {
+	if node.Effects == designmodels.NodeEffectExternalWrite {
 		return "it makes an external write", true
 	}
-	if node.Kind == models.NodeKindAction && !isBlank(node.Uses) {
+	if node.Kind == designmodels.NodeKindAction && !isBlank(node.Uses) {
 		return "it calls a connector", true
 	}
 	return "", false

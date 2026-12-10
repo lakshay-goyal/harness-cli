@@ -22,7 +22,11 @@ import (
 	"harness_cli/internal/apperrors/deployerrors"
 	"harness_cli/internal/apperrors/sharederrors"
 	"harness_cli/internal/cron"
-	"harness_cli/internal/models"
+	"harness_cli/internal/models/deploymodels"
+	"harness_cli/internal/models/designmodels"
+	"harness_cli/internal/models/intakemodels"
+	"harness_cli/internal/models/sharedmodels"
+	"harness_cli/internal/models/verifymodels"
 	"harness_cli/internal/repositories/deployrepositories"
 	"harness_cli/internal/services/design"
 	"harness_cli/internal/services/intake"
@@ -104,18 +108,18 @@ const (
 )
 
 // liveRunNodeArguments are the arguments of one live run: node src/main.ts --run-once --run-id <id>.
-var liveRunNodeArguments = []string{models.CompiledEntryFile, "--run-once", "--run-id"}
+var liveRunNodeArguments = []string{verifymodels.CompiledEntryFile, "--run-once", "--run-id"}
 
 // DeployService installs the workflow in the local scheduler and runs it (S51).
 type DeployService interface {
 	// Deploy installs one scheduler entry and saves a canary deployment (`forge deploy`).
-	Deploy(ctx context.Context, target string) (*models.Deployment, error)
+	Deploy(ctx context.Context, target string) (*deploymodels.Deployment, error)
 	// Undeploy removes the scheduler entry and marks the deployment undeployed (`forge undeploy`).
-	Undeploy(ctx context.Context) (*models.Deployment, error)
+	Undeploy(ctx context.Context) (*deploymodels.Deployment, error)
 	// StartRun runs the workflow once; scheduled runs only when a fire time is due (`forge runs start`).
-	StartRun(ctx context.Context, scheduled bool) (models.RunOutcome, error)
+	StartRun(ctx context.Context, scheduled bool) (deploymodels.RunOutcome, error)
 	// DecideRun approves or rejects a waiting run's approval and resumes the run (`forge approve` / `forge reject`).
-	DecideRun(ctx context.Context, decision models.ApprovalDecision) (models.RunOutcome, error)
+	DecideRun(ctx context.Context, decision deploymodels.ApprovalDecision) (deploymodels.RunOutcome, error)
 }
 
 // DeployDependencies are the services, repositories and adapters the deploy service uses.
@@ -230,7 +234,7 @@ type heldRunLock struct {
 }
 
 // Deploy is `forge deploy`: it installs the workflow in the local scheduler as a canary deployment.
-func (service *deployService) Deploy(ctx context.Context, target string) (*models.Deployment, error) {
+func (service *deployService) Deploy(ctx context.Context, target string) (*deploymodels.Deployment, error) {
 	// 1. Check the target, that nothing is deployed yet (an undeployed deployment may be replaced), and that
 	//    verify and simulate passed with their gates approved.
 	if err := service.guardDeployCanStart(target); err != nil {
@@ -262,7 +266,7 @@ func (service *deployService) Deploy(ctx context.Context, target string) (*model
 	}
 
 	// 6. Start phase deploy and install the entry; a failed install blocks the phase.
-	if err := service.phaseService.StartPhase(models.PhaseDeploy); err != nil {
+	if err := service.phaseService.StartPhase(sharedmodels.PhaseDeploy); err != nil {
 		return nil, err
 	}
 	if err := service.deployer.Install(ctx, entry); err != nil {
@@ -294,8 +298,8 @@ func (service *deployService) guardDeployCanStart(target string) error {
 }
 
 // loadSpecAndSchedule loads the spec and turns its trigger into a schedule and a time zone.
-func (service *deployService) loadSpecAndSchedule(intent *models.IntentContract) (*models.WorkflowSpec, cron.Schedule, *time.Location, error) {
-	spec, err := service.specService.GetSpec(models.DefaultSpecPath)
+func (service *deployService) loadSpecAndSchedule(intent *intakemodels.IntentContract) (*designmodels.WorkflowSpec, cron.Schedule, *time.Location, error) {
+	spec, err := service.specService.GetSpec(designmodels.DefaultSpecPath)
 	if err != nil {
 		return nil, cron.Schedule{}, nil, err
 	}
@@ -307,7 +311,7 @@ func (service *deployService) loadSpecAndSchedule(intent *models.IntentContract)
 }
 
 // buildEntryAndDeployment builds the scheduler entry (every path in it checked) and the canary deployment.
-func (service *deployService) buildEntryAndDeployment(intent *models.IntentContract, spec *models.WorkflowSpec, schedule cron.Schedule, workflowZone *time.Location, nodePath string) (adapters.SchedulerEntry, *models.Deployment, error) {
+func (service *deployService) buildEntryAndDeployment(intent *intakemodels.IntentContract, spec *designmodels.WorkflowSpec, schedule cron.Schedule, workflowZone *time.Location, nodePath string) (adapters.SchedulerEntry, *deploymodels.Deployment, error) {
 	entry, err := service.buildSchedulerEntry(schedule, workflowZone, nodePath)
 	if err != nil {
 		return adapters.SchedulerEntry{}, nil, err
@@ -320,7 +324,7 @@ func (service *deployService) buildEntryAndDeployment(intent *models.IntentContr
 }
 
 // Undeploy is `forge undeploy`: it removes the scheduler entry and marks the deployment undeployed.
-func (service *deployService) Undeploy(ctx context.Context) (*models.Deployment, error) {
+func (service *deployService) Undeploy(ctx context.Context) (*deploymodels.Deployment, error) {
 	// 1. Load the active deployment.
 	deployment, err := service.loadActiveDeployment()
 	if err != nil {
@@ -339,7 +343,7 @@ func (service *deployService) Undeploy(ctx context.Context) (*models.Deployment,
 
 	// 4. Mark the deployment undeployed and save it.
 	undeployedAt := service.currentTime()
-	deployment.Status = models.DeploymentStatusUndeployed
+	deployment.Status = deploymodels.DeploymentStatusUndeployed
 	deployment.UndeployedAt = &undeployedAt
 	if err := service.saveDeployment(deployment); err != nil {
 		return nil, err
@@ -365,10 +369,10 @@ func (service *deployService) endRunningDeployPhase() error {
 	if err != nil {
 		return err
 	}
-	if state.Phases[models.PhaseDeploy].Status != models.PhaseStatusRunning {
+	if state.Phases[sharedmodels.PhaseDeploy].Status != sharedmodels.PhaseStatusRunning {
 		return nil
 	}
-	if err := service.phaseService.BlockPhase(models.PhaseDeploy, undeployedPhaseReason); err != nil {
+	if err := service.phaseService.BlockPhase(sharedmodels.PhaseDeploy, undeployedPhaseReason); err != nil {
 		service.logger.Error("ending phase deploy after the undeploy failed", "error", err)
 		return err
 	}
@@ -376,27 +380,27 @@ func (service *deployService) endRunningDeployPhase() error {
 }
 
 // StartRun is `forge runs start [--scheduled]`: it runs the deployed workflow once, one run at a time.
-func (service *deployService) StartRun(ctx context.Context, scheduled bool) (models.RunOutcome, error) {
+func (service *deployService) StartRun(ctx context.Context, scheduled bool) (deploymodels.RunOutcome, error) {
 	// 1. Load the active deployment.
 	deployment, err := service.loadActiveDeployment()
 	if err != nil {
-		return models.RunOutcome{}, err
+		return deploymodels.RunOutcome{}, err
 	}
 
 	// 2. A scheduled tick that is not due stops here: no lock is taken and no file is written.
 	isDue, err := service.isScheduledTickDue(deployment, scheduled)
 	if err != nil || !isDue {
-		return models.RunOutcome{}, err
+		return deploymodels.RunOutcome{}, err
 	}
 
 	// 3. Make the run and take the run lock; a scheduled tick that finds it held is recorded as skipped.
 	run, err := service.newLiveRun(deployment, scheduled)
 	if err != nil {
-		return models.RunOutcome{}, err
+		return deploymodels.RunOutcome{}, err
 	}
 	heldLock, skipReason, err := service.takeRunLock(run, scheduled)
 	if err != nil {
-		return models.RunOutcome{}, err
+		return deploymodels.RunOutcome{}, err
 	}
 	if skipReason != "" {
 		return service.recordSkippedRun(deployment, run, skipReason)
@@ -406,12 +410,12 @@ func (service *deployService) StartRun(ctx context.Context, scheduled bool) (mod
 	// 4. Under the lock, read the deployment again and (scheduled) claim the due fire time.
 	deployment, claimed, err := service.reloadAndClaimDeployment(scheduled)
 	if err != nil || !claimed {
-		return models.RunOutcome{}, err
+		return deploymodels.RunOutcome{}, err
 	}
 
 	// 5. Refuse a changed spec and a missing secret before node starts.
 	if err := service.refuseUnrunnableDeployment(deployment, run); err != nil {
-		return models.RunOutcome{}, err
+		return deploymodels.RunOutcome{}, err
 	}
 
 	// 6. Run node, record the outcome, count the canary run and auto-approve after the canary.
@@ -419,7 +423,7 @@ func (service *deployService) StartRun(ctx context.Context, scheduled bool) (mod
 }
 
 // isScheduledTickDue is true for a manual run; a scheduled tick is due when at least one fire time is due.
-func (service *deployService) isScheduledTickDue(deployment *models.Deployment, scheduled bool) (bool, error) {
+func (service *deployService) isScheduledTickDue(deployment *deploymodels.Deployment, scheduled bool) (bool, error) {
 	if !scheduled {
 		return true, nil
 	}
@@ -431,7 +435,7 @@ func (service *deployService) isScheduledTickDue(deployment *models.Deployment, 
 }
 
 // reloadAndClaimDeployment reads the active deployment again and, for a scheduled tick, claims the due fire time.
-func (service *deployService) reloadAndClaimDeployment(scheduled bool) (*models.Deployment, bool, error) {
+func (service *deployService) reloadAndClaimDeployment(scheduled bool) (*deploymodels.Deployment, bool, error) {
 	deployment, err := service.loadActiveDeployment()
 	if err != nil {
 		return nil, false, err
@@ -441,7 +445,7 @@ func (service *deployService) reloadAndClaimDeployment(scheduled bool) (*models.
 }
 
 // claimWhenScheduled claims the due fire time of a scheduled tick; a manual run needs no claim.
-func (service *deployService) claimWhenScheduled(deployment *models.Deployment, scheduled bool) (bool, error) {
+func (service *deployService) claimWhenScheduled(deployment *deploymodels.Deployment, scheduled bool) (bool, error) {
 	if !scheduled {
 		return true, nil
 	}
@@ -449,7 +453,7 @@ func (service *deployService) claimWhenScheduled(deployment *models.Deployment, 
 }
 
 // refuseUnrunnableDeployment refuses a changed spec and a missing secret.
-func (service *deployService) refuseUnrunnableDeployment(deployment *models.Deployment, run liveRun) error {
+func (service *deployService) refuseUnrunnableDeployment(deployment *deploymodels.Deployment, run liveRun) error {
 	if err := service.refuseChangedSpec(deployment, run); err != nil {
 		return err
 	}
@@ -457,43 +461,43 @@ func (service *deployService) refuseUnrunnableDeployment(deployment *models.Depl
 }
 
 // DecideRun is `forge approve` / `forge reject`: it decides a waiting run's approval and resumes the run.
-func (service *deployService) DecideRun(ctx context.Context, decision models.ApprovalDecision) (models.RunOutcome, error) {
+func (service *deployService) DecideRun(ctx context.Context, decision deploymodels.ApprovalDecision) (deploymodels.RunOutcome, error) {
 	// 1. Check the decision's shape before any file is read.
 	if err := guardApprovalDecisionShape(decision); err != nil {
-		return models.RunOutcome{}, err
+		return deploymodels.RunOutcome{}, err
 	}
 
 	// 2. Load the active deployment and the run being resumed.
 	if _, err := service.loadActiveDeployment(); err != nil {
-		return models.RunOutcome{}, err
+		return deploymodels.RunOutcome{}, err
 	}
 	run, err := service.resumedRun(decision.RunID)
 	if err != nil {
-		return models.RunOutcome{}, err
+		return deploymodels.RunOutcome{}, err
 	}
 
 	// 3. Take the run lock; another run holding it means "try again when it ends".
 	heldLock, _, err := service.takeRunLock(run, false)
 	if err != nil {
-		return models.RunOutcome{}, err
+		return deploymodels.RunOutcome{}, err
 	}
 	defer service.releaseRunLock(heldLock)
 
 	// 4. Under the lock, read the deployment again; refuse a changed spec or a missing secret before deciding.
 	deployment, err := service.loadActiveDeployment()
 	if err != nil {
-		return models.RunOutcome{}, err
+		return deploymodels.RunOutcome{}, err
 	}
 	if err := service.refuseChangedSpec(deployment, run); err != nil {
-		return models.RunOutcome{}, err
+		return deploymodels.RunOutcome{}, err
 	}
 	if err := service.refuseMissingSecrets(deployment, run); err != nil {
-		return models.RunOutcome{}, err
+		return deploymodels.RunOutcome{}, err
 	}
 
 	// 5. Decide the approval: only a pending entry changes.
 	if _, err := service.approvalService.DecideApproval(decision); err != nil {
-		return models.RunOutcome{}, err
+		return deploymodels.RunOutcome{}, err
 	}
 
 	// 6. Run the same run id again and record the outcome.
@@ -516,7 +520,7 @@ func DeployEntryID(absoluteForgeDirectory string) string {
 }
 
 // CanaryRunsRequired is how many good runs in a row the canary needs: the intent's canary_runs, at least 1 (D05).
-func CanaryRunsRequired(intent *models.IntentContract) int {
+func CanaryRunsRequired(intent *intakemodels.IntentContract) int {
 	if intent == nil || intent.CanaryRuns < 1 {
 		return 1
 	}
@@ -528,19 +532,19 @@ func CanaryRunsRequired(intent *models.IntentContract) int {
 // fires every minute and Forge filters the fire times itself (minute_tick, D08).
 func PlanSchedule(schedule cron.Schedule, workflowZone, machineZone *time.Location, now time.Time) (mode string, crontabFields string, intervals []adapters.CalendarInterval) {
 	if !zonesKeepTheSameOffset(workflowZone, machineZone, now) {
-		return models.ScheduleModeMinuteTick, minuteTickCrontabFields, nil
+		return deploymodels.ScheduleModeMinuteTick, minuteTickCrontabFields, nil
 	}
 	intervals = calendarIntervalsOf(schedule)
 	if len(intervals) == 0 || len(intervals) > maxCalendarIntervals {
-		return models.ScheduleModeMinuteTick, minuteTickCrontabFields, nil
+		return deploymodels.ScheduleModeMinuteTick, minuteTickCrontabFields, nil
 	}
-	return models.ScheduleModeCalendar, schedule.Canonical, intervals
+	return deploymodels.ScheduleModeCalendar, schedule.Canonical, intervals
 }
 
 // --- Deploy helpers, in the order Deploy calls them ---
 
 // loadIntentAllowedToDeploy loads the intent and refuses an autonomy level the workflow may not have (R04).
-func (service *deployService) loadIntentAllowedToDeploy() (*models.IntentContract, error) {
+func (service *deployService) loadIntentAllowedToDeploy() (*intakemodels.IntentContract, error) {
 	intent, err := service.intentService.GetIntent()
 	if err != nil {
 		return nil, err
@@ -553,7 +557,7 @@ func (service *deployService) loadIntentAllowedToDeploy() (*models.IntentContrac
 
 // deployScheduleOfSpec parses the trigger's schedule (cron, else every) and loads its zone (tz, else the owner's zone).
 // The S10 errors come back unchanged.
-func deployScheduleOfSpec(spec *models.WorkflowSpec, intent *models.IntentContract) (cron.Schedule, *time.Location, error) {
+func deployScheduleOfSpec(spec *designmodels.WorkflowSpec, intent *intakemodels.IntentContract) (cron.Schedule, *time.Location, error) {
 	if err := guardDeployTrigger(spec); err != nil {
 		return cron.Schedule{}, nil, err
 	}
@@ -622,7 +626,7 @@ func (service *deployService) scheduledRunCommand() []string {
 }
 
 // newCanaryDeployment builds the deployment.json of a fresh deploy: status canary, counters at 0.
-func (service *deployService) newCanaryDeployment(intent *models.IntentContract, spec *models.WorkflowSpec, schedule cron.Schedule, workflowZone *time.Location, entry adapters.SchedulerEntry) (*models.Deployment, error) {
+func (service *deployService) newCanaryDeployment(intent *intakemodels.IntentContract, spec *designmodels.WorkflowSpec, schedule cron.Schedule, workflowZone *time.Location, entry adapters.SchedulerEntry) (*deploymodels.Deployment, error) {
 	specHash, err := service.specService.SpecHash(spec)
 	if err != nil {
 		return nil, err
@@ -631,12 +635,12 @@ func (service *deployService) newCanaryDeployment(intent *models.IntentContract,
 	if err != nil {
 		return nil, err
 	}
-	return &models.Deployment{
-		SchemaVersion:      models.CurrentDeploymentSchemaVersion,
-		Target:             models.DeployTargetLocalCron,
+	return &deploymodels.Deployment{
+		SchemaVersion:      deploymodels.CurrentDeploymentSchemaVersion,
+		Target:             deploymodels.DeployTargetLocalCron,
 		Scheduler:          service.deployer.Name(),
 		EntryID:            entry.ID,
-		Status:             models.DeploymentStatusCanary,
+		Status:             deploymodels.DeploymentStatusCanary,
 		SpecHash:           specHash,
 		IntentHash:         intentHash,
 		Autonomy:           string(intent.Autonomy),
@@ -652,10 +656,10 @@ func (service *deployService) newCanaryDeployment(intent *models.IntentContract,
 }
 
 // deployRequiredSecretNames is the spec's secret names plus ANTHROPIC_API_KEY when a node calls a model, sorted and unique.
-func deployRequiredSecretNames(spec *models.WorkflowSpec) []string {
+func deployRequiredSecretNames(spec *designmodels.WorkflowSpec) []string {
 	names := append([]string{}, spec.Secrets...)
 	for _, node := range spec.Nodes {
-		if node.Kind == models.NodeKindLLM || node.Kind == models.NodeKindAgent {
+		if node.Kind == designmodels.NodeKindLLM || node.Kind == designmodels.NodeKindAgent {
 			names = append(names, anthropicAPIKeyName)
 			break
 		}
@@ -706,7 +710,7 @@ func schedulerUnavailableReason(startError *exec.Error) string {
 // blockDeployPhase blocks phase deploy with the install failure as the reason and returns that failure.
 func (service *deployService) blockDeployPhase(installError error) error {
 	service.logger.Error("installing the scheduler entry failed", "error", installError)
-	if err := service.phaseService.BlockPhase(models.PhaseDeploy, installError.Error()); err != nil {
+	if err := service.phaseService.BlockPhase(sharedmodels.PhaseDeploy, installError.Error()); err != nil {
 		service.logger.Error("blocking phase deploy failed", "error", err)
 	}
 	return installError
@@ -722,8 +726,8 @@ func (service *deployService) uninstallAfterSaveFailed(ctx context.Context, entr
 }
 
 // appendDeployAudit writes one deploy event (deployed, undeployed, canary_passed) to the audit log.
-func (service *deployService) appendDeployAudit(kind string, deployment *models.Deployment) error {
-	return service.phaseService.AppendAudit(models.AuditEntry{
+func (service *deployService) appendDeployAudit(kind string, deployment *deploymodels.Deployment) error {
+	return service.phaseService.AppendAudit(sharedmodels.AuditEntry{
 		Kind:    kind,
 		Subject: deployment.EntryID,
 		Detail:  deployment.Scheduler + " " + deployment.InstalledSchedule + " (" + deployment.ScheduleMode + ")",
@@ -734,7 +738,7 @@ func (service *deployService) appendDeployAudit(kind string, deployment *models.
 // --- Run helpers, in the order StartRun and DecideRun call them ---
 
 // loadActiveDeployment returns the deployment; none, or an undeployed one, is ErrDeploymentNotFound.
-func (service *deployService) loadActiveDeployment() (*models.Deployment, error) {
+func (service *deployService) loadActiveDeployment() (*deploymodels.Deployment, error) {
 	deployment, err := service.deploymentRepository.FindDeployment()
 	if errors.Is(err, fs.ErrNotExist) {
 		return nil, deployerrors.NewErrDeploymentNotFound(service.deploymentRepository.StorageLocation())
@@ -742,14 +746,14 @@ func (service *deployService) loadActiveDeployment() (*models.Deployment, error)
 	if err != nil {
 		return nil, shared.LoadingDeployFilesError(service.logger, err)
 	}
-	if deployment.Status == models.DeploymentStatusUndeployed {
+	if deployment.Status == deploymodels.DeploymentStatusUndeployed {
 		return nil, deployerrors.NewErrDeploymentNotFound(service.deploymentRepository.StorageLocation())
 	}
 	return deployment, nil
 }
 
 // dueFireTimes lists the fire times in (later of last_fire_at and now − 5 minutes, now] (R17, D16).
-func (service *deployService) dueFireTimes(deployment *models.Deployment) ([]time.Time, error) {
+func (service *deployService) dueFireTimes(deployment *deploymodels.Deployment) ([]time.Time, error) {
 	schedule, err := cron.Parse(deployment.Schedule)
 	if err != nil {
 		return nil, err
@@ -767,17 +771,17 @@ func (service *deployService) dueFireTimes(deployment *models.Deployment) ([]tim
 }
 
 // newLiveRun makes a new run: a fresh run id, the trigger, and canary while the deployment is in its canary.
-func (service *deployService) newLiveRun(deployment *models.Deployment, scheduled bool) (liveRun, error) {
+func (service *deployService) newLiveRun(deployment *deploymodels.Deployment, scheduled bool) (liveRun, error) {
 	now := service.currentTime()
 	runID, err := NewLiveRunID(now, service.randomSource)
 	if err != nil {
 		return liveRun{}, err
 	}
-	trigger := models.RunTriggerManual
+	trigger := deploymodels.RunTriggerManual
 	if scheduled {
-		trigger = models.RunTriggerSchedule
+		trigger = deploymodels.RunTriggerSchedule
 	}
-	return liveRun{runID: runID, trigger: trigger, canary: deployment.Status == models.DeploymentStatusCanary, startedAt: now}, nil
+	return liveRun{runID: runID, trigger: trigger, canary: deployment.Status == deploymodels.DeploymentStatusCanary, startedAt: now}, nil
 }
 
 // resumedRun rebuilds a waiting run from its first index entry (canary flag and start time).
@@ -788,10 +792,10 @@ func (service *deployService) resumedRun(runID string) (liveRun, error) {
 	}
 	for _, entry := range entries {
 		if entry.RunID == runID {
-			return liveRun{runID: runID, trigger: models.RunTriggerResume, canary: entry.Canary, startedAt: entry.StartedAt}, nil
+			return liveRun{runID: runID, trigger: deploymodels.RunTriggerResume, canary: entry.Canary, startedAt: entry.StartedAt}, nil
 		}
 	}
-	return liveRun{runID: runID, trigger: models.RunTriggerResume, startedAt: service.currentTime()}, nil
+	return liveRun{runID: runID, trigger: deploymodels.RunTriggerResume, startedAt: service.currentTime()}, nil
 }
 
 // takeRunLock takes the one-run lock and returns it. It returns a skip reason (and no lock) when a scheduled tick must
@@ -907,10 +911,10 @@ func (service *deployService) refreshRunLock(heldLock *heldRunLock, runID string
 }
 
 // recordSkippedRun writes a skipped index entry for a scheduled tick that gave way to another run.
-func (service *deployService) recordSkippedRun(deployment *models.Deployment, run liveRun, skipReason string) (models.RunOutcome, error) {
-	result := liveRunResult{status: models.RunStatusSkipped, reason: skipReason}
+func (service *deployService) recordSkippedRun(deployment *deploymodels.Deployment, run liveRun, skipReason string) (deploymodels.RunOutcome, error) {
+	result := liveRunResult{status: deploymodels.RunStatusSkipped, reason: skipReason}
 	if err := service.appendRunEntry(run, result); err != nil {
-		return models.RunOutcome{}, err
+		return deploymodels.RunOutcome{}, err
 	}
 	service.logger.Info("scheduled run skipped", "run_id", run.runID, "reason", skipReason)
 	return liveRunOutcomeOf(deployment, run, result), nil
@@ -918,7 +922,7 @@ func (service *deployService) recordSkippedRun(deployment *models.Deployment, ru
 
 // claimFireTime re-checks under the lock that a fire time is due and saves the latest one as last_fire_at, so a
 // second tick for the same fire finds nothing to do.
-func (service *deployService) claimFireTime(deployment *models.Deployment) (bool, error) {
+func (service *deployService) claimFireTime(deployment *deploymodels.Deployment) (bool, error) {
 	dueFireTimes, err := service.dueFireTimes(deployment)
 	if err != nil || len(dueFireTimes) == 0 {
 		return false, err
@@ -932,8 +936,8 @@ func (service *deployService) claimFireTime(deployment *models.Deployment) (bool
 }
 
 // refuseChangedSpec stops a run when spec.yaml is not the deployed one: the live version is immutable (R20).
-func (service *deployService) refuseChangedSpec(deployment *models.Deployment, run liveRun) error {
-	spec, err := service.specService.GetSpec(models.DefaultSpecPath)
+func (service *deployService) refuseChangedSpec(deployment *deploymodels.Deployment, run liveRun) error {
+	spec, err := service.specService.GetSpec(designmodels.DefaultSpecPath)
 	if err != nil {
 		return err
 	}
@@ -945,7 +949,7 @@ func (service *deployService) refuseChangedSpec(deployment *models.Deployment, r
 		return nil
 	}
 	changedError := deployerrors.NewErrDeployedSpecChanged(deployment.SpecHash, currentHash)
-	if err := service.appendRunEntry(run, liveRunResult{status: models.RunStatusRefused, reason: changedError.Error()}); err != nil {
+	if err := service.appendRunEntry(run, liveRunResult{status: deploymodels.RunStatusRefused, reason: changedError.Error()}); err != nil {
 		return err
 	}
 	return changedError
@@ -953,12 +957,12 @@ func (service *deployService) refuseChangedSpec(deployment *models.Deployment, r
 
 // refuseMissingSecrets stops a run when a required secret is unset or blank; the run ends failed (R39). Only the
 // names are written anywhere.
-func (service *deployService) refuseMissingSecrets(deployment *models.Deployment, run liveRun) error {
+func (service *deployService) refuseMissingSecrets(deployment *deploymodels.Deployment, run liveRun) error {
 	missingNames := missingDeploySecrets(deployment.RequiredSecrets, service.settings.BaseEnvironment)
 	if len(missingNames) == 0 {
 		return nil
 	}
-	result := liveRunResult{status: models.RunStatusFailed, errorCode: LiveRunErrorSecretMissing, reason: strings.Join(missingNames, ", ")}
+	result := liveRunResult{status: deploymodels.RunStatusFailed, errorCode: LiveRunErrorSecretMissing, reason: strings.Join(missingNames, ", ")}
 	if _, err := service.finishRun(deployment, run, result); err != nil {
 		return err
 	}
@@ -967,9 +971,9 @@ func (service *deployService) refuseMissingSecrets(deployment *models.Deployment
 
 // runAndRecord records the run as running, runs node (with auto-approval rounds), writes the final entry and counts
 // the canary run. A failed workflow run is a result, not an error (Q03).
-func (service *deployService) runAndRecord(ctx context.Context, deployment *models.Deployment, run liveRun, heldLock *heldRunLock) (models.RunOutcome, error) {
-	if err := service.appendRunEntry(run, liveRunResult{status: models.RunStatusRunning}); err != nil {
-		return models.RunOutcome{}, err
+func (service *deployService) runAndRecord(ctx context.Context, deployment *deploymodels.Deployment, run liveRun, heldLock *heldRunLock) (deploymodels.RunOutcome, error) {
+	if err := service.appendRunEntry(run, liveRunResult{status: deploymodels.RunStatusRunning}); err != nil {
+		return deploymodels.RunOutcome{}, err
 	}
 	result, stopError := service.runNodeWithAutoApproval(ctx, deployment, run, heldLock)
 	outcome, err := service.finishRun(deployment, run, result)
@@ -981,7 +985,7 @@ func (service *deployService) runAndRecord(ctx context.Context, deployment *mode
 
 // runNodeWithAutoApproval runs node; while the run waits for approval and the autonomy level allows it, it refreshes
 // the run lock, approves the pending entries and runs the same run id again, at most 10 rounds (R26).
-func (service *deployService) runNodeWithAutoApproval(ctx context.Context, deployment *models.Deployment, run liveRun, heldLock *heldRunLock) (liveRunResult, error) {
+func (service *deployService) runNodeWithAutoApproval(ctx context.Context, deployment *deploymodels.Deployment, run liveRun, heldLock *heldRunLock) (liveRunResult, error) {
 	result, err := service.runNodeOnce(ctx, run, run.trigger)
 	autoApproved := 0
 	rounds := 0
@@ -998,9 +1002,9 @@ func (service *deployService) runNodeWithAutoApproval(ctx context.Context, deplo
 		}
 		rounds++
 		autoApproved += decided
-		result, err = service.runNodeOnce(ctx, run, models.RunTriggerResume)
+		result, err = service.runNodeOnce(ctx, run, deploymodels.RunTriggerResume)
 	}
-	if rounds == maxAutoApprovalRounds && result.status == models.RunStatusWaitingApproval {
+	if rounds == maxAutoApprovalRounds && result.status == deploymodels.RunStatusWaitingApproval {
 		service.logger.Warn("the run still waits for approval after the last auto-approval round", "run_id", run.runID, "rounds", rounds)
 	}
 	result.autoApproved = autoApproved
@@ -1041,13 +1045,13 @@ func (service *deployService) runEnvironment() []string {
 // could not start.
 func liveRunNodeStartFailure(ctx context.Context, err error) (liveRunResult, error) {
 	if ctx.Err() != nil {
-		return liveRunResult{status: models.RunStatusFailed, errorCode: liveRunErrorCancelled}, ctx.Err()
+		return liveRunResult{status: deploymodels.RunStatusFailed, errorCode: liveRunErrorCancelled}, ctx.Err()
 	}
 	if errors.Is(err, context.DeadlineExceeded) {
-		return liveRunResult{status: models.RunStatusFailed, errorCode: liveRunErrorTimeout}, nil
+		return liveRunResult{status: deploymodels.RunStatusFailed, errorCode: liveRunErrorTimeout}, nil
 	}
 	dependencyError := deployerrors.NewErrDeployDependencyUnavailable(deployNodeProgramName, deployNodeCannotStartReason, err)
-	return liveRunResult{status: models.RunStatusFailed, errorCode: liveRunErrorNodeUnavailable}, dependencyError
+	return liveRunResult{status: deploymodels.RunStatusFailed, errorCode: liveRunErrorNodeUnavailable}, dependencyError
 }
 
 // liveRunResultOfNode reads the run's status from the last non-blank stdout line (S34 RunSummary) when it is this run's
@@ -1060,11 +1064,11 @@ func liveRunResultOfNode(runID string, nodeResult adapters.NodeRunResult) liveRu
 	}
 	switch exitCode {
 	case 0:
-		return liveRunResult{status: models.RunStatusSucceeded, exitCode: &exitCode}
+		return liveRunResult{status: deploymodels.RunStatusSucceeded, exitCode: &exitCode}
 	case liveRunExitWaitingApproval:
-		return liveRunResult{status: models.RunStatusWaitingApproval, exitCode: &exitCode}
+		return liveRunResult{status: deploymodels.RunStatusWaitingApproval, exitCode: &exitCode}
 	default:
-		return liveRunResult{status: models.RunStatusFailed, exitCode: &exitCode, errorCode: liveRunExitErrorPrefix + strconv.Itoa(exitCode)}
+		return liveRunResult{status: deploymodels.RunStatusFailed, exitCode: &exitCode, errorCode: liveRunExitErrorPrefix + strconv.Itoa(exitCode)}
 	}
 }
 
@@ -1087,7 +1091,7 @@ func lastLiveRunSummary(stdout []byte) (liveRunSummary, bool) {
 
 // isLiveRunSummaryStatus reports whether a summary status is one the runtime may print.
 func isLiveRunSummaryStatus(status string) bool {
-	return status == models.RunStatusSucceeded || status == models.RunStatusFailed || status == models.RunStatusWaitingApproval
+	return status == deploymodels.RunStatusSucceeded || status == deploymodels.RunStatusFailed || status == deploymodels.RunStatusWaitingApproval
 }
 
 // saveRunOutput appends the attempt's header and its stdout and stderr, redacted with S13, to runs/<id>/output.log.
@@ -1116,8 +1120,8 @@ func (service *deployService) autoApprovePending(runID string, autonomy string) 
 	}
 	decided := 0
 	for _, nodeID := range pendingNodeIDs {
-		decision := models.ApprovalDecision{RunID: runID, NodeID: nodeID, Decision: models.ApprovalStatusApproved,
-			DecidedBy: models.ApprovalDeciderAutonomy, Reason: fmt.Sprintf(autoApprovalReasonFormat, autonomy)}
+		decision := deploymodels.ApprovalDecision{RunID: runID, NodeID: nodeID, Decision: deploymodels.ApprovalStatusApproved,
+			DecidedBy: deploymodels.ApprovalDeciderAutonomy, Reason: fmt.Sprintf(autoApprovalReasonFormat, autonomy)}
 		_, err := service.approvalService.DecideApproval(decision)
 		var expiredError *deployerrors.ErrApprovalExpired
 		if errors.As(err, &expiredError) {
@@ -1133,7 +1137,7 @@ func (service *deployService) autoApprovePending(runID string, autonomy string) 
 }
 
 // finishRun writes the run's final index entry, counts the canary run and returns the outcome.
-func (service *deployService) finishRun(deployment *models.Deployment, run liveRun, result liveRunResult) (models.RunOutcome, error) {
+func (service *deployService) finishRun(deployment *deploymodels.Deployment, run liveRun, result liveRunResult) (deploymodels.RunOutcome, error) {
 	if err := service.appendRunEntry(run, result); err != nil {
 		return liveRunOutcomeOf(deployment, run, result), err
 	}
@@ -1146,14 +1150,14 @@ func (service *deployService) finishRun(deployment *models.Deployment, run liveR
 
 // countCanaryRun adds a good canary run or resets the count after a failed one, and passes the canary when enough
 // runs in a row succeeded (R24, R25). A waiting run neither counts nor resets.
-func (service *deployService) countCanaryRun(deployment *models.Deployment, run liveRun, status string) error {
-	if !run.canary || deployment.Status != models.DeploymentStatusCanary {
+func (service *deployService) countCanaryRun(deployment *deploymodels.Deployment, run liveRun, status string) error {
+	if !run.canary || deployment.Status != deploymodels.DeploymentStatusCanary {
 		return nil
 	}
 	switch status {
-	case models.RunStatusSucceeded:
+	case deploymodels.RunStatusSucceeded:
 		deployment.GoodCanaryRuns++
-	case models.RunStatusFailed:
+	case deploymodels.RunStatusFailed:
 		deployment.GoodCanaryRuns = 0
 		service.logger.Warn("a canary run failed; the canary count starts again", "run_id", run.runID)
 	default:
@@ -1175,19 +1179,19 @@ func (service *deployService) countCanaryRun(deployment *models.Deployment, run 
 
 // passCanary approves gate canary_slo as the verifier, completes phase deploy and makes the deployment live. When the
 // phase cannot pass (for example it went stale), the error is logged and the deployment stays canary.
-func (service *deployService) passCanary(deployment *models.Deployment) bool {
+func (service *deployService) passCanary(deployment *deploymodels.Deployment) bool {
 	note := fmt.Sprintf(canaryGateNoteFormat, deployment.GoodCanaryRuns, deployment.CanaryRunsRequired)
-	gate := models.GateRecord{Gate: models.GateCanarySLO, Decision: models.GateDecisionApproved, DecidedBy: models.GateDeciderVerifier, Note: note}
+	gate := sharedmodels.GateRecord{Gate: sharedmodels.GateCanarySLO, Decision: sharedmodels.GateDecisionApproved, DecidedBy: sharedmodels.GateDeciderVerifier, Note: note}
 	if err := service.phaseService.RecordGate(gate); err != nil {
 		service.logger.Error("recording the canary gate failed; the deployment stays canary", "error", err)
 		return false
 	}
-	if err := service.phaseService.CompletePhase(models.PhaseDeploy); err != nil {
+	if err := service.phaseService.CompletePhase(sharedmodels.PhaseDeploy); err != nil {
 		service.logger.Error("completing phase deploy failed; the deployment stays canary", "error", err)
 		return false
 	}
 	liveAt := service.currentTime()
-	deployment.Status = models.DeploymentStatusLive
+	deployment.Status = deploymodels.DeploymentStatusLive
 	deployment.LiveAt = &liveAt
 	return true
 }
@@ -1195,8 +1199,8 @@ func (service *deployService) passCanary(deployment *models.Deployment) bool {
 // appendRunEntry writes one index line for the run. Every status but running is final and gets a finish time.
 func (service *deployService) appendRunEntry(run liveRun, result liveRunResult) error {
 	now := service.currentTime()
-	entry := models.RunIndexEntry{
-		SchemaVersion: models.CurrentRunIndexSchemaVersion,
+	entry := deploymodels.RunIndexEntry{
+		SchemaVersion: deploymodels.CurrentRunIndexSchemaVersion,
 		RunID:         run.runID,
 		Status:        result.status,
 		Trigger:       run.trigger,
@@ -1209,7 +1213,7 @@ func (service *deployService) appendRunEntry(run liveRun, result liveRunResult) 
 		StartedAt:     run.startedAt,
 		RecordedAt:    now,
 	}
-	if result.status != models.RunStatusRunning {
+	if result.status != deploymodels.RunStatusRunning {
 		entry.FinishedAt = &now
 	}
 	if err := service.runRepository.AppendRunIndexEntry(entry); err != nil {
@@ -1219,8 +1223,8 @@ func (service *deployService) appendRunEntry(run liveRun, result liveRunResult) 
 }
 
 // liveRunOutcomeOf is what the command prints about the run.
-func liveRunOutcomeOf(deployment *models.Deployment, run liveRun, result liveRunResult) models.RunOutcome {
-	return models.RunOutcome{
+func liveRunOutcomeOf(deployment *deploymodels.Deployment, run liveRun, result liveRunResult) deploymodels.RunOutcome {
+	return deploymodels.RunOutcome{
 		RunID:              run.runID,
 		Status:             result.status,
 		Trigger:            run.trigger,
@@ -1236,7 +1240,7 @@ func liveRunOutcomeOf(deployment *models.Deployment, run liveRun, result liveRun
 }
 
 // saveDeployment writes deployment.json; a failure is logged and wrapped.
-func (service *deployService) saveDeployment(deployment *models.Deployment) error {
+func (service *deployService) saveDeployment(deployment *deploymodels.Deployment) error {
 	if err := service.deploymentRepository.SaveDeployment(deployment); err != nil {
 		return savingDeployFilesError(service.logger, err)
 	}

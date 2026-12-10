@@ -5,7 +5,7 @@ import (
 	"regexp"
 
 	"harness_cli/internal/apperrors/sharederrors"
-	"harness_cli/internal/models"
+	"harness_cli/internal/models/deploymodels"
 )
 
 // probeNodeIDPattern is the shape of a spec node id (06-contracts §8).
@@ -19,7 +19,7 @@ type ProbeRequest struct {
 
 // Validate checks that the trigger is manual or deploy and that every node id is a node id, listed once (S77 R12).
 func (request ProbeRequest) Validate() error {
-	if request.Trigger != models.LiveProbeTriggerManual && request.Trigger != models.LiveProbeTriggerDeploy {
+	if request.Trigger != deploymodels.LiveProbeTriggerManual && request.Trigger != deploymodels.LiveProbeTriggerDeploy {
 		return sharederrors.NewErrInvalidInput("trigger", "must be manual or deploy")
 	}
 	seenNodeIDs := map[string]bool{}

@@ -11,7 +11,8 @@ import (
 	"harness_cli/internal/apperrors/intakeerrors"
 	"harness_cli/internal/apperrors/sharederrors"
 	"harness_cli/internal/cli/sharedcommands"
-	"harness_cli/internal/models"
+	"harness_cli/internal/models/intakemodels"
+	"harness_cli/internal/models/sharedmodels"
 	"harness_cli/internal/requests"
 	"harness_cli/internal/services/shared"
 )
@@ -36,10 +37,10 @@ next: review .forge/intent.yaml, then run "forge intent sign"
 // intakeCommandFakeService records what the commands pass and returns a scripted intent and error.
 // With askQuestion set, RunIntake asks it once through the given prompter.
 type intakeCommandFakeService struct {
-	intent         *models.IntentContract
+	intent         *intakemodels.IntentContract
 	err            error
-	askQuestion    *models.Question
-	answers        []models.Answer
+	askQuestion    *sharedmodels.Question
+	answers        []sharedmodels.Answer
 	askError       error
 	intakeRequests []requests.IntakeRequest
 	prompters      []shared.Prompter
@@ -47,7 +48,7 @@ type intakeCommandFakeService struct {
 }
 
 // RunIntake records the request and prompter, optionally asks one question, and returns the script.
-func (service *intakeCommandFakeService) RunIntake(ctx context.Context, request requests.IntakeRequest, prompter shared.Prompter) (*models.IntentContract, error) {
+func (service *intakeCommandFakeService) RunIntake(ctx context.Context, request requests.IntakeRequest, prompter shared.Prompter) (*intakemodels.IntentContract, error) {
 	service.intakeRequests = append(service.intakeRequests, request)
 	service.prompters = append(service.prompters, prompter)
 	if service.askQuestion != nil {
@@ -62,20 +63,20 @@ func (service *intakeCommandFakeService) RunIntake(ctx context.Context, request 
 }
 
 // SignIntent records the request and returns the script.
-func (service *intakeCommandFakeService) SignIntent(ctx context.Context, request requests.SignIntentRequest) (*models.IntentContract, error) {
+func (service *intakeCommandFakeService) SignIntent(ctx context.Context, request requests.SignIntentRequest) (*intakemodels.IntentContract, error) {
 	service.signRequests = append(service.signRequests, request)
 	return service.intent, service.err
 }
 
 // intakeCommandTestIntent is the drafted intent of the §4.8 output example.
-func intakeCommandTestIntent() *models.IntentContract {
-	return &models.IntentContract{
-		SchemaVersion:   models.CurrentIntentSchemaVersion,
+func intakeCommandTestIntent() *intakemodels.IntentContract {
+	return &intakemodels.IntentContract{
+		SchemaVersion:   intakemodels.CurrentIntentSchemaVersion,
 		Goal:            intakeCommandTestGoal,
 		RecipeID:        "social/x-posting",
-		Autonomy:        models.AutonomyApproveEach,
-		RegulatedDomain: models.RegulatedDomainFinance,
-		Assumptions: []models.Assumption{
+		Autonomy:        intakemodels.AutonomyApproveEach,
+		RegulatedDomain: sharedmodels.RegulatedDomainFinance,
+		Assumptions: []intakemodels.Assumption{
 			{Slot: "autonomy", Value: "L1"},
 			{Slot: "irreversible_actions", Value: "publish posts"},
 			{Slot: "accounts", Value: "my X account"},
@@ -84,9 +85,9 @@ func intakeCommandTestIntent() *models.IntentContract {
 			{Slot: "inputs", Value: "none", Assumed: true},
 			{Slot: "failure_notify", Value: "forge status", Assumed: true},
 		},
-		SuccessCriteria: []models.SuccessCriterion{
-			{ID: "SC1", Text: "At most 3 posts are published per day", Check: models.CriterionCheckDeterministic},
-			{ID: "SC2", Text: "Each post matches the brand tone rubric", Check: models.CriterionCheckJudge, Rubric: "rubrics/tone.md"},
+		SuccessCriteria: []intakemodels.SuccessCriterion{
+			{ID: "SC1", Text: "At most 3 posts are published per day", Check: intakemodels.CriterionCheckDeterministic},
+			{ID: "SC2", Text: "Each post matches the brand tone rubric", Check: intakemodels.CriterionCheckJudge, Rubric: "rubrics/tone.md"},
 		},
 	}
 }
@@ -127,7 +128,7 @@ func TestIntakeCommandPrintsDraftSummary(t *testing.T) {
 	})
 
 	t.Run("no recipe, no regulated domain, empty lists", func(t *testing.T) {
-		fakeService := &intakeCommandFakeService{intent: &models.IntentContract{Goal: "post to X", Autonomy: models.AutonomyDraftOnly}}
+		fakeService := &intakeCommandFakeService{intent: &intakemodels.IntentContract{Goal: "post to X", Autonomy: intakemodels.AutonomyDraftOnly}}
 
 		result := runCommandForTest(t, NewIntakeCommand(fakeService), "", "post to X")
 
@@ -187,9 +188,9 @@ func TestIntakeCommandRejectsBadArgsAndAnswerFiles(t *testing.T) {
 func TestIntakeCommandUsesTerminalPrompterWithoutAnswersFlag(t *testing.T) {
 	fakeService := &intakeCommandFakeService{
 		intent: intakeCommandTestIntent(),
-		askQuestion: &models.Question{
-			ID: "autonomy", Slot: "autonomy", Text: "How much may the workflow do without asking you?", Kind: models.QuestionKindSingleChoice,
-			Options: []models.QuestionOption{{Value: "L0"}, {Value: "L1"}, {Value: "L2"}, {Value: "L3"}}, Default: "L1",
+		askQuestion: &sharedmodels.Question{
+			ID: "autonomy", Slot: "autonomy", Text: "How much may the workflow do without asking you?", Kind: sharedmodels.QuestionKindSingleChoice,
+			Options: []sharedmodels.QuestionOption{{Value: "L0"}, {Value: "L1"}, {Value: "L2"}, {Value: "L3"}}, Default: "L1",
 		},
 	}
 

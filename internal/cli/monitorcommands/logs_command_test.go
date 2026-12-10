@@ -9,17 +9,17 @@ import (
 
 	"harness_cli/internal/apperrors/deployerrors"
 	"harness_cli/internal/apperrors/sharederrors"
-	"harness_cli/internal/models"
+	"harness_cli/internal/models/deploymodels"
 )
 
 // deployCommandRunLog is a log with one index row, run.json, one span and a short output.
-func deployCommandRunLog() *models.RunLog {
-	return &models.RunLog{
+func deployCommandRunLog() *deploymodels.RunLog {
+	return &deploymodels.RunLog{
 		RunID: deployCommandRunID,
-		Entries: []models.RunIndexEntry{{RunID: deployCommandRunID, Status: models.RunStatusSucceeded, Trigger: models.RunTriggerSchedule, Canary: true,
+		Entries: []deploymodels.RunIndexEntry{{RunID: deployCommandRunID, Status: deploymodels.RunStatusSucceeded, Trigger: deploymodels.RunTriggerSchedule, Canary: true,
 			StartedAt: time.Date(2026, 11, 30, 12, 0, 2, 0, time.UTC)}},
-		Record: &models.RuntimeRunRecord{RunID: deployCommandRunID, Version: "1.0.0", SpecHash: "9f2c0e1a", Mode: "live", Status: "succeeded"},
-		Spans:  []models.TraceSpan{{NodeID: "draft", Status: "ok", LatencyMS: 1840, CostUSD: 0.0123, Output: json.RawMessage(`{"text":"hi"}`)}},
+		Record: &deploymodels.RuntimeRunRecord{RunID: deployCommandRunID, Version: "1.0.0", SpecHash: "9f2c0e1a", Mode: "live", Status: "succeeded"},
+		Spans:  []deploymodels.TraceSpan{{NodeID: "draft", Status: "ok", LatencyMS: 1840, CostUSD: 0.0123, Output: json.RawMessage(`{"text":"hi"}`)}},
 		Output: "=== schedule attempt at 2026-11-30T12:00:02Z (exit 0) ===\nposted\n",
 	}
 }

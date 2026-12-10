@@ -11,7 +11,8 @@ import (
 
 	"harness_cli/internal/apperrors/designerrors"
 	"harness_cli/internal/apperrors/sharederrors"
-	"harness_cli/internal/models"
+	"harness_cli/internal/models/designmodels"
+	"harness_cli/internal/models/sharedmodels"
 	"harness_cli/internal/storage"
 	"harness_cli/internal/testutil"
 )
@@ -21,45 +22,45 @@ const traceabilityRepositoryUnicodeText = "drafts keep a “professional” tone
 
 // traceabilityRepositoryTestMatrix returns the §4.2 matrix, with unicode text on SC2 (E26), a very long text on
 // SC3 (E24) and a fourth criterion whose Covers is nil.
-func traceabilityRepositoryTestMatrix() *models.TraceabilityMatrix {
-	return &models.TraceabilityMatrix{
-		SchemaVersion: models.CurrentTraceabilitySchemaVersion,
-		Criteria: []models.TracedCriterion{
+func traceabilityRepositoryTestMatrix() *designmodels.TraceabilityMatrix {
+	return &designmodels.TraceabilityMatrix{
+		SchemaVersion: designmodels.CurrentTraceabilitySchemaVersion,
+		Criteria: []designmodels.TracedCriterion{
 			{
 				ID:   "SC1",
 				Text: "no post is published twice",
-				Covers: []models.CoverRef{
-					{Kind: models.CoverKindNode, ID: "publish", Status: models.CheckStatusPass},
-					{Kind: models.CoverKindTest, ID: "L1:publish", Status: models.CheckStatusPass},
-					{Kind: models.CoverKindTest, ID: "L3:simulation", Status: models.CheckStatusPass},
-					{Kind: models.CoverKindJudge, ID: "L4:holistic_judge", Status: models.CheckStatusPass},
+				Covers: []designmodels.CoverRef{
+					{Kind: designmodels.CoverKindNode, ID: "publish", Status: sharedmodels.CheckStatusPass},
+					{Kind: designmodels.CoverKindTest, ID: "L1:publish", Status: sharedmodels.CheckStatusPass},
+					{Kind: designmodels.CoverKindTest, ID: "L3:simulation", Status: sharedmodels.CheckStatusPass},
+					{Kind: designmodels.CoverKindJudge, ID: "L4:holistic_judge", Status: sharedmodels.CheckStatusPass},
 				},
-				Status: models.CheckStatusPass,
+				Status: sharedmodels.CheckStatusPass,
 			},
 			{
 				ID:   "SC2",
 				Text: traceabilityRepositoryUnicodeText,
-				Covers: []models.CoverRef{
-					{Kind: models.CoverKindNode, ID: "draft", Status: models.CheckStatusPass},
-					{Kind: models.CoverKindTest, ID: "L1:draft", Status: models.CheckStatusPass},
-					{Kind: models.CoverKindJudge, ID: "L4:holistic_judge", Status: models.CheckStatusWarn},
+				Covers: []designmodels.CoverRef{
+					{Kind: designmodels.CoverKindNode, ID: "draft", Status: sharedmodels.CheckStatusPass},
+					{Kind: designmodels.CoverKindTest, ID: "L1:draft", Status: sharedmodels.CheckStatusPass},
+					{Kind: designmodels.CoverKindJudge, ID: "L4:holistic_judge", Status: sharedmodels.CheckStatusWarn},
 				},
-				Status: models.CheckStatusWarn,
+				Status: sharedmodels.CheckStatusWarn,
 			},
 			{
 				ID:   "SC3",
 				Text: "posts go out by 09:05 local time " + strings.Repeat("and stay on time ", 600),
-				Covers: []models.CoverRef{
-					{Kind: models.CoverKindTest, ID: "L3:simulation", Status: models.CheckStatusPass},
-					{Kind: models.CoverKindJudge, ID: "L4:holistic_judge", Status: models.CheckStatusPass},
+				Covers: []designmodels.CoverRef{
+					{Kind: designmodels.CoverKindTest, ID: "L3:simulation", Status: sharedmodels.CheckStatusPass},
+					{Kind: designmodels.CoverKindJudge, ID: "L4:holistic_judge", Status: sharedmodels.CheckStatusPass},
 				},
-				Status: models.CheckStatusUnknown,
+				Status: sharedmodels.CheckStatusUnknown,
 			},
 			{
 				ID:     "SC4",
 				Text:   "a criterion nobody covers yet",
 				Covers: nil,
-				Status: models.CheckStatusUnknown,
+				Status: sharedmodels.CheckStatusUnknown,
 			},
 		},
 	}
@@ -86,7 +87,7 @@ func TestSaveMatrixThenFindMatrixReturnsTheSameMatrix(t *testing.T) {
 		t.Errorf("expected the caller's matrix unchanged, got %+v", matrix)
 	}
 	expectedMatrix := traceabilityRepositoryTestMatrix()
-	expectedMatrix.Criteria[3].Covers = []models.CoverRef{}
+	expectedMatrix.Criteria[3].Covers = []designmodels.CoverRef{}
 	if !reflect.DeepEqual(foundMatrix, expectedMatrix) {
 		t.Errorf("expected the saved matrix back, got %+v", foundMatrix)
 	}

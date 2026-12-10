@@ -11,7 +11,9 @@ import (
 	"harness_cli/internal/apperrors/deployerrors"
 	"harness_cli/internal/apperrors/designerrors"
 	"harness_cli/internal/apperrors/sharederrors"
-	"harness_cli/internal/models"
+	"harness_cli/internal/models/deploymodels"
+	"harness_cli/internal/models/designmodels"
+	"harness_cli/internal/models/verifymodels"
 	"harness_cli/internal/testutil"
 )
 
@@ -26,18 +28,18 @@ func TestRecordFirstVersionStoresV100WithMetaLast(t *testing.T) {
 	specBytes := harness.readForgeFile(t, "spec.yaml")
 	reportBytes := harness.readForgeFile(t, versionTestReportPath)
 
-	meta, err := harness.service.RecordVersion(versionTestRecordRequest(models.WorkflowVersionBumpInitial, models.VersionTriggerInitial))
+	meta, err := harness.service.RecordVersion(versionTestRecordRequest(deploymodels.WorkflowVersionBumpInitial, deploymodels.VersionTriggerInitial))
 
 	if err != nil {
 		t.Fatalf("expected no error, got %v", err)
 	}
-	if meta.SchemaVersion != 1 || meta.Version != "v1.0.0" || meta.ParentVersion != "" || meta.Bump != models.WorkflowVersionBumpInitial {
+	if meta.SchemaVersion != 1 || meta.Version != "v1.0.0" || meta.ParentVersion != "" || meta.Bump != deploymodels.WorkflowVersionBumpInitial {
 		t.Errorf("unexpected meta header %+v", meta)
 	}
-	if meta.Trigger != (models.VersionTrigger{Kind: models.VersionTriggerInitial, Detail: "voice score drifting"}) {
+	if meta.Trigger != (deploymodels.VersionTrigger{Kind: deploymodels.VersionTriggerInitial, Detail: "voice score drifting"}) {
 		t.Errorf("expected the trigger stored as given, got %+v", meta.Trigger)
 	}
-	if meta.SpecHash != harness.specHash || meta.Verdict != models.VerdictPass || !meta.CreatedAt.Equal(testutil.FixedTime) {
+	if meta.SpecHash != harness.specHash || meta.Verdict != verifymodels.VerdictPass || !meta.CreatedAt.Equal(testutil.FixedTime) {
 		t.Errorf("expected spec hash %s, verdict pass and the fixed time, got %+v", harness.specHash, meta)
 	}
 	if meta.LockHash != versionTestSHA256(versionTestLockContent) {
@@ -73,7 +75,7 @@ func TestRecordFirstVersionStoresV100WithMetaLast(t *testing.T) {
 	if len(writtenPaths) < 2 || writtenPaths[len(writtenPaths)-2] != "versions/index.json" {
 		t.Errorf("expected index.json written just before meta.json, got %v", writtenPaths)
 	}
-	var storedMeta models.WorkflowVersionMeta
+	var storedMeta deploymodels.WorkflowVersionMeta
 	if err := json.Unmarshal(harness.readForgeFile(t, "versions/v1.0.0/meta.json"), &storedMeta); err != nil || !reflect.DeepEqual(&storedMeta, meta) {
 		t.Errorf("expected meta.json to hold the returned meta, got %+v (%v)", storedMeta, err)
 	}
@@ -92,20 +94,20 @@ func TestRecordVersionRejectsBumpAndTriggerThatDoNotFitTheStore(t *testing.T) {
 		triggerKind      string
 		wantField        string
 	}{
-		{name: "E01 empty store with minor", bump: models.WorkflowVersionBumpMinor, triggerKind: models.VersionTriggerInitial, wantField: "bump"},
-		{name: "empty store with empty bump", bump: "", triggerKind: models.VersionTriggerInitial, wantField: "bump"},
-		{name: "empty store with user trigger", bump: models.WorkflowVersionBumpInitial, triggerKind: models.VersionTriggerUserRequest, wantField: "trigger"},
-		{name: "E02 initial bump on a non-empty store", seedFirstVersion: true, bump: models.WorkflowVersionBumpInitial, triggerKind: models.VersionTriggerUserRequest, wantField: "bump"},
-		{name: "initial trigger on a non-empty store", seedFirstVersion: true, bump: models.WorkflowVersionBumpMinor, triggerKind: models.VersionTriggerInitial, wantField: "trigger"},
-		{name: "unknown bump", seedFirstVersion: true, bump: "huge", triggerKind: models.VersionTriggerUserRequest, wantField: "bump"},
-		{name: "none bump", seedFirstVersion: true, bump: "none", triggerKind: models.VersionTriggerUserRequest, wantField: "bump"},
-		{name: "unknown trigger", seedFirstVersion: true, bump: models.WorkflowVersionBumpPatch, triggerKind: "cron", wantField: "trigger"},
+		{name: "E01 empty store with minor", bump: deploymodels.WorkflowVersionBumpMinor, triggerKind: deploymodels.VersionTriggerInitial, wantField: "bump"},
+		{name: "empty store with empty bump", bump: "", triggerKind: deploymodels.VersionTriggerInitial, wantField: "bump"},
+		{name: "empty store with user trigger", bump: deploymodels.WorkflowVersionBumpInitial, triggerKind: deploymodels.VersionTriggerUserRequest, wantField: "trigger"},
+		{name: "E02 initial bump on a non-empty store", seedFirstVersion: true, bump: deploymodels.WorkflowVersionBumpInitial, triggerKind: deploymodels.VersionTriggerUserRequest, wantField: "bump"},
+		{name: "initial trigger on a non-empty store", seedFirstVersion: true, bump: deploymodels.WorkflowVersionBumpMinor, triggerKind: deploymodels.VersionTriggerInitial, wantField: "trigger"},
+		{name: "unknown bump", seedFirstVersion: true, bump: "huge", triggerKind: deploymodels.VersionTriggerUserRequest, wantField: "bump"},
+		{name: "none bump", seedFirstVersion: true, bump: "none", triggerKind: deploymodels.VersionTriggerUserRequest, wantField: "bump"},
+		{name: "unknown trigger", seedFirstVersion: true, bump: deploymodels.WorkflowVersionBumpPatch, triggerKind: "cron", wantField: "trigger"},
 	}
 	for _, testCase := range testCases {
 		t.Run(testCase.name, func(t *testing.T) {
 			harness := newVersionTestHarness(t)
 			if testCase.seedFirstVersion {
-				harness.recordVersion(t, models.WorkflowVersionBumpInitial, models.VersionTriggerInitial)
+				harness.recordVersion(t, deploymodels.WorkflowVersionBumpInitial, deploymodels.VersionTriggerInitial)
 				harness.resetRecording()
 			}
 
@@ -132,7 +134,7 @@ func TestRecordVersionNumbersFromHighestIndexedVersion(t *testing.T) {
 			harness.appendIndexEntry(t, version)
 		}
 
-		meta, err := harness.service.RecordVersion(versionTestRecordRequest(models.WorkflowVersionBumpMinor, models.VersionTriggerUserRequest))
+		meta, err := harness.service.RecordVersion(versionTestRecordRequest(deploymodels.WorkflowVersionBumpMinor, deploymodels.VersionTriggerUserRequest))
 
 		if err != nil {
 			t.Fatalf("expected no error, got %v", err)
@@ -151,7 +153,7 @@ func TestRecordVersionNumbersFromHighestIndexedVersion(t *testing.T) {
 		harness.appendIndexEntry(t, "v1.10.0")
 		harness.appendIndexEntry(t, "v1.9.4")
 
-		meta, err := harness.service.RecordVersion(versionTestRecordRequest(models.WorkflowVersionBumpPatch, models.VersionTriggerResearchExpiry))
+		meta, err := harness.service.RecordVersion(versionTestRecordRequest(deploymodels.WorkflowVersionBumpPatch, deploymodels.VersionTriggerResearchExpiry))
 
 		if err != nil || meta.Version != "v1.10.1" {
 			t.Fatalf("expected v1.10.1, got %+v (%v)", meta, err)
@@ -191,7 +193,7 @@ func TestRecordVersionRejectsBadPathsAndTriggerText(t *testing.T) {
 	for _, testCase := range testCases {
 		t.Run(testCase.name, func(t *testing.T) {
 			harness := newVersionTestHarness(t)
-			request := versionTestRecordRequest(models.WorkflowVersionBumpInitial, models.VersionTriggerInitial)
+			request := versionTestRecordRequest(deploymodels.WorkflowVersionBumpInitial, deploymodels.VersionTriggerInitial)
 			request.SpecPath = testCase.specPath
 			if testCase.wantField == "report_path" {
 				request.ReportPath = testCase.reportPath
@@ -223,7 +225,7 @@ func TestRecordVersionReportsMissingOrUnreadableSources(t *testing.T) {
 		harness := newVersionTestHarness(t)
 		harness.deleteForgeFile(t, "spec.yaml")
 
-		_, err := harness.service.RecordVersion(versionTestRecordRequest(models.WorkflowVersionBumpInitial, models.VersionTriggerInitial))
+		_, err := harness.service.RecordVersion(versionTestRecordRequest(deploymodels.WorkflowVersionBumpInitial, deploymodels.VersionTriggerInitial))
 
 		var notFoundError *deployerrors.ErrVersionSourceNotFound
 		if !errors.As(err, &notFoundError) || notFoundError.Path != "spec.yaml" {
@@ -239,7 +241,7 @@ func TestRecordVersionReportsMissingOrUnreadableSources(t *testing.T) {
 		harness := newVersionTestHarness(t)
 		harness.deleteForgeFile(t, versionTestReportPath)
 
-		_, err := harness.service.RecordVersion(versionTestRecordRequest(models.WorkflowVersionBumpInitial, models.VersionTriggerInitial))
+		_, err := harness.service.RecordVersion(versionTestRecordRequest(deploymodels.WorkflowVersionBumpInitial, deploymodels.VersionTriggerInitial))
 
 		var notFoundError *deployerrors.ErrVersionSourceNotFound
 		if !errors.As(err, &notFoundError) || notFoundError.Path != versionTestReportPath {
@@ -277,7 +279,7 @@ func TestRecordVersionReportsMissingOrUnreadableSources(t *testing.T) {
 			harness := newVersionTestHarness(t)
 			testCase.arrange(t, harness)
 
-			_, err := harness.service.RecordVersion(versionTestRecordRequest(models.WorkflowVersionBumpInitial, models.VersionTriggerInitial))
+			_, err := harness.service.RecordVersion(versionTestRecordRequest(deploymodels.WorkflowVersionBumpInitial, deploymodels.VersionTriggerInitial))
 
 			var loadingError *deployerrors.ErrLoadingVersionSource
 			if !errors.As(err, &loadingError) {
@@ -297,12 +299,12 @@ func TestRecordVersionReportsMissingOrUnreadableSources(t *testing.T) {
 // T16 (R09, D07, D08; E07, E08; finder E17): a stored report that did not pass or cannot be read is refused after
 // the copies; index and meta are not written, and a retry reuses the number.
 func TestRecordVersionRefusesReportThatDidNotPass(t *testing.T) {
-	for _, verdict := range []string{models.VerdictFail, models.VerdictBlocked, models.VerdictError} {
+	for _, verdict := range []string{verifymodels.VerdictFail, verifymodels.VerdictBlocked, verifymodels.VerdictError} {
 		t.Run("verdict "+verdict, func(t *testing.T) {
 			harness := newVersionTestHarness(t)
 			harness.writeForgeFile(t, versionTestReportPath, versionTestReportBytes(t, harness.specHash, verdict, "0.92"))
 
-			_, err := harness.service.RecordVersion(versionTestRecordRequest(models.WorkflowVersionBumpInitial, models.VersionTriggerInitial))
+			_, err := harness.service.RecordVersion(versionTestRecordRequest(deploymodels.WorkflowVersionBumpInitial, deploymodels.VersionTriggerInitial))
 
 			var notVerifiedError *deployerrors.ErrVersionNotVerified
 			if !errors.As(err, &notVerifiedError) || notVerifiedError.Verdict != verdict {
@@ -331,7 +333,7 @@ func TestRecordVersionRefusesReportThatDidNotPass(t *testing.T) {
 			harness := newVersionTestHarness(t)
 			harness.writeForgeFile(t, versionTestReportPath, testCase.data)
 
-			_, err := harness.service.RecordVersion(versionTestRecordRequest(models.WorkflowVersionBumpInitial, models.VersionTriggerInitial))
+			_, err := harness.service.RecordVersion(versionTestRecordRequest(deploymodels.WorkflowVersionBumpInitial, deploymodels.VersionTriggerInitial))
 
 			var invalidSourceError *deployerrors.ErrVersionSourceInvalid
 			if !errors.As(err, &invalidSourceError) {
@@ -355,10 +357,10 @@ func TestRecordVersionRefusesReportThatDidNotPass(t *testing.T) {
 	t.Run("a retry reuses the number", func(t *testing.T) {
 		harness := newVersionTestHarness(t)
 		harness.writeForgeFile(t, versionTestReportPath, []byte("not json {"))
-		_, _ = harness.service.RecordVersion(versionTestRecordRequest(models.WorkflowVersionBumpInitial, models.VersionTriggerInitial))
-		harness.writeForgeFile(t, versionTestReportPath, versionTestReportBytes(t, harness.specHash, models.VerdictPass, "0.92"))
+		_, _ = harness.service.RecordVersion(versionTestRecordRequest(deploymodels.WorkflowVersionBumpInitial, deploymodels.VersionTriggerInitial))
+		harness.writeForgeFile(t, versionTestReportPath, versionTestReportBytes(t, harness.specHash, verifymodels.VerdictPass, "0.92"))
 
-		meta, err := harness.service.RecordVersion(versionTestRecordRequest(models.WorkflowVersionBumpInitial, models.VersionTriggerInitial))
+		meta, err := harness.service.RecordVersion(versionTestRecordRequest(deploymodels.WorkflowVersionBumpInitial, deploymodels.VersionTriggerInitial))
 
 		if err != nil || meta.Version != "v1.0.0" {
 			t.Fatalf("expected the retry to record v1.0.0, got %+v (%v)", meta, err)
@@ -372,9 +374,9 @@ func TestRecordVersionRefusesReportForAnotherSpec(t *testing.T) {
 	t.Run("E09 report of an older spec", func(t *testing.T) {
 		harness := newVersionTestHarness(t)
 		otherHash := versionTestSpecHash(t, "x_posting_v2_linkedin.yaml")
-		harness.writeForgeFile(t, versionTestReportPath, versionTestReportBytes(t, otherHash, models.VerdictPass, "0.92"))
+		harness.writeForgeFile(t, versionTestReportPath, versionTestReportBytes(t, otherHash, verifymodels.VerdictPass, "0.92"))
 
-		_, err := harness.service.RecordVersion(versionTestRecordRequest(models.WorkflowVersionBumpInitial, models.VersionTriggerInitial))
+		_, err := harness.service.RecordVersion(versionTestRecordRequest(deploymodels.WorkflowVersionBumpInitial, deploymodels.VersionTriggerInitial))
 
 		var mismatchError *deployerrors.ErrVersionReportMismatch
 		if !errors.As(err, &mismatchError) {
@@ -405,9 +407,9 @@ func TestRecordVersionRefusesReportForAnotherSpec(t *testing.T) {
 	for _, testCase := range oddHashes {
 		t.Run(testCase.name, func(t *testing.T) {
 			harness := newVersionTestHarness(t)
-			harness.writeForgeFile(t, versionTestReportPath, versionTestReportBytes(t, testCase.reportHash(harness.specHash), models.VerdictPass, "0.92"))
+			harness.writeForgeFile(t, versionTestReportPath, versionTestReportBytes(t, testCase.reportHash(harness.specHash), verifymodels.VerdictPass, "0.92"))
 
-			_, err := harness.service.RecordVersion(versionTestRecordRequest(models.WorkflowVersionBumpInitial, models.VersionTriggerInitial))
+			_, err := harness.service.RecordVersion(versionTestRecordRequest(deploymodels.WorkflowVersionBumpInitial, deploymodels.VersionTriggerInitial))
 
 			var mismatchError *deployerrors.ErrVersionReportMismatch
 			if !errors.As(err, &mismatchError) {
@@ -426,9 +428,9 @@ func TestRecordVersionSavesDiffFromLiveParent(t *testing.T) {
 	t.Run("live parent", func(t *testing.T) {
 		harness := newVersionTestHarness(t)
 		harness.seedPromotedVersions(t, 1)
-		harness.useSpec(t, "x_posting_v2_linkedin.yaml", models.VerdictPass, "0.92")
+		harness.useSpec(t, "x_posting_v2_linkedin.yaml", verifymodels.VerdictPass, "0.92")
 
-		meta, err := harness.service.RecordVersion(versionTestRecordRequest(models.WorkflowVersionBumpMinor, models.VersionTriggerUserRequest))
+		meta, err := harness.service.RecordVersion(versionTestRecordRequest(deploymodels.WorkflowVersionBumpMinor, deploymodels.VersionTriggerUserRequest))
 
 		if err != nil {
 			t.Fatalf("expected no error, got %v", err)
@@ -456,10 +458,10 @@ func TestRecordVersionSavesDiffFromLiveParent(t *testing.T) {
 
 	t.Run("E31 empty diff is still written", func(t *testing.T) {
 		harness := newVersionTestHarness(t)
-		harness.differ.diff = models.SpecDiff{}
+		harness.differ.diff = designmodels.SpecDiff{}
 		harness.seedPromotedVersions(t, 1)
 
-		meta, err := harness.service.RecordVersion(versionTestRecordRequest(models.WorkflowVersionBumpPatch, models.VersionTriggerUserRequest))
+		meta, err := harness.service.RecordVersion(versionTestRecordRequest(deploymodels.WorkflowVersionBumpPatch, deploymodels.VersionTriggerUserRequest))
 
 		if err != nil || !harness.forgeFileExists("versions/v1.0.1/diff.json") {
 			t.Fatalf("expected diff.json for v1.0.1, got %v", err)
@@ -471,9 +473,9 @@ func TestRecordVersionSavesDiffFromLiveParent(t *testing.T) {
 
 	t.Run("nothing live", func(t *testing.T) {
 		harness := newVersionTestHarness(t)
-		harness.recordVersion(t, models.WorkflowVersionBumpInitial, models.VersionTriggerInitial)
+		harness.recordVersion(t, deploymodels.WorkflowVersionBumpInitial, deploymodels.VersionTriggerInitial)
 
-		meta, err := harness.service.RecordVersion(versionTestRecordRequest(models.WorkflowVersionBumpMinor, models.VersionTriggerUserRequest))
+		meta, err := harness.service.RecordVersion(versionTestRecordRequest(deploymodels.WorkflowVersionBumpMinor, deploymodels.VersionTriggerUserRequest))
 
 		if err != nil {
 			t.Fatalf("expected no error, got %v", err)
@@ -487,9 +489,9 @@ func TestRecordVersionSavesDiffFromLiveParent(t *testing.T) {
 // T19 (R13, D01; finder E66): when meta.json of the allocated number already exists, nothing is written.
 func TestRecordVersionNeverRewritesACompleteVersion(t *testing.T) {
 	harness := newVersionTestHarness(t)
-	harness.recordVersion(t, models.WorkflowVersionBumpInitial, models.VersionTriggerInitial)
+	harness.recordVersion(t, deploymodels.WorkflowVersionBumpInitial, deploymodels.VersionTriggerInitial)
 	harness.writeForgeFile(t, "versions/index.json", []byte(`{"schema_version": 1, "versions": []}`))
-	harness.useSpec(t, "x_posting_v2_linkedin.yaml", models.VerdictPass, "0.92")
+	harness.useSpec(t, "x_posting_v2_linkedin.yaml", verifymodels.VerdictPass, "0.92")
 	watchedPaths := []string{"versions/index.json", "versions/v1.0.0/spec.yaml", "versions/v1.0.0/report.json", "versions/v1.0.0/forge.lock", "versions/v1.0.0/prompts/draft.md", "versions/v1.0.0/meta.json"}
 	bytesBefore := map[string][]byte{}
 	for _, watchedPath := range watchedPaths {
@@ -497,7 +499,7 @@ func TestRecordVersionNeverRewritesACompleteVersion(t *testing.T) {
 	}
 	harness.resetRecording()
 
-	_, err := harness.service.RecordVersion(versionTestRecordRequest(models.WorkflowVersionBumpInitial, models.VersionTriggerInitial))
+	_, err := harness.service.RecordVersion(versionTestRecordRequest(deploymodels.WorkflowVersionBumpInitial, deploymodels.VersionTriggerInitial))
 
 	var alreadyExistsError *deployerrors.ErrVersionAlreadyExists
 	if !errors.As(err, &alreadyExistsError) || alreadyExistsError.Version != "v1.0.0" {
@@ -523,7 +525,7 @@ func TestRecordVersionWriteFailureLeavesIncompleteVersion(t *testing.T) {
 		harness := newVersionTestHarness(t)
 		harness.forgeStore.failingWritePath = "versions/v1.0.0/meta.json"
 
-		_, err := harness.service.RecordVersion(versionTestRecordRequest(models.WorkflowVersionBumpInitial, models.VersionTriggerInitial))
+		_, err := harness.service.RecordVersion(versionTestRecordRequest(deploymodels.WorkflowVersionBumpInitial, deploymodels.VersionTriggerInitial))
 
 		var savingError *deployerrors.ErrSavingVersion
 		if !errors.As(err, &savingError) || !errors.Is(err, testutil.ErrDiskFull) {
@@ -539,7 +541,7 @@ func TestRecordVersionWriteFailureLeavesIncompleteVersion(t *testing.T) {
 			t.Errorf("expected v1.0.0 in the index, got %v", harness.indexedVersions(t))
 		}
 		history, err := harness.service.History()
-		if err != nil || len(history.Entries) != 1 || history.Entries[0].Status != models.VersionStatusIncomplete {
+		if err != nil || len(history.Entries) != 1 || history.Entries[0].Status != deploymodels.VersionStatusIncomplete {
 			t.Errorf("expected History to show v1.0.0 incomplete, got %+v (%v)", history, err)
 		}
 		_, err = harness.service.Promote(PromoteRequest{Version: "v1.0.0", Evidence: promotionGoodEvidence()})
@@ -559,11 +561,11 @@ func TestRecordVersionWriteFailureLeavesIncompleteVersion(t *testing.T) {
 	for _, testCase := range failingPaths {
 		t.Run(testCase.name, func(t *testing.T) {
 			harness := newVersionTestHarness(t)
-			request := versionTestRecordRequest(models.WorkflowVersionBumpInitial, models.VersionTriggerInitial)
+			request := versionTestRecordRequest(deploymodels.WorkflowVersionBumpInitial, deploymodels.VersionTriggerInitial)
 			newVersion := "v1.0.0"
 			if testCase.seedLiveVersion {
 				harness.seedPromotedVersions(t, 1)
-				request = versionTestRecordRequest(models.WorkflowVersionBumpMinor, models.VersionTriggerUserRequest)
+				request = versionTestRecordRequest(deploymodels.WorkflowVersionBumpMinor, deploymodels.VersionTriggerUserRequest)
 				newVersion = "v1.1.0"
 			}
 			harness.forgeStore.failingWritePath = testCase.failingWritePath
@@ -652,7 +654,7 @@ func TestVersionServiceRejectsDamagedStoreFiles(t *testing.T) {
 func versionTestCallMethod(harness *versionTestHarness, method string) error {
 	switch method {
 	case "record":
-		_, err := harness.service.RecordVersion(versionTestRecordRequest(models.WorkflowVersionBumpMinor, models.VersionTriggerUserRequest))
+		_, err := harness.service.RecordVersion(versionTestRecordRequest(deploymodels.WorkflowVersionBumpMinor, deploymodels.VersionTriggerUserRequest))
 		return err
 	case "promote":
 		_, err := harness.service.Promote(PromoteRequest{Version: "v1.0.0", Evidence: promotionGoodEvidence()})
@@ -661,7 +663,7 @@ func versionTestCallMethod(harness *versionTestHarness, method string) error {
 		_, err := harness.service.History()
 		return err
 	default:
-		_, err := harness.service.Rollback(RollbackRequest{ToVersion: "v1.0.0", Cause: models.RollbackCauseUser})
+		_, err := harness.service.Rollback(RollbackRequest{ToVersion: "v1.0.0", Cause: deploymodels.RollbackCauseUser})
 		return err
 	}
 }
@@ -681,7 +683,7 @@ func TestRecordVersionAcceptsTriggerDetailAtTheLimit(t *testing.T) {
 	for _, testCase := range details {
 		t.Run(testCase.name, func(t *testing.T) {
 			harness := newVersionTestHarness(t)
-			request := versionTestRecordRequest(models.WorkflowVersionBumpInitial, models.VersionTriggerInitial)
+			request := versionTestRecordRequest(deploymodels.WorkflowVersionBumpInitial, deploymodels.VersionTriggerInitial)
 			request.Trigger.Detail = testCase.detail
 
 			meta, err := harness.service.RecordVersion(request)
@@ -700,10 +702,10 @@ func TestRecordVersionAcceptsTriggerDetailAtTheLimit(t *testing.T) {
 func TestRecordVersionCopiesSourcesWithSpacesInTheirPaths(t *testing.T) {
 	harness := newVersionTestHarness(t)
 	specBytes := testutil.SpecTestdata(t, "x_posting_valid.yaml")
-	reportBytes := versionTestReportBytes(t, harness.specHash, models.VerdictPass, "0.92")
+	reportBytes := versionTestReportBytes(t, harness.specHash, verifymodels.VerdictPass, "0.92")
 	harness.writeForgeFile(t, "specs/my spec.yaml", specBytes)
 	harness.writeForgeFile(t, "reports/verify 2026.json", reportBytes)
-	request := versionTestRecordRequest(models.WorkflowVersionBumpInitial, models.VersionTriggerInitial)
+	request := versionTestRecordRequest(deploymodels.WorkflowVersionBumpInitial, deploymodels.VersionTriggerInitial)
 	request.SpecPath = "specs/my spec.yaml"
 	request.ReportPath = "reports/verify 2026.json"
 
@@ -727,7 +729,7 @@ func TestRecordVersionHandlesMissingOrEmptyLockAndPrompts(t *testing.T) {
 		harness := newVersionTestHarness(t)
 		harness.deleteProjectFile(t, "forge.lock")
 
-		meta, err := harness.service.RecordVersion(versionTestRecordRequest(models.WorkflowVersionBumpInitial, models.VersionTriggerInitial))
+		meta, err := harness.service.RecordVersion(versionTestRecordRequest(deploymodels.WorkflowVersionBumpInitial, deploymodels.VersionTriggerInitial))
 
 		if err != nil {
 			t.Fatalf("expected no error, got %v", err)
@@ -744,7 +746,7 @@ func TestRecordVersionHandlesMissingOrEmptyLockAndPrompts(t *testing.T) {
 		harness := newVersionTestHarness(t)
 		harness.writeProjectFile(t, "forge.lock", []byte{})
 
-		meta, err := harness.service.RecordVersion(versionTestRecordRequest(models.WorkflowVersionBumpInitial, models.VersionTriggerInitial))
+		meta, err := harness.service.RecordVersion(versionTestRecordRequest(deploymodels.WorkflowVersionBumpInitial, deploymodels.VersionTriggerInitial))
 
 		if err != nil {
 			t.Fatalf("expected no error, got %v", err)
@@ -758,7 +760,7 @@ func TestRecordVersionHandlesMissingOrEmptyLockAndPrompts(t *testing.T) {
 		harness := newVersionTestHarness(t)
 		harness.deleteProjectFile(t, "prompts/draft.md")
 
-		meta, err := harness.service.RecordVersion(versionTestRecordRequest(models.WorkflowVersionBumpInitial, models.VersionTriggerInitial))
+		meta, err := harness.service.RecordVersion(versionTestRecordRequest(deploymodels.WorkflowVersionBumpInitial, deploymodels.VersionTriggerInitial))
 
 		if err != nil {
 			t.Fatalf("expected no error, got %v", err)
@@ -774,7 +776,7 @@ func TestRecordVersionReturnsSpecErrorsUnchanged(t *testing.T) {
 	harness := newVersionTestHarness(t)
 	harness.writeForgeFile(t, "spec.yaml", testutil.SpecTestdata(t, "broken_not_yaml.yaml"))
 
-	_, err := harness.service.RecordVersion(versionTestRecordRequest(models.WorkflowVersionBumpInitial, models.VersionTriggerInitial))
+	_, err := harness.service.RecordVersion(versionTestRecordRequest(deploymodels.WorkflowVersionBumpInitial, deploymodels.VersionTriggerInitial))
 
 	var malformedError *designerrors.ErrSpecMalformed
 	if !errors.As(err, &malformedError) {
@@ -792,7 +794,7 @@ func TestRecordVersionRetryListsOnlyFilesOfTheLastAttempt(t *testing.T) {
 	harness.writeProjectFile(t, "prompts/old.md", []byte("old prompt"))
 	goodReport := harness.readForgeFile(t, versionTestReportPath)
 	harness.writeForgeFile(t, versionTestReportPath, []byte("not json {"))
-	_, firstError := harness.service.RecordVersion(versionTestRecordRequest(models.WorkflowVersionBumpInitial, models.VersionTriggerInitial))
+	_, firstError := harness.service.RecordVersion(versionTestRecordRequest(deploymodels.WorkflowVersionBumpInitial, deploymodels.VersionTriggerInitial))
 	if firstError == nil {
 		t.Fatal("expected the first attempt to fail")
 	}
@@ -800,7 +802,7 @@ func TestRecordVersionRetryListsOnlyFilesOfTheLastAttempt(t *testing.T) {
 	harness.deleteProjectFile(t, "forge.lock")
 	harness.writeForgeFile(t, versionTestReportPath, goodReport)
 
-	meta, err := harness.service.RecordVersion(versionTestRecordRequest(models.WorkflowVersionBumpInitial, models.VersionTriggerInitial))
+	meta, err := harness.service.RecordVersion(versionTestRecordRequest(deploymodels.WorkflowVersionBumpInitial, deploymodels.VersionTriggerInitial))
 
 	if err != nil || meta.Version != "v1.0.0" {
 		t.Fatalf("expected v1.0.0 on the retry, got %+v (%v)", meta, err)
@@ -829,7 +831,7 @@ func TestVersionServiceRejectsMalformedIndexEntries(t *testing.T) {
 			harness := newVersionTestHarness(t)
 			harness.writeForgeFile(t, "versions/index.json", []byte(testCase.index))
 
-			_, recordError := harness.service.RecordVersion(versionTestRecordRequest(models.WorkflowVersionBumpMinor, models.VersionTriggerUserRequest))
+			_, recordError := harness.service.RecordVersion(versionTestRecordRequest(deploymodels.WorkflowVersionBumpMinor, deploymodels.VersionTriggerUserRequest))
 			_, historyError := harness.service.History()
 
 			for _, err := range []error{recordError, historyError} {
@@ -862,7 +864,7 @@ func TestVersionServiceRejectsLivePointerToUnknownVersion(t *testing.T) {
 			harness.writeForgeFile(t, "versions/live.json", versionTestJSON(t, pointer))
 
 			_, historyError := harness.service.History()
-			_, rollbackError := harness.service.Rollback(RollbackRequest{Cause: models.RollbackCauseUser})
+			_, rollbackError := harness.service.Rollback(RollbackRequest{Cause: deploymodels.RollbackCauseUser})
 
 			for _, err := range []error{historyError, rollbackError} {
 				var corruptError *deployerrors.ErrVersionStoreCorrupt
@@ -884,7 +886,7 @@ func TestVersionServiceRejectsLivePointerToUnknownVersion(t *testing.T) {
 		harness.writeForgeFile(t, "versions/live.json", versionTestJSON(t, pointer))
 
 		_, historyError := harness.service.History()
-		_, rollbackError := harness.service.Rollback(RollbackRequest{Cause: models.RollbackCauseUser})
+		_, rollbackError := harness.service.Rollback(RollbackRequest{Cause: deploymodels.RollbackCauseUser})
 
 		for _, err := range []error{historyError, rollbackError} {
 			var corruptError *deployerrors.ErrVersionStoreCorrupt
@@ -905,7 +907,7 @@ func TestRecordVersionFailsWhenParentSpecIsMissing(t *testing.T) {
 	harness.seedPromotedVersions(t, 1)
 	harness.deleteForgeFile(t, "versions/v1.0.0/spec.yaml")
 
-	_, err := harness.service.RecordVersion(versionTestRecordRequest(models.WorkflowVersionBumpMinor, models.VersionTriggerUserRequest))
+	_, err := harness.service.RecordVersion(versionTestRecordRequest(deploymodels.WorkflowVersionBumpMinor, deploymodels.VersionTriggerUserRequest))
 
 	var exitCoder sharederrors.ExitCoder
 	if err == nil || !errors.As(err, &exitCoder) {
@@ -930,7 +932,7 @@ func TestRecordVersionFailsWhenParentSpecIsMissing(t *testing.T) {
 // appended promote change each and the clock time.
 func TestPromoteMovesLivePointerWhenRuleAllows(t *testing.T) {
 	harness := newVersionTestHarness(t)
-	harness.recordVersion(t, models.WorkflowVersionBumpInitial, models.VersionTriggerInitial)
+	harness.recordVersion(t, deploymodels.WorkflowVersionBumpInitial, deploymodels.VersionTriggerInitial)
 	harness.resetRecording()
 
 	firstDecision, firstError := harness.service.Promote(PromoteRequest{Version: "v1.0.0", Evidence: promotionGoodEvidence()})
@@ -944,7 +946,7 @@ func TestPromoteMovesLivePointerWhenRuleAllows(t *testing.T) {
 	if strings.Contains(string(harness.readForgeFile(t, "versions/live.json")), "from_version") {
 		t.Error("expected no from_version on the first promote")
 	}
-	harness.recordVersion(t, models.WorkflowVersionBumpMinor, models.VersionTriggerUserRequest)
+	harness.recordVersion(t, deploymodels.WorkflowVersionBumpMinor, deploymodels.VersionTriggerUserRequest)
 
 	secondDecision, secondError := harness.service.Promote(PromoteRequest{Version: "v1.1.0", Evidence: promotionGoodEvidence()})
 
@@ -952,9 +954,9 @@ func TestPromoteMovesLivePointerWhenRuleAllows(t *testing.T) {
 		t.Fatalf("expected v1.1.0 promoted, got %+v (%v)", secondDecision, secondError)
 	}
 	pointer := harness.livePointer(t)
-	wantChanges := []models.LiveVersionChange{
-		{At: testutil.FixedTime, Kind: models.LiveVersionChangePromote, ToVersion: "v1.0.0"},
-		{At: testutil.FixedTime, Kind: models.LiveVersionChangePromote, FromVersion: "v1.0.0", ToVersion: "v1.1.0"},
+	wantChanges := []deploymodels.LiveVersionChange{
+		{At: testutil.FixedTime, Kind: deploymodels.LiveVersionChangePromote, ToVersion: "v1.0.0"},
+		{At: testutil.FixedTime, Kind: deploymodels.LiveVersionChangePromote, FromVersion: "v1.0.0", ToVersion: "v1.1.0"},
 	}
 	if pointer.SchemaVersion != 1 || pointer.LiveVersion != "v1.1.0" || !pointer.UpdatedAt.Equal(testutil.FixedTime) {
 		t.Errorf("expected live v1.1.0 at the fixed time, got %+v", pointer)
@@ -976,19 +978,19 @@ func TestPromoteRefusedByRuleKeepsLivePointer(t *testing.T) {
 	testCases := []struct {
 		name       string
 		rubricPass string
-		evidence   models.PromotionEvidence
+		evidence   deploymodels.PromotionEvidence
 		wantRule   string
 	}{
-		{name: "lower rubric", rubricPass: "0.80", evidence: promotionGoodEvidence(), wantRule: models.PromotionRuleMetricRegressed},
-		{name: "monitor tripped", rubricPass: "0.92", evidence: models.PromotionEvidence{RegressionTestsRun: 1, RegressionTestsPassed: 1, CanaryRunsRequired: 1, CanaryRunsSucceeded: 1, MonitorTripped: true},
-			wantRule: models.PromotionRuleCanaryMonitorTripped},
+		{name: "lower rubric", rubricPass: "0.80", evidence: promotionGoodEvidence(), wantRule: deploymodels.PromotionRuleMetricRegressed},
+		{name: "monitor tripped", rubricPass: "0.92", evidence: deploymodels.PromotionEvidence{RegressionTestsRun: 1, RegressionTestsPassed: 1, CanaryRunsRequired: 1, CanaryRunsSucceeded: 1, MonitorTripped: true},
+			wantRule: deploymodels.PromotionRuleCanaryMonitorTripped},
 	}
 	for _, testCase := range testCases {
 		t.Run(testCase.name, func(t *testing.T) {
 			harness := newVersionTestHarness(t)
 			harness.seedPromotedVersions(t, 1)
-			harness.useSpec(t, "x_posting_valid.yaml", models.VerdictPass, testCase.rubricPass)
-			harness.recordVersion(t, models.WorkflowVersionBumpMinor, models.VersionTriggerUserRequest)
+			harness.useSpec(t, "x_posting_valid.yaml", verifymodels.VerdictPass, testCase.rubricPass)
+			harness.recordVersion(t, deploymodels.WorkflowVersionBumpMinor, deploymodels.VersionTriggerUserRequest)
 			liveBytesBefore := harness.readForgeFile(t, "versions/live.json")
 			harness.resetRecording()
 
@@ -1062,7 +1064,7 @@ func TestPromoteFailsClosedWhenAStoredReportIsDamaged(t *testing.T) {
 	t.Run("candidate report edited", func(t *testing.T) {
 		harness := newVersionTestHarness(t)
 		harness.seedPromotedVersions(t, 1)
-		harness.recordVersion(t, models.WorkflowVersionBumpMinor, models.VersionTriggerUserRequest)
+		harness.recordVersion(t, deploymodels.WorkflowVersionBumpMinor, deploymodels.VersionTriggerUserRequest)
 		harness.writeForgeFile(t, "versions/v1.1.0/report.json", []byte("{ damaged"))
 		liveBytesBefore := harness.readForgeFile(t, "versions/live.json")
 
@@ -1088,7 +1090,7 @@ func TestPromoteFailsClosedWhenAStoredReportIsDamaged(t *testing.T) {
 		t.Run(testCase.name, func(t *testing.T) {
 			harness := newVersionTestHarness(t)
 			harness.seedPromotedVersions(t, 1)
-			harness.recordVersion(t, models.WorkflowVersionBumpMinor, models.VersionTriggerUserRequest)
+			harness.recordVersion(t, deploymodels.WorkflowVersionBumpMinor, deploymodels.VersionTriggerUserRequest)
 			harness.writeForgeFile(t, "versions/v1.0.0/report.json", testCase.data)
 			liveBytesBefore := harness.readForgeFile(t, "versions/live.json")
 
@@ -1107,7 +1109,7 @@ func TestPromoteFailsClosedWhenAStoredReportIsDamaged(t *testing.T) {
 	t.Run("live report missing", func(t *testing.T) {
 		harness := newVersionTestHarness(t)
 		harness.seedPromotedVersions(t, 1)
-		harness.recordVersion(t, models.WorkflowVersionBumpMinor, models.VersionTriggerUserRequest)
+		harness.recordVersion(t, deploymodels.WorkflowVersionBumpMinor, deploymodels.VersionTriggerUserRequest)
 		harness.deleteForgeFile(t, "versions/v1.0.0/report.json")
 		liveBytesBefore := harness.readForgeFile(t, "versions/live.json")
 
@@ -1127,7 +1129,7 @@ func TestPromoteFailsClosedWhenAStoredReportIsDamaged(t *testing.T) {
 func TestPromoteAfterRollbackRollsForwardThroughTheRule(t *testing.T) {
 	harness := newVersionTestHarness(t)
 	harness.seedPromotedVersions(t, 3)
-	if _, err := harness.service.Rollback(RollbackRequest{Cause: models.RollbackCauseUser}); err != nil {
+	if _, err := harness.service.Rollback(RollbackRequest{Cause: deploymodels.RollbackCauseUser}); err != nil {
 		t.Fatalf("rollback failed: %v", err)
 	}
 
@@ -1138,7 +1140,7 @@ func TestPromoteAfterRollbackRollsForwardThroughTheRule(t *testing.T) {
 	}
 	pointer := harness.livePointer(t)
 	lastChange := pointer.Changes[len(pointer.Changes)-1]
-	if pointer.LiveVersion != "v1.2.0" || lastChange.Kind != models.LiveVersionChangePromote || lastChange.FromVersion != "v1.1.0" {
+	if pointer.LiveVersion != "v1.2.0" || lastChange.Kind != deploymodels.LiveVersionChangePromote || lastChange.FromVersion != "v1.1.0" {
 		t.Errorf("expected a promote from v1.1.0 to v1.2.0, got %+v", lastChange)
 	}
 }
@@ -1153,13 +1155,13 @@ func TestRollbackWithoutTargetGoesToNewestEarlierLiveVersion(t *testing.T) {
 	harness := newVersionTestHarness(t)
 	harness.seedPromotedVersions(t, 4)
 
-	firstChange, firstError := harness.service.Rollback(RollbackRequest{Cause: models.RollbackCauseUser})
-	secondChange, secondError := harness.service.Rollback(RollbackRequest{Cause: models.RollbackCauseUser})
+	firstChange, firstError := harness.service.Rollback(RollbackRequest{Cause: deploymodels.RollbackCauseUser})
+	secondChange, secondError := harness.service.Rollback(RollbackRequest{Cause: deploymodels.RollbackCauseUser})
 
 	if firstError != nil || secondError != nil {
 		t.Fatalf("expected two rollbacks, got %v and %v", firstError, secondError)
 	}
-	wantFirst := models.LiveVersionChange{At: testutil.FixedTime, Kind: models.LiveVersionChangeRollback, FromVersion: "v1.3.0", ToVersion: "v1.2.0", Cause: models.RollbackCauseUser}
+	wantFirst := deploymodels.LiveVersionChange{At: testutil.FixedTime, Kind: deploymodels.LiveVersionChangeRollback, FromVersion: "v1.3.0", ToVersion: "v1.2.0", Cause: deploymodels.RollbackCauseUser}
 	if !firstChange.At.Equal(testutil.FixedTime) || firstChange.Kind != wantFirst.Kind || firstChange.FromVersion != wantFirst.FromVersion || firstChange.ToVersion != wantFirst.ToVersion || firstChange.Cause != wantFirst.Cause {
 		t.Errorf("expected %+v, got %+v", wantFirst, firstChange)
 	}
@@ -1182,7 +1184,7 @@ func TestRollbackWithNothingToGoBackToReturnsNotFound(t *testing.T) {
 	t.Run("E15 nothing live", func(t *testing.T) {
 		harness := newVersionTestHarness(t)
 
-		_, err := harness.service.Rollback(RollbackRequest{Cause: models.RollbackCauseUser})
+		_, err := harness.service.Rollback(RollbackRequest{Cause: deploymodels.RollbackCauseUser})
 
 		versionTestRequireCode(t, err, "no_live_version", sharederrors.ExitCodeNotFound)
 		if err.Error() != "no version is live yet; deploy the workflow and let its canary pass first" {
@@ -1192,10 +1194,10 @@ func TestRollbackWithNothingToGoBackToReturnsNotFound(t *testing.T) {
 
 	t.Run("empty live_version", func(t *testing.T) {
 		harness := newVersionTestHarness(t)
-		harness.recordVersion(t, models.WorkflowVersionBumpInitial, models.VersionTriggerInitial)
+		harness.recordVersion(t, deploymodels.WorkflowVersionBumpInitial, deploymodels.VersionTriggerInitial)
 		harness.writeForgeFile(t, "versions/live.json", []byte(`{"schema_version": 1, "live_version": "", "updated_at": "2026-11-28T09:00:00Z", "changes": []}`))
 
-		_, err := harness.service.Rollback(RollbackRequest{Cause: models.RollbackCauseUser})
+		_, err := harness.service.Rollback(RollbackRequest{Cause: deploymodels.RollbackCauseUser})
 
 		versionTestRequireCode(t, err, "no_live_version", sharederrors.ExitCodeNotFound)
 	})
@@ -1204,7 +1206,7 @@ func TestRollbackWithNothingToGoBackToReturnsNotFound(t *testing.T) {
 		harness := newVersionTestHarness(t)
 		harness.seedPromotedVersions(t, 1)
 
-		_, err := harness.service.Rollback(RollbackRequest{Cause: models.RollbackCauseUser})
+		_, err := harness.service.Rollback(RollbackRequest{Cause: deploymodels.RollbackCauseUser})
 
 		var noEarlierError *deployerrors.ErrNoEarlierVersion
 		if !errors.As(err, &noEarlierError) || noEarlierError.LiveVersion != "v1.0.0" {
@@ -1239,7 +1241,7 @@ func TestRollbackToTargetChecksTheTarget(t *testing.T) {
 			harness := versionTestRollbackStore(t)
 			liveBytesBefore := harness.readForgeFile(t, "versions/live.json")
 
-			_, err := harness.service.Rollback(RollbackRequest{ToVersion: testCase.toVersion, Cause: models.RollbackCauseUser})
+			_, err := harness.service.Rollback(RollbackRequest{ToVersion: testCase.toVersion, Cause: deploymodels.RollbackCauseUser})
 
 			versionTestRequireCode(t, err, testCase.wantCode, testCase.wantExitCode)
 			if testCase.wantCode == "invalid_input" && harness.forgeStore.readCount != 0 {
@@ -1254,7 +1256,7 @@ func TestRollbackToTargetChecksTheTarget(t *testing.T) {
 	t.Run("older formerly-live target", func(t *testing.T) {
 		harness := versionTestRollbackStore(t)
 
-		change, err := harness.service.Rollback(RollbackRequest{ToVersion: "v1.0.0", Cause: models.RollbackCauseUser})
+		change, err := harness.service.Rollback(RollbackRequest{ToVersion: "v1.0.0", Cause: deploymodels.RollbackCauseUser})
 
 		if err != nil || change.FromVersion != "v1.2.0" || change.ToVersion != "v1.0.0" {
 			t.Fatalf("expected v1.2.0 → v1.0.0, got %+v (%v)", change, err)
@@ -1263,11 +1265,11 @@ func TestRollbackToTargetChecksTheTarget(t *testing.T) {
 
 	t.Run("D14 roll forward to a newer formerly-live version", func(t *testing.T) {
 		harness := versionTestRollbackStore(t)
-		if _, err := harness.service.Rollback(RollbackRequest{ToVersion: "v1.0.0", Cause: models.RollbackCauseUser}); err != nil {
+		if _, err := harness.service.Rollback(RollbackRequest{ToVersion: "v1.0.0", Cause: deploymodels.RollbackCauseUser}); err != nil {
 			t.Fatalf("first rollback failed: %v", err)
 		}
 
-		change, err := harness.service.Rollback(RollbackRequest{ToVersion: "v1.2.0", Cause: models.RollbackCauseUser})
+		change, err := harness.service.Rollback(RollbackRequest{ToVersion: "v1.2.0", Cause: deploymodels.RollbackCauseUser})
 
 		if err != nil || change.FromVersion != "v1.0.0" || change.ToVersion != "v1.2.0" || harness.livePointer(t).LiveVersion != "v1.2.0" {
 			t.Fatalf("expected v1.0.0 → v1.2.0, got %+v (%v)", change, err)
@@ -1282,7 +1284,7 @@ func versionTestRollbackStore(t *testing.T) *versionTestHarness {
 
 	harness := newVersionTestHarness(t)
 	harness.seedPromotedVersions(t, 3)
-	harness.recordVersion(t, models.WorkflowVersionBumpMinor, models.VersionTriggerUserRequest)
+	harness.recordVersion(t, deploymodels.WorkflowVersionBumpMinor, deploymodels.VersionTriggerUserRequest)
 	harness.appendIndexEntry(t, "v1.4.0")
 	return harness
 }
@@ -1314,7 +1316,7 @@ func TestRollbackRefusesTamperedVersion(t *testing.T) {
 			testCase.tamper(t, harness)
 			liveBytesBefore := harness.readForgeFile(t, "versions/live.json")
 
-			_, err := harness.service.Rollback(RollbackRequest{Cause: models.RollbackCauseUser})
+			_, err := harness.service.Rollback(RollbackRequest{Cause: deploymodels.RollbackCauseUser})
 
 			var corruptError *deployerrors.ErrVersionCorrupt
 			if !errors.As(err, &corruptError) {
@@ -1334,7 +1336,7 @@ func TestRollbackRefusesTamperedVersion(t *testing.T) {
 		harness.seedPromotedVersions(t, 3)
 		harness.writeForgeFile(t, "versions/v1.1.0/notes.txt", []byte("added by hand"))
 
-		change, err := harness.service.Rollback(RollbackRequest{Cause: models.RollbackCauseUser})
+		change, err := harness.service.Rollback(RollbackRequest{Cause: deploymodels.RollbackCauseUser})
 
 		if err != nil || change.ToVersion != "v1.1.0" {
 			t.Fatalf("expected the rollback to v1.1.0, got %+v (%v)", change, err)
@@ -1344,7 +1346,7 @@ func TestRollbackRefusesTamperedVersion(t *testing.T) {
 	t.Run("promote checks the files too", func(t *testing.T) {
 		harness := newVersionTestHarness(t)
 		harness.seedPromotedVersions(t, 1)
-		harness.recordVersion(t, models.WorkflowVersionBumpMinor, models.VersionTriggerUserRequest)
+		harness.recordVersion(t, deploymodels.WorkflowVersionBumpMinor, deploymodels.VersionTriggerUserRequest)
 		harness.writeForgeFile(t, "versions/v1.1.0/prompts/draft.md", []byte("tampered prompt"))
 		liveBytesBefore := harness.readForgeFile(t, "versions/live.json")
 
@@ -1366,15 +1368,15 @@ func TestRollbackRefusesMetaWithUnsafeFileList(t *testing.T) {
 	outsideContent := []byte("outside the version folder")
 	testCases := []struct {
 		name   string
-		change func(meta *models.WorkflowVersionMeta)
+		change func(meta *deploymodels.WorkflowVersionMeta)
 	}{
-		{name: "parent folder path", change: func(meta *models.WorkflowVersionMeta) {
-			meta.Files = append(meta.Files, models.VersionFileRecord{Path: "../../outside.txt", SHA256: versionTestSHA256(outsideContent)})
+		{name: "parent folder path", change: func(meta *deploymodels.WorkflowVersionMeta) {
+			meta.Files = append(meta.Files, deploymodels.VersionFileRecord{Path: "../../outside.txt", SHA256: versionTestSHA256(outsideContent)})
 		}},
-		{name: "absolute path", change: func(meta *models.WorkflowVersionMeta) {
-			meta.Files = append(meta.Files, models.VersionFileRecord{Path: "/outside.txt", SHA256: versionTestSHA256(outsideContent)})
+		{name: "absolute path", change: func(meta *deploymodels.WorkflowVersionMeta) {
+			meta.Files = append(meta.Files, deploymodels.VersionFileRecord{Path: "/outside.txt", SHA256: versionTestSHA256(outsideContent)})
 		}},
-		{name: "content hash does not match", change: func(meta *models.WorkflowVersionMeta) {
+		{name: "content hash does not match", change: func(meta *deploymodels.WorkflowVersionMeta) {
 			meta.ContentHash = strings.Repeat("0", 64)
 		}},
 	}
@@ -1383,7 +1385,7 @@ func TestRollbackRefusesMetaWithUnsafeFileList(t *testing.T) {
 			harness := newVersionTestHarness(t)
 			harness.seedPromotedVersions(t, 2)
 			harness.writeForgeFile(t, "outside.txt", outsideContent)
-			var meta models.WorkflowVersionMeta
+			var meta deploymodels.WorkflowVersionMeta
 			if err := json.Unmarshal(harness.readForgeFile(t, "versions/v1.0.0/meta.json"), &meta); err != nil {
 				t.Fatalf("meta.json is not JSON: %v", err)
 			}
@@ -1391,7 +1393,7 @@ func TestRollbackRefusesMetaWithUnsafeFileList(t *testing.T) {
 			harness.writeForgeFile(t, "versions/v1.0.0/meta.json", versionTestJSON(t, meta))
 			liveBytesBefore := harness.readForgeFile(t, "versions/live.json")
 
-			_, err := harness.service.Rollback(RollbackRequest{Cause: models.RollbackCauseUser})
+			_, err := harness.service.Rollback(RollbackRequest{Cause: deploymodels.RollbackCauseUser})
 
 			var corruptError *deployerrors.ErrVersionCorrupt
 			if !errors.As(err, &corruptError) || corruptError.Version != "v1.0.0" {
@@ -1416,8 +1418,8 @@ func TestRollbackRejectsUnknownCauseAndBadNote(t *testing.T) {
 		{name: "cron cause", cause: "cron", wantField: "cause"},
 		{name: "empty cause", cause: "", wantField: "cause"},
 		{name: "upper-case cause", cause: "USER", wantField: "cause"},
-		{name: "note of 501 characters", cause: models.RollbackCauseUser, note: strings.Repeat("n", 501), wantField: "note"},
-		{name: "note with carriage return", cause: models.RollbackCauseUser, note: "a\rb", wantField: "note"},
+		{name: "note of 501 characters", cause: deploymodels.RollbackCauseUser, note: strings.Repeat("n", 501), wantField: "note"},
+		{name: "note with carriage return", cause: deploymodels.RollbackCauseUser, note: "a\rb", wantField: "note"},
 	}
 	for _, testCase := range testCases {
 		t.Run(testCase.name, func(t *testing.T) {
@@ -1441,13 +1443,13 @@ func TestRollbackRejectsUnknownCauseAndBadNote(t *testing.T) {
 		harness := newVersionTestHarness(t)
 		harness.seedPromotedVersions(t, 2)
 
-		change, err := harness.service.Rollback(RollbackRequest{Cause: models.RollbackCauseMonitorTrip, Note: "canary success rate 0.60 < 0.95"})
+		change, err := harness.service.Rollback(RollbackRequest{Cause: deploymodels.RollbackCauseMonitorTrip, Note: "canary success rate 0.60 < 0.95"})
 
 		if err != nil {
 			t.Fatalf("expected no error, got %v", err)
 		}
 		lastChange := harness.livePointer(t).Changes[2]
-		if change.Cause != models.RollbackCauseMonitorTrip || lastChange.Cause != models.RollbackCauseMonitorTrip || lastChange.Note != "canary success rate 0.60 < 0.95" {
+		if change.Cause != deploymodels.RollbackCauseMonitorTrip || lastChange.Cause != deploymodels.RollbackCauseMonitorTrip || lastChange.Note != "canary success rate 0.60 < 0.95" {
 			t.Errorf("expected cause and note stored, got %+v", lastChange)
 		}
 	})
@@ -1460,7 +1462,7 @@ func TestRollbackWriteFailureKeepsOldPointer(t *testing.T) {
 	liveBytesBefore := harness.readForgeFile(t, "versions/live.json")
 	harness.forgeStore.failingWritePath = "versions/live.json"
 
-	_, err := harness.service.Rollback(RollbackRequest{Cause: models.RollbackCauseUser})
+	_, err := harness.service.Rollback(RollbackRequest{Cause: deploymodels.RollbackCauseUser})
 
 	var savingError *deployerrors.ErrSavingVersion
 	if !errors.As(err, &savingError) || !errors.Is(err, testutil.ErrDiskFull) {
@@ -1478,7 +1480,7 @@ func TestRollbackWriteFailureKeepsOldPointer(t *testing.T) {
 func TestPromoteWriteFailureKeepsOldPointer(t *testing.T) {
 	harness := newVersionTestHarness(t)
 	harness.seedPromotedVersions(t, 1)
-	harness.recordVersion(t, models.WorkflowVersionBumpMinor, models.VersionTriggerUserRequest)
+	harness.recordVersion(t, deploymodels.WorkflowVersionBumpMinor, deploymodels.VersionTriggerUserRequest)
 	liveBytesBefore := harness.readForgeFile(t, "versions/live.json")
 	harness.forgeStore.failingWritePath = "versions/live.json"
 
@@ -1520,7 +1522,7 @@ func TestVersionServiceStoreReadFailuresAreLoadingErrors(t *testing.T) {
 				harness.seedPromotedVersions(t, testCase.seedCount)
 			}
 			if testCase.recordCandidate {
-				harness.recordVersion(t, models.WorkflowVersionBumpMinor, models.VersionTriggerUserRequest)
+				harness.recordVersion(t, deploymodels.WorkflowVersionBumpMinor, deploymodels.VersionTriggerUserRequest)
 				harness.resetRecording()
 			}
 			harness.forgeStore.failingReadPath = testCase.failingReadPath
@@ -1547,16 +1549,16 @@ func TestVersionServiceStoreReadFailuresAreLoadingErrors(t *testing.T) {
 func versionTestCallReadFailureMethod(harness *versionTestHarness, method string) error {
 	switch method {
 	case "record first":
-		_, err := harness.service.RecordVersion(versionTestRecordRequest(models.WorkflowVersionBumpInitial, models.VersionTriggerInitial))
+		_, err := harness.service.RecordVersion(versionTestRecordRequest(deploymodels.WorkflowVersionBumpInitial, deploymodels.VersionTriggerInitial))
 		return err
 	case "record minor":
-		_, err := harness.service.RecordVersion(versionTestRecordRequest(models.WorkflowVersionBumpMinor, models.VersionTriggerUserRequest))
+		_, err := harness.service.RecordVersion(versionTestRecordRequest(deploymodels.WorkflowVersionBumpMinor, deploymodels.VersionTriggerUserRequest))
 		return err
 	case "promote":
 		_, err := harness.service.Promote(PromoteRequest{Version: "v1.1.0", Evidence: promotionGoodEvidence()})
 		return err
 	default:
-		_, err := harness.service.Rollback(RollbackRequest{Cause: models.RollbackCauseUser})
+		_, err := harness.service.Rollback(RollbackRequest{Cause: deploymodels.RollbackCauseUser})
 		return err
 	}
 }
@@ -1570,7 +1572,7 @@ func versionTestCallReadFailureMethod(harness *versionTestHarness, method string
 func TestHistoryListsVersionsNewestFirstWithStatus(t *testing.T) {
 	t.Run("every status", func(t *testing.T) {
 		harness := versionTestRollbackStore(t)
-		if _, err := harness.service.Rollback(RollbackRequest{Cause: models.RollbackCauseUser}); err != nil {
+		if _, err := harness.service.Rollback(RollbackRequest{Cause: deploymodels.RollbackCauseUser}); err != nil {
 			t.Fatalf("rollback failed: %v", err)
 		}
 
@@ -1583,8 +1585,8 @@ func TestHistoryListsVersionsNewestFirstWithStatus(t *testing.T) {
 			t.Errorf("expected live v1.1.0, got %q", history.LiveVersion)
 		}
 		wantStatuses := [][2]string{
-			{"v1.4.0", models.VersionStatusIncomplete}, {"v1.3.0", models.VersionStatusCandidate}, {"v1.2.0", models.VersionStatusRetired},
-			{"v1.1.0", models.VersionStatusLive}, {"v1.0.0", models.VersionStatusRetired},
+			{"v1.4.0", deploymodels.VersionStatusIncomplete}, {"v1.3.0", deploymodels.VersionStatusCandidate}, {"v1.2.0", deploymodels.VersionStatusRetired},
+			{"v1.1.0", deploymodels.VersionStatusLive}, {"v1.0.0", deploymodels.VersionStatusRetired},
 		}
 		if len(history.Entries) != len(wantStatuses) {
 			t.Fatalf("expected %d entries, got %+v", len(wantStatuses), history.Entries)
@@ -1596,17 +1598,17 @@ func TestHistoryListsVersionsNewestFirstWithStatus(t *testing.T) {
 		}
 		root := harness.forgeStore.RootDirectory()
 		candidate := history.Entries[1]
-		if candidate.Bump != models.WorkflowVersionBumpMinor || candidate.Trigger.Kind != models.VersionTriggerUserRequest || candidate.Trigger.Detail != "voice score drifting" {
+		if candidate.Bump != deploymodels.WorkflowVersionBumpMinor || candidate.Trigger.Kind != deploymodels.VersionTriggerUserRequest || candidate.Trigger.Detail != "voice score drifting" {
 			t.Errorf("unexpected candidate details %+v", candidate)
 		}
-		if candidate.ParentVersion != "v1.2.0" || candidate.Verdict != models.VerdictPass || !candidate.CreatedAt.Equal(testutil.FixedTime) {
+		if candidate.ParentVersion != "v1.2.0" || candidate.Verdict != verifymodels.VerdictPass || !candidate.CreatedAt.Equal(testutil.FixedTime) {
 			t.Errorf("unexpected candidate parent, verdict or time %+v", candidate)
 		}
 		if candidate.ReportLocation != root+"/versions/v1.3.0/report.json" || candidate.DiffLocation != root+"/versions/v1.3.0/diff.json" {
 			t.Errorf("expected locations under %s, got %q and %q", root, candidate.ReportLocation, candidate.DiffLocation)
 		}
 		first := history.Entries[4]
-		if first.Bump != models.WorkflowVersionBumpInitial || first.ParentVersion != "" || first.DiffLocation != "" || first.ReportLocation != root+"/versions/v1.0.0/report.json" {
+		if first.Bump != deploymodels.WorkflowVersionBumpInitial || first.ParentVersion != "" || first.DiffLocation != "" || first.ReportLocation != root+"/versions/v1.0.0/report.json" {
 			t.Errorf("unexpected v1.0.0 entry %+v", first)
 		}
 		incomplete := history.Entries[0]
@@ -1652,27 +1654,27 @@ func TestVersionServiceNeverLogsTriggerDetailOrNote(t *testing.T) {
 	harness := newVersionTestHarness(t)
 	secretDetail := "DETAIL-TEXT-MUST-NOT-BE-LOGGED"
 	secretNote := "NOTE-TEXT-MUST-NOT-BE-LOGGED"
-	recordRequest := versionTestRecordRequest(models.WorkflowVersionBumpInitial, models.VersionTriggerInitial)
+	recordRequest := versionTestRecordRequest(deploymodels.WorkflowVersionBumpInitial, deploymodels.VersionTriggerInitial)
 	recordRequest.Trigger.Detail = secretDetail
 
 	if _, err := harness.service.RecordVersion(recordRequest); err != nil {
 		t.Fatalf("record failed: %v", err)
 	}
 	harness.promote(t, "v1.0.0")
-	recordRequest = versionTestRecordRequest(models.WorkflowVersionBumpMinor, models.VersionTriggerMonitorAlert)
+	recordRequest = versionTestRecordRequest(deploymodels.WorkflowVersionBumpMinor, deploymodels.VersionTriggerMonitorAlert)
 	recordRequest.Trigger.Detail = secretDetail
 	if _, err := harness.service.RecordVersion(recordRequest); err != nil {
 		t.Fatalf("second record failed: %v", err)
 	}
 	harness.promote(t, "v1.1.0")
-	if _, err := harness.service.Rollback(RollbackRequest{Cause: models.RollbackCauseMonitorTrip, Note: secretNote}); err != nil {
+	if _, err := harness.service.Rollback(RollbackRequest{Cause: deploymodels.RollbackCauseMonitorTrip, Note: secretNote}); err != nil {
 		t.Fatalf("rollback failed: %v", err)
 	}
-	harness.writeForgeFile(t, versionTestReportPath, versionTestReportBytes(t, harness.specHash, models.VerdictFail, "0.92"))
-	recordRequest.Bump = models.WorkflowVersionBumpPatch
+	harness.writeForgeFile(t, versionTestReportPath, versionTestReportBytes(t, harness.specHash, verifymodels.VerdictFail, "0.92"))
+	recordRequest.Bump = deploymodels.WorkflowVersionBumpPatch
 	_, _ = harness.service.RecordVersion(recordRequest)
 	harness.forgeStore.failingWritePath = "versions/live.json"
-	_, _ = harness.service.Rollback(RollbackRequest{ToVersion: "v1.1.0", Cause: models.RollbackCauseUser, Note: secretNote})
+	_, _ = harness.service.Rollback(RollbackRequest{ToVersion: "v1.1.0", Cause: deploymodels.RollbackCauseUser, Note: secretNote})
 
 	logText := harness.logBuffer.String()
 

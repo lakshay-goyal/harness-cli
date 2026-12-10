@@ -11,7 +11,9 @@ import (
 	"strings"
 
 	"harness_cli/internal/apperrors/bencherrors"
-	"harness_cli/internal/models"
+	"harness_cli/internal/models/benchmodels"
+	"harness_cli/internal/models/designmodels"
+	"harness_cli/internal/models/sharedmodels"
 	"harness_cli/internal/repositories/sharedrepositories"
 )
 
@@ -50,9 +52,9 @@ type BenchTaskRepository interface {
 	// ListTaskIDs returns the task folder names directly under the root, in byte order.
 	ListTaskIDs() ([]string, error)
 	// FindTask reads <root>/<taskID>/task.yaml with its persona and reference spec.
-	FindTask(taskID string) (*models.BenchTask, error)
+	FindTask(taskID string) (*benchmodels.BenchTask, error)
 	// FindPersona reads one persona file at a slash path inside the root (forge exec --persona, S72).
-	FindPersona(path string) (*models.Persona, error)
+	FindPersona(path string) (*sharedmodels.Persona, error)
 }
 
 type benchTaskRepository struct {
@@ -91,27 +93,27 @@ func (repository *benchTaskRepository) ListTaskIDs() ([]string, error) {
 }
 
 // FindTask reads <root>/<taskID>/task.yaml strictly, then the persona file and the reference spec file it names.
-func (repository *benchTaskRepository) FindTask(taskID string) (*models.BenchTask, error) {
+func (repository *benchTaskRepository) FindTask(taskID string) (*benchmodels.BenchTask, error) {
 	// 1. Refuse an unsafe id before any file is opened.
 	if !benchTaskIDPattern.MatchString(taskID) {
 		return nil, bencherrors.NewErrBenchTaskFileInvalid(repository.rootDirectory, fmt.Sprintf(benchReasonBadTaskID, taskID), nil)
 	}
 	folderPath := path.Join(repository.rootDirectory, taskID)
-	taskPath := path.Join(folderPath, models.BenchTaskFileName)
+	taskPath := path.Join(folderPath, benchmodels.BenchTaskFileName)
 	// 2. Read task.yaml; a missing one comes back raw.
-	task := &models.BenchTask{}
+	task := &benchmodels.BenchTask{}
 	if err := repository.readBenchFile(taskPath, task); err != nil {
 		return nil, err
 	}
 	// 3. Check its format version and that its id matches its folder.
-	if err := checkBenchSchemaVersion(taskPath, task.SchemaVersion, models.CurrentBenchTaskSchemaVersion); err != nil {
+	if err := checkBenchSchemaVersion(taskPath, task.SchemaVersion, benchmodels.CurrentBenchTaskSchemaVersion); err != nil {
 		return nil, err
 	}
 	if task.ID != taskID {
 		return nil, bencherrors.NewErrBenchTaskFileInvalid(taskPath, fmt.Sprintf(benchReasonIDNotFolder, task.ID, taskID), nil)
 	}
 	// 4. Load the persona the task names.
-	personaFileName, err := chooseBenchFileName(taskPath, benchPersonaFileKey, task.PersonaFile, models.DefaultPersonaFileName)
+	personaFileName, err := chooseBenchFileName(taskPath, benchPersonaFileKey, task.PersonaFile, benchmodels.DefaultPersonaFileName)
 	if err != nil {
 		return nil, err
 	}
@@ -121,11 +123,11 @@ func (repository *benchTaskRepository) FindTask(taskID string) (*models.BenchTas
 	}
 	task.Persona = persona
 	// 5. Load the reference spec the task names.
-	referenceFileName, err := chooseBenchFileName(taskPath, benchReferenceSpecFileKey, task.ReferenceSpecFile, models.DefaultReferenceSpecFileName)
+	referenceFileName, err := chooseBenchFileName(taskPath, benchReferenceSpecFileKey, task.ReferenceSpecFile, benchmodels.DefaultReferenceSpecFileName)
 	if err != nil {
 		return nil, err
 	}
-	referenceSpec := &models.WorkflowSpec{}
+	referenceSpec := &designmodels.WorkflowSpec{}
 	if err := repository.readBenchFile(path.Join(folderPath, referenceFileName), referenceSpec); err != nil {
 		return nil, referencedBenchFileError(taskPath, referenceFileName, err)
 	}
@@ -134,7 +136,7 @@ func (repository *benchTaskRepository) FindTask(taskID string) (*models.BenchTas
 }
 
 // FindPersona reads one persona file at a slash path inside the root, with the same rules as FindTask.
-func (repository *benchTaskRepository) FindPersona(personaPath string) (*models.Persona, error) {
+func (repository *benchTaskRepository) FindPersona(personaPath string) (*sharedmodels.Persona, error) {
 	// 1. Refuse a path that could leave the root ("/abs", "a/../b", "", a trailing slash).
 	if !fs.ValidPath(personaPath) {
 		return nil, bencherrors.NewErrBenchTaskFileInvalid(personaPath, benchReasonInvalidPath, nil)
@@ -149,7 +151,7 @@ func (repository *benchTaskRepository) checkTaskFolder(folderName string) error 
 	if !benchTaskIDPattern.MatchString(folderName) {
 		return bencherrors.NewErrBenchTaskFileInvalid(folderPath, fmt.Sprintf(benchReasonBadFolderName, folderName), nil)
 	}
-	_, err := fs.Stat(repository.taskFiles, path.Join(folderPath, models.BenchTaskFileName))
+	_, err := fs.Stat(repository.taskFiles, path.Join(folderPath, benchmodels.BenchTaskFileName))
 	if errors.Is(err, fs.ErrNotExist) {
 		return bencherrors.NewErrBenchTaskFileInvalid(folderPath, benchReasonFolderWithoutTask, nil)
 	}
@@ -157,12 +159,12 @@ func (repository *benchTaskRepository) checkTaskFolder(folderName string) error 
 }
 
 // readPersonaFile reads one persona file strictly and checks its format version.
-func (repository *benchTaskRepository) readPersonaFile(personaPath string) (*models.Persona, error) {
-	persona := &models.Persona{}
+func (repository *benchTaskRepository) readPersonaFile(personaPath string) (*sharedmodels.Persona, error) {
+	persona := &sharedmodels.Persona{}
 	if err := repository.readBenchFile(personaPath, persona); err != nil {
 		return nil, err
 	}
-	if err := checkBenchSchemaVersion(personaPath, persona.SchemaVersion, models.CurrentPersonaSchemaVersion); err != nil {
+	if err := checkBenchSchemaVersion(personaPath, persona.SchemaVersion, sharedmodels.CurrentPersonaSchemaVersion); err != nil {
 		return nil, err
 	}
 	return persona, nil

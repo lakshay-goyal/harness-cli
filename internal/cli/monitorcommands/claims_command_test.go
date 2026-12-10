@@ -7,7 +7,8 @@ import (
 
 	"harness_cli/internal/apperrors/monitorerrors"
 	"harness_cli/internal/apperrors/sharederrors"
-	"harness_cli/internal/models"
+	"harness_cli/internal/models/designmodels"
+	"harness_cli/internal/models/researchmodels"
 	"harness_cli/internal/services/monitor"
 )
 
@@ -49,15 +50,15 @@ func claimsCommandResult() monitor.ClaimRecheckResult {
 	return monitor.ClaimRecheckResult{
 		TotalClaims: 9,
 		Items: []monitor.ClaimRecheckItem{
-			{ClaimID: "C7", Facet: models.ClaimFacetPlatform, Outcome: monitor.ClaimRecheckOutcomeChanged, OldText: "X API Basic tier allows 100 posts per 24 hours per user", NewText: "X API Basic tier allows 50 posts per 24 hours per user", BoundNodes: []string{"publish"}},
-			{ClaimID: "C12", Facet: models.ClaimFacetPlatform, Outcome: monitor.ClaimRecheckOutcomeConfirmed},
-			{ClaimID: "C9", Facet: models.ClaimFacetPlatform, Outcome: monitor.ClaimRecheckOutcomeUnconfirmed, Reason: "not_verified:single_source"},
+			{ClaimID: "C7", Facet: researchmodels.ClaimFacetPlatform, Outcome: monitor.ClaimRecheckOutcomeChanged, OldText: "X API Basic tier allows 100 posts per 24 hours per user", NewText: "X API Basic tier allows 50 posts per 24 hours per user", BoundNodes: []string{"publish"}},
+			{ClaimID: "C12", Facet: researchmodels.ClaimFacetPlatform, Outcome: monitor.ClaimRecheckOutcomeConfirmed},
+			{ClaimID: "C9", Facet: researchmodels.ClaimFacetPlatform, Outcome: monitor.ClaimRecheckOutcomeUnconfirmed, Reason: "not_verified:single_source"},
 		},
 		ChangedClaims:     []string{"C7"},
 		UnconfirmedClaims: []string{"C9"},
 		SpecFound:         true,
-		Impact:            &models.ImpactAnalysis{ImpactedNodes: []string{"publish"}},
-		Plan:              &models.ReverifyPlan{Bump: models.VersionBumpMinor, Reaccept: models.ReacceptIfLimitTightened, ClaimsToRecheck: []string{"C7"}},
+		Impact:            &designmodels.ImpactAnalysis{ImpactedNodes: []string{"publish"}},
+		Plan:              &designmodels.ReverifyPlan{Bump: designmodels.VersionBumpMinor, Reaccept: designmodels.ReacceptIfLimitTightened, ClaimsToRecheck: []string{"C7"}},
 	}
 }
 
@@ -116,7 +117,7 @@ func TestClaimsRecheckCommandPrintsOutcomesAndNextStep(t *testing.T) {
 	})
 	t.Run("a plan with no impacted nodes prints no Nodes or Next line", func(t *testing.T) {
 		resultData := claimsCommandResult()
-		resultData.Impact = &models.ImpactAnalysis{ImpactedNodes: []string{}}
+		resultData.Impact = &designmodels.ImpactAnalysis{ImpactedNodes: []string{}}
 
 		result := runCommandForTest(t, NewClaimsCommand(&claimsCommandFakeService{result: resultData}), "", "recheck")
 

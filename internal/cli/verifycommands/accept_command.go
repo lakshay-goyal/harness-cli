@@ -10,7 +10,7 @@ import (
 	"harness_cli/internal/adapters"
 	"harness_cli/internal/apperrors/verifyerrors"
 	"harness_cli/internal/cli/sharedcommands"
-	"harness_cli/internal/models"
+	"harness_cli/internal/models/verifymodels"
 	"harness_cli/internal/services/shared"
 	"harness_cli/internal/services/verify"
 )
@@ -68,14 +68,14 @@ func chooseAcceptPrompter(command *cobra.Command, answersPath string) (shared.Pr
 }
 
 // printAcceptanceResult prints the two result lines.
-func printAcceptanceResult(output io.Writer, result models.AcceptanceResult) {
+func printAcceptanceResult(output io.Writer, result verifymodels.AcceptanceResult) {
 	fmt.Fprint(output, formatAcceptanceResult(result))
 }
 
 // formatAcceptanceResult builds the two result lines of `forge accept`.
-func formatAcceptanceResult(result models.AcceptanceResult) string {
+func formatAcceptanceResult(result verifymodels.AcceptanceResult) string {
 	decisionWord := "accepted"
-	if result.Decision == models.AcceptanceDecisionRejected {
+	if result.Decision == verifymodels.AcceptanceDecisionRejected {
 		decisionWord = "rejected"
 	}
 	totalCount := result.PassedCount + result.FailedCount

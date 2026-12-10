@@ -12,7 +12,9 @@ import (
 
 	"harness_cli/internal/apperrors/sharederrors"
 	"harness_cli/internal/cron"
-	"harness_cli/internal/models"
+	"harness_cli/internal/models/designmodels"
+	"harness_cli/internal/models/intakemodels"
+	"harness_cli/internal/models/sharedmodels"
 	"harness_cli/internal/testutil"
 )
 
@@ -20,22 +22,22 @@ import (
 const costTestSource = "https://platform.claude.com/docs/en/about-claude/pricing"
 
 // costTestDailyTrigger fires once a day at 09:00 UTC, which is exactly 30 times in a 720 hour window from 09:00 UTC.
-var costTestDailyTrigger = models.SpecTrigger{Type: models.SpecTriggerSchedule, Cron: "0 9 * * *", Timezone: "UTC"}
+var costTestDailyTrigger = designmodels.SpecTrigger{Type: designmodels.SpecTriggerSchedule, Cron: "0 9 * * *", Timezone: "UTC"}
 
 // costTestSpec builds a spec with a trigger and nodes.
-func costTestSpec(trigger models.SpecTrigger, nodes ...models.SpecNode) *models.WorkflowSpec {
-	return &models.WorkflowSpec{Version: models.CurrentWorkflowSpecVersion, ID: "cost-test", Trigger: trigger, Nodes: nodes}
+func costTestSpec(trigger designmodels.SpecTrigger, nodes ...designmodels.SpecNode) *designmodels.WorkflowSpec {
+	return &designmodels.WorkflowSpec{Version: designmodels.CurrentWorkflowSpecVersion, ID: "cost-test", Trigger: trigger, Nodes: nodes}
 }
 
 // costTestProject projects a spec with the real service, the fixed clock and the job-search intent.
-func costTestProject(t *testing.T, spec *models.WorkflowSpec) (models.CostProjection, error) {
+func costTestProject(t *testing.T, spec *designmodels.WorkflowSpec) (sharedmodels.CostProjection, error) {
 	t.Helper()
 
 	return costTestNewService(t).ProjectMonthlyCost(spec, testutil.NewJobSearchIntent())
 }
 
 // costTestMustProject projects a spec and fails the test on an error.
-func costTestMustProject(t *testing.T, spec *models.WorkflowSpec) models.CostProjection {
+func costTestMustProject(t *testing.T, spec *designmodels.WorkflowSpec) sharedmodels.CostProjection {
 	t.Helper()
 
 	projection, err := costTestProject(t, spec)
@@ -57,7 +59,7 @@ func costTestServiceWithClock(t *testing.T, now time.Time) CostService {
 }
 
 // costTestRequireNotProjectable fails the test unless the error is an ErrCostNotProjectable (exit 2) with the reason.
-func costTestRequireNotProjectable(t *testing.T, projection models.CostProjection, err error, expectedReason string) *sharederrors.ErrCostNotProjectable {
+func costTestRequireNotProjectable(t *testing.T, projection sharedmodels.CostProjection, err error, expectedReason string) *sharederrors.ErrCostNotProjectable {
 	t.Helper()
 
 	var notProjectable *sharederrors.ErrCostNotProjectable
@@ -73,7 +75,7 @@ func costTestRequireNotProjectable(t *testing.T, projection models.CostProjectio
 	if !strings.HasPrefix(err.Error(), "cannot project the monthly cost: "+expectedReason) {
 		t.Errorf("unexpected message %q", err.Error())
 	}
-	if !reflect.DeepEqual(projection, models.CostProjection{}) {
+	if !reflect.DeepEqual(projection, sharedmodels.CostProjection{}) {
 		t.Errorf("expected an empty projection, got %+v", projection)
 	}
 	return notProjectable
@@ -106,7 +108,7 @@ func costTestContainsText(texts []string, wanted string) bool {
 }
 
 // costTestIntentWithZone returns the job-search intent with another owner time zone.
-func costTestIntentWithZone(zone string) *models.IntentContract {
+func costTestIntentWithZone(zone string) *intakemodels.IntentContract {
 	intent := testutil.NewJobSearchIntent()
 	intent.OwnerTimezone = zone
 	return intent
@@ -125,7 +127,7 @@ func TestProjectMonthlyCostCountsRunsFromTheTriggerSchedule(t *testing.T) {
 		}
 	})
 	t.Run("the every form is read when cron is blank", func(t *testing.T) {
-		spec := costTestSpec(models.SpecTrigger{Type: models.SpecTriggerSchedule, Every: "every 15 minutes", Timezone: "UTC"})
+		spec := costTestSpec(designmodels.SpecTrigger{Type: designmodels.SpecTriggerSchedule, Every: "every 15 minutes", Timezone: "UTC"})
 
 		projection := costTestMustProject(t, spec)
 
@@ -134,7 +136,7 @@ func TestProjectMonthlyCostCountsRunsFromTheTriggerSchedule(t *testing.T) {
 		}
 	})
 	t.Run("a blank tz falls back to the owner time zone", func(t *testing.T) {
-		spec := costTestSpec(models.SpecTrigger{Type: models.SpecTriggerSchedule, Cron: "0 9 * * *"})
+		spec := costTestSpec(designmodels.SpecTrigger{Type: designmodels.SpecTriggerSchedule, Cron: "0 9 * * *"})
 
 		projection, err := costTestNewService(t).ProjectMonthlyCost(spec, costTestIntentWithZone("America/New_York"))
 
@@ -153,7 +155,7 @@ func TestProjectMonthlyCostCountsRunsFromTheTriggerSchedule(t *testing.T) {
 	})
 	t.Run("a spring daylight saving change is left to the cron package", func(t *testing.T) {
 		now := time.Date(2027, 3, 20, 12, 0, 0, 0, time.UTC)
-		spec := costTestSpec(models.SpecTrigger{Type: models.SpecTriggerSchedule, Every: "every 15 minutes", Timezone: "Europe/London"})
+		spec := costTestSpec(designmodels.SpecTrigger{Type: designmodels.SpecTriggerSchedule, Every: "every 15 minutes", Timezone: "Europe/London"})
 
 		projection, err := costTestServiceWithClock(t, now).ProjectMonthlyCost(spec, testutil.NewJobSearchIntent())
 
@@ -166,19 +168,19 @@ func TestProjectMonthlyCostCountsRunsFromTheTriggerSchedule(t *testing.T) {
 
 // T08 (R12, E09, E10, E11, E13, E14): a trigger without a usable schedule is not projectable, with the S10 cause kept.
 func TestProjectMonthlyCostRejectsTriggersWithoutAUsableSchedule(t *testing.T) {
-	scheduleTrigger := func(cronText string, zone string) models.SpecTrigger {
-		return models.SpecTrigger{Type: models.SpecTriggerSchedule, Cron: cronText, Timezone: zone}
+	scheduleTrigger := func(cronText string, zone string) designmodels.SpecTrigger {
+		return designmodels.SpecTrigger{Type: designmodels.SpecTriggerSchedule, Cron: cronText, Timezone: zone}
 	}
 	testCases := []struct {
 		name         string
-		spec         *models.WorkflowSpec
-		intent       *models.IntentContract
+		spec         *designmodels.WorkflowSpec
+		intent       *intakemodels.IntentContract
 		reason       string
 		invalidSched bool
 		invalidZone  bool
 	}{
-		{"webhook", costTestSpec(models.SpecTrigger{Type: models.SpecTriggerWebhook}), testutil.NewJobSearchIntent(), `a "webhook" trigger has no schedule, so runs per month are unknown`, false, false},
-		{"manual", costTestSpec(models.SpecTrigger{Type: models.SpecTriggerManual}), testutil.NewJobSearchIntent(), `a "manual" trigger has no schedule, so runs per month are unknown`, false, false},
+		{"webhook", costTestSpec(designmodels.SpecTrigger{Type: designmodels.SpecTriggerWebhook}), testutil.NewJobSearchIntent(), `a "webhook" trigger has no schedule, so runs per month are unknown`, false, false},
+		{"manual", costTestSpec(designmodels.SpecTrigger{Type: designmodels.SpecTriggerManual}), testutil.NewJobSearchIntent(), `a "manual" trigger has no schedule, so runs per month are unknown`, false, false},
 		{"neither cron nor every", costTestSpec(scheduleTrigger("", "UTC")), testutil.NewJobSearchIntent(), `the "schedule" trigger has neither cron nor every`, false, false},
 		{"bad cron", costTestSpec(scheduleTrigger("61 * * * *", "UTC")), testutil.NewJobSearchIntent(), "the trigger schedule cannot be read", true, false},
 		{"both zones blank", costTestSpec(scheduleTrigger("0 9 * * *", "")), costTestIntentWithZone(""), "the time zone cannot be used", false, true},
@@ -208,9 +210,9 @@ func TestProjectMonthlyCostRejectsTriggersWithoutAUsableSchedule(t *testing.T) {
 func TestProjectMonthlyCostPricesLLMAndAgentNodes(t *testing.T) {
 	t.Run("an llm node on tier:fast and an agent on opus with step_cap 3", func(t *testing.T) {
 		spec := costTestSpec(costTestDailyTrigger,
-			models.SpecNode{ID: "action", Kind: models.NodeKindAction},
-			models.SpecNode{ID: "draft", Kind: models.NodeKindLLM, Model: "tier:fast"},
-			models.SpecNode{ID: "research", Kind: models.NodeKindAgent, Model: "claude-opus-5-5", StepCap: 3},
+			designmodels.SpecNode{ID: "action", Kind: designmodels.NodeKindAction},
+			designmodels.SpecNode{ID: "draft", Kind: designmodels.NodeKindLLM, Model: "tier:fast"},
+			designmodels.SpecNode{ID: "research", Kind: designmodels.NodeKindAgent, Model: "claude-opus-5-5", StepCap: 3},
 		)
 
 		projection := costTestMustProject(t, spec)
@@ -232,7 +234,7 @@ func TestProjectMonthlyCostPricesLLMAndAgentNodes(t *testing.T) {
 		}
 	})
 	t.Run("step_cap 0 counts the default 10 steps and says so", func(t *testing.T) {
-		spec := costTestSpec(costTestDailyTrigger, models.SpecNode{ID: "research", Kind: models.NodeKindAgent, Model: "claude-opus-5-5", StepCap: 0})
+		spec := costTestSpec(costTestDailyTrigger, designmodels.SpecNode{ID: "research", Kind: designmodels.NodeKindAgent, Model: "claude-opus-5-5", StepCap: 0})
 
 		projection := costTestMustProject(t, spec)
 
@@ -244,7 +246,7 @@ func TestProjectMonthlyCostPricesLLMAndAgentNodes(t *testing.T) {
 		}
 	})
 	t.Run("only action nodes cost nothing", func(t *testing.T) {
-		projection := costTestMustProject(t, costTestSpec(costTestDailyTrigger, models.SpecNode{ID: "fetch", Kind: models.NodeKindAction}))
+		projection := costTestMustProject(t, costTestSpec(costTestDailyTrigger, designmodels.SpecNode{ID: "fetch", Kind: designmodels.NodeKindAction}))
 
 		if projection.RunsPerMonth != 30 || projection.TotalUSDPerMonth != 0 || projection.LLMUSDPerMonth != 0 {
 			t.Errorf("expected 30 runs and zero totals, got %+v", projection)
@@ -254,7 +256,7 @@ func TestProjectMonthlyCostPricesLLMAndAgentNodes(t *testing.T) {
 		}
 	})
 	t.Run("an llm node without a model is priced on the default model", func(t *testing.T) {
-		projection := costTestMustProject(t, costTestSpec(costTestDailyTrigger, models.SpecNode{ID: "draft", Kind: models.NodeKindLLM}))
+		projection := costTestMustProject(t, costTestSpec(costTestDailyTrigger, designmodels.SpecNode{ID: "draft", Kind: designmodels.NodeKindLLM}))
 
 		if !costTestClose(projection.PerNode["draft"], 30*0.018) {
 			t.Errorf("expected %v, got %v", 30*0.018, projection.PerNode["draft"])
@@ -267,7 +269,7 @@ func TestProjectMonthlyCostPricesLLMAndAgentNodes(t *testing.T) {
 
 // T10 (R13, E18): an unknown model on a node is an unknown price that carries the node id.
 func TestProjectMonthlyCostReturnsUnknownModelPriceWithTheNodeID(t *testing.T) {
-	spec := costTestSpec(costTestDailyTrigger, models.SpecNode{ID: "draft", Kind: models.NodeKindLLM, Model: "tier:smart"})
+	spec := costTestSpec(costTestDailyTrigger, designmodels.SpecNode{ID: "draft", Kind: designmodels.NodeKindLLM, Model: "tier:smart"})
 
 	projection, err := costTestProject(t, spec)
 
@@ -279,7 +281,7 @@ func TestProjectMonthlyCostReturnsUnknownModelPriceWithTheNodeID(t *testing.T) {
 	if err.Error() != expectedMessage {
 		t.Errorf("expected message %q, got %q", expectedMessage, err.Error())
 	}
-	if !reflect.DeepEqual(projection, models.CostProjection{}) {
+	if !reflect.DeepEqual(projection, sharedmodels.CostProjection{}) {
 		t.Errorf("expected an empty projection, got %+v", projection)
 	}
 }
@@ -287,9 +289,9 @@ func TestProjectMonthlyCostReturnsUnknownModelPriceWithTheNodeID(t *testing.T) {
 // T11 (R10, R20, E20): the assumptions come in the fixed order and with the exact texts of section 4.5.
 func TestProjectMonthlyCostListsAssumptionsInAFixedOrder(t *testing.T) {
 	spec := costTestSpec(costTestDailyTrigger,
-		models.SpecNode{ID: "write_post", Kind: models.NodeKindLLM},
-		models.SpecNode{ID: "each_row", Kind: models.NodeKindMap},
-		models.SpecNode{ID: "researcher", Kind: models.NodeKindAgent, Model: "claude-opus-5-5"},
+		designmodels.SpecNode{ID: "write_post", Kind: designmodels.NodeKindLLM},
+		designmodels.SpecNode{ID: "each_row", Kind: designmodels.NodeKindMap},
+		designmodels.SpecNode{ID: "researcher", Kind: designmodels.NodeKindAgent, Model: "claude-opus-5-5"},
 	)
 
 	projection := costTestMustProject(t, spec)
@@ -348,7 +350,7 @@ func TestProjectMonthlyCostFlagsPricesOlderThanTheRecheckPeriod(t *testing.T) {
 
 // T27 (D08, E14): the service is pure: the spec is not changed and every result is fresh.
 func TestProjectMonthlyCostIsPureAndReturnsFreshResults(t *testing.T) {
-	spec := costTestSpec(costTestDailyTrigger, models.SpecNode{ID: "draft", Kind: models.NodeKindLLM, Model: "tier:fast"})
+	spec := costTestSpec(costTestDailyTrigger, designmodels.SpecNode{ID: "draft", Kind: designmodels.NodeKindLLM, Model: "tier:fast"})
 	before, beforeErr := json.Marshal(spec)
 	if beforeErr != nil {
 		t.Fatalf("expected the spec to encode, got %v", beforeErr)
@@ -379,27 +381,27 @@ func TestProjectMonthlyCostIsPureAndReturnsFreshResults(t *testing.T) {
 // T28 (R07, R12, E15, E16): the trigger type matches exactly; poll works like schedule.
 func TestProjectMonthlyCostMatchesTriggerTypesExactly(t *testing.T) {
 	for _, triggerType := range []string{"Schedule", " schedule", "schedule ", "cron"} {
-		spec := costTestSpec(models.SpecTrigger{Type: triggerType, Cron: "0 9 * * *", Timezone: "UTC"})
+		spec := costTestSpec(designmodels.SpecTrigger{Type: triggerType, Cron: "0 9 * * *", Timezone: "UTC"})
 
 		projection, err := costTestProject(t, spec)
 
 		_ = costTestRequireNotProjectable(t, projection, err, "a "+strconv.Quote(triggerType)+" trigger has no schedule, so runs per month are unknown")
 	}
 
-	pollSpec := costTestSpec(models.SpecTrigger{Type: models.SpecTriggerPoll, Every: "every 1 hours", Timezone: "UTC"})
+	pollSpec := costTestSpec(designmodels.SpecTrigger{Type: designmodels.SpecTriggerPoll, Every: "every 1 hours", Timezone: "UTC"})
 	if projection := costTestMustProject(t, pollSpec); projection.RunsPerMonth != 720 {
 		t.Errorf("expected 720 poll runs, got %d", projection.RunsPerMonth)
 	}
 
-	emptyPollSpec := costTestSpec(models.SpecTrigger{Type: models.SpecTriggerPoll, Timezone: "UTC"})
+	emptyPollSpec := costTestSpec(designmodels.SpecTrigger{Type: designmodels.SpecTriggerPoll, Timezone: "UTC"})
 	projection, err := costTestProject(t, emptyPollSpec)
 	_ = costTestRequireNotProjectable(t, projection, err, `the "poll" trigger has neither cron nor every`)
 }
 
 // T29 (R07, E17, E18): a blank cron (even only spaces) falls back to every; a set cron wins over every.
 func TestProjectMonthlyCostPrefersCronAndTreatsSpacesAsBlank(t *testing.T) {
-	spacesCron := costTestSpec(models.SpecTrigger{Type: models.SpecTriggerSchedule, Cron: "   ", Every: "every 1 hours", Timezone: "UTC"})
-	bothSet := costTestSpec(models.SpecTrigger{Type: models.SpecTriggerSchedule, Cron: "0 9 * * *", Every: "every 1 hours", Timezone: "UTC"})
+	spacesCron := costTestSpec(designmodels.SpecTrigger{Type: designmodels.SpecTriggerSchedule, Cron: "   ", Every: "every 1 hours", Timezone: "UTC"})
+	bothSet := costTestSpec(designmodels.SpecTrigger{Type: designmodels.SpecTriggerSchedule, Cron: "0 9 * * *", Every: "every 1 hours", Timezone: "UTC"})
 
 	if projection := costTestMustProject(t, spacesCron); projection.RunsPerMonth != 720 {
 		t.Errorf("expected the every form (720 runs) for a spaces-only cron, got %d", projection.RunsPerMonth)
@@ -412,7 +414,7 @@ func TestProjectMonthlyCostPrefersCronAndTreatsSpacesAsBlank(t *testing.T) {
 // T30 (R12, E19): an every shorthand that the cron package refuses is not projectable and keeps the cause.
 func TestProjectMonthlyCostKeepsTheScheduleErrorOfARefusedEveryForm(t *testing.T) {
 	for _, every := range []string{"every 0 minutes", "every banana", "every 7 minutes"} {
-		spec := costTestSpec(models.SpecTrigger{Type: models.SpecTriggerSchedule, Every: every, Timezone: "UTC"})
+		spec := costTestSpec(designmodels.SpecTrigger{Type: designmodels.SpecTriggerSchedule, Every: every, Timezone: "UTC"})
 
 		projection, err := costTestProject(t, spec)
 
@@ -427,7 +429,7 @@ func TestProjectMonthlyCostKeepsTheScheduleErrorOfARefusedEveryForm(t *testing.T
 // T31 (R12, R20, E20): an unknown or hostile zone name is refused and shown quoted.
 func TestProjectMonthlyCostQuotesAHostileTimeZoneName(t *testing.T) {
 	for _, zone := range []string{"Mars/Olympus", "UTC\x1b[31m"} {
-		spec := costTestSpec(models.SpecTrigger{Type: models.SpecTriggerSchedule, Cron: "0 9 * * *", Timezone: zone})
+		spec := costTestSpec(designmodels.SpecTrigger{Type: designmodels.SpecTriggerSchedule, Cron: "0 9 * * *", Timezone: zone})
 
 		projection, err := costTestProject(t, spec)
 
@@ -444,8 +446,8 @@ func TestProjectMonthlyCostQuotesAHostileTimeZoneName(t *testing.T) {
 
 // T32 (R07, E21): a schedule that does not fire inside the window gives 0 runs and zero costs, not an error.
 func TestProjectMonthlyCostGivesZeroRunsForAScheduleThatDoesNotFireInTheWindow(t *testing.T) {
-	spec := costTestSpec(models.SpecTrigger{Type: models.SpecTriggerSchedule, Cron: "0 0 29 2 *", Timezone: "UTC"},
-		models.SpecNode{ID: "draft", Kind: models.NodeKindLLM, Model: "tier:fast"})
+	spec := costTestSpec(designmodels.SpecTrigger{Type: designmodels.SpecTriggerSchedule, Cron: "0 0 29 2 *", Timezone: "UTC"},
+		designmodels.SpecNode{ID: "draft", Kind: designmodels.NodeKindLLM, Model: "tier:fast"})
 
 	projection := costTestMustProject(t, spec)
 
@@ -456,8 +458,8 @@ func TestProjectMonthlyCostGivesZeroRunsForAScheduleThatDoesNotFireInTheWindow(t
 
 // T33 (R07, E22): a schedule that fires every minute stays finite and agrees with the cron package.
 func TestProjectMonthlyCostCountsAnEveryMinuteSchedule(t *testing.T) {
-	spec := costTestSpec(models.SpecTrigger{Type: models.SpecTriggerSchedule, Cron: "* * * * *", Timezone: "UTC"},
-		models.SpecNode{ID: "draft", Kind: models.NodeKindLLM, Model: "tier:fast"})
+	spec := costTestSpec(designmodels.SpecTrigger{Type: designmodels.SpecTriggerSchedule, Cron: "* * * * *", Timezone: "UTC"},
+		designmodels.SpecNode{ID: "draft", Kind: designmodels.NodeKindLLM, Model: "tier:fast"})
 
 	projection := costTestMustProject(t, spec)
 
@@ -504,7 +506,7 @@ func TestProjectMonthlyCostJudgesStalenessInUTCForAZonedClock(t *testing.T) {
 
 // T36 (R12, E27): a spec with nil nodes gives non-nil PerNode and Assumptions.
 func TestProjectMonthlyCostHandlesASpecWithNoNodes(t *testing.T) {
-	spec := &models.WorkflowSpec{Trigger: costTestDailyTrigger, Nodes: nil}
+	spec := &designmodels.WorkflowSpec{Trigger: costTestDailyTrigger, Nodes: nil}
 
 	projection := costTestMustProject(t, spec)
 
@@ -516,9 +518,9 @@ func TestProjectMonthlyCostHandlesASpecWithNoNodes(t *testing.T) {
 // T37 (R08, E28): a node kind written in another case or not known is ignored, not priced and not an error.
 func TestProjectMonthlyCostIgnoresNodesOfOtherKinds(t *testing.T) {
 	spec := costTestSpec(costTestDailyTrigger,
-		models.SpecNode{ID: "upper", Kind: "LLM", Model: "gpt-x"},
-		models.SpecNode{ID: "odd", Kind: "mystery", Model: "gpt-x"},
-		models.SpecNode{ID: "none", Kind: ""},
+		designmodels.SpecNode{ID: "upper", Kind: "LLM", Model: "gpt-x"},
+		designmodels.SpecNode{ID: "odd", Kind: "mystery", Model: "gpt-x"},
+		designmodels.SpecNode{ID: "none", Kind: ""},
 	)
 
 	projection := costTestMustProject(t, spec)
@@ -530,7 +532,7 @@ func TestProjectMonthlyCostIgnoresNodesOfOtherKinds(t *testing.T) {
 
 // T38 (R08, E29): a negative step_cap counts as the default 10 steps and the assumption shows it.
 func TestProjectMonthlyCostTreatsANegativeStepCapAsTheDefault(t *testing.T) {
-	spec := costTestSpec(costTestDailyTrigger, models.SpecNode{ID: "research", Kind: models.NodeKindAgent, Model: "claude-opus-5-5", StepCap: -1})
+	spec := costTestSpec(costTestDailyTrigger, designmodels.SpecNode{ID: "research", Kind: designmodels.NodeKindAgent, Model: "claude-opus-5-5", StepCap: -1})
 
 	projection := costTestMustProject(t, spec)
 
@@ -545,10 +547,10 @@ func TestProjectMonthlyCostTreatsANegativeStepCapAsTheDefault(t *testing.T) {
 // T39 (R08, E19, E30): repeated ids add up; a blank id uses nodes[i]; a real id nodes[2] shares that key.
 func TestProjectMonthlyCostKeysCostsByNodeIDAndPosition(t *testing.T) {
 	spec := costTestSpec(costTestDailyTrigger,
-		models.SpecNode{ID: "draft", Kind: models.NodeKindLLM, Model: "tier:fast"},
-		models.SpecNode{ID: "draft", Kind: models.NodeKindLLM, Model: "tier:fast"},
-		models.SpecNode{ID: "", Kind: models.NodeKindLLM, Model: "tier:fast"},
-		models.SpecNode{ID: "nodes[2]", Kind: models.NodeKindLLM, Model: "tier:fast"},
+		designmodels.SpecNode{ID: "draft", Kind: designmodels.NodeKindLLM, Model: "tier:fast"},
+		designmodels.SpecNode{ID: "draft", Kind: designmodels.NodeKindLLM, Model: "tier:fast"},
+		designmodels.SpecNode{ID: "", Kind: designmodels.NodeKindLLM, Model: "tier:fast"},
+		designmodels.SpecNode{ID: "nodes[2]", Kind: designmodels.NodeKindLLM, Model: "tier:fast"},
 	)
 
 	projection := costTestMustProject(t, spec)
@@ -565,8 +567,8 @@ func TestProjectMonthlyCostKeysCostsByNodeIDAndPosition(t *testing.T) {
 // T40 (R13, E31): a padded model name is unknown; a blank node id is named by its position.
 func TestProjectMonthlyCostNamesTheNodeOfAnUnknownModelEvenWithoutAnID(t *testing.T) {
 	spec := costTestSpec(costTestDailyTrigger,
-		models.SpecNode{ID: "ok", Kind: models.NodeKindLLM, Model: "tier:fast"},
-		models.SpecNode{ID: "", Kind: models.NodeKindAgent, Model: " claude-opus-5-5"},
+		designmodels.SpecNode{ID: "ok", Kind: designmodels.NodeKindLLM, Model: "tier:fast"},
+		designmodels.SpecNode{ID: "", Kind: designmodels.NodeKindAgent, Model: " claude-opus-5-5"},
 	)
 
 	_, err := costTestProject(t, spec)
@@ -581,10 +583,10 @@ func TestProjectMonthlyCostNamesTheNodeOfAnUnknownModelEvenWithoutAnID(t *testin
 func TestProjectMonthlyCostQuotesUnsafeNodeIDsInAssumptions(t *testing.T) {
 	longPlainID := strings.Repeat("a", 300)
 	spec := costTestSpec(costTestDailyTrigger,
-		models.SpecNode{ID: "a\x1bb", Kind: models.NodeKindLLM},
-		models.SpecNode{ID: "café \U0001F600", Kind: models.NodeKindLLM},
-		models.SpecNode{ID: longPlainID, Kind: models.NodeKindLLM},
-		models.SpecNode{ID: "each\x1brow", Kind: models.NodeKindMap},
+		designmodels.SpecNode{ID: "a\x1bb", Kind: designmodels.NodeKindLLM},
+		designmodels.SpecNode{ID: "café \U0001F600", Kind: designmodels.NodeKindLLM},
+		designmodels.SpecNode{ID: longPlainID, Kind: designmodels.NodeKindLLM},
+		designmodels.SpecNode{ID: "each\x1brow", Kind: designmodels.NodeKindMap},
 	)
 
 	projection := costTestMustProject(t, spec)

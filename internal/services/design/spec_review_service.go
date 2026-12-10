@@ -17,14 +17,15 @@ import (
 	"harness_cli/internal/apperrors/designerrors"
 	"harness_cli/internal/apperrors/sharederrors"
 	"harness_cli/internal/assets"
-	"harness_cli/internal/models"
+	"harness_cli/internal/models/designmodels"
+	"harness_cli/internal/models/sharedmodels"
 	"harness_cli/internal/services/shared"
 )
 
 // SpecReviewService asks an isolated reviewer to check one workflow spec and returns its tagged record.
 type SpecReviewService interface {
 	// ReviewSpec reviews the spec at specPath and returns the record. S38 saves it; this service writes nothing.
-	ReviewSpec(ctx context.Context, specPath string) (models.SpecReview, error)
+	ReviewSpec(ctx context.Context, specPath string) (designmodels.SpecReview, error)
 }
 
 type specReviewService struct {
@@ -54,37 +55,37 @@ func NewSpecReviewService(
 }
 
 // ReviewSpec reviews one spec with the isolated spec reviewer and returns the tagged record.
-func (service *specReviewService) ReviewSpec(ctx context.Context, specPath string) (models.SpecReview, error) {
+func (service *specReviewService) ReviewSpec(ctx context.Context, specPath string) (designmodels.SpecReview, error) {
 	// 1. Check the input.
 	if err := guardSpecReviewPath(specPath); err != nil {
-		return models.SpecReview{}, err
+		return designmodels.SpecReview{}, err
 	}
 	// 2. Load the spec and its hash. Their errors go back unchanged.
 	spec, err := service.specService.GetSpec(specPath)
 	if err != nil {
-		return models.SpecReview{}, err
+		return designmodels.SpecReview{}, err
 	}
 	if err := guardSpecIsLoaded(spec, specPath); err != nil {
-		return models.SpecReview{}, err
+		return designmodels.SpecReview{}, err
 	}
 	specHash, err := service.specService.SpecHash(spec)
 	if err != nil {
-		return models.SpecReview{}, err
+		return designmodels.SpecReview{}, err
 	}
 	// 3. Load the reviewer profile; its model is the judge's model.
-	profile, err := service.profileService.GetProfile(models.ProfileSpecReviewer)
+	profile, err := service.profileService.GetProfile(sharedmodels.ProfileSpecReviewer)
 	if err != nil {
-		return models.SpecReview{}, err
+		return designmodels.SpecReview{}, err
 	}
 	// 4. Build the judge request from the spec only.
 	request, err := service.buildJudgeRequest(specPath, specHash, spec, profile.Model)
 	if err != nil {
-		return models.SpecReview{}, err
+		return designmodels.SpecReview{}, err
 	}
 	// 5. Ask the judge, once more if the verdict breaks the strict shape.
 	judgeResult, findings, err := service.askJudgeForFindings(ctx, request, nodeIdentifiersOf(spec))
 	if err != nil {
-		return models.SpecReview{}, err
+		return designmodels.SpecReview{}, err
 	}
 	// 6. Order the findings, decide the verdict by code and build the record.
 	orderedFindings := orderSpecReviewFindings(findings)
@@ -94,7 +95,7 @@ func (service *specReviewService) ReviewSpec(ctx context.Context, specPath strin
 }
 
 // buildJudgeRequest builds the one request sent to the judge (once per review, so a retry sends the same one).
-func (service *specReviewService) buildJudgeRequest(specPath string, specHash string, spec *models.WorkflowSpec, model string) (adapters.JudgeRequest, error) {
+func (service *specReviewService) buildJudgeRequest(specPath string, specHash string, spec *designmodels.WorkflowSpec, model string) (adapters.JudgeRequest, error) {
 	materials, err := buildSpecReviewMaterials(specPath, specHash, spec)
 	if err != nil {
 		// The cause is the spec (a value JSON cannot hold), not the judge, so the user is told to fix the spec (exit 2).
@@ -115,7 +116,7 @@ func (service *specReviewService) buildJudgeRequest(specPath string, specHash st
 }
 
 // askJudgeForFindings calls the judge up to specReviewAttempts times until a verdict is accepted.
-func (service *specReviewService) askJudgeForFindings(ctx context.Context, request adapters.JudgeRequest, nodeIdentifiers []string) (adapters.JudgeResult, []models.SpecReviewFinding, error) {
+func (service *specReviewService) askJudgeForFindings(ctx context.Context, request adapters.JudgeRequest, nodeIdentifiers []string) (adapters.JudgeResult, []designmodels.SpecReviewFinding, error) {
 	var lastVerdictError error
 	for attempt := 1; attempt <= specReviewAttempts; attempt++ {
 		judgeResult, err := service.judgeAdapter.Judge(ctx, request)
@@ -160,12 +161,12 @@ func (service *specReviewService) failUpstreamWithMessage(causeText string) erro
 }
 
 // buildReviewRecord turns an accepted verdict into the tagged record.
-func (service *specReviewService) buildReviewRecord(specPath string, specHash string, request adapters.JudgeRequest, judgeResult adapters.JudgeResult, findings []models.SpecReviewFinding) models.SpecReview {
+func (service *specReviewService) buildReviewRecord(specPath string, specHash string, request adapters.JudgeRequest, judgeResult adapters.JudgeResult, findings []designmodels.SpecReviewFinding) designmodels.SpecReview {
 	rubricDigest := sha256.Sum256([]byte(request.RubricText))
-	return models.SpecReview{
-		SchemaVersion: models.SpecReviewSchemaVersion,
-		Tag:           models.SpecReviewTag,
-		Reviewer:      models.ProfileSpecReviewer,
+	return designmodels.SpecReview{
+		SchemaVersion: designmodels.SpecReviewSchemaVersion,
+		Tag:           designmodels.SpecReviewTag,
+		Reviewer:      sharedmodels.ProfileSpecReviewer,
 		SpecPath:      specPath,
 		SpecHash:      specHash,
 		Verdict:       decideSpecReviewVerdict(findings),
@@ -182,13 +183,13 @@ func (service *specReviewService) buildReviewRecord(specPath string, specHash st
 }
 
 // logReview writes the one info line of a review: counts only, never text.
-func (service *specReviewService) logReview(review models.SpecReview) {
+func (service *specReviewService) logReview(review designmodels.SpecReview) {
 	service.logger.Info("spec reviewed",
 		"spec_path", review.SpecPath,
 		"verdict", review.Verdict,
-		"block", countSpecReviewFindings(review.Findings, models.SpecReviewSeverityBlock),
-		"major", countSpecReviewFindings(review.Findings, models.SpecReviewSeverityMajor),
-		"minor", countSpecReviewFindings(review.Findings, models.SpecReviewSeverityMinor),
+		"block", countSpecReviewFindings(review.Findings, designmodels.SpecReviewSeverityBlock),
+		"major", countSpecReviewFindings(review.Findings, designmodels.SpecReviewSeverityMajor),
+		"minor", countSpecReviewFindings(review.Findings, designmodels.SpecReviewSeverityMinor),
 		"model_family", review.ModelFamily,
 		"fell_back", review.FellBack,
 	)
@@ -205,14 +206,14 @@ func (service *specReviewService) newRunIdentifier() (string, error) {
 
 // specReviewMaterials is everything the reviewer sees. Field order is the key order of the JSON.
 type specReviewMaterials struct {
-	SpecPath string               `json:"spec_path"`
-	SpecHash string               `json:"spec_hash"`
-	NodeIDs  []string             `json:"node_ids"`
-	Spec     *models.WorkflowSpec `json:"spec"`
+	SpecPath string                     `json:"spec_path"`
+	SpecHash string                     `json:"spec_hash"`
+	NodeIDs  []string                   `json:"node_ids"`
+	Spec     *designmodels.WorkflowSpec `json:"spec"`
 }
 
 // buildSpecReviewMaterials encodes the spec materials as JSON without HTML escaping.
-func buildSpecReviewMaterials(specPath string, specHash string, spec *models.WorkflowSpec) (json.RawMessage, error) {
+func buildSpecReviewMaterials(specPath string, specHash string, spec *designmodels.WorkflowSpec) (json.RawMessage, error) {
 	var buffer bytes.Buffer
 	encoder := json.NewEncoder(&buffer)
 	encoder.SetEscapeHTML(false)
@@ -224,7 +225,7 @@ func buildSpecReviewMaterials(specPath string, specHash string, spec *models.Wor
 }
 
 // nodeIdentifiersOf returns the node ids in spec order; never nil.
-func nodeIdentifiersOf(spec *models.WorkflowSpec) []string {
+func nodeIdentifiersOf(spec *designmodels.WorkflowSpec) []string {
 	nodeIdentifiers := []string{}
 	for _, node := range spec.Nodes {
 		nodeIdentifiers = append(nodeIdentifiers, node.ID)
@@ -233,9 +234,9 @@ func nodeIdentifiersOf(spec *models.WorkflowSpec) []string {
 }
 
 // orderSpecReviewFindings puts block first, then major, then minor (model order kept) and numbers them F1, F2, ...
-func orderSpecReviewFindings(findings []models.SpecReviewFinding) []models.SpecReviewFinding {
-	orderedFindings := []models.SpecReviewFinding{}
-	for _, severity := range []string{models.SpecReviewSeverityBlock, models.SpecReviewSeverityMajor, models.SpecReviewSeverityMinor} {
+func orderSpecReviewFindings(findings []designmodels.SpecReviewFinding) []designmodels.SpecReviewFinding {
+	orderedFindings := []designmodels.SpecReviewFinding{}
+	for _, severity := range []string{designmodels.SpecReviewSeverityBlock, designmodels.SpecReviewSeverityMajor, designmodels.SpecReviewSeverityMinor} {
 		for _, finding := range findings {
 			if finding.Severity != severity {
 				continue
@@ -248,17 +249,17 @@ func orderSpecReviewFindings(findings []models.SpecReviewFinding) []models.SpecR
 }
 
 // decideSpecReviewVerdict is "fix" when any finding blocks or is major, and "pass" otherwise.
-func decideSpecReviewVerdict(findings []models.SpecReviewFinding) string {
+func decideSpecReviewVerdict(findings []designmodels.SpecReviewFinding) string {
 	for _, finding := range findings {
-		if finding.Severity == models.SpecReviewSeverityBlock || finding.Severity == models.SpecReviewSeverityMajor {
-			return models.SpecReviewVerdictFix
+		if finding.Severity == designmodels.SpecReviewSeverityBlock || finding.Severity == designmodels.SpecReviewSeverityMajor {
+			return designmodels.SpecReviewVerdictFix
 		}
 	}
-	return models.SpecReviewVerdictPass
+	return designmodels.SpecReviewVerdictPass
 }
 
 // countSpecReviewFindings counts the findings of one severity.
-func countSpecReviewFindings(findings []models.SpecReviewFinding, severity string) int {
+func countSpecReviewFindings(findings []designmodels.SpecReviewFinding, severity string) int {
 	count := 0
 	for _, finding := range findings {
 		if finding.Severity == severity {

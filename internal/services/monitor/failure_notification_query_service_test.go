@@ -10,7 +10,7 @@ import (
 
 	"harness_cli/internal/apperrors/monitorerrors"
 	"harness_cli/internal/apperrors/sharederrors"
-	"harness_cli/internal/models"
+	"harness_cli/internal/models/monitormodels"
 	"harness_cli/internal/repositories/monitorrepositories"
 	"harness_cli/internal/storage"
 	"harness_cli/internal/testutil"
@@ -54,12 +54,12 @@ func postRunSeed(t *testing.T, world *postRunQueryWorld, count int) {
 	t.Helper()
 
 	for index := 1; index <= count; index++ {
-		notification := models.Notification{
-			SchemaVersion: models.CurrentNotificationSchemaVersion,
+		notification := monitormodels.Notification{
+			SchemaVersion: monitormodels.CurrentNotificationSchemaVersion,
 			Key:           fmt.Sprintf("auth_error:run-%02d", index),
-			Event:         models.NotificationEventAuthError,
+			Event:         monitormodels.NotificationEventAuthError,
 			Channel:       "email",
-			Delivery:      models.NotificationDeliveryLocalFile,
+			Delivery:      monitormodels.NotificationDeliveryLocalFile,
 			RunID:         fmt.Sprintf("run-%02d", index),
 			At:            testutil.FixedTime,
 			Message:       fmt.Sprintf("message %d", index),

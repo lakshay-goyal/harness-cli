@@ -12,7 +12,7 @@ import (
 
 	"harness_cli/internal/adapters"
 	"harness_cli/internal/apperrors/sharederrors"
-	"harness_cli/internal/models"
+	"harness_cli/internal/models/sharedmodels"
 	"harness_cli/internal/sidecar"
 	"harness_cli/internal/testutil"
 )
@@ -279,15 +279,15 @@ func TestRunSendsWireParamsAndReturnsMappedResult(t *testing.T) {
 func TestRunSendsPhaseDerivedFromProfile(t *testing.T) {
 	testCases := []struct {
 		profileName   string
-		expectedPhase models.ProjectPhase
+		expectedPhase sharedmodels.ProjectPhase
 	}{
-		{profileName: models.ProfileInterviewer, expectedPhase: models.PhaseIntake},
-		{profileName: models.ProfileResearcher, expectedPhase: models.PhaseResearch},
-		{profileName: models.ProfileArchitect, expectedPhase: models.PhaseDesign},
-		{profileName: models.ProfileSpecReviewer, expectedPhase: models.PhaseDesign},
-		{profileName: models.ProfileBuilder, expectedPhase: models.PhaseBuild},
-		{profileName: models.ProfileVerifier, expectedPhase: models.PhaseVerify},
-		{profileName: models.ProfileJudge, expectedPhase: models.PhaseVerify},
+		{profileName: sharedmodels.ProfileInterviewer, expectedPhase: sharedmodels.PhaseIntake},
+		{profileName: sharedmodels.ProfileResearcher, expectedPhase: sharedmodels.PhaseResearch},
+		{profileName: sharedmodels.ProfileArchitect, expectedPhase: sharedmodels.PhaseDesign},
+		{profileName: sharedmodels.ProfileSpecReviewer, expectedPhase: sharedmodels.PhaseDesign},
+		{profileName: sharedmodels.ProfileBuilder, expectedPhase: sharedmodels.PhaseBuild},
+		{profileName: sharedmodels.ProfileVerifier, expectedPhase: sharedmodels.PhaseVerify},
+		{profileName: sharedmodels.ProfileJudge, expectedPhase: sharedmodels.PhaseVerify},
 	}
 	for _, testCase := range testCases {
 		t.Run(testCase.profileName, func(t *testing.T) {
@@ -751,7 +751,7 @@ func TestRunStopsWhenSinkFailsInsideHandler(t *testing.T) {
 		t.Errorf("expected Emit to stop after the failure (2 calls), got %d: %v", sink.emitCallCount(), eventTypesOf(sink.recordedEvents()))
 	}
 	decision := sidecarCoreDecisionOf(t, sidecarCoreOnlyAnswer(t, fixture.client))
-	if decision.Allow || decision.Capture || decision.Rule != models.RuleInvalidRequest {
+	if decision.Allow || decision.Capture || decision.Rule != sharedmodels.RuleInvalidRequest {
 		t.Errorf("expected a deny invalid_request for a gate request after the sink failed, got %+v", decision)
 	}
 	if len(fixture.decider.recordedRequests()) != 0 {

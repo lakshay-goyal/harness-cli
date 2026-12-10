@@ -4,7 +4,7 @@ import (
 	"encoding/json"
 
 	"harness_cli/internal/apperrors/deployerrors"
-	"harness_cli/internal/models"
+	"harness_cli/internal/models/deploymodels"
 	"harness_cli/internal/storage"
 )
 
@@ -14,10 +14,10 @@ const liveProbeDirectory = "probes"
 // LiveProbeRepository saves and loads live read probe records (probes/<run-id>.json, spec S77 §4.7).
 type LiveProbeRepository interface {
 	// SaveLiveProbe writes probes/<run-id>.json atomically, as 2-space JSON with a final newline.
-	SaveLiveProbe(record *models.LiveProbeRecord) error
+	SaveLiveProbe(record *deploymodels.LiveProbeRecord) error
 	// FindLiveProbe returns the record: fs.ErrNotExist when missing, ErrLiveProbeRecordCorrupt for bad JSON or a
 	// missing schema_version, ErrUnsupportedLiveProbeVersion for a newer version.
-	FindLiveProbe(runID string) (*models.LiveProbeRecord, error)
+	FindLiveProbe(runID string) (*deploymodels.LiveProbeRecord, error)
 	// LiveProbePath returns "probes/<run-id>.json", relative to the Forge folder.
 	LiveProbePath(runID string) string
 }
@@ -32,7 +32,7 @@ func NewLiveProbeRepository(forgeFileStore storage.FileStore) LiveProbeRepositor
 }
 
 // SaveLiveProbe writes the record as pretty JSON with a final newline (atomically, through the store).
-func (repository *liveProbeRepository) SaveLiveProbe(record *models.LiveProbeRecord) error {
+func (repository *liveProbeRepository) SaveLiveProbe(record *deploymodels.LiveProbeRecord) error {
 	data, err := json.MarshalIndent(record, "", "  ")
 	if err != nil {
 		return err
@@ -42,7 +42,7 @@ func (repository *liveProbeRepository) SaveLiveProbe(record *models.LiveProbeRec
 }
 
 // FindLiveProbe reads one record and checks its schema_version before decoding the rest.
-func (repository *liveProbeRepository) FindLiveProbe(runID string) (*models.LiveProbeRecord, error) {
+func (repository *liveProbeRepository) FindLiveProbe(runID string) (*deploymodels.LiveProbeRecord, error) {
 	recordPath := repository.LiveProbePath(runID)
 	data, err := repository.forgeFileStore.ReadFile(recordPath)
 	if err != nil {
@@ -51,7 +51,7 @@ func (repository *liveProbeRepository) FindLiveProbe(runID string) (*models.Live
 	if err := checkLiveProbeVersion(data, recordPath); err != nil {
 		return nil, err
 	}
-	var record models.LiveProbeRecord
+	var record deploymodels.LiveProbeRecord
 	if err := json.Unmarshal(data, &record); err != nil {
 		return nil, deployerrors.NewErrLiveProbeRecordCorrupt(recordPath)
 	}
@@ -74,8 +74,8 @@ func checkLiveProbeVersion(data []byte, recordPath string) error {
 	if versionOnly.SchemaVersion == nil || *versionOnly.SchemaVersion < 1 {
 		return deployerrors.NewErrLiveProbeRecordCorrupt(recordPath)
 	}
-	if *versionOnly.SchemaVersion > models.CurrentLiveProbeSchemaVersion {
-		return deployerrors.NewErrUnsupportedLiveProbeVersion(*versionOnly.SchemaVersion, models.CurrentLiveProbeSchemaVersion)
+	if *versionOnly.SchemaVersion > deploymodels.CurrentLiveProbeSchemaVersion {
+		return deployerrors.NewErrUnsupportedLiveProbeVersion(*versionOnly.SchemaVersion, deploymodels.CurrentLiveProbeSchemaVersion)
 	}
 	return nil
 }

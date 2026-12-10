@@ -3,7 +3,7 @@ package deploy
 import (
 	"testing"
 
-	"harness_cli/internal/models"
+	"harness_cli/internal/models/designmodels"
 	"harness_cli/internal/repositories/designrepositories"
 	"harness_cli/internal/testutil"
 )
@@ -14,7 +14,7 @@ import (
 const testSpecPath = "spec.yaml"
 
 // loadTestdataSpec loads one test-data file through the real repository.
-func loadTestdataSpec(t *testing.T, fileName string) *models.WorkflowSpec {
+func loadTestdataSpec(t *testing.T, fileName string) *designmodels.WorkflowSpec {
 	t.Helper()
 
 	specRepository := designrepositories.NewSpecRepository(testutil.NewMemoryStoreWithSpec(t, fileName, testSpecPath))

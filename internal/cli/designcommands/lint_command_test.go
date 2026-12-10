@@ -10,7 +10,7 @@ import (
 	"harness_cli/internal/apperrors/sharederrors"
 	"harness_cli/internal/dtos/designdtos"
 	"harness_cli/internal/mappers/designmappers"
-	"harness_cli/internal/models"
+	"harness_cli/internal/models/designmodels"
 	"harness_cli/internal/repositories/designrepositories"
 	"harness_cli/internal/repositories/intakerepositories"
 	"harness_cli/internal/repositories/researchrepositories"
@@ -21,34 +21,34 @@ import (
 
 // fakeSpecLintService returns a fixed report and error and remembers every path it was asked to lint.
 type fakeSpecLintService struct {
-	report         models.LintReport
+	report         designmodels.LintReport
 	err            error
 	requestedPaths []string
 }
 
 // LintSpec remembers the path and returns the fixed report and error.
-func (service *fakeSpecLintService) LintSpec(specPath string) (models.LintReport, error) {
+func (service *fakeSpecLintService) LintSpec(specPath string) (designmodels.LintReport, error) {
 	service.requestedPaths = append(service.requestedPaths, specPath)
 	return service.report, service.err
 }
 
 // lintCommandLinkWarning is the x-posting warning of spec §4: DraftPost requires only text.
-var lintCommandLinkWarning = models.LintFinding{
-	RuleID: "L0-02", Severity: models.LintSeverityWarning, NodeID: "publish", Path: "nodes[4].in.link",
+var lintCommandLinkWarning = designmodels.LintFinding{
+	RuleID: "L0-02", Severity: designmodels.LintSeverityWarning, NodeID: "publish", Path: "nodes[4].in.link",
 	Message: "input link of publish binds draft.out.link, which DraftPost does not require; publish may receive no value",
 }
 
 // lintCommandPassingReport is a passing report with one warning and two rules.
-func lintCommandPassingReport() models.LintReport {
-	return models.LintReport{SpecPath: "spec.yaml", RulesRun: 2, Passed: true, Findings: []models.LintFinding{lintCommandLinkWarning}}
+func lintCommandPassingReport() designmodels.LintReport {
+	return designmodels.LintReport{SpecPath: "spec.yaml", RulesRun: 2, Passed: true, Findings: []designmodels.LintFinding{lintCommandLinkWarning}}
 }
 
 // lintCommandFailingReport is the §4 report of lint_l0_01_unreachable.yaml: two errors and one warning.
-func lintCommandFailingReport() models.LintReport {
-	return models.LintReport{SpecPath: "spec.yaml", RulesRun: 2, Passed: false, Findings: []models.LintFinding{
-		{RuleID: "L0-01", Severity: models.LintSeverityError, NodeID: "archive", Path: "nodes[6]",
+func lintCommandFailingReport() designmodels.LintReport {
+	return designmodels.LintReport{SpecPath: "spec.yaml", RulesRun: 2, Passed: false, Findings: []designmodels.LintFinding{
+		{RuleID: "L0-01", Severity: designmodels.LintSeverityError, NodeID: "archive", Path: "nodes[6]",
 			Message: "archive has no edges, so it is not connected to the workflow"},
-		{RuleID: "L0-02", Severity: models.LintSeverityError, NodeID: "archive", Path: "nodes[6].in.row",
+		{RuleID: "L0-02", Severity: designmodels.LintSeverityError, NodeID: "archive", Path: "nodes[6].in.row",
 			Message: "input row of archive binds next_post, but next_post is not upstream of archive (no edge path)"},
 		lintCommandLinkWarning,
 	}}
@@ -137,13 +137,13 @@ func TestLintCommandOnTheRealServicePrintsTheUnreachableReportAndExitsSix(t *tes
 func TestLintCommandJSONOutputMatchesTheReport(t *testing.T) {
 	testCases := []struct {
 		name             string
-		report           models.LintReport
+		report           designmodels.LintReport
 		err              error
 		expectedExitCode int
 	}{
 		{name: "failing report", report: lintCommandFailingReport(), err: lintCommandFailedError(), expectedExitCode: sharederrors.ExitCodeCheckFailed},
 		{name: "passing report", report: lintCommandPassingReport(), expectedExitCode: sharederrors.ExitCodeSuccess},
-		{name: "passing report without findings", report: models.LintReport{SpecPath: "spec.yaml", RulesRun: 2, Passed: true, Findings: []models.LintFinding{}},
+		{name: "passing report without findings", report: designmodels.LintReport{SpecPath: "spec.yaml", RulesRun: 2, Passed: true, Findings: []designmodels.LintFinding{}},
 			expectedExitCode: sharederrors.ExitCodeSuccess},
 	}
 

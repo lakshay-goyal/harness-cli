@@ -4,21 +4,21 @@ import (
 	"testing"
 	"time"
 
-	"harness_cli/internal/models"
+	"harness_cli/internal/models/monitormodels"
 )
 
 // northStarMapperRate returns a pointer to a rate value.
 func northStarMapperRate(rate float64) *float64 { return &rate }
 
 // northStarMapperResult builds a result with the counts and a matching rate.
-func northStarMapperResult(kept int, eligible int) *models.NorthStarResult {
-	result := &models.NorthStarResult{
+func northStarMapperResult(kept int, eligible int) *monitormodels.NorthStarResult {
+	result := &monitormodels.NorthStarResult{
 		MeasuredAt: time.Date(2026, 11, 28, 9, 0, 0, 0, time.UTC),
-		KeepDays:   models.NorthStarKeepDays,
+		KeepDays:   monitormodels.NorthStarKeepDays,
 		Generated:  eligible,
 		Eligible:   eligible,
 		Kept:       kept,
-		Workflows:  []models.NorthStarWorkflow{},
+		Workflows:  []monitormodels.NorthStarWorkflow{},
 	}
 	if eligible > 0 {
 		result.Rate = northStarMapperRate(float64(kept) / float64(eligible))
@@ -33,12 +33,12 @@ func TestToNorthStarDTOFormatsRateAndTimes(t *testing.T) {
 	result := northStarMapperResult(1, 2)
 	result.TooYoung = 1
 	result.NotDeployed = 1
-	result.Workflows = []models.NorthStarWorkflow{
-		{Directory: "/work/x-poster", Name: "x-poster", Status: models.NorthStarStatusKept, DeployedAt: &deployedAt, AgeDays: 58,
-			Checks:  []models.NorthStarCheck{{Name: models.NorthStarCheckVerified, Status: models.NorthStarCheckPass, Reason: "verdict pass"}},
+	result.Workflows = []monitormodels.NorthStarWorkflow{
+		{Directory: "/work/x-poster", Name: "x-poster", Status: monitormodels.NorthStarStatusKept, DeployedAt: &deployedAt, AgeDays: 58,
+			Checks:  []monitormodels.NorthStarCheck{{Name: monitormodels.NorthStarCheckVerified, Status: monitormodels.NorthStarCheckPass, Reason: "verdict pass"}},
 			Reasons: []string{}},
-		{Directory: "/work/fresh", Name: "fresh", Status: models.NorthStarStatusTooYoung, DeployedAt: &deployedAt, EligibleAt: &eligibleAt, Reasons: []string{"too young"}},
-		{Directory: "/work/draft", Name: "draft", Status: models.NorthStarStatusNotDeployed, Reasons: []string{"no deployment"}},
+		{Directory: "/work/fresh", Name: "fresh", Status: monitormodels.NorthStarStatusTooYoung, DeployedAt: &deployedAt, EligibleAt: &eligibleAt, Reasons: []string{"too young"}},
+		{Directory: "/work/draft", Name: "draft", Status: monitormodels.NorthStarStatusNotDeployed, Reasons: []string{"no deployment"}},
 	}
 
 	statusDTO := ToNorthStarDTO(result)
@@ -129,8 +129,8 @@ func TestToNorthStarDTOPrintsEveryTimeInUTC(t *testing.T) {
 	eligibleAt := time.Date(2026, 10, 15, 13, 30, 0, 0, zone)
 	result := northStarMapperResult(0, 0)
 	result.MeasuredAt = time.Date(2026, 11, 28, 14, 30, 0, 0, zone)
-	result.Workflows = []models.NorthStarWorkflow{
-		{Directory: "/work/zone", Name: "zone", Status: models.NorthStarStatusTooYoung, DeployedAt: &deployedAt, EligibleAt: &eligibleAt, Reasons: []string{}},
+	result.Workflows = []monitormodels.NorthStarWorkflow{
+		{Directory: "/work/zone", Name: "zone", Status: monitormodels.NorthStarStatusTooYoung, DeployedAt: &deployedAt, EligibleAt: &eligibleAt, Reasons: []string{}},
 	}
 
 	statusDTO := ToNorthStarDTO(result)

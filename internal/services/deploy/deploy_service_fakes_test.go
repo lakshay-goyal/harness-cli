@@ -16,7 +16,11 @@ import (
 	"time"
 
 	"harness_cli/internal/adapters"
-	"harness_cli/internal/models"
+	"harness_cli/internal/models/deploymodels"
+	"harness_cli/internal/models/designmodels"
+	"harness_cli/internal/models/intakemodels"
+	"harness_cli/internal/models/sharedmodels"
+	"harness_cli/internal/models/verifymodels"
 	"harness_cli/internal/repositories/deployrepositories"
 	"harness_cli/internal/repositories/designrepositories"
 	"harness_cli/internal/repositories/intakerepositories"
@@ -133,7 +137,7 @@ func (runner *deployFakeNodeRunner) Run(ctx context.Context, request adapters.No
 	if runner.clock != nil {
 		runner.clock.advance(runner.runDuration)
 	}
-	step := deployNodeStep{stdout: deploySummaryLine(models.RunStatusSucceeded, "", "")}
+	step := deployNodeStep{stdout: deploySummaryLine(deploymodels.RunStatusSucceeded, "", "")}
 	if len(runner.steps) > 0 {
 		stepIndex := len(runner.requests) - 1
 		if stepIndex >= len(runner.steps) {
@@ -201,7 +205,7 @@ func deploySummaryLine(status string, failedNode string, errorCode string) strin
 
 // deployAddPendingApproval adds one pending entry to approvals/<run id>.json, creating the file when missing.
 func deployAddPendingApproval(fileStore storage.FileStore, runID string, nodeID string, timeoutAt string) error {
-	approvalFile := models.ApprovalFile{SchemaVersion: 1, RunID: runID, Entries: []models.ApprovalEntry{}}
+	approvalFile := deploymodels.ApprovalFile{SchemaVersion: 1, RunID: runID, Entries: []deploymodels.ApprovalEntry{}}
 	existing, err := fileStore.ReadFile("approvals/" + runID + ".json")
 	if err == nil {
 		if decodeError := json.Unmarshal(existing, &approvalFile); decodeError != nil {
@@ -210,8 +214,8 @@ func deployAddPendingApproval(fileStore storage.FileStore, runID string, nodeID 
 	} else if !errors.Is(err, fs.ErrNotExist) {
 		return err
 	}
-	approvalFile.Entries = append(approvalFile.Entries, models.ApprovalEntry{
-		NodeID: nodeID, Status: models.ApprovalStatusPending, Channel: "cli", Summary: "would post to x: hello",
+	approvalFile.Entries = append(approvalFile.Entries, deploymodels.ApprovalEntry{
+		NodeID: nodeID, Status: deploymodels.ApprovalStatusPending, Channel: "cli", Summary: "would post to x: hello",
 		Payload: json.RawMessage(`{"text":"hello"}`), RequestedAt: "2026-11-28T08:59:00.000Z", TimeoutAt: timeoutAt,
 	})
 	sort.Slice(approvalFile.Entries, func(left int, right int) bool {
@@ -286,8 +290,8 @@ func (runLock *deployFakeRunLock) ReplaceStale(expectedHolder []byte, content []
 type deployFakeSecretScanner struct{}
 
 // FindLiteralSecrets returns one match per copy of the fake secret.
-func (deployFakeSecretScanner) FindLiteralSecrets(text string) []models.SecretMatch {
-	matches := []models.SecretMatch{}
+func (deployFakeSecretScanner) FindLiteralSecrets(text string) []sharedmodels.SecretMatch {
+	matches := []sharedmodels.SecretMatch{}
 	searchFrom := 0
 	for {
 		index := strings.Index(text[searchFrom:], deployTestSecretValue)
@@ -295,7 +299,7 @@ func (deployFakeSecretScanner) FindLiteralSecrets(text string) []models.SecretMa
 			return matches
 		}
 		start := searchFrom + index
-		matches = append(matches, models.SecretMatch{Rule: models.SecretRuleAnthropicAPIKey, Start: start, End: start + len(deployTestSecretValue)})
+		matches = append(matches, sharedmodels.SecretMatch{Rule: sharedmodels.SecretRuleAnthropicAPIKey, Start: start, End: start + len(deployTestSecretValue)})
 		searchFrom = start + len(deployTestSecretValue)
 	}
 }
@@ -303,22 +307,22 @@ func (deployFakeSecretScanner) FindLiteralSecrets(text string) []models.SecretMa
 // deployFakeSpecService returns the fixture spec; SpecHash is the real S05 hash.
 type deployFakeSpecService struct {
 	design.SpecService
-	spec *models.WorkflowSpec
+	spec *designmodels.WorkflowSpec
 }
 
 // GetSpec returns the current spec.
-func (service *deployFakeSpecService) GetSpec(path string) (*models.WorkflowSpec, error) {
+func (service *deployFakeSpecService) GetSpec(path string) (*designmodels.WorkflowSpec, error) {
 	return service.spec, nil
 }
 
 // deployFakeIntentService returns the fixture intent; IntentHash is the real S04 hash.
 type deployFakeIntentService struct {
 	intake.IntentService
-	intent *models.IntentContract
+	intent *intakemodels.IntentContract
 }
 
 // GetIntent returns the current intent.
-func (service *deployFakeIntentService) GetIntent() (*models.IntentContract, error) {
+func (service *deployFakeIntentService) GetIntent() (*intakemodels.IntentContract, error) {
 	return service.intent, nil
 }
 
@@ -388,26 +392,26 @@ func (deployUnreadableFileStore) FileExists(string) (bool, error) { return true,
 func (deployUnreadableFileStore) ReadFile(string) ([]byte, error) { return nil, testutil.ErrDiskFull }
 
 // deployXPostingSpec is the x-posting spec: weekday schedule in Berlin, an llm, a human and an action node.
-func deployXPostingSpec() *models.WorkflowSpec {
-	return &models.WorkflowSpec{
+func deployXPostingSpec() *designmodels.WorkflowSpec {
+	return &designmodels.WorkflowSpec{
 		Version: 1,
 		ID:      "x-scheduled-posts",
 		Intent:  ".forge/intent.yaml",
-		Trigger: models.SpecTrigger{Type: models.SpecTriggerSchedule, Cron: "0 9,13,18 * * 1-5", Timezone: "Europe/Berlin"},
+		Trigger: designmodels.SpecTrigger{Type: designmodels.SpecTriggerSchedule, Cron: "0 9,13,18 * * 1-5", Timezone: "Europe/Berlin"},
 		Secrets: []string{"X_API_TOKEN"},
-		Nodes: []models.SpecNode{
-			{ID: "draft", Kind: models.NodeKindLLM},
-			{ID: "approve", Kind: models.NodeKindHuman, Human: &models.HumanGate{Channel: "cli", Timeout: "24h"}},
-			{ID: "publish", Kind: models.NodeKindAction, Uses: "mcp:x/create_post", Effects: models.NodeEffectExternalWrite},
+		Nodes: []designmodels.SpecNode{
+			{ID: "draft", Kind: designmodels.NodeKindLLM},
+			{ID: "approve", Kind: designmodels.NodeKindHuman, Human: &designmodels.HumanGate{Channel: "cli", Timeout: "24h"}},
+			{ID: "publish", Kind: designmodels.NodeKindAction, Uses: "mcp:x/create_post", Effects: designmodels.NodeEffectExternalWrite},
 		},
 		Edges: [][2]string{{"draft", "approve"}, {"approve", "publish"}},
 	}
 }
 
 // deployIntent is the job-search intent with L2 autonomy and three canary runs.
-func deployIntent() *models.IntentContract {
+func deployIntent() *intakemodels.IntentContract {
 	intent := testutil.NewJobSearchIntent()
-	intent.Autonomy = models.AutonomyApproveFirstRuns
+	intent.Autonomy = intakemodels.AutonomyApproveFirstRuns
 	intent.CanaryRuns = 3
 	return intent
 }
@@ -442,7 +446,7 @@ func newDeployServiceFixture(t *testing.T) *deployServiceFixture {
 	phaseService := newTestPhaseService(forgeMemory, clock.currentTime)
 	deployPassPhasesThroughSimulate(t, phaseService)
 	projectStore := storage.NewMemoryFileStore()
-	if err := projectStore.WriteFile(models.CompiledEntryFile, []byte("// main\n")); err != nil {
+	if err := projectStore.WriteFile(verifymodels.CompiledEntryFile, []byte("// main\n")); err != nil {
 		t.Fatalf("could not write src/main.ts: %v", err)
 	}
 	realSpecService := design.NewSpecService(designrepositories.NewSpecRepository(storage.NewMemoryFileStore()), testutil.DiscardLogger())
@@ -520,22 +524,22 @@ func (fixture *deployServiceFixture) specHash(t *testing.T) string {
 }
 
 // canaryDeployment is a saved-shape canary deployment of the fixture: daily 09:00 UTC, L2, three canary runs.
-func (fixture *deployServiceFixture) canaryDeployment(t *testing.T) *models.Deployment {
+func (fixture *deployServiceFixture) canaryDeployment(t *testing.T) *deploymodels.Deployment {
 	t.Helper()
 
-	return &models.Deployment{
-		SchemaVersion:      models.CurrentDeploymentSchemaVersion,
-		Target:             models.DeployTargetLocalCron,
+	return &deploymodels.Deployment{
+		SchemaVersion:      deploymodels.CurrentDeploymentSchemaVersion,
+		Target:             deploymodels.DeployTargetLocalCron,
 		Scheduler:          "crontab",
 		EntryID:            DeployEntryID(deployTestForgeDirectory),
-		Status:             models.DeploymentStatusCanary,
+		Status:             deploymodels.DeploymentStatusCanary,
 		SpecHash:           fixture.specHash(t),
 		IntentHash:         strings.Repeat("4b", 32),
-		Autonomy:           string(models.AutonomyApproveFirstRuns),
+		Autonomy:           string(intakemodels.AutonomyApproveFirstRuns),
 		CanaryRunsRequired: 3,
 		Schedule:           "0 9 * * *",
 		TimeZone:           "UTC",
-		ScheduleMode:       models.ScheduleModeCalendar,
+		ScheduleMode:       deploymodels.ScheduleModeCalendar,
 		InstalledSchedule:  "0 9 * * *",
 		Command:            []string{deployTestForgeExecutable, "runs", "start", "--scheduled"},
 		DeployedAt:         testutil.FixedTime,
@@ -544,7 +548,7 @@ func (fixture *deployServiceFixture) canaryDeployment(t *testing.T) *models.Depl
 }
 
 // writeDeployment saves the deployment into the forge store through the real repository.
-func (fixture *deployServiceFixture) writeDeployment(t *testing.T, deployment *models.Deployment) {
+func (fixture *deployServiceFixture) writeDeployment(t *testing.T, deployment *deploymodels.Deployment) {
 	t.Helper()
 
 	if err := deployrepositories.NewDeploymentRepository(fixture.forgeMemory).SaveDeployment(deployment); err != nil {
@@ -553,7 +557,7 @@ func (fixture *deployServiceFixture) writeDeployment(t *testing.T, deployment *m
 }
 
 // savedDeployment reads deploy/deployment.json back, failing the test when it is missing.
-func (fixture *deployServiceFixture) savedDeployment(t *testing.T) *models.Deployment {
+func (fixture *deployServiceFixture) savedDeployment(t *testing.T) *deploymodels.Deployment {
 	t.Helper()
 
 	deployment, err := deployrepositories.NewDeploymentRepository(fixture.forgeMemory).FindDeployment()
@@ -575,7 +579,7 @@ func (fixture *deployServiceFixture) deploymentFileExists(t *testing.T) bool {
 }
 
 // indexEntries reads deploy/runs.jsonl back.
-func (fixture *deployServiceFixture) indexEntries(t *testing.T) []models.RunIndexEntry {
+func (fixture *deployServiceFixture) indexEntries(t *testing.T) []deploymodels.RunIndexEntry {
 	t.Helper()
 
 	entries, err := deployrepositories.NewRunRepository(fixture.forgeMemory).ListRunIndexEntries()
@@ -606,7 +610,7 @@ func (fixture *deployServiceFixture) approvalFileText(runID string) string {
 }
 
 // approvalEntry returns one entry of approvals/<id>.json, failing the test when it is missing.
-func (fixture *deployServiceFixture) approvalEntry(t *testing.T, runID string, nodeID string) models.ApprovalEntry {
+func (fixture *deployServiceFixture) approvalEntry(t *testing.T, runID string, nodeID string) deploymodels.ApprovalEntry {
 	t.Helper()
 
 	approvalFile, err := deployrepositories.NewApprovalRepository(fixture.forgeMemory).FindApprovalFile(runID)
@@ -619,11 +623,11 @@ func (fixture *deployServiceFixture) approvalEntry(t *testing.T, runID string, n
 		}
 	}
 	t.Fatalf("expected an approval entry for %s, got %+v", nodeID, approvalFile.Entries)
-	return models.ApprovalEntry{}
+	return deploymodels.ApprovalEntry{}
 }
 
 // phaseStatus returns the status of one phase.
-func (fixture *deployServiceFixture) phaseStatus(t *testing.T, phase models.ProjectPhase) models.PhaseRecord {
+func (fixture *deployServiceFixture) phaseStatus(t *testing.T, phase sharedmodels.ProjectPhase) sharedmodels.PhaseRecord {
 	t.Helper()
 
 	state, err := fixture.phaseService.CurrentState()
@@ -652,7 +656,7 @@ func (fixture *deployServiceFixture) auditKinds(t *testing.T) []string {
 func (fixture *deployServiceFixture) startDeployPhase(t *testing.T) {
 	t.Helper()
 
-	if err := fixture.phaseService.StartPhase(models.PhaseDeploy); err != nil {
+	if err := fixture.phaseService.StartPhase(sharedmodels.PhaseDeploy); err != nil {
 		t.Fatalf("could not start phase deploy: %v", err)
 	}
 }
@@ -661,8 +665,8 @@ func (fixture *deployServiceFixture) startDeployPhase(t *testing.T) {
 func deployPassPhasesThroughSimulate(t *testing.T, phaseService shared.PhaseService) {
 	t.Helper()
 
-	for _, phaseGate := range models.PipelinePhases() {
-		if phaseGate.Phase == models.PhaseDeploy {
+	for _, phaseGate := range sharedmodels.PipelinePhases() {
+		if phaseGate.Phase == sharedmodels.PhaseDeploy {
 			return
 		}
 		deployPassOnePhase(t, phaseService, phaseGate)
@@ -670,13 +674,13 @@ func deployPassPhasesThroughSimulate(t *testing.T, phaseService shared.PhaseServ
 }
 
 // deployPassOnePhase starts one phase, approves its gate and completes it.
-func deployPassOnePhase(t *testing.T, phaseService shared.PhaseService, phaseGate models.PhaseGate) {
+func deployPassOnePhase(t *testing.T, phaseService shared.PhaseService, phaseGate sharedmodels.PhaseGate) {
 	t.Helper()
 
 	if err := phaseService.StartPhase(phaseGate.Phase); err != nil {
 		t.Fatalf("could not start %s: %v", phaseGate.Phase, err)
 	}
-	gate := models.GateRecord{Gate: phaseGate.Gate, Decision: models.GateDecisionApproved, DecidedBy: models.GateDeciderUser}
+	gate := sharedmodels.GateRecord{Gate: phaseGate.Gate, Decision: sharedmodels.GateDecisionApproved, DecidedBy: sharedmodels.GateDeciderUser}
 	if err := phaseService.RecordGate(gate); err != nil {
 		t.Fatalf("could not approve %s: %v", phaseGate.Gate, err)
 	}

@@ -4,14 +4,14 @@ import (
 	"fmt"
 
 	"harness_cli/internal/apperrors/sharederrors"
-	"harness_cli/internal/models"
+	"harness_cli/internal/models/designmodels"
 )
 
 // requiredDesignWeightSum is what the six weights must add up to.
 const requiredDesignWeightSum = 100
 
 // checkDesignWeights makes sure no weight is negative and the six weights add up to 100.
-func checkDesignWeights(weights models.DesignWeights) error {
+func checkDesignWeights(weights designmodels.DesignWeights) error {
 	names := designCriterionNames()
 	values := designWeightValues(weights)
 	sum := 0

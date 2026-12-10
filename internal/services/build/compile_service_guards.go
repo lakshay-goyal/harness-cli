@@ -10,7 +10,8 @@ import (
 	"harness_cli/internal/adapters"
 	"harness_cli/internal/apperrors/builderrors"
 	"harness_cli/internal/apperrors/sharederrors"
-	"harness_cli/internal/models"
+	"harness_cli/internal/models/buildmodels"
+	"harness_cli/internal/models/designmodels"
 	"harness_cli/internal/services/shared"
 )
 
@@ -42,11 +43,11 @@ func (service *compileService) guardOutDirectory(outDirectory string) error {
 
 // targetNeedsNode reports whether a target's output is checked with node; only TypeScript is (S34 D16).
 func targetNeedsNode(target CompileTarget) bool {
-	return target.Name() == models.CompileTargetTypeScript
+	return target.Name() == buildmodels.CompileTargetTypeScript
 }
 
 // guardSpecHasNoProblems turns S05's problems into ErrCompileSpecInvalid with the count and the first problem.
-func guardSpecHasNoProblems(problems []models.SpecValidationProblem) error {
+func guardSpecHasNoProblems(problems []designmodels.SpecValidationProblem) error {
 	if len(problems) == 0 {
 		return nil
 	}

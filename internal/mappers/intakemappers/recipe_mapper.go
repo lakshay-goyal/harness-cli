@@ -2,11 +2,11 @@ package intakemappers
 
 import (
 	"harness_cli/internal/dtos/intakedtos"
-	"harness_cli/internal/models"
+	"harness_cli/internal/models/intakemodels"
 )
 
 // ToRecipeListDTO turns recipe summaries into the list the user sees. It is never nil, so JSON shows [].
-func ToRecipeListDTO(summaries []models.RecipeSummary) intakedtos.RecipeListDTO {
+func ToRecipeListDTO(summaries []intakemodels.RecipeSummary) intakedtos.RecipeListDTO {
 	rows := []intakedtos.RecipeSummaryDTO{}
 	for _, summary := range summaries {
 		rows = append(rows, intakedtos.RecipeSummaryDTO{
@@ -21,7 +21,7 @@ func ToRecipeListDTO(summaries []models.RecipeSummary) intakedtos.RecipeListDTO 
 }
 
 // ToRecipeDetailDTO turns a full recipe into what `forge recipes show` prints. Lists are copied and never nil.
-func ToRecipeDetailDTO(recipe *models.Recipe) intakedtos.RecipeDetailDTO {
+func ToRecipeDetailDTO(recipe *intakemodels.Recipe) intakedtos.RecipeDetailDTO {
 	slots := []intakedtos.RecipeSlotDTO{}
 	for _, slot := range recipe.Slots {
 		slots = append(slots, intakedtos.RecipeSlotDTO{

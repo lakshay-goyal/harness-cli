@@ -10,7 +10,7 @@ import (
 
 	"harness_cli/internal/apperrors/researcherrors"
 	"harness_cli/internal/apperrors/sharederrors"
-	"harness_cli/internal/models"
+	"harness_cli/internal/models/researchmodels"
 	"harness_cli/internal/storage"
 	"harness_cli/internal/testutil"
 )
@@ -43,7 +43,7 @@ func (store *countingFileStore) AppendFile(relativePath string, data []byte) err
 
 const minimalClaimLine = `{"id":"C1"}`
 
-func newResearchTestClaims(t *testing.T, repository ResearchRepository) []models.Claim {
+func newResearchTestClaims(t *testing.T, repository ResearchRepository) []researchmodels.Claim {
 	t.Helper()
 	claims, err := repository.FindClaims()
 	if err != nil {
@@ -122,7 +122,7 @@ func requireUnsupportedError(t *testing.T, err error, fileName string, lineNumbe
 
 // T03
 func TestPRDExampleClaimLineRoundTripsByteForByte(t *testing.T) {
-	var claim models.Claim
+	var claim researchmodels.Claim
 	if err := json.Unmarshal([]byte(testutil.PRDExampleClaimLine), &claim); err != nil {
 		t.Fatalf("decode failed: %v", err)
 	}
@@ -144,11 +144,11 @@ func TestPRDExampleClaimLineRoundTripsByteForByte(t *testing.T) {
 func TestAppendClaimsThenFindClaimsReturnsThemInOrder(t *testing.T) {
 	store := storage.NewMemoryFileStore()
 	repository := NewResearchRepository(store)
-	firstBatch := []models.Claim{
-		testutil.NewTestClaim("C1", models.ClaimFacetPlatform, models.ClaimLevelMust),
-		testutil.NewTestClaim("C2", models.ClaimFacetLegal, models.ClaimLevelShould),
+	firstBatch := []researchmodels.Claim{
+		testutil.NewTestClaim("C1", researchmodels.ClaimFacetPlatform, researchmodels.ClaimLevelMust),
+		testutil.NewTestClaim("C2", researchmodels.ClaimFacetLegal, researchmodels.ClaimLevelShould),
 	}
-	secondBatch := []models.Claim{testutil.NewTestClaim("C3", models.ClaimFacetBenchmarks, models.ClaimLevelInfo)}
+	secondBatch := []researchmodels.Claim{testutil.NewTestClaim("C3", researchmodels.ClaimFacetBenchmarks, researchmodels.ClaimLevelInfo)}
 
 	if err := repository.AppendClaims(firstBatch); err != nil {
 		t.Fatalf("first append failed: %v", err)
@@ -179,10 +179,10 @@ func TestAppendClaimsThenFindClaimsReturnsThemInOrder(t *testing.T) {
 func TestAppendClaimsWritesAllLinesInOneAppend(t *testing.T) {
 	store := &countingFileStore{MemoryFileStore: storage.NewMemoryFileStore()}
 	repository := NewResearchRepository(store)
-	claims := []models.Claim{
-		testutil.NewTestClaim("C1", models.ClaimFacetPlatform, models.ClaimLevelMust),
-		testutil.NewTestClaim("C2", models.ClaimFacetPlatform, models.ClaimLevelMust),
-		testutil.NewTestClaim("C3", models.ClaimFacetPlatform, models.ClaimLevelMust),
+	claims := []researchmodels.Claim{
+		testutil.NewTestClaim("C1", researchmodels.ClaimFacetPlatform, researchmodels.ClaimLevelMust),
+		testutil.NewTestClaim("C2", researchmodels.ClaimFacetPlatform, researchmodels.ClaimLevelMust),
+		testutil.NewTestClaim("C3", researchmodels.ClaimFacetPlatform, researchmodels.ClaimLevelMust),
 	}
 
 	if err := repository.AppendClaims(claims); err != nil {
@@ -198,10 +198,10 @@ func TestAppendClaimsWritesAllLinesInOneAppend(t *testing.T) {
 func TestAppendClaimsWithNoClaimsWritesNothing(t *testing.T) {
 	testCases := []struct {
 		name   string
-		claims []models.Claim
+		claims []researchmodels.Claim
 	}{
 		{name: "nil list", claims: nil},
-		{name: "empty list", claims: []models.Claim{}},
+		{name: "empty list", claims: []researchmodels.Claim{}},
 	}
 
 	for _, testCase := range testCases {
@@ -231,7 +231,7 @@ func TestAppendClaimsReturnsTheStorageErrorWhenAppendFails(t *testing.T) {
 	writeStoredText(t, memoryStore, ResearchClaimsFile, minimalClaimLine+"\n")
 	repository := NewResearchRepository(appendFailingFileStore{memoryStore})
 
-	err := repository.AppendClaims([]models.Claim{testutil.NewTestClaim("C2", models.ClaimFacetPlatform, models.ClaimLevelMust)})
+	err := repository.AppendClaims([]researchmodels.Claim{testutil.NewTestClaim("C2", researchmodels.ClaimFacetPlatform, researchmodels.ClaimLevelMust)})
 
 	if !errors.Is(err, testutil.ErrDiskFull) {
 		t.Fatalf("expected ErrDiskFull, got %v", err)
@@ -349,10 +349,10 @@ func TestFindClaimsRejectsANewerClaimVersion(t *testing.T) {
 func TestClaimsWithLongUnicodeQuotesAndTimesRoundTrip(t *testing.T) {
 	repository := NewResearchRepository(storage.NewMemoryFileStore())
 	longQuote := strings.Repeat("é—日本", 50000)
-	claim := testutil.NewTestClaim("C1", models.ClaimFacetPlatform, models.ClaimLevelMust)
+	claim := testutil.NewTestClaim("C1", researchmodels.ClaimFacetPlatform, researchmodels.ClaimLevelMust)
 	claim.Sources[0].Quote = longQuote
 
-	if err := repository.AppendClaims([]models.Claim{claim}); err != nil {
+	if err := repository.AppendClaims([]researchmodels.Claim{claim}); err != nil {
 		t.Fatalf("append failed: %v", err)
 	}
 	claims := newResearchTestClaims(t, repository)
@@ -370,15 +370,15 @@ func TestReplaceClaimsOverwritesTheWholeFile(t *testing.T) {
 	store := storage.NewMemoryFileStore()
 	repository := NewResearchRepository(store)
 	for _, identifier := range []string{"C1", "C2", "C3"} {
-		claim := testutil.NewTestClaim(identifier, models.ClaimFacetPlatform, models.ClaimLevelMust)
-		if err := repository.AppendClaims([]models.Claim{claim}); err != nil {
+		claim := testutil.NewTestClaim(identifier, researchmodels.ClaimFacetPlatform, researchmodels.ClaimLevelMust)
+		if err := repository.AppendClaims([]researchmodels.Claim{claim}); err != nil {
 			t.Fatalf("append failed: %v", err)
 		}
 	}
 
-	replaceOne := repository.ReplaceClaims([]models.Claim{testutil.NewTestClaim("C9", models.ClaimFacetLegal, models.ClaimLevelCould)})
+	replaceOne := repository.ReplaceClaims([]researchmodels.Claim{testutil.NewTestClaim("C9", researchmodels.ClaimFacetLegal, researchmodels.ClaimLevelCould)})
 	claimsAfterOne := newResearchTestClaims(t, repository)
-	replaceNone := repository.ReplaceClaims([]models.Claim{})
+	replaceNone := repository.ReplaceClaims([]researchmodels.Claim{})
 	claimsAfterNone := newResearchTestClaims(t, repository)
 
 	if replaceOne != nil || len(claimsAfterOne) != 1 || claimsAfterOne[0].ID != "C9" {
@@ -401,7 +401,7 @@ func TestResearchWritesKeepThePreviousFileWhenWriteFails(t *testing.T) {
 		run      func(repository ResearchRepository) error
 	}{
 		{name: "replace claims", fileName: ResearchClaimsFile, run: func(repository ResearchRepository) error {
-			return repository.ReplaceClaims([]models.Claim{testutil.NewTestClaim("C1", models.ClaimFacetLegal, models.ClaimLevelMust)})
+			return repository.ReplaceClaims([]researchmodels.Claim{testutil.NewTestClaim("C1", researchmodels.ClaimFacetLegal, researchmodels.ClaimLevelMust)})
 		}},
 		{name: "save reference", fileName: ResearchReferenceFile, run: func(repository ResearchRepository) error {
 			return repository.SaveReference(testutil.NewTestReferenceWorkflow())
@@ -459,9 +459,9 @@ func TestSaveReferenceThenFindReferenceReturnsTheSameSteps(t *testing.T) {
 // T16
 func TestSaveGapsThenFindGapsReturnsTheSameDecisions(t *testing.T) {
 	repository := NewResearchRepository(storage.NewMemoryFileStore())
-	savedGaps := testutil.NewTestGapList([]models.Gap{
-		testutil.NewTestGap("G1", models.GapSeverityMust, models.GapDecisionRejected),
-		testutil.NewTestGap("G2", models.GapSeverityCould, models.GapDecisionDeferred),
+	savedGaps := testutil.NewTestGapList([]researchmodels.Gap{
+		testutil.NewTestGap("G1", researchmodels.GapSeverityMust, researchmodels.GapDecisionRejected),
+		testutil.NewTestGap("G2", researchmodels.GapSeverityCould, researchmodels.GapDecisionDeferred),
 	})
 
 	if err := repository.SaveGaps(savedGaps); err != nil {
@@ -490,8 +490,8 @@ func TestSaveGapsThenFindGapsReturnsTheSameDecisions(t *testing.T) {
 func TestSaveResearchFilesWritesVersionAndEmptyListsWithoutChangingTheCaller(t *testing.T) {
 	store := storage.NewMemoryFileStore()
 	repository := NewResearchRepository(store)
-	gapList := &models.GapList{}
-	reference := &models.ReferenceWorkflow{}
+	gapList := &researchmodels.GapList{}
+	reference := &researchmodels.ReferenceWorkflow{}
 
 	if err := repository.SaveGaps(gapList); err != nil {
 		t.Fatalf("save gaps failed: %v", err)
@@ -646,11 +646,11 @@ func TestResearchFindsReturnTheStorageErrorWhenReadFails(t *testing.T) {
 // T23
 func TestResearchTestBuildersRoundTripThroughTheRepository(t *testing.T) {
 	repository := NewResearchRepository(storage.NewMemoryFileStore())
-	claim := testutil.NewTestClaim("C1", models.ClaimFacetPlatform, models.ClaimLevelMust)
-	gapList := testutil.NewTestGapList([]models.Gap{testutil.NewTestGap("G1", models.GapSeverityShould, models.GapDecisionPending)})
+	claim := testutil.NewTestClaim("C1", researchmodels.ClaimFacetPlatform, researchmodels.ClaimLevelMust)
+	gapList := testutil.NewTestGapList([]researchmodels.Gap{testutil.NewTestGap("G1", researchmodels.GapSeverityShould, researchmodels.GapDecisionPending)})
 	reference := testutil.NewTestReferenceWorkflow()
 
-	if err := repository.AppendClaims([]models.Claim{claim}); err != nil {
+	if err := repository.AppendClaims([]researchmodels.Claim{claim}); err != nil {
 		t.Fatalf("append failed: %v", err)
 	}
 	if err := repository.SaveGaps(gapList); err != nil {
@@ -666,7 +666,7 @@ func TestResearchTestBuildersRoundTripThroughTheRepository(t *testing.T) {
 	if gapsError != nil || referenceError != nil {
 		t.Fatalf("find failed: %v %v", gapsError, referenceError)
 	}
-	claim.SchemaVersion = models.CurrentClaimSchemaVersion
+	claim.SchemaVersion = researchmodels.CurrentClaimSchemaVersion
 	foundClaimJSON := marshalForCompare(t, foundClaims[0])
 	expectedClaimJSON := marshalForCompare(t, claim)
 	if foundClaimJSON != expectedClaimJSON {
@@ -772,9 +772,9 @@ func TestFindClaimsReadsAnExplicitZeroOrNullVersionAsOne(t *testing.T) {
 // T28 (E23 of the edge-case list): the caller's claims are never changed.
 func TestAppendClaimsSetsVersionOneOnACopyAndLeavesTheCallerClaimsAlone(t *testing.T) {
 	repository := NewResearchRepository(storage.NewMemoryFileStore())
-	claim := testutil.NewTestClaim("C1", models.ClaimFacetPlatform, models.ClaimLevelMust)
+	claim := testutil.NewTestClaim("C1", researchmodels.ClaimFacetPlatform, researchmodels.ClaimLevelMust)
 	claim.SchemaVersion = 5
-	claims := []models.Claim{claim}
+	claims := []researchmodels.Claim{claim}
 
 	if err := repository.AppendClaims(claims); err != nil {
 		t.Fatalf("append failed: %v", err)
@@ -793,11 +793,11 @@ func TestAppendClaimsSetsVersionOneOnACopyAndLeavesTheCallerClaimsAlone(t *testi
 func TestClaimsWithNewlinesInTextStayOnOneLine(t *testing.T) {
 	store := storage.NewMemoryFileStore()
 	repository := NewResearchRepository(store)
-	claim := testutil.NewTestClaim("C1", models.ClaimFacetPlatform, models.ClaimLevelMust)
+	claim := testutil.NewTestClaim("C1", researchmodels.ClaimFacetPlatform, researchmodels.ClaimLevelMust)
 	claim.Claim = "first\nsecond\r\nthird"
 	claim.Sources[0].Quote = "quote\nwith\rbreaks"
 
-	if err := repository.AppendClaims([]models.Claim{claim}); err != nil {
+	if err := repository.AppendClaims([]researchmodels.Claim{claim}); err != nil {
 		t.Fatalf("append failed: %v", err)
 	}
 	foundClaims := newResearchTestClaims(t, repository)
@@ -814,11 +814,11 @@ func TestClaimsWithNewlinesInTextStayOnOneLine(t *testing.T) {
 func TestClaimCheckedAtWithAnOffsetReadsBackAsTheSameInstant(t *testing.T) {
 	store := storage.NewMemoryFileStore()
 	repository := NewResearchRepository(store)
-	claim := testutil.NewTestClaim("C1", models.ClaimFacetPlatform, models.ClaimLevelMust)
+	claim := testutil.NewTestClaim("C1", researchmodels.ClaimFacetPlatform, researchmodels.ClaimLevelMust)
 	checkedAt := time.Date(2026, 11, 28, 14, 30, 0, 0, time.FixedZone("plus0530", 5*3600+30*60))
 	claim.CheckedAt = &checkedAt
 
-	if err := repository.AppendClaims([]models.Claim{claim}); err != nil {
+	if err := repository.AppendClaims([]researchmodels.Claim{claim}); err != nil {
 		t.Fatalf("append failed: %v", err)
 	}
 	foundClaims := newResearchTestClaims(t, repository)

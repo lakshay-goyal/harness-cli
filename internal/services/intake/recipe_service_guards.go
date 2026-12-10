@@ -8,7 +8,8 @@ import (
 
 	"harness_cli/internal/apperrors/intakeerrors"
 	"harness_cli/internal/apperrors/sharederrors"
-	"harness_cli/internal/models"
+	"harness_cli/internal/models/intakemodels"
+	"harness_cli/internal/models/sharedmodels"
 	"harness_cli/internal/validators"
 )
 
@@ -54,7 +55,7 @@ func guardRecipeVersionShape(version string) error {
 // ---- content rules of a recipe (ErrRecipeInvalid, exit 1) ----
 
 // guardRecipeSummaryRules checks the fields a summary has: id, version, title, description, keywords.
-func guardRecipeSummaryRules(summary models.RecipeSummary) error {
+func guardRecipeSummaryRules(summary intakemodels.RecipeSummary) error {
 	path := recipePathForMessages(summary.ID)
 	if !recipeIDPattern.MatchString(summary.ID) || len(summary.ID) > maxRecipeIDLength {
 		return intakeerrors.NewErrRecipeInvalid(path, "id", "must look like domain/name")
@@ -104,7 +105,7 @@ func guardRecipeKeywords(path string, keywords []string) error {
 }
 
 // guardRecipeIDsAreUnique makes sure no two summaries share an id.
-func guardRecipeIDsAreUnique(summaries []models.RecipeSummary) error {
+func guardRecipeIDsAreUnique(summaries []intakemodels.RecipeSummary) error {
 	seenIDs := map[string]bool{}
 	for _, summary := range summaries {
 		if seenIDs[summary.ID] {
@@ -116,12 +117,12 @@ func guardRecipeIDsAreUnique(summaries []models.RecipeSummary) error {
 }
 
 // guardRecipeContentRules runs the whole rule table of a recipe: summary fields, slots, lists and body.
-func guardRecipeContentRules(recipe *models.Recipe) error {
+func guardRecipeContentRules(recipe *intakemodels.Recipe) error {
 	path := recipePathForMessages(recipe.ID)
-	if recipe.SchemaVersion != models.CurrentRecipeSchemaVersion {
+	if recipe.SchemaVersion != intakemodels.CurrentRecipeSchemaVersion {
 		return intakeerrors.NewErrRecipeInvalid(path, "schema_version", "must be 1")
 	}
-	summary := models.RecipeSummary{ID: recipe.ID, Version: recipe.Version, Title: recipe.Title, Description: recipe.Description, Keywords: recipe.Keywords}
+	summary := intakemodels.RecipeSummary{ID: recipe.ID, Version: recipe.Version, Title: recipe.Title, Description: recipe.Description, Keywords: recipe.Keywords}
 	if err := guardRecipeSummaryRules(summary); err != nil {
 		return err
 	}
@@ -141,7 +142,7 @@ func guardRecipeContentRules(recipe *models.Recipe) error {
 }
 
 // guardRecipeSlots checks every slot, and that slot ids are not repeated.
-func guardRecipeSlots(path string, slots []models.RecipeSlot) error {
+func guardRecipeSlots(path string, slots []intakemodels.RecipeSlot) error {
 	seenSlotIDs := map[string]bool{}
 	for slotIndex, slot := range slots {
 		if err := guardRecipeSlot(path, slotIndex, slot); err != nil {
@@ -156,7 +157,7 @@ func guardRecipeSlots(path string, slots []models.RecipeSlot) error {
 }
 
 // guardRecipeSlot checks the id, question, default, leverage and intent field of one slot.
-func guardRecipeSlot(path string, slotIndex int, slot models.RecipeSlot) error {
+func guardRecipeSlot(path string, slotIndex int, slot intakemodels.RecipeSlot) error {
 	if !recipeSlotIDPattern.MatchString(slot.ID) {
 		return intakeerrors.NewErrRecipeInvalid(path, slotField(slotIndex, "id"), "must be lowercase letters, digits and _")
 	}
@@ -176,7 +177,7 @@ func guardRecipeSlot(path string, slotIndex int, slot models.RecipeSlot) error {
 }
 
 // slotDefaultIsAllowed is true for an empty default, any default without options, or a default that is one of the options.
-func slotDefaultIsAllowed(slot models.RecipeSlot) bool {
+func slotDefaultIsAllowed(slot intakemodels.RecipeSlot) bool {
 	if slot.Default == "" || len(slot.Options) == 0 {
 		return true
 	}
@@ -214,7 +215,7 @@ func recipePathForMessages(recipeID string) string {
 // ---- rules for pinning (forge.lock) ----
 
 // guardEmbeddedVersion makes sure the asked version is the one this build holds.
-func guardEmbeddedVersion(recipe *models.Recipe, version string) error {
+func guardEmbeddedVersion(recipe *intakemodels.Recipe, version string) error {
 	if recipe.Version != version {
 		return intakeerrors.NewErrRecipeVersionNotFound(recipe.ID, version, recipe.Version)
 	}
@@ -222,15 +223,15 @@ func guardEmbeddedVersion(recipe *models.Recipe, version string) error {
 }
 
 // guardLockSchemaVersion makes sure forge.lock has the schema version this build understands.
-func guardLockSchemaVersion(lock *models.ForgeLock) error {
-	if lock.SchemaVersion != models.CurrentForgeLockSchemaVersion {
-		return intakeerrors.NewErrLockInvalid(fmt.Sprintf("schema_version must be %d", models.CurrentForgeLockSchemaVersion))
+func guardLockSchemaVersion(lock *sharedmodels.ForgeLock) error {
+	if lock.SchemaVersion != sharedmodels.CurrentForgeLockSchemaVersion {
+		return intakeerrors.NewErrLockInvalid(fmt.Sprintf("schema_version must be %d", sharedmodels.CurrentForgeLockSchemaVersion))
 	}
 	return nil
 }
 
 // guardLockRecipesAreUnique makes sure forge.lock pins each recipe id once.
-func guardLockRecipesAreUnique(lock *models.ForgeLock) error {
+func guardLockRecipesAreUnique(lock *sharedmodels.ForgeLock) error {
 	seenIDs := map[string]bool{}
 	for _, item := range lock.Recipes {
 		if seenIDs[item.ID] {
@@ -242,7 +243,7 @@ func guardLockRecipesAreUnique(lock *models.ForgeLock) error {
 }
 
 // guardPinDoesNotConflict refuses to change a pin: the same id at another version or hash is a conflict.
-func guardPinDoesNotConflict(pinnedItem models.LockedItem, recipe *models.Recipe) error {
+func guardPinDoesNotConflict(pinnedItem sharedmodels.LockedItem, recipe *intakemodels.Recipe) error {
 	if pinnedItem.Version == recipe.Version && pinnedItem.Hash == recipe.ContentHash {
 		return nil
 	}

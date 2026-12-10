@@ -7,7 +7,7 @@ import (
 	"io/fs"
 
 	"harness_cli/internal/apperrors/monitorerrors"
-	"harness_cli/internal/models"
+	"harness_cli/internal/models/monitormodels"
 	"harness_cli/internal/storage"
 )
 
@@ -27,10 +27,10 @@ const (
 // AlertRepository appends and lists monitor alerts in alerts.jsonl.
 type AlertRepository interface {
 	// AppendAlert writes the alert as one compact JSON line (HTML escaping off) with one AppendFile call.
-	AppendAlert(alert models.Alert) error
+	AppendAlert(alert monitormodels.Alert) error
 	// ListAlerts returns the alerts in file order. A missing file is an empty, non-nil list; a bad line is
 	// ErrAlertLogCorrupt naming its 1-based line number.
-	ListAlerts() ([]models.Alert, error)
+	ListAlerts() ([]monitormodels.Alert, error)
 }
 
 type alertRepository struct {
@@ -44,7 +44,7 @@ func NewAlertRepository(fileStore storage.FileStore) AlertRepository {
 
 // AppendAlert encodes the alert and appends it. The encoder ends the line with "\n", and JSON escapes newlines
 // inside text, so one alert is always exactly one line.
-func (repository *alertRepository) AppendAlert(alert models.Alert) error {
+func (repository *alertRepository) AppendAlert(alert monitormodels.Alert) error {
 	var line bytes.Buffer
 	encoder := json.NewEncoder(&line)
 	encoder.SetEscapeHTML(false)
@@ -56,16 +56,16 @@ func (repository *alertRepository) AppendAlert(alert models.Alert) error {
 
 // ListAlerts reads the whole log. Only the newline that ends the file is allowed to be followed by nothing;
 // a blank line anywhere else is corrupt, because the repository never writes one.
-func (repository *alertRepository) ListAlerts() ([]models.Alert, error) {
+func (repository *alertRepository) ListAlerts() ([]monitormodels.Alert, error) {
 	data, err := repository.fileStore.ReadFile(alertsFileName)
 	if errors.Is(err, fs.ErrNotExist) {
-		return []models.Alert{}, nil
+		return []monitormodels.Alert{}, nil
 	}
 	if err != nil {
 		return nil, err
 	}
 
-	alerts := []models.Alert{}
+	alerts := []monitormodels.Alert{}
 	if len(data) == 0 {
 		return alerts, nil
 	}
@@ -81,16 +81,16 @@ func (repository *alertRepository) ListAlerts() ([]models.Alert, error) {
 }
 
 // decodeAlertLine turns one line into an alert and checks it is a version 1 alert.
-func decodeAlertLine(lineNumber int, line []byte) (models.Alert, error) {
+func decodeAlertLine(lineNumber int, line []byte) (monitormodels.Alert, error) {
 	if len(bytes.TrimSpace(line)) == 0 {
-		return models.Alert{}, monitorerrors.NewErrAlertLogCorrupt(lineNumber, alertLineBlankReason)
+		return monitormodels.Alert{}, monitorerrors.NewErrAlertLogCorrupt(lineNumber, alertLineBlankReason)
 	}
-	var alert models.Alert
+	var alert monitormodels.Alert
 	if err := json.Unmarshal(line, &alert); err != nil {
-		return models.Alert{}, monitorerrors.NewErrAlertLogCorrupt(lineNumber, err.Error())
+		return monitormodels.Alert{}, monitorerrors.NewErrAlertLogCorrupt(lineNumber, err.Error())
 	}
-	if alert.SchemaVersion != models.CurrentAlertSchemaVersion {
-		return models.Alert{}, monitorerrors.NewErrAlertLogCorrupt(lineNumber, alertLineVersionUnknownReason)
+	if alert.SchemaVersion != monitormodels.CurrentAlertSchemaVersion {
+		return monitormodels.Alert{}, monitorerrors.NewErrAlertLogCorrupt(lineNumber, alertLineVersionUnknownReason)
 	}
 	return alert, nil
 }

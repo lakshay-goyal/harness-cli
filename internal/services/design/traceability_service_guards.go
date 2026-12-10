@@ -6,7 +6,10 @@ import (
 	"unicode"
 	"unicode/utf8"
 
-	"harness_cli/internal/models"
+	"harness_cli/internal/models/designmodels"
+	"harness_cli/internal/models/intakemodels"
+	"harness_cli/internal/models/researchmodels"
+	"harness_cli/internal/models/sharedmodels"
 	"harness_cli/internal/services/shared"
 )
 
@@ -17,13 +20,13 @@ func guardTraceabilityContextNotDone(ctx context.Context) error {
 
 // isCheckedBySimulation reports whether the L3 ledger assertions are evidence for the criterion.
 // Only the exact check values count, so "Deterministic" or "simulated_clock" do not.
-func isCheckedBySimulation(criterion models.SuccessCriterion) bool {
-	return criterion.Check == models.CriterionCheckDeterministic || criterion.Check == models.CriterionCheckSimulatedClock
+func isCheckedBySimulation(criterion intakemodels.SuccessCriterion) bool {
+	return criterion.Check == intakemodels.CriterionCheckDeterministic || criterion.Check == intakemodels.CriterionCheckSimulatedClock
 }
 
 // hasVerifyBlock reports whether the node has a test: fixtures, assert, eval_set, rubric, contract_tests or mutants.
 // Thresholds or k alone do not make a test.
-func hasVerifyBlock(node models.SpecNode) bool {
+func hasVerifyBlock(node designmodels.SpecNode) bool {
 	verify := node.Verify
 	return len(verify.Fixtures) > 0 ||
 		len(verify.Assert) > 0 ||
@@ -35,20 +38,20 @@ func hasVerifyBlock(node models.SpecNode) bool {
 
 // traceabilityCriterionStatus combines the test and judge covers. A criterion with no node test is at best unknown,
 // because PRD §10.1 asks for at least one node and one test.
-func traceabilityCriterionStatus(criterion models.TracedCriterion) models.CheckStatus {
+func traceabilityCriterionStatus(criterion designmodels.TracedCriterion) sharedmodels.CheckStatus {
 	status := shared.AggregateCriterionStatus(criterion)
 	if !hasNodeTestCover(criterion) {
-		return shared.CombineCheckStatuses([]models.CheckStatus{status, models.CheckStatusUnknown})
+		return shared.CombineCheckStatuses([]sharedmodels.CheckStatus{status, sharedmodels.CheckStatusUnknown})
 	}
 	return status
 }
 
 // traceabilityCriterionNote picks the one note of a criterion that did not pass: the first matching §4.4 rule.
-func traceabilityCriterionNote(criterion models.TracedCriterion, judgeNote string) string {
-	if criterion.Status == models.CheckStatusPass {
+func traceabilityCriterionNote(criterion designmodels.TracedCriterion, judgeNote string) string {
+	if criterion.Status == sharedmodels.CheckStatusPass {
 		return ""
 	}
-	if judgeCoverStatus(criterion) != models.CheckStatusPass && judgeNote != "" {
+	if judgeCoverStatus(criterion) != sharedmodels.CheckStatusPass && judgeNote != "" {
 		return judgeNote
 	}
 	if !hasNodeCover(criterion) {
@@ -61,24 +64,24 @@ func traceabilityCriterionNote(criterion models.TracedCriterion, judgeNote strin
 }
 
 // firstNotPassingCoverNote names the first cover that failed, could not run, had no evidence or warned, in that order.
-func firstNotPassingCoverNote(criterion models.TracedCriterion) string {
-	if coverID, found := firstCoverWithStatus(criterion, models.CheckStatusFail); found {
+func firstNotPassingCoverNote(criterion designmodels.TracedCriterion) string {
+	if coverID, found := firstCoverWithStatus(criterion, sharedmodels.CheckStatusFail); found {
 		return coverID + " failed"
 	}
-	if coverID, found := firstCoverWithStatus(criterion, models.CheckStatusErrorInfra); found {
+	if coverID, found := firstCoverWithStatus(criterion, sharedmodels.CheckStatusErrorInfra); found {
 		return coverID + " could not run"
 	}
-	if coverID, found := firstCoverWithStatus(criterion, models.CheckStatusUnknown); found {
+	if coverID, found := firstCoverWithStatus(criterion, sharedmodels.CheckStatusUnknown); found {
 		return "no evidence from " + coverID
 	}
-	if coverID, found := firstCoverWithStatus(criterion, models.CheckStatusWarn); found {
+	if coverID, found := firstCoverWithStatus(criterion, sharedmodels.CheckStatusWarn); found {
 		return coverID + " passed with warnings"
 	}
 	return ""
 }
 
 // firstCoverWithStatus returns the id of the first cover, in cover order, that has the status.
-func firstCoverWithStatus(criterion models.TracedCriterion, status models.CheckStatus) (string, bool) {
+func firstCoverWithStatus(criterion designmodels.TracedCriterion, status sharedmodels.CheckStatus) (string, bool) {
 	for _, cover := range criterion.Covers {
 		if cover.Status == status {
 			return cover.ID, true
@@ -89,19 +92,19 @@ func firstCoverWithStatus(criterion models.TracedCriterion, status models.CheckS
 
 // judgeCoverStatus is the status of the criterion's holistic judge cover. Every built criterion has one;
 // the unknown at the end is only a defensive default, so a missing judge cover is never a pass.
-func judgeCoverStatus(criterion models.TracedCriterion) models.CheckStatus {
+func judgeCoverStatus(criterion designmodels.TracedCriterion) sharedmodels.CheckStatus {
 	for _, cover := range criterion.Covers {
-		if cover.Kind == models.CoverKindJudge {
+		if cover.Kind == designmodels.CoverKindJudge {
 			return cover.Status
 		}
 	}
-	return models.CheckStatusUnknown
+	return sharedmodels.CheckStatusUnknown
 }
 
 // hasNodeCover reports whether some spec node covers the criterion.
-func hasNodeCover(criterion models.TracedCriterion) bool {
+func hasNodeCover(criterion designmodels.TracedCriterion) bool {
 	for _, cover := range criterion.Covers {
-		if cover.Kind == models.CoverKindNode {
+		if cover.Kind == designmodels.CoverKindNode {
 			return true
 		}
 	}
@@ -109,9 +112,9 @@ func hasNodeCover(criterion models.TracedCriterion) bool {
 }
 
 // hasNodeTestCover reports whether some node test (an L1: cover) covers the criterion.
-func hasNodeTestCover(criterion models.TracedCriterion) bool {
+func hasNodeTestCover(criterion designmodels.TracedCriterion) bool {
 	for _, cover := range criterion.Covers {
-		if cover.Kind == models.CoverKindTest && strings.HasPrefix(cover.ID, NodeTestCoverPrefix) {
+		if cover.Kind == designmodels.CoverKindTest && strings.HasPrefix(cover.ID, NodeTestCoverPrefix) {
 			return true
 		}
 	}
@@ -119,13 +122,13 @@ func hasNodeTestCover(criterion models.TracedCriterion) bool {
 }
 
 // checkGaps re-checks every adopted or pending gap, in gap-list order. Rejected, deferred and other gaps are left out.
-func checkGaps(gapList *models.GapList, spec *models.WorkflowSpec, evidence TraceabilityEvidence) []GapCheck {
+func checkGaps(gapList *researchmodels.GapList, spec *designmodels.WorkflowSpec, evidence TraceabilityEvidence) []GapCheck {
 	gapChecks := []GapCheck{}
 	for _, gap := range gapList.Gaps {
-		if gap.Decision == models.GapDecisionAdopted {
+		if gap.Decision == researchmodels.GapDecisionAdopted {
 			gapChecks = append(gapChecks, checkAdoptedGap(gap, spec, evidence))
 		}
-		if gap.Decision == models.GapDecisionPending {
+		if gap.Decision == researchmodels.GapDecisionPending {
 			gapChecks = append(gapChecks, checkPendingGap(gap))
 		}
 	}
@@ -133,12 +136,12 @@ func checkGaps(gapList *models.GapList, spec *models.WorkflowSpec, evidence Trac
 }
 
 // checkPendingGap holds a gap the user has not decided yet as unknown.
-func checkPendingGap(gap models.Gap) GapCheck {
-	return GapCheck{GapID: gap.ID, Status: models.CheckStatusUnknown, Note: "gap " + gap.ID + " is still pending a decision"}
+func checkPendingGap(gap researchmodels.Gap) GapCheck {
+	return GapCheck{GapID: gap.ID, Status: sharedmodels.CheckStatusUnknown, Note: "gap " + gap.ID + " is still pending a decision"}
 }
 
 // checkAdoptedGap passes an adopted gap only when a node cites one of its claims, has a test, and that test passes.
-func checkAdoptedGap(gap models.Gap, spec *models.WorkflowSpec, evidence TraceabilityEvidence) GapCheck {
+func checkAdoptedGap(gap researchmodels.Gap, spec *designmodels.WorkflowSpec, evidence TraceabilityEvidence) GapCheck {
 	if len(gap.ClaimIDs) == 0 {
 		return failedGapCheck(gap, nil, "adopted gap "+gap.ID+" cites no claim, so no node can be traced to it")
 	}
@@ -149,7 +152,7 @@ func checkAdoptedGap(gap models.Gap, spec *models.WorkflowSpec, evidence Traceab
 	}
 	implementingIDs := []string{}
 	testedIDs := []string{}
-	nodeTestStatuses := []models.CheckStatus{}
+	nodeTestStatuses := []sharedmodels.CheckStatus{}
 	for _, node := range implementing {
 		implementingIDs = append(implementingIDs, node.ID)
 		if hasVerifyBlock(node) {
@@ -162,7 +165,7 @@ func checkAdoptedGap(gap models.Gap, spec *models.WorkflowSpec, evidence Traceab
 			strings.Join(implementingIDs, ", ")+" but no test exercises it")
 	}
 	gapCheck := GapCheck{GapID: gap.ID, Status: shared.CombineCheckStatuses(nodeTestStatuses), NodeIDs: implementingIDs}
-	if gapCheck.Status != models.CheckStatusPass {
+	if gapCheck.Status != sharedmodels.CheckStatusPass {
 		gapCheck.Note = "adopted gap " + gap.ID + ": the node tests of " + strings.Join(testedIDs, ", ") +
 			" are " + string(gapCheck.Status)
 	}
@@ -170,14 +173,14 @@ func checkAdoptedGap(gap models.Gap, spec *models.WorkflowSpec, evidence Traceab
 }
 
 // failedGapCheck is a failed gap check with its implementing nodes and its note.
-func failedGapCheck(gap models.Gap, nodeIDs []string, note string) GapCheck {
-	return GapCheck{GapID: gap.ID, Status: models.CheckStatusFail, NodeIDs: nodeIDs, Note: note}
+func failedGapCheck(gap researchmodels.Gap, nodeIDs []string, note string) GapCheck {
+	return GapCheck{GapID: gap.ID, Status: sharedmodels.CheckStatusFail, NodeIDs: nodeIDs, Note: note}
 }
 
 // implementingNodes returns the spec nodes, in spec order and each once, that cite one of the gap's claims
 // in rate_limit (exactly) or in one of their rules.
-func implementingNodes(gap models.Gap, spec *models.WorkflowSpec) []models.SpecNode {
-	implementing := []models.SpecNode{}
+func implementingNodes(gap researchmodels.Gap, spec *designmodels.WorkflowSpec) []designmodels.SpecNode {
+	implementing := []designmodels.SpecNode{}
 	for _, node := range spec.Nodes {
 		for _, claimID := range gap.ClaimIDs {
 			if nodeCitesClaim(node, claimID) {
@@ -190,7 +193,7 @@ func implementingNodes(gap models.Gap, spec *models.WorkflowSpec) []models.SpecN
 }
 
 // nodeCitesClaim reports whether rate_limit equals the claim reference or a rule cites the claim.
-func nodeCitesClaim(node models.SpecNode, claimID string) bool {
+func nodeCitesClaim(node designmodels.SpecNode, claimID string) bool {
 	if node.RateLimit == ClaimReferencePrefix+claimID {
 		return true
 	}

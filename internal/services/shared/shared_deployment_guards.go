@@ -7,7 +7,7 @@ import (
 
 	"harness_cli/internal/apperrors/deployerrors"
 	"harness_cli/internal/apperrors/sharederrors"
-	"harness_cli/internal/models"
+	"harness_cli/internal/models/deploymodels"
 	"harness_cli/internal/repositories/deployrepositories"
 )
 
@@ -33,7 +33,7 @@ func GuardNoActiveDeployment(deploymentRepository deployrepositories.DeploymentR
 	if err != nil {
 		return LoadingDeployFilesError(logger, err)
 	}
-	if deployment.Status == models.DeploymentStatusUndeployed {
+	if deployment.Status == deploymodels.DeploymentStatusUndeployed {
 		return nil
 	}
 	logger.Error("refused to change a deployed workflow in place", "action", action, "status", deployment.Status)

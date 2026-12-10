@@ -7,7 +7,11 @@ import (
 	"time"
 
 	"harness_cli/internal/adapters"
-	"harness_cli/internal/models"
+	"harness_cli/internal/models/benchmodels"
+	"harness_cli/internal/models/intakemodels"
+	"harness_cli/internal/models/researchmodels"
+	"harness_cli/internal/models/sharedmodels"
+	"harness_cli/internal/models/verifymodels"
 	"harness_cli/internal/services/shared"
 )
 
@@ -20,8 +24,8 @@ const (
 )
 
 // NewScorecardRate builds a rate; Value is nil when denominator is 0.
-func NewScorecardRate(numerator int, denominator int) models.ScorecardRate {
-	rate := models.ScorecardRate{Numerator: numerator, Denominator: denominator}
+func NewScorecardRate(numerator int, denominator int) benchmodels.ScorecardRate {
+	rate := benchmodels.ScorecardRate{Numerator: numerator, Denominator: denominator}
 	if denominator == 0 {
 		return rate
 	}
@@ -31,7 +35,7 @@ func NewScorecardRate(numerator int, denominator int) models.ScorecardRate {
 }
 
 // HiddenRequirementRecalled applies S59's PersonaRecall rule to the intent's fields (lower-cased JSON, no HTML escaping).
-func HiddenRequirementRecalled(requirement models.HiddenRequirement, intentFields map[string]json.RawMessage) bool {
+func HiddenRequirementRecalled(requirement sharedmodels.HiddenRequirement, intentFields map[string]json.RawMessage) bool {
 	for _, fieldName := range requirement.Recall.Fields {
 		fieldText := strings.ToLower(string(intentFields[fieldName]))
 		if scorecardTextHoldsAnyPhrase(fieldText, requirement.Recall.ContainsAny) {
@@ -42,7 +46,7 @@ func HiddenRequirementRecalled(requirement models.HiddenRequirement, intentField
 }
 
 // IntentFieldsForRecall encodes the intent without HTML escaping and splits it into its top-level json fields. nil intent → empty map.
-func IntentFieldsForRecall(intent *models.IntentContract) (map[string]json.RawMessage, error) {
+func IntentFieldsForRecall(intent *intakemodels.IntentContract) (map[string]json.RawMessage, error) {
 	intentFields := map[string]json.RawMessage{}
 	if intent == nil {
 		return intentFields, nil
@@ -60,7 +64,7 @@ func IntentFieldsForRecall(intent *models.IntentContract) (map[string]json.RawMe
 }
 
 // MustCatchGapFound reports whether any Forge gap's text holds one of the gap's keywords (any case).
-func MustCatchGapFound(mustCatchGap models.BenchGap, forgeGaps []models.Gap) bool {
+func MustCatchGapFound(mustCatchGap benchmodels.BenchGap, forgeGaps []researchmodels.Gap) bool {
 	for _, forgeGap := range forgeGaps {
 		if scorecardTextHoldsAnyPhrase(scorecardForgeGapText(forgeGap), mustCatchGap.Keywords) {
 			return true
@@ -70,7 +74,7 @@ func MustCatchGapFound(mustCatchGap models.BenchGap, forgeGaps []models.Gap) boo
 }
 
 // ForgeGapMatchesAny reports whether a Forge gap's text holds a keyword of any must-catch gap.
-func ForgeGapMatchesAny(forgeGap models.Gap, mustCatchGaps []models.BenchGap) bool {
+func ForgeGapMatchesAny(forgeGap researchmodels.Gap, mustCatchGaps []benchmodels.BenchGap) bool {
 	gapText := scorecardForgeGapText(forgeGap)
 	for _, mustCatchGap := range mustCatchGaps {
 		if scorecardTextHoldsAnyPhrase(gapText, mustCatchGap.Keywords) {
@@ -81,7 +85,7 @@ func ForgeGapMatchesAny(forgeGap models.Gap, mustCatchGaps []models.BenchGap) bo
 }
 
 // scorecardForgeGapText is what a Forge gap says, lower-cased, ready for keyword matching.
-func scorecardForgeGapText(forgeGap models.Gap) string {
+func scorecardForgeGapText(forgeGap researchmodels.Gap) string {
 	return strings.ToLower(forgeGap.RequestSays + " " + forgeGap.PracticeSays)
 }
 
@@ -121,18 +125,18 @@ func EventWallTime(events []adapters.Event) (time.Duration, bool) {
 }
 
 // IsForgeVerified applies R11: a pass verdict and an L4 layer of pass or warn.
-func IsForgeVerified(report *models.VerifyReport) bool {
+func IsForgeVerified(report *verifymodels.VerifyReport) bool {
 	if report == nil {
 		return false
 	}
-	if report.Verdict != models.VerdictPass && report.Verdict != models.VerdictPassWithWarnings {
+	if report.Verdict != verifymodels.VerdictPass && report.Verdict != verifymodels.VerdictPassWithWarnings {
 		return false
 	}
-	l4Layer, hasL4 := report.Layers[models.LayerL4]
+	l4Layer, hasL4 := report.Layers[verifymodels.LayerL4]
 	if !hasL4 {
 		return false
 	}
-	return l4Layer.Status == models.CheckStatusPass || l4Layer.Status == models.CheckStatusWarn
+	return l4Layer.Status == sharedmodels.CheckStatusPass || l4Layer.Status == sharedmodels.CheckStatusWarn
 }
 
 // Problems TaskAblationFromEvents can report after ScorecardBlockedUnknownAblationPrefix.
@@ -167,17 +171,17 @@ func TaskAblationFromEvents(events []adapters.Event) (name string, problem strin
 
 // IsForgeVerifiedForAblation applies R26 and returns the basis ("" when not verified). An l1-only task is verified
 // on its own mandatory layers; every other task uses S66 R11 (IsForgeVerified).
-func IsForgeVerifiedForAblation(report *models.VerifyReport, ablation string) (verified bool, basis string) {
-	if ablation != models.AblationL1Only {
+func IsForgeVerifiedForAblation(report *verifymodels.VerifyReport, ablation string) (verified bool, basis string) {
+	if ablation != benchmodels.AblationL1Only {
 		if !IsForgeVerified(report) {
 			return false, ""
 		}
-		return true, models.VerifiedBasisFullLadder
+		return true, benchmodels.VerifiedBasisFullLadder
 	}
 	if !isL1OnlyReportPassing(report) || !hasOnlyLayersUpToL1(report.MandatoryLayers) {
 		return false, ""
 	}
-	return true, models.VerifiedBasisAblatedMandatory
+	return true, benchmodels.VerifiedBasisAblatedMandatory
 }
 
 // hasOnlyLayersUpToL1 reports whether the mandatory layers are not empty and are all L0 or L1.
@@ -186,7 +190,7 @@ func hasOnlyLayersUpToL1(mandatoryLayers []string) bool {
 		return false
 	}
 	for _, layer := range mandatoryLayers {
-		if layer != models.LayerL0 && layer != models.LayerL1 {
+		if layer != verifymodels.LayerL0 && layer != verifymodels.LayerL1 {
 			return false
 		}
 	}
@@ -194,15 +198,15 @@ func hasOnlyLayersUpToL1(mandatoryLayers []string) bool {
 }
 
 // CommonAblation returns the shared ablation of the scored tasks, "mixed" when they differ, "" when none has one.
-func CommonAblation(tasks []models.ScorecardTask) string {
+func CommonAblation(tasks []benchmodels.ScorecardTask) string {
 	common := ""
 	seenScoredTask := false
 	for _, task := range tasks {
-		if task.Status != models.ScorecardTaskScored {
+		if task.Status != benchmodels.ScorecardTaskScored {
 			continue
 		}
 		if seenScoredTask && task.Ablation != common {
-			return models.AblationMixed
+			return benchmodels.AblationMixed
 		}
 		common = task.Ablation
 		seenScoredTask = true
@@ -221,11 +225,11 @@ type scorecardSums struct {
 }
 
 // BuildScorecardHeadline sums scored tasks (blocked rows are ignored).
-func BuildScorecardHeadline(tasks []models.ScorecardTask) models.ScorecardHeadline {
+func BuildScorecardHeadline(tasks []benchmodels.ScorecardTask) benchmodels.ScorecardHeadline {
 	sums := scorecardSums{}
-	headline := models.ScorecardHeadline{}
+	headline := benchmodels.ScorecardHeadline{}
 	for _, task := range tasks {
-		if task.Status != models.ScorecardTaskScored {
+		if task.Status != benchmodels.ScorecardTaskScored {
 			continue
 		}
 		headline.TasksScored++
@@ -236,7 +240,7 @@ func BuildScorecardHeadline(tasks []models.ScorecardTask) models.ScorecardHeadli
 }
 
 // scorecardAddTaskToSums adds one scored task's numbers to the totals.
-func scorecardAddTaskToSums(sums *scorecardSums, task models.ScorecardTask) {
+func scorecardAddTaskToSums(sums *scorecardSums, task benchmodels.ScorecardTask) {
 	sums.recalled += task.HiddenRequirementRecall.Numerator
 	sums.hiddenRequirements += task.HiddenRequirementRecall.Denominator
 	sums.questions += task.QuestionsAsked
@@ -255,7 +259,7 @@ func scorecardAddTaskToSums(sums *scorecardSums, task models.ScorecardTask) {
 	if wallMinutes > sums.maxWallMinutes {
 		sums.maxWallMinutes = wallMinutes
 	}
-	if task.Difficulty == models.BenchDifficultyEasy {
+	if task.Difficulty == benchmodels.BenchDifficultyEasy {
 		sums.easyTasks++
 		if task.WithinLatencyTarget {
 			sums.easyWithinTarget++
@@ -264,7 +268,7 @@ func scorecardAddTaskToSums(sums *scorecardSums, task models.ScorecardTask) {
 }
 
 // addVerdictsToSums adds the verified, oracle and false-pass counts of one task.
-func addVerdictsToSums(sums *scorecardSums, task models.ScorecardTask) {
+func addVerdictsToSums(sums *scorecardSums, task benchmodels.ScorecardTask) {
 	hasOracleChecks := task.OracleChecks.Denominator > 0
 	if task.Verified {
 		sums.verified++
@@ -284,7 +288,7 @@ func addVerdictsToSums(sums *scorecardSums, task models.ScorecardTask) {
 }
 
 // fillHeadlineFromSums turns the totals into rates and means.
-func fillHeadlineFromSums(headline models.ScorecardHeadline, sums scorecardSums) models.ScorecardHeadline {
+func fillHeadlineFromSums(headline benchmodels.ScorecardHeadline, sums scorecardSums) benchmodels.ScorecardHeadline {
 	headline.HiddenRequirementRecall = NewScorecardRate(sums.recalled, sums.hiddenRequirements)
 	headline.QuestionEfficiency = NewScorecardRate(sums.recalled, sums.questions)
 	headline.GapRecall = NewScorecardRate(sums.foundGaps, sums.mustCatchGaps)

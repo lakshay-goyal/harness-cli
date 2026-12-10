@@ -8,7 +8,7 @@ import (
 
 	"harness_cli/internal/adapters"
 	"harness_cli/internal/cron"
-	"harness_cli/internal/models"
+	"harness_cli/internal/models/deploymodels"
 	"harness_cli/internal/testutil"
 )
 
@@ -38,21 +38,21 @@ func TestPlanScheduleChoosesCalendarOrMinuteTick(t *testing.T) {
 		expectedIntervals   int
 		expectedIntervalSet []adapters.CalendarInterval // nil = only the count is checked
 	}{
-		{name: "zones differ (E10)", expression: "0 9 * * *", workflowZone: "Europe/Berlin", machineZone: "America/New_York", expectedMode: models.ScheduleModeMinuteTick},
-		{name: "both UTC (E11)", expression: "0 9,13,18 * * 1-5", workflowZone: "UTC", machineZone: "UTC", expectedMode: models.ScheduleModeCalendar, expectedIntervals: 15},
-		{name: "same offsets, other names (finder E18)", expression: "0 9 * * *", workflowZone: "Atlantic/Reykjavik", machineZone: "UTC", expectedMode: models.ScheduleModeCalendar, expectedIntervals: 1},
-		{name: "same rules, other names", expression: "0 9 * * *", workflowZone: "Europe/Paris", machineZone: "Europe/Berlin", expectedMode: models.ScheduleModeCalendar, expectedIntervals: 1},
+		{name: "zones differ (E10)", expression: "0 9 * * *", workflowZone: "Europe/Berlin", machineZone: "America/New_York", expectedMode: deploymodels.ScheduleModeMinuteTick},
+		{name: "both UTC (E11)", expression: "0 9,13,18 * * 1-5", workflowZone: "UTC", machineZone: "UTC", expectedMode: deploymodels.ScheduleModeCalendar, expectedIntervals: 15},
+		{name: "same offsets, other names (finder E18)", expression: "0 9 * * *", workflowZone: "Atlantic/Reykjavik", machineZone: "UTC", expectedMode: deploymodels.ScheduleModeCalendar, expectedIntervals: 1},
+		{name: "same rules, other names", expression: "0 9 * * *", workflowZone: "Europe/Paris", machineZone: "Europe/Berlin", expectedMode: deploymodels.ScheduleModeCalendar, expectedIntervals: 1},
 		{
 			name: "both day fields restricted (E12)", expression: "0 9 1 * MON", workflowZone: "UTC", machineZone: "UTC",
-			expectedMode: models.ScheduleModeCalendar, expectedIntervals: 2,
+			expectedMode: deploymodels.ScheduleModeCalendar, expectedIntervals: 2,
 			expectedIntervalSet: []adapters.CalendarInterval{
 				{Day: deployIntPointer(1), Hour: deployIntPointer(9), Minute: deployIntPointer(0)},
 				{Weekday: deployIntPointer(1), Hour: deployIntPointer(9), Minute: deployIntPointer(0)},
 			},
 		},
-		{name: "every five minutes on weekdays (E13)", expression: "*/5 * * * 1-5", workflowZone: "UTC", machineZone: "UTC", expectedMode: models.ScheduleModeCalendar, expectedIntervals: 60},
-		{name: "every minute (E14)", expression: "* * * * *", workflowZone: "UTC", machineZone: "UTC", expectedMode: models.ScheduleModeMinuteTick},
-		{name: "more than 256 intervals (E15)", expression: "*/2 9-17 * * *", workflowZone: "UTC", machineZone: "UTC", expectedMode: models.ScheduleModeMinuteTick},
+		{name: "every five minutes on weekdays (E13)", expression: "*/5 * * * 1-5", workflowZone: "UTC", machineZone: "UTC", expectedMode: deploymodels.ScheduleModeCalendar, expectedIntervals: 60},
+		{name: "every minute (E14)", expression: "* * * * *", workflowZone: "UTC", machineZone: "UTC", expectedMode: deploymodels.ScheduleModeMinuteTick},
+		{name: "more than 256 intervals (E15)", expression: "*/2 9-17 * * *", workflowZone: "UTC", machineZone: "UTC", expectedMode: deploymodels.ScheduleModeMinuteTick},
 	}
 	for _, testCase := range testCases {
 		t.Run(testCase.name, func(t *testing.T) {
@@ -66,7 +66,7 @@ func TestPlanScheduleChoosesCalendarOrMinuteTick(t *testing.T) {
 			if mode != testCase.expectedMode {
 				t.Fatalf("expected mode %s, got %s", testCase.expectedMode, mode)
 			}
-			if mode == models.ScheduleModeMinuteTick {
+			if mode == deploymodels.ScheduleModeMinuteTick {
 				if crontabFields != "* * * * *" || len(intervals) != 0 {
 					t.Errorf("expected the minute tick with no intervals, got %q and %d intervals", crontabFields, len(intervals))
 				}
@@ -159,7 +159,7 @@ func TestDueFireTimeUsesCatchUpWindowAndLastFire(t *testing.T) {
 				}
 				return
 			}
-			if len(fixture.nodeRunner.requests) != 1 || outcome.Trigger != models.RunTriggerSchedule {
+			if len(fixture.nodeRunner.requests) != 1 || outcome.Trigger != deploymodels.RunTriggerSchedule {
 				t.Fatalf("expected one scheduled node run, got %d (trigger %q)", len(fixture.nodeRunner.requests), outcome.Trigger)
 			}
 			savedLastFire := fixture.savedDeployment(t).LastFireAt

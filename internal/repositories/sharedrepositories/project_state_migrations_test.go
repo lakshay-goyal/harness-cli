@@ -10,7 +10,7 @@ import (
 	"time"
 
 	"harness_cli/internal/apperrors/sharederrors"
-	"harness_cli/internal/models"
+	"harness_cli/internal/models/sharedmodels"
 )
 
 // versionOneStateFixture is a state.json exactly as `forge init` wrote it before schema version 2 (D03).
@@ -54,14 +54,14 @@ func versionOneState(phase string) []byte {
 }
 
 // upgradeAndDecode runs the upgrade and turns the result into a model, failing the test on any error.
-func upgradeAndDecode(t *testing.T, data []byte) *models.ProjectState {
+func upgradeAndDecode(t *testing.T, data []byte) *sharedmodels.ProjectState {
 	t.Helper()
 
 	upgradedData, err := UpgradeProjectState(data)
 	if err != nil {
 		t.Fatalf("expected the upgrade to work, got %v", err)
 	}
-	var state models.ProjectState
+	var state sharedmodels.ProjectState
 	if err := json.Unmarshal(upgradedData, &state); err != nil {
 		t.Fatalf("upgraded bytes are not a version 2 state: %v\n%s", err, upgradedData)
 	}
@@ -87,12 +87,12 @@ func TestUpgradeProjectStateFromVersionOneMarksEarlierPhasesPassed(t *testing.T)
 	testCases := []struct {
 		name            string
 		versionOnePhase string
-		passedPhases    []models.ProjectPhase
+		passedPhases    []sharedmodels.ProjectPhase
 	}{
 		{name: "intake", versionOnePhase: "intake", passedPhases: nil},
-		{name: "design", versionOnePhase: "design", passedPhases: []models.ProjectPhase{models.PhaseIntake, models.PhaseResearch}},
-		{name: "deploy", versionOnePhase: "deploy", passedPhases: []models.ProjectPhase{
-			models.PhaseIntake, models.PhaseResearch, models.PhaseDesign, models.PhaseBuild, models.PhaseVerify, models.PhaseSimulate,
+		{name: "design", versionOnePhase: "design", passedPhases: []sharedmodels.ProjectPhase{sharedmodels.PhaseIntake, sharedmodels.PhaseResearch}},
+		{name: "deploy", versionOnePhase: "deploy", passedPhases: []sharedmodels.ProjectPhase{
+			sharedmodels.PhaseIntake, sharedmodels.PhaseResearch, sharedmodels.PhaseDesign, sharedmodels.PhaseBuild, sharedmodels.PhaseVerify, sharedmodels.PhaseSimulate,
 		}},
 	}
 
@@ -117,14 +117,14 @@ func TestUpgradeProjectStateFromVersionOneMarksEarlierPhasesPassed(t *testing.T)
 			if state.BuildCostUSD != 0 {
 				t.Errorf("expected build cost 0, got %v", state.BuildCostUSD)
 			}
-			if len(state.Phases) != len(models.PipelinePhases()) {
-				t.Fatalf("expected %d phase records, got %d", len(models.PipelinePhases()), len(state.Phases))
+			if len(state.Phases) != len(sharedmodels.PipelinePhases()) {
+				t.Fatalf("expected %d phase records, got %d", len(sharedmodels.PipelinePhases()), len(state.Phases))
 			}
-			for _, phaseGate := range models.PipelinePhases() {
+			for _, phaseGate := range sharedmodels.PipelinePhases() {
 				record := state.Phases[phaseGate.Phase]
-				expectedStatus := models.PhaseStatusPending
+				expectedStatus := sharedmodels.PhaseStatusPending
 				if containsPhase(testCase.passedPhases, phaseGate.Phase) {
-					expectedStatus = models.PhaseStatusPassed
+					expectedStatus = sharedmodels.PhaseStatusPassed
 				}
 				if record.Status != expectedStatus {
 					t.Errorf("phase %s: expected %s, got %s", phaseGate.Phase, expectedStatus, record.Status)
@@ -138,7 +138,7 @@ func TestUpgradeProjectStateFromVersionOneMarksEarlierPhasesPassed(t *testing.T)
 }
 
 // containsPhase reports whether the phase is in the list.
-func containsPhase(phases []models.ProjectPhase, wanted models.ProjectPhase) bool {
+func containsPhase(phases []sharedmodels.ProjectPhase, wanted sharedmodels.ProjectPhase) bool {
 	for _, phase := range phases {
 		if phase == wanted {
 			return true
@@ -292,8 +292,8 @@ func TestUpgradeProjectStateHandlesOddVersionOneShapes(t *testing.T) {
 		if !state.CreatedAt.IsZero() {
 			t.Errorf("expected no invented created_at, got %v", state.CreatedAt)
 		}
-		if state.Phases[models.PhaseIntake].Status != models.PhaseStatusPassed {
-			t.Errorf("expected intake passed, got %q", state.Phases[models.PhaseIntake].Status)
+		if state.Phases[sharedmodels.PhaseIntake].Status != sharedmodels.PhaseStatusPassed {
+			t.Errorf("expected intake passed, got %q", state.Phases[sharedmodels.PhaseIntake].Status)
 		}
 	})
 }

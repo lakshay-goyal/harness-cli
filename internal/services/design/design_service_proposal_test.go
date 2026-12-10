@@ -12,7 +12,7 @@ import (
 	"harness_cli/internal/apperrors/designerrors"
 	"harness_cli/internal/apperrors/sharederrors"
 	"harness_cli/internal/assets"
-	"harness_cli/internal/models"
+	"harness_cli/internal/models/designmodels"
 	"harness_cli/internal/storage"
 )
 
@@ -20,7 +20,7 @@ import (
 const designProblemsBlockStart = "<data name=\"problems\">\n"
 
 // designMutatedProposalJSON returns the JSON of a valid proposal for a letter after change edits it.
-func designMutatedProposalJSON(t *testing.T, letter string, change func(proposal *models.VariantProposal)) string {
+func designMutatedProposalJSON(t *testing.T, letter string, change func(proposal *designmodels.VariantProposal)) string {
 	t.Helper()
 
 	proposal := designTestProposal(t, letter)
@@ -53,7 +53,7 @@ func designRepairProblemsFor(t *testing.T, firstReply designCoreReply) []string 
 	t.Helper()
 
 	harness := newDesignTestHarness(t)
-	harness.coreAdapter.replies[models.VariantLetterB] = []designCoreReply{firstReply}
+	harness.coreAdapter.replies[designmodels.VariantLetterB] = []designCoreReply{firstReply}
 
 	_, err := harness.newService().ProposeVariants(context.Background(), 2)
 
@@ -66,7 +66,7 @@ func designRepairProblemsFor(t *testing.T, firstReply designCoreReply) []string 
 }
 
 // designCheckSpecProblemTexts runs the real S05 CheckSpec on a spec and formats its problems as "spec: <path>: <message>".
-func designCheckSpecProblemTexts(spec *models.WorkflowSpec) []string {
+func designCheckSpecProblemTexts(spec *designmodels.WorkflowSpec) []string {
 	specService := newTestSpecService(storage.NewMemoryFileStore())
 	texts := []string{}
 	for _, problem := range specService.CheckSpec(spec) {
@@ -77,8 +77,8 @@ func designCheckSpecProblemTexts(spec *models.WorkflowSpec) []string {
 
 // T15 (R09, E11–E15, edge cases E-19 to E-26): each bad proposal gives exactly the §4.5 problems, in §4.5 order.
 func TestCheckProposalReportsEveryProblemInOrder(t *testing.T) {
-	validB := designTestValidProposalJSON(t, models.VariantLetterB)
-	badEffectsSpec := designTestSpec(t, models.VariantLetterB)
+	validB := designTestValidProposalJSON(t, designmodels.VariantLetterB)
+	badEffectsSpec := designTestSpec(t, designmodels.VariantLetterB)
 	badEffectsSpec.Nodes[1].Effects = "teleport"
 	checkSpecTexts := designCheckSpecProblemTexts(badEffectsSpec)
 	if len(checkSpecTexts) == 0 || !strings.HasPrefix(checkSpecTexts[0], "spec: nodes[1].effects: ") {
@@ -97,54 +97,54 @@ func TestCheckProposalReportsEveryProblemInOrder(t *testing.T) {
 			expectedProblems: []string{"structured output is larger than 1 MiB"}},
 		{name: "trailing object", reply: designCoreReply{structuredOutput: validB + "{}"},
 			expectedProblems: []string{"structured output has data after the proposal"}},
-		{name: "wrong letter", reply: designCoreReply{structuredOutput: designMutatedProposalJSON(t, models.VariantLetterB, func(proposal *models.VariantProposal) {
-			proposal.Variant = models.VariantLetterC
+		{name: "wrong letter", reply: designCoreReply{structuredOutput: designMutatedProposalJSON(t, designmodels.VariantLetterB, func(proposal *designmodels.VariantProposal) {
+			proposal.Variant = designmodels.VariantLetterC
 		})}, expectedProblems: []string{`variant must be "b"`}},
-		{name: "wrong style", reply: designCoreReply{structuredOutput: designMutatedProposalJSON(t, models.VariantLetterB, func(proposal *models.VariantProposal) {
-			proposal.Style = models.VariantStyleAutonomous
+		{name: "wrong style", reply: designCoreReply{structuredOutput: designMutatedProposalJSON(t, designmodels.VariantLetterB, func(proposal *designmodels.VariantProposal) {
+			proposal.Style = designmodels.VariantStyleAutonomous
 		})}, expectedProblems: []string{`style must be "balanced"`}},
-		{name: "schema version 2", reply: designCoreReply{structuredOutput: designMutatedProposalJSON(t, models.VariantLetterB, func(proposal *models.VariantProposal) {
+		{name: "schema version 2", reply: designCoreReply{structuredOutput: designMutatedProposalJSON(t, designmodels.VariantLetterB, func(proposal *designmodels.VariantProposal) {
 			proposal.SchemaVersion = 2
 		})}, expectedProblems: []string{"schema_version must be 1"}},
-		{name: "blank title", reply: designCoreReply{structuredOutput: designMutatedProposalJSON(t, models.VariantLetterB, func(proposal *models.VariantProposal) {
+		{name: "blank title", reply: designCoreReply{structuredOutput: designMutatedProposalJSON(t, designmodels.VariantLetterB, func(proposal *designmodels.VariantProposal) {
 			proposal.Title = "  "
 		})}, expectedProblems: []string{"title must be 1 to 80 characters"}},
-		{name: "title of 81 multi-byte runes", reply: designCoreReply{structuredOutput: designMutatedProposalJSON(t, models.VariantLetterB, func(proposal *models.VariantProposal) {
+		{name: "title of 81 multi-byte runes", reply: designCoreReply{structuredOutput: designMutatedProposalJSON(t, designmodels.VariantLetterB, func(proposal *designmodels.VariantProposal) {
 			proposal.Title = strings.Repeat("界", 81)
 		})}, expectedProblems: []string{"title must be 1 to 80 characters"}},
-		{name: "title with an escape sequence", reply: designCoreReply{structuredOutput: designMutatedProposalJSON(t, models.VariantLetterB, func(proposal *models.VariantProposal) {
+		{name: "title with an escape sequence", reply: designCoreReply{structuredOutput: designMutatedProposalJSON(t, designmodels.VariantLetterB, func(proposal *designmodels.VariantProposal) {
 			proposal.Title = "Red \x1b[31malert"
 		})}, expectedProblems: []string{"title contains a control character"}},
-		{name: "title with a tab", reply: designCoreReply{structuredOutput: designMutatedProposalJSON(t, models.VariantLetterB, func(proposal *models.VariantProposal) {
+		{name: "title with a tab", reply: designCoreReply{structuredOutput: designMutatedProposalJSON(t, designmodels.VariantLetterB, func(proposal *designmodels.VariantProposal) {
 			proposal.Title = "Auto\tpost"
 		})}, expectedProblems: []string{"title contains a control character"}},
-		{name: "summary with a newline", reply: designCoreReply{structuredOutput: designMutatedProposalJSON(t, models.VariantLetterB, func(proposal *models.VariantProposal) {
+		{name: "summary with a newline", reply: designCoreReply{structuredOutput: designMutatedProposalJSON(t, designmodels.VariantLetterB, func(proposal *designmodels.VariantProposal) {
 			proposal.Summary = "First line\nsecond line"
 		})}, expectedProblems: []string{"summary contains a control character"}},
-		{name: "summary of 601 runes", reply: designCoreReply{structuredOutput: designMutatedProposalJSON(t, models.VariantLetterB, func(proposal *models.VariantProposal) {
+		{name: "summary of 601 runes", reply: designCoreReply{structuredOutput: designMutatedProposalJSON(t, designmodels.VariantLetterB, func(proposal *designmodels.VariantProposal) {
 			proposal.Summary = strings.Repeat("s", 601)
 		})}, expectedProblems: []string{"summary must be 1 to 600 characters"}},
-		{name: "six trade-offs", reply: designCoreReply{structuredOutput: designMutatedProposalJSON(t, models.VariantLetterB, func(proposal *models.VariantProposal) {
+		{name: "six trade-offs", reply: designCoreReply{structuredOutput: designMutatedProposalJSON(t, designmodels.VariantLetterB, func(proposal *designmodels.VariantProposal) {
 			proposal.Tradeoffs = []string{"one", "two", "three", "four", "five", "six"}
 		})}, expectedProblems: []string{"tradeoffs must have 1 to 5 entries"}},
-		{name: "no trade-offs", reply: designCoreReply{structuredOutput: designMutatedProposalJSON(t, models.VariantLetterB, func(proposal *models.VariantProposal) {
+		{name: "no trade-offs", reply: designCoreReply{structuredOutput: designMutatedProposalJSON(t, designmodels.VariantLetterB, func(proposal *designmodels.VariantProposal) {
 			proposal.Tradeoffs = []string{}
 		})}, expectedProblems: []string{"tradeoffs must have 1 to 5 entries"}},
-		{name: "blank second trade-off", reply: designCoreReply{structuredOutput: designMutatedProposalJSON(t, models.VariantLetterB, func(proposal *models.VariantProposal) {
+		{name: "blank second trade-off", reply: designCoreReply{structuredOutput: designMutatedProposalJSON(t, designmodels.VariantLetterB, func(proposal *designmodels.VariantProposal) {
 			proposal.Tradeoffs = []string{"fine", " "}
 		})}, expectedProblems: []string{"tradeoffs[1] must be 1 to 200 characters"}},
-		{name: "trade-off with a control character", reply: designCoreReply{structuredOutput: designMutatedProposalJSON(t, models.VariantLetterB, func(proposal *models.VariantProposal) {
+		{name: "trade-off with a control character", reply: designCoreReply{structuredOutput: designMutatedProposalJSON(t, designmodels.VariantLetterB, func(proposal *designmodels.VariantProposal) {
 			proposal.Tradeoffs = []string{"bell \a here"}
 		})}, expectedProblems: []string{"tradeoffs[0] contains a control character"}},
-		{name: "spec missing", reply: designCoreReply{structuredOutput: designMutatedProposalJSON(t, models.VariantLetterB, func(proposal *models.VariantProposal) {
+		{name: "spec missing", reply: designCoreReply{structuredOutput: designMutatedProposalJSON(t, designmodels.VariantLetterB, func(proposal *designmodels.VariantProposal) {
 			proposal.Spec = nil
 		})}, expectedProblems: []string{"spec is missing"}},
-		{name: "spec with a CheckSpec problem", reply: designCoreReply{structuredOutput: designMutatedProposalJSON(t, models.VariantLetterB, func(proposal *models.VariantProposal) {
+		{name: "spec with a CheckSpec problem", reply: designCoreReply{structuredOutput: designMutatedProposalJSON(t, designmodels.VariantLetterB, func(proposal *designmodels.VariantProposal) {
 			proposal.Spec = badEffectsSpec
 		})}, expectedProblems: checkSpecTexts},
-		{name: "many problems in section 4.5 order", reply: designCoreReply{structuredOutput: designMutatedProposalJSON(t, models.VariantLetterB, func(proposal *models.VariantProposal) {
+		{name: "many problems in section 4.5 order", reply: designCoreReply{structuredOutput: designMutatedProposalJSON(t, designmodels.VariantLetterB, func(proposal *designmodels.VariantProposal) {
 			proposal.SchemaVersion = 2
-			proposal.Style = models.VariantStyleConservative
+			proposal.Style = designmodels.VariantStyleConservative
 			proposal.Title = ""
 			proposal.Summary = "bad \x1b summary"
 			proposal.Tradeoffs = []string{"1", "2", "3", "4", "5", "6"}
@@ -174,7 +174,7 @@ func TestCheckProposalReportsEveryProblemInOrder(t *testing.T) {
 
 // T15 (R09, E11, E12, edge case E-20): output that cannot be decoded strictly gives one decode problem.
 func TestCheckProposalReportsDecodeProblems(t *testing.T) {
-	validB := designTestValidProposalJSON(t, models.VariantLetterB)
+	validB := designTestValidProposalJSON(t, designmodels.VariantLetterB)
 	testCases := []struct {
 		name             string
 		structuredOutput string
@@ -211,12 +211,12 @@ func TestCheckProposalReportsDecodeProblems(t *testing.T) {
 func TestProposeVariantsRepairsABadProposalOnceInTheSameSession(t *testing.T) {
 	harness := newDesignTestHarness(t)
 	harness.coreAdapter.replies["context"] = []designCoreReply{{costUSD: 1}}
-	harness.coreAdapter.replies[models.VariantLetterB] = []designCoreReply{{
-		structuredOutput: designMutatedProposalJSON(t, models.VariantLetterB, func(proposal *models.VariantProposal) { proposal.Title = "" }),
+	harness.coreAdapter.replies[designmodels.VariantLetterB] = []designCoreReply{{
+		structuredOutput: designMutatedProposalJSON(t, designmodels.VariantLetterB, func(proposal *designmodels.VariantProposal) { proposal.Title = "" }),
 		sessionID:        "sess-b-attempt-1",
 		costUSD:          0.25,
 	}}
-	harness.coreAdapter.replies["b-repair"] = []designCoreReply{{structuredOutput: designTestValidProposalJSON(t, models.VariantLetterB), costUSD: 0.5}}
+	harness.coreAdapter.replies["b-repair"] = []designCoreReply{{structuredOutput: designTestValidProposalJSON(t, designmodels.VariantLetterB), costUSD: 0.5}}
 
 	variants, err := harness.newService().ProposeVariants(context.Background(), 2)
 
@@ -236,7 +236,7 @@ func TestProposeVariantsRepairsABadProposalOnceInTheSameSession(t *testing.T) {
 	if !strings.HasPrefix(repairRequest.Prompt, expectedStart) {
 		t.Errorf("expected the repair prompt to start with %q, got %q", expectedStart, repairRequest.Prompt)
 	}
-	record, err := harness.variantRepository().FindVariantRecord(models.VariantLetterB)
+	record, err := harness.variantRepository().FindVariantRecord(designmodels.VariantLetterB)
 	requireNoError(t, err, "FindVariantRecord")
 	if record.Attempts != 2 || record.ProposalCostUSD != 0.75 {
 		t.Errorf("expected attempts 2 and the cost of both forked runs (0.75), got %d and %v", record.Attempts, record.ProposalCostUSD)
@@ -250,14 +250,14 @@ func TestProposeVariantsRepairsABadProposalOnceInTheSameSession(t *testing.T) {
 func TestProposeVariantsFailsWhenTheRepairIsAlsoBad(t *testing.T) {
 	testCases := []struct {
 		name             string
-		repairProposal   func(proposal *models.VariantProposal)
+		repairProposal   func(proposal *designmodels.VariantProposal)
 		expectedProblems []string
 		expectedMessage  string
 	}{
 		{
 			name: "two problems",
-			repairProposal: func(proposal *models.VariantProposal) {
-				proposal.Style = models.VariantStyleAutonomous
+			repairProposal: func(proposal *designmodels.VariantProposal) {
+				proposal.Style = designmodels.VariantStyleAutonomous
 				proposal.Tradeoffs = []string{"1", "2", "3", "4", "5", "6"}
 			},
 			expectedProblems: []string{`style must be "balanced"`, "tradeoffs must have 1 to 5 entries"},
@@ -265,7 +265,7 @@ func TestProposeVariantsFailsWhenTheRepairIsAlsoBad(t *testing.T) {
 		},
 		{
 			name:             "one problem",
-			repairProposal:   func(proposal *models.VariantProposal) { proposal.Title = "" },
+			repairProposal:   func(proposal *designmodels.VariantProposal) { proposal.Title = "" },
 			expectedProblems: []string{"title must be 1 to 80 characters"},
 			expectedMessage:  `the architect gave no usable proposal for variant "b" (balanced) after 2 attempts: title must be 1 to 80 characters`,
 		},
@@ -274,8 +274,8 @@ func TestProposeVariantsFailsWhenTheRepairIsAlsoBad(t *testing.T) {
 	for _, testCase := range testCases {
 		t.Run(testCase.name, func(t *testing.T) {
 			harness := newDesignTestHarness(t)
-			harness.coreAdapter.replies[models.VariantLetterB] = []designCoreReply{{structuredOutput: "null"}}
-			harness.coreAdapter.replies["b-repair"] = []designCoreReply{{structuredOutput: designMutatedProposalJSON(t, models.VariantLetterB, testCase.repairProposal)}}
+			harness.coreAdapter.replies[designmodels.VariantLetterB] = []designCoreReply{{structuredOutput: "null"}}
+			harness.coreAdapter.replies["b-repair"] = []designCoreReply{{structuredOutput: designMutatedProposalJSON(t, designmodels.VariantLetterB, testCase.repairProposal)}}
 
 			_, err := harness.newService().ProposeVariants(context.Background(), 3)
 
@@ -283,7 +283,7 @@ func TestProposeVariantsFailsWhenTheRepairIsAlsoBad(t *testing.T) {
 			if !errors.As(err, &invalidError) {
 				t.Fatalf("expected ErrVariantProposalInvalid, got %v", err)
 			}
-			if invalidError.Letter != models.VariantLetterB || invalidError.Style != models.VariantStyleBalanced {
+			if invalidError.Letter != designmodels.VariantLetterB || invalidError.Style != designmodels.VariantStyleBalanced {
 				t.Errorf("expected letter b and style balanced, got %+v", invalidError)
 			}
 			if strings.Join(invalidError.Problems, "\n") != strings.Join(testCase.expectedProblems, "\n") {
@@ -311,7 +311,7 @@ func TestProposeVariantsFailsWhenTheRepairIsAlsoBad(t *testing.T) {
 func TestProposeVariantsReturnsCoreErrorsWithoutRepair(t *testing.T) {
 	harness := newDesignTestHarness(t)
 	coreError := sharederrors.NewErrCoreUpstream("overloaded")
-	harness.coreAdapter.replies[models.VariantLetterA] = []designCoreReply{{err: coreError}}
+	harness.coreAdapter.replies[designmodels.VariantLetterA] = []designCoreReply{{err: coreError}}
 
 	_, err := harness.newService().ProposeVariants(context.Background(), 3)
 
@@ -352,7 +352,7 @@ func TestVariantProposalSchemaIsDraft07AndMatchesTheModel(t *testing.T) {
 		t.Fatalf("expected the proposal schema to be JSON: %v", err)
 	}
 	proposalFields := map[string]json.RawMessage{}
-	encodedProposal, err := json.Marshal(models.VariantProposal{})
+	encodedProposal, err := json.Marshal(designmodels.VariantProposal{})
 	requireNoError(t, err, "marshal proposal")
 	requireNoError(t, json.Unmarshal(encodedProposal, &proposalFields), "unmarshal proposal")
 	expectedRequired := []string{}
@@ -381,7 +381,7 @@ func TestVariantProposalSchemaIsDraft07AndMatchesTheModel(t *testing.T) {
 // T57 (§4.5, edge case E-21): text exactly at the rune limits, multi-byte or padded with spaces, is accepted without a repair.
 func TestProposeVariantsAcceptsTextAtTheRuneLimits(t *testing.T) {
 	harness := newDesignTestHarness(t)
-	harness.coreAdapter.replies[models.VariantLetterB] = []designCoreReply{{structuredOutput: designMutatedProposalJSON(t, models.VariantLetterB, func(proposal *models.VariantProposal) {
+	harness.coreAdapter.replies[designmodels.VariantLetterB] = []designCoreReply{{structuredOutput: designMutatedProposalJSON(t, designmodels.VariantLetterB, func(proposal *designmodels.VariantProposal) {
 		proposal.Title = "  " + strings.Repeat("界", 80) + "  "
 		proposal.Summary = strings.Repeat("🙂", 600)
 		proposal.Tradeoffs = []string{
@@ -395,7 +395,7 @@ func TestProposeVariantsAcceptsTextAtTheRuneLimits(t *testing.T) {
 	if len(harness.coreAdapter.requestsWithKey("b-repair")) != 0 {
 		t.Errorf("expected no repair for text at the limits")
 	}
-	record, err := harness.variantRepository().FindVariantRecord(models.VariantLetterB)
+	record, err := harness.variantRepository().FindVariantRecord(designmodels.VariantLetterB)
 	requireNoError(t, err, "FindVariantRecord")
 	if record.Attempts != 1 || len(record.Tradeoffs) != 5 {
 		t.Errorf("expected one attempt and five trade-offs, got %d and %d", record.Attempts, len(record.Tradeoffs))

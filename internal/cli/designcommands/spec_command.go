@@ -11,7 +11,7 @@ import (
 	"harness_cli/internal/cli/sharedcommands"
 	"harness_cli/internal/dtos/designdtos"
 	"harness_cli/internal/mappers/designmappers"
-	"harness_cli/internal/models"
+	"harness_cli/internal/models/designmodels"
 	"harness_cli/internal/services/design"
 )
 
@@ -60,7 +60,7 @@ func newSpecShowCommand(specService design.SpecService) *cobra.Command {
 		},
 	}
 
-	showCommand.Flags().StringVar(&filePath, "file", models.DefaultSpecPath, specFileFlagUsage)
+	showCommand.Flags().StringVar(&filePath, "file", designmodels.DefaultSpecPath, specFileFlagUsage)
 	showCommand.Flags().BoolVar(&printJSON, "json", false, "print the spec summary as JSON")
 	return showCommand
 }
@@ -93,7 +93,7 @@ func newSpecValidateCommand(specService design.SpecService) *cobra.Command {
 		},
 	}
 
-	validateCommand.Flags().StringVar(&filePath, "file", models.DefaultSpecPath, specFileFlagUsage)
+	validateCommand.Flags().StringVar(&filePath, "file", designmodels.DefaultSpecPath, specFileFlagUsage)
 	return validateCommand
 }
 

@@ -9,7 +9,10 @@ import (
 	"testing/fstest"
 
 	"harness_cli/internal/apperrors/sharederrors"
-	"harness_cli/internal/models"
+	"harness_cli/internal/models/benchmodels"
+	"harness_cli/internal/models/deploymodels"
+	"harness_cli/internal/models/designmodels"
+	"harness_cli/internal/models/monitormodels"
 	"harness_cli/internal/repositories/benchrepositories"
 	"harness_cli/internal/repositories/deployrepositories"
 	"harness_cli/internal/repositories/designrepositories"
@@ -46,13 +49,13 @@ type benchContributeCommandFakeService struct {
 }
 
 // ContributeProductionFailure remembers the request and returns a fixed draft.
-func (service *benchContributeCommandFakeService) ContributeProductionFailure(request requests.BenchContributeRequest) (*models.BenchContributionResult, error) {
+func (service *benchContributeCommandFakeService) ContributeProductionFailure(request requests.BenchContributeRequest) (*benchmodels.BenchContributionResult, error) {
 	service.requests = append(service.requests, request)
-	return &models.BenchContributionResult{
+	return &benchmodels.BenchContributionResult{
 		Folder: "/home/user/project/.forge/contributions/bench/" + benchContributeCommandTaskID,
-		Record: models.BenchContribution{SchemaVersion: 1, TaskID: benchContributeCommandTaskID, Files: []string{"task.yaml", "persona.yaml", "reference_spec.yaml"},
-			Anonymization:  []models.AnonymizationCount{{Rule: "secret", Count: 0}, {Rule: "known_term", Count: 0}, {Rule: "url", Count: 0}, {Rule: "email", Count: 0}, {Rule: "phone", Count: 0}},
-			ReviewRequired: true, ReviewNotes: models.BenchContributionReviewNotes()},
+		Record: benchmodels.BenchContribution{SchemaVersion: 1, TaskID: benchContributeCommandTaskID, Files: []string{"task.yaml", "persona.yaml", "reference_spec.yaml"},
+			Anonymization:  []benchmodels.AnonymizationCount{{Rule: "secret", Count: 0}, {Rule: "known_term", Count: 0}, {Rule: "url", Count: 0}, {Rule: "email", Count: 0}, {Rule: "phone", Count: 0}},
+			ReviewRequired: true, ReviewNotes: benchmodels.BenchContributionReviewNotes()},
 	}, nil
 }
 
@@ -60,7 +63,7 @@ func (service *benchContributeCommandFakeService) ContributeProductionFailure(re
 // assert on publish into the memory store.
 func benchContributeCommandSeed(t *testing.T, fileStore *storage.MemoryFileStore) {
 	t.Helper()
-	entry := models.RunIndexEntry{SchemaVersion: 1, RunID: benchContributeCommandRunID, Status: models.RunStatusFailed, Trigger: models.RunTriggerSchedule,
+	entry := deploymodels.RunIndexEntry{SchemaVersion: 1, RunID: benchContributeCommandRunID, Status: deploymodels.RunStatusFailed, Trigger: deploymodels.RunTriggerSchedule,
 		StartedAt: testutil.FixedTime, RecordedAt: testutil.FixedTime}
 	if err := deployrepositories.NewRunRepository(fileStore).AppendRunIndexEntry(entry); err != nil {
 		t.Fatalf("could not seed the run index: %v", err)
@@ -72,10 +75,10 @@ func benchContributeCommandSeed(t *testing.T, fileStore *storage.MemoryFileStore
 	}
 	spec.Nodes[4].Verify.Assert = []string{"ledger: at most 3 posts per day"}
 	specService := design.NewSpecService(designrepositories.NewSpecRepository(fileStore), testutil.DiscardLogger())
-	if err := designrepositories.NewSpecRepository(fileStore).SaveSpec(models.DefaultSpecPath, spec); err != nil {
+	if err := designrepositories.NewSpecRepository(fileStore).SaveSpec(designmodels.DefaultSpecPath, spec); err != nil {
 		t.Fatalf("could not seed spec.yaml: %v", err)
 	}
-	savedSpec, err := specService.GetSpec(models.DefaultSpecPath)
+	savedSpec, err := specService.GetSpec(designmodels.DefaultSpecPath)
 	if err != nil {
 		t.Fatalf("could not load the seeded spec: %v", err)
 	}
@@ -83,7 +86,7 @@ func benchContributeCommandSeed(t *testing.T, fileStore *storage.MemoryFileStore
 	if err != nil {
 		t.Fatalf("could not hash the spec: %v", err)
 	}
-	fixture := &models.RegressionFixture{SchemaVersion: 1, RunID: benchContributeCommandRunID, SpecHash: specHash, FailedNode: "publish",
+	fixture := &monitormodels.RegressionFixture{SchemaVersion: 1, RunID: benchContributeCommandRunID, SpecHash: specHash, FailedNode: "publish",
 		ErrorCode: "unauthorized", Reason: "x/create_post answered 401", StartedAt: testutil.FixedTime, CapturedAt: testutil.FixedTime}
 	if _, err := monitorrepositories.NewRegressionFixtureRepository(fileStore).SaveRegressionFixture(fixture); err != nil {
 		t.Fatalf("could not seed the fixture: %v", err)

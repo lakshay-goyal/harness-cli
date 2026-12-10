@@ -9,7 +9,7 @@ import (
 	"strings"
 
 	"harness_cli/internal/apperrors/deployerrors"
-	"harness_cli/internal/models"
+	"harness_cli/internal/models/deploymodels"
 	"harness_cli/internal/services/design"
 )
 
@@ -30,7 +30,7 @@ func sha256Hex(data []byte) string {
 
 // contentHash is the SHA-256 over the lines "<sha256>  <path>\n" of the file list, the sha256sum
 // line format (D20). The list must already be sorted by path.
-func contentHash(files []models.VersionFileRecord) string {
+func contentHash(files []deploymodels.VersionFileRecord) string {
 	var lines strings.Builder
 	for _, file := range files {
 		lines.WriteString(file.SHA256 + versionContentHashSeparator + file.Path + "\n")
@@ -42,7 +42,7 @@ func contentHash(files []models.VersionFileRecord) string {
 // version (D15, R25). A listed path that leaves the version folder, a content hash that does not match
 // the list, a missing file or a changed file each stop the swap with ErrVersionCorrupt.
 // Files that are not listed are ignored.
-func (service *versionService) verifyVersionFiles(meta *models.WorkflowVersionMeta) error {
+func (service *versionService) verifyVersionFiles(meta *deploymodels.WorkflowVersionMeta) error {
 	for _, file := range meta.Files {
 		if !isSafeVersionFilePath(file.Path) {
 			return deployerrors.NewErrVersionCorrupt(meta.Version, file.Path, versionFileUnsafeReason)
@@ -60,7 +60,7 @@ func (service *versionService) verifyVersionFiles(meta *models.WorkflowVersionMe
 }
 
 // verifyVersionFile checks that one listed file exists and still has its recorded SHA-256.
-func (service *versionService) verifyVersionFile(version string, file models.VersionFileRecord) error {
+func (service *versionService) verifyVersionFile(version string, file deploymodels.VersionFileRecord) error {
 	data, err := service.versionRepository.ReadVersionFile(version, file.Path)
 	if errors.Is(err, fs.ErrNotExist) {
 		return deployerrors.NewErrVersionCorrupt(version, file.Path, versionFileMissingReason)

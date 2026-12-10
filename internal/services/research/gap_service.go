@@ -23,7 +23,9 @@ import (
 	"harness_cli/internal/assets"
 	"harness_cli/internal/dtos/researchdtos"
 	"harness_cli/internal/mappers/researchmappers"
-	"harness_cli/internal/models"
+	"harness_cli/internal/models/intakemodels"
+	"harness_cli/internal/models/researchmodels"
+	"harness_cli/internal/models/sharedmodels"
 	"harness_cli/internal/repositories/researchrepositories"
 	"harness_cli/internal/services/intake"
 	"harness_cli/internal/services/shared"
@@ -32,22 +34,22 @@ import (
 // GapService turns verified claims into a reference workflow and gaps, and records the user's gap decisions.
 type GapService interface {
 	// AnalyzeGaps runs the researcher once and saves reference.json, brief.md and gaps.json (all gaps pending).
-	AnalyzeGaps(ctx context.Context) (*models.GapList, error)
+	AnalyzeGaps(ctx context.Context) (*researchmodels.GapList, error)
 	// LoadOrAnalyzeGaps returns the saved analysis, or runs AnalyzeGaps when none is saved or refresh is true.
 	LoadOrAnalyzeGaps(ctx context.Context, refresh bool) (GapAnalysis, error)
 	// DecideGaps asks the user about every open gap and records the gaps_acknowledged gate.
 	DecideGaps(prompter shared.Prompter) error
 	// LoadSavedGaps returns the saved gaps.json only: no analysis, no state change (ErrResearchArtifactNotFound when missing).
-	LoadSavedGaps() (*models.GapList, error)
+	LoadSavedGaps() (*researchmodels.GapList, error)
 }
 
 // GapAnalysis is what LoadOrAnalyzeGaps returns.
 type GapAnalysis struct {
-	Reference      *models.ReferenceWorkflow
-	Gaps           *models.GapList
-	Claims         []models.Claim // the claims the reference and gaps cite, in claim-number order
-	Analyzed       bool           // true when this call ran the researcher
-	ResearchPassed bool           // true when the research phase has passed (the command then says so)
+	Reference      *researchmodels.ReferenceWorkflow
+	Gaps           *researchmodels.GapList
+	Claims         []researchmodels.Claim // the claims the reference and gaps cite, in claim-number order
+	Analyzed       bool                   // true when this call ran the researcher
+	ResearchPassed bool                   // true when the research phase has passed (the command then says so)
 }
 
 // GapDependencies groups the services and ports GapService uses (all required, none nil).
@@ -128,7 +130,7 @@ func NewGapService(dependencies GapDependencies, settings GapSettings, logger *s
 // ---------------------------------------------------------------------------------------------------
 
 // AnalyzeGaps runs the researcher once and saves reference.json, brief.md and gaps.json (all gaps pending).
-func (service *gapService) AnalyzeGaps(ctx context.Context) (*models.GapList, error) {
+func (service *gapService) AnalyzeGaps(ctx context.Context) (*researchmodels.GapList, error) {
 	analysis, err := service.runGapAnalysis(ctx)
 	if err != nil {
 		return nil, err
@@ -220,7 +222,7 @@ func (service *gapService) runGapAnalysis(ctx context.Context) (GapAnalysis, err
 }
 
 // prepareGapRequest reads the intent, builds the prompt and makes the run request of the researcher.
-func (service *gapService) prepareGapRequest(verifiedClaims []models.Claim) (*models.IntentContract, adapters.AgentRunRequest, error) {
+func (service *gapService) prepareGapRequest(verifiedClaims []researchmodels.Claim) (*intakemodels.IntentContract, adapters.AgentRunRequest, error) {
 	intent, err := service.dependencies.IntentService.GetIntent()
 	if err != nil {
 		return nil, adapters.AgentRunRequest{}, service.logGapFailure("loading the intent for the gap analysis failed", err)
@@ -261,7 +263,7 @@ func (service *gapService) loadPreviousAndAuditRefresh() (GapAnalysis, error) {
 }
 
 // findSavedGaps loads gaps.json. found is false when the file does not exist yet.
-func (service *gapService) findSavedGaps() (*models.GapList, bool, error) {
+func (service *gapService) findSavedGaps() (*researchmodels.GapList, bool, error) {
 	gapList, err := service.dependencies.ResearchRepository.FindGaps()
 	if errors.Is(err, fs.ErrNotExist) {
 		return nil, false, nil
@@ -273,7 +275,7 @@ func (service *gapService) findSavedGaps() (*models.GapList, bool, error) {
 }
 
 // loadGapReference loads reference.json; a missing file is ErrResearchArtifactNotFound.
-func (service *gapService) loadGapReference() (*models.ReferenceWorkflow, error) {
+func (service *gapService) loadGapReference() (*researchmodels.ReferenceWorkflow, error) {
 	reference, err := service.dependencies.ResearchRepository.FindReference()
 	if errors.Is(err, fs.ErrNotExist) {
 		return nil, service.logGapFailure("reference.json is missing", researcherrors.NewErrResearchArtifactNotFound(researchrepositories.ResearchReferenceFile))
@@ -285,7 +287,7 @@ func (service *gapService) loadGapReference() (*models.ReferenceWorkflow, error)
 }
 
 // loadGapClaims loads every claim of claims.jsonl (none when the file is missing).
-func (service *gapService) loadGapClaims() ([]models.Claim, error) {
+func (service *gapService) loadGapClaims() ([]researchmodels.Claim, error) {
 	claims, err := service.dependencies.ResearchRepository.FindClaims()
 	if err != nil {
 		return nil, service.logGapFailure("loading claims.jsonl failed", researcherrors.NewErrLoadingResearch(researchrepositories.ResearchClaimsFile, err))
@@ -294,7 +296,7 @@ func (service *gapService) loadGapClaims() ([]models.Claim, error) {
 }
 
 // loadCitedGapClaims loads the claims the reference and the gaps cite, in claim-number order.
-func (service *gapService) loadCitedGapClaims(reference *models.ReferenceWorkflow, gapList *models.GapList) ([]models.Claim, error) {
+func (service *gapService) loadCitedGapClaims(reference *researchmodels.ReferenceWorkflow, gapList *researchmodels.GapList) ([]researchmodels.Claim, error) {
 	claims, err := service.loadGapClaims()
 	if err != nil {
 		return nil, err
@@ -303,7 +305,7 @@ func (service *gapService) loadCitedGapClaims(reference *models.ReferenceWorkflo
 }
 
 // loadVerifiedGapClaims loads the claims that may shape the reference: verified and not stale.
-func (service *gapService) loadVerifiedGapClaims() ([]models.Claim, error) {
+func (service *gapService) loadVerifiedGapClaims() ([]researchmodels.Claim, error) {
 	claims, err := service.loadGapClaims()
 	if err != nil {
 		return nil, err
@@ -317,14 +319,14 @@ func (service *gapService) researchHasPassed() (bool, error) {
 	if err != nil {
 		return false, service.logGapFailure("reading the project state failed", err)
 	}
-	return state.Phases[models.PhaseResearch].Status == models.PhaseStatusPassed, nil
+	return state.Phases[sharedmodels.PhaseResearch].Status == sharedmodels.PhaseStatusPassed, nil
 }
 
 // selectVerifiedGapClaims keeps the verified, fresh claims, in claim-number order (D01).
-func selectVerifiedGapClaims(claims []models.Claim) []models.Claim {
-	verifiedClaims := []models.Claim{}
+func selectVerifiedGapClaims(claims []researchmodels.Claim) []researchmodels.Claim {
+	verifiedClaims := []researchmodels.Claim{}
 	for _, claim := range claims {
-		if claim.Status == models.ClaimStatusVerified && !claim.Stale {
+		if claim.Status == researchmodels.ClaimStatusVerified && !claim.Stale {
 			verifiedClaims = append(verifiedClaims, claim)
 		}
 	}
@@ -333,7 +335,7 @@ func selectVerifiedGapClaims(claims []models.Claim) []models.Claim {
 }
 
 // selectCitedGapClaims keeps each claim the reference or a gap cites, once, in claim-number order.
-func selectCitedGapClaims(claims []models.Claim, reference *models.ReferenceWorkflow, gapList *models.GapList) []models.Claim {
+func selectCitedGapClaims(claims []researchmodels.Claim, reference *researchmodels.ReferenceWorkflow, gapList *researchmodels.GapList) []researchmodels.Claim {
 	citedIDs := map[string]bool{}
 	if reference != nil {
 		for _, step := range reference.Steps {
@@ -345,7 +347,7 @@ func selectCitedGapClaims(claims []models.Claim, reference *models.ReferenceWork
 			markGapClaimIDs(citedIDs, gap.ClaimIDs)
 		}
 	}
-	citedClaims := []models.Claim{}
+	citedClaims := []researchmodels.Claim{}
 	for _, claim := range claims {
 		if citedIDs[claim.ID] {
 			citedClaims = append(citedClaims, claim)
@@ -364,7 +366,7 @@ func markGapClaimIDs(claimIDSet map[string]bool, claimIDs []string) {
 }
 
 // sortGapClaimsByNumber sorts claims by the number in their id (C2 before C10); ties keep file order.
-func sortGapClaimsByNumber(claims []models.Claim) {
+func sortGapClaimsByNumber(claims []researchmodels.Claim) {
 	sort.SliceStable(claims, func(first int, second int) bool {
 		return gapClaimNumber(claims[first].ID) < gapClaimNumber(claims[second].ID)
 	})
@@ -381,12 +383,12 @@ func gapClaimNumber(claimID string) int {
 
 // gapPromptUserRequest is the <user_request> block: the parts of the intent the researcher needs.
 type gapPromptUserRequest struct {
-	Goal            string                    `json:"goal"`
-	Trigger         models.IntentTrigger      `json:"trigger"`
-	Inputs          []models.NamedSource      `json:"inputs"`
-	Outputs         []models.NamedSource      `json:"outputs"`
-	Constraints     []string                  `json:"constraints"`
-	SuccessCriteria []models.SuccessCriterion `json:"success_criteria"`
+	Goal            string                          `json:"goal"`
+	Trigger         intakemodels.IntentTrigger      `json:"trigger"`
+	Inputs          []intakemodels.NamedSource      `json:"inputs"`
+	Outputs         []intakemodels.NamedSource      `json:"outputs"`
+	Constraints     []string                        `json:"constraints"`
+	SuccessCriteria []intakemodels.SuccessCriterion `json:"success_criteria"`
 }
 
 // gapPromptClaim is one entry of the <verified_claims> block.
@@ -400,7 +402,7 @@ type gapPromptClaim struct {
 
 // buildGapAnalysisPrompt lays out the analysis prompt (§4.4). Untrusted text goes in only as json.Marshal
 // output, which escapes < and >, so a claim can never close its block (D04).
-func buildGapAnalysisPrompt(intent *models.IntentContract, verifiedClaims []models.Claim) (string, error) {
+func buildGapAnalysisPrompt(intent *intakemodels.IntentContract, verifiedClaims []researchmodels.Claim) (string, error) {
 	userRequestJSON, err := json.Marshal(gapPromptUserRequest{
 		Goal: intent.Goal, Trigger: intent.Trigger, Inputs: intent.Inputs, Outputs: intent.Outputs,
 		Constraints: intent.Constraints, SuccessCriteria: intent.SuccessCriteria,
@@ -428,7 +430,7 @@ func buildGapAnalysisPrompt(intent *models.IntentContract, verifiedClaims []mode
 // buildGapRunRequest fills the agent run request from the researcher profile, with no tools and no
 // write paths (D02).
 func (service *gapService) buildGapRunRequest(prompt string) (adapters.AgentRunRequest, error) {
-	profile, err := service.dependencies.ProfileService.GetProfile(models.ProfileResearcher)
+	profile, err := service.dependencies.ProfileService.GetProfile(sharedmodels.ProfileResearcher)
 	if err != nil {
 		return adapters.AgentRunRequest{}, service.logGapFailure("loading the researcher profile failed", err)
 	}
@@ -442,7 +444,7 @@ func (service *gapService) buildGapRunRequest(prompt string) (adapters.AgentRunR
 	}
 	return adapters.AgentRunRequest{
 		RunID:            runID,
-		ProfileName:      models.ProfileResearcher,
+		ProfileName:      sharedmodels.ProfileResearcher,
 		SystemPrompt:     systemPrompt,
 		Prompt:           prompt,
 		Model:            profile.Model,
@@ -601,7 +603,7 @@ func checkGapClaimIDs(path string, claimIDs []string) error {
 
 // isGapSeverity says whether the text is must, should or could.
 func isGapSeverity(severity string) bool {
-	return severity == models.GapSeverityMust || severity == models.GapSeverityShould || severity == models.GapSeverityCould
+	return severity == researchmodels.GapSeverityMust || severity == researchmodels.GapSeverityShould || severity == researchmodels.GapSeverityCould
 }
 
 // gapDroppedCitations counts what filterGapCitations removed, for the Warn log.
@@ -613,7 +615,7 @@ type gapDroppedCitations struct {
 
 // filterGapCitations keeps only ids of verified claims (each once, by number) and drops steps and gaps left
 // with no citation (R09).
-func filterGapCitations(proposal gapProposal, verifiedClaims []models.Claim) (gapProposal, gapDroppedCitations) {
+func filterGapCitations(proposal gapProposal, verifiedClaims []researchmodels.Claim) (gapProposal, gapDroppedCitations) {
 	verifiedIDs := map[string]bool{}
 	for _, claim := range verifiedClaims {
 		verifiedIDs[claim.ID] = true
@@ -674,24 +676,24 @@ func (service *gapService) warnGapCitationsDropped(dropped gapDroppedCitations) 
 
 // toGapModels numbers the steps 1… and the gaps G1… (must, then should, then could; file order within a
 // severity). Every gap starts pending with no reason and no override.
-func toGapModels(proposal gapProposal) (*models.ReferenceWorkflow, *models.GapList) {
-	reference := &models.ReferenceWorkflow{SchemaVersion: models.CurrentReferenceWorkflowSchemaVersion, Steps: []models.ReferenceStep{}}
+func toGapModels(proposal gapProposal) (*researchmodels.ReferenceWorkflow, *researchmodels.GapList) {
+	reference := &researchmodels.ReferenceWorkflow{SchemaVersion: researchmodels.CurrentReferenceWorkflowSchemaVersion, Steps: []researchmodels.ReferenceStep{}}
 	for index, step := range proposal.Steps {
-		reference.Steps = append(reference.Steps, models.ReferenceStep{Order: index + 1, Text: strings.TrimSpace(step.Text), ClaimIDs: step.ClaimIDs})
+		reference.Steps = append(reference.Steps, researchmodels.ReferenceStep{Order: index + 1, Text: strings.TrimSpace(step.Text), ClaimIDs: step.ClaimIDs})
 	}
-	gapList := &models.GapList{SchemaVersion: models.CurrentGapListSchemaVersion, Gaps: []models.Gap{}}
-	for _, severity := range []string{models.GapSeverityMust, models.GapSeverityShould, models.GapSeverityCould} {
+	gapList := &researchmodels.GapList{SchemaVersion: researchmodels.CurrentGapListSchemaVersion, Gaps: []researchmodels.Gap{}}
+	for _, severity := range []string{researchmodels.GapSeverityMust, researchmodels.GapSeverityShould, researchmodels.GapSeverityCould} {
 		for _, proposedGap := range proposal.Gaps {
 			if proposedGap.Severity != severity {
 				continue
 			}
-			gapList.Gaps = append(gapList.Gaps, models.Gap{
+			gapList.Gaps = append(gapList.Gaps, researchmodels.Gap{
 				ID:           fmt.Sprintf("G%d", len(gapList.Gaps)+1),
 				Severity:     severity,
 				RequestSays:  strings.TrimSpace(proposedGap.RequestSays),
 				PracticeSays: strings.TrimSpace(proposedGap.PracticeSays),
 				ClaimIDs:     proposedGap.ClaimIDs,
-				Decision:     models.GapDecisionPending,
+				Decision:     researchmodels.GapDecisionPending,
 			})
 		}
 	}
@@ -718,24 +720,24 @@ func (service *gapService) loadPreviousGapAnalysis() (GapAnalysis, error) {
 
 // auditGapRefresh writes a gaps_refreshed audit entry when the saved list holds decided gaps (R12).
 // previousGaps is nil when nothing was saved before.
-func (service *gapService) auditGapRefresh(previousGaps *models.GapList) error {
+func (service *gapService) auditGapRefresh(previousGaps *researchmodels.GapList) error {
 	if previousGaps == nil {
 		return nil
 	}
 	decidedCount := 0
 	for _, gap := range previousGaps.Gaps {
-		if gap.Decision != models.GapDecisionPending {
+		if gap.Decision != researchmodels.GapDecisionPending {
 			decidedCount++
 		}
 	}
 	if decidedCount == 0 {
 		return nil
 	}
-	entry := models.AuditEntry{
+	entry := sharedmodels.AuditEntry{
 		Kind:    gapAuditKindRefreshed,
 		Subject: researchrepositories.ResearchGapsFile,
 		Detail:  fmt.Sprintf("refresh discarded %d gap decisions", decidedCount),
-		By:      models.GateDeciderUser,
+		By:      sharedmodels.GateDeciderUser,
 	}
 	if err := service.dependencies.PhaseService.AppendAudit(entry); err != nil {
 		return service.logGapFailure("writing the gaps_refreshed audit entry failed", err)
@@ -744,7 +746,7 @@ func (service *gapService) auditGapRefresh(previousGaps *models.GapList) error {
 }
 
 // saveGapAnalysis saves reference.json, then brief.md, then gaps.json (D09).
-func (service *gapService) saveGapAnalysis(goal string, reference *models.ReferenceWorkflow, gapList *models.GapList, citedClaims []models.Claim) error {
+func (service *gapService) saveGapAnalysis(goal string, reference *researchmodels.ReferenceWorkflow, gapList *researchmodels.GapList, citedClaims []researchmodels.Claim) error {
 	if err := service.dependencies.ResearchRepository.SaveReference(reference); err != nil {
 		return service.logGapFailure("saving reference.json failed", researcherrors.NewErrSavingResearch(researchrepositories.ResearchReferenceFile, err))
 	}
@@ -779,7 +781,7 @@ func (service *gapService) restorePreviousGapAnalysis(goal string, previousAnaly
 }
 
 // logGapAnalysisSaved logs the run id and the counts of a saved analysis.
-func (service *gapService) logGapAnalysisSaved(runID string, reference *models.ReferenceWorkflow, gapList *models.GapList) {
+func (service *gapService) logGapAnalysisSaved(runID string, reference *researchmodels.ReferenceWorkflow, gapList *researchmodels.GapList) {
 	mustCount, shouldCount, couldCount := countGapSeverities(gapList.Gaps)
 	service.logger.Info("gap analysis saved", "run_id", runID, "steps", len(reference.Steps), "gaps", len(gapList.Gaps),
 		"must", mustCount, "should", shouldCount, "could", couldCount)
@@ -797,16 +799,16 @@ func (service *gapService) startResearchForGapAnalysis() error {
 // startResearchUnlessRunning starts research, or leaves it alone when it is already running. One `forge new` or
 // `forge research` starts research once and then runs the gap steps inside it; a second StartPhase would count as a
 // crash resume (one more attempt and a "resuming" warning) on a healthy run (branch review B13).
-func startResearchUnlessRunning(phaseService shared.PhaseService, state *models.ProjectState) error {
-	if state != nil && state.Phases[models.PhaseResearch].Status == models.PhaseStatusRunning {
+func startResearchUnlessRunning(phaseService shared.PhaseService, state *sharedmodels.ProjectState) error {
+	if state != nil && state.Phases[sharedmodels.PhaseResearch].Status == sharedmodels.PhaseStatusRunning {
 		return nil
 	}
-	return phaseService.StartPhase(models.PhaseResearch)
+	return phaseService.StartPhase(sharedmodels.PhaseResearch)
 }
 
 // blockResearchForGaps blocks the research phase with the reason, then returns the cause.
 func (service *gapService) blockResearchForGaps(reason string, cause error) error {
-	if err := service.dependencies.PhaseService.BlockPhase(models.PhaseResearch, reason); err != nil {
+	if err := service.dependencies.PhaseService.BlockPhase(sharedmodels.PhaseResearch, reason); err != nil {
 		return service.logGapFailure("blocking research failed", err)
 	}
 	return service.logGapFailure("research is blocked", cause)
@@ -861,12 +863,12 @@ func (service *gapService) DecideGaps(prompter shared.Prompter) error {
 
 // LoadSavedGaps returns the saved gaps.json only, so `forge gaps decide` can print its summary without
 // ever starting an analysis. A missing file is ErrResearchArtifactNotFound.
-func (service *gapService) LoadSavedGaps() (*models.GapList, error) {
+func (service *gapService) LoadSavedGaps() (*researchmodels.GapList, error) {
 	return service.loadGapsToDecide()
 }
 
 // loadGapsToDecide loads gaps.json; a missing file is ErrResearchArtifactNotFound.
-func (service *gapService) loadGapsToDecide() (*models.GapList, error) {
+func (service *gapService) loadGapsToDecide() (*researchmodels.GapList, error) {
 	gapList, found, err := service.findSavedGaps()
 	if err != nil {
 		return nil, err
@@ -879,9 +881,9 @@ func (service *gapService) loadGapsToDecide() (*models.GapList, error) {
 
 // gapsToAsk lists the positions of the gaps to ask about: pending ones, and must gaps rejected without an
 // override, in must → should → could order (file order within a severity).
-func gapsToAsk(gapList *models.GapList) []int {
+func gapsToAsk(gapList *researchmodels.GapList) []int {
 	gapIndexes := []int{}
-	for _, severity := range []string{models.GapSeverityMust, models.GapSeverityShould, models.GapSeverityCould} {
+	for _, severity := range []string{researchmodels.GapSeverityMust, researchmodels.GapSeverityShould, researchmodels.GapSeverityCould} {
 		for index, gap := range gapList.Gaps {
 			if gap.Severity == severity && isGapOpen(gap) {
 				gapIndexes = append(gapIndexes, index)
@@ -892,34 +894,34 @@ func gapsToAsk(gapList *models.GapList) []int {
 }
 
 // isGapOpen says whether a gap still needs a decision.
-func isGapOpen(gap models.Gap) bool {
-	if gap.Decision == models.GapDecisionPending {
+func isGapOpen(gap researchmodels.Gap) bool {
+	if gap.Decision == researchmodels.GapDecisionPending {
 		return true
 	}
 	return isMustGapRejectedWithoutOverride(gap)
 }
 
 // isMustGapRejectedWithoutOverride says whether the gap blocks the build.
-func isMustGapRejectedWithoutOverride(gap models.Gap) bool {
-	return gap.Severity == models.GapSeverityMust && gap.Decision == models.GapDecisionRejected && !gap.Override
+func isMustGapRejectedWithoutOverride(gap researchmodels.Gap) bool {
+	return gap.Severity == researchmodels.GapSeverityMust && gap.Decision == researchmodels.GapDecisionRejected && !gap.Override
 }
 
 // askAdoptAll asks "Adopt all <n> gaps?" when two or more gaps are open; on yes it adopts them and saves.
-func (service *gapService) askAdoptAll(prompter shared.Prompter, gapList *models.GapList, openGapIndexes []int) (bool, error) {
+func (service *gapService) askAdoptAll(prompter shared.Prompter, gapList *researchmodels.GapList, openGapIndexes []int) (bool, error) {
 	if len(openGapIndexes) < 2 {
 		return false, nil
 	}
-	question := models.Question{
+	question := sharedmodels.Question{
 		ID:   adoptAllQuestionID,
 		Text: fmt.Sprintf("Adopt all %d gaps?", len(openGapIndexes)),
-		Kind: models.QuestionKindConfirm,
+		Kind: sharedmodels.QuestionKindConfirm,
 	}
 	answer, err := service.askGapChoice(prompter, question)
-	if err != nil || answer != models.ConfirmAnswerYes {
+	if err != nil || answer != sharedmodels.ConfirmAnswerYes {
 		return false, err
 	}
 	for _, gapIndex := range openGapIndexes {
-		gapList.Gaps[gapIndex].Decision = models.GapDecisionAdopted
+		gapList.Gaps[gapIndex].Decision = researchmodels.GapDecisionAdopted
 		gapList.Gaps[gapIndex].Reason = ""
 		gapList.Gaps[gapIndex].Override = false
 	}
@@ -927,7 +929,7 @@ func (service *gapService) askAdoptAll(prompter shared.Prompter, gapList *models
 }
 
 // askGapDecision asks about one gap, asks the reason (and the override) on a reject, and saves the list.
-func (service *gapService) askGapDecision(prompter shared.Prompter, gapList *models.GapList, gapIndex int) error {
+func (service *gapService) askGapDecision(prompter shared.Prompter, gapList *researchmodels.GapList, gapIndex int) error {
 	gap := gapList.Gaps[gapIndex]
 	decision, err := service.askGapChoice(prompter, gapDecisionQuestion(gap))
 	if err != nil {
@@ -937,15 +939,15 @@ func (service *gapService) askGapDecision(prompter shared.Prompter, gapList *mod
 	gap.Override = false
 	switch decision {
 	case gapAnswerAdopt:
-		gap.Decision = models.GapDecisionAdopted
+		gap.Decision = researchmodels.GapDecisionAdopted
 	case gapAnswerDefer:
-		gap.Decision = models.GapDecisionDeferred
+		gap.Decision = researchmodels.GapDecisionDeferred
 	case gapAnswerReject:
 		reason, override, err := service.askGapRejection(prompter, gap)
 		if err != nil {
 			return err
 		}
-		gap.Decision = models.GapDecisionRejected
+		gap.Decision = researchmodels.GapDecisionRejected
 		gap.Reason = reason
 		gap.Override = override
 	}
@@ -955,12 +957,12 @@ func (service *gapService) askGapDecision(prompter shared.Prompter, gapList *mod
 
 // askGapRejection asks why the gap is rejected and, for a must gap, whether to override the block.
 // An override is written to the audit log before anything is saved (R19).
-func (service *gapService) askGapRejection(prompter shared.Prompter, gap models.Gap) (string, bool, error) {
+func (service *gapService) askGapRejection(prompter shared.Prompter, gap researchmodels.Gap) (string, bool, error) {
 	reason, err := service.askGapRejectReason(prompter, gap.ID)
 	if err != nil {
 		return "", false, err
 	}
-	if gap.Severity != models.GapSeverityMust {
+	if gap.Severity != researchmodels.GapSeverityMust {
 		return reason, false, nil
 	}
 	override, err := service.askGapOverride(prompter, gap.ID)
@@ -975,19 +977,19 @@ func (service *gapService) askGapRejection(prompter shared.Prompter, gap models.
 
 // gapDecisionQuestion is the single-choice question about one gap: a must gap cannot be deferred (D05);
 // there is no default and adopt is recommended.
-func gapDecisionQuestion(gap models.Gap) models.Question {
-	options := []models.QuestionOption{
+func gapDecisionQuestion(gap researchmodels.Gap) sharedmodels.Question {
+	options := []sharedmodels.QuestionOption{
 		{Value: gapAnswerAdopt, Label: gapAnswerAdopt, Description: "build what practice says into the design"},
 		{Value: gapAnswerReject, Label: gapAnswerReject, Description: "keep your request as it is, with a reason"},
 	}
-	if gap.Severity != models.GapSeverityMust {
-		options = append(options, models.QuestionOption{Value: gapAnswerDefer, Label: gapAnswerDefer, Description: "decide later; the design ignores it for now"})
+	if gap.Severity != researchmodels.GapSeverityMust {
+		options = append(options, sharedmodels.QuestionOption{Value: gapAnswerDefer, Label: gapAnswerDefer, Description: "decide later; the design ignores it for now"})
 	}
-	return models.Question{
+	return sharedmodels.Question{
 		ID: gap.ID,
 		Text: fmt.Sprintf("%s (%s): your request says %q, practice says %q [%s]",
 			gap.ID, gap.Severity, researchmappers.ToPlainGapText(gap.RequestSays), researchmappers.ToPlainGapText(gap.PracticeSays), strings.Join(gap.ClaimIDs, ", ")),
-		Kind:        models.QuestionKindSingleChoice,
+		Kind:        sharedmodels.QuestionKindSingleChoice,
 		Options:     options,
 		Recommended: gapAnswerAdopt,
 	}
@@ -995,10 +997,10 @@ func gapDecisionQuestion(gap models.Gap) models.Question {
 
 // askGapRejectReason asks the free-text reason for a rejection and returns it trimmed (R18).
 func (service *gapService) askGapRejectReason(prompter shared.Prompter, gapID string) (string, error) {
-	question := models.Question{
+	question := sharedmodels.Question{
 		ID:   gapID + gapReasonQuestionSuffix,
 		Text: fmt.Sprintf("Why do you reject %s? (required, at most %d characters)", gapID, maxGapRejectReasonLength),
-		Kind: models.QuestionKindFreeText,
+		Kind: sharedmodels.QuestionKindFreeText,
 	}
 	answer, err := prompter.Ask(question)
 	if err != nil {
@@ -1013,22 +1015,22 @@ func (service *gapService) askGapRejectReason(prompter shared.Prompter, gapID st
 
 // askGapOverride asks whether a rejected must gap may still pass; the default is no (Q09).
 func (service *gapService) askGapOverride(prompter shared.Prompter, gapID string) (bool, error) {
-	question := models.Question{
+	question := sharedmodels.Question{
 		ID:      gapID + gapOverrideQuestionSuffix,
 		Text:    fmt.Sprintf("%s is a must gap. Override the block and build without it? The override is written to the audit log.", gapID),
-		Kind:    models.QuestionKindConfirm,
-		Default: models.ConfirmAnswerNo,
+		Kind:    sharedmodels.QuestionKindConfirm,
+		Default: sharedmodels.ConfirmAnswerNo,
 	}
 	answer, err := service.askGapChoice(prompter, question)
 	if err != nil {
 		return false, err
 	}
-	return answer == models.ConfirmAnswerYes, nil
+	return answer == sharedmodels.ConfirmAnswerYes, nil
 }
 
 // askGapChoice asks a single-choice or confirm question and checks the answer is one of its options (R21).
 // A prompter error is returned unchanged.
-func (service *gapService) askGapChoice(prompter shared.Prompter, question models.Question) (string, error) {
+func (service *gapService) askGapChoice(prompter shared.Prompter, question sharedmodels.Question) (string, error) {
 	answer, err := prompter.Ask(question)
 	if err != nil {
 		return "", service.logGapFailure("asking a gap question failed", err)
@@ -1041,7 +1043,7 @@ func (service *gapService) askGapChoice(prompter shared.Prompter, question model
 }
 
 // firstGapAnswerValue is the one value of an answer, or "" when it has none.
-func firstGapAnswerValue(answer models.Answer) string {
+func firstGapAnswerValue(answer sharedmodels.Answer) string {
 	if len(answer.Values) == 0 {
 		return ""
 	}
@@ -1050,11 +1052,11 @@ func firstGapAnswerValue(answer models.Answer) string {
 
 // recordGapOverride appends the gap_override audit entry (R19).
 func (service *gapService) recordGapOverride(gapID string, reason string) error {
-	entry := models.AuditEntry{
+	entry := sharedmodels.AuditEntry{
 		Kind:    gapAuditKindOverride,
 		Subject: gapID,
 		Detail:  "must gap rejected with override: " + reason,
-		By:      models.GateDeciderUser,
+		By:      sharedmodels.GateDeciderUser,
 	}
 	if err := service.dependencies.PhaseService.AppendAudit(entry); err != nil {
 		return service.logGapFailure("writing the gap_override audit entry failed", err)
@@ -1063,7 +1065,7 @@ func (service *gapService) recordGapOverride(gapID string, reason string) error 
 }
 
 // saveDecidedGaps saves gaps.json.
-func (service *gapService) saveDecidedGaps(gapList *models.GapList) error {
+func (service *gapService) saveDecidedGaps(gapList *researchmodels.GapList) error {
 	if err := service.dependencies.ResearchRepository.SaveGaps(gapList); err != nil {
 		return service.logGapFailure("saving gaps.json failed", researcherrors.NewErrSavingResearch(researchrepositories.ResearchGapsFile, err))
 	}
@@ -1072,7 +1074,7 @@ func (service *gapService) saveDecidedGaps(gapList *models.GapList) error {
 
 // finishGapDecisions re-renders the brief, then approves the gate and passes research, or, when a must gap
 // is rejected without an override, rejects the gate, blocks research and returns ErrMustGapRejected.
-func (service *gapService) finishGapDecisions(gapList *models.GapList) error {
+func (service *gapService) finishGapDecisions(gapList *researchmodels.GapList) error {
 	if err := service.rerenderGapBrief(gapList); err != nil {
 		return err
 	}
@@ -1081,25 +1083,25 @@ func (service *gapService) finishGapDecisions(gapList *models.GapList) error {
 		return service.blockResearchForRejectedMustGaps(blockingGapIDs)
 	}
 	counts := countGapDecisions(gapList)
-	gate := models.GateRecord{
-		Gate:      models.GateGapsAcknowledged,
-		Decision:  models.GateDecisionApproved,
-		DecidedBy: models.GateDeciderUser,
+	gate := sharedmodels.GateRecord{
+		Gate:      sharedmodels.GateGapsAcknowledged,
+		Decision:  sharedmodels.GateDecisionApproved,
+		DecidedBy: sharedmodels.GateDeciderUser,
 		Note:      gapGateApprovedNote(gapList, counts),
 	}
 	if err := service.dependencies.PhaseService.RecordGate(gate); err != nil {
 		return service.logGapFailure("recording the gaps_acknowledged gate failed", err)
 	}
-	if err := service.dependencies.PhaseService.CompletePhase(models.PhaseResearch); err != nil {
+	if err := service.dependencies.PhaseService.CompletePhase(sharedmodels.PhaseResearch); err != nil {
 		return service.logGapFailure("completing research failed", err)
 	}
 	service.logger.Info("gaps decided", "adopted", counts.Adopted, "rejected", counts.Rejected,
-		"deferred", counts.Deferred, "overrides", counts.Overrides, "gate", models.GateDecisionApproved)
+		"deferred", counts.Deferred, "overrides", counts.Overrides, "gate", sharedmodels.GateDecisionApproved)
 	return nil
 }
 
 // rerenderGapBrief writes brief.md again with the current decisions.
-func (service *gapService) rerenderGapBrief(gapList *models.GapList) error {
+func (service *gapService) rerenderGapBrief(gapList *researchmodels.GapList) error {
 	intent, err := service.dependencies.IntentService.GetIntent()
 	if err != nil {
 		return service.logGapFailure("loading the intent for the brief failed", err)
@@ -1119,7 +1121,7 @@ func (service *gapService) rerenderGapBrief(gapList *models.GapList) error {
 }
 
 // mustGapsRejectedWithoutOverride lists the ids of the must gaps that block the build, in file order.
-func mustGapsRejectedWithoutOverride(gapList *models.GapList) []string {
+func mustGapsRejectedWithoutOverride(gapList *researchmodels.GapList) []string {
 	gapIDs := []string{}
 	for _, gap := range gapList.Gaps {
 		if isMustGapRejectedWithoutOverride(gap) {
@@ -1136,28 +1138,28 @@ func (service *gapService) blockResearchForRejectedMustGaps(gapIDs []string) err
 		gapWord, verb = "must gaps", "were"
 	}
 	joinedIDs := strings.Join(gapIDs, ", ")
-	gate := models.GateRecord{
-		Gate:      models.GateGapsAcknowledged,
-		Decision:  models.GateDecisionRejected,
-		DecidedBy: models.GateDeciderUser,
+	gate := sharedmodels.GateRecord{
+		Gate:      sharedmodels.GateGapsAcknowledged,
+		Decision:  sharedmodels.GateDecisionRejected,
+		DecidedBy: sharedmodels.GateDeciderUser,
 		Note:      fmt.Sprintf("%s %s rejected without override", gapWord, joinedIDs),
 	}
 	if err := service.dependencies.PhaseService.RecordGate(gate); err != nil {
 		return service.logGapFailure("recording the gaps_acknowledged gate failed", err)
 	}
-	service.logger.Info("gaps decided", "rejected_must_gaps", len(gapIDs), "gate", models.GateDecisionRejected)
+	service.logger.Info("gaps decided", "rejected_must_gaps", len(gapIDs), "gate", sharedmodels.GateDecisionRejected)
 	blockReason := fmt.Sprintf("%s %s %s rejected without an override", gapWord, joinedIDs, verb)
 	return service.blockResearchForGaps(blockReason, researcherrors.NewErrMustGapRejected(gapIDs))
 }
 
 // countGapDecisions counts the adopted, rejected, deferred and overridden gaps. The counting rule has one
 // home, the mapper, so the gate note and the `forge gaps decide` summary line always agree.
-func countGapDecisions(gapList *models.GapList) researchdtos.GapDecisionCountsDTO {
+func countGapDecisions(gapList *researchmodels.GapList) researchdtos.GapDecisionCountsDTO {
 	return researchmappers.ToGapDecisionCountsDTO(gapList)
 }
 
 // gapGateApprovedNote is the note of an approved gate: the counts, or "no gaps".
-func gapGateApprovedNote(gapList *models.GapList, counts researchdtos.GapDecisionCountsDTO) string {
+func gapGateApprovedNote(gapList *researchmodels.GapList, counts researchdtos.GapDecisionCountsDTO) string {
 	if len(gapList.Gaps) == 0 {
 		return gapGateNoteNoGaps
 	}

@@ -12,7 +12,10 @@ import (
 
 	"harness_cli/internal/adapters"
 	"harness_cli/internal/apperrors/designerrors"
-	"harness_cli/internal/models"
+	"harness_cli/internal/models/deploymodels"
+	"harness_cli/internal/models/designmodels"
+	"harness_cli/internal/models/researchmodels"
+	"harness_cli/internal/models/sharedmodels"
 	"harness_cli/internal/repositories/designrepositories"
 	"harness_cli/internal/repositories/researchrepositories"
 	"harness_cli/internal/services/design"
@@ -42,19 +45,19 @@ const (
 var claimRecheckTestOldCheckedAt = time.Date(2025, 1, 1, 0, 0, 0, 0, time.UTC)
 
 // claimRecheckTestDueClaim returns a verified platform claim that is due (checked long ago).
-func claimRecheckTestDueClaim(identifier string, text string) models.Claim {
+func claimRecheckTestDueClaim(identifier string, text string) researchmodels.Claim {
 	checkedAt := claimRecheckTestOldCheckedAt
-	claim := testutil.NewTestClaim(identifier, models.ClaimFacetPlatform, models.ClaimLevelMust)
+	claim := testutil.NewTestClaim(identifier, researchmodels.ClaimFacetPlatform, researchmodels.ClaimLevelMust)
 	claim.Claim = text
 	claim.CheckedAt = &checkedAt
 	claim.AppliesTo = []string{"publish"}
-	claim.SchemaVersion = models.CurrentClaimSchemaVersion
+	claim.SchemaVersion = researchmodels.CurrentClaimSchemaVersion
 	claim.Sources[0].Published = "2026-06"
 	return claim
 }
 
 // claimRecheckTestCurrentClaim returns a verified platform claim checked a day ago, so it is not due.
-func claimRecheckTestCurrentClaim(identifier string, text string) models.Claim {
+func claimRecheckTestCurrentClaim(identifier string, text string) researchmodels.Claim {
 	claim := claimRecheckTestDueClaim(identifier, text)
 	checkedAt := testutil.FixedTime.Add(-24 * time.Hour)
 	claim.CheckedAt = &checkedAt
@@ -80,7 +83,7 @@ func claimRecheckTestAnswer(facet string, text string, level string) string {
 }
 
 // claimRecheckTestLoadXPostingSpec loads S05's x-posting spec, where node publish cites research://claims/C7.
-func claimRecheckTestLoadXPostingSpec(t *testing.T) *models.WorkflowSpec {
+func claimRecheckTestLoadXPostingSpec(t *testing.T) *designmodels.WorkflowSpec {
 	t.Helper()
 	fileStore := testutil.NewMemoryStoreWithSpec(t, "x_posting_valid.yaml", claimRecheckTestSpecPath)
 	specService := design.NewSpecService(designrepositories.NewSpecRepository(fileStore), testutil.DiscardLogger())
@@ -93,11 +96,11 @@ func claimRecheckTestLoadXPostingSpec(t *testing.T) *models.WorkflowSpec {
 
 // claimRecheckFakePhaseService keeps audit entries and answers CurrentState. Calls to phase-changing methods are recorded.
 type claimRecheckFakePhaseService struct {
-	gates             []models.GateRecord
+	gates             []sharedmodels.GateRecord
 	stateError        error
 	stateErrorOnCall  int // 0 = every call uses stateError; N > 0 = only call number N fails
 	currentStateCalls int
-	audit             []models.AuditEntry
+	audit             []sharedmodels.AuditEntry
 	appendFailOnCall  int
 	appendCalls       int
 	listError         error
@@ -106,25 +109,25 @@ type claimRecheckFakePhaseService struct {
 }
 
 // CurrentState returns a project with the configured gates, or the configured error.
-func (phase *claimRecheckFakePhaseService) CurrentState() (*models.ProjectState, error) {
+func (phase *claimRecheckFakePhaseService) CurrentState() (*sharedmodels.ProjectState, error) {
 	phase.currentStateCalls++
 	phase.recordEvent("current_state")
 	failsNow := phase.stateError != nil && (phase.stateErrorOnCall == 0 || phase.stateErrorOnCall == phase.currentStateCalls)
 	if failsNow {
 		return nil, phase.stateError
 	}
-	return &models.ProjectState{
-		SchemaVersion: models.CurrentProjectStateSchemaVersion,
+	return &sharedmodels.ProjectState{
+		SchemaVersion: sharedmodels.CurrentProjectStateSchemaVersion,
 		Name:          "demo",
-		Phase:         models.PhaseResearch,
-		Gates:         append([]models.GateRecord{}, phase.gates...),
+		Phase:         sharedmodels.PhaseResearch,
+		Gates:         append([]sharedmodels.GateRecord{}, phase.gates...),
 		CreatedAt:     testutil.FixedTime,
 		UpdatedAt:     testutil.FixedTime,
 	}, nil
 }
 
 // AppendAudit keeps the entry (stamping At with the fixed time when empty), or fails on the configured call.
-func (phase *claimRecheckFakePhaseService) AppendAudit(entry models.AuditEntry) error {
+func (phase *claimRecheckFakePhaseService) AppendAudit(entry sharedmodels.AuditEntry) error {
 	phase.appendCalls++
 	if phase.appendFailOnCall > 0 && phase.appendCalls == phase.appendFailOnCall {
 		return testutil.ErrDiskFull
@@ -138,26 +141,26 @@ func (phase *claimRecheckFakePhaseService) AppendAudit(entry models.AuditEntry) 
 }
 
 // ListAudit returns a copy of the kept entries, or the configured error.
-func (phase *claimRecheckFakePhaseService) ListAudit() ([]models.AuditEntry, error) {
+func (phase *claimRecheckFakePhaseService) ListAudit() ([]sharedmodels.AuditEntry, error) {
 	if phase.listError != nil {
 		return nil, phase.listError
 	}
-	return append([]models.AuditEntry{}, phase.audit...), nil
+	return append([]sharedmodels.AuditEntry{}, phase.audit...), nil
 }
 
-func (phase *claimRecheckFakePhaseService) StartPhase(models.ProjectPhase) error {
+func (phase *claimRecheckFakePhaseService) StartPhase(sharedmodels.ProjectPhase) error {
 	phase.forbiddenCalls = append(phase.forbiddenCalls, "StartPhase")
 	return errors.New("claim re-check never starts a phase")
 }
-func (phase *claimRecheckFakePhaseService) RecordGate(models.GateRecord) error {
+func (phase *claimRecheckFakePhaseService) RecordGate(sharedmodels.GateRecord) error {
 	phase.forbiddenCalls = append(phase.forbiddenCalls, "RecordGate")
 	return errors.New("claim re-check never records a gate")
 }
-func (phase *claimRecheckFakePhaseService) CompletePhase(models.ProjectPhase) error {
+func (phase *claimRecheckFakePhaseService) CompletePhase(sharedmodels.ProjectPhase) error {
 	phase.forbiddenCalls = append(phase.forbiddenCalls, "CompletePhase")
 	return errors.New("claim re-check never completes a phase")
 }
-func (phase *claimRecheckFakePhaseService) BlockPhase(models.ProjectPhase, string) error {
+func (phase *claimRecheckFakePhaseService) BlockPhase(sharedmodels.ProjectPhase, string) error {
 	phase.forbiddenCalls = append(phase.forbiddenCalls, "BlockPhase")
 	return errors.New("claim re-check never blocks a phase")
 }
@@ -181,12 +184,12 @@ type claimRecheckFakeProfileService struct {
 }
 
 // GetProfile returns the researcher profile with Write, Edit and NotebookEdit among its tools.
-func (profiles *claimRecheckFakeProfileService) GetProfile(name string) (*models.AgentProfile, error) {
+func (profiles *claimRecheckFakeProfileService) GetProfile(name string) (*sharedmodels.AgentProfile, error) {
 	profiles.profileNames = append(profiles.profileNames, name)
 	if profiles.profileError != nil {
 		return nil, profiles.profileError
 	}
-	profile := testutil.TestAgentProfile(name, models.ProfileModePlan,
+	profile := testutil.TestAgentProfile(name, sharedmodels.ProfileModePlan,
 		[]string{"Read", "Grep", "WebSearch", "WebFetch", "Write", "Edit", "NotebookEdit"}, []string{".forge/research/**"}, nil)
 	profile.Model = claimRecheckTestModel
 	profile.MaxTurns = claimRecheckTestMaxTurns
@@ -195,17 +198,17 @@ func (profiles *claimRecheckFakeProfileService) GetProfile(name string) (*models
 }
 
 // GetSystemPrompt returns the fixed system prompt, or the configured error.
-func (profiles *claimRecheckFakeProfileService) GetSystemPrompt(models.AgentProfile) (string, error) {
+func (profiles *claimRecheckFakeProfileService) GetSystemPrompt(sharedmodels.AgentProfile) (string, error) {
 	if profiles.systemPromptError != nil {
 		return "", profiles.systemPromptError
 	}
 	return claimRecheckTestSystemPrompt, nil
 }
 
-func (profiles *claimRecheckFakeProfileService) ListProfiles() ([]models.AgentProfile, error) {
+func (profiles *claimRecheckFakeProfileService) ListProfiles() ([]sharedmodels.AgentProfile, error) {
 	return nil, errors.New("claim re-check never lists profiles")
 }
-func (profiles *claimRecheckFakeProfileService) GetToolCatalog() (*models.ToolCatalog, error) {
+func (profiles *claimRecheckFakeProfileService) GetToolCatalog() (*sharedmodels.ToolCatalog, error) {
 	return nil, errors.New("claim re-check never reads the tool catalog")
 }
 
@@ -303,12 +306,12 @@ type claimRecheckVerifierOutcome struct {
 // claimRecheckFakeVerifier is a QuoteVerifierService: claims are verified unless the script says otherwise.
 type claimRecheckFakeVerifier struct {
 	outcomes   map[string]claimRecheckVerifierOutcome
-	candidates []models.Claim
+	candidates []researchmodels.Claim
 	onCheck    func() // runs at the start of CheckClaim (tests cancel the caller's context here)
 }
 
 // CheckClaim records the candidate and returns it with the scripted status.
-func (verifier *claimRecheckFakeVerifier) CheckClaim(ctx context.Context, claim models.Claim) (research.ClaimCheck, error) {
+func (verifier *claimRecheckFakeVerifier) CheckClaim(ctx context.Context, claim researchmodels.Claim) (research.ClaimCheck, error) {
 	verifier.candidates = append(verifier.candidates, claim)
 	if verifier.onCheck != nil {
 		verifier.onCheck()
@@ -318,8 +321,8 @@ func (verifier *claimRecheckFakeVerifier) CheckClaim(ctx context.Context, claim 
 		return research.ClaimCheck{}, outcome.err
 	}
 	checked := claim
-	checked.Status = models.ClaimStatusVerified
-	checked.Confidence = models.ClaimConfidenceHigh
+	checked.Status = researchmodels.ClaimStatusVerified
+	checked.Confidence = researchmodels.ClaimConfidenceHigh
 	checked.Corroboration = 2
 	if scripted && outcome.status != "" {
 		checked.Status = outcome.status
@@ -328,36 +331,36 @@ func (verifier *claimRecheckFakeVerifier) CheckClaim(ctx context.Context, claim 
 	return research.ClaimCheck{Claim: checked}, nil
 }
 
-func (verifier *claimRecheckFakeVerifier) VerifyClaims(context.Context, []models.Claim) ([]models.Claim, error) {
+func (verifier *claimRecheckFakeVerifier) VerifyClaims(context.Context, []researchmodels.Claim) ([]researchmodels.Claim, error) {
 	return nil, errors.New("claim re-check never verifies a whole list")
 }
 
 // claimRecheckFakeSpecService answers GetSpec with a fixed spec or error.
 type claimRecheckFakeSpecService struct {
-	spec         *models.WorkflowSpec
+	spec         *designmodels.WorkflowSpec
 	err          error
 	getSpecPaths []string
 }
 
 // GetSpec records the path and returns the fixed answer.
-func (specs *claimRecheckFakeSpecService) GetSpec(path string) (*models.WorkflowSpec, error) {
+func (specs *claimRecheckFakeSpecService) GetSpec(path string) (*designmodels.WorkflowSpec, error) {
 	specs.getSpecPaths = append(specs.getSpecPaths, path)
 	return specs.spec, specs.err
 }
 
-func (specs *claimRecheckFakeSpecService) DescribeSpec(string) (models.SpecDescription, error) {
-	return models.SpecDescription{}, errors.New("claim re-check only calls GetSpec")
+func (specs *claimRecheckFakeSpecService) DescribeSpec(string) (designmodels.SpecDescription, error) {
+	return designmodels.SpecDescription{}, errors.New("claim re-check only calls GetSpec")
 }
-func (specs *claimRecheckFakeSpecService) ValidateSpec(string) ([]models.SpecValidationProblem, error) {
+func (specs *claimRecheckFakeSpecService) ValidateSpec(string) ([]designmodels.SpecValidationProblem, error) {
 	return nil, errors.New("claim re-check only calls GetSpec")
 }
-func (specs *claimRecheckFakeSpecService) ValidateSpecFile(string) (models.SpecCheck, error) {
-	return models.SpecCheck{}, errors.New("claim re-check only calls GetSpec")
+func (specs *claimRecheckFakeSpecService) ValidateSpecFile(string) (designmodels.SpecCheck, error) {
+	return designmodels.SpecCheck{}, errors.New("claim re-check only calls GetSpec")
 }
-func (specs *claimRecheckFakeSpecService) CheckSpec(*models.WorkflowSpec) []models.SpecValidationProblem {
+func (specs *claimRecheckFakeSpecService) CheckSpec(*designmodels.WorkflowSpec) []designmodels.SpecValidationProblem {
 	return nil
 }
-func (specs *claimRecheckFakeSpecService) SpecHash(*models.WorkflowSpec) (string, error) {
+func (specs *claimRecheckFakeSpecService) SpecHash(*designmodels.WorkflowSpec) (string, error) {
 	return "", errors.New("claim re-check only calls GetSpec")
 }
 func (specs *claimRecheckFakeSpecService) SchemaJSON() []byte { return nil }
@@ -393,7 +396,7 @@ type claimRecheckOrderRepository struct {
 }
 
 // ReplaceClaims records the call, then saves.
-func (repository *claimRecheckOrderRepository) ReplaceClaims(claims []models.Claim) error {
+func (repository *claimRecheckOrderRepository) ReplaceClaims(claims []researchmodels.Claim) error {
 	repository.replaceCalls++
 	*repository.events = append(*repository.events, "replace")
 	return repository.ResearchRepository.ReplaceClaims(claims)
@@ -422,7 +425,7 @@ type claimRecheckFixture struct {
 }
 
 // newClaimRecheckFixture seeds the claims file with the given claims (none → no file) and builds the fakes.
-func newClaimRecheckFixture(t *testing.T, claims []models.Claim, spec *models.WorkflowSpec) *claimRecheckFixture {
+func newClaimRecheckFixture(t *testing.T, claims []researchmodels.Claim, spec *designmodels.WorkflowSpec) *claimRecheckFixture {
 	t.Helper()
 	events := []string{}
 	store := &claimRecheckSwitchStore{MemoryFileStore: storage.NewMemoryFileStore()}
@@ -477,7 +480,7 @@ func (fixture *claimRecheckFixture) claimsFileBytes() []byte {
 }
 
 // savedClaims reads the claims back through the real repository.
-func (fixture *claimRecheckFixture) savedClaims(t *testing.T) []models.Claim {
+func (fixture *claimRecheckFixture) savedClaims(t *testing.T) []researchmodels.Claim {
 	t.Helper()
 	claims, err := researchrepositories.NewResearchRepository(fixture.store.MemoryFileStore).FindClaims()
 	if err != nil {
@@ -510,28 +513,28 @@ type claimRecheckFakeDeployService struct {
 }
 
 // Deploy records the target.
-func (inner *claimRecheckFakeDeployService) Deploy(ctx context.Context, target string) (*models.Deployment, error) {
+func (inner *claimRecheckFakeDeployService) Deploy(ctx context.Context, target string) (*deploymodels.Deployment, error) {
 	inner.calls = append(inner.calls, "Deploy")
 	inner.targets = append(inner.targets, target)
-	return &models.Deployment{}, nil
+	return &deploymodels.Deployment{}, nil
 }
 
 // Undeploy records the call.
-func (inner *claimRecheckFakeDeployService) Undeploy(ctx context.Context) (*models.Deployment, error) {
+func (inner *claimRecheckFakeDeployService) Undeploy(ctx context.Context) (*deploymodels.Deployment, error) {
 	inner.calls = append(inner.calls, "Undeploy")
-	return &models.Deployment{}, nil
+	return &deploymodels.Deployment{}, nil
 }
 
 // StartRun records the call.
-func (inner *claimRecheckFakeDeployService) StartRun(ctx context.Context, scheduled bool) (models.RunOutcome, error) {
+func (inner *claimRecheckFakeDeployService) StartRun(ctx context.Context, scheduled bool) (deploymodels.RunOutcome, error) {
 	inner.calls = append(inner.calls, "StartRun")
-	return models.RunOutcome{}, nil
+	return deploymodels.RunOutcome{}, nil
 }
 
 // DecideRun records the call.
-func (inner *claimRecheckFakeDeployService) DecideRun(ctx context.Context, decision models.ApprovalDecision) (models.RunOutcome, error) {
+func (inner *claimRecheckFakeDeployService) DecideRun(ctx context.Context, decision deploymodels.ApprovalDecision) (deploymodels.RunOutcome, error) {
 	inner.calls = append(inner.calls, "DecideRun")
-	return models.RunOutcome{}, nil
+	return deploymodels.RunOutcome{}, nil
 }
 
 // apperrorsSpecNotFoundForClaimRecheck is the error SpecService.GetSpec gives when spec.yaml is missing.

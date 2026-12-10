@@ -15,7 +15,9 @@ import (
 	"harness_cli/internal/adapters"
 	"harness_cli/internal/apperrors/researcherrors"
 	"harness_cli/internal/apperrors/sharederrors"
-	"harness_cli/internal/models"
+	"harness_cli/internal/models/intakemodels"
+	"harness_cli/internal/models/researchmodels"
+	"harness_cli/internal/models/sharedmodels"
 	"harness_cli/internal/repositories/researchrepositories"
 	"harness_cli/internal/storage"
 	"harness_cli/internal/testutil"
@@ -45,12 +47,12 @@ const (
 // researchFacetTestOrder is the PRD §9.1 facet order, written out in the test so the production list is checked.
 func researchFacetTestOrder() []string {
 	return []string{
-		models.ClaimFacetBestPractice,
-		models.ClaimFacetPlatform,
-		models.ClaimFacetLegal,
-		models.ClaimFacetFailureModes,
-		models.ClaimFacetPriorArt,
-		models.ClaimFacetBenchmarks,
+		researchmodels.ClaimFacetBestPractice,
+		researchmodels.ClaimFacetPlatform,
+		researchmodels.ClaimFacetLegal,
+		researchmodels.ClaimFacetFailureModes,
+		researchmodels.ClaimFacetPriorArt,
+		researchmodels.ClaimFacetBenchmarks,
 	}
 }
 
@@ -96,7 +98,7 @@ type fakeFacetCore struct {
 	hadDeadline          [6]bool
 	timeLeftAtStart      [6]time.Duration
 	sawCancelledContext  [6]bool
-	progressDuringRun    [6]*models.FacetProgress
+	progressDuringRun    [6]*researchmodels.FacetProgress
 	progressReadErrors   [6]error
 	contextErrorAtReturn [6]error
 }
@@ -206,48 +208,48 @@ func researchFacetEmitEvents(sink adapters.EventSink, runID string, facet string
 
 // fakeResearchPhaseService answers CurrentState with configurable gates. No other method may be called.
 type fakeResearchPhaseService struct {
-	gates             []models.GateRecord
+	gates             []sharedmodels.GateRecord
 	err               error
 	currentStateCalls int
 }
 
 // CurrentState returns a project in the research phase holding the configured gates.
-func (phase *fakeResearchPhaseService) CurrentState() (*models.ProjectState, error) {
+func (phase *fakeResearchPhaseService) CurrentState() (*sharedmodels.ProjectState, error) {
 	phase.currentStateCalls++
 	if phase.err != nil {
 		return nil, phase.err
 	}
-	gates := make([]models.GateRecord, len(phase.gates))
+	gates := make([]sharedmodels.GateRecord, len(phase.gates))
 	copy(gates, phase.gates)
-	return &models.ProjectState{
-		SchemaVersion: models.CurrentProjectStateSchemaVersion,
+	return &sharedmodels.ProjectState{
+		SchemaVersion: sharedmodels.CurrentProjectStateSchemaVersion,
 		Name:          "demo",
-		Phase:         models.PhaseResearch,
+		Phase:         sharedmodels.PhaseResearch,
 		Gates:         gates,
 		CreatedAt:     testutil.FixedTime,
 		UpdatedAt:     testutil.FixedTime,
 	}, nil
 }
 
-func (phase *fakeResearchPhaseService) StartPhase(models.ProjectPhase) error {
+func (phase *fakeResearchPhaseService) StartPhase(sharedmodels.ProjectPhase) error {
 	return errors.New("research facets never start a phase")
 }
-func (phase *fakeResearchPhaseService) RecordGate(models.GateRecord) error {
+func (phase *fakeResearchPhaseService) RecordGate(sharedmodels.GateRecord) error {
 	return errors.New("research facets never record a gate")
 }
-func (phase *fakeResearchPhaseService) CompletePhase(models.ProjectPhase) error {
+func (phase *fakeResearchPhaseService) CompletePhase(sharedmodels.ProjectPhase) error {
 	return errors.New("research facets never complete a phase")
 }
-func (phase *fakeResearchPhaseService) BlockPhase(models.ProjectPhase, string) error {
+func (phase *fakeResearchPhaseService) BlockPhase(sharedmodels.ProjectPhase, string) error {
 	return errors.New("research facets never block a phase")
 }
 func (phase *fakeResearchPhaseService) AddBuildCost(float64) error {
 	return errors.New("research facets never add build cost (D04)")
 }
-func (phase *fakeResearchPhaseService) AppendAudit(models.AuditEntry) error {
+func (phase *fakeResearchPhaseService) AppendAudit(sharedmodels.AuditEntry) error {
 	return errors.New("research facets never append audit entries")
 }
-func (phase *fakeResearchPhaseService) ListAudit() ([]models.AuditEntry, error) {
+func (phase *fakeResearchPhaseService) ListAudit() ([]sharedmodels.AuditEntry, error) {
 	return nil, errors.New("research facets never list audit entries")
 }
 
@@ -258,29 +260,29 @@ type fakeResearchIntentService struct {
 }
 
 // IntentHash returns the configured hash or error.
-func (intentService *fakeResearchIntentService) IntentHash(*models.IntentContract) (string, error) {
+func (intentService *fakeResearchIntentService) IntentHash(*intakemodels.IntentContract) (string, error) {
 	return intentService.hash, intentService.err
 }
 
-func (intentService *fakeResearchIntentService) GetIntent() (*models.IntentContract, error) {
+func (intentService *fakeResearchIntentService) GetIntent() (*intakemodels.IntentContract, error) {
 	return nil, errors.New("research facets never load the intent")
 }
-func (intentService *fakeResearchIntentService) DescribeIntent() (models.IntentDescription, error) {
-	return models.IntentDescription{}, errors.New("research facets never describe the intent")
+func (intentService *fakeResearchIntentService) DescribeIntent() (intakemodels.IntentDescription, error) {
+	return intakemodels.IntentDescription{}, errors.New("research facets never describe the intent")
 }
-func (intentService *fakeResearchIntentService) ValidateIntent() ([]models.ValidationProblem, error) {
+func (intentService *fakeResearchIntentService) ValidateIntent() ([]sharedmodels.ValidationProblem, error) {
 	return nil, errors.New("research facets never validate the intent")
 }
-func (intentService *fakeResearchIntentService) CheckIntentFile() (models.IntentCheck, error) {
-	return models.IntentCheck{}, errors.New("research facets never check the intent file")
+func (intentService *fakeResearchIntentService) CheckIntentFile() (intakemodels.IntentCheck, error) {
+	return intakemodels.IntentCheck{}, errors.New("research facets never check the intent file")
 }
-func (intentService *fakeResearchIntentService) CheckIntent(*models.IntentContract) []models.ValidationProblem {
+func (intentService *fakeResearchIntentService) CheckIntent(*intakemodels.IntentContract) []sharedmodels.ValidationProblem {
 	return nil
 }
 
 // fakeResearcherProfileService returns one configured profile and system prompt.
 type fakeResearcherProfileService struct {
-	profile        models.AgentProfile
+	profile        sharedmodels.AgentProfile
 	profileErr     error
 	systemPrompt   string
 	promptErr      error
@@ -289,7 +291,7 @@ type fakeResearcherProfileService struct {
 
 // newFakeResearcherProfileService returns the shipped researcher shape plus NotebookEdit, so the test sees every write tool removed.
 func newFakeResearcherProfileService() *fakeResearcherProfileService {
-	profile := testutil.TestAgentProfile(models.ProfileResearcher, models.ProfileModePlan,
+	profile := testutil.TestAgentProfile(sharedmodels.ProfileResearcher, sharedmodels.ProfileModePlan,
 		[]string{"WebSearch", "WebFetch", "Read", "Glob", "Grep", "Write", "Edit", "NotebookEdit"},
 		[]string{researchFacetTestAllowlistEntry},
 		[]string{".forge/judge/**", ".forge/sessions/**"})
@@ -300,7 +302,7 @@ func newFakeResearcherProfileService() *fakeResearcherProfileService {
 }
 
 // GetProfile records the name and returns a copy of the configured profile.
-func (profiles *fakeResearcherProfileService) GetProfile(name string) (*models.AgentProfile, error) {
+func (profiles *fakeResearcherProfileService) GetProfile(name string) (*sharedmodels.AgentProfile, error) {
 	profiles.requestedNames = append(profiles.requestedNames, name)
 	if profiles.profileErr != nil {
 		return nil, profiles.profileErr
@@ -312,14 +314,14 @@ func (profiles *fakeResearcherProfileService) GetProfile(name string) (*models.A
 }
 
 // GetSystemPrompt returns the configured prompt or error.
-func (profiles *fakeResearcherProfileService) GetSystemPrompt(models.AgentProfile) (string, error) {
+func (profiles *fakeResearcherProfileService) GetSystemPrompt(sharedmodels.AgentProfile) (string, error) {
 	return profiles.systemPrompt, profiles.promptErr
 }
 
-func (profiles *fakeResearcherProfileService) ListProfiles() ([]models.AgentProfile, error) {
+func (profiles *fakeResearcherProfileService) ListProfiles() ([]sharedmodels.AgentProfile, error) {
 	return nil, errors.New("research facets never list profiles")
 }
-func (profiles *fakeResearcherProfileService) GetToolCatalog() (*models.ToolCatalog, error) {
+func (profiles *fakeResearcherProfileService) GetToolCatalog() (*sharedmodels.ToolCatalog, error) {
 	return nil, errors.New("research facets never load the tool catalog")
 }
 
@@ -331,7 +333,7 @@ type recordingFacetSink struct {
 	failError               error
 	calls                   int
 	progressStore           storage.FileStore
-	progressAtFailure       *models.FacetProgress
+	progressAtFailure       *researchmodels.FacetProgress
 	progressAtFailureReadIn error
 }
 
@@ -509,14 +511,14 @@ func (fixture *researchFacetTestFixture) progressRepositoryForChecks() researchr
 }
 
 // runFacets builds the service and runs every facet with a live background context.
-func (fixture *researchFacetTestFixture) runFacets() ([]models.Claim, error) {
+func (fixture *researchFacetTestFixture) runFacets() ([]researchmodels.Claim, error) {
 	return fixture.service().RunFacets(context.Background(), researchFacetSignedIntent())
 }
 
 // researchFacetSignedIntent is the PRD job-search intent signed with researchFacetTestHash.
-func researchFacetSignedIntent() *models.IntentContract {
+func researchFacetSignedIntent() *intakemodels.IntentContract {
 	intent := testutil.NewJobSearchIntent()
-	intent.Signature = &models.IntentSignature{
+	intent.Signature = &intakemodels.IntentSignature{
 		SignedBy:    "user",
 		SignedAt:    testutil.FixedTime,
 		ContentHash: researchFacetTestHash,
@@ -525,13 +527,13 @@ func researchFacetSignedIntent() *models.IntentContract {
 }
 
 // researchFacetApprovedGates is a project whose intent_signed gate was approved.
-func researchFacetApprovedGates() []models.GateRecord {
-	return []models.GateRecord{researchFacetGate(models.GateIntentSigned, models.GateDecisionApproved)}
+func researchFacetApprovedGates() []sharedmodels.GateRecord {
+	return []sharedmodels.GateRecord{researchFacetGate(sharedmodels.GateIntentSigned, sharedmodels.GateDecisionApproved)}
 }
 
 // researchFacetGate is one gate decision by the user at the fixed time.
-func researchFacetGate(gate models.GateName, decision string) models.GateRecord {
-	return models.GateRecord{Gate: gate, Decision: decision, DecidedBy: models.GateDeciderUser, DecidedAt: testutil.FixedTime}
+func researchFacetGate(gate sharedmodels.GateName, decision string) sharedmodels.GateRecord {
+	return sharedmodels.GateRecord{Gate: gate, Decision: decision, DecidedBy: sharedmodels.GateDeciderUser, DecidedAt: testutil.FixedTime}
 }
 
 // facetTestOutput mirrors the facet claims schema (§4.7), so tests can build good and bad model answers.
@@ -560,7 +562,7 @@ func researchFacetTestOutput(facet string, claimCount int) facetTestOutput {
 	for claimNumber := 1; claimNumber <= claimCount; claimNumber++ {
 		output.Claims = append(output.Claims, facetTestClaim{
 			Claim: fmt.Sprintf("%s %s claim %d", researchFacetClaimTextMarker, facet, claimNumber),
-			Level: models.ClaimLevelShould,
+			Level: researchmodels.ClaimLevelShould,
 			Sources: []facetTestSource{{
 				URL:       fmt.Sprintf("https://example.com/%s/%d", facet, claimNumber),
 				Quote:     fmt.Sprintf("%s %s quote %d", researchFacetQuoteMarker, facet, claimNumber),
@@ -589,12 +591,12 @@ func researchFacetValidOutput(facet string, claimCount int) string {
 }
 
 // researchFacetReadProgress decodes research/facets.json straight from the store (no production code).
-func researchFacetReadProgress(store storage.FileStore) (*models.FacetProgress, error) {
+func researchFacetReadProgress(store storage.FileStore) (*researchmodels.FacetProgress, error) {
 	data, err := store.ReadFile(researchFacetProgressPath)
 	if err != nil {
 		return nil, err
 	}
-	var progress models.FacetProgress
+	var progress researchmodels.FacetProgress
 	if err := json.Unmarshal(data, &progress); err != nil {
 		return nil, err
 	}
@@ -602,7 +604,7 @@ func researchFacetReadProgress(store storage.FileStore) (*models.FacetProgress, 
 }
 
 // researchFacetRequireProgress reads facets.json and stops the test when it is missing or has not six records.
-func researchFacetRequireProgress(t *testing.T, store storage.FileStore) *models.FacetProgress {
+func researchFacetRequireProgress(t *testing.T, store storage.FileStore) *researchmodels.FacetProgress {
 	t.Helper()
 	progress, err := researchFacetReadProgress(store)
 	if err != nil {
@@ -615,7 +617,7 @@ func researchFacetRequireProgress(t *testing.T, store storage.FileStore) *models
 }
 
 // researchFacetRecord returns the record of one facet and stops the test when it is missing.
-func researchFacetRecord(t *testing.T, progress *models.FacetProgress, facet string) models.FacetRecord {
+func researchFacetRecord(t *testing.T, progress *researchmodels.FacetProgress, facet string) researchmodels.FacetRecord {
 	t.Helper()
 	for _, record := range progress.Facets {
 		if record.Facet == facet {
@@ -623,11 +625,11 @@ func researchFacetRecord(t *testing.T, progress *models.FacetProgress, facet str
 		}
 	}
 	t.Fatalf("facets.json has no record for %q", facet)
-	return models.FacetRecord{}
+	return researchmodels.FacetRecord{}
 }
 
 // researchFacetRequireStatus fails unless the facet has the expected status in facets.json.
-func researchFacetRequireStatus(t *testing.T, progress *models.FacetProgress, facet string, expectedStatus string) {
+func researchFacetRequireStatus(t *testing.T, progress *researchmodels.FacetProgress, facet string, expectedStatus string) {
 	t.Helper()
 	record := researchFacetRecord(t, progress, facet)
 	if record.Status != expectedStatus {
@@ -636,26 +638,26 @@ func researchFacetRequireStatus(t *testing.T, progress *models.FacetProgress, fa
 }
 
 // researchFacetPendingProgress is a fresh progress for researchFacetTestHash: six pending records.
-func researchFacetPendingProgress() *models.FacetProgress {
-	progress := &models.FacetProgress{
-		SchemaVersion: models.CurrentFacetProgressSchemaVersion,
+func researchFacetPendingProgress() *researchmodels.FacetProgress {
+	progress := &researchmodels.FacetProgress{
+		SchemaVersion: researchmodels.CurrentFacetProgressSchemaVersion,
 		IntentHash:    researchFacetTestHash,
 		CreatedAt:     testutil.FixedTime,
 		UpdatedAt:     testutil.FixedTime,
 	}
 	for _, facet := range researchFacetTestOrder() {
-		progress.Facets = append(progress.Facets, models.FacetRecord{Facet: facet, Status: models.FacetStatusPending})
+		progress.Facets = append(progress.Facets, researchmodels.FacetRecord{Facet: facet, Status: researchmodels.FacetStatusPending})
 	}
 	return progress
 }
 
 // researchFacetSetRecord replaces the record of one facet in a progress the test builds.
-func researchFacetSetRecord(progress *models.FacetProgress, record models.FacetRecord) {
+func researchFacetSetRecord(progress *researchmodels.FacetProgress, record researchmodels.FacetRecord) {
 	progress.Facets[researchFacetTestIndex(record.Facet)] = record
 }
 
 // researchFacetSeedProgress saves a progress through the real repository.
-func researchFacetSeedProgress(t *testing.T, store storage.FileStore, progress *models.FacetProgress) {
+func researchFacetSeedProgress(t *testing.T, store storage.FileStore, progress *researchmodels.FacetProgress) {
 	t.Helper()
 	if err := researchrepositories.NewFacetProgressRepository(store).SaveFacetProgress(progress); err != nil {
 		t.Fatalf("seed facets.json failed: %v", err)
@@ -663,14 +665,14 @@ func researchFacetSeedProgress(t *testing.T, store storage.FileStore, progress *
 }
 
 // researchFacetStagedClaims are the claims a facet run with claimCount claims stages (R15 fields set, no ids).
-func researchFacetStagedClaims(facet string, claimCount int) []models.Claim {
-	claims := []models.Claim{}
+func researchFacetStagedClaims(facet string, claimCount int) []researchmodels.Claim {
+	claims := []researchmodels.Claim{}
 	for _, output := range researchFacetTestOutput(facet, claimCount).Claims {
-		claims = append(claims, models.Claim{
+		claims = append(claims, researchmodels.Claim{
 			Facet: facet,
 			Claim: output.Claim,
 			Level: output.Level,
-			Sources: []models.ClaimSource{{
+			Sources: []researchmodels.ClaimSource{{
 				URL:       output.Sources[0].URL,
 				Quote:     output.Sources[0].Quote,
 				Retrieved: researchFacetTestToday,
@@ -678,10 +680,10 @@ func researchFacetStagedClaims(facet string, claimCount int) []models.Claim {
 				Primary:   output.Sources[0].Primary,
 			}},
 			Corroboration: 0,
-			Confidence:    models.ClaimConfidenceLow,
+			Confidence:    researchmodels.ClaimConfidenceLow,
 			AppliesTo:     output.AppliesTo,
-			Status:        models.ClaimStatusUnverified,
-			SchemaVersion: models.CurrentClaimSchemaVersion,
+			Status:        researchmodels.ClaimStatusUnverified,
+			SchemaVersion: researchmodels.CurrentClaimSchemaVersion,
 		})
 	}
 	return claims
@@ -690,8 +692,8 @@ func researchFacetStagedClaims(facet string, claimCount int) []models.Claim {
 // researchFacetSeedOutput saves a staged output file for the facet through the real repository.
 func researchFacetSeedOutput(t *testing.T, store storage.FileStore, facet string, runID string, claimCount int) {
 	t.Helper()
-	output := &models.FacetOutput{
-		SchemaVersion: models.CurrentFacetProgressSchemaVersion,
+	output := &researchmodels.FacetOutput{
+		SchemaVersion: researchmodels.CurrentFacetProgressSchemaVersion,
 		Facet:         facet,
 		RunID:         runID,
 		Claims:        researchFacetStagedClaims(facet, claimCount),
@@ -727,7 +729,7 @@ func researchFacetReadText(t *testing.T, store storage.FileStore, relativePath s
 }
 
 // researchFacetClaimsInFile reads claims.jsonl through the real S06 repository.
-func researchFacetClaimsInFile(t *testing.T, store storage.FileStore) []models.Claim {
+func researchFacetClaimsInFile(t *testing.T, store storage.FileStore) []researchmodels.Claim {
 	t.Helper()
 	claims, err := researchrepositories.NewResearchRepository(store).FindClaims()
 	if err != nil {
@@ -737,7 +739,7 @@ func researchFacetClaimsInFile(t *testing.T, store storage.FileStore) []models.C
 }
 
 // researchFacetClaimIDs lists the ids of the claims in order.
-func researchFacetClaimIDs(claims []models.Claim) []string {
+func researchFacetClaimIDs(claims []researchmodels.Claim) []string {
 	identifiers := []string{}
 	for _, claim := range claims {
 		identifiers = append(identifiers, claim.ID)

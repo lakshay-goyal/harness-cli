@@ -6,7 +6,8 @@ import (
 	"fmt"
 	"io/fs"
 
-	"harness_cli/internal/models"
+	"harness_cli/internal/models/deploymodels"
+	"harness_cli/internal/models/designmodels"
 	"harness_cli/internal/storage"
 )
 
@@ -32,27 +33,27 @@ type VersionRepository interface {
 	// ReadLockSource reads forge.lock from the project root; a missing lock gives nil, false, nil.
 	ReadLockSource() (data []byte, found bool, err error)
 	// ReadPromptSources reads every file directly in the project's prompts/ folder as "prompts/<name>".
-	ReadPromptSources() ([]models.VersionSourceFile, error)
+	ReadPromptSources() ([]deploymodels.VersionSourceFile, error)
 	// WriteVersionFile writes one file under versions/<version>/.
 	WriteVersionFile(version string, relativePath string, data []byte) error
 	// ReadVersionFile reads one file under versions/<version>/.
 	ReadVersionFile(version string, relativePath string) ([]byte, error)
 	// SaveVersionDiff writes versions/<version>/diff.json as two-space indented JSON.
-	SaveVersionDiff(version string, diff models.SpecDiff) error
+	SaveVersionDiff(version string, diff designmodels.SpecDiff) error
 	// VersionMetaExists reports whether versions/<version>/meta.json exists.
 	VersionMetaExists(version string) (bool, error)
 	// FindVersionMeta reads versions/<version>/meta.json; a missing file gives fs.ErrNotExist.
-	FindVersionMeta(version string) (*models.WorkflowVersionMeta, error)
+	FindVersionMeta(version string) (*deploymodels.WorkflowVersionMeta, error)
 	// SaveVersionMeta writes versions/<meta.Version>/meta.json.
-	SaveVersionMeta(meta *models.WorkflowVersionMeta) error
+	SaveVersionMeta(meta *deploymodels.WorkflowVersionMeta) error
 	// FindVersionIndex reads versions/index.json; a missing file gives an empty version-1 index.
-	FindVersionIndex() (*models.VersionIndex, error)
+	FindVersionIndex() (*deploymodels.VersionIndex, error)
 	// SaveVersionIndex writes versions/index.json.
-	SaveVersionIndex(index *models.VersionIndex) error
+	SaveVersionIndex(index *deploymodels.VersionIndex) error
 	// FindLivePointer reads versions/live.json; a missing file gives nil, nil.
-	FindLivePointer() (*models.LiveVersionPointer, error)
+	FindLivePointer() (*deploymodels.LiveVersionPointer, error)
 	// SaveLivePointer rewrites versions/live.json whole (the store writes atomically).
-	SaveLivePointer(pointer *models.LiveVersionPointer) error
+	SaveLivePointer(pointer *deploymodels.LiveVersionPointer) error
 	// VersionFilePath is the forge-folder path "versions/<version>/<relativePath>".
 	VersionFilePath(version string, relativePath string) string
 	// StorageLocation is the forge store root plus "/" plus the path (used in history and messages).
@@ -109,18 +110,18 @@ func (repository *versionRepository) ReadLockSource() ([]byte, bool, error) {
 
 // ReadPromptSources reads every file directly in the project's prompts/ folder, sorted by name.
 // Sub-folders and *.tmp files are left out by ListFiles; a missing folder gives an empty list.
-func (repository *versionRepository) ReadPromptSources() ([]models.VersionSourceFile, error) {
+func (repository *versionRepository) ReadPromptSources() ([]deploymodels.VersionSourceFile, error) {
 	promptPaths, err := repository.projectFileStore.ListFiles(projectPromptsDirectory)
 	if err != nil {
 		return nil, err
 	}
-	promptFiles := []models.VersionSourceFile{}
+	promptFiles := []deploymodels.VersionSourceFile{}
 	for _, promptPath := range promptPaths {
 		data, err := repository.projectFileStore.ReadFile(promptPath)
 		if err != nil {
 			return nil, err
 		}
-		promptFiles = append(promptFiles, models.VersionSourceFile{Path: promptPath, Data: data})
+		promptFiles = append(promptFiles, deploymodels.VersionSourceFile{Path: promptPath, Data: data})
 	}
 	return promptFiles, nil
 }
@@ -136,7 +137,7 @@ func (repository *versionRepository) ReadVersionFile(version string, relativePat
 }
 
 // SaveVersionDiff writes versions/<version>/diff.json as two-space indented JSON.
-func (repository *versionRepository) SaveVersionDiff(version string, diff models.SpecDiff) error {
+func (repository *versionRepository) SaveVersionDiff(version string, diff designmodels.SpecDiff) error {
 	return repository.saveJSON(repository.VersionFilePath(version, versionDiffFileName), diff)
 }
 
@@ -146,8 +147,8 @@ func (repository *versionRepository) VersionMetaExists(version string) (bool, er
 }
 
 // FindVersionMeta reads versions/<version>/meta.json. A missing file gives fs.ErrNotExist.
-func (repository *versionRepository) FindVersionMeta(version string) (*models.WorkflowVersionMeta, error) {
-	var meta models.WorkflowVersionMeta
+func (repository *versionRepository) FindVersionMeta(version string) (*deploymodels.WorkflowVersionMeta, error) {
+	var meta deploymodels.WorkflowVersionMeta
 	if err := repository.loadJSON(repository.VersionFilePath(version, versionMetaFileName), &meta); err != nil {
 		return nil, err
 	}
@@ -155,16 +156,16 @@ func (repository *versionRepository) FindVersionMeta(version string) (*models.Wo
 }
 
 // SaveVersionMeta writes versions/<meta.Version>/meta.json.
-func (repository *versionRepository) SaveVersionMeta(meta *models.WorkflowVersionMeta) error {
+func (repository *versionRepository) SaveVersionMeta(meta *deploymodels.WorkflowVersionMeta) error {
 	return repository.saveJSON(repository.VersionFilePath(meta.Version, versionMetaFileName), meta)
 }
 
 // FindVersionIndex reads versions/index.json. A missing file means no version was handed out yet.
-func (repository *versionRepository) FindVersionIndex() (*models.VersionIndex, error) {
-	var index models.VersionIndex
+func (repository *versionRepository) FindVersionIndex() (*deploymodels.VersionIndex, error) {
+	var index deploymodels.VersionIndex
 	err := repository.loadJSON(versionIndexFileName, &index)
 	if errors.Is(err, fs.ErrNotExist) {
-		return &models.VersionIndex{SchemaVersion: models.CurrentVersionStoreSchemaVersion, Versions: []models.VersionIndexEntry{}}, nil
+		return &deploymodels.VersionIndex{SchemaVersion: deploymodels.CurrentVersionStoreSchemaVersion, Versions: []deploymodels.VersionIndexEntry{}}, nil
 	}
 	if err != nil {
 		return nil, err
@@ -173,13 +174,13 @@ func (repository *versionRepository) FindVersionIndex() (*models.VersionIndex, e
 }
 
 // SaveVersionIndex writes versions/index.json.
-func (repository *versionRepository) SaveVersionIndex(index *models.VersionIndex) error {
+func (repository *versionRepository) SaveVersionIndex(index *deploymodels.VersionIndex) error {
 	return repository.saveJSON(versionIndexFileName, index)
 }
 
 // FindLivePointer reads versions/live.json. A missing file means no version is live.
-func (repository *versionRepository) FindLivePointer() (*models.LiveVersionPointer, error) {
-	var pointer models.LiveVersionPointer
+func (repository *versionRepository) FindLivePointer() (*deploymodels.LiveVersionPointer, error) {
+	var pointer deploymodels.LiveVersionPointer
 	err := repository.loadJSON(liveVersionFileName, &pointer)
 	if errors.Is(err, fs.ErrNotExist) {
 		return nil, nil
@@ -191,7 +192,7 @@ func (repository *versionRepository) FindLivePointer() (*models.LiveVersionPoint
 }
 
 // SaveLivePointer rewrites versions/live.json whole.
-func (repository *versionRepository) SaveLivePointer(pointer *models.LiveVersionPointer) error {
+func (repository *versionRepository) SaveLivePointer(pointer *deploymodels.LiveVersionPointer) error {
 	return repository.saveJSON(liveVersionFileName, pointer)
 }
 

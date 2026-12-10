@@ -6,43 +6,43 @@ import (
 	"strings"
 	"testing"
 
-	"harness_cli/internal/models"
+	"harness_cli/internal/models/verifymodels"
 	"harness_cli/internal/repositories/verifyrepositories"
 	"harness_cli/internal/storage"
 )
 
 // labelSourceFakeRepository is an AcceptanceRepository that returns fixed labels or a fixed error.
 type labelSourceFakeRepository struct {
-	labels []models.AcceptanceLabel
+	labels []verifymodels.AcceptanceLabel
 	err    error
 }
 
 // FindAcceptanceLabels returns the fixed labels and error.
-func (repository *labelSourceFakeRepository) FindAcceptanceLabels() ([]models.AcceptanceLabel, error) {
+func (repository *labelSourceFakeRepository) FindAcceptanceLabels() ([]verifymodels.AcceptanceLabel, error) {
 	return repository.labels, repository.err
 }
 
 // AppendAcceptanceLabels is not used by the label source.
-func (repository *labelSourceFakeRepository) AppendAcceptanceLabels(labels []models.AcceptanceLabel) error {
+func (repository *labelSourceFakeRepository) AppendAcceptanceLabels(labels []verifymodels.AcceptanceLabel) error {
 	return nil
 }
 
 // labelSourceLabel builds one stored label.
-func labelSourceLabel(runID string, session int, outputID string, accepted bool) models.AcceptanceLabel {
-	return models.AcceptanceLabel{SchemaVersion: 1, SimulationRunID: runID, Session: session, OutputID: outputID, Accepted: accepted}
+func labelSourceLabel(runID string, session int, outputID string, accepted bool) verifymodels.AcceptanceLabel {
+	return verifymodels.AcceptanceLabel{SchemaVersion: 1, SimulationRunID: runID, Session: session, OutputID: outputID, Accepted: accepted}
 }
 
 // S53 T01 (R02, E01, E04, E05): only the newest session of the run is kept, in file order; no label gives an empty, non-nil slice.
 func TestFindHumanLabelsReturnsOnlyTheNewestSessionOfTheRun(t *testing.T) {
 	testCases := []struct {
 		name   string
-		labels []models.AcceptanceLabel
+		labels []verifymodels.AcceptanceLabel
 		runID  string
 		want   []HumanLabel
 	}{
 		{
 			name: "spec example: sessions 1, 1, 2 of run-A and run-B session 1",
-			labels: []models.AcceptanceLabel{
+			labels: []verifymodels.AcceptanceLabel{
 				labelSourceLabel("run-A", 1, "ledger:1", true), labelSourceLabel("run-A", 1, "ledger:2", false),
 				labelSourceLabel("run-A", 2, "ledger:1", false), labelSourceLabel("run-B", 1, "ledger:1", true),
 			},
@@ -51,19 +51,19 @@ func TestFindHumanLabelsReturnsOnlyTheNewestSessionOfTheRun(t *testing.T) {
 		},
 		{
 			name:   "no labels at all gives an empty, non-nil slice",
-			labels: []models.AcceptanceLabel{},
+			labels: []verifymodels.AcceptanceLabel{},
 			runID:  "run-A",
 			want:   []HumanLabel{},
 		},
 		{
 			name:   "labels of another run only give an empty, non-nil slice",
-			labels: []models.AcceptanceLabel{labelSourceLabel("run-B", 1, "ledger:1", true)},
+			labels: []verifymodels.AcceptanceLabel{labelSourceLabel("run-B", 1, "ledger:1", true)},
 			runID:  "run-A",
 			want:   []HumanLabel{},
 		},
 		{
 			name: "file order is kept inside the newest session",
-			labels: []models.AcceptanceLabel{
+			labels: []verifymodels.AcceptanceLabel{
 				labelSourceLabel("run-A", 1, "ledger:9", true),
 				labelSourceLabel("run-A", 2, "ledger:3", true), labelSourceLabel("run-A", 2, "failure:f1", false),
 				labelSourceLabel("run-A", 2, "ledger:1", true),
@@ -116,7 +116,7 @@ func TestFindHumanLabelsWithACorruptOrMissingLabelsFile(t *testing.T) {
 		t.Errorf("a missing file must give an empty, non-nil list and no error, got %+v, %v", missing, missingError)
 	}
 
-	if err := fileStore.AppendFile(models.AcceptanceLabelsFile, []byte("not json\n")); err != nil {
+	if err := fileStore.AppendFile(verifymodels.AcceptanceLabelsFile, []byte("not json\n")); err != nil {
 		t.Fatalf("could not prepare the file: %v", err)
 	}
 	got, err := source.FindHumanLabels("run-A")
@@ -136,7 +136,7 @@ func TestFindHumanLabelsWithACorruptOrMissingLabelsFile(t *testing.T) {
 // S53 T19 (E06, E07, E08, E09): the newest session is chosen per run, zero and empty values count, ids pass through, duplicates stay.
 func TestFindHumanLabelsChoosesTheNewestSessionPerRunAndKeepsIds(t *testing.T) {
 	longOutputID := "ledger:" + strings.Repeat("9", 500)
-	labels := []models.AcceptanceLabel{
+	labels := []verifymodels.AcceptanceLabel{
 		labelSourceLabel("run-A", 3, "ledger:1", true),
 		labelSourceLabel("run-B", 1, "ledger:2", false),
 		labelSourceLabel("run-A", 1, "ledger:7", false), // an older session after the newest one in the file

@@ -13,7 +13,9 @@ import (
 	"harness_cli/internal/apperrors/designerrors"
 	"harness_cli/internal/apperrors/sharederrors"
 	"harness_cli/internal/logger"
-	"harness_cli/internal/models"
+	"harness_cli/internal/models/designmodels"
+	"harness_cli/internal/models/sharedmodels"
+	"harness_cli/internal/models/verifymodels"
 	"harness_cli/internal/repositories/designrepositories"
 	"harness_cli/internal/services/design"
 	"harness_cli/internal/storage"
@@ -97,7 +99,7 @@ func l1AllPassing() map[string]string {
 }
 
 // l1NodeIDs returns the id of every node result.
-func l1NodeIDs(layer models.LayerResult) []string {
+func l1NodeIDs(layer verifymodels.LayerResult) []string {
 	nodeIDs := []string{}
 	for _, nodeResult := range layer.Nodes {
 		nodeIDs = append(nodeIDs, nodeResult.ID)
@@ -187,7 +189,7 @@ func TestRunNodeTestsRejectsBlankAndUnknownNodeIDs(t *testing.T) {
 			if invalidInput.Field != "node" || invalidInput.Reason != testRow.wantReason || invalidInput.ExitCode() != 2 {
 				t.Errorf("error = %+v", invalidInput)
 			}
-			if !reflect.DeepEqual(layer, models.LayerResult{}) {
+			if !reflect.DeepEqual(layer, verifymodels.LayerResult{}) {
 				t.Errorf("layer = %+v", layer)
 			}
 			if fixture.fakeRunner.versionCalls != 0 || len(fixture.fakeRunner.runRequests) != 0 {
@@ -227,14 +229,14 @@ func TestRunNodeTestsMarksEveryNodeErrorInfraWhenNodeIsMissing(t *testing.T) {
 	if err != nil {
 		t.Fatalf("unexpected error: %v", err)
 	}
-	if layer.Status != models.CheckStatusErrorInfra || len(layer.Nodes) != 3 || len(fixture.fakeRunner.runRequests) != 0 {
+	if layer.Status != sharedmodels.CheckStatusErrorInfra || len(layer.Nodes) != 3 || len(fixture.fakeRunner.runRequests) != 0 {
 		t.Fatalf("layer = %+v, runs = %d", layer, len(fixture.fakeRunner.runRequests))
 	}
-	wantFailure := models.CheckFailure{Assertion: "node is available", Message: "node is not available: executable file not found"}
+	wantFailure := sharedmodels.CheckFailure{Assertion: "node is available", Message: "node is not available: executable file not found"}
 	for _, nodeResult := range layer.Nodes {
 		wantWithID := wantFailure
 		wantWithID.NodeID = nodeResult.ID
-		if nodeResult.Status != models.CheckStatusErrorInfra || !reflect.DeepEqual(nodeResult.Failures, []models.CheckFailure{wantWithID}) {
+		if nodeResult.Status != sharedmodels.CheckStatusErrorInfra || !reflect.DeepEqual(nodeResult.Failures, []sharedmodels.CheckFailure{wantWithID}) {
 			t.Errorf("node %q = %+v", nodeResult.ID, nodeResult)
 		}
 	}
@@ -246,12 +248,12 @@ func TestRunNodeTestsCombinesNodeStatusesIntoTheLayer(t *testing.T) {
 	testRows := []struct {
 		name       string
 		reports    map[string]string
-		wantStatus models.CheckStatus
+		wantStatus sharedmodels.CheckStatus
 	}{
-		{"all pass", l1AllPassing(), models.CheckStatusPass},
-		{"pass fail infra", map[string]string{"draft": l1Report(false), "publish": l1Report(true), "notify": crashReport}, models.CheckStatusFail},
-		{"pass and infra", map[string]string{"draft": l1Report(false), "publish": l1Report(false), "notify": crashReport}, models.CheckStatusErrorInfra},
-		{"pass and unknown", map[string]string{"draft": l1Report(false), "publish": l1Report(false)}, models.CheckStatusUnknown},
+		{"all pass", l1AllPassing(), sharedmodels.CheckStatusPass},
+		{"pass fail infra", map[string]string{"draft": l1Report(false), "publish": l1Report(true), "notify": crashReport}, sharedmodels.CheckStatusFail},
+		{"pass and infra", map[string]string{"draft": l1Report(false), "publish": l1Report(false), "notify": crashReport}, sharedmodels.CheckStatusErrorInfra},
+		{"pass and unknown", map[string]string{"draft": l1Report(false), "publish": l1Report(false)}, sharedmodels.CheckStatusUnknown},
 	}
 	for _, testRow := range testRows {
 		t.Run(testRow.name, func(t *testing.T) {
@@ -279,7 +281,7 @@ func TestRunNodeTestsOnASpecWithoutNodesReturnsUnknown(t *testing.T) {
 	if err != nil {
 		t.Fatalf("unexpected error: %v", err)
 	}
-	if layer.Status != models.CheckStatusUnknown || !reflect.DeepEqual(layer.Notes, []string{"spec has no nodes"}) {
+	if layer.Status != sharedmodels.CheckStatusUnknown || !reflect.DeepEqual(layer.Notes, []string{"spec has no nodes"}) {
 		t.Errorf("layer = %+v", layer)
 	}
 	if fixture.fakeRunner.versionCalls != 0 {
@@ -310,13 +312,13 @@ func TestRunNodeTestsRunsNodesInParallelWithTheWorkerLimit(t *testing.T) {
 
 		layer, err := fixture.service.RunNodeTests(context.Background(), nil)
 
-		if err != nil || len(layer.Nodes) != 8 || layer.Status != models.CheckStatusFail {
+		if err != nil || len(layer.Nodes) != 8 || layer.Status != sharedmodels.CheckStatusFail {
 			t.Fatalf("limit %d: layer = %+v, err = %v", workerLimit, layer, err)
 		}
 		for number, nodeResult := range layer.Nodes {
-			wantStatus := models.CheckStatusPass
+			wantStatus := sharedmodels.CheckStatusPass
 			if number == 5 {
-				wantStatus = models.CheckStatusFail
+				wantStatus = sharedmodels.CheckStatusFail
 			}
 			if nodeResult.ID != fmt.Sprintf("n%d", number) || nodeResult.Status != wantStatus {
 				t.Errorf("limit %d: node %d = %+v", workerLimit, number, nodeResult)
@@ -331,7 +333,7 @@ func TestRunNodeTestsReturnsTheContextErrorWhenCancelled(t *testing.T) {
 	cancel()
 	fixture := newL1Fixture(t, l1ThreeNodeSpecYAML, l1AllPassing(), 1)
 	layer, err := fixture.service.RunNodeTests(cancelledContext, nil)
-	if !errors.Is(err, context.Canceled) || !reflect.DeepEqual(layer, models.LayerResult{}) {
+	if !errors.Is(err, context.Canceled) || !reflect.DeepEqual(layer, verifymodels.LayerResult{}) {
 		t.Errorf("before: layer = %+v, err = %v", layer, err)
 	}
 	if len(fixture.fakeRunner.runRequests) != 0 {
@@ -342,7 +344,7 @@ func TestRunNodeTestsReturnsTheContextErrorWhenCancelled(t *testing.T) {
 	midFixture := newL1Fixture(t, l1ThreeNodeSpecYAML, l1AllPassing(), 1)
 	midFixture.fakeRunner.onRun = midCancel
 	layer, err = midFixture.service.RunNodeTests(midContext, nil)
-	if !errors.Is(err, context.Canceled) || !reflect.DeepEqual(layer, models.LayerResult{}) {
+	if !errors.Is(err, context.Canceled) || !reflect.DeepEqual(layer, verifymodels.LayerResult{}) {
 		t.Errorf("during: layer = %+v, err = %v", layer, err)
 	}
 }
@@ -404,12 +406,12 @@ func TestRunNodeTestsWithNoTestFilesAtAllIsUnknown(t *testing.T) {
 
 	layer, err := fixture.service.RunNodeTests(context.Background(), nil)
 
-	if err != nil || layer.Status != models.CheckStatusUnknown || len(layer.Nodes) != 3 {
+	if err != nil || layer.Status != sharedmodels.CheckStatusUnknown || len(layer.Nodes) != 3 {
 		t.Fatalf("layer = %+v, err = %v", layer, err)
 	}
 	for _, nodeResult := range layer.Nodes {
 		wantMessage := "no test file at " + NodeTestFilePath(nodeResult.ID)
-		if nodeResult.Status != models.CheckStatusUnknown || !reflect.DeepEqual(l1FailureMessages(nodeResult), []string{wantMessage}) {
+		if nodeResult.Status != sharedmodels.CheckStatusUnknown || !reflect.DeepEqual(l1FailureMessages(nodeResult), []string{wantMessage}) {
 			t.Errorf("node = %+v", nodeResult)
 		}
 	}
@@ -427,14 +429,14 @@ func TestRunNodeTestsReturnsTheContextErrorWhenTheVersionCheckIsCancelled(t *tes
 
 	layer, err := fixture.service.RunNodeTests(versionContext, nil)
 
-	if !errors.Is(err, context.Canceled) || !reflect.DeepEqual(layer, models.LayerResult{}) {
+	if !errors.Is(err, context.Canceled) || !reflect.DeepEqual(layer, verifymodels.LayerResult{}) {
 		t.Errorf("layer = %+v, err = %v", layer, err)
 	}
 }
 
 // The default settings carry the documented values (S45 wiring relies on them).
 func TestDefaultL1RunnerSettingsHoldTheDocumentedValues(t *testing.T) {
-	want := L1RunnerSettings{SpecPath: models.DefaultSpecPath, WorkerLimit: 4}
+	want := L1RunnerSettings{SpecPath: designmodels.DefaultSpecPath, WorkerLimit: 4}
 	if DefaultL1RunnerSettings() != want {
 		t.Errorf("settings = %+v", DefaultL1RunnerSettings())
 	}

@@ -14,7 +14,7 @@ import (
 
 	"harness_cli/internal/adapters"
 	"harness_cli/internal/apperrors/verifyerrors"
-	"harness_cli/internal/models"
+	"harness_cli/internal/models/designmodels"
 	"harness_cli/internal/repositories/sharedrepositories"
 	"harness_cli/internal/services/build"
 	"harness_cli/internal/services/shared"
@@ -47,14 +47,14 @@ var (
 
 // AgentSDKEvalRunnerDependencies are what the eval runner needs. All are required (R31).
 type AgentSDKEvalRunnerDependencies struct {
-	TemplateFiles       fs.FS                                      // assets.AgentSDKTemplateFiles
-	HashSpec            func(*models.WorkflowSpec) (string, error) // SpecService.SpecHash
-	NodeRunner          adapters.NodeRunner                        // S34
-	EventRepository     sharedrepositories.EventRepository         // S07; where the run is recorded
-	ProjectFileStore    storage.FileStore                          // reads a prompt file that ends in .md
-	SandboxDirectory    string                                     // absolute, <FORGE_DIR>/sandbox/agent-eval
-	FixturesDirectory   string                                     // absolute, <project>/tests/fixtures (S35 Q06)
-	SDKModulesDirectory string                                     // absolute node_modules holding the D12 pins (Q09)
+	TemplateFiles       fs.FS                                            // assets.AgentSDKTemplateFiles
+	HashSpec            func(*designmodels.WorkflowSpec) (string, error) // SpecService.SpecHash
+	NodeRunner          adapters.NodeRunner                              // S34
+	EventRepository     sharedrepositories.EventRepository               // S07; where the run is recorded
+	ProjectFileStore    storage.FileStore                                // reads a prompt file that ends in .md
+	SandboxDirectory    string                                           // absolute, <FORGE_DIR>/sandbox/agent-eval
+	FixturesDirectory   string                                           // absolute, <project>/tests/fixtures (S35 Q06)
+	SDKModulesDirectory string                                           // absolute node_modules holding the D12 pins (Q09)
 }
 
 // AgentSDKEvalRunner runs one agent node on one eval case in a sandbox and records the run (D20).
@@ -90,7 +90,7 @@ func NewAgentSDKEvalRunner(dependencies AgentSDKEvalRunnerDependencies) (*AgentS
 }
 
 // RunAgentEval runs node on one case and appends its events under runID (R32 to R38).
-func (runner *AgentSDKEvalRunner) RunAgentEval(ctx context.Context, spec *models.WorkflowSpec, node models.SpecNode, runID string, caseID string, caseInput json.RawMessage) error {
+func (runner *AgentSDKEvalRunner) RunAgentEval(ctx context.Context, spec *designmodels.WorkflowSpec, node designmodels.SpecNode, runID string, caseID string, caseInput json.RawMessage) error {
 	// 1. Check the request before anything runs.
 	if err := checkAgentEvalRequest(node, runID, caseID, caseInput); err != nil {
 		return err
@@ -125,7 +125,7 @@ func (runner *AgentSDKEvalRunner) RunAgentEval(ctx context.Context, spec *models
 }
 
 // buildAgentEvalDefinition builds the definition of one agent node run alone: manual trigger, no inputs (R33).
-func buildAgentEvalDefinition(spec *models.WorkflowSpec, node models.SpecNode, specHash string) (build.AgentDefinition, error) {
+func buildAgentEvalDefinition(spec *designmodels.WorkflowSpec, node designmodels.SpecNode, specHash string) (build.AgentDefinition, error) {
 	return build.BuildAgentNodeDefinition(spec, node, specHash)
 }
 
@@ -138,7 +138,7 @@ func evalTimeoutFor(definition build.AgentDefinition) time.Duration {
 }
 
 // prepareSandbox removes and re-creates the sandbox of the run and fills it. It returns the sandbox folder (R34).
-func (runner *AgentSDKEvalRunner) prepareSandbox(definition build.AgentDefinition, node models.SpecNode, runID string, caseInput json.RawMessage) (string, error) {
+func (runner *AgentSDKEvalRunner) prepareSandbox(definition build.AgentDefinition, node designmodels.SpecNode, runID string, caseInput json.RawMessage) (string, error) {
 	sandboxDirectory := filepath.Join(runner.dependencies.SandboxDirectory, runID)
 	if err := os.RemoveAll(sandboxDirectory); err != nil {
 		return "", verifyerrors.NewErrAgentEvalRunFailed(runID, "could not clear the sandbox", err)
@@ -168,7 +168,7 @@ func (runner *AgentSDKEvalRunner) prepareSandbox(definition build.AgentDefinitio
 }
 
 // writePromptAndCase writes prompts/<node id>.md and eval_case.json into the sandbox.
-func (runner *AgentSDKEvalRunner) writePromptAndCase(sandboxStore storage.FileStore, definition build.AgentDefinition, node models.SpecNode, caseInput json.RawMessage) error {
+func (runner *AgentSDKEvalRunner) writePromptAndCase(sandboxStore storage.FileStore, definition build.AgentDefinition, node designmodels.SpecNode, caseInput json.RawMessage) error {
 	promptText, err := runner.promptTextOf(node)
 	if err != nil {
 		return err
@@ -186,7 +186,7 @@ func (runner *AgentSDKEvalRunner) writePromptAndCase(sandboxStore storage.FileSt
 }
 
 // promptTextOf returns the project file when the prompt ends in .md, else the prompt text itself.
-func (runner *AgentSDKEvalRunner) promptTextOf(node models.SpecNode) ([]byte, error) {
+func (runner *AgentSDKEvalRunner) promptTextOf(node designmodels.SpecNode) ([]byte, error) {
 	prompt := strings.TrimSpace(node.Prompt)
 	if strings.HasSuffix(prompt, build.LLMPromptFileSuffix) {
 		return runner.dependencies.ProjectFileStore.ReadFile(prompt)
@@ -304,7 +304,7 @@ func computeOutcomeChecks(definition build.AgentDefinition, output agentEvalRunO
 		}
 		checks = append(checks, check)
 	}
-	if definition.Effects == models.NodeEffectNone || definition.Effects == models.NodeEffectRead {
+	if definition.Effects == designmodels.NodeEffectNone || definition.Effects == designmodels.NodeEffectRead {
 		check := adapters.OutcomeCheckPayload{Assertion: OutcomeAssertionEffects, Passed: output.WorkspaceFileCount == 0}
 		if !check.Passed {
 			check.Message = agentEvalNumberText(output.WorkspaceFileCount) + " files written although effects is " + definition.Effects

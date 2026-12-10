@@ -5,7 +5,7 @@ import (
 	"io/fs"
 	"syscall"
 
-	"harness_cli/internal/models"
+	"harness_cli/internal/models/benchmodels"
 	"harness_cli/internal/repositories/researchrepositories"
 	"harness_cli/internal/repositories/sharedrepositories"
 	"harness_cli/internal/storage"
@@ -15,7 +15,7 @@ import (
 type ProjectEvidenceRepository interface {
 	// FindProjectEvidence reads <forgeDirectory>/state.json (existence only), research/claims.jsonl
 	// and <projectDirectory>/forge.lock. It returns (nil, nil) when state.json does not exist.
-	FindProjectEvidence(projectDirectory string, forgeDirectory string) (*models.ProjectEvidence, error)
+	FindProjectEvidence(projectDirectory string, forgeDirectory string) (*benchmodels.ProjectEvidence, error)
 }
 
 type projectEvidenceRepository struct {
@@ -34,7 +34,7 @@ func OpenLocalFileStore(rootDirectory string) storage.FileStore {
 }
 
 // FindProjectEvidence reads the claims and the lock of one project. Errors come back raw.
-func (repository *projectEvidenceRepository) FindProjectEvidence(projectDirectory string, forgeDirectory string) (*models.ProjectEvidence, error) {
+func (repository *projectEvidenceRepository) FindProjectEvidence(projectDirectory string, forgeDirectory string) (*benchmodels.ProjectEvidence, error) {
 	forgeStore := repository.openFileStore(forgeDirectory)
 	stateExists, err := forgeStore.FileExists(sharedrepositories.ProjectStateFileName)
 	if errors.Is(err, syscall.ENOTDIR) {
@@ -52,7 +52,7 @@ func (repository *projectEvidenceRepository) FindProjectEvidence(projectDirector
 	if err != nil {
 		return nil, err
 	}
-	evidence := &models.ProjectEvidence{Directory: projectDirectory, Claims: claims}
+	evidence := &benchmodels.ProjectEvidence{Directory: projectDirectory, Claims: claims}
 
 	lockRepository := sharedrepositories.NewLockRepository(repository.openFileStore(projectDirectory))
 	lockExists, err := lockRepository.LockExists()

@@ -10,7 +10,9 @@ import (
 	"harness_cli/internal/apperrors/builderrors"
 	"harness_cli/internal/apperrors/sharederrors"
 	"harness_cli/internal/dtos/builddtos"
-	"harness_cli/internal/models"
+	"harness_cli/internal/models/buildmodels"
+	"harness_cli/internal/models/designmodels"
+	"harness_cli/internal/models/sharedmodels"
 )
 
 // buildCommandSpecHash is the 64-hex spec hash of the command fixture; the text shows its first 12 characters.
@@ -18,30 +20,30 @@ var buildCommandSpecHash = "3fa9c1d2e4b5" + strings.Repeat("0", 52)
 
 // buildCommandFakeService is a BuildService that returns a fixed result and error and counts its calls.
 type buildCommandFakeService struct {
-	result models.BuildResult
+	result buildmodels.BuildResult
 	err    error
 	calls  int
 }
 
 // Build counts the call and returns the fixed answer.
-func (service *buildCommandFakeService) Build(ctx context.Context) (models.BuildResult, error) {
+func (service *buildCommandFakeService) Build(ctx context.Context) (buildmodels.BuildResult, error) {
 	service.calls++
 	return service.result, service.err
 }
 
 // buildCommandSuccessResult is the §4.6 example: six nodes, draft and guard built, gate approved.
-func buildCommandSuccessResult() models.BuildResult {
-	return models.BuildResult{
+func buildCommandSuccessResult() buildmodels.BuildResult {
+	return buildmodels.BuildResult{
 		Workflow: "x-scheduled-posts",
 		SpecHash: buildCommandSpecHash,
-		Status:   models.BuildStatusBuilt,
-		Nodes: []models.NodeBuildRecord{
-			{NodeID: "next_post", Kind: models.NodeKindAction, Action: models.NodeBuildTemplated, L1Status: models.CheckStatusPass},
-			{NodeID: "draft", Kind: models.NodeKindLLM, Action: models.NodeBuildBuilt, BuilderRuns: 1, CostUSD: 0.42, Files: []string{"prompts/draft.md", "src/nodes/draft/body.ts"}},
-			{NodeID: "guard", Kind: models.NodeKindCheck, Action: models.NodeBuildBuilt, BuilderRuns: 1, CostUSD: 0.31, L1Status: models.CheckStatusPass, Files: []string{"src/nodes/guard/body.ts"}},
-			{NodeID: "approve", Kind: models.NodeKindHuman, Action: models.NodeBuildTemplated, L1Status: models.CheckStatusPass},
-			{NodeID: "publish", Kind: models.NodeKindAction, Action: models.NodeBuildTemplated, L1Status: models.CheckStatusPass},
-			{NodeID: "record", Kind: models.NodeKindStore, Action: models.NodeBuildTemplated, L1Status: models.CheckStatusPass},
+		Status:   buildmodels.BuildStatusBuilt,
+		Nodes: []buildmodels.NodeBuildRecord{
+			{NodeID: "next_post", Kind: designmodels.NodeKindAction, Action: buildmodels.NodeBuildTemplated, L1Status: sharedmodels.CheckStatusPass},
+			{NodeID: "draft", Kind: designmodels.NodeKindLLM, Action: buildmodels.NodeBuildBuilt, BuilderRuns: 1, CostUSD: 0.42, Files: []string{"prompts/draft.md", "src/nodes/draft/body.ts"}},
+			{NodeID: "guard", Kind: designmodels.NodeKindCheck, Action: buildmodels.NodeBuildBuilt, BuilderRuns: 1, CostUSD: 0.31, L1Status: sharedmodels.CheckStatusPass, Files: []string{"src/nodes/guard/body.ts"}},
+			{NodeID: "approve", Kind: designmodels.NodeKindHuman, Action: buildmodels.NodeBuildTemplated, L1Status: sharedmodels.CheckStatusPass},
+			{NodeID: "publish", Kind: designmodels.NodeKindAction, Action: buildmodels.NodeBuildTemplated, L1Status: sharedmodels.CheckStatusPass},
+			{NodeID: "record", Kind: designmodels.NodeKindStore, Action: buildmodels.NodeBuildTemplated, L1Status: sharedmodels.CheckStatusPass},
 		},
 		TemplatedFiles: 48,
 		LLMFiles:       3,
@@ -56,15 +58,15 @@ func buildCommandSuccessResult() models.BuildResult {
 }
 
 // buildCommandFailedResult is the success result stopped at guard, which failed L1; later nodes not started.
-func buildCommandFailedResult() models.BuildResult {
+func buildCommandFailedResult() buildmodels.BuildResult {
 	result := buildCommandSuccessResult()
-	result.Status = models.BuildStatusFailed
+	result.Status = buildmodels.BuildStatusFailed
 	result.FailedNodeID = "guard"
 	result.GateApproved = false
-	result.Nodes[2].L1Status = models.CheckStatusFail
-	result.Nodes[2].Failures = []models.CheckFailure{{Assertion: "mutant duplicate_post is rejected", Message: "guard returned ok", NodeID: "guard"}}
+	result.Nodes[2].L1Status = sharedmodels.CheckStatusFail
+	result.Nodes[2].Failures = []sharedmodels.CheckFailure{{Assertion: "mutant duplicate_post is rejected", Message: "guard returned ok", NodeID: "guard"}}
 	for index := 3; index < len(result.Nodes); index++ {
-		result.Nodes[index].Action = models.NodeBuildNotStarted
+		result.Nodes[index].Action = buildmodels.NodeBuildNotStarted
 		result.Nodes[index].L1Status = ""
 	}
 	return result
@@ -248,7 +250,7 @@ func TestBuildCommandPrintsNothingWhenTheBuildStopsBeforeCompile(t *testing.T) {
 
 	for _, testCase := range testCases {
 		t.Run(testCase.name, func(t *testing.T) {
-			buildService := &buildCommandFakeService{result: models.BuildResult{}, err: testCase.err}
+			buildService := &buildCommandFakeService{result: buildmodels.BuildResult{}, err: testCase.err}
 
 			result := runCommandForTest(t, NewBuildCommand(buildService), "", testCase.arguments...)
 

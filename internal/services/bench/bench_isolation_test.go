@@ -10,7 +10,7 @@ import (
 	"testing"
 
 	"harness_cli/internal/adapters"
-	"harness_cli/internal/models"
+	"harness_cli/internal/models/benchmodels"
 )
 
 // benchIsolationProjectDirectory is an absolute project folder with a space in it (E17).
@@ -267,30 +267,30 @@ func TestClassifyBenchTaskOutcomeFollowsTheTable(t *testing.T) {
 		runContextError error
 		runError        error
 		result          adapters.ProcessResult
-		expectedStatus  models.BenchTaskStatus
-		expectedReason  models.BenchInfraReason
+		expectedStatus  benchmodels.BenchTaskStatus
+		expectedReason  benchmodels.BenchInfraReason
 	}{
-		{name: "1 cancelled run beats a timeout", runContextError: context.Canceled, runError: context.DeadlineExceeded, result: jsonOutput, expectedStatus: models.BenchTaskStatusCancelled, expectedReason: models.BenchInfraReasonNone},
-		{name: "1 cancelled run without a run error", runContextError: context.Canceled, result: jsonOutput, expectedStatus: models.BenchTaskStatusCancelled, expectedReason: models.BenchInfraReasonNone},
-		{name: "2 timeout", runError: fmt.Errorf("waiting: %w", context.DeadlineExceeded), result: jsonOutput, expectedStatus: models.BenchTaskStatusErrorInfra, expectedReason: models.BenchInfraReasonTimeout},
-		{name: "3 start failed", runError: errors.New("fork/exec: permission denied"), result: jsonOutput, expectedStatus: models.BenchTaskStatusErrorInfra, expectedReason: models.BenchInfraReasonStartFailed},
-		{name: "3 a per-task cancel that is not the run's is a start failure", runError: context.Canceled, expectedStatus: models.BenchTaskStatusErrorInfra, expectedReason: models.BenchInfraReasonStartFailed},
-		{name: "4 truncated stdout", result: truncatedOutput, expectedStatus: models.BenchTaskStatusErrorInfra, expectedReason: models.BenchInfraReasonOutputTruncated},
-		{name: "5 exit 0", result: benchIsolationJSONResult(0), expectedStatus: models.BenchTaskStatusCompleted, expectedReason: models.BenchInfraReasonNone},
-		{name: "5 exit 5", result: benchIsolationJSONResult(5), expectedStatus: models.BenchTaskStatusCompleted, expectedReason: models.BenchInfraReasonNone},
-		{name: "5 exit 6", result: benchIsolationJSONResult(6), expectedStatus: models.BenchTaskStatusCompleted, expectedReason: models.BenchInfraReasonNone},
-		{name: "5 exit 7", result: benchIsolationJSONResult(7), expectedStatus: models.BenchTaskStatusCompleted, expectedReason: models.BenchInfraReasonNone},
-		{name: "5 exit 8", result: benchIsolationJSONResult(8), expectedStatus: models.BenchTaskStatusCompleted, expectedReason: models.BenchInfraReasonNone},
-		{name: "5 exit 10 of the child itself", result: benchIsolationJSONResult(10), expectedStatus: models.BenchTaskStatusCompleted, expectedReason: models.BenchInfraReasonNone},
-		{name: "6 exit 0 with empty stdout", result: adapters.ProcessResult{ExitCode: 0}, expectedStatus: models.BenchTaskStatusErrorInfra, expectedReason: models.BenchInfraReasonMalformedOutput},
-		{name: "6 exit 8 with a log line", result: adapters.ProcessResult{ExitCode: 8, Stdout: []byte("level=INFO msg=refused\n")}, expectedStatus: models.BenchTaskStatusErrorInfra, expectedReason: models.BenchInfraReasonMalformedOutput},
-		{name: "7 exit 1", result: benchIsolationJSONResult(1), expectedStatus: models.BenchTaskStatusErrorInfra, expectedReason: models.BenchInfraReasonInternalError},
-		{name: "8 exit 9", result: benchIsolationJSONResult(9), expectedStatus: models.BenchTaskStatusErrorInfra, expectedReason: models.BenchInfraReasonDependencyUnavailable},
-		{name: "9 exit 2", result: benchIsolationJSONResult(2), expectedStatus: models.BenchTaskStatusErrorInfra, expectedReason: models.BenchInfraReasonHarnessError},
-		{name: "9 exit 3", result: benchIsolationJSONResult(3), expectedStatus: models.BenchTaskStatusErrorInfra, expectedReason: models.BenchInfraReasonHarnessError},
-		{name: "9 exit 4", result: benchIsolationJSONResult(4), expectedStatus: models.BenchTaskStatusErrorInfra, expectedReason: models.BenchInfraReasonHarnessError},
-		{name: "10 killed by a signal", result: benchIsolationJSONResult(-1), expectedStatus: models.BenchTaskStatusErrorInfra, expectedReason: models.BenchInfraReasonCrashed},
-		{name: "10 an unknown code", result: benchIsolationJSONResult(127), expectedStatus: models.BenchTaskStatusErrorInfra, expectedReason: models.BenchInfraReasonCrashed},
+		{name: "1 cancelled run beats a timeout", runContextError: context.Canceled, runError: context.DeadlineExceeded, result: jsonOutput, expectedStatus: benchmodels.BenchTaskStatusCancelled, expectedReason: benchmodels.BenchInfraReasonNone},
+		{name: "1 cancelled run without a run error", runContextError: context.Canceled, result: jsonOutput, expectedStatus: benchmodels.BenchTaskStatusCancelled, expectedReason: benchmodels.BenchInfraReasonNone},
+		{name: "2 timeout", runError: fmt.Errorf("waiting: %w", context.DeadlineExceeded), result: jsonOutput, expectedStatus: benchmodels.BenchTaskStatusErrorInfra, expectedReason: benchmodels.BenchInfraReasonTimeout},
+		{name: "3 start failed", runError: errors.New("fork/exec: permission denied"), result: jsonOutput, expectedStatus: benchmodels.BenchTaskStatusErrorInfra, expectedReason: benchmodels.BenchInfraReasonStartFailed},
+		{name: "3 a per-task cancel that is not the run's is a start failure", runError: context.Canceled, expectedStatus: benchmodels.BenchTaskStatusErrorInfra, expectedReason: benchmodels.BenchInfraReasonStartFailed},
+		{name: "4 truncated stdout", result: truncatedOutput, expectedStatus: benchmodels.BenchTaskStatusErrorInfra, expectedReason: benchmodels.BenchInfraReasonOutputTruncated},
+		{name: "5 exit 0", result: benchIsolationJSONResult(0), expectedStatus: benchmodels.BenchTaskStatusCompleted, expectedReason: benchmodels.BenchInfraReasonNone},
+		{name: "5 exit 5", result: benchIsolationJSONResult(5), expectedStatus: benchmodels.BenchTaskStatusCompleted, expectedReason: benchmodels.BenchInfraReasonNone},
+		{name: "5 exit 6", result: benchIsolationJSONResult(6), expectedStatus: benchmodels.BenchTaskStatusCompleted, expectedReason: benchmodels.BenchInfraReasonNone},
+		{name: "5 exit 7", result: benchIsolationJSONResult(7), expectedStatus: benchmodels.BenchTaskStatusCompleted, expectedReason: benchmodels.BenchInfraReasonNone},
+		{name: "5 exit 8", result: benchIsolationJSONResult(8), expectedStatus: benchmodels.BenchTaskStatusCompleted, expectedReason: benchmodels.BenchInfraReasonNone},
+		{name: "5 exit 10 of the child itself", result: benchIsolationJSONResult(10), expectedStatus: benchmodels.BenchTaskStatusCompleted, expectedReason: benchmodels.BenchInfraReasonNone},
+		{name: "6 exit 0 with empty stdout", result: adapters.ProcessResult{ExitCode: 0}, expectedStatus: benchmodels.BenchTaskStatusErrorInfra, expectedReason: benchmodels.BenchInfraReasonMalformedOutput},
+		{name: "6 exit 8 with a log line", result: adapters.ProcessResult{ExitCode: 8, Stdout: []byte("level=INFO msg=refused\n")}, expectedStatus: benchmodels.BenchTaskStatusErrorInfra, expectedReason: benchmodels.BenchInfraReasonMalformedOutput},
+		{name: "7 exit 1", result: benchIsolationJSONResult(1), expectedStatus: benchmodels.BenchTaskStatusErrorInfra, expectedReason: benchmodels.BenchInfraReasonInternalError},
+		{name: "8 exit 9", result: benchIsolationJSONResult(9), expectedStatus: benchmodels.BenchTaskStatusErrorInfra, expectedReason: benchmodels.BenchInfraReasonDependencyUnavailable},
+		{name: "9 exit 2", result: benchIsolationJSONResult(2), expectedStatus: benchmodels.BenchTaskStatusErrorInfra, expectedReason: benchmodels.BenchInfraReasonHarnessError},
+		{name: "9 exit 3", result: benchIsolationJSONResult(3), expectedStatus: benchmodels.BenchTaskStatusErrorInfra, expectedReason: benchmodels.BenchInfraReasonHarnessError},
+		{name: "9 exit 4", result: benchIsolationJSONResult(4), expectedStatus: benchmodels.BenchTaskStatusErrorInfra, expectedReason: benchmodels.BenchInfraReasonHarnessError},
+		{name: "10 killed by a signal", result: benchIsolationJSONResult(-1), expectedStatus: benchmodels.BenchTaskStatusErrorInfra, expectedReason: benchmodels.BenchInfraReasonCrashed},
+		{name: "10 an unknown code", result: benchIsolationJSONResult(127), expectedStatus: benchmodels.BenchTaskStatusErrorInfra, expectedReason: benchmodels.BenchInfraReasonCrashed},
 	}
 
 	for _, testCase := range testCases {
@@ -307,14 +307,14 @@ func TestClassifyBenchTaskOutcomeFollowsTheTable(t *testing.T) {
 // T30 (R28; finder E27, E43): every task that is not completed is listed as "<status>:<reason>"; a run where all
 // completed, and a nil run, give an empty map that is not nil.
 func TestBenchInfraBlockedTasksListsEveryTaskNotCompleted(t *testing.T) {
-	mixedRun := &models.BenchRun{Tasks: []models.BenchTaskRun{
-		{TaskID: "job-search-agent", Status: models.BenchTaskStatusCompleted},
-		{TaskID: "social-weekly-post", Status: models.BenchTaskStatusErrorInfra, InfraReason: models.BenchInfraReasonTimeout},
-		{TaskID: "monthly-invoicing", Status: models.BenchTaskStatusCancelled},
-		{TaskID: "weekly-sales-report", Status: models.BenchTaskStatusPending},
+	mixedRun := &benchmodels.BenchRun{Tasks: []benchmodels.BenchTaskRun{
+		{TaskID: "job-search-agent", Status: benchmodels.BenchTaskStatusCompleted},
+		{TaskID: "social-weekly-post", Status: benchmodels.BenchTaskStatusErrorInfra, InfraReason: benchmodels.BenchInfraReasonTimeout},
+		{TaskID: "monthly-invoicing", Status: benchmodels.BenchTaskStatusCancelled},
+		{TaskID: "weekly-sales-report", Status: benchmodels.BenchTaskStatusPending},
 	}}
-	allCompletedRun := &models.BenchRun{Tasks: []models.BenchTaskRun{
-		{TaskID: "job-search-agent", Status: models.BenchTaskStatusCompleted},
+	allCompletedRun := &benchmodels.BenchRun{Tasks: []benchmodels.BenchTaskRun{
+		{TaskID: "job-search-agent", Status: benchmodels.BenchTaskStatusCompleted},
 	}}
 
 	mixedBlocked := BenchInfraBlockedTasks(mixedRun)

@@ -11,7 +11,10 @@ import (
 
 	"harness_cli/internal/adapters"
 	"harness_cli/internal/apperrors/bencherrors"
-	"harness_cli/internal/models"
+	"harness_cli/internal/models/benchmodels"
+	"harness_cli/internal/models/researchmodels"
+	"harness_cli/internal/models/sharedmodels"
+	"harness_cli/internal/models/verifymodels"
 	"harness_cli/internal/repositories/benchrepositories"
 	"harness_cli/internal/repositories/designrepositories"
 	"harness_cli/internal/repositories/intakerepositories"
@@ -54,7 +57,7 @@ type BenchScorecardDependencies struct {
 // BenchScorecardService turns a ForgeBench run's artifacts into a scorecard.
 type BenchScorecardService interface {
 	// ScoreRun scores every requested task and builds the headline, or withholds it when any task is infra-blocked.
-	ScoreRun(ctx context.Context, request ScoreRunRequest) (*models.Scorecard, error)
+	ScoreRun(ctx context.Context, request ScoreRunRequest) (*benchmodels.Scorecard, error)
 }
 
 type benchScorecardService struct {
@@ -76,15 +79,15 @@ type scorecardVariantEvidence struct {
 
 // scorecardTaskEvidence is everything read from one task's FORGE_DIR.
 type scorecardTaskEvidence struct {
-	state         *models.ProjectState
+	state         *sharedmodels.ProjectState
 	intentFields  map[string]json.RawMessage
 	events        []adapters.Event
-	claims        []models.Claim
-	forgeGaps     []models.Gap
+	claims        []researchmodels.Claim
+	forgeGaps     []researchmodels.Gap
 	variants      []scorecardVariantEvidence
-	report        *models.VerifyReport
-	simulationRun *models.SimulationRun
-	ledger        []models.LedgerEntry
+	report        *verifymodels.VerifyReport
+	simulationRun *verifymodels.SimulationRun
+	ledger        []verifymodels.LedgerEntry
 	// simulationLocation is the run's time zone, set once the guards have checked that it loads.
 	simulationLocation *time.Location
 	// unreadableFileName and unreadableError say which artifact could not be read and why (for the log only).
@@ -96,7 +99,7 @@ type scorecardTaskEvidence struct {
 var scorecardVariantLetters = []string{"a", "b", "c"}
 
 // ScoreRun scores every requested task and builds the headline, or withholds it when any task is infra-blocked.
-func (service *benchScorecardService) ScoreRun(ctx context.Context, request ScoreRunRequest) (*models.Scorecard, error) {
+func (service *benchScorecardService) ScoreRun(ctx context.Context, request ScoreRunRequest) (*benchmodels.Scorecard, error) {
 	// 1. Check the shape of the request. Nothing is read before this passes.
 	if err := guardScoreRunRequest(request); err != nil {
 		return nil, err
@@ -108,7 +111,7 @@ func (service *benchScorecardService) ScoreRun(ctx context.Context, request Scor
 		return nil, err
 	}
 	// 3. Score the tasks one by one. An infra problem blocks one task, not the run.
-	taskRows := []models.ScorecardTask{}
+	taskRows := []benchmodels.ScorecardTask{}
 	for _, taskID := range taskIDs {
 		if err := guardScorecardNotCancelled(ctx); err != nil {
 			return nil, err
@@ -140,15 +143,15 @@ func (service *benchScorecardService) resolveScorecardTaskIDs(taskRepository ben
 }
 
 // scoreOneTask loads one task, reads its artifacts, and returns its row: scored or infra-blocked.
-func (service *benchScorecardService) scoreOneTask(ctx context.Context, taskRepository benchrepositories.BenchTaskRepository, request ScoreRunRequest, taskID string) (models.ScorecardTask, error) {
+func (service *benchScorecardService) scoreOneTask(ctx context.Context, taskRepository benchrepositories.BenchTaskRepository, request ScoreRunRequest, taskID string) (benchmodels.ScorecardTask, error) {
 	// 1. Load the task definition.
 	task, err := taskRepository.FindTask(taskID)
 	if err != nil {
-		return models.ScorecardTask{}, service.logTaskLoadError(taskID, err)
+		return benchmodels.ScorecardTask{}, service.logTaskLoadError(taskID, err)
 	}
 	// 2. The runner's own report of an infra problem wins; the artifacts are not even opened.
 	if runnerReason := findRunnerBlockedReason(request, taskID); runnerReason != "" {
-		return service.logTaskRow(newScorecardRow(task, models.ScorecardTaskInfraBlocked, runnerReason)), nil
+		return service.logTaskRow(newScorecardRow(task, benchmodels.ScorecardTaskInfraBlocked, runnerReason)), nil
 	}
 	// 3. Read the artifacts of the task.
 	forgeDirectory := scorecardForgeDirectory(request.RunDirectory, taskID)
@@ -159,12 +162,12 @@ func (service *benchScorecardService) scoreOneTask(ctx context.Context, taskRepo
 		blockedReason = findEvidenceBlockedReason(task, evidence, request.Ablation)
 	}
 	if blockedReason != "" {
-		return service.logTaskRow(newScorecardRow(task, models.ScorecardTaskInfraBlocked, blockedReason)), nil
+		return service.logTaskRow(newScorecardRow(task, benchmodels.ScorecardTaskInfraBlocked, blockedReason)), nil
 	}
 	// 5. Score the task.
 	taskRow, err := service.scoreTask(ctx, request, task, evidence)
 	if err != nil {
-		return models.ScorecardTask{}, err
+		return benchmodels.ScorecardTask{}, err
 	}
 	return service.logTaskRow(taskRow), nil
 }
@@ -188,8 +191,8 @@ func (service *benchScorecardService) logUnreadableArtifact(taskID string, evide
 }
 
 // newScorecardRow is a row with the task's identity, a status and no metrics yet.
-func newScorecardRow(task *models.BenchTask, status string, blockedReason string) models.ScorecardTask {
-	return models.ScorecardTask{
+func newScorecardRow(task *benchmodels.BenchTask, status string, blockedReason string) benchmodels.ScorecardTask {
+	return benchmodels.ScorecardTask{
 		TaskID:                 task.ID,
 		Category:               task.Category,
 		Difficulty:             task.Difficulty,
@@ -202,26 +205,26 @@ func newScorecardRow(task *models.BenchTask, status string, blockedReason string
 }
 
 // logTaskRow logs the one info line of a task (R18) and returns the row unchanged.
-func (service *benchScorecardService) logTaskRow(taskRow models.ScorecardTask) models.ScorecardTask {
+func (service *benchScorecardService) logTaskRow(taskRow benchmodels.ScorecardTask) benchmodels.ScorecardTask {
 	service.logger.Info("scored task", "task_id", taskRow.TaskID, "status", taskRow.Status, "blocked_reason", taskRow.BlockedReason)
 	return taskRow
 }
 
 // buildScorecard puts the rows together and decides whether the headline is published (R15, R16).
-func (service *benchScorecardService) buildScorecard(request ScoreRunRequest, taskRows []models.ScorecardTask) *models.Scorecard {
-	scorecard := &models.Scorecard{
-		SchemaVersion:  models.CurrentScorecardSchemaVersion,
+func (service *benchScorecardService) buildScorecard(request ScoreRunRequest, taskRows []benchmodels.ScorecardTask) *benchmodels.Scorecard {
+	scorecard := &benchmodels.Scorecard{
+		SchemaVersion:  benchmodels.CurrentScorecardSchemaVersion,
 		RunDirectory:   request.RunDirectory,
 		CreatedAt:      service.currentTime().UTC(),
-		CitationCheck:  models.ScorecardCitationCheckRun,
+		CitationCheck:  benchmodels.ScorecardCitationCheckRun,
 		Tasks:          taskRows,
 		BlockedTaskIDs: []string{},
 	}
 	if request.SkipCitationCheck {
-		scorecard.CitationCheck = models.ScorecardCitationCheckSkipped
+		scorecard.CitationCheck = benchmodels.ScorecardCitationCheckSkipped
 	}
 	for _, taskRow := range taskRows {
-		if taskRow.Status == models.ScorecardTaskInfraBlocked {
+		if taskRow.Status == benchmodels.ScorecardTaskInfraBlocked {
 			scorecard.BlockedTaskIDs = append(scorecard.BlockedTaskIDs, taskRow.TaskID)
 		}
 	}
@@ -235,7 +238,7 @@ func (service *benchScorecardService) buildScorecard(request ScoreRunRequest, ta
 }
 
 // logScorecard logs the summary line (R18): counts only.
-func (service *benchScorecardService) logScorecard(scorecard *models.Scorecard) {
+func (service *benchScorecardService) logScorecard(scorecard *benchmodels.Scorecard) {
 	blockedCount := len(scorecard.BlockedTaskIDs)
 	service.logger.Info("scored run", "scored", len(scorecard.Tasks)-blockedCount, "blocked", blockedCount,
 		"headline_published", scorecard.HeadlinePublished)
@@ -416,9 +419,9 @@ func scorecardForgeDirectory(runDirectory string, taskID string) string {
 }
 
 // scoreTask fills every metric of one task whose evidence is complete (R06-R14).
-func (service *benchScorecardService) scoreTask(ctx context.Context, request ScoreRunRequest, task *models.BenchTask, evidence *scorecardTaskEvidence) (models.ScorecardTask, error) {
+func (service *benchScorecardService) scoreTask(ctx context.Context, request ScoreRunRequest, task *benchmodels.BenchTask, evidence *scorecardTaskEvidence) (benchmodels.ScorecardTask, error) {
 	// 1. Identity and the simple counts.
-	taskRow := newScorecardRow(task, models.ScorecardTaskScored, "")
+	taskRow := newScorecardRow(task, benchmodels.ScorecardTaskScored, "")
 	taskRow.QuestionsAsked = CountQuestionEvents(evidence.events)
 	taskRow.CostUSD = evidence.state.BuildCostUSD
 	// 2. What the persona hoped for, and what Forge's gaps caught.
@@ -429,7 +432,7 @@ func (service *benchScorecardService) scoreTask(ctx context.Context, request Sco
 	if !request.SkipCitationCheck {
 		citationRate, err := service.checkCitations(ctx, evidence.claims)
 		if err != nil {
-			return models.ScorecardTask{}, err
+			return benchmodels.ScorecardTask{}, err
 		}
 		taskRow.CitationSupport = citationRate
 	}
@@ -439,7 +442,7 @@ func (service *benchScorecardService) scoreTask(ctx context.Context, request Sco
 	taskRow.Ablation, _ = TaskAblationFromEvents(evidence.events)
 	taskRow.Verified, taskRow.VerifiedBasis = IsForgeVerifiedForAblation(evidence.report, taskRow.Ablation)
 	if err := scoreOracle(&taskRow, task, evidence); err != nil {
-		return models.ScorecardTask{}, err
+		return benchmodels.ScorecardTask{}, err
 	}
 	taskRow.FalsePass = taskRow.Verified && len(task.StateOracle.Checks) > 0 && !taskRow.OracleSuccess
 	// 5. Wall time against the 15 minute target.
@@ -450,7 +453,7 @@ func (service *benchScorecardService) scoreTask(ctx context.Context, request Sco
 }
 
 // scorecardVerdictOfReport returns the verdict of a report, or "" when there is none.
-func scorecardVerdictOfReport(report *models.VerifyReport) string {
+func scorecardVerdictOfReport(report *verifymodels.VerifyReport) string {
 	if report == nil {
 		return ""
 	}
@@ -458,8 +461,8 @@ func scorecardVerdictOfReport(report *models.VerifyReport) string {
 }
 
 // scoreRecall counts the hidden requirements the intent recalls, in persona order (R06).
-func scoreRecall(taskRow *models.ScorecardTask, task *models.BenchTask, evidence *scorecardTaskEvidence) {
-	hiddenRequirements := []models.HiddenRequirement{}
+func scoreRecall(taskRow *benchmodels.ScorecardTask, task *benchmodels.BenchTask, evidence *scorecardTaskEvidence) {
+	hiddenRequirements := []sharedmodels.HiddenRequirement{}
 	if task.Persona != nil {
 		hiddenRequirements = task.Persona.HiddenRequirements
 	}
@@ -472,7 +475,7 @@ func scoreRecall(taskRow *models.ScorecardTask, task *models.BenchTask, evidence
 }
 
 // scoreGaps counts the must-catch gaps found (recall) and the Forge must gaps that matched one (precision) (R08).
-func scoreGaps(taskRow *models.ScorecardTask, task *models.BenchTask, evidence *scorecardTaskEvidence) {
+func scoreGaps(taskRow *benchmodels.ScorecardTask, task *benchmodels.BenchTask, evidence *scorecardTaskEvidence) {
 	for _, mustCatchGap := range task.MustCatchGaps {
 		if MustCatchGapFound(mustCatchGap, evidence.forgeGaps) {
 			taskRow.FoundGapIDs = append(taskRow.FoundGapIDs, mustCatchGap.ID)
@@ -482,7 +485,7 @@ func scoreGaps(taskRow *models.ScorecardTask, task *models.BenchTask, evidence *
 	forgeMustGapCount := 0
 	matchedGapCount := 0
 	for _, forgeGap := range evidence.forgeGaps {
-		if forgeGap.Severity != models.GapSeverityMust {
+		if forgeGap.Severity != researchmodels.GapSeverityMust {
 			continue
 		}
 		forgeMustGapCount++
@@ -494,7 +497,7 @@ func scoreGaps(taskRow *models.ScorecardTask, task *models.BenchTask, evidence *
 }
 
 // scoreSpecValidity counts variants that were valid on the first emit (R10).
-func scoreSpecValidity(taskRow *models.ScorecardTask, evidence *scorecardTaskEvidence) {
+func scoreSpecValidity(taskRow *benchmodels.ScorecardTask, evidence *scorecardTaskEvidence) {
 	validCount := 0
 	for _, variant := range evidence.variants {
 		if variant.attempts == scorecardFirstEmitAttempts && variant.lintPassed {
@@ -506,11 +509,11 @@ func scoreSpecValidity(taskRow *models.ScorecardTask, evidence *scorecardTaskEvi
 
 // checkCitations re-checks the first verified claims and counts those a source supports (R09).
 // A verifier error is returned unchanged.
-func (service *benchScorecardService) checkCitations(ctx context.Context, claims []models.Claim) (models.ScorecardRate, error) {
+func (service *benchScorecardService) checkCitations(ctx context.Context, claims []researchmodels.Claim) (benchmodels.ScorecardRate, error) {
 	checkedCount := 0
 	supportedCount := 0
 	for _, claim := range claims {
-		if claim.Status != models.ClaimStatusVerified {
+		if claim.Status != researchmodels.ClaimStatusVerified {
 			continue
 		}
 		if checkedCount == maxCitationChecksPerTask {
@@ -518,7 +521,7 @@ func (service *benchScorecardService) checkCitations(ctx context.Context, claims
 		}
 		claimCheck, err := service.dependencies.QuoteVerifierService.CheckClaim(ctx, claim)
 		if err != nil {
-			return models.ScorecardRate{}, err
+			return benchmodels.ScorecardRate{}, err
 		}
 		checkedCount++
 		if scorecardAnySourceSupports(claimCheck.Sources) {
@@ -540,7 +543,7 @@ func scorecardAnySourceSupports(sources []research.SourceCheck) bool {
 
 // scoreOracle evaluates every oracle check on the simulation ledger (R12).
 // Without a simulation run every check counts as failed.
-func scoreOracle(taskRow *models.ScorecardTask, task *models.BenchTask, evidence *scorecardTaskEvidence) error {
+func scoreOracle(taskRow *benchmodels.ScorecardTask, task *benchmodels.BenchTask, evidence *scorecardTaskEvidence) error {
 	checks := task.StateOracle.Checks
 	passedCount := 0
 	for _, check := range checks {
@@ -560,7 +563,7 @@ func scoreOracle(taskRow *models.ScorecardTask, task *models.BenchTask, evidence
 }
 
 // oracleCheckPasses parses one rule and evaluates it over the ledger entries of its connector and operation.
-func oracleCheckPasses(taskID string, check models.BenchOracleCheck, evidence *scorecardTaskEvidence) (bool, error) {
+func oracleCheckPasses(taskID string, check benchmodels.BenchOracleCheck, evidence *scorecardTaskEvidence) (bool, error) {
 	rules, isRecognised := simulate.ParseLedgerRules(check.Rule)
 	if !isRecognised {
 		return false, bencherrors.NewErrScorecardOracleRuleInvalid(taskID, check.ID, check.Rule)
@@ -573,12 +576,12 @@ func oracleCheckPasses(taskID string, check models.BenchOracleCheck, evidence *s
 	location := evidence.simulationLocation
 	window := simulate.SimulationWindow{Start: run.Start, End: run.End, Location: location}
 	outcome := simulate.EvaluateLedgerRules(rules, scorecardLedgerEntriesOf(evidence.ledger, check), window)
-	return outcome.Status == models.CheckStatusPass, nil
+	return outcome.Status == sharedmodels.CheckStatusPass, nil
 }
 
 // scorecardLedgerEntriesOf keeps the ledger entries of the check's connector and operation.
-func scorecardLedgerEntriesOf(ledger []models.LedgerEntry, check models.BenchOracleCheck) []models.LedgerEntry {
-	entries := []models.LedgerEntry{}
+func scorecardLedgerEntriesOf(ledger []verifymodels.LedgerEntry, check benchmodels.BenchOracleCheck) []verifymodels.LedgerEntry {
+	entries := []verifymodels.LedgerEntry{}
 	for _, entry := range ledger {
 		if entry.Connector == check.Connector && entry.Operation == check.Operation {
 			entries = append(entries, entry)

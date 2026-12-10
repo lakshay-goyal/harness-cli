@@ -5,11 +5,12 @@ import (
 	"unicode"
 
 	"harness_cli/internal/dtos/deploydtos"
-	"harness_cli/internal/models"
+	"harness_cli/internal/models/deploymodels"
+	"harness_cli/internal/models/monitormodels"
 )
 
 // ToDeploymentDTO shows a deployment; times are RFC 3339 UTC and a missing live time is "".
-func ToDeploymentDTO(deployment *models.Deployment) deploydtos.DeploymentDTO {
+func ToDeploymentDTO(deployment *deploymodels.Deployment) deploydtos.DeploymentDTO {
 	return deploydtos.DeploymentDTO{
 		EntryID:            deployment.EntryID,
 		Scheduler:          deployment.Scheduler,
@@ -28,7 +29,7 @@ func ToDeploymentDTO(deployment *models.Deployment) deploydtos.DeploymentDTO {
 }
 
 // ToRunOutcomeDTO shows what one run start, approve or reject did.
-func ToRunOutcomeDTO(outcome models.RunOutcome) deploydtos.RunOutcomeDTO {
+func ToRunOutcomeDTO(outcome deploymodels.RunOutcome) deploydtos.RunOutcomeDTO {
 	return deploydtos.RunOutcomeDTO{
 		RunID:              outcome.RunID,
 		Status:             outcome.Status,
@@ -45,12 +46,12 @@ func ToRunOutcomeDTO(outcome models.RunOutcome) deploydtos.RunOutcomeDTO {
 }
 
 // ToRunListDTO shows run index entries as rows; no entries give an empty list.
-func ToRunListDTO(entries []models.RunIndexEntry) deploydtos.RunListDTO {
+func ToRunListDTO(entries []deploymodels.RunIndexEntry) deploydtos.RunListDTO {
 	return deploydtos.RunListDTO{Runs: toRunRowDTOs(entries)}
 }
 
 // ToRunLogDTO shows everything `forge logs` found about one run.
-func ToRunLogDTO(runLog *models.RunLog) deploydtos.RunLogDTO {
+func ToRunLogDTO(runLog *deploymodels.RunLog) deploydtos.RunLogDTO {
 	logDTO := deploydtos.RunLogDTO{RunID: runLog.RunID, Entries: toRunRowDTOs(runLog.Entries), Spans: []deploydtos.SpanDTO{}, Output: runLog.Output}
 	if runLog.Record != nil {
 		logDTO.Version = runLog.Record.Version
@@ -71,7 +72,7 @@ func ToRunLogDTO(runLog *models.RunLog) deploydtos.RunLogDTO {
 }
 
 // ToApprovalListDTO shows pending approvals; their times are RFC 3339 seconds in UTC.
-func ToApprovalListDTO(pending []models.PendingApproval) deploydtos.ApprovalListDTO {
+func ToApprovalListDTO(pending []deploymodels.PendingApproval) deploydtos.ApprovalListDTO {
 	listDTO := deploydtos.ApprovalListDTO{Approvals: []deploydtos.ApprovalRowDTO{}}
 	for _, pendingApproval := range pending {
 		listDTO.Approvals = append(listDTO.Approvals, deploydtos.ApprovalRowDTO{
@@ -89,7 +90,7 @@ func ToApprovalListDTO(pending []models.PendingApproval) deploydtos.ApprovalList
 }
 
 // toRunRowDTOs turns index entries into rows.
-func toRunRowDTOs(entries []models.RunIndexEntry) []deploydtos.RunRowDTO {
+func toRunRowDTOs(entries []deploymodels.RunIndexEntry) []deploydtos.RunRowDTO {
 	rows := []deploydtos.RunRowDTO{}
 	for _, entry := range entries {
 		rows = append(rows, deploydtos.RunRowDTO{
@@ -136,7 +137,7 @@ const notificationControlCharacterReplacement = ' '
 
 // ToNotificationDTOs maps notifications in order; nil gives an empty slice. Control characters in the message and
 // the channel become spaces, because the channel is the user's own text (R28).
-func ToNotificationDTOs(notifications []models.Notification) []deploydtos.NotificationDTO {
+func ToNotificationDTOs(notifications []monitormodels.Notification) []deploydtos.NotificationDTO {
 	notificationDTOs := []deploydtos.NotificationDTO{}
 	for _, notification := range notifications {
 		notificationDTOs = append(notificationDTOs, deploydtos.NotificationDTO{

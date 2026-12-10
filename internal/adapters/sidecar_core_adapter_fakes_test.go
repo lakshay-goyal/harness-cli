@@ -11,7 +11,7 @@ import (
 
 	"harness_cli/internal/adapters"
 	"harness_cli/internal/apperrors/sharederrors"
-	"harness_cli/internal/models"
+	"harness_cli/internal/models/sharedmodels"
 	"harness_cli/internal/sidecar"
 	"harness_cli/internal/testutil"
 )
@@ -318,17 +318,17 @@ func (starter *sidecarCoreFakeStarter) requireHandlers(t *testing.T) sidecar.Han
 // With no decisions it allows.
 type sidecarCoreRecordingDecider struct {
 	mutex     sync.Mutex
-	decisions []models.ToolCallDecision
-	requests  []models.ToolCallRequest
+	decisions []sharedmodels.ToolCallDecision
+	requests  []sharedmodels.ToolCallRequest
 }
 
 // DecideToolCall records the request and returns the next decision.
-func (decider *sidecarCoreRecordingDecider) DecideToolCall(request models.ToolCallRequest) models.ToolCallDecision {
+func (decider *sidecarCoreRecordingDecider) DecideToolCall(request sharedmodels.ToolCallRequest) sharedmodels.ToolCallDecision {
 	decider.mutex.Lock()
 	defer decider.mutex.Unlock()
 	decider.requests = append(decider.requests, request)
 	if len(decider.decisions) == 0 {
-		return models.ToolCallDecision{Allow: true, Rule: models.RuleAllowed, Reason: request.ToolName + " allowed"}
+		return sharedmodels.ToolCallDecision{Allow: true, Rule: sharedmodels.RuleAllowed, Reason: request.ToolName + " allowed"}
 	}
 	decisionIndex := len(decider.requests) - 1
 	if decisionIndex >= len(decider.decisions) {
@@ -337,10 +337,10 @@ func (decider *sidecarCoreRecordingDecider) DecideToolCall(request models.ToolCa
 	return decider.decisions[decisionIndex]
 }
 
-func (decider *sidecarCoreRecordingDecider) recordedRequests() []models.ToolCallRequest {
+func (decider *sidecarCoreRecordingDecider) recordedRequests() []sharedmodels.ToolCallRequest {
 	decider.mutex.Lock()
 	defer decider.mutex.Unlock()
-	return append([]models.ToolCallRequest{}, decider.requests...)
+	return append([]sharedmodels.ToolCallRequest{}, decider.requests...)
 }
 
 // sidecarCoreRecordingSink keeps every event and counts every Emit call. It is safe for concurrent use.
@@ -396,7 +396,7 @@ func newSidecarCoreFixture() *sidecarCoreFixture {
 func sidecarCoreBuilderRequest() adapters.AgentRunRequest {
 	return adapters.AgentRunRequest{
 		RunID:            sidecarCoreTestRunID,
-		ProfileName:      models.ProfileBuilder,
+		ProfileName:      sharedmodels.ProfileBuilder,
 		Prompt:           "Build node draft_post",
 		Model:            testModel,
 		AllowedTools:     []string{"Read", "Glob", "Grep", "Write", "Edit"},
@@ -467,7 +467,7 @@ func sidecarCoreGateStep(params string) sidecarCoreFakeStep {
 }
 
 // sidecarCoreDecisionOf turns a recorded gate answer into a ToolCallDecision through its JSON form.
-func sidecarCoreDecisionOf(t *testing.T, answer sidecarCoreFakeAnswer) models.ToolCallDecision {
+func sidecarCoreDecisionOf(t *testing.T, answer sidecarCoreFakeAnswer) sharedmodels.ToolCallDecision {
 	t.Helper()
 	if answer.err != nil {
 		t.Fatalf("expected a decision, never an error, got %v", answer.err)
@@ -476,7 +476,7 @@ func sidecarCoreDecisionOf(t *testing.T, answer sidecarCoreFakeAnswer) models.To
 	if err != nil {
 		t.Fatalf("could not encode the answer %#v: %v", answer.answer, err)
 	}
-	var decision models.ToolCallDecision
+	var decision sharedmodels.ToolCallDecision
 	if err := json.Unmarshal(encodedAnswer, &decision); err != nil {
 		t.Fatalf("the answer %s is not a ToolCallDecision: %v", encodedAnswer, err)
 	}

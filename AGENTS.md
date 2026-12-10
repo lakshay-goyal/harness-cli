@@ -42,7 +42,7 @@ still safe to ship. Details are in [`.claude/rules/simple-code.md`](.claude/rule
 | `internal/services/<phase>/` | Business logic: guards, decisions, logging, typed errors. One folder per pipeline phase, in this order: `shared`, `intake`, `research`, `design`, `build`, `simulate`, `verify`, `deploy`, `monitor`, `pipeline`, `bench`, `adopt`, `execution`. A phase may import only phases **before** it, never one after it (no import cycles; `make lint` enforces it). A helper two phases need goes in the earlier one | flag parsing, printing; an import of a later phase |
 | `internal/repositories/<phase>repositories/` | Load and save models. Nothing else. One folder per phase, same phases as `services` (`sharedrepositories`, `designrepositories` …) | logging, validation, decisions |
 | `internal/storage/` | `FileStore` interface + local and in-memory versions | domain knowledge |
-| `internal/models/` | Plain data structs saved to disk | methods with logic |
+| `internal/models/<phase>models/` | Plain data structs saved to disk, one folder per phase (`sharedmodels`, `designmodels` …) | methods with logic; imports of other layers |
 | `internal/dtos/<phase>dtos/` | Output structs that commands print, one folder per phase (`shareddtos`, `designdtos` …) | models |
 | `internal/mappers/<phase>mappers/` | `ToXxx` functions: request→model, model→DTO, one folder per phase (`sharedmappers`, `designmappers` …) | I/O |
 | `internal/apperrors/<phase>errors/` | One `<domain>_errors.go` per domain, in the folder of its phase (`sharederrors`, `designerrors`, `deployerrors` …, same phases as `services`); exit codes and the error interfaces live in `sharederrors`; every error knows its exit code | `fmt.Errorf` domain errors elsewhere |

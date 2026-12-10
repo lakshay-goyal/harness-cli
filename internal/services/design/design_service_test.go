@@ -14,7 +14,8 @@ import (
 	"harness_cli/internal/apperrors/sharederrors"
 	"harness_cli/internal/apperrors/verifyerrors"
 	"harness_cli/internal/assets"
-	"harness_cli/internal/models"
+	"harness_cli/internal/models/designmodels"
+	"harness_cli/internal/models/sharedmodels"
 	"harness_cli/internal/testutil"
 )
 
@@ -41,7 +42,7 @@ func TestProposeVariantsRejectsCountsOtherThanTwoOrThree(t *testing.T) {
 		})
 		t.Run("RunDesign", func(t *testing.T) {
 			harness := newDesignTestHarness(t)
-			prompter := &designScriptedPrompter{answer: models.VariantLetterA}
+			prompter := &designScriptedPrompter{answer: designmodels.VariantLetterA}
 
 			_, err := harness.newService().RunDesign(context.Background(), count, prompter)
 
@@ -57,7 +58,7 @@ func TestProposeVariantsRejectsCountsOtherThanTwoOrThree(t *testing.T) {
 func TestProposeVariantsReturnsThePhaseErrorAndTouchesNothing(t *testing.T) {
 	harness := newDesignTestHarness(t)
 	requireNoError(t, harness.memoryStore.WriteFile("variants/c/variant.json", []byte("old")), "arrange")
-	phaseError := sharederrors.NewErrPhaseOutOfOrder(string(models.PhaseDesign), string(models.PhaseResearch), string(models.PhaseStatusPassed))
+	phaseError := sharederrors.NewErrPhaseOutOfOrder(string(sharedmodels.PhaseDesign), string(sharedmodels.PhaseResearch), string(sharedmodels.PhaseStatusPassed))
 	harness.phaseService.startError = phaseError
 
 	_, err := harness.newService().ProposeVariants(context.Background(), 3)
@@ -75,7 +76,7 @@ func TestProposeVariantsReturnsThePhaseErrorAndTouchesNothing(t *testing.T) {
 	if len(harness.coreAdapter.requests) != 0 || len(harness.profileService.askedNames) != 0 {
 		t.Errorf("expected no core call and no profile load")
 	}
-	if len(harness.phaseService.startedPhases) != 1 || harness.phaseService.startedPhases[0] != models.PhaseDesign {
+	if len(harness.phaseService.startedPhases) != 1 || harness.phaseService.startedPhases[0] != sharedmodels.PhaseDesign {
 		t.Errorf("expected StartPhase(design) once, got %v", harness.phaseService.startedPhases)
 	}
 	designRequireNotBlocked(t, harness.phaseService)
@@ -142,8 +143,8 @@ func TestProposeVariantsPassesTypedLoadErrorsThroughAndBlocksThePhase(t *testing
 
 // T09 (R04, E06, E-11): profile and system prompt errors come back unchanged and block the phase.
 func TestProposeVariantsReturnsProfileErrorsUnchanged(t *testing.T) {
-	profileError := sharederrors.NewErrInvalidProfile(models.ProfileArchitect, "override", []string{"model is blank"})
-	promptError := sharederrors.NewErrLoadingSystemPrompt(models.ProfileArchitect, "architect.md", fs.ErrNotExist)
+	profileError := sharederrors.NewErrInvalidProfile(sharedmodels.ProfileArchitect, "override", []string{"model is blank"})
+	promptError := sharederrors.NewErrLoadingSystemPrompt(sharedmodels.ProfileArchitect, "architect.md", fs.ErrNotExist)
 	testCases := []struct {
 		name      string
 		arrange   func(profileService *designFakeProfileService)
@@ -168,7 +169,7 @@ func TestProposeVariantsReturnsProfileErrorsUnchanged(t *testing.T) {
 				t.Fatalf("expected the profile error unchanged, got %v", err)
 			}
 			assertExitCodeAndErrorCode(t, err, testCase.exitCode, testCase.errorCode)
-			if len(harness.profileService.askedNames) != 1 || harness.profileService.askedNames[0] != models.ProfileArchitect {
+			if len(harness.profileService.askedNames) != 1 || harness.profileService.askedNames[0] != sharedmodels.ProfileArchitect {
 				t.Errorf("expected the architect profile to be asked for, got %q", harness.profileService.askedNames)
 			}
 			if len(harness.coreAdapter.requests) != 0 {
@@ -244,7 +245,7 @@ func TestProposeVariantsDeletesFilesOfEveryOldVariant(t *testing.T) {
 	if len(variants) != 2 {
 		t.Fatalf("expected 2 variants, got %d", len(variants))
 	}
-	for _, letter := range []string{models.VariantLetterA, models.VariantLetterB} {
+	for _, letter := range []string{designmodels.VariantLetterA, designmodels.VariantLetterB} {
 		record, err := harness.variantRepository().FindVariantRecord(letter)
 		if err != nil || record.DesignRunID != designTestRunID {
 			t.Errorf("expected a fresh record for %s, got %+v (%v)", letter, record, err)
@@ -320,7 +321,7 @@ func TestProposeVariantsForksTheBaseSessionOncePerVariantInLetterOrder(t *testin
 		}
 	}
 	for _, request := range harness.coreAdapter.requests {
-		if request.ProfileName != models.ProfileArchitect || request.Model != profile.Model || request.SystemPrompt != designTestSystemPrompt {
+		if request.ProfileName != sharedmodels.ProfileArchitect || request.Model != profile.Model || request.SystemPrompt != designTestSystemPrompt {
 			t.Errorf("expected the architect profile, model and prompt, got %q %q %q", request.ProfileName, request.Model, request.SystemPrompt)
 		}
 		if strings.Join(request.AllowedTools, ",") != strings.Join(profile.AllowedTools, ",") || strings.Join(request.WriteAllowlist, ",") != strings.Join(profile.WriteAllowlist, ",") {
@@ -373,7 +374,7 @@ func TestProposeVariantsSavesEveryFileOfEachVariant(t *testing.T) {
 		requireNoError(t, err, "FindVariantRecord")
 		specPath := "variants/" + letter + "/spec.yaml"
 		expectedHash := harness.specHashAt(t, specPath)
-		if record.SchemaVersion != models.CurrentVariantRecordSchemaVersion || record.Letter != letter || record.Style != designTestStyleOf(letter) {
+		if record.SchemaVersion != designmodels.CurrentVariantRecordSchemaVersion || record.Letter != letter || record.Style != designTestStyleOf(letter) {
 			t.Errorf("unexpected record header %+v", record)
 		}
 		if record.DesignRunID != designTestRunID || record.SpecPath != specPath || record.SpecHash != expectedHash || len(record.SpecHash) != 64 {
@@ -438,7 +439,7 @@ func TestProposeVariantsKeepsAFailedLintReportAndContinues(t *testing.T) {
 	variants, err := harness.newService().ProposeVariants(context.Background(), 3)
 
 	requireNoError(t, err, "ProposeVariants")
-	lint, err := harness.variantRepository().FindVariantLint(models.VariantLetterB)
+	lint, err := harness.variantRepository().FindVariantLint(designmodels.VariantLetterB)
 	requireNoError(t, err, "FindVariantLint")
 	if lint.Passed || lint.ErrorCount != 2 || len(lint.Report.Findings) != 2 {
 		t.Errorf("expected a failed lint with 2 errors, got %+v", lint)
@@ -502,20 +503,20 @@ func TestProposeVariantsRecordsUnknownCostAndScoresWithNil(t *testing.T) {
 	for _, testCase := range testCases {
 		t.Run(testCase.name, func(t *testing.T) {
 			harness := newDesignTestHarness(t)
-			harness.costService.errorsBySpecID[designTestSpecID(models.VariantLetterB)] = testCase.costErr
+			harness.costService.errorsBySpecID[designTestSpecID(designmodels.VariantLetterB)] = testCase.costErr
 
 			variants, err := harness.newService().ProposeVariants(context.Background(), 3)
 
 			requireNoError(t, err, "ProposeVariants")
-			record, err := harness.variantRepository().FindVariantRecord(models.VariantLetterB)
+			record, err := harness.variantRepository().FindVariantRecord(designmodels.VariantLetterB)
 			requireNoError(t, err, "FindVariantRecord")
 			if record.CostProjection != nil || record.CostUnknownReason != testCase.costErr.Error() {
 				t.Errorf("expected a null projection and the reason %q, got %+v and %q", testCase.costErr.Error(), record.CostProjection, record.CostUnknownReason)
 			}
-			if harness.scoringService.seenCosts[designTestSpecID(models.VariantLetterB)] != nil {
+			if harness.scoringService.seenCosts[designTestSpecID(designmodels.VariantLetterB)] != nil {
 				t.Errorf("expected scoring to get a nil cost for b")
 			}
-			if harness.scoringService.seenCosts[designTestSpecID(models.VariantLetterA)] == nil {
+			if harness.scoringService.seenCosts[designTestSpecID(designmodels.VariantLetterA)] == nil {
 				t.Errorf("expected scoring to get a's cost")
 			}
 			if variants[1].Score.CostKnown || variants[1].Record.CostProjection != nil {
@@ -536,7 +537,7 @@ func TestProposeVariantsMapsSaveFailuresToSavingVariant(t *testing.T) {
 	if !errors.As(err, &savingError) {
 		t.Fatalf("expected ErrSavingVariant, got %v", err)
 	}
-	if savingError.Letter != models.VariantLetterA || savingError.Path != "variants/a/lint.json" || !errors.Is(err, testutil.ErrDiskFull) {
+	if savingError.Letter != designmodels.VariantLetterA || savingError.Path != "variants/a/lint.json" || !errors.Is(err, testutil.ErrDiskFull) {
 		t.Errorf("expected letter a, path variants/a/lint.json and the disk error, got %+v", savingError)
 	}
 	assertExitCodeAndErrorCode(t, err, sharederrors.ExitCodeInternalError, "variant_save_failed")
@@ -705,7 +706,7 @@ func TestProposeVariantsTwiceReplacesTheVariantsAndAuditsBothRuns(t *testing.T) 
 
 	requireNoError(t, secondError, "second ProposeVariants")
 	secondRunID := "run-20261128T090000-d4e5f6"
-	record, err := harness.variantRepository().FindVariantRecord(models.VariantLetterA)
+	record, err := harness.variantRepository().FindVariantRecord(designmodels.VariantLetterA)
 	requireNoError(t, err, "FindVariantRecord")
 	if record.DesignRunID != secondRunID {
 		t.Errorf("expected a's record from the second run, got %q", record.DesignRunID)
@@ -754,7 +755,7 @@ func TestProposeVariantsStopsWhenAForkReturnsABlankSession(t *testing.T) {
 // T58 (R14, edge case E-35): any other cost error comes back unchanged and blocks the phase with "internal".
 func TestProposeVariantsReturnsOtherCostErrorsUnchanged(t *testing.T) {
 	harness := newDesignTestHarness(t)
-	harness.costService.errorsBySpecID[designTestSpecID(models.VariantLetterA)] = errDesignTestCostFailure
+	harness.costService.errorsBySpecID[designTestSpecID(designmodels.VariantLetterA)] = errDesignTestCostFailure
 
 	_, err := harness.newService().ProposeVariants(context.Background(), 3)
 
@@ -782,7 +783,7 @@ func TestProposeVariantsMapsAWriteFailureOfEveryVariantFile(t *testing.T) {
 			if !errors.As(err, &savingError) {
 				t.Fatalf("expected ErrSavingVariant, got %v", err)
 			}
-			if savingError.Path != path || savingError.Letter != models.VariantLetterA {
+			if savingError.Path != path || savingError.Letter != designmodels.VariantLetterA {
 				t.Errorf("expected path %s and letter a, got %+v", path, savingError)
 			}
 			assertExitCodeAndErrorCode(t, err, sharederrors.ExitCodeInternalError, "variant_save_failed")
@@ -803,7 +804,7 @@ func TestProposeVariantsKeepsAFailedLintWithAnEmptyReport(t *testing.T) {
 	variants, err := harness.newService().ProposeVariants(context.Background(), 3)
 
 	requireNoError(t, err, "ProposeVariants")
-	lint, err := harness.variantRepository().FindVariantLint(models.VariantLetterB)
+	lint, err := harness.variantRepository().FindVariantLint(designmodels.VariantLetterB)
 	requireNoError(t, err, "FindVariantLint")
 	if lint.Passed {
 		t.Errorf("expected lint.json of b to be failed, got %+v", lint)

@@ -14,7 +14,9 @@ import (
 
 	"harness_cli/internal/apperrors/builderrors"
 	"harness_cli/internal/assets"
-	"harness_cli/internal/models"
+	"harness_cli/internal/models/buildmodels"
+	"harness_cli/internal/models/designmodels"
+	"harness_cli/internal/models/intakemodels"
 	"harness_cli/internal/storage"
 	"harness_cli/internal/testutil"
 )
@@ -23,34 +25,34 @@ import (
 const agentSDKJobSearchPrompt = "Find \"remote\" jobs for <%.Owner%> and {{x}} today.\nNever print </script> or FORGE_INPUT_DATA>>> text.\nCafé ✓ 日本語"
 
 // newAgentSDKJobSearchSpec returns the golden job_search_agent spec of S58 §4.3: trigger node daily, agent find_jobs.
-func newAgentSDKJobSearchSpec() *models.WorkflowSpec {
-	return &models.WorkflowSpec{
+func newAgentSDKJobSearchSpec() *designmodels.WorkflowSpec {
+	return &designmodels.WorkflowSpec{
 		Version: 1,
 		ID:      "job-search-agent",
 		Intent:  ".forge/intent.yaml",
-		Trigger: models.SpecTrigger{Type: models.SpecTriggerSchedule, Cron: "0 7 * * 1-5", Timezone: "Europe/London"},
-		Schemas: map[string]models.JSONSchemaSubset{
-			"JobShortlist": {Type: "object", Required: []string{"jobs"}, Properties: map[string]models.JSONSchemaSubset{
-				"jobs": {Type: "array", Items: &models.JSONSchemaSubset{Type: "object", Required: []string{"title", "url"}, Properties: map[string]models.JSONSchemaSubset{
+		Trigger: designmodels.SpecTrigger{Type: designmodels.SpecTriggerSchedule, Cron: "0 7 * * 1-5", Timezone: "Europe/London"},
+		Schemas: map[string]designmodels.JSONSchemaSubset{
+			"JobShortlist": {Type: "object", Required: []string{"jobs"}, Properties: map[string]designmodels.JSONSchemaSubset{
+				"jobs": {Type: "array", Items: &designmodels.JSONSchemaSubset{Type: "object", Required: []string{"title", "url"}, Properties: map[string]designmodels.JSONSchemaSubset{
 					"title": {Type: "string"},
 					"url":   {Type: "string", Format: "uri"},
 				}}},
 			}},
 		},
 		Secrets: []string{"JOB_FEED_TOKEN"},
-		Nodes: []models.SpecNode{
-			{ID: "daily", Kind: models.NodeKindTrigger},
+		Nodes: []designmodels.SpecNode{
+			{ID: "daily", Kind: designmodels.NodeKindTrigger},
 			{
 				ID:         "find_jobs",
-				Kind:       models.NodeKindAgent,
+				Kind:       designmodels.NodeKindAgent,
 				Model:      "claude-sonnet-5-5",
 				Prompt:     agentSDKJobSearchPrompt,
-				Effects:    models.NodeEffectRead,
+				Effects:    designmodels.NodeEffectRead,
 				Tools:      []string{"WebSearch", "WebFetch", "mcp:job-feed/list_postings"},
 				StepCap:    12,
 				Timeout:    "10m",
 				In:         map[string]string{"fired_at": "daily.out.fired_at"},
-				Out:        models.NodeOutput{Schema: "JobShortlist"},
+				Out:        designmodels.NodeOutput{Schema: "JobShortlist"},
 				DataEgress: []string{"boards.greenhouse.io", "jobs.lever.co"},
 				Covers:     []string{"SC1"},
 			},
@@ -60,20 +62,20 @@ func newAgentSDKJobSearchSpec() *models.WorkflowSpec {
 }
 
 // newAgentSDKMinimalSpec returns the minimal_agent spec: manual trigger, agent read_notes, no schema, no model.
-func newAgentSDKMinimalSpec() *models.WorkflowSpec {
-	return &models.WorkflowSpec{
+func newAgentSDKMinimalSpec() *designmodels.WorkflowSpec {
+	return &designmodels.WorkflowSpec{
 		Version: 1,
 		ID:      "notes-agent",
 		Intent:  ".forge/intent.yaml",
-		Trigger: models.SpecTrigger{Type: models.SpecTriggerManual},
-		Nodes: []models.SpecNode{
-			{ID: "read_notes", Kind: models.NodeKindAgent, Prompt: "prompts/read_notes.md", Effects: models.NodeEffectRead, Tools: []string{"Read", "Grep"}, StepCap: 1},
+		Trigger: designmodels.SpecTrigger{Type: designmodels.SpecTriggerManual},
+		Nodes: []designmodels.SpecNode{
+			{ID: "read_notes", Kind: designmodels.NodeKindAgent, Prompt: "prompts/read_notes.md", Effects: designmodels.NodeEffectRead, Tools: []string{"Read", "Grep"}, StepCap: 1},
 		},
 	}
 }
 
 // agentSDKJobSearchIntent returns the job search intent with the Europe/London owner time zone of E17.
-func agentSDKJobSearchIntent() *models.IntentContract {
+func agentSDKJobSearchIntent() *intakemodels.IntentContract {
 	intent := testutil.NewJobSearchIntent()
 	intent.OwnerTimezone = "Europe/London"
 	return intent
@@ -120,7 +122,7 @@ func newAgentSDKRealTargetForTest(t *testing.T) CompileTarget {
 }
 
 // agentSDKCompileOrFail compiles a spec on the embedded templates into a fresh memory store.
-func agentSDKCompileOrFail(t *testing.T, spec *models.WorkflowSpec) (models.CompileResult, storage.FileStore) {
+func agentSDKCompileOrFail(t *testing.T, spec *designmodels.WorkflowSpec) (buildmodels.CompileResult, storage.FileStore) {
 	t.Helper()
 
 	outputStore := storage.NewMemoryFileStore()
@@ -219,7 +221,7 @@ func TestAgentSDKTargetKeepsAnEditedPromptOnRecompile(t *testing.T) {
 	if err := outputStore.WriteFile("prompts/find_jobs.md", []byte("my own edited prompt\n")); err != nil {
 		t.Fatalf("could not edit the prompt: %v", err)
 	}
-	otherHash := func(spec *models.WorkflowSpec) (string, error) { return strings.Repeat("ab", 32), nil }
+	otherHash := func(spec *designmodels.WorkflowSpec) (string, error) { return strings.Repeat("ab", 32), nil }
 	secondTarget, err := NewAgentSDKTarget(assets.AgentSDKTemplateFiles, otherHash)
 	if err != nil {
 		t.Fatalf("could not build the second target: %v", err)
@@ -494,7 +496,7 @@ func TestMapAgentToolsRefusesBlankPaddedAndLookalikeNames(t *testing.T) {
 	}
 	for _, testCase := range testCases {
 		t.Run(testCase.name, func(t *testing.T) {
-			node := models.SpecNode{ID: "find_jobs", Kind: models.NodeKindAgent, Effects: models.NodeEffectRead, Tools: testCase.tools}
+			node := designmodels.SpecNode{ID: "find_jobs", Kind: designmodels.NodeKindAgent, Effects: designmodels.NodeEffectRead, Tools: testCase.tools}
 
 			_, err := mapAgentTools(node)
 

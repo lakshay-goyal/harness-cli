@@ -8,7 +8,8 @@ import (
 	"testing"
 	"unicode/utf8"
 
-	"harness_cli/internal/models"
+	"harness_cli/internal/models/sharedmodels"
+	"harness_cli/internal/models/verifymodels"
 	"harness_cli/internal/storage"
 	"harness_cli/internal/testutil"
 )
@@ -22,13 +23,13 @@ const (
 )
 
 // evalRepositoryCase returns a golden case of draft with a small input.
-func evalRepositoryCase(caseID string) models.EvalCase {
-	return models.EvalCase{
-		SchemaVersion: models.CurrentEvalCaseSchemaVersion,
+func evalRepositoryCase(caseID string) verifymodels.EvalCase {
+	return verifymodels.EvalCase{
+		SchemaVersion: verifymodels.CurrentEvalCaseSchemaVersion,
 		ID:            caseID,
 		NodeID:        "draft",
-		Category:      models.EvalCategoryGolden,
-		Source:        models.EvalSourceIntent,
+		Category:      verifymodels.EvalCategoryGolden,
+		Source:        verifymodels.EvalSourceIntent,
 		Input:         json.RawMessage(`{"row":{"row_id":"r7","text":"Launch day"}}`),
 		Expectation:   "A short post.",
 		AllowedLinks:  []string{"https://example.com/launch"},
@@ -47,7 +48,7 @@ func evalRepositoryStoreWithText(t *testing.T, path string, text string) *storag
 }
 
 // evalRepositoryLine returns one case as one compact JSON line with a newline.
-func evalRepositoryLine(t *testing.T, evalCase models.EvalCase) string {
+func evalRepositoryLine(t *testing.T, evalCase verifymodels.EvalCase) string {
 	t.Helper()
 
 	data, err := json.Marshal(evalCase)
@@ -71,7 +72,7 @@ func evalRepositoryRequireDecodeError(t *testing.T, err error, path string, line
 }
 
 // evalRepositoryCaseIDs lists the case ids in order.
-func evalRepositoryCaseIDs(cases []models.EvalCase) string {
+func evalRepositoryCaseIDs(cases []verifymodels.EvalCase) string {
 	identifiers := []string{}
 	for _, evalCase := range cases {
 		identifiers = append(identifiers, evalCase.ID)
@@ -145,8 +146,8 @@ func TestSaveEvalCasesAndResultsRoundTrip(t *testing.T) {
 	heldOutCase.HeldOut = true
 
 	emptyHeldOut, emptyErr := repository.FindHeldOutCases("draft")
-	saveErr := repository.SaveEvalCases(evalRepositoryVisiblePath, []models.EvalCase{unicodeCase, evalRepositoryCase("golden-02")})
-	heldOutErr := repository.SaveHeldOutCases("draft", []models.EvalCase{heldOutCase})
+	saveErr := repository.SaveEvalCases(evalRepositoryVisiblePath, []verifymodels.EvalCase{unicodeCase, evalRepositoryCase("golden-02")})
+	heldOutErr := repository.SaveHeldOutCases("draft", []verifymodels.EvalCase{heldOutCase})
 	foundCases, findErr := repository.FindEvalCases(evalRepositoryVisiblePath)
 	foundHeldOut, findHeldOutErr := repository.FindHeldOutCases("draft")
 	exists, existsErr := repository.EvalCasesExist(evalRepositoryVisiblePath)
@@ -181,15 +182,15 @@ func TestSaveEvalCasesAndResultsRoundTrip(t *testing.T) {
 	}
 
 	_, missingErr := repository.FindEvalResults("draft")
-	results := &models.EvalResults{
-		SchemaVersion: models.CurrentEvalResultsSchemaVersion,
+	results := &verifymodels.EvalResults{
+		SchemaVersion: verifymodels.CurrentEvalResultsSchemaVersion,
 		NodeID:        "draft",
 		SpecHash:      strings.Repeat("a", 64),
 		K:             5,
-		Status:        models.CheckStatusPass,
+		Status:        sharedmodels.CheckStatusPass,
 		Metrics:       map[string]string{"schema_valid": "1.00", "cases": "2"},
-		Criteria:      []models.EvalCriterion{{ID: "SC3", Text: "Drafts match the brand voice", Scale: models.CriterionScaleThreeLevel, Definition: "pass: on voice"}},
-		Cases:         []models.EvalCaseResult{{CaseID: "golden-01", Category: models.EvalCategoryGolden, Samples: []models.EvalSample{{Index: 1, Status: models.CheckStatusPass}}}},
+		Criteria:      []verifymodels.EvalCriterion{{ID: "SC3", Text: "Drafts match the brand voice", Scale: verifymodels.CriterionScaleThreeLevel, Definition: "pass: on voice"}},
+		Cases:         []verifymodels.EvalCaseResult{{CaseID: "golden-01", Category: verifymodels.EvalCategoryGolden, Samples: []verifymodels.EvalSample{{Index: 1, Status: sharedmodels.CheckStatusPass}}}},
 		CreatedAt:     testutil.FixedTime,
 	}
 	saveResultsErr := repository.SaveEvalResults(results)
@@ -212,7 +213,7 @@ func TestSaveEvalCasesAndResultsRoundTrip(t *testing.T) {
 	t.Run("write failure", func(t *testing.T) {
 		failingRepository := NewEvalRepository(writeFailingFileStore{storage.NewMemoryFileStore()}, writeFailingFileStore{storage.NewMemoryFileStore()})
 
-		casesErr := failingRepository.SaveEvalCases(evalRepositoryVisiblePath, []models.EvalCase{evalRepositoryCase("golden-01")})
+		casesErr := failingRepository.SaveEvalCases(evalRepositoryVisiblePath, []verifymodels.EvalCase{evalRepositoryCase("golden-01")})
 		resultsErr := failingRepository.SaveEvalResults(results)
 
 		if !errors.Is(casesErr, testutil.ErrDiskFull) || !errors.Is(resultsErr, testutil.ErrDiskFull) {
@@ -279,11 +280,11 @@ func TestEvalCasesWithAVeryLongLineRoundTrip(t *testing.T) {
 		t.Fatalf("could not encode the oversized input: %v", err)
 	}
 	oversizedCase := evalRepositoryCase("oversized-01")
-	oversizedCase.Category = models.EvalCategoryOversized
-	oversizedCase.Source = models.EvalSourceAdversarial
+	oversizedCase.Category = verifymodels.EvalCategoryOversized
+	oversizedCase.Source = verifymodels.EvalSourceAdversarial
 	oversizedCase.Input = oversizedInput
 
-	saveErr := repository.SaveEvalCases(evalRepositoryVisiblePath, []models.EvalCase{evalRepositoryCase("golden-01"), oversizedCase, evalRepositoryCase("golden-02")})
+	saveErr := repository.SaveEvalCases(evalRepositoryVisiblePath, []verifymodels.EvalCase{evalRepositoryCase("golden-01"), oversizedCase, evalRepositoryCase("golden-02")})
 	foundCases, findErr := repository.FindEvalCases(evalRepositoryVisiblePath)
 
 	if saveErr != nil || findErr != nil {
@@ -365,17 +366,17 @@ func TestFindEvalCasesReadsCRLFBlankLinesAndRejectsAByteOrderMark(t *testing.T) 
 }
 
 // evalLabelRepositoryLabelledCase is a user-labelled case of draft (spec S79 §4.2), visible or held out.
-func evalLabelRepositoryLabelledCase(caseID string, heldOut bool) models.EvalCase {
-	return models.EvalCase{
-		SchemaVersion: models.CurrentEvalCaseSchemaVersion,
+func evalLabelRepositoryLabelledCase(caseID string, heldOut bool) verifymodels.EvalCase {
+	return verifymodels.EvalCase{
+		SchemaVersion: verifymodels.CurrentEvalCaseSchemaVersion,
 		ID:            caseID,
 		NodeID:        "draft",
-		Category:      models.EvalCategoryGolden,
-		Source:        models.EvalSourceUserExample,
+		Category:      verifymodels.EvalCategoryGolden,
+		Source:        verifymodels.EvalSourceUserExample,
 		Input:         json.RawMessage(`{"row":{"link":"https://example.com/r9","row_id":"r9"}}`),
 		Expectation:   "User rejected this output: off-voice",
 		HeldOut:       heldOut,
-		Label: &models.EvalCaseLabel{
+		Label: &verifymodels.EvalCaseLabel{
 			SimulationRunID: "run-20261130T000000-a1b2c3",
 			Session:         1,
 			SampleID:        "S05",
@@ -399,8 +400,8 @@ func TestEvalRepositoryRoundTripsTheLabelBlock(t *testing.T) {
 	visibleLabelled := evalLabelRepositoryLabelledCase("acceptance-e6cd6b650580", false)
 	heldOutLabelled := evalLabelRepositoryLabelledCase("acceptance-b0f55b893792", true)
 
-	saveVisibleErr := repository.SaveEvalCases(evalRepositoryVisiblePath, []models.EvalCase{plainCase, visibleLabelled})
-	saveHeldOutErr := repository.SaveHeldOutCases("draft", []models.EvalCase{heldOutLabelled})
+	saveVisibleErr := repository.SaveEvalCases(evalRepositoryVisiblePath, []verifymodels.EvalCase{plainCase, visibleLabelled})
+	saveHeldOutErr := repository.SaveHeldOutCases("draft", []verifymodels.EvalCase{heldOutLabelled})
 	visibleCases, findVisibleErr := repository.FindEvalCases(evalRepositoryVisiblePath)
 	heldOutCases, findHeldOutErr := repository.FindHeldOutCases("draft")
 
@@ -438,7 +439,7 @@ func TestEvalRepositoryRoundTripsTheLabelBlock(t *testing.T) {
 }
 
 // evalLabelRepositoryLabelJSON encodes a case's label block, so two labels compare by their saved form.
-func evalLabelRepositoryLabelJSON(t *testing.T, evalCase models.EvalCase) string {
+func evalLabelRepositoryLabelJSON(t *testing.T, evalCase verifymodels.EvalCase) string {
 	t.Helper()
 
 	data, err := json.Marshal(evalCase.Label)

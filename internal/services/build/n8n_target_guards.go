@@ -7,7 +7,8 @@ import (
 	"unicode"
 
 	"harness_cli/internal/apperrors/builderrors"
-	"harness_cli/internal/models"
+	"harness_cli/internal/models/buildmodels"
+	"harness_cli/internal/models/designmodels"
 )
 
 // n8nRequiredNodeKeys are the catalog entries every n8n compile needs, in the order they are checked.
@@ -30,22 +31,22 @@ const (
 )
 
 // DecodeN8nCatalog decodes the catalog JSON and checks every rule of spec requirement R01.
-func DecodeN8nCatalog(nodeTypesJSON []byte) (models.N8nNodeTypeCatalog, error) {
-	var catalog models.N8nNodeTypeCatalog
+func DecodeN8nCatalog(nodeTypesJSON []byte) (buildmodels.N8nNodeTypeCatalog, error) {
+	var catalog buildmodels.N8nNodeTypeCatalog
 	if err := json.Unmarshal(nodeTypesJSON, &catalog); err != nil {
-		return models.N8nNodeTypeCatalog{}, builderrors.NewErrN8nNodeTypesInvalid("it is not valid JSON: " + err.Error())
+		return buildmodels.N8nNodeTypeCatalog{}, builderrors.NewErrN8nNodeTypesInvalid("it is not valid JSON: " + err.Error())
 	}
-	if catalog.SchemaVersion != models.CurrentN8nNodeTypeCatalogVersion {
-		return models.N8nNodeTypeCatalog{}, builderrors.NewErrN8nNodeTypesInvalid("schema_version must be 1")
+	if catalog.SchemaVersion != buildmodels.CurrentN8nNodeTypeCatalogVersion {
+		return buildmodels.N8nNodeTypeCatalog{}, builderrors.NewErrN8nNodeTypesInvalid("schema_version must be 1")
 	}
 	if reason := findN8nCatalogProblem(catalog); reason != "" {
-		return models.N8nNodeTypeCatalog{}, builderrors.NewErrN8nNodeTypesInvalid(reason)
+		return buildmodels.N8nNodeTypeCatalog{}, builderrors.NewErrN8nNodeTypesInvalid(reason)
 	}
 	return catalog, nil
 }
 
 // findN8nCatalogProblem returns the first problem of a decoded catalog, or "" when it is fine.
-func findN8nCatalogProblem(catalog models.N8nNodeTypeCatalog) string {
+func findN8nCatalogProblem(catalog buildmodels.N8nNodeTypeCatalog) string {
 	for _, key := range n8nRequiredNodeKeys {
 		entry, exists := catalog.Nodes[key]
 		if !exists {
@@ -71,7 +72,7 @@ func findN8nCatalogProblem(catalog models.N8nNodeTypeCatalog) string {
 }
 
 // SortedN8nConnectorKeys returns the connector names in byte order, so the first problem is always the same.
-func SortedN8nConnectorKeys(connectors map[string]models.N8nConnectorNodeType) []string {
+func SortedN8nConnectorKeys(connectors map[string]buildmodels.N8nConnectorNodeType) []string {
 	keys := []string{}
 	for key := range connectors {
 		keys = append(keys, key)
@@ -92,7 +93,7 @@ func findN8nEntryProblem(label string, typeName string, typeVersion float64) str
 }
 
 // findN8nUnsupported lists every construct that cannot become an n8n workflow: trigger, nodes, then edges.
-func findN8nUnsupported(spec *models.WorkflowSpec) []string {
+func findN8nUnsupported(spec *designmodels.WorkflowSpec) []string {
 	problems := findN8nTriggerProblems(spec.Trigger)
 	for _, node := range spec.Nodes {
 		problems = append(problems, findN8nNodeProblems(node)...)
@@ -101,12 +102,12 @@ func findN8nUnsupported(spec *models.WorkflowSpec) []string {
 }
 
 // findN8nTriggerProblems lists the problems of the top-level trigger.
-func findN8nTriggerProblems(trigger models.SpecTrigger) []string {
+func findN8nTriggerProblems(trigger designmodels.SpecTrigger) []string {
 	problems := []string{}
-	if trigger.Type == models.SpecTriggerPoll {
+	if trigger.Type == designmodels.SpecTriggerPoll {
 		problems = append(problems, n8nProblemPollTrigger)
 	}
-	if trigger.Type == models.SpecTriggerSchedule && strings.TrimSpace(trigger.Every) != "" {
+	if trigger.Type == designmodels.SpecTriggerSchedule && strings.TrimSpace(trigger.Every) != "" {
 		problems = append(problems, n8nProblemEveryTrigger)
 	}
 	if startsWithN8nExpression(trigger.Cron) {
@@ -116,19 +117,19 @@ func findN8nTriggerProblems(trigger models.SpecTrigger) []string {
 }
 
 // findN8nNodeProblems lists the problems of one spec node.
-func findN8nNodeProblems(node models.SpecNode) []string {
+func findN8nNodeProblems(node designmodels.SpecNode) []string {
 	switch node.Kind {
-	case models.NodeKindAgent:
+	case designmodels.NodeKindAgent:
 		return []string{`node "` + node.ID + `" (agent): agent nodes compile with --target agent-sdk`}
-	case models.NodeKindBranch:
+	case designmodels.NodeKindBranch:
 		return []string{`node "` + node.ID + `" (branch): branch conditions have no n8n form yet; use --target typescript`}
-	case models.NodeKindMap:
+	case designmodels.NodeKindMap:
 		return []string{`node "` + node.ID + `" (map): map nodes have no n8n form yet; use --target typescript`}
-	case models.NodeKindAction:
+	case designmodels.NodeKindAction:
 		if _, _, isValid := splitN8nConnectorUses(node.Uses); !isValid {
 			return []string{`node "` + node.ID + `" (action): uses must look like mcp:<connector>/<operation>`}
 		}
-	case models.NodeKindLLM:
+	case designmodels.NodeKindLLM:
 		if startsWithN8nExpression(node.Model) {
 			return []string{`node "` + node.ID + `" (llm): model must not start with "="; n8n would run it as an expression`}
 		}
@@ -162,7 +163,7 @@ func isN8nWord(text string) bool {
 }
 
 // findN8nCycleProblems returns one problem naming every node that sits on a cycle, in spec order.
-func findN8nCycleProblems(spec *models.WorkflowSpec) []string {
+func findN8nCycleProblems(spec *designmodels.WorkflowSpec) []string {
 	targetsByNode := map[string][]string{}
 	for _, edge := range spec.Edges {
 		targetsByNode[edge[0]] = append(targetsByNode[edge[0]], edge[1])

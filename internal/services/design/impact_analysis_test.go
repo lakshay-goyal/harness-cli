@@ -4,11 +4,11 @@ import (
 	"reflect"
 	"testing"
 
-	"harness_cli/internal/models"
+	"harness_cli/internal/models/designmodels"
 )
 
 // impactAnalysisChangedIDs returns the ids of the changed nodes of an impact, in their order.
-func impactAnalysisChangedIDs(impact models.ImpactAnalysis) []string {
+func impactAnalysisChangedIDs(impact designmodels.ImpactAnalysis) []string {
 	nodeIDs := []string{}
 	for _, changedNode := range impact.ChangedNodes {
 		nodeIDs = append(nodeIDs, changedNode.NodeID)
@@ -53,7 +53,7 @@ func impactAnalysisAssertEdges(t *testing.T, label string, got [][2]string, want
 }
 
 // impactAnalysisRun diffs two specs and runs Impact on the new one.
-func impactAnalysisRun(oldSpec *models.WorkflowSpec, newSpec *models.WorkflowSpec, changedClaims []string) models.ImpactAnalysis {
+func impactAnalysisRun(oldSpec *designmodels.WorkflowSpec, newSpec *designmodels.WorkflowSpec, changedClaims []string) designmodels.ImpactAnalysis {
 	service := NewSpecDiffService()
 	diff := service.Diff(oldSpec, newSpec)
 	diff.ChangedClaims = changedClaims
@@ -61,12 +61,12 @@ func impactAnalysisRun(oldSpec *models.WorkflowSpec, newSpec *models.WorkflowSpe
 }
 
 // impactAnalysisChainSpec is a → b → c with no input bindings; b is an llm node.
-func impactAnalysisChainSpec(middleNodeID string) *models.WorkflowSpec {
+func impactAnalysisChainSpec(middleNodeID string) *designmodels.WorkflowSpec {
 	return specDiffSmallSpec(
-		[]models.SpecNode{
-			{ID: "a", Kind: models.NodeKindAction},
-			{ID: middleNodeID, Kind: models.NodeKindLLM, Prompt: "p.md@1"},
-			{ID: "c", Kind: models.NodeKindAction},
+		[]designmodels.SpecNode{
+			{ID: "a", Kind: designmodels.NodeKindAction},
+			{ID: middleNodeID, Kind: designmodels.NodeKindLLM, Prompt: "p.md@1"},
+			{ID: "c", Kind: designmodels.NodeKindAction},
 		},
 		[][2]string{{"a", middleNodeID}, {middleNodeID, "c"}},
 	)
@@ -81,7 +81,7 @@ func TestImpactOfThePRDChangeMarksChangedAndDownstreamNodes(t *testing.T) {
 
 	impact := service.Impact(diff, newSpec)
 
-	expectedChanged := []models.ChangedNode{
+	expectedChanged := []designmodels.ChangedNode{
 		{NodeID: "draft", Reasons: []string{"prompt"}},
 		{NodeID: "publish_linkedin", Reasons: []string{"added"}},
 	}
@@ -99,7 +99,7 @@ func TestImpactOfThePRDChangeMarksChangedAndDownstreamNodes(t *testing.T) {
 	if impact.RemovedNodes == nil || len(impact.RemovedNodes) != 0 {
 		t.Errorf("expected an empty, non-nil removed list, got %#v", impact.RemovedNodes)
 	}
-	expectedSpecNodes := []models.NodeSummary{
+	expectedSpecNodes := []designmodels.NodeSummary{
 		{ID: "next_post", Kind: "action", Effects: "read"},
 		{ID: "draft", Kind: "llm", Effects: "none"},
 		{ID: "guard", Kind: "check", Effects: "none"},
@@ -127,8 +127,8 @@ func TestImpactMarksNodesForRemovedNodesEdgesSchemasAndClaims(t *testing.T) {
 	specDiffAddSchemaProperty(schemaChangedNew, "PostRow", "author")
 	testCases := []struct {
 		name            string
-		oldSpec         *models.WorkflowSpec
-		newSpec         *models.WorkflowSpec
+		oldSpec         *designmodels.WorkflowSpec
+		newSpec         *designmodels.WorkflowSpec
 		changedClaims   []string
 		expectedChanged []string
 		expectedReasons map[string][]string
@@ -185,7 +185,7 @@ func TestImpactMarksNodesForRemovedNodesEdgesSchemasAndClaims(t *testing.T) {
 
 		impact := service.Impact(diff, newSpec)
 
-		expectedChanged := []models.ChangedNode{
+		expectedChanged := []designmodels.ChangedNode{
 			{NodeID: "b2", Reasons: []string{"added"}},
 			{NodeID: "c", Reasons: []string{"input from removed node b"}},
 		}
@@ -197,14 +197,14 @@ func TestImpactMarksNodesForRemovedNodesEdgesSchemasAndClaims(t *testing.T) {
 
 // impactAnalysisBindingSpec is a (llm) with b bound to a.out.text without an edge, b → c by edge,
 // d bound to c.out, and z unrelated.
-func impactAnalysisBindingSpec(promptOfA string) *models.WorkflowSpec {
+func impactAnalysisBindingSpec(promptOfA string) *designmodels.WorkflowSpec {
 	return specDiffSmallSpec(
-		[]models.SpecNode{
-			{ID: "a", Kind: models.NodeKindLLM, Prompt: promptOfA},
-			{ID: "b", Kind: models.NodeKindLLM, In: map[string]string{"text": "a.out.text"}},
-			{ID: "c", Kind: models.NodeKindAction},
-			{ID: "d", Kind: models.NodeKindTransform, In: map[string]string{"value": "c.out"}},
-			{ID: "z", Kind: models.NodeKindAction},
+		[]designmodels.SpecNode{
+			{ID: "a", Kind: designmodels.NodeKindLLM, Prompt: promptOfA},
+			{ID: "b", Kind: designmodels.NodeKindLLM, In: map[string]string{"text": "a.out.text"}},
+			{ID: "c", Kind: designmodels.NodeKindAction},
+			{ID: "d", Kind: designmodels.NodeKindTransform, In: map[string]string{"value": "c.out"}},
+			{ID: "z", Kind: designmodels.NodeKindAction},
 		},
 		[][2]string{{"b", "c"}},
 	)
@@ -223,12 +223,12 @@ func TestImpactFollowsEdgesAndInputBindings(t *testing.T) {
 }
 
 // impactAnalysisCycleSpec is a → b → c → b and c → a, where c is a map node.
-func impactAnalysisCycleSpec(promptOfA string) *models.WorkflowSpec {
+func impactAnalysisCycleSpec(promptOfA string) *designmodels.WorkflowSpec {
 	return specDiffSmallSpec(
-		[]models.SpecNode{
-			{ID: "a", Kind: models.NodeKindLLM, Prompt: promptOfA},
-			{ID: "b", Kind: models.NodeKindAction},
-			{ID: "c", Kind: models.NodeKindMap},
+		[]designmodels.SpecNode{
+			{ID: "a", Kind: designmodels.NodeKindLLM, Prompt: promptOfA},
+			{ID: "b", Kind: designmodels.NodeKindAction},
+			{ID: "c", Kind: designmodels.NodeKindMap},
 		},
 		[][2]string{{"a", "b"}, {"b", "c"}, {"c", "b"}, {"c", "a"}},
 	)
@@ -247,13 +247,13 @@ func TestImpactStopsOnCycles(t *testing.T) {
 }
 
 // impactAnalysisUnsortedSpec has nodes z, m, a, k (not alphabetical) and a duplicate edge z → m.
-func impactAnalysisUnsortedSpec(promptVersion string) *models.WorkflowSpec {
+func impactAnalysisUnsortedSpec(promptVersion string) *designmodels.WorkflowSpec {
 	return specDiffSmallSpec(
-		[]models.SpecNode{
-			{ID: "z", Kind: models.NodeKindLLM, Prompt: "z.md@" + promptVersion},
-			{ID: "m", Kind: models.NodeKindAction},
-			{ID: "a", Kind: models.NodeKindLLM, Prompt: "a.md@" + promptVersion},
-			{ID: "k", Kind: models.NodeKindAction},
+		[]designmodels.SpecNode{
+			{ID: "z", Kind: designmodels.NodeKindLLM, Prompt: "z.md@" + promptVersion},
+			{ID: "m", Kind: designmodels.NodeKindAction},
+			{ID: "a", Kind: designmodels.NodeKindLLM, Prompt: "a.md@" + promptVersion},
+			{ID: "k", Kind: designmodels.NodeKindAction},
 		},
 		[][2]string{{"m", "a"}, {"z", "m"}, {"a", "k"}, {"z", "m"}},
 	)
@@ -272,7 +272,7 @@ func TestImpactListsAreInSpecOrder(t *testing.T) {
 	expectedEdges := [][2]string{{"m", "a"}, {"z", "m"}, {"a", "k"}}
 	impactAnalysisAssertEdges(t, "impacted edges", impact.ImpactedEdges, expectedEdges)
 	impactAnalysisAssertEdges(t, "spec edges", impact.SpecEdges, expectedEdges)
-	expectedSpecNodes := []models.NodeSummary{
+	expectedSpecNodes := []designmodels.NodeSummary{
 		{ID: "z", Kind: "llm", Effects: "none"},
 		{ID: "m", Kind: "action", Effects: "none"},
 		{ID: "a", Kind: "llm", Effects: "none"},
@@ -287,13 +287,13 @@ func TestImpactListsAreInSpecOrder(t *testing.T) {
 func TestImpactIgnoresRemovedNodesBlankSchemasAndMalformedClaims(t *testing.T) {
 	t.Run("removed nodes are never changed or impacted (EC22)", func(t *testing.T) {
 		oldSpec := impactAnalysisChainSpec("b")
-		newSpec := specDiffSmallSpec([]models.SpecNode{{ID: "a", Kind: models.NodeKindAction}}, nil)
+		newSpec := specDiffSmallSpec([]designmodels.SpecNode{{ID: "a", Kind: designmodels.NodeKindAction}}, nil)
 
 		impact := impactAnalysisRun(oldSpec, newSpec, nil)
 
 		impactAnalysisAssertList(t, "changed", impactAnalysisChangedIDs(impact), nil)
 		impactAnalysisAssertList(t, "impacted", impact.ImpactedNodes, nil)
-		expectedRemoved := []models.NodeSummary{{ID: "b", Kind: "llm", Effects: "none"}, {ID: "c", Kind: "action", Effects: "none"}}
+		expectedRemoved := []designmodels.NodeSummary{{ID: "b", Kind: "llm", Effects: "none"}, {ID: "c", Kind: "action", Effects: "none"}}
 		if !reflect.DeepEqual(impact.RemovedNodes, expectedRemoved) {
 			t.Errorf("expected removed nodes %+v, got %+v", expectedRemoved, impact.RemovedNodes)
 		}
@@ -347,14 +347,14 @@ func TestImpactIgnoresRemovedNodesBlankSchemasAndMalformedClaims(t *testing.T) {
 
 // impactAnalysisLoopSpec has a self-loop on a, an edge to one unknown node and from another, a
 // self-binding on b, and bindings that name no node.
-func impactAnalysisLoopSpec(promptOfA string, promptOfB string) *models.WorkflowSpec {
+func impactAnalysisLoopSpec(promptOfA string, promptOfB string) *designmodels.WorkflowSpec {
 	return specDiffSmallSpec(
-		[]models.SpecNode{
-			{ID: "a", Kind: models.NodeKindLLM, Prompt: promptOfA},
-			{ID: "b", Kind: models.NodeKindLLM, Prompt: promptOfB, In: map[string]string{
+		[]designmodels.SpecNode{
+			{ID: "a", Kind: designmodels.NodeKindLLM, Prompt: promptOfA},
+			{ID: "b", Kind: designmodels.NodeKindLLM, Prompt: promptOfB, In: map[string]string{
 				"payload": "trigger.payload", "note": "literal text", "self": "b.out.text",
 			}},
-			{ID: "c", Kind: models.NodeKindAction, In: map[string]string{"value": "phantom.out"}},
+			{ID: "c", Kind: designmodels.NodeKindAction, In: map[string]string{"value": "phantom.out"}},
 		},
 		[][2]string{{"a", "a"}, {"a", "ghost"}, {"phantom", "c"}},
 	)

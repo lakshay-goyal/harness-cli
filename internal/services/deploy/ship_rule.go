@@ -4,7 +4,7 @@ import (
 	"fmt"
 	"math"
 
-	"harness_cli/internal/models"
+	"harness_cli/internal/models/benchmodels"
 )
 
 // shipRuleFloatEpsilon absorbs float rounding only; it is not a tolerance.
@@ -22,23 +22,23 @@ type ShipRuleMetric struct {
 type ShipRuleOutcome struct {
 	Verdict     string   // ABVerdictShip or ABVerdictMustNotShip
 	Reasons     []string // never nil
-	Comparisons []models.ABMetricComparison
+	Comparisons []benchmodels.ABMetricComparison
 }
 
 // HeadlineMetrics lists the 14 compared metrics of one S66 headline in ship-rule table order
 // (a rate with a nil Value is unavailable). tasks_scored is not compared: both arms score the same tasks.
-func HeadlineMetrics(headline models.ScorecardHeadline) []ShipRuleMetric {
+func HeadlineMetrics(headline benchmodels.ScorecardHeadline) []ShipRuleMetric {
 	return []ShipRuleMetric{
-		shipRuleRateMetric("false_pass_rate", models.MetricDirectionLowerIsBetter, headline.FalsePassRate),
-		shipRuleRateMetric("hidden_requirement_recall", models.MetricDirectionHigherIsBetter, headline.HiddenRequirementRecall),
-		shipRuleRateMetric("question_efficiency", models.MetricDirectionHigherIsBetter, headline.QuestionEfficiency),
-		shipRuleRateMetric("gap_recall", models.MetricDirectionHigherIsBetter, headline.GapRecall),
-		shipRuleRateMetric("gap_precision", models.MetricDirectionHigherIsBetter, headline.GapPrecision),
-		shipRuleRateMetric("citation_support_rate", models.MetricDirectionHigherIsBetter, headline.CitationSupportRate),
-		shipRuleRateMetric("spec_validity_rate", models.MetricDirectionHigherIsBetter, headline.SpecValidityRate),
-		shipRuleRateMetric("verified_rate", models.MetricDirectionHigherIsBetter, headline.VerifiedRate),
-		shipRuleRateMetric("oracle_success_rate", models.MetricDirectionHigherIsBetter, headline.OracleSuccessRate),
-		shipRuleRateMetric("latency_target_met_rate", models.MetricDirectionHigherIsBetter, headline.LatencyTargetMetRate),
+		shipRuleRateMetric("false_pass_rate", benchmodels.MetricDirectionLowerIsBetter, headline.FalsePassRate),
+		shipRuleRateMetric("hidden_requirement_recall", benchmodels.MetricDirectionHigherIsBetter, headline.HiddenRequirementRecall),
+		shipRuleRateMetric("question_efficiency", benchmodels.MetricDirectionHigherIsBetter, headline.QuestionEfficiency),
+		shipRuleRateMetric("gap_recall", benchmodels.MetricDirectionHigherIsBetter, headline.GapRecall),
+		shipRuleRateMetric("gap_precision", benchmodels.MetricDirectionHigherIsBetter, headline.GapPrecision),
+		shipRuleRateMetric("citation_support_rate", benchmodels.MetricDirectionHigherIsBetter, headline.CitationSupportRate),
+		shipRuleRateMetric("spec_validity_rate", benchmodels.MetricDirectionHigherIsBetter, headline.SpecValidityRate),
+		shipRuleRateMetric("verified_rate", benchmodels.MetricDirectionHigherIsBetter, headline.VerifiedRate),
+		shipRuleRateMetric("oracle_success_rate", benchmodels.MetricDirectionHigherIsBetter, headline.OracleSuccessRate),
+		shipRuleRateMetric("latency_target_met_rate", benchmodels.MetricDirectionHigherIsBetter, headline.LatencyTargetMetRate),
 		shipRuleNumberMetric("total_cost_usd", headline.TotalCostUSD),
 		shipRuleNumberMetric("mean_cost_usd", headline.MeanCostUSD),
 		shipRuleNumberMetric("mean_wall_minutes", headline.MeanWallMinutes),
@@ -48,16 +48,16 @@ func HeadlineMetrics(headline models.ScorecardHeadline) []ShipRuleMetric {
 
 // EvaluateShipRule compares two headlines metric by metric (no I/O, no clock).
 // The candidate ships only when no metric regressed.
-func EvaluateShipRule(baseline models.ScorecardHeadline, candidate models.ScorecardHeadline) ShipRuleOutcome {
+func EvaluateShipRule(baseline benchmodels.ScorecardHeadline, candidate benchmodels.ScorecardHeadline) ShipRuleOutcome {
 	baselineMetrics := HeadlineMetrics(baseline)
 	candidateMetrics := HeadlineMetrics(candidate)
 
-	outcome := ShipRuleOutcome{Verdict: models.ABVerdictShip, Reasons: []string{}, Comparisons: []models.ABMetricComparison{}}
+	outcome := ShipRuleOutcome{Verdict: benchmodels.ABVerdictShip, Reasons: []string{}, Comparisons: []benchmodels.ABMetricComparison{}}
 	for metricIndex := range baselineMetrics {
 		comparison := compareShipRuleMetric(baselineMetrics[metricIndex], candidateMetrics[metricIndex])
 		outcome.Comparisons = append(outcome.Comparisons, comparison)
-		if comparison.Status == models.ABComparisonRegressed {
-			outcome.Verdict = models.ABVerdictMustNotShip
+		if comparison.Status == benchmodels.ABComparisonRegressed {
+			outcome.Verdict = benchmodels.ABVerdictMustNotShip
 			outcome.Reasons = append(outcome.Reasons, comparison.Reason)
 		}
 	}
@@ -65,7 +65,7 @@ func EvaluateShipRule(baseline models.ScorecardHeadline, candidate models.Scorec
 }
 
 // shipRuleRateMetric turns an S66 rate into a metric; a nil Value means "no denominator", so unavailable.
-func shipRuleRateMetric(name string, direction string, rate models.ScorecardRate) ShipRuleMetric {
+func shipRuleRateMetric(name string, direction string, rate benchmodels.ScorecardRate) ShipRuleMetric {
 	if rate.Value == nil {
 		return ShipRuleMetric{Name: name, Direction: direction, Available: false}
 	}
@@ -74,11 +74,11 @@ func shipRuleRateMetric(name string, direction string, rate models.ScorecardRate
 
 // shipRuleNumberMetric turns a plain S66 number (cost, wall time) into a lower-is-better metric; it is always available.
 func shipRuleNumberMetric(name string, value float64) ShipRuleMetric {
-	return ShipRuleMetric{Name: name, Direction: models.MetricDirectionLowerIsBetter, Available: true, Value: value}
+	return ShipRuleMetric{Name: name, Direction: benchmodels.MetricDirectionLowerIsBetter, Available: true, Value: value}
 }
 
 // compareShipRuleMetric applies the case table to one metric; the first matching case wins.
-func compareShipRuleMetric(baseline ShipRuleMetric, candidate ShipRuleMetric) models.ABMetricComparison {
+func compareShipRuleMetric(baseline ShipRuleMetric, candidate ShipRuleMetric) benchmodels.ABMetricComparison {
 	comparison := newShipRuleComparison(baseline, candidate)
 
 	if isShipRuleNonNumber(baseline) {
@@ -88,7 +88,7 @@ func compareShipRuleMetric(baseline ShipRuleMetric, candidate ShipRuleMetric) mo
 		return markShipRuleRegressed(comparison, fmt.Sprintf("%s candidate value is not a number", baseline.Name))
 	}
 	if !baseline.Available {
-		comparison.Status = models.ABComparisonNotCompared
+		comparison.Status = benchmodels.ABComparisonNotCompared
 		comparison.Reason = fmt.Sprintf("%s has no baseline value", baseline.Name)
 		return comparison
 	}
@@ -102,17 +102,17 @@ func compareShipRuleMetric(baseline ShipRuleMetric, candidate ShipRuleMetric) mo
 		return markShipRuleRegressed(comparison, reason)
 	}
 	if improvement > shipRuleFloatEpsilon {
-		comparison.Status = models.ABComparisonImproved
+		comparison.Status = benchmodels.ABComparisonImproved
 		return comparison
 	}
-	comparison.Status = models.ABComparisonUnchanged
+	comparison.Status = benchmodels.ABComparisonUnchanged
 	return comparison
 }
 
 // newShipRuleComparison fills the name, direction and values; a NaN or infinite value is kept
 // unavailable and 0, so encoding/json never fails on it.
-func newShipRuleComparison(baseline ShipRuleMetric, candidate ShipRuleMetric) models.ABMetricComparison {
-	comparison := models.ABMetricComparison{Name: baseline.Name, Direction: baseline.Direction}
+func newShipRuleComparison(baseline ShipRuleMetric, candidate ShipRuleMetric) benchmodels.ABMetricComparison {
+	comparison := benchmodels.ABMetricComparison{Name: baseline.Name, Direction: baseline.Direction}
 	if baseline.Available && !isShipRuleNonNumber(baseline) {
 		comparison.BaselineAvailable = true
 		comparison.BaselineValue = baseline.Value
@@ -130,15 +130,15 @@ func isShipRuleNonNumber(metric ShipRuleMetric) bool {
 }
 
 // markShipRuleRegressed sets the regressed status and its reason.
-func markShipRuleRegressed(comparison models.ABMetricComparison, reason string) models.ABMetricComparison {
-	comparison.Status = models.ABComparisonRegressed
+func markShipRuleRegressed(comparison benchmodels.ABMetricComparison, reason string) benchmodels.ABMetricComparison {
+	comparison.Status = benchmodels.ABComparisonRegressed
 	comparison.Reason = reason
 	return comparison
 }
 
 // shipRuleImprovement is how much better the candidate is: positive = better, negative = worse.
 func shipRuleImprovement(direction string, baselineValue float64, candidateValue float64) float64 {
-	if direction == models.MetricDirectionLowerIsBetter {
+	if direction == benchmodels.MetricDirectionLowerIsBetter {
 		return baselineValue - candidateValue
 	}
 	return candidateValue - baselineValue

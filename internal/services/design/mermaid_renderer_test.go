@@ -11,7 +11,8 @@ import (
 
 	"harness_cli/internal/apperrors/designerrors"
 	"harness_cli/internal/apperrors/sharederrors"
-	"harness_cli/internal/models"
+	"harness_cli/internal/models/designmodels"
+	"harness_cli/internal/models/sharedmodels"
 	"harness_cli/internal/repositories/designrepositories"
 	"harness_cli/internal/services/shared"
 	"harness_cli/internal/storage"
@@ -48,8 +49,8 @@ type specDiagramFakeSecretScanner struct {
 }
 
 // FindLiteralSecrets returns one match per occurrence of the secret.
-func (scanner *specDiagramFakeSecretScanner) FindLiteralSecrets(text string) []models.SecretMatch {
-	matches := []models.SecretMatch{}
+func (scanner *specDiagramFakeSecretScanner) FindLiteralSecrets(text string) []sharedmodels.SecretMatch {
+	matches := []sharedmodels.SecretMatch{}
 	searchStart := 0
 	for {
 		foundAt := strings.Index(text[searchStart:], scanner.secret)
@@ -58,7 +59,7 @@ func (scanner *specDiagramFakeSecretScanner) FindLiteralSecrets(text string) []m
 		}
 		start := searchStart + foundAt
 		end := start + len(scanner.secret)
-		matches = append(matches, models.SecretMatch{Rule: models.SecretRuleHighEntropyString, Start: start, End: end})
+		matches = append(matches, sharedmodels.SecretMatch{Rule: sharedmodels.SecretRuleHighEntropyString, Start: start, End: end})
 		searchStart = end
 	}
 }
@@ -79,23 +80,23 @@ func specDiagramNewService(scanner shared.SecretScanner) SpecDiagramService {
 }
 
 // specDiagramSpec builds a manual-trigger spec from nodes and edges.
-func specDiagramSpec(nodes []models.SpecNode, edges [][2]string) *models.WorkflowSpec {
-	return &models.WorkflowSpec{
+func specDiagramSpec(nodes []designmodels.SpecNode, edges [][2]string) *designmodels.WorkflowSpec {
+	return &designmodels.WorkflowSpec{
 		Version: 1,
 		ID:      "diagram-test",
-		Trigger: models.SpecTrigger{Type: models.SpecTriggerManual},
+		Trigger: designmodels.SpecTrigger{Type: designmodels.SpecTriggerManual},
 		Nodes:   nodes,
 		Edges:   edges,
 	}
 }
 
 // specDiagramNode builds one plain node.
-func specDiagramNode(id string, kind string, effects string) models.SpecNode {
-	return models.SpecNode{ID: id, Kind: kind, Effects: effects}
+func specDiagramNode(id string, kind string, effects string) designmodels.SpecNode {
+	return designmodels.SpecNode{ID: id, Kind: kind, Effects: effects}
 }
 
 // specDiagramDraw draws a spec and fails the test on error.
-func specDiagramDraw(t *testing.T, scanner shared.SecretScanner, spec *models.WorkflowSpec) SpecDiagramResult {
+func specDiagramDraw(t *testing.T, scanner shared.SecretScanner, spec *designmodels.WorkflowSpec) SpecDiagramResult {
 	t.Helper()
 	result, err := specDiagramNewService(scanner).DrawSpec(spec)
 	if err != nil {
@@ -164,7 +165,7 @@ func TestDrawSpecIsByteIdenticalForTheSameSpec(t *testing.T) {
 // T03 (R03, E02): ids end, o1 and x1 never become Mermaid identifiers.
 func TestDrawSpecNeverUsesSpecTextAsAnIdentifier(t *testing.T) {
 	spec := specDiagramSpec(
-		[]models.SpecNode{specDiagramNode("a", "action", ""), specDiagramNode("end", "action", ""), specDiagramNode("o1", "action", ""), specDiagramNode("x1", "action", "")},
+		[]designmodels.SpecNode{specDiagramNode("a", "action", ""), specDiagramNode("end", "action", ""), specDiagramNode("o1", "action", ""), specDiagramNode("x1", "action", "")},
 		[][2]string{{"a", "end"}, {"end", "o1"}, {"o1", "x1"}},
 	)
 
@@ -190,27 +191,27 @@ func TestDrawSpecNeverUsesSpecTextAsAnIdentifier(t *testing.T) {
 // T04 (R04, E09): the shape of each of the 11 kinds and of an unknown kind.
 func TestDrawSpecUsesTheShapeOfEachKind(t *testing.T) {
 	cases := []struct{ kind, opening, closing string }{
-		{models.NodeKindTrigger, `(["`, `"])`},
-		{models.NodeKindHuman, `{{"`, `"}}`},
-		{models.NodeKindBranch, `{"`, `"}`},
-		{models.NodeKindLLM, `[["`, `"]]`},
-		{models.NodeKindAgent, `[["`, `"]]`},
-		{models.NodeKindStore, `[("`, `")]`},
-		{models.NodeKindAction, `["`, `"]`},
-		{models.NodeKindTransform, `["`, `"]`},
-		{models.NodeKindCheck, `["`, `"]`},
-		{models.NodeKindMap, `["`, `"]`},
-		{models.NodeKindWait, `["`, `"]`},
+		{designmodels.NodeKindTrigger, `(["`, `"])`},
+		{designmodels.NodeKindHuman, `{{"`, `"}}`},
+		{designmodels.NodeKindBranch, `{"`, `"}`},
+		{designmodels.NodeKindLLM, `[["`, `"]]`},
+		{designmodels.NodeKindAgent, `[["`, `"]]`},
+		{designmodels.NodeKindStore, `[("`, `")]`},
+		{designmodels.NodeKindAction, `["`, `"]`},
+		{designmodels.NodeKindTransform, `["`, `"]`},
+		{designmodels.NodeKindCheck, `["`, `"]`},
+		{designmodels.NodeKindMap, `["`, `"]`},
+		{designmodels.NodeKindWait, `["`, `"]`},
 		{"guardrail", `["`, `"]`},
 	}
 	for _, testCase := range cases {
 		t.Run(testCase.kind, func(t *testing.T) {
-			spec := specDiagramSpec([]models.SpecNode{specDiagramNode("x", testCase.kind, "")}, nil)
+			spec := specDiagramSpec([]designmodels.SpecNode{specDiagramNode("x", testCase.kind, "")}, nil)
 
 			result := specDiagramDraw(t, nil, spec)
 
 			label := "x: " + testCase.kind + ", none"
-			if testCase.kind == models.NodeKindHuman {
+			if testCase.kind == designmodels.NodeKindHuman {
 				label += ", human gate"
 			}
 			want := "n1" + testCase.opening + label + testCase.closing
@@ -223,10 +224,10 @@ func TestDrawSpecUsesTheShapeOfEachKind(t *testing.T) {
 
 // T05 (R05, E10, E14): gates and external writes get a class and words in the label.
 func TestDrawSpecMarksHumanGatesAndExternalWrites(t *testing.T) {
-	gatedAction := specDiagramNode("gated", "action", models.NodeEffectExternalWrite)
-	gatedAction.Human = &models.HumanGate{Channel: "email"}
+	gatedAction := specDiagramNode("gated", "action", designmodels.NodeEffectExternalWrite)
+	gatedAction.Human = &designmodels.HumanGate{Channel: "email"}
 	spec := specDiagramSpec(
-		[]models.SpecNode{specDiagramNode("person", "human", ""), gatedAction, specDiagramNode("post", "action", models.NodeEffectExternalWrite), specDiagramNode("plain", "action", "read")},
+		[]designmodels.SpecNode{specDiagramNode("person", "human", ""), gatedAction, specDiagramNode("post", "action", designmodels.NodeEffectExternalWrite), specDiagramNode("plain", "action", "read")},
 		nil,
 	)
 
@@ -246,7 +247,7 @@ func TestDrawSpecMarksHumanGatesAndExternalWrites(t *testing.T) {
 		}
 	}
 
-	quietSpec := specDiagramSpec([]models.SpecNode{specDiagramNode("plain", "action", "read")}, nil)
+	quietSpec := specDiagramSpec([]designmodels.SpecNode{specDiagramNode("plain", "action", "read")}, nil)
 	quietResult := specDiagramDraw(t, nil, quietSpec)
 	if strings.Contains(quietResult.Source, "classDef") || strings.Contains(quietResult.Source, "class ") {
 		t.Errorf("a spec without gates or external writes must have no class lines:\n%s", quietResult.Source)
@@ -256,11 +257,11 @@ func TestDrawSpecMarksHumanGatesAndExternalWrites(t *testing.T) {
 // T06 (R02, E11, E12, E13): the trigger links to nodes without incoming edges, in spec order.
 func TestDrawSpecLinksTheTriggerToNodesWithoutIncomingEdges(t *testing.T) {
 	twoStarts := specDiagramSpec(
-		[]models.SpecNode{specDiagramNode("a", "action", ""), specDiagramNode("b", "action", ""), specDiagramNode("c", "action", "")},
+		[]designmodels.SpecNode{specDiagramNode("a", "action", ""), specDiagramNode("b", "action", ""), specDiagramNode("c", "action", "")},
 		[][2]string{{"a", "c"}, {"b", "c"}},
 	)
 	cycle := specDiagramSpec(
-		[]models.SpecNode{specDiagramNode("a", "action", ""), specDiagramNode("b", "action", "")},
+		[]designmodels.SpecNode{specDiagramNode("a", "action", ""), specDiagramNode("b", "action", "")},
 		[][2]string{{"a", "b"}, {"b", "a"}, {"b", "b"}},
 	)
 
@@ -284,16 +285,16 @@ func TestDrawSpecLinksTheTriggerToNodesWithoutIncomingEdges(t *testing.T) {
 
 // T07 (R02, E15, E16): the trigger label for schedule, every, manual and hostile cron text.
 func TestDrawSpecDescribesTheTrigger(t *testing.T) {
-	nodes := []models.SpecNode{specDiagramNode("a", "action", "")}
+	nodes := []designmodels.SpecNode{specDiagramNode("a", "action", "")}
 	cases := []struct {
 		name    string
-		trigger models.SpecTrigger
+		trigger designmodels.SpecTrigger
 		want    string
 	}{
-		{"schedule with tz", models.SpecTrigger{Type: "schedule", Cron: "0 9 * * 1", Timezone: "Europe/London"}, `trigger(["Trigger: schedule 0 9 * * 1, tz Europe/London"])`},
-		{"every", models.SpecTrigger{Type: "poll", Every: "15m"}, `trigger(["Trigger: poll every 15m"])`},
-		{"manual", models.SpecTrigger{Type: "manual"}, `trigger(["Trigger: manual"])`},
-		{"hostile cron", models.SpecTrigger{Type: "schedule", Cron: `"<b>`}, `trigger(["Trigger: schedule #34;#60;b#62;"])`},
+		{"schedule with tz", designmodels.SpecTrigger{Type: "schedule", Cron: "0 9 * * 1", Timezone: "Europe/London"}, `trigger(["Trigger: schedule 0 9 * * 1, tz Europe/London"])`},
+		{"every", designmodels.SpecTrigger{Type: "poll", Every: "15m"}, `trigger(["Trigger: poll every 15m"])`},
+		{"manual", designmodels.SpecTrigger{Type: "manual"}, `trigger(["Trigger: manual"])`},
+		{"hostile cron", designmodels.SpecTrigger{Type: "schedule", Cron: `"<b>`}, `trigger(["Trigger: schedule #34;#60;b#62;"])`},
 	}
 	for _, testCase := range cases {
 		t.Run(testCase.name, func(t *testing.T) {
@@ -320,7 +321,7 @@ func TestDrawSpecEscapesHostileLabels(t *testing.T) {
 	}
 	for _, testCase := range cases {
 		t.Run(testCase.name, func(t *testing.T) {
-			spec := specDiagramSpec([]models.SpecNode{specDiagramNode(testCase.id, "action", "")}, nil)
+			spec := specDiagramSpec([]designmodels.SpecNode{specDiagramNode(testCase.id, "action", "")}, nil)
 
 			result := specDiagramDraw(t, nil, spec)
 
@@ -345,7 +346,7 @@ func TestDrawSpecEscapesHostileLabels(t *testing.T) {
 
 // T09 (R07, E05, E06, E07): control and bidi characters become one space; long labels are cut; letters stay.
 func TestDrawSpecCleansControlCharactersAndCutsLongLabels(t *testing.T) {
-	spec := specDiagramSpec([]models.SpecNode{
+	spec := specDiagramSpec([]designmodels.SpecNode{
 		specDiagramNode("a\u202eb\nc", "action", ""),
 		specDiagramNode(strings.Repeat("k", 100), "action", ""),
 		specDiagramNode("café", "action", ""),
@@ -370,7 +371,7 @@ func TestDrawSpecRedactsSecretsInLabels(t *testing.T) {
 	secret := specDiagramTestSecret()
 	scanner := &specDiagramFakeSecretScanner{secret: secret}
 	spec := specDiagramSpec(
-		[]models.SpecNode{specDiagramNode("start", "action", ""), specDiagramNode("id-"+secret, "kind-"+secret, "")},
+		[]designmodels.SpecNode{specDiagramNode("start", "action", ""), specDiagramNode("id-"+secret, "kind-"+secret, "")},
 		[][2]string{{"start", "id-" + secret}},
 	)
 
@@ -389,7 +390,7 @@ func TestDrawSpecRedactsSecretsInLabels(t *testing.T) {
 	if !strings.Contains(result.Source, "#91;REDACTED#93;") {
 		t.Errorf("the source must show the redaction marker as entities:\n%s", result.Source)
 	}
-	if !strings.Contains(result.Nodes[1].SpecID, models.SecretRedactionMarker) {
+	if !strings.Contains(result.Nodes[1].SpecID, sharedmodels.SecretRedactionMarker) {
 		t.Errorf("the nodes list must show the plain marker, got %q", result.Nodes[1].SpecID)
 	}
 }
@@ -397,7 +398,7 @@ func TestDrawSpecRedactsSecretsInLabels(t *testing.T) {
 // T10 (R07): with a nil scanner the default scanner still redacts a well-known token shape.
 func TestDrawSpecWithNilScannerUsesTheDefaultScanner(t *testing.T) {
 	token := "ghp_" + strings.Repeat("A1b2C3d4E5", 4)
-	spec := specDiagramSpec([]models.SpecNode{specDiagramNode(token, "action", "")}, nil)
+	spec := specDiagramSpec([]designmodels.SpecNode{specDiagramNode(token, "action", "")}, nil)
 
 	result := specDiagramDraw(t, nil, spec)
 
@@ -408,7 +409,7 @@ func TestDrawSpecWithNilScannerUsesTheDefaultScanner(t *testing.T) {
 
 // T11 (R08): no click, init, comment, HTML, subgraph or style line in any output.
 func TestDrawSpecEmitsNoClickInitCommentHtmlOrStyleLines(t *testing.T) {
-	hostile := specDiagramSpec([]models.SpecNode{
+	hostile := specDiagramSpec([]designmodels.SpecNode{
 		specDiagramNode(`"];alert(1)//`, "action", ""),
 		specDiagramNode("click a href", "action", ""),
 		specDiagramNode("%%{init: {}}%%", "action", ""),
@@ -438,13 +439,13 @@ func TestDrawSpecEmitsNoClickInitCommentHtmlOrStyleLines(t *testing.T) {
 func TestDrawSpecRejectsSpecsThatCannotBeDrawn(t *testing.T) {
 	cases := []struct {
 		name        string
-		spec        *models.WorkflowSpec
+		spec        *designmodels.WorkflowSpec
 		wantProblem string
 	}{
 		{"nil spec", nil, "the spec is missing"},
 		{"no nodes", specDiagramSpec(nil, nil), "the spec has no nodes"},
-		{"duplicate id", specDiagramSpec([]models.SpecNode{specDiagramNode("a", "action", ""), specDiagramNode("a", "action", "")}, nil), `node id "a" is used twice`},
-		{"edge to ghost", specDiagramSpec([]models.SpecNode{specDiagramNode("a", "action", "")}, [][2]string{{"a", "ghost"}}), `"ghost", which is not a node`},
+		{"duplicate id", specDiagramSpec([]designmodels.SpecNode{specDiagramNode("a", "action", ""), specDiagramNode("a", "action", "")}, nil), `node id "a" is used twice`},
+		{"edge to ghost", specDiagramSpec([]designmodels.SpecNode{specDiagramNode("a", "action", "")}, [][2]string{{"a", "ghost"}}), `"ghost", which is not a node`},
 	}
 	for _, testCase := range cases {
 		t.Run(testCase.name, func(t *testing.T) {
@@ -467,7 +468,7 @@ func TestDrawSpecRejectsSpecsThatCannotBeDrawn(t *testing.T) {
 // T13 (R14): the nodes and connections lists, with the (trigger) connection and the gate flag.
 func TestDrawSpecListsNodesAndConnectionsForReview(t *testing.T) {
 	spec := specDiagramSpec(
-		[]models.SpecNode{specDiagramNode("first", "action", ""), specDiagramNode("ask", "human", models.NodeEffectRead)},
+		[]designmodels.SpecNode{specDiagramNode("first", "action", ""), specDiagramNode("ask", "human", designmodels.NodeEffectRead)},
 		[][2]string{{"first", "ask"}},
 	)
 
@@ -495,7 +496,7 @@ func TestDrawSpecCutsLabelsAtTheRuneBoundary(t *testing.T) {
 	exactID := strings.Repeat("e", 60-len(": action, none"))
 	longerID := exactID + "e"
 	multiByteID := strings.Repeat("é", 70)
-	spec := specDiagramSpec([]models.SpecNode{
+	spec := specDiagramSpec([]designmodels.SpecNode{
 		specDiagramNode(exactID, "action", ""),
 		specDiagramNode(longerID, "action", ""),
 		specDiagramNode(multiByteID, "action", ""),
@@ -523,7 +524,7 @@ func TestDrawSpecCutsLabelsAtTheRuneBoundary(t *testing.T) {
 func TestDrawSpecRedactsBeforeCuttingLongLabels(t *testing.T) {
 	secret := specDiagramTestSecret()
 	scanner := &specDiagramFakeSecretScanner{secret: secret}
-	spec := specDiagramSpec([]models.SpecNode{specDiagramNode(strings.Repeat("a", 52)+secret, "action", "")}, nil)
+	spec := specDiagramSpec([]designmodels.SpecNode{specDiagramNode(strings.Repeat("a", 52)+secret, "action", "")}, nil)
 
 	result := specDiagramDraw(t, scanner, spec)
 

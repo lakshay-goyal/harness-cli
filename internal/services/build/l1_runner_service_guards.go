@@ -5,7 +5,7 @@ import (
 	"strings"
 
 	"harness_cli/internal/apperrors/sharederrors"
-	"harness_cli/internal/models"
+	"harness_cli/internal/models/designmodels"
 )
 
 // nodeIDField is the field name used in invalid-input errors about node ids.
@@ -27,7 +27,7 @@ func guardNodeIDsAreNotBlank(nodeIDs []string) error {
 }
 
 // guardNodeIDsExistInSpec rejects the first id (in the order given) that is not a node of the spec.
-func guardNodeIDsExistInSpec(spec *models.WorkflowSpec, nodeIDs []string) error {
+func guardNodeIDsExistInSpec(spec *designmodels.WorkflowSpec, nodeIDs []string) error {
 	for _, nodeID := range nodeIDs {
 		trimmedID := strings.TrimSpace(nodeID)
 		if !SpecHasNode(spec, trimmedID) {
@@ -38,7 +38,7 @@ func guardNodeIDsExistInSpec(spec *models.WorkflowSpec, nodeIDs []string) error 
 }
 
 // SpecHasNode reports whether the spec has a node with this id.
-func SpecHasNode(spec *models.WorkflowSpec, nodeID string) bool {
+func SpecHasNode(spec *designmodels.WorkflowSpec, nodeID string) bool {
 	for _, node := range spec.Nodes {
 		if node.ID == nodeID {
 			return true

@@ -10,7 +10,9 @@ import (
 
 	"harness_cli/internal/apperrors/bencherrors"
 	"harness_cli/internal/apperrors/sharederrors"
-	"harness_cli/internal/models"
+	"harness_cli/internal/models/benchmodels"
+	"harness_cli/internal/models/researchmodels"
+	"harness_cli/internal/models/sharedmodels"
 	"harness_cli/internal/repositories/benchrepositories"
 	"harness_cli/internal/repositories/researchrepositories"
 	"harness_cli/internal/repositories/sharedrepositories"
@@ -24,7 +26,7 @@ type recipePromotionFailingListRepository struct {
 }
 
 // ListRecipeProposals always fails.
-func (repository *recipePromotionFailingListRepository) ListRecipeProposals(recipeID string) ([]models.RecipeProposal, error) {
+func (repository *recipePromotionFailingListRepository) ListRecipeProposals(recipeID string) ([]benchmodels.RecipeProposal, error) {
 	return nil, testutil.ErrDiskFull
 }
 
@@ -52,7 +54,7 @@ func TestPromotionWrapsAProposalFolderThatCannotBeRead(t *testing.T) {
 func TestPromotionLogsFailuresWithoutClaimText(t *testing.T) {
 	harness := newRecipePromotionHarness(t)
 	proposal := recipePromotionPendingProposal(harness, recipePromotionRecipeID, "v1.1.0")
-	prompter := &recipePromotionScriptedPrompter{answers: map[string]string{"promote:" + proposal.ID: models.ProposalAnswerApprove}}
+	prompter := &recipePromotionScriptedPrompter{answers: map[string]string{"promote:" + proposal.ID: benchmodels.ProposalAnswerApprove}}
 	harness.service = harness.buildService(&recipePromotionFailingProposalRepository{ProposalRepository: harness.proposalRepository, failApprovedSave: true}, testutil.FixedClock())
 
 	_, err := recipePromotionReview(harness, prompter)
@@ -86,11 +88,11 @@ func TestDetectProposalsReadsTheCurrentProjectFromTheConfiguredForgeFolder(t *te
 	if err := harness.store(customForgeDirectory).MemoryFileStore.WriteFile("state.json", []byte("{}")); err != nil {
 		t.Fatalf("seeding state.json failed: %v", err)
 	}
-	claim := recipePromotionClaim(recipePromotionRecurringText, models.ClaimFacetPlatform)
-	if err := researchrepositories.NewResearchRepository(harness.store(customForgeDirectory).MemoryFileStore).AppendClaims([]models.Claim{claim}); err != nil {
+	claim := recipePromotionClaim(recipePromotionRecurringText, researchmodels.ClaimFacetPlatform)
+	if err := researchrepositories.NewResearchRepository(harness.store(customForgeDirectory).MemoryFileStore).AppendClaims([]researchmodels.Claim{claim}); err != nil {
 		t.Fatalf("seeding claims failed: %v", err)
 	}
-	lock := &models.ForgeLock{SchemaVersion: models.CurrentForgeLockSchemaVersion, Recipes: []models.LockedItem{{ID: recipePromotionRecipeID, Version: "v1.0.0", Hash: strings.Repeat("a", 64)}}}
+	lock := &sharedmodels.ForgeLock{SchemaVersion: sharedmodels.CurrentForgeLockSchemaVersion, Recipes: []sharedmodels.LockedItem{{ID: recipePromotionRecipeID, Version: "v1.0.0", Hash: strings.Repeat("a", 64)}}}
 	if err := sharedrepositories.NewLockRepository(harness.store(recipePromotionCurrentDirectory).MemoryFileStore).SaveLock(lock); err != nil {
 		t.Fatalf("seeding forge.lock failed: %v", err)
 	}
@@ -149,7 +151,7 @@ func TestReviewProposalsRejectWithABlankReasonSavesTheDefaultReason(t *testing.T
 	harness := newRecipePromotionHarness(t)
 	proposal := recipePromotionPendingProposal(harness, recipePromotionRecipeID, "v1.1.0")
 	prompter := &recipePromotionScriptedPrompter{answers: map[string]string{
-		"promote:" + proposal.ID:       models.ProposalAnswerReject,
+		"promote:" + proposal.ID:       benchmodels.ProposalAnswerReject,
 		"reject_reason:" + proposal.ID: "   ",
 	}}
 

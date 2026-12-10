@@ -8,7 +8,9 @@ import (
 	"testing"
 
 	"harness_cli/internal/dtos/verifydtos"
-	"harness_cli/internal/models"
+	"harness_cli/internal/models/designmodels"
+	"harness_cli/internal/models/sharedmodels"
+	"harness_cli/internal/models/verifymodels"
 	"harness_cli/internal/testutil"
 )
 
@@ -16,15 +18,15 @@ import (
 const verifyMapperRunID = "run-20261128T090000-a1b2c3"
 
 // verifyMapperReport returns the canonical S21 report with an L3 run id, a skipped optional L2 and notes on L0 and L2.
-func verifyMapperReport() *models.VerifyReport {
+func verifyMapperReport() *verifymodels.VerifyReport {
 	report := testutil.NewTestVerifyReport()
-	simulationLayer := report.Layers[models.LayerL3]
+	simulationLayer := report.Layers[verifymodels.LayerL3]
 	simulationLayer.Simulation.RunID = verifyMapperRunID
-	report.Layers[models.LayerL3] = simulationLayer
-	lintLayer := report.Layers[models.LayerL0]
+	report.Layers[verifymodels.LayerL3] = simulationLayer
+	lintLayer := report.Layers[verifymodels.LayerL0]
 	lintLayer.Notes = []string{"cost projection unavailable: price table missing"}
-	report.Layers[models.LayerL0] = lintLayer
-	report.Layers[models.LayerL2] = models.LayerResult{Status: models.CheckStatusSkipped, Notes: []string{"no data edges"}}
+	report.Layers[verifymodels.LayerL0] = lintLayer
+	report.Layers[verifymodels.LayerL2] = verifymodels.LayerResult{Status: sharedmodels.CheckStatusSkipped, Notes: []string{"no data edges"}}
 	return report
 }
 
@@ -55,7 +57,7 @@ func TestToVerifyReportDTOSummarisesLayersProblemsAndNotes(t *testing.T) {
 	if !reflect.DeepEqual(reportDTO.Notes, expectedNotes) {
 		t.Errorf("expected notes %v, got %v", expectedNotes, reportDTO.Notes)
 	}
-	if reportDTO.Workflow != "x-scheduled-posts" || reportDTO.SpecHash != "9f2c" || reportDTO.Verdict != models.VerdictPassWithWarnings {
+	if reportDTO.Workflow != "x-scheduled-posts" || reportDTO.SpecHash != "9f2c" || reportDTO.Verdict != verifymodels.VerdictPassWithWarnings {
 		t.Errorf("unexpected header %+v", reportDTO)
 	}
 	if reportDTO.BuildUSD != 1.42 || reportDTO.ProjectedRunUSDMonth != 3.10 || reportDTO.JudgeFellBack {
@@ -69,12 +71,12 @@ func TestToVerifyReportDTOSummarisesLayersProblemsAndNotes(t *testing.T) {
 // T24 (R24, §4.6): every failure becomes a problem with its layer and subject.
 func TestToVerifyReportDTOListsFailuresWithTheirSubjects(t *testing.T) {
 	report := testutil.NewTestVerifyReport()
-	nodeLayer := report.Layers[models.LayerL1]
-	nodeLayer.Nodes[0].Status = models.CheckStatusFail
-	nodeLayer.Nodes[0].Failures = []models.CheckFailure{{Assertion: "threshold", Message: "rubric_pass 0.85 is below 0.9", NodeID: "draft"}}
-	report.Layers[models.LayerL1] = nodeLayer
-	report.Layers[models.LayerL2] = models.LayerResult{Status: models.CheckStatusFail, Edges: []models.EdgeResult{
-		{From: "fetch", To: "draft", Status: models.CheckStatusFail, Failures: []models.CheckFailure{{Assertion: "schema", Message: "title missing"}}},
+	nodeLayer := report.Layers[verifymodels.LayerL1]
+	nodeLayer.Nodes[0].Status = sharedmodels.CheckStatusFail
+	nodeLayer.Nodes[0].Failures = []sharedmodels.CheckFailure{{Assertion: "threshold", Message: "rubric_pass 0.85 is below 0.9", NodeID: "draft"}}
+	report.Layers[verifymodels.LayerL1] = nodeLayer
+	report.Layers[verifymodels.LayerL2] = verifymodels.LayerResult{Status: sharedmodels.CheckStatusFail, Edges: []verifymodels.EdgeResult{
+		{From: "fetch", To: "draft", Status: sharedmodels.CheckStatusFail, Failures: []sharedmodels.CheckFailure{{Assertion: "schema", Message: "title missing"}}},
 	}}
 
 	reportDTO := ToVerifyReportDTO(report, "reports/verify-2026-11-28T09-00.json", "", false)
@@ -93,7 +95,7 @@ func TestToVerifyReportDTOListsFailuresWithTheirSubjects(t *testing.T) {
 // T24 (R24, §4.6; spec E48): nil slices become [] and problems are capped at 50.
 func TestToVerifyReportDTOUsesEmptyListsAndCapsProblems(t *testing.T) {
 	t.Run("empty report", func(t *testing.T) {
-		report := &models.VerifyReport{Workflow: "x", Verdict: models.VerdictBlocked}
+		report := &verifymodels.VerifyReport{Workflow: "x", Verdict: verifymodels.VerdictBlocked}
 
 		reportDTO := ToVerifyReportDTO(report, "reports/verify-2026-11-28T09-00.json", "", false)
 		encoded, err := json.Marshal(reportDTO)
@@ -113,11 +115,11 @@ func TestToVerifyReportDTOUsesEmptyListsAndCapsProblems(t *testing.T) {
 
 	t.Run("60 failing nodes", func(t *testing.T) {
 		report := testutil.NewTestVerifyReport()
-		nodes := []models.NodeResult{}
+		nodes := []verifymodels.NodeResult{}
 		for nodeNumber := 1; nodeNumber <= 60; nodeNumber++ {
-			nodes = append(nodes, models.NodeResult{ID: fmt.Sprintf("node_%02d", nodeNumber), Kind: models.NodeKindAction, Status: models.CheckStatusFail})
+			nodes = append(nodes, verifymodels.NodeResult{ID: fmt.Sprintf("node_%02d", nodeNumber), Kind: designmodels.NodeKindAction, Status: sharedmodels.CheckStatusFail})
 		}
-		report.Layers[models.LayerL1] = models.LayerResult{Status: models.CheckStatusFail, Nodes: nodes}
+		report.Layers[verifymodels.LayerL1] = verifymodels.LayerResult{Status: sharedmodels.CheckStatusFail, Nodes: nodes}
 
 		reportDTO := ToVerifyReportDTO(report, "reports/verify-2026-11-28T09-00.json", "", false)
 
@@ -141,9 +143,9 @@ func verifyMapperHasProblem(problems []verifydtos.VerifyProblemDTO, expected ver
 func TestToVerifyReportDTOPrintsASharedNoteOnce(t *testing.T) {
 	fastPathNote := "fast path: read-only, no llm or agent node, no irreversible action"
 	report := testutil.NewTestVerifyReport()
-	report.Layers[models.LayerL0] = models.LayerResult{Status: models.CheckStatusPass, Notes: []string{fastPathNote, "html report not written: no renderer configured"}}
-	for _, layerName := range []string{models.LayerL1, models.LayerL2, models.LayerL3, models.LayerL4} {
-		report.Layers[layerName] = models.LayerResult{Status: models.CheckStatusSkipped, Notes: []string{fastPathNote}}
+	report.Layers[verifymodels.LayerL0] = verifymodels.LayerResult{Status: sharedmodels.CheckStatusPass, Notes: []string{fastPathNote, "html report not written: no renderer configured"}}
+	for _, layerName := range []string{verifymodels.LayerL1, verifymodels.LayerL2, verifymodels.LayerL3, verifymodels.LayerL4} {
+		report.Layers[layerName] = verifymodels.LayerResult{Status: sharedmodels.CheckStatusSkipped, Notes: []string{fastPathNote}}
 	}
 
 	reportDTO := ToVerifyReportDTO(report, "reports/verify-2026-11-28T09-00.json", "", false)

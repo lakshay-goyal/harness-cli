@@ -10,7 +10,7 @@ import (
 
 	"harness_cli/internal/apperrors/deployerrors"
 	"harness_cli/internal/apperrors/sharederrors"
-	"harness_cli/internal/models"
+	"harness_cli/internal/models/deploymodels"
 	"harness_cli/internal/storage"
 	"harness_cli/internal/testutil"
 )
@@ -19,14 +19,14 @@ import (
 const deployDeploymentFile = "deploy/deployment.json"
 
 // deployExampleDeployment is the §4.2 deployment.json example as a model.
-func deployExampleDeployment() *models.Deployment {
+func deployExampleDeployment() *deploymodels.Deployment {
 	lastFireAt := time.Date(2026, 11, 30, 12, 0, 0, 0, time.UTC)
-	return &models.Deployment{
-		SchemaVersion:      models.CurrentDeploymentSchemaVersion,
-		Target:             models.DeployTargetLocalCron,
+	return &deploymodels.Deployment{
+		SchemaVersion:      deploymodels.CurrentDeploymentSchemaVersion,
+		Target:             deploymodels.DeployTargetLocalCron,
 		Scheduler:          "crontab",
 		EntryID:            "forge-1a2b3c4d5e6f",
-		Status:             models.DeploymentStatusCanary,
+		Status:             deploymodels.DeploymentStatusCanary,
 		SpecHash:           strings.Repeat("9f", 32),
 		IntentHash:         strings.Repeat("4b", 32),
 		Autonomy:           "L2",
@@ -34,7 +34,7 @@ func deployExampleDeployment() *models.Deployment {
 		GoodCanaryRuns:     1,
 		Schedule:           "0 9,13,18 * * 1-5",
 		TimeZone:           "Europe/Berlin",
-		ScheduleMode:       models.ScheduleModeCalendar,
+		ScheduleMode:       deploymodels.ScheduleModeCalendar,
 		InstalledSchedule:  "0 9,13,18 * * 1-5",
 		Command:            []string{"/usr/local/bin/forge", "runs", "start", "--scheduled"},
 		DeployedAt:         time.Date(2026, 11, 28, 9, 0, 0, 0, time.UTC),

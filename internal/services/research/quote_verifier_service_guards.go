@@ -11,7 +11,7 @@ import (
 
 	"harness_cli/internal/apperrors/researcherrors"
 	"harness_cli/internal/apperrors/sharederrors"
-	"harness_cli/internal/models"
+	"harness_cli/internal/models/researchmodels"
 )
 
 // Quote and verdict limits (spec S31 §4.2, §4.7, R12, R15).
@@ -38,7 +38,7 @@ type quoteSupportVerdict struct {
 
 // guardClaimsCanBeChecked makes sure every claim has an id that is not blank or repeated, at least one source,
 // and a URL on every source (R21). The error names the first bad field, for example "claims[1].id".
-func guardClaimsCanBeChecked(claims []models.Claim) error {
+func guardClaimsCanBeChecked(claims []researchmodels.Claim) error {
 	seenIdentifiers := map[string]bool{}
 	for index, claim := range claims {
 		fieldPrefix := fmt.Sprintf("%s[%d]", quoteVerifierClaimsField, index)
@@ -54,7 +54,7 @@ func guardClaimsCanBeChecked(claims []models.Claim) error {
 }
 
 // guardClaimCanBeChecked makes sure one claim has an id, at least one source and a URL on every source.
-func guardClaimCanBeChecked(fieldPrefix string, claim models.Claim) error {
+func guardClaimCanBeChecked(fieldPrefix string, claim researchmodels.Claim) error {
 	if strings.TrimSpace(claim.ID) == "" {
 		return sharederrors.NewErrInvalidInput(fieldPrefix+".id", "is required")
 	}

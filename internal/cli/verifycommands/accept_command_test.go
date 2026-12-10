@@ -11,7 +11,7 @@ import (
 	"harness_cli/internal/apperrors/sharederrors"
 	"harness_cli/internal/apperrors/verifyerrors"
 	"harness_cli/internal/cli/sharedcommands"
-	"harness_cli/internal/models"
+	"harness_cli/internal/models/verifymodels"
 	"harness_cli/internal/services/shared"
 )
 
@@ -24,24 +24,24 @@ const acceptCommandApprovedText = "Simulation run-20261130T000000-a1b2c3 accepte
 
 // acceptCommandFakeService records what the command passes and returns a scripted result and error.
 type acceptCommandFakeService struct {
-	result    models.AcceptanceResult
+	result    verifymodels.AcceptanceResult
 	err       error
 	runIDs    []string
 	prompters []shared.Prompter
 }
 
 // CollectAcceptance records the run id and prompter and returns the script.
-func (service *acceptCommandFakeService) CollectAcceptance(ctx context.Context, simulationRunID string, prompter shared.Prompter) (models.AcceptanceResult, error) {
+func (service *acceptCommandFakeService) CollectAcceptance(ctx context.Context, simulationRunID string, prompter shared.Prompter) (verifymodels.AcceptanceResult, error) {
 	service.runIDs = append(service.runIDs, simulationRunID)
 	service.prompters = append(service.prompters, prompter)
 	return service.result, service.err
 }
 
 // acceptCommandApprovedResult is an approved result with 6 of 7 thumbs up in session 2.
-func acceptCommandApprovedResult() models.AcceptanceResult {
-	return models.AcceptanceResult{
-		SimulationRunID: acceptCommandRunID, Session: 2, Decision: models.AcceptanceDecisionApproved,
-		RepresentativeCount: 5, EdgeCount: 2, PassedCount: 6, FailedCount: 1, LabelsPath: models.AcceptanceLabelsFile,
+func acceptCommandApprovedResult() verifymodels.AcceptanceResult {
+	return verifymodels.AcceptanceResult{
+		SimulationRunID: acceptCommandRunID, Session: 2, Decision: verifymodels.AcceptanceDecisionApproved,
+		RepresentativeCount: 5, EdgeCount: 2, PassedCount: 6, FailedCount: 1, LabelsPath: verifymodels.AcceptanceLabelsFile,
 	}
 }
 
@@ -106,9 +106,9 @@ func TestAcceptCommandPrintsTheResultLines(t *testing.T) {
 
 // T66 (E-A47): zero representatives or zero edges still print both lines.
 func TestAcceptCommandPrintsZeroCounts(t *testing.T) {
-	service := &acceptCommandFakeService{result: models.AcceptanceResult{
-		SimulationRunID: acceptCommandRunID, Session: 1, Decision: models.AcceptanceDecisionApproved,
-		RepresentativeCount: 0, EdgeCount: 1, PassedCount: 1, FailedCount: 0, LabelsPath: models.AcceptanceLabelsFile,
+	service := &acceptCommandFakeService{result: verifymodels.AcceptanceResult{
+		SimulationRunID: acceptCommandRunID, Session: 1, Decision: verifymodels.AcceptanceDecisionApproved,
+		RepresentativeCount: 0, EdgeCount: 1, PassedCount: 1, FailedCount: 0, LabelsPath: verifymodels.AcceptanceLabelsFile,
 	}}
 
 	result := runCommandForTest(t, NewAcceptCommand(service), "")
@@ -123,7 +123,7 @@ func TestAcceptCommandPrintsZeroCounts(t *testing.T) {
 // T34 (R25, R28, E-A46): a rejection prints the rejected line to stdout, the error once to stderr, and exits 7.
 func TestAcceptCommandPrintsResultAndExitsSevenWhenRejected(t *testing.T) {
 	rejectedResult := acceptCommandApprovedResult()
-	rejectedResult.Decision = models.AcceptanceDecisionRejected
+	rejectedResult.Decision = verifymodels.AcceptanceDecisionRejected
 	service := &acceptCommandFakeService{result: rejectedResult, err: verifyerrors.NewErrSimulationRejected(acceptCommandRunID, 6, 7)}
 
 	result := runCommandForTest(t, NewAcceptCommand(service), "")

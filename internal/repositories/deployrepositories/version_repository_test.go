@@ -9,7 +9,8 @@ import (
 	"testing"
 	"time"
 
-	"harness_cli/internal/models"
+	"harness_cli/internal/models/deploymodels"
+	"harness_cli/internal/models/designmodels"
 	"harness_cli/internal/storage"
 	"harness_cli/internal/testutil"
 )
@@ -77,7 +78,7 @@ func TestVersionRepositoryRoundTripsIndexLiveAndMeta(t *testing.T) {
 		if meta.SchemaVersion != 1 || meta.Version != "v1.3.0" || meta.ParentVersion != "v1.2.0" || meta.Bump != "minor" || meta.Verdict != "pass_with_warnings" {
 			t.Errorf("unexpected meta %+v", meta)
 		}
-		if meta.Trigger != (models.VersionTrigger{Kind: "monitor_alert", Detail: "voice score drifting"}) || len(meta.Files) != 5 || meta.Files[2].Path != "prompts/draft.md" {
+		if meta.Trigger != (deploymodels.VersionTrigger{Kind: "monitor_alert", Detail: "voice score drifting"}) || len(meta.Files) != 5 || meta.Files[2].Path != "prompts/draft.md" {
 			t.Errorf("unexpected trigger or files %+v", meta)
 		}
 		if !meta.CreatedAt.Equal(time.Date(2026, 11, 28, 9, 0, 0, 0, time.UTC)) {
@@ -274,7 +275,7 @@ func TestVersionRepositoryReadsSourcesFromBothStores(t *testing.T) {
 	if lockError != nil || !lockFound || string(lockData) != "lock bytes" {
 		t.Errorf("expected the project lock, got %q %v (%v)", lockData, lockFound, lockError)
 	}
-	wantPrompts := []models.VersionSourceFile{{Path: "prompts/a b.md", Data: []byte("spaced")}, {Path: "prompts/draft.md", Data: []byte("draft\x00\xff")}}
+	wantPrompts := []deploymodels.VersionSourceFile{{Path: "prompts/a b.md", Data: []byte("spaced")}, {Path: "prompts/draft.md", Data: []byte("draft\x00\xff")}}
 	if promptsError != nil || !reflect.DeepEqual(prompts, wantPrompts) {
 		t.Errorf("expected %+v, got %+v (%v)", wantPrompts, prompts, promptsError)
 	}
@@ -328,7 +329,7 @@ func TestVersionRepositoryWritesVersionFilesUnderVersionFolder(t *testing.T) {
 	projectStore := storage.NewMemoryFileStore()
 	repository := NewVersionRepository(forgeStore, projectStore)
 	promptData := []byte("draft\x00\xff")
-	diff := models.SpecDiff{SchemaVersion: 1, AddedNodes: []models.NodeSummary{{ID: "post_linkedin", Kind: "action", Effects: "external_write"}}}
+	diff := designmodels.SpecDiff{SchemaVersion: 1, AddedNodes: []designmodels.NodeSummary{{ID: "post_linkedin", Kind: "action", Effects: "external_write"}}}
 
 	writeError := repository.WriteVersionFile("v1.0.0", "prompts/draft.md", promptData)
 	diffError := repository.SaveVersionDiff("v1.0.0", diff)
@@ -364,11 +365,11 @@ func TestVersionRepositoryWritesVersionFilesUnderVersionFolder(t *testing.T) {
 	}
 
 	t.Run("pointer, index and meta paths", func(t *testing.T) {
-		meta := &models.WorkflowVersionMeta{SchemaVersion: 1, Version: "v1.2.0", Files: []models.VersionFileRecord{}}
+		meta := &deploymodels.WorkflowVersionMeta{SchemaVersion: 1, Version: "v1.2.0", Files: []deploymodels.VersionFileRecord{}}
 
 		metaError := repository.SaveVersionMeta(meta)
-		indexError := repository.SaveVersionIndex(&models.VersionIndex{SchemaVersion: 1, Versions: []models.VersionIndexEntry{}})
-		pointerError := repository.SaveLivePointer(&models.LiveVersionPointer{SchemaVersion: 1, LiveVersion: "v1.2.0", Changes: []models.LiveVersionChange{}})
+		indexError := repository.SaveVersionIndex(&deploymodels.VersionIndex{SchemaVersion: 1, Versions: []deploymodels.VersionIndexEntry{}})
+		pointerError := repository.SaveLivePointer(&deploymodels.LiveVersionPointer{SchemaVersion: 1, LiveVersion: "v1.2.0", Changes: []deploymodels.LiveVersionChange{}})
 
 		if metaError != nil || indexError != nil || pointerError != nil {
 			t.Fatalf("expected the saves to work, got %v, %v, %v", metaError, indexError, pointerError)

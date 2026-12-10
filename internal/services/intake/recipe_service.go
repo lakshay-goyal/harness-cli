@@ -9,7 +9,8 @@ import (
 	"unicode"
 
 	"harness_cli/internal/apperrors/intakeerrors"
-	"harness_cli/internal/models"
+	"harness_cli/internal/models/intakemodels"
+	"harness_cli/internal/models/sharedmodels"
 	"harness_cli/internal/repositories/intakerepositories"
 	"harness_cli/internal/repositories/sharedrepositories"
 	"harness_cli/internal/validators"
@@ -21,11 +22,11 @@ const recipeFrontMatterField = "front matter"
 // RecipeService lists, finds, matches and pins the recipes built into this Forge.
 type RecipeService interface {
 	// ListRecipes returns one summary per recipe, sorted by id.
-	ListRecipes() ([]models.RecipeSummary, error)
+	ListRecipes() ([]intakemodels.RecipeSummary, error)
 	// GetRecipe returns one full recipe by id such as "social/x-posting".
-	GetRecipe(id string) (*models.Recipe, error)
+	GetRecipe(id string) (*intakemodels.Recipe, error)
 	// MatchRecipe returns the one recipe that best fits the goal, or nil, nil when there is no single best match.
-	MatchRecipe(goal string) (*models.RecipeSummary, error)
+	MatchRecipe(goal string) (*intakemodels.RecipeSummary, error)
 	// PinRecipe writes the recipe's version and hash into forge.lock.
 	PinRecipe(id string, version string) error
 }
@@ -46,7 +47,7 @@ func NewRecipeService(
 }
 
 // ListRecipes returns the summaries of every recipe. Only the summary fields are checked here.
-func (service *recipeService) ListRecipes() ([]models.RecipeSummary, error) {
+func (service *recipeService) ListRecipes() ([]intakemodels.RecipeSummary, error) {
 	// 1. Read every recipe's front matter from the library.
 	summaries, err := service.recipeRepository.ListRecipeSummaries()
 	if err != nil {
@@ -67,7 +68,7 @@ func (service *recipeService) ListRecipes() ([]models.RecipeSummary, error) {
 }
 
 // GetRecipe loads one recipe and checks every content rule on it.
-func (service *recipeService) GetRecipe(id string) (*models.Recipe, error) {
+func (service *recipeService) GetRecipe(id string) (*intakemodels.Recipe, error) {
 	// 1. Check the id's shape before touching the library.
 	if err := guardRecipeIDShape(id); err != nil {
 		return nil, err
@@ -90,7 +91,7 @@ func (service *recipeService) GetRecipe(id string) (*models.Recipe, error) {
 }
 
 // MatchRecipe finds the one recipe whose keywords fit the goal best. It never calls a model.
-func (service *recipeService) MatchRecipe(goal string) (*models.RecipeSummary, error) {
+func (service *recipeService) MatchRecipe(goal string) (*intakemodels.RecipeSummary, error) {
 	// 1. Check the goal is not blank.
 	if err := validators.RequireNotBlank("goal", goal); err != nil {
 		return nil, err
@@ -158,7 +159,7 @@ func (service *recipeService) PinRecipe(id string, version string) error {
 	}
 
 	// 5. Add the pin, keep the list sorted by id and save.
-	lock.Recipes = append(lock.Recipes, models.LockedItem{ID: recipe.ID, Version: recipe.Version, Hash: recipe.ContentHash})
+	lock.Recipes = append(lock.Recipes, sharedmodels.LockedItem{ID: recipe.ID, Version: recipe.Version, Hash: recipe.ContentHash})
 	sort.Slice(lock.Recipes, func(first int, second int) bool { return lock.Recipes[first].ID < lock.Recipes[second].ID })
 	if err := service.lockRepository.SaveLock(lock); err != nil {
 		service.logger.Error("saving forge.lock failed", "recipe_id", recipe.ID, "error", err)
@@ -196,13 +197,13 @@ func (service *recipeService) logAndReturn(err error) error {
 }
 
 // loadLockOrStartNew reads forge.lock when it exists, or returns an empty lock of the current schema.
-func (service *recipeService) loadLockOrStartNew() (*models.ForgeLock, error) {
+func (service *recipeService) loadLockOrStartNew() (*sharedmodels.ForgeLock, error) {
 	exists, err := service.lockRepository.LockExists()
 	if err != nil {
 		return nil, service.logAndReturn(intakeerrors.NewErrLoadingLock(err))
 	}
 	if !exists {
-		return &models.ForgeLock{SchemaVersion: models.CurrentForgeLockSchemaVersion}, nil
+		return &sharedmodels.ForgeLock{SchemaVersion: sharedmodels.CurrentForgeLockSchemaVersion}, nil
 	}
 
 	lock, err := service.lockRepository.FindLock()
@@ -219,7 +220,7 @@ func (service *recipeService) loadLockOrStartNew() (*models.ForgeLock, error) {
 }
 
 // findPinnedRecipe returns the pin for the recipe id, or nil.
-func findPinnedRecipe(lock *models.ForgeLock, recipeID string) *models.LockedItem {
+func findPinnedRecipe(lock *sharedmodels.ForgeLock, recipeID string) *sharedmodels.LockedItem {
 	for index := range lock.Recipes {
 		if lock.Recipes[index].ID == recipeID {
 			return &lock.Recipes[index]
@@ -229,7 +230,7 @@ func findPinnedRecipe(lock *models.ForgeLock, recipeID string) *models.LockedIte
 }
 
 // guardAndLogExistingPin returns nil for an equal pin (nothing to write) and the conflict error for a different one.
-func (service *recipeService) guardAndLogExistingPin(pinnedItem models.LockedItem, recipe *models.Recipe) error {
+func (service *recipeService) guardAndLogExistingPin(pinnedItem sharedmodels.LockedItem, recipe *intakemodels.Recipe) error {
 	if err := guardPinDoesNotConflict(pinnedItem, recipe); err != nil {
 		service.logger.Error("forge.lock pins the recipe differently", "recipe_id", recipe.ID, "pinned_version", pinnedItem.Version)
 		return err
@@ -275,7 +276,7 @@ func wordsStartWith(words []string, run []string) bool {
 }
 
 // scoreRecipe adds the word count of every keyword found in the goal; each keyword counts once.
-func scoreRecipe(summary models.RecipeSummary, goalWords []string) int {
+func scoreRecipe(summary intakemodels.RecipeSummary, goalWords []string) int {
 	score := 0
 	for _, keyword := range summary.Keywords {
 		keywordWords := splitIntoWords(keyword)

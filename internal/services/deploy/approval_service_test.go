@@ -9,7 +9,8 @@ import (
 
 	"harness_cli/internal/apperrors/deployerrors"
 	"harness_cli/internal/apperrors/sharederrors"
-	"harness_cli/internal/models"
+	"harness_cli/internal/models/deploymodels"
+	"harness_cli/internal/models/sharedmodels"
 	"harness_cli/internal/repositories/deployrepositories"
 	"harness_cli/internal/storage"
 	"harness_cli/internal/testutil"
@@ -29,20 +30,20 @@ func deployApprovalTestStore(t *testing.T) *deployCountingFileStore {
 
 	fileStore := &deployCountingFileStore{MemoryFileStore: storage.NewMemoryFileStore()}
 	repository := deployrepositories.NewApprovalRepository(fileStore)
-	runA := &models.ApprovalFile{SchemaVersion: 1, RunID: deployApprovalRunA, Entries: []models.ApprovalEntry{
-		{NodeID: "approve", Status: models.ApprovalStatusPending, Channel: "cli", Summary: "would post to x: hello",
+	runA := &deploymodels.ApprovalFile{SchemaVersion: 1, RunID: deployApprovalRunA, Entries: []deploymodels.ApprovalEntry{
+		{NodeID: "approve", Status: deploymodels.ApprovalStatusPending, Channel: "cli", Summary: "would post to x: hello",
 			Payload: json.RawMessage(`{"text":"key ` + deployTestSecretValue + `"}`), RequestedAt: "2026-11-28T08:00:05.000Z", TimeoutAt: deployTestFutureTimeout},
-		{NodeID: "approve_li", Status: models.ApprovalStatusApproved, Channel: "cli", Summary: "would post to linkedin",
+		{NodeID: "approve_li", Status: deploymodels.ApprovalStatusApproved, Channel: "cli", Summary: "would post to linkedin",
 			Payload: json.RawMessage(`{}`), RequestedAt: "2026-11-28T08:00:06.000Z", TimeoutAt: deployTestFutureTimeout,
-			DecidedAt: "2026-11-28T08:30:00.000Z", DecidedBy: models.ApprovalDeciderCLI},
+			DecidedAt: "2026-11-28T08:30:00.000Z", DecidedBy: deploymodels.ApprovalDeciderCLI},
 	}}
-	runB := &models.ApprovalFile{SchemaVersion: 1, RunID: deployApprovalRunB, Entries: []models.ApprovalEntry{
-		{NodeID: "notify", Status: models.ApprovalStatusTimedOut, Channel: "cli", Summary: "would email", Payload: json.RawMessage(`{}`),
+	runB := &deploymodels.ApprovalFile{SchemaVersion: 1, RunID: deployApprovalRunB, Entries: []deploymodels.ApprovalEntry{
+		{NodeID: "notify", Status: deploymodels.ApprovalStatusTimedOut, Channel: "cli", Summary: "would email", Payload: json.RawMessage(`{}`),
 			RequestedAt: "2026-11-27T07:00:00.000Z", TimeoutAt: "2026-11-28T07:00:00.000Z", DecidedAt: "2026-11-28T07:00:00.000Z", DecidedBy: "timeout"},
-		{NodeID: "publish", Status: models.ApprovalStatusPending, Channel: "cli", Summary: "would post to x: bye",
+		{NodeID: "publish", Status: deploymodels.ApprovalStatusPending, Channel: "cli", Summary: "would post to x: bye",
 			Payload: json.RawMessage(`{"text":"bye"}`), RequestedAt: "2026-11-28T07:00:00.000Z", TimeoutAt: deployTestNowTimeout},
 	}}
-	for _, approvalFile := range []*models.ApprovalFile{runA, runB} {
+	for _, approvalFile := range []*deploymodels.ApprovalFile{runA, runB} {
 		if err := repository.SaveApprovalFile(approvalFile); err != nil {
 			t.Fatalf("could not save the approval file: %v", err)
 		}
@@ -77,7 +78,7 @@ func TestListPendingApprovalsSortsAndMarksExpired(t *testing.T) {
 		t.Errorf("expected run A's approve second and not expired, got %+v", pending[1])
 	}
 	payload := string(pending[1].Entry.Payload)
-	if strings.Contains(payload, deployTestSecretValue) || !strings.Contains(payload, models.SecretRedactionMarker) {
+	if strings.Contains(payload, deployTestSecretValue) || !strings.Contains(payload, sharedmodels.SecretRedactionMarker) {
 		t.Errorf("expected the payload redacted, got %s", payload)
 	}
 	if emptyError != nil || len(emptyPending) != 0 {
@@ -94,17 +95,17 @@ func TestDecideApprovalChangesOnlyPendingEntries(t *testing.T) {
 		fileStore := deployApprovalTestStore(t)
 		approvalService := deployNewApprovalService(fileStore)
 
-		entry, err := approvalService.DecideApproval(models.ApprovalDecision{RunID: deployApprovalRunA, NodeID: "approve",
-			Decision: models.ApprovalStatusApproved, DecidedBy: models.ApprovalDeciderCLI})
+		entry, err := approvalService.DecideApproval(deploymodels.ApprovalDecision{RunID: deployApprovalRunA, NodeID: "approve",
+			Decision: deploymodels.ApprovalStatusApproved, DecidedBy: deploymodels.ApprovalDeciderCLI})
 
 		if err != nil {
 			t.Fatalf("expected no error, got %v", err)
 		}
-		if entry.Status != models.ApprovalStatusApproved || entry.DecidedAt != "2026-11-28T09:00:00.000Z" || entry.DecidedBy != "cli" {
+		if entry.Status != deploymodels.ApprovalStatusApproved || entry.DecidedAt != "2026-11-28T09:00:00.000Z" || entry.DecidedBy != "cli" {
 			t.Errorf("expected an approval stamped now by cli, got %+v", entry)
 		}
 		saved, err := deployrepositories.NewApprovalRepository(fileStore).FindApprovalFile(deployApprovalRunA)
-		if err != nil || saved.Entries[0].Status != models.ApprovalStatusApproved || saved.Entries[1].DecidedAt != "2026-11-28T08:30:00.000Z" {
+		if err != nil || saved.Entries[0].Status != deploymodels.ApprovalStatusApproved || saved.Entries[1].DecidedAt != "2026-11-28T08:30:00.000Z" {
 			t.Errorf("expected only the pending entry changed in the file, got %+v (%v)", saved, err)
 		}
 	})
@@ -112,34 +113,34 @@ func TestDecideApprovalChangesOnlyPendingEntries(t *testing.T) {
 	t.Run("reject an expired entry (E31)", func(t *testing.T) {
 		approvalService := deployNewApprovalService(deployApprovalTestStore(t))
 
-		entry, err := approvalService.DecideApproval(models.ApprovalDecision{RunID: deployApprovalRunB, NodeID: "publish",
-			Decision: models.ApprovalStatusRejected, DecidedBy: models.ApprovalDeciderCLI, Reason: "too late"})
+		entry, err := approvalService.DecideApproval(deploymodels.ApprovalDecision{RunID: deployApprovalRunB, NodeID: "publish",
+			Decision: deploymodels.ApprovalStatusRejected, DecidedBy: deploymodels.ApprovalDeciderCLI, Reason: "too late"})
 
-		if err != nil || entry.Status != models.ApprovalStatusRejected || entry.Reason != "too late" {
+		if err != nil || entry.Status != deploymodels.ApprovalStatusRejected || entry.Reason != "too late" {
 			t.Errorf("expected the rejection to work, got %+v (%v)", entry, err)
 		}
 	})
 
 	errorCases := []struct {
 		name          string
-		decision      models.ApprovalDecision
+		decision      deploymodels.ApprovalDecision
 		requireResult func(t *testing.T, err error)
 	}{
-		{name: "timed out (E30)", decision: models.ApprovalDecision{RunID: deployApprovalRunB, NodeID: "notify", Decision: models.ApprovalStatusApproved, DecidedBy: "cli"},
+		{name: "timed out (E30)", decision: deploymodels.ApprovalDecision{RunID: deployApprovalRunB, NodeID: "notify", Decision: deploymodels.ApprovalStatusApproved, DecidedBy: "cli"},
 			requireResult: func(t *testing.T, err error) {
 				t.Helper()
-				deployRequireAlreadyDecided(t, err, models.ApprovalStatusTimedOut)
+				deployRequireAlreadyDecided(t, err, deploymodels.ApprovalStatusTimedOut)
 			}},
-		{name: "already approved", decision: models.ApprovalDecision{RunID: deployApprovalRunA, NodeID: "approve_li", Decision: models.ApprovalStatusRejected, DecidedBy: "cli", Reason: "no"},
+		{name: "already approved", decision: deploymodels.ApprovalDecision{RunID: deployApprovalRunA, NodeID: "approve_li", Decision: deploymodels.ApprovalStatusRejected, DecidedBy: "cli", Reason: "no"},
 			requireResult: func(t *testing.T, err error) {
 				t.Helper()
-				deployRequireAlreadyDecided(t, err, models.ApprovalStatusApproved)
+				deployRequireAlreadyDecided(t, err, deploymodels.ApprovalStatusApproved)
 			}},
-		{name: "approve at timeout_at (E31)", decision: models.ApprovalDecision{RunID: deployApprovalRunB, NodeID: "publish", Decision: models.ApprovalStatusApproved, DecidedBy: "cli"},
+		{name: "approve at timeout_at (E31)", decision: deploymodels.ApprovalDecision{RunID: deployApprovalRunB, NodeID: "publish", Decision: deploymodels.ApprovalStatusApproved, DecidedBy: "cli"},
 			requireResult: deployRequireExpired},
-		{name: "missing file", decision: models.ApprovalDecision{RunID: "run-20261128T060000-cccccc", NodeID: "approve", Decision: models.ApprovalStatusApproved, DecidedBy: "cli"},
+		{name: "missing file", decision: deploymodels.ApprovalDecision{RunID: "run-20261128T060000-cccccc", NodeID: "approve", Decision: deploymodels.ApprovalStatusApproved, DecidedBy: "cli"},
 			requireResult: deployRequireApprovalNotFound},
-		{name: "missing node", decision: models.ApprovalDecision{RunID: deployApprovalRunA, NodeID: "nope", Decision: models.ApprovalStatusApproved, DecidedBy: "cli"},
+		{name: "missing node", decision: deploymodels.ApprovalDecision{RunID: deployApprovalRunA, NodeID: "nope", Decision: deploymodels.ApprovalStatusApproved, DecidedBy: "cli"},
 			requireResult: deployRequireApprovalNotFound},
 	}
 	for _, errorCase := range errorCases {
@@ -170,7 +171,7 @@ func TestDecideApprovalChangesOnlyPendingEntries(t *testing.T) {
 		before, _ := fileStore.MemoryFileStore.ReadFile("approvals/" + deployApprovalRunA + ".json")
 		approvalService := deployNewApprovalService(fileStore)
 
-		_, err := approvalService.DecideApproval(models.ApprovalDecision{RunID: deployApprovalRunA, Decision: models.ApprovalStatusApproved, DecidedBy: "cli"})
+		_, err := approvalService.DecideApproval(deploymodels.ApprovalDecision{RunID: deployApprovalRunA, Decision: deploymodels.ApprovalStatusApproved, DecidedBy: "cli"})
 
 		deployRequireInvalidField(t, err, "node")
 		after, _ := fileStore.MemoryFileStore.ReadFile("approvals/" + deployApprovalRunA + ".json")
@@ -181,33 +182,33 @@ func TestDecideApprovalChangesOnlyPendingEntries(t *testing.T) {
 
 	noNodeCases := []struct {
 		name          string
-		entries       []models.ApprovalEntry
+		entries       []deploymodels.ApprovalEntry
 		requireResult func(t *testing.T, err error)
 	}{
-		{name: "one timed-out entry without a node (E30, review F06)", entries: []models.ApprovalEntry{deployDecidedApprovalEntry("approve", models.ApprovalStatusTimedOut)},
+		{name: "one timed-out entry without a node (E30, review F06)", entries: []deploymodels.ApprovalEntry{deployDecidedApprovalEntry("approve", deploymodels.ApprovalStatusTimedOut)},
 			requireResult: func(t *testing.T, err error) {
 				t.Helper()
-				deployRequireAlreadyDecided(t, err, models.ApprovalStatusTimedOut)
+				deployRequireAlreadyDecided(t, err, deploymodels.ApprovalStatusTimedOut)
 			}},
-		{name: "only decided entries without a node (review F06)", entries: []models.ApprovalEntry{
-			deployDecidedApprovalEntry("approve", models.ApprovalStatusRejected), deployDecidedApprovalEntry("approve_li", models.ApprovalStatusApproved)},
+		{name: "only decided entries without a node (review F06)", entries: []deploymodels.ApprovalEntry{
+			deployDecidedApprovalEntry("approve", deploymodels.ApprovalStatusRejected), deployDecidedApprovalEntry("approve_li", deploymodels.ApprovalStatusApproved)},
 			requireResult: func(t *testing.T, err error) {
 				t.Helper()
-				deployRequireAlreadyDecided(t, err, models.ApprovalStatusRejected)
+				deployRequireAlreadyDecided(t, err, deploymodels.ApprovalStatusRejected)
 			}},
-		{name: "no entries without a node (review F06)", entries: []models.ApprovalEntry{}, requireResult: deployRequireApprovalNotFound},
+		{name: "no entries without a node (review F06)", entries: []deploymodels.ApprovalEntry{}, requireResult: deployRequireApprovalNotFound},
 	}
 	for _, noNodeCase := range noNodeCases {
 		t.Run(noNodeCase.name, func(t *testing.T) {
 			fileStore := &deployCountingFileStore{MemoryFileStore: storage.NewMemoryFileStore()}
-			approvalFile := &models.ApprovalFile{SchemaVersion: 1, RunID: deployApprovalRunA, Entries: noNodeCase.entries}
+			approvalFile := &deploymodels.ApprovalFile{SchemaVersion: 1, RunID: deployApprovalRunA, Entries: noNodeCase.entries}
 			if err := deployrepositories.NewApprovalRepository(fileStore).SaveApprovalFile(approvalFile); err != nil {
 				t.Fatalf("could not save the approval file: %v", err)
 			}
 			before, _ := fileStore.MemoryFileStore.ReadFile("approvals/" + deployApprovalRunA + ".json")
 			approvalService := deployNewApprovalService(fileStore)
 
-			_, err := approvalService.DecideApproval(models.ApprovalDecision{RunID: deployApprovalRunA, Decision: models.ApprovalStatusApproved, DecidedBy: "cli"})
+			_, err := approvalService.DecideApproval(deploymodels.ApprovalDecision{RunID: deployApprovalRunA, Decision: deploymodels.ApprovalStatusApproved, DecidedBy: "cli"})
 
 			noNodeCase.requireResult(t, err)
 			after, _ := fileStore.MemoryFileStore.ReadFile("approvals/" + deployApprovalRunA + ".json")
@@ -220,7 +221,7 @@ func TestDecideApprovalChangesOnlyPendingEntries(t *testing.T) {
 	t.Run("one pending without a node", func(t *testing.T) {
 		approvalService := deployNewApprovalService(deployApprovalTestStore(t))
 
-		entry, err := approvalService.DecideApproval(models.ApprovalDecision{RunID: deployApprovalRunA, Decision: models.ApprovalStatusApproved, DecidedBy: "cli"})
+		entry, err := approvalService.DecideApproval(deploymodels.ApprovalDecision{RunID: deployApprovalRunA, Decision: deploymodels.ApprovalStatusApproved, DecidedBy: "cli"})
 
 		if err != nil || entry.NodeID != "approve" {
 			t.Errorf("expected the only pending entry decided, got %+v (%v)", entry, err)
@@ -240,8 +241,8 @@ func deployRequireAlreadyDecided(t *testing.T, err error, status string) {
 }
 
 // deployDecidedApprovalEntry is an entry of approvals/<run>.json that is no longer pending.
-func deployDecidedApprovalEntry(nodeID string, status string) models.ApprovalEntry {
-	return models.ApprovalEntry{NodeID: nodeID, Status: status, Channel: "cli", Summary: "would post", Payload: json.RawMessage(`{}`),
+func deployDecidedApprovalEntry(nodeID string, status string) deploymodels.ApprovalEntry {
+	return deploymodels.ApprovalEntry{NodeID: nodeID, Status: status, Channel: "cli", Summary: "would post", Payload: json.RawMessage(`{}`),
 		RequestedAt: "2026-11-27T07:00:00.000Z", TimeoutAt: "2026-11-28T07:00:00.000Z", DecidedAt: "2026-11-28T07:00:00.000Z", DecidedBy: "timeout"}
 }
 
@@ -274,20 +275,20 @@ func TestDecisionInputsAreValidated(t *testing.T) {
 	validRunID := deployApprovalRunA
 	testCases := []struct {
 		name          string
-		decision      models.ApprovalDecision
+		decision      deploymodels.ApprovalDecision
 		expectedField string
 	}{
-		{name: "path traversal (E33)", decision: models.ApprovalDecision{RunID: "../../etc", NodeID: "approve", Decision: "approved", DecidedBy: "cli"}, expectedField: "run_id"},
-		{name: "upper-case hex", decision: models.ApprovalDecision{RunID: "run-20261128T080000-AAAAAA", NodeID: "approve", Decision: "approved", DecidedBy: "cli"}, expectedField: "run_id"},
-		{name: "trailing newline", decision: models.ApprovalDecision{RunID: validRunID + "\n", NodeID: "approve", Decision: "approved", DecidedBy: "cli"}, expectedField: "run_id"},
-		{name: "empty run id", decision: models.ApprovalDecision{RunID: "", NodeID: "approve", Decision: "approved", DecidedBy: "cli"}, expectedField: "run_id"},
-		{name: "unicode digits", decision: models.ApprovalDecision{RunID: "run-２０２６1128T080000-aaaaaa", NodeID: "approve", Decision: "approved", DecidedBy: "cli"}, expectedField: "run_id"},
-		{name: "blank reason", decision: models.ApprovalDecision{RunID: validRunID, NodeID: "approve", Decision: "rejected", DecidedBy: "cli", Reason: ""}, expectedField: "reason"},
-		{name: "spaces only", decision: models.ApprovalDecision{RunID: validRunID, NodeID: "approve", Decision: "rejected", DecidedBy: "cli", Reason: "   "}, expectedField: "reason"},
-		{name: "line feed (E34)", decision: models.ApprovalDecision{RunID: validRunID, NodeID: "approve", Decision: "rejected", DecidedBy: "cli", Reason: "bad tone\nretry"}, expectedField: "reason"},
-		{name: "carriage return", decision: models.ApprovalDecision{RunID: validRunID, NodeID: "approve", Decision: "rejected", DecidedBy: "cli", Reason: "bad tone\rretry"}, expectedField: "reason"},
-		{name: "501 characters", decision: models.ApprovalDecision{RunID: validRunID, NodeID: "approve", Decision: "rejected", DecidedBy: "cli", Reason: strings.Repeat("é", 501)}, expectedField: "reason"},
-		{name: "unknown decision", decision: models.ApprovalDecision{RunID: validRunID, NodeID: "approve", Decision: "maybe", DecidedBy: "cli"}, expectedField: "decision"},
+		{name: "path traversal (E33)", decision: deploymodels.ApprovalDecision{RunID: "../../etc", NodeID: "approve", Decision: "approved", DecidedBy: "cli"}, expectedField: "run_id"},
+		{name: "upper-case hex", decision: deploymodels.ApprovalDecision{RunID: "run-20261128T080000-AAAAAA", NodeID: "approve", Decision: "approved", DecidedBy: "cli"}, expectedField: "run_id"},
+		{name: "trailing newline", decision: deploymodels.ApprovalDecision{RunID: validRunID + "\n", NodeID: "approve", Decision: "approved", DecidedBy: "cli"}, expectedField: "run_id"},
+		{name: "empty run id", decision: deploymodels.ApprovalDecision{RunID: "", NodeID: "approve", Decision: "approved", DecidedBy: "cli"}, expectedField: "run_id"},
+		{name: "unicode digits", decision: deploymodels.ApprovalDecision{RunID: "run-２０２６1128T080000-aaaaaa", NodeID: "approve", Decision: "approved", DecidedBy: "cli"}, expectedField: "run_id"},
+		{name: "blank reason", decision: deploymodels.ApprovalDecision{RunID: validRunID, NodeID: "approve", Decision: "rejected", DecidedBy: "cli", Reason: ""}, expectedField: "reason"},
+		{name: "spaces only", decision: deploymodels.ApprovalDecision{RunID: validRunID, NodeID: "approve", Decision: "rejected", DecidedBy: "cli", Reason: "   "}, expectedField: "reason"},
+		{name: "line feed (E34)", decision: deploymodels.ApprovalDecision{RunID: validRunID, NodeID: "approve", Decision: "rejected", DecidedBy: "cli", Reason: "bad tone\nretry"}, expectedField: "reason"},
+		{name: "carriage return", decision: deploymodels.ApprovalDecision{RunID: validRunID, NodeID: "approve", Decision: "rejected", DecidedBy: "cli", Reason: "bad tone\rretry"}, expectedField: "reason"},
+		{name: "501 characters", decision: deploymodels.ApprovalDecision{RunID: validRunID, NodeID: "approve", Decision: "rejected", DecidedBy: "cli", Reason: strings.Repeat("é", 501)}, expectedField: "reason"},
+		{name: "unknown decision", decision: deploymodels.ApprovalDecision{RunID: validRunID, NodeID: "approve", Decision: "maybe", DecidedBy: "cli"}, expectedField: "decision"},
 	}
 	for _, testCase := range testCases {
 		t.Run(testCase.name, func(t *testing.T) {
@@ -307,10 +308,10 @@ func TestDecisionInputsAreValidated(t *testing.T) {
 	t.Run("500 multibyte characters are fine", func(t *testing.T) {
 		approvalService := deployNewApprovalService(deployApprovalTestStore(t))
 
-		entry, err := approvalService.DecideApproval(models.ApprovalDecision{RunID: validRunID, NodeID: "approve", Decision: "rejected",
+		entry, err := approvalService.DecideApproval(deploymodels.ApprovalDecision{RunID: validRunID, NodeID: "approve", Decision: "rejected",
 			DecidedBy: "cli", Reason: strings.Repeat("é", 500)})
 
-		if err != nil || entry.Status != models.ApprovalStatusRejected {
+		if err != nil || entry.Status != deploymodels.ApprovalStatusRejected {
 			t.Errorf("expected 500 runes to be accepted, got %v", err)
 		}
 	})
@@ -319,7 +320,7 @@ func TestDecisionInputsAreValidated(t *testing.T) {
 // Review B23: a failed list, read or write of an approval file is logged and returned as ErrLoadingDeployment or
 // ErrSavingDeployment (exit 1), never as the raw storage error.
 func TestApprovalStorageFailuresReturnTypedErrors(t *testing.T) {
-	approveRunA := models.ApprovalDecision{RunID: deployApprovalRunA, NodeID: "approve", Decision: models.ApprovalStatusApproved, DecidedBy: "cli"}
+	approveRunA := deploymodels.ApprovalDecision{RunID: deployApprovalRunA, NodeID: "approve", Decision: deploymodels.ApprovalStatusApproved, DecidedBy: "cli"}
 	testCases := []struct {
 		name              string
 		fileStore         func(t *testing.T) storage.FileStore

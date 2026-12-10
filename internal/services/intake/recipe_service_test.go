@@ -14,7 +14,7 @@ import (
 	"harness_cli/internal/apperrors/intakeerrors"
 	"harness_cli/internal/apperrors/sharederrors"
 	"harness_cli/internal/assets"
-	"harness_cli/internal/models"
+	"harness_cli/internal/models/intakemodels"
 	"harness_cli/internal/repositories/intakerepositories"
 	"harness_cli/internal/repositories/sharedrepositories"
 	"harness_cli/internal/storage"
@@ -79,20 +79,20 @@ func (store *recipeServiceCountingStore) WriteFile(relativePath string, data []b
 
 // recipeServiceFakeRepository is a recipe repository that returns fixed answers and counts calls.
 type recipeServiceFakeRepository struct {
-	summaries  []models.RecipeSummary
+	summaries  []intakemodels.RecipeSummary
 	listError  error
 	callCount  int
 	foundCount int
 }
 
 // ListRecipeSummaries returns the fixed answer.
-func (fake *recipeServiceFakeRepository) ListRecipeSummaries() ([]models.RecipeSummary, error) {
+func (fake *recipeServiceFakeRepository) ListRecipeSummaries() ([]intakemodels.RecipeSummary, error) {
 	fake.callCount++
 	return fake.summaries, fake.listError
 }
 
 // FindRecipe counts the call and finds nothing.
-func (fake *recipeServiceFakeRepository) FindRecipe(string) (*models.Recipe, error) {
+func (fake *recipeServiceFakeRepository) FindRecipe(string) (*intakemodels.Recipe, error) {
 	fake.callCount++
 	fake.foundCount++
 	return nil, nil
@@ -337,8 +337,8 @@ func TestListRecipesReportsMissingLibraryAndAcceptsEmptyLibrary(t *testing.T) {
 
 // T07 (R04, R03, E05): duplicate ids fail the whole list, and a read error is ErrLoadingRecipes with its cause.
 func TestListRecipesFailsWholeWhenTwoRecipesShareAnID(t *testing.T) {
-	validSummary := models.RecipeSummary{ID: "social/demo", Version: "v1.0.0", Title: "T", Description: "D", Keywords: []string{"demo"}}
-	duplicateFake := &recipeServiceFakeRepository{summaries: []models.RecipeSummary{validSummary, validSummary}}
+	validSummary := intakemodels.RecipeSummary{ID: "social/demo", Version: "v1.0.0", Title: "T", Description: "D", Keywords: []string{"demo"}}
+	duplicateFake := &recipeServiceFakeRepository{summaries: []intakemodels.RecipeSummary{validSummary, validSummary}}
 	failingFake := &recipeServiceFakeRepository{listError: testutil.ErrDiskFull}
 
 	_, duplicateError := NewRecipeService(duplicateFake, sharedrepositories.NewLockRepository(storage.NewMemoryFileStore()), testutil.DiscardLogger()).ListRecipes()
@@ -834,7 +834,7 @@ func recipeExpansionNewIDs() []string {
 }
 
 // recipeExpansionLoad loads one embedded recipe through the real service or stops the test.
-func recipeExpansionLoad(t *testing.T, recipeID string) *models.Recipe {
+func recipeExpansionLoad(t *testing.T, recipeID string) *intakemodels.Recipe {
 	t.Helper()
 
 	recipe, err := recipeServiceOnEmbedded(storage.NewMemoryFileStore(), testutil.DiscardLogger()).GetRecipe(recipeID)
@@ -991,7 +991,7 @@ func TestRecipeSlotsNeverReuseABaseSlotID(t *testing.T) {
 const recipeExpansionMinimumKeywordCount = 60
 
 // recipeExpansionTextsWithoutAllowedDigits returns the text parts that R05 scans, with RFC 8058, L0-L3 and SC1-SC9 removed.
-func recipeExpansionTextsWithoutAllowedDigits(recipe *models.Recipe) []string {
+func recipeExpansionTextsWithoutAllowedDigits(recipe *intakemodels.Recipe) []string {
 	texts := []string{recipe.Description, recipe.Body}
 	texts = append(texts, recipe.Checklist...)
 	texts = append(texts, recipe.KnownLimits...)

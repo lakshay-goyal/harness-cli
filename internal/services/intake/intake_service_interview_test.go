@@ -16,7 +16,8 @@ import (
 	"harness_cli/internal/apperrors/intakeerrors"
 	"harness_cli/internal/apperrors/sharederrors"
 	"harness_cli/internal/assets"
-	"harness_cli/internal/models"
+	"harness_cli/internal/models/intakemodels"
+	"harness_cli/internal/models/sharedmodels"
 	"harness_cli/internal/requests"
 	"harness_cli/internal/testutil"
 )
@@ -67,9 +68,9 @@ func TestRunIntakeAsksHighLeverageSlotsFirstAndStopsAtAmbiguityZero(t *testing.T
 // T11 (R11, R19, E-36): a recipe with 20 required slots gets exactly 16 questions; the rest are assumed.
 func TestRunIntakeNeverAsksMoreThanSixteenQuestions(t *testing.T) {
 	harness := newTestIntakeService(t, intakeTestOptions{})
-	recipeSlots := []models.RecipeSlot{}
+	recipeSlots := []intakemodels.RecipeSlot{}
 	for number := 1; number <= 20; number++ {
-		recipeSlots = append(recipeSlots, models.RecipeSlot{
+		recipeSlots = append(recipeSlots, intakemodels.RecipeSlot{
 			ID: fmt.Sprintf("recipe_slot_%02d", number), Question: fmt.Sprintf("Recipe question %d?", number),
 			Default: "standard", Leverage: 85, Required: true,
 		})
@@ -133,7 +134,7 @@ func TestRunIntakeProposalCallUsesInterviewerProfileAndDataBlock(t *testing.T) {
 		t.Fatalf("expected exactly one proposal call, got %d (tasks %v)", len(proposalCalls), harness.core.tasks)
 	}
 	request := proposalCalls[0]
-	if request.ProfileName != models.ProfileInterviewer || request.Model != intakeTestProfileModel || request.SystemPrompt != intakeTestSystemPrompt {
+	if request.ProfileName != sharedmodels.ProfileInterviewer || request.Model != intakeTestProfileModel || request.SystemPrompt != intakeTestSystemPrompt {
 		t.Errorf("unexpected profile fields: %q %q %q", request.ProfileName, request.Model, request.SystemPrompt)
 	}
 	if request.AllowedTools == nil || len(request.AllowedTools) != 0 || request.WriteAllowlist == nil || len(request.WriteAllowlist) != 0 {
@@ -217,7 +218,7 @@ func TestRunIntakeAppliesOnlyEvidencedSafePrefills(t *testing.T) {
 			if harness.prompter.askCount("owner_timezone") != 1 || saved.OwnerTimezone != "UTC" {
 				t.Errorf("expected owner_timezone asked once and UTC kept, got %d %q", harness.prompter.askCount("owner_timezone"), saved.OwnerTimezone)
 			}
-			if testCase.checkAutonomyL1 && (harness.prompter.askCount("autonomy") != 1 || saved.Autonomy != models.AutonomyApproveEach) {
+			if testCase.checkAutonomyL1 && (harness.prompter.askCount("autonomy") != 1 || saved.Autonomy != intakemodels.AutonomyApproveEach) {
 				t.Errorf("expected autonomy asked and answered L1, got %q", saved.Autonomy)
 			}
 		})
@@ -455,7 +456,7 @@ func TestRunIntakeReturnsPrompterAndSinkErrorsUnchanged(t *testing.T) {
 			t.Fatalf("expected ErrAnswerMissing, got %v", err)
 		}
 		requireExitCode(t, err, sharederrors.ExitCodeInvalidInput)
-		if status := harness.intakeStatus(t); status != models.PhaseStatusRunning {
+		if status := harness.intakeStatus(t); status != sharedmodels.PhaseStatusRunning {
 			t.Errorf("expected intake running, got %q", status)
 		}
 		harness.requireNoIntentFile(t)
@@ -514,14 +515,14 @@ func TestRunIntakeAsksCanaryRunsWhenAutonomyIsL2(t *testing.T) {
 		if harness.prompter.askIndex("canary_runs") < harness.prompter.askIndex("autonomy") {
 			t.Errorf("expected canary_runs asked after autonomy")
 		}
-		if saved := harness.savedIntent(t); saved.CanaryRuns != 3 || saved.Autonomy != models.AutonomyApproveFirstRuns {
+		if saved := harness.savedIntent(t); saved.CanaryRuns != 3 || saved.Autonomy != intakemodels.AutonomyApproveFirstRuns {
 			t.Errorf("expected L2 with canary_runs 3, got %q %d", saved.Autonomy, saved.CanaryRuns)
 		}
 	})
 
 	t.Run("L2 by default under use-defaults", func(t *testing.T) {
 		harness := newTestIntakeService(t, intakeTestOptions{})
-		harness.recipes.recipe = intakeTestRecipe(models.RecipeSlot{ID: "autonomy", Default: "L2"})
+		harness.recipes.recipe = intakeTestRecipe(intakemodels.RecipeSlot{ID: "autonomy", Default: "L2"})
 
 		_, err := harness.runIntake(requests.IntakeRequest{Goal: intakeTestGoal, UseDefaults: true})
 
@@ -537,7 +538,7 @@ func TestRunIntakeAsksCanaryRunsWhenAutonomyIsL2(t *testing.T) {
 
 	t.Run("recipe also has canary_runs", func(t *testing.T) {
 		harness := newTestIntakeService(t, intakeTestOptions{})
-		harness.recipes.recipe = intakeTestRecipe(models.RecipeSlot{ID: "canary_runs", Question: "How many canary runs?", Default: "5", Leverage: 10, IntentField: "canary_runs"})
+		harness.recipes.recipe = intakeTestRecipe(intakemodels.RecipeSlot{ID: "canary_runs", Question: "How many canary runs?", Default: "5", Leverage: 10, IntentField: "canary_runs"})
 		harness.prompter.answers["autonomy"] = []string{"L2"}
 
 		_, err := harness.runIntake(intakeTestRequest())
@@ -557,56 +558,56 @@ func TestFillStructuredFieldsFromAssumptions(t *testing.T) {
 	testCases := []struct {
 		name    string
 		answers map[string]string
-		check   func(t *testing.T, intent *models.IntentContract)
+		check   func(t *testing.T, intent *intakemodels.IntentContract)
 	}{
-		{name: "budget with dollar sign and per month", answers: map[string]string{"budget": "$20 per month"}, check: func(t *testing.T, intent *models.IntentContract) {
+		{name: "budget with dollar sign and per month", answers: map[string]string{"budget": "$20 per month"}, check: func(t *testing.T, intent *intakemodels.IntentContract) {
 			t.Helper()
 
 			if intent.Budget.LLMUSDPerMonth != 20 {
 				t.Errorf("expected budget 20, got %v", intent.Budget.LLMUSDPerMonth)
 			}
 		}},
-		{name: "inputs none in any case", answers: map[string]string{"inputs": "NONE"}, check: func(t *testing.T, intent *models.IntentContract) {
+		{name: "inputs none in any case", answers: map[string]string{"inputs": "NONE"}, check: func(t *testing.T, intent *intakemodels.IntentContract) {
 			t.Helper()
 
 			if intent.Inputs != nil {
 				t.Errorf("expected no inputs, got %+v", intent.Inputs)
 			}
 		}},
-		{name: "inputs named source", answers: map[string]string{"inputs": "my content sheet"}, check: func(t *testing.T, intent *models.IntentContract) {
+		{name: "inputs named source", answers: map[string]string{"inputs": "my content sheet"}, check: func(t *testing.T, intent *intakemodels.IntentContract) {
 			t.Helper()
 
-			if !reflect.DeepEqual(intent.Inputs, []models.NamedSource{{Name: "source", Value: "my content sheet"}}) {
+			if !reflect.DeepEqual(intent.Inputs, []intakemodels.NamedSource{{Name: "source", Value: "my content sheet"}}) {
 				t.Errorf("expected one source input, got %+v", intent.Inputs)
 			}
 		}},
-		{name: "outputs destination", answers: map[string]string{}, check: func(t *testing.T, intent *models.IntentContract) {
+		{name: "outputs destination", answers: map[string]string{}, check: func(t *testing.T, intent *intakemodels.IntentContract) {
 			t.Helper()
 
-			if !reflect.DeepEqual(intent.Outputs, []models.NamedSource{{Name: "destination", Value: "x.com/me"}}) {
+			if !reflect.DeepEqual(intent.Outputs, []intakemodels.NamedSource{{Name: "destination", Value: "x.com/me"}}) {
 				t.Errorf("expected one destination output, got %+v", intent.Outputs)
 			}
 		}},
-		{name: "irreversible actions split and financial marked", answers: map[string]string{"irreversible_actions": "send email; pay invoice"}, check: func(t *testing.T, intent *models.IntentContract) {
+		{name: "irreversible actions split and financial marked", answers: map[string]string{"irreversible_actions": "send email; pay invoice"}, check: func(t *testing.T, intent *intakemodels.IntentContract) {
 			t.Helper()
 
-			expected := []models.IrreversibleAction{{Action: "send email"}, {Action: "pay invoice", Financial: true}}
+			expected := []intakemodels.IrreversibleAction{{Action: "send email"}, {Action: "pay invoice", Financial: true}}
 			if !reflect.DeepEqual(intent.IrreversibleActions, expected) {
 				t.Errorf("expected %+v, got %+v", expected, intent.IrreversibleActions)
 			}
 		}},
-		{name: "commas, blanks and fail-closed financial words", answers: map[string]string{"irreversible_actions": "upload payload, , delete files;"}, check: func(t *testing.T, intent *models.IntentContract) {
+		{name: "commas, blanks and fail-closed financial words", answers: map[string]string{"irreversible_actions": "upload payload, , delete files;"}, check: func(t *testing.T, intent *intakemodels.IntentContract) {
 			t.Helper()
 
-			expected := []models.IrreversibleAction{{Action: "upload payload", Financial: true}, {Action: "delete files"}}
+			expected := []intakemodels.IrreversibleAction{{Action: "upload payload", Financial: true}, {Action: "delete files"}}
 			if !reflect.DeepEqual(intent.IrreversibleActions, expected) {
 				t.Errorf("expected %+v, got %+v", expected, intent.IrreversibleActions)
 			}
 		}},
-		{name: "no failure_notify gets the forge status default", answers: map[string]string{}, check: func(t *testing.T, intent *models.IntentContract) {
+		{name: "no failure_notify gets the forge status default", answers: map[string]string{}, check: func(t *testing.T, intent *intakemodels.IntentContract) {
 			t.Helper()
 
-			expected := models.FailurePolicy{Notify: "forge status", On: []string{"run_failed"}}
+			expected := intakemodels.FailurePolicy{Notify: "forge status", On: []string{"run_failed"}}
 			if !reflect.DeepEqual(intent.FailurePolicy, expected) {
 				t.Errorf("expected %+v, got %+v", expected, intent.FailurePolicy)
 			}
@@ -636,7 +637,7 @@ func TestFillStructuredFieldsFromAssumptions(t *testing.T) {
 func TestRunIntakeRegulatedGoalLeavesWithAutonomyAtMostL1(t *testing.T) {
 	t.Run("applied after the last answer", func(t *testing.T) {
 		harness := newTestIntakeService(t, intakeTestOptions{})
-		verdict := intakeRegulatedVerdict(models.RegulatedDomainFinance)
+		verdict := intakeRegulatedVerdict(sharedmodels.RegulatedDomainFinance)
 		harness.policy.verdict = verdict
 		harness.prompter.answers["autonomy"] = []string{"L3"}
 
@@ -650,14 +651,14 @@ func TestRunIntakeRegulatedGoalLeavesWithAutonomyAtMostL1(t *testing.T) {
 			t.Errorf("expected the verdict applied after all %d questions, applied after %d", len(harness.prompter.asked), harness.policy.askedCountWhenApplied)
 		}
 		saved := harness.savedIntent(t)
-		if saved.Autonomy != models.AutonomyApproveEach || saved.RegulatedDomain != models.RegulatedDomainFinance {
+		if saved.Autonomy != intakemodels.AutonomyApproveEach || saved.RegulatedDomain != sharedmodels.RegulatedDomainFinance {
 			t.Errorf("expected L1 and finance saved, got %q %q", saved.Autonomy, saved.RegulatedDomain)
 		}
 	})
 
 	t.Run("apply error", func(t *testing.T) {
 		harness := newTestIntakeService(t, intakeTestOptions{})
-		harness.policy.verdict = intakeRegulatedVerdict(models.RegulatedDomainFinance)
+		harness.policy.verdict = intakeRegulatedVerdict(sharedmodels.RegulatedDomainFinance)
 		applyError := sharederrors.NewErrPolicyClassifierFailed("invalid_verdict", nil)
 		harness.policy.applyError = applyError
 
@@ -753,7 +754,7 @@ func TestRunIntakeChecksBudgetAndTimezoneValues(t *testing.T) {
 // T61 (R17, §4.6, E-31): a recipe default that fails the value check is rejected like a typed answer.
 func TestRunIntakeRejectsABadRecipeDefault(t *testing.T) {
 	harness := newTestIntakeService(t, intakeTestOptions{})
-	harness.recipes.recipe = intakeTestRecipe(models.RecipeSlot{ID: "budget", Default: "lots"})
+	harness.recipes.recipe = intakeTestRecipe(intakemodels.RecipeSlot{ID: "budget", Default: "lots"})
 	delete(harness.prompter.answers, "budget")
 
 	_, err := harness.runIntake(intakeTestRequest())

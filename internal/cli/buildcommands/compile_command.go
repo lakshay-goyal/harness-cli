@@ -7,7 +7,7 @@ import (
 	"github.com/spf13/cobra"
 
 	"harness_cli/internal/apperrors/sharederrors"
-	"harness_cli/internal/models"
+	"harness_cli/internal/models/buildmodels"
 	"harness_cli/internal/services/build"
 )
 
@@ -36,7 +36,7 @@ func NewCompileCommand(compileService build.CompileService) *cobra.Command {
 		},
 	}
 
-	compileCommand.Flags().StringVar(&targetName, "target", models.CompileTargetTypeScript, "the compile target")
+	compileCommand.Flags().StringVar(&targetName, "target", buildmodels.CompileTargetTypeScript, "the compile target")
 	compileCommand.Flags().StringVar(&outDirectory, "out", "", "the folder to write into (default: the project folder)")
 	return compileCommand
 }
@@ -51,7 +51,7 @@ func requireNoCompileArguments(command *cobra.Command, arguments []string) error
 
 // printCompileSummary prints the three-line summary of a compile (S34 §4.10). The spec has no compile DTO
 // (Q02): the result holds only names, counts and paths, so it is printed as it is.
-func printCompileSummary(output io.Writer, result models.CompileResult) {
+func printCompileSummary(output io.Writer, result buildmodels.CompileResult) {
 	fmt.Fprintf(output, "Compiled spec %s to %s in %s\n", result.SpecID, result.Target, result.OutDirectory)
 	fmt.Fprintf(output, "  files:  %d (templated %d, LLM-owned %d, kept %d)\n", len(result.Files), result.TemplatedFiles, result.LLMFiles, len(result.KeptFiles))
 	if result.Checked {

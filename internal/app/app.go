@@ -18,7 +18,11 @@ import (
 	"harness_cli/internal/assets"
 	"harness_cli/internal/config"
 	"harness_cli/internal/logger"
-	"harness_cli/internal/models"
+	"harness_cli/internal/models/benchmodels"
+	"harness_cli/internal/models/deploymodels"
+	"harness_cli/internal/models/monitormodels"
+	"harness_cli/internal/models/sharedmodels"
+	"harness_cli/internal/models/verifymodels"
 	"harness_cli/internal/repositories/benchrepositories"
 	"harness_cli/internal/repositories/deployrepositories"
 	"harness_cli/internal/repositories/designrepositories"
@@ -483,7 +487,7 @@ func newJudgeAdapter(application *App) (adapters.JudgeAdapter, error) {
 	if err != nil {
 		return nil, err
 	}
-	judgeProfile, err := application.ProfileService.GetProfile(models.ProfileJudge)
+	judgeProfile, err := application.ProfileService.GetProfile(sharedmodels.ProfileJudge)
 	if err != nil {
 		return nil, err
 	}
@@ -875,24 +879,24 @@ type unavailableDeployService struct {
 }
 
 // Deploy returns the settings error.
-func (service unavailableDeployService) Deploy(ctx context.Context, target string) (*models.Deployment, error) {
+func (service unavailableDeployService) Deploy(ctx context.Context, target string) (*deploymodels.Deployment, error) {
 	return nil, service.reason
 }
 
 // Undeploy returns the settings error.
-func (service unavailableDeployService) Undeploy(ctx context.Context) (*models.Deployment, error) {
+func (service unavailableDeployService) Undeploy(ctx context.Context) (*deploymodels.Deployment, error) {
 	return nil, service.reason
 }
 
 // StartRun returns the settings error.
-func (service unavailableDeployService) StartRun(ctx context.Context, scheduled bool) (models.RunOutcome, error) {
-	return models.RunOutcome{}, service.reason
+func (service unavailableDeployService) StartRun(ctx context.Context, scheduled bool) (deploymodels.RunOutcome, error) {
+	return deploymodels.RunOutcome{}, service.reason
 }
 
 // DecideRun returns the settings error.
 func (service unavailableDeployService) DecideRun(ctx context.Context,
-	decision models.ApprovalDecision) (models.RunOutcome, error) {
-	return models.RunOutcome{}, service.reason
+	decision deploymodels.ApprovalDecision) (deploymodels.RunOutcome, error) {
+	return deploymodels.RunOutcome{}, service.reason
 }
 
 // Names of the wave 7 build steps, used in ErrBuildingApplication.
@@ -1020,7 +1024,7 @@ type reportPageWriter struct {
 }
 
 // WriteHTMLReport renders the latest saved report, which the ladder has just saved, and returns the page path.
-func (writer reportPageWriter) WriteHTMLReport(report *models.VerifyReport) (string, error) {
+func (writer reportPageWriter) WriteHTMLReport(report *verifymodels.VerifyReport) (string, error) {
 	renderedPage, err := writer.renderService.RenderReportFile(monitor.ReportRenderOptions{})
 	if err != nil {
 		return "", err
@@ -1125,7 +1129,7 @@ type unavailableFixLoopService struct{ reason error }
 
 // VerifyUntilGreen returns the stored configuration error.
 func (service unavailableFixLoopService) VerifyUntilGreen(ctx context.Context,
-	request requests.VerifyRequest) (*models.VerifyReport, *models.BlockedReport, error) {
+	request requests.VerifyRequest) (*verifymodels.VerifyReport, *verifymodels.BlockedReport, error) {
 	return nil, nil, service.reason
 }
 
@@ -1273,7 +1277,7 @@ type candidateServicesFactory struct {
 
 // OpenWorkspace builds a candidate App over the workspace folders and returns the services S63 uses. Folders
 // outside FORGE_DIR are refused by the services guard (D06).
-func (factory candidateServicesFactory) OpenWorkspace(workspace models.UpdateWorkspace,
+func (factory candidateServicesFactory) OpenWorkspace(workspace monitormodels.UpdateWorkspace,
 	currentTime func() time.Time) (monitor.CandidateServices, error) {
 	if err := monitor.GuardWorkspaceInsideForgeDirectory(workspace); err != nil {
 		return monitor.CandidateServices{}, err
@@ -1424,7 +1428,7 @@ func addAblationServices(application *App, builtRepositories repositorySet) erro
 	// 5. The design service, still wrapped by the data-handling guard (D10), and 6. the gap service.
 	noResearchDesignService := newNoResearchDesignService(application, builtRepositories, noResearchLintService)
 	noResearchGapService, err := research.NewAblatedGapService(newGapDependencies(application, builtRepositories),
-		models.AblationNoResearch, application.Logger, application.CurrentTime)
+		benchmodels.AblationNoResearch, application.Logger, application.CurrentTime)
 	if err != nil {
 		return sharederrors.NewErrBuildingApplication(ablationsPart, err)
 	}
@@ -1447,7 +1451,7 @@ func newNoResearchVerifyService(application *App, builtRepositories repositorySe
 	verifyDependencies.LintService = noResearchLintService
 	verifyDependencies.TraceabilityService = design.NewAblatedTraceabilityService(application.IntentService,
 		application.SpecService, builtRepositories.researchRepository, builtRepositories.traceabilityRepository,
-		application.Logger, models.AblationNoResearch)
+		application.Logger, benchmodels.AblationNoResearch)
 	verifyService, err := verify.NewVerifyService(verifyDependencies)
 	if err != nil {
 		return nil, sharederrors.NewErrBuildingApplication(ablationsPart, err)
@@ -1471,7 +1475,7 @@ func newNoResearchLintRules(costService shared.CostService, secretScanner shared
 	noResearchRules := make([]lintrules.Rule, 0, len(liveRules))
 	for _, rule := range liveRules {
 		if rule.ID() == rateLimitClaimRuleID {
-			rule = lintrules.NewAblatedRateLimitClaimRule(models.AblationNoResearch)
+			rule = lintrules.NewAblatedRateLimitClaimRule(benchmodels.AblationNoResearch)
 		}
 		noResearchRules = append(noResearchRules, rule)
 	}

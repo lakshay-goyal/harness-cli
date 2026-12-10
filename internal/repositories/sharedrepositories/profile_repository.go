@@ -6,7 +6,7 @@ import (
 	"sort"
 	"strings"
 
-	"harness_cli/internal/models"
+	"harness_cli/internal/models/sharedmodels"
 	"harness_cli/internal/storage"
 )
 
@@ -26,16 +26,16 @@ const overrideSourcePrefix = ".forge/"
 type ProfileRepository interface {
 	// FindProfile returns the override in .forge/profiles/ if there is one, else the embedded profile.
 	// When neither exists the error matches fs.ErrNotExist.
-	FindProfile(name string) (*models.AgentProfile, error)
+	FindProfile(name string) (*sharedmodels.AgentProfile, error)
 	// ListProfiles returns the seven profiles in name order, each loaded like FindProfile.
-	ListProfiles() ([]models.AgentProfile, error)
+	ListProfiles() ([]sharedmodels.AgentProfile, error)
 	// ListOverrideFileNames returns the *.yaml file names directly inside .forge/profiles/, sorted.
 	ListOverrideFileNames() ([]string, error)
 	// FindSystemPrompt returns a profile's prompt text: an override profile's prompt is read from
 	// .forge/profiles/ first, then from the embedded files; an embedded profile's only from the embedded files.
-	FindSystemPrompt(profile models.AgentProfile) (string, error)
+	FindSystemPrompt(profile sharedmodels.AgentProfile) (string, error)
 	// FindToolCatalog returns the embedded tool catalog (profiles/tools.yaml).
-	FindToolCatalog() (*models.ToolCatalog, error)
+	FindToolCatalog() (*sharedmodels.ToolCatalog, error)
 }
 
 // ProfileDecodeError means a profile or catalog file exists but is not valid YAML for its model.
@@ -56,7 +56,7 @@ func (e *ProfileDecodeError) Unwrap() error { return e.Cause }
 // ".forge/profiles/<name>.yaml" for an override, "profiles/<name>.yaml" for an embedded profile.
 func ProfileSourceText(source string, name string) string {
 	fileName := name + profileFileExtension
-	if source == models.ProfileSourceOverride {
+	if source == sharedmodels.ProfileSourceOverride {
 		return overrideSourcePrefix + path.Join(profileOverrideDirectory, fileName)
 	}
 	return path.Join(embeddedProfileDirectory, fileName)
@@ -73,7 +73,7 @@ func NewProfileRepository(forgeFileStore storage.FileStore, embeddedFiles fs.FS)
 }
 
 // FindProfile returns the override profile if its file exists, else the embedded profile.
-func (repository *profileRepository) FindProfile(name string) (*models.AgentProfile, error) {
+func (repository *profileRepository) FindProfile(name string) (*sharedmodels.AgentProfile, error) {
 	overridePath := path.Join(profileOverrideDirectory, name+profileFileExtension)
 	overrideExists, err := repository.forgeFileStore.FileExists(overridePath)
 	if err != nil {
@@ -84,19 +84,19 @@ func (repository *profileRepository) FindProfile(name string) (*models.AgentProf
 		if err != nil {
 			return nil, err
 		}
-		return decodeProfile(data, name, models.ProfileSourceOverride)
+		return decodeProfile(data, name, sharedmodels.ProfileSourceOverride)
 	}
 
 	data, err := fs.ReadFile(repository.embeddedFiles, path.Join(embeddedProfileDirectory, name+profileFileExtension))
 	if err != nil {
 		return nil, err
 	}
-	return decodeProfile(data, name, models.ProfileSourceEmbedded)
+	return decodeProfile(data, name, sharedmodels.ProfileSourceEmbedded)
 }
 
 // decodeProfile turns the YAML text of one profile file into a profile marked with its source.
-func decodeProfile(data []byte, name string, source string) (*models.AgentProfile, error) {
-	var profile models.AgentProfile
+func decodeProfile(data []byte, name string, source string) (*sharedmodels.AgentProfile, error) {
+	var profile sharedmodels.AgentProfile
 	if err := DecodeYAMLStrict(data, &profile); err != nil {
 		return nil, &ProfileDecodeError{Source: ProfileSourceText(source, name), Cause: err}
 	}
@@ -105,9 +105,9 @@ func decodeProfile(data []byte, name string, source string) (*models.AgentProfil
 }
 
 // ListProfiles loads the seven profiles in name order.
-func (repository *profileRepository) ListProfiles() ([]models.AgentProfile, error) {
-	profiles := []models.AgentProfile{}
-	for _, name := range models.AgentProfileNames() {
+func (repository *profileRepository) ListProfiles() ([]sharedmodels.AgentProfile, error) {
+	profiles := []sharedmodels.AgentProfile{}
+	for _, name := range sharedmodels.AgentProfileNames() {
 		profile, err := repository.FindProfile(name)
 		if err != nil {
 			return nil, err
@@ -136,8 +136,8 @@ func (repository *profileRepository) ListOverrideFileNames() ([]string, error) {
 }
 
 // FindSystemPrompt reads the prompt file of a profile (see the interface for the order).
-func (repository *profileRepository) FindSystemPrompt(profile models.AgentProfile) (string, error) {
-	if profile.Source == models.ProfileSourceOverride {
+func (repository *profileRepository) FindSystemPrompt(profile sharedmodels.AgentProfile) (string, error) {
+	if profile.Source == sharedmodels.ProfileSourceOverride {
 		overridePath := path.Join(profileOverrideDirectory, profile.SystemPromptFile)
 		overrideExists, err := repository.forgeFileStore.FileExists(overridePath)
 		if err != nil {
@@ -157,14 +157,14 @@ func (repository *profileRepository) FindSystemPrompt(profile models.AgentProfil
 }
 
 // FindToolCatalog reads and decodes the embedded tool catalog.
-func (repository *profileRepository) FindToolCatalog() (*models.ToolCatalog, error) {
+func (repository *profileRepository) FindToolCatalog() (*sharedmodels.ToolCatalog, error) {
 	catalogPath := path.Join(embeddedProfileDirectory, toolCatalogFileName)
 	data, err := fs.ReadFile(repository.embeddedFiles, catalogPath)
 	if err != nil {
 		return nil, err
 	}
 
-	var catalog models.ToolCatalog
+	var catalog sharedmodels.ToolCatalog
 	if err := DecodeYAMLStrict(data, &catalog); err != nil {
 		return nil, &ProfileDecodeError{Source: catalogPath, Cause: err}
 	}

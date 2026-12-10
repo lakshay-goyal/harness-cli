@@ -11,7 +11,7 @@ import (
 	"harness_cli/internal/apperrors/monitorerrors"
 	"harness_cli/internal/dtos/monitordtos"
 	"harness_cli/internal/mappers/monitormappers"
-	"harness_cli/internal/models"
+	"harness_cli/internal/models/monitormodels"
 	"harness_cli/internal/requests"
 )
 
@@ -35,13 +35,13 @@ draft (/work/draft): not deployed (no deployment)
 
 // metricsCommandFakeService returns a fixed result and error, and records every request it gets.
 type metricsCommandFakeService struct {
-	result   *models.NorthStarResult
+	result   *monitormodels.NorthStarResult
 	err      error
 	requests []requests.NorthStarRequest
 }
 
 // MeasureNorthStar records the request and returns the fixed answer.
-func (service *metricsCommandFakeService) MeasureNorthStar(request requests.NorthStarRequest) (*models.NorthStarResult, error) {
+func (service *metricsCommandFakeService) MeasureNorthStar(request requests.NorthStarRequest) (*monitormodels.NorthStarResult, error) {
 	service.requests = append(service.requests, request)
 	return service.result, service.err
 }
@@ -53,30 +53,30 @@ func metricsCommandTime(year int, month time.Month, day int, hour int) *time.Tim
 }
 
 // metricsCommandExampleResult is the section 4.4 example measurement.
-func metricsCommandExampleResult() *models.NorthStarResult {
+func metricsCommandExampleResult() *monitormodels.NorthStarResult {
 	rate := 0.5
-	return &models.NorthStarResult{
+	return &monitormodels.NorthStarResult{
 		MeasuredAt: time.Date(2026, 11, 28, 9, 0, 0, 0, time.UTC), KeepDays: 14,
 		Generated: 4, Eligible: 2, Kept: 1, TooYoung: 1, NotDeployed: 1, Rate: &rate,
-		Workflows: []models.NorthStarWorkflow{
-			{Directory: "/work/x-poster", Name: "x-poster", Status: models.NorthStarStatusKept, DeployedAt: metricsCommandTime(2026, 10, 1, 8), AgeDays: 58,
-				Checks:  []models.NorthStarCheck{{Name: models.NorthStarCheckVerified, Status: models.NorthStarCheckPass, Reason: "verdict pass"}},
+		Workflows: []monitormodels.NorthStarWorkflow{
+			{Directory: "/work/x-poster", Name: "x-poster", Status: monitormodels.NorthStarStatusKept, DeployedAt: metricsCommandTime(2026, 10, 1, 8), AgeDays: 58,
+				Checks:  []monitormodels.NorthStarCheck{{Name: monitormodels.NorthStarCheckVerified, Status: monitormodels.NorthStarCheckPass, Reason: "verdict pass"}},
 				Reasons: []string{}},
-			{Directory: "/work/lead-gen", Name: "lead-gen", Status: models.NorthStarStatusNotKept, DeployedAt: metricsCommandTime(2026, 10, 20, 8), AgeDays: 39,
+			{Directory: "/work/lead-gen", Name: "lead-gen", Status: monitormodels.NorthStarStatusNotKept, DeployedAt: metricsCommandTime(2026, 10, 20, 8), AgeDays: 39,
 				Reasons: []string{"still_running: the latest finished run run-0042 failed", "outputs_accepted: gate simulation_accepted was rejected"}},
-			{Directory: "/work/fresh", Name: "fresh", Status: models.NorthStarStatusTooYoung, DeployedAt: metricsCommandTime(2026, 11, 26, 8), EligibleAt: metricsCommandTime(2026, 12, 10, 8),
+			{Directory: "/work/fresh", Name: "fresh", Status: monitormodels.NorthStarStatusTooYoung, DeployedAt: metricsCommandTime(2026, 11, 26, 8), EligibleAt: metricsCommandTime(2026, 12, 10, 8),
 				Reasons: []string{"deployed less than 14 days ago"}},
-			{Directory: "/work/draft", Name: "draft", Status: models.NorthStarStatusNotDeployed, Reasons: []string{"no deployment"}},
+			{Directory: "/work/draft", Name: "draft", Status: monitormodels.NorthStarStatusNotDeployed, Reasons: []string{"no deployment"}},
 		},
 	}
 }
 
 // metricsCommandNoEligibleResult has no rate: nothing is old enough yet.
-func metricsCommandNoEligibleResult() *models.NorthStarResult {
-	return &models.NorthStarResult{
+func metricsCommandNoEligibleResult() *monitormodels.NorthStarResult {
+	return &monitormodels.NorthStarResult{
 		MeasuredAt: time.Date(2026, 11, 28, 9, 0, 0, 0, time.UTC), KeepDays: 14, Generated: 1, TooYoung: 1,
-		Workflows: []models.NorthStarWorkflow{
-			{Directory: "/work/fresh", Name: "fresh", Status: models.NorthStarStatusTooYoung, DeployedAt: metricsCommandTime(2026, 11, 26, 8), EligibleAt: metricsCommandTime(2026, 12, 10, 8), Reasons: []string{"too young"}},
+		Workflows: []monitormodels.NorthStarWorkflow{
+			{Directory: "/work/fresh", Name: "fresh", Status: monitormodels.NorthStarStatusTooYoung, DeployedAt: metricsCommandTime(2026, 11, 26, 8), EligibleAt: metricsCommandTime(2026, 12, 10, 8), Reasons: []string{"too young"}},
 		},
 	}
 }

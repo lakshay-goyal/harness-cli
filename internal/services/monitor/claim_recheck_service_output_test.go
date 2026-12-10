@@ -6,7 +6,7 @@ import (
 	"testing"
 	"time"
 
-	"harness_cli/internal/models"
+	"harness_cli/internal/models/researchmodels"
 	"harness_cli/internal/testutil"
 )
 
@@ -43,7 +43,7 @@ func TestDecodeClaimRecheckOutputRejectsBrokenAnswers(t *testing.T) {
 	}
 	for _, testCase := range testCases {
 		t.Run(testCase.name, func(t *testing.T) {
-			claim, brokenPath := decodeClaimRecheckOutput([]byte(testCase.output), models.ClaimFacetPlatform)
+			claim, brokenPath := decodeClaimRecheckOutput([]byte(testCase.output), researchmodels.ClaimFacetPlatform)
 
 			if claim != nil || brokenPath != testCase.wantPath {
 				t.Errorf("expected no claim and path %q, got %+v and %q", testCase.wantPath, claim, brokenPath)
@@ -53,19 +53,19 @@ func TestDecodeClaimRecheckOutputRejectsBrokenAnswers(t *testing.T) {
 
 	t.Run("second source path carries its index", func(t *testing.T) {
 		output := `{"facet":"platform","claims":[{"claim":"A","level":"must","sources":[{"url":"https://example.com/a","quote":"q"},{"url":"ftp://x.com","quote":"q"}],"applies_to":[]}]}`
-		_, brokenPath := decodeClaimRecheckOutput([]byte(output), models.ClaimFacetPlatform)
+		_, brokenPath := decodeClaimRecheckOutput([]byte(output), researchmodels.ClaimFacetPlatform)
 		if brokenPath != "claims[0].sources[1].url" {
 			t.Errorf("expected claims[0].sources[1].url, got %q", brokenPath)
 		}
 	})
 	t.Run("an empty list is not an error", func(t *testing.T) {
-		claim, brokenPath := decodeClaimRecheckOutput([]byte(`{"facet":"platform","claims":[]}`), models.ClaimFacetPlatform)
+		claim, brokenPath := decodeClaimRecheckOutput([]byte(`{"facet":"platform","claims":[]}`), researchmodels.ClaimFacetPlatform)
 		if claim != nil || brokenPath != "" {
 			t.Errorf("expected nil and no path, got %+v and %q", claim, brokenPath)
 		}
 	})
 	t.Run("one valid claim is returned", func(t *testing.T) {
-		claim, brokenPath := decodeClaimRecheckOutput([]byte(claimRecheckOutputBase), models.ClaimFacetPlatform)
+		claim, brokenPath := decodeClaimRecheckOutput([]byte(claimRecheckOutputBase), researchmodels.ClaimFacetPlatform)
 		if brokenPath != "" || claim == nil || claim.Level != "must" || len(claim.Sources) != 1 || claim.Sources[0].URL != "https://example.com/docs" {
 			t.Errorf("expected the claim, got %+v and %q", claim, brokenPath)
 		}
@@ -75,15 +75,15 @@ func TestDecodeClaimRecheckOutputRejectsBrokenAnswers(t *testing.T) {
 // T04 (R09, E18): the candidate keeps identity, resets verification and stamps today's UTC date.
 func TestClaimRecheckCandidateKeepsIdentityAndResetsVerification(t *testing.T) {
 	checkedAt := testutil.FixedTime.AddDate(-1, 0, 0)
-	oldClaim := testutil.NewTestClaim("C7", models.ClaimFacetPlatform, models.ClaimLevelShould)
+	oldClaim := testutil.NewTestClaim("C7", researchmodels.ClaimFacetPlatform, researchmodels.ClaimLevelShould)
 	oldClaim.CheckedAt = &checkedAt
 	oldClaim.Stale = true
 	oldClaim.Corroboration = 3
-	oldClaim.SchemaVersion = models.CurrentClaimSchemaVersion
+	oldClaim.SchemaVersion = researchmodels.CurrentClaimSchemaVersion
 	oldClaim.AppliesTo = []string{"publish", "draft"}
 	answer := claimRecheckOutputClaim{
 		Claim: "  New text  ",
-		Level: models.ClaimLevelMust,
+		Level: researchmodels.ClaimLevelMust,
 		Sources: []claimRecheckOutputSource{
 			{URL: "https://example.com/a", Quote: "quote a", Published: "2026-10", Primary: true},
 			{URL: "https://example.com/b", Quote: "quote b"},
@@ -93,13 +93,13 @@ func TestClaimRecheckCandidateKeepsIdentityAndResetsVerification(t *testing.T) {
 
 	candidate := newClaimRecheckCandidate(oldClaim, answer, testutil.FixedTime)
 
-	if candidate.ID != "C7" || candidate.Facet != models.ClaimFacetPlatform || candidate.SchemaVersion != models.CurrentClaimSchemaVersion {
+	if candidate.ID != "C7" || candidate.Facet != researchmodels.ClaimFacetPlatform || candidate.SchemaVersion != researchmodels.CurrentClaimSchemaVersion {
 		t.Errorf("identity not kept: %+v", candidate)
 	}
-	if candidate.Claim != "New text" || candidate.Level != models.ClaimLevelMust || !reflect.DeepEqual(candidate.AppliesTo, []string{"archive"}) {
+	if candidate.Claim != "New text" || candidate.Level != researchmodels.ClaimLevelMust || !reflect.DeepEqual(candidate.AppliesTo, []string{"archive"}) {
 		t.Errorf("answer fields not used: %+v", candidate)
 	}
-	if candidate.Status != models.ClaimStatusUnverified || candidate.Corroboration != 0 || candidate.Confidence != models.ClaimConfidenceLow {
+	if candidate.Status != researchmodels.ClaimStatusUnverified || candidate.Corroboration != 0 || candidate.Confidence != researchmodels.ClaimConfidenceLow {
 		t.Errorf("verification not reset: %+v", candidate)
 	}
 	if candidate.CheckedAt != nil || candidate.Stale {
@@ -127,7 +127,7 @@ func TestClaimRecheckCandidateUsesTheUTCDate(t *testing.T) {
 	answer := claimRecheckOutputClaim{Claim: "A", Level: "must", Sources: []claimRecheckOutputSource{{URL: "https://example.com/a", Quote: "q"}}}
 	zones := []*time.Location{time.FixedZone("minus12", -12*3600), time.FixedZone("plus14", 14*3600)}
 	for _, zone := range zones {
-		candidate := newClaimRecheckCandidate(testutil.NewTestClaim("C1", models.ClaimFacetPlatform, "must"), answer, lateEvening.In(zone))
+		candidate := newClaimRecheckCandidate(testutil.NewTestClaim("C1", researchmodels.ClaimFacetPlatform, "must"), answer, lateEvening.In(zone))
 		if candidate.Sources[0].Retrieved != "2026-11-29" {
 			t.Errorf("zone %s: expected the UTC date 2026-11-29, got %s", zone, candidate.Sources[0].Retrieved)
 		}
@@ -155,8 +155,8 @@ func TestClaimValueChangedIgnoresCaseSpaceAndTrailingPeriod(t *testing.T) {
 	}
 	for _, testCase := range testCases {
 		t.Run(testCase.name, func(t *testing.T) {
-			oldClaim := models.Claim{Claim: testCase.oldText, Level: testCase.oldLevel}
-			newClaim := models.Claim{Claim: testCase.newText, Level: testCase.newLevel}
+			oldClaim := researchmodels.Claim{Claim: testCase.oldText, Level: testCase.oldLevel}
+			newClaim := researchmodels.Claim{Claim: testCase.newText, Level: testCase.newLevel}
 
 			if got := ClaimValueChanged(oldClaim, newClaim); got != testCase.wantChange {
 				t.Errorf("expected changed=%v, got %v", testCase.wantChange, got)

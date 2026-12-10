@@ -7,7 +7,7 @@ import (
 	"strings"
 	"testing"
 
-	"harness_cli/internal/models"
+	"harness_cli/internal/models/benchmodels"
 	"harness_cli/internal/storage"
 	"harness_cli/internal/testutil"
 )
@@ -19,26 +19,26 @@ const abResultTestRunID = "run-20261128T090000-a1b2c3"
 const abResultTestPath = ".forge-bench/ab/" + abResultTestRunID + "/ab_result.json"
 
 // abResultTestBlockedResult returns a no-headline result: one pair, the candidate blocked, headline nil.
-func abResultTestBlockedResult() *models.ABResult {
-	return &models.ABResult{
-		SchemaVersion:       models.CurrentABResultSchemaVersion,
+func abResultTestBlockedResult() *benchmodels.ABResult {
+	return &benchmodels.ABResult{
+		SchemaVersion:       benchmodels.CurrentABResultSchemaVersion,
 		RunID:               abResultTestRunID,
 		ResultPath:          abResultTestPath,
 		StartedAt:           testutil.FixedTime,
 		FinishedAt:          testutil.FixedTime,
-		Baseline:            models.ABArm{BinaryPath: "/opt/forge-0.9.0/forge", Version: "forge 0.9.0"},
-		Candidate:           models.ABArm{BinaryPath: "/work/bin/forge", Version: "forge 0.10.0-dev"},
+		Baseline:            benchmodels.ABArm{BinaryPath: "/opt/forge-0.9.0/forge", Version: "forge 0.9.0"},
+		Candidate:           benchmodels.ABArm{BinaryPath: "/work/bin/forge", Version: "forge 0.10.0-dev"},
 		OutputDirectory:     ".forge-bench",
 		TaskTimeoutSeconds:  1800,
 		Workers:             1,
 		BaselineFirstCount:  1,
 		CandidateFirstCount: 0,
-		Pairs: []models.ABPair{{
-			Index: 0, TaskID: "job-search", FirstArm: models.ABArmBaseline,
-			Baseline:  models.ABArmRun{Order: 1, Status: "completed", BenchRunID: "run-b", TaskFolder: ".forge-bench/runs/run-b/job-search"},
-			Candidate: models.ABArmRun{Order: 2, Status: "error_infra", InfraReason: "timeout", BenchRunID: "run-c", TaskFolder: ".forge-bench/runs/run-c/job-search"},
+		Pairs: []benchmodels.ABPair{{
+			Index: 0, TaskID: "job-search", FirstArm: benchmodels.ABArmBaseline,
+			Baseline:  benchmodels.ABArmRun{Order: 1, Status: "completed", BenchRunID: "run-b", TaskFolder: ".forge-bench/runs/run-b/job-search"},
+			Candidate: benchmodels.ABArmRun{Order: 2, Status: "error_infra", InfraReason: "timeout", BenchRunID: "run-c", TaskFolder: ".forge-bench/runs/run-c/job-search"},
 		}},
-		Verdict: models.ABVerdictNoHeadline,
+		Verdict: benchmodels.ABVerdictNoHeadline,
 		Reasons: []string{"pair 0 (job-search) blocked: candidate error_infra: timeout"},
 	}
 }
@@ -69,7 +69,7 @@ func TestSaveABResultWritesIndentedJSONAtABRunPath(t *testing.T) {
 	if !strings.Contains(text, "\"headline\": null") {
 		t.Errorf("expected a null headline, got:\n%s", text)
 	}
-	var readBack models.ABResult
+	var readBack benchmodels.ABResult
 	if err := json.Unmarshal(data, &readBack); err != nil {
 		t.Fatalf("expected valid JSON, got %v", err)
 	}

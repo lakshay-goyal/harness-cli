@@ -7,18 +7,18 @@ import (
 	"testing"
 
 	"harness_cli/internal/dtos/designdtos"
-	"harness_cli/internal/models"
+	"harness_cli/internal/models/designmodels"
 )
 
 // T23 (R20, R24, E13): the DTO replaces control characters, shows blank effects as "none" and never has null lists.
 func TestToSpecDTOReplacesControlCharacters(t *testing.T) {
-	description := models.SpecDescription{
-		Spec: &models.WorkflowSpec{
+	description := designmodels.SpecDescription{
+		Spec: &designmodels.WorkflowSpec{
 			Version: 1,
 			ID:      "demo\x1b[31m",
 			Intent:  "line one\nline two",
-			Trigger: models.SpecTrigger{Type: "schedule", Cron: "0 9 * * *", Timezone: "Europe/London"},
-			Nodes: []models.SpecNode{
+			Trigger: designmodels.SpecTrigger{Type: "schedule", Cron: "0 9 * * *", Timezone: "Europe/London"},
+			Nodes: []designmodels.SpecNode{
 				{ID: "fetch", Kind: "action", Effects: "read", Uses: "mcp:\x1bx/read\x7f"},
 				{ID: "shape", Kind: "transform"},
 			},
@@ -70,7 +70,7 @@ func assertSpecDTOJSONHasNoNullLists(t *testing.T, specDTO designdtos.SpecDTO) {
 
 // T23 (R20): a spec with no nodes still prints an empty node list.
 func TestToSpecDTOWithNoNodesHasAnEmptyNodeList(t *testing.T) {
-	description := models.SpecDescription{Spec: &models.WorkflowSpec{Trigger: models.SpecTrigger{Type: "manual"}}}
+	description := designmodels.SpecDescription{Spec: &designmodels.WorkflowSpec{Trigger: designmodels.SpecTrigger{Type: "manual"}}}
 
 	specDTO := ToSpecDTO(description)
 
@@ -81,7 +81,7 @@ func TestToSpecDTOWithNoNodesHasAnEmptyNodeList(t *testing.T) {
 
 // T23 (R24, E33): problem DTOs replace control characters and an empty list is never nil.
 func TestToSpecValidationProblemDTOsReplacesControlCharacters(t *testing.T) {
-	problems := []models.SpecValidationProblem{
+	problems := []designmodels.SpecValidationProblem{
 		{Path: "schemas.Bad\x1bName", Message: "schema and property names must be ASCII identifiers"},
 		{Path: "edges[0][1]", Message: "edge names unknown node \"gh\x1bost\""},
 	}
@@ -103,14 +103,14 @@ func TestToSpecValidationProblemDTOsReplacesControlCharacters(t *testing.T) {
 
 // Review F02 (R21, R24): the check DTO keeps the path and hash and cleans every problem line; the list is never nil.
 func TestToSpecCheckDTOCopiesThePathHashAndProblems(t *testing.T) {
-	specCheck := models.SpecCheck{
+	specCheck := designmodels.SpecCheck{
 		Path:        "variants/a/spec.yaml",
-		Problems:    []models.SpecValidationProblem{{Path: "schemas.Bad\x1bName", Message: "schema and property names must be ASCII identifiers"}},
+		Problems:    []designmodels.SpecValidationProblem{{Path: "schemas.Bad\x1bName", Message: "schema and property names must be ASCII identifiers"}},
 		ContentHash: strings.Repeat("b", 64),
 	}
 
 	checkDTO := ToSpecCheckDTO(specCheck)
-	emptyCheckDTO := ToSpecCheckDTO(models.SpecCheck{})
+	emptyCheckDTO := ToSpecCheckDTO(designmodels.SpecCheck{})
 
 	expectedProblems := []designdtos.SpecValidationProblemDTO{{Path: "schemas.Bad?Name", Message: "schema and property names must be ASCII identifiers"}}
 	if checkDTO.Path != "variants/a/spec.yaml" || checkDTO.ContentHash != strings.Repeat("b", 64) {

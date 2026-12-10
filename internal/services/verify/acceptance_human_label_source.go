@@ -1,7 +1,7 @@
 package verify
 
 import (
-	"harness_cli/internal/models"
+	"harness_cli/internal/models/verifymodels"
 	"harness_cli/internal/repositories/verifyrepositories"
 )
 
@@ -38,7 +38,7 @@ func (source *acceptanceHumanLabelSource) FindHumanLabels(simulationRunID string
 }
 
 // findNewestSession returns the highest session of one run, and false when the run has no label.
-func findNewestSession(labels []models.AcceptanceLabel, simulationRunID string) (int, bool) {
+func findNewestSession(labels []verifymodels.AcceptanceLabel, simulationRunID string) (int, bool) {
 	newestSession := 0
 	runHasLabels := false
 	for _, label := range labels {

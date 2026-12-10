@@ -6,7 +6,9 @@ import (
 	"time"
 
 	"harness_cli/internal/apperrors/researcherrors"
-	"harness_cli/internal/models"
+	"harness_cli/internal/models/benchmodels"
+	"harness_cli/internal/models/researchmodels"
+	"harness_cli/internal/models/sharedmodels"
 	"harness_cli/internal/repositories/researchrepositories"
 	"harness_cli/internal/services/shared"
 )
@@ -30,7 +32,7 @@ type noResearchGapService struct {
 // NewAblatedGapService returns a GapService that writes empty research artifacts and never calls an agent.
 // Only models.AblationNoResearch is accepted; any other name returns ErrInvalidInput field "ablation".
 func NewAblatedGapService(dependencies GapDependencies, ablation string, logger *slog.Logger, currentTime func() time.Time) (GapService, error) {
-	if ablation != models.AblationNoResearch {
+	if ablation != benchmodels.AblationNoResearch {
 		return nil, shared.NewErrUnknownAblation()
 	}
 	plainGapService := &gapService{dependencies: dependencies, logger: logger, currentTime: currentTime}
@@ -38,7 +40,7 @@ func NewAblatedGapService(dependencies GapDependencies, ablation string, logger 
 }
 
 // AnalyzeGaps saves the empty reference.json, brief.md and gaps.json and returns the empty gap list.
-func (service *noResearchGapService) AnalyzeGaps(ctx context.Context) (*models.GapList, error) {
+func (service *noResearchGapService) AnalyzeGaps(ctx context.Context) (*researchmodels.GapList, error) {
 	analysis, err := service.saveEmptyResearch()
 	if err != nil {
 		return nil, err
@@ -88,24 +90,24 @@ func (service *noResearchGapService) DecideGaps(prompter shared.Prompter) error 
 }
 
 // LoadSavedGaps returns the saved gaps.json only (ErrResearchArtifactNotFound when missing).
-func (service *noResearchGapService) LoadSavedGaps() (*models.GapList, error) {
+func (service *noResearchGapService) LoadSavedGaps() (*researchmodels.GapList, error) {
 	return service.gapService.loadGapsToDecide()
 }
 
 // saveEmptyResearch saves reference.json, brief.md and gaps.json, in that order, with no steps and no gaps.
 func (service *noResearchGapService) saveEmptyResearch() (GapAnalysis, error) {
-	reference := &models.ReferenceWorkflow{SchemaVersion: models.CurrentReferenceWorkflowSchemaVersion, Steps: []models.ReferenceStep{}}
-	gapList := &models.GapList{SchemaVersion: models.CurrentGapListSchemaVersion, Gaps: []models.Gap{}}
+	reference := &researchmodels.ReferenceWorkflow{SchemaVersion: researchmodels.CurrentReferenceWorkflowSchemaVersion, Steps: []researchmodels.ReferenceStep{}}
+	gapList := &researchmodels.GapList{SchemaVersion: researchmodels.CurrentGapListSchemaVersion, Gaps: []researchmodels.Gap{}}
 	if err := service.saveEmptyResearchFiles(reference, gapList); err != nil {
 		return GapAnalysis{}, err
 	}
-	service.gapService.logger.Info("ablation applied", "ablation", models.AblationNoResearch, "skipped", "gap_analysis")
-	return GapAnalysis{Reference: reference, Gaps: gapList, Claims: []models.Claim{}}, nil
+	service.gapService.logger.Info("ablation applied", "ablation", benchmodels.AblationNoResearch, "skipped", "gap_analysis")
+	return GapAnalysis{Reference: reference, Gaps: gapList, Claims: []researchmodels.Claim{}}, nil
 }
 
 // saveEmptyResearchFiles saves reference.json, then brief.md, then gaps.json (gaps last, as S37 D09), so a run that
 // fails part way leaves no gaps.json and the next run writes all three again.
-func (service *noResearchGapService) saveEmptyResearchFiles(reference *models.ReferenceWorkflow, gapList *models.GapList) error {
+func (service *noResearchGapService) saveEmptyResearchFiles(reference *researchmodels.ReferenceWorkflow, gapList *researchmodels.GapList) error {
 	researchRepository := service.gapService.dependencies.ResearchRepository
 	if err := researchRepository.SaveReference(reference); err != nil {
 		return service.gapService.logGapFailure("saving reference.json failed", researcherrors.NewErrSavingResearch(researchrepositories.ResearchReferenceFile, err))
@@ -117,7 +119,7 @@ func (service *noResearchGapService) saveEmptyResearchFiles(reference *models.Re
 }
 
 // loadSavedAnalysis loads reference.json and the cited claims that go with the saved gaps.json.
-func (service *noResearchGapService) loadSavedAnalysis(savedGaps *models.GapList) (GapAnalysis, error) {
+func (service *noResearchGapService) loadSavedAnalysis(savedGaps *researchmodels.GapList) (GapAnalysis, error) {
 	reference, err := service.gapService.loadGapReference()
 	if err != nil {
 		return GapAnalysis{}, err
@@ -136,20 +138,20 @@ func (service *noResearchGapService) loadSavedAnalysis(savedGaps *models.GapList
 // approveNoResearchGate appends the audit entry, records the ablated gate and completes research.
 func (service *noResearchGapService) approveNoResearchGate() error {
 	phaseService := service.gapService.dependencies.PhaseService
-	auditEntry := models.AuditEntry{Kind: models.AuditKindAblationApplied, Subject: noResearchAuditSubject, Detail: noResearchAuditDetail, By: shared.AuditAuthorForge}
+	auditEntry := sharedmodels.AuditEntry{Kind: benchmodels.AuditKindAblationApplied, Subject: noResearchAuditSubject, Detail: noResearchAuditDetail, By: shared.AuditAuthorForge}
 	if err := phaseService.AppendAudit(auditEntry); err != nil {
 		return service.gapService.logGapFailure("writing the no-research audit entry failed", err)
 	}
-	gate := models.GateRecord{
-		Gate:      models.GateGapsAcknowledged,
-		Decision:  models.GateDecisionApproved,
-		DecidedBy: models.GateDeciderVerifier,
+	gate := sharedmodels.GateRecord{
+		Gate:      sharedmodels.GateGapsAcknowledged,
+		Decision:  sharedmodels.GateDecisionApproved,
+		DecidedBy: sharedmodels.GateDeciderVerifier,
 		Note:      noResearchGateNote,
 	}
 	if err := phaseService.RecordGate(gate); err != nil {
 		return service.gapService.logGapFailure("recording the ablated research gate failed", err)
 	}
-	if err := phaseService.CompletePhase(models.PhaseResearch); err != nil {
+	if err := phaseService.CompletePhase(sharedmodels.PhaseResearch); err != nil {
 		return service.gapService.logGapFailure("completing research under the ablation failed", err)
 	}
 	return nil

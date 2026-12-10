@@ -11,7 +11,8 @@ import (
 
 	"harness_cli/internal/apperrors/intakeerrors"
 	"harness_cli/internal/apperrors/sharederrors"
-	"harness_cli/internal/models"
+	"harness_cli/internal/models/intakemodels"
+	"harness_cli/internal/models/sharedmodels"
 	"harness_cli/internal/repositories/intakerepositories"
 	"harness_cli/internal/storage"
 	"harness_cli/internal/testutil"
@@ -36,7 +37,7 @@ func writeIntentFileForServiceTest(t *testing.T, fileStore storage.FileStore, co
 }
 
 // saveIntentForServiceTest saves a contract through the real repository.
-func saveIntentForServiceTest(t *testing.T, fileStore storage.FileStore, intent *models.IntentContract) {
+func saveIntentForServiceTest(t *testing.T, fileStore storage.FileStore, intent *intakemodels.IntentContract) {
 	t.Helper()
 
 	if err := intakerepositories.NewIntentRepository(fileStore).SaveIntent(intent); err != nil {
@@ -45,14 +46,14 @@ func saveIntentForServiceTest(t *testing.T, fileStore storage.FileStore, intent 
 }
 
 // signIntentForServiceTest sets a correct signature on the contract, the way S29 will.
-func signIntentForServiceTest(t *testing.T, intentService IntentService, intent *models.IntentContract) {
+func signIntentForServiceTest(t *testing.T, intentService IntentService, intent *intakemodels.IntentContract) {
 	t.Helper()
 
 	contentHash, err := intentService.IntentHash(intent)
 	if err != nil {
 		t.Fatalf("could not hash the intent for the test: %v", err)
 	}
-	intent.Signature = &models.IntentSignature{SignedBy: "user", SignedAt: testutil.FixedTime, ContentHash: contentHash}
+	intent.Signature = &intakemodels.IntentSignature{SignedBy: "user", SignedAt: testutil.FixedTime, ContentHash: contentHash}
 }
 
 // T08 (R07): the PRD §7.1 example is a valid contract.
@@ -83,7 +84,7 @@ func TestValidateIntentReturnsEveryProblemInOrderWithInvalidError(t *testing.T) 
 
 	problems, err := intentService.ValidateIntent()
 
-	expectedProblems := []models.ValidationProblem{
+	expectedProblems := []sharedmodels.ValidationProblem{
 		{Path: "goal", Message: "goal is required"},
 		{Path: "autonomy", Message: "autonomy must be one of L0, L1, L2, L3"},
 		{Path: "success_criteria[2].rubric", Message: "a judge check needs a rubric"},
@@ -468,7 +469,7 @@ func TestValidateIntentChecksTheShapeOfDottedAssumptionSlots(t *testing.T) {
 	}
 	for _, test := range tests {
 		t.Run(test.slot, func(t *testing.T) {
-			intent := &models.IntentContract{Assumptions: []models.Assumption{{Slot: test.slot, Value: "x", Assumed: true}}}
+			intent := &intakemodels.IntentContract{Assumptions: []intakemodels.Assumption{{Slot: test.slot, Value: "x", Assumed: true}}}
 
 			problems := checkAssumptions(intent.Assumptions)
 

@@ -2,7 +2,7 @@ package design
 
 import (
 	"harness_cli/internal/apperrors/sharederrors"
-	"harness_cli/internal/models"
+	"harness_cli/internal/models/designmodels"
 	"harness_cli/internal/services/shared"
 )
 
@@ -21,7 +21,7 @@ func guardDiagramFlags(options SpecDiagramOptions) error {
 
 // guardDiagramVariant accepts only the letters a, b and c (lower case).
 func guardDiagramVariant(variant string) error {
-	if variant == models.VariantLetterA || variant == models.VariantLetterB || variant == models.VariantLetterC {
+	if variant == designmodels.VariantLetterA || variant == designmodels.VariantLetterB || variant == designmodels.VariantLetterC {
 		return nil
 	}
 	return sharederrors.NewErrInvalidInput("variant", "must be a, b or c")

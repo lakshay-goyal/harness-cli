@@ -8,7 +8,9 @@ import (
 	"log/slog"
 
 	"harness_cli/internal/assets"
-	"harness_cli/internal/models"
+	"harness_cli/internal/models/designmodels"
+	"harness_cli/internal/models/sharedmodels"
+	"harness_cli/internal/models/verifymodels"
 	"harness_cli/internal/services/design"
 	"harness_cli/internal/services/shared"
 	"harness_cli/internal/storage"
@@ -18,13 +20,13 @@ import (
 type EdgeTestService interface {
 	// RunEdgeTests checks every edge of the spec and returns the L2 layer.
 	// Errors: SpecService.GetSpec errors unchanged; ctx.Err() unchanged.
-	RunEdgeTests(ctx context.Context) (models.LayerResult, error)
+	RunEdgeTests(ctx context.Context) (verifymodels.LayerResult, error)
 }
 
 // EdgeTestFileRunner runs one TypeScript test file. S42's *NodeTestFileRunner satisfies it.
 type EdgeTestFileRunner interface {
 	CheckVersion(ctx context.Context) (string, error)
-	RunTestFile(ctx context.Context, testFilePath string) (models.NodeResult, error)
+	RunTestFile(ctx context.Context, testFilePath string) (verifymodels.NodeResult, error)
 }
 
 // EdgeTestDirectory is where the edge tests are written, relative to the project root.
@@ -55,7 +57,7 @@ type EdgeTestSettings struct {
 
 // DefaultEdgeTestSettings returns the default settings.
 func DefaultEdgeTestSettings() EdgeTestSettings {
-	return EdgeTestSettings{SpecPath: models.DefaultSpecPath, SamplesPerEdge: DefaultEdgeSamples}
+	return EdgeTestSettings{SpecPath: designmodels.DefaultSpecPath, SamplesPerEdge: DefaultEdgeSamples}
 }
 
 // EdgeTestFilePath returns "tests/edges/<from>__<to>.test.ts".
@@ -91,12 +93,12 @@ func NewEdgeTestService(
 
 // edgeCase is the JSON that sits inside a generated edge test file (§4.3).
 type edgeCase struct {
-	SchemaVersion int                                `json:"schema_version"`
-	From          string                             `json:"from"`
-	To            string                             `json:"to"`
-	Samples       int                                `json:"samples"`
-	Nodes         map[string]edgeCaseNode            `json:"nodes"`
-	Schemas       map[string]models.JSONSchemaSubset `json:"schemas"`
+	SchemaVersion int                                      `json:"schema_version"`
+	From          string                                   `json:"from"`
+	To            string                                   `json:"to"`
+	Samples       int                                      `json:"samples"`
+	Nodes         map[string]edgeCaseNode                  `json:"nodes"`
+	Schemas       map[string]designmodels.JSONSchemaSubset `json:"schemas"`
 }
 
 // edgeCaseNode is one node of the edge case JSON.
@@ -109,36 +111,36 @@ type edgeCaseNode struct {
 // edgePlan is one edge on its way through the run: the static check, the result so far, and whether to test it.
 type edgePlan struct {
 	compatibility EdgeCompatibility
-	result        models.EdgeResult
+	result        verifymodels.EdgeResult
 	testable      bool
 	ran           bool // the test file was run (the runner answered)
 }
 
 // RunEdgeTests checks every edge of the spec: first the static schema check, then the TypeScript data-flow test.
-func (service *edgeTestService) RunEdgeTests(ctx context.Context) (models.LayerResult, error) {
+func (service *edgeTestService) RunEdgeTests(ctx context.Context) (verifymodels.LayerResult, error) {
 	// 1. Stop early when the run was already cancelled.
 	if err := guardEdgeContextIsNotDone(ctx); err != nil {
-		return models.LayerResult{}, err
+		return verifymodels.LayerResult{}, err
 	}
 	// 2. Load the spec. Its errors are returned unchanged.
 	spec, err := service.specService.GetSpec(service.specPath())
 	if err != nil {
-		return models.LayerResult{}, err
+		return verifymodels.LayerResult{}, err
 	}
 	// 3. A spec without edges has nothing to test.
 	if len(spec.Edges) == 0 {
-		return models.LayerResult{Status: models.CheckStatusUnknown, Notes: []string{edgeNoEdgesNote}}, nil
+		return verifymodels.LayerResult{Status: sharedmodels.CheckStatusUnknown, Notes: []string{edgeNoEdgesNote}}, nil
 	}
 	// 4. Run the static check on every distinct edge, in spec order.
 	plans, notes := service.planEdges(spec)
 	// 5. Make sure node and the shared harness are ready. Failures become error_infra edges.
 	nodeVersion, err := service.prepareNodeAndHarness(ctx, plans)
 	if err != nil {
-		return models.LayerResult{}, err
+		return verifymodels.LayerResult{}, err
 	}
 	// 6. Write and run one test file per testable edge.
 	if err := service.runEdgeTestFiles(ctx, spec, plans); err != nil {
-		return models.LayerResult{}, err
+		return verifymodels.LayerResult{}, err
 	}
 	// 7. Build the layer, then log it.
 	layer := service.buildLayer(plans, notes, nodeVersion)
@@ -149,7 +151,7 @@ func (service *edgeTestService) RunEdgeTests(ctx context.Context) (models.LayerR
 // specPath returns the configured spec path, or the default one.
 func (service *edgeTestService) specPath() string {
 	if service.settings.SpecPath == "" {
-		return models.DefaultSpecPath
+		return designmodels.DefaultSpecPath
 	}
 	return service.settings.SpecPath
 }
@@ -163,7 +165,7 @@ func (service *edgeTestService) samplesPerEdge() int {
 }
 
 // planEdges runs the static check once per distinct [from, to] pair and adds a note for each control edge.
-func (service *edgeTestService) planEdges(spec *models.WorkflowSpec) ([]*edgePlan, []string) {
+func (service *edgeTestService) planEdges(spec *designmodels.WorkflowSpec) ([]*edgePlan, []string) {
 	plans := []*edgePlan{}
 	notes := []string{}
 	seenEdges := map[[2]string]bool{}
@@ -176,11 +178,11 @@ func (service *edgeTestService) planEdges(spec *models.WorkflowSpec) ([]*edgePla
 		compatibility := CheckEdgeCompatibility(spec, edgePair[0], edgePair[1])
 		plan := &edgePlan{
 			compatibility: compatibility,
-			result:        models.EdgeResult{From: edgePair[0], To: edgePair[1], Status: compatibility.Status, Failures: compatibility.Failures},
+			result:        verifymodels.EdgeResult{From: edgePair[0], To: edgePair[1], Status: compatibility.Status, Failures: compatibility.Failures},
 			testable:      guardEdgeIsTestable(compatibility),
 		}
 		plans = append(plans, plan)
-		if compatibility.Status == models.CheckStatusSkipped {
+		if compatibility.Status == sharedmodels.CheckStatusSkipped {
 			notes = append(notes, fmt.Sprintf("edge %s → %s carries no data", edgePair[0], edgePair[1]))
 		}
 	}
@@ -214,7 +216,7 @@ func (service *edgeTestService) prepareNodeAndHarness(ctx context.Context, plans
 }
 
 // runEdgeTestFiles writes and runs the test file of every edge that is still testable, one after another.
-func (service *edgeTestService) runEdgeTestFiles(ctx context.Context, spec *models.WorkflowSpec, plans []*edgePlan) error {
+func (service *edgeTestService) runEdgeTestFiles(ctx context.Context, spec *designmodels.WorkflowSpec, plans []*edgePlan) error {
 	for _, plan := range plans {
 		if !plan.testable {
 			continue
@@ -227,7 +229,7 @@ func (service *edgeTestService) runEdgeTestFiles(ctx context.Context, spec *mode
 }
 
 // writeAndRunOneEdge writes the test file of one edge, runs it and sets the edge status.
-func (service *edgeTestService) writeAndRunOneEdge(ctx context.Context, spec *models.WorkflowSpec, plan *edgePlan) error {
+func (service *edgeTestService) writeAndRunOneEdge(ctx context.Context, spec *designmodels.WorkflowSpec, plan *edgePlan) error {
 	testFilePath := EdgeTestFilePath(plan.result.From, plan.result.To)
 	fileBytes, buildError := service.buildEdgeTestFile(spec, plan.compatibility)
 	if buildError != nil {
@@ -258,7 +260,7 @@ func (service *edgeTestService) writeAndRunOneEdge(ctx context.Context, spec *mo
 }
 
 // buildEdgeTestFile puts the edge case JSON into the test template (the one marker is replaced once).
-func (service *edgeTestService) buildEdgeTestFile(spec *models.WorkflowSpec, compatibility EdgeCompatibility) ([]byte, error) {
+func (service *edgeTestService) buildEdgeTestFile(spec *designmodels.WorkflowSpec, compatibility EdgeCompatibility) ([]byte, error) {
 	// This cannot fail in practice (the case holds only strings, numbers, lists and maps), but errors are never ignored.
 	caseJSON, err := json.MarshalIndent(service.buildEdgeCase(spec, compatibility), "", "  ")
 	if err != nil {
@@ -268,14 +270,14 @@ func (service *edgeTestService) buildEdgeTestFile(spec *models.WorkflowSpec, com
 }
 
 // buildEdgeCase collects the producer, the consumer, the nodes their bindings name, and those nodes' schemas.
-func (service *edgeTestService) buildEdgeCase(spec *models.WorkflowSpec, compatibility EdgeCompatibility) edgeCase {
+func (service *edgeTestService) buildEdgeCase(spec *designmodels.WorkflowSpec, compatibility EdgeCompatibility) edgeCase {
 	result := edgeCase{
 		SchemaVersion: CurrentEdgeCaseSchemaVersion,
 		From:          compatibility.From,
 		To:            compatibility.To,
 		Samples:       service.samplesPerEdge(),
 		Nodes:         map[string]edgeCaseNode{},
-		Schemas:       map[string]models.JSONSchemaSubset{},
+		Schemas:       map[string]designmodels.JSONSchemaSubset{},
 	}
 	for _, nodeID := range []string{compatibility.From, compatibility.To} {
 		edgeAddNodeAndItsProducers(spec, nodeID, &result)
@@ -284,9 +286,9 @@ func (service *edgeTestService) buildEdgeCase(spec *models.WorkflowSpec, compati
 }
 
 // buildLayer joins the edge results, the notes and the layer status.
-func (service *edgeTestService) buildLayer(plans []*edgePlan, notes []string, nodeVersion string) models.LayerResult {
-	layer := models.LayerResult{Edges: []models.EdgeResult{}, Notes: notes}
-	statuses := []models.CheckStatus{}
+func (service *edgeTestService) buildLayer(plans []*edgePlan, notes []string, nodeVersion string) verifymodels.LayerResult {
+	layer := verifymodels.LayerResult{Edges: []verifymodels.EdgeResult{}, Notes: notes}
+	statuses := []sharedmodels.CheckStatus{}
 	testedEdges := 0
 	for _, plan := range plans {
 		layer.Edges = append(layer.Edges, plan.result)
@@ -304,10 +306,10 @@ func (service *edgeTestService) buildLayer(plans []*edgePlan, notes []string, no
 }
 
 // logFinished writes one info record, and one warn record per error_infra edge. It never logs test output.
-func (service *edgeTestService) logFinished(layer models.LayerResult) {
+func (service *edgeTestService) logFinished(layer verifymodels.LayerResult) {
 	service.logger.Info("l2 edge tests finished", "status", string(layer.Status), "edges", len(layer.Edges))
 	for _, edge := range layer.Edges {
-		if edge.Status == models.CheckStatusErrorInfra {
+		if edge.Status == sharedmodels.CheckStatusErrorInfra {
 			service.logger.Warn("l2 edge test could not run", "from", edge.From, "to", edge.To)
 		}
 	}
@@ -335,14 +337,14 @@ func edgeMarkTestablePlansAsInfra(plans []*edgePlan, assertion string, message s
 // edgeMarkPlanAsInfra gives one edge status error_infra with one failure for the consumer, and stops it from running.
 func edgeMarkPlanAsInfra(plan *edgePlan, assertion string, message string) {
 	plan.testable = false
-	plan.result.Status = models.CheckStatusErrorInfra
-	plan.result.Failures = []models.CheckFailure{{Assertion: assertion, Message: message, NodeID: plan.result.To}}
+	plan.result.Status = sharedmodels.CheckStatusErrorInfra
+	plan.result.Failures = []sharedmodels.CheckFailure{{Assertion: assertion, Message: message, NodeID: plan.result.To}}
 }
 
 // edgeApplyRunResult combines the static status with the run status; compatibility failures come first.
-func edgeApplyRunResult(plan *edgePlan, runResult models.NodeResult) {
-	plan.result.Status = shared.CombineCheckStatuses([]models.CheckStatus{plan.compatibility.Status, runResult.Status})
-	failures := append([]models.CheckFailure{}, plan.compatibility.Failures...)
+func edgeApplyRunResult(plan *edgePlan, runResult verifymodels.NodeResult) {
+	plan.result.Status = shared.CombineCheckStatuses([]sharedmodels.CheckStatus{plan.compatibility.Status, runResult.Status})
+	failures := append([]sharedmodels.CheckFailure{}, plan.compatibility.Failures...)
 	for _, failure := range runResult.Failures {
 		if failure.NodeID == "" {
 			failure.NodeID = plan.result.To
@@ -353,7 +355,7 @@ func edgeApplyRunResult(plan *edgePlan, runResult models.NodeResult) {
 }
 
 // edgeAddNodeAndItsProducers adds a node, its schema, and every node its bindings name (one level deep).
-func edgeAddNodeAndItsProducers(spec *models.WorkflowSpec, nodeID string, result *edgeCase) {
+func edgeAddNodeAndItsProducers(spec *designmodels.WorkflowSpec, nodeID string, result *edgeCase) {
 	node := schemaFindNode(spec, nodeID)
 	if node == nil {
 		return
@@ -368,7 +370,7 @@ func edgeAddNodeAndItsProducers(spec *models.WorkflowSpec, nodeID string, result
 }
 
 // edgeAddOneNode adds one node and the schema it declares.
-func edgeAddOneNode(spec *models.WorkflowSpec, node models.SpecNode, result *edgeCase) {
+func edgeAddOneNode(spec *designmodels.WorkflowSpec, node designmodels.SpecNode, result *edgeCase) {
 	result.Nodes[node.ID] = edgeCaseNode{Kind: node.Kind, OutSchema: node.Out.Schema, Inputs: NodeInputBindings(node)}
 	schema, found := spec.Schemas[node.Out.Schema]
 	if node.Out.Schema != "" && found {

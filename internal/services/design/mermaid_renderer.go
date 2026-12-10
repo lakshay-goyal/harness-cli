@@ -6,7 +6,7 @@ import (
 	"unicode"
 
 	"harness_cli/internal/apperrors/designerrors"
-	"harness_cli/internal/models"
+	"harness_cli/internal/models/designmodels"
 	"harness_cli/internal/services/shared"
 )
 
@@ -28,7 +28,7 @@ const (
 )
 
 // drawFlowchart draws a whole spec as Mermaid source plus the lists of nodes and connections.
-func drawFlowchart(spec *models.WorkflowSpec, scanner shared.SecretScanner) (SpecDiagramResult, error) {
+func drawFlowchart(spec *designmodels.WorkflowSpec, scanner shared.SecretScanner) (SpecDiagramResult, error) {
 	if err := checkSpecIsDrawable(spec, scanner); err != nil {
 		return SpecDiagramResult{}, err
 	}
@@ -58,7 +58,7 @@ func drawFlowchart(spec *models.WorkflowSpec, scanner shared.SecretScanner) (Spe
 }
 
 // checkSpecIsDrawable names the first problem that stops a spec from being drawn.
-func checkSpecIsDrawable(spec *models.WorkflowSpec, scanner shared.SecretScanner) error {
+func checkSpecIsDrawable(spec *designmodels.WorkflowSpec, scanner shared.SecretScanner) error {
 	if spec == nil {
 		return designerrors.NewErrDiagramSpecInvalid("the spec is missing")
 	}
@@ -88,7 +88,7 @@ func nodeName(index int) string {
 }
 
 // triggerLabel describes what starts the workflow, as plain text.
-func triggerLabel(trigger models.SpecTrigger) string {
+func triggerLabel(trigger designmodels.SpecTrigger) string {
 	label := "Trigger: " + trigger.Type
 	if trigger.Cron != "" {
 		label += " " + trigger.Cron
@@ -103,32 +103,32 @@ func triggerLabel(trigger models.SpecTrigger) string {
 }
 
 // triggerNodeLine draws the synthetic first node.
-func triggerNodeLine(trigger models.SpecTrigger, scanner shared.SecretScanner) string {
+func triggerNodeLine(trigger designmodels.SpecTrigger, scanner shared.SecretScanner) string {
 	label := escapeLabel(cutText(cleanText(triggerLabel(trigger), scanner)))
 	return `trigger(["` + label + `"])`
 }
 
 // nodeLine draws one spec node with the shape of its kind.
-func nodeLine(index int, node models.SpecNode, scanner shared.SecretScanner) string {
+func nodeLine(index int, node designmodels.SpecNode, scanner shared.SecretScanner) string {
 	label := escapeLabel(nodeLabel(node, scanner))
 	name := nodeName(index)
 	switch node.Kind {
-	case models.NodeKindHuman:
+	case designmodels.NodeKindHuman:
 		return name + `{{"` + label + `"}}`
-	case models.NodeKindBranch:
+	case designmodels.NodeKindBranch:
 		return name + `{"` + label + `"}`
-	case models.NodeKindLLM, models.NodeKindAgent:
+	case designmodels.NodeKindLLM, designmodels.NodeKindAgent:
 		return name + `[["` + label + `"]]`
-	case models.NodeKindStore:
+	case designmodels.NodeKindStore:
 		return name + `[("` + label + `")]`
-	case models.NodeKindTrigger:
+	case designmodels.NodeKindTrigger:
 		return name + `(["` + label + `"])`
 	}
 	return name + `["` + label + `"]`
 }
 
 // nodeLabel is "<id>: <kind>, <effects>" plus ", human gate" for a gate, cleaned and cut but not escaped.
-func nodeLabel(node models.SpecNode, scanner shared.SecretScanner) string {
+func nodeLabel(node designmodels.SpecNode, scanner shared.SecretScanner) string {
 	label := cleanText(node.ID, scanner) + ": " + cleanText(node.Kind, scanner) + ", " + cleanText(effectsWord(node), scanner)
 	if nodeIsHumanGate(node) {
 		label += diagramHumanGateWords
@@ -137,7 +137,7 @@ func nodeLabel(node models.SpecNode, scanner shared.SecretScanner) string {
 }
 
 // effectsWord is the node effects, or "none" when the spec leaves it empty.
-func effectsWord(node models.SpecNode) string {
+func effectsWord(node designmodels.SpecNode) string {
 	if node.Effects == "" {
 		return diagramNoEffectsWord
 	}
@@ -145,23 +145,23 @@ func effectsWord(node models.SpecNode) string {
 }
 
 // nodeIsHumanGate is true for kind human and for any node with a human block.
-func nodeIsHumanGate(node models.SpecNode) bool {
-	return node.Kind == models.NodeKindHuman || node.Human != nil
+func nodeIsHumanGate(node designmodels.SpecNode) bool {
+	return node.Kind == designmodels.NodeKindHuman || node.Human != nil
 }
 
 // nodeClassName is the Mermaid class of a node: gate wins over external write; "" means no class.
-func nodeClassName(node models.SpecNode) string {
+func nodeClassName(node designmodels.SpecNode) string {
 	if nodeIsHumanGate(node) {
 		return diagramGateClassName
 	}
-	if node.Effects == models.NodeEffectExternalWrite {
+	if node.Effects == designmodels.NodeEffectExternalWrite {
 		return diagramWriteClassName
 	}
 	return ""
 }
 
 // nodeSummary is the review-table row of a node: cleaned and cut, without Mermaid entities.
-func nodeSummary(node models.SpecNode, scanner shared.SecretScanner) SpecDiagramNode {
+func nodeSummary(node designmodels.SpecNode, scanner shared.SecretScanner) SpecDiagramNode {
 	return SpecDiagramNode{
 		SpecID:    cleanLabelText(node.ID, scanner),
 		Kind:      cleanLabelText(node.Kind, scanner),
@@ -171,7 +171,7 @@ func nodeSummary(node models.SpecNode, scanner shared.SecretScanner) SpecDiagram
 }
 
 // edgeLinesAndConnections draws the trigger edges first (nodes without an incoming edge), then the spec edges.
-func edgeLinesAndConnections(spec *models.WorkflowSpec, scanner shared.SecretScanner) ([]string, []SpecDiagramConnection) {
+func edgeLinesAndConnections(spec *designmodels.WorkflowSpec, scanner shared.SecretScanner) ([]string, []SpecDiagramConnection) {
 	hasIncomingEdge := map[string]bool{}
 	nameOfID := map[string]string{}
 	for index, node := range spec.Nodes {

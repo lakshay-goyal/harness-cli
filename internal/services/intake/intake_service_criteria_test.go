@@ -7,11 +7,11 @@ import (
 	"strings"
 	"testing"
 
-	"harness_cli/internal/models"
+	"harness_cli/internal/models/intakemodels"
 )
 
 // intakeSavedCriteria is the saved criteria as compact "id|check|rubric|text" lines.
-func intakeSavedCriteria(intent *models.IntentContract) []string {
+func intakeSavedCriteria(intent *intakemodels.IntentContract) []string {
 	lines := []string{}
 	for _, criterion := range intent.SuccessCriteria {
 		lines = append(lines, criterion.ID+"|"+criterion.Check+"|"+criterion.Rubric+"|"+criterion.Text)

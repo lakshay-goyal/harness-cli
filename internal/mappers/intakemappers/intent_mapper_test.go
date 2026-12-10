@@ -6,7 +6,8 @@ import (
 	"testing"
 	"time"
 
-	"harness_cli/internal/models"
+	"harness_cli/internal/models/intakemodels"
+	"harness_cli/internal/models/sharedmodels"
 	"harness_cli/internal/testutil"
 )
 
@@ -14,8 +15,8 @@ import (
 var mapperTestContentHash = strings.Repeat("ab", 32)
 
 // newIntentDescriptionForMapperTest wraps a contract the way DescribeIntent does.
-func newIntentDescriptionForMapperTest(intent *models.IntentContract) models.IntentDescription {
-	return models.IntentDescription{Intent: intent, Location: "memory:///intent.yaml", ContentHash: mapperTestContentHash}
+func newIntentDescriptionForMapperTest(intent *intakemodels.IntentContract) intakemodels.IntentDescription {
+	return intakemodels.IntentDescription{Intent: intent, Location: "memory:///intent.yaml", ContentHash: mapperTestContentHash}
 }
 
 // T24 (R26, E23, E24): control characters become "?" in every printed value, unicode stays,
@@ -64,7 +65,7 @@ func TestToIntentDTOReplacesControlCharacters(t *testing.T) {
 		intent.SuccessCriteria[1].ID = "SC2\x1b"
 		intent.SuccessCriteria[1].Check = "deterministic\x1b"
 		intent.SuccessCriteria[2].Rubric = "rubric/\x1bcover.md"
-		intent.Signature = &models.IntentSignature{SignedBy: "\x1b[2Juser", SignedAt: time.Date(2026, 11, 28, 9, 0, 0, 0, time.UTC)}
+		intent.Signature = &intakemodels.IntentSignature{SignedBy: "\x1b[2Juser", SignedAt: time.Date(2026, 11, 28, 9, 0, 0, 0, time.UTC)}
 
 		intentDTO := ToIntentDTO(newIntentDescriptionForMapperTest(intent))
 
@@ -134,7 +135,7 @@ func TestToIntentDTOReplacesControlCharacters(t *testing.T) {
 	})
 
 	t.Run("validation problems", func(t *testing.T) {
-		problems := []models.ValidationProblem{{Path: "autonomy", Message: "L3 is not allowed (\"pay\x1b[31m\ninvoice\")"}}
+		problems := []sharedmodels.ValidationProblem{{Path: "autonomy", Message: "L3 is not allowed (\"pay\x1b[31m\ninvoice\")"}}
 
 		problemDTOs := ToValidationProblemDTOs(problems)
 		emptyProblemDTOs := ToValidationProblemDTOs(nil)
@@ -152,7 +153,7 @@ func TestToIntentDTOReplacesControlCharacters(t *testing.T) {
 func TestToIntentDTOPrintsSignedAtInUTC(t *testing.T) {
 	indiaZone := time.FixedZone("IST", 5*60*60+30*60)
 	intent := testutil.NewJobSearchIntent()
-	intent.Signature = &models.IntentSignature{
+	intent.Signature = &intakemodels.IntentSignature{
 		SignedBy:    "user",
 		SignedAt:    time.Date(2026, 11, 28, 9, 0, 0, 0, indiaZone),
 		ContentHash: mapperTestContentHash,

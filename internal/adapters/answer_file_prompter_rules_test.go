@@ -9,17 +9,17 @@ import (
 
 	"harness_cli/internal/adapters"
 	"harness_cli/internal/apperrors/sharederrors"
-	"harness_cli/internal/models"
+	"harness_cli/internal/models/sharedmodels"
 )
 
 // prompterRulesChoiceQuestion is a valid single_choice question the tests change one field of.
-func prompterRulesChoiceQuestion() models.Question {
-	return models.Question{
+func prompterRulesChoiceQuestion() sharedmodels.Question {
+	return sharedmodels.Question{
 		ID:   "account_tier",
 		Slot: "tier",
 		Text: "Which account tier?",
-		Kind: models.QuestionKindSingleChoice,
-		Options: []models.QuestionOption{
+		Kind: sharedmodels.QuestionKindSingleChoice,
+		Options: []sharedmodels.QuestionOption{
 			{Value: "free"},
 			{Value: "basic", Label: "Basic plan"},
 			{Value: "pro"},
@@ -28,10 +28,10 @@ func prompterRulesChoiceQuestion() models.Question {
 }
 
 // prompterRulesQuestionOfKind returns a valid question of the given kind.
-func prompterRulesQuestionOfKind(kind string) models.Question {
+func prompterRulesQuestionOfKind(kind string) sharedmodels.Question {
 	question := prompterRulesChoiceQuestion()
 	question.Kind = kind
-	if kind == models.QuestionKindFreeText || kind == models.QuestionKindConfirm {
+	if kind == sharedmodels.QuestionKindFreeText || kind == sharedmodels.QuestionKindConfirm {
 		question.Options = nil
 	}
 	return question
@@ -39,7 +39,7 @@ func prompterRulesQuestionOfKind(kind string) models.Question {
 
 // T01 (R01): a models.Answer round-trips through JSON unchanged and uses the tags of the spec.
 func TestAnswerRoundTripsThroughJSON(t *testing.T) {
-	original := models.Answer{QuestionID: "q1", Values: []string{"a", "b"}, UsedDefault: true}
+	original := sharedmodels.Answer{QuestionID: "q1", Values: []string{"a", "b"}, UsedDefault: true}
 
 	encoded, err := json.Marshal(original)
 	if err != nil {
@@ -48,7 +48,7 @@ func TestAnswerRoundTripsThroughJSON(t *testing.T) {
 	if !strings.Contains(string(encoded), `"question_id":"q1"`) || !strings.Contains(string(encoded), `"used_default":true`) {
 		t.Fatalf("expected the json tags question_id and used_default, got %s", encoded)
 	}
-	var decoded models.Answer
+	var decoded sharedmodels.Answer
 	if err := json.Unmarshal(encoded, &decoded); err != nil {
 		t.Fatalf("expected the answer to decode, got %v", err)
 	}
@@ -61,38 +61,38 @@ func TestAnswerRoundTripsThroughJSON(t *testing.T) {
 func TestCheckQuestionRejectsEachBrokenRule(t *testing.T) {
 	testCases := []struct {
 		name           string
-		change         func(question *models.Question)
+		change         func(question *sharedmodels.Question)
 		expectedReason string
 	}{
-		{"rule 1 blank id", func(question *models.Question) { question.ID = "  " }, "id is blank"},
-		{"rule 2 blank text", func(question *models.Question) { question.Text = "" }, "text is blank"},
-		{"rule 3 unknown kind", func(question *models.Question) { question.Kind = "ranking" }, `kind "ranking" is not single_choice, multi_choice, free_text or confirm`},
-		{"rule 3 kind is case sensitive (E39)", func(question *models.Question) { question.Kind = "Single_Choice" }, `kind "Single_Choice" is not single_choice, multi_choice, free_text or confirm`},
-		{"rule 4 no options", func(question *models.Question) { question.Options = []models.QuestionOption{} }, "a choice question needs at least one option"},
-		{"rule 4 nil options (E39)", func(question *models.Question) { question.Options = nil }, "a choice question needs at least one option"},
-		{"rule 5 blank option value", func(question *models.Question) { question.Options[1].Value = " " }, "option 2 has a blank value"},
-		{"rule 6 duplicate value ignoring case", func(question *models.Question) { question.Options[2].Value = "FREE" }, `option value "FREE" appears twice`},
-		{"rule 7 comma in multi choice value", func(question *models.Question) {
-			question.Kind = models.QuestionKindMultiChoice
+		{"rule 1 blank id", func(question *sharedmodels.Question) { question.ID = "  " }, "id is blank"},
+		{"rule 2 blank text", func(question *sharedmodels.Question) { question.Text = "" }, "text is blank"},
+		{"rule 3 unknown kind", func(question *sharedmodels.Question) { question.Kind = "ranking" }, `kind "ranking" is not single_choice, multi_choice, free_text or confirm`},
+		{"rule 3 kind is case sensitive (E39)", func(question *sharedmodels.Question) { question.Kind = "Single_Choice" }, `kind "Single_Choice" is not single_choice, multi_choice, free_text or confirm`},
+		{"rule 4 no options", func(question *sharedmodels.Question) { question.Options = []sharedmodels.QuestionOption{} }, "a choice question needs at least one option"},
+		{"rule 4 nil options (E39)", func(question *sharedmodels.Question) { question.Options = nil }, "a choice question needs at least one option"},
+		{"rule 5 blank option value", func(question *sharedmodels.Question) { question.Options[1].Value = " " }, "option 2 has a blank value"},
+		{"rule 6 duplicate value ignoring case", func(question *sharedmodels.Question) { question.Options[2].Value = "FREE" }, `option value "FREE" appears twice`},
+		{"rule 7 comma in multi choice value", func(question *sharedmodels.Question) {
+			question.Kind = sharedmodels.QuestionKindMultiChoice
 			question.Options[0].Value = "a,b"
 		}, `option value "a,b" contains a comma`},
-		{"rule 8 free text with options", func(question *models.Question) { question.Kind = models.QuestionKindFreeText }, "a free_text question cannot have options"},
-		{"rule 8 confirm with options", func(question *models.Question) { question.Kind = models.QuestionKindConfirm }, "a confirm question cannot have options"},
-		{"rule 9 default is not an option", func(question *models.Question) { question.Default = "gold" }, `default "gold" is not a valid answer: "gold" is not one of the options`},
-		{"rule 9 multi default with an empty item (E36)", func(question *models.Question) {
-			question.Kind = models.QuestionKindMultiChoice
+		{"rule 8 free text with options", func(question *sharedmodels.Question) { question.Kind = sharedmodels.QuestionKindFreeText }, "a free_text question cannot have options"},
+		{"rule 8 confirm with options", func(question *sharedmodels.Question) { question.Kind = sharedmodels.QuestionKindConfirm }, "a confirm question cannot have options"},
+		{"rule 9 default is not an option", func(question *sharedmodels.Question) { question.Default = "gold" }, `default "gold" is not a valid answer: "gold" is not one of the options`},
+		{"rule 9 multi default with an empty item (E36)", func(question *sharedmodels.Question) {
+			question.Kind = sharedmodels.QuestionKindMultiChoice
 			question.Default = "free, ,pro"
 		}, `default "free, ,pro" is not a valid answer: leave no empty item between commas`},
-		{"rule 9 multi default of only a comma (E36)", func(question *models.Question) {
-			question.Kind = models.QuestionKindMultiChoice
+		{"rule 9 multi default of only a comma (E36)", func(question *sharedmodels.Question) {
+			question.Kind = sharedmodels.QuestionKindMultiChoice
 			question.Default = ","
 		}, `default "," is not a valid answer: this question needs an answer`},
-		{"rule 9 free text default too long (E38)", func(question *models.Question) {
-			question.Kind = models.QuestionKindFreeText
+		{"rule 9 free text default too long (E38)", func(question *sharedmodels.Question) {
+			question.Kind = sharedmodels.QuestionKindFreeText
 			question.Options = nil
 			question.Default = strings.Repeat("a", adapters.MaxAnswerTextBytes+1)
 		}, `default "` + strings.Repeat("a", adapters.MaxAnswerTextBytes+1) + `" is not a valid answer: is longer than 65536 bytes`},
-		{"rule 10 recommended is not an option", func(question *models.Question) { question.Recommended = "gold" }, `recommended "gold" is not a valid answer: "gold" is not one of the options`},
+		{"rule 10 recommended is not an option", func(question *sharedmodels.Question) { question.Recommended = "gold" }, `recommended "gold" is not a valid answer: "gold" is not one of the options`},
 	}
 
 	for _, testCase := range testCases {
@@ -118,18 +118,18 @@ func TestCheckQuestionRejectsEachBrokenRule(t *testing.T) {
 
 // T02 (R02): a valid question of each kind passes, with and without default and recommended.
 func TestCheckQuestionAcceptsAValidQuestionOfEachKind(t *testing.T) {
-	singleChoice := prompterRulesQuestionOfKind(models.QuestionKindSingleChoice)
+	singleChoice := prompterRulesQuestionOfKind(sharedmodels.QuestionKindSingleChoice)
 	singleChoice.Default = "basic"
 	singleChoice.Recommended = "pro"
-	multiChoice := prompterRulesQuestionOfKind(models.QuestionKindMultiChoice)
+	multiChoice := prompterRulesQuestionOfKind(sharedmodels.QuestionKindMultiChoice)
 	multiChoice.Default = "free, pro"
-	freeText := prompterRulesQuestionOfKind(models.QuestionKindFreeText)
+	freeText := prompterRulesQuestionOfKind(sharedmodels.QuestionKindFreeText)
 	freeText.Default = "anything"
 	freeText.Recommended = "something else"
-	confirm := prompterRulesQuestionOfKind(models.QuestionKindConfirm)
+	confirm := prompterRulesQuestionOfKind(sharedmodels.QuestionKindConfirm)
 	confirm.Default = "Y"
 
-	for _, question := range []models.Question{singleChoice, multiChoice, freeText, confirm} {
+	for _, question := range []sharedmodels.Question{singleChoice, multiChoice, freeText, confirm} {
 		if err := adapters.CheckQuestion(question); err != nil {
 			t.Fatalf("expected a %s question to pass, got %v", question.Kind, err)
 		}
@@ -138,9 +138,9 @@ func TestCheckQuestionAcceptsAValidQuestionOfEachKind(t *testing.T) {
 
 // T03 (R03, E05, E08, E09, E33, E34, E35): trim, ignore case, value before label.
 func TestMatchQuestionOptionMatchesValueThenLabelIgnoringCase(t *testing.T) {
-	question := models.Question{
-		ID: "q", Text: "Pick", Kind: models.QuestionKindSingleChoice,
-		Options: []models.QuestionOption{
+	question := sharedmodels.Question{
+		ID: "q", Text: "Pick", Kind: sharedmodels.QuestionKindSingleChoice,
+		Options: []sharedmodels.QuestionOption{
 			{Value: "5"},
 			{Value: "1", Label: "b"},
 			{Value: "b", Label: "Second"},
@@ -187,14 +187,14 @@ func TestResolveAnswerTextsNormalisesEachKind(t *testing.T) {
 		texts          []string
 		expectedValues []string
 	}{
-		{"single by value", models.QuestionKindSingleChoice, []string{" PRO "}, []string{"pro"}},
-		{"single by label", models.QuestionKindSingleChoice, []string{"basic plan"}, []string{"basic"}},
-		{"multi in option order without repeats", models.QuestionKindMultiChoice, []string{"pro", "free", "PRO"}, []string{"free", "pro"}},
-		{"confirm y", models.QuestionKindConfirm, []string{"y"}, []string{"yes"}},
-		{"confirm YES", models.QuestionKindConfirm, []string{" YES "}, []string{"yes"}},
-		{"confirm n", models.QuestionKindConfirm, []string{"N"}, []string{"no"}},
-		{"confirm no", models.QuestionKindConfirm, []string{"No"}, []string{"no"}},
-		{"free text trimmed", models.QuestionKindFreeText, []string{"  post daily  "}, []string{"post daily"}},
+		{"single by value", sharedmodels.QuestionKindSingleChoice, []string{" PRO "}, []string{"pro"}},
+		{"single by label", sharedmodels.QuestionKindSingleChoice, []string{"basic plan"}, []string{"basic"}},
+		{"multi in option order without repeats", sharedmodels.QuestionKindMultiChoice, []string{"pro", "free", "PRO"}, []string{"free", "pro"}},
+		{"confirm y", sharedmodels.QuestionKindConfirm, []string{"y"}, []string{"yes"}},
+		{"confirm YES", sharedmodels.QuestionKindConfirm, []string{" YES "}, []string{"yes"}},
+		{"confirm n", sharedmodels.QuestionKindConfirm, []string{"N"}, []string{"no"}},
+		{"confirm no", sharedmodels.QuestionKindConfirm, []string{"No"}, []string{"no"}},
+		{"free text trimmed", sharedmodels.QuestionKindFreeText, []string{"  post daily  "}, []string{"post daily"}},
 	}
 
 	for _, testCase := range testCases {
@@ -221,19 +221,19 @@ func TestResolveAnswerTextsRejectsInvalidTextsWithReason(t *testing.T) {
 		texts          []string
 		expectedReason string
 	}{
-		{"single blank", models.QuestionKindSingleChoice, []string{"  "}, "this question needs an answer"},
-		{"single no match", models.QuestionKindSingleChoice, []string{"gold"}, `"gold" is not one of the options`},
-		{"single two texts", models.QuestionKindSingleChoice, []string{"free", "pro"}, "pick one option only"},
-		{"multi no texts", models.QuestionKindMultiChoice, nil, "this question needs an answer"},
-		{"multi all blank", models.QuestionKindMultiChoice, []string{" ", ""}, "this question needs an answer"},
-		{"multi blank among others", models.QuestionKindMultiChoice, []string{"free", "", "pro"}, "leave no empty item between commas"},
-		{"multi no match", models.QuestionKindMultiChoice, []string{"free", "gold"}, `"gold" is not one of the options`},
-		{"confirm blank", models.QuestionKindConfirm, []string{""}, "this question needs an answer"},
-		{"confirm maybe", models.QuestionKindConfirm, []string{"maybe"}, "answer yes or no"},
-		{"confirm two texts", models.QuestionKindConfirm, []string{"yes", "no"}, "give one answer only"},
-		{"free text blank", models.QuestionKindFreeText, []string{" "}, "this question needs an answer"},
-		{"free text two texts", models.QuestionKindFreeText, []string{"a", "b"}, "give one answer only"},
-		{"too long", models.QuestionKindFreeText, []string{strings.Repeat("a", adapters.MaxAnswerTextBytes+1)}, "is longer than 65536 bytes"},
+		{"single blank", sharedmodels.QuestionKindSingleChoice, []string{"  "}, "this question needs an answer"},
+		{"single no match", sharedmodels.QuestionKindSingleChoice, []string{"gold"}, `"gold" is not one of the options`},
+		{"single two texts", sharedmodels.QuestionKindSingleChoice, []string{"free", "pro"}, "pick one option only"},
+		{"multi no texts", sharedmodels.QuestionKindMultiChoice, nil, "this question needs an answer"},
+		{"multi all blank", sharedmodels.QuestionKindMultiChoice, []string{" ", ""}, "this question needs an answer"},
+		{"multi blank among others", sharedmodels.QuestionKindMultiChoice, []string{"free", "", "pro"}, "leave no empty item between commas"},
+		{"multi no match", sharedmodels.QuestionKindMultiChoice, []string{"free", "gold"}, `"gold" is not one of the options`},
+		{"confirm blank", sharedmodels.QuestionKindConfirm, []string{""}, "this question needs an answer"},
+		{"confirm maybe", sharedmodels.QuestionKindConfirm, []string{"maybe"}, "answer yes or no"},
+		{"confirm two texts", sharedmodels.QuestionKindConfirm, []string{"yes", "no"}, "give one answer only"},
+		{"free text blank", sharedmodels.QuestionKindFreeText, []string{" "}, "this question needs an answer"},
+		{"free text two texts", sharedmodels.QuestionKindFreeText, []string{"a", "b"}, "give one answer only"},
+		{"too long", sharedmodels.QuestionKindFreeText, []string{strings.Repeat("a", adapters.MaxAnswerTextBytes+1)}, "is longer than 65536 bytes"},
 	}
 
 	for _, testCase := range testCases {
@@ -273,16 +273,16 @@ func TestDefaultAnswerResolvesTheDefault(t *testing.T) {
 
 	single := prompterRulesChoiceQuestion()
 	single.Default = "BASIC"
-	multi := prompterRulesQuestionOfKind(models.QuestionKindMultiChoice)
+	multi := prompterRulesQuestionOfKind(sharedmodels.QuestionKindMultiChoice)
 	multi.Default = "pro, free"
-	confirm := prompterRulesQuestionOfKind(models.QuestionKindConfirm)
+	confirm := prompterRulesQuestionOfKind(sharedmodels.QuestionKindConfirm)
 	confirm.Default = "Y"
-	freeText := prompterRulesQuestionOfKind(models.QuestionKindFreeText)
+	freeText := prompterRulesQuestionOfKind(sharedmodels.QuestionKindFreeText)
 	freeText.Default = "a, b"
 
 	testCases := []struct {
 		name           string
-		question       models.Question
+		question       sharedmodels.Question
 		expectedValues []string
 	}{
 		{"single", single, []string{"basic"}},
@@ -297,7 +297,7 @@ func TestDefaultAnswerResolvesTheDefault(t *testing.T) {
 			if !hasDefault {
 				t.Fatal("expected a default answer")
 			}
-			expected := models.Answer{QuestionID: testCase.question.ID, Values: testCase.expectedValues, UsedDefault: true}
+			expected := sharedmodels.Answer{QuestionID: testCase.question.ID, Values: testCase.expectedValues, UsedDefault: true}
 			if !reflect.DeepEqual(answer, expected) {
 				t.Fatalf("expected %v, got %v", expected, answer)
 			}

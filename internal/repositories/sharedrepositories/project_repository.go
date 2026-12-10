@@ -5,7 +5,7 @@ import (
 	"fmt"
 
 	"harness_cli/internal/apperrors/sharederrors"
-	"harness_cli/internal/models"
+	"harness_cli/internal/models/sharedmodels"
 	"harness_cli/internal/storage"
 )
 
@@ -14,8 +14,8 @@ const ProjectStateFileName = "state.json"
 
 // ProjectRepository saves and loads the project state file.
 type ProjectRepository interface {
-	SaveProjectState(state *models.ProjectState) error
-	FindProjectState() (*models.ProjectState, error)
+	SaveProjectState(state *sharedmodels.ProjectState) error
+	FindProjectState() (*sharedmodels.ProjectState, error)
 	ProjectStateExists() (bool, error)
 	// StorageLocation says where the state is kept (used in error messages).
 	StorageLocation() string
@@ -31,7 +31,7 @@ func NewProjectRepository(fileStore storage.FileStore) ProjectRepository {
 }
 
 // SaveProjectState writes the state as pretty JSON.
-func (repository *projectRepository) SaveProjectState(state *models.ProjectState) error {
+func (repository *projectRepository) SaveProjectState(state *sharedmodels.ProjectState) error {
 	data, err := json.MarshalIndent(state, "", "  ")
 	if err != nil {
 		return err
@@ -43,7 +43,7 @@ func (repository *projectRepository) SaveProjectState(state *models.ProjectState
 // file itself is never rewritten here). It returns an fs.ErrNotExist error when there is
 // no file; call ProjectStateExists first to avoid that. Bytes that are not a valid state
 // give ErrProjectStateCorrupt, and a newer version gives ErrUnsupportedProjectStateVersion.
-func (repository *projectRepository) FindProjectState() (*models.ProjectState, error) {
+func (repository *projectRepository) FindProjectState() (*sharedmodels.ProjectState, error) {
 	data, err := repository.fileStore.ReadFile(ProjectStateFileName)
 	if err != nil {
 		return nil, err
@@ -54,7 +54,7 @@ func (repository *projectRepository) FindProjectState() (*models.ProjectState, e
 		return nil, err
 	}
 
-	var state models.ProjectState
+	var state sharedmodels.ProjectState
 	if err := json.Unmarshal(currentVersionData, &state); err != nil {
 		return nil, sharederrors.NewErrProjectStateCorrupt(fmt.Sprintf("a field has the wrong type: %v", err))
 	}

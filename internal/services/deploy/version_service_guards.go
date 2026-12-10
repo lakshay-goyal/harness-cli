@@ -8,7 +8,9 @@ import (
 
 	"harness_cli/internal/apperrors/deployerrors"
 	"harness_cli/internal/apperrors/sharederrors"
-	"harness_cli/internal/models"
+	"harness_cli/internal/models/deploymodels"
+	"harness_cli/internal/models/designmodels"
+	"harness_cli/internal/models/verifymodels"
 	"harness_cli/internal/services/design"
 )
 
@@ -54,7 +56,7 @@ func guardVersionText(field string, text string) error {
 // These rules copy specService.guardSpecPath (spec_service_guards.go): change the two together.
 func guardVersionSpecPath(specPath string) (string, error) {
 	if specPath == "" {
-		return models.DefaultSpecPath, nil
+		return designmodels.DefaultSpecPath, nil
 	}
 	if err := guardVersionSourcePath("spec_path", specPath); err != nil {
 		return "", err
@@ -99,7 +101,7 @@ func guardVersionSourcePath(field string, sourcePath string) error {
 
 // guardRollbackRequest checks the cause, the note and the target's format before anything is read (R23, R26).
 func guardRollbackRequest(request RollbackRequest) error {
-	if request.Cause != models.RollbackCauseUser && request.Cause != models.RollbackCauseMonitorTrip {
+	if request.Cause != deploymodels.RollbackCauseUser && request.Cause != deploymodels.RollbackCauseMonitorTrip {
 		return sharederrors.NewErrInvalidInput("cause", "must be user or monitor_trip")
 	}
 	if err := guardVersionText("note", request.Note); err != nil {
@@ -118,15 +120,15 @@ func guardRollbackRequest(request RollbackRequest) error {
 
 // guardVersionStoreSchemaVersion refuses a store file whose schema_version is not 1.
 func guardVersionStoreSchemaVersion(storePath string, schemaVersion int) error {
-	if schemaVersion == models.CurrentVersionStoreSchemaVersion {
+	if schemaVersion == deploymodels.CurrentVersionStoreSchemaVersion {
 		return nil
 	}
-	reason := fmt.Sprintf("schema_version %d is not supported (want %d)", schemaVersion, models.CurrentVersionStoreSchemaVersion)
+	reason := fmt.Sprintf("schema_version %d is not supported (want %d)", schemaVersion, deploymodels.CurrentVersionStoreSchemaVersion)
 	return deployerrors.NewErrVersionStoreCorrupt(storePath, reason)
 }
 
 // guardVersionIndex checks the index: schema 1, every entry a strict version, no number twice.
-func guardVersionIndex(index *models.VersionIndex) error {
+func guardVersionIndex(index *deploymodels.VersionIndex) error {
 	if err := guardVersionStoreSchemaVersion(versionIndexStorePath, index.SchemaVersion); err != nil {
 		return err
 	}
@@ -145,7 +147,7 @@ func guardVersionIndex(index *models.VersionIndex) error {
 
 // guardLivePointer checks live.json: schema 1, and every version it names is in the index.
 // A missing pointer, or an empty live_version, means nothing is live.
-func guardLivePointer(pointer *models.LiveVersionPointer, index *models.VersionIndex) error {
+func guardLivePointer(pointer *deploymodels.LiveVersionPointer, index *deploymodels.VersionIndex) error {
 	if pointer == nil {
 		return nil
 	}
@@ -164,7 +166,7 @@ func guardLivePointer(pointer *models.LiveVersionPointer, index *models.VersionI
 }
 
 // guardVersionMeta checks a loaded meta.json: schema 1 and the version it belongs to.
-func guardVersionMeta(metaPath string, version string, meta *models.WorkflowVersionMeta) error {
+func guardVersionMeta(metaPath string, version string, meta *deploymodels.WorkflowVersionMeta) error {
 	if err := guardVersionStoreSchemaVersion(metaPath, meta.SchemaVersion); err != nil {
 		return err
 	}
@@ -180,12 +182,12 @@ func guardVersionMeta(metaPath string, version string, meta *models.WorkflowVers
 
 // guardBumpAndTriggerFitStore checks R04 and R05: the first version is "initial" for both, every later
 // version needs a major, minor or patch bump and one of the three later trigger kinds.
-func guardBumpAndTriggerFitStore(index *models.VersionIndex, bump string, triggerKind string) error {
+func guardBumpAndTriggerFitStore(index *deploymodels.VersionIndex, bump string, triggerKind string) error {
 	if len(index.Versions) == 0 {
-		if bump != models.WorkflowVersionBumpInitial {
+		if bump != deploymodels.WorkflowVersionBumpInitial {
 			return sharederrors.NewErrInvalidInput("bump", "the first version must use the bump initial")
 		}
-		if triggerKind != models.VersionTriggerInitial {
+		if triggerKind != deploymodels.VersionTriggerInitial {
 			return sharederrors.NewErrInvalidInput("trigger", "the first version must use the trigger initial")
 		}
 		return nil
@@ -202,7 +204,7 @@ func guardBumpAndTriggerFitStore(index *models.VersionIndex, bump string, trigge
 // isLaterVersionTrigger reports whether a trigger kind may cause a version after the first one.
 func isLaterVersionTrigger(triggerKind string) bool {
 	switch triggerKind {
-	case models.VersionTriggerUserRequest, models.VersionTriggerMonitorAlert, models.VersionTriggerResearchExpiry:
+	case deploymodels.VersionTriggerUserRequest, deploymodels.VersionTriggerMonitorAlert, deploymodels.VersionTriggerResearchExpiry:
 		return true
 	default:
 		return false
@@ -210,8 +212,8 @@ func isLaterVersionTrigger(triggerKind string) bool {
 }
 
 // guardVersionReportPassed accepts only a pass or pass_with_warnings verdict (D08).
-func guardVersionReportPassed(report *models.VerifyReport) error {
-	if report.Verdict == models.VerdictPass || report.Verdict == models.VerdictPassWithWarnings {
+func guardVersionReportPassed(report *verifymodels.VerifyReport) error {
+	if report.Verdict == verifymodels.VerdictPass || report.Verdict == verifymodels.VerdictPassWithWarnings {
 		return nil
 	}
 	return deployerrors.NewErrVersionNotVerified(report.Verdict)
@@ -230,7 +232,7 @@ func guardVersionReportMatchesSpec(specHash string, reportSpecHash string) error
 // ---------------------------------------------------------------------------
 
 // guardVersionIsIndexed needs the version to be a number that was handed out.
-func guardVersionIsIndexed(index *models.VersionIndex, version string) error {
+func guardVersionIsIndexed(index *deploymodels.VersionIndex, version string) error {
 	if isIndexedVersion(index, version) {
 		return nil
 	}
@@ -264,7 +266,7 @@ func guardSomethingIsLive(liveVersion string) error {
 }
 
 // guardVersionCanBeRolledBackTo needs the target not to be live and to have been live before (R23).
-func guardVersionCanBeRolledBackTo(targetVersion string, pointer *models.LiveVersionPointer) error {
+func guardVersionCanBeRolledBackTo(targetVersion string, pointer *deploymodels.LiveVersionPointer) error {
 	if targetVersion == pointer.LiveVersion {
 		return deployerrors.NewErrVersionAlreadyLive(targetVersion)
 	}
@@ -276,7 +278,7 @@ func guardVersionCanBeRolledBackTo(targetVersion string, pointer *models.LiveVer
 
 // chooseRollbackTarget returns the target asked for, or else the newest version lower than the live one
 // that was ever live (D14), so two rollbacks in a row walk back and never toggle.
-func chooseRollbackTarget(pointer *models.LiveVersionPointer, toVersion string) (string, error) {
+func chooseRollbackTarget(pointer *deploymodels.LiveVersionPointer, toVersion string) (string, error) {
 	if toVersion != "" {
 		return toVersion, nil
 	}
@@ -285,7 +287,7 @@ func chooseRollbackTarget(pointer *models.LiveVersionPointer, toVersion string) 
 		return "", err
 	}
 	foundEarlier := false
-	newestEarlier := models.WorkflowVersionNumber{}
+	newestEarlier := deploymodels.WorkflowVersionNumber{}
 	for _, change := range pointer.Changes {
 		changeNumber, err := ParseWorkflowVersion(change.ToVersion)
 		if err != nil {
@@ -308,7 +310,7 @@ func chooseRollbackTarget(pointer *models.LiveVersionPointer, toVersion string) 
 // ---------------------------------------------------------------------------
 
 // isIndexedVersion reports whether the index lists the version.
-func isIndexedVersion(index *models.VersionIndex, version string) bool {
+func isIndexedVersion(index *deploymodels.VersionIndex, version string) bool {
 	for _, entry := range index.Versions {
 		if entry.Version == version {
 			return true
@@ -318,7 +320,7 @@ func isIndexedVersion(index *models.VersionIndex, version string) bool {
 }
 
 // wasEverLive reports whether a change of the live pointer ever moved it to the version.
-func wasEverLive(pointer *models.LiveVersionPointer, version string) bool {
+func wasEverLive(pointer *deploymodels.LiveVersionPointer, version string) bool {
 	if pointer == nil {
 		return false
 	}

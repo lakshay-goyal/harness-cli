@@ -8,7 +8,7 @@ import (
 
 	"harness_cli/internal/apperrors/sharederrors"
 	"harness_cli/internal/assets"
-	"harness_cli/internal/models"
+	"harness_cli/internal/models/sharedmodels"
 	"harness_cli/internal/repositories/sharedrepositories"
 	"harness_cli/internal/services/shared"
 	"harness_cli/internal/storage"
@@ -84,14 +84,14 @@ var testGateSettings = shared.ToolGateSettings{ProjectDirectory: "/proj", ForgeD
 
 // fakeProfileService serves fixed profiles and the test catalog, or fails the way a test asks.
 type fakeProfileService struct {
-	profilesByName   map[string]models.AgentProfile
+	profilesByName   map[string]sharedmodels.AgentProfile
 	profileError     error
 	returnNilProfile bool
 	catalogError     error
 	returnNilCatalog bool
 }
 
-func (service fakeProfileService) GetProfile(name string) (*models.AgentProfile, error) {
+func (service fakeProfileService) GetProfile(name string) (*sharedmodels.AgentProfile, error) {
 	if service.profileError != nil {
 		return nil, service.profileError
 	}
@@ -105,15 +105,15 @@ func (service fakeProfileService) GetProfile(name string) (*models.AgentProfile,
 	return &profile, nil
 }
 
-func (service fakeProfileService) ListProfiles() ([]models.AgentProfile, error) {
+func (service fakeProfileService) ListProfiles() ([]sharedmodels.AgentProfile, error) {
 	return nil, nil
 }
 
-func (service fakeProfileService) GetSystemPrompt(models.AgentProfile) (string, error) {
+func (service fakeProfileService) GetSystemPrompt(sharedmodels.AgentProfile) (string, error) {
 	return "", nil
 }
 
-func (service fakeProfileService) GetToolCatalog() (*models.ToolCatalog, error) {
+func (service fakeProfileService) GetToolCatalog() (*sharedmodels.ToolCatalog, error) {
 	if service.catalogError != nil {
 		return nil, service.catalogError
 	}
@@ -125,25 +125,25 @@ func (service fakeProfileService) GetToolCatalog() (*models.ToolCatalog, error) 
 }
 
 // builderProfileForTest has the embedded builder's values (spec §4.4).
-func builderProfileForTest() models.AgentProfile {
-	profile := testutil.TestAgentProfile(models.ProfileBuilder, models.ProfileModeBuild,
+func builderProfileForTest() sharedmodels.AgentProfile {
+	profile := testutil.TestAgentProfile(sharedmodels.ProfileBuilder, sharedmodels.ProfileModeBuild,
 		[]string{"Read", "Glob", "Grep", "Write", "Edit"},
 		[]string{"src/nodes/*/body.ts", "prompts/**"},
 		[]string{".forge/judge/**", ".forge/acceptance/**", ".forge/sessions/**", "evals/**"})
-	profile.ExternalWrites = models.ExternalWritesCapture
+	profile.ExternalWrites = sharedmodels.ExternalWritesCapture
 	return profile
 }
 
 // standardProfileServiceForTest serves builder, researcher, verifier and judge with their embedded values.
 func standardProfileServiceForTest() fakeProfileService {
 	standardDenylist := []string{".forge/judge/**", ".forge/sessions/**"}
-	return fakeProfileService{profilesByName: map[string]models.AgentProfile{
-		models.ProfileBuilder: builderProfileForTest(),
-		models.ProfileResearcher: testutil.TestAgentProfile(models.ProfileResearcher, models.ProfileModePlan,
+	return fakeProfileService{profilesByName: map[string]sharedmodels.AgentProfile{
+		sharedmodels.ProfileBuilder: builderProfileForTest(),
+		sharedmodels.ProfileResearcher: testutil.TestAgentProfile(sharedmodels.ProfileResearcher, sharedmodels.ProfileModePlan,
 			[]string{"WebSearch", "WebFetch", "Read", "Glob", "Grep", "Write", "Edit"}, []string{".forge/research/**"}, standardDenylist),
-		models.ProfileVerifier: testutil.TestAgentProfile(models.ProfileVerifier, models.ProfileModeReadonly,
+		sharedmodels.ProfileVerifier: testutil.TestAgentProfile(sharedmodels.ProfileVerifier, sharedmodels.ProfileModeReadonly,
 			[]string{"Read", "Glob", "Grep"}, nil, standardDenylist),
-		models.ProfileJudge: testutil.TestAgentProfile(models.ProfileJudge, models.ProfileModeReadonly,
+		sharedmodels.ProfileJudge: testutil.TestAgentProfile(sharedmodels.ProfileJudge, sharedmodels.ProfileModeReadonly,
 			[]string{"Read", "Glob", "Grep"}, nil, []string{".forge/sessions/**"}),
 	}}
 }
@@ -154,8 +154,8 @@ func identityResolverForTest(absolutePath string) (string, error) {
 }
 
 // toolCallForTest builds a request; an empty inputJSON leaves InputJSON nil.
-func toolCallForTest(phase string, profileName string, toolName string, inputJSON string) models.ToolCallRequest {
-	request := models.ToolCallRequest{Phase: phase, ProfileName: profileName, ToolName: toolName}
+func toolCallForTest(phase string, profileName string, toolName string, inputJSON string) sharedmodels.ToolCallRequest {
+	request := sharedmodels.ToolCallRequest{Phase: phase, ProfileName: profileName, ToolName: toolName}
 	if inputJSON != "" {
 		request.InputJSON = json.RawMessage(inputJSON)
 	}
@@ -168,12 +168,12 @@ type gateDecisionCase struct {
 	profileService shared.ProfileService
 	settings       *shared.ToolGateSettings
 	resolver       func(string) (string, error)
-	request        models.ToolCallRequest
+	request        sharedmodels.ToolCallRequest
 	expectedRule   string
 }
 
 // decideForTest builds a gate from the row (defaults: standard profiles, /proj settings, identity resolver) and decides.
-func decideForTest(testCase gateDecisionCase) models.ToolCallDecision {
+func decideForTest(testCase gateDecisionCase) sharedmodels.ToolCallDecision {
 	profileService := testCase.profileService
 	if profileService == nil {
 		profileService = standardProfileServiceForTest()
@@ -191,7 +191,7 @@ func decideForTest(testCase gateDecisionCase) models.ToolCallDecision {
 }
 
 // assertDecisionForTest checks Allow, Capture and Rule, and that every decision explains itself.
-func assertDecisionForTest(t *testing.T, decision models.ToolCallDecision, expectedAllow bool, expectedCapture bool, expectedRule string) {
+func assertDecisionForTest(t *testing.T, decision sharedmodels.ToolCallDecision, expectedAllow bool, expectedCapture bool, expectedRule string) {
 	t.Helper()
 	if decision.Rule != expectedRule {
 		t.Errorf("expected rule %q, got %q (reason %q)", expectedRule, decision.Rule, decision.Reason)

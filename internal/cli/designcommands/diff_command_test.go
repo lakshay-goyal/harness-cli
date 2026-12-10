@@ -7,7 +7,7 @@ import (
 
 	"harness_cli/internal/apperrors/sharederrors"
 	"harness_cli/internal/dtos/designdtos"
-	"harness_cli/internal/models"
+	"harness_cli/internal/models/designmodels"
 )
 
 // diffCommandExpectedText is the exact §4.9 `forge diff a b` text for diffCommandTestDiff.
@@ -33,32 +33,32 @@ edges only in b: (none)
 `
 
 // diffCommandCriteria builds the six S33 criteria with the given scores.
-func diffCommandCriteria(scores []float64) []models.DesignCriterionScore {
+func diffCommandCriteria(scores []float64) []designmodels.DesignCriterionScore {
 	names := []string{
-		models.DesignCriterionIntentCoverage, models.DesignCriterionReliability, models.DesignCriterionBestPractice,
-		models.DesignCriterionRiskCompliance, models.DesignCriterionRunCost, models.DesignCriterionHumanEffort,
+		designmodels.DesignCriterionIntentCoverage, designmodels.DesignCriterionReliability, designmodels.DesignCriterionBestPractice,
+		designmodels.DesignCriterionRiskCompliance, designmodels.DesignCriterionRunCost, designmodels.DesignCriterionHumanEffort,
 	}
 	weights := []int{30, 20, 15, 15, 10, 10}
-	criteria := []models.DesignCriterionScore{}
+	criteria := []designmodels.DesignCriterionScore{}
 	for index, name := range names {
-		criteria = append(criteria, models.DesignCriterionScore{Criterion: name, Weight: weights[index], Score: scores[index], Notes: []string{}})
+		criteria = append(criteria, designmodels.DesignCriterionScore{Criterion: name, Weight: weights[index], Score: scores[index], Notes: []string{}})
 	}
 	return criteria
 }
 
 // diffCommandTestDiff is the §4.9 diff example: a (6 nodes) against b (7 nodes).
-func diffCommandTestDiff() models.VariantDiff {
+func diffCommandTestDiff() designmodels.VariantDiff {
 	outcome := designCommandTestOutcome()
 	left := outcome.Variants[0]
 	left.Score.Criteria = diffCommandCriteria([]float64{0.33, 0.75, 0.50, 0.75, 0.79, 0.65})
 	right := outcome.Variants[1]
 	right.Score.Criteria = diffCommandCriteria([]float64{0.67, 0.75, 1.00, 0.75, 0.62, 0.80})
-	return models.VariantDiff{
+	return designmodels.VariantDiff{
 		Left:             left,
 		Right:            right,
 		NodesOnlyInLeft:  []string{"notify_owner"},
 		NodesOnlyInRight: []string{"canary_gate", "monitor_replies"},
-		ChangedNodes:     []models.NodeFieldChange{{NodeID: "send", Fields: []string{"effects", "human"}}},
+		ChangedNodes:     []designmodels.NodeFieldChange{{NodeID: "send", Fields: []string{"effects", "human"}}},
 		EdgesOnlyInLeft:  []string{"draft->notify_owner"},
 		EdgesOnlyInRight: []string{},
 	}
@@ -86,7 +86,7 @@ func TestDiffCommandPrintsTheSideBySideComparison(t *testing.T) {
 		diff := diffCommandTestDiff()
 		diff.Right.Score.Criteria = diff.Right.Score.Criteria[:5]
 		diff.NodesOnlyInLeft = []string{}
-		diff.ChangedNodes = []models.NodeFieldChange{}
+		diff.ChangedNodes = []designmodels.NodeFieldChange{}
 		designService := &designCommandFakeService{diff: diff}
 
 		result := runCommandForTest(t, NewDiffCommand(designService), "", "a", "b")

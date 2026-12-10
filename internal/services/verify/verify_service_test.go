@@ -15,7 +15,9 @@ import (
 	"harness_cli/internal/apperrors/sharederrors"
 	"harness_cli/internal/apperrors/simulateerrors"
 	"harness_cli/internal/apperrors/verifyerrors"
-	"harness_cli/internal/models"
+	"harness_cli/internal/models/designmodels"
+	"harness_cli/internal/models/sharedmodels"
+	"harness_cli/internal/models/verifymodels"
 	"harness_cli/internal/repositories/intakerepositories"
 	"harness_cli/internal/repositories/sharedrepositories"
 	"harness_cli/internal/repositories/verifyrepositories"
@@ -225,25 +227,25 @@ func TestRunVerificationStopsTheLadderAtTheFirstLayerThatDoesNotPass(t *testing.
 				fixture.lintService.err = designerrors.NewErrLintFailed("spec.yaml", 3)
 			},
 			expectedLayers: []string{"L0"}, stoppingLayer: "L0", expectedNote: "not run: L0 is fail",
-			expectedVerdict: models.VerdictFail, expectedExit: sharederrors.ExitCodeCheckFailed, notCalled: "RunNodeTests",
+			expectedVerdict: verifymodels.VerdictFail, expectedExit: sharederrors.ExitCodeCheckFailed, notCalled: "RunNodeTests",
 		},
 		{
 			name: "E13 L1 unknown",
 			arrange: func(fixture *verifyLadderServiceFixture) {
-				fixture.spec.Nodes = append(fixture.spec.Nodes, models.SpecNode{ID: "triage", Kind: models.NodeKindAgent, Effects: models.NodeEffectNone})
+				fixture.spec.Nodes = append(fixture.spec.Nodes, designmodels.SpecNode{ID: "triage", Kind: designmodels.NodeKindAgent, Effects: designmodels.NodeEffectNone})
 			},
 			expectedLayers: []string{"L0", "L1"}, stoppingLayer: "L1", expectedNote: "not run: L1 is unknown",
-			expectedVerdict: models.VerdictBlocked, expectedExit: sharederrors.ExitCodeBlocked, notCalled: "RunEdgeTests",
+			expectedVerdict: verifymodels.VerdictBlocked, expectedExit: sharederrors.ExitCodeBlocked, notCalled: "RunEdgeTests",
 		},
 		{
 			name: "L2 fail",
 			arrange: func(fixture *verifyLadderServiceFixture) {
-				fixture.edgeTestService.layer = models.LayerResult{Status: models.CheckStatusFail, Edges: []models.EdgeResult{
-					{From: "fetch", To: "draft", Status: models.CheckStatusFail, Failures: []models.CheckFailure{{Assertion: "schema", Message: "title missing"}}},
+				fixture.edgeTestService.layer = verifymodels.LayerResult{Status: sharedmodels.CheckStatusFail, Edges: []verifymodels.EdgeResult{
+					{From: "fetch", To: "draft", Status: sharedmodels.CheckStatusFail, Failures: []sharedmodels.CheckFailure{{Assertion: "schema", Message: "title missing"}}},
 				}}
 			},
 			expectedLayers: []string{"L0", "L1", "L2"}, stoppingLayer: "L2", expectedNote: "not run: L2 is fail",
-			expectedVerdict: models.VerdictFail, expectedExit: sharederrors.ExitCodeCheckFailed, notCalled: "Simulate",
+			expectedVerdict: verifymodels.VerdictFail, expectedExit: sharederrors.ExitCodeCheckFailed, notCalled: "Simulate",
 		},
 		{
 			name: "E20 L3 error_infra",
@@ -251,7 +253,7 @@ func TestRunVerificationStopsTheLadderAtTheFirstLayerThatDoesNotPass(t *testing.
 				fixture.simulationService.err = verifyLadderNewExitCodeError(9, "node is missing")
 			},
 			expectedLayers: []string{"L0", "L1", "L2", "L3"}, stoppingLayer: "L3", expectedNote: "not run: L3 is error_infra",
-			expectedVerdict: models.VerdictError, expectedExit: sharederrors.ExitCodeDependencyUnavailable, notCalled: "JudgeSimulation",
+			expectedVerdict: verifymodels.VerdictError, expectedExit: sharederrors.ExitCodeDependencyUnavailable, notCalled: "JudgeSimulation",
 		},
 	}
 
@@ -293,11 +295,11 @@ func TestRunVerificationTurnsLintErrorsIntoL0Failures(t *testing.T) {
 
 		outcome, _ := fixture.runWithReport(t, requests.VerifyRequest{})
 
-		lintLayer := outcome.Report.Layers[models.LayerL0]
-		if lintLayer.Status != models.CheckStatusFail || lintLayer.Rules != 14 {
+		lintLayer := outcome.Report.Layers[verifymodels.LayerL0]
+		if lintLayer.Status != sharedmodels.CheckStatusFail || lintLayer.Rules != 14 {
 			t.Errorf("expected L0 fail with 14 rules, got %q %d", lintLayer.Status, lintLayer.Rules)
 		}
-		expectedFailures := []models.CheckFailure{
+		expectedFailures := []sharedmodels.CheckFailure{
 			{Assertion: "L0-01", Message: "problem 1", NodeID: "fetch"},
 			{Assertion: "L0-02", Message: "problem 2", NodeID: "fetch"},
 			{Assertion: "L0-03", Message: "problem 3", NodeID: "fetch"},
@@ -317,7 +319,7 @@ func TestRunVerificationTurnsLintErrorsIntoL0Failures(t *testing.T) {
 
 		outcome, _ := fixture.runWithReport(t, requests.VerifyRequest{})
 
-		lintLayer := outcome.Report.Layers[models.LayerL0]
+		lintLayer := outcome.Report.Layers[verifymodels.LayerL0]
 		if len(lintLayer.Failures) != 20 {
 			t.Errorf("expected 20 failures, got %d", len(lintLayer.Failures))
 		}
@@ -335,10 +337,10 @@ func TestRunVerificationTurnsLintErrorsIntoL0Failures(t *testing.T) {
 		if err != nil {
 			t.Fatalf("expected no error, got %v", err)
 		}
-		if outcome.Report.Layers[models.LayerL0].Status != models.CheckStatusWarn {
-			t.Errorf("expected L0 warn, got %q", outcome.Report.Layers[models.LayerL0].Status)
+		if outcome.Report.Layers[verifymodels.LayerL0].Status != sharedmodels.CheckStatusWarn {
+			t.Errorf("expected L0 warn, got %q", outcome.Report.Layers[verifymodels.LayerL0].Status)
 		}
-		if outcome.Report.Verdict != models.VerdictPassWithWarnings || fixture.log.count("ScoreMatrix") != 1 {
+		if outcome.Report.Verdict != verifymodels.VerdictPassWithWarnings || fixture.log.count("ScoreMatrix") != 1 {
 			t.Errorf("expected the ladder to go on to L4 and pass with warnings, got %s and %v", outcome.Report.Verdict, fixture.log.entries)
 		}
 	})
@@ -357,11 +359,11 @@ func TestRunVerificationTakesTheFastPathForReadOnlyLowBlastSpecs(t *testing.T) {
 		}
 		for _, layerName := range []string{"L1", "L2", "L3", "L4"} {
 			layer := outcome.Report.Layers[layerName]
-			if layer.Status != models.CheckStatusSkipped || !verifyLadderHasNote(layer.Notes, VerifyNoteFastPath+verifyLadderEligibleReason) {
+			if layer.Status != sharedmodels.CheckStatusSkipped || !verifyLadderHasNote(layer.Notes, VerifyNoteFastPath+verifyLadderEligibleReason) {
 				t.Errorf("expected %s skipped with the fast-path note, got %+v", layerName, layer)
 			}
 		}
-		if !reflect.DeepEqual(outcome.Report.MandatoryLayers, []string{"L0"}) || outcome.Report.Verdict != models.VerdictPass {
+		if !reflect.DeepEqual(outcome.Report.MandatoryLayers, []string{"L0"}) || outcome.Report.Verdict != verifymodels.VerdictPass {
 			t.Errorf("expected mandatory [L0] and pass, got %v %s", outcome.Report.MandatoryLayers, outcome.Report.Verdict)
 		}
 		for _, layerCall := range []string{"RunNodeTests", "EvaluateNode", "RunEdgeTests", "Simulate", "JudgeSimulation", "ScoreMatrix"} {
@@ -394,14 +396,14 @@ func TestRunVerificationTakesTheFastPathForReadOnlyLowBlastSpecs(t *testing.T) {
 	t.Run("E12 an llm node is not eligible", func(t *testing.T) {
 		fixture := newVerifyLadderServiceFixture(t)
 		fixture.spec = verifyLadderReadOnlySpec()
-		fixture.spec.Nodes = append(fixture.spec.Nodes, models.SpecNode{ID: "draft", Kind: models.NodeKindLLM, Effects: models.NodeEffectNone})
+		fixture.spec.Nodes = append(fixture.spec.Nodes, designmodels.SpecNode{ID: "draft", Kind: designmodels.NodeKindLLM, Effects: designmodels.NodeEffectNone})
 
 		outcome, err := fixture.runWithReport(t, requests.VerifyRequest{})
 
 		if err != nil {
 			t.Fatalf("expected a pass, got %v", err)
 		}
-		if outcome.Report.Layers[models.LayerL1].Status == models.CheckStatusSkipped || fixture.log.count("Simulate") != 1 {
+		if outcome.Report.Layers[verifymodels.LayerL1].Status == sharedmodels.CheckStatusSkipped || fixture.log.count("Simulate") != 1 {
 			t.Errorf("expected the whole ladder, got %v", fixture.log.entries)
 		}
 	})
@@ -421,7 +423,7 @@ func TestRunVerificationTakesTheFastPathOnlyOnFullRuns(t *testing.T) {
 		if fixture.log.count("RunNodeTests load,shape") != 1 {
 			t.Errorf("expected L1 to run its nodes, got %v", fixture.log.entries)
 		}
-		if outcome.Report.Layers[models.LayerL1].Status == models.CheckStatusSkipped {
+		if outcome.Report.Layers[verifymodels.LayerL1].Status == sharedmodels.CheckStatusSkipped {
 			t.Errorf("expected L1 not skipped on a partial run")
 		}
 		if !reflect.DeepEqual(verifyLadderLayerNames(outcome.Report), []string{"L0", "L1"}) ||
@@ -442,8 +444,8 @@ func TestRunVerificationTakesTheFastPathOnlyOnFullRuns(t *testing.T) {
 		if !reflect.DeepEqual(fixture.nodeTestService.calls, [][]string{{"shape"}}) {
 			t.Errorf("expected the runner to test shape only, got %v", fixture.nodeTestService.calls)
 		}
-		if node, found := verifyLadderFindNode(outcome.Report, "shape"); !found || node.Status != models.CheckStatusPass {
-			t.Errorf("expected shape tested and passing, got %+v", outcome.Report.Layers[models.LayerL1])
+		if node, found := verifyLadderFindNode(outcome.Report, "shape"); !found || node.Status != sharedmodels.CheckStatusPass {
+			t.Errorf("expected shape tested and passing, got %+v", outcome.Report.Layers[verifymodels.LayerL1])
 		}
 	})
 
@@ -466,8 +468,8 @@ func TestRunVerificationTakesTheFastPathOnlyOnFullRuns(t *testing.T) {
 func TestRunVerificationBuildsL1FromRunnerAndEvalsInSpecOrder(t *testing.T) {
 	t.Run("full run", func(t *testing.T) {
 		fixture := newVerifyLadderServiceFixture(t)
-		fixture.spec.Nodes = append(fixture.spec.Nodes, models.SpecNode{ID: "triage", Kind: models.NodeKindAgent, Effects: models.NodeEffectNone})
-		fixture.trajectoryEvalService.resultsByID["triage"] = verifyLadderPassingNode("triage", models.NodeKindAgent)
+		fixture.spec.Nodes = append(fixture.spec.Nodes, designmodels.SpecNode{ID: "triage", Kind: designmodels.NodeKindAgent, Effects: designmodels.NodeEffectNone})
+		fixture.trajectoryEvalService.resultsByID["triage"] = verifyLadderPassingNode("triage", designmodels.NodeKindAgent)
 
 		outcome, err := fixture.runWithReport(t, requests.VerifyRequest{K: 3})
 
@@ -484,7 +486,7 @@ func TestRunVerificationBuildsL1FromRunnerAndEvalsInSpecOrder(t *testing.T) {
 			t.Errorf("expected EvaluateAgentNode(triage), got %v", fixture.trajectoryEvalService.calls)
 		}
 		nodeIDs := []string{}
-		for _, node := range outcome.Report.Layers[models.LayerL1].Nodes {
+		for _, node := range outcome.Report.Layers[verifymodels.LayerL1].Nodes {
 			nodeIDs = append(nodeIDs, node.ID)
 		}
 		if !reflect.DeepEqual(nodeIDs, []string{"fetch", "draft", "publish", "triage"}) {
@@ -503,8 +505,8 @@ func TestRunVerificationBuildsL1FromRunnerAndEvalsInSpecOrder(t *testing.T) {
 		if !reflect.DeepEqual(fixture.nodeTestService.calls, [][]string{{"fetch"}}) || len(fixture.llmEvalService.calls) != 0 {
 			t.Errorf("expected only the runner with [fetch], got %v and %+v", fixture.nodeTestService.calls, fixture.llmEvalService.calls)
 		}
-		if len(outcome.Report.Layers[models.LayerL1].Nodes) != 1 {
-			t.Errorf("expected one node result, got %+v", outcome.Report.Layers[models.LayerL1].Nodes)
+		if len(outcome.Report.Layers[verifymodels.LayerL1].Nodes) != 1 {
+			t.Errorf("expected one node result, got %+v", outcome.Report.Layers[verifymodels.LayerL1].Nodes)
 		}
 	})
 
@@ -528,7 +530,7 @@ func TestRunVerificationBuildsL1FromRunnerAndEvalsInSpecOrder(t *testing.T) {
 		outcome, _ := fixture.runWithReport(t, requests.VerifyRequest{})
 
 		node, found := verifyLadderFindNode(outcome.Report, "publish")
-		if !found || node.Status != models.CheckStatusUnknown {
+		if !found || node.Status != sharedmodels.CheckStatusUnknown {
 			t.Fatalf("expected publish unknown, got %+v", node)
 		}
 		if _, hasFailure := verifyLadderFindFailure(node.Failures, VerifyAssertionNoResult); !hasFailure {
@@ -543,7 +545,7 @@ func TestRunVerificationBuildsL1FromRunnerAndEvalsInSpecOrder(t *testing.T) {
 		outcome, err := fixture.runWithReport(t, requests.VerifyRequest{})
 
 		node, _ := verifyLadderFindNode(outcome.Report, "draft")
-		if node.Status != models.CheckStatusFail {
+		if node.Status != sharedmodels.CheckStatusFail {
 			t.Errorf("expected draft fail below its threshold, got %+v", node)
 		}
 		if sharederrors.ExitCodeFor(err) != sharederrors.ExitCodeCheckFailed {
@@ -564,8 +566,8 @@ func TestRunVerificationSkipsL2WithoutDataEdges(t *testing.T) {
 		if err != nil {
 			t.Fatalf("expected a pass, got %v", err)
 		}
-		edgeLayer := outcome.Report.Layers[models.LayerL2]
-		if edgeLayer.Status != models.CheckStatusSkipped || !verifyLadderHasNote(edgeLayer.Notes, VerifyNoteNoDataEdge) {
+		edgeLayer := outcome.Report.Layers[verifymodels.LayerL2]
+		if edgeLayer.Status != sharedmodels.CheckStatusSkipped || !verifyLadderHasNote(edgeLayer.Notes, VerifyNoteNoDataEdge) {
 			t.Errorf("expected L2 skipped with %q, got %+v", VerifyNoteNoDataEdge, edgeLayer)
 		}
 		if fixture.log.count("RunEdgeTests") != 0 {
@@ -584,8 +586,8 @@ func TestRunVerificationSkipsL2WithoutDataEdges(t *testing.T) {
 		if err != nil {
 			t.Fatalf("expected a pass, got %v", err)
 		}
-		if fixture.log.count("RunEdgeTests") != 1 || outcome.Report.Layers[models.LayerL2].Status != models.CheckStatusPass {
-			t.Errorf("expected L2 run and passing, got %+v", outcome.Report.Layers[models.LayerL2])
+		if fixture.log.count("RunEdgeTests") != 1 || outcome.Report.Layers[verifymodels.LayerL2].Status != sharedmodels.CheckStatusPass {
+			t.Errorf("expected L2 run and passing, got %+v", outcome.Report.Layers[verifymodels.LayerL2])
 		}
 		if !reflect.DeepEqual(outcome.Report.MandatoryLayers, []string{"L0", "L1", "L2", "L3", "L4"}) {
 			t.Errorf("expected L2 mandatory, got %v", outcome.Report.MandatoryLayers)
@@ -597,7 +599,7 @@ func TestRunVerificationSkipsL2WithoutDataEdges(t *testing.T) {
 func TestRunVerificationRunsSimulationThenJudgeThenTraceability(t *testing.T) {
 	t.Run("order and evidence", func(t *testing.T) {
 		fixture := newVerifyLadderServiceFixture(t)
-		fixture.traceabilityService.outcome.Layer.Status = models.CheckStatusWarn
+		fixture.traceabilityService.outcome.Layer.Status = sharedmodels.CheckStatusWarn
 
 		outcome, err := fixture.runWithReport(t, requests.VerifyRequest{})
 
@@ -619,7 +621,7 @@ func TestRunVerificationRunsSimulationThenJudgeThenTraceability(t *testing.T) {
 			t.Fatalf("expected one ScoreMatrix call")
 		}
 		evidence := fixture.traceabilityService.evidences[0]
-		if evidence.NodeTests == nil || !reflect.DeepEqual(evidence.NodeTests.Nodes, outcome.Report.Layers[models.LayerL1].Nodes) {
+		if evidence.NodeTests == nil || !reflect.DeepEqual(evidence.NodeTests.Nodes, outcome.Report.Layers[verifymodels.LayerL1].Nodes) {
 			t.Errorf("expected the L1 layer as node evidence, got %+v", evidence.NodeTests)
 		}
 		if evidence.Simulation == nil || evidence.Simulation.Simulation == nil || evidence.Simulation.Simulation.RunID != verifyLadderTestRunID {
@@ -628,8 +630,8 @@ func TestRunVerificationRunsSimulationThenJudgeThenTraceability(t *testing.T) {
 		if evidence.Judge == nil || !reflect.DeepEqual(evidence.Judge.Criteria, fixture.holisticJudgeService.outcome.Layer.Criteria) {
 			t.Errorf("expected the judge layer as judge evidence, got %+v", evidence.Judge)
 		}
-		intentLayer := outcome.Report.Layers[models.LayerL4]
-		if intentLayer.Status != models.CheckStatusWarn || !reflect.DeepEqual(intentLayer.Criteria, fixture.traceabilityService.outcome.Layer.Criteria) {
+		intentLayer := outcome.Report.Layers[verifymodels.LayerL4]
+		if intentLayer.Status != sharedmodels.CheckStatusWarn || !reflect.DeepEqual(intentLayer.Criteria, fixture.traceabilityService.outcome.Layer.Criteria) {
 			t.Errorf("expected L4 to be the traceability layer, got %+v", intentLayer)
 		}
 		if intentLayer.JudgeHumanAgreement == nil || *intentLayer.JudgeHumanAgreement != 0.88 {
@@ -682,7 +684,7 @@ func TestRunVerificationTurnsLayerErrorsIntoLayerStatuses(t *testing.T) {
 		name            string
 		arrange         func(fixture *verifyLadderServiceFixture)
 		layer           string
-		expectedStatus  models.CheckStatus
+		expectedStatus  sharedmodels.CheckStatus
 		expectedVerdict string
 		expectedExit    int
 	}{
@@ -691,42 +693,42 @@ func TestRunVerificationTurnsLayerErrorsIntoLayerStatuses(t *testing.T) {
 			arrange: func(fixture *verifyLadderServiceFixture) {
 				fixture.simulationService.err = simulateerrors.NewErrSimulationNotBuilt("src/main.ts")
 			},
-			layer: "L3", expectedStatus: models.CheckStatusErrorInfra, expectedVerdict: models.VerdictError, expectedExit: sharederrors.ExitCodeDependencyUnavailable,
+			layer: "L3", expectedStatus: sharedmodels.CheckStatusErrorInfra, expectedVerdict: verifymodels.VerdictError, expectedExit: sharederrors.ExitCodeDependencyUnavailable,
 		},
 		{
 			name: "E20 simulation exit 9",
 			arrange: func(fixture *verifyLadderServiceFixture) {
 				fixture.simulationService.err = verifyLadderNewExitCodeError(9, "node is missing")
 			},
-			layer: "L3", expectedStatus: models.CheckStatusErrorInfra, expectedVerdict: models.VerdictError, expectedExit: sharederrors.ExitCodeDependencyUnavailable,
+			layer: "L3", expectedStatus: sharedmodels.CheckStatusErrorInfra, expectedVerdict: verifymodels.VerdictError, expectedExit: sharederrors.ExitCodeDependencyUnavailable,
 		},
 		{
 			name: "E23 traceability plain error",
 			arrange: func(fixture *verifyLadderServiceFixture) {
 				fixture.traceabilityService.err = errors.New("matrix broke")
 			},
-			layer: "L4", expectedStatus: models.CheckStatusUnknown, expectedVerdict: models.VerdictBlocked, expectedExit: sharederrors.ExitCodeBlocked,
+			layer: "L4", expectedStatus: sharedmodels.CheckStatusUnknown, expectedVerdict: verifymodels.VerdictBlocked, expectedExit: sharederrors.ExitCodeBlocked,
 		},
 		{
 			name: "E23 traceability exit 9",
 			arrange: func(fixture *verifyLadderServiceFixture) {
 				fixture.traceabilityService.err = verifyLadderNewExitCodeError(9, "disk")
 			},
-			layer: "L4", expectedStatus: models.CheckStatusErrorInfra, expectedVerdict: models.VerdictError, expectedExit: sharederrors.ExitCodeDependencyUnavailable,
+			layer: "L4", expectedStatus: sharedmodels.CheckStatusErrorInfra, expectedVerdict: verifymodels.VerdictError, expectedExit: sharederrors.ExitCodeDependencyUnavailable,
 		},
 		{
 			name: "edge tests exit 9",
 			arrange: func(fixture *verifyLadderServiceFixture) {
 				fixture.edgeTestService.err = verifyLadderNewExitCodeError(9, "node is missing")
 			},
-			layer: "L2", expectedStatus: models.CheckStatusErrorInfra, expectedVerdict: models.VerdictError, expectedExit: sharederrors.ExitCodeDependencyUnavailable,
+			layer: "L2", expectedStatus: sharedmodels.CheckStatusErrorInfra, expectedVerdict: verifymodels.VerdictError, expectedExit: sharederrors.ExitCodeDependencyUnavailable,
 		},
 		{
 			name: "lint exit 9",
 			arrange: func(fixture *verifyLadderServiceFixture) {
 				fixture.lintService.err = verifyLadderNewExitCodeError(9, "lint tool broken")
 			},
-			layer: "L0", expectedStatus: models.CheckStatusErrorInfra, expectedVerdict: models.VerdictError, expectedExit: sharederrors.ExitCodeDependencyUnavailable,
+			layer: "L0", expectedStatus: sharedmodels.CheckStatusErrorInfra, expectedVerdict: verifymodels.VerdictError, expectedExit: sharederrors.ExitCodeDependencyUnavailable,
 		},
 	}
 
@@ -762,7 +764,7 @@ func TestRunVerificationTurnsLayerErrorsIntoLayerStatuses(t *testing.T) {
 
 		outcome, _ := fixture.runWithReport(t, requests.VerifyRequest{})
 
-		if _, found := outcome.Report.Layers[models.LayerL4]; found || fixture.log.count("JudgeSimulation") != 0 {
+		if _, found := outcome.Report.Layers[verifymodels.LayerL4]; found || fixture.log.count("JudgeSimulation") != 0 {
 			t.Errorf("expected no L4, got %v", fixture.log.entries)
 		}
 	})
@@ -770,8 +772,8 @@ func TestRunVerificationTurnsLayerErrorsIntoLayerStatuses(t *testing.T) {
 	t.Run("E22 judge error still scores the matrix", func(t *testing.T) {
 		fixture := newVerifyLadderServiceFixture(t)
 		fixture.holisticJudgeService.err = verifyLadderNewExitCodeError(5, "simulation not completed")
-		fixture.traceabilityService.outcome.Layer = models.LayerResult{Status: models.CheckStatusUnknown,
-			Criteria: []models.CriterionResult{{ID: "SC3", Status: models.CheckStatusUnknown, Note: "no judge cover"}}}
+		fixture.traceabilityService.outcome.Layer = verifymodels.LayerResult{Status: sharedmodels.CheckStatusUnknown,
+			Criteria: []verifymodels.CriterionResult{{ID: "SC3", Status: sharedmodels.CheckStatusUnknown, Note: "no judge cover"}}}
 
 		outcome, err := fixture.runWithReport(t, requests.VerifyRequest{})
 
@@ -779,11 +781,11 @@ func TestRunVerificationTurnsLayerErrorsIntoLayerStatuses(t *testing.T) {
 			t.Fatalf("expected ScoreMatrix called once, got %v", fixture.log.entries)
 		}
 		judgeEvidence := fixture.traceabilityService.evidences[0].Judge
-		if judgeEvidence == nil || judgeEvidence.Status != models.CheckStatusUnknown {
+		if judgeEvidence == nil || judgeEvidence.Status != sharedmodels.CheckStatusUnknown {
 			t.Errorf("expected an unknown judge layer as evidence, got %+v", judgeEvidence)
 		}
-		if !reflect.DeepEqual(outcome.Report.Layers[models.LayerL4].Criteria, fixture.traceabilityService.outcome.Layer.Criteria) {
-			t.Errorf("expected L4 from S47, got %+v", outcome.Report.Layers[models.LayerL4])
+		if !reflect.DeepEqual(outcome.Report.Layers[verifymodels.LayerL4].Criteria, fixture.traceabilityService.outcome.Layer.Criteria) {
+			t.Errorf("expected L4 from S47, got %+v", outcome.Report.Layers[verifymodels.LayerL4])
 		}
 		if sharederrors.ExitCodeFor(err) != sharederrors.ExitCodeBlocked {
 			t.Errorf("expected exit 7, got %d", sharederrors.ExitCodeFor(err))
@@ -850,18 +852,18 @@ func TestRunVerificationTurnsEvalErrorsIntoNodeStatuses(t *testing.T) {
 		newFixture      func(t *testing.T) *verifyLadderServiceFixture
 		nodeID          string
 		evalError       error
-		expectedStatus  models.CheckStatus
+		expectedStatus  sharedmodels.CheckStatus
 		expectedVerdict string
 		expectedExit    int
 	}{
 		{name: "llm eval exit 9", newFixture: newVerifyLadderServiceFixture, nodeID: "draft", evalError: verifyLadderNewExitCodeError(9, "judge is down"),
-			expectedStatus: models.CheckStatusErrorInfra, expectedVerdict: models.VerdictError, expectedExit: sharederrors.ExitCodeDependencyUnavailable},
+			expectedStatus: sharedmodels.CheckStatusErrorInfra, expectedVerdict: verifymodels.VerdictError, expectedExit: sharederrors.ExitCodeDependencyUnavailable},
 		{name: "llm eval plain error", newFixture: newVerifyLadderServiceFixture, nodeID: "draft", evalError: errors.New("rubric broke"),
-			expectedStatus: models.CheckStatusUnknown, expectedVerdict: models.VerdictBlocked, expectedExit: sharederrors.ExitCodeBlocked},
+			expectedStatus: sharedmodels.CheckStatusUnknown, expectedVerdict: verifymodels.VerdictBlocked, expectedExit: sharederrors.ExitCodeBlocked},
 		{name: "agent eval exit 9", newFixture: newVerifyLadderAgentFixture, nodeID: "triage", evalError: verifyLadderNewExitCodeError(9, "judge is down"),
-			expectedStatus: models.CheckStatusErrorInfra, expectedVerdict: models.VerdictError, expectedExit: sharederrors.ExitCodeDependencyUnavailable},
+			expectedStatus: sharedmodels.CheckStatusErrorInfra, expectedVerdict: verifymodels.VerdictError, expectedExit: sharederrors.ExitCodeDependencyUnavailable},
 		{name: "agent eval plain error", newFixture: newVerifyLadderAgentFixture, nodeID: "triage", evalError: errors.New("trajectory broke"),
-			expectedStatus: models.CheckStatusUnknown, expectedVerdict: models.VerdictBlocked, expectedExit: sharederrors.ExitCodeBlocked},
+			expectedStatus: sharedmodels.CheckStatusUnknown, expectedVerdict: verifymodels.VerdictBlocked, expectedExit: sharederrors.ExitCodeBlocked},
 	}
 
 	for _, testCase := range testCases {
@@ -881,8 +883,8 @@ func TestRunVerificationTurnsEvalErrorsIntoNodeStatuses(t *testing.T) {
 			if node.Status != testCase.expectedStatus || !found || failure.NodeID != testCase.nodeID {
 				t.Errorf("expected %s %q with an L1_not_run failure naming it, got %+v", testCase.nodeID, testCase.expectedStatus, node)
 			}
-			if outcome.Report.Layers[models.LayerL1].Status != testCase.expectedStatus {
-				t.Errorf("expected L1 %q, got %q", testCase.expectedStatus, outcome.Report.Layers[models.LayerL1].Status)
+			if outcome.Report.Layers[verifymodels.LayerL1].Status != testCase.expectedStatus {
+				t.Errorf("expected L1 %q, got %q", testCase.expectedStatus, outcome.Report.Layers[verifymodels.LayerL1].Status)
 			}
 			if outcome.Report.Verdict != testCase.expectedVerdict {
 				t.Errorf("expected verdict %s, got %s", testCase.expectedVerdict, outcome.Report.Verdict)
@@ -929,7 +931,7 @@ func TestRunVerificationScopedReVerifyCarriesOnlyReusableResults(t *testing.T) {
 
 	t.Run("E27 carry publish and fetch, re-run draft and guard", func(t *testing.T) {
 		fixture := newVerifyLadderScopedFixture(t)
-		verifyLadderSaveEarlierReport(t, fixture, earlierTime, map[string]models.CheckStatus{"guard": models.CheckStatusFail}, nil)
+		verifyLadderSaveEarlierReport(t, fixture, earlierTime, map[string]sharedmodels.CheckStatus{"guard": sharedmodels.CheckStatusFail}, nil)
 
 		outcome, err := fixture.runWithReport(t, requests.VerifyRequest{ScopedNodeIDs: []string{"draft"}})
 
@@ -947,11 +949,11 @@ func TestRunVerificationScopedReVerifyCarriesOnlyReusableResults(t *testing.T) {
 		if !verifyLadderHasNote(notes, carriedNote) || !verifyLadderHasNote(notes, VerifyNoteCarried+"fetch from the report of") {
 			t.Errorf("expected carried notes for publish and fetch, got %v", notes)
 		}
-		if !verifyLadderHasNote(outcome.Report.Layers[models.LayerL0].Notes, VerifyNoteScoped+"2 re-run, 2 carried") {
-			t.Errorf("expected the scoped note on L0, got %v", outcome.Report.Layers[models.LayerL0].Notes)
+		if !verifyLadderHasNote(outcome.Report.Layers[verifymodels.LayerL0].Notes, VerifyNoteScoped+"2 re-run, 2 carried") {
+			t.Errorf("expected the scoped note on L0, got %v", outcome.Report.Layers[verifymodels.LayerL0].Notes)
 		}
 		publish, _ := verifyLadderFindNode(outcome.Report, "publish")
-		if publish.Status != models.CheckStatusPass || publish.Metrics["idempotent"] != "true" {
+		if publish.Status != sharedmodels.CheckStatusPass || publish.Metrics["idempotent"] != "true" {
 			t.Errorf("expected the earlier publish result carried, got %+v", publish)
 		}
 		for _, layerCall := range []string{"LintSpec", "RunEdgeTests", "Simulate", "JudgeSimulation", "ScoreMatrix", "StartPhase verify"} {
@@ -972,8 +974,8 @@ func TestRunVerificationScopedReVerifyCarriesOnlyReusableResults(t *testing.T) {
 		if !reflect.DeepEqual(fixture.nodeTestService.calls, [][]string{{"fetch", "guard", "publish"}}) {
 			t.Errorf("expected every tested node re-run, got %v", fixture.nodeTestService.calls)
 		}
-		if !verifyLadderHasNote(outcome.Report.Layers[models.LayerL0].Notes, VerifyNoteScoped+"4 re-run, 0 carried") {
-			t.Errorf("expected the scoped note, got %v", outcome.Report.Layers[models.LayerL0].Notes)
+		if !verifyLadderHasNote(outcome.Report.Layers[verifymodels.LayerL0].Notes, VerifyNoteScoped+"4 re-run, 0 carried") {
+			t.Errorf("expected the scoped note, got %v", outcome.Report.Layers[verifymodels.LayerL0].Notes)
 		}
 		if strings.Contains(fixture.logOutput.String(), "latest report unreadable") {
 			t.Errorf("expected no warning when there is no earlier report, got %s", fixture.logOutput.String())
@@ -1018,7 +1020,7 @@ func TestRunVerificationScopedReVerifyCarriesOnlyReusableResults(t *testing.T) {
 
 	t.Run("E30 kind changed", func(t *testing.T) {
 		fixture := newVerifyLadderScopedFixture(t)
-		verifyLadderSaveEarlierReport(t, fixture, earlierTime, nil, map[string]string{"draft": models.NodeKindTransform})
+		verifyLadderSaveEarlierReport(t, fixture, earlierTime, nil, map[string]string{"draft": designmodels.NodeKindTransform})
 
 		_, err := fixture.run(t, requests.VerifyRequest{ScopedNodeIDs: []string{"fetch"}})
 
@@ -1045,16 +1047,16 @@ func TestRunVerificationBuildsTheReportWithVerdictAndCost(t *testing.T) {
 			t.Fatalf("expected a pass, got %v", err)
 		}
 		report := outcome.Report
-		if report.SchemaVersion != models.CurrentVerifyReportSchemaVersion || report.Workflow != "x-scheduled-posts" || report.SpecHash != fixture.specHash(t) {
+		if report.SchemaVersion != verifymodels.CurrentVerifyReportSchemaVersion || report.Workflow != "x-scheduled-posts" || report.SpecHash != fixture.specHash(t) {
 			t.Errorf("unexpected header %d %q %q", report.SchemaVersion, report.Workflow, report.SpecHash)
 		}
 		if !report.CreatedAt.Equal(testutil.FixedTime) || report.CreatedAt.Location() != time.UTC {
 			t.Errorf("expected CreatedAt %v in UTC, got %v", testutil.FixedTime, report.CreatedAt)
 		}
-		if report.Verdict != shared.AggregateVerdict(report.Layers, report.MandatoryLayers) || report.Verdict != models.VerdictPass {
+		if report.Verdict != shared.AggregateVerdict(report.Layers, report.MandatoryLayers) || report.Verdict != verifymodels.VerdictPass {
 			t.Errorf("expected the aggregated verdict pass, got %s", report.Verdict)
 		}
-		if report.Cost != (models.ReportCost{BuildUSD: 1.42, ProjectedRunUSDMonth: 3.10}) {
+		if report.Cost != (verifymodels.ReportCost{BuildUSD: 1.42, ProjectedRunUSDMonth: 3.10}) {
 			t.Errorf("unexpected cost %+v", report.Cost)
 		}
 	})
@@ -1067,7 +1069,7 @@ func TestRunVerificationBuildsTheReportWithVerdictAndCost(t *testing.T) {
 		if err != nil {
 			t.Fatalf("expected a pass, got %v", err)
 		}
-		if outcome.Report.Cost != (models.ReportCost{BuildUSD: 0, ProjectedRunUSDMonth: 3.10}) {
+		if outcome.Report.Cost != (verifymodels.ReportCost{BuildUSD: 0, ProjectedRunUSDMonth: 3.10}) {
 			t.Errorf("unexpected cost %+v", outcome.Report.Cost)
 		}
 	})
@@ -1081,11 +1083,11 @@ func TestRunVerificationBuildsTheReportWithVerdictAndCost(t *testing.T) {
 		if err != nil {
 			t.Fatalf("expected the verdict unchanged, got %v", err)
 		}
-		if outcome.Report.Cost.ProjectedRunUSDMonth != 0 || outcome.Report.Verdict != models.VerdictPass {
+		if outcome.Report.Cost.ProjectedRunUSDMonth != 0 || outcome.Report.Verdict != verifymodels.VerdictPass {
 			t.Errorf("expected projected cost 0 and pass, got %+v %s", outcome.Report.Cost, outcome.Report.Verdict)
 		}
-		if !verifyLadderHasNote(outcome.Report.Layers[models.LayerL0].Notes, "cost projection unavailable: price table missing") {
-			t.Errorf("expected the cost note on L0, got %v", outcome.Report.Layers[models.LayerL0].Notes)
+		if !verifyLadderHasNote(outcome.Report.Layers[verifymodels.LayerL0].Notes, "cost projection unavailable: price table missing") {
+			t.Errorf("expected the cost note on L0, got %v", outcome.Report.Layers[verifymodels.LayerL0].Notes)
 		}
 	})
 
@@ -1098,11 +1100,11 @@ func TestRunVerificationBuildsTheReportWithVerdictAndCost(t *testing.T) {
 		if err != nil {
 			t.Fatalf("expected the verdict unchanged, got %v", err)
 		}
-		if outcome.Report.Cost != (models.ReportCost{BuildUSD: 0, ProjectedRunUSDMonth: 3.10}) || outcome.Report.Verdict != models.VerdictPass {
+		if outcome.Report.Cost != (verifymodels.ReportCost{BuildUSD: 0, ProjectedRunUSDMonth: 3.10}) || outcome.Report.Verdict != verifymodels.VerdictPass {
 			t.Errorf("expected build cost 0 and pass, got %+v %s", outcome.Report.Cost, outcome.Report.Verdict)
 		}
-		if !verifyLadderHasNote(outcome.Report.Layers[models.LayerL0].Notes, "build cost unavailable: state.json unreadable") {
-			t.Errorf("expected the build cost note on L0, got %v", outcome.Report.Layers[models.LayerL0].Notes)
+		if !verifyLadderHasNote(outcome.Report.Layers[verifymodels.LayerL0].Notes, "build cost unavailable: state.json unreadable") {
+			t.Errorf("expected the build cost note on L0, got %v", outcome.Report.Layers[verifymodels.LayerL0].Notes)
 		}
 		if !strings.Contains(fixture.logOutput.String(), "build cost unavailable") {
 			t.Errorf("expected a warning in the log, got %s", fixture.logOutput.String())
@@ -1164,8 +1166,8 @@ func TestRunVerificationSavesReportThenHTML(t *testing.T) {
 		if outcome.HTMLReportPath != "" {
 			t.Errorf("expected no HTML path, got %q", outcome.HTMLReportPath)
 		}
-		if !verifyLadderHasNote(outcome.Report.Layers[models.LayerL0].Notes, "html report not written: no renderer configured") {
-			t.Errorf("expected the HTML note on L0, got %v", outcome.Report.Layers[models.LayerL0].Notes)
+		if !verifyLadderHasNote(outcome.Report.Layers[verifymodels.LayerL0].Notes, "html report not written: no renderer configured") {
+			t.Errorf("expected the HTML note on L0, got %v", outcome.Report.Layers[verifymodels.LayerL0].Notes)
 		}
 	})
 
@@ -1220,9 +1222,9 @@ func TestRunVerificationRecordsTheGateOnlyForPassingFullRuns(t *testing.T) {
 		if err != nil {
 			t.Fatalf("expected a pass, got %v", err)
 		}
-		expectedGate := models.GateRecord{Gate: models.GateVerifyThresholds, Decision: models.GateDecisionApproved,
-			DecidedBy: models.GateDeciderVerifier, DecidedAt: testutil.FixedTime, Note: verifyLadderTestReportPath}
-		if !reflect.DeepEqual(fixture.phaseService.gates, []models.GateRecord{expectedGate}) {
+		expectedGate := sharedmodels.GateRecord{Gate: sharedmodels.GateVerifyThresholds, Decision: sharedmodels.GateDecisionApproved,
+			DecidedBy: sharedmodels.GateDeciderVerifier, DecidedAt: testutil.FixedTime, Note: verifyLadderTestReportPath}
+		if !reflect.DeepEqual(fixture.phaseService.gates, []sharedmodels.GateRecord{expectedGate}) {
 			t.Errorf("expected %+v, got %+v", expectedGate, fixture.phaseService.gates)
 		}
 		recordAt, completeAt, htmlAt := fixture.log.indexOf("RecordGate"), fixture.log.indexOf("CompletePhase verify"), fixture.log.indexOf("WriteHTMLReport")
@@ -1236,7 +1238,7 @@ func TestRunVerificationRecordsTheGateOnlyForPassingFullRuns(t *testing.T) {
 
 	t.Run("pass with warnings", func(t *testing.T) {
 		fixture := newVerifyLadderServiceFixture(t)
-		fixture.traceabilityService.outcome.Layer.Status = models.CheckStatusWarn
+		fixture.traceabilityService.outcome.Layer.Status = sharedmodels.CheckStatusWarn
 
 		outcome, err := fixture.runWithReport(t, requests.VerifyRequest{})
 
@@ -1251,7 +1253,7 @@ func TestRunVerificationRecordsTheGateOnlyForPassingFullRuns(t *testing.T) {
 		expectedReason string
 	}{
 		{name: "fail", arrange: func(fixture *verifyLadderServiceFixture) {
-			fixture.edgeTestService.layer = models.LayerResult{Status: models.CheckStatusFail}
+			fixture.edgeTestService.layer = verifymodels.LayerResult{Status: sharedmodels.CheckStatusFail}
 		}, expectedReason: "fail: see " + verifyLadderTestReportPath},
 		{name: "blocked", arrange: func(fixture *verifyLadderServiceFixture) {
 			delete(fixture.nodeTestService.resultsByID, "fetch")
@@ -1298,11 +1300,11 @@ func TestRunVerificationRecordsTheGateOnlyForPassingFullRuns(t *testing.T) {
 			if outcome.GateRecorded || fixture.phaseService.phaseCalls != 0 {
 				t.Errorf("expected no gate and no phase call, got %v", fixture.log.entries)
 			}
-			if outcome.Report.Verdict != models.VerdictPass {
+			if outcome.Report.Verdict != verifymodels.VerdictPass {
 				t.Errorf("expected pass over the layers run, got %s", outcome.Report.Verdict)
 			}
-			if !verifyLadderHasNote(outcome.Report.Layers[models.LayerL0].Notes, partialCase.expectedNote) {
-				t.Errorf("expected note %q on L0, got %v", partialCase.expectedNote, outcome.Report.Layers[models.LayerL0].Notes)
+			if !verifyLadderHasNote(outcome.Report.Layers[verifymodels.LayerL0].Notes, partialCase.expectedNote) {
+				t.Errorf("expected note %q on L0, got %v", partialCase.expectedNote, outcome.Report.Layers[verifymodels.LayerL0].Notes)
 			}
 		})
 	}
@@ -1344,7 +1346,7 @@ func TestRunVerificationReturnsPhaseErrorsAfterTheReportIsSaved(t *testing.T) {
 		fixture := newVerifyLadderServiceFixture(t)
 		blockError := sharederrors.NewErrPhaseNotRunning("verify", "blocked")
 		fixture.phaseService.blockError = blockError
-		fixture.edgeTestService.layer = models.LayerResult{Status: models.CheckStatusFail}
+		fixture.edgeTestService.layer = verifymodels.LayerResult{Status: sharedmodels.CheckStatusFail}
 
 		_, err := fixture.run(t, requests.VerifyRequest{})
 
@@ -1445,9 +1447,9 @@ func TestVerifyReturnsTheReportAndTheVerdictError(t *testing.T) {
 // come from their evals; branch nodes come from the L2 edges around them.
 func TestRunVerificationSendsOnlyTestedKindsToTheRunnerAndFillsBranchesFromL2(t *testing.T) {
 	t.Run("E39 runner ids and eval-only nodes", func(t *testing.T) {
-		fixture := newVerifyLadderBranchFixture(t, []models.EdgeResult{
-			{From: "draft", To: "triage", Status: models.CheckStatusPass},
-			{From: "triage", To: "route", Status: models.CheckStatusPass},
+		fixture := newVerifyLadderBranchFixture(t, []verifymodels.EdgeResult{
+			{From: "draft", To: "triage", Status: sharedmodels.CheckStatusPass},
+			{From: "triage", To: "route", Status: sharedmodels.CheckStatusPass},
 		})
 
 		outcome, err := fixture.runWithReport(t, requests.VerifyRequest{})
@@ -1460,7 +1462,7 @@ func TestRunVerificationSendsOnlyTestedKindsToTheRunnerAndFillsBranchesFromL2(t 
 		}
 		for _, nodeID := range []string{"draft", "triage", "route"} {
 			node, _ := verifyLadderFindNode(outcome.Report, nodeID)
-			if node.Status != models.CheckStatusPass {
+			if node.Status != sharedmodels.CheckStatusPass {
 				t.Errorf("expected %s pass, got %+v", nodeID, node)
 			}
 			if _, found := verifyLadderFindFailure(node.Failures, VerifyAssertionNoResult); found {
@@ -1470,16 +1472,16 @@ func TestRunVerificationSendsOnlyTestedKindsToTheRunnerAndFillsBranchesFromL2(t 
 	})
 
 	t.Run("branch with a failing edge", func(t *testing.T) {
-		fixture := newVerifyLadderBranchFixture(t, []models.EdgeResult{
-			{From: "draft", To: "triage", Status: models.CheckStatusPass},
-			{From: "triage", To: "route", Status: models.CheckStatusFail, Failures: []models.CheckFailure{{Assertion: "schema", Message: "label missing"}}},
+		fixture := newVerifyLadderBranchFixture(t, []verifymodels.EdgeResult{
+			{From: "draft", To: "triage", Status: sharedmodels.CheckStatusPass},
+			{From: "triage", To: "route", Status: sharedmodels.CheckStatusFail, Failures: []sharedmodels.CheckFailure{{Assertion: "schema", Message: "label missing"}}},
 		})
-		fixture.edgeTestService.layer.Status = models.CheckStatusPass
+		fixture.edgeTestService.layer.Status = sharedmodels.CheckStatusPass
 
 		outcome, err := fixture.runWithReport(t, requests.VerifyRequest{})
 
 		route, _ := verifyLadderFindNode(outcome.Report, "route")
-		if route.Status != models.CheckStatusFail {
+		if route.Status != sharedmodels.CheckStatusFail {
 			t.Errorf("expected route fail, got %+v", route)
 		}
 		if _, found := verifyLadderFindFailure(route.Failures, "schema"); !found {
@@ -1492,12 +1494,12 @@ func TestRunVerificationSendsOnlyTestedKindsToTheRunnerAndFillsBranchesFromL2(t 
 
 	noEvidenceCases := []struct {
 		name  string
-		edges []models.EdgeResult
+		edges []verifymodels.EdgeResult
 	}{
-		{name: "no edge names the branch", edges: []models.EdgeResult{{From: "draft", To: "triage", Status: models.CheckStatusPass}}},
-		{name: "every branch edge skipped", edges: []models.EdgeResult{
-			{From: "draft", To: "triage", Status: models.CheckStatusPass},
-			{From: "triage", To: "route", Status: models.CheckStatusSkipped},
+		{name: "no edge names the branch", edges: []verifymodels.EdgeResult{{From: "draft", To: "triage", Status: sharedmodels.CheckStatusPass}}},
+		{name: "every branch edge skipped", edges: []verifymodels.EdgeResult{
+			{From: "draft", To: "triage", Status: sharedmodels.CheckStatusPass},
+			{From: "triage", To: "route", Status: sharedmodels.CheckStatusSkipped},
 		}},
 	}
 	for _, noEvidenceCase := range noEvidenceCases {
@@ -1507,11 +1509,11 @@ func TestRunVerificationSendsOnlyTestedKindsToTheRunnerAndFillsBranchesFromL2(t 
 			outcome, err := fixture.runWithReport(t, requests.VerifyRequest{})
 
 			route, _ := verifyLadderFindNode(outcome.Report, "route")
-			if route.Status != models.CheckStatusUnknown {
+			if route.Status != sharedmodels.CheckStatusUnknown {
 				t.Errorf("expected route unknown, got %+v", route)
 			}
-			if !verifyLadderHasNote(outcome.Report.Layers[models.LayerL1].Notes, "not run: L1 is unknown") {
-				t.Errorf("expected the stop note on L1, got %v", outcome.Report.Layers[models.LayerL1].Notes)
+			if !verifyLadderHasNote(outcome.Report.Layers[verifymodels.LayerL1].Notes, "not run: L1 is unknown") {
+				t.Errorf("expected the stop note on L1, got %v", outcome.Report.Layers[verifymodels.LayerL1].Notes)
 			}
 			if fixture.log.count("Simulate") != 0 || sharederrors.ExitCodeFor(err) != sharederrors.ExitCodeBlocked {
 				t.Errorf("expected the ladder blocked before L3, got %v and %v", fixture.log.entries, err)
@@ -1522,24 +1524,24 @@ func TestRunVerificationSendsOnlyTestedKindsToTheRunnerAndFillsBranchesFromL2(t 
 	t.Run("E40 branch without a data edge", func(t *testing.T) {
 		fixture := newVerifyLadderServiceFixture(t)
 		fixture.spec = verifyLadderSpecWithNodes(
-			models.SpecNode{ID: "clean", Kind: models.NodeKindTransform, Effects: models.NodeEffectNone},
-			models.SpecNode{ID: "route", Kind: models.NodeKindBranch, Effects: models.NodeEffectNone},
+			designmodels.SpecNode{ID: "clean", Kind: designmodels.NodeKindTransform, Effects: designmodels.NodeEffectNone},
+			designmodels.SpecNode{ID: "route", Kind: designmodels.NodeKindBranch, Effects: designmodels.NodeEffectNone},
 		)
 		fixture.spec.Edges = [][2]string{{"clean", "route"}}
 
 		outcome, err := fixture.runWithReport(t, requests.VerifyRequest{Full: true})
 
 		route, _ := verifyLadderFindNode(outcome.Report, "route")
-		if route.Status != models.CheckStatusUnknown {
+		if route.Status != sharedmodels.CheckStatusUnknown {
 			t.Errorf("expected route unknown, got %+v", route)
 		}
 		if _, found := verifyLadderFindFailure(route.Failures, VerifyAssertionNoResult); !found {
 			t.Errorf("expected a no_result failure, got %+v", route.Failures)
 		}
-		if outcome.Report.Layers[models.LayerL2].Status != models.CheckStatusSkipped || fixture.log.count("Simulate") != 0 {
+		if outcome.Report.Layers[verifymodels.LayerL2].Status != sharedmodels.CheckStatusSkipped || fixture.log.count("Simulate") != 0 {
 			t.Errorf("expected L2 skipped and no L3, got %v", fixture.log.entries)
 		}
-		if outcome.Report.Verdict != models.VerdictBlocked || sharederrors.ExitCodeFor(err) != sharederrors.ExitCodeBlocked {
+		if outcome.Report.Verdict != verifymodels.VerdictBlocked || sharederrors.ExitCodeFor(err) != sharederrors.ExitCodeBlocked {
 			t.Errorf("expected blocked, got %s and %v", outcome.Report.Verdict, err)
 		}
 	})
@@ -1553,13 +1555,13 @@ func TestRunVerificationSendsOnlyTestedKindsToTheRunnerAndFillsBranchesFromL2(t 
 			t.Errorf("expected neither the runner nor L2, got %v", fixture.log.entries)
 		}
 		route, _ := verifyLadderFindNode(outcome.Report, "route")
-		if route.Status != models.CheckStatusUnknown {
+		if route.Status != sharedmodels.CheckStatusUnknown {
 			t.Errorf("expected route unknown, got %+v", route)
 		}
 		if !verifyLadderHasNote(verifyLadderAllNotes(outcome.Report), "branch node needs L2; run the full ladder") {
 			t.Errorf("expected the branch note, got %v", verifyLadderAllNotes(outcome.Report))
 		}
-		if outcome.Report.Verdict != models.VerdictBlocked || outcome.GateRecorded || sharederrors.ExitCodeFor(err) != sharederrors.ExitCodeBlocked {
+		if outcome.Report.Verdict != verifymodels.VerdictBlocked || outcome.GateRecorded || sharederrors.ExitCodeFor(err) != sharederrors.ExitCodeBlocked {
 			t.Errorf("expected blocked and no gate, got %s %v %v", outcome.Report.Verdict, outcome.GateRecorded, err)
 		}
 	})
@@ -1660,10 +1662,10 @@ func TestRunVerificationRecordsMissingAgentEvalRunsBeforeScoring(t *testing.T) {
 	t.Run("two agent nodes list the event log once", func(t *testing.T) {
 		fixture := newVerifyLadderAgentFixture(t)
 		fixture.spec.Nodes = append(fixture.spec.Nodes,
-			models.SpecNode{ID: "reply", Kind: models.NodeKindAgent, Effects: models.NodeEffectNone, In: map[string]string{"label": "triage.out"}})
+			designmodels.SpecNode{ID: "reply", Kind: designmodels.NodeKindAgent, Effects: designmodels.NodeEffectNone, In: map[string]string{"label": "triage.out"}})
 		fixture.spec.Edges = append(fixture.spec.Edges, [2]string{"triage", "reply"})
-		fixture.edgeTestService.layer.Edges = append(fixture.edgeTestService.layer.Edges, models.EdgeResult{From: "triage", To: "reply", Status: models.CheckStatusPass})
-		fixture.trajectoryEvalService.resultsByID["reply"] = verifyLadderPassingNode("reply", models.NodeKindAgent)
+		fixture.edgeTestService.layer.Edges = append(fixture.edgeTestService.layer.Edges, verifymodels.EdgeResult{From: "triage", To: "reply", Status: sharedmodels.CheckStatusPass})
+		fixture.trajectoryEvalService.resultsByID["reply"] = verifyLadderPassingNode("reply", designmodels.NodeKindAgent)
 		fixture.saveEvalCases(t, "evals/triage/cases.jsonl", "c1")
 		fixture.saveEvalCases(t, "evals/reply/cases.jsonl", "r1")
 		fixture.appendEvent(t, AgentEvalRunID(fixture.specHash(t), "reply", "r1"))
@@ -1696,7 +1698,7 @@ func TestRunVerificationRecordsMissingAgentEvalRunsBeforeScoring(t *testing.T) {
 			t.Errorf("expected the node scored from the event log without loading cases, got %v", fixture.log.entries)
 		}
 		triage, _ := verifyLadderFindNode(outcome.Report, "triage")
-		if triage.Status != models.CheckStatusUnknown || sharederrors.ExitCodeFor(err) != sharederrors.ExitCodeBlocked {
+		if triage.Status != sharedmodels.CheckStatusUnknown || sharederrors.ExitCodeFor(err) != sharederrors.ExitCodeBlocked {
 			t.Errorf("expected triage unknown and exit 7, got %+v and %v", triage, err)
 		}
 	})
@@ -1718,11 +1720,11 @@ func TestRunVerificationTurnsAgentEvalRunnerErrorsIntoErrorInfra(t *testing.T) {
 			t.Errorf("expected no EvaluateAgentNode, got %v", fixture.log.entries)
 		}
 		triage, _ := verifyLadderFindNode(outcome.Report, "triage")
-		expectedFailures := []models.CheckFailure{{Assertion: "agent_eval_infra", Message: "sandbox crashed"}}
-		if triage.Status != models.CheckStatusErrorInfra || !verifyLadderSameAssertionsAndMessages(triage.Failures, expectedFailures) {
+		expectedFailures := []sharedmodels.CheckFailure{{Assertion: "agent_eval_infra", Message: "sandbox crashed"}}
+		if triage.Status != sharedmodels.CheckStatusErrorInfra || !verifyLadderSameAssertionsAndMessages(triage.Failures, expectedFailures) {
 			t.Errorf("expected triage error_infra with %+v, got %+v", expectedFailures, triage)
 		}
-		if outcome.Report.Verdict != models.VerdictError || sharederrors.ExitCodeFor(err) != sharederrors.ExitCodeDependencyUnavailable {
+		if outcome.Report.Verdict != verifymodels.VerdictError || sharederrors.ExitCodeFor(err) != sharederrors.ExitCodeDependencyUnavailable {
 			t.Errorf("expected verdict error and exit 9, got %s and %v", outcome.Report.Verdict, err)
 		}
 	})
@@ -1756,7 +1758,7 @@ func TestRunVerificationTurnsAgentEvalRunnerErrorsIntoErrorInfra(t *testing.T) {
 			t.Errorf("expected no run and no scoring, got %v", fixture.log.entries)
 		}
 		triage, _ := verifyLadderFindNode(outcome.Report, "triage")
-		if _, found := verifyLadderFindFailure(triage.Failures, "agent_eval_cases"); triage.Status != models.CheckStatusUnknown || !found {
+		if _, found := verifyLadderFindFailure(triage.Failures, "agent_eval_cases"); triage.Status != sharedmodels.CheckStatusUnknown || !found {
 			t.Errorf("expected triage unknown with agent_eval_cases, got %+v", triage)
 		}
 		if sharederrors.ExitCodeFor(err) != sharederrors.ExitCodeBlocked {
@@ -1777,7 +1779,7 @@ func TestRunVerificationTurnsAgentEvalRunnerErrorsIntoErrorInfra(t *testing.T) {
 			t.Errorf("expected no run, got %+v", fixture.agentEvalRunner.calls)
 		}
 		triage, _ := verifyLadderFindNode(outcome.Report, "triage")
-		if _, found := verifyLadderFindFailure(triage.Failures, "agent_eval_infra"); triage.Status != models.CheckStatusErrorInfra || !found {
+		if _, found := verifyLadderFindFailure(triage.Failures, "agent_eval_infra"); triage.Status != sharedmodels.CheckStatusErrorInfra || !found {
 			t.Errorf("expected triage error_infra with agent_eval_infra, got %+v", triage)
 		}
 		if sharederrors.ExitCodeFor(err) != sharederrors.ExitCodeDependencyUnavailable {
@@ -1792,7 +1794,7 @@ func TestRunVerificationTurnsAgentEvalRunnerErrorsIntoErrorInfra(t *testing.T) {
 		outcome, _ := fixture.runWithReport(t, requests.VerifyRequest{})
 
 		triage, _ := verifyLadderFindNode(outcome.Report, "triage")
-		if triage.Status != models.CheckStatusErrorInfra || len(fixture.agentEvalRunner.calls) != 0 {
+		if triage.Status != sharedmodels.CheckStatusErrorInfra || len(fixture.agentEvalRunner.calls) != 0 {
 			t.Errorf("expected triage error_infra and no run, got %+v", triage)
 		}
 	})
@@ -1809,24 +1811,24 @@ func verifyLadderRequireInvalidField(t *testing.T, err error, field string) {
 }
 
 // verifyLadderLintReport returns a failing or warning lint report with the given numbers of findings on node fetch.
-func verifyLadderLintReport(errorCount int, warningCount int) models.LintReport {
-	report := models.LintReport{SpecPath: "spec.yaml", Findings: []models.LintFinding{}, RulesRun: 14, Passed: errorCount == 0}
+func verifyLadderLintReport(errorCount int, warningCount int) designmodels.LintReport {
+	report := designmodels.LintReport{SpecPath: "spec.yaml", Findings: []designmodels.LintFinding{}, RulesRun: 14, Passed: errorCount == 0}
 	for number := 1; number <= errorCount; number++ {
-		report.Findings = append(report.Findings, models.LintFinding{RuleID: fmt.Sprintf("L0-%02d", number),
-			Severity: models.LintSeverityError, NodeID: "fetch", Message: fmt.Sprintf("problem %d", number)})
+		report.Findings = append(report.Findings, designmodels.LintFinding{RuleID: fmt.Sprintf("L0-%02d", number),
+			Severity: designmodels.LintSeverityError, NodeID: "fetch", Message: fmt.Sprintf("problem %d", number)})
 	}
 	for number := 1; number <= warningCount; number++ {
-		report.Findings = append(report.Findings, models.LintFinding{RuleID: "L0-09",
-			Severity: models.LintSeverityWarning, NodeID: "draft", Message: fmt.Sprintf("warning %d", number)})
+		report.Findings = append(report.Findings, designmodels.LintFinding{RuleID: "L0-09",
+			Severity: designmodels.LintSeverityWarning, NodeID: "draft", Message: fmt.Sprintf("warning %d", number)})
 	}
 	return report
 }
 
 // verifyLadderReadOnlySpec is load (transform) → shape (transform), read-only and with a data edge.
-func verifyLadderReadOnlySpec() *models.WorkflowSpec {
+func verifyLadderReadOnlySpec() *designmodels.WorkflowSpec {
 	spec := verifyLadderSpecWithNodes(
-		models.SpecNode{ID: "load", Kind: models.NodeKindTransform, Effects: models.NodeEffectNone},
-		models.SpecNode{ID: "shape", Kind: models.NodeKindTransform, Effects: models.NodeEffectNone, In: map[string]string{"rows": "load.out"}},
+		designmodels.SpecNode{ID: "load", Kind: designmodels.NodeKindTransform, Effects: designmodels.NodeEffectNone},
+		designmodels.SpecNode{ID: "shape", Kind: designmodels.NodeKindTransform, Effects: designmodels.NodeEffectNone, In: map[string]string{"rows": "load.out"}},
 	)
 	spec.Edges = [][2]string{{"load", "shape"}}
 	return spec
@@ -1837,10 +1839,10 @@ func newVerifyLadderScopedFixture(t *testing.T) *verifyLadderServiceFixture {
 	t.Helper()
 
 	fixture := newVerifyLadderServiceFixture(t)
-	fixture.spec.Nodes = []models.SpecNode{
+	fixture.spec.Nodes = []designmodels.SpecNode{
 		fixture.spec.Nodes[0],
 		fixture.spec.Nodes[1],
-		{ID: "guard", Kind: models.NodeKindCheck, Effects: models.NodeEffectNone, In: map[string]string{"text": "draft.out.text"}},
+		{ID: "guard", Kind: designmodels.NodeKindCheck, Effects: designmodels.NodeEffectNone, In: map[string]string{"text": "draft.out.text"}},
 		fixture.spec.Nodes[2],
 	}
 	fixture.spec.Edges = [][2]string{{"fetch", "draft"}, {"draft", "guard"}, {"guard", "publish"}}
@@ -1849,12 +1851,12 @@ func newVerifyLadderScopedFixture(t *testing.T) *verifyLadderServiceFixture {
 
 // verifyLadderSaveEarlierReport saves an earlier report whose four L1 nodes pass unless a status or kind is overridden.
 func verifyLadderSaveEarlierReport(t *testing.T, fixture *verifyLadderServiceFixture, createdAt time.Time,
-	statuses map[string]models.CheckStatus, kinds map[string]string) {
+	statuses map[string]sharedmodels.CheckStatus, kinds map[string]string) {
 	t.Helper()
 
-	nodes := []models.NodeResult{}
+	nodes := []verifymodels.NodeResult{}
 	for _, specNode := range fixture.spec.Nodes {
-		node := models.NodeResult{ID: specNode.ID, Kind: specNode.Kind, Status: models.CheckStatusPass, Metrics: map[string]string{"idempotent": "true"}}
+		node := verifymodels.NodeResult{ID: specNode.ID, Kind: specNode.Kind, Status: sharedmodels.CheckStatusPass, Metrics: map[string]string{"idempotent": "true"}}
 		if status, found := statuses[specNode.ID]; found {
 			node.Status = status
 		}
@@ -1865,7 +1867,7 @@ func verifyLadderSaveEarlierReport(t *testing.T, fixture *verifyLadderServiceFix
 	}
 	report := testutil.NewTestVerifyReport()
 	report.CreatedAt = createdAt
-	report.Layers[models.LayerL1] = models.LayerResult{Status: models.CheckStatusPass, Nodes: nodes}
+	report.Layers[verifymodels.LayerL1] = verifymodels.LayerResult{Status: sharedmodels.CheckStatusPass, Nodes: nodes}
 	if _, err := verifyrepositories.NewReportRepository(fixture.forgeStore).SaveReport(report); err != nil {
 		t.Fatalf("could not save the earlier report: %v", err)
 	}
@@ -1873,19 +1875,19 @@ func verifyLadderSaveEarlierReport(t *testing.T, fixture *verifyLadderServiceFix
 
 // newVerifyLadderBranchFixture uses clean (transform) → draft (llm) → triage (agent) → route (branch), all bound by data,
 // with the given L2 edge results.
-func newVerifyLadderBranchFixture(t *testing.T, edges []models.EdgeResult) *verifyLadderServiceFixture {
+func newVerifyLadderBranchFixture(t *testing.T, edges []verifymodels.EdgeResult) *verifyLadderServiceFixture {
 	t.Helper()
 
 	fixture := newVerifyLadderServiceFixture(t)
 	fixture.spec = verifyLadderSpecWithNodes(
-		models.SpecNode{ID: "clean", Kind: models.NodeKindTransform, Effects: models.NodeEffectNone},
-		models.SpecNode{ID: "draft", Kind: models.NodeKindLLM, Effects: models.NodeEffectNone, In: map[string]string{"text": "clean.out"}},
-		models.SpecNode{ID: "triage", Kind: models.NodeKindAgent, Effects: models.NodeEffectNone, In: map[string]string{"draft": "draft.out"}},
-		models.SpecNode{ID: "route", Kind: models.NodeKindBranch, Effects: models.NodeEffectNone, In: map[string]string{"label": "triage.out.label"}},
+		designmodels.SpecNode{ID: "clean", Kind: designmodels.NodeKindTransform, Effects: designmodels.NodeEffectNone},
+		designmodels.SpecNode{ID: "draft", Kind: designmodels.NodeKindLLM, Effects: designmodels.NodeEffectNone, In: map[string]string{"text": "clean.out"}},
+		designmodels.SpecNode{ID: "triage", Kind: designmodels.NodeKindAgent, Effects: designmodels.NodeEffectNone, In: map[string]string{"draft": "draft.out"}},
+		designmodels.SpecNode{ID: "route", Kind: designmodels.NodeKindBranch, Effects: designmodels.NodeEffectNone, In: map[string]string{"label": "triage.out.label"}},
 	)
 	fixture.spec.Edges = [][2]string{{"clean", "draft"}, {"draft", "triage"}, {"triage", "route"}}
-	fixture.trajectoryEvalService.resultsByID["triage"] = verifyLadderPassingNode("triage", models.NodeKindAgent)
-	fixture.edgeTestService.layer = models.LayerResult{Status: models.CheckStatusPass, Edges: edges}
+	fixture.trajectoryEvalService.resultsByID["triage"] = verifyLadderPassingNode("triage", designmodels.NodeKindAgent)
+	fixture.edgeTestService.layer = verifymodels.LayerResult{Status: sharedmodels.CheckStatusPass, Edges: edges}
 	return fixture
 }
 
@@ -1895,12 +1897,12 @@ func newVerifyLadderAgentFixture(t *testing.T) *verifyLadderServiceFixture {
 
 	fixture := newVerifyLadderServiceFixture(t)
 	fixture.spec = verifyLadderSpecWithNodes(
-		models.SpecNode{ID: "fetch", Kind: models.NodeKindAction, Effects: models.NodeEffectRead},
-		models.SpecNode{ID: "triage", Kind: models.NodeKindAgent, Effects: models.NodeEffectNone, In: map[string]string{"inbox": "fetch.out"}},
+		designmodels.SpecNode{ID: "fetch", Kind: designmodels.NodeKindAction, Effects: designmodels.NodeEffectRead},
+		designmodels.SpecNode{ID: "triage", Kind: designmodels.NodeKindAgent, Effects: designmodels.NodeEffectNone, In: map[string]string{"inbox": "fetch.out"}},
 	)
 	fixture.spec.Edges = [][2]string{{"fetch", "triage"}}
-	fixture.edgeTestService.layer = models.LayerResult{Status: models.CheckStatusPass, Edges: []models.EdgeResult{{From: "fetch", To: "triage", Status: models.CheckStatusPass}}}
-	fixture.trajectoryEvalService.resultsByID["triage"] = verifyLadderPassingNode("triage", models.NodeKindAgent)
+	fixture.edgeTestService.layer = verifymodels.LayerResult{Status: sharedmodels.CheckStatusPass, Edges: []verifymodels.EdgeResult{{From: "fetch", To: "triage", Status: sharedmodels.CheckStatusPass}}}
+	fixture.trajectoryEvalService.resultsByID["triage"] = verifyLadderPassingNode("triage", designmodels.NodeKindAgent)
 	fixture.agentEvalRunner = &verifyLadderFakeAgentEvalRunner{log: fixture.log, errorsByCase: map[string]error{}}
 	return fixture
 }
@@ -1915,7 +1917,7 @@ func verifyLadderAgentCaseIDs(runner *verifyLadderFakeAgentEvalRunner) []string 
 }
 
 // verifyLadderSameAssertionsAndMessages compares failures by assertion and message only.
-func verifyLadderSameAssertionsAndMessages(actual []models.CheckFailure, expected []models.CheckFailure) bool {
+func verifyLadderSameAssertionsAndMessages(actual []sharedmodels.CheckFailure, expected []sharedmodels.CheckFailure) bool {
 	if len(actual) != len(expected) {
 		return false
 	}
@@ -1928,7 +1930,7 @@ func verifyLadderSameAssertionsAndMessages(actual []models.CheckFailure, expecte
 }
 
 // verifyLadderRequireSameJSON fails unless both reports encode to the same JSON.
-func verifyLadderRequireSameJSON(t *testing.T, actual *models.VerifyReport, expected *models.VerifyReport) {
+func verifyLadderRequireSameJSON(t *testing.T, actual *verifymodels.VerifyReport, expected *verifymodels.VerifyReport) {
 	t.Helper()
 
 	actualJSON, actualErr := json.Marshal(actual)

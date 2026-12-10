@@ -4,7 +4,8 @@ import (
 	"reflect"
 	"testing"
 
-	"harness_cli/internal/models"
+	"harness_cli/internal/models/designmodels"
+	"harness_cli/internal/models/sharedmodels"
 )
 
 // schemaCompatAssertion is the assertion text of every compatibility failure (R09).
@@ -12,19 +13,19 @@ const schemaCompatAssertion = "schema compatibility"
 
 // schemaCompatDraftSchema is the producer schema most tests use: text is required, link is optional,
 // tags is an array of strings, and meta is an optional object with a required "author".
-func schemaCompatDraftSchema() models.JSONSchemaSubset {
+func schemaCompatDraftSchema() designmodels.JSONSchemaSubset {
 	minimumLength := 1
-	return models.JSONSchemaSubset{
+	return designmodels.JSONSchemaSubset{
 		Type:     "object",
 		Required: []string{"text", "meta"},
-		Properties: map[string]models.JSONSchemaSubset{
+		Properties: map[string]designmodels.JSONSchemaSubset{
 			"text": {Type: "string", MinLength: &minimumLength},
 			"link": {Type: "string", Format: "uri"},
-			"tags": {Type: "array", Items: &models.JSONSchemaSubset{Type: "string"}},
+			"tags": {Type: "array", Items: &designmodels.JSONSchemaSubset{Type: "string"}},
 			"meta": {
 				Type:     "object",
 				Required: []string{"author"},
-				Properties: map[string]models.JSONSchemaSubset{
+				Properties: map[string]designmodels.JSONSchemaSubset{
 					"author": {Type: "string"},
 					"note":   {Type: "string"},
 				},
@@ -36,13 +37,13 @@ func schemaCompatDraftSchema() models.JSONSchemaSubset {
 
 // schemaCompatSpec builds a spec with a producer "draft" (schema Draft) and a consumer "publish"
 // whose inputs are the given bindings.
-func schemaCompatSpec(consumerInputs map[string]string) *models.WorkflowSpec {
-	return &models.WorkflowSpec{
+func schemaCompatSpec(consumerInputs map[string]string) *designmodels.WorkflowSpec {
+	return &designmodels.WorkflowSpec{
 		Version: 1,
 		ID:      "demo",
-		Schemas: map[string]models.JSONSchemaSubset{"Draft": schemaCompatDraftSchema()},
-		Nodes: []models.SpecNode{
-			{ID: "draft", Kind: "llm", Out: models.NodeOutput{Schema: "Draft"}},
+		Schemas: map[string]designmodels.JSONSchemaSubset{"Draft": schemaCompatDraftSchema()},
+		Nodes: []designmodels.SpecNode{
+			{ID: "draft", Kind: "llm", Out: designmodels.NodeOutput{Schema: "Draft"}},
 			{ID: "publish", Kind: "action", In: consumerInputs},
 		},
 		Edges: [][2]string{{"draft", "publish"}},
@@ -50,8 +51,8 @@ func schemaCompatSpec(consumerInputs map[string]string) *models.WorkflowSpec {
 }
 
 // schemaCompatFailure builds the failure the compatibility check must produce.
-func schemaCompatFailure(consumer string, message string) models.CheckFailure {
-	return models.CheckFailure{Assertion: schemaCompatAssertion, Message: message, NodeID: consumer}
+func schemaCompatFailure(consumer string, message string) sharedmodels.CheckFailure {
+	return sharedmodels.CheckFailure{Assertion: schemaCompatAssertion, Message: message, NodeID: consumer}
 }
 
 // T01 (R04, E11): ParseOutputBinding splits a producer and a field path; every other shape is not a binding.
@@ -104,7 +105,7 @@ func TestParseOutputBindingSplitsProducerAndPath(t *testing.T) {
 
 // T01 (R04): NodeInputBindings returns every parseable binding in input-name order and drops the others.
 func TestNodeInputBindingsAreSortedByInputNameAndSkipLiterals(t *testing.T) {
-	node := models.SpecNode{ID: "publish", In: map[string]string{
+	node := designmodels.SpecNode{ID: "publish", In: map[string]string{
 		"zeta":    "draft.out.text",
 		"alpha":   "next_post.out",
 		"literal": "just text",
@@ -136,7 +137,7 @@ func TestCheckEdgeCompatibilityMarksAnEdgeWithoutBindingsAsControl(t *testing.T)
 	if result.DataEdge {
 		t.Error("expected DataEdge to be false")
 	}
-	if result.Status != models.CheckStatusSkipped {
+	if result.Status != sharedmodels.CheckStatusSkipped {
 		t.Errorf("expected skipped, got %q", result.Status)
 	}
 	if len(result.Failures) != 0 || len(result.Bindings) != 0 {
@@ -154,10 +155,10 @@ func TestCheckEdgeCompatibilityTreatsTheReversedPairAsADifferentEdge(t *testing.
 	forward := CheckEdgeCompatibility(spec, "draft", "publish")
 	reversed := CheckEdgeCompatibility(spec, "publish", "draft")
 
-	if !forward.DataEdge || forward.Status != models.CheckStatusPass {
+	if !forward.DataEdge || forward.Status != sharedmodels.CheckStatusPass {
 		t.Errorf("expected the forward edge to be a passing data edge, got %+v", forward)
 	}
-	if reversed.DataEdge || reversed.Status != models.CheckStatusSkipped {
+	if reversed.DataEdge || reversed.Status != sharedmodels.CheckStatusSkipped {
 		t.Errorf("expected the reversed edge to be a control edge, got %+v", reversed)
 	}
 }
@@ -179,7 +180,7 @@ func TestCheckEdgeCompatibilityFailsForUnknownOrSelfEdges(t *testing.T) {
 		t.Run(testCase.name, func(t *testing.T) {
 			result := CheckEdgeCompatibility(spec, testCase.from, testCase.to)
 
-			if result.Status != models.CheckStatusFail {
+			if result.Status != sharedmodels.CheckStatusFail {
 				t.Fatalf("expected fail, got %q", result.Status)
 			}
 			if len(result.Failures) != 1 || result.Failures[0].Message != testCase.expectedMessage || result.Failures[0].Assertion != schemaCompatAssertion {
@@ -192,19 +193,19 @@ func TestCheckEdgeCompatibilityFailsForUnknownOrSelfEdges(t *testing.T) {
 // T04 (R06, E07, E08): a producer without a usable output schema fails the edge.
 func TestCheckEdgeCompatibilityFailsWithoutAProducerSchema(t *testing.T) {
 	withoutSchema := schemaCompatSpec(map[string]string{"text": "draft.out.text"})
-	withoutSchema.Nodes[0].Out = models.NodeOutput{}
+	withoutSchema.Nodes[0].Out = designmodels.NodeOutput{}
 	undeclaredSchema := schemaCompatSpec(map[string]string{"text": "draft.out.text"})
-	undeclaredSchema.Schemas = map[string]models.JSONSchemaSubset{}
+	undeclaredSchema.Schemas = map[string]designmodels.JSONSchemaSubset{}
 
 	withoutSchemaResult := CheckEdgeCompatibility(withoutSchema, "draft", "publish")
 	undeclaredResult := CheckEdgeCompatibility(undeclaredSchema, "draft", "publish")
 
-	expectedWithout := []models.CheckFailure{schemaCompatFailure("publish", "draft declares no output schema")}
-	expectedUndeclared := []models.CheckFailure{schemaCompatFailure("publish", `schema "Draft" of draft is not declared`)}
-	if withoutSchemaResult.Status != models.CheckStatusFail || !reflect.DeepEqual(withoutSchemaResult.Failures, expectedWithout) {
+	expectedWithout := []sharedmodels.CheckFailure{schemaCompatFailure("publish", "draft declares no output schema")}
+	expectedUndeclared := []sharedmodels.CheckFailure{schemaCompatFailure("publish", `schema "Draft" of draft is not declared`)}
+	if withoutSchemaResult.Status != sharedmodels.CheckStatusFail || !reflect.DeepEqual(withoutSchemaResult.Failures, expectedWithout) {
 		t.Errorf("expected fail with %v, got %q and %v", expectedWithout, withoutSchemaResult.Status, withoutSchemaResult.Failures)
 	}
-	if undeclaredResult.Status != models.CheckStatusFail || !reflect.DeepEqual(undeclaredResult.Failures, expectedUndeclared) {
+	if undeclaredResult.Status != sharedmodels.CheckStatusFail || !reflect.DeepEqual(undeclaredResult.Failures, expectedUndeclared) {
 		t.Errorf("expected fail with %v, got %q and %v", expectedUndeclared, undeclaredResult.Status, undeclaredResult.Failures)
 	}
 }
@@ -228,10 +229,10 @@ func TestCheckEdgeCompatibilityFailsForUnresolvableFields(t *testing.T) {
 
 			result := CheckEdgeCompatibility(spec, "draft", "publish")
 
-			if result.Status != models.CheckStatusFail {
+			if result.Status != sharedmodels.CheckStatusFail {
 				t.Fatalf("expected fail, got %q", result.Status)
 			}
-			expectedFailures := []models.CheckFailure{schemaCompatFailure("publish", testCase.expectedMessage)}
+			expectedFailures := []sharedmodels.CheckFailure{schemaCompatFailure("publish", testCase.expectedMessage)}
 			if !reflect.DeepEqual(result.Failures, expectedFailures) {
 				t.Errorf("expected %v, got %v", expectedFailures, result.Failures)
 			}
@@ -252,14 +253,14 @@ func TestCheckEdgeCompatibilityWarnsForOptionalFields(t *testing.T) {
 	wholeOutputResult := CheckEdgeCompatibility(wholeOutputSpec, "draft", "publish")
 	requiredPathResult := CheckEdgeCompatibility(requiredPathSpec, "draft", "publish")
 
-	expectedWarning := []models.CheckFailure{schemaCompatFailure("publish", `publish.link binds draft.out.link: field "link" is optional, so publish may receive no value`)}
-	if optionalResult.Status != models.CheckStatusWarn || !reflect.DeepEqual(optionalResult.Failures, expectedWarning) {
+	expectedWarning := []sharedmodels.CheckFailure{schemaCompatFailure("publish", `publish.link binds draft.out.link: field "link" is optional, so publish may receive no value`)}
+	if optionalResult.Status != sharedmodels.CheckStatusWarn || !reflect.DeepEqual(optionalResult.Failures, expectedWarning) {
 		t.Errorf("expected warn with %v, got %q and %v", expectedWarning, optionalResult.Status, optionalResult.Failures)
 	}
-	if wholeOutputResult.Status != models.CheckStatusPass || len(wholeOutputResult.Failures) != 0 {
+	if wholeOutputResult.Status != sharedmodels.CheckStatusPass || len(wholeOutputResult.Failures) != 0 {
 		t.Errorf("expected pass for the whole output, got %q and %v", wholeOutputResult.Status, wholeOutputResult.Failures)
 	}
-	if requiredPathResult.Status != models.CheckStatusPass || len(requiredPathResult.Failures) != 0 {
+	if requiredPathResult.Status != sharedmodels.CheckStatusPass || len(requiredPathResult.Failures) != 0 {
 		t.Errorf("expected pass for required fields, got %q and %v", requiredPathResult.Status, requiredPathResult.Failures)
 	}
 }
@@ -274,11 +275,11 @@ func TestCheckEdgeCompatibilityWarnsOncePerOptionalFieldOnAPath(t *testing.T) {
 
 	result := CheckEdgeCompatibility(spec, "draft", "publish")
 
-	expectedWarnings := []models.CheckFailure{
+	expectedWarnings := []sharedmodels.CheckFailure{
 		schemaCompatFailure("publish", `publish.note binds draft.out.meta.note: field "meta" is optional, so publish may receive no value`),
 		schemaCompatFailure("publish", `publish.note binds draft.out.meta.note: field "note" is optional, so publish may receive no value`),
 	}
-	if result.Status != models.CheckStatusWarn || !reflect.DeepEqual(result.Failures, expectedWarnings) {
+	if result.Status != sharedmodels.CheckStatusWarn || !reflect.DeepEqual(result.Failures, expectedWarnings) {
 		t.Errorf("expected warn with %v, got %q and %v", expectedWarnings, result.Status, result.Failures)
 	}
 }
@@ -286,11 +287,11 @@ func TestCheckEdgeCompatibilityWarnsOncePerOptionalFieldOnAPath(t *testing.T) {
 // T27 (R07, E12 of the edge-case list): a whole-output binding passes even when the producer schema is not an object.
 func TestCheckEdgeCompatibilityPassesAWholeOutputBindingOfANonObjectSchema(t *testing.T) {
 	spec := schemaCompatSpec(map[string]string{"everything": "draft.out"})
-	spec.Schemas["Draft"] = models.JSONSchemaSubset{Type: "string"}
+	spec.Schemas["Draft"] = designmodels.JSONSchemaSubset{Type: "string"}
 
 	result := CheckEdgeCompatibility(spec, "draft", "publish")
 
-	if result.Status != models.CheckStatusPass || len(result.Failures) != 0 {
+	if result.Status != sharedmodels.CheckStatusPass || len(result.Failures) != 0 {
 		t.Errorf("expected pass, got %q and %v", result.Status, result.Failures)
 	}
 }
@@ -299,19 +300,19 @@ func TestCheckEdgeCompatibilityPassesAWholeOutputBindingOfANonObjectSchema(t *te
 // a missing property, never panics and fails with the missing-field reason.
 func TestCheckEdgeCompatibilityHandlesSchemasWithoutPropertiesAndStrayRequiredNames(t *testing.T) {
 	noPropertiesSpec := schemaCompatSpec(map[string]string{"text": "draft.out.text"})
-	noPropertiesSpec.Schemas["Draft"] = models.JSONSchemaSubset{Type: "object"}
+	noPropertiesSpec.Schemas["Draft"] = designmodels.JSONSchemaSubset{Type: "object"}
 	strayRequiredSpec := schemaCompatSpec(map[string]string{"text": "draft.out.ghost"})
-	strayRequiredSpec.Schemas["Draft"] = models.JSONSchemaSubset{Type: "object", Required: []string{"ghost"}}
+	strayRequiredSpec.Schemas["Draft"] = designmodels.JSONSchemaSubset{Type: "object", Required: []string{"ghost"}}
 
 	noPropertiesResult := CheckEdgeCompatibility(noPropertiesSpec, "draft", "publish")
 	strayRequiredResult := CheckEdgeCompatibility(strayRequiredSpec, "draft", "publish")
 
-	expectedNoProperties := []models.CheckFailure{schemaCompatFailure("publish", `publish.text binds draft.out.text: field "text" is not in schema "Draft"`)}
-	expectedStrayRequired := []models.CheckFailure{schemaCompatFailure("publish", `publish.text binds draft.out.ghost: field "ghost" is not in schema "Draft"`)}
-	if noPropertiesResult.Status != models.CheckStatusFail || !reflect.DeepEqual(noPropertiesResult.Failures, expectedNoProperties) {
+	expectedNoProperties := []sharedmodels.CheckFailure{schemaCompatFailure("publish", `publish.text binds draft.out.text: field "text" is not in schema "Draft"`)}
+	expectedStrayRequired := []sharedmodels.CheckFailure{schemaCompatFailure("publish", `publish.text binds draft.out.ghost: field "ghost" is not in schema "Draft"`)}
+	if noPropertiesResult.Status != sharedmodels.CheckStatusFail || !reflect.DeepEqual(noPropertiesResult.Failures, expectedNoProperties) {
 		t.Errorf("expected fail with %v, got %q and %v", expectedNoProperties, noPropertiesResult.Status, noPropertiesResult.Failures)
 	}
-	if strayRequiredResult.Status != models.CheckStatusFail || !reflect.DeepEqual(strayRequiredResult.Failures, expectedStrayRequired) {
+	if strayRequiredResult.Status != sharedmodels.CheckStatusFail || !reflect.DeepEqual(strayRequiredResult.Failures, expectedStrayRequired) {
 		t.Errorf("expected fail with %v, got %q and %v", expectedStrayRequired, strayRequiredResult.Status, strayRequiredResult.Failures)
 	}
 }
@@ -325,7 +326,7 @@ func TestCheckEdgeCompatibilityListsBindingsInInputNameOrder(t *testing.T) {
 	if len(result.Bindings) != 2 || result.Bindings[0].Input != "alpha" || result.Bindings[1].Input != "zeta" {
 		t.Fatalf("expected the bindings alpha then zeta, got %v", result.Bindings)
 	}
-	if result.Status != models.CheckStatusFail || len(result.Failures) != 1 {
+	if result.Status != sharedmodels.CheckStatusFail || len(result.Failures) != 1 {
 		t.Errorf("expected one failure and fail, got %q and %v", result.Status, result.Failures)
 	}
 }

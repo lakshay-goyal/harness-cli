@@ -17,7 +17,8 @@ import (
 	"harness_cli/internal/adapters"
 	"harness_cli/internal/apperrors/intakeerrors"
 	"harness_cli/internal/assets"
-	"harness_cli/internal/models"
+	"harness_cli/internal/models/intakemodels"
+	"harness_cli/internal/models/sharedmodels"
 	"harness_cli/internal/repositories/intakerepositories"
 	"harness_cli/internal/requests"
 	"harness_cli/internal/services/shared"
@@ -78,9 +79,9 @@ const intakeCanaryRunsSlotID = "canary_runs"
 // IntakeService runs the phase-0 interview and signs the Intent Contract.
 type IntakeService interface {
 	// RunIntake interviews the user about the goal and saves .forge/intent.yaml as an unsigned draft.
-	RunIntake(ctx context.Context, request requests.IntakeRequest, prompter shared.Prompter) (*models.IntentContract, error)
+	RunIntake(ctx context.Context, request requests.IntakeRequest, prompter shared.Prompter) (*intakemodels.IntentContract, error)
 	// SignIntent checks the draft, re-runs the use policy, signs it and passes the intent_signed gate.
-	SignIntent(ctx context.Context, request requests.SignIntentRequest) (*models.IntentContract, error)
+	SignIntent(ctx context.Context, request requests.SignIntentRequest) (*intakemodels.IntentContract, error)
 }
 
 // IntakeDependencies groups the services and ports the intake uses (all required, none nil).
@@ -123,13 +124,13 @@ func NewIntakeService(dependencies IntakeDependencies, settings IntakeSettings, 
 type intakeProgress struct {
 	questionsAsked      int
 	tokensUsed          int
-	reworded            map[string]models.Question // slot id → the interviewer's wording (Text, Recommended)
-	unconfirmedPrefills map[string]string          // slot id → pre-filled value, removed when the slot is answered
-	runIdentifier       string                     // the run id of every question and answer event
+	reworded            map[string]sharedmodels.Question // slot id → the interviewer's wording (Text, Recommended)
+	unconfirmedPrefills map[string]string                // slot id → pre-filled value, removed when the slot is answered
+	runIdentifier       string                           // the run id of every question and answer event
 }
 
 // RunIntake interviews the user about the goal and saves .forge/intent.yaml as an unsigned draft.
-func (service *intakeService) RunIntake(ctx context.Context, request requests.IntakeRequest, prompter shared.Prompter) (*models.IntentContract, error) {
+func (service *intakeService) RunIntake(ctx context.Context, request requests.IntakeRequest, prompter shared.Prompter) (*intakemodels.IntentContract, error) {
 	// 1. Check the input; the goal is used trimmed everywhere.
 	if err := request.Validate(); err != nil {
 		return nil, err
@@ -151,7 +152,7 @@ func (service *intakeService) RunIntake(ctx context.Context, request requests.In
 		return nil, err
 	}
 	// 7. Start the draft with only the goal and the recipe.
-	intent := &models.IntentContract{SchemaVersion: models.CurrentIntentSchemaVersion, Goal: goal, RecipeID: intakeRecipeID(recipe)}
+	intent := &intakemodels.IntentContract{SchemaVersion: intakemodels.CurrentIntentSchemaVersion, Goal: goal, RecipeID: intakeRecipeID(recipe)}
 	progress, err := service.newIntakeProgress()
 	if err != nil {
 		return nil, err
@@ -191,7 +192,7 @@ func (service *intakeService) prepareIntakePhase() error {
 }
 
 // interviewAndAssumeDefaults interviews the user, then takes the default of every slot left open.
-func (service *intakeService) interviewAndAssumeDefaults(ctx context.Context, intent *models.IntentContract, recipe *models.Recipe, useDefaults bool, prompter shared.Prompter, progress *intakeProgress) error {
+func (service *intakeService) interviewAndAssumeDefaults(ctx context.Context, intent *intakemodels.IntentContract, recipe *intakemodels.Recipe, useDefaults bool, prompter shared.Prompter, progress *intakeProgress) error {
 	if err := service.runInterview(ctx, intent, recipe, useDefaults, prompter, progress); err != nil {
 		return err
 	}
@@ -199,7 +200,7 @@ func (service *intakeService) interviewAndAssumeDefaults(ctx context.Context, in
 }
 
 // draftAndRewriteCriteria drafts the success criteria, then rewrites the ones that cannot be tested.
-func (service *intakeService) draftAndRewriteCriteria(ctx context.Context, intent *models.IntentContract, progress *intakeProgress) error {
+func (service *intakeService) draftAndRewriteCriteria(ctx context.Context, intent *intakemodels.IntentContract, progress *intakeProgress) error {
 	if err := service.draftCriteria(ctx, intent, progress); err != nil {
 		return err
 	}
@@ -207,7 +208,7 @@ func (service *intakeService) draftAndRewriteCriteria(ctx context.Context, inten
 }
 
 // intakeRecipeID is the recipe's id, or "" when no recipe matched.
-func intakeRecipeID(recipe *models.Recipe) string {
+func intakeRecipeID(recipe *intakemodels.Recipe) string {
 	if recipe == nil {
 		return ""
 	}
@@ -221,7 +222,7 @@ func (service *intakeService) newIntakeProgress() (*intakeProgress, error) {
 		return nil, intakeerrors.NewErrIntakeInternal("run_id", err)
 	}
 	progress := &intakeProgress{
-		reworded:            map[string]models.Question{},
+		reworded:            map[string]sharedmodels.Question{},
 		unconfirmedPrefills: map[string]string{},
 		runIdentifier:       runIdentifier,
 	}
@@ -238,7 +239,7 @@ func newIntakeRunID(now time.Time) (string, error) {
 }
 
 // assumeIntakeDefaults answers every unfilled slot that has a default.
-func (service *intakeService) assumeIntakeDefaults(intent *models.IntentContract, recipe *models.Recipe) error {
+func (service *intakeService) assumeIntakeDefaults(intent *intakemodels.IntentContract, recipe *intakemodels.Recipe) error {
 	states := service.dependencies.SlotEngine.OpenSlots(intent, service.interviewRecipe(recipe, intent))
 	_, err := service.dependencies.SlotEngine.AssumeDefaults(intent, states)
 	return err
@@ -246,11 +247,11 @@ func (service *intakeService) assumeIntakeDefaults(intent *models.IntentContract
 
 // interviewRecipe returns the recipe to give OpenSlots: the matched recipe (or nil), plus a required
 // canary_runs slot while autonomy is L2 without canary runs. The recipe from S14 is never changed.
-func (service *intakeService) interviewRecipe(recipe *models.Recipe, intent *models.IntentContract) *models.Recipe {
-	if intent.Autonomy != models.AutonomyApproveFirstRuns || intent.CanaryRuns != 0 {
+func (service *intakeService) interviewRecipe(recipe *intakemodels.Recipe, intent *intakemodels.IntentContract) *intakemodels.Recipe {
+	if intent.Autonomy != intakemodels.AutonomyApproveFirstRuns || intent.CanaryRuns != 0 {
 		return recipe
 	}
-	interview := models.Recipe{}
+	interview := intakemodels.Recipe{}
 	if recipe != nil {
 		interview = *recipe
 	}
@@ -259,8 +260,8 @@ func (service *intakeService) interviewRecipe(recipe *models.Recipe, intent *mod
 }
 
 // withIntakeCanaryRunsSlot copies the slots and makes sure a required canary_runs slot is among them.
-func withIntakeCanaryRunsSlot(slots []models.RecipeSlot) []models.RecipeSlot {
-	copiedSlots := append([]models.RecipeSlot{}, slots...)
+func withIntakeCanaryRunsSlot(slots []intakemodels.RecipeSlot) []intakemodels.RecipeSlot {
+	copiedSlots := append([]intakemodels.RecipeSlot{}, slots...)
 	for index := range copiedSlots {
 		if copiedSlots[index].ID != intakeCanaryRunsSlotID {
 			continue
@@ -273,7 +274,7 @@ func withIntakeCanaryRunsSlot(slots []models.RecipeSlot) []models.RecipeSlot {
 		}
 		return copiedSlots
 	}
-	canarySlot := models.RecipeSlot{
+	canarySlot := intakemodels.RecipeSlot{
 		ID:          intakeCanaryRunsSlotID,
 		Question:    "How many of the first runs do you want to approve before it runs on its own?",
 		Default:     defaultIntakeCanaryRuns,
@@ -286,7 +287,7 @@ func withIntakeCanaryRunsSlot(slots []models.RecipeSlot) []models.RecipeSlot {
 
 // runInterview asks at most maxInterviewRounds rounds of questions and stops early when nothing is left to ask.
 // With --use-defaults it first takes every default, so only required slots without one are asked (D05).
-func (service *intakeService) runInterview(ctx context.Context, intent *models.IntentContract, recipe *models.Recipe, useDefaults bool, prompter shared.Prompter, progress *intakeProgress) error {
+func (service *intakeService) runInterview(ctx context.Context, intent *intakemodels.IntentContract, recipe *intakemodels.Recipe, useDefaults bool, prompter shared.Prompter, progress *intakeProgress) error {
 	if useDefaults {
 		if err := service.assumeIntakeDefaults(intent, recipe); err != nil {
 			return err
@@ -307,7 +308,7 @@ func (service *intakeService) runInterview(ctx context.Context, intent *models.I
 }
 
 // markUnconfirmedPrefillsAssumed records every pre-filled slot the user was never asked about as assumed.
-func markUnconfirmedPrefillsAssumed(intent *models.IntentContract, progress *intakeProgress) {
+func markUnconfirmedPrefillsAssumed(intent *intakemodels.IntentContract, progress *intakeProgress) {
 	for slotID := range progress.unconfirmedPrefills {
 		if prefilled, isRecorded := findAssumption(intent, slotID); isRecorded {
 			upsertAssumption(intent, slotID, prefilled.Value, true)
@@ -316,7 +317,7 @@ func markUnconfirmedPrefillsAssumed(intent *models.IntentContract, progress *int
 }
 
 // runInterviewRound asks one round of questions. It returns true when the interview is finished.
-func (service *intakeService) runInterviewRound(ctx context.Context, round int, intent *models.IntentContract, recipe *models.Recipe, useDefaults bool, prompter shared.Prompter, progress *intakeProgress) (bool, error) {
+func (service *intakeService) runInterviewRound(ctx context.Context, round int, intent *intakemodels.IntentContract, recipe *intakemodels.Recipe, useDefaults bool, prompter shared.Prompter, progress *intakeProgress) (bool, error) {
 	// 1. Stop when nothing required is open, or no question is left to ask.
 	isLaterRound := round > 1
 	states := service.interviewStates(intent, recipe, isLaterRound, progress)
@@ -347,14 +348,14 @@ func (service *intakeService) runInterviewRound(ctx context.Context, round int, 
 
 // interviewStates reads every slot from the intent. From round two on, a pre-filled slot the user has not
 // confirmed yet is low confidence, so it is asked again as a confirmation (S25 D04).
-func (service *intakeService) interviewStates(intent *models.IntentContract, recipe *models.Recipe, markPrefills bool, progress *intakeProgress) []models.SlotState {
+func (service *intakeService) interviewStates(intent *intakemodels.IntentContract, recipe *intakemodels.Recipe, markPrefills bool, progress *intakeProgress) []intakemodels.SlotState {
 	states := service.dependencies.SlotEngine.OpenSlots(intent, service.interviewRecipe(recipe, intent))
 	if !markPrefills {
 		return states
 	}
 	for index := range states {
 		if _, isUnconfirmed := progress.unconfirmedPrefills[states[index].Slot.ID]; isUnconfirmed {
-			states[index].Confidence = models.SlotConfidenceLow
+			states[index].Confidence = intakemodels.SlotConfidenceLow
 		}
 	}
 	return states
@@ -362,10 +363,10 @@ func (service *intakeService) interviewStates(intent *models.IntentContract, rec
 
 // roundQuestions picks this round's questions within the total limit, keeps only required slots under
 // --use-defaults, applies the interviewer's wording and offers a pre-filled value as the default.
-func (service *intakeService) roundQuestions(states []models.SlotState, useDefaults bool, progress *intakeProgress) []models.Question {
+func (service *intakeService) roundQuestions(states []intakemodels.SlotState, useDefaults bool, progress *intakeProgress) []sharedmodels.Question {
 	budgetLeft := maxIntakeQuestions - progress.questionsAsked
 	slotsByID := intakeSlotsByID(states)
-	questions := []models.Question{}
+	questions := []sharedmodels.Question{}
 	for _, question := range service.dependencies.SlotEngine.NextQuestions(states, budgetLeft) {
 		if useDefaults && !slotsByID[question.Slot].Required {
 			continue
@@ -381,8 +382,8 @@ func (service *intakeService) roundQuestions(states []models.SlotState, useDefau
 }
 
 // intakeSlotsByID indexes the slots of the states by slot id.
-func intakeSlotsByID(states []models.SlotState) map[string]models.RecipeSlot {
-	slotsByID := map[string]models.RecipeSlot{}
+func intakeSlotsByID(states []intakemodels.SlotState) map[string]intakemodels.RecipeSlot {
+	slotsByID := map[string]intakemodels.RecipeSlot{}
 	for _, state := range states {
 		slotsByID[state.Slot.ID] = state.Slot
 	}
@@ -390,7 +391,7 @@ func intakeSlotsByID(states []models.SlotState) map[string]models.RecipeSlot {
 }
 
 // askWithRetries asks one question until the answer is accepted, at most maxAnswerAttempts times.
-func (service *intakeService) askWithRetries(ctx context.Context, intent *models.IntentContract, slot models.RecipeSlot, question models.Question, prompter shared.Prompter, progress *intakeProgress) error {
+func (service *intakeService) askWithRetries(ctx context.Context, intent *intakemodels.IntentContract, slot intakemodels.RecipeSlot, question sharedmodels.Question, prompter shared.Prompter, progress *intakeProgress) error {
 	progress.questionsAsked++
 	// The default offered to the user is the one a default answer means (a pre-filled value when confirming).
 	slot.Default = question.Default
@@ -414,7 +415,7 @@ func (service *intakeService) askWithRetries(ctx context.Context, intent *models
 
 // recordConfirmedPrefill forgets a pre-fill once its slot is answered. Keeping the pre-filled value with
 // the default answer is the user's own confirmation, so it is recorded as answered (assumed: false).
-func recordConfirmedPrefill(intent *models.IntentContract, slotID string, progress *intakeProgress) {
+func recordConfirmedPrefill(intent *intakemodels.IntentContract, slotID string, progress *intakeProgress) {
 	if _, wasPrefilled := progress.unconfirmedPrefills[slotID]; !wasPrefilled {
 		return
 	}
@@ -426,22 +427,22 @@ func recordConfirmedPrefill(intent *models.IntentContract, slotID string, progre
 
 // askOnce records the question, asks it and records the answer. Errors from the prompter and the
 // event sink are returned unchanged (the closed-input error names --answers <file>, S36 Q03).
-func (service *intakeService) askOnce(question models.Question, prompter shared.Prompter, progress *intakeProgress) (models.Answer, error) {
+func (service *intakeService) askOnce(question sharedmodels.Question, prompter shared.Prompter, progress *intakeProgress) (sharedmodels.Answer, error) {
 	if err := service.emitQuestionEvent(question, progress); err != nil {
-		return models.Answer{}, err
+		return sharedmodels.Answer{}, err
 	}
 	answer, err := prompter.Ask(question)
 	if err != nil {
-		return models.Answer{}, err
+		return sharedmodels.Answer{}, err
 	}
 	if err := service.emitAnswerEvent(question, answer, progress); err != nil {
-		return models.Answer{}, err
+		return sharedmodels.Answer{}, err
 	}
 	return answer, nil
 }
 
 // acceptAnswer checks the value and writes it into the intent. It returns "" when accepted, else the reason.
-func (service *intakeService) acceptAnswer(intent *models.IntentContract, slot models.RecipeSlot, question models.Question, answer models.Answer) string {
+func (service *intakeService) acceptAnswer(intent *intakemodels.IntentContract, slot intakemodels.RecipeSlot, question sharedmodels.Question, answer sharedmodels.Answer) string {
 	if reason := service.checkSlotValue(slot.ID, intakeAnswerValues(question, answer)); reason != "" {
 		return reason
 	}
@@ -452,7 +453,7 @@ func (service *intakeService) acceptAnswer(intent *models.IntentContract, slot m
 }
 
 // intakeAnswerValues are the answer's values, or the question's default when a default answer carries none.
-func intakeAnswerValues(question models.Question, answer models.Answer) []string {
+func intakeAnswerValues(question sharedmodels.Question, answer sharedmodels.Answer) []string {
 	if len(answer.Values) == 0 && answer.UsedDefault {
 		return []string{question.Default}
 	}
@@ -460,13 +461,13 @@ func intakeAnswerValues(question models.Question, answer models.Answer) []string
 }
 
 // emitQuestionEvent sends a question event for the question about to be asked.
-func (service *intakeService) emitQuestionEvent(question models.Question, progress *intakeProgress) error {
+func (service *intakeService) emitQuestionEvent(question sharedmodels.Question, progress *intakeProgress) error {
 	data := adapters.QuestionData{QuestionID: question.ID, Text: question.Text}
 	return service.emitIntakeEvent(adapters.EventTypeQuestion, data, progress)
 }
 
 // emitAnswerEvent sends an answer event: the values joined by ", ", or "(default)" for the default.
-func (service *intakeService) emitAnswerEvent(question models.Question, answer models.Answer, progress *intakeProgress) error {
+func (service *intakeService) emitAnswerEvent(question sharedmodels.Question, answer sharedmodels.Answer, progress *intakeProgress) error {
 	answerText := strings.Join(answer.Values, slotAnswerSeparator)
 	if answer.UsedDefault {
 		answerText = intakeAnswerDefaultText
@@ -534,7 +535,7 @@ type intakeFilledSlotData struct {
 
 // requestQuestionProposal asks the interviewer once for prefills and better wording. A failed or unusable
 // call is logged and ignored: the engine's own questions are then asked (D06).
-func (service *intakeService) requestQuestionProposal(ctx context.Context, intent *models.IntentContract, states []models.SlotState, progress *intakeProgress) error {
+func (service *intakeService) requestQuestionProposal(ctx context.Context, intent *intakemodels.IntentContract, states []intakemodels.SlotState, progress *intakeProgress) error {
 	prompt, err := buildIntakePrompt(intakeTaskProposeQuestions, buildIntakeProposalData(intent, states), intakeRulesProposeQuestions)
 	if err != nil {
 		return err
@@ -550,13 +551,13 @@ func (service *intakeService) requestQuestionProposal(ctx context.Context, inten
 	}
 	service.applyPrefills(intent, states, proposal.Prefills, progress)
 	for _, proposedQuestion := range proposal.Questions {
-		progress.reworded[proposedQuestion.Slot] = models.Question{Slot: proposedQuestion.Slot, Text: proposedQuestion.Text, Recommended: proposedQuestion.Recommended}
+		progress.reworded[proposedQuestion.Slot] = sharedmodels.Question{Slot: proposedQuestion.Slot, Text: proposedQuestion.Text, Recommended: proposedQuestion.Recommended}
 	}
 	return nil
 }
 
 // buildIntakeProposalData lists the goal, the open slots and the filled slots for the interviewer.
-func buildIntakeProposalData(intent *models.IntentContract, states []models.SlotState) intakeProposalData {
+func buildIntakeProposalData(intent *intakemodels.IntentContract, states []intakemodels.SlotState) intakeProposalData {
 	data := intakeProposalData{Goal: intent.Goal, OpenSlots: []intakeOpenSlotData{}, FilledSlots: []intakeFilledSlotData{}}
 	for _, state := range states {
 		if isSlotStateOpen(state) {
@@ -597,8 +598,8 @@ func decodeIntakeStructuredOutput(structuredOutput json.RawMessage, target any) 
 }
 
 // applyPrefills writes each safe, evidenced prefill into the intent; every other prefill is dropped silently.
-func (service *intakeService) applyPrefills(intent *models.IntentContract, states []models.SlotState, prefills []intakeProposedPrefill, progress *intakeProgress) {
-	openSlotsByID := map[string]models.RecipeSlot{}
+func (service *intakeService) applyPrefills(intent *intakemodels.IntentContract, states []intakemodels.SlotState, prefills []intakeProposedPrefill, progress *intakeProgress) {
+	openSlotsByID := map[string]intakemodels.RecipeSlot{}
 	for _, state := range states {
 		if isSlotStateOpen(state) {
 			openSlotsByID[state.Slot.ID] = state.Slot
@@ -614,7 +615,7 @@ func (service *intakeService) applyPrefills(intent *models.IntentContract, state
 		if !service.isModelTextAcceptable(value) || service.checkSlotValue(slot.ID, []string{value}) != "" {
 			continue
 		}
-		answer := models.Answer{QuestionID: slot.ID, Values: []string{value}}
+		answer := sharedmodels.Answer{QuestionID: slot.ID, Values: []string{value}}
 		if err := service.dependencies.SlotEngine.ApplyAnswer(intent, slot, answer); err != nil {
 			continue
 		}
@@ -627,7 +628,7 @@ func (service *intakeService) applyPrefills(intent *models.IntentContract, state
 
 // rewordQuestion uses the interviewer's text (and recommendation) for the question when it is clean and
 // short and the reworded question is still valid; it never changes the id, slot, kind, options, default or why.
-func (service *intakeService) rewordQuestion(question models.Question, progress *intakeProgress) models.Question {
+func (service *intakeService) rewordQuestion(question sharedmodels.Question, progress *intakeProgress) sharedmodels.Question {
 	proposed, hasProposal := progress.reworded[question.Slot]
 	if !hasProposal {
 		return question
@@ -652,7 +653,7 @@ func (service *intakeService) rewordQuestion(question models.Question, progress 
 // install (profile errors) are returned as errors.
 func (service *intakeService) runInterviewerCall(ctx context.Context, task string, prompt string, schemaJSON []byte, progress *intakeProgress) (json.RawMessage, bool, error) {
 	// 1. Load the interviewer profile and its system prompt.
-	profile, err := service.dependencies.ProfileService.GetProfile(models.ProfileInterviewer)
+	profile, err := service.dependencies.ProfileService.GetProfile(sharedmodels.ProfileInterviewer)
 	if err != nil {
 		return nil, false, err
 	}
@@ -688,10 +689,10 @@ func (service *intakeService) runInterviewerCall(ctx context.Context, task strin
 }
 
 // buildInterviewerRequest fills the agent run request from the interviewer profile (spec S29 §4.5).
-func (service *intakeService) buildInterviewerRequest(profile *models.AgentProfile, systemPrompt string, prompt string, schemaJSON []byte, runIdentifier string, tokensLeft int) adapters.AgentRunRequest {
+func (service *intakeService) buildInterviewerRequest(profile *sharedmodels.AgentProfile, systemPrompt string, prompt string, schemaJSON []byte, runIdentifier string, tokensLeft int) adapters.AgentRunRequest {
 	return adapters.AgentRunRequest{
 		RunID:            runIdentifier,
-		ProfileName:      models.ProfileInterviewer,
+		ProfileName:      sharedmodels.ProfileInterviewer,
 		SystemPrompt:     systemPrompt,
 		Prompt:           prompt,
 		Model:            profile.Model,
@@ -779,7 +780,7 @@ func normalizeIntakeEvidence(text string) string {
 
 // fillStructuredFields writes Budget, Inputs, Outputs, FailurePolicy and IrreversibleActions from the
 // assumptions (spec S29 §4.6). It overwrites each field every time, so a rerun gives the same intent.
-func (service *intakeService) fillStructuredFields(intent *models.IntentContract) {
+func (service *intakeService) fillStructuredFields(intent *intakemodels.IntentContract) {
 	if budget, found := findAssumption(intent, "budget"); found {
 		intent.Budget.LLMUSDPerMonth = 0
 		if amount, isValid := parseIntakeBudget(budget.Value); isValid {
@@ -787,7 +788,7 @@ func (service *intakeService) fillStructuredFields(intent *models.IntentContract
 		}
 	}
 	if outputs, found := findAssumption(intent, "outputs"); found {
-		intent.Outputs = []models.NamedSource{{Name: "destination", Value: outputs.Value}}
+		intent.Outputs = []intakemodels.NamedSource{{Name: "destination", Value: outputs.Value}}
 	}
 	if inputs, found := findAssumption(intent, "inputs"); found {
 		intent.Inputs = intakeInputsFromValue(inputs.Value)
@@ -797,32 +798,32 @@ func (service *intakeService) fillStructuredFields(intent *models.IntentContract
 	}
 	notify, found := findAssumption(intent, "failure_notify")
 	if !found || IsBlank(notify.Value) {
-		notify = models.Assumption{Slot: "failure_notify", Value: defaultIntakeFailureNotify, Assumed: true}
+		notify = intakemodels.Assumption{Slot: "failure_notify", Value: defaultIntakeFailureNotify, Assumed: true}
 		upsertAssumption(intent, notify.Slot, notify.Value, notify.Assumed)
 	}
-	intent.FailurePolicy = models.FailurePolicy{Notify: notify.Value, On: []string{defaultIntakeFailureEvent}}
+	intent.FailurePolicy = intakemodels.FailurePolicy{Notify: notify.Value, On: []string{defaultIntakeFailureEvent}}
 }
 
 // intakeInputsFromValue is no inputs for "none" (any case), else one input named "source".
-func intakeInputsFromValue(value string) []models.NamedSource {
+func intakeInputsFromValue(value string) []intakemodels.NamedSource {
 	if strings.EqualFold(strings.TrimSpace(value), "none") {
 		return nil
 	}
-	return []models.NamedSource{{Name: "source", Value: value}}
+	return []intakemodels.NamedSource{{Name: "source", Value: value}}
 }
 
 // intakeFinancialWords mark an irreversible action as financial; more words only block L3 more often (fail closed).
 var intakeFinancialWords = []string{"pay", "purchase", "buy", "charge", "refund", "transfer", "invoice"}
 
 // intakeIrreversibleActionsFromValue splits the answer on "," and ";" into one action each.
-func intakeIrreversibleActionsFromValue(value string) []models.IrreversibleAction {
-	actions := []models.IrreversibleAction{}
+func intakeIrreversibleActionsFromValue(value string) []intakemodels.IrreversibleAction {
+	actions := []intakemodels.IrreversibleAction{}
 	for _, part := range strings.FieldsFunc(value, isIntakeActionSeparator) {
 		actionText := strings.TrimSpace(part)
 		if actionText == "" {
 			continue
 		}
-		actions = append(actions, models.IrreversibleAction{Action: actionText, Financial: isIntakeFinancialAction(actionText)})
+		actions = append(actions, intakemodels.IrreversibleAction{Action: actionText, Financial: isIntakeFinancialAction(actionText)})
 	}
 	return actions
 }
@@ -844,8 +845,8 @@ func isIntakeFinancialAction(action string) bool {
 }
 
 // applyRegulatedVerdict writes a regulated verdict into the intent, so autonomy is capped at L1.
-func (service *intakeService) applyRegulatedVerdict(intent *models.IntentContract, verdict models.PolicyVerdict) error {
-	if verdict.Decision != models.PolicyDecisionAllowWithConditions {
+func (service *intakeService) applyRegulatedVerdict(intent *intakemodels.IntentContract, verdict sharedmodels.PolicyVerdict) error {
+	if verdict.Decision != sharedmodels.PolicyDecisionAllowWithConditions {
 		return nil
 	}
 	_, err := service.dependencies.UsePolicyService.ApplyVerdictToIntent(intent, verdict)
@@ -895,7 +896,7 @@ type intakeUntestableCriterionData struct {
 
 // draftCriteria asks the interviewer for success criteria and keeps at most 8 accepted ones, numbered SC1…SCn.
 // A failed call keeps the criteria as they are (R24).
-func (service *intakeService) draftCriteria(ctx context.Context, intent *models.IntentContract, progress *intakeProgress) error {
+func (service *intakeService) draftCriteria(ctx context.Context, intent *intakemodels.IntentContract, progress *intakeProgress) error {
 	data := intakeDraftCriteriaData{Goal: intent.Goal, Slots: []intakeAnsweredSlotData{}}
 	for _, assumption := range intent.Assumptions {
 		data.Slots = append(data.Slots, intakeAnsweredSlotData{Slot: assumption.Slot, Value: assumption.Value, Assumed: assumption.Assumed})
@@ -904,7 +905,7 @@ func (service *intakeService) draftCriteria(ctx context.Context, intent *models.
 	if err != nil || !isUsable {
 		return err
 	}
-	acceptedCriteria := []models.SuccessCriterion{}
+	acceptedCriteria := []intakemodels.SuccessCriterion{}
 	for _, proposedCriterion := range proposal.Criteria {
 		criterion, isAccepted := service.acceptCriterion(proposedCriterion)
 		if !isAccepted || len(acceptedCriteria) == maxSuccessCriteria {
@@ -918,7 +919,7 @@ func (service *intakeService) draftCriteria(ctx context.Context, intent *models.
 }
 
 // rewriteUntestableCriteria asks for rewrites of the untestable criteria, at most maxCriterionRewriteRounds times.
-func (service *intakeService) rewriteUntestableCriteria(ctx context.Context, intent *models.IntentContract, progress *intakeProgress) error {
+func (service *intakeService) rewriteUntestableCriteria(ctx context.Context, intent *intakemodels.IntentContract, progress *intakeProgress) error {
 	for rewriteRound := 1; rewriteRound <= maxCriterionRewriteRounds; rewriteRound++ {
 		untestableCriteria := service.dependencies.SlotEngine.FindUntestableCriteria(intent)
 		if len(untestableCriteria) == 0 {
@@ -935,7 +936,7 @@ func (service *intakeService) rewriteUntestableCriteria(ctx context.Context, int
 }
 
 // buildIntakeRewriteData lists only the untestable criteria, each with its reason.
-func buildIntakeRewriteData(intent *models.IntentContract, untestableCriteria []models.UntestableCriterion) intakeRewriteCriteriaData {
+func buildIntakeRewriteData(intent *intakemodels.IntentContract, untestableCriteria []intakemodels.UntestableCriterion) intakeRewriteCriteriaData {
 	data := intakeRewriteCriteriaData{Goal: intent.Goal, Criteria: []intakeUntestableCriterionData{}}
 	for _, untestable := range untestableCriteria {
 		for _, criterion := range intent.SuccessCriteria {
@@ -951,7 +952,7 @@ func buildIntakeRewriteData(intent *models.IntentContract, untestableCriteria []
 }
 
 // replaceRewrittenCriteria replaces a criterion only when its id was sent for rewriting and the rewrite is accepted.
-func (service *intakeService) replaceRewrittenCriteria(intent *models.IntentContract, untestableCriteria []models.UntestableCriterion, rewrites []intakeProposedCriterion) {
+func (service *intakeService) replaceRewrittenCriteria(intent *intakemodels.IntentContract, untestableCriteria []intakemodels.UntestableCriterion, rewrites []intakeProposedCriterion) {
 	sentIDs := map[string]bool{}
 	for _, untestable := range untestableCriteria {
 		sentIDs[untestable.ID] = true
@@ -990,7 +991,7 @@ func (service *intakeService) requestCriteria(ctx context.Context, task string, 
 }
 
 // saveIntakeDraft writes intent.yaml atomically, unless the intake was cancelled first.
-func (service *intakeService) saveIntakeDraft(ctx context.Context, intent *models.IntentContract) error {
+func (service *intakeService) saveIntakeDraft(ctx context.Context, intent *intakemodels.IntentContract) error {
 	if err := isIntakeCancelled(ctx); err != nil {
 		return err
 	}
@@ -998,7 +999,7 @@ func (service *intakeService) saveIntakeDraft(ctx context.Context, intent *model
 }
 
 // saveIntent writes intent.yaml and logs a failure.
-func (service *intakeService) saveIntent(intent *models.IntentContract) error {
+func (service *intakeService) saveIntent(intent *intakemodels.IntentContract) error {
 	if err := service.dependencies.IntentRepository.SaveIntent(intent); err != nil {
 		service.logger.Error("saving intent failed", "error", err)
 		return intakeerrors.NewErrSavingIntent(err)
@@ -1007,7 +1008,7 @@ func (service *intakeService) saveIntent(intent *models.IntentContract) error {
 }
 
 // finishIntakeDraft returns the saved draft, together with ErrIntakeDraftIncomplete when it cannot be signed yet.
-func (service *intakeService) finishIntakeDraft(intent *models.IntentContract, recipe *models.Recipe, progress *intakeProgress) (*models.IntentContract, error) {
+func (service *intakeService) finishIntakeDraft(intent *intakemodels.IntentContract, recipe *intakemodels.Recipe, progress *intakeProgress) (*intakemodels.IntentContract, error) {
 	problems := service.collectSigningProblems(intent, recipe)
 	if len(problems) > 0 {
 		return intent, intakeerrors.NewErrIntakeDraftIncomplete(service.dependencies.IntentRepository.StorageLocation(), problems)
@@ -1024,7 +1025,7 @@ func (service *intakeService) finishIntakeDraft(intent *models.IntentContract, r
 }
 
 // SignIntent checks the draft, re-runs the use policy, signs it and passes the intent_signed gate.
-func (service *intakeService) SignIntent(ctx context.Context, request requests.SignIntentRequest) (*models.IntentContract, error) {
+func (service *intakeService) SignIntent(ctx context.Context, request requests.SignIntentRequest) (*intakemodels.IntentContract, error) {
 	// 1. Check the input.
 	if err := request.Validate(); err != nil {
 		return nil, err
@@ -1049,7 +1050,7 @@ func (service *intakeService) SignIntent(ctx context.Context, request requests.S
 		return nil, err
 	}
 	// 7. Sign and save the intent first, so a crash after this point is repaired by the next sign.
-	intent.Signature = &models.IntentSignature{SignedBy: request.SignedBy, SignedAt: service.currentTime().UTC(), ContentHash: contentHash}
+	intent.Signature = &intakemodels.IntentSignature{SignedBy: request.SignedBy, SignedAt: service.currentTime().UTC(), ContentHash: contentHash}
 	if err := service.saveIntent(intent); err != nil {
 		return nil, err
 	}
@@ -1062,7 +1063,7 @@ func (service *intakeService) SignIntent(ctx context.Context, request requests.S
 }
 
 // guardDraftCanBeSigned checks the draft has no signing problem, then re-runs the use policy on its goal.
-func (service *intakeService) guardDraftCanBeSigned(ctx context.Context, intent *models.IntentContract) error {
+func (service *intakeService) guardDraftCanBeSigned(ctx context.Context, intent *intakemodels.IntentContract) error {
 	recipe, err := service.loadIntakeRecipe(intent)
 	if err != nil {
 		return err
@@ -1074,7 +1075,7 @@ func (service *intakeService) guardDraftCanBeSigned(ctx context.Context, intent 
 }
 
 // intentWithoutSignature returns a shallow copy of the intent with no signature.
-func intentWithoutSignature(intent *models.IntentContract) *models.IntentContract {
+func intentWithoutSignature(intent *intakemodels.IntentContract) *intakemodels.IntentContract {
 	unsigned := *intent
 	unsigned.Signature = nil
 	return &unsigned
@@ -1082,12 +1083,12 @@ func intentWithoutSignature(intent *models.IntentContract) *models.IntentContrac
 
 // repairIntentSignedGate passes the intake phase for an intent that is already signed correctly,
 // unless the phase has passed already; intent.yaml is never written.
-func (service *intakeService) repairIntentSignedGate(intent *models.IntentContract, contentHash string) (*models.IntentContract, error) {
+func (service *intakeService) repairIntentSignedGate(intent *intakemodels.IntentContract, contentHash string) (*intakemodels.IntentContract, error) {
 	state, err := service.dependencies.PhaseService.CurrentState()
 	if err != nil {
 		return nil, err
 	}
-	if state.Phases[models.PhaseIntake].Status == models.PhaseStatusPassed {
+	if state.Phases[sharedmodels.PhaseIntake].Status == sharedmodels.PhaseStatusPassed {
 		return intent, nil
 	}
 	if err := service.passIntentSignedGate(contentHash); err != nil {
@@ -1097,7 +1098,7 @@ func (service *intakeService) repairIntentSignedGate(intent *models.IntentContra
 }
 
 // loadIntakeRecipe loads the intent's recipe, or returns nil when the intent names none.
-func (service *intakeService) loadIntakeRecipe(intent *models.IntentContract) (*models.Recipe, error) {
+func (service *intakeService) loadIntakeRecipe(intent *intakemodels.IntentContract) (*intakemodels.Recipe, error) {
 	if IsBlank(intent.RecipeID) {
 		return nil, nil
 	}
@@ -1110,19 +1111,19 @@ func (service *intakeService) passIntentSignedGate(contentHash string) error {
 	if err != nil {
 		return err
 	}
-	if state.Phases[models.PhaseIntake].Status != models.PhaseStatusRunning {
-		if err := service.dependencies.PhaseService.StartPhase(models.PhaseIntake); err != nil {
+	if state.Phases[sharedmodels.PhaseIntake].Status != sharedmodels.PhaseStatusRunning {
+		if err := service.dependencies.PhaseService.StartPhase(sharedmodels.PhaseIntake); err != nil {
 			return err
 		}
 	}
-	gate := models.GateRecord{
-		Gate:      models.GateIntentSigned,
-		Decision:  models.GateDecisionApproved,
-		DecidedBy: models.GateDeciderUser,
+	gate := sharedmodels.GateRecord{
+		Gate:      sharedmodels.GateIntentSigned,
+		Decision:  sharedmodels.GateDecisionApproved,
+		DecidedBy: sharedmodels.GateDeciderUser,
 		Note:      "content_hash " + contentHash,
 	}
 	if err := service.dependencies.PhaseService.RecordGate(gate); err != nil {
 		return err
 	}
-	return service.dependencies.PhaseService.CompletePhase(models.PhaseIntake)
+	return service.dependencies.PhaseService.CompletePhase(sharedmodels.PhaseIntake)
 }

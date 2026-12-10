@@ -9,7 +9,7 @@ import (
 	"testing"
 	"time"
 
-	"harness_cli/internal/models"
+	"harness_cli/internal/models/verifymodels"
 	"harness_cli/internal/storage"
 	"harness_cli/internal/testutil"
 )
@@ -25,23 +25,23 @@ var (
 )
 
 // blockedReportExample is the §4.2 example report (one attempt shown).
-func blockedReportExample() *models.BlockedReport {
-	return &models.BlockedReport{
-		SchemaVersion: models.CurrentBlockedReportSchemaVersion,
+func blockedReportExample() *verifymodels.BlockedReport {
+	return &verifymodels.BlockedReport{
+		SchemaVersion: verifymodels.CurrentBlockedReportSchemaVersion,
 		Workflow:      "x-scheduled-posts",
 		SpecHash:      blockedReportSpecHash,
 		CreatedAt:     testutil.FixedTime,
-		StopReason:    models.BlockedStopTriesExhausted,
+		StopReason:    verifymodels.BlockedStopTriesExhausted,
 		Reason:        "3 of 3 tries used; node draft still fails L1",
 		NodeID:        "draft",
 		Layer:         "L1",
 		Assertion:     "out.text.length <= 280",
 		Message:       "got 312 characters",
-		Attempts: []models.FixAttempt{{
+		Attempts: []verifymodels.FixAttempt{{
 			Number: 1, NodeID: "draft", Layer: "L1", Assertion: "out.text.length <= 280",
-			RunID: "run-20261128T090000-a1b2c3", Outcome: models.FixOutcomeStillFailing, Tokens: 5321,
+			RunID: "run-20261128T090000-a1b2c3", Outcome: verifymodels.FixOutcomeStillFailing, Tokens: 5321,
 			BodyHashBefore: blockedReportBodyHashBefore, BodyHashAfter: blockedReportBodyHashAfter,
-			Diff:             models.FixDiffSummary{Files: []string{"src/nodes/draft/body.ts"}, LinesAdded: 4, LinesRemoved: 1},
+			Diff:             verifymodels.FixDiffSummary{Files: []string{"src/nodes/draft/body.ts"}, LinesAdded: 4, LinesRemoved: 1},
 			VerifyReportPath: "reports/verify-2026-11-28T09-00-2.json",
 		}},
 		TriesUsed:            3,
@@ -115,12 +115,12 @@ func TestSaveBlockedReportWritesTheExampleAndAddsSuffixes(t *testing.T) {
 		if string(savedBytes) != blockedReportExampleJSON {
 			t.Errorf("expected the §4.2 text\n%s\ngot\n%s", blockedReportExampleJSON, savedBytes)
 		}
-		var decodedReport models.BlockedReport
+		var decodedReport verifymodels.BlockedReport
 		if decodeError := json.Unmarshal(savedBytes, &decodedReport); decodeError != nil || !reflect.DeepEqual(&decodedReport, blockedReportExample()) {
 			t.Errorf("expected the file to decode to the example, got %+v (%v)", decodedReport, decodeError)
 		}
-		if models.CurrentBlockedReportSchemaVersion != 1 {
-			t.Errorf("expected schema version 1, got %d", models.CurrentBlockedReportSchemaVersion)
+		if verifymodels.CurrentBlockedReportSchemaVersion != 1 {
+			t.Errorf("expected schema version 1, got %d", verifymodels.CurrentBlockedReportSchemaVersion)
 		}
 	})
 

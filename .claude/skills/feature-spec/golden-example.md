@@ -36,7 +36,7 @@ type InitProjectRequest struct { Name string; Goal string }
 ## 5. Changes in build order
 | # | file | new/changed | layer | what | copies |
 |---|---|---|---|---|---|
-| 1 | internal/models/project_state.go | new | model | ProjectState + phases | — |
+| 1 | internal/models/sharedmodels/project_state.go | new | model | ProjectState + phases | — |
 | 2 | internal/apperrors/sharederrors/project_errors.go | new | errors | AlreadyInitialized, NotFound, Saving, Loading | validation_errors.go |
 | 3 | internal/repositories/sharedrepositories/project_repository.go | new | repository | save/find/exists on FileStore | — |
 | 4 | internal/requests/init_project_request.go | new | request | Validate() | — |

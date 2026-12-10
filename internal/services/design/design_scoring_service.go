@@ -5,7 +5,10 @@ import (
 	"math"
 	"strings"
 
-	"harness_cli/internal/models"
+	"harness_cli/internal/models/designmodels"
+	"harness_cli/internal/models/intakemodels"
+	"harness_cli/internal/models/researchmodels"
+	"harness_cli/internal/models/sharedmodels"
 )
 
 // Numbers and texts the scoring rules use.
@@ -13,7 +16,7 @@ const (
 	claimCitationPrefix               = "research://claims/"
 	approvalHundredthsPerApproval     = 100
 	humanEffortZeroAtApprovalsPerWeek = 20
-	pointsLostPerApprovalHundredth    = models.MaxDesignPoints / (humanEffortZeroAtApprovalsPerWeek * approvalHundredthsPerApproval)
+	pointsLostPerApprovalHundredth    = designmodels.MaxDesignPoints / (humanEffortZeroAtApprovalsPerWeek * approvalHundredthsPerApproval)
 	runCostPointsLostAtTheBudget      = 5000
 	daysInScoringMonth                = 30
 	daysInScoringWeek                 = 7
@@ -34,11 +37,11 @@ const (
 
 // DesignScoringService scores a spec variant on the weighted design rubric (PRD §8 phase 2).
 type DesignScoringService interface {
-	ScoreVariant(spec *models.WorkflowSpec, intent *models.IntentContract, claims []models.Claim, cost *models.CostProjection) models.DesignScore
+	ScoreVariant(spec *designmodels.WorkflowSpec, intent *intakemodels.IntentContract, claims []researchmodels.Claim, cost *sharedmodels.CostProjection) designmodels.DesignScore
 }
 
 type designScoringService struct {
-	weights models.DesignWeights
+	weights designmodels.DesignWeights
 }
 
 // designShare is how many nodes passed one check, out of how many were judged, and which ones failed.
@@ -49,15 +52,15 @@ type designShare struct {
 }
 
 // DefaultDesignWeights returns the PRD weights: 30, 20, 15, 15, 10, 10.
-func DefaultDesignWeights() models.DesignWeights {
-	return models.DesignWeights{
+func DefaultDesignWeights() designmodels.DesignWeights {
+	return designmodels.DesignWeights{
 		IntentCoverage: 30, Reliability: 20, BestPractice: 15,
 		RiskCompliance: 15, RunCost: 10, HumanEffort: 10,
 	}
 }
 
 // NewDesignScoringService checks the weights and builds the service.
-func NewDesignScoringService(weights models.DesignWeights) (DesignScoringService, error) {
+func NewDesignScoringService(weights designmodels.DesignWeights) (DesignScoringService, error) {
 	if err := checkDesignWeights(weights); err != nil {
 		return nil, err
 	}
@@ -66,7 +69,7 @@ func NewDesignScoringService(weights models.DesignWeights) (DesignScoringService
 
 // ScoreVariant turns a spec, its intent, the research claims and the cost projection into a design score.
 // It never fails: missing or bad inputs lower the score and leave a note.
-func (service *designScoringService) ScoreVariant(spec *models.WorkflowSpec, intent *models.IntentContract, claims []models.Claim, cost *models.CostProjection) models.DesignScore {
+func (service *designScoringService) ScoreVariant(spec *designmodels.WorkflowSpec, intent *intakemodels.IntentContract, claims []researchmodels.Claim, cost *sharedmodels.CostProjection) designmodels.DesignScore {
 	// 1. Without a spec there is nothing to score.
 	if spec == nil {
 		return service.scoreMissingSpec()
@@ -74,7 +77,7 @@ func (service *designScoringService) ScoreVariant(spec *models.WorkflowSpec, int
 	// 2. A missing intent is scored as an empty intent, with a note on the criteria it affects.
 	intentWasMissing := intent == nil
 	if intentWasMissing {
-		intent = &models.IntentContract{}
+		intent = &intakemodels.IntentContract{}
 	}
 	mustClaims := countedMustClaims(claims)
 
@@ -94,7 +97,7 @@ func (service *designScoringService) ScoreVariant(spec *models.WorkflowSpec, int
 	}
 
 	// 5. Apply the weights, add up the total and fill in the facts.
-	criteria := []models.DesignCriterionScore{coverage, reliability, bestPractice, risk, runCost, humanEffort}
+	criteria := []designmodels.DesignCriterionScore{coverage, reliability, bestPractice, risk, runCost, humanEffort}
 	score := service.buildScore(spec.ID, criteria)
 	score.CostKnown = costKnown
 	score.MonthlyCostUSD = monthlyCost
@@ -108,8 +111,8 @@ func (service *designScoringService) ScoreVariant(spec *models.WorkflowSpec, int
 }
 
 // scoreMissingSpec scores a nil spec: every criterion gets 0 points and a note.
-func (service *designScoringService) scoreMissingSpec() models.DesignScore {
-	criteria := []models.DesignCriterionScore{}
+func (service *designScoringService) scoreMissingSpec() designmodels.DesignScore {
+	criteria := []designmodels.DesignCriterionScore{}
 	for _, name := range designCriterionNames() {
 		criteria = append(criteria, newDesignCriterion(name, 0, noSpecNote, []string{noSpecNote}))
 	}
@@ -117,7 +120,7 @@ func (service *designScoringService) scoreMissingSpec() models.DesignScore {
 }
 
 // buildScore sets each criterion's weight and weighted score, then adds up the total.
-func (service *designScoringService) buildScore(specID string, criteria []models.DesignCriterionScore) models.DesignScore {
+func (service *designScoringService) buildScore(specID string, criteria []designmodels.DesignCriterionScore) designmodels.DesignScore {
 	weightValues := designWeightValues(service.weights)
 	weightedSum := 0
 	for position := range criteria {
@@ -127,8 +130,8 @@ func (service *designScoringService) buildScore(specID string, criteria []models
 		criteria[position].WeightedScore = float64(weight*points) / scoringWeightedScoreDivisor
 		weightedSum += weight * points
 	}
-	return models.DesignScore{
-		SchemaVersion:           models.CurrentDesignScoreSchemaVersion,
+	return designmodels.DesignScore{
+		SchemaVersion:           designmodels.CurrentDesignScoreSchemaVersion,
 		SpecID:                  specID,
 		Total:                   float64(weightedSum) / scoringWeightedScoreDivisor,
 		Weights:                 service.weights,
@@ -142,13 +145,13 @@ func (service *designScoringService) buildScore(specID string, criteria []models
 // designCriterionNames lists the criteria in the order they are always reported.
 func designCriterionNames() []string {
 	return []string{
-		models.DesignCriterionIntentCoverage, models.DesignCriterionReliability, models.DesignCriterionBestPractice,
-		models.DesignCriterionRiskCompliance, models.DesignCriterionRunCost, models.DesignCriterionHumanEffort,
+		designmodels.DesignCriterionIntentCoverage, designmodels.DesignCriterionReliability, designmodels.DesignCriterionBestPractice,
+		designmodels.DesignCriterionRiskCompliance, designmodels.DesignCriterionRunCost, designmodels.DesignCriterionHumanEffort,
 	}
 }
 
 // designWeightValues lists the weights in the same order as designCriterionNames.
-func designWeightValues(weights models.DesignWeights) []int {
+func designWeightValues(weights designmodels.DesignWeights) []int {
 	return []int{
 		weights.IntentCoverage, weights.Reliability, weights.BestPractice,
 		weights.RiskCompliance, weights.RunCost, weights.HumanEffort,
@@ -156,14 +159,14 @@ func designWeightValues(weights models.DesignWeights) []int {
 }
 
 // newDesignCriterion builds one criterion score; the weight is added later.
-func newDesignCriterion(name string, points int, measured string, notes []string) models.DesignCriterionScore {
+func newDesignCriterion(name string, points int, measured string, notes []string) designmodels.DesignCriterionScore {
 	if notes == nil {
 		notes = []string{}
 	}
-	return models.DesignCriterionScore{
+	return designmodels.DesignCriterionScore{
 		Criterion: name,
 		Points:    points,
-		Score:     float64(points) / models.MaxDesignPoints,
+		Score:     float64(points) / designmodels.MaxDesignPoints,
 		Measured:  measured,
 		Notes:     notes,
 	}
@@ -172,14 +175,14 @@ func newDesignCriterion(name string, points int, measured string, notes []string
 // sharePoints turns "passed out of total" into points; nothing to judge gives the best score.
 func sharePoints(passed int, total int) int {
 	if total == 0 {
-		return models.MaxDesignPoints
+		return designmodels.MaxDesignPoints
 	}
-	share := float64(models.MaxDesignPoints*passed) / float64(total)
+	share := float64(designmodels.MaxDesignPoints*passed) / float64(total)
 	return int(math.Round(share))
 }
 
 // scoreIntentCoverage counts the success criteria that a node covers and tests.
-func scoreIntentCoverage(spec *models.WorkflowSpec, intent *models.IntentContract) (models.DesignCriterionScore, []string) {
+func scoreIntentCoverage(spec *designmodels.WorkflowSpec, intent *intakemodels.IntentContract) (designmodels.DesignCriterionScore, []string) {
 	identifiers := successCriterionIdentifiers(intent)
 	uncovered := []string{}
 	for _, identifier := range identifiers {
@@ -190,14 +193,14 @@ func scoreIntentCoverage(spec *models.WorkflowSpec, intent *models.IntentContrac
 	covered := len(identifiers) - len(uncovered)
 	measured := fmt.Sprintf("%d of %d success criteria have a covering node with a planned test", covered, len(identifiers))
 	if len(identifiers) == 0 {
-		return newDesignCriterion(models.DesignCriterionIntentCoverage, 0, measured, []string{noSuccessCriteriaNote}), uncovered
+		return newDesignCriterion(designmodels.DesignCriterionIntentCoverage, 0, measured, []string{noSuccessCriteriaNote}), uncovered
 	}
 	points := sharePoints(covered, len(identifiers))
-	return newDesignCriterion(models.DesignCriterionIntentCoverage, points, measured, nil), uncovered
+	return newDesignCriterion(designmodels.DesignCriterionIntentCoverage, points, measured, nil), uncovered
 }
 
 // successCriterionIdentifiers lists the non-blank success criterion ids, the first one winning on repeats.
-func successCriterionIdentifiers(intent *models.IntentContract) []string {
+func successCriterionIdentifiers(intent *intakemodels.IntentContract) []string {
 	identifiers := []string{}
 	seen := map[string]bool{}
 	for _, criterion := range intent.SuccessCriteria {
@@ -211,7 +214,7 @@ func successCriterionIdentifiers(intent *models.IntentContract) []string {
 }
 
 // specCoversWithTest says whether some node covers the criterion and has a planned test.
-func specCoversWithTest(spec *models.WorkflowSpec, criterionIdentifier string) bool {
+func specCoversWithTest(spec *designmodels.WorkflowSpec, criterionIdentifier string) bool {
 	for _, node := range spec.Nodes {
 		if nodeCoversCriterion(node, criterionIdentifier) && nodeHasPlannedTest(node) {
 			return true
@@ -221,7 +224,7 @@ func specCoversWithTest(spec *models.WorkflowSpec, criterionIdentifier string) b
 }
 
 // nodeCoversCriterion says whether the node lists the criterion in its covers.
-func nodeCoversCriterion(node models.SpecNode, criterionIdentifier string) bool {
+func nodeCoversCriterion(node designmodels.SpecNode, criterionIdentifier string) bool {
 	for _, covered := range node.Covers {
 		if covered == criterionIdentifier {
 			return true
@@ -231,7 +234,7 @@ func nodeCoversCriterion(node models.SpecNode, criterionIdentifier string) bool 
 }
 
 // nodeHasPlannedTest says whether the node's verify block lists any test.
-func nodeHasPlannedTest(node models.SpecNode) bool {
+func nodeHasPlannedTest(node designmodels.SpecNode) bool {
 	verify := node.Verify
 	if len(verify.Fixtures) > 0 || len(verify.Assert) > 0 || len(verify.ContractTests) > 0 || len(verify.Mutants) > 0 {
 		return true
@@ -240,7 +243,7 @@ func nodeHasPlannedTest(node models.SpecNode) bool {
 }
 
 // scoreReliability averages four sub-checks: retries, idempotency, failure notification, checked outputs.
-func scoreReliability(spec *models.WorkflowSpec) models.DesignCriterionScore {
+func scoreReliability(spec *designmodels.WorkflowSpec) designmodels.DesignCriterionScore {
 	retries := retrySubCheck(spec)
 	idempotency := idempotencySubCheck(spec)
 	checked := checkedOutputsSubCheck(spec)
@@ -256,7 +259,7 @@ func scoreReliability(spec *models.WorkflowSpec) models.DesignCriterionScore {
 	notificationPoints := 0
 	notificationText := "no"
 	if notified {
-		notificationPoints = models.MaxDesignPoints
+		notificationPoints = designmodels.MaxDesignPoints
 		notificationText = "yes"
 	} else {
 		notes = append(notes, noFailureNotificationNote)
@@ -270,11 +273,11 @@ func scoreReliability(spec *models.WorkflowSpec) models.DesignCriterionScore {
 	points := int(math.Round(float64(sum) / scoringReliabilitySubCheckCount))
 	measured := fmt.Sprintf("retries %d/%d · idempotency keys %d/%d · failure notification %s · checked outputs %d/%d",
 		retries.passed, retries.total, idempotency.passed, idempotency.total, notificationText, checked.passed, checked.total)
-	return newDesignCriterion(models.DesignCriterionReliability, points, measured, notes)
+	return newDesignCriterion(designmodels.DesignCriterionReliability, points, measured, notes)
 }
 
 // retrySubCheck judges the nodes that can fail from outside: do they retry at least once?
-func retrySubCheck(spec *models.WorkflowSpec) designShare {
+func retrySubCheck(spec *designmodels.WorkflowSpec) designShare {
 	share := designShare{failing: []string{}}
 	for _, node := range spec.Nodes {
 		if !nodeCanFailFromOutside(node) {
@@ -291,21 +294,21 @@ func retrySubCheck(spec *models.WorkflowSpec) designShare {
 }
 
 // nodeCanFailFromOutside is true for action, llm and agent nodes, and for nodes that read or write.
-func nodeCanFailFromOutside(node models.SpecNode) bool {
+func nodeCanFailFromOutside(node designmodels.SpecNode) bool {
 	switch node.Kind {
-	case models.NodeKindAction, models.NodeKindLLM, models.NodeKindAgent:
+	case designmodels.NodeKindAction, designmodels.NodeKindLLM, designmodels.NodeKindAgent:
 		return true
 	}
-	return nodeWrites(node) || node.Effects == models.NodeEffectRead
+	return nodeWrites(node) || node.Effects == designmodels.NodeEffectRead
 }
 
 // nodeWrites is true for write and external_write nodes.
-func nodeWrites(node models.SpecNode) bool {
-	return node.Effects == models.NodeEffectWrite || node.Effects == models.NodeEffectExternalWrite
+func nodeWrites(node designmodels.SpecNode) bool {
+	return node.Effects == designmodels.NodeEffectWrite || node.Effects == designmodels.NodeEffectExternalWrite
 }
 
 // idempotencySubCheck judges the writing nodes: do they have an idempotency key?
-func idempotencySubCheck(spec *models.WorkflowSpec) designShare {
+func idempotencySubCheck(spec *designmodels.WorkflowSpec) designShare {
 	share := designShare{failing: []string{}}
 	for _, node := range spec.Nodes {
 		if !nodeWrites(node) {
@@ -322,11 +325,11 @@ func idempotencySubCheck(spec *models.WorkflowSpec) designShare {
 }
 
 // checkedOutputsSubCheck judges llm and agent nodes (output schema) and check nodes (on_fail).
-func checkedOutputsSubCheck(spec *models.WorkflowSpec) designShare {
+func checkedOutputsSubCheck(spec *designmodels.WorkflowSpec) designShare {
 	share := designShare{failing: []string{}}
 	for _, node := range spec.Nodes {
-		isModelNode := node.Kind == models.NodeKindLLM || node.Kind == models.NodeKindAgent
-		if !isModelNode && node.Kind != models.NodeKindCheck {
+		isModelNode := node.Kind == designmodels.NodeKindLLM || node.Kind == designmodels.NodeKindAgent
+		if !isModelNode && node.Kind != designmodels.NodeKindCheck {
 			continue
 		}
 		share.total++
@@ -344,11 +347,11 @@ func checkedOutputsSubCheck(spec *models.WorkflowSpec) designShare {
 }
 
 // countedMustClaims keeps the must claims that are not rejected, the first one winning on repeated ids.
-func countedMustClaims(claims []models.Claim) []models.Claim {
-	counted := []models.Claim{}
+func countedMustClaims(claims []researchmodels.Claim) []researchmodels.Claim {
+	counted := []researchmodels.Claim{}
 	seen := map[string]bool{}
 	for _, claim := range claims {
-		if claim.Level != models.ClaimLevelMust || claim.Status == models.ClaimStatusRejected || seen[claim.ID] {
+		if claim.Level != researchmodels.ClaimLevelMust || claim.Status == researchmodels.ClaimStatusRejected || seen[claim.ID] {
 			continue
 		}
 		seen[claim.ID] = true
@@ -358,7 +361,7 @@ func countedMustClaims(claims []models.Claim) []models.Claim {
 }
 
 // scoreBestPractice counts the must claims that the spec cites.
-func scoreBestPractice(spec *models.WorkflowSpec, mustClaims []models.Claim) (models.DesignCriterionScore, []string) {
+func scoreBestPractice(spec *designmodels.WorkflowSpec, mustClaims []researchmodels.Claim) (designmodels.DesignCriterionScore, []string) {
 	unimplemented := []string{}
 	for _, claim := range mustClaims {
 		if !specCitesClaim(spec, claim.ID) {
@@ -368,14 +371,14 @@ func scoreBestPractice(spec *models.WorkflowSpec, mustClaims []models.Claim) (mo
 	implemented := len(mustClaims) - len(unimplemented)
 	measured := fmt.Sprintf("%d of %d must claims are cited by the spec", implemented, len(mustClaims))
 	if len(mustClaims) == 0 {
-		return newDesignCriterion(models.DesignCriterionBestPractice, models.MaxDesignPoints, measured, []string{noMustClaimsNote}), unimplemented
+		return newDesignCriterion(designmodels.DesignCriterionBestPractice, designmodels.MaxDesignPoints, measured, []string{noMustClaimsNote}), unimplemented
 	}
 	points := sharePoints(implemented, len(mustClaims))
-	return newDesignCriterion(models.DesignCriterionBestPractice, points, measured, nil), unimplemented
+	return newDesignCriterion(designmodels.DesignCriterionBestPractice, points, measured, nil), unimplemented
 }
 
 // specCitesClaim says whether a node cites the claim in rate_limit or in a rule.
-func specCitesClaim(spec *models.WorkflowSpec, claimIdentifier string) bool {
+func specCitesClaim(spec *designmodels.WorkflowSpec, claimIdentifier string) bool {
 	citation := claimCitationPrefix + claimIdentifier
 	for _, node := range spec.Nodes {
 		if node.RateLimit == citation {
@@ -408,7 +411,7 @@ func textContainsCitation(text string, citation string) bool {
 }
 
 // scoreRiskCompliance averages the share of gated external writes and the share of cited legal and platform claims.
-func scoreRiskCompliance(spec *models.WorkflowSpec, intent *models.IntentContract, mustClaims []models.Claim) (models.DesignCriterionScore, []string) {
+func scoreRiskCompliance(spec *designmodels.WorkflowSpec, intent *intakemodels.IntentContract, mustClaims []researchmodels.Claim) (designmodels.DesignCriterionScore, []string) {
 	externalWriteCount := countExternalWrites(spec)
 	ungated, hasStartNode := ungatedExternalWrites(spec)
 	notes := []string{}
@@ -421,7 +424,7 @@ func scoreRiskCompliance(spec *models.WorkflowSpec, intent *models.IntentContrac
 
 	complianceTotal, complianceCited := 0, 0
 	for _, claim := range mustClaims {
-		if claim.Facet != models.ClaimFacetLegal && claim.Facet != models.ClaimFacetPlatform {
+		if claim.Facet != researchmodels.ClaimFacetLegal && claim.Facet != researchmodels.ClaimFacetPlatform {
 			continue
 		}
 		complianceTotal++
@@ -434,14 +437,14 @@ func scoreRiskCompliance(spec *models.WorkflowSpec, intent *models.IntentContrac
 	points := int(math.Round(float64(sum) / scoringRiskHalfCount))
 	measured := fmt.Sprintf("%d of %d external writes gated · %d of %d legal and platform must claims cited",
 		gatedCount, externalWriteCount, complianceCited, complianceTotal)
-	return newDesignCriterion(models.DesignCriterionRiskCompliance, points, measured, notes), ungated
+	return newDesignCriterion(designmodels.DesignCriterionRiskCompliance, points, measured, notes), ungated
 }
 
 // countExternalWrites counts the nodes that write to the outside world.
-func countExternalWrites(spec *models.WorkflowSpec) int {
+func countExternalWrites(spec *designmodels.WorkflowSpec) int {
 	count := 0
 	for _, node := range spec.Nodes {
-		if node.Effects == models.NodeEffectExternalWrite {
+		if node.Effects == designmodels.NodeEffectExternalWrite {
 			count++
 		}
 	}
@@ -449,18 +452,18 @@ func countExternalWrites(spec *models.WorkflowSpec) int {
 }
 
 // autonomyGatesExternalWrites is true for L0 and L1: a person approves every external effect.
-func autonomyGatesExternalWrites(autonomy models.AutonomyLevel) bool {
-	return autonomy == models.AutonomyDraftOnly || autonomy == models.AutonomyApproveEach
+func autonomyGatesExternalWrites(autonomy intakemodels.AutonomyLevel) bool {
+	return autonomy == intakemodels.AutonomyDraftOnly || autonomy == intakemodels.AutonomyApproveEach
 }
 
 // isGateNode says whether a person must approve at this node.
-func isGateNode(node models.SpecNode) bool {
-	return node.Kind == models.NodeKindHuman || node.Human != nil
+func isGateNode(node designmodels.SpecNode) bool {
+	return node.Kind == designmodels.NodeKindHuman || node.Human != nil
 }
 
 // ungatedExternalWrites lists the external writes a run can reach without passing a gate, in spec order.
 // The second value is false when the spec has nodes but no start node.
-func ungatedExternalWrites(spec *models.WorkflowSpec) ([]string, bool) {
+func ungatedExternalWrites(spec *designmodels.WorkflowSpec) ([]string, bool) {
 	firstNodes := firstNodeByIdentifier(spec)
 	followers, hasIncoming := followersOfEachNode(spec, firstNodes)
 	startIdentifiers := []string{}
@@ -476,7 +479,7 @@ func ungatedExternalWrites(spec *models.WorkflowSpec) ([]string, bool) {
 
 	ungated := []string{}
 	for _, node := range spec.Nodes {
-		if node.Effects != models.NodeEffectExternalWrite || isGateNode(node) {
+		if node.Effects != designmodels.NodeEffectExternalWrite || isGateNode(node) {
 			continue
 		}
 		if reached[node.ID] || !hasStartNode {
@@ -487,8 +490,8 @@ func ungatedExternalWrites(spec *models.WorkflowSpec) ([]string, bool) {
 }
 
 // firstNodeByIdentifier maps each node id to the first node that uses it.
-func firstNodeByIdentifier(spec *models.WorkflowSpec) map[string]models.SpecNode {
-	firstNodes := map[string]models.SpecNode{}
+func firstNodeByIdentifier(spec *designmodels.WorkflowSpec) map[string]designmodels.SpecNode {
+	firstNodes := map[string]designmodels.SpecNode{}
 	for _, node := range spec.Nodes {
 		if _, exists := firstNodes[node.ID]; !exists {
 			firstNodes[node.ID] = node
@@ -498,7 +501,7 @@ func firstNodeByIdentifier(spec *models.WorkflowSpec) map[string]models.SpecNode
 }
 
 // followersOfEachNode reads the edges between known nodes: who follows whom, and who has an incoming edge.
-func followersOfEachNode(spec *models.WorkflowSpec, firstNodes map[string]models.SpecNode) (map[string][]string, map[string]bool) {
+func followersOfEachNode(spec *designmodels.WorkflowSpec, firstNodes map[string]designmodels.SpecNode) (map[string][]string, map[string]bool) {
 	followers := map[string][]string{}
 	hasIncoming := map[string]bool{}
 	for _, edge := range spec.Edges {
@@ -514,7 +517,7 @@ func followersOfEachNode(spec *models.WorkflowSpec, firstNodes map[string]models
 }
 
 // reachWithoutGate walks the graph breadth first from the start nodes and never walks on past a gate node.
-func reachWithoutGate(startIdentifiers []string, followers map[string][]string, firstNodes map[string]models.SpecNode) map[string]bool {
+func reachWithoutGate(startIdentifiers []string, followers map[string][]string, firstNodes map[string]designmodels.SpecNode) map[string]bool {
 	reached := map[string]bool{}
 	queue := []string{}
 	for _, identifier := range startIdentifiers {
@@ -539,9 +542,9 @@ func reachWithoutGate(startIdentifiers []string, followers map[string][]string, 
 }
 
 // scoreRunCost compares the projected monthly cost with the intent's monthly budget.
-func scoreRunCost(intent *models.IntentContract, cost *models.CostProjection) (models.DesignCriterionScore, float64, bool) {
+func scoreRunCost(intent *intakemodels.IntentContract, cost *sharedmodels.CostProjection) (designmodels.DesignCriterionScore, float64, bool) {
 	if cost == nil {
-		return newDesignCriterion(models.DesignCriterionRunCost, 0, "run cost unknown", []string{noCostProjectionNote}), 0, false
+		return newDesignCriterion(designmodels.DesignCriterionRunCost, 0, "run cost unknown", []string{noCostProjectionNote}), 0, false
 	}
 	budget := intent.Budget.LLMUSDPerMonth
 	measured := fmt.Sprintf("$%.2f per month against a $%.2f budget", cost.TotalUSDPerMonth, budget)
@@ -555,7 +558,7 @@ func scoreRunCost(intent *models.IntentContract, cost *models.CostProjection) (m
 	if cost.PricesStale {
 		notes = append(notes, pricesStaleNote)
 	}
-	return newDesignCriterion(models.DesignCriterionRunCost, points, measured, notes), cost.TotalUSDPerMonth, true
+	return newDesignCriterion(designmodels.DesignCriterionRunCost, points, measured, notes), cost.TotalUSDPerMonth, true
 }
 
 // runCostPoints gives 10000 for free, 5000 at the budget and 0 above it.
@@ -566,40 +569,40 @@ func runCostPoints(monthlyCost float64, budget float64) int {
 	}
 	// The explicit conversion stops the compiler from fusing multiply and subtract on arm64.
 	lostPoints := float64(runCostPointsLostAtTheBudget * ratio)
-	remaining := models.MaxDesignPoints - lostPoints
+	remaining := designmodels.MaxDesignPoints - lostPoints
 	return int(math.Round(remaining))
 }
 
 // scoreHumanEffort counts the approvals a person gives each week.
-func scoreHumanEffort(spec *models.WorkflowSpec, intent *models.IntentContract, cost *models.CostProjection) (models.DesignCriterionScore, float64, bool, int) {
+func scoreHumanEffort(spec *designmodels.WorkflowSpec, intent *intakemodels.IntentContract, cost *sharedmodels.CostProjection) (designmodels.DesignCriterionScore, float64, bool, int) {
 	approvalsPerRun := countApprovalsPerRun(spec, intent)
 	oneTimeApprovals := countCanaryApprovals(spec, intent)
 	if cost == nil && approvalsPerRun == 0 {
-		best := newDesignCriterion(models.DesignCriterionHumanEffort, models.MaxDesignPoints, "0.00 approvals per week", nil)
+		best := newDesignCriterion(designmodels.DesignCriterionHumanEffort, designmodels.MaxDesignPoints, "0.00 approvals per week", nil)
 		return best, 0, true, oneTimeApprovals
 	}
 	if cost == nil {
-		unknown := newDesignCriterion(models.DesignCriterionHumanEffort, 0, "approvals per week unknown", []string{runsPerMonthUnknownNote})
+		unknown := newDesignCriterion(designmodels.DesignCriterionHumanEffort, 0, "approvals per week unknown", []string{runsPerMonthUnknownNote})
 		return unknown, 0, false, oneTimeApprovals
 	}
 	hundredthsPerWeek := approvalHundredthsPerWeek(approvalsPerRun, cost.RunsPerMonth)
-	points := models.MaxDesignPoints - pointsLostPerApprovalHundredth*hundredthsPerWeek
+	points := designmodels.MaxDesignPoints - pointsLostPerApprovalHundredth*hundredthsPerWeek
 	if points < 0 {
 		points = 0
 	}
 	approvalsPerWeek := float64(hundredthsPerWeek) / approvalHundredthsPerApproval
 	measured := fmt.Sprintf("%.2f approvals per week", approvalsPerWeek)
-	return newDesignCriterion(models.DesignCriterionHumanEffort, points, measured, nil), approvalsPerWeek, true, oneTimeApprovals
+	return newDesignCriterion(designmodels.DesignCriterionHumanEffort, points, measured, nil), approvalsPerWeek, true, oneTimeApprovals
 }
 
 // countApprovalsPerRun counts one approval per gate node, plus one per plain external write unless L2 or L3.
-func countApprovalsPerRun(spec *models.WorkflowSpec, intent *models.IntentContract) int {
-	autonomyIsAutomatic := intent.Autonomy == models.AutonomyApproveFirstRuns || intent.Autonomy == models.AutonomyAutomatic
+func countApprovalsPerRun(spec *designmodels.WorkflowSpec, intent *intakemodels.IntentContract) int {
+	autonomyIsAutomatic := intent.Autonomy == intakemodels.AutonomyApproveFirstRuns || intent.Autonomy == intakemodels.AutonomyAutomatic
 	count := 0
 	for _, node := range spec.Nodes {
 		if isGateNode(node) {
 			count++
-		} else if !autonomyIsAutomatic && node.Effects == models.NodeEffectExternalWrite {
+		} else if !autonomyIsAutomatic && node.Effects == designmodels.NodeEffectExternalWrite {
 			count++
 		}
 	}
@@ -607,8 +610,8 @@ func countApprovalsPerRun(spec *models.WorkflowSpec, intent *models.IntentContra
 }
 
 // countCanaryApprovals is the one-time approvals of L2: every canary run approves each ungated external write.
-func countCanaryApprovals(spec *models.WorkflowSpec, intent *models.IntentContract) int {
-	if intent.Autonomy != models.AutonomyApproveFirstRuns || intent.CanaryRuns <= 0 {
+func countCanaryApprovals(spec *designmodels.WorkflowSpec, intent *intakemodels.IntentContract) int {
+	if intent.Autonomy != intakemodels.AutonomyApproveFirstRuns || intent.CanaryRuns <= 0 {
 		return 0
 	}
 	ungated, _ := ungatedExternalWrites(spec)

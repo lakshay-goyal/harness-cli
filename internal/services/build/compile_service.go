@@ -13,7 +13,9 @@ import (
 	"harness_cli/internal/adapters"
 	"harness_cli/internal/apperrors/builderrors"
 	"harness_cli/internal/apperrors/sharederrors"
-	"harness_cli/internal/models"
+	"harness_cli/internal/models/buildmodels"
+	"harness_cli/internal/models/designmodels"
+	"harness_cli/internal/models/intakemodels"
 	"harness_cli/internal/services/design"
 	"harness_cli/internal/services/intake"
 	"harness_cli/internal/storage"
@@ -42,13 +44,13 @@ type CompileTarget interface {
 	// Name is the --target name, for example "typescript".
 	Name() string
 	// Compile writes the project of the spec into out and says what it wrote.
-	Compile(spec *models.WorkflowSpec, intent *models.IntentContract, out storage.FileStore) (models.CompileResult, error)
+	Compile(spec *designmodels.WorkflowSpec, intent *intakemodels.IntentContract, out storage.FileStore) (buildmodels.CompileResult, error)
 }
 
 // CompileService is `forge compile`: it turns spec.yaml into a project and checks that the project loads.
 type CompileService interface {
 	// Compile compiles spec.yaml with one target. targetName "" means typescript; outDirectory "" means the project store.
-	Compile(ctx context.Context, targetName string, outDirectory string) (models.CompileResult, error)
+	Compile(ctx context.Context, targetName string, outDirectory string) (buildmodels.CompileResult, error)
 	// TargetNames returns the registered target names in byte order.
 	TargetNames() []string
 }
@@ -102,7 +104,7 @@ func (service *compileService) TargetNames() []string {
 }
 
 // Compile compiles spec.yaml into a project with one target and checks that the project loads.
-func (service *compileService) Compile(ctx context.Context, targetName string, outDirectory string) (models.CompileResult, error) {
+func (service *compileService) Compile(ctx context.Context, targetName string, outDirectory string) (buildmodels.CompileResult, error) {
 	// 1. Find the target; "" means typescript.
 	target, err := service.findTarget(targetName)
 	if err != nil {
@@ -119,7 +121,7 @@ func (service *compileService) Compile(ctx context.Context, targetName string, o
 		return service.compileFailed(target.Name(), err)
 	}
 	// 4. Load spec.yaml; S05's rules must all pass.
-	spec, err := service.specService.GetSpec(models.DefaultSpecPath)
+	spec, err := service.specService.GetSpec(designmodels.DefaultSpecPath)
 	if err != nil {
 		return service.compileFailed(target.Name(), err)
 	}
@@ -151,20 +153,20 @@ func (service *compileService) Compile(ctx context.Context, targetName string, o
 }
 
 // compileFailed logs a failed compile once, with the target and the error code, and returns the error unchanged.
-func (service *compileService) compileFailed(targetName string, err error) (models.CompileResult, error) {
+func (service *compileService) compileFailed(targetName string, err error) (buildmodels.CompileResult, error) {
 	errorCode := UnknownErrorCode
 	var errorCoder sharederrors.ErrorCoder
 	if errors.As(err, &errorCoder) {
 		errorCode = errorCoder.ErrorCode()
 	}
 	service.logger.Error("compile failed", "target", targetNameOrDefault(targetName), "error_code", errorCode, "error", err)
-	return models.CompileResult{}, err
+	return buildmodels.CompileResult{}, err
 }
 
 // targetNameOrDefault returns the target name, or typescript for "".
 func targetNameOrDefault(targetName string) string {
 	if targetName == "" {
-		return models.CompileTargetTypeScript
+		return buildmodels.CompileTargetTypeScript
 	}
 	return targetName
 }
@@ -209,7 +211,7 @@ func (service *compileService) checkNodeBeforeCompiling(ctx context.Context, tar
 // checkCompiledProject runs `node src/main.ts --check` in the output folder and checks what it printed.
 // A timeout is a check that ran and failed (exit 6); a cancel comes back unchanged; anything else means node
 // cannot start (exit 9).
-func (service *compileService) checkCompiledProject(ctx context.Context, outputStore storage.FileStore, result models.CompileResult) error {
+func (service *compileService) checkCompiledProject(ctx context.Context, outputStore storage.FileStore, result buildmodels.CompileResult) error {
 	checkResult, err := service.nodeRunner.Run(ctx, adapters.NodeRunRequest{
 		Directory: outputStore.RootDirectory(),
 		Arguments: compileCheckArguments,

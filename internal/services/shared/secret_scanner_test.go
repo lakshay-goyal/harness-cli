@@ -11,7 +11,7 @@ import (
 	"unicode/utf8"
 
 	"harness_cli/internal/logger"
-	"harness_cli/internal/models"
+	"harness_cli/internal/models/sharedmodels"
 )
 
 // Fixtures are built at run time by concatenation so no secret-shaped literal sits in the repo (D13).
@@ -36,7 +36,7 @@ func secretFixturePrivateKeyBegin() string { return "-----BEGIN" + " RSA PRIVATE
 func secretFixturePrivateKeyEnd() string   { return "-----END" + " RSA PRIVATE KEY-----" }
 
 // secretFindOneMatch scans text and fails unless exactly one match comes back.
-func secretFindOneMatch(t *testing.T, text string) models.SecretMatch {
+func secretFindOneMatch(t *testing.T, text string) sharedmodels.SecretMatch {
 	t.Helper()
 	matches := NewSecretScanner().FindLiteralSecrets(text)
 	if len(matches) != 1 {
@@ -62,14 +62,14 @@ type secretPrefixRow struct {
 
 func secretPrefixRows() []secretPrefixRow {
 	return []secretPrefixRow{
-		{"anthropic", models.SecretRuleAnthropicAPIKey, secretFixtureAnthropicKey()},
-		{"openai", models.SecretRuleOpenAIAPIKey, secretFixtureOpenAIKey()},
-		{"github", models.SecretRuleGitHubToken, secretFixtureGitHubToken()},
-		{"aws", models.SecretRuleAWSAccessKeyID, secretFixtureAWSKeyID()},
-		{"slack", models.SecretRuleSlackToken, secretFixtureSlackToken()},
-		{"google", models.SecretRuleGoogleAPIKey, secretFixtureGoogleKey()},
-		{"stripe", models.SecretRuleStripeSecretKey, secretFixtureStripeKey()},
-		{"jwt", models.SecretRuleJSONWebToken, secretFixtureJSONWebToken()},
+		{"anthropic", sharedmodels.SecretRuleAnthropicAPIKey, secretFixtureAnthropicKey()},
+		{"openai", sharedmodels.SecretRuleOpenAIAPIKey, secretFixtureOpenAIKey()},
+		{"github", sharedmodels.SecretRuleGitHubToken, secretFixtureGitHubToken()},
+		{"aws", sharedmodels.SecretRuleAWSAccessKeyID, secretFixtureAWSKeyID()},
+		{"slack", sharedmodels.SecretRuleSlackToken, secretFixtureSlackToken()},
+		{"google", sharedmodels.SecretRuleGoogleAPIKey, secretFixtureGoogleKey()},
+		{"stripe", sharedmodels.SecretRuleStripeSecretKey, secretFixtureStripeKey()},
+		{"jwt", sharedmodels.SecretRuleJSONWebToken, secretFixtureJSONWebToken()},
 	}
 }
 
@@ -97,7 +97,7 @@ func TestFindLiteralSecretsMatchesWholePrivateKeyBlock(t *testing.T) {
 	block := secretFixturePrivateKeyBegin() + "\nMIIBabc\n" + secretFixturePrivateKeyEnd()
 	text := "before\n" + block + "\nafter"
 	match := secretFindOneMatch(t, text)
-	if match.Rule != models.SecretRulePrivateKeyBlock {
+	if match.Rule != sharedmodels.SecretRulePrivateKeyBlock {
 		t.Errorf("unexpected rule %s", match.Rule)
 	}
 	if text[match.Start:match.End] != block {
@@ -123,7 +123,7 @@ func TestFindLiteralSecretsPrivateKeyBlockVariants(t *testing.T) {
 	plainEnd := "-----END" + " PRIVATE KEY-----"
 	plainBlock := plainBegin + "\nabc\n" + plainEnd
 	match := secretFindOneMatch(t, "x "+plainBlock+" y")
-	if match.Rule != models.SecretRulePrivateKeyBlock {
+	if match.Rule != sharedmodels.SecretRulePrivateKeyBlock {
 		t.Errorf("expected a label-less block to match, got %s", match.Rule)
 	}
 
@@ -143,7 +143,7 @@ func TestFindLiteralSecretsPrivateKeyBlockVariants(t *testing.T) {
 func TestFindLiteralSecretsMatchesPrivateKeyBlockWithEscapedNewlines(t *testing.T) {
 	text := `msg="` + secretFixturePrivateKeyBegin() + `\nMIIBabc\n` + secretFixturePrivateKeyEnd() + `"`
 	match := secretFindOneMatch(t, text)
-	if match.Rule != models.SecretRulePrivateKeyBlock {
+	if match.Rule != sharedmodels.SecretRulePrivateKeyBlock {
 		t.Errorf("unexpected rule %s", match.Rule)
 	}
 }
@@ -157,10 +157,10 @@ func TestFindLiteralSecretsMatchesOnlyTheValueOfAssignmentsBearerAndURLs(t *test
 		text  string
 		value string
 	}{
-		{"password assignment", models.SecretRuleCredentialAssignment, "login password=" + "hunter22" + " done", "hunter22"},
-		{"quoted json key", models.SecretRuleCredentialAssignment, `{"api-key": "` + "Zq9xLm2pQr" + `"}`, "Zq9xLm2pQr"},
-		{"bearer", models.SecretRuleBearerToken, "Authorization: Bearer " + bearerValue + " end", bearerValue},
-		{"url password", models.SecretRuleURLCredentials, "https://u:" + "pa55w0rdpa55" + "@host/x", "pa55w0rdpa55"},
+		{"password assignment", sharedmodels.SecretRuleCredentialAssignment, "login password=" + "hunter22" + " done", "hunter22"},
+		{"quoted json key", sharedmodels.SecretRuleCredentialAssignment, `{"api-key": "` + "Zq9xLm2pQr" + `"}`, "Zq9xLm2pQr"},
+		{"bearer", sharedmodels.SecretRuleBearerToken, "Authorization: Bearer " + bearerValue + " end", bearerValue},
+		{"url password", sharedmodels.SecretRuleURLCredentials, "https://u:" + "pa55w0rdpa55" + "@host/x", "pa55w0rdpa55"},
 	}
 	for _, testCase := range testCases {
 		match := secretFindOneMatch(t, testCase.text)
@@ -184,8 +184,8 @@ func TestFindLiteralSecretsMatchesEnvironmentStyleCredentialAssignments(t *testi
 
 			match := secretFindOneMatch(t, text)
 
-			if match.Rule != models.SecretRuleCredentialAssignment {
-				t.Errorf("expected rule %s, got %s", models.SecretRuleCredentialAssignment, match.Rule)
+			if match.Rule != sharedmodels.SecretRuleCredentialAssignment {
+				t.Errorf("expected rule %s, got %s", sharedmodels.SecretRuleCredentialAssignment, match.Rule)
 			}
 			if text[match.Start:match.End] != value {
 				t.Errorf("expected the value only, got %q", text[match.Start:match.End])
@@ -212,7 +212,7 @@ func TestFindLiteralSecretsLengthBoundaries(t *testing.T) {
 	}
 	secretExpectNoMatches(t, "Bearer "+strings.Repeat("a", 15))
 	bearerMatch := secretFindOneMatch(t, "Bearer "+strings.Repeat("a", 16))
-	if bearerMatch.Rule != models.SecretRuleBearerToken {
+	if bearerMatch.Rule != sharedmodels.SecretRuleBearerToken {
 		t.Errorf("unexpected rule %s", bearerMatch.Rule)
 	}
 	// The URL password rule has no minimum length (rule 11 has no {n,}), so a short password is still hidden.
@@ -266,7 +266,7 @@ func TestFindLiteralSecretsFlagsHighEntropyTokens(t *testing.T) {
 	for _, token := range []string{token32, token40} {
 		text := "value " + token + " end"
 		match := secretFindOneMatch(t, text)
-		if match.Rule != models.SecretRuleHighEntropyString || text[match.Start:match.End] != token {
+		if match.Rule != sharedmodels.SecretRuleHighEntropyString || text[match.Start:match.End] != token {
 			t.Errorf("expected the whole %d character token, got %+v", len(token), match)
 		}
 	}
@@ -336,7 +336,7 @@ func TestFindLiteralSecretsIgnoresCommonIdentifiers(t *testing.T) {
 func TestFindLiteralSecretsMergesOverlapsAndSortsByStart(t *testing.T) {
 	anthropicKey := secretFixtureAnthropicKey()
 	merged := secretFindOneMatch(t, "x "+anthropicKey+" y")
-	if merged.Rule != models.SecretRuleAnthropicAPIKey {
+	if merged.Rule != sharedmodels.SecretRuleAnthropicAPIKey {
 		t.Errorf("expected the first rule to win, got %s", merged.Rule)
 	}
 
@@ -349,7 +349,7 @@ func TestFindLiteralSecretsMergesOverlapsAndSortsByStart(t *testing.T) {
 	if matches[0].Start >= matches[1].Start {
 		t.Errorf("matches are not sorted: %+v", matches)
 	}
-	if matches[0].Rule != models.SecretRuleStripeSecretKey || matches[1].Rule != models.SecretRuleAnthropicAPIKey {
+	if matches[0].Rule != sharedmodels.SecretRuleStripeSecretKey || matches[1].Rule != sharedmodels.SecretRuleAnthropicAPIKey {
 		t.Errorf("unexpected rules %+v", matches)
 	}
 }
@@ -518,11 +518,11 @@ func TestSecretTestFilesContainNoSecretShapedLiterals(t *testing.T) {
 		filepath.Join("..", "..", "logger", "redacting_handler_test.go"),
 	}
 	strongRules := map[string]bool{
-		models.SecretRuleAnthropicAPIKey: true, models.SecretRuleOpenAIAPIKey: true,
-		models.SecretRuleGitHubToken: true, models.SecretRuleAWSAccessKeyID: true,
-		models.SecretRuleSlackToken: true, models.SecretRuleGoogleAPIKey: true,
-		models.SecretRuleStripeSecretKey: true, models.SecretRulePrivateKeyBlock: true,
-		models.SecretRuleJSONWebToken: true, models.SecretRuleHighEntropyString: true,
+		sharedmodels.SecretRuleAnthropicAPIKey: true, sharedmodels.SecretRuleOpenAIAPIKey: true,
+		sharedmodels.SecretRuleGitHubToken: true, sharedmodels.SecretRuleAWSAccessKeyID: true,
+		sharedmodels.SecretRuleSlackToken: true, sharedmodels.SecretRuleGoogleAPIKey: true,
+		sharedmodels.SecretRuleStripeSecretKey: true, sharedmodels.SecretRulePrivateKeyBlock: true,
+		sharedmodels.SecretRuleJSONWebToken: true, sharedmodels.SecretRuleHighEntropyString: true,
 	}
 	for _, testFile := range testFiles {
 		content, err := os.ReadFile(testFile)

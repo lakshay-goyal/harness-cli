@@ -8,7 +8,7 @@ import (
 	"strings"
 
 	"harness_cli/internal/apperrors/sharederrors"
-	"harness_cli/internal/models"
+	"harness_cli/internal/models/sharedmodels"
 	"harness_cli/internal/storage"
 )
 
@@ -24,10 +24,10 @@ const (
 // AuditRepository appends to and reads .forge/audit.jsonl, one JSON object per line.
 type AuditRepository interface {
 	// AppendAuditEntry adds the entry as one JSON line ending in "\n".
-	AppendAuditEntry(entry models.AuditEntry) error
+	AppendAuditEntry(entry sharedmodels.AuditEntry) error
 	// FindAuditEntries returns every entry in file order. A missing file gives an empty list;
 	// blank lines are skipped.
-	FindAuditEntries() ([]models.AuditEntry, error)
+	FindAuditEntries() ([]sharedmodels.AuditEntry, error)
 }
 
 type auditRepository struct {
@@ -41,7 +41,7 @@ func NewAuditRepository(fileStore storage.FileStore) AuditRepository {
 
 // AppendAuditEntry writes the entry as compact JSON plus "\n". JSON escapes newlines inside
 // text, so one entry is always exactly one line.
-func (repository *auditRepository) AppendAuditEntry(entry models.AuditEntry) error {
+func (repository *auditRepository) AppendAuditEntry(entry sharedmodels.AuditEntry) error {
 	data, err := json.Marshal(entry)
 	if err != nil {
 		return err
@@ -51,16 +51,16 @@ func (repository *auditRepository) AppendAuditEntry(entry models.AuditEntry) err
 
 // FindAuditEntries reads the whole log. A line that is not a valid entry gives ErrAuditCorrupt
 // naming its line number (counted from 1, blank lines included).
-func (repository *auditRepository) FindAuditEntries() ([]models.AuditEntry, error) {
+func (repository *auditRepository) FindAuditEntries() ([]sharedmodels.AuditEntry, error) {
 	data, err := repository.fileStore.ReadFile(auditLogFileName)
 	if errors.Is(err, fs.ErrNotExist) {
-		return []models.AuditEntry{}, nil
+		return []sharedmodels.AuditEntry{}, nil
 	}
 	if err != nil {
 		return nil, err
 	}
 
-	entries := []models.AuditEntry{}
+	entries := []sharedmodels.AuditEntry{}
 	lines := bytes.Split(data, []byte("\n"))
 	for index, line := range lines {
 		if strings.TrimSpace(string(line)) == "" {
@@ -76,16 +76,16 @@ func (repository *auditRepository) FindAuditEntries() ([]models.AuditEntry, erro
 }
 
 // decodeAuditLine turns one line into an entry and checks it is a version 1 entry with a kind.
-func decodeAuditLine(line []byte) (models.AuditEntry, error) {
-	var entry models.AuditEntry
+func decodeAuditLine(line []byte) (sharedmodels.AuditEntry, error) {
+	var entry sharedmodels.AuditEntry
 	if err := json.Unmarshal(line, &entry); err != nil {
-		return models.AuditEntry{}, err
+		return sharedmodels.AuditEntry{}, err
 	}
-	if entry.SchemaVersion != models.CurrentAuditEntrySchemaVersion {
-		return models.AuditEntry{}, sharederrors.NewErrAuditEntryInvalid(auditEntryVersionUnknownReason)
+	if entry.SchemaVersion != sharedmodels.CurrentAuditEntrySchemaVersion {
+		return sharedmodels.AuditEntry{}, sharederrors.NewErrAuditEntryInvalid(auditEntryVersionUnknownReason)
 	}
 	if strings.TrimSpace(entry.Kind) == "" {
-		return models.AuditEntry{}, sharederrors.NewErrAuditEntryInvalid(auditEntryKindMissingReason)
+		return sharedmodels.AuditEntry{}, sharederrors.NewErrAuditEntryInvalid(auditEntryKindMissingReason)
 	}
 	return entry, nil
 }

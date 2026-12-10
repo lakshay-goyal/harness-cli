@@ -13,7 +13,7 @@ import (
 
 	"harness_cli/internal/adapters"
 	"harness_cli/internal/apperrors/sharederrors"
-	"harness_cli/internal/models"
+	"harness_cli/internal/models/sharedmodels"
 	"harness_cli/internal/services/shared"
 )
 
@@ -50,13 +50,13 @@ func (writer *prompterTestFailingWriter) Write(data []byte) (int, error) {
 }
 
 // prompterTestTierQuestion is the account tier question of the spec's example.
-func prompterTestTierQuestion() models.Question {
-	return models.Question{
+func prompterTestTierQuestion() sharedmodels.Question {
+	return sharedmodels.Question{
 		ID:   "account_tier",
 		Text: "Which account tier?",
 		Why:  "Forge needs this before it can design the workflow.",
-		Kind: models.QuestionKindSingleChoice,
-		Options: []models.QuestionOption{
+		Kind: sharedmodels.QuestionKindSingleChoice,
+		Options: []sharedmodels.QuestionOption{
 			{Value: "free"},
 			{Value: "basic", Description: "3,000 posts a month"},
 			{Value: "pro"},
@@ -68,16 +68,16 @@ func prompterTestTierQuestion() models.Question {
 }
 
 // prompterTestSimpleQuestion is a question with only the required fields for the kind.
-func prompterTestSimpleQuestion(kind string) models.Question {
-	question := models.Question{ID: "q1", Text: "Pick", Kind: kind}
-	if kind == models.QuestionKindSingleChoice || kind == models.QuestionKindMultiChoice {
-		question.Options = []models.QuestionOption{{Value: "a"}, {Value: "b"}, {Value: "c"}}
+func prompterTestSimpleQuestion(kind string) sharedmodels.Question {
+	question := sharedmodels.Question{ID: "q1", Text: "Pick", Kind: kind}
+	if kind == sharedmodels.QuestionKindSingleChoice || kind == sharedmodels.QuestionKindMultiChoice {
+		question.Options = []sharedmodels.QuestionOption{{Value: "a"}, {Value: "b"}, {Value: "c"}}
 	}
 	return question
 }
 
 // prompterTestAsk asks one question on the given input text and returns the answer, the output and the error.
-func prompterTestAsk(question models.Question, input string) (models.Answer, string, error) {
+func prompterTestAsk(question sharedmodels.Question, input string) (sharedmodels.Answer, string, error) {
 	var output bytes.Buffer
 	prompter := NewTerminalPrompter(strings.NewReader(input), &output)
 	answer, err := prompter.Ask(question)
@@ -86,44 +86,44 @@ func prompterTestAsk(question models.Question, input string) (models.Answer, str
 
 // T17 (R07, R14): the question block has the exact format for each kind.
 func TestTerminalPrompterWritesTheQuestionBlockForEachKind(t *testing.T) {
-	withDefaultSingle := prompterTestSimpleQuestion(models.QuestionKindSingleChoice)
+	withDefaultSingle := prompterTestSimpleQuestion(sharedmodels.QuestionKindSingleChoice)
 	withDefaultSingle.Default = "b"
 	withDefaultSingle.Recommended = "c"
 	withDefaultSingle.Why = "Because."
 	withDefaultSingle.Options[0].Label = "Alpha"
 	withDefaultSingle.Options[0].Description = "the first"
 
-	multiWithDefault := prompterTestSimpleQuestion(models.QuestionKindMultiChoice)
+	multiWithDefault := prompterTestSimpleQuestion(sharedmodels.QuestionKindMultiChoice)
 	multiWithDefault.Default = "a,c"
 	multiWithDefault.Recommended = "a,b"
 
-	confirmWithDefault := prompterTestSimpleQuestion(models.QuestionKindConfirm)
+	confirmWithDefault := prompterTestSimpleQuestion(sharedmodels.QuestionKindConfirm)
 	confirmWithDefault.Default = "yes"
 	confirmWithDefault.Recommended = "no"
 
-	freeWithDefault := prompterTestSimpleQuestion(models.QuestionKindFreeText)
+	freeWithDefault := prompterTestSimpleQuestion(sharedmodels.QuestionKindFreeText)
 	freeWithDefault.Default = "hello"
 	freeWithDefault.Recommended = "world"
 
 	testCases := []struct {
 		name           string
-		question       models.Question
+		question       sharedmodels.Question
 		input          string
 		expectedOutput string
 	}{
-		{"single plain", prompterTestSimpleQuestion(models.QuestionKindSingleChoice), "1\n",
+		{"single plain", prompterTestSimpleQuestion(sharedmodels.QuestionKindSingleChoice), "1\n",
 			"? Pick\n  1. a\n  2. b\n  3. c\nChoose 1-3: 1\n"},
 		{"single with why, label, description, recommended and default", withDefaultSingle, "1\n",
 			"? Pick\n  Because.\n  1. Alpha — the first\n  2. b\n  3. c (recommended)\nChoose 1-3 (Enter = b): 1\n"},
-		{"multi plain", prompterTestSimpleQuestion(models.QuestionKindMultiChoice), "1\n",
+		{"multi plain", prompterTestSimpleQuestion(sharedmodels.QuestionKindMultiChoice), "1\n",
 			"? Pick\n  1. a\n  2. b\n  3. c\nChoose one or more of 1-3, separated by commas: 1\n"},
 		{"multi with default and recommended", multiWithDefault, "1\n",
 			"? Pick\n  1. a (recommended)\n  2. b (recommended)\n  3. c\nChoose one or more of 1-3, separated by commas (Enter = a, c): 1\n"},
-		{"confirm plain", prompterTestSimpleQuestion(models.QuestionKindConfirm), "y\n",
+		{"confirm plain", prompterTestSimpleQuestion(sharedmodels.QuestionKindConfirm), "y\n",
 			"? Pick\nAnswer yes or no: y\n"},
 		{"confirm with default and recommended", confirmWithDefault, "y\n",
 			"? Pick\n  Recommended: no\nAnswer yes or no (Enter = yes): y\n"},
-		{"free text plain", prompterTestSimpleQuestion(models.QuestionKindFreeText), "bob\n",
+		{"free text plain", prompterTestSimpleQuestion(sharedmodels.QuestionKindFreeText), "bob\n",
 			"? Pick\nAnswer: bob\n"},
 		{"free text with default and recommended", freeWithDefault, "bob\n",
 			"? Pick\n  Recommended: world\nAnswer (Enter = hello): bob\n"},
@@ -151,7 +151,7 @@ func TestTerminalPrompterEnterTakesTheDefault(t *testing.T) {
 		if err != nil {
 			t.Fatalf("expected no error for %q, got %v", input, err)
 		}
-		expected := models.Answer{QuestionID: "account_tier", Values: []string{"basic"}, UsedDefault: true}
+		expected := sharedmodels.Answer{QuestionID: "account_tier", Values: []string{"basic"}, UsedDefault: true}
 		if !reflect.DeepEqual(answer, expected) {
 			t.Fatalf("expected %v, got %v", expected, answer)
 		}
@@ -160,23 +160,23 @@ func TestTerminalPrompterEnterTakesTheDefault(t *testing.T) {
 
 // T19 (R09, E04, E05, E06, E08, E09): numbers, values and labels all pick options.
 func TestTerminalPrompterAcceptsNumbersValuesAndLabels(t *testing.T) {
-	digitValues := prompterTestSimpleQuestion(models.QuestionKindSingleChoice)
-	digitValues.Options = []models.QuestionOption{{Value: "5"}, {Value: "1"}}
-	unicodeLabel := prompterTestSimpleQuestion(models.QuestionKindSingleChoice)
-	unicodeLabel.Options = []models.QuestionOption{{Value: "en", Label: "English"}, {Value: "jp", Label: "日本語"}}
-	multi := prompterTestSimpleQuestion(models.QuestionKindMultiChoice)
+	digitValues := prompterTestSimpleQuestion(sharedmodels.QuestionKindSingleChoice)
+	digitValues.Options = []sharedmodels.QuestionOption{{Value: "5"}, {Value: "1"}}
+	unicodeLabel := prompterTestSimpleQuestion(sharedmodels.QuestionKindSingleChoice)
+	unicodeLabel.Options = []sharedmodels.QuestionOption{{Value: "en", Label: "English"}, {Value: "jp", Label: "日本語"}}
+	multi := prompterTestSimpleQuestion(sharedmodels.QuestionKindMultiChoice)
 
 	testCases := []struct {
 		name           string
-		question       models.Question
+		question       sharedmodels.Question
 		input          string
 		expectedValues []string
 	}{
-		{"number", prompterTestSimpleQuestion(models.QuestionKindSingleChoice), "2\n", []string{"b"}},
-		{"number with a leading zero (E04)", prompterTestSimpleQuestion(models.QuestionKindSingleChoice), "02\n", []string{"b"}},
+		{"number", prompterTestSimpleQuestion(sharedmodels.QuestionKindSingleChoice), "2\n", []string{"b"}},
+		{"number with a leading zero (E04)", prompterTestSimpleQuestion(sharedmodels.QuestionKindSingleChoice), "02\n", []string{"b"}},
 		{"value wins over position (E05)", digitValues, "1\n", []string{"1"}},
 		{"position when no value matches (E05)", digitValues, "2\n", []string{"1"}},
-		{"upper-case value (E08)", prompterTestSimpleQuestion(models.QuestionKindSingleChoice), "C\n", []string{"c"}},
+		{"upper-case value (E08)", prompterTestSimpleQuestion(sharedmodels.QuestionKindSingleChoice), "C\n", []string{"c"}},
 		{"unicode label (E09)", unicodeLabel, "日本語\n", []string{"jp"}},
 		{"multi out of order with a repeat (E06)", multi, "3, 1, 3\n", []string{"a", "c"}},
 		{"multi mixing numbers and values", multi, "b,3\n", []string{"b", "c"}},
@@ -189,7 +189,7 @@ func TestTerminalPrompterAcceptsNumbersValuesAndLabels(t *testing.T) {
 			if err != nil {
 				t.Fatalf("expected no error, got %v", err)
 			}
-			expected := models.Answer{QuestionID: testCase.question.ID, Values: testCase.expectedValues, UsedDefault: false}
+			expected := sharedmodels.Answer{QuestionID: testCase.question.ID, Values: testCase.expectedValues, UsedDefault: false}
 			if !reflect.DeepEqual(answer, expected) {
 				t.Fatalf("expected %v, got %v", expected, answer)
 			}
@@ -217,7 +217,7 @@ func TestTerminalPrompterReasksAfterAnInvalidAnswer(t *testing.T) {
 	if actualOutput != expectedOutput {
 		t.Fatalf("expected output:\n%s\ngot:\n%s", expectedOutput, actualOutput)
 	}
-	expected := models.Answer{QuestionID: "account_tier", Values: []string{"basic"}, UsedDefault: false}
+	expected := sharedmodels.Answer{QuestionID: "account_tier", Values: []string{"basic"}, UsedDefault: false}
 	if !reflect.DeepEqual(answer, expected) {
 		t.Fatalf("expected %v, got %v", expected, answer)
 	}
@@ -225,13 +225,13 @@ func TestTerminalPrompterReasksAfterAnInvalidAnswer(t *testing.T) {
 
 // T20 (R10, E01, E03, E07): each invalid line writes its reason line, then the next line answers.
 func TestTerminalPrompterWritesTheReasonForEachInvalidLine(t *testing.T) {
-	noDefault := prompterTestSimpleQuestion(models.QuestionKindSingleChoice)
-	noDefault.Options = append(noDefault.Options, models.QuestionOption{Value: "d"})
-	multi := prompterTestSimpleQuestion(models.QuestionKindMultiChoice)
+	noDefault := prompterTestSimpleQuestion(sharedmodels.QuestionKindSingleChoice)
+	noDefault.Options = append(noDefault.Options, sharedmodels.QuestionOption{Value: "d"})
+	multi := prompterTestSimpleQuestion(sharedmodels.QuestionKindMultiChoice)
 
 	testCases := []struct {
 		name           string
-		question       models.Question
+		question       sharedmodels.Question
 		input          string
 		expectedReason string
 	}{
@@ -259,7 +259,7 @@ func TestTerminalPrompterWritesTheReasonForEachInvalidLine(t *testing.T) {
 
 // T21 (R10, E11): the fourth invalid line stops with ErrTooManyInvalidAnswers after three reason lines.
 func TestTerminalPrompterStopsAfterThreeReasks(t *testing.T) {
-	_, actualOutput, err := prompterTestAsk(prompterTestSimpleQuestion(models.QuestionKindSingleChoice), "x\nx\nx\nx\nA\n")
+	_, actualOutput, err := prompterTestAsk(prompterTestSimpleQuestion(sharedmodels.QuestionKindSingleChoice), "x\nx\nx\nx\nA\n")
 
 	var tooMany *sharederrors.ErrTooManyInvalidAnswers
 	if !errors.As(err, &tooMany) {
@@ -279,7 +279,7 @@ func TestTerminalPrompterStopsAfterThreeReasks(t *testing.T) {
 // T22 (R11, E12, E13): end of input gives exit 10 naming --answers; a last line without newline counts.
 func TestTerminalPrompterReturnsInputClosedAtEndOfInput(t *testing.T) {
 	t.Run("end of input", func(t *testing.T) {
-		question := prompterTestSimpleQuestion(models.QuestionKindSingleChoice)
+		question := prompterTestSimpleQuestion(sharedmodels.QuestionKindSingleChoice)
 
 		_, _, err := prompterTestAsk(question, "")
 
@@ -295,7 +295,7 @@ func TestTerminalPrompterReturnsInputClosedAtEndOfInput(t *testing.T) {
 		}
 	})
 	t.Run("last line without newline", func(t *testing.T) {
-		question := prompterTestSimpleQuestion(models.QuestionKindSingleChoice)
+		question := prompterTestSimpleQuestion(sharedmodels.QuestionKindSingleChoice)
 
 		answer, _, err := prompterTestAsk(question, "2")
 
@@ -311,7 +311,7 @@ func TestTerminalPrompterReturnsReadErrorWhenInputFails(t *testing.T) {
 	var output bytes.Buffer
 	prompter := NewTerminalPrompter(&prompterTestFailingReader{err: cause}, &output)
 
-	_, err := prompter.Ask(prompterTestSimpleQuestion(models.QuestionKindSingleChoice))
+	_, err := prompter.Ask(prompterTestSimpleQuestion(sharedmodels.QuestionKindSingleChoice))
 
 	var readError *sharederrors.ErrReadingPromptInput
 	if !errors.As(err, &readError) {
@@ -329,7 +329,7 @@ func TestTerminalPrompterReturnsReadErrorWhenInputFails(t *testing.T) {
 func TestTerminalPrompterRejectsATooLongLine(t *testing.T) {
 	tooLongLine := strings.Repeat("a", 70000) + "\n"
 
-	_, _, err := prompterTestAsk(prompterTestSimpleQuestion(models.QuestionKindSingleChoice), tooLongLine)
+	_, _, err := prompterTestAsk(prompterTestSimpleQuestion(sharedmodels.QuestionKindSingleChoice), tooLongLine)
 
 	var invalidAnswer *sharederrors.ErrInvalidAnswer
 	if !errors.As(err, &invalidAnswer) {
@@ -356,7 +356,7 @@ func TestTerminalPrompterAcceptsALineOfExactlyTheLimit(t *testing.T) {
 	}
 	for _, testCase := range testCases {
 		t.Run(testCase.name, func(t *testing.T) {
-			question := prompterTestSimpleQuestion(models.QuestionKindFreeText)
+			question := prompterTestSimpleQuestion(sharedmodels.QuestionKindFreeText)
 
 			answer, _, err := prompterTestAsk(question, testCase.input)
 
@@ -371,7 +371,7 @@ func TestTerminalPrompterAcceptsALineOfExactlyTheLimit(t *testing.T) {
 func TestTerminalPrompterRejectsALineOneByteOverTheLimit(t *testing.T) {
 	overText := strings.Repeat("a", adapters.MaxAnswerTextBytes+1)
 	for _, input := range []string{overText + "\n", overText + "\r\n", overText} {
-		question := prompterTestSimpleQuestion(models.QuestionKindFreeText)
+		question := prompterTestSimpleQuestion(sharedmodels.QuestionKindFreeText)
 
 		_, _, err := prompterTestAsk(question, input)
 
@@ -431,7 +431,7 @@ func TestTerminalPrompterReturnsWriteErrorWhenALaterWriteFails(t *testing.T) {
 			writer := &prompterTestWriterFailingAfterWrites{allowedWrites: testCase.allowedWrites, err: cause}
 			prompter := NewTerminalPrompter(input, writer)
 
-			_, err := prompter.Ask(prompterTestSimpleQuestion(models.QuestionKindSingleChoice))
+			_, err := prompter.Ask(prompterTestSimpleQuestion(sharedmodels.QuestionKindSingleChoice))
 
 			var writeError *sharederrors.ErrWritingPrompt
 			if !errors.As(err, &writeError) || !errors.Is(err, cause) {
@@ -472,7 +472,7 @@ func TestTerminalPrompterReturnsWriteErrorWhenOutputFails(t *testing.T) {
 	input := &prompterTestCountingReader{}
 	prompter := NewTerminalPrompter(input, &prompterTestFailingWriter{err: cause})
 
-	_, err := prompter.Ask(prompterTestSimpleQuestion(models.QuestionKindSingleChoice))
+	_, err := prompter.Ask(prompterTestSimpleQuestion(sharedmodels.QuestionKindSingleChoice))
 
 	var writeError *sharederrors.ErrWritingPrompt
 	if !errors.As(err, &writeError) {
@@ -491,7 +491,7 @@ func TestTerminalPrompterRejectsAnInvalidQuestionWithoutWriting(t *testing.T) {
 	input := &prompterTestCountingReader{}
 	var output bytes.Buffer
 	prompter := NewTerminalPrompter(input, &output)
-	question := prompterTestSimpleQuestion(models.QuestionKindSingleChoice)
+	question := prompterTestSimpleQuestion(sharedmodels.QuestionKindSingleChoice)
 	question.Options = nil
 
 	_, err := prompter.Ask(question)
@@ -534,7 +534,7 @@ func TestIsInteractiveInputDetectsCharacterDevices(t *testing.T) {
 
 // T28 (R15, E10): shown text is cleaned of control characters; the returned value is kept as typed.
 func TestTerminalPrompterCleansControlCharactersFromShownText(t *testing.T) {
-	question := prompterTestSimpleQuestion(models.QuestionKindFreeText)
+	question := prompterTestSimpleQuestion(sharedmodels.QuestionKindFreeText)
 	question.Text = "Hi\x1b[2J\u202eevil"
 	question.Why = "why\x07here"
 	question.Recommended = "rec\u2066x"
@@ -562,7 +562,7 @@ func TestTerminalPrompterCleansControlCharactersFromShownText(t *testing.T) {
 func TestTerminalPrompterReadsSuccessiveQuestionsFromOneInput(t *testing.T) {
 	var output bytes.Buffer
 	prompter := NewTerminalPrompter(strings.NewReader("1\n2\n"), &output)
-	question := prompterTestSimpleQuestion(models.QuestionKindSingleChoice)
+	question := prompterTestSimpleQuestion(sharedmodels.QuestionKindSingleChoice)
 
 	firstAnswer, firstError := prompter.Ask(question)
 	secondAnswer, secondError := prompter.Ask(question)
@@ -577,7 +577,7 @@ func TestTerminalPrompterReadsSuccessiveQuestionsFromOneInput(t *testing.T) {
 
 // T30 (R23): both prompters answer with the question id (the compile-time checks are at the top of this file).
 func TestBothPromptersSatisfyThePrompterPort(t *testing.T) {
-	question := prompterTestSimpleQuestion(models.QuestionKindSingleChoice)
+	question := prompterTestSimpleQuestion(sharedmodels.QuestionKindSingleChoice)
 	answerFilePath := filepath.Join(t.TempDir(), "answers.json")
 	if err := os.WriteFile(answerFilePath, []byte(`{"schema_version": 1, "answers": {"q1": "a"}}`), 0o600); err != nil {
 		t.Fatalf("could not write the answer file: %v", err)
@@ -604,7 +604,7 @@ func TestBothPromptersSatisfyThePrompterPort(t *testing.T) {
 // T33 (E30): a Windows line ending is stripped; a lone carriage return inside a line stays in the value.
 func TestTerminalPrompterHandlesWindowsLineEndings(t *testing.T) {
 	t.Run("CRLF is stripped", func(t *testing.T) {
-		question := prompterTestSimpleQuestion(models.QuestionKindSingleChoice)
+		question := prompterTestSimpleQuestion(sharedmodels.QuestionKindSingleChoice)
 
 		answer, _, err := prompterTestAsk(question, "2\r\n")
 
@@ -613,7 +613,7 @@ func TestTerminalPrompterHandlesWindowsLineEndings(t *testing.T) {
 		}
 	})
 	t.Run("inner carriage return stays in the value", func(t *testing.T) {
-		question := prompterTestSimpleQuestion(models.QuestionKindFreeText)
+		question := prompterTestSimpleQuestion(sharedmodels.QuestionKindFreeText)
 
 		answer, actualOutput, err := prompterTestAsk(question, "a\rb\r\n")
 
@@ -628,7 +628,7 @@ func TestTerminalPrompterHandlesWindowsLineEndings(t *testing.T) {
 
 // T34 (R14, R15, E31): the echoed line is the cleaned line, never the raw one.
 func TestTerminalPrompterEchoesTheCleanedLine(t *testing.T) {
-	question := prompterTestSimpleQuestion(models.QuestionKindFreeText)
+	question := prompterTestSimpleQuestion(sharedmodels.QuestionKindFreeText)
 
 	_, actualOutput, err := prompterTestAsk(question, "red\x1b[31mtext\n")
 
@@ -645,7 +645,7 @@ func TestTerminalPrompterEchoesTheCleanedLine(t *testing.T) {
 
 // T35 (R15, E32): text the user typed is cleaned inside the reason line too.
 func TestTerminalPrompterCleansTheUserTextInTheReasonLine(t *testing.T) {
-	question := prompterTestSimpleQuestion(models.QuestionKindSingleChoice)
+	question := prompterTestSimpleQuestion(sharedmodels.QuestionKindSingleChoice)
 
 	_, actualOutput, err := prompterTestAsk(question, "x\x1b[2J\n1\n")
 

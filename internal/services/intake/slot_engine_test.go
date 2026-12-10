@@ -5,16 +5,17 @@ import (
 	"strings"
 	"testing"
 
-	"harness_cli/internal/models"
+	"harness_cli/internal/models/intakemodels"
+	"harness_cli/internal/models/sharedmodels"
 )
 
 // slotEngineNewIntent returns an empty intent.
-func slotEngineNewIntent() *models.IntentContract {
-	return &models.IntentContract{}
+func slotEngineNewIntent() *intakemodels.IntentContract {
+	return &intakemodels.IntentContract{}
 }
 
 // slotEngineFindState picks one state by slot id.
-func slotEngineFindState(t *testing.T, states []models.SlotState, slotID string) models.SlotState {
+func slotEngineFindState(t *testing.T, states []intakemodels.SlotState, slotID string) intakemodels.SlotState {
 	t.Helper()
 	for _, state := range states {
 		if state.Slot.ID == slotID {
@@ -22,11 +23,11 @@ func slotEngineFindState(t *testing.T, states []models.SlotState, slotID string)
 		}
 	}
 	t.Fatalf("no state for slot %q", slotID)
-	return models.SlotState{}
+	return intakemodels.SlotState{}
 }
 
 // slotEngineStateIDs lists the slot ids of the states in order.
-func slotEngineStateIDs(states []models.SlotState) []string {
+func slotEngineStateIDs(states []intakemodels.SlotState) []string {
 	ids := []string{}
 	for _, state := range states {
 		ids = append(ids, state.Slot.ID)
@@ -35,32 +36,32 @@ func slotEngineStateIDs(states []models.SlotState) []string {
 }
 
 // slotEngineRecipeWith returns a recipe that holds the given slots.
-func slotEngineRecipeWith(slots ...models.RecipeSlot) *models.Recipe {
-	return &models.Recipe{ID: "social/demo", Slots: slots}
+func slotEngineRecipeWith(slots ...intakemodels.RecipeSlot) *intakemodels.Recipe {
+	return &intakemodels.Recipe{ID: "social/demo", Slots: slots}
 }
 
 // slotEngineFieldRecipe adds one optional free-text slot for each intent field the base catalog does not use.
-func slotEngineFieldRecipe() *models.Recipe {
+func slotEngineFieldRecipe() *intakemodels.Recipe {
 	return slotEngineRecipeWith(
-		models.RecipeSlot{ID: "trigger_kind", Question: "Kind?", IntentField: "trigger.type"},
-		models.RecipeSlot{ID: "cron_text", Question: "Cron?", IntentField: "trigger.cron"},
-		models.RecipeSlot{ID: "canary", Question: "Canary?", IntentField: "canary_runs"},
+		intakemodels.RecipeSlot{ID: "trigger_kind", Question: "Kind?", IntentField: "trigger.type"},
+		intakemodels.RecipeSlot{ID: "cron_text", Question: "Cron?", IntentField: "trigger.cron"},
+		intakemodels.RecipeSlot{ID: "canary", Question: "Canary?", IntentField: "canary_runs"},
 	)
 }
 
 // slotEngineApply applies an answer to the slot with the given id, found through OpenSlots.
-func slotEngineApply(t *testing.T, engine SlotEngine, intent *models.IntentContract, recipe *models.Recipe, slotID string, answer models.Answer) error {
+func slotEngineApply(t *testing.T, engine SlotEngine, intent *intakemodels.IntentContract, recipe *intakemodels.Recipe, slotID string, answer sharedmodels.Answer) error {
 	t.Helper()
 	states := engine.OpenSlots(intent, recipe)
 	return engine.ApplyAnswer(intent, slotEngineFindState(t, states, slotID).Slot, answer)
 }
 
 // slotEngineFilledIntent is an intent with some fields and one assumption, used to prove "unchanged".
-func slotEngineFilledIntent() *models.IntentContract {
-	return &models.IntentContract{
+func slotEngineFilledIntent() *intakemodels.IntentContract {
+	return &intakemodels.IntentContract{
 		Goal:        "Send digest",
 		Constraints: []string{"no DMs"},
-		Assumptions: []models.Assumption{{Slot: "accounts", Value: "my gmail", Assumed: false}},
+		Assumptions: []intakemodels.Assumption{{Slot: "accounts", Value: "my gmail", Assumed: false}},
 	}
 }
 
@@ -80,8 +81,8 @@ func TestOpenSlotsWithoutRecipeReturnsBaseSlotsInOrder(t *testing.T) {
 func TestOpenSlotsAppendsNewRecipeSlotsAfterBaseSlots(t *testing.T) {
 	engine := slotEngineNewEngine(t)
 	recipe := slotEngineRecipeWith(
-		models.RecipeSlot{ID: "account_tier", Question: "Tier?", Leverage: 50},
-		models.RecipeSlot{ID: "approvals", Question: "Approvals?", Leverage: 40},
+		intakemodels.RecipeSlot{ID: "account_tier", Question: "Tier?", Leverage: 50},
+		intakemodels.RecipeSlot{ID: "approvals", Question: "Approvals?", Leverage: 40},
 	)
 
 	states := engine.OpenSlots(slotEngineNewIntent(), recipe)
@@ -98,7 +99,7 @@ func TestOpenSlotsAppendsNewRecipeSlotsAfterBaseSlots(t *testing.T) {
 // T07 (R04, E04)
 func TestOpenSlotsRecipeOverrideNeverMakesARequiredSlotOptional(t *testing.T) {
 	engine := slotEngineNewEngine(t)
-	recipe := slotEngineRecipeWith(models.RecipeSlot{
+	recipe := slotEngineRecipeWith(intakemodels.RecipeSlot{
 		ID: "autonomy", Question: "How free should it be?", Options: []string{"L0", "L1"}, Default: "L0", Leverage: 77, Required: false, IntentField: "",
 	})
 
@@ -123,10 +124,10 @@ func TestOpenSlotsRecipeOverrideNeverMakesARequiredSlotOptional(t *testing.T) {
 func TestOpenSlotsSkipsBlankAndRepeatedRecipeSlotIDs(t *testing.T) {
 	engine := slotEngineNewEngine(t)
 	recipe := slotEngineRecipeWith(
-		models.RecipeSlot{ID: "account_tier", Question: "First?"},
-		models.RecipeSlot{ID: "", Question: "Blank?"},
-		models.RecipeSlot{ID: "  ", Question: "Spaces?"},
-		models.RecipeSlot{ID: "account_tier", Question: "Second?"},
+		intakemodels.RecipeSlot{ID: "account_tier", Question: "First?"},
+		intakemodels.RecipeSlot{ID: "", Question: "Blank?"},
+		intakemodels.RecipeSlot{ID: "  ", Question: "Spaces?"},
+		intakemodels.RecipeSlot{ID: "account_tier", Question: "Second?"},
 	)
 
 	states := engine.OpenSlots(slotEngineNewIntent(), recipe)
@@ -143,26 +144,26 @@ func TestOpenSlotsSkipsBlankAndRepeatedRecipeSlotIDs(t *testing.T) {
 func TestOpenSlotsReadsFilledValuesFromTheIntent(t *testing.T) {
 	cases := []struct {
 		name       string
-		intent     *models.IntentContract
+		intent     *intakemodels.IntentContract
 		slotID     string
 		wantFilled bool
 		checkValue bool
 		wantValue  string
 	}{
-		{"goal", &models.IntentContract{Goal: "Send digest"}, "goal", true, true, "Send digest"},
-		{"goal blank", &models.IntentContract{Goal: "   "}, "goal", false, false, ""},
-		{"timezone", &models.IntentContract{OwnerTimezone: "Europe/Berlin"}, "owner_timezone", true, true, "Europe/Berlin"},
-		{"trigger every", &models.IntentContract{Trigger: models.IntentTrigger{Type: "schedule", Every: "weekday 08:00"}}, "schedule", true, true, "weekday 08:00"},
-		{"trigger cron only", &models.IntentContract{Trigger: models.IntentTrigger{Cron: "0 8 * * 1"}}, "schedule", true, false, ""},
-		{"manual trigger (E07)", &models.IntentContract{Trigger: models.IntentTrigger{Type: "manual"}}, "schedule", true, false, ""},
-		{"trigger type", &models.IntentContract{Trigger: models.IntentTrigger{Type: "webhook"}}, "trigger_kind", true, true, "webhook"},
-		{"trigger cron", &models.IntentContract{Trigger: models.IntentTrigger{Cron: "0 8 * * 1"}}, "cron_text", true, true, "0 8 * * 1"},
-		{"autonomy", &models.IntentContract{Autonomy: models.AutonomyApproveFirstRuns}, "autonomy", true, true, "L2"},
-		{"canary runs", &models.IntentContract{CanaryRuns: 3}, "canary", true, true, "3"},
-		{"constraints", &models.IntentContract{Constraints: []string{"no DMs", "max 3 a day"}}, "constraints", true, true, "no DMs; max 3 a day"},
-		{"empty field with assumption", &models.IntentContract{Assumptions: []models.Assumption{{Slot: "accounts", Value: "my gmail"}}}, "accounts", true, true, "my gmail"},
-		{"empty field with blank assumption", &models.IntentContract{Assumptions: []models.Assumption{{Slot: "accounts", Value: " "}}}, "accounts", false, false, ""},
-		{"intent field wins over assumption (E08)", &models.IntentContract{Assumptions: []models.Assumption{{Slot: "goal", Value: "x"}}}, "goal", false, false, ""},
+		{"goal", &intakemodels.IntentContract{Goal: "Send digest"}, "goal", true, true, "Send digest"},
+		{"goal blank", &intakemodels.IntentContract{Goal: "   "}, "goal", false, false, ""},
+		{"timezone", &intakemodels.IntentContract{OwnerTimezone: "Europe/Berlin"}, "owner_timezone", true, true, "Europe/Berlin"},
+		{"trigger every", &intakemodels.IntentContract{Trigger: intakemodels.IntentTrigger{Type: "schedule", Every: "weekday 08:00"}}, "schedule", true, true, "weekday 08:00"},
+		{"trigger cron only", &intakemodels.IntentContract{Trigger: intakemodels.IntentTrigger{Cron: "0 8 * * 1"}}, "schedule", true, false, ""},
+		{"manual trigger (E07)", &intakemodels.IntentContract{Trigger: intakemodels.IntentTrigger{Type: "manual"}}, "schedule", true, false, ""},
+		{"trigger type", &intakemodels.IntentContract{Trigger: intakemodels.IntentTrigger{Type: "webhook"}}, "trigger_kind", true, true, "webhook"},
+		{"trigger cron", &intakemodels.IntentContract{Trigger: intakemodels.IntentTrigger{Cron: "0 8 * * 1"}}, "cron_text", true, true, "0 8 * * 1"},
+		{"autonomy", &intakemodels.IntentContract{Autonomy: intakemodels.AutonomyApproveFirstRuns}, "autonomy", true, true, "L2"},
+		{"canary runs", &intakemodels.IntentContract{CanaryRuns: 3}, "canary", true, true, "3"},
+		{"constraints", &intakemodels.IntentContract{Constraints: []string{"no DMs", "max 3 a day"}}, "constraints", true, true, "no DMs; max 3 a day"},
+		{"empty field with assumption", &intakemodels.IntentContract{Assumptions: []intakemodels.Assumption{{Slot: "accounts", Value: "my gmail"}}}, "accounts", true, true, "my gmail"},
+		{"empty field with blank assumption", &intakemodels.IntentContract{Assumptions: []intakemodels.Assumption{{Slot: "accounts", Value: " "}}}, "accounts", false, false, ""},
+		{"intent field wins over assumption (E08)", &intakemodels.IntentContract{Assumptions: []intakemodels.Assumption{{Slot: "goal", Value: "x"}}}, "goal", false, false, ""},
 		{"nothing set", slotEngineNewIntent(), "autonomy", false, false, ""},
 	}
 	engine := slotEngineNewEngine(t)
@@ -176,9 +177,9 @@ func TestOpenSlotsReadsFilledValuesFromTheIntent(t *testing.T) {
 			if testCase.checkValue && state.Value != testCase.wantValue {
 				t.Errorf("value = %q, want %q", state.Value, testCase.wantValue)
 			}
-			wantConfidence := models.SlotConfidenceLow
+			wantConfidence := intakemodels.SlotConfidenceLow
 			if testCase.wantFilled {
-				wantConfidence = models.SlotConfidenceHigh
+				wantConfidence = intakemodels.SlotConfidenceHigh
 			}
 			if state.Confidence != wantConfidence {
 				t.Errorf("confidence = %q, want %q", state.Confidence, wantConfidence)
@@ -190,9 +191,9 @@ func TestOpenSlotsReadsFilledValuesFromTheIntent(t *testing.T) {
 // T10 (R05)
 func TestOpenSlotsMarksAssumedOnlyForAssumedEntries(t *testing.T) {
 	engine := slotEngineNewEngine(t)
-	intent := &models.IntentContract{
+	intent := &intakemodels.IntentContract{
 		Goal: "Send digest",
-		Assumptions: []models.Assumption{
+		Assumptions: []intakemodels.Assumption{
 			{Slot: "accounts", Value: "my gmail", Assumed: true},
 			{Slot: "outputs", Value: "a sheet", Assumed: false},
 			{Slot: "goal", Value: "Send digest", Assumed: true},
@@ -227,14 +228,14 @@ func TestOpenSlotsWithNilIntentLeavesEverySlotOpen(t *testing.T) {
 		t.Fatalf("want 11 states, got %d", len(states))
 	}
 	for _, state := range states {
-		if state.Filled || state.Assumed || state.Confidence != models.SlotConfidenceLow {
+		if state.Filled || state.Assumed || state.Confidence != intakemodels.SlotConfidenceLow {
 			t.Errorf("slot %s must be open: %+v", state.Slot.ID, state)
 		}
 	}
 }
 
 // slotEngineStatesAfter returns fresh base states with one state changed.
-func slotEngineStatesAfter(t *testing.T, engine SlotEngine, slotID string, change func(*models.SlotState)) []models.SlotState {
+func slotEngineStatesAfter(t *testing.T, engine SlotEngine, slotID string, change func(*intakemodels.SlotState)) []intakemodels.SlotState {
 	t.Helper()
 	states := engine.OpenSlots(slotEngineNewIntent(), nil)
 	for position := range states {
@@ -251,16 +252,20 @@ func TestAmbiguityScoreCountsRequiredSlotsThatAreOpenOrLowConfidence(t *testing.
 	cases := []struct {
 		name   string
 		slotID string
-		change func(*models.SlotState)
+		change func(*intakemodels.SlotState)
 		want   int
 	}{
-		{"all open", "goal", func(*models.SlotState) {}, 8},
-		{"required filled high", "goal", func(state *models.SlotState) { state.Filled = true; state.Confidence = "high" }, 7},
-		{"optional filled low is not counted", "constraints", func(state *models.SlotState) { state.Filled = true; state.Confidence = "low" }, 8},
-		{"optional open is not counted", "inputs", func(state *models.SlotState) { state.Filled = false }, 8},
-		{"required filled low counts", "goal", func(state *models.SlotState) { state.Filled = true; state.Confidence = "low" }, 8},
-		{"required filled blank confidence counts", "goal", func(state *models.SlotState) { state.Filled = true; state.Confidence = "" }, 8},
-		{"assumed counts as filled", "goal", func(state *models.SlotState) { state.Filled = true; state.Assumed = true; state.Confidence = "high" }, 7},
+		{"all open", "goal", func(*intakemodels.SlotState) {}, 8},
+		{"required filled high", "goal", func(state *intakemodels.SlotState) { state.Filled = true; state.Confidence = "high" }, 7},
+		{"optional filled low is not counted", "constraints", func(state *intakemodels.SlotState) { state.Filled = true; state.Confidence = "low" }, 8},
+		{"optional open is not counted", "inputs", func(state *intakemodels.SlotState) { state.Filled = false }, 8},
+		{"required filled low counts", "goal", func(state *intakemodels.SlotState) { state.Filled = true; state.Confidence = "low" }, 8},
+		{"required filled blank confidence counts", "goal", func(state *intakemodels.SlotState) { state.Filled = true; state.Confidence = "" }, 8},
+		{"assumed counts as filled", "goal", func(state *intakemodels.SlotState) {
+			state.Filled = true
+			state.Assumed = true
+			state.Confidence = "high"
+		}, 7},
 	}
 	for _, testCase := range cases {
 		t.Run(testCase.name, func(t *testing.T) {
@@ -279,31 +284,31 @@ func TestApplyAnswerWritesTheIntentFieldAndRecordsTheAnswer(t *testing.T) {
 		name   string
 		slotID string
 		values []string
-		check  func(*models.IntentContract) bool
+		check  func(*intakemodels.IntentContract) bool
 		want   string
 	}{
-		{"goal", "goal", []string{"Send digest"}, func(i *models.IntentContract) bool { return i.Goal == "Send digest" }, "Send digest"},
-		{"timezone", "owner_timezone", []string{"Europe/Berlin"}, func(i *models.IntentContract) bool { return i.OwnerTimezone == "Europe/Berlin" }, "Europe/Berlin"},
-		{"trigger every", "schedule", []string{"weekday 08:00"}, func(i *models.IntentContract) bool {
+		{"goal", "goal", []string{"Send digest"}, func(i *intakemodels.IntentContract) bool { return i.Goal == "Send digest" }, "Send digest"},
+		{"timezone", "owner_timezone", []string{"Europe/Berlin"}, func(i *intakemodels.IntentContract) bool { return i.OwnerTimezone == "Europe/Berlin" }, "Europe/Berlin"},
+		{"trigger every", "schedule", []string{"weekday 08:00"}, func(i *intakemodels.IntentContract) bool {
 			return i.Trigger.Every == "weekday 08:00" && i.Trigger.Type == "schedule"
 		}, "weekday 08:00"},
-		{"trigger type", "trigger_kind", []string{"webhook"}, func(i *models.IntentContract) bool { return i.Trigger.Type == "webhook" }, "webhook"},
-		{"trigger cron", "cron_text", []string{"0 8 * * 1"}, func(i *models.IntentContract) bool {
+		{"trigger type", "trigger_kind", []string{"webhook"}, func(i *intakemodels.IntentContract) bool { return i.Trigger.Type == "webhook" }, "webhook"},
+		{"trigger cron", "cron_text", []string{"0 8 * * 1"}, func(i *intakemodels.IntentContract) bool {
 			return i.Trigger.Cron == "0 8 * * 1" && i.Trigger.Type == "schedule"
 		}, "0 8 * * 1"},
-		{"autonomy", "autonomy", []string{"L2"}, func(i *models.IntentContract) bool { return i.Autonomy == models.AutonomyApproveFirstRuns }, "L2"},
-		{"canary runs", "canary", []string{"3"}, func(i *models.IntentContract) bool { return i.CanaryRuns == 3 }, "3"},
-		{"constraints", "constraints", []string{"no DMs", "max 3 a day"}, func(i *models.IntentContract) bool {
+		{"autonomy", "autonomy", []string{"L2"}, func(i *intakemodels.IntentContract) bool { return i.Autonomy == intakemodels.AutonomyApproveFirstRuns }, "L2"},
+		{"canary runs", "canary", []string{"3"}, func(i *intakemodels.IntentContract) bool { return i.CanaryRuns == 3 }, "3"},
+		{"constraints", "constraints", []string{"no DMs", "max 3 a day"}, func(i *intakemodels.IntentContract) bool {
 			return reflect.DeepEqual(i.Constraints, []string{"no DMs", "max 3 a day"})
 		}, "no DMs, max 3 a day"},
-		{"assumption only", "accounts", []string{"my gmail"}, func(i *models.IntentContract) bool { return true }, "my gmail"},
+		{"assumption only", "accounts", []string{"my gmail"}, func(i *intakemodels.IntentContract) bool { return true }, "my gmail"},
 	}
 	engine := slotEngineNewEngine(t)
 	for _, testCase := range cases {
 		t.Run(testCase.name, func(t *testing.T) {
 			intent := slotEngineNewIntent()
 
-			err := slotEngineApply(t, engine, intent, slotEngineFieldRecipe(), testCase.slotID, models.Answer{QuestionID: testCase.slotID, Values: testCase.values})
+			err := slotEngineApply(t, engine, intent, slotEngineFieldRecipe(), testCase.slotID, sharedmodels.Answer{QuestionID: testCase.slotID, Values: testCase.values})
 
 			if err != nil {
 				t.Fatalf("unexpected error: %v", err)
@@ -311,7 +316,7 @@ func TestApplyAnswerWritesTheIntentFieldAndRecordsTheAnswer(t *testing.T) {
 			if !testCase.check(intent) {
 				t.Errorf("intent field not written: %+v", intent)
 			}
-			wantAssumptions := []models.Assumption{{Slot: testCase.slotID, Value: testCase.want, Assumed: false}}
+			wantAssumptions := []intakemodels.Assumption{{Slot: testCase.slotID, Value: testCase.want, Assumed: false}}
 			if !reflect.DeepEqual(intent.Assumptions, wantAssumptions) {
 				t.Errorf("assumptions = %+v, want %+v", intent.Assumptions, wantAssumptions)
 			}
@@ -324,11 +329,11 @@ func TestApplyAnswerTwiceKeepsOneAssumptionPerSlot(t *testing.T) {
 	engine := slotEngineNewEngine(t)
 	intent := slotEngineNewIntent()
 
-	firstErr := slotEngineApply(t, engine, intent, nil, "goal", models.Answer{Values: []string{"first"}})
+	firstErr := slotEngineApply(t, engine, intent, nil, "goal", sharedmodels.Answer{Values: []string{"first"}})
 	if firstErr != nil || intent.Goal != "first" {
 		t.Fatalf("first answer: goal = %q, err = %v", intent.Goal, firstErr)
 	}
-	err := slotEngineApply(t, engine, intent, nil, "goal", models.Answer{Values: []string{"second"}})
+	err := slotEngineApply(t, engine, intent, nil, "goal", sharedmodels.Answer{Values: []string{"second"}})
 
 	if err != nil {
 		t.Fatalf("unexpected error: %v", err)
@@ -337,10 +342,10 @@ func TestApplyAnswerTwiceKeepsOneAssumptionPerSlot(t *testing.T) {
 		t.Errorf("second answer must replace the first: %+v", intent)
 	}
 
-	if err := slotEngineApply(t, engine, intent, nil, "constraints", models.Answer{Values: []string{"no DMs"}}); err != nil {
+	if err := slotEngineApply(t, engine, intent, nil, "constraints", sharedmodels.Answer{Values: []string{"no DMs"}}); err != nil {
 		t.Fatalf("first constraints answer: %v", err)
 	}
-	if err := slotEngineApply(t, engine, intent, nil, "constraints", models.Answer{Values: []string{"no DMs", "max 3 a day"}}); err != nil {
+	if err := slotEngineApply(t, engine, intent, nil, "constraints", sharedmodels.Answer{Values: []string{"no DMs", "max 3 a day"}}); err != nil {
 		t.Fatalf("second constraints answer: %v", err)
 	}
 
@@ -357,15 +362,15 @@ func TestApplyAnswerWithUseDefaultRecordsAssumedTrue(t *testing.T) {
 	engine := slotEngineNewEngine(t)
 	intent := slotEngineNewIntent()
 
-	err := slotEngineApply(t, engine, intent, nil, "autonomy", models.Answer{QuestionID: "autonomy", Values: []string{"L3"}, UsedDefault: true})
+	err := slotEngineApply(t, engine, intent, nil, "autonomy", sharedmodels.Answer{QuestionID: "autonomy", Values: []string{"L3"}, UsedDefault: true})
 
 	if err != nil {
 		t.Fatalf("unexpected error: %v", err)
 	}
-	if intent.Autonomy != models.AutonomyApproveEach {
+	if intent.Autonomy != intakemodels.AutonomyApproveEach {
 		t.Errorf("autonomy = %q, want L1", intent.Autonomy)
 	}
-	want := []models.Assumption{{Slot: "autonomy", Value: "L1", Assumed: true}}
+	want := []intakemodels.Assumption{{Slot: "autonomy", Value: "L1", Assumed: true}}
 	if !reflect.DeepEqual(intent.Assumptions, want) {
 		t.Errorf("assumptions = %+v", intent.Assumptions)
 	}
@@ -374,21 +379,21 @@ func TestApplyAnswerWithUseDefaultRecordsAssumedTrue(t *testing.T) {
 // T21 (R11, E09, E16, E28)
 func TestApplyAnswerRejectsBadAnswersAndLeavesTheIntentUnchanged(t *testing.T) {
 	engine := slotEngineNewEngine(t)
-	tierRecipe := slotEngineRecipeWith(models.RecipeSlot{ID: "tier", Question: "Tier?", Options: []string{"a", "b"}})
+	tierRecipe := slotEngineRecipeWith(intakemodels.RecipeSlot{ID: "tier", Question: "Tier?", Options: []string{"a", "b"}})
 	cases := []struct {
 		name       string
-		recipe     *models.Recipe
+		recipe     *intakemodels.Recipe
 		slotID     string
-		answer     models.Answer
+		answer     sharedmodels.Answer
 		wantField  string
 		wantReason string
 	}{
-		{"question id mismatch", nil, "accounts", models.Answer{QuestionID: "budget", Values: []string{"x"}}, "answer.question_id", `"budget" does not belong to slot "accounts"`},
-		{"default asked but none", nil, "accounts", models.Answer{UsedDefault: true}, "answer.accounts", "has no default; please answer it"},
-		{"blank value", nil, "accounts", models.Answer{Values: []string{"  "}}, "answer.accounts", "an answer is required"},
-		{"no values", nil, "accounts", models.Answer{}, "answer.accounts", "an answer is required"},
-		{"value not an option", tierRecipe, "tier", models.Answer{Values: []string{"c"}}, "answer.tier", "must be one of: a, b"},
-		{"two values for goal", nil, "goal", models.Answer{Values: []string{"one", "two"}}, "answer.goal", "expects one value, got 2"},
+		{"question id mismatch", nil, "accounts", sharedmodels.Answer{QuestionID: "budget", Values: []string{"x"}}, "answer.question_id", `"budget" does not belong to slot "accounts"`},
+		{"default asked but none", nil, "accounts", sharedmodels.Answer{UsedDefault: true}, "answer.accounts", "has no default; please answer it"},
+		{"blank value", nil, "accounts", sharedmodels.Answer{Values: []string{"  "}}, "answer.accounts", "an answer is required"},
+		{"no values", nil, "accounts", sharedmodels.Answer{}, "answer.accounts", "an answer is required"},
+		{"value not an option", tierRecipe, "tier", sharedmodels.Answer{Values: []string{"c"}}, "answer.tier", "must be one of: a, b"},
+		{"two values for goal", nil, "goal", sharedmodels.Answer{Values: []string{"one", "two"}}, "answer.goal", "expects one value, got 2"},
 	}
 	for _, testCase := range cases {
 		t.Run(testCase.name, func(t *testing.T) {
@@ -404,11 +409,11 @@ func TestApplyAnswerRejectsBadAnswersAndLeavesTheIntentUnchanged(t *testing.T) {
 	}
 	t.Run("nil intent", func(t *testing.T) {
 		slot := slotEngineFindState(t, engine.OpenSlots(nil, nil), "goal").Slot
-		slotEngineAssertInvalidInput(t, engine.ApplyAnswer(nil, slot, models.Answer{Values: []string{"x"}}), "intent", "is required")
+		slotEngineAssertInvalidInput(t, engine.ApplyAnswer(nil, slot, sharedmodels.Answer{Values: []string{"x"}}), "intent", "is required")
 	})
 	t.Run("blank slot id", func(t *testing.T) {
 		intent := slotEngineFilledIntent()
-		err := engine.ApplyAnswer(intent, models.RecipeSlot{}, models.Answer{Values: []string{"x"}})
+		err := engine.ApplyAnswer(intent, intakemodels.RecipeSlot{}, sharedmodels.Answer{Values: []string{"x"}})
 		slotEngineAssertInvalidInput(t, err, "slot", "is required")
 		if !reflect.DeepEqual(intent, slotEngineFilledIntent()) {
 			t.Errorf("intent changed")
@@ -418,11 +423,11 @@ func TestApplyAnswerRejectsBadAnswersAndLeavesTheIntentUnchanged(t *testing.T) {
 
 // T22 (R12, E10, E11, E12)
 func TestApplyAnswerRejectsValuesTheIntentFieldCannotHold(t *testing.T) {
-	autonomyOverride := models.RecipeSlot{ID: "autonomy", Question: "Free?", Options: []string{"always", "first 10", "never"}}
-	moodSlot := models.RecipeSlot{ID: "mood", Question: "Mood?", IntentField: "colour"}
+	autonomyOverride := intakemodels.RecipeSlot{ID: "autonomy", Question: "Free?", Options: []string{"always", "first 10", "never"}}
+	moodSlot := intakemodels.RecipeSlot{ID: "mood", Question: "Mood?", IntentField: "colour"}
 	cases := []struct {
 		name       string
-		recipe     *models.Recipe
+		recipe     *intakemodels.Recipe
 		slotID     string
 		value      string
 		wantReason string
@@ -444,7 +449,7 @@ func TestApplyAnswerRejectsValuesTheIntentFieldCannotHold(t *testing.T) {
 				wantField = "slots.mood.intent_field"
 			}
 
-			err := slotEngineApply(t, engine, intent, testCase.recipe, testCase.slotID, models.Answer{Values: []string{testCase.value}})
+			err := slotEngineApply(t, engine, intent, testCase.recipe, testCase.slotID, sharedmodels.Answer{Values: []string{testCase.value}})
 
 			slotEngineAssertInvalidInput(t, err, wantField, testCase.wantReason)
 			if !reflect.DeepEqual(intent, slotEngineFilledIntent()) {
@@ -476,7 +481,7 @@ func TestAssumeDefaultsFillsOnlySlotsThatHaveDefaults(t *testing.T) {
 			t.Errorf("%s must be assumed: true", assumption.Slot)
 		}
 	}
-	if intent.Autonomy != models.AutonomyApproveEach || intent.OwnerTimezone != "UTC" {
+	if intent.Autonomy != intakemodels.AutonomyApproveEach || intent.OwnerTimezone != "UTC" {
 		t.Errorf("fields not written: %+v", intent)
 	}
 	if score := engine.AmbiguityScore(engine.OpenSlots(intent, nil)); score != 5 {
@@ -488,19 +493,19 @@ func TestAssumeDefaultsFillsOnlySlotsThatHaveDefaults(t *testing.T) {
 func TestAssumeDefaultsStopsAtTheFirstFailingDefault(t *testing.T) {
 	engine := slotEngineNewEngine(t)
 	intent := slotEngineNewIntent()
-	recipe := slotEngineRecipeWith(models.RecipeSlot{ID: "canary", Question: "Canary?", Default: "many", IntentField: "canary_runs"})
+	recipe := slotEngineRecipeWith(intakemodels.RecipeSlot{ID: "canary", Question: "Canary?", Default: "many", IntentField: "canary_runs"})
 
 	_, err := engine.AssumeDefaults(intent, engine.OpenSlots(intent, recipe))
 
 	slotEngineAssertInvalidInput(t, err, "answer.canary", "must be a whole number of at least 1")
-	if intent.Autonomy != models.AutonomyApproveEach {
+	if intent.Autonomy != intakemodels.AutonomyApproveEach {
 		t.Errorf("defaults before the failing one must stay applied: %+v", intent)
 	}
 }
 
 // slotEngineCriterion builds one success criterion.
-func slotEngineCriterion(id string, text string, check string, rubric string) models.SuccessCriterion {
-	return models.SuccessCriterion{ID: id, Text: text, Check: check, Rubric: rubric}
+func slotEngineCriterion(id string, text string, check string, rubric string) intakemodels.SuccessCriterion {
+	return intakemodels.SuccessCriterion{ID: id, Text: text, Check: check, Rubric: rubric}
 }
 
 // T36 (E10: very large inputs finish and are not cut)
@@ -509,8 +514,8 @@ func TestSlotEngineHandlesVeryLargeInputs(t *testing.T) {
 	bigText := strings.Repeat("word ", 200000)
 	intent := slotEngineNewIntent()
 
-	err := slotEngineApply(t, engine, intent, nil, "goal", models.Answer{Values: []string{bigText}})
-	untestable := engine.FindUntestableCriteria(&models.IntentContract{SuccessCriteria: []models.SuccessCriterion{slotEngineCriterion("SC1", bigText, "deterministic", "")}})
+	err := slotEngineApply(t, engine, intent, nil, "goal", sharedmodels.Answer{Values: []string{bigText}})
+	untestable := engine.FindUntestableCriteria(&intakemodels.IntentContract{SuccessCriteria: []intakemodels.SuccessCriterion{slotEngineCriterion("SC1", bigText, "deterministic", "")}})
 
 	if err != nil || intent.Goal != bigText {
 		t.Errorf("large answer must be kept whole: %v", err)
@@ -523,7 +528,7 @@ func TestSlotEngineHandlesVeryLargeInputs(t *testing.T) {
 // T41 (E23)
 func TestOpenSlotsTreatsRecipeIDsThatDifferByCaseAsNewSlots(t *testing.T) {
 	engine := slotEngineNewEngine(t)
-	recipe := slotEngineRecipeWith(models.RecipeSlot{ID: "Autonomy", Question: "Upper?"}, models.RecipeSlot{ID: " autonomy ", Question: "Spaced?"})
+	recipe := slotEngineRecipeWith(intakemodels.RecipeSlot{ID: "Autonomy", Question: "Upper?"}, intakemodels.RecipeSlot{ID: " autonomy ", Question: "Spaced?"})
 
 	states := engine.OpenSlots(slotEngineNewIntent(), recipe)
 
@@ -538,7 +543,7 @@ func TestOpenSlotsTreatsRecipeIDsThatDifferByCaseAsNewSlots(t *testing.T) {
 // T42 (E24: an override changes only what it sets; zero values mean "not set")
 func TestOpenSlotsRecipeOverrideKeepsBaseValuesForFieldsItDoesNotSet(t *testing.T) {
 	engine := slotEngineNewEngine(t)
-	recipe := slotEngineRecipeWith(models.RecipeSlot{ID: "autonomy", Question: "Only the question changes."})
+	recipe := slotEngineRecipeWith(intakemodels.RecipeSlot{ID: "autonomy", Question: "Only the question changes."})
 
 	slot := slotEngineFindState(t, engine.OpenSlots(slotEngineNewIntent(), recipe), "autonomy").Slot
 
@@ -553,10 +558,10 @@ func TestOpenSlotsRecipeOverrideKeepsBaseValuesForFieldsItDoesNotSet(t *testing.
 // T43 (E26: recipe options that exclude the base default)
 func TestApplyAnswerWithUseDefaultFailsWhenARecipeDroppedTheDefaultFromTheOptions(t *testing.T) {
 	engine := slotEngineNewEngine(t)
-	recipe := slotEngineRecipeWith(models.RecipeSlot{ID: "autonomy", Options: []string{"L2", "L3"}})
+	recipe := slotEngineRecipeWith(intakemodels.RecipeSlot{ID: "autonomy", Options: []string{"L2", "L3"}})
 	intent := slotEngineFilledIntent()
 
-	err := slotEngineApply(t, engine, intent, recipe, "autonomy", models.Answer{UsedDefault: true})
+	err := slotEngineApply(t, engine, intent, recipe, "autonomy", sharedmodels.Answer{UsedDefault: true})
 
 	slotEngineAssertInvalidInput(t, err, "answer.autonomy", "must be one of: L2, L3")
 	if !reflect.DeepEqual(intent, slotEngineFilledIntent()) {
@@ -569,15 +574,15 @@ func TestOpenSlotsFilledRuleBoundariesForTriggerAndCanaryRuns(t *testing.T) {
 	engine := slotEngineNewEngine(t)
 	cases := []struct {
 		name       string
-		intent     *models.IntentContract
+		intent     *intakemodels.IntentContract
 		slotID     string
 		wantFilled bool
 	}{
-		{"schedule type without every or cron", &models.IntentContract{Trigger: models.IntentTrigger{Type: "schedule"}}, "schedule", false},
-		{"cron only", &models.IntentContract{Trigger: models.IntentTrigger{Cron: "0 8 * * 1"}}, "schedule", true},
-		{"webhook type", &models.IntentContract{Trigger: models.IntentTrigger{Type: "webhook"}}, "schedule", true},
-		{"negative canary runs", &models.IntentContract{CanaryRuns: -1}, "canary", false},
-		{"zero canary runs", &models.IntentContract{CanaryRuns: 0}, "canary", false},
+		{"schedule type without every or cron", &intakemodels.IntentContract{Trigger: intakemodels.IntentTrigger{Type: "schedule"}}, "schedule", false},
+		{"cron only", &intakemodels.IntentContract{Trigger: intakemodels.IntentTrigger{Cron: "0 8 * * 1"}}, "schedule", true},
+		{"webhook type", &intakemodels.IntentContract{Trigger: intakemodels.IntentTrigger{Type: "webhook"}}, "schedule", true},
+		{"negative canary runs", &intakemodels.IntentContract{CanaryRuns: -1}, "canary", false},
+		{"zero canary runs", &intakemodels.IntentContract{CanaryRuns: 0}, "canary", false},
 	}
 	for _, testCase := range cases {
 		t.Run(testCase.name, func(t *testing.T) {
@@ -593,9 +598,9 @@ func TestOpenSlotsFilledRuleBoundariesForTriggerAndCanaryRuns(t *testing.T) {
 // T45 (E37: trigger.every never overwrites an existing trigger type)
 func TestApplyAnswerForTriggerEveryKeepsAnExistingTriggerType(t *testing.T) {
 	engine := slotEngineNewEngine(t)
-	intent := &models.IntentContract{Trigger: models.IntentTrigger{Type: "poll"}}
+	intent := &intakemodels.IntentContract{Trigger: intakemodels.IntentTrigger{Type: "poll"}}
 
-	err := slotEngineApply(t, engine, intent, nil, "schedule", models.Answer{Values: []string{"every 2 hours"}})
+	err := slotEngineApply(t, engine, intent, nil, "schedule", sharedmodels.Answer{Values: []string{"every 2 hours"}})
 
 	if err != nil {
 		t.Fatalf("unexpected error: %v", err)
@@ -608,11 +613,11 @@ func TestApplyAnswerForTriggerEveryKeepsAnExistingTriggerType(t *testing.T) {
 // T46 (E40)
 func TestAssumeDefaultsSkipsFilledLowConfidenceSlotsAndHandlesEmptyAndNilInput(t *testing.T) {
 	engine := slotEngineNewEngine(t)
-	intent := &models.IntentContract{OwnerTimezone: "Europe/Berlin"}
+	intent := &intakemodels.IntentContract{OwnerTimezone: "Europe/Berlin"}
 	states := engine.OpenSlots(intent, nil)
 	for position := range states {
 		if states[position].Slot.ID == "owner_timezone" {
-			states[position].Confidence = models.SlotConfidenceLow
+			states[position].Confidence = intakemodels.SlotConfidenceLow
 		}
 	}
 
@@ -676,9 +681,9 @@ func TestOpenSlotsAndNextQuestionsDoNotShareOptionsWithTheEngine(t *testing.T) {
 // F07: a recipe slot with an unknown intent field is blamed, not the multi-value answer.
 func TestApplyAnswerBlamesUnknownIntentFieldBeforeValueCount(t *testing.T) {
 	engine := slotEngineNewEngine(t)
-	recipe := slotEngineRecipeWith(models.RecipeSlot{ID: "mood", Question: "Mood?", IntentField: "goall"})
+	recipe := slotEngineRecipeWith(intakemodels.RecipeSlot{ID: "mood", Question: "Mood?", IntentField: "goall"})
 
-	err := slotEngineApply(t, engine, slotEngineNewIntent(), recipe, "mood", models.Answer{Values: []string{"a", "b"}})
+	err := slotEngineApply(t, engine, slotEngineNewIntent(), recipe, "mood", sharedmodels.Answer{Values: []string{"a", "b"}})
 
 	slotEngineAssertInvalidInput(t, err, "slots.mood.intent_field", "unknown intent field")
 }

@@ -9,7 +9,7 @@ import (
 
 	"harness_cli/internal/apperrors/designerrors"
 	"harness_cli/internal/apperrors/sharederrors"
-	"harness_cli/internal/models"
+	"harness_cli/internal/models/designmodels"
 	"harness_cli/internal/repositories/designrepositories"
 	"harness_cli/internal/storage"
 	"harness_cli/internal/testutil"
@@ -43,11 +43,11 @@ func (store dataHandlingSpecExistsFailingStore) FileExists(relativePath string) 
 }
 
 // dataHandlingTestRecord builds a record of variant b for the given spec hash.
-func dataHandlingTestRecord(specHash string) models.DataHandlingRecord {
-	return models.DataHandlingRecord{
-		SchemaVersion: models.CurrentDataHandlingSchemaVersion,
-		Variant:       models.VariantLetterB,
-		Style:         models.VariantStyleBalanced,
+func dataHandlingTestRecord(specHash string) designmodels.DataHandlingRecord {
+	return designmodels.DataHandlingRecord{
+		SchemaVersion: designmodels.CurrentDataHandlingSchemaVersion,
+		Variant:       designmodels.VariantLetterB,
+		Style:         designmodels.VariantStyleBalanced,
 		SpecHash:      specHash,
 		RecordedAt:    testutil.FixedTime,
 		Summary:       dataHandlingSummarize(dataHandlingTestDeclaredSpec()),
@@ -57,12 +57,12 @@ func dataHandlingTestRecord(specHash string) models.DataHandlingRecord {
 // T11 (R08): DescribeVariant builds the record from the variant files and writes nothing.
 func TestDescribeVariantBuildsARecordWithoutWritingAFile(t *testing.T) {
 	harness := newDataHandlingHarness(t)
-	hash := harness.saveVariant(t, models.VariantLetterB, dataHandlingTestDeclaredSpec())
+	hash := harness.saveVariant(t, designmodels.VariantLetterB, dataHandlingTestDeclaredSpec())
 
-	record, err := harness.summaryService.DescribeVariant(models.VariantLetterB)
+	record, err := harness.summaryService.DescribeVariant(designmodels.VariantLetterB)
 
 	requireNoError(t, err, "DescribeVariant")
-	if record.SchemaVersion != models.CurrentDataHandlingSchemaVersion || record.Variant != "b" || record.Style != models.VariantStyleBalanced || record.SpecHash != hash {
+	if record.SchemaVersion != designmodels.CurrentDataHandlingSchemaVersion || record.Variant != "b" || record.Style != designmodels.VariantStyleBalanced || record.SpecHash != hash {
 		t.Errorf("unexpected record header %+v", record)
 	}
 	if !record.RecordedAt.Equal(testutil.FixedTime) {
@@ -130,10 +130,10 @@ func TestDescribeVariantReturnsTheVariantErrors(t *testing.T) {
 	for _, testCase := range testCases {
 		t.Run(testCase.name, func(t *testing.T) {
 			harness := newDataHandlingHarness(t)
-			harness.saveVariant(t, models.VariantLetterB, dataHandlingTestDeclaredSpec())
+			harness.saveVariant(t, designmodels.VariantLetterB, dataHandlingTestDeclaredSpec())
 			service := testCase.prepare(t, harness)
 
-			_, err := service.DescribeVariant(models.VariantLetterB)
+			_, err := service.DescribeVariant(designmodels.VariantLetterB)
 
 			if err == nil {
 				t.Fatalf("expected an error")
@@ -283,7 +283,7 @@ func TestFindRecordedTreatsABlankOrNonHexHashAsStale(t *testing.T) {
 // T48 (E15): the saved JSON keeps the original node id, control characters included.
 func TestSaveRecordKeepsTheOriginalNodeIDInTheSavedFile(t *testing.T) {
 	harness := newDataHandlingHarness(t)
-	spec := dataHandlingTestSpec(models.SpecNode{ID: "se\x1b[31mnd\nx", Kind: models.NodeKindLLM, DataEgress: []string{"api.x.com"}})
+	spec := dataHandlingTestSpec(designmodels.SpecNode{ID: "se\x1b[31mnd\nx", Kind: designmodels.NodeKindLLM, DataEgress: []string{"api.x.com"}})
 	record := dataHandlingTestRecord("abc")
 	record.Summary = harness.summaryService.SummarizeSpec(spec)
 
@@ -302,10 +302,10 @@ func TestSaveRecordKeepsTheOriginalNodeIDInTheSavedFile(t *testing.T) {
 // T58 (E39): a clock in another time zone gives a record time that is the same instant.
 func TestDescribeVariantUsesTheInjectedClockInstant(t *testing.T) {
 	harness := newDataHandlingHarness(t)
-	harness.saveVariant(t, models.VariantLetterB, dataHandlingTestDeclaredSpec())
+	harness.saveVariant(t, designmodels.VariantLetterB, dataHandlingTestDeclaredSpec())
 	harness.clockTime = testutil.FixedTime.In(mustLoadFixedZone())
 
-	record, err := harness.summaryService.DescribeVariant(models.VariantLetterB)
+	record, err := harness.summaryService.DescribeVariant(designmodels.VariantLetterB)
 
 	requireNoError(t, err, "DescribeVariant")
 	if !record.RecordedAt.Equal(testutil.FixedTime) {

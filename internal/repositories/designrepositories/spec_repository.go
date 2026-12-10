@@ -3,7 +3,7 @@ package designrepositories
 import (
 	"errors"
 
-	"harness_cli/internal/models"
+	"harness_cli/internal/models/designmodels"
 	"harness_cli/internal/repositories/sharedrepositories"
 	"harness_cli/internal/storage"
 )
@@ -17,10 +17,10 @@ var ErrNoSpecToSave = errors.New("there is no workflow spec to save")
 // SpecRepository saves and loads workflow spec files (spec.yaml) as YAML.
 type SpecRepository interface {
 	// SaveSpec writes the spec at path with one atomic write.
-	SaveSpec(path string, spec *models.WorkflowSpec) error
+	SaveSpec(path string, spec *designmodels.WorkflowSpec) error
 	// FindSpec reads the spec at path. It returns an fs.ErrNotExist error when there is no file,
 	// and a *SpecDecodeError when the file is not a valid spec document.
-	FindSpec(path string) (*models.WorkflowSpec, error)
+	FindSpec(path string) (*designmodels.WorkflowSpec, error)
 	// SpecExists reports whether a file is saved at path.
 	SpecExists(path string) (bool, error)
 	// StorageLocation says where path is kept (used in error messages).
@@ -64,7 +64,7 @@ func NewSpecRepository(fileStore storage.FileStore) SpecRepository {
 }
 
 // SaveSpec writes the spec as 2-space-indented YAML in the field order of the model.
-func (repository *specRepository) SaveSpec(path string, spec *models.WorkflowSpec) error {
+func (repository *specRepository) SaveSpec(path string, spec *designmodels.WorkflowSpec) error {
 	if spec == nil {
 		return ErrNoSpecToSave
 	}
@@ -76,13 +76,13 @@ func (repository *specRepository) SaveSpec(path string, spec *models.WorkflowSpe
 }
 
 // FindSpec reads the spec file strictly: unknown fields, duplicate keys and extra documents fail.
-func (repository *specRepository) FindSpec(path string) (*models.WorkflowSpec, error) {
+func (repository *specRepository) FindSpec(path string) (*designmodels.WorkflowSpec, error) {
 	data, err := repository.fileStore.ReadFile(path)
 	if err != nil {
 		return nil, err
 	}
 
-	var spec models.WorkflowSpec
+	var spec designmodels.WorkflowSpec
 	if err := sharedrepositories.DecodeYAMLStrict(data, &spec); err != nil {
 		return nil, &SpecDecodeError{Path: path, Err: err}
 	}

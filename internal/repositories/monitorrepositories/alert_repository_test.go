@@ -10,7 +10,7 @@ import (
 
 	"harness_cli/internal/apperrors/monitorerrors"
 	"harness_cli/internal/apperrors/sharederrors"
-	"harness_cli/internal/models"
+	"harness_cli/internal/models/monitormodels"
 	"harness_cli/internal/storage"
 	"harness_cli/internal/testutil"
 )
@@ -24,13 +24,13 @@ const monitorAlertExampleLines = `{"schema_version":1,"key":"run_failure:run-202
 `
 
 // monitorAlertExampleAlerts are the two §4.1 example alerts as models.
-func monitorAlertExampleAlerts() []models.Alert {
+func monitorAlertExampleAlerts() []monitormodels.Alert {
 	alertTime := time.Date(2026, 11, 28, 13, 5, 0, 0, time.UTC)
-	return []models.Alert{
+	return []monitormodels.Alert{
 		{
-			SchemaVersion: models.CurrentAlertSchemaVersion,
+			SchemaVersion: monitormodels.CurrentAlertSchemaVersion,
 			Key:           "run_failure:run-20261128T130000-a1b2c3",
-			Check:         models.AlertCheckRunFailure,
+			Check:         monitormodels.AlertCheckRunFailure,
 			At:            alertTime,
 			SpecHash:      monitorAlertSpecHash,
 			RunID:         "run-20261128T130000-a1b2c3",
@@ -38,9 +38,9 @@ func monitorAlertExampleAlerts() []models.Alert {
 			Message:       "run run-20261128T130000-a1b2c3 failed at publish: unauthorized",
 		},
 		{
-			SchemaVersion: models.CurrentAlertSchemaVersion,
+			SchemaVersion: monitormodels.CurrentAlertSchemaVersion,
 			Key:           "auth:2026-11-28",
-			Check:         models.MonitorCheckAuth,
+			Check:         monitormodels.MonitorCheckAuth,
 			At:            alertTime,
 			SpecHash:      monitorAlertSpecHash,
 			Value:         "unauthorized at 2026-11-28T13:00:00Z",

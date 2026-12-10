@@ -8,7 +8,7 @@ import (
 	"testing"
 
 	"harness_cli/internal/apperrors/deployerrors"
-	"harness_cli/internal/models"
+	"harness_cli/internal/models/deploymodels"
 	"harness_cli/internal/storage"
 )
 
@@ -51,7 +51,7 @@ func TestApprovalRepositoryReadsS27FilesAndSavesSorted(t *testing.T) {
 			t.Fatalf("expected one entry of the run, got %+v", approvalFile)
 		}
 		entry := approvalFile.Entries[0]
-		if entry.NodeID != "approve" || entry.Status != models.ApprovalStatusPending || entry.Channel != "cli" ||
+		if entry.NodeID != "approve" || entry.Status != deploymodels.ApprovalStatusPending || entry.Channel != "cli" ||
 			entry.Summary != `would post to x: "Shipping notes for week 49"` || entry.TimeoutAt != "2026-12-02T18:00:03.000Z" ||
 			!strings.Contains(string(entry.Payload), "Shipping notes for week 49") {
 			t.Errorf("unexpected entry %+v", entry)
@@ -61,10 +61,10 @@ func TestApprovalRepositoryReadsS27FilesAndSavesSorted(t *testing.T) {
 	t.Run("save sorts by node_id", func(t *testing.T) {
 		fileStore := storage.NewMemoryFileStore()
 		repository := NewApprovalRepository(fileStore)
-		approvalFile := &models.ApprovalFile{SchemaVersion: 1, RunID: deployApprovalRunID, Entries: []models.ApprovalEntry{
-			{NodeID: "approve_li", Status: models.ApprovalStatusPending, Channel: "cli", Payload: []byte(`{"a":1}`), RequestedAt: "2026-12-01T18:00:04.000Z", TimeoutAt: "2026-12-02T18:00:04.000Z"},
-			{NodeID: "approve", Status: models.ApprovalStatusApproved, Channel: "cli", Payload: []byte(`{"a":2}`), RequestedAt: "2026-12-01T18:00:03.000Z", TimeoutAt: "2026-12-02T18:00:03.000Z",
-				DecidedAt: "2026-12-01T18:10:00.000Z", DecidedBy: models.ApprovalDeciderCLI},
+		approvalFile := &deploymodels.ApprovalFile{SchemaVersion: 1, RunID: deployApprovalRunID, Entries: []deploymodels.ApprovalEntry{
+			{NodeID: "approve_li", Status: deploymodels.ApprovalStatusPending, Channel: "cli", Payload: []byte(`{"a":1}`), RequestedAt: "2026-12-01T18:00:04.000Z", TimeoutAt: "2026-12-02T18:00:04.000Z"},
+			{NodeID: "approve", Status: deploymodels.ApprovalStatusApproved, Channel: "cli", Payload: []byte(`{"a":2}`), RequestedAt: "2026-12-01T18:00:03.000Z", TimeoutAt: "2026-12-02T18:00:03.000Z",
+				DecidedAt: "2026-12-01T18:10:00.000Z", DecidedBy: deploymodels.ApprovalDeciderCLI},
 		}}
 
 		saveError := repository.SaveApprovalFile(approvalFile)
@@ -156,8 +156,8 @@ func TestApprovalRepositoryRejectsInconsistentApprovalFiles(t *testing.T) {
 	t.Run("entry without payload saves", func(t *testing.T) {
 		fileStore := storage.NewMemoryFileStore()
 		repository := NewApprovalRepository(fileStore)
-		approvalFile := &models.ApprovalFile{SchemaVersion: 1, RunID: deployApprovalRunID, Entries: []models.ApprovalEntry{
-			{NodeID: "approve", Status: models.ApprovalStatusPending, Channel: "cli", Payload: []byte{}, RequestedAt: "2026-12-01T18:00:03.000Z", TimeoutAt: "2026-12-02T18:00:03.000Z"},
+		approvalFile := &deploymodels.ApprovalFile{SchemaVersion: 1, RunID: deployApprovalRunID, Entries: []deploymodels.ApprovalEntry{
+			{NodeID: "approve", Status: deploymodels.ApprovalStatusPending, Channel: "cli", Payload: []byte{}, RequestedAt: "2026-12-01T18:00:03.000Z", TimeoutAt: "2026-12-02T18:00:03.000Z"},
 		}}
 
 		saveError := repository.SaveApprovalFile(approvalFile)

@@ -12,7 +12,8 @@ import (
 
 	"harness_cli/internal/apperrors/monitorerrors"
 	"harness_cli/internal/apperrors/sharederrors"
-	"harness_cli/internal/models"
+	"harness_cli/internal/models/deploymodels"
+	"harness_cli/internal/models/monitormodels"
 	"harness_cli/internal/storage"
 	"harness_cli/internal/testutil"
 )
@@ -29,8 +30,8 @@ const (
 )
 
 // updateWorkspaceTestCandidate is the empty candidate workspace the service hands to CopyLive.
-func updateWorkspaceTestCandidate() models.UpdateWorkspace {
-	return models.UpdateWorkspace{
+func updateWorkspaceTestCandidate() monitormodels.UpdateWorkspace {
+	return monitormodels.UpdateWorkspace{
 		Name:             "candidate",
 		ForgeDirectory:   updateWorkspaceTestCandidateForge,
 		ProjectDirectory: updateWorkspaceTestCandidateProject,
@@ -38,19 +39,19 @@ func updateWorkspaceTestCandidate() models.UpdateWorkspace {
 }
 
 // updateWorkspaceTestRecord is a small canary record (spec §4.1 example, shortened).
-func updateWorkspaceTestRecord() *models.UpdateRecord {
-	return &models.UpdateRecord{
-		SchemaVersion: models.CurrentUpdateRecordSchemaVersion,
+func updateWorkspaceTestRecord() *monitormodels.UpdateRecord {
+	return &monitormodels.UpdateRecord{
+		SchemaVersion: monitormodels.CurrentUpdateRecordSchemaVersion,
 		UpdateID:      updateWorkspaceTestUpdateID,
-		Status:        models.UpdateStatusCanary,
-		Mode:          models.UpdateModeChange,
+		Status:        monitormodels.UpdateStatusCanary,
+		Mode:          monitormodels.UpdateModeChange,
 		Change:        "also post to LinkedIn",
-		Trigger:       models.UpdateTrigger{Kind: "user_request", Detail: "also post to LinkedIn"},
+		Trigger:       monitormodels.UpdateTrigger{Kind: "user_request", Detail: "also post to LinkedIn"},
 		LiveVersion:   "v1.2.0",
 		LiveSpecHash:  strings.Repeat("9f", 32),
-		DeployTarget:  models.DeployTargetLocalCron,
-		Baseline:      models.UpdateWorkspace{Name: "baseline", Files: []string{}},
-		Candidate:     models.UpdateWorkspace{Name: "candidate", Files: []string{}},
+		DeployTarget:  deploymodels.DeployTargetLocalCron,
+		Baseline:      monitormodels.UpdateWorkspace{Name: "baseline", Files: []string{}},
+		Candidate:     monitormodels.UpdateWorkspace{Name: "candidate", Files: []string{}},
 		StartedAt:     testutil.FixedTime,
 		UpdatedAt:     testutil.FixedTime,
 	}
@@ -336,7 +337,7 @@ func TestUpdateWorkspaceRepositoryCopyLiveCopiesListedFilesAndSkipsMissing(t *te
 }
 
 // updateWorkspaceTestSeedInstall writes a candidate workspace and a live folder that differ in every way §4.3 cares about.
-func updateWorkspaceTestSeedInstall(t *testing.T) (*storage.MemoryFileStore, *storage.MemoryFileStore, models.UpdateWorkspace) {
+func updateWorkspaceTestSeedInstall(t *testing.T) (*storage.MemoryFileStore, *storage.MemoryFileStore, monitormodels.UpdateWorkspace) {
 	t.Helper()
 
 	forgeStore := storage.NewMemoryFileStore()
@@ -451,7 +452,7 @@ func TestUpdateWorkspaceRepositoryArchiveMovesRecordToHistory(t *testing.T) {
 			t.Fatalf("could not save the record: %v", err)
 		}
 		finishedAt := testutil.FixedTime.Add(time.Hour)
-		record.Status = models.UpdateStatusPromoted
+		record.Status = monitormodels.UpdateStatusPromoted
 		record.FinishedAt = &finishedAt
 
 		err := repository.ArchiveCurrentUpdate(record)
@@ -460,11 +461,11 @@ func TestUpdateWorkspaceRepositoryArchiveMovesRecordToHistory(t *testing.T) {
 			t.Fatalf("expected no error, got %v", err)
 		}
 		historyPath := updateWorkspaceTestHistoryDirectory + "/" + updateWorkspaceTestUpdateID + ".json"
-		var archived models.UpdateRecord
+		var archived monitormodels.UpdateRecord
 		if err := json.Unmarshal([]byte(updateWorkspaceTestRead(t, forgeStore, historyPath)), &archived); err != nil {
 			t.Fatalf("expected %s to hold the record, got %v", historyPath, err)
 		}
-		if archived.Status != models.UpdateStatusPromoted || archived.FinishedAt == nil {
+		if archived.Status != monitormodels.UpdateStatusPromoted || archived.FinishedAt == nil {
 			t.Errorf("expected the final record in history, got %+v", archived)
 		}
 		if updateWorkspaceTestRead(t, forgeStore, updateWorkspaceTestCurrentPath) != "<missing>" {
@@ -523,7 +524,7 @@ func TestUpdateWorkspaceRepositoryRestoreVersionFilesReplacesPrompts(t *testing.
 		}
 		sort.Strings(workspace.Files)
 		repository := NewUpdateWorkspaceRepository(forgeStore, storage.NewMemoryFileStore())
-		files := []models.VersionSourceFile{
+		files := []deploymodels.VersionSourceFile{
 			{Path: "spec.yaml", Data: []byte("stored spec")},
 			{Path: "forge.lock", Data: []byte("stored lock")},
 			{Path: "prompts/draft.md", Data: []byte("stored prompt")},
@@ -565,7 +566,7 @@ func TestUpdateWorkspaceRepositoryRestoreVersionFilesReplacesPrompts(t *testing.
 		}
 		repository := NewUpdateWorkspaceRepository(forgeStore, storage.NewMemoryFileStore())
 
-		_, err := repository.RestoreVersionFiles(workspace, []models.VersionSourceFile{{Path: "spec.yaml", Data: []byte("stored spec")}})
+		_, err := repository.RestoreVersionFiles(workspace, []deploymodels.VersionSourceFile{{Path: "spec.yaml", Data: []byte("stored spec")}})
 
 		if err != nil {
 			t.Fatalf("expected no error, got %v", err)
@@ -589,7 +590,7 @@ func TestUpdateWorkspaceRepositoryRestoreVersionFilesRefusesUnsafePaths(t *testi
 			updateWorkspaceTestWrite(t, forgeStore, "state.json", "live state")
 			workspace.Files = []string{candidateSpecPath}
 			repository := NewUpdateWorkspaceRepository(forgeStore, storage.NewMemoryFileStore())
-			files := []models.VersionSourceFile{
+			files := []deploymodels.VersionSourceFile{
 				{Path: unsafePath, Data: []byte("hostile")},
 				{Path: "spec.yaml", Data: []byte("stored spec")},
 			}
@@ -705,11 +706,13 @@ func TestUpdateWorkspaceRepositoryCopyLiveSweepsLeftoverFiles(t *testing.T) {
 func TestUpdateWorkspaceRepositoryDeleteWorkspaceRefusesFoldersOutsideCurrent(t *testing.T) {
 	badWorkspaces := []struct {
 		name   string
-		change func(workspace *models.UpdateWorkspace)
+		change func(workspace *monitormodels.UpdateWorkspace)
 	}{
-		{name: "empty project folder", change: func(workspace *models.UpdateWorkspace) { workspace.ProjectDirectory = "" }},
-		{name: "Forge folder outside", change: func(workspace *models.UpdateWorkspace) { workspace.ForgeDirectory = "updates/history" }},
-		{name: "node id climbs out", change: func(workspace *models.UpdateWorkspace) { workspace.NodeIDs = []string{"../../../../../../prompts"} }},
+		{name: "empty project folder", change: func(workspace *monitormodels.UpdateWorkspace) { workspace.ProjectDirectory = "" }},
+		{name: "Forge folder outside", change: func(workspace *monitormodels.UpdateWorkspace) { workspace.ForgeDirectory = "updates/history" }},
+		{name: "node id climbs out", change: func(workspace *monitormodels.UpdateWorkspace) {
+			workspace.NodeIDs = []string{"../../../../../../prompts"}
+		}},
 	}
 	for _, testCase := range badWorkspaces {
 		t.Run(testCase.name, func(t *testing.T) {
@@ -808,7 +811,7 @@ func updateWorkspaceTestRunWithFault(t *testing.T, operation string, side string
 	case "install":
 		return repository.InstallIntoLive(workspace, []string{"draft", "publish_linkedin"}, []string{"draft", "old"}, updateWorkspaceTestReportPath)
 	case "restore":
-		files := []models.VersionSourceFile{{Path: "spec.yaml", Data: []byte("stored spec")}, {Path: "prompts/draft.md", Data: []byte("stored prompt")}}
+		files := []deploymodels.VersionSourceFile{{Path: "spec.yaml", Data: []byte("stored spec")}, {Path: "prompts/draft.md", Data: []byte("stored prompt")}}
 		_, err := repository.RestoreVersionFiles(workspace, files)
 		return err
 	default:

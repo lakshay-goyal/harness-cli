@@ -6,12 +6,15 @@ import (
 	"testing"
 	"time"
 
-	"harness_cli/internal/models"
+	"harness_cli/internal/models/deploymodels"
+	"harness_cli/internal/models/monitormodels"
+	"harness_cli/internal/models/sharedmodels"
+	"harness_cli/internal/models/verifymodels"
 	"harness_cli/internal/testutil"
 )
 
 // northStarHoursAgoRun builds a run that started the given number of hours before the fixed time.
-func northStarHoursAgoRun(runID string, status string, hoursAgo int) models.RunIndexEntry {
+func northStarHoursAgoRun(runID string, status string, hoursAgo int) deploymodels.RunIndexEntry {
 	return northStarRunEntry(runID, status, testutil.FixedTime.Add(-time.Duration(hoursAgo)*time.Hour))
 }
 
@@ -24,19 +27,19 @@ func TestVerifiedCheckByVerdict(t *testing.T) {
 		expectedStatus string
 		expectedReason string
 	}{
-		{name: "pass", verdict: models.VerdictPass, expectedStatus: models.NorthStarCheckPass, expectedReason: "verdict pass"},
-		{name: "pass with warnings", verdict: models.VerdictPassWithWarnings, expectedStatus: models.NorthStarCheckPass, expectedReason: "verdict pass_with_warnings"},
-		{name: "fail", verdict: models.VerdictFail, expectedStatus: models.NorthStarCheckFail, expectedReason: "verdict fail"},
-		{name: "blocked", verdict: models.VerdictBlocked, expectedStatus: models.NorthStarCheckFail, expectedReason: "verdict blocked"},
-		{name: "error", verdict: models.VerdictError, expectedStatus: models.NorthStarCheckFail, expectedReason: "verdict error"},
-		{name: "unrecognised word", verdict: "excellent", expectedStatus: models.NorthStarCheckFail, expectedReason: "verdict excellent"},
-		{name: "no report", removeReports: true, expectedStatus: models.NorthStarCheckFail, expectedReason: "no verify report"},
+		{name: "pass", verdict: verifymodels.VerdictPass, expectedStatus: monitormodels.NorthStarCheckPass, expectedReason: "verdict pass"},
+		{name: "pass with warnings", verdict: verifymodels.VerdictPassWithWarnings, expectedStatus: monitormodels.NorthStarCheckPass, expectedReason: "verdict pass_with_warnings"},
+		{name: "fail", verdict: verifymodels.VerdictFail, expectedStatus: monitormodels.NorthStarCheckFail, expectedReason: "verdict fail"},
+		{name: "blocked", verdict: verifymodels.VerdictBlocked, expectedStatus: monitormodels.NorthStarCheckFail, expectedReason: "verdict blocked"},
+		{name: "error", verdict: verifymodels.VerdictError, expectedStatus: monitormodels.NorthStarCheckFail, expectedReason: "verdict error"},
+		{name: "unrecognised word", verdict: "excellent", expectedStatus: monitormodels.NorthStarCheckFail, expectedReason: "verdict excellent"},
+		{name: "no report", removeReports: true, expectedStatus: monitormodels.NorthStarCheckFail, expectedReason: "no verify report"},
 	}
 	for _, testCase := range testCases {
 		t.Run(testCase.name, func(t *testing.T) {
 			fixture := newNorthStarKeptFixture(t, "/work/verdict")
 			if testCase.removeReports {
-				fixture.setReport(t, models.VerdictPass, northStarSpecHash)
+				fixture.setReport(t, verifymodels.VerdictPass, northStarSpecHash)
 				listed, _ := fixture.store.ListFiles("reports")
 				for _, reportPath := range listed {
 					fixture.removeFile(t, reportPath)
@@ -47,14 +50,14 @@ func TestVerifiedCheckByVerdict(t *testing.T) {
 
 			workflow := northStarMeasureOne(t, fixture)
 
-			check := northStarFindCheck(t, workflow, models.NorthStarCheckVerified)
+			check := northStarFindCheck(t, workflow, monitormodels.NorthStarCheckVerified)
 			if check.Status != testCase.expectedStatus {
 				t.Errorf("expected %s, got %+v", testCase.expectedStatus, check)
 			}
 			if !strings.Contains(check.Reason, testCase.expectedReason) {
 				t.Errorf("expected the reason to contain %q, got %q", testCase.expectedReason, check.Reason)
 			}
-			if testCase.expectedStatus == models.NorthStarCheckFail && workflow.Status != models.NorthStarStatusNotKept {
+			if testCase.expectedStatus == monitormodels.NorthStarCheckFail && workflow.Status != monitormodels.NorthStarStatusNotKept {
 				t.Errorf("expected not_kept, got %q", workflow.Status)
 			}
 		})
@@ -77,14 +80,14 @@ func TestVerifiedCheckWithCorruptReportIsUnknown(t *testing.T) {
 
 			workflow := northStarMeasureOne(t, fixture)
 
-			check := northStarFindCheck(t, workflow, models.NorthStarCheckVerified)
-			if check.Status != models.NorthStarCheckUnknown {
+			check := northStarFindCheck(t, workflow, monitormodels.NorthStarCheckVerified)
+			if check.Status != monitormodels.NorthStarCheckUnknown {
 				t.Fatalf("expected unknown, got %+v", check)
 			}
 			if !strings.HasPrefix(check.Reason, "could not read the verify report:") {
 				t.Errorf("expected the cause in the reason, got %q", check.Reason)
 			}
-			if workflow.Status != models.NorthStarStatusNotKept {
+			if workflow.Status != monitormodels.NorthStarStatusNotKept {
 				t.Errorf("expected not_kept, got %q", workflow.Status)
 			}
 		})
@@ -100,17 +103,17 @@ func TestDeployedSpecMatchesComparesReportAndDeploymentHashes(t *testing.T) {
 		expectedStatus string
 		expectedReason string
 	}{
-		{name: "same hash", deploymentHash: northStarSpecHash, expectedStatus: models.NorthStarCheckPass, expectedReason: "spec hash " + northStarSpecHash[:12]},
-		{name: "different hash", deploymentHash: otherHash, expectedStatus: models.NorthStarCheckFail, expectedReason: "report spec " + northStarSpecHash[:12] + " differs from deployed spec " + otherHash[:12]},
+		{name: "same hash", deploymentHash: northStarSpecHash, expectedStatus: monitormodels.NorthStarCheckPass, expectedReason: "spec hash " + northStarSpecHash[:12]},
+		{name: "different hash", deploymentHash: otherHash, expectedStatus: monitormodels.NorthStarCheckFail, expectedReason: "report spec " + northStarSpecHash[:12] + " differs from deployed spec " + otherHash[:12]},
 	}
 	for _, testCase := range testCases {
 		t.Run(testCase.name, func(t *testing.T) {
 			fixture := newNorthStarKeptFixture(t, "/work/hash")
-			fixture.setDeployment(t, models.DeploymentStatusLive, testCase.deploymentHash, fixture.deployedAt)
+			fixture.setDeployment(t, deploymodels.DeploymentStatusLive, testCase.deploymentHash, fixture.deployedAt)
 
 			workflow := northStarMeasureOne(t, fixture)
 
-			check := northStarFindCheck(t, workflow, models.NorthStarCheckDeployedSpecMatches)
+			check := northStarFindCheck(t, workflow, monitormodels.NorthStarCheckDeployedSpecMatches)
 			if check.Status != testCase.expectedStatus || check.Reason != testCase.expectedReason {
 				t.Errorf("expected %s %q, got %+v", testCase.expectedStatus, testCase.expectedReason, check)
 			}
@@ -126,11 +129,11 @@ func TestDeploymentLiveOnlyForLiveStatus(t *testing.T) {
 		expectedStatus string
 		expectedReason string
 	}{
-		{name: "live", status: models.DeploymentStatusLive, expectedStatus: models.NorthStarCheckPass, expectedReason: "status live"},
-		{name: "canary", status: models.DeploymentStatusCanary, expectedStatus: models.NorthStarCheckFail, expectedReason: "status canary, not live"},
-		{name: "undeployed", status: models.DeploymentStatusUndeployed, expectedStatus: models.NorthStarCheckFail, expectedReason: "status undeployed, not live"},
-		{name: "unknown word", status: "paused", expectedStatus: models.NorthStarCheckFail, expectedReason: "status paused, not live"},
-		{name: "empty status", status: "", expectedStatus: models.NorthStarCheckFail, expectedReason: "not live"},
+		{name: "live", status: deploymodels.DeploymentStatusLive, expectedStatus: monitormodels.NorthStarCheckPass, expectedReason: "status live"},
+		{name: "canary", status: deploymodels.DeploymentStatusCanary, expectedStatus: monitormodels.NorthStarCheckFail, expectedReason: "status canary, not live"},
+		{name: "undeployed", status: deploymodels.DeploymentStatusUndeployed, expectedStatus: monitormodels.NorthStarCheckFail, expectedReason: "status undeployed, not live"},
+		{name: "unknown word", status: "paused", expectedStatus: monitormodels.NorthStarCheckFail, expectedReason: "status paused, not live"},
+		{name: "empty status", status: "", expectedStatus: monitormodels.NorthStarCheckFail, expectedReason: "not live"},
 	}
 	for _, testCase := range testCases {
 		t.Run(testCase.name, func(t *testing.T) {
@@ -139,11 +142,11 @@ func TestDeploymentLiveOnlyForLiveStatus(t *testing.T) {
 
 			workflow := northStarMeasureOne(t, fixture)
 
-			check := northStarFindCheck(t, workflow, models.NorthStarCheckDeploymentLive)
+			check := northStarFindCheck(t, workflow, monitormodels.NorthStarCheckDeploymentLive)
 			if check.Status != testCase.expectedStatus || !strings.Contains(check.Reason, testCase.expectedReason) {
 				t.Errorf("expected %s containing %q, got %+v", testCase.expectedStatus, testCase.expectedReason, check)
 			}
-			if testCase.expectedStatus == models.NorthStarCheckFail && workflow.Status != models.NorthStarStatusNotKept {
+			if testCase.expectedStatus == monitormodels.NorthStarCheckFail && workflow.Status != monitormodels.NorthStarStatusNotKept {
 				t.Errorf("expected not_kept, got %q", workflow.Status)
 			}
 		})
@@ -151,12 +154,12 @@ func TestDeploymentLiveOnlyForLiveStatus(t *testing.T) {
 }
 
 // northStarManyRuns builds count runs, one per hour, newest last; every run in failedPositions (0-based) failed.
-func northStarManyRuns(count int, failedPositions map[int]bool) []models.RunIndexEntry {
-	runs := []models.RunIndexEntry{}
+func northStarManyRuns(count int, failedPositions map[int]bool) []deploymodels.RunIndexEntry {
+	runs := []deploymodels.RunIndexEntry{}
 	for position := 0; position < count; position++ {
-		status := models.RunStatusSucceeded
+		status := deploymodels.RunStatusSucceeded
 		if failedPositions[position] {
-			status = models.RunStatusFailed
+			status = deploymodels.RunStatusFailed
 		}
 		runs = append(runs, northStarHoursAgoRun(fmt.Sprintf("run-%04d", position+1), status, count-position))
 	}
@@ -167,42 +170,42 @@ func northStarManyRuns(count int, failedPositions map[int]bool) []models.RunInde
 func TestStillRunningRequiresRecentSuccessLatestSuccessAndHealthyRate(t *testing.T) {
 	testCases := []struct {
 		name           string
-		runs           []models.RunIndexEntry
+		runs           []deploymodels.RunIndexEntry
 		rawIndex       string
 		removeIndex    bool
 		expectedStatus string
 		expectedReason string // exact when it does not start with "contains:"
 	}{
-		{name: "no index file", removeIndex: true, expectedStatus: models.NorthStarCheckFail, expectedReason: "no finished run since deploy"},
-		{name: "corrupt line", rawIndex: "this is not json\n", expectedStatus: models.NorthStarCheckUnknown, expectedReason: "contains:could not read the run index:"},
-		{name: "30 runs with 18 of the last 20 succeeded", runs: northStarManyRuns(30, map[int]bool{14: true, 20: true}), expectedStatus: models.NorthStarCheckFail, expectedReason: "contains:success rate"},
-		{name: "exactly 0.95 in 20 runs", runs: northStarManyRuns(20, map[int]bool{4: true}), expectedStatus: models.NorthStarCheckPass, expectedReason: "contains:latest run run-0020 succeeded"},
-		{name: "4 of 5 succeeded", runs: northStarManyRuns(5, map[int]bool{1: true}), expectedStatus: models.NorthStarCheckFail, expectedReason: "contains:is below the minimum"},
-		{name: "2 finished runs both succeeded", runs: []models.RunIndexEntry{
-			northStarHoursAgoRun("run-0001", models.RunStatusSucceeded, 96),
-			northStarHoursAgoRun("run-0002", models.RunStatusSucceeded, 72),
-		}, expectedStatus: models.NorthStarCheckPass, expectedReason: "contains:latest run run-0002 succeeded"},
-		{name: "latest failed after older successes", runs: []models.RunIndexEntry{
-			northStarHoursAgoRun("run-0001", models.RunStatusSucceeded, 96),
-			northStarHoursAgoRun("run-0002", models.RunStatusSucceeded, 72),
-			northStarHoursAgoRun("run-0003", models.RunStatusFailed, 48),
-		}, expectedStatus: models.NorthStarCheckFail, expectedReason: "the latest finished run run-0003 failed"},
-		{name: "only success is 15 days old", runs: []models.RunIndexEntry{
-			northStarHoursAgoRun("run-0001", models.RunStatusSucceeded, 15*24),
-		}, expectedStatus: models.NorthStarCheckFail, expectedReason: "no succeeded run in the last 14 days"},
-		{name: "only run started before the deployment", runs: []models.RunIndexEntry{
-			northStarHoursAgoRun("run-0001", models.RunStatusSucceeded, 25*24),
-		}, expectedStatus: models.NorthStarCheckFail, expectedReason: "no finished run since deploy"},
-		{name: "only refused skipped running and waiting runs", runs: []models.RunIndexEntry{
-			northStarHoursAgoRun("run-0001", models.RunStatusRefused, 10),
-			northStarHoursAgoRun("run-0002", models.RunStatusSkipped, 9),
-			northStarHoursAgoRun("run-0003", models.RunStatusRunning, 8),
-			northStarHoursAgoRun("run-0004", models.RunStatusWaitingApproval, 7),
-		}, expectedStatus: models.NorthStarCheckFail, expectedReason: "no finished run since deploy"},
-		{name: "a running line is replaced by the finished line of the same run", runs: []models.RunIndexEntry{
-			northStarHoursAgoRun("run-0001", models.RunStatusRunning, 10),
-			northStarHoursAgoRun("run-0001", models.RunStatusSucceeded, 10),
-		}, expectedStatus: models.NorthStarCheckPass, expectedReason: "contains:latest run run-0001 succeeded"},
+		{name: "no index file", removeIndex: true, expectedStatus: monitormodels.NorthStarCheckFail, expectedReason: "no finished run since deploy"},
+		{name: "corrupt line", rawIndex: "this is not json\n", expectedStatus: monitormodels.NorthStarCheckUnknown, expectedReason: "contains:could not read the run index:"},
+		{name: "30 runs with 18 of the last 20 succeeded", runs: northStarManyRuns(30, map[int]bool{14: true, 20: true}), expectedStatus: monitormodels.NorthStarCheckFail, expectedReason: "contains:success rate"},
+		{name: "exactly 0.95 in 20 runs", runs: northStarManyRuns(20, map[int]bool{4: true}), expectedStatus: monitormodels.NorthStarCheckPass, expectedReason: "contains:latest run run-0020 succeeded"},
+		{name: "4 of 5 succeeded", runs: northStarManyRuns(5, map[int]bool{1: true}), expectedStatus: monitormodels.NorthStarCheckFail, expectedReason: "contains:is below the minimum"},
+		{name: "2 finished runs both succeeded", runs: []deploymodels.RunIndexEntry{
+			northStarHoursAgoRun("run-0001", deploymodels.RunStatusSucceeded, 96),
+			northStarHoursAgoRun("run-0002", deploymodels.RunStatusSucceeded, 72),
+		}, expectedStatus: monitormodels.NorthStarCheckPass, expectedReason: "contains:latest run run-0002 succeeded"},
+		{name: "latest failed after older successes", runs: []deploymodels.RunIndexEntry{
+			northStarHoursAgoRun("run-0001", deploymodels.RunStatusSucceeded, 96),
+			northStarHoursAgoRun("run-0002", deploymodels.RunStatusSucceeded, 72),
+			northStarHoursAgoRun("run-0003", deploymodels.RunStatusFailed, 48),
+		}, expectedStatus: monitormodels.NorthStarCheckFail, expectedReason: "the latest finished run run-0003 failed"},
+		{name: "only success is 15 days old", runs: []deploymodels.RunIndexEntry{
+			northStarHoursAgoRun("run-0001", deploymodels.RunStatusSucceeded, 15*24),
+		}, expectedStatus: monitormodels.NorthStarCheckFail, expectedReason: "no succeeded run in the last 14 days"},
+		{name: "only run started before the deployment", runs: []deploymodels.RunIndexEntry{
+			northStarHoursAgoRun("run-0001", deploymodels.RunStatusSucceeded, 25*24),
+		}, expectedStatus: monitormodels.NorthStarCheckFail, expectedReason: "no finished run since deploy"},
+		{name: "only refused skipped running and waiting runs", runs: []deploymodels.RunIndexEntry{
+			northStarHoursAgoRun("run-0001", deploymodels.RunStatusRefused, 10),
+			northStarHoursAgoRun("run-0002", deploymodels.RunStatusSkipped, 9),
+			northStarHoursAgoRun("run-0003", deploymodels.RunStatusRunning, 8),
+			northStarHoursAgoRun("run-0004", deploymodels.RunStatusWaitingApproval, 7),
+		}, expectedStatus: monitormodels.NorthStarCheckFail, expectedReason: "no finished run since deploy"},
+		{name: "a running line is replaced by the finished line of the same run", runs: []deploymodels.RunIndexEntry{
+			northStarHoursAgoRun("run-0001", deploymodels.RunStatusRunning, 10),
+			northStarHoursAgoRun("run-0001", deploymodels.RunStatusSucceeded, 10),
+		}, expectedStatus: monitormodels.NorthStarCheckPass, expectedReason: "contains:latest run run-0001 succeeded"},
 	}
 	for _, testCase := range testCases {
 		t.Run(testCase.name, func(t *testing.T) {
@@ -217,7 +220,7 @@ func TestStillRunningRequiresRecentSuccessLatestSuccessAndHealthyRate(t *testing
 
 			workflow := northStarMeasureOne(t, fixture)
 
-			check := northStarFindCheck(t, workflow, models.NorthStarCheckStillRunning)
+			check := northStarFindCheck(t, workflow, monitormodels.NorthStarCheckStillRunning)
 			if check.Status != testCase.expectedStatus {
 				t.Errorf("expected %s, got %+v", testCase.expectedStatus, check)
 			}
@@ -228,7 +231,7 @@ func TestStillRunningRequiresRecentSuccessLatestSuccessAndHealthyRate(t *testing
 			} else if check.Reason != testCase.expectedReason {
 				t.Errorf("expected the reason %q, got %q", testCase.expectedReason, check.Reason)
 			}
-			if testCase.expectedStatus != models.NorthStarCheckPass && workflow.Status != models.NorthStarStatusNotKept {
+			if testCase.expectedStatus != monitormodels.NorthStarCheckPass && workflow.Status != monitormodels.NorthStarStatusNotKept {
 				t.Errorf("expected not_kept, got %q", workflow.Status)
 			}
 		})
@@ -237,37 +240,37 @@ func TestStillRunningRequiresRecentSuccessLatestSuccessAndHealthyRate(t *testing
 
 // T14 (R12, E23-E27, E36): the latest user gate decides; the latest label session must hold a label; thumbs-down alone does not fail.
 func TestOutputsAcceptedUsesLatestUserGateAndLatestLabelSession(t *testing.T) {
-	up := models.AcceptanceVerdictPass
-	down := models.AcceptanceVerdictFail
-	otherGate := models.GateRecord{Gate: models.GateBuildCompiled, Decision: models.GateDecisionApproved, DecidedBy: models.GateDeciderUser, DecidedAt: testutil.FixedTime.Add(-31 * 24 * time.Hour)}
+	up := verifymodels.AcceptanceVerdictPass
+	down := verifymodels.AcceptanceVerdictFail
+	otherGate := sharedmodels.GateRecord{Gate: sharedmodels.GateBuildCompiled, Decision: sharedmodels.GateDecisionApproved, DecidedBy: sharedmodels.GateDeciderUser, DecidedAt: testutil.FixedTime.Add(-31 * 24 * time.Hour)}
 	testCases := []struct {
 		name           string
-		gates          []models.GateRecord
-		labels         []models.AcceptanceLabel
+		gates          []sharedmodels.GateRecord
+		labels         []verifymodels.AcceptanceLabel
 		expectedStatus string
 		expectedReason string // substring
 	}{
-		{name: "rejected then approved", gates: []models.GateRecord{northStarGate(models.GateDecisionRejected, models.GateDeciderUser, 1), northStarGate(models.GateDecisionApproved, models.GateDeciderUser, 2)},
-			labels: []models.AcceptanceLabel{northStarLabel(1, up)}, expectedStatus: models.NorthStarCheckPass, expectedReason: "gate simulation_accepted approved by user"},
-		{name: "approved then rejected", gates: []models.GateRecord{northStarGate(models.GateDecisionApproved, models.GateDeciderUser, 1), northStarGate(models.GateDecisionRejected, models.GateDeciderUser, 2)},
-			labels: []models.AcceptanceLabel{northStarLabel(1, up)}, expectedStatus: models.NorthStarCheckFail, expectedReason: "gate simulation_accepted was rejected"},
-		{name: "approved by verifier", gates: []models.GateRecord{northStarGate(models.GateDecisionApproved, models.GateDeciderVerifier, 1)},
-			labels: []models.AcceptanceLabel{northStarLabel(1, up)}, expectedStatus: models.NorthStarCheckFail, expectedReason: "gate simulation_accepted was decided by verifier, not by the user"},
-		{name: "no gate record", gates: []models.GateRecord{},
-			labels: []models.AcceptanceLabel{northStarLabel(1, up)}, expectedStatus: models.NorthStarCheckFail, expectedReason: "no simulation_accepted gate decision"},
-		{name: "only another gate", gates: []models.GateRecord{otherGate},
-			labels: []models.AcceptanceLabel{northStarLabel(1, up)}, expectedStatus: models.NorthStarCheckFail, expectedReason: "no simulation_accepted gate decision"},
-		{name: "approved but no labels file", gates: []models.GateRecord{northStarGate(models.GateDecisionApproved, models.GateDeciderUser, 1)},
-			labels: []models.AcceptanceLabel{}, expectedStatus: models.NorthStarCheckFail, expectedReason: "no acceptance labels"},
-		{name: "one thumbs-down of five", gates: []models.GateRecord{northStarGate(models.GateDecisionApproved, models.GateDeciderUser, 1)},
-			labels:         []models.AcceptanceLabel{northStarLabel(1, up), northStarLabel(1, up), northStarLabel(1, up), northStarLabel(1, up), northStarLabel(1, down)},
-			expectedStatus: models.NorthStarCheckPass, expectedReason: "4 of 5 labels thumbs up"},
-		{name: "all thumbs-down still passes", gates: []models.GateRecord{northStarGate(models.GateDecisionApproved, models.GateDeciderUser, 1)},
-			labels:         []models.AcceptanceLabel{northStarLabel(1, down), northStarLabel(1, down), northStarLabel(1, down)},
-			expectedStatus: models.NorthStarCheckPass, expectedReason: "0 of 3 labels thumbs up"},
-		{name: "two sessions use the latest", gates: []models.GateRecord{northStarGate(models.GateDecisionApproved, models.GateDeciderUser, 1)},
-			labels:         []models.AcceptanceLabel{northStarLabel(1, up), northStarLabel(1, up), northStarLabel(1, up), northStarLabel(2, up), northStarLabel(2, down)},
-			expectedStatus: models.NorthStarCheckPass, expectedReason: "1 of 2 labels thumbs up (session 2)"},
+		{name: "rejected then approved", gates: []sharedmodels.GateRecord{northStarGate(sharedmodels.GateDecisionRejected, sharedmodels.GateDeciderUser, 1), northStarGate(sharedmodels.GateDecisionApproved, sharedmodels.GateDeciderUser, 2)},
+			labels: []verifymodels.AcceptanceLabel{northStarLabel(1, up)}, expectedStatus: monitormodels.NorthStarCheckPass, expectedReason: "gate simulation_accepted approved by user"},
+		{name: "approved then rejected", gates: []sharedmodels.GateRecord{northStarGate(sharedmodels.GateDecisionApproved, sharedmodels.GateDeciderUser, 1), northStarGate(sharedmodels.GateDecisionRejected, sharedmodels.GateDeciderUser, 2)},
+			labels: []verifymodels.AcceptanceLabel{northStarLabel(1, up)}, expectedStatus: monitormodels.NorthStarCheckFail, expectedReason: "gate simulation_accepted was rejected"},
+		{name: "approved by verifier", gates: []sharedmodels.GateRecord{northStarGate(sharedmodels.GateDecisionApproved, sharedmodels.GateDeciderVerifier, 1)},
+			labels: []verifymodels.AcceptanceLabel{northStarLabel(1, up)}, expectedStatus: monitormodels.NorthStarCheckFail, expectedReason: "gate simulation_accepted was decided by verifier, not by the user"},
+		{name: "no gate record", gates: []sharedmodels.GateRecord{},
+			labels: []verifymodels.AcceptanceLabel{northStarLabel(1, up)}, expectedStatus: monitormodels.NorthStarCheckFail, expectedReason: "no simulation_accepted gate decision"},
+		{name: "only another gate", gates: []sharedmodels.GateRecord{otherGate},
+			labels: []verifymodels.AcceptanceLabel{northStarLabel(1, up)}, expectedStatus: monitormodels.NorthStarCheckFail, expectedReason: "no simulation_accepted gate decision"},
+		{name: "approved but no labels file", gates: []sharedmodels.GateRecord{northStarGate(sharedmodels.GateDecisionApproved, sharedmodels.GateDeciderUser, 1)},
+			labels: []verifymodels.AcceptanceLabel{}, expectedStatus: monitormodels.NorthStarCheckFail, expectedReason: "no acceptance labels"},
+		{name: "one thumbs-down of five", gates: []sharedmodels.GateRecord{northStarGate(sharedmodels.GateDecisionApproved, sharedmodels.GateDeciderUser, 1)},
+			labels:         []verifymodels.AcceptanceLabel{northStarLabel(1, up), northStarLabel(1, up), northStarLabel(1, up), northStarLabel(1, up), northStarLabel(1, down)},
+			expectedStatus: monitormodels.NorthStarCheckPass, expectedReason: "4 of 5 labels thumbs up"},
+		{name: "all thumbs-down still passes", gates: []sharedmodels.GateRecord{northStarGate(sharedmodels.GateDecisionApproved, sharedmodels.GateDeciderUser, 1)},
+			labels:         []verifymodels.AcceptanceLabel{northStarLabel(1, down), northStarLabel(1, down), northStarLabel(1, down)},
+			expectedStatus: monitormodels.NorthStarCheckPass, expectedReason: "0 of 3 labels thumbs up"},
+		{name: "two sessions use the latest", gates: []sharedmodels.GateRecord{northStarGate(sharedmodels.GateDecisionApproved, sharedmodels.GateDeciderUser, 1)},
+			labels:         []verifymodels.AcceptanceLabel{northStarLabel(1, up), northStarLabel(1, up), northStarLabel(1, up), northStarLabel(2, up), northStarLabel(2, down)},
+			expectedStatus: monitormodels.NorthStarCheckPass, expectedReason: "1 of 2 labels thumbs up (session 2)"},
 	}
 	for _, testCase := range testCases {
 		t.Run(testCase.name, func(t *testing.T) {
@@ -277,7 +280,7 @@ func TestOutputsAcceptedUsesLatestUserGateAndLatestLabelSession(t *testing.T) {
 
 			workflow := northStarMeasureOne(t, fixture)
 
-			check := northStarFindCheck(t, workflow, models.NorthStarCheckOutputsAccepted)
+			check := northStarFindCheck(t, workflow, monitormodels.NorthStarCheckOutputsAccepted)
 			if check.Status != testCase.expectedStatus {
 				t.Errorf("expected %s, got %+v", testCase.expectedStatus, check)
 			}
@@ -299,12 +302,12 @@ func TestOutputsAcceptedWithCorruptLabelsOrStateIsUnknown(t *testing.T) {
 		{name: "bad labels line", breakFixture: func(t *testing.T, fixture *northStarFixture) {
 			t.Helper()
 
-			fixture.writeRaw(t, models.AcceptanceLabelsFile, "not json at all\n")
+			fixture.writeRaw(t, verifymodels.AcceptanceLabelsFile, "not json at all\n")
 		}, expectedReason: "could not read the acceptance labels:", expectedName: "corrupt"},
 		{name: "one good and one bad labels line", breakFixture: func(t *testing.T, fixture *northStarFixture) {
 			t.Helper()
 
-			fixture.writeRaw(t, models.AcceptanceLabelsFile, `{"schema_version":1,"session":1,"verdict":"pass","accepted":true}`+"\nbad line\n")
+			fixture.writeRaw(t, verifymodels.AcceptanceLabelsFile, `{"schema_version":1,"session":1,"verdict":"pass","accepted":true}`+"\nbad line\n")
 		}, expectedReason: "could not read the acceptance labels:", expectedName: "corrupt"},
 		{name: "corrupt state.json", breakFixture: func(t *testing.T, fixture *northStarFixture) {
 			t.Helper()
@@ -324,21 +327,21 @@ func TestOutputsAcceptedWithCorruptLabelsOrStateIsUnknown(t *testing.T) {
 
 			workflow := northStarMeasureOne(t, fixture)
 
-			check := northStarFindCheck(t, workflow, models.NorthStarCheckOutputsAccepted)
-			if check.Status != models.NorthStarCheckUnknown {
+			check := northStarFindCheck(t, workflow, monitormodels.NorthStarCheckOutputsAccepted)
+			if check.Status != monitormodels.NorthStarCheckUnknown {
 				t.Fatalf("expected unknown, got %+v", check)
 			}
 			if !strings.Contains(check.Reason, testCase.expectedReason) {
 				t.Errorf("expected the reason to contain %q, got %q", testCase.expectedReason, check.Reason)
 			}
-			if workflow.Status != models.NorthStarStatusNotKept {
+			if workflow.Status != monitormodels.NorthStarStatusNotKept {
 				t.Errorf("expected not_kept, got %q", workflow.Status)
 			}
 			if workflow.Name != testCase.expectedName {
 				t.Errorf("expected the name %q (the folder name), got %q", testCase.expectedName, workflow.Name)
 			}
-			for _, otherName := range []string{models.NorthStarCheckVerified, models.NorthStarCheckDeploymentLive, models.NorthStarCheckStillRunning} {
-				if other := northStarFindCheck(t, workflow, otherName); other.Status != models.NorthStarCheckPass {
+			for _, otherName := range []string{monitormodels.NorthStarCheckVerified, monitormodels.NorthStarCheckDeploymentLive, monitormodels.NorthStarCheckStillRunning} {
+				if other := northStarFindCheck(t, workflow, otherName); other.Status != monitormodels.NorthStarCheckPass {
 					t.Errorf("expected %s to still run and pass, got %+v", otherName, other)
 				}
 			}

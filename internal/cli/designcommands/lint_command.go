@@ -10,7 +10,7 @@ import (
 	"harness_cli/internal/cli/sharedcommands"
 	"harness_cli/internal/dtos/designdtos"
 	"harness_cli/internal/mappers/designmappers"
-	"harness_cli/internal/models"
+	"harness_cli/internal/models/designmodels"
 	"harness_cli/internal/services/design"
 )
 
@@ -47,7 +47,7 @@ func NewLintCommand(specLintService design.SpecLintService) *cobra.Command {
 		},
 	}
 
-	lintCommand.Flags().StringVar(&filePath, "file", models.DefaultSpecPath, "the spec file, relative to the forge folder")
+	lintCommand.Flags().StringVar(&filePath, "file", designmodels.DefaultSpecPath, "the spec file, relative to the forge folder")
 	lintCommand.Flags().BoolVar(&printJSON, "json", false, "print the lint report as JSON")
 	return lintCommand
 }

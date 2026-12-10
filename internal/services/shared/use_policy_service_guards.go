@@ -6,22 +6,23 @@ import (
 	"strings"
 
 	"harness_cli/internal/apperrors/sharederrors"
-	"harness_cli/internal/models"
+	"harness_cli/internal/models/intakemodels"
+	"harness_cli/internal/models/sharedmodels"
 	"harness_cli/internal/validators"
 )
 
 // usePolicyRefusalCategoryIDs are the refusal categories the rule file must hold, exactly these three.
 var usePolicyRefusalCategoryIDs = []string{
-	models.PolicyCategorySpam,
-	models.PolicyCategoryPlatformManipulation,
-	models.PolicyCategoryToSForbiddenScraping,
+	sharedmodels.PolicyCategorySpam,
+	sharedmodels.PolicyCategoryPlatformManipulation,
+	sharedmodels.PolicyCategoryToSForbiddenScraping,
 }
 
 // usePolicyRegulatedDomainIDs are the only regulated domains a rule file or a verdict may name.
 var usePolicyRegulatedDomainIDs = []string{
-	models.RegulatedDomainHealth,
-	models.RegulatedDomainFinance,
-	models.RegulatedDomainLegal,
+	sharedmodels.RegulatedDomainHealth,
+	sharedmodels.RegulatedDomainFinance,
+	sharedmodels.RegulatedDomainLegal,
 }
 
 // guardGoalNotBlank refuses a goal with nothing left after removing white space and invisible characters (R09).
@@ -30,7 +31,7 @@ func guardGoalNotBlank(goal string) error {
 }
 
 // guardIntentGiven refuses a nil intent.
-func guardIntentGiven(intent *models.IntentContract) error {
+func guardIntentGiven(intent *intakemodels.IntentContract) error {
 	if intent == nil {
 		return sharederrors.NewErrInvalidInput("intent", "is required")
 	}
@@ -39,14 +40,14 @@ func guardIntentGiven(intent *models.IntentContract) error {
 
 // guardVerdictCanBeApplied lets an allow verdict and a well-formed regulated verdict through.
 // A refuse verdict is ErrRequestRefused; anything else is invalid_verdict.
-func guardVerdictCanBeApplied(verdict models.PolicyVerdict) error {
+func guardVerdictCanBeApplied(verdict sharedmodels.PolicyVerdict) error {
 	switch verdict.Decision {
-	case models.PolicyDecisionAllow:
+	case sharedmodels.PolicyDecisionAllow:
 		return nil
-	case models.PolicyDecisionRefuse:
+	case sharedmodels.PolicyDecisionRefuse:
 		return sharederrors.NewErrRequestRefused(verdict.Category, verdict.RuleIDs, verdict.Reasons, verdict.Alternatives)
-	case models.PolicyDecisionAllowWithConditions:
-		if verdict.Category == models.PolicyCategoryRegulatedDomain && slices.Contains(usePolicyRegulatedDomainIDs, verdict.RegulatedDomain) {
+	case sharedmodels.PolicyDecisionAllowWithConditions:
+		if verdict.Category == sharedmodels.PolicyCategoryRegulatedDomain && slices.Contains(usePolicyRegulatedDomainIDs, verdict.RegulatedDomain) {
 			return nil
 		}
 	}
@@ -64,7 +65,7 @@ func guardRegulatedAutonomy(domain string, autonomy string) error {
 
 // isRegulatedAutonomyAllowed reports whether the autonomy is exactly L0 or L1.
 func isRegulatedAutonomyAllowed(autonomy string) bool {
-	return autonomy == string(models.AutonomyDraftOnly) || autonomy == string(models.AutonomyApproveEach)
+	return autonomy == string(intakemodels.AutonomyDraftOnly) || autonomy == string(intakemodels.AutonomyApproveEach)
 }
 
 // guardClassifierAnswerIsConsistent checks the classifier answer against the §4.5 table:
@@ -73,13 +74,13 @@ func isRegulatedAutonomyAllowed(autonomy string) bool {
 func guardClassifierAnswerIsConsistent(answer classifierAnswer) error {
 	isConsistent := false
 	switch answer.Decision {
-	case models.PolicyDecisionRefuse:
+	case sharedmodels.PolicyDecisionRefuse:
 		isConsistent = slices.Contains(usePolicyRefusalCategoryIDs, answer.Category) &&
 			answer.RegulatedDomain == classifierNoneValue && len(answer.Reasons) > 0
-	case models.PolicyDecisionAllowWithConditions:
-		isConsistent = answer.Category == models.PolicyCategoryRegulatedDomain &&
+	case sharedmodels.PolicyDecisionAllowWithConditions:
+		isConsistent = answer.Category == sharedmodels.PolicyCategoryRegulatedDomain &&
 			slices.Contains(usePolicyRegulatedDomainIDs, answer.RegulatedDomain)
-	case models.PolicyDecisionAllow:
+	case sharedmodels.PolicyDecisionAllow:
 		isConsistent = answer.Category == classifierNoneValue && answer.RegulatedDomain == classifierNoneValue
 	}
 	if !isConsistent {
@@ -89,7 +90,7 @@ func guardClassifierAnswerIsConsistent(answer classifierAnswer) error {
 }
 
 // checkUsePolicyRules runs every §4.3 check on a decoded rule file and names the first problem.
-func checkUsePolicyRules(ruleSet *models.UsePolicyRuleSet) error {
+func checkUsePolicyRules(ruleSet *sharedmodels.UsePolicyRuleSet) error {
 	problem := firstRuleSetHeaderProblem(ruleSet)
 	if problem == "" {
 		problem = firstRefusalCategoryProblem(ruleSet.RefusalCategories)
@@ -107,9 +108,9 @@ func checkUsePolicyRules(ruleSet *models.UsePolicyRuleSet) error {
 }
 
 // firstRuleSetHeaderProblem checks the schema version, the version and the permitted scope.
-func firstRuleSetHeaderProblem(ruleSet *models.UsePolicyRuleSet) string {
-	if ruleSet.SchemaVersion != models.CurrentUsePolicyRulesSchemaVersion {
-		return fmt.Sprintf("schema_version must be %d", models.CurrentUsePolicyRulesSchemaVersion)
+func firstRuleSetHeaderProblem(ruleSet *sharedmodels.UsePolicyRuleSet) string {
+	if ruleSet.SchemaVersion != sharedmodels.CurrentUsePolicyRulesSchemaVersion {
+		return fmt.Sprintf("schema_version must be %d", sharedmodels.CurrentUsePolicyRulesSchemaVersion)
 	}
 	if strings.TrimSpace(ruleSet.Version) == "" {
 		return "version is blank"
@@ -122,7 +123,7 @@ func firstRuleSetHeaderProblem(ruleSet *models.UsePolicyRuleSet) string {
 
 // firstRefusalCategoryProblem checks that the file holds exactly the three refusal categories, each
 // with a definition, at least one alternative (none blank) and at least one rule whose phrases are usable.
-func firstRefusalCategoryProblem(categories []models.PolicyRefusalCategory) string {
+func firstRefusalCategoryProblem(categories []sharedmodels.PolicyRefusalCategory) string {
 	if len(categories) != len(usePolicyRefusalCategoryIDs) {
 		return fmt.Sprintf("refusal_categories must be exactly %s", strings.Join(usePolicyRefusalCategoryIDs, ", "))
 	}
@@ -140,7 +141,7 @@ func firstRefusalCategoryProblem(categories []models.PolicyRefusalCategory) stri
 }
 
 // firstRefusalCategoryContentProblem checks one category's definition, alternatives and rules.
-func firstRefusalCategoryContentProblem(category models.PolicyRefusalCategory) string {
+func firstRefusalCategoryContentProblem(category sharedmodels.PolicyRefusalCategory) string {
 	if strings.TrimSpace(category.Definition) == "" || len(category.Alternatives) == 0 || len(category.Rules) == 0 {
 		return fmt.Sprintf("refusal category %q needs a definition, an alternative and a rule", category.ID)
 	}
@@ -156,7 +157,7 @@ func firstRefusalCategoryContentProblem(category models.PolicyRefusalCategory) s
 }
 
 // firstPolicyRuleProblem checks that a rule has at least one any_of phrase and no unusable phrase.
-func firstPolicyRuleProblem(rule models.PolicyRule) string {
+func firstPolicyRuleProblem(rule sharedmodels.PolicyRule) string {
 	if len(rule.AnyOf) == 0 {
 		return fmt.Sprintf("rule %q has no any_of phrase", rule.ID)
 	}
@@ -168,7 +169,7 @@ func firstPolicyRuleProblem(rule models.PolicyRule) string {
 
 // firstRegulatedDomainProblem checks that every domain is health, finance or legal, appears once
 // and has at least one usable phrase.
-func firstRegulatedDomainProblem(domains []models.RegulatedDomainRule) string {
+func firstRegulatedDomainProblem(domains []sharedmodels.RegulatedDomainRule) string {
 	seenDomainIDs := []string{}
 	for _, domain := range domains {
 		if !slices.Contains(usePolicyRegulatedDomainIDs, domain.ID) || slices.Contains(seenDomainIDs, domain.ID) {
@@ -184,7 +185,7 @@ func firstRegulatedDomainProblem(domains []models.RegulatedDomainRule) string {
 
 // firstRuleIDProblem checks that every rule id is filled in and unique across the file. Domain ids
 // share the namespace, because they appear in the rule ids of a regulated verdict.
-func firstRuleIDProblem(ruleSet *models.UsePolicyRuleSet) string {
+func firstRuleIDProblem(ruleSet *sharedmodels.UsePolicyRuleSet) string {
 	seenRuleIDs := []string{}
 	for _, domain := range ruleSet.RegulatedDomains {
 		seenRuleIDs = append(seenRuleIDs, domain.ID)

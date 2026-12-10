@@ -10,7 +10,7 @@ import (
 	"harness_cli/internal/apperrors/designerrors"
 	"harness_cli/internal/apperrors/sharederrors"
 	"harness_cli/internal/dtos/designdtos"
-	"harness_cli/internal/models"
+	"harness_cli/internal/models/designmodels"
 	"harness_cli/internal/services/shared"
 )
 
@@ -26,33 +26,33 @@ const dataHandlingCommandSectionB = "  b balanced: 2 nodes send data out\n" +
 // The S38 methods come from the embedded S38 command fake.
 type dataHandlingCommandFakeService struct {
 	designCommandFakeService
-	disclosed            models.DisclosedDesignOutcome
+	disclosed            designmodels.DisclosedDesignOutcome
 	disclosedError       error
 	disclosedCounts      []int
 	disclosedPrompters   []shared.Prompter
-	disclosedPickRecord  models.DataHandlingRecord
+	disclosedPickRecord  designmodels.DataHandlingRecord
 	disclosedPickError   error
 	disclosedPickLetters []string
-	recorded             models.DataHandlingRecord
+	recorded             designmodels.DataHandlingRecord
 	recordedError        error
 	recordedCalls        int
 }
 
 // RunDesignDisclosed records the count and prompter and returns the script.
-func (service *dataHandlingCommandFakeService) RunDesignDisclosed(ctx context.Context, count int, prompter shared.Prompter) (models.DisclosedDesignOutcome, error) {
+func (service *dataHandlingCommandFakeService) RunDesignDisclosed(ctx context.Context, count int, prompter shared.Prompter) (designmodels.DisclosedDesignOutcome, error) {
 	service.disclosedCounts = append(service.disclosedCounts, count)
 	service.disclosedPrompters = append(service.disclosedPrompters, prompter)
 	return service.disclosed, service.disclosedError
 }
 
 // PickVariantDisclosed records the letter and returns the script.
-func (service *dataHandlingCommandFakeService) PickVariantDisclosed(letter string) (models.DataHandlingRecord, error) {
+func (service *dataHandlingCommandFakeService) PickVariantDisclosed(letter string) (designmodels.DataHandlingRecord, error) {
 	service.disclosedPickLetters = append(service.disclosedPickLetters, letter)
 	return service.disclosedPickRecord, service.disclosedPickError
 }
 
 // FindRecordedDataHandling counts the call and returns the script.
-func (service *dataHandlingCommandFakeService) FindRecordedDataHandling() (models.DataHandlingRecord, error) {
+func (service *dataHandlingCommandFakeService) FindRecordedDataHandling() (designmodels.DataHandlingRecord, error) {
 	service.recordedCalls++
 	return service.recorded, service.recordedError
 }
@@ -63,12 +63,12 @@ func (service *dataHandlingCommandFakeService) totalCalls() int {
 }
 
 // dataHandlingCommandSummaryB is the example summary of variant b.
-func dataHandlingCommandSummaryB() models.DataHandlingSummary {
-	return models.DataHandlingSummary{
-		Flows: []models.DataFlow{
-			{NodeID: "draft", NodeKind: "llm", Category: models.DataDestinationModelProvider, Reason: "it is an llm node", Model: "claude-sonnet-4-5",
+func dataHandlingCommandSummaryB() designmodels.DataHandlingSummary {
+	return designmodels.DataHandlingSummary{
+		Flows: []designmodels.DataFlow{
+			{NodeID: "draft", NodeKind: "llm", Category: designmodels.DataDestinationModelProvider, Reason: "it is an llm node", Model: "claude-sonnet-4-5",
 				Fields: []string{"research.out.claims"}, Hosts: []string{"api.anthropic.com"}, Declared: true},
-			{NodeID: "post", NodeKind: "action", Category: models.DataDestinationTarget, Reason: "it makes an external write", Uses: "x-api",
+			{NodeID: "post", NodeKind: "action", Category: designmodels.DataDestinationTarget, Reason: "it makes an external write", Uses: "x-api",
 				Fields: []string{"draft.out.text"}, Hosts: []string{"api.x.com"}, Declared: true},
 		},
 		UndeclaredNodeIDs: []string{},
@@ -77,14 +77,14 @@ func dataHandlingCommandSummaryB() models.DataHandlingSummary {
 }
 
 // dataHandlingCommandDisclosedOutcome is the §4.7 example: a stays local, b sends to two hosts, c has an undeclared node.
-func dataHandlingCommandDisclosedOutcome(outcome models.DesignOutcome) models.DisclosedDesignOutcome {
-	return models.DisclosedDesignOutcome{
+func dataHandlingCommandDisclosedOutcome(outcome designmodels.DesignOutcome) designmodels.DisclosedDesignOutcome {
+	return designmodels.DisclosedDesignOutcome{
 		DesignOutcome: outcome,
-		DataHandling: []models.VariantDataHandling{
-			{Letter: "a", Style: "conservative", Summary: models.DataHandlingSummary{StaysLocal: true, Flows: []models.DataFlow{}, UndeclaredNodeIDs: []string{}, Hosts: []string{}}},
+		DataHandling: []designmodels.VariantDataHandling{
+			{Letter: "a", Style: "conservative", Summary: designmodels.DataHandlingSummary{StaysLocal: true, Flows: []designmodels.DataFlow{}, UndeclaredNodeIDs: []string{}, Hosts: []string{}}},
 			{Letter: "b", Style: "balanced", Summary: dataHandlingCommandSummaryB()},
-			{Letter: "c", Style: "autonomous", Summary: models.DataHandlingSummary{
-				Flows:             []models.DataFlow{{NodeID: "notify", NodeKind: "action", Category: models.DataDestinationConnector, Reason: "it calls a connector", Uses: "mailer", Fields: []string{}, Hosts: []string{}}},
+			{Letter: "c", Style: "autonomous", Summary: designmodels.DataHandlingSummary{
+				Flows:             []designmodels.DataFlow{{NodeID: "notify", NodeKind: "action", Category: designmodels.DataDestinationConnector, Reason: "it calls a connector", Uses: "mailer", Fields: []string{}, Hosts: []string{}}},
 				UndeclaredNodeIDs: []string{"notify"}, Hosts: []string{},
 			}},
 		},
@@ -92,9 +92,9 @@ func dataHandlingCommandDisclosedOutcome(outcome models.DesignOutcome) models.Di
 }
 
 // dataHandlingCommandRecordB is the §4.7 recorded variant b.
-func dataHandlingCommandRecordB() models.DataHandlingRecord {
-	return models.DataHandlingRecord{
-		SchemaVersion: models.CurrentDataHandlingSchemaVersion, Variant: "b", Style: "balanced", SpecHash: dataHandlingCommandHash,
+func dataHandlingCommandRecordB() designmodels.DataHandlingRecord {
+	return designmodels.DataHandlingRecord{
+		SchemaVersion: designmodels.CurrentDataHandlingSchemaVersion, Variant: "b", Style: "balanced", SpecHash: dataHandlingCommandHash,
 		RecordedAt: time.Date(2026, 12, 9, 9, 0, 0, 0, time.UTC), Summary: dataHandlingCommandSummaryB(),
 	}
 }

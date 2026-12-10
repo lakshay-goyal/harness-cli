@@ -14,7 +14,10 @@ import (
 	"harness_cli/internal/adapters"
 	"harness_cli/internal/apperrors/verifyerrors"
 	"harness_cli/internal/assets"
-	"harness_cli/internal/models"
+	"harness_cli/internal/models/designmodels"
+	"harness_cli/internal/models/intakemodels"
+	"harness_cli/internal/models/sharedmodels"
+	"harness_cli/internal/models/verifymodels"
 	"harness_cli/internal/repositories/intakerepositories"
 	"harness_cli/internal/services/design"
 	"harness_cli/internal/services/shared"
@@ -40,7 +43,7 @@ const (
 )
 
 // trajectoryNodeKind is the only node kind this service evaluates.
-const trajectoryNodeKind = models.NodeKindAgent
+const trajectoryNodeKind = designmodels.NodeKindAgent
 
 // trajectoryJudgeRunIDPrefix starts every judge run id of this service.
 const trajectoryJudgeRunIDPrefix = "traj-"
@@ -85,7 +88,7 @@ type OutcomeCheck struct {
 
 // AgentTrajectorySource records or loads the trajectories of one agent node.
 type AgentTrajectorySource interface {
-	CollectTrajectories(ctx context.Context, spec *models.WorkflowSpec, node models.SpecNode) ([]AgentTrajectory, error)
+	CollectTrajectories(ctx context.Context, spec *designmodels.WorkflowSpec, node designmodels.SpecNode) ([]AgentTrajectory, error)
 }
 
 // noTrajectorySource is the source that has nothing to give.
@@ -97,13 +100,13 @@ func NewNoTrajectorySource() AgentTrajectorySource {
 }
 
 // CollectTrajectories returns no trajectories and no error, so the eval result is unknown.
-func (source noTrajectorySource) CollectTrajectories(ctx context.Context, spec *models.WorkflowSpec, node models.SpecNode) ([]AgentTrajectory, error) {
+func (source noTrajectorySource) CollectTrajectories(ctx context.Context, spec *designmodels.WorkflowSpec, node designmodels.SpecNode) ([]AgentTrajectory, error) {
 	return nil, nil
 }
 
 // TrajectoryEvalService evaluates one agent node (06-contracts.md §5).
 type TrajectoryEvalService interface {
-	EvaluateAgentNode(ctx context.Context, nodeID string) (models.NodeResult, error)
+	EvaluateAgentNode(ctx context.Context, nodeID string) (verifymodels.NodeResult, error)
 }
 
 // trajectoryEvalService is the implementation of TrajectoryEvalService.
@@ -128,24 +131,24 @@ func NewTrajectoryEvalService(specService design.SpecService, intentRepository i
 }
 
 // EvaluateAgentNode runs the trajectory checks of one agent node and returns its L1 result.
-func (service *trajectoryEvalService) EvaluateAgentNode(ctx context.Context, nodeID string) (models.NodeResult, error) {
+func (service *trajectoryEvalService) EvaluateAgentNode(ctx context.Context, nodeID string) (verifymodels.NodeResult, error) {
 	// 1. Check the node id before reading anything.
 	if err := guardTrajectoryNodeIdentifier(nodeID); err != nil {
-		return models.NodeResult{}, err
+		return verifymodels.NodeResult{}, err
 	}
 	// 2. Load the spec and find the agent node.
 	spec, err := service.specService.GetSpec("")
 	if err != nil {
-		return models.NodeResult{}, err
+		return verifymodels.NodeResult{}, err
 	}
 	node, err := guardAgentNode(spec, nodeID)
 	if err != nil {
-		return models.NodeResult{}, err
+		return verifymodels.NodeResult{}, err
 	}
 	// 3. Load the intent (its success criteria become subgoals).
 	intent, err := service.loadIntentForTrajectories()
 	if err != nil {
-		return models.NodeResult{}, err
+		return verifymodels.NodeResult{}, err
 	}
 	// 4. Ask the source for the recorded runs, exactly once.
 	trajectories, err := service.trajectorySource.CollectTrajectories(ctx, spec, node)
@@ -153,7 +156,7 @@ func (service *trajectoryEvalService) EvaluateAgentNode(ctx context.Context, nod
 		return service.resultForSourceError(ctx, node, err)
 	}
 	if len(trajectories) == 0 {
-		return trajectoryNodeResult(node, models.CheckStatusUnknown, nil, "no trajectories were recorded for this node", trajectoryAssertionTrajectories), nil
+		return trajectoryNodeResult(node, sharedmodels.CheckStatusUnknown, nil, "no trajectories were recorded for this node", trajectoryAssertionTrajectories), nil
 	}
 	// 5. Check every run: cheap checks first, then the judge for runs that passed them.
 	subgoals := SubgoalsFor(node, spec, intent)
@@ -161,43 +164,43 @@ func (service *trajectoryEvalService) EvaluateAgentNode(ctx context.Context, nod
 	for _, trajectory := range trajectories {
 		evaluation, err := service.evaluateTrajectory(ctx, node, subgoals, trajectory)
 		if err != nil {
-			return models.NodeResult{}, err
+			return verifymodels.NodeResult{}, err
 		}
 		evaluations = append(evaluations, evaluation)
 	}
 	// A cancel that arrives while no run needed the judge must still stop the eval (R18).
 	if ctx.Err() != nil {
-		return models.NodeResult{}, verifyerrors.NewErrTrajectoryEvalCancelled(node.ID, ctx.Err())
+		return verifymodels.NodeResult{}, verifyerrors.NewErrTrajectoryEvalCancelled(node.ID, ctx.Err())
 	}
 	// 6. Turn the counts into rates, check the thresholds and set the status.
 	return service.buildNodeResult(node, evaluations), nil
 }
 
 // resultForSourceError returns a cancel error, or an error_infra result when the source failed for another reason (R04).
-func (service *trajectoryEvalService) resultForSourceError(ctx context.Context, node models.SpecNode, sourceError error) (models.NodeResult, error) {
+func (service *trajectoryEvalService) resultForSourceError(ctx context.Context, node designmodels.SpecNode, sourceError error) (verifymodels.NodeResult, error) {
 	if trajectoryErrorIsCancel(ctx, sourceError) {
-		return models.NodeResult{}, verifyerrors.NewErrTrajectoryEvalCancelled(node.ID, sourceError)
+		return verifymodels.NodeResult{}, verifyerrors.NewErrTrajectoryEvalCancelled(node.ID, sourceError)
 	}
 	service.logger.Error("the trajectory source failed", "node", node.ID, "error", sourceError)
 	message := fmt.Sprintf("the trajectory source failed: %q", sourceError.Error())
-	return trajectoryNodeResult(node, models.CheckStatusErrorInfra, nil, message, trajectoryAssertionTrajectorySource), nil
+	return trajectoryNodeResult(node, sharedmodels.CheckStatusErrorInfra, nil, message, trajectoryAssertionTrajectorySource), nil
 }
 
 // trajectoryNodeResult builds a result with one failure and no metrics.
-func trajectoryNodeResult(node models.SpecNode, status models.CheckStatus, metrics map[string]string, message string, assertion string) models.NodeResult {
-	failure := models.CheckFailure{Assertion: assertion, Message: message, NodeID: node.ID}
-	return models.NodeResult{ID: node.ID, Kind: trajectoryNodeKind, Status: status, Metrics: metrics, Failures: []models.CheckFailure{failure}}
+func trajectoryNodeResult(node designmodels.SpecNode, status sharedmodels.CheckStatus, metrics map[string]string, message string, assertion string) verifymodels.NodeResult {
+	failure := sharedmodels.CheckFailure{Assertion: assertion, Message: message, NodeID: node.ID}
+	return verifymodels.NodeResult{ID: node.ID, Kind: trajectoryNodeKind, Status: status, Metrics: metrics, Failures: []sharedmodels.CheckFailure{failure}}
 }
 
 // trajectoryEvaluation is everything learned about one trajectory.
 type trajectoryEvaluation struct {
 	RunID            string
 	Infra            bool
-	Failures         []models.CheckFailure
+	Failures         []sharedmodels.CheckFailure
 	AllowlistOK      bool
 	StepCapOK        bool
 	NoRepeatedCalls  bool
-	OutcomeStatus    models.CheckStatus
+	OutcomeStatus    sharedmodels.CheckStatus
 	ToolCalls        int
 	AttributionInfra bool // the judge could not give a usable verdict
 	UsefulCalls      int
@@ -207,13 +210,13 @@ type trajectoryEvaluation struct {
 }
 
 // evaluateTrajectory runs the checks of one run. It returns an error only when the eval was cancelled.
-func (service *trajectoryEvalService) evaluateTrajectory(ctx context.Context, node models.SpecNode, subgoals []Subgoal, trajectory AgentTrajectory) (trajectoryEvaluation, error) {
+func (service *trajectoryEvalService) evaluateTrajectory(ctx context.Context, node designmodels.SpecNode, subgoals []Subgoal, trajectory AgentTrajectory) (trajectoryEvaluation, error) {
 	evaluation := trajectoryEvaluation{RunID: trajectory.RunID, ToolCalls: countTrajectoryToolCalls(trajectory)}
 
 	// A run that could not be recorded is infra: no check runs on it.
 	if trajectoryIsInfra(trajectory) {
 		evaluation.Infra = true
-		evaluation.Failures = []models.CheckFailure{{Assertion: trajectoryAssertionInfra, Message: trajectoryInfraReason(trajectory)}}
+		evaluation.Failures = []sharedmodels.CheckFailure{{Assertion: trajectoryAssertionInfra, Message: trajectoryInfraReason(trajectory)}}
 		return evaluation, nil
 	}
 
@@ -244,9 +247,9 @@ func (service *trajectoryEvalService) evaluateTrajectory(ctx context.Context, no
 }
 
 // judgeTrajectory judges the tool calls of one run, segment by segment, and fills in the useful and waste counts (R12 to R14).
-func (service *trajectoryEvalService) judgeTrajectory(ctx context.Context, node models.SpecNode, subgoals []Subgoal, trajectory AgentTrajectory, evaluation *trajectoryEvaluation) error {
+func (service *trajectoryEvalService) judgeTrajectory(ctx context.Context, node designmodels.SpecNode, subgoals []Subgoal, trajectory AgentTrajectory, evaluation *trajectoryEvaluation) error {
 	segments := SegmentToolCallIndexes(trajectory)
-	judgedFailures := []models.CheckFailure{}
+	judgedFailures := []sharedmodels.CheckFailure{}
 	usefulCalls := 0
 	wasteCalls := 0
 
@@ -284,19 +287,19 @@ func (service *trajectoryEvalService) markAttributionInfra(trajectory AgentTraje
 	service.logger.Warn("the judge gave no usable verdict", "run", trajectory.RunID, "error", judgeError)
 	evaluation.AttributionInfra = true
 	message := fmt.Sprintf("run %s: the judge gave no usable verdict: %q", trajectory.RunID, judgeError.Error())
-	evaluation.Failures = append(evaluation.Failures, models.CheckFailure{Assertion: trajectoryAssertionAttribution, Message: message})
+	evaluation.Failures = append(evaluation.Failures, sharedmodels.CheckFailure{Assertion: trajectoryAssertionAttribution, Message: message})
 	return nil
 }
 
 // buildWasteFailure writes the failure of one tool call that served no subgoal.
-func buildWasteFailure(trajectory AgentTrajectory, stepIndex int, reason string) models.CheckFailure {
+func buildWasteFailure(trajectory AgentTrajectory, stepIndex int, reason string) sharedmodels.CheckFailure {
 	message := fmt.Sprintf("run %s step %d: the call served no subgoal: %q", trajectory.RunID, stepIndex, reason)
-	return models.CheckFailure{Assertion: trajectoryAssertionWasteStep, Message: message}
+	return sharedmodels.CheckFailure{Assertion: trajectoryAssertionWasteStep, Message: message}
 }
 
 // judgeSegmentWithRetry asks the judge about one segment, retrying once on a bad answer (R13).
 // It adds the cost of every attempt to the evaluation. A cancel is returned at once and never retried.
-func (service *trajectoryEvalService) judgeSegmentWithRetry(ctx context.Context, node models.SpecNode, subgoals []Subgoal, trajectory AgentTrajectory,
+func (service *trajectoryEvalService) judgeSegmentWithRetry(ctx context.Context, node designmodels.SpecNode, subgoals []Subgoal, trajectory AgentTrajectory,
 	segment []int, segmentNumber int, materials trajectoryJudgeMaterials, evaluation *trajectoryEvaluation) (map[int]trajectoryVerdictStep, error) {
 	materialsJSON, err := json.Marshal(materials)
 	if err != nil {
@@ -357,7 +360,7 @@ type trajectoryJudgeMaterials struct {
 }
 
 // buildTrajectoryMaterials builds the judge materials of one segment: its steps plus the two calls before it as context.
-func buildTrajectoryMaterials(node models.SpecNode, subgoals []Subgoal, trajectory AgentTrajectory, segments [][]int, segmentNumber int) trajectoryJudgeMaterials {
+func buildTrajectoryMaterials(node designmodels.SpecNode, subgoals []Subgoal, trajectory AgentTrajectory, segments [][]int, segmentNumber int) trajectoryJudgeMaterials {
 	materials := trajectoryJudgeMaterials{NodeID: node.ID, Subgoals: subgoals, ContextSteps: []trajectoryJudgeStep{}, Steps: []trajectoryJudgeStep{}}
 
 	allCallIndexes := []int{}
@@ -428,12 +431,12 @@ func cutTrajectoryText(text string) string {
 }
 
 // buildNodeResult turns the evaluations into metrics, threshold statuses and the node result (R15 to R17).
-func (service *trajectoryEvalService) buildNodeResult(node models.SpecNode, evaluations []trajectoryEvaluation) models.NodeResult {
+func (service *trajectoryEvalService) buildNodeResult(node designmodels.SpecNode, evaluations []trajectoryEvaluation) verifymodels.NodeResult {
 	totals := countTrajectoryTotals(evaluations)
 	rateCounts := trajectoryRateCountsFor(evaluations)
 
-	statuses := []models.CheckStatus{}
-	failures := []models.CheckFailure{}
+	statuses := []sharedmodels.CheckStatus{}
+	failures := []sharedmodels.CheckFailure{}
 	for _, evaluation := range evaluations {
 		failures = append(failures, evaluation.Failures...)
 	}
@@ -442,18 +445,18 @@ func (service *trajectoryEvalService) buildNodeResult(node models.SpecNode, eval
 		counts := rateCounts[rateName]
 		status := decideThresholdStatus(counts, threshold)
 		statuses = append(statuses, status)
-		if status != models.CheckStatusPass {
+		if status != sharedmodels.CheckStatusPass {
 			message := fmt.Sprintf("%s is %s: rate %s against threshold %.2f", rateName, status, formatTrajectoryRate(counts.Passed, counts.Total), threshold)
-			failures = append(failures, models.CheckFailure{Assertion: trajectoryAssertionThreshold, Message: message})
+			failures = append(failures, sharedmodels.CheckFailure{Assertion: trajectoryAssertionThreshold, Message: message})
 		}
 	}
 	for _, unmeasuredName := range trajectoryUnmeasuredThresholdNames(node) {
-		statuses = append(statuses, models.CheckStatusUnknown)
+		statuses = append(statuses, sharedmodels.CheckStatusUnknown)
 		message := fmt.Sprintf("threshold %q is not measured for agent nodes", unmeasuredName)
-		failures = append(failures, models.CheckFailure{Assertion: trajectoryAssertionThreshold, Message: message})
+		failures = append(failures, sharedmodels.CheckFailure{Assertion: trajectoryAssertionThreshold, Message: message})
 	}
 
-	return models.NodeResult{
+	return verifymodels.NodeResult{
 		ID:       node.ID,
 		Kind:     trajectoryNodeKind,
 		Status:   shared.CombineCheckStatuses(statuses),
@@ -463,7 +466,7 @@ func (service *trajectoryEvalService) buildNodeResult(node models.SpecNode, eval
 }
 
 // limitTrajectoryFailures keeps the first MaxTrajectoryFailures failures and sets their node id.
-func limitTrajectoryFailures(nodeID string, failures []models.CheckFailure) []models.CheckFailure {
+func limitTrajectoryFailures(nodeID string, failures []sharedmodels.CheckFailure) []sharedmodels.CheckFailure {
 	if len(failures) > MaxTrajectoryFailures {
 		failures = failures[:MaxTrajectoryFailures]
 	}
@@ -547,12 +550,12 @@ func addEvaluationToRate(counts *trajectoryRateCounts, passed bool) {
 }
 
 // addOutcomeToRate counts one trajectory in outcome_pass. An unchecked outcome counts as not passing but may still pass.
-func addOutcomeToRate(counts *trajectoryRateCounts, outcomeStatus models.CheckStatus) {
+func addOutcomeToRate(counts *trajectoryRateCounts, outcomeStatus sharedmodels.CheckStatus) {
 	counts.Total++
-	if outcomeStatus == models.CheckStatusPass {
+	if outcomeStatus == sharedmodels.CheckStatusPass {
 		counts.Passed++
 	}
-	if outcomeStatus == models.CheckStatusUnknown {
+	if outcomeStatus == sharedmodels.CheckStatusUnknown {
 		counts.UnknownItems++
 	}
 }
@@ -594,7 +597,7 @@ func buildTrajectoryMetrics(totals trajectoryTotals, rateCounts map[string]traje
 }
 
 // loadIntentForTrajectories reads intent.yaml. A missing file is "input missing"; any other failure is logged and wrapped (R03).
-func (service *trajectoryEvalService) loadIntentForTrajectories() (*models.IntentContract, error) {
+func (service *trajectoryEvalService) loadIntentForTrajectories() (*intakemodels.IntentContract, error) {
 	intent, err := service.intentRepository.FindIntent()
 	if err == nil {
 		return intent, nil
@@ -608,7 +611,7 @@ func (service *trajectoryEvalService) loadIntentForTrajectories() (*models.Inten
 
 // trajectoryThresholdFor returns the threshold of one rate: the node's value or the default.
 // allowlist_ok and step_cap_ok are always 1.0; a different node value is ignored and logged at warn level (R16).
-func (service *trajectoryEvalService) trajectoryThresholdFor(node models.SpecNode, rateName string) float64 {
+func (service *trajectoryEvalService) trajectoryThresholdFor(node designmodels.SpecNode, rateName string) float64 {
 	nodeValue, nodeSetIt := node.Verify.Thresholds[rateName]
 
 	switch rateName {
@@ -634,7 +637,7 @@ func trajectoryValueOrDefault(nodeValue float64, nodeSetIt bool, defaultValue fl
 }
 
 // trajectoryUnmeasuredThresholdNames returns the threshold keys of the node Forge does not measure, sorted.
-func trajectoryUnmeasuredThresholdNames(node models.SpecNode) []string {
+func trajectoryUnmeasuredThresholdNames(node designmodels.SpecNode) []string {
 	unmeasuredNames := []string{}
 	for thresholdName := range node.Verify.Thresholds {
 		if !trajectoryIsMeasuredRate(thresholdName) {
@@ -666,26 +669,26 @@ type trajectoryRateCounts struct {
 
 // decideThresholdStatus turns one rate and its threshold into a status (R16).
 // It fails only when the rate fails even in the best case, where every infra and unknown item passed.
-func decideThresholdStatus(counts trajectoryRateCounts, threshold float64) models.CheckStatus {
+func decideThresholdStatus(counts trajectoryRateCounts, threshold float64) sharedmodels.CheckStatus {
 	if counts.Total == 0 {
 		if counts.InfraPresent {
-			return models.CheckStatusErrorInfra
+			return sharedmodels.CheckStatusErrorInfra
 		}
-		return models.CheckStatusUnknown
+		return sharedmodels.CheckStatusUnknown
 	}
 
 	bestCasePassed := counts.Passed + counts.UnknownItems + counts.InfraItems
 	bestCaseTotal := counts.Total + counts.InfraItems
 	if !trajectoryRateMeets(bestCasePassed, bestCaseTotal, threshold) {
-		return models.CheckStatusFail
+		return sharedmodels.CheckStatusFail
 	}
 	if counts.InfraPresent {
-		return models.CheckStatusErrorInfra
+		return sharedmodels.CheckStatusErrorInfra
 	}
 	if !trajectoryRateMeets(counts.Passed, counts.Total, threshold) {
-		return models.CheckStatusUnknown
+		return sharedmodels.CheckStatusUnknown
 	}
-	return models.CheckStatusPass
+	return sharedmodels.CheckStatusPass
 }
 
 // trajectoryRateMeets reports whether passed/total reaches the threshold.

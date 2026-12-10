@@ -10,7 +10,7 @@ import (
 
 	"harness_cli/internal/apperrors/designerrors"
 	"harness_cli/internal/apperrors/sharederrors"
-	"harness_cli/internal/models"
+	"harness_cli/internal/models/designmodels"
 )
 
 // specReviewVerdictNodeIdentifiers are the node ids the verdict tests use.
@@ -125,11 +125,11 @@ func TestSpecReviewOrdersFindingsAndComputesTheVerdict(t *testing.T) {
 		expectedOrder   []string
 		expectedVerdict string
 	}{
-		{"only minor passes", []string{"minor", "minor"}, []string{"a", "b"}, []string{"a", "b"}, models.SpecReviewVerdictPass},
-		{"one major among minors fixes and comes first", []string{"minor", "major", "minor"}, []string{"a", "b", "c"}, []string{"b", "a", "c"}, models.SpecReviewVerdictFix},
-		{"minor block major block", []string{"minor", "block", "major", "block"}, []string{"a", "b", "c", "d"}, []string{"b", "d", "c", "a"}, models.SpecReviewVerdictFix},
-		{"all the same severity keeps model order", []string{"major", "major", "major"}, []string{"a", "b", "c"}, []string{"a", "b", "c"}, models.SpecReviewVerdictFix},
-		{"no findings passes", []string{}, []string{}, []string{}, models.SpecReviewVerdictPass},
+		{"only minor passes", []string{"minor", "minor"}, []string{"a", "b"}, []string{"a", "b"}, designmodels.SpecReviewVerdictPass},
+		{"one major among minors fixes and comes first", []string{"minor", "major", "minor"}, []string{"a", "b", "c"}, []string{"b", "a", "c"}, designmodels.SpecReviewVerdictFix},
+		{"minor block major block", []string{"minor", "block", "major", "block"}, []string{"a", "b", "c", "d"}, []string{"b", "d", "c", "a"}, designmodels.SpecReviewVerdictFix},
+		{"all the same severity keeps model order", []string{"major", "major", "major"}, []string{"a", "b", "c"}, []string{"a", "b", "c"}, designmodels.SpecReviewVerdictFix},
+		{"no findings passes", []string{}, []string{}, []string{}, designmodels.SpecReviewVerdictPass},
 	}
 	for _, testCase := range testCases {
 		t.Run(testCase.name, func(t *testing.T) {

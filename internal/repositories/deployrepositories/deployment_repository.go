@@ -5,7 +5,7 @@ import (
 	"path/filepath"
 
 	"harness_cli/internal/apperrors/deployerrors"
-	"harness_cli/internal/models"
+	"harness_cli/internal/models/deploymodels"
 	"harness_cli/internal/storage"
 )
 
@@ -17,9 +17,9 @@ const deployFileMissingVersionReason = "schema_version is missing"
 
 // DeploymentRepository saves and loads deploy/deployment.json.
 type DeploymentRepository interface {
-	SaveDeployment(deployment *models.Deployment) error
+	SaveDeployment(deployment *deploymodels.Deployment) error
 	// FindDeployment returns an fs.ErrNotExist error when nothing was ever deployed.
-	FindDeployment() (*models.Deployment, error)
+	FindDeployment() (*deploymodels.Deployment, error)
 	// StorageLocation says where the deployment is kept (used in error messages).
 	StorageLocation() string
 }
@@ -34,7 +34,7 @@ func NewDeploymentRepository(fileStore storage.FileStore) DeploymentRepository {
 }
 
 // SaveDeployment writes the deployment as pretty JSON (atomically, through the store).
-func (repository *deploymentRepository) SaveDeployment(deployment *models.Deployment) error {
+func (repository *deploymentRepository) SaveDeployment(deployment *deploymodels.Deployment) error {
 	data, err := json.MarshalIndent(deployment, "", "  ")
 	if err != nil {
 		return err
@@ -44,15 +44,15 @@ func (repository *deploymentRepository) SaveDeployment(deployment *models.Deploy
 
 // FindDeployment reads the deployment. Bad JSON or no schema_version is ErrDeployFileCorrupt; a newer version is
 // ErrUnsupportedDeployFileVersion.
-func (repository *deploymentRepository) FindDeployment() (*models.Deployment, error) {
+func (repository *deploymentRepository) FindDeployment() (*deploymodels.Deployment, error) {
 	data, err := repository.fileStore.ReadFile(deploymentFileName)
 	if err != nil {
 		return nil, err
 	}
-	if err := checkDeployFileVersion(data, deploymentFileName, 0, models.CurrentDeploymentSchemaVersion); err != nil {
+	if err := checkDeployFileVersion(data, deploymentFileName, 0, deploymodels.CurrentDeploymentSchemaVersion); err != nil {
 		return nil, err
 	}
-	var deployment models.Deployment
+	var deployment deploymodels.Deployment
 	if err := json.Unmarshal(data, &deployment); err != nil {
 		return nil, deployerrors.NewErrDeployFileCorrupt(deploymentFileName, 0, err.Error())
 	}

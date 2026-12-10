@@ -9,7 +9,8 @@ import (
 
 	"harness_cli/internal/apperrors/designerrors"
 	"harness_cli/internal/apperrors/sharederrors"
-	"harness_cli/internal/models"
+	"harness_cli/internal/models/designmodels"
+	"harness_cli/internal/models/sharedmodels"
 	"harness_cli/internal/repositories/designrepositories"
 	"harness_cli/internal/testutil"
 )
@@ -23,9 +24,9 @@ func designPickOptionDescription(total string) string {
 func designSaveThreeVariants(t *testing.T, harness *designTestHarness) {
 	t.Helper()
 
-	harness.saveVariant(t, models.VariantLetterA, 0.81, 0)
-	harness.saveVariant(t, models.VariantLetterB, 0.88, 0)
-	harness.saveVariant(t, models.VariantLetterC, 0.74, 2)
+	harness.saveVariant(t, designmodels.VariantLetterA, 0.81, 0)
+	harness.saveVariant(t, designmodels.VariantLetterB, 0.88, 0)
+	harness.saveVariant(t, designmodels.VariantLetterC, 0.74, 2)
 }
 
 // designRequireNothingPicked checks that a pick wrote nothing and recorded no gate.
@@ -59,7 +60,7 @@ func designHasLogMessage(t *testing.T, harness *designTestHarness, message strin
 func TestRunDesignAsksOnceWithPickableOptionsAndPicksTheAnswer(t *testing.T) {
 	harness := newDesignTestHarness(t)
 	harness.lintService.errorCountByPath["variants/c/spec.yaml"] = 2
-	prompter := &designScriptedPrompter{answer: models.VariantLetterB}
+	prompter := &designScriptedPrompter{answer: designmodels.VariantLetterB}
 
 	outcome, err := harness.newService().RunDesign(context.Background(), 3, prompter)
 
@@ -68,13 +69,13 @@ func TestRunDesignAsksOnceWithPickableOptionsAndPicksTheAnswer(t *testing.T) {
 		t.Fatalf("expected one question, got %d", len(prompter.questions))
 	}
 	question := prompter.questions[0]
-	if question.ID != designTestPickQuestionID || question.Slot != "variant" || question.Kind != models.QuestionKindSingleChoice {
+	if question.ID != designTestPickQuestionID || question.Slot != "variant" || question.Kind != sharedmodels.QuestionKindSingleChoice {
 		t.Errorf("unexpected question id, slot or kind %+v", question)
 	}
-	if question.Text != "Pick a design variant" || question.Recommended != models.VariantLetterB || question.Default != "" || question.Why != designTestPickWhy {
+	if question.Text != "Pick a design variant" || question.Recommended != designmodels.VariantLetterB || question.Default != "" || question.Why != designTestPickWhy {
 		t.Errorf("unexpected question text, recommended, default or why %+v", question)
 	}
-	expectedOptions := []models.QuestionOption{
+	expectedOptions := []sharedmodels.QuestionOption{
 		{Value: "a", Label: "a conservative", Description: designPickOptionDescription("0.81")},
 		{Value: "b", Label: "b balanced", Description: designPickOptionDescription("0.88")},
 	}
@@ -86,10 +87,10 @@ func TestRunDesignAsksOnceWithPickableOptionsAndPicksTheAnswer(t *testing.T) {
 			t.Errorf("option %d: expected %+v, got %+v", index, expected, question.Options[index])
 		}
 	}
-	if outcome.DesignRunID != designTestRunID || outcome.Recommended != models.VariantLetterB || outcome.Picked != models.VariantLetterB || len(outcome.Variants) != 3 {
+	if outcome.DesignRunID != designTestRunID || outcome.Recommended != designmodels.VariantLetterB || outcome.Picked != designmodels.VariantLetterB || len(outcome.Variants) != 3 {
 		t.Errorf("unexpected outcome run %q recommended %q picked %q variants %d", outcome.DesignRunID, outcome.Recommended, outcome.Picked, len(outcome.Variants))
 	}
-	if len(harness.phaseService.gates) != 1 || harness.phaseService.gates[0].Gate != models.GateVariantPicked {
+	if len(harness.phaseService.gates) != 1 || harness.phaseService.gates[0].Gate != sharedmodels.GateVariantPicked {
 		t.Errorf("expected the variant_picked gate, got %+v", harness.phaseService.gates)
 	}
 	if harness.specHashAt(t, "spec.yaml") != harness.specHashAt(t, "variants/b/spec.yaml") {
@@ -100,14 +101,14 @@ func TestRunDesignAsksOnceWithPickableOptionsAndPicksTheAnswer(t *testing.T) {
 // T29 (R18, E29, edge case E-53): with equal totals the earlier letter is recommended.
 func TestRunDesignRecommendsTheEarlierLetterOnATie(t *testing.T) {
 	harness := newDesignTestHarness(t)
-	harness.scoringService.totalsBySpecID[designTestSpecID(models.VariantLetterA)] = 0.88
-	harness.scoringService.totalsBySpecID[designTestSpecID(models.VariantLetterB)] = 0.88
-	prompter := &designScriptedPrompter{answer: models.VariantLetterB}
+	harness.scoringService.totalsBySpecID[designTestSpecID(designmodels.VariantLetterA)] = 0.88
+	harness.scoringService.totalsBySpecID[designTestSpecID(designmodels.VariantLetterB)] = 0.88
+	prompter := &designScriptedPrompter{answer: designmodels.VariantLetterB}
 
 	outcome, err := harness.newService().RunDesign(context.Background(), 3, prompter)
 
 	requireNoError(t, err, "RunDesign")
-	if outcome.Recommended != models.VariantLetterA || len(prompter.questions) != 1 || prompter.questions[0].Recommended != models.VariantLetterA {
+	if outcome.Recommended != designmodels.VariantLetterA || len(prompter.questions) != 1 || prompter.questions[0].Recommended != designmodels.VariantLetterA {
 		t.Errorf("expected a to be recommended, got outcome %q", outcome.Recommended)
 	}
 }
@@ -119,7 +120,7 @@ func TestRunDesignWithoutPrompterOnlyProposes(t *testing.T) {
 	outcome, err := harness.newService().RunDesign(context.Background(), 3, nil)
 
 	requireNoError(t, err, "RunDesign")
-	if outcome.Picked != "" || outcome.Recommended != models.VariantLetterB || len(outcome.Variants) != 3 {
+	if outcome.Picked != "" || outcome.Recommended != designmodels.VariantLetterB || len(outcome.Variants) != 3 {
 		t.Errorf("expected 3 variants, b recommended and nothing picked, got %+v", outcome)
 	}
 	if len(harness.phaseService.gates) != 0 || len(harness.phaseService.completedPhases) != 0 || harness.fileExists(t, "spec.yaml") {
@@ -133,7 +134,7 @@ func TestRunDesignWithNoPickableVariantReturnsNoPickableVariant(t *testing.T) {
 	for _, letter := range []string{"a", "b", "c"} {
 		harness.lintService.errorCountByPath["variants/"+letter+"/spec.yaml"] = 1
 	}
-	prompter := &designScriptedPrompter{answer: models.VariantLetterA}
+	prompter := &designScriptedPrompter{answer: designmodels.VariantLetterA}
 
 	outcome, err := harness.newService().RunDesign(context.Background(), 3, prompter)
 
@@ -169,7 +170,7 @@ func TestRunDesignReturnsPrompterErrorsAndKeepsVariants(t *testing.T) {
 		t.Fatalf("expected the prompter error unchanged, got %v", err)
 	}
 	requireExitCode(t, err, sharederrors.ExitCodeCancelled)
-	if len(outcome.Variants) != 3 || outcome.Recommended != models.VariantLetterB || outcome.Picked != "" {
+	if len(outcome.Variants) != 3 || outcome.Recommended != designmodels.VariantLetterB || outcome.Picked != "" {
 		t.Errorf("expected the outcome without a pick, got %+v", outcome)
 	}
 	for _, letter := range []string{"a", "b", "c"} {
@@ -239,7 +240,7 @@ func TestPickVariantGuardsInOrder(t *testing.T) {
 		{name: "spec edited after design", letter: "b", arrange: func(t *testing.T, harness *designTestHarness) {
 			t.Helper()
 
-			editedSpec := designTestSpec(t, models.VariantLetterB)
+			editedSpec := designTestSpec(t, designmodels.VariantLetterB)
 			editedSpec.Nodes[1].Prompt = "prompts/draft.md@4"
 			requireNoError(t, designrepositories.NewSpecRepository(harness.memoryStore).SaveSpec("variants/b/spec.yaml", editedSpec), "arrange")
 		}, exitCode: sharederrors.ExitCodeConflict, errorCode: "variant_changed", expectedPath: "variants/b/spec.yaml"},
@@ -247,7 +248,7 @@ func TestPickVariantGuardsInOrder(t *testing.T) {
 			t.Helper()
 
 			otherReview := designTestReview("variants/b/spec.yaml", strings.Repeat("f", 64))
-			requireNoError(t, harness.variantRepository().SaveVariantReview(models.VariantLetterB, &otherReview), "arrange")
+			requireNoError(t, harness.variantRepository().SaveVariantReview(designmodels.VariantLetterB, &otherReview), "arrange")
 		}, exitCode: sharederrors.ExitCodeConflict, errorCode: "variant_changed", expectedPath: "variants/b/spec.yaml"},
 		{name: "lint failed", letter: "c", exitCode: sharederrors.ExitCodeCheckFailed, errorCode: "variant_not_pickable"},
 	}
@@ -320,17 +321,17 @@ func TestPickVariantRecordsTheGateSavesTheSpecAndCompletesThePhase(t *testing.T)
 	designSaveThreeVariants(t, harness)
 	variantHash := harness.specHashAt(t, "variants/b/spec.yaml")
 
-	err := harness.newService().PickVariant(models.VariantLetterB)
+	err := harness.newService().PickVariant(designmodels.VariantLetterB)
 
 	requireNoError(t, err, "PickVariant")
 	expectedOrder := "RecordGate variant_picked|WriteFile spec.yaml|CompletePhase design"
 	if strings.Join(harness.callOrder, "|") != expectedOrder {
 		t.Errorf("expected %s, got %q", expectedOrder, harness.callOrder)
 	}
-	expectedGate := models.GateRecord{
-		Gate:      models.GateVariantPicked,
-		Decision:  models.GateDecisionApproved,
-		DecidedBy: models.GateDeciderUser,
+	expectedGate := sharedmodels.GateRecord{
+		Gate:      sharedmodels.GateVariantPicked,
+		Decision:  sharedmodels.GateDecisionApproved,
+		DecidedBy: sharedmodels.GateDeciderUser,
 		DecidedAt: testutil.FixedTime,
 		Note:      "variant b (balanced) spec " + variantHash[:12],
 	}
@@ -340,7 +341,7 @@ func TestPickVariantRecordsTheGateSavesTheSpecAndCompletesThePhase(t *testing.T)
 	if harness.specHashAt(t, "spec.yaml") != variantHash {
 		t.Errorf("expected spec.yaml to equal variants/b/spec.yaml")
 	}
-	if len(harness.phaseService.completedPhases) != 1 || harness.phaseService.completedPhases[0] != models.PhaseDesign {
+	if len(harness.phaseService.completedPhases) != 1 || harness.phaseService.completedPhases[0] != sharedmodels.PhaseDesign {
 		t.Errorf("expected the design phase completed, got %v", harness.phaseService.completedPhases)
 	}
 	if !designHasLogMessage(t, harness, "variant picked") || !strings.Contains(harness.logBuffer.String(), variantHash) {
@@ -354,7 +355,7 @@ func TestPickVariantReturnsPhaseErrorsAndWritesNothing(t *testing.T) {
 	designSaveThreeVariants(t, harness)
 	harness.phaseService.designPassed = true
 
-	err := harness.newService().PickVariant(models.VariantLetterB)
+	err := harness.newService().PickVariant(designmodels.VariantLetterB)
 
 	assertExitCodeAndErrorCode(t, err, sharederrors.ExitCodeGateNotPassed, "phase_not_running")
 	designRequireNothingPicked(t, harness)
@@ -367,10 +368,10 @@ func TestPickVariantSaveFailureLeavesThePhaseRunningAndCanBeRepeated(t *testing.
 	harness.fileStore.writeFailures["spec.yaml"] = 1
 	service := harness.newService()
 
-	firstError := service.PickVariant(models.VariantLetterB)
+	firstError := service.PickVariant(designmodels.VariantLetterB)
 
 	var savingError *designerrors.ErrSavingVariant
-	if !errors.As(firstError, &savingError) || savingError.Path != "spec.yaml" || savingError.Letter != models.VariantLetterB {
+	if !errors.As(firstError, &savingError) || savingError.Path != "spec.yaml" || savingError.Letter != designmodels.VariantLetterB {
 		t.Fatalf("expected ErrSavingVariant for spec.yaml, got %v", firstError)
 	}
 	assertExitCodeAndErrorCode(t, firstError, sharederrors.ExitCodeInternalError, "variant_save_failed")
@@ -378,7 +379,7 @@ func TestPickVariantSaveFailureLeavesThePhaseRunningAndCanBeRepeated(t *testing.
 		t.Errorf("expected the gate recorded, no spec.yaml and the phase not completed")
 	}
 
-	secondError := service.PickVariant(models.VariantLetterB)
+	secondError := service.PickVariant(designmodels.VariantLetterB)
 
 	requireNoError(t, secondError, "second PickVariant")
 	if len(harness.phaseService.gates) != 2 || len(harness.phaseService.completedPhases) != 1 || !harness.fileExists(t, "spec.yaml") {
@@ -393,8 +394,8 @@ func TestPickAndDiffTreatAHalfWrittenVariantAsNotFound(t *testing.T) {
 	requireNoError(t, harness.memoryStore.DeleteFile("variants/b/variant.json"), "arrange")
 	service := harness.newService()
 
-	pickError := service.PickVariant(models.VariantLetterB)
-	_, diffError := service.DiffVariants(models.VariantLetterA, models.VariantLetterB)
+	pickError := service.PickVariant(designmodels.VariantLetterB)
+	_, diffError := service.DiffVariants(designmodels.VariantLetterA, designmodels.VariantLetterB)
 
 	for _, err := range []error{pickError, diffError} {
 		assertExitCodeAndErrorCode(t, err, sharederrors.ExitCodeNotFound, "variant_not_found")
@@ -428,7 +429,7 @@ func TestPickVariantReportsAMissingOrCorruptVariantSpec(t *testing.T) {
 			designSaveThreeVariants(t, harness)
 			testCase.arrange(t, harness)
 
-			err := harness.newService().PickVariant(models.VariantLetterB)
+			err := harness.newService().PickVariant(designmodels.VariantLetterB)
 
 			requireExitCode(t, err, testCase.exitCode)
 			if testCase.exitCode == sharederrors.ExitCodeNotFound {
@@ -460,11 +461,11 @@ func TestPickVariantReturnsLoadingVariantForAnUnreadableVariantFile(t *testing.T
 			designSaveThreeVariants(t, harness)
 			testCase.arrange(harness)
 
-			err := harness.newService().PickVariant(models.VariantLetterB)
+			err := harness.newService().PickVariant(designmodels.VariantLetterB)
 
 			assertExitCodeAndErrorCode(t, err, sharederrors.ExitCodeInternalError, "variant_load_failed")
 			var loadingError *designerrors.ErrLoadingVariant
-			if !errors.As(err, &loadingError) || loadingError.Path != testCase.expectedPath || loadingError.Letter != models.VariantLetterB {
+			if !errors.As(err, &loadingError) || loadingError.Path != testCase.expectedPath || loadingError.Letter != designmodels.VariantLetterB {
 				t.Errorf("expected ErrLoadingVariant for b naming %s, got %v", testCase.expectedPath, err)
 			}
 			if !errors.Is(err, fs.ErrPermission) {
@@ -480,9 +481,9 @@ func TestPickVariantTwiceReturnsPhaseNotRunning(t *testing.T) {
 	harness := newDesignTestHarness(t)
 	designSaveThreeVariants(t, harness)
 	service := harness.newService()
-	requireNoError(t, service.PickVariant(models.VariantLetterB), "first PickVariant")
+	requireNoError(t, service.PickVariant(designmodels.VariantLetterB), "first PickVariant")
 
-	err := service.PickVariant(models.VariantLetterB)
+	err := service.PickVariant(designmodels.VariantLetterB)
 
 	assertExitCodeAndErrorCode(t, err, sharederrors.ExitCodeGateNotPassed, "phase_not_running")
 	if len(harness.phaseService.gates) != 1 || len(harness.phaseService.completedPhases) != 1 {
@@ -494,10 +495,10 @@ func TestPickVariantTwiceReturnsPhaseNotRunning(t *testing.T) {
 func TestPickVariantReturnsCompletePhaseErrorsAfterSavingTheSpec(t *testing.T) {
 	harness := newDesignTestHarness(t)
 	designSaveThreeVariants(t, harness)
-	completeError := sharederrors.NewErrGateNotApproved(string(models.GateVariantPicked), string(models.PhaseDesign), "")
+	completeError := sharederrors.NewErrGateNotApproved(string(sharedmodels.GateVariantPicked), string(sharedmodels.PhaseDesign), "")
 	harness.phaseService.completeError = completeError
 
-	err := harness.newService().PickVariant(models.VariantLetterB)
+	err := harness.newService().PickVariant(designmodels.VariantLetterB)
 
 	if !errors.Is(err, completeError) {
 		t.Fatalf("expected the CompletePhase error unchanged, got %v", err)
@@ -516,11 +517,11 @@ func TestPickVariantAfterAFailedSaveCanPickAnotherVariant(t *testing.T) {
 	designSaveThreeVariants(t, harness)
 	harness.fileStore.writeFailures["spec.yaml"] = 1
 	service := harness.newService()
-	if err := service.PickVariant(models.VariantLetterB); err == nil {
+	if err := service.PickVariant(designmodels.VariantLetterB); err == nil {
 		t.Fatalf("arrange: expected the first pick to fail")
 	}
 
-	err := service.PickVariant(models.VariantLetterA)
+	err := service.PickVariant(designmodels.VariantLetterA)
 
 	requireNoError(t, err, "PickVariant a")
 	if harness.specHashAt(t, "spec.yaml") != harness.specHashAt(t, "variants/a/spec.yaml") {
@@ -536,7 +537,7 @@ func TestPickVariantAfterAFailedSaveCanPickAnotherVariant(t *testing.T) {
 func TestRunDesignReturnsThePickErrorForAnAnswerOutsideTheOptions(t *testing.T) {
 	harness := newDesignTestHarness(t)
 	harness.lintService.errorCountByPath["variants/c/spec.yaml"] = 2
-	prompter := &designScriptedPrompter{answer: models.VariantLetterC}
+	prompter := &designScriptedPrompter{answer: designmodels.VariantLetterC}
 
 	outcome, err := harness.newService().RunDesign(context.Background(), 3, prompter)
 

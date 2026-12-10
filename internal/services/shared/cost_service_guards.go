@@ -9,7 +9,9 @@ import (
 
 	"harness_cli/internal/adapters"
 	"harness_cli/internal/apperrors/sharederrors"
-	"harness_cli/internal/models"
+	"harness_cli/internal/models/designmodels"
+	"harness_cli/internal/models/intakemodels"
+	"harness_cli/internal/models/sharedmodels"
 )
 
 // costPriceDateLayout is how prices_as_of is written: 2026-11-03.
@@ -38,7 +40,7 @@ func guardUsage(usage adapters.Usage) error {
 }
 
 // guardProjectionInputs refuses a missing spec, a missing intent and a trigger that has no schedule.
-func guardProjectionInputs(spec *models.WorkflowSpec, intent *models.IntentContract) error {
+func guardProjectionInputs(spec *designmodels.WorkflowSpec, intent *intakemodels.IntentContract) error {
 	if spec == nil {
 		return sharederrors.NewErrCostNotProjectable("there is no workflow spec", nil)
 	}
@@ -46,7 +48,7 @@ func guardProjectionInputs(spec *models.WorkflowSpec, intent *models.IntentContr
 		return sharederrors.NewErrCostNotProjectable("there is no intent contract", nil)
 	}
 	triggerType := spec.Trigger.Type
-	if triggerType != models.SpecTriggerSchedule && triggerType != models.SpecTriggerPoll {
+	if triggerType != designmodels.SpecTriggerSchedule && triggerType != designmodels.SpecTriggerPoll {
 		reason := fmt.Sprintf("a %q trigger has no schedule, so runs per month are unknown", triggerType)
 		return sharederrors.NewErrCostNotProjectable(reason, nil)
 	}
@@ -54,7 +56,7 @@ func guardProjectionInputs(spec *models.WorkflowSpec, intent *models.IntentContr
 }
 
 // guardPriceTable checks the rules P02 to P10 of the price table, in order, and names the first broken one.
-func guardPriceTable(priceTable models.PriceTable) error {
+func guardPriceTable(priceTable sharedmodels.PriceTable) error {
 	if err := guardPriceTableHeader(priceTable); err != nil {
 		return err
 	}
@@ -68,9 +70,9 @@ func guardPriceTable(priceTable models.PriceTable) error {
 }
 
 // guardPriceTableHeader checks P02 to P05: version, source, currency, date and re-check period.
-func guardPriceTableHeader(priceTable models.PriceTable) error {
-	if priceTable.SchemaVersion != models.CurrentPriceTableSchemaVersion {
-		reason := fmt.Sprintf("unsupported schema_version %d (want %d)", priceTable.SchemaVersion, models.CurrentPriceTableSchemaVersion)
+func guardPriceTableHeader(priceTable sharedmodels.PriceTable) error {
+	if priceTable.SchemaVersion != sharedmodels.CurrentPriceTableSchemaVersion {
+		reason := fmt.Sprintf("unsupported schema_version %d (want %d)", priceTable.SchemaVersion, sharedmodels.CurrentPriceTableSchemaVersion)
 		return sharederrors.NewErrPricingTableInvalid(reason, nil)
 	}
 	if strings.TrimSpace(priceTable.Source) == "" {
@@ -89,7 +91,7 @@ func guardPriceTableHeader(priceTable models.PriceTable) error {
 }
 
 // guardPriceTableModels checks P06 and P07: there are models, their ids are unique and their prices make sense.
-func guardPriceTableModels(priceTable models.PriceTable) error {
+func guardPriceTableModels(priceTable sharedmodels.PriceTable) error {
 	if len(priceTable.Models) == 0 {
 		return sharederrors.NewErrPricingTableInvalid("no models", nil)
 	}
@@ -112,7 +114,7 @@ func guardPriceTableModels(priceTable models.PriceTable) error {
 }
 
 // guardModelPriceValues checks P07: input and output prices are above 0, cache prices are 0 or more, all finite.
-func guardModelPriceValues(modelPrice models.ModelPrice) error {
+func guardModelPriceValues(modelPrice sharedmodels.ModelPrice) error {
 	if !costPriceIsPositiveAndFinite(modelPrice.InputPerMillionUSD) {
 		return sharederrors.NewErrPricingTableInvalid(fmt.Sprintf("model %q: input_per_million_usd must be above 0", modelPrice.Model), nil)
 	}
@@ -129,7 +131,7 @@ func guardModelPriceValues(modelPrice models.ModelPrice) error {
 }
 
 // guardPriceTableDefaults checks P08 and P09: the default model and every alias point at a listed model.
-func guardPriceTableDefaults(priceTable models.PriceTable) error {
+func guardPriceTableDefaults(priceTable sharedmodels.PriceTable) error {
 	if !costTableListsModel(priceTable, priceTable.DefaultModel) {
 		return sharederrors.NewErrPricingTableInvalid(fmt.Sprintf("default_model %q is not in models", priceTable.DefaultModel), nil)
 	}
@@ -154,7 +156,7 @@ func guardPriceTableDefaults(priceTable models.PriceTable) error {
 }
 
 // guardPriceTableEstimates checks P10: every token estimate and the default step count are above 0.
-func guardPriceTableEstimates(estimates models.CostEstimates) error {
+func guardPriceTableEstimates(estimates sharedmodels.CostEstimates) error {
 	checks := []struct {
 		name  string
 		value int
@@ -174,7 +176,7 @@ func guardPriceTableEstimates(estimates models.CostEstimates) error {
 }
 
 // costTableListsModel reports whether the table lists a model with exactly this id.
-func costTableListsModel(priceTable models.PriceTable, model string) bool {
+func costTableListsModel(priceTable sharedmodels.PriceTable, model string) bool {
 	for _, modelPrice := range priceTable.Models {
 		if modelPrice.Model == model {
 			return true

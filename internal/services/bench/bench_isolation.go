@@ -11,7 +11,7 @@ import (
 
 	"harness_cli/internal/adapters"
 	"harness_cli/internal/apperrors/sharederrors"
-	"harness_cli/internal/models"
+	"harness_cli/internal/models/benchmodels"
 	"harness_cli/internal/repositories/benchrepositories"
 )
 
@@ -182,16 +182,16 @@ func benchIsJSONObjectLine(line []byte) bool {
 }
 
 // ClassifyBenchTaskOutcome turns one finished child process into a status and reason (R17, R18; §4.4 table).
-func ClassifyBenchTaskOutcome(runContextError error, runError error, result adapters.ProcessResult) (models.BenchTaskStatus, models.BenchInfraReason) {
+func ClassifyBenchTaskOutcome(runContextError error, runError error, result adapters.ProcessResult) (benchmodels.BenchTaskStatus, benchmodels.BenchInfraReason) {
 	switch {
 	case runContextError != nil:
-		return models.BenchTaskStatusCancelled, models.BenchInfraReasonNone
+		return benchmodels.BenchTaskStatusCancelled, benchmodels.BenchInfraReasonNone
 	case errors.Is(runError, context.DeadlineExceeded):
-		return models.BenchTaskStatusErrorInfra, models.BenchInfraReasonTimeout
+		return benchmodels.BenchTaskStatusErrorInfra, benchmodels.BenchInfraReasonTimeout
 	case runError != nil:
-		return models.BenchTaskStatusErrorInfra, models.BenchInfraReasonStartFailed
+		return benchmodels.BenchTaskStatusErrorInfra, benchmodels.BenchInfraReasonStartFailed
 	case result.StdoutTruncated:
-		return models.BenchTaskStatusErrorInfra, models.BenchInfraReasonOutputTruncated
+		return benchmodels.BenchTaskStatusErrorInfra, benchmodels.BenchInfraReasonOutputTruncated
 	}
 	return classifyBenchExitCode(result)
 }
@@ -199,34 +199,34 @@ func ClassifyBenchTaskOutcome(runContextError error, runError error, result adap
 // classifyBenchExitCode applies rows 5 to 10 of the §4.4 table to a child that exited by itself.
 // Forge outcomes (finished, gate not approved, check failed, blocked, refused, its own budget abort) are scorable;
 // the rest mean the child or the runner broke (D08).
-func classifyBenchExitCode(result adapters.ProcessResult) (models.BenchTaskStatus, models.BenchInfraReason) {
+func classifyBenchExitCode(result adapters.ProcessResult) (benchmodels.BenchTaskStatus, benchmodels.BenchInfraReason) {
 	switch result.ExitCode {
 	case sharederrors.ExitCodeSuccess, sharederrors.ExitCodeGateNotPassed, sharederrors.ExitCodeCheckFailed,
 		sharederrors.ExitCodeBlocked, sharederrors.ExitCodePolicyRefused, sharederrors.ExitCodeCancelled:
 		lines, wellFormed := CountBenchEventLines(result.Stdout)
 		if lines >= 1 && wellFormed {
-			return models.BenchTaskStatusCompleted, models.BenchInfraReasonNone
+			return benchmodels.BenchTaskStatusCompleted, benchmodels.BenchInfraReasonNone
 		}
-		return models.BenchTaskStatusErrorInfra, models.BenchInfraReasonMalformedOutput
+		return benchmodels.BenchTaskStatusErrorInfra, benchmodels.BenchInfraReasonMalformedOutput
 	case sharederrors.ExitCodeInternalError:
-		return models.BenchTaskStatusErrorInfra, models.BenchInfraReasonInternalError
+		return benchmodels.BenchTaskStatusErrorInfra, benchmodels.BenchInfraReasonInternalError
 	case sharederrors.ExitCodeDependencyUnavailable:
-		return models.BenchTaskStatusErrorInfra, models.BenchInfraReasonDependencyUnavailable
+		return benchmodels.BenchTaskStatusErrorInfra, benchmodels.BenchInfraReasonDependencyUnavailable
 	case sharederrors.ExitCodeInvalidInput, sharederrors.ExitCodeNotFound, sharederrors.ExitCodeConflict:
-		return models.BenchTaskStatusErrorInfra, models.BenchInfraReasonHarnessError
+		return benchmodels.BenchTaskStatusErrorInfra, benchmodels.BenchInfraReasonHarnessError
 	}
-	return models.BenchTaskStatusErrorInfra, models.BenchInfraReasonCrashed
+	return benchmodels.BenchTaskStatusErrorInfra, benchmodels.BenchInfraReasonCrashed
 }
 
 // BenchInfraBlockedTasks maps every task that is not completed to "<status>:<reason>" (R28);
 // S70 passes it as S66's ScoreRunRequest.InfraBlockedTasks.
-func BenchInfraBlockedTasks(run *models.BenchRun) map[string]string {
+func BenchInfraBlockedTasks(run *benchmodels.BenchRun) map[string]string {
 	blockedTasks := map[string]string{}
 	if run == nil {
 		return blockedTasks
 	}
 	for _, taskRun := range run.Tasks {
-		if taskRun.Status == models.BenchTaskStatusCompleted {
+		if taskRun.Status == benchmodels.BenchTaskStatusCompleted {
 			continue
 		}
 		blockedTasks[taskRun.TaskID] = string(taskRun.Status) + ":" + string(taskRun.InfraReason)

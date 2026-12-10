@@ -12,7 +12,7 @@ import (
 
 	"harness_cli/internal/apperrors/designerrors"
 	"harness_cli/internal/apperrors/sharederrors"
-	"harness_cli/internal/models"
+	"harness_cli/internal/models/designmodels"
 	"harness_cli/internal/repositories/designrepositories"
 	"harness_cli/internal/storage"
 	"harness_cli/internal/testutil"
@@ -43,7 +43,7 @@ type specDiagramFakeSpecService struct {
 }
 
 // SpecHash returns the canned error, or the real hash when there is none.
-func (service *specDiagramFakeSpecService) SpecHash(spec *models.WorkflowSpec) (string, error) {
+func (service *specDiagramFakeSpecService) SpecHash(spec *designmodels.WorkflowSpec) (string, error) {
 	if service.hashError != nil {
 		return "", service.hashError
 	}
@@ -86,7 +86,7 @@ func newSpecDiagramFixtureOnStore(forgeStore *specDiagramRecordingStore, specSer
 
 // specDiagramPickedSpecFiles is a Forge store with the picked spec.
 func specDiagramPickedSpecFiles() map[string]string {
-	return map[string]string{models.DefaultSpecPath: "x_posting_valid.yaml"}
+	return map[string]string{designmodels.DefaultSpecPath: "x_posting_valid.yaml"}
 }
 
 // T14 (R12, E19): a bad variant is exit 2 on the field variant, and nothing is read.
@@ -141,7 +141,7 @@ func TestRenderDiagramReadsThePickedSpec(t *testing.T) {
 	if err != nil {
 		t.Fatalf("RenderDiagram returned an error: %v", err)
 	}
-	if result.SpecPath != models.DefaultSpecPath || result.SpecID != "x-scheduled-posts" {
+	if result.SpecPath != designmodels.DefaultSpecPath || result.SpecID != "x-scheduled-posts" {
 		t.Errorf("path = %q, id = %q", result.SpecPath, result.SpecID)
 	}
 	if !specDiagramHashPattern.MatchString(result.SpecHash) {
@@ -157,7 +157,7 @@ func TestRenderDiagramReadsThePickedSpec(t *testing.T) {
 
 // T17 (R11): variant b is read through VariantSpecPath.
 func TestRenderDiagramReadsTheNamedVariant(t *testing.T) {
-	variantPath := designrepositories.NewVariantRepository(storage.NewMemoryFileStore()).VariantSpecPath(models.VariantLetterB)
+	variantPath := designrepositories.NewVariantRepository(storage.NewMemoryFileStore()).VariantSpecPath(designmodels.VariantLetterB)
 	fixture := newSpecDiagramFixture(t, map[string]string{variantPath: "x_posting_valid.yaml"})
 
 	result, err := fixture.service.RenderDiagram(SpecDiagramOptions{Variant: "b", VariantGiven: true})
@@ -176,7 +176,7 @@ func TestRenderDiagramReadsTheNamedVariant(t *testing.T) {
 // T18 (R13, E18, E23, E30): load errors come back unchanged, with their own exit codes.
 func TestRenderDiagramReturnsLoadErrorsUnchanged(t *testing.T) {
 	malformedStore := storage.NewMemoryFileStore()
-	if err := malformedStore.WriteFile(models.DefaultSpecPath, testutil.SpecTestdata(t, "broken_not_yaml.yaml")); err != nil {
+	if err := malformedStore.WriteFile(designmodels.DefaultSpecPath, testutil.SpecTestdata(t, "broken_not_yaml.yaml")); err != nil {
 		t.Fatalf("could not write: %v", err)
 	}
 	cases := []struct {
@@ -219,7 +219,7 @@ func specDiagramSpecPathFor(options SpecDiagramOptions) string {
 // T19 (R14): a hash failure is returned unchanged with exit 2.
 func TestRenderDiagramReturnsHashErrors(t *testing.T) {
 	forgeStore := &specDiagramRecordingStore{FileStore: storage.NewMemoryFileStore()}
-	if err := forgeStore.WriteFile(models.DefaultSpecPath, testutil.SpecTestdata(t, "x_posting_valid.yaml")); err != nil {
+	if err := forgeStore.WriteFile(designmodels.DefaultSpecPath, testutil.SpecTestdata(t, "x_posting_valid.yaml")); err != nil {
 		t.Fatalf("could not write: %v", err)
 	}
 	hashError := designerrors.NewErrSpecUnhashable(errors.New("cannot hash"))
@@ -289,7 +289,7 @@ func TestRenderDiagramReturnsSavingErrorWhenWriteFails(t *testing.T) {
 // T22 (R18): nothing but the --out file is ever written.
 func TestRenderDiagramWritesNothingElse(t *testing.T) {
 	variantPath := "variants/b/spec.yaml"
-	fixture := newSpecDiagramFixture(t, map[string]string{models.DefaultSpecPath: "x_posting_valid.yaml", variantPath: "x_posting_valid.yaml"})
+	fixture := newSpecDiagramFixture(t, map[string]string{designmodels.DefaultSpecPath: "x_posting_valid.yaml", variantPath: "x_posting_valid.yaml"})
 	beforeRoot, _ := fixture.forgeStore.ListFiles("")
 	beforeVariants, _ := fixture.forgeStore.ListFiles("variants/b")
 
@@ -314,7 +314,7 @@ func TestRenderDiagramWritesNothingElse(t *testing.T) {
 
 // T23 (R09): a loaded spec with an edge to ghost is exit 2 ErrDiagramSpecInvalid.
 func TestRenderDiagramReturnsInvalidSpecError(t *testing.T) {
-	fixture := newSpecDiagramFixture(t, map[string]string{models.DefaultSpecPath: "broken_edge_unknown_node.yaml"})
+	fixture := newSpecDiagramFixture(t, map[string]string{designmodels.DefaultSpecPath: "broken_edge_unknown_node.yaml"})
 
 	_, err := fixture.service.RenderDiagram(SpecDiagramOptions{})
 

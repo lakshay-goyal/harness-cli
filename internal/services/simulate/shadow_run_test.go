@@ -10,7 +10,9 @@ import (
 
 	"harness_cli/internal/apperrors/monitorerrors"
 	"harness_cli/internal/apperrors/sharederrors"
-	"harness_cli/internal/models"
+	"harness_cli/internal/models/monitormodels"
+	"harness_cli/internal/models/sharedmodels"
+	"harness_cli/internal/models/verifymodels"
 	"harness_cli/internal/requests"
 	"harness_cli/internal/testutil"
 )
@@ -19,8 +21,8 @@ import (
 var shadowTestStart = time.Date(2026, 11, 28, 9, 0, 0, 0, time.UTC)
 
 // shadowTestEntry is one ledger write at a minute offset from shadowTestStart.
-func shadowTestEntry(minute int, nodeID string, connector string, operation string, payload string) models.LedgerEntry {
-	return models.LedgerEntry{
+func shadowTestEntry(minute int, nodeID string, connector string, operation string, payload string) verifymodels.LedgerEntry {
+	return verifymodels.LedgerEntry{
 		SchemaVersion:  1,
 		At:             shadowTestStart.Add(time.Duration(minute) * time.Minute),
 		RunID:          fmt.Sprintf("fire-%d", minute),
@@ -34,8 +36,8 @@ func shadowTestEntry(minute int, nodeID string, connector string, operation stri
 }
 
 // shadowTestLedger is three fires of the live x-posting workflow: publish then record.
-func shadowTestLedger() []models.LedgerEntry {
-	return []models.LedgerEntry{
+func shadowTestLedger() []verifymodels.LedgerEntry {
+	return []verifymodels.LedgerEntry{
 		shadowTestEntry(0, "publish", "x", "create_post", `{"text":"a"}`),
 		shadowTestEntry(0, "record", "google-sheets", "update_row", `{"row":"1"}`),
 		shadowTestEntry(240, "publish", "x", "create_post", `{"text":"b"}`),
@@ -64,20 +66,20 @@ func TestCompareShadowLedgersMarksExpectedAndUnexpectedDifferences(t *testing.T)
 
 	testCases := []struct {
 		name            string
-		baseline        []models.LedgerEntry
-		candidate       []models.LedgerEntry
+		baseline        []verifymodels.LedgerEntry
+		candidate       []verifymodels.LedgerEntry
 		expectedNodeIDs []string
-		want            []models.ShadowDifference
+		want            []monitormodels.ShadowDifference
 	}{
 		{name: "equal", baseline: shadowTestLedger(), candidate: shadowTestLedger(), want: nil},
-		{name: "both empty", baseline: nil, candidate: []models.LedgerEntry{}, want: nil},
+		{name: "both empty", baseline: nil, candidate: []verifymodels.LedgerEntry{}, want: nil},
 		{name: "E22 payload only", baseline: shadowTestLedger(), candidate: payloadChanged, want: nil},
 		{name: "same instant in another zone", baseline: shadowTestLedger(), candidate: sameInstantOtherZone, want: nil},
 		{
 			name:      "E21 missing record write",
 			baseline:  shadowTestLedger(),
 			candidate: shadowTestLedger()[:3],
-			want: []models.ShadowDifference{
+			want: []monitormodels.ShadowDifference{
 				{At: shadowTestStart.Add(240 * time.Minute), NodeID: "record", Connector: "google-sheets", Operation: "update_row", BaselineCount: 1, CandidateCount: 0},
 			},
 		},
@@ -86,7 +88,7 @@ func TestCompareShadowLedgersMarksExpectedAndUnexpectedDifferences(t *testing.T)
 			baseline:        shadowTestLedger(),
 			candidate:       withLinkedIn,
 			expectedNodeIDs: []string{"publish_linkedin"},
-			want: []models.ShadowDifference{
+			want: []monitormodels.ShadowDifference{
 				{At: shadowTestStart, NodeID: "publish_linkedin", Connector: "linkedin", Operation: "create_post", BaselineCount: 0, CandidateCount: 1, Expected: true},
 				{At: shadowTestStart.Add(240 * time.Minute), NodeID: "publish_linkedin", Connector: "linkedin", Operation: "create_post", BaselineCount: 0, CandidateCount: 1, Expected: true},
 			},
@@ -95,7 +97,7 @@ func TestCompareShadowLedgersMarksExpectedAndUnexpectedDifferences(t *testing.T)
 			name:      "count 2 against 1",
 			baseline:  shadowTestLedger(),
 			candidate: doubledPublish,
-			want: []models.ShadowDifference{
+			want: []monitormodels.ShadowDifference{
 				{At: shadowTestStart, NodeID: "publish", Connector: "x", Operation: "create_post", BaselineCount: 1, CandidateCount: 2},
 			},
 		},
@@ -121,7 +123,7 @@ func TestCompareShadowLedgersMarksExpectedAndUnexpectedDifferences(t *testing.T)
 	}
 
 	t.Run("sorted by time, node, connector, operation", func(t *testing.T) {
-		candidate := []models.LedgerEntry{
+		candidate := []verifymodels.LedgerEntry{
 			shadowTestEntry(5, "zeta", "b", "op", `{}`),
 			shadowTestEntry(5, "alpha", "b", "write", `{}`),
 			shadowTestEntry(5, "alpha", "b", "append", `{}`),
@@ -149,14 +151,14 @@ func TestCompareShadowLedgersMarksExpectedAndUnexpectedDifferences(t *testing.T)
 type shadowFakeSimulationService struct {
 	side      string
 	callOrder *[]string
-	layer     models.LayerResult
+	layer     verifymodels.LayerResult
 	runID     string
 	err       error
 	requests  []requests.SimulateRequest
 	contexts  []context.Context
 }
 
-func (service *shadowFakeSimulationService) Simulate(ctx context.Context, request requests.SimulateRequest) (models.LayerResult, string, error) {
+func (service *shadowFakeSimulationService) Simulate(ctx context.Context, request requests.SimulateRequest) (verifymodels.LayerResult, string, error) {
 	if service.callOrder != nil {
 		*service.callOrder = append(*service.callOrder, "Simulate "+service.side)
 	}
@@ -165,34 +167,34 @@ func (service *shadowFakeSimulationService) Simulate(ctx context.Context, reques
 	return service.layer, service.runID, service.err
 }
 
-func (service *shadowFakeSimulationService) SimulatePhase(ctx context.Context, request requests.SimulateRequest) (*models.SimulationRun, error) {
+func (service *shadowFakeSimulationService) SimulatePhase(ctx context.Context, request requests.SimulateRequest) (*verifymodels.SimulationRun, error) {
 	return nil, errors.New("shadow fake: SimulatePhase must not be called")
 }
 
-func (service *shadowFakeSimulationService) FindLatestSimulation() (*models.SimulationRun, error) {
+func (service *shadowFakeSimulationService) FindLatestSimulation() (*verifymodels.SimulationRun, error) {
 	return nil, errors.New("shadow fake: FindLatestSimulation must not be called")
 }
 
 // shadowFakeSimulationRepository returns a scripted ledger for one run id.
 type shadowFakeSimulationRepository struct {
-	ledger      []models.LedgerEntry
+	ledger      []verifymodels.LedgerEntry
 	err         error
 	askedRunIDs []string
 }
 
-func (repository *shadowFakeSimulationRepository) FindOutputs(runID string) (*models.SimulationOutputs, error) {
+func (repository *shadowFakeSimulationRepository) FindOutputs(runID string) (*verifymodels.SimulationOutputs, error) {
 	repository.askedRunIDs = append(repository.askedRunIDs, runID)
 	if repository.err != nil {
 		return nil, repository.err
 	}
-	return &models.SimulationOutputs{Ledger: repository.ledger}, nil
+	return &verifymodels.SimulationOutputs{Ledger: repository.ledger}, nil
 }
 
-func (repository *shadowFakeSimulationRepository) FindRun(runID string) (*models.SimulationRun, error) {
+func (repository *shadowFakeSimulationRepository) FindRun(runID string) (*verifymodels.SimulationRun, error) {
 	return nil, errors.New("shadow fake: FindRun must not be called")
 }
 
-func (repository *shadowFakeSimulationRepository) FindLatestRun() (*models.SimulationRun, error) {
+func (repository *shadowFakeSimulationRepository) FindLatestRun() (*verifymodels.SimulationRun, error) {
 	return nil, errors.New("shadow fake: FindLatestRun must not be called")
 }
 
@@ -200,23 +202,23 @@ func (repository *shadowFakeSimulationRepository) CompiledEntryExists() (bool, e
 	return true, nil
 }
 
-func (repository *shadowFakeSimulationRepository) SaveFaultPlan(runID string, plan models.FaultPlan) (string, error) {
+func (repository *shadowFakeSimulationRepository) SaveFaultPlan(runID string, plan verifymodels.FaultPlan) (string, error) {
 	return "", errors.New("shadow fake: SaveFaultPlan must not be called")
 }
 
-func (repository *shadowFakeSimulationRepository) SaveRun(run *models.SimulationRun) error {
+func (repository *shadowFakeSimulationRepository) SaveRun(run *verifymodels.SimulationRun) error {
 	return errors.New("shadow fake: SaveRun must not be called")
 }
 
 // shadowTestSides builds a baseline and a candidate that both pass with the given ledgers.
-func shadowTestSides(callOrder *[]string, baselineLedger []models.LedgerEntry, candidateLedger []models.LedgerEntry) (*shadowFakeSimulationService, *shadowFakeSimulationRepository, *shadowFakeSimulationService, *shadowFakeSimulationRepository) {
-	baselineSimulation := &shadowFakeSimulationService{side: "baseline", callOrder: callOrder, layer: models.LayerResult{Status: models.CheckStatusPass}, runID: "run-20261128T090000-111111"}
-	candidateSimulation := &shadowFakeSimulationService{side: "candidate", callOrder: callOrder, layer: models.LayerResult{Status: models.CheckStatusPass}, runID: "run-20261128T090000-222222"}
+func shadowTestSides(callOrder *[]string, baselineLedger []verifymodels.LedgerEntry, candidateLedger []verifymodels.LedgerEntry) (*shadowFakeSimulationService, *shadowFakeSimulationRepository, *shadowFakeSimulationService, *shadowFakeSimulationRepository) {
+	baselineSimulation := &shadowFakeSimulationService{side: "baseline", callOrder: callOrder, layer: verifymodels.LayerResult{Status: sharedmodels.CheckStatusPass}, runID: "run-20261128T090000-111111"}
+	candidateSimulation := &shadowFakeSimulationService{side: "candidate", callOrder: callOrder, layer: verifymodels.LayerResult{Status: sharedmodels.CheckStatusPass}, runID: "run-20261128T090000-222222"}
 	return baselineSimulation, &shadowFakeSimulationRepository{ledger: baselineLedger}, candidateSimulation, &shadowFakeSimulationRepository{ledger: candidateLedger}
 }
 
 // shadowTestManyLinkedInWrites is a candidate ledger with count extra expected writes on publish_linkedin.
-func shadowTestManyLinkedInWrites(count int) []models.LedgerEntry {
+func shadowTestManyLinkedInWrites(count int) []verifymodels.LedgerEntry {
 	ledger := shadowTestLedger()
 	for minute := 0; minute < count; minute++ {
 		ledger = append(ledger, shadowTestEntry(1000+minute, "publish_linkedin", "linkedin", "create_post", `{}`))
@@ -289,14 +291,14 @@ func TestRunShadowMapsSimulationOutcomes(t *testing.T) {
 
 	passingCases := []struct {
 		name            string
-		baselineStatus  models.CheckStatus
-		candidateStatus models.CheckStatus
-		baselineLedger  []models.LedgerEntry
-		candidateLedger []models.LedgerEntry
+		baselineStatus  sharedmodels.CheckStatus
+		candidateStatus sharedmodels.CheckStatus
+		baselineLedger  []verifymodels.LedgerEntry
+		candidateLedger []verifymodels.LedgerEntry
 	}{
-		{name: "candidate warn", baselineStatus: models.CheckStatusPass, candidateStatus: models.CheckStatusWarn, baselineLedger: shadowTestLedger(), candidateLedger: shadowTestLedger()},
-		{name: "baseline warn", baselineStatus: models.CheckStatusWarn, candidateStatus: models.CheckStatusPass, baselineLedger: shadowTestLedger(), candidateLedger: shadowTestLedger()},
-		{name: "both ledgers empty", baselineStatus: models.CheckStatusPass, candidateStatus: models.CheckStatusPass, baselineLedger: nil, candidateLedger: nil},
+		{name: "candidate warn", baselineStatus: sharedmodels.CheckStatusPass, candidateStatus: sharedmodels.CheckStatusWarn, baselineLedger: shadowTestLedger(), candidateLedger: shadowTestLedger()},
+		{name: "baseline warn", baselineStatus: sharedmodels.CheckStatusWarn, candidateStatus: sharedmodels.CheckStatusPass, baselineLedger: shadowTestLedger(), candidateLedger: shadowTestLedger()},
+		{name: "both ledgers empty", baselineStatus: sharedmodels.CheckStatusPass, candidateStatus: sharedmodels.CheckStatusPass, baselineLedger: nil, candidateLedger: nil},
 	}
 	for _, testCase := range passingCases {
 		t.Run(testCase.name, func(t *testing.T) {
@@ -318,12 +320,12 @@ func TestRunShadowMapsSimulationOutcomes(t *testing.T) {
 
 	failingCases := []struct {
 		name              string
-		baselineStatus    models.CheckStatus
+		baselineStatus    sharedmodels.CheckStatus
 		baselineError     error
 		baselineReadError error
-		candidateStatus   models.CheckStatus
+		candidateStatus   sharedmodels.CheckStatus
 		candidateError    error
-		candidateLedger   []models.LedgerEntry
+		candidateLedger   []verifymodels.LedgerEntry
 		wantExitCode      int
 		wantSide          string
 		wantCause         error
@@ -331,16 +333,16 @@ func TestRunShadowMapsSimulationOutcomes(t *testing.T) {
 		wantCandidateFail string
 		wantUnexpected    int
 	}{
-		{name: "E20 baseline error_infra", baselineStatus: models.CheckStatusErrorInfra, candidateStatus: models.CheckStatusPass, wantExitCode: sharederrors.ExitCodeDependencyUnavailable, wantSide: "baseline"},
-		{name: "baseline Simulate error", baselineStatus: models.CheckStatusPass, baselineError: infraCause, candidateStatus: models.CheckStatusPass, wantExitCode: sharederrors.ExitCodeDependencyUnavailable, wantSide: "baseline", wantCause: infraCause},
-		{name: "baseline ledger unreadable", baselineStatus: models.CheckStatusPass, baselineReadError: infraCause, candidateStatus: models.CheckStatusPass, wantExitCode: sharederrors.ExitCodeDependencyUnavailable, wantSide: "baseline", wantCause: infraCause},
-		{name: "candidate Simulate error", baselineStatus: models.CheckStatusPass, candidateStatus: models.CheckStatusPass, candidateError: infraCause, wantExitCode: sharederrors.ExitCodeDependencyUnavailable, wantSide: "candidate", wantCause: infraCause},
-		{name: "candidate error_infra", baselineStatus: models.CheckStatusPass, candidateStatus: models.CheckStatusErrorInfra, wantExitCode: sharederrors.ExitCodeDependencyUnavailable, wantSide: "candidate"},
-		{name: "baseline fail", baselineStatus: models.CheckStatusFail, candidateStatus: models.CheckStatusPass, wantExitCode: sharederrors.ExitCodeBlocked, wantBaselineState: "fail"},
-		{name: "baseline unknown", baselineStatus: models.CheckStatusUnknown, candidateStatus: models.CheckStatusPass, wantExitCode: sharederrors.ExitCodeBlocked, wantBaselineState: "unknown"},
-		{name: "baseline skipped", baselineStatus: models.CheckStatusSkipped, candidateStatus: models.CheckStatusPass, wantExitCode: sharederrors.ExitCodeBlocked, wantBaselineState: "skipped"},
-		{name: "candidate fail", baselineStatus: models.CheckStatusPass, candidateStatus: models.CheckStatusFail, wantExitCode: sharederrors.ExitCodeCheckFailed, wantCandidateFail: "fail"},
-		{name: "E21 unexpected difference", baselineStatus: models.CheckStatusPass, candidateStatus: models.CheckStatusPass, candidateLedger: shadowTestLedger()[:3], wantExitCode: sharederrors.ExitCodeCheckFailed, wantCandidateFail: "pass", wantUnexpected: 1},
+		{name: "E20 baseline error_infra", baselineStatus: sharedmodels.CheckStatusErrorInfra, candidateStatus: sharedmodels.CheckStatusPass, wantExitCode: sharederrors.ExitCodeDependencyUnavailable, wantSide: "baseline"},
+		{name: "baseline Simulate error", baselineStatus: sharedmodels.CheckStatusPass, baselineError: infraCause, candidateStatus: sharedmodels.CheckStatusPass, wantExitCode: sharederrors.ExitCodeDependencyUnavailable, wantSide: "baseline", wantCause: infraCause},
+		{name: "baseline ledger unreadable", baselineStatus: sharedmodels.CheckStatusPass, baselineReadError: infraCause, candidateStatus: sharedmodels.CheckStatusPass, wantExitCode: sharederrors.ExitCodeDependencyUnavailable, wantSide: "baseline", wantCause: infraCause},
+		{name: "candidate Simulate error", baselineStatus: sharedmodels.CheckStatusPass, candidateStatus: sharedmodels.CheckStatusPass, candidateError: infraCause, wantExitCode: sharederrors.ExitCodeDependencyUnavailable, wantSide: "candidate", wantCause: infraCause},
+		{name: "candidate error_infra", baselineStatus: sharedmodels.CheckStatusPass, candidateStatus: sharedmodels.CheckStatusErrorInfra, wantExitCode: sharederrors.ExitCodeDependencyUnavailable, wantSide: "candidate"},
+		{name: "baseline fail", baselineStatus: sharedmodels.CheckStatusFail, candidateStatus: sharedmodels.CheckStatusPass, wantExitCode: sharederrors.ExitCodeBlocked, wantBaselineState: "fail"},
+		{name: "baseline unknown", baselineStatus: sharedmodels.CheckStatusUnknown, candidateStatus: sharedmodels.CheckStatusPass, wantExitCode: sharederrors.ExitCodeBlocked, wantBaselineState: "unknown"},
+		{name: "baseline skipped", baselineStatus: sharedmodels.CheckStatusSkipped, candidateStatus: sharedmodels.CheckStatusPass, wantExitCode: sharederrors.ExitCodeBlocked, wantBaselineState: "skipped"},
+		{name: "candidate fail", baselineStatus: sharedmodels.CheckStatusPass, candidateStatus: sharedmodels.CheckStatusFail, wantExitCode: sharederrors.ExitCodeCheckFailed, wantCandidateFail: "fail"},
+		{name: "E21 unexpected difference", baselineStatus: sharedmodels.CheckStatusPass, candidateStatus: sharedmodels.CheckStatusPass, candidateLedger: shadowTestLedger()[:3], wantExitCode: sharederrors.ExitCodeCheckFailed, wantCandidateFail: "pass", wantUnexpected: 1},
 	}
 	for _, testCase := range failingCases {
 		t.Run(testCase.name, func(t *testing.T) {

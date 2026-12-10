@@ -14,7 +14,7 @@ argument-hint: "<domain name, e.g. intent> <short purpose>"
 3. Create the files **in this order**. Each one copies the matching `project` file:
    | # | new file | copy |
    |---|---|---|
-   | 1 | `internal/models/<thing>.go` | `models/project_state.go` |
+   | 1 | `internal/models/<thing>.go` | `models/sharedmodels/project_state.go` |
    | 2 | `internal/apperrors/<phase>errors/<domain>_errors.go` | `apperrors/sharederrors/project_errors.go` |
    | 3 | `internal/repositories/<phase>repositories/<domain>_repository.go` (+ `_test.go`) | `repositories/sharedrepositories/project_repository.go` |
    | 4 | `internal/requests/<action>_<domain>_request.go` (+ `_test.go`) | `requests/init_project_request.go` |

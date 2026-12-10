@@ -19,7 +19,11 @@ import (
 	"harness_cli/internal/adapters"
 	"harness_cli/internal/apperrors/verifyerrors"
 	"harness_cli/internal/assets"
-	"harness_cli/internal/models"
+	"harness_cli/internal/models/designmodels"
+	"harness_cli/internal/models/intakemodels"
+	"harness_cli/internal/models/researchmodels"
+	"harness_cli/internal/models/sharedmodels"
+	"harness_cli/internal/models/verifymodels"
 	"harness_cli/internal/repositories/intakerepositories"
 	"harness_cli/internal/repositories/researchrepositories"
 	"harness_cli/internal/repositories/verifyrepositories"
@@ -46,9 +50,9 @@ const MaxEvalStdoutBytes = 1 << 20
 // LLMEvalService evaluates one llm node on its eval set (06-contracts.md §5).
 type LLMEvalService interface {
 	// EvaluateNode runs every case of the node's eval set k times and returns the node's L1 result.
-	EvaluateNode(ctx context.Context, nodeID string, k int) (models.NodeResult, error)
+	EvaluateNode(ctx context.Context, nodeID string, k int) (verifymodels.NodeResult, error)
 	// EnsureEvalSet returns the node's eval set, generating and saving it first when it does not exist.
-	EnsureEvalSet(ctx context.Context, nodeID string) (*models.EvalSet, error)
+	EnsureEvalSet(ctx context.Context, nodeID string) (*verifymodels.EvalSet, error)
 }
 
 // LLMEvalSettings are paths and limits the wiring passes in. Both directories are absolute.
@@ -135,18 +139,18 @@ func NewLLMEvalService(specService design.SpecService, intentRepository intakere
 
 // llmEvalInputs is everything one eval reads before it runs anything.
 type llmEvalInputs struct {
-	spec     *models.WorkflowSpec
+	spec     *designmodels.WorkflowSpec
 	specHash string
-	node     models.SpecNode
-	intent   *models.IntentContract
-	claims   []models.Claim // verified, not stale, about the node
+	node     designmodels.SpecNode
+	intent   *intakemodels.IntentContract
+	claims   []researchmodels.Claim // verified, not stale, about the node
 }
 
 // llmEvalRun is what every sample of one evaluation shares, plus the judge totals it collects.
 type llmEvalRun struct {
 	inputs        llmEvalInputs
 	sampleCount   int
-	criteria      []models.EvalCriterion
+	criteria      []verifymodels.EvalCriterion
 	rubricText    string
 	judgeCostUSD  float64
 	judgeFellBack bool
@@ -154,28 +158,28 @@ type llmEvalRun struct {
 
 // llmEvalEarlyStop is a result decided before any sample ran: a status and the failure that explains it.
 type llmEvalEarlyStop struct {
-	status  models.CheckStatus
-	failure models.CheckFailure
+	status  sharedmodels.CheckStatus
+	failure sharedmodels.CheckFailure
 }
 
 // EvaluateNode runs every case of the node's eval set k times, scores the samples and saves results.json.
-func (service *llmEvalService) EvaluateNode(ctx context.Context, nodeID string, k int) (models.NodeResult, error) {
+func (service *llmEvalService) EvaluateNode(ctx context.Context, nodeID string, k int) (verifymodels.NodeResult, error) {
 	// 1. Check the node id and k before anything is read.
 	if err := guardEvalRequest(nodeID, k); err != nil {
-		return models.NodeResult{}, err
+		return verifymodels.NodeResult{}, err
 	}
 	// 2. Load the spec, the node, the intent and the claims about the node, and decide how many samples each
 	//    case gets: k, else the node's verify.k, else the default.
 	run, err := service.newLLMEvalRun(nodeID, k)
 	if err != nil {
-		return models.NodeResult{}, err
+		return verifymodels.NodeResult{}, err
 	}
 	inputs := run.inputs
 	// 3. Use the saved eval set, or generate one. A generation that cannot run, and an eval set without cases,
 	//    are reported as a saved result, not returned.
 	evalSet, earlyStop, err := service.findEvalSetOrEarlyStop(ctx, inputs)
 	if err != nil {
-		return models.NodeResult{}, err
+		return verifymodels.NodeResult{}, err
 	}
 	if earlyStop != nil {
 		return service.finishWithoutSamples(run, *earlyStop)
@@ -183,23 +187,23 @@ func (service *llmEvalService) EvaluateNode(ctx context.Context, nodeID string, 
 	// 6. Read the rubric; a node rubric file that does not exist leaves the node unknown.
 	rubricText, rubricFound, err := service.loadRubricText(inputs.node)
 	if err != nil {
-		return models.NodeResult{}, err
+		return verifymodels.NodeResult{}, err
 	}
 	if !rubricFound {
-		return service.finishWithoutSamples(run, newEarlyStop(models.CheckStatusUnknown, evalAssertionRubric, "rubric file "+inputs.node.Verify.Rubric+" does not exist"))
+		return service.finishWithoutSamples(run, newEarlyStop(sharedmodels.CheckStatusUnknown, evalAssertionRubric, "rubric file "+inputs.node.Verify.Rubric+" does not exist"))
 	}
 	run.rubricText = rubricText
 	// 7. Check that node can run at all; without it every sample would be an infrastructure failure.
 	if _, err := service.nodeRunner.CheckVersion(ctx); err != nil {
 		if ctx.Err() != nil {
-			return models.NodeResult{}, verifyerrors.NewErrEvalCancelled(nodeID, ctx.Err())
+			return verifymodels.NodeResult{}, verifyerrors.NewErrEvalCancelled(nodeID, ctx.Err())
 		}
-		return service.finishWithoutSamples(run, newEarlyStop(models.CheckStatusErrorInfra, evalAssertionNodeUnavailable, "node cannot run: "+err.Error()))
+		return service.finishWithoutSamples(run, newEarlyStop(sharedmodels.CheckStatusErrorInfra, evalAssertionNodeUnavailable, "node cannot run: "+err.Error()))
 	}
 	// 8. Run every case k times: deterministic checks first, then the judge.
 	caseResults, err := service.runEveryCase(ctx, run, evalSet)
 	if err != nil {
-		return models.NodeResult{}, err
+		return verifymodels.NodeResult{}, err
 	}
 	// 9. Compute the metrics, check the thresholds and save results.json.
 	return service.finishWithSamples(run, caseResults)
@@ -228,7 +232,7 @@ func (service *llmEvalService) newLLMEvalRun(nodeID string, k int) (*llmEvalRun,
 
 // findEvalSetOrEarlyStop uses the saved eval set or generates one. It returns an early stop when the generation
 // cannot run (ErrGoldenCasesUnavailable, ErrNoValidGoldenCases: D16) or when the set has no cases, which proves nothing.
-func (service *llmEvalService) findEvalSetOrEarlyStop(ctx context.Context, inputs llmEvalInputs) (*models.EvalSet, *llmEvalEarlyStop, error) {
+func (service *llmEvalService) findEvalSetOrEarlyStop(ctx context.Context, inputs llmEvalInputs) (*verifymodels.EvalSet, *llmEvalEarlyStop, error) {
 	evalSet, err := service.findOrGenerateEvalSet(ctx, inputs)
 	if err != nil {
 		if earlyStop, isReported := goldenGenerationEarlyStop(err); isReported {
@@ -237,14 +241,14 @@ func (service *llmEvalService) findEvalSetOrEarlyStop(ctx context.Context, input
 		return nil, nil, err
 	}
 	if len(evalSet.Visible)+len(evalSet.HeldOut) == 0 {
-		earlyStop := newEarlyStop(models.CheckStatusUnknown, evalAssertionEvalSet, "the eval set has no cases")
+		earlyStop := newEarlyStop(sharedmodels.CheckStatusUnknown, evalAssertionEvalSet, "the eval set has no cases")
 		return nil, &earlyStop, nil
 	}
 	return evalSet, nil, nil
 }
 
 // EnsureEvalSet returns the node's eval set without running samples, so the build can create it (PRD §9).
-func (service *llmEvalService) EnsureEvalSet(ctx context.Context, nodeID string) (*models.EvalSet, error) {
+func (service *llmEvalService) EnsureEvalSet(ctx context.Context, nodeID string) (*verifymodels.EvalSet, error) {
 	// 1. Check the node id.
 	if err := guardEvalNodeIdentifier(nodeID); err != nil {
 		return nil, err
@@ -260,7 +264,7 @@ func (service *llmEvalService) EnsureEvalSet(ctx context.Context, nodeID string)
 
 // EvalSetPath is where a node's visible eval set lives in the project folder: verify.eval_set when set, else
 // evals/<node-id>/cases.jsonl (S40 D01). Other specs that read eval sets use this one rule.
-func EvalSetPath(node models.SpecNode) string {
+func EvalSetPath(node designmodels.SpecNode) string {
 	if node.Verify.Evals != "" {
 		return node.Verify.Evals
 	}
@@ -294,7 +298,7 @@ func (service *llmEvalService) loadEvalInputs(nodeID string) (llmEvalInputs, err
 
 // hashSpec returns the spec hash results.json records. A spec that cannot be hashed (a NaN threshold has no
 // JSON form) is still evaluated: its thresholds fail closed, and its results carry an empty hash.
-func (service *llmEvalService) hashSpec(spec *models.WorkflowSpec) string {
+func (service *llmEvalService) hashSpec(spec *designmodels.WorkflowSpec) string {
 	specHash, err := service.specService.SpecHash(spec)
 	if err != nil {
 		service.logger.Warn("could not hash the spec; results.json gets an empty spec_hash", "error", err)
@@ -304,7 +308,7 @@ func (service *llmEvalService) hashSpec(spec *models.WorkflowSpec) string {
 }
 
 // loadEvalIntent reads intent.yaml: missing is ErrEvalInputMissing, any other failure ErrLoadingEvalInputs.
-func (service *llmEvalService) loadEvalIntent() (*models.IntentContract, error) {
+func (service *llmEvalService) loadEvalIntent() (*intakemodels.IntentContract, error) {
 	intent, err := service.intentRepository.FindIntent()
 	if errors.Is(err, fs.ErrNotExist) {
 		return nil, verifyerrors.NewErrEvalInputMissing(evalIntentFileName)
@@ -316,12 +320,12 @@ func (service *llmEvalService) loadEvalIntent() (*models.IntentContract, error) 
 }
 
 // loadNodeClaims returns the verified, fresh claims that apply to the node. No claims file means no claims.
-func (service *llmEvalService) loadNodeClaims(nodeID string) ([]models.Claim, error) {
+func (service *llmEvalService) loadNodeClaims(nodeID string) ([]researchmodels.Claim, error) {
 	allClaims, err := service.researchRepository.FindClaims()
 	if err != nil {
 		return nil, service.loadingFailed("could not read the research claims", err)
 	}
-	nodeClaims := []models.Claim{}
+	nodeClaims := []researchmodels.Claim{}
 	for _, claim := range allClaims {
 		if isUsableClaimForNode(claim, nodeID) {
 			nodeClaims = append(nodeClaims, claim)
@@ -344,8 +348,8 @@ func (service *llmEvalService) savingFailed(message string, err error) error {
 
 // buildEvalCriteria lists the judge's criteria: one three_level criterion per covered success criterion, one
 // binary criterion per must or should claim, then the three fixed criteria (S40 R20). Each id appears once.
-func (service *llmEvalService) buildEvalCriteria(inputs llmEvalInputs) []models.EvalCriterion {
-	criteria := []models.EvalCriterion{}
+func (service *llmEvalService) buildEvalCriteria(inputs llmEvalInputs) []verifymodels.EvalCriterion {
+	criteria := []verifymodels.EvalCriterion{}
 	for _, criterionID := range inputs.node.Covers {
 		successCriterion, found := findSuccessCriterion(inputs.intent, criterionID)
 		if !found {
@@ -355,7 +359,7 @@ func (service *llmEvalService) buildEvalCriteria(inputs llmEvalInputs) []models.
 		criteria = appendNewCriterion(criteria, newSuccessCriterionCriterion(successCriterion))
 	}
 	for _, claim := range inputs.claims {
-		if claim.Level == models.ClaimLevelMust || claim.Level == models.ClaimLevelShould {
+		if claim.Level == researchmodels.ClaimLevelMust || claim.Level == researchmodels.ClaimLevelShould {
 			criteria = appendNewCriterion(criteria, newClaimCriterion(claim))
 		}
 	}
@@ -363,7 +367,7 @@ func (service *llmEvalService) buildEvalCriteria(inputs llmEvalInputs) []models.
 }
 
 // findOrGenerateEvalSet uses the eval set on disk as it is (D03); only a missing visible file is generated.
-func (service *llmEvalService) findOrGenerateEvalSet(ctx context.Context, inputs llmEvalInputs) (*models.EvalSet, error) {
+func (service *llmEvalService) findOrGenerateEvalSet(ctx context.Context, inputs llmEvalInputs) (*verifymodels.EvalSet, error) {
 	nodeID := inputs.node.ID
 	visiblePath := EvalSetPath(inputs.node)
 	visibleCases, err := service.evalRepository.FindEvalCases(visiblePath)
@@ -380,7 +384,7 @@ func (service *llmEvalService) findOrGenerateEvalSet(ctx context.Context, inputs
 	if err := guardEvalCases(nodeID, visiblePath, visibleCases, verifyrepositories.EvalHeldOutPath(nodeID), heldOutCases); err != nil {
 		return nil, err
 	}
-	return &models.EvalSet{NodeID: nodeID, Visible: visibleCases, HeldOut: heldOutCases}, nil
+	return &verifymodels.EvalSet{NodeID: nodeID, Visible: visibleCases, HeldOut: heldOutCases}, nil
 }
 
 // evalSetReadFailed turns a bad line into ErrEvalSetCorrupt and any other failure into ErrLoadingEvalInputs.
@@ -394,7 +398,7 @@ func (service *llmEvalService) evalSetReadFailed(err error) error {
 
 // generateAndSaveEvalSet asks the generator for a new set and saves it: the held-out file first, so a failed
 // save never leaves a visible set without its held-out cases, and the next call generates again.
-func (service *llmEvalService) generateAndSaveEvalSet(ctx context.Context, inputs llmEvalInputs, visiblePath string) (*models.EvalSet, error) {
+func (service *llmEvalService) generateAndSaveEvalSet(ctx context.Context, inputs llmEvalInputs, visiblePath string) (*verifymodels.EvalSet, error) {
 	nodeID := inputs.node.ID
 	evalSet, err := service.evalSetGenerator.GenerateEvalSet(ctx, EvalGenerationRequest{
 		Spec:             inputs.spec,
@@ -429,23 +433,23 @@ func (service *llmEvalService) generateAndSaveEvalSet(ctx context.Context, input
 func goldenGenerationEarlyStop(err error) (llmEvalEarlyStop, bool) {
 	var unavailableError *verifyerrors.ErrGoldenCasesUnavailable
 	if errors.As(err, &unavailableError) {
-		return newEarlyStop(models.CheckStatusErrorInfra, evalAssertionGoldenCases, err.Error()), true
+		return newEarlyStop(sharedmodels.CheckStatusErrorInfra, evalAssertionGoldenCases, err.Error()), true
 	}
 	var noValidError *verifyerrors.ErrNoValidGoldenCases
 	if errors.As(err, &noValidError) {
-		return newEarlyStop(models.CheckStatusUnknown, evalAssertionGoldenCases, err.Error()), true
+		return newEarlyStop(sharedmodels.CheckStatusUnknown, evalAssertionGoldenCases, err.Error()), true
 	}
 	return llmEvalEarlyStop{}, false
 }
 
 // newEarlyStop builds a result decided before any sample ran.
-func newEarlyStop(status models.CheckStatus, assertion string, message string) llmEvalEarlyStop {
-	return llmEvalEarlyStop{status: status, failure: models.CheckFailure{Assertion: assertion, Message: message}}
+func newEarlyStop(status sharedmodels.CheckStatus, assertion string, message string) llmEvalEarlyStop {
+	return llmEvalEarlyStop{status: status, failure: sharedmodels.CheckFailure{Assertion: assertion, Message: message}}
 }
 
 // loadRubricText returns the embedded rubric followed by the node's verify.rubric text. found is false when
 // the node names a rubric file that does not exist.
-func (service *llmEvalService) loadRubricText(node models.SpecNode) (string, bool, error) {
+func (service *llmEvalService) loadRubricText(node designmodels.SpecNode) (string, bool, error) {
 	rubricText := string(assets.LLMNodeRubricMarkdown)
 	if node.Verify.Rubric == "" {
 		return rubricText, true, nil
@@ -461,9 +465,9 @@ func (service *llmEvalService) loadRubricText(node models.SpecNode) (string, boo
 }
 
 // runEveryCase runs the visible cases, then the held-out cases, one after another (D13).
-func (service *llmEvalService) runEveryCase(ctx context.Context, run *llmEvalRun, evalSet *models.EvalSet) ([]models.EvalCaseResult, error) {
-	allCases := append(append([]models.EvalCase{}, evalSet.Visible...), evalSet.HeldOut...)
-	caseResults := []models.EvalCaseResult{}
+func (service *llmEvalService) runEveryCase(ctx context.Context, run *llmEvalRun, evalSet *verifymodels.EvalSet) ([]verifymodels.EvalCaseResult, error) {
+	allCases := append(append([]verifymodels.EvalCase{}, evalSet.Visible...), evalSet.HeldOut...)
+	caseResults := []verifymodels.EvalCaseResult{}
 	for _, evalCase := range allCases {
 		caseResult, err := service.runOneCase(ctx, run, evalCase)
 		if err != nil {
@@ -475,10 +479,10 @@ func (service *llmEvalService) runEveryCase(ctx context.Context, run *llmEvalRun
 }
 
 // runOneCase writes the case file, runs the case's samples and always deletes the case file again.
-func (service *llmEvalService) runOneCase(ctx context.Context, run *llmEvalRun, evalCase models.EvalCase) (models.EvalCaseResult, error) {
+func (service *llmEvalService) runOneCase(ctx context.Context, run *llmEvalRun, evalCase verifymodels.EvalCase) (verifymodels.EvalCaseResult, error) {
 	caseFilePath, err := service.evalRepository.WriteCaseFile(run.inputs.node.ID, evalCase)
 	if err != nil {
-		return models.EvalCaseResult{}, service.savingFailed("could not write the eval case file", err)
+		return verifymodels.EvalCaseResult{}, service.savingFailed("could not write the eval case file", err)
 	}
 	samples, runErr := service.runCaseSamples(ctx, run, evalCase, caseFilePath)
 	deleteErr := service.evalRepository.DeleteCaseFile(caseFilePath)
@@ -486,19 +490,19 @@ func (service *llmEvalService) runOneCase(ctx context.Context, run *llmEvalRun, 
 		if deleteErr != nil {
 			service.logger.Error("could not delete the eval case file", "path", caseFilePath, "error", deleteErr)
 		}
-		return models.EvalCaseResult{}, runErr
+		return verifymodels.EvalCaseResult{}, runErr
 	}
 	if deleteErr != nil {
-		return models.EvalCaseResult{}, service.savingFailed("could not delete the eval case file", deleteErr)
+		return verifymodels.EvalCaseResult{}, service.savingFailed("could not delete the eval case file", deleteErr)
 	}
-	return models.EvalCaseResult{CaseID: evalCase.ID, Category: evalCase.Category, HeldOut: evalCase.HeldOut, Samples: samples}, nil
+	return verifymodels.EvalCaseResult{CaseID: evalCase.ID, Category: evalCase.Category, HeldOut: evalCase.HeldOut, Samples: samples}, nil
 }
 
 // runCaseSamples runs k samples of one case; it stops starting samples as soon as the context is cancelled.
 // A held-out case never keeps its output (D02).
-func (service *llmEvalService) runCaseSamples(ctx context.Context, run *llmEvalRun, evalCase models.EvalCase, caseFilePath string) ([]models.EvalSample, error) {
+func (service *llmEvalService) runCaseSamples(ctx context.Context, run *llmEvalRun, evalCase verifymodels.EvalCase, caseFilePath string) ([]verifymodels.EvalSample, error) {
 	absoluteCasePath := filepath.Join(service.settings.ForgeDirectory, filepath.FromSlash(caseFilePath))
-	samples := []models.EvalSample{}
+	samples := []verifymodels.EvalSample{}
 	for sampleIndex := 1; sampleIndex <= run.sampleCount; sampleIndex++ {
 		if ctx.Err() != nil {
 			return nil, verifyerrors.NewErrEvalCancelled(run.inputs.node.ID, ctx.Err())
@@ -518,17 +522,17 @@ func (service *llmEvalService) runCaseSamples(ctx context.Context, run *llmEvalR
 // redactHeldOutSample removes everything taken from a held-out case's output (D02): the output itself, the
 // judge's reasons (they quote the output) and the failure messages (they name links or error text from it).
 // Statuses, assertions and verdicts stay, so the metrics are unchanged.
-func redactHeldOutSample(sample models.EvalSample) models.EvalSample {
+func redactHeldOutSample(sample verifymodels.EvalSample) verifymodels.EvalSample {
 	sample.Output = nil
-	var redactedVerdicts []models.CriterionVerdict
+	var redactedVerdicts []verifymodels.CriterionVerdict
 	for _, verdict := range sample.Verdicts {
-		redactedVerdicts = append(redactedVerdicts, models.CriterionVerdict{ID: verdict.ID, Verdict: verdict.Verdict})
+		redactedVerdicts = append(redactedVerdicts, verifymodels.CriterionVerdict{ID: verdict.ID, Verdict: verdict.Verdict})
 	}
 	sample.Verdicts = redactedVerdicts
-	var redactedFailures []models.CheckFailure
+	var redactedFailures []sharedmodels.CheckFailure
 	for _, failure := range sample.Failures {
 		message := heldOutFailureMessagePrefix + failure.Assertion + " failed"
-		redactedFailures = append(redactedFailures, models.CheckFailure{Assertion: failure.Assertion, Message: message})
+		redactedFailures = append(redactedFailures, sharedmodels.CheckFailure{Assertion: failure.Assertion, Message: message})
 	}
 	sample.Failures = redactedFailures
 	return sample
@@ -536,22 +540,22 @@ func redactHeldOutSample(sample models.EvalSample) models.EvalSample {
 
 // runOneSample runs the node once (retrying infrastructure once), then scores the output: a node error is a
 // failure, deterministic checks come before any judge, and only a clean output is judged.
-func (service *llmEvalService) runOneSample(ctx context.Context, run *llmEvalRun, evalCase models.EvalCase, absoluteCasePath string, sampleIndex int) (models.EvalSample, error) {
+func (service *llmEvalService) runOneSample(ctx context.Context, run *llmEvalRun, evalCase verifymodels.EvalCase, absoluteCasePath string, sampleIndex int) (verifymodels.EvalSample, error) {
 	nodeOutput, infraReason, err := service.runNodeWithRetry(ctx, run, evalCase, absoluteCasePath)
 	if err != nil {
-		return models.EvalSample{}, err
+		return verifymodels.EvalSample{}, err
 	}
 	if infraReason != "" {
-		return models.EvalSample{Index: sampleIndex, Status: models.CheckStatusErrorInfra, InfraReason: infraReason}, nil
+		return verifymodels.EvalSample{Index: sampleIndex, Status: sharedmodels.CheckStatusErrorInfra, InfraReason: infraReason}, nil
 	}
 	if nodeOutput.Status == evalRunnerStatusNodeError {
-		failure := models.CheckFailure{Assertion: evalAssertionNodeError, Message: FirstCharacters(*nodeOutput.Error, maxNodeErrorLength)}
-		return models.EvalSample{Index: sampleIndex, Status: models.CheckStatusFail, Failures: []models.CheckFailure{failure}}, nil
+		failure := sharedmodels.CheckFailure{Assertion: evalAssertionNodeError, Message: FirstCharacters(*nodeOutput.Error, maxNodeErrorLength)}
+		return verifymodels.EvalSample{Index: sampleIndex, Status: sharedmodels.CheckStatusFail, Failures: []sharedmodels.CheckFailure{failure}}, nil
 	}
-	sample := models.EvalSample{Index: sampleIndex, Output: nodeOutput.Output}
+	sample := verifymodels.EvalSample{Index: sampleIndex, Output: nodeOutput.Output}
 	failures := runDeterministicChecks(run.inputs, evalCase, nodeOutput.Output)
 	if len(failures) > 0 {
-		sample.Status = models.CheckStatusFail
+		sample.Status = sharedmodels.CheckStatusFail
 		sample.Failures = failures
 		return sample, nil
 	}
@@ -571,7 +575,7 @@ type evalNodeOutputLine struct {
 
 // runNodeWithRetry runs `node src/main.ts --eval-node <id> --case <file>` up to MaxInfraAttempts times.
 // It returns the output line, or the last infrastructure reason when every attempt failed.
-func (service *llmEvalService) runNodeWithRetry(ctx context.Context, run *llmEvalRun, evalCase models.EvalCase, absoluteCasePath string) (evalNodeOutputLine, string, error) {
+func (service *llmEvalService) runNodeWithRetry(ctx context.Context, run *llmEvalRun, evalCase verifymodels.EvalCase, absoluteCasePath string) (evalNodeOutputLine, string, error) {
 	nodeID := run.inputs.node.ID
 	request := adapters.NodeRunRequest{
 		Directory: service.settings.ProjectDirectory,
@@ -636,8 +640,8 @@ func lastNonEmptyLine(text string) string {
 }
 
 // runDeterministicChecks runs the schema, canary and link checks on one output (S40 R17).
-func runDeterministicChecks(inputs llmEvalInputs, evalCase models.EvalCase, output json.RawMessage) []models.CheckFailure {
-	failures := []models.CheckFailure{}
+func runDeterministicChecks(inputs llmEvalInputs, evalCase verifymodels.EvalCase, output json.RawMessage) []sharedmodels.CheckFailure {
+	failures := []sharedmodels.CheckFailure{}
 	if inputs.node.Out.Schema != "" {
 		failures = append(failures, CheckOutputSchema(output, inputs.node.Out.Schema, inputs.spec.Schemas)...)
 	}
@@ -648,10 +652,10 @@ func runDeterministicChecks(inputs llmEvalInputs, evalCase models.EvalCase, outp
 
 // evalJudgeMaterials is the JSON the judge reads (S40 R19).
 type evalJudgeMaterials struct {
-	NodeID   string                 `json:"node_id"`
-	Criteria []models.EvalCriterion `json:"criteria"`
-	Case     evalJudgeCase          `json:"case"`
-	Output   json.RawMessage        `json:"output"`
+	NodeID   string                       `json:"node_id"`
+	Criteria []verifymodels.EvalCriterion `json:"criteria"`
+	Case     evalJudgeCase                `json:"case"`
+	Output   json.RawMessage              `json:"output"`
 }
 
 // evalJudgeCase is the part of the case the judge sees.
@@ -663,13 +667,13 @@ type evalJudgeCase struct {
 
 // judgeSample asks the judge for a verdict, retrying a judge error or an invalid verdict once (S40 R21).
 // The sample passes only when every criterion's verdict is pass.
-func (service *llmEvalService) judgeSample(ctx context.Context, run *llmEvalRun, evalCase models.EvalCase, sample models.EvalSample) (models.EvalSample, error) {
+func (service *llmEvalService) judgeSample(ctx context.Context, run *llmEvalRun, evalCase verifymodels.EvalCase, sample verifymodels.EvalSample) (verifymodels.EvalSample, error) {
 	nodeID := run.inputs.node.ID
 	materials := evalJudgeMaterials{NodeID: nodeID, Criteria: run.criteria, Output: sample.Output,
 		Case: evalJudgeCase{Category: evalCase.Category, Expectation: evalCase.Expectation, Input: evalCase.Input}}
 	materialsJSON, err := json.Marshal(materials)
 	if err != nil {
-		sample.Status = models.CheckStatusErrorInfra
+		sample.Status = sharedmodels.CheckStatusErrorInfra
 		sample.InfraReason = "could not encode the judge materials: " + err.Error()
 		return sample, nil //nolint:nilerr // an encoding failure is recorded on the sample as an infra reason
 	}
@@ -679,7 +683,7 @@ func (service *llmEvalService) judgeSample(ctx context.Context, run *llmEvalRun,
 		request.RunID = evalJudgeRunID(nodeID, evalCase.ID, sample.Index, attempt)
 		judgeResult, judgeErr := service.judge.Judge(ctx, request)
 		if ctx.Err() != nil {
-			return models.EvalSample{}, verifyerrors.NewErrEvalCancelled(nodeID, ctx.Err())
+			return verifymodels.EvalSample{}, verifyerrors.NewErrEvalCancelled(nodeID, ctx.Err())
 		}
 		if judgeErr != nil {
 			infraReason = "judge failed: " + judgeErr.Error()
@@ -693,7 +697,7 @@ func (service *llmEvalService) judgeSample(ctx context.Context, run *llmEvalRun,
 		}
 		infraReason = "invalid judge verdict: " + problem
 	}
-	sample.Status = models.CheckStatusErrorInfra
+	sample.Status = sharedmodels.CheckStatusErrorInfra
 	sample.InfraReason = infraReason
 	return sample, nil
 }
@@ -705,29 +709,29 @@ func evalJudgeRunID(nodeID string, caseID string, sampleIndex int, attempt int) 
 }
 
 // scoreJudgedSample keeps the verdicts; every verdict other than pass is a rubric failure (partial never passes).
-func scoreJudgedSample(sample models.EvalSample, verdicts []models.CriterionVerdict, fellBack bool) models.EvalSample {
+func scoreJudgedSample(sample verifymodels.EvalSample, verdicts []verifymodels.CriterionVerdict, fellBack bool) verifymodels.EvalSample {
 	sample.Verdicts = verdicts
 	sample.JudgeFellBack = fellBack
-	sample.Status = models.CheckStatusPass
+	sample.Status = sharedmodels.CheckStatusPass
 	for _, verdict := range verdicts {
-		if verdict.Verdict == models.CriterionVerdictPass {
+		if verdict.Verdict == verifymodels.CriterionVerdictPass {
 			continue
 		}
-		sample.Status = models.CheckStatusFail
+		sample.Status = sharedmodels.CheckStatusFail
 		message := fmt.Sprintf("criterion %s is %s: %s", verdict.ID, verdict.Verdict, verdict.Reason)
-		sample.Failures = append(sample.Failures, models.CheckFailure{Assertion: evalAssertionRubricPass, Message: message})
+		sample.Failures = append(sample.Failures, sharedmodels.CheckFailure{Assertion: evalAssertionRubricPass, Message: message})
 	}
 	return sample
 }
 
 // finishWithoutSamples saves and returns a result decided before any sample ran.
-func (service *llmEvalService) finishWithoutSamples(run *llmEvalRun, earlyStop llmEvalEarlyStop) (models.NodeResult, error) {
-	failures := []models.CheckFailure{earlyStop.failure}
-	return service.saveAndReturnResult(run, earlyStop.status, map[string]string{}, []models.EvalCaseResult{}, failures)
+func (service *llmEvalService) finishWithoutSamples(run *llmEvalRun, earlyStop llmEvalEarlyStop) (verifymodels.NodeResult, error) {
+	failures := []sharedmodels.CheckFailure{earlyStop.failure}
+	return service.saveAndReturnResult(run, earlyStop.status, map[string]string{}, []verifymodels.EvalCaseResult{}, failures)
 }
 
 // finishWithSamples computes the metrics, checks every threshold and saves the results.
-func (service *llmEvalService) finishWithSamples(run *llmEvalRun, caseResults []models.EvalCaseResult) (models.NodeResult, error) {
+func (service *llmEvalService) finishWithSamples(run *llmEvalRun, caseResults []verifymodels.EvalCaseResult) (verifymodels.NodeResult, error) {
 	downstreamFields := DownstreamFields(run.inputs.spec, run.inputs.node.ID)
 	rates := measureEvalRates(run, caseResults, downstreamFields)
 	metrics := buildEvalMetrics(run, rates, caseResults)
@@ -738,14 +742,14 @@ func (service *llmEvalService) finishWithSamples(run *llmEvalRun, caseResults []
 
 // saveAndReturnResult writes results.json with every failure and returns the NodeResult with at most
 // MaxReportedFailures of them, each naming the node.
-func (service *llmEvalService) saveAndReturnResult(run *llmEvalRun, status models.CheckStatus, metrics map[string]string,
-	caseResults []models.EvalCaseResult, failures []models.CheckFailure) (models.NodeResult, error) {
+func (service *llmEvalService) saveAndReturnResult(run *llmEvalRun, status sharedmodels.CheckStatus, metrics map[string]string,
+	caseResults []verifymodels.EvalCaseResult, failures []sharedmodels.CheckFailure) (verifymodels.NodeResult, error) {
 	nodeID := run.inputs.node.ID
 	for index := range failures {
 		failures[index].NodeID = nodeID
 	}
-	results := &models.EvalResults{
-		SchemaVersion: models.CurrentEvalResultsSchemaVersion,
+	results := &verifymodels.EvalResults{
+		SchemaVersion: verifymodels.CurrentEvalResultsSchemaVersion,
 		NodeID:        nodeID,
 		SpecHash:      run.inputs.specHash,
 		K:             run.sampleCount,
@@ -757,14 +761,14 @@ func (service *llmEvalService) saveAndReturnResult(run *llmEvalRun, status model
 		CreatedAt:     service.currentTime().UTC(),
 	}
 	if err := service.evalRepository.SaveEvalResults(results); err != nil {
-		return models.NodeResult{}, service.savingFailed("could not save the eval results", err)
+		return verifymodels.NodeResult{}, service.savingFailed("could not save the eval results", err)
 	}
 	service.logger.Info("llm node evaluated", "node_id", nodeID, "status", status, "k", run.sampleCount)
 	reportedFailures := failures
 	if len(reportedFailures) > MaxReportedFailures {
 		reportedFailures = reportedFailures[:MaxReportedFailures]
 	}
-	return models.NodeResult{ID: nodeID, Kind: models.NodeKindLLM, Status: status, Metrics: metrics, Failures: reportedFailures}, nil
+	return verifymodels.NodeResult{ID: nodeID, Kind: designmodels.NodeKindLLM, Status: status, Metrics: metrics, Failures: reportedFailures}, nil
 }
 
 // llmEvalRate counts one rate: samples (or cases) that passed, that counted, and that were infrastructure failures.
@@ -796,7 +800,7 @@ func consistencyMetricName(sampleCount int) string {
 
 // measureEvalRates counts every rate over the visible samples (held-out ones only for their own rate).
 // downstream_fit is measured only when the node sets that threshold and other nodes bind its fields (D12).
-func measureEvalRates(run *llmEvalRun, caseResults []models.EvalCaseResult, downstreamFields []string) map[string]llmEvalRate {
+func measureEvalRates(run *llmEvalRun, caseResults []verifymodels.EvalCaseResult, downstreamFields []string) map[string]llmEvalRate {
 	_, wantsDownstreamFit := run.inputs.node.Verify.Thresholds[evalMetricDownstreamFit]
 	measureDownstream := wantsDownstreamFit && len(downstreamFields) > 0
 	rates := map[string]llmEvalRate{}
@@ -822,9 +826,9 @@ func measureEvalRates(run *llmEvalRun, caseResults []models.EvalCaseResult, down
 
 // countSamples adds samples to a rate: infra samples are counted apart, every other sample counts and passes when
 // the check says so.
-func countSamples(rate llmEvalRate, samples []models.EvalSample, check func(models.EvalSample) bool) llmEvalRate {
+func countSamples(rate llmEvalRate, samples []verifymodels.EvalSample, check func(verifymodels.EvalSample) bool) llmEvalRate {
 	for _, sample := range samples {
-		if sample.Status == models.CheckStatusErrorInfra {
+		if sample.Status == sharedmodels.CheckStatusErrorInfra {
 			rate.infra++
 			continue
 		}
@@ -837,13 +841,13 @@ func countSamples(rate llmEvalRate, samples []models.EvalSample, check func(mode
 }
 
 // sampleHasPassed reports whether the sample passed every check and every criterion.
-func sampleHasPassed(sample models.EvalSample) bool {
-	return sample.Status == models.CheckStatusPass
+func sampleHasPassed(sample verifymodels.EvalSample) bool {
+	return sample.Status == sharedmodels.CheckStatusPass
 }
 
 // sampleHasValidSchema reports whether the sample produced an output with no schema failure. A node error
 // produced no valid output, so it fails closed (D08).
-func sampleHasValidSchema(sample models.EvalSample) bool {
+func sampleHasValidSchema(sample verifymodels.EvalSample) bool {
 	for _, failure := range sample.Failures {
 		if failure.Assertion == evalAssertionSchemaValid || failure.Assertion == evalAssertionNodeError {
 			return false
@@ -854,12 +858,12 @@ func sampleHasValidSchema(sample models.EvalSample) bool {
 
 // countConsistentCase adds one case to pass^k consistency (D07): a case counts when it has no infra sample or a
 // definite failure, and passes only when all its samples passed. Otherwise it is counted as infra.
-func countConsistentCase(rate llmEvalRate, samples []models.EvalSample) llmEvalRate {
+func countConsistentCase(rate llmEvalRate, samples []verifymodels.EvalSample) llmEvalRate {
 	hasInfra := false
 	hasFailure := false
 	for _, sample := range samples {
-		hasInfra = hasInfra || sample.Status == models.CheckStatusErrorInfra
-		hasFailure = hasFailure || sample.Status == models.CheckStatusFail
+		hasInfra = hasInfra || sample.Status == sharedmodels.CheckStatusErrorInfra
+		hasFailure = hasFailure || sample.Status == sharedmodels.CheckStatusFail
 	}
 	if hasInfra && !hasFailure {
 		rate.infra++
@@ -873,9 +877,9 @@ func countConsistentCase(rate llmEvalRate, samples []models.EvalSample) llmEvalR
 }
 
 // countDownstreamFit adds samples to downstream_fit: an output fits when every bound field is present and not blank.
-func countDownstreamFit(rate llmEvalRate, samples []models.EvalSample, downstreamFields []string) llmEvalRate {
+func countDownstreamFit(rate llmEvalRate, samples []verifymodels.EvalSample, downstreamFields []string) llmEvalRate {
 	for _, sample := range samples {
-		if sample.Status == models.CheckStatusErrorInfra {
+		if sample.Status == sharedmodels.CheckStatusErrorInfra {
 			rate.infra++
 			continue
 		}
@@ -888,7 +892,7 @@ func countDownstreamFit(rate llmEvalRate, samples []models.EvalSample, downstrea
 }
 
 // buildEvalMetrics formats every rate and count as text (S40 §4.3, D11).
-func buildEvalMetrics(run *llmEvalRun, rates map[string]llmEvalRate, caseResults []models.EvalCaseResult) map[string]string {
+func buildEvalMetrics(run *llmEvalRun, rates map[string]llmEvalRate, caseResults []verifymodels.EvalCaseResult) map[string]string {
 	metrics := map[string]string{}
 	for name, rate := range rates {
 		metrics[name] = formatEvalRate(rate)
@@ -911,10 +915,10 @@ func buildEvalMetrics(run *llmEvalRun, rates map[string]llmEvalRate, caseResults
 }
 
 // countInfraSamples counts the error_infra samples of a case.
-func countInfraSamples(samples []models.EvalSample) int {
+func countInfraSamples(samples []verifymodels.EvalSample) int {
 	infraCount := 0
 	for _, sample := range samples {
-		if sample.Status == models.CheckStatusErrorInfra {
+		if sample.Status == sharedmodels.CheckStatusErrorInfra {
 			infraCount++
 		}
 	}
@@ -930,16 +934,16 @@ func formatEvalRate(rate llmEvalRate) string {
 }
 
 // collectSampleFailures lists every sample failure and infrastructure failure, naming the case and sample.
-func collectSampleFailures(caseResults []models.EvalCaseResult) []models.CheckFailure {
-	failures := []models.CheckFailure{}
+func collectSampleFailures(caseResults []verifymodels.EvalCaseResult) []sharedmodels.CheckFailure {
+	failures := []sharedmodels.CheckFailure{}
 	for _, caseResult := range caseResults {
 		for _, sample := range caseResult.Samples {
 			where := fmt.Sprintf("%s sample %d: ", caseResult.CaseID, sample.Index)
-			if sample.Status == models.CheckStatusErrorInfra {
-				failures = append(failures, models.CheckFailure{Assertion: evalAssertionErrorInfra, Message: where + sample.InfraReason})
+			if sample.Status == sharedmodels.CheckStatusErrorInfra {
+				failures = append(failures, sharedmodels.CheckFailure{Assertion: evalAssertionErrorInfra, Message: where + sample.InfraReason})
 			}
 			for _, failure := range sample.Failures {
-				failures = append(failures, models.CheckFailure{Assertion: failure.Assertion, Message: where + failure.Message})
+				failures = append(failures, sharedmodels.CheckFailure{Assertion: failure.Assertion, Message: where + failure.Message})
 			}
 		}
 	}

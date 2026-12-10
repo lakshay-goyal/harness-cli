@@ -20,7 +20,10 @@ import (
 	"harness_cli/internal/apperrors/builderrors"
 	"harness_cli/internal/apperrors/simulateerrors"
 	"harness_cli/internal/cron"
-	"harness_cli/internal/models"
+	"harness_cli/internal/models/designmodels"
+	"harness_cli/internal/models/intakemodels"
+	"harness_cli/internal/models/sharedmodels"
+	"harness_cli/internal/models/verifymodels"
 	"harness_cli/internal/repositories/simulaterepositories"
 	"harness_cli/internal/requests"
 	"harness_cli/internal/services/build"
@@ -51,11 +54,11 @@ const (
 // ledger assertions over what it wrote.
 type SimulationService interface {
 	// Simulate runs one simulation and returns its L3 layer and run id. It never touches the phase (D01).
-	Simulate(ctx context.Context, request requests.SimulateRequest) (models.LayerResult, string, error)
+	Simulate(ctx context.Context, request requests.SimulateRequest) (verifymodels.LayerResult, string, error)
 	// SimulatePhase is `forge simulate`: it starts the simulate phase, simulates and blocks the phase on fail or unknown.
-	SimulatePhase(ctx context.Context, request requests.SimulateRequest) (*models.SimulationRun, error)
+	SimulatePhase(ctx context.Context, request requests.SimulateRequest) (*verifymodels.SimulationRun, error)
 	// FindLatestSimulation returns the newest saved simulation run.
-	FindLatestSimulation() (*models.SimulationRun, error)
+	FindLatestSimulation() (*verifymodels.SimulationRun, error)
 }
 
 // SimulationDependencies are the services, repository and adapter the simulation service calls.
@@ -102,19 +105,19 @@ func NewSimulationService(dependencies SimulationDependencies, settings Simulati
 }
 
 // Simulate runs one simulation for the verify ladder and returns its L3 layer and run id.
-func (service *simulationService) Simulate(ctx context.Context, request requests.SimulateRequest) (models.LayerResult, string, error) {
+func (service *simulationService) Simulate(ctx context.Context, request requests.SimulateRequest) (verifymodels.LayerResult, string, error) {
 	run, err := service.runSimulation(ctx, request)
 	if err != nil {
-		return models.LayerResult{}, "", err
+		return verifymodels.LayerResult{}, "", err
 	}
 	return run.Layer, run.RunID, nil
 }
 
 // SimulatePhase is `forge simulate`: start the phase, simulate, then block the phase when the simulation
 // failed or was inconclusive. The run comes back together with the error, so the user still sees the forecast.
-func (service *simulationService) SimulatePhase(ctx context.Context, request requests.SimulateRequest) (*models.SimulationRun, error) {
+func (service *simulationService) SimulatePhase(ctx context.Context, request requests.SimulateRequest) (*verifymodels.SimulationRun, error) {
 	// 1. Start (or resume) the simulate phase; its error passes through unchanged.
-	if err := service.phaseService.StartPhase(models.PhaseSimulate); err != nil {
+	if err := service.phaseService.StartPhase(sharedmodels.PhaseSimulate); err != nil {
 		return nil, err
 	}
 	// 2. Run the simulation.
@@ -127,7 +130,7 @@ func (service *simulationService) SimulatePhase(ctx context.Context, request req
 	if blockReason == "" {
 		return run, outcomeError
 	}
-	if err := service.phaseService.BlockPhase(models.PhaseSimulate, blockReason); err != nil {
+	if err := service.phaseService.BlockPhase(sharedmodels.PhaseSimulate, blockReason); err != nil {
 		service.logger.Error("blocking the simulate phase failed", "run_id", run.RunID, "error", err)
 		return run, err
 	}
@@ -135,7 +138,7 @@ func (service *simulationService) SimulatePhase(ctx context.Context, request req
 }
 
 // FindLatestSimulation loads the run sim/latest.json points at.
-func (service *simulationService) FindLatestSimulation() (*models.SimulationRun, error) {
+func (service *simulationService) FindLatestSimulation() (*verifymodels.SimulationRun, error) {
 	run, err := service.simulationRepository.FindLatestRun()
 	if errors.Is(err, fs.ErrNotExist) {
 		return nil, simulateerrors.NewErrSimulationNotFound()
@@ -148,7 +151,7 @@ func (service *simulationService) FindLatestSimulation() (*models.SimulationRun,
 }
 
 // runSimulation is the story of one simulation, from the request to the saved run.
-func (service *simulationService) runSimulation(ctx context.Context, request requests.SimulateRequest) (*models.SimulationRun, error) {
+func (service *simulationService) runSimulation(ctx context.Context, request requests.SimulateRequest) (*verifymodels.SimulationRun, error) {
 	// 1. Check the input and the settings.
 	if err := service.guardSimulationInput(request); err != nil {
 		return nil, err
@@ -203,7 +206,7 @@ func (service *simulationService) guardSimulationInput(request requests.Simulate
 }
 
 // loadSpecAndIntent loads the spec and the intent; their errors pass through unchanged.
-func (service *simulationService) loadSpecAndIntent() (*models.WorkflowSpec, *models.IntentContract, error) {
+func (service *simulationService) loadSpecAndIntent() (*designmodels.WorkflowSpec, *intakemodels.IntentContract, error) {
 	spec, err := service.specService.GetSpec(simulationSpecPathForDefault)
 	if err != nil {
 		return nil, nil, err
@@ -250,7 +253,7 @@ func (service *simulationService) nodeCommandName() string {
 }
 
 // chooseSimulationZone takes the spec's tz, else the intent's owner_timezone, else UTC (blank text counts as unset).
-func chooseSimulationZone(spec *models.WorkflowSpec, intent *models.IntentContract) (*time.Location, error) {
+func chooseSimulationZone(spec *designmodels.WorkflowSpec, intent *intakemodels.IntentContract) (*time.Location, error) {
 	zoneName := strings.TrimSpace(spec.Trigger.Timezone)
 	if zoneName == "" {
 		zoneName = strings.TrimSpace(intent.OwnerTimezone)
@@ -278,7 +281,7 @@ func (service *simulationService) makeRunIdentity() (string, time.Time, error) {
 }
 
 // saveFaultPlanWhenAsked saves the seeded fault plan when faults are on and returns its .forge-relative path.
-func (service *simulationService) saveFaultPlanWhenAsked(request requests.SimulateRequest, spec *models.WorkflowSpec, runID string, window SimulationWindow) (string, error) {
+func (service *simulationService) saveFaultPlanWhenAsked(request requests.SimulateRequest, spec *designmodels.WorkflowSpec, runID string, window SimulationWindow) (string, error) {
 	if !request.Faults {
 		return "", nil
 	}
@@ -293,7 +296,7 @@ func (service *simulationService) saveFaultPlanWhenAsked(request requests.Simula
 
 // countSimulationPlannedFires counts the schedule's fire times in (start, end]; 0 when there is no schedule or it
 // does not parse.
-func countSimulationPlannedFires(trigger models.SpecTrigger, window SimulationWindow) int {
+func countSimulationPlannedFires(trigger designmodels.SpecTrigger, window SimulationWindow) int {
 	scheduleText := simulationTriggerScheduleText(trigger)
 	if scheduleText == "" {
 		return 0
@@ -307,7 +310,7 @@ func countSimulationPlannedFires(trigger models.SpecTrigger, window SimulationWi
 
 // simulationTriggerScheduleText is the trigger's cron, else its every text: the same choice the harness makes
 // (simulation_adapter.ts runs on `trigger.cron ?? trigger.every`).
-func simulationTriggerScheduleText(trigger models.SpecTrigger) string {
+func simulationTriggerScheduleText(trigger designmodels.SpecTrigger) string {
 	cronText := strings.TrimSpace(trigger.Cron)
 	if cronText != "" {
 		return cronText
@@ -318,7 +321,7 @@ func simulationTriggerScheduleText(trigger models.SpecTrigger) string {
 // harnessRunRequest builds the one node run of §4.5: `node src/main.ts --simulate …`, no shell involved.
 func (service *simulationService) harnessRunRequest(request requests.SimulateRequest, runID string, start time.Time, faultPlanPath string) adapters.NodeRunRequest {
 	arguments := []string{
-		models.CompiledEntryFile, "--simulate",
+		verifymodels.CompiledEntryFile, "--simulate",
 		"--window", request.Window,
 		"--start", start.Format(time.RFC3339),
 		"--run-id", runID,
@@ -337,9 +340,9 @@ func (service *simulationService) harnessRunRequest(request requests.SimulateReq
 }
 
 // newSimulationRun returns the run record before the harness outcome is judged.
-func (service *simulationService) newSimulationRun(request requests.SimulateRequest, runID string, window SimulationWindow, faultPlanPath string) *models.SimulationRun {
-	return &models.SimulationRun{
-		SchemaVersion: models.CurrentSimulationSchemaVersion,
+func (service *simulationService) newSimulationRun(request requests.SimulateRequest, runID string, window SimulationWindow, faultPlanPath string) *verifymodels.SimulationRun {
+	return &verifymodels.SimulationRun{
+		SchemaVersion: verifymodels.CurrentSimulationSchemaVersion,
 		RunID:         runID,
 		Window:        request.Window,
 		Start:         window.Start,
@@ -348,15 +351,15 @@ func (service *simulationService) newSimulationRun(request requests.SimulateRequ
 		Seed:          request.Seed,
 		Faults:        request.Faults,
 		FaultPlanPath: faultPlanPath,
-		Assertions:    []models.LedgerAssertionResult{},
-		Timeline:      []models.TimelineEntry{},
+		Assertions:    []verifymodels.LedgerAssertionResult{},
+		Timeline:      []verifymodels.TimelineEntry{},
 		CreatedAt:     service.currentTime().UTC(),
 	}
 }
 
 // judgeHarnessRun fills the run's exit code, layer, assertions and timeline. Harness problems become a layer
 // status (error_infra or unknown), never an error (D02), and then no assertion runs.
-func (service *simulationService) judgeHarnessRun(run *models.SimulationRun, harnessResult adapters.NodeRunResult, runError error, inputs simulationAssertionInputs) {
+func (service *simulationService) judgeHarnessRun(run *verifymodels.SimulationRun, harnessResult adapters.NodeRunResult, runError error, inputs simulationAssertionInputs) {
 	run.HarnessExitCode = harnessResult.ExitCode
 	problemStatus, problemNote := describeSimulationHarnessProblem(harnessResult, runError)
 	if problemNote != "" {
@@ -365,12 +368,12 @@ func (service *simulationService) judgeHarnessRun(run *models.SimulationRun, har
 	}
 	outputs, outputsNote := service.readHarnessOutputs(run.RunID)
 	if outputsNote != "" {
-		run.Layer = buildSimulationProblemLayer(run, models.CheckStatusErrorInfra, outputsNote)
+		run.Layer = buildSimulationProblemLayer(run, sharedmodels.CheckStatusErrorInfra, outputsNote)
 		return
 	}
 	run.Timeline = buildSimulationTimeline(outputs.Ledger, inputs.window)
 	if summaryNote := describeSummaryProblem(outputs.Summary); summaryNote != "" {
-		run.Layer = buildSimulationProblemLayer(run, models.CheckStatusErrorInfra, summaryNote)
+		run.Layer = buildSimulationProblemLayer(run, sharedmodels.CheckStatusErrorInfra, summaryNote)
 		return
 	}
 	inputs.outputs = outputs
@@ -379,19 +382,19 @@ func (service *simulationService) judgeHarnessRun(run *models.SimulationRun, har
 }
 
 // describeSimulationHarnessProblem returns the layer status and note for a runner error or a non-zero exit, or "" for exit 0.
-func describeSimulationHarnessProblem(harnessResult adapters.NodeRunResult, runError error) (models.CheckStatus, string) {
+func describeSimulationHarnessProblem(harnessResult adapters.NodeRunResult, runError error) (sharedmodels.CheckStatus, string) {
 	if runError != nil {
-		return models.CheckStatusErrorInfra, "the harness could not run: " + cleanSimulationNoteText(runError.Error())
+		return sharedmodels.CheckStatusErrorInfra, "the harness could not run: " + cleanSimulationNoteText(runError.Error())
 	}
 	switch harnessResult.ExitCode {
 	case 0:
-		return models.CheckStatusPass, ""
+		return sharedmodels.CheckStatusPass, ""
 	case harnessExitAborted:
-		return models.CheckStatusErrorInfra, "simulation aborted: " + lastHarnessStderrLine(harnessResult.Stderr)
+		return sharedmodels.CheckStatusErrorInfra, "simulation aborted: " + lastHarnessStderrLine(harnessResult.Stderr)
 	case harnessExitRefused:
-		return models.CheckStatusUnknown, "the harness refused the input: " + lastHarnessStderrLine(harnessResult.Stderr)
+		return sharedmodels.CheckStatusUnknown, "the harness refused the input: " + lastHarnessStderrLine(harnessResult.Stderr)
 	}
-	return models.CheckStatusErrorInfra, fmt.Sprintf("the harness exited with code %d", harnessResult.ExitCode)
+	return sharedmodels.CheckStatusErrorInfra, fmt.Sprintf("the harness exited with code %d", harnessResult.ExitCode)
 }
 
 // lastHarnessStderrLine is the last non-blank stderr line, at most 200 characters, with control characters as '?'.
@@ -423,62 +426,62 @@ func replaceSimulationControlCharacters(text string) string {
 }
 
 // readHarnessOutputs reads the run's three files and returns a note instead when they cannot be used.
-func (service *simulationService) readHarnessOutputs(runID string) (*models.SimulationOutputs, string) {
+func (service *simulationService) readHarnessOutputs(runID string) (*verifymodels.SimulationOutputs, string) {
 	outputs, err := service.simulationRepository.FindOutputs(runID)
 	if errors.Is(err, fs.ErrNotExist) {
-		return nil, "cannot read " + models.SimulationSummaryFileName + ": the harness did not write it"
+		return nil, "cannot read " + verifymodels.SimulationSummaryFileName + ": the harness did not write it"
 	}
 	if err != nil {
 		service.logger.Warn("reading the simulation outputs failed", "run_id", runID, "error", err)
 		return nil, err.Error()
 	}
 	if outputs.Summary.RunID != runID {
-		return nil, fmt.Sprintf("cannot read %s: it belongs to run %q, not %s", models.SimulationSummaryFileName, outputs.Summary.RunID, runID)
+		return nil, fmt.Sprintf("cannot read %s: it belongs to run %q, not %s", verifymodels.SimulationSummaryFileName, outputs.Summary.RunID, runID)
 	}
 	return outputs, ""
 }
 
 // describeSummaryProblem returns a note when the summary says the run did not complete, or "".
-func describeSummaryProblem(summary models.SimulationSummary) string {
-	if summary.Status == models.SimulationStatusAborted {
+func describeSummaryProblem(summary verifymodels.SimulationSummary) string {
+	if summary.Status == verifymodels.SimulationStatusAborted {
 		return "simulation aborted: " + cleanSimulationNoteText(summary.Error)
 	}
-	if summary.Status != models.SimulationStatusCompleted {
-		return fmt.Sprintf("cannot read %s: unknown status %q", models.SimulationSummaryFileName, summary.Status)
+	if summary.Status != verifymodels.SimulationStatusCompleted {
+		return fmt.Sprintf("cannot read %s: unknown status %q", verifymodels.SimulationSummaryFileName, summary.Status)
 	}
 	return ""
 }
 
 // buildSimulationProblemLayer is the layer of a run whose assertions could not run.
-func buildSimulationProblemLayer(run *models.SimulationRun, status models.CheckStatus, note string) models.LayerResult {
-	return models.LayerResult{
+func buildSimulationProblemLayer(run *verifymodels.SimulationRun, status sharedmodels.CheckStatus, note string) verifymodels.LayerResult {
+	return verifymodels.LayerResult{
 		Status:     status,
-		Simulation: &models.SimulationResult{RunID: run.RunID, Window: run.Window},
+		Simulation: &verifymodels.SimulationResult{RunID: run.RunID, Window: run.Window},
 		Notes:      []string{simulationSettingsNote(run), note},
 	}
 }
 
 // buildAssertionLayer combines every assertion status into the layer, with metrics, failures and criteria.
-func buildAssertionLayer(run *models.SimulationRun, outputs *models.SimulationOutputs, inputs simulationAssertionInputs) models.LayerResult {
-	statuses := []models.CheckStatus{}
-	failures := []models.CheckFailure{}
-	criteria := []models.CriterionResult{}
+func buildAssertionLayer(run *verifymodels.SimulationRun, outputs *verifymodels.SimulationOutputs, inputs simulationAssertionInputs) verifymodels.LayerResult {
+	statuses := []sharedmodels.CheckStatus{}
+	failures := []sharedmodels.CheckFailure{}
+	criteria := []verifymodels.CriterionResult{}
 	notes := []string{simulationSettingsNote(run)}
 	for _, assertion := range run.Assertions {
 		statuses = append(statuses, assertion.Status)
-		if assertion.Status == models.CheckStatusFail {
-			failures = append(failures, models.CheckFailure{Assertion: assertion.ID, Message: assertion.Message, NodeID: assertion.NodeID})
+		if assertion.Status == sharedmodels.CheckStatusFail {
+			failures = append(failures, sharedmodels.CheckFailure{Assertion: assertion.ID, Message: assertion.Message, NodeID: assertion.NodeID})
 		}
-		if assertion.Status == models.CheckStatusUnknown {
+		if assertion.Status == sharedmodels.CheckStatusUnknown {
 			notes = append(notes, assertion.ID+": "+assertion.Message)
 		}
-		if assertion.Source == models.AssertionSourceCriterion {
-			criteria = append(criteria, models.CriterionResult{ID: assertion.ID, Status: assertion.Status, Note: simulationCriterionNote(assertion)})
+		if assertion.Source == verifymodels.AssertionSourceCriterion {
+			criteria = append(criteria, verifymodels.CriterionResult{ID: assertion.ID, Status: assertion.Status, Note: simulationCriterionNote(assertion)})
 		}
 	}
-	return models.LayerResult{
+	return verifymodels.LayerResult{
 		Status: shared.CombineCheckStatuses(statuses),
-		Simulation: &models.SimulationResult{
+		Simulation: &verifymodels.SimulationResult{
 			RunID: run.RunID, Window: run.Window, Failures: failures,
 			Ledger: buildSimulationMetrics(outputs, inputs.notifyConnector, inputs.window),
 		},
@@ -488,7 +491,7 @@ func buildAssertionLayer(run *models.SimulationRun, outputs *models.SimulationOu
 }
 
 // simulationCriterionNote is the message of a failed or unknown criterion, else what was observed.
-func simulationCriterionNote(assertion models.LedgerAssertionResult) string {
+func simulationCriterionNote(assertion verifymodels.LedgerAssertionResult) string {
 	if assertion.Message != "" {
 		return assertion.Message
 	}
@@ -496,7 +499,7 @@ func simulationCriterionNote(assertion models.LedgerAssertionResult) string {
 }
 
 // simulationSettingsNote is "zone <name> · seed <n> · faults on|off".
-func simulationSettingsNote(run *models.SimulationRun) string {
+func simulationSettingsNote(run *verifymodels.SimulationRun) string {
 	faultsState := "off"
 	if run.Faults {
 		faultsState = "on"
@@ -505,10 +508,10 @@ func simulationSettingsNote(run *models.SimulationRun) string {
 }
 
 // buildSimulationTimeline makes one "it would …" entry per ledger entry, in file order, in the workflow's zone.
-func buildSimulationTimeline(entries []models.LedgerEntry, window SimulationWindow) []models.TimelineEntry {
-	timeline := []models.TimelineEntry{}
+func buildSimulationTimeline(entries []verifymodels.LedgerEntry, window SimulationWindow) []verifymodels.TimelineEntry {
+	timeline := []verifymodels.TimelineEntry{}
 	for _, entry := range entries {
-		timeline = append(timeline, models.TimelineEntry{
+		timeline = append(timeline, verifymodels.TimelineEntry{
 			At:             entry.At,
 			LocalTime:      entry.At.In(simulationWindowLocation(window)).Format(simulationLocalTimeLayout),
 			NodeID:         entry.NodeID,
@@ -536,7 +539,7 @@ func previewLedgerPayload(payload json.RawMessage) string {
 }
 
 // saveSimulationRun writes result.json and latest.json, and logs the outcome.
-func (service *simulationService) saveSimulationRun(run *models.SimulationRun) error {
+func (service *simulationService) saveSimulationRun(run *verifymodels.SimulationRun) error {
 	if err := service.simulationRepository.SaveRun(run); err != nil {
 		service.logger.Error("saving the simulation failed", "run_id", run.RunID, "error", err)
 		return simulateerrors.NewErrSavingSimulation(err)

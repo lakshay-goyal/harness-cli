@@ -8,7 +8,7 @@ import (
 
 	"harness_cli/internal/apperrors/deployerrors"
 	"harness_cli/internal/apperrors/sharederrors"
-	"harness_cli/internal/models"
+	"harness_cli/internal/models/deploymodels"
 	"harness_cli/internal/repositories/deployrepositories"
 	"harness_cli/internal/requests"
 	"harness_cli/internal/storage"
@@ -38,14 +38,14 @@ func TestProbeCommandPrintsResultAndExitCodes(t *testing.T) {
 		if result.ExitCode != sharederrors.ExitCodeSuccess || result.Stdout != probeCommandPassedText {
 			t.Errorf("expected exit 0 and\n%s\ngot exit %d and\n%s\n(stderr %q)", probeCommandPassedText, result.ExitCode, result.Stdout, result.Stderr)
 		}
-		if !reflect.DeepEqual(service.liveRequests, []requests.ProbeRequest{{Trigger: models.LiveProbeTriggerManual, NodeIDs: []string{}}}) &&
-			!reflect.DeepEqual(service.liveRequests, []requests.ProbeRequest{{Trigger: models.LiveProbeTriggerManual}}) {
+		if !reflect.DeepEqual(service.liveRequests, []requests.ProbeRequest{{Trigger: deploymodels.LiveProbeTriggerManual, NodeIDs: []string{}}}) &&
+			!reflect.DeepEqual(service.liveRequests, []requests.ProbeRequest{{Trigger: deploymodels.LiveProbeTriggerManual}}) {
 			t.Errorf("expected one ProbeLive with trigger manual and no node, got %+v", service.liveRequests)
 		}
 	})
 
 	t.Run("failed prints the block first, then exit 6", func(t *testing.T) {
-		probeError := deployerrors.NewErrLiveProbeFailed(probeCommandRunID, models.LiveProbeStatusFailed, []string{"fetch_mentions scope_missing (unauthorized 403)"})
+		probeError := deployerrors.NewErrLiveProbeFailed(probeCommandRunID, deploymodels.LiveProbeStatusFailed, []string{"fetch_mentions scope_missing (unauthorized 403)"})
 		service := &probeCommandFakeLiveProbeService{record: probeCommandFailedRecord(), err: probeError}
 
 		result := runCommandForTest(t, NewProbeCommand(service), "", "--node", "next_post", "--node", "fetch_mentions")
@@ -63,9 +63,9 @@ func TestProbeCommandPrintsResultAndExitCodes(t *testing.T) {
 
 	t.Run("E04 no read node", func(t *testing.T) {
 		record := probeCommandFailedRecord()
-		record.Status = models.LiveProbeStatusNoReadNodes
-		record.Nodes = []models.LiveProbeNodeResult{}
-		service := &probeCommandFakeLiveProbeService{record: record, err: deployerrors.NewErrLiveProbeFailed(probeCommandRunID, models.LiveProbeStatusNoReadNodes, nil)}
+		record.Status = deploymodels.LiveProbeStatusNoReadNodes
+		record.Nodes = []deploymodels.LiveProbeNodeResult{}
+		service := &probeCommandFakeLiveProbeService{record: record, err: deployerrors.NewErrLiveProbeFailed(probeCommandRunID, deploymodels.LiveProbeStatusNoReadNodes, nil)}
 
 		result := runCommandForTest(t, NewProbeCommand(service), "")
 
@@ -97,7 +97,7 @@ func TestProbeCommandPrintsResultAndExitCodes(t *testing.T) {
 	})
 
 	t.Run("--json failure prints the object, then exit 6", func(t *testing.T) {
-		probeError := deployerrors.NewErrLiveProbeFailed(probeCommandRunID, models.LiveProbeStatusFailed, []string{"fetch_mentions scope_missing (unauthorized 403)"})
+		probeError := deployerrors.NewErrLiveProbeFailed(probeCommandRunID, deploymodels.LiveProbeStatusFailed, []string{"fetch_mentions scope_missing (unauthorized 403)"})
 		service := &probeCommandFakeLiveProbeService{record: probeCommandFailedRecord(), err: probeError}
 
 		result := runCommandForTest(t, NewProbeCommand(service), "", "--json")

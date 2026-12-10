@@ -10,7 +10,9 @@ import (
 
 	"harness_cli/internal/apperrors/designerrors"
 	"harness_cli/internal/apperrors/sharederrors"
-	"harness_cli/internal/models"
+	"harness_cli/internal/models/designmodels"
+	"harness_cli/internal/models/intakemodels"
+	"harness_cli/internal/models/sharedmodels"
 	"harness_cli/internal/repositories/designrepositories"
 	"harness_cli/internal/repositories/intakerepositories"
 	"harness_cli/internal/repositories/researchrepositories"
@@ -24,13 +26,13 @@ import (
 
 // lintIndexStateReader is a state reader that returns a fixed state or error and counts the calls.
 type lintIndexStateReader struct {
-	state *models.ProjectState
+	state *sharedmodels.ProjectState
 	err   error
 	calls int
 }
 
 // CurrentState counts the call and returns the fixed answer.
-func (reader *lintIndexStateReader) CurrentState() (*models.ProjectState, error) {
+func (reader *lintIndexStateReader) CurrentState() (*sharedmodels.ProjectState, error) {
 	reader.calls++
 	return reader.state, reader.err
 }
@@ -91,12 +93,12 @@ func newLintIndexRig(t *testing.T) *lintIndexRig {
 		logOutput:    &bytes.Buffer{},
 		rules:        []lintrules.Rule{lintrules.NewTraceabilityRule()},
 	}
-	rig.setState(models.PhaseStatusPassed, models.PhaseStatusPassed, []models.GateRecord{lintIndexBuildGate(models.GateDecisionApproved)})
+	rig.setState(sharedmodels.PhaseStatusPassed, sharedmodels.PhaseStatusPassed, []sharedmodels.GateRecord{lintIndexBuildGate(sharedmodels.GateDecisionApproved)})
 	return rig
 }
 
 // setState chooses the state the fake reader returns.
-func (rig *lintIndexRig) setState(buildStatus models.PhaseStatus, verifyStatus models.PhaseStatus, gates []models.GateRecord) {
+func (rig *lintIndexRig) setState(buildStatus sharedmodels.PhaseStatus, verifyStatus sharedmodels.PhaseStatus, gates []sharedmodels.GateRecord) {
 	rig.stateReader.state = lintIndexStateWith(buildStatus, verifyStatus, gates)
 }
 
@@ -109,10 +111,10 @@ func (rig *lintIndexRig) putProjectFile(filePath string) {
 }
 
 // putSpec saves another spec as spec.yaml in the .forge store.
-func (rig *lintIndexRig) putSpec(spec *models.WorkflowSpec) {
+func (rig *lintIndexRig) putSpec(spec *designmodels.WorkflowSpec) {
 	rig.t.Helper()
 
-	if err := designrepositories.NewSpecRepository(rig.forgeStore).SaveSpec(models.DefaultSpecPath, spec); err != nil {
+	if err := designrepositories.NewSpecRepository(rig.forgeStore).SaveSpec(designmodels.DefaultSpecPath, spec); err != nil {
 		rig.t.Fatalf("could not save the spec: %v", err)
 	}
 	rig.forgeStore.writeCount = 0
@@ -145,7 +147,7 @@ func (rig *lintIndexRig) plainService() design.SpecLintService {
 }
 
 // lintIndexSameResult checks two lint results are equal: the same report and the same error text.
-func lintIndexSameResult(t *testing.T, expectedReport models.LintReport, expectedErr error, actualReport models.LintReport, actualErr error) {
+func lintIndexSameResult(t *testing.T, expectedReport designmodels.LintReport, expectedErr error, actualReport designmodels.LintReport, actualErr error) {
 	t.Helper()
 
 	if !reflect.DeepEqual(expectedReport, actualReport) {
@@ -157,7 +159,7 @@ func lintIndexSameResult(t *testing.T, expectedReport models.LintReport, expecte
 }
 
 // lintIndexFindingTexts lists the messages of the findings.
-func lintIndexFindingTexts(report models.LintReport) []string {
+func lintIndexFindingTexts(report designmodels.LintReport) []string {
 	texts := []string{}
 	for _, finding := range report.Findings {
 		texts = append(texts, finding.Message)
@@ -318,17 +320,17 @@ func TestTestIndexedLintFailsClosedWhenTheStateReaderReturnsNothing(t *testing.T
 // T10 (R05; E01, E04, E05): before a build, after a stale build or after a rejected newest gate the result
 // equals the plain service's and the project store is never touched.
 func TestTestIndexedLintBeforeABuildLintsLikeThePlainService(t *testing.T) {
-	approved := lintIndexBuildGate(models.GateDecisionApproved)
-	rejected := lintIndexBuildGate(models.GateDecisionRejected)
+	approved := lintIndexBuildGate(sharedmodels.GateDecisionApproved)
+	rejected := lintIndexBuildGate(sharedmodels.GateDecisionRejected)
 	testCases := []struct {
 		name  string
-		state *models.ProjectState
+		state *sharedmodels.ProjectState
 	}{
-		{name: "build pending", state: lintIndexStateWith(models.PhaseStatusPending, "", nil)},
-		{name: "no phases at all", state: &models.ProjectState{}},
-		{name: "build stale after a spec change", state: lintIndexStateWith(models.PhaseStatusStale, models.PhaseStatusStale, []models.GateRecord{approved})},
-		{name: "newest gate rejected", state: lintIndexStateWith(models.PhaseStatusPassed, "", []models.GateRecord{approved, rejected})},
-		{name: "verify passed but build not done", state: lintIndexStateWith(models.PhaseStatusPending, models.PhaseStatusPassed, nil)},
+		{name: "build pending", state: lintIndexStateWith(sharedmodels.PhaseStatusPending, "", nil)},
+		{name: "no phases at all", state: &sharedmodels.ProjectState{}},
+		{name: "build stale after a spec change", state: lintIndexStateWith(sharedmodels.PhaseStatusStale, sharedmodels.PhaseStatusStale, []sharedmodels.GateRecord{approved})},
+		{name: "newest gate rejected", state: lintIndexStateWith(sharedmodels.PhaseStatusPassed, "", []sharedmodels.GateRecord{approved, rejected})},
+		{name: "verify passed but build not done", state: lintIndexStateWith(sharedmodels.PhaseStatusPending, sharedmodels.PhaseStatusPassed, nil)},
 	}
 
 	for _, testCase := range testCases {
@@ -406,20 +408,20 @@ func TestTestIndexedLintAfterABuildReportsACriterionWithoutATestFile(t *testing.
 }
 
 // lintIndexAllKindsSpec is a spec where an action, llm, agent and branch node each cover one criterion.
-func lintIndexAllKindsSpec() *models.WorkflowSpec {
-	return lintIndexSpec([]models.SpecNode{
-		lintIndexNode("fetch", models.NodeKindAction, []string{"SC1"}, lintIndexFixtureVerify()),
-		lintIndexNode("draft", models.NodeKindLLM, []string{"SC2"}, lintIndexFixtureVerify()),
-		lintIndexNode("triage", models.NodeKindAgent, []string{"SC3"}, lintIndexFixtureVerify()),
-		lintIndexNode("route", models.NodeKindBranch, []string{"SC4"}, lintIndexFixtureVerify()),
+func lintIndexAllKindsSpec() *designmodels.WorkflowSpec {
+	return lintIndexSpec([]designmodels.SpecNode{
+		lintIndexNode("fetch", designmodels.NodeKindAction, []string{"SC1"}, lintIndexFixtureVerify()),
+		lintIndexNode("draft", designmodels.NodeKindLLM, []string{"SC2"}, lintIndexFixtureVerify()),
+		lintIndexNode("triage", designmodels.NodeKindAgent, []string{"SC3"}, lintIndexFixtureVerify()),
+		lintIndexNode("route", designmodels.NodeKindBranch, []string{"SC4"}, lintIndexFixtureVerify()),
 	}, [][2]string{{"route", "fetch"}})
 }
 
 // lintIndexAllKindsIntent is the x-posting intent with four criteria SC1-SC4.
-func lintIndexAllKindsIntent() *models.IntentContract {
+func lintIndexAllKindsIntent() *intakemodels.IntentContract {
 	intent := testutil.NewXPostingIntent()
 	intent.SuccessCriteria = append(intent.SuccessCriteria,
-		models.SuccessCriterion{ID: "SC4", Text: "the branch takes the right path", Check: models.CriterionCheckDeterministic})
+		intakemodels.SuccessCriterion{ID: "SC4", Text: "the branch takes the right path", Check: intakemodels.CriterionCheckDeterministic})
 	return intent
 }
 
@@ -456,7 +458,7 @@ func TestTestIndexedLintAfterABuildWithAllTestFilesPasses(t *testing.T) {
 func TestTestIndexedLintWithNoCoveringNodesUsesThePlainRules(t *testing.T) {
 	t.Run("no node covers anything", func(t *testing.T) {
 		rig := newLintIndexRig(t)
-		rig.putSpec(lintIndexSpec([]models.SpecNode{lintIndexNode("fetch", models.NodeKindAction, nil, lintIndexFixtureVerify())}, nil))
+		rig.putSpec(lintIndexSpec([]designmodels.SpecNode{lintIndexNode("fetch", designmodels.NodeKindAction, nil, lintIndexFixtureVerify())}, nil))
 
 		actualReport, actualErr := rig.service().LintSpec("spec.yaml")
 
@@ -469,7 +471,7 @@ func TestTestIndexedLintWithNoCoveringNodesUsesThePlainRules(t *testing.T) {
 
 	t.Run("a node covers an id that is not in the intent", func(t *testing.T) {
 		rig := newLintIndexRig(t)
-		rig.putSpec(lintIndexSpec([]models.SpecNode{lintIndexNode("fetch", models.NodeKindAction, []string{"SC99"}, lintIndexFixtureVerify())}, nil))
+		rig.putSpec(lintIndexSpec([]designmodels.SpecNode{lintIndexNode("fetch", designmodels.NodeKindAction, []string{"SC99"}, lintIndexFixtureVerify())}, nil))
 
 		report, err := rig.service().LintSpec("spec.yaml")
 
@@ -482,7 +484,7 @@ func TestTestIndexedLintWithNoCoveringNodesUsesThePlainRules(t *testing.T) {
 // T15 (R13): one info line with the counts, no file contents, and nothing written.
 func TestTestIndexedLintLogsTheIndexCountsAndWritesNothing(t *testing.T) {
 	rig := newLintIndexRig(t)
-	rig.setState(models.PhaseStatusPassed, models.PhaseStatusPending, []models.GateRecord{lintIndexBuildGate(models.GateDecisionApproved)})
+	rig.setState(sharedmodels.PhaseStatusPassed, sharedmodels.PhaseStatusPending, []sharedmodels.GateRecord{lintIndexBuildGate(sharedmodels.GateDecisionApproved)})
 	for _, nodeID := range []string{"next_post", "guard", "publish"} {
 		rig.putProjectFile(lintNodeTestFilePath(nodeID))
 	}
@@ -532,7 +534,7 @@ func TestTestIndexedLintOnTheXPostingExamplesKeepsTheM0Results(t *testing.T) {
 			indexedService := NewTestIndexedSpecLintService(
 				designrepositories.NewSpecRepository(forgeStore), intakerepositories.NewIntentRepository(forgeStore), researchrepositories.NewResearchRepository(forgeStore),
 				rules, testutil.FixedClock(), testutil.DiscardLogger(),
-				&lintIndexStateReader{state: lintIndexStateWith(models.PhaseStatusPending, "", nil)},
+				&lintIndexStateReader{state: lintIndexStateWith(sharedmodels.PhaseStatusPending, "", nil)},
 				storage.NewMemoryFileStore(), verifyrepositories.NewEvalRepository(storage.NewMemoryFileStore(), forgeStore), NewNoTrajectorySource())
 
 			actualReport, actualErr := indexedService.LintSpec("spec.yaml")

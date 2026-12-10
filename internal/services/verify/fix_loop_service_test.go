@@ -16,7 +16,10 @@ import (
 	"harness_cli/internal/apperrors/sharederrors"
 	"harness_cli/internal/apperrors/verifyerrors"
 	"harness_cli/internal/assets"
-	"harness_cli/internal/models"
+	"harness_cli/internal/models/deploymodels"
+	"harness_cli/internal/models/designmodels"
+	"harness_cli/internal/models/sharedmodels"
+	"harness_cli/internal/models/verifymodels"
 	"harness_cli/internal/repositories/deployrepositories"
 	"harness_cli/internal/requests"
 	"harness_cli/internal/services/build"
@@ -27,8 +30,8 @@ import (
 const fixLoopAnswerProblemBlock = `<forge-data name="answer_problem">`
 
 // fixLoopDraftEvidence is the evidence of the standard draft failure with the given message.
-func fixLoopDraftEvidence(message string) []models.CheckFailure {
-	return []models.CheckFailure{{Assertion: fixLoopDraftAssertion, Message: message, NodeID: "draft"}}
+func fixLoopDraftEvidence(message string) []sharedmodels.CheckFailure {
+	return []sharedmodels.CheckFailure{{Assertion: fixLoopDraftAssertion, Message: message, NodeID: "draft"}}
 }
 
 // T10 (R01; §4.7): every nil dependency and every bad setting is ErrFixMisconfigured naming it.
@@ -127,11 +130,11 @@ func TestRunFixLoopReturnsAPassingRunWithoutCallingTheBuilder(t *testing.T) {
 // T12 (R03; spec E02, E29; edge case E37): a blocked verdict, a missing input, a phase-order error or any other
 // error comes back unchanged with no builder run and no blocked report.
 func TestRunFixLoopReturnsBlockedAndOtherErrorsUnchanged(t *testing.T) {
-	blockedReport := fixLoopReport(models.VerdictBlocked, map[string]models.LayerResult{
-		models.LayerL0: {Status: models.CheckStatusPass, Rules: 14},
-		models.LayerL1: {Status: models.CheckStatusUnknown, Nodes: []models.NodeResult{
-			{ID: "draft", Kind: models.NodeKindLLM, Status: models.CheckStatusFail, Failures: fixLoopDraftEvidence(fixLoopDraftMessage)},
-			{ID: "guard", Kind: models.NodeKindCheck, Status: models.CheckStatusUnknown},
+	blockedReport := fixLoopReport(verifymodels.VerdictBlocked, map[string]verifymodels.LayerResult{
+		verifymodels.LayerL0: {Status: sharedmodels.CheckStatusPass, Rules: 14},
+		verifymodels.LayerL1: {Status: sharedmodels.CheckStatusUnknown, Nodes: []verifymodels.NodeResult{
+			{ID: "draft", Kind: designmodels.NodeKindLLM, Status: sharedmodels.CheckStatusFail, Failures: fixLoopDraftEvidence(fixLoopDraftMessage)},
+			{ID: "guard", Kind: designmodels.NodeKindCheck, Status: sharedmodels.CheckStatusUnknown},
 		}},
 	})
 	testCases := []struct {
@@ -140,7 +143,7 @@ func TestRunFixLoopReturnsBlockedAndOtherErrorsUnchanged(t *testing.T) {
 	}{
 		{name: "blocked verdict", answer: fixLoopVerifyAnswer{
 			outcome: VerifyOutcome{Report: blockedReport, ReportPath: fixLoopFirstReportPath},
-			err:     verifyerrors.NewErrVerificationBlocked(fixLoopFirstReportPath, []string{models.LayerL1}),
+			err:     verifyerrors.NewErrVerificationBlocked(fixLoopFirstReportPath, []string{verifymodels.LayerL1}),
 		}},
 		{name: "input missing", answer: fixLoopVerifyAnswer{err: verifyerrors.NewErrVerifyInputMissing("intent.yaml")}},
 		{name: "phase out of order", answer: fixLoopVerifyAnswer{err: sharederrors.NewErrPhaseOutOfOrder("verify", "build", "running")}},
@@ -227,7 +230,7 @@ func TestRunFixLoopRepairsAFailingNodeAndRerunsTheFailedLayerThenTheFullRequest(
 	if !reflect.DeepEqual(outcome, expectedOutcome) {
 		t.Errorf("expected %+v, got %+v", expectedOutcome, outcome)
 	}
-	expectedRequests := []requests.VerifyRequest{{}, {TopLayer: models.LayerL1}, {}}
+	expectedRequests := []requests.VerifyRequest{{}, {TopLayer: verifymodels.LayerL1}, {}}
 	if !reflect.DeepEqual(fixture.verifyService.requests, expectedRequests) {
 		t.Errorf("expected verify runs %+v, got %+v", expectedRequests, fixture.verifyService.requests)
 	}
@@ -240,7 +243,7 @@ func TestRunFixLoopRepairsAFailingNodeAndRerunsTheFailedLayerThenTheFullRequest(
 	})
 	expectedBuilderRequest := adapters.AgentRunRequest{
 		RunID:            "run-20261128T090000-0a1b2c",
-		ProfileName:      models.ProfileBuilder,
+		ProfileName:      sharedmodels.ProfileBuilder,
 		SystemPrompt:     fixLoopSystemPrompt,
 		Prompt:           expectedPrompt,
 		Model:            "claude-opus-5-5",
@@ -275,14 +278,14 @@ func TestRunFixLoopNeverRepairsADeployedWorkflowInPlace(t *testing.T) {
 		status          string
 		expectedRefused bool
 	}{
-		{name: "canary", status: models.DeploymentStatusCanary, expectedRefused: true},
-		{name: "live", status: models.DeploymentStatusLive, expectedRefused: true},
-		{name: "undeployed", status: models.DeploymentStatusUndeployed, expectedRefused: false},
+		{name: "canary", status: deploymodels.DeploymentStatusCanary, expectedRefused: true},
+		{name: "live", status: deploymodels.DeploymentStatusLive, expectedRefused: true},
+		{name: "undeployed", status: deploymodels.DeploymentStatusUndeployed, expectedRefused: false},
 	}
 	for _, testCase := range testCases {
 		t.Run(testCase.name, func(t *testing.T) {
 			fixture := newFixLoopFixture(t)
-			deployment := &models.Deployment{SchemaVersion: 1, EntryID: "forge-0123456789ab", Status: testCase.status}
+			deployment := &deploymodels.Deployment{SchemaVersion: 1, EntryID: "forge-0123456789ab", Status: testCase.status}
 			if err := deployrepositories.NewDeploymentRepository(fixture.deployStore).SaveDeployment(deployment); err != nil {
 				t.Fatal(err)
 			}
@@ -344,10 +347,10 @@ func TestRunFixLoopWritesABlockedReportWhenTriesRunOut(t *testing.T) {
 
 	outcome, err := fixture.run(requests.VerifyRequest{}, UseConfiguredFixTries)
 
-	budgetExhausted := fixLoopExpectBudgetExhausted(t, err, models.BlockedStopTriesExhausted)
+	budgetExhausted := fixLoopExpectBudgetExhausted(t, err, verifymodels.BlockedStopTriesExhausted)
 	expectedError := verifyerrors.ErrFixBudgetExhausted{
-		ReportPath: fixLoopBlockedPath, StopReason: models.BlockedStopTriesExhausted,
-		NodeID: "draft", Layer: models.LayerL1, Assertion: fixLoopDraftAssertion, Attempts: 3,
+		ReportPath: fixLoopBlockedPath, StopReason: verifymodels.BlockedStopTriesExhausted,
+		NodeID: "draft", Layer: verifymodels.LayerL1, Assertion: fixLoopDraftAssertion, Attempts: 3,
 	}
 	if *budgetExhausted != expectedError {
 		t.Errorf("expected %+v, got %+v", expectedError, *budgetExhausted)
@@ -363,7 +366,7 @@ func TestRunFixLoopWritesABlockedReportWhenTriesRunOut(t *testing.T) {
 		t.Errorf("expected the saved report to equal the returned one\n%+v\n%+v", saved, *outcome.Blocked)
 	}
 	fixLoopExpectTriesExhaustedReport(t, saved)
-	expectedRequests := []requests.VerifyRequest{{}, {TopLayer: models.LayerL1}, {TopLayer: models.LayerL1}, {TopLayer: models.LayerL1}}
+	expectedRequests := []requests.VerifyRequest{{}, {TopLayer: verifymodels.LayerL1}, {TopLayer: verifymodels.LayerL1}, {TopLayer: verifymodels.LayerL1}}
 	if !reflect.DeepEqual(fixture.verifyService.requests, expectedRequests) {
 		t.Errorf("expected verify runs %+v, got %+v", expectedRequests, fixture.verifyService.requests)
 	}
@@ -373,16 +376,16 @@ func TestRunFixLoopWritesABlockedReportWhenTriesRunOut(t *testing.T) {
 }
 
 // fixLoopExpectTriesExhaustedReport checks the header, budget and attempts of the T15 blocked report.
-func fixLoopExpectTriesExhaustedReport(t *testing.T, saved models.BlockedReport) {
+func fixLoopExpectTriesExhaustedReport(t *testing.T, saved verifymodels.BlockedReport) {
 	t.Helper()
 
 	if saved.SchemaVersion != 1 || saved.Workflow != "x-scheduled-posts" || saved.SpecHash != fixLoopSpecHash || !saved.CreatedAt.Equal(testutil.FixedTime) {
 		t.Errorf("unexpected header %+v", saved)
 	}
-	if saved.StopReason != models.BlockedStopTriesExhausted || saved.Reason != "3 of 3 tries used; node draft still fails L1" {
+	if saved.StopReason != verifymodels.BlockedStopTriesExhausted || saved.Reason != "3 of 3 tries used; node draft still fails L1" {
 		t.Errorf("unexpected stop %q / %q", saved.StopReason, saved.Reason)
 	}
-	if saved.NodeID != "draft" || saved.Layer != models.LayerL1 || saved.Assertion != fixLoopDraftAssertion || saved.Message != "got 301 characters" {
+	if saved.NodeID != "draft" || saved.Layer != verifymodels.LayerL1 || saved.Assertion != fixLoopDraftAssertion || saved.Message != "got 301 characters" {
 		t.Errorf("expected the newest failure of draft, got %q %q %q %q", saved.NodeID, saved.Layer, saved.Assertion, saved.Message)
 	}
 	if saved.TriesUsed != 3 || saved.MaxTries != 3 || saved.TokensUsed != 3*fixLoopTokensPerTry || saved.TokenBudget != 200000 {
@@ -400,7 +403,7 @@ func fixLoopExpectTriesExhaustedReport(t *testing.T, saved models.BlockedReport)
 	for index, attempt := range saved.Attempts {
 		version := fmt.Sprint(index + 1)
 		expectedReportPath := fmt.Sprintf("reports/verify-2026-11-28T09-00-%d.json", index+2)
-		if attempt.Number != index+1 || attempt.NodeID != "draft" || attempt.Layer != models.LayerL1 || attempt.Assertion != fixLoopDraftAssertion {
+		if attempt.Number != index+1 || attempt.NodeID != "draft" || attempt.Layer != verifymodels.LayerL1 || attempt.Assertion != fixLoopDraftAssertion {
 			t.Errorf("unexpected attempt %d header %+v", index+1, attempt)
 		}
 		if attempt.Tokens != fixLoopTokensPerTry || !strings.HasPrefix(attempt.RunID, "run-20261128T090000-") || len(attempt.RunID) != len("run-20261128T090000-0a1b2c") {
@@ -438,7 +441,7 @@ func TestRunFixLoopStopsWhenTheTokenBudgetIsSpent(t *testing.T) {
 
 	outcome, err := fixture.run(requests.VerifyRequest{}, UseConfiguredFixTries)
 
-	_ = fixLoopExpectBudgetExhausted(t, err, models.BlockedStopTokenBudgetExhausted)
+	_ = fixLoopExpectBudgetExhausted(t, err, verifymodels.BlockedStopTokenBudgetExhausted)
 	if outcome.Blocked == nil {
 		t.Fatalf("expected a blocked report")
 	}
@@ -463,7 +466,7 @@ func TestRunFixLoopStopsOnARepeatedFix(t *testing.T) {
 
 		outcome, err := fixture.run(requests.VerifyRequest{}, UseConfiguredFixTries)
 
-		_ = fixLoopExpectBudgetExhausted(t, err, models.BlockedStopRepeatedFix)
+		_ = fixLoopExpectBudgetExhausted(t, err, verifymodels.BlockedStopRepeatedFix)
 		expectedMessage := `verification is blocked: the builder repeated an earlier fix for node "draft" (report: ` + fixLoopBlockedPath + `)`
 		if err.Error() != expectedMessage {
 			t.Errorf("expected %q, got %q", expectedMessage, err.Error())
@@ -492,7 +495,7 @@ func TestRunFixLoopStopsOnARepeatedFix(t *testing.T) {
 
 		outcome, err := fixture.run(requests.VerifyRequest{}, UseConfiguredFixTries)
 
-		_ = fixLoopExpectBudgetExhausted(t, err, models.BlockedStopRepeatedFix)
+		_ = fixLoopExpectBudgetExhausted(t, err, verifymodels.BlockedStopRepeatedFix)
 		if outcome.Blocked == nil || !reflect.DeepEqual(fixLoopAttemptOutcomes(outcome.Blocked.Attempts), []string{"still_failing", "repeated_fix"}) {
 			t.Fatalf("expected still_failing then repeated_fix, got %+v", outcome.Blocked)
 		}
@@ -529,7 +532,7 @@ func TestRunFixLoopCountsAnInvalidAnswerAndPassesTheProblemOn(t *testing.T) {
 	expectedSecondPrompt := build.BuildNodePrompt(build.NodePromptInput{
 		Node: fixLoopSpecNode(t, spec, "draft"), Spec: spec, Intent: fixture.intentService.intent,
 		CurrentBody: fixLoopStartBody, CurrentPrompt: fixLoopStartPrompt,
-		EarlierFailures: append(fixLoopDraftEvidence(fixLoopDraftMessage), models.CheckFailure{Assertion: "earlier try 1", Message: "invalid_answer"}),
+		EarlierFailures: append(fixLoopDraftEvidence(fixLoopDraftMessage), sharedmodels.CheckFailure{Assertion: "earlier try 1", Message: "invalid_answer"}),
 		AnswerProblem:   problem,
 	})
 	if fixture.coreAdapter.requests[1].Prompt != expectedSecondPrompt {
@@ -538,7 +541,7 @@ func TestRunFixLoopCountsAnInvalidAnswerAndPassesTheProblemOn(t *testing.T) {
 	if !strings.Contains(fixture.coreAdapter.requests[1].Prompt, fixLoopAnswerProblemBlock+problem) {
 		t.Errorf("expected the answer problem quoted in the second prompt")
 	}
-	expectedRequests := []requests.VerifyRequest{{}, {TopLayer: models.LayerL1}, {}}
+	expectedRequests := []requests.VerifyRequest{{}, {TopLayer: verifymodels.LayerL1}, {}}
 	if !reflect.DeepEqual(fixture.verifyService.requests, expectedRequests) {
 		t.Errorf("expected no re-run after the invalid answer, got %+v", fixture.verifyService.requests)
 	}
@@ -555,8 +558,8 @@ func TestRunFixLoopCountsBuilderTurnAndBudgetStops(t *testing.T) {
 		stopReason      string
 		expectedOutcome string
 	}{
-		{name: "max turns", stopReason: adapters.StopReasonMaxTurns, expectedOutcome: models.FixOutcomeBuilderTurnLimit},
-		{name: "budget", stopReason: adapters.StopReasonBudget, expectedOutcome: models.FixOutcomeBuilderBudget},
+		{name: "max turns", stopReason: adapters.StopReasonMaxTurns, expectedOutcome: verifymodels.FixOutcomeBuilderTurnLimit},
+		{name: "budget", stopReason: adapters.StopReasonBudget, expectedOutcome: verifymodels.FixOutcomeBuilderBudget},
 	}
 	for _, testCase := range testCases {
 		t.Run(testCase.name, func(t *testing.T) {
@@ -566,7 +569,7 @@ func TestRunFixLoopCountsBuilderTurnAndBudgetStops(t *testing.T) {
 
 			outcome, err := fixture.run(requests.VerifyRequest{}, 1)
 
-			_ = fixLoopExpectBudgetExhausted(t, err, models.BlockedStopTriesExhausted)
+			_ = fixLoopExpectBudgetExhausted(t, err, verifymodels.BlockedStopTriesExhausted)
 			if outcome.Blocked == nil || !reflect.DeepEqual(fixLoopAttemptOutcomes(outcome.Blocked.Attempts), []string{testCase.expectedOutcome}) {
 				t.Fatalf("expected one %s attempt, got %+v", testCase.expectedOutcome, outcome.Blocked)
 			}
@@ -624,7 +627,7 @@ func TestRunFixLoopRetriesInfrastructureErrorsWithoutUsingTries(t *testing.T) {
 		if err != nil {
 			t.Fatalf("expected the repeated re-run to pass, got %v", err)
 		}
-		expectedRequests := []requests.VerifyRequest{{}, {TopLayer: models.LayerL1}, {TopLayer: models.LayerL1}, {}}
+		expectedRequests := []requests.VerifyRequest{{}, {TopLayer: verifymodels.LayerL1}, {TopLayer: verifymodels.LayerL1}, {}}
 		if outcome.TriesUsed != 1 || !reflect.DeepEqual(fixture.verifyService.requests, expectedRequests) {
 			t.Errorf("expected 1 try and runs %+v, got %d and %+v", expectedRequests, outcome.TriesUsed, fixture.verifyService.requests)
 		}
@@ -645,7 +648,7 @@ func TestRunFixLoopRetriesInfrastructureErrorsWithoutUsingTries(t *testing.T) {
 		if err != nil {
 			t.Fatalf("expected success, got %v", err)
 		}
-		expectedRequests := []requests.VerifyRequest{{}, {}, {TopLayer: models.LayerL1}, {}}
+		expectedRequests := []requests.VerifyRequest{{}, {}, {TopLayer: verifymodels.LayerL1}, {}}
 		if outcome.TriesUsed != 1 || !reflect.DeepEqual(fixture.verifyService.requests, expectedRequests) {
 			t.Errorf("expected 1 try and runs %+v, got %d and %+v", expectedRequests, outcome.TriesUsed, fixture.verifyService.requests)
 		}
@@ -728,16 +731,16 @@ func TestRunFixLoopMovesOnToTheNextFailingLayer(t *testing.T) {
 
 	outcome, err := fixture.run(requests.VerifyRequest{}, 2)
 
-	_ = fixLoopExpectBudgetExhausted(t, err, models.BlockedStopTriesExhausted)
+	_ = fixLoopExpectBudgetExhausted(t, err, verifymodels.BlockedStopTriesExhausted)
 	if outcome.Blocked == nil || !reflect.DeepEqual(fixLoopAttemptOutcomes(outcome.Blocked.Attempts), []string{"moved_on", "still_failing"}) {
 		t.Fatalf("expected moved_on then still_failing, got %+v", outcome.Blocked)
 	}
 	firstAttempt := outcome.Blocked.Attempts[0]
 	secondAttempt := outcome.Blocked.Attempts[1]
-	if firstAttempt.NodeID != "draft" || firstAttempt.Layer != models.LayerL1 || firstAttempt.VerifyReportPath != "reports/verify-2026-11-28T09-00-3.json" {
+	if firstAttempt.NodeID != "draft" || firstAttempt.Layer != verifymodels.LayerL1 || firstAttempt.VerifyReportPath != "reports/verify-2026-11-28T09-00-3.json" {
 		t.Errorf("unexpected first attempt %+v", firstAttempt)
 	}
-	if secondAttempt.NodeID != "guard" || secondAttempt.Layer != models.LayerL2 || secondAttempt.VerifyReportPath != "reports/verify-2026-11-28T09-00-4.json" {
+	if secondAttempt.NodeID != "guard" || secondAttempt.Layer != verifymodels.LayerL2 || secondAttempt.VerifyReportPath != "reports/verify-2026-11-28T09-00-4.json" {
 		t.Errorf("unexpected second attempt %+v", secondAttempt)
 	}
 	if outcome.Blocked.Reason != "2 of 2 tries used; node guard still fails L2" || outcome.Blocked.NodeID != "guard" {
@@ -749,7 +752,7 @@ func TestRunFixLoopMovesOnToTheNextFailingLayer(t *testing.T) {
 	if !reflect.DeepEqual(fixture.coreAdapter.requests[1].WriteAllowlist, []string{"src/nodes/guard/body.ts"}) {
 		t.Errorf("expected try 2 to write guard only, got %v", fixture.coreAdapter.requests[1].WriteAllowlist)
 	}
-	expectedRequests := []requests.VerifyRequest{{}, {TopLayer: models.LayerL1}, {}, {TopLayer: models.LayerL2}}
+	expectedRequests := []requests.VerifyRequest{{}, {TopLayer: verifymodels.LayerL1}, {}, {TopLayer: verifymodels.LayerL2}}
 	if !reflect.DeepEqual(fixture.verifyService.requests, expectedRequests) {
 		t.Errorf("expected runs %+v, got %+v", expectedRequests, fixture.verifyService.requests)
 	}
@@ -758,26 +761,26 @@ func TestRunFixLoopMovesOnToTheNextFailingLayer(t *testing.T) {
 // T23 (R07, R19; spec E16, E18): an L0 failure, or an L4 criterion only bodiless nodes cover, blocks at once with
 // not_fixable and 0 attempts.
 func TestRunFixLoopBlocksAtOnceWhenNothingIsFixable(t *testing.T) {
-	lintReport := fixLoopReport(models.VerdictFail, map[string]models.LayerResult{
-		models.LayerL0: {Status: models.CheckStatusFail, Failures: []models.CheckFailure{{Assertion: "lint E012", Message: "edge to unknown node"}}},
+	lintReport := fixLoopReport(verifymodels.VerdictFail, map[string]verifymodels.LayerResult{
+		verifymodels.LayerL0: {Status: sharedmodels.CheckStatusFail, Failures: []sharedmodels.CheckFailure{{Assertion: "lint E012", Message: "edge to unknown node"}}},
 	})
-	criterionReport := fixLoopReport(models.VerdictFail, fixTargetPassLayers(map[string]models.LayerResult{
-		models.LayerL4: {Status: models.CheckStatusFail, Criteria: []models.CriterionResult{{ID: "SC1", Status: models.CheckStatusFail, Note: "2 rows not posted"}}},
+	criterionReport := fixLoopReport(verifymodels.VerdictFail, fixTargetPassLayers(map[string]verifymodels.LayerResult{
+		verifymodels.LayerL4: {Status: sharedmodels.CheckStatusFail, Criteria: []verifymodels.CriterionResult{{ID: "SC1", Status: sharedmodels.CheckStatusFail, Note: "2 rows not posted"}}},
 	}))
 	testCases := []struct {
 		name            string
-		report          *models.VerifyReport
+		report          *verifymodels.VerifyReport
 		failedLayer     string
 		expectedReason  string
 		expectedMessage string
 	}{
 		{
-			name: "L0 lint", report: lintReport, failedLayer: models.LayerL0,
+			name: "L0 lint", report: lintReport, failedLayer: verifymodels.LayerL0,
 			expectedReason:  "L0 lint failed; fix spec.yaml (forge design), the builder cannot",
 			expectedMessage: "verification is blocked: L0 failed and the builder cannot fix it (report: " + fixLoopBlockedPath + ")",
 		},
 		{
-			name: "L4 criterion without a body node", report: criterionReport, failedLayer: models.LayerL4,
+			name: "L4 criterion without a body node", report: criterionReport, failedLayer: verifymodels.LayerL4,
 			expectedReason:  "criterion SC1 failed and no node with a body covers it",
 			expectedMessage: "verification is blocked: L4 failed and the builder cannot fix it (report: " + fixLoopBlockedPath + ")",
 		},
@@ -792,7 +795,7 @@ func TestRunFixLoopBlocksAtOnceWhenNothingIsFixable(t *testing.T) {
 
 			outcome, err := fixture.run(requests.VerifyRequest{}, UseConfiguredFixTries)
 
-			_ = fixLoopExpectBudgetExhausted(t, err, models.BlockedStopNotFixable)
+			_ = fixLoopExpectBudgetExhausted(t, err, verifymodels.BlockedStopNotFixable)
 			if err.Error() != testCase.expectedMessage {
 				t.Errorf("expected %q, got %q", testCase.expectedMessage, err.Error())
 			}
@@ -822,7 +825,7 @@ func TestRunFixLoopAuditsTheBlockOnlyForFullRuns(t *testing.T) {
 
 		_, err := fixture.run(requests.VerifyRequest{}, 1)
 
-		_ = fixLoopExpectBudgetExhausted(t, err, models.BlockedStopTriesExhausted)
+		_ = fixLoopExpectBudgetExhausted(t, err, verifymodels.BlockedStopTriesExhausted)
 		if len(fixture.phaseService.auditEntries) != 1 {
 			t.Fatalf("expected one audit entry, got %+v", fixture.phaseService.auditEntries)
 		}
@@ -843,9 +846,9 @@ func TestRunFixLoopAuditsTheBlockOnlyForFullRuns(t *testing.T) {
 		)
 		fixture.queueBuilder(fixLoopDraftAnswer(t, "1"))
 
-		outcome, err := fixture.run(requests.VerifyRequest{TopLayer: models.LayerL1}, 1)
+		outcome, err := fixture.run(requests.VerifyRequest{TopLayer: verifymodels.LayerL1}, 1)
 
-		_ = fixLoopExpectBudgetExhausted(t, err, models.BlockedStopTriesExhausted)
+		_ = fixLoopExpectBudgetExhausted(t, err, verifymodels.BlockedStopTriesExhausted)
 		if outcome.BlockedReportPath != fixLoopBlockedPath {
 			t.Errorf("expected the blocked report saved, got %q", outcome.BlockedReportPath)
 		}
@@ -1058,7 +1061,7 @@ func TestRunFixLoopLogsTriesWithoutPromptsOrBodies(t *testing.T) {
 
 	_, err := fixture.run(requests.VerifyRequest{}, UseConfiguredFixTries)
 
-	_ = fixLoopExpectBudgetExhausted(t, err, models.BlockedStopTriesExhausted)
+	_ = fixLoopExpectBudgetExhausted(t, err, verifymodels.BlockedStopTriesExhausted)
 	logLines := fixLoopLogLines(t, fixture.logOutput.String())
 	tryLines := 0
 	blockLines := 0
@@ -1117,7 +1120,7 @@ func TestVerifyUntilGreenUsesTheConfiguredTries(t *testing.T) {
 
 		report, blocked, err := fixture.newService().VerifyUntilGreen(fixture.ctx, requests.VerifyRequest{})
 
-		_ = fixLoopExpectBudgetExhausted(t, err, models.BlockedStopTriesExhausted)
+		_ = fixLoopExpectBudgetExhausted(t, err, verifymodels.BlockedStopTriesExhausted)
 		if report != lastAnswer.outcome.Report {
 			t.Errorf("expected the last verify report")
 		}
@@ -1182,7 +1185,7 @@ func TestRunFixLoopReturnsAFailWithoutAReportUnchanged(t *testing.T) {
 	fixture := newFixLoopFixture(t)
 	failWithoutReport := fixLoopVerifyAnswer{
 		outcome: VerifyOutcome{ReportPath: fixLoopFirstReportPath},
-		err:     verifyerrors.NewErrVerificationFailed(fixLoopFirstReportPath, []string{models.LayerL1}),
+		err:     verifyerrors.NewErrVerificationFailed(fixLoopFirstReportPath, []string{verifymodels.LayerL1}),
 	}
 	fixture.queueVerify(failWithoutReport)
 
@@ -1203,15 +1206,15 @@ func TestRunFixLoopReturnsAFailWithoutAReportUnchanged(t *testing.T) {
 // T42 (R06, R07; edge case E11): a fail verdict whose layers are all pass, warn or unknown names no target, so the
 // loop blocks at once with not_fixable instead of looping.
 func TestRunFixLoopBlocksWhenTheFailVerdictHasNoFailingLayer(t *testing.T) {
-	report := fixLoopReport(models.VerdictFail, map[string]models.LayerResult{
-		models.LayerL0: {Status: models.CheckStatusPass, Rules: 14},
-		models.LayerL1: {Status: models.CheckStatusWarn},
-		models.LayerL2: {Status: models.CheckStatusUnknown},
+	report := fixLoopReport(verifymodels.VerdictFail, map[string]verifymodels.LayerResult{
+		verifymodels.LayerL0: {Status: sharedmodels.CheckStatusPass, Rules: 14},
+		verifymodels.LayerL1: {Status: sharedmodels.CheckStatusWarn},
+		verifymodels.LayerL2: {Status: sharedmodels.CheckStatusUnknown},
 	})
 	fixture := newFixLoopFixture(t)
 	fixture.queueVerify(fixLoopVerifyAnswer{
 		outcome: VerifyOutcome{Report: report, ReportPath: fixLoopFirstReportPath},
-		err:     verifyerrors.NewErrVerificationFailed(fixLoopFirstReportPath, []string{models.LayerL1}),
+		err:     verifyerrors.NewErrVerificationFailed(fixLoopFirstReportPath, []string{verifymodels.LayerL1}),
 	})
 
 	_, ok, reason := PickFixTarget(report, fixture.specService.spec, fixture.intentService.intent)
@@ -1220,7 +1223,7 @@ func TestRunFixLoopBlocksWhenTheFailVerdictHasNoFailingLayer(t *testing.T) {
 	if ok || reason != "the report has no failing layer" {
 		t.Errorf("expected no target with the no-failing-layer reason, got %v %q", ok, reason)
 	}
-	_ = fixLoopExpectBudgetExhausted(t, err, models.BlockedStopNotFixable)
+	_ = fixLoopExpectBudgetExhausted(t, err, verifymodels.BlockedStopNotFixable)
 	if outcome.Blocked == nil || outcome.Blocked.Reason != "the report has no failing layer" || len(outcome.Blocked.Attempts) != 0 {
 		t.Errorf("unexpected blocked report %+v", outcome.Blocked)
 	}
@@ -1248,7 +1251,7 @@ func TestRunFixLoopCountsEveryParseFailureAsAnInvalidAnswer(t *testing.T) {
 
 			outcome, err := fixture.run(requests.VerifyRequest{}, 1)
 
-			_ = fixLoopExpectBudgetExhausted(t, err, models.BlockedStopTriesExhausted)
+			_ = fixLoopExpectBudgetExhausted(t, err, verifymodels.BlockedStopTriesExhausted)
 			if outcome.Blocked == nil || !reflect.DeepEqual(fixLoopAttemptOutcomes(outcome.Blocked.Attempts), []string{"invalid_answer"}) {
 				t.Fatalf("expected one invalid_answer attempt, got %+v", outcome.Blocked)
 			}
@@ -1281,7 +1284,7 @@ func TestRunFixLoopPassesOnlyTheLatestAnswerProblemAndClearsIt(t *testing.T) {
 
 	outcome, err := fixture.run(requests.VerifyRequest{}, 4)
 
-	_ = fixLoopExpectBudgetExhausted(t, err, models.BlockedStopTriesExhausted)
+	_ = fixLoopExpectBudgetExhausted(t, err, verifymodels.BlockedStopTriesExhausted)
 	if len(fixture.coreAdapter.requests) != 4 {
 		t.Fatalf("expected 4 builder runs, got %d", len(fixture.coreAdapter.requests))
 	}
@@ -1314,16 +1317,16 @@ func TestRunFixLoopPassesOnlyTheLatestAnswerProblemAndClearsIt(t *testing.T) {
 // another node is written for the new node.
 func TestRunFixLoopKeepsTheTriedBodiesPerNode(t *testing.T) {
 	fixture := newFixLoopFixture(t)
-	fixture.specService.spec = &models.WorkflowSpec{
+	fixture.specService.spec = &designmodels.WorkflowSpec{
 		Version: 1, ID: "x-scheduled-posts",
-		Nodes: []models.SpecNode{{ID: "shape", Kind: models.NodeKindTransform}, {ID: "tidy", Kind: models.NodeKindTransform}},
+		Nodes: []designmodels.SpecNode{{ID: "shape", Kind: designmodels.NodeKindTransform}, {ID: "tidy", Kind: designmodels.NodeKindTransform}},
 		Edges: [][2]string{{"shape", "tidy"}},
 	}
 	fixLoopWriteProjectFile(t, fixture.projectStore.MemoryFileStore, "src/nodes/shape/body.ts", "// body of shape\n")
 	fixLoopWriteProjectFile(t, fixture.projectStore.MemoryFileStore, "src/nodes/tidy/body.ts", "// body of tidy\n")
 	sharedBody := "export async function run(input) { return input; }\n"
 	fixture.queueVerify(
-		fixLoopNodeFailAnswer(fixLoopFirstReportPath, "shape", models.NodeKindTransform, "out.ok", "false"),
+		fixLoopNodeFailAnswer(fixLoopFirstReportPath, "shape", designmodels.NodeKindTransform, "out.ok", "false"),
 		fixLoopPassAnswer("reports/verify-2026-11-28T09-00-2.json", false),
 		fixLoopEdgeFailAnswer("reports/verify-2026-11-28T09-00-3.json", "shape", "tidy", "tidy"),
 		fixLoopPassAnswer("reports/verify-2026-11-28T09-00-4.json", false),
@@ -1342,7 +1345,7 @@ func TestRunFixLoopKeepsTheTriedBodiesPerNode(t *testing.T) {
 	if fixture.projectFile("src/nodes/tidy/body.ts") != build.BuilderMarkerLine("tidy", fixLoopSpecHash)+"\n"+sharedBody {
 		t.Errorf("expected tidy's body written, got %q", fixture.projectFile("src/nodes/tidy/body.ts"))
 	}
-	expectedRequests := []requests.VerifyRequest{{}, {TopLayer: models.LayerL1}, {}, {TopLayer: models.LayerL2}, {}}
+	expectedRequests := []requests.VerifyRequest{{}, {TopLayer: verifymodels.LayerL1}, {}, {TopLayer: verifymodels.LayerL2}, {}}
 	if !reflect.DeepEqual(fixture.verifyService.requests, expectedRequests) {
 		t.Errorf("expected runs %+v, got %+v", expectedRequests, fixture.verifyService.requests)
 	}
@@ -1357,8 +1360,8 @@ func TestRunFixLoopReportsARepeatedFixOnTheLastTry(t *testing.T) {
 
 	outcome, err := fixture.run(requests.VerifyRequest{}, 1)
 
-	_ = fixLoopExpectBudgetExhausted(t, err, models.BlockedStopRepeatedFix)
-	if outcome.Blocked == nil || outcome.Blocked.StopReason != models.BlockedStopRepeatedFix || outcome.Blocked.TriesUsed != 1 {
+	_ = fixLoopExpectBudgetExhausted(t, err, verifymodels.BlockedStopRepeatedFix)
+	if outcome.Blocked == nil || outcome.Blocked.StopReason != verifymodels.BlockedStopRepeatedFix || outcome.Blocked.TriesUsed != 1 {
 		t.Fatalf("expected a repeated_fix report with 1 try used, got %+v", outcome.Blocked)
 	}
 	if !reflect.DeepEqual(fixLoopAttemptOutcomes(outcome.Blocked.Attempts), []string{"repeated_fix"}) {
@@ -1389,11 +1392,11 @@ func TestRunFixLoopStopsWhenCancelledAfterTheBodyIsWritten(t *testing.T) {
 // comes back unchanged, with its outcome and no blocked report.
 func TestRunFixLoopReturnsARerunsBlockedOrOtherErrorUnchanged(t *testing.T) {
 	blockedRerun := fixLoopVerifyAnswer{
-		outcome: VerifyOutcome{Report: fixLoopReport(models.VerdictBlocked, map[string]models.LayerResult{
-			models.LayerL0: {Status: models.CheckStatusPass, Rules: 14},
-			models.LayerL1: {Status: models.CheckStatusUnknown},
+		outcome: VerifyOutcome{Report: fixLoopReport(verifymodels.VerdictBlocked, map[string]verifymodels.LayerResult{
+			verifymodels.LayerL0: {Status: sharedmodels.CheckStatusPass, Rules: 14},
+			verifymodels.LayerL1: {Status: sharedmodels.CheckStatusUnknown},
 		}), ReportPath: "reports/verify-2026-11-28T09-00-2.json"},
-		err: verifyerrors.NewErrVerificationBlocked("reports/verify-2026-11-28T09-00-2.json", []string{models.LayerL1}),
+		err: verifyerrors.NewErrVerificationBlocked("reports/verify-2026-11-28T09-00-2.json", []string{verifymodels.LayerL1}),
 	}
 	testCases := []struct {
 		name   string
@@ -1428,15 +1431,15 @@ func TestRunFixLoopReturnsARerunsBlockedOrOtherErrorUnchanged(t *testing.T) {
 // K and Full; it is skipped when the target layer is already the request's effective top layer.
 func TestRunFixLoopKeepsTheRequestScopeAndSkipsADuplicateRerun(t *testing.T) {
 	scopedRequest := requests.VerifyRequest{K: 5, Full: true, ScopedNodeIDs: []string{"draft"}}
-	scopedRerun := requests.VerifyRequest{TopLayer: models.LayerL1, K: 5, Full: true, ScopedNodeIDs: []string{"draft"}}
+	scopedRerun := requests.VerifyRequest{TopLayer: verifymodels.LayerL1, K: 5, Full: true, ScopedNodeIDs: []string{"draft"}}
 	testCases := []struct {
 		name             string
 		verifyRequest    requests.VerifyRequest
 		passingRuns      int
 		expectedRequests []requests.VerifyRequest
 	}{
-		{name: "top layer already L1", verifyRequest: requests.VerifyRequest{TopLayer: models.LayerL1}, passingRuns: 1,
-			expectedRequests: []requests.VerifyRequest{{TopLayer: models.LayerL1}, {TopLayer: models.LayerL1}}},
+		{name: "top layer already L1", verifyRequest: requests.VerifyRequest{TopLayer: verifymodels.LayerL1}, passingRuns: 1,
+			expectedRequests: []requests.VerifyRequest{{TopLayer: verifymodels.LayerL1}, {TopLayer: verifymodels.LayerL1}}},
 		{name: "one node", verifyRequest: requests.VerifyRequest{NodeID: "draft"}, passingRuns: 1,
 			expectedRequests: []requests.VerifyRequest{{NodeID: "draft"}, {NodeID: "draft"}}},
 		{name: "scoped full run", verifyRequest: scopedRequest, passingRuns: 2,
@@ -1477,7 +1480,7 @@ func TestRunFixLoopUsesUTCForRunIDsAndTheBlockedReport(t *testing.T) {
 
 	outcome, err := fixture.run(requests.VerifyRequest{}, 1)
 
-	_ = fixLoopExpectBudgetExhausted(t, err, models.BlockedStopTriesExhausted)
+	_ = fixLoopExpectBudgetExhausted(t, err, verifymodels.BlockedStopTriesExhausted)
 	if outcome.BlockedReportPath != fixLoopBlockedPath {
 		t.Errorf("expected the UTC report name, got %q", outcome.BlockedReportPath)
 	}
@@ -1511,8 +1514,8 @@ func TestRunFixLoopTwiceAfterABlockSavesASecondReportAndAudit(t *testing.T) {
 
 	secondOutcome, secondError := fixture.run(requests.VerifyRequest{}, 1)
 
-	_ = fixLoopExpectBudgetExhausted(t, firstError, models.BlockedStopTriesExhausted)
-	_ = fixLoopExpectBudgetExhausted(t, secondError, models.BlockedStopTriesExhausted)
+	_ = fixLoopExpectBudgetExhausted(t, firstError, verifymodels.BlockedStopTriesExhausted)
+	_ = fixLoopExpectBudgetExhausted(t, secondError, verifymodels.BlockedStopTriesExhausted)
 	secondPath := "reports/blocked-2026-11-28T09-00-2.json"
 	if firstOutcome.BlockedReportPath != fixLoopBlockedPath || secondOutcome.BlockedReportPath != secondPath {
 		t.Errorf("expected %s then %s, got %s and %s", fixLoopBlockedPath, secondPath, firstOutcome.BlockedReportPath, secondOutcome.BlockedReportPath)
@@ -1547,7 +1550,7 @@ func TestRunFixLoopStopsOnARepeatedFixOfABuilderWrittenBody(t *testing.T) {
 
 			outcome, err := fixture.run(requests.VerifyRequest{}, UseConfiguredFixTries)
 
-			_ = fixLoopExpectBudgetExhausted(t, err, models.BlockedStopRepeatedFix)
+			_ = fixLoopExpectBudgetExhausted(t, err, verifymodels.BlockedStopRepeatedFix)
 			if outcome.Blocked == nil || !reflect.DeepEqual(fixLoopAttemptOutcomes(outcome.Blocked.Attempts), []string{"repeated_fix"}) {
 				t.Fatalf("expected one repeated_fix attempt, got %+v", outcome.Blocked)
 			}
@@ -1595,7 +1598,7 @@ func TestRunFixLoopWritesOneMarkerAndRefusesAMarkerOnlyAnswer(t *testing.T) {
 
 		outcome, err := fixture.run(requests.VerifyRequest{}, 1)
 
-		_ = fixLoopExpectBudgetExhausted(t, err, models.BlockedStopTriesExhausted)
+		_ = fixLoopExpectBudgetExhausted(t, err, verifymodels.BlockedStopTriesExhausted)
 		if outcome.Blocked == nil || !reflect.DeepEqual(fixLoopAttemptOutcomes(outcome.Blocked.Attempts), []string{"invalid_answer"}) {
 			t.Fatalf("expected one invalid_answer attempt, got %+v", outcome.Blocked)
 		}

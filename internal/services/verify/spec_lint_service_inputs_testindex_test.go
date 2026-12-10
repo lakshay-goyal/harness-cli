@@ -4,7 +4,7 @@ import (
 	"reflect"
 	"testing"
 
-	"harness_cli/internal/models"
+	"harness_cli/internal/models/designmodels"
 	"harness_cli/internal/services/lintrules"
 )
 
@@ -14,7 +14,7 @@ type lintIndexEditingRule struct {
 }
 
 // Check edits the input's map, then remembers the input.
-func (rule *lintIndexEditingRule) Check(input lintrules.LintInput) []models.LintFinding {
+func (rule *lintIndexEditingRule) Check(input lintrules.LintInput) []designmodels.LintFinding {
 	if input.TestIndex != nil {
 		delete(input.TestIndex, "SC1")
 		input.TestIndex["EDITED"] = []string{"x"}

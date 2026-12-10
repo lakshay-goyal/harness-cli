@@ -8,7 +8,7 @@ import (
 	"strings"
 
 	"harness_cli/internal/apperrors/monitorerrors"
-	"harness_cli/internal/models"
+	"harness_cli/internal/models/monitormodels"
 	"harness_cli/internal/storage"
 )
 
@@ -19,10 +19,10 @@ const regressionFixtureVersionUnknownReason = "schema_version is missing or not 
 type RegressionFixtureRepository interface {
 	// SaveRegressionFixture writes the fixture atomically as indented JSON and returns "regressions/<run-id>.json".
 	// A run id that could leave the regressions folder (empty, ".", "..", "/" or "\") is refused before any write.
-	SaveRegressionFixture(fixture *models.RegressionFixture) (path string, err error)
+	SaveRegressionFixture(fixture *monitormodels.RegressionFixture) (path string, err error)
 	// FindRegressionFixture returns an fs.ErrNotExist error when the fixture is missing, and
 	// ErrRegressionFixtureCorrupt for bad JSON or a schema version other than 1.
-	FindRegressionFixture(runID string) (*models.RegressionFixture, error)
+	FindRegressionFixture(runID string) (*monitormodels.RegressionFixture, error)
 	// ListRegressionFixtureRunIDs returns the run ids of regressions/*.json, sorted. A missing folder is empty.
 	ListRegressionFixtureRunIDs() ([]string, error)
 }
@@ -37,7 +37,7 @@ func NewRegressionFixtureRepository(fileStore storage.FileStore) RegressionFixtu
 }
 
 // SaveRegressionFixture writes the fixture with one WriteFile call (the store writes atomically).
-func (repository *regressionFixtureRepository) SaveRegressionFixture(fixture *models.RegressionFixture) (string, error) {
+func (repository *regressionFixtureRepository) SaveRegressionFixture(fixture *monitormodels.RegressionFixture) (string, error) {
 	if fixture == nil {
 		return "", fs.ErrInvalid
 	}
@@ -57,7 +57,7 @@ func (repository *regressionFixtureRepository) SaveRegressionFixture(fixture *mo
 }
 
 // FindRegressionFixture reads and decodes one fixture. Store errors come back unchanged.
-func (repository *regressionFixtureRepository) FindRegressionFixture(runID string) (*models.RegressionFixture, error) {
+func (repository *regressionFixtureRepository) FindRegressionFixture(runID string) (*monitormodels.RegressionFixture, error) {
 	fixturePath, err := regressionFixturePath(runID)
 	if err != nil {
 		return nil, err
@@ -67,11 +67,11 @@ func (repository *regressionFixtureRepository) FindRegressionFixture(runID strin
 		return nil, err
 	}
 
-	var fixture models.RegressionFixture
+	var fixture monitormodels.RegressionFixture
 	if err := json.Unmarshal(data, &fixture); err != nil {
 		return nil, monitorerrors.NewErrRegressionFixtureCorrupt(runID, err.Error())
 	}
-	if fixture.SchemaVersion != models.CurrentRegressionFixtureSchemaVersion {
+	if fixture.SchemaVersion != monitormodels.CurrentRegressionFixtureSchemaVersion {
 		return nil, monitorerrors.NewErrRegressionFixtureCorrupt(runID, regressionFixtureVersionUnknownReason)
 	}
 	return &fixture, nil

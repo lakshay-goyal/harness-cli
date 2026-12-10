@@ -15,7 +15,10 @@ import (
 
 	"harness_cli/internal/apperrors/deployerrors"
 	"harness_cli/internal/apperrors/sharederrors"
-	"harness_cli/internal/models"
+	"harness_cli/internal/models/deploymodels"
+	"harness_cli/internal/models/designmodels"
+	"harness_cli/internal/models/intakemodels"
+	"harness_cli/internal/models/sharedmodels"
 	"harness_cli/internal/repositories/deployrepositories"
 	"harness_cli/internal/testutil"
 )
@@ -47,7 +50,7 @@ func deployRequireLockReleased(t *testing.T, fixture *deployServiceFixture) {
 }
 
 // deployLastIndexEntry returns the last index line, failing the test when the index is empty.
-func deployLastIndexEntry(t *testing.T, fixture *deployServiceFixture) models.RunIndexEntry {
+func deployLastIndexEntry(t *testing.T, fixture *deployServiceFixture) deploymodels.RunIndexEntry {
 	t.Helper()
 
 	entries := fixture.indexEntries(t)
@@ -88,7 +91,7 @@ func TestStartRunScheduledSkipsWhenNotDueWithoutTouchingFiles(t *testing.T) {
 // the lock.
 func TestStartRunRunsNodeAndRecordsTheOutcome(t *testing.T) {
 	fixture := deployDueFixture(t)
-	fixture.nodeRunner.steps = []deployNodeStep{{exitCode: 0, stdout: "posting\n" + deploySummaryLine(models.RunStatusSucceeded, "", "")}}
+	fixture.nodeRunner.steps = []deployNodeStep{{exitCode: 0, stdout: "posting\n" + deploySummaryLine(deploymodels.RunStatusSucceeded, "", "")}}
 	deployService := fixture.build()
 
 	outcome, err := deployService.StartRun(context.Background(), true)
@@ -96,11 +99,11 @@ func TestStartRunRunsNodeAndRecordsTheOutcome(t *testing.T) {
 	if err != nil {
 		t.Fatalf("expected no error, got %v", err)
 	}
-	if outcome.RunID != deployMondayRunID || outcome.Status != models.RunStatusSucceeded || outcome.Trigger != models.RunTriggerSchedule || !outcome.Canary {
+	if outcome.RunID != deployMondayRunID || outcome.Status != deploymodels.RunStatusSucceeded || outcome.Trigger != deploymodels.RunTriggerSchedule || !outcome.Canary {
 		t.Errorf("unexpected outcome %+v", outcome)
 	}
 	deployRequireNodeRequest(t, fixture, deployMondayRunID)
-	deployRequireRunningThenFinal(t, fixture.indexEntries(t), deployMondayRunID, models.RunStatusSucceeded)
+	deployRequireRunningThenFinal(t, fixture.indexEntries(t), deployMondayRunID, deploymodels.RunStatusSucceeded)
 	output := fixture.runOutput(t, deployMondayRunID)
 	if !strings.HasPrefix(output, "=== schedule attempt at 2026-11-30T09:03:10Z (exit 0) ===\n") || !strings.Contains(output, "posting") {
 		t.Errorf("expected the header and the node output, got %q", output)
@@ -140,13 +143,13 @@ func deployRequireNodeRequest(t *testing.T, fixture *deployServiceFixture, runID
 }
 
 // deployRequireRunningThenFinal checks a run's two index lines: running first, then the final status.
-func deployRequireRunningThenFinal(t *testing.T, entries []models.RunIndexEntry, runID string, finalStatus string) {
+func deployRequireRunningThenFinal(t *testing.T, entries []deploymodels.RunIndexEntry, runID string, finalStatus string) {
 	t.Helper()
 
 	if len(entries) != 2 {
 		t.Fatalf("expected two index entries, got %+v", entries)
 	}
-	if entries[0].RunID != runID || entries[0].Status != models.RunStatusRunning || !entries[0].Canary || entries[0].SchemaVersion != 1 {
+	if entries[0].RunID != runID || entries[0].Status != deploymodels.RunStatusRunning || !entries[0].Canary || entries[0].SchemaVersion != 1 {
 		t.Errorf("unexpected first entry %+v", entries[0])
 	}
 	if entries[1].RunID != runID || entries[1].Status != finalStatus || entries[1].FinishedAt == nil || entries[1].ExitCode == nil {
@@ -165,15 +168,15 @@ func TestStartRunMapsExitCodesWhenSummaryIsMissing(t *testing.T) {
 		expectedErrorCode  string
 		expectedFailedNode string
 	}{
-		{name: "timeout (E23)", step: deployNodeStep{err: context.DeadlineExceeded}, expectedStatus: models.RunStatusFailed, expectedErrorCode: "timeout"},
-		{name: "no JSON line, exit 1 (E24)", step: deployNodeStep{exitCode: 1, stdout: "TypeError: boom\n"}, expectedStatus: models.RunStatusFailed, expectedErrorCode: "runtime_exit_1"},
+		{name: "timeout (E23)", step: deployNodeStep{err: context.DeadlineExceeded}, expectedStatus: deploymodels.RunStatusFailed, expectedErrorCode: "timeout"},
+		{name: "no JSON line, exit 1 (E24)", step: deployNodeStep{exitCode: 1, stdout: "TypeError: boom\n"}, expectedStatus: deploymodels.RunStatusFailed, expectedErrorCode: "runtime_exit_1"},
 		{name: "summary of another run (E25)", step: deployNodeStep{exitCode: 0, stdout: `{"run_id":"run-20261128T090000-ffffff","status":"failed","nodes_run":1,"nodes_skipped":0}` + "\n"},
-			expectedStatus: models.RunStatusSucceeded},
-		{name: "exit 2", step: deployNodeStep{exitCode: 2}, expectedStatus: models.RunStatusFailed, expectedErrorCode: "runtime_exit_2"},
-		{name: "exit 3", step: deployNodeStep{exitCode: 3}, expectedStatus: models.RunStatusWaitingApproval},
+			expectedStatus: deploymodels.RunStatusSucceeded},
+		{name: "exit 2", step: deployNodeStep{exitCode: 2}, expectedStatus: deploymodels.RunStatusFailed, expectedErrorCode: "runtime_exit_2"},
+		{name: "exit 3", step: deployNodeStep{exitCode: 3}, expectedStatus: deploymodels.RunStatusWaitingApproval},
 		{name: "matching summary on the last non-blank line", step: deployNodeStep{exitCode: 1,
-			stdout: "log line\n" + deploySummaryLine(models.RunStatusFailed, "publish", "connector_error") + "\n\n"},
-			expectedStatus: models.RunStatusFailed, expectedErrorCode: "connector_error", expectedFailedNode: "publish"},
+			stdout: "log line\n" + deploySummaryLine(deploymodels.RunStatusFailed, "publish", "connector_error") + "\n\n"},
+			expectedStatus: deploymodels.RunStatusFailed, expectedErrorCode: "connector_error", expectedFailedNode: "publish"},
 	}
 	for _, testCase := range testCases {
 		t.Run(testCase.name, func(t *testing.T) {
@@ -191,7 +194,7 @@ func TestStartRunMapsExitCodesWhenSummaryIsMissing(t *testing.T) {
 				t.Errorf("expected %s / %q / %q, got %+v", testCase.expectedStatus, testCase.expectedErrorCode, testCase.expectedFailedNode, outcome)
 			}
 			final := deployLastIndexEntry(t, fixture)
-			if final.Status != testCase.expectedStatus || final.ErrorCode != testCase.expectedErrorCode || final.Trigger != models.RunTriggerManual {
+			if final.Status != testCase.expectedStatus || final.ErrorCode != testCase.expectedErrorCode || final.Trigger != deploymodels.RunTriggerManual {
 				t.Errorf("expected the final index entry to match, got %+v", final)
 			}
 			deployRequireLockReleased(t, fixture)
@@ -205,7 +208,7 @@ func TestStartRunRedactsNodeOutputBeforeSaving(t *testing.T) {
 	fixture.writeDeployment(t, fixture.canaryDeployment(t))
 	fixture.nodeRunner.steps = []deployNodeStep{{
 		exitCode: 0,
-		stdout:   "calling with key " + deployTestSecretValue + "\n" + deploySummaryLine(models.RunStatusSucceeded, "", ""),
+		stdout:   "calling with key " + deployTestSecretValue + "\n" + deploySummaryLine(deploymodels.RunStatusSucceeded, "", ""),
 		stderr:   "warning: " + deployTestSecretValue + "\n",
 	}}
 	deployService := fixture.build()
@@ -216,7 +219,7 @@ func TestStartRunRedactsNodeOutputBeforeSaving(t *testing.T) {
 		t.Fatalf("expected no error, got %v", err)
 	}
 	output := fixture.runOutput(t, outcome.RunID)
-	if strings.Contains(output, deployTestSecretValue) || strings.Count(output, models.SecretRedactionMarker) < 2 {
+	if strings.Contains(output, deployTestSecretValue) || strings.Count(output, sharedmodels.SecretRedactionMarker) < 2 {
 		t.Errorf("expected both copies of the key redacted, got %q", output)
 	}
 	if !strings.HasPrefix(output, "=== manual attempt at 2026-11-28T09:00:00Z (exit 0) ===\n") {
@@ -291,13 +294,13 @@ func TestStartRunHonoursAndTakesOverTheRunLock(t *testing.T) {
 
 // deployRequireTakenOver checks a run that replaced a stale lock: ReplaceStale got the holder bytes, a warning was
 // logged, node ran once and the lock was released.
-func deployRequireTakenOver(t *testing.T, fixture *deployServiceFixture, holder []byte, outcome models.RunOutcome) {
+func deployRequireTakenOver(t *testing.T, fixture *deployServiceFixture, holder []byte, outcome deploymodels.RunOutcome) {
 	t.Helper()
 
 	if fixture.runLock.replaceStaleCalls != 1 || !bytes.Equal(fixture.runLock.expectedHolders[0], holder) {
 		t.Errorf("expected ReplaceStale with the holder bytes read, got %d calls %q", fixture.runLock.replaceStaleCalls, fixture.runLock.expectedHolders)
 	}
-	if len(fixture.nodeRunner.requests) != 1 || outcome.Status != models.RunStatusSucceeded {
+	if len(fixture.nodeRunner.requests) != 1 || outcome.Status != deploymodels.RunStatusSucceeded {
 		t.Errorf("expected the run to go on, got %d node runs and %+v", len(fixture.nodeRunner.requests), outcome)
 	}
 	if !deployLogHasLevel(fixture.logOutput.String(), "WARN") {
@@ -308,14 +311,14 @@ func deployRequireTakenOver(t *testing.T, fixture *deployServiceFixture, holder 
 
 // deployRequireSkipped checks a scheduled tick that found the lock held: a skipped index entry with the reason, no
 // node run, and the holder's lock untouched.
-func deployRequireSkipped(t *testing.T, fixture *deployServiceFixture, holder []byte, outcome models.RunOutcome, reason string) {
+func deployRequireSkipped(t *testing.T, fixture *deployServiceFixture, holder []byte, outcome deploymodels.RunOutcome, reason string) {
 	t.Helper()
 
-	if outcome.Status != models.RunStatusSkipped || outcome.Reason != reason {
+	if outcome.Status != deploymodels.RunStatusSkipped || outcome.Reason != reason {
 		t.Errorf("expected skipped with %q, got %+v", reason, outcome)
 	}
 	final := deployLastIndexEntry(t, fixture)
-	if final.Status != models.RunStatusSkipped || final.Reason != reason {
+	if final.Status != deploymodels.RunStatusSkipped || final.Reason != reason {
 		t.Errorf("expected a skipped index entry with %q, got %+v", reason, final)
 	}
 	if len(fixture.nodeRunner.requests) != 0 || fixture.runLock.releaseCalls != 0 || !bytes.Equal(fixture.runLock.holder, holder) {
@@ -336,7 +339,7 @@ func TestStartRunRetriesWhenTheLockVanishesWhileChecked(t *testing.T) {
 	if err != nil {
 		t.Fatalf("expected no error, got %v", err)
 	}
-	if fixture.runLock.tryAcquireCalls != 2 || len(fixture.nodeRunner.requests) != 1 || outcome.Status != models.RunStatusSucceeded {
+	if fixture.runLock.tryAcquireCalls != 2 || len(fixture.nodeRunner.requests) != 1 || outcome.Status != deploymodels.RunStatusSucceeded {
 		t.Errorf("expected two tries and one node run, got %d tries, %d runs, %+v", fixture.runLock.tryAcquireCalls, len(fixture.nodeRunner.requests), outcome)
 	}
 	deployRequireLockReleased(t, fixture)
@@ -375,7 +378,7 @@ func TestStartRunRefusesWhenRequiredSecretsAreMissing(t *testing.T) {
 				t.Errorf("expected node not to start")
 			}
 			final := deployLastIndexEntry(t, fixture)
-			if final.Status != models.RunStatusFailed || final.ErrorCode != "secret_missing" || final.Reason != "X_API_TOKEN" {
+			if final.Status != deploymodels.RunStatusFailed || final.ErrorCode != "secret_missing" || final.Reason != "X_API_TOKEN" {
 				t.Errorf("expected failed / secret_missing / X_API_TOKEN, got %+v", final)
 			}
 			deployRequireLockReleased(t, fixture)
@@ -397,9 +400,9 @@ func TestStartRunRefusesWhenRequiredSecretsAreMissing(t *testing.T) {
 		nodeKind        string
 		expectedSecrets []string
 	}{
-		{name: "agent node adds the Anthropic key", secrets: []string{"Z_TOKEN", "X_API_TOKEN", "X_API_TOKEN"}, nodeKind: models.NodeKindAgent,
+		{name: "agent node adds the Anthropic key", secrets: []string{"Z_TOKEN", "X_API_TOKEN", "X_API_TOKEN"}, nodeKind: designmodels.NodeKindAgent,
 			expectedSecrets: []string{"ANTHROPIC_API_KEY", "X_API_TOKEN", "Z_TOKEN"}},
-		{name: "no model node and no secrets", secrets: nil, nodeKind: models.NodeKindTransform, expectedSecrets: []string{}},
+		{name: "no model node and no secrets", secrets: nil, nodeKind: designmodels.NodeKindTransform, expectedSecrets: []string{}},
 	}
 	for _, deployCase := range deployCases {
 		t.Run("deploy: "+deployCase.name, func(t *testing.T) {
@@ -408,7 +411,7 @@ func TestStartRunRefusesWhenRequiredSecretsAreMissing(t *testing.T) {
 			fixture.specService.spec.Nodes[0].Kind = deployCase.nodeKind
 			deployService := fixture.build()
 
-			deployment, err := deployService.Deploy(context.Background(), models.DeployTargetLocalCron)
+			deployment, err := deployService.Deploy(context.Background(), deploymodels.DeployTargetLocalCron)
 
 			if err != nil {
 				t.Fatalf("expected no error, got %v", err)
@@ -437,7 +440,7 @@ func TestStartRunRefusesWhenNotDeployedOrSpecChanged(t *testing.T) {
 			t.Fatalf("expected ErrDeployedSpecChanged, got %v", err)
 		}
 		deployRequireExitCode(t, err, sharederrors.ExitCodeConflict)
-		if deployLastIndexEntry(t, fixture).Status != models.RunStatusRefused || len(fixture.nodeRunner.requests) != 0 {
+		if deployLastIndexEntry(t, fixture).Status != deploymodels.RunStatusRefused || len(fixture.nodeRunner.requests) != 0 {
 			t.Errorf("expected a refused entry and no node run")
 		}
 		deployRequireLockReleased(t, fixture)
@@ -455,7 +458,7 @@ func TestStartRunRefusesWhenNotDeployedOrSpecChanged(t *testing.T) {
 			fixture := newDeployServiceFixture(t)
 			if notFoundCase.deployment {
 				deployment := fixture.canaryDeployment(t)
-				deployment.Status = models.DeploymentStatusUndeployed
+				deployment.Status = deploymodels.DeploymentStatusUndeployed
 				fixture.writeDeployment(t, deployment)
 			}
 			fixture.clock.now = deployTestMonday
@@ -492,7 +495,7 @@ func TestStartRunReportsMissingNodeAsDependencyUnavailable(t *testing.T) {
 	}
 	deployRequireExitCode(t, err, sharederrors.ExitCodeDependencyUnavailable)
 	final := deployLastIndexEntry(t, fixture)
-	if final.Status != models.RunStatusFailed || final.ErrorCode != "node_unavailable" {
+	if final.Status != deploymodels.RunStatusFailed || final.ErrorCode != "node_unavailable" {
 		t.Errorf("expected failed / node_unavailable, got %+v", final)
 	}
 	deployRequireLockReleased(t, fixture)
@@ -511,16 +514,16 @@ func TestCanaryRunsCountAndPassTheCanaryGate(t *testing.T) {
 		outcomes := deployRunManyTimes(t, deployService, 3)
 
 		last := outcomes[2]
-		if last.DeploymentStatus != models.DeploymentStatusLive || last.GoodCanaryRuns != 3 || last.CanaryRunsRequired != 3 || !last.Canary {
+		if last.DeploymentStatus != deploymodels.DeploymentStatusLive || last.GoodCanaryRuns != 3 || last.CanaryRunsRequired != 3 || !last.Canary {
 			t.Errorf("expected the third run to make the deployment live, got %+v", last)
 		}
 		saved := fixture.savedDeployment(t)
-		if saved.Status != models.DeploymentStatusLive || saved.LiveAt == nil || !saved.LiveAt.Equal(testutil.FixedTime) {
+		if saved.Status != deploymodels.DeploymentStatusLive || saved.LiveAt == nil || !saved.LiveAt.Equal(testutil.FixedTime) {
 			t.Errorf("expected live at the fixed time, got %+v", saved)
 		}
 		deployRequireCanaryGate(t, fixture)
-		if fixture.phaseStatus(t, models.PhaseDeploy).Status != models.PhaseStatusPassed {
-			t.Errorf("expected phase deploy passed, got %s", fixture.phaseStatus(t, models.PhaseDeploy).Status)
+		if fixture.phaseStatus(t, sharedmodels.PhaseDeploy).Status != sharedmodels.PhaseStatusPassed {
+			t.Errorf("expected phase deploy passed, got %s", fixture.phaseStatus(t, sharedmodels.PhaseDeploy).Status)
 		}
 		if !deployContains(fixture.auditKinds(t), "canary_passed") {
 			t.Errorf("expected an audit entry canary_passed, got %v", fixture.auditKinds(t))
@@ -533,21 +536,21 @@ func TestCanaryRunsCountAndPassTheCanaryGate(t *testing.T) {
 		expectedCount int
 		expectWarning bool
 	}{
-		{name: "failed canary run resets (E36)", secondStep: deployNodeStep{exitCode: 1, stdout: deploySummaryLine(models.RunStatusFailed, "publish", "connector_error")}, expectedCount: 0, expectWarning: true},
-		{name: "waiting run neither counts nor resets (finder E38)", secondStep: deployNodeStep{exitCode: 3, stdout: deploySummaryLine(models.RunStatusWaitingApproval, "", "")}, expectedCount: 1},
+		{name: "failed canary run resets (E36)", secondStep: deployNodeStep{exitCode: 1, stdout: deploySummaryLine(deploymodels.RunStatusFailed, "publish", "connector_error")}, expectedCount: 0, expectWarning: true},
+		{name: "waiting run neither counts nor resets (finder E38)", secondStep: deployNodeStep{exitCode: 3, stdout: deploySummaryLine(deploymodels.RunStatusWaitingApproval, "", "")}, expectedCount: 1},
 	}
 	for _, countCase := range countCases {
 		t.Run(countCase.name, func(t *testing.T) {
 			fixture := newDeployServiceFixture(t)
 			fixture.startDeployPhase(t)
 			fixture.writeDeployment(t, fixture.canaryDeployment(t))
-			fixture.nodeRunner.steps = []deployNodeStep{{exitCode: 0, stdout: deploySummaryLine(models.RunStatusSucceeded, "", "")}, countCase.secondStep}
+			fixture.nodeRunner.steps = []deployNodeStep{{exitCode: 0, stdout: deploySummaryLine(deploymodels.RunStatusSucceeded, "", "")}, countCase.secondStep}
 			deployService := fixture.build()
 
 			deployRunManyTimes(t, deployService, 2)
 
 			saved := fixture.savedDeployment(t)
-			if saved.GoodCanaryRuns != countCase.expectedCount || saved.Status != models.DeploymentStatusCanary {
+			if saved.GoodCanaryRuns != countCase.expectedCount || saved.Status != deploymodels.DeploymentStatusCanary {
 				t.Errorf("expected %d good runs and status canary, got %d and %s", countCase.expectedCount, saved.GoodCanaryRuns, saved.Status)
 			}
 			if countCase.expectWarning && !deployLogHasLevel(fixture.logOutput.String(), "WARN") {
@@ -558,10 +561,10 @@ func TestCanaryRunsCountAndPassTheCanaryGate(t *testing.T) {
 }
 
 // deployRunManyTimes starts that many manual runs and returns their outcomes, failing on any error.
-func deployRunManyTimes(t *testing.T, deployService DeployService, count int) []models.RunOutcome {
+func deployRunManyTimes(t *testing.T, deployService DeployService, count int) []deploymodels.RunOutcome {
 	t.Helper()
 
-	outcomes := []models.RunOutcome{}
+	outcomes := []deploymodels.RunOutcome{}
 	for index := 0; index < count; index++ {
 		outcome, err := deployService.StartRun(context.Background(), false)
 		if err != nil {
@@ -582,10 +585,10 @@ func deployRequireCanaryGate(t *testing.T, fixture *deployServiceFixture) {
 	}
 	for index := len(state.Gates) - 1; index >= 0; index-- {
 		gate := state.Gates[index]
-		if gate.Gate != models.GateCanarySLO {
+		if gate.Gate != sharedmodels.GateCanarySLO {
 			continue
 		}
-		if gate.Decision != models.GateDecisionApproved || gate.DecidedBy != models.GateDeciderVerifier || gate.Note != "3 of 3 canary runs succeeded" {
+		if gate.Decision != sharedmodels.GateDecisionApproved || gate.DecidedBy != sharedmodels.GateDeciderVerifier || gate.Note != "3 of 3 canary runs succeeded" {
 			t.Errorf("unexpected canary_slo record %+v", gate)
 		}
 		return
@@ -598,7 +601,7 @@ func deployRequireCanaryGate(t *testing.T, fixture *deployServiceFixture) {
 func TestCanaryGateFailureKeepsCanaryStatus(t *testing.T) {
 	fixture := newDeployServiceFixture(t)
 	fixture.startDeployPhase(t)
-	if err := fixture.phaseService.StartPhase(models.PhaseVerify); err != nil {
+	if err := fixture.phaseService.StartPhase(sharedmodels.PhaseVerify); err != nil {
 		t.Fatalf("could not restart verify: %v", err)
 	}
 	deployment := fixture.canaryDeployment(t)
@@ -611,10 +614,10 @@ func TestCanaryGateFailureKeepsCanaryStatus(t *testing.T) {
 	if err != nil {
 		t.Fatalf("expected the run reported without an error, got %v", err)
 	}
-	if outcome.Status != models.RunStatusSucceeded || outcome.DeploymentStatus != models.DeploymentStatusCanary {
+	if outcome.Status != deploymodels.RunStatusSucceeded || outcome.DeploymentStatus != deploymodels.DeploymentStatusCanary {
 		t.Errorf("expected succeeded and still canary, got %+v", outcome)
 	}
-	if fixture.savedDeployment(t).Status != models.DeploymentStatusCanary {
+	if fixture.savedDeployment(t).Status != deploymodels.DeploymentStatusCanary {
 		t.Errorf("expected the saved status canary")
 	}
 	if !deployLogHasLevel(fixture.logOutput.String(), "ERROR") {
@@ -630,17 +633,17 @@ func TestCanaryGateFailureKeepsCanaryStatus(t *testing.T) {
 func TestAutoApprovalOnlyAfterCanaryForL2AndL3(t *testing.T) {
 	testCases := []struct {
 		name           string
-		autonomy       models.AutonomyLevel
+		autonomy       intakemodels.AutonomyLevel
 		status         string
 		timeoutAt      string
 		expectDecision bool
 	}{
-		{name: "L2 live", autonomy: models.AutonomyApproveFirstRuns, status: models.DeploymentStatusLive, expectDecision: true},
-		{name: "L3 live", autonomy: models.AutonomyAutomatic, status: models.DeploymentStatusLive, expectDecision: true},
-		{name: "L1 live (E39)", autonomy: models.AutonomyApproveEach, status: models.DeploymentStatusLive},
-		{name: "L0 live", autonomy: models.AutonomyDraftOnly, status: models.DeploymentStatusLive},
-		{name: "L2 canary", autonomy: models.AutonomyApproveFirstRuns, status: models.DeploymentStatusCanary},
-		{name: "L2 live, entry expired (finder E35)", autonomy: models.AutonomyApproveFirstRuns, status: models.DeploymentStatusLive, timeoutAt: deployTestNowTimeout},
+		{name: "L2 live", autonomy: intakemodels.AutonomyApproveFirstRuns, status: deploymodels.DeploymentStatusLive, expectDecision: true},
+		{name: "L3 live", autonomy: intakemodels.AutonomyAutomatic, status: deploymodels.DeploymentStatusLive, expectDecision: true},
+		{name: "L1 live (E39)", autonomy: intakemodels.AutonomyApproveEach, status: deploymodels.DeploymentStatusLive},
+		{name: "L0 live", autonomy: intakemodels.AutonomyDraftOnly, status: deploymodels.DeploymentStatusLive},
+		{name: "L2 canary", autonomy: intakemodels.AutonomyApproveFirstRuns, status: deploymodels.DeploymentStatusCanary},
+		{name: "L2 live, entry expired (finder E35)", autonomy: intakemodels.AutonomyApproveFirstRuns, status: deploymodels.DeploymentStatusLive, timeoutAt: deployTestNowTimeout},
 	}
 	for _, testCase := range testCases {
 		t.Run(testCase.name, func(t *testing.T) {
@@ -650,8 +653,8 @@ func TestAutoApprovalOnlyAfterCanaryForL2AndL3(t *testing.T) {
 			deployment.Status = testCase.status
 			fixture.writeDeployment(t, deployment)
 			fixture.nodeRunner.steps = []deployNodeStep{
-				{exitCode: 3, stdout: deploySummaryLine(models.RunStatusWaitingApproval, "", ""), pendingNodeID: "approve", pendingTimout: testCase.timeoutAt},
-				{exitCode: 0, stdout: deploySummaryLine(models.RunStatusSucceeded, "", "")},
+				{exitCode: 3, stdout: deploySummaryLine(deploymodels.RunStatusWaitingApproval, "", ""), pendingNodeID: "approve", pendingTimout: testCase.timeoutAt},
+				{exitCode: 0, stdout: deploySummaryLine(deploymodels.RunStatusSucceeded, "", "")},
 			}
 			deployService := fixture.build()
 
@@ -662,20 +665,20 @@ func TestAutoApprovalOnlyAfterCanaryForL2AndL3(t *testing.T) {
 			}
 			entry := fixture.approvalEntry(t, outcome.RunID, "approve")
 			if !testCase.expectDecision {
-				if entry.Status != models.ApprovalStatusPending || len(fixture.nodeRunner.requests) != 1 || outcome.Status != models.RunStatusWaitingApproval {
+				if entry.Status != deploymodels.ApprovalStatusPending || len(fixture.nodeRunner.requests) != 1 || outcome.Status != deploymodels.RunStatusWaitingApproval {
 					t.Errorf("expected nothing decided and the run waiting, got %+v, %d runs, %+v", entry, len(fixture.nodeRunner.requests), outcome)
 				}
 				return
 			}
 			expectedReason := "auto-approved after the canary (" + string(testCase.autonomy) + ")"
-			if entry.Status != models.ApprovalStatusApproved || entry.DecidedBy != models.ApprovalDeciderAutonomy || entry.Reason != expectedReason ||
+			if entry.Status != deploymodels.ApprovalStatusApproved || entry.DecidedBy != deploymodels.ApprovalDeciderAutonomy || entry.Reason != expectedReason ||
 				entry.DecidedAt != "2026-11-28T09:00:00.000Z" {
 				t.Errorf("expected an autonomy approval, got %+v", entry)
 			}
 			if len(fixture.nodeRunner.requests) != 2 || deployArgumentAfter(fixture.nodeRunner.requests[1].Arguments, "--run-id") != outcome.RunID {
 				t.Errorf("expected the same run id run again")
 			}
-			if outcome.Status != models.RunStatusSucceeded || outcome.AutoApproved != 1 {
+			if outcome.Status != deploymodels.RunStatusSucceeded || outcome.AutoApproved != 1 {
 				t.Errorf("expected succeeded with one auto-approval, got %+v", outcome)
 			}
 		})
@@ -684,12 +687,12 @@ func TestAutoApprovalOnlyAfterCanaryForL2AndL3(t *testing.T) {
 	t.Run("two human nodes in turn (E38)", func(t *testing.T) {
 		fixture := newDeployServiceFixture(t)
 		deployment := fixture.canaryDeployment(t)
-		deployment.Status = models.DeploymentStatusLive
+		deployment.Status = deploymodels.DeploymentStatusLive
 		fixture.writeDeployment(t, deployment)
 		fixture.nodeRunner.steps = []deployNodeStep{
-			{exitCode: 3, stdout: deploySummaryLine(models.RunStatusWaitingApproval, "", ""), pendingNodeID: "approve"},
-			{exitCode: 3, stdout: deploySummaryLine(models.RunStatusWaitingApproval, "", ""), pendingNodeID: "approve_li"},
-			{exitCode: 0, stdout: deploySummaryLine(models.RunStatusSucceeded, "", "")},
+			{exitCode: 3, stdout: deploySummaryLine(deploymodels.RunStatusWaitingApproval, "", ""), pendingNodeID: "approve"},
+			{exitCode: 3, stdout: deploySummaryLine(deploymodels.RunStatusWaitingApproval, "", ""), pendingNodeID: "approve_li"},
+			{exitCode: 0, stdout: deploySummaryLine(deploymodels.RunStatusSucceeded, "", "")},
 		}
 		deployService := fixture.build()
 
@@ -698,11 +701,11 @@ func TestAutoApprovalOnlyAfterCanaryForL2AndL3(t *testing.T) {
 		if err != nil {
 			t.Fatalf("expected no error, got %v", err)
 		}
-		if outcome.Status != models.RunStatusSucceeded || outcome.AutoApproved != 2 || len(fixture.nodeRunner.requests) != 3 {
+		if outcome.Status != deploymodels.RunStatusSucceeded || outcome.AutoApproved != 2 || len(fixture.nodeRunner.requests) != 3 {
 			t.Errorf("expected succeeded after two rounds, got %+v and %d runs", outcome, len(fixture.nodeRunner.requests))
 		}
 		for _, nodeID := range []string{"approve", "approve_li"} {
-			if fixture.approvalEntry(t, outcome.RunID, nodeID).DecidedBy != models.ApprovalDeciderAutonomy {
+			if fixture.approvalEntry(t, outcome.RunID, nodeID).DecidedBy != deploymodels.ApprovalDeciderAutonomy {
 				t.Errorf("expected %s decided by autonomy", nodeID)
 			}
 		}
@@ -716,7 +719,7 @@ func TestAutoApprovalOnlyAfterCanaryForL2AndL3(t *testing.T) {
 
 		outcome, err := deployService.StartRun(context.Background(), false)
 
-		if err != nil || outcome.Status != models.RunStatusSucceeded || outcome.AutoApproved != 2 {
+		if err != nil || outcome.Status != deploymodels.RunStatusSucceeded || outcome.AutoApproved != 2 {
 			t.Fatalf("expected succeeded after two rounds, got %+v (%v)", outcome, err)
 		}
 		expectedContents := [][]byte{
@@ -740,10 +743,10 @@ func TestAutoApprovalOnlyAfterCanaryForL2AndL3(t *testing.T) {
 
 		outcome, err := deployService.StartRun(context.Background(), false)
 
-		if err != nil || outcome.Status != models.RunStatusWaitingApproval || outcome.AutoApproved != 0 || len(fixture.nodeRunner.requests) != 1 {
+		if err != nil || outcome.Status != deploymodels.RunStatusWaitingApproval || outcome.AutoApproved != 0 || len(fixture.nodeRunner.requests) != 1 {
 			t.Errorf("expected the run to stop waiting with no auto-approval, got %+v, %d runs (%v)", outcome, len(fixture.nodeRunner.requests), err)
 		}
-		if fixture.approvalEntry(t, outcome.RunID, "approve").Status != models.ApprovalStatusPending {
+		if fixture.approvalEntry(t, outcome.RunID, "approve").Status != deploymodels.ApprovalStatusPending {
 			t.Errorf("expected the approval left pending")
 		}
 		if !deployLogHasLevel(fixture.logOutput.String(), "WARN") {
@@ -755,12 +758,12 @@ func TestAutoApprovalOnlyAfterCanaryForL2AndL3(t *testing.T) {
 		fixture := deployLiveTwoRoundFixture(t)
 		otherHolder := deployLockHolder(deployOtherRunID, testutil.FixedTime)
 		fixture.runLock.takenOverBy = otherHolder
-		fixture.nodeRunner.steps = []deployNodeStep{{exitCode: 0, stdout: deploySummaryLine(models.RunStatusSucceeded, "", "")}}
+		fixture.nodeRunner.steps = []deployNodeStep{{exitCode: 0, stdout: deploySummaryLine(deploymodels.RunStatusSucceeded, "", "")}}
 		deployService := fixture.build()
 
 		outcome, err := deployService.StartRun(context.Background(), false)
 
-		if err != nil || outcome.Status != models.RunStatusSucceeded {
+		if err != nil || outcome.Status != deploymodels.RunStatusSucceeded {
 			t.Fatalf("expected the run to succeed, got %+v (%v)", outcome, err)
 		}
 		if fixture.runLock.releaseCalls != 0 || !bytes.Equal(fixture.runLock.holder, otherHolder) {
@@ -775,12 +778,12 @@ func deployLiveTwoRoundFixture(t *testing.T) *deployServiceFixture {
 
 	fixture := newDeployServiceFixture(t)
 	deployment := fixture.canaryDeployment(t)
-	deployment.Status = models.DeploymentStatusLive
+	deployment.Status = deploymodels.DeploymentStatusLive
 	fixture.writeDeployment(t, deployment)
 	fixture.nodeRunner.steps = []deployNodeStep{
-		{exitCode: 3, stdout: deploySummaryLine(models.RunStatusWaitingApproval, "", ""), pendingNodeID: "approve"},
-		{exitCode: 3, stdout: deploySummaryLine(models.RunStatusWaitingApproval, "", ""), pendingNodeID: "approve_li"},
-		{exitCode: 0, stdout: deploySummaryLine(models.RunStatusSucceeded, "", "")},
+		{exitCode: 3, stdout: deploySummaryLine(deploymodels.RunStatusWaitingApproval, "", ""), pendingNodeID: "approve"},
+		{exitCode: 3, stdout: deploySummaryLine(deploymodels.RunStatusWaitingApproval, "", ""), pendingNodeID: "approve_li"},
+		{exitCode: 0, stdout: deploySummaryLine(deploymodels.RunStatusSucceeded, "", "")},
 	}
 	return fixture
 }
@@ -790,10 +793,10 @@ func deployLiveTwoRoundFixture(t *testing.T) *deployServiceFixture {
 func TestAutoApprovalStopsAfterTenRounds(t *testing.T) {
 	fixture := newDeployServiceFixture(t)
 	deployment := fixture.canaryDeployment(t)
-	deployment.Status = models.DeploymentStatusLive
+	deployment.Status = deploymodels.DeploymentStatusLive
 	fixture.writeDeployment(t, deployment)
 	fixture.nodeRunner.steps = []deployNodeStep{
-		{exitCode: 3, stdout: deploySummaryLine(models.RunStatusWaitingApproval, "", ""), pendingNodeID: "approve", numberPending: true},
+		{exitCode: 3, stdout: deploySummaryLine(deploymodels.RunStatusWaitingApproval, "", ""), pendingNodeID: "approve", numberPending: true},
 	}
 	deployService := fixture.build()
 
@@ -802,7 +805,7 @@ func TestAutoApprovalStopsAfterTenRounds(t *testing.T) {
 	if err != nil {
 		t.Fatalf("expected no error, got %v", err)
 	}
-	if len(fixture.nodeRunner.requests) != 11 || outcome.AutoApproved != 10 || outcome.Status != models.RunStatusWaitingApproval {
+	if len(fixture.nodeRunner.requests) != 11 || outcome.AutoApproved != 10 || outcome.Status != deploymodels.RunStatusWaitingApproval {
 		t.Errorf("expected 11 node runs, 10 auto-approvals and waiting_approval, got %d, %+v", len(fixture.nodeRunner.requests), outcome)
 	}
 	if !deployLogHasLevel(fixture.logOutput.String(), "WARN") {
@@ -820,10 +823,10 @@ func deployWaitingRunFixture(t *testing.T) *deployServiceFixture {
 	fixture.writeDeployment(t, fixture.canaryDeployment(t))
 	runRepository := deployrepositories.NewRunRepository(fixture.forgeMemory)
 	exitCode := 3
-	for _, status := range []string{models.RunStatusRunning, models.RunStatusWaitingApproval} {
-		entry := models.RunIndexEntry{SchemaVersion: 1, RunID: deployTestRunID, Status: status, Trigger: models.RunTriggerManual, Canary: true,
+	for _, status := range []string{deploymodels.RunStatusRunning, deploymodels.RunStatusWaitingApproval} {
+		entry := deploymodels.RunIndexEntry{SchemaVersion: 1, RunID: deployTestRunID, Status: status, Trigger: deploymodels.RunTriggerManual, Canary: true,
 			StartedAt: testutil.FixedTime.Add(-time.Hour), RecordedAt: testutil.FixedTime.Add(-time.Hour)}
-		if status == models.RunStatusWaitingApproval {
+		if status == deploymodels.RunStatusWaitingApproval {
 			entry.ExitCode = &exitCode
 		}
 		if err := runRepository.AppendRunIndexEntry(entry); err != nil {
@@ -845,10 +848,10 @@ func deployRewriteFirstStart(t *testing.T, fixture *deployServiceFixture, starte
 	}
 	runRepository := deployrepositories.NewRunRepository(fixture.forgeMemory)
 	exitCode := 3
-	for _, status := range []string{models.RunStatusRunning, models.RunStatusWaitingApproval} {
-		entry := models.RunIndexEntry{SchemaVersion: 1, RunID: deployTestRunID, Status: status, Trigger: models.RunTriggerManual, Canary: true,
+	for _, status := range []string{deploymodels.RunStatusRunning, deploymodels.RunStatusWaitingApproval} {
+		entry := deploymodels.RunIndexEntry{SchemaVersion: 1, RunID: deployTestRunID, Status: status, Trigger: deploymodels.RunTriggerManual, Canary: true,
 			StartedAt: startedAt, RecordedAt: startedAt}
-		if status == models.RunStatusWaitingApproval {
+		if status == deploymodels.RunStatusWaitingApproval {
 			entry.ExitCode = &exitCode
 		}
 		if err := runRepository.AppendRunIndexEntry(entry); err != nil {
@@ -858,8 +861,8 @@ func deployRewriteFirstStart(t *testing.T, fixture *deployServiceFixture, starte
 }
 
 // deployApproveDecision is `forge approve <run> --node approve`.
-func deployApproveDecision() models.ApprovalDecision {
-	return models.ApprovalDecision{RunID: deployTestRunID, NodeID: "approve", Decision: models.ApprovalStatusApproved, DecidedBy: models.ApprovalDeciderCLI}
+func deployApproveDecision() deploymodels.ApprovalDecision {
+	return deploymodels.ApprovalDecision{RunID: deployTestRunID, NodeID: "approve", Decision: deploymodels.ApprovalStatusApproved, DecidedBy: deploymodels.ApprovalDeciderCLI}
 }
 
 // T40 (R28, R31, R20, R24; E49; finder E38): approve/reject hold the lock (held → ErrRunInProgress, file unchanged),
@@ -894,10 +897,10 @@ func TestDecideRunHoldsTheLockAndResumesTheRun(t *testing.T) {
 			t.Fatalf("expected no error, got %v", err)
 		}
 		entry := fixture.approvalEntry(t, deployTestRunID, "approve")
-		if entry.Status != models.ApprovalStatusApproved || entry.DecidedBy != models.ApprovalDeciderCLI || entry.DecidedAt != "2026-11-28T09:00:00.000Z" {
+		if entry.Status != deploymodels.ApprovalStatusApproved || entry.DecidedBy != deploymodels.ApprovalDeciderCLI || entry.DecidedAt != "2026-11-28T09:00:00.000Z" {
 			t.Errorf("expected a cli approval, got %+v", entry)
 		}
-		if outcome.RunID != deployTestRunID || outcome.Status != models.RunStatusSucceeded || outcome.Trigger != models.RunTriggerResume || !outcome.Canary {
+		if outcome.RunID != deployTestRunID || outcome.Status != deploymodels.RunStatusSucceeded || outcome.Trigger != deploymodels.RunTriggerResume || !outcome.Canary {
 			t.Errorf("expected the same run resumed and succeeded as a canary run, got %+v", outcome)
 		}
 		if len(fixture.nodeRunner.requests) != 1 || deployArgumentAfter(fixture.nodeRunner.requests[0].Arguments, "--run-id") != deployTestRunID {
@@ -931,7 +934,7 @@ func TestDecideRunHoldsTheLockAndResumesTheRun(t *testing.T) {
 
 		outcome, err := deployService.StartRun(context.Background(), true)
 
-		if err != nil || outcome.Status != models.RunStatusSkipped || outcome.Reason != "run "+deployTestRunID+" is still running" {
+		if err != nil || outcome.Status != deploymodels.RunStatusSkipped || outcome.Reason != "run "+deployTestRunID+" is still running" {
 			t.Errorf("expected the tick skipped because the resumed run is still running, got %+v (%v)", outcome, err)
 		}
 		if fixture.runLock.replaceStaleCalls != 0 || len(fixture.nodeRunner.requests) != nodeRunsBefore || !bytes.Equal(fixture.runLock.holder, expectedHolder) {
@@ -941,10 +944,10 @@ func TestDecideRunHoldsTheLockAndResumesTheRun(t *testing.T) {
 
 	t.Run("reject resumes and fails", func(t *testing.T) {
 		fixture := deployWaitingRunFixture(t)
-		fixture.nodeRunner.steps = []deployNodeStep{{exitCode: 1, stdout: deploySummaryLine(models.RunStatusFailed, "approve", "approval_rejected")}}
+		fixture.nodeRunner.steps = []deployNodeStep{{exitCode: 1, stdout: deploySummaryLine(deploymodels.RunStatusFailed, "approve", "approval_rejected")}}
 		deployService := fixture.build()
 		decision := deployApproveDecision()
-		decision.Decision = models.ApprovalStatusRejected
+		decision.Decision = deploymodels.ApprovalStatusRejected
 		decision.Reason = "bad tone"
 
 		outcome, err := deployService.DecideRun(context.Background(), decision)
@@ -953,10 +956,10 @@ func TestDecideRunHoldsTheLockAndResumesTheRun(t *testing.T) {
 			t.Fatalf("expected no error (Q03), got %v", err)
 		}
 		entry := fixture.approvalEntry(t, deployTestRunID, "approve")
-		if entry.Status != models.ApprovalStatusRejected || entry.Reason != "bad tone" {
+		if entry.Status != deploymodels.ApprovalStatusRejected || entry.Reason != "bad tone" {
 			t.Errorf("expected a rejection with the reason, got %+v", entry)
 		}
-		if outcome.Status != models.RunStatusFailed || outcome.ErrorCode != "approval_rejected" || len(fixture.nodeRunner.requests) != 1 {
+		if outcome.Status != deploymodels.RunStatusFailed || outcome.ErrorCode != "approval_rejected" || len(fixture.nodeRunner.requests) != 1 {
 			t.Errorf("expected the resumed run to fail with approval_rejected, got %+v", outcome)
 		}
 	})
@@ -1071,7 +1074,7 @@ func TestStartRunReleasesTheLockWhenCancelled(t *testing.T) {
 		t.Fatalf("expected context.Canceled, got %v", err)
 	}
 	final := deployLastIndexEntry(t, fixture)
-	if final.Status != models.RunStatusFailed || final.ErrorCode != "cancelled" {
+	if final.Status != deploymodels.RunStatusFailed || final.ErrorCode != "cancelled" {
 		t.Errorf("expected failed / cancelled, got %+v", final)
 	}
 	deployRequireLockReleased(t, fixture)

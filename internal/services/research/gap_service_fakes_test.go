@@ -12,7 +12,9 @@ import (
 
 	"harness_cli/internal/adapters"
 	"harness_cli/internal/apperrors/sharederrors"
-	"harness_cli/internal/models"
+	"harness_cli/internal/models/intakemodels"
+	"harness_cli/internal/models/researchmodels"
+	"harness_cli/internal/models/sharedmodels"
 	"harness_cli/internal/repositories/researchrepositories"
 	"harness_cli/internal/services/shared"
 	"harness_cli/internal/storage"
@@ -88,8 +90,8 @@ func gapTestDefaultProposal() gapTestProposal {
 			{Text: "Add a one-click unsubscribe header to every message.", ClaimIDs: []string{"C1", "C2"}},
 		},
 		Gaps: []gapTestProposalGap{
-			{Severity: models.GapSeverityMust, RequestSays: "send to everyone at once", PracticeSays: "offer one-click unsubscribe", ClaimIDs: []string{"C1"}},
-			{Severity: models.GapSeverityShould, RequestSays: "post at fixed times", PracticeSays: "vary posting minutes", ClaimIDs: []string{"C2"}},
+			{Severity: researchmodels.GapSeverityMust, RequestSays: "send to everyone at once", PracticeSays: "offer one-click unsubscribe", ClaimIDs: []string{"C1"}},
+			{Severity: researchmodels.GapSeverityShould, RequestSays: "post at fixed times", PracticeSays: "vary posting minutes", ClaimIDs: []string{"C2"}},
 		},
 	}
 }
@@ -137,13 +139,13 @@ func (core *fakeGapCoreAdapter) Fork(ctx context.Context, sessionID string) (str
 
 // fakeGapIntentService returns a fixed intent or a scripted error. Only GetIntent is used.
 type fakeGapIntentService struct {
-	intent   *models.IntentContract
+	intent   *intakemodels.IntentContract
 	getError error
 	calls    int
 }
 
 // GetIntent returns a copy of the intent, or the scripted error.
-func (intents *fakeGapIntentService) GetIntent() (*models.IntentContract, error) {
+func (intents *fakeGapIntentService) GetIntent() (*intakemodels.IntentContract, error) {
 	intents.calls++
 	if intents.getError != nil {
 		return nil, intents.getError
@@ -153,43 +155,43 @@ func (intents *fakeGapIntentService) GetIntent() (*models.IntentContract, error)
 }
 
 // DescribeIntent is not used by the gap analysis.
-func (intents *fakeGapIntentService) DescribeIntent() (models.IntentDescription, error) {
-	return models.IntentDescription{}, errors.New("not used by the gap analysis")
+func (intents *fakeGapIntentService) DescribeIntent() (intakemodels.IntentDescription, error) {
+	return intakemodels.IntentDescription{}, errors.New("not used by the gap analysis")
 }
 
 // ValidateIntent is not used by the gap analysis.
-func (intents *fakeGapIntentService) ValidateIntent() ([]models.ValidationProblem, error) {
+func (intents *fakeGapIntentService) ValidateIntent() ([]sharedmodels.ValidationProblem, error) {
 	return nil, errors.New("not used by the gap analysis")
 }
 
 // CheckIntentFile is not used by the gap analysis.
-func (intents *fakeGapIntentService) CheckIntentFile() (models.IntentCheck, error) {
-	return models.IntentCheck{}, errors.New("not used by the gap analysis")
+func (intents *fakeGapIntentService) CheckIntentFile() (intakemodels.IntentCheck, error) {
+	return intakemodels.IntentCheck{}, errors.New("not used by the gap analysis")
 }
 
 // CheckIntent is not used by the gap analysis.
-func (intents *fakeGapIntentService) CheckIntent(intent *models.IntentContract) []models.ValidationProblem {
+func (intents *fakeGapIntentService) CheckIntent(intent *intakemodels.IntentContract) []sharedmodels.ValidationProblem {
 	return nil
 }
 
 // IntentHash is not used by the gap analysis.
-func (intents *fakeGapIntentService) IntentHash(intent *models.IntentContract) (string, error) {
+func (intents *fakeGapIntentService) IntentHash(intent *intakemodels.IntentContract) (string, error) {
 	return "", errors.New("not used by the gap analysis")
 }
 
 // gapTestIntent is a signed-style intent with every field the prompt's user request block names.
-func gapTestIntent() *models.IntentContract {
-	return &models.IntentContract{
-		SchemaVersion: models.CurrentIntentSchemaVersion,
+func gapTestIntent() *intakemodels.IntentContract {
+	return &intakemodels.IntentContract{
+		SchemaVersion: intakemodels.CurrentIntentSchemaVersion,
 		Goal:          gapTestGoal,
 		OwnerTimezone: "UTC",
-		Trigger:       models.IntentTrigger{Type: models.IntentTriggerSchedule, Every: "weekly mon 09:00"},
-		Inputs:        []models.NamedSource{{Name: "subscribers", Value: "file://subscribers.csv"}},
-		Outputs:       []models.NamedSource{{Name: "newsletter", Value: "email"}},
-		Autonomy:      models.AutonomyApproveEach,
+		Trigger:       intakemodels.IntentTrigger{Type: intakemodels.IntentTriggerSchedule, Every: "weekly mon 09:00"},
+		Inputs:        []intakemodels.NamedSource{{Name: "subscribers", Value: "file://subscribers.csv"}},
+		Outputs:       []intakemodels.NamedSource{{Name: "newsletter", Value: "email"}},
+		Autonomy:      intakemodels.AutonomyApproveEach,
 		Constraints:   []string{"never email people who unsubscribed"},
-		SuccessCriteria: []models.SuccessCriterion{
-			{ID: "SC1", Text: "every message has an unsubscribe link", Check: models.CriterionCheckDeterministic},
+		SuccessCriteria: []intakemodels.SuccessCriterion{
+			{ID: "SC1", Text: "every message has an unsubscribe link", Check: intakemodels.CriterionCheckDeterministic},
 		},
 	}
 }
@@ -197,7 +199,7 @@ func gapTestIntent() *models.IntentContract {
 // fakeGapProfileService returns a researcher profile whose own tool lists are NOT empty, so tests can
 // prove the analysis call drops them.
 type fakeGapProfileService struct {
-	profile        models.AgentProfile
+	profile        sharedmodels.AgentProfile
 	systemPrompt   string
 	getError       error
 	promptError    error
@@ -207,25 +209,25 @@ type fakeGapProfileService struct {
 // newFakeGapProfileService returns the researcher as a profile file would describe it.
 func newFakeGapProfileService() *fakeGapProfileService {
 	return &fakeGapProfileService{
-		profile: models.AgentProfile{
-			SchemaVersion:    models.CurrentAgentProfileSchemaVersion,
-			Name:             models.ProfileResearcher,
+		profile: sharedmodels.AgentProfile{
+			SchemaVersion:    sharedmodels.CurrentAgentProfileSchemaVersion,
+			Name:             sharedmodels.ProfileResearcher,
 			Model:            gapTestProfileModel,
 			SystemPromptFile: "researcher.md",
-			Mode:             models.ProfileModeReadonly,
+			Mode:             sharedmodels.ProfileModeReadonly,
 			AllowedTools:     []string{"WebSearch", "WebFetch", "Write"},
 			WriteAllowlist:   []string{".forge/research/**"},
 			MaxTurns:         gapTestProfileMaxTurns,
 			TokenBudget:      gapTestProfileBudget,
-			ExternalWrites:   models.ExternalWritesDeny,
-			Source:           models.ProfileSourceEmbedded,
+			ExternalWrites:   sharedmodels.ExternalWritesDeny,
+			Source:           sharedmodels.ProfileSourceEmbedded,
 		},
 		systemPrompt: gapTestSystemPrompt,
 	}
 }
 
 // GetProfile records the name and returns a copy of the profile, or the scripted error.
-func (profiles *fakeGapProfileService) GetProfile(name string) (*models.AgentProfile, error) {
+func (profiles *fakeGapProfileService) GetProfile(name string) (*sharedmodels.AgentProfile, error) {
 	profiles.requestedNames = append(profiles.requestedNames, name)
 	if profiles.getError != nil {
 		return nil, profiles.getError
@@ -235,12 +237,12 @@ func (profiles *fakeGapProfileService) GetProfile(name string) (*models.AgentPro
 }
 
 // ListProfiles is not used by the gap analysis.
-func (profiles *fakeGapProfileService) ListProfiles() ([]models.AgentProfile, error) {
-	return []models.AgentProfile{profiles.profile}, nil
+func (profiles *fakeGapProfileService) ListProfiles() ([]sharedmodels.AgentProfile, error) {
+	return []sharedmodels.AgentProfile{profiles.profile}, nil
 }
 
 // GetSystemPrompt returns the fixed system prompt, or the scripted error.
-func (profiles *fakeGapProfileService) GetSystemPrompt(models.AgentProfile) (string, error) {
+func (profiles *fakeGapProfileService) GetSystemPrompt(sharedmodels.AgentProfile) (string, error) {
 	if profiles.promptError != nil {
 		return "", profiles.promptError
 	}
@@ -248,8 +250,8 @@ func (profiles *fakeGapProfileService) GetSystemPrompt(models.AgentProfile) (str
 }
 
 // GetToolCatalog is not used by the gap analysis.
-func (profiles *fakeGapProfileService) GetToolCatalog() (*models.ToolCatalog, error) {
-	return &models.ToolCatalog{}, nil
+func (profiles *fakeGapProfileService) GetToolCatalog() (*sharedmodels.ToolCatalog, error) {
+	return &sharedmodels.ToolCatalog{}, nil
 }
 
 // scriptedGapPrompter answers by question id from a map (one value each). A question with no answer
@@ -257,7 +259,7 @@ func (profiles *fakeGapProfileService) GetToolCatalog() (*models.ToolCatalog, er
 // (1-based) that question returns failError instead.
 type scriptedGapPrompter struct {
 	answers   map[string]string
-	asked     []models.Question
+	asked     []sharedmodels.Question
 	failOnAsk int
 	failError error
 }
@@ -268,20 +270,20 @@ func newScriptedGapPrompter(answers map[string]string) *scriptedGapPrompter {
 }
 
 // Ask records the question and returns its scripted answer.
-func (prompter *scriptedGapPrompter) Ask(question models.Question) (models.Answer, error) {
+func (prompter *scriptedGapPrompter) Ask(question sharedmodels.Question) (sharedmodels.Answer, error) {
 	prompter.asked = append(prompter.asked, question)
 	if prompter.failOnAsk == len(prompter.asked) {
-		return models.Answer{}, prompter.failError
+		return sharedmodels.Answer{}, prompter.failError
 	}
 	value, found := prompter.answers[question.ID]
 	if !found {
 		answer, hasDefault := adapters.DefaultAnswer(question)
 		if !hasDefault {
-			return models.Answer{}, sharederrors.NewErrAnswerMissing(question.ID, question.Slot, gapTestAnswersPath)
+			return sharedmodels.Answer{}, sharederrors.NewErrAnswerMissing(question.ID, question.Slot, gapTestAnswersPath)
 		}
 		return answer, nil
 	}
-	return models.Answer{QuestionID: question.ID, Values: []string{value}}, nil
+	return sharedmodels.Answer{QuestionID: question.ID, Values: []string{value}}, nil
 }
 
 // askedIDs lists the id of every asked question, in order.
@@ -294,7 +296,7 @@ func (prompter *scriptedGapPrompter) askedIDs() []string {
 }
 
 // askedQuestion returns the question with the id, or fails the test.
-func (prompter *scriptedGapPrompter) askedQuestion(t *testing.T, questionID string) models.Question {
+func (prompter *scriptedGapPrompter) askedQuestion(t *testing.T, questionID string) sharedmodels.Question {
 	t.Helper()
 	for _, question := range prompter.asked {
 		if question.ID == questionID {
@@ -302,7 +304,7 @@ func (prompter *scriptedGapPrompter) askedQuestion(t *testing.T, questionID stri
 		}
 	}
 	t.Fatalf("question %q was never asked; asked %v", questionID, prompter.askedIDs())
-	return models.Question{}
+	return sharedmodels.Question{}
 }
 
 // gapStoreOperation is one write or append a gapRecordingStore saw.
@@ -409,7 +411,7 @@ func newGapTestHarness(t *testing.T, options gapTestOptions) *gapTestHarness {
 	}
 	harness.core.result = gapTestCompletedResult(gapTestProposalJSON(t, gapTestDefaultProposal()))
 	if !options.skipInit && !options.skipIntake {
-		harness.passPhase(t, models.PhaseIntake, models.GateIntentSigned)
+		harness.passPhase(t, sharedmodels.PhaseIntake, sharedmodels.GateIntentSigned)
 	}
 	harness.service = NewGapService(GapDependencies{
 		PhaseService:       harness.phaseService,
@@ -425,17 +427,17 @@ func newGapTestHarness(t *testing.T, options gapTestOptions) *gapTestHarness {
 }
 
 // passPhase starts a phase, approves its gate as the user and completes it, through the real PhaseService.
-func (harness *gapTestHarness) passPhase(t *testing.T, phase models.ProjectPhase, gate models.GateName) {
+func (harness *gapTestHarness) passPhase(t *testing.T, phase sharedmodels.ProjectPhase, gate sharedmodels.GateName) {
 	t.Helper()
 	requireNoError(t, harness.phaseService.StartPhase(phase), "starting "+string(phase))
-	requireNoError(t, harness.phaseService.RecordGate(models.GateRecord{
-		Gate: gate, Decision: models.GateDecisionApproved, DecidedBy: models.GateDeciderUser,
+	requireNoError(t, harness.phaseService.RecordGate(sharedmodels.GateRecord{
+		Gate: gate, Decision: sharedmodels.GateDecisionApproved, DecidedBy: sharedmodels.GateDeciderUser,
 	}), "approving "+string(gate))
 	requireNoError(t, harness.phaseService.CompletePhase(phase), "completing "+string(phase))
 }
 
 // seedClaims appends claims to claims.jsonl.
-func (harness *gapTestHarness) seedClaims(t *testing.T, claims ...models.Claim) {
+func (harness *gapTestHarness) seedClaims(t *testing.T, claims ...researchmodels.Claim) {
 	t.Helper()
 	requireNoError(t, harness.researchRepository.AppendClaims(claims), "seeding claims")
 }
@@ -443,16 +445,16 @@ func (harness *gapTestHarness) seedClaims(t *testing.T, claims ...models.Claim) 
 // seedVerifiedClaims appends verified, fresh claims with the given ids.
 func (harness *gapTestHarness) seedVerifiedClaims(t *testing.T, identifiers ...string) {
 	t.Helper()
-	claims := []models.Claim{}
+	claims := []researchmodels.Claim{}
 	for _, identifier := range identifiers {
-		claims = append(claims, testutil.NewTestClaim(identifier, models.ClaimFacetPlatform, models.ClaimLevelMust))
+		claims = append(claims, testutil.NewTestClaim(identifier, researchmodels.ClaimFacetPlatform, researchmodels.ClaimLevelMust))
 	}
 	harness.seedClaims(t, claims...)
 }
 
 // seedSavedAnalysis saves claims C1 and C2, a reference that cites them, and the given gaps, the way an
 // earlier `forge gaps` left them. The recorded store operations are cleared afterwards.
-func (harness *gapTestHarness) seedSavedAnalysis(t *testing.T, gaps []models.Gap) {
+func (harness *gapTestHarness) seedSavedAnalysis(t *testing.T, gaps []researchmodels.Gap) {
 	t.Helper()
 	harness.seedVerifiedClaims(t, "C1", "C2")
 	requireNoError(t, harness.researchRepository.SaveReference(testutil.NewTestReferenceWorkflow()), "seeding reference.json")
@@ -462,12 +464,12 @@ func (harness *gapTestHarness) seedSavedAnalysis(t *testing.T, gaps []models.Gap
 }
 
 // analyze runs AnalyzeGaps with a background context.
-func (harness *gapTestHarness) analyze() (*models.GapList, error) {
+func (harness *gapTestHarness) analyze() (*researchmodels.GapList, error) {
 	return harness.service.AnalyzeGaps(context.Background())
 }
 
 // savedGaps reads gaps.json back through a fresh repository.
-func (harness *gapTestHarness) savedGaps(t *testing.T) *models.GapList {
+func (harness *gapTestHarness) savedGaps(t *testing.T) *researchmodels.GapList {
 	t.Helper()
 	gapList, err := researchrepositories.NewResearchRepository(harness.store.MemoryFileStore).FindGaps()
 	requireNoError(t, err, "reading the saved gaps.json")
@@ -475,7 +477,7 @@ func (harness *gapTestHarness) savedGaps(t *testing.T) *models.GapList {
 }
 
 // savedGap returns the saved gap with the id, or fails the test.
-func (harness *gapTestHarness) savedGap(t *testing.T, gapID string) models.Gap {
+func (harness *gapTestHarness) savedGap(t *testing.T, gapID string) researchmodels.Gap {
 	t.Helper()
 	for _, gap := range harness.savedGaps(t).Gaps {
 		if gap.ID == gapID {
@@ -483,7 +485,7 @@ func (harness *gapTestHarness) savedGap(t *testing.T, gapID string) models.Gap {
 		}
 	}
 	t.Fatalf("no gap %q in gaps.json", gapID)
-	return models.Gap{}
+	return researchmodels.Gap{}
 }
 
 // fileExists says whether the memory store holds the file.
@@ -513,23 +515,23 @@ func (harness *gapTestHarness) requireCoreNotCalled(t *testing.T) {
 }
 
 // researchRecord is the stored record of the research phase.
-func (harness *gapTestHarness) researchRecord(t *testing.T) models.PhaseRecord {
+func (harness *gapTestHarness) researchRecord(t *testing.T) sharedmodels.PhaseRecord {
 	t.Helper()
-	return loadStoredState(t, harness.store.MemoryFileStore).Phases[models.PhaseResearch]
+	return loadStoredState(t, harness.store.MemoryFileStore).Phases[sharedmodels.PhaseResearch]
 }
 
 // phaseStatus is the stored status of a phase.
-func (harness *gapTestHarness) phaseStatus(t *testing.T, phase models.ProjectPhase) models.PhaseStatus {
+func (harness *gapTestHarness) phaseStatus(t *testing.T, phase sharedmodels.ProjectPhase) sharedmodels.PhaseStatus {
 	t.Helper()
 	return loadStoredState(t, harness.store.MemoryFileStore).Phases[phase].Status
 }
 
 // gapGateRecords lists every gaps_acknowledged gate decision, oldest first.
-func (harness *gapTestHarness) gapGateRecords(t *testing.T) []models.GateRecord {
+func (harness *gapTestHarness) gapGateRecords(t *testing.T) []sharedmodels.GateRecord {
 	t.Helper()
-	records := []models.GateRecord{}
+	records := []sharedmodels.GateRecord{}
 	for _, gate := range loadStoredState(t, harness.store.MemoryFileStore).Gates {
-		if gate.Gate == models.GateGapsAcknowledged {
+		if gate.Gate == sharedmodels.GateGapsAcknowledged {
 			records = append(records, gate)
 		}
 	}
@@ -537,9 +539,9 @@ func (harness *gapTestHarness) gapGateRecords(t *testing.T) []models.GateRecord 
 }
 
 // auditEntriesOfKind lists the audit entries of one kind.
-func (harness *gapTestHarness) auditEntriesOfKind(t *testing.T, kind string) []models.AuditEntry {
+func (harness *gapTestHarness) auditEntriesOfKind(t *testing.T, kind string) []sharedmodels.AuditEntry {
 	t.Helper()
-	found := []models.AuditEntry{}
+	found := []sharedmodels.AuditEntry{}
 	for _, entry := range listStoredAudit(t, harness.store.MemoryFileStore) {
 		if entry.Kind == kind {
 			found = append(found, entry)
@@ -549,23 +551,23 @@ func (harness *gapTestHarness) auditEntriesOfKind(t *testing.T, kind string) []m
 }
 
 // gapTestClaimWithStatus is a claim with the given id, status and staleness.
-func gapTestClaimWithStatus(identifier string, status string, stale bool) models.Claim {
-	claim := testutil.NewTestClaim(identifier, models.ClaimFacetLegal, models.ClaimLevelMust)
+func gapTestClaimWithStatus(identifier string, status string, stale bool) researchmodels.Claim {
+	claim := testutil.NewTestClaim(identifier, researchmodels.ClaimFacetLegal, researchmodels.ClaimLevelMust)
 	claim.Status = status
 	claim.Stale = stale
 	return claim
 }
 
 // gapTestPendingGap is a pending gap with no reason and no override.
-func gapTestPendingGap(gapID string, severity string) models.Gap {
-	gap := testutil.NewTestGap(gapID, severity, models.GapDecisionPending)
+func gapTestPendingGap(gapID string, severity string) researchmodels.Gap {
+	gap := testutil.NewTestGap(gapID, severity, researchmodels.GapDecisionPending)
 	gap.Reason = ""
 	gap.Override = false
 	return gap
 }
 
 // gapTestDecidedGap is a gap with the given decision, reason and override.
-func gapTestDecidedGap(gapID string, severity string, decision string, reason string, override bool) models.Gap {
+func gapTestDecidedGap(gapID string, severity string, decision string, reason string, override bool) researchmodels.Gap {
 	gap := testutil.NewTestGap(gapID, severity, decision)
 	gap.Reason = reason
 	gap.Override = override

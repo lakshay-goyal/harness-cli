@@ -8,7 +8,9 @@ import (
 	"time"
 
 	"harness_cli/internal/apperrors/monitorerrors"
-	"harness_cli/internal/models"
+	"harness_cli/internal/models/deploymodels"
+	"harness_cli/internal/models/intakemodels"
+	"harness_cli/internal/models/monitormodels"
 )
 
 // The message templates of the notifications (spec S81 §4.2).
@@ -44,13 +46,13 @@ func safeMessagePart(text string) string {
 }
 
 // newFailureNotification fills the fields every notification has.
-func newFailureNotification(event string, key string, channel string, runID string, specHash string, now time.Time, message string) models.Notification {
-	return models.Notification{
-		SchemaVersion: models.CurrentNotificationSchemaVersion,
+func newFailureNotification(event string, key string, channel string, runID string, specHash string, now time.Time, message string) monitormodels.Notification {
+	return monitormodels.Notification{
+		SchemaVersion: monitormodels.CurrentNotificationSchemaVersion,
 		Key:           key,
 		Event:         event,
 		Channel:       channel,
-		Delivery:      models.NotificationDeliveryLocalFile,
+		Delivery:      monitormodels.NotificationDeliveryLocalFile,
 		RunID:         runID,
 		SpecHash:      specHash,
 		At:            now.UTC(),
@@ -60,32 +62,32 @@ func newFailureNotification(event string, key string, channel string, runID stri
 
 // authErrorNotification returns the auth_error notification for this run, and false when there is none (R09).
 // A run that failed with an auth error gives a run-keyed line; otherwise a tripped auth check gives a date-keyed one.
-func authErrorNotification(channel string, outcome models.RunOutcome, report *models.MonitorReport, now time.Time) (models.Notification, bool) {
+func authErrorNotification(channel string, outcome deploymodels.RunOutcome, report *monitormodels.MonitorReport, now time.Time) (monitormodels.Notification, bool) {
 	specHash := ""
 	if report != nil {
 		specHash = report.SpecHash
 	}
 	if IsAuthFailureErrorCode(outcome.ErrorCode) {
 		message := fmt.Sprintf(authErrorRunMessageTemplate, safeMessagePart(outcome.RunID), safeMessagePart(outcome.ErrorCode))
-		key := models.NotificationEventAuthError + notificationKeySeparator + outcome.RunID
-		return newFailureNotification(models.NotificationEventAuthError, key, channel, outcome.RunID, specHash, now, message), true
+		key := monitormodels.NotificationEventAuthError + notificationKeySeparator + outcome.RunID
+		return newFailureNotification(monitormodels.NotificationEventAuthError, key, channel, outcome.RunID, specHash, now, message), true
 	}
 	if !authCheckTripped(report) {
-		return models.Notification{}, false
+		return monitormodels.Notification{}, false
 	}
 	today := now.UTC().Format(failureNotificationDateLayout)
-	key := models.NotificationEventAuthError + notificationKeySeparator + today
+	key := monitormodels.NotificationEventAuthError + notificationKeySeparator + today
 	message := fmt.Sprintf(authErrorReportMessageTemplate, today)
-	return newFailureNotification(models.NotificationEventAuthError, key, channel, outcome.RunID, specHash, now, message), true
+	return newFailureNotification(monitormodels.NotificationEventAuthError, key, channel, outcome.RunID, specHash, now, message), true
 }
 
 // authCheckTripped reports whether the report's check named auth has status tripped.
-func authCheckTripped(report *models.MonitorReport) bool {
+func authCheckTripped(report *monitormodels.MonitorReport) bool {
 	if report == nil {
 		return false
 	}
 	for _, check := range report.Checks {
-		if check.Name == models.MonitorCheckAuth && check.Status == models.MonitorStatusTripped {
+		if check.Name == monitormodels.MonitorCheckAuth && check.Status == monitormodels.MonitorStatusTripped {
 			return true
 		}
 	}
@@ -94,18 +96,18 @@ func authCheckTripped(report *models.MonitorReport) bool {
 
 // finalRunStatuses keeps the last index line of each run id, drops runs that are not finished, and orders the rest
 // by start time (equal times keep file order) (R10).
-func finalRunStatuses(entries []models.RunIndexEntry) []models.RunIndexEntry {
+func finalRunStatuses(entries []deploymodels.RunIndexEntry) []deploymodels.RunIndexEntry {
 	lastPosition := map[string]int{}
 	for position, entry := range entries {
 		lastPosition[entry.RunID] = position
 	}
 
-	finished := []models.RunIndexEntry{}
+	finished := []deploymodels.RunIndexEntry{}
 	for position, entry := range entries {
 		if lastPosition[entry.RunID] != position {
 			continue
 		}
-		if entry.Status == models.RunStatusSucceeded || entry.Status == models.RunStatusFailed {
+		if entry.Status == deploymodels.RunStatusSucceeded || entry.Status == deploymodels.RunStatusFailed {
 			finished = append(finished, entry)
 		}
 	}
@@ -116,9 +118,9 @@ func finalRunStatuses(entries []models.RunIndexEntry) []models.RunIndexEntry {
 }
 
 // trailingFailureStreak returns the newest unbroken run of failed runs, oldest first.
-func trailingFailureStreak(finishedRuns []models.RunIndexEntry) []models.RunIndexEntry {
+func trailingFailureStreak(finishedRuns []deploymodels.RunIndexEntry) []deploymodels.RunIndexEntry {
 	streakStart := len(finishedRuns)
-	for streakStart > 0 && finishedRuns[streakStart-1].Status == models.RunStatusFailed {
+	for streakStart > 0 && finishedRuns[streakStart-1].Status == deploymodels.RunStatusFailed {
 		streakStart--
 	}
 	return finishedRuns[streakStart:]
@@ -126,24 +128,24 @@ func trailingFailureStreak(finishedRuns []models.RunIndexEntry) []models.RunInde
 
 // consecutiveFailureNotification returns the 3_consecutive_failures notification, and false when the newest three
 // finished runs are not all failed (R10). The key holds the first run of the streak, so a streak notifies once.
-func consecutiveFailureNotification(channel string, entries []models.RunIndexEntry, report *models.MonitorReport, now time.Time) (models.Notification, bool) {
+func consecutiveFailureNotification(channel string, entries []deploymodels.RunIndexEntry, report *monitormodels.MonitorReport, now time.Time) (monitormodels.Notification, bool) {
 	streak := trailingFailureStreak(finalRunStatuses(entries))
 	if len(streak) < consecutiveFailuresNeeded {
-		return models.Notification{}, false
+		return monitormodels.Notification{}, false
 	}
 	specHash := ""
 	if report != nil {
 		specHash = report.SpecHash
 	}
 	firstRunID := streak[0].RunID
-	key := models.NotificationEventConsecutiveFailures + notificationKeySeparator + firstRunID
+	key := monitormodels.NotificationEventConsecutiveFailures + notificationKeySeparator + firstRunID
 	latestRunID := streak[len(streak)-1].RunID
 	message := fmt.Sprintf(consecutiveFailuresTemplate, len(streak), safeMessagePart(firstRunID), safeMessagePart(latestRunID))
-	return newFailureNotification(models.NotificationEventConsecutiveFailures, key, channel, latestRunID, specHash, now, message), true
+	return newFailureNotification(monitormodels.NotificationEventConsecutiveFailures, key, channel, latestRunID, specHash, now, message), true
 }
 
 // noticeAlreadyRecorded reports whether a notification with this key is already in the file.
-func noticeAlreadyRecorded(recorded []models.Notification, key string) bool {
+func noticeAlreadyRecorded(recorded []monitormodels.Notification, key string) bool {
 	for _, notification := range recorded {
 		if notification.Key == key {
 			return true
@@ -162,10 +164,10 @@ func wrapNotificationListError(err error) error {
 }
 
 // guardFailureNotificationIntentVersion refuses an intent written in a file format this Forge does not read.
-func guardFailureNotificationIntentVersion(intent *models.IntentContract) error {
-	if intent.SchemaVersion == models.CurrentIntentSchemaVersion {
+func guardFailureNotificationIntentVersion(intent *intakemodels.IntentContract) error {
+	if intent.SchemaVersion == intakemodels.CurrentIntentSchemaVersion {
 		return nil
 	}
-	versionError := monitorerrors.NewErrUnsupportedIntentVersion(intent.SchemaVersion, models.CurrentIntentSchemaVersion)
+	versionError := monitorerrors.NewErrUnsupportedIntentVersion(intent.SchemaVersion, intakemodels.CurrentIntentSchemaVersion)
 	return monitorerrors.NewErrLoadingFailureNotificationInput(failureNotificationIntentArtifactName, versionError)
 }

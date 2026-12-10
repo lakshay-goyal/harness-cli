@@ -12,7 +12,8 @@ import (
 
 	"harness_cli/internal/apperrors/bencherrors"
 	"harness_cli/internal/apperrors/sharederrors"
-	"harness_cli/internal/models"
+	"harness_cli/internal/models/benchmodels"
+	"harness_cli/internal/models/sharedmodels"
 	"harness_cli/internal/storage"
 	"harness_cli/internal/testutil"
 )
@@ -33,14 +34,14 @@ const benchRunTestRunPath = ".forge-bench/runs/" + benchRunTestRunID + "/run.jso
 const benchRunTestTaskFolder = ".forge-bench/runs/" + benchRunTestRunID + "/" + benchRunTestTaskID
 
 // benchRunTestRun returns a finished run with one completed task, every time in UTC.
-func benchRunTestRun() models.BenchRun {
+func benchRunTestRun() benchmodels.BenchRun {
 	finishedAt := testutil.FixedTime.Add(250 * time.Second)
 	startedAt := testutil.FixedTime
-	return models.BenchRun{
-		SchemaVersion:      models.CurrentBenchRunSchemaVersion,
+	return benchmodels.BenchRun{
+		SchemaVersion:      benchmodels.CurrentBenchRunSchemaVersion,
 		RunID:              benchRunTestRunID,
 		Label:              "baseline",
-		Status:             models.BenchRunStatusCompleted,
+		Status:             benchmodels.BenchRunStatusCompleted,
 		BinaryPath:         "/usr/local/bin/forge",
 		TasksDirectory:     "",
 		Filter:             "job-search-agent",
@@ -49,26 +50,26 @@ func benchRunTestRun() models.BenchRun {
 		TaskTimeoutSeconds: 1800,
 		StartedAt:          testutil.FixedTime,
 		FinishedAt:         &finishedAt,
-		Tasks: []models.BenchTaskRun{{
-			SchemaVersion: models.CurrentBenchRunSchemaVersion, RunID: benchRunTestRunID, TaskID: benchRunTestTaskID,
-			Category: "job_search", Difficulty: "hard", Status: models.BenchTaskStatusCompleted, ExitCode: 8,
+		Tasks: []benchmodels.BenchTaskRun{{
+			SchemaVersion: benchmodels.CurrentBenchRunSchemaVersion, RunID: benchRunTestRunID, TaskID: benchRunTestTaskID,
+			Category: "job_search", Difficulty: "hard", Status: benchmodels.BenchTaskStatusCompleted, ExitCode: 8,
 			StartedAt: &startedAt, FinishedAt: &finishedAt, WallSeconds: 250, EventLines: 42, TaskFolder: benchRunTestTaskFolder,
 		}},
-		Counts: models.BenchRunCounts{Completed: 1},
+		Counts: benchmodels.BenchRunCounts{Completed: 1},
 	}
 }
 
 // benchRunTestPersona returns a persona that S59's strict reader accepts.
-func benchRunTestPersona() *models.Persona {
-	return &models.Persona{
-		SchemaVersion:         models.CurrentPersonaSchemaVersion,
+func benchRunTestPersona() *sharedmodels.Persona {
+	return &sharedmodels.Persona{
+		SchemaVersion:         sharedmodels.CurrentPersonaSchemaVersion,
 		ID:                    "career-switcher",
 		Name:                  "Sam, a designer moving into product management",
 		DefaultFreeTextAnswer: "No preference; use your best judgement.",
-		Gates:                 map[string]string{models.PersonaGateSignIntent: models.PersonaGateApprove},
-		HiddenRequirements: []models.HiddenRequirement{{
+		Gates:                 map[string]string{sharedmodels.PersonaGateSignIntent: sharedmodels.PersonaGateApprove},
+		HiddenRequirements: []sharedmodels.HiddenRequirement{{
 			ID: "H1", Text: "Only remote roles.", Slots: []string{"preferences"}, Keywords: []string{"remote"},
-			Answer: "Remote only.", Recall: models.PersonaRecall{Fields: []string{"constraints"}, ContainsAny: []string{"remote"}},
+			Answer: "Remote only.", Recall: sharedmodels.PersonaRecall{Fields: []string{"constraints"}, ContainsAny: []string{"remote"}},
 		}},
 	}
 }
@@ -104,7 +105,7 @@ func TestBenchRunRepositorySavesAndFindsRunFile(t *testing.T) {
 		t.Errorf("expected indented run.json at %s, got %q (%v)", benchRunTestRunPath, storedRun, err)
 	}
 	storedTask, err := fileStore.ReadFile(benchRunTestTaskFolder + "/task.json")
-	var decodedTask models.BenchTaskRun
+	var decodedTask benchmodels.BenchTaskRun
 	if taskSaveError != nil || err != nil || json.Unmarshal(storedTask, &decodedTask) != nil || !reflect.DeepEqual(decodedTask, run.Tasks[0]) {
 		t.Errorf("expected task.json in the task folder, got %q (%v, %v)", storedTask, taskSaveError, err)
 	}
@@ -133,8 +134,8 @@ func TestFindBenchRunWithUnknownSchemaVersionReturnsUnsupported(t *testing.T) {
 	if unsupportedError.Version != 2 || !strings.Contains(unsupportedError.Path, "run.json") {
 		t.Errorf("expected version 2 and the run.json path, got %+v", unsupportedError)
 	}
-	if unsupportedError.Supported != models.CurrentBenchRunSchemaVersion || unsupportedError.ErrorCode() != "bench_run_version_unsupported" {
-		t.Errorf("expected the supported version %d and code bench_run_version_unsupported, got %+v", models.CurrentBenchRunSchemaVersion, unsupportedError)
+	if unsupportedError.Supported != benchmodels.CurrentBenchRunSchemaVersion || unsupportedError.ErrorCode() != "bench_run_version_unsupported" {
+		t.Errorf("expected the supported version %d and code bench_run_version_unsupported, got %+v", benchmodels.CurrentBenchRunSchemaVersion, unsupportedError)
 	}
 	if sharederrors.ExitCodeFor(err) != sharederrors.ExitCodeInternalError {
 		t.Errorf("expected exit 1, got %d", sharederrors.ExitCodeFor(err))
