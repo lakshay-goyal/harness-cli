@@ -29,9 +29,10 @@ type BenchABRequest struct {
 	OutputDirectory string        // S67 rule; default models.DefaultBenchOutputDirectory
 	TaskTimeout     time.Duration // S67 rule; default 30m
 	Workers         int
+	Ablation        string // "" = none; applied to the candidate arm only; rule 6 (S75)
 }
 
-// Validate checks the shape of the request: both binaries given and sane, and 1 to 8 workers.
+// Validate checks the shape of the request: both binaries given and sane, 1 to 8 workers, and a known ablation.
 // The task folder, filter, output folder and timeout are checked by the S67 bench runner.
 func (request BenchABRequest) Validate() error {
 	if err := validateBenchABBinary("baseline", request.BaselineBinary); err != nil {
@@ -44,7 +45,7 @@ func (request BenchABRequest) Validate() error {
 		reason := fmt.Sprintf("must be between %d and %d", minBenchABWorkers, maxBenchABWorkers)
 		return apperrors.NewErrInvalidInput("workers", reason)
 	}
-	return nil
+	return requireKnownAblation("ablation", request.Ablation)
 }
 
 // validateBenchABBinary checks one arm's binary path: not blank, at most 4096 bytes, no NUL byte.

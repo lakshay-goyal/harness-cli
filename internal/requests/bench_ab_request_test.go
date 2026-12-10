@@ -143,3 +143,48 @@ func TestBenchABRequestValidateCountsPathLengthInBytes(t *testing.T) {
 		})
 	}
 }
+
+// T04 (S75 R02, E01, E02; finder E01, E02): BenchABRequest accepts a blank or exactly known ablation and refuses
+// anything else with ErrInvalidInput field "ablation", as the last rule (rule 6, after the workers rule).
+func TestBenchABRequestValidateRejectsUnknownAblationLast(t *testing.T) {
+	for _, knownName := range []string{"", "no-research", "l1-only"} {
+		t.Run("accepts ablation ["+knownName+"]", func(t *testing.T) {
+			request := benchABRequestTestValid()
+			request.Ablation = knownName
+
+			err := request.Validate()
+
+			if err != nil {
+				t.Errorf("expected ablation %q to pass, got %v", knownName, err)
+			}
+		})
+	}
+	for _, badName := range ablationRequestTestBadNames {
+		t.Run(badName.name, func(t *testing.T) {
+			request := benchABRequestTestValid()
+			request.Ablation = badName.value
+
+			err := request.Validate()
+
+			benchABRequestTestRequireInvalid(t, err, "ablation", ablationRequestTestReason)
+		})
+	}
+	t.Run("the workers rule comes before the ablation rule", func(t *testing.T) {
+		request := benchABRequestTestValid()
+		request.Workers = 9
+		request.Ablation = "bogus"
+
+		err := request.Validate()
+
+		benchABRequestTestRequireInvalid(t, err, "workers", "must be between 1 and 8")
+	})
+	t.Run("the binary rule comes before the ablation rule", func(t *testing.T) {
+		request := benchABRequestTestValid()
+		request.CandidateBinary = ""
+		request.Ablation = "bogus"
+
+		err := request.Validate()
+
+		benchABRequestTestRequireInvalid(t, err, "candidate", "is required")
+	})
+}

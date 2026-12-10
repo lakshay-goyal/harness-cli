@@ -6,6 +6,7 @@ import (
 	"errors"
 	"fmt"
 	"io/fs"
+	"log/slog"
 	"os"
 	"os/exec"
 	"path/filepath"
@@ -1201,4 +1202,130 @@ func TestLoadBenchTasksFromRealFolders(t *testing.T) {
 // benchRunnerOpenRealTaskDirectory is the production OpenTaskDirectory of spec §8: S59's repository over os.DirFS.
 func benchRunnerOpenRealTaskDirectory(absoluteDirectory string) repositories.BenchTaskRepository {
 	return repositories.NewBenchTaskRepository(os.DirFS(absoluteDirectory), ".")
+}
+
+// ablationBenchRunnerDependencies builds the S67 runner dependencies on the fixture, exactly as fixture.service() does.
+func ablationBenchRunnerDependencies(fixture *benchRunnerFixture) BenchRunnerDependencies {
+	return BenchRunnerDependencies{
+		ProcessRunner:          fixture.processRunner,
+		BenchRunRepository:     repositories.NewBenchRunRepository(fixture.fileStore),
+		EmbeddedTaskRepository: fixture.embeddedRepository,
+		OpenTaskDirectory:      fixture.openTaskDirectory,
+		Logger:                 slog.New(slog.NewTextHandler(fixture.logOutput, nil)),
+		Clock:                  fixture.clock.currentTime,
+		RandomSource:           fixture.randomSource,
+	}
+}
+
+// ablationBenchRunnerService builds the ablated runner (S75 §4.7) on the fixture's fakes.
+func ablationBenchRunnerService(fixture *benchRunnerFixture) AblatedBenchRunnerService {
+	return NewAblatedBenchRunnerService(ablationBenchRunnerDependencies(fixture), fixture.settings)
+}
+
+// ablationBenchLogLines returns the "bench task ended" log lines.
+func ablationBenchLogLines(logOutput *bytes.Buffer) []string {
+	lines := []string{}
+	for _, line := range strings.Split(logOutput.String(), "\n") {
+		if strings.Contains(line, "bench task ended") {
+			lines = append(lines, line)
+		}
+	}
+	return lines
+}
+
+// T27 (S75 R05, D15, E08): RunAblatedTasks refuses an unknown ablation with ErrInvalidInput field "ablation"
+// (exit 2), writing nothing and starting no child.
+func TestRunAblatedTasksWithUnknownAblationWritesNothing(t *testing.T) {
+	for _, ablation := range []string{"bogus", "No-Research", " l1-only", "   "} {
+		t.Run("ablation ["+ablation+"]", func(t *testing.T) {
+			fixture := newBenchRunnerFixture(t, benchRunnerTwoTasks()...)
+
+			run, err := ablationBenchRunnerService(fixture).RunAblatedTasks(fixture.runContext, benchRunnerOptions(), ablation, benchRunnerTwoTasks())
+
+			if run != nil {
+				t.Errorf("expected no run, got %+v", run)
+			}
+			ablationRequireInvalidAblation(t, err)
+			benchRunnerRequireNothingWritten(t, fixture)
+		})
+	}
+}
+
+// T28 (S75 R06, R07, D14; finder E21): every child of an ablated run gets "--ablation <name>" right after "exec",
+// with the rest of the argv, the environment and the timeout exactly as RunTasks sends them, and the per-task log
+// line carries ablation=<name>.
+func TestRunAblatedTasksPassesTheAblationToEveryChild(t *testing.T) {
+	plainFixture := newBenchRunnerFixture(t, benchRunnerTwoTasks()...)
+	ablatedFixture := newBenchRunnerFixture(t, benchRunnerTwoTasks()...)
+	_, plainError := plainFixture.service().RunTasks(plainFixture.runContext, benchRunnerOptions(), benchRunnerTwoTasks())
+
+	run, err := ablationBenchRunnerService(ablatedFixture).RunAblatedTasks(ablatedFixture.runContext, benchRunnerOptions(), "l1-only", benchRunnerTwoTasks())
+
+	if plainError != nil || err != nil {
+		t.Fatalf("expected both runs to finish, got %v and %v", plainError, err)
+	}
+	if run == nil || len(run.Tasks) != 2 {
+		t.Fatalf("expected a run of two tasks, got %+v", run)
+	}
+	for _, task := range benchRunnerTwoTasks() {
+		plainRequest, plainFound := plainFixture.processRunner.requestFor(task.ID)
+		ablatedRequest, ablatedFound := ablatedFixture.processRunner.requestFor(task.ID)
+		if !plainFound || !ablatedFound {
+			t.Fatalf("expected a child for %s in both runs", task.ID)
+		}
+		expectedCommand := WithAblationArgument(plainRequest.Command, "l1-only")
+		if !reflect.DeepEqual(ablatedRequest.Command, expectedCommand) {
+			t.Errorf("task %s: expected argv %q, got %q", task.ID, expectedCommand, ablatedRequest.Command)
+		}
+		if len(ablatedRequest.Command) < 4 || ablatedRequest.Command[1] != "exec" || ablatedRequest.Command[2] != "--ablation" || ablatedRequest.Command[3] != "l1-only" {
+			t.Errorf("task %s: expected --ablation l1-only right after exec, got %q", task.ID, ablatedRequest.Command)
+		}
+		if !reflect.DeepEqual(ablatedRequest.Env, plainRequest.Env) || ablatedRequest.Timeout != plainRequest.Timeout ||
+			ablatedRequest.WorkingDirectory != plainRequest.WorkingDirectory {
+			t.Errorf("task %s: expected environment, timeout and folder unchanged", task.ID)
+		}
+	}
+	logLines := ablationBenchLogLines(ablatedFixture.logOutput)
+	if len(logLines) != 2 {
+		t.Fatalf("expected two 'bench task ended' lines, got %q", logLines)
+	}
+	for _, line := range logLines {
+		if !strings.Contains(line, "ablation=l1-only") {
+			t.Errorf("expected ablation=l1-only on %q", line)
+		}
+	}
+}
+
+// T29 (S75 R05, R07, E03): RunTasks is RunAblatedTasks without an ablation: the argv is S67's with no
+// "--ablation", and no log line has an "ablation" key; a blank ablation sends exactly the same argv.
+func TestRunTasksIsRunAblatedTasksWithoutAblation(t *testing.T) {
+	plainFixture := newBenchRunnerFixture(t, benchRunnerTwoTasks()...)
+	blankFixture := newBenchRunnerFixture(t, benchRunnerTwoTasks()...)
+
+	_, plainError := plainFixture.service().RunTasks(plainFixture.runContext, benchRunnerOptions(), benchRunnerTwoTasks())
+	_, blankError := ablationBenchRunnerService(blankFixture).RunAblatedTasks(blankFixture.runContext, benchRunnerOptions(), "", benchRunnerTwoTasks())
+
+	if plainError != nil || blankError != nil {
+		t.Fatalf("expected both runs to finish, got %v and %v", plainError, blankError)
+	}
+	for _, task := range benchRunnerTwoTasks() {
+		plainRequest, _ := plainFixture.processRunner.requestFor(task.ID)
+		blankRequest, _ := blankFixture.processRunner.requestFor(task.ID)
+		if len(plainRequest.Command) < 3 || plainRequest.Command[1] != "exec" || plainRequest.Command[2] != "--json" {
+			t.Errorf("task %s: expected the S67 argv, got %q", task.ID, plainRequest.Command)
+		}
+		for _, argument := range plainRequest.Command {
+			if argument == "--ablation" {
+				t.Errorf("task %s: expected no --ablation, got %q", task.ID, plainRequest.Command)
+			}
+		}
+		if !reflect.DeepEqual(blankRequest.Command, plainRequest.Command) {
+			t.Errorf("task %s: expected a blank ablation to send %q, got %q", task.ID, plainRequest.Command, blankRequest.Command)
+		}
+	}
+	for _, logOutput := range []*bytes.Buffer{plainFixture.logOutput, blankFixture.logOutput} {
+		if strings.Contains(logOutput.String(), "ablation=") {
+			t.Errorf("expected no ablation key in the log, got:\n%s", logOutput.String())
+		}
+	}
 }

@@ -7,22 +7,26 @@ import (
 	"strings"
 	"time"
 
+	"harness_cli/internal/adapters"
 	"harness_cli/internal/apperrors"
 	"harness_cli/internal/models"
 )
 
 // Reasons a task is infra-blocked, checked in this order.
 const (
-	ScorecardBlockedRunnerPrefix         = "runner:"                // + the runner's reason
-	ScorecardBlockedNoProjectState       = "no_project_state"       // no state.json
-	ScorecardBlockedUnreadablePrefix     = "unreadable:"            // + state.json | intent.yaml | events.jsonl | research/gaps.json | research/claims.jsonl | variants/<x> | reports | sim
-	ScorecardBlockedInterruptedPrefix    = "interrupted:"           // + the phase whose status is running
-	ScorecardBlockedNoEvents             = "no_events"              // events.jsonl is empty
-	ScorecardBlockedVerifyInfraError     = "verify_infra_error"     // latest report verdict "error"
-	ScorecardBlockedSimulationInfraError = "simulation_infra_error" // latest sim run layer status error_infra
-	ScorecardBlockedNoSimulationRun      = "no_simulation_run"      // verified, oracle checks exist, no sim run
-	ScorecardBlockedOracleWindowMismatch = "oracle_window_mismatch" // oracle window set and different from the run window
-	ScorecardBlockedSimulationTimeZone   = "simulation_time_zone"   // run time zone does not load
+	ScorecardBlockedRunnerPrefix      = "runner:"          // + the runner's reason
+	ScorecardBlockedNoProjectState    = "no_project_state" // no state.json
+	ScorecardBlockedUnreadablePrefix  = "unreadable:"      // + state.json | intent.yaml | events.jsonl | research/gaps.json | research/claims.jsonl | variants/<x> | reports | sim
+	ScorecardBlockedInterruptedPrefix = "interrupted:"     // + the phase whose status is running
+	ScorecardBlockedNoEvents          = "no_events"        // events.jsonl is empty
+	// S75 R25: the ablation checks run right after no_events.
+	ScorecardBlockedAblationMismatchPrefix = "ablation_mismatch:"     // + "<want>/<found>", found "none" when no event
+	ScorecardBlockedUnknownAblationPrefix  = "unknown_ablation:"      // + the name, or "undecodable", or "conflicting"
+	ScorecardBlockedVerifyInfraError       = "verify_infra_error"     // latest report verdict "error"
+	ScorecardBlockedSimulationInfraError   = "simulation_infra_error" // latest sim run layer status error_infra
+	ScorecardBlockedNoSimulationRun        = "no_simulation_run"      // verified, oracle checks exist, no sim run
+	ScorecardBlockedOracleWindowMismatch   = "oracle_window_mismatch" // oracle window set and different from the run window
+	ScorecardBlockedSimulationTimeZone     = "simulation_time_zone"   // run time zone does not load
 )
 
 // guardScoreRunRequest checks the shape of the request (R01). It reads nothing.
@@ -73,12 +77,16 @@ func findRunnerBlockedReason(request ScoreRunRequest, taskID string) string {
 }
 
 // findEvidenceBlockedReason returns the first infra reason found in the evidence of a task, or "" when the task can be scored (R05).
-func findEvidenceBlockedReason(task *models.BenchTask, evidence *scorecardTaskEvidence) string {
+// requestAblation is the ablation the runner applied ("" = read it from the events only).
+func findEvidenceBlockedReason(task *models.BenchTask, evidence *scorecardTaskEvidence, requestAblation string) string {
 	if runningPhase := findRunningPhase(evidence.state); runningPhase != "" {
 		return ScorecardBlockedInterruptedPrefix + runningPhase
 	}
 	if len(evidence.events) == 0 {
 		return ScorecardBlockedNoEvents
+	}
+	if ablationBlockedReason := findAblationBlockedReason(requestAblation, evidence.events); ablationBlockedReason != "" {
+		return ablationBlockedReason
 	}
 	if evidence.report != nil && evidence.report.Verdict == models.VerdictError {
 		return ScorecardBlockedVerifyInfraError
@@ -87,6 +95,23 @@ func findEvidenceBlockedReason(task *models.BenchTask, evidence *scorecardTaskEv
 		return findMissingSimulationReason(task, evidence)
 	}
 	return findSimulationBlockedReason(task, evidence)
+}
+
+// findAblationBlockedReason blocks a task whose events name an unknown or conflicting ablation, or whose ablation
+// differs from the one the runner applied (S75 R25, D11: fail closed). It returns "" when the task can be scored.
+func findAblationBlockedReason(requestAblation string, events []adapters.Event) string {
+	taskAblation, problem := TaskAblationFromEvents(events)
+	if problem != "" {
+		return ScorecardBlockedUnknownAblationPrefix + problem
+	}
+	if requestAblation == "" || requestAblation == taskAblation {
+		return ""
+	}
+	foundText := taskAblation
+	if foundText == "" {
+		foundText = scorecardAblationNoneFound
+	}
+	return ScorecardBlockedAblationMismatchPrefix + requestAblation + "/" + foundText
 }
 
 // findRunningPhase returns the first pipeline phase whose status is running, or "".
@@ -102,7 +127,9 @@ func findRunningPhase(state *models.ProjectState) string {
 // findMissingSimulationReason says "no_simulation_run" when Forge passed the task and it has oracle checks to evaluate.
 func findMissingSimulationReason(task *models.BenchTask, evidence *scorecardTaskEvidence) string {
 	hasOracleChecks := len(task.StateOracle.Checks) > 0
-	if hasOracleChecks && IsForgeVerified(evidence.report) {
+	taskAblation, _ := TaskAblationFromEvents(evidence.events)
+	verified, _ := IsForgeVerifiedForAblation(evidence.report, taskAblation)
+	if hasOracleChecks && verified {
 		return ScorecardBlockedNoSimulationRun
 	}
 	return ""
