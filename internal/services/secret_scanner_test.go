@@ -419,7 +419,8 @@ func TestRedactTextHandlesLargeTexts(t *testing.T) {
 	if actual := RedactText(openBlock, nil); strings.Contains(actual, "MIIBabcd") {
 		t.Error("an open private key block leaked")
 	}
-	if time.Since(startedAt) > 30*time.Second {
+	timeLimit := 30 * time.Second * secretScannerTimeLimitFactor
+	if time.Since(startedAt) > timeLimit {
 		t.Errorf("redaction took too long: %v", time.Since(startedAt))
 	}
 }
