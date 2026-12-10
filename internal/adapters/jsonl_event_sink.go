@@ -83,6 +83,9 @@ func (sink *JSONLEventSink) WriteError() error {
 }
 
 // encodeAndRedact encodes the line, passes the text through the redactor, and reports whether it is still valid JSON.
+// A line that cannot be encoded at all (for example an event whose Data is not JSON) also reports false, so it
+// is written with the same fixed event_redaction_failed or result_redaction_failed code: §4.4 names no other code,
+// and the fixed line can never leak what the broken one held.
 func (sink *JSONLEventSink) encodeAndRedact(line ExecLine) (string, bool) {
 	encodedLine, err := json.Marshal(line)
 	if err != nil {

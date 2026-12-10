@@ -92,8 +92,9 @@ func TestExecCommandReturnsTheServiceErrorUnchanged(t *testing.T) {
 	}
 }
 
-// T23 (R17, R01, E01-E03, D11; finder E-07, E-08): without --json (or with --json=false) and for any other broken
-// request rule the command exits 2, prints nothing on stdout and never calls the service.
+// T23 (R17, R01, E01-E03, D11; finder E-07, E-08; review F06): without --json (or with --json=false), with a flag
+// Cobra cannot parse, and for any other broken request rule the command exits 2, prints nothing on stdout and
+// never calls the service.
 func TestExecCommandWithoutJSONFlagReturnsInvalidInput(t *testing.T) {
 	testCases := []struct {
 		name       string
@@ -107,6 +108,7 @@ func TestExecCommandWithoutJSONFlagReturnsInvalidInput(t *testing.T) {
 		{name: "stop after deploy", arguments: []string{"--json", "--stop-after", "deploy", "Track job applications"},
 			stderrPart: "stop-after"},
 		{name: "blank goal", arguments: []string{"--json", "--", "   "}, stderrPart: "goal"},
+		{name: "unknown flag", arguments: []string{"--json", "--unknown-flag", "--", "Track job applications"}, stderrPart: "unknown-flag"},
 	}
 
 	for _, testCase := range testCases {
