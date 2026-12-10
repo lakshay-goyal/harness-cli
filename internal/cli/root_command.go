@@ -4,11 +4,24 @@ import (
 	"github.com/spf13/cobra"
 
 	"harness_cli/internal/app"
+	"harness_cli/internal/cli/adoptcommands"
+	"harness_cli/internal/cli/benchcommands"
+	"harness_cli/internal/cli/buildcommands"
+	"harness_cli/internal/cli/deploycommands"
+	"harness_cli/internal/cli/designcommands"
+	"harness_cli/internal/cli/executioncommands"
+	"harness_cli/internal/cli/intakecommands"
+	"harness_cli/internal/cli/monitorcommands"
+	"harness_cli/internal/cli/pipelinecommands"
+	"harness_cli/internal/cli/researchcommands"
+	"harness_cli/internal/cli/sharedcommands"
+	"harness_cli/internal/cli/simulatecommands"
+	"harness_cli/internal/cli/verifycommands"
 )
 
-// NewRootCommand builds the `forge` command and registers every sub-command.
-// To add a command: create <name>_command.go and add it to the list below.
-func NewRootCommand(application *app.App) *cobra.Command {
+// newRootCommand builds the `forge` command and registers every sub-command.
+// To add a command: create <phase>commands/<name>_command.go and add it to the list below.
+func newRootCommand(application *app.App) *cobra.Command {
 	rootCommand := &cobra.Command{
 		Use:   "forge",
 		Short: "Forge turns an automation idea into a researched, verified workflow",
@@ -17,63 +30,63 @@ func NewRootCommand(application *app.App) *cobra.Command {
 		SilenceUsage:  true,
 	}
 
-	intentCommand := newIntentCommand(application.IntentService)
-	intentCommand.AddCommand(newIntentSignCommand(application.IntakeService))
+	intentCommand := intakecommands.NewIntentCommand(application.IntentService)
+	intentCommand.AddCommand(intakecommands.NewIntentSignCommand(application.IntakeService))
 
-	recipesCommand := newRecipesCommand(application.RecipeService)
-	recipesCommand.AddCommand(newRecipesPromoteCommand(application.RecipePromotionService))
+	recipesCommand := intakecommands.NewRecipesCommand(application.RecipeService)
+	recipesCommand.AddCommand(benchcommands.NewRecipesPromoteCommand(application.RecipePromotionService))
 
-	benchCommand := newBenchCommand(application.BenchRunnerService)                          // S67: has "run"
-	benchCommand.AddCommand(newBenchScoreCommand(application.BenchScorecardService))         // S66
-	benchCommand.AddCommand(newBenchABCommand(application.BenchABService))                   // S70
-	benchCommand.AddCommand(newBenchContributeCommand(application.BenchContributionService)) // S76
+	benchCommand := benchcommands.NewBenchCommand(application.BenchRunnerService)                          // S67: has "run"
+	benchCommand.AddCommand(benchcommands.NewBenchScoreCommand(application.BenchScorecardService))         // S66
+	benchCommand.AddCommand(benchcommands.NewBenchABCommand(application.BenchABService))                   // S70
+	benchCommand.AddCommand(benchcommands.NewBenchContributeCommand(application.BenchContributionService)) // S76
 
 	rootCommand.AddCommand(
-		newVersionCommand(),
-		newInitCommand(application.ProjectService),
-		newStatusCommand(application.ProjectService),
+		sharedcommands.NewVersionCommand(),
+		sharedcommands.NewInitCommand(application.ProjectService),
+		sharedcommands.NewStatusCommand(application.ProjectService),
 		intentCommand,
-		newSpecCommand(application.SpecService),
-		newLintCommand(application.SpecLintService),
+		designcommands.NewSpecCommand(application.SpecService),
+		designcommands.NewLintCommand(application.SpecLintService),
 		recipesCommand,
-		newIntakeCommand(application.IntakeService),
-		newCompileCommand(application.CompileService),
-		newGapsCommand(application.GapService),
-		newDiffCommand(application.DesignService),
-		newSimulateCommand(application.SimulationService),
-		newBuildCommand(application.BuildService),
-		newAcceptCommand(application.AcceptanceService),
-		newReportCommand(application.ReportRenderService),
-		newUndeployCommand(application.DeployService),
-		newLogsCommand(application.RunQueryService),
-		newApprovalsCommand(application.ApprovalService),
-		newApproveCommand(application.DeployService),
-		newRejectCommand(application.DeployService),
-		newVerifyCommandWithFixLoop(application.VerifyService, application.FixLoopService), // S62
-		newHistoryCommand(application.VersionService),
-		newRollbackCommand(application.VersionService),
-		newUpdateCommand(application.UpdateService),       // S63
-		newAdoptCommand(application.AdoptService),         // S64
-		newClaimsCommand(application.ClaimRecheckService), // S65: adds "recheck"
+		intakecommands.NewIntakeCommand(application.IntakeService),
+		buildcommands.NewCompileCommand(application.CompileService),
+		researchcommands.NewGapsCommand(application.GapService),
+		designcommands.NewDiffCommand(application.DesignService),
+		simulatecommands.NewSimulateCommand(application.SimulationService),
+		buildcommands.NewBuildCommand(application.BuildService),
+		verifycommands.NewAcceptCommand(application.AcceptanceService),
+		monitorcommands.NewReportCommand(application.ReportRenderService),
+		deploycommands.NewUndeployCommand(application.DeployService),
+		monitorcommands.NewLogsCommand(application.RunQueryService),
+		deploycommands.NewApprovalsCommand(application.ApprovalService),
+		deploycommands.NewApproveCommand(application.DeployService),
+		deploycommands.NewRejectCommand(application.DeployService),
+		verifycommands.NewVerifyCommandWithFixLoop(application.VerifyService, application.FixLoopService), // S62
+		deploycommands.NewHistoryCommand(application.VersionService),
+		deploycommands.NewRollbackCommand(application.VersionService),
+		monitorcommands.NewUpdateCommand(application.UpdateService),       // S63
+		adoptcommands.NewAdoptCommand(application.AdoptService),           // S64
+		monitorcommands.NewClaimsCommand(application.ClaimRecheckService), // S65: adds "recheck"
 		benchCommand,
-		newNewCommand(application.PipelineService),      // S69
-		newResumeCommand(application.PipelineService),   // S69
-		newResearchCommand(application.PipelineService), // S69
-		newExecCommand(application.ExecService),         // S72
+		pipelinecommands.NewNewCommand(application.PipelineService),      // S69
+		pipelinecommands.NewResumeCommand(application.PipelineService),   // S69
+		pipelinecommands.NewResearchCommand(application.PipelineService), // S69
+		executioncommands.NewExecCommand(application.ExecService),        // S72
 		// Wave 12 (S85): these four replace the older commands of the same name.
-		newDeployCommandWithProbe(application.ProbeDeployService), // S77, replaces newDeployCommand
-		newRunsCommandWithNotifications(application.RunQueryService, application.DeployService,
+		deploycommands.NewDeployCommandWithProbe(application.ProbeDeployService), // S77, replaces newDeployCommand
+		monitorcommands.NewRunsCommandWithNotifications(application.RunQueryService, application.DeployService,
 			application.FailureNotificationQueryService), // S81, replaces newRunsCommand; adds "start"
-		newMonitorCommandWithNotifications(application.MonitorService,
+		monitorcommands.NewMonitorCommandWithNotifications(application.MonitorService,
 			application.FailureNotificationQueryService), // S81, replaces newMonitorCommand
-		newDisclosedDesignCommand(application.DisclosingDesignService),                        // S80, replaces newDesignCommand
-		newProbeCommand(application.LiveProbeService),                                         // S77
-		newDiagramCommand(application.SpecDiagramService),                                     // S78
-		newMetricsCommand(application.NorthStarService, application.AbsoluteProjectDirectory), // S74
-		newEvalCommand(application.LabelEvalCaseService),                                      // S79
+		designcommands.NewDisclosedDesignCommand(application.DisclosingDesignService),                         // S80, replaces newDesignCommand
+		deploycommands.NewProbeCommand(application.LiveProbeService),                                          // S77
+		designcommands.NewDiagramCommand(application.SpecDiagramService),                                      // S78
+		monitorcommands.NewMetricsCommand(application.NorthStarService, application.AbsoluteProjectDirectory), // S74
+		verifycommands.NewEvalCommand(application.LabelEvalCaseService),                                       // S79
 	)
 
 	// Usage mistakes exit 2 for every command (branch review B17).
-	reportUsageErrorsAsInvalidInput(rootCommand)
+	sharedcommands.ReportUsageErrorsAsInvalidInput(rootCommand)
 	return rootCommand
 }

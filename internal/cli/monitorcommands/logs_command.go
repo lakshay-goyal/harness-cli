@@ -1,0 +1,73 @@
+package monitorcommands
+
+import (
+	"fmt"
+	"io"
+	"strings"
+
+	"github.com/spf13/cobra"
+
+	"harness_cli/internal/cli/sharedcommands"
+	"harness_cli/internal/dtos"
+	"harness_cli/internal/mappers"
+	"harness_cli/internal/services/deploy"
+)
+
+// logsOutputSeparator comes before the run's node output.
+const logsOutputSeparator = "--- output ---"
+
+// NewLogsCommand builds `forge logs <run-id> [--json]`.
+func NewLogsCommand(runQueryService deploy.RunQueryService) *cobra.Command {
+	var printAsJSON bool
+
+	logsCommand := &cobra.Command{
+		Use:   "logs <run-id>",
+		Short: "Show one run: its index entries, trace and redacted output",
+		Args:  sharedcommands.RequireOneRunID,
+		RunE: func(command *cobra.Command, arguments []string) error {
+			// 1. Call the service once; it checks the run id.
+			runLog, err := runQueryService.GetRunLog(arguments[0])
+			if err != nil {
+				return err
+			}
+
+			// 2. Map to a DTO and print it as JSON or as text.
+			runLogDTO := mappers.ToRunLogDTO(runLog)
+			if printAsJSON {
+				return sharedcommands.PrintIndentedJSON(command.OutOrStdout(), runLogDTO)
+			}
+			printRunLogText(command.OutOrStdout(), runLogDTO)
+			return nil
+		},
+	}
+
+	logsCommand.Flags().BoolVar(&printAsJSON, "json", false, "print the log as JSON, with each span's output")
+	logsCommand.SetFlagErrorFunc(sharedcommands.CommandFlagError)
+	return logsCommand
+}
+
+// printRunLogText prints the index rows, the version line, one row per span, then the output.
+func printRunLogText(output io.Writer, runLogDTO dtos.RunLogDTO) {
+	for _, runRow := range runLogDTO.Entries {
+		fmt.Fprintln(output, runsRowText(runRow))
+	}
+	if runLogDTO.Version != "" || runLogDTO.SpecHash != "" {
+		fmt.Fprintf(output, "Version: %s Spec: %s\n", sharedcommands.StatusPrintableText(runLogDTO.Version), sharedcommands.StatusPrintableText(runLogDTO.SpecHash))
+	}
+	for _, span := range runLogDTO.Spans {
+		fmt.Fprintln(output, runLogSpanText(span))
+	}
+	fmt.Fprintln(output, logsOutputSeparator)
+	for _, line := range strings.Split(strings.TrimSuffix(runLogDTO.Output, "\n"), "\n") {
+		fmt.Fprintln(output, sharedcommands.StatusPrintableText(line))
+	}
+}
+
+// runLogSpanText is "draft ok 1840ms $0.0123", with the error code at the end when set.
+func runLogSpanText(span dtos.SpanDTO) string {
+	text := fmt.Sprintf("%s %s %dms $%.4f", span.NodeID, span.Status, span.LatencyMS, span.CostUSD)
+	if span.ErrorCode != "" {
+		text += " " + span.ErrorCode
+	}
+	return sharedcommands.StatusPrintableText(text)
+}

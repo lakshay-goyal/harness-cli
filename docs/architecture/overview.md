@@ -95,7 +95,7 @@ Use the `new-service` skill. It creates these files, in this order:
 5. `internal/services/intake/intent_service.go` + `intent_service_guards.go` (+ test)
 6. `internal/dtos/intent_<view>_dto.go`, `internal/mappers/intent_mapper.go` (+ test)
 7. `internal/cli/<action>_command.go`: the constructor takes the service interfaces it calls
-8. command test `internal/cli/<name>_command_test.go`, run with `runCommandForTest`
+8. command test `internal/cli/<phase>commands/<name>_command_test.go`, run with `runCommandForTest`
 9. wiring in `internal/app/app.go` and `root_command.go`, done by the wire-wave spec of that wave (ADR 0006), which also adds the e2e test in `tests/e2e/`
 10. `docs/features/<NNN>-<slug>/README.md`
 

@@ -36,7 +36,7 @@ still safe to ship. Details are in [`.claude/rules/simple-code.md`](.claude/rule
 | Path | What lives there | Must NOT contain |
 |---|---|---|
 | `cmd/forge/` | `main.go`: calls `cli.Execute` | anything else |
-| `internal/cli/` | Cobra commands, one file per command: `<name>_command.go`; each command's constructor takes the service interfaces it calls | business rules |
+| `internal/cli/` | `execute.go` and `root_command.go`, which registers every command. The commands live in `internal/cli/<phase>commands/`, one file per command: `<name>_command.go`, in the folder of the latest service phase it calls; each command's constructor takes the service interfaces it calls | business rules |
 | `internal/requests/` | Input structs + `Validate()` (shape rules) | business rules, I/O |
 | `internal/validators/` | Reusable one-rule checks (`RequireNotBlank` …) | domain knowledge |
 | `internal/services/<phase>/` | Business logic: guards, decisions, logging, typed errors. One folder per pipeline phase, in this order: `shared`, `intake`, `research`, `design`, `build`, `simulate`, `verify`, `deploy`, `monitor`, `pipeline`, `bench`, `adopt`, `execution`. A phase may import only phases **before** it, never one after it (no import cycles; `make lint` enforces it). A helper two phases need goes in the earlier one | flag parsing, printing; an import of a later phase |
@@ -70,7 +70,7 @@ cli command ──▶ request.Validate() ──▶ service (guards → repositor
 cli.Execute prints the error once and exits with err.ExitCode()
 ```
 
-Commands are `new<Action>Command(<domain>Service services.<Domain>Service) *cobra.Command`: a command
+Commands are `New<Action>Command(<domain>Service <phase>.<Domain>Service) *cobra.Command` in `internal/cli/<phase>commands/` (exported, because `root_command.go` in `internal/cli` registers them): a command
 receives the service interfaces it calls, not the whole app. `app.go` builds the services and
 `root_command.go` registers the commands. In a wave program only the `wire-wave-N` spec edits those two
 files (ADR 0006).
@@ -83,14 +83,14 @@ To add anything, open the matching file of the `project` domain and copy its sha
 
 | You are adding | Copy |
 |---|---|
-| a command | `internal/cli/init_command.go` |
+| a command | `internal/cli/sharedcommands/init_command.go` |
 | a request | `internal/requests/init_project_request.go` |
 | a service | `internal/services/shared/project_service.go` + `project_service_guards.go` |
 | a repository | `internal/repositories/sharedrepositories/project_repository.go` |
 | errors | `internal/apperrors/sharederrors/project_errors.go` |
 | a mapper / DTO | `internal/mappers/project_mapper.go`, `internal/dtos/project_status_dto.go` |
 | wiring | `internal/app/app.go` |
-| tests | `internal/services/shared/project_service_test.go`, `internal/cli/cli_test.go`, `internal/cli/<name>_command_test.go` (via `runCommandForTest`), `tests/e2e/forge_e2e_test.go` |
+| tests | `internal/services/shared/project_service_test.go`, `internal/cli/cli_test.go`, `internal/cli/<phase>commands/<name>_command_test.go` (via `runCommandForTest`), `tests/e2e/forge_e2e_test.go` |
 | feature docs | `docs/features/001-project-init/` |
 | a sidecar capability | `docs/architecture/polyglot-sidecars.md` |
 

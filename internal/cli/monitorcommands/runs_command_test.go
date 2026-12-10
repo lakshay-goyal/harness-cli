@@ -1,0 +1,136 @@
+package monitorcommands
+
+import (
+	"reflect"
+	"testing"
+	"time"
+
+	"harness_cli/internal/apperrors/sharederrors"
+	"harness_cli/internal/models"
+)
+
+// deployCommandRuns are two index rows: a succeeded canary run and a running one.
+func deployCommandRuns() []models.RunIndexEntry {
+	finishedAt := time.Date(2026, 11, 30, 12, 0, 9, 0, time.UTC)
+	return []models.RunIndexEntry{
+		{RunID: deployCommandRunID, Status: models.RunStatusSucceeded, Trigger: models.RunTriggerSchedule, Canary: true,
+			StartedAt: time.Date(2026, 11, 30, 12, 0, 2, 0, time.UTC), FinishedAt: &finishedAt},
+		{RunID: "run-20261130T110000-ffffff", Status: models.RunStatusFailed, Trigger: models.RunTriggerManual, Canary: true, ErrorCode: "runtime_exit_1",
+			StartedAt: time.Date(2026, 11, 30, 11, 0, 0, 0, time.UTC)},
+	}
+}
+
+// T45 (R17, R19, R32, R36, §4.8; finder E43, E45): forge runs prints one row per run (default limit 20, --limit
+// passed on), --json prints {"runs": […]} only, no runs prints `No runs yet.`; `runs start --scheduled` prints
+// `not a fire time` for an empty outcome, and a manual start prints the run line; a bad --limit or extra arguments
+// fail before the service.
+func TestRunsCommandListsRunsAndStartsOne(t *testing.T) {
+	t.Run("list text", func(t *testing.T) {
+		runQueryService := &deployCommandFakeRunQueryService{runs: deployCommandRuns()}
+
+		result := runCommandForTest(t, newRunsCommand(runQueryService, &deployCommandFakeDeployService{}), "")
+
+		if result.ExitCode != sharederrors.ExitCodeSuccess {
+			t.Fatalf("expected success, got %d (%q)", result.ExitCode, result.Stderr)
+		}
+		lines := deployCommandNormalisedLines(result.Stdout)
+		if len(lines) != 2 || lines[0] != deployCommandRunID+" succeeded schedule canary 2026-11-30T12:00:02Z" {
+			t.Errorf("expected the §4.8 rows, got %q", lines)
+		}
+		if !reflect.DeepEqual(runQueryService.limits, []int{20}) {
+			t.Errorf("expected the default limit 20, got %v", runQueryService.limits)
+		}
+	})
+
+	t.Run("limit", func(t *testing.T) {
+		runQueryService := &deployCommandFakeRunQueryService{runs: deployCommandRuns()}
+
+		result := runCommandForTest(t, newRunsCommand(runQueryService, &deployCommandFakeDeployService{}), "", "--limit", "5")
+
+		if result.ExitCode != sharederrors.ExitCodeSuccess || !reflect.DeepEqual(runQueryService.limits, []int{5}) {
+			t.Errorf("expected --limit 5 passed on, got %v (%d)", runQueryService.limits, result.ExitCode)
+		}
+	})
+
+	t.Run("json", func(t *testing.T) {
+		runQueryService := &deployCommandFakeRunQueryService{runs: deployCommandRuns()}
+
+		result := runCommandForTest(t, newRunsCommand(runQueryService, &deployCommandFakeDeployService{}), "", "--json")
+
+		object := deployCommandRequireOneJSONObject(t, result.Stdout)
+		if _, found := object["runs"]; !found || result.ExitCode != sharederrors.ExitCodeSuccess {
+			t.Errorf("expected {\"runs\": …}, got %s", result.Stdout)
+		}
+	})
+
+	t.Run("no runs", func(t *testing.T) {
+		runQueryService := &deployCommandFakeRunQueryService{runs: []models.RunIndexEntry{}}
+
+		result := runCommandForTest(t, newRunsCommand(runQueryService, &deployCommandFakeDeployService{}), "")
+
+		if result.ExitCode != sharederrors.ExitCodeSuccess || result.Stdout != "No runs yet.\n" {
+			t.Errorf("expected `No runs yet.`, got %q", result.Stdout)
+		}
+	})
+
+	t.Run("start scheduled, not a fire time", func(t *testing.T) {
+		deployService := &deployCommandFakeDeployService{outcome: models.RunOutcome{}}
+
+		result := runCommandForTest(t, newRunsCommand(&deployCommandFakeRunQueryService{}, deployService), "", "start", "--scheduled")
+
+		if result.ExitCode != sharederrors.ExitCodeSuccess || result.Stdout != "not a fire time\n" {
+			t.Errorf("expected `not a fire time`, got %d and %q", result.ExitCode, result.Stdout)
+		}
+		if !reflect.DeepEqual(deployService.startScheduled, []bool{true}) {
+			t.Errorf("expected StartRun(scheduled=true), got %v", deployService.startScheduled)
+		}
+	})
+
+	startCases := []struct {
+		name         string
+		outcome      models.RunOutcome
+		expectedLine string
+	}{
+		{name: "waiting canary run", outcome: models.RunOutcome{RunID: deployCommandRunID, Status: models.RunStatusWaitingApproval, Trigger: models.RunTriggerManual,
+			Canary: true, DeploymentStatus: models.DeploymentStatusCanary, GoodCanaryRuns: 1, CanaryRunsRequired: 3},
+			expectedLine: "Run " + deployCommandRunID + " waiting_approval (canary 1 of 3)"},
+		{name: "skipped run", outcome: models.RunOutcome{RunID: deployCommandRunID, Status: models.RunStatusSkipped, Trigger: models.RunTriggerSchedule,
+			Reason: "run run-20261130T115900-aaaaaa is still running"},
+			expectedLine: "Run " + deployCommandRunID + " skipped: run run-20261130T115900-aaaaaa is still running"},
+	}
+	for _, startCase := range startCases {
+		t.Run("start: "+startCase.name, func(t *testing.T) {
+			deployService := &deployCommandFakeDeployService{outcome: startCase.outcome}
+
+			result := runCommandForTest(t, newRunsCommand(&deployCommandFakeRunQueryService{}, deployService), "", "start")
+
+			if result.ExitCode != sharederrors.ExitCodeSuccess || result.Stdout != startCase.expectedLine+"\n" {
+				t.Errorf("expected %q, got %d and %q", startCase.expectedLine, result.ExitCode, result.Stdout)
+			}
+			if !reflect.DeepEqual(deployService.startScheduled, []bool{false}) {
+				t.Errorf("expected a manual start, got %v", deployService.startScheduled)
+			}
+		})
+	}
+
+	refusedCases := []struct {
+		name      string
+		arguments []string
+	}{
+		{name: "limit not a number", arguments: []string{"--limit", "abc"}},
+		{name: "list extra argument", arguments: []string{"extra"}},
+		{name: "start extra argument", arguments: []string{"start", "extra"}},
+	}
+	for _, refusedCase := range refusedCases {
+		t.Run(refusedCase.name, func(t *testing.T) {
+			runQueryService := &deployCommandFakeRunQueryService{runs: deployCommandRuns()}
+			deployService := &deployCommandFakeDeployService{}
+
+			result := runCommandForTest(t, newRunsCommand(runQueryService, deployService), "", refusedCase.arguments...)
+
+			if result.ExitCode != sharederrors.ExitCodeInvalidInput || len(runQueryService.limits) != 0 || deployService.totalCalls() != 0 {
+				t.Errorf("expected exit 2 before any service call, got %d (%q)", result.ExitCode, result.Stderr)
+			}
+		})
+	}
+}
