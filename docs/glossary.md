@@ -40,3 +40,25 @@ The `domain-model` skill keeps this file up to date.
 | **Judge** | A model that grades output against a rubric, run by `JudgeAdapter` apart from builders. `fell_back: true` marks the Claude fallback. | the builder |
 | **Wire-wave spec** | `wire-wave-N`, in wave N+1: the only spec that edits `app.go` and `root_command.go`, and adds wave N's e2e tests. | a feature spec |
 | **Wave** | A set of specs built at the same time in separate worktrees; no shared files. | a Phase |
+| **Pipeline** | The phases run in order by one command: `forge new` (pauses at each human gate), `forge resume`, or `forge exec` (headless). | a Wave; a Stage |
+| **Headless exec** | `forge exec --json`: the pipeline with no person, printing JSON lines. Gates are answered from `--answers` or a Persona. | `forge new` |
+| **Slot** | One item of the intake checklist (trigger, schedule, autonomy …) and how far the interview has filled it. The **slot engine** picks the next question. | a Success criterion |
+| **Use policy** | The check that runs before intake and signing: rules plus a helper-model classifier decide `allow`, `allow_with_conditions` or `refuse` (exit 8). Regulated domains are capped at autonomy L1. | the Tool-call gate |
+| **Fix loop** | After a failed verify, the builder repairs the failing node and verify runs again, until it passes or the **fix budget** (`FORGE_FIX_MAX_TRIES`, `FORGE_FIX_TOKEN_BUDGET`, `--fix-budget`) is spent; then a blocked report is written (exit 7). | a Retry inside the runtime |
+| **error_infra** | A result that means "the infrastructure broke", not pass or fail: a bench task that could not run, a layer whose tool failed. Never scored, never a pass. | a Check failure (exit 6) |
+| **Data-handling disclosure** | Where a spec sends the user's data (each node that leaves the machine and its destination), shown by `forge design` and saved to `data_handling.json` on pick. Undeclared egress blocks the pick. | Secrets redaction |
+| **Approval (human node)** | A run that reaches a node needing a person waits in `approvals/<run-id>.json` until `forge approve` or `forge reject`. | a Gate (phase level) |
+| **Live probe** | `forge probe`: runs only the read nodes with real credentials to prove auth and scopes. Never writes. | Simulation; Canary |
+| **Regression fixture** | `regressions/<run-id>.json`: the evidence of one failed production run, saved by `forge monitor`, written once. | a Golden file |
+| **Failure notification** | A line in `notifications.jsonl` when a run hits the contract's failure policy (auth error, 3 consecutive failures). Shown once by `forge runs` and `forge monitor`; only recorded locally. | an Alert (monitor) |
+| **Workflow version** | An immutable copy of a deployed workflow under `versions/<vX.Y.Z>/`. The **live pointer** `versions/live.json` names the one in use; rollback moves the pointer. | the Forge binary version |
+| **Shadow run** | During `forge update`, the old and new spec run side by side in simulation and their ledgers are compared. | a Canary |
+| **Adopt** | `forge adopt <path>`: import an n8n export or a script, infer an intent and a spec, and run L0. | Recipe promotion |
+| **Recipe promotion** | `forge recipes promote`: claims that recur across projects become a proposed recipe update for a human to review. | Adopt |
+| **ForgeBench** | Forge's own benchmark: embedded **bench tasks** (`internal/assets/bench/tasks/`), each a request, a Persona, a reference spec and oracle checks. `forge bench run` runs them. | a Feature spec test |
+| **Persona** | A simulated user with hidden requirements, used by a bench task or `forge exec --persona`. Its `gates:` block may answer only the listed gates; overrides are always refused. | an Agent profile |
+| **Scorecard** | `forge bench score`: the per-task results and the **headline** (averages over scored tasks). The headline is withheld (exit 7) if any task is error_infra. | an A/B result |
+| **A/B run** | `forge bench ab`: the same tasks run with a baseline and a candidate Forge binary; the **ship rule** says `ship` or `must_not_ship` (exit 6). | a design Variant |
+| **Ablation** | A named part of Forge switched off for a bench arm (`no-research`, `l1-only`). An ablated candidate is never shippable and never deploys. | a Variant; a skipped test |
+| **North-star metric** | `forge metrics north-star`: the verified-and-kept rate. Of the project folders deployed at least 14 days ago, the share that pass five checks: verified, deployed spec unchanged, deployment live, still running, outputs accepted. | the Scorecard headline |
+| **Bench contribution** | `forge bench contribute`: with `--consent`, turns a failed production run into a local, anonymized draft bench task for review. | a Regression fixture |

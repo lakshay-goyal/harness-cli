@@ -45,6 +45,6 @@ func newRollbackCommand(versionService services.VersionService) *cobra.Command {
 
 	rollbackCommand.Flags().StringVar(&toVersion, "to", "", "the version to make live, for example v1.2.0 (default: the newest earlier live version)")
 	// Flag errors are ErrInvalidInput (exit 2), shared with forge deploy.
-	rollbackCommand.SetFlagErrorFunc(deployFlagError)
+	rollbackCommand.SetFlagErrorFunc(commandFlagError)
 	return rollbackCommand
 }

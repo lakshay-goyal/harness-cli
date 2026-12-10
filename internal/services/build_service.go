@@ -12,6 +12,7 @@ import (
 	"harness_cli/internal/apperrors"
 	"harness_cli/internal/assets"
 	"harness_cli/internal/models"
+	"harness_cli/internal/repositories"
 	"harness_cli/internal/storage"
 )
 
@@ -22,6 +23,7 @@ const (
 	buildSpecPathForDefault   = "" // GetSpec("") loads the project's spec.yaml
 	buildCompileDefaultTarget = "" // Compile's "" target is typescript
 	buildCompileDefaultFolder = "" // Compile's "" folder is the project store
+	buildAction               = "forge build"
 	buildGateNoteFormat       = "%d nodes, %d built, %d reused, L1 pass on %d tested nodes"
 )
 
@@ -43,6 +45,7 @@ type BuildDependencies struct {
 	CoreAdapter           adapters.CoreAdapter
 	EventSink             adapters.EventSink // the S07 EventLogService; it adds each run's cost to the project
 	ProjectFileStore      storage.FileStore
+	DeploymentRepository  repositories.DeploymentRepository // S51; a canary or live deployment is never rebuilt in place
 }
 
 // BuildSettings are the folder and random source of a build.
@@ -62,6 +65,7 @@ type buildService struct {
 	coreAdapter           adapters.CoreAdapter
 	eventSink             adapters.EventSink
 	projectFileStore      storage.FileStore
+	deploymentRepository  repositories.DeploymentRepository
 	settings              BuildSettings
 	logger                *slog.Logger
 	currentTime           func() time.Time
@@ -80,6 +84,7 @@ func NewBuildService(dependencies BuildDependencies, settings BuildSettings, log
 		coreAdapter:           dependencies.CoreAdapter,
 		eventSink:             dependencies.EventSink,
 		projectFileStore:      dependencies.ProjectFileStore,
+		deploymentRepository:  dependencies.DeploymentRepository,
 		settings:              settings,
 		logger:                logger,
 		currentTime:           currentTime,
@@ -100,8 +105,11 @@ type buildRun struct {
 // and run the node's L1 tests, stopping at the first node that does not pass. When every node passed, the project is
 // compiled again (load check) and the build_compiled gate is recorded.
 func (service *buildService) Build(ctx context.Context) (models.BuildResult, error) {
-	// 1. Check the settings before any other step.
+	// 1. Check the settings, and that no canary or live deployment runs the files a build rewrites.
 	if err := service.guardBuildSettings(); err != nil {
+		return models.BuildResult{}, err
+	}
+	if err := guardNoActiveDeployment(service.deploymentRepository, service.logger, buildAction); err != nil {
 		return models.BuildResult{}, err
 	}
 	// 2. Start (or resume) the build phase; its error passes through unchanged.
@@ -120,7 +128,7 @@ func (service *buildService) Build(ctx context.Context) (models.BuildResult, err
 	// 5. Compile the project: templates, plus stubs for bodies and prompts that do not exist yet.
 	compileResult, err := service.compileService.Compile(ctx, buildCompileDefaultTarget, buildCompileDefaultFolder)
 	if err != nil {
-		return models.BuildResult{}, err
+		return models.BuildResult{}, buildCancelledWhenContextEnded(ctx, err)
 	}
 	run.specHash = compileResult.SpecHash
 	result := newBuildResult(run.spec, compileResult)
@@ -136,7 +144,7 @@ func (service *buildService) Build(ctx context.Context) (models.BuildResult, err
 	}
 	// 8. Compile again, so the load check runs with the bodies the builder wrote.
 	if _, err := service.compileService.Compile(ctx, buildCompileDefaultTarget, buildCompileDefaultFolder); err != nil {
-		return service.finishBuild(result, err)
+		return service.finishBuild(result, buildCancelledWhenContextEnded(ctx, err))
 	}
 	// 9. Record the build_compiled gate, then complete the phase.
 	if err := service.phaseService.RecordGate(service.buildCompiledGate(result)); err != nil {
@@ -437,6 +445,15 @@ func countTestedNodes(result models.BuildResult) int {
 		}
 	}
 	return total
+}
+
+// buildCancelledWhenContextEnded turns a compile error caused by Ctrl-C (the compile's node check returns the raw
+// context error) into ErrBuildCancelled, exit 10 (R17). Any other error comes back unchanged.
+func buildCancelledWhenContextEnded(ctx context.Context, err error) error {
+	if ctx.Err() != nil && isContextError(err) {
+		return apperrors.NewErrBuildCancelled(ctx.Err())
+	}
+	return err
 }
 
 // finishBuild adds up the runs and cost, sets the status from the error, logs one info line and returns.

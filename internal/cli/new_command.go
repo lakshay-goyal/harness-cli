@@ -4,7 +4,6 @@ import (
 	"encoding/json"
 	"fmt"
 	"io"
-	"strings"
 
 	"github.com/spf13/cobra"
 
@@ -18,9 +17,6 @@ const (
 	pipelineAnswersFlag     = "answers"
 	pipelineUseDefaultsFlag = "use-defaults"
 )
-
-// pipelinePrintableCharacter replaces a control character in a progress line.
-const pipelinePrintableCharacter = '?'
 
 // newNewCommand builds `forge new "<goal>" [--answers <file>] [--use-defaults]`. The wiring spec registers it.
 func newNewCommand(pipelineService services.PipelineService) *cobra.Command {
@@ -88,7 +84,7 @@ func (printer *pipelineProgressPrinter) Emit(event adapters.Event) error {
 	if line == "" {
 		return nil
 	}
-	_, err := fmt.Fprintln(printer.output, pipelinePrintableText(line))
+	_, err := fmt.Fprintln(printer.output, statusPrintableText(line))
 	return err
 }
 
@@ -121,18 +117,4 @@ func formatPipelineFinishedLine(data models.PipelineStepData) string {
 		return fmt.Sprintf("Stopped after %s · total $%.2f", data.Phase, data.TotalCostUSD)
 	}
 	return ""
-}
-
-// pipelinePrintableText replaces every control character with "?", so text from stored data (a goal, a blocked
-// reason) cannot send escape sequences to the terminal (R26).
-func pipelinePrintableText(text string) string {
-	var cleaned strings.Builder
-	for _, character := range text {
-		if isControlCharacter(character) {
-			cleaned.WriteRune(pipelinePrintableCharacter)
-			continue
-		}
-		cleaned.WriteRune(character)
-	}
-	return cleaned.String()
 }

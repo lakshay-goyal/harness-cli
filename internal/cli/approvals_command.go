@@ -31,7 +31,7 @@ func newApprovalsCommand(approvalService services.ApprovalService) *cobra.Comman
 	approvalsCommand := &cobra.Command{
 		Use:   "approvals",
 		Short: "List the approvals deployed runs are waiting for",
-		Args:  requireNoDeployArguments,
+		Args:  requireNoCommandArguments,
 		RunE: func(command *cobra.Command, arguments []string) error {
 			// 1. Call the service once.
 			pending, err := approvalService.ListPendingApprovals()
@@ -42,7 +42,7 @@ func newApprovalsCommand(approvalService services.ApprovalService) *cobra.Comman
 			// 2. Map to a DTO and print it as JSON or as one line per approval.
 			approvalListDTO := mappers.ToApprovalListDTO(pending)
 			if printAsJSON {
-				return printDeployJSON(command.OutOrStdout(), approvalListDTO)
+				return printIndentedJSON(command.OutOrStdout(), approvalListDTO)
 			}
 			printApprovalListText(command.OutOrStdout(), approvalListDTO)
 			return nil
@@ -50,7 +50,7 @@ func newApprovalsCommand(approvalService services.ApprovalService) *cobra.Comman
 	}
 
 	approvalsCommand.Flags().BoolVar(&printAsJSON, "json", false, "print the approvals as JSON")
-	approvalsCommand.SetFlagErrorFunc(deployFlagError)
+	approvalsCommand.SetFlagErrorFunc(commandFlagError)
 	return approvalsCommand
 }
 
@@ -61,7 +61,7 @@ func newApproveCommand(deployService services.DeployService) *cobra.Command {
 	approveCommand := &cobra.Command{
 		Use:   "approve <run-id>",
 		Short: "Approve a waiting run and let it go on",
-		Args:  requireOneDeployRunID,
+		Args:  requireOneRunID,
 		RunE: func(command *cobra.Command, arguments []string) error {
 			// 1. Call the service once with a cli approval.
 			decision := models.ApprovalDecision{RunID: arguments[0], NodeID: nodeID, Decision: models.ApprovalStatusApproved, DecidedBy: models.ApprovalDeciderCLI}
@@ -77,7 +77,7 @@ func newApproveCommand(deployService services.DeployService) *cobra.Command {
 	}
 
 	approveCommand.Flags().StringVar(&nodeID, "node", "", approvalNodeFlagUsage)
-	approveCommand.SetFlagErrorFunc(deployFlagError)
+	approveCommand.SetFlagErrorFunc(commandFlagError)
 	return approveCommand
 }
 
@@ -89,7 +89,7 @@ func newRejectCommand(deployService services.DeployService) *cobra.Command {
 	rejectCommand := &cobra.Command{
 		Use:   "reject <run-id>",
 		Short: "Reject a waiting run's approval; the run ends without the effect",
-		Args:  requireOneDeployRunID,
+		Args:  requireOneRunID,
 		RunE: func(command *cobra.Command, arguments []string) error {
 			// 1. A reject needs a reason; the service checks its length and shape.
 			if strings.TrimSpace(reason) == "" {
@@ -112,7 +112,7 @@ func newRejectCommand(deployService services.DeployService) *cobra.Command {
 
 	rejectCommand.Flags().StringVar(&reason, "reason", "", "why the approval is rejected (one line, at most 500 characters)")
 	rejectCommand.Flags().StringVar(&nodeID, "node", "", approvalNodeFlagUsage)
-	rejectCommand.SetFlagErrorFunc(deployFlagError)
+	rejectCommand.SetFlagErrorFunc(commandFlagError)
 	return rejectCommand
 }
 

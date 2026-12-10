@@ -3,6 +3,8 @@
 # A suite that cannot run (no folder, no toolchain, toolchain too old, no pytest) prints
 # "<label>: NOT RUN (<reason>)" and exits 0, like the lint target. A suite that runs
 # prints "<label>: passed", or "<label>: FAILED" and exits with the suite's exit code.
+# A suite that passes but skipped some tests prints "<label>: passed (<N> skipped: NOT RUN)",
+# so a skipped test is never reported as passed.
 #
 # Usage: scripts/run_or_not_run.sh <label> <suite-directory> <tool> <minimum-version> <command> [arguments...]
 # Example: scripts/run_or_not_run.sh typescript-runtime internal/assets/typescript/runtime node 22.18 node --test
@@ -68,12 +70,32 @@ if [ "$tool" = "python3" ] && ! python3 -c 'import pytest' >/dev/null 2>&1; then
   not_run "pytest is not installed"
 fi
 
-# Run the suite inside its folder and report the result.
+# skipped_test_count prints how many tests the suite's summary says it skipped, or 0.
+# node --test ends with "ℹ skipped N" (or "# skipped N" with the TAP reporter); pytest ends with "N skipped".
+# The last match is used because the summary is the last thing a suite prints.
+skipped_test_count() {
+  local skipped_match
+  skipped_match="$(grep -oE '(^(ℹ|#) skipped [0-9]+)|([0-9]+ skipped)' "$1" | tail -n 1 || true)"
+  if [ -z "$skipped_match" ]; then
+    echo 0
+    return
+  fi
+  echo "$skipped_match" | grep -oE '[0-9]+'
+}
+
+# Run the suite inside its folder, keep a copy of what it prints, and report the result.
+suite_output_file="$(mktemp)"
+trap 'rm -f "$suite_output_file"' EXIT
 cd "$suite_directory"
 suite_exit_code=0
-"$@" || suite_exit_code=$?
+"$@" | tee "$suite_output_file" || suite_exit_code=$?
 
 if [ "$suite_exit_code" -eq 0 ]; then
+  skipped_count="$(skipped_test_count "$suite_output_file")"
+  if (( 10#$skipped_count > 0 )); then
+    echo "${label}: passed (${skipped_count} skipped: NOT RUN)"
+    exit 0
+  fi
   echo "${label}: passed"
   exit 0
 fi

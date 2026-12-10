@@ -10,6 +10,7 @@ Start here. Every folder has one job.
 | [architecture/naming.md](architecture/naming.md) | File, type and function naming | naming anything |
 | [architecture/design-patterns.md](architecture/design-patterns.md) | SOLID and the patterns we use, with file links | adding a new kind of thing |
 | [architecture/errors-and-validation.md](architecture/errors-and-validation.md) | Typed errors, exit codes, validation split | handling input or failures |
+| [architecture/polyglot-sidecars.md](architecture/polyglot-sidecars.md) | The TypeScript and Python sidecar hosts and the JSON-RPC protocol | adding a sidecar capability |
 | [architecture/how-other-harnesses-do-it.md](architecture/how-other-harnesses-do-it.md) | What we borrowed from opencode, crush, pi, codex | curious why it looks like this |
 | [testing/testing-strategy.md](testing/testing-strategy.md) | Unit, command, e2e, verification, coverage | writing or running tests |
 | [features/](features/) | **One folder per feature**: PRD → specs → reviews | building or reading a feature |

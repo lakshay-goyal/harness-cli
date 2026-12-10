@@ -301,3 +301,95 @@ func TestDecisionInputsAreValidated(t *testing.T) {
 		}
 	})
 }
+
+// Review B23: a failed list, read or write of an approval file is logged and returned as ErrLoadingDeployment or
+// ErrSavingDeployment (exit 1), never as the raw storage error.
+func TestApprovalStorageFailuresReturnTypedErrors(t *testing.T) {
+	approveRunA := models.ApprovalDecision{RunID: deployApprovalRunA, NodeID: "approve", Decision: models.ApprovalStatusApproved, DecidedBy: "cli"}
+	testCases := []struct {
+		name              string
+		fileStore         func(t *testing.T) storage.FileStore
+		action            func(approvalService ApprovalService) error
+		expectSavingError bool
+	}{
+		{name: "list fails",
+			fileStore: func(t *testing.T) storage.FileStore { return testutil.FailingFileStore{} },
+			action: func(approvalService ApprovalService) error {
+				_, err := approvalService.ListPendingApprovals()
+				return err
+			}},
+		{name: "list finds a file it cannot read",
+			fileStore: func(t *testing.T) storage.FileStore {
+				return deployUnreadableFileStore{MemoryFileStore: deployApprovalTestStore(t).MemoryFileStore}
+			},
+			action: func(approvalService ApprovalService) error {
+				_, err := approvalService.ListPendingApprovals()
+				return err
+			}},
+		{name: "decide cannot read the file",
+			fileStore: func(t *testing.T) storage.FileStore {
+				return deployUnreadableFileStore{MemoryFileStore: deployApprovalTestStore(t).MemoryFileStore}
+			},
+			action: func(approvalService ApprovalService) error {
+				_, err := approvalService.DecideApproval(approveRunA)
+				return err
+			}},
+		{name: "decide cannot save the file",
+			fileStore: func(t *testing.T) storage.FileStore {
+				return &deployPathFailingFileStore{MemoryFileStore: deployApprovalTestStore(t).MemoryFileStore,
+					failingWritePath: "approvals/" + deployApprovalRunA + ".json"}
+			},
+			action: func(approvalService ApprovalService) error {
+				_, err := approvalService.DecideApproval(approveRunA)
+				return err
+			},
+			expectSavingError: true},
+		{name: "pending node ids cannot read the file",
+			fileStore: func(t *testing.T) storage.FileStore {
+				return deployUnreadableFileStore{MemoryFileStore: deployApprovalTestStore(t).MemoryFileStore}
+			},
+			action: func(approvalService ApprovalService) error {
+				_, err := approvalService.PendingNodeIDs(deployApprovalRunA)
+				return err
+			}},
+	}
+	for _, testCase := range testCases {
+		t.Run(testCase.name, func(t *testing.T) {
+			approvalService := deployNewApprovalService(testCase.fileStore(t))
+
+			err := testCase.action(approvalService)
+
+			var loadingError *apperrors.ErrLoadingDeployment
+			var savingError *apperrors.ErrSavingDeployment
+			if testCase.expectSavingError && !errors.As(err, &savingError) {
+				t.Fatalf("expected ErrSavingDeployment, got %v", err)
+			}
+			if !testCase.expectSavingError && !errors.As(err, &loadingError) {
+				t.Fatalf("expected ErrLoadingDeployment, got %v", err)
+			}
+			if !errors.Is(err, testutil.ErrDiskFull) {
+				t.Errorf("expected the storage failure wrapped, got %v", err)
+			}
+			deployRequireExitCode(t, err, apperrors.ExitCodeInternalError)
+		})
+	}
+}
+
+// Review B23: a file in approvals/ whose name is not a run id is skipped, not read, so one stray file does not
+// break `forge approvals`.
+func TestListPendingApprovalsSkipsFileNamedLikeNoRun(t *testing.T) {
+	fileStore := deployApprovalTestStore(t)
+	if err := fileStore.MemoryFileStore.WriteFile("approvals/bogus.json", []byte("not json")); err != nil {
+		t.Fatalf("could not write the stray file: %v", err)
+	}
+	approvalService := deployNewApprovalService(fileStore)
+
+	pending, err := approvalService.ListPendingApprovals()
+
+	if err != nil {
+		t.Fatalf("expected the stray file skipped, got %v", err)
+	}
+	if len(pending) != 2 || pending[0].RunID != deployApprovalRunB || pending[1].RunID != deployApprovalRunA {
+		t.Errorf("expected only the two real runs' approvals, got %+v", pending)
+	}
+}

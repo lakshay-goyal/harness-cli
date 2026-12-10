@@ -7,7 +7,7 @@
 | Command | Result |
 |---|---|
 | `forge init <name> [--goal "…"]` | Creates `.forge/state.json` with the project in the `intake` phase |
-| `forge status` | Prints name, goal, phase and creation date |
+| `forge status [--json]` | Prints name, goal, phase, creation date, build cost and a phase table (status, attempts, gate, latest decision). Since 002 (S03) |
 | `forge version` | Prints version, commit and build date |
 
 ## Files, by layer
@@ -36,14 +36,23 @@
 
 ## Data
 
-`.forge/state.json` (schema version 1):
+`.forge/state.json` is schema version 2 since feature 002 (S03 added the phases map, the gate records and the
+build cost). A version 1 file is upgraded on load by `internal/repositories/project_state_migrations.go`. The full
+format is in [`../002-forge-v1/06-contracts.md`](../002-forge-v1/06-contracts.md) section 2. A new project
+(shortened; the real file lists all eight phases):
 
 ```json
 {
-  "schema_version": 1,
+  "schema_version": 2,
   "name": "demo",
   "goal": "post to X",
   "phase": "intake",
+  "phases": {
+    "intake": { "status": "pending", "attempts": 0 },
+    "research": { "status": "pending", "attempts": 0 }
+  },
+  "gates": [],
+  "build_cost_usd": 0,
   "created_at": "2026-11-28T09:00:00Z",
   "updated_at": "2026-11-28T09:00:00Z"
 }

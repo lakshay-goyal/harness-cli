@@ -200,6 +200,30 @@ func TestRunOrNotRunReportsEachOutcome(t *testing.T) {
 			expectedLine: "demo: passed",
 		},
 		{
+			name:         "node suite that skipped tests is not all passed (review B25)",
+			toolchain:    modernToolchain,
+			arguments:    []string{"demo", suiteDirectory, "node", "22.18", "sh", "-c", "echo 'ℹ pass 12'; echo 'ℹ skipped 4'; echo 'ℹ todo 0'"},
+			expectedLine: "demo: passed (4 skipped: NOT RUN)",
+		},
+		{
+			name:         "tap reporter skip count is read too (review B25)",
+			toolchain:    modernToolchain,
+			arguments:    []string{"demo", suiteDirectory, "node", "22.18", "sh", "-c", "echo '# pass 12'; echo '# skipped 2'"},
+			expectedLine: "demo: passed (2 skipped: NOT RUN)",
+		},
+		{
+			name:         "pytest suite that skipped a test is not all passed (review B25)",
+			toolchain:    modernToolchain,
+			arguments:    []string{"python-sidecar", suiteDirectory, "python3", "3.11", "sh", "-c", "echo '243 passed, 1 skipped in 2.10s'"},
+			expectedLine: "python-sidecar: passed (1 skipped: NOT RUN)",
+		},
+		{
+			name:         "zero skipped is a plain pass (review B25)",
+			toolchain:    modernToolchain,
+			arguments:    []string{"demo", suiteDirectory, "node", "22.18", "sh", "-c", "echo 'ℹ pass 12'; echo 'ℹ skipped 0'"},
+			expectedLine: "demo: passed",
+		},
+		{
 			name:             "suite fails and keeps the exit code",
 			toolchain:        modernToolchain,
 			arguments:        []string{"demo", suiteDirectory, "node", "22.18", "sh", "-c", "exit 3"},

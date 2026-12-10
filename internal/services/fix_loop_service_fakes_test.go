@@ -404,6 +404,7 @@ type fixLoopFixture struct {
 	eventSink      *testutil.RecordingEventSink
 	projectStore   *fixLoopProjectStore
 	forgeStore     storage.FileStore
+	deployStore    storage.FileStore // deploy/deployment.json, apart from forgeStore so a failing forge store stays about the report
 	clock          func() time.Time
 	logOutput      *bytes.Buffer
 	settings       FixLoopSettings
@@ -437,6 +438,7 @@ func newFixLoopFixture(t *testing.T) *fixLoopFixture {
 		eventSink:      &testutil.RecordingEventSink{},
 		projectStore:   projectStore,
 		forgeStore:     storage.NewMemoryFileStore(),
+		deployStore:    storage.NewMemoryFileStore(),
 		clock:          testutil.FixedClock(),
 		logOutput:      &bytes.Buffer{},
 		settings: FixLoopSettings{
@@ -466,6 +468,7 @@ func (fixture *fixLoopFixture) dependencies() FixLoopDependencies {
 		EventSink:               fixture.eventSink,
 		ProjectFileStore:        fixture.projectStore,
 		BlockedReportRepository: repositories.NewBlockedReportRepository(fixture.forgeStore),
+		DeploymentRepository:    repositories.NewDeploymentRepository(fixture.deployStore),
 		Clock:                   fixture.clock,
 		RandomSource:            bytes.NewReader(fixLoopRandomBytes),
 		Logger:                  slog.New(slog.NewJSONHandler(fixture.logOutput, &slog.HandlerOptions{Level: slog.LevelDebug})),

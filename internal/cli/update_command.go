@@ -1,7 +1,6 @@
 package cli
 
 import (
-	"encoding/json"
 	"errors"
 	"fmt"
 	"io"
@@ -10,6 +9,8 @@ import (
 	"github.com/spf13/cobra"
 
 	"harness_cli/internal/apperrors"
+	"harness_cli/internal/dtos"
+	"harness_cli/internal/mappers"
 	"harness_cli/internal/models"
 	"harness_cli/internal/services"
 )
@@ -43,23 +44,6 @@ const (
 	updateClaimsFlagName        = "claims"
 	updateMaximumPositionalArgs = 1
 )
-
-// updateResultOutput is the --json shape, built from models.UpdateResult in this file (D16).
-type updateResultOutput struct {
-	UpdateID           string                   `json:"update_id"`
-	Status             string                   `json:"status"`
-	LiveVersion        string                   `json:"live_version"`
-	CandidateVersion   string                   `json:"candidate_version"`
-	Bump               string                   `json:"bump"`
-	ChangedNodeIDs     []string                 `json:"changed_node_ids"`
-	ScopedNodeIDs      []string                 `json:"scoped_node_ids"`
-	ReportPath         string                   `json:"report_path"`
-	Shadow             *models.ShadowComparison `json:"shadow"`
-	CanaryRunsRequired int                      `json:"canary_runs_required"`
-	GoodCanaryRuns     int                      `json:"good_canary_runs"`
-	Cause              string                   `json:"cause"`
-	Reasons            []string                 `json:"reasons"`
-}
 
 // updateCommandOptions are the flags of forge update.
 type updateCommandOptions struct {
@@ -104,7 +88,7 @@ func newUpdateCommand(updateService services.UpdateService) *cobra.Command {
 			if err != nil && !errors.As(err, &rolledBack) {
 				return err
 			}
-			if printError := printUpdateResult(command.OutOrStdout(), action, result, options.json); printError != nil {
+			if printError := printUpdateResult(command.OutOrStdout(), action, mappers.ToUpdateResultDTO(result), options.json); printError != nil {
 				return printError
 			}
 			return err
@@ -119,7 +103,7 @@ func newUpdateCommand(updateService services.UpdateService) *cobra.Command {
 	updateCommand.Flags().BoolVar(&options.reinstall, updateReinstallFlagName, false, "deploy the version forge rollback made live")
 	updateCommand.Flags().BoolVar(&options.json, "json", false, "print the result as one JSON object")
 	// Flag errors are ErrInvalidInput (exit 2), shared with forge deploy.
-	updateCommand.SetFlagErrorFunc(deployFlagError)
+	updateCommand.SetFlagErrorFunc(commandFlagError)
 	return updateCommand
 }
 
@@ -170,14 +154,9 @@ func runUpdateAction(command *cobra.Command, updateService services.UpdateServic
 }
 
 // printUpdateResult prints the result as JSON or as the text of the action.
-func printUpdateResult(output io.Writer, action string, result models.UpdateResult, asJSON bool) error {
+func printUpdateResult(output io.Writer, action string, result dtos.UpdateResultDTO, asJSON bool) error {
 	if asJSON {
-		encoded, err := json.MarshalIndent(toUpdateResultOutput(result), "", "  ")
-		if err != nil {
-			return err
-		}
-		fmt.Fprintf(output, "%s\n", encoded)
-		return nil
+		return printIndentedJSON(output, result)
 	}
 	switch {
 	case action == updateActionChange:
@@ -190,27 +169,8 @@ func printUpdateResult(output io.Writer, action string, result models.UpdateResu
 	return nil
 }
 
-// toUpdateResultOutput copies the result into the --json shape.
-func toUpdateResultOutput(result models.UpdateResult) updateResultOutput {
-	return updateResultOutput{
-		UpdateID:           result.UpdateID,
-		Status:             result.Status,
-		LiveVersion:        result.LiveVersion,
-		CandidateVersion:   result.CandidateVersion,
-		Bump:               result.Bump,
-		ChangedNodeIDs:     result.ChangedNodeIDs,
-		ScopedNodeIDs:      result.ScopedNodeIDs,
-		ReportPath:         result.ReportPath,
-		Shadow:             result.Shadow,
-		CanaryRunsRequired: result.CanaryRunsRequired,
-		GoodCanaryRuns:     result.GoodCanaryRuns,
-		Cause:              result.Cause,
-		Reasons:            result.Reasons,
-	}
-}
-
 // printUpdateCanarySummary prints the six lines after an update reached its canary.
-func printUpdateCanarySummary(output io.Writer, result models.UpdateResult) {
+func printUpdateCanarySummary(output io.Writer, result dtos.UpdateResultDTO) {
 	fmt.Fprintf(output, updateCanaryHeadlineFormat, statusPrintableText(result.UpdateID), statusPrintableText(result.CandidateVersion), statusPrintableText(result.Bump),
 		result.GoodCanaryRuns, result.CanaryRunsRequired, statusPrintableText(result.LiveVersion))
 	fmt.Fprintf(output, updateChangedLineFormat, updateListText(result.ChangedNodeIDs))
@@ -225,7 +185,7 @@ func printUpdateCanarySummary(output io.Writer, result models.UpdateResult) {
 }
 
 // printUpdateRollback prints the rollback line and one line per reason.
-func printUpdateRollback(output io.Writer, result models.UpdateResult) {
+func printUpdateRollback(output io.Writer, result dtos.UpdateResultDTO) {
 	fmt.Fprintf(output, updateRolledBackFormat, statusPrintableText(result.CandidateVersion), statusPrintableText(result.Cause), statusPrintableText(result.LiveVersion))
 	for _, reason := range result.Reasons {
 		fmt.Fprintf(output, updateReasonFormat, statusPrintableText(reason))
@@ -233,7 +193,7 @@ func printUpdateRollback(output io.Writer, result models.UpdateResult) {
 }
 
 // updateStatusLine is the one line of --check, --abort and --reinstall for every other status.
-func updateStatusLine(result models.UpdateResult) string {
+func updateStatusLine(result dtos.UpdateResultDTO) string {
 	candidateVersion := statusPrintableText(result.CandidateVersion)
 	liveVersion := statusPrintableText(result.LiveVersion)
 	switch result.Status {
