@@ -56,3 +56,40 @@ type NodeFieldChangeDTO struct {
 	NodeID string   `json:"node_id"`
 	Fields []string `json:"fields"`
 }
+
+// DataFlowDTO is one node that sends data off the machine, as shown to the user.
+type DataFlowDTO struct {
+	NodeID       string   `json:"node_id"`
+	NodeKind     string   `json:"node_kind"`
+	Category     string   `json:"category"`
+	CategoryText string   `json:"category_text"` // "model provider" | "target" | "target via x-api" | "connector x-api" | "declared"
+	Hosts        []string `json:"hosts"`
+	Fields       []string `json:"fields"`
+	Declared     bool     `json:"declared"`
+}
+
+// DataHandlingDTO is the data-handling section of one variant.
+type DataHandlingDTO struct {
+	Variant           string        `json:"variant"`
+	Style             string        `json:"style"`
+	StaysLocal        bool          `json:"stays_local"`
+	Headline          string        `json:"headline"`
+	Flows             []DataFlowDTO `json:"flows"`
+	UndeclaredNodeIDs []string      `json:"undeclared_node_ids"`
+	SpecHash          string        `json:"spec_hash,omitempty"`
+	RecordedAt        string        `json:"recorded_at,omitempty"` // RFC 3339 UTC
+}
+
+// DisclosedDesignResultDTO is what `forge design --json` prints: the S38 result plus the data handling of every variant.
+type DisclosedDesignResultDTO struct {
+	DesignResultDTO
+	DataHandling []DataHandlingDTO `json:"data_handling"`
+	RecordedPath string            `json:"recorded_path"` // ".forge/data_handling.json" when a variant was picked, else ""
+}
+
+// DisclosedPickResultDTO is what `forge design pick --json` prints.
+type DisclosedPickResultDTO struct {
+	PickResultDTO
+	DataHandling DataHandlingDTO `json:"data_handling"`
+	RecordedPath string          `json:"recorded_path"`
+}

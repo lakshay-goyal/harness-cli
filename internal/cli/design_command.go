@@ -68,12 +68,17 @@ func newDesignCommand(designService services.DesignService) *cobra.Command {
 		},
 	}
 
-	designCommand.Flags().IntVar(&variantCount, "variants", designDefaultVariantCount, "how many variants to propose (2 or 3)")
-	designCommand.Flags().StringVar(&answersPath, designAnswersFlag, "", "answer the pick question from a JSON or YAML answer file")
-	designCommand.Flags().BoolVar(&noPick, designNoPickFlag, false, "only propose the variants; pick later with forge design pick")
-	designCommand.Flags().BoolVar(&printJSON, "json", false, "print the result as JSON")
+	addDesignFlags(designCommand, &variantCount, &answersPath, &noPick, &printJSON)
 	designCommand.AddCommand(newDesignPickCommand(designService))
 	return designCommand
+}
+
+// addDesignFlags adds the flags of forge design. The plain and the disclosing command share it.
+func addDesignFlags(designCommand *cobra.Command, variantCount *int, answersPath *string, noPick *bool, printJSON *bool) {
+	designCommand.Flags().IntVar(variantCount, "variants", designDefaultVariantCount, "how many variants to propose (2 or 3)")
+	designCommand.Flags().StringVar(answersPath, designAnswersFlag, "", "answer the pick question from a JSON or YAML answer file")
+	designCommand.Flags().BoolVar(noPick, designNoPickFlag, false, "only propose the variants; pick later with forge design pick")
+	designCommand.Flags().BoolVar(printJSON, "json", false, "print the result as JSON")
 }
 
 // newDesignPickCommand builds `forge design pick <letter> [--json]`.
