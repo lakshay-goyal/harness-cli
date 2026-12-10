@@ -1,0 +1,311 @@
+package cli
+
+import (
+	"context"
+	"encoding/json"
+	"strings"
+	"testing"
+	"time"
+
+	"harness_cli/internal/apperrors"
+	"harness_cli/internal/dtos"
+	"harness_cli/internal/models"
+	"harness_cli/internal/services"
+)
+
+// dataHandlingCommandHash is the spec hash of the §4.7 example.
+const dataHandlingCommandHash = "3f1c0d4e9a1b5c6d7e8f90a1b2c3d4e5f60718293a4b5c6d7e8f9012a3b4c5d6"
+
+// dataHandlingCommandSectionB is the §4.7 section of variant b.
+const dataHandlingCommandSectionB = "  b balanced: 2 nodes send data out\n" +
+	"    draft (llm, model provider) -> api.anthropic.com · fields: research.out.claims\n" +
+	"    post (action, target via x-api) -> api.x.com · fields: draft.out.text\n"
+
+// dataHandlingCommandFakeService records the three disclosed calls and returns scripted results.
+// The S38 methods come from the embedded S38 command fake.
+type dataHandlingCommandFakeService struct {
+	designCommandFakeService
+	disclosed            models.DisclosedDesignOutcome
+	disclosedError       error
+	disclosedCounts      []int
+	disclosedPrompters   []services.Prompter
+	disclosedPickRecord  models.DataHandlingRecord
+	disclosedPickError   error
+	disclosedPickLetters []string
+	recorded             models.DataHandlingRecord
+	recordedError        error
+	recordedCalls        int
+}
+
+// RunDesignDisclosed records the count and prompter and returns the script.
+func (service *dataHandlingCommandFakeService) RunDesignDisclosed(ctx context.Context, count int, prompter services.Prompter) (models.DisclosedDesignOutcome, error) {
+	service.disclosedCounts = append(service.disclosedCounts, count)
+	service.disclosedPrompters = append(service.disclosedPrompters, prompter)
+	return service.disclosed, service.disclosedError
+}
+
+// PickVariantDisclosed records the letter and returns the script.
+func (service *dataHandlingCommandFakeService) PickVariantDisclosed(letter string) (models.DataHandlingRecord, error) {
+	service.disclosedPickLetters = append(service.disclosedPickLetters, letter)
+	return service.disclosedPickRecord, service.disclosedPickError
+}
+
+// FindRecordedDataHandling counts the call and returns the script.
+func (service *dataHandlingCommandFakeService) FindRecordedDataHandling() (models.DataHandlingRecord, error) {
+	service.recordedCalls++
+	return service.recorded, service.recordedError
+}
+
+// totalCalls counts every service call of any kind.
+func (service *dataHandlingCommandFakeService) totalCalls() int {
+	return service.callCount() + len(service.disclosedCounts) + len(service.disclosedPickLetters) + service.recordedCalls
+}
+
+// dataHandlingCommandSummaryB is the example summary of variant b.
+func dataHandlingCommandSummaryB() models.DataHandlingSummary {
+	return models.DataHandlingSummary{
+		Flows: []models.DataFlow{
+			{NodeID: "draft", NodeKind: "llm", Category: models.DataDestinationModelProvider, Reason: "it is an llm node", Model: "claude-sonnet-4-5",
+				Fields: []string{"research.out.claims"}, Hosts: []string{"api.anthropic.com"}, Declared: true},
+			{NodeID: "post", NodeKind: "action", Category: models.DataDestinationTarget, Reason: "it makes an external write", Uses: "x-api",
+				Fields: []string{"draft.out.text"}, Hosts: []string{"api.x.com"}, Declared: true},
+		},
+		UndeclaredNodeIDs: []string{},
+		Hosts:             []string{"api.anthropic.com", "api.x.com"},
+	}
+}
+
+// dataHandlingCommandDisclosedOutcome is the §4.7 example: a stays local, b sends to two hosts, c has an undeclared node.
+func dataHandlingCommandDisclosedOutcome(outcome models.DesignOutcome) models.DisclosedDesignOutcome {
+	return models.DisclosedDesignOutcome{
+		DesignOutcome: outcome,
+		DataHandling: []models.VariantDataHandling{
+			{Letter: "a", Style: "conservative", Summary: models.DataHandlingSummary{StaysLocal: true, Flows: []models.DataFlow{}, UndeclaredNodeIDs: []string{}, Hosts: []string{}}},
+			{Letter: "b", Style: "balanced", Summary: dataHandlingCommandSummaryB()},
+			{Letter: "c", Style: "autonomous", Summary: models.DataHandlingSummary{
+				Flows:             []models.DataFlow{{NodeID: "notify", NodeKind: "action", Category: models.DataDestinationConnector, Reason: "it calls a connector", Uses: "mailer", Fields: []string{}, Hosts: []string{}}},
+				UndeclaredNodeIDs: []string{"notify"}, Hosts: []string{},
+			}},
+		},
+	}
+}
+
+// dataHandlingCommandRecordB is the §4.7 recorded variant b.
+func dataHandlingCommandRecordB() models.DataHandlingRecord {
+	return models.DataHandlingRecord{
+		SchemaVersion: models.CurrentDataHandlingSchemaVersion, Variant: "b", Style: "balanced", SpecHash: dataHandlingCommandHash,
+		RecordedAt: time.Date(2026, 12, 9, 9, 0, 0, 0, time.UTC), Summary: dataHandlingCommandSummaryB(),
+	}
+}
+
+// dataHandlingCommandExpectedBlock is the whole §4.7 data handling block of forge design.
+const dataHandlingCommandExpectedBlock = "data handling\n" +
+	"  a conservative: no data leaves this machine\n" +
+	dataHandlingCommandSectionB +
+	"  c autonomous: 1 node sends data out · UNDECLARED: notify\n" +
+	"    notify (action, connector mailer) -> UNDECLARED · fields: none bound\n"
+
+// T32 (R21): the S38 text comes first, then the exact data handling block; one RunDesignDisclosed call.
+func TestDisclosedDesignCommandPrintsTheDataHandlingBlockAfterTheS38Text(t *testing.T) {
+	service := &dataHandlingCommandFakeService{disclosed: dataHandlingCommandDisclosedOutcome(designCommandPickedOutcome())}
+
+	result := runCommandForTest(t, newDisclosedDesignCommand(service), "")
+
+	if result.ExitCode != apperrors.ExitCodeSuccess {
+		t.Fatalf("expected success, got exit %d and stderr %q", result.ExitCode, result.Stderr)
+	}
+	expected := designCommandExpectedTable + "recommended: b\npicked: b → .forge/spec.yaml\n" + dataHandlingCommandExpectedBlock
+	if result.Stdout != expected {
+		t.Errorf("unexpected output:\n%s\nwant:\n%s", result.Stdout, expected)
+	}
+	if len(service.disclosedCounts) != 1 || service.disclosedCounts[0] != 3 || service.totalCalls() != 1 {
+		t.Errorf("expected exactly one RunDesignDisclosed call with count 3, got %v and %d calls", service.disclosedCounts, service.totalCalls())
+	}
+}
+
+// T33 (R21, E42): --json adds data_handling; a partial result is printed before an error and the error is unchanged.
+func TestDisclosedDesignCommandJsonAddsDataHandlingAndPrintsPartialResultOnError(t *testing.T) {
+	t.Run("json with no pick", func(t *testing.T) {
+		service := &dataHandlingCommandFakeService{disclosed: dataHandlingCommandDisclosedOutcome(designCommandTestOutcome())}
+
+		result := runCommandForTest(t, newDisclosedDesignCommand(service), "", "--json", "--no-pick")
+
+		decoder := json.NewDecoder(strings.NewReader(result.Stdout))
+		decoder.DisallowUnknownFields()
+		var decoded dtos.DisclosedDesignResultDTO
+		if err := decoder.Decode(&decoded); err != nil {
+			t.Fatalf("expected a DisclosedDesignResultDTO, got %q: %v", result.Stdout, err)
+		}
+		if result.ExitCode != apperrors.ExitCodeSuccess || len(decoded.DataHandling) != 3 || decoded.RecordedPath != "" || len(decoded.Variants) != 3 {
+			t.Errorf("unexpected result exit=%d %+v", result.ExitCode, decoded)
+		}
+		if len(service.disclosedPrompters) != 1 || service.disclosedPrompters[0] != nil {
+			t.Errorf("expected a nil prompter for --no-pick, got %v", service.disclosedPrompters)
+		}
+	})
+	t.Run("error after a partial result", func(t *testing.T) {
+		undeclaredError := apperrors.NewErrDataHandlingUndeclared("c", []string{"notify"})
+		service := &dataHandlingCommandFakeService{disclosed: dataHandlingCommandDisclosedOutcome(designCommandTestOutcome()), disclosedError: undeclaredError}
+
+		textResult := runCommandForTest(t, newDisclosedDesignCommand(service), "", "--no-pick")
+		jsonResult := runCommandForTest(t, newDisclosedDesignCommand(service), "", "--json", "--no-pick")
+
+		for _, result := range []commandTestResult{textResult, jsonResult} {
+			if result.ExitCode != apperrors.ExitCodeCheckFailed || !strings.HasPrefix(result.Stderr, "Error: variant \"c\" cannot be picked") {
+				t.Errorf("expected exit 6 and the unchanged error, got %d %q", result.ExitCode, result.Stderr)
+			}
+		}
+		if !strings.HasSuffix(textResult.Stdout, dataHandlingCommandExpectedBlock) || !strings.Contains(jsonResult.Stdout, `"data_handling"`) {
+			t.Errorf("expected the partial result before the error, got %q and %q", textResult.Stdout, jsonResult.Stdout)
+		}
+	})
+}
+
+// T34 (R22, E44): the pick prints the S38 line, the record line and the section; undeclared gives exit 6.
+func TestDisclosedDesignPickPrintsTheRecordLineAndTheSection(t *testing.T) {
+	t.Run("picked", func(t *testing.T) {
+		service := &dataHandlingCommandFakeService{disclosedPickRecord: dataHandlingCommandRecordB()}
+
+		result := runCommandForTest(t, newDisclosedDesignCommand(service), "", "pick", "b")
+
+		expected := "picked variant b → .forge/spec.yaml (gate variant_picked approved)\n" +
+			"data handling recorded → .forge/data_handling.json\n" +
+			"data handling\n" + dataHandlingCommandSectionB
+		if result.ExitCode != apperrors.ExitCodeSuccess || result.Stdout != expected {
+			t.Errorf("unexpected output exit=%d:\n%s\nwant:\n%s", result.ExitCode, result.Stdout, expected)
+		}
+		if len(service.disclosedPickLetters) != 1 || service.disclosedPickLetters[0] != "b" || service.totalCalls() != 1 {
+			t.Errorf("expected one PickVariantDisclosed call with b, got %v", service.disclosedPickLetters)
+		}
+	})
+	t.Run("json", func(t *testing.T) {
+		service := &dataHandlingCommandFakeService{disclosedPickRecord: dataHandlingCommandRecordB()}
+
+		result := runCommandForTest(t, newDisclosedDesignCommand(service), "", "pick", "b", "--json")
+
+		decoder := json.NewDecoder(strings.NewReader(result.Stdout))
+		decoder.DisallowUnknownFields()
+		var decoded dtos.DisclosedPickResultDTO
+		if err := decoder.Decode(&decoded); err != nil {
+			t.Fatalf("expected a DisclosedPickResultDTO, got %q: %v", result.Stdout, err)
+		}
+		if decoded.Picked != "b" || decoded.RecordedPath != ".forge/data_handling.json" || decoded.DataHandling.Variant != "b" {
+			t.Errorf("unexpected result %+v", decoded)
+		}
+	})
+	t.Run("undeclared", func(t *testing.T) {
+		service := &dataHandlingCommandFakeService{disclosedPickError: apperrors.NewErrDataHandlingUndeclared("c", []string{"notify"})}
+
+		result := runCommandForTest(t, newDisclosedDesignCommand(service), "", "pick", "c")
+
+		if result.ExitCode != apperrors.ExitCodeCheckFailed || result.Stdout != "" || !strings.HasPrefix(result.Stderr, "Error: ") {
+			t.Errorf("expected exit 6, no stdout and one error line, got %d %q %q", result.ExitCode, result.Stdout, result.Stderr)
+		}
+	})
+}
+
+// T35 (R23): data-handling prints the recorded section, or JSON; not recorded is exit 3 and stale is exit 4.
+func TestDesignDataHandlingCommandPrintsTheRecordedSection(t *testing.T) {
+	t.Run("text", func(t *testing.T) {
+		service := &dataHandlingCommandFakeService{recorded: dataHandlingCommandRecordB()}
+
+		result := runCommandForTest(t, newDisclosedDesignCommand(service), "", "data-handling")
+
+		expected := "data handling · variant b (balanced) · spec 3f1c0d4e9a1b · recorded 2026-12-09T09:00:00Z\n" + dataHandlingCommandSectionB
+		if result.ExitCode != apperrors.ExitCodeSuccess || result.Stdout != expected {
+			t.Errorf("unexpected output exit=%d:\n%s\nwant:\n%s", result.ExitCode, result.Stdout, expected)
+		}
+		if service.recordedCalls != 1 || service.totalCalls() != 1 {
+			t.Errorf("expected exactly one FindRecordedDataHandling call, got %d", service.totalCalls())
+		}
+	})
+	t.Run("json", func(t *testing.T) {
+		service := &dataHandlingCommandFakeService{recorded: dataHandlingCommandRecordB()}
+
+		result := runCommandForTest(t, newDisclosedDesignCommand(service), "", "data-handling", "--json")
+
+		decoder := json.NewDecoder(strings.NewReader(result.Stdout))
+		decoder.DisallowUnknownFields()
+		var decoded dtos.DataHandlingDTO
+		if err := decoder.Decode(&decoded); err != nil {
+			t.Fatalf("expected a DataHandlingDTO, got %q: %v", result.Stdout, err)
+		}
+		if decoded.SpecHash != dataHandlingCommandHash || decoded.RecordedAt != "2026-12-09T09:00:00Z" || len(decoded.Flows) != 2 {
+			t.Errorf("unexpected DTO %+v", decoded)
+		}
+	})
+	errorCases := []struct {
+		name     string
+		err      error
+		exitCode int
+	}{
+		{"not recorded", apperrors.NewErrDataHandlingNotRecorded(), apperrors.ExitCodeNotFound},
+		{"stale", apperrors.NewErrDataHandlingStale("aaa", "bbb"), apperrors.ExitCodeConflict},
+	}
+	for _, errorCase := range errorCases {
+		t.Run(errorCase.name, func(t *testing.T) {
+			service := &dataHandlingCommandFakeService{recordedError: errorCase.err}
+
+			result := runCommandForTest(t, newDisclosedDesignCommand(service), "", "data-handling")
+
+			if result.ExitCode != errorCase.exitCode || result.Stdout != "" {
+				t.Errorf("expected exit %d and no stdout, got %d %q", errorCase.exitCode, result.ExitCode, result.Stdout)
+			}
+		})
+	}
+}
+
+// T36 (R24): the S38 constructors keep printing exactly what they printed, with no data handling block.
+func TestS38DesignConstructorsStillBehaveAsBefore(t *testing.T) {
+	designService := &designCommandFakeService{outcome: designCommandPickedOutcome()}
+
+	designResult := runCommandForTest(t, newDesignCommand(designService), "")
+	pickResult := runCommandForTest(t, newDesignPickCommand(designService), "", "b")
+	dataHandlingResult := runCommandForTest(t, newDesignCommand(designService), "", "data-handling")
+
+	if designResult.Stdout != designCommandExpectedTable+"recommended: b\npicked: b → .forge/spec.yaml\n" {
+		t.Errorf("unexpected S38 design output %q", designResult.Stdout)
+	}
+	if pickResult.Stdout != "picked variant b → .forge/spec.yaml (gate variant_picked approved)\n" {
+		t.Errorf("unexpected S38 pick output %q", pickResult.Stdout)
+	}
+	if strings.Contains(designResult.Stdout+pickResult.Stdout, "data handling") {
+		t.Errorf("expected no data handling text from the S38 commands")
+	}
+	if dataHandlingResult.ExitCode == apperrors.ExitCodeSuccess {
+		t.Errorf("expected the S38 design command to have no data-handling sub-command")
+	}
+}
+
+// T60 (E43): wrong argument counts give exit 2, an unknown flag fails, and no service is called.
+func TestDisclosedDesignCommandsRejectBadArgumentsBeforeTheService(t *testing.T) {
+	testCases := []struct {
+		name      string
+		arguments []string
+		exitCode  int
+	}{
+		{"design with an argument", []string{"extra"}, apperrors.ExitCodeInvalidInput},
+		{"pick without a letter", []string{"pick"}, apperrors.ExitCodeInvalidInput},
+		{"pick with two letters", []string{"pick", "a", "b"}, apperrors.ExitCodeInvalidInput},
+		{"data-handling with an argument", []string{"data-handling", "x"}, apperrors.ExitCodeInvalidInput},
+		{"unknown flag", []string{"--no-such-flag"}, -1},
+		{"unknown flag on data-handling", []string{"data-handling", "--no-such-flag"}, -1},
+	}
+	for _, testCase := range testCases {
+		t.Run(testCase.name, func(t *testing.T) {
+			service := &dataHandlingCommandFakeService{}
+
+			result := runCommandForTest(t, newDisclosedDesignCommand(service), "", testCase.arguments...)
+
+			if result.ExitCode == apperrors.ExitCodeSuccess || result.Stdout != "" {
+				t.Errorf("expected a failure with no stdout, got exit %d and %q", result.ExitCode, result.Stdout)
+			}
+			if testCase.exitCode >= 0 && result.ExitCode != testCase.exitCode {
+				t.Errorf("expected exit %d, got %d", testCase.exitCode, result.ExitCode)
+			}
+			if service.totalCalls() != 0 {
+				t.Errorf("expected no service call, got %d", service.totalCalls())
+			}
+		})
+	}
+}
