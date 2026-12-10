@@ -6,7 +6,7 @@ the folder is owned by one skill. A file still holding the `<!-- PLACEHOLDER` ma
 | # | Feature | Status | Folder |
 |---|---|---|---|
 | 001 | Project init & status (reference example) | done | [001-project-init](001-project-init/) |
-| 002 | Forge v1 | built (waves 1-10 wired; `forge exec` added by wave 10; see the README for NOT RUN items) | [002-forge-v1](002-forge-v1/) |
+| 002 | Forge v1 | built (waves 1-10 and 12 wired; `forge exec` added by wave 10, wave 12 adds probe, diagram, metrics, eval labels, bench contribute and data-handling; see the README for NOT RUN items) | [002-forge-v1](002-forge-v1/) |
 
 ## The folder layout
 
