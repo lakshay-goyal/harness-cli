@@ -1,8 +1,43 @@
 # 002 · Forge v1 — the whole PRD, in parallel waves
 
-> Status: **in progress** · Created 2026-11-28 · Folder created by `feature-init`
+> Status: **built** (wave 10 wired by S73; branch review still open) · Created 2026-11-28 · Folder created by `feature-init`
 
-<!-- PLACEHOLDER: summary written by docs-writing when the feature is done -->
+Forge v1 turns an automation idea into a researched, verified, scheduled workflow, one command per step
+(`forge new` runs the whole pipeline; each phase also has its own command) and `forge exec --json` runs it headless
+for benchmarks and CI. Everything runs on fakes by default (`FORGE_CORE=scripted`, `FORGE_DEPLOYER=fake`).
+
+## Commands
+
+| command | arguments and flags | exit codes |
+|---|---|---|
+| `forge init`, `forge status`, `forge version` | reference example | 0, 1, 2 |
+| `forge intake`, `forge intent sign/show/validate`, `forge compile`, `forge spec show/validate/schema`, `forge lint` | see each spec | 0, 2, 3 |
+| `forge gaps` (`decide`), `forge design` (`pick`), `forge diff`, `forge simulate`, `forge build`, `forge accept`, `forge verify` (`--fix-budget`) | see each spec | 0, 5, 7, 8 |
+| `forge report`, `forge deploy --target`, `forge undeploy`, `forge runs` (`start`), `forge logs`, `forge approvals`, `forge approve`, `forge reject`, `forge monitor`, `forge history`, `forge rollback` | see each spec | 0, 2, 9 |
+| `forge recipes list/show/promote`, `forge update`, `forge adopt`, `forge claims recheck` | see each spec | 0, 2 |
+| `forge bench run/score/ab` | `--baseline`, `--candidate`, `--filter`, `--out` | 0, 6, 9 |
+| `forge new`, `forge resume`, `forge research` | `<goal>`, `--answers <file>` | pipeline code (0, 5, 6, 7, 8, 9, 10, 1) |
+| `forge exec` (S72, wired by S73) | `<goal>`, `--json` (required), `--answers`, `--persona`, `--output-schema`, `--stop-after <phase>` | pipeline code; 2 bad input; 3 input file missing; 6 schema mismatch |
+
+## Files by layer
+
+Each spec's note in `built/` lists its files. Layers: `internal/cli` (commands), `internal/requests`, `internal/services`
+(+ `_guards`), `internal/repositories`, `internal/adapters`, `internal/assets`, `internal/app/app.go` (wiring).
+
+## NOT RUN
+
+- S31 T34 (Python quote extractor): no lazy Python sidecar client yet (S71 Q01).
+- `TestUserJourneyFromIdeaToScheduledRun` (journey): NOT RUN on a host without Node >= 22.18 (skips with `node >= 22.18 not available`).
+- Python sidecar suite: NOT RUN without pytest.
+- `make lint`: golangci-lint is not installed.
+
+## Open review items
+
+- S73 wave-10 e2e rows T03 to T07 and T10 are still red; see `built/S73-wire-wave-10-closeout.md` (disputes).
+- `docs/README.md` has no index row for `polyglot-sidecars.md` (S01 Q01).
+- `06-contracts.md` `ValidateSpec` row (CROSS-SPEC R1).
+- Two profile decode-error patterns: repositories vs apperrors (CROSS-SPEC R2, S08).
+
 
 ## Wiring status
 
@@ -14,6 +49,7 @@
 | 7 | S61 (wire-wave-7) | `forge verify`, `forge monitor`, `forge history`, `forge rollback`, `forge recipes promote` | VerifyService, MonitorService, VersionService, RecipePromotionService |
 | 8 | S68 (wire-wave-8) | `forge update`, `forge adopt`, `forge claims recheck`, `forge bench run`, `forge bench score`; `forge verify` now runs the fix loop (`--fix-budget`) | FixLoopService, ClaimRecheckService, AdoptService, BenchRunnerService, BenchScorecardService, UpdateService, CandidateServicesFactory; `forge deploy` re-checks claims first |
 | 9 | S71 (wire-wave-9) | `forge new`, `forge resume`, `forge research`, `forge bench ab` | PipelineService, BenchABService |
+| 10 | S73 (wire-wave-10) | `forge exec` | ExecService |
 
 ### Handed-on rows
 
