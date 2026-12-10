@@ -536,3 +536,54 @@ func TestTestIndexedLintOnTheXPostingExamplesKeepsTheM0Results(t *testing.T) {
 		})
 	}
 }
+
+// lintIndexFlakySpecRepository fails SpecExists on its first call only.
+type lintIndexFlakySpecRepository struct {
+	repositories.SpecRepository
+	existsCalls int
+}
+
+// SpecExists fails once, then asks the repository inside.
+func (repository *lintIndexFlakySpecRepository) SpecExists(path string) (bool, error) {
+	repository.existsCalls++
+	if repository.existsCalls == 1 {
+		return false, testutil.ErrDiskFull
+	}
+	return repository.SpecRepository.SpecExists(path)
+}
+
+// T24 (R02; D04): if S12's checks fail only once, lint does not pass without a test index.
+func TestTestIndexedLintFailsClosedWhenThePlainChecksFailOnlyOnce(t *testing.T) {
+	rig := newLintIndexRig(t)
+	flakyRepository := &lintIndexFlakySpecRepository{SpecRepository: repositories.NewSpecRepository(rig.forgeStore)}
+
+	report, err := rig.serviceWith(flakyRepository, rig.stateReader).LintSpec("spec.yaml")
+
+	var loadingError *apperrors.ErrLoadingLintInput
+	if !errors.As(err, &loadingError) {
+		t.Fatalf("expected ErrLoadingLintInput, got %v", err)
+	}
+	if report.Passed || report.Findings == nil || len(report.Findings) != 0 {
+		t.Errorf("expected an empty failed report with non-nil findings, got %+v", report)
+	}
+}
+
+// T25 (R09): a failing test file check fails lint closed, is logged, and gives an empty report.
+func TestTestIndexedLintFailsClosedWhenATestFileCheckFails(t *testing.T) {
+	rig := newLintIndexRig(t)
+	rig.projectStore = &lintCountingFileStore{FileStore: lintIndexPathFailingStore{FileStore: rig.projectWrite, failingPath: lintNodeTestFilePath("guard")}}
+
+	report, err := rig.service().LintSpec("spec.yaml")
+
+	var loadingError *apperrors.ErrLoadingLintInput
+	if !errors.As(err, &loadingError) || loadingError.Artifact != lintNodeTestFilePath("guard") {
+		t.Fatalf("expected ErrLoadingLintInput for the guard test file, got %v", err)
+	}
+	lintIndexAssertExitCode(t, err, apperrors.ExitCodeInternalError)
+	if report.Passed || report.Findings == nil || len(report.Findings) != 0 {
+		t.Errorf("expected an empty failed report with non-nil findings, got %+v", report)
+	}
+	if !strings.Contains(rig.logOutput.String(), "building the lint test index failed") {
+		t.Errorf("expected the failure in the log, got %q", rig.logOutput.String())
+	}
+}

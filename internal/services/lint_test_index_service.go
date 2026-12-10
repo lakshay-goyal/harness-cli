@@ -4,6 +4,7 @@ import (
 	"log/slog"
 	"time"
 
+	"harness_cli/internal/apperrors"
 	"harness_cli/internal/models"
 	"harness_cli/internal/repositories"
 	"harness_cli/internal/services/lintrules"
@@ -65,7 +66,7 @@ func (service *testIndexedSpecLintService) LintSpec(specPath string) (models.Lin
 	// 2. Anything S12's checks refuse (rules, path, missing spec) gets S12's own answer.
 	cleanSpecPath, canGoOn := service.guardPlainChecksPass(specPath)
 	if !canGoOn {
-		return service.plainService.LintSpec(specPath)
+		return service.reportPlainFailure(specPath)
 	}
 
 	// 3. Read the project state. A failed read never lints as "before build".
@@ -98,6 +99,17 @@ func (service *testIndexedSpecLintService) LintSpec(specPath string) (models.Lin
 	indexedRules := withTestIndex(service.rules, index)
 	return NewSpecLintService(service.specRepository, service.intentRepository, service.researchRepository,
 		indexedRules, service.clock, service.logger).LintSpec(cleanSpecPath)
+}
+
+// reportPlainFailure gives S12's own answer for input its checks refused. If S12 does not fail the same way
+// (a check failed only for a moment), lint fails closed instead of passing without a test index.
+func (service *testIndexedSpecLintService) reportPlainFailure(specPath string) (models.LintReport, error) {
+	report, err := service.plainService.LintSpec(specPath)
+	if err == nil {
+		service.logger.Error("the plain lint checks gave a different answer the second time", "spec", specPath)
+		return emptyLintReport(specPath), apperrors.NewErrLoadingLintInput(specPath, nil)
+	}
+	return report, err
 }
 
 // loadBuildState reads the project state once. A failure or an empty answer is a typed error.
