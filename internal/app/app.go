@@ -8,6 +8,7 @@ package app
 import (
 	"context"
 	"crypto/rand"
+	"errors"
 	"log/slog"
 	"os"
 	"path/filepath"
@@ -99,7 +100,29 @@ type App struct {
 	PipelineService services.PipelineService // S69, for S72 via S73
 	BenchABService  services.BenchABService  // S70
 	ExecService     services.ExecService     // S72
+	// Wave 12.
+	NorthStarService                services.NorthStarService                // S74
+	NoResearchSpecLintService       services.SpecLintService                 // S75, the live lint rules with L0-06 swapped
+	AblatedBenchRunnerService       services.AblatedBenchRunnerService       // S75
+	AblatedPipelineServices         map[string]services.PipelineService      // S75, one per name in models.Ablations
+	BenchContributionService        services.BenchContributionService        // S76
+	LiveProbeService                services.LiveProbeService                // S77
+	ProbeDeployService              services.ProbeDeployService              // S77, the outermost deploy decorator
+	SpecDiagramService              services.SpecDiagramService              // S78
+	LabelEvalCaseService            services.LabelEvalCaseService            // S79
+	DisclosingDesignService         services.DisclosingDesignService         // S80
+	FailureNotificationQueryService services.FailureNotificationQueryService // S81
+	FailureNotificationService      services.FailureNotificationService      // S81
+	dataHandlingSummaryService      services.DataHandlingSummaryService      // S80, shared by the live and the no-research design decorators (D10)
+	noResearchServices              services.NoResearchServices              // S75 steps 4-6, read by addWaveNineServices
 }
+
+// Names of the wave 12 parts that can fail to build, used in ErrBuildingApplication.
+const (
+	liveProbePart       = "live probe"
+	postRunMonitorsPart = "post-run monitors"
+	ablationsPart       = "ablations"
+)
 
 // NewApp builds the real application that stores files on disk.
 func NewApp(appConfig config.Config) (*App, error) {
@@ -160,6 +183,8 @@ func newApplication(appConfig config.Config, forgeFileStore storage.FileStore, p
 	if err != nil {
 		return nil, err
 	}
+	addDisclosingDesignService(application, builtRepositories)
+	addSpecDiagramService(application, builtRepositories)
 	err = addWaveSixServices(application, builtRepositories, forgeFileStore)
 	if err != nil {
 		return nil, err
@@ -168,7 +193,15 @@ func newApplication(appConfig config.Config, forgeFileStore storage.FileStore, p
 	if err != nil {
 		return nil, err
 	}
+	err = addLiveProbeService(application, builtRepositories, forgeFileStore)
+	if err != nil {
+		return nil, err
+	}
 	err = addWaveEightServices(application, builtRepositories, forgeFileStore)
+	if err != nil {
+		return nil, err
+	}
+	err = addAblationServices(application, builtRepositories, forgeFileStore)
 	if err != nil {
 		return nil, err
 	}
@@ -177,6 +210,10 @@ func newApplication(appConfig config.Config, forgeFileStore storage.FileStore, p
 		return nil, err
 	}
 	addWaveTenServices(application)
+	err = addWaveTwelveServices(application, builtRepositories, forgeFileStore)
+	if err != nil {
+		return nil, err
+	}
 	return application, nil
 }
 
@@ -221,6 +258,11 @@ type repositorySet struct {
 	benchRunRepository      repositories.BenchRunRepository
 	// Wave 9: A/B comparison results of ForgeBench.
 	abResultRepository repositories.ABResultRepository
+	// Wave 12: failure notifications, live probe records, data handling records and bench contributions.
+	notificationRepository      repositories.NotificationRepository
+	liveProbeRepository         repositories.LiveProbeRepository
+	dataHandlingRepository      repositories.DataHandlingRepository
+	benchContributionRepository repositories.BenchContributionRepository
 }
 
 // newRepositorySet builds every repository. Most use the .forge store; the lock repository uses the project store.
@@ -263,6 +305,11 @@ func newRepositorySet(forgeFileStore storage.FileStore, projectFileStore storage
 		blockedReportRepository: repositories.NewBlockedReportRepository(forgeFileStore),
 		benchRunRepository:      repositories.NewBenchRunRepository(projectFileStore),
 		abResultRepository:      repositories.NewABResultRepository(projectFileStore),
+
+		notificationRepository:      repositories.NewNotificationRepository(forgeFileStore),
+		liveProbeRepository:         repositories.NewLiveProbeRepository(forgeFileStore),
+		dataHandlingRepository:      repositories.NewDataHandlingRepository(forgeFileStore),
+		benchContributionRepository: repositories.NewBenchContributionRepository(forgeFileStore),
 	}
 }
 
@@ -324,11 +371,36 @@ func (redactor scannerEventRedactor) RedactText(text string) string {
 	return services.RedactText(text, redactor.scanner)
 }
 
-// addLintService builds the L0 lint service on the same spec repository as SpecService.
+// addLintService builds the L0 lint service with the post-build test index (S84). Before the build it lints like S12.
 func addLintService(application *App, builtRepositories repositorySet) {
-	application.SpecLintService = services.NewSpecLintService(builtRepositories.specRepository,
-		builtRepositories.intentRepository, builtRepositories.researchRepository,
-		newLintRules(application.CostService, application.SecretScanner), application.CurrentTime, application.Logger)
+	application.SpecLintService = newTestIndexedLintService(application, builtRepositories,
+		newLintRules(application.CostService, application.SecretScanner))
+}
+
+// newTestIndexedLintService is the one place that calls S84's constructor, for the live and the no-research rule lists.
+func newTestIndexedLintService(application *App, builtRepositories repositorySet, lintRules []lintrules.Rule) services.SpecLintService {
+	trajectorySource := services.NewEventLogTrajectorySource(builtRepositories.eventRepository, application.SpecService)
+	return services.NewTestIndexedSpecLintService(builtRepositories.specRepository, builtRepositories.intentRepository,
+		builtRepositories.researchRepository, lintRules, application.CurrentTime, application.Logger,
+		lintBuildStateReader{phaseService: application.PhaseService}, application.ProjectFileStore,
+		builtRepositories.evalRepository, trajectorySource)
+}
+
+// lintBuildStateReader gives S84's lint the project state, and treats "no project yet" as "not built yet".
+// Before wave 12, `forge lint` worked in a folder with a spec and no project; this keeps that (E10).
+// Any other failure to read the state is still an error.
+type lintBuildStateReader struct {
+	phaseService services.PhaseService
+}
+
+// CurrentState returns the project state, or an empty state when there is no project.
+func (reader lintBuildStateReader) CurrentState() (*models.ProjectState, error) {
+	state, err := reader.phaseService.CurrentState()
+	var projectNotFoundError *apperrors.ErrProjectNotFound
+	if errors.As(err, &projectNotFoundError) {
+		return &models.ProjectState{}, nil
+	}
+	return state, err
 }
 
 // addCostService builds the cost service from the embedded price table (S22).
@@ -592,7 +664,7 @@ func addWaveFiveServices(application *App, builtRepositories repositorySet) erro
 	if err != nil {
 		return err
 	}
-	addGapAndDesignServices(application, builtRepositories, projectDirectory)
+	addGapAndDesignServices(application, builtRepositories)
 	err = addNodeTestServices(application)
 	if err != nil {
 		return err
@@ -621,23 +693,37 @@ func builderModelName() string {
 }
 
 // addGapAndDesignServices builds gap analysis (S37) and design variants (S38).
-func addGapAndDesignServices(application *App, builtRepositories repositorySet, projectDirectory string) {
-	application.GapService = services.NewGapService(services.GapDependencies{
+func addGapAndDesignServices(application *App, builtRepositories repositorySet) {
+	application.GapService = services.NewGapService(newGapDependencies(application, builtRepositories),
+		services.GapSettings{WorkingDirectory: application.AbsoluteProjectDirectory}, application.Logger, application.CurrentTime)
+	application.DesignService = services.NewDesignService(newDesignDependencies(application, builtRepositories,
+		application.SpecLintService))
+}
+
+// newGapDependencies returns the parts of the gap service. The no-research gap service (S75) reuses them.
+func newGapDependencies(application *App, builtRepositories repositorySet) services.GapDependencies {
+	return services.GapDependencies{
 		PhaseService: application.PhaseService, IntentService: application.IntentService,
 		ResearchRepository: builtRepositories.researchRepository, ProfileService: application.ProfileService,
 		CoreAdapter: application.CoreAdapter, EventSink: application.EventLogService,
-	}, services.GapSettings{WorkingDirectory: projectDirectory}, application.Logger, application.CurrentTime)
-	application.DesignService = services.NewDesignService(services.DesignServiceDependencies{
+	}
+}
+
+// newDesignDependencies returns the parts of the design service with the given lint service. The no-research
+// design service (S75) differs only in that lint service.
+func newDesignDependencies(application *App, builtRepositories repositorySet,
+	specLintService services.SpecLintService) services.DesignServiceDependencies {
+	return services.DesignServiceDependencies{
 		PhaseService: application.PhaseService, IntentService: application.IntentService,
 		ResearchRepository: builtRepositories.researchRepository, SpecService: application.SpecService,
 		SpecRepository: builtRepositories.specRepository, VariantRepository: builtRepositories.variantRepository,
 		ProfileService: application.ProfileService, CoreAdapter: application.CoreAdapter,
-		EventSink: application.EventLogService, SpecLintService: application.SpecLintService,
+		EventSink: application.EventLogService, SpecLintService: specLintService,
 		LintRules:         newLintRules(application.CostService, application.SecretScanner), // same rules, same order
 		SpecReviewService: application.SpecReviewService, CostService: application.CostService,
-		DesignScoringService: application.DesignScoringService, WorkingDirectory: projectDirectory,
+		DesignScoringService: application.DesignScoringService, WorkingDirectory: application.AbsoluteProjectDirectory,
 		Logger: application.Logger, Clock: application.CurrentTime, RandomSource: rand.Reader,
-	})
+	}
 }
 
 // addNodeTestServices builds test generation (S39), the one shared test-file runner, L1 (S42) and L2 (S43).
@@ -719,9 +805,9 @@ func addAcceptanceAndReport(application *App, builtRepositories repositorySet, f
 		builtRepositories.forgeReportRepository, builtRepositories.simulationRepository,
 		builtRepositories.acceptanceRepository,
 		application.SecretScanner, application.Logger, application.CurrentTime)
-	application.ReportRenderService = services.NewReportRenderService(builtRepositories.forgeReportRepository,
+	application.ReportRenderService = services.NewReportRenderServiceWithDiagram(builtRepositories.forgeReportRepository,
 		builtRepositories.projectReportRepository, forgeFileStore, application.ProjectFileStore,
-		application.SecretScanner, application.Logger)
+		application.SecretScanner, application.Logger, application.SpecService, application.SpecDiagramService)
 }
 
 // addDeployServices builds approvals, run queries and the deploy service (S51).
@@ -844,7 +930,19 @@ func addVerifyService(application *App, builtRepositories repositorySet, project
 	if err != nil {
 		return err
 	}
-	verifyService, err := services.NewVerifyService(services.VerifyDependencies{
+	verifyService, err := services.NewVerifyService(newVerifyDependencies(application, builtRepositories, agentEvalRunner))
+	if err != nil {
+		return apperrors.NewErrBuildingApplication(verifyLadderPart, err)
+	}
+	application.VerifyService = verifyService
+	return nil
+}
+
+// newVerifyDependencies returns the parts of the verify ladder. The no-research verify service (S75) swaps
+// the lint and traceability services in the copy it gets.
+func newVerifyDependencies(application *App, builtRepositories repositorySet,
+	agentEvalRunner services.AgentEvalRunner) services.VerifyDependencies {
+	return services.VerifyDependencies{
 		PhaseService: application.PhaseService, SpecService: application.SpecService,
 		IntentRepository: builtRepositories.intentRepository, LintService: application.SpecLintService,
 		CostService: application.CostService, NodeTestService: application.L1RunnerService,
@@ -856,12 +954,7 @@ func addVerifyService(application *App, builtRepositories repositorySet, project
 		HTMLWriter:       reportPageWriter{renderService: application.ReportRenderService},
 		AgentEvalRunner:  agentEvalRunner, // nil when the sidecar settings are bad
 		Clock:            application.CurrentTime, Logger: application.Logger,
-	})
-	if err != nil {
-		return apperrors.NewErrBuildingApplication(verifyLadderPart, err)
 	}
-	application.VerifyService = verifyService
-	return nil
 }
 
 // newAgentEvalRunner builds S58's runner for S54's AgentEvalRunner port, or nil when the sidecar settings are bad.
@@ -967,33 +1060,51 @@ func wrapDeployServiceWithClaimCheck(application *App) {
 	if isStandIn {
 		return
 	}
-	application.DeployService = services.NewClaimCheckedDeployService(application.DeployService,
+	ablationGuardedDeployService := services.NewAblationGuardedDeployService(application.DeployService, application.PhaseService)
+	application.DeployService = services.NewClaimCheckedDeployService(ablationGuardedDeployService,
 		application.ClaimRecheckService)
 }
 
 // addFixLoopService builds the S62 fix loop, or a stand-in that reports a bad fix budget on first use (D08).
 func addFixLoopService(application *App, builtRepositories repositorySet, projectDirectory string) error {
+	fixLoopService, err := newFixLoopService(application, builtRepositories, projectDirectory, application.VerifyService)
+	if err != nil {
+		return err
+	}
+	application.FixLoopService = fixLoopService
+	return nil
+}
+
+// newFixLoopService builds a fix loop over the given verify service, or the stand-in for a bad fix budget.
+// The no-research fix loop (S75) uses it too, so both fail the same way (D12).
+func newFixLoopService(application *App, builtRepositories repositorySet, projectDirectory string,
+	verifyService services.VerifyService) (services.FixLoopService, error) {
 	fixConfig, err := config.LoadFixConfig()
 	if err != nil {
-		application.FixLoopService = unavailableFixLoopService{reason: err}
-		return nil
+		return unavailableFixLoopService{reason: err}, nil
 	}
-	fixLoopService, err := services.NewFixLoopService(services.FixLoopDependencies{
-		VerifyService: application.VerifyService, PhaseService: application.PhaseService,
+	fixLoopService, err := services.NewFixLoopService(newFixLoopDependencies(application, builtRepositories, verifyService),
+		services.FixLoopSettings{
+			Budget:           services.FixBudget{MaxTries: fixConfig.MaxTries, TokenBudget: fixConfig.TokenBudget},
+			ProjectDirectory: projectDirectory,
+		})
+	if err != nil {
+		return nil, apperrors.NewErrBuildingApplication(fixLoopPart, err)
+	}
+	return fixLoopService, nil
+}
+
+// newFixLoopDependencies returns the parts of the fix loop around the given verify service.
+func newFixLoopDependencies(application *App, builtRepositories repositorySet,
+	verifyService services.VerifyService) services.FixLoopDependencies {
+	return services.FixLoopDependencies{
+		VerifyService: verifyService, PhaseService: application.PhaseService,
 		SpecService: application.SpecService, IntentService: application.IntentService,
 		ProfileService: application.ProfileService, CoreAdapter: application.CoreAdapter,
 		EventSink: application.EventLogService, ProjectFileStore: application.ProjectFileStore,
 		BlockedReportRepository: builtRepositories.blockedReportRepository,
 		Clock:                   application.CurrentTime, RandomSource: rand.Reader, Logger: application.Logger,
-	}, services.FixLoopSettings{
-		Budget:           services.FixBudget{MaxTries: fixConfig.MaxTries, TokenBudget: fixConfig.TokenBudget},
-		ProjectDirectory: projectDirectory,
-	})
-	if err != nil {
-		return apperrors.NewErrBuildingApplication(fixLoopPart, err)
 	}
-	application.FixLoopService = fixLoopService
-	return nil
 }
 
 // unavailableFixLoopService stands in when the fix budget settings are bad (R03).
@@ -1043,20 +1154,31 @@ func addAdoptService(application *App, builtRepositories repositorySet, forgeFil
 // addBenchServices builds the S67 bench runner and the S66 scorecard.
 func addBenchServices(application *App, builtRepositories repositorySet, projectDirectory string,
 	forgeDirectory string) {
-	application.BenchRunnerService = services.NewBenchRunnerService(services.BenchRunnerDependencies{
+	application.BenchRunnerService = services.NewBenchRunnerService(newBenchRunnerDependencies(application, builtRepositories),
+		newBenchRunnerSettings(projectDirectory, forgeDirectory))
+	application.BenchScorecardService = services.NewBenchScorecardService(services.BenchScorecardDependencies{
+		OpenBenchTasks: openBenchTaskRepository, OpenTaskArtifacts: openScorecardTaskArtifacts,
+		QuoteVerifierService: application.QuoteVerifierService,
+	}, application.Logger, application.CurrentTime)
+}
+
+// newBenchRunnerDependencies returns the parts of the bench runner. The ablated runner (S75) uses the same ones.
+func newBenchRunnerDependencies(application *App, builtRepositories repositorySet) services.BenchRunnerDependencies {
+	return services.BenchRunnerDependencies{
 		ProcessRunner:          application.ProcessRunner,
 		BenchRunRepository:     builtRepositories.benchRunRepository,
 		EmbeddedTaskRepository: openBenchTaskRepository(""),
 		OpenTaskDirectory:      openBenchTaskRepository,
 		Logger:                 application.Logger, Clock: application.CurrentTime, RandomSource: rand.Reader,
-	}, services.BenchRunnerSettings{
+	}
+}
+
+// newBenchRunnerSettings returns the fixed settings of the bench runner.
+func newBenchRunnerSettings(projectDirectory string, forgeDirectory string) services.BenchRunnerSettings {
+	return services.BenchRunnerSettings{
 		ProjectDirectory: projectDirectory, ForgeDirectory: forgeDirectory,
 		ForgeBinaryPath: forgeExecutablePath(), BaseEnvironment: os.Environ(),
-	})
-	application.BenchScorecardService = services.NewBenchScorecardService(services.BenchScorecardDependencies{
-		OpenBenchTasks: openBenchTaskRepository, OpenTaskArtifacts: openScorecardTaskArtifacts,
-		QuoteVerifierService: application.QuoteVerifierService,
-	}, application.Logger, application.CurrentTime)
+	}
 }
 
 // openBenchTaskRepository opens the embedded ForgeBench tasks for "" and a task folder otherwise (S59, S66, S67).
@@ -1099,7 +1221,19 @@ func addUpdateService(application *App, builtRepositories repositorySet, forgeFi
 		shared: agentAdapters{ProcessRunner: application.ProcessRunner, CoreAdapter: application.CoreAdapter,
 			JudgeAdapter: application.JudgeAdapter},
 	}
-	updateService, err := services.NewUpdateService(services.UpdateDependencies{
+	updateService, err := services.NewUpdateService(newUpdateDependencies(application, builtRepositories, forgeFileStore))
+	if err != nil {
+		return apperrors.NewErrBuildingApplication(updateFlowPart, err)
+	}
+	application.UpdateService = updateService
+	return nil
+}
+
+// newUpdateDependencies returns S68's UpdateDependencies for the S63 update service, plus S77's optional probe (R05, D07).
+// addUpdateService builds its struct only through this function, so a test can prove the probe is wired.
+func newUpdateDependencies(application *App, builtRepositories repositorySet,
+	forgeFileStore storage.FileStore) services.UpdateDependencies {
+	return services.UpdateDependencies{
 		PhaseService: application.PhaseService, SpecService: application.SpecService,
 		DeploymentRepository: builtRepositories.deploymentRepository, DeployService: application.DeployService,
 		VersionService: application.VersionService, VersionRepository: builtRepositories.versionRepository,
@@ -1112,12 +1246,8 @@ func addUpdateService(application *App, builtRepositories repositorySet, forgeFi
 		CandidateFactory:    application.CandidateServicesFactory,
 		ShadowRunService:    services.NewShadowRunService(application.Logger),
 		Logger:              application.Logger, CurrentTime: application.CurrentTime, RandomSource: rand.Reader,
-	})
-	if err != nil {
-		return apperrors.NewErrBuildingApplication(updateFlowPart, err)
+		LiveProbeService: application.LiveProbeService,
 	}
-	application.UpdateService = updateService
-	return nil
 }
 
 // candidateServicesFactory builds the services of one update workspace (S63 CandidateServicesFactory).
@@ -1176,12 +1306,18 @@ const (
 	workspaceOutsideForgeMessage = "update workspace folders must be relative paths inside the Forge folder"
 )
 
-// addWaveNineServices builds the pipeline (S69) and the A/B runner (S70). Both need wave 8 services.
+// addWaveNineServices builds the pipeline (S69), the ablated pipelines (S75) and the A/B runner (S70).
+// Both need wave 8 services.
 func addWaveNineServices(application *App, builtRepositories repositorySet) error {
 	addPipelineService(application, builtRepositories, application.AbsoluteProjectDirectory) // S28 D11
+	err := addAblatedPipelines(application, builtRepositories)
+	if err != nil {
+		return err
+	}
 	application.BenchABService = services.NewBenchABService(services.BenchABDependencies{
 		BenchRunner: application.BenchRunnerService, ScorecardService: application.BenchScorecardService,
-		ProcessRunner: application.ProcessRunner, ABResultRepository: builtRepositories.abResultRepository,
+		AblatedBenchRunner: application.AblatedBenchRunnerService,
+		ProcessRunner:      application.ProcessRunner, ABResultRepository: builtRepositories.abResultRepository,
 		RandomSource: rand.Reader, Logger: application.Logger, CurrentTime: application.CurrentTime, // S68 D04
 	})
 	return nil
@@ -1190,20 +1326,28 @@ func addWaveNineServices(application *App, builtRepositories repositorySet) erro
 // addWaveTenServices builds headless exec (S72). It needs S71's pipeline service.
 func addWaveTenServices(application *App) {
 	application.ExecService = services.NewExecService(services.ExecDependencies{
-		PipelineService: application.PipelineService,
-		PhaseService:    application.PhaseService,
-		EventLog:        application.EventLogService,
-		InputOpener:     services.NewExecInputOpener(),
-		Redactor:        scannerEventRedactor{scanner: application.SecretScanner}, // S20 D05
-		RandomSource:    rand.Reader,
-		Logger:          application.Logger,
-		CurrentTime:     application.CurrentTime, // S68 D04
+		PipelineService:         application.PipelineService,
+		AblatedPipelineServices: application.AblatedPipelineServices, // S75
+		ProjectDirectory:        application.AbsoluteProjectDirectory,
+		PhaseService:            application.PhaseService,
+		EventLog:                application.EventLogService,
+		InputOpener:             services.NewExecInputOpener(),
+		Redactor:                scannerEventRedactor{scanner: application.SecretScanner}, // S20 D05
+		RandomSource:            rand.Reader,
+		Logger:                  application.Logger,
+		CurrentTime:             application.CurrentTime, // S68 D04
 	})
 }
 
 // addPipelineService builds the orchestrator that runs every phase in order (S69).
 func addPipelineService(application *App, builtRepositories repositorySet, projectDirectory string) {
-	application.PipelineService = services.NewPipelineService(services.PipelineDependencies{
+	application.PipelineService = services.NewPipelineService(newPipelineDependencies(application, builtRepositories),
+		services.PipelineSettings{ProjectDirectory: projectDirectory})
+}
+
+// newPipelineDependencies returns the parts of the live pipeline. The ablated pipelines (S75) are built from the same ones.
+func newPipelineDependencies(application *App, builtRepositories repositorySet) services.PipelineDependencies {
+	return services.PipelineDependencies{
 		ProjectService: application.ProjectService, PhaseService: application.PhaseService,
 		IntentService: application.IntentService, IntakeService: application.IntakeService,
 		ResearchFacetService: application.ResearchFacetService,
@@ -1213,5 +1357,241 @@ func addPipelineService(application *App, builtRepositories repositorySet, proje
 		FixLoopService: application.FixLoopService, SimulationService: application.SimulationService,
 		AcceptanceService: application.AcceptanceService, EventLog: application.EventLogService,
 		Logger: application.Logger, Clock: application.CurrentTime, RandomSource: rand.Reader,
-	}, services.PipelineSettings{ProjectDirectory: projectDirectory})
+	}
+}
+
+// addDisclosingDesignService wraps the S38 design service with S80's data-handling disclosure (R03).
+// It runs right after wave 5, so every later consumer of App.DesignService gets the decorator (D05).
+func addDisclosingDesignService(application *App, builtRepositories repositorySet) {
+	dataHandlingSummaryService := services.NewDataHandlingSummaryService(services.DataHandlingSummaryServiceDependencies{
+		SpecRepository: builtRepositories.specRepository, SpecService: application.SpecService,
+		VariantRepository:      builtRepositories.variantRepository,
+		DataHandlingRepository: builtRepositories.dataHandlingRepository,
+		Logger:                 application.Logger, Clock: application.CurrentTime,
+	})
+	application.dataHandlingSummaryService = dataHandlingSummaryService // D10: the no-research design reuses it
+	application.DisclosingDesignService = services.NewDisclosingDesignService(services.DisclosingDesignServiceDependencies{
+		Inner: application.DesignService, DataHandling: dataHandlingSummaryService, Logger: application.Logger,
+	})
+	application.DesignService = application.DisclosingDesignService
+}
+
+// addSpecDiagramService builds the Mermaid diagram service (S78) before the report renderer needs it (R04).
+func addSpecDiagramService(application *App, builtRepositories repositorySet) {
+	application.SpecDiagramService = services.NewSpecDiagramService(application.SpecService,
+		builtRepositories.variantRepository, application.ProjectFileStore, application.SecretScanner, application.Logger)
+}
+
+// addLiveProbeService builds the live read probe (S77) before the update service needs it (R05).
+func addLiveProbeService(application *App, builtRepositories repositorySet, forgeFileStore storage.FileStore) error {
+	forgeDirectory, err := absoluteForgeDirectory(application.Config)
+	if err != nil {
+		return err
+	}
+	liveProbeService, err := services.NewLiveProbeService(services.LiveProbeDependencies{
+		SpecService: application.SpecService, LiveProbeRepository: builtRepositories.liveProbeRepository,
+		NodeRunner: application.NodeRunner, ProjectFileStore: application.ProjectFileStore,
+		ForgeFileStore: forgeFileStore, SecretScanner: application.SecretScanner,
+		LookupEnvironment: os.LookupEnv, Logger: application.Logger,
+		CurrentTime: application.CurrentTime, RandomSource: rand.Reader,
+	}, services.LiveProbeSettings{
+		ForgeDirectory: forgeDirectory, ProjectDirectory: application.AbsoluteProjectDirectory,
+		Timeout: services.LiveProbeTimeout,
+	})
+	if err != nil {
+		return apperrors.NewErrBuildingApplication(liveProbePart, err)
+	}
+	application.LiveProbeService = liveProbeService
+	return nil
+}
+
+// addAblationServices builds the no-research services and the ablated bench runner (S75 steps 1-6 and 8).
+// The ablated pipelines need the pipeline dependencies, so addWaveNineServices builds them.
+func addAblationServices(application *App, builtRepositories repositorySet, forgeFileStore storage.FileStore) error {
+	forgeDirectory, err := absoluteForgeDirectory(application.Config)
+	if err != nil {
+		return err
+	}
+	projectDirectory := application.AbsoluteProjectDirectory
+	// 1. The no-research lint service: the live rules with L0-06 swapped.
+	noResearchLintService := newTestIndexedLintService(application, builtRepositories,
+		newNoResearchLintRules(application.CostService, application.SecretScanner))
+	application.NoResearchSpecLintService = noResearchLintService
+	// 2. Traceability, 3. verify and 4. the fix loop use the lint and traceability services of the ablation.
+	noResearchVerifyService, err := newNoResearchVerifyService(application, builtRepositories, noResearchLintService,
+		projectDirectory, forgeDirectory)
+	if err != nil {
+		return err
+	}
+	noResearchFixLoopService, err := newFixLoopService(application, builtRepositories, projectDirectory, noResearchVerifyService)
+	if err != nil {
+		return err // already a typed building error
+	}
+	// 5. The design service, still wrapped by the data-handling guard (D10), and 6. the gap service.
+	noResearchDesignService := newNoResearchDesignService(application, builtRepositories, noResearchLintService)
+	noResearchGapService, err := services.NewAblatedGapService(newGapDependencies(application, builtRepositories),
+		models.AblationNoResearch, application.Logger, application.CurrentTime)
+	if err != nil {
+		return apperrors.NewErrBuildingApplication(ablationsPart, err)
+	}
+	application.noResearchServices = services.NoResearchServices{GapService: noResearchGapService,
+		DesignService: noResearchDesignService, FixLoopService: noResearchFixLoopService}
+	// 7. The ablated bench runner.
+	application.AblatedBenchRunnerService = services.NewAblatedBenchRunnerService(
+		newBenchRunnerDependencies(application, builtRepositories), newBenchRunnerSettings(projectDirectory, forgeDirectory))
+	return nil
+}
+
+// newNoResearchVerifyService builds the verify ladder with the no-research lint and traceability services (steps 2 and 3).
+func newNoResearchVerifyService(application *App, builtRepositories repositorySet, noResearchLintService services.SpecLintService,
+	projectDirectory string, forgeDirectory string) (services.VerifyService, error) {
+	agentEvalRunner, err := newAgentEvalRunner(application, builtRepositories, projectDirectory, forgeDirectory)
+	if err != nil {
+		return nil, err // already a typed building error
+	}
+	verifyDependencies := newVerifyDependencies(application, builtRepositories, agentEvalRunner)
+	verifyDependencies.LintService = noResearchLintService
+	verifyDependencies.TraceabilityService = services.NewAblatedTraceabilityService(application.IntentService,
+		application.SpecService, builtRepositories.researchRepository, builtRepositories.traceabilityRepository,
+		application.Logger, models.AblationNoResearch)
+	verifyService, err := services.NewVerifyService(verifyDependencies)
+	if err != nil {
+		return nil, apperrors.NewErrBuildingApplication(ablationsPart, err)
+	}
+	return verifyService, nil
+}
+
+// newNoResearchDesignService builds the design service with the no-research lint service and wraps it with S80's guard.
+func newNoResearchDesignService(application *App, builtRepositories repositorySet,
+	noResearchLintService services.SpecLintService) services.DesignService {
+	plainDesignService := services.NewDesignService(newDesignDependencies(application, builtRepositories, noResearchLintService))
+	return services.NewDisclosingDesignService(services.DisclosingDesignServiceDependencies{
+		Inner: plainDesignService, DataHandling: application.dataHandlingSummaryService, Logger: application.Logger,
+	})
+}
+
+// newNoResearchLintRules returns newLintRules(...) with rule L0-06 replaced by its ablated version.
+// Every other rule is the same value.
+func newNoResearchLintRules(costService services.CostService, secretScanner services.SecretScanner) []lintrules.Rule {
+	liveRules := newLintRules(costService, secretScanner)
+	noResearchRules := make([]lintrules.Rule, 0, len(liveRules))
+	for _, rule := range liveRules {
+		if rule.ID() == rateLimitClaimRuleID {
+			rule = lintrules.NewAblatedRateLimitClaimRule(models.AblationNoResearch)
+		}
+		noResearchRules = append(noResearchRules, rule)
+	}
+	return noResearchRules
+}
+
+// rateLimitClaimRuleID is the rule the no-research ablation swaps.
+const rateLimitClaimRuleID = "L0-06"
+
+// addAblatedPipelines builds one pipeline per ablation name from the same dependencies as the live pipeline (S75 step 7).
+func addAblatedPipelines(application *App, builtRepositories repositorySet) error {
+	ablatedPipelines, err := services.NewAblatedPipelineServices(newPipelineDependencies(application, builtRepositories),
+		services.PipelineSettings{ProjectDirectory: application.AbsoluteProjectDirectory}, application.noResearchServices)
+	if err != nil {
+		return apperrors.NewErrBuildingApplication(ablationsPart, err)
+	}
+	application.AblatedPipelineServices = ablatedPipelines
+	return nil
+}
+
+// addWaveTwelveServices builds the wave 12 services that need nothing after wave 10 (S74, S76, S79, S81, S77 chain).
+func addWaveTwelveServices(application *App, builtRepositories repositorySet, forgeFileStore storage.FileStore) error {
+	addNorthStarService(application)
+	addLabelEvalCaseService(application, builtRepositories, forgeFileStore)
+	err := addBenchContributionService(application, builtRepositories)
+	if err != nil {
+		return err
+	}
+	err = addNotificationServices(application, builtRepositories)
+	if err != nil {
+		return err
+	}
+	return addDeployDecorators(application)
+}
+
+// addNorthStarService builds the read-only metric service (S74). The opener is the local one.
+func addNorthStarService(application *App) {
+	application.NorthStarService = services.NewNorthStarService(services.NewLocalNorthStarProjectOpener(),
+		application.Logger, application.CurrentTime)
+}
+
+// addLabelEvalCaseService builds the service that turns acceptance labels into eval cases (S79).
+func addLabelEvalCaseService(application *App, builtRepositories repositorySet, forgeFileStore storage.FileStore) {
+	application.LabelEvalCaseService = services.NewLabelEvalCaseService(application.SpecService,
+		builtRepositories.acceptanceRepository, repositories.NewSimulationNodeInputReader(forgeFileStore),
+		builtRepositories.evalRepository, application.SecretScanner, application.Logger)
+}
+
+// contributionTaskOpener opens the S59 task repository over <FORGE_DIR>/contributions/bench (D14).
+type contributionTaskOpener struct{ forgeDirectory string }
+
+// Open returns a fresh task repository on the contributions folder.
+func (opener contributionTaskOpener) Open() repositories.BenchTaskRepository {
+	return repositories.NewBenchTaskRepository(os.DirFS(filepath.Join(opener.forgeDirectory,
+		repositories.BenchContributionsDirectory)), ".")
+}
+
+// addBenchContributionService builds the service behind `forge bench contribute` (S76).
+func addBenchContributionService(application *App, builtRepositories repositorySet) error {
+	forgeDirectory, err := absoluteForgeDirectory(application.Config)
+	if err != nil {
+		return err
+	}
+	application.BenchContributionService = services.NewBenchContributionService(services.BenchContributionDependencies{
+		RunRepository:               builtRepositories.runRepository,
+		RegressionFixtureRepository: builtRepositories.regressionFixtureRepository,
+		IntentRepository:            builtRepositories.intentRepository, SpecService: application.SpecService,
+		SpecRepository:              builtRepositories.specRepository,
+		BenchContributionRepository: builtRepositories.benchContributionRepository,
+		OpenContributionTasks:       contributionTaskOpener{forgeDirectory: forgeDirectory}.Open,
+		SecretScanner:               application.SecretScanner, Logger: application.Logger,
+		CurrentTime: application.CurrentTime,
+	}, services.BenchContributionSettings{HomeDirectory: homeDirectoryOrBlank()})
+	return nil
+}
+
+// homeDirectoryOrBlank returns the user's home folder, or "" when it is unknown (E06).
+func homeDirectoryOrBlank() string {
+	homeDirectory, err := os.UserHomeDir()
+	if err != nil {
+		return ""
+	}
+	return homeDirectory
+}
+
+// addNotificationServices builds the failure policy and its query side (S81).
+func addNotificationServices(application *App, builtRepositories repositorySet) error {
+	failureNotificationService, err := services.NewFailureNotificationService(services.FailureNotificationDependencies{
+		IntentRepository: builtRepositories.intentRepository, RunRepository: builtRepositories.runRepository,
+		NotificationRepository: builtRepositories.notificationRepository,
+		Clock:                  application.CurrentTime, Logger: application.Logger,
+	})
+	if err != nil {
+		return apperrors.NewErrBuildingApplication(postRunMonitorsPart, err)
+	}
+	queryService, err := services.NewFailureNotificationQueryService(builtRepositories.notificationRepository, application.Logger)
+	if err != nil {
+		return apperrors.NewErrBuildingApplication(postRunMonitorsPart, err)
+	}
+	application.FailureNotificationService = failureNotificationService
+	application.FailureNotificationQueryService = queryService
+	return nil
+}
+
+// addDeployDecorators chains S81 and S77 around the deploy service that wave 8 already wrapped
+// with S75's ablation guard and S65's claim check (D02, D03).
+func addDeployDecorators(application *App) error {
+	monitoredDeployService, err := services.NewMonitoredDeployService(application.DeployService,
+		application.MonitorService, application.FailureNotificationService, application.Logger)
+	if err != nil {
+		return apperrors.NewErrBuildingApplication(postRunMonitorsPart, err)
+	}
+	probeDeployService := services.NewProbeCheckedDeployService(monitoredDeployService, application.LiveProbeService)
+	application.ProbeDeployService = probeDeployService
+	application.DeployService = probeDeployService
+	return nil
 }

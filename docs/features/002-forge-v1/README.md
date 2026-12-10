@@ -97,6 +97,7 @@ Resolved: S67's child command line (`--persona`, `--stop-after simulate`) is acc
 | 8 | S68 (wire-wave-8) | `forge update`, `forge adopt`, `forge claims recheck`, `forge bench run`, `forge bench score`; `forge verify` now runs the fix loop (`--fix-budget`) | FixLoopService, ClaimRecheckService, AdoptService, BenchRunnerService, BenchScorecardService, UpdateService, CandidateServicesFactory; `forge deploy` re-checks claims first |
 | 9 | S71 (wire-wave-9) | `forge new`, `forge resume`, `forge research`, `forge bench ab` | PipelineService, BenchABService |
 | 10 | S73 (wire-wave-10) | `forge exec` | ExecService |
+| 12 | S85 (wire-wave-12) | `forge probe`, `forge diagram`, `forge metrics north-star`, `forge eval labels`, `forge bench contribute`, `forge design data-handling`; `forge deploy --probe`, `forge exec --ablation`, `forge bench ab --ablation` | NorthStarService, LiveProbeService, SpecDiagramService, LabelEvalCaseService, BenchContributionService, DisclosingDesignService, FailureNotificationService, FailureNotificationQueryService, the no-research lint service, the ablated pipelines and bench runner |
 
 ### Handed-on rows
 
@@ -118,6 +119,15 @@ Wave 6 is wired (S53): `forge build`, `forge accept`, `forge report`, `forge dep
 Wave 7 is wired (S61): `forge verify`, `forge monitor`, `forge history`, `forge rollback` and `forge recipes promote` are available. `forge compile` now has three targets (`typescript`, `n8n`, `agent-sdk`), the L1 trajectory eval reads recorded agent events, and verify is real, so S53's seeded verify phase is retired in the new e2e rows. Handed on: S68 passes `VerifyService`, `MonitorService` and `VersionService` to S62 to S64; nothing records the first version after a deploy yet (S61 Q02), so `forge history` is empty after a plain deploy.
 
 Wave 9 is wired (S71): `forge new`, `forge resume`, `forge research` and `forge bench ab` are available. The quote verifier stays on the Go text extractor. S31 T34 (Python extractor): NOT RUN, no lazy Python sidecar client is specified (S71 Q01). S70 T31 success half is handed to S73 (needs `forge exec`).
+
+Wave 12 is wired (S85, see `built/S85-wire-wave-12.md`): the lint service is S84's test-indexed one for design, verify and `forge lint`; the design service is wrapped by S80's data-handling disclosure; the report page holds the workflow diagram (S78); `forge design`, `forge deploy`, `forge runs` and `forge monitor` are replaced by their wave 12 versions (never registered twice); the deploy chain is S51, S75 ablation guard, S65 claim check, S81 monitors, S77 probe (outermost); `forge runs` and `forge monitor` print `Notifications (n new):` once per notification.
+
+Wave 12 open review items (for the RFC and the branch review):
+- S83 Q07: two seed tasks have no `by HH:MM` oracle check (S44 approval timing is undefined).
+- S75 Q13: `--ablation` is refused outside a ForgeBench task workspace; S75 Q02/Q03: scorecard fields are not printed and L2 to L4 are not listed in the verify report.
+- S85 review: the first build left 3 old rows, 6 command rows and 12 e2e rows red; all were test mistakes and are fixed (see `built/S85-wire-wave-12.md`, "Review fixes"). No wave 12 row is red.
+
+Wave 12 NOT RUN: Node rows (T17, T18, T19, T21, T24, T25, T29, T30, T34 to T38, T40 to T42) skip with `node >= 22.18 not available` on a host without Node >= 22.18; they ran on the build host (Node 24) and passed after the review fixes. `make lint`: NOT RUN (golangci-lint not installed).
 
 `make test-runtime` (changed by wire-wave-3) now runs every `*.test.ts` under `internal/assets/typescript`, not only `runtime/`.
 
