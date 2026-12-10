@@ -1179,3 +1179,25 @@ func TestDeployRecordsTheFirstVersionAndTheCanaryPassMakesItLive(t *testing.T) {
 		t.Errorf("expected rollback to find v1.0.0 live and nothing older (exit 3), got %d: %s", rollbackExit, rollbackErrors)
 	}
 }
+
+// Branch review B02 (node): forge build on a canary deployment exits 4, points to forge update and leaves the
+// node bodies the scheduled runs execute unchanged.
+func TestBuildOnADeployedWorkflowIsRefusedAndChangesNoBody(t *testing.T) {
+	workingDirectory := t.TempDir()
+	environment := waveTwelveDeployedProject(t, workingDirectory)
+	bodyPath := filepath.Join(workingDirectory, "src", "nodes", "draft", "body.ts")
+	bodyBefore, err := os.ReadFile(bodyPath)
+	if err != nil {
+		t.Fatalf("expected the draft body after the build: %v", err)
+	}
+
+	_, errorOutput, exitCode := runForgeWithEnvironment(t, workingDirectory, environment, "build")
+
+	if exitCode != 4 || !strings.Contains(errorOutput, "forge update") {
+		t.Errorf("expected exit 4 pointing to forge update, got %d: %s", exitCode, errorOutput)
+	}
+	bodyAfter, err := os.ReadFile(bodyPath)
+	if err != nil || string(bodyAfter) != string(bodyBefore) {
+		t.Errorf("expected the draft body unchanged, got %v", err)
+	}
+}

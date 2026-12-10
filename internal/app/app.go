@@ -768,20 +768,21 @@ func addSimulationService(application *App, builtRepositories repositorySet, pro
 // addWaveSixServices builds the wave 6 services (S46-S52). Build needs S45's test services.
 func addWaveSixServices(application *App, builtRepositories repositorySet, forgeFileStore storage.FileStore) error {
 	projectDirectory := application.AbsoluteProjectDirectory // S28 D11: already absolute
-	addBuildService(application, projectDirectory)
+	addBuildService(application, builtRepositories, projectDirectory)
 	addVerificationHelpers(application, builtRepositories)
 	addAcceptanceAndReport(application, builtRepositories, forgeFileStore)
 	return addDeployServices(application, builtRepositories, forgeFileStore, projectDirectory)
 }
 
 // addBuildService builds the node-by-node build orchestrator (S46).
-func addBuildService(application *App, projectDirectory string) {
+func addBuildService(application *App, builtRepositories repositorySet, projectDirectory string) {
 	application.BuildService = services.NewBuildService(services.BuildDependencies{
 		PhaseService: application.PhaseService, SpecService: application.SpecService,
 		IntentService: application.IntentService, ProfileService: application.ProfileService,
 		CompileService: application.CompileService, TestGenerationService: application.TestGenerationService,
 		L1RunnerService: application.L1RunnerService, CoreAdapter: application.CoreAdapter,
 		EventSink: application.EventLogService, ProjectFileStore: application.ProjectFileStore,
+		DeploymentRepository: builtRepositories.deploymentRepository,
 	}, services.BuildSettings{ProjectDirectory: projectDirectory, RandomSource: rand.Reader},
 		application.Logger, application.CurrentTime)
 }
@@ -1107,6 +1108,7 @@ func newFixLoopDependencies(application *App, builtRepositories repositorySet,
 		ProfileService: application.ProfileService, CoreAdapter: application.CoreAdapter,
 		EventSink: application.EventLogService, ProjectFileStore: application.ProjectFileStore,
 		BlockedReportRepository: builtRepositories.blockedReportRepository,
+		DeploymentRepository:    builtRepositories.deploymentRepository,
 		Clock:                   application.CurrentTime, RandomSource: rand.Reader, Logger: application.Logger,
 	}
 }

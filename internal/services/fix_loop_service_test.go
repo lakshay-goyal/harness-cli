@@ -14,6 +14,7 @@ import (
 	"harness_cli/internal/apperrors"
 	"harness_cli/internal/assets"
 	"harness_cli/internal/models"
+	"harness_cli/internal/repositories"
 	"harness_cli/internal/requests"
 	"harness_cli/internal/testutil"
 )
@@ -41,6 +42,7 @@ func TestNewFixLoopServiceRejectsMissingDependencies(t *testing.T) {
 		{name: "EventSink", clear: func(dependencies *FixLoopDependencies) { dependencies.EventSink = nil }},
 		{name: "ProjectFileStore", clear: func(dependencies *FixLoopDependencies) { dependencies.ProjectFileStore = nil }},
 		{name: "BlockedReportRepository", clear: func(dependencies *FixLoopDependencies) { dependencies.BlockedReportRepository = nil }},
+		{name: "DeploymentRepository", clear: func(dependencies *FixLoopDependencies) { dependencies.DeploymentRepository = nil }},
 		{name: "Clock", clear: func(dependencies *FixLoopDependencies) { dependencies.Clock = nil }},
 		{name: "RandomSource", clear: func(dependencies *FixLoopDependencies) { dependencies.RandomSource = nil }},
 		{name: "Logger", clear: func(dependencies *FixLoopDependencies) { dependencies.Logger = nil }},
@@ -259,6 +261,68 @@ func TestRunFixLoopRepairsAFailingNodeAndRerunsTheFailedLayerThenTheFullRequest(
 		t.Errorf("expected the prompt then the body written, got %v", fixture.projectStore.writtenPaths)
 	}
 	fixture.expectNoBlockedReport()
+}
+
+// Branch review B02: a canary or live deployment is never repaired in place; the failing report comes back with
+// ErrDeployedWorkflowImmutable (exit 4) and no builder run or write. An undeployed workflow is repaired as usual.
+func TestRunFixLoopNeverRepairsADeployedWorkflowInPlace(t *testing.T) {
+	testCases := []struct {
+		name            string
+		status          string
+		expectedRefused bool
+	}{
+		{name: "canary", status: models.DeploymentStatusCanary, expectedRefused: true},
+		{name: "live", status: models.DeploymentStatusLive, expectedRefused: true},
+		{name: "undeployed", status: models.DeploymentStatusUndeployed, expectedRefused: false},
+	}
+	for _, testCase := range testCases {
+		t.Run(testCase.name, func(t *testing.T) {
+			fixture := newFixLoopFixture(t)
+			deployment := &models.Deployment{SchemaVersion: 1, EntryID: "forge-0123456789ab", Status: testCase.status}
+			if err := repositories.NewDeploymentRepository(fixture.deployStore).SaveDeployment(deployment); err != nil {
+				t.Fatal(err)
+			}
+			fixture.queueVerify(
+				fixLoopDraftFailAnswer(fixLoopFirstReportPath, fixLoopDraftMessage),
+				fixLoopPassAnswer("reports/verify-2026-11-28T09-00-2.json", false),
+				fixLoopPassAnswer("reports/verify-2026-11-28T09-00-3.json", true),
+			)
+			fixture.queueBuilder(fixLoopDraftAnswer(t, "1"))
+
+			_, err := fixture.run(requests.VerifyRequest{}, UseConfiguredFixTries)
+
+			var immutable *apperrors.ErrDeployedWorkflowImmutable
+			if errors.As(err, &immutable) != testCase.expectedRefused {
+				t.Fatalf("expected refused %v, got %v", testCase.expectedRefused, err)
+			}
+			if !testCase.expectedRefused {
+				return
+			}
+			if apperrors.ExitCodeFor(err) != apperrors.ExitCodeConflict || !strings.Contains(err.Error(), "forge update") {
+				t.Errorf("expected exit 4 pointing to forge update, got %d: %v", apperrors.ExitCodeFor(err), err)
+			}
+			if len(fixture.coreAdapter.requests) != 0 || len(fixture.projectStore.writtenPaths) != 0 {
+				t.Errorf("expected no builder run and no write, got %d runs and %v", len(fixture.coreAdapter.requests), fixture.projectStore.writtenPaths)
+			}
+		})
+	}
+}
+
+// Branch review B02: an unreadable deployment.json fails closed with ErrLoadingDeployment and no builder run.
+func TestRunFixLoopWithAnUnreadableDeploymentReturnsTheLoadError(t *testing.T) {
+	fixture := newFixLoopFixture(t)
+	fixture.deployStore = testutil.FailingFileStore{}
+	fixture.queueVerify(fixLoopDraftFailAnswer(fixLoopFirstReportPath, fixLoopDraftMessage))
+
+	_, err := fixture.run(requests.VerifyRequest{}, UseConfiguredFixTries)
+
+	var loadingError *apperrors.ErrLoadingDeployment
+	if !errors.As(err, &loadingError) || !errors.Is(err, testutil.ErrDiskFull) {
+		t.Fatalf("expected ErrLoadingDeployment keeping disk full, got %v", err)
+	}
+	if len(fixture.coreAdapter.requests) != 0 {
+		t.Errorf("expected no builder run, got %d", len(fixture.coreAdapter.requests))
+	}
 }
 
 // T15 (R10, R16, R18, R19; spec E07; edge case E38): three still-failing tries end in a saved blocked report with
