@@ -1,7 +1,6 @@
 package cli
 
 import (
-	"encoding/json"
 	"fmt"
 	"io"
 	"strings"
@@ -160,12 +159,7 @@ func verifyFlagErrorField(flagErrorText string) string {
 // printVerifyReport prints the DTO as indented JSON or as the §4.7 text.
 func printVerifyReport(output io.Writer, reportDTO dtos.VerifyReportDTO, printAsJSON bool) error {
 	if printAsJSON {
-		data, err := json.MarshalIndent(reportDTO, "", "  ")
-		if err != nil {
-			return err
-		}
-		_, err = fmt.Fprintf(output, "%s\n", data)
-		return err
+		return printIndentedJSON(output, reportDTO)
 	}
 	printVerifyText(output, reportDTO)
 	return nil

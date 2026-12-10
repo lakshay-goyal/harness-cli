@@ -1,7 +1,6 @@
 package cli
 
 import (
-	"encoding/json"
 	"fmt"
 	"io"
 	"strings"
@@ -53,7 +52,7 @@ func newSpecShowCommand(specService services.SpecService) *cobra.Command {
 			// 2. Map to a DTO and print it as JSON or as text.
 			specDTO := mappers.ToSpecDTO(description)
 			if printJSON {
-				return printSpecJSON(command.OutOrStdout(), specDTO)
+				return printIndentedJSON(command.OutOrStdout(), specDTO)
 			}
 			printSpecText(command.OutOrStdout(), specDTO)
 			return nil
@@ -116,16 +115,6 @@ func requireNoSpecArguments(command *cobra.Command, arguments []string) error {
 		return nil
 	}
 	return apperrors.NewErrInvalidInput("arguments", "forge spec "+command.Name()+" takes no arguments")
-}
-
-// printSpecJSON prints the DTO as indented JSON and nothing else.
-func printSpecJSON(output io.Writer, specDTO dtos.SpecDTO) error {
-	encoded, err := json.MarshalIndent(specDTO, "", "  ")
-	if err != nil {
-		return err
-	}
-	fmt.Fprintf(output, "%s\n", encoded)
-	return nil
 }
 
 // printSpecText prints the `forge spec show` text block, labels padded to 10 columns.

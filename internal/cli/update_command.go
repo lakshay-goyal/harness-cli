@@ -1,7 +1,6 @@
 package cli
 
 import (
-	"encoding/json"
 	"errors"
 	"fmt"
 	"io"
@@ -104,7 +103,7 @@ func newUpdateCommand(updateService services.UpdateService) *cobra.Command {
 	updateCommand.Flags().BoolVar(&options.reinstall, updateReinstallFlagName, false, "deploy the version forge rollback made live")
 	updateCommand.Flags().BoolVar(&options.json, "json", false, "print the result as one JSON object")
 	// Flag errors are ErrInvalidInput (exit 2), shared with forge deploy.
-	updateCommand.SetFlagErrorFunc(deployFlagError)
+	updateCommand.SetFlagErrorFunc(commandFlagError)
 	return updateCommand
 }
 
@@ -157,12 +156,7 @@ func runUpdateAction(command *cobra.Command, updateService services.UpdateServic
 // printUpdateResult prints the result as JSON or as the text of the action.
 func printUpdateResult(output io.Writer, action string, result dtos.UpdateResultDTO, asJSON bool) error {
 	if asJSON {
-		encoded, err := json.MarshalIndent(result, "", "  ")
-		if err != nil {
-			return err
-		}
-		fmt.Fprintf(output, "%s\n", encoded)
-		return nil
+		return printIndentedJSON(output, result)
 	}
 	switch {
 	case action == updateActionChange:

@@ -22,7 +22,7 @@ func newLogsCommand(runQueryService services.RunQueryService) *cobra.Command {
 	logsCommand := &cobra.Command{
 		Use:   "logs <run-id>",
 		Short: "Show one run: its index entries, trace and redacted output",
-		Args:  requireOneDeployRunID,
+		Args:  requireOneRunID,
 		RunE: func(command *cobra.Command, arguments []string) error {
 			// 1. Call the service once; it checks the run id.
 			runLog, err := runQueryService.GetRunLog(arguments[0])
@@ -33,7 +33,7 @@ func newLogsCommand(runQueryService services.RunQueryService) *cobra.Command {
 			// 2. Map to a DTO and print it as JSON or as text.
 			runLogDTO := mappers.ToRunLogDTO(runLog)
 			if printAsJSON {
-				return printDeployJSON(command.OutOrStdout(), runLogDTO)
+				return printIndentedJSON(command.OutOrStdout(), runLogDTO)
 			}
 			printRunLogText(command.OutOrStdout(), runLogDTO)
 			return nil
@@ -41,7 +41,7 @@ func newLogsCommand(runQueryService services.RunQueryService) *cobra.Command {
 	}
 
 	logsCommand.Flags().BoolVar(&printAsJSON, "json", false, "print the log as JSON, with each span's output")
-	logsCommand.SetFlagErrorFunc(deployFlagError)
+	logsCommand.SetFlagErrorFunc(commandFlagError)
 	return logsCommand
 }
 

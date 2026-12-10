@@ -1,7 +1,6 @@
 package cli
 
 import (
-	"encoding/json"
 	"fmt"
 	"io"
 	"strconv"
@@ -86,12 +85,7 @@ func printBenchABResult(output io.Writer, resultDTO dtos.ABResultDTO, printAsJSO
 		printBenchABSummary(output, resultDTO)
 		return nil
 	}
-	data, err := json.MarshalIndent(resultDTO, "", "  ")
-	if err != nil {
-		return err
-	}
-	fmt.Fprintln(output, string(data))
-	return nil
+	return printIndentedJSON(output, resultDTO)
 }
 
 // printBenchABSummary prints the run line, both arms, the ablation (only when there is one), the pair table,

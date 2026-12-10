@@ -1,7 +1,6 @@
 package cli
 
 import (
-	"encoding/json"
 	"fmt"
 	"io"
 
@@ -37,7 +36,7 @@ func newLintCommand(specLintService services.SpecLintService) *cobra.Command {
 			// 3. Map to a DTO and print it as JSON or as text, then hand back the service's verdict.
 			reportDTO := mappers.ToLintReportDTO(report)
 			if printJSON {
-				if printErr := printLintReportJSON(command.OutOrStdout(), reportDTO); printErr != nil {
+				if printErr := printIndentedJSON(command.OutOrStdout(), reportDTO); printErr != nil {
 					return printErr
 				}
 				return err
@@ -81,15 +80,4 @@ func lintCountWithNoun(count int, noun string) string {
 		return fmt.Sprintf("1 %s", noun)
 	}
 	return fmt.Sprintf("%d %ss", count, noun)
-}
-
-// printLintReportJSON prints the DTO as indented JSON and nothing else.
-func printLintReportJSON(output io.Writer, reportDTO dtos.LintReportDTO) error {
-	encoded, err := json.MarshalIndent(reportDTO, "", "  ")
-	// The DTO holds only strings, ints and bools, so this cannot fail today; the error is still returned, never ignored.
-	if err != nil {
-		return err
-	}
-	fmt.Fprintf(output, "%s\n", encoded)
-	return nil
 }

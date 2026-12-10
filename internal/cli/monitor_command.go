@@ -37,7 +37,7 @@ func newMonitorCommandWithNotifications(monitorService services.MonitorService,
 	monitorCommand := &cobra.Command{
 		Use:   "monitor",
 		Short: "Check the deployed workflow's monitors and capture failed runs as regression fixtures",
-		Args:  requireNoDeployArguments,
+		Args:  requireNoCommandArguments,
 		RunE: func(command *cobra.Command, arguments []string) error {
 			// 1. Call the service once. A tripped monitor still returns the full report with its error.
 			report, err := monitorService.CheckMonitors(command.Context())
@@ -51,7 +51,7 @@ func newMonitorCommandWithNotifications(monitorService services.MonitorService,
 
 			// 3. Print it, then return the service's error (exit 6 when a monitor tripped).
 			if printAsJSON {
-				if printError := printDeployJSON(command.OutOrStdout(), reportDTO); printError != nil {
+				if printError := printIndentedJSON(command.OutOrStdout(), reportDTO); printError != nil {
 					return printError
 				}
 				return err
@@ -63,7 +63,7 @@ func newMonitorCommandWithNotifications(monitorService services.MonitorService,
 	}
 
 	monitorCommand.Flags().BoolVar(&printAsJSON, "json", false, "print the report as JSON")
-	monitorCommand.SetFlagErrorFunc(deployFlagError)
+	monitorCommand.SetFlagErrorFunc(commandFlagError)
 	return monitorCommand
 }
 

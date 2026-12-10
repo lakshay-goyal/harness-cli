@@ -20,8 +20,6 @@ import (
 const probeRecordFolder = "probes"
 
 // newProbeCommand returns "forge probe". It makes one call: ProbeLive.
-// requireNoDeployArguments, deployFlagError and printDeployJSON (deploy_command.go) are generic helpers shared by
-// the deploy, runs, logs and probe commands, despite their names.
 func newProbeCommand(liveProbeService services.LiveProbeService) *cobra.Command {
 	var nodeIDs []string
 	var printAsJSON bool
@@ -29,7 +27,7 @@ func newProbeCommand(liveProbeService services.LiveProbeService) *cobra.Command 
 	probeCommand := &cobra.Command{
 		Use:   "probe",
 		Short: "Make the workflow's read calls with your credentials to confirm auth and scopes; never writes",
-		Args:  requireNoDeployArguments,
+		Args:  requireNoCommandArguments,
 		RunE: func(command *cobra.Command, arguments []string) error {
 			// 1. Read the flags into a request and check its shape.
 			request := requests.ProbeRequest{NodeIDs: nodeIDs, Trigger: models.LiveProbeTriggerManual}
@@ -48,7 +46,7 @@ func newProbeCommand(liveProbeService services.LiveProbeService) *cobra.Command 
 			// 4. Map to a DTO and print it as JSON or as text.
 			probeDTO := mappers.ToLiveProbeDTO(record, probeRecordPath(record.RunID))
 			if printAsJSON {
-				if printError := printDeployJSON(command.OutOrStdout(), probeDTO); printError != nil {
+				if printError := printIndentedJSON(command.OutOrStdout(), probeDTO); printError != nil {
 					return printError
 				}
 				return err
@@ -60,7 +58,7 @@ func newProbeCommand(liveProbeService services.LiveProbeService) *cobra.Command 
 
 	probeCommand.Flags().StringSliceVar(&nodeIDs, "node", nil, "probe only this read node (repeatable)")
 	probeCommand.Flags().BoolVar(&printAsJSON, "json", false, "print the probe result as JSON")
-	probeCommand.SetFlagErrorFunc(deployFlagError)
+	probeCommand.SetFlagErrorFunc(commandFlagError)
 	return probeCommand
 }
 

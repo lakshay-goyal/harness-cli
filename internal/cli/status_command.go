@@ -1,7 +1,6 @@
 package cli
 
 import (
-	"encoding/json"
 	"fmt"
 	"io"
 	"strings"
@@ -66,7 +65,7 @@ func newStatusCommand(projectService services.ProjectService) *cobra.Command {
 			// 2. Map to a DTO and print it as JSON or as text.
 			statusDTO := mappers.ToProjectStatusDTO(state)
 			if printAsJSON {
-				return printStatusJSON(command.OutOrStdout(), statusDTO)
+				return printIndentedJSON(command.OutOrStdout(), statusDTO)
 			}
 			return printStatusText(command.OutOrStdout(), statusDTO)
 		},
@@ -74,16 +73,6 @@ func newStatusCommand(projectService services.ProjectService) *cobra.Command {
 
 	statusCommand.Flags().BoolVar(&printAsJSON, "json", false, "print the status as JSON")
 	return statusCommand
-}
-
-// printStatusJSON prints only the DTO as indented JSON. JSON escapes control characters itself.
-func printStatusJSON(output io.Writer, statusDTO dtos.ProjectStatusDTO) error {
-	data, err := json.MarshalIndent(statusDTO, "", "  ")
-	if err != nil {
-		return err
-	}
-	_, err = fmt.Fprintf(output, "%s\n", data)
-	return err
 }
 
 // printStatusText prints the four project lines, the build cost, the phase table and a line

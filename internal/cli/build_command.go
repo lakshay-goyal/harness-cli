@@ -1,7 +1,6 @@
 package cli
 
 import (
-	"encoding/json"
 	"fmt"
 	"io"
 	"strings"
@@ -62,20 +61,10 @@ func requireNoBuildArguments(command *cobra.Command, arguments []string) error {
 // printBuildResult prints the DTO as JSON or as the §4.6 table.
 func printBuildResult(output io.Writer, buildDTO dtos.BuildDTO, printAsJSON bool) error {
 	if printAsJSON {
-		return printBuildJSON(output, buildDTO)
+		return printIndentedJSON(output, buildDTO)
 	}
 	printBuildText(output, buildDTO)
 	return nil
-}
-
-// printBuildJSON prints only the DTO as indented JSON.
-func printBuildJSON(output io.Writer, buildDTO dtos.BuildDTO) error {
-	encoded, err := json.MarshalIndent(buildDTO, "", "  ")
-	if err != nil {
-		return err
-	}
-	_, err = fmt.Fprintf(output, "%s\n", encoded)
-	return err
 }
 
 // printBuildText prints the header, one row per node (failures indented below), the totals and, after a passing
