@@ -8,6 +8,7 @@ import (
 	"io/fs"
 	"os"
 	"path/filepath"
+	"sort"
 	"strings"
 	"testing"
 	"time"
@@ -1573,5 +1574,190 @@ func TestDeployWrapperDoesNotBlockAProjectWithoutClaims(t *testing.T) {
 	}
 	if application.ClaimRecheckService == nil {
 		t.Error("expected the claim re-check service behind the deploy wrapper")
+	}
+}
+
+// waveNineNewScriptedApp builds the App on memory stores with the scripted core and the fake deployer.
+func waveNineNewScriptedApp(t *testing.T) *app.App {
+	t.Helper()
+
+	t.Setenv("FORGE_CORE", "scripted")
+	t.Setenv("FORGE_DEPLOYER", "fake")
+	application, err := app.NewAppWithDependencies(config.Config{}, storage.NewMemoryFileStore(), storage.NewMemoryFileStore(), testutil.DiscardLogger())
+	if err != nil {
+		t.Fatalf("expected no error, got %v", err)
+	}
+	return application
+}
+
+// waveNineRequireFailure fails the test unless the run failed (not exit 0) and its error text holds wantText.
+func waveNineRequireFailure(t *testing.T, result commandResult, wantText string) {
+	t.Helper()
+
+	if result.exitCode == 0 {
+		t.Fatalf("expected a failure, got exit 0:\n%s", result.standardOutput)
+	}
+	if !strings.Contains(result.errorOutput, wantText) {
+		t.Errorf("expected %q in the error output, got %q", wantText, result.errorOutput)
+	}
+}
+
+// S71 T01 (R01, R02, R04, D02, E08): the App builds the pipeline and the A/B service, and every wave 8 service they
+// need is still there (a nil one captured by value would only fail later).
+func TestNewAppWithDependenciesBuildsEveryWaveNineService(t *testing.T) {
+	application := waveNineNewScriptedApp(t)
+
+	if application.PipelineService == nil || application.BenchABService == nil {
+		t.Errorf("a wave 9 service is nil: pipeline %v, bench ab %v", application.PipelineService, application.BenchABService)
+	}
+	if application.FixLoopService == nil || application.BenchRunnerService == nil || application.BenchScorecardService == nil ||
+		application.ProcessRunner == nil || application.EventLogService == nil || application.GapService == nil ||
+		application.DesignService == nil || application.BuildService == nil || application.SimulationService == nil ||
+		application.AcceptanceService == nil || application.QuoteVerifierService == nil || application.ResearchFacetService == nil {
+		t.Errorf("a service the wave 9 services depend on is nil: %+v", application)
+	}
+	if application.AbsoluteProjectDirectory == "" {
+		t.Error("expected the absolute project directory to be set before wave 9 (E04)")
+	}
+}
+
+// S71 T02 (R05, E01, E27): the root command registers new, resume, research and bench ab, and bench lists ab, run, score.
+func TestRootCommandRegistersWaveNineCommands(t *testing.T) {
+	rootCommand := NewRootCommand(newTestApp(t))
+
+	for _, path := range [][]string{{"new"}, {"resume"}, {"research"}, {"bench", "ab"}} {
+		found, _, err := rootCommand.Find(path)
+		if err != nil || found == nil || found.Name() != path[len(path)-1] {
+			t.Errorf("expected command for path %v, got %v (error %v)", path, found, err)
+		}
+	}
+	benchCommand, _, _ := rootCommand.Find([]string{"bench"})
+	subCommandNames := []string{}
+	for _, child := range benchCommand.Commands() {
+		subCommandNames = append(subCommandNames, child.Name())
+	}
+	sort.Strings(subCommandNames)
+	if strings.Join(subCommandNames, ",") != "ab,run,score" {
+		t.Errorf("expected bench to list ab, run and score, got %v", subCommandNames)
+	}
+	helpResult := runForge(newTestApp(t), "bench", "--help")
+	for _, name := range []string{"ab", "run", "score"} {
+		if !strings.Contains(helpResult.standardOutput, name) {
+			t.Errorf("expected forge bench --help to list %q:\n%s", name, helpResult.standardOutput)
+		}
+	}
+}
+
+// S71 T03 (R06, E03): a bad FORGE_FIX_MAX_TRIES lets the App build; forge resume reaches verify and exits 2 naming it.
+func TestNewStopsAtVerifyWithABadFixBudget(t *testing.T) {
+	t.Setenv("FORGE_CORE", "scripted")
+	t.Setenv("FORGE_DEPLOYER", "fake")
+	t.Setenv("FORGE_FIX_MAX_TRIES", "99")
+	application, _, _ := waveSevenNewAppWithBuiltReadOnlyProject(t)
+
+	result := runForge(application, "resume")
+
+	if result.exitCode != apperrors.ExitCodeInvalidInput {
+		t.Fatalf("expected exit %d, got %d: %s", apperrors.ExitCodeInvalidInput, result.exitCode, result.errorOutput)
+	}
+	if !strings.Contains(result.errorOutput, "FORGE_FIX_MAX_TRIES") {
+		t.Errorf("expected FORGE_FIX_MAX_TRIES in %q", result.errorOutput)
+	}
+}
+
+// S71 T12 (R05, E10; new row, source edge case E10): forge new takes exactly one goal argument.
+func TestNewCommandThroughTheRootRefusesAWrongArgumentCount(t *testing.T) {
+	application := waveNineNewScriptedApp(t)
+
+	waveNineRequireFailure(t, runForge(application, "new"), "accepts 1 arg(s), received 0")
+	waveNineRequireFailure(t, runForge(application, "new", "one goal", "another goal"), "accepts 1 arg(s), received 2")
+}
+
+// S71 T13 (R05, E11; new row): the flag sets differ per command, and a missing required flag is a usage failure.
+func TestWaveNineCommandsRefuseFlagsTheyDoNotHave(t *testing.T) {
+	application := waveNineNewScriptedApp(t)
+
+	waveNineRequireFailure(t, runForge(application, "resume", "--use-defaults"), "unknown flag: --use-defaults")
+	waveNineRequireFailure(t, runForge(application, "research", "--use-defaults"), "unknown flag: --use-defaults")
+	waveNineRequireFailure(t, runForge(application, "bench", "ab", "--baseline", "A"), "candidate")
+}
+
+// S71 T14 (R05, E15; new row): forge resume and forge research in a folder without a project exit 3 (not found).
+func TestResumeAndResearchWithoutAProjectExitNotFound(t *testing.T) {
+	application := waveNineNewScriptedApp(t)
+
+	for _, commandName := range []string{"resume", "research"} {
+		result := runForge(application, commandName)
+		if result.exitCode != apperrors.ExitCodeNotFound {
+			t.Errorf("forge %s: expected exit %d, got %d: %s", commandName, apperrors.ExitCodeNotFound, result.exitCode, result.errorOutput)
+		}
+	}
+}
+
+// S71 T15 (R05, E27; new row): every wave 9 command is registered once, and forge --help still works.
+func TestRootCommandRegistersEachWaveNineCommandOnce(t *testing.T) {
+	rootCommand := NewRootCommand(newTestApp(t))
+
+	rootNameCounts := map[string]int{}
+	for _, child := range rootCommand.Commands() {
+		rootNameCounts[child.Name()]++
+	}
+	for _, name := range []string{"new", "resume", "research", "bench"} {
+		if rootNameCounts[name] != 1 {
+			t.Errorf("expected exactly one root command %q, got %d", name, rootNameCounts[name])
+		}
+	}
+	benchCommand, _, _ := rootCommand.Find([]string{"bench"})
+	benchNameCounts := map[string]int{}
+	for _, child := range benchCommand.Commands() {
+		benchNameCounts[child.Name()]++
+	}
+	if benchNameCounts["ab"] != 1 {
+		t.Errorf("expected exactly one bench ab command, got %d", benchNameCounts["ab"])
+	}
+	helpResult := runForge(newTestApp(t), "--help")
+	if helpResult.exitCode != 0 || !strings.Contains(helpResult.standardOutput, "research") {
+		t.Errorf("expected forge --help to exit 0 and list research, got %d:\n%s", helpResult.exitCode, helpResult.standardOutput)
+	}
+}
+
+// S71 T16 (R05, E23; new row): forge bench ab with --workers 0 exits 2 and names the flag instead of running.
+func TestBenchABWithZeroWorkersExitsInvalidInput(t *testing.T) {
+	application := waveNineNewScriptedApp(t)
+
+	result := runForge(application, "bench", "ab", "--baseline", "A", "--candidate", "B", "--workers", "0")
+
+	if result.exitCode != apperrors.ExitCodeInvalidInput {
+		t.Fatalf("expected exit %d, got %d: %s", apperrors.ExitCodeInvalidInput, result.exitCode, result.errorOutput)
+	}
+	if !strings.Contains(result.errorOutput, "workers") {
+		t.Errorf("expected the error to name workers, got %q", result.errorOutput)
+	}
+}
+
+// S71 T11 and T17 (R08, E30): the feature README records wave 9 as wired and S31 T34 as NOT RUN with its reason.
+func TestFeatureReadmeRecordsWaveNineWiringAndTheNotRunRow(t *testing.T) {
+	readmeBytes, err := os.ReadFile(filepath.Join("..", "..", "docs", "features", "002-forge-v1", "README.md"))
+	if err != nil {
+		t.Fatalf("could not read the feature README: %v", err)
+	}
+	readmeText := string(readmeBytes)
+
+	if !strings.Contains(readmeText, "wire-wave-9") {
+		t.Error("expected a wire-wave-9 row in the Wiring status")
+	}
+	notRunLine := ""
+	for _, line := range strings.Split(readmeText, "\n") {
+		if strings.Contains(line, "S31 T34") {
+			notRunLine = line
+		}
+	}
+	if !strings.Contains(notRunLine, "NOT RUN") || !strings.Contains(notRunLine, "no lazy Python sidecar client is specified") {
+		t.Errorf("expected S31 T34 recorded NOT RUN with its reason, got %q", notRunLine)
+	}
+	for _, command := range []string{"forge new", "forge resume", "forge research", "forge bench ab"} {
+		if !strings.Contains(readmeText, command) {
+			t.Errorf("expected the README to list %q", command)
+		}
 	}
 }
