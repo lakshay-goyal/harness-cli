@@ -13,7 +13,8 @@ import (
 	"strings"
 	"time"
 
-	"harness_cli/internal/adapters"
+	"harness_cli/internal/adapters/coreadapters"
+	"harness_cli/internal/adapters/eventadapters"
 	"harness_cli/internal/apperrors/deployerrors"
 	"harness_cli/internal/apperrors/monitorerrors"
 	"harness_cli/internal/apperrors/sharederrors"
@@ -171,8 +172,8 @@ type UpdateDependencies struct {
 	RegressionFixtureRepository monitorrepositories.RegressionFixtureRepository // S55
 	LockRepository              sharedrepositories.LockRepository               // S14, live project store
 	ProfileService              shared.ProfileService                           // S08
-	CoreAdapter                 adapters.CoreAdapter                            // S07
-	EventSink                   adapters.EventSink                              // S07 EventLogService
+	CoreAdapter                 coreadapters.CoreAdapter                        // S07
+	EventSink                   eventadapters.EventSink                         // S07 EventLogService
 	WorkspaceRepository         monitorrepositories.UpdateWorkspaceRepository   // D21
 	CandidateFactory            CandidateServicesFactory
 	ShadowRunService            simulate.ShadowRunService
@@ -836,8 +837,8 @@ func buildUpdateArchitectPrompt(triggerKind string, change string, liveSpec *des
 
 // runArchitect runs the architect once (a new session when resumeSessionID is "") and adds its cost to the record.
 // It may not write any file (D04).
-func (service *updateService) runArchitect(ctx context.Context, run *updateRun, architect updateArchitect, prompt string, resumeSessionID string) (adapters.AgentRunResult, error) {
-	request := adapters.AgentRunRequest{
+func (service *updateService) runArchitect(ctx context.Context, run *updateRun, architect updateArchitect, prompt string, resumeSessionID string) (coreadapters.AgentRunResult, error) {
+	request := coreadapters.AgentRunRequest{
 		RunID:            run.record.UpdateID,
 		ProfileName:      sharedmodels.ProfileArchitect,
 		SystemPrompt:     architect.systemPrompt,
@@ -852,7 +853,7 @@ func (service *updateService) runArchitect(ctx context.Context, run *updateRun, 
 	}
 	result, err := service.dependencies.CoreAdapter.Run(ctx, request, service.dependencies.EventSink)
 	if err != nil {
-		return adapters.AgentRunResult{}, err
+		return coreadapters.AgentRunResult{}, err
 	}
 	run.record.ArchitectCostUSD += result.Usage.CostUSD
 	return result, nil

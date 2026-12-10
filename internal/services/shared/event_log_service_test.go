@@ -11,7 +11,9 @@ import (
 	"testing"
 	"time"
 
-	"harness_cli/internal/adapters"
+	"harness_cli/internal/adapters/coreadapters"
+	"harness_cli/internal/adapters/eventadapters"
+	"harness_cli/internal/adapters/scriptedadapters"
 	"harness_cli/internal/apperrors/sharederrors"
 	"harness_cli/internal/repositories/sharedrepositories"
 	"harness_cli/internal/storage"
@@ -72,9 +74,9 @@ func readEventLogLines(t *testing.T, fileStore storage.FileStore) []string {
 }
 
 // decodeEventLine decodes one stored line.
-func decodeEventLine(t *testing.T, line string) adapters.Event {
+func decodeEventLine(t *testing.T, line string) eventadapters.Event {
 	t.Helper()
-	var storedEvent adapters.Event
+	var storedEvent eventadapters.Event
 	if err := json.Unmarshal([]byte(line), &storedEvent); err != nil {
 		t.Fatalf("could not decode the line %s: %v", line, err)
 	}
@@ -92,29 +94,29 @@ func decodeDataObject(t *testing.T, data []byte) map[string]any {
 }
 
 // assistantTextEvent builds an assistant_text event with raw data.
-func assistantTextEvent(data string) adapters.Event {
-	return adapters.Event{RunID: testRunID, Type: adapters.EventTypeAssistantText, Data: json.RawMessage(data)}
+func assistantTextEvent(data string) eventadapters.Event {
+	return eventadapters.Event{RunID: testRunID, Type: eventadapters.EventTypeAssistantText, Data: json.RawMessage(data)}
 }
 
 // legalRunFinishedData is the run_finished payload of the §4.7 example.
-func legalRunFinishedData() adapters.RunFinishedData {
-	return adapters.RunFinishedData{
+func legalRunFinishedData() eventadapters.RunFinishedData {
+	return eventadapters.RunFinishedData{
 		ProfileName: "researcher",
 		SessionID:   "sess-legal-1",
-		StopReason:  adapters.StopReasonCompleted,
+		StopReason:  coreadapters.StopReasonCompleted,
 		NumTurns:    3,
-		Usage:       adapters.Usage{Model: "claude-opus-5-5", InputTokens: 1200, OutputTokens: 300, CostUSD: 0.0315},
+		Usage:       eventadapters.Usage{Model: "claude-opus-5-5", InputTokens: 1200, OutputTokens: 300, CostUSD: 0.0315},
 	}
 }
 
 // runFinishedEvent encodes a run_finished payload into an event.
-func runFinishedEvent(t *testing.T, data adapters.RunFinishedData) adapters.Event {
+func runFinishedEvent(t *testing.T, data eventadapters.RunFinishedData) eventadapters.Event {
 	t.Helper()
 	encodedData, err := json.Marshal(data)
 	if err != nil {
 		t.Fatalf("could not encode the payload: %v", err)
 	}
-	return adapters.Event{RunID: testRunID, Type: adapters.EventTypeRunFinished, Data: encodedData}
+	return eventadapters.Event{RunID: testRunID, Type: eventadapters.EventTypeRunFinished, Data: encodedData}
 }
 
 // assertInvalidEventField checks the error is ErrInvalidEvent naming the field, exit 1.
@@ -265,12 +267,12 @@ func TestEmitStampsTimeVersionAndAppendsOneLine(t *testing.T) {
 	indiaTime := time.Date(2026, 11, 28, 14, 30, 0, 0, time.FixedZone("IST", 5*60*60+30*60))
 	testCases := []struct {
 		name         string
-		event        adapters.Event
+		event        eventadapters.Event
 		expectedAt   time.Time
 		expectedData string
 	}{
 		{name: "zero At is stamped with the clock (E18)", event: assistantTextEvent(`{"text":"hi"}`), expectedAt: testutil.FixedTime, expectedData: `{"text":"hi"}`},
-		{name: "nil data is stored as an empty object (E20)", event: adapters.Event{RunID: testRunID, Type: adapters.EventTypeAssistantText}, expectedAt: testutil.FixedTime, expectedData: `{}`},
+		{name: "nil data is stored as an empty object (E20)", event: eventadapters.Event{RunID: testRunID, Type: eventadapters.EventTypeAssistantText}, expectedAt: testutil.FixedTime, expectedData: `{}`},
 		{name: "empty data is stored as an empty object (E20)", event: assistantTextEvent(``), expectedAt: testutil.FixedTime, expectedData: `{}`},
 	}
 
@@ -292,7 +294,7 @@ func TestEmitStampsTimeVersionAndAppendsOneLine(t *testing.T) {
 			if !storedEvent.At.Equal(testCase.expectedAt) {
 				t.Errorf("expected At %v, got %v", testCase.expectedAt, storedEvent.At)
 			}
-			if storedEvent.RunID != testRunID || storedEvent.Type != adapters.EventTypeAssistantText || storedEvent.SchemaVersion != adapters.CurrentEventSchemaVersion {
+			if storedEvent.RunID != testRunID || storedEvent.Type != eventadapters.EventTypeAssistantText || storedEvent.SchemaVersion != eventadapters.CurrentEventSchemaVersion {
 				t.Errorf("unexpected stored event: %+v", storedEvent)
 			}
 			if string(storedEvent.Data) != testCase.expectedData {
@@ -341,11 +343,11 @@ func TestEmitOverwritesACallerSchemaVersion(t *testing.T) {
 func TestEmitRejectsInvalidEvents(t *testing.T) {
 	testCases := []struct {
 		name          string
-		event         adapters.Event
+		event         eventadapters.Event
 		expectedField string
 	}{
-		{name: "unknown type chat", event: adapters.Event{RunID: testRunID, Type: "chat", Data: json.RawMessage(`{}`)}, expectedField: "type"},
-		{name: "blank run id", event: adapters.Event{RunID: "", Type: adapters.EventTypeAssistantText, Data: json.RawMessage(`{}`)}, expectedField: "run_id"},
+		{name: "unknown type chat", event: eventadapters.Event{RunID: testRunID, Type: "chat", Data: json.RawMessage(`{}`)}, expectedField: "type"},
+		{name: "blank run id", event: eventadapters.Event{RunID: "", Type: eventadapters.EventTypeAssistantText, Data: json.RawMessage(`{}`)}, expectedField: "run_id"},
 		{name: "data is a string", event: assistantTextEvent(`"hello"`), expectedField: "data"},
 		{name: "data is an array", event: assistantTextEvent(`[1]`), expectedField: "data"},
 	}
@@ -367,12 +369,12 @@ func TestEmitRejectsInvalidEvents(t *testing.T) {
 func TestEmitRejectsBlankRunIdsNullDataAndBrokenJSON(t *testing.T) {
 	testCases := []struct {
 		name          string
-		event         adapters.Event
+		event         eventadapters.Event
 		expectedField string
 	}{
-		{name: "spaces-only run id", event: adapters.Event{RunID: "   ", Type: adapters.EventTypeAssistantText, Data: json.RawMessage(`{}`)}, expectedField: "run_id"},
-		{name: "blank type", event: adapters.Event{RunID: testRunID, Type: "", Data: json.RawMessage(`{}`)}, expectedField: "type"},
-		{name: "type in other letter case", event: adapters.Event{RunID: testRunID, Type: "Usage", Data: json.RawMessage(`{}`)}, expectedField: "type"},
+		{name: "spaces-only run id", event: eventadapters.Event{RunID: "   ", Type: eventadapters.EventTypeAssistantText, Data: json.RawMessage(`{}`)}, expectedField: "run_id"},
+		{name: "blank type", event: eventadapters.Event{RunID: testRunID, Type: "", Data: json.RawMessage(`{}`)}, expectedField: "type"},
+		{name: "type in other letter case", event: eventadapters.Event{RunID: testRunID, Type: "Usage", Data: json.RawMessage(`{}`)}, expectedField: "type"},
 		{name: "null data", event: assistantTextEvent(`null`), expectedField: "data"},
 		{name: "truncated data", event: assistantTextEvent(`{"a":`), expectedField: "data"},
 	}
@@ -532,19 +534,19 @@ func TestRunFinishedSavesTheSessionAndAddsTheCost(t *testing.T) {
 	if err != nil {
 		t.Fatalf("expected sessions/sess-legal-1.json, got %v", err)
 	}
-	var storedRecord adapters.SessionRecord
+	var storedRecord coreadapters.SessionRecord
 	if err := json.Unmarshal(storedData, &storedRecord); err != nil {
 		t.Fatalf("could not decode the session record: %v", err)
 	}
-	expectedRecord := adapters.SessionRecord{
+	expectedRecord := coreadapters.SessionRecord{
 		SchemaVersion:       1,
 		SessionID:           "sess-legal-1",
 		RunID:               testRunID,
 		ProfileName:         "researcher",
-		StopReason:          adapters.StopReasonCompleted,
+		StopReason:          coreadapters.StopReasonCompleted,
 		RunCount:            1,
 		LastReportedCostUSD: 0.0315,
-		Usage:               adapters.Usage{Model: "claude-opus-5-5", InputTokens: 1200, OutputTokens: 300, CostUSD: 0.0315},
+		Usage:               eventadapters.Usage{Model: "claude-opus-5-5", InputTokens: 1200, OutputTokens: 300, CostUSD: 0.0315},
 		CreatedAt:           testutil.FixedTime,
 		UpdatedAt:           testutil.FixedTime,
 	}
@@ -594,7 +596,7 @@ func TestRunFinishedWithUnsafeIdsOrCostIsRejected(t *testing.T) {
 			fileStore := storage.NewMemoryFileStore()
 			recorder := &testutil.RecordingBuildCostRecorder{}
 			service := newTestEventLogService(fileStore, recorder, NewPassThroughEventRedactor())
-			event := adapters.Event{RunID: testRunID, Type: adapters.EventTypeRunFinished, Data: json.RawMessage(testCase.dataJSON)}
+			event := eventadapters.Event{RunID: testRunID, Type: eventadapters.EventTypeRunFinished, Data: json.RawMessage(testCase.dataJSON)}
 
 			err := service.Emit(event)
 
@@ -666,7 +668,7 @@ func TestRunFinishedWithUndecodablePayloadIsRejected(t *testing.T) {
 		t.Run(testCase.name, func(t *testing.T) {
 			fileStore := storage.NewMemoryFileStore()
 			service := newTestEventLogService(fileStore, &testutil.RecordingBuildCostRecorder{}, NewPassThroughEventRedactor())
-			event := adapters.Event{RunID: testRunID, Type: adapters.EventTypeRunFinished, Data: json.RawMessage(testCase.dataJSON)}
+			event := eventadapters.Event{RunID: testRunID, Type: eventadapters.EventTypeRunFinished, Data: json.RawMessage(testCase.dataJSON)}
 
 			err := service.Emit(event)
 
@@ -679,10 +681,10 @@ func TestRunFinishedWithUndecodablePayloadIsRejected(t *testing.T) {
 // seedSessionRecord saves a session record with a last reported cost, as an earlier run would have.
 func seedSessionRecord(t *testing.T, fileStore storage.FileStore, sessionID string, lastReportedCostUSD float64) {
 	t.Helper()
-	record := &adapters.SessionRecord{
+	record := &coreadapters.SessionRecord{
 		SchemaVersion: 1, SessionID: sessionID, RunID: "run-earlier", ProfileName: "researcher",
-		StopReason: adapters.StopReasonCompleted, RunCount: 1, LastReportedCostUSD: lastReportedCostUSD,
-		Usage:     adapters.Usage{CostUSD: lastReportedCostUSD},
+		StopReason: coreadapters.StopReasonCompleted, RunCount: 1, LastReportedCostUSD: lastReportedCostUSD,
+		Usage:     eventadapters.Usage{CostUSD: lastReportedCostUSD},
 		CreatedAt: testutil.FixedTime.Add(-time.Hour), UpdatedAt: testutil.FixedTime.Add(-time.Hour),
 	}
 	if err := sharedrepositories.NewSessionRepository(fileStore).SaveSession(record); err != nil {
@@ -842,10 +844,10 @@ func TestRunFinishedWithUnreadableSessionRecordReturnsLoadingError(t *testing.T)
 func TestListEventsFiltersByRunInFileOrder(t *testing.T) {
 	fileStore := storage.NewMemoryFileStore()
 	service := newTestEventLogService(fileStore, &testutil.RecordingBuildCostRecorder{}, NewPassThroughEventRedactor())
-	emittedEvents := []adapters.Event{
-		{RunID: "run-a", Type: adapters.EventTypeRunStarted, Data: json.RawMessage(`{"profile_name":"researcher"}`)},
-		{RunID: "run-b", Type: adapters.EventTypeRunStarted, Data: json.RawMessage(`{"profile_name":"builder"}`)},
-		{RunID: "run-a", Type: adapters.EventTypeAssistantText, Data: json.RawMessage(`{"text":"a2"}`)},
+	emittedEvents := []eventadapters.Event{
+		{RunID: "run-a", Type: eventadapters.EventTypeRunStarted, Data: json.RawMessage(`{"profile_name":"researcher"}`)},
+		{RunID: "run-b", Type: eventadapters.EventTypeRunStarted, Data: json.RawMessage(`{"profile_name":"builder"}`)},
+		{RunID: "run-a", Type: eventadapters.EventTypeAssistantText, Data: json.RawMessage(`{"text":"a2"}`)},
 	}
 	for _, event := range emittedEvents {
 		if err := service.Emit(event); err != nil {
@@ -861,7 +863,7 @@ func TestListEventsFiltersByRunInFileOrder(t *testing.T) {
 	if runAError != nil || allError != nil || spacesError != nil || unknownError != nil {
 		t.Fatalf("expected no errors, got %v %v %v %v", runAError, allError, spacesError, unknownError)
 	}
-	if len(runAEvents) != 2 || runAEvents[0].Type != adapters.EventTypeRunStarted || runAEvents[1].Type != adapters.EventTypeAssistantText {
+	if len(runAEvents) != 2 || runAEvents[0].Type != eventadapters.EventTypeRunStarted || runAEvents[1].Type != eventadapters.EventTypeAssistantText {
 		t.Errorf("expected run-a's two events in order, got %+v", runAEvents)
 	}
 	if len(allEvents) != 3 || allEvents[1].RunID != "run-b" {
@@ -1023,11 +1025,11 @@ func TestScriptedRunThroughEventLogAddsBuildCost(t *testing.T) {
 	fileStore := storage.NewMemoryFileStore()
 	recorder := &testutil.RecordingBuildCostRecorder{}
 	service := newTestEventLogService(fileStore, recorder, NewPassThroughEventRedactor())
-	core, err := adapters.NewScriptedCoreAdapter("../../testutil/testdata/scripts/core_pipeline.json")
+	core, err := scriptedadapters.NewScriptedCoreAdapter("../../testutil/testdata/scripts/core_pipeline.json")
 	if err != nil {
 		t.Fatalf("could not load the script: %v", err)
 	}
-	request := adapters.AgentRunRequest{RunID: testRunID, ProfileName: "researcher", Prompt: "Research facet: legal", Model: "claude-opus-5-5"}
+	request := coreadapters.AgentRunRequest{RunID: testRunID, ProfileName: "researcher", Prompt: "Research facet: legal", Model: "claude-opus-5-5"}
 
 	_, runError := core.Run(context.Background(), request, service)
 
@@ -1053,8 +1055,8 @@ func TestScriptedRunThroughEventLogAddsBuildCost(t *testing.T) {
 func TestEmitAcceptsAnOutcomeCheckEvent(t *testing.T) {
 	fileStore := storage.NewMemoryFileStore()
 	service := newTestEventLogService(fileStore, &testutil.RecordingBuildCostRecorder{}, NewPassThroughEventRedactor())
-	event := adapters.Event{
-		RunID: "agent-eval-1", Type: adapters.EventTypeOutcomeCheck,
+	event := eventadapters.Event{
+		RunID: "agent-eval-1", Type: eventadapters.EventTypeOutcomeCheck,
 		Data: json.RawMessage(`{"assertion":"tracker has 3 rows","passed":true,"message":""}`),
 	}
 
@@ -1068,14 +1070,14 @@ func TestEmitAcceptsAnOutcomeCheckEvent(t *testing.T) {
 		t.Fatalf("expected one line, got %d", len(storedLines))
 	}
 	storedEvent := decodeEventLine(t, storedLines[0])
-	var payload adapters.OutcomeCheckPayload
+	var payload eventadapters.OutcomeCheckPayload
 	if err := json.Unmarshal(storedEvent.Data, &payload); err != nil {
 		t.Fatalf("could not decode the payload: %v", err)
 	}
 	if storedEvent.Type != "outcome_check" || payload.Assertion != "tracker has 3 rows" || !payload.Passed || payload.Message != "" {
 		t.Errorf("unexpected stored outcome check: %+v / %+v", storedEvent, payload)
 	}
-	encodedPayload, err := json.Marshal(adapters.OutcomeCheckPayload{Assertion: "a", Passed: false, Message: "m"})
+	encodedPayload, err := json.Marshal(eventadapters.OutcomeCheckPayload{Assertion: "a", Passed: false, Message: "m"})
 	if err != nil {
 		t.Fatalf("could not encode the payload: %v", err)
 	}

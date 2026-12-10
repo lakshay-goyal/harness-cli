@@ -4,7 +4,7 @@ import (
 	"encoding/json"
 	"path"
 
-	"harness_cli/internal/adapters"
+	"harness_cli/internal/adapters/coreadapters"
 	"harness_cli/internal/storage"
 )
 
@@ -17,9 +17,9 @@ const sessionFileExtension = ".json"
 // SessionRepository saves and loads sessions/<session-id>.json (pretty JSON, atomic WriteFile).
 // It takes ids the service has already checked, so an id never escapes sessions/.
 type SessionRepository interface {
-	SaveSession(record *adapters.SessionRecord) error
+	SaveSession(record *coreadapters.SessionRecord) error
 	// FindSession returns the saved record; a missing one is an error matching fs.ErrNotExist.
-	FindSession(sessionID string) (*adapters.SessionRecord, error)
+	FindSession(sessionID string) (*coreadapters.SessionRecord, error)
 }
 
 type sessionRepository struct {
@@ -32,7 +32,7 @@ func NewSessionRepository(fileStore storage.FileStore) SessionRepository {
 }
 
 // SaveSession writes the record as pretty JSON to sessions/<session-id>.json.
-func (repository *sessionRepository) SaveSession(record *adapters.SessionRecord) error {
+func (repository *sessionRepository) SaveSession(record *coreadapters.SessionRecord) error {
 	data, err := json.MarshalIndent(record, "", "  ")
 	if err != nil {
 		return err
@@ -41,13 +41,13 @@ func (repository *sessionRepository) SaveSession(record *adapters.SessionRecord)
 }
 
 // FindSession reads and decodes sessions/<session-id>.json.
-func (repository *sessionRepository) FindSession(sessionID string) (*adapters.SessionRecord, error) {
+func (repository *sessionRepository) FindSession(sessionID string) (*coreadapters.SessionRecord, error) {
 	data, err := repository.fileStore.ReadFile(sessionFilePath(sessionID))
 	if err != nil {
 		return nil, err
 	}
 
-	var record adapters.SessionRecord
+	var record coreadapters.SessionRecord
 	if err := json.Unmarshal(data, &record); err != nil {
 		return nil, err
 	}

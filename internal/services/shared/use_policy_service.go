@@ -13,7 +13,8 @@ import (
 	"time"
 	"unicode"
 
-	"harness_cli/internal/adapters"
+	"harness_cli/internal/adapters/coreadapters"
+	"harness_cli/internal/adapters/eventadapters"
 	"harness_cli/internal/apperrors/sharederrors"
 	"harness_cli/internal/models/intakemodels"
 	"harness_cli/internal/models/sharedmodels"
@@ -68,8 +69,8 @@ type UsePolicySettings struct {
 }
 
 type usePolicyService struct {
-	coreAdapter adapters.CoreAdapter
-	eventSink   adapters.EventSink
+	coreAdapter coreadapters.CoreAdapter
+	eventSink   eventadapters.EventSink
 	settings    UsePolicySettings
 	logger      *slog.Logger
 	currentTime func() time.Time
@@ -93,8 +94,8 @@ type classifierAnswer struct {
 
 // NewUsePolicyService builds the service. eventSink receives the classifier run's events.
 func NewUsePolicyService(
-	coreAdapter adapters.CoreAdapter,
-	eventSink adapters.EventSink,
+	coreAdapter coreadapters.CoreAdapter,
+	eventSink eventadapters.EventSink,
 	settings UsePolicySettings,
 	logger *slog.Logger,
 	currentTime func() time.Time,
@@ -418,8 +419,8 @@ func NewPolicyRunID(now time.Time) (string, error) {
 }
 
 // buildClassifierRequest is the one-turn, no-tool call on the helper model with the strict verdict schema.
-func (service *usePolicyService) buildClassifierRequest(runID string, ruleSet *sharedmodels.UsePolicyRuleSet, goal string) adapters.AgentRunRequest {
-	return adapters.AgentRunRequest{
+func (service *usePolicyService) buildClassifierRequest(runID string, ruleSet *sharedmodels.UsePolicyRuleSet, goal string) coreadapters.AgentRunRequest {
+	return coreadapters.AgentRunRequest{
 		RunID:            runID,
 		ProfileName:      policyClassifierProfileName,
 		SystemPrompt:     buildClassifierSystemPrompt(ruleSet),
@@ -492,8 +493,8 @@ func lowerCaseASCII(text string) string {
 
 // parseClassifierAnswer reads the run's structured output (never FinalText) as exactly one verdict
 // object, sanitises its reasons and checks the §4.5 consistency table.
-func parseClassifierAnswer(result adapters.AgentRunResult) (classifierAnswer, error) {
-	if result.StopReason != adapters.StopReasonCompleted {
+func parseClassifierAnswer(result coreadapters.AgentRunResult) (classifierAnswer, error) {
+	if result.StopReason != coreadapters.StopReasonCompleted {
 		return classifierAnswer{}, sharederrors.NewErrPolicyClassifierFailed("stop_reason:"+result.StopReason, nil)
 	}
 	structuredOutput := bytes.TrimSpace(result.StructuredOutputJSON)

@@ -18,7 +18,8 @@ import (
 	"time"
 	"unicode/utf8"
 
-	"harness_cli/internal/adapters"
+	"harness_cli/internal/adapters/coreadapters"
+	"harness_cli/internal/adapters/eventadapters"
 	"harness_cli/internal/apperrors/researcherrors"
 	"harness_cli/internal/assets"
 	"harness_cli/internal/dtos/researchdtos"
@@ -58,8 +59,8 @@ type GapDependencies struct {
 	IntentService      intake.IntentService                    // S04
 	ResearchRepository researchrepositories.ResearchRepository // S06
 	ProfileService     shared.ProfileService                   // S08
-	CoreAdapter        adapters.CoreAdapter                    // S07
-	EventSink          adapters.EventSink                      // S07 (EventLogService in production)
+	CoreAdapter        coreadapters.CoreAdapter                // S07
+	EventSink          eventadapters.EventSink                 // S07 (EventLogService in production)
 }
 
 // GapSettings are plain values from wiring.
@@ -222,18 +223,18 @@ func (service *gapService) runGapAnalysis(ctx context.Context) (GapAnalysis, err
 }
 
 // prepareGapRequest reads the intent, builds the prompt and makes the run request of the researcher.
-func (service *gapService) prepareGapRequest(verifiedClaims []researchmodels.Claim) (*intakemodels.IntentContract, adapters.AgentRunRequest, error) {
+func (service *gapService) prepareGapRequest(verifiedClaims []researchmodels.Claim) (*intakemodels.IntentContract, coreadapters.AgentRunRequest, error) {
 	intent, err := service.dependencies.IntentService.GetIntent()
 	if err != nil {
-		return nil, adapters.AgentRunRequest{}, service.logGapFailure("loading the intent for the gap analysis failed", err)
+		return nil, coreadapters.AgentRunRequest{}, service.logGapFailure("loading the intent for the gap analysis failed", err)
 	}
 	prompt, err := buildGapAnalysisPrompt(intent, verifiedClaims)
 	if err != nil {
-		return nil, adapters.AgentRunRequest{}, service.logGapFailure("building the gap prompt failed", err)
+		return nil, coreadapters.AgentRunRequest{}, service.logGapFailure("building the gap prompt failed", err)
 	}
 	request, err := service.buildGapRunRequest(prompt)
 	if err != nil {
-		return nil, adapters.AgentRunRequest{}, err
+		return nil, coreadapters.AgentRunRequest{}, err
 	}
 	return intent, request, nil
 }
@@ -429,20 +430,20 @@ func buildGapAnalysisPrompt(intent *intakemodels.IntentContract, verifiedClaims 
 
 // buildGapRunRequest fills the agent run request from the researcher profile, with no tools and no
 // write paths (D02).
-func (service *gapService) buildGapRunRequest(prompt string) (adapters.AgentRunRequest, error) {
+func (service *gapService) buildGapRunRequest(prompt string) (coreadapters.AgentRunRequest, error) {
 	profile, err := service.dependencies.ProfileService.GetProfile(sharedmodels.ProfileResearcher)
 	if err != nil {
-		return adapters.AgentRunRequest{}, service.logGapFailure("loading the researcher profile failed", err)
+		return coreadapters.AgentRunRequest{}, service.logGapFailure("loading the researcher profile failed", err)
 	}
 	systemPrompt, err := service.dependencies.ProfileService.GetSystemPrompt(*profile)
 	if err != nil {
-		return adapters.AgentRunRequest{}, service.logGapFailure("loading the researcher system prompt failed", err)
+		return coreadapters.AgentRunRequest{}, service.logGapFailure("loading the researcher system prompt failed", err)
 	}
 	runID, err := newGapRunID(service.currentTime())
 	if err != nil {
-		return adapters.AgentRunRequest{}, service.logGapFailure("making a gap run id failed", researcherrors.NewErrGapAnalysisFailed("cannot make a run id", err))
+		return coreadapters.AgentRunRequest{}, service.logGapFailure("making a gap run id failed", researcherrors.NewErrGapAnalysisFailed("cannot make a run id", err))
 	}
-	return adapters.AgentRunRequest{
+	return coreadapters.AgentRunRequest{
 		RunID:            runID,
 		ProfileName:      sharedmodels.ProfileResearcher,
 		SystemPrompt:     systemPrompt,
@@ -468,14 +469,14 @@ func newGapRunID(now time.Time) (string, error) {
 
 // runGapAnalysisCall runs the researcher under the call timeout and returns its structured output.
 // The run's events (and so its cost) reach the event sink (D10).
-func (service *gapService) runGapAnalysisCall(ctx context.Context, request adapters.AgentRunRequest) (json.RawMessage, error) {
+func (service *gapService) runGapAnalysisCall(ctx context.Context, request coreadapters.AgentRunRequest) (json.RawMessage, error) {
 	callContext, cancelCall := context.WithTimeout(ctx, service.gapCallTimeout())
 	defer cancelCall()
 	result, err := service.dependencies.CoreAdapter.Run(callContext, request, service.dependencies.EventSink)
 	if err != nil {
 		return nil, service.logGapFailure("the gap analysis call failed", researcherrors.NewErrGapAnalysisFailed("", err))
 	}
-	if result.StopReason != adapters.StopReasonCompleted {
+	if result.StopReason != coreadapters.StopReasonCompleted {
 		reason := fmt.Sprintf("the researcher stopped with %q", result.StopReason)
 		return nil, service.logGapFailure("the gap analysis call did not complete", researcherrors.NewErrGapAnalysisFailed(reason, nil))
 	}

@@ -15,7 +15,7 @@ import (
 	"time"
 	"unicode"
 
-	"harness_cli/internal/adapters"
+	"harness_cli/internal/adapters/prompteradapters"
 	"harness_cli/internal/assets"
 	"harness_cli/internal/cron"
 	"harness_cli/internal/models/benchmodels"
@@ -288,7 +288,7 @@ func TestSeedBenchTasksLoadAndAreConsistent(t *testing.T) {
 	for _, task := range tasks {
 		benchSeedCheckEnums(t, task)
 		benchSeedCheckGapIdentifiers(t, task)
-		if err := adapters.CheckPersona(task.Persona); err != nil {
+		if err := prompteradapters.CheckPersona(task.Persona); err != nil {
 			t.Errorf("%s: the persona breaks a CheckPersona rule: %v", task.ID, err)
 		}
 		if task.ReferenceSpec == nil {
@@ -375,7 +375,7 @@ func TestSeedPersonasListTheGatesNeededToReachSimulate(t *testing.T) {
 		if _, listsAccept := task.Persona.Gates[sharedmodels.PersonaGateAccept]; listsAccept {
 			t.Errorf("%s: a seed persona must not list the accept gate", task.ID)
 		}
-		if err := adapters.CheckPersona(task.Persona); err != nil {
+		if err := prompteradapters.CheckPersona(task.Persona); err != nil {
 			t.Errorf("%s: the persona breaks a CheckPersona rule: %v", task.ID, err)
 		}
 	}

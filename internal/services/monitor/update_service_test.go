@@ -11,7 +11,7 @@ import (
 	"time"
 	"unicode/utf8"
 
-	"harness_cli/internal/adapters"
+	"harness_cli/internal/adapters/coreadapters"
 	"harness_cli/internal/apperrors/deployerrors"
 	"harness_cli/internal/apperrors/monitorerrors"
 	"harness_cli/internal/apperrors/sharederrors"
@@ -854,7 +854,7 @@ func updateTestProposalWithSummary(t *testing.T, specJSON string, summary string
 }
 
 // updateTestAssertRepairRequest checks the repair run: same session, the §4.5 repair prompt and one problem line.
-func updateTestAssertRepairRequest(t *testing.T, request adapters.AgentRunRequest, wantProblem string) {
+func updateTestAssertRepairRequest(t *testing.T, request coreadapters.AgentRunRequest, wantProblem string) {
 	t.Helper()
 
 	if request.ResumeSessionID != updateTestSessionID {

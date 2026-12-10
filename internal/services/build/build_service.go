@@ -8,7 +8,8 @@ import (
 	"log/slog"
 	"time"
 
-	"harness_cli/internal/adapters"
+	"harness_cli/internal/adapters/coreadapters"
+	"harness_cli/internal/adapters/eventadapters"
 	"harness_cli/internal/apperrors/builderrors"
 	"harness_cli/internal/assets"
 	"harness_cli/internal/models/buildmodels"
@@ -49,8 +50,8 @@ type BuildDependencies struct {
 	CompileService        CompileService
 	TestGenerationService TestGenerationService
 	L1RunnerService       L1RunnerService
-	CoreAdapter           adapters.CoreAdapter
-	EventSink             adapters.EventSink // the S07 EventLogService; it adds each run's cost to the project
+	CoreAdapter           coreadapters.CoreAdapter
+	EventSink             eventadapters.EventSink // the S07 EventLogService; it adds each run's cost to the project
 	ProjectFileStore      storage.FileStore
 	DeploymentRepository  deployrepositories.DeploymentRepository // S51; a canary or live deployment is never rebuilt in place
 }
@@ -69,8 +70,8 @@ type buildService struct {
 	compileService        CompileService
 	testGenerationService TestGenerationService
 	l1RunnerService       L1RunnerService
-	coreAdapter           adapters.CoreAdapter
-	eventSink             adapters.EventSink
+	coreAdapter           coreadapters.CoreAdapter
+	eventSink             eventadapters.EventSink
 	projectFileStore      storage.FileStore
 	deploymentRepository  deployrepositories.DeploymentRepository
 	settings              BuildSettings
@@ -367,8 +368,8 @@ func (service *buildService) newBuildRunID() (string, error) {
 }
 
 // builderRequest is the §4.4 request: read-only tools, the node's own paths, the node_body schema, a fresh session.
-func (service *buildService) builderRequest(run *buildRun, runID string, prompt string, allowedPaths []string) adapters.AgentRunRequest {
-	return adapters.AgentRunRequest{
+func (service *buildService) builderRequest(run *buildRun, runID string, prompt string, allowedPaths []string) coreadapters.AgentRunRequest {
+	return coreadapters.AgentRunRequest{
 		RunID:            runID,
 		ProfileName:      sharedmodels.ProfileBuilder,
 		SystemPrompt:     run.systemPrompt,

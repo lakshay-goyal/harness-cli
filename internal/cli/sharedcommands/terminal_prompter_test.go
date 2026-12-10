@@ -11,7 +11,7 @@ import (
 	"strings"
 	"testing"
 
-	"harness_cli/internal/adapters"
+	"harness_cli/internal/adapters/prompteradapters"
 	"harness_cli/internal/apperrors/sharederrors"
 	"harness_cli/internal/models/sharedmodels"
 	"harness_cli/internal/services/shared"
@@ -19,7 +19,7 @@ import (
 
 // Compile-time proof that both prompters can be used as services.Prompter (T30, R23).
 var _ shared.Prompter = (*TerminalPrompter)(nil)
-var _ shared.Prompter = (*adapters.AnswerFilePrompter)(nil)
+var _ shared.Prompter = (*prompteradapters.AnswerFilePrompter)(nil)
 
 // prompterTestFailingReader fails every read with the given error.
 type prompterTestFailingReader struct {
@@ -345,7 +345,7 @@ func TestTerminalPrompterRejectsATooLongLine(t *testing.T) {
 
 // T24 (R05, R12): a line of exactly 65536 bytes is accepted, with LF or CRLF; 65537 bytes is rejected.
 func TestTerminalPrompterAcceptsALineOfExactlyTheLimit(t *testing.T) {
-	limitText := strings.Repeat("a", adapters.MaxAnswerTextBytes)
+	limitText := strings.Repeat("a", prompteradapters.MaxAnswerTextBytes)
 	testCases := []struct {
 		name  string
 		input string
@@ -369,14 +369,14 @@ func TestTerminalPrompterAcceptsALineOfExactlyTheLimit(t *testing.T) {
 
 // T24 (R12): one byte over the limit is rejected at once, with or without a line ending.
 func TestTerminalPrompterRejectsALineOneByteOverTheLimit(t *testing.T) {
-	overText := strings.Repeat("a", adapters.MaxAnswerTextBytes+1)
+	overText := strings.Repeat("a", prompteradapters.MaxAnswerTextBytes+1)
 	for _, input := range []string{overText + "\n", overText + "\r\n", overText} {
 		question := prompterTestSimpleQuestion(sharedmodels.QuestionKindFreeText)
 
 		_, _, err := prompterTestAsk(question, input)
 
 		var invalidAnswer *sharederrors.ErrInvalidAnswer
-		if !errors.As(err, &invalidAnswer) || invalidAnswer.Reason != adapters.ReasonTextIsTooLong {
+		if !errors.As(err, &invalidAnswer) || invalidAnswer.Reason != prompteradapters.ReasonTextIsTooLong {
 			t.Fatalf("expected the too-long ErrInvalidAnswer, got %v", err)
 		}
 	}
@@ -582,7 +582,7 @@ func TestBothPromptersSatisfyThePrompterPort(t *testing.T) {
 	if err := os.WriteFile(answerFilePath, []byte(`{"schema_version": 1, "answers": {"q1": "a"}}`), 0o600); err != nil {
 		t.Fatalf("could not write the answer file: %v", err)
 	}
-	answerFilePrompter, err := adapters.NewAnswerFilePrompter(answerFilePath)
+	answerFilePrompter, err := prompteradapters.NewAnswerFilePrompter(answerFilePath)
 	if err != nil {
 		t.Fatalf("expected the answer file to load, got %v", err)
 	}

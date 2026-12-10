@@ -12,7 +12,8 @@ import (
 	"testing"
 	"time"
 
-	"harness_cli/internal/adapters"
+	"harness_cli/internal/adapters/coreadapters"
+	"harness_cli/internal/adapters/eventadapters"
 	"harness_cli/internal/apperrors/designerrors"
 	"harness_cli/internal/apperrors/sharederrors"
 	"harness_cli/internal/models/designmodels"
@@ -122,7 +123,7 @@ type designCoreReply struct {
 type designFakeCoreAdapter struct {
 	replies          map[string][]designCoreReply
 	defaultProposals map[string]string
-	requests         []adapters.AgentRunRequest
+	requests         []coreadapters.AgentRunRequest
 	forkedFrom       []string
 	callOrder        []string
 	forkErrors       map[int]error // fork call number (1-based) → error
@@ -198,13 +199,13 @@ func (core *designFakeCoreAdapter) probeFilesOnFirstRun() {
 }
 
 // Run records the request and answers as scripted.
-func (core *designFakeCoreAdapter) Run(ctx context.Context, request adapters.AgentRunRequest, sink adapters.EventSink) (adapters.AgentRunResult, error) {
+func (core *designFakeCoreAdapter) Run(ctx context.Context, request coreadapters.AgentRunRequest, sink eventadapters.EventSink) (coreadapters.AgentRunResult, error) {
 	core.probeFilesOnFirstRun()
 	core.requests = append(core.requests, request)
 	key := designCoreKeyOf(request.Prompt)
 	core.callOrder = append(core.callOrder, "run "+key)
 	if key == "unknown" {
-		return adapters.AgentRunResult{}, errors.New("design fake core: the prompt has no known first line")
+		return coreadapters.AgentRunResult{}, errors.New("design fake core: the prompt has no known first line")
 	}
 	reply, found := core.nextReply(key)
 	if !found {
@@ -212,16 +213,16 @@ func (core *designFakeCoreAdapter) Run(ctx context.Context, request adapters.Age
 	}
 	if reply.cancel != nil {
 		reply.cancel()
-		return adapters.AgentRunResult{}, ctx.Err()
+		return coreadapters.AgentRunResult{}, ctx.Err()
 	}
 	if reply.err != nil {
-		return adapters.AgentRunResult{}, reply.err
+		return coreadapters.AgentRunResult{}, reply.err
 	}
 	return designRunResult(request, reply), nil
 }
 
 // designRunResult turns a scripted reply into the result of one run.
-func designRunResult(request adapters.AgentRunRequest, reply designCoreReply) adapters.AgentRunResult {
+func designRunResult(request coreadapters.AgentRunRequest, reply designCoreReply) coreadapters.AgentRunResult {
 	sessionID := reply.sessionID
 	if sessionID == "" {
 		sessionID = request.ResumeSessionID
@@ -231,13 +232,13 @@ func designRunResult(request adapters.AgentRunRequest, reply designCoreReply) ad
 	}
 	stopReason := reply.stopReason
 	if stopReason == "" {
-		stopReason = adapters.StopReasonCompleted
+		stopReason = coreadapters.StopReasonCompleted
 	}
-	result := adapters.AgentRunResult{
+	result := coreadapters.AgentRunResult{
 		SessionID:  sessionID,
 		StopReason: stopReason,
 		NumTurns:   3,
-		Usage:      adapters.Usage{Model: "claude-opus-5-5", CostUSD: reply.costUSD},
+		Usage:      eventadapters.Usage{Model: "claude-opus-5-5", CostUSD: reply.costUSD},
 	}
 	if reply.structuredOutput != "" {
 		result.StructuredOutputJSON = json.RawMessage(reply.structuredOutput)
@@ -260,8 +261,8 @@ func (core *designFakeCoreAdapter) Fork(ctx context.Context, sessionID string) (
 }
 
 // requestsWithKey returns the recorded requests of one queue key, in order.
-func (core *designFakeCoreAdapter) requestsWithKey(key string) []adapters.AgentRunRequest {
-	matching := []adapters.AgentRunRequest{}
+func (core *designFakeCoreAdapter) requestsWithKey(key string) []coreadapters.AgentRunRequest {
+	matching := []coreadapters.AgentRunRequest{}
 	for _, request := range core.requests {
 		if designCoreKeyOf(request.Prompt) == key {
 			matching = append(matching, request)
@@ -491,7 +492,7 @@ func newDesignFakeCostService() *designFakeCostService {
 	return &designFakeCostService{errorsBySpecID: map[string]error{}}
 }
 
-func (service *designFakeCostService) PriceUsage(usage adapters.Usage) (float64, error) {
+func (service *designFakeCostService) PriceUsage(usage eventadapters.Usage) (float64, error) {
 	return usage.CostUSD, nil
 }
 

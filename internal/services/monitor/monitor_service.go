@@ -15,7 +15,7 @@ import (
 	"time"
 	"unicode/utf8"
 
-	"harness_cli/internal/adapters"
+	"harness_cli/internal/adapters/judgeadapters"
 	"harness_cli/internal/apperrors/monitorerrors"
 	"harness_cli/internal/apperrors/verifyerrors"
 	"harness_cli/internal/assets"
@@ -75,7 +75,7 @@ type MonitorDependencies struct {
 	ReportRepository            verifyrepositories.ReportRepository             // S21
 	AlertRepository             monitorrepositories.AlertRepository             // S55
 	RegressionFixtureRepository monitorrepositories.RegressionFixtureRepository // S55
-	JudgeAdapter                adapters.JudgeAdapter                           // S07/S18
+	JudgeAdapter                judgeadapters.JudgeAdapter                      // S07/S18
 	SecretScanner               shared.SecretScanner                            // S13
 	Clock                       func() time.Time
 	Logger                      *slog.Logger
@@ -120,7 +120,7 @@ type monitorService struct {
 	reportRepository            verifyrepositories.ReportRepository
 	alertRepository             monitorrepositories.AlertRepository
 	regressionFixtureRepository monitorrepositories.RegressionFixtureRepository
-	judgeAdapter                adapters.JudgeAdapter
+	judgeAdapter                judgeadapters.JudgeAdapter
 	secretScanner               shared.SecretScanner
 	clock                       func() time.Time
 	logger                      *slog.Logger
@@ -644,12 +644,12 @@ func (service *monitorService) driftSamples(finishedRuns []deploymodels.RunIndex
 }
 
 // callDriftJudge makes the one judge call of a monitor check, with the fixed drift rubric and verdict schema.
-func (service *monitorService) callDriftJudge(ctx context.Context, materials monitorDriftJudgeMaterials) (adapters.JudgeResult, error) {
+func (service *monitorService) callDriftJudge(ctx context.Context, materials monitorDriftJudgeMaterials) (judgeadapters.JudgeResult, error) {
 	materialsJSON, err := json.Marshal(materials)
 	if err != nil {
-		return adapters.JudgeResult{}, err
+		return judgeadapters.JudgeResult{}, err
 	}
-	request := adapters.JudgeRequest{
+	request := judgeadapters.JudgeRequest{
 		RunID:            monitorDriftRunID(monitorSampleRunIDs(materials.Samples)),
 		RubricText:       assets.MonitorDriftRubricMarkdown,
 		MaterialsJSON:    materialsJSON,

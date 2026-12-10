@@ -15,7 +15,7 @@ import (
 	"time"
 	"unicode/utf8"
 
-	"harness_cli/internal/adapters"
+	"harness_cli/internal/adapters/processadapters"
 	"harness_cli/internal/apperrors/builderrors"
 	"harness_cli/internal/apperrors/designerrors"
 	"harness_cli/internal/apperrors/intakeerrors"
@@ -85,14 +85,14 @@ type compileFakeNodeRunner struct {
 	version       string
 	versionError  error
 	versionCalls  int
-	runResult     adapters.NodeRunResult
+	runResult     processadapters.NodeRunResult
 	runError      error
-	runRequests   []adapters.NodeRunRequest
+	runRequests   []processadapters.NodeRunRequest
 	runRequestCtx []context.Context
 }
 
 // Run records the request and returns the canned answer.
-func (runner *compileFakeNodeRunner) Run(ctx context.Context, request adapters.NodeRunRequest) (adapters.NodeRunResult, error) {
+func (runner *compileFakeNodeRunner) Run(ctx context.Context, request processadapters.NodeRunRequest) (processadapters.NodeRunResult, error) {
 	runner.runRequests = append(runner.runRequests, request)
 	runner.runRequestCtx = append(runner.runRequestCtx, ctx)
 	return runner.runResult, runner.runError
@@ -167,7 +167,7 @@ func newCompileServiceFixture() *compileServiceFixture {
 		typeScriptTarget: typeScriptTarget,
 		nodeRunner: &compileFakeNodeRunner{
 			version:   "v22.18.0",
-			runResult: adapters.NodeRunResult{ExitCode: 0, Stdout: []byte(compileCheckLine(5, typeScriptTargetTestHash) + "\n")},
+			runResult: processadapters.NodeRunResult{ExitCode: 0, Stdout: []byte(compileCheckLine(5, typeScriptTargetTestHash) + "\n")},
 		},
 		projectStore: storage.NewMemoryFileStore(),
 		outputStores: map[string]*storage.MemoryFileStore{},
@@ -633,18 +633,18 @@ func TestCompileCheckFailuresReturnCheckFailed(t *testing.T) {
 	goodLine := compileCheckLine(5, typeScriptTargetTestHash)
 	testCases := []struct {
 		name             string
-		runResult        adapters.NodeRunResult
+		runResult        processadapters.NodeRunResult
 		runError         error
 		expectedExitCode int
 		expectedCheck    int
 		expectedDetail   string
 	}{
-		{name: "exit 1", runResult: adapters.NodeRunResult{ExitCode: 1, Stderr: []byte("file:///x/src/main.ts:3\nSyntaxError: Unexpected token\n\n")}, expectedExitCode: sharederrors.ExitCodeCheckFailed, expectedCheck: 1, expectedDetail: "SyntaxError: Unexpected token"},
-		{name: "wrong count", runResult: adapters.NodeRunResult{Stdout: []byte(compileCheckLine(4, typeScriptTargetTestHash) + "\n")}, expectedExitCode: sharederrors.ExitCodeCheckFailed},
-		{name: "wrong hash", runResult: adapters.NodeRunResult{Stdout: []byte(compileCheckLine(5, strings.Repeat("f", 64)) + "\n")}, expectedExitCode: sharederrors.ExitCodeCheckFailed},
-		{name: "not JSON", runResult: adapters.NodeRunResult{Stdout: []byte("hello\n" + goodLine + "\n")}, expectedExitCode: sharederrors.ExitCodeCheckFailed},
-		{name: "long stderr line", runResult: adapters.NodeRunResult{ExitCode: 1, Stderr: []byte(strings.Repeat("e", 300) + "\n")}, expectedExitCode: sharederrors.ExitCodeCheckFailed, expectedCheck: 1, expectedDetail: strings.Repeat("e", 200)},
-		{name: "killed by a signal", runResult: adapters.NodeRunResult{ExitCode: -1}, expectedExitCode: sharederrors.ExitCodeCheckFailed, expectedCheck: -1},
+		{name: "exit 1", runResult: processadapters.NodeRunResult{ExitCode: 1, Stderr: []byte("file:///x/src/main.ts:3\nSyntaxError: Unexpected token\n\n")}, expectedExitCode: sharederrors.ExitCodeCheckFailed, expectedCheck: 1, expectedDetail: "SyntaxError: Unexpected token"},
+		{name: "wrong count", runResult: processadapters.NodeRunResult{Stdout: []byte(compileCheckLine(4, typeScriptTargetTestHash) + "\n")}, expectedExitCode: sharederrors.ExitCodeCheckFailed},
+		{name: "wrong hash", runResult: processadapters.NodeRunResult{Stdout: []byte(compileCheckLine(5, strings.Repeat("f", 64)) + "\n")}, expectedExitCode: sharederrors.ExitCodeCheckFailed},
+		{name: "not JSON", runResult: processadapters.NodeRunResult{Stdout: []byte("hello\n" + goodLine + "\n")}, expectedExitCode: sharederrors.ExitCodeCheckFailed},
+		{name: "long stderr line", runResult: processadapters.NodeRunResult{ExitCode: 1, Stderr: []byte(strings.Repeat("e", 300) + "\n")}, expectedExitCode: sharederrors.ExitCodeCheckFailed, expectedCheck: 1, expectedDetail: strings.Repeat("e", 200)},
+		{name: "killed by a signal", runResult: processadapters.NodeRunResult{ExitCode: -1}, expectedExitCode: sharederrors.ExitCodeCheckFailed, expectedCheck: -1},
 		{name: "timeout", runError: context.DeadlineExceeded, expectedExitCode: sharederrors.ExitCodeCheckFailed, expectedDetail: "timed out after 60s"},
 		{name: "cannot start", runError: &exec.Error{Name: "node", Err: exec.ErrNotFound}, expectedExitCode: sharederrors.ExitCodeDependencyUnavailable},
 	}
@@ -732,7 +732,7 @@ func TestEvaluateCompileCheckReadsOnlyTheFirstStdoutLine(t *testing.T) {
 	}
 	for _, testCase := range testCases {
 		t.Run(testCase.name, func(t *testing.T) {
-			err := evaluateCompileCheck(adapters.NodeRunResult{ExitCode: 0, Stdout: []byte(testCase.stdout)}, 5, typeScriptTargetTestHash)
+			err := evaluateCompileCheck(processadapters.NodeRunResult{ExitCode: 0, Stdout: []byte(testCase.stdout)}, 5, typeScriptTargetTestHash)
 
 			if testCase.expectOK {
 				if err != nil {
@@ -762,7 +762,7 @@ func TestEvaluateCompileCheckDetailIsTheLastStderrLineCutByRune(t *testing.T) {
 	}
 	for _, testCase := range testCases {
 		t.Run(testCase.name, func(t *testing.T) {
-			err := evaluateCompileCheck(adapters.NodeRunResult{ExitCode: 1, Stderr: []byte(testCase.stderr)}, 5, typeScriptTargetTestHash)
+			err := evaluateCompileCheck(processadapters.NodeRunResult{ExitCode: 1, Stderr: []byte(testCase.stderr)}, 5, typeScriptTargetTestHash)
 
 			var checkFailedError *builderrors.ErrCompileCheckFailed
 			if !errors.As(err, &checkFailedError) {
@@ -773,7 +773,7 @@ func TestEvaluateCompileCheckDetailIsTheLastStderrLineCutByRune(t *testing.T) {
 			}
 		})
 	}
-	controlError := evaluateCompileCheck(adapters.NodeRunResult{ExitCode: 1, Stderr: []byte("bad\x1b[31mline\n")}, 5, typeScriptTargetTestHash)
+	controlError := evaluateCompileCheck(processadapters.NodeRunResult{ExitCode: 1, Stderr: []byte("bad\x1b[31mline\n")}, 5, typeScriptTargetTestHash)
 	if controlError == nil || strings.Contains(controlError.Error(), "\x1b") || !strings.Contains(controlError.Error(), "bad?[31mline") {
 		t.Errorf("expected control characters printed as ?, got %q", controlError)
 	}

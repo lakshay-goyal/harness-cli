@@ -13,7 +13,7 @@ import (
 	"testing"
 	"time"
 
-	"harness_cli/internal/adapters"
+	"harness_cli/internal/adapters/processadapters"
 	"harness_cli/internal/models/benchmodels"
 	"harness_cli/internal/models/designmodels"
 	"harness_cli/internal/models/sharedmodels"
@@ -70,7 +70,7 @@ type benchRunnerStep struct {
 	cancelRun    bool          // when true, the run's context is cancelled and context.Canceled returned
 	advanceClock time.Duration // how far the fake clock moves while the child runs
 	sleep        time.Duration // how long the child takes in real time (parallelism test)
-	onRun        func(request adapters.ProcessRequest)
+	onRun        func(request processadapters.ProcessRequest)
 }
 
 // benchRunnerDefaultStep is a child that prints two JSONL lines and exits 0.
@@ -84,7 +84,7 @@ type benchRunnerFakeProcessRunner struct {
 	knownBinaries map[string]bool
 	lookPathed    []string
 	steps         map[string]benchRunnerStep
-	requests      []adapters.ProcessRequest
+	requests      []processadapters.ProcessRequest
 	running       int
 	maxRunning    int
 	cancelRun     context.CancelFunc
@@ -104,7 +104,7 @@ func (runner *benchRunnerFakeProcessRunner) LookPath(program string) (string, er
 }
 
 // Run records the request, plays the task's step and returns its result.
-func (runner *benchRunnerFakeProcessRunner) Run(ctx context.Context, request adapters.ProcessRequest) (adapters.ProcessResult, error) {
+func (runner *benchRunnerFakeProcessRunner) Run(ctx context.Context, request processadapters.ProcessRequest) (processadapters.ProcessResult, error) {
 	step := runner.startRun(request)
 	defer runner.finishRun()
 
@@ -119,12 +119,12 @@ func (runner *benchRunnerFakeProcessRunner) Run(ctx context.Context, request ada
 	}
 	if step.cancelRun {
 		runner.cancelRun()
-		return adapters.ProcessResult{}, context.Canceled
+		return processadapters.ProcessResult{}, context.Canceled
 	}
 	if step.err != nil {
-		return adapters.ProcessResult{}, step.err
+		return processadapters.ProcessResult{}, step.err
 	}
-	return adapters.ProcessResult{
+	return processadapters.ProcessResult{
 		ExitCode:        step.exitCode,
 		Stdout:          []byte(step.stdout),
 		Stderr:          []byte(step.stderr),
@@ -133,7 +133,7 @@ func (runner *benchRunnerFakeProcessRunner) Run(ctx context.Context, request ada
 }
 
 // startRun records the request, counts it as running and returns the step of its task.
-func (runner *benchRunnerFakeProcessRunner) startRun(request adapters.ProcessRequest) benchRunnerStep {
+func (runner *benchRunnerFakeProcessRunner) startRun(request processadapters.ProcessRequest) benchRunnerStep {
 	runner.mutex.Lock()
 	defer runner.mutex.Unlock()
 
@@ -166,7 +166,7 @@ func (runner *benchRunnerFakeProcessRunner) runCount() int {
 }
 
 // requestFor returns the request of a task, and whether there was one.
-func (runner *benchRunnerFakeProcessRunner) requestFor(taskID string) (adapters.ProcessRequest, bool) {
+func (runner *benchRunnerFakeProcessRunner) requestFor(taskID string) (processadapters.ProcessRequest, bool) {
 	runner.mutex.Lock()
 	defer runner.mutex.Unlock()
 
@@ -175,11 +175,11 @@ func (runner *benchRunnerFakeProcessRunner) requestFor(taskID string) (adapters.
 			return request, true
 		}
 	}
-	return adapters.ProcessRequest{}, false
+	return processadapters.ProcessRequest{}, false
 }
 
 // benchRunnerTaskIDOf reads the task id from the request's working directory <task>/workspace.
-func benchRunnerTaskIDOf(request adapters.ProcessRequest) string {
+func benchRunnerTaskIDOf(request processadapters.ProcessRequest) string {
 	return filepath.Base(filepath.Dir(request.WorkingDirectory))
 }
 

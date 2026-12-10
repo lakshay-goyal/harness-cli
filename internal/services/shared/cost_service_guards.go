@@ -7,7 +7,7 @@ import (
 	"strings"
 	"time"
 
-	"harness_cli/internal/adapters"
+	"harness_cli/internal/adapters/eventadapters"
 	"harness_cli/internal/apperrors/sharederrors"
 	"harness_cli/internal/models/designmodels"
 	"harness_cli/internal/models/intakemodels"
@@ -18,7 +18,7 @@ import (
 const costPriceDateLayout = "2006-01-02"
 
 // guardUsage refuses a usage with a blank model or a negative token count.
-func guardUsage(usage adapters.Usage) error {
+func guardUsage(usage eventadapters.Usage) error {
 	if strings.TrimSpace(usage.Model) == "" {
 		return sharederrors.NewErrInvalidUsage("model", "is blank")
 	}

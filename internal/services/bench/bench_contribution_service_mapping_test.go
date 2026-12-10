@@ -4,7 +4,7 @@ import (
 	"reflect"
 	"testing"
 
-	"harness_cli/internal/adapters"
+	"harness_cli/internal/adapters/prompteradapters"
 	"harness_cli/internal/models/benchmodels"
 	"harness_cli/internal/models/designmodels"
 	"harness_cli/internal/models/intakemodels"
@@ -248,7 +248,7 @@ func TestBuildContributionPersonaUsesConstraintsStatedAssumptionsAndSeedGates(t 
 	if !reflect.DeepEqual(persona, expectedPersona) {
 		t.Errorf("expected\n%#v\ngot\n%#v", expectedPersona, persona)
 	}
-	if err := adapters.CheckPersona(persona); err != nil {
+	if err := prompteradapters.CheckPersona(persona); err != nil {
 		t.Errorf("expected the persona to pass CheckPersona, got %v", err)
 	}
 }
@@ -271,7 +271,7 @@ func TestBuildContributionPersonaKeepsConstraintsThatAnonymizeTheSame(t *testing
 			t.Errorf("expected an anonymized requirement, got %#v", requirement)
 		}
 	}
-	if err := adapters.CheckPersona(persona); err != nil {
+	if err := prompteradapters.CheckPersona(persona); err != nil {
 		t.Errorf("expected the persona to pass CheckPersona, got %v", err)
 	}
 }

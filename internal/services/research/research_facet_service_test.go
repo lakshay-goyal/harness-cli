@@ -12,7 +12,8 @@ import (
 	"time"
 	"unicode/utf8"
 
-	"harness_cli/internal/adapters"
+	"harness_cli/internal/adapters/coreadapters"
+	"harness_cli/internal/adapters/eventadapters"
 	"harness_cli/internal/apperrors/researcherrors"
 	"harness_cli/internal/apperrors/sharederrors"
 	"harness_cli/internal/assets"
@@ -363,7 +364,7 @@ func TestRunFacetsRunsSixFacetsWithResearcherSettings(t *testing.T) {
 }
 
 // researchFacetRequireRequestSettings checks every field of one facet request that comes from the profile and settings.
-func researchFacetRequireRequestSettings(t *testing.T, facet string, request adapters.AgentRunRequest, expectedBudget int) {
+func researchFacetRequireRequestSettings(t *testing.T, facet string, request coreadapters.AgentRunRequest, expectedBudget int) {
 	t.Helper()
 	if request.ProfileName != sharedmodels.ProfileResearcher {
 		t.Errorf("%s: expected profile researcher, got %q", facet, request.ProfileName)
@@ -563,7 +564,7 @@ func TestRunFacetsOneFailedFacetKeepsTheOthers(t *testing.T) {
 		},
 		{
 			name:            "max turns",
-			answers:         map[string]facetFakeAnswer{researchmodels.ClaimFacetPlatform: {stopReason: adapters.StopReasonMaxTurns}},
+			answers:         map[string]facetFakeAnswer{researchmodels.ClaimFacetPlatform: {stopReason: coreadapters.StopReasonMaxTurns}},
 			expectedFailed:  []string{researchmodels.ClaimFacetPlatform},
 			expectedCodes:   []string{"max_turns"},
 			expectedReasons: []string{"stopped at max_turns"},
@@ -571,21 +572,21 @@ func TestRunFacetsOneFailedFacetKeepsTheOthers(t *testing.T) {
 		},
 		{
 			name:            "budget",
-			answers:         map[string]facetFakeAnswer{researchmodels.ClaimFacetPlatform: {stopReason: adapters.StopReasonBudget}},
+			answers:         map[string]facetFakeAnswer{researchmodels.ClaimFacetPlatform: {stopReason: coreadapters.StopReasonBudget}},
 			expectedFailed:  []string{researchmodels.ClaimFacetPlatform},
 			expectedCodes:   []string{"budget"},
 			expectedReasons: []string{"stopped at budget"},
 		},
 		{
 			name:            "aborted while the parent is live",
-			answers:         map[string]facetFakeAnswer{researchmodels.ClaimFacetPlatform: {stopReason: adapters.StopReasonAborted}},
+			answers:         map[string]facetFakeAnswer{researchmodels.ClaimFacetPlatform: {stopReason: coreadapters.StopReasonAborted}},
 			expectedFailed:  []string{researchmodels.ClaimFacetPlatform},
 			expectedCodes:   []string{"aborted"},
 			expectedReasons: []string{"stopped at aborted"},
 		},
 		{
 			name:            "other error stop",
-			answers:         map[string]facetFakeAnswer{researchmodels.ClaimFacetPlatform: {stopReason: adapters.StopReasonError}},
+			answers:         map[string]facetFakeAnswer{researchmodels.ClaimFacetPlatform: {stopReason: coreadapters.StopReasonError}},
 			expectedFailed:  []string{researchmodels.ClaimFacetPlatform},
 			expectedCodes:   []string{"error"},
 			expectedReasons: []string{"stopped at error"},
@@ -622,7 +623,7 @@ func TestRunFacetsOneFailedFacetKeepsTheOthers(t *testing.T) {
 		{
 			name: "two failures are named in PRD order",
 			answers: map[string]facetFakeAnswer{
-				researchmodels.ClaimFacetBenchmarks:   {stopReason: adapters.StopReasonMaxTurns},
+				researchmodels.ClaimFacetBenchmarks:   {stopReason: coreadapters.StopReasonMaxTurns},
 				researchmodels.ClaimFacetBestPractice: {err: errors.New("upstream 529")},
 			},
 			expectedFailed:  []string{researchmodels.ClaimFacetBestPractice, researchmodels.ClaimFacetBenchmarks},
@@ -859,7 +860,7 @@ func TestRunFacetsPicksTheErrorInTheStatedOrder(t *testing.T) {
 	t.Run("a staged-save failure wins over a failed facet", func(t *testing.T) {
 		fixture := newResearchFacetTestFixture()
 		fixture.fileStore = facetWriteFailingStore{FileStore: fixture.memoryStore, failPath: researchFacetOutputPath(researchmodels.ClaimFacetLegal)}
-		fixture.core.answers[researchmodels.ClaimFacetPlatform] = facetFakeAnswer{stopReason: adapters.StopReasonMaxTurns}
+		fixture.core.answers[researchmodels.ClaimFacetPlatform] = facetFakeAnswer{stopReason: coreadapters.StopReasonMaxTurns}
 		for _, facet := range []string{researchmodels.ClaimFacetBestPractice, researchmodels.ClaimFacetFailureModes, researchmodels.ClaimFacetPriorArt, researchmodels.ClaimFacetBenchmarks} {
 			fixture.core.answers[facet] = facetFakeAnswer{waitForContextDone: true}
 		}
@@ -873,7 +874,7 @@ func TestRunFacetsPicksTheErrorInTheStatedOrder(t *testing.T) {
 		fixture := newResearchFacetTestFixture()
 		parentContext, cancelParent := context.WithTimeout(context.Background(), 200*time.Millisecond)
 		defer cancelParent()
-		fixture.core.answers[researchmodels.ClaimFacetPlatform] = facetFakeAnswer{stopReason: adapters.StopReasonMaxTurns}
+		fixture.core.answers[researchmodels.ClaimFacetPlatform] = facetFakeAnswer{stopReason: coreadapters.StopReasonMaxTurns}
 		for _, facet := range []string{researchmodels.ClaimFacetBestPractice, researchmodels.ClaimFacetLegal, researchmodels.ClaimFacetFailureModes, researchmodels.ClaimFacetPriorArt, researchmodels.ClaimFacetBenchmarks} {
 			fixture.core.answers[facet] = facetFakeAnswer{waitForContextDone: true}
 		}
@@ -888,7 +889,7 @@ func TestRunFacetsPicksTheErrorInTheStatedOrder(t *testing.T) {
 		sinkError := sharederrors.NewErrSavingEvent(testutil.ErrDiskFull)
 		fixture.sink.failOnCall = 1
 		fixture.sink.failError = sinkError
-		fixture.core.answers[researchmodels.ClaimFacetPlatform] = facetFakeAnswer{stopReason: adapters.StopReasonMaxTurns, eventCount: 1}
+		fixture.core.answers[researchmodels.ClaimFacetPlatform] = facetFakeAnswer{stopReason: coreadapters.StopReasonMaxTurns, eventCount: 1}
 
 		_, err := fixture.runFacets()
 
@@ -963,9 +964,9 @@ func TestRunFacetsForwardsBufferedEventsInFacetOrder(t *testing.T) {
 }
 
 // researchFacetEventFacet reads the facet name the fake core put at the start of the event text.
-func researchFacetEventFacet(t *testing.T, event adapters.Event) string {
+func researchFacetEventFacet(t *testing.T, event eventadapters.Event) string {
 	t.Helper()
-	var data adapters.AssistantTextData
+	var data eventadapters.AssistantTextData
 	if err := json.Unmarshal(event.Data, &data); err != nil {
 		t.Fatalf("event data is not assistant text: %s", event.Data)
 	}

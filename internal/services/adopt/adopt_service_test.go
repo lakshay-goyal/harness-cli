@@ -14,7 +14,8 @@ import (
 	"testing"
 	"time"
 
-	"harness_cli/internal/adapters"
+	"harness_cli/internal/adapters/coreadapters"
+	"harness_cli/internal/adapters/eventadapters"
 	"harness_cli/internal/apperrors/adopterrors"
 	"harness_cli/internal/apperrors/builderrors"
 	"harness_cli/internal/apperrors/sharederrors"
@@ -198,25 +199,25 @@ type adoptCoreReply struct {
 // With no replies it answers the valid proposal fixture.
 type adoptFakeCoreAdapter struct {
 	replies  []adoptCoreReply
-	requests []adapters.AgentRunRequest
+	requests []coreadapters.AgentRunRequest
 }
 
 // Run records the request and answers as scripted.
-func (core *adoptFakeCoreAdapter) Run(ctx context.Context, request adapters.AgentRunRequest, sink adapters.EventSink) (adapters.AgentRunResult, error) {
+func (core *adoptFakeCoreAdapter) Run(ctx context.Context, request coreadapters.AgentRunRequest, sink eventadapters.EventSink) (coreadapters.AgentRunResult, error) {
 	core.requests = append(core.requests, request)
 	reply := core.replyNumber(len(core.requests) - 1)
 	if reply.cancel != nil {
 		reply.cancel()
-		return adapters.AgentRunResult{StopReason: adapters.StopReasonAborted}, ctx.Err()
+		return coreadapters.AgentRunResult{StopReason: coreadapters.StopReasonAborted}, ctx.Err()
 	}
 	if reply.err != nil {
-		return adapters.AgentRunResult{}, reply.err
+		return coreadapters.AgentRunResult{}, reply.err
 	}
 	stopReason := reply.stopReason
 	if stopReason == "" {
-		stopReason = adapters.StopReasonCompleted
+		stopReason = coreadapters.StopReasonCompleted
 	}
-	result := adapters.AgentRunResult{SessionID: adoptTestSessionID, StopReason: stopReason, NumTurns: 2}
+	result := coreadapters.AgentRunResult{SessionID: adoptTestSessionID, StopReason: stopReason, NumTurns: 2}
 	if reply.structuredOutput != "" {
 		result.StructuredOutputJSON = json.RawMessage(reply.structuredOutput)
 	}

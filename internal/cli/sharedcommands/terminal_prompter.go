@@ -8,7 +8,7 @@ import (
 	"strconv"
 	"strings"
 
-	"harness_cli/internal/adapters"
+	"harness_cli/internal/adapters/prompteradapters"
 	"harness_cli/internal/apperrors/sharederrors"
 	"harness_cli/internal/models/sharedmodels"
 )
@@ -33,7 +33,7 @@ type TerminalPrompter struct {
 // Commands pass command.InOrStdin() and command.OutOrStdout().
 func NewTerminalPrompter(input io.Reader, output io.Writer) *TerminalPrompter {
 	lineScanner := bufio.NewScanner(input)
-	lineScanner.Buffer(make([]byte, 0, terminalPrompterInitialBufferBytes), adapters.MaxAnswerTextBytes+terminalPrompterLineEndingBytes)
+	lineScanner.Buffer(make([]byte, 0, terminalPrompterInitialBufferBytes), prompteradapters.MaxAnswerTextBytes+terminalPrompterLineEndingBytes)
 	return &TerminalPrompter{
 		lineScanner: lineScanner,
 		output:      output,
@@ -44,7 +44,7 @@ func NewTerminalPrompter(input io.Reader, output io.Writer) *TerminalPrompter {
 // Ask writes the question, reads answers until one is valid, and returns it.
 func (prompter *TerminalPrompter) Ask(question sharedmodels.Question) (sharedmodels.Answer, error) {
 	// 1. Check the question before writing or reading anything.
-	if err := adapters.CheckQuestion(question); err != nil {
+	if err := prompteradapters.CheckQuestion(question); err != nil {
 		return sharedmodels.Answer{}, err
 	}
 	// 2. Show the question once.
@@ -105,8 +105,8 @@ func (prompter *TerminalPrompter) writeText(text string) error {
 func (prompter *TerminalPrompter) readLine(question sharedmodels.Question) (string, error) {
 	if prompter.lineScanner.Scan() {
 		line := prompter.lineScanner.Text()
-		if len(line) > adapters.MaxAnswerTextBytes {
-			return "", sharederrors.NewErrInvalidAnswer(question.ID, "", adapters.ReasonTextIsTooLong)
+		if len(line) > prompteradapters.MaxAnswerTextBytes {
+			return "", sharederrors.NewErrInvalidAnswer(question.ID, "", prompteradapters.ReasonTextIsTooLong)
 		}
 		return line, nil
 	}
@@ -115,7 +115,7 @@ func (prompter *TerminalPrompter) readLine(question sharedmodels.Question) (stri
 		return "", sharederrors.NewErrPromptInputClosed(question.ID)
 	}
 	if errors.Is(err, bufio.ErrTooLong) {
-		return "", sharederrors.NewErrInvalidAnswer(question.ID, "", adapters.ReasonTextIsTooLong)
+		return "", sharederrors.NewErrInvalidAnswer(question.ID, "", prompteradapters.ReasonTextIsTooLong)
 	}
 	return "", sharederrors.NewErrReadingPromptInput(err)
 }
@@ -123,22 +123,22 @@ func (prompter *TerminalPrompter) readLine(question sharedmodels.Question) (stri
 // parseTerminalLine turns one typed line into an answer, or into a reason it is not valid.
 func parseTerminalLine(question sharedmodels.Question, line string) (sharedmodels.Answer, string, error) {
 	if strings.TrimSpace(line) == "" {
-		defaultAnswer, hasDefault := adapters.DefaultAnswer(question)
+		defaultAnswer, hasDefault := prompteradapters.DefaultAnswer(question)
 		if hasDefault {
 			return defaultAnswer, "", nil
 		}
 	}
-	texts := adapters.SplitQuestionText(question, line)
-	if adapters.IsChoiceQuestionKind(question.Kind) {
+	texts := prompteradapters.SplitQuestionText(question, line)
+	if prompteradapters.IsChoiceQuestionKind(question.Kind) {
 		numberedTexts, reason := turnOptionNumbersIntoValues(question, texts)
 		if reason != "" {
 			return sharedmodels.Answer{}, reason, nil
 		}
 		texts = numberedTexts
 	}
-	values, err := adapters.ResolveAnswerTexts(question, texts)
+	values, err := prompteradapters.ResolveAnswerTexts(question, texts)
 	if err != nil {
-		return sharedmodels.Answer{}, adapters.InvalidAnswerReason(err), nil
+		return sharedmodels.Answer{}, prompteradapters.InvalidAnswerReason(err), nil
 	}
 	return sharedmodels.Answer{QuestionID: question.ID, Values: values, UsedDefault: false}, "", nil
 }
@@ -148,7 +148,7 @@ func parseTerminalLine(question sharedmodels.Question, line string) (sharedmodel
 func turnOptionNumbersIntoValues(question sharedmodels.Question, texts []string) ([]string, string) {
 	convertedTexts := make([]string, 0, len(texts))
 	for _, text := range texts {
-		_, matchesOption := adapters.MatchQuestionOption(question, text)
+		_, matchesOption := prompteradapters.MatchQuestionOption(question, text)
 		if matchesOption || !isPromptOptionNumber(strings.TrimSpace(text)) {
 			convertedTexts = append(convertedTexts, text)
 			continue

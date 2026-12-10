@@ -7,7 +7,7 @@ import (
 	"regexp"
 	"strings"
 
-	"harness_cli/internal/adapters"
+	"harness_cli/internal/adapters/eventadapters"
 	"harness_cli/internal/apperrors/sharederrors"
 	"harness_cli/internal/models/pipelinemodels"
 )
@@ -29,7 +29,7 @@ const (
 )
 
 // guardEventIsValid checks the run id, the type and the data of an event. Nothing is written when it fails.
-func (service *eventLogService) guardEventIsValid(event adapters.Event) error {
+func (service *eventLogService) guardEventIsValid(event eventadapters.Event) error {
 	if strings.TrimSpace(event.RunID) == "" {
 		return service.rejectEvent("run_id", requiredReason)
 	}
@@ -37,7 +37,7 @@ func (service *eventLogService) guardEventIsValid(event adapters.Event) error {
 		return service.rejectEvent("type", fmt.Sprintf("%q is not a known event type", event.Type))
 	}
 	// No data at all is stored as {}; anything else must already be one JSON object.
-	if len(event.Data) > 0 && !adapters.IsJSONObject(event.Data) {
+	if len(event.Data) > 0 && !eventadapters.IsJSONObject(event.Data) {
 		return service.rejectEvent("data", notAJSONObjectReason)
 	}
 	return nil
@@ -45,23 +45,23 @@ func (service *eventLogService) guardEventIsValid(event adapters.Event) error {
 
 // guardRunFinishedIsValid decodes and checks the payload of a run_finished event: safe session
 // ids and a cost of 0 or more. For any other event type it returns an empty payload and no error.
-func (service *eventLogService) guardRunFinishedIsValid(event adapters.Event) (adapters.RunFinishedData, error) {
-	if event.Type != adapters.EventTypeRunFinished {
-		return adapters.RunFinishedData{}, nil
+func (service *eventLogService) guardRunFinishedIsValid(event eventadapters.Event) (eventadapters.RunFinishedData, error) {
+	if event.Type != eventadapters.EventTypeRunFinished {
+		return eventadapters.RunFinishedData{}, nil
 	}
 
-	var finishedRun adapters.RunFinishedData
+	var finishedRun eventadapters.RunFinishedData
 	if err := json.Unmarshal(event.Data, &finishedRun); err != nil {
-		return adapters.RunFinishedData{}, service.rejectEvent("data", undecodableRunFinishedText)
+		return eventadapters.RunFinishedData{}, service.rejectEvent("data", undecodableRunFinishedText)
 	}
 	if !isSafeSessionIdentifier(finishedRun.SessionID) {
-		return adapters.RunFinishedData{}, service.rejectEvent("session_id", unsafeSessionIDReason)
+		return eventadapters.RunFinishedData{}, service.rejectEvent("session_id", unsafeSessionIDReason)
 	}
 	if finishedRun.ResumedFromSessionID != "" && !isSafeSessionIdentifier(finishedRun.ResumedFromSessionID) {
-		return adapters.RunFinishedData{}, service.rejectEvent("resumed_from_session_id", unsafeSessionIDReason)
+		return eventadapters.RunFinishedData{}, service.rejectEvent("resumed_from_session_id", unsafeSessionIDReason)
 	}
 	if !isValidCost(finishedRun.Usage.CostUSD) {
-		return adapters.RunFinishedData{}, service.rejectEvent("usage.cost_usd", badCostReason)
+		return eventadapters.RunFinishedData{}, service.rejectEvent("usage.cost_usd", badCostReason)
 	}
 	return finishedRun, nil
 }
@@ -86,7 +86,7 @@ func isKnownEventType(eventType string) bool {
 	if eventType == pipelinemodels.PipelineEventTypeStep || eventType == pipelinemodels.PipelineEventTypeFinished {
 		return true
 	}
-	for _, knownEventType := range adapters.EventTypes {
+	for _, knownEventType := range eventadapters.EventTypes {
 		if eventType == knownEventType {
 			return true
 		}

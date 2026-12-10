@@ -14,7 +14,8 @@ import (
 	"testing"
 	"time"
 
-	"harness_cli/internal/adapters"
+	"harness_cli/internal/adapters/coreadapters"
+	"harness_cli/internal/adapters/eventadapters"
 	"harness_cli/internal/apperrors/sharederrors"
 	"harness_cli/internal/models/buildmodels"
 	"harness_cli/internal/models/deploymodels"
@@ -349,10 +350,10 @@ const updateNoSessionID = "-"
 // updateFakeCoreAdapter answers architect runs from a queue; the last reply repeats.
 type updateFakeCoreAdapter struct {
 	replies  []updateCoreReply
-	requests []adapters.AgentRunRequest
+	requests []coreadapters.AgentRunRequest
 }
 
-func (core *updateFakeCoreAdapter) Run(ctx context.Context, request adapters.AgentRunRequest, sink adapters.EventSink) (adapters.AgentRunResult, error) {
+func (core *updateFakeCoreAdapter) Run(ctx context.Context, request coreadapters.AgentRunRequest, sink eventadapters.EventSink) (coreadapters.AgentRunResult, error) {
 	core.requests = append(core.requests, request)
 	reply := core.replies[len(core.replies)-1]
 	if len(core.requests) <= len(core.replies) {
@@ -360,16 +361,16 @@ func (core *updateFakeCoreAdapter) Run(ctx context.Context, request adapters.Age
 	}
 	if reply.cancel != nil {
 		reply.cancel()
-		return adapters.AgentRunResult{}, ctx.Err()
+		return coreadapters.AgentRunResult{}, ctx.Err()
 	}
 	if reply.err != nil {
-		return adapters.AgentRunResult{}, reply.err
+		return coreadapters.AgentRunResult{}, reply.err
 	}
 	return updateRunResult(reply), nil
 }
 
 // updateRunResult turns a scripted reply into the result of one run.
-func updateRunResult(reply updateCoreReply) adapters.AgentRunResult {
+func updateRunResult(reply updateCoreReply) coreadapters.AgentRunResult {
 	sessionID := reply.sessionID
 	if sessionID == "" {
 		sessionID = updateTestSessionID
@@ -379,13 +380,13 @@ func updateRunResult(reply updateCoreReply) adapters.AgentRunResult {
 	}
 	stopReason := reply.stopReason
 	if stopReason == "" {
-		stopReason = adapters.StopReasonCompleted
+		stopReason = coreadapters.StopReasonCompleted
 	}
-	result := adapters.AgentRunResult{
+	result := coreadapters.AgentRunResult{
 		SessionID:  sessionID,
 		StopReason: stopReason,
 		NumTurns:   2,
-		Usage:      adapters.Usage{Model: "claude-opus-5-5", CostUSD: reply.costUSD},
+		Usage:      eventadapters.Usage{Model: "claude-opus-5-5", CostUSD: reply.costUSD},
 	}
 	if reply.structuredOutput != "" {
 		result.StructuredOutputJSON = json.RawMessage(reply.structuredOutput)

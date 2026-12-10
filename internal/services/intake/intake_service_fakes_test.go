@@ -10,7 +10,9 @@ import (
 	"testing"
 	"time"
 
-	"harness_cli/internal/adapters"
+	"harness_cli/internal/adapters/coreadapters"
+	"harness_cli/internal/adapters/eventadapters"
+	"harness_cli/internal/adapters/prompteradapters"
 	"harness_cli/internal/apperrors/intakeerrors"
 	"harness_cli/internal/apperrors/sharederrors"
 	"harness_cli/internal/models/intakemodels"
@@ -85,7 +87,7 @@ func (prompter *intakeScriptedPrompter) Ask(question sharedmodels.Question) (sha
 	}
 	texts := prompter.answers[question.Slot]
 	if len(texts) == 0 {
-		answer, hasDefault := adapters.DefaultAnswer(question)
+		answer, hasDefault := prompteradapters.DefaultAnswer(question)
 		if !hasDefault {
 			return sharedmodels.Answer{}, sharederrors.NewErrAnswerMissing(question.ID, question.Slot, intakeTestAnswersPath)
 		}
@@ -141,7 +143,7 @@ func (prompter *intakeScriptedPrompter) askIndex(slot string) int {
 
 // intakeCoreReply is one scripted answer of the fake core.
 type intakeCoreReply struct {
-	result adapters.AgentRunResult
+	result coreadapters.AgentRunResult
 	err    error
 }
 
@@ -149,7 +151,7 @@ type intakeCoreReply struct {
 // every request. With cancelOnTask set it cancels the caller during that task's call.
 type intakeFakeCore struct {
 	replies        map[string][]intakeCoreReply
-	requests       []adapters.AgentRunRequest
+	requests       []coreadapters.AgentRunRequest
 	tasks          []string
 	hadDeadline    []bool
 	timeLeft       []time.Duration
@@ -168,7 +170,7 @@ func (core *intakeFakeCore) script(task string, replies ...intakeCoreReply) {
 }
 
 // Run records the request and returns the next reply for its task.
-func (core *intakeFakeCore) Run(ctx context.Context, request adapters.AgentRunRequest, sink adapters.EventSink) (adapters.AgentRunResult, error) {
+func (core *intakeFakeCore) Run(ctx context.Context, request coreadapters.AgentRunRequest, sink eventadapters.EventSink) (coreadapters.AgentRunResult, error) {
 	task := intakeTaskOfPrompt(request.Prompt)
 	core.requests = append(core.requests, request)
 	core.tasks = append(core.tasks, task)
@@ -177,7 +179,7 @@ func (core *intakeFakeCore) Run(ctx context.Context, request adapters.AgentRunRe
 	core.timeLeft = append(core.timeLeft, time.Until(deadline))
 	if core.cancelOnTask == task && core.cancelFunction != nil {
 		core.cancelFunction()
-		return adapters.AgentRunResult{}, ctx.Err()
+		return coreadapters.AgentRunResult{}, ctx.Err()
 	}
 	replies := core.replies[task]
 	if len(replies) == 0 {
@@ -195,8 +197,8 @@ func (core *intakeFakeCore) Fork(ctx context.Context, sessionID string) (string,
 }
 
 // callsFor lists the requests sent for one task.
-func (core *intakeFakeCore) callsFor(task string) []adapters.AgentRunRequest {
-	found := []adapters.AgentRunRequest{}
+func (core *intakeFakeCore) callsFor(task string) []coreadapters.AgentRunRequest {
+	found := []coreadapters.AgentRunRequest{}
 	for index, recordedTask := range core.tasks {
 		if recordedTask == task {
 			found = append(found, core.requests[index])
@@ -212,23 +214,23 @@ func intakeTaskOfPrompt(prompt string) string {
 }
 
 // intakeDefaultReply is an empty proposal, one good criterion, or an error for a rewrite.
-func intakeDefaultReply(task string) (adapters.AgentRunResult, error) {
+func intakeDefaultReply(task string) (coreadapters.AgentRunResult, error) {
 	switch task {
 	case intakeTestTaskPropose:
 		return intakeStructuredResult(`{"prefills":[],"questions":[]}`), nil
 	case intakeTestTaskDraft:
 		return intakeStructuredResult(intakeCriteriaJSON(intakeTestCriterion{"SC1", intakeTestGoodCriterion, "deterministic", ""})), nil
 	}
-	return adapters.AgentRunResult{}, errIntakeTestNoScriptedReply
+	return coreadapters.AgentRunResult{}, errIntakeTestNoScriptedReply
 }
 
 // intakeStructuredResult is a completed run whose structured output is the given JSON text.
-func intakeStructuredResult(structuredOutput string) adapters.AgentRunResult {
-	return adapters.AgentRunResult{
+func intakeStructuredResult(structuredOutput string) coreadapters.AgentRunResult {
+	return coreadapters.AgentRunResult{
 		SessionID:            "session-intake",
 		StructuredOutputJSON: json.RawMessage(structuredOutput),
-		Usage:                adapters.Usage{Model: intakeTestProfileModel, InputTokens: 100, OutputTokens: 50},
-		StopReason:           adapters.StopReasonCompleted,
+		Usage:                eventadapters.Usage{Model: intakeTestProfileModel, InputTokens: 100, OutputTokens: 50},
+		StopReason:           coreadapters.StopReasonCompleted,
 		NumTurns:             1,
 	}
 }

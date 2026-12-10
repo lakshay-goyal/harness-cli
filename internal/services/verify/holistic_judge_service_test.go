@@ -17,7 +17,8 @@ import (
 	"time"
 	"unicode/utf8"
 
-	"harness_cli/internal/adapters"
+	"harness_cli/internal/adapters/eventadapters"
+	"harness_cli/internal/adapters/judgeadapters"
 	"harness_cli/internal/apperrors/intakeerrors"
 	"harness_cli/internal/apperrors/researcherrors"
 	"harness_cli/internal/apperrors/sharederrors"
@@ -71,7 +72,7 @@ type holisticJudgeAnswer struct {
 	verdict     string
 	modelFamily string
 	fellBack    bool
-	usage       adapters.Usage
+	usage       eventadapters.Usage
 	err         error
 	cancel      context.CancelFunc
 }
@@ -79,24 +80,24 @@ type holisticJudgeAnswer struct {
 // holisticRecordingJudgeAdapter returns queued answers in order and keeps every request it was sent.
 type holisticRecordingJudgeAdapter struct {
 	answers  []holisticJudgeAnswer
-	requests []adapters.JudgeRequest
+	requests []judgeadapters.JudgeRequest
 }
 
 // Judge records the request and returns the next canned answer.
-func (judge *holisticRecordingJudgeAdapter) Judge(ctx context.Context, request adapters.JudgeRequest) (adapters.JudgeResult, error) {
+func (judge *holisticRecordingJudgeAdapter) Judge(ctx context.Context, request judgeadapters.JudgeRequest) (judgeadapters.JudgeResult, error) {
 	judge.requests = append(judge.requests, request)
 	attemptIndex := len(judge.requests) - 1
 	if attemptIndex >= len(judge.answers) {
-		return adapters.JudgeResult{}, errHolisticJudgeOutOfAnswers
+		return judgeadapters.JudgeResult{}, errHolisticJudgeOutOfAnswers
 	}
 	answer := judge.answers[attemptIndex]
 	if answer.cancel != nil {
 		answer.cancel()
 	}
 	if answer.err != nil {
-		return adapters.JudgeResult{}, answer.err
+		return judgeadapters.JudgeResult{}, answer.err
 	}
-	return adapters.JudgeResult{
+	return judgeadapters.JudgeResult{
 		VerdictJSON: json.RawMessage(answer.verdict),
 		ModelFamily: answer.modelFamily,
 		FellBack:    answer.fellBack,
@@ -181,7 +182,7 @@ type holisticTestRig struct {
 }
 
 // newHolisticTestService builds the real service with real S04, S06 and S44 pieces on one store.
-func newHolisticTestService(fileStore storage.FileStore, judge adapters.JudgeAdapter, labelSource HumanLabelSource, logger *slog.Logger, clock func() time.Time) HolisticJudgeService {
+func newHolisticTestService(fileStore storage.FileStore, judge judgeadapters.JudgeAdapter, labelSource HumanLabelSource, logger *slog.Logger, clock func() time.Time) HolisticJudgeService {
 	intentService := intake.NewIntentService(intakerepositories.NewIntentRepository(fileStore), testutil.DiscardLogger())
 	return NewHolisticJudgeService(
 		intentService,
@@ -444,7 +445,7 @@ func holisticAllPassVerdict(t *testing.T) string {
 
 // holisticVerdictAnswer is a judge answer from the codex (openai) judge.
 func holisticVerdictAnswer(verdict string) holisticJudgeAnswer {
-	return holisticJudgeAnswer{verdict: verdict, modelFamily: adapters.ModelFamilyOpenAI}
+	return holisticJudgeAnswer{verdict: verdict, modelFamily: judgeadapters.ModelFamilyOpenAI}
 }
 
 // holisticErrorAnswer is a judge answer that fails with err.
@@ -1299,8 +1300,8 @@ func TestJudgeSimulationReturnsOtherErrorsAndCancellation(t *testing.T) {
 // T17 (R19; finder E36): every attempted run saves the §4.7 record, whatever the outcome.
 func TestJudgeSimulationSavesARecordForEveryAttemptedRun(t *testing.T) {
 	t.Run("judged", func(t *testing.T) {
-		usage := adapters.Usage{Model: "gpt-5-codex", InputTokens: 10, OutputTokens: 4}
-		answer := holisticJudgeAnswer{verdict: holisticAllPassVerdict(t), modelFamily: adapters.ModelFamilyOpenAI, usage: usage}
+		usage := eventadapters.Usage{Model: "gpt-5-codex", InputTokens: 10, OutputTokens: 4}
+		answer := holisticJudgeAnswer{verdict: holisticAllPassVerdict(t), modelFamily: judgeadapters.ModelFamilyOpenAI, usage: usage}
 		rig := newHolisticStandardRig(t, answer)
 
 		outcome, err := rig.service.JudgeSimulation(context.Background(), holisticTestRunID)
@@ -1321,7 +1322,7 @@ func TestJudgeSimulationSavesARecordForEveryAttemptedRun(t *testing.T) {
 			"rubric_sha256":     holisticSHA256([]byte(assets.HolisticJudgeRubric)),
 			"materials_sha256":  holisticSHA256(request.MaterialsJSON),
 			"status":            "judged",
-			"model_family":      adapters.ModelFamilyOpenAI,
+			"model_family":      judgeadapters.ModelFamilyOpenAI,
 			"fell_back":         false,
 			"judged_at":         "2026-11-28T09:00:00Z",
 		}

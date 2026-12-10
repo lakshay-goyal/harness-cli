@@ -9,7 +9,7 @@ import (
 	"strings"
 	"testing"
 
-	"harness_cli/internal/adapters"
+	"harness_cli/internal/adapters/prompteradapters"
 	"harness_cli/internal/apperrors/researcherrors"
 	"harness_cli/internal/apperrors/sharederrors"
 	"harness_cli/internal/cli/sharedcommands"
@@ -313,7 +313,7 @@ func TestGapsDecideCommandUsesTheAnswerFileAndPrintsTheSummary(t *testing.T) {
 	if len(gapService.prompters) != 1 {
 		t.Fatalf("expected DecideGaps called once, got %d", len(gapService.prompters))
 	}
-	if _, isAnswerFile := gapService.prompters[0].(*adapters.AnswerFilePrompter); !isAnswerFile {
+	if _, isAnswerFile := gapService.prompters[0].(*prompteradapters.AnswerFilePrompter); !isAnswerFile {
 		t.Errorf("expected an AnswerFilePrompter, got %T", gapService.prompters[0])
 	}
 	if len(gapService.answers) != 1 || !reflect.DeepEqual(gapService.answers[0].Values, []string{"reject"}) {

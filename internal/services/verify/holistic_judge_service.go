@@ -18,7 +18,8 @@ import (
 	"time"
 	"unicode/utf8"
 
-	"harness_cli/internal/adapters"
+	"harness_cli/internal/adapters/eventadapters"
+	"harness_cli/internal/adapters/judgeadapters"
 	"harness_cli/internal/apperrors/researcherrors"
 	"harness_cli/internal/apperrors/sharederrors"
 	"harness_cli/internal/apperrors/simulateerrors"
@@ -98,7 +99,7 @@ type HolisticJudgeOutcome struct {
 	ModelFamily string // adapters.ModelFamilyOpenAI | ModelFamilyAnthropic | "" when the judge never answered
 	Attempts    int
 	RecordPath  string // "judge/holistic/<id>.json"; "" when the judge was not called
-	Usage       adapters.Usage
+	Usage       eventadapters.Usage
 }
 
 // HumanLabel is one human thumbs-up or thumbs-down on a simulation output.
@@ -147,7 +148,7 @@ type holisticJudgeService struct {
 	simulationOutputReader  simulaterepositories.SimulationOutputReader
 	holisticJudgeRepository verifyrepositories.HolisticJudgeRepository
 	humanLabelSource        HumanLabelSource
-	judgeAdapter            adapters.JudgeAdapter
+	judgeAdapter            judgeadapters.JudgeAdapter
 	logger                  *slog.Logger
 	currentTime             func() time.Time
 }
@@ -159,7 +160,7 @@ func NewHolisticJudgeService(
 	simulationOutputReader simulaterepositories.SimulationOutputReader,
 	holisticJudgeRepository verifyrepositories.HolisticJudgeRepository,
 	humanLabelSource HumanLabelSource,
-	judgeAdapter adapters.JudgeAdapter,
+	judgeAdapter judgeadapters.JudgeAdapter,
 	logger *slog.Logger,
 	currentTime func() time.Time,
 ) HolisticJudgeService {
@@ -321,16 +322,16 @@ func labelledLedgerLines(humanLabels []HumanLabel) []int {
 }
 
 // newHolisticJudgeRequest builds the one request every attempt sends, with a new judge run id (R11).
-func (service *holisticJudgeService) newHolisticJudgeRequest(inputs judgeInputs) (adapters.JudgeRequest, error) {
+func (service *holisticJudgeService) newHolisticJudgeRequest(inputs judgeInputs) (judgeadapters.JudgeRequest, error) {
 	materialsJSON, err := buildJudgeMaterials(inputs)
 	if err != nil {
-		return adapters.JudgeRequest{}, service.logHolisticFailure("building the judge materials failed", verifyerrors.NewErrPreparingJudge(err))
+		return judgeadapters.JudgeRequest{}, service.logHolisticFailure("building the judge materials failed", verifyerrors.NewErrPreparingJudge(err))
 	}
 	judgeRunID, err := newHolisticJudgeRunID(service.currentTime())
 	if err != nil {
-		return adapters.JudgeRequest{}, service.logHolisticFailure("making the judge run id failed", verifyerrors.NewErrPreparingJudge(err))
+		return judgeadapters.JudgeRequest{}, service.logHolisticFailure("making the judge run id failed", verifyerrors.NewErrPreparingJudge(err))
 	}
-	return adapters.JudgeRequest{
+	return judgeadapters.JudgeRequest{
 		RunID:            judgeRunID,
 		RubricText:       assets.HolisticJudgeRubric,
 		MaterialsJSON:    materialsJSON,
@@ -374,10 +375,10 @@ type holisticJudgeRun struct {
 	judgeRunID  string
 	status      string // holisticRunJudged | holisticRunErrorInfra | holisticRunError | holisticRunCancelled
 	attempts    []holisticAttemptRecord
-	lastResult  adapters.JudgeResult // the last answer the judge gave, valid or not
-	verdict     HolisticVerdict      // set when status is judged
-	lastProblem error                // the last infra failure or invalid verdict (error_infra)
-	stopError   error                // the error to return (error, cancelled)
+	lastResult  judgeadapters.JudgeResult // the last answer the judge gave, valid or not
+	verdict     HolisticVerdict           // set when status is judged
+	lastProblem error                     // the last infra failure or invalid verdict (error_infra)
+	stopError   error                     // the error to return (error, cancelled)
 }
 
 // holisticAttemptRecord is one attempts[] entry of the judge record.
@@ -389,7 +390,7 @@ type holisticAttemptRecord struct {
 
 // askHolisticJudge asks the judge up to holisticJudgeAttempts times. Infra failures and invalid verdicts are
 // retried at once; a missing judge is not; any other error or a cancellation stops the run (R13–R15).
-func (service *holisticJudgeService) askHolisticJudge(ctx context.Context, request adapters.JudgeRequest, criterionIDs []string, outputIDs []string) holisticJudgeRun {
+func (service *holisticJudgeService) askHolisticJudge(ctx context.Context, request judgeadapters.JudgeRequest, criterionIDs []string, outputIDs []string) holisticJudgeRun {
 	judgeRun := holisticJudgeRun{judgeRunID: request.RunID, status: holisticRunErrorInfra}
 	for attemptNumber := 1; attemptNumber <= holisticJudgeAttempts; attemptNumber++ {
 		if err := ctx.Err(); err != nil {
@@ -428,7 +429,7 @@ func (service *holisticJudgeService) askHolisticJudge(ctx context.Context, reque
 
 // checkHolisticJudgeAnswer classifies one attempt: a valid verdict, an invalid verdict, an infra failure,
 // a cancellation or another error. problem is the error that made the attempt fail, if any.
-func checkHolisticJudgeAnswer(ctx context.Context, result adapters.JudgeResult, judgeError error, criterionIDs []string, outputIDs []string) (HolisticVerdict, string, error) {
+func checkHolisticJudgeAnswer(ctx context.Context, result judgeadapters.JudgeResult, judgeError error, criterionIDs []string, outputIDs []string) (HolisticVerdict, string, error) {
 	if judgeError == nil {
 		verdict, verdictProblem := ParseHolisticVerdict(result.VerdictJSON, criterionIDs, outputIDs)
 		if verdictProblem != nil {
@@ -612,13 +613,13 @@ type holisticJudgeRecord struct {
 	Attempts        []holisticAttemptRecord `json:"attempts"`
 	Verdict         json.RawMessage         `json:"verdict"` // nil is written as null
 	Agreement       holisticAgreementRecord `json:"agreement"`
-	Usage           adapters.Usage          `json:"usage"`
+	Usage           eventadapters.Usage     `json:"usage"`
 	JudgedAt        time.Time               `json:"judged_at"`
 }
 
 // saveHolisticJudgeRecord saves the record of a run that made at least one attempt (R19). A failed save is
 // logged and returned as ErrSavingHolisticJudgeRecord.
-func (service *holisticJudgeService) saveHolisticJudgeRecord(judgeRun holisticJudgeRun, inputs judgeInputs, request adapters.JudgeRequest, agreement holisticAgreementRecord) error {
+func (service *holisticJudgeService) saveHolisticJudgeRecord(judgeRun holisticJudgeRun, inputs judgeInputs, request judgeadapters.JudgeRequest, agreement holisticAgreementRecord) error {
 	if len(judgeRun.attempts) == 0 {
 		return nil
 	}

@@ -9,7 +9,7 @@ import (
 	"testing"
 	"time"
 
-	"harness_cli/internal/adapters"
+	"harness_cli/internal/adapters/eventadapters"
 	"harness_cli/internal/models/designmodels"
 	"harness_cli/internal/models/intakemodels"
 	"harness_cli/internal/models/sharedmodels"
@@ -347,7 +347,7 @@ type verifyLadderCountingEventRepository struct {
 }
 
 // ListEvents counts the call and lists the real log.
-func (repository *verifyLadderCountingEventRepository) ListEvents() ([]adapters.Event, error) {
+func (repository *verifyLadderCountingEventRepository) ListEvents() ([]eventadapters.Event, error) {
 	repository.listCount++
 	return repository.EventRepository.ListEvents()
 }
@@ -590,8 +590,8 @@ func (fixture *verifyLadderServiceFixture) saveEvalCases(t *testing.T, casesPath
 func (fixture *verifyLadderServiceFixture) appendEvent(t *testing.T, runID string) {
 	t.Helper()
 
-	event := adapters.Event{At: testutil.FixedTime, RunID: runID, Type: adapters.EventTypeRunFinished,
-		Data: json.RawMessage(`{"stop_reason":"completed"}`), SchemaVersion: adapters.CurrentEventSchemaVersion}
+	event := eventadapters.Event{At: testutil.FixedTime, RunID: runID, Type: eventadapters.EventTypeRunFinished,
+		Data: json.RawMessage(`{"stop_reason":"completed"}`), SchemaVersion: eventadapters.CurrentEventSchemaVersion}
 	if err := sharedrepositories.NewEventRepository(fixture.forgeStore).AppendEvent(event); err != nil {
 		t.Fatalf("could not append the event: %v", err)
 	}

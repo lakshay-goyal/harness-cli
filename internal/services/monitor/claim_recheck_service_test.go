@@ -9,7 +9,7 @@ import (
 	"testing"
 	"time"
 
-	"harness_cli/internal/adapters"
+	"harness_cli/internal/adapters/coreadapters"
 	"harness_cli/internal/apperrors/monitorerrors"
 	"harness_cli/internal/apperrors/researcherrors"
 	"harness_cli/internal/apperrors/sharederrors"
@@ -150,8 +150,8 @@ func TestRecheckClaimsKeepsUnconfirmedClaimsStaleAndReturnsBlocked(t *testing.T)
 		{"E08 two claims", claimRecheckCoreAnswer{output: twoClaims}, claimRecheckVerifierOutcome{}, 0, "invalid_output:claims"},
 		{"E09 wrong facet", claimRecheckCoreAnswer{output: claimRecheckTestAnswer(researchmodels.ClaimFacetLegal, "A", "must")}, claimRecheckVerifierOutcome{}, 0, "invalid_output:facet"},
 		{"E10 empty claims", claimRecheckCoreAnswer{output: `{"facet":"platform","claims":[]}`}, claimRecheckVerifierOutcome{}, 0, "no_claim_returned"},
-		{"E11 max turns", claimRecheckCoreAnswer{stopReason: adapters.StopReasonMaxTurns}, claimRecheckVerifierOutcome{}, 0, "stopped:max_turns"},
-		{"budget stop", claimRecheckCoreAnswer{stopReason: adapters.StopReasonBudget}, claimRecheckVerifierOutcome{}, 0, "stopped:budget"},
+		{"E11 max turns", claimRecheckCoreAnswer{stopReason: coreadapters.StopReasonMaxTurns}, claimRecheckVerifierOutcome{}, 0, "stopped:max_turns"},
+		{"budget stop", claimRecheckCoreAnswer{stopReason: coreadapters.StopReasonBudget}, claimRecheckVerifierOutcome{}, 0, "stopped:budget"},
 		{"E12 deadline", claimRecheckCoreAnswer{waitForContext: true}, claimRecheckVerifierOutcome{}, 20 * time.Millisecond, "timeout"},
 		{"E15 single source", claimRecheckCoreAnswer{}, claimRecheckVerifierOutcome{status: researchmodels.ClaimStatusSingleSource}, 0, "not_verified:single_source"},
 		{"rejected by the verifier", claimRecheckCoreAnswer{}, claimRecheckVerifierOutcome{status: researchmodels.ClaimStatusRejected}, 0, "not_verified:rejected"},

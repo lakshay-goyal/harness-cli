@@ -9,7 +9,7 @@ import (
 	"sort"
 	"strings"
 
-	"harness_cli/internal/adapters"
+	"harness_cli/internal/adapters/processadapters"
 	"harness_cli/internal/apperrors/sharederrors"
 	"harness_cli/internal/models/benchmodels"
 	"harness_cli/internal/repositories/benchrepositories"
@@ -182,7 +182,7 @@ func benchIsJSONObjectLine(line []byte) bool {
 }
 
 // ClassifyBenchTaskOutcome turns one finished child process into a status and reason (R17, R18; §4.4 table).
-func ClassifyBenchTaskOutcome(runContextError error, runError error, result adapters.ProcessResult) (benchmodels.BenchTaskStatus, benchmodels.BenchInfraReason) {
+func ClassifyBenchTaskOutcome(runContextError error, runError error, result processadapters.ProcessResult) (benchmodels.BenchTaskStatus, benchmodels.BenchInfraReason) {
 	switch {
 	case runContextError != nil:
 		return benchmodels.BenchTaskStatusCancelled, benchmodels.BenchInfraReasonNone
@@ -199,7 +199,7 @@ func ClassifyBenchTaskOutcome(runContextError error, runError error, result adap
 // classifyBenchExitCode applies rows 5 to 10 of the §4.4 table to a child that exited by itself.
 // Forge outcomes (finished, gate not approved, check failed, blocked, refused, its own budget abort) are scorable;
 // the rest mean the child or the runner broke (D08).
-func classifyBenchExitCode(result adapters.ProcessResult) (benchmodels.BenchTaskStatus, benchmodels.BenchInfraReason) {
+func classifyBenchExitCode(result processadapters.ProcessResult) (benchmodels.BenchTaskStatus, benchmodels.BenchInfraReason) {
 	switch result.ExitCode {
 	case sharederrors.ExitCodeSuccess, sharederrors.ExitCodeGateNotPassed, sharederrors.ExitCodeCheckFailed,
 		sharederrors.ExitCodeBlocked, sharederrors.ExitCodePolicyRefused, sharederrors.ExitCodeCancelled:

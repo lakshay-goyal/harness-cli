@@ -12,7 +12,8 @@ import (
 	"testing"
 	"time"
 
-	"harness_cli/internal/adapters"
+	"harness_cli/internal/adapters/coreadapters"
+	"harness_cli/internal/adapters/eventadapters"
 	"harness_cli/internal/apperrors/researcherrors"
 	"harness_cli/internal/apperrors/sharederrors"
 	"harness_cli/internal/models/intakemodels"
@@ -94,7 +95,7 @@ type facetFakeAnswer struct {
 type fakeFacetCore struct {
 	answers              map[string]facetFakeAnswer
 	calls                [6]int
-	requests             [6]adapters.AgentRunRequest
+	requests             [6]coreadapters.AgentRunRequest
 	hadDeadline          [6]bool
 	timeLeftAtStart      [6]time.Duration
 	sawCancelledContext  [6]bool
@@ -118,11 +119,11 @@ func (core *fakeFacetCore) answerFor(facet string) facetFakeAnswer {
 }
 
 // Run records the request in the facet's slot and answers as scripted.
-func (core *fakeFacetCore) Run(ctx context.Context, request adapters.AgentRunRequest, sink adapters.EventSink) (adapters.AgentRunResult, error) {
+func (core *fakeFacetCore) Run(ctx context.Context, request coreadapters.AgentRunRequest, sink eventadapters.EventSink) (coreadapters.AgentRunResult, error) {
 	facet := researchFacetFromPrompt(request.Prompt)
 	index := researchFacetTestIndex(facet)
 	if index < 0 {
-		return adapters.AgentRunResult{}, errors.New("fake facet core: the prompt names no known facet")
+		return coreadapters.AgentRunResult{}, errors.New("fake facet core: the prompt names no known facet")
 	}
 	core.calls[index]++
 	core.requests[index] = request
@@ -135,7 +136,7 @@ func (core *fakeFacetCore) Run(ctx context.Context, request adapters.AgentRunReq
 		core.progressDuringRun[index], core.progressReadErrors[index] = researchFacetReadProgress(answer.readProgressFrom)
 	}
 	if err := researchFacetEmitEvents(sink, request.RunID, facet, answer.eventCount); err != nil {
-		return adapters.AgentRunResult{}, err
+		return coreadapters.AgentRunResult{}, err
 	}
 	if answer.cancelParent != nil {
 		answer.cancelParent()
@@ -143,11 +144,11 @@ func (core *fakeFacetCore) Run(ctx context.Context, request adapters.AgentRunReq
 	if answer.waitForContextDone {
 		<-ctx.Done()
 		core.sawCancelledContext[index] = true
-		return adapters.AgentRunResult{}, ctx.Err()
+		return coreadapters.AgentRunResult{}, ctx.Err()
 	}
 	core.contextErrorAtReturn[index] = ctx.Err()
 	if answer.err != nil {
-		return adapters.AgentRunResult{}, answer.err
+		return coreadapters.AgentRunResult{}, answer.err
 	}
 	return researchFacetResult(facet, answer), nil
 }
@@ -172,16 +173,16 @@ func (core *fakeFacetCore) callsFor(facet string) int {
 }
 
 // researchFacetResult is a finished run that answers with the scripted output and stop reason.
-func researchFacetResult(facet string, answer facetFakeAnswer) adapters.AgentRunResult {
+func researchFacetResult(facet string, answer facetFakeAnswer) coreadapters.AgentRunResult {
 	stopReason := answer.stopReason
 	if stopReason == "" {
-		stopReason = adapters.StopReasonCompleted
+		stopReason = coreadapters.StopReasonCompleted
 	}
-	result := adapters.AgentRunResult{
+	result := coreadapters.AgentRunResult{
 		SessionID:  "session-" + facet,
 		StopReason: stopReason,
 		NumTurns:   7,
-		Usage:      adapters.Usage{Model: researchFacetTestModel, CostUSD: answer.costUSD},
+		Usage:      eventadapters.Usage{Model: researchFacetTestModel, CostUSD: answer.costUSD},
 	}
 	if answer.structuredOutput != "" {
 		result.StructuredOutputJSON = json.RawMessage(answer.structuredOutput)
@@ -190,14 +191,14 @@ func researchFacetResult(facet string, answer facetFakeAnswer) adapters.AgentRun
 }
 
 // researchFacetEmitEvents sends eventCount assistant_text events whose text starts with the facet name.
-func researchFacetEmitEvents(sink adapters.EventSink, runID string, facet string, eventCount int) error {
+func researchFacetEmitEvents(sink eventadapters.EventSink, runID string, facet string, eventCount int) error {
 	for eventNumber := 1; eventNumber <= eventCount; eventNumber++ {
-		event := adapters.Event{
+		event := eventadapters.Event{
 			At:            testutil.FixedTime,
 			RunID:         runID,
-			Type:          adapters.EventTypeAssistantText,
+			Type:          eventadapters.EventTypeAssistantText,
 			Data:          json.RawMessage(fmt.Sprintf(`{"text":"%s event %d"}`, facet, eventNumber)),
-			SchemaVersion: adapters.CurrentEventSchemaVersion,
+			SchemaVersion: eventadapters.CurrentEventSchemaVersion,
 		}
 		if err := sink.Emit(event); err != nil {
 			return err
@@ -328,7 +329,7 @@ func (profiles *fakeResearcherProfileService) GetToolCatalog() (*sharedmodels.To
 // recordingFacetSink keeps every forwarded event. When failOnCall > 0 that call (1-based) returns failError
 // and saves a snapshot of facets.json, to prove the progress was saved before forwarding.
 type recordingFacetSink struct {
-	events                  []adapters.Event
+	events                  []eventadapters.Event
 	failOnCall              int
 	failError               error
 	calls                   int
@@ -338,7 +339,7 @@ type recordingFacetSink struct {
 }
 
 // Emit keeps the event, or fails on the configured call.
-func (sink *recordingFacetSink) Emit(event adapters.Event) error {
+func (sink *recordingFacetSink) Emit(event eventadapters.Event) error {
 	sink.calls++
 	if sink.failOnCall > 0 && sink.calls == sink.failOnCall {
 		if sink.progressStore != nil {

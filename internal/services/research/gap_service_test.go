@@ -12,7 +12,8 @@ import (
 	"testing"
 	"time"
 
-	"harness_cli/internal/adapters"
+	"harness_cli/internal/adapters/coreadapters"
+	"harness_cli/internal/adapters/eventadapters"
 	"harness_cli/internal/apperrors/intakeerrors"
 	"harness_cli/internal/apperrors/researcherrors"
 	"harness_cli/internal/apperrors/sharederrors"
@@ -126,7 +127,7 @@ func TestAnalyzeGapsSendsOnlyVerifiedClaimsAsDataWithNoTools(t *testing.T) {
 	if request.WorkingDirectory != gapTestWorkingDirectory || request.ResumeSessionID != "" {
 		t.Errorf("unexpected working directory %q or resume session %q", request.WorkingDirectory, request.ResumeSessionID)
 	}
-	if len(harness.core.sinks) != 1 || harness.core.sinks[0] != adapters.EventSink(harness.sink) {
+	if len(harness.core.sinks) != 1 || harness.core.sinks[0] != eventadapters.EventSink(harness.sink) {
 		t.Errorf("expected the injected event sink to reach the core")
 	}
 	if !reflect.DeepEqual(harness.profiles.requestedNames, []string{sharedmodels.ProfileResearcher}) {
@@ -221,7 +222,7 @@ func TestAnalyzeGapsWhenTheAdapterFailsKeepsTheInnerExitCode(t *testing.T) {
 			harness.seedVerifiedClaims(t, "C1", "C2")
 			harness.core.err = testCase.err
 			if !testCase.withResult {
-				harness.core.result = adapters.AgentRunResult{}
+				harness.core.result = coreadapters.AgentRunResult{}
 			}
 
 			_, err := harness.analyze()
@@ -247,12 +248,12 @@ func TestAnalyzeGapsWhenTheRunDidNotCompleteReturnsAnalysisFailed(t *testing.T) 
 		stopReason       string
 		structuredOutput string
 	}{
-		{name: "max turns", stopReason: adapters.StopReasonMaxTurns, structuredOutput: "valid"},
-		{name: "budget", stopReason: adapters.StopReasonBudget, structuredOutput: "valid"},
-		{name: "error", stopReason: adapters.StopReasonError, structuredOutput: "valid"},
-		{name: "aborted", stopReason: adapters.StopReasonAborted, structuredOutput: "valid"},
-		{name: "completed with empty output", stopReason: adapters.StopReasonCompleted, structuredOutput: ""},
-		{name: "completed with whitespace output", stopReason: adapters.StopReasonCompleted, structuredOutput: "  \n\t "},
+		{name: "max turns", stopReason: coreadapters.StopReasonMaxTurns, structuredOutput: "valid"},
+		{name: "budget", stopReason: coreadapters.StopReasonBudget, structuredOutput: "valid"},
+		{name: "error", stopReason: coreadapters.StopReasonError, structuredOutput: "valid"},
+		{name: "aborted", stopReason: coreadapters.StopReasonAborted, structuredOutput: "valid"},
+		{name: "completed with empty output", stopReason: coreadapters.StopReasonCompleted, structuredOutput: ""},
+		{name: "completed with whitespace output", stopReason: coreadapters.StopReasonCompleted, structuredOutput: "  \n\t "},
 	}
 
 	for _, testCase := range testCases {
@@ -273,7 +274,7 @@ func TestAnalyzeGapsWhenTheRunDidNotCompleteReturnsAnalysisFailed(t *testing.T) 
 				t.Fatalf("expected ErrGapAnalysisFailed, got %v", err)
 			}
 			requireExitCode(t, err, sharederrors.ExitCodeInternalError)
-			if testCase.stopReason != adapters.StopReasonCompleted && !strings.Contains(err.Error(), `"`+testCase.stopReason+`"`) {
+			if testCase.stopReason != coreadapters.StopReasonCompleted && !strings.Contains(err.Error(), `"`+testCase.stopReason+`"`) {
 				t.Errorf("expected the message to name the stop reason %q, got %q", testCase.stopReason, err.Error())
 			}
 			harness.requireNoResearchFilesWritten(t)
@@ -282,7 +283,7 @@ func TestAnalyzeGapsWhenTheRunDidNotCompleteReturnsAnalysisFailed(t *testing.T) 
 	t.Run("documented message", func(t *testing.T) {
 		harness := newGapTestHarness(t, gapTestOptions{})
 		harness.seedVerifiedClaims(t, "C1", "C2")
-		harness.core.result.StopReason = adapters.StopReasonMaxTurns
+		harness.core.result.StopReason = coreadapters.StopReasonMaxTurns
 
 		_, err := harness.analyze()
 

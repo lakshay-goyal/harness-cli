@@ -13,7 +13,8 @@ import (
 	"testing"
 	"unicode/utf8"
 
-	"harness_cli/internal/adapters"
+	"harness_cli/internal/adapters/coreadapters"
+	"harness_cli/internal/adapters/eventadapters"
 	"harness_cli/internal/apperrors/sharederrors"
 	"harness_cli/internal/apperrors/verifyerrors"
 	"harness_cli/internal/models/designmodels"
@@ -34,17 +35,17 @@ var evalGeneratorAdversarialIDs = []string{"empty-01", "oversized-01", "off_topi
 
 // evalGeneratorFakeCore answers every run with one result or error and records the requests.
 type evalGeneratorFakeCore struct {
-	result   adapters.AgentRunResult
+	result   coreadapters.AgentRunResult
 	err      error
-	requests []adapters.AgentRunRequest
+	requests []coreadapters.AgentRunRequest
 	sinkErrs []error
 }
 
 // Run records the request, sends one event to the sink and answers.
-func (core *evalGeneratorFakeCore) Run(ctx context.Context, request adapters.AgentRunRequest, sink adapters.EventSink) (adapters.AgentRunResult, error) {
+func (core *evalGeneratorFakeCore) Run(ctx context.Context, request coreadapters.AgentRunRequest, sink eventadapters.EventSink) (coreadapters.AgentRunResult, error) {
 	core.requests = append(core.requests, request)
 	if sink != nil {
-		core.sinkErrs = append(core.sinkErrs, sink.Emit(adapters.Event{RunID: request.RunID, Type: "message", Data: json.RawMessage(`{}`), SchemaVersion: 1}))
+		core.sinkErrs = append(core.sinkErrs, sink.Emit(eventadapters.Event{RunID: request.RunID, Type: "message", Data: json.RawMessage(`{}`), SchemaVersion: 1}))
 	}
 	return core.result, core.err
 }
@@ -55,14 +56,14 @@ func (core *evalGeneratorFakeCore) Fork(ctx context.Context, sessionID string) (
 }
 
 // evalGeneratorCompleted returns a completed run whose structured output is {"cases": cases}.
-func evalGeneratorCompleted(t *testing.T, cases []map[string]any) adapters.AgentRunResult {
+func evalGeneratorCompleted(t *testing.T, cases []map[string]any) coreadapters.AgentRunResult {
 	t.Helper()
 
 	data, err := json.Marshal(map[string]any{"cases": cases})
 	if err != nil {
 		t.Fatalf("could not encode the golden cases: %v", err)
 	}
-	return adapters.AgentRunResult{StopReason: adapters.StopReasonCompleted, StructuredOutputJSON: data}
+	return coreadapters.AgentRunResult{StopReason: coreadapters.StopReasonCompleted, StructuredOutputJSON: data}
 }
 
 // evalGeneratorRowCase returns one raw golden case for draft with a valid PostRow input.
@@ -354,14 +355,14 @@ func TestGenerateEvalSetKeepsValidUniqueCasesAndHoldsOutEveryFourth(t *testing.T
 func TestGenerateEvalSetWithFailedCoreRunReturnsGoldenCasesUnavailable(t *testing.T) {
 	unavailableCases := []struct {
 		name   string
-		result adapters.AgentRunResult
+		result coreadapters.AgentRunResult
 		err    error
 	}{
-		{"run error", adapters.AgentRunResult{}, errors.New("sidecar crashed")},
-		{"max turns", adapters.AgentRunResult{StopReason: adapters.StopReasonMaxTurns, StructuredOutputJSON: json.RawMessage(`{"cases":[]}`)}, nil},
-		{"budget", adapters.AgentRunResult{StopReason: adapters.StopReasonBudget}, nil},
-		{"no structured output", adapters.AgentRunResult{StopReason: adapters.StopReasonCompleted, FinalText: "here are cases"}, nil},
-		{"structured output not an object", adapters.AgentRunResult{StopReason: adapters.StopReasonCompleted, StructuredOutputJSON: json.RawMessage(`[1,2]`)}, nil},
+		{"run error", coreadapters.AgentRunResult{}, errors.New("sidecar crashed")},
+		{"max turns", coreadapters.AgentRunResult{StopReason: coreadapters.StopReasonMaxTurns, StructuredOutputJSON: json.RawMessage(`{"cases":[]}`)}, nil},
+		{"budget", coreadapters.AgentRunResult{StopReason: coreadapters.StopReasonBudget}, nil},
+		{"no structured output", coreadapters.AgentRunResult{StopReason: coreadapters.StopReasonCompleted, FinalText: "here are cases"}, nil},
+		{"structured output not an object", coreadapters.AgentRunResult{StopReason: coreadapters.StopReasonCompleted, StructuredOutputJSON: json.RawMessage(`[1,2]`)}, nil},
 	}
 	for _, testCase := range unavailableCases {
 		t.Run(testCase.name, func(t *testing.T) {

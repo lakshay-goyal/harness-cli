@@ -13,7 +13,7 @@ import (
 	"testing"
 	"time"
 
-	"harness_cli/internal/adapters"
+	"harness_cli/internal/adapters/eventadapters"
 	"harness_cli/internal/models/verifymodels"
 	"harness_cli/internal/repositories/researchrepositories"
 	"harness_cli/internal/repositories/sharedrepositories"
@@ -441,7 +441,7 @@ func waveEightSeedBenchTask(t *testing.T, runDirectory string, taskID string, wi
 	environment := forgeEnvironment(workspaceDirectory, "FORGE_PROJECT_DIR="+workspaceDirectory)
 	waveFiveRunExpecting(t, workspaceDirectory, environment, 0, "init", "demo", "--goal", "bench task")
 	eventRepository := sharedrepositories.NewEventRepository(storage.NewLocalFileStore(filepath.Join(workspaceDirectory, ".forge")))
-	event := adapters.Event{At: time.Now().UTC(), RunID: "run-1", Type: adapters.EventTypeRunStarted, Data: json.RawMessage(`{"task":"bench"}`), SchemaVersion: 1}
+	event := eventadapters.Event{At: time.Now().UTC(), RunID: "run-1", Type: eventadapters.EventTypeRunStarted, Data: json.RawMessage(`{"task":"bench"}`), SchemaVersion: 1}
 	if err := eventRepository.AppendEvent(event); err != nil {
 		t.Fatalf("could not append the event: %v", err)
 	}

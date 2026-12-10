@@ -10,6 +10,7 @@ import (
 	"time"
 
 	"harness_cli/internal/adapters"
+	"harness_cli/internal/adapters/coreadapters"
 	"harness_cli/internal/apperrors/sharederrors"
 	"harness_cli/internal/config"
 	"harness_cli/internal/sidecar"
@@ -47,7 +48,7 @@ func sidecarCoreMakePath(t *testing.T, path string, asFolder bool) {
 }
 
 // sidecarCoreRunRequestIn is a valid builder request whose working directory exists.
-func sidecarCoreRunRequestIn(workingDirectory string) adapters.AgentRunRequest {
+func sidecarCoreRunRequestIn(workingDirectory string) coreadapters.AgentRunRequest {
 	request := sidecarCoreBuilderRequest()
 	request.WorkingDirectory = workingDirectory
 	return request
@@ -122,7 +123,7 @@ func TestNewCoreAdapterFromConfigPicksTheCore(t *testing.T) {
 	testCases := []struct {
 		name          string
 		coreConfig    config.CoreConfig
-		decider       adapters.ToolCallDecider
+		decider       coreadapters.ToolCallDecider
 		expectedField string
 	}{
 		{name: "unknown core pi", coreConfig: config.CoreConfig{Core: "pi"}, decider: testutil.AllowAllToolCallDecider{}, expectedField: "FORGE_CORE"},

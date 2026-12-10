@@ -8,7 +8,7 @@ import (
 	"strings"
 	"testing"
 
-	"harness_cli/internal/adapters"
+	"harness_cli/internal/adapters/prompteradapters"
 	"harness_cli/internal/apperrors/bencherrors"
 	"harness_cli/internal/apperrors/sharederrors"
 	"harness_cli/internal/models/benchmodels"
@@ -123,7 +123,7 @@ func TestRecipesPromoteCommandUsesTheAnswerFileAndPrintsTheSummary(t *testing.T)
 		strings.Join(service.requests[0].ExtraProjectDirectories, "|") != filepath.Join(workingDirectory, "relative dir")+"|/work/ünï projet" {
 		t.Errorf("unexpected request: %+v", service.requests)
 	}
-	if _, isAnswerFile := service.prompters[0].(*adapters.AnswerFilePrompter); !isAnswerFile {
+	if _, isAnswerFile := service.prompters[0].(*prompteradapters.AnswerFilePrompter); !isAnswerFile {
 		t.Errorf("expected an AnswerFilePrompter, got %T", service.prompters[0])
 	}
 	if len(service.answers) != 1 || strings.Join(service.answers[0].Values, ",") != benchmodels.ProposalAnswerApprove {
