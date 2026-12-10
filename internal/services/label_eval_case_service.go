@@ -554,13 +554,23 @@ func (service *labelEvalCaseService) savingFailed(nodeID string, err error) erro
 // buildLabelEvalCaseResult adds up the counts, lists the skips in label file order and the changed nodes in
 // spec node order (R28).
 func buildLabelEvalCaseResult(labels []models.AcceptanceLabel, usedLabels []models.AcceptanceLabel, plans []labelledCaseNodePlan, skipReasons []string) models.LabelEvalCaseResult {
-	result := models.LabelEvalCaseResult{LabelsRead: len(labels), LabelsUsed: len(usedLabels), Skipped: []models.LabelEvalCaseSkip{}, Nodes: []models.LabelEvalCaseNodeChange{}}
+	result := models.LabelEvalCaseResult{
+		LabelsRead: len(labels),
+		LabelsUsed: len(usedLabels),
+		Skipped:    []models.LabelEvalCaseSkip{},
+		Nodes:      []models.LabelEvalCaseNodeChange{},
+	}
 	for index, skipReason := range skipReasons {
 		if skipReason == "" {
 			continue
 		}
 		label := usedLabels[index]
-		result.Skipped = append(result.Skipped, models.LabelEvalCaseSkip{SimulationRunID: label.SimulationRunID, SampleID: label.SampleID, Reason: skipReason})
+		skip := models.LabelEvalCaseSkip{
+			SimulationRunID: label.SimulationRunID,
+			SampleID:        label.SampleID,
+			Reason:          skipReason,
+		}
+		result.Skipped = append(result.Skipped, skip)
 	}
 	for _, plan := range plans {
 		added := plan.change.VisibleAdded + plan.change.HeldOutAdded

@@ -41,6 +41,7 @@ func guardLabelUsable(label models.AcceptanceLabel) string {
 // evals/<node-id>/cases.jsonl (R21). A path that leaves the project or is not a .jsonl file is ErrInvalidInput.
 func evalSetPathForNode(node models.SpecNode) (string, error) {
 	evalSetPath := node.Verify.Evals
+	// Same rule as S40's guardEvalNodePaths (llm_eval_service_guards.go:105); keep the two in step until one shared guard exists (RFC).
 	if evalSetPath != "" && (isEscapingProjectPath(evalSetPath) || !strings.HasSuffix(evalSetPath, evalSetFileSuffix)) {
 		field := fmt.Sprintf("nodes.%s.verify.eval_set", node.ID)
 		return "", apperrors.NewErrInvalidInput(field, "must be a relative .jsonl path inside the project")

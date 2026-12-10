@@ -217,6 +217,7 @@ function boundedSpanOutput(output: unknown): unknown {
 
 // appendSpan checks a span and appends it to the run's trace (R23). In a simulation it then records the
 // node's input in the judge-only inputs file (S79 R03). Errors are thrown, never swallowed.
+// span.run_id names the fire: requireRunId checks it before it is used in a path.
 export function appendSpan(path: string, span: Span): void {
   requireRunId(span.run_id);
   requireNodeId(span.node_id);
@@ -229,15 +230,37 @@ export function appendSpan(path: string, span: Span): void {
     return;
   }
   // 3. Record the input only when run.json says this is a simulation and the trace lies in a simulation folder.
-  const runRecord = readRunRecord(join(dirname(path), "run.json"));
-  if (runRecord === undefined || runRecord.mode !== "simulate") {
-    return;
-  }
-  const inputsPath = nodeInputsPathForTrace(path);
+  const inputsPath = simulatedNodeInputsPath(path, span.run_id);
   if (inputsPath === undefined) {
     return;
   }
   appendNodeInput(inputsPath, buildNodeInputRecord(span));
+}
+
+// simulatedNodeInputsPath returns where a simulated node's input goes, or undefined when the run is not a simulation
+// or the trace lies anywhere else (fail closed, S79 D18). A simulation trace has one of two shapes:
+//   - one trace per fire, <forge>/sim/<sim-run>/runs/<fire>/trace.jsonl, with run.json beside it;
+//   - one trace shared by every fire, <forge>/sim/<sim-run>/trace.jsonl, with run.json in runs/<fire>/. This is the
+//     shape S34's simulation_adapter.ts really writes (S79 review F01).
+function simulatedNodeInputsPath(tracePath: string, fireRunId: string): string | undefined {
+  const perFireInputsPath = nodeInputsPathForTrace(tracePath);
+  if (perFireInputsPath !== undefined) {
+    return inputsPathWhenSimulated(join(dirname(tracePath), "run.json"), perFireInputsPath);
+  }
+  const sharedInputsPath = nodeInputsPathForSharedTrace(tracePath, fireRunId);
+  if (sharedInputsPath !== undefined) {
+    return inputsPathWhenSimulated(runRecordPath(dirname(tracePath), fireRunId), sharedInputsPath);
+  }
+  return undefined;
+}
+
+// inputsPathWhenSimulated returns inputsPath when the run.json at recordPath says the run is a simulation.
+function inputsPathWhenSimulated(recordPath: string, inputsPath: string): string | undefined {
+  const runRecord = readRunRecord(recordPath);
+  if (runRecord === undefined || runRecord.mode !== "simulate") {
+    return undefined;
+  }
+  return inputsPath;
 }
 
 // spanWithoutInputs returns a copy of the span without its in-memory inputs key, keeping the key order.
@@ -258,6 +281,23 @@ export function nodeInputsPathForTrace(tracePath: string): string | undefined {
   const fireRunId = basename(fireFolder);
   const simulationRunId = basename(simulationFolder);
   if (basename(tracePath) !== "trace.jsonl" || basename(runsFolder) !== "runs" || basename(simFolder) !== "sim") {
+    return undefined;
+  }
+  if (!runIdPattern.test(fireRunId) || !runIdPattern.test(simulationRunId)) {
+    return undefined;
+  }
+  const forgeFolder = dirname(simFolder);
+  return join(forgeFolder, "judge", "sim-inputs", simulationRunId, fireRunId, nodeInputsFileName);
+}
+
+// nodeInputsPathForSharedTrace maps the trace every fire of a simulation shares, <forge>/sim/<simulation-run-id>/trace.jsonl,
+// and the fire's run id to <forge>/judge/sim-inputs/<simulation-run-id>/<fire-run-id>/inputs.jsonl. Any other shape
+// gives undefined, so inputs are never written anywhere unexpected (S79 D18, fail closed).
+export function nodeInputsPathForSharedTrace(tracePath: string, fireRunId: string): string | undefined {
+  const simulationFolder = dirname(tracePath);
+  const simFolder = dirname(simulationFolder);
+  const simulationRunId = basename(simulationFolder);
+  if (basename(tracePath) !== "trace.jsonl" || basename(simFolder) !== "sim") {
     return undefined;
   }
   if (!runIdPattern.test(fireRunId) || !runIdPattern.test(simulationRunId)) {

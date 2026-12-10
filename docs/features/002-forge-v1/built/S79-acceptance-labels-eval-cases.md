@@ -20,8 +20,9 @@ stdout, and the command exits with the error's code (1, 2, 3 or 10). The command
 ## Files by layer
 - TS runtime: `internal/assets/typescript/runtime/tracing.ts`. `OpenSpan.inputs` and `Span.inputs` exist in memory
   only. `appendSpan` writes the trace line without `inputs`, then records the input when `run.json` says
-  `simulate` and the trace path has the simulation shape. The file also adds `nodeInputsPathForTrace`,
-  `buildNodeInputRecord`, `appendNodeInput` and `readNodeInputs`. `sim/**` has no production change.
+  `simulate` and the trace path has one of the two simulation shapes. The file also adds `nodeInputsPathForTrace`,
+  `nodeInputsPathForSharedTrace`, `buildNodeInputRecord`, `appendNodeInput` and `readNodeInputs`. `sim/**` has no
+  production change.
 - models: `internal/models/simulation.go` (`NodeInputRecord` and the inputs folder constants) and
   `internal/models/eval_case.go` (`EvalCase.Label`, `EvalCaseLabel`, the skip reasons and the result types).
 - errors: `internal/apperrors/acceptance_labels_eval_cases_errors.go` (`ErrLoadingLabelEvalInputs` exit 1,
@@ -75,3 +76,15 @@ The end-to-end rows T38 and T39 belong to S85 (wire-wave-12).
 - `FindNodeInputs` also refuses a run id that would leave its folder (an `fs.PathError`, the same check S44 uses).
   Callers validate the ids first, so this check never fires in normal use.
 - `nodeInputsPathForTrace` also requires the file name `trace.jsonl` and run-id-shaped folder names (fail closed).
+- R03 and §4.1 assume one trace per fire at `<forge>/sim/<sim-run>/runs/<fire>/trace.jsonl` with `run.json` beside it.
+  S34's `simulation_adapter.ts` really hands `runWorkflowOnce` one trace for every fire,
+  `<forge>/sim/<sim-run>/trace.jsonl`, and writes `run.json` at `<forge>/sim/<sim-run>/runs/<fire>/run.json`. So
+  `appendSpan` also accepts that shared shape: it reads `run.json` from `runRecordPath(dirname(trace), span.run_id)`
+  and, when the mode is `simulate`, writes to `<forge>/judge/sim-inputs/<sim-run>/<span.run_id>/inputs.jsonl`
+  (`nodeInputsPathForSharedTrace`). The per-fire shape still works. Every other shape writes nothing (fail closed).
+  The input path is unchanged, so R06 and the Go reader are unchanged too (review F01). Tests: T05b in
+  `sim/node_inputs.test.ts` runs `runSimulation` with a fake workflow that writes exactly where the adapter writes,
+  and T44b in `tracing_node_inputs.test.ts` covers the shared shape. Both fail without the change.
+- `evalSetPathForNode` copies S40's `eval_set` path check (`guardEvalNodePaths`, `llm_eval_service_guards.go:105`),
+  because that guard lives outside this spec's Owns cell. A comment points to it. Left for the RFC: one exported
+  eval-set path guard shared by S40, S79 and S84 (review F03).
