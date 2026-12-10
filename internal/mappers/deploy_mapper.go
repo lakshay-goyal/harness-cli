@@ -2,6 +2,7 @@ package mappers
 
 import (
 	"time"
+	"unicode"
 
 	"harness_cli/internal/dtos"
 	"harness_cli/internal/models"
@@ -128,4 +129,37 @@ func approvalTimeText(text string) string {
 		return text
 	}
 	return deployTimeText(moment)
+}
+
+// notificationControlCharacterReplacement is shown in place of a control character in a notification's text.
+const notificationControlCharacterReplacement = ' '
+
+// ToNotificationDTOs maps notifications in order; nil gives an empty slice. Control characters in the message and
+// the channel become spaces, because the channel is the user's own text (R28).
+func ToNotificationDTOs(notifications []models.Notification) []dtos.NotificationDTO {
+	notificationDTOs := []dtos.NotificationDTO{}
+	for _, notification := range notifications {
+		notificationDTOs = append(notificationDTOs, dtos.NotificationDTO{
+			Key:      notification.Key,
+			Event:    notification.Event,
+			Channel:  replaceControlCharacters(notification.Channel),
+			Delivery: notification.Delivery,
+			RunID:    notification.RunID,
+			At:       notification.At.UTC().Format(time.RFC3339),
+			Message:  replaceControlCharacters(notification.Message),
+		})
+	}
+	return notificationDTOs
+}
+
+// replaceControlCharacters turns every control character into a space.
+func replaceControlCharacters(text string) string {
+	cleaned := []rune{}
+	for _, character := range text {
+		if unicode.IsControl(character) {
+			character = notificationControlCharacterReplacement
+		}
+		cleaned = append(cleaned, character)
+	}
+	return string(cleaned)
 }

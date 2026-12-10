@@ -23,8 +23,15 @@ const (
 	monitorAlertsFormat       = "alerts written: %d\n"
 )
 
-// newMonitorCommand builds `forge monitor [--json]`.
+// newMonitorCommand builds `forge monitor` without failure notifications (S55's shape).
 func newMonitorCommand(monitorService services.MonitorService) *cobra.Command {
+	return newMonitorCommandWithNotifications(monitorService, nil)
+}
+
+// newMonitorCommandWithNotifications builds `forge monitor [--json]`. A nil notification service means no
+// notifications are shown.
+func newMonitorCommandWithNotifications(monitorService services.MonitorService,
+	notificationQueryService services.FailureNotificationQueryService) *cobra.Command {
 	var printAsJSON bool
 
 	monitorCommand := &cobra.Command{
@@ -38,8 +45,11 @@ func newMonitorCommand(monitorService services.MonitorService) *cobra.Command {
 				return err
 			}
 
-			// 2. Map to a DTO and print it, then return the service's error (exit 6 when a monitor tripped).
+			// 2. Map to a DTO, with the notifications the user has not seen yet.
 			reportDTO := mappers.ToMonitorReportDTO(report)
+			reportDTO.Notifications = takeUnseenNotificationDTOs(command, notificationQueryService)
+
+			// 3. Print it, then return the service's error (exit 6 when a monitor tripped).
 			if printAsJSON {
 				if printError := printDeployJSON(command.OutOrStdout(), reportDTO); printError != nil {
 					return printError
@@ -47,6 +57,7 @@ func newMonitorCommand(monitorService services.MonitorService) *cobra.Command {
 				return err
 			}
 			printMonitorReportText(command.OutOrStdout(), reportDTO)
+			printNotificationBlock(command.OutOrStdout(), reportDTO.Notifications)
 			return err
 		},
 	}

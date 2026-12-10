@@ -36,7 +36,19 @@ type RunOutcomeDTO struct {
 
 // RunListDTO is what `forge runs` shows: the latest state of each run, newest first.
 type RunListDTO struct {
-	Runs []RunRowDTO `json:"runs"`
+	Runs          []RunRowDTO       `json:"runs"`
+	Notifications []NotificationDTO `json:"notifications,omitempty"` // only when some are unseen (S81)
+}
+
+// NotificationDTO is one failure notification as `forge runs` and `forge monitor` show it. It never carries run output.
+type NotificationDTO struct {
+	Key      string `json:"key"`
+	Event    string `json:"event"`
+	Channel  string `json:"channel"`
+	Delivery string `json:"delivery"`
+	RunID    string `json:"run_id,omitempty"`
+	At       string `json:"at"` // RFC 3339 UTC
+	Message  string `json:"message"`
 }
 
 // RunRowDTO is one run (or one index line in `forge logs`).
