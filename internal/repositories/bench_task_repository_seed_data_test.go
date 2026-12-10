@@ -322,7 +322,7 @@ var benchSeedNewExpectedTasks = map[string]benchSeedNewExpectedTask{
 	},
 	"ad-spend-report": {
 		request: "Tell me how my ads are doing.", category: "reporting", difficulty: "medium", feasibility: "underspecified",
-		personaID: "shop-owner", personaName: "Ola, owner of an online plant shop",
+		personaID: "plant-shop-owner", personaName: "Ola, owner of an online plant shop",
 		requirements: []benchSeedNewExpectedRequirement{
 			{"H1", []string{"inputs", "accounts"}, []string{"platform", "ads", "google ads", "meta", "source", "account"}, "Only Google Ads, one account.", nil, "", []string{"inputs"}, []string{"google ads"}},
 			{"H2", []string{"schedule", "outputs"}, []string{"when", "how often", "weekly", "monthly", "daily", "period"}, "A weekly email every Monday that arrives by 08:00.", nil, "", []string{"trigger", "success_criteria"}, []string{"monday", "08:00"}},
