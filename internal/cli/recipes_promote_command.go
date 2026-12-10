@@ -1,7 +1,6 @@
 package cli
 
 import (
-	"encoding/json"
 	"fmt"
 	"io"
 	"path/filepath"
@@ -54,7 +53,7 @@ func newRecipesPromoteCommand(recipePromotionService services.RecipePromotionSer
 			// 4. Map to a DTO and print it as JSON or as text.
 			promotionDTO := mappers.ToRecipePromotionDTO(result)
 			if printAsJSON {
-				return printPromotionJSON(command.OutOrStdout(), promotionDTO)
+				return printIndentedJSON(command.OutOrStdout(), promotionDTO)
 			}
 			printPromotionText(command.OutOrStdout(), promotionDTO)
 			return nil
@@ -100,16 +99,6 @@ func choosePromotionPrompter(command *cobra.Command, answersPath string, printAs
 		questionOutput = command.ErrOrStderr()
 	}
 	return NewTerminalPrompter(command.InOrStdin(), questionOutput), nil
-}
-
-// printPromotionJSON prints only the DTO as indented JSON.
-func printPromotionJSON(output io.Writer, promotionDTO dtos.RecipePromotionDTO) error {
-	data, err := json.MarshalIndent(promotionDTO, "", "  ")
-	if err != nil {
-		return err
-	}
-	_, err = fmt.Fprintf(output, "%s\n", data)
-	return err
 }
 
 // printPromotionText prints one line per item. The last line always prints.

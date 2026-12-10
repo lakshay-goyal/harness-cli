@@ -26,6 +26,10 @@ has a test that fails when the change is removed.
 - **Error paths**: use `testutil.FailingFileStore`, or add a small fake in the test file.
 - **E2E tests** build the binary once in `TestMain`, run it in `t.TempDir()`, and check output, exit
   code and files on disk.
+- **E2E time budget.** `make test-e2e` passes `-timeout $(E2E_TIMEOUT)` (30 minutes, set in the
+  `Makefile`). The package runs over 150 tests against the real binary and takes about 6.5 minutes on
+  its own. That is close enough to Go's default 10-minute limit that a busy machine fails `make verify`
+  with no code defect. Raise the budget only with a reason; never shorten or skip tests to fit it.
 - A test that needs something missing (a container, an API key) must `t.Skip` with a reason. It must not pass silently.
 
 ## Toolchains and NOT RUN
@@ -37,6 +41,27 @@ Go tests never need Node, Python, codex or the network. The sidecar and runtime 
 - Python: Python ≥ 3.11, run with `pytest`.
 - `make test-sidecars` and `make test-runtime` run these suites. When the tool is missing they print
   `NOT RUN (<reason>)` and exit 0. That line is reported as not run, never as passed.
+- When a suite passes but skipped some tests (for example the TypeScript conformance transcripts that
+  need the agent SDK), the line reads `<label>: passed (<N> skipped: NOT RUN)`. Report those N tests as
+  not run.
+
+## Golden files
+
+A golden test compares generated output with a file checked into the repo. Golden files are **never
+hand-edited**. When a template change is on purpose, regenerate them and review the diff. There are two
+switches:
+
+| Golden files of | Tests | Regenerate with |
+|---|---|---|
+| the generated TypeScript project and the node tests | `typescript_target_golden_test.go`, `test_generation_service_golden_test.go` | `go test ./internal/services/ -run Golden -update` |
+| the HTML report page and the Mermaid diagram | `report_render_service_test.go`, `report_render_service_diagram_test.go`, `mermaid_renderer_test.go` | `FORGE_UPDATE_GOLDEN=1 go test ./internal/services/ -run Golden` |
+
+Running only one of the two commands leaves the other goldens unchanged.
+
+## Race detector
+
+`make test-race` runs the Go tests with `-race`. It guards the few places ADR 0005 allows goroutines and
+`sync`. It is part of `make verify`.
 
 ## Coverage gates
 

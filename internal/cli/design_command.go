@@ -1,7 +1,6 @@
 package cli
 
 import (
-	"encoding/json"
 	"fmt"
 	"io"
 
@@ -58,7 +57,7 @@ func newDesignCommand(designService services.DesignService) *cobra.Command {
 			// 5. Map to a DTO and print it (also a partial outcome), then hand back the service's error.
 			resultDTO := mappers.ToDesignResultDTO(outcome)
 			if printJSON {
-				if printError := printDesignJSON(command.OutOrStdout(), resultDTO); printError != nil {
+				if printError := printIndentedJSON(command.OutOrStdout(), resultDTO); printError != nil {
 					return printError
 				}
 				return runError
@@ -98,7 +97,7 @@ func newDesignPickCommand(designService services.DesignService) *cobra.Command {
 			// 2. Map to a DTO and print.
 			pickDTO := mappers.ToPickResultDTO(arguments[0])
 			if printJSON {
-				return printDesignJSON(command.OutOrStdout(), pickDTO)
+				return printIndentedJSON(command.OutOrStdout(), pickDTO)
 			}
 			fmt.Fprintf(command.OutOrStdout(), "picked variant %s → %s (gate %s approved)\n", pickDTO.Picked, pickDTO.SpecPath, pickDTO.Gate)
 			return nil
@@ -170,14 +169,4 @@ func printDesignResultText(output io.Writer, resultDTO dtos.DesignResultDTO) {
 	if resultDTO.Recommended != "" {
 		fmt.Fprintln(output, "pick one with: forge design pick <letter>")
 	}
-}
-
-// printDesignJSON prints one DTO as indented JSON and nothing else (design, pick and diff share it).
-func printDesignJSON(output io.Writer, value any) error {
-	encoded, err := json.MarshalIndent(value, "", "  ")
-	if err != nil {
-		return err
-	}
-	fmt.Fprintf(output, "%s\n", encoded)
-	return nil
 }

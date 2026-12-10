@@ -3,8 +3,10 @@
 package e2e
 
 import (
+	"bytes"
 	"encoding/json"
 	"os"
+	"os/exec"
 	"path/filepath"
 	"regexp"
 	"strings"
@@ -1112,5 +1114,139 @@ func TestDeployWithoutProbeNeverNeedsConnectorsFile(t *testing.T) {
 	probeRecords, _ := filepath.Glob(filepath.Join(workingDirectory, ".forge", "probes", "*"))
 	if len(probeRecords) != 0 {
 		t.Errorf("expected no probe record for a plain deploy, got %v", probeRecords)
+	}
+}
+
+// waveTwelveSucceedingNodeScript writes a fake node command that reports the run as succeeded and exits 0.
+func waveTwelveSucceedingNodeScript(t *testing.T, directory string) string {
+	t.Helper()
+
+	scriptPath := filepath.Join(directory, "fake-node-succeeded.sh")
+	scriptText := "#!/bin/sh\nfor lastArgument; do :; done\n" +
+		`echo "{\"run_id\":\"$lastArgument\",\"status\":\"succeeded\"}"` + "\nexit 0\n"
+	if err := os.WriteFile(scriptPath, []byte(scriptText), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	return scriptPath
+}
+
+// waveTwelveSeedPassedReport writes the passed verify report that forge verify saves, for the deployed spec.yaml.
+// The fixture seeds the passed verify phase by hand (waveSixSeedVerifyPassed), so its report is seeded the same way.
+func waveTwelveSeedPassedReport(t *testing.T, workingDirectory string) {
+	t.Helper()
+
+	forgeFileStore := storage.NewLocalFileStore(filepath.Join(workingDirectory, ".forge"))
+	specService := services.NewSpecService(repositories.NewSpecRepository(forgeFileStore), testutil.DiscardLogger())
+	spec, err := specService.GetSpec(models.DefaultSpecPath)
+	if err != nil {
+		t.Fatalf("could not load the spec: %v", err)
+	}
+	specHash, err := specService.SpecHash(spec)
+	if err != nil {
+		t.Fatalf("could not hash the spec: %v", err)
+	}
+	report := &models.VerifyReport{SchemaVersion: models.CurrentVerifyReportSchemaVersion, Workflow: spec.ID,
+		SpecHash: specHash, Verdict: models.VerdictPass, Layers: map[string]models.LayerResult{}, CreatedAt: time.Now().UTC()}
+	if _, err := repositories.NewReportRepository(forgeFileStore).SaveReport(report); err != nil {
+		t.Fatalf("could not save the report: %v", err)
+	}
+}
+
+// Branch review B01 (node): a normal deploy records v1.0.0 and the canary pass makes it live, with no hand-seeded
+// version store, so forge history shows it and forge rollback finds a live version.
+func TestDeployRecordsTheFirstVersionAndTheCanaryPassMakesItLive(t *testing.T) {
+	workingDirectory := t.TempDir()
+	requireNodeForWaveTwelve(t)
+	environment, _ := waveSixAcceptedProject(t, workingDirectory)
+	environment = append(environment, "FORGE_DEPLOYER=fake")
+	waveEightScriptUnchangedRecheck(t, workingDirectory)
+	waveTwelveSeedPassedReport(t, workingDirectory)
+	waveFiveRunExpecting(t, workingDirectory, environment, 0, "deploy")
+
+	afterDeploy := waveFiveRunExpecting(t, workingDirectory, environment, 0, "history")
+	succeedingEnvironment := waveTwelveWithFakeNode(environment, waveTwelveSucceedingNodeScript(t, workingDirectory))
+	for runNumber := 0; runNumber < 10 && !strings.Contains(string(readForgeFile(t, workingDirectory, "deploy/deployment.json")), `"live"`); runNumber++ {
+		waveFiveRunExpecting(t, workingDirectory, succeedingEnvironment, 0, "runs", "start")
+	}
+	afterCanary := waveFiveRunExpecting(t, workingDirectory, environment, 0, "history")
+	_, rollbackErrors, rollbackExit := runForgeWithEnvironment(t, workingDirectory, environment, "rollback")
+
+	if !strings.Contains(afterDeploy, "v1.0.0") || !strings.Contains(afterDeploy, "candidate") {
+		t.Errorf("expected v1.0.0 as a candidate after deploy:\n%s", afterDeploy)
+	}
+	if !strings.Contains(afterCanary, "Live version: v1.0.0") {
+		t.Errorf("expected v1.0.0 live after the canary passed:\n%s", afterCanary)
+	}
+	if rollbackExit != 3 || !strings.Contains(rollbackErrors, "no version older than v1.0.0") {
+		t.Errorf("expected rollback to find v1.0.0 live and nothing older (exit 3), got %d: %s", rollbackExit, rollbackErrors)
+	}
+}
+
+// Branch review B02 (node): forge build on a canary deployment exits 4, points to forge update and leaves the
+// node bodies the scheduled runs execute unchanged.
+func TestBuildOnADeployedWorkflowIsRefusedAndChangesNoBody(t *testing.T) {
+	workingDirectory := t.TempDir()
+	environment := waveTwelveDeployedProject(t, workingDirectory)
+	bodyPath := filepath.Join(workingDirectory, "src", "nodes", "draft", "body.ts")
+	bodyBefore, err := os.ReadFile(bodyPath)
+	if err != nil {
+		t.Fatalf("expected the draft body after the build: %v", err)
+	}
+
+	_, errorOutput, exitCode := runForgeWithEnvironment(t, workingDirectory, environment, "build")
+
+	if exitCode != 4 || !strings.Contains(errorOutput, "forge update") {
+		t.Errorf("expected exit 4 pointing to forge update, got %d: %s", exitCode, errorOutput)
+	}
+	bodyAfter, err := os.ReadFile(bodyPath)
+	if err != nil || string(bodyAfter) != string(bodyBefore) {
+		t.Errorf("expected the draft body unchanged, got %v", err)
+	}
+}
+
+// Branch review B04 (node): SIGINT during forge build cancels the command's context: the build ends with the
+// cancelled error (exit 10) instead of the process dying, and the build phase can be run again.
+func TestInterruptDuringBuildExitsWithTheCancelledCode(t *testing.T) {
+	workingDirectory := t.TempDir()
+	waveSixRequireNode(t)
+	environment := waveSixDesignedProject(t, workingDirectory)
+	waveSixWriteFixtures(t, workingDirectory)
+	nodePath, err := exec.LookPath("node")
+	if err != nil {
+		t.Skip("node not available")
+	}
+	slowNodePath := filepath.Join(workingDirectory, "slow-node.sh")
+	if err := os.WriteFile(slowNodePath, []byte("#!/bin/sh\nsleep 30\nexec "+nodePath+" \"$@\"\n"), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	command := exec.Command(forgeBinaryPath, "build")
+	command.Dir = workingDirectory
+	command.Env = append(append([]string{}, environment...), "FORGE_NODE_COMMAND="+slowNodePath)
+	var standardOutput, errorOutput bytes.Buffer
+	command.Stdout = &standardOutput
+	command.Stderr = &errorOutput
+	if err := command.Start(); err != nil {
+		t.Fatal(err)
+	}
+	time.Sleep(2 * time.Second)
+
+	if err := command.Process.Signal(os.Interrupt); err != nil {
+		t.Fatal(err)
+	}
+	waitError := command.Wait()
+
+	exitCode := 0
+	if exitError, isExitError := waitError.(*exec.ExitError); isExitError {
+		exitCode = exitError.ExitCode()
+	}
+	if exitCode != 10 {
+		t.Errorf("expected exit 10 after Ctrl-C, got %d (%v)", exitCode, waitError)
+	}
+	if !strings.Contains(errorOutput.String(), "build cancelled") {
+		t.Errorf("expected the cancelled error printed, got %s", errorOutput.String())
+	}
+	statusOutput := waveFiveRunExpecting(t, workingDirectory, environment, 0, "status")
+	if !strings.Contains(statusOutput, "Running: build") {
+		t.Errorf("expected the build phase left running so forge build resumes it:\n%s", statusOutput)
 	}
 }

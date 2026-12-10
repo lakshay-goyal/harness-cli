@@ -24,6 +24,15 @@ adapters:       services reach things outside the process (agent core, judge, no
 sidecar:        internal/sidecar, below adapters: a generic JSON-RPC 2.0 stdio client that starts
                 the TypeScript or Python sidecar host. See polyglot-sidecars.md.
 
+lintrules:      internal/services/lintrules, called by the lint service: one L0 rule per file, each a
+                lintrules.Rule. Pure functions, no I/O, no logging.
+cron:           internal/cron, called by services (cost, simulate, deploy, test generation): parse schedules and compute
+                fire times in a time zone. Pure functions, no I/O.
+assets:         internal/assets, read by services and app.go: //go:embed files only (schemas,
+                profiles, rubrics, recipes, bench tasks, the TypeScript runtime), one <area>_assets.go per area.
+sidecar hosts:  sidecars/typescript and sidecars/python, started by internal/sidecar; sidecars/protocol
+                holds the JSON Schemas and conformance transcripts both hosts must pass.
+
 side packages:  requests · validators · models · dtos · mappers · apperrors · config · logger
 wiring:         app.NewApp()   ← the only place objects are created
 ```
@@ -114,15 +123,24 @@ Each is loaded by the owning spec's `internal/config/<domain>_config.go`.
 | `FORGE_CRONTAB_COMMAND` · `FORGE_LAUNCHCTL_COMMAND` · `FORGE_LAUNCH_AGENTS_DIR` · `FORGE_DEPLOY_RUN_TIMEOUT` | `crontab` · `launchctl` · `~/Library/LaunchAgents` · per spec | S51 |
 | `FORGE_DEPLOYER` | `auto` (`crontab`, `launchd`, `fake`) | S51 |
 
-## Where Forge's future pieces will go (from the PRD)
+## Where the main PRD components live
 
-| PRD component | Future package(s) |
+Files are under `internal/`.
+
+| PRD component | Package(s) and files |
 |---|---|
 | Phase orchestrator (state machine) | `services/phase_service.go`, `models/project_state.go` |
+| Pipeline (`forge new`, `resume`, `exec`) | `services/pipeline_service.go`, `services/exec_service.go` |
 | Intent Contract / Workflow Spec | `models/intent_contract.go`, `models/workflow_spec.go` |
+| Intake and use policy | `services/intake_service.go`, `services/slot_engine.go`, `services/use_policy_service.go` |
+| Research, claims and gaps | `services/research_facet_service.go`, `services/quote_verifier_service.go`, `services/gap_service.go`, `services/claim_recheck_service.go` |
 | L0 spec lint | `services/spec_lint_service.go`, one rule per file in `services/lintrules/` |
-| CoreAdapter (Claude Agent SDK, pi …) | `adapters/core_adapter.go` (interface) + one file per backend |
-| Verifier ladder L0–L4 | `services/verify_<layer>_service.go` |
-| Recipes | `repositories/recipe_repository.go` |
+| CoreAdapter (agent SDK sidecars, scripted fake) | `adapters/core_adapter.go` (interface), `adapters/sidecar_core_adapter.go`, `adapters/scripted_core_adapter.go` |
+| Compile targets | `services/compile_service.go`, `services/typescript_target.go`, `services/n8n_target.go`, `services/agent_sdk_target.go` |
+| Verifier ladder L0–L4 | `services/verify_service.go` (the ladder), `services/l1_runner_service.go` (L1), `services/edge_test_service.go` (L2), `services/simulation_service.go` (L3), `services/traceability_service.go` and `services/holistic_judge_service.go` (L4), `services/fix_loop_service.go` |
+| Deploy and scheduler | `services/deploy_service.go`, `adapters/crontab_deployer.go`, `adapters/launchd_deployer.go`, `adapters/fake_deployer.go` |
+| Monitors, versions, update | `services/monitor_service.go`, `services/version_service.go`, `services/update_service.go` |
+| ForgeBench | `services/bench_runner_service.go`, `services/bench_scorecard_service.go`, `services/bench_ab_service.go`, tasks in `assets/bench/tasks/` |
+| Recipes | `repositories/recipe_repository.go`, `services/recipe_service.go`, `assets/recipes/` |
 
 The package homes are listed in `AGENTS.md` section 3 and in `05-architecture.md` section 2 of feature 002. The `plan` skill confirms them per feature.

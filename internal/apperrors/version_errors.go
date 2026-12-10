@@ -42,7 +42,7 @@ func (e *ErrVersionIncomplete) Error() string {
 func (e *ErrVersionIncomplete) ExitCode() int     { return ExitCodeNotFound }
 func (e *ErrVersionIncomplete) ErrorCode() string { return "version_incomplete" }
 
-// ErrNoLiveVersion means a rollback was asked for while no version is live.
+// ErrNoLiveVersion means a rollback or an update was asked for while no version is live.
 type ErrNoLiveVersion struct{}
 
 // NewErrNoLiveVersion creates an ErrNoLiveVersion.
@@ -51,7 +51,7 @@ func NewErrNoLiveVersion() error {
 }
 
 func (e *ErrNoLiveVersion) Error() string {
-	return "no version is live yet, so there is nothing to roll back"
+	return "no version is live yet; deploy the workflow and let its canary pass first"
 }
 
 func (e *ErrNoLiveVersion) ExitCode() int     { return ExitCodeNotFound }

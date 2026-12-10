@@ -201,6 +201,39 @@ func TestStatusShowsUnknownTimeForARunningPhaseWithoutStart(t *testing.T) {
 	}
 }
 
+// Branch review B14: a running deploy phase is the canary, so its Running: line says so instead of the resume hint.
+func TestStatusShowsTheCanaryForARunningDeployPhase(t *testing.T) {
+	fileStore := storage.NewMemoryFileStore()
+	startedAt := testutil.FixedTime
+	state := &models.ProjectState{
+		SchemaVersion: 2,
+		Name:          "demo",
+		Goal:          "post to X",
+		Phase:         models.PhaseDeploy,
+		Phases: map[models.ProjectPhase]models.PhaseRecord{
+			models.PhaseDeploy: {Status: models.PhaseStatusRunning, Attempts: 1, StartedAt: &startedAt},
+		},
+		Gates:     []models.GateRecord{},
+		CreatedAt: testutil.FixedTime,
+		UpdatedAt: testutil.FixedTime,
+	}
+	if err := repositories.NewProjectRepository(fileStore).SaveProjectState(state); err != nil {
+		t.Fatalf("save failed: %v", err)
+	}
+
+	result := runStatus(t, fileStore)
+
+	if result.ExitCode != apperrors.ExitCodeSuccess {
+		t.Fatalf("expected success, got exit %d and stderr %q", result.ExitCode, result.Stderr)
+	}
+	if !strings.Contains(result.Stdout, "Running: deploy since") || !strings.Contains(result.Stdout, "The canary is running") {
+		t.Errorf("expected the canary line in\n%s", result.Stdout)
+	}
+	if strings.Contains(result.Stdout, resumeHint) {
+		t.Errorf("expected no resume hint for deploy in\n%s", result.Stdout)
+	}
+}
+
 // T45 (R27, E25): --json prints only the status DTO as JSON, with 8 phases and "gates": [].
 func TestStatusJSONPrintsOnlyTheStatusDTO(t *testing.T) {
 	fileStore := newStatusTestStore(t)

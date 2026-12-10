@@ -1,7 +1,6 @@
 package cli
 
 import (
-	"encoding/json"
 	"fmt"
 	"io"
 	"strings"
@@ -43,7 +42,7 @@ func newGapsCommand(gapService services.GapService) *cobra.Command {
 			// 2. Map to a DTO and print it as JSON or as text.
 			analysisDTO := mappers.ToGapAnalysisDTO(analysis.Reference, analysis.Gaps, analysis.Analyzed)
 			if printAsJSON {
-				return printGapsJSON(command.OutOrStdout(), analysisDTO)
+				return printIndentedJSON(command.OutOrStdout(), analysisDTO)
 			}
 			printGapsText(command.OutOrStdout(), analysisDTO, analysis.ResearchPassed)
 			return nil
@@ -101,16 +100,6 @@ func chooseGapsPrompter(command *cobra.Command, answersPath string) (services.Pr
 		return nil, err
 	}
 	return answerFilePrompter, nil
-}
-
-// printGapsJSON prints only the DTO as indented JSON. JSON escapes control characters itself.
-func printGapsJSON(output io.Writer, analysisDTO dtos.GapAnalysisDTO) error {
-	data, err := json.MarshalIndent(analysisDTO, "", "  ")
-	if err != nil {
-		return err
-	}
-	_, err = fmt.Fprintf(output, "%s\n", data)
-	return err
 }
 
 // printGapsText prints the reference steps, the gap rows and the next step (S37 §4.7). The mapper has

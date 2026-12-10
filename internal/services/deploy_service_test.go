@@ -590,6 +590,63 @@ func TestDeployUninstallsWhenSavingFails(t *testing.T) {
 // T26 (R16, R35; finder E41): undeploy uninstalls the recorded entry, saves status undeployed with undeployed_at and
 // appends audit undeployed; no deployment or an undeployed one is ErrDeploymentNotFound (exit 3); another configured
 // scheduler is ErrDeploySchedulerMismatch (exit 4); an unreadable file is ErrLoadingDeployment (exit 1, cause kept);
+// Branch review B14: undeploying during the canary ends the running deploy phase (blocked, with a reason that
+// points to forge deploy), so status no longer says deploy is running; a passed deploy phase is left passed; a
+// redeploy starts the phase again without a crash-resume.
+func TestUndeployEndsARunningDeployPhase(t *testing.T) {
+	t.Run("during the canary", func(t *testing.T) {
+		fixture := newDeployServiceFixture(t)
+		fixture.startDeployPhase(t)
+		fixture.writeDeployment(t, fixture.canaryDeployment(t))
+		deployService := fixture.build()
+
+		_, undeployError := deployService.Undeploy(context.Background())
+		_, redeployError := deployService.Deploy(context.Background(), models.DeployTargetLocalCron)
+
+		if undeployError != nil || redeployError != nil {
+			t.Fatalf("expected undeploy and redeploy to work, got %v and %v", undeployError, redeployError)
+		}
+		deployRecord := fixture.phaseStatus(t, models.PhaseDeploy)
+		if deployRecord.Status != models.PhaseStatusRunning || deployRecord.ResumedAt != nil {
+			t.Errorf("expected the redeploy to start deploy afresh, got %+v", deployRecord)
+		}
+	})
+
+	t.Run("blocked with the reason", func(t *testing.T) {
+		fixture := newDeployServiceFixture(t)
+		fixture.startDeployPhase(t)
+		fixture.writeDeployment(t, fixture.canaryDeployment(t))
+
+		_, err := fixture.build().Undeploy(context.Background())
+
+		if err != nil {
+			t.Fatalf("expected no error, got %v", err)
+		}
+		deployRecord := fixture.phaseStatus(t, models.PhaseDeploy)
+		if deployRecord.Status != models.PhaseStatusBlocked || !strings.Contains(deployRecord.BlockedReason, "forge deploy") {
+			t.Errorf("expected deploy blocked with a reason naming forge deploy, got %+v", deployRecord)
+		}
+	})
+
+	t.Run("after the canary passed", func(t *testing.T) {
+		fixture := newDeployServiceFixture(t)
+		fixture.startDeployPhase(t)
+		deployPassDeployPhase(t, fixture)
+		liveDeployment := fixture.canaryDeployment(t)
+		liveDeployment.Status = models.DeploymentStatusLive
+		fixture.writeDeployment(t, liveDeployment)
+
+		_, err := fixture.build().Undeploy(context.Background())
+
+		if err != nil {
+			t.Fatalf("expected no error, got %v", err)
+		}
+		if status := fixture.phaseStatus(t, models.PhaseDeploy).Status; status != models.PhaseStatusPassed {
+			t.Errorf("expected deploy to stay passed, got %s", status)
+		}
+	})
+}
+
 // a failed save after the uninstall is ErrSavingDeployment and a retry then works.
 func TestUndeployRemovesEntryAndMarksUndeployed(t *testing.T) {
 	t.Run("happy path", func(t *testing.T) {

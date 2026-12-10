@@ -15,6 +15,8 @@ import (
 	"fmt"
 	"io"
 	"os"
+	"os/signal"
+	"syscall"
 
 	"harness_cli/internal/app"
 	"harness_cli/internal/apperrors"
@@ -33,22 +35,30 @@ func Execute(arguments []string) int {
 	if err != nil {
 		return printErrorAndGetExitCode(os.Stderr, err)
 	}
-	return runAndClose(application, arguments, os.Stdout, os.Stderr)
+
+	// Ctrl-C (SIGINT) and SIGTERM cancel the command's context, so phases end with their cancelled error (exit 10)
+	// and clean up instead of the process dying mid-write (D1351). After the first signal the default handling is
+	// back, so a second Ctrl-C still stops a command that does not answer.
+	signalContext, stopSignals := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)
+	defer stopSignals()
+	context.AfterFunc(signalContext, stopSignals)
+	return runAndClose(signalContext, application, arguments, os.Stdout, os.Stderr)
 }
 
 // RunWithApp runs the CLI against an already-built App and prints any error. It does not close the core,
 // because tests call it many times on one App.
 func RunWithApp(application *app.App, arguments []string, standardOutput io.Writer, errorOutput io.Writer) int {
-	err := executeRootCommand(application, arguments, standardOutput, errorOutput)
+	err := executeRootCommand(context.Background(), application, arguments, standardOutput, errorOutput)
 	if err != nil {
 		return printErrorAndGetExitCode(errorOutput, err)
 	}
 	return apperrors.ExitCodeSuccess
 }
 
-// runAndClose runs one command, then closes the core once so no sidecar process is left behind.
-func runAndClose(application *app.App, arguments []string, standardOutput io.Writer, errorOutput io.Writer) int {
-	commandError := executeRootCommand(application, arguments, standardOutput, errorOutput)
+// runAndClose runs one command, then closes the core once so no sidecar process is left behind. The core is closed
+// with a fresh context, because the command's context may already be cancelled by Ctrl-C.
+func runAndClose(ctx context.Context, application *app.App, arguments []string, standardOutput io.Writer, errorOutput io.Writer) int {
+	commandError := executeRootCommand(ctx, application, arguments, standardOutput, errorOutput)
 	closeError := application.CoreAdapter.Close(context.Background())
 	err := errors.Join(commandError, closeError)
 	if err != nil {
@@ -57,13 +67,13 @@ func runAndClose(application *app.App, arguments []string, standardOutput io.Wri
 	return apperrors.ExitCodeSuccess
 }
 
-// executeRootCommand builds the root command, wires the streams and runs it.
-func executeRootCommand(application *app.App, arguments []string, standardOutput io.Writer, errorOutput io.Writer) error {
+// executeRootCommand builds the root command, wires the streams and runs it with the given context.
+func executeRootCommand(ctx context.Context, application *app.App, arguments []string, standardOutput io.Writer, errorOutput io.Writer) error {
 	rootCommand := NewRootCommand(application)
 	rootCommand.SetArgs(arguments)
 	rootCommand.SetOut(standardOutput)
 	rootCommand.SetErr(errorOutput)
-	return rootCommand.Execute()
+	return rootCommand.ExecuteContext(ctx)
 }
 
 // printErrorAndGetExitCode is the single place where errors reach the user. Secrets are redacted.

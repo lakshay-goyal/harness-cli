@@ -1,7 +1,6 @@
 package cli
 
 import (
-	"encoding/json"
 	"fmt"
 	"io"
 	"strings"
@@ -82,20 +81,10 @@ func simulateFlagErrorField(flagErrorText string) string {
 // printSimulationRun prints the DTO as JSON or as the §4.8 text.
 func printSimulationRun(output io.Writer, simulationDTO dtos.SimulationDTO, printAsJSON bool) error {
 	if printAsJSON {
-		return printSimulationJSON(output, simulationDTO)
+		return printIndentedJSON(output, simulationDTO)
 	}
 	printSimulationText(output, simulationDTO)
 	return nil
-}
-
-// printSimulationJSON prints only the DTO as indented JSON, with every timeline line.
-func printSimulationJSON(output io.Writer, simulationDTO dtos.SimulationDTO) error {
-	data, err := json.MarshalIndent(simulationDTO, "", "  ")
-	if err != nil {
-		return err
-	}
-	_, err = fmt.Fprintf(output, "%s\n", data)
-	return err
 }
 
 // printSimulationText prints the §4.8 forecast: header, counts, at most 50 timeline lines, the assertions,

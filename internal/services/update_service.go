@@ -727,11 +727,11 @@ func (service *updateService) prepareWorkspaces(ctx context.Context, run *update
 	if err := service.saveRecord(run.record); err != nil {
 		return err
 	}
-	run.baseline, err = service.dependencies.CandidateFactory.OpenWorkspace(run.record.Baseline, service.dependencies.CurrentTime)
+	run.baseline, err = service.openWorkspace(run.record.Baseline, service.dependencies.CurrentTime)
 	if err != nil {
 		return err
 	}
-	run.candidate, err = service.dependencies.CandidateFactory.OpenWorkspace(run.record.Candidate, service.dependencies.CurrentTime)
+	run.candidate, err = service.openWorkspace(run.record.Candidate, service.dependencies.CurrentTime)
 	return err
 }
 
@@ -1117,11 +1117,11 @@ func countRegressions(run *updateRun) error {
 // runs the paired simulation and keeps the comparison.
 func (service *updateService) shadowCandidate(ctx context.Context, run *updateRun) error {
 	shadowClock := fixedClock(service.dependencies.CurrentTime())
-	baseline, err := service.dependencies.CandidateFactory.OpenWorkspace(run.record.Baseline, shadowClock)
+	baseline, err := service.openWorkspace(run.record.Baseline, shadowClock)
 	if err != nil {
 		return err
 	}
-	candidate, err := service.dependencies.CandidateFactory.OpenWorkspace(run.record.Candidate, shadowClock)
+	candidate, err := service.openWorkspace(run.record.Candidate, shadowClock)
 	if err != nil {
 		return err
 	}
@@ -1444,9 +1444,18 @@ func (service *updateService) workspaceNodeIDs(record *models.UpdateRecord) ([]s
 	return specNodeIDs(baselineSpec), specNodeIDs(candidateSpec), nil
 }
 
+// openWorkspace checks that the workspace folders stay inside FORGE_DIR, then builds the services on them.
+func (service *updateService) openWorkspace(workspace models.UpdateWorkspace, currentTime func() time.Time) (CandidateServices, error) {
+	if err := GuardWorkspaceInsideForgeDirectory(workspace); err != nil {
+		service.dependencies.Logger.Error("refused an update workspace outside the Forge folder", "error", err)
+		return CandidateServices{}, err
+	}
+	return service.dependencies.CandidateFactory.OpenWorkspace(workspace, currentTime)
+}
+
 // workspaceSpec opens a workspace and loads its spec.yaml.
 func (service *updateService) workspaceSpec(workspace models.UpdateWorkspace) (*models.WorkflowSpec, error) {
-	workspaceServices, err := service.dependencies.CandidateFactory.OpenWorkspace(workspace, service.dependencies.CurrentTime)
+	workspaceServices, err := service.openWorkspace(workspace, service.dependencies.CurrentTime)
 	if err != nil {
 		return nil, err
 	}

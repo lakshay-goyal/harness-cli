@@ -1,7 +1,6 @@
 package cli
 
 import (
-	"encoding/json"
 	"fmt"
 	"io"
 	"strings"
@@ -57,7 +56,7 @@ func newNorthStarCommand(northStarService services.NorthStarService, defaultProj
 			// 4. Map to a DTO and print it as JSON or as text.
 			northStarDTO := mappers.ToNorthStarDTO(result)
 			if printAsJSON {
-				return printNorthStarJSON(command.OutOrStdout(), northStarDTO)
+				return printIndentedJSON(command.OutOrStdout(), northStarDTO)
 			}
 			return printNorthStarText(command.OutOrStdout(), northStarDTO)
 		},
@@ -65,16 +64,6 @@ func newNorthStarCommand(northStarService services.NorthStarService, defaultProj
 
 	northStarCommand.Flags().BoolVar(&printAsJSON, "json", false, "print the measurement as JSON")
 	return northStarCommand
-}
-
-// printNorthStarJSON prints only the DTO as indented JSON.
-func printNorthStarJSON(output io.Writer, northStarDTO dtos.NorthStarDTO) error {
-	data, err := json.MarshalIndent(northStarDTO, "", "  ")
-	if err != nil {
-		return err
-	}
-	_, err = fmt.Fprintf(output, "%s\n", data)
-	return err
 }
 
 // printNorthStarText prints the header, the rate, the counts and one block per workflow.
