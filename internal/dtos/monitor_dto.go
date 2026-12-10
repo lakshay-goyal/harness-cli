@@ -11,6 +11,7 @@ type MonitorReportDTO struct {
 	AlertsWritten         int               `json:"alerts_written"`
 	Notes                 []string          `json:"notes"`
 	Tripped               bool              `json:"tripped"`
+	Notifications         []NotificationDTO `json:"notifications,omitempty"` // only when some are unseen (S81)
 }
 
 // MonitorCheckDTO is one monitor check as `forge monitor` shows it.
