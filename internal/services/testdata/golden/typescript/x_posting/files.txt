@@ -18,6 +18,7 @@ src/nodes/guard/body.ts
 src/nodes/guard/node.ts
 src/nodes/next_post/node.ts
 src/nodes/publish/node.ts
+src/probe.ts
 src/runtime/approvals.ts
 src/runtime/clock.ts
 src/runtime/connector_client.ts
@@ -27,6 +28,7 @@ src/runtime/errors.ts
 src/runtime/idempotency_store.ts
 src/runtime/ledger.ts
 src/runtime/llm_client.ts
+src/runtime/probe.ts
 src/runtime/retry.ts
 src/runtime/sim/fault_injector.ts
 src/runtime/sim/fault_plan.ts
