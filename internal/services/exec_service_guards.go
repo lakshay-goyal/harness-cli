@@ -1,0 +1,30 @@
+package services
+
+import (
+	"harness_cli/internal/adapters"
+	"harness_cli/internal/models"
+)
+
+// isDefaultConfirmYes says whether a confirm was answered yes only because yes is its default (D06).
+func isDefaultConfirmYes(question models.Question, answer models.Answer) bool {
+	if question.Kind != models.QuestionKindConfirm || !answer.UsedDefault {
+		return false
+	}
+	return len(answer.Values) == 1 && answer.Values[0] == models.ConfirmAnswerYes
+}
+
+// execStatusOf is the result status: the pipeline's own status, or failed when it gave none.
+func execStatusOf(pipelineResult models.PipelineResult) string {
+	if pipelineResult.Status == "" {
+		return adapters.ExecStatusFailed
+	}
+	return string(pipelineResult.Status)
+}
+
+// chooseExecError picks the error Exec returns: the pipeline's error first, then a schema mismatch (D03, R12).
+func chooseExecError(pipelineError error, schemaError error) error {
+	if pipelineError != nil {
+		return pipelineError
+	}
+	return schemaError
+}
