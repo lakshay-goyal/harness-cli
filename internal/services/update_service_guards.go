@@ -6,6 +6,7 @@ import (
 	"errors"
 	"fmt"
 	"io"
+	"path/filepath"
 	"regexp"
 	"strings"
 	"unicode"
@@ -29,6 +30,12 @@ const (
 	maxUpdateProposalSummaryRunes = 600
 	maxUpdateProposalProblems     = 20
 	updateProposalSchemaVersion   = 1
+)
+
+// The answer when an update workspace folder is not inside FORGE_DIR (D06).
+const (
+	updateWorkspaceField          = "workspace"
+	updateWorkspaceOutsideMessage = "update workspace folders must be relative paths inside the Forge folder"
 )
 
 // updateClaimIDPattern is the shape of one changed-claim id, for example C7.
@@ -268,4 +275,19 @@ func limitUpdateProblems(problems []string) []string {
 		return problems
 	}
 	return problems[:maxUpdateProposalProblems]
+}
+
+// GuardWorkspaceInsideForgeDirectory refuses workspace folders that are blank, absolute or leave FORGE_DIR (D06), so
+// a hand-edited update.json can never point the candidate services at a folder outside the Forge folder. The update
+// service runs it before every OpenWorkspace, and the app's candidate factory runs it again for any other caller.
+func GuardWorkspaceInsideForgeDirectory(workspace models.UpdateWorkspace) error {
+	if !isFolderInsideForgeDirectory(workspace.ForgeDirectory) || !isFolderInsideForgeDirectory(workspace.ProjectDirectory) {
+		return apperrors.NewErrInvalidInput(updateWorkspaceField, updateWorkspaceOutsideMessage)
+	}
+	return nil
+}
+
+// isFolderInsideForgeDirectory is true for a relative folder that stays below FORGE_DIR and is not FORGE_DIR itself.
+func isFolderInsideForgeDirectory(folder string) bool {
+	return filepath.IsLocal(folder) && filepath.Clean(folder) != "."
 }
