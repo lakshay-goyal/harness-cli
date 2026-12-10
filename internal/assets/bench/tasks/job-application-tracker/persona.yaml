@@ -1,0 +1,28 @@
+schema_version: 1
+id: careful-applicant
+name: "Ana, a nurse changing hospitals"
+background: "Busy, answers briefly, and only says what is asked."
+default_free_text_answer: "No preference; use your best judgement."
+gates:
+  sign_intent: approve
+  design_pick: recommended
+hidden_requirements:
+  - id: H1
+    text: "Keep it in a Google Sheet called Applications."
+    slots: ["inputs", "outputs"]
+    keywords: ["where", "track", "sheet", "tracker", "store"]
+    answer: "Keep it in a Google Sheet called Applications."
+    recall: { fields: ["inputs", "outputs"], contains_any: ["applications"] }
+  - id: H2
+    text: "Remind me 7 days after I apply, on weekdays only, and no more than 5 reminders a day."
+    slots: ["schedule", "constraints"]
+    keywords: ["follow up", "follow-up", "remind", "days", "weekend"]
+    answer: "Remind me 7 days after I apply, on weekdays only, and no more than 5 reminders a day."
+    recall: { fields: ["trigger", "constraints"], contains_any: ["7 days", "weekday"] }
+  - id: H3
+    text: "Stop reminding me once the company has replied or rejected me."
+    slots: ["stop_condition", "constraints"]
+    keywords: ["reply", "replied", "rejected", "interview", "stop"]
+    answer: "Stop reminding me once the company has replied or rejected me."
+    confirm: "yes"
+    recall: { fields: ["constraints"], contains_any: ["replied", "rejected"] }

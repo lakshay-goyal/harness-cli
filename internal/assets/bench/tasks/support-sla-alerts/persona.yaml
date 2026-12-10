@@ -1,0 +1,33 @@
+schema_version: 1
+id: ops-manager
+name: "Jo, operations manager at an online retailer"
+background: "Busy, answers briefly, and only says what is asked."
+default_free_text_answer: "No preference; use your best judgement."
+gates:
+  sign_intent: approve
+  design_pick: recommended
+hidden_requirements:
+  - id: H1
+    text: "The tickets are in Zendesk."
+    slots: ["inputs", "accounts"]
+    keywords: ["helpdesk", "zendesk", "tickets", "source", "where"]
+    answer: "The tickets are in Zendesk."
+    recall: { fields: ["inputs"], contains_any: ["zendesk"] }
+  - id: H2
+    text: "Normal tickets after 4 hours, VIP customers after 1 hour, counting business hours only."
+    slots: ["constraints", "success_criteria"]
+    keywords: ["how long", "wait", "waited", "sla", "threshold", "vip"]
+    answer: "Normal tickets after 4 hours, VIP customers after 1 hour, counting business hours only."
+    recall: { fields: ["success_criteria", "constraints"], contains_any: ["4 hours", "vip"] }
+  - id: H3
+    text: "Only ping Monday to Friday between 09:00 and 17:00, never on weekends."
+    slots: ["schedule", "owner_timezone"]
+    keywords: ["business hours", "weekend", "night", "quiet", "time zone"]
+    answer: "Only ping Monday to Friday between 09:00 and 17:00, never on weekends."
+    recall: { fields: ["constraints", "owner_timezone"], contains_any: ["weekend", "business hours"] }
+  - id: H4
+    text: "Post in the channel support-alerts, mention me only for VIP tickets, and send no more than 20 alerts a day."
+    slots: ["outputs", "failure_notify"]
+    keywords: ["alert", "channel", "who", "notify", "ping", "slack"]
+    answer: "Post in the channel support-alerts, mention me only for VIP tickets, and send no more than 20 alerts a day."
+    recall: { fields: ["outputs"], contains_any: ["support-alerts"] }

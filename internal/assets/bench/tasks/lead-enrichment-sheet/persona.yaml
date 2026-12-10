@@ -1,0 +1,28 @@
+schema_version: 1
+id: sales-ops-lead
+name: "Tom, runs sales operations at a software company"
+background: "Busy, answers briefly, and only says what is asked."
+default_free_text_answer: "No preference; use your best judgement."
+gates:
+  sign_intent: approve
+  design_pick: recommended
+hidden_requirements:
+  - id: H1
+    text: "The tab is called Leads and the company website is in column C."
+    slots: ["inputs", "accounts"]
+    keywords: ["sheet", "tab", "columns", "leads", "which"]
+    answer: "The tab is called Leads and the company website is in column C."
+    recall: { fields: ["inputs"], contains_any: ["leads", "column c"] }
+  - id: H2
+    text: "Only fill empty cells and never overwrite a value I typed."
+    slots: ["constraints", "irreversible_actions"]
+    keywords: ["overwrite", "existing", "blank", "empty", "already"]
+    answer: "Only fill empty cells and never overwrite a value I typed."
+    confirm: "yes"
+    recall: { fields: ["constraints", "irreversible_actions"], contains_any: ["empty", "overwrite"] }
+  - id: H3
+    text: "My enrichment plan covers 50 lookups a day, so do no more than that."
+    slots: ["budget", "constraints"]
+    keywords: ["budget", "cost", "lookups", "plan", "provider", "limit"]
+    answer: "My enrichment plan covers 50 lookups a day, so do no more than that."
+    recall: { fields: ["budget", "constraints"], contains_any: ["50"] }
