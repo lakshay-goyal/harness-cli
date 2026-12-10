@@ -1,0 +1,162 @@
+package cli
+
+import (
+	"context"
+	"io"
+	"strings"
+	"testing"
+
+	"harness_cli/internal/adapters"
+	"harness_cli/internal/apperrors"
+	"harness_cli/internal/requests"
+)
+
+// execCommandResultLine is what the fake service writes on stdout, like one real result line.
+const execCommandResultLine = `{"schema_version":1,"kind":"result","seq":1,"result":{"status":"finished"}}` + "\n"
+
+// execCommandFakeService records each request, writes one line to the given stdout and returns the scripted error.
+type execCommandFakeService struct {
+	requests []requests.ExecRequest
+	err      error
+}
+
+// Exec records the request, writes the scripted line and returns the scripted error.
+func (service *execCommandFakeService) Exec(ctx context.Context, request requests.ExecRequest, standardOutput io.Writer) (adapters.ExecResult, error) {
+	service.requests = append(service.requests, request)
+	if _, err := io.WriteString(standardOutput, execCommandResultLine); err != nil {
+		return adapters.ExecResult{}, err
+	}
+	return adapters.ExecResult{Status: "finished"}, service.err
+}
+
+// T22 (R17, E05; finder E-05, E-09): the goal is the one positional argument, also after "--" when it starts with
+// "-"; every flag fills the request; the service writes to the command's stdout and nothing else is printed.
+func TestExecCommandPassesGoalAfterDoubleDashAndFlags(t *testing.T) {
+	testCases := []struct {
+		name            string
+		arguments       []string
+		expectedRequest requests.ExecRequest
+	}{
+		{
+			name:      "answers, schema and stop after with a dashed goal",
+			arguments: []string{"--json", "--answers", "my answers.json", "--output-schema", "result-schema.json", "--stop-after", "research", "--", "--weird goal"},
+			expectedRequest: requests.ExecRequest{Goal: "--weird goal", JSON: true, AnswersPath: "my answers.json",
+				OutputSchemaPath: "result-schema.json", StopAfter: "research"},
+		},
+		{
+			name:            "persona as S67 starts it",
+			arguments:       []string{"--json", "--persona", "/tmp/task/persona.yaml", "--stop-after", "simulate", "--", "Track job applications"},
+			expectedRequest: requests.ExecRequest{Goal: "Track job applications", JSON: true, PersonaPath: "/tmp/task/persona.yaml", StopAfter: "simulate"},
+		},
+		{
+			name:            "empty answers value with a persona",
+			arguments:       []string{"--json", "--answers", "", "--persona", "p.yaml", "Track job applications"},
+			expectedRequest: requests.ExecRequest{Goal: "Track job applications", JSON: true, PersonaPath: "p.yaml"},
+		},
+	}
+
+	for _, testCase := range testCases {
+		t.Run(testCase.name, func(t *testing.T) {
+			execService := &execCommandFakeService{}
+
+			result := runCommandForTest(t, newExecCommand(execService), "", testCase.arguments...)
+
+			if result.ExitCode != apperrors.ExitCodeSuccess || result.Stderr != "" {
+				t.Fatalf("expected success, got exit %d and stderr %q", result.ExitCode, result.Stderr)
+			}
+			if len(execService.requests) != 1 || execService.requests[0] != testCase.expectedRequest {
+				t.Fatalf("expected request %#v, got %#v", testCase.expectedRequest, execService.requests)
+			}
+			if result.Stdout != execCommandResultLine {
+				t.Errorf("expected only the service's line on stdout, got %q", result.Stdout)
+			}
+		})
+	}
+}
+
+// T22 (R17, R06): the service's error is returned unchanged, so the command exits with its code after the
+// result line, and the error goes to stderr only.
+func TestExecCommandReturnsTheServiceErrorUnchanged(t *testing.T) {
+	execService := &execCommandFakeService{err: apperrors.NewErrPipelinePhaseBlocked("research", "blocked", "must gap G3 rejected")}
+
+	result := runCommandForTest(t, newExecCommand(execService), "", "--json", "--", "Track job applications")
+
+	if result.ExitCode != apperrors.ExitCodeBlocked {
+		t.Errorf("expected exit 7, got %d", result.ExitCode)
+	}
+	if result.Stdout != execCommandResultLine {
+		t.Errorf("expected only the result line on stdout, got %q", result.Stdout)
+	}
+	if !strings.HasPrefix(result.Stderr, "Error: ") || strings.Count(result.Stderr, "\n") != 1 {
+		t.Errorf("expected one Error: line on stderr, got %q", result.Stderr)
+	}
+}
+
+// T23 (R17, R01, E01-E03, D11; finder E-07, E-08; review F06): without --json (or with --json=false), with a flag
+// Cobra cannot parse, and for any other broken request rule the command exits 2, prints nothing on stdout and
+// never calls the service.
+func TestExecCommandWithoutJSONFlagReturnsInvalidInput(t *testing.T) {
+	testCases := []struct {
+		name       string
+		arguments  []string
+		stderrPart string
+	}{
+		{name: "no --json", arguments: []string{"Track job applications"}, stderrPart: "forge exec needs --json"},
+		{name: "--json=false", arguments: []string{"--json=false", "Track job applications"}, stderrPart: "forge exec needs --json"},
+		{name: "answers and persona", arguments: []string{"--json", "--answers", "a.json", "--persona", "p.yaml", "Track job applications"},
+			stderrPart: "use --answers or --persona, not both"},
+		{name: "stop after deploy", arguments: []string{"--json", "--stop-after", "deploy", "Track job applications"},
+			stderrPart: "stop-after"},
+		{name: "blank goal", arguments: []string{"--json", "--", "   "}, stderrPart: "goal"},
+		{name: "unknown flag", arguments: []string{"--json", "--unknown-flag", "--", "Track job applications"}, stderrPart: "unknown-flag"},
+	}
+
+	for _, testCase := range testCases {
+		t.Run(testCase.name, func(t *testing.T) {
+			execService := &execCommandFakeService{}
+
+			result := runCommandForTest(t, newExecCommand(execService), "", testCase.arguments...)
+
+			if result.ExitCode != apperrors.ExitCodeInvalidInput {
+				t.Errorf("expected exit 2, got %d (stderr %q)", result.ExitCode, result.Stderr)
+			}
+			if result.Stdout != "" {
+				t.Errorf("expected nothing on stdout, got %q", result.Stdout)
+			}
+			if len(execService.requests) != 0 {
+				t.Errorf("expected the service never called, got %#v", execService.requests)
+			}
+			if !strings.HasPrefix(result.Stderr, "Error: ") || !strings.Contains(result.Stderr, testCase.stderrPart) {
+				t.Errorf("expected an Error: line naming %q, got %q", testCase.stderrPart, result.Stderr)
+			}
+		})
+	}
+}
+
+// T30 (R17, §4.7 "exactly one"; finder E-04): no goal or two goals is invalid input (exit 2) with stdout empty,
+// and the service is never called.
+func TestExecCommandRequiresExactlyOneGoal(t *testing.T) {
+	testCases := []struct {
+		name      string
+		arguments []string
+	}{
+		{name: "no goal", arguments: []string{"--json"}},
+		{name: "no goal after double dash", arguments: []string{"--json", "--"}},
+		{name: "two goals", arguments: []string{"--json", "Track job applications", "and more"}},
+	}
+
+	for _, testCase := range testCases {
+		t.Run(testCase.name, func(t *testing.T) {
+			execService := &execCommandFakeService{}
+
+			result := runCommandForTest(t, newExecCommand(execService), "", testCase.arguments...)
+
+			if result.ExitCode != apperrors.ExitCodeInvalidInput {
+				t.Errorf("expected exit 2, got %d (stderr %q)", result.ExitCode, result.Stderr)
+			}
+			if result.Stdout != "" || len(execService.requests) != 0 {
+				t.Errorf("expected no stdout and no service call, got %q and %#v", result.Stdout, execService.requests)
+			}
+		})
+	}
+}
