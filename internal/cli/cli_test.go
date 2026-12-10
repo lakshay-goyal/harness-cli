@@ -1010,6 +1010,12 @@ func waveSevenNewAppWithBuiltReadOnlyProject(t *testing.T) (*app.App, storage.Fi
 		}
 		waveSevenPassPhase(t, phaseService, phaseGate)
 	}
+	// A real build writes one generated test per node; S84's test-indexed lint reads them as evidence for SC1.
+	for _, testPath := range []string{"tests/nodes/load.test.ts", "tests/nodes/shape.test.ts"} {
+		if err := projectFileStore.WriteFile(testPath, []byte("// generated node test\n")); err != nil {
+			t.Fatalf("could not write the generated test %s: %v", testPath, err)
+		}
+	}
 	application, err := app.NewAppWithDependencies(config.Config{}, forgeFileStore, projectFileStore, testutil.DiscardLogger())
 	if err != nil {
 		t.Fatalf("could not build the test app: %v", err)
@@ -1350,8 +1356,8 @@ func TestRootCommandRegistersWaveEightCommands(t *testing.T) {
 		subCommandNames = append(subCommandNames, child.Name())
 	}
 	sort.Strings(subCommandNames)
-	if strings.Join(subCommandNames, ",") != "ab,run,score" {
-		t.Errorf("expected bench to list ab, run and score (ab arrives with S71), got %v", subCommandNames)
+	if strings.Join(subCommandNames, ",") != "ab,contribute,run,score" {
+		t.Errorf("expected bench to list ab, contribute, run and score, got %v", subCommandNames)
 	}
 	rootNameCounts := map[string]int{}
 	for _, child := range rootCommand.Commands() {
@@ -1640,8 +1646,8 @@ func TestRootCommandRegistersWaveNineCommands(t *testing.T) {
 		subCommandNames = append(subCommandNames, child.Name())
 	}
 	sort.Strings(subCommandNames)
-	if strings.Join(subCommandNames, ",") != "ab,run,score" {
-		t.Errorf("expected bench to list ab, run and score, got %v", subCommandNames)
+	if strings.Join(subCommandNames, ",") != "ab,contribute,run,score" {
+		t.Errorf("expected bench to list ab, contribute, run and score, got %v", subCommandNames)
 	}
 	helpResult := runForge(newTestApp(t), "bench", "--help")
 	for _, name := range []string{"ab", "run", "score"} {
@@ -2093,7 +2099,17 @@ func TestApproveAndRejectUseTheDecoratedChain(t *testing.T) {
 
 // S85 T10 (R09, D13, E24): metrics north-star with no argument measures the project folder; a missing folder exits 3.
 func TestMetricsNorthStarDefaultsToTheProjectFolder(t *testing.T) {
-	application, _, _ := waveEightNewLiveApp(t)
+	t.Setenv("FORGE_CORE", "scripted")
+	t.Setenv("FORGE_DEPLOYER", "fake")
+	// D13: the forge folder sits inside the project folder, which is the default layout.
+	projectDirectory := t.TempDir()
+	forgeDirectory := filepath.Join(projectDirectory, ".forge")
+	liveConfig := config.Config{ForgeDirectory: forgeDirectory, ProjectDirectory: projectDirectory}
+	application, err := app.NewAppWithDependencies(liveConfig, storage.NewLocalFileStore(forgeDirectory),
+		storage.NewLocalFileStore(projectDirectory), testutil.DiscardLogger())
+	if err != nil {
+		t.Fatalf("could not build the live app: %v", err)
+	}
 	if result := runForge(application, "init", "demo", "--goal", "post to X"); result.exitCode != 0 {
 		t.Fatalf("could not init: %s", result.errorOutput)
 	}
@@ -2133,7 +2149,7 @@ func TestBenchHelpListsContribute(t *testing.T) {
 	}
 
 	helpResult := runForge(application, "bench", "--help")
-	contributeResult := runForge(application, "bench", "contribute", "run-20261209T010000-a1b2c3")
+	contributeResult := runForge(application, "bench", "contribute", "run-20261209T010000-a1b2c3", "--category", "social_posting", "--difficulty", "medium")
 
 	for _, name := range []string{"run", "score", "ab", "contribute"} {
 		if !strings.Contains(helpResult.standardOutput, name) {
@@ -2156,8 +2172,8 @@ func TestExecWithAnUnknownAblationExitsTwoAndABadFixBudgetFailsTheSameWay(t *tes
 
 	unknown := runForge(application, "exec", "--json", "--ablation", "bogus", "--", "post to X")
 
-	if unknown.exitCode != apperrors.ExitCodeInvalidInput || !strings.Contains(unknown.errorOutput, "bogus") {
-		t.Errorf("expected exit 2 naming bogus, got %d: %s", unknown.exitCode, unknown.errorOutput)
+	if unknown.exitCode != apperrors.ExitCodeInvalidInput || !strings.Contains(unknown.errorOutput, "invalid ablation") {
+		t.Errorf("expected exit 2 with an invalid ablation message, got %d: %s", unknown.exitCode, unknown.errorOutput)
 	}
 	t.Setenv("FORGE_FIX_MAX_TRIES", "99")
 	badBudgetApp := waveTwelveNewScriptedApp(t)
@@ -2166,7 +2182,9 @@ func TestExecWithAnUnknownAblationExitsTwoAndABadFixBudgetFailsTheSameWay(t *tes
 	if plain.exitCode != ablated.exitCode {
 		t.Errorf("expected the same exit code, plain %d, ablated %d", plain.exitCode, ablated.exitCode)
 	}
-	if !strings.Contains(ablated.errorOutput, "FORGE_FIX_MAX_TRIES") {
-		t.Errorf("expected the ablated run to name FORGE_FIX_MAX_TRIES, got %q", ablated.errorOutput)
+	// An ablated exec outside a ForgeBench task workspace is refused first (S75 R36), so the bad budget itself
+	// is proven in internal/app (TestABadFixBudgetGivesBothFixLoopsTheSameStandIn).
+	if !strings.Contains(ablated.errorOutput, "invalid ablation") {
+		t.Errorf("expected the ablated run to be refused outside a bench workspace, got %q", ablated.errorOutput)
 	}
 }

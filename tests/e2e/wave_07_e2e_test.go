@@ -162,6 +162,7 @@ func waveSevenSeedSpecProject(t *testing.T, workingDirectory string, specYAML st
 	forgeFileStore := storage.NewLocalFileStore(filepath.Join(workingDirectory, ".forge"))
 	waveSevenSignedReadOnlyIntent(t, forgeFileStore)
 	waveSevenPassPhasesUpToVerify(t, forgeFileStore)
+	waveSevenWriteGeneratedNodeTests(t, workingDirectory, specYAML)
 	return environment
 }
 
@@ -949,5 +950,25 @@ func TestBadDeployRunTimeoutKeepsVersionWorkingAndDeployNamesTheVariable(t *test
 	}
 	if deployExit != 2 || !strings.Contains(deployError, "FORGE_DEPLOY_RUN_TIMEOUT") {
 		t.Errorf("expected deploy exit 2 naming FORGE_DEPLOY_RUN_TIMEOUT, got %d: %s", deployExit, deployError)
+	}
+}
+
+// waveSevenNodeIDPattern finds the node ids in a spec text ("  - id: load").
+var waveSevenNodeIDPattern = regexp.MustCompile(`(?m)^  - id: ([a-z_0-9]+)\s*$`)
+
+// waveSevenWriteGeneratedNodeTests writes the generated test file a real build makes for every node of the spec.
+// S84's test-indexed lint reads these files as the evidence that a success criterion has a test.
+func waveSevenWriteGeneratedNodeTests(t *testing.T, workingDirectory string, specYAML string) {
+	t.Helper()
+
+	for _, match := range waveSevenNodeIDPattern.FindAllStringSubmatch(specYAML, -1) {
+		testPath := filepath.Join("tests", "nodes", match[1]+".test.ts")
+		fullPath := filepath.Join(workingDirectory, testPath)
+		if err := os.MkdirAll(filepath.Dir(fullPath), 0o755); err != nil {
+			t.Fatalf("could not make the tests/nodes folder: %v", err)
+		}
+		if err := os.WriteFile(fullPath, []byte("// generated node test\n"), 0o644); err != nil {
+			t.Fatalf("could not write %s: %v", testPath, err)
+		}
 	}
 }

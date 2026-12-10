@@ -156,3 +156,24 @@ func TestContributionTaskOpenerOpensAMissingFolderWithSpaces(t *testing.T) {
 		t.Errorf("expected the folder not to be created, got %v", statError)
 	}
 }
+
+// S85 T13 (R12, E05, D12): with a bad fix budget the plain and the no-research fix loops are the same stand-in with the same error.
+func TestABadFixBudgetGivesBothFixLoopsTheSameStandIn(t *testing.T) {
+	t.Setenv("FORGE_CORE", "scripted")
+	t.Setenv("FORGE_DEPLOYER", "fake")
+	t.Setenv("FORGE_FIX_MAX_TRIES", "99")
+
+	application, err := newApplication(config.Config{}, storage.NewMemoryFileStore(), storage.NewMemoryFileStore(), testutil.DiscardLogger(), nil, testutil.FixedClock())
+
+	if err != nil {
+		t.Fatalf("expected the application to build, got %v", err)
+	}
+	plainStandIn, plainIsStandIn := application.FixLoopService.(unavailableFixLoopService)
+	ablatedStandIn, ablatedIsStandIn := application.noResearchServices.FixLoopService.(unavailableFixLoopService)
+	if !plainIsStandIn || !ablatedIsStandIn {
+		t.Fatalf("expected both fix loops to be the stand-in, got %T and %T", application.FixLoopService, application.noResearchServices.FixLoopService)
+	}
+	if plainStandIn.reason == nil || ablatedStandIn.reason == nil || plainStandIn.reason.Error() != ablatedStandIn.reason.Error() {
+		t.Errorf("expected the same error, got %v and %v", plainStandIn.reason, ablatedStandIn.reason)
+	}
+}

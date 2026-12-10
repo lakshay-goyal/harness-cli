@@ -218,9 +218,30 @@ func TestExecNoResearchRunsToSimulate(t *testing.T) {
 	if simulateStatus := waveSevenPhaseStatus(t, workingDirectory, environment, "simulate"); simulateStatus != "passed" {
 		t.Errorf("expected simulate passed, got %q", simulateStatus)
 	}
-	researchFiles, _ := filepath.Glob(filepath.Join(workingDirectory, ".forge", "research", "*"))
-	if len(researchFiles) != 0 {
-		t.Errorf("expected empty research files, got %v", researchFiles)
+	waveTwelveRequireEmptyResearch(t, filepath.Join(workingDirectory, ".forge", "research"))
+}
+
+// waveTwelveRequireEmptyResearch checks the no-research gap service's files: they exist, hold no steps and no gaps,
+// and no facet run left a page behind (S75 T40).
+func waveTwelveRequireEmptyResearch(t *testing.T, researchDirectory string) {
+	t.Helper()
+
+	var reference models.ReferenceWorkflow
+	if err := json.Unmarshal(waveTwelveReadFileOrFail(t, filepath.Join(researchDirectory, "reference.json")), &reference); err != nil {
+		t.Fatalf("reference.json is not a reference workflow: %v", err)
+	}
+	if len(reference.Steps) != 0 {
+		t.Errorf("expected no reference steps, got %v", reference.Steps)
+	}
+	var gapList models.GapList
+	if err := json.Unmarshal(waveTwelveReadFileOrFail(t, filepath.Join(researchDirectory, "gaps.json")), &gapList); err != nil {
+		t.Fatalf("gaps.json is not a gap list: %v", err)
+	}
+	if len(gapList.Gaps) != 0 {
+		t.Errorf("expected no gaps, got %v", gapList.Gaps)
+	}
+	if brief := string(waveTwelveReadFileOrFail(t, filepath.Join(researchDirectory, "brief.md"))); !strings.Contains(brief, "Research was skipped") {
+		t.Errorf("expected the empty brief, got %q", brief)
 	}
 }
 
@@ -260,9 +281,13 @@ func TestBenchABWithAblationIsNeverShipped(t *testing.T) {
 	if len(matches) != 1 {
 		t.Fatalf("expected one ab_result.json, got %v", matches)
 	}
-	resultText := string(readFileOrFail(t, matches[0]))
-	if !strings.Contains(resultText, `"ablation"`) || !strings.Contains(resultText, `"ablated"`) || !strings.Contains(resultText, "ab-candidate-l1-only") {
-		t.Errorf("expected ablation, ablated and the candidate label in the result:\n%s", resultText)
+	resultText := string(waveTwelveReadFileOrFail(t, matches[0]))
+	if !strings.Contains(resultText, `"ablation"`) || !strings.Contains(resultText, `"ablated"`) {
+		t.Errorf("expected ablation and ablated in the result:\n%s", resultText)
+	}
+	// The label belongs to the candidate arm's bench run (S75 R04), which S67's runner writes under the out folder.
+	if !waveTwelveTreeMentions(t, filepath.Join(workingDirectory, "out"), "ab-candidate-l1-only") {
+		t.Error("expected the candidate arm's bench run to carry the label ab-candidate-l1-only")
 	}
 	_, bogusErrors, bogusExit := runForgeWithEnvironment(t, workingDirectory, environment, "bench", "ab",
 		"--baseline", baselinePath, "--candidate", candidatePath, "--filter", "job-search-agent", "--ablation", "bogus", "--out", "bogus-out")
@@ -274,8 +299,36 @@ func TestBenchABWithAblationIsNeverShipped(t *testing.T) {
 	}
 }
 
-// readFileOrFail returns the bytes of a file or fails the test.
-func readFileOrFail(t *testing.T, path string) []byte {
+// waveTwelveTreeMentions says whether any path or file content under root contains text.
+func waveTwelveTreeMentions(t *testing.T, root string, text string) bool {
+	t.Helper()
+
+	found := false
+	walkError := filepath.Walk(root, func(path string, info os.FileInfo, err error) error {
+		if err != nil {
+			return err
+		}
+		if strings.Contains(path, text) {
+			found = true
+		}
+		if info.IsDir() || found {
+			return nil
+		}
+		fileBytes, readError := os.ReadFile(path)
+		if readError != nil {
+			return readError
+		}
+		found = strings.Contains(string(fileBytes), text)
+		return nil
+	})
+	if walkError != nil {
+		t.Fatalf("could not walk %s: %v", root, walkError)
+	}
+	return found
+}
+
+// waveTwelveReadFileOrFail returns the bytes of a file or fails the test.
+func waveTwelveReadFileOrFail(t *testing.T, path string) []byte {
 	t.Helper()
 
 	fileBytes, err := os.ReadFile(path)
@@ -361,7 +414,7 @@ func waveTwelveSetFailurePolicyEvents(t *testing.T, workingDirectory string, eve
 	intentPath := filepath.Join(workingDirectory, ".forge", "intent.yaml")
 	keptLines := []string{}
 	insideBlock := false
-	for _, line := range strings.Split(string(readFileOrFail(t, intentPath)), "\n") {
+	for _, line := range strings.Split(string(waveTwelveReadFileOrFail(t, intentPath)), "\n") {
 		isBlockLine := strings.HasPrefix(line, " ") || strings.HasPrefix(line, "-") || strings.HasPrefix(line, "\t")
 		if insideBlock && isBlockLine {
 			continue
@@ -386,6 +439,7 @@ func TestBenchContributeWritesADraftThatBenchRunAccepts(t *testing.T) {
 	const seededEmail = "someone.private@example.com"
 	const seededPhone = "+49 170 1234567"
 	waveTwelveReplaceIntentGoal(t, workingDirectory, "Post for "+seededEmail+" or call "+seededPhone)
+	waveTwelveAddContributionEvidence(t, workingDirectory)
 	_, _, monitorExit := runForgeWithEnvironment(t, workingDirectory, environment, "monitor")
 	if monitorExit != 0 && monitorExit != 6 {
 		t.Fatalf("expected forge monitor to exit 0 or 6 (a tripped monitor), got %d", monitorExit)
@@ -425,9 +479,27 @@ func waveTwelveReplaceIntentGoal(t *testing.T, workingDirectory string, goal str
 	if err != nil {
 		t.Fatal(err)
 	}
-	updated := goalPattern.ReplaceAllString(string(readFileOrFail(t, intentPath)), "goal: "+string(encodedGoal))
+	updated := goalPattern.ReplaceAllString(string(waveTwelveReadFileOrFail(t, intentPath)), "goal: "+string(encodedGoal))
 	if err := os.WriteFile(intentPath, []byte(updated), 0o644); err != nil {
 		t.Fatal(err)
+	}
+}
+
+// waveTwelveAddContributionEvidence gives the saved intent what S76 needs for a valid draft: one constraint (a hidden
+// requirement for the persona) and a simulated-clock criterion on the publish node (a rule for the state oracle).
+func waveTwelveAddContributionEvidence(t *testing.T, workingDirectory string) {
+	t.Helper()
+
+	intentRepository := repositories.NewIntentRepository(storage.NewLocalFileStore(filepath.Join(workingDirectory, ".forge")))
+	intent, err := intentRepository.FindIntent()
+	if err != nil {
+		t.Fatalf("could not load the intent: %v", err)
+	}
+	intent.Constraints = append(intent.Constraints, "Never post more than three times a day")
+	intent.SuccessCriteria[0].Text = "at most 3 per weekday"
+	intent.SuccessCriteria[0].Check = models.CriterionCheckSimulatedClock
+	if err := intentRepository.SaveIntent(intent); err != nil {
+		t.Fatalf("could not save the intent: %v", err)
 	}
 }
 
@@ -478,7 +550,8 @@ func TestDeployWithProbeRefusesWhenProbeFails(t *testing.T) {
 	requireNodeForWaveTwelve(t)
 	workingDirectory := t.TempDir()
 	environment, _ := waveSixAcceptedProject(t, workingDirectory)
-	environment = append(environment, "FORGE_DEPLOYER=fake")
+	// Fake token values only: the probe needs the spec's secrets to be set before it runs the missing connector command.
+	environment = append(environment, "FORGE_DEPLOYER=fake", "GOOGLE_SHEETS_TOKEN=fake-sheets-token-0000", "X_API_TOKEN=fake-x-token-0000")
 	waveEightScriptUnchangedRecheck(t, workingDirectory)
 	waveTwelveWriteConnectors(t, workingDirectory)
 
@@ -549,7 +622,7 @@ func TestDiagramOfAVariantCanBeWrittenToAFile(t *testing.T) {
 	_, _, unknownExit := runForgeWithEnvironment(t, workingDirectory, environment, "diagram", "--variant", "z")
 	_, _, missingExit := runForgeWithEnvironment(t, workingDirectory, environment, "diagram", "--variant", "c")
 
-	if !strings.HasPrefix(string(readFileOrFail(t, filepath.Join(workingDirectory, "diagram.mmd"))), "flowchart TD") {
+	if !strings.HasPrefix(string(waveTwelveReadFileOrFail(t, filepath.Join(workingDirectory, "diagram.mmd"))), "flowchart TD") {
 		t.Error("expected diagram.mmd to start with flowchart TD")
 	}
 	if unknownExit != 2 || missingExit != 3 {
@@ -603,12 +676,12 @@ func TestEvalLabelsAfterAcceptAddsTheRejectedOutputToTheEvalSet(t *testing.T) {
 	}
 }
 
-// waveTwelveEvalSetText joins every file under .forge/evals so a test can search them.
+// waveTwelveEvalSetText joins every file under tests/evals (the project eval sets) so a test can search them.
 func waveTwelveEvalSetText(t *testing.T, workingDirectory string) string {
 	t.Helper()
 
 	text := ""
-	for _, content := range waveTwelveFileBytes(t, filepath.Join(workingDirectory, ".forge", "evals")) {
+	for _, content := range waveTwelveFileBytes(t, filepath.Join(workingDirectory, "tests", "evals")) {
 		text += content
 	}
 	return text
@@ -624,14 +697,14 @@ func TestEvalLabelsTwiceIsIdempotent(t *testing.T) {
 	answersPath := waveFiveWriteAnswers(t, workingDirectory, "accept_with_fail.json", answers)
 	waveFiveRunExpecting(t, workingDirectory, environment, 0, "accept", "--run", runID, "--answers", answersPath)
 	waveFiveRunExpecting(t, workingDirectory, environment, 0, "eval", "labels")
-	before := waveTwelveFileBytes(t, filepath.Join(workingDirectory, ".forge", "evals"))
+	before := waveTwelveFileBytes(t, filepath.Join(workingDirectory, "tests", "evals"))
 
 	secondOutput := waveFiveRunExpecting(t, workingDirectory, environment, 0, "eval", "labels")
 
 	if !strings.Contains(secondOutput, "0 added") {
 		t.Errorf("expected 0 added, got:\n%s", secondOutput)
 	}
-	after := waveTwelveFileBytes(t, filepath.Join(workingDirectory, ".forge", "evals"))
+	after := waveTwelveFileBytes(t, filepath.Join(workingDirectory, "tests", "evals"))
 	for path, content := range before {
 		if after[path] != content {
 			t.Errorf("the second run changed %s", path)
@@ -679,13 +752,17 @@ func TestDesignDataHandlingCommandShowsTheRecordAndDetectsAChangedSpec(t *testin
 	}
 }
 
-// waveTwelveChangeSpecContent changes the spec's meaning (its workflow name), because a comment does not change its hash.
+// waveTwelveChangeSpecContent changes a value the spec holds (the first "timeout: 30s" becomes 31s), because a
+// comment does not change the spec hash. It fails the test if the bytes did not change.
 func waveTwelveChangeSpecContent(t *testing.T, workingDirectory string) {
 	t.Helper()
 
 	specText := string(readForgeFile(t, workingDirectory, "spec.yaml"))
-	nameLine := regexp.MustCompile(`(?m)^(\s*name:\s*)(\S.*)$`)
-	writeForgeFile(t, workingDirectory, "spec.yaml", []byte(nameLine.ReplaceAllString(specText, "${1}${2}-edited")))
+	changedText := strings.Replace(specText, "timeout: 30s", "timeout: 31s", 1)
+	if changedText == specText {
+		t.Fatal("expected the spec to hold a timeout: 30s line to change")
+	}
+	writeForgeFile(t, workingDirectory, "spec.yaml", []byte(changedText))
 }
 
 // waveTwelveScriptWithUndeclaredVariantC returns the design script whose variant c has llm nodes without data_egress.
@@ -761,6 +838,7 @@ func TestScheduledRunFailureWritesNotificationAndKeepsExitCode(t *testing.T) {
 func TestThreeFailedRunsNotifyOnceAndRepeatDoesNot(t *testing.T) {
 	workingDirectory := t.TempDir()
 	environment := waveTwelveDeployedProject(t, workingDirectory)
+	waveTwelveSetFailurePolicyEvents(t, workingDirectory, "3_consecutive_failures")
 
 	for runNumber := 0; runNumber < 4; runNumber++ {
 		waveTwelveStartFailingRun(t, workingDirectory, environment, waveTwelveOtherFailureCode)
@@ -805,7 +883,12 @@ func TestRejectingAnApprovalFailureNotifiesAfterTheRunEnds(t *testing.T) {
 		waveTwelveStartFailingRun(t, workingDirectory, environment, waveTwelveOtherFailureCode)
 	}
 	waitingScript := filepath.Join(workingDirectory, "fake-node-waiting.sh")
-	if err := os.WriteFile(waitingScript, []byte("#!/bin/sh\nexit 3\n"), 0o755); err != nil {
+	// The generated project writes approvals/<run>.json before it exits 3; this fake does the same with one pending entry.
+	approvalFolder := filepath.Join(workingDirectory, ".forge", "approvals")
+	waitingText := "#!/bin/sh\nfor lastArgument; do :; done\nmkdir -p " + approvalFolder + "\n" +
+		`echo "{\"schema_version\":1,\"run_id\":\"$lastArgument\",\"entries\":[{\"node_id\":\"approve_post\",\"status\":\"pending\",\"channel\":\"email\",\"summary\":\"post\",\"payload\":null,\"requested_at\":\"2026-12-10T10:00:00Z\",\"timeout_at\":\"2026-12-11T10:00:00Z\"}]}" > ` +
+		approvalFolder + `/$lastArgument.json` + "\nexit 3\n"
+	if err := os.WriteFile(waitingScript, []byte(waitingText), 0o755); err != nil {
 		t.Fatal(err)
 	}
 	waitingEnvironment := waveTwelveWithFakeNode(environment, waitingScript)
@@ -817,10 +900,12 @@ func TestRejectingAnApprovalFailureNotifiesAfterTheRunEnds(t *testing.T) {
 	}
 
 	failingEnvironment := waveTwelveWithFakeNode(environment, waveTwelveNodeScript(t, workingDirectory, waveTwelveOtherFailureCode))
-	_, rejectErrors, rejectExit := runForgeWithEnvironment(t, workingDirectory, failingEnvironment, "reject", match[1])
+	rejectOutput, rejectErrors, rejectExit := runForgeWithEnvironment(t, workingDirectory, failingEnvironment, "reject", match[1], "--reason", "not the right post")
+	t.Logf("reject exited %d\nstdout: %s\nstderr: %s", rejectExit, rejectOutput, rejectErrors)
 
-	if rejectExit == 0 {
-		t.Errorf("expected reject to keep S51's exit code for a run that failed, got 0: %s", rejectErrors)
+	// S51 answers a rejected run with exit 0 and "run failed" (the same code T33 keeps for a failed run).
+	if rejectExit != 0 || !strings.Contains(rejectOutput, "run failed") {
+		t.Errorf("expected reject to keep S51's exit 0 and print run failed, got %d: %s%s", rejectExit, rejectOutput, rejectErrors)
 	}
 	if lines := waveTwelveNotificationLines(t, workingDirectory); len(lines) != 1 {
 		t.Errorf("expected one notification line after the third failed run, got %v", lines)
@@ -950,8 +1035,16 @@ func TestLintAfterBuildCatchesADeletedGeneratedTest(t *testing.T) {
 	environment := waveSixPrepareBuiltXPostingProject(t, workingDirectory)
 
 	waveFiveRunExpecting(t, workingDirectory, environment, 0, "lint")
-	if err := os.Remove(filepath.Join(workingDirectory, "tests", "nodes", "guard.test.ts")); err != nil {
-		t.Fatalf("could not delete the generated test: %v", err)
+	// Other generated tests still cover SC1 and SC2 in this build, so deleting guard.test.ts alone reports nothing.
+	// Deleting every generated node test leaves each criterion without a test.
+	generatedTests, _ := filepath.Glob(filepath.Join(workingDirectory, "tests", "nodes", "*.test.ts"))
+	if len(generatedTests) == 0 {
+		t.Fatal("expected the build to write generated node tests")
+	}
+	for _, generatedTest := range generatedTests {
+		if err := os.Remove(generatedTest); err != nil {
+			t.Fatalf("could not delete the generated test: %v", err)
+		}
 	}
 	deletedOutput, _, deletedExit := runForgeWithEnvironment(t, workingDirectory, environment, "lint")
 
