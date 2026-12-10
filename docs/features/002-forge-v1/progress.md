@@ -304,3 +304,25 @@ Format: `- YYYY-MM-DD HH:MM · <skill> · done|blocked|skipped · <summary>`
 - 2026-12-09 · feature-execute · done · S85: 36/49 rows green; verify fmt/vet/build passed, test/e2e/cover failed (13 manifest rows red as disputes, 5 older rows broken by the S84 lint swap and the new bench contribute command), lint NOT RUN
 - 2026-12-09 · feature-review · done · S85: ready, 18 findings (18 fixed), verify passed (lint not run)
 - 2026-12-10 · orchestrator · done · wave 13 (S85) merged into feature/002-forge-v1; make verify exit 0 (coverage 92.8%, typescript-sidecar, python-sidecar and typescript-runtime passed, lint NOT RUN). All 85 specs merged.
+- 2026-12-10 · code-fixer (branch-review round 1) · done · fixed B01 B02 B04 B06 B13 B14 B17 B20 and B05 partly (adopt and update via DTOs); B15 and B16 disputed (they contradict S29 R07 and S36 R03); B18 and the rest of B05 left for a refactor spec; make verify exit 0, lint NOT RUN
+- 2026-12-10 · feature-review-branch · done · 5 reviewers, 30+ findings; fixes and docs merged (c4dc041); verdict ready to merge (reviews/branch-review.md)
+- 2026-12-10 · verify · done · on feature/002-forge-v1: fmt-check, vet, build, test, test-race, test-e2e passed; typescript-sidecar passed (4 skipped: NOT RUN); python-sidecar passed (1 skipped: NOT RUN); typescript-runtime passed; cover 93.8% (minimum 60%); lint NOT RUN (golangci-lint not installed)
+
+## Final report (build-feature, 2026-12-10)
+
+| Item | Result |
+|---|---|
+| Specs | 85 of 85 built test-first, reviewed (0 open blockers, 0 open majors each) and merged, waves W0-W13 |
+| Branch review | ready to merge; see reviews/branch-review.md |
+| make verify | exit 0; lint NOT RUN (golangci-lint not installed); 5 sidecar tests skipped and reported NOT RUN |
+| Coverage | 93.8% total |
+
+Open items for the human:
+1. B12: the Python text extractor (S31 R07, feature D02) is unreachable in the shipped binary; decide whether to wire it or drop the branch.
+2. B05 (rest): about ten text-only printers still print models without a DTO; fixer deferred them to a refactor spec.
+3. A deployed run-once is always live, with no fixture mode (S53 T16, S73 journey steps 5-6 NOT RUN).
+4. The PRD/S05 x-posting example's `out.scheduled_for <= now()` assert and calendar.csv fixture fail closed at L1 under S39's grammar (forge build exits 6).
+5. S67 saves an empty stdout.jsonl for a timed-out task (needs an S18 follow-up).
+6. S70's zero tolerance on wall time makes identical builds regress by clock noise.
+
+Next step (human gate): open a PR from feature/002-forge-v1 to master. Nothing was pushed or merged to master.
