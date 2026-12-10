@@ -13,9 +13,11 @@ import {
   finishSpan,
   hashInputs,
   nodeInputMaxBytes,
+  nodeInputsPathForSharedTrace,
   nodeInputsPathForTrace,
   readNodeInputs,
   readTrace,
+  runRecordPath,
   runTracePath,
   startSpan,
   TraceError,
@@ -377,4 +379,83 @@ test("nodeInputsPathForTrace maps only the simulation trace shape", async (t) =>
       assert.equal(nodeInputsPathForTrace(refusedPath), undefined);
     });
   }
+});
+
+// nodeInputsSharedTracePath is <forge>/sim/<simulation run>/trace.jsonl, the trace every fire of a simulation shares
+// when S34's simulation_adapter.ts runs the workflow.
+function nodeInputsSharedTracePath(forgeFolder: string): string {
+  return join(nodeInputsSimulationFolder(forgeFolder), "trace.jsonl");
+}
+
+// nodeInputsWriteFireRunRecord writes <forge>/sim/<simulation run>/runs/<fire run>/run.json with the given mode, as
+// S34's runWorkflowOnce does in a simulation.
+function nodeInputsWriteFireRunRecord(forgeFolder: string, mode: "live" | "simulate"): void {
+  writeRunRecord(runRecordPath(nodeInputsSimulationFolder(forgeFolder), nodeInputsFireRunId), {
+    schema_version: 1,
+    run_id: nodeInputsFireRunId,
+    version: "v1.2.0",
+    spec_hash: "9f2c".padEnd(64, "0"),
+    mode,
+    status: "running",
+    started_at: nodeInputsStartTime,
+  });
+}
+
+// T44b · R03 · D18 · review F01: the shared simulation trace <forge>/sim/<run>/trace.jsonl, with run.json in
+// runs/<fire>/, records inputs in the judge-only folder of the span's fire; every other case writes nothing.
+test("appendSpan records inputs for the shared simulation trace", async (t) => {
+  await t.test("simulate mode writes one record to the judge-only folder of the fire", () => {
+    const forgeFolder = nodeInputsNewForgeFolder();
+    const tracePath = nodeInputsSharedTracePath(forgeFolder);
+    nodeInputsWriteFireRunRecord(forgeFolder, "simulate");
+    const inputs = nodeInputsDraftInputs();
+
+    appendSpan(tracePath, nodeInputsDraftSpan(inputs));
+
+    const records = readNodeInputs(nodeInputsJudgePath(forgeFolder));
+    assert.deepEqual(
+      records.map((record) => [record.run_id, record.node_id, record.inputs_status]),
+      [[nodeInputsFireRunId, "draft", "recorded"]],
+    );
+    assert.deepEqual(records[0].inputs, inputs);
+    assert.deepEqual(nodeInputsFilesNamed(join(forgeFolder, "sim"), "inputs.jsonl"), [], "nothing under .forge/sim");
+    assert.equal(nodeInputsTraceLines(tracePath).length, 1);
+  });
+
+  const noRecordCases = [
+    { name: "live mode", mode: "live" as const, status: "ok" as const },
+    { name: "no run.json for the fire", mode: undefined, status: "ok" as const },
+    { name: "a skipped span", mode: "simulate" as const, status: "skipped" as const },
+  ];
+  for (const noRecordCase of noRecordCases) {
+    await t.test(`${noRecordCase.name} writes no input file`, () => {
+      const forgeFolder = nodeInputsNewForgeFolder();
+      const tracePath = nodeInputsSharedTracePath(forgeFolder);
+      if (noRecordCase.mode !== undefined) {
+        nodeInputsWriteFireRunRecord(forgeFolder, noRecordCase.mode);
+      }
+
+      appendSpan(tracePath, nodeInputsDraftSpan(nodeInputsDraftInputs(), noRecordCase.status));
+
+      assert.deepEqual(nodeInputsFilesNamed(forgeFolder, "inputs.jsonl"), []);
+      assert.equal(nodeInputsTraceLines(tracePath).length, 1, "the trace line is still written");
+    });
+  }
+
+  await t.test("nodeInputsPathForSharedTrace maps only <forge>/sim/<run>/trace.jsonl", () => {
+    assert.equal(
+      nodeInputsPathForSharedTrace(`/tmp/my project/.forge/sim/${nodeInputsSimulationRunId}/trace.jsonl`, nodeInputsFireRunId),
+      `/tmp/my project/.forge/judge/sim-inputs/${nodeInputsSimulationRunId}/${nodeInputsFireRunId}/inputs.jsonl`,
+    );
+    const refusedCases = [
+      { tracePath: `/srv/.forge/runs/${nodeInputsSimulationRunId}/trace.jsonl`, fireRunId: nodeInputsFireRunId },
+      { tracePath: `/srv/.forge/sim/${nodeInputsSimulationRunId}/other.jsonl`, fireRunId: nodeInputsFireRunId },
+      { tracePath: `/srv/.forge/sim/not-a-run/trace.jsonl`, fireRunId: nodeInputsFireRunId },
+      { tracePath: `/srv/.forge/sim/${nodeInputsSimulationRunId}/trace.jsonl`, fireRunId: "../escape" },
+      { tracePath: "trace.jsonl", fireRunId: nodeInputsFireRunId },
+    ];
+    for (const refusedCase of refusedCases) {
+      assert.equal(nodeInputsPathForSharedTrace(refusedCase.tracePath, refusedCase.fireRunId), undefined, refusedCase.tracePath);
+    }
+  });
 });
