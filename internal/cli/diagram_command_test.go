@@ -102,16 +102,19 @@ func TestDiagramCommandWithoutASpecExitsNotFound(t *testing.T) {
 
 // T35 (R23): arguments and unknown flags are Cobra errors and the service is not called.
 func TestDiagramCommandRejectsArguments(t *testing.T) {
-	cases := map[string][]string{
-		"positional argument": {"x"},
-		"unknown flag":        {"--nope"},
-		"variant no value":    {"--variant"},
+	cases := []struct {
+		name      string
+		arguments []string
+	}{
+		{"positional argument", []string{"x"}},
+		{"unknown flag", []string{"--nope"}},
+		{"variant no value", []string{"--variant"}},
 	}
-	for name, arguments := range cases {
-		t.Run(name, func(t *testing.T) {
+	for _, testCase := range cases {
+		t.Run(testCase.name, func(t *testing.T) {
 			fakeService := &diagramCommandFakeService{}
 
-			result := runCommandForTest(t, newDiagramCommand(fakeService), "", arguments...)
+			result := runCommandForTest(t, newDiagramCommand(fakeService), "", testCase.arguments...)
 
 			if result.ExitCode == apperrors.ExitCodeSuccess || result.Stderr == "" {
 				t.Errorf("want an error, got exit %d stderr %q", result.ExitCode, result.Stderr)

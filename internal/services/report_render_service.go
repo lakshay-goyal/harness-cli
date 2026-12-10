@@ -118,18 +118,20 @@ func (service *reportRenderService) RenderReportFile(options ReportRenderOptions
 	if err != nil {
 		return RenderedReportFile{}, err
 	}
-	// 3. Render the page, with the workflow diagram when the spec still matches the report.
-	page, err := service.renderPage(report, service.buildDiagramSection(report))
+	// 3. Build the workflow diagram section; a spec problem becomes a note, never an error.
+	diagramSection := service.buildDiagramSection(report)
+	// 4. Render the page.
+	page, err := service.renderPage(report, diagramSection)
 	if err != nil {
 		return RenderedReportFile{}, err
 	}
-	// 4. Decide where the page goes and write it in one atomic write.
+	// 5. Decide where the page goes and write it in one atomic write.
 	outputPath, fileStore := service.pickOutputPlace(options, report)
 	if err := fileStore.WriteFile(outputPath, page); err != nil {
 		service.logger.Error("saving the report page failed", "path", outputPath, "error", err)
 		return RenderedReportFile{}, apperrors.NewErrSavingReportPage(outputPath, err)
 	}
-	// 5. Log one line and say where the page is.
+	// 6. Log one line and say where the page is.
 	verdict := service.viewBuilder.cleanText(report.Verdict)
 	service.logger.Info("report page written", "path", outputPath, "verdict", verdict)
 	return RenderedReportFile{
