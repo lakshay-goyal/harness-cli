@@ -8,8 +8,22 @@ import (
 
 	"harness_cli/internal/apperrors"
 	"harness_cli/internal/models"
+	"harness_cli/internal/repositories"
 	"harness_cli/internal/requests"
+	"harness_cli/internal/storage"
 )
+
+// The printed "Record:" path must be where the repository really saves the record: the repository is the source of truth.
+func TestProbeRecordPathMatchesWhereTheRepositorySavesTheRecord(t *testing.T) {
+	runID := "run-20261128T090000-0a1b2c"
+	liveProbeRepository := repositories.NewLiveProbeRepository(storage.NewMemoryFileStore())
+
+	printedPath := probeRecordPath(runID)
+
+	if printedPath != liveProbeRepository.LiveProbePath(runID) {
+		t.Errorf("expected %q, the repository's path, got %q", liveProbeRepository.LiveProbePath(runID), printedPath)
+	}
+}
 
 // T25 (R25; spec E04, E06; §4.9, §4.10; finder E53, E54): forge probe calls ProbeLive once with trigger manual and the
 // --node ids in order, prints the §4.10 text or one LiveProbeDTO, prints the result before exit 6, and passes every

@@ -16,9 +16,12 @@ import (
 )
 
 // probeRecordFolder is the folder under FORGE_DIR where the probe service saves probes/<run-id>.json (S77 §4.7).
+// The source of truth is repositories.LiveProbePath; a command test keeps the two equal.
 const probeRecordFolder = "probes"
 
 // newProbeCommand returns "forge probe". It makes one call: ProbeLive.
+// requireNoDeployArguments, deployFlagError and printDeployJSON (deploy_command.go) are generic helpers shared by
+// the deploy, runs, logs and probe commands, despite their names.
 func newProbeCommand(liveProbeService services.LiveProbeService) *cobra.Command {
 	var nodeIDs []string
 	var printAsJSON bool
