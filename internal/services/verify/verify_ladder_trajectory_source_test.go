@@ -12,7 +12,8 @@ import (
 	"harness_cli/internal/adapters"
 	"harness_cli/internal/apperrors/sharederrors"
 	"harness_cli/internal/models"
-	"harness_cli/internal/repositories"
+	"harness_cli/internal/repositories/designrepositories"
+	"harness_cli/internal/repositories/sharedrepositories"
 	"harness_cli/internal/services/design"
 	"harness_cli/internal/storage"
 	"harness_cli/internal/testutil"
@@ -21,7 +22,7 @@ import (
 // verifyLadderTrajectoryRig is a real event log and a real spec service on memory stores.
 type verifyLadderTrajectoryRig struct {
 	forgeStore      *storage.MemoryFileStore
-	eventRepository repositories.EventRepository
+	eventRepository sharedrepositories.EventRepository
 	specService     design.SpecService
 	spec            *models.WorkflowSpec
 	specHash        string
@@ -33,7 +34,7 @@ func newVerifyLadderTrajectoryRig(t *testing.T) *verifyLadderTrajectoryRig {
 	t.Helper()
 
 	forgeStore := storage.NewMemoryFileStore()
-	specService := design.NewSpecService(repositories.NewSpecRepository(forgeStore), testutil.DiscardLogger())
+	specService := design.NewSpecService(designrepositories.NewSpecRepository(forgeStore), testutil.DiscardLogger())
 	spec := verifyLadderSpecWithNodes(
 		models.SpecNode{ID: "triage", Kind: models.NodeKindAgent},
 		models.SpecNode{ID: "tri", Kind: models.NodeKindAgent},
@@ -45,7 +46,7 @@ func newVerifyLadderTrajectoryRig(t *testing.T) *verifyLadderTrajectoryRig {
 	}
 	return &verifyLadderTrajectoryRig{
 		forgeStore:      forgeStore,
-		eventRepository: repositories.NewEventRepository(forgeStore),
+		eventRepository: sharedrepositories.NewEventRepository(forgeStore),
 		specService:     specService,
 		spec:            spec,
 		specHash:        specHash,
@@ -228,7 +229,7 @@ func TestEventLogTrajectorySourceReadsOutcomeChecksAndFailsClosed(t *testing.T) 
 
 	t.Run("unreadable events.jsonl", func(t *testing.T) {
 		rig := newVerifyLadderTrajectoryRig(t)
-		source := NewEventLogTrajectorySource(repositories.NewEventRepository(testutil.FailingFileStore{}), rig.specService)
+		source := NewEventLogTrajectorySource(sharedrepositories.NewEventRepository(testutil.FailingFileStore{}), rig.specService)
 
 		_, err := source.CollectTrajectories(context.Background(), rig.spec, rig.spec.Nodes[0])
 

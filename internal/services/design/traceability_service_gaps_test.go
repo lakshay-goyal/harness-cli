@@ -10,7 +10,8 @@ import (
 	"harness_cli/internal/apperrors/researcherrors"
 	"harness_cli/internal/apperrors/sharederrors"
 	"harness_cli/internal/models"
-	"harness_cli/internal/repositories"
+	"harness_cli/internal/repositories/designrepositories"
+	"harness_cli/internal/repositories/researchrepositories"
 	"harness_cli/internal/storage"
 	"harness_cli/internal/testutil"
 )
@@ -22,7 +23,7 @@ type traceabilityGapsUnreadableFileStore struct {
 
 // ReadFile fails only for the gap list.
 func (store traceabilityGapsUnreadableFileStore) ReadFile(relativePath string) ([]byte, error) {
-	if relativePath == repositories.ResearchGapsFile {
+	if relativePath == researchrepositories.ResearchGapsFile {
 		return nil, testutil.ErrDiskFull
 	}
 	return store.MemoryFileStore.ReadFile(relativePath)
@@ -297,7 +298,7 @@ func TestScoreMatrixHandlesMissingAndUnreadableGapLists(t *testing.T) {
 				t.Helper()
 
 				var loadingError *researcherrors.ErrLoadingResearch
-				if !errors.As(err, &loadingError) || loadingError.FileName != repositories.ResearchGapsFile {
+				if !errors.As(err, &loadingError) || loadingError.FileName != researchrepositories.ResearchGapsFile {
 					t.Fatalf("expected ErrLoadingResearch naming research/gaps.json, got %v", err)
 				}
 				if !errors.Is(err, testutil.ErrDiskFull) {
@@ -314,7 +315,7 @@ func TestScoreMatrixHandlesMissingAndUnreadableGapLists(t *testing.T) {
 			var fileStore storage.FileStore = memoryStore
 			if testCase.unreadable {
 				fileStore = traceabilityGapsUnreadableFileStore{MemoryFileStore: memoryStore}
-			} else if err := memoryStore.WriteFile(repositories.ResearchGapsFile, []byte(testCase.gapFileData)); err != nil {
+			} else if err := memoryStore.WriteFile(researchrepositories.ResearchGapsFile, []byte(testCase.gapFileData)); err != nil {
 				t.Fatalf("could not write the gap list: %v", err)
 			}
 			service := newTraceabilityTestService(t, fileStore)
@@ -331,7 +332,7 @@ func TestScoreMatrixHandlesMissingAndUnreadableGapLists(t *testing.T) {
 			if sharederrors.ExitCodeFor(err) != sharederrors.ExitCodeInternalError {
 				t.Errorf("expected exit code 1, got %d", sharederrors.ExitCodeFor(err))
 			}
-			if exists, _ := memoryStore.FileExists(repositories.TraceabilityFile); exists {
+			if exists, _ := memoryStore.FileExists(designrepositories.TraceabilityFile); exists {
 				t.Error("expected traceability.json not to be written")
 			}
 		})

@@ -15,7 +15,7 @@ import (
 	"harness_cli/internal/apperrors/verifyerrors"
 	"harness_cli/internal/assets"
 	"harness_cli/internal/models"
-	"harness_cli/internal/repositories"
+	"harness_cli/internal/repositories/intakerepositories"
 	"harness_cli/internal/services/design"
 	"harness_cli/internal/services/shared"
 )
@@ -109,14 +109,14 @@ type TrajectoryEvalService interface {
 // trajectoryEvalService is the implementation of TrajectoryEvalService.
 type trajectoryEvalService struct {
 	specService      design.SpecService
-	intentRepository repositories.IntentRepository
+	intentRepository intakerepositories.IntentRepository
 	trajectorySource AgentTrajectorySource
 	judge            adapters.JudgeAdapter
 	logger           *slog.Logger
 }
 
 // NewTrajectoryEvalService builds the service.
-func NewTrajectoryEvalService(specService design.SpecService, intentRepository repositories.IntentRepository,
+func NewTrajectoryEvalService(specService design.SpecService, intentRepository intakerepositories.IntentRepository,
 	trajectorySource AgentTrajectorySource, judge adapters.JudgeAdapter, logger *slog.Logger) TrajectoryEvalService {
 	return &trajectoryEvalService{
 		specService:      specService,

@@ -10,7 +10,7 @@ import (
 
 	"harness_cli/internal/apperrors/designerrors"
 	"harness_cli/internal/models"
-	"harness_cli/internal/repositories"
+	"harness_cli/internal/repositories/designrepositories"
 	"harness_cli/internal/services/intake"
 )
 
@@ -42,19 +42,19 @@ type DataHandlingSummaryService interface {
 
 // DataHandlingSummaryServiceDependencies lists everything the summary service needs.
 type DataHandlingSummaryServiceDependencies struct {
-	SpecRepository         repositories.SpecRepository
+	SpecRepository         designrepositories.SpecRepository
 	SpecService            SpecService
-	VariantRepository      repositories.VariantRepository
-	DataHandlingRepository repositories.DataHandlingRepository
+	VariantRepository      designrepositories.VariantRepository
+	DataHandlingRepository designrepositories.DataHandlingRepository
 	Logger                 *slog.Logger
 	Clock                  func() time.Time
 }
 
 type dataHandlingSummaryService struct {
-	specRepository         repositories.SpecRepository
+	specRepository         designrepositories.SpecRepository
 	specService            SpecService
-	variantRepository      repositories.VariantRepository
-	dataHandlingRepository repositories.DataHandlingRepository
+	variantRepository      designrepositories.VariantRepository
+	dataHandlingRepository designrepositories.DataHandlingRepository
 	logger                 *slog.Logger
 	clock                  func() time.Time
 }

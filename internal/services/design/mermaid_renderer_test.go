@@ -12,7 +12,7 @@ import (
 	"harness_cli/internal/apperrors/designerrors"
 	"harness_cli/internal/apperrors/sharederrors"
 	"harness_cli/internal/models"
-	"harness_cli/internal/repositories"
+	"harness_cli/internal/repositories/designrepositories"
 	"harness_cli/internal/services/shared"
 	"harness_cli/internal/storage"
 )
@@ -71,7 +71,7 @@ func specDiagramNewService(scanner shared.SecretScanner) SpecDiagramService {
 	forgeStore := storage.NewMemoryFileStore()
 	return NewSpecDiagramService(
 		newTestSpecService(forgeStore),
-		repositories.NewVariantRepository(forgeStore),
+		designrepositories.NewVariantRepository(forgeStore),
 		storage.NewMemoryFileStore(),
 		scanner,
 		slog.New(slog.NewTextHandler(&strings.Builder{}, nil)),

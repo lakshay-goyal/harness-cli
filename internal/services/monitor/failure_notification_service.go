@@ -9,7 +9,9 @@ import (
 
 	"harness_cli/internal/apperrors/monitorerrors"
 	"harness_cli/internal/models"
-	"harness_cli/internal/repositories"
+	"harness_cli/internal/repositories/deployrepositories"
+	"harness_cli/internal/repositories/intakerepositories"
+	"harness_cli/internal/repositories/monitorrepositories"
 	"harness_cli/internal/services/shared"
 )
 
@@ -33,17 +35,17 @@ type FailureNotificationService interface {
 // FailureNotificationDependencies are the repositories, clock and logger the service uses. Nothing here can
 // reach outside the process (R15).
 type FailureNotificationDependencies struct {
-	IntentRepository       repositories.IntentRepository       // S04
-	RunRepository          repositories.RunRepository          // S51
-	NotificationRepository repositories.NotificationRepository // S81
+	IntentRepository       intakerepositories.IntentRepository        // S04
+	RunRepository          deployrepositories.RunRepository           // S51
+	NotificationRepository monitorrepositories.NotificationRepository // S81
 	Clock                  func() time.Time
 	Logger                 *slog.Logger
 }
 
 type failureNotificationService struct {
-	intentRepository       repositories.IntentRepository
-	runRepository          repositories.RunRepository
-	notificationRepository repositories.NotificationRepository
+	intentRepository       intakerepositories.IntentRepository
+	runRepository          deployrepositories.RunRepository
+	notificationRepository monitorrepositories.NotificationRepository
 	clock                  func() time.Time
 	logger                 *slog.Logger
 }

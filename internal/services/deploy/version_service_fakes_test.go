@@ -13,7 +13,9 @@ import (
 
 	"harness_cli/internal/apperrors/sharederrors"
 	"harness_cli/internal/models"
-	"harness_cli/internal/repositories"
+	"harness_cli/internal/repositories/deployrepositories"
+	"harness_cli/internal/repositories/designrepositories"
+	"harness_cli/internal/repositories/verifyrepositories"
 	"harness_cli/internal/services/design"
 	"harness_cli/internal/storage"
 	"harness_cli/internal/testutil"
@@ -124,9 +126,9 @@ func newVersionTestHarness(t *testing.T) *versionTestHarness {
 		logBuffer:    &bytes.Buffer{},
 	}
 	logger := slog.New(slog.NewJSONHandler(harness.logBuffer, &slog.HandlerOptions{Level: slog.LevelDebug}))
-	versionRepository := repositories.NewVersionRepository(harness.forgeStore, harness.projectStore)
-	specService := design.NewSpecService(repositories.NewSpecRepository(harness.forgeStore), testutil.DiscardLogger())
-	reportRepository := repositories.NewReportRepository(harness.forgeStore)
+	versionRepository := deployrepositories.NewVersionRepository(harness.forgeStore, harness.projectStore)
+	specService := design.NewSpecService(designrepositories.NewSpecRepository(harness.forgeStore), testutil.DiscardLogger())
+	reportRepository := verifyrepositories.NewReportRepository(harness.forgeStore)
 	harness.service = NewVersionService(versionRepository, specService, reportRepository, harness.differ, logger, testutil.FixedClock())
 
 	harness.useSpec(t, "x_posting_valid.yaml", models.VerdictPass, "0.92")
@@ -297,7 +299,7 @@ func versionTestRecordRequest(bump string, triggerKind string) RecordVersionRequ
 func versionTestLoadSpec(t *testing.T, fileName string) *models.WorkflowSpec {
 	t.Helper()
 
-	specService := design.NewSpecService(repositories.NewSpecRepository(testutil.NewMemoryStoreWithSpec(t, fileName, models.DefaultSpecPath)), testutil.DiscardLogger())
+	specService := design.NewSpecService(designrepositories.NewSpecRepository(testutil.NewMemoryStoreWithSpec(t, fileName, models.DefaultSpecPath)), testutil.DiscardLogger())
 	spec, err := specService.GetSpec(models.DefaultSpecPath)
 	if err != nil {
 		t.Fatalf("could not load %s: %v", fileName, err)
@@ -309,7 +311,7 @@ func versionTestLoadSpec(t *testing.T, fileName string) *models.WorkflowSpec {
 func versionTestSpecHash(t *testing.T, fileName string) string {
 	t.Helper()
 
-	specService := design.NewSpecService(repositories.NewSpecRepository(storage.NewMemoryFileStore()), testutil.DiscardLogger())
+	specService := design.NewSpecService(designrepositories.NewSpecRepository(storage.NewMemoryFileStore()), testutil.DiscardLogger())
 	specHash, err := specService.SpecHash(versionTestLoadSpec(t, fileName))
 	if err != nil {
 		t.Fatalf("could not hash %s: %v", fileName, err)

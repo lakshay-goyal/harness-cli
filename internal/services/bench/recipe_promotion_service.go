@@ -13,7 +13,7 @@ import (
 	"harness_cli/internal/apperrors/bencherrors"
 	"harness_cli/internal/config"
 	"harness_cli/internal/models"
-	"harness_cli/internal/repositories"
+	"harness_cli/internal/repositories/benchrepositories"
 	"harness_cli/internal/services/intake"
 	"harness_cli/internal/services/shared"
 )
@@ -46,8 +46,8 @@ type RecipePromotionService interface {
 // RecipePromotionDependencies holds everything the service needs, built once by the factory.
 type RecipePromotionDependencies struct {
 	RecipeService             intake.RecipeService
-	ProposalRepository        repositories.ProposalRepository
-	ProjectEvidenceRepository repositories.ProjectEvidenceRepository
+	ProposalRepository        benchrepositories.ProposalRepository
+	ProjectEvidenceRepository benchrepositories.ProjectEvidenceRepository
 	CurrentTime               func() time.Time
 	Logger                    *slog.Logger
 }
@@ -476,7 +476,7 @@ func (service *recipePromotionService) askAboutProposal(prompter shared.Prompter
 			{Value: models.ProposalAnswerLater, Label: "Later: decide next time"},
 		},
 		Default: models.ProposalAnswerLater,
-		Why:     "Proposal file: " + location + "\n" + repositories.RenderProposalDiff(proposal),
+		Why:     "Proposal file: " + location + "\n" + benchrepositories.RenderProposalDiff(proposal),
 	}
 	answer, err := prompter.Ask(question)
 	if err != nil {

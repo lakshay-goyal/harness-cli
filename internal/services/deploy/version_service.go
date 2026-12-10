@@ -11,7 +11,8 @@ import (
 	"harness_cli/internal/apperrors/deployerrors"
 	"harness_cli/internal/apperrors/monitorerrors"
 	"harness_cli/internal/models"
-	"harness_cli/internal/repositories"
+	"harness_cli/internal/repositories/deployrepositories"
+	"harness_cli/internal/repositories/verifyrepositories"
 	"harness_cli/internal/services/design"
 )
 
@@ -74,9 +75,9 @@ type VersionService interface {
 }
 
 type versionService struct {
-	versionRepository repositories.VersionRepository
+	versionRepository deployrepositories.VersionRepository
 	specService       design.SpecService
-	reportRepository  repositories.ReportRepository
+	reportRepository  verifyrepositories.ReportRepository
 	specDiffer        VersionSpecDiffer
 	logger            *slog.Logger
 	currentTime       func() time.Time
@@ -84,9 +85,9 @@ type versionService struct {
 
 // NewVersionService is the factory for VersionService. The report repository works on the FORGE_DIR store.
 func NewVersionService(
-	versionRepository repositories.VersionRepository,
+	versionRepository deployrepositories.VersionRepository,
 	specService design.SpecService,
-	reportRepository repositories.ReportRepository,
+	reportRepository verifyrepositories.ReportRepository,
 	specDiffer VersionSpecDiffer,
 	logger *slog.Logger,
 	currentTime func() time.Time,
@@ -697,7 +698,7 @@ func (service *versionService) saveLivePointerChange(livePointer *models.LiveVer
 // versionStoreReadError turns a failed store read into ErrVersionStoreCorrupt (bad JSON) or a logged
 // ErrLoadingVersionStore (storage).
 func (service *versionService) versionStoreReadError(err error) error {
-	var decodeError *repositories.VersionDecodeError
+	var decodeError *deployrepositories.VersionDecodeError
 	if errors.As(err, &decodeError) {
 		return deployerrors.NewErrVersionStoreCorrupt(decodeError.Path, "it is not valid JSON: "+decodeError.Err.Error())
 	}

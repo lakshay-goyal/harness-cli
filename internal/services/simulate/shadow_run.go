@@ -8,7 +8,7 @@ import (
 
 	"harness_cli/internal/apperrors/monitorerrors"
 	"harness_cli/internal/models"
-	"harness_cli/internal/repositories"
+	"harness_cli/internal/repositories/simulaterepositories"
 	"harness_cli/internal/requests"
 )
 
@@ -27,7 +27,7 @@ const (
 // ShadowSide is one version's simulation services.
 type ShadowSide struct {
 	SimulationService    SimulationService
-	SimulationRepository repositories.SimulationRepository
+	SimulationRepository simulaterepositories.SimulationRepository
 }
 
 // ShadowRunRequest asks for one paired simulation.

@@ -20,7 +20,7 @@ import (
 	"harness_cli/internal/assets"
 	"harness_cli/internal/logger"
 	"harness_cli/internal/models"
-	"harness_cli/internal/repositories"
+	"harness_cli/internal/repositories/deployrepositories"
 	"harness_cli/internal/services/design"
 	"harness_cli/internal/services/intake"
 	"harness_cli/internal/services/shared"
@@ -494,7 +494,7 @@ func (fixture *buildServiceFixture) run() (models.BuildResult, error) {
 		CoreAdapter:           fixture.coreAdapter,
 		EventSink:             fixture.eventSink,
 		ProjectFileStore:      fixture.projectStore,
-		DeploymentRepository:  repositories.NewDeploymentRepository(fixture.deployStore),
+		DeploymentRepository:  deployrepositories.NewDeploymentRepository(fixture.deployStore),
 	}
 	service := NewBuildService(dependencies, fixture.settings, logger.NewWithWriter(fixture.logOutput, "debug"), fixture.clock)
 	return service.Build(fixture.ctx)
@@ -740,7 +740,7 @@ func TestBuildRefusesToRebuildADeployedWorkflow(t *testing.T) {
 				fixture.deployStore = testutil.FailingFileStore{}
 			} else {
 				deployment := &models.Deployment{SchemaVersion: 1, EntryID: "forge-0123456789ab", Status: testCase.status}
-				if err := repositories.NewDeploymentRepository(fixture.deployStore).SaveDeployment(deployment); err != nil {
+				if err := deployrepositories.NewDeploymentRepository(fixture.deployStore).SaveDeployment(deployment); err != nil {
 					t.Fatal(err)
 				}
 			}

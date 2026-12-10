@@ -14,7 +14,7 @@ import (
 	"harness_cli/internal/apperrors/sharederrors"
 	"harness_cli/internal/logger"
 	"harness_cli/internal/models"
-	"harness_cli/internal/repositories"
+	"harness_cli/internal/repositories/designrepositories"
 	"harness_cli/internal/services/design"
 	"harness_cli/internal/storage"
 	"harness_cli/internal/testutil"
@@ -72,7 +72,7 @@ func newL1FixtureOnSpecStore(t *testing.T, specStore storage.FileStore, filesWit
 
 	var logOutput bytes.Buffer
 	testLogger := logger.NewWithWriter(&logOutput, "debug")
-	specService := design.NewSpecService(repositories.NewSpecRepository(specStore), testutil.DiscardLogger())
+	specService := design.NewSpecService(designrepositories.NewSpecRepository(specStore), testutil.DiscardLogger())
 	projectFile := storage.NewMemoryFileStore()
 	fakeRunner := &fakeL1NodeRunner{version: "v22.18.0", recordRuns: workerLimit == 1, resultsByPath: map[string]adapters.NodeRunResult{}}
 	for nodeID, report := range filesWithReports {
@@ -458,7 +458,7 @@ func TestRunNodeTestsReadsTheSpecFromACustomPath(t *testing.T) {
 	}
 	fixture := newL1FixtureOnSpecStore(t, specStore, l1AllPassing(), 1)
 	customService := NewL1RunnerService(
-		design.NewSpecService(repositories.NewSpecRepository(specStore), testutil.DiscardLogger()),
+		design.NewSpecService(designrepositories.NewSpecRepository(specStore), testutil.DiscardLogger()),
 		fixture.service.(*l1RunnerService).testFileRunner,
 		L1RunnerSettings{SpecPath: "specs/other.yaml", WorkerLimit: 1},
 		testutil.DiscardLogger(),

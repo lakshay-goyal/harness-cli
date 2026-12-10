@@ -7,7 +7,7 @@ import (
 	"harness_cli/internal/adapters"
 	"harness_cli/internal/apperrors/bencherrors"
 	"harness_cli/internal/models"
-	"harness_cli/internal/repositories"
+	"harness_cli/internal/repositories/benchrepositories"
 	"harness_cli/internal/requests"
 	"harness_cli/internal/services/design"
 	"harness_cli/internal/services/simulate"
@@ -64,7 +64,7 @@ func guardSpecUnchanged(fixtureSpecHash string, currentSpecHash string) error {
 func (service *benchContributionService) guardContributionIsNew(taskID string) error {
 	recordExists, err := service.benchContributionRepository.ContributionRecordExists(taskID)
 	if err != nil {
-		recordPath := repositories.BenchContributionFilePath(taskID, repositories.BenchContributionRecordFileName)
+		recordPath := benchrepositories.BenchContributionFilePath(taskID, benchrepositories.BenchContributionRecordFileName)
 		return service.inputLoadError(recordPath, err)
 	}
 	if recordExists {

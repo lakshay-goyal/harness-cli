@@ -15,7 +15,10 @@ import (
 
 	"harness_cli/internal/adapters"
 	"harness_cli/internal/models"
-	"harness_cli/internal/repositories"
+	"harness_cli/internal/repositories/designrepositories"
+	"harness_cli/internal/repositories/intakerepositories"
+	"harness_cli/internal/repositories/researchrepositories"
+	"harness_cli/internal/repositories/verifyrepositories"
 	"harness_cli/internal/services/design"
 	"harness_cli/internal/storage"
 	"harness_cli/internal/testutil"
@@ -317,10 +320,10 @@ func newLLMEvalTestRig(t *testing.T) *llmEvalTestRig {
 		logs:         &bytes.Buffer{},
 	}
 	llmEvalWriteFile(t, forgeStore, models.DefaultSpecPath, string(testutil.SpecTestdata(t, "x_posting_valid.yaml")))
-	if err := repositories.NewIntentRepository(forgeStore).SaveIntent(llmEvalIntent()); err != nil {
+	if err := intakerepositories.NewIntentRepository(forgeStore).SaveIntent(llmEvalIntent()); err != nil {
 		t.Fatalf("could not save the intent: %v", err)
 	}
-	if err := repositories.NewResearchRepository(forgeStore).ReplaceClaims(llmEvalClaims()); err != nil {
+	if err := researchrepositories.NewResearchRepository(forgeStore).ReplaceClaims(llmEvalClaims()); err != nil {
 		t.Fatalf("could not save the claims: %v", err)
 	}
 	llmEvalWriteFile(t, projectStore, llmEvalRubricPath, llmEvalNodeRubricText)
@@ -332,10 +335,10 @@ func newLLMEvalTestRig(t *testing.T) *llmEvalTestRig {
 // service builds the real LLMEvalService on the rig's stores and fakes.
 func (rig *llmEvalTestRig) service() LLMEvalService {
 	logger := slog.New(slog.NewTextHandler(rig.logs, nil))
-	specService := design.NewSpecService(repositories.NewSpecRepository(rig.forgeFiles), logger)
-	intentRepository := repositories.NewIntentRepository(rig.forgeFiles)
-	researchRepository := repositories.NewResearchRepository(rig.forgeFiles)
-	evalRepository := repositories.NewEvalRepository(rig.projectFiles, rig.forgeFiles)
+	specService := design.NewSpecService(designrepositories.NewSpecRepository(rig.forgeFiles), logger)
+	intentRepository := intakerepositories.NewIntentRepository(rig.forgeFiles)
+	researchRepository := researchrepositories.NewResearchRepository(rig.forgeFiles)
+	evalRepository := verifyrepositories.NewEvalRepository(rig.projectFiles, rig.forgeFiles)
 	return NewLLMEvalService(specService, intentRepository, researchRepository, evalRepository,
 		rig.generator, rig.runner, rig.judge, rig.settings, logger, rig.clock)
 }

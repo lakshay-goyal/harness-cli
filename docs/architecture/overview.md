@@ -77,7 +77,7 @@ own copy in `<source phase>_helpers_copied_test.go`.
 There is no DI framework. `internal/app/app.go` builds everything in order:
 
 ```go
-projectRepository := repositories.NewProjectRepository(fileStore)
+projectRepository := sharedrepositories.NewProjectRepository(fileStore)
 projectService    := shared.NewProjectService(projectRepository, appLogger, time.Now)
 ```
 
@@ -90,7 +90,7 @@ Use the `new-service` skill. It creates these files, in this order:
 
 1. `internal/models/intent_contract.go`
 2. `internal/apperrors/intakeerrors/intent_errors.go`
-3. `internal/repositories/intent_repository.go` (+ test)
+3. `internal/repositories/intakerepositories/intent_repository.go` (+ test)
 4. `internal/requests/<action>_intent_request.go` (+ test)
 5. `internal/services/intake/intent_service.go` + `intent_service_guards.go` (+ test)
 6. `internal/dtos/intent_<view>_dto.go`, `internal/mappers/intent_mapper.go` (+ test)
@@ -159,6 +159,6 @@ Files are under `internal/`.
 | Deploy and scheduler | `services/deploy/deploy_service.go`, `adapters/crontab_deployer.go`, `adapters/launchd_deployer.go`, `adapters/fake_deployer.go` |
 | Monitors, versions, update | `services/monitor/monitor_service.go`, `services/deploy/version_service.go`, `services/monitor/update_service.go` |
 | ForgeBench | `services/bench/bench_runner_service.go`, `services/bench/bench_scorecard_service.go`, `services/bench/bench_ab_service.go`, tasks in `assets/bench/tasks/` |
-| Recipes | `repositories/recipe_repository.go`, `services/intake/recipe_service.go`, `assets/recipes/` |
+| Recipes | `repositories/intakerepositories/recipe_repository.go`, `services/intake/recipe_service.go`, `assets/recipes/` |
 
 The package homes are listed in `AGENTS.md` section 3 and in `05-architecture.md` section 2 of feature 002. The `plan` skill confirms them per feature.

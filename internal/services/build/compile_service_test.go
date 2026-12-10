@@ -21,7 +21,7 @@ import (
 	"harness_cli/internal/apperrors/intakeerrors"
 	"harness_cli/internal/apperrors/sharederrors"
 	"harness_cli/internal/models"
-	"harness_cli/internal/repositories"
+	"harness_cli/internal/repositories/designrepositories"
 	"harness_cli/internal/services/design"
 	"harness_cli/internal/services/intake"
 	"harness_cli/internal/storage"
@@ -562,7 +562,7 @@ func TestCompilePassesSpecAndIntentErrorsThrough(t *testing.T) {
 // T55 (R06, E20, E21): S05's real CheckSpec stops a spec with no nodes or with a node id that would escape the
 // output folder, before the target runs.
 func TestCompileRejectsSpecsS05Refuses(t *testing.T) {
-	realSpecService := design.NewSpecService(repositories.NewSpecRepository(storage.NewMemoryFileStore()), testutil.DiscardLogger())
+	realSpecService := design.NewSpecService(designrepositories.NewSpecRepository(storage.NewMemoryFileStore()), testutil.DiscardLogger())
 	testCases := []struct {
 		name       string
 		changeSpec func(spec *models.WorkflowSpec)

@@ -23,7 +23,7 @@ import (
 	"harness_cli/internal/apperrors/sharederrors"
 	"harness_cli/internal/cron"
 	"harness_cli/internal/models"
-	"harness_cli/internal/repositories"
+	"harness_cli/internal/repositories/deployrepositories"
 	"harness_cli/internal/services/design"
 	"harness_cli/internal/services/intake"
 	"harness_cli/internal/services/shared"
@@ -124,8 +124,8 @@ type DeployDependencies struct {
 	IntentService        intake.IntentService
 	SpecService          design.SpecService
 	ApprovalService      ApprovalService
-	DeploymentRepository repositories.DeploymentRepository
-	RunRepository        repositories.RunRepository
+	DeploymentRepository deployrepositories.DeploymentRepository
+	RunRepository        deployrepositories.RunRepository
 	Deployer             adapters.Deployer
 	NodeRunner           adapters.NodeRunner
 	ProcessRunner        adapters.ProcessRunner
@@ -152,8 +152,8 @@ type deployService struct {
 	intentService        intake.IntentService
 	specService          design.SpecService
 	approvalService      ApprovalService
-	deploymentRepository repositories.DeploymentRepository
-	runRepository        repositories.RunRepository
+	deploymentRepository deployrepositories.DeploymentRepository
+	runRepository        deployrepositories.RunRepository
 	deployer             adapters.Deployer
 	nodeRunner           adapters.NodeRunner
 	processRunner        adapters.ProcessRunner

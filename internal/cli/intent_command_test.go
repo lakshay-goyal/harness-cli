@@ -8,7 +8,7 @@ import (
 	"harness_cli/internal/apperrors/sharederrors"
 	"harness_cli/internal/dtos"
 	"harness_cli/internal/models"
-	"harness_cli/internal/repositories"
+	"harness_cli/internal/repositories/intakerepositories"
 	"harness_cli/internal/services/intake"
 	"harness_cli/internal/storage"
 	"harness_cli/internal/testutil"
@@ -19,7 +19,7 @@ const intentCommandTestFileName = "intent.yaml"
 
 // newTestIntentService builds a real intent service on top of the given store.
 func newTestIntentService(fileStore storage.FileStore) intake.IntentService {
-	intentRepository := repositories.NewIntentRepository(fileStore)
+	intentRepository := intakerepositories.NewIntentRepository(fileStore)
 	return intake.NewIntentService(intentRepository, testutil.DiscardLogger())
 }
 
@@ -45,7 +45,7 @@ func saveSignedIntentForCommandTest(t *testing.T, fileStore storage.FileStore, e
 	if editAfterSigning != "" {
 		intent.Goal = editAfterSigning
 	}
-	if err := repositories.NewIntentRepository(fileStore).SaveIntent(intent); err != nil {
+	if err := intakerepositories.NewIntentRepository(fileStore).SaveIntent(intent); err != nil {
 		t.Fatalf("could not save the intent for the test: %v", err)
 	}
 }
@@ -66,7 +66,7 @@ func TestIntentShowPrintsTheContract(t *testing.T) {
 	t.Run("the PRD example", func(t *testing.T) {
 		fileStore := storage.NewMemoryFileStore()
 		writeIntentFileForCommandTest(t, fileStore, testutil.JobSearchIntentYAML)
-		location := repositories.NewIntentRepository(fileStore).StorageLocation()
+		location := intakerepositories.NewIntentRepository(fileStore).StorageLocation()
 
 		result := runCommandForTest(t, newIntentCommand(newTestIntentService(fileStore)), "", "show")
 
@@ -416,7 +416,7 @@ func TestIntentValidateReplacesControlCharactersInProblemLines(t *testing.T) {
 	intent.Autonomy = models.AutonomyAutomatic
 	intent.IrreversibleActions = []models.IrreversibleAction{{Action: "pay \x1b[31m\ninvoice", Financial: true}}
 	intent.Assumptions = []models.Assumption{{Slot: models.IrreversibleActionsSlot, Value: "paying", Assumed: false}}
-	if err := repositories.NewIntentRepository(fileStore).SaveIntent(intent); err != nil {
+	if err := intakerepositories.NewIntentRepository(fileStore).SaveIntent(intent); err != nil {
 		t.Fatalf("could not save the intent for the test: %v", err)
 	}
 

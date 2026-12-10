@@ -13,7 +13,7 @@ import (
 
 	"harness_cli/internal/adapters"
 	"harness_cli/internal/apperrors/sharederrors"
-	"harness_cli/internal/repositories"
+	"harness_cli/internal/repositories/sharedrepositories"
 	"harness_cli/internal/storage"
 	"harness_cli/internal/testutil"
 )
@@ -49,8 +49,8 @@ func (eventLogReadFailingFileStore) ReadFile(string) ([]byte, error) {
 
 // newTestEventLogService builds the real service on any FileStore with the fixed clock.
 func newTestEventLogService(fileStore storage.FileStore, buildCostRecorder BuildCostRecorder, redactor EventRedactor) EventLogService {
-	eventRepository := repositories.NewEventRepository(fileStore)
-	sessionRepository := repositories.NewSessionRepository(fileStore)
+	eventRepository := sharedrepositories.NewEventRepository(fileStore)
+	sessionRepository := sharedrepositories.NewSessionRepository(fileStore)
 	return NewEventLogService(eventRepository, sessionRepository, buildCostRecorder, redactor, testutil.DiscardLogger(), testutil.FixedClock())
 }
 
@@ -685,7 +685,7 @@ func seedSessionRecord(t *testing.T, fileStore storage.FileStore, sessionID stri
 		Usage:     adapters.Usage{CostUSD: lastReportedCostUSD},
 		CreatedAt: testutil.FixedTime.Add(-time.Hour), UpdatedAt: testutil.FixedTime.Add(-time.Hour),
 	}
-	if err := repositories.NewSessionRepository(fileStore).SaveSession(record); err != nil {
+	if err := sharedrepositories.NewSessionRepository(fileStore).SaveSession(record); err != nil {
 		t.Fatalf("could not seed the session: %v", err)
 	}
 }

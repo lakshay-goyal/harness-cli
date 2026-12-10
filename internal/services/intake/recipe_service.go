@@ -10,7 +10,8 @@ import (
 
 	"harness_cli/internal/apperrors/intakeerrors"
 	"harness_cli/internal/models"
-	"harness_cli/internal/repositories"
+	"harness_cli/internal/repositories/intakerepositories"
+	"harness_cli/internal/repositories/sharedrepositories"
 	"harness_cli/internal/validators"
 )
 
@@ -30,15 +31,15 @@ type RecipeService interface {
 }
 
 type recipeService struct {
-	recipeRepository repositories.RecipeRepository
-	lockRepository   repositories.LockRepository
+	recipeRepository intakerepositories.RecipeRepository
+	lockRepository   sharedrepositories.LockRepository
 	logger           *slog.Logger
 }
 
 // NewRecipeService is the factory for RecipeService. Every dependency is passed in.
 func NewRecipeService(
-	recipeRepository repositories.RecipeRepository,
-	lockRepository repositories.LockRepository,
+	recipeRepository intakerepositories.RecipeRepository,
+	lockRepository sharedrepositories.LockRepository,
 	logger *slog.Logger,
 ) RecipeService {
 	return &recipeService{recipeRepository: recipeRepository, lockRepository: lockRepository, logger: logger}
@@ -172,7 +173,7 @@ func (service *recipeService) PinRecipe(id string, version string) error {
 
 // wrapRecipeRepositoryError turns a bad recipe file into ErrRecipeInvalid and any other failure into ErrLoadingRecipes.
 func (service *recipeService) wrapRecipeRepositoryError(err error) error {
-	var decodeError *repositories.RecipeDecodeError
+	var decodeError *intakerepositories.RecipeDecodeError
 	if errors.As(err, &decodeError) {
 		return service.logAndReturn(intakeerrors.NewErrRecipeInvalid(pathInsideLibrary(decodeError.Path), recipeFrontMatterField, decodeError.Err.Error()))
 	}

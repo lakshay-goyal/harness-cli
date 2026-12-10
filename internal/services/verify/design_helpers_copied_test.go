@@ -7,7 +7,9 @@ import (
 
 	"harness_cli/internal/apperrors/designerrors"
 	"harness_cli/internal/models"
-	"harness_cli/internal/repositories"
+	"harness_cli/internal/repositories/designrepositories"
+	"harness_cli/internal/repositories/intakerepositories"
+	"harness_cli/internal/repositories/researchrepositories"
 	"harness_cli/internal/services/design"
 	"harness_cli/internal/services/lintrules"
 	"harness_cli/internal/storage"
@@ -59,7 +61,7 @@ func (store *lintCountingFileStore) ReadFile(relativePath string) ([]byte, error
 
 // lintNilSpecRepository says a spec exists but returns a nil spec and no error.
 type lintNilSpecRepository struct {
-	repositories.SpecRepository
+	designrepositories.SpecRepository
 }
 
 // SpecExists always says yes.
@@ -79,9 +81,9 @@ func newTestSpecLintService(fileStore storage.FileStore, rules []lintrules.Rule)
 // newTestSpecLintServiceWithLogger is newTestSpecLintService with a chosen logger.
 func newTestSpecLintServiceWithLogger(fileStore storage.FileStore, rules []lintrules.Rule, logger *slog.Logger) design.SpecLintService {
 	return design.NewSpecLintService(
-		repositories.NewSpecRepository(fileStore),
-		repositories.NewIntentRepository(fileStore),
-		repositories.NewResearchRepository(fileStore),
+		designrepositories.NewSpecRepository(fileStore),
+		intakerepositories.NewIntentRepository(fileStore),
+		researchrepositories.NewResearchRepository(fileStore),
 		rules,
 		testutil.FixedClock(),
 		logger,

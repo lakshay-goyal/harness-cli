@@ -10,7 +10,7 @@ import (
 
 	"harness_cli/internal/apperrors/deployerrors"
 	"harness_cli/internal/models"
-	"harness_cli/internal/repositories"
+	"harness_cli/internal/repositories/deployrepositories"
 	"harness_cli/internal/services/shared"
 )
 
@@ -25,14 +25,14 @@ type ApprovalService interface {
 }
 
 type approvalService struct {
-	approvalRepository repositories.ApprovalRepository
+	approvalRepository deployrepositories.ApprovalRepository
 	secretScanner      shared.SecretScanner
 	logger             *slog.Logger
 	currentTime        func() time.Time
 }
 
 // NewApprovalService is the factory for ApprovalService.
-func NewApprovalService(approvalRepository repositories.ApprovalRepository, secretScanner shared.SecretScanner, logger *slog.Logger, currentTime func() time.Time) ApprovalService {
+func NewApprovalService(approvalRepository deployrepositories.ApprovalRepository, secretScanner shared.SecretScanner, logger *slog.Logger, currentTime func() time.Time) ApprovalService {
 	return &approvalService{
 		approvalRepository: approvalRepository,
 		secretScanner:      secretScanner,

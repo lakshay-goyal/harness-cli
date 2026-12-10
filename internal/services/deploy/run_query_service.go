@@ -9,7 +9,7 @@ import (
 	"harness_cli/internal/apperrors/deployerrors"
 	"harness_cli/internal/apperrors/sharederrors"
 	"harness_cli/internal/models"
-	"harness_cli/internal/repositories"
+	"harness_cli/internal/repositories/deployrepositories"
 	"harness_cli/internal/services/shared"
 )
 
@@ -31,13 +31,13 @@ type RunQueryService interface {
 }
 
 type runQueryService struct {
-	runRepository repositories.RunRepository
+	runRepository deployrepositories.RunRepository
 	secretScanner shared.SecretScanner
 	logger        *slog.Logger
 }
 
 // NewRunQueryService is the factory for RunQueryService.
-func NewRunQueryService(runRepository repositories.RunRepository, secretScanner shared.SecretScanner, logger *slog.Logger) RunQueryService {
+func NewRunQueryService(runRepository deployrepositories.RunRepository, secretScanner shared.SecretScanner, logger *slog.Logger) RunQueryService {
 	return &runQueryService{runRepository: runRepository, secretScanner: secretScanner, logger: logger}
 }
 

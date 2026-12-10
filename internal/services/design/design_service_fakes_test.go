@@ -16,7 +16,9 @@ import (
 	"harness_cli/internal/apperrors/designerrors"
 	"harness_cli/internal/apperrors/sharederrors"
 	"harness_cli/internal/models"
-	"harness_cli/internal/repositories"
+	"harness_cli/internal/repositories/designrepositories"
+	"harness_cli/internal/repositories/intakerepositories"
+	"harness_cli/internal/repositories/researchrepositories"
 	"harness_cli/internal/services/intake"
 	"harness_cli/internal/services/lintrules"
 	"harness_cli/internal/storage"
@@ -654,10 +656,10 @@ func newDesignTestHarness(t *testing.T) *designTestHarness {
 	t.Helper()
 
 	memoryStore := storage.NewMemoryFileStore()
-	if err := repositories.NewIntentRepository(memoryStore).SaveIntent(testutil.NewXPostingIntent()); err != nil {
+	if err := intakerepositories.NewIntentRepository(memoryStore).SaveIntent(testutil.NewXPostingIntent()); err != nil {
 		t.Fatalf("arrange intent: %v", err)
 	}
-	if err := repositories.NewResearchRepository(memoryStore).AppendClaims(testutil.NewXPostingClaims()); err != nil {
+	if err := researchrepositories.NewResearchRepository(memoryStore).AppendClaims(testutil.NewXPostingClaims()); err != nil {
 		t.Fatalf("arrange claims: %v", err)
 	}
 	harness := &designTestHarness{
@@ -688,17 +690,17 @@ func newDesignTestHarness(t *testing.T) *designTestHarness {
 
 // newService builds the real design service with real S04/S05/S06 services and this spec's repository on the store.
 func (harness *designTestHarness) newService() DesignService {
-	specRepository := repositories.NewSpecRepository(harness.fileStore)
+	specRepository := designrepositories.NewSpecRepository(harness.fileStore)
 	specService := NewSpecService(specRepository, testutil.DiscardLogger())
 	harness.reviewService.specService = specService
 	logger := slog.New(slog.NewJSONHandler(harness.logBuffer, &slog.HandlerOptions{Level: slog.LevelDebug}))
 	return NewDesignService(DesignServiceDependencies{
 		PhaseService:         harness.phaseService,
-		IntentService:        intake.NewIntentService(repositories.NewIntentRepository(harness.fileStore), testutil.DiscardLogger()),
-		ResearchRepository:   repositories.NewResearchRepository(harness.fileStore),
+		IntentService:        intake.NewIntentService(intakerepositories.NewIntentRepository(harness.fileStore), testutil.DiscardLogger()),
+		ResearchRepository:   researchrepositories.NewResearchRepository(harness.fileStore),
 		SpecService:          specService,
 		SpecRepository:       specRepository,
-		VariantRepository:    repositories.NewVariantRepository(harness.fileStore),
+		VariantRepository:    designrepositories.NewVariantRepository(harness.fileStore),
 		ProfileService:       harness.profileService,
 		CoreAdapter:          harness.coreAdapter,
 		EventSink:            harness.eventSink,
@@ -715,8 +717,8 @@ func (harness *designTestHarness) newService() DesignService {
 }
 
 // variantRepository returns this spec's repository on the harness memory store (for arranging and checking files).
-func (harness *designTestHarness) variantRepository() repositories.VariantRepository {
-	return repositories.NewVariantRepository(harness.memoryStore)
+func (harness *designTestHarness) variantRepository() designrepositories.VariantRepository {
+	return designrepositories.NewVariantRepository(harness.memoryStore)
 }
 
 // fileExists reports whether a file is in the memory store.
@@ -751,7 +753,7 @@ func (harness *designTestHarness) saveVariant(t *testing.T, letter string, total
 	t.Helper()
 
 	specPath := "variants/" + letter + "/spec.yaml"
-	if err := repositories.NewSpecRepository(harness.memoryStore).SaveSpec(specPath, designTestSpec(t, letter)); err != nil {
+	if err := designrepositories.NewSpecRepository(harness.memoryStore).SaveSpec(specPath, designTestSpec(t, letter)); err != nil {
 		t.Fatalf("arrange spec: %v", err)
 	}
 	harness.saveVariantFilesForSpec(t, letter, total, lintErrorCount)

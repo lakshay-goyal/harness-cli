@@ -7,7 +7,7 @@ import (
 
 	"harness_cli/internal/apperrors/researcherrors"
 	"harness_cli/internal/models"
-	"harness_cli/internal/repositories"
+	"harness_cli/internal/repositories/researchrepositories"
 	"harness_cli/internal/services/shared"
 )
 
@@ -108,10 +108,10 @@ func (service *noResearchGapService) saveEmptyResearch() (GapAnalysis, error) {
 func (service *noResearchGapService) saveEmptyResearchFiles(reference *models.ReferenceWorkflow, gapList *models.GapList) error {
 	researchRepository := service.gapService.dependencies.ResearchRepository
 	if err := researchRepository.SaveReference(reference); err != nil {
-		return service.gapService.logGapFailure("saving reference.json failed", researcherrors.NewErrSavingResearch(repositories.ResearchReferenceFile, err))
+		return service.gapService.logGapFailure("saving reference.json failed", researcherrors.NewErrSavingResearch(researchrepositories.ResearchReferenceFile, err))
 	}
 	if err := researchRepository.SaveBrief([]byte(ablatedResearchBrief)); err != nil {
-		return service.gapService.logGapFailure("saving brief.md failed", researcherrors.NewErrSavingResearch(repositories.ResearchBriefFile, err))
+		return service.gapService.logGapFailure("saving brief.md failed", researcherrors.NewErrSavingResearch(researchrepositories.ResearchBriefFile, err))
 	}
 	return service.gapService.saveDecidedGaps(gapList)
 }

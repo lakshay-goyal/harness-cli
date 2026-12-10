@@ -7,7 +7,7 @@ import (
 
 	"harness_cli/internal/apperrors/sharederrors"
 	"harness_cli/internal/models"
-	"harness_cli/internal/repositories"
+	"harness_cli/internal/repositories/designrepositories"
 )
 
 // designSaveVariantWithSpec saves a variant whose spec was edited by change before its files were written.
@@ -16,7 +16,7 @@ func designSaveVariantWithSpec(t *testing.T, harness *designTestHarness, letter 
 
 	spec := designTestSpec(t, letter)
 	change(spec)
-	requireNoError(t, repositories.NewSpecRepository(harness.memoryStore).SaveSpec("variants/"+letter+"/spec.yaml", spec), "arrange spec")
+	requireNoError(t, designrepositories.NewSpecRepository(harness.memoryStore).SaveSpec("variants/"+letter+"/spec.yaml", spec), "arrange spec")
 	harness.saveVariantFilesForSpec(t, letter, total, 0)
 }
 

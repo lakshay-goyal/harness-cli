@@ -10,7 +10,7 @@ import (
 	"time"
 
 	"harness_cli/internal/models"
-	"harness_cli/internal/repositories"
+	"harness_cli/internal/repositories/designrepositories"
 	"harness_cli/internal/services/lintrules"
 	"harness_cli/internal/storage"
 	"harness_cli/internal/testutil"
@@ -19,10 +19,10 @@ import (
 // dataHandlingHarness holds one memory store and the real S05, S38 and S80 parts built on it.
 type dataHandlingHarness struct {
 	store                  *storage.MemoryFileStore
-	specRepository         repositories.SpecRepository
+	specRepository         designrepositories.SpecRepository
 	specService            SpecService
-	variantRepository      repositories.VariantRepository
-	dataHandlingRepository repositories.DataHandlingRepository
+	variantRepository      designrepositories.VariantRepository
+	dataHandlingRepository designrepositories.DataHandlingRepository
 	logBuffer              *bytes.Buffer
 	clockTime              time.Time
 	summaryService         DataHandlingSummaryService
@@ -35,9 +35,9 @@ func newDataHandlingHarness(t *testing.T) *dataHandlingHarness {
 	store := storage.NewMemoryFileStore()
 	harness := &dataHandlingHarness{
 		store:                  store,
-		specRepository:         repositories.NewSpecRepository(store),
-		variantRepository:      repositories.NewVariantRepository(store),
-		dataHandlingRepository: repositories.NewDataHandlingRepository(store),
+		specRepository:         designrepositories.NewSpecRepository(store),
+		variantRepository:      designrepositories.NewVariantRepository(store),
+		dataHandlingRepository: designrepositories.NewDataHandlingRepository(store),
 		logBuffer:              &bytes.Buffer{},
 		clockTime:              testutil.FixedTime,
 	}
@@ -52,7 +52,7 @@ func (harness *dataHandlingHarness) newSummaryServiceOn(dataHandlingStore storag
 		SpecRepository:         harness.specRepository,
 		SpecService:            harness.specService,
 		VariantRepository:      harness.variantRepository,
-		DataHandlingRepository: repositories.NewDataHandlingRepository(dataHandlingStore),
+		DataHandlingRepository: designrepositories.NewDataHandlingRepository(dataHandlingStore),
 		Logger:                 slog.New(slog.NewTextHandler(harness.logBuffer, &slog.HandlerOptions{Level: slog.LevelDebug})),
 		Clock:                  func() time.Time { return harness.clockTime },
 	})

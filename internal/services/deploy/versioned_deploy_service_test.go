@@ -10,7 +10,7 @@ import (
 
 	"harness_cli/internal/apperrors/sharederrors"
 	"harness_cli/internal/models"
-	"harness_cli/internal/repositories"
+	"harness_cli/internal/repositories/verifyrepositories"
 	"harness_cli/internal/testutil"
 )
 
@@ -52,7 +52,7 @@ var versionedTestCanaryPassed = models.RunOutcome{RunID: "run-1", Status: models
 
 // newVersionedTestService wraps the fake deploy service around the real version service of the harness.
 func newVersionedTestService(harness *versionTestHarness, inner DeployService) DeployService {
-	return NewVersionedDeployService(inner, harness.service, repositories.NewReportRepository(harness.forgeStore), testutil.DiscardLogger())
+	return NewVersionedDeployService(inner, harness.service, verifyrepositories.NewReportRepository(harness.forgeStore), testutil.DiscardLogger())
 }
 
 // Branch review B01: the first deploy records v1.0.0 with bump and trigger initial, and nothing is live yet.
@@ -120,7 +120,7 @@ func TestFirstDeployWithoutAReportLogsAndKeepsTheDeployment(t *testing.T) {
 	inner := &versionedTestDeployService{deployment: &models.Deployment{Status: models.DeploymentStatusCanary}}
 	logBuffer := &bytes.Buffer{}
 	logger := slog.New(slog.NewJSONHandler(logBuffer, nil))
-	service := NewVersionedDeployService(inner, harness.service, repositories.NewReportRepository(harness.forgeStore), logger)
+	service := NewVersionedDeployService(inner, harness.service, verifyrepositories.NewReportRepository(harness.forgeStore), logger)
 
 	deployment, err := service.Deploy(context.Background(), "local-cron")
 
@@ -214,7 +214,7 @@ func TestFirstVersionPromotionNeverChangesTheRunResult(t *testing.T) {
 		inner := &versionedTestDeployService{outcome: versionedTestCanaryPassed}
 		logBuffer := &bytes.Buffer{}
 		logger := slog.New(slog.NewJSONHandler(logBuffer, nil))
-		service := NewVersionedDeployService(inner, harness.service, repositories.NewReportRepository(harness.forgeStore), logger)
+		service := NewVersionedDeployService(inner, harness.service, verifyrepositories.NewReportRepository(harness.forgeStore), logger)
 
 		outcome, err := service.StartRun(context.Background(), true)
 

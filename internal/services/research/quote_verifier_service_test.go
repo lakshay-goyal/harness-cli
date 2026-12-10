@@ -19,7 +19,7 @@ import (
 	"harness_cli/internal/apperrors/sharederrors"
 	"harness_cli/internal/assets"
 	"harness_cli/internal/models"
-	"harness_cli/internal/repositories"
+	"harness_cli/internal/repositories/researchrepositories"
 	"harness_cli/internal/storage"
 	"harness_cli/internal/testutil"
 )
@@ -145,8 +145,8 @@ func newQuoteVerifierRigWithClock(fileStore storage.FileStore, clock func() time
 	}
 	logger := slog.New(slog.NewJSONHandler(rig.logOutput, &slog.HandlerOptions{Level: slog.LevelDebug}))
 	rig.service = NewQuoteVerifierService(
-		repositories.NewResearchRepository(fileStore),
-		repositories.NewPageCacheRepository(fileStore),
+		researchrepositories.NewResearchRepository(fileStore),
+		researchrepositories.NewPageCacheRepository(fileStore),
 		rig.fetcher,
 		adapters.NewTextExtractor(nil),
 		rig.judge,
@@ -197,7 +197,7 @@ func quoteVerifierGuideClaims(rig *quoteVerifierRig, count int) []models.Claim {
 // quoteVerifierSeedClaims saves existing claims and returns the bytes of claims.jsonl.
 func quoteVerifierSeedClaims(t *testing.T, fileStore storage.FileStore, claims ...models.Claim) []byte {
 	t.Helper()
-	if err := repositories.NewResearchRepository(fileStore).ReplaceClaims(claims); err != nil {
+	if err := researchrepositories.NewResearchRepository(fileStore).ReplaceClaims(claims); err != nil {
 		t.Fatalf("seeding claims failed: %v", err)
 	}
 	return quoteVerifierClaimsBytes(t, fileStore)
@@ -205,7 +205,7 @@ func quoteVerifierSeedClaims(t *testing.T, fileStore storage.FileStore, claims .
 
 func quoteVerifierClaimsBytes(t *testing.T, fileStore storage.FileStore) []byte {
 	t.Helper()
-	data, err := fileStore.ReadFile(repositories.ResearchClaimsFile)
+	data, err := fileStore.ReadFile(researchrepositories.ResearchClaimsFile)
 	if err != nil {
 		t.Fatalf("reading claims.jsonl failed: %v", err)
 	}
@@ -483,8 +483,8 @@ func TestVerifyClaimsFetchesEachURLOnceAndReusesTheCache(t *testing.T) {
 			t.Errorf("expected one fetch for the same normalised URL, got %v", firstRig.fetcher.fetchedURLs)
 		}
 		// One cached page: its text file and the final-URL file beside it, and nothing else.
-		cacheFiles, err := fileStore.ListFiles(repositories.PageCacheDirectory)
-		expectedFiles := []string{repositories.PageCacheFileName(quoteVerifierGuideURL), repositories.PageCacheFinalURLFileName(quoteVerifierGuideURL)}
+		cacheFiles, err := fileStore.ListFiles(researchrepositories.PageCacheDirectory)
+		expectedFiles := []string{researchrepositories.PageCacheFileName(quoteVerifierGuideURL), researchrepositories.PageCacheFinalURLFileName(quoteVerifierGuideURL)}
 		if err != nil || strings.Join(cacheFiles, ",") != strings.Join(expectedFiles, ",") {
 			t.Errorf("expected only the cache files %v, got %v (%v)", expectedFiles, cacheFiles, err)
 		}
@@ -516,7 +516,7 @@ func TestVerifyClaimsFetchesEachURLOnceAndReusesTheCache(t *testing.T) {
 		if results[0].Status != models.ClaimStatusUnverified || check.Sources[0].Outcome != SourceOutcomeFetchFailed {
 			t.Errorf("expected unverified with fetch_failed, got %s and %s", results[0].Status, check.Sources[0].Outcome)
 		}
-		cached, err := fileStore.FileExists(repositories.PageCacheFileName(downURL))
+		cached, err := fileStore.FileExists(researchrepositories.PageCacheFileName(downURL))
 		if err != nil || cached {
 			t.Errorf("expected no cache file for a failed fetch, got exists=%v (%v)", cached, err)
 		}
@@ -553,7 +553,7 @@ func TestVerifyClaimsSavesMergedClaimsWithStatuses(t *testing.T) {
 	if len(results) != 2 || results[0].ID != "C2" || results[1].ID != "C9" {
 		t.Fatalf("expected the results in input order C2, C9, got %+v", results)
 	}
-	saved, err := repositories.NewResearchRepository(fileStore).FindClaims()
+	saved, err := researchrepositories.NewResearchRepository(fileStore).FindClaims()
 	if err != nil {
 		t.Fatalf("reading saved claims failed: %v", err)
 	}
@@ -643,7 +643,7 @@ func TestVerifyClaimsRejectsBadInputBeforeFetching(t *testing.T) {
 			if len(rig.fetcher.fetchedURLs) != 0 || len(rig.judge.requests) != 0 {
 				t.Error("expected no fetch and no judge call")
 			}
-			if exists, _ := fileStore.FileExists(repositories.ResearchClaimsFile); exists {
+			if exists, _ := fileStore.FileExists(researchrepositories.ResearchClaimsFile); exists {
 				t.Error("expected claims.jsonl not to be written")
 			}
 		})
@@ -678,7 +678,7 @@ func TestVerifyClaimsReturnsLoadErrorForCorruptClaims(t *testing.T) {
 	for _, testCase := range testCases {
 		t.Run(testCase.name, func(t *testing.T) {
 			fileStore := storage.NewMemoryFileStore()
-			if err := fileStore.WriteFile(repositories.ResearchClaimsFile, []byte(testCase.fileContent)); err != nil {
+			if err := fileStore.WriteFile(researchrepositories.ResearchClaimsFile, []byte(testCase.fileContent)); err != nil {
 				t.Fatalf("seeding failed: %v", err)
 			}
 			rig := newQuoteVerifierRig(fileStore)
@@ -783,7 +783,7 @@ func TestVerifyClaimsStopsOnCancellationWithoutSaving(t *testing.T) {
 			if !testCase.expectCached {
 				return
 			}
-			cached, cacheError := fileStore.FileExists(repositories.PageCacheFileName(claims[0].Sources[0].URL))
+			cached, cacheError := fileStore.FileExists(researchrepositories.PageCacheFileName(claims[0].Sources[0].URL))
 			if cacheError != nil || !cached {
 				t.Errorf("expected the first page to stay cached for a cheap rerun, got exists=%v (%v)", cached, cacheError)
 			}
@@ -811,8 +811,8 @@ func TestVerifyClaimsStopsWhenCancelledDuringTextExtraction(t *testing.T) {
 	fetcher := newQuoteVerifierFakeFetcher()
 	fetcher.addPage(quoteVerifierGuideURL, quoteVerifierPageText)
 	service := NewQuoteVerifierService(
-		repositories.NewResearchRepository(fileStore),
-		repositories.NewPageCacheRepository(fileStore),
+		researchrepositories.NewResearchRepository(fileStore),
+		researchrepositories.NewPageCacheRepository(fileStore),
 		fetcher,
 		&quoteVerifierCancellingExtractor{cancel: cancel},
 		&quoteVerifierRecordingJudge{},
@@ -832,7 +832,7 @@ func TestVerifyClaimsStopsWhenCancelledDuringTextExtraction(t *testing.T) {
 	if !errors.Is(err, context.Canceled) {
 		t.Errorf("expected the error to match context.Canceled, got %v", err)
 	}
-	cached, cacheError := fileStore.FileExists(repositories.PageCacheFileName(quoteVerifierGuideURL))
+	cached, cacheError := fileStore.FileExists(researchrepositories.PageCacheFileName(quoteVerifierGuideURL))
 	if cacheError != nil || cached {
 		t.Errorf("expected no cache file for a page whose extraction was cancelled, got exists=%v (%v)", cached, cacheError)
 	}
@@ -1014,20 +1014,20 @@ type quoteVerifierFaultyStore struct {
 }
 
 func (store *quoteVerifierFaultyStore) ReadFile(relativePath string) ([]byte, error) {
-	if store.failPageReads && strings.HasPrefix(relativePath, repositories.PageCacheDirectory+"/") {
+	if store.failPageReads && strings.HasPrefix(relativePath, researchrepositories.PageCacheDirectory+"/") {
 		return nil, fs.ErrPermission
 	}
 	return store.MemoryFileStore.ReadFile(relativePath)
 }
 
 func (store *quoteVerifierFaultyStore) WriteFile(relativePath string, data []byte) error {
-	if relativePath == repositories.ResearchClaimsFile {
+	if relativePath == researchrepositories.ResearchClaimsFile {
 		store.claimsWrites++
 		if store.failClaimsWrites {
 			return testutil.ErrDiskFull
 		}
 	}
-	if store.failPageWrites && strings.HasPrefix(relativePath, repositories.PageCacheDirectory+"/") {
+	if store.failPageWrites && strings.HasPrefix(relativePath, researchrepositories.PageCacheDirectory+"/") {
 		return testutil.ErrDiskFull
 	}
 	return store.MemoryFileStore.WriteFile(relativePath, data)
@@ -1062,7 +1062,7 @@ func TestVerifyClaimsReturnsPageCacheErrorsWithoutSaving(t *testing.T) {
 			rig := newQuoteVerifierRig(faultyStore)
 			claims := quoteVerifierGuideClaims(rig, 1)
 			if testCase.pageAlreadyCached {
-				if err := repositories.NewPageCacheRepository(memoryStore).SavePageText(claims[0].Sources[0].URL, quoteVerifierPageText); err != nil {
+				if err := researchrepositories.NewPageCacheRepository(memoryStore).SavePageText(claims[0].Sources[0].URL, quoteVerifierPageText); err != nil {
 					t.Fatalf("pre-caching failed: %v", err)
 				}
 			}
@@ -1157,7 +1157,7 @@ func TestCheckClaimReturnsDetailWithoutWritingClaims(t *testing.T) {
 	if check.Claim.CheckedAt == nil || !check.Claim.CheckedAt.Equal(testutil.FixedTime) {
 		t.Errorf("expected CheckedAt %v, got %v", testutil.FixedTime, check.Claim.CheckedAt)
 	}
-	if exists, _ := fileStore.FileExists(repositories.ResearchClaimsFile); exists {
+	if exists, _ := fileStore.FileExists(researchrepositories.ResearchClaimsFile); exists {
 		t.Error("expected CheckClaim not to write claims.jsonl")
 	}
 }
@@ -1440,7 +1440,7 @@ func TestCheckClaimKeepsThePrimaryRuleTheSameOnARerun(t *testing.T) {
 	t.Run("cached text without a saved final URL does not count as primary", func(t *testing.T) {
 		fileStore := storage.NewMemoryFileStore()
 		rig := newQuoteVerifierRig(fileStore)
-		if err := repositories.NewPageCacheRepository(fileStore).SavePageText(quoteVerifierGuideURL, quoteVerifierPageText); err != nil {
+		if err := researchrepositories.NewPageCacheRepository(fileStore).SavePageText(quoteVerifierGuideURL, quoteVerifierPageText); err != nil {
 			t.Fatalf("pre-caching failed: %v", err)
 		}
 
@@ -1456,7 +1456,7 @@ func TestCheckClaimKeepsThePrimaryRuleTheSameOnARerun(t *testing.T) {
 
 	t.Run("an unreadable final URL stops the run", func(t *testing.T) {
 		memoryStore := storage.NewMemoryFileStore()
-		pageCache := repositories.NewPageCacheRepository(memoryStore)
+		pageCache := researchrepositories.NewPageCacheRepository(memoryStore)
 		if err := pageCache.SavePageText(quoteVerifierGuideURL, quoteVerifierPageText); err != nil {
 			t.Fatalf("pre-caching failed: %v", err)
 		}

@@ -7,7 +7,7 @@ import (
 
 	"harness_cli/internal/apperrors/sharederrors"
 	"harness_cli/internal/models"
-	"harness_cli/internal/repositories"
+	"harness_cli/internal/repositories/sharedrepositories"
 )
 
 // overrideFolderText names the override folder in messages about the folder as a whole.
@@ -36,12 +36,12 @@ type ProfileService interface {
 }
 
 type profileService struct {
-	profileRepository repositories.ProfileRepository
+	profileRepository sharedrepositories.ProfileRepository
 	logger            *slog.Logger
 }
 
 // NewProfileService is the factory for ProfileService.
-func NewProfileService(profileRepository repositories.ProfileRepository, logger *slog.Logger) ProfileService {
+func NewProfileService(profileRepository sharedrepositories.ProfileRepository, logger *slog.Logger) ProfileService {
 	return &profileService{profileRepository: profileRepository, logger: logger}
 }
 
@@ -104,7 +104,7 @@ func (service *profileService) loadValidProfile(name string, catalog models.Tool
 
 	problems := collectProfileProblems(*profile, name, catalog)
 	if len(problems) > 0 {
-		err := sharederrors.NewErrInvalidProfile(name, repositories.ProfileSourceText(profile.Source, name), problems)
+		err := sharederrors.NewErrInvalidProfile(name, sharedrepositories.ProfileSourceText(profile.Source, name), problems)
 		service.logger.Error("agent profile is invalid", "profile", name, "error", err)
 		return nil, err
 	}
@@ -153,7 +153,7 @@ func (service *profileService) GetToolCatalog() (*models.ToolCatalog, error) {
 // profileLoadingError turns a repository failure into a typed error and logs it:
 // a file that exists but does not decode is an invalid profile (exit 2), anything else a loading failure (exit 1).
 func (service *profileService) profileLoadingError(name string, err error) error {
-	var decodeError *repositories.ProfileDecodeError
+	var decodeError *sharedrepositories.ProfileDecodeError
 	if errors.As(err, &decodeError) {
 		invalidError := sharederrors.NewErrInvalidProfile(name, decodeError.Source, []string{decodeError.Cause.Error()})
 		service.logger.Error("agent profile could not be decoded", "profile", name, "error", invalidError)

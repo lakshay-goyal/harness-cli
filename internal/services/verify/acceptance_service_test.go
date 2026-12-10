@@ -14,7 +14,7 @@ import (
 	"harness_cli/internal/apperrors/simulateerrors"
 	"harness_cli/internal/apperrors/verifyerrors"
 	"harness_cli/internal/models"
-	"harness_cli/internal/repositories"
+	"harness_cli/internal/repositories/verifyrepositories"
 	"harness_cli/internal/testutil"
 )
 
@@ -786,7 +786,7 @@ func TestCollectAcceptanceNumbersTheSessionFromThisRunOnly(t *testing.T) {
 				for index := range testCase.existing {
 					testCase.existing[index].SchemaVersion = models.CurrentAcceptanceLabelSchemaVersion
 				}
-				if err := repositories.NewAcceptanceRepository(setup.memoryStore).AppendAcceptanceLabels(testCase.existing); err != nil {
+				if err := verifyrepositories.NewAcceptanceRepository(setup.memoryStore).AppendAcceptanceLabels(testCase.existing); err != nil {
 					t.Fatalf("could not prepare labels: %v", err)
 				}
 				previousBytes, _ := setup.memoryStore.ReadFile(models.AcceptanceLabelsFile)

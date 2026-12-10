@@ -11,7 +11,7 @@ import (
 	"harness_cli/internal/apperrors/intakeerrors"
 	"harness_cli/internal/apperrors/sharederrors"
 	"harness_cli/internal/models"
-	"harness_cli/internal/repositories"
+	"harness_cli/internal/repositories/intakerepositories"
 	"harness_cli/internal/storage"
 	"harness_cli/internal/testutil"
 )
@@ -74,7 +74,7 @@ func loadIntentFromYAMLForTest(t *testing.T, content string) *models.IntentContr
 
 	fileStore := storage.NewMemoryFileStore()
 	writeIntentFileForServiceTest(t, fileStore, content)
-	intent, err := repositories.NewIntentRepository(fileStore).FindIntent()
+	intent, err := intakerepositories.NewIntentRepository(fileStore).FindIntent()
 	if err != nil {
 		t.Fatalf("could not load the intent for the test: %v", err)
 	}
@@ -133,7 +133,7 @@ func TestIntentHashIsTheSameForEquivalentFiles(t *testing.T) {
 		hashBeforeSave := hashIntentForTest(t, intentService, intent)
 		saveIntentForServiceTest(t, fileStore, intent)
 
-		loadedIntent, err := repositories.NewIntentRepository(fileStore).FindIntent()
+		loadedIntent, err := intakerepositories.NewIntentRepository(fileStore).FindIntent()
 
 		if err != nil {
 			t.Fatalf("expected no error, got %v", err)
@@ -277,7 +277,7 @@ func TestIntentHashSurvivesSaveAndLoadOfUnusualSettings(t *testing.T) {
 	hashBeforeSave := hashIntentForTest(t, intentService, intent)
 	saveIntentForServiceTest(t, fileStore, intent)
 
-	loadedIntent, err := repositories.NewIntentRepository(fileStore).FindIntent()
+	loadedIntent, err := intakerepositories.NewIntentRepository(fileStore).FindIntent()
 
 	if err != nil {
 		t.Fatalf("expected no error, got %v", err)

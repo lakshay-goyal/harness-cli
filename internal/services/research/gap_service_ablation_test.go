@@ -11,7 +11,7 @@ import (
 	"harness_cli/internal/apperrors/researcherrors"
 	"harness_cli/internal/apperrors/sharederrors"
 	"harness_cli/internal/models"
-	"harness_cli/internal/repositories"
+	"harness_cli/internal/repositories/researchrepositories"
 	"harness_cli/internal/testutil"
 )
 
@@ -71,14 +71,14 @@ func (harness *ablationGapHarness) requireEmptyResearchFiles(t *testing.T) {
 	if gapList.SchemaVersion != models.CurrentGapListSchemaVersion || len(gapList.Gaps) != 0 {
 		t.Errorf("expected gaps.json with zero gaps, got %+v", gapList)
 	}
-	brief, err := harness.store.MemoryFileStore.ReadFile(repositories.ResearchBriefFile)
+	brief, err := harness.store.MemoryFileStore.ReadFile(researchrepositories.ResearchBriefFile)
 	requireNoError(t, err, "reading brief.md")
 	if string(brief) != ablationGapTestBrief {
 		t.Errorf("expected brief.md %q, got %q", ablationGapTestBrief, brief)
 	}
-	rawReference, err := harness.store.MemoryFileStore.ReadFile(repositories.ResearchReferenceFile)
+	rawReference, err := harness.store.MemoryFileStore.ReadFile(researchrepositories.ResearchReferenceFile)
 	requireNoError(t, err, "reading raw reference.json")
-	rawGaps, err := harness.store.MemoryFileStore.ReadFile(repositories.ResearchGapsFile)
+	rawGaps, err := harness.store.MemoryFileStore.ReadFile(researchrepositories.ResearchGapsFile)
 	requireNoError(t, err, "reading raw gaps.json")
 	if !strings.Contains(string(rawReference), `"steps": []`) || !strings.Contains(string(rawGaps), `"gaps": []`) {
 		t.Errorf("expected empty JSON lists, not null, got %s and %s", rawReference, rawGaps)
@@ -90,7 +90,7 @@ func (harness *ablationGapHarness) requireEmptyResearchFiles(t *testing.T) {
 // refresh it loads the saved files; a failed save is ErrSavingResearch naming the file, and later files are not
 // written.
 func TestAblatedGapServiceWritesEmptyResearchWithoutAgent(t *testing.T) {
-	expectedOrder := []string{repositories.ResearchReferenceFile, repositories.ResearchBriefFile, repositories.ResearchGapsFile}
+	expectedOrder := []string{researchrepositories.ResearchReferenceFile, researchrepositories.ResearchBriefFile, researchrepositories.ResearchGapsFile}
 
 	t.Run("LoadOrAnalyzeGaps without gaps.json", func(t *testing.T) {
 		harness := newAblationGapHarness(t, gapTestOptions{})
@@ -188,13 +188,13 @@ func TestAblatedGapServiceWritesEmptyResearchWithoutAgent(t *testing.T) {
 // T43 (S75 R13; finder E27): a run that failed after reference.json or brief.md left no gaps.json, so the state
 // looks "not analysed" and a second run writes all three files cleanly.
 func TestAblatedGapServiceFinishesAfterAPartialWrite(t *testing.T) {
-	for _, failingFile := range []string{repositories.ResearchBriefFile, repositories.ResearchGapsFile} {
+	for _, failingFile := range []string{researchrepositories.ResearchBriefFile, researchrepositories.ResearchGapsFile} {
 		t.Run("after "+failingFile+" failed", func(t *testing.T) {
 			harness := newAblationGapHarness(t, gapTestOptions{})
 			harness.startResearch(t)
 			harness.store.failWritePath = failingFile
 			_, firstError := harness.ablated.LoadOrAnalyzeGaps(context.Background(), false)
-			gapsFileAfterFirstRun := harness.fileExists(t, repositories.ResearchGapsFile)
+			gapsFileAfterFirstRun := harness.fileExists(t, researchrepositories.ResearchGapsFile)
 			harness.store.failWritePath = ""
 			harness.store.operations = nil
 
@@ -204,7 +204,7 @@ func TestAblatedGapServiceFinishesAfterAPartialWrite(t *testing.T) {
 				t.Fatalf("expected the first run to fail and leave no gaps.json, got %v (gaps.json %t)", firstError, gapsFileAfterFirstRun)
 			}
 			requireNoError(t, secondError, "re-running after a partial write")
-			expectedOrder := []string{repositories.ResearchReferenceFile, repositories.ResearchBriefFile, repositories.ResearchGapsFile}
+			expectedOrder := []string{researchrepositories.ResearchReferenceFile, researchrepositories.ResearchBriefFile, researchrepositories.ResearchGapsFile}
 			if !reflect.DeepEqual(harness.store.researchWritePaths(), expectedOrder) {
 				t.Errorf("expected the re-run to write %v, got %v", expectedOrder, harness.store.researchWritePaths())
 			}
@@ -229,7 +229,7 @@ func TestAblatedGapServiceWithCorruptGapsFileReturnsALoadingError(t *testing.T) 
 		t.Run(testCase.name, func(t *testing.T) {
 			harness := newAblationGapHarness(t, gapTestOptions{})
 			harness.seedSavedAnalysis(t, nil)
-			requireNoError(t, harness.store.MemoryFileStore.WriteFile(repositories.ResearchGapsFile, []byte(testCase.contents)), "corrupting gaps.json")
+			requireNoError(t, harness.store.MemoryFileStore.WriteFile(researchrepositories.ResearchGapsFile, []byte(testCase.contents)), "corrupting gaps.json")
 			harness.store.operations = nil
 
 			_, loadError := harness.ablated.LoadOrAnalyzeGaps(context.Background(), false)
@@ -241,8 +241,8 @@ func TestAblatedGapServiceWithCorruptGapsFileReturnsALoadingError(t *testing.T) 
 					t.Fatalf("expected a load failure, got %v", err)
 				}
 				requireExitCode(t, err, sharederrors.ExitCodeInternalError)
-				if !strings.Contains(err.Error(), repositories.ResearchGapsFile) {
-					t.Errorf("expected the error to name %s, got %q", repositories.ResearchGapsFile, err.Error())
+				if !strings.Contains(err.Error(), researchrepositories.ResearchGapsFile) {
+					t.Errorf("expected the error to name %s, got %q", researchrepositories.ResearchGapsFile, err.Error())
 				}
 			}
 			if len(harness.store.researchWritePaths()) != 0 || len(harness.gapGateRecords(t)) != 0 {
@@ -492,7 +492,7 @@ func TestAblatedLoadSavedGapsReturnsTheSavedListOrNotFound(t *testing.T) {
 		gapList, err := harness.ablated.LoadSavedGaps()
 
 		var notFoundError *researcherrors.ErrResearchArtifactNotFound
-		if gapList != nil || !errors.As(err, &notFoundError) || notFoundError.FileName != repositories.ResearchGapsFile {
+		if gapList != nil || !errors.As(err, &notFoundError) || notFoundError.FileName != researchrepositories.ResearchGapsFile {
 			t.Fatalf("expected ErrResearchArtifactNotFound for gaps.json and no list, got %+v %v", gapList, err)
 		}
 		requireExitCode(t, err, sharederrors.ExitCodeNotFound)
@@ -515,7 +515,7 @@ func TestAblatedGapServiceReturnsTypedErrorsOnEveryFailure(t *testing.T) {
 				t.Helper()
 
 				harness.startResearch(t)
-				harness.store.failWritePath = repositories.ResearchGapsFile
+				harness.store.failWritePath = researchrepositories.ResearchGapsFile
 			},
 			act: func(harness *ablationGapHarness) error {
 				_, err := harness.ablated.AnalyzeGaps(context.Background())
@@ -526,7 +526,7 @@ func TestAblatedGapServiceReturnsTypedErrorsOnEveryFailure(t *testing.T) {
 				t.Helper()
 
 				var savingError *researcherrors.ErrSavingResearch
-				if !errors.As(err, &savingError) || savingError.FileName != repositories.ResearchGapsFile {
+				if !errors.As(err, &savingError) || savingError.FileName != researchrepositories.ResearchGapsFile {
 					t.Errorf("expected ErrSavingResearch for gaps.json, got %v", err)
 				}
 			},
@@ -569,7 +569,7 @@ func TestAblatedGapServiceReturnsTypedErrorsOnEveryFailure(t *testing.T) {
 				t.Helper()
 
 				var notFoundError *researcherrors.ErrResearchArtifactNotFound
-				if !errors.As(err, &notFoundError) || notFoundError.FileName != repositories.ResearchReferenceFile {
+				if !errors.As(err, &notFoundError) || notFoundError.FileName != researchrepositories.ResearchReferenceFile {
 					t.Errorf("expected ErrResearchArtifactNotFound for reference.json, got %v", err)
 				}
 			},
@@ -580,7 +580,7 @@ func TestAblatedGapServiceReturnsTypedErrorsOnEveryFailure(t *testing.T) {
 				t.Helper()
 
 				harness.seedSavedAnalysis(t, nil)
-				requireNoError(t, harness.store.MemoryFileStore.WriteFile(repositories.ResearchClaimsFile, []byte("not json\n")), "corrupting claims.jsonl")
+				requireNoError(t, harness.store.MemoryFileStore.WriteFile(researchrepositories.ResearchClaimsFile, []byte("not json\n")), "corrupting claims.jsonl")
 			},
 			act: func(harness *ablationGapHarness) error {
 				_, err := harness.ablated.LoadOrAnalyzeGaps(context.Background(), false)
@@ -591,7 +591,7 @@ func TestAblatedGapServiceReturnsTypedErrorsOnEveryFailure(t *testing.T) {
 				t.Helper()
 
 				var loadingError *researcherrors.ErrLoadingResearch
-				if !errors.As(err, &loadingError) || loadingError.FileName != repositories.ResearchClaimsFile {
+				if !errors.As(err, &loadingError) || loadingError.FileName != researchrepositories.ResearchClaimsFile {
 					t.Errorf("expected ErrLoadingResearch for claims.jsonl, got %v", err)
 				}
 			},

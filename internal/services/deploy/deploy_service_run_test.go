@@ -16,7 +16,7 @@ import (
 	"harness_cli/internal/apperrors/deployerrors"
 	"harness_cli/internal/apperrors/sharederrors"
 	"harness_cli/internal/models"
-	"harness_cli/internal/repositories"
+	"harness_cli/internal/repositories/deployrepositories"
 	"harness_cli/internal/testutil"
 )
 
@@ -818,7 +818,7 @@ func deployWaitingRunFixture(t *testing.T) *deployServiceFixture {
 
 	fixture := newDeployServiceFixture(t)
 	fixture.writeDeployment(t, fixture.canaryDeployment(t))
-	runRepository := repositories.NewRunRepository(fixture.forgeMemory)
+	runRepository := deployrepositories.NewRunRepository(fixture.forgeMemory)
 	exitCode := 3
 	for _, status := range []string{models.RunStatusRunning, models.RunStatusWaitingApproval} {
 		entry := models.RunIndexEntry{SchemaVersion: 1, RunID: deployTestRunID, Status: status, Trigger: models.RunTriggerManual, Canary: true,
@@ -843,7 +843,7 @@ func deployRewriteFirstStart(t *testing.T, fixture *deployServiceFixture, starte
 	if err := fixture.forgeMemory.DeleteFile("deploy/runs.jsonl"); err != nil {
 		t.Fatalf("could not clear the index: %v", err)
 	}
-	runRepository := repositories.NewRunRepository(fixture.forgeMemory)
+	runRepository := deployrepositories.NewRunRepository(fixture.forgeMemory)
 	exitCode := 3
 	for _, status := range []string{models.RunStatusRunning, models.RunStatusWaitingApproval} {
 		entry := models.RunIndexEntry{SchemaVersion: 1, RunID: deployTestRunID, Status: status, Trigger: models.RunTriggerManual, Canary: true,

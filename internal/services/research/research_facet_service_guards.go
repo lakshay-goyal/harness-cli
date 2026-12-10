@@ -17,7 +17,7 @@ import (
 	"harness_cli/internal/adapters"
 	"harness_cli/internal/apperrors/researcherrors"
 	"harness_cli/internal/models"
-	"harness_cli/internal/repositories"
+	"harness_cli/internal/repositories/researchrepositories"
 	"harness_cli/internal/services/intake"
 )
 
@@ -164,7 +164,7 @@ func (service *researchFacetService) loadOrStartFacetProgress(intentHash string,
 		return newFacetProgress(intentHash, now), nil
 	}
 	if err != nil {
-		return nil, wrapFacetLoadError(repositories.FacetProgressFile, err)
+		return nil, wrapFacetLoadError(researchrepositories.FacetProgressFile, err)
 	}
 	if err := guardFacetProgressShape(progress); err != nil {
 		return nil, err
@@ -194,16 +194,16 @@ func newFacetProgress(intentHash string, now time.Time) *models.FacetProgress {
 func guardFacetProgressShape(progress *models.FacetProgress) error {
 	facetNames := models.ResearchFacetNames()
 	if len(progress.Facets) != len(facetNames) {
-		return researcherrors.NewErrFacetProgressCorrupt(repositories.FacetProgressFile,
+		return researcherrors.NewErrFacetProgressCorrupt(researchrepositories.FacetProgressFile,
 			fmt.Sprintf("expected %d facet records, found %d", len(facetNames), len(progress.Facets)), nil)
 	}
 	for index, record := range progress.Facets {
 		if record.Facet != facetNames[index] {
-			return researcherrors.NewErrFacetProgressCorrupt(repositories.FacetProgressFile,
+			return researcherrors.NewErrFacetProgressCorrupt(researchrepositories.FacetProgressFile,
 				fmt.Sprintf("facet record %d is %q, expected %q", index+1, record.Facet, facetNames[index]), nil)
 		}
 		if !ResearchListHas(models.FacetStatuses(), record.Status) {
-			return researcherrors.NewErrFacetProgressCorrupt(repositories.FacetProgressFile,
+			return researcherrors.NewErrFacetProgressCorrupt(researchrepositories.FacetProgressFile,
 				fmt.Sprintf("facet %s has unknown status %q", record.Facet, record.Status), nil)
 		}
 	}

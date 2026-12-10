@@ -17,7 +17,7 @@ import (
 	"harness_cli/internal/apperrors/verifyerrors"
 	"harness_cli/internal/assets"
 	"harness_cli/internal/models"
-	"harness_cli/internal/repositories"
+	"harness_cli/internal/repositories/deployrepositories"
 	"harness_cli/internal/requests"
 	"harness_cli/internal/services/build"
 	"harness_cli/internal/testutil"
@@ -283,7 +283,7 @@ func TestRunFixLoopNeverRepairsADeployedWorkflowInPlace(t *testing.T) {
 		t.Run(testCase.name, func(t *testing.T) {
 			fixture := newFixLoopFixture(t)
 			deployment := &models.Deployment{SchemaVersion: 1, EntryID: "forge-0123456789ab", Status: testCase.status}
-			if err := repositories.NewDeploymentRepository(fixture.deployStore).SaveDeployment(deployment); err != nil {
+			if err := deployrepositories.NewDeploymentRepository(fixture.deployStore).SaveDeployment(deployment); err != nil {
 				t.Fatal(err)
 			}
 			fixture.queueVerify(

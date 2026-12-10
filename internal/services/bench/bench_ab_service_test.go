@@ -19,7 +19,7 @@ import (
 	"harness_cli/internal/apperrors/bencherrors"
 	"harness_cli/internal/apperrors/sharederrors"
 	"harness_cli/internal/models"
-	"harness_cli/internal/repositories"
+	"harness_cli/internal/repositories/benchrepositories"
 	"harness_cli/internal/requests"
 	"harness_cli/internal/storage"
 	"harness_cli/internal/testutil"
@@ -107,7 +107,7 @@ func benchABArmRunID(label string, taskID string) string {
 
 // benchABArmRunFolder is the S67 run folder of one arm of one task.
 func benchABArmRunFolder(label string, taskID string) string {
-	return repositories.BenchRunFolder(benchABOutputDirectory, benchABArmRunID(label, taskID))
+	return benchrepositories.BenchRunFolder(benchABOutputDirectory, benchABArmRunID(label, taskID))
 }
 
 // benchABStepKey is the key of one arm step: "<label>/<task id>".
@@ -250,7 +250,7 @@ func benchABNewRun(options models.BenchRunOptions, taskID string, status models.
 		BinaryPath: options.BinaryPath, OutputDirectory: options.OutputDirectory, Parallelism: options.Parallelism, StartedAt: testutil.FixedTime,
 		Tasks: []models.BenchTaskRun{{
 			SchemaVersion: models.CurrentBenchRunSchemaVersion, RunID: runID, TaskID: taskID, Status: status, InfraReason: infraReason,
-			TaskFolder: repositories.BenchTaskFolder(options.OutputDirectory, runID, taskID),
+			TaskFolder: benchrepositories.BenchTaskFolder(options.OutputDirectory, runID, taskID),
 		}},
 	}
 }
@@ -259,7 +259,7 @@ func benchABNewRun(options models.BenchRunOptions, taskID string, status models.
 func benchABCancelledRun(options models.BenchRunOptions, taskID string) (*models.BenchRun, error) {
 	run := benchABNewRun(options, taskID, models.BenchTaskStatusCancelled, models.BenchInfraReasonNone)
 	run.Status = models.BenchRunStatusCancelled
-	return run, bencherrors.NewErrBenchRunCancelled(run.RunID, repositories.BenchRunFolder(options.OutputDirectory, run.RunID)+"/run.json")
+	return run, bencherrors.NewErrBenchRunCancelled(run.RunID, benchrepositories.BenchRunFolder(options.OutputDirectory, run.RunID)+"/run.json")
 }
 
 // benchABScriptedRun turns an arm step into the run and error S67 would return.
@@ -374,7 +374,7 @@ func (world *benchABTestWorld) newService() BenchABService {
 		BenchRunner:        world.benchRunner,
 		ScorecardService:   world.scorecardService,
 		ProcessRunner:      world.processRunner,
-		ABResultRepository: repositories.NewABResultRepository(world.resultStore),
+		ABResultRepository: benchrepositories.NewABResultRepository(world.resultStore),
 		RandomSource:       world.randomSource,
 		Logger:             world.logger,
 		CurrentTime:        testutil.FixedClock(),
@@ -711,7 +711,7 @@ func benchABCompletedArmRun(order int, label string, taskID string) models.ABArm
 	runID := benchABArmRunID(label, taskID)
 	return models.ABArmRun{
 		Order: order, Status: string(models.BenchTaskStatusCompleted), BenchRunID: runID,
-		TaskFolder: repositories.BenchTaskFolder(benchABOutputDirectory, runID, taskID),
+		TaskFolder: benchrepositories.BenchTaskFolder(benchABOutputDirectory, runID, taskID),
 	}
 }
 

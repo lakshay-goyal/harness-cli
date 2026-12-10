@@ -20,7 +20,9 @@ import (
 	"harness_cli/internal/apperrors/verifyerrors"
 	"harness_cli/internal/assets"
 	"harness_cli/internal/models"
-	"harness_cli/internal/repositories"
+	"harness_cli/internal/repositories/intakerepositories"
+	"harness_cli/internal/repositories/researchrepositories"
+	"harness_cli/internal/repositories/verifyrepositories"
 	"harness_cli/internal/services/design"
 	"harness_cli/internal/services/shared"
 )
@@ -101,9 +103,9 @@ const (
 
 type llmEvalService struct {
 	specService        design.SpecService
-	intentRepository   repositories.IntentRepository
-	researchRepository repositories.ResearchRepository
-	evalRepository     repositories.EvalRepository
+	intentRepository   intakerepositories.IntentRepository
+	researchRepository researchrepositories.ResearchRepository
+	evalRepository     verifyrepositories.EvalRepository
 	evalSetGenerator   EvalSetGenerator
 	nodeRunner         adapters.NodeRunner
 	judge              adapters.JudgeAdapter
@@ -113,8 +115,8 @@ type llmEvalService struct {
 }
 
 // NewLLMEvalService creates the LLMEvalService. Every dependency is passed in, so tests can use fakes.
-func NewLLMEvalService(specService design.SpecService, intentRepository repositories.IntentRepository,
-	researchRepository repositories.ResearchRepository, evalRepository repositories.EvalRepository,
+func NewLLMEvalService(specService design.SpecService, intentRepository intakerepositories.IntentRepository,
+	researchRepository researchrepositories.ResearchRepository, evalRepository verifyrepositories.EvalRepository,
 	evalSetGenerator EvalSetGenerator, nodeRunner adapters.NodeRunner, judge adapters.JudgeAdapter,
 	settings LLMEvalSettings, logger *slog.Logger, currentTime func() time.Time) LLMEvalService {
 	return &llmEvalService{
@@ -375,7 +377,7 @@ func (service *llmEvalService) findOrGenerateEvalSet(ctx context.Context, inputs
 	if err != nil {
 		return nil, service.evalSetReadFailed(err)
 	}
-	if err := guardEvalCases(nodeID, visiblePath, visibleCases, repositories.EvalHeldOutPath(nodeID), heldOutCases); err != nil {
+	if err := guardEvalCases(nodeID, visiblePath, visibleCases, verifyrepositories.EvalHeldOutPath(nodeID), heldOutCases); err != nil {
 		return nil, err
 	}
 	return &models.EvalSet{NodeID: nodeID, Visible: visibleCases, HeldOut: heldOutCases}, nil
@@ -383,7 +385,7 @@ func (service *llmEvalService) findOrGenerateEvalSet(ctx context.Context, inputs
 
 // evalSetReadFailed turns a bad line into ErrEvalSetCorrupt and any other failure into ErrLoadingEvalInputs.
 func (service *llmEvalService) evalSetReadFailed(err error) error {
-	var decodeError *repositories.EvalDecodeError
+	var decodeError *verifyrepositories.EvalDecodeError
 	if errors.As(err, &decodeError) {
 		return verifyerrors.NewErrEvalSetCorrupt(decodeError.Path, decodeError.Line, decodeError.Err.Error())
 	}

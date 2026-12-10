@@ -15,7 +15,12 @@ import (
 	"time"
 
 	"harness_cli/internal/models"
-	"harness_cli/internal/repositories"
+	"harness_cli/internal/repositories/benchrepositories"
+	"harness_cli/internal/repositories/deployrepositories"
+	"harness_cli/internal/repositories/designrepositories"
+	"harness_cli/internal/repositories/intakerepositories"
+	"harness_cli/internal/repositories/sharedrepositories"
+	"harness_cli/internal/repositories/verifyrepositories"
 	"harness_cli/internal/services/design"
 	"harness_cli/internal/storage"
 	"harness_cli/internal/testutil"
@@ -53,7 +58,7 @@ func waveTwelveWriteSpec(t *testing.T, workingDirectory string, relativePath str
 	}
 	writeForgeFile(t, workingDirectory, relativePath, specBytes)
 	forgeFileStore := storage.NewLocalFileStore(filepath.Join(workingDirectory, ".forge"))
-	specService := design.NewSpecService(repositories.NewSpecRepository(forgeFileStore), testutil.DiscardLogger())
+	specService := design.NewSpecService(designrepositories.NewSpecRepository(forgeFileStore), testutil.DiscardLogger())
 	spec, err := specService.GetSpec(relativePath)
 	if err != nil {
 		t.Fatalf("could not load the spec: %v", err)
@@ -81,23 +86,23 @@ func waveTwelveSeedNorthStarFolder(t *testing.T, projectDirectory string, deploy
 		Gates: []models.GateRecord{{Gate: models.GateSimulationAccepted, Decision: models.GateDecisionApproved,
 			DecidedBy: models.GateDeciderUser, DecidedAt: now.Add(-30 * 24 * time.Hour)}},
 		CreatedAt: now.Add(-40 * 24 * time.Hour), UpdatedAt: now.Add(-30 * 24 * time.Hour)}
-	if err := repositories.NewProjectRepository(forgeFileStore).SaveProjectState(state); err != nil {
+	if err := sharedrepositories.NewProjectRepository(forgeFileStore).SaveProjectState(state); err != nil {
 		t.Fatalf("could not save the state: %v", err)
 	}
 	report := &models.VerifyReport{SchemaVersion: models.CurrentVerifyReportSchemaVersion, Workflow: "demo", SpecHash: specHash,
 		Verdict: models.VerdictPass, Layers: map[string]models.LayerResult{}, CreatedAt: now.Add(-25 * 24 * time.Hour)}
-	if _, err := repositories.NewReportRepository(forgeFileStore).SaveReport(report); err != nil {
+	if _, err := verifyrepositories.NewReportRepository(forgeFileStore).SaveReport(report); err != nil {
 		t.Fatalf("could not save the report: %v", err)
 	}
 	deployment := &models.Deployment{SchemaVersion: models.CurrentDeploymentSchemaVersion, Target: models.DeployTargetLocalCron,
 		Status: models.DeploymentStatusLive, SpecHash: specHash, DeployedAt: now.Add(-time.Duration(deployedDaysAgo) * 24 * time.Hour)}
-	if err := repositories.NewDeploymentRepository(forgeFileStore).SaveDeployment(deployment); err != nil {
+	if err := deployrepositories.NewDeploymentRepository(forgeFileStore).SaveDeployment(deployment); err != nil {
 		t.Fatalf("could not save the deployment: %v", err)
 	}
 	waveTwelveSeedRuns(t, forgeFileStore, now, deployedDaysAgo, lastRunStatus)
 	label := models.AcceptanceLabel{SchemaVersion: models.CurrentAcceptanceLabelSchemaVersion, Session: 1, SampleID: "S01",
 		OutputID: "ledger:1", Kind: models.AcceptanceSampleKindRepresentative, Shown: "shown", Verdict: models.AcceptanceVerdictPass, Accepted: true}
-	if err := repositories.NewAcceptanceRepository(forgeFileStore).AppendAcceptanceLabels([]models.AcceptanceLabel{label}); err != nil {
+	if err := verifyrepositories.NewAcceptanceRepository(forgeFileStore).AppendAcceptanceLabels([]models.AcceptanceLabel{label}); err != nil {
 		t.Fatalf("could not save the labels: %v", err)
 	}
 }
@@ -106,7 +111,7 @@ func waveTwelveSeedNorthStarFolder(t *testing.T, projectDirectory string, deploy
 func waveTwelveSeedRuns(t *testing.T, forgeFileStore storage.FileStore, now time.Time, deployedDaysAgo int, lastRunStatus string) {
 	t.Helper()
 
-	runRepository := repositories.NewRunRepository(forgeFileStore)
+	runRepository := deployrepositories.NewRunRepository(forgeFileStore)
 	for dayNumber := 6; dayNumber >= 1; dayNumber-- {
 		if dayNumber > deployedDaysAgo {
 			continue
@@ -194,7 +199,7 @@ func waveTwelveExecWithAblation(t *testing.T, ablation string) (string, []string
 	t.Helper()
 
 	workspaceDirectory, layoutEnvironment := prepareBenchChildLayout(t, t.TempDir(), "job-search-agent")
-	markerPath := filepath.Join(workspaceDirectory, repositories.BenchWorkspaceMarkerFileName)
+	markerPath := filepath.Join(workspaceDirectory, benchrepositories.BenchWorkspaceMarkerFileName)
 	if err := os.WriteFile(markerPath, []byte("job-search-agent\n"), 0o644); err != nil {
 		t.Fatal(err)
 	}
@@ -493,7 +498,7 @@ func waveTwelveReplaceIntentGoal(t *testing.T, workingDirectory string, goal str
 func waveTwelveAddContributionEvidence(t *testing.T, workingDirectory string) {
 	t.Helper()
 
-	intentRepository := repositories.NewIntentRepository(storage.NewLocalFileStore(filepath.Join(workingDirectory, ".forge")))
+	intentRepository := intakerepositories.NewIntentRepository(storage.NewLocalFileStore(filepath.Join(workingDirectory, ".forge")))
 	intent, err := intentRepository.FindIntent()
 	if err != nil {
 		t.Fatalf("could not load the intent: %v", err)
@@ -731,7 +736,7 @@ func TestDesignShowsDataHandlingAndRecordsThePickedVariant(t *testing.T) {
 	}
 	record := string(readForgeFile(t, workingDirectory, "data_handling.json"))
 	forgeFileStore := storage.NewLocalFileStore(filepath.Join(workingDirectory, ".forge"))
-	specService := design.NewSpecService(repositories.NewSpecRepository(forgeFileStore), testutil.DiscardLogger())
+	specService := design.NewSpecService(designrepositories.NewSpecRepository(forgeFileStore), testutil.DiscardLogger())
 	spec, err := specService.GetSpec("spec.yaml")
 	if err != nil {
 		t.Fatalf("could not load the picked spec: %v", err)
@@ -1140,7 +1145,7 @@ func waveTwelveSeedPassedReport(t *testing.T, workingDirectory string) {
 	t.Helper()
 
 	forgeFileStore := storage.NewLocalFileStore(filepath.Join(workingDirectory, ".forge"))
-	specService := design.NewSpecService(repositories.NewSpecRepository(forgeFileStore), testutil.DiscardLogger())
+	specService := design.NewSpecService(designrepositories.NewSpecRepository(forgeFileStore), testutil.DiscardLogger())
 	spec, err := specService.GetSpec(models.DefaultSpecPath)
 	if err != nil {
 		t.Fatalf("could not load the spec: %v", err)
@@ -1151,7 +1156,7 @@ func waveTwelveSeedPassedReport(t *testing.T, workingDirectory string) {
 	}
 	report := &models.VerifyReport{SchemaVersion: models.CurrentVerifyReportSchemaVersion, Workflow: spec.ID,
 		SpecHash: specHash, Verdict: models.VerdictPass, Layers: map[string]models.LayerResult{}, CreatedAt: time.Now().UTC()}
-	if _, err := repositories.NewReportRepository(forgeFileStore).SaveReport(report); err != nil {
+	if _, err := verifyrepositories.NewReportRepository(forgeFileStore).SaveReport(report); err != nil {
 		t.Fatalf("could not save the report: %v", err)
 	}
 }

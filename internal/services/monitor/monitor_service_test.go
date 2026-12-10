@@ -21,7 +21,9 @@ import (
 	"harness_cli/internal/apperrors/sharederrors"
 	"harness_cli/internal/assets"
 	"harness_cli/internal/models"
-	"harness_cli/internal/repositories"
+	"harness_cli/internal/repositories/intakerepositories"
+	"harness_cli/internal/repositories/monitorrepositories"
+	"harness_cli/internal/repositories/verifyrepositories"
 	"harness_cli/internal/services/shared"
 	"harness_cli/internal/testutil"
 )
@@ -314,7 +316,7 @@ func TestCheckMonitorsCapturesFixturesBeforeAnyCheckOrAlert(t *testing.T) {
 		if !reflect.DeepEqual(report.NewRegressionFixtures, monitorFixturePathsFromTo(1, 2)) {
 			t.Errorf("expected run-001 and run-002 captured oldest first, got %v", report.NewRegressionFixtures)
 		}
-		fixtureRepository := repositories.NewRegressionFixtureRepository(harness.store.MemoryFileStore)
+		fixtureRepository := monitorrepositories.NewRegressionFixtureRepository(harness.store.MemoryFileStore)
 		firstFixture, firstError := fixtureRepository.FindRegressionFixture(monitorTestRunID(1))
 		secondFixture, secondError := fixtureRepository.FindRegressionFixture(monitorTestRunID(2))
 		if firstError != nil || secondError != nil {
@@ -336,11 +338,11 @@ func TestCheckMonitorsCapturesFixturesBeforeAnyCheckOrAlert(t *testing.T) {
 		harness.addFailedRun(1, monitorTestFailureCode)
 		harness.addSucceededRuns(2, 21)
 		earlierFixture := &models.RegressionFixture{SchemaVersion: 1, RunID: monitorTestRunID(1), SpecHash: monitorTestSpecHash, Reason: "captured earlier", Spans: []models.RegressionSpan{}}
-		if _, err := repositories.NewRegressionFixtureRepository(harness.store).SaveRegressionFixture(earlierFixture); err != nil {
+		if _, err := monitorrepositories.NewRegressionFixtureRepository(harness.store).SaveRegressionFixture(earlierFixture); err != nil {
 			t.Fatalf("arrange: %v", err)
 		}
 		earlierAlert := models.Alert{SchemaVersion: 1, Key: "run_failure:" + monitorTestRunID(1), Check: models.AlertCheckRunFailure, At: testutil.FixedTime, Message: "earlier"}
-		if err := repositories.NewAlertRepository(harness.store).AppendAlert(earlierAlert); err != nil {
+		if err := monitorrepositories.NewAlertRepository(harness.store).AppendAlert(earlierAlert); err != nil {
 			t.Fatalf("arrange: %v", err)
 		}
 		fixtureBefore, _ := harness.store.MemoryFileStore.ReadFile("regressions/run-001.json")
@@ -362,7 +364,7 @@ func TestCheckMonitorsCapturesFixturesBeforeAnyCheckOrAlert(t *testing.T) {
 		harness.addFailedRun(1, monitorTestFailureCode)
 		harness.addSucceededRuns(2, 21)
 		earlierFixture := &models.RegressionFixture{SchemaVersion: 1, RunID: monitorTestRunID(1), SpecHash: monitorTestSpecHash, Reason: "captured earlier", Spans: []models.RegressionSpan{}}
-		if _, err := repositories.NewRegressionFixtureRepository(harness.store).SaveRegressionFixture(earlierFixture); err != nil {
+		if _, err := monitorrepositories.NewRegressionFixtureRepository(harness.store).SaveRegressionFixture(earlierFixture); err != nil {
 			t.Fatalf("arrange: %v", err)
 		}
 		fixtureBefore, _ := harness.store.MemoryFileStore.ReadFile("regressions/run-001.json")
@@ -639,14 +641,14 @@ func TestCheckMonitorsJudgesSampledOutputsInIsolation(t *testing.T) {
 			if testCase.removeL4 {
 				reportWithoutL4 := monitorTestVerifyReport()
 				delete(reportWithoutL4.Layers, models.LayerL4)
-				if _, err := repositories.NewReportRepository(harness.store).SaveReport(reportWithoutL4); err != nil {
+				if _, err := verifyrepositories.NewReportRepository(harness.store).SaveReport(reportWithoutL4); err != nil {
 					t.Fatalf("arrange report: %v", err)
 				}
 			}
 			if testCase.removeCriteria {
 				intentWithoutCriteria := testutil.NewXPostingIntent()
 				intentWithoutCriteria.SuccessCriteria = nil
-				if err := repositories.NewIntentRepository(harness.store).SaveIntent(intentWithoutCriteria); err != nil {
+				if err := intakerepositories.NewIntentRepository(harness.store).SaveIntent(intentWithoutCriteria); err != nil {
 					t.Fatalf("arrange intent: %v", err)
 				}
 			}
@@ -834,7 +836,7 @@ func TestCheckMonitorsWritesEachAlertKeyOnce(t *testing.T) {
 	t.Run("alerts.jsonl line 3 is corrupt", func(t *testing.T) {
 		harness := newMonitorTestHarness(t)
 		harness.monitorTrippedFixture()
-		alertRepository := repositories.NewAlertRepository(harness.store.MemoryFileStore)
+		alertRepository := monitorrepositories.NewAlertRepository(harness.store.MemoryFileStore)
 		_ = alertRepository.AppendAlert(models.Alert{SchemaVersion: 1, Key: "auth:2026-11-01", Check: models.MonitorCheckAuth, At: testutil.FixedTime, Message: "old"})
 		_ = alertRepository.AppendAlert(models.Alert{SchemaVersion: 1, Key: "auth:2026-11-02", Check: models.MonitorCheckAuth, At: testutil.FixedTime, Message: "old"})
 		_ = harness.store.MemoryFileStore.AppendFile(monitorAlertsFile, []byte("not json\n"))

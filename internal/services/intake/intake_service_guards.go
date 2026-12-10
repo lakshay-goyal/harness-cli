@@ -14,7 +14,7 @@ import (
 	"harness_cli/internal/apperrors/intakeerrors"
 	"harness_cli/internal/apperrors/sharederrors"
 	"harness_cli/internal/models"
-	"harness_cli/internal/repositories"
+	"harness_cli/internal/repositories/intakerepositories"
 	"harness_cli/internal/services/shared"
 )
 
@@ -49,7 +49,7 @@ func (service *intakeService) guardIntentNotSigned() error {
 		return nil
 	}
 	intent, err := intentRepository.FindIntent()
-	var decodeError *repositories.IntentDecodeError
+	var decodeError *intakerepositories.IntentDecodeError
 	if errors.As(err, &decodeError) || errors.Is(err, fs.ErrNotExist) {
 		return nil
 	}

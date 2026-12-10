@@ -12,7 +12,8 @@ import (
 	"harness_cli/internal/apperrors/bencherrors"
 	"harness_cli/internal/apperrors/sharederrors"
 	"harness_cli/internal/models"
-	"harness_cli/internal/repositories"
+	"harness_cli/internal/repositories/benchrepositories"
+	"harness_cli/internal/repositories/intakerepositories"
 	"harness_cli/internal/testutil"
 )
 
@@ -37,7 +38,7 @@ func (prompter *recipePromotionScriptedPrompter) Ask(question models.Question) (
 
 // recipePromotionFailingProposalRepository wraps a real repository and fails the chosen calls with a disk-full error.
 type recipePromotionFailingProposalRepository struct {
-	repositories.ProposalRepository
+	benchrepositories.ProposalRepository
 	failApprovedSave bool
 	failProposalSave bool
 }
@@ -103,7 +104,7 @@ func TestReviewProposalsApproveWritesTheNewRecipeVersionThenMarksApproved(t *tes
 		strings.Join(optionValues, ",") != "approve,reject,later" {
 		t.Errorf("unexpected question: %+v", question)
 	}
-	if !strings.Contains(question.Why, "Proposal file: "+location+"\n") || !strings.Contains(question.Why, repositories.RenderProposalDiff(proposal)) {
+	if !strings.Contains(question.Why, "Proposal file: "+location+"\n") || !strings.Contains(question.Why, benchrepositories.RenderProposalDiff(proposal)) {
 		t.Errorf("expected the file location and the diff in Why, got %q", question.Why)
 	}
 	recipeLocation := harness.proposalRepository.ApprovedRecipeLocation(proposal.ID)
@@ -117,7 +118,7 @@ func TestReviewProposalsApproveWritesTheNewRecipeVersionThenMarksApproved(t *tes
 	recipeBytes := harness.currentFileBytes("proposals/recipes/social/x-posting/v1.1.0/RECIPE.md")
 	library := harness.library(recipePromotionRecipeID)
 	files := fstest.MapFS{"recipes/social/x-posting/RECIPE.md": &fstest.MapFile{Data: recipeBytes}}
-	approved, err := repositories.NewRecipeRepository(files, "recipes").FindRecipe(recipePromotionRecipeID)
+	approved, err := intakerepositories.NewRecipeRepository(files, "recipes").FindRecipe(recipePromotionRecipeID)
 	if err != nil || approved == nil {
 		t.Fatalf("the new RECIPE.md is not readable: %v", err)
 	}

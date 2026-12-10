@@ -14,7 +14,8 @@ import (
 	"harness_cli/internal/apperrors/simulateerrors"
 	"harness_cli/internal/apperrors/verifyerrors"
 	"harness_cli/internal/models"
-	"harness_cli/internal/repositories"
+	"harness_cli/internal/repositories/simulaterepositories"
+	"harness_cli/internal/repositories/verifyrepositories"
 	"harness_cli/internal/services/design"
 	"harness_cli/internal/services/shared"
 )
@@ -41,9 +42,9 @@ type LabelEvalCaseService interface {
 
 type labelEvalCaseService struct {
 	specService          design.SpecService
-	acceptanceRepository repositories.AcceptanceRepository
-	nodeInputReader      repositories.SimulationNodeInputReader
-	evalRepository       repositories.EvalRepository
+	acceptanceRepository verifyrepositories.AcceptanceRepository
+	nodeInputReader      simulaterepositories.SimulationNodeInputReader
+	evalRepository       verifyrepositories.EvalRepository
 	secretScanner        shared.SecretScanner
 	logger               *slog.Logger
 }
@@ -51,9 +52,9 @@ type labelEvalCaseService struct {
 // NewLabelEvalCaseService creates a LabelEvalCaseService. A nil secretScanner means NewSecretScanner().
 func NewLabelEvalCaseService(
 	specService design.SpecService,
-	acceptanceRepository repositories.AcceptanceRepository,
-	nodeInputReader repositories.SimulationNodeInputReader,
-	evalRepository repositories.EvalRepository,
+	acceptanceRepository verifyrepositories.AcceptanceRepository,
+	nodeInputReader simulaterepositories.SimulationNodeInputReader,
+	evalRepository verifyrepositories.EvalRepository,
 	secretScanner shared.SecretScanner,
 	logger *slog.Logger,
 ) LabelEvalCaseService {
@@ -135,7 +136,7 @@ func (service *labelEvalCaseService) ExtendEvalSets(ctx context.Context) (models
 // ErrLoadingLabelEvalInputs (R09).
 func (service *labelEvalCaseService) labelsReadFailed(err error) error {
 	service.logger.Error("could not read the acceptance labels", "error", err)
-	var decodeError *repositories.AcceptanceDecodeError
+	var decodeError *verifyrepositories.AcceptanceDecodeError
 	if errors.As(err, &decodeError) {
 		return verifyerrors.NewErrAcceptanceLabelsCorrupt(decodeError.Path, decodeError.Line, decodeError.Err)
 	}
@@ -431,7 +432,7 @@ func (service *labelEvalCaseService) planNodeMerge(node models.SpecNode, candida
 	}
 	plan.heldOutCases, err = service.evalRepository.FindHeldOutCases(node.ID)
 	if err != nil {
-		return labelledCaseNodePlan{}, service.evalSetReadFailed(repositories.EvalHeldOutPath(node.ID), err)
+		return labelledCaseNodePlan{}, service.evalSetReadFailed(verifyrepositories.EvalHeldOutPath(node.ID), err)
 	}
 	for _, candidate := range candidates {
 		mergeNodeCases(&plan, candidate, skipReasons)
@@ -443,7 +444,7 @@ func (service *labelEvalCaseService) planNodeMerge(node models.SpecNode, candida
 // ErrLoadingLabelEvalInputs naming the file (R22).
 func (service *labelEvalCaseService) evalSetReadFailed(evalSetPath string, err error) error {
 	service.logger.Error("could not read an eval set", "path", evalSetPath, "error", err)
-	var decodeError *repositories.EvalDecodeError
+	var decodeError *verifyrepositories.EvalDecodeError
 	if errors.As(err, &decodeError) {
 		return verifyerrors.NewErrEvalSetCorrupt(decodeError.Path, decodeError.Line, decodeError.Err.Error())
 	}

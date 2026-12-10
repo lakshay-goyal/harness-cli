@@ -10,7 +10,7 @@ import (
 	"harness_cli/internal/apperrors/designerrors"
 	"harness_cli/internal/apperrors/sharederrors"
 	"harness_cli/internal/models"
-	"harness_cli/internal/repositories"
+	"harness_cli/internal/repositories/verifyrepositories"
 	"harness_cli/internal/services/build"
 	"harness_cli/internal/services/design"
 	"harness_cli/internal/services/shared"
@@ -102,7 +102,7 @@ func lintNodeHasVerifyBlock(verify models.NodeVerify) bool {
 // lintTestEvidence holds the readers the index needs. It is built once by the constructor.
 type lintTestEvidence struct {
 	projectFileStore storage.FileStore
-	evalRepository   repositories.EvalRepository
+	evalRepository   verifyrepositories.EvalRepository
 	trajectorySource AgentTrajectorySource
 }
 

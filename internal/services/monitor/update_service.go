@@ -18,7 +18,11 @@ import (
 	"harness_cli/internal/apperrors/monitorerrors"
 	"harness_cli/internal/apperrors/sharederrors"
 	"harness_cli/internal/models"
-	"harness_cli/internal/repositories"
+	"harness_cli/internal/repositories/deployrepositories"
+	"harness_cli/internal/repositories/designrepositories"
+	"harness_cli/internal/repositories/monitorrepositories"
+	"harness_cli/internal/repositories/sharedrepositories"
+	"harness_cli/internal/repositories/simulaterepositories"
 	"harness_cli/internal/requests"
 	"harness_cli/internal/services/build"
 	"harness_cli/internal/services/deploy"
@@ -111,14 +115,14 @@ Keep the spec id "%s". Change only what the request needs. Everything inside the
 
 // CandidateServices are the services that act on one workspace (D02).
 type CandidateServices struct {
-	PhaseService         shared.PhaseService               // S03
-	SpecService          design.SpecService                // S05
-	SpecRepository       repositories.SpecRepository       // S05
-	BuildService         build.BuildService                // S46
-	VerifyService        verify.VerifyService              // S54
-	SimulationService    simulate.SimulationService        // S44
-	SimulationRepository repositories.SimulationRepository // S44
-	LockRepository       repositories.LockRepository       // S14, on the workspace project store
+	PhaseService         shared.PhaseService                       // S03
+	SpecService          design.SpecService                        // S05
+	SpecRepository       designrepositories.SpecRepository         // S05
+	BuildService         build.BuildService                        // S46
+	VerifyService        verify.VerifyService                      // S54
+	SimulationService    simulate.SimulationService                // S44
+	SimulationRepository simulaterepositories.SimulationRepository // S44
+	LockRepository       sharedrepositories.LockRepository         // S14, on the workspace project store
 }
 
 // CandidateServicesFactory builds CandidateServices for a workspace. Wiring implements it (S68): a candidate App over
@@ -152,20 +156,20 @@ type UpdateService interface {
 
 // UpdateDependencies are the live-side services. None may be nil, except LiveProbeService (S77 R31).
 type UpdateDependencies struct {
-	PhaseService                shared.PhaseService                      // S03, live
-	SpecService                 design.SpecService                       // S05, live
-	DeploymentRepository        repositories.DeploymentRepository        // S51
-	DeployService               deploy.DeployService                     // S51
-	VersionService              deploy.VersionService                    // S56
-	VersionRepository           repositories.VersionRepository           // S56 (FindLivePointer, FindVersionMeta)
-	SpecDiffService             design.SpecDiffService                   // S52
-	MonitorService              MonitorService                           // S55
-	RegressionFixtureRepository repositories.RegressionFixtureRepository // S55
-	LockRepository              repositories.LockRepository              // S14, live project store
-	ProfileService              shared.ProfileService                    // S08
-	CoreAdapter                 adapters.CoreAdapter                     // S07
-	EventSink                   adapters.EventSink                       // S07 EventLogService
-	WorkspaceRepository         repositories.UpdateWorkspaceRepository   // D21
+	PhaseService                shared.PhaseService                             // S03, live
+	SpecService                 design.SpecService                              // S05, live
+	DeploymentRepository        deployrepositories.DeploymentRepository         // S51
+	DeployService               deploy.DeployService                            // S51
+	VersionService              deploy.VersionService                           // S56
+	VersionRepository           deployrepositories.VersionRepository            // S56 (FindLivePointer, FindVersionMeta)
+	SpecDiffService             design.SpecDiffService                          // S52
+	MonitorService              MonitorService                                  // S55
+	RegressionFixtureRepository monitorrepositories.RegressionFixtureRepository // S55
+	LockRepository              sharedrepositories.LockRepository               // S14, live project store
+	ProfileService              shared.ProfileService                           // S08
+	CoreAdapter                 adapters.CoreAdapter                            // S07
+	EventSink                   adapters.EventSink                              // S07 EventLogService
+	WorkspaceRepository         monitorrepositories.UpdateWorkspaceRepository   // D21
 	CandidateFactory            CandidateServicesFactory
 	ShadowRunService            simulate.ShadowRunService
 	LiveProbeService            deploy.LiveProbeService // S77; optional: nil fails an update only when a read node must be probed (R31)
@@ -941,7 +945,7 @@ func (service *updateService) addLockFindings(run *updateRun) error {
 
 // lockConnectorsOf reads the connectors of one forge.lock by id; a missing lock has no connectors, any other
 // error (a damaged lock) comes back unchanged.
-func lockConnectorsOf(lockRepository repositories.LockRepository) (map[string]models.LockedItem, error) {
+func lockConnectorsOf(lockRepository sharedrepositories.LockRepository) (map[string]models.LockedItem, error) {
 	connectors := map[string]models.LockedItem{}
 	lock, err := lockRepository.FindLock()
 	if errors.Is(err, fs.ErrNotExist) {

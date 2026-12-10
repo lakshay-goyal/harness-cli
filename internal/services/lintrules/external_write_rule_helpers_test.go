@@ -6,7 +6,7 @@ import (
 	"testing"
 
 	"harness_cli/internal/models"
-	"harness_cli/internal/repositories"
+	"harness_cli/internal/repositories/designrepositories"
 	"harness_cli/internal/testutil"
 )
 
@@ -21,7 +21,7 @@ func loadPolicyTestSpec(t *testing.T, fileName string) *models.WorkflowSpec {
 	t.Helper()
 
 	fileStore := testutil.NewMemoryStoreWithSpec(t, fileName, policyTestSpecPath)
-	spec, err := repositories.NewSpecRepository(fileStore).FindSpec(policyTestSpecPath)
+	spec, err := designrepositories.NewSpecRepository(fileStore).FindSpec(policyTestSpecPath)
 	if err != nil {
 		t.Fatalf("could not load spec test data %q: %v", fileName, err)
 	}

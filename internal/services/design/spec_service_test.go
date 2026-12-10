@@ -15,7 +15,7 @@ import (
 	"harness_cli/internal/apperrors/designerrors"
 	"harness_cli/internal/apperrors/sharederrors"
 	"harness_cli/internal/models"
-	"harness_cli/internal/repositories"
+	"harness_cli/internal/repositories/designrepositories"
 	"harness_cli/internal/storage"
 	"harness_cli/internal/testutil"
 )
@@ -25,7 +25,7 @@ const testSpecPath = "spec.yaml"
 
 // newTestSpecService builds a real spec service on top of any FileStore.
 func newTestSpecService(fileStore storage.FileStore) SpecService {
-	specRepository := repositories.NewSpecRepository(fileStore)
+	specRepository := designrepositories.NewSpecRepository(fileStore)
 	return NewSpecService(specRepository, testutil.DiscardLogger())
 }
 
@@ -33,7 +33,7 @@ func newTestSpecService(fileStore storage.FileStore) SpecService {
 func newTestSpecServiceWithLog(fileStore storage.FileStore) (SpecService, *bytes.Buffer) {
 	var logOutput bytes.Buffer
 	logger := slog.New(slog.NewTextHandler(&logOutput, &slog.HandlerOptions{Level: slog.LevelDebug}))
-	specRepository := repositories.NewSpecRepository(fileStore)
+	specRepository := designrepositories.NewSpecRepository(fileStore)
 	return NewSpecService(specRepository, logger), &logOutput
 }
 
@@ -41,7 +41,7 @@ func newTestSpecServiceWithLog(fileStore storage.FileStore) (SpecService, *bytes
 func loadTestdataSpec(t *testing.T, fileName string) *models.WorkflowSpec {
 	t.Helper()
 
-	specRepository := repositories.NewSpecRepository(testutil.NewMemoryStoreWithSpec(t, fileName, testSpecPath))
+	specRepository := designrepositories.NewSpecRepository(testutil.NewMemoryStoreWithSpec(t, fileName, testSpecPath))
 	spec, err := specRepository.FindSpec(testSpecPath)
 	if err != nil {
 		t.Fatalf("could not load %s: %v", fileName, err)
@@ -53,7 +53,7 @@ func loadTestdataSpec(t *testing.T, fileName string) *models.WorkflowSpec {
 func loadSpecFromYAML(t *testing.T, yamlText string) *models.WorkflowSpec {
 	t.Helper()
 
-	specRepository := repositories.NewSpecRepository(newMemoryStoreWithText(t, testSpecPath, yamlText))
+	specRepository := designrepositories.NewSpecRepository(newMemoryStoreWithText(t, testSpecPath, yamlText))
 	spec, err := specRepository.FindSpec(testSpecPath)
 	if err != nil {
 		t.Fatalf("could not load the YAML text: %v", err)
@@ -240,7 +240,7 @@ func TestSpecServiceReturnsMalformedForBadYAML(t *testing.T) {
 	if !strings.Contains(err.Error(), "line") || !strings.Contains(err.Error(), "field effect not found") {
 		t.Errorf("expected the decoder reason with its line, got %q", err.Error())
 	}
-	var decodeError *repositories.SpecDecodeError
+	var decodeError *designrepositories.SpecDecodeError
 	if !errors.As(err, &decodeError) {
 		t.Error("expected the repository decode error to stay the cause")
 	}
