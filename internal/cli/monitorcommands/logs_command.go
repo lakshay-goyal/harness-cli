@@ -8,8 +8,8 @@ import (
 	"github.com/spf13/cobra"
 
 	"harness_cli/internal/cli/sharedcommands"
-	"harness_cli/internal/dtos"
-	"harness_cli/internal/mappers"
+	"harness_cli/internal/dtos/deploydtos"
+	"harness_cli/internal/mappers/deploymappers"
 	"harness_cli/internal/services/deploy"
 )
 
@@ -32,7 +32,7 @@ func NewLogsCommand(runQueryService deploy.RunQueryService) *cobra.Command {
 			}
 
 			// 2. Map to a DTO and print it as JSON or as text.
-			runLogDTO := mappers.ToRunLogDTO(runLog)
+			runLogDTO := deploymappers.ToRunLogDTO(runLog)
 			if printAsJSON {
 				return sharedcommands.PrintIndentedJSON(command.OutOrStdout(), runLogDTO)
 			}
@@ -47,7 +47,7 @@ func NewLogsCommand(runQueryService deploy.RunQueryService) *cobra.Command {
 }
 
 // printRunLogText prints the index rows, the version line, one row per span, then the output.
-func printRunLogText(output io.Writer, runLogDTO dtos.RunLogDTO) {
+func printRunLogText(output io.Writer, runLogDTO deploydtos.RunLogDTO) {
 	for _, runRow := range runLogDTO.Entries {
 		fmt.Fprintln(output, runsRowText(runRow))
 	}
@@ -64,7 +64,7 @@ func printRunLogText(output io.Writer, runLogDTO dtos.RunLogDTO) {
 }
 
 // runLogSpanText is "draft ok 1840ms $0.0123", with the error code at the end when set.
-func runLogSpanText(span dtos.SpanDTO) string {
+func runLogSpanText(span deploydtos.SpanDTO) string {
 	text := fmt.Sprintf("%s %s %dms $%.4f", span.NodeID, span.Status, span.LatencyMS, span.CostUSD)
 	if span.ErrorCode != "" {
 		text += " " + span.ErrorCode

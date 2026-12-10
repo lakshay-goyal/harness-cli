@@ -1,0 +1,113 @@
+package benchmappers
+
+import (
+	"reflect"
+	"testing"
+
+	"harness_cli/internal/models"
+)
+
+// scorecardMapperRate builds a rate with its value, or a nil value for a zero denominator.
+func scorecardMapperRate(numerator int, denominator int) models.ScorecardRate {
+	if denominator == 0 {
+		return models.ScorecardRate{Numerator: numerator, Denominator: denominator}
+	}
+	value := float64(numerator) / float64(denominator)
+	return models.ScorecardRate{Numerator: numerator, Denominator: denominator, Value: &value}
+}
+
+// scorecardMapperScoredRow is a scored row with distinct numbers in every field, so a copy mistake shows.
+func scorecardMapperScoredRow() models.ScorecardTask {
+	return models.ScorecardTask{
+		TaskID:                  "social-posting-x",
+		Status:                  models.ScorecardTaskScored,
+		HiddenRequirementRecall: scorecardMapperRate(2, 3),
+		QuestionsAsked:          4,
+		GapRecall:               scorecardMapperRate(1, 1),
+		GapPrecision:            scorecardMapperRate(0, 0),
+		CitationSupport:         scorecardMapperRate(9, 10),
+		SpecValidity:            scorecardMapperRate(2, 3),
+		Verified:                true,
+		OracleChecks:            scorecardMapperRate(1, 2),
+		OracleFailedCheckIDs:    []string{"O2"},
+		FalsePass:               true,
+		CostUSD:                 1.42,
+		WallSeconds:             90,
+		WithinLatencyTarget:     true,
+	}
+}
+
+// T18a (R19, §4.7, D17): the DTO counts scored and blocked rows, copies every field and turns wall seconds into minutes.
+func TestToScorecardDTOCopiesRowsHeadlineAndCounts(t *testing.T) {
+	blockedRow := models.ScorecardTask{TaskID: "invoicing-monthly", Status: models.ScorecardTaskInfraBlocked, BlockedReason: "no_project_state"}
+	headline := &models.ScorecardHeadline{
+		TasksScored:             1,
+		HiddenRequirementRecall: scorecardMapperRate(3, 4),
+		GapPrecision:            scorecardMapperRate(0, 0),
+		TotalCostUSD:            2.4,
+		MeanCostUSD:             1.2,
+		MeanWallMinutes:         13.75,
+		MaxWallMinutes:          16,
+	}
+	scorecard := &models.Scorecard{
+		RunDirectory:      "runs/r1",
+		CitationCheck:     models.ScorecardCitationCheckSkipped,
+		Tasks:             []models.ScorecardTask{scorecardMapperScoredRow(), blockedRow},
+		BlockedTaskIDs:    []string{"invoicing-monthly"},
+		HeadlinePublished: true,
+		Headline:          headline,
+	}
+
+	scorecardDTO := ToScorecardDTO(scorecard)
+
+	if scorecardDTO.RunDirectory != "runs/r1" || scorecardDTO.CitationCheck != "skipped" || scorecardDTO.ScoredCount != 1 || scorecardDTO.BlockedCount != 1 {
+		t.Errorf("unexpected header %+v", scorecardDTO)
+	}
+	if !scorecardDTO.HeadlinePublished || !reflect.DeepEqual(scorecardDTO.BlockedTaskIDs, []string{"invoicing-monthly"}) || len(scorecardDTO.Tasks) != 2 {
+		t.Errorf("unexpected flags or rows %+v", scorecardDTO)
+	}
+	scoredDTO := scorecardDTO.Tasks[0]
+	if scoredDTO.TaskID != "social-posting-x" || scoredDTO.Status != "scored" || scoredDTO.QuestionsAsked != 4 || !scoredDTO.Verified ||
+		!scoredDTO.FalsePass || scoredDTO.OracleSuccess || !scoredDTO.WithinLatencyTarget || scoredDTO.CostUSD != 1.42 {
+		t.Errorf("unexpected scored row %+v", scoredDTO)
+	}
+	if scoredDTO.Recall.Numerator != 2 || scoredDTO.Recall.Denominator != 3 || scoredDTO.Recall.Value == nil ||
+		scoredDTO.Citations.Numerator != 9 || scoredDTO.OracleChecks.Denominator != 2 || scoredDTO.SpecValidity.Numerator != 2 || scoredDTO.GapRecall.Denominator != 1 {
+		t.Errorf("unexpected rates %+v", scoredDTO)
+	}
+	if scoredDTO.GapPrecision.Value != nil {
+		t.Errorf("a nil rate value must stay nil, got %v", *scoredDTO.GapPrecision.Value)
+	}
+	if !reflect.DeepEqual(scoredDTO.OracleFailedCheckIDs, []string{"O2"}) {
+		t.Errorf("expected failed ids [O2], got %v", scoredDTO.OracleFailedCheckIDs)
+	}
+	if scoredDTO.WallMinutes != 1.5 {
+		t.Errorf("expected 90 seconds to be 1.5 minutes, got %v", scoredDTO.WallMinutes)
+	}
+	if scorecardDTO.Tasks[1].Status != "infra_blocked" || scorecardDTO.Tasks[1].BlockedReason != "no_project_state" {
+		t.Errorf("unexpected blocked row %+v", scorecardDTO.Tasks[1])
+	}
+	if scorecardDTO.Headline == nil || scorecardDTO.Headline.HiddenRequirementRecall.Numerator != 3 || scorecardDTO.Headline.TotalCostUSD != 2.4 ||
+		scorecardDTO.Headline.MeanWallMinutes != 13.75 || scorecardDTO.Headline.MaxWallMinutes != 16 || scorecardDTO.Headline.GapPrecision.Value != nil {
+		t.Errorf("unexpected headline %+v", scorecardDTO.Headline)
+	}
+}
+
+// T18a (R19, R15): a withheld headline stays nil in the DTO.
+func TestToScorecardDTOKeepsAWithheldHeadlineNil(t *testing.T) {
+	scorecard := &models.Scorecard{
+		RunDirectory:   "runs/r1",
+		CitationCheck:  models.ScorecardCitationCheckRun,
+		Tasks:          []models.ScorecardTask{{TaskID: "a", Status: models.ScorecardTaskInfraBlocked, BlockedReason: "no_events"}},
+		BlockedTaskIDs: []string{"a"},
+	}
+
+	scorecardDTO := ToScorecardDTO(scorecard)
+
+	if scorecardDTO.Headline != nil || scorecardDTO.HeadlinePublished {
+		t.Errorf("expected no headline, got %+v", scorecardDTO.Headline)
+	}
+	if scorecardDTO.ScoredCount != 0 || scorecardDTO.BlockedCount != 1 {
+		t.Errorf("expected 0 scored and 1 blocked, got %d and %d", scorecardDTO.ScoredCount, scorecardDTO.BlockedCount)
+	}
+}

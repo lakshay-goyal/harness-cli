@@ -9,7 +9,7 @@ import (
 
 	"harness_cli/internal/apperrors/designerrors"
 	"harness_cli/internal/apperrors/sharederrors"
-	"harness_cli/internal/dtos"
+	"harness_cli/internal/dtos/designdtos"
 	"harness_cli/internal/models"
 	"harness_cli/internal/services/shared"
 )
@@ -133,7 +133,7 @@ func TestDisclosedDesignCommandJsonAddsDataHandlingAndPrintsPartialResultOnError
 
 		decoder := json.NewDecoder(strings.NewReader(result.Stdout))
 		decoder.DisallowUnknownFields()
-		var decoded dtos.DisclosedDesignResultDTO
+		var decoded designdtos.DisclosedDesignResultDTO
 		if err := decoder.Decode(&decoded); err != nil {
 			t.Fatalf("expected a DisclosedDesignResultDTO, got %q: %v", result.Stdout, err)
 		}
@@ -199,7 +199,7 @@ func TestDisclosedDesignPickPrintsTheRecordLineAndTheSection(t *testing.T) {
 
 		decoder := json.NewDecoder(strings.NewReader(result.Stdout))
 		decoder.DisallowUnknownFields()
-		var decoded dtos.DisclosedPickResultDTO
+		var decoded designdtos.DisclosedPickResultDTO
 		if err := decoder.Decode(&decoded); err != nil {
 			t.Fatalf("expected a DisclosedPickResultDTO, got %q: %v", result.Stdout, err)
 		}
@@ -240,7 +240,7 @@ func TestDesignDataHandlingCommandPrintsTheRecordedSection(t *testing.T) {
 
 		decoder := json.NewDecoder(strings.NewReader(result.Stdout))
 		decoder.DisallowUnknownFields()
-		var decoded dtos.DataHandlingDTO
+		var decoded designdtos.DataHandlingDTO
 		if err := decoder.Decode(&decoded); err != nil {
 			t.Fatalf("expected a DataHandlingDTO, got %q: %v", result.Stdout, err)
 		}

@@ -162,13 +162,90 @@ linters:
               desc: "never log in a repository"
             - pkg: harness_cli/internal/logger
               desc: "never log in a repository"
+        # Models and DTOs are plain structs: a model package imports only other model packages, a DTO package
+        # only other DTO packages. Every other internal layer is listed here.
         models-are-plain-data:
-          files: ["**/internal/models/**", "**/internal/dtos/**", "!$test"]
+          files: ["**/internal/models/**", "!$test"]
           deny:
-            - pkg: harness_cli/internal/
-              desc: "models and DTOs are plain structs with no internal imports"
+            - pkg: harness_cli/internal/adapters
+              desc: "models are plain structs that import only other models packages"
+            - pkg: harness_cli/internal/app
+              desc: "models are plain structs that import only other models packages"
+            - pkg: harness_cli/internal/apperrors
+              desc: "models are plain structs that import only other models packages"
+            - pkg: harness_cli/internal/assets
+              desc: "models are plain structs that import only other models packages"
+            - pkg: harness_cli/internal/cli
+              desc: "models are plain structs that import only other models packages"
+            - pkg: harness_cli/internal/config
+              desc: "models are plain structs that import only other models packages"
+            - pkg: harness_cli/internal/cron
+              desc: "models are plain structs that import only other models packages"
+            - pkg: harness_cli/internal/dtos
+              desc: "models are plain structs that import only other models packages"
+            - pkg: harness_cli/internal/logger
+              desc: "models are plain structs that import only other models packages"
+            - pkg: harness_cli/internal/mappers
+              desc: "models are plain structs that import only other models packages"
+            - pkg: harness_cli/internal/repositories
+              desc: "models are plain structs that import only other models packages"
+            - pkg: harness_cli/internal/requests
+              desc: "models are plain structs that import only other models packages"
+            - pkg: harness_cli/internal/services
+              desc: "models are plain structs that import only other models packages"
+            - pkg: harness_cli/internal/sidecar
+              desc: "models are plain structs that import only other models packages"
+            - pkg: harness_cli/internal/storage
+              desc: "models are plain structs that import only other models packages"
+            - pkg: harness_cli/internal/testutil
+              desc: "models are plain structs that import only other models packages"
+            - pkg: harness_cli/internal/validators
+              desc: "models are plain structs that import only other models packages"
+            - pkg: harness_cli/internal/version
+              desc: "models are plain structs that import only other models packages"
             - pkg: os
-              desc: "models and DTOs do no I/O"
+              desc: "models do no I/O"
+        dtos-are-plain-data:
+          files: ["**/internal/dtos/**", "!$test"]
+          deny:
+            - pkg: harness_cli/internal/adapters
+              desc: "DTOs are plain structs that import only other DTOs packages"
+            - pkg: harness_cli/internal/app
+              desc: "DTOs are plain structs that import only other DTOs packages"
+            - pkg: harness_cli/internal/apperrors
+              desc: "DTOs are plain structs that import only other DTOs packages"
+            - pkg: harness_cli/internal/assets
+              desc: "DTOs are plain structs that import only other DTOs packages"
+            - pkg: harness_cli/internal/cli
+              desc: "DTOs are plain structs that import only other DTOs packages"
+            - pkg: harness_cli/internal/config
+              desc: "DTOs are plain structs that import only other DTOs packages"
+            - pkg: harness_cli/internal/cron
+              desc: "DTOs are plain structs that import only other DTOs packages"
+            - pkg: harness_cli/internal/logger
+              desc: "DTOs are plain structs that import only other DTOs packages"
+            - pkg: harness_cli/internal/mappers
+              desc: "DTOs are plain structs that import only other DTOs packages"
+            - pkg: harness_cli/internal/models
+              desc: "DTOs are plain structs that import only other DTOs packages"
+            - pkg: harness_cli/internal/repositories
+              desc: "DTOs are plain structs that import only other DTOs packages"
+            - pkg: harness_cli/internal/requests
+              desc: "DTOs are plain structs that import only other DTOs packages"
+            - pkg: harness_cli/internal/services
+              desc: "DTOs are plain structs that import only other DTOs packages"
+            - pkg: harness_cli/internal/sidecar
+              desc: "DTOs are plain structs that import only other DTOs packages"
+            - pkg: harness_cli/internal/storage
+              desc: "DTOs are plain structs that import only other DTOs packages"
+            - pkg: harness_cli/internal/testutil
+              desc: "DTOs are plain structs that import only other DTOs packages"
+            - pkg: harness_cli/internal/validators
+              desc: "DTOs are plain structs that import only other DTOs packages"
+            - pkg: harness_cli/internal/version
+              desc: "DTOs are plain structs that import only other DTOs packages"
+            - pkg: os
+              desc: "DTOs do no I/O"
         pure-packages-do-no-io:
           files:
             - "**/internal/cron/**"

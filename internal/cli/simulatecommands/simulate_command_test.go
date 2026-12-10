@@ -13,8 +13,8 @@ import (
 
 	"harness_cli/internal/apperrors/sharederrors"
 	"harness_cli/internal/apperrors/simulateerrors"
-	"harness_cli/internal/dtos"
-	"harness_cli/internal/mappers"
+	"harness_cli/internal/dtos/simulatedtos"
+	"harness_cli/internal/mappers/simulatemappers"
 	"harness_cli/internal/models"
 	"harness_cli/internal/requests"
 )
@@ -185,7 +185,7 @@ func TestSimulateCommandWithJSONPrintsOneDTO(t *testing.T) {
 	for _, testCase := range testCases {
 		t.Run(testCase.name, func(t *testing.T) {
 			simulationService := &simulateCommandFakeService{run: testCase.run, err: testCase.err}
-			expectedJSON, err := json.MarshalIndent(mappers.ToSimulationDTO(testCase.run), "", "  ")
+			expectedJSON, err := json.MarshalIndent(simulatemappers.ToSimulationDTO(testCase.run), "", "  ")
 			if err != nil {
 				t.Fatalf("could not encode the expected DTO: %v", err)
 			}
@@ -198,7 +198,7 @@ func TestSimulateCommandWithJSONPrintsOneDTO(t *testing.T) {
 			if strings.TrimRight(result.Stdout, "\n") != string(expectedJSON) {
 				t.Errorf("expected:\n%s\ngot:\n%s", expectedJSON, result.Stdout)
 			}
-			var simulationDTO dtos.SimulationDTO
+			var simulationDTO simulatedtos.SimulationDTO
 			if err := json.Unmarshal([]byte(result.Stdout), &simulationDTO); err != nil {
 				t.Fatalf("expected stdout to be one JSON value, got %v", err)
 			}

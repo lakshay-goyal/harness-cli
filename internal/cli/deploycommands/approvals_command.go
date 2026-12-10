@@ -9,8 +9,8 @@ import (
 
 	"harness_cli/internal/apperrors/sharederrors"
 	"harness_cli/internal/cli/sharedcommands"
-	"harness_cli/internal/dtos"
-	"harness_cli/internal/mappers"
+	"harness_cli/internal/dtos/deploydtos"
+	"harness_cli/internal/mappers/deploymappers"
 	"harness_cli/internal/models"
 	"harness_cli/internal/services/deploy"
 )
@@ -41,7 +41,7 @@ func NewApprovalsCommand(approvalService deploy.ApprovalService) *cobra.Command 
 			}
 
 			// 2. Map to a DTO and print it as JSON or as one line per approval.
-			approvalListDTO := mappers.ToApprovalListDTO(pending)
+			approvalListDTO := deploymappers.ToApprovalListDTO(pending)
 			if printAsJSON {
 				return sharedcommands.PrintIndentedJSON(command.OutOrStdout(), approvalListDTO)
 			}
@@ -72,7 +72,7 @@ func NewApproveCommand(deployService deploy.DeployService) *cobra.Command {
 			}
 
 			// 2. Map to a DTO and print one line.
-			fmt.Fprintln(command.OutOrStdout(), approvalDecidedRunText(approveCommandVerb, decision, mappers.ToRunOutcomeDTO(outcome)))
+			fmt.Fprintln(command.OutOrStdout(), approvalDecidedRunText(approveCommandVerb, decision, deploymappers.ToRunOutcomeDTO(outcome)))
 			return nil
 		},
 	}
@@ -106,7 +106,7 @@ func NewRejectCommand(deployService deploy.DeployService) *cobra.Command {
 			}
 
 			// 3. Map to a DTO and print one line.
-			fmt.Fprintln(command.OutOrStdout(), approvalDecidedRunText(rejectCommandVerb, decision, mappers.ToRunOutcomeDTO(outcome)))
+			fmt.Fprintln(command.OutOrStdout(), approvalDecidedRunText(rejectCommandVerb, decision, deploymappers.ToRunOutcomeDTO(outcome)))
 			return nil
 		},
 	}
@@ -118,7 +118,7 @@ func NewRejectCommand(deployService deploy.DeployService) *cobra.Command {
 }
 
 // printApprovalListText prints one line per pending approval, or "No pending approvals.".
-func printApprovalListText(output io.Writer, approvalListDTO dtos.ApprovalListDTO) {
+func printApprovalListText(output io.Writer, approvalListDTO deploydtos.ApprovalListDTO) {
 	if len(approvalListDTO.Approvals) == 0 {
 		fmt.Fprintln(output, approvalsNoneText)
 		return
@@ -133,7 +133,7 @@ func printApprovalListText(output io.Writer, approvalListDTO dtos.ApprovalListDT
 }
 
 // approvalDecidedRunText is "Approved run-…/approve; run succeeded" or "Rejected run-…/approve; run failed (approval_rejected)".
-func approvalDecidedRunText(verb string, decision models.ApprovalDecision, outcomeDTO dtos.RunOutcomeDTO) string {
+func approvalDecidedRunText(verb string, decision models.ApprovalDecision, outcomeDTO deploydtos.RunOutcomeDTO) string {
 	decidedItem := decision.RunID
 	if decision.NodeID != "" {
 		decidedItem += "/" + decision.NodeID

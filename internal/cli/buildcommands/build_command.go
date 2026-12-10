@@ -9,8 +9,8 @@ import (
 
 	"harness_cli/internal/apperrors/sharederrors"
 	"harness_cli/internal/cli/sharedcommands"
-	"harness_cli/internal/dtos"
-	"harness_cli/internal/mappers"
+	"harness_cli/internal/dtos/builddtos"
+	"harness_cli/internal/mappers/buildmappers"
 	"harness_cli/internal/models"
 	"harness_cli/internal/services/build"
 )
@@ -40,7 +40,7 @@ func NewBuildCommand(buildService build.BuildService) *cobra.Command {
 			}
 
 			// 2. Map to a DTO and print it first, then return the error so its line comes last.
-			if printError := printBuildResult(command.OutOrStdout(), mappers.ToBuildDTO(result), printAsJSON); printError != nil {
+			if printError := printBuildResult(command.OutOrStdout(), buildmappers.ToBuildDTO(result), printAsJSON); printError != nil {
 				return printError
 			}
 			return err
@@ -60,7 +60,7 @@ func requireNoBuildArguments(command *cobra.Command, arguments []string) error {
 }
 
 // printBuildResult prints the DTO as JSON or as the §4.6 table.
-func printBuildResult(output io.Writer, buildDTO dtos.BuildDTO, printAsJSON bool) error {
+func printBuildResult(output io.Writer, buildDTO builddtos.BuildDTO, printAsJSON bool) error {
 	if printAsJSON {
 		return sharedcommands.PrintIndentedJSON(output, buildDTO)
 	}
@@ -70,7 +70,7 @@ func printBuildResult(output io.Writer, buildDTO dtos.BuildDTO, printAsJSON bool
 
 // printBuildText prints the header, one row per node (failures indented below), the totals and, after a passing
 // build, the next step. The mapper already cleaned every text.
-func printBuildText(output io.Writer, buildDTO dtos.BuildDTO) {
+func printBuildText(output io.Writer, buildDTO builddtos.BuildDTO) {
 	fmt.Fprintf(output, "Build of %s (spec %s)\n", buildDTO.Workflow, shortBuildSpecHash(buildDTO.SpecHash))
 	nodeIDWidth := 0
 	for _, nodeDTO := range buildDTO.Nodes {
@@ -105,7 +105,7 @@ func buildActionText(action string) string {
 }
 
 // buildL1Text is "L1 <status>", "no L1" for a node that has no L1 tests, or "" for a node not started.
-func buildL1Text(nodeDTO dtos.BuildNodeDTO) string {
+func buildL1Text(nodeDTO builddtos.BuildNodeDTO) string {
 	if nodeDTO.L1Status != "" {
 		return "L1 " + nodeDTO.L1Status
 	}
@@ -116,7 +116,7 @@ func buildL1Text(nodeDTO dtos.BuildNodeDTO) string {
 }
 
 // buildRunsText is "1 run  $0.42" for a node the builder ran on, or "" when it did not run.
-func buildRunsText(nodeDTO dtos.BuildNodeDTO) string {
+func buildRunsText(nodeDTO builddtos.BuildNodeDTO) string {
 	if nodeDTO.BuilderRuns == 0 {
 		return ""
 	}

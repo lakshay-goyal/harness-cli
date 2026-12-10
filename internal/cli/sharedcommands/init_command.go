@@ -5,7 +5,7 @@ import (
 
 	"github.com/spf13/cobra"
 
-	"harness_cli/internal/mappers"
+	"harness_cli/internal/mappers/sharedmappers"
 	"harness_cli/internal/requests"
 	"harness_cli/internal/services/shared"
 )
@@ -37,7 +37,7 @@ func NewInitCommand(projectService shared.ProjectService) *cobra.Command {
 			}
 
 			// 4. Map to a DTO and print.
-			statusDTO := mappers.ToProjectStatusDTO(state)
+			statusDTO := sharedmappers.ToProjectStatusDTO(state)
 			fmt.Fprintf(command.OutOrStdout(), "Created forge project %q (phase: %s)\n", statusDTO.Name, statusDTO.Phase)
 			return nil
 		},

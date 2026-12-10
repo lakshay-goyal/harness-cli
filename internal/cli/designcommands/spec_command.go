@@ -9,8 +9,8 @@ import (
 
 	"harness_cli/internal/apperrors/sharederrors"
 	"harness_cli/internal/cli/sharedcommands"
-	"harness_cli/internal/dtos"
-	"harness_cli/internal/mappers"
+	"harness_cli/internal/dtos/designdtos"
+	"harness_cli/internal/mappers/designmappers"
 	"harness_cli/internal/models"
 	"harness_cli/internal/services/design"
 )
@@ -51,7 +51,7 @@ func newSpecShowCommand(specService design.SpecService) *cobra.Command {
 			}
 
 			// 2. Map to a DTO and print it as JSON or as text.
-			specDTO := mappers.ToSpecDTO(description)
+			specDTO := designmappers.ToSpecDTO(description)
 			if printJSON {
 				return sharedcommands.PrintIndentedJSON(command.OutOrStdout(), specDTO)
 			}
@@ -78,7 +78,7 @@ func newSpecValidateCommand(specService design.SpecService) *cobra.Command {
 
 			// 1. Call the service: it reads the spec once, checks every rule and hashes that same spec.
 			specCheck, err := specService.ValidateSpecFile(filePath)
-			checkDTO := mappers.ToSpecCheckDTO(specCheck)
+			checkDTO := designmappers.ToSpecCheckDTO(specCheck)
 
 			// 2. When the spec breaks rules, print one line per problem;
 			//    Execute then prints the ErrSpecInvalid line and exits 2.
@@ -119,7 +119,7 @@ func requireNoSpecArguments(command *cobra.Command, arguments []string) error {
 }
 
 // printSpecText prints the `forge spec show` text block, labels padded to 10 columns.
-func printSpecText(output io.Writer, specDTO dtos.SpecDTO) {
+func printSpecText(output io.Writer, specDTO designdtos.SpecDTO) {
 	fmt.Fprintf(output, "%-10s%s\n", "Spec:", specDTO.Location)
 	fmt.Fprintf(output, "%-10s%s (version %d)\n", "ID:", specDTO.ID, specDTO.Version)
 	fmt.Fprintf(output, "%-10s%s\n", "Intent:", specDTO.Intent)
@@ -133,7 +133,7 @@ func printSpecText(output io.Writer, specDTO dtos.SpecDTO) {
 }
 
 // specTriggerText is the trigger type, then the cron or every text when set, then "(<tz>)" when set.
-func specTriggerText(specDTO dtos.SpecDTO) string {
+func specTriggerText(specDTO designdtos.SpecDTO) string {
 	parts := []string{specDTO.TriggerType}
 	if specDTO.TriggerCron != "" {
 		parts = append(parts, specDTO.TriggerCron)
@@ -148,7 +148,7 @@ func specTriggerText(specDTO dtos.SpecDTO) string {
 }
 
 // specNodeText is one node line: id, kind, effects, then uses when set.
-func specNodeText(nodeDTO dtos.SpecNodeDTO) string {
+func specNodeText(nodeDTO designdtos.SpecNodeDTO) string {
 	parts := []string{nodeDTO.ID, nodeDTO.Kind, nodeDTO.Effects}
 	if nodeDTO.Uses != "" {
 		parts = append(parts, nodeDTO.Uses)
@@ -157,7 +157,7 @@ func specNodeText(nodeDTO dtos.SpecNodeDTO) string {
 }
 
 // printSpecProblems prints one "<path>: <message>" line per problem.
-func printSpecProblems(output io.Writer, problemDTOs []dtos.SpecValidationProblemDTO) {
+func printSpecProblems(output io.Writer, problemDTOs []designdtos.SpecValidationProblemDTO) {
 	for _, problemDTO := range problemDTOs {
 		fmt.Fprintf(output, "%s: %s\n", problemDTO.Path, problemDTO.Message)
 	}

@@ -14,7 +14,7 @@ Follow these steps in order. Don't skip ahead.
    `cmd/forge/main.go` → `internal/cli/execute.go` → `internal/cli/sharedcommands/init_command.go` →
    `internal/requests/init_project_request.go` → `internal/services/shared/project_service.go` →
    `internal/services/shared/project_service_guards.go` → `internal/repositories/sharedrepositories/project_repository.go` →
-   `internal/storage/local_file_store.go` → `internal/mappers/project_mapper.go` →
+   `internal/storage/local_file_store.go` → `internal/mappers/sharedmappers/project_mapper.go` →
    `internal/apperrors/sharederrors/project_errors.go` → `internal/app/app.go`.
 4. **Read the tests for that command.** `internal/services/shared/project_service_test.go`,
    `internal/cli/cli_test.go`, `tests/e2e/forge_e2e_test.go`.

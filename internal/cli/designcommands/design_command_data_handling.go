@@ -9,8 +9,8 @@ import (
 
 	"harness_cli/internal/apperrors/sharederrors"
 	"harness_cli/internal/cli/sharedcommands"
-	"harness_cli/internal/dtos"
-	"harness_cli/internal/mappers"
+	"harness_cli/internal/dtos/designdtos"
+	"harness_cli/internal/mappers/designmappers"
 	"harness_cli/internal/services/design"
 )
 
@@ -52,7 +52,7 @@ func NewDisclosedDesignCommand(designService design.DisclosingDesignService) *co
 				return runError
 			}
 			// 5. Map to a DTO and print it (also a partial result), then hand back the service's error.
-			resultDTO := mappers.ToDisclosedDesignResultDTO(disclosed)
+			resultDTO := designmappers.ToDisclosedDesignResultDTO(disclosed)
 			if printJSON {
 				if printError := sharedcommands.PrintIndentedJSON(command.OutOrStdout(), resultDTO); printError != nil {
 					return printError
@@ -86,14 +86,14 @@ func newDisclosedDesignPickCommand(designService design.DisclosingDesignService)
 				return err
 			}
 			// 2. Map to a DTO and print.
-			pickDTO := mappers.ToDisclosedPickResultDTO(record)
+			pickDTO := designmappers.ToDisclosedPickResultDTO(record)
 			if printJSON {
 				return sharedcommands.PrintIndentedJSON(command.OutOrStdout(), pickDTO)
 			}
 			output := command.OutOrStdout()
 			fmt.Fprintf(output, "picked variant %s → %s (gate %s approved)\n", pickDTO.Picked, pickDTO.SpecPath, pickDTO.Gate)
 			fmt.Fprintf(output, "%s%s\n", dataHandlingRecordedLineStart, pickDTO.RecordedPath)
-			printDataHandlingBlock(output, []dtos.DataHandlingDTO{pickDTO.DataHandling})
+			printDataHandlingBlock(output, []designdtos.DataHandlingDTO{pickDTO.DataHandling})
 			return nil
 		},
 	}
@@ -117,7 +117,7 @@ func newDesignDataHandlingCommand(designService design.DisclosingDesignService) 
 				return err
 			}
 			// 2. Map to a DTO and print.
-			recordDTO := mappers.ToDataHandlingRecordDTO(record)
+			recordDTO := designmappers.ToDataHandlingRecordDTO(record)
 			if printJSON {
 				return sharedcommands.PrintIndentedJSON(command.OutOrStdout(), recordDTO)
 			}
@@ -149,7 +149,7 @@ func shortSpecHash(specHash string) string {
 }
 
 // printDataHandlingBlock prints the title and one section per variant.
-func printDataHandlingBlock(output io.Writer, sections []dtos.DataHandlingDTO) {
+func printDataHandlingBlock(output io.Writer, sections []designdtos.DataHandlingDTO) {
 	fmt.Fprintln(output, dataHandlingBlockTitle)
 	for _, section := range sections {
 		printDataHandlingSection(output, section)
@@ -157,7 +157,7 @@ func printDataHandlingBlock(output io.Writer, sections []dtos.DataHandlingDTO) {
 }
 
 // printDataHandlingSection prints one variant line and one line per node that sends data out.
-func printDataHandlingSection(output io.Writer, section dtos.DataHandlingDTO) {
+func printDataHandlingSection(output io.Writer, section designdtos.DataHandlingDTO) {
 	fmt.Fprintf(output, "  %s %s: %s\n", section.Variant, section.Style, section.Headline)
 	for _, flow := range section.Flows {
 		hostsText := dataHandlingUndeclaredHosts

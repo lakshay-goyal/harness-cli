@@ -9,8 +9,8 @@ import (
 
 	"harness_cli/internal/apperrors/sharederrors"
 	"harness_cli/internal/cli/sharedcommands"
-	"harness_cli/internal/dtos"
-	"harness_cli/internal/mappers"
+	"harness_cli/internal/dtos/intakedtos"
+	"harness_cli/internal/mappers/intakemappers"
 	"harness_cli/internal/services/intake"
 )
 
@@ -46,7 +46,7 @@ func newIntentShowCommand(intentService intake.IntentService) *cobra.Command {
 			}
 
 			// 2. Map to a DTO and print it as JSON or as text.
-			intentDTO := mappers.ToIntentDTO(description)
+			intentDTO := intakemappers.ToIntentDTO(description)
 			if printJSON {
 				return sharedcommands.PrintIndentedJSON(command.OutOrStdout(), intentDTO)
 			}
@@ -71,7 +71,7 @@ func newIntentValidateCommand(intentService intake.IntentService) *cobra.Command
 
 			// 2. Print one line per problem, then let Execute print the error once.
 			output := command.OutOrStdout()
-			for _, problemDTO := range mappers.ToValidationProblemDTOs(intentCheck.Problems) {
+			for _, problemDTO := range intakemappers.ToValidationProblemDTOs(intentCheck.Problems) {
 				fmt.Fprintf(output, "%s: %s\n", problemDTO.Path, problemDTO.Message)
 			}
 			if err != nil {
@@ -94,7 +94,7 @@ func requireNoIntentArguments(command *cobra.Command, arguments []string) error 
 }
 
 // printIntentText prints the contract as labelled lines (labels padded to 10 columns).
-func printIntentText(output io.Writer, intentDTO dtos.IntentDTO) {
+func printIntentText(output io.Writer, intentDTO intakedtos.IntentDTO) {
 	fmt.Fprintf(output, "Intent:   %s\n", intentDTO.Location)
 	fmt.Fprintf(output, "Goal:     %s\n", intentDTO.Goal)
 	fmt.Fprintf(output, "Timezone: %s\n", intentDTO.OwnerTimezone)
@@ -112,7 +112,7 @@ func printIntentText(output io.Writer, intentDTO dtos.IntentDTO) {
 }
 
 // intentTriggerText is the trigger type, then its every or cron text when set.
-func intentTriggerText(intentDTO dtos.IntentDTO) string {
+func intentTriggerText(intentDTO intakedtos.IntentDTO) string {
 	parts := []string{intentDTO.TriggerType}
 	if intentDTO.TriggerEvery != "" {
 		parts = append(parts, intentDTO.TriggerEvery)
@@ -132,7 +132,7 @@ func nameListText(names []string) string {
 }
 
 // successCriterionText is "<id> <check> <text>", with the rubric in parentheses for a judge check.
-func successCriterionText(criterionDTO dtos.SuccessCriterionDTO) string {
+func successCriterionText(criterionDTO intakedtos.SuccessCriterionDTO) string {
 	if criterionDTO.Rubric == "" {
 		return fmt.Sprintf("%s %s %s", criterionDTO.ID, criterionDTO.Check, criterionDTO.Text)
 	}
@@ -140,7 +140,7 @@ func successCriterionText(criterionDTO dtos.SuccessCriterionDTO) string {
 }
 
 // signatureText is "no", "yes, by <who> at <when>", plus a warning when the content changed after signing.
-func signatureText(intentDTO dtos.IntentDTO) string {
+func signatureText(intentDTO intakedtos.IntentDTO) string {
 	if !intentDTO.Signed {
 		return "no"
 	}

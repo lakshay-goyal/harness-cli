@@ -8,8 +8,8 @@ import (
 	"github.com/spf13/cobra"
 
 	"harness_cli/internal/cli/sharedcommands"
-	"harness_cli/internal/dtos"
-	"harness_cli/internal/mappers"
+	"harness_cli/internal/dtos/monitordtos"
+	"harness_cli/internal/mappers/monitormappers"
 	"harness_cli/internal/models"
 	"harness_cli/internal/requests"
 	"harness_cli/internal/services/monitor"
@@ -55,7 +55,7 @@ func newNorthStarCommand(northStarService monitor.NorthStarService, defaultProje
 			}
 
 			// 4. Map to a DTO and print it as JSON or as text.
-			northStarDTO := mappers.ToNorthStarDTO(result)
+			northStarDTO := monitormappers.ToNorthStarDTO(result)
 			if printAsJSON {
 				return sharedcommands.PrintIndentedJSON(command.OutOrStdout(), northStarDTO)
 			}
@@ -69,7 +69,7 @@ func newNorthStarCommand(northStarService monitor.NorthStarService, defaultProje
 
 // printNorthStarText prints the header, the rate, the counts and one block per workflow.
 // The text is built in memory first, so a failed write (a closed pipe) is returned once.
-func printNorthStarText(output io.Writer, northStarDTO dtos.NorthStarDTO) error {
+func printNorthStarText(output io.Writer, northStarDTO monitordtos.NorthStarDTO) error {
 	var text strings.Builder
 	fmt.Fprintf(&text, metricsNorthStarTitle, northStarDTO.KeepDays, northStarDTO.MeasuredAt)
 	fmt.Fprintf(&text, "Rate: %s\n", northStarDTO.RateText)
@@ -84,7 +84,7 @@ func printNorthStarText(output io.Writer, northStarDTO dtos.NorthStarDTO) error 
 }
 
 // printNorthStarWorkflow prints one workflow: its status line, then its details.
-func printNorthStarWorkflow(output io.Writer, workflow dtos.NorthStarWorkflowDTO) {
+func printNorthStarWorkflow(output io.Writer, workflow monitordtos.NorthStarWorkflowDTO) {
 	name := sharedcommands.StatusPrintableText(workflow.Name)
 	directory := sharedcommands.StatusPrintableText(workflow.Directory)
 	switch workflow.Status {
@@ -105,7 +105,7 @@ func printNorthStarWorkflow(output io.Writer, workflow dtos.NorthStarWorkflowDTO
 }
 
 // printNorthStarDeployedLine prints "deployed <time>, <n> days ago" when the workflow has a deployment time.
-func printNorthStarDeployedLine(output io.Writer, workflow dtos.NorthStarWorkflowDTO) {
+func printNorthStarDeployedLine(output io.Writer, workflow monitordtos.NorthStarWorkflowDTO) {
 	if workflow.DeployedAt == "" {
 		return
 	}

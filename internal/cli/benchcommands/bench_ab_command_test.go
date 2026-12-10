@@ -9,7 +9,7 @@ import (
 
 	"harness_cli/internal/apperrors/bencherrors"
 	"harness_cli/internal/apperrors/sharederrors"
-	"harness_cli/internal/dtos"
+	"harness_cli/internal/dtos/benchdtos"
 	"harness_cli/internal/models"
 	"harness_cli/internal/requests"
 )
@@ -217,7 +217,7 @@ func TestBenchABCommandWithJSONPrintsDTO(t *testing.T) {
 		if result.ExitCode != sharederrors.ExitCodeCheckFailed {
 			t.Errorf("expected exit 6, got %d", result.ExitCode)
 		}
-		var resultDTO dtos.ABResultDTO
+		var resultDTO benchdtos.ABResultDTO
 		if err := json.Unmarshal([]byte(result.Stdout), &resultDTO); err != nil {
 			t.Fatalf("expected stdout to be the JSON DTO, got %v:\n%s", err, result.Stdout)
 		}
@@ -392,7 +392,7 @@ func TestBenchABCommandPrintsAblatedResult(t *testing.T) {
 		if result.ExitCode != sharederrors.ExitCodeCheckFailed {
 			t.Errorf("expected exit 6, got %d", result.ExitCode)
 		}
-		var printed dtos.ABResultDTO
+		var printed benchdtos.ABResultDTO
 		if err := json.Unmarshal([]byte(result.Stdout), &printed); err != nil {
 			t.Fatalf("expected the DTO as JSON on stdout, got %v:\n%s", err, result.Stdout)
 		}

@@ -9,7 +9,7 @@ import (
 
 	"harness_cli/internal/apperrors/monitorerrors"
 	"harness_cli/internal/apperrors/sharederrors"
-	"harness_cli/internal/dtos"
+	"harness_cli/internal/dtos/monitordtos"
 	"harness_cli/internal/models"
 )
 
@@ -119,7 +119,7 @@ func TestMonitorCommandPrintsReportAndReturnsTrippedError(t *testing.T) {
 
 			result := runCommandForTest(t, newMonitorCommand(monitorService), "", "--json")
 
-			var reportDTO dtos.MonitorReportDTO
+			var reportDTO monitordtos.MonitorReportDTO
 			if err := json.Unmarshal([]byte(result.Stdout), &reportDTO); err != nil {
 				t.Fatalf("expected the DTO as JSON, got %v in %q", err, result.Stdout)
 			}

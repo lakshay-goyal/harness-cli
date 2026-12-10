@@ -9,8 +9,8 @@ import (
 	"time"
 
 	"harness_cli/internal/apperrors/monitorerrors"
-	"harness_cli/internal/dtos"
-	"harness_cli/internal/mappers"
+	"harness_cli/internal/dtos/monitordtos"
+	"harness_cli/internal/mappers/monitormappers"
 	"harness_cli/internal/models"
 	"harness_cli/internal/requests"
 )
@@ -145,11 +145,11 @@ func TestMetricsNorthStarJsonPrintsTheDTO(t *testing.T) {
 	if run.ExitCode != 0 {
 		t.Fatalf("expected exit 0, got %d (stderr: %q)", run.ExitCode, run.Stderr)
 	}
-	var printed dtos.NorthStarDTO
+	var printed monitordtos.NorthStarDTO
 	if err := json.Unmarshal([]byte(run.Stdout), &printed); err != nil {
 		t.Fatalf("expected valid JSON, got %v:\n%s", err, run.Stdout)
 	}
-	expected := mappers.ToNorthStarDTO(metricsCommandExampleResult())
+	expected := monitormappers.ToNorthStarDTO(metricsCommandExampleResult())
 	if !reflect.DeepEqual(printed, expected) {
 		t.Errorf("expected the printed DTO to equal the mapped result,\nwant %+v\ngot  %+v", expected, printed)
 	}
@@ -186,7 +186,7 @@ func TestMetricsNorthStarJsonKeepsFolderNamesWithQuotesAndLetters(t *testing.T) 
 
 	run := runCommandForTest(t, NewMetricsCommand(service, metricsCommandDefaultFolder), "", "north-star", "--json", "x")
 
-	var printed dtos.NorthStarDTO
+	var printed monitordtos.NorthStarDTO
 	if err := json.Unmarshal(bytes.TrimSpace([]byte(run.Stdout)), &printed); err != nil {
 		t.Fatalf("expected valid JSON, got %v:\n%s", err, run.Stdout)
 	}

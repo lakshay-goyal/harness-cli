@@ -7,7 +7,7 @@ import (
 	"time"
 
 	"harness_cli/internal/apperrors/sharederrors"
-	"harness_cli/internal/dtos"
+	"harness_cli/internal/dtos/shareddtos"
 	"harness_cli/internal/models"
 	"harness_cli/internal/repositories/sharedrepositories"
 	"harness_cli/internal/requests"
@@ -243,7 +243,7 @@ func TestStatusJSONPrintsOnlyTheStatusDTO(t *testing.T) {
 	if result.ExitCode != sharederrors.ExitCodeSuccess || result.Stderr != "" {
 		t.Fatalf("expected success and no stderr, got exit %d and %q", result.ExitCode, result.Stderr)
 	}
-	var statusDTO dtos.ProjectStatusDTO
+	var statusDTO shareddtos.ProjectStatusDTO
 	if err := json.Unmarshal([]byte(result.Stdout), &statusDTO); err != nil {
 		t.Fatalf("stdout is not only the DTO as JSON: %v\n%s", err, result.Stdout)
 	}

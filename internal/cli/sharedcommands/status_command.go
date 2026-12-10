@@ -8,8 +8,8 @@ import (
 
 	"github.com/spf13/cobra"
 
-	"harness_cli/internal/dtos"
-	"harness_cli/internal/mappers"
+	"harness_cli/internal/dtos/shareddtos"
+	"harness_cli/internal/mappers/sharedmappers"
 	"harness_cli/internal/services/shared"
 )
 
@@ -63,7 +63,7 @@ func NewStatusCommand(projectService shared.ProjectService) *cobra.Command {
 			}
 
 			// 2. Map to a DTO and print it as JSON or as text.
-			statusDTO := mappers.ToProjectStatusDTO(state)
+			statusDTO := sharedmappers.ToProjectStatusDTO(state)
 			if printAsJSON {
 				return PrintIndentedJSON(command.OutOrStdout(), statusDTO)
 			}
@@ -77,7 +77,7 @@ func NewStatusCommand(projectService shared.ProjectService) *cobra.Command {
 
 // printStatusText prints the four project lines, the build cost, the phase table and a line
 // for every blocked or running phase.
-func printStatusText(output io.Writer, statusDTO dtos.ProjectStatusDTO) error {
+func printStatusText(output io.Writer, statusDTO shareddtos.ProjectStatusDTO) error {
 	fmt.Fprintf(output, "Project: %s\n", StatusPrintableText(statusDTO.Name))
 	fmt.Fprintf(output, "Goal:    %s\n", StatusPrintableText(statusDTO.Goal))
 	fmt.Fprintf(output, "Phase:   %s\n", StatusPrintableText(statusDTO.Phase))
@@ -93,7 +93,7 @@ func printStatusText(output io.Writer, statusDTO dtos.ProjectStatusDTO) error {
 }
 
 // printPhaseTable prints one aligned row per phase, in pipeline order.
-func printPhaseTable(output io.Writer, phaseRows []dtos.PhaseStatusDTO) error {
+func printPhaseTable(output io.Writer, phaseRows []shareddtos.PhaseStatusDTO) error {
 	table := tabwriter.NewWriter(output, statusTableMinimumWidth, statusTableTabWidth, statusTablePadding, statusTablePadCharacter, statusTableFlags)
 	fmt.Fprintln(table, "PHASE\tSTATUS\tATTEMPTS\tGATE\tLATEST DECISION")
 	for _, phaseRow := range phaseRows {
@@ -110,7 +110,7 @@ func printPhaseTable(output io.Writer, phaseRows []dtos.PhaseStatusDTO) error {
 
 // printBlockedAndRunningLines adds a Blocked: line with the reason, or a Running: line with
 // the start time, the attempt and the resume hint, for each phase in pipeline order.
-func printBlockedAndRunningLines(output io.Writer, phaseRows []dtos.PhaseStatusDTO) {
+func printBlockedAndRunningLines(output io.Writer, phaseRows []shareddtos.PhaseStatusDTO) {
 	for _, phaseRow := range phaseRows {
 		if phaseRow.Status == statusBlocked {
 			fmt.Fprintf(output, "Blocked: %s - %s\n", phaseRow.Phase, StatusPrintableText(phaseRow.BlockedReason))

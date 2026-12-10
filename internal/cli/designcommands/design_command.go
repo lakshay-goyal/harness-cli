@@ -9,8 +9,8 @@ import (
 	"harness_cli/internal/adapters"
 	"harness_cli/internal/apperrors/sharederrors"
 	"harness_cli/internal/cli/sharedcommands"
-	"harness_cli/internal/dtos"
-	"harness_cli/internal/mappers"
+	"harness_cli/internal/dtos/designdtos"
+	"harness_cli/internal/mappers/designmappers"
 	"harness_cli/internal/services/design"
 	"harness_cli/internal/services/shared"
 )
@@ -57,7 +57,7 @@ func newDesignCommand(designService design.DesignService) *cobra.Command {
 			}
 
 			// 5. Map to a DTO and print it (also a partial outcome), then hand back the service's error.
-			resultDTO := mappers.ToDesignResultDTO(outcome)
+			resultDTO := designmappers.ToDesignResultDTO(outcome)
 			if printJSON {
 				if printError := sharedcommands.PrintIndentedJSON(command.OutOrStdout(), resultDTO); printError != nil {
 					return printError
@@ -97,7 +97,7 @@ func newDesignPickCommand(designService design.DesignService) *cobra.Command {
 			}
 
 			// 2. Map to a DTO and print.
-			pickDTO := mappers.ToPickResultDTO(arguments[0])
+			pickDTO := designmappers.ToPickResultDTO(arguments[0])
 			if printJSON {
 				return sharedcommands.PrintIndentedJSON(command.OutOrStdout(), pickDTO)
 			}
@@ -156,10 +156,10 @@ func chooseDesignPrompter(command *cobra.Command, noPick bool, answersPath strin
 }
 
 // printDesignResultText prints the variant table, the recommendation and the pick line (spec S38 §4.9).
-func printDesignResultText(output io.Writer, resultDTO dtos.DesignResultDTO) {
+func printDesignResultText(output io.Writer, resultDTO designdtos.DesignResultDTO) {
 	fmt.Fprintf(output, "design · %d variants · run %s\n", len(resultDTO.Variants), resultDTO.DesignRunID)
 	for _, summary := range resultDTO.Variants {
-		fmt.Fprintf(output, "  %s %-12s %s\n", summary.Letter, summary.Style, mappers.ToVariantLineText(summary))
+		fmt.Fprintf(output, "  %s %-12s %s\n", summary.Letter, summary.Style, designmappers.ToVariantLineText(summary))
 	}
 	if resultDTO.Recommended != "" {
 		fmt.Fprintf(output, "recommended: %s\n", resultDTO.Recommended)

@@ -11,8 +11,8 @@ import (
 
 	"harness_cli/internal/apperrors/sharederrors"
 	"harness_cli/internal/apperrors/verifyerrors"
-	"harness_cli/internal/dtos"
-	"harness_cli/internal/mappers"
+	"harness_cli/internal/dtos/verifydtos"
+	"harness_cli/internal/mappers/verifymappers"
 	"harness_cli/internal/models"
 	"harness_cli/internal/requests"
 	"harness_cli/internal/services/verify"
@@ -366,12 +366,12 @@ func TestVerifyCommandWithFixLoopPrintsOnlyJSONOnStdout(t *testing.T) {
 			if result.ExitCode != testCase.expectedExitCode {
 				t.Fatalf("expected exit %d, got %d and %q", testCase.expectedExitCode, result.ExitCode, result.Stderr)
 			}
-			var printed dtos.VerifyReportDTO
+			var printed verifydtos.VerifyReportDTO
 			if err := json.Unmarshal([]byte(result.Stdout), &printed); err != nil {
 				t.Fatalf("expected stdout to be one JSON document, got %v:\n%s", err, result.Stdout)
 			}
 			verifyOutcome := testCase.outcome.Verify
-			expected := mappers.ToVerifyReportDTO(verifyOutcome.Report, verifyOutcome.ReportPath, verifyOutcome.HTMLReportPath, verifyOutcome.GateRecorded)
+			expected := verifymappers.ToVerifyReportDTO(verifyOutcome.Report, verifyOutcome.ReportPath, verifyOutcome.HTMLReportPath, verifyOutcome.GateRecorded)
 			if !reflect.DeepEqual(printed, expected) {
 				t.Errorf("expected %+v, got %+v", expected, printed)
 			}

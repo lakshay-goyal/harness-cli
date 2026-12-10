@@ -11,7 +11,7 @@ import (
 	"harness_cli/internal/apperrors/designerrors"
 	"harness_cli/internal/apperrors/sharederrors"
 	"harness_cli/internal/cli/sharedcommands"
-	"harness_cli/internal/dtos"
+	"harness_cli/internal/dtos/designdtos"
 	"harness_cli/internal/models"
 	"harness_cli/internal/services/shared"
 )
@@ -128,12 +128,12 @@ func designCommandPickedOutcome() models.DesignOutcome {
 }
 
 // designCommandDecodeResult decodes stdout strictly as one DesignResultDTO document.
-func designCommandDecodeResult(t *testing.T, standardOutput string) dtos.DesignResultDTO {
+func designCommandDecodeResult(t *testing.T, standardOutput string) designdtos.DesignResultDTO {
 	t.Helper()
 
 	decoder := json.NewDecoder(strings.NewReader(standardOutput))
 	decoder.DisallowUnknownFields()
-	var result dtos.DesignResultDTO
+	var result designdtos.DesignResultDTO
 	if err := decoder.Decode(&result); err != nil {
 		t.Fatalf("expected stdout to be a DesignResultDTO, got %q: %v", standardOutput, err)
 	}
@@ -344,11 +344,11 @@ func TestDesignPickCommandPrintsThePickLineAndReturnsGuardErrors(t *testing.T) {
 
 		decoder := json.NewDecoder(bytes.NewReader([]byte(result.Stdout)))
 		decoder.DisallowUnknownFields()
-		var pickResult dtos.PickResultDTO
+		var pickResult designdtos.PickResultDTO
 		if err := decoder.Decode(&pickResult); err != nil {
 			t.Fatalf("expected a PickResultDTO on stdout, got %q: %v", result.Stdout, err)
 		}
-		if pickResult != (dtos.PickResultDTO{Picked: "b", SpecPath: ".forge/spec.yaml", Gate: "variant_picked"}) {
+		if pickResult != (designdtos.PickResultDTO{Picked: "b", SpecPath: ".forge/spec.yaml", Gate: "variant_picked"}) {
 			t.Errorf("unexpected pick result %+v", pickResult)
 		}
 	})

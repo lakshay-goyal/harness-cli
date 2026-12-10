@@ -8,7 +8,7 @@ import (
 
 	"harness_cli/internal/apperrors/sharederrors"
 	"harness_cli/internal/assets"
-	"harness_cli/internal/dtos"
+	"harness_cli/internal/dtos/designdtos"
 	"harness_cli/internal/repositories/designrepositories"
 	"harness_cli/internal/services/design"
 	"harness_cli/internal/storage"
@@ -87,7 +87,7 @@ func assertSpecShowJSON(t *testing.T, jsonResult commandTestResult) {
 	if jsonResult.ExitCode != sharederrors.ExitCodeSuccess || jsonResult.Stderr != "" {
 		t.Fatalf("expected success, got exit %d and stderr %q", jsonResult.ExitCode, jsonResult.Stderr)
 	}
-	var specDTO dtos.SpecDTO
+	var specDTO designdtos.SpecDTO
 	if err := json.Unmarshal([]byte(jsonResult.Stdout), &specDTO); err != nil {
 		t.Fatalf("expected only JSON on stdout, got %v:\n%s", err, jsonResult.Stdout)
 	}

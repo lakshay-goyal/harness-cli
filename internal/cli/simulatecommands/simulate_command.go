@@ -9,8 +9,8 @@ import (
 
 	"harness_cli/internal/apperrors/sharederrors"
 	"harness_cli/internal/cli/sharedcommands"
-	"harness_cli/internal/dtos"
-	"harness_cli/internal/mappers"
+	"harness_cli/internal/dtos/simulatedtos"
+	"harness_cli/internal/mappers/simulatemappers"
 	"harness_cli/internal/models"
 	"harness_cli/internal/requests"
 	"harness_cli/internal/services/simulate"
@@ -47,7 +47,7 @@ func NewSimulateCommand(simulationService simulate.SimulationService) *cobra.Com
 			}
 
 			// 3. Map to a DTO and print it first, then return the error so its line comes last.
-			if printError := printSimulationRun(command.OutOrStdout(), mappers.ToSimulationDTO(run), printAsJSON); printError != nil {
+			if printError := printSimulationRun(command.OutOrStdout(), simulatemappers.ToSimulationDTO(run), printAsJSON); printError != nil {
 				return printError
 			}
 			return err
@@ -80,7 +80,7 @@ func simulateFlagErrorField(flagErrorText string) string {
 }
 
 // printSimulationRun prints the DTO as JSON or as the §4.8 text.
-func printSimulationRun(output io.Writer, simulationDTO dtos.SimulationDTO, printAsJSON bool) error {
+func printSimulationRun(output io.Writer, simulationDTO simulatedtos.SimulationDTO, printAsJSON bool) error {
 	if printAsJSON {
 		return sharedcommands.PrintIndentedJSON(output, simulationDTO)
 	}
@@ -90,7 +90,7 @@ func printSimulationRun(output io.Writer, simulationDTO dtos.SimulationDTO, prin
 
 // printSimulationText prints the §4.8 forecast: header, counts, at most 50 timeline lines, the assertions,
 // the extra notes, the L3 line and, for a passing run, the next step. The mapper already cleaned every text.
-func printSimulationText(output io.Writer, simulationDTO dtos.SimulationDTO) {
+func printSimulationText(output io.Writer, simulationDTO simulatedtos.SimulationDTO) {
 	fmt.Fprintf(output, "Simulation %s · window %s · zone %s · seed %d · faults %s\n",
 		simulationDTO.RunID, simulationDTO.Window, simulationDTO.TimeZone, simulationDTO.Seed, simulationFaultsText(simulationDTO.Faults))
 	printSimulationCounts(output, simulationDTO.Metrics)
@@ -125,7 +125,7 @@ func printSimulationCounts(output io.Writer, metrics map[string]string) {
 }
 
 // printSimulationTimeline prints at most 50 timeline lines, then where the rest can be read.
-func printSimulationTimeline(output io.Writer, simulationDTO dtos.SimulationDTO) {
+func printSimulationTimeline(output io.Writer, simulationDTO simulatedtos.SimulationDTO) {
 	for index, line := range simulationDTO.Timeline {
 		if index == maxTimelineLinesInText {
 			hiddenCount := len(simulationDTO.Timeline) - maxTimelineLinesInText
@@ -138,7 +138,7 @@ func printSimulationTimeline(output io.Writer, simulationDTO dtos.SimulationDTO)
 
 // printSimulationAssertions prints one row per assertion; a failed or unknown one adds its message below,
 // indented four spaces.
-func printSimulationAssertions(output io.Writer, assertions []dtos.SimulationAssertionDTO) {
+func printSimulationAssertions(output io.Writer, assertions []simulatedtos.SimulationAssertionDTO) {
 	if len(assertions) == 0 {
 		return
 	}

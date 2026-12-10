@@ -9,8 +9,8 @@ import (
 
 	"harness_cli/internal/apperrors/sharederrors"
 	"harness_cli/internal/cli/sharedcommands"
-	"harness_cli/internal/dtos"
-	"harness_cli/internal/mappers"
+	"harness_cli/internal/dtos/verifydtos"
+	"harness_cli/internal/mappers/verifymappers"
 	"harness_cli/internal/models"
 	"harness_cli/internal/requests"
 	"harness_cli/internal/services/verify"
@@ -125,7 +125,7 @@ func runVerifyWithFixLoop(command *cobra.Command, fixLoopService verify.FixLoopS
 
 // printVerifyOutcome maps one verify run to its DTO and prints it as text or JSON.
 func printVerifyOutcome(output io.Writer, outcome verify.VerifyOutcome, printAsJSON bool) error {
-	reportDTO := mappers.ToVerifyReportDTO(outcome.Report, outcome.ReportPath, outcome.HTMLReportPath, outcome.GateRecorded)
+	reportDTO := verifymappers.ToVerifyReportDTO(outcome.Report, outcome.ReportPath, outcome.HTMLReportPath, outcome.GateRecorded)
 	return printVerifyReport(output, reportDTO, printAsJSON)
 }
 
@@ -158,7 +158,7 @@ func verifyFlagErrorField(flagErrorText string) string {
 }
 
 // printVerifyReport prints the DTO as indented JSON or as the §4.7 text.
-func printVerifyReport(output io.Writer, reportDTO dtos.VerifyReportDTO, printAsJSON bool) error {
+func printVerifyReport(output io.Writer, reportDTO verifydtos.VerifyReportDTO, printAsJSON bool) error {
 	if printAsJSON {
 		return sharedcommands.PrintIndentedJSON(output, reportDTO)
 	}
@@ -167,7 +167,7 @@ func printVerifyReport(output io.Writer, reportDTO dtos.VerifyReportDTO, printAs
 }
 
 // printVerifyText prints the verdict line, one line per layer, the problems, the notes, the paths and the gate.
-func printVerifyText(output io.Writer, reportDTO dtos.VerifyReportDTO) {
+func printVerifyText(output io.Writer, reportDTO verifydtos.VerifyReportDTO) {
 	fmt.Fprintf(output, "verdict: %s (%s, spec %s)\n", reportDTO.Verdict, reportDTO.Workflow, verifyShortSpecHash(reportDTO.SpecHash))
 	for _, layer := range reportDTO.Layers {
 		fmt.Fprintf(output, "  %s  %s  %s  %s\n", layer.Layer, layer.Status, verifyMandatoryText(layer.Mandatory), layer.Summary)

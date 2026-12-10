@@ -10,8 +10,8 @@ import (
 
 	"harness_cli/internal/adapters"
 	"harness_cli/internal/cli/sharedcommands"
-	"harness_cli/internal/dtos"
-	"harness_cli/internal/mappers"
+	"harness_cli/internal/dtos/researchdtos"
+	"harness_cli/internal/mappers/researchmappers"
 	"harness_cli/internal/services/research"
 	"harness_cli/internal/services/shared"
 )
@@ -42,7 +42,7 @@ func NewGapsCommand(gapService research.GapService) *cobra.Command {
 			}
 
 			// 2. Map to a DTO and print it as JSON or as text.
-			analysisDTO := mappers.ToGapAnalysisDTO(analysis.Reference, analysis.Gaps, analysis.Analyzed)
+			analysisDTO := researchmappers.ToGapAnalysisDTO(analysis.Reference, analysis.Gaps, analysis.Analyzed)
 			if printAsJSON {
 				return sharedcommands.PrintIndentedJSON(command.OutOrStdout(), analysisDTO)
 			}
@@ -82,7 +82,7 @@ func newGapsDecideCommand(gapService research.GapService) *cobra.Command {
 			if err != nil {
 				return err
 			}
-			printGapsDecidedLine(command.OutOrStdout(), mappers.ToGapDecisionCountsDTO(gapList))
+			printGapsDecidedLine(command.OutOrStdout(), researchmappers.ToGapDecisionCountsDTO(gapList))
 			return nil
 		},
 	}
@@ -106,7 +106,7 @@ func chooseGapsPrompter(command *cobra.Command, answersPath string) (shared.Prom
 
 // printGapsText prints the reference steps, the gap rows and the next step (S37 §4.7). The mapper has
 // already removed control characters from every text.
-func printGapsText(output io.Writer, analysisDTO dtos.GapAnalysisDTO, researchPassed bool) {
+func printGapsText(output io.Writer, analysisDTO researchdtos.GapAnalysisDTO, researchPassed bool) {
 	stepWord := "steps"
 	if len(analysisDTO.Reference) == 1 {
 		stepWord = "step"
@@ -132,7 +132,7 @@ func printGapsText(output io.Writer, analysisDTO dtos.GapAnalysisDTO, researchPa
 }
 
 // printGapsDecidedLine prints the one summary line of a passed `forge gaps decide` (R25).
-func printGapsDecidedLine(output io.Writer, countsDTO dtos.GapDecisionCountsDTO) {
+func printGapsDecidedLine(output io.Writer, countsDTO researchdtos.GapDecisionCountsDTO) {
 	fmt.Fprintf(output, "Gaps decided: adopted %d · rejected %d (%d override) · deferred %d. Research passed (gate gaps_acknowledged approved).\n",
 		countsDTO.Adopted, countsDTO.Rejected, countsDTO.Overrides, countsDTO.Deferred)
 }

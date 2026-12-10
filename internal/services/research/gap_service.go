@@ -21,8 +21,8 @@ import (
 	"harness_cli/internal/adapters"
 	"harness_cli/internal/apperrors/researcherrors"
 	"harness_cli/internal/assets"
-	"harness_cli/internal/dtos"
-	"harness_cli/internal/mappers"
+	"harness_cli/internal/dtos/researchdtos"
+	"harness_cli/internal/mappers/researchmappers"
 	"harness_cli/internal/models"
 	"harness_cli/internal/repositories/researchrepositories"
 	"harness_cli/internal/services/intake"
@@ -986,7 +986,7 @@ func gapDecisionQuestion(gap models.Gap) models.Question {
 	return models.Question{
 		ID: gap.ID,
 		Text: fmt.Sprintf("%s (%s): your request says %q, practice says %q [%s]",
-			gap.ID, gap.Severity, mappers.ToPlainGapText(gap.RequestSays), mappers.ToPlainGapText(gap.PracticeSays), strings.Join(gap.ClaimIDs, ", ")),
+			gap.ID, gap.Severity, researchmappers.ToPlainGapText(gap.RequestSays), researchmappers.ToPlainGapText(gap.PracticeSays), strings.Join(gap.ClaimIDs, ", ")),
 		Kind:        models.QuestionKindSingleChoice,
 		Options:     options,
 		Recommended: gapAnswerAdopt,
@@ -1152,12 +1152,12 @@ func (service *gapService) blockResearchForRejectedMustGaps(gapIDs []string) err
 
 // countGapDecisions counts the adopted, rejected, deferred and overridden gaps. The counting rule has one
 // home, the mapper, so the gate note and the `forge gaps decide` summary line always agree.
-func countGapDecisions(gapList *models.GapList) dtos.GapDecisionCountsDTO {
-	return mappers.ToGapDecisionCountsDTO(gapList)
+func countGapDecisions(gapList *models.GapList) researchdtos.GapDecisionCountsDTO {
+	return researchmappers.ToGapDecisionCountsDTO(gapList)
 }
 
 // gapGateApprovedNote is the note of an approved gate: the counts, or "no gaps".
-func gapGateApprovedNote(gapList *models.GapList, counts dtos.GapDecisionCountsDTO) string {
+func gapGateApprovedNote(gapList *models.GapList, counts researchdtos.GapDecisionCountsDTO) string {
 	if len(gapList.Gaps) == 0 {
 		return gapGateNoteNoGaps
 	}
