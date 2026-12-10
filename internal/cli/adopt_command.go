@@ -1,7 +1,6 @@
 package cli
 
 import (
-	"encoding/json"
 	"fmt"
 	"io"
 	"strings"
@@ -67,12 +66,7 @@ func adoptFlagError(command *cobra.Command, err error) error {
 // printAdoptOutcome prints the outcome as indented JSON or as the §4.6 text.
 func printAdoptOutcome(output io.Writer, outcomeDTO dtos.AdoptOutcomeDTO, printAsJSON bool) error {
 	if printAsJSON {
-		data, err := json.MarshalIndent(outcomeDTO, "", "  ")
-		if err != nil {
-			return err
-		}
-		_, err = fmt.Fprintf(output, "%s\n", data)
-		return err
+		return printIndentedJSON(output, outcomeDTO)
 	}
 	printAdoptText(output, outcomeDTO)
 	return nil
