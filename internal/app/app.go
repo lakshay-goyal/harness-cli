@@ -145,10 +145,10 @@ type agentAdapters struct {
 	JudgeAdapter  adapters.JudgeAdapter
 }
 
-// newApplication builds every service in dependency order. shared is nil for the live App and holds the
+// newApplication builds every service in dependency order. sharedAdapters is nil for the live App and holds the
 // live adapters for a candidate App (S63 update workspaces).
 func newApplication(appConfig config.Config, forgeFileStore storage.FileStore, projectFileStore storage.FileStore,
-	appLogger *slog.Logger, shared *agentAdapters, currentTime func() time.Time) (*App, error) {
+	appLogger *slog.Logger, sharedAdapters *agentAdapters, currentTime func() time.Time) (*App, error) {
 	application := &App{Config: appConfig, Logger: appLogger, ProjectFileStore: projectFileStore,
 		SecretScanner: services.NewSecretScanner(), CurrentTime: currentTime}
 	builtRepositories := newRepositorySet(forgeFileStore, projectFileStore)
@@ -165,7 +165,7 @@ func newApplication(appConfig config.Config, forgeFileStore storage.FileStore, p
 	}
 	addLintService(application, builtRepositories)
 	addRecipeService(application, builtRepositories)
-	addAgentAdapters(application, shared)
+	addAgentAdapters(application, sharedAdapters)
 	err = addSlotEngine(application)
 	if err != nil {
 		return nil, err
@@ -424,11 +424,11 @@ func addRecipeService(application *App, builtRepositories repositorySet) {
 // addAgentAdapters copies the shared adapters when given (candidate App), else builds the process runner, the
 // core and the judge. It needs ToolGateService and ProfileService, so it runs after addAgentServices.
 // A bad setting becomes a stand-in adapter (D03).
-func addAgentAdapters(application *App, shared *agentAdapters) {
-	if shared != nil {
-		application.ProcessRunner = shared.ProcessRunner
-		application.CoreAdapter = shared.CoreAdapter
-		application.JudgeAdapter = shared.JudgeAdapter
+func addAgentAdapters(application *App, sharedAdapters *agentAdapters) {
+	if sharedAdapters != nil {
+		application.ProcessRunner = sharedAdapters.ProcessRunner
+		application.CoreAdapter = sharedAdapters.CoreAdapter
+		application.JudgeAdapter = sharedAdapters.JudgeAdapter
 		return
 	}
 	application.ProcessRunner = adapters.NewProcessRunner()
@@ -1211,7 +1211,7 @@ func addUpdateService(application *App, builtRepositories repositorySet, forgeFi
 	forgeDirectory string) error {
 	application.CandidateServicesFactory = candidateServicesFactory{
 		liveConfig: application.Config, forgeDirectory: forgeDirectory, logger: application.Logger,
-		shared: agentAdapters{ProcessRunner: application.ProcessRunner, CoreAdapter: application.CoreAdapter,
+		sharedAdapters: agentAdapters{ProcessRunner: application.ProcessRunner, CoreAdapter: application.CoreAdapter,
 			JudgeAdapter: application.JudgeAdapter},
 	}
 	updateService, err := services.NewUpdateService(newUpdateDependencies(application, builtRepositories, forgeFileStore))
@@ -1248,7 +1248,7 @@ type candidateServicesFactory struct {
 	liveConfig     config.Config
 	forgeDirectory string // absolute FORGE_DIR of the live App
 	logger         *slog.Logger
-	shared         agentAdapters
+	sharedAdapters agentAdapters
 }
 
 // OpenWorkspace builds a candidate App over the workspace folders and returns the services S63 uses. Folders
@@ -1264,7 +1264,7 @@ func (factory candidateServicesFactory) OpenWorkspace(workspace models.UpdateWor
 	candidateForgeStore := storage.NewLocalFileStore(candidateConfig.ForgeDirectory)
 	candidateProjectStore := storage.NewLocalFileStore(candidateConfig.ProjectDirectory)
 	candidateApplication, err := newApplication(candidateConfig, candidateForgeStore, candidateProjectStore,
-		factory.logger, &factory.shared, currentTime)
+		factory.logger, &factory.sharedAdapters, currentTime)
 	if err != nil {
 		return services.CandidateServices{}, err
 	}
