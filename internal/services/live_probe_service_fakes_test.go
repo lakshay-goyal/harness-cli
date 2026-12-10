@@ -345,3 +345,17 @@ func liveProbeLogLines(logText string, parts ...string) []string {
 	}
 	return matching
 }
+
+// liveProbeExistsFailingStore fails FileExists for one path and passes every other call to the store inside.
+type liveProbeExistsFailingStore struct {
+	storage.FileStore
+	failPath string
+}
+
+// FileExists fails for the scripted path.
+func (store liveProbeExistsFailingStore) FileExists(relativePath string) (bool, error) {
+	if relativePath == store.failPath {
+		return false, testutil.ErrDiskFull
+	}
+	return store.FileStore.FileExists(relativePath)
+}

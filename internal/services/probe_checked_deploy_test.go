@@ -1,3 +1,5 @@
+// Tests of the deploy decorator NewProbeCheckedDeployService. It lives in live_probe_service.go, next to the probe
+// feature it calls (beginner-first style, D39), so there is no probe_checked_deploy.go.
 package services
 
 import (

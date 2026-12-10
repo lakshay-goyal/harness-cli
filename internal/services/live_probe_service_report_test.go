@@ -100,6 +100,9 @@ func TestDecodeLiveProbeReportRefusesBadOrInconsistentReports(t *testing.T) {
 		{name: "finder E41 a byte order mark", stdout: func(t *testing.T) string { return "\ufeff" + liveProbeReportWith(t, `"version"`, `"version"`) }},
 		{name: "finder E41 a blank first line", stdout: func(t *testing.T) string { return "\n" + liveProbeReportWith(t, `"version"`, `"version"`) }},
 		{name: "finder E41 garbage after the line", stdout: func(t *testing.T) string { return liveProbeReportWith(t, `"version"`, `"version"`) + "\nDone.\n" }},
+		{name: "a second JSON value on the same line", stdout: func(t *testing.T) string {
+			return liveProbeReportWith(t, `"version"`, `"version"`) + " {}\n"
+		}},
 		{name: "not JSON", stdout: func(t *testing.T) string { return "hello\n" }},
 		{name: "finder E43 schema_version 2", stdout: func(t *testing.T) string { return liveProbeReportWith(t, `"schema_version":1`, `"schema_version":2`) }},
 		{name: "finder E43 another run id", stdout: func(t *testing.T) string {
@@ -198,6 +201,7 @@ func liveProbeCheckReportsThroughProbeLive(t *testing.T) {
 		{name: "E17 two JSON lines", stdout: func(t *testing.T) string { return passedLine(t) + "\n" + passedLine(t) }, wantReason: "bad_report"},
 		{name: "E17 2 MiB", stdout: func(t *testing.T) string { return strings.Repeat(" ", 2<<20) + passedLine(t) }, wantReason: "bad_report"},
 		{name: "finder E41 empty stdout", stdout: func(t *testing.T) string { return "\n" }, wantReason: "bad_report"},
+		{name: "a second JSON value on the same line", stdout: func(t *testing.T) string { return passedLine(t) + " {}\n" }, wantReason: "bad_report"},
 		{name: "E17 exit 3", stdout: passedLine, exitCode: 3, wantReason: "bad_exit"},
 		{name: "E17 exit 0 with status failed", stdout: failedLine, exitCode: 0, wantReason: "inconsistent_report"},
 		{name: "exit 1 with status passed", stdout: passedLine, exitCode: 1, wantReason: "inconsistent_report"},
