@@ -1,7 +1,7 @@
 package execution
 
 import (
-	"harness_cli/internal/adapters"
+	"harness_cli/internal/adapters/eventadapters"
 	"harness_cli/internal/apperrors/sharederrors"
 	"harness_cli/internal/models/pipelinemodels"
 	"harness_cli/internal/models/sharedmodels"
@@ -21,7 +21,7 @@ func isDefaultConfirmYes(question sharedmodels.Question, answer sharedmodels.Ans
 // execStatusOf is the result status: the pipeline's own status, or failed when it gave none.
 func execStatusOf(pipelineResult pipelinemodels.PipelineResult) string {
 	if pipelineResult.Status == "" {
-		return adapters.ExecStatusFailed
+		return eventadapters.ExecStatusFailed
 	}
 	return string(pipelineResult.Status)
 }

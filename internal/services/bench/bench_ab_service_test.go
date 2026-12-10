@@ -15,7 +15,7 @@ import (
 	"testing"
 	"time"
 
-	"harness_cli/internal/adapters"
+	"harness_cli/internal/adapters/processadapters"
 	"harness_cli/internal/apperrors/bencherrors"
 	"harness_cli/internal/apperrors/sharederrors"
 	"harness_cli/internal/models/benchmodels"
@@ -118,7 +118,7 @@ func benchABStepKey(label string, taskID string) string {
 
 // benchABVersionStep is what one fake `<binary> version` call does.
 type benchABVersionStep struct {
-	result adapters.ProcessResult
+	result processadapters.ProcessResult
 	err    error
 }
 
@@ -128,7 +128,7 @@ type benchABFakeProcessRunner struct {
 	lookPathResults map[string]string             // program → resolved path; missing = not found
 	versionSteps    map[string]benchABVersionStep // resolved path → what version does; missing = prints "forge test"
 	lookPathed      []string
-	requests        []adapters.ProcessRequest
+	requests        []processadapters.ProcessRequest
 }
 
 // LookPath returns the scripted path or exec's not-found error.
@@ -142,14 +142,14 @@ func (runner *benchABFakeProcessRunner) LookPath(program string) (string, error)
 }
 
 // Run records the request, stops on a done context like the real runner, and plays the version step.
-func (runner *benchABFakeProcessRunner) Run(ctx context.Context, request adapters.ProcessRequest) (adapters.ProcessResult, error) {
+func (runner *benchABFakeProcessRunner) Run(ctx context.Context, request processadapters.ProcessRequest) (processadapters.ProcessResult, error) {
 	runner.requests = append(runner.requests, request)
 	if err := ctx.Err(); err != nil {
-		return adapters.ProcessResult{}, err
+		return processadapters.ProcessResult{}, err
 	}
 	step, isScripted := runner.versionSteps[request.Command[0]]
 	if !isScripted {
-		return adapters.ProcessResult{ExitCode: 0, Stdout: []byte("forge test\n")}, nil
+		return processadapters.ProcessResult{ExitCode: 0, Stdout: []byte("forge test\n")}, nil
 	}
 	return step.result, step.err
 }
@@ -159,8 +159,8 @@ func newBenchABFakeProcessRunner() *benchABFakeProcessRunner {
 	return &benchABFakeProcessRunner{
 		lookPathResults: map[string]string{benchABBaselinePath: benchABBaselinePath, benchABCandidatePath: benchABCandidatePath},
 		versionSteps: map[string]benchABVersionStep{
-			benchABBaselinePath:  {result: adapters.ProcessResult{Stdout: []byte("forge 0.9.0\n")}},
-			benchABCandidatePath: {result: adapters.ProcessResult{Stdout: []byte("forge 0.10.0-dev\nbuilt today\n")}},
+			benchABBaselinePath:  {result: processadapters.ProcessResult{Stdout: []byte("forge 0.9.0\n")}},
+			benchABCandidatePath: {result: processadapters.ProcessResult{Stdout: []byte("forge 0.10.0-dev\nbuilt today\n")}},
 		},
 	}
 }
@@ -456,16 +456,16 @@ func TestRunABWithBrokenArmBinaryReturnsArmUnavailable(t *testing.T) {
 			runner.versionSteps[benchABCandidatePath] = benchABVersionStep{err: context.DeadlineExceeded}
 		}, benchmodels.ABArmCandidate, "version timed out after 30s"},
 		{"candidate version exits 2 (E04)", func(runner *benchABFakeProcessRunner) {
-			runner.versionSteps[benchABCandidatePath] = benchABVersionStep{result: adapters.ProcessResult{ExitCode: 2, Stdout: []byte("forge 1\n")}}
+			runner.versionSteps[benchABCandidatePath] = benchABVersionStep{result: processadapters.ProcessResult{ExitCode: 2, Stdout: []byte("forge 1\n")}}
 		}, benchmodels.ABArmCandidate, "version exited 2"},
 		{"candidate version killed by a signal (N13)", func(runner *benchABFakeProcessRunner) {
-			runner.versionSteps[benchABCandidatePath] = benchABVersionStep{result: adapters.ProcessResult{ExitCode: -1}}
+			runner.versionSteps[benchABCandidatePath] = benchABVersionStep{result: processadapters.ProcessResult{ExitCode: -1}}
 		}, benchmodels.ABArmCandidate, "version exited -1"},
 		{"candidate version prints nothing (E05)", func(runner *benchABFakeProcessRunner) {
-			runner.versionSteps[benchABCandidatePath] = benchABVersionStep{result: adapters.ProcessResult{ExitCode: 0}}
+			runner.versionSteps[benchABCandidatePath] = benchABVersionStep{result: processadapters.ProcessResult{ExitCode: 0}}
 		}, benchmodels.ABArmCandidate, "version printed nothing"},
 		{"candidate version prints a blank first line (N11)", func(runner *benchABFakeProcessRunner) {
-			runner.versionSteps[benchABCandidatePath] = benchABVersionStep{result: adapters.ProcessResult{Stdout: []byte("   \nforge 1.0\n")}}
+			runner.versionSteps[benchABCandidatePath] = benchABVersionStep{result: processadapters.ProcessResult{Stdout: []byte("   \nforge 1.0\n")}}
 		}, benchmodels.ABArmCandidate, "version printed nothing"},
 	}
 
@@ -512,7 +512,7 @@ func TestRunABResolvesBareBinaryNameToAbsolutePath(t *testing.T) {
 		world := newBenchABTestWorld("task-a")
 		world.processRunner.lookPathResults["forge"] = "/usr/local/bin/forge"
 		world.processRunner.versionSteps["/usr/local/bin/forge"] = benchABVersionStep{
-			result: adapters.ProcessResult{Stdout: []byte(strings.Repeat("v", 250) + "\nsecond line\n")},
+			result: processadapters.ProcessResult{Stdout: []byte(strings.Repeat("v", 250) + "\nsecond line\n")},
 		}
 		request := benchABRequest()
 		request.BaselineBinary = "forge"

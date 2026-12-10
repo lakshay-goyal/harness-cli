@@ -9,7 +9,7 @@ import (
 	"unicode"
 	"unicode/utf8"
 
-	"harness_cli/internal/adapters"
+	"harness_cli/internal/adapters/prompteradapters"
 	"harness_cli/internal/apperrors/bencherrors"
 	"harness_cli/internal/apperrors/sharederrors"
 	"harness_cli/internal/models/benchmodels"
@@ -167,7 +167,7 @@ func guardBenchTask(task benchmodels.BenchTask) error {
 	if !benchRunnerListHolds(benchRunnerFeasibilities, task.Feasibility) {
 		return bencherrors.NewErrInvalidBenchTask(task.ID, fmt.Sprintf(benchTaskReasonBadFeasibility, task.Feasibility), nil)
 	}
-	if err := adapters.CheckPersona(task.Persona); err != nil {
+	if err := prompteradapters.CheckPersona(task.Persona); err != nil {
 		return bencherrors.NewErrInvalidBenchTask(task.ID, err.Error(), err)
 	}
 	return nil

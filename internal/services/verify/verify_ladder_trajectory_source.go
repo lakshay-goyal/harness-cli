@@ -5,7 +5,7 @@ import (
 	"encoding/json"
 	"strings"
 
-	"harness_cli/internal/adapters"
+	"harness_cli/internal/adapters/eventadapters"
 	"harness_cli/internal/models/designmodels"
 	"harness_cli/internal/repositories/sharedrepositories"
 	"harness_cli/internal/services/design"
@@ -14,14 +14,14 @@ import (
 // Agent eval runs are recorded in events.jsonl under run ids that pin the spec hash, the node and the case.
 const (
 	AgentEvalRunIDPrefix    = "agent-eval-"
-	OutcomeCheckEventType   = adapters.EventTypeOutcomeCheck // "outcome_check"; S07's twelfth event type
+	OutcomeCheckEventType   = eventadapters.EventTypeOutcomeCheck // "outcome_check"; S07's twelfth event type
 	agentEvalSpecHashLength = 12
 	maxAgentEvalRunsPerNode = 50
 )
 
 // OutcomeCheckEventData is the data of one outcome_check event: a state check on the final state of one agent eval run.
 // It is S07's payload struct for that type.
-type OutcomeCheckEventData = adapters.OutcomeCheckPayload
+type OutcomeCheckEventData = eventadapters.OutcomeCheckPayload
 
 // AgentEvalRunID returns the run id an agent eval run must use: agent-eval-<12 hex>-<node id>-<case id>.
 func AgentEvalRunID(specHash string, nodeID string, caseID string) string {
@@ -54,7 +54,7 @@ func NewEventLogTrajectorySource(eventRepository sharedrepositories.EventReposit
 type agentEvalRunGroup struct {
 	runID  string
 	caseID string
-	events []adapters.Event
+	events []eventadapters.Event
 }
 
 // CollectTrajectories returns the last recorded eval runs of one agent node for this exact spec (R22, R23).
@@ -87,7 +87,7 @@ func (source *eventLogTrajectorySource) CollectTrajectories(ctx context.Context,
 
 // groupAgentEvalRuns collects the events whose run id starts with the prefix and has a case id after it,
 // one group per run id in the order the run first appears. Every other event is ignored.
-func groupAgentEvalRuns(events []adapters.Event, runIDPrefix string) []*agentEvalRunGroup {
+func groupAgentEvalRuns(events []eventadapters.Event, runIDPrefix string) []*agentEvalRunGroup {
 	groups := []*agentEvalRunGroup{}
 	groupsByRunID := map[string]*agentEvalRunGroup{}
 	for _, event := range events {

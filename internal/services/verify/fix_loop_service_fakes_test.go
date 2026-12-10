@@ -10,7 +10,8 @@ import (
 	"testing"
 	"time"
 
-	"harness_cli/internal/adapters"
+	"harness_cli/internal/adapters/coreadapters"
+	"harness_cli/internal/adapters/eventadapters"
 	"harness_cli/internal/apperrors/sharederrors"
 	"harness_cli/internal/apperrors/verifyerrors"
 	"harness_cli/internal/models/designmodels"
@@ -305,31 +306,31 @@ type fixLoopFakeCoreAdapter struct {
 	t        *testing.T
 	answers  []fixLoopCoreAnswer
 	cancel   context.CancelFunc
-	requests []adapters.AgentRunRequest
-	sinks    []adapters.EventSink
+	requests []coreadapters.AgentRunRequest
+	sinks    []eventadapters.EventSink
 }
 
 // Run records the request and returns the next scripted answer. A run after a cancel returns the context error.
-func (core *fixLoopFakeCoreAdapter) Run(ctx context.Context, request adapters.AgentRunRequest, sink adapters.EventSink) (adapters.AgentRunResult, error) {
+func (core *fixLoopFakeCoreAdapter) Run(ctx context.Context, request coreadapters.AgentRunRequest, sink eventadapters.EventSink) (coreadapters.AgentRunResult, error) {
 	core.requests = append(core.requests, request)
 	core.sinks = append(core.sinks, sink)
 	if ctx.Err() != nil {
-		return adapters.AgentRunResult{}, ctx.Err()
+		return coreadapters.AgentRunResult{}, ctx.Err()
 	}
 	if len(core.answers) == 0 {
 		core.t.Errorf("unexpected builder run %d", len(core.requests))
-		return adapters.AgentRunResult{}, errFixLoopUnscripted
+		return coreadapters.AgentRunResult{}, errFixLoopUnscripted
 	}
 	answer := core.answers[0]
 	core.answers = core.answers[1:]
 	if answer.cancelFirst {
 		core.cancel()
-		return adapters.AgentRunResult{}, ctx.Err()
+		return coreadapters.AgentRunResult{}, ctx.Err()
 	}
-	result := adapters.AgentRunResult{
+	result := coreadapters.AgentRunResult{
 		SessionID:            "session-fix",
 		StructuredOutputJSON: answer.output,
-		Usage:                adapters.Usage{Model: "claude-opus-5-5", InputTokens: answer.inputTokens, OutputTokens: answer.outputTokens},
+		Usage:                eventadapters.Usage{Model: "claude-opus-5-5", InputTokens: answer.inputTokens, OutputTokens: answer.outputTokens},
 		StopReason:           answer.stopReason,
 		NumTurns:             3,
 	}
@@ -347,7 +348,7 @@ func fixLoopAnswer(t *testing.T, nodeID string, body string, prompt string) fixL
 	t.Helper()
 	return fixLoopCoreAnswer{
 		output:     nodeBodyAnswer(t, nodeID, body, prompt, ""),
-		stopReason: adapters.StopReasonCompleted, inputTokens: fixLoopInputTokens, outputTokens: fixLoopOutputTokens,
+		stopReason: coreadapters.StopReasonCompleted, inputTokens: fixLoopInputTokens, outputTokens: fixLoopOutputTokens,
 	}
 }
 

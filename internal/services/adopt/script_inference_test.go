@@ -7,7 +7,7 @@ import (
 	"strings"
 	"testing"
 
-	"harness_cli/internal/adapters"
+	"harness_cli/internal/adapters/coreadapters"
 	"harness_cli/internal/apperrors/adopterrors"
 	"harness_cli/internal/apperrors/sharederrors"
 	"harness_cli/internal/models/adoptmodels"
@@ -170,7 +170,7 @@ func TestInferSpecFromScriptRepairsOnceThenFails(t *testing.T) {
 		reply       adoptCoreReply
 		wantProblem string
 	}{
-		{"stopped at max turns", adoptCoreReply{stopReason: adapters.StopReasonMaxTurns, structuredOutput: adoptTestValidProposalText()}, "the run stopped: max_turns"},
+		{"stopped at max turns", adoptCoreReply{stopReason: coreadapters.StopReasonMaxTurns, structuredOutput: adoptTestValidProposalText()}, "the run stopped: max_turns"},
 		{"no structured output", adoptCoreReply{}, "no structured output"},
 		{"larger than 1 MiB", adoptCoreReply{structuredOutput: `{"x":"` + strings.Repeat("a", 1<<20) + `"}`}, "structured output is larger than 1 MiB"},
 		{"not json", adoptCoreReply{structuredOutput: `not json at all`}, "proposal is not valid JSON"},

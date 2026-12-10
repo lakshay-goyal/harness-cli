@@ -7,7 +7,7 @@ import (
 	"strings"
 	"testing"
 
-	"harness_cli/internal/adapters"
+	"harness_cli/internal/adapters/coreadapters"
 	"harness_cli/internal/apperrors/researcherrors"
 	"harness_cli/internal/apperrors/sharederrors"
 	"harness_cli/internal/models/researchmodels"
@@ -482,7 +482,7 @@ func TestRunFacetsWithCorruptStagedOutputReturnsCorrupt(t *testing.T) {
 func TestRunFacetsRerunsOnlyTheFacetThatDidNotFinish(t *testing.T) {
 	t.Run("a facet that failed in the previous run", func(t *testing.T) {
 		fixture := newResearchFacetTestFixture()
-		fixture.core.answers[researchmodels.ClaimFacetPlatform] = facetFakeAnswer{stopReason: adapters.StopReasonMaxTurns}
+		fixture.core.answers[researchmodels.ClaimFacetPlatform] = facetFakeAnswer{stopReason: coreadapters.StopReasonMaxTurns}
 		_, firstError := fixture.runFacets()
 		firstPlatformRunID := fixture.core.requests[researchFacetTestIndex(researchmodels.ClaimFacetPlatform)].RunID
 		fixture.core.answers = map[string]facetFakeAnswer{}

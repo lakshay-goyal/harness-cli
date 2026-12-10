@@ -7,7 +7,7 @@ import (
 	"strings"
 	"testing"
 
-	"harness_cli/internal/adapters"
+	"harness_cli/internal/adapters/prompteradapters"
 	"harness_cli/internal/apperrors/sharederrors"
 	"harness_cli/internal/apperrors/verifyerrors"
 	"harness_cli/internal/cli/sharedcommands"
@@ -68,7 +68,7 @@ func TestAcceptCommandUsesTheAnswerFilePrompterWithAnswersFlag(t *testing.T) {
 	if len(service.prompters) != 1 || service.runIDs[0] != acceptCommandRunID {
 		t.Fatalf("expected one call with the run id, got %v", service.runIDs)
 	}
-	if _, isAnswerFile := service.prompters[0].(*adapters.AnswerFilePrompter); !isAnswerFile {
+	if _, isAnswerFile := service.prompters[0].(*prompteradapters.AnswerFilePrompter); !isAnswerFile {
 		t.Errorf("expected an AnswerFilePrompter, got %T", service.prompters[0])
 	}
 }

@@ -14,7 +14,9 @@ import (
 	"time"
 	"unicode"
 
-	"harness_cli/internal/adapters"
+	"harness_cli/internal/adapters/coreadapters"
+	"harness_cli/internal/adapters/eventadapters"
+	"harness_cli/internal/adapters/prompteradapters"
 	"harness_cli/internal/apperrors/intakeerrors"
 	"harness_cli/internal/assets"
 	"harness_cli/internal/models/intakemodels"
@@ -93,8 +95,8 @@ type IntakeDependencies struct {
 	IntentService    IntentService                       // S04: GetIntent, CheckIntent, IntentHash
 	IntentRepository intakerepositories.IntentRepository // S04: SaveIntent
 	ProfileService   shared.ProfileService               // S08
-	CoreAdapter      adapters.CoreAdapter                // S07
-	EventSink        adapters.EventSink                  // S07 (EventLogService in production)
+	CoreAdapter      coreadapters.CoreAdapter            // S07
+	EventSink        eventadapters.EventSink             // S07 (EventLogService in production)
 }
 
 // IntakeSettings are plain values from wiring.
@@ -462,8 +464,8 @@ func intakeAnswerValues(question sharedmodels.Question, answer sharedmodels.Answ
 
 // emitQuestionEvent sends a question event for the question about to be asked.
 func (service *intakeService) emitQuestionEvent(question sharedmodels.Question, progress *intakeProgress) error {
-	data := adapters.QuestionData{QuestionID: question.ID, Text: question.Text}
-	return service.emitIntakeEvent(adapters.EventTypeQuestion, data, progress)
+	data := eventadapters.QuestionData{QuestionID: question.ID, Text: question.Text}
+	return service.emitIntakeEvent(eventadapters.EventTypeQuestion, data, progress)
 }
 
 // emitAnswerEvent sends an answer event: the values joined by ", ", or "(default)" for the default.
@@ -472,8 +474,8 @@ func (service *intakeService) emitAnswerEvent(question sharedmodels.Question, an
 	if answer.UsedDefault {
 		answerText = intakeAnswerDefaultText
 	}
-	data := adapters.AnswerData{QuestionID: question.ID, Text: answerText}
-	return service.emitIntakeEvent(adapters.EventTypeAnswer, data, progress)
+	data := eventadapters.AnswerData{QuestionID: question.ID, Text: answerText}
+	return service.emitIntakeEvent(eventadapters.EventTypeAnswer, data, progress)
 }
 
 // emitIntakeEvent marshals the payload and sends one event with the interview's run id.
@@ -482,12 +484,12 @@ func (service *intakeService) emitIntakeEvent(eventType string, data any, progre
 	if err != nil {
 		return intakeerrors.NewErrIntakeInternal("event", err)
 	}
-	event := adapters.Event{
+	event := eventadapters.Event{
 		At:            service.currentTime(),
 		RunID:         progress.runIdentifier,
 		Type:          eventType,
 		Data:          encodedData,
-		SchemaVersion: adapters.CurrentEventSchemaVersion,
+		SchemaVersion: eventadapters.CurrentEventSchemaVersion,
 	}
 	return service.dependencies.EventSink.Emit(event)
 }
@@ -642,7 +644,7 @@ func (service *intakeService) rewordQuestion(question sharedmodels.Question, pro
 	if recommended := sanitizeIntakeModelText(proposed.Recommended); recommended != "" {
 		reworded.Recommended = recommended
 	}
-	if err := adapters.CheckQuestion(reworded); err != nil {
+	if err := prompteradapters.CheckQuestion(reworded); err != nil {
 		return question
 	}
 	return reworded
@@ -689,8 +691,8 @@ func (service *intakeService) runInterviewerCall(ctx context.Context, task strin
 }
 
 // buildInterviewerRequest fills the agent run request from the interviewer profile (spec S29 §4.5).
-func (service *intakeService) buildInterviewerRequest(profile *sharedmodels.AgentProfile, systemPrompt string, prompt string, schemaJSON []byte, runIdentifier string, tokensLeft int) adapters.AgentRunRequest {
-	return adapters.AgentRunRequest{
+func (service *intakeService) buildInterviewerRequest(profile *sharedmodels.AgentProfile, systemPrompt string, prompt string, schemaJSON []byte, runIdentifier string, tokensLeft int) coreadapters.AgentRunRequest {
+	return coreadapters.AgentRunRequest{
 		RunID:            runIdentifier,
 		ProfileName:      sharedmodels.ProfileInterviewer,
 		SystemPrompt:     systemPrompt,
@@ -714,14 +716,14 @@ func (service *intakeService) interviewerCallTimeout() time.Duration {
 }
 
 // intakeCallFailureReason says why a finished call cannot be used, or "" when it can.
-func intakeCallFailureReason(result adapters.AgentRunResult, runError error) string {
+func intakeCallFailureReason(result coreadapters.AgentRunResult, runError error) string {
 	if errors.Is(runError, context.DeadlineExceeded) {
 		return intakeSkipTimeout
 	}
 	if runError != nil {
 		return intakeSkipCoreError
 	}
-	if result.StopReason != adapters.StopReasonCompleted {
+	if result.StopReason != coreadapters.StopReasonCompleted {
 		return intakeSkipStopReason
 	}
 	if len(bytes.TrimSpace(result.StructuredOutputJSON)) == 0 {

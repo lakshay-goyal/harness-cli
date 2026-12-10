@@ -9,7 +9,7 @@ import (
 	"strings"
 	"testing"
 
-	"harness_cli/internal/adapters"
+	"harness_cli/internal/adapters/processadapters"
 	"harness_cli/internal/apperrors/designerrors"
 	"harness_cli/internal/apperrors/sharederrors"
 	"harness_cli/internal/logger"
@@ -76,7 +76,7 @@ func newL1FixtureOnSpecStore(t *testing.T, specStore storage.FileStore, filesWit
 	testLogger := logger.NewWithWriter(&logOutput, "debug")
 	specService := design.NewSpecService(designrepositories.NewSpecRepository(specStore), testutil.DiscardLogger())
 	projectFile := storage.NewMemoryFileStore()
-	fakeRunner := &fakeL1NodeRunner{version: "v22.18.0", recordRuns: workerLimit == 1, resultsByPath: map[string]adapters.NodeRunResult{}}
+	fakeRunner := &fakeL1NodeRunner{version: "v22.18.0", recordRuns: workerLimit == 1, resultsByPath: map[string]processadapters.NodeRunResult{}}
 	for nodeID, report := range filesWithReports {
 		path := NodeTestFilePath(nodeID)
 		if err := projectFile.WriteFile(path, []byte("// test")); err != nil {
@@ -86,7 +86,7 @@ func newL1FixtureOnSpecStore(t *testing.T, specStore storage.FileStore, filesWit
 		if strings.Contains(report, "<failure") {
 			exitCode = 1
 		}
-		fakeRunner.resultsByPath[path] = adapters.NodeRunResult{ExitCode: exitCode, Stdout: []byte(report)}
+		fakeRunner.resultsByPath[path] = processadapters.NodeRunResult{ExitCode: exitCode, Stdout: []byte(report)}
 	}
 	testFileRunner := NewNodeTestFileRunner(fakeRunner, projectFile, NodeTestFileRunnerSettings{})
 	service := NewL1RunnerService(specService, testFileRunner, L1RunnerSettings{WorkerLimit: workerLimit}, testLogger)

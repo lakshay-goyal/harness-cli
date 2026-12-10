@@ -10,7 +10,8 @@ import (
 	"log/slog"
 	"strings"
 
-	"harness_cli/internal/adapters"
+	"harness_cli/internal/adapters/coreadapters"
+	"harness_cli/internal/adapters/eventadapters"
 	"harness_cli/internal/apperrors/verifyerrors"
 	"harness_cli/internal/models/designmodels"
 	"harness_cli/internal/models/intakemodels"
@@ -86,12 +87,12 @@ const (
 )
 
 type evalSetGenerator struct {
-	core   adapters.CoreAdapter
+	core   coreadapters.CoreAdapter
 	logger *slog.Logger
 }
 
 // NewEvalSetGenerator creates the EvalSetGenerator that asks the core for golden cases.
-func NewEvalSetGenerator(core adapters.CoreAdapter, logger *slog.Logger) EvalSetGenerator {
+func NewEvalSetGenerator(core coreadapters.CoreAdapter, logger *slog.Logger) EvalSetGenerator {
 	return &evalSetGenerator{core: core, logger: logger}
 }
 
@@ -150,7 +151,7 @@ func (generator *evalSetGenerator) GenerateEvalSet(ctx context.Context, request 
 type discardingEventSink struct{}
 
 // Emit accepts the event and keeps nothing.
-func (sink discardingEventSink) Emit(event adapters.Event) error {
+func (sink discardingEventSink) Emit(event eventadapters.Event) error {
 	return nil
 }
 
@@ -185,12 +186,12 @@ type goldenCaseClaimMaterial struct {
 
 // buildGoldenCaseRunRequest builds the one verifier run: no tools, 3 turns, 50 000 tokens, the golden schema.
 // json.Marshal escapes < and >, so no material can close the <data> block early.
-func buildGoldenCaseRunRequest(request EvalGenerationRequest, inputSchemas map[string]designmodels.JSONSchemaSubset) (adapters.AgentRunRequest, error) {
+func buildGoldenCaseRunRequest(request EvalGenerationRequest, inputSchemas map[string]designmodels.JSONSchemaSubset) (coreadapters.AgentRunRequest, error) {
 	materialsJSON, err := json.Marshal(buildGoldenCaseMaterials(request, inputSchemas))
 	if err != nil {
-		return adapters.AgentRunRequest{}, err
+		return coreadapters.AgentRunRequest{}, err
 	}
-	return adapters.AgentRunRequest{
+	return coreadapters.AgentRunRequest{
 		RunID:            goldenCaseRunIDPrefix + request.Node.ID,
 		ProfileName:      goldenCaseProfileName,
 		SystemPrompt:     fmt.Sprintf(goldenCaseSystemPromptTemplate, GoldenCaseCount),
@@ -222,11 +223,11 @@ func buildGoldenCaseMaterials(request EvalGenerationRequest, inputSchemas map[st
 }
 
 // readGoldenCaseAnswer returns the raw cases of a completed run, or why there are none.
-func readGoldenCaseAnswer(runResult adapters.AgentRunResult) ([]json.RawMessage, string) {
-	if runResult.StopReason != adapters.StopReasonCompleted {
+func readGoldenCaseAnswer(runResult coreadapters.AgentRunResult) ([]json.RawMessage, string) {
+	if runResult.StopReason != coreadapters.StopReasonCompleted {
 		return nil, fmt.Sprintf("the core run stopped with %q", runResult.StopReason)
 	}
-	if !adapters.IsJSONObject(runResult.StructuredOutputJSON) {
+	if !eventadapters.IsJSONObject(runResult.StructuredOutputJSON) {
 		return nil, "the core run wrote no structured output object"
 	}
 	var answer struct {

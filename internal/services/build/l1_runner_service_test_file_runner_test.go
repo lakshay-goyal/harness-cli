@@ -10,7 +10,7 @@ import (
 	"time"
 	"unicode/utf8"
 
-	"harness_cli/internal/adapters"
+	"harness_cli/internal/adapters/processadapters"
 	"harness_cli/internal/models/sharedmodels"
 	"harness_cli/internal/models/verifymodels"
 	"harness_cli/internal/storage"
@@ -27,17 +27,17 @@ const l1PassingReport = `<testsuites><testcase name="works"/></testsuites>`
 type fakeL1NodeRunner struct {
 	version        string
 	versionError   error
-	resultsByPath  map[string]adapters.NodeRunResult
+	resultsByPath  map[string]processadapters.NodeRunResult
 	runError       error
 	onRun          func()
 	onCheckVersion func()
 	recordRuns     bool
-	runRequests    []adapters.NodeRunRequest
+	runRequests    []processadapters.NodeRunRequest
 	versionCalls   int
 }
 
 // Run returns the canned result of the file named by the last argument.
-func (runner *fakeL1NodeRunner) Run(ctx context.Context, request adapters.NodeRunRequest) (adapters.NodeRunResult, error) {
+func (runner *fakeL1NodeRunner) Run(ctx context.Context, request processadapters.NodeRunRequest) (processadapters.NodeRunResult, error) {
 	if runner.recordRuns {
 		runner.runRequests = append(runner.runRequests, request)
 	}
@@ -45,7 +45,7 @@ func (runner *fakeL1NodeRunner) Run(ctx context.Context, request adapters.NodeRu
 		runner.onRun()
 	}
 	if runner.runError != nil {
-		return adapters.NodeRunResult{}, runner.runError
+		return processadapters.NodeRunResult{}, runner.runError
 	}
 	lastIndex := len(request.Arguments) - 1
 	return runner.resultsByPath[request.Arguments[lastIndex]], nil
@@ -81,7 +81,7 @@ func l1RunnerWithFile(t *testing.T, stdout string, exitCode int, settings NodeTe
 	fakeRunner := &fakeL1NodeRunner{
 		version:       "v22.18.0",
 		recordRuns:    true,
-		resultsByPath: map[string]adapters.NodeRunResult{l1TestFilePath: {ExitCode: exitCode, Stdout: []byte(stdout)}},
+		resultsByPath: map[string]processadapters.NodeRunResult{l1TestFilePath: {ExitCode: exitCode, Stdout: []byte(stdout)}},
 	}
 	return NewNodeTestFileRunner(fakeRunner, fileStore, settings), fakeRunner
 }
@@ -274,7 +274,7 @@ func TestRunTestFileReturnsErrorInfraForAnUnreadableReport(t *testing.T) {
 
 	nodeTestFileRunner, fakeRunner := l1RunnerWithFile(t, "garbage", 1, NodeTestFileRunnerSettings{})
 	longStderr := strings.Repeat("é", 400)
-	fakeRunner.resultsByPath[l1TestFilePath] = adapters.NodeRunResult{ExitCode: 1, Stdout: []byte("garbage"), Stderr: []byte(longStderr)}
+	fakeRunner.resultsByPath[l1TestFilePath] = processadapters.NodeRunResult{ExitCode: 1, Stdout: []byte("garbage"), Stderr: []byte(longStderr)}
 	result, _ := nodeTestFileRunner.RunTestFile(context.Background(), l1TestFilePath)
 	wantSuffix := " (stderr: " + strings.Repeat("é", 300) + ")"
 	message := result.Failures[0].Message

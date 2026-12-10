@@ -6,7 +6,7 @@ import (
 	"path/filepath"
 	"strconv"
 
-	"harness_cli/internal/adapters"
+	"harness_cli/internal/adapters/coreadapters"
 	"harness_cli/internal/apperrors/builderrors"
 	"harness_cli/internal/apperrors/sharederrors"
 	"harness_cli/internal/models/buildmodels"
@@ -56,18 +56,18 @@ func ReadOnlyBuilderTools(profileTools []string) []string {
 
 // guardBuilderRunFinished turns a builder run that did not complete into its typed error (R16, R17).
 // The run's error is checked before its stop reason.
-func guardBuilderRunFinished(ctx context.Context, nodeID string, runResult adapters.AgentRunResult, runError error) error {
+func guardBuilderRunFinished(ctx context.Context, nodeID string, runResult coreadapters.AgentRunResult, runError error) error {
 	if runError != nil {
 		return builderCallError(ctx, nodeID, runError)
 	}
 	switch runResult.StopReason {
-	case adapters.StopReasonCompleted:
+	case coreadapters.StopReasonCompleted:
 		return nil
-	case adapters.StopReasonMaxTurns:
+	case coreadapters.StopReasonMaxTurns:
 		return builderrors.NewErrBuilderTurnLimit(nodeID)
-	case adapters.StopReasonBudget:
+	case coreadapters.StopReasonBudget:
 		return builderrors.NewErrBuilderBudgetExhausted(nodeID)
-	case adapters.StopReasonAborted:
+	case coreadapters.StopReasonAborted:
 		return builderrors.NewErrBuildCancelled(errBuilderRunAborted)
 	}
 	// An error stop, or a stop reason Forge does not know: fail closed and write nothing.

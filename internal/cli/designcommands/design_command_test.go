@@ -7,7 +7,7 @@ import (
 	"strings"
 	"testing"
 
-	"harness_cli/internal/adapters"
+	"harness_cli/internal/adapters/prompteradapters"
 	"harness_cli/internal/apperrors/designerrors"
 	"harness_cli/internal/apperrors/sharederrors"
 	"harness_cli/internal/cli/sharedcommands"
@@ -199,7 +199,7 @@ func TestDesignCommandChoosesThePrompterFromFlags(t *testing.T) {
 		if result.ExitCode != sharederrors.ExitCodeSuccess {
 			t.Fatalf("expected success, got exit %d and stderr %q", result.ExitCode, result.Stderr)
 		}
-		if _, isAnswerFile := designService.prompters[0].(*adapters.AnswerFilePrompter); !isAnswerFile {
+		if _, isAnswerFile := designService.prompters[0].(*prompteradapters.AnswerFilePrompter); !isAnswerFile {
 			t.Errorf("expected the answer file prompter, got %T", designService.prompters[0])
 		}
 		if !strings.HasSuffix(result.Stdout, "picked: b → .forge/spec.yaml\n") {

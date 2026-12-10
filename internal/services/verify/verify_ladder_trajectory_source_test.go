@@ -9,7 +9,7 @@ import (
 	"testing"
 	"time"
 
-	"harness_cli/internal/adapters"
+	"harness_cli/internal/adapters/eventadapters"
 	"harness_cli/internal/apperrors/sharederrors"
 	"harness_cli/internal/models/designmodels"
 	"harness_cli/internal/repositories/designrepositories"
@@ -68,12 +68,12 @@ func (rig *verifyLadderTrajectoryRig) appendEvent(t *testing.T, runID string, ev
 func (rig *verifyLadderTrajectoryRig) appendRawEvent(t *testing.T, runID string, eventType string, data []byte) {
 	t.Helper()
 
-	event := adapters.Event{
+	event := eventadapters.Event{
 		At:            testutil.FixedTime.Add(time.Duration(rig.eventCount) * time.Second),
 		RunID:         runID,
 		Type:          eventType,
 		Data:          data,
-		SchemaVersion: adapters.CurrentEventSchemaVersion,
+		SchemaVersion: eventadapters.CurrentEventSchemaVersion,
 	}
 	rig.eventCount++
 	if err := rig.eventRepository.AppendEvent(event); err != nil {
@@ -96,8 +96,8 @@ func (rig *verifyLadderTrajectoryRig) collect(t *testing.T, nodeID string) ([]Ag
 }
 
 // verifyLadderToolCall is the payload of one tool_call event.
-func verifyLadderToolCall(toolUseID string) adapters.ToolCallData {
-	return adapters.ToolCallData{ToolUseID: toolUseID, ToolName: "Read", Input: json.RawMessage(`{"path":"inbox.json"}`)}
+func verifyLadderToolCall(toolUseID string) eventadapters.ToolCallData {
+	return eventadapters.ToolCallData{ToolUseID: toolUseID, ToolName: "Read", Input: json.RawMessage(`{"path":"inbox.json"}`)}
 }
 
 // T09 (R22, D14; spec E33, E36; finder E34): only this node's agent-eval runs of this spec hash are grouped, in first-seen order.
@@ -105,16 +105,16 @@ func TestEventLogTrajectorySourceGroupsOnlyThisNodesRunsForThisSpec(t *testing.T
 	rig := newVerifyLadderTrajectoryRig(t)
 	firstRunID := AgentEvalRunID(rig.specHash, "triage", "c1")
 	secondRunID := AgentEvalRunID(rig.specHash, "triage", "case-2")
-	rig.appendEvent(t, "build-20261128-draft", adapters.EventTypeToolCall, verifyLadderToolCall("b1"))
-	rig.appendEvent(t, firstRunID, adapters.EventTypeToolCall, verifyLadderToolCall("t1"))
-	rig.appendEvent(t, AgentEvalRunID(rig.specHash, "tri_age", "c9"), adapters.EventTypeToolCall, verifyLadderToolCall("x1"))
-	rig.appendEvent(t, AgentEvalRunID(rig.specHash, "tri", "c7"), adapters.EventTypeToolCall, verifyLadderToolCall("y1"))
-	rig.appendEvent(t, firstRunID, adapters.EventTypeToolResult, adapters.ToolResultData{ToolUseID: "t1", Text: "[3 items]"})
-	rig.appendEvent(t, "agent-eval-000000000000-triage-c1", adapters.EventTypeToolCall, verifyLadderToolCall("old"))
-	rig.appendEvent(t, secondRunID, adapters.EventTypeAssistantText, adapters.AssistantTextData{Text: "done"})
-	rig.appendEvent(t, firstRunID, adapters.EventTypeRunFinished, adapters.RunFinishedData{StopReason: "completed"})
-	rig.appendEvent(t, "agent-eval-"+rig.specHash[:12]+"-triage-", adapters.EventTypeToolCall, verifyLadderToolCall("blank"))
-	rig.appendEvent(t, secondRunID, adapters.EventTypeRunFinished, adapters.RunFinishedData{StopReason: "max_turns"})
+	rig.appendEvent(t, "build-20261128-draft", eventadapters.EventTypeToolCall, verifyLadderToolCall("b1"))
+	rig.appendEvent(t, firstRunID, eventadapters.EventTypeToolCall, verifyLadderToolCall("t1"))
+	rig.appendEvent(t, AgentEvalRunID(rig.specHash, "tri_age", "c9"), eventadapters.EventTypeToolCall, verifyLadderToolCall("x1"))
+	rig.appendEvent(t, AgentEvalRunID(rig.specHash, "tri", "c7"), eventadapters.EventTypeToolCall, verifyLadderToolCall("y1"))
+	rig.appendEvent(t, firstRunID, eventadapters.EventTypeToolResult, eventadapters.ToolResultData{ToolUseID: "t1", Text: "[3 items]"})
+	rig.appendEvent(t, "agent-eval-000000000000-triage-c1", eventadapters.EventTypeToolCall, verifyLadderToolCall("old"))
+	rig.appendEvent(t, secondRunID, eventadapters.EventTypeAssistantText, eventadapters.AssistantTextData{Text: "done"})
+	rig.appendEvent(t, firstRunID, eventadapters.EventTypeRunFinished, eventadapters.RunFinishedData{StopReason: "completed"})
+	rig.appendEvent(t, "agent-eval-"+rig.specHash[:12]+"-triage-", eventadapters.EventTypeToolCall, verifyLadderToolCall("blank"))
+	rig.appendEvent(t, secondRunID, eventadapters.EventTypeRunFinished, eventadapters.RunFinishedData{StopReason: "max_turns"})
 
 	triageTrajectories, triageErr := rig.collect(t, "triage")
 	triTrajectories, triErr := rig.collect(t, "tri")
@@ -147,8 +147,8 @@ func TestEventLogTrajectorySourceReadsOutcomeChecksAndFailsClosed(t *testing.T) 
 	t.Run("outcome checks in event order", func(t *testing.T) {
 		rig := newVerifyLadderTrajectoryRig(t)
 		runID := AgentEvalRunID(rig.specHash, "triage", "c1")
-		rig.appendEvent(t, runID, adapters.EventTypeToolCall, verifyLadderToolCall("t1"))
-		rig.appendEvent(t, runID, adapters.EventTypeRunFinished, adapters.RunFinishedData{StopReason: "completed"})
+		rig.appendEvent(t, runID, eventadapters.EventTypeToolCall, verifyLadderToolCall("t1"))
+		rig.appendEvent(t, runID, eventadapters.EventTypeRunFinished, eventadapters.RunFinishedData{StopReason: "completed"})
 		rig.appendEvent(t, runID, OutcomeCheckEventType, OutcomeCheckEventData{Assertion: "tracker has 3 rows", Passed: true})
 		rig.appendEvent(t, runID, OutcomeCheckEventType, OutcomeCheckEventData{Assertion: "no duplicate rows", Passed: false, Message: "row 2 twice"})
 
@@ -169,7 +169,7 @@ func TestEventLogTrajectorySourceReadsOutcomeChecksAndFailsClosed(t *testing.T) 
 	t.Run("no outcome events", func(t *testing.T) {
 		rig := newVerifyLadderTrajectoryRig(t)
 		runID := AgentEvalRunID(rig.specHash, "triage", "c1")
-		rig.appendEvent(t, runID, adapters.EventTypeRunFinished, adapters.RunFinishedData{StopReason: "completed"})
+		rig.appendEvent(t, runID, eventadapters.EventTypeRunFinished, eventadapters.RunFinishedData{StopReason: "completed"})
 
 		trajectories, err := rig.collect(t, "triage")
 
@@ -187,14 +187,14 @@ func TestEventLogTrajectorySourceReadsOutcomeChecksAndFailsClosed(t *testing.T) 
 		data      string
 	}{
 		{name: "E34 malformed outcome_check", eventType: OutcomeCheckEventType, data: `{"assertion":"x","passed":"yes"}`},
-		{name: "malformed tool_call", eventType: adapters.EventTypeToolCall, data: `{"tool_use_id":7}`},
+		{name: "malformed tool_call", eventType: eventadapters.EventTypeToolCall, data: `{"tool_use_id":7}`},
 	}
 	for _, badRun := range badRuns {
 		t.Run(badRun.name, func(t *testing.T) {
 			rig := newVerifyLadderTrajectoryRig(t)
 			runID := AgentEvalRunID(rig.specHash, "triage", "c1")
-			rig.appendEvent(t, runID, adapters.EventTypeToolCall, verifyLadderToolCall("t1"))
-			rig.appendEvent(t, runID, adapters.EventTypeRunFinished, adapters.RunFinishedData{StopReason: "completed"})
+			rig.appendEvent(t, runID, eventadapters.EventTypeToolCall, verifyLadderToolCall("t1"))
+			rig.appendEvent(t, runID, eventadapters.EventTypeRunFinished, eventadapters.RunFinishedData{StopReason: "completed"})
 			rig.appendRawEvent(t, runID, badRun.eventType, []byte(badRun.data))
 
 			trajectories, err := rig.collect(t, "triage")
@@ -242,7 +242,7 @@ func TestEventLogTrajectorySourceReadsOutcomeChecksAndFailsClosed(t *testing.T) 
 		rig := newVerifyLadderTrajectoryRig(t)
 		for caseNumber := 1; caseNumber <= 60; caseNumber++ {
 			runID := AgentEvalRunID(rig.specHash, "triage", fmt.Sprintf("c%02d", caseNumber))
-			rig.appendEvent(t, runID, adapters.EventTypeRunFinished, adapters.RunFinishedData{StopReason: "completed"})
+			rig.appendEvent(t, runID, eventadapters.EventTypeRunFinished, eventadapters.RunFinishedData{StopReason: "completed"})
 		}
 
 		trajectories, err := rig.collect(t, "triage")

@@ -6,7 +6,7 @@ import (
 	"strings"
 	"testing"
 
-	"harness_cli/internal/adapters"
+	"harness_cli/internal/adapters/eventadapters"
 	"harness_cli/internal/apperrors/pipelineerrors"
 	"harness_cli/internal/apperrors/sharederrors"
 	"harness_cli/internal/requests"
@@ -22,12 +22,12 @@ type execCommandFakeService struct {
 }
 
 // Exec records the request, writes the scripted line and returns the scripted error.
-func (service *execCommandFakeService) Exec(ctx context.Context, request requests.ExecRequest, standardOutput io.Writer) (adapters.ExecResult, error) {
+func (service *execCommandFakeService) Exec(ctx context.Context, request requests.ExecRequest, standardOutput io.Writer) (eventadapters.ExecResult, error) {
 	service.requests = append(service.requests, request)
 	if _, err := io.WriteString(standardOutput, execCommandResultLine); err != nil {
-		return adapters.ExecResult{}, err
+		return eventadapters.ExecResult{}, err
 	}
-	return adapters.ExecResult{Status: "finished"}, service.err
+	return eventadapters.ExecResult{Status: "finished"}, service.err
 }
 
 // T22 (R17, E05; finder E-05, E-09): the goal is the one positional argument, also after "--" when it starts with

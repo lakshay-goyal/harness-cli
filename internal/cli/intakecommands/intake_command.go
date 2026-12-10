@@ -7,7 +7,7 @@ import (
 
 	"github.com/spf13/cobra"
 
-	"harness_cli/internal/adapters"
+	"harness_cli/internal/adapters/prompteradapters"
 	"harness_cli/internal/cli/sharedcommands"
 	"harness_cli/internal/dtos/intakedtos"
 	"harness_cli/internal/mappers/intakemappers"
@@ -79,7 +79,7 @@ func chooseIntakePrompter(command *cobra.Command, request requests.IntakeRequest
 	if !request.AnswersFlagGiven {
 		return sharedcommands.NewTerminalPrompter(command.InOrStdin(), command.OutOrStdout()), nil
 	}
-	answerFilePrompter, err := adapters.NewAnswerFilePrompter(request.AnswersPath)
+	answerFilePrompter, err := prompteradapters.NewAnswerFilePrompter(request.AnswersPath)
 	if err != nil {
 		return nil, err
 	}

@@ -11,7 +11,8 @@ import (
 	"log/slog"
 	"sort"
 
-	"harness_cli/internal/adapters"
+	"harness_cli/internal/adapters/eventadapters"
+	"harness_cli/internal/adapters/judgeadapters"
 	"harness_cli/internal/apperrors/verifyerrors"
 	"harness_cli/internal/assets"
 	"harness_cli/internal/models/designmodels"
@@ -37,9 +38,9 @@ const (
 
 // Step kinds (the S07 event types a trajectory keeps).
 const (
-	TrajectoryStepToolCall      = adapters.EventTypeToolCall
-	TrajectoryStepToolResult    = adapters.EventTypeToolResult
-	TrajectoryStepAssistantText = adapters.EventTypeAssistantText
+	TrajectoryStepToolCall      = eventadapters.EventTypeToolCall
+	TrajectoryStepToolResult    = eventadapters.EventTypeToolResult
+	TrajectoryStepAssistantText = eventadapters.EventTypeAssistantText
 )
 
 // trajectoryNodeKind is the only node kind this service evaluates.
@@ -114,13 +115,13 @@ type trajectoryEvalService struct {
 	specService      design.SpecService
 	intentRepository intakerepositories.IntentRepository
 	trajectorySource AgentTrajectorySource
-	judge            adapters.JudgeAdapter
+	judge            judgeadapters.JudgeAdapter
 	logger           *slog.Logger
 }
 
 // NewTrajectoryEvalService builds the service.
 func NewTrajectoryEvalService(specService design.SpecService, intentRepository intakerepositories.IntentRepository,
-	trajectorySource AgentTrajectorySource, judge adapters.JudgeAdapter, logger *slog.Logger) TrajectoryEvalService {
+	trajectorySource AgentTrajectorySource, judge judgeadapters.JudgeAdapter, logger *slog.Logger) TrajectoryEvalService {
 	return &trajectoryEvalService{
 		specService:      specService,
 		intentRepository: intentRepository,
@@ -308,7 +309,7 @@ func (service *trajectoryEvalService) judgeSegmentWithRetry(ctx context.Context,
 
 	var lastError error
 	for attempt := 1; attempt <= MaxTrajectoryJudgeTries; attempt++ {
-		request := adapters.JudgeRequest{
+		request := judgeadapters.JudgeRequest{
 			RunID:            trajectoryJudgeRunID(node.ID, trajectory.RunID, segmentNumber, attempt),
 			RubricText:       string(assets.SubgoalAttributionRubricMarkdown),
 			MaterialsJSON:    materialsJSON,

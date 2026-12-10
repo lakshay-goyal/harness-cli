@@ -10,7 +10,7 @@ import (
 	"strings"
 	"time"
 
-	"harness_cli/internal/adapters"
+	"harness_cli/internal/adapters/eventadapters"
 	"harness_cli/internal/apperrors/sharederrors"
 	"harness_cli/internal/cron"
 	"harness_cli/internal/models/designmodels"
@@ -28,7 +28,7 @@ const costTokensPerPricedUnit = 1000000.0
 // CostService prices model usage and projects a workflow's monthly run cost. It does no I/O and no logging.
 type CostService interface {
 	// PriceUsage returns the USD cost of the tokens in one usage.
-	PriceUsage(usage adapters.Usage) (float64, error)
+	PriceUsage(usage eventadapters.Usage) (float64, error)
 	// ProjectMonthlyCost returns the expected monthly run cost of a spec.
 	ProjectMonthlyCost(spec *designmodels.WorkflowSpec, intent *intakemodels.IntentContract) (sharedmodels.CostProjection, error)
 }
@@ -55,7 +55,7 @@ func NewCostService(pricingJSON []byte, clock func() time.Time) (CostService, er
 }
 
 // PriceUsage turns the tokens of one usage into USD. It ignores usage.CostUSD.
-func (service *costService) PriceUsage(usage adapters.Usage) (float64, error) {
+func (service *costService) PriceUsage(usage eventadapters.Usage) (float64, error) {
 	// 1. Check the usage itself.
 	if err := guardUsage(usage); err != nil {
 		return 0, err

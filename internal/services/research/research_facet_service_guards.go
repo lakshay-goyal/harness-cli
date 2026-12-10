@@ -14,7 +14,7 @@ import (
 	"time"
 	"unicode/utf8"
 
-	"harness_cli/internal/adapters"
+	"harness_cli/internal/adapters/coreadapters"
 	"harness_cli/internal/apperrors/researcherrors"
 	"harness_cli/internal/models/intakemodels"
 	"harness_cli/internal/models/researchmodels"
@@ -366,12 +366,12 @@ func researchRuneCountWithin(text string, maxRunes int) bool {
 // facetRunStopFailure returns the failure code and reason for a run that did not complete, or "" when it did.
 // The code is the stop reason; a stop reason Forge does not know counts as "error".
 func facetRunStopFailure(stopReason string) (string, string) {
-	if stopReason == adapters.StopReasonCompleted {
+	if stopReason == coreadapters.StopReasonCompleted {
 		return "", ""
 	}
 	failureCode := stopReason
-	if !ResearchListHas(adapters.StopReasons, stopReason) {
-		failureCode = adapters.StopReasonError
+	if !ResearchListHas(coreadapters.StopReasons, stopReason) {
+		failureCode = coreadapters.StopReasonError
 	}
 	return failureCode, "stopped at " + stopReason
 }

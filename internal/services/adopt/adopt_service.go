@@ -8,7 +8,8 @@ import (
 	"path"
 	"strings"
 
-	"harness_cli/internal/adapters"
+	"harness_cli/internal/adapters/coreadapters"
+	"harness_cli/internal/adapters/eventadapters"
 	"harness_cli/internal/apperrors/adopterrors"
 	"harness_cli/internal/models/adoptmodels"
 	"harness_cli/internal/models/buildmodels"
@@ -74,8 +75,8 @@ type AdoptDependencies struct {
 	IntentRepository intakerepositories.IntentRepository // S04
 	VerifyService    verify.VerifyService                // S54
 	ProfileService   shared.ProfileService               // S08
-	CoreAdapter      adapters.CoreAdapter                // S07
-	EventSink        adapters.EventSink                  // S07 EventLogService
+	CoreAdapter      coreadapters.CoreAdapter            // S07
+	EventSink        eventadapters.EventSink             // S07 EventLogService
 	SecretScanner    shared.SecretScanner                // S13
 	ProjectFileStore storage.FileStore                   // reads the source, writes prompts/
 	ForgeFileStore   storage.FileStore                   // deletes intent.yaml and spec.yaml after a failed save
@@ -91,8 +92,8 @@ type adoptService struct {
 	intentRepository intakerepositories.IntentRepository
 	verifyService    verify.VerifyService
 	profileService   shared.ProfileService
-	coreAdapter      adapters.CoreAdapter
-	eventSink        adapters.EventSink
+	coreAdapter      coreadapters.CoreAdapter
+	eventSink        eventadapters.EventSink
 	secretScanner    shared.SecretScanner
 	projectFileStore storage.FileStore
 	forgeFileStore   storage.FileStore

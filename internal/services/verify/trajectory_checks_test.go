@@ -7,7 +7,7 @@ import (
 	"strings"
 	"testing"
 
-	"harness_cli/internal/adapters"
+	"harness_cli/internal/adapters/eventadapters"
 	"harness_cli/internal/apperrors/sharederrors"
 	"harness_cli/internal/apperrors/verifyerrors"
 	"harness_cli/internal/models/designmodels"
@@ -19,19 +19,19 @@ import (
 const trajectoryTestRunID = "agent-eval-0123456789ab-researcher-case1"
 
 // trajectoryTestEvent builds one S07 event of a run. data is encoded as JSON.
-func trajectoryTestEvent(t *testing.T, runID string, eventType string, data any) adapters.Event {
+func trajectoryTestEvent(t *testing.T, runID string, eventType string, data any) eventadapters.Event {
 	t.Helper()
 
 	encodedData, err := json.Marshal(data)
 	if err != nil {
 		t.Fatalf("could not encode event data: %v", err)
 	}
-	return adapters.Event{RunID: runID, Type: eventType, Data: encodedData, SchemaVersion: adapters.CurrentEventSchemaVersion}
+	return eventadapters.Event{RunID: runID, Type: eventType, Data: encodedData, SchemaVersion: eventadapters.CurrentEventSchemaVersion}
 }
 
 // trajectoryTestRawEvent builds an event whose data is the given raw text, valid JSON or not.
-func trajectoryTestRawEvent(runID string, eventType string, rawData string) adapters.Event {
-	return adapters.Event{RunID: runID, Type: eventType, Data: json.RawMessage(rawData), SchemaVersion: adapters.CurrentEventSchemaVersion}
+func trajectoryTestRawEvent(runID string, eventType string, rawData string) eventadapters.Event {
+	return eventadapters.Event{RunID: runID, Type: eventType, Data: json.RawMessage(rawData), SchemaVersion: eventadapters.CurrentEventSchemaVersion}
 }
 
 // trajectoryTestCallStep is one tool_call step.
@@ -83,19 +83,19 @@ func trajectoryTestFailureMessages(failures []sharedmodels.CheckFailure) []strin
 func TestTrajectoryFromEventsKeepsOneRunsStepsInOrder(t *testing.T) {
 	runID := "agent-eval-aaaaaaaaaaaa-researcher-case1"
 	otherRunID := "agent-eval-bbbbbbbbbbbb-researcher-case2"
-	events := []adapters.Event{
-		trajectoryTestEvent(t, runID, adapters.EventTypeRunStarted, adapters.RunStartedData{ProfileName: "p"}),
-		trajectoryTestEvent(t, runID, adapters.EventTypeToolCall, adapters.ToolCallData{ToolUseID: "tu1", ToolName: "WebSearch", Input: json.RawMessage(`{"q":"a"}`)}),
-		trajectoryTestEvent(t, otherRunID, adapters.EventTypeToolCall, adapters.ToolCallData{ToolUseID: "other1", ToolName: "WebFetch", Input: json.RawMessage(`{}`)}),
-		trajectoryTestEvent(t, runID, adapters.EventTypeToolResult, adapters.ToolResultData{ToolUseID: "tu1", IsError: true, Text: "boom"}),
-		trajectoryTestRawEvent(runID, adapters.EventTypeOutcomeCheck, `"not an object"`),
-		trajectoryTestEvent(t, runID, adapters.EventTypeAssistantText, adapters.AssistantTextData{Text: "first"}),
-		trajectoryTestEvent(t, otherRunID, adapters.EventTypeRunFinished, adapters.RunFinishedData{StopReason: "aborted"}),
-		trajectoryTestEvent(t, runID, adapters.EventTypeAssistantText, adapters.AssistantTextData{Text: "Done!"}),
-		trajectoryTestEvent(t, runID, adapters.EventTypeRunFinished, adapters.RunFinishedData{StopReason: "max_turns"}),
-		trajectoryTestEvent(t, runID, adapters.EventTypeRunFinished, adapters.RunFinishedData{StopReason: "completed"}),
-		trajectoryTestEvent(t, runID, adapters.EventTypeError, adapters.ErrorData{Message: "first problem"}),
-		trajectoryTestEvent(t, runID, adapters.EventTypeError, adapters.ErrorData{Message: "second problem"}),
+	events := []eventadapters.Event{
+		trajectoryTestEvent(t, runID, eventadapters.EventTypeRunStarted, eventadapters.RunStartedData{ProfileName: "p"}),
+		trajectoryTestEvent(t, runID, eventadapters.EventTypeToolCall, eventadapters.ToolCallData{ToolUseID: "tu1", ToolName: "WebSearch", Input: json.RawMessage(`{"q":"a"}`)}),
+		trajectoryTestEvent(t, otherRunID, eventadapters.EventTypeToolCall, eventadapters.ToolCallData{ToolUseID: "other1", ToolName: "WebFetch", Input: json.RawMessage(`{}`)}),
+		trajectoryTestEvent(t, runID, eventadapters.EventTypeToolResult, eventadapters.ToolResultData{ToolUseID: "tu1", IsError: true, Text: "boom"}),
+		trajectoryTestRawEvent(runID, eventadapters.EventTypeOutcomeCheck, `"not an object"`),
+		trajectoryTestEvent(t, runID, eventadapters.EventTypeAssistantText, eventadapters.AssistantTextData{Text: "first"}),
+		trajectoryTestEvent(t, otherRunID, eventadapters.EventTypeRunFinished, eventadapters.RunFinishedData{StopReason: "aborted"}),
+		trajectoryTestEvent(t, runID, eventadapters.EventTypeAssistantText, eventadapters.AssistantTextData{Text: "Done!"}),
+		trajectoryTestEvent(t, runID, eventadapters.EventTypeRunFinished, eventadapters.RunFinishedData{StopReason: "max_turns"}),
+		trajectoryTestEvent(t, runID, eventadapters.EventTypeRunFinished, eventadapters.RunFinishedData{StopReason: "completed"}),
+		trajectoryTestEvent(t, runID, eventadapters.EventTypeError, eventadapters.ErrorData{Message: "first problem"}),
+		trajectoryTestEvent(t, runID, eventadapters.EventTypeError, eventadapters.ErrorData{Message: "second problem"}),
 	}
 
 	trajectory, err := TrajectoryFromEvents(runID, "case1", events)
@@ -143,10 +143,10 @@ func TestTrajectoryFromEventsRejectsMalformedKeptEvents(t *testing.T) {
 
 	for _, malformedData := range malformedDataValues {
 		t.Run("tool_call data "+malformedData, func(t *testing.T) {
-			events := []adapters.Event{
-				trajectoryTestEvent(t, "other-run", adapters.EventTypeAssistantText, adapters.AssistantTextData{Text: "x"}),
-				trajectoryTestEvent(t, runID, adapters.EventTypeAssistantText, adapters.AssistantTextData{Text: "ok"}),
-				trajectoryTestRawEvent(runID, adapters.EventTypeToolCall, malformedData),
+			events := []eventadapters.Event{
+				trajectoryTestEvent(t, "other-run", eventadapters.EventTypeAssistantText, eventadapters.AssistantTextData{Text: "x"}),
+				trajectoryTestEvent(t, runID, eventadapters.EventTypeAssistantText, eventadapters.AssistantTextData{Text: "ok"}),
+				trajectoryTestRawEvent(runID, eventadapters.EventTypeToolCall, malformedData),
 			}
 
 			_, err := TrajectoryFromEvents(runID, "case1", events)
@@ -175,10 +175,10 @@ func TestTrajectoryFromEventsRejectsMalformedKeptEvents(t *testing.T) {
 // T22 (R05, E17, E19): no run_finished leaves the stop reason empty; malformed data of an ignored type is no error.
 func TestTrajectoryFromEventsWithoutRunFinishedAndIgnoredMalformedData(t *testing.T) {
 	runID := "agent-eval-aaaaaaaaaaaa-researcher-case1"
-	events := []adapters.Event{
-		trajectoryTestRawEvent(runID, adapters.EventTypeUsage, `"garbage"`),
-		trajectoryTestRawEvent(runID, adapters.EventTypeGateDecision, `null`),
-		trajectoryTestRawEvent(runID, adapters.EventTypePhaseChanged, `[]`),
+	events := []eventadapters.Event{
+		trajectoryTestRawEvent(runID, eventadapters.EventTypeUsage, `"garbage"`),
+		trajectoryTestRawEvent(runID, eventadapters.EventTypeGateDecision, `null`),
+		trajectoryTestRawEvent(runID, eventadapters.EventTypePhaseChanged, `[]`),
 	}
 
 	trajectory, err := TrajectoryFromEvents(runID, "case1", events)

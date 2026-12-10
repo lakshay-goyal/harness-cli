@@ -12,7 +12,8 @@ import (
 	"strings"
 	"time"
 
-	"harness_cli/internal/adapters"
+	"harness_cli/internal/adapters/coreadapters"
+	"harness_cli/internal/adapters/eventadapters"
 	"harness_cli/internal/apperrors/designerrors"
 	"harness_cli/internal/apperrors/monitorerrors"
 	"harness_cli/internal/apperrors/researcherrors"
@@ -111,8 +112,8 @@ type ClaimRecheckService interface {
 type ClaimRecheckDependencies struct {
 	PhaseService         shared.PhaseService                     // S03: CurrentState (gates), AppendAudit, ListAudit
 	ProfileService       shared.ProfileService                   // S08
-	CoreAdapter          adapters.CoreAdapter                    // S07
-	EventSink            adapters.EventSink                      // S07 EventLogService in production (adds cost)
+	CoreAdapter          coreadapters.CoreAdapter                // S07
+	EventSink            eventadapters.EventSink                 // S07 EventLogService in production (adds cost)
 	QuoteVerifierService research.QuoteVerifierService           // S31
 	ResearchRepository   researchrepositories.ResearchRepository // S06
 	SpecService          design.SpecService                      // S05
@@ -380,25 +381,25 @@ func newClaimRecheckCandidate(oldClaim researchmodels.Claim, answer claimRecheck
 // askResearcher runs the researcher once with its own deadline. It returns the run result, or a reason the
 // claim stays unconfirmed (timeout, stopped run), or an error that stops the whole re-check.
 func (service *claimRecheckService) askResearcher(ctx context.Context, researcher research.ResearcherRunSettings,
-	oldClaim researchmodels.Claim, now time.Time) (adapters.AgentRunResult, string, error) {
+	oldClaim researchmodels.Claim, now time.Time) (coreadapters.AgentRunResult, string, error) {
 	request, err := service.buildClaimRecheckRequest(researcher, oldClaim, now)
 	if err != nil {
-		return adapters.AgentRunResult{}, "", err
+		return coreadapters.AgentRunResult{}, "", err
 	}
 	callContext, cancelCall := context.WithTimeout(ctx, service.claimRecheckCallTimeout())
 	defer cancelCall()
 	agentResult, runError := service.dependencies.CoreAdapter.Run(callContext, request, service.dependencies.EventSink)
 	if ctx.Err() != nil {
-		return adapters.AgentRunResult{}, "", monitorerrors.NewErrClaimRecheckCancelled(ctx.Err())
+		return coreadapters.AgentRunResult{}, "", monitorerrors.NewErrClaimRecheckCancelled(ctx.Err())
 	}
 	if runError != nil && errors.Is(callContext.Err(), context.DeadlineExceeded) {
-		return adapters.AgentRunResult{}, claimReasonTimeout, nil
+		return coreadapters.AgentRunResult{}, claimReasonTimeout, nil
 	}
 	if runError != nil {
-		return adapters.AgentRunResult{}, "", runError
+		return coreadapters.AgentRunResult{}, "", runError
 	}
-	if agentResult.StopReason != adapters.StopReasonCompleted {
-		return adapters.AgentRunResult{}, claimReasonStopped + agentResult.StopReason, nil
+	if agentResult.StopReason != coreadapters.StopReasonCompleted {
+		return coreadapters.AgentRunResult{}, claimReasonStopped + agentResult.StopReason, nil
 	}
 	return agentResult, "", nil
 }
@@ -422,16 +423,16 @@ func cancelledOrUnchanged(ctx context.Context, err error) error {
 // buildClaimRecheckRequest is one researcher call (spec S65 §4.4). Tools and allowlist come only from the
 // profile, and the write tools are removed so only Go writes claims.
 func (service *claimRecheckService) buildClaimRecheckRequest(researcher research.ResearcherRunSettings,
-	oldClaim researchmodels.Claim, now time.Time) (adapters.AgentRunRequest, error) {
+	oldClaim researchmodels.Claim, now time.Time) (coreadapters.AgentRunRequest, error) {
 	runID, err := service.newClaimRecheckRunID(now)
 	if err != nil {
-		return adapters.AgentRunRequest{}, err
+		return coreadapters.AgentRunRequest{}, err
 	}
 	prompt, err := buildClaimRecheckPrompt(oldClaim, now)
 	if err != nil {
-		return adapters.AgentRunRequest{}, monitorerrors.NewErrClaimRecheckInternal(claimRecheckPromptReason, err)
+		return coreadapters.AgentRunRequest{}, monitorerrors.NewErrClaimRecheckInternal(claimRecheckPromptReason, err)
 	}
-	return adapters.AgentRunRequest{
+	return coreadapters.AgentRunRequest{
 		RunID:            runID,
 		ProfileName:      sharedmodels.ProfileResearcher,
 		SystemPrompt:     researcher.SystemPrompt,

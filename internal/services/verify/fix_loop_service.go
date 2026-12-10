@@ -8,7 +8,8 @@ import (
 	"strings"
 	"time"
 
-	"harness_cli/internal/adapters"
+	"harness_cli/internal/adapters/coreadapters"
+	"harness_cli/internal/adapters/eventadapters"
 	"harness_cli/internal/apperrors/builderrors"
 	"harness_cli/internal/apperrors/verifyerrors"
 	"harness_cli/internal/assets"
@@ -72,14 +73,14 @@ type FixLoopOutcome struct {
 
 // FixLoopDependencies are the services, adapters and stores the loop calls.
 type FixLoopDependencies struct {
-	VerifyService           VerifyService         // S54
-	PhaseService            shared.PhaseService   // S03
-	SpecService             design.SpecService    // S05
-	IntentService           intake.IntentService  // S04
-	ProfileService          shared.ProfileService // S08
-	CoreAdapter             adapters.CoreAdapter  // S07 / S17
-	EventSink               adapters.EventSink    // S07 EventLogService
-	ProjectFileStore        storage.FileStore     // for NewNodeBodyWriter (S46)
+	VerifyService           VerifyService            // S54
+	PhaseService            shared.PhaseService      // S03
+	SpecService             design.SpecService       // S05
+	IntentService           intake.IntentService     // S04
+	ProfileService          shared.ProfileService    // S08
+	CoreAdapter             coreadapters.CoreAdapter // S07 / S17
+	EventSink               eventadapters.EventSink  // S07 EventLogService
+	ProjectFileStore        storage.FileStore        // for NewNodeBodyWriter (S46)
 	BlockedReportRepository verifyrepositories.BlockedReportRepository
 	DeploymentRepository    deployrepositories.DeploymentRepository // S51; a canary or live deployment is never repaired in place
 	Clock                   func() time.Time
@@ -99,8 +100,8 @@ type fixLoopService struct {
 	specService             design.SpecService
 	intentService           intake.IntentService
 	profileService          shared.ProfileService
-	coreAdapter             adapters.CoreAdapter
-	eventSink               adapters.EventSink
+	coreAdapter             coreadapters.CoreAdapter
+	eventSink               eventadapters.EventSink
 	projectFileStore        storage.FileStore
 	blockedReportRepository verifyrepositories.BlockedReportRepository
 	deploymentRepository    deployrepositories.DeploymentRepository
@@ -377,11 +378,11 @@ func (loop *fixLoopRun) hasTriedBody(nodeID string, bodyHash string) bool {
 
 // fixRunBuilder sends the builder one request for the target (R09) and adds the run's tokens (R10). A failed call or
 // an "error" stop is sent again without using a try, sharing FixInfraRetryLimit (R13).
-func (service *fixLoopService) fixRunBuilder(ctx context.Context, loop *fixLoopRun, target FixTarget, node designmodels.SpecNode, currentBody string, currentPrompt string) (adapters.AgentRunResult, string, error) {
+func (service *fixLoopService) fixRunBuilder(ctx context.Context, loop *fixLoopRun, target FixTarget, node designmodels.SpecNode, currentBody string, currentPrompt string) (coreadapters.AgentRunResult, string, error) {
 	allowedPaths, err := loop.writer.PathsFor(node)
 	if err != nil {
 		service.logger.Error("the builder may not write the node's files", "node_id", node.ID, "error", err)
-		return adapters.AgentRunResult{}, "", err
+		return coreadapters.AgentRunResult{}, "", err
 	}
 	prompt := build.BuildNodePrompt(build.NodePromptInput{
 		Node: node, Spec: loop.spec, Intent: loop.intent, CurrentBody: currentBody, CurrentPrompt: currentPrompt,
@@ -390,12 +391,12 @@ func (service *fixLoopService) fixRunBuilder(ctx context.Context, loop *fixLoopR
 	for {
 		runID, err := service.fixNewRunID(node.ID)
 		if err != nil {
-			return adapters.AgentRunResult{}, "", err
+			return coreadapters.AgentRunResult{}, "", err
 		}
 		runResult, runError := service.coreAdapter.Run(ctx, service.fixBuilderRequest(loop, runID, prompt, allowedPaths), service.eventSink)
 		loop.usage.TokensUsed += runResult.Usage.InputTokens + runResult.Usage.OutputTokens
 		if fixBuilderCancelled(ctx, runResult, runError) {
-			return adapters.AgentRunResult{}, "", verifyerrors.NewErrVerificationCancelled(fixCancelCause(ctx))
+			return coreadapters.AgentRunResult{}, "", verifyerrors.NewErrVerificationCancelled(fixCancelCause(ctx))
 		}
 		failure := fixBuilderFailure(runResult, runError)
 		if failure == nil {
@@ -403,7 +404,7 @@ func (service *fixLoopService) fixRunBuilder(ctx context.Context, loop *fixLoopR
 		}
 		if loop.usage.InfraReruns >= FixInfraRetryLimit {
 			service.logger.Error("the builder could not run for the fix loop", "node_id", node.ID, "run_id", runID, "error", failure)
-			return adapters.AgentRunResult{}, "", verifyerrors.NewErrFixBuilderUnavailable(node.ID, failure)
+			return coreadapters.AgentRunResult{}, "", verifyerrors.NewErrFixBuilderUnavailable(node.ID, failure)
 		}
 		loop.usage.InfraReruns++
 	}
@@ -422,8 +423,8 @@ func (service *fixLoopService) fixNewRunID(nodeID string) (string, error) {
 
 // fixBuilderRequest is S46's builder request (read-only tools, the node's own paths, the node_body schema, a fresh
 // session) with a token budget that never goes past what the loop has left.
-func (service *fixLoopService) fixBuilderRequest(loop *fixLoopRun, runID string, prompt string, allowedPaths []string) adapters.AgentRunRequest {
-	return adapters.AgentRunRequest{
+func (service *fixLoopService) fixBuilderRequest(loop *fixLoopRun, runID string, prompt string, allowedPaths []string) coreadapters.AgentRunRequest {
+	return coreadapters.AgentRunRequest{
 		RunID:            runID,
 		ProfileName:      sharedmodels.ProfileBuilder,
 		SystemPrompt:     loop.systemPrompt,
@@ -465,7 +466,7 @@ func (service *fixLoopService) fixRecordUnwrittenTry(loop *fixLoopRun, attempt v
 // fixReadBuilderAnswer parses the builder's answer with S46's rules (R11) and drops any marker lines the builder
 // copied from the body it was shown, so the answer is compared and written without them (R14). It returns the
 // answer, or the problem text when the answer breaks a rule.
-func fixReadBuilderAnswer(runResult adapters.AgentRunResult, node designmodels.SpecNode, specHash string) (buildmodels.NodeBodyOutput, string) {
+func fixReadBuilderAnswer(runResult coreadapters.AgentRunResult, node designmodels.SpecNode, specHash string) (buildmodels.NodeBodyOutput, string) {
 	output, problem := build.ParseNodeBodyOutput(runResult.StructuredOutputJSON, node)
 	if problem != nil {
 		return buildmodels.NodeBodyOutput{}, problem.Error()

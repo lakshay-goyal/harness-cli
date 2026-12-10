@@ -11,7 +11,7 @@ import (
 	"strings"
 	"time"
 
-	"harness_cli/internal/adapters"
+	"harness_cli/internal/adapters/processadapters"
 	"harness_cli/internal/apperrors/bencherrors"
 	"harness_cli/internal/models/benchmodels"
 	"harness_cli/internal/repositories/benchrepositories"
@@ -52,7 +52,7 @@ type BenchABDependencies struct {
 	BenchRunner        BenchRunnerService        // S67
 	AblatedBenchRunner AblatedBenchRunnerService // S75: runs an ablated candidate arm; nil = ablation not wired
 	ScorecardService   BenchScorecardService     // S66
-	ProcessRunner      adapters.ProcessRunner
+	ProcessRunner      processadapters.ProcessRunner
 	ABResultRepository benchrepositories.ABResultRepository
 	RandomSource       io.Reader // crypto/rand.Reader in production
 	Logger             *slog.Logger
@@ -63,7 +63,7 @@ type benchABService struct {
 	benchRunner        BenchRunnerService
 	ablatedBenchRunner AblatedBenchRunnerService
 	scorecardService   BenchScorecardService
-	processRunner      adapters.ProcessRunner
+	processRunner      processadapters.ProcessRunner
 	abResultRepository benchrepositories.ABResultRepository
 	randomSource       io.Reader
 	logger             *slog.Logger
@@ -175,7 +175,7 @@ func (service *benchABService) preflightArm(ctx context.Context, arm string, bin
 		return benchmodels.ABArm{}, bencherrors.NewErrBenchArmUnavailable(arm, binaryPath, "cannot make the path absolute: "+err.Error(), err)
 	}
 
-	versionRequest := adapters.ProcessRequest{
+	versionRequest := processadapters.ProcessRequest{
 		Command:        []string{absolutePath, benchABVersionArgument},
 		Timeout:        benchABPreflightTimeout,
 		MaxOutputBytes: benchABVersionOutputLimit,

@@ -6,7 +6,7 @@ import (
 
 	"github.com/spf13/cobra"
 
-	"harness_cli/internal/adapters"
+	"harness_cli/internal/adapters/prompteradapters"
 	"harness_cli/internal/apperrors/sharederrors"
 	"harness_cli/internal/cli/sharedcommands"
 	"harness_cli/internal/dtos/designdtos"
@@ -142,7 +142,7 @@ func chooseDesignPrompter(command *cobra.Command, noPick bool, answersPath strin
 		return nil, nil
 	}
 	if command.Flags().Changed(designAnswersFlag) {
-		answerFilePrompter, err := adapters.NewAnswerFilePrompter(answersPath)
+		answerFilePrompter, err := prompteradapters.NewAnswerFilePrompter(answersPath)
 		if err != nil {
 			return nil, err
 		}

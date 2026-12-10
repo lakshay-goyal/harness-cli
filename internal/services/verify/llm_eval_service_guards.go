@@ -9,7 +9,7 @@ import (
 	"sort"
 	"strings"
 
-	"harness_cli/internal/adapters"
+	"harness_cli/internal/adapters/eventadapters"
 	"harness_cli/internal/apperrors/sharederrors"
 	"harness_cli/internal/apperrors/verifyerrors"
 	"harness_cli/internal/models/designmodels"
@@ -179,7 +179,7 @@ func evalCaseProblem(evalCase verifymodels.EvalCase, nodeID string, inHeldOutFil
 	if !containsEvalText(evalSources, evalCase.Source) {
 		return fmt.Sprintf("source %q is unknown", evalCase.Source)
 	}
-	if !adapters.IsJSONObject(evalCase.Input) {
+	if !eventadapters.IsJSONObject(evalCase.Input) {
 		return "input is not a JSON object"
 	}
 	if evalCase.HeldOut != inHeldOutFile {
@@ -257,7 +257,7 @@ func hasCriterionIdentifier(criteria []verifymodels.EvalCriterion, criterionID s
 // checkJudgeVerdict reads the judge's verdict and says what is wrong with it, or "" when it is valid: one entry
 // per criterion id (no extra, missing or repeated id), verdicts from pass|partial|fail, no partial on binary.
 func checkJudgeVerdict(verdictJSON json.RawMessage, criteria []verifymodels.EvalCriterion) ([]verifymodels.CriterionVerdict, string) {
-	if !adapters.IsJSONObject(verdictJSON) {
+	if !eventadapters.IsJSONObject(verdictJSON) {
 		return nil, "the verdict is not one JSON object"
 	}
 	var verdict struct {

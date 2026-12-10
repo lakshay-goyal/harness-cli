@@ -14,7 +14,8 @@ import (
 	"testing"
 	"time"
 
-	"harness_cli/internal/adapters"
+	"harness_cli/internal/adapters/judgeadapters"
+	"harness_cli/internal/adapters/webadapters"
 	"harness_cli/internal/apperrors/researcherrors"
 	"harness_cli/internal/apperrors/sharederrors"
 	"harness_cli/internal/assets"
@@ -35,14 +36,14 @@ const (
 // quoteVerifierFakeFetcher serves text/plain pages from a map and records every fetch.
 // Pages and failures are keyed by URL without the fragment.
 type quoteVerifierFakeFetcher struct {
-	pages       map[string]adapters.FetchedPage
+	pages       map[string]webadapters.FetchedPage
 	failures    map[string]error
 	fetchedURLs []string
 	beforeFetch func(pageURL string) // optional hook, for example to cancel the run mid-fetch
 }
 
 func newQuoteVerifierFakeFetcher() *quoteVerifierFakeFetcher {
-	return &quoteVerifierFakeFetcher{pages: map[string]adapters.FetchedPage{}, failures: map[string]error{}}
+	return &quoteVerifierFakeFetcher{pages: map[string]webadapters.FetchedPage{}, failures: map[string]error{}}
 }
 
 // addPage serves text at pageURL with no redirect.
@@ -52,7 +53,7 @@ func (fetcher *quoteVerifierFakeFetcher) addPage(pageURL string, text string) {
 
 // addRedirectedPage serves text at pageURL as if the last redirect ended at finalURL.
 func (fetcher *quoteVerifierFakeFetcher) addRedirectedPage(pageURL string, finalURL string, text string) {
-	fetcher.pages[pageURL] = adapters.FetchedPage{
+	fetcher.pages[pageURL] = webadapters.FetchedPage{
 		RequestedURL: pageURL,
 		FinalURL:     finalURL,
 		StatusCode:   200,
@@ -66,21 +67,21 @@ func (fetcher *quoteVerifierFakeFetcher) addFailure(pageURL string, err error) {
 	fetcher.failures[pageURL] = err
 }
 
-func (fetcher *quoteVerifierFakeFetcher) Fetch(ctx context.Context, pageURL string) (adapters.FetchedPage, error) {
+func (fetcher *quoteVerifierFakeFetcher) Fetch(ctx context.Context, pageURL string) (webadapters.FetchedPage, error) {
 	fetcher.fetchedURLs = append(fetcher.fetchedURLs, pageURL)
 	if fetcher.beforeFetch != nil {
 		fetcher.beforeFetch(pageURL)
 	}
 	if err := ctx.Err(); err != nil {
-		return adapters.FetchedPage{}, err
+		return webadapters.FetchedPage{}, err
 	}
 	pageKey, _, _ := strings.Cut(pageURL, "#")
 	if failure, failing := fetcher.failures[pageKey]; failing {
-		return adapters.FetchedPage{}, failure
+		return webadapters.FetchedPage{}, failure
 	}
 	page, known := fetcher.pages[pageKey]
 	if !known {
-		return adapters.FetchedPage{}, researcherrors.NewErrPageFetchRefused(pageURL, researcherrors.FetchRefusedHTTPStatus, "404")
+		return webadapters.FetchedPage{}, researcherrors.NewErrPageFetchRefused(pageURL, researcherrors.FetchRefusedHTTPStatus, "404")
 	}
 	return page, nil
 }
@@ -96,20 +97,20 @@ type quoteVerifierJudgeAnswer struct {
 // With no answers it always answers supports.
 type quoteVerifierRecordingJudge struct {
 	answers     []quoteVerifierJudgeAnswer
-	requests    []adapters.JudgeRequest
+	requests    []judgeadapters.JudgeRequest
 	duringJudge func() // optional hook, run after the request is recorded
 }
 
-func (judge *quoteVerifierRecordingJudge) Judge(ctx context.Context, request adapters.JudgeRequest) (adapters.JudgeResult, error) {
+func (judge *quoteVerifierRecordingJudge) Judge(ctx context.Context, request judgeadapters.JudgeRequest) (judgeadapters.JudgeResult, error) {
 	judge.requests = append(judge.requests, request)
 	if judge.duringJudge != nil {
 		judge.duringJudge()
 	}
 	answer := judge.currentAnswer()
 	if answer.err != nil {
-		return adapters.JudgeResult{}, answer.err
+		return judgeadapters.JudgeResult{}, answer.err
 	}
-	return adapters.JudgeResult{VerdictJSON: json.RawMessage(answer.verdictJSON), ModelFamily: "codex", FellBack: answer.fellBack}, nil
+	return judgeadapters.JudgeResult{VerdictJSON: json.RawMessage(answer.verdictJSON), ModelFamily: "codex", FellBack: answer.fellBack}, nil
 }
 
 func (judge *quoteVerifierRecordingJudge) currentAnswer() quoteVerifierJudgeAnswer {
@@ -148,7 +149,7 @@ func newQuoteVerifierRigWithClock(fileStore storage.FileStore, clock func() time
 		researchrepositories.NewResearchRepository(fileStore),
 		researchrepositories.NewPageCacheRepository(fileStore),
 		rig.fetcher,
-		adapters.NewTextExtractor(nil),
+		webadapters.NewTextExtractor(nil),
 		rig.judge,
 		QuoteVerifierSettings{HelperModel: quoteVerifierHelperModel},
 		logger,
@@ -797,9 +798,9 @@ type quoteVerifierCancellingExtractor struct {
 	cancel context.CancelFunc
 }
 
-func (extractor *quoteVerifierCancellingExtractor) Extract(ctx context.Context, page adapters.FetchedPage) (adapters.ExtractedText, error) {
+func (extractor *quoteVerifierCancellingExtractor) Extract(ctx context.Context, page webadapters.FetchedPage) (webadapters.ExtractedText, error) {
 	extractor.cancel()
-	return adapters.ExtractedText{}, ctx.Err()
+	return webadapters.ExtractedText{}, ctx.Err()
 }
 
 // T27 (E27 at service level)
@@ -1137,7 +1138,7 @@ func TestCheckClaimReturnsDetailWithoutWritingClaims(t *testing.T) {
 	supportedSource, refusedSource := check.Sources[0], check.Sources[1]
 	if supportedSource.URL != quoteVerifierGuideURL || supportedSource.Domain != "example.com" ||
 		supportedSource.Outcome != SourceOutcomeSupported || supportedSource.MatchScore != 1 ||
-		supportedSource.Extractor != adapters.ExtractorPlain || supportedSource.JudgeFellBack {
+		supportedSource.Extractor != webadapters.ExtractorPlain || supportedSource.JudgeFellBack {
 		t.Errorf("unexpected first source check %+v", supportedSource)
 	}
 	if refusedSource.URL != refusedURL || refusedSource.Domain != "other.org" ||

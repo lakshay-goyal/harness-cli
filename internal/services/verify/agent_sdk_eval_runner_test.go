@@ -12,7 +12,8 @@ import (
 	"testing"
 	"time"
 
-	"harness_cli/internal/adapters"
+	"harness_cli/internal/adapters/eventadapters"
+	"harness_cli/internal/adapters/processadapters"
 	"harness_cli/internal/apperrors/builderrors"
 	"harness_cli/internal/apperrors/sharederrors"
 	"harness_cli/internal/apperrors/verifyerrors"
@@ -43,7 +44,7 @@ var agentEvalTestTime = time.Date(2026, 11, 28, 7, 0, 0, 0, time.UTC)
 type agentEvalScript struct {
 	exitCode       int
 	stdout         string // replaces the default summary line when set
-	events         []adapters.Event
+	events         []eventadapters.Event
 	rawEventsFile  string // written instead of events when set
 	skipEventsFile bool
 	workspaceFiles map[string]string // path under workspace/ -> content
@@ -56,25 +57,25 @@ type agentEvalScript struct {
 // agentEvalFakeNodeRunner is a NodeRunner that records requests and plays an agentEvalScript.
 type agentEvalFakeNodeRunner struct {
 	script   agentEvalScript
-	requests []adapters.NodeRunRequest
+	requests []processadapters.NodeRunRequest
 }
 
 // Run records the request, writes the scripted files and answers like the generated project would.
-func (runner *agentEvalFakeNodeRunner) Run(ctx context.Context, request adapters.NodeRunRequest) (adapters.NodeRunResult, error) {
+func (runner *agentEvalFakeNodeRunner) Run(ctx context.Context, request processadapters.NodeRunRequest) (processadapters.NodeRunResult, error) {
 	runner.requests = append(runner.requests, request)
 	if runner.script.cancelContext != nil {
 		runner.script.cancelContext()
-		return adapters.NodeRunResult{}, ctx.Err()
+		return processadapters.NodeRunResult{}, ctx.Err()
 	}
 	if runner.script.runnerError != nil {
-		return adapters.NodeRunResult{}, runner.script.runnerError
+		return processadapters.NodeRunResult{}, runner.script.runnerError
 	}
 	runner.writeScriptedFiles(request)
 	stdout := runner.script.stdout
 	if stdout == "" {
 		stdout = agentEvalSummaryLine(runner.script.hasStructured)
 	}
-	return adapters.NodeRunResult{ExitCode: runner.script.exitCode, Stdout: []byte(stdout)}, nil
+	return processadapters.NodeRunResult{ExitCode: runner.script.exitCode, Stdout: []byte(stdout)}, nil
 }
 
 // CheckVersion is not used by the eval runner.
@@ -83,7 +84,7 @@ func (runner *agentEvalFakeNodeRunner) CheckVersion(ctx context.Context) (string
 }
 
 // writeScriptedFiles writes agent_events.jsonl under FORGE_DIR and files under workspace/.
-func (runner *agentEvalFakeNodeRunner) writeScriptedFiles(request adapters.NodeRunRequest) {
+func (runner *agentEvalFakeNodeRunner) writeScriptedFiles(request processadapters.NodeRunRequest) {
 	for _, variable := range request.Environment {
 		forgeDirectory, found := strings.CutPrefix(variable, "FORGE_DIR=")
 		if !found || runner.script.skipEventsFile {
@@ -126,9 +127,9 @@ func agentEvalSummaryLine(hasStructured bool) string {
 }
 
 // agentEvalMakeEvent builds one scripted S07 event.
-func agentEvalMakeEvent(eventType string, secondsAfterStart int, data any) adapters.Event {
+func agentEvalMakeEvent(eventType string, secondsAfterStart int, data any) eventadapters.Event {
 	encoded, _ := json.Marshal(data) //nolint:errchkjson // marshalling a plain test fixture cannot fail, and this helper has no *testing.T
-	return adapters.Event{
+	return eventadapters.Event{
 		At:            agentEvalTestTime.Add(time.Duration(secondsAfterStart) * time.Second),
 		RunID:         agentEvalTestRunID,
 		Type:          eventType,
@@ -138,15 +139,15 @@ func agentEvalMakeEvent(eventType string, secondsAfterStart int, data any) adapt
 }
 
 // agentEvalDefaultEvents is a normal run: run_started, usage, tool_call, tool_result, assistant_text, gate_decision, run_finished.
-func agentEvalDefaultEvents() []adapters.Event {
-	return []adapters.Event{
-		agentEvalMakeEvent(adapters.EventTypeRunStarted, 0, adapters.RunStartedData{ProfileName: "agent-sdk:triage", Model: "m"}),
-		agentEvalMakeEvent(adapters.EventTypeToolCall, 1, adapters.ToolCallData{ToolUseID: "t1", ToolName: "Read", Input: json.RawMessage(`{"file_path":"a.md"}`)}),
-		agentEvalMakeEvent(adapters.EventTypeGateDecision, 1, adapters.GateDecisionData{ToolName: "Read", Decision: "allow"}),
-		agentEvalMakeEvent(adapters.EventTypeToolResult, 2, adapters.ToolResultData{ToolUseID: "t1", Text: "ok"}),
-		agentEvalMakeEvent(adapters.EventTypeAssistantText, 3, adapters.AssistantTextData{Text: "done"}),
-		agentEvalMakeEvent(adapters.EventTypeUsage, 4, adapters.UsageData{}),
-		agentEvalMakeEvent(adapters.EventTypeRunFinished, 5, adapters.RunFinishedData{ProfileName: "agent-sdk:triage", SessionID: "s1", StopReason: "completed", NumTurns: 2}),
+func agentEvalDefaultEvents() []eventadapters.Event {
+	return []eventadapters.Event{
+		agentEvalMakeEvent(eventadapters.EventTypeRunStarted, 0, eventadapters.RunStartedData{ProfileName: "agent-sdk:triage", Model: "m"}),
+		agentEvalMakeEvent(eventadapters.EventTypeToolCall, 1, eventadapters.ToolCallData{ToolUseID: "t1", ToolName: "Read", Input: json.RawMessage(`{"file_path":"a.md"}`)}),
+		agentEvalMakeEvent(eventadapters.EventTypeGateDecision, 1, eventadapters.GateDecisionData{ToolName: "Read", Decision: "allow"}),
+		agentEvalMakeEvent(eventadapters.EventTypeToolResult, 2, eventadapters.ToolResultData{ToolUseID: "t1", Text: "ok"}),
+		agentEvalMakeEvent(eventadapters.EventTypeAssistantText, 3, eventadapters.AssistantTextData{Text: "done"}),
+		agentEvalMakeEvent(eventadapters.EventTypeUsage, 4, eventadapters.UsageData{}),
+		agentEvalMakeEvent(eventadapters.EventTypeRunFinished, 5, eventadapters.RunFinishedData{ProfileName: "agent-sdk:triage", SessionID: "s1", StopReason: "completed", NumTurns: 2}),
 	}
 }
 
@@ -243,7 +244,7 @@ func (environment *agentEvalEnvironment) sandbox() string {
 }
 
 // appendedEvents lists the events the runner appended.
-func (environment *agentEvalEnvironment) appendedEvents(t *testing.T) []adapters.Event {
+func (environment *agentEvalEnvironment) appendedEvents(t *testing.T) []eventadapters.Event {
 	t.Helper()
 
 	events, err := environment.eventRepo.ListEvents()
@@ -254,7 +255,7 @@ func (environment *agentEvalEnvironment) appendedEvents(t *testing.T) []adapters
 }
 
 // agentEvalEventTypes returns the type of every event.
-func agentEvalEventTypes(events []adapters.Event) []string {
+func agentEvalEventTypes(events []eventadapters.Event) []string {
 	types := []string{}
 	for _, event := range events {
 		types = append(types, event.Type)
@@ -673,7 +674,7 @@ type agentEvalFailingEventRepository struct {
 }
 
 // AppendEvent counts the call and fails the chosen one.
-func (repository *agentEvalFailingEventRepository) AppendEvent(event adapters.Event) error {
+func (repository *agentEvalFailingEventRepository) AppendEvent(event eventadapters.Event) error {
 	repository.appendCount++
 	if repository.appendCount == repository.failOnAppend {
 		return testutil.ErrDiskFull
@@ -682,15 +683,15 @@ func (repository *agentEvalFailingEventRepository) AppendEvent(event adapters.Ev
 }
 
 // agentEvalOutcomePayloads decodes every outcome_check event.
-func agentEvalOutcomePayloads(t *testing.T, events []adapters.Event) []adapters.OutcomeCheckPayload {
+func agentEvalOutcomePayloads(t *testing.T, events []eventadapters.Event) []eventadapters.OutcomeCheckPayload {
 	t.Helper()
 
-	payloads := []adapters.OutcomeCheckPayload{}
+	payloads := []eventadapters.OutcomeCheckPayload{}
 	for _, event := range events {
-		if event.Type != adapters.EventTypeOutcomeCheck {
+		if event.Type != eventadapters.EventTypeOutcomeCheck {
 			continue
 		}
-		var payload adapters.OutcomeCheckPayload
+		var payload eventadapters.OutcomeCheckPayload
 		if err := json.Unmarshal(event.Data, &payload); err != nil {
 			t.Fatalf("bad outcome_check payload: %v", err)
 		}
@@ -717,7 +718,7 @@ func TestRunAgentEvalAppendsEventsInTheProducerContractOrder(t *testing.T) {
 			}
 		}
 		payloads := agentEvalOutcomePayloads(t, events)
-		expectedPayloads := []adapters.OutcomeCheckPayload{{Assertion: "output_schema", Passed: true}, {Assertion: "effects", Passed: true}}
+		expectedPayloads := []eventadapters.OutcomeCheckPayload{{Assertion: "output_schema", Passed: true}, {Assertion: "effects", Passed: true}}
 		if !reflect.DeepEqual(payloads, expectedPayloads) {
 			t.Errorf("expected %+v, got %+v", expectedPayloads, payloads)
 		}
@@ -774,10 +775,10 @@ func TestRunAgentEvalAppendsEventsInTheProducerContractOrder(t *testing.T) {
 		}
 	})
 	t.Run("run_started, usage, gate_decision and other errors are dropped; upstream errors come after run_finished", func(t *testing.T) {
-		events := append([]adapters.Event{}, agentEvalDefaultEvents()[:6]...)
+		events := append([]eventadapters.Event{}, agentEvalDefaultEvents()[:6]...)
 		events = append(events,
-			agentEvalMakeEvent(adapters.EventTypeError, 5, adapters.ErrorData{Message: "no structured output", Code: "structured_output_missing"}),
-			agentEvalMakeEvent(adapters.EventTypeError, 5, adapters.ErrorData{Message: "sdk down", Code: "upstream_sdk_error"}),
+			agentEvalMakeEvent(eventadapters.EventTypeError, 5, eventadapters.ErrorData{Message: "no structured output", Code: "structured_output_missing"}),
+			agentEvalMakeEvent(eventadapters.EventTypeError, 5, eventadapters.ErrorData{Message: "sdk down", Code: "upstream_sdk_error"}),
 			agentEvalDefaultEvents()[6])
 		environment := newAgentEvalEnvironment(t, agentEvalScript{events: events, hasStructured: true})
 
@@ -808,11 +809,11 @@ func TestRunAgentEvalAppendsEventsInTheProducerContractOrder(t *testing.T) {
 
 // T68 (R37, E46): with two run_finished events the last one is used, once, and the checks carry its time.
 func TestOrderAgentEvalEventsUsesTheLastRunFinished(t *testing.T) {
-	firstFinished := agentEvalMakeEvent(adapters.EventTypeRunFinished, 5, adapters.RunFinishedData{StopReason: "error"})
-	lastFinished := agentEvalMakeEvent(adapters.EventTypeRunFinished, 9, adapters.RunFinishedData{StopReason: "completed"})
-	toolCall := agentEvalMakeEvent(adapters.EventTypeToolCall, 6, adapters.ToolCallData{ToolUseID: "t1", ToolName: "Read"})
-	output := agentEvalRunOutput{Events: []adapters.Event{firstFinished, toolCall, lastFinished}}
-	checks := []adapters.OutcomeCheckPayload{{Assertion: OutcomeAssertionEffects, Passed: true}}
+	firstFinished := agentEvalMakeEvent(eventadapters.EventTypeRunFinished, 5, eventadapters.RunFinishedData{StopReason: "error"})
+	lastFinished := agentEvalMakeEvent(eventadapters.EventTypeRunFinished, 9, eventadapters.RunFinishedData{StopReason: "completed"})
+	toolCall := agentEvalMakeEvent(eventadapters.EventTypeToolCall, 6, eventadapters.ToolCallData{ToolUseID: "t1", ToolName: "Read"})
+	output := agentEvalRunOutput{Events: []eventadapters.Event{firstFinished, toolCall, lastFinished}}
+	checks := []eventadapters.OutcomeCheckPayload{{Assertion: OutcomeAssertionEffects, Passed: true}}
 
 	ordered, err := orderAgentEvalEvents(agentEvalTestRunID, output, checks)
 

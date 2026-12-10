@@ -9,7 +9,7 @@ import (
 	"testing"
 	"time"
 
-	"harness_cli/internal/adapters"
+	"harness_cli/internal/adapters/processadapters"
 	"harness_cli/internal/models/deploymodels"
 	"harness_cli/internal/models/designmodels"
 	"harness_cli/internal/repositories/deployrepositories"
@@ -45,7 +45,7 @@ const liveProbeTestStderrMarker = "MCPSERVERSTDERRMARKER"
 // liveProbeFakeNodeRunner records every request and answers with a canned result or error. With no canned stdout it
 // prints a report for the run id it was given, built from reportStatus and reportNodes.
 type liveProbeFakeNodeRunner struct {
-	requests     []adapters.NodeRunRequest
+	requests     []processadapters.NodeRunRequest
 	exitCode     int
 	stdout       string
 	stderr       string
@@ -56,23 +56,23 @@ type liveProbeFakeNodeRunner struct {
 }
 
 // Run records the request and returns the canned answer.
-func (runner *liveProbeFakeNodeRunner) Run(ctx context.Context, request adapters.NodeRunRequest) (adapters.NodeRunResult, error) {
+func (runner *liveProbeFakeNodeRunner) Run(ctx context.Context, request processadapters.NodeRunRequest) (processadapters.NodeRunResult, error) {
 	runner.requests = append(runner.requests, request)
 	if runner.beforeAnswer != nil {
 		runner.beforeAnswer()
 	}
 	if runner.err != nil {
-		return adapters.NodeRunResult{}, runner.err
+		return processadapters.NodeRunResult{}, runner.err
 	}
 	stdout := runner.stdout
 	if stdout == "" {
 		reportLine, err := liveProbeReportLine(liveProbeArgumentAfter(request.Arguments, "--run-id"), runner.reportStatus, runner.reportNodes)
 		if err != nil {
-			return adapters.NodeRunResult{}, err
+			return processadapters.NodeRunResult{}, err
 		}
 		stdout = reportLine + "\n"
 	}
-	return adapters.NodeRunResult{ExitCode: runner.exitCode, Stdout: []byte(stdout), Stderr: []byte(runner.stderr)}, nil
+	return processadapters.NodeRunResult{ExitCode: runner.exitCode, Stdout: []byte(stdout), Stderr: []byte(runner.stderr)}, nil
 }
 
 // CheckVersion is never used by the probe.

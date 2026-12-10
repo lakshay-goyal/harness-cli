@@ -8,7 +8,7 @@ import (
 	"path/filepath"
 	"time"
 
-	"harness_cli/internal/adapters"
+	"harness_cli/internal/adapters/processadapters"
 	"harness_cli/internal/apperrors/deployerrors"
 	"harness_cli/internal/models/deploymodels"
 	"harness_cli/internal/models/designmodels"
@@ -48,7 +48,7 @@ type LiveProbeService interface {
 type LiveProbeDependencies struct {
 	SpecService         design.SpecService // S05, live
 	LiveProbeRepository deployrepositories.LiveProbeRepository
-	NodeRunner          adapters.NodeRunner              // S34
+	NodeRunner          processadapters.NodeRunner       // S34
 	ProjectFileStore    storage.FileStore                // live project root (src/probe.ts, connectors.json)
 	ForgeFileStore      storage.FileStore                // FORGE_DIR root (workspace src/probe.ts)
 	SecretScanner       shared.SecretScanner             // S13
@@ -182,12 +182,12 @@ func (service *liveProbeService) runProbe(ctx context.Context, plan liveProbePla
 }
 
 // probeRunRequest is `node src/probe.ts --run-id <id> --connectors-from <live project> [--node <id>]…` (R15).
-func (service *liveProbeService) probeRunRequest(runID string, plan liveProbePlan) adapters.NodeRunRequest {
+func (service *liveProbeService) probeRunRequest(runID string, plan liveProbePlan) processadapters.NodeRunRequest {
 	arguments := []string{liveProbeEntryFile, liveProbeRunIDFlag, runID, liveProbeConnectorsFromFlag, service.settings.ProjectDirectory}
 	for _, nodeID := range plan.requestedNodeIDs {
 		arguments = append(arguments, liveProbeNodeFlag, nodeID)
 	}
-	return adapters.NodeRunRequest{
+	return processadapters.NodeRunRequest{
 		Directory:   plan.runDirectory,
 		Arguments:   arguments,
 		Environment: nil, // Forge's own environment, so connectors find the user's secrets

@@ -15,7 +15,8 @@ import (
 	"testing"
 	"time"
 
-	"harness_cli/internal/adapters"
+	"harness_cli/internal/adapters/deployadapters"
+	"harness_cli/internal/adapters/processadapters"
 	"harness_cli/internal/models/deploymodels"
 	"harness_cli/internal/models/designmodels"
 	"harness_cli/internal/models/intakemodels"
@@ -68,7 +69,7 @@ type deployFakeDeployer struct {
 	name             string
 	installError     error
 	uninstallError   error
-	installedEntries []adapters.SchedulerEntry
+	installedEntries []deployadapters.SchedulerEntry
 	uninstalledIDs   []string
 }
 
@@ -76,7 +77,7 @@ type deployFakeDeployer struct {
 func (deployer *deployFakeDeployer) Name() string { return deployer.name }
 
 // Install records the entry and returns the canned error.
-func (deployer *deployFakeDeployer) Install(ctx context.Context, entry adapters.SchedulerEntry) error {
+func (deployer *deployFakeDeployer) Install(ctx context.Context, entry deployadapters.SchedulerEntry) error {
 	deployer.installedEntries = append(deployer.installedEntries, entry)
 	return deployer.installError
 }
@@ -104,8 +105,8 @@ func (runner *deployFakeProcessRunner) LookPath(program string) (string, error) 
 }
 
 // Run is never used: node runs through the NodeRunner.
-func (runner *deployFakeProcessRunner) Run(ctx context.Context, request adapters.ProcessRequest) (adapters.ProcessResult, error) {
-	return adapters.ProcessResult{}, fmt.Errorf("ProcessRunner.Run must not be called by the deploy service")
+func (runner *deployFakeProcessRunner) Run(ctx context.Context, request processadapters.ProcessRequest) (processadapters.ProcessResult, error) {
+	return processadapters.ProcessResult{}, fmt.Errorf("ProcessRunner.Run must not be called by the deploy service")
 }
 
 // deployNodeStep is what the fake node does on one call.
@@ -125,14 +126,14 @@ type deployFakeNodeRunner struct {
 	forgeStore  storage.FileStore
 	steps       []deployNodeStep
 	cancelRun   context.CancelFunc
-	requests    []adapters.NodeRunRequest
+	requests    []processadapters.NodeRunRequest
 	writeErrors []error
 	clock       *testClock    // when set, each run moves the clock on by runDuration
 	runDuration time.Duration // how long each fake run takes on clock
 }
 
 // Run records the request, writes the step's approval and returns the step's result.
-func (runner *deployFakeNodeRunner) Run(ctx context.Context, request adapters.NodeRunRequest) (adapters.NodeRunResult, error) {
+func (runner *deployFakeNodeRunner) Run(ctx context.Context, request processadapters.NodeRunRequest) (processadapters.NodeRunResult, error) {
 	runner.requests = append(runner.requests, request)
 	if runner.clock != nil {
 		runner.clock.advance(runner.runDuration)
@@ -147,15 +148,15 @@ func (runner *deployFakeNodeRunner) Run(ctx context.Context, request adapters.No
 	}
 	if step.cancelContext && runner.cancelRun != nil {
 		runner.cancelRun()
-		return adapters.NodeRunResult{}, ctx.Err()
+		return processadapters.NodeRunResult{}, ctx.Err()
 	}
 	if step.err != nil {
-		return adapters.NodeRunResult{}, step.err
+		return processadapters.NodeRunResult{}, step.err
 	}
 	runID := deployArgumentAfter(request.Arguments, "--run-id")
 	runner.addPendingApproval(step, runID)
 	stdout := strings.ReplaceAll(step.stdout, "{run_id}", runID)
-	return adapters.NodeRunResult{ExitCode: step.exitCode, Stdout: []byte(stdout), Stderr: []byte(step.stderr)}, nil
+	return processadapters.NodeRunResult{ExitCode: step.exitCode, Stdout: []byte(stdout), Stderr: []byte(step.stderr)}, nil
 }
 
 // addPendingApproval writes the step's pending approval, as the S27 runtime would.

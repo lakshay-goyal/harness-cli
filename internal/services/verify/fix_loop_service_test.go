@@ -10,7 +10,8 @@ import (
 	"testing"
 	"time"
 
-	"harness_cli/internal/adapters"
+	"harness_cli/internal/adapters/coreadapters"
+	"harness_cli/internal/adapters/eventadapters"
 	"harness_cli/internal/apperrors/builderrors"
 	"harness_cli/internal/apperrors/deployerrors"
 	"harness_cli/internal/apperrors/sharederrors"
@@ -241,7 +242,7 @@ func TestRunFixLoopRepairsAFailingNodeAndRerunsTheFailedLayerThenTheFullRequest(
 		Node: fixLoopSpecNode(t, spec, "draft"), Spec: spec, Intent: fixture.intentService.intent,
 		CurrentBody: fixLoopStartBody, CurrentPrompt: fixLoopStartPrompt, EarlierFailures: fixLoopDraftEvidence(fixLoopDraftMessage),
 	})
-	expectedBuilderRequest := adapters.AgentRunRequest{
+	expectedBuilderRequest := coreadapters.AgentRunRequest{
 		RunID:            "run-20261128T090000-0a1b2c",
 		ProfileName:      sharedmodels.ProfileBuilder,
 		SystemPrompt:     fixLoopSystemPrompt,
@@ -257,7 +258,7 @@ func TestRunFixLoopRepairsAFailingNodeAndRerunsTheFailedLayerThenTheFullRequest(
 	if !reflect.DeepEqual(fixture.coreAdapter.requests[0], expectedBuilderRequest) {
 		t.Errorf("expected builder request\n%+v\ngot\n%+v", expectedBuilderRequest, fixture.coreAdapter.requests[0])
 	}
-	if fixture.coreAdapter.sinks[0] != adapters.EventSink(fixture.eventSink) {
+	if fixture.coreAdapter.sinks[0] != eventadapters.EventSink(fixture.eventSink) {
 		t.Errorf("expected the event sink passed to the core")
 	}
 	expectedBody := build.BuilderMarkerLine("draft", fixLoopSpecHash) + "\n" + fixLoopDraftBody("1")
@@ -558,8 +559,8 @@ func TestRunFixLoopCountsBuilderTurnAndBudgetStops(t *testing.T) {
 		stopReason      string
 		expectedOutcome string
 	}{
-		{name: "max turns", stopReason: adapters.StopReasonMaxTurns, expectedOutcome: verifymodels.FixOutcomeBuilderTurnLimit},
-		{name: "budget", stopReason: adapters.StopReasonBudget, expectedOutcome: verifymodels.FixOutcomeBuilderBudget},
+		{name: "max turns", stopReason: coreadapters.StopReasonMaxTurns, expectedOutcome: verifymodels.FixOutcomeBuilderTurnLimit},
+		{name: "budget", stopReason: coreadapters.StopReasonBudget, expectedOutcome: verifymodels.FixOutcomeBuilderBudget},
 	}
 	for _, testCase := range testCases {
 		t.Run(testCase.name, func(t *testing.T) {
@@ -595,7 +596,7 @@ func TestRunFixLoopRetriesInfrastructureErrorsWithoutUsingTries(t *testing.T) {
 		)
 		fixture.queueBuilder(
 			fixLoopCoreAnswer{err: sharederrors.NewErrCoreUpstream("overloaded")},
-			fixLoopCoreAnswer{stopReason: adapters.StopReasonError, inputTokens: 150, outputTokens: 50},
+			fixLoopCoreAnswer{stopReason: coreadapters.StopReasonError, inputTokens: 150, outputTokens: 50},
 			fixLoopDraftAnswer(t, "1"),
 		)
 
@@ -913,7 +914,7 @@ func TestRunFixLoopStopsWhenCancelled(t *testing.T) {
 		answer fixLoopCoreAnswer
 	}{
 		{name: "context cancelled during the builder run", answer: fixLoopCoreAnswer{cancelFirst: true}},
-		{name: "builder aborted", answer: fixLoopCoreAnswer{stopReason: adapters.StopReasonAborted}},
+		{name: "builder aborted", answer: fixLoopCoreAnswer{stopReason: coreadapters.StopReasonAborted}},
 	}
 	for _, testCase := range testCases {
 		t.Run(testCase.name, func(t *testing.T) {
@@ -1247,7 +1248,7 @@ func TestRunFixLoopCountsEveryParseFailureAsAnInvalidAnswer(t *testing.T) {
 		t.Run(testCase.name, func(t *testing.T) {
 			fixture := newFixLoopFixture(t)
 			fixture.queueVerify(fixLoopDraftFailAnswer(fixLoopFirstReportPath, fixLoopDraftMessage))
-			fixture.queueBuilder(fixLoopCoreAnswer{output: testCase.output, stopReason: adapters.StopReasonCompleted, inputTokens: 10, outputTokens: 5})
+			fixture.queueBuilder(fixLoopCoreAnswer{output: testCase.output, stopReason: coreadapters.StopReasonCompleted, inputTokens: 10, outputTokens: 5})
 
 			outcome, err := fixture.run(requests.VerifyRequest{}, 1)
 

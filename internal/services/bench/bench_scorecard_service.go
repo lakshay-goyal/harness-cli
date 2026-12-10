@@ -9,7 +9,7 @@ import (
 	"path/filepath"
 	"time"
 
-	"harness_cli/internal/adapters"
+	"harness_cli/internal/adapters/eventadapters"
 	"harness_cli/internal/apperrors/bencherrors"
 	"harness_cli/internal/models/benchmodels"
 	"harness_cli/internal/models/researchmodels"
@@ -81,7 +81,7 @@ type scorecardVariantEvidence struct {
 type scorecardTaskEvidence struct {
 	state         *sharedmodels.ProjectState
 	intentFields  map[string]json.RawMessage
-	events        []adapters.Event
+	events        []eventadapters.Event
 	claims        []researchmodels.Claim
 	forgeGaps     []researchmodels.Gap
 	variants      []scorecardVariantEvidence

@@ -16,7 +16,8 @@ import (
 	"unicode"
 	"unicode/utf8"
 
-	"harness_cli/internal/adapters"
+	"harness_cli/internal/adapters/coreadapters"
+	"harness_cli/internal/adapters/eventadapters"
 	"harness_cli/internal/apperrors/designerrors"
 	"harness_cli/internal/apperrors/sharederrors"
 	"harness_cli/internal/assets"
@@ -101,8 +102,8 @@ type DesignServiceDependencies struct {
 	SpecRepository       designrepositories.SpecRepository
 	VariantRepository    designrepositories.VariantRepository
 	ProfileService       shared.ProfileService
-	CoreAdapter          adapters.CoreAdapter
-	EventSink            adapters.EventSink
+	CoreAdapter          coreadapters.CoreAdapter
+	EventSink            eventadapters.EventSink
 	SpecLintService      SpecLintService
 	LintRules            []lintrules.Rule // the same rules the lint service runs; used for the prompt list
 	SpecReviewService    SpecReviewService
@@ -122,8 +123,8 @@ type designService struct {
 	specRepository       designrepositories.SpecRepository
 	variantRepository    designrepositories.VariantRepository
 	profileService       shared.ProfileService
-	coreAdapter          adapters.CoreAdapter
-	eventSink            adapters.EventSink
+	coreAdapter          coreadapters.CoreAdapter
+	eventSink            eventadapters.EventSink
 	specLintService      SpecLintService
 	lintRules            []lintrules.Rule
 	specReviewService    SpecReviewService
@@ -453,15 +454,15 @@ func (service *designService) runDesignContext(ctx context.Context, run designRu
 	if err != nil {
 		return "", err
 	}
-	if result.StopReason != adapters.StopReasonCompleted || strings.TrimSpace(result.SessionID) == "" {
+	if result.StopReason != coreadapters.StopReasonCompleted || strings.TrimSpace(result.SessionID) == "" {
 		return "", designerrors.NewErrDesignAgentStopped(designContextStage, result.StopReason)
 	}
 	return result.SessionID, nil
 }
 
 // buildAgentRequest fills one architect request (spec §4.6). A nil schema means no structured output.
-func (service *designService) buildAgentRequest(run designRun, runIdentifier string, prompt string, resumeSessionIdentifier string, outputSchema []byte) adapters.AgentRunRequest {
-	return adapters.AgentRunRequest{
+func (service *designService) buildAgentRequest(run designRun, runIdentifier string, prompt string, resumeSessionIdentifier string, outputSchema []byte) coreadapters.AgentRunRequest {
+	return coreadapters.AgentRunRequest{
 		RunID:            runIdentifier,
 		ProfileName:      sharedmodels.ProfileArchitect,
 		SystemPrompt:     run.systemPrompt,
@@ -625,7 +626,7 @@ func (service *designService) proposeVariant(ctx context.Context, run designRun,
 }
 
 // sessionToResume is the session a run returned, or the session it resumed when it returned none.
-func sessionToResume(result adapters.AgentRunResult, request adapters.AgentRunRequest) string {
+func sessionToResume(result coreadapters.AgentRunResult, request coreadapters.AgentRunRequest) string {
 	if strings.TrimSpace(result.SessionID) == "" {
 		return request.ResumeSessionID
 	}
@@ -673,7 +674,7 @@ func buildRepairPrompt(letter string, problems []string) (string, error) {
 }
 
 // checkProposal decodes and checks one proposal run in the §4.5 order and returns every problem found (R09).
-func (service *designService) checkProposal(result adapters.AgentRunResult, letter string, style string) (designmodels.VariantProposal, []string) {
+func (service *designService) checkProposal(result coreadapters.AgentRunResult, letter string, style string) (designmodels.VariantProposal, []string) {
 	problems := []string{}
 	proposal, decodeProblem := decodeProposal(result.StructuredOutputJSON)
 	if decodeProblem != "" {
@@ -685,7 +686,7 @@ func (service *designService) checkProposal(result adapters.AgentRunResult, lett
 		problems = append(problems, service.checkProposalSpec(proposal.Spec)...)
 		problems = append(problems, checkProposalEdgeLengths(result.StructuredOutputJSON)...)
 	}
-	if result.StopReason != adapters.StopReasonCompleted {
+	if result.StopReason != coreadapters.StopReasonCompleted {
 		problems = append(problems, "the run stopped: "+result.StopReason)
 	}
 	return proposal, problems

@@ -16,7 +16,7 @@ import (
 	"time"
 	"unicode"
 
-	"harness_cli/internal/adapters"
+	"harness_cli/internal/adapters/processadapters"
 	"harness_cli/internal/apperrors/builderrors"
 	"harness_cli/internal/apperrors/simulateerrors"
 	"harness_cli/internal/cron"
@@ -67,7 +67,7 @@ type SimulationDependencies struct {
 	SpecService          design.SpecService
 	IntentService        intake.IntentService
 	SimulationRepository simulaterepositories.SimulationRepository
-	NodeRunner           adapters.NodeRunner
+	NodeRunner           processadapters.NodeRunner
 }
 
 // SimulationSettings are the folders, limits and random source of a simulation.
@@ -84,7 +84,7 @@ type simulationService struct {
 	specService          design.SpecService
 	intentService        intake.IntentService
 	simulationRepository simulaterepositories.SimulationRepository
-	nodeRunner           adapters.NodeRunner
+	nodeRunner           processadapters.NodeRunner
 	settings             SimulationSettings
 	logger               *slog.Logger
 	currentTime          func() time.Time
@@ -319,7 +319,7 @@ func simulationTriggerScheduleText(trigger designmodels.SpecTrigger) string {
 }
 
 // harnessRunRequest builds the one node run of §4.5: `node src/main.ts --simulate …`, no shell involved.
-func (service *simulationService) harnessRunRequest(request requests.SimulateRequest, runID string, start time.Time, faultPlanPath string) adapters.NodeRunRequest {
+func (service *simulationService) harnessRunRequest(request requests.SimulateRequest, runID string, start time.Time, faultPlanPath string) processadapters.NodeRunRequest {
 	arguments := []string{
 		verifymodels.CompiledEntryFile, "--simulate",
 		"--window", request.Window,
@@ -336,7 +336,7 @@ func (service *simulationService) harnessRunRequest(request requests.SimulateReq
 	if timeout <= 0 {
 		timeout = DefaultSimulationHarnessTimeout
 	}
-	return adapters.NodeRunRequest{Directory: service.settings.ProjectDirectory, Arguments: arguments, Timeout: timeout}
+	return processadapters.NodeRunRequest{Directory: service.settings.ProjectDirectory, Arguments: arguments, Timeout: timeout}
 }
 
 // newSimulationRun returns the run record before the harness outcome is judged.
@@ -359,7 +359,7 @@ func (service *simulationService) newSimulationRun(request requests.SimulateRequ
 
 // judgeHarnessRun fills the run's exit code, layer, assertions and timeline. Harness problems become a layer
 // status (error_infra or unknown), never an error (D02), and then no assertion runs.
-func (service *simulationService) judgeHarnessRun(run *verifymodels.SimulationRun, harnessResult adapters.NodeRunResult, runError error, inputs simulationAssertionInputs) {
+func (service *simulationService) judgeHarnessRun(run *verifymodels.SimulationRun, harnessResult processadapters.NodeRunResult, runError error, inputs simulationAssertionInputs) {
 	run.HarnessExitCode = harnessResult.ExitCode
 	problemStatus, problemNote := describeSimulationHarnessProblem(harnessResult, runError)
 	if problemNote != "" {
@@ -382,7 +382,7 @@ func (service *simulationService) judgeHarnessRun(run *verifymodels.SimulationRu
 }
 
 // describeSimulationHarnessProblem returns the layer status and note for a runner error or a non-zero exit, or "" for exit 0.
-func describeSimulationHarnessProblem(harnessResult adapters.NodeRunResult, runError error) (sharedmodels.CheckStatus, string) {
+func describeSimulationHarnessProblem(harnessResult processadapters.NodeRunResult, runError error) (sharedmodels.CheckStatus, string) {
 	if runError != nil {
 		return sharedmodels.CheckStatusErrorInfra, "the harness could not run: " + cleanSimulationNoteText(runError.Error())
 	}

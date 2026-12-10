@@ -11,7 +11,7 @@ import (
 	"strings"
 	"time"
 
-	"harness_cli/internal/adapters"
+	"harness_cli/internal/adapters/processadapters"
 	"harness_cli/internal/apperrors/bencherrors"
 	"harness_cli/internal/models/benchmodels"
 	"harness_cli/internal/repositories/benchrepositories"
@@ -57,7 +57,7 @@ type AblatedBenchRunnerService interface {
 
 // BenchRunnerDependencies are the ports the runner needs.
 type BenchRunnerDependencies struct {
-	ProcessRunner          adapters.ProcessRunner
+	ProcessRunner          processadapters.ProcessRunner
 	BenchRunRepository     benchrepositories.BenchRunRepository
 	EmbeddedTaskRepository benchrepositories.BenchTaskRepository                                // assets.BenchTaskFiles, assets.BenchTaskDirectory
 	OpenTaskDirectory      func(absoluteDirectory string) benchrepositories.BenchTaskRepository // NewBenchTaskRepository(os.DirFS(dir), ".")
@@ -75,7 +75,7 @@ type BenchRunnerSettings struct {
 }
 
 type benchRunnerService struct {
-	processRunner          adapters.ProcessRunner
+	processRunner          processadapters.ProcessRunner
 	benchRunRepository     benchrepositories.BenchRunRepository
 	embeddedTaskRepository benchrepositories.BenchTaskRepository
 	openTaskDirectory      func(absoluteDirectory string) benchrepositories.BenchTaskRepository
@@ -403,7 +403,7 @@ func (service *benchRunnerService) runOneBenchTask(ctx context.Context, run *ben
 
 // benchTaskOutcome is how one task ended: the child's result (empty when it never started), its status and reason.
 type benchTaskOutcome struct {
-	result adapters.ProcessResult
+	result processadapters.ProcessResult
 	status benchmodels.BenchTaskStatus
 	reason benchmodels.BenchInfraReason
 }
@@ -411,7 +411,7 @@ type benchTaskOutcome struct {
 // newNotStartedBenchTaskOutcome is the outcome of a task whose child never started: no output and exit code -1.
 func newNotStartedBenchTaskOutcome(status benchmodels.BenchTaskStatus, reason benchmodels.BenchInfraReason) benchTaskOutcome {
 	return benchTaskOutcome{
-		result: adapters.ProcessResult{ExitCode: benchExitCodeNotExited},
+		result: processadapters.ProcessResult{ExitCode: benchExitCodeNotExited},
 		status: status,
 		reason: reason,
 	}
@@ -428,7 +428,7 @@ func (service *benchRunnerService) prepareBenchWorkspace(outputDirectory string,
 // runBenchExec runs forge exec for the task in its workspace and classifies the result (§4.4).
 // A child that did not exit by itself gets exit code -1. A non-blank ablation goes right after "exec" (S75 R06).
 func (service *benchRunnerService) runBenchExec(ctx context.Context, task benchmodels.BenchTask, options benchmodels.BenchRunOptions, binaryPath string, workspace BenchWorkspace, environment []string, ablation string) benchTaskOutcome {
-	request := adapters.ProcessRequest{
+	request := processadapters.ProcessRequest{
 		Command:          WithAblationArgument(BuildBenchExecCommand(binaryPath, workspace, task.Request), ablation),
 		WorkingDirectory: workspace.WorkspaceFolder,
 		Env:              environment,
@@ -473,7 +473,7 @@ func recordBenchTaskOutcome(taskRun *benchmodels.BenchTaskRun, outcome benchTask
 }
 
 // saveBenchTaskFiles saves the redacted stdout and stderr, then task.json; it tries both and returns the first failure.
-func (service *benchRunnerService) saveBenchTaskFiles(outputDirectory string, taskRun benchmodels.BenchTaskRun, result adapters.ProcessResult, environment []string) error {
+func (service *benchRunnerService) saveBenchTaskFiles(outputDirectory string, taskRun benchmodels.BenchTaskRun, result processadapters.ProcessResult, environment []string) error {
 	var firstSaveError error
 	stdout := RedactBenchOutput(result.Stdout, environment)
 	stderr := RedactBenchOutput(result.Stderr, environment)

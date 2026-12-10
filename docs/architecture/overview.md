@@ -153,10 +153,10 @@ Files are under `internal/`.
 | Intake and use policy | `services/intake/intake_service.go`, `services/intake/slot_engine.go`, `services/shared/use_policy_service.go` |
 | Research, claims and gaps | `services/research/research_facet_service.go`, `services/research/quote_verifier_service.go`, `services/research/gap_service.go`, `services/monitor/claim_recheck_service.go` |
 | L0 spec lint | `services/design/spec_lint_service.go`, one rule per file in `services/lintrules/` |
-| CoreAdapter (agent SDK sidecars, scripted fake) | `adapters/core_adapter.go` (interface), `adapters/sidecar_core_adapter.go`, `adapters/scripted_core_adapter.go` |
+| CoreAdapter (agent SDK sidecars, scripted fake) | `adapters/coreadapters/core_adapter.go` (interface), `adapters/coreadapters/sidecar_core_adapter.go`, `adapters/scriptedadapters/scripted_core_adapter.go` |
 | Compile targets | `services/build/compile_service.go`, `services/build/typescript_target.go`, `services/build/n8n_target.go`, `services/build/agent_sdk_target.go` |
 | Verifier ladder L0–L4 | `services/verify/verify_service.go` (the ladder), `services/build/l1_runner_service.go` (L1), `services/build/edge_test_service.go` (L2), `services/simulate/simulation_service.go` (L3), `services/design/traceability_service.go` and `services/verify/holistic_judge_service.go` (L4), `services/verify/fix_loop_service.go` |
-| Deploy and scheduler | `services/deploy/deploy_service.go`, `adapters/crontab_deployer.go`, `adapters/launchd_deployer.go`, `adapters/fake_deployer.go` |
+| Deploy and scheduler | `services/deploy/deploy_service.go`, `adapters/deployadapters/crontab_deployer.go`, `adapters/deployadapters/launchd_deployer.go`, `adapters/deployadapters/fake_deployer.go` |
 | Monitors, versions, update | `services/monitor/monitor_service.go`, `services/deploy/version_service.go`, `services/monitor/update_service.go` |
 | ForgeBench | `services/bench/bench_runner_service.go`, `services/bench/bench_scorecard_service.go`, `services/bench/bench_ab_service.go`, tasks in `assets/bench/tasks/` |
 | Recipes | `repositories/intakerepositories/recipe_repository.go`, `services/intake/recipe_service.go`, `assets/recipes/` |

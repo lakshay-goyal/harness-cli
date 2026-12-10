@@ -4,7 +4,7 @@ import (
 	"fmt"
 	"strings"
 
-	"harness_cli/internal/adapters"
+	"harness_cli/internal/adapters/prompteradapters"
 	"harness_cli/internal/apperrors/bencherrors"
 	"harness_cli/internal/models/benchmodels"
 	"harness_cli/internal/models/deploymodels"
@@ -143,7 +143,7 @@ func firstBrokenPersonaOrSpecRule(task *benchmodels.BenchTask, specService desig
 	if task.Persona == nil {
 		return contributionReasonPersonaMissing
 	}
-	if err := adapters.CheckPersona(task.Persona); err != nil {
+	if err := prompteradapters.CheckPersona(task.Persona); err != nil {
 		return "persona: " + err.Error()
 	}
 	if task.ReferenceSpec == nil {

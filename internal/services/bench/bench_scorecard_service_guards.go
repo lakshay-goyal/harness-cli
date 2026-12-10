@@ -7,7 +7,7 @@ import (
 	"strings"
 	"time"
 
-	"harness_cli/internal/adapters"
+	"harness_cli/internal/adapters/eventadapters"
 	"harness_cli/internal/apperrors/bencherrors"
 	"harness_cli/internal/apperrors/sharederrors"
 	"harness_cli/internal/models/benchmodels"
@@ -102,7 +102,7 @@ func findEvidenceBlockedReason(task *benchmodels.BenchTask, evidence *scorecardT
 
 // findAblationBlockedReason blocks a task whose events name an unknown or conflicting ablation, or whose ablation
 // differs from the one the runner applied (S75 R25, D11: fail closed). It returns "" when the task can be scored.
-func findAblationBlockedReason(requestAblation string, events []adapters.Event) string {
+func findAblationBlockedReason(requestAblation string, events []eventadapters.Event) string {
 	taskAblation, problem := TaskAblationFromEvents(events)
 	if problem != "" {
 		return ScorecardBlockedUnknownAblationPrefix + problem

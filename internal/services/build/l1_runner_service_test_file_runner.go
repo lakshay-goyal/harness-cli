@@ -8,7 +8,7 @@ import (
 	"strings"
 	"time"
 
-	"harness_cli/internal/adapters"
+	"harness_cli/internal/adapters/processadapters"
 	"harness_cli/internal/models/sharedmodels"
 	"harness_cli/internal/models/verifymodels"
 	"harness_cli/internal/services/shared"
@@ -57,13 +57,13 @@ func DefaultNodeTestFileRunnerSettings() NodeTestFileRunnerSettings {
 
 // NodeTestFileRunner runs one TypeScript test file with `node --test` and reads its JUnit report.
 type NodeTestFileRunner struct {
-	nodeRunner       adapters.NodeRunner
+	nodeRunner       processadapters.NodeRunner
 	projectFileStore storage.FileStore
 	settings         NodeTestFileRunnerSettings
 }
 
 // NewNodeTestFileRunner builds a runner that starts node in projectFileStore.RootDirectory().
-func NewNodeTestFileRunner(nodeRunner adapters.NodeRunner, projectFileStore storage.FileStore, settings NodeTestFileRunnerSettings) *NodeTestFileRunner {
+func NewNodeTestFileRunner(nodeRunner processadapters.NodeRunner, projectFileStore storage.FileStore, settings NodeTestFileRunnerSettings) *NodeTestFileRunner {
 	return &NodeTestFileRunner{
 		nodeRunner:       nodeRunner,
 		projectFileStore: projectFileStore,
@@ -123,12 +123,12 @@ func (runner *NodeTestFileRunner) checkTestFileExists(testFilePath string) (veri
 }
 
 // buildRunRequest returns the node request for one test file.
-func (runner *NodeTestFileRunner) buildRunRequest(testFilePath string) adapters.NodeRunRequest {
+func (runner *NodeTestFileRunner) buildRunRequest(testFilePath string) processadapters.NodeRunRequest {
 	timeout := runner.settings.Timeout
 	if timeout <= 0 {
 		timeout = DefaultNodeTestFileTimeout
 	}
-	return adapters.NodeRunRequest{
+	return processadapters.NodeRunRequest{
 		Directory:   runner.projectFileStore.RootDirectory(),
 		Arguments:   NodeTestArguments(testFilePath),
 		Environment: nil,
@@ -137,7 +137,7 @@ func (runner *NodeTestFileRunner) buildRunRequest(testFilePath string) adapters.
 }
 
 // buildResultFromRun checks the size of node's report, parses it and classifies it.
-func (runner *NodeTestFileRunner) buildResultFromRun(testFilePath string, runResult adapters.NodeRunResult) verifymodels.NodeResult {
+func (runner *NodeTestFileRunner) buildResultFromRun(testFilePath string, runResult processadapters.NodeRunResult) verifymodels.NodeResult {
 	maxReportBytes := runner.settings.MaxReportBytes
 	if maxReportBytes <= 0 {
 		maxReportBytes = DefaultMaxNodeTestReportBytes

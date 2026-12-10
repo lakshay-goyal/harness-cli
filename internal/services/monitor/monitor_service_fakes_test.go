@@ -10,7 +10,7 @@ import (
 	"testing"
 	"time"
 
-	"harness_cli/internal/adapters"
+	"harness_cli/internal/adapters/judgeadapters"
 	"harness_cli/internal/models/deploymodels"
 	"harness_cli/internal/models/monitormodels"
 	"harness_cli/internal/models/sharedmodels"
@@ -224,13 +224,13 @@ type monitorFakeJudge struct {
 	cancel              context.CancelFunc
 	cancelDuringCall    bool
 	cancelAfterAnswer   bool
-	requests            []adapters.JudgeRequest
+	requests            []judgeadapters.JudgeRequest
 	fixtureFilesAtCall  []int
 	alertsExistedAtCall []bool
 }
 
 // Judge records the request and returns the canned answer.
-func (judge *monitorFakeJudge) Judge(ctx context.Context, request adapters.JudgeRequest) (adapters.JudgeResult, error) {
+func (judge *monitorFakeJudge) Judge(ctx context.Context, request judgeadapters.JudgeRequest) (judgeadapters.JudgeResult, error) {
 	judge.requests = append(judge.requests, request)
 	if judge.observedStore != nil {
 		fixtureFiles, _ := judge.observedStore.ListFiles(monitorFixturesFolder)
@@ -240,10 +240,10 @@ func (judge *monitorFakeJudge) Judge(ctx context.Context, request adapters.Judge
 	}
 	if judge.cancelDuringCall {
 		judge.cancel()
-		return adapters.JudgeResult{}, ctx.Err()
+		return judgeadapters.JudgeResult{}, ctx.Err()
 	}
 	if judge.err != nil {
-		return adapters.JudgeResult{}, judge.err
+		return judgeadapters.JudgeResult{}, judge.err
 	}
 	verdict := judge.verdictJSON
 	if verdict == nil {
@@ -252,7 +252,7 @@ func (judge *monitorFakeJudge) Judge(ctx context.Context, request adapters.Judge
 	if judge.cancelAfterAnswer {
 		judge.cancel()
 	}
-	return adapters.JudgeResult{VerdictJSON: verdict, ModelFamily: "openai", FellBack: judge.fellBack}, nil
+	return judgeadapters.JudgeResult{VerdictJSON: verdict, ModelFamily: "openai", FellBack: judge.fellBack}, nil
 }
 
 // monitorDriftMaterials is the §4.3 materials shape.

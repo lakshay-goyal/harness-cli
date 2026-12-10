@@ -13,7 +13,9 @@ import (
 	"testing"
 	"time"
 
-	"harness_cli/internal/adapters"
+	"harness_cli/internal/adapters/eventadapters"
+	"harness_cli/internal/adapters/judgeadapters"
+	"harness_cli/internal/adapters/processadapters"
 	"harness_cli/internal/models/designmodels"
 	"harness_cli/internal/models/intakemodels"
 	"harness_cli/internal/models/researchmodels"
@@ -58,7 +60,7 @@ const llmEvalGoodOutputJSON = `{"text":"Launch day! Our tracker is live: https:/
 // When okOutput is set, the runner prints an ok line with that output for the case it is running.
 type llmEvalRunnerReply struct {
 	okOutput string
-	result   adapters.NodeRunResult
+	result   processadapters.NodeRunResult
 	err      error
 }
 
@@ -69,14 +71,14 @@ type llmEvalFakeNodeRunner struct {
 	defaultOutput string
 	versionErr    error
 	versionCalls  int
-	requests      []adapters.NodeRunRequest
+	requests      []processadapters.NodeRunRequest
 	caseFilesSeen []string // the case file text at the moment of each run ("" when it did not exist)
 	cancelOnCall  int      // when > 0, cancel is called during that run (1-based)
 	cancel        context.CancelFunc
 }
 
 // Run records the request and the case file, then answers from the script.
-func (runner *llmEvalFakeNodeRunner) Run(ctx context.Context, request adapters.NodeRunRequest) (adapters.NodeRunResult, error) {
+func (runner *llmEvalFakeNodeRunner) Run(ctx context.Context, request processadapters.NodeRunRequest) (processadapters.NodeRunResult, error) {
 	runner.requests = append(runner.requests, request)
 	nodeID, caseID := llmEvalArgumentsOf(request.Arguments)
 	runner.caseFilesSeen = append(runner.caseFilesSeen, runner.readCaseFile(nodeID, caseID))
@@ -140,9 +142,9 @@ func llmEvalOutputLine(nodeID string, caseID string, status string, extraFields 
 }
 
 // llmEvalOKRunResult is an exit-0 run whose last line is an ok output, after a log line.
-func llmEvalOKRunResult(nodeID string, caseID string, outputJSON string) adapters.NodeRunResult {
+func llmEvalOKRunResult(nodeID string, caseID string, outputJSON string) processadapters.NodeRunResult {
 	stdout := "loading workflow\n" + llmEvalOutputLine(nodeID, caseID, "ok", `,"output":`+outputJSON) + "\n"
-	return adapters.NodeRunResult{ExitCode: 0, Stdout: []byte(stdout)}
+	return processadapters.NodeRunResult{ExitCode: 0, Stdout: []byte(stdout)}
 }
 
 // llmEvalReplyOK scripts an ok line with this output.
@@ -152,7 +154,7 @@ func llmEvalReplyOK(outputJSON string) llmEvalRunnerReply {
 
 // llmEvalReplyRun scripts a finished run with this exit code and stdout.
 func llmEvalReplyRun(exitCode int, stdout string) llmEvalRunnerReply {
-	return llmEvalRunnerReply{result: adapters.NodeRunResult{ExitCode: exitCode, Stdout: []byte(stdout)}}
+	return llmEvalRunnerReply{result: processadapters.NodeRunResult{ExitCode: exitCode, Stdout: []byte(stdout)}}
 }
 
 // llmEvalReplyError scripts a run that could not start or finish.
@@ -173,7 +175,7 @@ func llmEvalTextOutput(t *testing.T, text string, link string) string {
 
 // llmEvalJudgeReply is one scripted answer of the fake judge.
 type llmEvalJudgeReply struct {
-	result adapters.JudgeResult
+	result judgeadapters.JudgeResult
 	err    error
 }
 
@@ -181,7 +183,7 @@ type llmEvalJudgeReply struct {
 type llmEvalFakeJudge struct {
 	queuedReplies []llmEvalJudgeReply
 	fellBack      bool
-	requests      []adapters.JudgeRequest
+	requests      []judgeadapters.JudgeRequest
 	cancelOnCall  int
 	cancel        context.CancelFunc
 }
@@ -199,7 +201,7 @@ type llmEvalJudgeMaterials struct {
 }
 
 // Judge records the request, then answers from the queue or with the built verdict.
-func (judge *llmEvalFakeJudge) Judge(ctx context.Context, request adapters.JudgeRequest) (adapters.JudgeResult, error) {
+func (judge *llmEvalFakeJudge) Judge(ctx context.Context, request judgeadapters.JudgeRequest) (judgeadapters.JudgeResult, error) {
 	judge.requests = append(judge.requests, request)
 	if judge.cancelOnCall == len(judge.requests) && judge.cancel != nil {
 		judge.cancel()
@@ -213,10 +215,10 @@ func (judge *llmEvalFakeJudge) Judge(ctx context.Context, request adapters.Judge
 }
 
 // verdictFor passes every criterion, except the first when the output holds llmEvalJudgeFailMarker.
-func (judge *llmEvalFakeJudge) verdictFor(materialsJSON json.RawMessage) adapters.JudgeResult {
+func (judge *llmEvalFakeJudge) verdictFor(materialsJSON json.RawMessage) judgeadapters.JudgeResult {
 	var materials llmEvalJudgeMaterials
 	if err := json.Unmarshal(materialsJSON, &materials); err != nil {
-		return adapters.JudgeResult{VerdictJSON: json.RawMessage(`"materials were not JSON"`)}
+		return judgeadapters.JudgeResult{VerdictJSON: json.RawMessage(`"materials were not JSON"`)}
 	}
 	verdicts := []verifymodels.CriterionVerdict{}
 	for index, criterion := range materials.Criteria {
@@ -227,17 +229,17 @@ func (judge *llmEvalFakeJudge) verdictFor(materialsJSON json.RawMessage) adapter
 		verdicts = append(verdicts, verifymodels.CriterionVerdict{ID: criterion.ID, Verdict: verdict, Reason: "quoted the output"})
 	}
 	verdictJSON, _ := json.Marshal(map[string]any{"criteria": verdicts}) //nolint:errchkjson // marshalling a plain test fixture cannot fail, and this helper has no *testing.T
-	return adapters.JudgeResult{
+	return judgeadapters.JudgeResult{
 		VerdictJSON: verdictJSON,
 		ModelFamily: "openai",
 		FellBack:    judge.fellBack,
-		Usage:       adapters.Usage{Model: "judge-test", CostUSD: llmEvalJudgeCostUSD},
+		Usage:       eventadapters.Usage{Model: "judge-test", CostUSD: llmEvalJudgeCostUSD},
 	}
 }
 
 // llmEvalJudgeAnswer is a scripted judge answer with this verdict text.
 func llmEvalJudgeAnswer(verdictJSON string) llmEvalJudgeReply {
-	return llmEvalJudgeReply{result: adapters.JudgeResult{VerdictJSON: json.RawMessage(verdictJSON), ModelFamily: "openai"}}
+	return llmEvalJudgeReply{result: judgeadapters.JudgeResult{VerdictJSON: json.RawMessage(verdictJSON), ModelFamily: "openai"}}
 }
 
 // llmEvalFakeGenerator returns one eval set or error and records every request.
@@ -584,7 +586,7 @@ func llmEvalCriterionIDs(criteria []verifymodels.EvalCriterion) []string {
 }
 
 // llmEvalDecodeMaterials decodes the materials of one judge request.
-func llmEvalDecodeMaterials(t *testing.T, request adapters.JudgeRequest) llmEvalJudgeMaterials {
+func llmEvalDecodeMaterials(t *testing.T, request judgeadapters.JudgeRequest) llmEvalJudgeMaterials {
 	t.Helper()
 
 	var materials llmEvalJudgeMaterials

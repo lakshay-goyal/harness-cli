@@ -9,7 +9,7 @@ import (
 	"strings"
 	"testing"
 
-	"harness_cli/internal/adapters"
+	"harness_cli/internal/adapters/eventadapters"
 	"harness_cli/internal/apperrors/bencherrors"
 	"harness_cli/internal/apperrors/sharederrors"
 	"harness_cli/internal/apperrors/verifyerrors"
@@ -110,7 +110,7 @@ func TestAblationsListIsClosedAndOrdered(t *testing.T) {
 // T05 (S75 R11, §4.2; row 16b): ablation_applied is the 13th and last S07 event type, listed once, and its data
 // encodes with the keys "ablation" and "description".
 func TestAblationAppliedIsAValidEventType(t *testing.T) {
-	data := adapters.AblationAppliedData{Ablation: "no-research", Description: "no research facets or claims; research passes with zero gaps, recorded as ablated"}
+	data := eventadapters.AblationAppliedData{Ablation: "no-research", Description: "no research facets or claims; research passes with zero gaps, recorded as ablated"}
 
 	encoded, err := json.Marshal(data)
 
@@ -121,14 +121,14 @@ func TestAblationAppliedIsAValidEventType(t *testing.T) {
 	if string(encoded) != expectedJSON {
 		t.Errorf("expected %s, got %s", expectedJSON, encoded)
 	}
-	if adapters.EventTypeAblationApplied != "ablation_applied" {
-		t.Errorf("expected the type ablation_applied, got %q", adapters.EventTypeAblationApplied)
+	if eventadapters.EventTypeAblationApplied != "ablation_applied" {
+		t.Errorf("expected the type ablation_applied, got %q", eventadapters.EventTypeAblationApplied)
 	}
-	if len(adapters.EventTypes) != 13 || adapters.EventTypes[12] != adapters.EventTypeAblationApplied {
-		t.Fatalf("expected 13 event types ending in ablation_applied, got %v", adapters.EventTypes)
+	if len(eventadapters.EventTypes) != 13 || eventadapters.EventTypes[12] != eventadapters.EventTypeAblationApplied {
+		t.Fatalf("expected 13 event types ending in ablation_applied, got %v", eventadapters.EventTypes)
 	}
 	seen := map[string]bool{}
-	for _, eventType := range adapters.EventTypes {
+	for _, eventType := range eventadapters.EventTypes {
 		if seen[eventType] {
 			t.Errorf("event type %q is listed twice", eventType)
 		}

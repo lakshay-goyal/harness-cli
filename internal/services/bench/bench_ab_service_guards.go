@@ -6,7 +6,7 @@ import (
 	"fmt"
 	"strings"
 
-	"harness_cli/internal/adapters"
+	"harness_cli/internal/adapters/processadapters"
 	"harness_cli/internal/apperrors/bencherrors"
 	"harness_cli/internal/apperrors/sharederrors"
 	"harness_cli/internal/models/benchmodels"
@@ -22,7 +22,7 @@ const benchABNotRunReason = "cancelled"
 const benchABMissingScorecardRowReason = "scorecard has no row for the task"
 
 // guardBenchABVersionAnswered refuses an arm whose `version` exited non-zero or printed a blank first line.
-func guardBenchABVersionAnswered(arm string, absolutePath string, versionResult adapters.ProcessResult) error {
+func guardBenchABVersionAnswered(arm string, absolutePath string, versionResult processadapters.ProcessResult) error {
 	if versionResult.ExitCode != 0 {
 		reason := fmt.Sprintf("version exited %d", versionResult.ExitCode)
 		return bencherrors.NewErrBenchArmUnavailable(arm, absolutePath, reason, nil)

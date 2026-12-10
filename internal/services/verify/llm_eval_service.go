@@ -16,7 +16,8 @@ import (
 	"time"
 	"unicode/utf8"
 
-	"harness_cli/internal/adapters"
+	"harness_cli/internal/adapters/judgeadapters"
+	"harness_cli/internal/adapters/processadapters"
 	"harness_cli/internal/apperrors/verifyerrors"
 	"harness_cli/internal/assets"
 	"harness_cli/internal/models/designmodels"
@@ -111,8 +112,8 @@ type llmEvalService struct {
 	researchRepository researchrepositories.ResearchRepository
 	evalRepository     verifyrepositories.EvalRepository
 	evalSetGenerator   EvalSetGenerator
-	nodeRunner         adapters.NodeRunner
-	judge              adapters.JudgeAdapter
+	nodeRunner         processadapters.NodeRunner
+	judge              judgeadapters.JudgeAdapter
 	settings           LLMEvalSettings
 	logger             *slog.Logger
 	currentTime        func() time.Time
@@ -121,7 +122,7 @@ type llmEvalService struct {
 // NewLLMEvalService creates the LLMEvalService. Every dependency is passed in, so tests can use fakes.
 func NewLLMEvalService(specService design.SpecService, intentRepository intakerepositories.IntentRepository,
 	researchRepository researchrepositories.ResearchRepository, evalRepository verifyrepositories.EvalRepository,
-	evalSetGenerator EvalSetGenerator, nodeRunner adapters.NodeRunner, judge adapters.JudgeAdapter,
+	evalSetGenerator EvalSetGenerator, nodeRunner processadapters.NodeRunner, judge judgeadapters.JudgeAdapter,
 	settings LLMEvalSettings, logger *slog.Logger, currentTime func() time.Time) LLMEvalService {
 	return &llmEvalService{
 		specService:        specService,
@@ -577,7 +578,7 @@ type evalNodeOutputLine struct {
 // It returns the output line, or the last infrastructure reason when every attempt failed.
 func (service *llmEvalService) runNodeWithRetry(ctx context.Context, run *llmEvalRun, evalCase verifymodels.EvalCase, absoluteCasePath string) (evalNodeOutputLine, string, error) {
 	nodeID := run.inputs.node.ID
-	request := adapters.NodeRunRequest{
+	request := processadapters.NodeRunRequest{
 		Directory: service.settings.ProjectDirectory,
 		Arguments: []string{evalMainScript, evalNodeFlag, nodeID, evalCaseFlag, absoluteCasePath},
 		Timeout:   service.sampleTimeout(),
@@ -607,7 +608,7 @@ func (service *llmEvalService) sampleTimeout() time.Duration {
 
 // readEvalNodeOutput checks one node run and reads its last non-empty stdout line. A non-empty problem means an
 // infrastructure failure: the run did not tell us anything about the node.
-func readEvalNodeOutput(result adapters.NodeRunResult, runErr error, nodeID string, caseID string) (evalNodeOutputLine, string) {
+func readEvalNodeOutput(result processadapters.NodeRunResult, runErr error, nodeID string, caseID string) (evalNodeOutputLine, string) {
 	if runErr != nil {
 		return evalNodeOutputLine{}, "node run failed: " + runErr.Error()
 	}
@@ -677,7 +678,7 @@ func (service *llmEvalService) judgeSample(ctx context.Context, run *llmEvalRun,
 		sample.InfraReason = "could not encode the judge materials: " + err.Error()
 		return sample, nil //nolint:nilerr // an encoding failure is recorded on the sample as an infra reason
 	}
-	request := adapters.JudgeRequest{RubricText: run.rubricText, MaterialsJSON: materialsJSON, OutputSchemaJSON: json.RawMessage(assets.EvalVerdictSchemaJSON)}
+	request := judgeadapters.JudgeRequest{RubricText: run.rubricText, MaterialsJSON: materialsJSON, OutputSchemaJSON: json.RawMessage(assets.EvalVerdictSchemaJSON)}
 	infraReason := ""
 	for attempt := 1; attempt <= MaxInfraAttempts; attempt++ {
 		request.RunID = evalJudgeRunID(nodeID, evalCase.ID, sample.Index, attempt)

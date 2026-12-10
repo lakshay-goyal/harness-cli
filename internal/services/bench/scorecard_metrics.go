@@ -6,7 +6,7 @@ import (
 	"strings"
 	"time"
 
-	"harness_cli/internal/adapters"
+	"harness_cli/internal/adapters/eventadapters"
 	"harness_cli/internal/models/benchmodels"
 	"harness_cli/internal/models/intakemodels"
 	"harness_cli/internal/models/researchmodels"
@@ -104,10 +104,10 @@ func scorecardTextHoldsAnyPhrase(lowerCaseText string, phrases []string) bool {
 }
 
 // CountQuestionEvents counts events of type question.
-func CountQuestionEvents(events []adapters.Event) int {
+func CountQuestionEvents(events []eventadapters.Event) int {
 	questionCount := 0
 	for _, event := range events {
-		if event.Type == adapters.EventTypeQuestion {
+		if event.Type == eventadapters.EventTypeQuestion {
 			questionCount++
 		}
 	}
@@ -115,7 +115,7 @@ func CountQuestionEvents(events []adapters.Event) int {
 }
 
 // EventWallTime returns last At minus first At; false when there are no events.
-func EventWallTime(events []adapters.Event) (time.Duration, bool) {
+func EventWallTime(events []eventadapters.Event) (time.Duration, bool) {
 	if len(events) == 0 {
 		return 0, false
 	}
@@ -148,13 +148,13 @@ const (
 
 // TaskAblationFromEvents returns the ablation named by the ablation_applied events ("" when none) or an error text (R25).
 // The error text is what follows "unknown_ablation:": the unknown name, "undecodable" or "conflicting".
-func TaskAblationFromEvents(events []adapters.Event) (name string, problem string) {
+func TaskAblationFromEvents(events []eventadapters.Event) (name string, problem string) {
 	foundName := ""
 	for _, event := range events {
-		if event.Type != adapters.EventTypeAblationApplied {
+		if event.Type != eventadapters.EventTypeAblationApplied {
 			continue
 		}
-		var data adapters.AblationAppliedData
+		var data eventadapters.AblationAppliedData
 		if err := json.Unmarshal(event.Data, &data); err != nil || data.Ablation == "" {
 			return "", scorecardAblationUndecodable
 		}

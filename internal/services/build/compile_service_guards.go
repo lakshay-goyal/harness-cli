@@ -7,7 +7,7 @@ import (
 	"time"
 	"unicode/utf8"
 
-	"harness_cli/internal/adapters"
+	"harness_cli/internal/adapters/processadapters"
 	"harness_cli/internal/apperrors/builderrors"
 	"harness_cli/internal/apperrors/sharederrors"
 	"harness_cli/internal/models/buildmodels"
@@ -92,7 +92,7 @@ func parseNodeVersion(versionText string) ([3]int, bool) {
 
 // evaluateCompileCheck passes only when node exited 0 and its first stdout line is exactly
 // {"ok":true,"nodes":<n>,"spec_hash":"<hash>"}; later lines are ignored.
-func evaluateCompileCheck(result adapters.NodeRunResult, nodeCount int, specHash string) error {
+func evaluateCompileCheck(result processadapters.NodeRunResult, nodeCount int, specHash string) error {
 	if result.ExitCode != 0 {
 		return builderrors.NewErrCompileCheckFailed(result.ExitCode, LastNonBlankLine(string(result.Stderr)))
 	}
