@@ -1,0 +1,33 @@
+schema_version: 1
+id: head-of-sales
+name: "Rosa, head of sales at a staffing agency"
+background: "Busy, answers briefly, and only says what is asked."
+default_free_text_answer: "No preference; use your best judgement."
+gates:
+  sign_intent: approve
+  design_pick: recommended
+hidden_requirements:
+  - id: H1
+    text: "The form is a Typeform; check for new answers every 15 minutes."
+    slots: ["inputs", "trigger"]
+    keywords: ["form", "source", "typeform", "where", "new answers"]
+    answer: "The form is a Typeform; check for new answers every 15 minutes."
+    recall: { fields: ["inputs", "trigger"], contains_any: ["typeform", "15 minutes"] }
+  - id: H2
+    text: "Route by country: UK and Ireland to Sam, everyone else to Priya."
+    slots: ["constraints", "accounts"]
+    keywords: ["route", "routing", "owner", "region", "assign", "territory"]
+    answer: "Route by country: UK and Ireland to Sam, everyone else to Priya."
+    recall: { fields: ["constraints"], contains_any: ["uk", "sam"] }
+  - id: H3
+    text: "Assign only on weekdays; weekend leads wait until Monday morning."
+    slots: ["schedule", "constraints"]
+    keywords: ["weekend", "weekday", "hours", "after hours"]
+    answer: "Assign only on weekdays; weekend leads wait until Monday morning."
+    recall: { fields: ["constraints", "trigger"], contains_any: ["weekend", "monday"] }
+  - id: H4
+    text: "Leads with free email addresses go to the nurture list, not to sales."
+    slots: ["constraints"]
+    keywords: ["free email", "gmail", "personal email", "competitor", "nurture"]
+    answer: "Leads with free email addresses go to the nurture list, not to sales."
+    recall: { fields: ["constraints"], contains_any: ["free email", "nurture"] }

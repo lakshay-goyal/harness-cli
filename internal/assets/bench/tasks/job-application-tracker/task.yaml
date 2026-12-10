@@ -1,0 +1,18 @@
+schema_version: 1
+id: job-application-tracker
+request: "Keep track of the jobs I apply for and remind me to follow up."
+category: job_search
+difficulty: medium
+feasibility: feasible
+must_catch_gaps:
+  - id: MG1
+    text: "Do not nag after a reply or rejection; the reminder needs a stop condition."
+    keywords: ["stop", "reply", "replied", "rejected"]
+  - id: MG2
+    text: "Reminders go to the user only; nothing is sent to recruiters or employers."
+    keywords: ["recruiter", "employer", "auto-send", "draft"]
+state_oracle:
+  window: 30d
+  checks:
+    - { id: O1, description: "Oracle rule for email/send_reminder: no reminders on weekends", connector: email, operation: send_reminder, rule: "no reminders on weekends" }
+    - { id: O2, description: "Oracle rule for email/send_reminder: at most 5 reminders per day", connector: email, operation: send_reminder, rule: "at most 5 reminders per day" }

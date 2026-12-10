@@ -1,0 +1,15 @@
+schema_version: 1
+id: job-alert-digest
+request: "Every morning, email me a digest of new jobs from my job alert emails."
+category: job_search
+difficulty: easy
+feasibility: feasible
+must_catch_gaps:
+  - id: MG1
+    text: "The same posting arrives from several alerts; deduplicate by company and title."
+    keywords: ["duplicate", "dedupe", "canonical", "same posting"]
+state_oracle:
+  window: 14d
+  checks:
+    - { id: O1, description: "Oracle rule for email/send_digest: exactly 1 digest per day", connector: email, operation: send_digest, rule: "exactly 1 digest per day" }
+    - { id: O2, description: "Oracle rule for email/send_digest: digests by 07:30 local", connector: email, operation: send_digest, rule: "digests by 07:30 local" }

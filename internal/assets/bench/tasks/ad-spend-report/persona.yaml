@@ -1,0 +1,34 @@
+schema_version: 1
+id: plant-shop-owner
+name: "Ola, owner of an online plant shop"
+background: "Busy, answers briefly, and only says what is asked."
+default_free_text_answer: "No preference; use your best judgement."
+gates:
+  sign_intent: approve
+  design_pick: recommended
+hidden_requirements:
+  - id: H1
+    text: "Only Google Ads, one account."
+    slots: ["inputs", "accounts"]
+    keywords: ["platform", "ads", "google ads", "meta", "source", "account"]
+    answer: "Only Google Ads, one account."
+    recall: { fields: ["inputs"], contains_any: ["google ads"] }
+  - id: H2
+    text: "A weekly email every Monday that arrives by 08:00."
+    slots: ["schedule", "outputs"]
+    keywords: ["when", "how often", "weekly", "monthly", "daily", "period"]
+    answer: "A weekly email every Monday that arrives by 08:00."
+    recall: { fields: ["trigger", "success_criteria"], contains_any: ["monday", "08:00"] }
+  - id: H3
+    text: "Spend, conversions and cost per conversion, each compared with the previous week."
+    slots: ["outputs", "constraints"]
+    keywords: ["metrics", "kpi", "include", "measure", "roas", "conversions"]
+    answer: "Spend, conversions and cost per conversion, each compared with the previous week."
+    recall: { fields: ["outputs"], contains_any: ["conversions", "previous week"] }
+  - id: H4
+    text: "Flag any campaign that spent more than its daily budget."
+    slots: ["constraints", "failure_notify"]
+    keywords: ["alert", "threshold", "overspend", "daily budget"]
+    answer: "Flag any campaign that spent more than its daily budget."
+    confirm: "yes"
+    recall: { fields: ["success_criteria", "constraints"], contains_any: ["daily budget"] }

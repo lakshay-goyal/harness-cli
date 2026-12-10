@@ -1,0 +1,18 @@
+schema_version: 1
+id: lead-inbound-routing
+request: "When someone fills in my contact form, enrich the lead and send it to the right salesperson."
+category: lead_enrichment
+difficulty: medium
+feasibility: feasible
+must_catch_gaps:
+  - id: MG1
+    text: "A form can deliver the same submission twice; deduplicate by submission id."
+    keywords: ["duplicate", "twice", "idempotency", "retry"]
+  - id: MG2
+    text: "Form text is untrusted data and must never change routing rules."
+    keywords: ["untrusted", "injection", "spam", "signature"]
+state_oracle:
+  window: 7d
+  checks:
+    - { id: O1, description: "Oracle rule for crm/assign_owner: no assignments on weekends", connector: crm, operation: assign_owner, rule: "no assignments on weekends" }
+    - { id: O2, description: "Oracle rule for slack/send_message: no messages on weekends", connector: slack, operation: send_message, rule: "no messages on weekends" }
