@@ -18,6 +18,29 @@ type LintBuildStateReader interface {
 	CurrentState() (*models.ProjectState, error)
 }
 
+// lintBuildStateReader gives S84's lint the project state, and treats "no project yet" as "not built yet".
+// Before wave 12, `forge lint` worked in a folder with a spec and no project; this keeps that (S85 E10).
+// Any other failure to read the state is still an error.
+type lintBuildStateReader struct {
+	phaseService PhaseService
+}
+
+// NewLintBuildStateReader returns the state reader `forge lint` uses: the project state, or an empty state (build
+// not done) when there is no project yet.
+func NewLintBuildStateReader(phaseService PhaseService) LintBuildStateReader {
+	return lintBuildStateReader{phaseService: phaseService}
+}
+
+// CurrentState returns the project state, or an empty state when there is no project.
+func (reader lintBuildStateReader) CurrentState() (*models.ProjectState, error) {
+	state, err := reader.phaseService.CurrentState()
+	var projectNotFoundError *apperrors.ErrProjectNotFound
+	if errors.As(err, &projectNotFoundError) {
+		return &models.ProjectState{}, nil
+	}
+	return state, err
+}
+
 const (
 	lintNodeTestDirectory = "tests/nodes/"
 	lintNodeTestSuffix    = ".test.ts"

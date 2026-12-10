@@ -82,6 +82,7 @@ func guardFixLoopWiring(dependencies FixLoopDependencies, settings FixLoopSettin
 		{name: "EventSink", missing: dependencies.EventSink == nil},
 		{name: "ProjectFileStore", missing: dependencies.ProjectFileStore == nil},
 		{name: "BlockedReportRepository", missing: dependencies.BlockedReportRepository == nil},
+		{name: "DeploymentRepository", missing: dependencies.DeploymentRepository == nil},
 		{name: "Clock", missing: dependencies.Clock == nil},
 		{name: "RandomSource", missing: dependencies.RandomSource == nil},
 		{name: "Logger", missing: dependencies.Logger == nil},

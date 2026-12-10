@@ -166,8 +166,8 @@ func (service *gapService) LoadOrAnalyzeGaps(ctx context.Context, refresh bool) 
 
 // runGapAnalysis is the story of one gap analysis: from the verified claims to the three saved files.
 func (service *gapService) runGapAnalysis(ctx context.Context) (GapAnalysis, error) {
-	// 1. Start (or resume) the research phase; intake must have passed.
-	if err := service.dependencies.PhaseService.StartPhase(models.PhaseResearch); err != nil {
+	// 1. Start the research phase unless it is already running (the pipeline started it); intake must have passed.
+	if err := service.startResearchForGapAnalysis(); err != nil {
 		return GapAnalysis{}, service.logGapFailure("starting research for the gap analysis failed", err)
 	}
 	// 2. Keep only the claims research verified and that are still fresh; with none, block research.
@@ -756,6 +756,25 @@ func (service *gapService) logGapAnalysisSaved(runID string, reference *models.R
 		"must", mustCount, "should", shouldCount, "could", couldCount)
 }
 
+// startResearchForGapAnalysis reads the state and starts research unless it is already running.
+func (service *gapService) startResearchForGapAnalysis() error {
+	state, err := service.dependencies.PhaseService.CurrentState()
+	if err != nil {
+		return err
+	}
+	return startResearchUnlessRunning(service.dependencies.PhaseService, state)
+}
+
+// startResearchUnlessRunning starts research, or leaves it alone when it is already running. One `forge new` or
+// `forge research` starts research once and then runs the gap steps inside it; a second StartPhase would count as a
+// crash resume (one more attempt and a "resuming" warning) on a healthy run (branch review B13).
+func startResearchUnlessRunning(phaseService PhaseService, state *models.ProjectState) error {
+	if state != nil && state.Phases[models.PhaseResearch].Status == models.PhaseStatusRunning {
+		return nil
+	}
+	return phaseService.StartPhase(models.PhaseResearch)
+}
+
 // blockResearchForGaps blocks the research phase with the reason, then returns the cause.
 func (service *gapService) blockResearchForGaps(reason string, cause error) error {
 	if err := service.dependencies.PhaseService.BlockPhase(models.PhaseResearch, reason); err != nil {
@@ -789,8 +808,8 @@ func (service *gapService) DecideGaps(prompter Prompter) error {
 	if err := guardGapsLeftToDecide(state, gapList); err != nil {
 		return service.logGapFailure("every gap is already decided", err)
 	}
-	// 3. Start or resume research (restarting a passed research marks later phases stale).
-	if err := service.dependencies.PhaseService.StartPhase(models.PhaseResearch); err != nil {
+	// 3. Start research unless it is already running (restarting a passed research marks later phases stale).
+	if err := startResearchUnlessRunning(service.dependencies.PhaseService, state); err != nil {
 		return service.logGapFailure("starting research for the gap decisions failed", err)
 	}
 	// 4. Offer to adopt every open gap at once when there are two or more.

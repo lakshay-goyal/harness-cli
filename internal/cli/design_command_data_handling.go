@@ -53,7 +53,7 @@ func newDisclosedDesignCommand(designService services.DisclosingDesignService) *
 			// 5. Map to a DTO and print it (also a partial result), then hand back the service's error.
 			resultDTO := mappers.ToDisclosedDesignResultDTO(disclosed)
 			if printJSON {
-				if printError := printDesignJSON(command.OutOrStdout(), resultDTO); printError != nil {
+				if printError := printIndentedJSON(command.OutOrStdout(), resultDTO); printError != nil {
 					return printError
 				}
 				return runError
@@ -87,7 +87,7 @@ func newDisclosedDesignPickCommand(designService services.DisclosingDesignServic
 			// 2. Map to a DTO and print.
 			pickDTO := mappers.ToDisclosedPickResultDTO(record)
 			if printJSON {
-				return printDesignJSON(command.OutOrStdout(), pickDTO)
+				return printIndentedJSON(command.OutOrStdout(), pickDTO)
 			}
 			output := command.OutOrStdout()
 			fmt.Fprintf(output, "picked variant %s → %s (gate %s approved)\n", pickDTO.Picked, pickDTO.SpecPath, pickDTO.Gate)
@@ -118,7 +118,7 @@ func newDesignDataHandlingCommand(designService services.DisclosingDesignService
 			// 2. Map to a DTO and print.
 			recordDTO := mappers.ToDataHandlingRecordDTO(record)
 			if printJSON {
-				return printDesignJSON(command.OutOrStdout(), recordDTO)
+				return printIndentedJSON(command.OutOrStdout(), recordDTO)
 			}
 			fmt.Fprintf(command.OutOrStdout(), "%s · variant %s (%s) · spec %s · recorded %s\n", dataHandlingBlockTitle,
 				recordDTO.Variant, recordDTO.Style, shortSpecHash(recordDTO.SpecHash), recordDTO.RecordedAt)
