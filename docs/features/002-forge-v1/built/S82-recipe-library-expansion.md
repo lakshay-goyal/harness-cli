@@ -40,5 +40,16 @@ Sheets` goes to `connectors/google-sheets` (`google sheets` 2) over `sales/lead-
 `support/ticket-triage` first `known_limits` line now also says the tool limits and rules are re-verified at run time.
 The spec text had no such wording, which its own test T05 requires. The entry count stays three.
 
+## Renamed S14 tests
+Spec §7 T12 to T14 updated three S14 tests for ten recipes and gave them new names. No test was deleted. The S14 spec
+and its test manifest still name the old tests until their owners update them.
+
+| S14 row | old name | S82 row | new name |
+|---|---|---|---|
+| T05 | `TestEmbeddedRecipesPassEveryContentRule` | T02 | `TestEmbeddedRecipesPassEveryContentRule` (unchanged) |
+| T08 | `TestListRecipesReturnsSummariesWithoutBodies` | T12 | `TestListRecipesReturnsTenSummariesWithoutBodies` |
+| T25 | `TestRecipesListPrintsTableSortedByID` | T13 | `TestRecipesListPrintsTenRowsSortedByID` |
+| T26 | `TestRecipesListJSONPrintsRecipeListDTO` | T14 | `TestRecipesListJSONPrintsTenRecipes` |
+
 ## Try it
 `forge recipes list` prints ten rows; `forge recipes show support/ticket-triage` prints the detail block.
