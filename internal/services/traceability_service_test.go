@@ -1104,3 +1104,67 @@ func TestBuildAndScoreMatrixTraceDuplicateAndBlankCriteriaAsGiven(t *testing.T) 
 		t.Errorf("expected the uncovered blank criterion and the layer never to pass, got %+v", outcome.Layer)
 	}
 }
+
+// ablationTraceabilityNote is the L4 note of the no-research ablation (S75 R18).
+const ablationTraceabilityNote = "ablated (no-research): adopted gaps were not re-checked against research"
+
+// ablationNewTraceabilityService builds the ablated traceability service on the store, like newTraceabilityTestService.
+func ablationNewTraceabilityService(fileStore storage.FileStore, ablation string) TraceabilityService {
+	intentService := NewIntentService(repositories.NewIntentRepository(fileStore), testutil.DiscardLogger())
+	specService := NewSpecService(repositories.NewSpecRepository(fileStore), testutil.DiscardLogger())
+	return NewAblatedTraceabilityService(intentService, specService, repositories.NewResearchRepository(fileStore),
+		repositories.NewTraceabilityRepository(fileStore), testutil.DiscardLogger(), ablation)
+}
+
+// T22 (S75 R18, E12; finder E34): under no-research ScoreMatrix adds the ablated note counted as warn, so L4 is at
+// best warn even with zero gaps and passing evidence; a blank ablation gives exactly NewTraceabilityService's result.
+func TestAblatedTraceabilityAddsTheAblatedNoteAsWarn(t *testing.T) {
+	testCases := []struct {
+		name string
+		gaps []models.Gap
+	}{
+		{name: "zero gaps (finder E34)", gaps: []models.Gap{}},
+		{name: "one adopted gap", gaps: []models.Gap{traceabilityAdoptedGap([]string{"C1"})}},
+	}
+
+	for _, testCase := range testCases {
+		t.Run(testCase.name, func(t *testing.T) {
+			plainStore := storage.NewMemoryFileStore()
+			ablatedStore := storage.NewMemoryFileStore()
+			blankStore := storage.NewMemoryFileStore()
+			for _, fileStore := range []storage.FileStore{plainStore, ablatedStore, blankStore} {
+				traceabilitySaveInputs(t, fileStore, traceabilityTwoCriteriaIntent(), newTraceabilityTestSpec())
+				traceabilitySaveGaps(t, fileStore, testCase.gaps)
+			}
+
+			plainOutcome, plainError := newTraceabilityTestService(t, plainStore).ScoreMatrix(context.Background(), traceabilityPassingEvidence())
+			ablatedOutcome, ablatedError := ablationNewTraceabilityService(ablatedStore, models.AblationNoResearch).ScoreMatrix(context.Background(), traceabilityPassingEvidence())
+			blankOutcome, blankError := ablationNewTraceabilityService(blankStore, "").ScoreMatrix(context.Background(), traceabilityPassingEvidence())
+
+			if plainError != nil || ablatedError != nil || blankError != nil {
+				t.Fatalf("expected no errors, got %v %v %v", plainError, ablatedError, blankError)
+			}
+			noteCount := 0
+			for _, note := range ablatedOutcome.Layer.Notes {
+				if note == ablationTraceabilityNote {
+					noteCount++
+				}
+			}
+			if noteCount != 1 {
+				t.Errorf("expected the ablated note once, got notes %q", ablatedOutcome.Layer.Notes)
+			}
+			if ablatedOutcome.Layer.Status == models.CheckStatusPass {
+				t.Errorf("expected L4 never pass under no-research, got %q", ablatedOutcome.Layer.Status)
+			}
+			if plainOutcome.Layer.Status == models.CheckStatusPass && ablatedOutcome.Layer.Status != models.CheckStatusWarn {
+				t.Errorf("expected a passing layer to become warn, got %q", ablatedOutcome.Layer.Status)
+			}
+			if !reflect.DeepEqual(ablatedOutcome.GapChecks, plainOutcome.GapChecks) {
+				t.Errorf("expected the S47 gap checks unchanged, got %+v want %+v", ablatedOutcome.GapChecks, plainOutcome.GapChecks)
+			}
+			if !reflect.DeepEqual(blankOutcome, plainOutcome) {
+				t.Errorf("expected a blank ablation to equal NewTraceabilityService\n%+v\n%+v", blankOutcome, plainOutcome)
+			}
+		})
+	}
+}
