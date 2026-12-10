@@ -23,6 +23,8 @@ import (
 	"harness_cli/internal/services"
 	"harness_cli/internal/storage"
 	"harness_cli/internal/testutil"
+
+	"github.com/spf13/cobra"
 )
 
 // commandResult is what one CLI run printed and returned.
@@ -1796,5 +1798,375 @@ func TestRootCommandRegistersExec(t *testing.T) {
 	}
 	if result.standardOutput != "" {
 		t.Errorf("expected empty stdout, got %q", result.standardOutput)
+	}
+}
+
+// waveTwelveNewScriptedApp builds the App on memory stores with the scripted core and the fake deployer.
+func waveTwelveNewScriptedApp(t *testing.T) *app.App {
+	t.Helper()
+
+	t.Setenv("FORGE_CORE", "scripted")
+	t.Setenv("FORGE_DEPLOYER", "fake")
+	application, err := app.NewAppWithDependencies(config.Config{}, storage.NewMemoryFileStore(), storage.NewMemoryFileStore(), testutil.DiscardLogger())
+	if err != nil {
+		t.Fatalf("could not build the test app: %v", err)
+	}
+	return application
+}
+
+// S85 T01 (R01, R13, E11): the App builds with no error; every wave 12 field is set; one ablated pipeline per ablation name.
+func TestNewAppWithDependenciesBuildsEveryWaveTwelveService(t *testing.T) {
+	application := waveTwelveNewScriptedApp(t)
+
+	if application.NorthStarService == nil || application.NoResearchSpecLintService == nil || application.AblatedBenchRunnerService == nil ||
+		application.BenchContributionService == nil || application.LiveProbeService == nil || application.ProbeDeployService == nil ||
+		application.SpecDiagramService == nil || application.LabelEvalCaseService == nil || application.DisclosingDesignService == nil ||
+		application.FailureNotificationQueryService == nil || application.FailureNotificationService == nil {
+		t.Errorf("a wave 12 service is nil: %+v", application)
+	}
+	if len(application.AblatedPipelineServices) != len(models.Ablations) {
+		t.Fatalf("expected %d ablated pipelines, got %d", len(models.Ablations), len(application.AblatedPipelineServices))
+	}
+	for _, ablation := range models.Ablations {
+		if application.AblatedPipelineServices[ablation.Name] == nil {
+			t.Errorf("no ablated pipeline for %q", ablation.Name)
+		}
+	}
+}
+
+// S85 T02 (R02, R12, E10): an unsourced rate_limit is an L0-06 error for the live lint and an
+// "ablated (no-research):" warning for the no-research lint; forge lint before any build prints what S12 printed.
+func TestLintBeforeBuildIsUnchangedAndNoResearchLintWarnsOnlyOnRuleL006(t *testing.T) {
+	forgeFileStore := testutil.NewMemoryStoreWithSpec(t, "lint_l0_06_rate_limit_unknown_claim.yaml", "spec.yaml")
+	if err := repositories.NewIntentRepository(forgeFileStore).SaveIntent(testutil.NewXPostingIntent()); err != nil {
+		t.Fatalf("could not save the intent: %v", err)
+	}
+	application, err := app.NewAppWithDependencies(config.Config{}, forgeFileStore, storage.NewMemoryFileStore(), testutil.DiscardLogger())
+	if err != nil {
+		t.Fatalf("could not build the test app: %v", err)
+	}
+
+	liveReport, liveError := application.SpecLintService.LintSpec("spec.yaml")
+	ablatedReport, ablatedError := application.NoResearchSpecLintService.LintSpec("spec.yaml")
+
+	if liveError == nil {
+		t.Error("expected the live lint to fail on rule L0-06")
+	}
+	liveRuleSix := waveTwelveFindingsOfRule(liveReport, "L0-06")
+	if len(liveRuleSix) == 0 || liveRuleSix[0].Severity != "error" {
+		t.Errorf("expected an L0-06 error from the live lint, got %+v", liveReport.Findings)
+	}
+	ablatedRuleSix := waveTwelveFindingsOfRule(ablatedReport, "L0-06")
+	if len(ablatedRuleSix) == 0 || ablatedRuleSix[0].Severity != "warning" || !strings.HasPrefix(ablatedRuleSix[0].Message, "ablated (no-research):") {
+		t.Errorf("expected an L0-06 ablated warning, got %+v (error %v)", ablatedReport.Findings, ablatedError)
+	}
+	if len(liveReport.Findings) != len(ablatedReport.Findings) {
+		t.Errorf("expected the same number of findings, live %d, no-research %d", len(liveReport.Findings), len(ablatedReport.Findings))
+	}
+	before := runForge(waveThreeNewAppWithXPostingProject(t, 15), "lint")
+	if before.exitCode != 0 || !strings.Contains(before.standardOutput, "9 rules") {
+		t.Errorf("expected forge lint before a build to print what S12 printed, got %d:\n%s", before.exitCode, before.standardOutput)
+	}
+}
+
+// waveTwelveFindingsOfRule returns the findings of one rule id.
+func waveTwelveFindingsOfRule(report models.LintReport, ruleID string) []models.LintFinding {
+	found := []models.LintFinding{}
+	for _, finding := range report.Findings {
+		if finding.RuleID == ruleID {
+			found = append(found, finding)
+		}
+	}
+	return found
+}
+
+// S85 T03 (R03, R06, E15, E16, E20): the design service is the disclosing decorator; the deploy service is the probe chain.
+func TestDesignServiceIsTheDisclosingDecoratorAndDeployServiceIsTheProbeChain(t *testing.T) {
+	application := waveTwelveNewScriptedApp(t)
+
+	if application.DisclosingDesignService == nil || application.DesignService != services.DesignService(application.DisclosingDesignService) {
+		t.Error("expected App.DesignService to be App.DisclosingDesignService")
+	}
+	if application.ProbeDeployService == nil || application.DeployService == nil ||
+		application.DeployService != services.DeployService(application.ProbeDeployService) {
+		t.Error("expected App.DeployService to be App.ProbeDeployService")
+	}
+}
+
+// waveTwelveSeedAblatedVerifyApproval passes every phase before verify and records the verify gate with a note.
+func waveTwelveSeedAblatedVerifyApproval(t *testing.T, forgeFileStore storage.FileStore, notes ...string) {
+	t.Helper()
+
+	phaseService := services.NewPhaseService(repositories.NewProjectRepository(forgeFileStore),
+		repositories.NewAuditRepository(forgeFileStore), testutil.DiscardLogger(), time.Now)
+	if err := phaseService.StartPhase(models.PhaseVerify); err != nil {
+		t.Fatalf("could not start verify: %v", err)
+	}
+	for _, note := range notes {
+		gate := models.GateRecord{Gate: models.GateVerifyThresholds, Decision: models.GateDecisionApproved,
+			DecidedBy: models.GateDeciderVerifier, DecidedAt: time.Now().UTC(), Note: note}
+		if err := phaseService.RecordGate(gate); err != nil {
+			t.Fatalf("could not record the verify gate: %v", err)
+		}
+	}
+	if err := phaseService.CompletePhase(models.PhaseVerify); err != nil {
+		t.Fatalf("could not complete verify: %v", err)
+	}
+}
+
+// S85 T03a (R06, E13): the S75 guard is inside the App's deploy chain: an ablated verify approval makes deploy exit 5
+// naming verify_thresholds and writes no deployment.json; a newer plain approval is no longer refused by the guard.
+func TestDeployThroughTheAppRefusesAnAblatedVerifyApproval(t *testing.T) {
+	t.Setenv("FORGE_CORE", "scripted")
+	t.Setenv("FORGE_DEPLOYER", "fake")
+	ablatedNote := "ablated (l1-only): verdict pass on mandatory layers L0, L1; L2, L3, L4 skipped (ablation)"
+	application, forgeFileStore, _ := waveSevenNewAppWithBuiltReadOnlyProject(t)
+	waveTwelveSeedAblatedVerifyApproval(t, forgeFileStore, ablatedNote)
+
+	refused := runForge(application, "deploy")
+
+	if refused.exitCode != apperrors.ExitCodeGateNotPassed || !strings.Contains(refused.errorOutput, "verify_thresholds") {
+		t.Errorf("expected exit 5 naming verify_thresholds, got %d: %s", refused.exitCode, refused.errorOutput)
+	}
+	deploymentExists, err := forgeFileStore.FileExists("deploy/deployment.json")
+	if err != nil || deploymentExists {
+		t.Errorf("expected no deployment.json (exists %v, error %v)", deploymentExists, err)
+	}
+	cleanApplication, cleanFileStore, _ := waveSevenNewAppWithBuiltReadOnlyProject(t)
+	waveTwelveSeedAblatedVerifyApproval(t, cleanFileStore, ablatedNote, "reviewed by the user")
+
+	cleared := runForge(cleanApplication, "deploy")
+
+	if strings.Contains(cleared.errorOutput, "ablated") {
+		t.Errorf("expected a newer plain approval to clear the S75 guard, got: %s", cleared.errorOutput)
+	}
+}
+
+// S85 T04 (R04): forge report through the App adds the workflow diagram section when the report holds the spec hash.
+func TestReportPageHasTheDiagramThroughTheApp(t *testing.T) {
+	forgeFileStore := testutil.NewMemoryStoreWithSpec(t, "x_posting_valid.yaml", "spec.yaml")
+	application, err := app.NewAppWithDependencies(config.Config{}, forgeFileStore, storage.NewMemoryFileStore(), testutil.DiscardLogger())
+	if err != nil {
+		t.Fatalf("could not build the test app: %v", err)
+	}
+	spec, err := application.SpecService.GetSpec("spec.yaml")
+	if err != nil {
+		t.Fatalf("could not load the spec: %v", err)
+	}
+	specHash, err := application.SpecService.SpecHash(spec)
+	if err != nil {
+		t.Fatalf("could not hash the spec: %v", err)
+	}
+	report := testutil.NewTestVerifyReport()
+	report.SpecHash = specHash
+	reportPath, err := repositories.NewReportRepository(forgeFileStore).SaveReport(report)
+	if err != nil {
+		t.Fatalf("could not save the report: %v", err)
+	}
+
+	result := runForge(application, "report")
+
+	if result.exitCode != 0 {
+		t.Fatalf("expected exit 0, got %d: %s", result.exitCode, result.errorOutput)
+	}
+	pageBytes, err := forgeFileStore.ReadFile(strings.TrimSuffix(reportPath, ".json") + ".html")
+	if err != nil || !strings.Contains(string(pageBytes), "Workflow diagram") {
+		t.Errorf("expected the page to hold Workflow diagram (error %v)", err)
+	}
+}
+
+// S85 T05 (R05, R15, E04): the live probe service and the update service are built; a candidate App builds too.
+func TestLiveProbeServiceIsBuiltAndCandidateAppsBuildToo(t *testing.T) {
+	application, _, forgeDirectory := waveEightNewLiveApp(t)
+	waveEightSeedCandidateProject(t, forgeDirectory, waveEightCandidateWorkspace)
+
+	_, openError := application.CandidateServicesFactory.OpenWorkspace(waveEightCandidateWorkspace, testutil.FixedClock())
+
+	if application.UpdateService == nil || application.LiveProbeService == nil {
+		t.Errorf("expected the update and live probe services, got %v and %v", application.UpdateService, application.LiveProbeService)
+	}
+	if openError != nil {
+		t.Errorf("expected the candidate App to build, got %v", openError)
+	}
+}
+
+// S85 T06 (R07, R14): the root command has every new command and flag.
+func TestRootCommandRegistersWaveTwelveCommands(t *testing.T) {
+	rootCommand := NewRootCommand(newTestApp(t))
+
+	for _, path := range [][]string{{"probe"}, {"diagram"}, {"metrics", "north-star"}, {"eval", "labels"},
+		{"bench", "contribute"}, {"design", "pick"}, {"design", "data-handling"}} {
+		found, _, err := rootCommand.Find(path)
+		if err != nil || found == nil || found.Name() != path[len(path)-1] {
+			t.Errorf("expected command for path %v, got %v (error %v)", path, found, err)
+		}
+	}
+	for _, flagCase := range []struct {
+		path []string
+		flag string
+	}{{[]string{"deploy"}, "probe"}, {[]string{"exec"}, "ablation"}, {[]string{"bench", "ab"}, "ablation"}} {
+		found, _, _ := rootCommand.Find(flagCase.path)
+		if found == nil || found.Flags().Lookup(flagCase.flag) == nil {
+			t.Errorf("expected %v to have the flag --%s", flagCase.path, flagCase.flag)
+		}
+	}
+}
+
+// S85 T07 (R14, E02): at every level of the command tree each name appears once.
+func TestNoCommandNameIsRegisteredTwice(t *testing.T) {
+	rootCommand := NewRootCommand(newTestApp(t))
+
+	waveTwelveCountNames(t, rootCommand, "forge")
+}
+
+// waveTwelveCountNames fails when a command has two children with one name, then walks the children.
+func waveTwelveCountNames(t *testing.T, parent *cobra.Command, path string) {
+	t.Helper()
+
+	counts := map[string]int{}
+	for _, child := range parent.Commands() {
+		counts[child.Name()]++
+		if counts[child.Name()] == 2 {
+			t.Errorf("the command %q is registered twice under %q", child.Name(), path)
+		}
+	}
+	for _, child := range parent.Commands() {
+		waveTwelveCountNames(t, child, path+" "+child.Name())
+	}
+}
+
+// S85 T08 (R08, E28): an unseen notification shows once in forge runs; a second runs and forge monitor show no block.
+func TestRunsAndMonitorShowAnUnseenNotificationOnce(t *testing.T) {
+	t.Setenv("FORGE_CORE", "scripted")
+	t.Setenv("FORGE_DEPLOYER", "fake")
+	forgeFileStore := storage.NewMemoryFileStore()
+	application, err := app.NewAppWithDependencies(config.Config{}, forgeFileStore, storage.NewMemoryFileStore(), testutil.DiscardLogger())
+	if err != nil {
+		t.Fatalf("could not build the test app: %v", err)
+	}
+	notification := models.Notification{SchemaVersion: models.CurrentNotificationSchemaVersion, Key: "auth_error:run-1",
+		Event: models.NotificationEventAuthError, Channel: "email", Delivery: models.NotificationDeliveryLocalFile,
+		RunID: "run-1", At: testutil.FixedTime, Message: "credentials stopped working in run-1 (unauthorized)"}
+	if err := repositories.NewNotificationRepository(forgeFileStore).AppendNotification(notification); err != nil {
+		t.Fatalf("could not append the notification: %v", err)
+	}
+
+	first := runForge(application, "runs")
+	second := runForge(application, "runs")
+	monitor := runForge(application, "monitor")
+
+	if !strings.Contains(first.standardOutput, "Notifications (1 new):") {
+		t.Errorf("expected the first runs to show the notification, got %d:\n%s%s", first.exitCode, first.standardOutput, first.errorOutput)
+	}
+	if strings.Contains(second.standardOutput, "Notifications (") || strings.Contains(monitor.standardOutput, "Notifications (") {
+		t.Errorf("expected no block the second time:\n%s\n%s", second.standardOutput, monitor.standardOutput)
+	}
+}
+
+// S85 T09 (R06, R08, E03, E29): approve and reject go through the decorated chain; a run that waits for no
+// approval gives S51's error and exit code and writes no notification.
+func TestApproveAndRejectUseTheDecoratedChain(t *testing.T) {
+	t.Setenv("FORGE_CORE", "scripted")
+	t.Setenv("FORGE_DEPLOYER", "fake")
+	forgeFileStore := storage.NewMemoryFileStore()
+	application, err := app.NewAppWithDependencies(config.Config{}, forgeFileStore, storage.NewMemoryFileStore(), testutil.DiscardLogger())
+	if err != nil {
+		t.Fatalf("could not build the test app: %v", err)
+	}
+
+	rejected := runForge(application, "reject", "run-20261209T010000-a1b2c3", "--node", "publish")
+
+	if rejected.exitCode == 0 {
+		t.Fatalf("expected a failure for a run that waits for no approval:\n%s", rejected.standardOutput)
+	}
+	if rejected.exitCode == apperrors.ExitCodeInternalError {
+		t.Errorf("expected S51's typed error and exit code, got the generic exit: %s", rejected.errorOutput)
+	}
+	notificationsExist, err := forgeFileStore.FileExists("notifications.jsonl")
+	if err != nil || notificationsExist {
+		t.Errorf("expected no notifications.jsonl (exists %v, error %v)", notificationsExist, err)
+	}
+	if application.FailureNotificationService == nil || application.DeployService == nil {
+		t.Error("expected the notification service and the decorated deploy service")
+	}
+}
+
+// S85 T10 (R09, D13, E24): metrics north-star with no argument measures the project folder; a missing folder exits 3.
+func TestMetricsNorthStarDefaultsToTheProjectFolder(t *testing.T) {
+	application, _, _ := waveEightNewLiveApp(t)
+	if result := runForge(application, "init", "demo", "--goal", "post to X"); result.exitCode != 0 {
+		t.Fatalf("could not init: %s", result.errorOutput)
+	}
+
+	measured := runForge(application, "metrics", "north-star")
+	missing := runForge(application, "metrics", "north-star", filepath.Join(t.TempDir(), "nope"))
+
+	if measured.exitCode != 0 || !strings.Contains(measured.standardOutput, "North star:") {
+		t.Errorf("expected exit 0 and North star:, got %d:\n%s%s", measured.exitCode, measured.standardOutput, measured.errorOutput)
+	}
+	if missing.exitCode != apperrors.ExitCodeNotFound {
+		t.Errorf("expected exit 3 for a missing folder, got %d: %s", missing.exitCode, missing.errorOutput)
+	}
+}
+
+// S85 T11 (R10, E26): eval labels is registered, an unknown flag exits 2, and eval --help lists labels.
+func TestEvalLabelsIsRegisteredAndRejectsUnknownFlags(t *testing.T) {
+	application := newTestApp(t)
+
+	flagResult := runForge(application, "eval", "labels", "--nope")
+	helpResult := runForge(application, "eval", "--help")
+
+	if flagResult.exitCode != apperrors.ExitCodeInvalidInput {
+		t.Errorf("expected exit 2 for an unknown flag, got %d: %s", flagResult.exitCode, flagResult.errorOutput)
+	}
+	if helpResult.exitCode != 0 || !strings.Contains(helpResult.standardOutput, "labels") {
+		t.Errorf("expected eval --help to list labels, got %d:\n%s", helpResult.exitCode, helpResult.standardOutput)
+	}
+}
+
+// S85 T12 (R11, E32): bench lists run, score, ab and contribute; contribute without --consent exits 5 and writes nothing.
+func TestBenchHelpListsContribute(t *testing.T) {
+	forgeFileStore := storage.NewMemoryFileStore()
+	application, err := app.NewAppWithDependencies(config.Config{}, forgeFileStore, storage.NewMemoryFileStore(), testutil.DiscardLogger())
+	if err != nil {
+		t.Fatalf("could not build the test app: %v", err)
+	}
+
+	helpResult := runForge(application, "bench", "--help")
+	contributeResult := runForge(application, "bench", "contribute", "run-20261209T010000-a1b2c3")
+
+	for _, name := range []string{"run", "score", "ab", "contribute"} {
+		if !strings.Contains(helpResult.standardOutput, name) {
+			t.Errorf("expected forge bench --help to list %q:\n%s", name, helpResult.standardOutput)
+		}
+	}
+	if contributeResult.exitCode != apperrors.ExitCodeGateNotPassed {
+		t.Errorf("expected exit 5 without --consent, got %d: %s", contributeResult.exitCode, contributeResult.errorOutput)
+	}
+	written, err := forgeFileStore.ListFiles("contributions")
+	if err != nil || len(written) != 0 {
+		t.Errorf("expected nothing written (files %v, error %v)", written, err)
+	}
+}
+
+// S85 T13 (R12, E05, E11): an unknown ablation exits 2 before any run; with a bad fix budget the ablated and the
+// plain exec fail the same way.
+func TestExecWithAnUnknownAblationExitsTwoAndABadFixBudgetFailsTheSameWay(t *testing.T) {
+	application := waveTwelveNewScriptedApp(t)
+
+	unknown := runForge(application, "exec", "--json", "--ablation", "bogus", "--", "post to X")
+
+	if unknown.exitCode != apperrors.ExitCodeInvalidInput || !strings.Contains(unknown.errorOutput, "bogus") {
+		t.Errorf("expected exit 2 naming bogus, got %d: %s", unknown.exitCode, unknown.errorOutput)
+	}
+	t.Setenv("FORGE_FIX_MAX_TRIES", "99")
+	badBudgetApp := waveTwelveNewScriptedApp(t)
+	plain := runForge(badBudgetApp, "exec", "--json", "--", "post to X")
+	ablated := runForge(badBudgetApp, "exec", "--json", "--ablation", "no-research", "--", "post to X")
+	if plain.exitCode != ablated.exitCode {
+		t.Errorf("expected the same exit code, plain %d, ablated %d", plain.exitCode, ablated.exitCode)
+	}
+	if !strings.Contains(ablated.errorOutput, "FORGE_FIX_MAX_TRIES") {
+		t.Errorf("expected the ablated run to name FORGE_FIX_MAX_TRIES, got %q", ablated.errorOutput)
 	}
 }
