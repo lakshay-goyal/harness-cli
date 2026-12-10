@@ -330,6 +330,8 @@ func TestDrawSpecEscapesHostileLabels(t *testing.T) {
 				t.Errorf("node line %q must hold exactly two quotes", nodeLine)
 			}
 			label := nodeLine[strings.Index(nodeLine, `"`)+1 : strings.LastIndex(nodeLine, `"`)]
+			// A Mermaid entity such as #59; is allowed: it ends in ";" by design. Only raw punctuation fails.
+			label = regexp.MustCompile(`#[0-9]+;`).ReplaceAllString(label, "")
 			for _, forbidden := range []string{"<", ">", "%", "[", "]", "{", "}", "(", ")", ";", "-->"} {
 				if strings.Contains(label, forbidden) {
 					t.Errorf("label %q holds a raw %q", label, forbidden)

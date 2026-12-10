@@ -8,6 +8,7 @@ import (
 	"harness_cli/internal/services"
 )
 
+// diagramHashDisplayLength must equal the service constant of the same name, so the command and the report agree.
 const diagramHashDisplayLength = 12
 
 // newDiagramCommand builds `forge diagram`. The wiring spec registers it.

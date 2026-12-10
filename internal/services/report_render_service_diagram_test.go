@@ -223,6 +223,30 @@ func TestReportShowsANoteWhenTheSpecCannotBeReadOrDrawn(t *testing.T) {
 	}
 }
 
+// T27 (R20): a spec that cannot be hashed shows a note, logs a warning and never fails the report.
+func TestReportShowsANoteWhenTheSpecCannotBeHashed(t *testing.T) {
+	specYAML := specDiagramPostingSpecYAML(t)
+	fixture := newSpecDiagramReportFixture(t, specYAML, specDiagramReportWithHash("9f2c"))
+	specStore := storage.NewMemoryFileStore()
+	if err := specStore.WriteFile(models.DefaultSpecPath, []byte(specYAML)); err != nil {
+		t.Fatalf("could not write spec.yaml: %v", err)
+	}
+	realSpecService := newTestSpecService(specStore)
+	hashFailingSpecService := &specDiagramFakeSpecService{SpecService: realSpecService, hashError: apperrors.NewErrSpecUnhashable(errors.New("cannot hash"))}
+	fixture.service = NewReportRenderServiceWithDiagram(fixture.forgeRepository, &reportRenderFakeRepository{reportsByPath: map[string]*models.VerifyReport{}},
+		fixture.forgeStore, storage.NewMemoryFileStore(), nil, slog.New(slog.NewTextHandler(fixture.logOutput, nil)), hashFailingSpecService, NewSpecDiagramService(realSpecService, nil, storage.NewMemoryFileStore(), nil, nil))
+	fixture.forgeRepository.latestReport = specDiagramReportWithHash("9f2c")
+
+	page := specDiagramRenderPage(t, fixture)
+
+	if !strings.Contains(page, "Diagram not shown: the spec could not be read (") {
+		t.Errorf("the page lacks the note")
+	}
+	if !strings.Contains(fixture.logOutput.String(), "level=WARN") {
+		t.Errorf("no warning was logged: %s", fixture.logOutput.String())
+	}
+}
+
 // T28 (R21, E27): without the diagram dependencies the page has no section and equals S50's golden page.
 func TestReportWithoutDiagramDependenciesIsUnchanged(t *testing.T) {
 	golden, err := os.ReadFile(reportRenderGoldenPath)
