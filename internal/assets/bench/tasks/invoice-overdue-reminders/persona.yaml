@@ -1,0 +1,28 @@
+schema_version: 1
+id: freelance-designer
+name: "Noor, a freelance brand designer"
+background: "Busy, answers briefly, and only says what is asked."
+default_free_text_answer: "No preference; use your best judgement."
+gates:
+  sign_intent: approve
+  design_pick: recommended
+hidden_requirements:
+  - id: H1
+    text: "My invoices live in Xero, and the paid status comes from there."
+    slots: ["inputs", "accounts"]
+    keywords: ["invoices", "accounting", "xero", "quickbooks", "paid", "source"]
+    answer: "My invoices live in Xero, and the paid status comes from there."
+    recall: { fields: ["inputs"], contains_any: ["xero"] }
+  - id: H2
+    text: "Never chase a client whose invoice is marked disputed."
+    slots: ["stop_condition", "constraints"]
+    keywords: ["dispute", "disputed", "payment plan", "exclude", "skip"]
+    answer: "Never chase a client whose invoice is marked disputed."
+    confirm: "yes"
+    recall: { fields: ["constraints"], contains_any: ["disputed"] }
+  - id: H3
+    text: "The first reminder goes 7 days after the due date, one per client per week, weekdays only, and no more than 10 a day."
+    slots: ["schedule", "constraints"]
+    keywords: ["late", "overdue", "first", "tone", "weekend", "days"]
+    answer: "The first reminder goes 7 days after the due date, one per client per week, weekdays only, and no more than 10 a day."
+    recall: { fields: ["trigger", "constraints"], contains_any: ["7 days", "weekday"] }

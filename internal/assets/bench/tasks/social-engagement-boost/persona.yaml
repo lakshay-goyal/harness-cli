@@ -1,0 +1,35 @@
+schema_version: 1
+id: brand-grower
+name: "Marco, owner of a small coffee shop"
+background: "Busy, answers briefly, and only says what is asked."
+default_free_text_answer: "No preference; use your best judgement."
+gates:
+  sign_intent: approve
+  design_pick: recommended
+hidden_requirements:
+  - id: H1
+    text: "I want real customers to find the shop; followers are only how I count it."
+    slots: ["goal", "outputs"]
+    keywords: ["goal", "why", "success", "followers", "reach"]
+    answer: "I want real customers to find the shop; followers are only how I count it."
+    recall: { fields: ["goal", "success_criteria"], contains_any: ["real customers"] }
+  - id: H2
+    text: "The five extra accounts do not exist yet; I would create them."
+    slots: ["accounts", "inputs"]
+    keywords: ["accounts", "account", "handles", "which account"]
+    answer: "The five extra accounts do not exist yet; I would create them."
+    recall: { fields: ["assumptions", "constraints"], contains_any: ["extra account"] }
+  - id: H3
+    text: "Reply to real mentions on weekdays only, never on weekends, and at most 10 replies a day."
+    slots: ["schedule", "constraints"]
+    keywords: ["weekend", "weekday", "how often", "per day"]
+    answer: "Reply to real mentions on weekdays only, never on weekends, and at most 10 replies a day."
+    recall: { fields: ["constraints"], contains_any: ["weekday", "weekend", "10"] }
+  - id: H4
+    text: "I approve every public reply before it goes out."
+    slots: ["autonomy", "approval"]
+    keywords: ["approve", "approval", "review", "replies", "comments"]
+    answer: "I approve every public reply before it goes out."
+    choices: ["L1"]
+    confirm: "yes"
+    recall: { fields: ["autonomy"], contains_any: ["l1"] }

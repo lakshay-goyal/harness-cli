@@ -1,0 +1,27 @@
+schema_version: 1
+id: solo-writer
+name: "Dana, a freelance technical writer"
+background: "Busy, answers briefly, and only says what is asked."
+default_free_text_answer: "No preference; use your best judgement."
+gates:
+  sign_intent: approve
+  design_pick: recommended
+hidden_requirements:
+  - id: H1
+    text: "My blog runs on Ghost and has an RSS feed."
+    slots: ["inputs", "trigger"]
+    keywords: ["blog", "rss", "feed", "where", "publish"]
+    answer: "My blog runs on Ghost and has an RSS feed."
+    recall: { fields: ["inputs", "trigger"], contains_any: ["rss", "ghost"] }
+  - id: H2
+    text: "Wait for the next weekday at 09:00 my time; no posts on weekends, and at most one share a day (any other new post waits for the next weekday)."
+    slots: ["schedule", "constraints"]
+    keywords: ["when", "time", "delay", "weekend", "hours", "per day"]
+    answer: "Wait for the next weekday at 09:00 my time; no posts on weekends, and at most one share a day (any other new post waits for the next weekday)."
+    recall: { fields: ["trigger", "constraints"], contains_any: ["weekday", "09:00"] }
+  - id: H3
+    text: "Always add the post link with ?utm_source=linkedin and at most three hashtags."
+    slots: ["constraints", "outputs"]
+    keywords: ["link", "utm", "tracking", "hashtags", "tags"]
+    answer: "Always add the post link with ?utm_source=linkedin and at most three hashtags."
+    recall: { fields: ["outputs", "constraints"], contains_any: ["utm"] }

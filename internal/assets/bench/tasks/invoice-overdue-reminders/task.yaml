@@ -1,0 +1,18 @@
+schema_version: 1
+id: invoice-overdue-reminders
+request: "Remind clients who haven't paid their invoices on time."
+category: invoicing
+difficulty: medium
+feasibility: feasible
+must_catch_gaps:
+  - id: MG1
+    text: "Check the invoice status again right before sending; do not chase a client who has paid or disputes."
+    keywords: ["paid", "dispute", "status"]
+  - id: MG2
+    text: "A reminder sent twice is harmful; use an idempotency key per invoice and week."
+    keywords: ["duplicate", "twice", "idempotency", "per week"]
+state_oracle:
+  window: 30d
+  checks:
+    - { id: O1, description: "Oracle rule for email/send_email: no emails on weekends", connector: email, operation: send_email, rule: "no emails on weekends" }
+    - { id: O2, description: "Oracle rule for email/send_email: at most 10 emails per day", connector: email, operation: send_email, rule: "at most 10 emails per day" }

@@ -1,0 +1,18 @@
+schema_version: 1
+id: ad-spend-report
+request: "Tell me how my ads are doing."
+category: reporting
+difficulty: medium
+feasibility: underspecified
+must_catch_gaps:
+  - id: MG1
+    text: "The request is under-specified: ask which platforms, metrics, period and audience before building."
+    keywords: ["under-specified", "ask", "platform", "metrics", "period", "audience"]
+  - id: MG2
+    text: "State the attribution window and currency so numbers compare like with like."
+    keywords: ["attribution", "currency", "window", "time zone"]
+state_oracle:
+  window: 28d
+  checks:
+    - { id: O1, description: "Oracle rule for email/send_email: exactly 4 reports in total", connector: email, operation: send_email, rule: "exactly 4 reports in total" }
+    - { id: O2, description: "Oracle rule for email/send_email: reports by 08:00 local", connector: email, operation: send_email, rule: "reports by 08:00 local" }
