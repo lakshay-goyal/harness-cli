@@ -1,6 +1,7 @@
 package storage
 
 import (
+	"bytes"
 	"errors"
 	"io/fs"
 	"os"
@@ -383,7 +384,7 @@ func TestLocalWriteFileNeverWritesThroughALinkAtTheTemporaryPath(t *testing.T) {
 				t.Fatalf("expected FORGE.md to be a regular file, got %v and %v", forgeInfo, lstatError)
 			}
 			savedData, readError := os.ReadFile(filepath.Join(rootDirectory, "FORGE.md"))
-			if readError != nil || string(savedData) != string(newData) {
+			if readError != nil || !bytes.Equal(savedData, newData) {
 				t.Errorf("expected FORGE.md to hold %q, got %q (%v)", newData, savedData, readError)
 			}
 			assertLinkTargetUntouched(t, linkTargetPath, testCase.targetText)
@@ -440,12 +441,15 @@ func TestLocalWriteFileGivesTheFileTheStoreFileMode(t *testing.T) {
 	}{
 		{name: "new file", prepare: func(*testing.T, string) {}},
 		{name: "replacing a file with mode 0600", prepare: func(t *testing.T, rootDirectory string) {
+			t.Helper()
 			writeTestFileWithMode(t, filepath.Join(rootDirectory, "x.json"), "old", 0o600)
 		}},
 		{name: "replacing a file with mode 0444 (X07)", prepare: func(t *testing.T, rootDirectory string) {
+			t.Helper()
 			writeTestFileWithMode(t, filepath.Join(rootDirectory, "x.json"), "old", 0o444)
 		}},
 		{name: "stale temporary file with mode 0666 next to it", prepare: func(t *testing.T, rootDirectory string) {
+			t.Helper()
 			writeTestFileWithMode(t, filepath.Join(rootDirectory, "x.json.tmp"), "stale", 0o666)
 		}},
 	}

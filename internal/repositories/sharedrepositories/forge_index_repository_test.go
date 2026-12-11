@@ -174,7 +174,7 @@ func TestForgeIndexRepositoryReturnsTheStoreWriteError(t *testing.T) {
 
 	err := repository.SaveForgeIndex(sharedmodels.ForgeIndex{TextBeforeBlock: "hello\n"})
 
-	if err != testutil.ErrDiskFull {
+	if err != testutil.ErrDiskFull { //nolint:errorlint // R04.2: SaveForgeIndex must return the store's error value itself, not a wrap
 		t.Errorf("expected ErrDiskFull unchanged, got %v", err)
 	}
 }
@@ -543,6 +543,8 @@ func TestForgeIndexRepositoryPairsTheLastStartMarkerWithTheNextEndMarker(t *test
 		expectedPaths     []string
 		expectedAfter     string
 		expectedWholeText bool // true when the whole file is user text before the block
+		// true when Points must be an empty slice that is not nil
+		expectedNonNilEmptyPoints bool
 	}{
 		{name: "dangling start", fileText: "intro\n" + testStartMarkerLine + "notes\n", expectedWholeText: true},
 		{name: "dangling end", fileText: "intro\n" + testEndMarkerLine + "notes\n", expectedWholeText: true},
@@ -578,7 +580,8 @@ func TestForgeIndexRepositoryPairsTheLastStartMarkerWithTheNextEndMarker(t *test
 		},
 		{name: "start marker line with trailing text is user text (X17)", fileText: "<!-- forge:index:start --> note\n- `a`: d\n" + testEndMarkerLine, expectedWholeText: true},
 		{name: "end marker line with trailing text is user text (X17)", fileText: testStartMarkerLine + "- `a`: d\n<!-- forge:index:end --> note\n", expectedWholeText: true},
-		{name: "start right before end (X18)", fileText: "u\n" + testStartMarkerLine + testEndMarkerLine, expectedHasBlock: true, expectedBefore: "u\n", expectedPaths: []string{}},
+		{name: "start right before end (X18)", fileText: "u\n" + testStartMarkerLine + testEndMarkerLine, expectedHasBlock: true, expectedBefore: "u\n", expectedPaths: []string{}, expectedNonNilEmptyPoints: true},
+		{name: "start marker led by a vertical tab is not a marker (review F05)", fileText: "\v" + testStartMarkerLine + "- `a`: d\n" + testEndMarkerLine, expectedWholeText: true},
 		{
 			name:             "a later start with no end stays after an earlier pair (X19)",
 			fileText:         "u\n" + testStartMarkerLine + "- `a`: 1\n" + testEndMarkerLine + "mid\n" + testStartMarkerLine + "tail\n",
@@ -614,6 +617,9 @@ func TestForgeIndexRepositoryPairsTheLastStartMarkerWithTheNextEndMarker(t *test
 			}
 			if index.TextAfterBlock != testCase.expectedAfter {
 				t.Errorf("expected text after %q, got %q", testCase.expectedAfter, index.TextAfterBlock)
+			}
+			if testCase.expectedNonNilEmptyPoints && (index.Points == nil || len(index.Points) != 0) {
+				t.Errorf("expected an empty, non-nil Points slice, got %#v", index.Points)
 			}
 		})
 	}
@@ -719,6 +725,7 @@ func TestForgeIndexRepositoryRefusesToReadFORGEmdThroughALink(t *testing.T) {
 		makeLinkTarget func(t *testing.T, projectRoot string, outsideDirectory string) string
 	}{
 		{name: "link to the credentials file", makeLinkTarget: func(t *testing.T, projectRoot string, _ string) string {
+			t.Helper()
 			credentialsPath := filepath.Join(projectRoot, ".forge", "credentials.json")
 			writeForgeIndexTestFile(t, credentialsPath, `{"key":"`+secretText+`"}`)
 			return credentialsPath
@@ -824,20 +831,22 @@ func TestForgeIndexRepositoryChecksForALinkBeforeEveryRead(t *testing.T) {
 func TestForgeIndexRepositoryReportsALinkedFORGEmdAsExistingWithoutFollowingIt(t *testing.T) {
 	t.Run("real disk", func(t *testing.T) {
 		for _, targetKind := range []string{"dangling link", "link to a file"} {
-			projectRoot := t.TempDir()
-			outsideDirectory := t.TempDir()
-			targetPath := filepath.Join(outsideDirectory, "target.md")
-			if targetKind == "link to a file" {
-				writeForgeIndexTestFile(t, targetPath, "text\n")
-			}
-			makeForgeIndexSymlink(t, targetPath, filepath.Join(projectRoot, "FORGE.md"))
-			repository := NewForgeIndexRepository(storage.NewLocalFileStore(projectRoot))
+			t.Run(targetKind, func(t *testing.T) {
+				projectRoot := t.TempDir()
+				outsideDirectory := t.TempDir()
+				targetPath := filepath.Join(outsideDirectory, "target.md")
+				if targetKind == "link to a file" {
+					writeForgeIndexTestFile(t, targetPath, "text\n")
+				}
+				makeForgeIndexSymlink(t, targetPath, filepath.Join(projectRoot, "FORGE.md"))
+				repository := NewForgeIndexRepository(storage.NewLocalFileStore(projectRoot))
 
-			exists, err := repository.ForgeIndexExists()
+				exists, err := repository.ForgeIndexExists()
 
-			if err != nil || !exists {
-				t.Errorf("%s: expected true and no error, got %v and %v", targetKind, exists, err)
-			}
+				if err != nil || !exists {
+					t.Errorf("expected true and no error, got %v and %v", exists, err)
+				}
+			})
 		}
 	})
 
@@ -897,11 +906,17 @@ func TestForgeIndexRepositorySaveReplacesALinkAndKeepsItsTarget(t *testing.T) {
 	if lstatError != nil || !forgeInfo.Mode().IsRegular() {
 		t.Fatalf("expected FORGE.md to be a regular file, got %v and %v", forgeInfo, lstatError)
 	}
-	savedData, _ := os.ReadFile(forgePath)
+	savedData, savedReadError := os.ReadFile(forgePath)
+	if savedReadError != nil {
+		t.Fatalf("reading FORGE.md failed: %v", savedReadError)
+	}
 	if string(savedData) != testOnePointBlock {
 		t.Errorf("expected the rendered text, got %q", savedData)
 	}
-	targetData, _ := os.ReadFile(targetPath)
+	targetData, targetReadError := os.ReadFile(targetPath)
+	if targetReadError != nil {
+		t.Fatalf("reading the link target failed: %v", targetReadError)
+	}
 	if string(targetData) != "target bytes\n" {
 		t.Errorf("expected the target to keep its bytes, got %q", targetData)
 	}
@@ -949,7 +964,11 @@ func TestForgeIndexRepositoryReturnsTheDiskReadErrorForAnUnreadableFORGEmd(t *te
 		if err := os.Chmod(forgePath, 0o000); err != nil {
 			t.Fatalf("arrange: %v", err)
 		}
-		t.Cleanup(func() { _ = os.Chmod(forgePath, 0o644) })
+		t.Cleanup(func() {
+			if restoreError := os.Chmod(forgePath, 0o644); restoreError != nil {
+				t.Errorf("restoring FORGE.md permissions failed: %v", restoreError)
+			}
+		})
 		repository := NewForgeIndexRepository(storage.NewLocalFileStore(projectRoot))
 
 		_, textError := repository.FindForgeIndexText()
