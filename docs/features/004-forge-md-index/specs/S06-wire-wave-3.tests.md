@@ -9,6 +9,11 @@ Two new test files, no production change (`check_changed_paths.sh tests-only fea
 - `tests/e2e/forge_md_e2e_test.go` (`//go:build e2e`, package `e2e`, D82): compiles; T04 and T06 fail on assertions
   against today's unwrapped wiring. T01–T03, T05 and T07 pass today (see their rows).
 
+**Re-run 2026-12-11 (D103):** the review (F02) showed that X02 was not covered by T06/T10, which call `App.PhaseService`
+directly. This re-run adds row T13 through the real binary. It is written after the production change, so its red
+proof is a mutant: with `wrapPhaseServiceToGrowForgeIndex` moved to the end of `newApplication` (M11), T13 fails with
+`expected .forge/intent.yaml listed once after signing, got 0 times`, while T06 still passes.
+
 ## Notes
 - **Spec text fix (D102):** the D80 row says the PhaseService wrap sits in `useLiveForgeIndex`. Section 4, D94 and D98
   put it in `wrapPhaseServiceToGrowForgeIndex`, called right after `useLiveForgeIndex`. D98 wins; the tests follow
@@ -32,7 +37,7 @@ Two new test files, no production change (`check_changed_paths.sh tests-only fea
 | id | case | disposition |
 |---|---|---|
 | X01 | spec's `app.go` line numbers are stale | note above; no test (the build follows names) |
-| X02 | every consumer must get the wrapped live PhaseService (event log, verify, build, update deps, exec, pipeline) | folded into T10's R12.5 contrast (`live.PhaseService` grows the live file) and T06 (the App built by `NewApp`); the wrap runs right after `useLiveForgeIndex`, before `addContractServices`, and nothing between `addProjectServices` and it reads PhaseService (`app.go:394-413`) |
+| X02 | every consumer must get the wrapped live PhaseService (event log, verify, build, update deps, exec, pipeline) | new row T13 (re-run, D103): `forge intent sign` completes intake through the intake service, which captured PhaseService while the App was built. A wrap moved after `addAgentServices` (M10) is equivalent: no service built between the wrap and there calls `CompletePhase` (the event log uses it only as `BuildCostRecorder`, forwarded unchanged) |
 | X03 | the tool gate is built from the wrapped ProfileService | covered by the existing tool-gate tests in `internal/app` and `internal/services/shared`, which keep passing; the decorator forwards `GetProfile`, `ListProfiles`, `GetToolCatalog` unchanged (`forge_index_profile_service.go:107-119`) |
 | X04 | live PhaseService wrapped exactly once | folded into T06 and T10 (intent point listed exactly once); a double wrap is not observable through the list because D20 de-duplicates, so the single call site is checked in review |
 | X05 | a candidate builds its own nested update factory | folded into T09: the candidate's factory also carries the live ForgeIndexService |
@@ -66,3 +71,4 @@ Two new test files, no production change (`check_changed_paths.sh tests-only fea
 | T10 | R12.3, R12.5 | TestCandidatePhaseLeavesTheLiveForgeMdByteIdentical | internal/app/app_forge_index_test.go | red: compile (package); with the field only, assertion "expected the live PhaseService to add .forge/intent.yaml" |
 | T11 | R12.4 | TestCandidateNeverReadsALinkedLiveForgeMd | internal/app/app_forge_index_test.go | red: compile (package); with the field only, assertion "exactly one warn line … got 0" |
 | T12 | R08.5 | TestCandidateWithoutASharedForgeIndexServiceStillBuilds | internal/app/app_forge_index_test.go | red: compile (package only); with the field only it passes: guard against wrapping a candidate's PhaseService |
+| T13 | R12.1, D98 (source: X02, review F02) | TestSigningTheIntentThroughTheBinaryListsTheIntentFileInForgeMd | tests/e2e/forge_md_e2e_test.go | added after the change (D103): passes now; red against mutant M11 (wrap at the end of `newApplication`): "expected .forge/intent.yaml listed once after signing, got 0 times" |
