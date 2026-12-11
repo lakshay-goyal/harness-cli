@@ -1,11 +1,13 @@
-// The LLM client of generated projects: a live Anthropic client and a fixture client for simulations and tests.
-// The Anthropic SDK is loaded only by a dynamic import(), and only in live mode.
+// The LLM client of generated projects: a live client and a fixture client for simulations and tests.
+// The live client speaks the Anthropic Messages API through the Anthropic SDK, pointed at OpenRouter with the user's
+// own key from `forge login` (ADR 0008). The SDK is loaded only by a dynamic import(), and only in live mode.
 import { ConnectorError, LlmConfigurationError, LlmOutputError, LlmRequestError, MalformedResponseError, TimeoutError } from "./errors.ts";
+import { openRouterBaseUrl, readSavedOpenRouterApiKey, toOpenRouterModel } from "./openrouter.ts";
+import type { ReadTextFile } from "./openrouter.ts";
 import { parseRetryAfterSeconds } from "./retry.ts";
 
 export type RuntimeMode = "live" | "simulate";
 export const defaultLlmModel = "claude-opus-5-5";
-export const anthropicApiKeyVariable = "ANTHROPIC_API_KEY";
 export const anthropicSdkPackage = "@anthropic-ai/sdk";
 export const anthropicConnectorName = "anthropic";
 export const anthropicOperationName = "messages.create";
@@ -48,36 +50,44 @@ export interface AnthropicMessage {
 export interface AnthropicSdkClient {
   messages: { create(parameters: Record<string, unknown>): Promise<AnthropicMessage> };
 }
+/** The options the live client gives the SDK. apiKey is null so the SDK never falls back to ANTHROPIC_API_KEY. */
+export interface AnthropicSdkOptions {
+  apiKey: null;
+  authToken: string;
+  baseURL: string;
+  maxRetries: number;
+  timeout: number;
+}
 export interface AnthropicSdkModule {
-  default: new (options: { apiKey: string; maxRetries: number; timeout: number }) => AnthropicSdkClient;
+  default: new (options: AnthropicSdkOptions) => AnthropicSdkClient;
 }
 
 /** What createAnthropicLlmClient needs. */
 export interface AnthropicClientOptions {
   mode: RuntimeMode;
-  environment: Record<string, string | undefined>; // the caller passes process.env
+  forgeDirectory: string; // the absolute forge folder (FORGE_DIR) that holds credentials.json
   model?: string;
   timeoutMilliseconds?: number; // default 600000 (the SDK default)
   loadSdk?: () => Promise<AnthropicSdkModule>; // default: a dynamic import of the SDK package
+  readTextFile?: ReadTextFile; // default: node:fs readFileSync; tests pass a fake
 }
 
-/** Builds the live Anthropic client. Throws LlmConfigurationError when it cannot be built. */
+/** Builds the live client. Throws LlmConfigurationError when it cannot be built. */
 export async function createAnthropicLlmClient(options: AnthropicClientOptions): Promise<LlmClient> {
-  // 1. Check that live mode is on and the API key is there (before touching the SDK).
+  // 1. Check that live mode is on and the user's OpenRouter key is saved (before touching the SDK).
   if (options.mode !== "live") {
     throw new LlmConfigurationError("not_live", "the Anthropic client can only be built in live mode");
   }
-  const apiKey = options.environment[anthropicApiKeyVariable];
-  if (apiKey === undefined || apiKey.trim() === "") {
-    throw new LlmConfigurationError("missing_api_key", `live mode needs ${anthropicApiKeyVariable} to be set`);
-  }
+  const apiKey = readSavedOpenRouterApiKey(options.forgeDirectory, options.readTextFile);
 
   // 2. Load the SDK now, never earlier.
   const sdkModule = await loadSdkOrFail(options.loadSdk ?? loadRealSdk);
 
-  // 3. Build the SDK client with its own retries off: withRetry is the only place that retries.
+  // 3. Build the SDK client for OpenRouter, with its own retries off: withRetry is the only place that retries.
   const sdkClient = new sdkModule.default({
-    apiKey,
+    apiKey: null,
+    authToken: apiKey,
+    baseURL: openRouterBaseUrl,
     maxRetries: 0,
     timeout: options.timeoutMilliseconds ?? defaultTimeoutMilliseconds,
   });
@@ -152,10 +162,11 @@ function guardRequestIsValid(request: LlmRequest): void {
   }
 }
 
-// Builds the parameters of messages.create. system and output_config are left out when not given.
+// Builds the parameters of messages.create. system and output_config are left out when not given. The model goes
+// out as an OpenRouter id.
 function buildCreateParameters(clientModel: string | undefined, request: LlmRequest): Record<string, unknown> {
   const parameters: Record<string, unknown> = {
-    model: request.model ?? clientModel ?? defaultLlmModel,
+    model: toOpenRouterModel(request.model ?? clientModel ?? defaultLlmModel),
     max_tokens: request.maxTokens,
     messages: [{ role: "user", content: request.prompt }],
   };

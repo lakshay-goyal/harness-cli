@@ -31,14 +31,14 @@ func (e *ErrProjectNotFound) ErrorCode() string { return "project_not_found" }
 |---|---|---|---|
 | 0 | `ExitCodeSuccess` | success | — |
 | 1 | `ExitCodeInternalError` | bug, disk failure | `ErrSavingProject` |
-| 2 | `ExitCodeInvalidInput` | bad input shape | `ErrInvalidInput` |
+| 2 | `ExitCodeInvalidInput` | bad input shape | `ErrInvalidInput`, `ErrOpenRouterKeyRejected` |
 | 3 | `ExitCodeNotFound` | missing project/artifact | `ErrProjectNotFound`, `ErrIntentNotFound` |
 | 4 | `ExitCodeConflict` | already exists / already decided | `ErrProjectAlreadyInitialized` |
 | 5 | `ExitCodeGateNotPassed` | phase order or a required gate is not approved yet | `ErrGateNotApproved`, `ErrPhaseOutOfOrder` |
 | 6 | `ExitCodeCheckFailed` | a check ran and failed (lint, verify, monitor, A/B ship rule) | `ErrLintFailed`, `ErrVerificationFailed` |
-| 7 | `ExitCodeBlocked` | work stopped and needs a human (fix budget spent, rejected must gap) | `ErrFixBudgetExhausted`, `ErrMustGapRejected` |
+| 7 | `ExitCodeBlocked` | work stopped and needs a human (fix budget spent, rejected must gap, no OpenRouter key saved) | `ErrFixBudgetExhausted`, `ErrMustGapRejected`, `ErrNotLoggedIn` |
 | 8 | `ExitCodePolicyRefused` | the use policy refuses the request (§14) | `ErrRequestRefused` |
-| 9 | `ExitCodeDependencyUnavailable` | a needed tool is missing or broken (node, sidecar, codex, crontab) | `ErrSidecarUnavailable`, `ErrNodeNotInstalled` |
+| 9 | `ExitCodeDependencyUnavailable` | a needed tool is missing or broken (node, sidecar, codex, crontab, OpenRouter unreachable) | `ErrSidecarUnavailable`, `ErrNodeNotInstalled`, `ErrOpenRouterUnreachable` |
 | 10 | `ExitCodeCancelled` | the user or a budget aborted the run | `ErrPipelineCancelled`, `ErrVerificationCancelled` |
 
 Codes 0–10 were all added in wave 0 of 002 (ADR 0006). A spec that needs a new code records an open question.

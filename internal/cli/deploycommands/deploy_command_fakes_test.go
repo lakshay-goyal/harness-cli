@@ -85,7 +85,7 @@ func deployCommandDeployment() *deploymodels.Deployment {
 		Status: deploymodels.DeploymentStatusCanary, Autonomy: "L2", CanaryRunsRequired: 3, GoodCanaryRuns: 0,
 		Schedule: "0 9,13,18 * * 1-5", TimeZone: "Europe/Berlin", ScheduleMode: deploymodels.ScheduleModeCalendar, InstalledSchedule: "0 9,13,18 * * 1-5",
 		Command:    []string{"/usr/local/bin/forge", "runs", "start", "--scheduled"},
-		DeployedAt: time.Date(2026, 11, 28, 9, 0, 0, 0, time.UTC), RequiredSecrets: []string{"ANTHROPIC_API_KEY", "X_API_TOKEN"},
+		DeployedAt: time.Date(2026, 11, 28, 9, 0, 0, 0, time.UTC), RequiredSecrets: []string{"X_API_TOKEN"},
 	}
 }
 

@@ -216,3 +216,127 @@ func TestLocalDeleteOfASymlinkToAFolderRemovesOnlyTheLink(t *testing.T) {
 		t.Errorf("expected the target folder's file to stay, got exists=%v err=%v", exists, existsError)
 	}
 }
+
+// Both stores can write secret files.
+var (
+	_ SecretFileStore = (*LocalFileStore)(nil)
+	_ SecretFileStore = (*MemoryFileStore)(nil)
+)
+
+func TestLocalWriteSecretFileCreatesAnOwnerOnlyFileWithTheData(t *testing.T) {
+	rootDirectory := t.TempDir()
+	store := NewLocalFileStore(rootDirectory)
+
+	if err := store.WriteSecretFile("nested/credentials.json", []byte("secret")); err != nil {
+		t.Fatalf("WriteSecretFile: %v", err)
+	}
+
+	assertSecretFile(t, filepath.Join(rootDirectory, "nested", "credentials.json"), "secret")
+	assertNoTemporaryFilesLeft(t, filepath.Join(rootDirectory, "nested"))
+}
+
+func TestLocalWriteSecretFileTightensTheModeOfAnExistingWideFile(t *testing.T) {
+	rootDirectory := t.TempDir()
+	store := NewLocalFileStore(rootDirectory)
+	if err := store.WriteFile("credentials.json", []byte("old")); err != nil {
+		t.Fatalf("WriteFile: %v", err)
+	}
+
+	if err := store.WriteSecretFile("credentials.json", []byte("new")); err != nil {
+		t.Fatalf("WriteSecretFile: %v", err)
+	}
+
+	assertSecretFile(t, filepath.Join(rootDirectory, "credentials.json"), "new")
+}
+
+func TestLocalWriteSecretFileIntoAReadOnlyFolderFailsAndLeavesNothing(t *testing.T) {
+	rootDirectory := t.TempDir()
+	if err := os.Chmod(rootDirectory, 0o555); err != nil {
+		t.Fatalf("chmod: %v", err)
+	}
+	t.Cleanup(func() { _ = os.Chmod(rootDirectory, 0o755) })
+	store := NewLocalFileStore(rootDirectory)
+
+	if err := store.WriteSecretFile("credentials.json", []byte("secret")); err == nil {
+		t.Fatal("expected an error writing into a read-only folder")
+	}
+	entries, err := os.ReadDir(rootDirectory)
+	if err != nil {
+		t.Fatalf("ReadDir: %v", err)
+	}
+	if len(entries) != 0 {
+		t.Errorf("expected an empty folder, found %d entries", len(entries))
+	}
+}
+
+func TestMemoryWriteSecretFileSavesTheData(t *testing.T) {
+	store := NewMemoryFileStore()
+
+	if err := store.WriteSecretFile("credentials.json", []byte("secret")); err != nil {
+		t.Fatalf("WriteSecretFile: %v", err)
+	}
+
+	data, err := store.ReadFile("credentials.json")
+	if err != nil || string(data) != "secret" {
+		t.Errorf("expected %q, got %q (%v)", "secret", data, err)
+	}
+}
+
+// assertSecretFile checks the file has mode 0600 and the expected content.
+func assertSecretFile(t *testing.T, fullPath string, expectedContent string) {
+	t.Helper()
+	fileInfo, err := os.Stat(fullPath)
+	if err != nil {
+		t.Fatalf("stat: %v", err)
+	}
+	if fileInfo.Mode().Perm() != 0o600 {
+		t.Errorf("expected mode 0600, got %o", fileInfo.Mode().Perm())
+	}
+	data, err := os.ReadFile(fullPath)
+	if err != nil || string(data) != expectedContent {
+		t.Errorf("expected %q, got %q (%v)", expectedContent, data, err)
+	}
+}
+
+// assertNoTemporaryFilesLeft checks that no *.tmp file stayed behind in the folder.
+func assertNoTemporaryFilesLeft(t *testing.T, folder string) {
+	t.Helper()
+	entries, err := os.ReadDir(folder)
+	if err != nil {
+		t.Fatalf("ReadDir: %v", err)
+	}
+	for _, entry := range entries {
+		if isTemporaryFileName(entry.Name()) {
+			t.Errorf("temporary file left behind: %s", entry.Name())
+		}
+	}
+}
+
+func TestAsSecretFileStoreKeepsAStoreThatCanWriteSecrets(t *testing.T) {
+	memoryStore := NewMemoryFileStore()
+
+	secretStore := AsSecretFileStore(memoryStore)
+
+	if secretStore != SecretFileStore(memoryStore) {
+		t.Errorf("expected the same store back, got %T", secretStore)
+	}
+}
+
+// plainFileStore is a FileStore that cannot write secret files.
+type plainFileStore struct {
+	FileStore
+}
+
+func TestAsSecretFileStoreRefusesSecretWritesOnAPlainStore(t *testing.T) {
+	memoryStore := NewMemoryFileStore()
+	secretStore := AsSecretFileStore(plainFileStore{FileStore: memoryStore})
+
+	err := secretStore.WriteSecretFile("credentials.json", []byte("secret"))
+
+	if !errors.Is(err, ErrSecretWritesNotSupported) {
+		t.Errorf("expected ErrSecretWritesNotSupported, got %v", err)
+	}
+	if exists, _ := memoryStore.FileExists("credentials.json"); exists {
+		t.Error("expected nothing to be written")
+	}
+}

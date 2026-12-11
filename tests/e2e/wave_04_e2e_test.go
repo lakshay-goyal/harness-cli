@@ -124,6 +124,14 @@ func waveFourInit(t *testing.T, workingDirectory string, environment []string) {
 	}
 }
 
+// waveFourLoggedInInit is waveFourInit plus a saved OpenRouter key, as after forge login (ADR 0008).
+func waveFourLoggedInInit(t *testing.T, workingDirectory string, environment []string) {
+	t.Helper()
+
+	waveFourInit(t, workingDirectory, environment)
+	saveE2EOpenRouterKey(t, workingDirectory)
+}
+
 // waveFourIntakeDraft makes a new folder, runs init and a complete intake, and returns folder and environment.
 func waveFourIntakeDraft(t *testing.T) (string, []string) {
 	t.Helper()
@@ -522,7 +530,7 @@ func TestIntakeWithAnUnknownCoreExitsTwoNamingTheSetting(t *testing.T) {
 func TestIntakeWithAMissingSidecarHomeExitsNine(t *testing.T) {
 	workingDirectory := t.TempDir()
 	environment := forgeEnvironment(workingDirectory, "FORGE_PROJECT_DIR="+workingDirectory, "FORGE_CORE=sidecar-ts", "FORGE_SIDECAR_HOME="+t.TempDir())
-	waveFourInit(t, workingDirectory, environment)
+	waveFourLoggedInInit(t, workingDirectory, environment)
 	_, statusError, statusExit := runForgeWithEnvironment(t, workingDirectory, environment, "status")
 	if statusExit != 0 {
 		t.Fatalf("status exited %d: %s", statusExit, statusError)
