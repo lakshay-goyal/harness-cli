@@ -1,0 +1,73 @@
+package shared
+
+import (
+	"log/slog"
+
+	"harness_cli/internal/models/sharedmodels"
+)
+
+// phaseDecoratorIndexFailedLog is logged at warn level when FORGE.md could not be grown after a phase passed.
+const phaseDecoratorIndexFailedLog = "FORGE.md was not updated after the phase passed; the phase result is kept"
+
+// forgeIndexingPhaseService adds each passed phase's index points to FORGE.md (R12, D17).
+// It copies the "log, don't fail" decorator of deploy.versionedDeployService: a FORGE.md failure is a warning,
+// never a failed phase (D18).
+type forgeIndexingPhaseService struct {
+	inner             PhaseService
+	forgeIndexService ForgeIndexService
+	logger            *slog.Logger
+}
+
+// NewForgeIndexingPhaseService returns a PhaseService whose CompletePhase also grows FORGE.md.
+func NewForgeIndexingPhaseService(inner PhaseService, forgeIndexService ForgeIndexService, logger *slog.Logger) PhaseService {
+	return &forgeIndexingPhaseService{inner: inner, forgeIndexService: forgeIndexService, logger: logger}
+}
+
+// CompletePhase completes the phase, then adds its index points to FORGE.md.
+func (service *forgeIndexingPhaseService) CompletePhase(phase sharedmodels.ProjectPhase) error {
+	// 1. Complete the phase. Its error comes back as it is, and FORGE.md is left alone.
+	if err := service.inner.CompletePhase(phase); err != nil {
+		return err
+	}
+
+	// 2. Add the phase's index points. The phase has already passed, so a failure is only a warning (D18).
+	if err := service.forgeIndexService.AddIndexPointsForPhase(phase); err != nil {
+		service.logger.Warn(phaseDecoratorIndexFailedLog, "phase", string(phase), "error", err)
+	}
+	return nil
+}
+
+// CurrentState goes straight to the inner service.
+func (service *forgeIndexingPhaseService) CurrentState() (*sharedmodels.ProjectState, error) {
+	return service.inner.CurrentState()
+}
+
+// StartPhase goes straight to the inner service.
+func (service *forgeIndexingPhaseService) StartPhase(phase sharedmodels.ProjectPhase) error {
+	return service.inner.StartPhase(phase)
+}
+
+// RecordGate goes straight to the inner service.
+func (service *forgeIndexingPhaseService) RecordGate(gate sharedmodels.GateRecord) error {
+	return service.inner.RecordGate(gate)
+}
+
+// BlockPhase goes straight to the inner service.
+func (service *forgeIndexingPhaseService) BlockPhase(phase sharedmodels.ProjectPhase, reason string) error {
+	return service.inner.BlockPhase(phase, reason)
+}
+
+// AddBuildCost goes straight to the inner service.
+func (service *forgeIndexingPhaseService) AddBuildCost(costUSD float64) error {
+	return service.inner.AddBuildCost(costUSD)
+}
+
+// AppendAudit goes straight to the inner service.
+func (service *forgeIndexingPhaseService) AppendAudit(entry sharedmodels.AuditEntry) error {
+	return service.inner.AppendAudit(entry)
+}
+
+// ListAudit goes straight to the inner service.
+func (service *forgeIndexingPhaseService) ListAudit() ([]sharedmodels.AuditEntry, error) {
+	return service.inner.ListAudit()
+}
