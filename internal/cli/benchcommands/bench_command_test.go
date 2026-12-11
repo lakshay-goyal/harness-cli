@@ -16,6 +16,7 @@ import (
 	"harness_cli/internal/cli/clitest"
 	"harness_cli/internal/models/benchmodels"
 	"harness_cli/internal/repositories/benchrepositories"
+	"harness_cli/internal/repositories/sharedrepositories"
 	"harness_cli/internal/services/bench"
 	"harness_cli/internal/storage"
 	"harness_cli/internal/testutil"
@@ -63,6 +64,11 @@ func (benchRunCommandFakeProcessRunner) Run(ctx context.Context, request process
 	return processadapters.ProcessResult{}, exec.ErrNotFound
 }
 
+// benchRunCommandOpenCredentials opens a fresh in-memory credentials store; the command tests start no child.
+func benchRunCommandOpenCredentials(absoluteForgeDirectory string) sharedrepositories.CredentialsRepository {
+	return sharedrepositories.NewCredentialsRepository(storage.NewMemoryFileStore())
+}
+
 // benchRunCommandRealService builds the real runner on a memory store, with no tasks and a binary that is missing.
 func benchRunCommandRealService() bench.BenchRunnerService {
 	emptyTasks := benchrepositories.NewBenchTaskRepository(fstest.MapFS{}, ".")
@@ -71,6 +77,8 @@ func benchRunCommandRealService() bench.BenchRunnerService {
 		BenchRunRepository:     benchrepositories.NewBenchRunRepository(storage.NewMemoryFileStore()),
 		EmbeddedTaskRepository: emptyTasks,
 		OpenTaskDirectory:      benchRunCommandOpenNoTasks,
+		LoginService:           testutil.LoggedInLoginService(),
+		OpenTaskCredentials:    benchRunCommandOpenCredentials,
 		Logger:                 testutil.DiscardLogger(),
 		Clock:                  testutil.FixedClock(),
 		RandomSource:           bytes.NewReader([]byte{0x0a, 0x1b, 0x2c}),

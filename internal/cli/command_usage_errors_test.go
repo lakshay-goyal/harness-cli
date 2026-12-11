@@ -22,6 +22,7 @@ func TestUsageMistakesExitTwoForEveryCommand(t *testing.T) {
 		{name: "unknown command flag", arguments: []string{"status", "--nope"}, expectedText: "Error: invalid flags: unknown flag: --nope"},
 		{name: "bad flag value", arguments: []string{"bench", "run", "--parallel", "two"}, expectedText: `Error: invalid flags: invalid argument "two" for "--parallel" flag`},
 		{name: "a command's own check", arguments: []string{"compile", "extra"}, expectedText: "Error: invalid arguments:"},
+		{name: "login takes the key on standard input, never as an argument", arguments: []string{"login", "sk-or-v1-key"}, expectedText: "Error: invalid arguments: forge login takes no arguments"},
 	}
 
 	for _, testCase := range testCases {
@@ -37,6 +38,17 @@ func TestUsageMistakesExitTwoForEveryCommand(t *testing.T) {
 				t.Errorf("expected %q, got %q", testCase.expectedText, result.errorOutput)
 			}
 		})
+	}
+}
+
+// ADR 0008: a key typed as an argument to forge login is never printed back.
+func TestLoginWithAnArgumentDoesNotPrintIt(t *testing.T) {
+	application := newTestApp(t)
+
+	result := runForge(application, "login", "sk-or-v1-typed-as-an-argument")
+
+	if strings.Contains(result.standardOutput+result.errorOutput, "sk-or-v1-typed-as-an-argument") {
+		t.Errorf("the argument was printed: %q", result.errorOutput)
 	}
 }
 

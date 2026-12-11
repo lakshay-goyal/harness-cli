@@ -158,7 +158,7 @@ func deployRequireExpectedDeployment(t *testing.T, fixture *deployServiceFixture
 	if deployment.LiveAt != nil || deployment.UndeployedAt != nil || deployment.LastFireAt != nil {
 		t.Errorf("expected no live, undeployed or last fire time, got %+v", deployment)
 	}
-	if !reflect.DeepEqual(deployment.RequiredSecrets, []string{"ANTHROPIC_API_KEY", "X_API_TOKEN"}) {
+	if !reflect.DeepEqual(deployment.RequiredSecrets, []string{"X_API_TOKEN"}) {
 		t.Errorf("expected the sorted secret names, got %v", deployment.RequiredSecrets)
 	}
 }

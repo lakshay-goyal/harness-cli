@@ -15,7 +15,7 @@ import { loadAgentConnectors } from "./forge/connectors.ts";
 import { agentEvalRunIdPattern, fixtureMcpServers, readEvalCaseFile } from "./forge/eval_mode.ts";
 import { runAgentOnce } from "./forge/run_agent.ts";
 import type { RunAgentOptions } from "./forge/run_agent.ts";
-import { loadAgentSdk } from "./forge/sdk_loader.ts";
+import { loadAgentSdk, pointSdkAtOpenRouter, readSavedOpenRouterApiKey } from "./forge/sdk_loader.ts";
 
 // usageText is printed on stderr for any other arguments.
 const usageText = "usage: node src/main.ts --check | --run-once [--run-id <id>] | --eval-case <file> --run-id <id> --fixtures <dir>";
@@ -82,17 +82,20 @@ async function evaluateCase(caseArguments: string[]): Promise<number> {
   return runAndPrint({ ...commonOptions(runId), mcpServers: servers, workspaceDirectory: join(projectDirectory, "workspace"), evalInputs: evalCase.inputs });
 }
 
-// commonOptions are the options both modes share.
+// commonOptions are the options both modes share. The Agent SDK is pointed at OpenRouter with the key `forge login`
+// saved in the forge folder (ADR 0008); without one the run stops here with a setup error.
 function commonOptions(runId: string): Omit<RunAgentOptions, "mcpServers"> {
   const promptPath = join(projectDirectory, definition.prompt_file);
   if (!existsSync(promptPath)) {
     throw new AgentSetupError(`${definition.prompt_file} is missing`);
   }
+  const stateDirectory = resolve(projectDirectory, process.env.FORGE_DIR || defaultStateFolder);
+  pointSdkAtOpenRouter(process.env, readSavedOpenRouterApiKey(stateDirectory));
   return {
     definition,
     runId,
     projectDirectory,
-    stateDirectory: resolve(projectDirectory, process.env.FORGE_DIR || defaultStateFolder),
+    stateDirectory,
     promptText: readFileSync(promptPath, "utf8"),
     environment: process.env,
     now: () => new Date(),

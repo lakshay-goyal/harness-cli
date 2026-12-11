@@ -36,6 +36,7 @@ func checkAgentEvalDependencies(dependencies AgentSDKEvalRunnerDependencies) err
 		{"SandboxDirectory", !isAbsoluteDirectory(dependencies.SandboxDirectory)},
 		{"FixturesDirectory", !isAbsoluteDirectory(dependencies.FixturesDirectory)},
 		{"SDKModulesDirectory", !isAbsoluteDirectory(dependencies.SDKModulesDirectory)},
+		{"LoginService", dependencies.LoginService == nil},
 	}
 	for _, check := range checks {
 		if check.isMissing {

@@ -167,6 +167,7 @@ func waveSevenSeedSpecProject(t *testing.T, workingDirectory string, specYAML st
 	if exitCode != 0 {
 		t.Fatalf("forge init exited %d: %s", exitCode, errorOutput)
 	}
+	saveE2EOpenRouterKey(t, workingDirectory)
 	writeForgeFile(t, workingDirectory, "spec.yaml", []byte(specYAML))
 	forgeFileStore := storage.NewLocalFileStore(filepath.Join(workingDirectory, ".forge"))
 	waveSevenSignedReadOnlyIntent(t, forgeFileStore)

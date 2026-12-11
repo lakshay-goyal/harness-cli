@@ -51,7 +51,7 @@ test("buildQueryOptions maps the definition to locked-down SDK options", () => {
   assert.equal(options.abortController, abortController);
   assert.deepEqual(options.outputFormat, { type: "json_schema", schema: definition.output_schema });
   assert.deepEqual(options.mcpServers, optionsTestServers);
-  assert.equal(options.model, "claude-sonnet-5-5");
+  assert.equal(options.model, "anthropic/claude-sonnet-5.5", "the model goes out as an OpenRouter id (ADR 0008)");
   const hooks = options.hooks as { PreToolUse: Array<Record<string, unknown>> };
   assert.equal(hooks.PreToolUse.length, 1);
   assert.equal(hooks.PreToolUse[0].matcher, undefined);

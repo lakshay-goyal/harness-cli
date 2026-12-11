@@ -12,6 +12,7 @@ import (
 	"testing"
 
 	"harness_cli/internal/models/designmodels"
+	"harness_cli/internal/repositories/sharedrepositories"
 	"harness_cli/internal/storage"
 	"harness_cli/internal/testutil"
 )
@@ -21,6 +22,7 @@ const (
 	llmEvalNodeFixtureVariable = "FORGE_EVAL_LLM_FIXTURE"
 	llmEvalNodeAPIKeyVariable  = "ANTHROPIC_API_KEY"
 	llmEvalNodeForgeDirectory  = "FORGE_DIR"
+	llmEvalNodeCredentialsDir  = "FORGE_CREDENTIALS_DIR"
 )
 
 // llmEvalNodeDraftCaseJSON is a case file of draft with a full row.
@@ -77,12 +79,23 @@ func llmEvalNodeEnvironment(extraVariables ...string) []string {
 	environment := []string{}
 	for _, variable := range os.Environ() {
 		name, _, _ := strings.Cut(variable, "=")
-		if name == llmEvalNodeFixtureVariable || name == llmEvalNodeAPIKeyVariable || name == llmEvalNodeForgeDirectory {
+		if name == llmEvalNodeFixtureVariable || name == llmEvalNodeAPIKeyVariable || name == llmEvalNodeForgeDirectory || name == llmEvalNodeCredentialsDir {
 			continue
 		}
 		environment = append(environment, variable)
 	}
 	return append(environment, extraVariables...)
+}
+
+// llmEvalNodeSavedKeyFolder returns a new folder holding a credentials.json, as forge login writes it.
+func llmEvalNodeSavedKeyFolder(t *testing.T) string {
+	t.Helper()
+
+	folder := t.TempDir()
+	if err := sharedrepositories.NewCredentialsRepository(storage.NewLocalFileStore(folder)).SaveCredentials(testutil.LoggedInCredentials()); err != nil {
+		t.Fatalf("could not save the test key: %v", err)
+	}
+	return folder
 }
 
 // llmEvalNodeRun runs `node src/main.ts <arguments>` in the project folder with the environment.
@@ -203,6 +216,10 @@ func TestEvalRunnerInACompiledProjectReportsOkNodeErrorAndInfra(t *testing.T) {
 		{"unknown node", "nope", llmEvalNodeWriteFile(t, scratchFolder, "nope.json", `{"inputs":{"row":{}}}`), withFixture, "", ""},
 		{"read action without connector", "next_post", llmEvalNodeWriteFile(t, scratchFolder, "next_post.json", `{"node_id":"next_post","case_id":"edge-01","inputs":{}}`), withFixture, "edge-01", "connector_not_configured"},
 		{"no fixture and no API key", "draft", draftCasePath, llmEvalNodeEnvironment(), "golden-01", "LlmConfigurationError"},
+		// ADR 0008: an ANTHROPIC_API_KEY in the environment is not a key; the runner still says to run forge login.
+		{"no fixture, only a shell Anthropic key", "draft", draftCasePath, llmEvalNodeEnvironment("ANTHROPIC_API_KEY=a-shell-key-0000"), "golden-01", "forge login"},
+		// ADR 0008 (review F01): the key is read from FORGE_CREDENTIALS_DIR, so the run gets past the key to the SDK load.
+		{"no fixture, key in FORGE_CREDENTIALS_DIR", "draft", draftCasePath, llmEvalNodeEnvironment(llmEvalNodeCredentialsDir + "=" + llmEvalNodeSavedKeyFolder(t)), "golden-01", "npm install"},
 	}
 	for _, testCase := range infraCases {
 		t.Run(testCase.name, func(t *testing.T) {

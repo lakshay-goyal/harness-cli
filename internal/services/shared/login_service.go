@@ -1,0 +1,81 @@
+package shared
+
+import (
+	"context"
+	"errors"
+	"io/fs"
+	"log/slog"
+
+	"harness_cli/internal/adapters/openrouteradapters"
+	"harness_cli/internal/apperrors/sharederrors"
+	"harness_cli/internal/models/sharedmodels"
+	"harness_cli/internal/repositories/sharedrepositories"
+	"harness_cli/internal/requests"
+)
+
+// LoginService keeps the user's own OpenRouter API key. Forge has no shared key: every model call uses the key
+// saved here by `forge login` (ADR 0008).
+type LoginService interface {
+	// Login checks the key with OpenRouter and saves it only when OpenRouter accepts it.
+	Login(ctx context.Context, request requests.LoginRequest) (sharedmodels.Credentials, error)
+	// SavedOpenRouterAPIKey returns the saved key, or ErrNotLoggedIn when `forge login` was never run.
+	SavedOpenRouterAPIKey() (string, error)
+}
+
+type loginService struct {
+	credentialsRepository sharedrepositories.CredentialsRepository
+	keyChecker            openrouteradapters.KeyChecker
+	logger                *slog.Logger
+}
+
+// NewLoginService is the factory for LoginService.
+func NewLoginService(
+	credentialsRepository sharedrepositories.CredentialsRepository,
+	keyChecker openrouteradapters.KeyChecker,
+	logger *slog.Logger,
+) LoginService {
+	return &loginService{
+		credentialsRepository: credentialsRepository,
+		keyChecker:            keyChecker,
+		logger:                logger,
+	}
+}
+
+// Login is `forge login`: check the key's shape, ask OpenRouter whether it is valid, then save it.
+func (service *loginService) Login(ctx context.Context, request requests.LoginRequest) (sharedmodels.Credentials, error) {
+	// 1. Check the key's shape before sending it anywhere.
+	if err := request.Validate(); err != nil {
+		return sharedmodels.Credentials{}, err
+	}
+
+	// 2. Ask OpenRouter; a refused key or an unknown answer saves nothing.
+	if err := service.guardOpenRouterAcceptsKey(ctx, request.APIKey); err != nil {
+		return sharedmodels.Credentials{}, err
+	}
+
+	// 3. Save the key in the forge folder, readable by its owner only and ignored by git.
+	credentials := sharedmodels.Credentials{SchemaVersion: sharedmodels.CredentialsSchemaVersion, OpenRouterAPIKey: request.APIKey}
+	if err := service.credentialsRepository.SaveCredentials(credentials); err != nil {
+		service.logger.Error("saving the OpenRouter key failed", "error", err)
+		return sharedmodels.Credentials{}, sharederrors.NewErrSavingCredentials(err)
+	}
+
+	service.logger.Info("logged in to OpenRouter", "location", service.credentialsRepository.StorageLocation())
+	return credentials, nil
+}
+
+// SavedOpenRouterAPIKey loads the key `forge login` saved.
+func (service *loginService) SavedOpenRouterAPIKey() (string, error) {
+	credentials, err := service.credentialsRepository.FindCredentials()
+	if errors.Is(err, fs.ErrNotExist) {
+		return "", sharederrors.NewErrNotLoggedIn(service.credentialsRepository.StorageLocation())
+	}
+	if err != nil {
+		service.logger.Error("reading the saved OpenRouter key failed", "error", err)
+		return "", sharederrors.NewErrLoadingCredentials(err)
+	}
+	if err := service.guardSavedKeyIsNotBlank(credentials); err != nil {
+		return "", err
+	}
+	return credentials.OpenRouterAPIKey, nil
+}
