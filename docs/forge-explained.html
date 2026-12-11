@@ -406,8 +406,8 @@ sequenceDiagram
     <tr><td><code>go.mod</code>, <code>go.sum</code></td><td>The Go module (named <code>harness_cli</code>, Go 1.24) and its only dependencies: Cobra (commands) and yaml.v3.</td></tr>
     <tr><td><code>AGENTS.md</code>, <code>CLAUDE.md</code></td><td>The rulebook every human and AI must follow when changing the repo (layers, naming, "definition of done").</td></tr>
     <tr><td><code>README.md</code></td><td>Short intro and quick start.</td></tr>
-    <tr><td><code>architecture.html</code></td><td>The product spec (PRD) of Forge: the big design document.</td></tr>
-    <tr><td><code>guide.html</code></td><td>The engineering guide: how the team builds features.</td></tr>
+    <tr><td><code>docs/reference/architecture.html</code></td><td>The product spec (PRD) of Forge: the big design document.</td></tr>
+    <tr><td><code>docs/reference/guide.html</code></td><td>The engineering guide: how the team builds features.</td></tr>
     <tr><td><code>.golangci.yml</code></td><td>Strict linter settings, including the rule that a phase may only import <i>earlier</i> phases.</td></tr>
     <tr><td><code>.githooks/pre-commit</code></td><td>Runs format check, vet and tests before each commit (enable with <code>make hooks</code>).</td></tr>
     <tr><td><code>.github/workflows/ci.yml</code></td><td>Continuous integration: runs <code>make lint</code> and <code>make verify</code> on every push and pull request.</td></tr>

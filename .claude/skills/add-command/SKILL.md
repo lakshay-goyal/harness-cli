@@ -24,7 +24,7 @@ argument-hint: "<command, e.g. 'research' or 'verify --node'>"
 ## Rules
 - No business logic in the command. If you're writing an `if` about domain state, it belongs in a service guard.
 - Name flags in kebab-case (`--output-schema`). Every flag has a help text.
-- Names should follow the PRD's command surface (`architecture.html` §13).
+- Names should follow the PRD's command surface (`docs/reference/architecture.html` §13).
 
 ## Checks
 ```bash
