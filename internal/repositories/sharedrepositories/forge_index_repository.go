@@ -219,7 +219,8 @@ func renderForgeBlock(points []sharedmodels.ForgeIndexPoint) string {
 	block.WriteString(ForgeIndexStartMarker + "\n")
 	block.WriteString(ForgeIndexHeading + "\n")
 	for _, point := range points {
-		block.WriteString(indexPointLineStart + withoutLineBreaks(point.Path) + indexPointPathEnd + " " + withoutLineBreaks(point.Description) + "\n")
+		pointLine := indexPointLineStart + withoutLineBreaks(point.Path) + indexPointPathEnd + " " + withoutLineBreaks(point.Description)
+		block.WriteString(pointLine + "\n")
 	}
 	block.WriteString(ForgeIndexEndMarker + "\n")
 	return block.String()
@@ -227,5 +228,6 @@ func renderForgeBlock(points []sharedmodels.ForgeIndexPoint) string {
 
 // withoutLineBreaks writes every "\r" and "\n" as one space, so a point always stays on one line (R12.6).
 func withoutLineBreaks(text string) string {
-	return strings.NewReplacer("\r", " ", "\n", " ").Replace(text)
+	withoutReturns := strings.ReplaceAll(text, "\r", " ")
+	return strings.ReplaceAll(withoutReturns, "\n", " ")
 }
