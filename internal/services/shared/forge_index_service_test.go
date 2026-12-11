@@ -6,6 +6,7 @@ import (
 	"fmt"
 	"io/fs"
 	"log/slog"
+	"path"
 	"strings"
 	"testing"
 
@@ -159,7 +160,7 @@ func createForgeIndexTestFile(t *testing.T, fileStore storage.FileStore, forgeFo
 }
 
 // requireForgeIndexWritingError fails the test unless err is an *ErrWritingForgeIndex with exit code 1.
-func requireForgeIndexWritingError(t *testing.T, err error) *sharederrors.ErrWritingForgeIndex {
+func requireForgeIndexWritingError(t *testing.T, err error) {
 	t.Helper()
 
 	var writingError *sharederrors.ErrWritingForgeIndex
@@ -172,11 +173,10 @@ func requireForgeIndexWritingError(t *testing.T, err error) *sharederrors.ErrWri
 	if !strings.HasSuffix(writingError.Path, forgeIndexTestFileName) {
 		t.Errorf("expected the path to end in FORGE.md, got %q", writingError.Path)
 	}
-	return writingError
 }
 
 // requireForgeIndexReadingError fails the test unless err is an *ErrReadingForgeIndex with exit code 1.
-func requireForgeIndexReadingError(t *testing.T, err error) *sharederrors.ErrReadingForgeIndex {
+func requireForgeIndexReadingError(t *testing.T, err error) {
 	t.Helper()
 
 	var readingError *sharederrors.ErrReadingForgeIndex
@@ -186,7 +186,21 @@ func requireForgeIndexReadingError(t *testing.T, err error) *sharederrors.ErrRea
 	if readingError.ExitCode() != 1 {
 		t.Errorf("expected exit code 1, got %d", readingError.ExitCode())
 	}
-	return readingError
+}
+
+// newForgeIndexTestLogger gives a logger that writes every level as text into the buffer.
+func newForgeIndexTestLogger(buffer *bytes.Buffer) *slog.Logger {
+	return slog.New(slog.NewTextHandler(buffer, &slog.HandlerOptions{Level: slog.LevelDebug}))
+}
+
+// countForgeIndexTestLogLines counts the log lines of one level.
+func countForgeIndexTestLogLines(logText string, level string) int {
+	return strings.Count(logText, "level="+level)
+}
+
+// newForgeIndexTestLinkStore gives a store that reports every FORGE.md as a symbolic link.
+func newForgeIndexTestLinkStore() *linkReportingFileStore {
+	return &linkReportingFileStore{writeCountingFileStore: newForgeIndexTestStore()}
 }
 
 // expectedForgeIndexTestPoints gives the fixed points of each phase for a forge folder, written out by hand.
@@ -194,17 +208,17 @@ func requireForgeIndexReadingError(t *testing.T, err error) *sharederrors.ErrRea
 func expectedForgeIndexTestPoints(forgeFolder string) map[sharedmodels.ProjectPhase][]sharedmodels.ForgeIndexPoint {
 	return map[sharedmodels.ProjectPhase][]sharedmodels.ForgeIndexPoint{
 		sharedmodels.PhaseIntake: {
-			{Path: forgeFolder + "/intent.yaml", Description: "the signed Intent Contract: goal, limits, success criteria."},
+			{Path: path.Join(forgeFolder, "intent.yaml"), Description: "the signed Intent Contract: goal, limits, success criteria."},
 		},
 		sharedmodels.PhaseResearch: {
-			{Path: forgeFolder + "/research/brief.md", Description: "research summary."},
-			{Path: forgeFolder + "/research/claims.jsonl", Description: "cited facts."},
-			{Path: forgeFolder + "/research/gaps.json", Description: "gaps between good practice and the request, with decisions."},
+			{Path: path.Join(forgeFolder, "research/brief.md"), Description: "research summary."},
+			{Path: path.Join(forgeFolder, "research/claims.jsonl"), Description: "cited facts."},
+			{Path: path.Join(forgeFolder, "research/gaps.json"), Description: "gaps between good practice and the request, with decisions."},
 		},
 		sharedmodels.PhaseDesign: {
-			{Path: forgeFolder + "/spec.yaml", Description: "the Workflow Spec, source of truth for the build."},
-			{Path: forgeFolder + "/traceability.json", Description: "success criteria → nodes and tests."},
-			{Path: forgeFolder + "/data_handling.json", Description: "where the workflow sends data."},
+			{Path: path.Join(forgeFolder, "spec.yaml"), Description: "the Workflow Spec, source of truth for the build."},
+			{Path: path.Join(forgeFolder, "traceability.json"), Description: "success criteria → nodes and tests."},
+			{Path: path.Join(forgeFolder, "data_handling.json"), Description: "where the workflow sends data."},
 		},
 		sharedmodels.PhaseBuild: {
 			{Path: "src/nodes/<id>/body.ts", Description: "node code; node changes go here."},
@@ -212,14 +226,14 @@ func expectedForgeIndexTestPoints(forgeFolder string) map[sharedmodels.ProjectPh
 			{Path: "src/", Description: "the compiled workflow."},
 		},
 		sharedmodels.PhaseVerify: {
-			{Path: forgeFolder + "/reports/", Description: "verify reports, one per run."},
+			{Path: path.Join(forgeFolder, "reports") + "/", Description: "verify reports, one per run."},
 		},
 		sharedmodels.PhaseSimulate: {
-			{Path: forgeFolder + "/sim/", Description: "simulated runs and their ledgers."},
+			{Path: path.Join(forgeFolder, "sim") + "/", Description: "simulated runs and their ledgers."},
 		},
 		sharedmodels.PhaseDeploy: {
-			{Path: forgeFolder + "/deploy/deployment.json", Description: "where and how the workflow runs."},
-			{Path: forgeFolder + "/versions/live.json", Description: "the live version."},
+			{Path: path.Join(forgeFolder, "deploy/deployment.json"), Description: "where and how the workflow runs."},
+			{Path: path.Join(forgeFolder, "versions/live.json"), Description: "the live version."},
 		},
 	}
 }
@@ -234,7 +248,7 @@ func forgeIndexTestPhasesWithPoints() []sharedmodels.ProjectPhase {
 
 // forgeIndexTestInitPoint is the point init writes for the forge folder.
 func forgeIndexTestInitPoint(forgeFolder string) sharedmodels.ForgeIndexPoint {
-	return sharedmodels.ForgeIndexPoint{Path: forgeFolder + "/state.json", Description: "phases and gates of this project."}
+	return sharedmodels.ForgeIndexPoint{Path: path.Join(forgeFolder, "state.json"), Description: "phases and gates of this project."}
 }
 
 // forgeIndexTestPointLines renders points the way FORGE.md holds them.
@@ -343,6 +357,8 @@ func TestIndexPointsForPhaseListsTheFixedPoints(t *testing.T) {
 		{name: "custom folder", forgeFolderPath: "work/store", expectedFolder: "work/store"},
 		{name: "blank folder", forgeFolderPath: "", expectedFolder: ".forge"},
 		{name: "trailing slash", forgeFolderPath: ".forge/", expectedFolder: ".forge"},
+		{name: "project root folder", forgeFolderPath: ".", expectedFolder: "."},
+		{name: "absolute folder", forgeFolderPath: "/abs/forge", expectedFolder: "/abs/forge"},
 	}
 
 	for _, folderCase := range folderCases {
@@ -358,6 +374,47 @@ func TestIndexPointsForPhaseListsTheFixedPoints(t *testing.T) {
 			})
 		}
 	}
+
+	t.Run("project root folder gives plain paths", func(t *testing.T) {
+		expectedPaths := []string{
+			"intent.yaml", "research/brief.md", "research/claims.jsonl", "research/gaps.json",
+			"spec.yaml", "traceability.json", "data_handling.json", "reports/", "sim/",
+			"deploy/deployment.json", "versions/live.json",
+		}
+		var actualPaths []string
+		for _, phase := range forgeIndexTestPhasesWithPoints() {
+			if phase == sharedmodels.PhaseBuild {
+				continue
+			}
+			for _, point := range IndexPointsForPhase(phase, ".") {
+				actualPaths = append(actualPaths, point.Path)
+			}
+		}
+		if strings.Join(actualPaths, "|") != strings.Join(expectedPaths, "|") {
+			t.Errorf("expected %v, got %v", expectedPaths, actualPaths)
+		}
+	})
+
+	t.Run("absolute folder keeps the absolute prefix", func(t *testing.T) {
+		expectedPaths := []string{
+			"/abs/forge/intent.yaml", "/abs/forge/research/brief.md", "/abs/forge/research/claims.jsonl",
+			"/abs/forge/research/gaps.json", "/abs/forge/spec.yaml", "/abs/forge/traceability.json",
+			"/abs/forge/data_handling.json", "/abs/forge/reports/", "/abs/forge/sim/",
+			"/abs/forge/deploy/deployment.json", "/abs/forge/versions/live.json",
+		}
+		var actualPaths []string
+		for _, phase := range forgeIndexTestPhasesWithPoints() {
+			if phase == sharedmodels.PhaseBuild {
+				continue
+			}
+			for _, point := range IndexPointsForPhase(phase, "/abs/forge") {
+				actualPaths = append(actualPaths, point.Path)
+			}
+		}
+		if strings.Join(actualPaths, "|") != strings.Join(expectedPaths, "|") {
+			t.Errorf("expected %v, got %v", expectedPaths, actualPaths)
+		}
+	})
 
 	pointlessPhases := []sharedmodels.ProjectPhase{sharedmodels.PhaseMonitor, "unknown", "", "Intake"}
 	for _, phase := range pointlessPhases {
@@ -548,12 +605,9 @@ func TestCreateForgeIndexReturnsWritingErrorWhenSaveFails(t *testing.T) {
 
 	_, err := service.CreateForgeIndex("demo", "post to X")
 
-	writingError := requireForgeIndexWritingError(t, err)
+	requireForgeIndexWritingError(t, err)
 	if !errors.Is(err, testutil.ErrDiskFull) {
 		t.Errorf("expected the cause ErrDiskFull to be reachable, got %v", err)
-	}
-	if !errors.Is(writingError, testutil.ErrDiskFull) {
-		t.Errorf("expected the typed error to wrap ErrDiskFull, got %v", writingError)
 	}
 	if forgeIndexTestFileExists(t, fileStore.MemoryFileStore) {
 		t.Error("expected FORGE.md to stay absent")
@@ -783,9 +837,9 @@ func TestAddIndexPointsForPhaseReturnsTypedErrors(t *testing.T) {
 
 		err := service.AddIndexPointsForPhase(sharedmodels.PhaseResearch)
 
-		readingError := requireForgeIndexReadingError(t, err)
+		requireForgeIndexReadingError(t, err)
 		if !errors.Is(err, errForgeIndexTestRead) {
-			t.Errorf("expected the cause to be reachable, got %v", readingError)
+			t.Errorf("expected the cause to be reachable, got %v", err)
 		}
 		if fileStore.writeCount != 0 {
 			t.Errorf("expected zero writes, got %d", fileStore.writeCount)
@@ -869,8 +923,8 @@ func TestAddIndexPointsForPhaseDoesNotCutALongFile(t *testing.T) {
 	fileStore := newForgeIndexTestStore()
 	var linesAbove, linesBelow strings.Builder
 	for lineNumber := 0; lineNumber < 150; lineNumber++ {
-		linesAbove.WriteString(fmt.Sprintf("user line above %d\n", lineNumber))
-		linesBelow.WriteString(fmt.Sprintf("user line below %d\n", lineNumber))
+		fmt.Fprintf(&linesAbove, "user line above %d\n", lineNumber)
+		fmt.Fprintf(&linesBelow, "user line below %d\n", lineNumber)
 	}
 	initPointLines := forgeIndexTestPointLines([]sharedmodels.ForgeIndexPoint{forgeIndexTestInitPoint(".forge")})
 	writeForgeIndexTestFile(t, fileStore, linesAbove.String()+forgeIndexTestBlock(initPointLines)+linesBelow.String())
@@ -1000,22 +1054,15 @@ func TestInitFileWithAMarkerLookingGoalStillGrowsOneBlock(t *testing.T) {
 // T28 (R04.3, R04.4, R12.6, F03): only a failed save or exists check in CreateForgeIndex is logged, once, at error
 // level. Failures in AddIndexPointsForPhase and ReadForgeIndexText write no error or warn line (the decorator logs).
 func TestForgeIndexServiceLogsOnlyTheCreateSaveFailure(t *testing.T) {
-	newLogger := func(buffer *bytes.Buffer) *slog.Logger {
-		return slog.New(slog.NewTextHandler(buffer, &slog.HandlerOptions{Level: slog.LevelDebug}))
-	}
-	countLines := func(logText string, level string) int {
-		return strings.Count(logText, "level="+level)
-	}
-
 	t.Run("create save failure logs one error line", func(t *testing.T) {
 		var logBuffer bytes.Buffer
 		fileStore := &failingMethodFileStore{writeCountingFileStore: newForgeIndexTestStore(), writeError: testutil.ErrDiskFull}
-		service := newForgeIndexTestServiceWithLogger(fileStore, newLogger(&logBuffer))
+		service := newForgeIndexTestServiceWithLogger(fileStore, newForgeIndexTestLogger(&logBuffer))
 
 		_, err := service.CreateForgeIndex("demo", "post to X")
 
 		requireForgeIndexWritingError(t, err)
-		if errorLines := countLines(logBuffer.String(), "ERROR"); errorLines != 1 {
+		if errorLines := countForgeIndexTestLogLines(logBuffer.String(), "ERROR"); errorLines != 1 {
 			t.Errorf("expected exactly one error line, got %d in %q", errorLines, logBuffer.String())
 		}
 	})
@@ -1023,12 +1070,12 @@ func TestForgeIndexServiceLogsOnlyTheCreateSaveFailure(t *testing.T) {
 	t.Run("create exists failure logs one error line", func(t *testing.T) {
 		var logBuffer bytes.Buffer
 		fileStore := &failingMethodFileStore{writeCountingFileStore: newForgeIndexTestStore(), existsError: errForgeIndexTestExists}
-		service := newForgeIndexTestServiceWithLogger(fileStore, newLogger(&logBuffer))
+		service := newForgeIndexTestServiceWithLogger(fileStore, newForgeIndexTestLogger(&logBuffer))
 
 		_, err := service.CreateForgeIndex("demo", "post to X")
 
 		requireForgeIndexWritingError(t, err)
-		if errorLines := countLines(logBuffer.String(), "ERROR"); errorLines != 1 {
+		if errorLines := countForgeIndexTestLogLines(logBuffer.String(), "ERROR"); errorLines != 1 {
 			t.Errorf("expected exactly one error line, got %d in %q", errorLines, logBuffer.String())
 		}
 	})
@@ -1065,7 +1112,7 @@ func TestForgeIndexServiceLogsOnlyTheCreateSaveFailure(t *testing.T) {
 		t.Run(failureCase.name+" logs no error or warn line", func(t *testing.T) {
 			var logBuffer bytes.Buffer
 			writeForgeIndexTestFile(t, failureCase.fileStore.writeCountingFileStore, forgeIndexTestInitFile())
-			service := newForgeIndexTestServiceWithLogger(failureCase.fileStore, newLogger(&logBuffer))
+			service := newForgeIndexTestServiceWithLogger(failureCase.fileStore, newForgeIndexTestLogger(&logBuffer))
 
 			err := failureCase.act(service)
 
@@ -1073,7 +1120,7 @@ func TestForgeIndexServiceLogsOnlyTheCreateSaveFailure(t *testing.T) {
 				t.Fatal("expected an error")
 			}
 			logText := logBuffer.String()
-			if countLines(logText, "ERROR") != 0 || countLines(logText, "WARN") != 0 {
+			if countForgeIndexTestLogLines(logText, "ERROR") != 0 || countForgeIndexTestLogLines(logText, "WARN") != 0 {
 				t.Errorf("expected no error or warn line, got %q", logText)
 			}
 		})
@@ -1107,12 +1154,8 @@ func TestAddIndexPointsForPhaseAfterTheForgeFolderMovedKeepsOldPointsAndAddsNewO
 // T30 (R04.4, R12.6, D28, D42): a symbolic link counts as an existing file that cannot be read. Init keeps it,
 // and reading or adding points returns ErrReadingForgeIndex with ErrSymbolicLink reachable (not "missing").
 func TestForgeIndexServiceTreatsASymbolicLinkAsAnExistingFileThatCannotBeRead(t *testing.T) {
-	newLinkStore := func() *linkReportingFileStore {
-		return &linkReportingFileStore{writeCountingFileStore: newForgeIndexTestStore()}
-	}
-
 	t.Run("create keeps the link with no write", func(t *testing.T) {
-		fileStore := newLinkStore()
+		fileStore := newForgeIndexTestLinkStore()
 		service := newForgeIndexTestService(fileStore, ".forge")
 
 		result, err := service.CreateForgeIndex("demo", "post to X")
@@ -1129,7 +1172,7 @@ func TestForgeIndexServiceTreatsASymbolicLinkAsAnExistingFileThatCannotBeRead(t 
 	})
 
 	t.Run("read returns a reading error", func(t *testing.T) {
-		fileStore := newLinkStore()
+		fileStore := newForgeIndexTestLinkStore()
 		service := newForgeIndexTestService(fileStore, ".forge")
 
 		actualText, err := service.ReadForgeIndexText()
@@ -1144,7 +1187,7 @@ func TestForgeIndexServiceTreatsASymbolicLinkAsAnExistingFileThatCannotBeRead(t 
 	})
 
 	t.Run("adding points returns a reading error and writes nothing", func(t *testing.T) {
-		fileStore := newLinkStore()
+		fileStore := newForgeIndexTestLinkStore()
 		service := newForgeIndexTestService(fileStore, ".forge")
 
 		err := service.AddIndexPointsForPhase(sharedmodels.PhaseResearch)
