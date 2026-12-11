@@ -61,7 +61,6 @@ const (
 	minuteTickCrontabFields   = "* * * * *"
 	deploySchedulerSystemPath = "/usr/bin:/bin"
 	deployNodeProgramName     = "node"
-	anthropicAPIKeyName       = "ANTHROPIC_API_KEY"
 	runLockTakeoverFile       = "deploy/run.lock.takeover"
 )
 
@@ -137,6 +136,7 @@ type DeployDependencies struct {
 	RunLock              deployadapters.RunLock
 	ProjectFileStore     storage.FileStore    // to check src/main.ts
 	SecretScanner        shared.SecretScanner // S13
+	LoginService         shared.LoginService  // ADR 0008: a workflow that calls a model needs the user's key
 	Logger               *slog.Logger
 	CurrentTime          func() time.Time
 	RandomSource         io.Reader // crypto/rand.Reader in production; run ids use NewLiveRunID
@@ -165,6 +165,7 @@ type deployService struct {
 	runLock              deployadapters.RunLock
 	projectFileStore     storage.FileStore
 	secretScanner        shared.SecretScanner
+	loginService         shared.LoginService
 	logger               *slog.Logger
 	currentTime          func() time.Time
 	randomSource         io.Reader
@@ -189,6 +190,7 @@ func NewDeployService(dependencies DeployDependencies, settings DeploySettings) 
 		runLock:              dependencies.RunLock,
 		projectFileStore:     dependencies.ProjectFileStore,
 		secretScanner:        dependencies.SecretScanner,
+		loginService:         dependencies.LoginService,
 		logger:               dependencies.Logger,
 		currentTime:          dependencies.CurrentTime,
 		randomSource:         dependencies.RandomSource,
@@ -248,8 +250,9 @@ func (service *deployService) Deploy(ctx context.Context, target string) (*deplo
 		return nil, err
 	}
 
-	// 3. Load the spec and turn its trigger into a schedule and a time zone.
-	spec, schedule, workflowZone, err := service.loadSpecAndSchedule(intent)
+	// 3. Load the spec and turn its trigger into a schedule and a time zone; a workflow that calls a model also
+	//    needs the user's OpenRouter key, or every run would fail (ADR 0008).
+	spec, schedule, workflowZone, err := service.loadDeployableSpec(intent)
 	if err != nil {
 		return nil, err
 	}
@@ -296,6 +299,19 @@ func (service *deployService) guardDeployCanStart(target string) error {
 		return err
 	}
 	return service.guardVerifyAndSimulationPassed()
+}
+
+// loadDeployableSpec loads the spec and its schedule, then refuses a workflow with model calls while no OpenRouter
+// key is saved (ADR 0008).
+func (service *deployService) loadDeployableSpec(intent *intakemodels.IntentContract) (*designmodels.WorkflowSpec, cron.Schedule, *time.Location, error) {
+	spec, schedule, workflowZone, err := service.loadSpecAndSchedule(intent)
+	if err != nil {
+		return nil, cron.Schedule{}, nil, err
+	}
+	if err := service.guardLoggedInWhenSpecCallsAModel(spec); err != nil {
+		return nil, cron.Schedule{}, nil, err
+	}
+	return spec, schedule, workflowZone, nil
 }
 
 // loadSpecAndSchedule loads the spec and turns its trigger into a schedule and a time zone.
@@ -656,15 +672,10 @@ func (service *deployService) newCanaryDeployment(intent *intakemodels.IntentCon
 	}, nil
 }
 
-// deployRequiredSecretNames is the spec's secret names plus ANTHROPIC_API_KEY when a node calls a model, sorted and unique.
+// deployRequiredSecretNames is the spec's secret names, sorted and unique. The model key is not among them: it is
+// the user's own OpenRouter key from `forge login`, read from the forge folder, never from the environment (ADR 0008).
 func deployRequiredSecretNames(spec *designmodels.WorkflowSpec) []string {
 	names := append([]string{}, spec.Secrets...)
-	for _, node := range spec.Nodes {
-		if node.Kind == designmodels.NodeKindLLM || node.Kind == designmodels.NodeKindAgent {
-			names = append(names, anthropicAPIKeyName)
-			break
-		}
-	}
 	sort.Strings(names)
 	uniqueNames := []string{}
 	for _, name := range names {

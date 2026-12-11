@@ -304,6 +304,7 @@ func waveEightInitProject(t *testing.T, workingDirectory string) []string {
 
 	environment := forgeEnvironment(workingDirectory, "FORGE_PROJECT_DIR="+workingDirectory, "FORGE_DEPLOYER=fake")
 	waveFiveRunExpecting(t, workingDirectory, environment, 0, "init", "demo", "--goal", "reply to leads")
+	saveE2EOpenRouterKey(t, workingDirectory)
 	return environment
 }
 

@@ -18,6 +18,7 @@ import (
 	"harness_cli/internal/models/designmodels"
 	"harness_cli/internal/models/sharedmodels"
 	"harness_cli/internal/repositories/benchrepositories"
+	"harness_cli/internal/repositories/sharedrepositories"
 	"harness_cli/internal/storage"
 	"harness_cli/internal/testutil"
 )
@@ -350,6 +351,28 @@ type benchRunnerFixture struct {
 	cancelRunContext      context.CancelFunc
 	openTaskDirectoryHook func(absoluteDirectory string) benchrepositories.BenchTaskRepository
 	projectStoreOverride  storage.FileStore // when set, the runner saves here instead of fileStore
+	loginService          *testutil.FakeLoginService
+	taskCredentials       *benchTaskCredentialsStores
+}
+
+// benchTaskCredentialsStores opens one memory credentials store per forge folder and keeps them, so a test can read
+// what was saved into each task's folder. Tasks run in parallel, so the map is guarded by a mutex.
+type benchTaskCredentialsStores struct {
+	mutex  sync.Mutex
+	Stores map[string]*storage.MemoryFileStore
+}
+
+// Open returns a credentials repository on the memory store of that forge folder.
+func (stores *benchTaskCredentialsStores) Open(absoluteForgeDirectory string) sharedrepositories.CredentialsRepository {
+	stores.mutex.Lock()
+	defer stores.mutex.Unlock()
+
+	store, found := stores.Stores[absoluteForgeDirectory]
+	if !found {
+		store = storage.NewMemoryFileStore()
+		stores.Stores[absoluteForgeDirectory] = store
+	}
+	return sharedrepositories.NewCredentialsRepository(store)
 }
 
 // newBenchRunnerFixture returns a runner whose embedded tasks are the given tasks, in that order.
@@ -380,6 +403,8 @@ func newBenchRunnerFixture(t *testing.T, tasks ...benchmodels.BenchTask) *benchR
 		},
 		runContext:       runContext,
 		cancelRunContext: cancelRunContext,
+		loginService:     testutil.LoggedInLoginService(),
+		taskCredentials:  &benchTaskCredentialsStores{Stores: map[string]*storage.MemoryFileStore{}},
 	}
 	return fixture
 }
@@ -415,6 +440,8 @@ func (fixture *benchRunnerFixture) service() BenchRunnerService {
 		BenchRunRepository:     benchrepositories.NewBenchRunRepository(projectStore),
 		EmbeddedTaskRepository: fixture.embeddedRepository,
 		OpenTaskDirectory:      fixture.openTaskDirectory,
+		LoginService:           fixture.loginService,
+		OpenTaskCredentials:    fixture.taskCredentials.Open,
 		Logger:                 slog.New(slog.NewTextHandler(fixture.logOutput, nil)),
 		Clock:                  fixture.clock.currentTime,
 		RandomSource:           fixture.randomSource,

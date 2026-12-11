@@ -71,6 +71,7 @@ func waveFiveSeedSignedXPostingProject(t *testing.T, workingDirectory string) {
 	if exitCode != 0 {
 		t.Fatalf("forge init exited %d: %s", exitCode, errorOutput)
 	}
+	saveE2EOpenRouterKey(t, workingDirectory)
 	forgeFileStore := storage.NewLocalFileStore(filepath.Join(workingDirectory, ".forge"))
 	waveFiveSaveSignedIntent(t, forgeFileStore)
 	waveFiveSaveTodayClaims(t, forgeFileStore)

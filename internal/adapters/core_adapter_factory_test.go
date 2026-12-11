@@ -59,7 +59,7 @@ func TestNewCoreAdapterFromConfigPicksTheCore(t *testing.T) {
 	t.Run("scripted replays the script and Close is a no-op", func(t *testing.T) {
 		coreConfig := config.CoreConfig{Core: config.CoreScripted, ScriptPath: fixturePath("core_pipeline.json")}
 
-		core, err := adapters.NewCoreAdapterFromConfig(coreConfig, config.SidecarConfig{}, nil, testutil.DiscardLogger())
+		core, err := adapters.NewCoreAdapterFromConfig(coreConfig, config.SidecarConfig{}, nil, nil, testutil.DiscardLogger())
 
 		if err != nil {
 			t.Fatalf("expected no error, got %v", err)
@@ -81,7 +81,7 @@ func TestNewCoreAdapterFromConfigPicksTheCore(t *testing.T) {
 				t.Fatalf("expected an entry path, got %v", entryError)
 			}
 
-			core, err := adapters.NewCoreAdapterFromConfig(config.CoreConfig{Core: coreName}, sidecarConfig, testutil.AllowAllToolCallDecider{}, testutil.DiscardLogger())
+			core, err := adapters.NewCoreAdapterFromConfig(config.CoreConfig{Core: coreName}, sidecarConfig, testutil.AllowAllToolCallDecider{}, savedTestKey, testutil.DiscardLogger())
 
 			if err != nil {
 				t.Fatalf("expected no error before first use, got %v", err)
@@ -101,7 +101,7 @@ func TestNewCoreAdapterFromConfigPicksTheCore(t *testing.T) {
 	t.Run("scripted with nil decider is fine", func(t *testing.T) {
 		coreConfig := config.CoreConfig{Core: config.CoreScripted, ScriptPath: fixturePath("core_pipeline.json")}
 
-		_, err := adapters.NewCoreAdapterFromConfig(coreConfig, config.SidecarConfig{}, nil, testutil.DiscardLogger())
+		_, err := adapters.NewCoreAdapterFromConfig(coreConfig, config.SidecarConfig{}, nil, nil, testutil.DiscardLogger())
 
 		if err != nil {
 			t.Errorf("expected the decider to be needed only by sidecar cores, got %v", err)
@@ -111,7 +111,7 @@ func TestNewCoreAdapterFromConfigPicksTheCore(t *testing.T) {
 	t.Run("scripted with a missing script passes the script error through", func(t *testing.T) {
 		coreConfig := config.CoreConfig{Core: config.CoreScripted, ScriptPath: filepath.Join(t.TempDir(), "missing.json")}
 
-		_, err := adapters.NewCoreAdapterFromConfig(coreConfig, config.SidecarConfig{}, nil, testutil.DiscardLogger())
+		_, err := adapters.NewCoreAdapterFromConfig(coreConfig, config.SidecarConfig{}, nil, nil, testutil.DiscardLogger())
 
 		var scriptError *sharederrors.ErrCoreScriptInvalid
 		if !errors.As(err, &scriptError) {
@@ -137,12 +137,47 @@ func TestNewCoreAdapterFromConfigPicksTheCore(t *testing.T) {
 		t.Run(testCase.name, func(t *testing.T) {
 			sidecarConfig := config.SidecarConfig{Home: sidecarCoreHomeWithSpace(t), HandshakeTimeout: sidecarCoreHandshakeTimeout}
 
-			core, err := adapters.NewCoreAdapterFromConfig(testCase.coreConfig, sidecarConfig, testCase.decider, testutil.DiscardLogger())
+			core, err := adapters.NewCoreAdapterFromConfig(testCase.coreConfig, sidecarConfig, testCase.decider, savedTestKey, testutil.DiscardLogger())
 
 			sidecarCoreAssertInvalidInput(t, err, testCase.expectedField)
 			if core != nil {
 				t.Errorf("expected no core with the error, got %T", core)
 			}
+		})
+	}
+}
+
+// savedTestKey is a key source for a logged-in project.
+func savedTestKey() (string, error) {
+	return testutil.TestOpenRouterAPIKey, nil
+}
+
+// ADR 0008: a sidecar core reads the user's key on its first Run, not when it is built: building never reads the
+// key, and the first Run without one returns ErrNotLoggedIn. A missing key source is a wiring mistake.
+func TestNewCoreAdapterFromConfigReadsTheKeyOnFirstUse(t *testing.T) {
+	for _, coreName := range []string{config.CoreSidecarTypeScript, config.CoreSidecarPython} {
+		t.Run(coreName+" not logged in", func(t *testing.T) {
+			keyReads := 0
+			notLoggedIn := func() (string, error) {
+				keyReads++
+				return "", sharederrors.NewErrNotLoggedIn("/work/.forge")
+			}
+
+			core, err := adapters.NewCoreAdapterFromConfig(config.CoreConfig{Core: coreName}, config.SidecarConfig{Home: t.TempDir()}, testutil.AllowAllToolCallDecider{}, notLoggedIn, testutil.DiscardLogger())
+
+			if err != nil || keyReads != 0 {
+				t.Fatalf("expected a core built without reading the key, got %v and %d reads", err, keyReads)
+			}
+			_, runError := core.Run(context.Background(), sidecarCoreRunRequestIn(t.TempDir()), &sidecarCoreRecordingSink{})
+			var notLoggedInError *sharederrors.ErrNotLoggedIn
+			if !errors.As(runError, &notLoggedInError) || keyReads != 1 {
+				t.Errorf("expected ErrNotLoggedIn after one key read, got %v and %d reads", runError, keyReads)
+			}
+		})
+		t.Run(coreName+" without a key source", func(t *testing.T) {
+			_, err := adapters.NewCoreAdapterFromConfig(config.CoreConfig{Core: coreName}, config.SidecarConfig{}, testutil.AllowAllToolCallDecider{}, nil, testutil.DiscardLogger())
+
+			sidecarCoreAssertInvalidInput(t, err, "openrouter_api_key_source")
 		})
 	}
 }

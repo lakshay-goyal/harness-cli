@@ -208,6 +208,7 @@ func agentEvalDefaultDependencies(t *testing.T, script agentEvalScript) (AgentSD
 		SandboxDirectory:    filepath.Join(root, "sandbox", "agent-eval"),
 		FixturesDirectory:   filepath.Join(root, "fixtures"),
 		SDKModulesDirectory: filepath.Join(root, "node_modules"),
+		LoginService:        testutil.LoggedInLoginService(),
 	}, nodeRunner, eventStore
 }
 
@@ -293,6 +294,7 @@ func TestNewAgentSDKEvalRunnerRejectsMissingDependencies(t *testing.T) {
 		{name: "relative sandbox", change: func(d *AgentSDKEvalRunnerDependencies) { d.SandboxDirectory = "sandbox" }, dependency: "SandboxDirectory"},
 		{name: "blank fixtures", change: func(d *AgentSDKEvalRunnerDependencies) { d.FixturesDirectory = "  " }, dependency: "FixturesDirectory"},
 		{name: "relative modules", change: func(d *AgentSDKEvalRunnerDependencies) { d.SDKModulesDirectory = "node_modules" }, dependency: "SDKModulesDirectory"},
+		{name: "no login service", change: func(d *AgentSDKEvalRunnerDependencies) { d.LoginService = nil }, dependency: "LoginService"},
 		{name: "two missing: the earlier field is named", change: func(d *AgentSDKEvalRunnerDependencies) {
 			d.SandboxDirectory = ""
 			d.NodeRunner = nil

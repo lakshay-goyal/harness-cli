@@ -8,7 +8,9 @@ import (
 	"testing"
 
 	"harness_cli/internal/assets"
+	"harness_cli/internal/repositories/sharedrepositories"
 	"harness_cli/internal/storage"
+	"harness_cli/internal/testutil"
 )
 
 // agentSDKNodeCompileInto compiles a spec on the embedded templates into a folder of the local file system.
@@ -106,11 +108,36 @@ func TestCompiledAgentProjectRejectsBadArgumentsWithRealNode(t *testing.T) {
 	}
 }
 
-// T55 (R25, E28): --run-once without npm install exits 2 with the install hint, and writes no run record.
+// agentSDKNodeSaveKey saves a test OpenRouter key in the project's .forge folder, as `forge login` does (ADR 0008).
+func agentSDKNodeSaveKey(t *testing.T, projectFolder string) {
+	t.Helper()
+
+	credentialsStore := storage.NewLocalFileStore(filepath.Join(projectFolder, ".forge"))
+	if err := sharedrepositories.NewCredentialsRepository(credentialsStore).SaveCredentials(testutil.LoggedInCredentials()); err != nil {
+		t.Fatalf("could not save the test key: %v", err)
+	}
+}
+
+// ADR 0008: --run-once without a saved OpenRouter key exits 2 and says to run forge login, before loading the SDK.
+func TestCompiledAgentProjectRunOnceWithoutASavedKeyExitsTwoWithRealNode(t *testing.T) {
+	nodeCommand := typeScriptNodeCommandOrSkip(t)
+	projectFolder := t.TempDir()
+	agentSDKNodeCompileInto(t, projectFolder, true)
+
+	standardOutput, standardError, exitCode := typeScriptNodeRun(t, nodeCommand, projectFolder, "src/main.ts", "--run-once")
+
+	if exitCode != 2 || !strings.Contains(standardError, "run `forge login`") || strings.Contains(standardError, "npm install") {
+		t.Errorf("expected exit 2 and the forge login hint, got %d\nstdout:\n%s\nstderr:\n%s", exitCode, standardOutput, standardError)
+	}
+}
+
+// T55 (R25, E28): --run-once without npm install exits 2 with the install hint, and writes no run record. The project
+// is logged in (ADR 0008), so the run gets as far as loading the SDK.
 func TestCompiledAgentProjectRunOnceWithoutTheSDKExitsTwoWithRealNode(t *testing.T) {
 	nodeCommand := typeScriptNodeCommandOrSkip(t)
 	projectFolder := t.TempDir()
 	agentSDKNodeCompileInto(t, projectFolder, true)
+	agentSDKNodeSaveKey(t, projectFolder)
 
 	standardOutput, standardError, exitCode := typeScriptNodeRun(t, nodeCommand, projectFolder, "src/main.ts", "--run-once")
 
@@ -131,6 +158,7 @@ func TestCompiledAgentProjectEvalCaseModeWithRealNode(t *testing.T) {
 	nodeCommand := typeScriptNodeCommandOrSkip(t)
 	minimalFolder := t.TempDir()
 	agentSDKNodeCompileInto(t, minimalFolder, true)
+	agentSDKNodeSaveKey(t, minimalFolder)
 	jobSearchFolder := t.TempDir()
 	agentSDKNodeCompileInto(t, jobSearchFolder, false)
 	emptyFixtures := t.TempDir()

@@ -7,6 +7,7 @@ the folder is owned by one skill. A file still holding the `<!-- PLACEHOLDER` ma
 |---|---|---|---|
 | 001 | Project init & status (reference example) | done | [001-project-init](001-project-init/) |
 | 002 | Forge v1: the full pipeline, bench and headless exec | done | [002-forge-v1](002-forge-v1/) |
+| 003 | OpenRouter with per-user keys, and `forge login` | done | [003-openrouter-login](003-openrouter-login/) |
 
 ## The folder layout
 
