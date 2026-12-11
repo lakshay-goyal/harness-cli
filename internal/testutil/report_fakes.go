@@ -98,7 +98,7 @@ const canonicalVerifyReportText = `{
   "judge_fell_back": false
 }`
 
-// prdVerifyReportText holds PRD §10.6 (architecture.html) exactly as printed.
+// prdVerifyReportText holds PRD §10.6 (docs/reference/architecture.html) exactly as printed.
 const prdVerifyReportText = `{
   "workflow": "x-scheduled-posts", "spec_hash": "9f2c…", "verdict": "pass_with_warnings",
   "layers": {
