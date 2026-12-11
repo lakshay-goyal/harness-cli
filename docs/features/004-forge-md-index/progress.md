@@ -36,3 +36,5 @@ Format: `- YYYY-MM-DD HH:MM · <skill> · done|blocked|skipped · <summary>`
 - 2026-12-11 · feature-worktree S01 · done · worktree ../harness_cli-worktrees/004-S01, branch feature/004-S01-git-runner, base green (go build + go test ./...)
 - 2026-12-11 · feature-tdd S01 · done · 13 test functions red (compile error: missing symbols); manifest specs/S01-git-runner.tests.md
 - 2026-12-11 · feature-execute S01 · done · 13/13 test functions green (real-git test ran, not skipped); production-only guard ok; make verify: see review
+- 2026-12-11 · feature-review S01 · done · verdict ready (0 blockers, 0 majors); F01-F04 fixed, F05-F07 nits open; make verify exit 0 (python sidecar NOT RUN): reviews/S01-review.md
+- 2026-12-11 · feature-insight S01 · done · insight/S01.html
