@@ -6,7 +6,7 @@
 
 | Command | Result |
 |---|---|
-| `forge init <name> [--goal "…"]` | Creates `.forge/state.json` with the project in the `intake` phase |
+| `forge init <name> [--goal "…"]` | Creates `.forge/state.json` with the project in the `intake` phase. Since 004 (S04) it first runs `git init` in the project folder (unless it is already inside a repository; a git problem is a warning) and writes FORGE.md, and it prints three lines: the project, git, FORGE.md |
 | `forge status [--json]` | Prints name, goal, phase, creation date, build cost and a phase table (status, attempts, gate, latest decision). Since 002 (S03) |
 | `forge version` | Prints version, commit and build date |
 

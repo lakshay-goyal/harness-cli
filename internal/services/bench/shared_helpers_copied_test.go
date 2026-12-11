@@ -1,6 +1,7 @@
 package bench
 
 import (
+	"context"
 	"encoding/json"
 	"testing"
 	"time"
@@ -28,7 +29,7 @@ func newInitializedStore(t *testing.T) *storage.MemoryFileStore {
 	t.Helper()
 
 	fileStore := storage.NewMemoryFileStore()
-	_, err := newTestProjectService(fileStore).InitProject(requests.InitProjectRequest{Name: "demo", Goal: "post to X"})
+	_, err := newTestProjectService(fileStore).InitProject(context.Background(), requests.InitProjectRequest{Name: "demo", Goal: "post to X"})
 	if err != nil {
 		t.Fatalf("init failed: %v", err)
 	}
@@ -85,5 +86,8 @@ func listStoredAudit(t *testing.T, fileStore storage.FileStore) []sharedmodels.A
 // newTestProjectService builds a real service on top of any FileStore.
 func newTestProjectService(fileStore storage.FileStore) shared.ProjectService {
 	projectRepository := sharedrepositories.NewProjectRepository(fileStore)
-	return shared.NewProjectService(projectRepository, testutil.DiscardLogger(), testutil.FixedClock())
+	forgeIndexService := shared.NewForgeIndexService(
+		sharedrepositories.NewForgeIndexRepository(storage.NewMemoryFileStore()), shared.ForgeIndexSettings{}, testutil.DiscardLogger())
+	return shared.NewProjectService(projectRepository, forgeIndexService, &testutil.FakeGitRunner{InsideRepository: true},
+		"/test/project", testutil.DiscardLogger(), testutil.FixedClock())
 }
