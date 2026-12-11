@@ -136,3 +136,93 @@ func TestToProjectStatusDTOFormatsTheDate(t *testing.T) {
 		t.Errorf("unexpected gate rows %+v", statusDTO.Gates)
 	}
 }
+
+// T01 (R10): the init outcome becomes the contents of the three printed lines.
+func TestToProjectInitDTOBuildsTheGitAndForgeIndexLines(t *testing.T) {
+	testCases := []struct {
+		name                   string
+		gitResult              sharedmodels.GitSetupResult
+		forgeIndexResult       sharedmodels.ForgeIndexWriteResult
+		expectedGitLine        string
+		expectedForgeIndexLine string
+	}{
+		{
+			name:                   "initialized and written",
+			gitResult:              sharedmodels.GitSetupResult{Status: sharedmodels.GitInitialized, Directory: "/home/me/my demo"},
+			forgeIndexResult:       sharedmodels.ForgeIndexWriteResult{Status: sharedmodels.ForgeIndexWritten, LineCount: 15},
+			expectedGitLine:        "Git: initialized a new repository in /home/me/my demo",
+			expectedForgeIndexLine: "FORGE.md: written (15 lines)",
+		},
+		{
+			name:                   "initialized and kept",
+			gitResult:              sharedmodels.GitSetupResult{Status: sharedmodels.GitInitialized, Directory: "/home/me/demo"},
+			forgeIndexResult:       sharedmodels.ForgeIndexWriteResult{Status: sharedmodels.ForgeIndexKept},
+			expectedGitLine:        "Git: initialized a new repository in /home/me/demo",
+			expectedForgeIndexLine: "FORGE.md: kept your existing file",
+		},
+		{
+			name:                   "already a repository and written",
+			gitResult:              sharedmodels.GitSetupResult{Status: sharedmodels.GitAlreadyRepository, Directory: "/home/me/demo"},
+			forgeIndexResult:       sharedmodels.ForgeIndexWriteResult{Status: sharedmodels.ForgeIndexWritten, LineCount: 15},
+			expectedGitLine:        "Git: already inside a repository, left alone",
+			expectedForgeIndexLine: "FORGE.md: written (15 lines)",
+		},
+		{
+			name:                   "already a repository and kept",
+			gitResult:              sharedmodels.GitSetupResult{Status: sharedmodels.GitAlreadyRepository, Directory: "/home/me/demo"},
+			forgeIndexResult:       sharedmodels.ForgeIndexWriteResult{Status: sharedmodels.ForgeIndexKept},
+			expectedGitLine:        "Git: already inside a repository, left alone",
+			expectedForgeIndexLine: "FORGE.md: kept your existing file",
+		},
+		{
+			name:                   "skipped and written",
+			gitResult:              sharedmodels.GitSetupResult{Status: sharedmodels.GitSkipped, Directory: "/home/me/demo", Warning: "git is missing"},
+			forgeIndexResult:       sharedmodels.ForgeIndexWriteResult{Status: sharedmodels.ForgeIndexWritten, LineCount: 15},
+			expectedGitLine:        `Warning: git skipped (git is missing); run "git init" yourself`,
+			expectedForgeIndexLine: "FORGE.md: written (15 lines)",
+		},
+		{
+			name:                   "skipped and kept",
+			gitResult:              sharedmodels.GitSetupResult{Status: sharedmodels.GitSkipped, Directory: "/home/me/demo", Warning: "git is missing"},
+			forgeIndexResult:       sharedmodels.ForgeIndexWriteResult{Status: sharedmodels.ForgeIndexKept},
+			expectedGitLine:        `Warning: git skipped (git is missing); run "git init" yourself`,
+			expectedForgeIndexLine: "FORGE.md: kept your existing file",
+		},
+	}
+
+	for _, testCase := range testCases {
+		t.Run(testCase.name, func(t *testing.T) {
+			outcome := sharedmodels.ProjectInitOutcome{
+				State:      &sharedmodels.ProjectState{Name: "demo", Phase: sharedmodels.PhaseIntake},
+				Git:        testCase.gitResult,
+				ForgeIndex: testCase.forgeIndexResult,
+			}
+
+			initDTO := ToProjectInitDTO(outcome)
+
+			if initDTO.Name != "demo" || initDTO.Phase != "intake" {
+				t.Errorf("expected name demo and phase intake, got %q and %q", initDTO.Name, initDTO.Phase)
+			}
+			if initDTO.GitLine != testCase.expectedGitLine {
+				t.Errorf("expected git line %q, got %q", testCase.expectedGitLine, initDTO.GitLine)
+			}
+			if initDTO.ForgeIndexLine != testCase.expectedForgeIndexLine {
+				t.Errorf("expected FORGE.md line %q, got %q", testCase.expectedForgeIndexLine, initDTO.ForgeIndexLine)
+			}
+		})
+	}
+}
+
+// T01 (R10): a nil state gives an empty name and phase.
+func TestToProjectInitDTOWithANilStateGivesAnEmptyNameAndPhase(t *testing.T) {
+	outcome := sharedmodels.ProjectInitOutcome{
+		Git:        sharedmodels.GitSetupResult{Status: sharedmodels.GitAlreadyRepository},
+		ForgeIndex: sharedmodels.ForgeIndexWriteResult{Status: sharedmodels.ForgeIndexWritten, LineCount: 15},
+	}
+
+	initDTO := ToProjectInitDTO(outcome)
+
+	if initDTO.Name != "" || initDTO.Phase != "" {
+		t.Errorf("expected an empty name and phase, got %q and %q", initDTO.Name, initDTO.Phase)
+	}
+}
