@@ -3,6 +3,7 @@
 package e2e
 
 import (
+	"bytes"
 	"os"
 	"os/exec"
 	"path/filepath"
@@ -43,14 +44,11 @@ func requireGit(t *testing.T) {
 
 // forgeIndexProjectEnvironment is the environment for the real binary in projectDirectory: forgeEnvironment plus
 // FORGE_PROJECT_DIR and GIT_CEILING_DIRECTORIES (D87). Inherited GIT_* repository variables are dropped, so git
-// calls made with this environment stay inside the temp folder.
+// calls made with this environment stay inside the temp folder. Callers pass a folder whose parent is already
+// resolved (newForgeIndexProjectDirectory), so no symbolic link hides the ceiling.
 func forgeIndexProjectEnvironment(projectDirectory string) []string {
 	parentDirectory := filepath.Dir(projectDirectory)
-	resolvedParent, err := filepath.EvalSymlinks(parentDirectory)
-	if err != nil {
-		resolvedParent = parentDirectory // only a test environment: the raw path is the best guess
-	}
-	environment := forgeEnvironment(projectDirectory, "FORGE_PROJECT_DIR="+projectDirectory, "GIT_CEILING_DIRECTORIES="+resolvedParent)
+	environment := forgeEnvironment(projectDirectory, "FORGE_PROJECT_DIR="+projectDirectory, "GIT_CEILING_DIRECTORIES="+parentDirectory)
 	inheritedGitVariables := []string{"GIT_DIR=", "GIT_WORK_TREE=", "GIT_INDEX_FILE=", "GIT_OBJECT_DIRECTORY=", "GIT_COMMON_DIR="}
 	cleanedEnvironment := []string{}
 	for _, entry := range environment {
@@ -195,16 +193,16 @@ func TestInitLeavesAnExistingRepositoryAlone(t *testing.T) {
 	headPath := filepath.Join(projectDirectory, ".git", "HEAD")
 	headBefore, err := os.ReadFile(headPath)
 	if err != nil {
-		t.Fatal(err)
+		t.Fatalf("could not read %s: %v", headPath, err)
 	}
 
 	standardOutput := runForgeInit(t, projectDirectory, forgeIndexGoal)
 
 	headAfter, err := os.ReadFile(headPath)
 	if err != nil {
-		t.Fatal(err)
+		t.Fatalf("could not read %s: %v", headPath, err)
 	}
-	if string(headBefore) != string(headAfter) {
+	if !bytes.Equal(headBefore, headAfter) {
 		t.Errorf("expected .git/HEAD unchanged, got %q then %q", headBefore, headAfter)
 	}
 	wantLine := "Git: already inside a repository, left alone"
@@ -283,7 +281,7 @@ func TestCompletingIntakeListsTheIntentFileOnceInForgeMd(t *testing.T) {
 
 	content, err := os.ReadFile(filepath.Join(projectDirectory, "FORGE.md"))
 	if err != nil {
-		t.Fatal(err)
+		t.Fatalf("could not read FORGE.md: %v", err)
 	}
 	if count := strings.Count(string(content), forgeIndexIntentPoint); count != 1 {
 		t.Errorf("expected %s listed once, got %d times", forgeIndexIntentPoint, count)
@@ -304,11 +302,11 @@ func TestForgeMdLinkedToASecretIsNeitherInlinedNorRewritten(t *testing.T) {
 	runForgeInit(t, projectDirectory, forgeIndexGoal)
 	secretPath := filepath.Join(projectDirectory, ".forge", "credentials.json")
 	if err := os.WriteFile(secretPath, []byte(forgeIndexSecretSentinel), 0o600); err != nil {
-		t.Fatal(err)
+		t.Fatalf("could not write %s: %v", secretPath, err)
 	}
 	linkPath := filepath.Join(projectDirectory, "FORGE.md")
 	if err := os.Remove(linkPath); err != nil {
-		t.Fatal(err)
+		t.Fatalf("could not remove %s: %v", linkPath, err)
 	}
 	if err := os.Symlink(secretPath, linkPath); err != nil {
 		t.Skip("NOT RUN (symbolic links unsupported)")
