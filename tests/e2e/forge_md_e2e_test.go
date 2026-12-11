@@ -332,3 +332,44 @@ func TestForgeMdLinkedToASecretIsNeitherInlinedNorRewritten(t *testing.T) {
 		t.Errorf("expected the target bytes unchanged, got %q (err=%v)", targetBytes, err)
 	}
 }
+
+// S06 T13 (R12.1, D98; X02, review F02): signing the intent through the real binary lists the intent file in
+// FORGE.md. It proves the intake service, which captured PhaseService while the App was built, gets the wrapped one.
+func TestSigningTheIntentThroughTheBinaryListsTheIntentFileInForgeMd(t *testing.T) {
+	requireGit(t)
+	projectDirectory := newForgeIndexProjectDirectory(t)
+	scriptPath := filepath.Join(projectDirectory, "core_script.json")
+	if err := os.WriteFile(scriptPath, []byte(waveFourCoreScript), 0o644); err != nil {
+		t.Fatalf("could not write the script: %v", err)
+	}
+	environment := append(forgeIndexProjectEnvironment(projectDirectory), "FORGE_CORE=scripted", "FORGE_CORE_SCRIPT="+scriptPath, "FORGE_JUDGE=scripted")
+	_, errorOutput, exitCode := runForgeWithEnvironment(t, projectDirectory, environment, "init", "demo", "--goal", waveFourGoal)
+	if exitCode != 0 {
+		t.Fatalf("forge init exited %d: %s", exitCode, errorOutput)
+	}
+	answersPath := waveFourWriteAnswers(t, projectDirectory, waveFourFullAnswers)
+	_, errorOutput, exitCode = runForgeWithEnvironment(t, projectDirectory, environment, "intake", waveFourGoal, "--answers", answersPath)
+	if exitCode != 0 {
+		t.Fatalf("forge intake exited %d: %s", exitCode, errorOutput)
+	}
+	contentBeforeSigning, err := os.ReadFile(filepath.Join(projectDirectory, "FORGE.md"))
+	if err != nil {
+		t.Fatalf("could not read FORGE.md after intake: %v", err)
+	}
+	if strings.Contains(string(contentBeforeSigning), forgeIndexIntentPoint) {
+		t.Fatalf("expected FORGE.md not to list %s before the intent is signed", forgeIndexIntentPoint)
+	}
+
+	_, errorOutput, exitCode = runForgeWithEnvironment(t, projectDirectory, environment, "intent", "sign")
+
+	if exitCode != 0 {
+		t.Fatalf("forge intent sign exited %d: %s", exitCode, errorOutput)
+	}
+	contentAfterSigning, err := os.ReadFile(filepath.Join(projectDirectory, "FORGE.md"))
+	if err != nil {
+		t.Fatalf("could not read FORGE.md after signing: %v", err)
+	}
+	if count := strings.Count(string(contentAfterSigning), forgeIndexIntentPoint); count != 1 {
+		t.Errorf("expected %s listed once after signing, got %d times", forgeIndexIntentPoint, count)
+	}
+}
