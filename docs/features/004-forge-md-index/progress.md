@@ -92,3 +92,4 @@ Feature: 004-forge-md-index   Branch: feature/004-forge-md-index (5794029, diff 
 Checks (final, on 5794029): fmt-check passed · vet passed · build passed · test passed · test-race passed · test-e2e passed · test-runtime passed · cover passed (93.4%) · lint passed · test-sidecars TypeScript passed (4 subtests NOT RUN) · test-sidecars Python NOT RUN (pytest missing) · no-git binary run NOT RUN · Windows NOT RUN
 Open: D93/D49 AppendFile links · D73 tag loop merge · D63/D100/L01/L04 duplications · D89 forge new cancel path · branch-review C02, C03, C04, L02, TC03, TC04, DC16, SC01, SC02
 Next step for the human: choose PR / merge into main (main lacks 003; 004 sits on top of it)
+- 2026-12-11 · feature-review-branch · GATE · human chose: leave on feature/004-forge-md-index; no push, no merge to main
