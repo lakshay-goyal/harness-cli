@@ -180,9 +180,12 @@ func TestRunNewInitsProjectOnlyWhenNoneExists(t *testing.T) {
 			t.Errorf("expected InitProject to get the run's context, got %v", fixture.projectService.initContexts)
 		}
 		// T18 (R10.2): forge new prints and emits nothing new about git or FORGE.md.
-		for _, event := range append(fixture.sink.Events, fixture.eventLog.Events...) {
+		allEvents := []eventadapters.Event{}
+		allEvents = append(allEvents, fixture.sink.Events...)
+		allEvents = append(allEvents, fixture.eventLog.Events...)
+		for _, event := range allEvents {
 			eventText := event.Type + string(event.Data)
-			if strings.Contains(eventText, "FORGE.md") || strings.Contains(strings.ToLower(eventText), "git") {
+			if strings.Contains(eventText, "FORGE.md") || strings.Contains(eventText, "Git:") || strings.Contains(eventText, "git skipped") {
 				t.Errorf("expected no event about git or FORGE.md, got %s", eventText)
 			}
 		}

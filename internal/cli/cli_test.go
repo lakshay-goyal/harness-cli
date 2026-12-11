@@ -220,6 +220,45 @@ func TestInitWritesStateIntoTheForgeStoreNotTheProjectStore(t *testing.T) {
 	}
 }
 
+// T17 (004 R01): a relative project folder is made absolute, so git runs in, and the output names, the real folder.
+func TestInitMakesARelativeProjectFolderAbsolute(t *testing.T) {
+	temporaryFolder := t.TempDir()
+	t.Setenv("GIT_CEILING_DIRECTORIES", filepath.Dir(temporaryFolder))
+	t.Chdir(temporaryFolder)
+	workingFolder, getwdError := os.Getwd()
+	if getwdError != nil {
+		t.Fatalf("could not read the working folder: %v", getwdError)
+	}
+	forgeFileStore := storage.NewMemoryFileStore()
+	projectFileStore := storage.NewMemoryFileStore()
+	testConfig := config.Config{ForgeDirectory: ".forge", ProjectDirectory: "."}
+	application, err := app.NewAppWithDependencies(testConfig, forgeFileStore, projectFileStore, testutil.DiscardLogger())
+	if err != nil {
+		t.Fatalf("could not build the test app: %v", err)
+	}
+
+	result := runForge(application, "init", "demo")
+
+	if result.exitCode != sharederrors.ExitCodeSuccess {
+		t.Fatalf("init failed with %d: %s", result.exitCode, result.errorOutput)
+	}
+	outputLines := strings.Split(result.standardOutput, "\n")
+	if len(outputLines) < 2 {
+		t.Fatalf("expected at least two output lines, got %q", result.standardOutput)
+	}
+	if _, lookError := exec.LookPath("git"); lookError != nil {
+		if !strings.HasPrefix(outputLines[1], "Warning: git skipped (") {
+			t.Errorf("expected a skipped git line without git, got %q", outputLines[1])
+		}
+	} else if expectedLine := "Git: initialized a new repository in " + workingFolder; outputLines[1] != expectedLine {
+		t.Errorf("expected line 2 %q, got %q", expectedLine, outputLines[1])
+	}
+	forgeIndexData, readError := projectFileStore.ReadFile("FORGE.md")
+	if readError != nil || !strings.Contains(string(forgeIndexData), "- `.forge/state.json`: ") {
+		t.Errorf("expected FORGE.md to point at .forge/state.json, got %q (err %v)", forgeIndexData, readError)
+	}
+}
+
 // T02 (R01, R03, R04, E12): the App builds with an empty config and holds every wave 1 service.
 func TestNewAppWithDependenciesBuildsEveryWaveOneService(t *testing.T) {
 	application, err := app.NewAppWithDependencies(config.Config{}, storage.NewMemoryFileStore(), storage.NewMemoryFileStore(), testutil.DiscardLogger())

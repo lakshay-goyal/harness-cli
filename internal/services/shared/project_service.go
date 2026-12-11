@@ -25,7 +25,7 @@ const (
 	unknownGitSkipReason = "unknown error"
 )
 
-// ProjectService creates and reads the Forge project in the current folder.
+// ProjectService creates a project and reads its status.
 type ProjectService interface {
 	// InitProject puts the folder under git, writes FORGE.md and saves state.json, in that order (D15).
 	// The request must already be validated.
