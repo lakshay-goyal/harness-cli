@@ -9,7 +9,7 @@ const CurrentProjectStateSchemaVersion = 2
 // ProjectPhase is the step of the Forge pipeline a project is in.
 type ProjectPhase string
 
-// The phases of the Forge pipeline, in order (see architecture.html §08).
+// The phases of the Forge pipeline, in order (see docs/reference/architecture.html §08).
 const (
 	PhaseIntake   ProjectPhase = "intake"
 	PhaseResearch ProjectPhase = "research"
