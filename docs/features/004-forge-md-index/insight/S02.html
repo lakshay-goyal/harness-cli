@@ -1,0 +1,176 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>004 · S02 forge-index-store · what this spec really changed</title>
+<style>
+  :root { --ink:#1d2433; --muted:#5b6475; --line:#dde2ea; --bg:#ffffff; --soft:#f5f7fa; --new:#e6f4ea; --newline:#2e7d32; --chg:#fff4e0; --chgline:#b26a00; --accent:#2f5bd3; }
+  * { box-sizing:border-box; }
+  body { margin:0; font:15px/1.55 -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif; color:var(--ink); background:var(--bg); }
+  main { max-width:1040px; margin:0 auto; padding:32px 24px 64px; }
+  h1 { font-size:26px; margin:0 0 4px; }
+  h2 { font-size:19px; margin:40px 0 12px; padding-bottom:6px; border-bottom:1px solid var(--line); }
+  .sub { color:var(--muted); margin:0 0 24px; }
+  table { width:100%; border-collapse:collapse; margin:8px 0 16px; font-size:14px; }
+  th, td { text-align:left; vertical-align:top; padding:7px 10px; border-bottom:1px solid var(--line); }
+  th { background:var(--soft); font-weight:600; }
+  code { font:13px/1.4 ui-monospace, SFMono-Regular, Menlo, monospace; background:var(--soft); padding:1px 4px; border-radius:3px; }
+  pre.text { background:var(--soft); padding:12px 14px; border-radius:6px; overflow-x:auto; font:13px/1.45 ui-monospace, Menlo, monospace; }
+  pre.mermaid { background:#fff; border:1px solid var(--line); border-radius:6px; padding:12px; }
+  .tag { display:inline-block; font-size:12px; padding:1px 7px; border-radius:10px; border:1px solid; }
+  .new { background:var(--new); border-color:var(--newline); color:var(--newline); }
+  .chg { background:var(--chg); border-color:var(--chgline); color:var(--chgline); }
+  .open { background:#fdecec; border-color:#c62828; color:#c62828; }
+  .note { color:var(--muted); font-size:13px; }
+  ul { padding-left:20px; }
+</style>
+</head>
+<body>
+<main>
+<h1>S02 · forge-index-store: what this spec really changed</h1>
+<p class="sub">Feature 004 (forge init: git init and the FORGE.md index). Spec <code>specs/S02-forge-index-store.md</code>, branch <code>feature/004-S02-forge-index-store</code>, diff against <code>feature/004-forge-md-index</code> at <code>746dcf3</code>. Built from the diff, the test manifest, <code>reviews/S02-review.md</code> and the lead's own <code>make verify</code> run. Back to the feature: <a href="../README.md">README.md</a> · <a href="../07-insight.html">07-insight.html</a>.</p>
+
+<h2>1. What it does</h2>
+<p>S02 adds the one place that loads and saves <code>FORGE.md</code>. It splits the file into the user's text and Forge's marked block, renders the block in one fixed format, and never changes a byte the user wrote outside it. It also adds the embedded 11-line header, the two typed errors (<code>ErrWritingForgeIndex</code>, <code>ErrReadingForgeIndex</code>) and a link check, so FORGE.md is never read through a symbolic link (D28).</p>
+<p>It also closes the same hole for writes in <code>LocalFileStore.WriteFile</code>. That changes every caller of the store: the temporary file is now created new (<code>O_EXCL</code>) under a random <code>.write-&lt;random&gt;.tmp</code> name, so a link or stale file at <code>&lt;file&gt;.tmp</code> is never opened or followed (D29, D46–D48).</p>
+<p>No service, command or wiring is added. The repository is not used anywhere yet (S03, S04 and S06 use it), while the <code>WriteFile</code> change is live for every write as soon as this branch is merged.</p>
+
+<h2>2. Where it sits</h2>
+<pre class="mermaid">
+flowchart TB
+    s03["services/shared/forge_index_service.go (S03, not yet built)"] -.-> repo
+    repo["repositories/sharedrepositories/forge_index_repository.go (NEW)"] --> model["models/sharedmodels/forge_index.go (NEW)"]
+    repo --> linkcheck["storage/link_check.go (NEW): LinkCheckingFileStore, AsLinkCheckingFileStore, ErrSymbolicLink"]
+    linkcheck --> local["storage/local_file_store.go (CHANGED): IsSymbolicLink, WriteFile"]
+    linkcheck --> memory["storage/memory_file_store.go (unchanged, wrapped: no links)"]
+    s03 -.-> errors["apperrors/sharederrors/forge_index_errors.go (NEW)"]
+    s03 -.-> asset["assets/forge_index_assets.go + forgeindex/forge_md_header.md (NEW)"]
+    everyRepo["every other repository and service that writes files (unchanged code)"] --> local
+</pre>
+
+<h2>3. The code path end to end</h2>
+<pre class="mermaid">
+sequenceDiagram
+    participant Caller as S03 service (later)
+    participant Repo as forgeIndexRepository
+    participant Store as LinkCheckingFileStore
+    participant Disk as LocalFileStore / disk
+    Caller->>Repo: FindForgeIndex()
+    Repo->>Store: IsSymbolicLink("FORGE.md")
+    alt FORGE.md is a link
+        Store-->>Repo: true
+        Repo-->>Caller: nil, storage.ErrSymbolicLink (target never read)
+    else regular or missing
+        Repo->>Store: ReadFile("FORGE.md")
+        Store-->>Repo: bytes or fs.ErrNotExist (raw)
+        Repo->>Repo: splitForgeIndexText: last start marker with an end below it
+        Repo-->>Caller: ForgeIndex{TextBeforeBlock, HasForgeBlock, Points, TextAfterBlock}
+    end
+    Caller->>Repo: SaveForgeIndex(index)
+    Repo->>Repo: renderForgeIndexText (separator R12.4, block R06.2, line breaks as spaces R12.6)
+    Repo->>Disk: WriteFile("FORGE.md", text) (one call)
+    Disk->>Disk: MkdirAll, OpenFile(.write-random.tmp, O_EXCL, 0644), write, close
+    Disk->>Disk: Rename onto FORGE.md (a link there is replaced, its target untouched)
+    Disk-->>Repo: nil or raw error (temp file removed, errors joined)
+</pre>
+
+<h2>4. Every file changed vs spec section 5</h2>
+<table>
+<tr><th>#</th><th>file</th><th>planned</th><th>done</th><th>lines (diff)</th></tr>
+<tr><td>1</td><td><code>internal/models/sharedmodels/forge_index.go</code></td><td><span class="tag new">new</span></td><td><span class="tag new">done</span></td><td>+28</td></tr>
+<tr><td>2</td><td><code>internal/apperrors/sharederrors/forge_index_errors.go</code></td><td><span class="tag new">new</span></td><td><span class="tag new">done</span></td><td>+41</td></tr>
+<tr><td>3</td><td><code>internal/apperrors/sharederrors/forge_index_errors_test.go (T01–T02)</code></td><td><span class="tag new">new</span></td><td><span class="tag new">done</span></td><td>+61</td></tr>
+<tr><td>4</td><td><code>internal/assets/forgeindex/forge_md_header.md</code></td><td><span class="tag new">new</span></td><td><span class="tag new">done</span></td><td>+11</td></tr>
+<tr><td>5</td><td><code>internal/assets/forge_index_assets.go</code></td><td><span class="tag new">new</span></td><td><span class="tag new">done</span></td><td>+8</td></tr>
+<tr><td>6</td><td><code>internal/assets/forge_index_assets_test.go (T03)</code></td><td><span class="tag new">new</span></td><td><span class="tag new">done</span></td><td>+31</td></tr>
+<tr><td>7</td><td><code>internal/storage/link_check.go</code></td><td><span class="tag new">new</span></td><td><span class="tag new">done</span></td><td>+35</td></tr>
+<tr><td>8</td><td><code>internal/storage/local_file_store.go</code> (<code>IsSymbolicLink</code>, <code>WriteFile</code>, <code>temporaryFilePath</code>, <code>writeAndCloseFile</code>, <code>temporaryFilePrefix</code>)</td><td><span class="tag chg">changed</span></td><td><span class="tag new">done</span></td><td>+46 / −5</td></tr>
+<tr><td>9</td><td><code>internal/storage/link_check_test.go (T23–T25)</code></td><td><span class="tag new">new</span></td><td><span class="tag new">done</span></td><td>+168</td></tr>
+<tr><td>10</td><td><code>internal/repositories/sharedrepositories/forge_index_repository.go</code></td><td><span class="tag new">new</span></td><td><span class="tag new">done</span></td><td>+233</td></tr>
+<tr><td>11</td><td><code>internal/repositories/sharedrepositories/forge_index_repository_test.go (T04–T22, T26–T30, + T37)</code></td><td><span class="tag new">new</span></td><td><span class="tag new">done</span></td><td>+983</td></tr>
+<tr><td>12</td><td><code>internal/storage/local_file_store_test.go (T32–T36 appended, no existing test changed)</code></td><td><span class="tag chg">changed</span></td><td><span class="tag new">done</span></td><td>+326</td></tr>
+<tr><td>—</td><td><code>docs/features/004-forge-md-index/specs/S02-forge-index-store.tests.md</code></td><td>not in §5 (feature-tdd output)</td><td><span class="tag new">done</span></td><td>+73</td></tr>
+<tr><td>—</td><td><code>docs/features/004-forge-md-index/reviews/S02-review.md</code></td><td>not in §5 (feature-review output)</td><td><span class="tag new">done</span></td><td>+56</td></tr>
+<tr><td>—</td><td><code>docs/features/004-forge-md-index/progress.md</code></td><td>not in §5 (append-only log)</td><td><span class="tag new">done</span></td><td>+4</td></tr>
+<tr><td>—</td><td><code>docs/features/004-forge-md-index/insight/S02.html (this page)</code></td><td>not in §5 (feature-insight output)</td><td><span class="tag new">done</span></td><td>new</td></tr>
+</table>
+<p class="note">Line counts are from <code>git diff --numstat feature/004-forge-md-index...<code>746dcf3</code></code>. Section 5's Owns cell lists every code file above. <code>file_store.go</code>, <code>memory_file_store.go</code>, <code>storage_errors.go</code>, <code>app.go</code> and all repository callers are unchanged, as the spec requires. The repository file has more unexported helpers than the four the spec names: <code>isForgeMarkerLine</code>, <code>collectIndexPoints</code>, <code>textBeforeTheBlock</code>, <code>endsInABlankLine</code>, <code>renderForgeBlock</code> and <code>withoutLineBreaks</code>. They sit in the same file, below the methods, so the lint limits (<code>funlen</code>, <code>gocognit</code>, <code>nestif</code>) hold. That is allowed: the spec's names and signatures are all kept.</p>
+
+<h2>5. Data and files touched</h2>
+<table>
+<tr><th>file</th><th>who writes it</th><th>shape</th></tr>
+<tr><td><code>FORGE.md</code> (project root)</td><td>only through <code>SaveForgeIndex</code>, which nothing calls yet (S03+)</td><td>user text, then <code>&lt;!-- forge:index:start --&gt;</code>, <code>## Index (kept by Forge)</code>, one <code>- `&lt;path&gt;`: &lt;description&gt;</code> line per point, <code>&lt;!-- forge:index:end --&gt;</code>, then user text after. No size or line limit.</td></tr>
+<tr><td><code>&lt;folder&gt;/.write-&lt;26 random chars&gt;.tmp</code></td><td><code>LocalFileStore.WriteFile</code>, for every file Forge writes</td><td>lives only during a write; removed on a write, close or rename failure; left only by a crash (hidden by <code>ListFiles</code>, never cleaned, D47)</td></tr>
+<tr><td><code>&lt;file&gt;.tmp</code> (old name)</td><td>no longer written</td><td>a stale or planted one is never opened, followed, renamed or removed (R04.14)</td></tr>
+<tr><td>embedded <code>forgeindex/forge_md_header.md</code></td><td>build time (<code>//go:embed</code>)</td><td>11 lines, tokens <code>{{project_name}}</code>, <code>{{goal}}</code>, <code>{{forge_folder}}</code> once each</td></tr>
+</table>
+<p>No stored model changes: no <code>state.json</code> schema change and no migration.</p>
+
+<h2>6. What the tests prove</h2>
+<p>39 test functions, covering 37 rows: T01–T30, T32–T37, plus the second halves of T20 and T23. <b>39 of 39 pass and 0 are skipped</b> in the lead's uncached run on this machine (macOS, not root).</p>
+<table>
+<tr><th>rows</th><th>what they prove</th><th>red before</th><th>now</th></tr>
+<tr><td>T01–T02</td><td>both errors: exit 1, error codes, message names path and cause, <code>Unwrap</code> reaches the cause</td><td>compile</td><td><span class="tag new">green</span></td></tr>
+<tr><td>T03, T11</td><td>header asset: 11 lines, each token once, no marker; filled header + one point is the 15-line init file byte for byte</td><td>compile</td><td><span class="tag new">green</span></td></tr>
+<tr><td>T04–T10</td><td>exists / missing (<code>fs.ErrNotExist</code>) / raw read, write and exists errors; <code>StorageLocation</code>; one <code>WriteFile</code>, no <code>AppendFile</code>, folder with spaces</td><td>compile</td><td><span class="tag new">green</span></td></tr>
+<tr><td>T12–T22</td><td>render format, split, round trip byte for byte (CRLF, unicode, invalid UTF-8, NUL), separator rule, dropped lines and duplicate paths, point-line variants, marker pairing (dangling, two blocks, CR, BOM, <code>\v</code>, trailing text), line breaks as spaces, 300 lines and a 1 MiB line</td><td>compile</td><td><span class="tag new">green</span></td></tr>
+<tr><td>T23–T25</td><td><code>IsSymbolicLink</code> sees the link itself (file, dangling, folder), not a linked root; other <code>Lstat</code> errors raw; <code>AsLinkCheckingFileStore</code> fallback</td><td>compile</td><td><span class="tag new">green</span></td></tr>
+<tr><td>T26–T30</td><td>FORGE.md as a link is never read (secret not in error), check before every read, link counts as existing without <code>FileExists</code>, check error raw, save replaces the link and keeps its target</td><td>compile</td><td><span class="tag new">green</span></td></tr>
+<tr><td>T32</td><td>a link at <code>FORGE.md.tmp</code> (to a file or dangling) is never written through or moved</td><td>assertion on today's <code>WriteFile</code> (3 rows)</td><td><span class="tag new">green</span></td></tr>
+<tr><td>T33</td><td>the saved file gets the mode of a fresh <code>filePermission</code> file (new, 0600, 0444, stale 0666 temp)</td><td>assertion (stale row: <code>-rw-rw-rw-</code>)</td><td><span class="tag new">green</span></td></tr>
+<tr><td>T34</td><td>stale <code>FORGE.md.tmp</code> (0444 file or folder) and <code>.write-STALE.tmp</code> do not block a write and are left as they are</td><td>assertion (permission denied, is a directory)</td><td><span class="tag new">green</span></td></tr>
+<tr><td>T35</td><td>rename failure removes the temp file; read-only folder returns the raw open error; <code>writeAndCloseFile</code> returns <code>os.ErrClosed</code></td><td>assertion (non-empty folder row: temp left behind)</td><td><span class="tag new">green</span></td></tr>
+<tr><td>T36</td><td>temp names: beside the target, <code>.write-</code> prefix, <code>.tmp</code> suffix, random, fixed length, hidden by <code>ListFiles</code></td><td>compile (assertion against a stub of today's name)</td><td><span class="tag new">green</span></td></tr>
+<tr><td>T37</td><td>FORGE.md as a folder or mode 0000: raw disk error, not "missing", not "link"</td><td>compile</td><td><span class="tag new">green</span></td></tr>
+<tr><td>T31</td><td>e2e: a linked FORGE.md is neither inlined nor rewritten by the real binary</td><td>—</td><td><span class="tag open">open: handed to S06</span></td></tr>
+</table>
+<p class="note">The reviewer checked "fails without the change" by mutation with <code>go test -overlay</code>. Every mutation was caught after the fixes for F04 and F05. Changed-line coverage is 111/112 statements (99.1%). The uncovered statement is the remove-and-join after a write or close failure (D47, E46).</p>
+
+<h2>7. What it can break (blast radius)</h2>
+<ul>
+<li><b>Every <code>LocalFileStore.WriteFile</code> caller.</b> The spec counted 40 non-test callers. A grep on this branch finds 42 non-test Go files that contain <code>.WriteFile(</code>, a count that also takes in <code>os.WriteFile</code> calls and the store itself. The signature is unchanged and the write is still atomic. Users can see four changes:
+  <ul>
+  <li>A crash now leaves <code>.write-&lt;random&gt;.tmp</code> instead of <code>&lt;file&gt;.tmp</code>.</li>
+  <li>A failed write or rename now removes its temporary file.</li>
+  <li>A stale temporary file's mode no longer leaks into the saved file.</li>
+  <li>An error from opening the temporary file now names <code>.write-…tmp</code> instead of <code>&lt;file&gt;.tmp</code> (review F09).</li>
+  </ul></li>
+<li><b>Error values.</b> A failed write or rename now returns <code>errors.Join(stepError, removeError)</code>. The reviewer found no caller that compares the store's error with <code>==</code> or a type assertion, so <code>errors.Is</code> and <code>errors.As</code> still work.</li>
+<li><b>File modes.</b> These are unchanged: <code>0644</code> minus the umask, as with <code>os.WriteFile</code> (D46). T33 pins this against a reference file the test creates.</li>
+<li><b>FORGE.md repository.</b> Nothing calls it yet, so it cannot break a running command until S03, S04 and S06 wire it.</li>
+<li><b>Memory store and test fakes.</b> They have no <code>IsSymbolicLink</code>, so they are wrapped to report "no link" (D44), and the errors they return are unchanged.</li>
+</ul>
+
+<h2>8. What is left</h2>
+<table>
+<tr><th>item</th><th>status</th><th>owner</th></tr>
+<tr><td>F10: <code>AppendFile</code> still follows a link at a log path (<code>.forge/events.jsonl</code> …), the same class of hole as D29</td><td><span class="tag open">open</span> D49, no default</td><td>human</td></tr>
+<tr><td>F09: an open error from <code>WriteFile</code> now names <code>.write-&lt;random&gt;.tmp</code>, not <code>&lt;file&gt;.tmp</code></td><td><span class="tag open">open</span> docs note for the feature README</td><td>human / docs-writing</td></tr>
+<tr><td>T31 e2e proof that production wiring keeps the link check</td><td><span class="tag open">open</span></td><td>S06</td></tr>
+<tr><td>Removal of the temp file after a write or close failure has no disk test</td><td>accepted untested (D47, E46)</td><td>—</td></tr>
+<tr><td>Python sidecar suite</td><td><span class="tag open">not run</span> (pytest not installed; S02 touches no Python)</td><td>—</td></tr>
+<tr><td>Windows: mode rows skip; <code>O_EXCL</code> guarantee reasoned (E45), not run here</td><td><span class="tag open">open</span> (no Windows run)</td><td>—</td></tr>
+<tr><td>Merge of <code>feature/004-S02-forge-index-store</code> into <code>feature/004-forge-md-index</code></td><td><span class="tag open">open</span></td><td>human</td></tr>
+</table>
+
+<h2>Checks (lead's own <code>make verify</code> run after the review fixes)</h2>
+<table>
+<tr><th>check</th><th>result</th><th>evidence</th></tr>
+<tr><td>fmt-check</td><td>passed</td><td>no <code>gofmt -l</code> output</td></tr>
+<tr><td>vet</td><td>passed</td><td><code>go vet ./...</code>, <code>go vet -tags e2e ./...</code></td></tr>
+<tr><td>build</td><td>passed</td><td><code>bin/forge</code> built</td></tr>
+<tr><td>test</td><td>passed</td><td>no FAIL, 0 cached results</td></tr>
+<tr><td>test-race</td><td>passed</td><td>no FAIL</td></tr>
+<tr><td>test-e2e</td><td>passed</td><td><code>ok harness_cli/tests/e2e 176.757s</code></td></tr>
+<tr><td>test-sidecars: TypeScript</td><td>passed, 4 subtests NOT RUN</td><td>292 tests, 288 pass, 0 fail, 4 skipped</td></tr>
+<tr><td>test-sidecars: Python</td><td><span class="tag open">not run</span></td><td><code>python-sidecar: NOT RUN (pytest is not installed)</code></td></tr>
+<tr><td>test-runtime</td><td>passed</td><td>860 tests, 860 pass</td></tr>
+<tr><td>cover</td><td>passed</td><td><code>coverage: total 93.4% (minimum 60%)</code></td></tr>
+<tr><td>lint</td><td>passed</td><td><code>0 issues.</code></td></tr>
+</table>
+</main>
+<script src="https://cdn.jsdelivr.net/npm/mermaid@11/dist/mermaid.min.js"></script>
+<script>mermaid.initialize({ startOnLoad: true, theme: "neutral" });</script>
+</body>
+</html>
