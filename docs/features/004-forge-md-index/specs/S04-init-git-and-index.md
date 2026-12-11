@@ -2,6 +2,7 @@
 
 - **Feature:** 004-forge-md-index · **Tier:** deep · **Wave:** 3 · **Depends on:** S01 (GitRunner, FakeGitRunner), S03 (ForgeIndexService); S06 builds on this spec
 - **Requirements covered:** R01, R02, R03, R04, R05, R10
+- **Amended after the RFC gate:** D92 replaces D30 (no translated-message skip cause, D67); `App.ForgeIndexService` notes follow S06 D94 and D98
 - **Implementation style:** beginner-first. Build it the way `.claude/rules/simple-code.md` "Features read like a story" says: one readable feature function per user action, checks in their own homes, no per-step file splits. That rule wins over the file split in section 5.
 
 ## 1. Problem
@@ -23,7 +24,7 @@ FORGE.md after init are S05 and S06.
 | R01.4 | WHEN the App is built THE SYSTEM SHALL build one `GitRunner` over a `processadapters.NewProcessRunner()` and one `ForgeIndexService` over `builtRepositories.forgeIndexRepository` (on `App.ProjectFileStore`) inside `addProjectServices`, give `NewProjectService` the absolute project folder, and set `App.ForgeIndexService`. IF either folder cannot be made absolute THEN building the App SHALL fail with `ErrBuildingApplication` for that folder's environment variable. |
 | R02.1 | WHEN `IsInsideRepository` returns true (the folder or a parent is a repository, D02) THE SYSTEM SHALL NOT call `InitRepository` and SHALL return `Git: GitSetupResult{Status: GitAlreadyRepository, Directory: projectDirectory}`. |
 | R02.2 | IF `state.json` already exists, or the check for it fails THEN THE SYSTEM SHALL return the guard's error (exit 4, or `ErrLoadingProject`) without calling the git runner and without checking or writing FORGE.md. |
-| R03.1 | IF `IsInsideRepository` or `InitRepository` returns any error (git missing, the 10 s timeout, a cancelled context (then R01.5 applies right after), `*sharederrors.ErrGitCommandFailed`, `*sharederrors.ErrInvalidInput`, a translated git message per D30) THEN THE SYSTEM SHALL log it once at warn level with the attributes `directory` (the project folder) and `error`, return `Git: GitSetupResult{Status: GitSkipped, Directory: projectDirectory, Warning: <reason>}`, and go on with FORGE.md and `state.json` unless R01.5 applies; init SHALL then exit 0 (D01). |
+| R03.1 | IF `IsInsideRepository` or `InitRepository` returns any error (git missing, the 10 s timeout, a cancelled context (then R01.5 applies right after), `*sharederrors.ErrGitCommandFailed`, `*sharederrors.ErrInvalidInput`, or any answer that is neither of the two known ones, D12) THEN THE SYSTEM SHALL log it once at warn level with the attributes `directory` (the project folder) and `error`, return `Git: GitSetupResult{Status: GitSkipped, Directory: projectDirectory, Warning: <reason>}`, and go on with FORGE.md and `state.json` unless R01.5 applies; init SHALL then exit 0 (D01). |
 | R03.2 | WHEN git is skipped THE SYSTEM SHALL set `Warning` to the first line of the error text (cut at the first `\n` or `\r`), trimmed, then with every other control character (below U+0020, and U+007F) replaced by `?` (the rule of S01's `ErrGitCommandFailed.Error()`), cut to at most 200 characters (never inside a character), and trimmed again; a blank result SHALL be `unknown error`. |
 | R04.1 | WHEN the git step is done THE SYSTEM SHALL call `ForgeIndexService.CreateForgeIndex(request.Name, request.Goal)` once and put its result in `ProjectInitOutcome.ForgeIndex` (a kept user file gives `ForgeIndexKept`, D03). |
 | R04.2 | IF `CreateForgeIndex` returns an error THEN THE SYSTEM SHALL return that error unchanged (`*sharederrors.ErrWritingForgeIndex`, exit 1, already logged by S03), SHALL NOT save `state.json`, and SHALL leave the git result in place, so `forge init` can run again (D15). |
@@ -50,12 +51,14 @@ FORGE.md after init are S05 and S06.
 | D25 | The three init lines and their wording; the skip is also logged at warn | decisions.md D25, `06-contracts.md` "Commands & flags" |
 | D26 | Tests that run `init` through the App set `Config.ProjectDirectory` to `t.TempDir()`; unit tests use a fake GitRunner | decisions.md D26 |
 | D27 | `ToNewForgeIndex` is S03's (`forge_index_mapper.go`); this spec adds only `ToProjectInitDTO` to `project_mapper.go` | decisions.md D27 |
-| D30 | A translated "not a repository" message is an unclear answer → git skipped with a warning. **Still open for the human; this spec does not change it** | decisions.md D30 (S01 default) |
+| D92 | The git runner runs both git calls with `LC_ALL=C` (S01 R04, D34), so "not a git repository" is English on any system language and a translated message is no longer an expected skip cause. This replaces D30. Nothing in this spec sets a locale: it only reads the runner's answer | decisions.md D92, D34 (S01 R04) |
 | D31 | The printed reason is one line of at most 200 characters | decisions.md D31 |
 | D50 | `CreateForgeIndex` logs its own write error at error level, so `InitProject` does not log it again; `LineCount` is 0 for a kept file | decisions.md D50 (OQ3, OQ7, OQ10) |
 | D60–D66 | This spec's open-question defaults (section 9) | default (recorded in decisions.md) |
+| D67 | Amendment record (not an open question): how this spec follows D92 and S06 | decisions.md D67 (D92, D91, S06 D94, D98) |
+| D91, D94, D98 | S06's update-candidate wiring and PhaseService wrap move; S04 builds PhaseService unwrapped and changes nothing for them | decisions.md D91, D94, D98 |
 | — | Ctrl-C ends a command with its cancelled error, exit 10, and a cancelled `forge new` leaves no project behind; init follows both | `internal/cli/execute.go:38-39`, `internal/services/pipeline/pipeline_service.go:270-271` |
-| — | Hot spots: in wave 3 only S04 edits `app.go` (ProjectService, GitRunner, ForgeIndexService) and `cli_test.go`; S06 wraps PhaseService and ProfileService | ADR 0006, 08-workflow.md |
+| — | Hot spots: in wave 3 only S04 edits `app.go` (ProjectService, GitRunner, ForgeIndexService) and `cli_test.go`; S06 later wraps ProfileService and, for the live App only, PhaseService in `wrapPhaseServiceToGrowForgeIndex` (D98, replacing D80's planned place in `addProjectServices`); S04 builds PhaseService unwrapped | ADR 0006, 08-workflow.md |
 
 ## 4. Contracts
 The only place in this spec where signatures, formats and exit codes are defined. It matches `05-architecture.md`
@@ -180,7 +183,7 @@ func NewInitCommand(projectService shared.ProjectService) *cobra.Command
 // _, err := service.dependencies.ProjectService.InitProject(ctx, request)   // outcome ignored (D23)
 
 // internal/app/app.go (changed)
-// App gains: ForgeIndexService shared.ForgeIndexService // S06 wraps PhaseService and ProfileService with it
+// App gains: ForgeIndexService shared.ForgeIndexService // the project's FORGE.md service, built once in addProjectServices
 func addProjectServices(application *App, builtRepositories repositorySet) error // was: no return value
 // 1. projectDirectory, err := absoluteProjectDirectory(application.Config)   // new helper, shape of absoluteForgeDirectory (:730-736),
 //                                                                             // error → NewErrBuildingApplication(config.ProjectDirectoryEnvName, err)
@@ -239,10 +242,10 @@ for `InitProject`, 40 for the helpers; `addProjectServices` stays under 40 lines
 | E02 | folder inside a parent repository | no `git init`, `already inside a repository` (D02) |
 | E03 | git not installed (start error) | skipped, reason = the start error's first line, exit 0, warn log |
 | E04 | `git init` fails (`ErrGitCommandFailed`, read-only folder) | skipped, `Warning: git skipped (git command failed: git init (exit 128): …)` cut to 200 characters |
-| E05 | git answer unclear, or translated message (D30) | skipped with a warning; D30 stays open for the human |
+| E05 | git answer unclear (neither exit 0 with `true` nor `not a git repository`, D12) | skipped with a warning. A translated message is not expected: the runner forces `LC_ALL=C` (D92) |
 | E06 | a git call hits its own 10 s timeout | skipped with a warning, init goes on and exits 0 (D12) |
 | E06b | Ctrl-C (ctx cancelled) during the git step | git result is a skip (logged), then `ErrProjectInitCancelled`, exit 10; no FORGE.md, no `state.json`; `forge init` can run again (D61) |
-| E06c | Ctrl-C during the git step of `forge new` | the run ends with `ErrProjectInitCancelled` (exit 10) through `endPipelineRun` (`pipeline_service.go:167-168`), without the cancelled step event `stopWhenCancelled` emits (`:534-541`); aligning the two cancel paths of `forge new` is left to S06 or later |
+| E06c | Ctrl-C during the git step of `forge new` | the run ends with `ErrProjectInitCancelled` (exit 10) through `endPipelineRun` (`pipeline_service.go:167-168`), without the cancelled step event `stopWhenCancelled` emits (`:534-541`); aligning the two cancel paths of `forge new` is left open (S06 D89, OQ3), not part of 004 |
 | E07 | error text of 300 characters, with `\n`, `\r\n`, a tab, an ESC sequence or multi-byte characters | one line, control characters as `?`, trimmed, at most 200 characters, no broken character (R03.2) |
 | E08 | error with blank text | reason `unknown error` (D62) |
 | E09 | `forge init` twice | second run exit 4; the fake git runner saw no call; FORGE.md bytes unchanged (R02.2) |
@@ -256,7 +259,7 @@ for `InitProject`, 40 for the helpers; `addProjectServices` stays under 40 lines
 | E17 | `FORGE_PROJECT_DIR` names a folder that does not exist | git cannot start there (skipped, warning); FORGE.md's write creates the folder (`local_file_store.go:44-49`); exit 0 (D60) |
 | E18 | App test with `config.Config{}` | the project folder would be the package folder; `newTestApp` and T34 set `ProjectDirectory` to `t.TempDir()` (D26) |
 | E19 | test helpers that pass one memory store | FORGE.md goes to the helper's own second memory store, so no other test sees a root file (Risk 3) |
-| E20 | S63 candidate App | builds its own ProjectService and git runner but never calls `InitProject`, so git never runs there |
+| E20 | S63 candidate App | builds its own ProjectService and git runner but never calls `InitProject`, so git never runs there. After S06 D94 its `App.ForgeIndexService` is the live project's (read only), while its ProjectService keeps the candidate-folder service built here, so no FORGE.md is created |
 | E21 | relative `FORGE_DIR` / `FORGE_PROJECT_DIR` | both made absolute in `addProjectServices`; the `state.json` point is relative to the project root (D20) |
 | E22 | e2e run without git on PATH | the warn log reaches stderr; `TestInvalidCoreSettingDoesNotBreakVersion` (`wave_01_e2e_test.go:322-344`) expects empty stderr after init, so it needs git, and so does `make verify` (D65) |
 | E23 | `TMPDIR` inside a git work tree (CI, a dotfiles repo) | real-git tests set `GIT_CEILING_DIRECTORIES` to the temp folder's parent (S01 D33 does not strip it) |
@@ -298,7 +301,7 @@ and T24 proves the error.
 - The phase decorator, the prompt decorator and wiring them around PhaseService and ProfileService (S05, S06).
 - Writing the new e2e file `tests/e2e/forge_md_e2e_test.go` (T21, T22 are handed to S06).
 - Merging the three `filepath.Abs(Config.ProjectDirectory)` copies in `app.go` (D63).
-- Forcing an English locale for git (D30, open for the human), a first commit, `.gitignore`, `git config` (D10).
+- Setting a git locale here (the runner does it, D92), a first commit, `.gitignore`, `git config` (D10).
 - Moving `App.AbsoluteProjectDirectory` out of `addUsePolicyService` (it stays; this spec computes the same value earlier).
 - Printing anything new from `forge new` (D23); `forge status` output.
 - `request.Validate()` inside `InitProject`: the command and the pipeline validate today and keep doing so.
@@ -308,13 +311,13 @@ and T24 proves the error.
 | id | question | safe default used |
 |---|---|---|
 | D60 | `FORGE_PROJECT_DIR` names a missing folder; 002's T39 asserts init does not create it, but FORGE.md now goes there | The FORGE.md write creates the folder (R04; 002 E31 said "not created until something writes there"); git is skipped with a warning because it ran first (D15 order kept); e2e T07 is changed on purpose, like T34 (T20) |
-| D61 | Ctrl-C (context cancelled) during the git step: stop init or go on? | Stop: after the git step, a done `ctx` returns `ErrProjectInitCancelled` (exit 10) before FORGE.md and `state.json`, matching `execute.go:38-39` (Ctrl-C → cancelled error, exit 10) and `pipeline_service.go:270-271` (a cancelled `forge new` leaves no project). A git call's own timeout is still a skip (D12). The other reading of D01 ("git never fails init": go on, exit 0) is the human's to choose |
+| D61 | Ctrl-C (context cancelled) during the git step: stop init or go on? | Stop: after the git step, a done `ctx` returns `ErrProjectInitCancelled` (exit 10) before FORGE.md and `state.json`, matching `execute.go:38-39` (Ctrl-C → cancelled error, exit 10) and `pipeline_service.go:270-271` (a cancelled `forge new` leaves no project). A git call's own timeout is still a skip (D12). Approved at the RFC gate (D90, item 8); the other reading of D01 ("git never fails init": go on, exit 0) was not chosen |
 | D62 | Reason text when the error's text is blank | `unknown error` |
 | D63 | Which ProcessRunner the git runner uses, given ProjectService is built before `App.ProcessRunner` (Risk 5) | Its own stateless `processadapters.NewProcessRunner()` inside `addProjectServices`; `addProjectServices` now returns an error for a folder that cannot be made absolute; the FORGE.md repository joins `repositorySet`; ForgeIndexService and its folder path are built here, so S06 reuses `App.ForgeIndexService` and must not build a second one (superseding S03 section 8's note); the new `absoluteProjectDirectory` is a third `filepath.Abs` copy, merged later |
 | D64 | What the `newTestProjectService` copies give the new constructor | Same signature `(fileStore)`; FORGE.md on a fresh memory store of its own; `&testutil.FakeGitRunner{InsideRepository: true}`; folder `/test/project`. So no test outside S04's own sees a root file or a `git init` |
-| D65 | e2e `TestInvalidCoreSettingDoesNotBreakVersion` expects empty stderr after init; without git the warn log breaks it | Leave the test unchanged, so `make test-e2e` and `make verify` need git on PATH. Alternative for the human: skip only its `bad core, init` case with a message when `exec.LookPath("git")` fails (06-context.md "Open", testing.md `t.Skip`) |
+| D65 | e2e `TestInvalidCoreSettingDoesNotBreakVersion` expects empty stderr after init; without git the warn log breaks it | Leave the test unchanged, so `make test-e2e` and `make verify` need git on PATH. Approved at the RFC gate (D90, item 9); not chosen: skip only its `bad core, init` case with a message when `exec.LookPath("git")` fails (06-context.md "Open", testing.md `t.Skip`) |
 | D66 | Files outside the Owns cell's literal list | Widened to section 5 rows 4, 5, 5a, 5b, 13, 14, 15, and in `app.go` to the FORGE.md repository, ForgeIndexService, GitRunner, `App.ForgeIndexService` and the `addProjectServices` / `newApplication` signatures (assigned to S04 by the caller) |
-| D30 | A translated "not a repository" message (S01) | Unchanged and still open for the human: git is skipped with a warning |
+| D67 | (Amendment record, not open) How this spec follows D92 (replaces D30) and S06's D91, D94, D98 | S04 changes no code for D92: the runner (S01 R04) forces `LC_ALL=C`, so S04 only drops the translated-message skip cause. The `App.ForgeIndexService` doc comment and the Hot spots row now say what S06 does with it. `addProjectServices` keeps building PhaseService unwrapped, as S06 D98 expects |
 
 ## 10. Verification
 ```bash
