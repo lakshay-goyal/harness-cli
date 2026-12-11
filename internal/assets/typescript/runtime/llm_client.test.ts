@@ -13,10 +13,22 @@ import {
   TimeoutError,
 } from "./errors.ts";
 import { createAnthropicLlmClient, createFixtureLlmClient, defaultLlmModel } from "./llm_client.ts";
-import type { AnthropicMessage, AnthropicSdkModule, LlmRequest, LlmResponse } from "./llm_client.ts";
+import type { AnthropicMessage, AnthropicSdkModule, AnthropicSdkOptions, LlmRequest, LlmResponse } from "./llm_client.ts";
+import { notLoggedInMessage } from "./openrouter.ts";
 import { defaultRetryPolicy, withRetry } from "./retry.ts";
 
-const llmTestApiKey = "sk-ant-test-SECRET-1234567890";
+const llmTestApiKey = "sk-or-" + "v1-test-SECRET-1234567890";
+const llmTestForgeDirectory = "/work/demo/.forge";
+const llmTestCredentialsPath = "/work/demo/.forge/credentials.json";
+const llmTestCredentials = JSON.stringify({ schema_version: 1, openrouter_api_key: llmTestApiKey });
+
+// Reads only the test credentials file; any other path is missing.
+function llmTestReadCredentials(path: string): string {
+  if (path !== llmTestCredentialsPath) {
+    throw Object.assign(new Error(`ENOENT: ${path}`), { code: "ENOENT" });
+  }
+  return llmTestCredentials;
+}
 const llmTestSchema = {
   type: "object",
   properties: { text: { type: "string" } },
@@ -38,7 +50,7 @@ function llmTestFakeSdk(reply: (parameters: Record<string, unknown>) => Anthropi
   const createParameters: Array<Record<string, unknown>> = [];
   class FakeAnthropic {
     messages: { create(parameters: Record<string, unknown>): Promise<AnthropicMessage> };
-    constructor(options: { apiKey: string; maxRetries: number; timeout: number }) {
+    constructor(options: AnthropicSdkOptions) {
       constructorOptions.push({ ...options });
       this.messages = {
         create: async (parameters: Record<string, unknown>): Promise<AnthropicMessage> => {
@@ -64,7 +76,7 @@ function llmTestTextReply(text: string): () => AnthropicMessage {
 }
 
 async function llmTestClient(fake: LlmTestFakeSdk, extra: { model?: string; timeoutMilliseconds?: number } = {}) {
-  return createAnthropicLlmClient({ mode: "live", environment: { ANTHROPIC_API_KEY: llmTestApiKey }, loadSdk: fake.loadSdk, ...extra });
+  return createAnthropicLlmClient({ mode: "live", forgeDirectory: llmTestForgeDirectory, readTextFile: llmTestReadCredentials, loadSdk: fake.loadSdk, ...extra });
 }
 
 // Collects the message of an error and of every cause below it.
@@ -87,38 +99,60 @@ async function llmTestCapture(call: () => Promise<unknown>): Promise<unknown> {
   return undefined;
 }
 
-// T30 (R25): the Anthropic client loads the SDK only when created in live mode.
+// T30 (R25; ADR 0008): the client loads the SDK only when created in live mode, and points it at OpenRouter with the
+// saved key as a bearer token; apiKey is null so the SDK never reads ANTHROPIC_API_KEY.
 test("the Anthropic client loads the SDK only when created in live mode", async () => {
   const fake = llmTestFakeSdk(llmTestTextReply("hi"));
   assert.equal(fake.loadCount(), 0);
   await llmTestClient(fake);
   assert.equal(fake.loadCount(), 1);
-  assert.deepEqual(fake.constructorOptions, [{ apiKey: llmTestApiKey, maxRetries: 0, timeout: 600000 }]);
+  const openRouterOptions = { apiKey: null, authToken: llmTestApiKey, baseURL: "https://openrouter.ai/api", maxRetries: 0 };
+  assert.deepEqual(fake.constructorOptions, [{ ...openRouterOptions, timeout: 600000 }]);
 
   const customFake = llmTestFakeSdk(llmTestTextReply("hi"));
   await llmTestClient(customFake, { timeoutMilliseconds: 20000 });
-  assert.deepEqual(customFake.constructorOptions, [{ apiKey: llmTestApiKey, maxRetries: 0, timeout: 20000 }]);
+  assert.deepEqual(customFake.constructorOptions, [{ ...openRouterOptions, timeout: 20000 }]);
 });
 
 // T31 (R26): the Anthropic client refuses to start outside live mode.
 test("the Anthropic client refuses to start outside live mode", async () => {
   const fake = llmTestFakeSdk(llmTestTextReply("hi"));
-  const error = await llmTestCapture(() => createAnthropicLlmClient({ mode: "simulate", environment: { ANTHROPIC_API_KEY: llmTestApiKey }, loadSdk: fake.loadSdk }));
+  const error = await llmTestCapture(() =>
+    createAnthropicLlmClient({ mode: "simulate", forgeDirectory: llmTestForgeDirectory, readTextFile: llmTestReadCredentials, loadSdk: fake.loadSdk }),
+  );
   assert.ok(error instanceof LlmConfigurationError);
   assert.equal(error.reason, "not_live");
   assert.equal(fake.loadCount(), 0);
   assert.ok(!llmTestAllMessages(error).includes(llmTestApiKey));
 });
 
-// T32 (R26): the Anthropic client needs an API key and names only the variable.
-test("the Anthropic client needs an API key and names only the variable", async () => {
-  const environments: Array<Record<string, string | undefined>> = [{}, { ANTHROPIC_API_KEY: "" }, { ANTHROPIC_API_KEY: "   " }, { ANTHROPIC_API_KEY: undefined }];
-  for (const environment of environments) {
+// T32 (R26; ADR 0008): without a usable saved OpenRouter key the client is not built, and the message says to run
+// forge login without showing the file's content. An ANTHROPIC_API_KEY in the environment is never used.
+test("the Anthropic client needs the key forge login saved", async () => {
+  const badFiles: Array<string | undefined> = [
+    undefined,
+    "not json SECRET-CONTENT",
+    "null",
+    JSON.stringify({ schema_version: 1, openrouter_api_key: "   " }),
+    JSON.stringify({ schema_version: 2, openrouter_api_key: llmTestApiKey }),
+    JSON.stringify({ openrouter_api_key: llmTestApiKey }),
+  ];
+  for (const fileText of badFiles) {
     const fake = llmTestFakeSdk(llmTestTextReply("hi"));
-    const error = await llmTestCapture(() => createAnthropicLlmClient({ mode: "live", environment, loadSdk: fake.loadSdk }));
+    const readTextFile = (path: string): string => {
+      assert.equal(path, llmTestCredentialsPath);
+      if (fileText === undefined) {
+        throw new Error("ENOENT");
+      }
+      return fileText;
+    };
+    const error = await llmTestCapture(() =>
+      createAnthropicLlmClient({ mode: "live", forgeDirectory: llmTestForgeDirectory, readTextFile, loadSdk: fake.loadSdk }),
+    );
     assert.ok(error instanceof LlmConfigurationError);
     assert.equal(error.reason, "missing_api_key");
-    assert.equal(error.message, "live mode needs ANTHROPIC_API_KEY to be set");
+    assert.equal(error.message, notLoggedInMessage);
+    assert.ok(!llmTestAllMessages(error).includes("SECRET"), "the message never holds the file content");
     assert.equal(fake.loadCount(), 0, "no SDK load without a key");
   }
 });
@@ -127,7 +161,7 @@ test("the Anthropic client needs an API key and names only the variable", async 
 test("a missing SDK package gives an install hint", async () => {
   const notFound = Object.assign(new Error("Cannot find package '@anthropic-ai/sdk'"), { code: "ERR_MODULE_NOT_FOUND" });
   const error = await llmTestCapture(() =>
-    createAnthropicLlmClient({ mode: "live", environment: { ANTHROPIC_API_KEY: llmTestApiKey }, loadSdk: () => Promise.reject(notFound) }),
+    createAnthropicLlmClient({ mode: "live", forgeDirectory: llmTestForgeDirectory, readTextFile: llmTestReadCredentials, loadSdk: () => Promise.reject(notFound) }),
   );
   assert.ok(error instanceof LlmConfigurationError);
   assert.equal(error.reason, "sdk_missing");
@@ -136,21 +170,21 @@ test("a missing SDK package gives an install hint", async () => {
 
   const otherFailure = new Error("syntax error in module");
   const otherError = await llmTestCapture(() =>
-    createAnthropicLlmClient({ mode: "live", environment: { ANTHROPIC_API_KEY: llmTestApiKey }, loadSdk: () => Promise.reject(otherFailure) }),
+    createAnthropicLlmClient({ mode: "live", forgeDirectory: llmTestForgeDirectory, readTextFile: llmTestReadCredentials, loadSdk: () => Promise.reject(otherFailure) }),
   );
   assert.ok(otherError instanceof LlmConfigurationError);
   assert.equal(otherError.reason, "sdk_missing");
   assert.equal(otherError.cause, otherFailure);
 });
 
-// T34 (R27): complete sends one structured request with the default model.
+// T34 (R27; ADR 0008): complete sends one structured request with the default model, as an OpenRouter id.
 test("complete sends one structured request with the default model", async () => {
   const fake = llmTestFakeSdk(llmTestTextReply('{"text":"hello"}'));
   const client = await llmTestClient(fake);
   const response = await client.complete({ prompt: "Write a post.", maxTokens: 1024, system: "You write one post.", outputSchema: llmTestSchema });
   assert.equal(fake.createParameters.length, 1);
   assert.deepEqual(fake.createParameters[0], {
-    model: "claude-opus-5-5",
+    model: "anthropic/claude-opus-5.5",
     max_tokens: 1024,
     system: "You write one post.",
     messages: [{ role: "user", content: "Write a post." }],

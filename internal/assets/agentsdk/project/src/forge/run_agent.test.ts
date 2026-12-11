@@ -231,3 +231,21 @@ test("runAgentOnce cancels its timer after a normal finish and sets none without
   withTimeout.timers[0].callback();
   assert.equal(summary.abort_reason, undefined, "a late timer must not change a finished run");
 });
+
+// ADR 0008: the OpenRouter key the SDK uses (ANTHROPIC_AUTH_TOKEN) never reaches the run records, even when the
+// agent's answer repeats it.
+test("runAgentOnce redacts the OpenRouter key from every record", async () => {
+  const openRouterKey = "sk-or-" + "v1-record-redaction-key";
+  const leakingResult = { ...runTestSuccess, result: `my key is ${openRouterKey}` };
+  const { sdk } = runTestSdk(async function* () { yield runTestInit; yield leakingResult; });
+  const { options, stateDirectory } = runTestOptions(sdk, { environment: { ANTHROPIC_AUTH_TOKEN: openRouterKey } });
+
+  const summary = await runAgentOnce(options);
+
+  assert.ok(!JSON.stringify(summary).includes(openRouterKey), "the summary holds the key");
+  const runDirectory = path.join(stateDirectory, "runs", runTestRunId);
+  for (const fileName of fs.readdirSync(runDirectory)) {
+    const text = fs.readFileSync(path.join(runDirectory, fileName), "utf8");
+    assert.ok(!text.includes(openRouterKey), `${fileName} holds the key`);
+  }
+});

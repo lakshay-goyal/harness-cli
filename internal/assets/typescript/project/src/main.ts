@@ -69,7 +69,7 @@ async function runOnce(modeArguments: string[]): Promise<number> {
       stateDirectory,
       projectDirectory,
       version: workflow.version,
-      llm: createLazyLiveLlmClient(),
+      llm: createLazyLiveLlmClient(stateDirectory),
       connectors,
       effectGate: new LiveEffectGate(connectors, now),
       idempotencyStore: new IdempotencyStore(idempotencyStorePath(stateDirectory), now),
@@ -103,12 +103,13 @@ function exitCodeForStatus(status: string): number {
   return exitFailed;
 }
 
-// createLazyLiveLlmClient builds the Anthropic client on first use, so a run without llm nodes needs no API key.
-function createLazyLiveLlmClient(): LlmClient {
+// createLazyLiveLlmClient builds the live client on first use, so a run without llm nodes needs no OpenRouter key.
+// The key is the one `forge login` saved in the forge folder.
+function createLazyLiveLlmClient(forgeDirectory: string): LlmClient {
   let client: LlmClient | undefined = undefined;
   return {
     complete: async (request: LlmRequest): Promise<LlmResponse> => {
-      client = client ?? (await createAnthropicLlmClient({ mode: "live", environment: process.env }));
+      client = client ?? (await createAnthropicLlmClient({ mode: "live", forgeDirectory }));
       return client.complete(request);
     },
   };

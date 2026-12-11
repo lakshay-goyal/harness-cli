@@ -16,6 +16,7 @@ import (
 	"harness_cli/internal/adapters/processadapters"
 	"harness_cli/internal/apperrors/verifyerrors"
 	"harness_cli/internal/models/designmodels"
+	"harness_cli/internal/models/sharedmodels"
 	"harness_cli/internal/repositories/sharedrepositories"
 	"harness_cli/internal/services/build"
 	"harness_cli/internal/services/shared"
@@ -56,6 +57,7 @@ type AgentSDKEvalRunnerDependencies struct {
 	SandboxDirectory    string                                           // absolute, <FORGE_DIR>/sandbox/agent-eval
 	FixturesDirectory   string                                           // absolute, <project>/tests/fixtures (S35 Q06)
 	SDKModulesDirectory string                                           // absolute node_modules holding the D12 pins (Q09)
+	LoginService        shared.LoginService                              // ADR 0008: the user's key, copied into the sandbox
 }
 
 // AgentSDKEvalRunner runs one agent node on one eval case in a sandbox and records the run (D20).
@@ -105,23 +107,28 @@ func (runner *AgentSDKEvalRunner) RunAgentEval(ctx context.Context, spec *design
 	if err != nil {
 		return err
 	}
-	// 3. Build the sandbox: the project, the prompt, the case, an empty workspace and the module link.
-	sandboxDirectory, err := runner.prepareSandbox(definition, node, runID, caseInput)
+	// 3. The agent calls a model, so the user's OpenRouter key must be saved (ADR 0008).
+	apiKey, err := runner.dependencies.LoginService.SavedOpenRouterAPIKey()
 	if err != nil {
 		return err
 	}
-	// 4. Run the generated project once with node and read what it left behind.
+	// 4. Build the sandbox: the project, the prompt, the case, an empty workspace, the module link and the key.
+	sandboxDirectory, err := runner.prepareSandbox(definition, node, runID, caseInput, apiKey)
+	if err != nil {
+		return err
+	}
+	// 5. Run the generated project once with node and read what it left behind.
 	output, err := runner.runEvalProcess(ctx, sandboxDirectory, runID, evalTimeoutFor(definition))
 	if err != nil {
 		return err
 	}
-	// 5. Compute the outcome checks from the final sandbox state, then put the events in the producer contract order.
+	// 6. Compute the outcome checks from the final sandbox state, then put the events in the producer contract order.
 	checks := computeOutcomeChecks(definition, output)
 	orderedEvents, err := orderAgentEvalEvents(runID, output, checks)
 	if err != nil {
 		return err
 	}
-	// 6. Append the events to the run log, one by one.
+	// 7. Append the events to the run log, one by one.
 	return runner.appendAgentEvalEvents(runID, orderedEvents)
 }
 
@@ -139,7 +146,7 @@ func evalTimeoutFor(definition build.AgentDefinition) time.Duration {
 }
 
 // prepareSandbox removes and re-creates the sandbox of the run and fills it. It returns the sandbox folder (R34).
-func (runner *AgentSDKEvalRunner) prepareSandbox(definition build.AgentDefinition, node designmodels.SpecNode, runID string, caseInput json.RawMessage) (string, error) {
+func (runner *AgentSDKEvalRunner) prepareSandbox(definition build.AgentDefinition, node designmodels.SpecNode, runID string, caseInput json.RawMessage, apiKey string) (string, error) {
 	sandboxDirectory := filepath.Join(runner.dependencies.SandboxDirectory, runID)
 	if err := os.RemoveAll(sandboxDirectory); err != nil {
 		return "", verifyerrors.NewErrAgentEvalRunFailed(runID, "could not clear the sandbox", err)
@@ -165,7 +172,17 @@ func (runner *AgentSDKEvalRunner) prepareSandbox(definition build.AgentDefinitio
 	if err := os.Symlink(runner.dependencies.SDKModulesDirectory, filepath.Join(sandboxDirectory, "node_modules")); err != nil {
 		return "", verifyerrors.NewErrAgentEvalRunFailed(runID, "could not link node_modules", err)
 	}
+	if err := saveKeyInSandbox(sandboxDirectory, apiKey); err != nil {
+		return "", verifyerrors.NewErrAgentEvalRunFailed(runID, "could not save the OpenRouter key in the sandbox", err)
+	}
 	return sandboxDirectory, nil
+}
+
+// saveKeyInSandbox saves the user's key in the sandbox's own forge folder (its FORGE_DIR), readable by the owner only.
+func saveKeyInSandbox(sandboxDirectory string, apiKey string) error {
+	sandboxForgeStore := storage.NewLocalFileStore(filepath.Join(sandboxDirectory, agentEvalStateDirectoryName))
+	credentials := sharedmodels.Credentials{SchemaVersion: sharedmodels.CredentialsSchemaVersion, OpenRouterAPIKey: apiKey}
+	return sharedrepositories.NewCredentialsRepository(sandboxForgeStore).SaveCredentials(credentials)
 }
 
 // writePromptAndCase writes prompts/<node id>.md and eval_case.json into the sandbox.

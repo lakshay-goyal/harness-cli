@@ -12,6 +12,7 @@ import (
 
 	"harness_cli/internal/logger"
 	"harness_cli/internal/models/sharedmodels"
+	"harness_cli/internal/testutil"
 )
 
 // Fixtures are built at run time by concatenation so no secret-shaped literal sits in the repo (D13).
@@ -535,5 +536,20 @@ func TestSecretTestFilesContainNoSecretShapedLiterals(t *testing.T) {
 				t.Errorf("%s holds a secret-shaped literal (%s) at byte %d", testFile, match.Rule, match.Start)
 			}
 		}
+	}
+}
+
+// ADR 0008: an OpenRouter key (sk-or-v1-…) is a literal secret: the scanner finds it and RedactText hides it whole.
+func TestSecretScannerFindsAndRedactsAnOpenRouterKey(t *testing.T) {
+	text := "ANTHROPIC_AUTH_TOKEN " + testutil.TestOpenRouterAPIKey + " was used"
+
+	matches := NewSecretScanner().FindLiteralSecrets(text)
+	redacted := RedactText(text, nil)
+
+	if len(matches) == 0 {
+		t.Fatalf("expected the OpenRouter key to be found in %q", text)
+	}
+	if strings.Contains(redacted, "sk-or-v1") || strings.Contains(redacted, "0123456789abcdef") {
+		t.Errorf("expected the key hidden, got %q", redacted)
 	}
 }

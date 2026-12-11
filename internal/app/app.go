@@ -18,6 +18,7 @@ import (
 	"harness_cli/internal/adapters/deployadapters"
 	"harness_cli/internal/adapters/eventadapters"
 	"harness_cli/internal/adapters/judgeadapters"
+	"harness_cli/internal/adapters/openrouteradapters"
 	"harness_cli/internal/adapters/processadapters"
 	"harness_cli/internal/adapters/webadapters"
 	"harness_cli/internal/apperrors/sharederrors"
@@ -65,18 +66,22 @@ type App struct {
 	// It is separate from the .forge store that holds Forge's own files.
 	ProjectFileStore storage.FileStore
 	ProjectService   shared.ProjectService
-	PhaseService     shared.PhaseService
-	IntentService    intake.IntentService
-	SpecService      design.SpecService
-	EventLogService  shared.EventLogService
-	ProfileService   shared.ProfileService
-	ToolGateService  shared.ToolGateService
-	SecretScanner    shared.SecretScanner             // S13
-	SpecLintService  design.SpecLintService           // S12
-	RecipeService    intake.RecipeService             // S14
-	ProcessRunner    processadapters.ProcessRunner    // S18
-	CoreAdapter      coreadapters.ClosableCoreAdapter // S17; never nil
-	JudgeAdapter     judgeadapters.JudgeAdapter       // S18; never nil
+	LoginService     shared.LoginService // ADR 0008: the user's own OpenRouter key
+	// CredentialsDirectory is the absolute folder that holds credentials.json: the live forge folder, also for an
+	// update candidate (ADR 0008).
+	CredentialsDirectory string
+	PhaseService         shared.PhaseService
+	IntentService        intake.IntentService
+	SpecService          design.SpecService
+	EventLogService      shared.EventLogService
+	ProfileService       shared.ProfileService
+	ToolGateService      shared.ToolGateService
+	SecretScanner        shared.SecretScanner             // S13
+	SpecLintService      design.SpecLintService           // S12
+	RecipeService        intake.RecipeService             // S14
+	ProcessRunner        processadapters.ProcessRunner    // S18
+	CoreAdapter          coreadapters.ClosableCoreAdapter // S17; never nil
+	JudgeAdapter         judgeadapters.JudgeAdapter       // S18; never nil
 	// Wave 3.
 	CostService              shared.CostService      // S22
 	SlotEngine               intake.SlotEngine       // S25
@@ -173,6 +178,10 @@ type agentAdapters struct {
 	ProcessRunner processadapters.ProcessRunner
 	CoreAdapter   coreadapters.ClosableCoreAdapter
 	JudgeAdapter  judgeadapters.JudgeAdapter
+	// LoginService and CredentialsDirectory are the live project's, so an update candidate uses the user's key
+	// from the live forge folder (ADR 0008).
+	LoginService         shared.LoginService
+	CredentialsDirectory string
 }
 
 // newApplication builds every service in dependency order. sharedAdapters is nil for the live App and holds the
@@ -183,9 +192,13 @@ func newApplication(appConfig config.Config, forgeFileStore storage.FileStore, p
 		SecretScanner: shared.NewSecretScanner(), CurrentTime: currentTime}
 	builtRepositories := newRepositorySet(forgeFileStore, projectFileStore)
 	addProjectServices(application, builtRepositories)
+	err := useLiveLogin(application, sharedAdapters)
+	if err != nil {
+		return nil, err
+	}
 	addContractServices(application, builtRepositories)
 	addEventLogService(application, builtRepositories)
-	err := addAgentServices(application, builtRepositories)
+	err = addAgentServices(application, builtRepositories)
 	if err != nil {
 		return nil, err
 	}
@@ -255,12 +268,14 @@ func addLaterWaveServices(application *App, builtRepositories repositorySet, for
 // Later wire specs add one field per new repository.
 type repositorySet struct {
 	projectRepository sharedrepositories.ProjectRepository
-	auditRepository   sharedrepositories.AuditRepository
-	intentRepository  intakerepositories.IntentRepository
-	specRepository    designrepositories.SpecRepository
-	eventRepository   sharedrepositories.EventRepository
-	sessionRepository sharedrepositories.SessionRepository
-	profileRepository sharedrepositories.ProfileRepository
+	// credentialsRepository holds the user's OpenRouter key in .forge/credentials.json (ADR 0008).
+	credentialsRepository sharedrepositories.CredentialsRepository
+	auditRepository       sharedrepositories.AuditRepository
+	intentRepository      intakerepositories.IntentRepository
+	specRepository        designrepositories.SpecRepository
+	eventRepository       sharedrepositories.EventRepository
+	sessionRepository     sharedrepositories.SessionRepository
+	profileRepository     sharedrepositories.ProfileRepository
 	// Wave 2: research uses the .forge store, recipes are embedded, locks use the project store.
 	researchRepository researchrepositories.ResearchRepository
 	recipeRepository   intakerepositories.RecipeRepository
@@ -302,13 +317,14 @@ type repositorySet struct {
 // newRepositorySet builds every repository. Most use the .forge store; the lock repository uses the project store.
 func newRepositorySet(forgeFileStore storage.FileStore, projectFileStore storage.FileStore) repositorySet {
 	return repositorySet{
-		projectRepository: sharedrepositories.NewProjectRepository(forgeFileStore),
-		auditRepository:   sharedrepositories.NewAuditRepository(forgeFileStore),
-		intentRepository:  intakerepositories.NewIntentRepository(forgeFileStore),
-		specRepository:    designrepositories.NewSpecRepository(forgeFileStore),
-		eventRepository:   sharedrepositories.NewEventRepository(forgeFileStore),
-		sessionRepository: sharedrepositories.NewSessionRepository(forgeFileStore),
-		profileRepository: sharedrepositories.NewProfileRepository(forgeFileStore, assets.ProfileFiles),
+		projectRepository:     sharedrepositories.NewProjectRepository(forgeFileStore),
+		credentialsRepository: sharedrepositories.NewCredentialsRepository(storage.AsSecretFileStore(forgeFileStore)),
+		auditRepository:       sharedrepositories.NewAuditRepository(forgeFileStore),
+		intentRepository:      intakerepositories.NewIntentRepository(forgeFileStore),
+		specRepository:        designrepositories.NewSpecRepository(forgeFileStore),
+		eventRepository:       sharedrepositories.NewEventRepository(forgeFileStore),
+		sessionRepository:     sharedrepositories.NewSessionRepository(forgeFileStore),
+		profileRepository:     sharedrepositories.NewProfileRepository(forgeFileStore, assets.ProfileFiles),
 
 		researchRepository: researchrepositories.NewResearchRepository(forgeFileStore),
 		recipeRepository:   intakerepositories.NewRecipeRepository(assets.RecipeFiles, assets.RecipeLibraryDirectory),
@@ -347,11 +363,29 @@ func newRepositorySet(forgeFileStore storage.FileStore, projectFileStore storage
 	}
 }
 
-// addProjectServices builds the project and phase services on the one shared project repository.
+// addProjectServices builds the project, login and phase services. The login service checks keys with OpenRouter.
 func addProjectServices(application *App, builtRepositories repositorySet) {
 	application.ProjectService = shared.NewProjectService(builtRepositories.projectRepository, application.Logger, application.CurrentTime)
+	application.LoginService = shared.NewLoginService(builtRepositories.credentialsRepository,
+		openrouteradapters.NewKeyChecker(openrouteradapters.APIBaseURL), application.Logger)
 	application.PhaseService = shared.NewPhaseService(builtRepositories.projectRepository,
 		builtRepositories.auditRepository, application.Logger, application.CurrentTime)
+}
+
+// useLiveLogin sets where the user's OpenRouter key is read from. A candidate App (sharedAdapters given) uses the
+// live project's login and folder, because `forge login` saves the key in the live forge folder only.
+func useLiveLogin(application *App, sharedAdapters *agentAdapters) error {
+	if sharedAdapters != nil {
+		application.LoginService = sharedAdapters.LoginService
+		application.CredentialsDirectory = sharedAdapters.CredentialsDirectory
+		return nil
+	}
+	credentialsDirectory, err := absoluteForgeDirectory(application.Config)
+	if err != nil {
+		return err
+	}
+	application.CredentialsDirectory = credentialsDirectory
+	return nil
 }
 
 // addContractServices builds the intent and spec services.
@@ -484,7 +518,8 @@ func newCoreAdapter(application *App) (coreadapters.ClosableCoreAdapter, error) 
 	if err != nil {
 		return nil, err
 	}
-	return adapters.NewCoreAdapterFromConfig(coreConfig, sidecarConfig, application.ToolGateService, application.Logger)
+	return adapters.NewCoreAdapterFromConfig(coreConfig, sidecarConfig, application.ToolGateService,
+		application.LoginService.SavedOpenRouterAPIKey, application.Logger)
 }
 
 // newJudgeAdapter reads the judge settings and builds the judge named by FORGE_JUDGE.
@@ -766,7 +801,8 @@ func addEvalServices(application *App, builtRepositories repositorySet, projectD
 		builtRepositories.intentRepository, builtRepositories.researchRepository, builtRepositories.evalRepository,
 		evalSetGenerator, application.NodeRunner, application.JudgeAdapter,
 		verify.LLMEvalSettings{ProjectDirectory: projectDirectory, ForgeDirectory: forgeDirectory,
-			GoldenCaseModel: builderModelName()}, application.Logger, application.CurrentTime)
+			CredentialsDirectory: application.CredentialsDirectory, GoldenCaseModel: builderModelName()},
+		application.Logger, application.CurrentTime)
 	application.TrajectoryEvalService = verify.NewTrajectoryEvalService(application.SpecService,
 		builtRepositories.intentRepository, verify.NewEventLogTrajectorySource(builtRepositories.eventRepository, application.SpecService),
 		application.JudgeAdapter, application.Logger)
@@ -852,7 +888,8 @@ func addDeployServices(application *App, builtRepositories repositorySet, forgeF
 		NodeRunner: application.NodeRunner, ProcessRunner: application.ProcessRunner,
 		RunLock:          deployadapters.NewFileRunLock(filepath.Join(forgeDirectory, "deploy", "run.lock")),
 		ProjectFileStore: application.ProjectFileStore, SecretScanner: application.SecretScanner,
-		Logger: application.Logger, CurrentTime: application.CurrentTime, RandomSource: rand.Reader,
+		LoginService: application.LoginService,
+		Logger:       application.Logger, CurrentTime: application.CurrentTime, RandomSource: rand.Reader,
 	}, newDeploySettings(deployConfig, application.NodeConfig, forgeDirectory, projectDirectory))
 	return nil
 }
@@ -989,6 +1026,7 @@ func newAgentEvalRunner(application *App, builtRepositories repositorySet, proje
 		SandboxDirectory:    filepath.Join(forgeDirectory, "sandbox", "agent-eval"),
 		FixturesDirectory:   filepath.Join(projectDirectory, "tests", "fixtures"),
 		SDKModulesDirectory: filepath.Join(sidecarConfig.Home, "typescript", "node_modules"),
+		LoginService:        application.LoginService,
 	})
 	if err != nil {
 		return nil, sharederrors.NewErrBuildingApplication(agentEvalRunnerPart, err)
@@ -1192,8 +1230,15 @@ func newBenchRunnerDependencies(application *App, builtRepositories repositorySe
 		BenchRunRepository:     builtRepositories.benchRunRepository,
 		EmbeddedTaskRepository: openBenchTaskRepository(""),
 		OpenTaskDirectory:      openBenchTaskRepository,
+		LoginService:           application.LoginService,
+		OpenTaskCredentials:    openTaskCredentials,
 		Logger:                 application.Logger, Clock: application.CurrentTime, RandomSource: rand.Reader,
 	}
+}
+
+// openTaskCredentials opens the credentials file of a bench task's own forge folder on disk.
+func openTaskCredentials(absoluteForgeDirectory string) sharedrepositories.CredentialsRepository {
+	return sharedrepositories.NewCredentialsRepository(storage.NewLocalFileStore(absoluteForgeDirectory))
 }
 
 // newBenchRunnerSettings returns the fixed settings of the bench runner.
@@ -1242,7 +1287,8 @@ func addUpdateService(application *App, builtRepositories repositorySet, forgeFi
 	application.CandidateServicesFactory = candidateServicesFactory{
 		liveConfig: application.Config, forgeDirectory: forgeDirectory, logger: application.Logger,
 		sharedAdapters: agentAdapters{ProcessRunner: application.ProcessRunner, CoreAdapter: application.CoreAdapter,
-			JudgeAdapter: application.JudgeAdapter},
+			JudgeAdapter: application.JudgeAdapter, LoginService: application.LoginService,
+			CredentialsDirectory: application.CredentialsDirectory},
 	}
 	updateService, err := monitor.NewUpdateService(newUpdateDependencies(application, builtRepositories, forgeFileStore))
 	if err != nil {
