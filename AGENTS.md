@@ -8,8 +8,8 @@ place only; the detailed rules are in [`.claude/rules/`](.claude/rules/).
 
 **Forge** is a CLI harness, written in Go with [Cobra](https://github.com/spf13/cobra), that turns an
 automation idea into a researched, verified workflow. The product spec is
-[`architecture.html`](architecture.html) (the Forge PRD). How we build is
-[`guide.html`](guide.html).
+[`docs/reference/architecture.html`](docs/reference/architecture.html) (the Forge PRD). How we build is
+[`docs/reference/guide.html`](docs/reference/guide.html).
 
 Status: **v1** (feature 002). The full pipeline exists: init, intake, research, design, build, verify,
 simulate, deploy, monitor, update, adopt, bench and exec. The command list is in

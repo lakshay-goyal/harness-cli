@@ -1,6 +1,6 @@
 # 00 · PRD (as given)
 
-Source: [`architecture.html`](../../../architecture.html), Forge PRD v0.2, 2026-11-27. The text below is the PRD extracted from that file, unchanged. Section numbers (§1–§19) match the original.
+Source: [`architecture.html`](../../reference/architecture.html), Forge PRD v0.2, 2026-11-27. The text below is the PRD extracted from that file, unchanged. Section numbers (§1–§19) match the original.
 
 Scope of this feature: **the whole PRD** (F1–F16, the non-functional requirements, §14 safety, and milestones M0–M4), split into independent specs that are built in waves (see `08-workflow.md`).
 

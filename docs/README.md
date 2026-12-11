@@ -18,5 +18,5 @@ Start here. Every folder has one job.
 | [rfcs/](rfcs/) | Cross-feature design documents | proposing a big change |
 | [reference/](reference/) | Background material (PRD, engineering guide) | deep context |
 
-The two source documents, [`architecture.html`](../architecture.html) (Forge PRD) and
-[`guide.html`](../guide.html) (engineering guide), sit at the repo root.
+The two source documents, [`reference/architecture.html`](reference/architecture.html) (Forge PRD) and
+[`reference/guide.html`](reference/guide.html) (engineering guide), live in `reference/`.
