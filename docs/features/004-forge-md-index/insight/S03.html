@@ -1,0 +1,107 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>004 · S03 forge-index-service · what this spec really changed</title>
+<style>
+  :root { --ink:#1d2433; --muted:#5b6475; --line:#dde2ea; --soft:#f5f7fa; }
+  body { margin:0; font:15px/1.55 -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif; color:var(--ink); }
+  main { max-width:1040px; margin:0 auto; padding:32px 24px 64px; }
+  h1 { font-size:26px; margin:0 0 4px; } h2 { font-size:19px; margin:36px 0 12px; padding-bottom:6px; border-bottom:1px solid var(--line); }
+  .sub { color:var(--muted); }
+  table { width:100%; border-collapse:collapse; margin:8px 0 16px; font-size:14px; }
+  th, td { text-align:left; vertical-align:top; padding:7px 10px; border-bottom:1px solid var(--line); }
+  th { background:var(--soft); }
+  code { font:13px ui-monospace, Menlo, monospace; background:var(--soft); padding:1px 4px; border-radius:3px; }
+  pre.mermaid { border:1px solid var(--line); border-radius:6px; padding:12px; }
+  .open { color:#b26a00; font-weight:600; }
+</style>
+</head>
+<body>
+<main>
+<h1>S03 · ForgeIndexService</h1>
+<p class="sub">Feature <a href="../README.md">004-forge-md-index</a> · <a href="../07-insight.html">feature overview</a> · spec <code>specs/S03-forge-index-service.md</code> · branch <code>feature/004-S03-forge-index-service</code> · head <code>7c83c24</code></p>
+
+<h2>1. What it does</h2>
+<p>S03 adds the service that decides what FORGE.md says. <code>CreateForgeIndex</code> writes the fixed 15-line init file and keeps a file the user already has. <code>AddIndexPointsForPhase</code> adds each phase's fixed index points to the Forge block without duplicates and without touching user text. <code>ReadForgeIndexText</code> returns the file text, or an empty string when there is no file. It adds no command, no wiring and no decorator.</p>
+
+<h2>2. Where it sits</h2>
+<pre class="mermaid">
+flowchart LR
+  S04[S04 InitProject] --> SVC
+  S05[S05 decorators] --> SVC
+  SVC["services/shared<br/>forge_index_service.go"] --> MAP["mappers/sharedmappers<br/>forge_index_mapper.go"]
+  SVC --> REPO["S02 ForgeIndexRepository"]
+  MAP --> ASSET["assets header template"]
+  SVC -.typed errors.-> ERR["sharederrors (S02)"]
+</pre>
+
+<h2>3. The code path</h2>
+<pre class="mermaid">
+sequenceDiagram
+  participant C as caller (S04 / S05)
+  participant S as forgeIndexService
+  participant R as ForgeIndexRepository
+  C->>S: CreateForgeIndex(name, goal)
+  S->>R: ForgeIndexExists
+  alt exists
+    S-->>C: kept, LineCount 0
+  else missing
+    S->>S: ToNewForgeIndex (mapper)
+    S->>R: SaveForgeIndex (one write)
+    S-->>C: written, LineCount 15
+  end
+  C->>S: AddIndexPointsForPhase(phase)
+  S->>R: FindForgeIndex
+  alt not exist or no points
+    S-->>C: nil, nothing written
+  else points changed
+    S->>R: SaveForgeIndex
+    S-->>C: nil
+  end
+</pre>
+
+<h2>4. Files: planned vs done</h2>
+<table>
+<tr><th>file</th><th>planned</th><th>done (lines from <code>git diff --stat</code>)</th></tr>
+<tr><td><code>internal/mappers/sharedmappers/forge_index_mapper.go</code></td><td>yes</td><td>new, 66</td></tr>
+<tr><td><code>internal/mappers/sharedmappers/forge_index_mapper_test.go</code></td><td>yes</td><td>new, 198</td></tr>
+<tr><td><code>internal/services/shared/forge_index_service.go</code></td><td>yes</td><td>new, 291</td></tr>
+<tr><td><code>internal/services/shared/forge_index_service_test.go</code></td><td>yes</td><td>new, 1203</td></tr>
+<tr><td><code>specs/S03-forge-index-service.tests.md</code>, <code>reviews/S03-review.md</code>, <code>progress.md</code>, this page</td><td>docs of the stages</td><td>new or appended</td></tr>
+<tr><td>no <code>_guards.go</code>, <code>app.go</code>, model, error or asset</td><td>none planned</td><td>none changed (OQ9)</td></tr>
+</table>
+
+<h2>5. Data and files touched</h2>
+<p>Only <code>FORGE.md</code> at the project root, through the S02 repository. Init writes it once. A phase rewrites only the Forge block, and only when a point is new or its description changed. Nothing under the forge folder is touched.</p>
+
+<h2>6. What the tests prove</h2>
+<table>
+<tr><th>rows</th><th>proves</th><th>status</th></tr>
+<tr><td>T01–T06 (mapper)</td><td>goal on one line, line breaks as spaces, placeholder, folder cleaning, no token expansion, 11-line header</td><td>green</td></tr>
+<tr><td>T07–T09</td><td>folder from project root, fixed points per phase, no denied path, 15 points at most</td><td>green</td></tr>
+<tr><td>T10–T14</td><td>init file byte for byte, 15 lines, kept file, typed write errors</td><td>green</td></tr>
+<tr><td>T15–T24, T27</td><td>growth, no duplicate, in-place replace, user text kept, missing file, no cut of long files</td><td>green</td></tr>
+<tr><td>T25–T26</td><td>read returns text, empty or typed error</td><td>green</td></tr>
+<tr><td>T28–T30 (added)</td><td>logging only on the create failure; FORGE_DIR moved between phases; symbolic link not read</td><td>green</td></tr>
+</table>
+<p>30 of 30 test functions pass. Changed-code coverage 100% (service package 95.2%, mapper 100%). The reviewer ran 14 mutants: 12 killed, 1 equivalent, 1 gap that was closed by pinning folders <code>.</code> and <code>/abs/forge</code> in T08. <code>make verify</code> (lead's run) exit 0: coverage total 93.4%, lint 0 issues. NOT RUN: python sidecar (pytest missing), 4 TypeScript sidecar subtests, Windows paths.</p>
+
+<h2>7. What it can break</h2>
+<p>Nothing today: no code calls the service until S04 to S06. After wiring, a user-edited Forge block loses lines that are not point lines when a phase changes the block (S02 design). Two Forge processes writing at once can lose a user's edit. Old points stay when FORGE_DIR moves (D17).</p>
+
+<h2>8. What is left</h2>
+<ul>
+<li class="open">F04 (minor, human): the forge folder is cleaned in the constructor, <code>IndexPointsForPhase</code> and the mapper. Accept with a comment, or drop the constructor's clean.</li>
+<li class="open">F07 (minor, human): <code>progress.md</code> lines carry no <code>HH:MM</code>.</li>
+<li class="open">N01: free text inside the Forge block is dropped when the block is rewritten (S02 design, for the human).</li>
+<li class="open">Merge into <code>feature/004-forge-md-index</code>: for the human.</li>
+</ul>
+</main>
+<script type="module">
+import mermaid from "https://cdn.jsdelivr.net/npm/mermaid@10/dist/mermaid.esm.min.mjs";
+mermaid.initialize({ startOnLoad: true });
+</script>
+</body>
+</html>

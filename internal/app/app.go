@@ -66,7 +66,11 @@ type App struct {
 	// It is separate from the .forge store that holds Forge's own files.
 	ProjectFileStore storage.FileStore
 	ProjectService   shared.ProjectService
-	LoginService     shared.LoginService // ADR 0008: the user's own OpenRouter key
+	// ForgeIndexService is the project's FORGE.md service, built once in addProjectServices; the live PhaseService
+	// and ProfileService are wrapped with it (D98, D80). In a candidate App this is the live project's service: read
+	// only. Never wrap a candidate's PhaseService with it (D91, D94).
+	ForgeIndexService shared.ForgeIndexService
+	LoginService      shared.LoginService // ADR 0008: the user's own OpenRouter key
 	// CredentialsDirectory is the absolute folder that holds credentials.json: the live forge folder, also for an
 	// update candidate (ADR 0008).
 	CredentialsDirectory string
@@ -182,6 +186,8 @@ type agentAdapters struct {
 	// from the live forge folder (ADR 0008).
 	LoginService         shared.LoginService
 	CredentialsDirectory string
+	// ForgeIndexService is the live project's, so candidate prompts read the live FORGE.md (D91).
+	ForgeIndexService shared.ForgeIndexService
 }
 
 // newApplication builds every service in dependency order. sharedAdapters is nil for the live App and holds the
@@ -191,11 +197,15 @@ func newApplication(appConfig config.Config, forgeFileStore storage.FileStore, p
 	application := &App{Config: appConfig, Logger: appLogger, ProjectFileStore: projectFileStore,
 		SecretScanner: shared.NewSecretScanner(), CurrentTime: currentTime}
 	builtRepositories := newRepositorySet(forgeFileStore, projectFileStore)
-	addProjectServices(application, builtRepositories)
+	if err := addProjectServices(application, builtRepositories); err != nil {
+		return nil, err
+	}
 	err := useLiveLogin(application, sharedAdapters)
 	if err != nil {
 		return nil, err
 	}
+	useLiveForgeIndex(application, sharedAdapters)
+	wrapPhaseServiceToGrowForgeIndex(application, sharedAdapters)
 	addContractServices(application, builtRepositories)
 	addEventLogService(application, builtRepositories)
 	err = addAgentServices(application, builtRepositories)
@@ -268,6 +278,8 @@ func addLaterWaveServices(application *App, builtRepositories repositorySet, for
 // Later wire specs add one field per new repository.
 type repositorySet struct {
 	projectRepository sharedrepositories.ProjectRepository
+	// forgeIndexRepository reads and writes FORGE.md in the project store.
+	forgeIndexRepository sharedrepositories.ForgeIndexRepository
 	// credentialsRepository holds the user's OpenRouter key in .forge/credentials.json (ADR 0008).
 	credentialsRepository sharedrepositories.CredentialsRepository
 	auditRepository       sharedrepositories.AuditRepository
@@ -318,6 +330,7 @@ type repositorySet struct {
 func newRepositorySet(forgeFileStore storage.FileStore, projectFileStore storage.FileStore) repositorySet {
 	return repositorySet{
 		projectRepository:     sharedrepositories.NewProjectRepository(forgeFileStore),
+		forgeIndexRepository:  sharedrepositories.NewForgeIndexRepository(projectFileStore),
 		credentialsRepository: sharedrepositories.NewCredentialsRepository(storage.AsSecretFileStore(forgeFileStore)),
 		auditRepository:       sharedrepositories.NewAuditRepository(forgeFileStore),
 		intentRepository:      intakerepositories.NewIntentRepository(forgeFileStore),
@@ -363,13 +376,29 @@ func newRepositorySet(forgeFileStore storage.FileStore, projectFileStore storage
 	}
 }
 
-// addProjectServices builds the project, login and phase services. The login service checks keys with OpenRouter.
-func addProjectServices(application *App, builtRepositories repositorySet) {
-	application.ProjectService = shared.NewProjectService(builtRepositories.projectRepository, application.Logger, application.CurrentTime)
+// addProjectServices builds the FORGE.md, project, login and phase services. The project service runs git in the
+// absolute project folder; the login service checks keys with OpenRouter.
+func addProjectServices(application *App, builtRepositories repositorySet) error {
+	projectDirectory, err := absoluteProjectDirectory(application.Config)
+	if err != nil {
+		return err
+	}
+	forgeDirectory, err := absoluteForgeDirectory(application.Config)
+	if err != nil {
+		return err
+	}
+	application.ForgeIndexService = shared.NewForgeIndexService(builtRepositories.forgeIndexRepository,
+		shared.ForgeIndexSettings{ForgeFolderPath: shared.ForgeFolderPathFromProjectRoot(projectDirectory, forgeDirectory)},
+		application.Logger)
+	// The git runner has its own stateless process runner: App.ProcessRunner is built later (D63).
+	gitRunner := processadapters.NewGitRunner(processadapters.NewProcessRunner())
+	application.ProjectService = shared.NewProjectService(builtRepositories.projectRepository,
+		application.ForgeIndexService, gitRunner, projectDirectory, application.Logger, application.CurrentTime)
 	application.LoginService = shared.NewLoginService(builtRepositories.credentialsRepository,
 		openrouteradapters.NewKeyChecker(openrouteradapters.APIBaseURL), application.Logger)
 	application.PhaseService = shared.NewPhaseService(builtRepositories.projectRepository,
 		builtRepositories.auditRepository, application.Logger, application.CurrentTime)
+	return nil
 }
 
 // useLiveLogin sets where the user's OpenRouter key is read from. A candidate App (sharedAdapters given) uses the
@@ -386,6 +415,26 @@ func useLiveLogin(application *App, sharedAdapters *agentAdapters) error {
 	}
 	application.CredentialsDirectory = credentialsDirectory
 	return nil
+}
+
+// useLiveForgeIndex makes a candidate App's agents read the live project's FORGE.md (D91). It changes nothing for the
+// live App or for shared adapters without a ForgeIndexService (D96).
+func useLiveForgeIndex(application *App, sharedAdapters *agentAdapters) {
+	if sharedAdapters == nil || sharedAdapters.ForgeIndexService == nil {
+		return
+	}
+	application.ForgeIndexService = sharedAdapters.ForgeIndexService
+}
+
+// wrapPhaseServiceToGrowForgeIndex makes the live App's completed phases grow FORGE.md. A candidate App
+// (sharedAdapters given) keeps its PhaseService unwrapped, so it never adds index points to any FORGE.md (D91).
+// It runs before addEventLogService, so every later service reads the wrapped PhaseService (D98).
+func wrapPhaseServiceToGrowForgeIndex(application *App, sharedAdapters *agentAdapters) {
+	if sharedAdapters != nil {
+		return
+	}
+	application.PhaseService = shared.NewForgeIndexingPhaseService(application.PhaseService,
+		application.ForgeIndexService, application.Logger)
 }
 
 // addContractServices builds the intent and spec services.
@@ -407,7 +456,10 @@ func addAgentServices(application *App, builtRepositories repositorySet) error {
 	if err != nil {
 		return err
 	}
-	application.ProfileService = shared.NewProfileService(builtRepositories.profileRepository, application.Logger)
+	// Builder-side prompts carry FORGE.md; the wrap is here, before the tool gate reads ProfileService (D80).
+	application.ProfileService = shared.NewForgeIndexProfileService(
+		shared.NewProfileService(builtRepositories.profileRepository, application.Logger),
+		application.ForgeIndexService, application.Logger)
 	application.ToolGateService = shared.NewToolGateService(application.ProfileService, toolGateSettings,
 		shared.ResolveExistingPath, application.Logger)
 	return nil
@@ -733,6 +785,16 @@ func absoluteForgeDirectory(appConfig config.Config) (string, error) {
 		return "", sharederrors.NewErrBuildingApplication(config.ForgeDirectoryEnvName, err)
 	}
 	return forgeDirectory, nil
+}
+
+// absoluteProjectDirectory returns FORGE_PROJECT_DIR made absolute, the folder git runs in. It is a third copy of
+// this filepath.Abs call (newToolGateSettings, addUsePolicyService); merging them is a later clean-up (D63).
+func absoluteProjectDirectory(appConfig config.Config) (string, error) {
+	projectDirectory, err := filepath.Abs(appConfig.ProjectDirectory)
+	if err != nil {
+		return "", sharederrors.NewErrBuildingApplication(config.ProjectDirectoryEnvName, err)
+	}
+	return projectDirectory, nil
 }
 
 // builderModelName returns FORGE_BUILDER_MODEL, or the default model when the core settings are bad.
@@ -1288,7 +1350,7 @@ func addUpdateService(application *App, builtRepositories repositorySet, forgeFi
 		liveConfig: application.Config, forgeDirectory: forgeDirectory, logger: application.Logger,
 		sharedAdapters: agentAdapters{ProcessRunner: application.ProcessRunner, CoreAdapter: application.CoreAdapter,
 			JudgeAdapter: application.JudgeAdapter, LoginService: application.LoginService,
-			CredentialsDirectory: application.CredentialsDirectory},
+			CredentialsDirectory: application.CredentialsDirectory, ForgeIndexService: application.ForgeIndexService},
 	}
 	updateService, err := monitor.NewUpdateService(newUpdateDependencies(application, builtRepositories, forgeFileStore))
 	if err != nil {

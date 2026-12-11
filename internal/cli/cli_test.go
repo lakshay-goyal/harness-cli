@@ -7,6 +7,7 @@ import (
 	"errors"
 	"io/fs"
 	"os"
+	"os/exec"
 	"path/filepath"
 	"sort"
 	"strings"
@@ -60,10 +61,10 @@ func runForge(application *app.App, arguments ...string) commandResult {
 	return commandResult{exitCode: exitCode, standardOutput: standardOutput.String(), errorOutput: errorOutput.String()}
 }
 
-// newTestApp builds the whole App on memory stores and fails the test if it cannot be built (E12).
+// newTestApp builds the whole App on memory stores, with a temporary project folder (004 D26), and fails the test if it cannot be built (E12).
 func newTestApp(t *testing.T) *app.App {
 	t.Helper()
-	application, err := app.NewAppWithDependencies(config.Config{}, storage.NewMemoryFileStore(), storage.NewMemoryFileStore(), testutil.DiscardLogger())
+	application, err := app.NewAppWithDependencies(config.Config{ProjectDirectory: t.TempDir()}, storage.NewMemoryFileStore(), storage.NewMemoryFileStore(), testutil.DiscardLogger())
 	if err != nil {
 		t.Fatalf("could not build the test app: %v", err)
 	}
@@ -115,7 +116,7 @@ func TestVersionPrintsTheVersion(t *testing.T) {
 	}
 }
 
-// T32 (R18): init built from a service alone creates the project and prints the same line as before.
+// T32 (R18) and T16 (004 R10): init built from a service alone creates the project and prints the three lines.
 func TestInitCommandBuiltFromAServiceCreatesTheProject(t *testing.T) {
 	fileStore := storage.NewMemoryFileStore()
 	projectService := newTestProjectService(fileStore)
@@ -125,8 +126,9 @@ func TestInitCommandBuiltFromAServiceCreatesTheProject(t *testing.T) {
 	if result.ExitCode != sharederrors.ExitCodeSuccess {
 		t.Fatalf("expected success, got exit %d and stderr %q", result.ExitCode, result.Stderr)
 	}
-	if result.Stdout != "Created forge project \"demo\" (phase: intake)\n" {
-		t.Errorf("unexpected output %q", result.Stdout)
+	expectedStdout := "Created forge project \"demo\" (phase: intake)\nGit: already inside a repository, left alone\nFORGE.md: written (15 lines)\n"
+	if result.Stdout != expectedStdout {
+		t.Errorf("expected output %q, got %q", expectedStdout, result.Stdout)
 	}
 	exists, err := fileStore.FileExists("state.json")
 	if err != nil || !exists {
@@ -138,7 +140,7 @@ func TestInitCommandBuiltFromAServiceCreatesTheProject(t *testing.T) {
 func TestStatusCommandBuiltFromAServiceShowsTheProject(t *testing.T) {
 	t.Run("project exists", func(t *testing.T) {
 		projectService := newTestProjectService(storage.NewMemoryFileStore())
-		if _, err := projectService.InitProject(requests.InitProjectRequest{Name: "demo", Goal: "post to X"}); err != nil {
+		if _, err := projectService.InitProject(context.Background(), requests.InitProjectRequest{Name: "demo", Goal: "post to X"}); err != nil {
 			t.Fatalf("init failed: %v", err)
 		}
 
@@ -165,11 +167,14 @@ func TestStatusCommandBuiltFromAServiceShowsTheProject(t *testing.T) {
 	})
 }
 
-// T34 (R17): init writes state.json into the forge store only; the App keeps the project store separately.
+// T34 (R17) and T17 (004 R04, R01): init writes state.json into the forge store and FORGE.md into the project store.
 func TestInitWritesStateIntoTheForgeStoreNotTheProjectStore(t *testing.T) {
+	temporaryFolder := t.TempDir()
+	t.Setenv("GIT_CEILING_DIRECTORIES", filepath.Dir(temporaryFolder))
 	forgeFileStore := storage.NewMemoryFileStore()
 	projectFileStore := storage.NewMemoryFileStore()
-	application, err := app.NewAppWithDependencies(config.Config{}, forgeFileStore, projectFileStore, testutil.DiscardLogger())
+	testConfig := config.Config{ForgeDirectory: filepath.Join(temporaryFolder, ".forge"), ProjectDirectory: temporaryFolder}
+	application, err := app.NewAppWithDependencies(testConfig, forgeFileStore, projectFileStore, testutil.DiscardLogger())
 	if err != nil {
 		t.Fatalf("could not build the test app: %v", err)
 	}
@@ -182,13 +187,75 @@ func TestInitWritesStateIntoTheForgeStoreNotTheProjectStore(t *testing.T) {
 	if application.ProjectFileStore != storage.FileStore(projectFileStore) {
 		t.Error("expected App.ProjectFileStore to be the second store")
 	}
+	if application.ForgeIndexService == nil {
+		t.Error("expected App.ForgeIndexService to be built")
+	}
 	inForgeStore, forgeError := forgeFileStore.FileExists("state.json")
 	if forgeError != nil || !inForgeStore {
 		t.Errorf("expected state.json in the forge store, got exists=%v err=%v", inForgeStore, forgeError)
 	}
 	projectFiles, listError := projectFileStore.ListFiles("")
-	if listError != nil || len(projectFiles) != 0 {
-		t.Errorf("expected the project store to stay empty, got %q (err %v)", projectFiles, listError)
+	if listError != nil || len(projectFiles) != 1 || projectFiles[0] != "FORGE.md" {
+		t.Fatalf("expected the project store to hold exactly FORGE.md, got %q (err %v)", projectFiles, listError)
+	}
+	forgeIndexData, readError := projectFileStore.ReadFile("FORGE.md")
+	if readError != nil || !strings.Contains(string(forgeIndexData), "- `.forge/state.json`: ") {
+		t.Errorf("expected FORGE.md to point at .forge/state.json, got %q (err %v)", forgeIndexData, readError)
+	}
+	outputLines := strings.Split(result.standardOutput, "\n")
+	if len(outputLines) < 2 {
+		t.Fatalf("expected at least two output lines, got %q", result.standardOutput)
+	}
+	if _, lookError := exec.LookPath("git"); lookError != nil {
+		if !strings.HasPrefix(outputLines[1], "Warning: git skipped (") {
+			t.Errorf("expected a skipped git line without git, got %q", outputLines[1])
+		}
+		return
+	}
+	if expectedLine := "Git: initialized a new repository in " + temporaryFolder; outputLines[1] != expectedLine {
+		t.Errorf("expected line 2 %q, got %q", expectedLine, outputLines[1])
+	}
+	if _, statError := os.Stat(filepath.Join(temporaryFolder, ".git")); statError != nil {
+		t.Errorf("expected a .git folder in the project folder, got %v", statError)
+	}
+}
+
+// 004 S04 review F01 (R01.4); no manifest row yet: a relative project folder is made absolute, so git runs in, and the output names, the real folder.
+func TestInitMakesARelativeProjectFolderAbsolute(t *testing.T) {
+	temporaryFolder := t.TempDir()
+	t.Setenv("GIT_CEILING_DIRECTORIES", filepath.Dir(temporaryFolder))
+	t.Chdir(temporaryFolder)
+	workingFolder, getwdError := os.Getwd()
+	if getwdError != nil {
+		t.Fatalf("could not read the working folder: %v", getwdError)
+	}
+	forgeFileStore := storage.NewMemoryFileStore()
+	projectFileStore := storage.NewMemoryFileStore()
+	testConfig := config.Config{ForgeDirectory: ".forge", ProjectDirectory: "."}
+	application, err := app.NewAppWithDependencies(testConfig, forgeFileStore, projectFileStore, testutil.DiscardLogger())
+	if err != nil {
+		t.Fatalf("could not build the test app: %v", err)
+	}
+
+	result := runForge(application, "init", "demo")
+
+	if result.exitCode != sharederrors.ExitCodeSuccess {
+		t.Fatalf("init failed with %d: %s", result.exitCode, result.errorOutput)
+	}
+	outputLines := strings.Split(result.standardOutput, "\n")
+	if len(outputLines) < 2 {
+		t.Fatalf("expected at least two output lines, got %q", result.standardOutput)
+	}
+	if _, lookError := exec.LookPath("git"); lookError != nil {
+		if !strings.HasPrefix(outputLines[1], "Warning: git skipped (") {
+			t.Errorf("expected a skipped git line without git, got %q", outputLines[1])
+		}
+	} else if expectedLine := "Git: initialized a new repository in " + workingFolder; outputLines[1] != expectedLine {
+		t.Errorf("expected line 2 %q, got %q", expectedLine, outputLines[1])
+	}
+	forgeIndexData, readError := projectFileStore.ReadFile("FORGE.md")
+	if readError != nil || !strings.Contains(string(forgeIndexData), "- `.forge/state.json`: ") {
+		t.Errorf("expected FORGE.md to point at .forge/state.json, got %q (err %v)", forgeIndexData, readError)
 	}
 }
 
@@ -1041,8 +1108,9 @@ func waveSevenNewAppWithBuiltReadOnlyProject(t *testing.T) (*app.App, storage.Fi
 		t.Fatalf("could not save the intent: %v", err)
 	}
 	projectRepository := sharedrepositories.NewProjectRepository(forgeFileStore)
-	projectService := shared.NewProjectService(projectRepository, testutil.DiscardLogger(), time.Now)
-	if _, err := projectService.InitProject(requests.InitProjectRequest{Name: "demo", Goal: "digest rows"}); err != nil {
+	projectService := shared.NewProjectService(projectRepository, newSeedForgeIndexService(), &testutil.FakeGitRunner{InsideRepository: true},
+		"/test/project", testutil.DiscardLogger(), time.Now)
+	if _, err := projectService.InitProject(context.Background(), requests.InitProjectRequest{Name: "demo", Goal: "digest rows"}); err != nil {
 		t.Fatalf("could not init the project: %v", err)
 	}
 	phaseService := shared.NewPhaseService(projectRepository, sharedrepositories.NewAuditRepository(forgeFileStore), testutil.DiscardLogger(), time.Now)
@@ -1255,6 +1323,12 @@ func waveEightRequireWorkspaceRefused(t *testing.T, err error) {
 	}
 }
 
+// newSeedForgeIndexService builds a FORGE.md service on a memory store of its own, for tests that only seed a project.
+func newSeedForgeIndexService() shared.ForgeIndexService {
+	return shared.NewForgeIndexService(
+		sharedrepositories.NewForgeIndexRepository(storage.NewMemoryFileStore()), shared.ForgeIndexSettings{}, testutil.DiscardLogger())
+}
+
 // waveEightSeedCandidateProject writes the x-posting spec and a fresh project state into the workspace folders.
 func waveEightSeedCandidateProject(t *testing.T, forgeDirectory string, workspace monitormodels.UpdateWorkspace) {
 	t.Helper()
@@ -1263,8 +1337,9 @@ func waveEightSeedCandidateProject(t *testing.T, forgeDirectory string, workspac
 	if err := candidateForgeStore.WriteFile("spec.yaml", testutil.SpecTestdata(t, "x_posting_valid.yaml")); err != nil {
 		t.Fatalf("could not write the candidate spec: %v", err)
 	}
-	projectService := shared.NewProjectService(sharedrepositories.NewProjectRepository(candidateForgeStore), testutil.DiscardLogger(), testutil.FixedClock())
-	if _, err := projectService.InitProject(requests.InitProjectRequest{Name: "candidate", Goal: "post to X"}); err != nil {
+	projectService := shared.NewProjectService(sharedrepositories.NewProjectRepository(candidateForgeStore), newSeedForgeIndexService(),
+		&testutil.FakeGitRunner{InsideRepository: true}, "/test/project", testutil.DiscardLogger(), testutil.FixedClock())
+	if _, err := projectService.InitProject(context.Background(), requests.InitProjectRequest{Name: "candidate", Goal: "post to X"}); err != nil {
 		t.Fatalf("could not init the candidate project: %v", err)
 	}
 }
@@ -1634,7 +1709,9 @@ func waveNineNewScriptedApp(t *testing.T) *app.App {
 
 	t.Setenv("FORGE_CORE", "scripted")
 	t.Setenv("FORGE_DEPLOYER", "fake")
-	application, err := app.NewAppWithDependencies(config.Config{}, storage.NewMemoryFileStore(), storage.NewMemoryFileStore(), testutil.DiscardLogger())
+	projectDirectory := t.TempDir()
+	t.Setenv("GIT_CEILING_DIRECTORIES", filepath.Dir(projectDirectory))
+	application, err := app.NewAppWithDependencies(config.Config{ProjectDirectory: projectDirectory}, storage.NewMemoryFileStore(), storage.NewMemoryFileStore(), testutil.DiscardLogger())
 	if err != nil {
 		t.Fatalf("expected no error, got %v", err)
 	}
@@ -1855,7 +1932,9 @@ func waveTwelveNewScriptedApp(t *testing.T) *app.App {
 
 	t.Setenv("FORGE_CORE", "scripted")
 	t.Setenv("FORGE_DEPLOYER", "fake")
-	application, err := app.NewAppWithDependencies(config.Config{}, storage.NewMemoryFileStore(), storage.NewMemoryFileStore(), testutil.DiscardLogger())
+	projectDirectory := t.TempDir()
+	t.Setenv("GIT_CEILING_DIRECTORIES", filepath.Dir(projectDirectory))
+	application, err := app.NewAppWithDependencies(config.Config{ProjectDirectory: projectDirectory}, storage.NewMemoryFileStore(), storage.NewMemoryFileStore(), testutil.DiscardLogger())
 	if err != nil {
 		t.Fatalf("could not build the test app: %v", err)
 	}
@@ -2145,6 +2224,7 @@ func TestMetricsNorthStarDefaultsToTheProjectFolder(t *testing.T) {
 	t.Setenv("FORGE_DEPLOYER", "fake")
 	// D13: the forge folder sits inside the project folder, which is the default layout.
 	projectDirectory := t.TempDir()
+	t.Setenv("GIT_CEILING_DIRECTORIES", filepath.Dir(projectDirectory))
 	forgeDirectory := filepath.Join(projectDirectory, ".forge")
 	liveConfig := config.Config{ForgeDirectory: forgeDirectory, ProjectDirectory: projectDirectory}
 	application, err := app.NewAppWithDependencies(liveConfig, storage.NewLocalFileStore(forgeDirectory),
