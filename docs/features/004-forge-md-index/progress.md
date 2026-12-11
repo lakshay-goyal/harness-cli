@@ -70,3 +70,25 @@ Format: `- YYYY-MM-DD HH:MM · <skill> · done|blocked|skipped · <summary>`
 - 2026-12-11 22:12 · feature-insight · done · S06: insight/S06.html (8 sections, 2 Mermaid diagrams; numbers from git diff --numstat and the lead's GOFLAGS=-count=1 make verify on 7abe986); open: merge for the human, OQ1/OQ2/OQ4/OQ7/OQ8/D89 defaults, python-sidecar NOT RUN, Windows NOT RUN
 - 2026-12-11 22:36 · feature-review-branch · done · worktree ../harness_cli-worktrees/004-branch, branch feature/004-branch-review from 9add994; diff base df747fc (003 tip, not main); 5 parallel code-reviewer checks: 0 blockers, 4 majors (C01 cli tests ran git in the source tree, TC01 untested \r cut, DC01/DC02 docs), 15 minors, 16 nits; code-fixer fixed every fixer-owned finding in 4db28ad; lead GOFLAGS=-count=1 make verify exit 0 on 4db28ad (python-sidecar NOT RUN: pytest missing; 4 TS sidecar subtests NOT RUN); changed-statement coverage 98.6%, total 93.4%; 139/139 manifest rows green; flaky watch: no FAIL in any run, not reproduced; 11 items open for the human; verdict ready to merge; human not asked (lead's instruction); reviews/branch-review.md
 - 2026-12-11 22:36 · docs-writing · done · README.md (what it does, user-visible changes incl. .write-<random>.tmp leftovers and the changed raw error text from S02 F09, files by layer, rules, data, tests, open items), 001 README rules rows (DC02), forge-explained.html FILES/TESTS/GRAPH regenerated from HEAD (668 files, 529 test files; DC12), features index row done; shared docs (overview, errors-and-validation, design-patterns, testing-strategy, glossary, onboarding, AGENTS.md assets row) updated in 4db28ad; every cited path and test name checked
+
+## Final report · 2026-12-11
+Feature: 004-forge-md-index   Branch: feature/004-forge-md-index (5794029, diff base df747fc = 003 tip)
+| stage | result | output |
+|---|---|---|
+| A understand | done | 01–07, gate Q01–Q09 + Q05b answered by the human |
+| B plan | done | 08-workflow (6 specs, 4 waves), RFC approved with changes (D90–D93) |
+| C build | done | S01–S06 merged |
+| D finish | done | branch review ready to merge; docs updated; make verify exit 0 |
+
+| spec | tier | tests (green/total) | review verdict |
+|---|---|---|---|
+| S01 git-runner | standard | 13/13 | ready |
+| S02 forge-index-store | deep | 39/39 | ready |
+| S03 forge-index-service | standard | 30/30 | ready |
+| S04 init-git-and-index | deep | 26/26 | ready |
+| S05 forge-index-decorators | deep | 19/19 | ready |
+| S06 wire-wave-3 | light | 13/13 | ready |
+
+Checks (final, on 5794029): fmt-check passed · vet passed · build passed · test passed · test-race passed · test-e2e passed · test-runtime passed · cover passed (93.4%) · lint passed · test-sidecars TypeScript passed (4 subtests NOT RUN) · test-sidecars Python NOT RUN (pytest missing) · no-git binary run NOT RUN · Windows NOT RUN
+Open: D93/D49 AppendFile links · D73 tag loop merge · D63/D100/L01/L04 duplications · D89 forge new cancel path · branch-review C02, C03, C04, L02, TC03, TC04, DC16, SC01, SC02
+Next step for the human: choose PR / merge into main (main lacks 003; 004 sits on top of it)
