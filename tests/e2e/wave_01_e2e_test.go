@@ -130,7 +130,7 @@ func TestForgeEnvironmentKeepsNamesThatOnlyLookLikeForgeVariables(t *testing.T) 
 	}
 }
 
-// T07 (R04, R07, E04): S02 T39 with FORGE_PROJECT_DIR pointing at a missing folder.
+// T07 (R04, R07, E04): S02 T39 with FORGE_PROJECT_DIR pointing at a missing folder; changed by 004 T20: the folder is now created by FORGE.md.
 func TestInitWithProjectDirectoryOutsideStillWritesStateIntoForgeDir(t *testing.T) {
 	workingDirectory := t.TempDir()
 	missingProjectDirectory := filepath.Join(t.TempDir(), "missing")
@@ -147,9 +147,26 @@ func TestInitWithProjectDirectoryOutsideStillWritesStateIntoForgeDir(t *testing.
 	if _, err := os.Stat(filepath.Join(workingDirectory, ".forge", "state.json")); err != nil {
 		t.Errorf("expected .forge/state.json: %v", err)
 	}
-	if _, err := os.Stat(missingProjectDirectory); !os.IsNotExist(err) {
-		t.Errorf("the project directory must not be created (stat error: %v)", err)
+	// T20 (004 R04, R03, E17, D60): FORGE.md is written into the missing folder, which creates it; git cannot start there.
+	if _, err := os.Stat(filepath.Join(missingProjectDirectory, "FORGE.md")); err != nil {
+		t.Errorf("expected FORGE.md in the project directory: %v", err)
 	}
+	if !strings.Contains(standardOutput, "FORGE.md: written (15 lines)") {
+		t.Errorf("expected the FORGE.md line, got %q", standardOutput)
+	}
+	if !hasLineWithPrefix(standardOutput, "Warning: git skipped (") {
+		t.Errorf("expected a line starting with \"Warning: git skipped (\", got %q", standardOutput)
+	}
+}
+
+// hasLineWithPrefix reports whether some line of the output starts with prefix.
+func hasLineWithPrefix(output string, prefix string) bool {
+	for _, line := range strings.Split(output, "\n") {
+		if strings.HasPrefix(line, prefix) {
+			return true
+		}
+	}
+	return false
 }
 
 // rowStartsWith reports whether some output line has fields that start with the given words.

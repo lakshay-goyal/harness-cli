@@ -2,6 +2,7 @@ package shared
 
 import (
 	"bytes"
+	"context"
 	"encoding/json"
 	"errors"
 	"io/fs"
@@ -40,7 +41,7 @@ func newInitializedStore(t *testing.T) *storage.MemoryFileStore {
 	t.Helper()
 
 	fileStore := storage.NewMemoryFileStore()
-	_, err := newTestProjectService(fileStore).InitProject(requests.InitProjectRequest{Name: "demo", Goal: "post to X"})
+	_, err := newTestProjectService(fileStore).InitProject(context.Background(), requests.InitProjectRequest{Name: "demo", Goal: "post to X"})
 	if err != nil {
 		t.Fatalf("init failed: %v", err)
 	}

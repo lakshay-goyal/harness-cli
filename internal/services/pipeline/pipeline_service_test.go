@@ -158,12 +158,16 @@ func TestRunPipelineWithBadRequestReturnsInvalidInput(t *testing.T) {
 	})
 }
 
-// T05 (S69 R02, R03, E05, E06): forge new creates the project only when none exists.
+// pipelineTestContextKey is the key of the context value T18 puts into the run.
+type pipelineTestContextKey struct{}
+
+// T05 (S69 R02, R03, E05, E06) and T18 (004 R01, R10): forge new creates the project only when none exists.
 func TestRunNewInitsProjectOnlyWhenNoneExists(t *testing.T) {
 	t.Run("no project yet", func(t *testing.T) {
 		fixture := newPipelineTestFixture(t)
+		runContext := context.WithValue(context.Background(), pipelineTestContextKey{}, "the run")
 
-		err := fixture.newService().RunNew(context.Background(), pipelineTestGoal, fixture.prompter, fixture.sink)
+		err := fixture.newService().RunNew(runContext, pipelineTestGoal, fixture.prompter, fixture.sink)
 
 		if err != nil {
 			t.Fatalf("expected no error, got %v", err)
@@ -171,6 +175,26 @@ func TestRunNewInitsProjectOnlyWhenNoneExists(t *testing.T) {
 		expectedRequest := requests.InitProjectRequest{Name: pipelineTestProjectName, Goal: pipelineTestGoal}
 		if len(fixture.projectService.initRequests) != 1 || fixture.projectService.initRequests[0] != expectedRequest {
 			t.Errorf("expected one InitProject %+v, got %+v", expectedRequest, fixture.projectService.initRequests)
+		}
+		if len(fixture.projectService.initContexts) != 1 || fixture.projectService.initContexts[0].Value(pipelineTestContextKey{}) != "the run" {
+			t.Errorf("expected InitProject to get the run's context, got %v", fixture.projectService.initContexts)
+		}
+		// T18 (R10.2): forge new prints and emits nothing new about git or FORGE.md.
+		allEvents := []eventadapters.Event{}
+		allEvents = append(allEvents, fixture.sink.Events...)
+		allEvents = append(allEvents, fixture.eventLog.Events...)
+		for _, event := range allEvents {
+			eventText := event.Type + string(event.Data)
+			if strings.Contains(eventText, "FORGE.md") || strings.Contains(eventText, "Git:") || strings.Contains(eventText, "git skipped") {
+				t.Errorf("expected no event about git or FORGE.md, got %s", eventText)
+			}
+		}
+		forgeIndexExists, existsErr := fixture.projectFileStore.FileExists("FORGE.md")
+		if existsErr != nil || !forgeIndexExists {
+			t.Errorf("expected FORGE.md in the fixture's project store, got exists=%v err=%v", forgeIndexExists, existsErr)
+		}
+		if len(fixture.gitRunner.InsideCheckDirectories) != 1 {
+			t.Errorf("expected git to be asked once, got %v", fixture.gitRunner.InsideCheckDirectories)
 		}
 	})
 

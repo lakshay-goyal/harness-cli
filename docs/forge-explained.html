@@ -329,13 +329,15 @@ sequenceDiagram
   CLI->>App: load settings, build every service once
   CLI->>Cmd: Cobra picks the "init" command
   Cmd->>Cmd: request.Validate(): name ok?
-  Cmd->>Svc: InitProject(request)
+  Cmd->>Svc: InitProject(ctx, request)
   Svc->>Repo: guard: state.json already there?
+  Svc->>Svc: git init unless already in a repository (a git problem is only a warning)
+  Svc->>Svc: write FORGE.md, or keep the one you have
   Svc->>Svc: make new state, 8 phases pending
   Svc->>Repo: SaveProjectState(state)
   Repo->>Repo: write .forge/state.json atomically
-  Svc-->>Cmd: saved state
-  Cmd-->>You: Created forge project "demo"
+  Svc-->>Cmd: outcome: state, git result, FORGE.md result
+  Cmd-->>You: Created forge project "demo", then a Git line and a FORGE.md line
   Note over CLI,Repo: On failure a typed error goes back up. Execute prints it once and exits with its code (4 = already exists).
 </pre>
   </div>
@@ -502,9 +504,9 @@ sequenceDiagram
     <p class="oneliner">Create a project, see where it stands, and print the version. This is the "reference example" that every other feature copies.</p>
     <ol class="steps">
       <li><b>init:</b> the command builds an <code>InitProjectRequest</code> and calls <code>Validate()</code> (name not blank, at most 60 chars, simple characters; goal at most 500 chars).</li>
-      <li><code>InitProject</code> runs the guard <code>guardProjectDoesNotExist</code>, which asks the repository "is there already a state.json?".</li>
+      <li><code>InitProject</code> runs the guard <code>guardProjectDoesNotExist</code>, which asks the repository "is there already a state.json?". Then it runs <code>git init</code> in the project folder unless the folder is already inside a repository (a missing or failing git is only a warning), and writes FORGE.md, keeping one you already have.</li>
       <li><code>sharedmappers.ToNewProjectState</code> makes the fresh state: 8 phases, all <i>pending</i>, current phase = intake, cost $0.</li>
-      <li><code>ProjectRepository.SaveProjectState</code> writes <code>.forge/state.json</code> atomically, and the command prints <i>Created forge project…</i>.</li>
+      <li><code>ProjectRepository.SaveProjectState</code> writes <code>.forge/state.json</code> atomically, last, and the command prints three lines: <i>Created forge project…</i>, what happened to git, and what happened to FORGE.md.</li>
       <li><b>status:</b> <code>GetProjectStatus</code> checks that the project exists, loads the state, maps it to a <code>ProjectStatusDTO</code> and prints a table (or JSON with <code>--json</code>). An old version-1 state file is upgraded automatically when it is loaded.</li>
       <li><b>version:</b> prints the version, commit and build date baked in by the Makefile. It calls no service.</li>
     </ol>
@@ -1141,7 +1143,9 @@ Available Commands:
   spec, undeploy, update, version …)</span></pre></div>
 
   <div class="terminal"><div class="bar"><i></i><i></i><i></i><span>1 · create a project and look at it</span></div><pre><span class="p">$</span> forge init my-x-scheduler --goal "post my content calendar to X 3x a day"
-<span class="c">Created forge project "my-x-scheduler" (phase: intake)</span>
+<span class="c">Created forge project "my-x-scheduler" (phase: intake)
+Git: initialized a new repository in /home/me/my-x-scheduler
+FORGE.md: written (15 lines)</span>
 
 <span class="p">$</span> forge status
 Project: my-x-scheduler
