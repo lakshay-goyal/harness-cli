@@ -35,3 +35,4 @@ Format: `- YYYY-MM-DD HH:MM · <skill> · done|blocked|skipped · <summary>`
 - 2026-12-11 · feature-workflow · done · S06 owns cell widened per D95
 - 2026-12-11 · feature-worktree S01 · done · worktree ../harness_cli-worktrees/004-S01, branch feature/004-S01-git-runner, base green (go build + go test ./...)
 - 2026-12-11 · feature-tdd S01 · done · 13 test functions red (compile error: missing symbols); manifest specs/S01-git-runner.tests.md
+- 2026-12-11 · feature-execute S01 · done · 13/13 test functions green (real-git test ran, not skipped); production-only guard ok; make verify: see review
