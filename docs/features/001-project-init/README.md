@@ -33,6 +33,11 @@
 | can't init twice | `guardProjectDoesNotExist` | `ErrProjectAlreadyInitialized` | 4 |
 | status needs a project | `guardProjectExists` | `ErrProjectNotFound` | 3 |
 | disk failure | `InitProject` | `ErrSavingProject` (wraps the cause) | 1 |
+| git missing or failing is only a warning line (since 004) | `InitProject` | — | 0 |
+| Ctrl-C after the git step, nothing written (since 004) | `guardInitNotCancelled` | `ErrProjectInitCancelled` | 10 |
+| FORGE.md can't be written, no state saved (since 004) | `InitProject` | `ErrWritingForgeIndex` | 1 |
+
+The FORGE.md and git rules are in [`../004-forge-md-index/README.md`](../004-forge-md-index/README.md).
 
 ## Data
 
