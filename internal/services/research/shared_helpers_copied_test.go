@@ -2,6 +2,7 @@ package research
 
 import (
 	"bytes"
+	"context"
 	"encoding/json"
 	"errors"
 	"io/fs"
@@ -37,7 +38,7 @@ func newInitializedStore(t *testing.T) *storage.MemoryFileStore {
 	t.Helper()
 
 	fileStore := storage.NewMemoryFileStore()
-	_, err := newTestProjectService(fileStore).InitProject(requests.InitProjectRequest{Name: "demo", Goal: "post to X"})
+	_, err := newTestProjectService(fileStore).InitProject(context.Background(), requests.InitProjectRequest{Name: "demo", Goal: "post to X"})
 	if err != nil {
 		t.Fatalf("init failed: %v", err)
 	}
@@ -145,5 +146,8 @@ func sameAuditEntry(got sharedmodels.AuditEntry, want sharedmodels.AuditEntry) b
 // newTestProjectService builds a real service on top of any FileStore.
 func newTestProjectService(fileStore storage.FileStore) shared.ProjectService {
 	projectRepository := sharedrepositories.NewProjectRepository(fileStore)
-	return shared.NewProjectService(projectRepository, testutil.DiscardLogger(), testutil.FixedClock())
+	forgeIndexService := shared.NewForgeIndexService(
+		sharedrepositories.NewForgeIndexRepository(storage.NewMemoryFileStore()), shared.ForgeIndexSettings{}, testutil.DiscardLogger())
+	return shared.NewProjectService(projectRepository, forgeIndexService, &testutil.FakeGitRunner{InsideRepository: true},
+		"/test/project", testutil.DiscardLogger(), testutil.FixedClock())
 }
