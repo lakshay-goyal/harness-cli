@@ -22,6 +22,7 @@ func TestLocalFileStoreIsSymbolicLinkSeesTheLinkItself(t *testing.T) {
 		{
 			name: "regular file",
 			prepare: func(t *testing.T, rootDirectory string, _ string) {
+				t.Helper()
 				writeTestFile(t, filepath.Join(rootDirectory, "plain.md"), "text")
 			},
 			pathToCheck: "plain.md",
@@ -29,6 +30,7 @@ func TestLocalFileStoreIsSymbolicLinkSeesTheLinkItself(t *testing.T) {
 		{
 			name: "link to a file",
 			prepare: func(t *testing.T, rootDirectory string, outsideDirectory string) {
+				t.Helper()
 				writeTestFile(t, filepath.Join(outsideDirectory, "target.md"), "text")
 				makeTestSymlink(t, filepath.Join(outsideDirectory, "target.md"), filepath.Join(rootDirectory, "link.md"))
 			},
@@ -38,6 +40,7 @@ func TestLocalFileStoreIsSymbolicLinkSeesTheLinkItself(t *testing.T) {
 		{
 			name: "dangling link",
 			prepare: func(t *testing.T, rootDirectory string, outsideDirectory string) {
+				t.Helper()
 				makeTestSymlink(t, filepath.Join(outsideDirectory, "missing.md"), filepath.Join(rootDirectory, "link.md"))
 			},
 			pathToCheck:    "link.md",
@@ -46,6 +49,7 @@ func TestLocalFileStoreIsSymbolicLinkSeesTheLinkItself(t *testing.T) {
 		{
 			name: "link to a folder",
 			prepare: func(t *testing.T, rootDirectory string, outsideDirectory string) {
+				t.Helper()
 				makeTestSymlink(t, outsideDirectory, filepath.Join(rootDirectory, "link.md"))
 			},
 			pathToCheck:    "link.md",
