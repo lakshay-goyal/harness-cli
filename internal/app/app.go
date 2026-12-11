@@ -66,8 +66,9 @@ type App struct {
 	// It is separate from the .forge store that holds Forge's own files.
 	ProjectFileStore storage.FileStore
 	ProjectService   shared.ProjectService
-	// ForgeIndexService is the project's FORGE.md service, built once in addProjectServices. S06 gives a candidate
-	// App the live project's one (read only, D94) and wraps the live PhaseService with it (D98).
+	// ForgeIndexService is the project's FORGE.md service, built once in addProjectServices; the live PhaseService
+	// and ProfileService are wrapped with it (D98, D80). In a candidate App this is the live project's service: read
+	// only. Never wrap a candidate's PhaseService with it (D91, D94).
 	ForgeIndexService shared.ForgeIndexService
 	LoginService      shared.LoginService // ADR 0008: the user's own OpenRouter key
 	// CredentialsDirectory is the absolute folder that holds credentials.json: the live forge folder, also for an
@@ -185,6 +186,8 @@ type agentAdapters struct {
 	// from the live forge folder (ADR 0008).
 	LoginService         shared.LoginService
 	CredentialsDirectory string
+	// ForgeIndexService is the live project's, so candidate prompts read the live FORGE.md (D91).
+	ForgeIndexService shared.ForgeIndexService
 }
 
 // newApplication builds every service in dependency order. sharedAdapters is nil for the live App and holds the
@@ -201,6 +204,8 @@ func newApplication(appConfig config.Config, forgeFileStore storage.FileStore, p
 	if err != nil {
 		return nil, err
 	}
+	useLiveForgeIndex(application, sharedAdapters)
+	wrapPhaseServiceToGrowForgeIndex(application, sharedAdapters)
 	addContractServices(application, builtRepositories)
 	addEventLogService(application, builtRepositories)
 	err = addAgentServices(application, builtRepositories)
@@ -412,6 +417,26 @@ func useLiveLogin(application *App, sharedAdapters *agentAdapters) error {
 	return nil
 }
 
+// useLiveForgeIndex makes a candidate App's agents read the live project's FORGE.md (D91). It changes nothing for the
+// live App or for shared adapters without a ForgeIndexService (D96).
+func useLiveForgeIndex(application *App, sharedAdapters *agentAdapters) {
+	if sharedAdapters == nil || sharedAdapters.ForgeIndexService == nil {
+		return
+	}
+	application.ForgeIndexService = sharedAdapters.ForgeIndexService
+}
+
+// wrapPhaseServiceToGrowForgeIndex makes the live App's completed phases grow FORGE.md. A candidate App
+// (sharedAdapters given) keeps its PhaseService unwrapped, so it never adds index points to any FORGE.md (D91).
+// It runs before addEventLogService, so every later service reads the wrapped PhaseService (D98).
+func wrapPhaseServiceToGrowForgeIndex(application *App, sharedAdapters *agentAdapters) {
+	if sharedAdapters != nil {
+		return
+	}
+	application.PhaseService = shared.NewForgeIndexingPhaseService(application.PhaseService,
+		application.ForgeIndexService, application.Logger)
+}
+
 // addContractServices builds the intent and spec services.
 func addContractServices(application *App, builtRepositories repositorySet) {
 	application.IntentService = intake.NewIntentService(builtRepositories.intentRepository, application.Logger)
@@ -431,7 +456,10 @@ func addAgentServices(application *App, builtRepositories repositorySet) error {
 	if err != nil {
 		return err
 	}
-	application.ProfileService = shared.NewProfileService(builtRepositories.profileRepository, application.Logger)
+	// Builder-side prompts carry FORGE.md; the wrap is here, before the tool gate reads ProfileService (D80).
+	application.ProfileService = shared.NewForgeIndexProfileService(
+		shared.NewProfileService(builtRepositories.profileRepository, application.Logger),
+		application.ForgeIndexService, application.Logger)
 	application.ToolGateService = shared.NewToolGateService(application.ProfileService, toolGateSettings,
 		shared.ResolveExistingPath, application.Logger)
 	return nil
@@ -1322,7 +1350,7 @@ func addUpdateService(application *App, builtRepositories repositorySet, forgeFi
 		liveConfig: application.Config, forgeDirectory: forgeDirectory, logger: application.Logger,
 		sharedAdapters: agentAdapters{ProcessRunner: application.ProcessRunner, CoreAdapter: application.CoreAdapter,
 			JudgeAdapter: application.JudgeAdapter, LoginService: application.LoginService,
-			CredentialsDirectory: application.CredentialsDirectory},
+			CredentialsDirectory: application.CredentialsDirectory, ForgeIndexService: application.ForgeIndexService},
 	}
 	updateService, err := monitor.NewUpdateService(newUpdateDependencies(application, builtRepositories, forgeFileStore))
 	if err != nil {
