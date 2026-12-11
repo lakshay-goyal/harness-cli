@@ -31,6 +31,7 @@ has a test that fails when the change is removed.
   its own. That is close enough to Go's default 10-minute limit that a busy machine fails `make verify`
   with no code defect. Raise the budget only with a reason; never shorten or skip tests to fit it.
 - A test that needs something missing (a container, an API key) must `t.Skip` with a reason. It must not pass silently.
+- Tests that need real git skip with `NOT RUN (git missing)`; report those as not run.
 
 ## Toolchains and NOT RUN
 

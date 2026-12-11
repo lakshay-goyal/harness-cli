@@ -14,14 +14,14 @@
 
 | Layer | File |
 |---|---|
-| command | `internal/cli/init_command.go`, `internal/cli/status_command.go`, `internal/cli/version_command.go` |
+| command | `internal/cli/sharedcommands/init_command.go`, `status_command.go`, `version_command.go` |
 | request | `internal/requests/init_project_request.go` |
-| service | `internal/services/project_service.go`, `project_service_guards.go` |
-| repository | `internal/repositories/project_repository.go` |
+| service | `internal/services/shared/project_service.go`, `project_service_guards.go` |
+| repository | `internal/repositories/sharedrepositories/project_repository.go` |
 | storage | `internal/storage/local_file_store.go`, `memory_file_store.go` |
-| model | `internal/models/project_state.go` |
-| DTO / mapper | `internal/dtos/project_status_dto.go`, `internal/mappers/project_mapper.go` |
-| errors | `internal/apperrors/project_errors.go`, `validation_errors.go` |
+| model | `internal/models/sharedmodels/project_state.go`, `internal/models/sharedmodels/project_init_outcome.go` |
+| DTO / mapper | `internal/dtos/shareddtos/project_status_dto.go`, `internal/dtos/shareddtos/project_init_dto.go`, `internal/mappers/sharedmappers/project_mapper.go` |
+| errors | `internal/apperrors/sharederrors/project_errors.go`, `validation_errors.go` |
 | wiring | `internal/app/app.go` |
 
 ## Rules it enforces
@@ -37,7 +37,7 @@
 ## Data
 
 `.forge/state.json` is schema version 2 since feature 002 (S03 added the phases map, the gate records and the
-build cost). A version 1 file is upgraded on load by `internal/repositories/project_state_migrations.go`. The full
+build cost). A version 1 file is upgraded on load by `internal/repositories/sharedrepositories/project_state_migrations.go`. The full
 format is in [`../002-forge-v1/06-contracts.md`](../002-forge-v1/06-contracts.md) section 2. A new project
 (shortened; the real file lists all eight phases):
 
