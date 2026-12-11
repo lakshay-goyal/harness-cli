@@ -33,3 +33,5 @@ Format: `- YYYY-MM-DD HH:MM · <skill> · done|blocked|skipped · <summary>`
 - 2026-12-11 · feature-spec · done · S01 amended for D92 (LC_ALL=C on both git calls, D30 replaced, new R04, D34 default): specs/S01-git-runner.md, check ok, spec-reviewer round 1 (1 major fixed: env rule split into R04; minors F03-F05 fixed); S04 still cites D30, needs re-run
 - 2026-12-11 19:37 · feature-spec · done · S06 wire-wave-3 amended for D91 (candidate builder prompts read the live FORGE.md; candidate PhaseService unwrapped): specs/S06-wire-wave-3.md (209 lines), check ok, spec-reviewer 1 round (fix: 2 major + 9 minor, all fixed; no second round); D94–D99 added; Owns cell widened (D95: internal/app/app_forge_index_test.go)
 - 2026-12-11 · feature-workflow · done · S06 owns cell widened per D95
+- 2026-12-11 · feature-worktree S01 · done · worktree ../harness_cli-worktrees/004-S01, branch feature/004-S01-git-runner, base green (go build + go test ./...)
+- 2026-12-11 · feature-tdd S01 · done · 13 test functions red (compile error: missing symbols); manifest specs/S01-git-runner.tests.md
