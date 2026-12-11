@@ -323,6 +323,7 @@ func TestGitRunnerInitRepositoryReturnsErrGitCommandFailedOnNonZeroExit(t *testi
 		{name: "trimmed before it is cut", exitCode: 1, stderr: "   " + strings.Repeat("x", 600) + "\n", expectedStderr: strings.Repeat("x", 500)},
 		{name: "trailing newline after 500 characters", exitCode: 1, stderr: strings.Repeat("x", 500) + "\n", expectedStderr: strings.Repeat("x", 500)},
 		{name: "two-byte characters are cut by character", exitCode: 1, stderr: strings.Repeat("é", 501), expectedStderr: strings.Repeat("é", 500)},
+		{name: "400 two-byte characters stay whole", exitCode: 1, stderr: strings.Repeat("é", 400), expectedStderr: strings.Repeat("é", 400)},
 		{name: "four-byte characters are cut by character", exitCode: 1, stderr: strings.Repeat("\U0001F600", 501), expectedStderr: strings.Repeat("\U0001F600", 500)},
 		{name: "invalid UTF-8 bytes do not break the cut", exitCode: 1, stderr: "bad \xff\xfe bytes " + strings.Repeat("\xff", 600), expectedMaxRunes: 500},
 	}
@@ -521,7 +522,7 @@ func TestGitRunnerLeavesForgesOwnEnvironmentUntouched(t *testing.T) {
 // then the folder and a sub-folder are inside, and a second InitRepository is not an error.
 func TestGitRunnerWithRealGitInitializesAndDetectsARepository(t *testing.T) {
 	if _, err := exec.LookPath("git"); err != nil {
-		t.Skip("git is not on PATH")
+		t.Skip("NOT RUN (git missing)")
 	}
 	projectFolder, err := filepath.EvalSymlinks(t.TempDir())
 	if err != nil {
