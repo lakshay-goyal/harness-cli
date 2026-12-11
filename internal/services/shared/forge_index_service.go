@@ -149,7 +149,8 @@ func (service *forgeIndexService) ReadForgeIndexText() (string, error) {
 }
 
 // ForgeFolderPathFromProjectRoot gives the forge folder as seen from the project root, with "/" separators.
-// A folder outside the project root, or one that cannot be compared with it, is returned as given (D20).
+// A folder outside the project root, or one that cannot be compared with it, is returned as an absolute path
+// with "/" separators (D20).
 func ForgeFolderPathFromProjectRoot(absoluteProjectDirectory string, absoluteForgeDirectory string) string {
 	if strings.TrimSpace(absoluteForgeDirectory) == "" {
 		return defaultForgeFolderPath
@@ -187,10 +188,10 @@ func IndexPointsForPhase(phase sharedmodels.ProjectPhase, forgeFolderPath string
 		return simulateIndexPoints(forgeFolder)
 	case sharedmodels.PhaseDeploy:
 		return deployIndexPoints(forgeFolder)
-	case sharedmodels.PhaseMonitor:
+	default:
+		// monitor and unknown phases have no points
 		return []sharedmodels.ForgeIndexPoint{}
 	}
-	return []sharedmodels.ForgeIndexPoint{}
 }
 
 // cleanForgeFolderPath turns a blank path into ".forge" and removes a trailing slash.
