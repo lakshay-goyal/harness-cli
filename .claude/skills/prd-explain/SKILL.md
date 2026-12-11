@@ -6,7 +6,7 @@ argument-hint: "<feature folder, e.g. docs/features/002-intent-intake>"
 
 # prd-explain: the PRD in plain words
 
-**Reads:** `00-prd.md`, `AGENTS.md`, `docs/glossary.md`, and `architecture.html` for Forge context
+**Reads:** `00-prd.md`, `AGENTS.md`, `docs/glossary.md`, and `docs/reference/architecture.html` for Forge context
 **Writes (owns):** `01-explain.md`
 
 ## Steps

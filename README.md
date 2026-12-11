@@ -1,7 +1,7 @@
 # Forge: the workflow harness CLI
 
 Forge is a Go CLI (built with Cobra) that turns an automation idea into a researched, verified workflow.
-The product spec is [`architecture.html`](architecture.html), and the engineering guide is [`guide.html`](guide.html).
+The product spec is [`docs/reference/architecture.html`](docs/reference/architecture.html), and the engineering guide is [`docs/reference/guide.html`](docs/reference/guide.html).
 
 > **Status: skeleton.** Only `init`, `status` and `version` work. They are the reference example that
 > every new feature copies.
