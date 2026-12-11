@@ -6,7 +6,7 @@ import "errors"
 var ErrSymbolicLink = errors.New("storage: the file is a symbolic link, and Forge does not read files through links")
 
 // LinkCheckingFileStore is a FileStore that can tell whether a path is a symbolic link.
-// Only the FORGE.md repository needs it, so the plain FileStore stays small.
+// Only repositories that refuse to follow links need it, so the plain FileStore stays small.
 type LinkCheckingFileStore interface {
 	FileStore
 	// IsSymbolicLink reports whether the path itself is a symbolic link, without following it.

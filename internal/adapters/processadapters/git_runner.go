@@ -72,14 +72,14 @@ func (runner *processGitRunner) IsInsideRepository(ctx context.Context, director
 	if processResult.ExitCode == 0 && stdoutText == gitInsideWorkTreeAnswer {
 		return true, nil
 	}
-	stderrText := strings.TrimSpace(string(processResult.Stderr))
-	if processResult.ExitCode != 0 && strings.Contains(strings.ToLower(stderrText), gitNotARepositoryText) {
+	failureText := strings.TrimSpace(string(processResult.Stderr))
+	if processResult.ExitCode != 0 && strings.Contains(strings.ToLower(failureText), gitNotARepositoryText) {
 		return false, nil
 	}
 	if processResult.ExitCode == 0 {
-		stderrText = `unexpected output "` + stdoutText + `"`
+		failureText = `unexpected output "` + stdoutText + `"`
 	}
-	return false, sharederrors.NewErrGitCommandFailed(gitRevParseCommandName, processResult.ExitCode, firstGitCharacters(stderrText, gitStderrLimit))
+	return false, sharederrors.NewErrGitCommandFailed(gitRevParseCommandName, processResult.ExitCode, firstGitCharacters(failureText, gitStderrLimit))
 }
 
 // InitRepository runs `git init` in directory.

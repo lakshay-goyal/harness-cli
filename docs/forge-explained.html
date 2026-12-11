@@ -376,6 +376,8 @@ sequenceDiagram
 │   ├── versions/                   8 · v1.0.0/, v1.1.0/ … + live.json (which one is in use)
 │   ├── alerts.jsonl, regressions/  8 · monitor alerts and saved failures
 │   └── updates/                    8 · workspace of a running "forge update"
+├── FORGE.md                        project index: goal + pointers, read first by Forge's builder-side agents; written by forge init
+├── .git/                           made by forge init unless the folder is already inside a repository
 ├── src/                            ← the generated TypeScript workflow (FORGE_PROJECT_DIR)
 │   ├── main.ts                     entry point (run once, simulate, check, probe)
 │   ├── nodes/&lt;node-id&gt;/body.ts     the code the AI builder writes for each step
@@ -552,7 +554,7 @@ stateDiagram-v2
     <ol class="steps">
       <li><b>StartPhase:</b> check the phase name is known → load state → guard <code>guardPreviousPhasePassed</code> (else <i>ErrPhaseOutOfOrder</i>, exit 5) → mark every later phase that already ran as <b>stale</b> (writing an audit line first) → set <i>running</i>, add 1 to attempts → save.</li>
       <li><b>RecordGate:</b> the decision must be "approved" or "rejected", by "user" or "verifier". The phase must be running. The audit line is written first, then the gate record is added to <code>state.Gates</code>.</li>
-      <li><b>CompletePhase:</b> guard <code>guardGateApprovedForCurrentRun</code>, which says the newest decision for this gate must be an approval made <i>after</i> the phase started. Then the phase becomes <i>passed</i>.</li>
+      <li><b>CompletePhase:</b> guard <code>guardGateApprovedForCurrentRun</code>, which says the newest decision for this gate must be an approval made <i>after</i> the phase started. Then the phase becomes <i>passed</i>. It also adds the phase's index points to <code>FORGE.md</code>; a failure there is only a warning (<code>NewForgeIndexingPhaseService</code>).</li>
       <li><b>BlockPhase:</b> needs a reason. The phase becomes <i>blocked</i> and the reason is shown by <code>forge status</code>.</li>
       <li>Also: <code>AddBuildCost</code> (adds up AI spending), <code>AppendAudit</code> / <code>ListAudit</code> (<code>audit.jsonl</code>), <code>CurrentState</code>.</li>
     </ol>
@@ -568,7 +570,7 @@ stateDiagram-v2
     <div class="grid g2">
       <div class="card"><h4>🚫 Use policy (<code>UsePolicyService</code>)</h4><p>Runs before intake and again when you sign. Steps: a blank goal fails → embedded refusal rules (a match means refuse, with no AI call) → note regulated areas → ask a small helper model to classify → combine (refuse beats regulated beats allow). Any failure counts as "not allowed" (fail closed). A refusal is exit 8, and regulated goals are capped at autonomy L1.</p></div>
       <div class="card"><h4>🚦 Tool-call gate (<code>ToolGateService</code>)</h4><p>Each time an AI agent wants to use a tool (read a file, fetch a page…), the sidecar asks Go. <code>DecideToolCall</code> checks: the tool is in the catalog and in this agent's profile → its effect (external writes are only allowed in deploy) → the file path stays inside the project, with no symlink or glob tricks → the read denylist → the write allowlist. Any error = <b>deny</b>. It never returns an error, only a decision.</p></div>
-      <div class="card"><h4>🎭 Agent profiles (<code>ProfileService</code>)</h4><p>7 roles: interviewer, researcher, architect, builder, verifier, judge, spec_reviewer. Each profile lists its tools, where it may write, what it may not read, and its budget. A project can override a profile file; otherwise the embedded default is used.</p></div>
+      <div class="card"><h4>🎭 Agent profiles (<code>ProfileService</code>)</h4><p>7 roles: interviewer, researcher, architect, builder, verifier, judge, spec_reviewer. Each profile lists its tools, where it may write, what it may not read, and its budget. A project can override a profile file; otherwise the embedded default is used. The interviewer, researcher, architect and builder prompts carry <code>FORGE.md</code> in a <code>&lt;project_index&gt;</code> data block (<code>NewForgeIndexProfileService</code>).</p></div>
       <div class="card"><h4>🔑 Secret scanner (<code>SecretScanner</code>)</h4><p>Finds things that look like passwords or API keys and replaces them before anything reaches logs, events, reports or printed output.</p></div>
       <div class="card"><h4>📜 Event log (<code>EventLogService</code>)</h4><p>Every agent event is checked, scrubbed of secrets, size-capped and appended to <code>events.jsonl</code>. When an agent run finishes, its token cost is priced and added to the project's build cost.</p></div>
       <div class="card"><h4>💰 Cost (<code>CostService</code>)</h4><p>No file access. It turns token counts into dollars (using the embedded price table) and projects a spec's <b>monthly</b> cost by counting scheduled runs in the next 30 days. Lint rule L0-08 uses it.</p></div>

@@ -51,7 +51,7 @@ still safe to ship. Details are in [`.claude/rules/simple-code.md`](.claude/rule
 | `internal/testutil/` | Test helpers (fixed clock, failing store; per-domain fakes in `<domain>_fakes.go`) | production code |
 | `internal/adapters/<kind>adapters/` | Interfaces to things outside the process and their implementations, one folder per kind: `coreadapters` (agent core), `judgeadapters`, `scriptedadapters` (the scripted fakes used by e2e tests), `deployadapters` (OS scheduler), `prompteradapters`, `processadapters` (node and other programs), `webadapters`, `eventadapters`, `openrouteradapters` (key check, model ids, sidecar environment; ADR 0008); the factories that pick one stay in `internal/adapters` | business rules, logging, printing |
 | `internal/sidecar/` | The generic JSON-RPC 2.0 stdio client: start a sidecar, hello/capabilities, calls, notifications, sidecar→Forge requests, shutdown | domain knowledge (no "agent", no "claim") |
-| `internal/assets/` | `//go:embed` files only: JSON Schemas, default profiles, recipes, rubrics, TS runtime + templates, bench tasks, conformance cases. One `<area>_assets.go` per area | logic |
+| `internal/assets/` | `//go:embed` files only: JSON Schemas, default profiles, recipes, rubrics, the FORGE.md template, TS runtime + templates, bench tasks, conformance cases. One `<area>_assets.go` per area | logic |
 | `internal/cron/` | Pure functions: parse cron / schedule shorthands, next fire times in a time zone, count runs in a window | I/O |
 | `internal/services/lintrules/` | One L0 rule per file, each implementing `lintrules.Rule` | I/O, logging |
 | `sidecars/protocol/` | The language-neutral protocol: JSON Schemas of every message + conformance transcripts both sidecars must pass | code |

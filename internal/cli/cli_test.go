@@ -220,7 +220,7 @@ func TestInitWritesStateIntoTheForgeStoreNotTheProjectStore(t *testing.T) {
 	}
 }
 
-// T17 (004 R01): a relative project folder is made absolute, so git runs in, and the output names, the real folder.
+// 004 S04 review F01 (R01.4); no manifest row yet: a relative project folder is made absolute, so git runs in, and the output names, the real folder.
 func TestInitMakesARelativeProjectFolderAbsolute(t *testing.T) {
 	temporaryFolder := t.TempDir()
 	t.Setenv("GIT_CEILING_DIRECTORIES", filepath.Dir(temporaryFolder))
@@ -1709,7 +1709,9 @@ func waveNineNewScriptedApp(t *testing.T) *app.App {
 
 	t.Setenv("FORGE_CORE", "scripted")
 	t.Setenv("FORGE_DEPLOYER", "fake")
-	application, err := app.NewAppWithDependencies(config.Config{}, storage.NewMemoryFileStore(), storage.NewMemoryFileStore(), testutil.DiscardLogger())
+	projectDirectory := t.TempDir()
+	t.Setenv("GIT_CEILING_DIRECTORIES", filepath.Dir(projectDirectory))
+	application, err := app.NewAppWithDependencies(config.Config{ProjectDirectory: projectDirectory}, storage.NewMemoryFileStore(), storage.NewMemoryFileStore(), testutil.DiscardLogger())
 	if err != nil {
 		t.Fatalf("expected no error, got %v", err)
 	}
@@ -1930,7 +1932,9 @@ func waveTwelveNewScriptedApp(t *testing.T) *app.App {
 
 	t.Setenv("FORGE_CORE", "scripted")
 	t.Setenv("FORGE_DEPLOYER", "fake")
-	application, err := app.NewAppWithDependencies(config.Config{}, storage.NewMemoryFileStore(), storage.NewMemoryFileStore(), testutil.DiscardLogger())
+	projectDirectory := t.TempDir()
+	t.Setenv("GIT_CEILING_DIRECTORIES", filepath.Dir(projectDirectory))
+	application, err := app.NewAppWithDependencies(config.Config{ProjectDirectory: projectDirectory}, storage.NewMemoryFileStore(), storage.NewMemoryFileStore(), testutil.DiscardLogger())
 	if err != nil {
 		t.Fatalf("could not build the test app: %v", err)
 	}

@@ -19,7 +19,7 @@
 │ storage (FileStore)│  LocalFileStore (disk) | MemoryFileStore (tests)
 └────────────────────┘
 
-adapters:       services reach things outside the process (agent core, judge, node, web, scheduler)
+adapters:       services reach things outside the process (agent core, judge, node, git, web, scheduler)
                 through interfaces in internal/adapters. Adapters return raw errors and never log.
 sidecar:        internal/sidecar, below adapters: a generic JSON-RPC 2.0 stdio client that starts
                 the TypeScript or Python sidecar host. See polyglot-sidecars.md.
@@ -111,6 +111,7 @@ Forge writes to two places. `FORGE_DIR` (default `.forge`) is Forge's own state 
 `FileStore`. `FORGE_PROJECT_DIR` (default `.`) is the folder of the generated workflow project, reached
 through `ProjectFileStore`. Logs and events are added with `AppendFile`, one JSON object per line (JSONL),
 so a crash never rewrites old lines.
+FORGE.md (through `ForgeIndexRepository`) and the git repository also live in `FORGE_PROJECT_DIR`, and `git init` runs in its absolute path.
 
 ## Safety rules
 

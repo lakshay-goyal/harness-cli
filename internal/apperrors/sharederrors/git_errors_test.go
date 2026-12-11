@@ -38,6 +38,9 @@ func TestErrGitCommandFailedExposesCodesAndMessage(t *testing.T) {
 			if err.Error() != testCase.expectedMessage {
 				t.Errorf("expected message %q, got %q", testCase.expectedMessage, err.Error())
 			}
+			if errors.Unwrap(err) == nil || errors.Unwrap(err).Error() != (gitCommandFailedProcessExit{}).Error() {
+				t.Errorf("expected the error to unwrap to %q, got %v", gitCommandFailedProcessExit{}.Error(), errors.Unwrap(err))
+			}
 			var gitError *ErrGitCommandFailed
 			if !errors.As(err, &gitError) {
 				t.Fatalf("expected *ErrGitCommandFailed, got %T", err)

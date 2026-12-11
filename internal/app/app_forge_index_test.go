@@ -279,10 +279,12 @@ func TestCandidatePhaseLeavesTheLiveForgeMdByteIdentical(t *testing.T) {
 	}
 
 	// R12.5: the live PhaseService still grows the live file.
-	completeIntake(t, live.PhaseService)
-	if !strings.Contains(string(readFileBytes(t, liveForgeMdPath)), forgeIndexIntentPointPath) {
-		t.Error("expected the live PhaseService to add .forge/intent.yaml to the live FORGE.md")
-	}
+	t.Run("the live PhaseService still grows the live file", func(t *testing.T) {
+		completeIntake(t, live.PhaseService)
+		if !strings.Contains(string(readFileBytes(t, liveForgeMdPath)), forgeIndexIntentPointPath) {
+			t.Error("expected the live PhaseService to add .forge/intent.yaml to the live FORGE.md")
+		}
+	})
 }
 
 // S06 T11 (R12.4, E10): a candidate never reads a live FORGE.md that is a symbolic link; it logs one warning.

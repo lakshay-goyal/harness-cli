@@ -106,6 +106,15 @@ func wiredForgeIndexApplication(t *testing.T, projectDirectory string) *app.App 
 	if err := os.WriteFile(scriptPath, []byte(`{"schema_version":1,"core":[],"judge":[]}`), 0o644); err != nil {
 		t.Fatalf("could not write the script: %v", err)
 	}
+	for _, entry := range os.Environ() {
+		name, _, _ := strings.Cut(entry, "=")
+		if strings.HasPrefix(name, "FORGE_") {
+			t.Setenv(name, "") // registers the restore of the old value
+			if err := os.Unsetenv(name); err != nil {
+				t.Fatalf("could not clear %s: %v", name, err)
+			}
+		}
+	}
 	t.Setenv("FORGE_DIR", filepath.Join(projectDirectory, ".forge"))
 	t.Setenv("FORGE_PROJECT_DIR", projectDirectory)
 	t.Setenv("FORGE_CORE", "scripted")
