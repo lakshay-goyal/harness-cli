@@ -1,0 +1,70 @@
+<!DOCTYPE html>
+<html lang="en"><head><meta charset="utf-8"><title>S01 Git runner: what it changed</title>
+<style>body{font:15px/1.5 system-ui,sans-serif;max-width:900px;margin:2rem auto;padding:0 1rem;color:#222}
+table{border-collapse:collapse;width:100%;margin:.5rem 0}td,th{border:1px solid #ccc;padding:4px 8px;text-align:left;font-size:13px}
+th{background:#f3f3f3}.ok{color:#116611}.open{color:#a05a00;font-weight:600}code{background:#f3f3f3;padding:0 3px}</style>
+<script type="module">import mermaid from "https://cdn.jsdelivr.net/npm/mermaid@11/dist/mermaid.esm.min.mjs";mermaid.initialize({startOnLoad:true});</script></head><body>
+<h1>S01 · Git runner</h1>
+<p>Links: <a href="../README.md">feature README</a> · <a href="../07-insight.html">feature insight</a> · <a href="../specs/S01-git-runner.md">spec</a> · <a href="../reviews/S01-review.md">review</a></p>
+
+<h2>1. What it does</h2>
+<p>S01 adds a small <code>GitRunner</code> on top of <code>ProcessRunner</code>. It answers "is this folder inside a git repository?" (<code>git rev-parse --is-inside-work-tree</code>) and runs <code>git init</code>. It reports every failure as an error and never guesses. It changes no command: <code>forge init</code> uses it in S04.</p>
+
+<h2>2. Where it sits</h2>
+<pre class="mermaid">
+flowchart LR
+  S04[S04 forge init, later] --> GR[processadapters.GitRunner]
+  GR --> PR[processadapters.ProcessRunner]
+  GR --> E[sharederrors.ErrGitCommandFailed]
+  T[testutil.FakeGitRunner] -. implements .-> GR
+</pre>
+
+<h2>3. Code path</h2>
+<pre class="mermaid">
+sequenceDiagram
+  participant C as caller (S04)
+  participant G as GitRunner
+  participant P as ProcessRunner
+  C->>G: IsInsideRepository(dir)
+  G->>G: blank dir? ErrInvalidInput
+  G->>P: git rev-parse ... (dir, 10 s, env without GIT_* plus LC_ALL=C)
+  P-->>G: exit, stdout, stderr
+  G-->>C: true / false / ErrGitCommandFailed / process error unchanged
+</pre>
+
+<h2>4. Files: spec section 5 versus the diff</h2>
+<table><tr><th>file</th><th>planned</th><th>done</th></tr>
+<tr><td>internal/apperrors/sharederrors/git_errors.go</td><td>yes</td><td>yes, 56 lines</td></tr>
+<tr><td>internal/adapters/processadapters/git_runner.go</td><td>yes</td><td>yes, 152 lines</td></tr>
+<tr><td>internal/testutil/git_fakes.go</td><td>yes</td><td>yes, 34 lines</td></tr>
+<tr><td>internal/adapters/processadapters/git_runner_test.go</td><td>yes</td><td>yes, 553 lines at first commit, changed again by the review fixes</td></tr>
+<tr><td>internal/apperrors/sharederrors/git_errors_test.go</td><td>yes</td><td>yes, 59 lines</td></tr>
+<tr><td>specs/S01-git-runner.tests.md, progress.md, reviews/S01-review.md, insight/S01.html</td><td>feature docs</td><td>yes</td></tr>
+<tr><td>any other file</td><td>no</td><td>none changed</td></tr></table>
+
+<h2>5. Data and files touched</h2>
+<p>None at runtime in Forge's own files. A real <code>git init</code> creates <code>.git</code> in the folder the caller names; the only caller so far is the T09 test, in a temp folder. The child's environment is Forge's, minus <code>GIT_DIR</code>, <code>GIT_WORK_TREE</code>, <code>GIT_INDEX_FILE</code>, <code>GIT_OBJECT_DIRECTORY</code>, <code>GIT_COMMON_DIR</code> and any <code>LC_ALL</code>, plus one <code>LC_ALL=C</code>.</p>
+
+<h2>6. What the tests prove</h2>
+<table><tr><th>row</th><th>test</th><th>status</th></tr>
+<tr><td>T01</td><td>command, folder, 10 s, env; answer variants</td><td class="ok">green</td></tr>
+<tr><td>T02</td><td>not a repository gives false, any case</td><td class="ok">green</td></tr>
+<tr><td>T03</td><td>unclear answers give ErrGitCommandFailed (exit 9)</td><td class="ok">green</td></tr>
+<tr><td>T04</td><td>process errors unchanged</td><td class="ok">green</td></tr>
+<tr><td>T05, T06</td><td>git init command, failure, 500-character cut</td><td class="ok">green</td></tr>
+<tr><td>T07</td><td>blank folder refused, no process</td><td class="ok">green</td></tr>
+<tr><td>T08</td><td>error codes and message</td><td class="ok">green</td></tr>
+<tr><td>T09</td><td>real git (ran, not skipped)</td><td class="ok">green</td></tr>
+<tr><td>T10</td><td>git environment</td><td class="ok">green</td></tr></table>
+<p>13 of 13 test functions pass. <code>make verify</code> exit 0: coverage total 93.3%, lint 0 issues. Python sidecar suite: <span class="open">NOT RUN</span> (pytest is not installed); 4 TypeScript transcript tests skipped inside their suite.</p>
+
+<h2>7. What it can break</h2>
+<p>Nothing today: no production code calls the runner, and only new files were added. The risk moves to S04, which must turn <code>ErrGitCommandFailed</code> and process errors into a warning (D01).</p>
+
+<h2>8. What is left</h2>
+<table><tr><th>id</th><th>item</th><th>state</th></tr>
+<tr><td>F05</td><td><code>firstGitCharacters</code> duplicates <code>firstCharactersOfNodeOutput</code></td><td class="open">open (human, outside Owns)</td></tr>
+<tr><td>F06</td><td>over-long stdout cut can drop the closing quote of the unexpected-output text</td><td class="open">open (by spec)</td></tr>
+<tr><td>F07</td><td>earlier progress lines have no time</td><td class="open">open (append-only file)</td></tr>
+<tr><td>merge</td><td>spec branch not merged, left to the human</td><td class="open">open</td></tr></table>
+</body></html>
