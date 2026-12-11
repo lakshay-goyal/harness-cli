@@ -252,6 +252,8 @@ func TestGetProjectStatusWithNewerSchemaReturnsLoadingError(t *testing.T) {
 // T02 (R01): a folder outside any repository gets `git init`, once, in the project folder.
 func TestInitProjectRunsGitInitWhenTheFolderIsNotARepository(t *testing.T) {
 	fixture := newInitTestFixture(&testutil.FakeGitRunner{InsideRepository: false})
+	var logBuffer bytes.Buffer
+	fixture.service = newTestProjectServiceOnStores(fixture.forgeStore, fixture.projectStore, fixture.gitRunner, logger.NewWithWriter(&logBuffer, "info"))
 
 	outcome, err := fixture.service.InitProject(context.Background(), requests.InitProjectRequest{Name: "demo", Goal: "post to X"})
 
@@ -269,6 +271,9 @@ func TestInitProjectRunsGitInitWhenTheFolderIsNotARepository(t *testing.T) {
 	}
 	if !testFileExists(t, fixture.forgeStore, "state.json") {
 		t.Error("expected state.json to be saved")
+	}
+	if logText := logBuffer.String(); !strings.Contains(logText, "project initialized") || !strings.Contains(logText, "git=initialized") || !strings.Contains(logText, "forge_index=written") {
+		t.Errorf("expected an info log with git=initialized and forge_index=written, got %q", logText)
 	}
 }
 
@@ -345,6 +350,9 @@ func TestInitProjectSkipsGitWithAWarningWhenGitFails(t *testing.T) {
 					continue
 				}
 				skippedLines++
+				if !strings.Contains(logLine, "level=WARN") {
+					t.Errorf("expected a WARN level line, got %q", logLine)
+				}
 				if !strings.Contains(logLine, "directory="+testProjectDirectory) || !strings.Contains(logLine, "error=") {
 					t.Errorf("expected the directory and error attributes, got %q", logLine)
 				}
@@ -460,6 +468,8 @@ func TestInitProjectKeepsAnExistingForgeIndex(t *testing.T) {
 	for _, testCase := range testCases {
 		t.Run(testCase.name, func(t *testing.T) {
 			fixture := newInitTestFixture(&testutil.FakeGitRunner{InsideRepository: true})
+			var logBuffer bytes.Buffer
+			fixture.service = newTestProjectServiceOnStores(fixture.forgeStore, fixture.projectStore, fixture.gitRunner, logger.NewWithWriter(&logBuffer, "info"))
 			if err := fixture.projectStore.WriteFile("FORGE.md", []byte(testCase.existingText)); err != nil {
 				t.Fatalf("could not prepare FORGE.md: %v", err)
 			}
@@ -474,6 +484,9 @@ func TestInitProjectKeepsAnExistingForgeIndex(t *testing.T) {
 			}
 			if actualText := readTestFile(t, fixture.projectStore, "FORGE.md"); actualText != testCase.existingText {
 				t.Errorf("expected FORGE.md unchanged, got %q", actualText)
+			}
+			if !strings.Contains(logBuffer.String(), "forge_index=kept") {
+				t.Errorf("expected an info log with forge_index=kept, got %q", logBuffer.String())
 			}
 			if !testFileExists(t, fixture.forgeStore, "state.json") {
 				t.Error("expected state.json to be saved")
@@ -578,7 +591,7 @@ func TestInitProjectTwiceTouchesNeitherGitNorForgeIndex(t *testing.T) {
 	}
 }
 
-// T10 (E10): (existsFailingFileStore is in phase_service_test.go) when the state.json check fails, init stops with a loading error and touches nothing else.
+// T10 (E10): when the state.json check fails, init stops with a loading error and touches nothing else (existsFailingFileStore: phase_service_test.go).
 func TestInitProjectReturnsLoadingErrorWhenTheStateCheckFails(t *testing.T) {
 	projectStore := storage.NewMemoryFileStore()
 	gitRunner := &testutil.FakeGitRunner{InsideRepository: false}
