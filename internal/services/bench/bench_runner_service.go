@@ -1,6 +1,7 @@
 package bench
 
 import (
+	"bytes"
 	"context"
 	"errors"
 	"io"
@@ -13,8 +14,11 @@ import (
 
 	"harness_cli/internal/adapters/processadapters"
 	"harness_cli/internal/apperrors/bencherrors"
+	"harness_cli/internal/apperrors/sharederrors"
 	"harness_cli/internal/models/benchmodels"
+	"harness_cli/internal/models/sharedmodels"
 	"harness_cli/internal/repositories/benchrepositories"
+	"harness_cli/internal/repositories/sharedrepositories"
 	"harness_cli/internal/services/deploy"
 	"harness_cli/internal/services/shared"
 )
@@ -61,9 +65,13 @@ type BenchRunnerDependencies struct {
 	BenchRunRepository     benchrepositories.BenchRunRepository
 	EmbeddedTaskRepository benchrepositories.BenchTaskRepository                                // assets.BenchTaskFiles, assets.BenchTaskDirectory
 	OpenTaskDirectory      func(absoluteDirectory string) benchrepositories.BenchTaskRepository // NewBenchTaskRepository(os.DirFS(dir), ".")
-	Logger                 *slog.Logger
-	Clock                  func() time.Time
-	RandomSource           io.Reader // crypto/rand.Reader in production
+	// LoginService gives the user's saved OpenRouter key; each task gets a copy in its own forge folder (ADR 0008).
+	LoginService shared.LoginService
+	// OpenTaskCredentials opens the credentials of a task's forge folder (NewCredentialsRepository on a LocalFileStore).
+	OpenTaskCredentials func(absoluteForgeDirectory string) sharedrepositories.CredentialsRepository
+	Logger              *slog.Logger
+	Clock               func() time.Time
+	RandomSource        io.Reader // crypto/rand.Reader in production
 }
 
 // BenchRunnerSettings are fixed for the process. All paths are absolute.
@@ -79,6 +87,8 @@ type benchRunnerService struct {
 	benchRunRepository     benchrepositories.BenchRunRepository
 	embeddedTaskRepository benchrepositories.BenchTaskRepository
 	openTaskDirectory      func(absoluteDirectory string) benchrepositories.BenchTaskRepository
+	loginService           shared.LoginService
+	openTaskCredentials    func(absoluteForgeDirectory string) sharedrepositories.CredentialsRepository
 	logger                 *slog.Logger
 	clock                  func() time.Time
 	randomSource           io.Reader
@@ -102,6 +112,8 @@ func newBenchRunner(dependencies BenchRunnerDependencies, settings BenchRunnerSe
 		benchRunRepository:     dependencies.BenchRunRepository,
 		embeddedTaskRepository: dependencies.EmbeddedTaskRepository,
 		openTaskDirectory:      dependencies.OpenTaskDirectory,
+		loginService:           dependencies.LoginService,
+		openTaskCredentials:    dependencies.OpenTaskCredentials,
 		logger:                 dependencies.Logger,
 		clock:                  dependencies.Clock,
 		randomSource:           dependencies.RandomSource,
@@ -387,8 +399,9 @@ func (service *benchRunnerService) runOneBenchTask(ctx context.Context, run *ben
 		return service.saveBenchTaskResult(options.OutputDirectory, taskRun, startedAt, outcome, environment, ablation)
 	}
 
-	// 3. Write persona.yaml, the workspace marker and tmp/.keep; when that fails the child never starts (R13, R21).
-	if err := service.prepareBenchWorkspace(options.OutputDirectory, run.RunID, task); err != nil {
+	// 3. Write persona.yaml, the workspace marker, tmp/.keep and the user's OpenRouter key; when that fails the child
+	//    never starts (R13, R21, ADR 0008).
+	if err := service.prepareBenchWorkspace(options.OutputDirectory, run.RunID, task, workspace.ForgeFolder); err != nil {
 		service.logger.Error("preparing a bench task folder failed", "run_id", run.RunID, "task_id", task.ID, "error", err)
 		outcome := newNotStartedBenchTaskOutcome(benchmodels.BenchTaskStatusErrorInfra, benchmodels.BenchInfraReasonWorkspaceFailed)
 		return service.saveBenchTaskResult(options.OutputDirectory, taskRun, startedAt, outcome, environment, ablation)
@@ -417,12 +430,32 @@ func newNotStartedBenchTaskOutcome(status benchmodels.BenchTaskStatus, reason be
 	}
 }
 
-// prepareBenchWorkspace writes persona.yaml beside the workspace, the workspace marker and tmp/.keep (R13).
-func (service *benchRunnerService) prepareBenchWorkspace(outputDirectory string, runID string, task benchmodels.BenchTask) error {
+// prepareBenchWorkspace writes persona.yaml beside the workspace, the workspace marker and tmp/.keep (R13), and
+// copies the user's OpenRouter key into the task's own forge folder.
+func (service *benchRunnerService) prepareBenchWorkspace(outputDirectory string, runID string, task benchmodels.BenchTask, taskForgeFolder string) error {
 	if err := service.benchRunRepository.SaveBenchPersona(outputDirectory, runID, task.ID, task.Persona); err != nil {
 		return err
 	}
-	return service.benchRunRepository.SaveBenchTaskMarkers(outputDirectory, runID, task.ID)
+	if err := service.benchRunRepository.SaveBenchTaskMarkers(outputDirectory, runID, task.ID); err != nil {
+		return err
+	}
+	return service.copySavedKeyIntoTask(taskForgeFolder)
+}
+
+// copySavedKeyIntoTask gives the task's forge folder a copy of the user's OpenRouter key, so a child that calls a
+// model uses the same key (ADR 0008). Without a saved key nothing is copied: a task on the scripted core needs
+// none, and a task that calls a model then fails inside with not_logged_in, which its output shows.
+func (service *benchRunnerService) copySavedKeyIntoTask(taskForgeFolder string) error {
+	apiKey, err := service.loginService.SavedOpenRouterAPIKey()
+	var notLoggedInError *sharederrors.ErrNotLoggedIn
+	if errors.As(err, &notLoggedInError) {
+		return nil
+	}
+	if err != nil {
+		return err
+	}
+	credentials := sharedmodels.Credentials{SchemaVersion: sharedmodels.CredentialsSchemaVersion, OpenRouterAPIKey: apiKey}
+	return service.openTaskCredentials(taskForgeFolder).SaveCredentials(credentials)
 }
 
 // runBenchExec runs forge exec for the task in its workspace and classifies the result (§4.4).
@@ -475,8 +508,8 @@ func recordBenchTaskOutcome(taskRun *benchmodels.BenchTaskRun, outcome benchTask
 // saveBenchTaskFiles saves the redacted stdout and stderr, then task.json; it tries both and returns the first failure.
 func (service *benchRunnerService) saveBenchTaskFiles(outputDirectory string, taskRun benchmodels.BenchTaskRun, result processadapters.ProcessResult, environment []string) error {
 	var firstSaveError error
-	stdout := RedactBenchOutput(result.Stdout, environment)
-	stderr := RedactBenchOutput(result.Stderr, environment)
+	stdout := service.redactSavedKey(RedactBenchOutput(result.Stdout, environment))
+	stderr := service.redactSavedKey(RedactBenchOutput(result.Stderr, environment))
 	if err := service.benchRunRepository.SaveBenchTaskOutput(outputDirectory, taskRun.RunID, taskRun.TaskID, stdout, stderr); err != nil {
 		outputPath := path.Join(taskRun.TaskFolder, benchrepositories.BenchStdoutFileName)
 		firstSaveError = service.keepFirstSaveError(firstSaveError, bencherrors.NewErrSavingBenchRun(outputPath, err), taskRun.RunID)
@@ -486,6 +519,16 @@ func (service *benchRunnerService) saveBenchTaskFiles(outputDirectory string, ta
 		firstSaveError = service.keepFirstSaveError(firstSaveError, bencherrors.NewErrSavingBenchRun(taskFilePath, err), taskRun.RunID)
 	}
 	return firstSaveError
+}
+
+// redactSavedKey hides the user's OpenRouter key in a task's output. With no readable saved key there is no key
+// that a task could have printed, so the output is returned unchanged.
+func (service *benchRunnerService) redactSavedKey(output []byte) []byte {
+	apiKey, err := service.loginService.SavedOpenRouterAPIKey()
+	if err != nil || len(apiKey) < benchMinimumSecretLength {
+		return output
+	}
+	return bytes.ReplaceAll(output, []byte(apiKey), []byte(benchRedactedText))
 }
 
 // keepFirstSaveError logs a save failure and returns the earlier one when there is one (R25).

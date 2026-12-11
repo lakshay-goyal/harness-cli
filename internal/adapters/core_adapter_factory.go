@@ -9,6 +9,7 @@ import (
 	"strings"
 
 	"harness_cli/internal/adapters/coreadapters"
+	"harness_cli/internal/adapters/openrouteradapters"
 	"harness_cli/internal/adapters/scriptedadapters"
 	"harness_cli/internal/apperrors/sharederrors"
 	"harness_cli/internal/config"
@@ -17,28 +18,35 @@ import (
 
 // Where the sidecar hosts live inside SidecarConfig.Home, and how each one is started (D15).
 const (
-	typeScriptFolderName   = "typescript"
-	pythonFolderName       = "python"
-	nodeProgram            = "node"
-	systemPythonProgram    = "python3"
-	pythonModuleFlag       = "-m"
-	pythonSidecarModule    = "forge_sidecar"
-	toolCallDeciderField   = "tool_call_decider"
-	anyCoreReason          = "must be sidecar-ts, sidecar-py or scripted"
-	sidecarCoreReason      = "must be sidecar-ts or sidecar-py"
-	coreScriptReason       = "is required when FORGE_CORE is scripted"
-	sidecarDeciderReason   = "is required for a sidecar core"
-	missingEntryReasonText = "%s does not exist (check FORGE_SIDECAR_HOME)"
+	typeScriptFolderName     = "typescript"
+	pythonFolderName         = "python"
+	nodeProgram              = "node"
+	systemPythonProgram      = "python3"
+	pythonModuleFlag         = "-m"
+	pythonSidecarModule      = "forge_sidecar"
+	toolCallDeciderField     = "tool_call_decider"
+	anyCoreReason            = "must be sidecar-ts, sidecar-py or scripted"
+	sidecarCoreReason        = "must be sidecar-ts or sidecar-py"
+	coreScriptReason         = "is required when FORGE_CORE is scripted"
+	sidecarDeciderReason     = "is required for a sidecar core"
+	openRouterKeySourceField = "openrouter_api_key_source"
+	sidecarKeySourceReason   = "is required for a sidecar core"
+	missingEntryReasonText   = "%s does not exist (check FORGE_SIDECAR_HOME)"
 )
 
-// NewCoreAdapterFromConfig builds the core FORGE_CORE names. A sidecar core starts on first use.
+// OpenRouterAPIKeySource returns the user's saved OpenRouter key, or ErrNotLoggedIn. LoginService.SavedOpenRouterAPIKey
+// is the production source.
+type OpenRouterAPIKeySource func() (string, error)
+
+// NewCoreAdapterFromConfig builds the core FORGE_CORE names. A sidecar core starts on first use and sends every
+// model call to OpenRouter with the user's own key, so it needs a saved key; the scripted core calls no model.
 func NewCoreAdapterFromConfig(coreConfig config.CoreConfig, sidecarConfig config.SidecarConfig,
-	decider coreadapters.ToolCallDecider, logger *slog.Logger) (coreadapters.ClosableCoreAdapter, error) {
+	decider coreadapters.ToolCallDecider, openRouterAPIKey OpenRouterAPIKeySource, logger *slog.Logger) (coreadapters.ClosableCoreAdapter, error) {
 	switch coreConfig.Core {
 	case config.CoreScripted:
 		return newScriptedClosableCoreAdapter(coreConfig.ScriptPath)
 	case config.CoreSidecarTypeScript, config.CoreSidecarPython:
-		return newLazySidecarCoreAdapter(coreConfig.Core, sidecarConfig, decider, logger)
+		return newLazySidecarCoreAdapter(coreConfig.Core, sidecarConfig, decider, openRouterAPIKey, logger)
 	}
 	return nil, sharederrors.NewErrInvalidInput(config.CoreEnvName, anyCoreReason)
 }
@@ -127,17 +135,57 @@ func newScriptedClosableCoreAdapter(scriptPath string) (coreadapters.ClosableCor
 	return scriptedClosableCoreAdapter{CoreAdapter: scriptedCore}, nil
 }
 
-// newLazySidecarCoreAdapter builds a sidecar core whose process starts on the first Run or Fork (D02).
-func newLazySidecarCoreAdapter(core string, sidecarConfig config.SidecarConfig, decider coreadapters.ToolCallDecider, logger *slog.Logger) (coreadapters.ClosableCoreAdapter, error) {
+// newLazySidecarCoreAdapter builds a sidecar core whose process starts on the first Run or Fork (D02). The user's
+// OpenRouter key is read then too, so a command that calls no model never reads it (ADR 0008).
+func newLazySidecarCoreAdapter(core string, sidecarConfig config.SidecarConfig, decider coreadapters.ToolCallDecider,
+	openRouterAPIKey OpenRouterAPIKeySource, logger *slog.Logger) (coreadapters.ClosableCoreAdapter, error) {
 	if decider == nil {
 		return nil, sharederrors.NewErrInvalidInput(toolCallDeciderField, sidecarDeciderReason)
+	}
+	if openRouterAPIKey == nil {
+		return nil, sharederrors.NewErrInvalidInput(openRouterKeySourceField, sidecarKeySourceReason)
 	}
 	entryPath, err := SidecarEntryPathFor(core, sidecarConfig)
 	if err != nil {
 		return nil, err
 	}
-	spec := processSpecWithEntryPath(core, entryPath, sidecarConfig, logger)
-	return coreadapters.NewSidecarCoreAdapter(NewProcessSidecarStarter(spec, entryPath), decider), nil
+	starter := &openRouterSidecarStarter{
+		spec:             processSpecWithEntryPath(core, entryPath, sidecarConfig, logger),
+		entryPath:        entryPath,
+		openRouterAPIKey: openRouterAPIKey,
+		startProcess:     NewProcessSidecarStarter,
+	}
+	return coreadapters.NewSidecarCoreAdapter(starter, decider), nil
+}
+
+// openRouterSidecarStarter starts a sidecar whose Agent SDK calls OpenRouter with the user's key, read at start.
+type openRouterSidecarStarter struct {
+	spec             sidecar.ProcessSpec
+	entryPath        string
+	openRouterAPIKey OpenRouterAPIKeySource
+	// startProcess makes the starter that runs the process; NewProcessSidecarStarter, or a recording fake in tests.
+	startProcess func(spec sidecar.ProcessSpec, entryPath string) coreadapters.SidecarStarter
+}
+
+// Language returns the language of the host it starts.
+func (starter *openRouterSidecarStarter) Language() string {
+	return starter.spec.Language
+}
+
+// StartSidecar reads the key (ErrNotLoggedIn when none is saved), adds the OpenRouter variables and starts the host.
+func (starter *openRouterSidecarStarter) StartSidecar(ctx context.Context, handlers sidecar.Handlers) (sidecar.Client, error) {
+	apiKey, err := starter.openRouterAPIKey()
+	if err != nil {
+		return nil, err
+	}
+	spec := withOpenRouterEnvironment(starter.spec, apiKey)
+	return starter.startProcess(spec, starter.entryPath).StartSidecar(ctx, handlers)
+}
+
+// withOpenRouterEnvironment returns the spec with the variables that point its Agent SDK at OpenRouter with apiKey.
+func withOpenRouterEnvironment(spec sidecar.ProcessSpec, apiKey string) sidecar.ProcessSpec {
+	spec.Env = openrouteradapters.SidecarEnvironment(apiKey)
+	return spec
 }
 
 // pythonProgramFor returns the host's own virtual-environment Python when it is a file, else python3 from PATH.

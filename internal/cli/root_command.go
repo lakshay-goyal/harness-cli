@@ -44,6 +44,7 @@ func newRootCommand(application *app.App) *cobra.Command {
 	rootCommand.AddCommand(
 		sharedcommands.NewVersionCommand(),
 		sharedcommands.NewInitCommand(application.ProjectService),
+		sharedcommands.NewLoginCommand(application.LoginService), // ADR 0008
 		sharedcommands.NewStatusCommand(application.ProjectService),
 		intentCommand,
 		designcommands.NewSpecCommand(application.SpecService),

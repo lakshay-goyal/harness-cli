@@ -9,6 +9,7 @@ import (
 	"fmt"
 	"io/fs"
 	"log/slog"
+	"os"
 	"path"
 	"path/filepath"
 	"strconv"
@@ -60,8 +61,11 @@ type LLMEvalService interface {
 type LLMEvalSettings struct {
 	ProjectDirectory string
 	ForgeDirectory   string
-	SampleTimeout    time.Duration // 0 → DefaultSampleTimeout
-	GoldenCaseModel  string        // AgentRunRequest.Model for golden generation (Q04)
+	// CredentialsDirectory is the absolute folder of the user's credentials.json, given to the eval runner as
+	// FORGE_CREDENTIALS_DIR; "" leaves the runner's default (its FORGE_DIR). ADR 0008.
+	CredentialsDirectory string
+	SampleTimeout        time.Duration // 0 → DefaultSampleTimeout
+	GoldenCaseModel      string        // AgentRunRequest.Model for golden generation (Q04)
 }
 
 // Paths and file names of the eval files (06-contracts.md §2).
@@ -70,9 +74,11 @@ const (
 	evalDefaultSetFileName  = "cases.jsonl"
 	evalIntentFileName      = "intent.yaml"
 	evalMainScript          = "src/main.ts"
-	evalNodeFlag            = "--eval-node"
-	evalCaseFlag            = "--case"
-	evalNodeRubricHeading   = "\n## Rubric of this node\n\n"
+	// evalCredentialsDirectoryVariable names the folder of the user's credentials.json for the eval runner.
+	evalCredentialsDirectoryVariable = "FORGE_CREDENTIALS_DIR"
+	evalNodeFlag                     = "--eval-node"
+	evalCaseFlag                     = "--case"
+	evalNodeRubricHeading            = "\n## Rubric of this node\n\n"
 )
 
 // The statuses the eval runner prints on its last stdout line (S40 §4.4).
@@ -574,14 +580,24 @@ type evalNodeOutputLine struct {
 	InfraError    string          `json:"infra_error"`
 }
 
+// evalEnvironment is Forge's environment plus FORGE_CREDENTIALS_DIR, so the eval runner finds the user's key even
+// when it runs in an update workspace (ADR 0008). Without a credentials folder it is nil: Forge's own environment.
+func (service *llmEvalService) evalEnvironment() []string {
+	if service.settings.CredentialsDirectory == "" {
+		return nil
+	}
+	return append(os.Environ(), evalCredentialsDirectoryVariable+"="+service.settings.CredentialsDirectory)
+}
+
 // runNodeWithRetry runs `node src/main.ts --eval-node <id> --case <file>` up to MaxInfraAttempts times.
 // It returns the output line, or the last infrastructure reason when every attempt failed.
 func (service *llmEvalService) runNodeWithRetry(ctx context.Context, run *llmEvalRun, evalCase verifymodels.EvalCase, absoluteCasePath string) (evalNodeOutputLine, string, error) {
 	nodeID := run.inputs.node.ID
 	request := processadapters.NodeRunRequest{
-		Directory: service.settings.ProjectDirectory,
-		Arguments: []string{evalMainScript, evalNodeFlag, nodeID, evalCaseFlag, absoluteCasePath},
-		Timeout:   service.sampleTimeout(),
+		Directory:   service.settings.ProjectDirectory,
+		Arguments:   []string{evalMainScript, evalNodeFlag, nodeID, evalCaseFlag, absoluteCasePath},
+		Environment: service.evalEnvironment(),
+		Timeout:     service.sampleTimeout(),
 	}
 	infraReason := ""
 	for attempt := 1; attempt <= MaxInfraAttempts; attempt++ {

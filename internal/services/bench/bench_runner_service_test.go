@@ -1212,6 +1212,8 @@ func ablationBenchRunnerDependencies(fixture *benchRunnerFixture) BenchRunnerDep
 		BenchRunRepository:     benchrepositories.NewBenchRunRepository(fixture.fileStore),
 		EmbeddedTaskRepository: fixture.embeddedRepository,
 		OpenTaskDirectory:      fixture.openTaskDirectory,
+		LoginService:           fixture.loginService,
+		OpenTaskCredentials:    fixture.taskCredentials.Open,
 		Logger:                 slog.New(slog.NewTextHandler(fixture.logOutput, nil)),
 		Clock:                  fixture.clock.currentTime,
 		RandomSource:           fixture.randomSource,

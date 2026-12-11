@@ -19,7 +19,7 @@ import (
 )
 
 // sidecarCoreExpectedRunParams is the §4.3 example agent.run params, byte for byte.
-const sidecarCoreExpectedRunParams = `{"run_id":"run-20261128T090000-a1b2c3","phase":"build","profile_name":"builder","prompt":"Build node draft_post","model":"claude-opus-5-5","allowed_tools":["Read","Glob","Grep","Write","Edit"],"write_allowlist":["src/nodes/*/body.ts","prompts/**"],"max_turns":60,"token_budget":300000,"working_directory":"/work/demo"}`
+const sidecarCoreExpectedRunParams = `{"run_id":"run-20261128T090000-a1b2c3","phase":"build","profile_name":"builder","prompt":"Build node draft_post","model":"anthropic/claude-opus-5.5","allowed_tools":["Read","Glob","Grep","Write","Edit"],"write_allowlist":["src/nodes/*/body.ts","prompts/**"],"max_turns":60,"token_budget":300000,"working_directory":"/work/demo"}`
 
 // sidecarCoreAbortCallLimit is the abort call's own timeout (spec D08, abortCallTimeout).
 const sidecarCoreAbortCallLimit = 5 * time.Second
@@ -224,6 +224,37 @@ func TestRunRefusesSidecarWithoutAgentAbort(t *testing.T) {
 			}
 			if len(fixture.client.callsTo(sidecarCoreMethodAgentRun)) != 0 || sink.emitCallCount() != 0 {
 				t.Errorf("expected no agent.run and no events, got %d calls and %v", len(fixture.client.callsTo(sidecarCoreMethodAgentRun)), eventTypesOf(sink.recordedEvents()))
+			}
+		})
+	}
+}
+
+// ADR 0008: the sidecar reports usage under the OpenRouter id it was sent; the result gives back the Forge id, so the
+// price table still finds it. Any other reported model is kept as it is.
+func TestRunReportsUsageUnderTheForgeModelId(t *testing.T) {
+	testCases := []struct {
+		name          string
+		reportedModel string
+		expectedModel string
+	}{
+		{name: "OpenRouter id of the request", reportedModel: "anthropic/claude-opus-5.5", expectedModel: testModel},
+		{name: "Forge id", reportedModel: testModel, expectedModel: testModel},
+		{name: "a different model", reportedModel: "anthropic/claude-haiku-5.5", expectedModel: "anthropic/claude-haiku-5.5"},
+		{name: "blank", reportedModel: "", expectedModel: testModel},
+	}
+	for _, testCase := range testCases {
+		t.Run(testCase.name, func(t *testing.T) {
+			fixture := newSidecarCoreFixture()
+			fixture.client.defaultRunScript = sidecarCoreFakeRunScript{resultJSON: `{"session_id":"sess-1","final_text":"done","usage":{"model":"` +
+				testCase.reportedModel + `","input_tokens":1,"output_tokens":1,"cache_read_tokens":0,"cache_write_tokens":0,"cost_usd":0},"stop_reason":"completed"}`}
+
+			result, err := fixture.adapter.Run(context.Background(), sidecarCoreBuilderRequest(), &sidecarCoreRecordingSink{})
+
+			if err != nil {
+				t.Fatalf("expected no error, got %v", err)
+			}
+			if result.Usage.Model != testCase.expectedModel {
+				t.Errorf("expected usage model %q, got %q", testCase.expectedModel, result.Usage.Model)
 			}
 		})
 	}

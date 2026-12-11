@@ -26,7 +26,7 @@ func TestDeployCommandPrintsSummaryAndJSON(t *testing.T) {
 		}
 		expected := "Deployed forge-1a2b3c4d5e6f with crontab (canary: 0 of 3 good runs)\n" +
 			"Schedule: 0 9,13,18 * * 1-5 (Europe/Berlin, calendar)\n" +
-			"Needs in the scheduler environment: ANTHROPIC_API_KEY, X_API_TOKEN\n"
+			"Needs in the scheduler environment: X_API_TOKEN\n"
 		if result.Stdout != expected {
 			t.Errorf("expected\n%s\ngot\n%s", expected, result.Stdout)
 		}
@@ -62,8 +62,8 @@ func TestDeployCommandPrintsSummaryAndJSON(t *testing.T) {
 			t.Errorf("expected entry_id forge-1a2b3c4d5e6f, got %q (%v) in %s", entryID, err, result.Stdout)
 		}
 		requiredSecrets := []string{}
-		if err := json.Unmarshal(object["required_secrets"], &requiredSecrets); err != nil || !reflect.DeepEqual(requiredSecrets, []string{"ANTHROPIC_API_KEY", "X_API_TOKEN"}) {
-			t.Errorf("expected required_secrets [ANTHROPIC_API_KEY X_API_TOKEN], got %v (%v) in %s", requiredSecrets, err, result.Stdout)
+		if err := json.Unmarshal(object["required_secrets"], &requiredSecrets); err != nil || !reflect.DeepEqual(requiredSecrets, []string{"X_API_TOKEN"}) {
+			t.Errorf("expected required_secrets [X_API_TOKEN], got %v (%v) in %s", requiredSecrets, err, result.Stdout)
 		}
 	})
 
@@ -131,7 +131,7 @@ func TestUndeployCommandPrintsResult(t *testing.T) {
 // deployCommandS51Text is S51's §4.8 deploy summary of deployCommandDeployment.
 const deployCommandS51Text = "Deployed forge-1a2b3c4d5e6f with crontab (canary: 0 of 3 good runs)\n" +
 	"Schedule: 0 9,13,18 * * 1-5 (Europe/Berlin, calendar)\n" +
-	"Needs in the scheduler environment: ANTHROPIC_API_KEY, X_API_TOKEN\n"
+	"Needs in the scheduler environment: X_API_TOKEN\n"
 
 // newDeployCommandFakeProbeDeployService wraps a fresh S51 fake that deploys deployCommandDeployment.
 func newDeployCommandFakeProbeDeployService() *deployCommandFakeProbeDeployService {

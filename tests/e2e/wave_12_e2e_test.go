@@ -50,6 +50,7 @@ func waveTwelveInitProject(t *testing.T, workingDirectory string, extraVariables
 
 	environment := forgeEnvironment(workingDirectory, append([]string{"FORGE_PROJECT_DIR=" + workingDirectory}, extraVariables...)...)
 	waveFiveRunExpecting(t, workingDirectory, environment, 0, "init", "demo", "--goal", waveFiveGoal)
+	saveE2EOpenRouterKey(t, workingDirectory)
 	return environment
 }
 
@@ -393,10 +394,11 @@ func waveTwelveDeployedProject(t *testing.T, workingDirectory string) []string {
 }
 
 // waveTwelveWithFakeNode returns the environment with the fake node command and the two fake secrets the spec
-// needs, so a live run reaches the fake node instead of stopping on a missing secret.
+// needs, so a live run reaches the fake node instead of stopping on a missing secret. The model key is the saved
+// OpenRouter key, not an environment variable (ADR 0008).
 func waveTwelveWithFakeNode(environment []string, nodeScriptPath string) []string {
 	return append(append([]string{}, environment...), "FORGE_NODE_COMMAND="+nodeScriptPath,
-		"X_API_TOKEN=fake-x-token-0000", "GOOGLE_SHEETS_TOKEN=fake-sheets-token-0000", "ANTHROPIC_API_KEY=fake-anthropic-key-0000")
+		"X_API_TOKEN=fake-x-token-0000", "GOOGLE_SHEETS_TOKEN=fake-sheets-token-0000")
 }
 
 // waveTwelveStartFailingRun starts one live run whose fake node fails with errorCode; it returns the exit code.

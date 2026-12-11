@@ -435,6 +435,19 @@ type deployServiceFixture struct {
 	randomSource    io.Reader
 	settings        DeploySettings
 	logOutput       *bytes.Buffer
+	loginService    *deployFakeLoginService
+}
+
+// deployFakeLoginService answers SavedOpenRouterAPIKey with a fixed key or error; Login is never used by deploy.
+type deployFakeLoginService struct {
+	shared.LoginService
+	apiKey string
+	err    error
+}
+
+// SavedOpenRouterAPIKey returns the fixed answer.
+func (service *deployFakeLoginService) SavedOpenRouterAPIKey() (string, error) {
+	return service.apiKey, service.err
 }
 
 // newDeployServiceFixture returns a project whose verify and simulate phases passed with approved gates, a built
@@ -477,7 +490,8 @@ func newDeployServiceFixture(t *testing.T) *deployServiceFixture {
 				"HOME=/Users/ana", "PATH=/usr/bin:/bin", "ANTHROPIC_API_KEY=" + deployTestSecretValue, "X_API_TOKEN=x-token-value",
 			},
 		},
-		logOutput: &bytes.Buffer{},
+		logOutput:    &bytes.Buffer{},
+		loginService: &deployFakeLoginService{apiKey: testutil.TestOpenRouterAPIKey},
 	}
 }
 
@@ -506,6 +520,7 @@ func (fixture *deployServiceFixture) build() DeployService {
 		RunLock:              fixture.runLock,
 		ProjectFileStore:     fixture.projectStore,
 		SecretScanner:        deployFakeSecretScanner{},
+		LoginService:         fixture.loginService,
 		Logger:               logger,
 		CurrentTime:          fixture.clock.currentTime,
 		RandomSource:         fixture.randomSource,
@@ -544,7 +559,7 @@ func (fixture *deployServiceFixture) canaryDeployment(t *testing.T) *deploymodel
 		InstalledSchedule:  "0 9 * * *",
 		Command:            []string{deployTestForgeExecutable, "runs", "start", "--scheduled"},
 		DeployedAt:         testutil.FixedTime,
-		RequiredSecrets:    []string{"ANTHROPIC_API_KEY", "X_API_TOKEN"},
+		RequiredSecrets:    []string{"X_API_TOKEN"},
 	}
 }
 
