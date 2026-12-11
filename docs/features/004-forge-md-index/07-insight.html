@@ -1,0 +1,160 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>004 · forge init: git init and the FORGE.md index · technical overview</title>
+<style>
+  :root { --ink:#1d2433; --muted:#5b6475; --line:#dde2ea; --bg:#ffffff; --soft:#f5f7fa; --new:#e6f4ea; --newline:#2e7d32; --chg:#fff4e0; --chgline:#b26a00; --accent:#2f5bd3; }
+  * { box-sizing:border-box; }
+  body { margin:0; font:15px/1.55 -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif; color:var(--ink); background:var(--bg); }
+  main { max-width:1040px; margin:0 auto; padding:32px 24px 64px; }
+  h1 { font-size:26px; margin:0 0 4px; }
+  h2 { font-size:19px; margin:40px 0 12px; padding-bottom:6px; border-bottom:1px solid var(--line); }
+  .sub { color:var(--muted); margin:0 0 24px; }
+  table { width:100%; border-collapse:collapse; margin:8px 0 16px; font-size:14px; }
+  th, td { text-align:left; vertical-align:top; padding:7px 10px; border-bottom:1px solid var(--line); }
+  th { background:var(--soft); font-weight:600; }
+  code { font:13px/1.4 ui-monospace, SFMono-Regular, Menlo, monospace; background:var(--soft); padding:1px 4px; border-radius:3px; }
+  pre.text { background:var(--soft); padding:12px 14px; border-radius:6px; overflow-x:auto; font:13px/1.45 ui-monospace, Menlo, monospace; }
+  pre.mermaid { background:#fff; border:1px solid var(--line); border-radius:6px; padding:12px; }
+  .tag { display:inline-block; font-size:12px; padding:1px 7px; border-radius:10px; border:1px solid; }
+  .new { background:var(--new); border-color:var(--newline); color:var(--newline); }
+  .chg { background:var(--chg); border-color:var(--chgline); color:var(--chgline); }
+  .open { background:#fdecec; border-color:#c62828; color:#c62828; }
+  .note { color:var(--muted); font-size:13px; }
+  ul { padding-left:20px; }
+</style>
+</head>
+<body>
+<main>
+<h1>004 · forge init: git init and the FORGE.md index</h1>
+<p class="sub">Technical overview built from 01-explain, 02-requirements, 04-diagrams, 05-architecture, 06-context and 06-contracts (2026-12-11). Requirements R01–R12; decisions D01–D26.</p>
+
+<h2>1. What it does and who it is for</h2>
+<p><code>forge init</code> now makes sure the project folder is a git repository (running <code>git init</code> only when it is not inside one) and writes a short <code>FORGE.md</code> index at the project root with the goal. As phases pass, Forge adds one-line index points to its own marked block of that file, and every builder-side agent gets the file inlined into its system prompt. It is for the Forge user, who gets a ready project, and for Forge's own agents, which start every run from the same map of the project instead of rediscovering it.</p>
+
+<h2>2. Before → after</h2>
+<table>
+<tr><th></th><th>Before</th><th>After</th></tr>
+<tr><td><code>forge init demo --goal "…"</code> in a plain folder</td><td>Only <code>.forge/state.json</code> (<code>project_service.go:43-57</code>)</td><td><code>git init</code>, then <code>FORGE.md</code> (15 lines), then <code>state.json</code>; three output lines</td></tr>
+<tr><td>Folder already inside a repository (parent included)</td><td>Git not looked at</td><td>Git left alone (D02)</td></tr>
+<tr><td>Git missing or failing</td><td>—</td><td>Warning line, init still succeeds (D01)</td></tr>
+<tr><td>FORGE.md already there</td><td>—</td><td>Kept untouched; Forge appends its block at the next phase (D03)</td></tr>
+<tr><td>A phase passes</td><td><code>CompletePhase</code> saves state only</td><td>Its index points are added to the Forge block, once per path (R12)</td></tr>
+<tr><td>A builder-side agent starts</td><td>Profile prompt only</td><td>Profile prompt + <code>&lt;project_index&gt;</code> block with FORGE.md (R08, D21)</td></tr>
+<tr><td>Judges, use-policy classifier, golden-case generator</td><td>Own prompts</td><td>Unchanged: never get FORGE.md (D08, D11)</td></tr>
+<tr><td>Project without FORGE.md (older projects)</td><td>—</td><td>Prompts unchanged, nothing written (R09, D19)</td></tr>
+</table>
+
+<h2>3. Packages touched</h2>
+<pre class="mermaid">
+flowchart TB
+    initCmd["cli/sharedcommands/init_command.go (changed)"] --> project["services/shared/project_service.go (changed)"]
+    pipeline["services/pipeline/pipeline_service.go (changed: one call)"] --> project
+    project --> gitRunner["adapters/processadapters/git_runner.go (NEW)"] --> processRunner["processadapters/process_runner.go"]
+    project --> index["services/shared/forge_index_service.go (NEW)"]
+    phases["intake … deploy services (unchanged)"] --> phaseDeco["forge_index_phase_service.go (NEW decorator)"] --> phase["phase_service.go"]
+    phases --> profileDeco["forge_index_profile_service.go (NEW decorator)"] --> profile["profile_service.go"]
+    phaseDeco --> index
+    profileDeco --> index
+    index --> repo["repositories/sharedrepositories/forge_index_repository.go (NEW)"] --> store[("project root: FORGE.md")]
+</pre>
+
+<h2>4. Main flow</h2>
+<pre class="mermaid">
+sequenceDiagram
+    participant Command as init_command.go
+    participant Project as ProjectService.InitProject
+    participant Git as GitRunner
+    participant Index as ForgeIndexService
+    participant State as ProjectRepository
+    Command->>Project: InitProject(ctx, request)
+    Project->>State: guard: state.json must not exist
+    Project->>Git: IsInsideRepository(projectRoot)
+    alt outside any repository
+        Project->>Git: InitRepository(projectRoot)
+    end
+    Project->>Index: CreateForgeIndex(name, goal)
+    Project->>State: SaveProjectState
+    Project-->>Command: ProjectInitOutcome
+    Command->>Command: ToProjectInitDTO, print 3 lines
+</pre>
+<p class="note">After init: a phase's <code>CompletePhase</code> goes through the phase decorator, which adds that phase's index points; <code>GetSystemPrompt</code> goes through the profile decorator, which inlines FORGE.md for interviewer, researcher, architect and builder (D22). A failure in either decorator is a warn log, never a failed command (D18).</p>
+
+<h2>5. Data model and files</h2>
+<table>
+<tr><th>File</th><th>Format</th><th>Schema</th><th>Writer</th><th>Readers</th></tr>
+<tr><td><code>FORGE.md</code> (project root) <span class="tag new">new</span></td><td>Markdown; Forge block between <code>&lt;!-- forge:index:start --&gt;</code> and <code>&lt;!-- forge:index:end --&gt;</code></td><td>none, user-owned</td><td><code>ForgeIndexRepository</code> via <code>ForgeIndexService</code></td><td>profile decorator, the user, agents</td></tr>
+<tr><td><code>.git/</code> <span class="tag new">new</span></td><td>git</td><td>—</td><td><code>git init</code> via <code>GitRunner</code></td><td>git</td></tr>
+<tr><td><code>.forge/state.json</code></td><td>JSON</td><td>2, unchanged</td><td><code>ProjectRepository</code></td><td>unchanged</td></tr>
+</table>
+<p>FORGE.md written by init (always 15 lines, R11):</p>
+<pre class="text"># FORGE.md · demo
+
+Start here. Forge and its agents read this file first. It points to files; it does not copy them.
+Keep it under 100 lines. Edit anything outside the Forge block; Forge rewrites only that block.
+
+## Goal
+post to X
+
+## Where changes go
+- Change the workflow through Forge (`forge update "&lt;change&gt;"`); never hand-edit `.forge/`.
+
+&lt;!-- forge:index:start --&gt;
+## Index (kept by Forge)
+- `.forge/state.json`: phases and gates of this project.
+&lt;!-- forge:index:end --&gt;</pre>
+<p>Index points added per phase (D17, D24): intake 1 · research 3 · design 3 · build 3 · verify 1 · simulate 1 · deploy 2. At most 15 points, so the Forge block stays at or under 18 lines (R07). Models returned, not saved: <code>ProjectInitOutcome</code>, <code>GitSetupResult</code>, <code>ForgeIndexWriteResult</code>; parsed file model: <code>ForgeIndex</code> + <code>ForgeIndexPoint</code>.</p>
+
+<h2>6. Contracts</h2>
+<table>
+<tr><th>Command</th><th>Change</th><th>Exit codes</th></tr>
+<tr><td><code>forge init &lt;name&gt; [--goal]</code></td><td>Prints <code>Created forge project …</code> (unchanged), then <code>Git: initialized a new repository in &lt;dir&gt;</code> | <code>Git: already inside a repository, left alone</code> | <code>Warning: git skipped (&lt;reason&gt;); run "git init" yourself</code>, then <code>FORGE.md: written (15 lines)</code> | <code>FORGE.md: kept your existing file</code></td><td>0 · 2 · 4 · 1 (no new code)</td></tr>
+<tr><td><code>forge new</code></td><td>Same git and FORGE.md steps when it creates the project; output unchanged (D23)</td><td>unchanged, + 1 on FORGE.md write failure</td></tr>
+<tr><td>Phase commands</td><td>Unchanged output; index failure only logged</td><td>unchanged</td></tr>
+</table>
+<table>
+<tr><th>New error</th><th>Exit</th><th>Error code</th><th>Seen by the user</th></tr>
+<tr><td><code>ErrWritingForgeIndex</code></td><td>1</td><td><code>forge_index_write_failed</code></td><td>init / new only</td></tr>
+<tr><td><code>ErrReadingForgeIndex</code></td><td>1</td><td><code>forge_index_read_failed</code></td><td>no (logged)</td></tr>
+<tr><td><code>ErrGitCommandFailed</code></td><td>9</td><td><code>git_command_failed</code></td><td>no (warning line)</td></tr>
+</table>
+
+<h2>7. Per-file changes</h2>
+<table>
+<tr><th>File</th><th></th><th>Layer</th><th>Requirements</th></tr>
+<tr><td><code>internal/adapters/processadapters/git_runner.go</code></td><td><span class="tag new">new</span></td><td>adapters</td><td>R01, R02, R03</td></tr>
+<tr><td><code>internal/services/shared/project_service.go</code></td><td><span class="tag chg">changed</span></td><td>services</td><td>R01–R05, R10</td></tr>
+<tr><td><code>internal/services/shared/forge_index_service.go</code></td><td><span class="tag new">new</span></td><td>services</td><td>R04–R07, R11, R12</td></tr>
+<tr><td><code>internal/services/shared/forge_index_phase_service.go</code></td><td><span class="tag new">new</span></td><td>services (decorator)</td><td>R12</td></tr>
+<tr><td><code>internal/services/shared/forge_index_profile_service.go</code></td><td><span class="tag new">new</span></td><td>services (decorator)</td><td>R08, R09</td></tr>
+<tr><td><code>internal/services/pipeline/pipeline_service.go</code></td><td><span class="tag chg">changed</span></td><td>services</td><td>R01, R04 (via forge new)</td></tr>
+<tr><td><code>internal/repositories/sharedrepositories/forge_index_repository.go</code></td><td><span class="tag new">new</span></td><td>repositories</td><td>R04, R06, R12</td></tr>
+<tr><td><code>internal/models/sharedmodels/forge_index.go</code>, <code>project_init_outcome.go</code></td><td><span class="tag new">new</span></td><td>models</td><td>R04–R06, R10</td></tr>
+<tr><td><code>internal/dtos/shareddtos/project_init_dto.go</code></td><td><span class="tag new">new</span></td><td>dtos</td><td>R10</td></tr>
+<tr><td><code>internal/mappers/sharedmappers/project_mapper.go</code></td><td><span class="tag chg">changed</span></td><td>mappers</td><td>R05, R10, R11</td></tr>
+<tr><td><code>internal/apperrors/sharederrors/forge_index_errors.go</code>, <code>git_errors.go</code></td><td><span class="tag new">new</span></td><td>apperrors</td><td>R03, R04</td></tr>
+<tr><td><code>internal/assets/forge_index_assets.go</code>, <code>forgeindex/forge_md_header.md</code></td><td><span class="tag new">new</span></td><td>assets</td><td>R06, R11</td></tr>
+<tr><td><code>internal/cli/sharedcommands/init_command.go</code></td><td><span class="tag chg">changed</span></td><td>cli</td><td>R10</td></tr>
+<tr><td><code>internal/app/app.go</code></td><td><span class="tag chg">changed</span></td><td>app</td><td>all</td></tr>
+<tr><td><code>internal/testutil/git_fakes.go</code></td><td><span class="tag new">new</span></td><td>testutil</td><td>tests</td></tr>
+<tr><td><code>internal/cli/cli_test.go</code> (T32, T34, <code>newTestApp</code>) and every <code>newTestProjectService</code>/<code>InitProject</code> test call site</td><td><span class="tag chg">changed</span></td><td>tests</td><td>R04, R10</td></tr>
+<tr><td><code>tests/e2e/forge_md_e2e_test.go</code></td><td><span class="tag new">new</span></td><td>e2e</td><td>R01, R02, R04, R05, R08, R12</td></tr>
+</table>
+
+<h2>8. Rollout and risks</h2>
+<ul>
+<li><b>Rollout:</b> no migration; <code>state.json</code> keeps version 2. Existing projects keep working unchanged (R09); a user opts in by creating a FORGE.md, even an empty one (D19).</li>
+<li><b>Prompt injection:</b> FORGE.md is user-editable and reaches builder system prompts; closing tags are neutralised and the block is marked as data (D21).</li>
+<li><b>Token cost:</b> a FORGE.md the user grows past 100 lines is inlined as is (D07).</li>
+<li><b>Test churn:</b> about 25 test call sites change with <code>InitProject</code> / <code>NewProjectService</code>, many in hand-copied helper files; T32 and T34 in <code>cli_test.go</code> change on purpose.</li>
+<li><b>Real git in tests:</b> App-level tests must use a temp project folder (D26). <span class="tag open">open</span> whether CI has git on PATH.</li>
+<li><b>Wiring order:</b> <code>ProjectService</code> is built before <code>ProcessRunner</code> in <code>app.go</code> (:368 vs :498).</li>
+<li><b>Unclear git answers</b> (for example <code>safe.directory</code>) skip git with a warning instead of creating a nested repository (D12).</li>
+</ul>
+</main>
+<script src="https://cdn.jsdelivr.net/npm/mermaid@11/dist/mermaid.min.js"></script>
+<script>mermaid.initialize({ startOnLoad: true, theme: "neutral" });</script>
+</body>
+</html>

@@ -70,6 +70,8 @@ type pipelineStepOutcome struct {
 type pipelineTestFixture struct {
 	t                    *testing.T
 	store                storage.FileStore
+	projectFileStore     *storage.MemoryFileStore
+	gitRunner            *testutil.FakeGitRunner
 	projectRepository    sharedrepositories.ProjectRepository
 	realProjectService   shared.ProjectService
 	realPhaseService     shared.PhaseService
@@ -100,20 +102,27 @@ type pipelineTestFixture struct {
 func newPipelineTestFixture(t *testing.T) *pipelineTestFixture {
 	t.Helper()
 	store := storage.NewMemoryFileStore()
+	projectFileStore := storage.NewMemoryFileStore()
+	gitRunner := &testutil.FakeGitRunner{InsideRepository: true}
+	forgeIndexService := shared.NewForgeIndexService(
+		sharedrepositories.NewForgeIndexRepository(projectFileStore), shared.ForgeIndexSettings{}, testutil.DiscardLogger())
 	projectRepository := sharedrepositories.NewProjectRepository(store)
 	auditRepository := sharedrepositories.NewAuditRepository(store)
 	fixture := &pipelineTestFixture{
-		t:                  t,
-		store:              store,
-		projectRepository:  projectRepository,
-		realProjectService: shared.NewProjectService(projectRepository, testutil.DiscardLogger(), testutil.FixedClock()),
-		realPhaseService:   shared.NewPhaseService(projectRepository, auditRepository, testutil.DiscardLogger(), testutil.FixedClock()),
-		sink:               &testutil.RecordingEventSink{},
-		eventLog:           &testutil.RecordingEventSink{},
-		logOutput:          &bytes.Buffer{},
-		randomSource:       bytes.NewReader(bytes.Repeat([]byte{0x0a, 0x1b, 0x2c}, 64)),
-		failingCalls:       map[string]error{},
-		outcomes:           map[sharedmodels.ProjectPhase]pipelineStepOutcome{},
+		t:                 t,
+		store:             store,
+		projectFileStore:  projectFileStore,
+		gitRunner:         gitRunner,
+		projectRepository: projectRepository,
+		realProjectService: shared.NewProjectService(projectRepository, forgeIndexService, gitRunner, "/test/project",
+			testutil.DiscardLogger(), testutil.FixedClock()),
+		realPhaseService: shared.NewPhaseService(projectRepository, auditRepository, testutil.DiscardLogger(), testutil.FixedClock()),
+		sink:             &testutil.RecordingEventSink{},
+		eventLog:         &testutil.RecordingEventSink{},
+		logOutput:        &bytes.Buffer{},
+		randomSource:     bytes.NewReader(bytes.Repeat([]byte{0x0a, 0x1b, 0x2c}, 64)),
+		failingCalls:     map[string]error{},
+		outcomes:         map[sharedmodels.ProjectPhase]pipelineStepOutcome{},
 	}
 	fixture.projectService = &pipelineRecordingProjectService{fixture: fixture}
 	fixture.phaseService = &pipelineRecordingPhaseService{fixture: fixture}
@@ -174,7 +183,7 @@ func (fixture *pipelineTestFixture) failingCall(call string) error {
 func (fixture *pipelineTestFixture) initProject() {
 	fixture.t.Helper()
 	request := requests.InitProjectRequest{Name: pipelineTestProjectName, Goal: "post to X"}
-	if _, err := fixture.realProjectService.InitProject(request); err != nil {
+	if _, err := fixture.realProjectService.InitProject(context.Background(), request); err != nil {
 		fixture.t.Fatalf("could not create the test project: %v", err)
 	}
 }
@@ -338,16 +347,18 @@ type pipelineRecordingProjectService struct {
 	fixture      *pipelineTestFixture
 	initError    error
 	initRequests []requests.InitProjectRequest
+	initContexts []context.Context
 }
 
 // InitProject records the request, then fails or creates the project with the real service.
-func (service *pipelineRecordingProjectService) InitProject(request requests.InitProjectRequest) (*sharedmodels.ProjectState, error) {
+func (service *pipelineRecordingProjectService) InitProject(ctx context.Context, request requests.InitProjectRequest) (sharedmodels.ProjectInitOutcome, error) {
 	service.fixture.record("InitProject")
 	service.initRequests = append(service.initRequests, request)
+	service.initContexts = append(service.initContexts, ctx)
 	if service.initError != nil {
-		return nil, service.initError
+		return sharedmodels.ProjectInitOutcome{}, service.initError
 	}
-	return service.fixture.realProjectService.InitProject(request)
+	return service.fixture.realProjectService.InitProject(ctx, request)
 }
 
 // GetProjectStatus returns the real saved project.

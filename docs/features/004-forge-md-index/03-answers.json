@@ -1,0 +1,14 @@
+{
+  "answers": [
+    { "id": "Q01", "answer": "A", "text": "Git missing or git init fails: warn, skip git, finish init.", "source": "human" },
+    { "id": "Q02", "answer": "A", "text": "A folder inside any git repo (parent included) counts as a repo: skip git init.", "source": "human" },
+    { "id": "Q03", "answer": "A", "text": "FORGE.md already exists: keep it untouched and say so; Forge adds its marked block later when growing the index.", "source": "human" },
+    { "id": "Q04", "answer": "A", "text": "Empty --goal: write a placeholder line saying no goal yet and how to set it.", "source": "human" },
+    { "id": "Q05", "answer": "A", "text": "Forge adds index points automatically as the project grows; init writes only 10-15 lines.", "source": "human" },
+    { "id": "Q05b", "answer": "A", "text": "Forge edits only its own marked block; user lines outside it are kept.", "source": "human" },
+    { "id": "Q06", "answer": "C", "text": "100 lines is guidance only: no runtime check, no truncation, no refusal. Forge's own additions stay compact.", "source": "human" },
+    { "id": "Q07", "answer": "A", "text": "Every builder-side agent (interviewer, researcher, architect, builder, verifier fix loop, update, adopt) gets FORGE.md; judges do not.", "source": "human" },
+    { "id": "Q08", "answer": "A", "text": "Forge inlines FORGE.md's text into the agent's system prompt.", "source": "human" },
+    { "id": "Q09", "answer": "A", "text": "No first commit: init only runs git init; the user commits.", "source": "human" }
+  ]
+}

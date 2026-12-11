@@ -19,7 +19,7 @@
 │ storage (FileStore)│  LocalFileStore (disk) | MemoryFileStore (tests)
 └────────────────────┘
 
-adapters:       services reach things outside the process (agent core, judge, node, web, scheduler)
+adapters:       services reach things outside the process (agent core, judge, node, git, web, scheduler)
                 through interfaces in internal/adapters. Adapters return raw errors and never log.
 sidecar:        internal/sidecar, below adapters: a generic JSON-RPC 2.0 stdio client that starts
                 the TypeScript or Python sidecar host. See polyglot-sidecars.md.
@@ -65,12 +65,17 @@ own copy in `<source package>_helpers_copied_test.go`.
 1. `main.go` calls `cli.Execute(os.Args[1:])`.
 2. `Execute` loads `config`, builds the services with `app.NewApp` (the factory), passes each command the service interfaces it calls, and runs Cobra.
 3. `init_command.go` builds `requests.InitProjectRequest{Name: "demo"}` and calls `Validate()`.
-4. It then calls `projectService.InitProject(request)` (the service given to `NewInitCommand`).
-5. The service runs `guardProjectDoesNotExist()`, builds the model with `sharedmappers.ToNewProjectState`,
-   and saves it through `ProjectRepository`.
-6. The repository turns the model into JSON and calls `FileStore.WriteFile("state.json", …)`.
-7. On success, the command maps the model to `shareddtos.ProjectStatusDTO` and prints it.
-8. On failure, the typed error goes back up to `Execute`. `Execute` prints it once and exits with `err.ExitCode()`.
+4. It then calls `projectService.InitProject(command.Context(), request)` (the service given to `NewInitCommand`).
+5. The service runs `guardProjectDoesNotExist()`, then puts the project folder under git through `GitRunner`
+   (`git init` unless it is already inside a repository; a git problem is only a warning). A Ctrl-C during the git
+   step stops here with `ErrProjectInitCancelled` (exit 10).
+6. It writes FORGE.md into the project folder through `ForgeIndexService.CreateForgeIndex` (a FORGE.md the user
+   already has is kept), then builds the model with `sharedmappers.ToNewProjectState` and saves it through
+   `ProjectRepository` last, because `state.json` marks the project initialized.
+7. The repository turns the model into JSON and calls `FileStore.WriteFile("state.json", …)`.
+8. On success, the command maps the outcome to `shareddtos.ProjectInitDTO` and prints three lines: the project,
+   what happened to git, and what happened to FORGE.md.
+9. On failure, the typed error goes back up to `Execute`. `Execute` prints it once and exits with `err.ExitCode()`.
 
 ## Dependency injection, by hand
 
@@ -78,7 +83,8 @@ There is no DI framework. `internal/app/app.go` builds everything in order:
 
 ```go
 projectRepository := sharedrepositories.NewProjectRepository(fileStore)
-projectService    := shared.NewProjectService(projectRepository, appLogger, time.Now)
+projectService    := shared.NewProjectService(projectRepository, forgeIndexService, gitRunner,
+	projectDirectory, appLogger, time.Now)
 ```
 
 Services receive **interfaces** (`sharedrepositories.ProjectRepository`), never concrete structs. Tests
@@ -105,6 +111,7 @@ Forge writes to two places. `FORGE_DIR` (default `.forge`) is Forge's own state 
 `FileStore`. `FORGE_PROJECT_DIR` (default `.`) is the folder of the generated workflow project, reached
 through `ProjectFileStore`. Logs and events are added with `AppendFile`, one JSON object per line (JSONL),
 so a crash never rewrites old lines.
+FORGE.md (through `ForgeIndexRepository`) and the git repository also live in `FORGE_PROJECT_DIR`, and `git init` runs in its absolute path.
 
 ## Safety rules
 

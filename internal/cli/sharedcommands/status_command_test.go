@@ -1,6 +1,7 @@
 package sharedcommands
 
 import (
+	"context"
 	"encoding/json"
 	"strings"
 	"testing"
@@ -27,7 +28,7 @@ func newStatusTestStore(t *testing.T) *storage.MemoryFileStore {
 	t.Helper()
 
 	fileStore := storage.NewMemoryFileStore()
-	if _, err := newTestProjectService(fileStore).InitProject(requests.InitProjectRequest{Name: "demo", Goal: "post to X"}); err != nil {
+	if _, err := newTestProjectService(fileStore).InitProject(context.Background(), requests.InitProjectRequest{Name: "demo", Goal: "post to X"}); err != nil {
 		t.Fatalf("init failed: %v", err)
 	}
 	return fileStore

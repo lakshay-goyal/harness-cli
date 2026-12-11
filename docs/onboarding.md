@@ -13,7 +13,9 @@ Follow these steps in order. Don't skip ahead.
 3. **Follow one command end to end.** Open these files in order and read each one fully:
    `cmd/forge/main.go` → `internal/cli/execute.go` → `internal/cli/sharedcommands/init_command.go` →
    `internal/requests/init_project_request.go` → `internal/services/shared/project_service.go` →
-   `internal/services/shared/project_service_guards.go` → `internal/repositories/sharedrepositories/project_repository.go` →
+   `internal/services/shared/project_service_guards.go` →
+   `internal/adapters/processadapters/git_runner.go` → `internal/services/shared/forge_index_service.go` →
+   `internal/repositories/sharedrepositories/forge_index_repository.go` → `internal/repositories/sharedrepositories/project_repository.go` →
    `internal/storage/local_file_store.go` → `internal/mappers/sharedmappers/project_mapper.go` →
    `internal/apperrors/sharederrors/project_errors.go` → `internal/app/app.go`.
 4. **Read the tests for that command.** `internal/services/shared/project_service_test.go`,

@@ -1,0 +1,130 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>004 · S06 wire-wave-3 · what this spec really changed</title>
+<style>
+  :root { --ink:#1d2433; --muted:#5b6475; --line:#dde2ea; --soft:#f5f7fa; }
+  body { margin:0; font:15px/1.55 -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif; color:var(--ink); }
+  main { max-width:1040px; margin:0 auto; padding:32px 24px 64px; }
+  h1 { font-size:26px; margin:0 0 4px; } h2 { font-size:19px; margin:36px 0 12px; padding-bottom:6px; border-bottom:1px solid var(--line); }
+  .sub { color:var(--muted); }
+  table { width:100%; border-collapse:collapse; margin:8px 0 16px; font-size:14px; }
+  th, td { text-align:left; vertical-align:top; padding:7px 10px; border-bottom:1px solid var(--line); }
+  th { background:var(--soft); }
+  code { font:13px ui-monospace, Menlo, monospace; background:var(--soft); padding:1px 4px; border-radius:3px; }
+  pre.mermaid { border:1px solid var(--line); border-radius:6px; padding:12px; }
+  .open { color:#b26a00; font-weight:600; }
+</style>
+</head>
+<body>
+<main>
+<h1>S06 · wire-wave-3: wrap PhaseService and ProfileService</h1>
+<p class="sub">Feature <a href="../README.md">004-forge-md-index</a> · <a href="../07-insight.html">feature overview</a> · spec <code>specs/S06-wire-wave-3.md</code> · branch <code>feature/004-S06-wire-wave-3</code> · head <code>98cac72</code></p>
+
+<h2>1. What it does</h2>
+<p>S06 wires S05's two decorators into <code>internal/app/app.go</code>. In the live App, a completed phase now grows FORGE.md, and builder-side prompts (interviewer, researcher, architect, builder) now carry it in a <code>&lt;project_index file="FORGE.md"&gt;</code> block. An update candidate App reads the <em>live</em> FORGE.md for its prompts, read only, through the live <code>ForgeIndexService</code>. Its PhaseService is never wrapped, so it never writes any FORGE.md (D91, D94). The spec also adds the feature's end-to-end file, which collects the rows earlier specs handed over: S02 T31, S04 T21/T22 and S05 T20/T21.</p>
+
+<h2>2. Where it sits</h2>
+<pre class="mermaid">
+flowchart LR
+  NA["newApplication (app.go)"] --> APS["addProjectServices<br/>ForgeIndexService, PhaseService (S04, unchanged)"]
+  NA --> ULF["useLiveForgeIndex (new)<br/>candidate: take the live ForgeIndexService"]
+  NA --> WPS["wrapPhaseServiceToGrowForgeIndex (new)<br/>live only: NewForgeIndexingPhaseService"]
+  NA --> AAS["addAgentServices (changed)<br/>NewForgeIndexProfileService"]
+  NA --> AUS["addUpdateService (changed)<br/>sharedAdapters.ForgeIndexService = live"]
+  AUS --> CSF["candidateServicesFactory.OpenWorkspace<br/>newApplication(..., &amp;sharedAdapters)"]
+  CSF -.candidate App.-> ULF
+</pre>
+
+<h2>3. The code path</h2>
+<pre class="mermaid">
+sequenceDiagram
+  participant L as live newApplication
+  participant C as candidate newApplication
+  participant F as live ForgeIndexService
+  L->>L: addProjectServices (PhaseService, ForgeIndexService)
+  L->>L: useLiveLogin, useLiveForgeIndex (no-op)
+  L->>L: wrapPhaseServiceToGrowForgeIndex (wrap once)
+  L->>L: addContractServices, addEventLogService
+  L->>L: addAgentServices (ProfileService wrapped, then tool gate)
+  L->>L: ... addUpdateService (sharedAdapters carry F)
+  Note over C: forge update opens a workspace
+  C->>C: addProjectServices (candidate-folder index service)
+  C->>C: useLiveForgeIndex: ForgeIndexService = F
+  C->>C: wrapPhaseServiceToGrowForgeIndex: return (unwrapped)
+  C->>C: addAgentServices: ProfileService wrapped with F
+  C->>F: builder GetSystemPrompt reads the live FORGE.md (read only)
+</pre>
+
+<h2>4. Files: planned vs done</h2>
+<table>
+<tr><th>file</th><th>spec section 5</th><th>done (git diff --numstat)</th></tr>
+<tr><td><code>internal/app/app.go</code></td><td>planned (row 1)</td><td>done: +32 / −4. The field, the two functions, their calls, the ProfileService wrap, the factory field and the doc comment</td></tr>
+<tr><td><code>tests/e2e/forge_md_e2e_test.go</code></td><td>planned (row 2)</td><td>done: +375. T01–T07 plus T13 (added by the feature-tdd re-run, D103)</td></tr>
+<tr><td><code>internal/app/app_forge_index_test.go</code></td><td>planned (row 3, D95)</td><td>done: +355. T08–T12</td></tr>
+<tr><td><code>docs/features/004-forge-md-index/…</code></td><td>skill-owned docs</td><td>manifest +74, review +60, decisions +2 (D102, D103), progress +5</td></tr>
+<tr><td>anything else</td><td>not planned</td><td>none changed</td></tr>
+</table>
+
+<h2>5. Data and files touched</h2>
+<table>
+<tr><th>file at run time</th><th>who touches it</th><th>how</th></tr>
+<tr><td><code>&lt;project&gt;/FORGE.md</code> (live)</td><td>live PhaseService decorator; live and candidate ProfileService decorator</td><td>grown after a live phase passes; read on every builder-side prompt. A candidate never writes it (T10, T12)</td></tr>
+<tr><td><code>&lt;forge&gt;/updates/current/candidate/project/FORGE.md</code></td><td>nobody</td><td>never created or grown, and a planted one is ignored (T08, T10, T12)</td></tr>
+<tr><td>a symbolic-link FORGE.md</td><td>the live <code>LocalFileStore</code></td><td>refused: no inlining, no rewrite, one warn line (T07, T11)</td></tr>
+</table>
+
+<h2>6. What the tests prove</h2>
+<table>
+<tr><th>row</th><th>requirement</th><th>proves</th><th>status</th></tr>
+<tr><td>T01, T02</td><td>R01, R02</td><td><code>forge init</code> makes a repository or leaves one alone (S04 hand-over)</td><td>green</td></tr>
+<tr><td>T03</td><td>R04, R05</td><td>FORGE.md at the project root, 15 lines, with the goal</td><td>green</td></tr>
+<tr><td>T04</td><td>R08.1</td><td>the wired App's builder prompt carries the block and the data line</td><td>green (red before the change)</td></tr>
+<tr><td>T05</td><td>R08.2</td><td>judge and verifier prompts are unchanged</td><td>green (guard)</td></tr>
+<tr><td>T06</td><td>R12.1</td><td>the wired PhaseService lists <code>.forge/intent.yaml</code> once</td><td>green (red before the change)</td></tr>
+<tr><td>T07</td><td>R12.2</td><td>a FORGE.md linked to a secret is neither inlined nor rewritten</td><td>green (guard)</td></tr>
+<tr><td>T08</td><td>R08.3</td><td>candidate prompts read the live file, never the candidate's</td><td>green (red before the change)</td></tr>
+<tr><td>T09</td><td>R08.4</td><td>the update factory, and a nested one, hand over the live service</td><td>green (red before the change)</td></tr>
+<tr><td>T10</td><td>R12.3, R12.5</td><td>a candidate phase leaves both FORGE.md files byte-identical; the live phase still grows the live file</td><td>green (red before the change)</td></tr>
+<tr><td>T11</td><td>R12.4</td><td>a linked live FORGE.md is refused on the candidate path, with one warn line</td><td>green (red before the change)</td></tr>
+<tr><td>T12</td><td>R08.5</td><td>shared adapters without the service still build, and the candidate stays unwrapped</td><td>green (guard; kills 3 mutants)</td></tr>
+<tr><td>T13</td><td>R12.1, D98</td><td><code>forge intent sign</code> through the binary grows FORGE.md, proving that the intake service captured the wrapped PhaseService</td><td>green (red against mutant M11)</td></tr>
+</table>
+<p>Lead's <code>GOFLAGS=-count=1 make verify</code> on <code>7abe986</code>: exit 0, with these results:</p>
+<ul>
+<li><code>test</code>: 81 packages ok.</li>
+<li><code>test-race</code>: 80 packages ok.</li>
+<li><code>test-e2e</code>: ok in 170.840s.</li>
+<li><code>cover</code>: 93.4%.</li>
+<li><code>lint</code>: 0 issues.</li>
+<li>Changed-line coverage of <code>app.go</code>: 100%.</li>
+<li><span class="open">NOT RUN:</span> the python sidecar (pytest is missing) and 4 TypeScript sidecar subtests.</li>
+<li><span class="open">NOT RUN:</span> Windows symlink behaviour.</li>
+</ul>
+
+<h2>7. What it can break</h2>
+<table>
+<tr><th>area</th><th>risk</th><th>guard</th></tr>
+<tr><td>every phase command (intake, research, design, build, verify, simulate, deploy)</td><td>each now calls <code>AddIndexPointsForPhase</code> after the phase passes. A FORGE.md failure only logs a warning and never fails the phase (S05 D18)</td><td>S05 unit tests; T06, T07, T13</td></tr>
+<tr><td>every builder-side agent run</td><td>the prompt is longer by the FORGE.md block, and the file is read on every call</td><td>T04, T05, T08, T11; S05 size and tag tests</td></tr>
+<tr><td>the tool gate</td><td>it reads the wrapped ProfileService; the decorator forwards <code>GetProfile</code>, <code>ListProfiles</code> and <code>GetToolCatalog</code> unchanged</td><td>the existing tool-gate tests stayed green</td></tr>
+<tr><td><code>forge update</code> candidates</td><td>they read the live FORGE.md, and its forge-folder points may name live paths (D99, OQ8)</td><td>T08–T12; accepted by D99</td></tr>
+</table>
+
+<h2>8. What is left</h2>
+<ul>
+<li>Every review finding is fixed: F01–F07, with F02 closed by T13 (D103). <span class="open">Merging into <code>feature/004-forge-md-index</code> is for the human.</span></li>
+<li><span class="open">Open questions with accepted defaults:</span> OQ1 (no recorded system prompt), OQ2 (R12.1 proved by a direct CompletePhase), OQ4 (T07 does not assert the warn lines), OQ7 (D97), OQ8 (D99), D89 (<code>forge new</code> cancel path).</li>
+<li>D102: the spec's D80 row text is wrong. D98 wins, and the spec was not hand-edited.</li>
+<li><span class="open">Possible flaky test</span> (noted after S05): the package set was run 8 times and passed every time, and three <code>make verify</code> runs were clean. It did not reproduce, so no test can be named and nothing points at 004.</li>
+<li>Feature docs (README, architecture) are written at the end of the feature by <code>docs-writing</code>. This spec leaves them alone (section 8).</li>
+</ul>
+</main>
+<script type="module">
+import mermaid from "https://cdn.jsdelivr.net/npm/mermaid@10/dist/mermaid.esm.min.mjs";
+mermaid.initialize({ startOnLoad: true });
+</script>
+</body>
+</html>

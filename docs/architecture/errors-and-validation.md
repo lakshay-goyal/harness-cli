@@ -22,6 +22,7 @@ func (e *ErrProjectNotFound) ErrorCode() string { return "project_not_found" }
 ```
 
 - Errors that wrap a cause implement `Unwrap()`, so `errors.Is` and `errors.As` still work.
+- An error whose field is named `ExitCode` cannot also have the method `ExitCode()`. It unwraps to a small type that carries the code instead (`ErrGitCommandFailed`, `ErrCompileCheckFailed`).
 - Every error knows its own exit code. `sharederrors.ExitCodeFor(err)` asks it, so there is no central switch.
 - `cli.Execute` is **the only place** that prints errors.
 
@@ -30,7 +31,7 @@ func (e *ErrProjectNotFound) ErrorCode() string { return "project_not_found" }
 | Code | Constant | Meaning | Example error |
 |---|---|---|---|
 | 0 | `ExitCodeSuccess` | success | — |
-| 1 | `ExitCodeInternalError` | bug, disk failure | `ErrSavingProject` |
+| 1 | `ExitCodeInternalError` | bug, disk failure | `ErrSavingProject`, `ErrWritingForgeIndex` |
 | 2 | `ExitCodeInvalidInput` | bad input shape | `ErrInvalidInput`, `ErrOpenRouterKeyRejected` |
 | 3 | `ExitCodeNotFound` | missing project/artifact | `ErrProjectNotFound`, `ErrIntentNotFound` |
 | 4 | `ExitCodeConflict` | already exists / already decided | `ErrProjectAlreadyInitialized` |
@@ -38,8 +39,8 @@ func (e *ErrProjectNotFound) ErrorCode() string { return "project_not_found" }
 | 6 | `ExitCodeCheckFailed` | a check ran and failed (lint, verify, monitor, A/B ship rule) | `ErrLintFailed`, `ErrVerificationFailed` |
 | 7 | `ExitCodeBlocked` | work stopped and needs a human (fix budget spent, rejected must gap, no OpenRouter key saved) | `ErrFixBudgetExhausted`, `ErrMustGapRejected`, `ErrNotLoggedIn` |
 | 8 | `ExitCodePolicyRefused` | the use policy refuses the request (§14) | `ErrRequestRefused` |
-| 9 | `ExitCodeDependencyUnavailable` | a needed tool is missing or broken (node, sidecar, codex, crontab, OpenRouter unreachable) | `ErrSidecarUnavailable`, `ErrNodeNotInstalled`, `ErrOpenRouterUnreachable` |
-| 10 | `ExitCodeCancelled` | the user or a budget aborted the run | `ErrPipelineCancelled`, `ErrVerificationCancelled` |
+| 9 | `ExitCodeDependencyUnavailable` | a needed tool is missing or broken (node, git, sidecar, codex, crontab, OpenRouter unreachable) | `ErrGitCommandFailed`, `ErrSidecarUnavailable`, `ErrNodeNotInstalled`, `ErrOpenRouterUnreachable` |
+| 10 | `ExitCodeCancelled` | the user or a budget aborted the run | `ErrProjectInitCancelled`, `ErrPipelineCancelled`, `ErrVerificationCancelled` |
 
 Codes 0–10 were all added in wave 0 of 002 (ADR 0006). A spec that needs a new code records an open question.
 
