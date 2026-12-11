@@ -30,15 +30,17 @@ func NewInitCommand(projectService shared.ProjectService) *cobra.Command {
 				return err
 			}
 
-			// 3. Call the service.
-			state, err := projectService.InitProject(request)
+			// 3. Call the service. Ctrl-C ends the command's context, and the service stops on it.
+			outcome, err := projectService.InitProject(command.Context(), request)
 			if err != nil {
 				return err
 			}
 
-			// 4. Map to a DTO and print.
-			statusDTO := sharedmappers.ToProjectStatusDTO(state)
-			fmt.Fprintf(command.OutOrStdout(), "Created forge project %q (phase: %s)\n", statusDTO.Name, statusDTO.Phase)
+			// 4. Map to a DTO and print three lines: the project, git and FORGE.md.
+			initDTO := sharedmappers.ToProjectInitDTO(outcome)
+			fmt.Fprintf(command.OutOrStdout(), "Created forge project %q (phase: %s)\n", initDTO.Name, initDTO.Phase)
+			fmt.Fprintln(command.OutOrStdout(), initDTO.GitLine)
+			fmt.Fprintln(command.OutOrStdout(), initDTO.ForgeIndexLine)
 			return nil
 		},
 	}

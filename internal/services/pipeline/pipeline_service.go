@@ -280,7 +280,7 @@ func (service *pipelineService) createProjectWhenMissing(ctx context.Context, ru
 	if err := request.Validate(); err != nil {
 		return err
 	}
-	_, err := service.dependencies.ProjectService.InitProject(request)
+	_, err := service.dependencies.ProjectService.InitProject(ctx, request) // the outcome is not printed (D23)
 	return err
 }
 
