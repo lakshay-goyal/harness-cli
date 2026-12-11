@@ -1,0 +1,136 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>004 · S04 init-git-and-index · what this spec really changed</title>
+<style>
+  :root { --ink:#1d2433; --muted:#5b6475; --line:#dde2ea; --soft:#f5f7fa; }
+  body { margin:0; font:15px/1.55 -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif; color:var(--ink); }
+  main { max-width:1040px; margin:0 auto; padding:32px 24px 64px; }
+  h1 { font-size:26px; margin:0 0 4px; } h2 { font-size:19px; margin:36px 0 12px; padding-bottom:6px; border-bottom:1px solid var(--line); }
+  .sub { color:var(--muted); }
+  table { width:100%; border-collapse:collapse; margin:8px 0 16px; font-size:14px; }
+  th, td { text-align:left; vertical-align:top; padding:7px 10px; border-bottom:1px solid var(--line); }
+  th { background:var(--soft); }
+  code { font:13px ui-monospace, Menlo, monospace; background:var(--soft); padding:1px 4px; border-radius:3px; }
+  pre.mermaid { border:1px solid var(--line); border-radius:6px; padding:12px; }
+  pre.out { background:var(--soft); border-radius:6px; padding:10px 12px; font:13px ui-monospace, Menlo, monospace; }
+  .open { color:#b26a00; font-weight:600; }
+</style>
+</head>
+<body>
+<main>
+<h1>S04 · forge init: git init and FORGE.md</h1>
+<p class="sub">Feature <a href="../README.md">004-forge-md-index</a> · <a href="../07-insight.html">feature overview</a> · spec <code>specs/S04-init-git-and-index.md</code> · branch <code>feature/004-S04-init-git-and-index</code> · head <code>1e11163</code></p>
+
+<h2>1. What it does</h2>
+<p><code>forge init</code> now puts the project folder under git (unless it is already inside a repository), writes FORGE.md (or keeps the user's own) and saves <code>state.json</code> last, in that order (D15). A git problem never fails init: it becomes a one-line warning (D01). Ctrl-C during the git step stops with exit 10 before anything else is written (D61). Init prints three lines; <code>forge new</code> gets the same steps but prints nothing new (D23).</p>
+<pre class="out">Created forge project "demo" (phase: intake)
+Git: initialized a new repository in /home/me/demo      | Git: already inside a repository, left alone | Warning: git skipped (&lt;reason&gt;); run "git init" yourself
+FORGE.md: written (15 lines)                            | FORGE.md: kept your existing file</pre>
+
+<h2>2. Where it sits</h2>
+<pre class="mermaid">
+flowchart LR
+  CMD["cli/sharedcommands<br/>init_command.go"] --> PS["services/shared<br/>project_service.go"]
+  NEW["services/pipeline<br/>forge new"] --> PS
+  PS --> GIT["S01 GitRunner<br/>(processadapters)"]
+  PS --> FIS["S03 ForgeIndexService"]
+  PS --> REPO["ProjectRepository<br/>state.json"]
+  CMD --> MAP["sharedmappers<br/>ToProjectInitDTO"]
+  APP["app/app.go<br/>addProjectServices"] -.builds.-> PS
+  APP -.builds.-> FIS
+  APP -.builds.-> GIT
+</pre>
+
+<h2>3. The code path</h2>
+<pre class="mermaid">
+sequenceDiagram
+  participant C as init command
+  participant S as projectService.InitProject
+  participant G as GitRunner
+  participant F as ForgeIndexService
+  participant R as ProjectRepository
+  C->>S: InitProject(command.Context(), request)
+  S->>R: guard: state.json exists? (exit 4 / ErrLoadingProject, nothing else touched)
+  S->>G: IsInsideRepository(ctx, dir)
+  alt not inside
+    S->>G: InitRepository(ctx, dir)
+  end
+  Note over S,G: any git error: warn log once, status skipped, go on
+  S->>S: guardInitNotCancelled(ctx) (exit 10, nothing written)
+  S->>F: CreateForgeIndex(name, goal) (error returned unchanged, exit 1)
+  S->>R: SaveProjectState (ErrSavingProject, exit 1)
+  S-->>C: ProjectInitOutcome{State, Git, ForgeIndex}
+  C->>C: ToProjectInitDTO, print three lines
+</pre>
+
+<h2>4. Every file changed vs spec section 5</h2>
+<p>Numbers from <code>git diff --stat feature/004-forge-md-index...feature/004-S04-init-git-and-index</code> (outside <code>docs/features</code>): 29 files, +1350 / −115.</p>
+<table>
+<tr><th>row</th><th>file</th><th>planned</th><th>done</th></tr>
+<tr><td>1</td><td><code>internal/models/sharedmodels/project_init_outcome.go</code> (new, +22)</td><td>yes</td><td>done</td></tr>
+<tr><td>2</td><td><code>internal/dtos/shareddtos/project_init_dto.go</code> (new, +9)</td><td>yes</td><td>done</td></tr>
+<tr><td>3–4</td><td><code>project_mapper.go</code> (+43), <code>project_mapper_test.go</code> (+90)</td><td>yes</td><td>done</td></tr>
+<tr><td>5–5a</td><td><code>project_errors.go</code> (+18), <code>project_errors_test.go</code> (new, +51)</td><td>yes</td><td>done</td></tr>
+<tr><td>5b–5c</td><td><code>project_service_guards.go</code> (14 lines changed), <code>project_service.go</code> (119 lines changed)</td><td>yes</td><td>done (feature function is 31 lines)</td></tr>
+<tr><td>6</td><td><code>project_service_test.go</code> (+528 changed)</td><td>yes</td><td>done</td></tr>
+<tr><td>7–8</td><td><code>init_command.go</code> (12 lines changed), <code>init_command_test.go</code> (new, +187)</td><td>yes</td><td>done (tests use the package's <code>runCommandForTest</code>, D101)</td></tr>
+<tr><td>9</td><td><code>pipeline_service.go</code> (2 lines changed)</td><td>yes</td><td>done</td></tr>
+<tr><td>10</td><td><code>internal/app/app.go</code> (44 lines changed)</td><td>yes</td><td>done; PhaseService and ProfileService not wrapped (D98)</td></tr>
+<tr><td>11</td><td><code>internal/cli/cli_test.go</code> (104 lines changed)</td><td>yes</td><td>done, plus <code>TestInitMakesARelativeProjectFolderAbsolute</code> from review F01</td></tr>
+<tr><td>12</td><td>six <code>newTestProjectService</code> copies, <code>status_command_test.go</code>, <code>phase_service_test.go</code>, pipeline and bench fixtures</td><td>yes</td><td>done (D64 shape)</td></tr>
+<tr><td>13</td><td><code>pipeline_service_test.go</code> (28 lines changed)</td><td>yes</td><td>done</td></tr>
+<tr><td>14</td><td><code>tests/e2e/wave_01_e2e_test.go</code> (23 lines changed)</td><td>yes</td><td>done</td></tr>
+<tr><td>15</td><td><code>overview.md</code>, <code>design-patterns.md</code>, <code>001-project-init/README.md</code>, <code>forge-explained.html</code></td><td>yes</td><td>done</td></tr>
+<tr><td>—</td><td>not planned but changed</td><td>—</td><td>none outside section 5 (feature docs: manifest, review, this page, progress, decisions D100–D101)</td></tr>
+</table>
+
+<h2>5. Data and files touched</h2>
+<table>
+<tr><th>file</th><th>store</th><th>who writes it</th><th>when</th></tr>
+<tr><td><code>&lt;project&gt;/.git/</code></td><td>disk, by <code>git init</code></td><td>S01 GitRunner (<code>LC_ALL=C</code>)</td><td>only when the folder is not inside any repository</td></tr>
+<tr><td><code>&lt;project&gt;/FORGE.md</code></td><td><code>App.ProjectFileStore</code></td><td>S03 <code>CreateForgeIndex</code></td><td>after git; kept untouched when present; its <code>state.json</code> point is seen from the project root (D20)</td></tr>
+<tr><td><code>.forge/state.json</code></td><td>forge store</td><td>ProjectRepository</td><td>last; marks the project initialized</td></tr>
+</table>
+<p>A missing <code>FORGE_PROJECT_DIR</code> folder is now created by the FORGE.md write (D60, e2e T20); git is skipped there with a warning because it ran first.</p>
+
+<h2>6. What the tests prove</h2>
+<table>
+<tr><th>rows</th><th>proves</th><th>status</th></tr>
+<tr><td>T01</td><td>the five line texts for 3 git × 2 FORGE.md outcomes; nil state</td><td>green</td></tr>
+<tr><td>T02–T05</td><td>git init once / left alone / every error is a skip with one warn log; the reason is one line, ≤ 200 characters, control characters as <code>?</code></td><td>green</td></tr>
+<tr><td>T06–T10</td><td>FORGE.md only in the project store, kept when present, write failure saves no state, save failure keeps FORGE.md, second init touches nothing</td><td>green</td></tr>
+<tr><td>T11–T15</td><td>exact three-line stdout, exit 0 without git, exit 1 on a FORGE.md failure, exit 4 twice, the command context reaches git</td><td>green</td></tr>
+<tr><td>T16–T19</td><td>App wiring, forge/project store split, <code>forge new</code> passes its ctx and prints nothing new, helper output</td><td>green</td></tr>
+<tr><td>T20</td><td>e2e: missing project folder gets FORGE.md, git skipped with a warning, exit 0</td><td>green</td></tr>
+<tr><td>T23–T24</td><td><code>ErrProjectInitCancelled</code> (exit 10) and Ctrl-C during git writes nothing</td><td>green</td></tr>
+<tr><td>F01 (added)</td><td>a relative project folder is made absolute</td><td>green</td></tr>
+<tr><td>T21–T22</td><td>real-git e2e</td><td class="open">handed to S06, not run here</td></tr>
+</table>
+<p>26 of 26 owned test functions pass (25 unit and command, 1 e2e). Changed-line coverage 93.9% (reviewer; the 8 missed lines are untestable <code>filepath.Abs</code> error branches). Lead's <code>GOFLAGS=-count=1 make verify</code>: exit 0; fmt-check, vet, build, test, test-race, e2e, test-runtime passed; coverage total 93.4%; lint 0 issues. NOT RUN: python sidecar (pytest missing), 4 TypeScript sidecar subtests.</p>
+
+<h2>7. What it can break</h2>
+<ul>
+<li>Every <code>forge init</code> and every <code>forge new</code> that creates a project now runs git in the project folder and writes FORGE.md there; init's stdout grows from one line to three. Scripts that parse init's output see two more lines.</li>
+<li>Without git on PATH the warn log reaches stderr; <code>TestInvalidCoreSettingDoesNotBreakVersion</code> expects empty stderr, so <code>make test-e2e</code> needs git (D65).</li>
+<li>Every <code>InitProject</code> / <code>NewProjectService</code> caller changed shape; S05 and S06 build on the new signatures and on <code>App.ForgeIndexService</code>.</li>
+<li>Building the App now fails with <code>ErrBuildingApplication</code> when the project folder cannot be made absolute (only when <code>os.Getwd</code> fails).</li>
+</ul>
+
+<h2>8. What is left</h2>
+<ul>
+<li class="open">T21, T22 (real-git e2e) are S06's.</li>
+<li class="open">E06c / D89: a Ctrl-C during <code>forge new</code>'s git step ends without the cancelled step event; aligning the two cancel paths is open (OQ3).</li>
+<li class="open">D63: <code>absoluteProjectDirectory</code> is a third <code>filepath.Abs</code> copy in <code>app.go</code>; D100: <code>replaceControlCharacters</code> copies S01's helper. Both left for a later clean-up.</li>
+<li class="open">Python sidecar suite NOT RUN (pytest missing).</li>
+<li class="open">Merge into <code>feature/004-forge-md-index</code>: for the human.</li>
+</ul>
+</main>
+<script type="module">
+import mermaid from "https://cdn.jsdelivr.net/npm/mermaid@10/dist/mermaid.esm.min.mjs";
+mermaid.initialize({ startOnLoad: true });
+</script>
+</body>
+</html>
