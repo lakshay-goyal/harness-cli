@@ -453,7 +453,7 @@ func TestForgeIndexProfileServiceWithRealServicesInlinesTheProjectFile(t *testin
 		forgeIndexService := NewForgeIndexService(sharedrepositories.NewForgeIndexRepository(projectStore), ForgeIndexSettings{}, testutil.DiscardLogger())
 		decorated := NewForgeIndexProfileService(plainService, forgeIndexService, logger)
 
-		prompt, err := decorated.GetSystemPrompt(forgeDecoratorTestProfileNamed(sharedmodels.ProfileBuilder))
+		prompt, err := decorated.GetSystemPrompt(forgeDecoratorTestBuilderProfile(t, plainService))
 
 		forgeDecoratorTestRequirePrompt(t, prompt, err, plainPrompt+profileDecoratorTestOpenBlock+string(fileData)+profileDecoratorTestCloseBlock+profileDecoratorTestDataLine)
 		forgeDecoratorTestRequireEmptyLog(t, logBuffer)
@@ -466,7 +466,7 @@ func TestForgeIndexProfileServiceWithRealServicesInlinesTheProjectFile(t *testin
 		forgeIndexService := NewForgeIndexService(sharedrepositories.NewForgeIndexRepository(projectStore), ForgeIndexSettings{}, testutil.DiscardLogger())
 		decorated := NewForgeIndexProfileService(plainService, forgeIndexService, logger)
 
-		prompt, err := decorated.GetSystemPrompt(forgeDecoratorTestProfileNamed(sharedmodels.ProfileBuilder))
+		prompt, err := decorated.GetSystemPrompt(forgeDecoratorTestBuilderProfile(t, plainService))
 
 		forgeDecoratorTestRequirePrompt(t, prompt, err, plainPrompt)
 		forgeDecoratorTestRequireEmptyLog(t, logBuffer)
@@ -482,6 +482,15 @@ func forgeDecoratorTestPlainBuilderPrompt(t *testing.T, plainService ProfileServ
 	prompt, err := plainService.GetSystemPrompt(*profile)
 	requireNoError(t, err, "GetSystemPrompt")
 	return prompt
+}
+
+// forgeDecoratorTestBuilderProfile returns the real builder profile the given service gives.
+func forgeDecoratorTestBuilderProfile(t *testing.T, plainService ProfileService) sharedmodels.AgentProfile {
+	t.Helper()
+
+	profile, err := plainService.GetProfile(sharedmodels.ProfileBuilder)
+	requireNoError(t, err, "GetProfile")
+	return *profile
 }
 
 // forgeDecoratorTestLinkedForgeIndexFixture is a project folder on a real disk whose FORGE.md is a symbolic link.
@@ -535,39 +544,57 @@ func forgeDecoratorTestRequireLinkedPromptUnchanged(t *testing.T, linkKind strin
 	plainPrompt := forgeDecoratorTestPlainBuilderPrompt(t, plainService)
 	decorated := NewForgeIndexProfileService(plainService, fixture.forgeIndex, fixture.logger)
 
-	prompt, err := decorated.GetSystemPrompt(forgeDecoratorTestProfileNamed(sharedmodels.ProfileBuilder))
+	prompt, err := decorated.GetSystemPrompt(forgeDecoratorTestBuilderProfile(t, plainService))
 
 	forgeDecoratorTestRequirePrompt(t, prompt, err, plainPrompt)
-	forgeDecoratorTestRequireOneWarnLineWith(t, fixture.logBuffer.String(), profileDecoratorReadFailedLog, "does not read files through links")
+	forgeDecoratorTestRequireOneWarnLineWith(t, fixture.logBuffer.String(), profileDecoratorReadFailedLog, storage.ErrSymbolicLink.Error())
 	if strings.Contains(prompt, forgeDecoratorTestLinkedForgeIndexSentinel) || strings.Contains(fixture.logBuffer.String(), forgeDecoratorTestLinkedForgeIndexSentinel) {
 		t.Error("the link target's text reached the prompt or the log")
 	}
 }
 
 // forgeDecoratorTestRequireLinkedPhaseKeptPassed checks the phase path of a linked FORGE.md: nil, intake passed, one warn line, link intact.
-func forgeDecoratorTestRequireLinkedPhaseKeptPassed(t *testing.T) {
+func forgeDecoratorTestRequireLinkedPhaseKeptPassed(t *testing.T, linkKind string) {
 	t.Helper()
 
-	fixture := forgeDecoratorTestNewLinkedForgeIndexFixture(t, "file")
+	fixture := forgeDecoratorTestNewLinkedForgeIndexFixture(t, linkKind)
 	realPhaseService := newTestPhaseService(fixture.forgeStore, newTestClock().currentTime)
 	decorated := NewForgeIndexingPhaseService(realPhaseService, fixture.forgeIndex, fixture.logger)
 
 	approveAndCompleteIntake(t, decorated)
 
 	forgeDecoratorTestRequireIntakePassed(t, decorated)
-	forgeDecoratorTestRequireOneWarnLineWith(t, fixture.logBuffer.String(), phaseDecoratorIndexFailedLog, "does not read files through links")
+	forgeDecoratorTestRequireOneWarnLineWith(t, fixture.logBuffer.String(), phaseDecoratorIndexFailedLog, storage.ErrSymbolicLink.Error())
 	if strings.Contains(fixture.logBuffer.String(), forgeDecoratorTestLinkedForgeIndexSentinel) {
 		t.Error("the link target's text reached the log")
 	}
-	targetData, err := os.ReadFile(fixture.targetPath)
-	requireNoError(t, err, "reading the target")
-	if string(targetData) != forgeDecoratorTestLinkedForgeIndexSentinel {
-		t.Errorf("expected the target unchanged, got %q", targetData)
-	}
+	forgeDecoratorTestRequireLinkTargetUntouched(t, fixture, linkKind)
 	linkInfo, err := os.Lstat(filepath.Join(fixture.projectDirectory, sharedrepositories.ForgeIndexFileName))
 	requireNoError(t, err, "Lstat of FORGE.md")
 	if linkInfo.Mode()&fs.ModeSymlink == 0 {
 		t.Errorf("expected FORGE.md to stay a symbolic link, mode is %v", linkInfo.Mode())
+	}
+}
+
+// forgeDecoratorTestRequireLinkTargetUntouched checks that nothing was written through the link.
+func forgeDecoratorTestRequireLinkTargetUntouched(t *testing.T, fixture forgeDecoratorTestLinkedForgeIndexFixture, linkKind string) {
+	t.Helper()
+
+	if linkKind == "dangling" {
+		_, err := os.Stat(fixture.targetPath)
+		if !errors.Is(err, fs.ErrNotExist) {
+			t.Errorf("expected the target to stay missing, got %v", err)
+		}
+		return
+	}
+	sentinelPath := fixture.targetPath
+	if linkKind == "directory" {
+		sentinelPath = filepath.Join(fixture.targetPath, "inside.txt")
+	}
+	targetData, err := os.ReadFile(sentinelPath)
+	requireNoError(t, err, "reading the target")
+	if string(targetData) != forgeDecoratorTestLinkedForgeIndexSentinel {
+		t.Errorf("expected the target unchanged, got %q", targetData)
 	}
 }
 
@@ -582,7 +609,13 @@ func TestForgeIndexDecoratorsWithRealServicesIgnoreALinkedForgeIndex(t *testing.
 	t.Run("X17 profile path with a link to a directory", func(t *testing.T) {
 		forgeDecoratorTestRequireLinkedPromptUnchanged(t, "directory")
 	})
-	t.Run("phase path", func(t *testing.T) {
-		forgeDecoratorTestRequireLinkedPhaseKeptPassed(t)
+	t.Run("phase path with a link to a file", func(t *testing.T) {
+		forgeDecoratorTestRequireLinkedPhaseKeptPassed(t, "file")
+	})
+	t.Run("phase path with a dangling link", func(t *testing.T) {
+		forgeDecoratorTestRequireLinkedPhaseKeptPassed(t, "dangling")
+	})
+	t.Run("phase path with a link to a directory", func(t *testing.T) {
+		forgeDecoratorTestRequireLinkedPhaseKeptPassed(t, "directory")
 	})
 }

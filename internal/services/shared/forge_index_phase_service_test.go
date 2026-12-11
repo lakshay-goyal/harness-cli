@@ -35,6 +35,17 @@ type phaseDecoratorTestPhaseService struct {
 	listAuditError    error
 }
 
+// setAllErrors makes every method of the fake return the given error.
+func (service *phaseDecoratorTestPhaseService) setAllErrors(err error) {
+	service.currentStateError = err
+	service.startError = err
+	service.recordGateError = err
+	service.blockError = err
+	service.addBuildCostError = err
+	service.appendAuditError = err
+	service.listAuditError = err
+}
+
 // CurrentState records the call and returns the set state and error.
 func (service *phaseDecoratorTestPhaseService) CurrentState() (*sharedmodels.ProjectState, error) {
 	*service.callLog = append(*service.callLog, "CurrentState")
@@ -269,6 +280,7 @@ func TestForgeIndexingPhaseServicePassesOtherMethodsThrough(t *testing.T) {
 		call         func(t *testing.T, service PhaseService) error
 	}{
 		{"CurrentState", "CurrentState", errors.New("state failed"), func(t *testing.T, service PhaseService) error {
+			t.Helper()
 			state, err := service.CurrentState()
 			if state != expectedState {
 				t.Errorf("expected the fake's state, got %v", state)
@@ -291,6 +303,7 @@ func TestForgeIndexingPhaseServicePassesOtherMethodsThrough(t *testing.T) {
 			return service.AppendAudit(sharedmodels.AuditEntry{Kind: sharedmodels.AuditKindPhaseBlocked})
 		}},
 		{"ListAudit", "ListAudit", errors.New("list failed"), func(t *testing.T, service PhaseService) error {
+			t.Helper()
 			entries, err := service.ListAudit()
 			if len(entries) != len(expectedEntries) || entries[0].Kind != expectedEntries[0].Kind {
 				t.Errorf("expected the fake's entries, got %v", entries)
@@ -302,9 +315,7 @@ func TestForgeIndexingPhaseServicePassesOtherMethodsThrough(t *testing.T) {
 		t.Run(testCase.name, func(t *testing.T) {
 			phaseFake, forgeIndexFake, callLog := newPhaseDecoratorTestFakes()
 			phaseFake.currentState, phaseFake.auditEntries = expectedState, expectedEntries
-			phaseFake.currentStateError, phaseFake.startError, phaseFake.recordGateError = testCase.expectedErr, testCase.expectedErr, testCase.expectedErr
-			phaseFake.blockError, phaseFake.addBuildCostError, phaseFake.appendAuditError = testCase.expectedErr, testCase.expectedErr, testCase.expectedErr
-			phaseFake.listAuditError = testCase.expectedErr
+			phaseFake.setAllErrors(testCase.expectedErr)
 			logger, logBuffer := newBufferLoggerForTest()
 			service := NewForgeIndexingPhaseService(phaseFake, forgeIndexFake, logger)
 
