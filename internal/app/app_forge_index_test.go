@@ -27,6 +27,7 @@ const (
 	forgeIndexOpenTagPrefix      = "<project_index"
 	forgeIndexReadFailedLog      = "FORGE.md could not be read; the agent runs without it"
 	forgeIndexLiveGoal           = "post to X"
+	forgeIndexLiveGoalMarker     = "LIVE-GOAL-TEXT"
 	forgeIndexCandidateMarker    = "CANDIDATE-FOLDER-MARKER"
 	forgeIndexSecretSentinel     = "S06-SENTINEL-NOT-A-KEY"
 	forgeIndexIntentPointPath    = ".forge/intent.yaml"
@@ -224,10 +225,10 @@ func TestCandidateBuilderPromptCarriesTheLiveForgeMd(t *testing.T) {
 func TestUpdateFactoryHandsCandidatesTheLiveForgeIndexService(t *testing.T) {
 	live, _ := buildLiveForgeIndexApplication(t, forgeIndexLiveGoal, testutil.DiscardLogger())
 
-	factory, isFactory := live.CandidateServicesFactory.(candidateServicesFactory)
 	candidate, _ := buildCandidateApplication(t, live, testutil.DiscardLogger())
-	candidateFactory, candidateHasFactory := candidate.CandidateServicesFactory.(candidateServicesFactory)
 
+	factory, isFactory := live.CandidateServicesFactory.(candidateServicesFactory)
+	candidateFactory, candidateHasFactory := candidate.CandidateServicesFactory.(candidateServicesFactory)
 	if !isFactory {
 		t.Fatalf("expected a candidateServicesFactory, got %T", live.CandidateServicesFactory)
 	}
@@ -246,7 +247,7 @@ func TestUpdateFactoryHandsCandidatesTheLiveForgeIndexService(t *testing.T) {
 // byte-identical, while the live PhaseService still grows the live file.
 func TestCandidatePhaseLeavesTheLiveForgeMdByteIdentical(t *testing.T) {
 	live, liveProjectDirectory := buildLiveForgeIndexApplication(t, forgeIndexLiveGoal, testutil.DiscardLogger())
-	candidateForgeDirectory, candidateProjectDirectory := prepareCandidateFolders(t, live)
+	_, candidateProjectDirectory := prepareCandidateFolders(t, live)
 	candidateForgeMdPath := filepath.Join(candidateProjectDirectory, "FORGE.md")
 	writeFileBytes(t, candidateForgeMdPath, forgeIndexCandidateMarker)
 	liveForgeMdPath := filepath.Join(liveProjectDirectory, "FORGE.md")
@@ -263,9 +264,12 @@ func TestCandidatePhaseLeavesTheLiveForgeMdByteIdentical(t *testing.T) {
 	}
 	completeIntake(t, services.PhaseService)
 
-	candidateState := readFileBytes(t, filepath.Join(candidateForgeDirectory, "state.json"))
-	if !strings.Contains(string(candidateState), `"passed"`) {
-		t.Errorf("expected the candidate state to show intake passed, got %s", candidateState)
+	candidateState, err := services.PhaseService.CurrentState()
+	if err != nil {
+		t.Fatalf("could not read the candidate state: %v", err)
+	}
+	if candidateState.Phases[sharedmodels.PhaseIntake].Status != sharedmodels.PhaseStatusPassed {
+		t.Errorf("expected the candidate intake passed, got %s", candidateState.Phases[sharedmodels.PhaseIntake].Status)
 	}
 	if !bytes.Equal(liveBefore, readFileBytes(t, liveForgeMdPath)) {
 		t.Error("the live FORGE.md changed after a candidate phase")
@@ -321,7 +325,7 @@ func TestCandidateNeverReadsALinkedLiveForgeMd(t *testing.T) {
 // S06 T12 (R08.5, E07): shared adapters without a ForgeIndexService still build a candidate that keeps its own
 // index service and an unwrapped PhaseService.
 func TestCandidateWithoutASharedForgeIndexServiceStillBuilds(t *testing.T) {
-	live, liveProjectDirectory := buildLiveForgeIndexApplication(t, "LIVE-GOAL-TEXT", testutil.DiscardLogger())
+	live, liveProjectDirectory := buildLiveForgeIndexApplication(t, forgeIndexLiveGoalMarker, testutil.DiscardLogger())
 	candidateForgeDirectory, candidateProjectDirectory := prepareCandidateFolders(t, live)
 	candidateForgeMdPath := filepath.Join(candidateProjectDirectory, "FORGE.md")
 	writeFileBytes(t, candidateForgeMdPath, forgeIndexCandidateMarker)
@@ -338,7 +342,7 @@ func TestCandidateWithoutASharedForgeIndexServiceStillBuilds(t *testing.T) {
 		t.Fatalf("could not build the candidate application: %v", err)
 	}
 	builderPrompt := systemPromptOf(t, candidate.ProfileService, sharedmodels.ProfileBuilder)
-	if strings.Contains(builderPrompt, "LIVE-GOAL-TEXT") {
+	if strings.Contains(builderPrompt, forgeIndexLiveGoalMarker) {
 		t.Error("the builder prompt must not carry the live goal")
 	}
 	completeIntake(t, candidate.PhaseService)
