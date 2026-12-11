@@ -1,6 +1,7 @@
 package storage
 
 import (
+	"crypto/rand"
 	"errors"
 	"io/fs"
 	"os"
@@ -16,6 +17,8 @@ const (
 	filePermission         = 0o644
 	secretFilePermission   = 0o600
 	secretTemporaryPattern = ".secret-*" + temporaryFileSuffix
+	// temporaryFilePrefix starts the name of WriteFile's temporary file.
+	temporaryFilePrefix = ".write-"
 )
 
 // LocalFileStore keeps files on the real disk inside rootDirectory.
@@ -39,8 +42,9 @@ func (store *LocalFileStore) ReadFile(relativePath string) ([]byte, error) {
 	return os.ReadFile(store.fullPath(relativePath))
 }
 
-// WriteFile saves data safely: it writes a temporary file first and then
-// renames it, so a crash never leaves a half-written file behind.
+// WriteFile saves data safely: it writes a new temporary file first and then renames it, so a crash never leaves a
+// half-written file behind. The temporary file is created new (O_EXCL) under a random name, so an existing file or
+// link is never opened or followed.
 func (store *LocalFileStore) WriteFile(relativePath string, data []byte) error {
 	fullPath := store.fullPath(relativePath)
 
@@ -48,12 +52,36 @@ func (store *LocalFileStore) WriteFile(relativePath string, data []byte) error {
 		return err
 	}
 
-	temporaryPath := fullPath + temporaryFileSuffix
-	if err := os.WriteFile(temporaryPath, data, filePermission); err != nil {
+	// O_EXCL fails on any entry already at the path, a link included, so nothing a repo shipped is ever opened.
+	temporaryPath := temporaryFilePath(fullPath)
+	temporaryFile, err := os.OpenFile(temporaryPath, os.O_WRONLY|os.O_CREATE|os.O_EXCL, filePermission)
+	if err != nil {
 		return err
 	}
 
-	return os.Rename(temporaryPath, fullPath)
+	if err := writeAndCloseFile(temporaryFile, data); err != nil {
+		return errors.Join(err, os.Remove(temporaryPath))
+	}
+	if err := os.Rename(temporaryPath, fullPath); err != nil {
+		return errors.Join(err, os.Remove(temporaryPath))
+	}
+	return nil
+}
+
+// temporaryFilePath returns a new temporary path in fullPath's folder, for example
+// ".write-7GQ2M4K3XW5ZB6YH2C4DNLJ3RA.tmp". The random part cannot be guessed, so no stale file or planted link sits
+// at it, and the name leaves out the target's name, so its length never depends on it.
+func temporaryFilePath(fullPath string) string {
+	return filepath.Join(filepath.Dir(fullPath), temporaryFilePrefix+rand.Text()+temporaryFileSuffix)
+}
+
+// writeAndCloseFile writes data and closes the file, returning the write error joined with any close error,
+// or the close error.
+func writeAndCloseFile(file *os.File, data []byte) error {
+	if _, err := file.Write(data); err != nil {
+		return errors.Join(err, file.Close())
+	}
+	return file.Close()
 }
 
 // WriteSecretFile saves data so only the owner can read it. The temporary file is created with mode 0600 by
@@ -89,6 +117,19 @@ func writeAndCloseSecretFile(file *os.File, data []byte) error {
 		return errors.Join(err, file.Close())
 	}
 	return file.Close()
+}
+
+// IsSymbolicLink reports whether the path itself is a symbolic link. Lstat, not Stat: Stat would follow the link.
+// A missing path is not a link. Only the last path element is checked, so a root reached through a link is fine.
+func (store *LocalFileStore) IsSymbolicLink(relativePath string) (bool, error) {
+	fileInfo, err := os.Lstat(store.fullPath(relativePath))
+	if errors.Is(err, fs.ErrNotExist) {
+		return false, nil
+	}
+	if err != nil {
+		return false, err
+	}
+	return fileInfo.Mode()&fs.ModeSymlink != 0, nil
 }
 
 // FileExists reports whether the file is there.
