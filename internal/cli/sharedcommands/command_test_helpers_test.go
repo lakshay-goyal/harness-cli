@@ -51,10 +51,13 @@ func runCommandForTest(t *testing.T, command *cobra.Command, standardInput strin
 // newTestProjectService builds a real project service on top of the given store.
 func newTestProjectService(fileStore storage.FileStore) shared.ProjectService {
 	projectRepository := sharedrepositories.NewProjectRepository(fileStore)
-	return shared.NewProjectService(projectRepository, testutil.DiscardLogger(), testutil.FixedClock())
+	forgeIndexService := shared.NewForgeIndexService(
+		sharedrepositories.NewForgeIndexRepository(storage.NewMemoryFileStore()), shared.ForgeIndexSettings{}, testutil.DiscardLogger())
+	return shared.NewProjectService(projectRepository, forgeIndexService, &testutil.FakeGitRunner{InsideRepository: true},
+		"/test/project", testutil.DiscardLogger(), testutil.FixedClock())
 }
 
-// T29 (R19, E27): the helper returns standard output on success, and the error line and exit code on failure.
+// T29 (R19, E27) and T19 (004 R10): the helper returns standard output on success, and the error line and exit code on failure.
 func TestRunCommandForTestCapturesOutputAndExitCode(t *testing.T) {
 	projectService := newTestProjectService(storage.NewMemoryFileStore())
 
@@ -64,7 +67,8 @@ func TestRunCommandForTestCapturesOutputAndExitCode(t *testing.T) {
 	if successResult.ExitCode != sharederrors.ExitCodeSuccess || successResult.Stderr != "" {
 		t.Fatalf("expected success, got exit %d and stderr %q", successResult.ExitCode, successResult.Stderr)
 	}
-	if successResult.Stdout != "Created forge project \"demo\" (phase: intake)\n" {
+	expectedStdout := "Created forge project \"demo\" (phase: intake)\nGit: already inside a repository, left alone\nFORGE.md: written (15 lines)\n"
+	if successResult.Stdout != expectedStdout {
 		t.Errorf("unexpected stdout %q", successResult.Stdout)
 	}
 	if failureResult.ExitCode != sharederrors.ExitCodeInvalidInput {

@@ -71,3 +71,21 @@ func (e *ErrLoadingProject) Error() string {
 func (e *ErrLoadingProject) Unwrap() error     { return e.Err }
 func (e *ErrLoadingProject) ExitCode() int     { return ExitCodeInternalError }
 func (e *ErrLoadingProject) ErrorCode() string { return "project_load_failed" }
+
+// ErrProjectInitCancelled means the user cancelled forge init after the git step; nothing else was written.
+type ErrProjectInitCancelled struct {
+	Err error
+}
+
+// NewErrProjectInitCancelled creates an ErrProjectInitCancelled from the context's error.
+func NewErrProjectInitCancelled(err error) error {
+	return &ErrProjectInitCancelled{Err: err}
+}
+
+func (e *ErrProjectInitCancelled) Error() string {
+	return fmt.Sprintf("project creation cancelled after the git step; nothing else was written: %v", e.Err)
+}
+
+func (e *ErrProjectInitCancelled) Unwrap() error     { return e.Err }
+func (e *ErrProjectInitCancelled) ExitCode() int     { return ExitCodeCancelled }
+func (e *ErrProjectInitCancelled) ErrorCode() string { return "project_init_cancelled" }
