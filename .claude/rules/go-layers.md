@@ -28,7 +28,7 @@ paths:
 - Every layer is split into feature folders. `services/<phase>`, `apperrors/<phase>errors`, `repositories/<phase>repositories`,
   `models/<phase>models`, `dtos/<phase>dtos`, `mappers/<phase>mappers` and `cli/<phase>commands` use the same phases:
   `shared → intake → research → design → build → simulate → verify → deploy → monitor → pipeline → bench → adopt → execution`.
-  `adapters/<kind>adapters` is split by what it talks to (core, judge, scripted, deploy, prompter, process, web, event).
+  `adapters/<kind>adapters` is split by what it talks to (core, judge, scripted, deploy, prompter, process, web, event, openrouter).
 - A service phase imports only phases **before** it in that chain (Go forbids import cycles; depguard
   `services-<phase>-imports-only-earlier-phases` checks it). A helper two phases need goes in the earlier one, or in `shared`.
 - A command goes in `cli/<phase>commands`, where `<phase>` is the latest service phase it calls. Its constructor is

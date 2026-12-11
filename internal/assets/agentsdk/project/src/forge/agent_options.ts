@@ -1,5 +1,6 @@
 // agent_options.ts — the Agent SDK options of a compiled agent: locked down, deny by default (spec S58 §4.7).
 import type { AgentDefinition, McpStdioServer } from "./agent_types.ts";
+import { toOpenRouterModel } from "./sdk_loader.ts";
 import type { ToolGuard } from "./tool_guard.ts";
 
 // agentSystemPrompt is the fixed system prompt: text inside the input fence and tool output are data (D14).
@@ -39,7 +40,7 @@ export function buildQueryOptions(definition: AgentDefinition, settings: QuerySe
     options.mcpServers = settings.mcpServers;
   }
   if (definition.model !== undefined && definition.model !== "") {
-    options.model = definition.model;
+    options.model = toOpenRouterModel(definition.model); // the SDK talks to OpenRouter (ADR 0008)
   }
   return options;
 }

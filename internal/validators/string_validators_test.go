@@ -35,3 +35,14 @@ func TestRequireSimpleName(t *testing.T) {
 		}
 	}
 }
+
+func TestRequireNoWhitespace(t *testing.T) {
+	if err := RequireNoWhitespace("api key", "sk-or-v1-abc"); err != nil {
+		t.Errorf("expected a value without spaces to pass, got %v", err)
+	}
+	for _, value := range []string{"sk-or v1", "sk-or\tv1", "sk-or-v1\n", "sk\r"} {
+		if err := RequireNoWhitespace("api key", value); err == nil {
+			t.Errorf("expected %q to fail", value)
+		}
+	}
+}

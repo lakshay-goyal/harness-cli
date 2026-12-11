@@ -1,6 +1,7 @@
 // run_agent.ts — runs the compiled agent once and records the run (spec S58 R25 to R30).
 import { agentRunDirectory, appendEvent, redactValue, secretValues, writeRunSummary } from "./agent_records.ts";
 import { buildQueryOptions } from "./agent_options.ts";
+import { openRouterKeyVariable } from "./sdk_loader.ts";
 import { RunRecordError } from "./agent_types.ts";
 import type { AbortReason, AgentDefinition, AgentRunSummary, AgentSdkModule, ForgeEvent, McpStdioServer, RunUsage, StopReason } from "./agent_types.ts";
 import { createToolGuard } from "./tool_guard.ts";
@@ -65,7 +66,7 @@ export async function runAgentOnce(options: RunAgentOptions): Promise<AgentRunSu
   const sdk = await options.loadSdk();
   // 2. Get ready: the record, the secrets, the abort switch and the guard.
   const runDirectory = agentRunDirectory(options.stateDirectory, options.runId);
-  const secrets = secretValues(definition.secrets, options.environment);
+  const secrets = secretValues([...definition.secrets, openRouterKeyVariable], options.environment);
   const recordProblems: string[] = [];
   const writeEvent = (type: string, data: Record<string, unknown>): void => {
     const event: ForgeEvent = { at: options.now().toISOString(), run_id: options.runId, type, data, schema_version: 1 };

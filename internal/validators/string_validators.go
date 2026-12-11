@@ -38,3 +38,11 @@ func RequireSimpleName(field string, value string) error {
 	}
 	return nil
 }
+
+// RequireNoWhitespace fails when the value has a space, tab or line break anywhere, as a pasted key never should.
+func RequireNoWhitespace(field string, value string) error {
+	if strings.ContainsAny(value, " \t\r\n\v\f") {
+		return sharederrors.NewErrInvalidInput(field, "must not contain spaces or line breaks")
+	}
+	return nil
+}

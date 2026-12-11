@@ -37,6 +37,7 @@ src/runtime/errors.ts
 src/runtime/idempotency_store.ts
 src/runtime/ledger.ts
 src/runtime/llm_client.ts
+src/runtime/openrouter.ts
 src/runtime/probe.ts
 src/runtime/retry.ts
 src/runtime/sim/fault_injector.ts

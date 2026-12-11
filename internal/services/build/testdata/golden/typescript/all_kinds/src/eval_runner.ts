@@ -217,7 +217,7 @@ async function buildEvalOptions(nodeId: string, workflow: WorkflowModule): Promi
     stateDirectory,
     projectDirectory: evalProjectDirectory,
     version: workflow.version,
-    llm: createEvalLlmClient(),
+    llm: createEvalLlmClient(process.env.FORGE_CREDENTIALS_DIR || resolve(evalProjectDirectory, process.env.FORGE_DIR || defaultStateFolder)),
     connectors: createEvalConnectorRegistry(nodeId),
     effectGate: new EffectGate({ mode: "simulate", now, ledgerPath: join(stateDirectory, "ledger.jsonl"), simulateResult }),
     idempotencyStore: new IdempotencyStore(join(stateDirectory, "idempotency.jsonl"), now),
@@ -227,8 +227,9 @@ async function buildEvalOptions(nodeId: string, workflow: WorkflowModule): Promi
 }
 
 // createEvalLlmClient answers from the fixture file when FORGE_EVAL_LLM_FIXTURE names one, else from the live
-// model, built on first use so a node without an LLM call needs no API key.
-function createEvalLlmClient(): LlmClient {
+// model, built on first use so a node without an LLM call needs no OpenRouter key (saved in forgeDirectory: Forge
+// passes FORGE_CREDENTIALS_DIR, the live forge folder, so an update workspace finds the key too).
+function createEvalLlmClient(forgeDirectory: string): LlmClient {
   const fixturePath = process.env[EVAL_FIXTURE_ENVIRONMENT_NAME] ?? "";
   if (fixturePath !== "") {
     const responses: unknown = JSON.parse(readFileSync(fixturePath, "utf8"));
@@ -240,7 +241,7 @@ function createEvalLlmClient(): LlmClient {
   let liveClient: LlmClient | undefined = undefined;
   return {
     complete: async (request: LlmRequest): Promise<LlmResponse> => {
-      liveClient = liveClient ?? (await createAnthropicLlmClient({ mode: "live", environment: process.env }));
+      liveClient = liveClient ?? (await createAnthropicLlmClient({ mode: "live", forgeDirectory }));
       return liveClient.complete(request);
     },
   };

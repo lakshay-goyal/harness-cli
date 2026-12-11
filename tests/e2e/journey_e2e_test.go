@@ -4,11 +4,14 @@ package e2e
 
 import (
 	"encoding/json"
+	"io/fs"
 	"os"
 	"os/exec"
 	"path/filepath"
 	"strings"
 	"testing"
+
+	"harness_cli/internal/testutil"
 )
 
 // journeySecretValue is planted in the environment as FORGE_TEST_PLANTED_KEY; no step may print it (R08).
@@ -38,6 +41,9 @@ func journeyStep(t *testing.T, workingDirectory string, environment []string, wa
 	}
 	if strings.Contains(standardOutput, journeySecretValue) || strings.Contains(errorOutput, journeySecretValue) {
 		t.Errorf("forge %v printed the planted secret", arguments)
+	}
+	if strings.Contains(standardOutput, testutil.TestOpenRouterAPIKey) || strings.Contains(errorOutput, testutil.TestOpenRouterAPIKey) {
+		t.Errorf("forge %v printed the saved OpenRouter key", arguments)
 	}
 	if strings.Contains(standardOutput, `"kind":`) {
 		t.Errorf("forge %v printed a JSONL line; only forge exec does", arguments)
@@ -107,9 +113,10 @@ func TestUserJourneyFromIdeaToScheduledRun(t *testing.T) {
 	evalFixtureSetting := waveNineWriteBuildFixtures(t, dir)
 	environment := scriptedWaveEightEnvironment(t, dir, waveNineMergedScript(t), evalFixtureSetting,
 		"FORGE_TEST_PLANTED_KEY="+journeySecretValue, "TZ=UTC",
-		"ANTHROPIC_API_KEY="+journeySecretValue, "GOOGLE_SHEETS_TOKEN=journey-sheets-token", "X_API_TOKEN=journey-x-token",
+		"GOOGLE_SHEETS_TOKEN=journey-sheets-token", "X_API_TOKEN=journey-x-token",
 		"FORGE_CRONTAB_COMMAND=/nonexistent/crontab", "FORGE_LAUNCHCTL_COMMAND=/nonexistent/launchctl")
 	answers := writeAllGatesApprovedAnswers(t, dir)
+	saveE2EOpenRouterKey(t, dir) // the user ran forge login (ADR 0008)
 
 	// Step 1: forge new.
 	newOutput := journeyStep(t, dir, environment, 0, "new", waveNineGoal, "--answers", answers)
@@ -175,6 +182,9 @@ func TestUserJourneyFromIdeaToScheduledRun(t *testing.T) {
 		t.Skip(journeyDeployedRunNotRunReason)
 	})
 
+	// ADR 0008: the saved OpenRouter key is in credentials.json and nowhere else under .forge.
+	journeyRequireKeyOnlyInCredentials(t, dir)
+
 	// Step 7: forge monitor.
 	alertsPath := filepath.Join(dir, ".forge", "monitor", "alerts.jsonl")
 	alertsBefore := journeyReadAlerts(t, alertsPath)
@@ -187,5 +197,28 @@ func TestUserJourneyFromIdeaToScheduledRun(t *testing.T) {
 	journeyStep(t, dir, environment, 0, "undeploy")
 	if count := journeySchedulerEntryCount(t, dir); count != 0 {
 		t.Errorf("expected no scheduler entry after undeploy, got %d", count)
+	}
+}
+
+// journeyRequireKeyOnlyInCredentials fails when any file under .forge other than credentials.json holds the key.
+func journeyRequireKeyOnlyInCredentials(t *testing.T, workingDirectory string) {
+	t.Helper()
+
+	forgeFolder := filepath.Join(workingDirectory, ".forge")
+	walkError := filepath.WalkDir(forgeFolder, func(filePath string, entry fs.DirEntry, err error) error {
+		if err != nil || entry.IsDir() || filePath == filepath.Join(forgeFolder, "credentials.json") {
+			return err
+		}
+		content, readError := os.ReadFile(filePath)
+		if readError != nil {
+			return readError
+		}
+		if strings.Contains(string(content), testutil.TestOpenRouterAPIKey) {
+			t.Errorf("%s holds the saved OpenRouter key", filePath)
+		}
+		return nil
+	})
+	if walkError != nil {
+		t.Fatalf("could not scan %s: %v", forgeFolder, walkError)
 	}
 }

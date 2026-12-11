@@ -11,6 +11,7 @@ import (
 	"time"
 
 	"harness_cli/internal/adapters/eventadapters"
+	"harness_cli/internal/adapters/openrouteradapters"
 	"harness_cli/internal/apperrors/sharederrors"
 	"harness_cli/internal/models/sharedmodels"
 	"harness_cli/internal/sidecar"
@@ -335,6 +336,8 @@ func (adapter *sidecarCoreAdapter) registerRun(run *activeRun, request AgentRunR
 }
 
 // toAgentRunParams turns a run request into agent.run params. The phase comes from the profile, never from the caller.
+// The model goes out as an OpenRouter id (claude-opus-5-5 → anthropic/claude-opus-5.5), because the sidecar's SDK
+// talks to OpenRouter (ADR 0008).
 func toAgentRunParams(request AgentRunRequest, phase string) agentRunParams {
 	return agentRunParams{
 		RunID:            request.RunID,
@@ -342,7 +345,7 @@ func toAgentRunParams(request AgentRunRequest, phase string) agentRunParams {
 		ProfileName:      request.ProfileName,
 		SystemPrompt:     request.SystemPrompt,
 		Prompt:           request.Prompt,
-		Model:            request.Model,
+		Model:            openrouteradapters.ToOpenRouterModel(request.Model),
 		AllowedTools:     emptyListWhenNil(request.AllowedTools),
 		WriteAllowlist:   emptyListWhenNil(request.WriteAllowlist),
 		MaxTurns:         request.MaxTurns,
@@ -421,9 +424,18 @@ func toAgentRunResult(wireResult agentRunWireResult, requestModel string) AgentR
 		SessionID:            wireResult.SessionID,
 		FinalText:            wireResult.FinalText,
 		StructuredOutputJSON: presentJSONOrNil(wireResult.StructuredOutputJSON),
-		Usage:                eventadapters.UsageWithModel(wireResult.Usage, requestModel),
+		Usage:                eventadapters.UsageWithModel(usageWithForgeModel(wireResult.Usage, requestModel), requestModel),
 		StopReason:           wireResult.StopReason,
 	}
+}
+
+// usageWithForgeModel gives back the Forge id when the sidecar reports the OpenRouter id it was sent, so the
+// price table (keyed by Forge ids) still finds the model.
+func usageWithForgeModel(usage eventadapters.Usage, requestModel string) eventadapters.Usage {
+	if usage.Model != "" && usage.Model == openrouteradapters.ToOpenRouterModel(requestModel) {
+		usage.Model = requestModel
+	}
+	return usage
 }
 
 // presentJSONOrNil returns nil for absent or null JSON, else the JSON unchanged.

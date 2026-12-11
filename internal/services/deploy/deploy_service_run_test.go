@@ -348,8 +348,8 @@ func TestStartRunRetriesWhenTheLockVanishesWhileChecked(t *testing.T) {
 // T31b (R39, R40, R24; E47): a run whose environment lacks a required secret (or has it blank) never starts node,
 // writes a final `failed` entry with error code secret_missing and the missing names as reason, exits 9 with
 // ErrRunSecretMissing, releases the lock and resets the canary count; no secret value reaches the index, the output,
-// the log or the error. Deploy saves the spec's secret names plus ANTHROPIC_API_KEY for llm or agent nodes, sorted
-// and unique.
+// the log or the error. Deploy saves the spec's secret names, sorted and unique; a model node adds no environment
+// key, because the model key is the user's own from forge login (ADR 0008).
 func TestStartRunRefusesWhenRequiredSecretsAreMissing(t *testing.T) {
 	environments := []struct {
 		name            string
@@ -400,8 +400,8 @@ func TestStartRunRefusesWhenRequiredSecretsAreMissing(t *testing.T) {
 		nodeKind        string
 		expectedSecrets []string
 	}{
-		{name: "agent node adds the Anthropic key", secrets: []string{"Z_TOKEN", "X_API_TOKEN", "X_API_TOKEN"}, nodeKind: designmodels.NodeKindAgent,
-			expectedSecrets: []string{"ANTHROPIC_API_KEY", "X_API_TOKEN", "Z_TOKEN"}},
+		{name: "agent node adds no environment key", secrets: []string{"Z_TOKEN", "X_API_TOKEN", "X_API_TOKEN"}, nodeKind: designmodels.NodeKindAgent,
+			expectedSecrets: []string{"X_API_TOKEN", "Z_TOKEN"}},
 		{name: "no model node and no secrets", secrets: nil, nodeKind: designmodels.NodeKindTransform, expectedSecrets: []string{}},
 	}
 	for _, deployCase := range deployCases {

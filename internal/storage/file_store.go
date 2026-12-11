@@ -30,3 +30,33 @@ type FileStore interface {
 	// RootDirectory is the folder all paths are relative to (used in messages).
 	RootDirectory() string
 }
+
+// SecretFileStore is a FileStore that can also write a file only its owner may read (mode 0600).
+// Only the credentials repository needs it, so the plain FileStore stays small.
+type SecretFileStore interface {
+	FileStore
+	// WriteSecretFile saves data atomically, like WriteFile, but the file is readable and writable by its owner
+	// only, also when it already existed with a wider mode.
+	WriteSecretFile(relativePath string, data []byte) error
+}
+
+// AsSecretFileStore returns the store itself when it can write secret files (LocalFileStore, MemoryFileStore).
+// Any other FileStore is wrapped so that WriteSecretFile fails with ErrSecretWritesNotSupported: a secret is never
+// written with a mode others can read.
+func AsSecretFileStore(fileStore FileStore) SecretFileStore {
+	secretFileStore, canWriteSecrets := fileStore.(SecretFileStore)
+	if canWriteSecrets {
+		return secretFileStore
+	}
+	return noSecretWritesFileStore{FileStore: fileStore}
+}
+
+// noSecretWritesFileStore is a FileStore whose secret writes always fail.
+type noSecretWritesFileStore struct {
+	FileStore
+}
+
+// WriteSecretFile refuses: the wrapped store cannot keep the file private.
+func (noSecretWritesFileStore) WriteSecretFile(string, []byte) error {
+	return ErrSecretWritesNotSupported
+}

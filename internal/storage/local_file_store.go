@@ -12,8 +12,10 @@ import (
 
 // File and folder permissions for everything Forge writes.
 const (
-	folderPermission = 0o755
-	filePermission   = 0o644
+	folderPermission       = 0o755
+	filePermission         = 0o644
+	secretFilePermission   = 0o600
+	secretTemporaryPattern = ".secret-*" + temporaryFileSuffix
 )
 
 // LocalFileStore keeps files on the real disk inside rootDirectory.
@@ -52,6 +54,41 @@ func (store *LocalFileStore) WriteFile(relativePath string, data []byte) error {
 	}
 
 	return os.Rename(temporaryPath, fullPath)
+}
+
+// WriteSecretFile saves data so only the owner can read it. The temporary file is created with mode 0600 by
+// os.CreateTemp before any byte is written, so the secret is never readable by others, not even for a moment.
+func (store *LocalFileStore) WriteSecretFile(relativePath string, data []byte) error {
+	fullPath := store.fullPath(relativePath)
+
+	if err := os.MkdirAll(filepath.Dir(fullPath), folderPermission); err != nil {
+		return err
+	}
+
+	temporaryFile, err := os.CreateTemp(filepath.Dir(fullPath), secretTemporaryPattern)
+	if err != nil {
+		return err
+	}
+	temporaryPath := temporaryFile.Name()
+
+	if err := writeAndCloseSecretFile(temporaryFile, data); err != nil {
+		return errors.Join(err, os.Remove(temporaryPath))
+	}
+	if err := os.Rename(temporaryPath, fullPath); err != nil {
+		return errors.Join(err, os.Remove(temporaryPath))
+	}
+	return nil
+}
+
+// writeAndCloseSecretFile writes data, makes sure the mode is 0600 and closes the file.
+func writeAndCloseSecretFile(file *os.File, data []byte) error {
+	if _, err := file.Write(data); err != nil {
+		return errors.Join(err, file.Close())
+	}
+	if err := file.Chmod(secretFilePermission); err != nil {
+		return errors.Join(err, file.Close())
+	}
+	return file.Close()
 }
 
 // FileExists reports whether the file is there.

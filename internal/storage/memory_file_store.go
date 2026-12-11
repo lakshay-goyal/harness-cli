@@ -49,6 +49,11 @@ func (store *MemoryFileStore) WriteFile(relativePath string, data []byte) error 
 	return nil
 }
 
+// WriteSecretFile saves a copy of the data. Memory has no file modes, so it is the same as WriteFile.
+func (store *MemoryFileStore) WriteSecretFile(relativePath string, data []byte) error {
+	return store.WriteFile(relativePath, data)
+}
+
 // FileExists reports whether a file was saved under that path.
 func (store *MemoryFileStore) FileExists(relativePath string) (bool, error) {
 	store.mutex.Lock()

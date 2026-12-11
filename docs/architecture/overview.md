@@ -141,6 +141,9 @@ Each is loaded by the owning spec's `internal/config/<domain>_config.go`.
 | `FORGE_CRONTAB_COMMAND` · `FORGE_LAUNCHCTL_COMMAND` · `FORGE_LAUNCH_AGENTS_DIR` · `FORGE_DEPLOY_RUN_TIMEOUT` | `crontab` · `launchctl` · `~/Library/LaunchAgents` · per spec | S51 |
 | `FORGE_DEPLOYER` | `auto` (`crontab`, `launchd`, `fake`) | S51 |
 
+There is no environment variable for a model API key. Every model call goes to OpenRouter with the key the user
+saved with `forge login` in `<FORGE_DIR>/credentials.json` ([ADR 0008](../decisions/0008-openrouter-with-per-user-keys.md)).
+
 ## Where the main PRD components live
 
 Files are under `internal/`.
@@ -160,5 +163,6 @@ Files are under `internal/`.
 | Monitors, versions, update | `services/monitor/monitor_service.go`, `services/deploy/version_service.go`, `services/monitor/update_service.go` |
 | ForgeBench | `services/bench/bench_runner_service.go`, `services/bench/bench_scorecard_service.go`, `services/bench/bench_ab_service.go`, tasks in `assets/bench/tasks/` |
 | Recipes | `repositories/intakerepositories/recipe_repository.go`, `services/intake/recipe_service.go`, `assets/recipes/` |
+| Model provider and `forge login` (ADR 0008) | `services/shared/login_service.go`, `adapters/openrouteradapters/`, `repositories/sharedrepositories/credentials_repository.go`, `assets/typescript/runtime/openrouter.ts` |
 
 The package homes are listed in `AGENTS.md` section 3 and in `05-architecture.md` section 2 of feature 002. The `plan` skill confirms them per feature.
