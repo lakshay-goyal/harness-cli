@@ -1,8 +1,10 @@
 # RFC · forge init: git init and the FORGE.md index
 
-- **Feature:** 004-forge-md-index · **Status:** waiting for approval · **Date:** 2026-12-11 · **Base commit:** df747fc
-- **Plan size:** 12 requirements (R01–R12), 6 specs in 4 waves, 126 test rows. Decisions D01–D89 in `decisions.md`.
-- **Owner skill:** `feature-rfc`. Approving this RFC starts the build: one worktree per spec, red tests first.
+- **Feature:** 004-forge-md-index · **Status:** approved with changes (D90) · **Date:** 2026-12-11 · **Base commit:** df747fc
+- **Plan size:** 12 requirements (R01–R12), 6 specs in 4 waves, 131 test rows. Decisions D01–D99 in `decisions.md`.
+- **Owner skill:** `feature-rfc`. The build starts after this approval: one worktree per spec, red tests first.
+- **Gate outcome (D90):** approved with three changes: update candidates read the live FORGE.md (D91), git runs with
+  `LC_ALL=C` (D92), `AppendFile` hardening is a follow-up feature (D93). S01 and S06 were re-specified, S04 amended.
 
 ## Summary
 
@@ -34,7 +36,8 @@ because it is the "already initialized" marker, so any failure leaves a folder w
 (2) `PhaseService.CompletePhase` is the only place a phase becomes `passed` (C10). A decorator calls it and, on
 success, adds the phase's index points. (3) `ProfileService.GetSystemPrompt` is the one seam for all 9 builder-side
 prompts (C13). A decorator appends FORGE.md for the four builder-side profile names. Both decorators are built once in
-`app.go`, on the construction lines, because other services read them while the App is built (C24, D80). No phase
+`app.go`, while the App is built, because other services read them during construction (C24, D80). The ProfileService wrap
+sits on its construction line; the PhaseService wrap sits in a function called before the event log is built (D98). No phase
 service, judge or prompt builder changes. Judges, the use-policy classifier and the golden-case generator build their
 own prompts (C14), so they never see FORGE.md (D08, D11).
 
@@ -128,12 +131,12 @@ method; the `FileStore` interface does not change.
 
 | wave | spec | what | tier | rows |
 |---|---|---|---|---|
-| 1 | S01 git-runner | `GitRunner`, `ErrGitCommandFailed`, `FakeGitRunner` | standard | 10 |
+| 1 | S01 git-runner | `GitRunner` (both git calls run with `LC_ALL=C`, D92), `ErrGitCommandFailed`, `FakeGitRunner` | standard | 10 |
 | 1 | S02 forge-index-store | FORGE.md repository, header asset, link check, `WriteFile` temp file | deep | 37 |
 | 2 | S03 forge-index-service | `ForgeIndexService`, point table, `ToNewForgeIndex` | standard | 27 |
 | 3 | S04 init-git-and-index | `InitProject` steps, init output, `app.go` building, ~25 test call sites | deep | 24 |
 | 3 | S05 forge-index-decorators | the two decorators | deep | 21 |
-| 4 | S06 wire-wave-3 | wrap both services in `app.go`; `tests/e2e/forge_md_e2e_test.go` | light | 7 |
+| 4 | S06 wire-wave-3 | wrap both services in `app.go`; update candidates read the live FORGE.md (D91, D94); `tests/e2e/forge_md_e2e_test.go` and `internal/app/app_forge_index_test.go` | light | 12 |
 
 Longest chain: S02 → S03 → S04 → S06. Only S04 and S06 edit `app.go` (ADR 0006). Release gate: `make verify` green,
 with git on PATH (D65), and a review with 0 blockers and 0 majors per spec.
@@ -143,6 +146,8 @@ with git on PATH (D65), and a review with 0 blockers and 0 majors per spec.
 - **No flag.** The change is on for every `forge init` and `forge new` after the release.
 - **Old projects** (no FORGE.md) run exactly as today: no prompt change, nothing written (R09, D19). A user opts in by
   creating a FORGE.md, even an empty one; the next phase that passes appends Forge's block.
+- **Update candidates:** a candidate build gets the live project's FORGE.md in its builder-side prompts, read only. The
+  candidate's own PhaseService is not wrapped, so no candidate phase adds points to any FORGE.md (D91, D94, D97).
 - **Undo:** delete FORGE.md and the project goes back to today's behaviour. `.git` made by init is left to the user.
   In code, revert S06 to unwire both decorators; S01–S05 are then dead but harmless code.
 
@@ -170,11 +175,11 @@ Re-checked against each spec's section 2 on 2026-12-11. Every requirement has at
 | R05 Goal in FORGE.md | must | S03 R05.1–R05.3; S04 R05.1; S06 R05 |
 | R06 Index: where to look, where to change | must | S02 R06.1–R06.2; S03 R06.1–R06.4 |
 | R07 At most 100 lines (guidance, D07) | must | S03 R07.1; S05 R07.1 (S02 R12.8: no limit applied) |
-| R08 Builder-side agents get FORGE.md | must | S05 R08.1–R08.7; S06 R08.1–R08.2 |
+| R08 Builder-side agents get FORGE.md | must | S05 R08.1–R08.7; S06 R08.1–R08.5 |
 | R09 Missing FORGE.md breaks nothing | should | S05 R09.1–R09.4 |
 | R10 Init output | should | S04 R10.1–R10.2 |
 | R11 10–15 lines at init | must | S03 R11.1 |
-| R12 Forge grows the index | must | S02 R12.1–R12.8; S03 R12.1–R12.6; S05 R12.1–R12.8; S06 R12.1–R12.2 |
+| R12 Forge grows the index | must | S02 R12.1–R12.8; S03 R12.1–R12.6; S05 R12.1–R12.8; S06 R12.1–R12.5 |
 
 ## Verified claims
 
@@ -205,8 +210,8 @@ C21 `local_file_store.go:156` · C24 `app.go:398-401`, `:411`, `:531` · C30 `pr
 
 ## Decisions for the human at this gate
 
-You answered Q01–Q09. Everything below is a default the build pipeline chose afterwards. Each is built as written
-unless you say otherwise.
+Outcome (D90): approved with changes. You decided items 5, 6 and 10 below; every other item is an accepted default.
+Items you decided are marked **Decided**.
 
 **1. Warn and continue (D18).** An exception to the `simple-code.md` rule "every error is returned, wrapped, or
 logged and returned".
@@ -230,13 +235,13 @@ checked, hard links are not, a tiny check-then-read gap stays (D43), a store wit
 create: same atomic rename and file mode; old `*.tmp` entries are never touched or cleaned. It changes every
 local-store write. *Instead:* ship it as its own storage change before 004, or also clean up stale `*.tmp` files.
 
-**5. `AppendFile` has the same hole and is not fixed here (D49, no default).** It follows a link at a log path (C20:
+**5. Decided (D93): follow-up feature. `AppendFile` has the same hole and is not fixed here (D49).** It follows a link at a log path (C20:
 events, audit, claims, alerts, notifications, labels, run index and output). No repo-shipped file is appended to, so
-004 leaves it. *Instead:* add a spec to 004 (an `Lstat` check before the open, or Unix-only `O_NOFOLLOW`), or a follow-up feature.
+004 leaves it. 004 leaves it; a later storage-hardening feature (an `Lstat` check before the open, or Unix-only `O_NOFOLLOW`) fixes it.
 
-**6. Translated git messages make init skip git (D30).** Forge reads git's output as is. Where git speaks another
-language, "not a git repository" is translated, the answer is unclear, init skips git with a warning, and R01 does not
-happen. *Instead:* run `git rev-parse` with `LC_ALL=C` (one variable in S01).
+**6. Decided (D92): git runs with `LC_ALL=C`.** Both git calls (the check and `git init`, D34) run with `LC_ALL=C`, so
+"not a git repository" is English on any system language and R01 happens everywhere. This replaces the D30 default
+(read git's output as is). S01 R04 owns it; S04 only drops the translated-message skip cause (D67).
 
 **7. A missing `FORGE_PROJECT_DIR` folder gets created (D60).** The FORGE.md write creates it; git ran first and failed
 there, so the output shows the git warning. e2e T07 (C29), which asserts the folder is not created, changes on
@@ -249,10 +254,11 @@ call's own 10 s timeout is still a skip. *Instead:* read Q01 ("git never fails i
 without git the warn line breaks it, and it is left unchanged. New e2e tests skip with `NOT RUN (git missing)`.
 *Instead:* make that existing test skip its init case with a message when git is missing.
 
-**10. `forge update` candidate builds get no FORGE.md (S06 OQ5), against your Q07 answer.** Update's own architect
-call gets it (it runs on the live App, C25). Builds inside the candidate workspace use a folder with no FORGE.md (C25),
-so those prompts carry none. *Instead:* point the candidate's ForgeIndexService at the live project folder (no
-architecture change, but candidate phases could then add points to the live file), or copy FORGE.md in (architecture change).
+**10. Decided (D91): candidate builds get the live FORGE.md, read only.** Update's own architect call already gets it
+(it runs on the live App, C25). The candidate App, built over the workspace folders, is handed the live
+ForgeIndexService, so its builder-side prompts inline the live file (with the same link refusal, D28). Its
+PhaseService stays unwrapped, so a candidate phase never adds points to the live file (S06 D94, D96, D97). Accepted
+limit: the live file's forge-folder points may name paths missing in the workspace (D99).
 
 **11. Tag neutralising is narrow and copied (D71, D73).** Only `<project_index` / `</project_index` in any ASCII case
 are replaced; spaced, fullwidth and zero-width variants pass (a test pins this). S05 copies the `neutraliseGoalTags`
