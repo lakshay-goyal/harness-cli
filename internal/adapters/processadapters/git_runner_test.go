@@ -59,7 +59,7 @@ func gitTestExpectCommandFailed(t *testing.T, err error, expectedCommand string,
 	if !errors.As(err, &gitError) {
 		t.Fatalf("expected *ErrGitCommandFailed, got %T (%v)", err, err)
 	}
-	if expectedCommand != "" && gitError.Command != expectedCommand {
+	if gitError.Command != expectedCommand {
 		t.Errorf("expected command %q, got %q", expectedCommand, gitError.Command)
 	}
 	if gitError.ExitCode != expectedExitCode {
@@ -132,7 +132,7 @@ func TestGitRunnerIsInsideRepositoryRunsRevParseInTheFolderAnswerVariants(t *tes
 		name           string
 		result         processadapters.ProcessResult
 		expectedInside bool
-		expectedStderr string // only used when an error is expected
+		expectedStderr string // the stderr text the error must carry; only used when an error is expected
 		expectError    bool
 		expectedExit   int
 	}{
@@ -141,7 +141,7 @@ func TestGitRunnerIsInsideRepositoryRunsRevParseInTheFolderAnswerVariants(t *tes
 		{name: "true with a leading space", result: gitTestResult(0, " true", ""), expectedInside: true},
 		{name: "capital True is not true", result: gitTestResult(0, "True", ""), expectError: true, expectedStderr: `unexpected output "True"`},
 		{name: "empty stdout with exit 0", result: gitTestResult(0, "", ""), expectError: true, expectedStderr: `unexpected output ""`},
-		{name: "exit 1 with stdout true", result: gitTestResult(1, "true", ""), expectError: true, expectedExit: 1},
+		{name: "exit 1 with stdout true", result: gitTestResult(1, "true", ""), expectError: true, expectedExit: 1, expectedStderr: ""},
 		{name: "exit 0 with only the not-a-repository text on stderr", result: gitTestResult(0, "", "fatal: not a git repository"), expectError: true, expectedStderr: `unexpected output ""`},
 	}
 	for _, testCase := range testCases {
@@ -155,11 +155,7 @@ func TestGitRunnerIsInsideRepositoryRunsRevParseInTheFolderAnswerVariants(t *tes
 				if inside {
 					t.Error("expected false together with an error")
 				}
-				expectedStderr := testCase.expectedStderr
-				if testCase.expectedExit != 0 {
-					expectedStderr = strings.TrimSpace(string(testCase.result.Stderr))
-				}
-				gitTestExpectCommandFailed(t, err, "", testCase.expectedExit, expectedStderr)
+				gitTestExpectCommandFailed(t, err, gitTestInsideCommand, testCase.expectedExit, testCase.expectedStderr)
 				return
 			}
 			if err != nil || inside != testCase.expectedInside {
@@ -221,7 +217,7 @@ func TestGitRunnerIsInsideRepositoryReturnsErrorForAnUnclearAnswer(t *testing.T)
 			if inside {
 				t.Error("expected false together with the error, never a guess of true")
 			}
-			gitTestExpectCommandFailed(t, err, "", testCase.expectedExitCode, testCase.expectedStderr)
+			gitTestExpectCommandFailed(t, err, gitTestInsideCommand, testCase.expectedExitCode, testCase.expectedStderr)
 		})
 	}
 
@@ -270,7 +266,7 @@ func TestGitRunnerReturnsProcessErrorsUnchanged(t *testing.T) {
 			initError := gitRunner.InitRepository(testCase.ctx, "project")
 
 			for methodName, err := range map[string]error{"IsInsideRepository": insideError, "InitRepository": initError} {
-				if err != testCase.expectedError || !errors.Is(err, testCase.expectedError) {
+				if err != testCase.expectedError || !errors.Is(err, testCase.expectedError) { //nolint:errorlint // the test checks the process error is returned unwrapped
 					t.Errorf("%s: expected the error unchanged (%v), got %v", methodName, testCase.expectedError, err)
 				}
 				var gitError *sharederrors.ErrGitCommandFailed
@@ -403,6 +399,8 @@ func TestGitRunnerBuildsTheGitEnvironment(t *testing.T) {
 		{
 			name: "five variables, HOME and a German LC_ALL",
 			prepare: func(t *testing.T) {
+				t.Helper()
+
 				for _, forbiddenName := range forbiddenNames {
 					t.Setenv(forbiddenName, "/somewhere/else")
 				}
@@ -414,6 +412,8 @@ func TestGitRunnerBuildsTheGitEnvironment(t *testing.T) {
 		{
 			name: "the five variables with empty values are removed too",
 			prepare: func(t *testing.T) {
+				t.Helper()
+
 				for _, forbiddenName := range forbiddenNames {
 					t.Setenv(forbiddenName, "")
 				}
@@ -424,6 +424,8 @@ func TestGitRunnerBuildsTheGitEnvironment(t *testing.T) {
 		{
 			name: "look-alike names are kept",
 			prepare: func(t *testing.T) {
+				t.Helper()
+
 				t.Setenv("GIT_DIR", "/hook/dir")
 				t.Setenv("GIT_DIR_X", "1")
 				t.Setenv("GIT_DIRECTORY", "2")
@@ -437,6 +439,8 @@ func TestGitRunnerBuildsTheGitEnvironment(t *testing.T) {
 		{
 			name: "an empty LC_ALL is replaced by LC_ALL=C",
 			prepare: func(t *testing.T) {
+				t.Helper()
+
 				t.Setenv("LC_ALL", "")
 				t.Setenv("HOME", "/home/forge-test")
 			},
@@ -445,6 +449,8 @@ func TestGitRunnerBuildsTheGitEnvironment(t *testing.T) {
 		{
 			name: "no LC_ALL at all still gets LC_ALL=C",
 			prepare: func(t *testing.T) {
+				t.Helper()
+
 				t.Setenv("LC_ALL", "placeholder")
 				if err := os.Unsetenv("LC_ALL"); err != nil {
 					t.Fatalf("cannot unset LC_ALL: %v", err)
