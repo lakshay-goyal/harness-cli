@@ -1,6 +1,7 @@
 package sharedmappers
 
 import (
+	"fmt"
 	"time"
 
 	"harness_cli/internal/dtos/shareddtos"
@@ -13,6 +14,15 @@ const displayTimeFormat = "2006-01-02 15:04 MST"
 
 // noGateDecision is the latest decision shown for a gate that has no record yet.
 const noGateDecision = "none"
+
+// The texts of forge init's git line and FORGE.md line (D25). The three with a value are format strings.
+const (
+	gitInitializedLineFormat    = "Git: initialized a new repository in %s"
+	gitAlreadyRepositoryLine    = "Git: already inside a repository, left alone"
+	gitSkippedLineFormat        = `Warning: git skipped (%s); run "git init" yourself`
+	forgeIndexKeptLine          = "FORGE.md: kept your existing file"
+	forgeIndexWrittenLineFormat = "FORGE.md: written (%d lines)"
+)
 
 // ToNewProjectState builds a brand-new project state from an init request:
 // phase intake, all eight phases pending, no gate decisions and no cost.
@@ -47,6 +57,39 @@ func ToProjectStatusDTO(state *sharedmodels.ProjectState) shareddtos.ProjectStat
 		Phases:       toPhaseStatusDTOs(state),
 		Gates:        toGateDecisionDTOs(state.Gates),
 	}
+}
+
+// ToProjectInitDTO turns the init outcome into the three printed lines' contents. A nil State gives an empty Name and Phase.
+func ToProjectInitDTO(outcome sharedmodels.ProjectInitOutcome) shareddtos.ProjectInitDTO {
+	initDTO := shareddtos.ProjectInitDTO{
+		GitLine:        gitSetupLine(outcome.Git),
+		ForgeIndexLine: forgeIndexLine(outcome.ForgeIndex),
+	}
+	if outcome.State != nil {
+		initDTO.Name = outcome.State.Name
+		initDTO.Phase = string(outcome.State.Phase)
+	}
+	return initDTO
+}
+
+// gitSetupLine says what init did about git. Any status other than the two known ones is a skip.
+func gitSetupLine(gitResult sharedmodels.GitSetupResult) string {
+	switch gitResult.Status {
+	case sharedmodels.GitInitialized:
+		return fmt.Sprintf(gitInitializedLineFormat, gitResult.Directory)
+	case sharedmodels.GitAlreadyRepository:
+		return gitAlreadyRepositoryLine
+	default:
+		return fmt.Sprintf(gitSkippedLineFormat, gitResult.Warning)
+	}
+}
+
+// forgeIndexLine says whether init wrote FORGE.md or kept the user's file.
+func forgeIndexLine(forgeIndexResult sharedmodels.ForgeIndexWriteResult) string {
+	if forgeIndexResult.Status == sharedmodels.ForgeIndexKept {
+		return forgeIndexKeptLine
+	}
+	return fmt.Sprintf(forgeIndexWrittenLineFormat, forgeIndexResult.LineCount)
 }
 
 // toPhaseStatusDTOs builds one row per phase in pipeline order. A phase missing from the
