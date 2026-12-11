@@ -36,3 +36,8 @@ Format: `- YYYY-MM-DD HH:MM · <skill> · done|blocked|skipped · <summary>`
 - 2026-12-11 · feature-spec · done · S04 amended for D92 (D30 replaced; no translated-message skip cause) and S06 D91/D94/D98 (ForgeIndexService notes, PhaseService unwrapped here): specs/S04-init-git-and-index.md, check ok, spec-reviewer 1 round: pass, 0 block/0 major, 5 minor all fixed; D67 added
 - 2026-12-11 · feature-rfc · done · 09-rfc.md updated for the gate: approved with changes (D90); D91 candidate prompts, D92 LC_ALL=C, D93 AppendFile follow-up applied; items 5, 6, 10 marked decided, the rest accepted defaults; plan size 131 rows
 - 2026-12-11 · build-feature · note · S06 spec D80 row says the PhaseService wrap is in `useLiveForgeIndex`; section 4 and D98 put it in `wrapPhaseServiceToGrowForgeIndex` (D98 wins). Fix in S06 feature-tdd
+- 2026-12-11 · feature-worktree S01 · done · worktree ../harness_cli-worktrees/004-S01, branch feature/004-S01-git-runner, base green (go build + go test ./...)
+- 2026-12-11 · feature-tdd S01 · done · 13 test functions red (compile error: missing symbols); manifest specs/S01-git-runner.tests.md
+- 2026-12-11 · feature-execute S01 · done · 13/13 test functions green (real-git test ran, not skipped); production-only guard ok; make verify: see review
+- 2026-12-11 · feature-review S01 · done · verdict ready (0 blockers, 0 majors); F01-F04 fixed, F05-F07 nits open; make verify exit 0 (python sidecar NOT RUN): reviews/S01-review.md
+- 2026-12-11 · feature-insight S01 · done · insight/S01.html
