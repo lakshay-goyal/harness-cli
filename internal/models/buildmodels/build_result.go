@@ -33,7 +33,8 @@ type BuildResult struct {
 	BuilderRuns    int               `json:"builder_runs"`
 	CostUSD        float64           `json:"cost_usd"`
 	GateApproved   bool              `json:"gate_approved"`
-	Export         FrameworkExport   `json:"export"` // the framework picked in intake (D1671)
+	Export         FrameworkExport   `json:"export"`  // the framework picked in intake (D1671)
+	Secrets        SecretEnvFiles    `json:"secrets"` // the .env files the user fills in (feature 006)
 }
 
 // NodeBuildRecord is one node's line in the build result.

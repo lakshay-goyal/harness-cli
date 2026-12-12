@@ -24,6 +24,7 @@ import (
 	"harness_cli/internal/apperrors/deployerrors"
 	"harness_cli/internal/apperrors/sharederrors"
 	"harness_cli/internal/cron"
+	"harness_cli/internal/models/buildmodels"
 	"harness_cli/internal/models/deploymodels"
 	"harness_cli/internal/models/designmodels"
 	"harness_cli/internal/models/intakemodels"
@@ -96,6 +97,7 @@ const (
 	liveRunErrorCancelled            = "cancelled"
 	liveRunErrorNodeUnavailable      = "node_unavailable"
 	LiveRunErrorSecretMissing        = "secret_missing"
+	LiveRunErrorSecretEnvUnreadable  = "secret_env_unreadable"
 	liveRunExitErrorPrefix           = "runtime_exit_"
 	liveRunExitWaitingApproval       = 3
 	liveRunLockStillRunningFormat    = "run %s is still running"
@@ -151,6 +153,9 @@ type DeployDependencies struct {
 	ProjectFileStore     storage.FileStore    // to check src/main.ts
 	SecretScanner        shared.SecretScanner // S13
 	LoginService         shared.LoginService  // ADR 0008: a workflow that calls a model needs the user's key
+	// SecretEnvFileService adds the filled .env values to a live run's environment (feature 006). nil: the run sees
+	// Forge's own environment only.
+	SecretEnvFileService build.SecretEnvFileService
 	Logger               *slog.Logger
 	CurrentTime          func() time.Time
 	RandomSource         io.Reader // crypto/rand.Reader in production; run ids use NewLiveRunID
@@ -182,6 +187,7 @@ type deployService struct {
 	projectFileStore     storage.FileStore
 	secretScanner        shared.SecretScanner
 	loginService         shared.LoginService
+	secretEnvFileService build.SecretEnvFileService
 	logger               *slog.Logger
 	currentTime          func() time.Time
 	randomSource         io.Reader
@@ -208,6 +214,7 @@ func NewDeployService(dependencies DeployDependencies, settings DeploySettings) 
 		projectFileStore:     dependencies.ProjectFileStore,
 		secretScanner:        dependencies.SecretScanner,
 		loginService:         dependencies.LoginService,
+		secretEnvFileService: dependencies.SecretEnvFileService,
 		logger:               dependencies.Logger,
 		currentTime:          dependencies.CurrentTime,
 		randomSource:         dependencies.RandomSource,
@@ -221,6 +228,8 @@ type liveRun struct {
 	trigger   string // schedule | manual | resume
 	canary    bool   // the run's first index entry said canary
 	startedAt time.Time
+	// secrets is Forge's environment plus the filled .env values, read once when the run's secrets are checked.
+	secrets buildmodels.SecretEnvironment
 }
 
 // liveRunResult is how a run (or one node attempt) ended, as written into the index.
@@ -448,8 +457,8 @@ func (service *deployService) StartRun(ctx context.Context, scheduled bool) (dep
 		return deploymodels.RunOutcome{}, err
 	}
 
-	// 5. Refuse a changed spec and a missing secret before node starts.
-	if err := service.refuseUnrunnableDeployment(deployment, run); err != nil {
+	// 5. Refuse a changed spec and a missing secret (in the environment or .env) before node starts.
+	if err := service.refuseUnrunnableDeployment(deployment, &run); err != nil {
 		return deploymodels.RunOutcome{}, err
 	}
 
@@ -487,9 +496,10 @@ func (service *deployService) claimWhenScheduled(deployment *deploymodels.Deploy
 	return service.claimFireTime(deployment)
 }
 
-// refuseUnrunnableDeployment refuses a changed spec and a missing secret.
-func (service *deployService) refuseUnrunnableDeployment(deployment *deploymodels.Deployment, run liveRun) error {
-	if err := service.refuseChangedSpec(deployment, run); err != nil {
+// refuseUnrunnableDeployment refuses a changed spec and a missing secret. It keeps the run's secret environment in
+// run, so node gets the same values that were checked.
+func (service *deployService) refuseUnrunnableDeployment(deployment *deploymodels.Deployment, run *liveRun) error {
+	if err := service.refuseChangedSpec(deployment, *run); err != nil {
 		return err
 	}
 	return service.refuseMissingSecrets(deployment, run)
@@ -523,10 +533,7 @@ func (service *deployService) DecideRun(ctx context.Context, decision deploymode
 	if err != nil {
 		return deploymodels.RunOutcome{}, err
 	}
-	if err := service.refuseChangedSpec(deployment, run); err != nil {
-		return deploymodels.RunOutcome{}, err
-	}
-	if err := service.refuseMissingSecrets(deployment, run); err != nil {
+	if err := service.refuseUnrunnableDeployment(deployment, &run); err != nil {
 		return deploymodels.RunOutcome{}, err
 	}
 
@@ -1021,18 +1028,43 @@ func (service *deployService) refuseChangedSpec(deployment *deploymodels.Deploym
 	return changedError
 }
 
-// refuseMissingSecrets stops a run when a required secret is unset or blank; the run ends failed (R39). Only the
-// names are written anywhere.
-func (service *deployService) refuseMissingSecrets(deployment *deploymodels.Deployment, run liveRun) error {
-	missingNames := missingDeploySecrets(deployment.RequiredSecrets, service.settings.BaseEnvironment)
+// refuseMissingSecrets reads the run's secrets (Forge's environment plus the filled .env values, feature 006) into
+// run, and stops the run when a required secret is unset or blank there; the run ends failed (R39). An unreadable
+// .env ends it failed too. Only the names are written anywhere.
+func (service *deployService) refuseMissingSecrets(deployment *deploymodels.Deployment, run *liveRun) error {
+	secrets, err := service.loadRunSecrets()
+	if err != nil {
+		return service.failRunWithoutSecrets(deployment, *run, err)
+	}
+	run.secrets = secrets
+	missingNames := missingDeploySecrets(deployment.RequiredSecrets, secrets.Variables)
 	if len(missingNames) == 0 {
 		return nil
 	}
 	result := liveRunResult{status: deploymodels.RunStatusFailed, errorCode: LiveRunErrorSecretMissing, reason: strings.Join(missingNames, ", ")}
-	if _, err := service.finishRun(deployment, run, result); err != nil {
+	if _, err := service.finishRun(deployment, *run, result); err != nil {
 		return err
 	}
 	return deployerrors.NewErrRunSecretMissing(missingNames)
+}
+
+// loadRunSecrets is Forge's environment plus the filled .env values; without the secret service it is Forge's
+// environment only.
+func (service *deployService) loadRunSecrets() (buildmodels.SecretEnvironment, error) {
+	if service.secretEnvFileService == nil {
+		return buildmodels.SecretEnvironment{Variables: service.settings.BaseEnvironment}, nil
+	}
+	return service.secretEnvFileService.SecretEnvironment()
+}
+
+// failRunWithoutSecrets ends the run failed with error code secret_env_unreadable when .env cannot be read, and
+// returns the read error. The reason is the error's code, never the file's text.
+func (service *deployService) failRunWithoutSecrets(deployment *deploymodels.Deployment, run liveRun, readError error) error {
+	result := liveRunResult{status: deploymodels.RunStatusFailed, errorCode: LiveRunErrorSecretEnvUnreadable, reason: LiveRunErrorSecretEnvUnreadable}
+	if _, err := service.finishRun(deployment, run, result); err != nil {
+		return err
+	}
+	return readError
 }
 
 // runAndRecord records the run as running, runs node (with auto-approval rounds), writes the final entry and counts
@@ -1080,13 +1112,13 @@ func (service *deployService) runNodeWithAutoApproval(ctx context.Context, deplo
 // runNodeOnce runs `node src/main.ts --run-once --run-id <id>`, saves its redacted output and reads its result.
 func (service *deployService) runNodeOnce(ctx context.Context, run liveRun, trigger string, framework string) (liveRunResult, error) {
 	attemptStartedAt := service.currentTime()
-	runner, request := service.liveRunProgram(framework, run.runID)
+	runner, request := service.liveRunProgram(framework, run)
 	nodeResult, err := runner.Run(ctx, request)
 	if err != nil {
 		return liveRunNodeStartFailure(ctx, err)
 	}
 	result := liveRunResultOfNode(run.runID, nodeResult)
-	if err := service.saveRunOutput(run.runID, trigger, attemptStartedAt, nodeResult); err != nil {
+	if err := service.saveRunOutput(run, trigger, attemptStartedAt, nodeResult); err != nil {
 		return result, err
 	}
 	return result, nil
@@ -1096,11 +1128,12 @@ func (service *deployService) runNodeOnce(ctx context.Context, run liveRun, trig
 // exports/<framework> for python, crewai and langgraph; `node src/main.ts --run-once --run-id <id>` in
 // exports/agent-sdk for the Agent SDK; and the verified TypeScript project for typescript and n8n (an n8n export
 // runs inside n8n, not under Forge's scheduler).
-func (service *deployService) liveRunProgram(framework string, runID string) (processadapters.NodeRunner, processadapters.NodeRunRequest) {
+func (service *deployService) liveRunProgram(framework string, run liveRun) (processadapters.NodeRunner, processadapters.NodeRunRequest) {
+	runID := run.runID
 	request := processadapters.NodeRunRequest{
 		Directory:   service.settings.ProjectDirectory,
 		Arguments:   append(append([]string{}, liveRunNodeArguments...), runID),
-		Environment: service.runEnvironment(),
+		Environment: service.runEnvironment(run.secrets.Variables),
 		Timeout:     service.settings.RunTimeout,
 	}
 	if intake.IsPythonFamilyFramework(framework) {
@@ -1127,10 +1160,11 @@ func withProjectDirectory(environment []string, projectDirectory string) []strin
 	return append(withDirectory, deployProjectDirectoryEnvironmentName+"="+projectDirectory)
 }
 
-// runEnvironment is the base environment with FORGE_DIR set to the absolute Forge folder.
-func (service *deployService) runEnvironment() []string {
+// runEnvironment is the run's environment (Forge's own plus the filled .env values) with FORGE_DIR set to the
+// absolute Forge folder.
+func (service *deployService) runEnvironment(secretVariables []string) []string {
 	environment := []string{}
-	for _, environmentValue := range service.settings.BaseEnvironment {
+	for _, environmentValue := range secretVariables {
 		if !strings.HasPrefix(environmentValue, deployForgeDirectoryEnvironmentName+"=") {
 			environment = append(environment, environmentValue)
 		}
@@ -1191,11 +1225,13 @@ func isLiveRunSummaryStatus(status string) bool {
 	return status == deploymodels.RunStatusSucceeded || status == deploymodels.RunStatusFailed || status == deploymodels.RunStatusWaitingApproval
 }
 
-// saveRunOutput appends the attempt's header and its stdout and stderr, redacted with S13, to runs/<id>/output.log.
-func (service *deployService) saveRunOutput(runID string, trigger string, attemptStartedAt time.Time, nodeResult processadapters.NodeRunResult) error {
+// saveRunOutput appends the attempt's header and its stdout and stderr to runs/<id>/output.log, with the run's .env
+// values and every literal secret S13 finds redacted.
+func (service *deployService) saveRunOutput(run liveRun, trigger string, attemptStartedAt time.Time, nodeResult processadapters.NodeRunResult) error {
 	header := fmt.Sprintf(outputHeaderFormat, trigger, attemptStartedAt.UTC().Format(time.RFC3339), nodeResult.ExitCode)
 	text := header + deployOutputWithTrailingNewline(string(nodeResult.Stdout)) + deployOutputWithTrailingNewline(string(nodeResult.Stderr))
-	if err := service.runRepository.AppendRunOutput(runID, shared.RedactText(text, service.secretScanner)); err != nil {
+	text = build.RedactSecretValues(text, run.secrets.SecretValues)
+	if err := service.runRepository.AppendRunOutput(run.runID, shared.RedactText(text, service.secretScanner)); err != nil {
 		return savingDeployFilesError(service.logger, err)
 	}
 	return nil

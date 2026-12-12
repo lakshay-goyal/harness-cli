@@ -629,14 +629,14 @@ func (service *intakeService) applyPrefills(intent *intakemodels.IntentContract,
 }
 
 // rewordQuestion uses the interviewer's text (and recommendation) for the question when it is clean and
-// short and the reworded question is still valid; it never changes the id, slot, kind, options, default or why.
+// short, does not ask for a credential (feature 006) and the reworded question is still valid; it never changes the id, slot, kind, options, default or why.
 func (service *intakeService) rewordQuestion(question sharedmodels.Question, progress *intakeProgress) sharedmodels.Question {
 	proposed, hasProposal := progress.reworded[question.Slot]
 	if !hasProposal {
 		return question
 	}
 	rewordedText := sanitizeIntakeModelText(proposed.Text)
-	if !service.isModelTextAcceptable(rewordedText) {
+	if !service.isModelTextAcceptable(rewordedText) || asksForCredential(rewordedText) {
 		return question
 	}
 	reworded := question

@@ -58,6 +58,9 @@ type PipelineRequest struct {
 	AnswersPath string                    // passed to S29's IntakeRequest; "" = terminal
 	UseDefaults bool                      // passed to S29's IntakeRequest
 	StopAfter   sharedmodels.ProjectPhase // "" = simulate
+	// SkipSecretsWait is set by unattended runs (forge exec): nobody is there to fill .env, so the run does not
+	// pause for empty secrets before verify and simulate (feature 006). forge new and forge resume leave it false.
+	SkipSecretsWait bool
 }
 
 // PipelineStepData is the Data of a pipeline_step event (and of pipeline_finished, with Status a PipelineStatus).

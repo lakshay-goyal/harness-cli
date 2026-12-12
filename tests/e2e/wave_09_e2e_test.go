@@ -239,11 +239,17 @@ func waveNineStatusLine(statusOutput string, phase string) string {
 	return ""
 }
 
-// waveNineEnvironment writes the script and returns the scripted environment for a project in workingDirectory.
+// waveNineFilledSecrets are fake values for the secrets the scripted spec lists. Set in the shell, they let forge new
+// run past the .env pause of feature 006, like a user who exported them before the run.
+var waveNineFilledSecrets = []string{"GOOGLE_SHEETS_TOKEN=e2e-fake-sheets-token", "X_API_TOKEN=e2e-fake-x-token"}
+
+// waveNineEnvironment writes the script and returns the scripted environment for a project in workingDirectory,
+// with the spec's secrets already filled in.
 func waveNineEnvironment(t *testing.T, workingDirectory string, scriptJSON string, extra ...string) []string {
 	t.Helper()
 
-	return scriptedWaveEightEnvironment(t, workingDirectory, scriptJSON, extra...)
+	settings := append(append([]string{}, waveNineFilledSecrets...), extra...)
+	return scriptedWaveEightEnvironment(t, workingDirectory, scriptJSON, settings...)
 }
 
 // waveNineWriteBuildFixtures writes the build, eval and rubric fixtures a full run needs and returns the

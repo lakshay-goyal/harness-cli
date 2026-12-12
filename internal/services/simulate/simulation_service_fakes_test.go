@@ -17,6 +17,7 @@ import (
 	"harness_cli/internal/models/sharedmodels"
 	"harness_cli/internal/models/verifymodels"
 	"harness_cli/internal/repositories/simulaterepositories"
+	"harness_cli/internal/services/build"
 	"harness_cli/internal/services/design"
 	"harness_cli/internal/services/intake"
 	"harness_cli/internal/services/shared"
@@ -357,6 +358,7 @@ type simulationServiceFixture struct {
 	specService   *simulationFakeSpecService
 	intentService *simulationFakeIntentService
 	nodeRunner    *fakeSimulationNodeRunner
+	secretService build.SecretEnvFileService // nil by default: the harness gets Forge's own environment
 	forgeStore    storage.FileStore
 	projectStore  storage.FileStore
 	settings      SimulationSettings
@@ -401,6 +403,7 @@ func (fixture *simulationServiceFixture) build() SimulationService {
 		IntentService:        fixture.intentService,
 		SimulationRepository: simulationRepository,
 		NodeRunner:           fixture.nodeRunner,
+		SecretEnvFileService: fixture.secretService,
 	}
 	return NewSimulationService(dependencies, fixture.settings, logger, fixture.clock)
 }

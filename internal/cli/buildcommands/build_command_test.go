@@ -348,3 +348,40 @@ func TestBuildCommandWithJSONCarriesTheExport(t *testing.T) {
 		t.Errorf("expected ported_nodes as [], got %s", result.Stdout)
 	}
 }
+
+// Feature 006: a build that needs secrets names the empty ones and the .env file, never a value.
+func TestBuildCommandNamesTheSecretsToFillIn(t *testing.T) {
+	buildResult := buildCommandSuccessResult()
+	buildResult.Secrets = buildmodels.SecretEnvFiles{
+		SecretNames:  []string{"GMAIL_USER", "SMTP_PASSWORD"},
+		MissingNames: []string{"SMTP_PASSWORD"},
+		EnvFile:      "/work/.env",
+		ExampleFile:  "/work/.env.example",
+	}
+	buildService := &buildCommandFakeService{result: buildResult}
+
+	textResult := clitest.RunCommand(t, NewBuildCommand(buildService), "")
+	jsonResult := clitest.RunCommand(t, NewBuildCommand(buildService), "", "--json")
+
+	expectedLine := "Secrets: fill in SMTP_PASSWORD in /work/.env (names listed in /work/.env.example); Forge never asks for them"
+	if !strings.Contains(textResult.Stdout, expectedLine+"\n") {
+		t.Errorf("expected the line %q, got:\n%s", expectedLine, textResult.Stdout)
+	}
+	buildDTO := buildCommandDecodeOneDTO(t, jsonResult.Stdout)
+	if strings.Join(buildDTO.Secrets.MissingNames, ",") != "SMTP_PASSWORD" || strings.Join(buildDTO.Secrets.SecretNames, ",") != "GMAIL_USER,SMTP_PASSWORD" {
+		t.Errorf("expected the secret names in the JSON, got %+v", buildDTO.Secrets)
+	}
+}
+
+// Feature 006: a complete .env prints no secret line.
+func TestBuildCommandPrintsNoSecretLineWhenEnvIsComplete(t *testing.T) {
+	buildResult := buildCommandSuccessResult()
+	buildResult.Secrets = buildmodels.SecretEnvFiles{SecretNames: []string{"GMAIL_USER"}, MissingNames: []string{}, EnvFile: "/work/.env"}
+	buildService := &buildCommandFakeService{result: buildResult}
+
+	result := clitest.RunCommand(t, NewBuildCommand(buildService), "")
+
+	if strings.Contains(result.Stdout, "Secrets:") {
+		t.Errorf("expected no secret line, got:\n%s", result.Stdout)
+	}
+}

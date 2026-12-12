@@ -14,6 +14,7 @@ import (
 	"harness_cli/internal/models/designmodels"
 	"harness_cli/internal/repositories/deployrepositories"
 	"harness_cli/internal/requests"
+	"harness_cli/internal/services/build"
 	"harness_cli/internal/services/design"
 	"harness_cli/internal/services/shared"
 	"harness_cli/internal/storage"
@@ -53,9 +54,12 @@ type LiveProbeDependencies struct {
 	ForgeFileStore      storage.FileStore                // FORGE_DIR root (workspace src/probe.ts)
 	SecretScanner       shared.SecretScanner             // S13
 	LookupEnvironment   func(name string) (string, bool) // os.LookupEnv in production
-	Logger              *slog.Logger
-	CurrentTime         func() time.Time
-	RandomSource        io.Reader // crypto/rand.Reader in production
+	// SecretEnvFileService adds the filled .env values to the probe's secrets and environment (feature 006). nil:
+	// LookupEnvironment and Forge's own environment only.
+	SecretEnvFileService build.SecretEnvFileService
+	Logger               *slog.Logger
+	CurrentTime          func() time.Time
+	RandomSource         io.Reader // crypto/rand.Reader in production
 }
 
 // LiveProbeSettings are the absolute folders and the time limit of the live probe service.
@@ -145,7 +149,8 @@ func (service *liveProbeService) runProbe(ctx context.Context, plan liveProbePla
 	if err := service.checkConnectorsFile(); err != nil {
 		return nil, err
 	}
-	if err := service.checkSecretNames(plan.secretNames); err != nil {
+	secrets, err := service.checkProbeSecrets(plan.secretNames)
+	if err != nil {
 		return nil, err
 	}
 	// 2. Make the run id the TypeScript runtime accepts (R15, D16).
@@ -157,10 +162,11 @@ func (service *liveProbeService) runProbe(ctx context.Context, plan liveProbePla
 	}
 	service.dependencies.Logger.Info("live read probe started", "run_id", runID, "trigger", plan.trigger, "requested_nodes", len(plan.requestedNodeIDs))
 	// 3. Run `node src/probe.ts` once (R15).
-	result, err := service.dependencies.NodeRunner.Run(ctx, service.probeRunRequest(runID, plan))
+	result, err := service.dependencies.NodeRunner.Run(ctx, service.probeRunRequest(runID, plan, secrets.Variables))
 	if err != nil {
 		return nil, service.runnerFailure(ctx, runID, err)
 	}
+	result = redactProbeResult(result, secrets.SecretValues)
 	// 4. Accept the report only when it is strict and consistent (R16).
 	report, err := acceptLiveProbeReport(result, runID, plan.requestedNodeIDs, service.dependencies.SecretScanner)
 	if err != nil {
@@ -182,7 +188,8 @@ func (service *liveProbeService) runProbe(ctx context.Context, plan liveProbePla
 }
 
 // probeRunRequest is `node src/probe.ts --run-id <id> --connectors-from <live project> [--node <id>]…` (R15).
-func (service *liveProbeService) probeRunRequest(runID string, plan liveProbePlan) processadapters.NodeRunRequest {
+// Its environment is Forge's own plus the filled .env values; nil means Forge's own.
+func (service *liveProbeService) probeRunRequest(runID string, plan liveProbePlan, environment []string) processadapters.NodeRunRequest {
 	arguments := []string{liveProbeEntryFile, liveProbeRunIDFlag, runID, liveProbeConnectorsFromFlag, service.settings.ProjectDirectory}
 	for _, nodeID := range plan.requestedNodeIDs {
 		arguments = append(arguments, liveProbeNodeFlag, nodeID)
@@ -190,9 +197,16 @@ func (service *liveProbeService) probeRunRequest(runID string, plan liveProbePla
 	return processadapters.NodeRunRequest{
 		Directory:   plan.runDirectory,
 		Arguments:   arguments,
-		Environment: nil, // Forge's own environment, so connectors find the user's secrets
+		Environment: environment, // so connectors find the user's secrets
 		Timeout:     service.settings.Timeout,
 	}
+}
+
+// redactProbeResult hides the filled .env values in what node printed, before the report is read and saved.
+func redactProbeResult(result processadapters.NodeRunResult, secretValues []string) processadapters.NodeRunResult {
+	result.Stdout = []byte(build.RedactSecretValues(string(result.Stdout), secretValues))
+	result.Stderr = []byte(build.RedactSecretValues(string(result.Stderr), secretValues))
+	return result
 }
 
 // runnerFailure turns a NodeRunner error into the typed error: cancelled, timed out, or node did not start (R16).

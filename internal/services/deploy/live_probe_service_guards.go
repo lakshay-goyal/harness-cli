@@ -14,6 +14,7 @@ import (
 	"harness_cli/internal/adapters/processadapters"
 	"harness_cli/internal/apperrors/deployerrors"
 	"harness_cli/internal/apperrors/sharederrors"
+	"harness_cli/internal/models/buildmodels"
 	"harness_cli/internal/models/deploymodels"
 	"harness_cli/internal/models/designmodels"
 	"harness_cli/internal/services/design"
@@ -177,13 +178,18 @@ func (service *liveProbeService) checkConnectorsFile() error {
 	return nil
 }
 
-// checkSecretNames refuses when a required secret is unset or blank, naming the missing ones sorted, once each.
-// A value is read only to test that it is not blank; it is never kept, logged or printed (R14, D08).
-// shared.ContainsUpdateText (shared/string_helpers.go) is a plain "does this list hold this text" helper; the probe reuses it.
-func (service *liveProbeService) checkSecretNames(secretNames []string) error {
+// checkProbeSecrets loads the probe's secret environment and refuses when a required secret is unset or blank
+// there, naming the missing ones sorted, once each. A value is read only to test that it is not blank; it is never
+// kept in a record, logged or printed (R14, D08). shared.ContainsUpdateText is a plain "does this list hold this
+// text" helper; the probe reuses it.
+func (service *liveProbeService) checkProbeSecrets(secretNames []string) (buildmodels.SecretEnvironment, error) {
+	secrets, err := service.loadProbeSecrets()
+	if err != nil {
+		return buildmodels.SecretEnvironment{}, err
+	}
 	missingNames := []string{}
 	for _, name := range secretNames {
-		value, found := service.dependencies.LookupEnvironment(name)
+		value, found := service.lookupProbeSecret(secrets, name)
 		if found && strings.TrimSpace(value) != "" {
 			continue
 		}
@@ -192,10 +198,35 @@ func (service *liveProbeService) checkSecretNames(secretNames []string) error {
 		}
 	}
 	if len(missingNames) == 0 {
-		return nil
+		return secrets, nil
 	}
 	sort.Strings(missingNames)
-	return deployerrors.NewErrLiveProbeSecretMissing(missingNames)
+	return buildmodels.SecretEnvironment{}, deployerrors.NewErrLiveProbeSecretMissing(missingNames)
+}
+
+// loadProbeSecrets is Forge's environment plus the filled .env values, or nothing (Forge's own environment) without
+// the secret service.
+func (service *liveProbeService) loadProbeSecrets() (buildmodels.SecretEnvironment, error) {
+	if service.dependencies.SecretEnvFileService == nil {
+		return buildmodels.SecretEnvironment{}, nil
+	}
+	return service.dependencies.SecretEnvFileService.SecretEnvironment()
+}
+
+// lookupProbeSecret finds name in the loaded secret environment, the last entry winning as it does for a child
+// process; without the secret service it asks LookupEnvironment.
+func (service *liveProbeService) lookupProbeSecret(secrets buildmodels.SecretEnvironment, name string) (string, bool) {
+	if service.dependencies.SecretEnvFileService == nil {
+		return service.dependencies.LookupEnvironment(name)
+	}
+	value, found := "", false
+	for _, variable := range secrets.Variables {
+		variableName, variableValue, _ := strings.Cut(variable, "=")
+		if variableName == name {
+			value, found = variableValue, true
+		}
+	}
+	return value, found
 }
 
 // acceptLiveProbeReport accepts a run's report only when the exit code, the line and the status all agree (R16).

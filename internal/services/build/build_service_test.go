@@ -435,6 +435,7 @@ type buildServiceFixture struct {
 	l1Runner              *buildServiceFakeL1Runner
 	coreAdapter           *buildServiceFakeCoreAdapter
 	exportService         *buildServiceFakeExportService
+	secretEnvFileService  SecretEnvFileService // nil by default: the build writes no secret files
 	eventSink             *testutil.RecordingEventSink
 	memoryStore           *storage.MemoryFileStore
 	recordingStore        *nodeBodyRecordingFileStore
@@ -509,6 +510,7 @@ func (fixture *buildServiceFixture) run() (buildmodels.BuildResult, error) {
 		ProjectFileStore:      fixture.projectStore,
 		DeploymentRepository:  deployrepositories.NewDeploymentRepository(fixture.deployStore),
 		ExportService:         fixture.exportService,
+		SecretEnvFileService:  fixture.secretEnvFileService,
 	}
 	service := NewBuildService(dependencies, fixture.settings, logger.NewWithWriter(fixture.logOutput, "debug"), fixture.clock)
 	return service.Build(fixture.ctx)

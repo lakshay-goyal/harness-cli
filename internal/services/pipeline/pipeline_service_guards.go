@@ -1,6 +1,9 @@
 package pipeline
 
 import (
+	"fmt"
+	"strings"
+
 	"harness_cli/internal/adapters/eventadapters"
 	"harness_cli/internal/apperrors/pipelineerrors"
 	"harness_cli/internal/apperrors/sharederrors"
@@ -20,6 +23,8 @@ const (
 	pipelineResearchResumeHint = `decide the open gaps with "forge gaps decide", then run "forge resume"`
 	pipelineDesignResumeHint   = `pick a variant with "forge design pick <a|b|c>", then run "forge resume"`
 	pipelineSimulateResumeHint = `review the samples with "forge accept", then run "forge resume"`
+	// pipelineSecretsResumeHintFormat names the secrets still empty; never a value (feature 006).
+	pipelineSecretsResumeHintFormat = `fill in %s in .env (the names are listed in .env.example), then run "forge resume"`
 )
 
 // guardPipelineRequest checks the shape of a pipeline run before anything is written (R01).
@@ -106,6 +111,16 @@ func checkPhaseAfterStep(phase sharedmodels.ProjectPhase, state *sharedmodels.Pr
 		reason = state.Phases[phase].BlockedReason
 	}
 	return pipelineerrors.NewErrPipelinePhaseBlocked(string(phase), string(status), reason)
+}
+
+// guardSecretsFilled pauses at the phase while any secret name has no value yet. The pause names the secrets,
+// never a value, and waits at the phase's own gate so forge resume starts the phase again (feature 006).
+func guardSecretsFilled(phase sharedmodels.ProjectPhase, missingNames []string) error {
+	if len(missingNames) == 0 {
+		return nil
+	}
+	hint := fmt.Sprintf(pipelineSecretsResumeHintFormat, strings.Join(missingNames, ", "))
+	return pipelineerrors.NewErrPipelinePaused(string(phase), string(pipelineGateOfPhase(phase)), hint)
 }
 
 // PipelineResumeHint returns the hint printed when a phase pauses (§4.5).
