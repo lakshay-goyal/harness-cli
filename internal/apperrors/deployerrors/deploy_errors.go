@@ -185,6 +185,48 @@ func (e *ErrCompiledWorkflowNotFound) Error() string {
 func (e *ErrCompiledWorkflowNotFound) ExitCode() int     { return sharederrors.ExitCodeNotFound }
 func (e *ErrCompiledWorkflowNotFound) ErrorCode() string { return "compiled_workflow_not_found" }
 
+// ErrFrameworkExportNotFound means the framework picked in intake has no runnable export yet (D1671).
+type ErrFrameworkExportNotFound struct {
+	Framework string
+	Path      string // the missing entry file, relative to the project
+}
+
+// NewErrFrameworkExportNotFound creates an ErrFrameworkExportNotFound.
+func NewErrFrameworkExportNotFound(framework string, path string) error {
+	return &ErrFrameworkExportNotFound{Framework: framework, Path: path}
+}
+
+func (e *ErrFrameworkExportNotFound) Error() string {
+	return fmt.Sprintf("the %s export is missing (%s not found); run forge build", e.Framework, e.Path)
+}
+
+func (e *ErrFrameworkExportNotFound) ExitCode() int     { return sharederrors.ExitCodeNotFound }
+func (e *ErrFrameworkExportNotFound) ErrorCode() string { return "framework_export_not_found" }
+
+// ErrFrameworkExportNotInstalled means the picked framework's export exists but its packages are not installed,
+// so every scheduled run would fail at its first step (review F04).
+type ErrFrameworkExportNotInstalled struct {
+	Framework   string
+	MissingPath string // the missing package folder, relative to the project
+	InstallStep string // what the user runs, for example "npm install in exports/agent-sdk"
+}
+
+// NewErrFrameworkExportNotInstalled creates an ErrFrameworkExportNotInstalled.
+func NewErrFrameworkExportNotInstalled(framework string, missingPath string, installStep string) error {
+	return &ErrFrameworkExportNotInstalled{Framework: framework, MissingPath: missingPath, InstallStep: installStep}
+}
+
+func (e *ErrFrameworkExportNotInstalled) Error() string {
+	return fmt.Sprintf("the %s export is not installed (%s not found); run %s, then deploy again", e.Framework, e.MissingPath, e.InstallStep)
+}
+
+func (e *ErrFrameworkExportNotInstalled) ExitCode() int {
+	return sharederrors.ExitCodeDependencyUnavailable
+}
+func (e *ErrFrameworkExportNotInstalled) ErrorCode() string {
+	return "framework_export_not_installed"
+}
+
 // ErrDeployedSpecChanged means spec.yaml is not the one that was deployed, so a run would not run the deployed version.
 type ErrDeployedSpecChanged struct {
 	DeployedHash, CurrentHash string

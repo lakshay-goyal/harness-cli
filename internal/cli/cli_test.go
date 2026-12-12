@@ -1185,7 +1185,8 @@ func TestAppBuildsWithABadDeployRunTimeoutForMonitors(t *testing.T) {
 	}
 }
 
-// S61 T03 (R05, E01): an unknown compile target lists the three targets in sorted order.
+// S61 T03 (R05, E01): an unknown compile target lists every target in sorted order (python, crewai and langgraph
+// were added by D1671).
 func TestCompileListsEveryTarget(t *testing.T) {
 	application := waveThreeNewAppWithXPostingProject(t, 15)
 
@@ -1194,7 +1195,7 @@ func TestCompileListsEveryTarget(t *testing.T) {
 	if result.exitCode != sharederrors.ExitCodeInvalidInput {
 		t.Errorf("expected exit %d, got %d: %s", sharederrors.ExitCodeInvalidInput, result.exitCode, result.errorOutput)
 	}
-	if !strings.Contains(result.errorOutput, "known targets: agent-sdk, n8n, typescript") {
+	if !strings.Contains(result.errorOutput, "known targets: agent-sdk, crewai, langgraph, n8n, python, typescript") {
 		t.Errorf("expected the sorted target list in %q", result.errorOutput)
 	}
 }

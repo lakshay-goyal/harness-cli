@@ -922,14 +922,15 @@ func TestRecipesPromoteWithoutAnAnswerChangesNoRecipe(t *testing.T) {
 	}
 }
 
-// S61 T24 (R05, R09; E01 on the real binary): an unknown compile target exits 2 and lists the three targets sorted.
+// S61 T24 (R05, R09; E01 on the real binary): an unknown compile target exits 2 and lists every target sorted
+// (six since feature 005, D1676).
 func TestCompileUnknownTargetListsEveryTargetOnTheRealBinary(t *testing.T) {
 	workingDirectory := t.TempDir()
 	environment := waveFourCompileSetup(t, workingDirectory)
 
 	_, errorOutput, exitCode := runForgeWithEnvironment(t, workingDirectory, environment, "compile", "--target", "nope")
 
-	if exitCode != 2 || !strings.Contains(errorOutput, "known targets: agent-sdk, n8n, typescript") {
+	if exitCode != 2 || !strings.Contains(errorOutput, "known targets: agent-sdk, crewai, langgraph, n8n, python, typescript") {
 		t.Errorf("expected exit 2 and the sorted target list, got %d: %s", exitCode, errorOutput)
 	}
 }

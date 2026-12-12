@@ -9,10 +9,14 @@ import (
 	"harness_cli/internal/apperrors/sharederrors"
 	"harness_cli/internal/models/buildmodels"
 	"harness_cli/internal/services/build"
+	"harness_cli/internal/services/intake"
 )
 
 // compileCheckedMainFile is the file the compile check loads, named in the summary.
 const compileCheckedMainFile = "src/main.ts"
+
+// compilePythonCheckedMainFile is the file the load check of a python, crewai or langgraph project runs.
+const compilePythonCheckedMainFile = "main.py"
 
 // NewCompileCommand builds `forge compile [--target <name>] [--out <dir>]`.
 func NewCompileCommand(compileService build.CompileService) *cobra.Command {
@@ -37,7 +41,7 @@ func NewCompileCommand(compileService build.CompileService) *cobra.Command {
 	}
 
 	compileCommand.Flags().StringVar(&targetName, "target", buildmodels.CompileTargetTypeScript, "the compile target")
-	compileCommand.Flags().StringVar(&outDirectory, "out", "", "the folder to write into (default: the project folder)")
+	compileCommand.Flags().StringVar(&outDirectory, "out", "", "the folder to write into (default: the project folder; exports/<target> for python, crewai and langgraph)")
 	return compileCommand
 }
 
@@ -54,6 +58,10 @@ func requireNoCompileArguments(command *cobra.Command, arguments []string) error
 func printCompileSummary(output io.Writer, result buildmodels.CompileResult) {
 	fmt.Fprintf(output, "Compiled spec %s to %s in %s\n", result.SpecID, result.Target, result.OutDirectory)
 	fmt.Fprintf(output, "  files:  %d (templated %d, LLM-owned %d, kept %d)\n", len(result.Files), result.TemplatedFiles, result.LLMFiles, len(result.KeptFiles))
+	if result.Checked && intake.IsPythonFamilyFramework(result.Target) {
+		fmt.Fprintf(output, "  check:  python loaded %s (%d nodes)\n", compilePythonCheckedMainFile, result.NodeCount)
+		return
+	}
 	if result.Checked {
 		fmt.Fprintf(output, "  check:  node %s loaded %s (%d nodes)\n", result.NodeVersion, compileCheckedMainFile, result.NodeCount)
 		return

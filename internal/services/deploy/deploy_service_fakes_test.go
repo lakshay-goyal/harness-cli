@@ -429,6 +429,7 @@ type deployServiceFixture struct {
 	specService     *deployFakeSpecService
 	deployer        *deployFakeDeployer
 	nodeRunner      *deployFakeNodeRunner
+	pythonRunner    *deployFakeNodeRunner // runs python-family exports (D1671)
 	processRunner   *deployFakeProcessRunner
 	runLock         *deployFakeRunLock
 	clock           *testClock
@@ -475,6 +476,7 @@ func newDeployServiceFixture(t *testing.T) *deployServiceFixture {
 		specService:   &deployFakeSpecService{SpecService: realSpecService, spec: deployXPostingSpec()},
 		deployer:      &deployFakeDeployer{name: "crontab"},
 		nodeRunner:    &deployFakeNodeRunner{forgeStore: forgeStore},
+		pythonRunner:  &deployFakeNodeRunner{forgeStore: forgeStore},
 		processRunner: &deployFakeProcessRunner{paths: map[string]string{"node": deployTestNodePath}},
 		runLock:       &deployFakeRunLock{},
 		clock:         clock,
@@ -484,6 +486,7 @@ func newDeployServiceFixture(t *testing.T) *deployServiceFixture {
 			ProjectDirectory: deployTestProjectDirectory,
 			ForgeExecutable:  deployTestForgeExecutable,
 			NodeCommand:      "node",
+			PythonCommand:    "python3",
 			RunTimeout:       30 * time.Minute,
 			MachineZone:      deployLoadZone(t, "Europe/Berlin"),
 			BaseEnvironment: []string{
@@ -516,6 +519,7 @@ func (fixture *deployServiceFixture) build() DeployService {
 		RunRepository:        deployrepositories.NewRunRepository(runStore),
 		Deployer:             fixture.deployer,
 		NodeRunner:           fixture.nodeRunner,
+		PythonRunner:         fixture.pythonRunner,
 		ProcessRunner:        fixture.processRunner,
 		RunLock:              fixture.runLock,
 		ProjectFileStore:     fixture.projectStore,

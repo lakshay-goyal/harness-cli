@@ -86,10 +86,29 @@ func printBuildText(output io.Writer, buildDTO builddtos.BuildDTO) {
 		}
 	}
 	fmt.Fprintf(output, "Files: %d templated, %d written by the builder · %d test files\n", buildDTO.TemplatedFiles, buildDTO.LLMFiles, buildDTO.TestFiles)
+	printBuildExportLine(output, buildDTO.Export)
 	fmt.Fprintf(output, "Builder cost this run: $%s · gate %s %s\n", buildDTO.CostUSD, sharedmodels.GateBuildCompiled, buildGateText(buildDTO.GateApproved))
 	if buildDTO.GateApproved {
 		fmt.Fprintln(output, "Next: forge verify")
 	}
+}
+
+// printBuildExportLine says where the picked framework's export is. TypeScript, and a build that stopped before the
+// export, print nothing.
+func printBuildExportLine(output io.Writer, exportDTO builddtos.BuildExportDTO) {
+	if !exportDTO.Exported || exportDTO.Files == 0 {
+		return
+	}
+	fmt.Fprintf(output, "Export: %s project in %s · %d files · %d bodies ported · load check %s\n", exportDTO.Framework,
+		exportDTO.Directory, exportDTO.Files, len(exportDTO.PortedNodes), buildExportCheckText(exportDTO.Checked))
+}
+
+// buildExportCheckText is "passed" for a checked export and "not run" for one without a load check (n8n JSON).
+func buildExportCheckText(checked bool) string {
+	if checked {
+		return "passed"
+	}
+	return "not run"
 }
 
 // shortBuildSpecHash is the first 12 characters of the spec hash, or the whole hash when it is shorter.

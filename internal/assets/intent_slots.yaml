@@ -1,6 +1,7 @@
 {
   "schema_version": 1,
   "slots": [
+    {"id": "framework", "question": "Which framework or service should Forge build this workflow with? typescript: a Node project (the default Forge build). python: a Python project. n8n: an n8n workflow you import. crewai: a CrewAI crew. langgraph: a LangGraph graph. agent-sdk: a Claude Agent SDK project.", "options": ["typescript", "python", "n8n", "crewai", "langgraph", "agent-sdk"], "default": "typescript", "leverage": 110, "required": true, "intent_field": ""},
     {"id": "autonomy", "question": "How much may the workflow do without asking you? L0: drafts only. L1: you approve every external effect. L2: you approve the first runs, then it runs on its own with monitors. L3: fully automatic with monitors and a kill switch.", "options": ["L0", "L1", "L2", "L3"], "default": "L1", "leverage": 100, "required": true, "intent_field": "autonomy"},
     {"id": "irreversible_actions", "question": "Which of its actions cannot be undone, such as sending email, posting, paying or deleting?", "options": [], "default": "treat every external write as irreversible", "leverage": 95, "required": true, "intent_field": ""},
     {"id": "accounts", "question": "Which accounts or services will it use, and whose accounts are they?", "options": [], "default": "", "leverage": 90, "required": true, "intent_field": ""},

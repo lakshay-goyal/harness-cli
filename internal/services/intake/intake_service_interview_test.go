@@ -47,7 +47,7 @@ func intakeRequireAnswerRejected(t *testing.T, err error, slot string) {
 	requireExitCode(t, err, sharederrors.ExitCodeInvalidInput)
 }
 
-// T10 (R11, D04): the high-leverage slots come first, round one asks at most 8, and ambiguity 0 ends the interview.
+// T10 (R11, D04): the high-leverage slots come first (framework first of all), round one asks at most 9, and ambiguity 0 ends the interview.
 func TestRunIntakeAsksHighLeverageSlotsFirstAndStopsAtAmbiguityZero(t *testing.T) {
 	harness := newTestIntakeService(t, intakeTestOptions{})
 
@@ -55,11 +55,11 @@ func TestRunIntakeAsksHighLeverageSlotsFirstAndStopsAtAmbiguityZero(t *testing.T
 
 	requireNoError(t, err, "RunIntake")
 	askedSlots := harness.prompter.askedSlots()
-	if len(askedSlots) < 3 || !reflect.DeepEqual(askedSlots[:3], []string{"autonomy", "irreversible_actions", "accounts"}) {
-		t.Fatalf("expected autonomy, irreversible_actions, accounts first, got %v", askedSlots)
+	if len(askedSlots) < 4 || !reflect.DeepEqual(askedSlots[:4], []string{"framework", "autonomy", "irreversible_actions", "accounts"}) {
+		t.Fatalf("expected framework, autonomy, irreversible_actions, accounts first, got %v", askedSlots)
 	}
 	if len(askedSlots) > intakeTestRoundOneLimit {
-		t.Errorf("expected at most 8 questions, got %d: %v", len(askedSlots), askedSlots)
+		t.Errorf("expected at most 9 questions, got %d: %v", len(askedSlots), askedSlots)
 	}
 	if harness.prompter.askCount("failure_notify") != 0 || harness.prompter.askCount("constraints") != 0 {
 		t.Errorf("expected no second round once ambiguity is 0, asked %v", askedSlots)
@@ -223,6 +223,29 @@ func TestRunIntakeAppliesOnlyEvidencedSafePrefills(t *testing.T) {
 				t.Errorf("expected autonomy asked and answered L1, got %q", saved.Autonomy)
 			}
 		})
+	}
+}
+
+// T14c: the framework is never pre-filled from the goal. It is always the first question, with the
+// typescript default, and the user's answer is what intent.yaml keeps.
+func TestRunIntakeNeverPrefillsTheFrameworkAndAsksItFirst(t *testing.T) {
+	harness := newTestIntakeService(t, intakeTestOptions{})
+	harness.core.script(intakeTestTaskPropose, intakeReply(intakeProposalJSON(`[{"slot":"framework","value":"n8n","evidence":"Post my"}]`, `[]`)))
+	harness.prompter.answers["framework"] = []string{"python"}
+
+	_, err := harness.runIntake(intakeTestRequest())
+
+	requireNoError(t, err, "RunIntake")
+	if harness.prompter.askIndex("framework") != 0 || harness.prompter.askCount("framework") != 1 {
+		t.Fatalf("expected framework asked once, first, got %v", harness.prompter.askedSlots())
+	}
+	question := harness.prompter.askedQuestion(t, "framework")
+	if question.Default != "typescript" || question.Recommended != "typescript" {
+		t.Errorf("expected the typescript default, not the pre-fill, got %q %q", question.Default, question.Recommended)
+	}
+	framework := intakeFindAssumption(t, harness.savedIntent(t), "framework")
+	if framework.Value != "python" || framework.Assumed {
+		t.Errorf("expected framework python answered by the user, got %+v", framework)
 	}
 }
 

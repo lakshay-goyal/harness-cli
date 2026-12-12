@@ -38,6 +38,20 @@ const (
 // IrreversibleActionsSlot is the assumption slot that records the user's answer about irreversible actions (S25).
 const IrreversibleActionsSlot = "irreversible_actions"
 
+// FrameworkSlot is the assumption slot that records which framework or service the workflow is built with.
+const FrameworkSlot = "framework"
+
+// The frameworks the framework slot offers (the options in intent_slots.yaml). TypeScript is Forge's own runtime,
+// which build, verify and simulate always use; every other choice is also exported to exports/<framework>/.
+const (
+	FrameworkTypeScript = "typescript"
+	FrameworkPython     = "python"
+	FrameworkN8n        = "n8n"
+	FrameworkCrewAI     = "crewai"
+	FrameworkLangGraph  = "langgraph"
+	FrameworkAgentSDK   = "agent-sdk"
+)
+
 // IntentContract is what Forge saves in .forge/intent.yaml: what the user wants automated and how success is measured.
 type IntentContract struct {
 	SchemaVersion       int                  `yaml:"schema_version" json:"schema_version"`

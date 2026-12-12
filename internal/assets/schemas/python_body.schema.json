@@ -1,0 +1,13 @@
+{
+  "$schema": "http://json-schema.org/draft-07/schema#",
+  "title": "Forge python body",
+  "description": "The Python port of one verified TypeScript node body, for a python, crewai or langgraph export.",
+  "type": "object",
+  "additionalProperties": false,
+  "required": ["node_id", "body_py", "notes"],
+  "properties": {
+    "node_id": { "type": "string", "description": "The id of the node you were asked to port, exactly." },
+    "body_py": { "type": "string", "description": "The complete contents of nodes/<node_id>_body.py, at most 65536 bytes. Standard library only. Define the function the return contract names." },
+    "notes": { "type": "string", "description": "One short paragraph for the user, at most 2000 bytes." }
+  }
+}

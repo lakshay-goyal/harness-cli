@@ -295,3 +295,56 @@ func TestBuildCommandRejectsArgumentsAndUnknownFlags(t *testing.T) {
 		})
 	}
 }
+
+// D1671: a build that exported the picked framework names the export folder above the cost line, and --json
+// carries the export with ported_nodes never null.
+func TestBuildCommandPrintsTheFrameworkExport(t *testing.T) {
+	successResult := buildCommandSuccessResult()
+	successResult.Export = buildmodels.FrameworkExport{
+		Framework: "crewai", Exported: true, Directory: "exports/crewai", Files: 31, Checked: true, PortedNodes: []string{"draft", "guard"},
+	}
+	n8nResult := buildCommandSuccessResult()
+	n8nResult.Export = buildmodels.FrameworkExport{Framework: "n8n", Exported: true, Directory: "exports/n8n", Files: 1}
+	testCases := []struct {
+		name     string
+		result   buildmodels.BuildResult
+		wantLine string
+	}{
+		{name: "crewai", result: successResult, wantLine: "Export: crewai project in exports/crewai · 31 files · 2 bodies ported · load check passed"},
+		{name: "n8n", result: n8nResult, wantLine: "Export: n8n project in exports/n8n · 1 files · 0 bodies ported · load check not run"},
+		{name: "typescript prints no export line", result: buildCommandSuccessResult(), wantLine: ""},
+	}
+	for _, testCase := range testCases {
+		t.Run(testCase.name, func(t *testing.T) {
+			buildService := &buildCommandFakeService{result: testCase.result}
+
+			result := clitest.RunCommand(t, NewBuildCommand(buildService), "")
+
+			lines := buildCommandLines(result.Stdout)
+			costLineIndex := len(lines) - 2
+			if testCase.wantLine == "" {
+				if strings.Contains(result.Stdout, "Export:") {
+					t.Errorf("expected no export line, got %q", result.Stdout)
+				}
+				return
+			}
+			if lines[costLineIndex-1] != testCase.wantLine {
+				t.Errorf("expected %q above the cost line, got %q", testCase.wantLine, lines[costLineIndex-1])
+			}
+		})
+	}
+}
+
+func TestBuildCommandWithJSONCarriesTheExport(t *testing.T) {
+	buildService := &buildCommandFakeService{result: buildCommandSuccessResult()}
+
+	result := clitest.RunCommand(t, NewBuildCommand(buildService), "", "--json")
+
+	buildDTO := buildCommandDecodeOneDTO(t, result.Stdout)
+	if buildDTO.Export.Exported || buildDTO.Export.PortedNodes == nil {
+		t.Errorf("expected an empty export with ported_nodes [], got %+v", buildDTO.Export)
+	}
+	if !strings.Contains(result.Stdout, `"ported_nodes": []`) {
+		t.Errorf("expected ported_nodes as [], got %s", result.Stdout)
+	}
+}

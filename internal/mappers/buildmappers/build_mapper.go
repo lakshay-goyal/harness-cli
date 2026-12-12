@@ -31,6 +31,23 @@ func ToBuildDTO(result buildmodels.BuildResult) builddtos.BuildDTO {
 		BuilderRuns:    result.BuilderRuns,
 		CostUSD:        fmt.Sprintf(buildCostFormat, result.CostUSD),
 		GateApproved:   result.GateApproved,
+		Export:         toBuildExportDTO(result.Export),
+	}
+}
+
+// toBuildExportDTO maps the framework export, with a ported-nodes list that is never nil.
+func toBuildExportDTO(export buildmodels.FrameworkExport) builddtos.BuildExportDTO {
+	portedNodes := []string{}
+	for _, nodeID := range export.PortedNodes {
+		portedNodes = append(portedNodes, buildPrintableText(nodeID))
+	}
+	return builddtos.BuildExportDTO{
+		Framework:   buildPrintableText(export.Framework),
+		Exported:    export.Exported,
+		Directory:   buildPrintableText(export.Directory),
+		Files:       export.Files,
+		Checked:     export.Checked,
+		PortedNodes: portedNodes,
 	}
 }
 

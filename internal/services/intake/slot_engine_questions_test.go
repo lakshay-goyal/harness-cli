@@ -29,7 +29,7 @@ func TestNextQuestionsAsksRequiredSlotsFirstByLeverage(t *testing.T) {
 
 	questions := engine.NextQuestions(engine.OpenSlots(slotEngineNewIntent(), nil), 20)
 
-	want := []string{"autonomy", "irreversible_actions", "accounts", "goal", "schedule", "outputs", "budget", "owner_timezone"}
+	want := []string{"framework", "autonomy", "irreversible_actions", "accounts", "goal", "schedule", "outputs", "budget", "owner_timezone"}
 	if !reflect.DeepEqual(slotEngineQuestionIDs(questions), want) {
 		t.Errorf("ids = %v, want %v", slotEngineQuestionIDs(questions), want)
 	}
@@ -61,7 +61,7 @@ func TestNextQuestionsNeverReturnsMoreThanTheBudget(t *testing.T) {
 		{"negative", states, -1, 0},
 		{"one", states, 1, 1},
 		{"three", states, 3, 3},
-		{"twenty with 11 open", states, 20, 8},
+		{"twenty with 12 open", states, 20, 9},
 		{"nil states", nil, 5, 0},
 		{"empty states", []intakemodels.SlotState{}, 5, 0},
 	}
@@ -72,8 +72,8 @@ func TestNextQuestionsNeverReturnsMoreThanTheBudget(t *testing.T) {
 			}
 		})
 	}
-	if RoundOneQuestionBudget != 8 {
-		t.Errorf("RoundOneQuestionBudget = %d, want 8", RoundOneQuestionBudget)
+	if RoundOneQuestionBudget != 9 {
+		t.Errorf("RoundOneQuestionBudget = %d, want 9", RoundOneQuestionBudget)
 	}
 }
 
@@ -113,10 +113,19 @@ func TestNextQuestionsBuildsTypedQuestionsFromSlots(t *testing.T) {
 		Options: []sharedmodels.QuestionOption{{Value: "L0", Label: "L0"}, {Value: "L1", Label: "L1"}, {Value: "L2", Label: "L2"}, {Value: "L3", Label: "L3"}},
 		Default: "L1", Recommended: "L1", Why: "Forge needs this before it can design the workflow.",
 	}
-	if !reflect.DeepEqual(questions[0], wantAutonomy) {
-		t.Errorf("autonomy question = %+v\nwant %+v", questions[0], wantAutonomy)
+	wantFramework := sharedmodels.Question{
+		ID: "framework", Slot: "framework", Text: slotEngineFindState(t, states, "framework").Slot.Question, Kind: "single_choice",
+		Options: []sharedmodels.QuestionOption{{Value: "typescript", Label: "typescript"}, {Value: "python", Label: "python"}, {Value: "n8n", Label: "n8n"},
+			{Value: "crewai", Label: "crewai"}, {Value: "langgraph", Label: "langgraph"}, {Value: "agent-sdk", Label: "agent-sdk"}},
+		Default: "typescript", Recommended: "typescript", Why: "Forge needs this before it can design the workflow.",
 	}
-	accounts := questions[2]
+	if !reflect.DeepEqual(questions[0], wantFramework) {
+		t.Errorf("framework question = %+v\nwant %+v", questions[0], wantFramework)
+	}
+	if !reflect.DeepEqual(questions[1], wantAutonomy) {
+		t.Errorf("autonomy question = %+v\nwant %+v", questions[1], wantAutonomy)
+	}
+	accounts := questions[3]
 	if accounts.ID != "accounts" || accounts.Kind != "free_text" || len(accounts.Options) != 0 || accounts.Default != "" {
 		t.Errorf("accounts question = %+v", accounts)
 	}

@@ -32,7 +32,7 @@ const minIntakeEvidenceLength = 3
 var intakeBudgetSuffixes = []string{"per month", "/month", "USD", "usd"}
 
 // intakeNeverPrefilledSlots are always asked or assumed by default, never read from the goal (D03).
-var intakeNeverPrefilledSlots = []string{"autonomy", "irreversible_actions", "accounts"}
+var intakeNeverPrefilledSlots = []string{"framework", "autonomy", "irreversible_actions", "accounts"}
 
 // intakeRubricPathPattern is the shape of a judge criterion's rubric path, such as rubrics/tone.md.
 var intakeRubricPathPattern = regexp.MustCompile(`^[a-z0-9][a-z0-9_./-]{0,199}$`)

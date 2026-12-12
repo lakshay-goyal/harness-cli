@@ -150,6 +150,7 @@ type compileServiceFixture struct {
 	targets           []CompileTarget
 	typeScriptTarget  *compileFakeTarget
 	nodeRunner        *compileFakeNodeRunner
+	pythonCheck       PythonCheckSettings
 	projectStore      *storage.MemoryFileStore
 	openedDirectories []string
 	outputStores      map[string]*storage.MemoryFileStore
@@ -189,7 +190,7 @@ func (fixture *compileServiceFixture) build(t *testing.T) CompileService {
 
 	logger := slog.New(slog.NewJSONHandler(fixture.logOutput, &slog.HandlerOptions{Level: slog.LevelDebug}))
 	compileService, err := NewCompileService(fixture.specService, fixture.intentService, fixture.targets, fixture.projectStore,
-		fixture.openOutputStore, fixture.nodeRunner, compileTestCheckTimeout, logger)
+		fixture.openOutputStore, fixture.nodeRunner, fixture.pythonCheck, compileTestCheckTimeout, logger)
 	if err != nil {
 		t.Fatalf("could not build the compile service: %v", err)
 	}
@@ -934,7 +935,7 @@ func TestNewCompileServiceRejectsDuplicateTargets(t *testing.T) {
 			fixture := newCompileServiceFixture()
 
 			_, err := NewCompileService(fixture.specService, fixture.intentService, testCase.targets, fixture.projectStore,
-				fixture.openOutputStore, fixture.nodeRunner, compileTestCheckTimeout, testutil.DiscardLogger())
+				fixture.openOutputStore, fixture.nodeRunner, PythonCheckSettings{}, compileTestCheckTimeout, testutil.DiscardLogger())
 
 			var invalidInputError *sharederrors.ErrInvalidInput
 			if !errors.As(err, &invalidInputError) || invalidInputError.Field != "targets" || invalidInputError.Reason != testCase.expectedReason {

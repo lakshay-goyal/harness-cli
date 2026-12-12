@@ -1,0 +1,17 @@
+Imports a body may use: from forge_runtime import LlmRequest, LlmResponse, NodeContext, WorkflowError
+Everything is synchronous: never write async def or await.
+Names are snake_case: context.node_id, never context.nodeId.
+
+def body(inputs: dict, context) -> object      (agent, transform, check, branch)
+def build_prompt(prompt_text: str, inputs: dict) -> str      (llm)
+
+context.run_id, context.node_id, context.mode ("live"), context.framework
+context.clock.now()                  the current UTC time (a datetime)
+context.clock.sleep(milliseconds)
+context.llm.complete(LlmRequest(prompt=..., max_tokens=..., system=None, model=None, output_schema=None))
+                                     returns LlmResponse(text, json, model, stop_reason, input_tokens, output_tokens)
+context.connectors.get(name).call(operation, input_dict)
+                                     a read through a connector; returns a dict
+context.outputs                      a dict of every earlier node's output, by node id
+context.state_directory, context.project_directory, context.version
+raise WorkflowError(code, node_id, message)      where the TypeScript throws WorkflowError
