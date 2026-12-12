@@ -12,6 +12,8 @@ import (
 	"harness_cli/internal/apperrors/sharederrors"
 	"harness_cli/internal/cli/clitest"
 	"harness_cli/internal/models/buildmodels"
+	"harness_cli/internal/models/designmodels"
+	"harness_cli/internal/models/intakemodels"
 )
 
 // compileCommandFakeService is a CompileService that records the flags it got and returns a fixed answer.
@@ -34,6 +36,11 @@ func (service *compileCommandFakeService) Compile(ctx context.Context, targetNam
 // TargetNames returns the one registered target.
 func (service *compileCommandFakeService) TargetNames() []string {
 	return []string{buildmodels.CompileTargetTypeScript}
+}
+
+// CheckTargetCanCompile is not used by the compile command.
+func (service *compileCommandFakeService) CheckTargetCanCompile(string, *designmodels.WorkflowSpec, *intakemodels.IntentContract) error {
+	return nil
 }
 
 // compileCommandSuccessResult is the §4.10 example: 41 files, 38 templated, 3 LLM-owned, 5 nodes, checked.
@@ -91,6 +98,27 @@ func TestCompileCommandPrintsCheckNotRunForAnUncheckedTarget(t *testing.T) {
 	expectedText := "Compiled spec x-scheduled-posts to n8n in /home/user/my-x-scheduler\n" +
 		"  files:  41 (templated 38, LLM-owned 3, kept 0)\n" +
 		"  check:  not run (the n8n target has no node check)\n"
+	if result.Stdout != expectedText {
+		t.Errorf("expected:\n%s\ngot:\n%s", expectedText, result.Stdout)
+	}
+}
+
+// Review F05: a checked python-family project says python ran main.py, not node.
+func TestCompileCommandPrintsThePythonCheckForAPythonTarget(t *testing.T) {
+	pythonResult := compileCommandSuccessResult()
+	pythonResult.Target = "crewai"
+	pythonResult.OutDirectory = "/home/user/my-x-scheduler/exports/crewai"
+	pythonResult.NodeVersion = ""
+	compileService := &compileCommandFakeService{result: pythonResult}
+
+	result := clitest.RunCommand(t, NewCompileCommand(compileService), "", "--target", "crewai")
+
+	if result.ExitCode != sharederrors.ExitCodeSuccess || result.Stderr != "" {
+		t.Fatalf("expected success, got exit %d and stderr %q", result.ExitCode, result.Stderr)
+	}
+	expectedText := "Compiled spec x-scheduled-posts to crewai in /home/user/my-x-scheduler/exports/crewai\n" +
+		"  files:  41 (templated 38, LLM-owned 3, kept 0)\n" +
+		"  check:  python loaded main.py (5 nodes)\n"
 	if result.Stdout != expectedText {
 		t.Errorf("expected:\n%s\ngot:\n%s", expectedText, result.Stdout)
 	}

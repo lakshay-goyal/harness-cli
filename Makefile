@@ -42,8 +42,9 @@ test-sidecars: ## Run the TypeScript and Python sidecar suites (NOT RUN when the
 	./scripts/run_or_not_run.sh typescript-sidecar sidecars/typescript node 22.18 node --test
 	./scripts/run_or_not_run.sh python-sidecar sidecars/python python3 3.11 python3 -m pytest -q
 
-test-runtime: ## Run every TypeScript asset test under internal/assets/typescript (NOT RUN when node is missing)
+test-runtime: ## Run the TypeScript and Python runtime tests under internal/assets (NOT RUN when node or python is missing)
 	./scripts/run_or_not_run.sh typescript-runtime internal/assets/typescript node 22.18 node --test "**/*.test.ts"
+	PYTHONDONTWRITEBYTECODE=1 ./scripts/run_or_not_run.sh python-runtime internal/assets/python python3 3.11 python3 -m pytest -q -p no:cacheprovider tests
 
 cover: ## Run tests with coverage and fail below MIN_COVERAGE percent
 	go test -coverprofile=coverage.out ./internal/...

@@ -15,6 +15,8 @@ import (
 	"harness_cli/internal/models/intakemodels"
 	"harness_cli/internal/models/sharedmodels"
 	"harness_cli/internal/models/verifymodels"
+	"harness_cli/internal/services/build"
+	"harness_cli/internal/services/intake"
 	"harness_cli/internal/services/shared"
 )
 
@@ -121,6 +123,58 @@ func (service *deployService) guardCompiledProjectExists() error {
 		return deployerrors.NewErrCompiledWorkflowNotFound(service.settings.ProjectDirectory)
 	}
 	return nil
+}
+
+// guardFrameworkExportExists needs the picked framework's entry file in exports/<framework>/ when a run starts
+// that export: main.py for python, crewai and langgraph, src/main.ts for the Agent SDK. TypeScript and n8n run
+// the verified project, which guardCompiledProjectExists already checked.
+func (service *deployService) guardFrameworkExportExists(framework string) error {
+	entryFile := ""
+	if intake.IsPythonFamilyFramework(framework) {
+		entryFile = pythonExportEntryFile
+	}
+	if framework == intakemodels.FrameworkAgentSDK {
+		entryFile = verifymodels.CompiledEntryFile
+	}
+	if entryFile == "" {
+		return nil
+	}
+	exportDirectory := build.ExportDirectoryOf(framework)
+	exists, err := service.projectFileStore.FileExists(exportDirectory + "/" + entryFile)
+	if err != nil {
+		return shared.LoadingDeployFilesError(service.logger, err)
+	}
+	if !exists {
+		service.logger.Error("the framework export is missing", "framework", framework, "path", exportDirectory+"/"+entryFile)
+		return deployerrors.NewErrFrameworkExportNotFound(framework, exportDirectory+"/"+entryFile)
+	}
+	return service.guardAgentSDKPackagesInstalled(framework, exportDirectory)
+}
+
+// guardAgentSDKPackagesInstalled needs the Agent SDK in exports/agent-sdk/node_modules: Forge never runs npm
+// install, and without the package every scheduled run fails at its first step.
+func (service *deployService) guardAgentSDKPackagesInstalled(framework string, exportDirectory string) error {
+	if framework != intakemodels.FrameworkAgentSDK {
+		return nil
+	}
+	packagePath := exportDirectory + "/" + agentSDKPackageManifest
+	installed, err := service.projectFileStore.FileExists(packagePath)
+	if err != nil {
+		return shared.LoadingDeployFilesError(service.logger, err)
+	}
+	if !installed {
+		service.logger.Error("the agent-sdk export is not installed", "path", packagePath)
+		return deployerrors.NewErrFrameworkExportNotInstalled(framework, packagePath, "npm install in "+exportDirectory)
+	}
+	return nil
+}
+
+// deployedFramework is the framework saved in deployment.json; typescript is saved as "" so old files stay the same.
+func deployedFramework(framework string) string {
+	if framework == intakemodels.FrameworkTypeScript {
+		return ""
+	}
+	return framework
 }
 
 // guardSameScheduler refuses to undeploy with another scheduler than the one that installed the entry.

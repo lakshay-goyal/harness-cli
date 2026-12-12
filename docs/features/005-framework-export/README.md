@@ -1,0 +1,107 @@
+# 005 · Build the workflow in the framework the user picks
+
+> Status: **done** · Built as one owner change (no spec waves) on top of D1670 · Decisions: [`decisions.md`](decisions.md)
+
+## What it does
+
+Intake asks first which framework or service the workflow is built with (D1670): `typescript`, `python`, `n8n`,
+`crewai`, `langgraph` or `agent-sdk`. This feature makes that answer drive the build and the deploy.
+
+Forge still builds, verifies and simulates its own TypeScript project, because every check (L1 tests, the holistic
+judge, the simulated clock) runs on that runtime. After the TypeScript build passes, `forge build` **exports** the
+verified workflow to `exports/<framework>/` in the picked framework, checks that the export loads, and only then
+records the `build_compiled` gate. `forge deploy` then schedules the picked framework's project.
+
+| Picked | What `forge build` writes | Load check | What each deployed run starts |
+|---|---|---|---|
+| `typescript` | nothing extra (the project root is the TypeScript project) | `node src/main.ts --check` | `node src/main.ts --run-once --run-id <id>` in the project |
+| `python` | `exports/python/`: `main.py`, the `forge_runtime` package, a plain sequential `orchestrator.py`, `requirements.txt` (`mcp`), `forge_workflow.json`, `nodes/<id>_body.py`, `prompts/<id>.md` | `python3 main.py --check` | `python3 main.py --run-once --run-id <id>` in `exports/python` |
+| `crewai` | as python, with a CrewAI `orchestrator.py` and `requirements.txt` | `python3 main.py --check` | as python, in `exports/crewai` |
+| `langgraph` | as python, with a LangGraph `orchestrator.py` and `requirements.txt` | `python3 main.py --check` | as python, in `exports/langgraph` |
+| `n8n` | `exports/n8n/` with the n8n workflow JSON (the `n8n` compile target) | none (import it into n8n) | the verified TypeScript project; the n8n export runs inside n8n |
+| `agent-sdk` | `exports/agent-sdk/` (the `agent-sdk` compile target; single-agent specs only) | none | `node src/main.ts --run-once --run-id <id>` in `exports/agent-sdk`; deploy needs `npm install` there first |
+
+Before the first builder run, `forge build` checks that the picked framework is known and dry-compiles its target
+in memory, so a hand-edited `framework: cobol`, or a multi-agent spec with `agent-sdk`, is refused before any
+builder cost (review F02).
+
+### How a Python export gets its node bodies
+
+The builder already wrote and L1-tested each body in TypeScript. For python, crewai and langgraph the export step
+asks the builder once per body node (llm, agent, transform, check, branch) to **port the verified TypeScript body**
+to Python: read-only tools, the `python_body` output schema (`internal/assets/schemas/python_body.schema.json`), the
+node, its output schema, the return contract and the verified TypeScript in `<forge-data>` blocks. An invalid
+answer is retried once with the problem quoted, then the build fails with `builder_output_invalid`. Forge writes the
+answer to `exports/<framework>/nodes/<id>_body.py` and copies the verified `prompts/<id>.md`. The prompt also
+carries the Python body API (`internal/assets/python/node_context_api.txt`: imports, `context.node_id`, synchronous
+`context.llm.complete(LlmRequest(...))`), and an answer that keeps `await`, `async def` or a camelCase
+`context.` name from the TypeScript is refused as a problem and retried, because it would still load but fail on
+every live run. Every export ports every body again, so a body an earlier export ported that no longer loads (a
+syntax error, a node whose kind changed) is replaced; the first compile's load check failing on it is expected. Ported bodies and
+prompts are LLM-owned: a recompile keeps them. Port runs count in the build's builder runs and cost.
+
+| Kind | The Python file must define |
+|---|---|
+| llm | `def build_prompt(prompt_text: str, inputs: dict) -> str` |
+| agent, transform | `def body(inputs: dict, context) -> object` |
+| check | `def body(inputs: dict, context) -> dict` returning `{"passed": bool, "failures": [str]}` |
+| branch | `def body(inputs: dict, context) -> dict` returning `{"take": [ids of direct successors]}` |
+
+The Python runtime (`internal/assets/python/project/common/forge_runtime`) is a standard-library port of the
+TypeScript live runtime with the same files on disk (approvals, idempotency, ledger, credentials) and the same
+last-line run summary and exit codes (0 succeeded, 3 waiting for approval, anything else failed), so `forge runs`,
+`forge approvals` and the canary work the same way. crewai and langgraph are imported only when a run needs them;
+when the package is missing the run fails with error code `framework_not_installed` and the check line says
+`"framework_available": false` (the export still loads).
+
+## Output
+
+`forge build` prints one more line after a framework export (TypeScript prints nothing new):
+
+```text
+Export: crewai project in exports/crewai · 31 files · 2 bodies ported · load check passed
+```
+
+`--json` adds `export: {framework, exported, directory, files, checked, ported_nodes}`; `ported_nodes` is never null.
+
+## New settings, errors and files
+
+| Thing | Value |
+|---|---|
+| `FORGE_PYTHON_COMMAND` | the program that runs Python exports; blank means `python3`. Used as one word, never split. `forge deploy` writes its absolute path into the scheduler entry |
+| load check environment | `python3 main.py --check` gets only `PATH`, `HOME`, `LANG`, `TMPDIR`, `VIRTUAL_ENV`, `PYTHONPATH` (when set) and `PYTHONDONTWRITEBYTECODE=1`, never Forge's API keys: it imports builder-ported code no test has run yet |
+| `connectors.json` | a Python export reads its own `exports/<framework>/connectors.json`, else the project's (deployed runs get `FORGE_PROJECT_DIR`), so one file serves both runtimes |
+| `unknown_framework` (exit 2) | intent.yaml names a framework Forge cannot build (hand edit); run `forge intake` again |
+| `python_not_installed` (exit 9) | python cannot be found or started during the export's load check |
+| `python_check_failed` (exit 6) | `python3 main.py --check` failed, timed out or printed a wrong check line |
+| `framework_export_not_found` (exit 3) | `forge deploy` found no `exports/<framework>/main.py` (or `src/main.ts` for agent-sdk); run `forge build` |
+| `framework_export_not_installed` (exit 9) | `forge deploy` of agent-sdk found no `exports/agent-sdk/node_modules/@anthropic-ai/claude-agent-sdk`; run `npm install` there |
+| `unknown_framework` on deploy (exit 2) | `forge deploy` refuses a framework Forge cannot run instead of silently running the TypeScript project |
+| `deploy/deployment.json` | new optional `framework` field; absent means typescript, so older files are unchanged |
+| `forge compile --target` | now also accepts `python`, `crewai` and `langgraph`. Without `--out` these three write into `exports/<target>/`, never the project root (their `README.md` and `requirements.txt` would replace the user's), and the summary says `check:  python loaded main.py (N nodes)` |
+
+## Limits
+
+- Verify, simulate and the holistic judge check the TypeScript project, not the export. The export is trusted
+  because each body is a port of a body that passed L1, and the export must load; it is not run against the L1
+  tests itself.
+- n8n is an export only: Forge deploys the verified TypeScript project for it, and importing the JSON into n8n is up
+  to the user.
+- Python packages are the user's to install: `pip install -r exports/<framework>/requirements.txt`. Every export
+  lists `mcp` (any connector call needs it); crewai and langgraph add their framework. The load check passes
+  without them.
+- agent-sdk: run `npm install` in `exports/agent-sdk` (deploy refuses until it is done) and put a `connectors.json`
+  in `exports/agent-sdk` when the agent uses connectors; that runtime reads only its own folder.
+- Every `forge build` ports every body again (one builder run per body node), even when its TypeScript did not
+  change. Skipping unchanged bodies is a possible later saving.
+
+## Code map
+
+| Part | Where |
+|---|---|
+| framework constants and `FrameworkOf` | `internal/models/intakemodels/intent_contract.go`, `internal/services/intake/framework_choice.go` |
+| python-family compile target | `internal/services/build/python_target.go`, assets in `internal/assets/python_assets.go` |
+| python load check | `internal/services/build/compile_service.go` (step 7b), `compile_service_guards.go` (`evaluatePythonCheck`) |
+| export step of `forge build` | `internal/services/build/framework_export_service.go` (+ `_guards.go`), called as step 9 of `Build` |
+| deploy and live runs | `internal/services/deploy/deploy_service.go` (`findRunnableProject`, `liveRunProgram`), `deploy_service_guards.go` |
+| Python runtime and its pytest suite | `internal/assets/python/project/**`, `internal/assets/python/tests` (`make test-runtime`) |

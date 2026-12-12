@@ -13,6 +13,17 @@ type BuildDTO struct {
 	BuilderRuns    int            `json:"builder_runs"`
 	CostUSD        string         `json:"cost_usd"` // "0.73"
 	GateApproved   bool           `json:"gate_approved"`
+	Export         BuildExportDTO `json:"export"`
+}
+
+// BuildExportDTO says what the build exported for the framework picked in intake.
+type BuildExportDTO struct {
+	Framework   string   `json:"framework"`
+	Exported    bool     `json:"exported"`
+	Directory   string   `json:"directory,omitempty"`
+	Files       int      `json:"files"`
+	Checked     bool     `json:"checked"`
+	PortedNodes []string `json:"ported_nodes"`
 }
 
 // BuildNodeDTO is one node's line in the build output.

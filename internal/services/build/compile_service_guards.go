@@ -1,6 +1,7 @@
 package build
 
 import (
+	"encoding/json"
 	"regexp"
 	"strconv"
 	"strings"
@@ -109,6 +110,35 @@ func evaluateCompileCheck(result processadapters.NodeRunResult, nodeCount int, s
 		return nil
 	}
 	return builderrors.NewErrCompileCheckFailed(result.ExitCode, FirstCharactersOfCheckOutput(unexpectedCheckLineStart+firstLine))
+}
+
+// pythonCheckLine is the first stdout line of `python3 main.py --check`.
+type pythonCheckLine struct {
+	Check              string `json:"check"`
+	Framework          string `json:"framework"`
+	Nodes              int    `json:"nodes"`
+	SpecHash           string `json:"spec_hash"`
+	FrameworkAvailable bool   `json:"framework_available"`
+}
+
+// pythonCheckOK is the check field of a project that loaded.
+const pythonCheckOK = "ok"
+
+// evaluatePythonCheck accepts exit 0 with a first line that names this framework, node count and spec hash.
+// framework_available may be false: crewai or langgraph need not be installed for the project to load.
+func evaluatePythonCheck(framework string, result processadapters.ProcessResult, nodeCount int, specHash string) error {
+	if result.ExitCode != 0 {
+		return builderrors.NewErrPythonCheckFailed(framework, result.ExitCode, LastNonBlankLine(string(result.Stderr)))
+	}
+	firstLine, _, _ := strings.Cut(string(result.Stdout), "\n")
+	firstLine = strings.TrimSuffix(firstLine, "\r")
+	var checkLine pythonCheckLine
+	decodeError := json.Unmarshal([]byte(firstLine), &checkLine)
+	if decodeError == nil && checkLine.Check == pythonCheckOK && checkLine.Framework == framework &&
+		checkLine.Nodes == nodeCount && checkLine.SpecHash == specHash {
+		return nil
+	}
+	return builderrors.NewErrPythonCheckFailed(framework, result.ExitCode, FirstCharactersOfCheckOutput(unexpectedCheckLineStart+firstLine))
 }
 
 // expectedCheckLine is the line a good project prints for `--check`.

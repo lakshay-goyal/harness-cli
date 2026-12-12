@@ -27,6 +27,7 @@ import (
 	"harness_cli/internal/logger"
 	"harness_cli/internal/models/benchmodels"
 	"harness_cli/internal/models/deploymodels"
+	"harness_cli/internal/models/intakemodels"
 	"harness_cli/internal/models/monitormodels"
 	"harness_cli/internal/models/sharedmodels"
 	"harness_cli/internal/models/verifymodels"
@@ -99,6 +100,7 @@ type App struct {
 	DesignScoringService design.DesignScoringService   // S33, for S38 via S45
 	CompileService       build.CompileService          // S34
 	NodeConfig           config.NodeConfig             // S34; shared with later waves
+	PythonConfig         config.PythonConfig           // framework exports (D1671): python, crewai, langgraph
 	NodeRunner           processadapters.NodeRunner    // S34; the one Node runner of the App
 	// Wave 5.
 	GapService            research.GapService          // S37
@@ -723,13 +725,19 @@ func addCompileService(application *App) error {
 	}
 	application.NodeConfig = nodeConfig
 	application.NodeRunner = processadapters.NewNodeRunner(nodeConfig.Command, application.ProcessRunner, application.CurrentTime)
+	pythonConfig, err := config.LoadPythonConfig()
+	if err != nil {
+		return sharederrors.NewErrBuildingApplication(config.PythonCommandEnvName, err)
+	}
+	application.PythonConfig = pythonConfig
 	compileTargets, err := newCompileTargets(application)
 	if err != nil {
 		return err
 	}
 	compileService, err := build.NewCompileService(application.SpecService, application.IntentService,
 		compileTargets, application.ProjectFileStore, openLocalFileStore,
-		application.NodeRunner, config.NodeCheckTimeout, application.Logger)
+		application.NodeRunner, build.PythonCheckSettings{ProcessRunner: application.ProcessRunner, Command: pythonConfig.Command, Environment: pythonConfig.CheckEnvironment},
+		config.NodeCheckTimeout, application.Logger)
 	if err != nil {
 		return sharederrors.NewErrBuildingApplication(compileTargetsPart, err)
 	}
@@ -737,7 +745,8 @@ func addCompileService(application *App) error {
 	return nil
 }
 
-// newCompileTargets builds every compile target: TypeScript (S34), n8n (S57) and the Agent SDK (S58).
+// newCompileTargets builds every compile target: TypeScript (S34), n8n (S57), the Agent SDK (S58), and the
+// python, crewai and langgraph exports (D1671).
 func newCompileTargets(application *App) ([]build.CompileTarget, error) {
 	typeScriptTarget, err := build.NewTypeScriptTarget(assets.TypeScriptTemplateFiles,
 		assets.TypeScriptRuntimeFiles, application.SpecService.SpecHash)
@@ -752,7 +761,16 @@ func newCompileTargets(application *App) ([]build.CompileTarget, error) {
 	if err != nil {
 		return nil, sharederrors.NewErrBuildingApplication(agentSDKTemplatesPart, err)
 	}
-	return []build.CompileTarget{typeScriptTarget, n8nTarget, agentSDKTarget}, nil
+	compileTargets := []build.CompileTarget{typeScriptTarget, n8nTarget, agentSDKTarget}
+	for _, framework := range []string{intakemodels.FrameworkPython, intakemodels.FrameworkCrewAI, intakemodels.FrameworkLangGraph} {
+		pythonTarget, err := build.NewPythonFamilyTarget(framework, assets.PythonProjectFiles,
+			assets.PythonNodeBodyStubTemplate, application.SpecService.SpecHash)
+		if err != nil {
+			return nil, sharederrors.NewErrBuildingApplication(pythonProjectPart, err)
+		}
+		compileTargets = append(compileTargets, pythonTarget)
+	}
+	return compileTargets, nil
 }
 
 // openLocalFileStore opens a disk store rooted at directory; compile uses it for --out.
@@ -889,17 +907,22 @@ func addWaveSixServices(application *App, builtRepositories repositorySet, forge
 	return addDeployServices(application, builtRepositories, forgeFileStore, projectDirectory)
 }
 
-// addBuildService builds the node-by-node build orchestrator (S46).
+// addBuildService builds the node-by-node build orchestrator (S46) and its framework export step (D1671).
 func addBuildService(application *App, builtRepositories repositorySet, projectDirectory string) {
+	buildSettings := build.BuildSettings{ProjectDirectory: projectDirectory, RandomSource: rand.Reader}
+	exportService := build.NewFrameworkExportService(build.FrameworkExportDependencies{
+		CompileService: application.CompileService, ProfileService: application.ProfileService,
+		CoreAdapter: application.CoreAdapter, EventSink: application.EventLogService,
+		ProjectFileStore: application.ProjectFileStore,
+	}, buildSettings, application.Logger, application.CurrentTime)
 	application.BuildService = build.NewBuildService(build.BuildDependencies{
 		PhaseService: application.PhaseService, SpecService: application.SpecService,
 		IntentService: application.IntentService, ProfileService: application.ProfileService,
 		CompileService: application.CompileService, TestGenerationService: application.TestGenerationService,
 		L1RunnerService: application.L1RunnerService, CoreAdapter: application.CoreAdapter,
 		EventSink: application.EventLogService, ProjectFileStore: application.ProjectFileStore,
-		DeploymentRepository: builtRepositories.deploymentRepository,
-	}, build.BuildSettings{ProjectDirectory: projectDirectory, RandomSource: rand.Reader},
-		application.Logger, application.CurrentTime)
+		DeploymentRepository: builtRepositories.deploymentRepository, ExportService: exportService,
+	}, buildSettings, application.Logger, application.CurrentTime)
 }
 
 // addVerificationHelpers builds traceability (S47), the holistic judge (S48) and spec diff (S52).
@@ -948,11 +971,13 @@ func addDeployServices(application *App, builtRepositories repositorySet, forgeF
 		DeploymentRepository: builtRepositories.deploymentRepository, RunRepository: builtRepositories.runRepository,
 		Deployer:   newDeployer(deployConfig, application.ProcessRunner, forgeFileStore, forgeDirectory),
 		NodeRunner: application.NodeRunner, ProcessRunner: application.ProcessRunner,
+		PythonRunner: processadapters.NewNodeRunner(application.PythonConfig.Command, application.ProcessRunner,
+			application.CurrentTime),
 		RunLock:          deployadapters.NewFileRunLock(filepath.Join(forgeDirectory, "deploy", "run.lock")),
 		ProjectFileStore: application.ProjectFileStore, SecretScanner: application.SecretScanner,
 		LoginService: application.LoginService,
 		Logger:       application.Logger, CurrentTime: application.CurrentTime, RandomSource: rand.Reader,
-	}, newDeploySettings(deployConfig, application.NodeConfig, forgeDirectory, projectDirectory))
+	}, newDeploySettings(deployConfig, application.NodeConfig, application.PythonConfig, forgeDirectory, projectDirectory))
 	return nil
 }
 
@@ -971,11 +996,12 @@ func newDeployer(deployConfig config.DeployConfig, processRunner processadapters
 }
 
 // newDeploySettings copies the resolved settings into S51's DeploySettings.
-func newDeploySettings(deployConfig config.DeployConfig, nodeConfig config.NodeConfig,
+func newDeploySettings(deployConfig config.DeployConfig, nodeConfig config.NodeConfig, pythonConfig config.PythonConfig,
 	forgeDirectory string, projectDirectory string) deploy.DeploySettings {
 	return deploy.DeploySettings{ForgeDirectory: forgeDirectory, ProjectDirectory: projectDirectory,
 		ForgeExecutable: deployConfig.ForgeExecutable, NodeCommand: nodeConfig.Command,
-		RunTimeout: deployConfig.RunTimeout, MachineZone: time.Local, BaseEnvironment: os.Environ()}
+		PythonCommand: pythonConfig.Command,
+		RunTimeout:    deployConfig.RunTimeout, MachineZone: time.Local, BaseEnvironment: os.Environ()}
 }
 
 // unavailableDeployService stands in for a deploy service whose settings are wrong; every call returns that error.
@@ -1010,6 +1036,7 @@ const (
 	monitorsPart             = "monitors"
 	n8nNodeTypesPart         = "n8n node types"
 	agentSDKTemplatesPart    = "agent sdk templates"
+	pythonProjectPart        = "python project files"
 	agentEvalRunnerPart      = "agent eval runner"
 	defaultMonitorRunTimeout = 30 * time.Minute // S51 FORGE_DEPLOY_RUN_TIMEOUT default
 )

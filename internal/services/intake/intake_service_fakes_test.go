@@ -41,7 +41,7 @@ const (
 	intakeTestRunIDPattern     = `^run-20261128T090000-[0-9a-f]{6}$`
 	intakeTestBlockedReason    = "the use policy refused the request (spam)"
 	intakeTestSkippedCallLog   = "interviewer call skipped"
-	intakeTestRoundOneLimit    = 8
+	intakeTestRoundOneLimit    = 9
 )
 
 // errIntakeTestNoScriptedReply is what the fake core returns for a task it has no reply for.
@@ -629,6 +629,7 @@ func intakeSignableIntent() *intakemodels.IntentContract {
 		Budget:              intakemodels.IntentBudget{LLMUSDPerMonth: 20},
 		FailurePolicy:       intakemodels.FailurePolicy{Notify: "forge status", On: []string{"run_failed"}},
 		Assumptions: []intakemodels.Assumption{
+			{Slot: "framework", Value: "typescript"},
 			{Slot: "autonomy", Value: "L1"},
 			{Slot: "irreversible_actions", Value: "publish posts"},
 			{Slot: "accounts", Value: "my X account"},

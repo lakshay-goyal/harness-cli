@@ -51,7 +51,7 @@ func TestNewDeploySettingsCopiesTheResolvedValues(t *testing.T) {
 	forgeDirectory := filepath.Join(t.TempDir(), "forge dir with spaces")
 	deployConfig := config.DeployConfig{ForgeExecutable: "/usr/local/bin/forge", RunTimeout: 7 * time.Minute}
 
-	settings := newDeploySettings(deployConfig, config.NodeConfig{Command: "node"}, forgeDirectory, "/project")
+	settings := newDeploySettings(deployConfig, config.NodeConfig{Command: "node"}, config.PythonConfig{Command: "python3"}, forgeDirectory, "/project")
 
 	if settings.ForgeDirectory != forgeDirectory || settings.ProjectDirectory != "/project" || settings.NodeCommand != "node" ||
 		settings.ForgeExecutable != "/usr/local/bin/forge" || settings.RunTimeout != 7*time.Minute || settings.MachineZone != time.Local {

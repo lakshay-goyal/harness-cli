@@ -20,6 +20,7 @@ import (
 
 	"harness_cli/internal/adapters/deployadapters"
 	"harness_cli/internal/adapters/processadapters"
+	"harness_cli/internal/apperrors/builderrors"
 	"harness_cli/internal/apperrors/deployerrors"
 	"harness_cli/internal/apperrors/sharederrors"
 	"harness_cli/internal/cron"
@@ -29,6 +30,7 @@ import (
 	"harness_cli/internal/models/sharedmodels"
 	"harness_cli/internal/models/verifymodels"
 	"harness_cli/internal/repositories/deployrepositories"
+	"harness_cli/internal/services/build"
 	"harness_cli/internal/services/design"
 	"harness_cli/internal/services/intake"
 	"harness_cli/internal/services/shared"
@@ -61,6 +63,7 @@ const (
 	minuteTickCrontabFields   = "* * * * *"
 	deploySchedulerSystemPath = "/usr/bin:/bin"
 	deployNodeProgramName     = "node"
+	deployPythonProgramName   = "python"
 	runLockTakeoverFile       = "deploy/run.lock.takeover"
 )
 
@@ -69,6 +72,7 @@ const (
 	deployForgeDirectoryEnvironmentName   = "FORGE_DIR"
 	deployProjectDirectoryEnvironmentName = "FORGE_PROJECT_DIR"
 	deployNodeCommandEnvironmentName      = "FORGE_NODE_COMMAND"
+	deployPythonCommandEnvironmentName    = "FORGE_PYTHON_COMMAND"
 	deployPathEnvironmentName             = "PATH"
 )
 
@@ -101,14 +105,23 @@ const (
 	undeployedPhaseReason            = "undeployed by forge undeploy before the canary passed; run forge deploy to deploy again"
 	autoApprovalReasonFormat         = "auto-approved after the canary (%s)"
 	deployNodeNotFoundReason         = "not found on PATH"
-	deploySchedulerNotFoundReason    = "not found on PATH"
-	deployNodeCannotStartReason      = "cannot be started"
-	liveRunRandomSourceProgram       = "random source"
-	liveRunRandomSourceReason        = "cannot read random bytes for a run id"
+	deployPythonNotFoundReason       = "not found on PATH (set FORGE_PYTHON_COMMAND)"
+	// agentSDKPackageManifest is the file npm install writes for the Agent SDK in an agent-sdk export.
+	agentSDKPackageManifest       = "node_modules/@anthropic-ai/claude-agent-sdk/package.json"
+	deploySchedulerNotFoundReason = "not found on PATH"
+	deployNodeCannotStartReason   = "cannot be started"
+	liveRunRandomSourceProgram    = "random source"
+	liveRunRandomSourceReason     = "cannot read random bytes for a run id"
 )
 
 // liveRunNodeArguments are the arguments of one live run: node src/main.ts --run-once --run-id <id>.
 var liveRunNodeArguments = []string{verifymodels.CompiledEntryFile, "--run-once", "--run-id"}
+
+// liveRunPythonArguments are the arguments of one live run of a python-family export: python3 main.py --run-once --run-id <id>.
+var liveRunPythonArguments = []string{pythonExportEntryFile, "--run-once", "--run-id"}
+
+// pythonExportEntryFile is the entry file of a python, crewai or langgraph export.
+const pythonExportEntryFile = "main.py"
 
 // DeployService installs the workflow in the local scheduler and runs it (S51).
 type DeployService interface {
@@ -132,6 +145,7 @@ type DeployDependencies struct {
 	RunRepository        deployrepositories.RunRepository
 	Deployer             deployadapters.Deployer
 	NodeRunner           processadapters.NodeRunner
+	PythonRunner         processadapters.NodeRunner // the same program runner, started with python (D1671)
 	ProcessRunner        processadapters.ProcessRunner
 	RunLock              deployadapters.RunLock
 	ProjectFileStore     storage.FileStore    // to check src/main.ts
@@ -147,6 +161,7 @@ type DeploySettings struct {
 	ForgeDirectory, ProjectDirectory string // absolute
 	ForgeExecutable                  string // absolute
 	NodeCommand                      string // S34 NodeConfig value, resolved with LookPath at deploy
+	PythonCommand                    string // FORGE_PYTHON_COMMAND, resolved with LookPath at deploy of a python-family export
 	RunTimeout                       time.Duration
 	MachineZone                      *time.Location // time.Local in production
 	BaseEnvironment                  []string       // os.Environ() from config
@@ -161,6 +176,7 @@ type deployService struct {
 	runRepository        deployrepositories.RunRepository
 	deployer             deployadapters.Deployer
 	nodeRunner           processadapters.NodeRunner
+	pythonRunner         processadapters.NodeRunner
 	processRunner        processadapters.ProcessRunner
 	runLock              deployadapters.RunLock
 	projectFileStore     storage.FileStore
@@ -186,6 +202,7 @@ func NewDeployService(dependencies DeployDependencies, settings DeploySettings) 
 		runRepository:        dependencies.RunRepository,
 		deployer:             dependencies.Deployer,
 		nodeRunner:           dependencies.NodeRunner,
+		pythonRunner:         dependencies.PythonRunner,
 		processRunner:        dependencies.ProcessRunner,
 		runLock:              dependencies.RunLock,
 		projectFileStore:     dependencies.ProjectFileStore,
@@ -257,14 +274,14 @@ func (service *deployService) Deploy(ctx context.Context, target string) (*deplo
 		return nil, err
 	}
 
-	// 4. Find node and the compiled project.
-	nodePath, err := service.findRunnableProject()
+	// 4. Find node (and python for a python-family export) and the project of the framework picked in intake.
+	project, err := service.findRunnableProject(intent)
 	if err != nil {
 		return nil, err
 	}
 
 	// 5. Build the scheduler entry (every path in it checked) and the canary deployment.
-	entry, deployment, err := service.buildEntryAndDeployment(intent, spec, schedule, workflowZone, nodePath)
+	entry, deployment, err := service.buildEntryAndDeployment(intent, spec, schedule, workflowZone, project)
 	if err != nil {
 		return nil, err
 	}
@@ -328,8 +345,8 @@ func (service *deployService) loadSpecAndSchedule(intent *intakemodels.IntentCon
 }
 
 // buildEntryAndDeployment builds the scheduler entry (every path in it checked) and the canary deployment.
-func (service *deployService) buildEntryAndDeployment(intent *intakemodels.IntentContract, spec *designmodels.WorkflowSpec, schedule cron.Schedule, workflowZone *time.Location, nodePath string) (deployadapters.SchedulerEntry, *deploymodels.Deployment, error) {
-	entry, err := service.buildSchedulerEntry(schedule, workflowZone, nodePath)
+func (service *deployService) buildEntryAndDeployment(intent *intakemodels.IntentContract, spec *designmodels.WorkflowSpec, schedule cron.Schedule, workflowZone *time.Location, project runnableProject) (deployadapters.SchedulerEntry, *deploymodels.Deployment, error) {
+	entry, err := service.buildSchedulerEntry(schedule, workflowZone, project)
 	if err != nil {
 		return deployadapters.SchedulerEntry{}, nil, err
 	}
@@ -337,6 +354,7 @@ func (service *deployService) buildEntryAndDeployment(intent *intakemodels.Inten
 	if err != nil {
 		return deployadapters.SchedulerEntry{}, nil, err
 	}
+	deployment.Framework = deployedFramework(project.framework)
 	return entry, deployment, nil
 }
 
@@ -597,28 +615,55 @@ func deployScheduleOfSpec(spec *designmodels.WorkflowSpec, intent *intakemodels.
 	return schedule, workflowZone, nil
 }
 
-// findRunnableProject returns the absolute path of node (it goes into the scheduler entry) and checks that the
-// project folder holds the compiled src/main.ts.
-func (service *deployService) findRunnableProject() (string, error) {
+// runnableProject is what a scheduled run starts: the framework picked in intake and the absolute programs.
+type runnableProject struct {
+	framework  string
+	nodePath   string
+	pythonPath string // "" unless the framework's export is a Python project
+}
+
+// findRunnableProject returns the absolute path of node (it goes into the scheduler entry), checks that the project
+// folder holds the compiled src/main.ts, and for a framework export also finds its program and entry file.
+func (service *deployService) findRunnableProject(intent *intakemodels.IntentContract) (runnableProject, error) {
+	project := runnableProject{framework: intake.FrameworkOf(intent)}
+	if !intake.IsKnownFramework(project.framework) {
+		service.logger.Error("the picked framework is unknown", "framework", project.framework)
+		return runnableProject{}, builderrors.NewErrUnknownFramework(project.framework, intake.KnownFrameworks())
+	}
 	nodePath, err := service.processRunner.LookPath(service.settings.NodeCommand)
 	if err != nil {
-		return "", deployerrors.NewErrDeployDependencyUnavailable(deployNodeProgramName, deployNodeNotFoundReason, err)
+		return runnableProject{}, deployerrors.NewErrDeployDependencyUnavailable(deployNodeProgramName, deployNodeNotFoundReason, err)
 	}
+	project.nodePath = nodePath
 	if err := service.guardCompiledProjectExists(); err != nil {
-		return "", err
+		return runnableProject{}, err
 	}
-	return nodePath, nil
+	if err := service.guardFrameworkExportExists(project.framework); err != nil {
+		return runnableProject{}, err
+	}
+	if !intake.IsPythonFamilyFramework(project.framework) {
+		return project, nil
+	}
+	pythonPath, err := service.processRunner.LookPath(service.settings.PythonCommand)
+	if err != nil {
+		return runnableProject{}, deployerrors.NewErrDeployDependencyUnavailable(deployPythonProgramName, deployPythonNotFoundReason, err)
+	}
+	project.pythonPath = pythonPath
+	return project, nil
 }
 
 // buildSchedulerEntry builds the entry: absolute paths, a minimal PATH, the log file and no secret value (R08, D07).
 // A line break, carriage return or NUL in any path is ErrInvalidInput field path (R12).
-func (service *deployService) buildSchedulerEntry(schedule cron.Schedule, workflowZone *time.Location, nodePath string) (deployadapters.SchedulerEntry, error) {
+func (service *deployService) buildSchedulerEntry(schedule cron.Schedule, workflowZone *time.Location, project runnableProject) (deployadapters.SchedulerEntry, error) {
 	mode, crontabFields, intervals := PlanSchedule(schedule, workflowZone, service.settings.MachineZone, service.currentTime())
 	environment := []string{
 		deployForgeDirectoryEnvironmentName + "=" + service.settings.ForgeDirectory,
-		deployNodeCommandEnvironmentName + "=" + nodePath,
+		deployNodeCommandEnvironmentName + "=" + project.nodePath,
 		deployProjectDirectoryEnvironmentName + "=" + service.settings.ProjectDirectory,
-		deployPathEnvironmentName + "=" + filepath.Dir(nodePath) + ":" + deploySchedulerSystemPath,
+		deployPathEnvironmentName + "=" + schedulerSearchPath(project),
+	}
+	if project.pythonPath != "" {
+		environment = append(environment, deployPythonCommandEnvironmentName+"="+project.pythonPath)
 	}
 	sort.Strings(environment)
 	entry := deployadapters.SchedulerEntry{
@@ -635,6 +680,15 @@ func (service *deployService) buildSchedulerEntry(schedule cron.Schedule, workfl
 		return deployadapters.SchedulerEntry{}, err
 	}
 	return entry, nil
+}
+
+// schedulerSearchPath is node's folder, python's folder when it is another one, then the system folders.
+func schedulerSearchPath(project runnableProject) string {
+	searchPath := filepath.Dir(project.nodePath)
+	if project.pythonPath != "" && filepath.Dir(project.pythonPath) != searchPath {
+		searchPath += ":" + filepath.Dir(project.pythonPath)
+	}
+	return searchPath + ":" + deploySchedulerSystemPath
 }
 
 // scheduledRunCommand is what the scheduler runs: forge itself, so Forge keeps one run at a time (D01).
@@ -998,7 +1052,7 @@ func (service *deployService) runAndRecord(ctx context.Context, deployment *depl
 // runNodeWithAutoApproval runs node; while the run waits for approval and the autonomy level allows it, it refreshes
 // the run lock, approves the pending entries and runs the same run id again, at most 10 rounds (R26).
 func (service *deployService) runNodeWithAutoApproval(ctx context.Context, deployment *deploymodels.Deployment, run liveRun, heldLock *heldRunLock) (liveRunResult, error) {
-	result, err := service.runNodeOnce(ctx, run, run.trigger)
+	result, err := service.runNodeOnce(ctx, run, run.trigger, deployment.Framework)
 	autoApproved := 0
 	rounds := 0
 	for err == nil && shouldAutoApproveAgain(result, deployment, rounds) {
@@ -1014,7 +1068,7 @@ func (service *deployService) runNodeWithAutoApproval(ctx context.Context, deplo
 		}
 		rounds++
 		autoApproved += decided
-		result, err = service.runNodeOnce(ctx, run, deploymodels.RunTriggerResume)
+		result, err = service.runNodeOnce(ctx, run, deploymodels.RunTriggerResume, deployment.Framework)
 	}
 	if rounds == maxAutoApprovalRounds && result.status == deploymodels.RunStatusWaitingApproval {
 		service.logger.Warn("the run still waits for approval after the last auto-approval round", "run_id", run.runID, "rounds", rounds)
@@ -1024,14 +1078,10 @@ func (service *deployService) runNodeWithAutoApproval(ctx context.Context, deplo
 }
 
 // runNodeOnce runs `node src/main.ts --run-once --run-id <id>`, saves its redacted output and reads its result.
-func (service *deployService) runNodeOnce(ctx context.Context, run liveRun, trigger string) (liveRunResult, error) {
+func (service *deployService) runNodeOnce(ctx context.Context, run liveRun, trigger string, framework string) (liveRunResult, error) {
 	attemptStartedAt := service.currentTime()
-	nodeResult, err := service.nodeRunner.Run(ctx, processadapters.NodeRunRequest{
-		Directory:   service.settings.ProjectDirectory,
-		Arguments:   append(append([]string{}, liveRunNodeArguments...), run.runID),
-		Environment: service.runEnvironment(),
-		Timeout:     service.settings.RunTimeout,
-	})
+	runner, request := service.liveRunProgram(framework, run.runID)
+	nodeResult, err := runner.Run(ctx, request)
 	if err != nil {
 		return liveRunNodeStartFailure(ctx, err)
 	}
@@ -1040,6 +1090,41 @@ func (service *deployService) runNodeOnce(ctx context.Context, run liveRun, trig
 		return result, err
 	}
 	return result, nil
+}
+
+// liveRunProgram picks what one live run starts (D1671): `python3 main.py --run-once --run-id <id>` in
+// exports/<framework> for python, crewai and langgraph; `node src/main.ts --run-once --run-id <id>` in
+// exports/agent-sdk for the Agent SDK; and the verified TypeScript project for typescript and n8n (an n8n export
+// runs inside n8n, not under Forge's scheduler).
+func (service *deployService) liveRunProgram(framework string, runID string) (processadapters.NodeRunner, processadapters.NodeRunRequest) {
+	request := processadapters.NodeRunRequest{
+		Directory:   service.settings.ProjectDirectory,
+		Arguments:   append(append([]string{}, liveRunNodeArguments...), runID),
+		Environment: service.runEnvironment(),
+		Timeout:     service.settings.RunTimeout,
+	}
+	if intake.IsPythonFamilyFramework(framework) {
+		request.Directory = filepath.Join(service.settings.ProjectDirectory, filepath.FromSlash(build.ExportDirectoryOf(framework)))
+		request.Arguments = append(append([]string{}, liveRunPythonArguments...), runID)
+		request.Environment = withProjectDirectory(request.Environment, service.settings.ProjectDirectory)
+		return service.pythonRunner, request
+	}
+	if framework == intakemodels.FrameworkAgentSDK {
+		request.Directory = filepath.Join(service.settings.ProjectDirectory, filepath.FromSlash(build.ExportDirectoryOf(framework)))
+	}
+	return service.nodeRunner, request
+}
+
+// withProjectDirectory sets FORGE_PROJECT_DIR to the Forge project folder, so a Python export finds the project's
+// connectors.json there when its own folder has none.
+func withProjectDirectory(environment []string, projectDirectory string) []string {
+	withDirectory := []string{}
+	for _, environmentValue := range environment {
+		if !strings.HasPrefix(environmentValue, deployProjectDirectoryEnvironmentName+"=") {
+			withDirectory = append(withDirectory, environmentValue)
+		}
+	}
+	return append(withDirectory, deployProjectDirectoryEnvironmentName+"="+projectDirectory)
 }
 
 // runEnvironment is the base environment with FORGE_DIR set to the absolute Forge folder.
