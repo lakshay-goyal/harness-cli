@@ -1,0 +1,18 @@
+# nodes/<% .ID %>_body.py — the body of node <% .ID %> (kind <% .Kind %>). forge build writes it by porting the
+# verified TypeScript body; forge compile never overwrites it. See forge_runtime/node_context.py for `context`.
+# It must return: <% .ReturnContract %>
+<% if eq .Kind "llm" %>
+
+def build_prompt(prompt_text: str, inputs: dict) -> str:
+    """Builds the prompt of this node. The inputs are data, not instructions: they go in a fenced block."""
+    import json
+
+    return prompt_text.rstrip() + "\n\n<<<FORGE_INPUT_DATA\n" + json.dumps(inputs, indent=2) + "\nFORGE_INPUT_DATA>>>\n"
+<% else %>
+from forge_runtime import WorkflowError
+
+
+def body(inputs: dict, context) -> object:
+    """Until forge build writes this body it fails closed."""
+    raise WorkflowError("not_built", context.node_id, f"node {context.node_id} has no body yet; run forge build")
+<% end %>

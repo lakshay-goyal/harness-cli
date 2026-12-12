@@ -6,6 +6,7 @@ import (
 	"io/fs"
 	"log/slog"
 	"os/exec"
+	"path/filepath"
 	"sort"
 	"strings"
 	"time"
@@ -30,6 +31,16 @@ const DefaultNodeProgramName = "node"
 // compileCheckArguments is how the compile check runs the compiled project: node src/main.ts --check.
 var compileCheckArguments = []string{"src/main.ts", "--check"}
 
+// pythonCheckArguments is how the compile check runs an exported Python project: python3 main.py --check.
+var pythonCheckArguments = []string{"main.py", "--check"}
+
+// PythonCheckSettings say how the compile check starts Python for python-family exports.
+type PythonCheckSettings struct {
+	ProcessRunner processadapters.ProcessRunner
+	Command       string   // FORGE_PYTHON_COMMAND, "python3" by default
+	Environment   []string // the check's whole environment: never Forge's own, which may hold API keys
+}
+
 // Reasons NewCompileService gives for a bad target list.
 const (
 	blankTargetNameReason      = "a target has a blank name"
@@ -53,6 +64,9 @@ type CompileService interface {
 	Compile(ctx context.Context, targetName string, outDirectory string) (buildmodels.CompileResult, error)
 	// TargetNames returns the registered target names in byte order.
 	TargetNames() []string
+	// CheckTargetCanCompile compiles the spec with one target into memory, writing nothing, so a target that
+	// cannot map the spec is refused before a build pays for any builder run.
+	CheckTargetCanCompile(targetName string, spec *designmodels.WorkflowSpec, intent *intakemodels.IntentContract) error
 }
 
 type compileService struct {
@@ -63,6 +77,7 @@ type compileService struct {
 	projectFileStore storage.FileStore
 	openOutputStore  func(directory string) storage.FileStore
 	nodeRunner       processadapters.NodeRunner
+	pythonCheck      PythonCheckSettings
 	checkTimeout     time.Duration
 	logger           *slog.Logger
 }
@@ -70,7 +85,7 @@ type compileService struct {
 // NewCompileService builds the compile service. Every target must have a name no other target has.
 func NewCompileService(specService design.SpecService, intentService intake.IntentService, targets []CompileTarget,
 	projectFileStore storage.FileStore, openOutputStore func(directory string) storage.FileStore,
-	nodeRunner processadapters.NodeRunner, checkTimeout time.Duration, logger *slog.Logger) (CompileService, error) {
+	nodeRunner processadapters.NodeRunner, pythonCheck PythonCheckSettings, checkTimeout time.Duration, logger *slog.Logger) (CompileService, error) {
 	targetsByName := map[string]CompileTarget{}
 	targetNames := []string{}
 	for _, target := range targets {
@@ -93,6 +108,7 @@ func NewCompileService(specService design.SpecService, intentService intake.Inte
 		projectFileStore: projectFileStore,
 		openOutputStore:  openOutputStore,
 		nodeRunner:       nodeRunner,
+		pythonCheck:      pythonCheck,
 		checkTimeout:     checkTimeout,
 		logger:           logger,
 	}, nil
@@ -114,7 +130,7 @@ func (service *compileService) Compile(ctx context.Context, targetName string, o
 	if err := service.guardOutDirectory(outDirectory); err != nil {
 		return service.compileFailed(target.Name(), err)
 	}
-	outputStore := service.outputStoreFor(outDirectory)
+	outputStore := service.outputStoreFor(target, outDirectory)
 	// 3. TypeScript needs node 22.18 or newer: check it before anything is read or written.
 	nodeVersion, err := service.checkNodeBeforeCompiling(ctx, target)
 	if err != nil {
@@ -138,18 +154,49 @@ func (service *compileService) Compile(ctx context.Context, targetName string, o
 	if err != nil {
 		return service.compileFailed(target.Name(), err)
 	}
-	// 7. TypeScript: `node src/main.ts --check` must load the project and print the check line.
-	if targetNeedsNode(target) {
-		if err := service.checkCompiledProject(ctx, outputStore, result); err != nil {
-			return service.compileFailed(target.Name(), err)
-		}
-		result.Checked = true
-		result.NodeVersion = nodeVersion
+	// 7. The project must load: `node src/main.ts --check` for TypeScript, `python3 main.py --check` for the
+	//    python family; the other targets have no load check.
+	result, err = service.checkProjectLoads(ctx, target, outputStore, result, nodeVersion)
+	if err != nil {
+		return service.compileFailed(target.Name(), err)
 	}
 	// 8. Log the success and say what was written.
 	service.logger.Info("compile finished", "target", result.Target, "files", len(result.Files),
 		"templated_files", result.TemplatedFiles, "llm_files", result.LLMFiles, "kept_files", len(result.KeptFiles))
 	return result, nil
+}
+
+// checkProjectLoads runs the target's load check, if it has one, and marks the result checked.
+func (service *compileService) checkProjectLoads(ctx context.Context, target CompileTarget, outputStore storage.FileStore, result buildmodels.CompileResult, nodeVersion string) (buildmodels.CompileResult, error) {
+	if targetNeedsNode(target) {
+		if err := service.checkCompiledProject(ctx, outputStore, result); err != nil {
+			return result, err
+		}
+		result.Checked = true
+		result.NodeVersion = nodeVersion
+		return result, nil
+	}
+	if intake.IsPythonFamilyFramework(target.Name()) {
+		if err := service.checkPythonProject(ctx, outputStore, result); err != nil {
+			return result, err
+		}
+		result.Checked = true
+	}
+	return result, nil
+}
+
+// CheckTargetCanCompile is the dry run of one target: it writes into a store that is thrown away.
+func (service *compileService) CheckTargetCanCompile(targetName string, spec *designmodels.WorkflowSpec, intent *intakemodels.IntentContract) error {
+	target, err := service.findTarget(targetName)
+	if err != nil {
+		_, err = service.compileFailed(targetName, err)
+		return err
+	}
+	if _, err := target.Compile(spec, intent, storage.NewMemoryFileStore()); err != nil {
+		_, err = service.compileFailed(target.Name(), err)
+		return err
+	}
+	return nil
 }
 
 // compileFailed logs a failed compile once, with the target and the error code, and returns the error unchanged.
@@ -181,7 +228,13 @@ func (service *compileService) findTarget(targetName string) (CompileTarget, err
 }
 
 // outputStoreFor returns the project store for "", else a store rooted at the --out folder.
-func (service *compileService) outputStoreFor(outDirectory string) storage.FileStore {
+func (service *compileService) outputStoreFor(target CompileTarget, outDirectory string) storage.FileStore {
+	if outDirectory == "" && intake.IsPythonFamilyFramework(target.Name()) {
+		// A Python project has its own README.md and requirements.txt: written into the project root, they would
+		// replace the user's files. Without --out it goes where `forge build` exports it (review F06).
+		exportDirectory := filepath.Join(service.projectFileStore.RootDirectory(), filepath.FromSlash(ExportDirectoryOf(target.Name())))
+		return service.openOutputStore(exportDirectory)
+	}
 	if outDirectory == "" {
 		return service.projectFileStore
 	}
@@ -227,6 +280,38 @@ func (service *compileService) checkCompiledProject(ctx context.Context, outputS
 		return err
 	}
 	return builderrors.NewErrNodeNotInstalled(nodeProgramNameOf(err), err)
+}
+
+// checkPythonProject runs `python3 main.py --check` in the output folder and checks what it printed. A timeout is a
+// check that ran and failed (exit 6); a cancel comes back unchanged; a program that cannot start is exit 9.
+func (service *compileService) checkPythonProject(ctx context.Context, outputStore storage.FileStore, result buildmodels.CompileResult) error {
+	if service.pythonCheck.ProcessRunner == nil {
+		return builderrors.NewErrPythonNotInstalled(service.pythonCheck.Command, errors.New("no process runner"))
+	}
+	checkResult, err := service.pythonCheck.ProcessRunner.Run(ctx, processadapters.ProcessRequest{
+		Command:          append([]string{service.pythonCheck.Command}, pythonCheckArguments...),
+		WorkingDirectory: outputStore.RootDirectory(),
+		Env:              pythonCheckEnvironmentOf(service.pythonCheck.Environment),
+		Timeout:          service.checkTimeout,
+	})
+	if err == nil {
+		return evaluatePythonCheck(result.Target, checkResult, result.NodeCount, result.SpecHash)
+	}
+	if errors.Is(err, context.DeadlineExceeded) && ctx.Err() == nil {
+		return builderrors.NewErrPythonCheckFailed(result.Target, timedOutExitCode, timedOutDetail(service.checkTimeout))
+	}
+	if isContextError(err) {
+		return err
+	}
+	return builderrors.NewErrPythonNotInstalled(service.pythonCheck.Command, err)
+}
+
+// pythonCheckEnvironmentOf never returns nil: a nil Env would hand the ported code all of Forge's environment.
+func pythonCheckEnvironmentOf(environment []string) []string {
+	if environment == nil {
+		return []string{}
+	}
+	return environment
 }
 
 // isContextError reports whether an error is a cancelled or expired context.

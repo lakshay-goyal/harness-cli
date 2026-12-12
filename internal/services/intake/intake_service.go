@@ -57,7 +57,7 @@ const (
 
 // The task rules of each interviewer call, one paragraph each (spec S29 §4.5).
 const (
-	intakeRulesProposeQuestions = "In `prefills`, give a value only for an open slot that the goal states outright, and copy the exact words of the goal into `evidence`. Never pre-fill autonomy, irreversible_actions or accounts. In `questions`, rewrite each open slot's question in one short, plain sentence that fits this goal; keep the meaning."
+	intakeRulesProposeQuestions = "In `prefills`, give a value only for an open slot that the goal states outright, and copy the exact words of the goal into `evidence`. Never pre-fill framework, autonomy, irreversible_actions or accounts. In `questions`, rewrite each open slot's question in one short, plain sentence that fits this goal; keep the meaning."
 	intakeRulesDraftCriteria    = "Write 1 to 8 success criteria. Each one must be checkable: `deterministic` with a number or a yes/no fact, `simulated-clock` for time and schedule behaviour, or `judge` with a `rubric` path such as `rubrics/tone.md`. Do not use vague words such as \"good\", \"high quality\" or \"engaging\"."
 	intakeRulesRewriteCriteria  = "Rewrite each criterion so the reason no longer applies. Keep its id and its intent."
 )

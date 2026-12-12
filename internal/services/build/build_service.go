@@ -54,6 +54,7 @@ type BuildDependencies struct {
 	EventSink             eventadapters.EventSink // the S07 EventLogService; it adds each run's cost to the project
 	ProjectFileStore      storage.FileStore
 	DeploymentRepository  deployrepositories.DeploymentRepository // S51; a canary or live deployment is never rebuilt in place
+	ExportService         FrameworkExportService                  // D1671; exports the verified build to the picked framework
 }
 
 // BuildSettings are the folder and random source of a build.
@@ -74,6 +75,7 @@ type buildService struct {
 	eventSink             eventadapters.EventSink
 	projectFileStore      storage.FileStore
 	deploymentRepository  deployrepositories.DeploymentRepository
+	exportService         FrameworkExportService
 	settings              BuildSettings
 	logger                *slog.Logger
 	currentTime           func() time.Time
@@ -93,6 +95,7 @@ func NewBuildService(dependencies BuildDependencies, settings BuildSettings, log
 		eventSink:             dependencies.EventSink,
 		projectFileStore:      dependencies.ProjectFileStore,
 		deploymentRepository:  dependencies.DeploymentRepository,
+		exportService:         dependencies.ExportService,
 		settings:              settings,
 		logger:                logger,
 		currentTime:           currentTime,
@@ -111,7 +114,8 @@ type buildRun struct {
 
 // Build is `forge build`: compile, generate tests, then for each node in spec order let the builder write the body
 // and run the node's L1 tests, stopping at the first node that does not pass. When every node passed, the project is
-// compiled again (load check) and the build_compiled gate is recorded.
+// compiled again (load check), exported to the framework the user picked in intake, and the build_compiled gate is
+// recorded.
 func (service *buildService) Build(ctx context.Context) (buildmodels.BuildResult, error) {
 	// 1. Check the settings, and that no canary or live deployment runs the files a build rewrites.
 	if err := service.guardBuildCanStart(); err != nil {
@@ -126,8 +130,9 @@ func (service *buildService) Build(ctx context.Context) (buildmodels.BuildResult
 	if err != nil {
 		return buildmodels.BuildResult{}, err
 	}
-	// 4. Refuse before any builder run when the allowlist misses a path the build must write.
-	if err := guardBuilderMayWriteEveryBody(run.writer, run.spec); err != nil {
+	// 4. Refuse before any builder run when the allowlist misses a path the build must write, or when the
+	//    framework picked in intake cannot be exported from this spec.
+	if err := service.guardBuildRunCanPay(run); err != nil {
 		return buildmodels.BuildResult{}, err
 	}
 	// 5. Compile the project: templates, plus stubs for bodies and prompts that do not exist yet.
@@ -147,8 +152,9 @@ func (service *buildService) Build(ctx context.Context) (buildmodels.BuildResult
 	if err := service.buildEveryNode(ctx, run, &result); err != nil {
 		return service.finishBuild(result, err)
 	}
-	// 8. Compile again, so the load check runs with the bodies the builder wrote.
-	if _, err := service.compileService.Compile(ctx, buildCompileDefaultTarget, buildCompileDefaultFolder); err != nil {
+	// 8. Compile again, so the load check runs with the bodies the builder wrote, then export the verified build to
+	//    the framework the user picked in intake (nothing to do for typescript).
+	if err := service.compileAgainAndExport(ctx, run, &result); err != nil {
 		return service.finishBuild(result, buildCancelledWhenContextEnded(ctx, err))
 	}
 	// 9. Record the build_compiled gate, then complete the phase.
@@ -157,6 +163,26 @@ func (service *buildService) Build(ctx context.Context) (buildmodels.BuildResult
 	}
 	result.GateApproved = true
 	return service.finishBuild(result, nil)
+}
+
+// guardBuildRunCanPay runs the checks that must pass before the first paid builder run: every body path is on the
+// builder's allowlist, and the framework picked in intake can be exported from this spec.
+func (service *buildService) guardBuildRunCanPay(run *buildRun) error {
+	if err := guardBuilderMayWriteEveryBody(run.writer, run.spec); err != nil {
+		return err
+	}
+	return service.exportService.CheckFrameworkCanExport(run.spec, run.intent)
+}
+
+// compileAgainAndExport recompiles the TypeScript project (load check with the written bodies) and then exports
+// it to the picked framework; the export goes into the result even when it fails half way.
+func (service *buildService) compileAgainAndExport(ctx context.Context, run *buildRun, result *buildmodels.BuildResult) error {
+	if _, err := service.compileService.Compile(ctx, buildCompileDefaultTarget, buildCompileDefaultFolder); err != nil {
+		return err
+	}
+	export, err := service.exportService.ExportFramework(ctx, run.spec, run.intent)
+	result.Export = export
+	return err
 }
 
 // guardBuildCanStart checks the settings, and that no canary or live deployment runs the files a build rewrites.
@@ -480,6 +506,8 @@ func (service *buildService) finishBuild(result buildmodels.BuildResult, err err
 		result.BuilderRuns += record.BuilderRuns
 		result.CostUSD += record.CostUSD
 	}
+	result.BuilderRuns += result.Export.BuilderRuns
+	result.CostUSD += result.Export.CostUSD
 	result.Status = buildStatusFor(err)
 	service.logger.Info("build finished",
 		"workflow", result.Workflow,

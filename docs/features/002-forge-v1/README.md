@@ -35,7 +35,7 @@ Every flag below comes from `forge <command> --help`. Exit codes follow the shar
 
 | Command | Phase | Result | Flags |
 |---|---|---|---|
-| `forge intake "<goal>"` | intake | Interviews you and saves `intent.yaml` as a draft | `--answers`, `--use-defaults` |
+| `forge intake "<goal>"` | intake | Interviews you and saves `intent.yaml` as a draft. The first question is always which framework or service to build with (`typescript`, `python`, `n8n`, `crewai`, `langgraph`, `agent-sdk`; default `typescript`); the answer is kept as the `framework` assumption | `--answers`, `--use-defaults` |
 | `forge research` | research | Runs research again from scratch; later phases become stale | `--answers` |
 | `forge gaps` · `gaps decide` | research | Shows the reference workflow and the gaps; `decide` adopts, rejects or defers each gap (gate `gaps_acknowledged`) | `--json`, `--refresh` · `decide --answers` |
 | `forge design` · `design pick <letter>` · `design data-handling` | design | Proposes 2 or 3 variants, scores them, shows where data goes; `pick` makes one the spec (gate `variant_picked`) | `--answers --json --no-pick --variants` · `pick --json` · `data-handling --json` |

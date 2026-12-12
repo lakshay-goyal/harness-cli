@@ -258,6 +258,11 @@ func (service *buildServiceFakeCompileService) TargetNames() []string {
 	return []string{buildmodels.CompileTargetTypeScript}
 }
 
+// CheckTargetCanCompile is not used by the build service (the export service calls it).
+func (service *buildServiceFakeCompileService) CheckTargetCanCompile(string, *designmodels.WorkflowSpec, *intakemodels.IntentContract) error {
+	return nil
+}
+
 // buildServiceFakeTestGenerationService returns fixed test paths or an error.
 type buildServiceFakeTestGenerationService struct {
 	callLog        *buildServiceCallLog
@@ -429,6 +434,7 @@ type buildServiceFixture struct {
 	testGenerationService *buildServiceFakeTestGenerationService
 	l1Runner              *buildServiceFakeL1Runner
 	coreAdapter           *buildServiceFakeCoreAdapter
+	exportService         *buildServiceFakeExportService
 	eventSink             *testutil.RecordingEventSink
 	memoryStore           *storage.MemoryFileStore
 	recordingStore        *nodeBodyRecordingFileStore
@@ -474,6 +480,7 @@ func newBuildServiceFixture(t *testing.T, spec *designmodels.WorkflowSpec) *buil
 			t: t, callLog: callLog, answersByNode: map[string][]buildServiceCoreAnswer{},
 			defaultCosts: map[string]float64{"draft": 0.42, "guard": 0.31}, kindsByNode: kindsByNode, cancel: cancel,
 		},
+		exportService:  &buildServiceFakeExportService{callLog: callLog, export: buildmodels.FrameworkExport{Framework: "typescript"}},
 		eventSink:      &testutil.RecordingEventSink{},
 		memoryStore:    memoryStore,
 		recordingStore: recordingStore,
@@ -501,6 +508,7 @@ func (fixture *buildServiceFixture) run() (buildmodels.BuildResult, error) {
 		EventSink:             fixture.eventSink,
 		ProjectFileStore:      fixture.projectStore,
 		DeploymentRepository:  deployrepositories.NewDeploymentRepository(fixture.deployStore),
+		ExportService:         fixture.exportService,
 	}
 	service := NewBuildService(dependencies, fixture.settings, logger.NewWithWriter(fixture.logOutput, "debug"), fixture.clock)
 	return service.Build(fixture.ctx)

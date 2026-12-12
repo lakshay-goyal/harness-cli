@@ -16,8 +16,9 @@ import (
 	"harness_cli/internal/services/shared"
 )
 
-// RoundOneQuestionBudget is the most questions the first interview round may ask (PRD §8 phase 0).
-const RoundOneQuestionBudget = 8
+// RoundOneQuestionBudget is the most questions the first interview round may ask (PRD §8 phase 0 said 8;
+// one more since the framework question was added, so the optional inputs question still fits).
+const RoundOneQuestionBudget = 9
 
 // slotAnswerSeparator joins several answer values into one recorded assumption value.
 const slotAnswerSeparator = ", "

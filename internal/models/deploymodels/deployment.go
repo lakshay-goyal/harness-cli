@@ -39,5 +39,6 @@ type Deployment struct {
 	LiveAt             *time.Time `json:"live_at,omitempty"`
 	UndeployedAt       *time.Time `json:"undeployed_at,omitempty"`
 	LastFireAt         *time.Time `json:"last_fire_at,omitempty"`
-	RequiredSecrets    []string   `json:"required_secrets"` // env names only, never values
+	RequiredSecrets    []string   `json:"required_secrets"`    // env names only, never values
+	Framework          string     `json:"framework,omitempty"` // what each run starts (D1671); "" = typescript
 }

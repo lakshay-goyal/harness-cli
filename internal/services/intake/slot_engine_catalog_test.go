@@ -112,7 +112,7 @@ func TestEmbeddedIntentSlotCatalogLoadsWithTheBaseSlots(t *testing.T) {
 	if err != nil {
 		t.Fatalf("embedded catalog must load: %v", err)
 	}
-	wantIDs := []string{"autonomy", "irreversible_actions", "accounts", "goal", "schedule", "outputs", "inputs", "budget", "owner_timezone", "failure_notify", "constraints"}
+	wantIDs := []string{"framework", "autonomy", "irreversible_actions", "accounts", "goal", "schedule", "outputs", "inputs", "budget", "owner_timezone", "failure_notify", "constraints"}
 	gotIDs := []string{}
 	for _, slot := range catalog.Slots {
 		gotIDs = append(gotIDs, slot.ID)
@@ -125,17 +125,17 @@ func TestEmbeddedIntentSlotCatalogLoadsWithTheBaseSlots(t *testing.T) {
 	}
 }
 
-// T04 (R03)
-func TestEmbeddedCatalogAsksAutonomyIrreversibleActionsAndAccountsFirst(t *testing.T) {
+// T04 (R03): the framework question comes first, then autonomy, irreversible_actions and accounts.
+func TestEmbeddedCatalogAsksFrameworkThenAutonomyIrreversibleActionsAndAccountsFirst(t *testing.T) {
 	engine := slotEngineNewEngine(t)
 
 	questions := engine.NextQuestions(engine.OpenSlots(nil, nil), RoundOneQuestionBudget)
 
-	if len(questions) < 3 {
-		t.Fatalf("want at least 3 questions, got %d", len(questions))
+	if len(questions) < 4 {
+		t.Fatalf("want at least 4 questions, got %d", len(questions))
 	}
-	wantFirstThree := []string{"autonomy", "irreversible_actions", "accounts"}
-	for position, wantID := range wantFirstThree {
+	wantFirstFour := []string{"framework", "autonomy", "irreversible_actions", "accounts"}
+	for position, wantID := range wantFirstFour {
 		if questions[position].ID != wantID {
 			t.Errorf("question %d = %q, want %q", position, questions[position].ID, wantID)
 		}
