@@ -782,6 +782,43 @@ func TestEvaluateCompileCheckDetailIsTheLastStderrLineCutByRune(t *testing.T) {
 	}
 }
 
+// D1669: node ends every uncaught error with its version, so the detail is node's error line, never the
+// "Node.js v…" footer.
+func TestEvaluateCompileCheckDetailIsNodesErrorLineNotItsVersionFooter(t *testing.T) {
+	syntaxErrorStderr := "file:///project/src/nodes/compose/body.ts:153\n    .replace(/[\n             ^\n\n" +
+		"SyntaxError: Invalid regular expression: missing /\n    at compileSourceTextModule (node:internal/modules/esm/utils:319:16)\n\n" +
+		"Node.js v24.22.0\n"
+	moduleErrorStderr := "node:internal/modules/esm/resolve:873\n  throw new ERR_MODULE_NOT_FOUND(packageName);\n        ^\n\n" +
+		"Error [ERR_MODULE_NOT_FOUND]: Cannot find package 'zod' imported from /project/src/main.ts\n    at packageResolve (node:internal)\n\n" +
+		"Node.js v24.22.0\n"
+	testCases := []struct {
+		name           string
+		stderr         string
+		expectedDetail string
+	}{
+		{name: "syntax error under its code excerpt", stderr: syntaxErrorStderr,
+			expectedDetail: "SyntaxError: Invalid regular expression: missing /"},
+		{name: "error with a code", stderr: moduleErrorStderr,
+			expectedDetail: "Error [ERR_MODULE_NOT_FOUND]: Cannot find package 'zod' imported from /project/src/main.ts"},
+		{name: "no error line skips the version footer", stderr: "the check refused to start\n\nNode.js v24.22.0\n",
+			expectedDetail: "the check refused to start"},
+		{name: "only the version footer", stderr: "Node.js v24.22.0\n", expectedDetail: ""},
+	}
+	for _, testCase := range testCases {
+		t.Run(testCase.name, func(t *testing.T) {
+			err := evaluateCompileCheck(processadapters.NodeRunResult{ExitCode: 1, Stderr: []byte(testCase.stderr)}, 5, typeScriptTargetTestHash)
+
+			var checkFailedError *builderrors.ErrCompileCheckFailed
+			if !errors.As(err, &checkFailedError) {
+				t.Fatalf("expected ErrCompileCheckFailed, got %v", err)
+			}
+			if checkFailedError.Detail != testCase.expectedDetail {
+				t.Errorf("expected detail %q, got %q", testCase.expectedDetail, checkFailedError.Detail)
+			}
+		})
+	}
+}
+
 // compileLogRecords parses the JSON log lines of a fixture.
 func compileLogRecords(t *testing.T, logOutput *bytes.Buffer) []map[string]any {
 	t.Helper()

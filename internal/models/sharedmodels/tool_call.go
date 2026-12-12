@@ -37,6 +37,7 @@ const (
 	RuleProtectedPath             = "protected_path"
 	RulePlanModeWriteOutsideForge = "plan_mode_write_outside_forge"
 	RuleWriteNotAllowlisted       = "write_not_allowlisted"
+	RuleStructuredOutput          = "structured_output" // the SDK tool that returns a run's output schema answer
 )
 
 // ToolCallRequest is one tool call an agent wants to make, sent by the sidecar (gate.decide_tool_call).

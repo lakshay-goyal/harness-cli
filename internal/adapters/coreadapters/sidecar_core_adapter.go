@@ -68,6 +68,8 @@ const (
 	decisionNotRecordedReason    = "the decision could not be recorded"
 	gateMisconfiguredReason      = "no tool-call gate is configured"
 	toolNotAllowedReasonTemplate = "%s is not one of the run's allowed tools"
+	structuredOutputToolName     = "StructuredOutput"
+	structuredOutputReason       = "StructuredOutput returns the run's answer to its output schema"
 	rejectedEventMessageTemplate = "dropped a %q event from the sidecar: %s"
 )
 
@@ -90,6 +92,7 @@ type sidecarCoreAdapter struct {
 type activeRun struct {
 	runID, phase, profileName string
 	allowedTools              []string
+	wantsStructuredOutput     bool // the run sent an output schema
 	sink                      eventadapters.EventSink
 	cancelCall                context.CancelFunc
 	sinkError                 error // first emit failure inside a handler
@@ -304,12 +307,13 @@ func closeRefusedClient(ctx context.Context, client sidecar.Client, refusal erro
 // newActiveRun builds the record of one run from Forge's own request.
 func newActiveRun(request AgentRunRequest, sink eventadapters.EventSink, cancelCall context.CancelFunc) *activeRun {
 	return &activeRun{
-		runID:        request.RunID,
-		phase:        phaseForProfile(request.ProfileName),
-		profileName:  request.ProfileName,
-		allowedTools: request.AllowedTools,
-		sink:         sink,
-		cancelCall:   cancelCall,
+		runID:                 request.RunID,
+		phase:                 phaseForProfile(request.ProfileName),
+		profileName:           request.ProfileName,
+		allowedTools:          request.AllowedTools,
+		wantsStructuredOutput: len(request.OutputSchemaJSON) > 0,
+		sink:                  sink,
+		cancelCall:            cancelCall,
 	}
 }
 
@@ -681,6 +685,11 @@ func (adapter *sidecarCoreAdapter) handleGateRequest(params json.RawMessage) sha
 func (adapter *sidecarCoreAdapter) decideForRun(run *activeRun, gateParams gateRequestParams) sharedmodels.ToolCallDecision {
 	if problem := gateRequestProblem(run, gateParams); problem != "" {
 		return denyDecision(sharedmodels.RuleInvalidRequest, problem)
+	}
+	// The SDK hands back a run's output schema answer by calling its own StructuredOutput tool. The tool only
+	// records JSON, so a run that asked for structured output may always use it.
+	if run.wantsStructuredOutput && gateParams.ToolName == structuredOutputToolName {
+		return sharedmodels.ToolCallDecision{Allow: true, Capture: false, Rule: sharedmodels.RuleStructuredOutput, Reason: structuredOutputReason}
 	}
 	if !slices.Contains(run.allowedTools, gateParams.ToolName) {
 		return denyDecision(sharedmodels.RuleToolNotAllowed, fmt.Sprintf(toolNotAllowedReasonTemplate, gateParams.ToolName))

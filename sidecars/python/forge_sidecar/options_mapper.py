@@ -36,13 +36,25 @@ def to_query_options(params: AgentRunParams, gate: ToolGate, logger: logging.Log
         system_prompt=params.get("system_prompt") or None,
         model=params["model"],
         max_turns=params.get("max_turns"),
-        output_schema=params.get("output_schema_json"),
+        output_schema=without_schema_dialect(params.get("output_schema_json")),
         resume=params.get("resume_session_id") or None,
         cwd=params.get("working_directory") or None,
         pre_tool_use_hook=gate.decide_for_hook,
         can_use_tool=gate.decide,
         on_sdk_stderr=functools.partial(log_sdk_stderr, logger),
     )
+
+
+def without_schema_dialect(schema: dict | None) -> dict | None:
+    """Returns a copy of the schema without its top-level "$schema" key, or None when there is no schema.
+
+    Claude Code checks --json-schema with a validator that knows no draft 2020-12 meta-schema, so a declared
+    dialect fails the run before the model is called. The keywords Forge's output schemas use mean the same
+    without it.
+    """
+    if schema is None:
+        return None
+    return {key: value for key, value in schema.items() if key != "$schema"}
 
 
 def log_sdk_stderr(logger: logging.Logger, data: str) -> None:

@@ -46,22 +46,27 @@ func (rule costBudgetRule) ID() string { return CostBudgetRuleID }
 // Title returns "projected-cost-within-budget".
 func (rule costBudgetRule) Title() string { return costBudgetRuleTitle }
 
-// Check compares the projected monthly cost with the budget. Anything unknown is an error (fail closed).
+// Check compares the projected monthly cost with the budget. Anything unknown is an error (fail closed), except
+// a trigger that has no schedule: a run-on-demand workflow cannot be projected, so it gets a warning instead.
 func (rule costBudgetRule) Check(input LintInput) []designmodels.LintFinding {
 	// 1. There must be an intent with a usable budget.
 	if finding, found := checkCostBudgetIntent(input.Intent); found {
 		return []designmodels.LintFinding{finding}
 	}
-	// 2. Get the projection: the known cost, or ask the projector once.
+	// 2. A manual or webhook trigger without a known cost cannot be projected: warn and stop.
+	if finding, found := checkTriggerHasNoSchedule(input); found {
+		return []designmodels.LintFinding{finding}
+	}
+	// 3. Get the projection: the known cost, or ask the projector once.
 	projection, finding, found := rule.findProjection(input)
 	if found {
 		return []designmodels.LintFinding{finding}
 	}
-	// 3. The projected cost must be a real amount.
+	// 4. The projected cost must be a real amount.
 	if finding, found := checkProjectedCostIsValid(projection); found {
 		return []designmodels.LintFinding{finding}
 	}
-	// 4. Compare in whole cents: error over budget, warning near it, then the stale-price warning.
+	// 5. Compare in whole cents: error over budget, warning near it, then the stale-price warning.
 	findings := compareCostWithBudget(input, projection, !input.CostKnown)
 	if projection.PricesStale {
 		findings = append(findings, stalePriceWarning(projection))
@@ -95,6 +100,20 @@ func checkCostBudgetIntent(intent *intakemodels.IntentContract) (designmodels.Li
 		return costBudgetError("", "intent.budget.llm_usd_per_month", message), true
 	}
 	return designmodels.LintFinding{}, false
+}
+
+// checkTriggerHasNoSchedule returns a warning when the cost is unknown and the trigger is manual or a webhook,
+// because such a workflow has no runs per month to project. A known cost is still checked.
+func checkTriggerHasNoSchedule(input LintInput) (designmodels.LintFinding, bool) {
+	if input.CostKnown || input.Spec == nil {
+		return designmodels.LintFinding{}, false
+	}
+	triggerType := input.Spec.Trigger.Type
+	if triggerType != designmodels.SpecTriggerManual && triggerType != designmodels.SpecTriggerWebhook {
+		return designmodels.LintFinding{}, false
+	}
+	message := fmt.Sprintf("cost not checked against the budget: a %q trigger has no schedule, so runs per month are unknown", triggerType)
+	return newLintFinding(CostBudgetRuleID, designmodels.LintSeverityWarning, "", "trigger", message), true
 }
 
 // findProjection returns the projection to judge. When it cannot, it returns an error finding and true.
