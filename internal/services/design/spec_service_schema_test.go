@@ -46,6 +46,86 @@ func TestWorkflowSpecSchemaMatchesTheModel(t *testing.T) {
 	assertEveryObjectIsClosed(t, "#", schemaDocument)
 }
 
+// The schema says what the typescript compiler (the default build target) accepts, wherever a schema can say it,
+// so a spec that passes the schema and lint also compiles. The architect's output schema copies this schema.
+// Only rules that name other nodes (earlier nodes, direct successors, existing llm schemas) stay compile-only.
+// A store node's key is the hash of its idempotency_key parts, so without one every run shares one key.
+func TestWorkflowSpecSchemaSaysWhatTheTypeScriptCompilerAccepts(t *testing.T) {
+	var schemaDocument map[string]any
+	requireNoErrorInSchemaTest(t, json.Unmarshal(assets.WorkflowSpecSchemaJSON, &schemaDocument))
+	definitions := objectAt(t, schemaDocument, "$defs")
+	nodeDefinition := objectAt(t, definitions, "node")
+	nodeProperties := objectAt(t, nodeDefinition, "properties")
+	retryProperties := objectAt(t, objectAt(t, definitions, "retry"), "properties")
+	verifyProperties := objectAt(t, objectAt(t, definitions, "verify"), "properties")
+	const partPattern = `(run_id|[a-z][a-z0-9_]*\.out(\.[A-Za-z_][A-Za-z0-9_]*)?)`
+
+	checks := []struct {
+		name     string
+		actual   any
+		expected any
+	}{
+		{"in binding", objectAt(t, nodeProperties, "in")["additionalProperties"],
+			map[string]any{"type": "string", "pattern": `^[a-z][a-z0-9_]*\.out(\.[A-Za-z_][A-Za-z0-9_]*)?$`}},
+		{"idempotency_key", nodeProperties["idempotency_key"],
+			map[string]any{"type": "string", "pattern": `^(` + partPattern + `|sha256\(\s*` + partPattern + `(\s*,\s*` + partPattern + `)*\s*\))$`}},
+		{"on_fail", nodeProperties["on_fail"], map[string]any{"type": "string", "pattern": `^(stop|route\([a-z][a-z0-9_]*\))$`}},
+		{"retry on", retryProperties["on"], map[string]any{"type": "array", "items": map[string]any{"type": "string", "pattern": `^(429|5xx|timeout|5[0-9][0-9])$`}}},
+		{"retry max", retryProperties["max"], map[string]any{"type": "integer", "minimum": float64(0), "maximum": float64(10)}},
+		{"action uses", schemaConditionFor(t, nodeDefinition, "kind", "action")["properties"],
+			map[string]any{"uses": map[string]any{"type": "string", "pattern": "^mcp:[a-z0-9][a-z0-9-]*/[A-Za-z0-9][A-Za-z0-9_-]*$"}}},
+		{"verify assert", verifyProperties["assert"], map[string]any{"type": "array", "items": map[string]any{"type": "string",
+			"pattern": `^out(\.[A-Za-z_][A-Za-z0-9_]*)* +(==|!=) +('[^']*'|-?(0|[1-9][0-9]*)(\.[0-9]+)?([eE][+-]?[0-9]+)?|true|false|null)$`}}},
+		{"verify fixtures", verifyProperties["fixtures"], map[string]any{"type": "array", "items": map[string]any{"type": "string",
+			"pattern": `^([a-z0-9][a-z0-9_-]{0,63}|tests/fixtures/([A-Za-z0-9_-][A-Za-z0-9_.-]*/)*[A-Za-z0-9_-][A-Za-z0-9_.-]*\.json)$`}}},
+		{"writes need a key", schemaConditionFor(t, nodeDefinition, "effects", "write")["required"], []any{"idempotency_key"}},
+		{"store nodes need a key", schemaConditionFor(t, nodeDefinition, "kind", "store")["required"], []any{"idempotency_key"}},
+	}
+	for _, check := range checks {
+		if !reflect.DeepEqual(check.actual, check.expected) {
+			t.Errorf("%s: expected %v, got %v", check.name, check.expected, check.actual)
+		}
+	}
+}
+
+// schemaConditionFor returns the "then" of the node's allOf entry whose "if" names the property and value
+// (as a const, or inside an enum). It fails the test when there is none.
+func schemaConditionFor(t *testing.T, nodeDefinition map[string]any, propertyName string, value string) map[string]any {
+	t.Helper()
+	conditions, _ := nodeDefinition["allOf"].([]any)
+	for _, condition := range conditions {
+		conditionObject, _ := condition.(map[string]any)
+		ifObject, _ := conditionObject["if"].(map[string]any)
+		ifProperties, _ := ifObject["properties"].(map[string]any)
+		property, _ := ifProperties[propertyName].(map[string]any)
+		enumValues, _ := property["enum"].([]any)
+		if property["const"] == value || slicesContainsAny(enumValues, value) {
+			thenObject, _ := conditionObject["then"].(map[string]any)
+			return thenObject
+		}
+	}
+	t.Fatalf("expected an allOf entry for %s %q", propertyName, value)
+	return nil
+}
+
+// slicesContainsAny reports whether a decoded JSON list holds the string value.
+func slicesContainsAny(values []any, value string) bool {
+	for _, candidate := range values {
+		if candidate == value {
+			return true
+		}
+	}
+	return false
+}
+
+// requireNoErrorInSchemaTest stops the test when the schema cannot be decoded.
+func requireNoErrorInSchemaTest(t *testing.T, err error) {
+	t.Helper()
+	if err != nil {
+		t.Fatalf("the embedded schema is not JSON: %v", err)
+	}
+}
+
 // assertSchemaEnums checks the kind, effects, replay, backoff, trigger type and schema type enums.
 func assertSchemaEnums(t *testing.T, definitions map[string]any) {
 	t.Helper()

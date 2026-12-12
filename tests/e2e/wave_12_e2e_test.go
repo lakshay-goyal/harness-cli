@@ -793,7 +793,8 @@ func waveTwelveScriptWithUndeclaredVariantC(t *testing.T) string {
 	}
 	for _, entry := range script["core"].([]any) {
 		coreEntry := entry.(map[string]any)
-		if coreEntry["prompt_contains"] != "variant: c · style: autonomous" {
+		promptContains, _ := coreEntry["prompt_contains"].(string)
+		if !strings.HasPrefix(promptContains, "variant: c · ") {
 			continue
 		}
 		result := coreEntry["result"].(map[string]any)

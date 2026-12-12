@@ -40,7 +40,7 @@ function addOptionalOptions(options: QueryOptions, request: AgentRunParams): voi
     options.maxTurns = request.max_turns;
   }
   if (request.output_schema_json !== undefined && request.output_schema_json !== null) {
-    options.outputFormat = { type: "json_schema", schema: request.output_schema_json };
+    options.outputFormat = { type: "json_schema", schema: withoutSchemaDialect(request.output_schema_json) };
   }
   if (request.resume_session_id !== undefined && request.resume_session_id !== "") {
     options.resume = request.resume_session_id;
@@ -48,4 +48,13 @@ function addOptionalOptions(options: QueryOptions, request: AgentRunParams): voi
   if (request.working_directory !== undefined && request.working_directory !== "") {
     options.cwd = request.working_directory;
   }
+}
+
+// withoutSchemaDialect returns a copy of the schema without its top-level "$schema" key. Claude Code checks
+// --json-schema with a validator that knows no draft 2020-12 meta-schema, so a declared dialect fails the run
+// before the model is called. The keywords Forge's output schemas use mean the same without it.
+function withoutSchemaDialect(schema: Record<string, unknown>): Record<string, unknown> {
+  const copy = { ...schema };
+  delete copy.$schema;
+  return copy;
 }

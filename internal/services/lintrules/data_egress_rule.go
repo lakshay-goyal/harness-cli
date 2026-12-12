@@ -72,7 +72,7 @@ func newDataEgressError(nodeID string, path string, message string) designmodels
 }
 
 // egressReason returns why the node sends data off the machine, first that applies in the order llm, agent,
-// external write, connector; false when it keeps its data local.
+// external write, connector; false when it keeps its data local (a local filesystem read is not a connector).
 func egressReason(node designmodels.SpecNode) (string, bool) {
 	if node.Kind == designmodels.NodeKindLLM {
 		return "it is an llm node", true
@@ -83,10 +83,22 @@ func egressReason(node designmodels.SpecNode) (string, bool) {
 	if node.Effects == designmodels.NodeEffectExternalWrite {
 		return "it makes an external write", true
 	}
-	if node.Kind == designmodels.NodeKindAction && !isBlank(node.Uses) {
+	if node.Kind == designmodels.NodeKindAction && !isBlank(node.Uses) && !IsLocalFilesystemRead(node) {
 		return "it calls a connector", true
 	}
 	return "", false
+}
+
+// localFilesystemUsesPrefix starts the uses value of an action that works on files of this machine.
+const localFilesystemUsesPrefix = "mcp:filesystem/"
+
+// IsLocalFilesystemRead reports whether an action only reads or checks local files (uses mcp:filesystem/<operation>,
+// effects none or read). Such a node keeps its data on the machine. The data-handling summary uses the same rule.
+func IsLocalFilesystemRead(node designmodels.SpecNode) bool {
+	if node.Kind != designmodels.NodeKindAction || !strings.HasPrefix(node.Uses, localFilesystemUsesPrefix) {
+		return false
+	}
+	return node.Effects == designmodels.NodeEffectRead || node.Effects == designmodels.NodeEffectNone
 }
 
 // isHostName reports whether entry is a lower-case host name: at most 253 bytes, at least two labels split

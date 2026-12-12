@@ -33,6 +33,13 @@ const unexpectedCheckLineStart = "the first line is not the check line: "
 // nodeVersionPattern reads vMAJOR.MINOR.PATCH with an optional pre-release suffix, which the compare ignores.
 var nodeVersionPattern = regexp.MustCompile(`^v([0-9]+)\.([0-9]+)\.([0-9]+)(-[0-9A-Za-z.-]+)?$`)
 
+// nodeErrorLinePattern matches the line node prints for an uncaught error, such as
+// "SyntaxError: Invalid regular expression: missing /" or "Error [ERR_MODULE_NOT_FOUND]: Cannot find package 'x'".
+var nodeErrorLinePattern = regexp.MustCompile(`^[A-Za-z_$]*(Error|Exception)( \[[A-Za-z0-9_]+\])?: `)
+
+// nodeVersionFooterPattern matches the "Node.js v24.22.0" line node prints after an uncaught error.
+var nodeVersionFooterPattern = regexp.MustCompile(`^Node\.js v[0-9]`)
+
 // guardOutDirectory refuses an --out that is given but blank after trimming.
 func (service *compileService) guardOutDirectory(outDirectory string) error {
 	if outDirectory != "" && strings.TrimSpace(outDirectory) == "" {
@@ -94,7 +101,7 @@ func parseNodeVersion(versionText string) ([3]int, bool) {
 // {"ok":true,"nodes":<n>,"spec_hash":"<hash>"}; later lines are ignored.
 func evaluateCompileCheck(result processadapters.NodeRunResult, nodeCount int, specHash string) error {
 	if result.ExitCode != 0 {
-		return builderrors.NewErrCompileCheckFailed(result.ExitCode, LastNonBlankLine(string(result.Stderr)))
+		return builderrors.NewErrCompileCheckFailed(result.ExitCode, NodeFailureLine(string(result.Stderr)))
 	}
 	firstLine, _, _ := strings.Cut(string(result.Stdout), "\n")
 	firstLine = strings.TrimSuffix(firstLine, "\r")
@@ -116,6 +123,41 @@ func LastNonBlankLine(text string) string {
 		line := strings.TrimSpace(lines[index])
 		if line != "" {
 			return FirstCharactersOfCheckOutput(line)
+		}
+	}
+	return ""
+}
+
+// NodeFailureLine returns the stderr line that says why node failed, cut to 200 characters. Node ends every
+// uncaught error with its version ("Node.js v24.22.0"), so the last line alone never says what went wrong: the
+// detail is the first "<Name>Error: …" line, else the last non-blank line that is not the version footer
+// ("" when there is none).
+func NodeFailureLine(stderr string) string {
+	lines := strings.Split(stderr, "\n")
+	errorLine := firstNodeErrorLine(lines)
+	if errorLine == "" {
+		return FirstCharactersOfCheckOutput(lastLineBeforeNodeFooter(lines))
+	}
+	return FirstCharactersOfCheckOutput(errorLine)
+}
+
+// firstNodeErrorLine returns the first unindented line node prints for an uncaught error, or "".
+func firstNodeErrorLine(lines []string) string {
+	for _, line := range lines {
+		line = strings.TrimSuffix(line, "\r")
+		if nodeErrorLinePattern.MatchString(line) {
+			return strings.TrimSpace(line)
+		}
+	}
+	return ""
+}
+
+// lastLineBeforeNodeFooter returns the last non-blank line that is not node's version footer, or "".
+func lastLineBeforeNodeFooter(lines []string) string {
+	for index := len(lines) - 1; index >= 0; index-- {
+		line := strings.TrimSpace(lines[index])
+		if line != "" && !nodeVersionFooterPattern.MatchString(line) {
+			return line
 		}
 	}
 	return ""

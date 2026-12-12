@@ -64,3 +64,25 @@ def test_to_query_options_maps_request_and_never_preapproves_tools():
     assert [method for method, params in forge.asks] == ["gate.decide_tool_call", "gate.decide_tool_call"]
     assert "sdk stderr bytes=18" in log.text()
     assert "secret stderr text" not in log.text()
+
+
+def test_output_schema_dialect_is_dropped_and_the_rest_is_kept():
+    output_schema = {
+        "$schema": "https://json-schema.org/draft/2020-12/schema",
+        "$id": "urn:forge:schema:verdict:1",
+        "type": "object",
+        "properties": {"verdict": {"type": "string", "$schema": "kept-when-nested"}},
+    }
+    services, _, _ = build_test_services(answers=[])
+    gate = ToolGate(services, FULL_PARAMS["run_id"], "build", "builder", record_event)
+    logger, _ = memory_logger()
+
+    options = to_query_options(run_params(output_schema_json=output_schema), gate, logger)
+
+    # Claude Code's --json-schema check knows no 2020-12 meta-schema, so a declared dialect fails the whole run.
+    assert options.output_schema == {
+        "$id": "urn:forge:schema:verdict:1",
+        "type": "object",
+        "properties": {"verdict": {"type": "string", "$schema": "kept-when-nested"}},
+    }
+    assert output_schema["$schema"] == "https://json-schema.org/draft/2020-12/schema"

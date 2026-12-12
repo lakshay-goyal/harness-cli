@@ -148,6 +148,19 @@ func TestDataEgressRuleRequiresEgressOnNodesThatLeaveTheMachine(t *testing.T) {
 	})
 }
 
+// An action that only reads or touches local files (uses mcp:filesystem/<operation>, effects none or read) keeps its data on the
+// machine, so it needs no data_egress. A local file write and an external write still count as leaving it.
+func TestDataEgressRuleTreatsLocalFilesystemReadsAsLocal(t *testing.T) {
+	dataEgressRunCases(t, []dataEgressTestCase{
+		{name: "filesystem read", node: dataEgressNode("read_resume", designmodels.NodeKindAction, "mcp:filesystem/read_file", designmodels.NodeEffectRead), expected: nil},
+		{name: "filesystem with no effect", node: dataEgressNode("check_file", designmodels.NodeKindAction, "mcp:filesystem/stat", designmodels.NodeEffectNone), expected: nil},
+		{name: "filesystem write", node: dataEgressNode("save_copy", designmodels.NodeKindAction, "mcp:filesystem/write_file", designmodels.NodeEffectWrite), expected: []designmodels.LintFinding{dataEgressMissing("save_copy", "it calls a connector")}},
+		{name: "filesystem external write", node: dataEgressNode("upload", designmodels.NodeKindAction, "mcp:filesystem/write_file", designmodels.NodeEffectExternalWrite), expected: []designmodels.LintFinding{dataEgressMissing("upload", "it makes an external write")}},
+		{name: "a connector named like filesystem", node: dataEgressNode("sync", designmodels.NodeKindAction, "mcp:filesystem-cloud/read_file", designmodels.NodeEffectRead), expected: []designmodels.LintFinding{dataEgressMissing("sync", "it calls a connector")}},
+		{name: "another connector with read", node: dataEgressNode("read_mail", designmodels.NodeKindAction, "mcp:gmail/list_messages", designmodels.NodeEffectRead), expected: []designmodels.LintFinding{dataEgressMissing("read_mail", "it calls a connector")}},
+	})
+}
+
 // T18 (R19, E37; finder EC39): every data_egress entry must be a lower-case host name of at most 253 bytes.
 func TestDataEgressRuleRejectsEntriesThatAreNotHostNames(t *testing.T) {
 	longestLabelHost := dataEgressHostName([]int{63, 3})
