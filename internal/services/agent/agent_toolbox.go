@@ -46,6 +46,7 @@ type ToolboxDependencies struct {
 	SimulationService    simulate.SimulationService
 	AcceptanceService    verify.AcceptanceService
 	ReportRenderService  monitor.ReportRenderService
+	SavedAnswerService   intake.SavedAnswerService // .forge/answers.json: ask_user reuses and saves answers
 	Logger               *slog.Logger
 }
 

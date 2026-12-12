@@ -5,7 +5,8 @@
 ## What it does
 
 Intake asks first which framework or service the workflow is built with (D1670): `typescript`, `python`, `n8n`,
-`crewai`, `langgraph` or `agent-sdk`. This feature makes that answer drive the build and the deploy.
+`crewai`, `langgraph` or `agent-sdk`. This feature makes that answer drive the build and the deploy. The question's
+default is the framework `forge login` saved (D1696 in feature 007), else `typescript`.
 
 Forge still builds, verifies and simulates its own TypeScript project, because every check (L1 tests, the holistic
 judge, the simulated clock) runs on that runtime. After the TypeScript build passes, `forge build` **exports** the

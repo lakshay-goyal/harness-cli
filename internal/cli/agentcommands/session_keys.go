@@ -8,6 +8,7 @@ import (
 	"github.com/charmbracelet/bubbles/textinput"
 	tea "github.com/charmbracelet/bubbletea"
 
+	"harness_cli/internal/models/intakemodels"
 	"harness_cli/internal/models/sharedmodels"
 	"harness_cli/internal/requests"
 	"harness_cli/internal/services/agent"
@@ -238,6 +239,13 @@ func (model *sessionModel) changeEffort(level string) {
 	model.print(renderErrorLine(model.styles, "Effort must be one of: "+strings.Join(allowedEfforts, ", ")))
 }
 
+// The steps of the /login box, in the order it asks them.
+const (
+	loginStepKey = iota
+	loginStepModel
+	loginStepFramework
+)
+
 // openLoginInput shows a masked box for the OpenRouter key. The key never reaches the scrollback.
 func (model *sessionModel) openLoginInput() {
 	loginInput := textinput.New()
@@ -246,7 +254,9 @@ func (model *sessionModel) openLoginInput() {
 	loginInput.EchoCharacter = '•'
 	loginInput.Placeholder = "sk-or-…  (from https://openrouter.ai/settings/keys)"
 	loginInput.Focus()
+	model.loginStep = loginStepKey
 	model.loginKey = ""
+	model.loginModel = ""
 	model.loginInput = &loginInput
 }
 
@@ -258,12 +268,27 @@ func (model *sessionModel) openLoginModelInput(apiKey string) {
 	modelInput.SetValue(model.session.Model)
 	modelInput.CursorEnd()
 	modelInput.Focus()
+	model.loginStep = loginStepModel
 	model.loginKey = apiKey
 	model.loginInput = &modelInput
 }
 
-// handleLoginKey types into the login box. Enter on the key asks for the model; Enter on the model checks the key
-// and saves both. Esc cancels either step.
+// openLoginFrameworkInput shows the third login box: the framework Forge builds workflows with, filled with the
+// saved one so Enter keeps it. Intake still asks per project; this is only its default answer.
+func (model *sessionModel) openLoginFrameworkInput(modelID string) {
+	frameworkInput := textinput.New()
+	frameworkInput.Prompt = "Framework: "
+	frameworkInput.Placeholder = strings.Join(intakemodels.FrameworkOptions(), " · ")
+	frameworkInput.SetValue(model.dependencies.loginService.SavedFramework())
+	frameworkInput.CursorEnd()
+	frameworkInput.Focus()
+	model.loginStep = loginStepFramework
+	model.loginModel = modelID
+	model.loginInput = &frameworkInput
+}
+
+// handleLoginKey types into the login box. Enter on the key asks for the model, Enter on the model asks for the
+// framework, and Enter on the framework checks the key and saves all three. Esc cancels any step.
 func (model *sessionModel) handleLoginKey(key tea.KeyMsg) tea.Cmd {
 	switch key.String() {
 	case "esc", "ctrl+c":
@@ -271,30 +296,41 @@ func (model *sessionModel) handleLoginKey(key tea.KeyMsg) tea.Cmd {
 		model.print(renderNotice(model.styles, "Login cancelled."))
 		return nil
 	case "enter":
-		typedValue := strings.TrimSpace(model.loginInput.Value())
-		if model.loginKey == "" {
-			model.openLoginModelInput(typedValue)
-			return nil
-		}
-		apiKey := model.loginKey
-		model.closeLoginInput()
-		return model.saveLogin(apiKey, typedValue)
+		return model.advanceLogin(strings.TrimSpace(model.loginInput.Value()))
 	}
 	updatedInput, command := model.loginInput.Update(key)
 	model.loginInput = &updatedInput
 	return command
 }
 
-// closeLoginInput hides the login box and forgets the typed key.
-func (model *sessionModel) closeLoginInput() {
-	model.loginInput = nil
-	model.loginKey = ""
+// advanceLogin takes the typed value of the current step and opens the next box, or saves after the last one.
+func (model *sessionModel) advanceLogin(typedValue string) tea.Cmd {
+	if model.loginStep == loginStepKey {
+		model.openLoginModelInput(typedValue)
+		return nil
+	}
+	if model.loginStep == loginStepModel {
+		model.openLoginFrameworkInput(typedValue)
+		return nil
+	}
+	apiKey := model.loginKey
+	modelID := model.loginModel
+	model.closeLoginInput()
+	return model.saveLogin(apiKey, modelID, strings.ToLower(typedValue))
 }
 
-// saveLogin checks the key with OpenRouter and saves it with the model, on a Bubble Tea command so the screen
-// stays responsive.
-func (model *sessionModel) saveLogin(apiKey string, modelID string) tea.Cmd {
-	request := requests.LoginRequest{APIKey: apiKey, Model: modelID}
+// closeLoginInput hides the login box and forgets the typed key and model.
+func (model *sessionModel) closeLoginInput() {
+	model.loginInput = nil
+	model.loginStep = loginStepKey
+	model.loginKey = ""
+	model.loginModel = ""
+}
+
+// saveLogin checks the key with OpenRouter and saves it with the model and the framework, on a Bubble Tea command
+// so the screen stays responsive.
+func (model *sessionModel) saveLogin(apiKey string, modelID string, framework string) tea.Cmd {
+	request := requests.LoginRequest{APIKey: apiKey, Model: modelID, Framework: framework}
 	if err := request.Validate(); err != nil {
 		model.print(renderErrorLine(model.styles, err.Error()))
 		return nil
@@ -305,11 +341,11 @@ func (model *sessionModel) saveLogin(apiKey string, modelID string) tea.Cmd {
 	return func() tea.Msg {
 		defer cancel()
 		credentials, err := loginService.Login(turnContext, request)
-		return loginFinishedMessage{maskedKey: maskAPIKey(apiKey), model: credentials.Model, err: err}
+		return loginFinishedMessage{maskedKey: maskAPIKey(apiKey), model: credentials.Model, framework: credentials.Framework, err: err}
 	}
 }
 
-// handleLoginFinished reports the login and switches the session to the saved model.
+// handleLoginFinished reports the login, with the saved framework, and switches the session to the saved model.
 func (model *sessionModel) handleLoginFinished(message loginFinishedMessage) tea.Cmd {
 	if message.err != nil {
 		model.print(renderErrorLine(model.styles, message.err.Error()))
@@ -320,7 +356,7 @@ func (model *sessionModel) handleLoginFinished(message loginFinishedMessage) tea
 		model.session.Model = message.model
 	}
 	model.print(model.styles.bulletDone.Render(glyphBullet) + " Logged in to OpenRouter with key " + message.maskedKey +
-		" · model " + sanitizeScreenText(model.session.Model))
+		" · model " + sanitizeScreenText(model.session.Model) + " · framework " + sanitizeScreenText(message.framework))
 	return nil
 }
 

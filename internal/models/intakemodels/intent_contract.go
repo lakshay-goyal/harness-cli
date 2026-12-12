@@ -52,6 +52,11 @@ const (
 	FrameworkAgentSDK   = "agent-sdk"
 )
 
+// FrameworkOptions lists every framework the framework slot offers, in the order intake and `forge login` show them.
+func FrameworkOptions() []string {
+	return []string{FrameworkTypeScript, FrameworkPython, FrameworkN8n, FrameworkCrewAI, FrameworkLangGraph, FrameworkAgentSDK}
+}
+
 // IntentContract is what Forge saves in .forge/intent.yaml: what the user wants automated and how success is measured.
 type IntentContract struct {
 	SchemaVersion       int                  `yaml:"schema_version" json:"schema_version"`

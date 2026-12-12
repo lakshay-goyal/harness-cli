@@ -57,7 +57,7 @@ const (
 
 // The task rules of each interviewer call, one paragraph each (spec S29 §4.5).
 const (
-	intakeRulesProposeQuestions = "In `prefills`, give a value only for an open slot that the goal states outright, and copy the exact words of the goal into `evidence`. Never pre-fill framework, autonomy, irreversible_actions or accounts. In `questions`, rewrite each open slot's question in one short, plain sentence that fits this goal; keep the meaning."
+	intakeRulesProposeQuestions = "In `prefills`, give a value only for an open slot that the goal states outright, and copy the exact words of the goal into `evidence`. Never pre-fill framework, autonomy, irreversible_actions or accounts. In `questions`, rewrite each open slot's question so a non-technical person understands it at once: plain everyday words, no jargon, at most 25 words, fitted to this goal, then a short example of a good answer (\"For example: ...\"); keep the meaning."
 	intakeRulesDraftCriteria    = "Write 1 to 8 success criteria. Each one must be checkable: `deterministic` with a number or a yes/no fact, `simulated-clock` for time and schedule behaviour, or `judge` with a `rubric` path such as `rubrics/tone.md`. Do not use vague words such as \"good\", \"high quality\" or \"engaging\"."
 	intakeRulesRewriteCriteria  = "Rewrite each criterion so the reason no longer applies. Keep its id and its intent."
 )
@@ -97,6 +97,7 @@ type IntakeDependencies struct {
 	ProfileService   shared.ProfileService               // S08
 	CoreAdapter      coreadapters.CoreAdapter            // S07
 	EventSink        eventadapters.EventSink             // S07 (EventLogService in production)
+	SavedAnswers     SavedAnswerService                  // .forge/answers.json: answers reused by later interviews
 }
 
 // IntakeSettings are plain values from wiring.
@@ -129,6 +130,8 @@ type intakeProgress struct {
 	reworded            map[string]sharedmodels.Question // slot id → the interviewer's wording (Text, Recommended)
 	unconfirmedPrefills map[string]string                // slot id → pre-filled value, removed when the slot is answered
 	runIdentifier       string                           // the run id of every question and answer event
+	useSavedAnswers     bool                             // false for an --answers file run: the file alone answers
+	plainSlots          map[string]bool                  // slots the user forgot or changed: never pre-filled from the goal or reworded
 }
 
 // RunIntake interviews the user about the goal and saves .forge/intent.yaml as an unsigned draft.
@@ -153,9 +156,9 @@ func (service *intakeService) RunIntake(ctx context.Context, request requests.In
 	if err != nil {
 		return nil, err
 	}
-	// 7. Start the draft with only the goal and the recipe.
-	intent := &intakemodels.IntentContract{SchemaVersion: intakemodels.CurrentIntentSchemaVersion, Goal: goal, RecipeID: intakeRecipeID(recipe)}
-	progress, err := service.newIntakeProgress()
+	// 7. Start the draft with only the goal and the recipe, then fill in every answer the user already gave in an
+	//    earlier interview, so it is not asked again.
+	intent, progress, err := service.startDraftWithSavedAnswers(goal, recipe, request)
 	if err != nil {
 		return nil, err
 	}
@@ -193,6 +196,159 @@ func (service *intakeService) prepareIntakePhase() error {
 	return service.startIntakePhase()
 }
 
+// startDraftWithSavedAnswers starts the draft and the interview's progress, then reuses the saved answers. Answers
+// the user asked to forget, and answers that no longer fit their slot, are asked again. A run answered from an
+// --answers file neither reads nor writes the saved answers, so the file alone decides.
+func (service *intakeService) startDraftWithSavedAnswers(goal string, recipe *intakemodels.Recipe, request requests.IntakeRequest) (*intakemodels.IntentContract, *intakeProgress, error) {
+	intent := &intakemodels.IntentContract{SchemaVersion: intakemodels.CurrentIntentSchemaVersion, Goal: goal, RecipeID: intakeRecipeID(recipe)}
+	progress, err := service.newIntakeProgress()
+	if err != nil {
+		return nil, nil, err
+	}
+	progress.useSavedAnswers = !request.AnswersFlagGiven
+	if err := service.saveAnswerChanges(intent, recipe, request, progress); err != nil {
+		return nil, nil, err
+	}
+	if err := service.reuseSavedAnswers(intent, recipe, request.ForgetAnswers, progress); err != nil {
+		return nil, nil, err
+	}
+	return intent, progress, nil
+}
+
+// saveAnswerChanges makes the requirements the user changed outside the interview their saved answers, so they
+// win over the old answer and over the goal's wording. The goal may be reworded with the change, so every saved
+// answer moves to the new goal. A change to a safety slot (autonomy, irreversible actions) is offered as the
+// question's default instead: the user confirms it with one Enter.
+func (service *intakeService) saveAnswerChanges(intent *intakemodels.IntentContract, recipe *intakemodels.Recipe, request requests.IntakeRequest, progress *intakeProgress) error {
+	for _, slotID := range request.ForgetAnswers {
+		progress.plainSlots[slotID] = true
+	}
+	if !progress.useSavedAnswers || len(request.ChangeAnswers) == 0 {
+		return nil
+	}
+	slotsByID := openSlotsByID(service.dependencies.SlotEngine.OpenSlots(intent, recipeWithEverySlot(recipe)))
+	changedValues, err := guardAnswerChangesHaveKnownSlots(request.ChangeAnswers, slotsByID)
+	if err != nil {
+		return err
+	}
+	if err := service.dependencies.SavedAnswers.MoveAnswersToGoal(intent.Goal); err != nil {
+		return err
+	}
+	for _, change := range request.ChangeAnswers {
+		slot := slotsByID[change.Slot]
+		values, isPending := changedValues[slot.ID]
+		if !isPending {
+			continue
+		}
+		delete(changedValues, slot.ID)
+		progress.plainSlots[slot.ID] = true
+		if err := service.saveAnswerChange(slot, values, intent.Goal, progress); err != nil {
+			return err
+		}
+	}
+	return nil
+}
+
+// saveAnswerChange replaces the slot's saved answer with the changed values, or, for a safety slot, forgets the
+// saved answer and offers the change as the default.
+func (service *intakeService) saveAnswerChange(slot intakemodels.RecipeSlot, values []string, goal string, progress *intakeProgress) error {
+	if shared.IsOneOf(slot.ID, intakeConfirmWhenGoalChangesSlots) {
+		offerSavedAnswerAsDefault(slot, intakemodels.SavedAnswer{Values: values}, progress)
+		return service.dependencies.SavedAnswers.ForgetSlotAnswers([]string{slot.ID})
+	}
+	changed := intakemodels.SavedAnswer{Slot: slot.ID, Goal: goal, Question: slot.Question, Values: values}
+	return service.dependencies.SavedAnswers.RememberAnswer(changed)
+}
+
+// recipeWithEverySlot copies the recipe and adds the canary_runs slot, so every slot the interview can ask is in it.
+func recipeWithEverySlot(recipe *intakemodels.Recipe) *intakemodels.Recipe {
+	everySlot := intakemodels.Recipe{}
+	if recipe != nil {
+		everySlot = *recipe
+	}
+	everySlot.Slots = withIntakeCanaryRunsSlot(everySlot.Slots)
+	return &everySlot
+}
+
+// reuseSavedAnswers forgets the answers the user wants to give again, then writes every other saved answer into
+// the draft. A slot that a saved answer filled is no longer open, so the interview does not ask it.
+func (service *intakeService) reuseSavedAnswers(intent *intakemodels.IntentContract, recipe *intakemodels.Recipe, forgetSlotIDs []string, progress *intakeProgress) error {
+	if !progress.useSavedAnswers {
+		return nil
+	}
+	if err := service.dependencies.SavedAnswers.ForgetSlotAnswers(forgetSlotIDs); err != nil {
+		return err
+	}
+	savedAnswers, err := service.dependencies.SavedAnswers.LoadSavedAnswers()
+	if err != nil {
+		return err
+	}
+	// A saved answer can open a new slot (autonomy L2 adds canary_runs), so apply until nothing more fits.
+	for pass := 0; pass <= len(savedAnswers.Answers); pass++ {
+		if service.applySavedAnswers(intent, recipe, savedAnswers.Answers, progress) == 0 {
+			break
+		}
+	}
+	return nil
+}
+
+// applySavedAnswers writes each saved answer, in the order the user gave them, into its slot when the slot is still
+// open and accepts it, and returns how many it wrote. A saved answer the slot refuses (it no longer fits) is
+// skipped, so that slot is asked again. A safety slot answered for another goal is asked again, with the saved
+// value offered as the default.
+func (service *intakeService) applySavedAnswers(intent *intakemodels.IntentContract, recipe *intakemodels.Recipe, savedAnswers []intakemodels.SavedAnswer, progress *intakeProgress) int {
+	openSlots := openSlotsByID(service.dependencies.SlotEngine.OpenSlots(intent, service.interviewRecipe(recipe, intent)))
+	appliedCount := 0
+	for _, savedAnswer := range savedAnswers {
+		slot, isOpen := openSlots[savedAnswer.Slot]
+		if !isOpen || len(savedAnswer.Values) == 0 {
+			continue
+		}
+		if !isSavedAnswerForThisGoal(savedAnswer, intent.Goal) {
+			offerSavedAnswerAsDefault(slot, savedAnswer, progress)
+			continue
+		}
+		replayQuestion := sharedmodels.Question{ID: slot.ID, Slot: slot.ID, Default: slot.Default}
+		if service.acceptAnswer(intent, slot, replayQuestion, savedSlotAnswer(slot, savedAnswer)) != "" {
+			service.logger.Info("a saved answer no longer fits its slot; asking again", "slot", slot.ID)
+			continue
+		}
+		delete(openSlots, slot.ID)
+		appliedCount++
+	}
+	return appliedCount
+}
+
+// savedSlotAnswer replays a saved answer. A default the user took is taken again (today's default, recorded as
+// assumed, as in the interview); any other answer is replayed with its values.
+func savedSlotAnswer(slot intakemodels.RecipeSlot, savedAnswer intakemodels.SavedAnswer) sharedmodels.Answer {
+	if savedAnswer.Assumed && !IsBlank(slot.Default) {
+		return sharedmodels.Answer{QuestionID: slot.ID, UsedDefault: true}
+	}
+	return sharedmodels.Answer{QuestionID: slot.ID, Values: savedAnswer.Values}
+}
+
+// offerSavedAnswerAsDefault makes the saved value the default of the slot's question, like a value read from the
+// goal, so the user keeps it with one Enter. A value that is not one of the slot's options is not offered.
+func offerSavedAnswerAsDefault(slot intakemodels.RecipeSlot, savedAnswer intakemodels.SavedAnswer, progress *intakeProgress) {
+	offeredValue := strings.Join(savedAnswer.Values, slotAnswerSeparator)
+	if len(slot.Options) > 0 && !isOneOfIgnoringCase(offeredValue, slot.Options) {
+		return
+	}
+	progress.unconfirmedPrefills[slot.ID] = offeredValue
+}
+
+// openSlotsByID indexes the slots that are not filled yet by slot id.
+func openSlotsByID(states []intakemodels.SlotState) map[string]intakemodels.RecipeSlot {
+	openSlots := map[string]intakemodels.RecipeSlot{}
+	for _, state := range states {
+		if !state.Filled {
+			openSlots[state.Slot.ID] = state.Slot
+		}
+	}
+	return openSlots
+}
+
 // interviewAndAssumeDefaults interviews the user, then takes the default of every slot left open.
 func (service *intakeService) interviewAndAssumeDefaults(ctx context.Context, intent *intakemodels.IntentContract, recipe *intakemodels.Recipe, useDefaults bool, prompter shared.Prompter, progress *intakeProgress) error {
 	if err := service.runInterview(ctx, intent, recipe, useDefaults, prompter, progress); err != nil {
@@ -227,6 +383,7 @@ func (service *intakeService) newIntakeProgress() (*intakeProgress, error) {
 		reworded:            map[string]sharedmodels.Question{},
 		unconfirmedPrefills: map[string]string{},
 		runIdentifier:       runIdentifier,
+		plainSlots:          map[string]bool{},
 	}
 	return progress, nil
 }
@@ -278,7 +435,7 @@ func withIntakeCanaryRunsSlot(slots []intakemodels.RecipeSlot) []intakemodels.Re
 	}
 	canarySlot := intakemodels.RecipeSlot{
 		ID:          intakeCanaryRunsSlotID,
-		Question:    "How many of the first runs do you want to approve before it runs on its own?",
+		Question:    "How many of its first runs do you want to check yourself before it runs alone? For example: 3",
 		Default:     defaultIntakeCanaryRuns,
 		Leverage:    99,
 		Required:    true,
@@ -409,10 +566,27 @@ func (service *intakeService) askWithRetries(ctx context.Context, intent *intake
 		rejectionReason = service.acceptAnswer(intent, slot, question, answer)
 		if rejectionReason == "" {
 			recordConfirmedPrefill(intent, slot.ID, progress)
-			return nil
+			return service.rememberSlotAnswer(intent, slot.ID, question, answer, progress)
 		}
 	}
 	return intakeerrors.NewErrIntakeAnswerRejected(slot.ID, maxAnswerAttempts, rejectionReason)
+}
+
+// rememberSlotAnswer saves the accepted answer to .forge/answers.json: its values as given (never re-split, so an
+// answer holding a comma stays one value), the goal it was given for, and whether the user took the default.
+func (service *intakeService) rememberSlotAnswer(intent *intakemodels.IntentContract, slotID string, question sharedmodels.Question, answer sharedmodels.Answer, progress *intakeProgress) error {
+	recorded, isRecorded := findAssumption(intent, slotID)
+	if !progress.useSavedAnswers || !isRecorded {
+		return nil
+	}
+	values := []string{}
+	for _, value := range intakeAnswerValues(question, answer) {
+		if !IsBlank(value) {
+			values = append(values, value)
+		}
+	}
+	savedAnswer := intakemodels.SavedAnswer{Slot: slotID, Goal: intent.Goal, Question: question.Text, Values: values, Assumed: recorded.Assumed}
+	return service.dependencies.SavedAnswers.RememberAnswer(savedAnswer)
 }
 
 // recordConfirmedPrefill forgets a pre-fill once its slot is answered. Keeping the pre-filled value with
@@ -632,11 +806,11 @@ func (service *intakeService) applyPrefills(intent *intakemodels.IntentContract,
 // short, does not ask for a credential (feature 006) and the reworded question is still valid; it never changes the id, slot, kind, options, default or why.
 func (service *intakeService) rewordQuestion(question sharedmodels.Question, progress *intakeProgress) sharedmodels.Question {
 	proposed, hasProposal := progress.reworded[question.Slot]
-	if !hasProposal {
+	if !hasProposal || progress.plainSlots[question.Slot] {
 		return question
 	}
 	rewordedText := sanitizeIntakeModelText(proposed.Text)
-	if !service.isModelTextAcceptable(rewordedText) || asksForCredential(rewordedText) {
+	if !service.isModelTextAcceptable(rewordedText) || AsksForCredential(rewordedText) {
 		return question
 	}
 	reworded := question

@@ -46,7 +46,7 @@ func (observer *recordingObserver) ToolFinished(call ToolCall, result ToolResult
 // newTestAgent builds the agent on a fake model with a toolbox rooted in projectDirectory. Only the tools that
 // need no phase service (read_project_file, ask_user) are called in these tests.
 func newTestAgent(chatClient *testutil.FakeChatClient, projectDirectory string) AgentService {
-	toolbox := NewToolbox(ToolboxDependencies{Logger: testutil.DiscardLogger()}, ToolboxSettings{ProjectDirectory: projectDirectory})
+	toolbox := NewToolbox(ToolboxDependencies{SavedAnswerService: newTestSavedAnswerService(), Logger: testutil.DiscardLogger()}, ToolboxSettings{ProjectDirectory: projectDirectory})
 	return NewAgentService(AgentDependencies{ChatClient: chatClient, Tools: toolbox, Logger: testutil.DiscardLogger()})
 }
 

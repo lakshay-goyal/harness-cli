@@ -29,3 +29,13 @@ func TestToLoginDTOHidesAShortKeyWhole(t *testing.T) {
 		t.Errorf("expected a short key to be hidden whole, got %q", loginDTO.MaskedKey)
 	}
 }
+
+func TestToLoginDTOShowsTheModelAndTheFramework(t *testing.T) {
+	credentials := sharedmodels.Credentials{OpenRouterAPIKey: testutil.TestOpenRouterAPIKey, Model: "deepseek/deepseek-r1", Framework: "crewai"}
+
+	loginDTO := ToLoginDTO(credentials)
+
+	if loginDTO.Model != "deepseek/deepseek-r1" || loginDTO.Framework != "crewai" {
+		t.Errorf("expected model deepseek/deepseek-r1 and framework crewai, got %q and %q", loginDTO.Model, loginDTO.Framework)
+	}
+}

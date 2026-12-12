@@ -9,9 +9,10 @@ import (
 
 // Limits for the intake and sign requests.
 const (
-	maxIntakeGoalLength  = 500 // same limit as the init goal
-	maxAnswersPathLength = 4096
-	maxSignerNameLength  = 100
+	maxIntakeGoalLength    = 500 // same limit as the init goal
+	maxAnswersPathLength   = 4096
+	maxChangedAnswerLength = 500
+	maxSignerNameLength    = 100
 	// DefaultSignerName is used when `forge intent sign` gets no --signed-by flag.
 	DefaultSignerName = "user"
 )
@@ -22,15 +23,32 @@ type IntakeRequest struct {
 	AnswersPath      string // empty = ask in the terminal
 	AnswersFlagGiven bool   // true when --answers was on the command line, even with an empty value
 	UseDefaults      bool
+	ForgetAnswers    []string             // slot ids whose saved answers are dropped, so the interview asks them again
+	ChangeAnswers    []IntakeAnswerChange // new answers the user gave outside the interview; they replace the saved ones
 }
 
-// Validate checks the shape: goal not blank and at most 500 runes; the answers path, when the flag was
-// given, not blank and at most 4096 runes.
+// IntakeAnswerChange is one requirement the user changed: the slot and the new answer in the user's words.
+type IntakeAnswerChange struct {
+	Slot   string `json:"slot"`
+	Answer string `json:"answer"`
+}
+
+// Validate checks the shape: goal not blank and at most 500 runes; no blank slot id to forget; every change has
+// a slot and an answer of at most 500 runes; the answers path, when the flag was given, not blank and at most
+// 4096 runes.
 func (request IntakeRequest) Validate() error {
 	if err := validators.RequireNotBlank("goal", request.Goal); err != nil {
 		return err
 	}
 	if err := validators.RequireMaxLength("goal", request.Goal, maxIntakeGoalLength); err != nil {
+		return err
+	}
+	for _, slotID := range request.ForgetAnswers {
+		if err := validators.RequireNotBlank("forget_answers", slotID); err != nil {
+			return err
+		}
+	}
+	if err := validateAnswerChanges(request.ChangeAnswers); err != nil {
 		return err
 	}
 	if !request.AnswersFlagGiven {
@@ -40,6 +58,22 @@ func (request IntakeRequest) Validate() error {
 		return err
 	}
 	return validators.RequireMaxLength("answers", request.AnswersPath, maxAnswersPathLength)
+}
+
+// validateAnswerChanges checks that every change names a slot and gives a short answer.
+func validateAnswerChanges(changes []IntakeAnswerChange) error {
+	for _, change := range changes {
+		if err := validators.RequireNotBlank("change_answers.slot", change.Slot); err != nil {
+			return err
+		}
+		if err := validators.RequireNotBlank("change_answers.answer", change.Answer); err != nil {
+			return err
+		}
+		if err := validators.RequireMaxLength("change_answers.answer", change.Answer, maxChangedAnswerLength); err != nil {
+			return err
+		}
+	}
+	return nil
 }
 
 // SignIntentRequest is the input of `forge intent sign`.

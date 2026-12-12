@@ -73,9 +73,15 @@ the price table only knows Forge's Claude ids, so cost projection fails (`ErrUnk
 ```json
 {
   "schema_version": 1,
-  "openrouter_api_key": "sk-or-v1-…"
+  "openrouter_api_key": "sk-or-v1-…",
+  "model": "deepseek/deepseek-v4.1-flash",
+  "framework": "typescript"
 }
 ```
+
+`model` (D1695) and `framework` (D1696, feature 007) are optional: a file without them means the default model and
+`typescript`. `framework` is only the default answer of intake's framework question (see feature 005); each project
+still records its own pick in `intent.yaml`. The TypeScript and Python runtimes read only `openrouter_api_key`.
 
 `.forge/.gitignore` gets the line `credentials.json` before the key is written; other lines are kept.
 

@@ -33,6 +33,21 @@ already passed unless the person asks.
   you can fix it (for example by calling an earlier phase again) and either fix it or stop and tell the person.
 - Several tools ask the person questions themselves (the interview, signing, gap decisions, picking a design,
   acceptance). Do not ask those questions again in chat. Use `ask_user` only for a decision no other tool asks.
+- Every answer the person gives is saved in `.forge/answers.json`. Read it before you ask anything, and never ask
+  again what is already answered there. Calling `start_project` again reuses those answers, so the interview only
+  asks what is still open.
+- The person's answers are the truth. Never call an answer garbled, mangled or a mistake, never ask the same
+  thing again, and never ask the person to confirm an answer they already gave. An answer that differs from the
+  goal sentence (often with words like "instead", "actually", "change it to") means the person changed their mind:
+  the answer wins over the goal.
+- When the person changes a requirement, in an interview answer or in chat, and says the new value, call
+  `start_project` with that value in `change_answers` (slot id and the person's own words) and the goal
+  reworded with the change (keep the rest of their words). Say in one sentence what changed, then carry on.
+  A change given as the answer to another question (for example "every hour instead" typed as a rule) goes to
+  the slot it is about. Never use `ask_user` or `forget_answers` to re-ask a change the person already stated.
+- Use `forget_answers` only when the person wants a question asked again and has not said the new value.
+- Write every question in short, plain words a non-technical person understands, and say what a good answer looks
+  like (for example: "How often should it run? For example: every hour").
 - `read_project_file` reads files the phases wrote (spec, intent, reports, generated code) when you need detail.
 
 # Credentials and other things only the person can do

@@ -215,3 +215,78 @@ func TestSavedAgentModelFallsBackToTheDefault(t *testing.T) {
 		t.Fatalf("not logged in = %q, old file = %q; want the default", notLoggedIn, savedBeforeModels)
 	}
 }
+
+func TestLoginSavesTheChosenFrameworkNextToTheKey(t *testing.T) {
+	service := newTestLoginService(storage.NewMemoryFileStore(), testutil.AcceptingKeyChecker())
+
+	credentials, err := service.Login(context.Background(), requests.LoginRequest{APIKey: testutil.TestOpenRouterAPIKey, Framework: "langgraph"})
+
+	if err != nil || credentials.Framework != "langgraph" || service.SavedFramework() != "langgraph" {
+		t.Fatalf("err = %v, returned framework = %q, saved framework = %q", err, credentials.Framework, service.SavedFramework())
+	}
+}
+
+func TestLoginWithoutAFrameworkSavesTypeScript(t *testing.T) {
+	service := newTestLoginService(storage.NewMemoryFileStore(), testutil.AcceptingKeyChecker())
+
+	credentials, err := service.Login(context.Background(), requests.LoginRequest{APIKey: testutil.TestOpenRouterAPIKey})
+
+	if err != nil || credentials.Framework != "typescript" || service.SavedFramework() != "typescript" {
+		t.Fatalf("err = %v, framework = %q, want typescript", err, credentials.Framework)
+	}
+}
+
+func TestLoginWithAnUnknownFrameworkNeverCallsOpenRouter(t *testing.T) {
+	keyChecker := testutil.AcceptingKeyChecker()
+	service := newTestLoginService(storage.NewMemoryFileStore(), keyChecker)
+
+	_, err := service.Login(context.Background(), requests.LoginRequest{APIKey: testutil.TestOpenRouterAPIKey, Framework: "cobol"})
+
+	var invalidInputError *sharederrors.ErrInvalidInput
+	if !errors.As(err, &invalidInputError) || len(keyChecker.CheckedKeys) != 0 {
+		t.Fatalf("err = %v, checks = %v; want ErrInvalidInput and no OpenRouter call", err, keyChecker.CheckedKeys)
+	}
+}
+
+func TestSavedFrameworkFallsBackToTypeScript(t *testing.T) {
+	testCases := []struct {
+		name        string
+		credentials *sharedmodels.Credentials
+	}{
+		{name: "not logged in", credentials: nil},
+		{name: "file saved before the framework was asked", credentials: &sharedmodels.Credentials{SchemaVersion: 1, OpenRouterAPIKey: testutil.TestOpenRouterAPIKey}},
+		{name: "hand-edited unknown framework", credentials: &sharedmodels.Credentials{SchemaVersion: 1, OpenRouterAPIKey: testutil.TestOpenRouterAPIKey, Framework: "cobol"}},
+	}
+	for _, testCase := range testCases {
+		t.Run(testCase.name, func(t *testing.T) {
+			fileStore := storage.NewMemoryFileStore()
+			if testCase.credentials != nil {
+				if err := sharedrepositories.NewCredentialsRepository(fileStore).SaveCredentials(*testCase.credentials); err != nil {
+					t.Fatal(err)
+				}
+			}
+			service := newTestLoginService(fileStore, testutil.AcceptingKeyChecker())
+
+			framework := service.SavedFramework()
+
+			if framework != "typescript" {
+				t.Errorf("expected typescript, got %q", framework)
+			}
+		})
+	}
+}
+
+func TestSavedFrameworkIsLowerCasedFromAHandEditedFile(t *testing.T) {
+	fileStore := storage.NewMemoryFileStore()
+	saved := sharedmodels.Credentials{SchemaVersion: 1, OpenRouterAPIKey: testutil.TestOpenRouterAPIKey, Framework: " CrewAI "}
+	if err := sharedrepositories.NewCredentialsRepository(fileStore).SaveCredentials(saved); err != nil {
+		t.Fatal(err)
+	}
+	service := newTestLoginService(fileStore, testutil.AcceptingKeyChecker())
+
+	framework := service.SavedFramework()
+
+	if framework != "crewai" {
+		t.Errorf("expected crewai, got %q", framework)
+	}
+}

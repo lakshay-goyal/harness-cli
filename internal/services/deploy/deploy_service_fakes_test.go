@@ -454,6 +454,10 @@ func (service *deployFakeLoginService) SavedAgentModel() string {
 	return sharedmodels.DefaultAgentModel
 }
 
+func (service *deployFakeLoginService) SavedFramework() string {
+	return intakemodels.FrameworkTypeScript
+}
+
 func (service *deployFakeLoginService) SavedOpenRouterAPIKey() (string, error) {
 	return service.apiKey, service.err
 }

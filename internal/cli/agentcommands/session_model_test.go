@@ -10,6 +10,7 @@ import (
 
 	"harness_cli/internal/apperrors/agenterrors"
 	"harness_cli/internal/apperrors/sharederrors"
+	"harness_cli/internal/models/intakemodels"
 	"harness_cli/internal/models/sharedmodels"
 	"harness_cli/internal/requests"
 	"harness_cli/internal/services/agent"
@@ -38,19 +39,25 @@ func (service *fakeAgentService) ToolNames() []string {
 
 // fakeLoginService has a saved key when savedKey is not empty, and records the keys it was asked to save.
 type fakeLoginService struct {
-	savedKey    string
-	loginCalls  []string
-	loginModels []string
-	loginError  error
+	savedKey        string
+	loginCalls      []string
+	loginModels     []string
+	loginFrameworks []string
+	loginError      error
 }
 
 func (service *fakeLoginService) Login(_ context.Context, request requests.LoginRequest) (sharedmodels.Credentials, error) {
 	service.loginCalls = append(service.loginCalls, request.APIKey)
 	service.loginModels = append(service.loginModels, request.Model)
+	service.loginFrameworks = append(service.loginFrameworks, request.Framework)
 	if service.loginError != nil {
 		return sharedmodels.Credentials{}, service.loginError
 	}
-	return sharedmodels.Credentials{OpenRouterAPIKey: request.APIKey, Model: request.Model}, nil
+	return sharedmodels.Credentials{OpenRouterAPIKey: request.APIKey, Model: request.Model, Framework: request.Framework}, nil
+}
+
+func (service *fakeLoginService) SavedFramework() string {
+	return intakemodels.FrameworkTypeScript
 }
 
 func (service *fakeLoginService) SavedAgentModel() string {
@@ -296,6 +303,8 @@ func TestLoginBoxSavesTheKeyWithoutPrintingIt(t *testing.T) {
 	maskedView := model.View()
 	typeText(model, secretKey)
 	modelView := model.View()
+	model.route(tea.KeyMsg{Type: tea.KeyEnter})
+	frameworkView := model.View()
 	command := model.route(tea.KeyMsg{Type: tea.KeyEnter})
 	model.route(command())
 
@@ -305,7 +314,10 @@ func TestLoginBoxSavesTheKeyWithoutPrintingIt(t *testing.T) {
 	if loginService.loginModels[0] != "claude-opus-5-5" {
 		t.Errorf("login model = %q, want the session's model kept by Enter", loginService.loginModels[0])
 	}
-	for _, screen := range []string{printed(model), model.View(), maskedView, modelView} {
+	if loginService.loginFrameworks[0] != "typescript" {
+		t.Errorf("login framework = %q, want the saved framework kept by Enter", loginService.loginFrameworks[0])
+	}
+	for _, screen := range []string{printed(model), model.View(), maskedView, modelView, frameworkView} {
 		if strings.Contains(screen, secretKey) {
 			t.Fatal("the API key reached the screen")
 		}
@@ -319,7 +331,8 @@ func TestLoginBoxSavesATypedModelAndSwitchesTheSessionToIt(t *testing.T) {
 	typeText(model, "/login")
 	typeText(model, "sk-or-v1-0123456789abcdef")
 	model.loginInput.SetValue("")
-	command := typeText(model, "deepseek/deepseek-r1")
+	typeText(model, "deepseek/deepseek-r1")
+	command := model.route(tea.KeyMsg{Type: tea.KeyEnter})
 	model.route(command())
 
 	if loginService.loginModels[0] != "deepseek/deepseek-r1" || model.session.Model != "deepseek/deepseek-r1" {
@@ -337,10 +350,62 @@ func TestLoginBoxRefusesABadModelWithoutCallingOpenRouter(t *testing.T) {
 	typeText(model, "/login")
 	typeText(model, "sk-or-v1-0123456789abcdef")
 	model.loginInput.SetValue("")
-	command := typeText(model, "deep seek")
+	typeText(model, "deep seek")
+	command := model.route(tea.KeyMsg{Type: tea.KeyEnter})
 
 	if command != nil || len(loginService.loginCalls) != 0 || model.loggedIn {
 		t.Fatalf("login calls = %v, logged in = %v; want a refusal before OpenRouter", loginService.loginCalls, model.loggedIn)
+	}
+}
+
+func TestLoginBoxSavesATypedFrameworkAndConfirmsIt(t *testing.T) {
+	loginService := &fakeLoginService{}
+	model, _ := newTestScreen(&fakeAgentService{}, loginService)
+
+	typeText(model, "/login")
+	typeText(model, "sk-or-v1-0123456789abcdef")
+	model.route(tea.KeyMsg{Type: tea.KeyEnter})
+	model.loginInput.SetValue("")
+	command := typeText(model, "LangGraph")
+	model.route(command())
+
+	if len(loginService.loginFrameworks) != 1 || loginService.loginFrameworks[0] != "langgraph" {
+		t.Fatalf("saved frameworks = %v, want [langgraph]", loginService.loginFrameworks)
+	}
+	if !strings.Contains(printed(model), "framework langgraph") {
+		t.Errorf("printed = %q, want the framework confirmed", printed(model))
+	}
+}
+
+func TestLoginBoxRefusesAnUnknownFrameworkWithoutCallingOpenRouter(t *testing.T) {
+	loginService := &fakeLoginService{}
+	model, _ := newTestScreen(&fakeAgentService{}, loginService)
+
+	typeText(model, "/login")
+	typeText(model, "sk-or-v1-0123456789abcdef")
+	model.route(tea.KeyMsg{Type: tea.KeyEnter})
+	model.loginInput.SetValue("")
+	command := typeText(model, "cobol")
+
+	if command != nil || len(loginService.loginCalls) != 0 || model.loggedIn {
+		t.Fatalf("login calls = %v, logged in = %v; want a refusal before OpenRouter", loginService.loginCalls, model.loggedIn)
+	}
+	if !strings.Contains(printed(model), "must be one of") {
+		t.Errorf("printed = %q, want the frameworks listed", printed(model))
+	}
+}
+
+func TestLoginBoxEscOnTheFrameworkStepForgetsTheKeyAndModel(t *testing.T) {
+	model, _ := newTestScreen(&fakeAgentService{}, &fakeLoginService{})
+
+	typeText(model, "/login")
+	typeText(model, "sk-or-v1-0123456789abcdef")
+	model.route(tea.KeyMsg{Type: tea.KeyEnter})
+	model.route(tea.KeyMsg{Type: tea.KeyEsc})
+
+	if model.loginInput != nil || model.loginKey != "" || model.loginModel != "" || model.loginStep != loginStepKey {
+		t.Fatalf("login box open = %v, kept key = %v, kept model = %q, step = %d",
+			model.loginInput != nil, model.loginKey != "", model.loginModel, model.loginStep)
 	}
 }
 
@@ -362,6 +427,7 @@ func TestLoginBoxReportsARejectedKey(t *testing.T) {
 
 	typeText(model, "/login")
 	typeText(model, "sk-or-v1-0123456789abcdef")
+	model.route(tea.KeyMsg{Type: tea.KeyEnter})
 	command := model.route(tea.KeyMsg{Type: tea.KeyEnter})
 	model.route(command())
 

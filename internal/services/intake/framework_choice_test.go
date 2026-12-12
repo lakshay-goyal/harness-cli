@@ -64,3 +64,64 @@ func TestFrameworkFamiliesMatchTheSlotOptions(t *testing.T) {
 func intentWithFramework(value string) *intakemodels.IntentContract {
 	return &intakemodels.IntentContract{Assumptions: []intakemodels.Assumption{{Slot: intakemodels.FrameworkSlot, Value: value}}}
 }
+
+func TestWithFrameworkDefaultSetsTheSavedFrameworkAsTheSlotDefault(t *testing.T) {
+	catalog, err := LoadIntentSlotCatalog(assets.IntentSlotsYAML)
+	if err != nil {
+		t.Fatalf("could not load the embedded catalog: %v", err)
+	}
+
+	changed := WithFrameworkDefault(catalog, "python")
+
+	if frameworkSlotDefault(changed) != "python" {
+		t.Errorf("expected the python default, got %q", frameworkSlotDefault(changed))
+	}
+	if frameworkSlotDefault(catalog) != "typescript" {
+		t.Errorf("the given catalog was changed: default %q", frameworkSlotDefault(catalog))
+	}
+	for index, slot := range changed.Slots {
+		if slot.ID != intakemodels.FrameworkSlot && slot.Default != catalog.Slots[index].Default {
+			t.Errorf("slot %s changed its default to %q", slot.ID, slot.Default)
+		}
+	}
+}
+
+func TestWithFrameworkDefaultKeepsTheCatalogForAnUnknownFramework(t *testing.T) {
+	catalog, err := LoadIntentSlotCatalog(assets.IntentSlotsYAML)
+	if err != nil {
+		t.Fatalf("could not load the embedded catalog: %v", err)
+	}
+
+	for _, framework := range []string{"", "cobol", "Python"} {
+		changed := WithFrameworkDefault(catalog, framework)
+
+		if frameworkSlotDefault(changed) != "typescript" {
+			t.Errorf("%q: expected the typescript default, got %q", framework, frameworkSlotDefault(changed))
+		}
+	}
+}
+
+func TestSlotEngineTakesTheSavedFrameworkWhenTheDefaultIsUsed(t *testing.T) {
+	catalog, err := LoadIntentSlotCatalog(assets.IntentSlotsYAML)
+	if err != nil {
+		t.Fatalf("could not load the embedded catalog: %v", err)
+	}
+	engine := NewSlotEngine(WithFrameworkDefault(catalog, "n8n"))
+	intent := &intakemodels.IntentContract{Goal: "draft a mail every hour"}
+
+	_, err = engine.AssumeDefaults(intent, engine.OpenSlots(intent, nil))
+
+	if err != nil || FrameworkOf(intent) != "n8n" {
+		t.Fatalf("err = %v, framework = %q; want n8n", err, FrameworkOf(intent))
+	}
+}
+
+// frameworkSlotDefault is the default of the catalog's framework slot.
+func frameworkSlotDefault(catalog intakemodels.IntentSlotCatalog) string {
+	for _, slot := range catalog.Slots {
+		if slot.ID == intakemodels.FrameworkSlot {
+			return slot.Default
+		}
+	}
+	return ""
+}
