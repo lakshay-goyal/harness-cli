@@ -7,6 +7,7 @@ import (
 	"testing"
 
 	"harness_cli/internal/apperrors/sharederrors"
+	"harness_cli/internal/models/sharedmodels"
 	"harness_cli/internal/repositories/sharedrepositories"
 	"harness_cli/internal/requests"
 	"harness_cli/internal/storage"
@@ -164,5 +165,53 @@ func assertNothingSaved(t *testing.T, fileStore *storage.MemoryFileStore) {
 		if exists, _ := fileStore.FileExists(fileName); exists {
 			t.Errorf("expected no %s to be written", fileName)
 		}
+	}
+}
+
+func TestLoginSavesTheChosenModelNextToTheKey(t *testing.T) {
+	service := newTestLoginService(storage.NewMemoryFileStore(), testutil.AcceptingKeyChecker())
+
+	credentials, err := service.Login(context.Background(), requests.LoginRequest{APIKey: testutil.TestOpenRouterAPIKey, Model: "deepseek/deepseek-r1"})
+
+	if err != nil || credentials.Model != "deepseek/deepseek-r1" || service.SavedAgentModel() != "deepseek/deepseek-r1" {
+		t.Fatalf("err = %v, returned model = %q, saved model = %q", err, credentials.Model, service.SavedAgentModel())
+	}
+}
+
+func TestLoginWithoutAModelSavesTheDefaultModel(t *testing.T) {
+	service := newTestLoginService(storage.NewMemoryFileStore(), testutil.AcceptingKeyChecker())
+
+	credentials, err := service.Login(context.Background(), requests.LoginRequest{APIKey: testutil.TestOpenRouterAPIKey, Model: ""})
+
+	if err != nil || credentials.Model != sharedmodels.DefaultAgentModel || service.SavedAgentModel() != sharedmodels.DefaultAgentModel {
+		t.Fatalf("err = %v, model = %q, want %q", err, credentials.Model, sharedmodels.DefaultAgentModel)
+	}
+}
+
+func TestLoginWithABadModelNeverCallsOpenRouter(t *testing.T) {
+	keyChecker := testutil.AcceptingKeyChecker()
+	service := newTestLoginService(storage.NewMemoryFileStore(), keyChecker)
+
+	_, err := service.Login(context.Background(), requests.LoginRequest{APIKey: testutil.TestOpenRouterAPIKey, Model: "deep seek; rm"})
+
+	var invalidInputError *sharederrors.ErrInvalidInput
+	if !errors.As(err, &invalidInputError) || len(keyChecker.CheckedKeys) != 0 {
+		t.Fatalf("err = %v, checks = %v; want ErrInvalidInput and no OpenRouter call", err, keyChecker.CheckedKeys)
+	}
+}
+
+func TestSavedAgentModelFallsBackToTheDefault(t *testing.T) {
+	fileStore := storage.NewMemoryFileStore()
+	service := newTestLoginService(fileStore, testutil.AcceptingKeyChecker())
+	notLoggedIn := service.SavedAgentModel()
+	oldFile := sharedmodels.Credentials{SchemaVersion: sharedmodels.CredentialsSchemaVersion, OpenRouterAPIKey: testutil.TestOpenRouterAPIKey}
+	if err := sharedrepositories.NewCredentialsRepository(fileStore).SaveCredentials(oldFile); err != nil {
+		t.Fatal(err)
+	}
+
+	savedBeforeModels := service.SavedAgentModel()
+
+	if notLoggedIn != sharedmodels.DefaultAgentModel || savedBeforeModels != sharedmodels.DefaultAgentModel {
+		t.Fatalf("not logged in = %q, old file = %q; want the default", notLoggedIn, savedBeforeModels)
 	}
 }

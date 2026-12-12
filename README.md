@@ -3,17 +3,21 @@
 Forge is a Go CLI (built with Cobra) that turns an automation idea into a researched, verified workflow.
 The product spec is [`docs/reference/architecture.html`](docs/reference/architecture.html), and the engineering guide is [`docs/reference/guide.html`](docs/reference/guide.html).
 
-> **Status: skeleton.** Only `init`, `status` and `version` work. They are the reference example that
-> every new feature copies.
-
 ## Quick start
 
 ```bash
 make build
-./bin/forge init my-x-scheduler --goal "post my content calendar to X 3x a day"
-./bin/forge status
-make verify          # every check: format, vet, build, tests, e2e, coverage, lint
+mkdir hn-digest && cd hn-digest
+../bin/forge login        # paste your OpenRouter API key, then pick a model (Enter = deepseek/deepseek-v4.1-flash);
+                          # both are saved to .forge/credentials.json
+../bin/forge              # opens the agent session: describe the automation you want
+../bin/forge -p "every morning, email me new Hacker News posts about Go"   # one turn, no screen (scripts)
+make verify               # every check: format, vet, build, tests, e2e, coverage, lint
 ```
+
+The agent runs the pipeline (intake, research, design, lint, build, verify, simulate, acceptance, report) as tools,
+shows its reasoning and every tool call, and stops when it needs you: a question, or credentials to fill in `.env`
+(type "continue" when done). See [feature 007](docs/features/007-forge-agent-session/README.md).
 
 ## Where things are
 

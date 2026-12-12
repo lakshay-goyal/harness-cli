@@ -8,9 +8,11 @@ package app
 import (
 	"context"
 	"crypto/rand"
+	"io"
 	"log/slog"
 	"os"
 	"path/filepath"
+	"strings"
 	"time"
 
 	"harness_cli/internal/adapters"
@@ -43,6 +45,7 @@ import (
 	"harness_cli/internal/repositories/verifyrepositories"
 	"harness_cli/internal/requests"
 	"harness_cli/internal/services/adopt"
+	"harness_cli/internal/services/agent"
 	"harness_cli/internal/services/bench"
 	"harness_cli/internal/services/build"
 	"harness_cli/internal/services/deploy"
@@ -80,6 +83,10 @@ type App struct {
 	IntentService        intake.IntentService
 	SpecService          design.SpecService
 	EventLogService      shared.EventLogService
+	EventObserver        shared.ObservedEventLogService // ADR 0009: the agent's TUI watches every event
+	AgentService         agent.AgentService             // ADR 0009: the interactive agent `forge` runs
+	AgentModel           string                         // ADR 0009: the model the agent starts with
+	LoginModel           string                         // the model `forge login` saved, or "" (read once, at start)
 	ProfileService       shared.ProfileService
 	ToolGateService      shared.ToolGateService
 	SecretScanner        shared.SecretScanner             // S13
@@ -174,6 +181,15 @@ func NewApp(appConfig config.Config) (*App, error) {
 	return NewAppWithDependencies(appConfig, forgeFileStore, projectFileStore, appLogger)
 }
 
+// NewAppWithLogWriter builds the real application with its logs written to logWriter instead of stderr. The
+// interactive agent screen uses it (ADR 0009).
+func NewAppWithLogWriter(appConfig config.Config, logWriter io.Writer) (*App, error) {
+	forgeFileStore := storage.NewLocalFileStore(appConfig.ForgeDirectory)
+	projectFileStore := storage.NewLocalFileStore(appConfig.ProjectDirectory)
+	appLogger := logger.NewRedactingWithWriter(logWriter, appConfig.LogLevel, shared.NewSecretScanner())
+	return NewAppWithDependencies(appConfig, forgeFileStore, projectFileStore, appLogger)
+}
+
 // NewAppWithDependencies builds the application from the given parts, in dependency order.
 // forgeFileStore holds Forge's own files (.forge); projectFileStore holds compiled output.
 // Tests use it to pass in-memory FileStores and a silent logger.
@@ -245,7 +261,32 @@ func newApplication(appConfig config.Config, forgeFileStore storage.FileStore, p
 	if err != nil {
 		return nil, err
 	}
+	addForgeAgentService(application, builtRepositories)
 	return application, nil
+}
+
+// addForgeAgentService builds the interactive agent that `forge` runs (ADR 0009). It runs last, because its tools
+// call the outermost decorator of every phase service.
+func addForgeAgentService(application *App, builtRepositories repositorySet) {
+	agentConfig := config.LoadAgentConfig()
+	application.AgentModel = agentConfig.Model
+	if application.AgentModel == "" {
+		application.AgentModel = application.LoginService.SavedAgentModel()
+	}
+	toolbox := agent.NewToolbox(agent.ToolboxDependencies{
+		ProjectService: application.ProjectService, PhaseService: application.PhaseService,
+		IntentService: application.IntentService, IntakeService: application.IntakeService,
+		ResearchFacetService: application.ResearchFacetService, ResearchRepository: builtRepositories.researchRepository,
+		QuoteVerifierService: application.QuoteVerifierService, GapService: application.GapService,
+		DesignService: application.DesignService, SpecService: application.SpecService,
+		SpecLintService: application.SpecLintService, SpecDiagramService: application.SpecDiagramService,
+		BuildService: application.BuildService, SecretEnvFileService: application.SecretEnvFileService,
+		FixLoopService: application.FixLoopService, SimulationService: application.SimulationService,
+		AcceptanceService: application.AcceptanceService, ReportRenderService: application.ReportRenderService,
+		Logger: application.Logger,
+	}, agent.ToolboxSettings{ProjectDirectory: application.AbsoluteProjectDirectory})
+	chatClient := openrouteradapters.NewChatClient(agentConfig.APIBaseURL, application.LoginService.SavedOpenRouterAPIKey)
+	application.AgentService = agent.NewAgentService(agent.AgentDependencies{ChatClient: chatClient, Tools: toolbox, Logger: application.Logger})
 }
 
 // addLaterWaveServices builds the services of waves six to twelve, in the order the waves were added.
@@ -452,9 +493,12 @@ func addContractServices(application *App, builtRepositories repositorySet) {
 
 // addEventLogService builds the event log. It needs PhaseService, so it runs after addProjectServices.
 func addEventLogService(application *App, builtRepositories repositorySet) {
-	application.EventLogService = shared.NewEventLogService(builtRepositories.eventRepository,
+	eventLogService := shared.NewEventLogService(builtRepositories.eventRepository,
 		builtRepositories.sessionRepository, application.PhaseService, scannerEventRedactor{scanner: application.SecretScanner},
 		application.Logger, application.CurrentTime)
+	// Every later service writes through the observed log, so the agent's TUI can show their progress (ADR 0009).
+	application.EventObserver = shared.NewObservedEventLogService(eventLogService, scannerEventRedactor{scanner: application.SecretScanner})
+	application.EventLogService = application.EventObserver
 }
 
 // addAgentServices builds the profile service and the tool-call gate.
@@ -464,9 +508,11 @@ func addAgentServices(application *App, builtRepositories repositorySet) error {
 		return err
 	}
 	// Builder-side prompts carry FORGE.md; the wrap is here, before the tool gate reads ProfileService (D80).
-	application.ProfileService = shared.NewForgeIndexProfileService(
+	// Every profile then uses the model `forge login` saved (D1695).
+	application.LoginModel = savedLoginModel(builtRepositories.credentialsRepository)
+	application.ProfileService = shared.NewLoginModelProfileService(shared.NewForgeIndexProfileService(
 		shared.NewProfileService(builtRepositories.profileRepository, application.Logger),
-		application.ForgeIndexService, application.Logger)
+		application.ForgeIndexService, application.Logger), builtRepositories.credentialsRepository)
 	application.ToolGateService = shared.NewToolGateService(application.ProfileService, toolGateSettings,
 		shared.ResolveExistingPath, application.Logger)
 	return nil
@@ -644,7 +690,7 @@ func addUsePolicyService(application *App) error {
 	usePolicySettings := shared.UsePolicySettings{
 		RulesJSON:         assets.UsePolicyRulesJSON,
 		VerdictSchemaJSON: assets.UsePolicyVerdictSchemaJSON,
-		HelperModel:       helperModelName(),
+		HelperModel:       helperModelName(application.LoginModel),
 		WorkingDirectory:  workingDirectory,
 	}
 	application.UsePolicyService = shared.NewUsePolicyService(application.CoreAdapter,
@@ -652,9 +698,13 @@ func addUsePolicyService(application *App) error {
 	return nil
 }
 
-// helperModelName returns FORGE_HELPER_MODEL. With bad core settings it returns the default model:
-// the core stand-in already fails the first call with that setting's error (D05).
-func helperModelName() string {
+// helperModelName returns FORGE_HELPER_MODEL when it is set, else the model `forge login` saved, else the default.
+// With bad core settings it returns the default model: the core stand-in already fails the first call with that
+// setting's error (D05).
+func helperModelName(loginModel string) string {
+	if os.Getenv(config.HelperModelEnvName) == "" && loginModel != "" {
+		return loginModel
+	}
 	coreConfig, err := config.LoadCoreConfig()
 	if err != nil {
 		return config.DefaultHelperModel
@@ -707,7 +757,7 @@ func addResearchHelpers(application *App, builtRepositories repositorySet, proje
 	textExtractor := webadapters.NewTextExtractor(nil) // D05: Go extractor until S69 wires the Python sidecar
 	application.QuoteVerifierService = research.NewQuoteVerifierService(builtRepositories.researchRepository,
 		builtRepositories.pageCacheRepository, webFetcher, textExtractor, application.JudgeAdapter,
-		research.QuoteVerifierSettings{HelperModel: helperModelName()}, application.Logger, application.CurrentTime)
+		research.QuoteVerifierSettings{HelperModel: helperModelName(application.LoginModel)}, application.Logger, application.CurrentTime)
 }
 
 // addDesignHelpers builds the spec reviewer (S32) and the design scorer (S33).
@@ -820,8 +870,12 @@ func absoluteProjectDirectory(appConfig config.Config) (string, error) {
 	return projectDirectory, nil
 }
 
-// builderModelName returns FORGE_BUILDER_MODEL, or the default model when the core settings are bad.
-func builderModelName() string {
+// builderModelName returns FORGE_BUILDER_MODEL when it is set, else the model `forge login` saved, else the
+// default model (also when the core settings are bad).
+func builderModelName(loginModel string) string {
+	if os.Getenv(config.BuilderModelEnvName) == "" && loginModel != "" {
+		return loginModel
+	}
 	coreConfig, err := config.LoadCoreConfig()
 	if err != nil {
 		return config.DefaultBuilderModel
@@ -886,7 +940,7 @@ func addEvalServices(application *App, builtRepositories repositorySet, projectD
 		builtRepositories.intentRepository, builtRepositories.researchRepository, builtRepositories.evalRepository,
 		evalSetGenerator, application.NodeRunner, application.JudgeAdapter,
 		verify.LLMEvalSettings{ProjectDirectory: projectDirectory, ForgeDirectory: forgeDirectory,
-			CredentialsDirectory: application.CredentialsDirectory, GoldenCaseModel: builderModelName()},
+			CredentialsDirectory: application.CredentialsDirectory, GoldenCaseModel: builderModelName(application.LoginModel)},
 		application.Logger, application.CurrentTime)
 	application.TrajectoryEvalService = verify.NewTrajectoryEvalService(application.SpecService,
 		builtRepositories.intentRepository, verify.NewEventLogTrajectorySource(builtRepositories.eventRepository, application.SpecService),
@@ -1741,4 +1795,14 @@ func addDeployDecorators(application *App) error {
 	application.ProbeDeployService = probeDeployService
 	application.DeployService = probeDeployService
 	return nil
+}
+
+// savedLoginModel returns the model in .forge/credentials.json, or "" when there is no saved model. A missing or
+// unreadable file gives "": the first model call needs the key from the same file and reports that failure.
+func savedLoginModel(credentialsRepository sharedrepositories.CredentialsRepository) string {
+	credentials, err := credentialsRepository.FindCredentials()
+	if err != nil {
+		return ""
+	}
+	return strings.TrimSpace(credentials.Model)
 }

@@ -12,7 +12,8 @@ automation idea into a researched, verified workflow. The product spec is
 [`docs/reference/guide.html`](docs/reference/guide.html).
 
 Status: **v1** (feature 002). The full pipeline exists: init, intake, research, design, build, verify,
-simulate, deploy, monitor, update, adopt, bench and exec. The command list is in
+simulate, deploy, monitor, update, adopt, bench and exec. Since feature 007 (ADR 0009) the user-facing entry point
+is bare `forge`: an agent chat session that calls those phases as tools. The phase commands stay, hidden from the help. The command list is in
 [`docs/features/002-forge-v1/README.md`](docs/features/002-forge-v1/README.md). `forge init`, `forge status`
 and `forge version` stay the *reference example* that every new feature copies.
 
@@ -27,8 +28,8 @@ still safe to ship. Details are in [`.claude/rules/simple-code.md`](.claude/rule
 - A feature reads like a story: one feature function per user action, steps in order, every check a
   one-line call to its home (requests, guards, apperrors, repositories). Don't spread a feature over many
   files. This beats a spec's section 5 file split. Details: "Features read like a story" in `simple-code.md`.
-- Use only the standard library, Cobra and `gopkg.in/yaml.v3` (repositories only, ADR 0003), unless an ADR in `docs/decisions/` says otherwise.
-- Don't use generics, reflection or `init()` unless a spec says why. Goroutines, channels and `sync` only where ADR 0005 allows.
+- Use only the standard library, Cobra and `gopkg.in/yaml.v3` (repositories only, ADR 0003), unless an ADR in `docs/decisions/` says otherwise (Bubble Tea, Bubbles and Lip Gloss in `internal/cli/agentcommands` only, ADR 0009).
+- Don't use generics, reflection or `init()` unless a spec says why. Goroutines, channels and `sync` only where ADR 0005 (amended by ADR 0009) allows.
 - Never ignore an error. Return it, or turn it into a typed error.
 
 ## 3. Repo map: one kind of code, one home
@@ -39,7 +40,7 @@ still safe to ship. Details are in [`.claude/rules/simple-code.md`](.claude/rule
 | `internal/cli/` | `execute.go` and `root_command.go`, which registers every command. The commands live in `internal/cli/<phase>commands/`, one file per command: `<name>_command.go`, in the folder of the latest service phase it calls; each command's constructor takes the service interfaces it calls | business rules |
 | `internal/requests/` | Input structs + `Validate()` (shape rules) | business rules, I/O |
 | `internal/validators/` | Reusable one-rule checks (`RequireNotBlank` …) | domain knowledge |
-| `internal/services/<phase>/` | Business logic: guards, decisions, logging, typed errors. One folder per pipeline phase, in this order: `shared`, `intake`, `research`, `design`, `build`, `simulate`, `verify`, `deploy`, `monitor`, `pipeline`, `bench`, `adopt`, `execution`. A phase may import only phases **before** it, never one after it (no import cycles; `make lint` enforces it). A helper two phases need goes in the earlier one | flag parsing, printing; an import of a later phase |
+| `internal/services/<phase>/` | Business logic: guards, decisions, logging, typed errors. One folder per pipeline phase, in this order: `shared`, `intake`, `research`, `design`, `build`, `simulate`, `verify`, `deploy`, `monitor`, `pipeline`, `bench`, `adopt`, `execution`, `agent` (the forge agent, ADR 0009; nothing imports it). A phase may import only phases **before** it, never one after it (no import cycles; `make lint` enforces it). A helper two phases need goes in the earlier one | flag parsing, printing; an import of a later phase |
 | `internal/repositories/<phase>repositories/` | Load and save models. Nothing else. One folder per phase, same phases as `services` (`sharedrepositories`, `designrepositories` …) | logging, validation, decisions |
 | `internal/storage/` | `FileStore` interface + local and in-memory versions | domain knowledge |
 | `internal/models/<phase>models/` | Plain data structs saved to disk, one folder per phase (`sharedmodels`, `designmodels` …) | methods with logic; imports of other layers |
@@ -49,7 +50,7 @@ still safe to ship. Details are in [`.claude/rules/simple-code.md`](.claude/rule
 | `internal/app/` | **The factory**: builds every repository and service once | logic |
 | `internal/config/`, `logger/`, `version/` | Settings (one `<domain>_config.go` per domain), the shared `slog` logger, build info | — |
 | `internal/testutil/` | Test helpers (fixed clock, failing store; per-domain fakes in `<domain>_fakes.go`) | production code |
-| `internal/adapters/<kind>adapters/` | Interfaces to things outside the process and their implementations, one folder per kind: `coreadapters` (agent core), `judgeadapters`, `scriptedadapters` (the scripted fakes used by e2e tests), `deployadapters` (OS scheduler), `prompteradapters`, `processadapters` (node and other programs), `webadapters`, `eventadapters`, `openrouteradapters` (key check, model ids, sidecar environment; ADR 0008); the factories that pick one stay in `internal/adapters` | business rules, logging, printing |
+| `internal/adapters/<kind>adapters/` | Interfaces to things outside the process and their implementations, one folder per kind: `coreadapters` (agent core), `judgeadapters`, `scriptedadapters` (the scripted fakes used by e2e tests), `deployadapters` (OS scheduler), `prompteradapters`, `processadapters` (node and other programs), `webadapters`, `eventadapters`, `openrouteradapters` (key check, model ids, sidecar environment, the agent's streaming chat client; ADR 0008, 0009); the factories that pick one stay in `internal/adapters` | business rules, logging, printing |
 | `internal/sidecar/` | The generic JSON-RPC 2.0 stdio client: start a sidecar, hello/capabilities, calls, notifications, sidecar→Forge requests, shutdown | domain knowledge (no "agent", no "claim") |
 | `internal/assets/` | `//go:embed` files only: JSON Schemas, default profiles, recipes, rubrics, the FORGE.md template, TS runtime + templates, the Python export runtime, bench tasks, conformance cases. One `<area>_assets.go` per area | logic |
 | `internal/cron/` | Pure functions: parse cron / schedule shorthands, next fire times in a time zone, count runs in a window | I/O |

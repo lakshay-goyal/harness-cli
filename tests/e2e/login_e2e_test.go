@@ -64,6 +64,21 @@ func TestLoginWithoutAKeyExitsTwoAndSavesNothing(t *testing.T) {
 	}
 }
 
+// D1695: forge login asks for the model after the key; a model id that is not one exits 2 before any network call.
+func TestLoginWithABadModelExitsTwoAndSavesNothing(t *testing.T) {
+	workingDirectory := t.TempDir()
+
+	standardOutput, errorOutput, exitCode := runForgeWithStandardInput(t, workingDirectory,
+		"sk-or-v1-not-a-real-key-0123456789\ndeep seek; rm\n", "login")
+
+	if exitCode != 2 || !strings.Contains(errorOutput, "model") || !strings.Contains(standardOutput, "Model for the forge agent") {
+		t.Errorf("expected the model question and exit 2 naming the model, got %d: %s%s", exitCode, standardOutput, errorOutput)
+	}
+	if _, err := os.Stat(filepath.Join(workingDirectory, ".forge", "credentials.json")); !os.IsNotExist(err) {
+		t.Errorf("expected no credentials file, got %v", err)
+	}
+}
+
 // ADR 0008: a key typed as an argument is refused with exit 2 and never printed back.
 func TestLoginWithTheKeyAsAnArgumentDoesNotPrintIt(t *testing.T) {
 	workingDirectory := t.TempDir()

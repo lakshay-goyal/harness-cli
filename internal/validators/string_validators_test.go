@@ -46,3 +46,27 @@ func TestRequireNoWhitespace(t *testing.T) {
 		}
 	}
 }
+
+func TestRequireModelIdentifierAcceptsModelIdsAndRefusesOtherText(t *testing.T) {
+	testCases := []struct {
+		name    string
+		value   string
+		isValid bool
+	}{
+		{name: "openrouter id", value: "deepseek/deepseek-v4.1-flash", isValid: true},
+		{name: "forge id", value: "claude-opus-5-5", isValid: true},
+		{name: "variant suffix", value: "deepseek/deepseek-r1:free", isValid: true},
+		{name: "space", value: "deepseek v4", isValid: false},
+		{name: "shell text", value: "x;rm", isValid: false},
+		{name: "escape sequence", value: "a\x1b[2J", isValid: false},
+	}
+	for _, testCase := range testCases {
+		t.Run(testCase.name, func(t *testing.T) {
+			err := RequireModelIdentifier("model", testCase.value)
+
+			if (err == nil) != testCase.isValid {
+				t.Fatalf("RequireModelIdentifier(%q) error = %v, want valid = %v", testCase.value, err, testCase.isValid)
+			}
+		})
+	}
+}

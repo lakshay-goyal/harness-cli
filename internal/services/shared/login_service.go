@@ -5,6 +5,7 @@ import (
 	"errors"
 	"io/fs"
 	"log/slog"
+	"strings"
 
 	"harness_cli/internal/adapters/openrouteradapters"
 	"harness_cli/internal/apperrors/sharederrors"
@@ -20,6 +21,8 @@ type LoginService interface {
 	Login(ctx context.Context, request requests.LoginRequest) (sharedmodels.Credentials, error)
 	// SavedOpenRouterAPIKey returns the saved key, or ErrNotLoggedIn when `forge login` was never run.
 	SavedOpenRouterAPIKey() (string, error)
+	// SavedAgentModel returns the model `forge login` saved, or sharedmodels.DefaultAgentModel when none is saved.
+	SavedAgentModel() string
 }
 
 type loginService struct {
@@ -53,14 +56,18 @@ func (service *loginService) Login(ctx context.Context, request requests.LoginRe
 		return sharedmodels.Credentials{}, err
 	}
 
-	// 3. Save the key in the forge folder, readable by its owner only and ignored by git.
-	credentials := sharedmodels.Credentials{SchemaVersion: sharedmodels.CredentialsSchemaVersion, OpenRouterAPIKey: request.APIKey}
+	// 3. Save the key and the agent's model in the forge folder, readable by its owner only and ignored by git.
+	credentials := sharedmodels.Credentials{
+		SchemaVersion:    sharedmodels.CredentialsSchemaVersion,
+		OpenRouterAPIKey: request.APIKey,
+		Model:            modelOrDefault(request.Model),
+	}
 	if err := service.credentialsRepository.SaveCredentials(credentials); err != nil {
 		service.logger.Error("saving the OpenRouter key failed", "error", err)
 		return sharedmodels.Credentials{}, sharederrors.NewErrSavingCredentials(err)
 	}
 
-	service.logger.Info("logged in to OpenRouter", "location", service.credentialsRepository.StorageLocation())
+	service.logger.Info("logged in to OpenRouter", "location", service.credentialsRepository.StorageLocation(), "model", credentials.Model)
 	return credentials, nil
 }
 
@@ -78,4 +85,23 @@ func (service *loginService) SavedOpenRouterAPIKey() (string, error) {
 		return "", err
 	}
 	return credentials.OpenRouterAPIKey, nil
+}
+
+// SavedAgentModel returns the saved model. Without saved credentials, or with a file saved before the model was
+// asked for, it returns the default: the model is not a secret, so a missing one is never an error.
+func (service *loginService) SavedAgentModel() string {
+	credentials, err := service.credentialsRepository.FindCredentials()
+	if err != nil {
+		return sharedmodels.DefaultAgentModel
+	}
+	return modelOrDefault(credentials.Model)
+}
+
+// modelOrDefault returns the model, or the default when it is blank.
+func modelOrDefault(model string) string {
+	trimmedModel := strings.TrimSpace(model)
+	if trimmedModel == "" {
+		return sharedmodels.DefaultAgentModel
+	}
+	return trimmedModel
 }

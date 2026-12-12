@@ -5,6 +5,7 @@ import (
 
 	"harness_cli/internal/app"
 	"harness_cli/internal/cli/adoptcommands"
+	"harness_cli/internal/cli/agentcommands"
 	"harness_cli/internal/cli/benchcommands"
 	"harness_cli/internal/cli/buildcommands"
 	"harness_cli/internal/cli/deploycommands"
@@ -25,6 +26,11 @@ func newRootCommand(application *app.App) *cobra.Command {
 	rootCommand := &cobra.Command{
 		Use:   "forge",
 		Short: "Forge turns an automation idea into a researched, verified workflow",
+		Long: "Forge is an agent that turns an automation idea into a researched, built and verified workflow.\n\n" +
+			"Run `forge` in a project folder and describe the automation you want. The agent picks the pipeline's\n" +
+			"tools itself (intake, research, design, lint, build, verify, simulate, acceptance, report), shows its\n" +
+			"reasoning and every tool call, and stops when it needs you (a question, or credentials in .env).\n\n" +
+			"Run `forge login` once per project to save your OpenRouter API key.",
 		// We print errors ourselves in Execute, so Cobra should stay quiet.
 		SilenceErrors: true,
 		SilenceUsage:  true,
@@ -89,5 +95,27 @@ func newRootCommand(application *app.App) *cobra.Command {
 
 	// Usage mistakes exit 2 for every command (branch review B17).
 	sharedcommands.ReportUsageErrorsAsInvalidInput(rootCommand)
+
+	// ADR 0009: `forge` itself is the agent. The phase commands stay for scripts and tests but are hidden, so the
+	// help shows only `forge` and `forge login`.
+	hideEveryCommandExcept(rootCommand, "login")
+	rootCommand.CompletionOptions.DisableDefaultCmd = true
+	agentcommands.AttachSession(rootCommand, agentcommands.SessionServices{
+		AgentService: application.AgentService, LoginService: application.LoginService,
+		EventObserver: application.EventObserver, Model: application.AgentModel,
+		ProjectDirectory: application.AbsoluteProjectDirectory,
+	})
 	return rootCommand
+}
+
+// hideEveryCommandExcept hides every sub-command of the root except the named ones.
+func hideEveryCommandExcept(rootCommand *cobra.Command, visibleNames ...string) {
+	for _, command := range rootCommand.Commands() {
+		command.Hidden = true
+		for _, visibleName := range visibleNames {
+			if command.Name() == visibleName {
+				command.Hidden = false
+			}
+		}
+	}
 }

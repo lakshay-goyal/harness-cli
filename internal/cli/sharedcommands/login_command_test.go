@@ -2,9 +2,11 @@ package sharedcommands
 
 import (
 	"errors"
+	"fmt"
 	"strings"
 	"testing"
 
+	"harness_cli/internal/models/sharedmodels"
 	"harness_cli/internal/repositories/sharedrepositories"
 	"harness_cli/internal/services/shared"
 	"harness_cli/internal/storage"
@@ -28,7 +30,8 @@ func TestLoginCommandSavesAnAcceptedKeyAndPrintsItMasked(t *testing.T) {
 	if result.ExitCode != 0 {
 		t.Fatalf("expected exit 0, got %d: %s", result.ExitCode, result.Stderr)
 	}
-	expectedOutput := loginPrompt + "\nLogged in to OpenRouter with key sk-or-v1-…cdef.\n"
+	modelPrompt := fmt.Sprintf(modelPromptFormat, sharedmodels.DefaultAgentModel)
+	expectedOutput := loginPrompt + modelPrompt + "\nLogged in to OpenRouter with key sk-or-v1-…cdef. The forge agent uses " + sharedmodels.DefaultAgentModel + ".\n"
 	if result.Stdout != expectedOutput {
 		t.Errorf("expected output %q, got %q", expectedOutput, result.Stdout)
 	}
@@ -40,6 +43,30 @@ func TestLoginCommandSavesAnAcceptedKeyAndPrintsItMasked(t *testing.T) {
 	}
 	if exists, _ := fileStore.FileExists(sharedrepositories.CredentialsFileName); !exists {
 		t.Error("expected the key to be saved")
+	}
+}
+
+func TestLoginCommandSavesTheModelGivenOnTheSecondLine(t *testing.T) {
+	fileStore := storage.NewMemoryFileStore()
+
+	result := runLogin(t, fileStore, testutil.AcceptingKeyChecker(), testutil.TestOpenRouterAPIKey+"\n  deepseek/deepseek-r1 \n")
+
+	credentials, err := sharedrepositories.NewCredentialsRepository(fileStore).FindCredentials()
+	if result.ExitCode != 0 || err != nil || credentials.Model != "deepseek/deepseek-r1" {
+		t.Fatalf("exit = %d (%s), saved = %+v, err = %v", result.ExitCode, result.Stderr, credentials.Model, err)
+	}
+	if !strings.Contains(result.Stdout, "The forge agent uses deepseek/deepseek-r1.") {
+		t.Errorf("stdout = %q, want the model confirmed", result.Stdout)
+	}
+}
+
+func TestLoginCommandRefusesABadModelBeforeCallingOpenRouter(t *testing.T) {
+	keyChecker := testutil.AcceptingKeyChecker()
+
+	result := runLogin(t, storage.NewMemoryFileStore(), keyChecker, testutil.TestOpenRouterAPIKey+"\ndeep seek\n")
+
+	if result.ExitCode != 2 || len(keyChecker.CheckedKeys) != 0 {
+		t.Fatalf("exit = %d, checks = %v; want exit 2 and no OpenRouter call", result.ExitCode, keyChecker.CheckedKeys)
 	}
 }
 
