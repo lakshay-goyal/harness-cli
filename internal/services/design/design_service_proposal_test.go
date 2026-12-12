@@ -5,6 +5,7 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
+	"slices"
 	"sort"
 	"strings"
 	"testing"
@@ -332,21 +333,15 @@ func TestVariantProposalSchemaIsDraft07AndMatchesTheModel(t *testing.T) {
 		ID                   string   `json:"$id"`
 		AdditionalProperties *bool    `json:"additionalProperties"`
 		Required             []string `json:"required"`
-		Properties           struct {
-			Spec struct {
+		Defs                 struct {
+			Node struct {
 				Properties struct {
-					Nodes struct {
-						Items struct {
-							Properties struct {
-								Kind struct {
-									Enum []string `json:"enum"`
-								} `json:"kind"`
-							} `json:"properties"`
-						} `json:"items"`
-					} `json:"nodes"`
+					Kind struct {
+						Enum []string `json:"enum"`
+					} `json:"kind"`
 				} `json:"properties"`
-			} `json:"spec"`
-		} `json:"properties"`
+			} `json:"node"`
+		} `json:"$defs"`
 	}
 	if err := json.Unmarshal(assets.VariantProposalSchemaJSON, &schema); err != nil {
 		t.Fatalf("expected the proposal schema to be JSON: %v", err)
@@ -372,10 +367,78 @@ func TestVariantProposalSchemaIsDraft07AndMatchesTheModel(t *testing.T) {
 	if strings.Join(actualRequired, ",") != strings.Join(expectedRequired, ",") {
 		t.Errorf("expected required keys %v, got %v", expectedRequired, actualRequired)
 	}
-	kindEnum := schema.Properties.Spec.Properties.Nodes.Items.Properties.Kind.Enum
+	kindEnum := schema.Defs.Node.Properties.Kind.Enum
 	if strings.Join(kindEnum, ",") != strings.Join(knownNodeKinds, ",") {
 		t.Errorf("expected the node kinds %v, got %v", knownNodeKinds, kindEnum)
 	}
+}
+
+// The proposal schema checks the whole spec the way spec.yaml's own schema does, so the SDK sends a wrong spec
+// back to the model with the exact path of each problem while the run is still going. Only the edge pairs are
+// written in draft-07 form ("items" as a list), because Claude Code's validator has no "prefixItems".
+func TestVariantProposalSchemaChecksTheWholeSpecLikeTheSpecSchema(t *testing.T) {
+	var proposalSchema struct {
+		Defs       map[string]json.RawMessage `json:"$defs"`
+		Properties struct {
+			Spec struct {
+				AdditionalProperties *bool                      `json:"additionalProperties"`
+				Required             []string                   `json:"required"`
+				Properties           map[string]json.RawMessage `json:"properties"`
+			} `json:"spec"`
+		} `json:"properties"`
+	}
+	var specSchema struct {
+		Defs       map[string]json.RawMessage `json:"$defs"`
+		Required   []string                   `json:"required"`
+		Properties map[string]json.RawMessage `json:"properties"`
+	}
+
+	requireNoError(t, json.Unmarshal(assets.VariantProposalSchemaJSON, &proposalSchema), "unmarshal proposal schema")
+	requireNoError(t, json.Unmarshal(assets.WorkflowSpecSchemaJSON, &specSchema), "unmarshal spec schema")
+
+	if len(proposalSchema.Defs) != len(specSchema.Defs) {
+		t.Errorf("expected the %d definitions of the spec schema, got %d", len(specSchema.Defs), len(proposalSchema.Defs))
+	}
+	for definitionName, specDefinition := range specSchema.Defs {
+		if compactSchemaJSON(t, proposalSchema.Defs[definitionName]) != compactSchemaJSON(t, specDefinition) {
+			t.Errorf("expected $defs.%s to equal the spec schema's", definitionName)
+		}
+	}
+	spec := proposalSchema.Properties.Spec
+	if spec.AdditionalProperties == nil || *spec.AdditionalProperties {
+		t.Errorf("expected spec to have additionalProperties false")
+	}
+	for _, requiredName := range append(append([]string{}, specSchema.Required...), "edges") {
+		if !slices.Contains(spec.Required, requiredName) {
+			t.Errorf("expected spec to require %q, got %v", requiredName, spec.Required)
+		}
+	}
+	if len(spec.Properties) != len(specSchema.Properties) {
+		t.Errorf("expected the %d spec properties, got %d", len(specSchema.Properties), len(spec.Properties))
+	}
+	for propertyName, specProperty := range specSchema.Properties {
+		if propertyName == "edges" {
+			continue
+		}
+		if compactSchemaJSON(t, spec.Properties[propertyName]) != compactSchemaJSON(t, specProperty) {
+			t.Errorf("expected spec.%s to equal the spec schema's", propertyName)
+		}
+	}
+	expectedEdges := `{"type":"array","items":{"type":"array","items":[{"$ref":"#/$defs/nodeId"},{"$ref":"#/$defs/nodeId"}],"additionalItems":false,"minItems":2,"maxItems":2}}`
+	if edges := compactSchemaJSON(t, spec.Properties["edges"]); edges != expectedEdges {
+		t.Errorf("expected spec.edges to be %s, got %s", expectedEdges, edges)
+	}
+}
+
+// compactSchemaJSON returns a schema fragment as compact JSON, or "" when it is missing.
+func compactSchemaJSON(t *testing.T, fragment json.RawMessage) string {
+	t.Helper()
+	if len(fragment) == 0 {
+		return ""
+	}
+	var compacted bytes.Buffer
+	requireNoError(t, json.Compact(&compacted, fragment), "compact schema fragment")
+	return compacted.String()
 }
 
 // T57 (§4.5, edge case E-21): text exactly at the rune limits, multi-byte or padded with spaces, is accepted without a repair.

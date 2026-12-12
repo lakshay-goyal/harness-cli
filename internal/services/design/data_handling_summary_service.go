@@ -12,6 +12,7 @@ import (
 	"harness_cli/internal/models/designmodels"
 	"harness_cli/internal/repositories/designrepositories"
 	"harness_cli/internal/services/intake"
+	"harness_cli/internal/services/lintrules"
 )
 
 // The reasons a node sends data off the machine. The first four are the words of lint rule L0-09.
@@ -284,7 +285,7 @@ func leaveReason(node designmodels.SpecNode) (reason string, category string, se
 	if node.Effects == designmodels.NodeEffectExternalWrite {
 		return dataReasonExternalWrite, designmodels.DataDestinationTarget, true
 	}
-	if !intake.IsBlank(node.Uses) {
+	if !intake.IsBlank(node.Uses) && !lintrules.IsLocalFilesystemRead(node) {
 		return dataReasonConnector, designmodels.DataDestinationConnector, true
 	}
 	return "", "", false

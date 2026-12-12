@@ -38,9 +38,9 @@ func costBudgetIntent(budget float64) *intakemodels.IntentContract {
 	return intent
 }
 
-// costBudgetSpec returns a manual spec with llm nodes of the given ids.
+// costBudgetSpec returns a daily scheduled spec with llm nodes of the given ids.
 func costBudgetSpec(nodeIDs ...string) *designmodels.WorkflowSpec {
-	spec := &designmodels.WorkflowSpec{Version: designmodels.CurrentWorkflowSpecVersion, ID: "cost-rule", Trigger: designmodels.SpecTrigger{Type: designmodels.SpecTriggerManual}}
+	spec := &designmodels.WorkflowSpec{Version: designmodels.CurrentWorkflowSpecVersion, ID: "cost-rule", Trigger: designmodels.SpecTrigger{Type: designmodels.SpecTriggerSchedule, Cron: "0 9 * * *"}}
 	for _, nodeID := range nodeIDs {
 		spec.Nodes = append(spec.Nodes, designmodels.SpecNode{ID: nodeID, Kind: designmodels.NodeKindLLM})
 	}
@@ -128,6 +128,45 @@ func TestCostBudgetRuleFailsClosedWhenCostOrBudgetIsUnknown(t *testing.T) {
 			costBudgetExpect(t, []designmodels.LintFinding{testCase.expected}, findings)
 		})
 	}
+}
+
+// A manual or webhook trigger has no schedule, so the monthly cost cannot be projected. That is a warning, not an
+// error: a run-on-demand workflow must still be designable. A known cost is still checked against the budget.
+func TestCostBudgetRuleWarnsWithoutFailingWhenTheTriggerHasNoSchedule(t *testing.T) {
+	testCases := []struct {
+		name        string
+		triggerType string
+	}{
+		{name: "manual trigger", triggerType: designmodels.SpecTriggerManual},
+		{name: "webhook trigger", triggerType: designmodels.SpecTriggerWebhook},
+	}
+	for _, testCase := range testCases {
+		t.Run(testCase.name, func(t *testing.T) {
+			projector := &costFakeProjector{err: sharederrors.NewErrCostNotProjectable("no schedule", nil)}
+			spec := costBudgetSpec("draft")
+			spec.Trigger = designmodels.SpecTrigger{Type: testCase.triggerType}
+
+			findings := costBudgetCheck(t, lintrules.NewCostBudgetRule(projector), lintrules.LintInput{Spec: spec, Intent: costBudgetIntent(15)})
+
+			expected := costBudgetFinding("warning", "", "trigger",
+				"cost not checked against the budget: a \""+testCase.triggerType+"\" trigger has no schedule, so runs per month are unknown")
+			costBudgetExpect(t, []designmodels.LintFinding{expected}, findings)
+			if projector.callCount != 0 {
+				t.Errorf("expected the projector not to be called, got %d calls", projector.callCount)
+			}
+		})
+	}
+
+	t.Run("known cost over budget is still an error", func(t *testing.T) {
+		spec := costBudgetSpec("draft")
+		spec.Trigger = designmodels.SpecTrigger{Type: designmodels.SpecTriggerManual}
+
+		findings := costBudgetCheck(t, lintrules.NewCostBudgetRule(nil), lintrules.LintInput{Spec: spec, Intent: costBudgetIntent(15), CostKnown: true, ProjectedMonthlyCostUSD: 20})
+
+		if len(findings) != 1 || findings[0].Severity != "error" {
+			t.Errorf("expected one over-budget error, got %+v", findings)
+		}
+	})
 }
 
 // T15 (R17, R20, E29, E30, E34): over budget in cents is an error at the most expensive node.
