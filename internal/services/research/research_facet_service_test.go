@@ -1410,3 +1410,25 @@ func TestGuardAllFacetsStagedOrAppendedRefusesHalfAResearchRun(t *testing.T) {
 		})
 	}
 }
+
+// S01 T17 (009 R16, E19): when every facet is done, RunFacets returns this research run's claims and calls no researcher.
+func TestRunFacetsWhenEveryFacetIsDoneCallsNoResearcher(t *testing.T) {
+	fixture := newResearchFacetTestFixture()
+	firstClaims, err := fixture.runFacets()
+	if err != nil {
+		t.Fatalf("expected the first run to pass, got %v", err)
+	}
+	callsAfterFirstRun := fixture.core.totalCalls()
+
+	secondClaims, err := fixture.runFacets()
+
+	if err != nil {
+		t.Fatalf("expected no error, got %v", err)
+	}
+	if calls := fixture.core.totalCalls() - callsAfterFirstRun; calls != 0 {
+		t.Errorf("expected no researcher call on the second run, got %d", calls)
+	}
+	if !reflect.DeepEqual(researchFacetClaimIDs(secondClaims), researchFacetClaimIDs(firstClaims)) {
+		t.Errorf("expected this research run's claims %v, got %v", researchFacetClaimIDs(firstClaims), researchFacetClaimIDs(secondClaims))
+	}
+}

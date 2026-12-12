@@ -41,3 +41,8 @@ func isReasoningRefusal(err error) bool {
 	}
 	return false
 }
+
+// guardToolMayRunAgain reports whether this tool has failed fewer than maxConsecutiveToolFailures times in a row.
+func guardToolMayRunAgain(toolName string, failedCallsByTool map[string]int) bool {
+	return failedCallsByTool[toolName] < maxConsecutiveToolFailures
+}

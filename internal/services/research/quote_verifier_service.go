@@ -41,14 +41,16 @@ const (
 	quoteFetchNetworkDetail              = "network_error"
 	quoteJudgeKeySeparator               = "\x00"
 	quoteSourceHTTPSScheme               = "https"
-	quoteJudgeAbortReason                = "the judge failed 3 times in a row"
+	quoteJudgeMalformedVerdictCode       = "judge_verdict_malformed" // logged when the judge answered but not with a valid verdict
 	quoteNetworkAbortReason              = "5 page fetches failed with a network error and none succeeded"
 	quoteRunIDAbortReason                = "could not make a run id"
 )
 
 // QuoteVerifierService checks that each claim's quotes are on the cited pages and support the claim.
 type QuoteVerifierService interface {
-	// VerifyClaims checks every claim, saves the merged list, and returns the checked claims in input order.
+	// VerifyClaims checks every claim and saves each one to research/claims.jsonl as soon as it is checked, then
+	// returns the checked claims in input order. A judge failure only marks its claim; only bad input, a cancel,
+	// the network stop, a run-id failure or a storage error return an error, and claims checked before them stay saved.
 	VerifyClaims(ctx context.Context, claims []researchmodels.Claim) ([]researchmodels.Claim, error)
 	// CheckClaim checks one claim and returns the detail. It does not save claims.
 	CheckClaim(ctx context.Context, claim researchmodels.Claim) (ClaimCheck, error)
@@ -95,7 +97,7 @@ type quoteVerificationRun struct {
 	startedAt                time.Time                     // UTC; every checked claim gets it as CheckedAt
 	pages                    map[string]quoteSourcePage    // by page cache file name, so one URL is loaded once
 	judgedSources            map[string]judgedQuoteSupport // by claim text + quote + URL, so each is judged once
-	consecutiveJudgeFailures int
+	consecutiveJudgeFailures int                           // at maximumConsecutiveJudgeFailures the judge is stopped for the rest of the run
 	networkFailures          int
 	anyFetchSucceeded        bool
 }
@@ -147,8 +149,9 @@ func NewQuoteVerifierService(
 	}
 }
 
-// VerifyClaims checks every claim's quotes against the cited pages, then saves the claims with their new
-// status in research/claims.jsonl, all at once. Any run-stopping error leaves claims.jsonl as it was.
+// VerifyClaims checks every claim's quotes against the cited pages and saves each claim with its new status in
+// research/claims.jsonl as soon as it is checked. A judge failure only leaves its claim unverified (feature 009);
+// a run-stopping error keeps every claim saved before it.
 func (service *quoteVerifierService) VerifyClaims(ctx context.Context, claims []researchmodels.Claim) ([]researchmodels.Claim, error) {
 	// 1. Nothing to check means nothing to fetch, judge or write.
 	if len(claims) == 0 {
@@ -172,7 +175,8 @@ func (service *quoteVerifierService) VerifyClaims(ctx context.Context, claims []
 		return nil, err
 	}
 
-	// 5. Check every claim in order. The error is already logged where it happened.
+	// 5. Check each claim in order and save it at once; a cancel, the network stop or a save error stop the run,
+	//    and what was saved stays saved. The error is already logged where it happened.
 	checkedClaims := []researchmodels.Claim{}
 	for _, claim := range claims {
 		claimCheck, err := service.checkClaim(ctx, run, claim)
@@ -180,14 +184,41 @@ func (service *quoteVerifierService) VerifyClaims(ctx context.Context, claims []
 			return nil, err
 		}
 		checkedClaims = append(checkedClaims, claimCheck.Claim)
+		savedClaims, err = service.saveCheckedClaim(savedClaims, claimCheck.Claim)
+		if err != nil {
+			return nil, err
+		}
 	}
 
-	// 6. Put the checked claims in place of the saved ones (new ids at the end) and save once.
-	mergedClaims := mergeCheckedClaims(savedClaims, checkedClaims)
+	// 6. Say once how many claims the judge could not check.
+	service.warnAboutClaimsTheJudgeCouldNotCheck(run, checkedClaims)
+	return checkedClaims, nil
+}
+
+// saveCheckedClaim puts one checked claim in place of the saved one with its id (a new id goes at the end),
+// writes the whole list atomically, and returns the list now saved.
+func (service *quoteVerifierService) saveCheckedClaim(savedClaims []researchmodels.Claim, checkedClaim researchmodels.Claim) ([]researchmodels.Claim, error) {
+	mergedClaims := mergeCheckedClaims(savedClaims, []researchmodels.Claim{checkedClaim})
 	if err := service.researchRepository.ReplaceClaims(mergedClaims); err != nil {
 		return nil, service.failRun(researcherrors.NewErrSavingResearch(researchrepositories.ResearchClaimsFile, err))
 	}
-	return checkedClaims, nil
+	return mergedClaims, nil
+}
+
+// warnAboutClaimsTheJudgeCouldNotCheck logs one warning with the number of claims left unverified because the judge
+// failed, and whether the judge was stopped. It logs nothing when there are none, and never claim or page text.
+func (service *quoteVerifierService) warnAboutClaimsTheJudgeCouldNotCheck(run *quoteVerificationRun, checkedClaims []researchmodels.Claim) {
+	claimsTheJudgeCouldNotCheck := 0
+	for _, claim := range checkedClaims {
+		if claim.UncheckedReason == researchmodels.ClaimUncheckedReasonJudgeError {
+			claimsTheJudgeCouldNotCheck++
+		}
+	}
+	if claimsTheJudgeCouldNotCheck == 0 {
+		return
+	}
+	service.logger.Warn("claims left unverified because the judge failed", "claims", claimsTheJudgeCouldNotCheck,
+		"judge_stopped", run.consecutiveJudgeFailures >= maximumConsecutiveJudgeFailures)
 }
 
 // CheckClaim checks one claim and returns what happened to each source. It does not save claims.
@@ -251,9 +282,24 @@ func (service *quoteVerifierService) checkClaim(ctx context.Context, run *quoteV
 	checkedClaim.Stale = recencyApplies && IsClaimStale(claimRecencyDates(claim, sourceChecks), run.startedAt)
 	checkedAt := run.startedAt
 	checkedClaim.CheckedAt = &checkedAt
+	checkedClaim.UncheckedReason = claimUncheckedReason(checkedClaim.Status, sourceChecks)
 	service.logger.Info("claim checked", "claim_id", claim.ID, "status", checkedClaim.Status,
 		"corroboration", checkedClaim.Corroboration, "stale", checkedClaim.Stale)
 	return ClaimCheck{Claim: checkedClaim, Sources: sourceChecks, LoadBearing: loadBearing, RecencyApplies: recencyApplies}, nil
+}
+
+// claimUncheckedReason is judge_error when the claim is unverified and the judge failed for one of its sources:
+// a working judge could still change its status (D1720). Any other claim has no reason, so an old one is cleared.
+func claimUncheckedReason(status string, sourceChecks []SourceCheck) string {
+	if status != researchmodels.ClaimStatusUnverified {
+		return ""
+	}
+	for _, sourceCheck := range sourceChecks {
+		if sourceCheck.Outcome == SourceOutcomeJudgeError {
+			return researchmodels.ClaimUncheckedReasonJudgeError
+		}
+	}
+	return ""
 }
 
 // checkSource checks one source: the quote must be usable, the page must be had, the quote must be on it, and
@@ -376,25 +422,39 @@ func (service *quoteVerifierService) pageForFetchFailure(ctx context.Context, ru
 }
 
 // judgeQuoteSupport asks the judge whether a found quote supports the claim, once per claim text, quote and
-// URL in a run (R14). Three judge failures in a row stop the run (R25).
+// URL in a run (R14). After three judge failures in a row the judge is stopped for the rest of the run: no more
+// calls, and every later source that needs it gets judge_error (feature 009, D1710).
 func (service *quoteVerifierService) judgeQuoteSupport(ctx context.Context, run *quoteVerificationRun, claim researchmodels.Claim, source researchmodels.ClaimSource, excerpt string) (judgedQuoteSupport, error) {
 	judgeKey := claim.Claim + quoteJudgeKeySeparator + source.Quote + quoteJudgeKeySeparator + source.URL
 	if earlier, judged := run.judgedSources[judgeKey]; judged {
 		return earlier, nil
 	}
+	if run.consecutiveJudgeFailures >= maximumConsecutiveJudgeFailures {
+		return judgedQuoteSupport{outcome: SourceOutcomeJudgeError}, nil
+	}
 	judged := service.askJudge(ctx, run.runID, claim, source, excerpt)
 	if ctx.Err() != nil {
 		return judgedQuoteSupport{}, service.cancelRun(ctx.Err())
+	}
+	if judged.outcome == SourceOutcomeJudgeError {
+		service.logJudgeFailure(claim.ID, judged.failure)
 	}
 	run.consecutiveJudgeFailures++
 	if judged.outcome != SourceOutcomeJudgeError {
 		run.consecutiveJudgeFailures = 0
 	}
-	if run.consecutiveJudgeFailures >= maximumConsecutiveJudgeFailures {
-		return judgedQuoteSupport{}, service.abortRun(quoteJudgeAbortReason, judged.failure)
-	}
 	run.judgedSources[judgeKey] = judged
 	return judged, nil
+}
+
+// logJudgeFailure logs why one judge call failed, by error code only (error texts can hold URLs). It is an Info
+// line: the run goes on, and the one Warn line with the count comes at the end of VerifyClaims.
+func (service *quoteVerifierService) logJudgeFailure(claimID string, failure error) {
+	errorCode := quoteJudgeMalformedVerdictCode
+	if failure != nil {
+		errorCode = shared.PolicyErrorCode(failure)
+	}
+	service.logger.Info("quote judge failed", "claim_id", claimID, "error_code", errorCode)
 }
 
 // askJudge makes one judge call with the fixed rubric and the untrusted text only inside the materials (R16).

@@ -4,12 +4,14 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
+	"fmt"
 	"io"
 	"os"
 	"path/filepath"
 	"strings"
 
 	"harness_cli/internal/apperrors/agenterrors"
+	"harness_cli/internal/apperrors/researcherrors"
 	"harness_cli/internal/apperrors/sharederrors"
 	"harness_cli/internal/models/designmodels"
 	"harness_cli/internal/models/intakemodels"
@@ -19,6 +21,7 @@ import (
 	"harness_cli/internal/services/design"
 	"harness_cli/internal/services/intake"
 	"harness_cli/internal/services/monitor"
+	"harness_cli/internal/services/research"
 	"harness_cli/internal/services/shared"
 	"harness_cli/internal/services/simulate"
 )
@@ -34,6 +37,26 @@ const (
 	askUserQuestionID         = "agent.ask_user"
 	savedAnswerNotice         = " (the user gave this answer earlier; it is saved in .forge/answers.json, so they were not asked again)"
 	signIntentQuestionID      = "agent.sign_intent"
+)
+
+// run_research: the names of its steps, the from_scratch question, and the advice its failures give the agent.
+// No advice ever tells the agent to use from_scratch: only the person may start research over (D1713, D1732).
+const (
+	researchStepFacets      = "research facets"
+	researchStepQuoteCheck  = "quote check"
+	researchStepGapAnalysis = "gap analysis"
+
+	researchFromScratchQuestionID = "agent.research_from_scratch"
+	researchFromScratchQuestion   = "Forget all research (%d claims) and start again? This runs every researcher again and costs money."
+	researchFromScratchWhy        = "Without starting over, finished facets and checked claims are kept and only the missing steps run."
+	researchKeptResult            = "the person chose to keep the research; nothing was wiped. Call run_research without from_scratch."
+
+	retryWithoutFromScratchAdvice = "Call run_research again without from_scratch; finished steps are not run again."
+	quoteCheckStoppedAdvice       = "Retry run_research later without from_scratch; the claims checked so far are kept."
+	judgeFailedAdvice             = "The judge could not check the claims. Tell the person to fix the judge (codex, or FORGE_JUDGE) or retry run_research later without from_scratch. Never use from_scratch for this."
+	noVerifiedClaimsAdvice        = "No claim could be verified. Tell the person and ask what to do; only they may decide to start research over."
+	retryFacetsAdvice             = "Call run_research again without from_scratch to retry only the failed facets."
+	researchDoneNext              = "Research is done up to the gap decisions. Call decide_gaps next."
 )
 
 // Tool descriptions: what the model reads to pick a tool.
@@ -62,7 +85,7 @@ const (
 const (
 	noArgumentsSchema       = `{"type":"object","properties":{},"additionalProperties":false}`
 	startProjectSchema      = `{"type":"object","properties":{"goal":{"type":"string","description":"the automation the user wants, in their words (at most 500 characters)"},"forget_answers":{"type":"array","items":{"type":"string"},"description":"slot ids whose saved answers the user wants to change, so the interview asks them again; leave empty to reuse every saved answer"},"change_answers":{"type":"array","items":{"type":"object","properties":{"slot":{"type":"string","description":"slot id, for example schedule"},"answer":{"type":"string","description":"the new answer in the user's own words, for example every hour; never a value the user did not say"}},"required":["slot","answer"],"additionalProperties":false},"description":"requirements the user changed, with the new answer; each replaces the saved answer without asking again"}},"required":["goal"],"additionalProperties":false}`
-	runResearchSchema       = `{"type":"object","properties":{"from_scratch":{"type":"boolean","description":"forget earlier research and start again"}},"additionalProperties":false}`
+	runResearchSchema       = `{"type":"object","properties":{"from_scratch":{"type":"boolean","description":"only when the person asked to start research over: forget every finished facet and claim and pay for all research again. Forge asks the person first. Never use it to recover from a failure."}},"additionalProperties":false}`
 	runDesignSchema         = `{"type":"object","properties":{"variants":{"type":"integer","minimum":2,"maximum":3,"description":"how many variants to propose (default 3)"}},"additionalProperties":false}`
 	runSimulationSchema     = `{"type":"object","properties":{"window":{"type":"string","description":"virtual time to simulate, <n>h or <n>d, between 1h and 90d (default 7d)"},"faults":{"type":"boolean","description":"inject faults: timeouts, rate limits, bad data (default true)"}},"additionalProperties":false}`
 	collectAcceptanceSchema = `{"type":"object","properties":{"simulation_run_id":{"type":"string","description":"the run_id from run_simulation; blank takes the latest"}},"additionalProperties":false}`
@@ -163,38 +186,107 @@ type runResearchArguments struct {
 	FromScratch bool `json:"from_scratch"`
 }
 
-// runResearch runs the facets, checks every unverified quote and analyses the gaps.
-func (toolbox *Toolbox) runResearch(ctx context.Context, arguments json.RawMessage, _ shared.Prompter) (any, error) {
+// runResearchOutput is what run_research returns when every step worked. The counts and next come before the gap
+// analysis, so a long analysis cut at maxToolResultLength still tells the agent what to call next (D1739).
+type runResearchOutput struct {
+	FacetsDone                  bool                 `json:"facets_done"`
+	ClaimsSaved                 int                  `json:"claims_saved"`
+	ClaimsTheJudgeCouldNotCheck int                  `json:"claims_the_judge_could_not_check"`
+	Next                        string               `json:"next"`
+	GapAnalysis                 research.GapAnalysis `json:"gap_analysis"`
+}
+
+// runResearch runs the facets, checks every quote not checked yet and analyses the gaps. A failure says which step
+// failed, what is already done and how to retry without starting over.
+func (toolbox *Toolbox) runResearch(ctx context.Context, arguments json.RawMessage, prompter shared.Prompter) (any, error) {
+	// 1. Read the arguments.
 	var input runResearchArguments
 	if err := decodeToolArguments("run_research", arguments, &input); err != nil {
 		return nil, err
 	}
+
+	// 2. Starting over throws away paid research: ask the person first; a "no" changes nothing.
+	if input.FromScratch {
+		confirmed, err := toolbox.confirmResearchFromScratch(prompter)
+		if err != nil {
+			return nil, err
+		}
+		if !confirmed {
+			return researchKeptResult, nil
+		}
+	}
+
+	// 3. Mark research as running; wipe the facets only after a "yes". These errors come before any research step,
+	//    so they are returned as they are (spec D10).
+	intent, err := toolbox.startResearch(input.FromScratch)
+	if err != nil {
+		return nil, err
+	}
+
+	// 4. Run the facets not finished yet (none when all are done, so a retry costs no researcher call).
+	if _, err := toolbox.dependencies.ResearchFacetService.RunFacets(ctx, intent); err != nil {
+		return nil, agenterrors.NewErrResearchStepFailed(false, 0, researchStepFacets, retryFacetsAdvice, err)
+	}
+
+	// 5. Check the quotes of the claims not checked yet; each checked claim is already saved.
+	claimsSaved, claimsTheJudgeCouldNotCheck, err := toolbox.verifyUnverifiedClaims(ctx)
+	if err != nil {
+		return nil, agenterrors.NewErrResearchStepFailed(true, claimsSaved, researchStepQuoteCheck, quoteCheckAdvice(err), err)
+	}
+
+	// 6. Analyse the gaps on the verified claims. Refresh only after a confirmed "yes": ResetFacets does not delete
+	//    gaps.json, so without a refresh the old analysis would come back.
+	gapAnalysis, err := toolbox.dependencies.GapService.LoadOrAnalyzeGaps(ctx, input.FromScratch)
+	if err != nil {
+		return nil, agenterrors.NewErrResearchStepFailed(true, claimsSaved, researchStepGapAnalysis, gapAnalysisAdvice(err), err)
+	}
+
+	// 7. Say what is done and what comes next.
+	return runResearchOutput{FacetsDone: true, ClaimsSaved: claimsSaved, ClaimsTheJudgeCouldNotCheck: claimsTheJudgeCouldNotCheck,
+		Next: researchDoneNext, GapAnalysis: gapAnalysis}, nil
+}
+
+// confirmResearchFromScratch asks the person whether to forget all research; true only on "yes".
+func (toolbox *Toolbox) confirmResearchFromScratch(prompter shared.Prompter) (bool, error) {
+	claims, err := toolbox.dependencies.ResearchRepository.FindClaims()
+	if err != nil {
+		return false, err
+	}
+	question := sharedmodels.Question{
+		ID:          researchFromScratchQuestionID,
+		Kind:        sharedmodels.QuestionKindConfirm,
+		Text:        fmt.Sprintf(researchFromScratchQuestion, len(claims)),
+		Why:         researchFromScratchWhy,
+		Default:     sharedmodels.ConfirmAnswerNo,
+		Recommended: sharedmodels.ConfirmAnswerNo,
+	}
+	answer, err := prompter.Ask(question)
+	if err != nil {
+		return false, err
+	}
+	return len(answer.Values) > 0 && answer.Values[0] == sharedmodels.ConfirmAnswerYes, nil
+}
+
+// startResearch marks research as running, wipes the facets when the person confirmed starting over, and loads the
+// signed intent the facets research.
+func (toolbox *Toolbox) startResearch(fromScratch bool) (*intakemodels.IntentContract, error) {
 	if err := toolbox.dependencies.PhaseService.StartPhase(sharedmodels.PhaseResearch); err != nil {
 		return nil, err
 	}
-	if input.FromScratch {
+	if fromScratch {
 		if err := toolbox.dependencies.ResearchFacetService.ResetFacets(); err != nil {
 			return nil, err
 		}
 	}
-	intent, err := toolbox.dependencies.IntentService.GetIntent()
-	if err != nil {
-		return nil, err
-	}
-	if _, err := toolbox.dependencies.ResearchFacetService.RunFacets(ctx, intent); err != nil {
-		return nil, err
-	}
-	if err := toolbox.verifyUnverifiedClaims(ctx); err != nil {
-		return nil, err
-	}
-	return toolbox.dependencies.GapService.LoadOrAnalyzeGaps(ctx, input.FromScratch)
+	return toolbox.dependencies.IntentService.GetIntent()
 }
 
-// verifyUnverifiedClaims sends every claim not checked yet to the quote verifier.
-func (toolbox *Toolbox) verifyUnverifiedClaims(ctx context.Context) error {
+// verifyUnverifiedClaims sends every claim not checked yet to the quote verifier. It reports how many claims are
+// saved (every line of claims.jsonl) and how many the judge could not check.
+func (toolbox *Toolbox) verifyUnverifiedClaims(ctx context.Context) (claimsSaved int, claimsTheJudgeCouldNotCheck int, err error) {
 	claims, err := toolbox.dependencies.ResearchRepository.FindClaims()
 	if err != nil {
-		return err
+		return 0, 0, err
 	}
 	unverifiedClaims := []researchmodels.Claim{}
 	for _, claim := range claims {
@@ -203,10 +295,46 @@ func (toolbox *Toolbox) verifyUnverifiedClaims(ctx context.Context) error {
 		}
 	}
 	if len(unverifiedClaims) == 0 {
-		return nil
+		return len(claims), 0, nil
 	}
-	_, err = toolbox.dependencies.QuoteVerifierService.VerifyClaims(ctx, unverifiedClaims)
-	return err
+	checkedClaims, err := toolbox.dependencies.QuoteVerifierService.VerifyClaims(ctx, unverifiedClaims)
+	if err != nil {
+		return len(claims), 0, err
+	}
+	return len(claims), countClaimsTheJudgeCouldNotCheck(checkedClaims), nil
+}
+
+// countClaimsTheJudgeCouldNotCheck counts the claims left unverified because the judge failed.
+func countClaimsTheJudgeCouldNotCheck(claims []researchmodels.Claim) int {
+	count := 0
+	for _, claim := range claims {
+		if claim.UncheckedReason == researchmodels.ClaimUncheckedReasonJudgeError {
+			count++
+		}
+	}
+	return count
+}
+
+// quoteCheckAdvice tells the agent how to go on after the quote check failed.
+func quoteCheckAdvice(err error) string {
+	var abortedError *researcherrors.ErrQuoteVerificationAborted
+	if errors.As(err, &abortedError) {
+		return quoteCheckStoppedAdvice
+	}
+	return retryWithoutFromScratchAdvice
+}
+
+// gapAnalysisAdvice tells the agent how to go on after the gap analysis failed: a judge outage needs the judge
+// fixed, and no verified claim at all needs the person's decision.
+func gapAnalysisAdvice(err error) string {
+	var noVerifiedClaimsError *researcherrors.ErrNoVerifiedClaims
+	if !errors.As(err, &noVerifiedClaimsError) {
+		return retryWithoutFromScratchAdvice
+	}
+	if noVerifiedClaimsError.ClaimsJudgeCouldNotCheck > 0 {
+		return judgeFailedAdvice
+	}
+	return noVerifiedClaimsAdvice
 }
 
 // decideGaps lets the user decide every gap, which completes research.

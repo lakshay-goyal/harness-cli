@@ -39,21 +39,26 @@ const (
 	ClaimStatusRejected     = "rejected"
 )
 
+// ClaimUncheckedReasonJudgeError says why a claim is still unverified after a quote check: the judge could not
+// check it (feature 009). The reason is empty when the claim was checked.
+const ClaimUncheckedReasonJudgeError = "judge_error"
+
 // Claim is one cited statement from research: one line of research/claims.jsonl.
 // Field order matches the PRD §9.2 example line so that line round-trips byte for byte.
 type Claim struct {
-	ID            string        `json:"id"` // C1, C2, …
-	Facet         string        `json:"facet"`
-	Claim         string        `json:"claim"`
-	Level         string        `json:"level"`
-	Sources       []ClaimSource `json:"sources"`
-	Corroboration int           `json:"corroboration"`
-	Confidence    string        `json:"confidence"`
-	AppliesTo     []string      `json:"applies_to"`
-	Status        string        `json:"status,omitempty"`
-	CheckedAt     *time.Time    `json:"checked_at,omitempty"`
-	Stale         bool          `json:"stale,omitempty"`
-	SchemaVersion int           `json:"schema_version,omitempty"`
+	ID              string        `json:"id"` // C1, C2, …
+	Facet           string        `json:"facet"`
+	Claim           string        `json:"claim"`
+	Level           string        `json:"level"`
+	Sources         []ClaimSource `json:"sources"`
+	Corroboration   int           `json:"corroboration"`
+	Confidence      string        `json:"confidence"`
+	AppliesTo       []string      `json:"applies_to"`
+	Status          string        `json:"status,omitempty"`
+	CheckedAt       *time.Time    `json:"checked_at,omitempty"`
+	Stale           bool          `json:"stale,omitempty"`
+	UncheckedReason string        `json:"unchecked_reason,omitempty"` // ClaimUncheckedReasonJudgeError or ""
+	SchemaVersion   int           `json:"schema_version,omitempty"`
 }
 
 // ClaimSource is one page that backs a claim, with the exact quote taken from it.
