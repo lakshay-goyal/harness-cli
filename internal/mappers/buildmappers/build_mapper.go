@@ -32,7 +32,27 @@ func ToBuildDTO(result buildmodels.BuildResult) builddtos.BuildDTO {
 		CostUSD:        fmt.Sprintf(buildCostFormat, result.CostUSD),
 		GateApproved:   result.GateApproved,
 		Export:         toBuildExportDTO(result.Export),
+		Secrets:        toBuildSecretDTO(result.Secrets),
 	}
+}
+
+// toBuildSecretDTO maps the secret files the build wrote, with name lists that are never nil.
+func toBuildSecretDTO(secretFiles buildmodels.SecretEnvFiles) builddtos.BuildSecretDTO {
+	return builddtos.BuildSecretDTO{
+		SecretNames:  buildPrintableTexts(secretFiles.SecretNames),
+		MissingNames: buildPrintableTexts(secretFiles.MissingNames),
+		EnvFile:      buildPrintableText(secretFiles.EnvFile),
+		ExampleFile:  buildPrintableText(secretFiles.ExampleFile),
+	}
+}
+
+// buildPrintableTexts cleans every text of a list and never returns nil.
+func buildPrintableTexts(texts []string) []string {
+	printable := []string{}
+	for _, text := range texts {
+		printable = append(printable, buildPrintableText(text))
+	}
+	return printable
 }
 
 // toBuildExportDTO maps the framework export, with a ported-nodes list that is never nil.

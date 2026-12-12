@@ -78,3 +78,18 @@ func TestBuildMapperFormatsCostAndCleansText(t *testing.T) {
 		}
 	}
 }
+
+// Feature 006: the secret names are cleaned like every other text and the lists are never nil.
+func TestBuildMapperMapsSecretNames(t *testing.T) {
+	result := buildMapperResult()
+	result.Secrets = buildmodels.SecretEnvFiles{SecretNames: []string{"A\u001bB"}, EnvFile: "/p/.env"}
+
+	buildDTO := ToBuildDTO(result)
+
+	if len(buildDTO.Secrets.SecretNames) != 1 || buildDTO.Secrets.SecretNames[0] != "A?B" {
+		t.Errorf("expected the cleaned name A?B, got %v", buildDTO.Secrets.SecretNames)
+	}
+	if buildDTO.Secrets.MissingNames == nil || buildDTO.Secrets.EnvFile != "/p/.env" {
+		t.Errorf("expected an empty missing list and the env path, got %+v", buildDTO.Secrets)
+	}
+}

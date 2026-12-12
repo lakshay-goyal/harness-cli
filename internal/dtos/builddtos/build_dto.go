@@ -14,6 +14,15 @@ type BuildDTO struct {
 	CostUSD        string         `json:"cost_usd"` // "0.73"
 	GateApproved   bool           `json:"gate_approved"`
 	Export         BuildExportDTO `json:"export"`
+	Secrets        BuildSecretDTO `json:"secrets"`
+}
+
+// BuildSecretDTO lists the secret names the user fills in .env after the build (feature 006). Never values.
+type BuildSecretDTO struct {
+	SecretNames  []string `json:"secret_names"`
+	MissingNames []string `json:"missing_names"`
+	EnvFile      string   `json:"env_file,omitempty"`
+	ExampleFile  string   `json:"example_file,omitempty"`
 }
 
 // BuildExportDTO says what the build exported for the framework picked in intake.

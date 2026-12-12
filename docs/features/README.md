@@ -10,6 +10,7 @@ the folder is owned by one skill. A file still holding the `<!-- PLACEHOLDER` ma
 | 003 | OpenRouter with per-user keys, and `forge login` | done | [003-openrouter-login](003-openrouter-login/) |
 | 004 | forge init: git init and the FORGE.md index | done | [004-forge-md-index](004-forge-md-index/) |
 | 005 | Build the workflow in the framework the user picks (export + deploy) | done | [005-framework-export](005-framework-export/) |
+| 006 | Never ask for credentials up front: build, fill `.env`, then verify and simulate | done | [006-deferred-secrets](006-deferred-secrets/) |
 
 ## The folder layout
 

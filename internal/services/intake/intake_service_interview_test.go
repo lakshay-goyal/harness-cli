@@ -300,6 +300,9 @@ func TestRunIntakeRewordsQuestionTextOnly(t *testing.T) {
 		{name: "blank text keeps the engine text", questions: `[{"slot":"accounts","text":" \u0007 "}]`, slot: "accounts", expectedText: engineQuestions["accounts"].Text},
 		{name: "bad recommended keeps the engine question", questions: `[{"slot":"autonomy","text":"How free should it be?","recommended":"L9"}]`, slot: "autonomy", expectedText: engineQuestions["autonomy"].Text},
 		{name: "reword for a slot not asked is ignored", questions: `[{"slot":"constraints","text":"Any rule?"}]`, slot: "accounts", expectedText: engineQuestions["accounts"].Text},
+		{name: "reword asking for a password keeps the engine text", questions: `[{"slot":"accounts","text":"What is your Gmail app Password?"}]`, slot: "accounts", expectedText: engineQuestions["accounts"].Text},
+		{name: "reword asking for an API key keeps the engine text", questions: `[{"slot":"accounts","text":"Paste the Slack API key it should use."}]`, slot: "accounts", expectedText: engineQuestions["accounts"].Text},
+		{name: "reword asking for credentials keeps the engine text", questions: `[{"slot":"accounts","text":"Which login credentials should it use?"}]`, slot: "accounts", expectedText: engineQuestions["accounts"].Text},
 	}
 
 	for _, testCase := range testCases {

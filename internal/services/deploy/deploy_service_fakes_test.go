@@ -25,6 +25,7 @@ import (
 	"harness_cli/internal/repositories/deployrepositories"
 	"harness_cli/internal/repositories/designrepositories"
 	"harness_cli/internal/repositories/intakerepositories"
+	"harness_cli/internal/services/build"
 	"harness_cli/internal/services/design"
 	"harness_cli/internal/services/intake"
 	"harness_cli/internal/services/shared"
@@ -437,6 +438,8 @@ type deployServiceFixture struct {
 	settings        DeploySettings
 	logOutput       *bytes.Buffer
 	loginService    *deployFakeLoginService
+	// secretEnvFileService reads .env for live runs (feature 006); nil keeps Forge's environment only.
+	secretEnvFileService build.SecretEnvFileService
 }
 
 // deployFakeLoginService answers SavedOpenRouterAPIKey with a fixed key or error; Login is never used by deploy.
@@ -525,6 +528,7 @@ func (fixture *deployServiceFixture) build() DeployService {
 		ProjectFileStore:     fixture.projectStore,
 		SecretScanner:        deployFakeSecretScanner{},
 		LoginService:         fixture.loginService,
+		SecretEnvFileService: fixture.secretEnvFileService,
 		Logger:               logger,
 		CurrentTime:          fixture.clock.currentTime,
 		RandomSource:         fixture.randomSource,

@@ -67,6 +67,12 @@ func RequireSecretReference(field string, value string) error {
 	return nil
 }
 
+// IsEnvironmentName reports whether name is a portable shell variable name: a letter or "_", then letters, digits
+// or "_".
+func IsEnvironmentName(name string) bool {
+	return environmentNamePattern.MatchString(name)
+}
+
 // IsCredentialKeyName says whether a key name is one of CredentialKeySuffixes, or ends with "_" and one of
 // them, after lower-casing and turning "-" and "." into "_". So "github-token" counts and "tokens_used" does not.
 func IsCredentialKeyName(key string) bool {

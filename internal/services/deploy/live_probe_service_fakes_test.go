@@ -12,9 +12,11 @@ import (
 	"harness_cli/internal/adapters/processadapters"
 	"harness_cli/internal/models/deploymodels"
 	"harness_cli/internal/models/designmodels"
+	"harness_cli/internal/repositories/buildrepositories"
 	"harness_cli/internal/repositories/deployrepositories"
 	"harness_cli/internal/repositories/designrepositories"
 	"harness_cli/internal/requests"
+	"harness_cli/internal/services/build"
 	"harness_cli/internal/services/design"
 	"harness_cli/internal/services/shared"
 	"harness_cli/internal/storage"
@@ -160,6 +162,16 @@ func newLiveProbeFixture(t *testing.T) *liveProbeFixture {
 	}
 	fixture.settings = LiveProbeSettings{ForgeDirectory: liveProbeTestForgeDirectory, ProjectDirectory: liveProbeTestProjectDirectory, Timeout: liveProbeTestTimeout}
 	return fixture
+}
+
+// useEnvFile writes envText as the project's .env and gives the probe the real secret service on baseEnvironment.
+func (fixture *liveProbeFixture) useEnvFile(t *testing.T, baseEnvironment []string, envText string) {
+	t.Helper()
+
+	liveProbeWrite(t, fixture.projectStore, ".env", envText)
+	fixture.dependencies.SecretEnvFileService = build.NewSecretEnvFileService(nil,
+		buildrepositories.NewSecretEnvFileRepository(storage.AsSecretFileStore(fixture.projectStore)),
+		build.SecretEnvFileSettings{BaseEnvironment: baseEnvironment}, testutil.DiscardLogger())
 }
 
 // lookupEnvironment reads the fixture's fake environment.

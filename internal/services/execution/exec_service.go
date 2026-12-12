@@ -287,14 +287,16 @@ func (service *execService) newHeadlessPrompter(answerSource execAnswerSource, r
 	}
 }
 
-// toExecPipelineRequest builds S69's request: mode new, and the answer-file path only for --answers (Q02).
+// toExecPipelineRequest builds S69's request: mode new, and the answer-file path only for --answers (Q02). exec runs
+// unattended, so it never waits for the user to fill .env (feature 006).
 func toExecPipelineRequest(request requests.ExecRequest) pipelinemodels.PipelineRequest {
 	return pipelinemodels.PipelineRequest{
-		Mode:        pipelinemodels.PipelineModeNew,
-		Goal:        request.Goal,
-		AnswersPath: request.AnswersPath,
-		UseDefaults: false,
-		StopAfter:   sharedmodels.ProjectPhase(request.StopAfter),
+		Mode:            pipelinemodels.PipelineModeNew,
+		Goal:            request.Goal,
+		AnswersPath:     request.AnswersPath,
+		UseDefaults:     false,
+		StopAfter:       sharedmodels.ProjectPhase(request.StopAfter),
+		SkipSecretsWait: true,
 	}
 }
 

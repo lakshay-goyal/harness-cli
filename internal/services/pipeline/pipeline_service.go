@@ -75,7 +75,8 @@ type PipelineDependencies struct {
 	FixLoopService       verify.FixLoopService
 	SimulationService    simulate.SimulationService
 	AcceptanceService    verify.AcceptanceService
-	EventLog             eventadapters.EventSink // S07 EventLogService; nil skips the log
+	SecretEnvFileService build.SecretEnvFileService // feature 006; verify and simulate wait for a filled .env; nil skips
+	EventLog             eventadapters.EventSink    // S07 EventLogService; nil skips the log
 	Logger               *slog.Logger
 	Clock                func() time.Time
 	RandomSource         io.Reader
@@ -362,8 +363,14 @@ func (service *pipelineService) runStep(ctx context.Context, run *pipelineRun, p
 	case sharedmodels.PhaseBuild:
 		return service.runBuildStep(ctx)
 	case sharedmodels.PhaseVerify:
+		if err := service.waitForFilledSecrets(run, phase); err != nil {
+			return err
+		}
 		return service.runVerifyStep(ctx)
 	case sharedmodels.PhaseSimulate:
+		if err := service.waitForFilledSecrets(run, phase); err != nil {
+			return err
+		}
 		return service.runSimulateStep(ctx, run)
 	default:
 		return nil
@@ -507,6 +514,24 @@ func (service *pipelineService) runDesignStep(ctx context.Context, run *pipeline
 func (service *pipelineService) runBuildStep(ctx context.Context) error {
 	_, err := service.dependencies.BuildService.Build(ctx)
 	return err
+}
+
+// waitForFilledSecrets pauses the run before verify and simulate while a secret the spec needs has no value in
+// .env or the shell (feature 006). Forge never asks for a secret: the user fills .env and runs forge resume.
+// An unattended run (forge exec) still gets the files written, but does not pause: nobody is there to fill them.
+func (service *pipelineService) waitForFilledSecrets(run *pipelineRun, phase sharedmodels.ProjectPhase) error {
+	if service.dependencies.SecretEnvFileService == nil {
+		return nil
+	}
+	// Writing the files here too means a project built before .env existed still gets the names to fill in.
+	secretFiles, err := service.dependencies.SecretEnvFileService.PrepareSecretEnvFiles()
+	if err != nil {
+		return err
+	}
+	if run.request.SkipSecretsWait {
+		return nil
+	}
+	return guardSecretsFilled(phase, secretFiles.MissingNames)
 }
 
 // runVerifyStep verifies the build and lets the fix loop repair it within its own budget (D13).

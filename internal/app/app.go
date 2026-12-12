@@ -32,6 +32,7 @@ import (
 	"harness_cli/internal/models/sharedmodels"
 	"harness_cli/internal/models/verifymodels"
 	"harness_cli/internal/repositories/benchrepositories"
+	"harness_cli/internal/repositories/buildrepositories"
 	"harness_cli/internal/repositories/deployrepositories"
 	"harness_cli/internal/repositories/designrepositories"
 	"harness_cli/internal/repositories/intakerepositories"
@@ -111,6 +112,7 @@ type App struct {
 	L1RunnerService       build.L1RunnerService        // S42, for S46, S54
 	EdgeTestService       build.EdgeTestService        // S43, for S54
 	SimulationService     simulate.SimulationService   // S44
+	SecretEnvFileService  build.SecretEnvFileService   // feature 006: .env and .env.example instead of asking for secrets
 	// Wave 6.
 	BuildService         build.BuildService          // S46
 	TraceabilityService  design.TraceabilityService  // S47, for S54 via S61
@@ -443,6 +445,9 @@ func wrapPhaseServiceToGrowForgeIndex(application *App, sharedAdapters *agentAda
 func addContractServices(application *App, builtRepositories repositorySet) {
 	application.IntentService = intake.NewIntentService(builtRepositories.intentRepository, application.Logger)
 	application.SpecService = design.NewSpecService(builtRepositories.specRepository, application.Logger)
+	application.SecretEnvFileService = build.NewSecretEnvFileService(application.SpecService,
+		buildrepositories.NewSecretEnvFileRepository(storage.AsSecretFileStore(application.ProjectFileStore)),
+		build.SecretEnvFileSettings{BaseEnvironment: os.Environ()}, application.Logger)
 }
 
 // addEventLogService builds the event log. It needs PhaseService, so it runs after addProjectServices.
@@ -893,7 +898,7 @@ func addSimulationService(application *App, builtRepositories repositorySet, pro
 	application.SimulationService = simulate.NewSimulationService(simulate.SimulationDependencies{
 		PhaseService: application.PhaseService, SpecService: application.SpecService,
 		IntentService: application.IntentService, SimulationRepository: builtRepositories.simulationRepository,
-		NodeRunner: application.NodeRunner,
+		NodeRunner: application.NodeRunner, SecretEnvFileService: application.SecretEnvFileService,
 	}, simulate.SimulationSettings{ProjectDirectory: projectDirectory, StateDirectory: forgeDirectory,
 		RandomSource: rand.Reader, NodeCommand: application.NodeConfig.Command}, application.Logger, application.CurrentTime)
 }
@@ -922,6 +927,7 @@ func addBuildService(application *App, builtRepositories repositorySet, projectD
 		L1RunnerService: application.L1RunnerService, CoreAdapter: application.CoreAdapter,
 		EventSink: application.EventLogService, ProjectFileStore: application.ProjectFileStore,
 		DeploymentRepository: builtRepositories.deploymentRepository, ExportService: exportService,
+		SecretEnvFileService: application.SecretEnvFileService,
 	}, buildSettings, application.Logger, application.CurrentTime)
 }
 
@@ -975,8 +981,8 @@ func addDeployServices(application *App, builtRepositories repositorySet, forgeF
 			application.CurrentTime),
 		RunLock:          deployadapters.NewFileRunLock(filepath.Join(forgeDirectory, "deploy", "run.lock")),
 		ProjectFileStore: application.ProjectFileStore, SecretScanner: application.SecretScanner,
-		LoginService: application.LoginService,
-		Logger:       application.Logger, CurrentTime: application.CurrentTime, RandomSource: rand.Reader,
+		LoginService: application.LoginService, SecretEnvFileService: application.SecretEnvFileService,
+		Logger: application.Logger, CurrentTime: application.CurrentTime, RandomSource: rand.Reader,
 	}, newDeploySettings(deployConfig, application.NodeConfig, application.PythonConfig, forgeDirectory, projectDirectory))
 	return nil
 }
@@ -1495,7 +1501,8 @@ func newPipelineDependencies(application *App, builtRepositories repositorySet) 
 		DesignService: application.DesignService, BuildService: application.BuildService,
 		FixLoopService: application.FixLoopService, SimulationService: application.SimulationService,
 		AcceptanceService: application.AcceptanceService, EventLog: application.EventLogService,
-		Logger: application.Logger, Clock: application.CurrentTime, RandomSource: rand.Reader,
+		SecretEnvFileService: application.SecretEnvFileService,
+		Logger:               application.Logger, Clock: application.CurrentTime, RandomSource: rand.Reader,
 	}
 }
 
@@ -1531,7 +1538,8 @@ func addLiveProbeService(application *App, builtRepositories repositorySet, forg
 		SpecService: application.SpecService, LiveProbeRepository: builtRepositories.liveProbeRepository,
 		NodeRunner: application.NodeRunner, ProjectFileStore: application.ProjectFileStore,
 		ForgeFileStore: forgeFileStore, SecretScanner: application.SecretScanner,
-		LookupEnvironment: os.LookupEnv, Logger: application.Logger,
+		LookupEnvironment: os.LookupEnv, SecretEnvFileService: application.SecretEnvFileService,
+		Logger:      application.Logger,
 		CurrentTime: application.CurrentTime, RandomSource: rand.Reader,
 	}, deploy.LiveProbeSettings{
 		ForgeDirectory: forgeDirectory, ProjectDirectory: application.AbsoluteProjectDirectory,

@@ -20,6 +20,7 @@ import (
 	"harness_cli/internal/apperrors/builderrors"
 	"harness_cli/internal/apperrors/simulateerrors"
 	"harness_cli/internal/cron"
+	"harness_cli/internal/models/buildmodels"
 	"harness_cli/internal/models/designmodels"
 	"harness_cli/internal/models/intakemodels"
 	"harness_cli/internal/models/sharedmodels"
@@ -68,6 +69,7 @@ type SimulationDependencies struct {
 	IntentService        intake.IntentService
 	SimulationRepository simulaterepositories.SimulationRepository
 	NodeRunner           processadapters.NodeRunner
+	SecretEnvFileService build.SecretEnvFileService // feature 006; the harness gets the filled .env values; nil skips
 }
 
 // SimulationSettings are the folders, limits and random source of a simulation.
@@ -85,6 +87,7 @@ type simulationService struct {
 	intentService        intake.IntentService
 	simulationRepository simulaterepositories.SimulationRepository
 	nodeRunner           processadapters.NodeRunner
+	secretEnvFileService build.SecretEnvFileService
 	settings             SimulationSettings
 	logger               *slog.Logger
 	currentTime          func() time.Time
@@ -98,6 +101,7 @@ func NewSimulationService(dependencies SimulationDependencies, settings Simulati
 		intentService:        dependencies.IntentService,
 		simulationRepository: dependencies.SimulationRepository,
 		nodeRunner:           dependencies.NodeRunner,
+		secretEnvFileService: dependencies.SecretEnvFileService,
 		settings:             settings,
 		logger:               logger,
 		currentTime:          currentTime,
@@ -180,12 +184,13 @@ func (service *simulationService) runSimulation(ctx context.Context, request req
 	if err != nil {
 		return nil, err
 	}
-	// 6. Run the harness once. Only a cancel by the caller stops here; other problems are judged below.
-	harnessResult, runError := service.nodeRunner.Run(ctx, service.harnessRunRequest(request, runID, start, faultPlanPath))
-	if runError != nil && ctx.Err() != nil {
-		service.logger.Info("simulation cancelled", "run_id", runID)
-		return nil, simulateerrors.NewErrSimulationCancelled(ctx.Err())
+	// 6. Run the harness once, with the secrets the user filled in .env, and hide those values in what it printed.
+	//    Only a cancel by the caller stops here; other problems are judged below.
+	harness, err := service.runHarnessWithSecrets(ctx, request, runID, start, faultPlanPath)
+	if err != nil {
+		return nil, err
 	}
+	harnessResult, runError := harness.result, harness.runError
 	// 7. Judge what the harness did and wrote: layer status, assertions and timeline.
 	run := service.newSimulationRun(request, runID, window, faultPlanPath)
 	assertionInputs := simulationAssertionInputs{spec: spec, intent: intent, window: window, notifyConnector: findNotifyConnector(spec, intent)}
@@ -319,7 +324,8 @@ func simulationTriggerScheduleText(trigger designmodels.SpecTrigger) string {
 }
 
 // harnessRunRequest builds the one node run of §4.5: `node src/main.ts --simulate …`, no shell involved.
-func (service *simulationService) harnessRunRequest(request requests.SimulateRequest, runID string, start time.Time, faultPlanPath string) processadapters.NodeRunRequest {
+// Its environment is Forge's own plus the filled .env values (feature 006); nil also means Forge's own.
+func (service *simulationService) harnessRunRequest(request requests.SimulateRequest, runID string, start time.Time, faultPlanPath string, environment []string) processadapters.NodeRunRequest {
 	arguments := []string{
 		verifymodels.CompiledEntryFile, "--simulate",
 		"--window", request.Window,
@@ -336,7 +342,39 @@ func (service *simulationService) harnessRunRequest(request requests.SimulateReq
 	if timeout <= 0 {
 		timeout = DefaultSimulationHarnessTimeout
 	}
-	return processadapters.NodeRunRequest{Directory: service.settings.ProjectDirectory, Arguments: arguments, Timeout: timeout}
+	return processadapters.NodeRunRequest{Directory: service.settings.ProjectDirectory, Arguments: arguments, Timeout: timeout, Environment: environment}
+}
+
+// simulationHarnessRun is one harness run: what it printed and wrote, and the error of the run itself, which is
+// judged rather than returned.
+type simulationHarnessRun struct {
+	result   processadapters.NodeRunResult
+	runError error
+}
+
+// runHarnessWithSecrets runs the harness with the filled .env values and hides them in its stderr. It returns an
+// error only when .env cannot be read or the caller cancelled; every other problem is left for the judge.
+func (service *simulationService) runHarnessWithSecrets(ctx context.Context, request requests.SimulateRequest, runID string, start time.Time, faultPlanPath string) (simulationHarnessRun, error) {
+	secretEnvironment, err := service.loadSecretEnvironment()
+	if err != nil {
+		return simulationHarnessRun{}, err
+	}
+	harnessResult, runError := service.nodeRunner.Run(ctx, service.harnessRunRequest(request, runID, start, faultPlanPath, secretEnvironment.Variables))
+	harnessResult.Stderr = []byte(build.RedactSecretValues(string(harnessResult.Stderr), secretEnvironment.SecretValues))
+	if runError != nil && ctx.Err() != nil {
+		service.logger.Info("simulation cancelled", "run_id", runID)
+		return simulationHarnessRun{}, simulateerrors.NewErrSimulationCancelled(ctx.Err())
+	}
+	return simulationHarnessRun{result: harnessResult, runError: runError}, nil
+}
+
+// loadSecretEnvironment returns no variables (Forge's own environment) and no values without the secret service,
+// else Forge's environment plus the filled .env values.
+func (service *simulationService) loadSecretEnvironment() (buildmodels.SecretEnvironment, error) {
+	if service.secretEnvFileService == nil {
+		return buildmodels.SecretEnvironment{}, nil
+	}
+	return service.secretEnvFileService.SecretEnvironment()
 }
 
 // newSimulationRun returns the run record before the harness outcome is judged.
