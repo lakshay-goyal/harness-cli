@@ -40,7 +40,7 @@ func (SecretWriteFailingStore) WriteSecretFile(string, []byte) error { return Er
 
 // LoggedInCredentials are the credentials a logged-in test project has.
 func LoggedInCredentials() sharedmodels.Credentials {
-	return sharedmodels.Credentials{SchemaVersion: sharedmodels.CredentialsSchemaVersion, OpenRouterAPIKey: TestOpenRouterAPIKey}
+	return sharedmodels.Credentials{SchemaVersion: sharedmodels.CredentialsSchemaVersion, OpenRouterAPIKey: TestOpenRouterAPIKey, Model: sharedmodels.DefaultAgentModel}
 }
 
 // FakeKeyChecker answers every key check with Result and Err, and records the keys it was asked about.
@@ -82,7 +82,12 @@ func (service *FakeLoginService) Login(ctx context.Context, request requests.Log
 	return LoggedInCredentials(), service.Err
 }
 
-// SavedOpenRouterAPIKey returns the fixed answer.
+// SavedAgentModel returns the default model.
+func (service *FakeLoginService) SavedAgentModel() string {
+	return sharedmodels.DefaultAgentModel
+}
+
+// SavedOpenRouterAPIKey returns the fake's key or its error.
 func (service *FakeLoginService) SavedOpenRouterAPIKey() (string, error) {
 	return service.APIKey, service.Err
 }

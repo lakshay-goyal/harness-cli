@@ -46,3 +46,16 @@ func RequireNoWhitespace(field string, value string) error {
 	}
 	return nil
 }
+
+// RequireModelIdentifier fails unless the value looks like a model id: letters, digits and . _ - : / only, such as
+// "deepseek/deepseek-v4.1-flash" or "claude-opus-5-5". Whether the model exists is OpenRouter's answer, not ours.
+func RequireModelIdentifier(field string, value string) error {
+	for _, character := range value {
+		isLetterOrDigit := (character >= 'a' && character <= 'z') || (character >= 'A' && character <= 'Z') || (character >= '0' && character <= '9')
+		if isLetterOrDigit || strings.ContainsRune("._-:/", character) {
+			continue
+		}
+		return sharederrors.NewErrInvalidInput(field, "must be a model id such as deepseek/deepseek-v4.1-flash")
+	}
+	return nil
+}

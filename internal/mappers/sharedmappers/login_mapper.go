@@ -17,7 +17,7 @@ const (
 
 // ToLoginDTO turns saved credentials into what `forge login` prints.
 func ToLoginDTO(credentials sharedmodels.Credentials) shareddtos.LoginDTO {
-	return shareddtos.LoginDTO{Provider: loginProviderName, MaskedKey: maskAPIKey(credentials.OpenRouterAPIKey)}
+	return shareddtos.LoginDTO{Provider: loginProviderName, MaskedKey: maskAPIKey(credentials.OpenRouterAPIKey), Model: credentials.Model}
 }
 
 // maskAPIKey shows the start and end of a long key, so the user can tell which key it is, and hides the rest.

@@ -42,7 +42,7 @@ func TestHelperModelNameReadsTheEnvironmentOrFallsBackToTheDefault(t *testing.T)
 			t.Setenv("FORGE_CORE_SCRIPT", "")
 			t.Setenv("FORGE_HELPER_MODEL", testCase.helperModel)
 
-			if model := helperModelName(); model != testCase.expectedModel {
+			if model := helperModelName(""); model != testCase.expectedModel {
 				t.Errorf("expected %q, got %q", testCase.expectedModel, model)
 			}
 		})
@@ -78,6 +78,33 @@ func TestAppKeepsTheProjectDirectoryAsOneAbsolutePath(t *testing.T) {
 			actualResolved, _ := filepath.EvalSymlinks(filepath.Dir(application.AbsoluteProjectDirectory))
 			if filepath.Base(application.AbsoluteProjectDirectory) != filepath.Base(testCase.expectedPath) || actualResolved != expectedResolved {
 				t.Errorf("expected %q, got %q", testCase.expectedPath, application.AbsoluteProjectDirectory)
+			}
+		})
+	}
+}
+
+// D1695: the model `forge login` saved is used for helper and builder calls unless the environment names one.
+func TestHelperAndBuilderModelsPreferTheEnvironmentThenTheLoginModel(t *testing.T) {
+	testCases := []struct {
+		name          string
+		environment   string
+		loginModel    string
+		expectedModel string
+	}{
+		{name: "login model when the environment is empty", environment: "", loginModel: "deepseek/deepseek-v4.1-flash", expectedModel: "deepseek/deepseek-v4.1-flash"},
+		{name: "environment beats the login model", environment: "claude-sonnet-5-5", loginModel: "deepseek/deepseek-v4.1-flash", expectedModel: "claude-sonnet-5-5"},
+	}
+	for _, testCase := range testCases {
+		t.Run(testCase.name, func(t *testing.T) {
+			t.Setenv("FORGE_CORE", "")
+			t.Setenv("FORGE_HELPER_MODEL", testCase.environment)
+			t.Setenv("FORGE_BUILDER_MODEL", testCase.environment)
+
+			helperModel := helperModelName(testCase.loginModel)
+			builderModel := builderModelName(testCase.loginModel)
+
+			if helperModel != testCase.expectedModel || builderModel != testCase.expectedModel {
+				t.Errorf("helper = %q, builder = %q, want %q", helperModel, builderModel, testCase.expectedModel)
 			}
 		})
 	}

@@ -450,6 +450,10 @@ type deployFakeLoginService struct {
 }
 
 // SavedOpenRouterAPIKey returns the fixed answer.
+func (service *deployFakeLoginService) SavedAgentModel() string {
+	return sharedmodels.DefaultAgentModel
+}
+
 func (service *deployFakeLoginService) SavedOpenRouterAPIKey() (string, error) {
 	return service.apiKey, service.err
 }

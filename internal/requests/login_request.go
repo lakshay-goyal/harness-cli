@@ -8,9 +8,17 @@ const apiKeyField = "api key"
 // maxAPIKeyLength is far above OpenRouter's 73 characters, and stops a pasted file from being sent as a key.
 const maxAPIKeyLength = 256
 
-// LoginRequest is the input of `forge login`: the user's own OpenRouter API key.
+// modelField is the field name used in ErrInvalidInput for the model.
+const modelField = "model"
+
+// maxModelLength is far above OpenRouter's longest model id ("deepseek/deepseek-v4.1-flash" is 28).
+const maxModelLength = 120
+
+// LoginRequest is the input of `forge login`: the user's own OpenRouter API key and, optionally, the OpenRouter
+// model the forge agent uses (blank means sharedmodels.DefaultAgentModel).
 type LoginRequest struct {
 	APIKey string
+	Model  string
 }
 
 // Validate checks the key's shape only. Whether OpenRouter accepts it is checked by the login service.
@@ -24,5 +32,11 @@ func (request LoginRequest) Validate() error {
 	if err := validators.RequireMaxLength(apiKeyField, request.APIKey, maxAPIKeyLength); err != nil {
 		return err
 	}
-	return nil
+	if request.Model == "" {
+		return nil
+	}
+	if err := validators.RequireMaxLength(modelField, request.Model, maxModelLength); err != nil {
+		return err
+	}
+	return validators.RequireModelIdentifier(modelField, request.Model)
 }
