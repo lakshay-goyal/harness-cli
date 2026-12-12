@@ -79,6 +79,21 @@ func TestLoginWithABadModelExitsTwoAndSavesNothing(t *testing.T) {
 	}
 }
 
+// D1696: forge login asks for the framework after the model; one Forge cannot build exits 2 before any network call.
+func TestLoginWithAnUnknownFrameworkExitsTwoAndSavesNothing(t *testing.T) {
+	workingDirectory := t.TempDir()
+
+	standardOutput, errorOutput, exitCode := runForgeWithStandardInput(t, workingDirectory,
+		"sk-or-v1-not-a-real-key-0123456789\n\ncobol\n", "login")
+
+	if exitCode != 2 || !strings.Contains(errorOutput, "framework") || !strings.Contains(standardOutput, "Framework Forge builds your workflows with") {
+		t.Errorf("expected the framework question and exit 2 naming the framework, got %d: %s%s", exitCode, standardOutput, errorOutput)
+	}
+	if _, err := os.Stat(filepath.Join(workingDirectory, ".forge", "credentials.json")); !os.IsNotExist(err) {
+		t.Errorf("expected no credentials file, got %v", err)
+	}
+}
+
 // ADR 0008: a key typed as an argument is refused with exit 2 and never printed back.
 func TestLoginWithTheKeyAsAnArgumentDoesNotPrintIt(t *testing.T) {
 	workingDirectory := t.TempDir()

@@ -7,6 +7,7 @@ import (
 	"io/fs"
 	"math"
 	"regexp"
+	"sort"
 	"strconv"
 	"strings"
 	"time"
@@ -16,6 +17,7 @@ import (
 	"harness_cli/internal/models/intakemodels"
 	"harness_cli/internal/models/sharedmodels"
 	"harness_cli/internal/repositories/intakerepositories"
+	"harness_cli/internal/requests"
 	"harness_cli/internal/services/shared"
 )
 
@@ -30,6 +32,10 @@ const minIntakeEvidenceLength = 3
 
 // intakeBudgetSuffixes are the trailing words a budget answer may carry; they are dropped in this order.
 var intakeBudgetSuffixes = []string{"per month", "/month", "USD", "usd"}
+
+// intakeConfirmWhenGoalChangesSlots are the safety slots whose saved answer is not reused silently for a different
+// goal: it is offered as the default instead, so one Enter keeps it (feature 008).
+var intakeConfirmWhenGoalChangesSlots = []string{"autonomy", "irreversible_actions"}
 
 // intakeNeverPrefilledSlots are always asked or assumed by default, never read from the goal (D03).
 var intakeNeverPrefilledSlots = []string{"framework", "autonomy", "irreversible_actions", "accounts"}
@@ -165,6 +171,10 @@ func (service *intakeService) isPrefillAllowed(slotID string, evidence string, n
 	if _, alreadyPrefilled := progress.unconfirmedPrefills[slotID]; alreadyPrefilled {
 		return false
 	}
+	// The user forgot or changed this slot's answer: the goal's old wording must not pull it back.
+	if progress.plainSlots[slotID] {
+		return false
+	}
 	normalizedEvidence := normalizeIntakeEvidence(evidence)
 	if len([]rune(normalizedEvidence)) < minIntakeEvidenceLength {
 		return false
@@ -251,9 +261,18 @@ var credentialRequestWords = []string{
 	"private key", "client id", "client secret", "login details", "sign-in details",
 }
 
-// asksForCredential reports whether the text mentions a credential, ignoring case. Such a reworded question is
-// dropped and the slot's own wording is asked instead.
-func asksForCredential(text string) bool {
+// isSavedAnswerForThisGoal reports whether a saved answer may fill its slot without asking: any slot for the same
+// goal, and every slot except the safety slots for a changed goal.
+func isSavedAnswerForThisGoal(savedAnswer intakemodels.SavedAnswer, goal string) bool {
+	if !isOneOfIgnoringCase(savedAnswer.Slot, intakeConfirmWhenGoalChangesSlots) {
+		return true
+	}
+	return normalizeQuestionText(savedAnswer.Goal) == normalizeQuestionText(goal)
+}
+
+// AsksForCredential reports whether the text mentions a credential, ignoring case. Such a reworded question is
+// dropped and the slot's own wording is asked instead, and the agent never saves the answer to such a question.
+func AsksForCredential(text string) bool {
 	lowerText := strings.ToLower(text)
 	for _, word := range credentialRequestWords {
 		if strings.Contains(lowerText, word) {
@@ -261,4 +280,28 @@ func asksForCredential(text string) bool {
 		}
 	}
 	return false
+}
+
+// guardAnswerChangesHaveKnownSlots checks that every changed slot is one the interview asks and returns the new
+// values of each slot, in the order given (several changes to one slot, like two constraints, become two values).
+func guardAnswerChangesHaveKnownSlots(changes []requests.IntakeAnswerChange, slotsByID map[string]intakemodels.RecipeSlot) (map[string][]string, error) {
+	changedValues := map[string][]string{}
+	for _, change := range changes {
+		if _, isKnown := slotsByID[change.Slot]; !isKnown {
+			reason := fmt.Sprintf("unknown slot %q; the slots are: %s", change.Slot, strings.Join(sortedSlotIDs(slotsByID), ", "))
+			return nil, sharederrors.NewErrInvalidInput("change_answers.slot", reason)
+		}
+		changedValues[change.Slot] = append(changedValues[change.Slot], strings.TrimSpace(change.Answer))
+	}
+	return changedValues, nil
+}
+
+// sortedSlotIDs returns the slot ids in alphabetical order.
+func sortedSlotIDs(slotsByID map[string]intakemodels.RecipeSlot) []string {
+	slotIDs := []string{}
+	for slotID := range slotsByID {
+		slotIDs = append(slotIDs, slotID)
+	}
+	sort.Strings(slotIDs)
+	return slotIDs
 }

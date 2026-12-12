@@ -495,6 +495,7 @@ type intakeTestHarness struct {
 	core             *intakeFakeCore
 	sink             *testutil.RecordingEventSink
 	prompter         *intakeScriptedPrompter
+	savedAnswers     SavedAnswerService
 	logOutput        *bytes.Buffer
 }
 
@@ -537,6 +538,7 @@ func newTestIntakeService(t *testing.T, options intakeTestOptions) *intakeTestHa
 		prompter:   prompter,
 		realPolicy: shared.NewUsePolicyService(nil, nil, shared.UsePolicySettings{}, testutil.DiscardLogger(), testutil.FixedClock()),
 	}
+	harness.savedAnswers = NewSavedAnswerService(intakerepositories.NewSavedAnswersRepository(fileStore), testutil.DiscardLogger(), clock)
 	harness.service = NewIntakeService(IntakeDependencies{
 		PhaseService:     harness.phaseService,
 		UsePolicyService: harness.policy,
@@ -547,6 +549,7 @@ func newTestIntakeService(t *testing.T, options intakeTestOptions) *intakeTestHa
 		ProfileService:   harness.profiles,
 		CoreAdapter:      harness.core,
 		EventSink:        harness.sink,
+		SavedAnswers:     harness.savedAnswers,
 	}, IntakeSettings{WorkingDirectory: intakeTestWorkingDirectory}, logger, clock)
 	return harness
 }

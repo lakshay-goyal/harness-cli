@@ -264,7 +264,7 @@ func TestRunNewRunsEveryPhaseInOrderAndNeverDeploys(t *testing.T) {
 		t.Errorf("expected the sign question asked once, got %d questions", len(fixture.prompter.questions))
 	}
 	expectedIntakeRequest := requests.IntakeRequest{Goal: pipelineTestGoal}
-	if len(fixture.intakeService.intakeRequests) != 1 || fixture.intakeService.intakeRequests[0] != expectedIntakeRequest {
+	if len(fixture.intakeService.intakeRequests) != 1 || !reflect.DeepEqual(fixture.intakeService.intakeRequests[0], expectedIntakeRequest) {
 		t.Errorf("expected intake request %+v, got %+v", expectedIntakeRequest, fixture.intakeService.intakeRequests)
 	}
 	expectedSignRequest := requests.SignIntentRequest{SignedBy: requests.DefaultSignerName}

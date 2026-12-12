@@ -47,6 +47,16 @@ func RequireNoWhitespace(field string, value string) error {
 	return nil
 }
 
+// RequireOneOf fails unless the value is exactly one of the options; the message lists them.
+func RequireOneOf(field string, value string, options []string) error {
+	for _, option := range options {
+		if value == option {
+			return nil
+		}
+	}
+	return sharederrors.NewErrInvalidInput(field, "must be one of: "+strings.Join(options, ", "))
+}
+
 // RequireModelIdentifier fails unless the value looks like a model id: letters, digits and . _ - : / only, such as
 // "deepseek/deepseek-v4.1-flash" or "claude-opus-5-5". Whether the model exists is OpenRouter's answer, not ours.
 func RequireModelIdentifier(field string, value string) error {

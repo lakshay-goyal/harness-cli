@@ -65,8 +65,12 @@ type sessionModel struct {
 
 	question   *questionPanel
 	loginInput *textinput.Model
-	// loginKey holds the typed key while the login box asks for the model; "" while it asks for the key.
+	// loginStep is which box /login shows: the key, the model or the framework (loginStepKey …).
+	loginStep int
+	// loginKey holds the typed key while the login box asks for the model and the framework.
 	loginKey string
+	// loginModel holds the typed model while the login box asks for the framework.
+	loginModel string
 
 	history          []string
 	historyIndex     int

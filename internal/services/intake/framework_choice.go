@@ -9,10 +9,24 @@ import (
 
 // KnownFrameworks lists every framework the framework slot offers, in the order intake shows them.
 func KnownFrameworks() []string {
-	return []string{
-		intakemodels.FrameworkTypeScript, intakemodels.FrameworkPython, intakemodels.FrameworkN8n,
-		intakemodels.FrameworkCrewAI, intakemodels.FrameworkLangGraph, intakemodels.FrameworkAgentSDK,
+	return intakemodels.FrameworkOptions()
+}
+
+// WithFrameworkDefault returns a copy of the slot catalog whose framework slot defaults to the framework `forge login`
+// saved. Intake still asks the framework question for every project; only the answer Enter (or --use-defaults)
+// picks changes. An unknown framework keeps the catalog's own default. The given catalog is never changed.
+func WithFrameworkDefault(catalog intakemodels.IntentSlotCatalog, framework string) intakemodels.IntentSlotCatalog {
+	if !IsKnownFramework(framework) {
+		return catalog
 	}
+	copiedSlots := append([]intakemodels.IntentSlotDefinition{}, catalog.Slots...)
+	for index := range copiedSlots {
+		if copiedSlots[index].ID == intakemodels.FrameworkSlot {
+			copiedSlots[index].Default = framework
+		}
+	}
+	catalog.Slots = copiedSlots
+	return catalog
 }
 
 // FrameworkOf returns the framework the user picked in intake, lower-cased and trimmed. An intent written before

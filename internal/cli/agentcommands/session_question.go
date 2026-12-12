@@ -3,6 +3,7 @@ package agentcommands
 import (
 	"fmt"
 	"strings"
+	"unicode/utf8"
 
 	"github.com/charmbracelet/bubbles/textinput"
 	tea "github.com/charmbracelet/bubbletea"
@@ -10,6 +11,9 @@ import (
 	"harness_cli/internal/adapters/prompteradapters"
 	"harness_cli/internal/models/sharedmodels"
 )
+
+// suggestionTooLongReason is shown when Enter would submit a suggestion the box cut off.
+const suggestionTooLongReason = "The suggestion is longer than the box. Press Tab to see all of it, or type your answer."
 
 // questionReply is the user's answer to one question, or why there is none.
 type questionReply struct {
@@ -33,11 +37,31 @@ func newQuestionPanel(question sharedmodels.Question, reply chan questionReply, 
 	panel := &questionPanel{question: question, reply: reply, options: questionChoices(question), checked: map[int]bool{}}
 	panel.freeText = textinput.New()
 	panel.freeText.Prompt = glyphPrompt + " "
-	panel.freeText.Placeholder = question.Default
+	panel.freeText.Placeholder = panel.suggestion()
 	panel.freeText.Width = safeWidth(width - 8)
 	panel.freeText.Focus()
 	panel.cursor = panel.startingCursor()
 	return panel
+}
+
+// suggestion is the answer shown greyed out in the text box: the recommended answer, else the default.
+func (panel *questionPanel) suggestion() string {
+	if panel.question.Recommended != "" {
+		return panel.question.Recommended
+	}
+	return panel.question.Default
+}
+
+// acceptSuggestion copies the suggestion into the text box, so the user can submit it with Enter or edit it first.
+// It reports false when there is no suggestion to copy.
+func (panel *questionPanel) acceptSuggestion() bool {
+	suggestion := panel.suggestion()
+	if suggestion == "" {
+		return false
+	}
+	panel.freeText.SetValue(suggestion)
+	panel.freeText.CursorEnd()
+	return true
 }
 
 // questionChoices returns the options to pick from: the question's own, or yes and no for a confirm question.
@@ -69,6 +93,9 @@ func (panel *questionPanel) isFreeText() bool {
 func (panel *questionPanel) handleKey(key tea.KeyMsg) (*questionReply, tea.Cmd) {
 	if key.String() == "enter" {
 		return panel.submit(), nil
+	}
+	if panel.isFreeText() && key.String() == "tab" && panel.acceptSuggestion() {
+		return nil, nil
 	}
 	if panel.isFreeText() {
 		var command tea.Cmd
@@ -105,9 +132,34 @@ func (panel *questionPanel) jumpToNumber(keyName string) {
 }
 
 // submit checks the answer with the same rules as the terminal prompter. A refused answer stays on screen with
-// its reason; a valid one becomes the reply.
+// its reason; a valid one becomes the reply. Enter on an empty text box takes the suggestion it shows.
 func (panel *questionPanel) submit() *questionReply {
-	texts := panel.answerTexts()
+	if panel.isFreeText() && panel.freeText.Value() == "" && panel.suggestion() != "" {
+		return panel.submitSuggestion()
+	}
+	return panel.submitTexts(panel.answerTexts())
+}
+
+// submitSuggestion answers with the suggestion shown in the empty box: the default (recorded as taken by default),
+// or a recommendation that differs from it. A suggestion cut off by the box is refused, so the user never submits
+// words they could not see; Tab shows it whole.
+func (panel *questionPanel) submitSuggestion() *questionReply {
+	if utf8.RuneCountInString(panel.suggestion()) > panel.freeText.Width {
+		panel.reason = suggestionTooLongReason
+		return nil
+	}
+	if panel.question.Recommended != "" && panel.question.Recommended != panel.question.Default {
+		return panel.submitTexts(prompteradapters.SplitQuestionText(panel.question, panel.question.Recommended))
+	}
+	defaultAnswer, hasDefault := prompteradapters.DefaultAnswer(panel.question)
+	if !hasDefault {
+		return panel.submitTexts(panel.answerTexts())
+	}
+	return &questionReply{answer: defaultAnswer}
+}
+
+// submitTexts checks the texts and returns the reply, or keeps the panel open with the reason they were refused.
+func (panel *questionPanel) submitTexts(texts []string) *questionReply {
 	if len(texts) == 0 {
 		defaultAnswer, hasDefault := prompteradapters.DefaultAnswer(panel.question)
 		if hasDefault {
@@ -189,6 +241,9 @@ func (panel *questionPanel) choiceLines(styles sessionStyles) []string {
 
 // keyHint tells the user which keys answer this kind of question.
 func (panel *questionPanel) keyHint() string {
+	if panel.isFreeText() && panel.suggestion() != "" {
+		return "tab to use the suggestion · enter to submit · esc to interrupt"
+	}
 	if panel.isFreeText() {
 		return "enter to submit · esc to interrupt"
 	}

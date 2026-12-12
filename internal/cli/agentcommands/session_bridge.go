@@ -31,6 +31,7 @@ type (
 	loginFinishedMessage struct {
 		maskedKey string
 		model     string
+		framework string
 		err       error
 	}
 )

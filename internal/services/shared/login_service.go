@@ -9,6 +9,7 @@ import (
 
 	"harness_cli/internal/adapters/openrouteradapters"
 	"harness_cli/internal/apperrors/sharederrors"
+	"harness_cli/internal/models/intakemodels"
 	"harness_cli/internal/models/sharedmodels"
 	"harness_cli/internal/repositories/sharedrepositories"
 	"harness_cli/internal/requests"
@@ -23,6 +24,8 @@ type LoginService interface {
 	SavedOpenRouterAPIKey() (string, error)
 	// SavedAgentModel returns the model `forge login` saved, or sharedmodels.DefaultAgentModel when none is saved.
 	SavedAgentModel() string
+	// SavedFramework returns the framework `forge login` saved, or typescript when none (or an unknown one) is saved.
+	SavedFramework() string
 }
 
 type loginService struct {
@@ -61,13 +64,14 @@ func (service *loginService) Login(ctx context.Context, request requests.LoginRe
 		SchemaVersion:    sharedmodels.CredentialsSchemaVersion,
 		OpenRouterAPIKey: request.APIKey,
 		Model:            modelOrDefault(request.Model),
+		Framework:        frameworkOrDefault(request.Framework),
 	}
 	if err := service.credentialsRepository.SaveCredentials(credentials); err != nil {
 		service.logger.Error("saving the OpenRouter key failed", "error", err)
 		return sharedmodels.Credentials{}, sharederrors.NewErrSavingCredentials(err)
 	}
 
-	service.logger.Info("logged in to OpenRouter", "location", service.credentialsRepository.StorageLocation(), "model", credentials.Model)
+	service.logger.Info("logged in to OpenRouter", "location", service.credentialsRepository.StorageLocation(), "model", credentials.Model, "framework", credentials.Framework)
 	return credentials, nil
 }
 
@@ -95,6 +99,25 @@ func (service *loginService) SavedAgentModel() string {
 		return sharedmodels.DefaultAgentModel
 	}
 	return modelOrDefault(credentials.Model)
+}
+
+// SavedFramework returns the saved framework. Like the model it is not a secret, so a missing file, a file saved
+// before the framework was asked for, or a hand-edited unknown framework all mean typescript, never an error.
+func (service *loginService) SavedFramework() string {
+	credentials, err := service.credentialsRepository.FindCredentials()
+	if err != nil {
+		return intakemodels.FrameworkTypeScript
+	}
+	return frameworkOrDefault(credentials.Framework)
+}
+
+// frameworkOrDefault returns the framework lower-cased, or typescript when it is blank or not one Forge builds.
+func frameworkOrDefault(framework string) string {
+	normalizedFramework := strings.ToLower(strings.TrimSpace(framework))
+	if !IsOneOf(normalizedFramework, intakemodels.FrameworkOptions()) {
+		return intakemodels.FrameworkTypeScript
+	}
+	return normalizedFramework
 }
 
 // modelOrDefault returns the model, or the default when it is blank.

@@ -1,18 +1,18 @@
 {
   "schema_version": 1,
   "slots": [
-    {"id": "framework", "question": "Which framework or service should Forge build this workflow with? typescript: a Node project (the default Forge build). python: a Python project. n8n: an n8n workflow you import. crewai: a CrewAI crew. langgraph: a LangGraph graph. agent-sdk: a Claude Agent SDK project.", "options": ["typescript", "python", "n8n", "crewai", "langgraph", "agent-sdk"], "default": "typescript", "leverage": 110, "required": true, "intent_field": ""},
-    {"id": "autonomy", "question": "How much may the workflow do without asking you? L0: drafts only. L1: you approve every external effect. L2: you approve the first runs, then it runs on its own with monitors. L3: fully automatic with monitors and a kill switch.", "options": ["L0", "L1", "L2", "L3"], "default": "L1", "leverage": 100, "required": true, "intent_field": "autonomy"},
-    {"id": "irreversible_actions", "question": "Which of its actions cannot be undone, such as sending email, posting, paying or deleting?", "options": [], "default": "treat every external write as irreversible", "leverage": 95, "required": true, "intent_field": ""},
-    {"id": "accounts", "question": "Which services will it use, and whose accounts are they? Name them only, for example Gmail or Slack: never type a password or key here, Forge lists the credentials it needs in .env after the build.", "options": [], "default": "", "leverage": 90, "required": true, "intent_field": ""},
-    {"id": "goal", "question": "In one sentence, what should the workflow achieve?", "options": [], "default": "", "leverage": 80, "required": true, "intent_field": "goal"},
-    {"id": "schedule", "question": "When should it run? For example: weekday 08:00, daily 09:30, every 2 hours.", "options": [], "default": "", "leverage": 70, "required": true, "intent_field": "trigger.every"},
-    {"id": "outputs", "question": "Where should the results go?", "options": [], "default": "", "leverage": 60, "required": true, "intent_field": ""},
-    {"id": "inputs", "question": "What does it read from, such as a sheet, a feed or a folder?", "options": [], "default": "none", "leverage": 50, "required": false, "intent_field": ""},
-    {"id": "budget", "question": "What is the most it may spend on model calls per month, in US dollars?", "options": [], "default": "", "leverage": 40, "required": true, "intent_field": ""},
-    {"id": "owner_timezone", "question": "Which time zone should its schedule use? For example: Europe/Berlin.", "options": [], "default": "UTC", "leverage": 30, "required": true, "intent_field": "owner_timezone"},
-    {"id": "failure_notify", "question": "How should it tell you when something fails?", "options": [], "default": "", "leverage": 20, "required": false, "intent_field": ""},
-    {"id": "constraints", "question": "Is there any rule it must always follow?", "options": [], "default": "", "leverage": 10, "required": false, "intent_field": "constraints"}
+    {"id": "framework", "question": "Which tool should Forge build it with? If you are not sure, pick typescript.", "options": ["typescript", "python", "n8n", "crewai", "langgraph", "agent-sdk"], "default": "typescript", "leverage": 110, "required": true, "intent_field": ""},
+    {"id": "autonomy", "question": "How much can it do on its own? L0: only makes drafts. L1: asks you before every send. L2: asks you for the first few runs, then runs alone. L3: runs fully on its own.", "options": ["L0", "L1", "L2", "L3"], "default": "L1", "leverage": 100, "required": true, "intent_field": "autonomy"},
+    {"id": "irreversible_actions", "question": "Which of its actions can't be taken back? For example: sending an email, posting, paying or deleting.", "options": [], "default": "treat every external write as irreversible", "leverage": 95, "required": true, "intent_field": ""},
+    {"id": "accounts", "question": "Which apps or accounts will it use? Just the names, like Gmail or Slack. Never type a password or key here.", "options": [], "default": "", "leverage": 90, "required": true, "intent_field": ""},
+    {"id": "goal", "question": "In one sentence, what should it do?", "options": [], "default": "", "leverage": 80, "required": true, "intent_field": "goal"},
+    {"id": "schedule", "question": "How often should it run? For example: every hour, daily at 09:30, or weekdays at 08:00.", "options": [], "default": "", "leverage": 70, "required": true, "intent_field": "trigger.every"},
+    {"id": "outputs", "question": "Where should the result go? For example: a Gmail draft, a Slack message or a sheet.", "options": [], "default": "", "leverage": 60, "required": true, "intent_field": ""},
+    {"id": "inputs", "question": "What should it read? For example: a sheet, a feed or Gmail replies. Type none if nothing.", "options": [], "default": "none", "leverage": 50, "required": false, "intent_field": ""},
+    {"id": "budget", "question": "How much can it spend on AI per month, in US dollars? For example: 2", "options": [], "default": "", "leverage": 40, "required": true, "intent_field": ""},
+    {"id": "owner_timezone", "question": "Which time zone are you in? For example: Asia/Kolkata or Europe/Berlin.", "options": [], "default": "UTC", "leverage": 30, "required": true, "intent_field": "owner_timezone"},
+    {"id": "failure_notify", "question": "If something breaks, how should it tell you? For example: an email, or a line in a log file.", "options": [], "default": "", "leverage": 20, "required": false, "intent_field": ""},
+    {"id": "constraints", "question": "Is there a rule it must always follow? For example: never send, only make drafts.", "options": [], "default": "", "leverage": 10, "required": false, "intent_field": "constraints"}
   ],
   "vague_terms": [
     "high quality", "good", "better", "best", "nice", "great", "engaging", "professional", "appropriate",

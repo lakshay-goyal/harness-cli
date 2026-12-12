@@ -102,6 +102,7 @@ type App struct {
 	AbsoluteProjectDirectory string                  // Config.ProjectDirectory made absolute (D11)
 	// Wave 4.
 	IntakeService        intake.IntakeService          // S29
+	SavedAnswerService   intake.SavedAnswerService     // .forge/answers.json, used by the intake and the agent
 	ResearchFacetService research.ResearchFacetService // S30, for S69 `forge research`
 	QuoteVerifierService research.QuoteVerifierService // S31, for S69
 	SpecReviewService    design.SpecReviewService      // S32, for S38 via S45
@@ -283,7 +284,7 @@ func addForgeAgentService(application *App, builtRepositories repositorySet) {
 		BuildService: application.BuildService, SecretEnvFileService: application.SecretEnvFileService,
 		FixLoopService: application.FixLoopService, SimulationService: application.SimulationService,
 		AcceptanceService: application.AcceptanceService, ReportRenderService: application.ReportRenderService,
-		Logger: application.Logger,
+		SavedAnswerService: application.SavedAnswerService, Logger: application.Logger,
 	}, agent.ToolboxSettings{ProjectDirectory: application.AbsoluteProjectDirectory})
 	chatClient := openrouteradapters.NewChatClient(agentConfig.APIBaseURL, application.LoginService.SavedOpenRouterAPIKey)
 	application.AgentService = agent.NewAgentService(agent.AgentDependencies{ChatClient: chatClient, Tools: toolbox, Logger: application.Logger})
@@ -326,13 +327,14 @@ type repositorySet struct {
 	// forgeIndexRepository reads and writes FORGE.md in the project store.
 	forgeIndexRepository sharedrepositories.ForgeIndexRepository
 	// credentialsRepository holds the user's OpenRouter key in .forge/credentials.json (ADR 0008).
-	credentialsRepository sharedrepositories.CredentialsRepository
-	auditRepository       sharedrepositories.AuditRepository
-	intentRepository      intakerepositories.IntentRepository
-	specRepository        designrepositories.SpecRepository
-	eventRepository       sharedrepositories.EventRepository
-	sessionRepository     sharedrepositories.SessionRepository
-	profileRepository     sharedrepositories.ProfileRepository
+	credentialsRepository  sharedrepositories.CredentialsRepository
+	auditRepository        sharedrepositories.AuditRepository
+	intentRepository       intakerepositories.IntentRepository
+	savedAnswersRepository intakerepositories.SavedAnswersRepository
+	specRepository         designrepositories.SpecRepository
+	eventRepository        sharedrepositories.EventRepository
+	sessionRepository      sharedrepositories.SessionRepository
+	profileRepository      sharedrepositories.ProfileRepository
 	// Wave 2: research uses the .forge store, recipes are embedded, locks use the project store.
 	researchRepository researchrepositories.ResearchRepository
 	recipeRepository   intakerepositories.RecipeRepository
@@ -374,15 +376,16 @@ type repositorySet struct {
 // newRepositorySet builds every repository. Most use the .forge store; the lock repository uses the project store.
 func newRepositorySet(forgeFileStore storage.FileStore, projectFileStore storage.FileStore) repositorySet {
 	return repositorySet{
-		projectRepository:     sharedrepositories.NewProjectRepository(forgeFileStore),
-		forgeIndexRepository:  sharedrepositories.NewForgeIndexRepository(projectFileStore),
-		credentialsRepository: sharedrepositories.NewCredentialsRepository(storage.AsSecretFileStore(forgeFileStore)),
-		auditRepository:       sharedrepositories.NewAuditRepository(forgeFileStore),
-		intentRepository:      intakerepositories.NewIntentRepository(forgeFileStore),
-		specRepository:        designrepositories.NewSpecRepository(forgeFileStore),
-		eventRepository:       sharedrepositories.NewEventRepository(forgeFileStore),
-		sessionRepository:     sharedrepositories.NewSessionRepository(forgeFileStore),
-		profileRepository:     sharedrepositories.NewProfileRepository(forgeFileStore, assets.ProfileFiles),
+		projectRepository:      sharedrepositories.NewProjectRepository(forgeFileStore),
+		forgeIndexRepository:   sharedrepositories.NewForgeIndexRepository(projectFileStore),
+		credentialsRepository:  sharedrepositories.NewCredentialsRepository(storage.AsSecretFileStore(forgeFileStore)),
+		auditRepository:        sharedrepositories.NewAuditRepository(forgeFileStore),
+		intentRepository:       intakerepositories.NewIntentRepository(forgeFileStore),
+		savedAnswersRepository: intakerepositories.NewSavedAnswersRepository(forgeFileStore),
+		specRepository:         designrepositories.NewSpecRepository(forgeFileStore),
+		eventRepository:        sharedrepositories.NewEventRepository(forgeFileStore),
+		sessionRepository:      sharedrepositories.NewSessionRepository(forgeFileStore),
+		profileRepository:      sharedrepositories.NewProfileRepository(forgeFileStore, assets.ProfileFiles),
 
 		researchRepository: researchrepositories.NewResearchRepository(forgeFileStore),
 		recipeRepository:   intakerepositories.NewRecipeRepository(assets.RecipeFiles, assets.RecipeLibraryDirectory),
@@ -669,13 +672,14 @@ func (adapter unavailableJudgeAdapter) Judge(ctx context.Context, request judgea
 	return judgeadapters.JudgeResult{}, adapter.reason
 }
 
-// addSlotEngine loads the embedded intent slot catalog and builds the slot engine (S25).
+// addSlotEngine loads the embedded intent slot catalog and builds the slot engine (S25). The framework question's
+// default is the framework `forge login` saved, so it needs LoginService.
 func addSlotEngine(application *App) error {
 	catalog, err := intake.LoadIntentSlotCatalog(assets.IntentSlotsYAML)
 	if err != nil {
 		return sharederrors.NewErrBuildingApplication(intentSlotCatalogPart, err)
 	}
-	application.SlotEngine = intake.NewSlotEngine(catalog)
+	application.SlotEngine = intake.NewSlotEngine(intake.WithFrameworkDefault(catalog, application.LoginService.SavedFramework()))
 	return nil
 }
 
@@ -736,12 +740,13 @@ func addWaveFourServices(application *App, builtRepositories repositorySet) erro
 
 // addIntakeInterviewer builds the intake interviewer (S29) on S28's slot engine and use-policy service.
 func addIntakeInterviewer(application *App, builtRepositories repositorySet, projectDirectory string) {
+	application.SavedAnswerService = intake.NewSavedAnswerService(builtRepositories.savedAnswersRepository, application.Logger, application.CurrentTime)
 	application.IntakeService = intake.NewIntakeService(intake.IntakeDependencies{
 		PhaseService: application.PhaseService, UsePolicyService: application.UsePolicyService,
 		RecipeService: application.RecipeService, SlotEngine: application.SlotEngine,
 		IntentService: application.IntentService, IntentRepository: builtRepositories.intentRepository,
 		ProfileService: application.ProfileService, CoreAdapter: application.CoreAdapter,
-		EventSink: application.EventLogService,
+		EventSink: application.EventLogService, SavedAnswers: application.SavedAnswerService,
 	}, intake.IntakeSettings{WorkingDirectory: projectDirectory}, application.Logger, application.CurrentTime)
 }
 
