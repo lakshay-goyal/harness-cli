@@ -107,4 +107,23 @@ test("toQueryOptions maps a request to SDK options and never pre-approves tools"
     assert.equal("resume" in options, false);
     assert.equal("cwd" in options, false);
   });
+
+  await t.test("the output schema's $schema dialect is dropped and the rest is kept", () => {
+    const logger = createLogger("error", () => {});
+    const fakeGate = optionsMapperGate();
+    const outputSchema = {
+      $schema: "https://json-schema.org/draft/2020-12/schema", $id: "urn:forge:schema:verdict:1",
+      type: "object", required: ["verdict"], properties: { verdict: { type: "string", $schema: "kept-when-nested" } },
+    };
+    const request = { ...optionsMapperMinimalRequest(), output_schema_json: outputSchema };
+
+    const options = toQueryOptions(request, fakeGate.gate as never, new AbortController(), logger);
+
+    // Claude Code's --json-schema check knows no 2020-12 meta-schema, so a declared dialect fails the whole run.
+    assert.deepEqual(options.outputFormat, {
+      type: "json_schema",
+      schema: { $id: "urn:forge:schema:verdict:1", type: "object", required: ["verdict"], properties: { verdict: { type: "string", $schema: "kept-when-nested" } } },
+    });
+    assert.equal(outputSchema.$schema, "https://json-schema.org/draft/2020-12/schema", "the request is not changed");
+  });
 });

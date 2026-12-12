@@ -148,6 +148,7 @@ func waveFiveBuildDesignScript(t *testing.T, variantCBreaksLint bool) string {
 		waveFiveVariantEntry(t, "a", "conservative", "Approve every post", false),
 		waveFiveVariantEntry(t, "b", "balanced", "Approve every post", false),
 		waveFiveVariantEntry(t, "c", "autonomous", "Approve every post", variantCBreaksLint),
+		waveFiveLintRepairEntry(t, "c", "autonomous", "Approve every post", variantCBreaksLint),
 	}
 	judgeEntries := []any{map[string]any{
 		"rubric_contains": "", "materials_contains": "", "max_uses": 0,
@@ -186,6 +187,16 @@ func waveFiveVariantEntry(t *testing.T, letter string, style string, title strin
 		"spec": waveFiveFixtureSpec(t, dropIdempotencyKey),
 	}
 	return waveFiveCoreEntry("architect", "variant: "+letter+" · style: "+style, "variant "+letter, "sess-design-"+letter, proposal)
+}
+
+// waveFiveLintRepairEntry answers the lint repair of a variant with the same proposal: a repair that fixes nothing,
+// so a variant that broke lint still cannot be picked.
+func waveFiveLintRepairEntry(t *testing.T, letter string, style string, title string, dropIdempotencyKey bool) map[string]any {
+	t.Helper()
+
+	entry := waveFiveVariantEntry(t, letter, style, title, dropIdempotencyKey)
+	entry["prompt_contains"] = "variant: " + letter + " · repair lint"
+	return entry
 }
 
 // waveFiveFixtureSpec loads x_posting_valid.yaml; with dropIdempotencyKey the external_write node loses its key (S45 D11).

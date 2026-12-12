@@ -61,8 +61,8 @@
       "type": "object",
       "additionalProperties": false,
       "properties": {
-        "on": { "type": "array", "items": { "type": ["string", "integer"] } },
-        "max": { "type": "integer", "minimum": 0 },
+        "on": { "type": "array", "items": { "type": "string", "pattern": "^(429|5xx|timeout|5[0-9][0-9])$" } },
+        "max": { "type": "integer", "minimum": 0, "maximum": 10 },
         "backoff": { "enum": ["exponential", "fixed", "none"] },
         "respect_retry_after": { "type": "boolean" }
       }
@@ -80,8 +80,8 @@
       "type": "object",
       "additionalProperties": false,
       "properties": {
-        "fixtures": { "$ref": "#/$defs/stringList" },
-        "assert": { "$ref": "#/$defs/stringList" },
+        "fixtures": { "type": "array", "items": { "type": "string", "pattern": "^([a-z0-9][a-z0-9_-]{0,63}|tests/fixtures/([A-Za-z0-9_-][A-Za-z0-9_.-]*/)*[A-Za-z0-9_-][A-Za-z0-9_.-]*\\.json)$" } },
+        "assert": { "type": "array", "items": { "type": "string", "pattern": "^out(\\.[A-Za-z_][A-Za-z0-9_]*)* +(==|!=) +('[^']*'|-?(0|[1-9][0-9]*)(\\.[0-9]+)?([eE][+-]?[0-9]+)?|true|false|null)$" } },
         "eval_set": { "type": "string" },
         "rubric": { "type": "string" },
         "thresholds": {
@@ -126,7 +126,7 @@
         "in": {
           "type": "object",
           "propertyNames": { "$ref": "#/$defs/identifier" },
-          "additionalProperties": { "type": "string", "pattern": "^[a-z][a-z0-9_]*\\.out(\\.[A-Za-z_][A-Za-z0-9_]*)*$" }
+          "additionalProperties": { "type": "string", "pattern": "^[a-z][a-z0-9_]*\\.out(\\.[A-Za-z_][A-Za-z0-9_]*)?$" }
         },
         "out": {
           "type": "object",
@@ -135,7 +135,7 @@
         },
         "prompt": { "type": "string" },
         "model": { "type": "string" },
-        "idempotency_key": { "type": "string" },
+        "idempotency_key": { "type": "string", "pattern": "^((run_id|[a-z][a-z0-9_]*\\.out(\\.[A-Za-z_][A-Za-z0-9_]*)?)|sha256\\(\\s*(run_id|[a-z][a-z0-9_]*\\.out(\\.[A-Za-z_][A-Za-z0-9_]*)?)(\\s*,\\s*(run_id|[a-z][a-z0-9_]*\\.out(\\.[A-Za-z_][A-Za-z0-9_]*)?))*\\s*\\))$" },
         "retry": { "$ref": "#/$defs/retry" },
         "replay": { "enum": ["safe", "unsafe"] },
         "rate_limit": { "type": "string", "pattern": "^research://claims/C[1-9][0-9]*$" },
@@ -147,12 +147,20 @@
         "covers": { "type": "array", "items": { "type": "string", "pattern": "^SC[1-9][0-9]*$" } },
         "verify": { "$ref": "#/$defs/verify" },
         "rules": { "$ref": "#/$defs/stringList" },
-        "on_fail": { "type": "string" }
+        "on_fail": { "type": "string", "pattern": "^(stop|route\\([a-z][a-z0-9_]*\\))$" }
       },
       "allOf": [
         {
+          "if": { "required": ["effects"], "properties": { "effects": { "enum": ["write", "external_write"] } } },
+          "then": { "required": ["idempotency_key"] }
+        },
+        {
+          "if": { "properties": { "kind": { "const": "store" } } },
+          "then": { "required": ["idempotency_key"] }
+        },
+        {
           "if": { "properties": { "kind": { "const": "action" } } },
-          "then": { "required": ["uses", "effects"], "properties": { "uses": { "$ref": "#/$defs/nonBlankString" } } }
+          "then": { "required": ["uses", "effects"], "properties": { "uses": { "type": "string", "pattern": "^mcp:[a-z0-9][a-z0-9-]*/[A-Za-z0-9][A-Za-z0-9_-]*$" } } }
         },
         {
           "if": { "properties": { "kind": { "const": "llm" } } },

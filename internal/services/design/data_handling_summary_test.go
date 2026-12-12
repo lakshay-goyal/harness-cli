@@ -212,6 +212,8 @@ func TestSummarizeSpecFindsEveryNodeThatLeavesTheMachineWithTheRightCategory(t *
 		{"external write", designmodels.SpecNode{ID: "n", Kind: designmodels.NodeKindAction, Uses: "x-api", Effects: designmodels.NodeEffectExternalWrite}, true, designmodels.DataDestinationTarget, "it makes an external write"},
 		{"external write without connector", designmodels.SpecNode{ID: "n", Kind: designmodels.NodeKindCheck, Effects: designmodels.NodeEffectExternalWrite}, true, designmodels.DataDestinationTarget, "it makes an external write"},
 		{"connector with read", designmodels.SpecNode{ID: "n", Kind: designmodels.NodeKindAction, Uses: "x-api", Effects: designmodels.NodeEffectRead}, true, designmodels.DataDestinationConnector, "it calls a connector"},
+		{"local filesystem read", designmodels.SpecNode{ID: "n", Kind: designmodels.NodeKindAction, Uses: "mcp:filesystem/read_file", Effects: designmodels.NodeEffectRead}, false, "", ""},
+		{"local filesystem write", designmodels.SpecNode{ID: "n", Kind: designmodels.NodeKindAction, Uses: "mcp:filesystem/write_file", Effects: designmodels.NodeEffectWrite}, true, designmodels.DataDestinationConnector, "it calls a connector"},
 		{"human", designmodels.SpecNode{ID: "n", Kind: designmodels.NodeKindHuman}, false, "", ""},
 		{"transform", designmodels.SpecNode{ID: "n", Kind: designmodels.NodeKindTransform}, false, "", ""},
 		{"trigger", designmodels.SpecNode{ID: "n", Kind: designmodels.NodeKindTrigger}, false, "", ""},
