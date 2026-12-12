@@ -403,6 +403,8 @@ type designFakeSpecLintService struct {
 	emptyReportOnFailure bool
 	errorsByPath         map[string]error
 	lintedPaths          []string
+	// passesOnRelint clears a path's scripted errors after its first failed lint, so a repaired spec passes.
+	passesOnRelint bool
 }
 
 func newDesignFakeSpecLintService() *designFakeSpecLintService {
@@ -422,6 +424,9 @@ func (service *designFakeSpecLintService) LintSpec(specPath string) (designmodel
 	}
 	for index := 0; index < errorCount; index++ {
 		report.Findings = append(report.Findings, designmodels.LintFinding{RuleID: "L0-03", Severity: "error", NodeID: "publish", Path: "nodes[4]", Message: "missing idempotency key"})
+	}
+	if service.passesOnRelint {
+		service.errorCountByPath[specPath] = 0
 	}
 	lintError := designerrors.NewErrLintFailed(specPath, errorCount)
 	if service.emptyReportOnFailure {
