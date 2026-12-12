@@ -3,6 +3,7 @@ package design
 import (
 	"bytes"
 	"context"
+	"encoding/json"
 	"errors"
 	"io/fs"
 	"strings"
@@ -102,6 +103,26 @@ func TestProposeVariantsTreatsMissingReferenceAndGapsAsNoneRecorded(t *testing.T
 	}
 	if strings.Count(prompt, "\"none recorded\"") != 2 {
 		t.Errorf("expected \"none recorded\" twice, got %d", strings.Count(prompt, "\"none recorded\""))
+	}
+}
+
+// The base prompt carries spec.yaml's JSON Schema as data, so the architect knows the node fields it must fill
+// (inputs as a map, effects on action nodes …) instead of guessing Forge's format.
+func TestProposeVariantsGivesTheArchitectTheSpecSchema(t *testing.T) {
+	harness := newDesignTestHarness(t)
+	var compactSchema bytes.Buffer
+	requireNoError(t, json.Compact(&compactSchema, assets.WorkflowSpecSchemaJSON), "compact spec schema")
+
+	_, err := harness.newService().ProposeVariants(context.Background(), 2)
+
+	requireNoError(t, err, "ProposeVariants")
+	contextRequests := harness.coreAdapter.requestsWithKey("context")
+	if len(contextRequests) != 1 {
+		t.Fatalf("expected one base run, got %d", len(contextRequests))
+	}
+	expected := "<data name=\"spec_schema\">\n" + compactSchema.String() + "\n</data>"
+	if !strings.Contains(contextRequests[0].Prompt, expected) {
+		t.Errorf("expected the spec schema block in the prompt:\n%s", contextRequests[0].Prompt)
 	}
 }
 
@@ -449,6 +470,61 @@ func TestProposeVariantsKeepsAFailedLintReportAndContinues(t *testing.T) {
 	}
 	if !harness.fileExists(t, "variants/c/variant.json") {
 		t.Errorf("expected c to be proposed after b failed lint")
+	}
+}
+
+// A variant that fails lint gets one repair in its own session: the architect sees each lint error and returns a
+// corrected proposal, which is saved and linted again.
+func TestProposeVariantsRepairsLintErrorsOnceInTheSameSession(t *testing.T) {
+	harness := newDesignTestHarness(t)
+	harness.lintService.errorCountByPath["variants/a/spec.yaml"] = 1
+	harness.lintService.passesOnRelint = true
+
+	_, err := harness.newService().ProposeVariants(context.Background(), 2)
+
+	requireNoError(t, err, "ProposeVariants")
+	proposalRequests := harness.coreAdapter.requestsWithKey("a")
+	repairRequests := harness.coreAdapter.requestsWithKey("a-repair")
+	if len(proposalRequests) != 1 || len(repairRequests) != 1 {
+		t.Fatalf("expected one proposal and one lint repair for a, got %d and %d", len(proposalRequests), len(repairRequests))
+	}
+	if repairRequests[0].ResumeSessionID != proposalRequests[0].ResumeSessionID {
+		t.Errorf("expected the lint repair to resume the proposal's session %q, got %q", proposalRequests[0].ResumeSessionID, repairRequests[0].ResumeSessionID)
+	}
+	if !strings.Contains(repairRequests[0].Prompt, `"L0-03 nodes[4]: missing idempotency key"`) {
+		t.Errorf("expected the lint error in the repair prompt:\n%s", repairRequests[0].Prompt)
+	}
+	lint, err := harness.variantRepository().FindVariantLint(designmodels.VariantLetterA)
+	requireNoError(t, err, "FindVariantLint")
+	record, err := harness.variantRepository().FindVariantRecord(designmodels.VariantLetterA)
+	requireNoError(t, err, "FindVariantRecord")
+	if !lint.Passed || record.Attempts != 2 {
+		t.Errorf("expected the repaired variant to pass lint after 2 attempts, got passed=%v attempts=%d", lint.Passed, record.Attempts)
+	}
+	if len(harness.coreAdapter.requestsWithKey("b-repair")) != 0 {
+		t.Errorf("expected no repair for b, which passed lint")
+	}
+}
+
+// When the lint repair returns a proposal that fails the proposal checks, the first proposal and its failed lint
+// are kept, and the design run goes on.
+func TestProposeVariantsKeepsTheFirstProposalWhenTheLintRepairIsInvalid(t *testing.T) {
+	harness := newDesignTestHarness(t)
+	harness.lintService.errorCountByPath["variants/a/spec.yaml"] = 1
+	harness.coreAdapter.replies["a-repair"] = []designCoreReply{{structuredOutput: "{}"}}
+
+	variants, err := harness.newService().ProposeVariants(context.Background(), 2)
+
+	requireNoError(t, err, "ProposeVariants")
+	lint, err := harness.variantRepository().FindVariantLint(designmodels.VariantLetterA)
+	requireNoError(t, err, "FindVariantLint")
+	record, err := harness.variantRepository().FindVariantRecord(designmodels.VariantLetterA)
+	requireNoError(t, err, "FindVariantRecord")
+	if lint.Passed || lint.ErrorCount != 1 || record.Attempts != 1 {
+		t.Errorf("expected the first proposal's failed lint and 1 attempt, got passed=%v errors=%d attempts=%d", lint.Passed, lint.ErrorCount, record.Attempts)
+	}
+	if len(variants) != 2 || !harness.fileExists(t, "variants/b/variant.json") {
+		t.Errorf("expected the run to go on and propose b")
 	}
 }
 

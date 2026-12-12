@@ -35,7 +35,8 @@ client (`internal/sidecar/`) must follow:
   Forge never sends a method the hello result did not list (`sidecar.hello` and `sidecar.shutdown` are always allowed).
 - **Gate.** Before every tool call the host sends `gate.decide_tool_call` and waits at most 5 s. A timeout, an error
   response or `allow: false` means the tool does not run. `capture: true` means the tool does not run and the host
-  answers the model with a stub.
+  answers the model with a stub. The SDK hands back the answer to `output_schema_json` by calling its own
+  `StructuredOutput` tool; Forge allows that tool (rule `structured_output`) only in a run that sent a schema.
 - **Shutdown.** On `sidecar.shutdown` the host answers `{}`, flushes stdout and exits 0 within 2 s. When stdin
   reaches end of file the host exits too. Forge kills the host's whole process group when it has not exited after
   the 2 s grace.
@@ -57,6 +58,8 @@ Required fields are **bold**. Raw JSON fields (`output_schema_json`, `structured
 | `gate.decide_tool_call` | sidecar → Forge, request | **run_id**, **phase**, **profile_name**, **tool_name**, **input_json** (object), target_path, effect_class (`read`\|`write`\|`external_write`\|`unknown`) | **allow**, **capture**, **rule**, **reason** |
 
 `working_directory`, `max_turns` and `token_budget` may be left out; a host then uses its own default.
+A host drops the top-level `$schema` key of `output_schema_json` before handing it to the SDK: Claude Code checks
+the schema with a validator that knows no draft 2020-12 meta-schema, and fails the run when one is declared.
 Result schemas say `"additionalProperties": false`; params schemas allow extra fields.
 
 Example `agent.event` line:

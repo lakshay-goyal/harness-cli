@@ -251,3 +251,58 @@ func TestUnknownSidecarRequestReturnsError(t *testing.T) {
 		t.Errorf("expected no answer with the error, got %#v", answer)
 	}
 }
+
+// The SDK returns a run's output schema answer through its own StructuredOutput tool. The gate allows that
+// tool only for a run that asked for structured output, records the decision, and never asks the decider.
+func TestGateAllowsStructuredOutputOnlyForRunsWithAnOutputSchema(t *testing.T) {
+	structuredOutputParams := sidecarCoreGateParams(sidecarCoreTestRunID, "build", "builder", "StructuredOutput", `{"verdict":"allow"}`)
+	testCases := []struct {
+		name          string
+		outputSchema  json.RawMessage
+		resultJSON    string
+		expectAllow   bool
+		expectedRule  string
+		expectedEvent string
+	}{
+		{
+			name:          "run with an output schema",
+			outputSchema:  json.RawMessage(`{"type":"object"}`),
+			resultJSON:    `{"session_id":"sess-1","final_text":"","structured_output_json":{"verdict":"allow"},"usage":{"model":"claude-opus-5-5","input_tokens":1,"output_tokens":1,"cache_read_tokens":0,"cache_write_tokens":0,"cost_usd":0.01},"stop_reason":"completed"}`,
+			expectAllow:   true,
+			expectedRule:  sharedmodels.RuleStructuredOutput,
+			expectedEvent: "allow",
+		},
+		{
+			name:          "run without an output schema",
+			resultJSON:    sidecarCoreDefaultResultJSON,
+			expectedRule:  sharedmodels.RuleToolNotAllowed,
+			expectedEvent: "deny",
+		},
+	}
+	for _, testCase := range testCases {
+		t.Run(testCase.name, func(t *testing.T) {
+			fixture := newSidecarCoreFixture()
+			fixture.client.defaultRunScript = sidecarCoreFakeRunScript{steps: []sidecarCoreFakeStep{sidecarCoreGateStep(structuredOutputParams)}, resultJSON: testCase.resultJSON}
+			request := sidecarCoreGateRequestForRun()
+			request.OutputSchemaJSON = testCase.outputSchema
+			sink := &sidecarCoreRecordingSink{}
+
+			_, err := fixture.adapter.Run(context.Background(), request, sink)
+
+			if err != nil {
+				t.Fatalf("expected the run to finish, got %v", err)
+			}
+			decision := sidecarCoreDecisionOf(t, sidecarCoreOnlyAnswer(t, fixture.client))
+			if decision.Allow != testCase.expectAllow || decision.Capture || decision.Rule != testCase.expectedRule {
+				t.Errorf("expected allow %v with rule %s, got %+v", testCase.expectAllow, testCase.expectedRule, decision)
+			}
+			if len(fixture.decider.recordedRequests()) != 0 {
+				t.Errorf("expected the decider not to be asked, got %d requests", len(fixture.decider.recordedRequests()))
+			}
+			decisionEvents := sidecarCoreGateDecisionEvents(t, sink.recordedEvents())
+			if len(decisionEvents) != 1 || decisionEvents[0].Decision != testCase.expectedEvent || decisionEvents[0].ToolName != "StructuredOutput" {
+				t.Errorf("expected one %s gate_decision event for StructuredOutput, got %+v", testCase.expectedEvent, decisionEvents)
+			}
+		})
+	}
+}
