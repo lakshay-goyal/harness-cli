@@ -1,6 +1,9 @@
 package validators
 
-import "testing"
+import (
+	"strings"
+	"testing"
+)
 
 func TestRequireNotBlank(t *testing.T) {
 	if err := RequireNotBlank("name", "forge"); err != nil {
@@ -66,6 +69,33 @@ func TestRequireModelIdentifierAcceptsModelIdsAndRefusesOtherText(t *testing.T) 
 
 			if (err == nil) != testCase.isValid {
 				t.Fatalf("RequireModelIdentifier(%q) error = %v, want valid = %v", testCase.value, err, testCase.isValid)
+			}
+		})
+	}
+}
+
+func TestRequireOneOfAcceptsOnlyAnOptionAndListsTheOptions(t *testing.T) {
+	options := []string{"typescript", "python"}
+	testCases := []struct {
+		name    string
+		value   string
+		isValid bool
+	}{
+		{name: "first option", value: "typescript", isValid: true},
+		{name: "second option", value: "python", isValid: true},
+		{name: "other case", value: "Python", isValid: false},
+		{name: "unknown", value: "cobol", isValid: false},
+		{name: "blank", value: "", isValid: false},
+	}
+	for _, testCase := range testCases {
+		t.Run(testCase.name, func(t *testing.T) {
+			err := RequireOneOf("framework", testCase.value, options)
+
+			if (err == nil) != testCase.isValid {
+				t.Fatalf("RequireOneOf(%q) error = %v, want valid = %v", testCase.value, err, testCase.isValid)
+			}
+			if err != nil && !strings.Contains(err.Error(), "typescript, python") {
+				t.Errorf("error %q does not list the options", err.Error())
 			}
 		})
 	}

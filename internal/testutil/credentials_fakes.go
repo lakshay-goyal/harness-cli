@@ -4,6 +4,7 @@ import (
 	"context"
 
 	"harness_cli/internal/adapters/openrouteradapters"
+	"harness_cli/internal/models/intakemodels"
 	"harness_cli/internal/models/sharedmodels"
 	"harness_cli/internal/requests"
 	"harness_cli/internal/storage"
@@ -40,7 +41,8 @@ func (SecretWriteFailingStore) WriteSecretFile(string, []byte) error { return Er
 
 // LoggedInCredentials are the credentials a logged-in test project has.
 func LoggedInCredentials() sharedmodels.Credentials {
-	return sharedmodels.Credentials{SchemaVersion: sharedmodels.CredentialsSchemaVersion, OpenRouterAPIKey: TestOpenRouterAPIKey, Model: sharedmodels.DefaultAgentModel}
+	return sharedmodels.Credentials{SchemaVersion: sharedmodels.CredentialsSchemaVersion, OpenRouterAPIKey: TestOpenRouterAPIKey, Model: sharedmodels.DefaultAgentModel,
+		Framework: intakemodels.FrameworkTypeScript}
 }
 
 // FakeKeyChecker answers every key check with Result and Err, and records the keys it was asked about.
@@ -85,6 +87,11 @@ func (service *FakeLoginService) Login(ctx context.Context, request requests.Log
 // SavedAgentModel returns the default model.
 func (service *FakeLoginService) SavedAgentModel() string {
 	return sharedmodels.DefaultAgentModel
+}
+
+// SavedFramework returns typescript, the default framework.
+func (service *FakeLoginService) SavedFramework() string {
+	return intakemodels.FrameworkTypeScript
 }
 
 // SavedOpenRouterAPIKey returns the fake's key or its error.

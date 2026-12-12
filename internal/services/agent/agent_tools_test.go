@@ -30,7 +30,7 @@ func newFileToolbox(t *testing.T) (*Toolbox, string) {
 			t.Fatal(err)
 		}
 	}
-	toolbox := NewToolbox(ToolboxDependencies{Logger: testutil.DiscardLogger()}, ToolboxSettings{ProjectDirectory: projectDirectory})
+	toolbox := NewToolbox(ToolboxDependencies{SavedAnswerService: newTestSavedAnswerService(), Logger: testutil.DiscardLogger()}, ToolboxSettings{ProjectDirectory: projectDirectory})
 	return toolbox, projectDirectory
 }
 

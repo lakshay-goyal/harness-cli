@@ -12,10 +12,12 @@ import (
 	"harness_cli/internal/apperrors/agenterrors"
 	"harness_cli/internal/apperrors/sharederrors"
 	"harness_cli/internal/models/designmodels"
+	"harness_cli/internal/models/intakemodels"
 	"harness_cli/internal/models/researchmodels"
 	"harness_cli/internal/models/sharedmodels"
 	"harness_cli/internal/requests"
 	"harness_cli/internal/services/design"
+	"harness_cli/internal/services/intake"
 	"harness_cli/internal/services/monitor"
 	"harness_cli/internal/services/shared"
 	"harness_cli/internal/services/simulate"
@@ -30,13 +32,14 @@ const (
 	maxProjectFileBytes       = 64 << 10
 	defaultProjectName        = "workflow"
 	askUserQuestionID         = "agent.ask_user"
+	savedAnswerNotice         = " (the user gave this answer earlier; it is saved in .forge/answers.json, so they were not asked again)"
 	signIntentQuestionID      = "agent.sign_intent"
 )
 
 // Tool descriptions: what the model reads to pick a tool.
 const (
 	projectStatusDescription     = "Show the project's phases (intake, research, design, build, verify, simulate) with their status (pending, running, passed, blocked, stale), the goal and the cost so far. Says when there is no project yet."
-	startProjectDescription      = "Create the project if there is none, then interview the user about the goal and write .forge/intent.yaml (phase 0, intake). The user answers the interview questions directly; you only pass the goal."
+	startProjectDescription      = "Create the project if there is none, then interview the user about the goal and write .forge/intent.yaml (phase 0, intake). The user answers the interview questions directly; you only pass the goal. Every answer is saved in .forge/answers.json and reused when you call start_project again, so only questions without a saved answer are asked. When the user changes a requirement (in an interview answer or in chat) and says the new value, pass it in change_answers: it replaces the saved answer and is not asked again; also pass the goal reworded with the change so goal and answers agree. Use forget_answers only when the user wants to be asked a question again without saying the new value. Slot ids: framework, autonomy, irreversible_actions, accounts, schedule, outputs, inputs, budget, owner_timezone, failure_notify, constraints, canary_runs, plus the recipe's own slots."
 	showIntentDescription        = "Show the intent contract (.forge/intent.yaml): goal, trigger, success criteria, autonomy, data, framework, and whether it is signed."
 	signIntentDescription        = "Ask the user to confirm the intent contract and sign it. Signing completes intake. The user is asked directly."
 	runResearchDescription       = "Run the research phase: research facets (services, APIs, limits, risks), quote checks of every claim, and the gap analysis against a reference workflow. Afterwards call decide_gaps."
@@ -52,19 +55,19 @@ const (
 	collectAcceptanceDescription = "Show the user sample outputs of a simulation, let them rate each one and accept or reject. The user is asked directly."
 	renderReportDescription      = "Write the HTML verification report of the latest verify run and return its path and verdict."
 	readProjectFileDescription   = "Read a text file inside the project (for example .forge/spec.yaml, .forge/intent.yaml, a generated node). Secret files (.env, credentials) are never readable."
-	askUserDescription           = "Ask the user one question and wait for the answer. Use only for decisions no other tool asks. Never ask for a secret."
+	askUserDescription           = "Ask the user one question and wait for the answer. Use only for decisions no other tool asks. Never ask for a secret. Read .forge/answers.json first and do not ask what is already answered there. Write the question in short, plain words a non-technical person understands. The answer is saved, and the same question is answered from .forge/answers.json without asking again; set ask_again only when the user wants to change that answer."
 )
 
 // Tool argument schemas (JSON Schema).
 const (
 	noArgumentsSchema       = `{"type":"object","properties":{},"additionalProperties":false}`
-	startProjectSchema      = `{"type":"object","properties":{"goal":{"type":"string","description":"the automation the user wants, in their words (at most 500 characters)"}},"required":["goal"],"additionalProperties":false}`
+	startProjectSchema      = `{"type":"object","properties":{"goal":{"type":"string","description":"the automation the user wants, in their words (at most 500 characters)"},"forget_answers":{"type":"array","items":{"type":"string"},"description":"slot ids whose saved answers the user wants to change, so the interview asks them again; leave empty to reuse every saved answer"},"change_answers":{"type":"array","items":{"type":"object","properties":{"slot":{"type":"string","description":"slot id, for example schedule"},"answer":{"type":"string","description":"the new answer in the user's own words, for example every hour; never a value the user did not say"}},"required":["slot","answer"],"additionalProperties":false},"description":"requirements the user changed, with the new answer; each replaces the saved answer without asking again"}},"required":["goal"],"additionalProperties":false}`
 	runResearchSchema       = `{"type":"object","properties":{"from_scratch":{"type":"boolean","description":"forget earlier research and start again"}},"additionalProperties":false}`
 	runDesignSchema         = `{"type":"object","properties":{"variants":{"type":"integer","minimum":2,"maximum":3,"description":"how many variants to propose (default 3)"}},"additionalProperties":false}`
 	runSimulationSchema     = `{"type":"object","properties":{"window":{"type":"string","description":"virtual time to simulate, <n>h or <n>d, between 1h and 90d (default 7d)"},"faults":{"type":"boolean","description":"inject faults: timeouts, rate limits, bad data (default true)"}},"additionalProperties":false}`
 	collectAcceptanceSchema = `{"type":"object","properties":{"simulation_run_id":{"type":"string","description":"the run_id from run_simulation; blank takes the latest"}},"additionalProperties":false}`
 	readProjectFileSchema   = `{"type":"object","properties":{"path":{"type":"string","description":"path relative to the project folder"}},"required":["path"],"additionalProperties":false}`
-	askUserSchema           = `{"type":"object","properties":{"question":{"type":"string"},"options":{"type":"array","items":{"type":"string"},"description":"choices to offer; leave empty for a free-text answer"}},"required":["question"],"additionalProperties":false}`
+	askUserSchema           = `{"type":"object","properties":{"question":{"type":"string"},"options":{"type":"array","items":{"type":"string"},"description":"choices to offer; leave empty for a free-text answer"},"ask_again":{"type":"boolean","description":"true only when the user wants to change an earlier answer to this same question"}},"required":["question"],"additionalProperties":false}`
 )
 
 // secretFileNames are files read_project_file never opens, whatever folder they are in.
@@ -94,7 +97,9 @@ func (toolbox *Toolbox) projectStatus(_ context.Context, _ json.RawMessage, _ sh
 
 // startProjectArguments are the arguments of start_project.
 type startProjectArguments struct {
-	Goal string `json:"goal"`
+	Goal          string                        `json:"goal"`
+	ForgetAnswers []string                      `json:"forget_answers"`
+	ChangeAnswers []requests.IntakeAnswerChange `json:"change_answers"`
 }
 
 // startProject creates the project when it is missing and runs the intake interview.
@@ -103,11 +108,11 @@ func (toolbox *Toolbox) startProject(ctx context.Context, arguments json.RawMess
 	if err := decodeToolArguments("start_project", arguments, &input); err != nil {
 		return nil, err
 	}
-	if err := toolbox.createProjectWhenMissing(ctx, input.Goal); err != nil {
+	intakeRequest := requests.IntakeRequest{Goal: input.Goal, ForgetAnswers: input.ForgetAnswers, ChangeAnswers: input.ChangeAnswers}
+	if err := intakeRequest.Validate(); err != nil {
 		return nil, err
 	}
-	intakeRequest := requests.IntakeRequest{Goal: input.Goal}
-	if err := intakeRequest.Validate(); err != nil {
+	if err := toolbox.createProjectWhenMissing(ctx, input.Goal); err != nil {
 		return nil, err
 	}
 	return toolbox.dependencies.IntakeService.RunIntake(ctx, intakeRequest, prompter)
@@ -387,6 +392,7 @@ func readRegularFileStart(absolutePath string) ([]byte, error) {
 type askUserArguments struct {
 	Question string   `json:"question"`
 	Options  []string `json:"options"`
+	AskAgain bool     `json:"ask_again"`
 }
 
 // askUser asks the user one question through the prompter and returns the answer.
@@ -398,11 +404,64 @@ func (toolbox *Toolbox) askUser(_ context.Context, arguments json.RawMessage, pr
 	if strings.TrimSpace(input.Question) == "" {
 		return nil, agenterrors.NewErrInvalidToolArguments("ask_user", sharederrors.NewErrInvalidInput("question", "must not be blank"))
 	}
+	// 1. The same question answered before is not asked again: the saved answer is returned.
+	savedAnswer, isSaved, err := toolbox.findReusableAnswer(input)
+	if err != nil {
+		return nil, err
+	}
+	if isSaved {
+		return strings.Join(savedAnswer.Values, ", ") + savedAnswerNotice, nil
+	}
+	// 2. Ask, then save the answer. A failed save is logged, never a reason to lose the answer the user just gave.
 	answer, err := prompter.Ask(askUserQuestion(input))
 	if err != nil {
 		return nil, err
 	}
+	toolbox.rememberAskUserAnswer(input.Question, answer.Values)
 	return strings.Join(answer.Values, ", "), nil
+}
+
+// findReusableAnswer finds the saved answer to the same question, unless the model asks again on purpose or the
+// saved answer is not one of today's options.
+func (toolbox *Toolbox) findReusableAnswer(input askUserArguments) (intakemodels.SavedAnswer, bool, error) {
+	if input.AskAgain {
+		return intakemodels.SavedAnswer{}, false, nil
+	}
+	savedAnswer, isSaved, err := toolbox.dependencies.SavedAnswerService.FindAnswerToQuestion(input.Question)
+	if err != nil || !isSaved {
+		return intakemodels.SavedAnswer{}, false, err
+	}
+	if len(input.Options) == 0 {
+		return savedAnswer, true, nil
+	}
+	for _, value := range savedAnswer.Values {
+		if !containsText(input.Options, value) {
+			return intakemodels.SavedAnswer{}, false, nil
+		}
+	}
+	return savedAnswer, true, nil
+}
+
+// rememberAskUserAnswer saves the answer to .forge/answers.json. An answer to a question that mentions a credential
+// is never written down; a failed save is only logged.
+func (toolbox *Toolbox) rememberAskUserAnswer(questionText string, values []string) {
+	if intake.AsksForCredential(questionText) {
+		return
+	}
+	savedAnswer := intakemodels.SavedAnswer{Question: questionText, Values: values}
+	if err := toolbox.dependencies.SavedAnswerService.RememberAnswer(savedAnswer); err != nil {
+		toolbox.dependencies.Logger.Warn("could not save the ask_user answer", "error", err)
+	}
+}
+
+// containsText reports whether the texts hold the wanted text exactly.
+func containsText(texts []string, wanted string) bool {
+	for _, text := range texts {
+		if text == wanted {
+			return true
+		}
+	}
+	return false
 }
 
 // askUserQuestion builds a single-choice question when options are given, a free-text one otherwise.

@@ -11,6 +11,7 @@ import (
 
 	"harness_cli/internal/apperrors/sharederrors"
 	"harness_cli/internal/mappers/sharedmappers"
+	"harness_cli/internal/models/intakemodels"
 	"harness_cli/internal/models/sharedmodels"
 	"harness_cli/internal/requests"
 	"harness_cli/internal/services/shared"
@@ -23,8 +24,15 @@ const loginPrompt = "OpenRouter API key (from https://openrouter.ai/settings/key
 // modelPromptFormat asks for the model the forge agent uses; Enter keeps the default shown in brackets.
 const modelPromptFormat = "Model for the forge agent (any OpenRouter model id) [%s]: "
 
+// frameworkPromptFormat asks for the framework Forge builds workflows with by default; Enter keeps typescript.
+// Intake still asks the framework question for every project, with this answer as its default.
+const frameworkPromptFormat = "Framework Forge builds your workflows with (%s) [%s]: "
+
 // loginTakesNoArgumentsReason explains where the key goes instead.
 const loginTakesNoArgumentsReason = "forge login takes no arguments: run it and paste the key when asked, or pipe it in"
+
+// loginLineCount is how many lines `forge login` reads: the key, the model and the framework.
+const loginLineCount = 3
 
 // maxLoginLineBytes bounds the line read, so piping a large file in cannot use much memory.
 const maxLoginLineBytes = 4096
@@ -34,14 +42,16 @@ func NewLoginCommand(loginService shared.LoginService) *cobra.Command {
 	return &cobra.Command{
 		Use:   "login",
 		Short: "Save your OpenRouter API key for this project, after checking it with OpenRouter",
-		Long: "Asks for your OpenRouter API key and the model the forge agent should use, checks the key with\n" +
-			"OpenRouter, and saves both in the project's forge folder (readable by you only, ignored by git). Forge and\n" +
-			"the workflows it builds call models with this key. Press Enter at the model question to keep the default.\n" +
-			"You can also pipe them in, the key on the first line and the model on the second: forge login < login.txt",
+		Long: "Asks for your OpenRouter API key, the model the forge agent should use and the framework Forge builds your\n" +
+			"workflows with (typescript, python, n8n, crewai, langgraph or agent-sdk), checks the key with OpenRouter, and\n" +
+			"saves all three in the project's forge folder (readable by you only, ignored by git). Forge and the workflows\n" +
+			"it builds call models with this key. The framework is the default answer of intake's framework question; you\n" +
+			"can still pick another one per project. Press Enter at the model or framework question to keep the default.\n" +
+			"You can also pipe them in, one per line (key, model, framework): forge login < login.txt",
 		Args: refuseLoginArguments,
 		RunE: func(command *cobra.Command, arguments []string) error {
-			// 1. Read the key, then the model, into a request.
-			lineReader := bufio.NewReader(io.LimitReader(command.InOrStdin(), 2*maxLoginLineBytes))
+			// 1. Read the key, the model and the framework into a request.
+			lineReader := bufio.NewReader(io.LimitReader(command.InOrStdin(), loginLineCount*maxLoginLineBytes))
 			apiKey, err := askLoginLine(command.OutOrStdout(), lineReader, loginPrompt)
 			if err != nil {
 				return err
@@ -50,7 +60,12 @@ func NewLoginCommand(loginService shared.LoginService) *cobra.Command {
 			if err != nil {
 				return err
 			}
-			request := requests.LoginRequest{APIKey: apiKey, Model: model}
+			frameworkPrompt := fmt.Sprintf(frameworkPromptFormat, strings.Join(intakemodels.FrameworkOptions(), ", "), intakemodels.FrameworkTypeScript)
+			framework, err := askLoginLine(command.OutOrStdout(), lineReader, frameworkPrompt)
+			if err != nil {
+				return err
+			}
+			request := requests.LoginRequest{APIKey: apiKey, Model: model, Framework: strings.ToLower(framework)}
 
 			// 2. Check the shape of the input.
 			if err := request.Validate(); err != nil {
@@ -65,7 +80,8 @@ func NewLoginCommand(loginService shared.LoginService) *cobra.Command {
 
 			// 4. Map to a DTO and print.
 			loginDTO := sharedmappers.ToLoginDTO(credentials)
-			fmt.Fprintf(command.OutOrStdout(), "\nLogged in to %s with key %s. The forge agent uses %s.\n", loginDTO.Provider, loginDTO.MaskedKey, loginDTO.Model)
+			fmt.Fprintf(command.OutOrStdout(), "\nLogged in to %s with key %s. The forge agent uses %s. New workflows are built with %s.\n",
+				loginDTO.Provider, loginDTO.MaskedKey, loginDTO.Model, loginDTO.Framework)
 			return nil
 		},
 	}

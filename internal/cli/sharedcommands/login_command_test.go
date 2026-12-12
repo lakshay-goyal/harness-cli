@@ -31,7 +31,9 @@ func TestLoginCommandSavesAnAcceptedKeyAndPrintsItMasked(t *testing.T) {
 		t.Fatalf("expected exit 0, got %d: %s", result.ExitCode, result.Stderr)
 	}
 	modelPrompt := fmt.Sprintf(modelPromptFormat, sharedmodels.DefaultAgentModel)
-	expectedOutput := loginPrompt + modelPrompt + "\nLogged in to OpenRouter with key sk-or-v1-…cdef. The forge agent uses " + sharedmodels.DefaultAgentModel + ".\n"
+	frameworkPrompt := fmt.Sprintf(frameworkPromptFormat, "typescript, python, n8n, crewai, langgraph, agent-sdk", "typescript")
+	expectedOutput := loginPrompt + modelPrompt + frameworkPrompt + "\nLogged in to OpenRouter with key sk-or-v1-…cdef. The forge agent uses " +
+		sharedmodels.DefaultAgentModel + ". New workflows are built with typescript.\n"
 	if result.Stdout != expectedOutput {
 		t.Errorf("expected output %q, got %q", expectedOutput, result.Stdout)
 	}
@@ -57,6 +59,51 @@ func TestLoginCommandSavesTheModelGivenOnTheSecondLine(t *testing.T) {
 	}
 	if !strings.Contains(result.Stdout, "The forge agent uses deepseek/deepseek-r1.") {
 		t.Errorf("stdout = %q, want the model confirmed", result.Stdout)
+	}
+}
+
+func TestLoginCommandSavesTheFrameworkGivenOnTheThirdLine(t *testing.T) {
+	fileStore := storage.NewMemoryFileStore()
+
+	result := runLogin(t, fileStore, testutil.AcceptingKeyChecker(), testutil.TestOpenRouterAPIKey+"\n\n  CrewAI \n")
+
+	credentials, err := sharedrepositories.NewCredentialsRepository(fileStore).FindCredentials()
+	if result.ExitCode != 0 || err != nil || credentials.Framework != "crewai" {
+		t.Fatalf("exit = %d (%s), saved framework = %q, err = %v", result.ExitCode, result.Stderr, credentials.Framework, err)
+	}
+	if credentials.Model != sharedmodels.DefaultAgentModel {
+		t.Errorf("saved model = %q, want the default kept by the empty second line", credentials.Model)
+	}
+	if !strings.Contains(result.Stdout, "New workflows are built with crewai.") {
+		t.Errorf("stdout = %q, want the framework confirmed", result.Stdout)
+	}
+}
+
+func TestLoginCommandWithoutAThirdLineSavesTypeScript(t *testing.T) {
+	fileStore := storage.NewMemoryFileStore()
+
+	result := runLogin(t, fileStore, testutil.AcceptingKeyChecker(), testutil.TestOpenRouterAPIKey+"\ndeepseek/deepseek-r1\n")
+
+	credentials, err := sharedrepositories.NewCredentialsRepository(fileStore).FindCredentials()
+	if result.ExitCode != 0 || err != nil || credentials.Framework != "typescript" {
+		t.Fatalf("exit = %d (%s), saved framework = %q, err = %v", result.ExitCode, result.Stderr, credentials.Framework, err)
+	}
+}
+
+func TestLoginCommandRefusesAnUnknownFrameworkBeforeCallingOpenRouter(t *testing.T) {
+	keyChecker := testutil.AcceptingKeyChecker()
+	fileStore := storage.NewMemoryFileStore()
+
+	result := runLogin(t, fileStore, keyChecker, testutil.TestOpenRouterAPIKey+"\n\ncobol\n")
+
+	if result.ExitCode != 2 || len(keyChecker.CheckedKeys) != 0 {
+		t.Fatalf("exit = %d, checks = %v; want exit 2 and no OpenRouter call", result.ExitCode, keyChecker.CheckedKeys)
+	}
+	if !strings.Contains(result.Stderr, "typescript, python, n8n, crewai, langgraph, agent-sdk") {
+		t.Errorf("stderr = %q, want the frameworks listed", result.Stderr)
+	}
+	if exists, _ := fileStore.FileExists(sharedrepositories.CredentialsFileName); exists {
+		t.Error("expected nothing to be saved")
 	}
 }
 
