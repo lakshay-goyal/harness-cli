@@ -78,7 +78,8 @@ func (e *ErrLoadingPageCache) Unwrap() error     { return e.Err }
 func (e *ErrLoadingPageCache) ExitCode() int     { return sharederrors.ExitCodeInternalError }
 func (e *ErrLoadingPageCache) ErrorCode() string { return "page_cache_load_failed" }
 
-// ErrQuoteVerificationAborted means quote checking stopped because the judge or the network is down.
+// ErrQuoteVerificationAborted means quote checking stopped because the network is down (or no run id could be
+// made). A failing judge no longer stops the check: it leaves claims unverified with unchecked_reason judge_error.
 type ErrQuoteVerificationAborted struct {
 	Reason string
 	Err    error

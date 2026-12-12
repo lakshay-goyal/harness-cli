@@ -11,12 +11,28 @@ import (
 	"harness_cli/internal/models/sharedmodels"
 )
 
-// guardHasVerifiedGapClaims refuses a gap analysis with no verified, fresh claim to build on (R03).
-func guardHasVerifiedGapClaims(verifiedClaims []researchmodels.Claim) error {
-	if len(verifiedClaims) == 0 {
-		return researcherrors.NewErrNoVerifiedClaims()
+// guardHasVerifiedGapClaims refuses a gap analysis with no verified, fresh claim to build on (R03). When the judge
+// could not check some of the claims, the error says how many, so the user fixes the judge instead of starting over (009 R10).
+func guardHasVerifiedGapClaims(verifiedClaims []researchmodels.Claim, allClaims []researchmodels.Claim) error {
+	if len(verifiedClaims) > 0 {
+		return nil
 	}
-	return nil
+	claimsJudgeCouldNotCheck := countClaimsTheJudgeCouldNotCheck(allClaims)
+	if claimsJudgeCouldNotCheck > 0 {
+		return researcherrors.NewErrNoVerifiedClaimsAfterJudgeFailures(claimsJudgeCouldNotCheck)
+	}
+	return researcherrors.NewErrNoVerifiedClaims()
+}
+
+// countClaimsTheJudgeCouldNotCheck counts the claims whose unchecked reason is judge_error.
+func countClaimsTheJudgeCouldNotCheck(claims []researchmodels.Claim) int {
+	count := 0
+	for _, claim := range claims {
+		if claim.UncheckedReason == researchmodels.ClaimUncheckedReasonJudgeError {
+			count++
+		}
+	}
+	return count
 }
 
 // guardGapProposalHasSteps refuses an analysis whose steps all lost their citations (R10).

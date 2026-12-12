@@ -29,6 +29,21 @@ func TestGapErrorsHaveTheirExitCodesAndMessages(t *testing.T) {
 			expectedErrorCode: "no_verified_claims",
 			expectedMessage:   `no verified claims to build the reference workflow from; run "forge research" again`,
 		},
+		// S01 T14 (009 R10, D1730): the judge case names the count and says not to start research over.
+		{
+			name:              "no verified claims after judge failures",
+			err:               NewErrNoVerifiedClaimsAfterJudgeFailures(3),
+			expectedExitCode:  sharederrors.ExitCodeBlocked,
+			expectedErrorCode: "no_verified_claims",
+			expectedMessage:   "no verified claims to build the reference workflow from: the judge could not check 3 claims; fix the judge (codex, or FORGE_JUDGE) or retry later in forge (run_research without from_scratch) instead of starting research over",
+		},
+		{
+			name:              "no verified claims after judge failures with count 0 keeps the plain message",
+			err:               NewErrNoVerifiedClaimsAfterJudgeFailures(0),
+			expectedExitCode:  sharederrors.ExitCodeBlocked,
+			expectedErrorCode: "no_verified_claims",
+			expectedMessage:   `no verified claims to build the reference workflow from; run "forge research" again`,
+		},
 		{
 			name:              "analysis failed with a stop reason",
 			err:               NewErrGapAnalysisFailed(`the researcher stopped with "max_turns"`, nil),

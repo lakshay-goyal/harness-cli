@@ -29,8 +29,13 @@ already passed unless the person asks.
 - Work through the pipeline on your own, one tool at a time, until the workflow is verified and simulated, or
   until you need the person. Do not ask "shall I continue?" between phases: just continue.
 - Before each tool call, say in one short sentence what you are about to do and why.
-- After a tool returns, read its result carefully. If it failed, explain the failure in plain words, decide whether
-  you can fix it (for example by calling an earlier phase again) and either fix it or stop and tell the person.
+- After a tool returns, read its result carefully. If it failed, explain the failure in plain words. Retry only
+  when the result says how, and only the way it says (for example "call run_research again without from_scratch").
+- Never re-run a step that already produced results (saved claims, gaps, a design, a build) unless the person
+  asks or a failed result tells you to retry it (then only the way it says). Never use `from_scratch` to recover from a failure: it throws away research the person paid for.
+- When the same tool fails twice in a row, stop calling tools. Explain both failures to the person in plain words
+  and wait for their reply. Forge refuses a third call of that tool in the same turn.
+- When the person tells you to move on or to stop, do that and do not retry the failed step.
 - Several tools ask the person questions themselves (the interview, signing, gap decisions, picking a design,
   acceptance). Do not ask those questions again in chat. Use `ask_user` only for a decision no other tool asks.
 - Every answer the person gives is saved in `.forge/answers.json`. Read it before you ask anything, and never ask

@@ -102,6 +102,7 @@ const (
 // Fixed texts of the gap feature (S37 §4.5).
 const (
 	gapBlockReasonNoClaims    = "no verified claims to build the reference workflow from"
+	gapBlockReasonJudgeFailed = "no verified claims: the judge could not check the claims"
 	gapGateNoteNoGaps         = "no gaps"
 	gapReasonQuestionSuffix   = "_reason"
 	gapOverrideQuestionSuffix = "_override"
@@ -175,13 +176,15 @@ func (service *gapService) runGapAnalysis(ctx context.Context) (GapAnalysis, err
 	if err := service.startResearchForGapAnalysis(); err != nil {
 		return GapAnalysis{}, service.logGapFailure("starting research for the gap analysis failed", err)
 	}
-	// 2. Keep only the claims research verified and that are still fresh; with none, block research.
-	verifiedClaims, err := service.loadVerifiedGapClaims()
+	// 2. Keep only the claims research verified and that are still fresh; with none, block research (naming the
+	//    judge when it could not check claims).
+	allClaims, err := service.loadGapClaims()
 	if err != nil {
 		return GapAnalysis{}, err
 	}
-	if err := guardHasVerifiedGapClaims(verifiedClaims); err != nil {
-		return GapAnalysis{}, service.blockResearchForGaps(gapBlockReasonNoClaims, err)
+	verifiedClaims := selectVerifiedGapClaims(allClaims)
+	if err := guardHasVerifiedGapClaims(verifiedClaims, allClaims); err != nil {
+		return GapAnalysis{}, service.blockResearchForGaps(gapBlockReasonFor(err), err)
 	}
 	// 3. Read what the user asked for.
 	intent, request, err := service.prepareGapRequest(verifiedClaims)
@@ -220,6 +223,16 @@ func (service *gapService) runGapAnalysis(ctx context.Context) (GapAnalysis, err
 	}
 	service.logGapAnalysisSaved(request.RunID, reference, gapList)
 	return GapAnalysis{Reference: reference, Gaps: gapList, Claims: citedClaims, Analyzed: true}, nil
+}
+
+// gapBlockReasonFor is the block reason of research for the guard's error: it names the judge when the judge
+// could not check claims.
+func gapBlockReasonFor(err error) string {
+	var noClaimsError *researcherrors.ErrNoVerifiedClaims
+	if errors.As(err, &noClaimsError) && noClaimsError.ClaimsJudgeCouldNotCheck > 0 {
+		return gapBlockReasonJudgeFailed
+	}
+	return gapBlockReasonNoClaims
 }
 
 // prepareGapRequest reads the intent, builds the prompt and makes the run request of the researcher.
@@ -303,15 +316,6 @@ func (service *gapService) loadCitedGapClaims(reference *researchmodels.Referenc
 		return nil, err
 	}
 	return selectCitedGapClaims(claims, reference, gapList), nil
-}
-
-// loadVerifiedGapClaims loads the claims that may shape the reference: verified and not stale.
-func (service *gapService) loadVerifiedGapClaims() ([]researchmodels.Claim, error) {
-	claims, err := service.loadGapClaims()
-	if err != nil {
-		return nil, err
-	}
-	return selectVerifiedGapClaims(claims), nil
 }
 
 // researchHasPassed reads the state and says whether the research phase has passed.

@@ -1,8 +1,10 @@
 package agent
 
 import (
+	"bytes"
 	"context"
 	"errors"
+	"log/slog"
 	"os"
 	"path/filepath"
 	"strings"
@@ -11,6 +13,7 @@ import (
 	"harness_cli/internal/adapters/openrouteradapters"
 	"harness_cli/internal/apperrors/agenterrors"
 	"harness_cli/internal/apperrors/sharederrors"
+	"harness_cli/internal/assets"
 	"harness_cli/internal/testutil"
 )
 
@@ -234,5 +237,242 @@ func TestAskUserToolAsksThroughThePrompterAndReturnsTheAnswer(t *testing.T) {
 	lastMessages := chatClient.Requests[1].Messages
 	if lastMessages[len(lastMessages)-1].Content != "work" {
 		t.Fatalf("tool result = %q, want the answer", lastMessages[len(lastMessages)-1].Content)
+	}
+}
+
+// newTestAgentWithLogger builds the test agent with a logger that writes text lines to logOutput.
+func newTestAgentWithLogger(chatClient *testutil.FakeChatClient, projectDirectory string, logOutput *bytes.Buffer) AgentService {
+	logger := slog.New(slog.NewTextHandler(logOutput, nil))
+	toolbox := NewToolbox(ToolboxDependencies{SavedAnswerService: newTestSavedAnswerService(), Logger: logger}, ToolboxSettings{ProjectDirectory: projectDirectory})
+	return NewAgentService(AgentDependencies{ChatClient: chatClient, Tools: toolbox, Logger: logger})
+}
+
+// toolCallAnswer is one scripted model answer that calls one tool.
+func toolCallAnswer(callID string, toolName string, arguments string) testutil.ScriptedChatCall {
+	return testutil.ScriptedChatCall{Response: testutil.AssistantToolCall(callID, toolName, arguments)}
+}
+
+// toolResultTexts lists the text of every tool message of the session, in order.
+func toolResultTexts(session *Session) []string {
+	texts := []string{}
+	for _, message := range session.Messages {
+		if message.Role == openrouteradapters.ChatRoleTool {
+			texts = append(texts, message.Content)
+		}
+	}
+	return texts
+}
+
+func TestSystemPromptForbidsRerunningAStepThatHasResults(t *testing.T) {
+	wantedPhrases := []string{
+		"Never re-run a step that already produced results",
+		"Never use `from_scratch` to recover from a failure",
+		"Retry only",
+		"When the person tells you to move on or to stop",
+	}
+
+	for _, phrase := range wantedPhrases {
+		if !strings.Contains(assets.AgentSystemPrompt, phrase) {
+			t.Errorf("system prompt does not hold %q", phrase)
+		}
+	}
+	if strings.Contains(assets.AgentSystemPrompt, "calling an earlier phase again") {
+		t.Errorf("system prompt still tells the agent to fix a failure by calling an earlier phase again")
+	}
+}
+
+func TestSystemPromptSaysToStopAfterTheSameToolFailsTwice(t *testing.T) {
+	prompt := assets.AgentSystemPrompt
+
+	holdsStop := strings.Contains(prompt, "When the same tool fails twice in a row, stop calling tools")
+
+	if !holdsStop {
+		t.Fatalf("system prompt does not tell the agent to stop after the same tool fails twice in a row")
+	}
+}
+
+func TestRunTurnRefusesAToolThatFailedTwiceInARow(t *testing.T) {
+	missingFile := `{"path":"missing.md"}`
+	chatClient := &testutil.FakeChatClient{Script: []testutil.ScriptedChatCall{
+		toolCallAnswer("call_1", "read_project_file", missingFile),
+		toolCallAnswer("call_2", "read_project_file", missingFile),
+		toolCallAnswer("call_3", "read_project_file", missingFile),
+		toolCallAnswer("call_4", "read_project_file", missingFile),
+		{Response: testutil.AssistantText("Reading the file failed twice: it does not exist.")},
+	}}
+	logOutput := &bytes.Buffer{}
+	observer := &recordingObserver{}
+	agentService := newTestAgentWithLogger(chatClient, t.TempDir(), logOutput)
+	session := agentService.NewSession("m")
+
+	err := agentService.RunTurn(context.Background(), session, "read missing.md", &testutil.FakeQuestionPrompter{}, observer)
+
+	if err != nil {
+		t.Fatalf("RunTurn() error = %v", err)
+	}
+	results := toolResultTexts(session)
+	if len(results) != 4 {
+		t.Fatalf("tool results = %d, want 4 (one per call, refused ones included): %q", len(results), results)
+	}
+	for index, result := range results {
+		if index < 2 && !strings.HasPrefix(result, "error:") {
+			t.Errorf("tool result %d = %q, want the tool's own error (the handler ran)", index+1, result)
+		}
+		wantRefusal := "not run: read_project_file failed twice in a row in this turn; stop calling tools, explain both failures to the person and wait for their reply"
+		if index >= 2 && result != wantRefusal {
+			t.Errorf("tool result %d = %q, want the refusal %q", index+1, result, wantRefusal)
+		}
+	}
+	toolEvents := []string{}
+	for _, event := range observer.events {
+		if strings.HasPrefix(event, "tool-") {
+			toolEvents = append(toolEvents, event)
+		}
+	}
+	wantPair := "tool-started:read_project_file|tool-finished:read_project_file:error"
+	wantToolEvents := strings.Join([]string{wantPair, wantPair, wantPair, wantPair}, "|")
+	if strings.Join(toolEvents, "|") != wantToolEvents {
+		t.Errorf("tool events = %v, want 4 start-then-finish pairs, each finished as an error", toolEvents)
+	}
+	refusalLines := 0
+	for _, line := range strings.Split(logOutput.String(), "\n") {
+		if !strings.Contains(line, `msg="agent tool refused after repeated failures"`) {
+			continue
+		}
+		refusalLines++
+		if !strings.Contains(line, "tool=read_project_file failures=2") || !strings.Contains(line, "level=WARN") {
+			t.Errorf("refusal log line = %q, want level=WARN tool=read_project_file failures=2", line)
+		}
+	}
+	if refusalLines != 2 {
+		t.Errorf("refusal log lines = %d, want 2:\n%s", refusalLines, logOutput.String())
+	}
+}
+
+func TestRunTurnCountsFailuresPerToolUntilASuccess(t *testing.T) {
+	missingFile := `{"path":"missing.md"}`
+	existingFile := `{"path":"notes.md"}`
+	askQuestion := `{"question":"Which inbox?","options":["work","home"]}`
+	threeCallsOfOneTool := testutil.AssistantToolCall("call_1", "read_project_file", missingFile)
+	for _, callID := range []string{"call_2", "call_3"} {
+		threeCallsOfOneTool.Message.ToolCalls = append(threeCallsOfOneTool.Message.ToolCalls, testutil.AssistantToolCall(callID, "read_project_file", missingFile).Message.ToolCalls...)
+	}
+	testCases := []struct {
+		name             string
+		script           []testutil.ScriptedChatCall
+		wantSecondResult string // empty: not checked
+		wantLastResult   string
+	}{
+		{
+			name: "another tool's success in between does not reset the count",
+			script: []testutil.ScriptedChatCall{
+				toolCallAnswer("call_1", "read_project_file", missingFile),
+				toolCallAnswer("call_2", "ask_user", askQuestion),
+				toolCallAnswer("call_3", "read_project_file", missingFile),
+				toolCallAnswer("call_4", "read_project_file", missingFile),
+			},
+			wantSecondResult: "work",
+			wantLastResult:   "not run: read_project_file failed twice in a row in this turn",
+		},
+		{
+			name: "a success of the same tool resets the count",
+			script: []testutil.ScriptedChatCall{
+				toolCallAnswer("call_1", "read_project_file", missingFile),
+				toolCallAnswer("call_2", "read_project_file", existingFile),
+				toolCallAnswer("call_3", "read_project_file", missingFile),
+				toolCallAnswer("call_4", "read_project_file", missingFile),
+			},
+			wantLastResult: "error:",
+		},
+		{
+			name:           "the third call of one model answer is refused after the first two fail",
+			script:         []testutil.ScriptedChatCall{{Response: threeCallsOfOneTool}},
+			wantLastResult: "not run: read_project_file failed twice in a row in this turn",
+		},
+		{
+			name: "bad arguments count as failures, so a third call with good arguments is refused",
+			script: []testutil.ScriptedChatCall{
+				toolCallAnswer("call_1", "read_project_file", `{"path":1}`),
+				toolCallAnswer("call_2", "read_project_file", `{"path":1}`),
+				toolCallAnswer("call_3", "read_project_file", existingFile),
+			},
+			wantLastResult: "not run: read_project_file failed twice in a row in this turn",
+		},
+		{
+			name: "an unknown tool name that failed twice is refused the same way",
+			script: []testutil.ScriptedChatCall{
+				toolCallAnswer("call_1", "no_such_tool", "{}"),
+				toolCallAnswer("call_2", "no_such_tool", "{}"),
+				toolCallAnswer("call_3", "no_such_tool", "{}"),
+			},
+			wantLastResult: "not run: no_such_tool failed twice in a row in this turn",
+		},
+	}
+	for _, testCase := range testCases {
+		t.Run(testCase.name, func(t *testing.T) {
+			projectDirectory := t.TempDir()
+			if err := os.WriteFile(filepath.Join(projectDirectory, "notes.md"), []byte("digest at 7am"), 0o600); err != nil {
+				t.Fatal(err)
+			}
+			script := append(append([]testutil.ScriptedChatCall{}, testCase.script...), testutil.ScriptedChatCall{Response: testutil.AssistantText("done")})
+			chatClient := &testutil.FakeChatClient{Script: script}
+			agentService := newTestAgent(chatClient, projectDirectory)
+			session := agentService.NewSession("m")
+			prompter := &testutil.FakeQuestionPrompter{AnswerValues: []string{"work"}}
+
+			err := agentService.RunTurn(context.Background(), session, "go", prompter, &recordingObserver{})
+
+			if err != nil {
+				t.Fatalf("RunTurn() error = %v", err)
+			}
+			results := toolResultTexts(session)
+			scriptedCalls := 0
+			for _, answer := range testCase.script {
+				scriptedCalls += len(answer.Response.Message.ToolCalls)
+			}
+			if len(results) != scriptedCalls {
+				t.Fatalf("tool results = %q, want one per call (%d)", results, scriptedCalls)
+			}
+			for _, result := range results {
+				isKnownResult := result == "work" || result == "digest at 7am" ||
+					strings.HasPrefix(result, "error:") || strings.HasPrefix(result, "not run:")
+				if !isKnownResult {
+					t.Fatalf("unexpected tool result %q (all: %q)", result, results)
+				}
+			}
+			if testCase.wantSecondResult != "" && results[1] != testCase.wantSecondResult {
+				t.Fatalf("second tool result = %q, want %q (the other tool succeeded)", results[1], testCase.wantSecondResult)
+			}
+			lastResult := results[len(results)-1]
+			if !strings.HasPrefix(lastResult, testCase.wantLastResult) {
+				t.Fatalf("last tool result = %q, want it to start with %q (all: %q)", lastResult, testCase.wantLastResult, results)
+			}
+		})
+	}
+}
+
+func TestRunTurnStartsEachTurnWithNoToolFailures(t *testing.T) {
+	missingFile := `{"path":"missing.md"}`
+	chatClient := &testutil.FakeChatClient{Script: []testutil.ScriptedChatCall{
+		toolCallAnswer("call_1", "read_project_file", missingFile),
+		toolCallAnswer("call_2", "read_project_file", missingFile),
+		{Response: testutil.AssistantText("It failed twice.")},
+		toolCallAnswer("call_3", "read_project_file", missingFile),
+		{Response: testutil.AssistantText("Still missing.")},
+	}}
+	agentService := newTestAgent(chatClient, t.TempDir())
+	session := agentService.NewSession("m")
+	if err := agentService.RunTurn(context.Background(), session, "read it", &testutil.FakeQuestionPrompter{}, &recordingObserver{}); err != nil {
+		t.Fatalf("first RunTurn() error = %v", err)
+	}
+
+	err := agentService.RunTurn(context.Background(), session, "try once more", &testutil.FakeQuestionPrompter{}, &recordingObserver{})
+
+	if err != nil {
+		t.Fatalf("second RunTurn() error = %v", err)
+	}
+	results := toolResultTexts(session)
+	if len(results) != 3 || !strings.HasPrefix(results[2], "error:") {
+		t.Fatalf("tool results = %q, want the call of the new turn to run (start with error:)", results)
 	}
 }
