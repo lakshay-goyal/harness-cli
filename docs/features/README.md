@@ -13,6 +13,7 @@ the folder is owned by one skill. A file still holding the `<!-- PLACEHOLDER` ma
 | 006 | Never ask for credentials up front: build, fill `.env`, then verify and simulate | done | [006-deferred-secrets](006-deferred-secrets/) |
 | 007 | `forge` is an agent: one chat session that runs the whole pipeline | done | [007-forge-agent-session](007-forge-agent-session/) |
 | 008 | Never ask the same question twice: saved answers, plain questions, Tab to take a suggestion | done | [008-saved-answers](008-saved-answers/) |
+| 009 | Stop the research rerun loop: judge model, fail-soft quote checks, honest run_research results | in progress | [009-research-loop-fixes](009-research-loop-fixes/) |
 
 ## The folder layout
 

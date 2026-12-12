@@ -1,0 +1,13 @@
+{
+  "answers": [
+    { "id": "Q01", "answer": "A", "text": "Codex uses its own default model (no model is passed to it); the built-in judge, used when codex is missing, keeps the model it gets today.", "source": "human" },
+    { "id": "Q02", "answer": "A", "text": "After 3 judge failures in a row, stop asking the judge for the rest of this run: leave the remaining claims unchecked, keep everything already checked, and go on to the gap analysis.", "source": "human" },
+    { "id": "Q03", "answer": "A", "text": "Status stays unverified, and the reason judge_error is saved on the claim.", "source": "human" },
+    { "id": "Q04", "answer": "A", "text": "Keep the network stop, but the claims checked before it stay saved and run_research says the network was down and to retry later.", "source": "human" },
+    { "id": "Q05", "answer": "A", "text": "Keep from_scratch, but Forge itself asks the person in the terminal before wiping; on no nothing is wiped and the agent is told so.", "source": "human" },
+    { "id": "Q06", "answer": "A", "text": "Prompt rule plus enforcement: after the same tool fails twice in a row, a third call is not run and the agent is told to stop and tell the person; the count starts over on the person's next message.", "source": "human" },
+    { "id": "Q07", "answer": "A", "text": "Exit as usual (0 or the gate's code), with one warning line saying how many claims the judge could not check.", "source": "human" },
+    { "id": "Q08", "answer": "A", "text": "Research is blocked as today, but the reason and the run_research result say the judge could not check the claims, and to fix the judge or retry later without from_scratch.", "source": "human" },
+    { "id": "Q09", "answer": "A", "text": "Spend cap is out of scope; the budget overrun is noted as a separate feature.", "source": "human" }
+  ]
+}

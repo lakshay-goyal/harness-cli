@@ -9,14 +9,28 @@ import (
 )
 
 // ErrNoVerifiedClaims means research has no verified, fresh claim to build the reference workflow from.
-type ErrNoVerifiedClaims struct{}
+// ClaimsJudgeCouldNotCheck counts the claims left unverified because the judge failed (0 when none).
+type ErrNoVerifiedClaims struct {
+	ClaimsJudgeCouldNotCheck int
+}
 
-// NewErrNoVerifiedClaims creates an ErrNoVerifiedClaims.
+// NewErrNoVerifiedClaims creates an ErrNoVerifiedClaims when the judge failed for no claim.
 func NewErrNoVerifiedClaims() error {
 	return &ErrNoVerifiedClaims{}
 }
 
+// NewErrNoVerifiedClaimsAfterJudgeFailures creates an ErrNoVerifiedClaims that says the judge could not check
+// that many claims, so the user fixes the judge or retries instead of starting research over.
+func NewErrNoVerifiedClaimsAfterJudgeFailures(claimsJudgeCouldNotCheck int) error {
+	return &ErrNoVerifiedClaims{ClaimsJudgeCouldNotCheck: claimsJudgeCouldNotCheck}
+}
+
 func (e *ErrNoVerifiedClaims) Error() string {
+	if e.ClaimsJudgeCouldNotCheck > 0 {
+		return fmt.Sprintf("no verified claims to build the reference workflow from: the judge could not check %d claims; "+
+			"fix the judge (codex, or FORGE_JUDGE) or retry later in forge (run_research without from_scratch) instead of starting research over",
+			e.ClaimsJudgeCouldNotCheck)
+	}
 	return `no verified claims to build the reference workflow from; run "forge research" again`
 }
 

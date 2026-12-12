@@ -11,6 +11,7 @@ import (
 
 	"harness_cli/internal/adapters"
 	"harness_cli/internal/adapters/coreadapters"
+	"harness_cli/internal/adapters/judgeadapters"
 	"harness_cli/internal/apperrors/sharederrors"
 	"harness_cli/internal/apperrors/verifyerrors"
 	"harness_cli/internal/config"
@@ -285,5 +286,65 @@ func TestInstalledCodexThatFailsDoesNotFallBack(t *testing.T) {
 	var failed *verifyerrors.ErrJudgeFailed
 	if !errors.As(err, &failed) || len(core.Requests) != 0 {
 		t.Errorf("expected ErrJudgeFailed and no core run, got %v, %d", err, len(core.Requests))
+	}
+}
+
+// judgeFactoryForeignModel is a login model that codex cannot run (feature 009).
+const judgeFactoryForeignModel = "deepseek/deepseek-v4.1-flash"
+
+// judgeFactoryRequestWithModel is a valid request that names a model.
+func judgeFactoryRequestWithModel(model string) judgeadapters.JudgeRequest {
+	request := codexJudgeValidRequest()
+	request.Model = model
+	return request
+}
+
+// S01 T01 (009 R01, D1709, D1722): codex is never given the caller's model, so a foreign login model cannot break it.
+func TestCodexJudgeIsNeverGivenTheRequestedModel(t *testing.T) {
+	runner := codexJudgeOkRunner()
+	runner.LookPathResult = "/usr/bin/codex"
+	core := &codexJudgeFakeCoreAdapter{Result: codexJudgeCompletedResult(`{"score":2}`)}
+	judge, _ := adapters.NewJudgeAdapterFromConfig(codexJudgeConfigFor("codex", ""), runner, core, codexJudgeProfile())
+
+	result, err := judge.Judge(context.Background(), judgeFactoryRequestWithModel(judgeFactoryForeignModel))
+
+	if err != nil || result.FellBack {
+		t.Fatalf("expected a codex verdict, got %v, %+v", err, result)
+	}
+	if len(runner.Requests) != 1 {
+		t.Fatalf("expected one codex run, got %d", len(runner.Requests))
+	}
+	commandLine := strings.Join(runner.Requests[0].Command, " ")
+	if strings.Contains(commandLine, "--model") || strings.Contains(commandLine, judgeFactoryForeignModel) {
+		t.Errorf("expected no --model and no model id in the codex command, got %q", commandLine)
+	}
+	if len(core.Requests) != 0 {
+		t.Errorf("expected no core run, got %d", len(core.Requests))
+	}
+}
+
+// S01 T02 (009 R02, E12, E13): when codex is missing, the core judge gets the caller's model unchanged.
+func TestCoreFallbackJudgeKeepsTheRequestedModel(t *testing.T) {
+	testCases := []struct {
+		name   string
+		runner *codexJudgeFakeProcessRunner
+	}{
+		{"codex not on PATH", &codexJudgeFakeProcessRunner{LookPathError: codexJudgeNotFoundError()}},
+		{"codex vanished before it started", &codexJudgeFakeProcessRunner{LookPathResult: "/usr/bin/codex", RunError: codexJudgeNotFoundError()}},
+	}
+	for _, testCase := range testCases {
+		t.Run(testCase.name, func(t *testing.T) {
+			core := &codexJudgeFakeCoreAdapter{Result: codexJudgeCompletedResult(`{"score":2}`)}
+			judge, _ := adapters.NewJudgeAdapterFromConfig(codexJudgeConfigFor("codex", ""), testCase.runner, core, codexJudgeProfile())
+
+			result, err := judge.Judge(context.Background(), judgeFactoryRequestWithModel(judgeFactoryForeignModel))
+
+			if err != nil || !result.FellBack {
+				t.Fatalf("expected a core verdict that fell back, got %v, %+v", err, result)
+			}
+			if len(core.Requests) != 1 || core.Requests[0].Model != judgeFactoryForeignModel {
+				t.Errorf("expected one core run with model %q, got %+v", judgeFactoryForeignModel, core.Requests)
+			}
+		})
 	}
 }

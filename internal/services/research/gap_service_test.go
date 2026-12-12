@@ -75,6 +75,46 @@ func TestAnalyzeGapsWithNoVerifiedClaimsBlocksResearchWithoutCallingTheAgent(t *
 	}
 }
 
+// gapTestBlockJudgeFailed is the block reason when the judge could not check the claims (009 S01 §4).
+const gapTestBlockJudgeFailed = "no verified claims: the judge could not check the claims"
+
+// S01 T15 (009 R10, E16): with no verified claim and claims the judge could not check, research is blocked
+// with a reason that names the judge, the error carries the count, and no researcher is called.
+func TestAnalyzeGapsWithOnlyJudgeErrorsBlocksResearchNamingTheJudge(t *testing.T) {
+	harness := newGapTestHarness(t, gapTestOptions{})
+	judgeErrorClaims := []researchmodels.Claim{}
+	for _, identifier := range []string{"C1", "C2"} {
+		claim := gapTestClaimWithStatus(identifier, researchmodels.ClaimStatusUnverified, false)
+		claim.UncheckedReason = researchmodels.ClaimUncheckedReasonJudgeError
+		judgeErrorClaims = append(judgeErrorClaims, claim)
+	}
+	rejectedClaim := gapTestClaimWithStatus("C3", researchmodels.ClaimStatusRejected, false)
+	harness.seedClaims(t, append(judgeErrorClaims, rejectedClaim)...)
+
+	gapList, err := harness.analyze()
+
+	var noClaimsError *researcherrors.ErrNoVerifiedClaims
+	if !errors.As(err, &noClaimsError) {
+		t.Fatalf("expected ErrNoVerifiedClaims, got %v", err)
+	}
+	requireExitCode(t, err, sharederrors.ExitCodeBlocked)
+	if noClaimsError.ClaimsJudgeCouldNotCheck != 2 {
+		t.Errorf("expected 2 claims the judge could not check, got %d", noClaimsError.ClaimsJudgeCouldNotCheck)
+	}
+	if !strings.Contains(err.Error(), "the judge could not check 2 claims") {
+		t.Errorf("expected the message to name the judge and the count, got %q", err.Error())
+	}
+	if gapList != nil {
+		t.Errorf("expected no gap list, got %+v", gapList)
+	}
+	harness.requireCoreNotCalled(t)
+	harness.requireNoResearchFilesWritten(t)
+	record := harness.researchRecord(t)
+	if record.Status != sharedmodels.PhaseStatusBlocked || record.BlockedReason != gapTestBlockJudgeFailed {
+		t.Errorf("expected research blocked with %q, got %+v", gapTestBlockJudgeFailed, record)
+	}
+}
+
 // gapTestPromptClaim is one entry of the <verified_claims> block, in the documented field order.
 type gapTestPromptClaim struct {
 	ID        string   `json:"id"`

@@ -699,22 +699,39 @@ func TestVerifyClaimsReturnsLoadErrorForCorruptClaims(t *testing.T) {
 	}
 }
 
-// T27
-func TestVerifyClaimsStopsOnCancellationWithoutSaving(t *testing.T) {
+// T27 / S01 T11 (009 R07, E07): a cancel stops the run with exit 10; every claim checked before it stays
+// saved, and the claim being checked when it came is not saved.
+func TestVerifyClaimsStopsOnCancellationAndKeepsCheckedClaims(t *testing.T) {
 	testCases := []struct {
 		name          string
 		makeContext   func() (context.Context, context.CancelFunc)
 		arrange       func(rig *quoteVerifierRig, cancel context.CancelFunc)
 		expectedCause error
-		expectCached  bool // the first claim's page stays in the cache
+		expectedSaved string // ids in claims.jsonl after the run
+		expectCached  bool   // the first claim's page stays in the cache
 	}{
 		{
-			name:        "cancelled before the second claim",
+			name:        "cancelled during the judge call of claim 3",
+			makeContext: func() (context.Context, context.CancelFunc) { return context.WithCancel(context.Background()) },
+			arrange: func(rig *quoteVerifierRig, cancel context.CancelFunc) {
+				rig.judge.duringJudge = func() {
+					if len(rig.judge.requests) == 3 {
+						cancel()
+					}
+				}
+			},
+			expectedCause: context.Canceled,
+			expectedSaved: "C7,C1,C2",
+			expectCached:  true,
+		},
+		{
+			name:        "cancelled during the judge call of claim 1",
 			makeContext: func() (context.Context, context.CancelFunc) { return context.WithCancel(context.Background()) },
 			arrange: func(rig *quoteVerifierRig, cancel context.CancelFunc) {
 				rig.judge.duringJudge = cancel
 			},
 			expectedCause: context.Canceled,
+			expectedSaved: "C7",
 			expectCached:  true,
 		},
 		{
@@ -726,6 +743,7 @@ func TestVerifyClaimsStopsOnCancellationWithoutSaving(t *testing.T) {
 			},
 			arrange:       func(rig *quoteVerifierRig, cancel context.CancelFunc) {},
 			expectedCause: context.Canceled,
+			expectedSaved: "C7",
 		},
 		{
 			name: "deadline already passed",
@@ -734,6 +752,7 @@ func TestVerifyClaimsStopsOnCancellationWithoutSaving(t *testing.T) {
 			},
 			arrange:       func(rig *quoteVerifierRig, cancel context.CancelFunc) {},
 			expectedCause: context.DeadlineExceeded,
+			expectedSaved: "C7",
 		},
 		{
 			name:        "cancelled during a fetch",
@@ -742,6 +761,7 @@ func TestVerifyClaimsStopsOnCancellationWithoutSaving(t *testing.T) {
 				rig.fetcher.beforeFetch = func(string) { cancel() }
 			},
 			expectedCause: context.Canceled,
+			expectedSaved: "C7",
 		},
 		{
 			name:        "the third judge failure comes with a cancellation",
@@ -755,6 +775,7 @@ func TestVerifyClaimsStopsOnCancellationWithoutSaving(t *testing.T) {
 				}
 			},
 			expectedCause: context.Canceled,
+			expectedSaved: "C7,C1,C2",
 		},
 	}
 
@@ -780,7 +801,13 @@ func TestVerifyClaimsStopsOnCancellationWithoutSaving(t *testing.T) {
 			if !errors.Is(err, testCase.expectedCause) {
 				t.Errorf("expected the error to match %v, got %v", testCase.expectedCause, err)
 			}
-			quoteVerifierRequireClaimsUnchanged(t, fileStore, before)
+			quoteVerifierRequireSeededClaimKept(t, fileStore, before)
+			if ids := strings.Join(quoteVerifierClaimIDs(quoteVerifierSavedClaims(t, fileStore)), ","); ids != testCase.expectedSaved {
+				t.Errorf("expected claims %s saved, got %s", testCase.expectedSaved, ids)
+			}
+			if count := quoteVerifierCountLines(quoteVerifierLogLines(t, rig.logOutput), "WARN", "judge_stopped"); count != 0 {
+				t.Errorf("expected no judge-error count line on a cancel (E20), got %d", count)
+			}
 			if !testCase.expectCached {
 				return
 			}
@@ -861,24 +888,69 @@ func quoteVerifierRequireAborted(t *testing.T, err error) {
 	}
 }
 
-// T28
+// S01 T05 (009 R04, D1710, D1723): after 3 judge failures in a row the judge is asked no more in this run;
+// the run goes on, and every claim is saved unverified with the reason judge_error.
+func TestVerifyClaimsStopsAskingTheJudgeAfterThreeFailuresInARow(t *testing.T) {
+	fileStore := storage.NewMemoryFileStore()
+	rig := newQuoteVerifierRig(fileStore)
+	claims := quoteVerifierGuideClaims(rig, 4)
+	rig.judge.answers = []quoteVerifierJudgeAnswer{{err: errors.New("judge down")}}
+
+	results, err := rig.service.VerifyClaims(context.Background(), claims)
+
+	if err != nil {
+		t.Fatalf("expected no error, got %v", err)
+	}
+	if len(rig.judge.requests) != 3 {
+		t.Errorf("expected exactly 3 judge calls, got %d", len(rig.judge.requests))
+	}
+	quoteVerifierRequireStatusesAndReasons(t, results, "unverified,unverified,unverified,unverified", "judge_error,judge_error,judge_error,judge_error")
+	quoteVerifierRequireStatusesAndReasons(t, quoteVerifierSavedClaims(t, fileStore), "unverified,unverified,unverified,unverified", "judge_error,judge_error,judge_error,judge_error")
+}
+
+// S01 T04 (009 R04): a judge failure only marks its own claim; the other claims are checked as usual.
+func TestVerifyClaimsMarksAJudgeFailureOnItsClaimAndGoesOn(t *testing.T) {
+	fileStore := storage.NewMemoryFileStore()
+	rig := newQuoteVerifierRig(fileStore)
+	claims := quoteVerifierGuideClaims(rig, 5)
+	failure := quoteVerifierJudgeAnswer{err: errors.New("judge down")}
+	success := quoteVerifierJudgeAnswer{verdictJSON: quoteVerifierSupportsVerdict}
+	rig.judge.answers = []quoteVerifierJudgeAnswer{success, failure, success, success, success}
+
+	results, err := rig.service.VerifyClaims(context.Background(), claims)
+
+	if err != nil {
+		t.Fatalf("expected no error, got %v", err)
+	}
+	quoteVerifierRequireStatusesAndReasons(t, results, "verified,unverified,verified,verified,verified", ",judge_error,,,")
+	quoteVerifierRequireStatusesAndReasons(t, quoteVerifierSavedClaims(t, fileStore), "verified,unverified,verified,verified,verified", ",judge_error,,,")
+}
+
+// S01 T07 (009 R04, E02): once the judge is stopped, pages are still matched, so a claim whose quote is not
+// on its page is still rejected (no reason), and a found quote gets judge_error without a judge call.
+func TestVerifyClaimsAfterAJudgeStopStillRejectsMissingQuotes(t *testing.T) {
+	rig := newQuoteVerifierRig(storage.NewMemoryFileStore())
+	claims := quoteVerifierGuideClaims(rig, 3)
+	rig.fetcher.addPage("https://missing.example.com/guide", quoteVerifierPageText)
+	rig.fetcher.addPage("https://found.example.com/guide", quoteVerifierPageText)
+	claims = append(claims,
+		quoteVerifierClaim("C4", "Claim with a quote that is not on the page", quoteVerifierSource("https://missing.example.com/guide", "this quote is not on the page at all")),
+		quoteVerifierClaim("C5", "Claim with a found quote after the stop", quoteVerifierSource("https://found.example.com/guide", quoteVerifierQuote)))
+	rig.judge.answers = []quoteVerifierJudgeAnswer{{err: errors.New("judge down")}}
+
+	results, err := rig.service.VerifyClaims(context.Background(), claims)
+
+	if err != nil {
+		t.Fatalf("expected no error, got %v", err)
+	}
+	if len(rig.judge.requests) != 3 {
+		t.Errorf("expected no judge call after the stop, got %d calls", len(rig.judge.requests))
+	}
+	quoteVerifierRequireStatusesAndReasons(t, results, "unverified,unverified,unverified,rejected,unverified", "judge_error,judge_error,judge_error,,judge_error")
+}
+
+// T28 / S01 T06, T12: the judge count resets on a success; the network stop still stops the run.
 func TestVerifyClaimsAbortsWhenTheJudgeOrNetworkIsDown(t *testing.T) {
-	t.Run("the judge fails for 3 sources in a row", func(t *testing.T) {
-		fileStore := storage.NewMemoryFileStore()
-		before := quoteVerifierSeedClaims(t, fileStore, testutil.NewTestClaim("C7", researchmodels.ClaimFacetLegal, researchmodels.ClaimLevelShould))
-		rig := newQuoteVerifierRig(fileStore)
-		claims := quoteVerifierGuideClaims(rig, 4)
-		rig.judge.answers = []quoteVerifierJudgeAnswer{{err: errors.New("judge down")}}
-
-		_, err := rig.service.VerifyClaims(context.Background(), claims)
-
-		quoteVerifierRequireAborted(t, err)
-		if len(rig.judge.requests) != 3 {
-			t.Errorf("expected the run to stop after 3 judge failures, got %d calls", len(rig.judge.requests))
-		}
-		quoteVerifierRequireClaimsUnchanged(t, fileStore, before)
-	})
-
 	t.Run("a judge success resets the count", func(t *testing.T) {
 		rig := newQuoteVerifierRig(storage.NewMemoryFileStore())
 		claims := quoteVerifierGuideClaims(rig, 5)
@@ -891,10 +963,10 @@ func TestVerifyClaimsAbortsWhenTheJudgeOrNetworkIsDown(t *testing.T) {
 		if err != nil {
 			t.Fatalf("expected no abort, got %v", err)
 		}
-		expected := "unverified,unverified,verified,unverified,unverified"
-		if statuses := strings.Join(quoteVerifierStatuses(results), ","); statuses != expected {
-			t.Errorf("expected %s, got %s", expected, statuses)
+		if len(rig.judge.requests) != 5 {
+			t.Errorf("expected the judge asked for every claim, got %d calls", len(rig.judge.requests))
 		}
+		quoteVerifierRequireStatusesAndReasons(t, results, "unverified,unverified,verified,unverified,unverified", "judge_error,judge_error,,judge_error,judge_error")
 	})
 
 	t.Run("five network failures with no success", func(t *testing.T) {
@@ -912,7 +984,12 @@ func TestVerifyClaimsAbortsWhenTheJudgeOrNetworkIsDown(t *testing.T) {
 		if len(rig.fetcher.fetchedURLs) != 5 {
 			t.Errorf("expected the run to stop after 5 network failures, got %d fetches", len(rig.fetcher.fetchedURLs))
 		}
-		quoteVerifierRequireClaimsUnchanged(t, fileStore, before)
+		quoteVerifierRequireSeededClaimKept(t, fileStore, before)
+		savedClaims := quoteVerifierSavedClaims(t, fileStore)
+		if ids := strings.Join(quoteVerifierClaimIDs(savedClaims), ","); ids != "C7,C1,C2,C3,C4" {
+			t.Fatalf("expected C7 and claims 1-4 saved, got %s", ids)
+		}
+		quoteVerifierRequireStatusesAndReasons(t, savedClaims[1:], "unverified,unverified,unverified,unverified", ",,,")
 	})
 
 	t.Run("after one success network failures only fail their source", func(t *testing.T) {
@@ -951,6 +1028,54 @@ func TestVerifyClaimsAbortsWhenTheJudgeOrNetworkIsDown(t *testing.T) {
 			t.Errorf("expected %s, got %s", expected, statuses)
 		}
 	})
+}
+
+// quoteVerifierUncheckedReasons returns the unchecked reason of each claim in order.
+func quoteVerifierUncheckedReasons(claims []researchmodels.Claim) []string {
+	reasons := []string{}
+	for _, claim := range claims {
+		reasons = append(reasons, claim.UncheckedReason)
+	}
+	return reasons
+}
+
+// quoteVerifierRequireStatusesAndReasons fails unless the claims have exactly these statuses and unchecked reasons
+// (both comma-separated, in order).
+func quoteVerifierRequireStatusesAndReasons(t *testing.T, claims []researchmodels.Claim, expectedStatuses string, expectedReasons string) {
+	t.Helper()
+	if statuses := strings.Join(quoteVerifierStatuses(claims), ","); statuses != expectedStatuses {
+		t.Errorf("expected statuses %s, got %s", expectedStatuses, statuses)
+	}
+	if reasons := strings.Join(quoteVerifierUncheckedReasons(claims), ","); reasons != expectedReasons {
+		t.Errorf("expected unchecked reasons %q, got %q", expectedReasons, reasons)
+	}
+}
+
+// quoteVerifierSavedClaims returns the claims of claims.jsonl in file order.
+func quoteVerifierSavedClaims(t *testing.T, fileStore storage.FileStore) []researchmodels.Claim {
+	t.Helper()
+	claims, err := researchrepositories.NewResearchRepository(fileStore).FindClaims()
+	if err != nil {
+		t.Fatalf("reading claims.jsonl failed: %v", err)
+	}
+	return claims
+}
+
+// quoteVerifierClaimIDs returns the id of each claim in order.
+func quoteVerifierClaimIDs(claims []researchmodels.Claim) []string {
+	identifiers := []string{}
+	for _, claim := range claims {
+		identifiers = append(identifiers, claim.ID)
+	}
+	return identifiers
+}
+
+// quoteVerifierRequireSeededClaimKept fails unless claims.jsonl still starts with the seeded line, byte for byte.
+func quoteVerifierRequireSeededClaimKept(t *testing.T, fileStore storage.FileStore, seededBytes []byte) {
+	t.Helper()
+	if after := quoteVerifierClaimsBytes(t, fileStore); !bytes.HasPrefix(after, seededBytes) {
+		t.Errorf("expected the seeded claim unchanged at the top of claims.jsonl, got:\n%s", after)
+	}
 }
 
 // T28 (E21 at service level): each fetch refusal reason becomes its own source outcome and detail, and five
@@ -1005,13 +1130,15 @@ func TestCheckClaimMapsEachFetchRefusalToItsSourceOutcome(t *testing.T) {
 }
 
 // quoteVerifierFaultyStore is a memory store that can fail page-cache reads, page-cache writes or
-// claims.jsonl writes, and counts the claims.jsonl writes it sees.
+// claims.jsonl writes, and counts the claims.jsonl writes it sees and keeps the bytes of each successful one.
 type quoteVerifierFaultyStore struct {
 	*storage.MemoryFileStore
-	failPageReads    bool
-	failPageWrites   bool
-	failClaimsWrites bool
-	claimsWrites     int
+	failPageReads        bool
+	failPageWrites       bool
+	failClaimsWrites     bool
+	failClaimsWriteAt    int // fail only this claims.jsonl write (1 = the first); 0 = never
+	claimsWrites         int
+	claimsWrittenContent [][]byte
 }
 
 func (store *quoteVerifierFaultyStore) ReadFile(relativePath string) ([]byte, error) {
@@ -1024,9 +1151,10 @@ func (store *quoteVerifierFaultyStore) ReadFile(relativePath string) ([]byte, er
 func (store *quoteVerifierFaultyStore) WriteFile(relativePath string, data []byte) error {
 	if relativePath == researchrepositories.ResearchClaimsFile {
 		store.claimsWrites++
-		if store.failClaimsWrites {
+		if store.failClaimsWrites || store.claimsWrites == store.failClaimsWriteAt {
 			return testutil.ErrDiskFull
 		}
+		store.claimsWrittenContent = append(store.claimsWrittenContent, append([]byte{}, data...))
 	}
 	if store.failPageWrites && strings.HasPrefix(relativePath, researchrepositories.PageCacheDirectory+"/") {
 		return testutil.ErrDiskFull
@@ -1229,14 +1357,20 @@ func TestQuoteVerifierLogsStatusesButNeverPageText(t *testing.T) {
 		quoteVerifierRequireNoPrivateText(t, rig.logOutput, claimText, pageText)
 	})
 
-	t.Run("one warn line per abort", func(t *testing.T) {
-		rig := newQuoteVerifierRig(storage.NewMemoryFileStore())
-		rig.fetcher.addPage(secretPathURL, pageText)
+	// S01 T13 (009 R11, E20): the network stop logs its one warn line; the judge-error count line is not logged
+	// on a stop, even when a claim before it got a judge error.
+	t.Run("one warn line per network stop and no count line", func(t *testing.T) {
+		fileStore := storage.NewMemoryFileStore()
+		rig := newQuoteVerifierRig(fileStore)
+		if err := researchrepositories.NewPageCacheRepository(fileStore).SavePageText(secretPathURL, pageText); err != nil {
+			t.Fatalf("pre-caching failed: %v", err)
+		}
 		rig.judge.answers = []quoteVerifierJudgeAnswer{{err: errors.New("judge down")}}
-		claims := []researchmodels.Claim{
-			quoteVerifierClaim("C1", claimText+" one", quoteVerifierSource(secretPathURL, quoteVerifierQuote)),
-			quoteVerifierClaim("C2", claimText+" two", quoteVerifierSource(secretPathURL, quoteVerifierQuote)),
-			quoteVerifierClaim("C3", claimText+" three", quoteVerifierSource(secretPathURL, quoteVerifierQuote)),
+		claims := []researchmodels.Claim{quoteVerifierClaim("C1", claimText+" one", quoteVerifierSource(secretPathURL, quoteVerifierQuote))}
+		for number := 2; number <= 6; number++ {
+			pageURL := fmt.Sprintf("https://down%d.example.com/private-guide-path", number)
+			rig.fetcher.addFailure(pageURL, quoteVerifierNetworkError())
+			claims = append(claims, quoteVerifierClaim(fmt.Sprintf("C%d", number), fmt.Sprintf("%s %d", claimText, number), quoteVerifierSource(pageURL, quoteVerifierQuote)))
 		}
 
 		_, err := rig.service.VerifyClaims(context.Background(), claims)
@@ -1244,6 +1378,9 @@ func TestQuoteVerifierLogsStatusesButNeverPageText(t *testing.T) {
 		quoteVerifierRequireAborted(t, err)
 		if count := quoteVerifierCountLines(quoteVerifierLogLines(t, rig.logOutput), "WARN"); count != 1 {
 			t.Errorf("expected exactly one warn line, got %d:\n%s", count, rig.logOutput)
+		}
+		if count := quoteVerifierCountLines(quoteVerifierLogLines(t, rig.logOutput), "WARN", "judge_stopped"); count != 0 {
+			t.Errorf("expected no judge-error count line on a stop, got %d:\n%s", count, rig.logOutput)
 		}
 		quoteVerifierRequireNoPrivateText(t, rig.logOutput, claimText, pageText)
 	})
@@ -1490,4 +1627,223 @@ func TestCheckClaimSendsAUTCRunIDAndUTCCheckedAt(t *testing.T) {
 	if check.Claim.CheckedAt == nil || !check.Claim.CheckedAt.Equal(testutil.FixedTime) || check.Claim.CheckedAt.Location() != time.UTC {
 		t.Errorf("expected CheckedAt %v in UTC, got %v", testutil.FixedTime, check.Claim.CheckedAt)
 	}
+}
+
+// quoteVerifierDecodeClaimLines decodes the claims of one claims.jsonl content, in line order.
+func quoteVerifierDecodeClaimLines(t *testing.T, content []byte) []researchmodels.Claim {
+	t.Helper()
+	claims := []researchmodels.Claim{}
+	for _, line := range strings.Split(strings.TrimSpace(string(content)), "\n") {
+		var claim researchmodels.Claim
+		if err := json.Unmarshal([]byte(line), &claim); err != nil {
+			t.Fatalf("claims.jsonl line is not a claim: %v\n%s", err, line)
+		}
+		claims = append(claims, claim)
+	}
+	return claims
+}
+
+// quoteVerifierClaimTexts returns "<id>=<claim text>" for each claim in order.
+func quoteVerifierClaimTexts(claims []researchmodels.Claim) string {
+	texts := []string{}
+	for _, claim := range claims {
+		texts = append(texts, claim.ID+"="+claim.Claim)
+	}
+	return strings.Join(texts, "|")
+}
+
+// S01 T09 (009 R05, D1724, E10): each checked claim is written to claims.jsonl at once, merged with the saved
+// claims and the claims checked before it; a new id is appended at the end, on its own save.
+func TestVerifyClaimsSavesEachClaimAsSoonAsItIsChecked(t *testing.T) {
+	memoryStore := storage.NewMemoryFileStore()
+	quoteVerifierSeedClaims(t, memoryStore,
+		testutil.NewTestClaim("C7", researchmodels.ClaimFacetLegal, researchmodels.ClaimLevelShould),
+		testutil.NewTestClaim("C2", researchmodels.ClaimFacetLegal, researchmodels.ClaimLevelShould))
+	faultyStore := &quoteVerifierFaultyStore{MemoryFileStore: memoryStore}
+	rig := newQuoteVerifierRig(faultyStore)
+	claims := quoteVerifierGuideClaims(rig, 3)
+
+	_, err := rig.service.VerifyClaims(context.Background(), claims)
+
+	if err != nil {
+		t.Fatalf("expected no error, got %v", err)
+	}
+	expectedWrites := []string{
+		"C7=Claim text for C7|C2=Claim text for C2|C1=Claim number 1 about senders",
+		"C7=Claim text for C7|C2=Claim number 2 about senders|C1=Claim number 1 about senders",
+		"C7=Claim text for C7|C2=Claim number 2 about senders|C1=Claim number 1 about senders|C3=Claim number 3 about senders",
+	}
+	if len(faultyStore.claimsWrittenContent) != len(expectedWrites) {
+		t.Fatalf("expected %d writes of claims.jsonl (one per claim), got %d", len(expectedWrites), len(faultyStore.claimsWrittenContent))
+	}
+	for index, content := range faultyStore.claimsWrittenContent {
+		if texts := quoteVerifierClaimTexts(quoteVerifierDecodeClaimLines(t, content)); texts != expectedWrites[index] {
+			t.Errorf("write %d: expected %s, got %s", index+1, expectedWrites[index], texts)
+		}
+	}
+}
+
+// S01 T10 (009 R05, E06): a failed write of claims.jsonl stops the run with ErrSavingResearch (exit 1), and the
+// claims written before it stay saved.
+func TestVerifyClaimsKeepsEarlierClaimsWhenASaveFails(t *testing.T) {
+	memoryStore := storage.NewMemoryFileStore()
+	before := quoteVerifierSeedClaims(t, memoryStore, testutil.NewTestClaim("C7", researchmodels.ClaimFacetLegal, researchmodels.ClaimLevelShould))
+	faultyStore := &quoteVerifierFaultyStore{MemoryFileStore: memoryStore, failClaimsWriteAt: 2}
+	rig := newQuoteVerifierRig(faultyStore)
+	claims := quoteVerifierGuideClaims(rig, 3)
+
+	_, err := rig.service.VerifyClaims(context.Background(), claims)
+
+	quoteVerifierRequireErrorType(t, err, &researcherrors.ErrSavingResearch{})
+	requireExitCode(t, err, sharederrors.ExitCodeInternalError)
+	if faultyStore.claimsWrites != 2 {
+		t.Errorf("expected the run to stop at the failed second write, got %d writes", faultyStore.claimsWrites)
+	}
+	quoteVerifierRequireSeededClaimKept(t, memoryStore, before)
+	savedClaims := quoteVerifierSavedClaims(t, memoryStore)
+	if ids := strings.Join(quoteVerifierClaimIDs(savedClaims), ","); ids != "C7,C1" {
+		t.Errorf("expected C7 and claim 1 saved, got %s", ids)
+	}
+}
+
+// S01 T08 (009 R04, D1720, E03, E04, E05, E18): CheckClaim sets unchecked_reason judge_error only when the claim
+// ends unverified with a judge_error source, clears an old reason otherwise, and writes nothing.
+func TestCheckClaimSetsTheUncheckedReasonOnlyForAJudgeError(t *testing.T) {
+	failure := quoteVerifierJudgeAnswer{err: errors.New("judge down")}
+	success := quoteVerifierJudgeAnswer{verdictJSON: quoteVerifierSupportsVerdict}
+	foundURL := "https://found.example.com/guide"
+	otherFoundURL := "https://other.example.org/guide"
+	refusedURL := "https://refused.example.com/guide"
+	robotsURL := "https://robots.example.com/guide"
+	testCases := []struct {
+		name           string
+		previousReason string
+		answers        []quoteVerifierJudgeAnswer
+		sources        []researchmodels.ClaimSource
+		expectedStatus string
+		expectedReason string
+	}{
+		{"one fetch failure and one judge error (E03)", "", []quoteVerifierJudgeAnswer{failure},
+			[]researchmodels.ClaimSource{quoteVerifierSource(refusedURL, quoteVerifierQuote), quoteVerifierSource(foundURL, quoteVerifierQuote)},
+			researchmodels.ClaimStatusUnverified, researchmodels.ClaimUncheckedReasonJudgeError},
+		{"an old judge error the judge now answers is cleared (E04)", researchmodels.ClaimUncheckedReasonJudgeError, []quoteVerifierJudgeAnswer{success},
+			[]researchmodels.ClaimSource{quoteVerifierSource(foundURL, quoteVerifierQuote)},
+			researchmodels.ClaimStatusVerified, ""},
+		{"an old judge error on a claim now rejected is cleared", researchmodels.ClaimUncheckedReasonJudgeError, []quoteVerifierJudgeAnswer{success},
+			[]researchmodels.ClaimSource{quoteVerifierSource(foundURL, "this quote is not on the page at all")},
+			researchmodels.ClaimStatusRejected, ""},
+		{"only fetch failures and robots refusals (E05)", "", nil,
+			[]researchmodels.ClaimSource{quoteVerifierSource(refusedURL, quoteVerifierQuote), quoteVerifierSource(robotsURL, quoteVerifierQuote)},
+			researchmodels.ClaimStatusUnverified, ""},
+		{"one supported source and one judge error", "", []quoteVerifierJudgeAnswer{success, failure},
+			[]researchmodels.ClaimSource{quoteVerifierSource(foundURL, quoteVerifierQuote), quoteVerifierSource(otherFoundURL, quoteVerifierQuote)},
+			researchmodels.ClaimStatusVerified, ""},
+	}
+
+	for _, testCase := range testCases {
+		t.Run(testCase.name, func(t *testing.T) {
+			fileStore := storage.NewMemoryFileStore()
+			rig := newQuoteVerifierRig(fileStore)
+			rig.fetcher.addPage(foundURL, quoteVerifierPageText)
+			rig.fetcher.addPage(otherFoundURL, quoteVerifierPageText)
+			rig.fetcher.addFailure(robotsURL, researcherrors.NewErrPageFetchRefused(robotsURL, researcherrors.FetchRefusedRobotsDisallowed, ""))
+			rig.judge.answers = testCase.answers
+			claim := quoteVerifierClaim("C1", "Bulk senders need one-click unsubscribe", testCase.sources...)
+			claim.Status = researchmodels.ClaimStatusUnverified
+			claim.UncheckedReason = testCase.previousReason
+
+			check := quoteVerifierCheckOne(t, rig, claim)
+
+			if check.Claim.Status != testCase.expectedStatus || check.Claim.UncheckedReason != testCase.expectedReason {
+				t.Errorf("expected status %q reason %q, got %q %q", testCase.expectedStatus, testCase.expectedReason, check.Claim.Status, check.Claim.UncheckedReason)
+			}
+			if exists, _ := fileStore.FileExists(researchrepositories.ResearchClaimsFile); exists {
+				t.Error("expected CheckClaim not to write claims.jsonl")
+			}
+			if count := quoteVerifierCountLines(quoteVerifierLogLines(t, rig.logOutput), "WARN", "judge_stopped"); count != 0 {
+				t.Errorf("expected no judge-error count line from CheckClaim, got %d", count)
+			}
+		})
+	}
+}
+
+// S01 T13 (009 R11, D1715, E11): a run that finishes with claims the judge could not check logs exactly one warn
+// line with their count and whether the judge was stopped, and no claim or page text.
+func TestVerifyClaimsLogsOneWarnLineWithTheJudgeErrorCount(t *testing.T) {
+	failure := quoteVerifierJudgeAnswer{err: errors.New("judge down")}
+	success := quoteVerifierJudgeAnswer{verdictJSON: quoteVerifierSupportsVerdict}
+	testCases := []struct {
+		name                 string
+		claimCount           int
+		answers              []quoteVerifierJudgeAnswer
+		expectedWarnLines    int
+		expectedClaims       float64
+		expectedJudgeStopped bool
+		expectedFailureLines int // one Info line with the error code per failed judge call (review F01)
+	}{
+		{"three judge failures stop the judge", 3, []quoteVerifierJudgeAnswer{failure}, 1, 3, true, 3},
+		{"one judge failure", 3, []quoteVerifierJudgeAnswer{success, failure, success}, 1, 1, false, 1},
+		{"no judge failure", 2, nil, 0, 0, false, 0},
+		{"empty input (E11)", 0, nil, 0, 0, false, 0},
+	}
+
+	for _, testCase := range testCases {
+		t.Run(testCase.name, func(t *testing.T) {
+			fileStore := storage.NewMemoryFileStore()
+			rig := newQuoteVerifierRig(fileStore)
+			claims := quoteVerifierGuideClaims(rig, testCase.claimCount)
+			rig.judge.answers = testCase.answers
+
+			_, err := rig.service.VerifyClaims(context.Background(), claims)
+
+			if err != nil {
+				t.Fatalf("expected no error, got %v", err)
+			}
+			lines := quoteVerifierLogLines(t, rig.logOutput)
+			if count := quoteVerifierCountLines(lines, "WARN"); count != testCase.expectedWarnLines {
+				t.Fatalf("expected %d warn lines, got %d:\n%s", testCase.expectedWarnLines, count, rig.logOutput)
+			}
+			for _, line := range lines {
+				if line["level"] != "WARN" {
+					continue
+				}
+				if line["msg"] != "claims left unverified because the judge failed" || line["claims"] != testCase.expectedClaims || line["judge_stopped"] != testCase.expectedJudgeStopped {
+					t.Errorf("unexpected warn line: %v", line)
+				}
+			}
+			if count := quoteVerifierCountLines(lines, "INFO", "claim_id", "error_code"); count != testCase.expectedFailureLines {
+				t.Errorf("expected %d judge failure lines with an error code, got %d:\n%s", testCase.expectedFailureLines, count, rig.logOutput)
+			}
+			quoteVerifierRequireNoPrivateText(t, rig.logOutput, "Claim number", quoteVerifierPageText)
+			if testCase.claimCount > 0 {
+				return
+			}
+			if exists, _ := fileStore.FileExists(researchrepositories.ResearchClaimsFile); exists || len(rig.fetcher.fetchedURLs) != 0 || len(rig.judge.requests) != 0 {
+				t.Error("expected no write, fetch or judge call for empty input")
+			}
+		})
+	}
+}
+
+// S01 review F02 (009 E09): a verdict given before the judge stop is reused for the same claim text, quote and
+// URL after the stop, so that claim is still verified and the judge is not asked again.
+func TestVerifyClaimsReusesAVerdictFromBeforeTheJudgeStop(t *testing.T) {
+	rig := newQuoteVerifierRig(storage.NewMemoryFileStore())
+	claims := quoteVerifierGuideClaims(rig, 4)
+	repeatedClaim := claims[0]
+	repeatedClaim.ID = "C5"
+	claims = append(claims, repeatedClaim)
+	failure := quoteVerifierJudgeAnswer{err: errors.New("judge down")}
+	success := quoteVerifierJudgeAnswer{verdictJSON: quoteVerifierSupportsVerdict}
+	rig.judge.answers = []quoteVerifierJudgeAnswer{success, failure, failure, failure}
+
+	results, err := rig.service.VerifyClaims(context.Background(), claims)
+
+	if err != nil {
+		t.Fatalf("expected no error, got %v", err)
+	}
+	if len(rig.judge.requests) != 4 {
+		t.Errorf("expected 4 judge calls (C5 reuses the verdict of C1), got %d", len(rig.judge.requests))
+	}
+	quoteVerifierRequireStatusesAndReasons(t, results, "verified,unverified,unverified,unverified,verified", ",judge_error,judge_error,judge_error,")
 }

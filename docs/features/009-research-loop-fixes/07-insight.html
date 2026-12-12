@@ -1,0 +1,165 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Research loop fixes</title>
+<style>
+  :root {
+    --bg: #fbfaf7; --surface: #ffffff; --text: #1d1d1b; --muted: #5d5a52; --line: #e2ded4;
+    --accent: #8a4b08; --new: #fff3cd; --ok: #2f6b3a; --risk: #9b2c2c;
+  }
+  @media (prefers-color-scheme: dark) {
+    :root:not([data-theme="light"]) {
+      --bg: #161614; --surface: #1f1f1c; --text: #ecebe6; --muted: #a6a398; --line: #34332e;
+      --accent: #e0a458; --new: #3a3220; --ok: #8fc79a; --risk: #f08c8c;
+    }
+  }
+  :root[data-theme="dark"] {
+    --bg: #161614; --surface: #1f1f1c; --text: #ecebe6; --muted: #a6a398; --line: #34332e;
+    --accent: #e0a458; --new: #3a3220; --ok: #8fc79a; --risk: #f08c8c;
+  }
+  * { box-sizing: border-box; }
+  body { margin: 0; background: var(--bg); color: var(--text);
+    font: 16px/1.55 -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif; }
+  main { max-width: 980px; margin: 0 auto; padding: 32px 16px 64px; }
+  h1 { font-size: 1.7rem; margin: 0 0 4px; }
+  h2 { font-size: 1.15rem; margin: 36px 0 10px; color: var(--accent); }
+  p.lead { color: var(--muted); margin-top: 0; }
+  section { background: var(--surface); border: 1px solid var(--line); border-radius: 10px; padding: 4px 18px 16px; margin-top: 18px; }
+  table { width: 100%; border-collapse: collapse; font-size: 0.92rem; display: block; overflow-x: auto; }
+  th, td { text-align: left; vertical-align: top; padding: 7px 8px; border-bottom: 1px solid var(--line); }
+  th { color: var(--muted); font-weight: 600; }
+  code { font: 0.88em ui-monospace, SFMono-Regular, Menlo, monospace; background: var(--bg); padding: 1px 4px; border-radius: 4px; }
+  .tag { display: inline-block; font-size: 0.78rem; padding: 1px 7px; border-radius: 999px; border: 1px solid var(--line); }
+  .new { background: var(--new); }
+  .risk { color: var(--risk); }
+  .ok { color: var(--ok); }
+  pre.mermaid { background: var(--surface); overflow-x: auto; }
+  ul { padding-left: 20px; }
+</style>
+</head>
+<body>
+<main>
+  <h1>009 · Stop the research rerun loop</h1>
+  <p class="lead">Technical overview, built from 01-explain, 02-requirements, 04-diagrams, 05-architecture and 06-context/contracts. Status: planned, RFC not yet approved.</p>
+
+  <section>
+    <h2>1. What it does</h2>
+    <p>When the quote check of research fails, Forge keeps what it already found, says honestly what failed, and never throws the research away to pay for it again. It fixes the judge model codex could not run, makes the quote check fail-soft with a save after every claim, and makes the agent's <code>run_research</code> result honest, with a terminal confirmation before <code>from_scratch</code> and a hard stop after a tool fails twice.</p>
+    <p>For: the person using the <code>forge</code> agent chat (on 2026-12-13 one project ran research three times, $13.75 against a $2/month budget, 96 claims all <code>unverified</code>), and people who run <code>forge research</code>/<code>forge new</code>, who share the same quote check.</p>
+  </section>
+
+  <section>
+    <h2>2. Before → after</h2>
+    <table>
+      <tr><th>Before</th><th>After</th><th>Req</th></tr>
+      <tr><td>Codex judge started with <code>--model deepseek/deepseek-v4.1-flash</code> (the login model); every call fails.</td><td>Codex gets no <code>--model</code> and uses its own default; the core judge keeps the model it gets today.</td><td>R01–R03</td></tr>
+      <tr><td>3 judge failures in a row abort the quote check (exit 9); nothing saved.</td><td>A failure marks one claim <code>unverified</code> + <code>unchecked_reason: judge_error</code>; after 3 in a row the judge is not asked again; each claim saved at once.</td><td>R04, R05, R07</td></tr>
+      <tr><td>A failed quote check stops research before the gap analysis.</td><td>Research goes on to the gap analysis; one Warn line gives the count; exit code unchanged.</td><td>R09, R11, R12</td></tr>
+      <tr><td>Zero verified claims: "run forge research again" (which starts over).</td><td>When the judge failed: "the judge could not check K claims; fix the judge or retry later without starting over".</td><td>R10</td></tr>
+      <tr><td><code>run_research</code> returns a bare error.</td><td>Names what is done (facets, N claims saved), the failed step, the cause, and to retry without <code>from_scratch</code>.</td><td>R13, R14</td></tr>
+      <tr><td>The agent may wipe all research with <code>from_scratch</code>.</td><td>Forge asks the person in the terminal first; "no" wipes nothing.</td><td>R15</td></tr>
+      <tr><td>Prompt says "fix it, for example by calling an earlier phase again".</td><td>Prompt forbids re-running a step with results; Forge refuses a third call of a tool that failed twice in the turn.</td><td>R17, R18</td></tr>
+    </table>
+  </section>
+
+  <section>
+    <h2>3. Packages touched</h2>
+    <pre class="mermaid">
+flowchart TB
+  tools["services/agent/agent_tools.go"] --> verifier["services/research/quote_verifier_service.go"]
+  tools --> gaps["services/research/gap_service.go"]
+  loop["services/agent/agent_service.go"] --> tools
+  pipeline["services/pipeline (no code change)"] --> verifier
+  pipeline --> gaps
+  verifier --> factory["adapters/judge_adapter_factory.go"]
+  verifier --> claim["models/researchmodels/claim.go"]
+  factory --> codex["codex CLI (no --model)"]
+  factory --> core["core judge (request model)"]
+    </pre>
+    <p>No new package, dependency, command, flag or exit code. <code>internal/app/app.go</code> is not touched.</p>
+  </section>
+
+  <section>
+    <h2>4. Main flow: one quote check</h2>
+    <pre class="mermaid">
+sequenceDiagram
+  participant T as run_research / pipeline
+  participant Q as VerifyClaims
+  participant R as ResearchRepository
+  participant J as fallback judge
+  T->>Q: unchecked claims
+  Q->>R: FindClaims (once)
+  loop each claim
+    alt judge not stopped
+      Q->>J: Judge (codex: no model)
+      J-->>Q: verdict or error (error = judge_error)
+    else stopped after 3 failures in a row
+      Note over Q: judge_error, no call
+    end
+    Q->>R: ReplaceClaims (saved + checked so far)
+  end
+  Q-->>T: checked claims, Warn line with count
+    </pre>
+  </section>
+
+  <section>
+    <h2>5. Data model and files</h2>
+    <table>
+      <tr><th>File</th><th>Change</th><th>Schema</th></tr>
+      <tr><td><code>.forge/research/claims.jsonl</code></td><td>Optional <code>"unchecked_reason":"judge_error"</code> per claim; rewritten atomically after every checked claim.</td><td>stays 1; old lines read as "" (no migration)</td></tr>
+      <tr><td><code>.forge/state.json</code></td><td>Research block reason may say the judge could not check the claims.</td><td>unchanged</td></tr>
+    </table>
+  </section>
+
+  <section>
+    <h2>6. Contracts</h2>
+    <table>
+      <tr><th>Seam</th><th>Contract</th></tr>
+      <tr><td><code>forge research / new / resume / exec</code></td><td>Some claims unchecked → exit 0 (or the gate's code) + one Warn line; network stop → 9; no verified claim → 7 (new message when the judge failed); cancel → 10.</td></tr>
+      <tr><td><code>run_research</code> success</td><td><code>{"facets_done", "claims_saved", "claims_the_judge_could_not_check", "gap_analysis", "next"}</code></td></tr>
+      <tr><td><code>run_research</code> failure</td><td><code>ErrResearchStepFailed</code> (code <code>research_step_failed</code>, exit of the cause) as a tool error.</td></tr>
+      <tr><td><code>from_scratch</code></td><td>Confirm question <code>agent.research_from_scratch</code>, default "no", asked before anything changes.</td></tr>
+      <tr><td>Agent loop</td><td>Third call of a tool that failed twice in a row this turn is not run; count resets on the next user prompt.</td></tr>
+    </table>
+  </section>
+
+  <section>
+    <h2>7. Per-file changes</h2>
+    <table>
+      <tr><th>File</th><th></th><th>Layer</th><th>Requirements</th></tr>
+      <tr><td><code>internal/adapters/judge_adapter_factory.go</code></td><td>changed</td><td>adapter factory</td><td>R01, R02</td></tr>
+      <tr><td><code>internal/models/researchmodels/claim.go</code></td><td>changed</td><td>model</td><td>R04</td></tr>
+      <tr><td><code>internal/services/research/quote_verifier_service.go</code></td><td>changed</td><td>service</td><td>R04, R05, R07, R08, R09, R11, R12</td></tr>
+      <tr><td><code>internal/services/research/gap_service.go</code>, <code>gap_service_guards.go</code></td><td>changed</td><td>service</td><td>R10</td></tr>
+      <tr><td><code>internal/apperrors/researcherrors/gap_errors.go</code></td><td>changed</td><td>errors</td><td>R10</td></tr>
+      <tr><td><code>internal/apperrors/agenterrors/agent_errors.go</code></td><td>changed</td><td>errors</td><td>R13, R14</td></tr>
+      <tr><td><code>internal/services/agent/agent_tools.go</code></td><td>changed</td><td>service</td><td>R06, R09, R13–R16</td></tr>
+      <tr><td><code>internal/services/agent/agent_service.go</code>, <code>agent_service_guards.go</code></td><td>changed</td><td>service</td><td>R18</td></tr>
+      <tr><td><code>internal/assets/agent/system_prompt.md</code></td><td>changed</td><td>asset</td><td>R17, R18</td></tr>
+      <tr><td><code>tests/e2e/research_fail_soft_e2e_test.go</code></td><td><span class="tag new">new</span></td><td>e2e</td><td>R09, R12</td></tr>
+      <tr><td><code>tests/e2e/research_loop_e2e_test.go</code></td><td><span class="tag new">new</span></td><td>e2e</td><td>R19</td></tr>
+    </table>
+  </section>
+
+  <section>
+    <h2>8. Rollout and risks</h2>
+    <ul>
+      <li>Build order: S01 (quote check, wave 1) and S02 (agent stop + prompt, wave 1) in parallel, then S03 (run_research result, wave 2). Release gate: <code>make verify</code> green.</li>
+      <li>Base: the uncommitted feature-008 working tree; the human commits 008 before the build (D1718).</li>
+      <li>Undo: revert the three spec commits; <code>claims.jsonl</code> files written by the new code still read in the old code (the extra key is ignored).</li>
+      <li class="risk">Spec review through codex changes from <code>--model claude-sonnet-5-5</code> (which codex could not serve) to the codex default.</li>
+      <li class="risk">Scripts that relied on exit 9 for a broken judge now see exit 0 + a warning when at least one claim was verified (D1715).</li>
+      <li class="risk">The tool stop may refuse a legitimate third call of a tool in one turn; the next user message resets it.</li>
+      <li class="ok">Spend cap stays out of scope (D1717).</li>
+    </ul>
+  </section>
+</main>
+<script src="https://cdn.jsdelivr.net/npm/mermaid@10.9.1/dist/mermaid.min.js"></script>
+<script>
+  var prefersDark = window.matchMedia && window.matchMedia("(prefers-color-scheme: dark)").matches;
+  mermaid.initialize({ startOnLoad: true, theme: prefersDark ? "dark" : "neutral" });
+</script>
+</body>
+</html>

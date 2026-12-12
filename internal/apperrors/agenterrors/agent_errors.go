@@ -108,3 +108,28 @@ func (e *ErrProjectFileRefused) Error() string {
 
 func (e *ErrProjectFileRefused) ExitCode() int     { return sharederrors.ExitCodeInvalidInput }
 func (e *ErrProjectFileRefused) ErrorCode() string { return "agent_file_refused" }
+
+// ErrResearchStepFailed means one step of run_research failed; it says what is already done and what to do.
+type ErrResearchStepFailed struct {
+	FacetsDone  bool
+	ClaimsSaved int
+	FailedStep  string // "research facets", "quote check" or "gap analysis"
+	Advice      string
+	Err         error
+}
+
+// NewErrResearchStepFailed creates an ErrResearchStepFailed.
+func NewErrResearchStepFailed(facetsDone bool, claimsSaved int, failedStep string, advice string, err error) error {
+	return &ErrResearchStepFailed{FacetsDone: facetsDone, ClaimsSaved: claimsSaved, FailedStep: failedStep, Advice: advice, Err: err}
+}
+
+func (e *ErrResearchStepFailed) Error() string {
+	if !e.FacetsDone {
+		return fmt.Sprintf("the research facets failed: %v. %s", e.Err, e.Advice)
+	}
+	return fmt.Sprintf("research facets are done and %d claims are saved; the %s failed: %v. %s", e.ClaimsSaved, e.FailedStep, e.Err, e.Advice)
+}
+
+func (e *ErrResearchStepFailed) Unwrap() error     { return e.Err }
+func (e *ErrResearchStepFailed) ExitCode() int     { return sharederrors.ExitCodeFor(e.Err) }
+func (e *ErrResearchStepFailed) ErrorCode() string { return "research_step_failed" }

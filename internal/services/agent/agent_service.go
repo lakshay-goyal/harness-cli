@@ -6,6 +6,7 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
+	"fmt"
 	"log/slog"
 
 	"harness_cli/internal/adapters/openrouteradapters"
@@ -23,6 +24,10 @@ const (
 	DefaultReasoningEffort = "high"
 	// interruptedToolResult is the result of a tool call that never ran because the user pressed Esc.
 	interruptedToolResult = "not run: the user interrupted the agent"
+	// maxConsecutiveToolFailures is how many errors in a row one tool may return in a turn before Forge refuses it.
+	maxConsecutiveToolFailures = 2
+	// repeatedFailureToolResult is the result of a refused call; %s is the tool name.
+	repeatedFailureToolResult = "not run: %s failed twice in a row in this turn; stop calling tools, explain both failures to the person and wait for their reply"
 )
 
 // AgentService runs the interactive forge agent: it sends the conversation to the model, runs the tools the model
@@ -111,7 +116,9 @@ func (service *agentService) RunTurn(ctx context.Context, session *Session, user
 	// 2. Add the prompt to the conversation.
 	session.Messages = append(session.Messages, openrouteradapters.ChatMessage{Role: openrouteradapters.ChatRoleUser, Content: userPrompt})
 
-	// 3. Call the model, run the tools it picks, and repeat until it answers without a tool call.
+	// 3. Call the model, run the tools it picks, and repeat until it answers without a tool call. The failure
+	// counts start at zero every turn, so the person's new message lets a refused tool run again.
+	failedCallsByTool := map[string]int{}
 	for step := 0; step < MaxAgentStepsPerTurn; step++ {
 		response, err := service.callModel(ctx, session, observer)
 		if err != nil {
@@ -121,7 +128,7 @@ func (service *agentService) RunTurn(ctx context.Context, session *Session, user
 		if len(response.Message.ToolCalls) == 0 {
 			return nil
 		}
-		service.runToolCalls(ctx, session, response.Message.ToolCalls, prompter, observer)
+		service.runToolCalls(ctx, session, response.Message.ToolCalls, prompter, observer, failedCallsByTool)
 		if ctx.Err() != nil {
 			return agenterrors.NewErrAgentTurnCancelled()
 		}
@@ -185,15 +192,15 @@ func (service *agentService) modelCallError(ctx context.Context, model string, e
 }
 
 // runToolCalls runs every tool call of one model answer in order and adds one result per call, so the next model
-// call always sees a result for each call it made (the chat API requires that), even after Esc.
-func (service *agentService) runToolCalls(ctx context.Context, session *Session, toolCalls []openrouteradapters.ToolCall, prompter shared.Prompter, observer Observer) {
+// call always sees a result for each call it made (the chat API requires that), even after Esc or a refusal.
+// failedCallsByTool holds, per tool name, how many errors in a row that tool returned in this turn.
+func (service *agentService) runToolCalls(ctx context.Context, session *Session, toolCalls []openrouteradapters.ToolCall,
+	prompter shared.Prompter, observer Observer, failedCallsByTool map[string]int) {
 	for _, toolCall := range toolCalls {
 		call := ToolCall{ID: toolCall.ID, Name: toolCall.Function.Name, Arguments: toolCall.Function.Arguments}
 		result := ToolResult{Text: interruptedToolResult, IsError: true}
 		if ctx.Err() == nil {
-			observer.ToolStarted(call)
-			result = service.dependencies.Tools.Run(ctx, call, prompter)
-			observer.ToolFinished(call, result)
+			result = service.runOneToolCall(ctx, call, prompter, observer, failedCallsByTool)
 		}
 		session.Messages = append(session.Messages, openrouteradapters.ChatMessage{
 			Role:       openrouteradapters.ChatRoleTool,
@@ -201,6 +208,27 @@ func (service *agentService) runToolCalls(ctx context.Context, session *Session,
 			Content:    result.Text,
 		})
 	}
+}
+
+// runOneToolCall runs one call, or refuses it after two failures in a row, tells the observer and updates the count.
+// A refused call does not change the count; an error adds one and any other result sets it back to zero.
+func (service *agentService) runOneToolCall(ctx context.Context, call ToolCall, prompter shared.Prompter,
+	observer Observer, failedCallsByTool map[string]int) ToolResult {
+	observer.ToolStarted(call)
+	if !guardToolMayRunAgain(call.Name, failedCallsByTool) {
+		service.dependencies.Logger.Warn("agent tool refused after repeated failures", "tool", call.Name, "failures", failedCallsByTool[call.Name])
+		refusal := ToolResult{Text: fmt.Sprintf(repeatedFailureToolResult, call.Name), IsError: true}
+		observer.ToolFinished(call, refusal)
+		return refusal
+	}
+	result := service.dependencies.Tools.Run(ctx, call, prompter)
+	if result.IsError {
+		failedCallsByTool[call.Name]++
+	} else {
+		failedCallsByTool[call.Name] = 0
+	}
+	observer.ToolFinished(call, result)
+	return result
 }
 
 // dropReasoningDetails removes the saved reasoning blocks from every message of the session.

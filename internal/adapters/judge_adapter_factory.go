@@ -72,8 +72,12 @@ func (adapter *fallbackJudgeAdapter) Judge(ctx context.Context, request judgeada
 }
 
 // askCodex asks codex. A codex that vanished before it started (not found) counts as missing; any other failure is returned.
+// Codex gets no model: the caller's model (often the login model, such as an OpenRouter id) may be one codex
+// cannot run (feature 009, D1709). The core fallback still gets the caller's request unchanged.
 func (adapter *fallbackJudgeAdapter) askCodex(ctx context.Context, request judgeadapters.JudgeRequest) (judgeadapters.JudgeResult, error) {
-	result, err := adapter.primary.Judge(ctx, request)
+	codexRequest := request
+	codexRequest.Model = ""
+	result, err := adapter.primary.Judge(ctx, codexRequest)
 	var unavailable *verifyerrors.ErrJudgeUnavailable
 	if errors.As(err, &unavailable) && codexWasNotFound(err) {
 		return adapter.askFallback(ctx, request, unavailable.Reason)
