@@ -15,10 +15,12 @@ import (
 	"io"
 	"os"
 	"os/signal"
+	"path/filepath"
 	"syscall"
 
 	"harness_cli/internal/app"
 	"harness_cli/internal/apperrors/sharederrors"
+	"harness_cli/internal/cli/agentcommands"
 	"harness_cli/internal/cli/sharedcommands"
 	"harness_cli/internal/config"
 )
@@ -30,7 +32,7 @@ func Execute(arguments []string) int {
 		return sharedcommands.PrintErrorAndGetExitCode(os.Stderr, err)
 	}
 
-	application, err := app.NewApp(appConfig)
+	application, err := newApplicationFor(appConfig, arguments)
 	if err != nil {
 		return sharedcommands.PrintErrorAndGetExitCode(os.Stderr, err)
 	}
@@ -73,4 +75,31 @@ func executeRootCommand(ctx context.Context, application *app.App, arguments []s
 	rootCommand.SetOut(standardOutput)
 	rootCommand.SetErr(errorOutput)
 	return rootCommand.ExecuteContext(ctx)
+}
+
+// newApplicationFor builds the App. The interactive agent screen sends logs to a file instead of stderr, because a
+// log line would draw over the screen (ADR 0009).
+func newApplicationFor(appConfig config.Config, arguments []string) (*app.App, error) {
+	if !agentcommands.IsInteractiveLaunch(arguments) {
+		return app.NewApp(appConfig)
+	}
+	return app.NewAppWithLogWriter(appConfig, openSessionLogFile())
+}
+
+// openSessionLogFile opens the session log in the user's cache folder. When it cannot be opened, logs are dropped:
+// stderr would corrupt the screen.
+func openSessionLogFile() io.Writer {
+	cacheFolder, err := os.UserCacheDir()
+	if err != nil {
+		return io.Discard
+	}
+	logFolder := filepath.Join(cacheFolder, "forge", "logs")
+	if err := os.MkdirAll(logFolder, 0o700); err != nil {
+		return io.Discard
+	}
+	logFile, err := os.OpenFile(filepath.Join(logFolder, "session.log"), os.O_CREATE|os.O_APPEND|os.O_WRONLY, 0o600)
+	if err != nil {
+		return io.Discard
+	}
+	return logFile
 }

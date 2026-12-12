@@ -137,12 +137,28 @@ linters:
       rules:
         dependencies:
           # ADR 0002 / 0003: standard library, Cobra and yaml.v3 only.
-          files: ["$all"]
+          files: ["$all", "!**/internal/cli/agentcommands/**"]
           allow:
             - $gostd
             - harness_cli
             - github.com/spf13/cobra
             - gopkg.in/yaml.v3
+        agent-screen-dependencies:
+          # ADR 0009: the interactive agent screen may also use Bubble Tea, Bubbles and Lip Gloss.
+          files: ["**/internal/cli/agentcommands/**"]
+          allow:
+            - $gostd
+            - harness_cli
+            - github.com/spf13/cobra
+            - github.com/charmbracelet/bubbletea
+            - github.com/charmbracelet/bubbles
+            - github.com/charmbracelet/lipgloss
+        agent-service-is-the-last-phase:
+          # ADR 0009: the agent drives every phase, so no phase may import it.
+          files: ["**/internal/services/**", "!**/internal/services/agent/**"]
+          deny:
+            - pkg: harness_cli/internal/services/agent
+              desc: "the agent service calls the phases; a phase never imports it (ADR 0009)"
         yaml-in-repositories-only:
           files: ["$all", "!**/internal/repositories/**", "!**/internal/assets/**"]
           deny:

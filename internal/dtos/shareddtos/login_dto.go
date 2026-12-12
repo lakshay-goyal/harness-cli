@@ -4,4 +4,5 @@ package shareddtos
 type LoginDTO struct {
 	Provider  string `json:"provider"`   // always "OpenRouter"
 	MaskedKey string `json:"masked_key"` // "sk-or-v1-…cdef"
+	Model     string `json:"model"`      // the model the forge agent uses
 }

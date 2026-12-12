@@ -1,0 +1,483 @@
+package agent
+
+import (
+	"context"
+	"encoding/json"
+	"errors"
+	"io"
+	"os"
+	"path/filepath"
+	"strings"
+
+	"harness_cli/internal/apperrors/agenterrors"
+	"harness_cli/internal/apperrors/sharederrors"
+	"harness_cli/internal/models/designmodels"
+	"harness_cli/internal/models/researchmodels"
+	"harness_cli/internal/models/sharedmodels"
+	"harness_cli/internal/requests"
+	"harness_cli/internal/services/design"
+	"harness_cli/internal/services/monitor"
+	"harness_cli/internal/services/shared"
+	"harness_cli/internal/services/simulate"
+)
+
+// Tool settings and limits.
+const (
+	defaultDesignVariantCount = 3
+	minDesignVariantCount     = 2
+	maxDesignVariantCount     = 3
+	defaultSimulationWindow   = "7d"
+	maxProjectFileBytes       = 64 << 10
+	defaultProjectName        = "workflow"
+	askUserQuestionID         = "agent.ask_user"
+	signIntentQuestionID      = "agent.sign_intent"
+)
+
+// Tool descriptions: what the model reads to pick a tool.
+const (
+	projectStatusDescription     = "Show the project's phases (intake, research, design, build, verify, simulate) with their status (pending, running, passed, blocked, stale), the goal and the cost so far. Says when there is no project yet."
+	startProjectDescription      = "Create the project if there is none, then interview the user about the goal and write .forge/intent.yaml (phase 0, intake). The user answers the interview questions directly; you only pass the goal."
+	showIntentDescription        = "Show the intent contract (.forge/intent.yaml): goal, trigger, success criteria, autonomy, data, framework, and whether it is signed."
+	signIntentDescription        = "Ask the user to confirm the intent contract and sign it. Signing completes intake. The user is asked directly."
+	runResearchDescription       = "Run the research phase: research facets (services, APIs, limits, risks), quote checks of every claim, and the gap analysis against a reference workflow. Afterwards call decide_gaps."
+	decideGapsDescription        = "Let the user decide every gap the research found (accept, skip, …). The user is asked directly. Completes research."
+	runDesignDescription         = "Run the design phase: propose design variants, score them and let the user pick one. The pick becomes .forge/spec.yaml."
+	showSpecDescription          = "Show a summary of the picked workflow spec (.forge/spec.yaml): nodes, connections, trigger and hash."
+	lintSpecDescription          = "Run the L0 lint rules on the spec: secrets, autonomy gate, idempotency, data egress, rate limits, cost budget, DAG shape and traceability. Returns every finding."
+	showDiagramDescription       = "Draw the spec as a Mermaid flowchart and return the Mermaid text."
+	runBuildDescription          = "Run the build phase: write every node and prompt in the framework picked in intake, generate L1 tests and run them. Also writes .env and .env.example with the secrets the workflow needs."
+	checkSecretsDescription      = "List the secrets (API keys, tokens) the workflow needs, which are still empty, and the .env file to fill. Call before run_verify and run_simulation. If anything is missing, stop and ask the user to fill the file."
+	runVerifyDescription         = "Run the verification ladder L0–L4 on the build and repair failures within the fix-loop budget. Returns the verdict of every layer."
+	runSimulationDescription     = "Simulate the workflow on a virtual clock with fault injection. Every outside send is stubbed, so nothing real is sent. Returns every assertion and the timeline."
+	collectAcceptanceDescription = "Show the user sample outputs of a simulation, let them rate each one and accept or reject. The user is asked directly."
+	renderReportDescription      = "Write the HTML verification report of the latest verify run and return its path and verdict."
+	readProjectFileDescription   = "Read a text file inside the project (for example .forge/spec.yaml, .forge/intent.yaml, a generated node). Secret files (.env, credentials) are never readable."
+	askUserDescription           = "Ask the user one question and wait for the answer. Use only for decisions no other tool asks. Never ask for a secret."
+)
+
+// Tool argument schemas (JSON Schema).
+const (
+	noArgumentsSchema       = `{"type":"object","properties":{},"additionalProperties":false}`
+	startProjectSchema      = `{"type":"object","properties":{"goal":{"type":"string","description":"the automation the user wants, in their words (at most 500 characters)"}},"required":["goal"],"additionalProperties":false}`
+	runResearchSchema       = `{"type":"object","properties":{"from_scratch":{"type":"boolean","description":"forget earlier research and start again"}},"additionalProperties":false}`
+	runDesignSchema         = `{"type":"object","properties":{"variants":{"type":"integer","minimum":2,"maximum":3,"description":"how many variants to propose (default 3)"}},"additionalProperties":false}`
+	runSimulationSchema     = `{"type":"object","properties":{"window":{"type":"string","description":"virtual time to simulate, <n>h or <n>d, between 1h and 90d (default 7d)"},"faults":{"type":"boolean","description":"inject faults: timeouts, rate limits, bad data (default true)"}},"additionalProperties":false}`
+	collectAcceptanceSchema = `{"type":"object","properties":{"simulation_run_id":{"type":"string","description":"the run_id from run_simulation; blank takes the latest"}},"additionalProperties":false}`
+	readProjectFileSchema   = `{"type":"object","properties":{"path":{"type":"string","description":"path relative to the project folder"}},"required":["path"],"additionalProperties":false}`
+	askUserSchema           = `{"type":"object","properties":{"question":{"type":"string"},"options":{"type":"array","items":{"type":"string"},"description":"choices to offer; leave empty for a free-text answer"}},"required":["question"],"additionalProperties":false}`
+)
+
+// secretFileNames are files read_project_file never opens, whatever folder they are in.
+var secretFileNames = []string{".env", "credentials.json"}
+
+// projectStatusOutput is what project_status returns.
+type projectStatusOutput struct {
+	ProjectExists bool                                                   `json:"project_exists"`
+	Goal          string                                                 `json:"goal,omitempty"`
+	CurrentPhase  sharedmodels.ProjectPhase                              `json:"current_phase,omitempty"`
+	Phases        map[sharedmodels.ProjectPhase]sharedmodels.PhaseRecord `json:"phases,omitempty"`
+	BuildCostUSD  float64                                                `json:"build_cost_usd"`
+}
+
+// projectStatus reports the phases of the project, or that there is none yet.
+func (toolbox *Toolbox) projectStatus(_ context.Context, _ json.RawMessage, _ shared.Prompter) (any, error) {
+	state, err := toolbox.dependencies.PhaseService.CurrentState()
+	var notFoundError *sharederrors.ErrProjectNotFound
+	if errors.As(err, &notFoundError) {
+		return projectStatusOutput{ProjectExists: false}, nil
+	}
+	if err != nil {
+		return nil, err
+	}
+	return projectStatusOutput{ProjectExists: true, Goal: state.Goal, CurrentPhase: state.Phase, Phases: state.Phases, BuildCostUSD: state.BuildCostUSD}, nil
+}
+
+// startProjectArguments are the arguments of start_project.
+type startProjectArguments struct {
+	Goal string `json:"goal"`
+}
+
+// startProject creates the project when it is missing and runs the intake interview.
+func (toolbox *Toolbox) startProject(ctx context.Context, arguments json.RawMessage, prompter shared.Prompter) (any, error) {
+	var input startProjectArguments
+	if err := decodeToolArguments("start_project", arguments, &input); err != nil {
+		return nil, err
+	}
+	if err := toolbox.createProjectWhenMissing(ctx, input.Goal); err != nil {
+		return nil, err
+	}
+	intakeRequest := requests.IntakeRequest{Goal: input.Goal}
+	if err := intakeRequest.Validate(); err != nil {
+		return nil, err
+	}
+	return toolbox.dependencies.IntakeService.RunIntake(ctx, intakeRequest, prompter)
+}
+
+// createProjectWhenMissing runs forge init in the project folder when there is no project yet.
+func (toolbox *Toolbox) createProjectWhenMissing(ctx context.Context, goal string) error {
+	_, err := toolbox.dependencies.PhaseService.CurrentState()
+	var notFoundError *sharederrors.ErrProjectNotFound
+	if !errors.As(err, &notFoundError) {
+		return err
+	}
+	request := requests.InitProjectRequest{Name: projectNameOfFolder(toolbox.settings.ProjectDirectory), Goal: goal}
+	if err := request.Validate(); err != nil {
+		return err
+	}
+	_, err = toolbox.dependencies.ProjectService.InitProject(ctx, request)
+	return err
+}
+
+// showIntent returns the saved intent and whether its signature still matches.
+func (toolbox *Toolbox) showIntent(_ context.Context, _ json.RawMessage, _ shared.Prompter) (any, error) {
+	return toolbox.dependencies.IntentService.DescribeIntent()
+}
+
+// signIntent asks the user to confirm the intent, then signs it.
+func (toolbox *Toolbox) signIntent(ctx context.Context, _ json.RawMessage, prompter shared.Prompter) (any, error) {
+	question := sharedmodels.Question{
+		ID:          signIntentQuestionID,
+		Kind:        sharedmodels.QuestionKindConfirm,
+		Text:        "Sign the intent contract in .forge/intent.yaml and start research?",
+		Why:         "Signing fixes what Forge will build. Everything after this is checked against it.",
+		Default:     sharedmodels.ConfirmAnswerNo,
+		Recommended: sharedmodels.ConfirmAnswerYes,
+	}
+	answer, err := prompter.Ask(question)
+	if err != nil {
+		return nil, err
+	}
+	if len(answer.Values) == 0 || answer.Values[0] != sharedmodels.ConfirmAnswerYes {
+		return "the user did not sign the intent; ask what they want to change", nil
+	}
+	return toolbox.dependencies.IntakeService.SignIntent(ctx, requests.SignIntentRequest{SignedBy: requests.DefaultSignerName})
+}
+
+// runResearchArguments are the arguments of run_research.
+type runResearchArguments struct {
+	FromScratch bool `json:"from_scratch"`
+}
+
+// runResearch runs the facets, checks every unverified quote and analyses the gaps.
+func (toolbox *Toolbox) runResearch(ctx context.Context, arguments json.RawMessage, _ shared.Prompter) (any, error) {
+	var input runResearchArguments
+	if err := decodeToolArguments("run_research", arguments, &input); err != nil {
+		return nil, err
+	}
+	if err := toolbox.dependencies.PhaseService.StartPhase(sharedmodels.PhaseResearch); err != nil {
+		return nil, err
+	}
+	if input.FromScratch {
+		if err := toolbox.dependencies.ResearchFacetService.ResetFacets(); err != nil {
+			return nil, err
+		}
+	}
+	intent, err := toolbox.dependencies.IntentService.GetIntent()
+	if err != nil {
+		return nil, err
+	}
+	if _, err := toolbox.dependencies.ResearchFacetService.RunFacets(ctx, intent); err != nil {
+		return nil, err
+	}
+	if err := toolbox.verifyUnverifiedClaims(ctx); err != nil {
+		return nil, err
+	}
+	return toolbox.dependencies.GapService.LoadOrAnalyzeGaps(ctx, input.FromScratch)
+}
+
+// verifyUnverifiedClaims sends every claim not checked yet to the quote verifier.
+func (toolbox *Toolbox) verifyUnverifiedClaims(ctx context.Context) error {
+	claims, err := toolbox.dependencies.ResearchRepository.FindClaims()
+	if err != nil {
+		return err
+	}
+	unverifiedClaims := []researchmodels.Claim{}
+	for _, claim := range claims {
+		if claim.Status == "" || claim.Status == researchmodels.ClaimStatusUnverified {
+			unverifiedClaims = append(unverifiedClaims, claim)
+		}
+	}
+	if len(unverifiedClaims) == 0 {
+		return nil
+	}
+	_, err = toolbox.dependencies.QuoteVerifierService.VerifyClaims(ctx, unverifiedClaims)
+	return err
+}
+
+// decideGaps lets the user decide every gap, which completes research.
+func (toolbox *Toolbox) decideGaps(_ context.Context, _ json.RawMessage, prompter shared.Prompter) (any, error) {
+	if err := toolbox.dependencies.GapService.DecideGaps(prompter); err != nil {
+		return nil, err
+	}
+	return toolbox.dependencies.GapService.LoadSavedGaps()
+}
+
+// runDesignArguments are the arguments of run_design.
+type runDesignArguments struct {
+	Variants int `json:"variants"`
+}
+
+// runDesign proposes variants and lets the user pick one.
+func (toolbox *Toolbox) runDesign(ctx context.Context, arguments json.RawMessage, prompter shared.Prompter) (any, error) {
+	var input runDesignArguments
+	if err := decodeToolArguments("run_design", arguments, &input); err != nil {
+		return nil, err
+	}
+	variantCount := input.Variants
+	if variantCount < minDesignVariantCount || variantCount > maxDesignVariantCount {
+		variantCount = defaultDesignVariantCount
+	}
+	return toolbox.dependencies.DesignService.RunDesign(ctx, variantCount, prompter)
+}
+
+// showSpec describes the picked spec.
+func (toolbox *Toolbox) showSpec(_ context.Context, _ json.RawMessage, _ shared.Prompter) (any, error) {
+	return toolbox.dependencies.SpecService.DescribeSpec(designmodels.DefaultSpecPath)
+}
+
+// lintSpec runs the L0 rules on the picked spec.
+func (toolbox *Toolbox) lintSpec(_ context.Context, _ json.RawMessage, _ shared.Prompter) (any, error) {
+	return toolbox.dependencies.SpecLintService.LintSpec(designmodels.DefaultSpecPath)
+}
+
+// showDiagram returns the Mermaid flowchart of the picked spec.
+func (toolbox *Toolbox) showDiagram(_ context.Context, _ json.RawMessage, _ shared.Prompter) (any, error) {
+	diagram, err := toolbox.dependencies.SpecDiagramService.RenderDiagram(design.SpecDiagramOptions{})
+	if err != nil {
+		return nil, err
+	}
+	return diagram.Source, nil
+}
+
+// runBuild builds the workflow from the picked spec.
+func (toolbox *Toolbox) runBuild(ctx context.Context, _ json.RawMessage, _ shared.Prompter) (any, error) {
+	return toolbox.dependencies.BuildService.Build(ctx)
+}
+
+// checkSecrets writes .env and .env.example when they are missing and lists the empty secrets.
+func (toolbox *Toolbox) checkSecrets(_ context.Context, _ json.RawMessage, _ shared.Prompter) (any, error) {
+	return toolbox.dependencies.SecretEnvFileService.PrepareSecretEnvFiles()
+}
+
+// runVerifyOutput is what run_verify returns: the report, or why the fix loop stopped.
+type runVerifyOutput struct {
+	Report  any `json:"report,omitempty"`
+	Blocked any `json:"blocked,omitempty"`
+}
+
+// runVerify runs the ladder and lets the fix loop repair it within its budget.
+func (toolbox *Toolbox) runVerify(ctx context.Context, _ json.RawMessage, _ shared.Prompter) (any, error) {
+	report, blockedReport, err := toolbox.dependencies.FixLoopService.VerifyUntilGreen(ctx, requests.VerifyRequest{})
+	if err != nil && blockedReport == nil {
+		return nil, err
+	}
+	return runVerifyOutput{Report: report, Blocked: blockedReport}, nil
+}
+
+// runSimulationArguments are the arguments of run_simulation.
+type runSimulationArguments struct {
+	Window string `json:"window"`
+	Faults *bool  `json:"faults"`
+}
+
+// runSimulation simulates the workflow on a virtual clock.
+func (toolbox *Toolbox) runSimulation(ctx context.Context, arguments json.RawMessage, _ shared.Prompter) (any, error) {
+	var input runSimulationArguments
+	if err := decodeToolArguments("run_simulation", arguments, &input); err != nil {
+		return nil, err
+	}
+	request := requests.SimulateRequest{Window: defaultSimulationWindow, Faults: true, Seed: simulate.DefaultSimulationSeed}
+	if strings.TrimSpace(input.Window) != "" {
+		request.Window = strings.TrimSpace(input.Window)
+	}
+	if input.Faults != nil {
+		request.Faults = *input.Faults
+	}
+	if err := request.Validate(); err != nil {
+		return nil, err
+	}
+	return toolbox.dependencies.SimulationService.SimulatePhase(ctx, request)
+}
+
+// collectAcceptanceArguments are the arguments of collect_acceptance.
+type collectAcceptanceArguments struct {
+	SimulationRunID string `json:"simulation_run_id"`
+}
+
+// collectAcceptance lets the user rate sample outputs of a simulation.
+func (toolbox *Toolbox) collectAcceptance(ctx context.Context, arguments json.RawMessage, prompter shared.Prompter) (any, error) {
+	var input collectAcceptanceArguments
+	if err := decodeToolArguments("collect_acceptance", arguments, &input); err != nil {
+		return nil, err
+	}
+	simulationRunID := strings.TrimSpace(input.SimulationRunID)
+	if simulationRunID == "" {
+		latestRun, err := toolbox.dependencies.SimulationService.FindLatestSimulation()
+		if err != nil {
+			return nil, err
+		}
+		simulationRunID = latestRun.RunID
+	}
+	return toolbox.dependencies.AcceptanceService.CollectAcceptance(ctx, simulationRunID, prompter)
+}
+
+// renderReport writes the HTML report of the latest verify run.
+func (toolbox *Toolbox) renderReport(_ context.Context, _ json.RawMessage, _ shared.Prompter) (any, error) {
+	return toolbox.dependencies.ReportRenderService.RenderReportFile(monitor.ReportRenderOptions{})
+}
+
+// readProjectFileArguments are the arguments of read_project_file.
+type readProjectFileArguments struct {
+	Path string `json:"path"`
+}
+
+// readProjectFile reads one text file inside the project, never a secret file and never outside the folder.
+func (toolbox *Toolbox) readProjectFile(_ context.Context, arguments json.RawMessage, _ shared.Prompter) (any, error) {
+	var input readProjectFileArguments
+	if err := decodeToolArguments("read_project_file", arguments, &input); err != nil {
+		return nil, err
+	}
+	absolutePath, err := guardProjectFilePath(toolbox.settings.ProjectDirectory, input.Path)
+	if err != nil {
+		return nil, err
+	}
+	absolutePath, err = guardLinkTarget(toolbox.settings.ProjectDirectory, input.Path, absolutePath)
+	if err != nil {
+		return nil, err
+	}
+	content, err := readRegularFileStart(absolutePath)
+	if err != nil {
+		return nil, agenterrors.NewErrProjectFileRefused(input.Path, err.Error())
+	}
+	if len(content) > maxProjectFileBytes {
+		return string(content[:maxProjectFileBytes]) + toolResultCutNotice, nil
+	}
+	return string(content), nil
+}
+
+// errNotARegularFile and errUnreadableFile are the reasons the model sees; they never name a path on this computer.
+var (
+	errNotARegularFile = errors.New("it is not a regular file")
+	errUnreadableFile  = errors.New("it does not exist or cannot be read")
+)
+
+// readRegularFileStart reads at most maxProjectFileBytes+1 bytes of a regular file. A pipe or device is refused
+// before it is opened, because reading one could block the turn forever.
+func readRegularFileStart(absolutePath string) ([]byte, error) {
+	information, err := os.Lstat(absolutePath)
+	if err != nil {
+		return nil, errUnreadableFile
+	}
+	if !information.Mode().IsRegular() {
+		return nil, errNotARegularFile
+	}
+	file, err := os.Open(absolutePath)
+	if err != nil {
+		return nil, errUnreadableFile
+	}
+	defer file.Close()
+	content, err := io.ReadAll(io.LimitReader(file, maxProjectFileBytes+1))
+	if err != nil {
+		return nil, errUnreadableFile
+	}
+	return content, nil
+}
+
+// askUserArguments are the arguments of ask_user.
+type askUserArguments struct {
+	Question string   `json:"question"`
+	Options  []string `json:"options"`
+}
+
+// askUser asks the user one question through the prompter and returns the answer.
+func (toolbox *Toolbox) askUser(_ context.Context, arguments json.RawMessage, prompter shared.Prompter) (any, error) {
+	var input askUserArguments
+	if err := decodeToolArguments("ask_user", arguments, &input); err != nil {
+		return nil, err
+	}
+	if strings.TrimSpace(input.Question) == "" {
+		return nil, agenterrors.NewErrInvalidToolArguments("ask_user", sharederrors.NewErrInvalidInput("question", "must not be blank"))
+	}
+	answer, err := prompter.Ask(askUserQuestion(input))
+	if err != nil {
+		return nil, err
+	}
+	return strings.Join(answer.Values, ", "), nil
+}
+
+// askUserQuestion builds a single-choice question when options are given, a free-text one otherwise.
+func askUserQuestion(input askUserArguments) sharedmodels.Question {
+	question := sharedmodels.Question{ID: askUserQuestionID, Text: input.Question, Kind: sharedmodels.QuestionKindFreeText}
+	if len(input.Options) == 0 {
+		return question
+	}
+	question.Kind = sharedmodels.QuestionKindSingleChoice
+	for _, option := range input.Options {
+		question.Options = append(question.Options, sharedmodels.QuestionOption{Value: option})
+	}
+	return question
+}
+
+// guardProjectFilePath returns the absolute path of a file inside the project, refusing paths that leave the
+// folder and secret files.
+func guardProjectFilePath(projectDirectory string, relativePath string) (string, error) {
+	cleanPath := filepath.Clean(strings.TrimSpace(relativePath))
+	if cleanPath == "." || filepath.IsAbs(cleanPath) || cleanPath == ".." || strings.HasPrefix(cleanPath, ".."+string(filepath.Separator)) {
+		return "", agenterrors.NewErrProjectFileRefused(relativePath, "only files inside the project folder can be read")
+	}
+	if isSecretFileName(filepath.Base(cleanPath)) {
+		return "", agenterrors.NewErrProjectFileRefused(relativePath, "secret files are never read")
+	}
+	return filepath.Join(projectDirectory, cleanPath), nil
+}
+
+// guardLinkTarget follows symbolic links and checks the real file the same way, so a link named notes.txt that
+// points at .env, or a link that leaves the project, is refused too.
+func guardLinkTarget(projectDirectory string, requestedPath string, absolutePath string) (string, error) {
+	realProject, err := filepath.EvalSymlinks(projectDirectory)
+	if err != nil {
+		return "", agenterrors.NewErrProjectFileRefused(requestedPath, errUnreadableFile.Error())
+	}
+	realPath, err := filepath.EvalSymlinks(absolutePath)
+	if err != nil {
+		return "", agenterrors.NewErrProjectFileRefused(requestedPath, errUnreadableFile.Error())
+	}
+	relativePath, err := filepath.Rel(realProject, realPath)
+	if err != nil {
+		return "", agenterrors.NewErrProjectFileRefused(requestedPath, "only files inside the project folder can be read")
+	}
+	if _, err := guardProjectFilePath(realProject, relativePath); err != nil {
+		return "", agenterrors.NewErrProjectFileRefused(requestedPath, "it links to a file that cannot be read")
+	}
+	return realPath, nil
+}
+
+// isSecretFileName reports whether a file holds secrets: .env, .env.local and the like (but not .env.example),
+// and credentials.json. Case is ignored, because macOS opens .ENV as .env.
+func isSecretFileName(fileName string) bool {
+	baseName := strings.ToLower(fileName)
+	for _, secretFileName := range secretFileNames {
+		if baseName == secretFileName {
+			return true
+		}
+	}
+	return strings.HasPrefix(baseName, ".env.") && baseName != ".env.example"
+}
+
+// projectNameOfFolder turns the project folder's name into a valid project name.
+func projectNameOfFolder(projectDirectory string) string {
+	var projectName strings.Builder
+	for _, character := range strings.ToLower(filepath.Base(projectDirectory)) {
+		isSimple := (character >= 'a' && character <= 'z') || (character >= '0' && character <= '9')
+		if isSimple {
+			projectName.WriteRune(character)
+			continue
+		}
+		projectName.WriteRune('-')
+	}
+	simpleName := strings.Trim(projectName.String(), "-")
+	if simpleName == "" {
+		return defaultProjectName
+	}
+	return simpleName
+}

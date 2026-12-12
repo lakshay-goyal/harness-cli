@@ -1088,9 +1088,15 @@ func TestHelpListsEveryWaveTwelveCommand(t *testing.T) {
 	designHelp := waveFiveRunExpecting(t, workingDirectory, environment, 0, "design", "--help")
 	deployHelp := waveFiveRunExpecting(t, workingDirectory, environment, 0, "deploy", "--help")
 
-	for _, name := range []string{"probe", "diagram", "metrics", "eval"} {
-		if got := waveTwelveCountCommandRows(rootHelp, name); got != 1 {
-			t.Errorf("expected forge --help to list %q once, got %d:\n%s", name, got, rootHelp)
+	// ADR 0009 (feature 007): the root help lists only `forge` and `forge login`; every wave 12 command is hidden
+	// from it but still registered, so `forge <command> --help` shows its own usage.
+	for _, name := range []string{"probe", "diagram", "metrics", "eval", "design", "deploy", "runs", "monitor"} {
+		if got := waveTwelveCountCommandRows(rootHelp, name); got != 0 {
+			t.Errorf("expected forge --help to hide %q, got %d rows:\n%s", name, got, rootHelp)
+		}
+		commandHelp := waveFiveRunExpecting(t, workingDirectory, environment, 0, name, "--help")
+		if !strings.Contains(commandHelp, "forge "+name) {
+			t.Errorf("expected forge %s --help to show its usage:\n%s", name, commandHelp)
 		}
 	}
 	if waveTwelveCountCommandRows(benchHelp, "contribute") != 1 || waveTwelveCountCommandRows(designHelp, "data-handling") != 1 {
@@ -1098,11 +1104,6 @@ func TestHelpListsEveryWaveTwelveCommand(t *testing.T) {
 	}
 	if !strings.Contains(deployHelp, "--probe") {
 		t.Errorf("expected forge deploy --help to show --probe:\n%s", deployHelp)
-	}
-	for _, name := range []string{"design", "deploy", "runs", "monitor"} {
-		if got := waveTwelveCountCommandRows(rootHelp, name); got != 1 {
-			t.Errorf("expected %q once in forge --help, got %d", name, got)
-		}
 	}
 }
 
