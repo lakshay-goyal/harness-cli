@@ -243,3 +243,22 @@ func (service *intakeService) guardUsePolicyStillAllows(ctx context.Context, int
 	}
 	return usePolicyService.CheckIntentAutonomy(intent)
 }
+
+// credentialRequestWords are the words that make an interviewer question a request for a secret. Forge never asks
+// for one during intake: the build lists the credentials in .env and the user fills them in (feature 006).
+var credentialRequestWords = []string{
+	"password", "passcode", "api key", "api-key", "apikey", "access key", "secret", "token", "credential",
+	"private key", "client id", "client secret", "login details", "sign-in details",
+}
+
+// asksForCredential reports whether the text mentions a credential, ignoring case. Such a reworded question is
+// dropped and the slot's own wording is asked instead.
+func asksForCredential(text string) bool {
+	lowerText := strings.ToLower(text)
+	for _, word := range credentialRequestWords {
+		if strings.Contains(lowerText, word) {
+			return true
+		}
+	}
+	return false
+}

@@ -87,10 +87,21 @@ func printBuildText(output io.Writer, buildDTO builddtos.BuildDTO) {
 	}
 	fmt.Fprintf(output, "Files: %d templated, %d written by the builder · %d test files\n", buildDTO.TemplatedFiles, buildDTO.LLMFiles, buildDTO.TestFiles)
 	printBuildExportLine(output, buildDTO.Export)
+	printBuildSecretLine(output, buildDTO.Secrets)
 	fmt.Fprintf(output, "Builder cost this run: $%s · gate %s %s\n", buildDTO.CostUSD, sharedmodels.GateBuildCompiled, buildGateText(buildDTO.GateApproved))
 	if buildDTO.GateApproved {
 		fmt.Fprintln(output, "Next: forge verify")
 	}
+}
+
+// printBuildSecretLine says which secrets the user still has to fill in .env. A workflow without secrets prints
+// nothing, and so does a build whose .env is already complete.
+func printBuildSecretLine(output io.Writer, secretDTO builddtos.BuildSecretDTO) {
+	if len(secretDTO.MissingNames) == 0 {
+		return
+	}
+	fmt.Fprintf(output, "Secrets: fill in %s in %s (names listed in %s); Forge never asks for them\n",
+		strings.Join(secretDTO.MissingNames, ", "), secretDTO.EnvFile, secretDTO.ExampleFile)
 }
 
 // printBuildExportLine says where the picked framework's export is. TypeScript, and a build that stopped before the

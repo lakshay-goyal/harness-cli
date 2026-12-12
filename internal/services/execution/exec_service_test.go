@@ -493,7 +493,7 @@ func TestExecCallsRunPipelineWithNewModeAndRequestFields(t *testing.T) {
 			if pipeline.calls != 1 {
 				t.Fatalf("expected one RunPipeline call, got %d", pipeline.calls)
 			}
-			expectedRequest := pipelinemodels.PipelineRequest{Mode: pipelinemodels.PipelineModeNew, Goal: execTestGoal, AnswersPath: testCase.expectedAnswersPath, UseDefaults: false, StopAfter: testCase.expectedStopAfter}
+			expectedRequest := pipelinemodels.PipelineRequest{Mode: pipelinemodels.PipelineModeNew, Goal: execTestGoal, AnswersPath: testCase.expectedAnswersPath, UseDefaults: false, StopAfter: testCase.expectedStopAfter, SkipSecretsWait: true}
 			if pipeline.requests[0] != expectedRequest {
 				t.Errorf("expected request %#v, got %#v", expectedRequest, pipeline.requests[0])
 			}

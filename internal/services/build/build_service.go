@@ -55,6 +55,7 @@ type BuildDependencies struct {
 	ProjectFileStore      storage.FileStore
 	DeploymentRepository  deployrepositories.DeploymentRepository // S51; a canary or live deployment is never rebuilt in place
 	ExportService         FrameworkExportService                  // D1671; exports the verified build to the picked framework
+	SecretEnvFileService  SecretEnvFileService                    // feature 006; writes .env and .env.example; nil skips
 }
 
 // BuildSettings are the folder and random source of a build.
@@ -76,6 +77,7 @@ type buildService struct {
 	projectFileStore      storage.FileStore
 	deploymentRepository  deployrepositories.DeploymentRepository
 	exportService         FrameworkExportService
+	secretEnvFileService  SecretEnvFileService
 	settings              BuildSettings
 	logger                *slog.Logger
 	currentTime           func() time.Time
@@ -96,6 +98,7 @@ func NewBuildService(dependencies BuildDependencies, settings BuildSettings, log
 		projectFileStore:      dependencies.ProjectFileStore,
 		deploymentRepository:  dependencies.DeploymentRepository,
 		exportService:         dependencies.ExportService,
+		secretEnvFileService:  dependencies.SecretEnvFileService,
 		settings:              settings,
 		logger:                logger,
 		currentTime:           currentTime,
@@ -157,8 +160,10 @@ func (service *buildService) Build(ctx context.Context) (buildmodels.BuildResult
 	if err := service.compileAgainAndExport(ctx, run, &result); err != nil {
 		return service.finishBuild(result, buildCancelledWhenContextEnded(ctx, err))
 	}
-	// 9. Record the build_compiled gate, then complete the phase.
-	if err := service.recordGateAndCompletePhase(result); err != nil {
+	// 9. List the secrets the workflow needs in .env.example and an .env the user fills in (Forge never asks for
+	//    them; the pipeline waits for them before verify, feature 006), then record the build_compiled gate and
+	//    complete the phase.
+	if err := service.writeSecretsAndCompletePhase(run, &result); err != nil {
 		return service.finishBuild(result, err)
 	}
 	result.GateApproved = true
@@ -182,6 +187,26 @@ func (service *buildService) compileAgainAndExport(ctx context.Context, run *bui
 	}
 	export, err := service.exportService.ExportFramework(ctx, run.spec, run.intent)
 	result.Export = export
+	return err
+}
+
+// writeSecretsAndCompletePhase writes the secret files, then records the gate and completes the phase. A failed
+// write stops before the gate, so a build is never passed without the .env names to fill in.
+func (service *buildService) writeSecretsAndCompletePhase(run *buildRun, result *buildmodels.BuildResult) error {
+	if err := service.writeSecretEnvFiles(run, result); err != nil {
+		return err
+	}
+	return service.recordGateAndCompletePhase(*result)
+}
+
+// writeSecretEnvFiles writes the secret files and keeps what it wrote in the result. Without the service it does
+// nothing.
+func (service *buildService) writeSecretEnvFiles(run *buildRun, result *buildmodels.BuildResult) error {
+	if service.secretEnvFileService == nil {
+		return nil
+	}
+	secretFiles, err := service.secretEnvFileService.WriteSecretEnvFiles(run.spec)
+	result.Secrets = secretFiles
 	return err
 }
 
