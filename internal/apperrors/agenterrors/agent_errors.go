@@ -109,6 +109,26 @@ func (e *ErrProjectFileRefused) Error() string {
 func (e *ErrProjectFileRefused) ExitCode() int     { return sharederrors.ExitCodeInvalidInput }
 func (e *ErrProjectFileRefused) ErrorCode() string { return "agent_file_refused" }
 
+// ErrInvalidSearchPattern means grep_project or list_project_files got a regular expression or a file-name glob
+// that cannot be used.
+type ErrInvalidSearchPattern struct {
+	Pattern string
+	Err     error
+}
+
+// NewErrInvalidSearchPattern creates an ErrInvalidSearchPattern.
+func NewErrInvalidSearchPattern(pattern string, err error) error {
+	return &ErrInvalidSearchPattern{Pattern: pattern, Err: err}
+}
+
+func (e *ErrInvalidSearchPattern) Error() string {
+	return fmt.Sprintf("the search pattern %q is not valid: %v", e.Pattern, e.Err)
+}
+
+func (e *ErrInvalidSearchPattern) Unwrap() error     { return e.Err }
+func (e *ErrInvalidSearchPattern) ExitCode() int     { return sharederrors.ExitCodeInvalidInput }
+func (e *ErrInvalidSearchPattern) ErrorCode() string { return "agent_invalid_search_pattern" }
+
 // ErrResearchStepFailed means one step of run_research failed; it says what is already done and what to do.
 type ErrResearchStepFailed struct {
 	FacetsDone  bool

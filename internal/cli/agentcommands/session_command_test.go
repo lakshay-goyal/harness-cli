@@ -12,6 +12,7 @@ import (
 	"harness_cli/internal/adapters/eventadapters"
 	"harness_cli/internal/apperrors/sharederrors"
 	"harness_cli/internal/cli/clitest"
+	"harness_cli/internal/requests"
 	"harness_cli/internal/services/agent"
 	"harness_cli/internal/services/shared"
 )
@@ -52,6 +53,14 @@ func (service *printModeAgent) RunTurn(_ context.Context, _ *agent.Session, prom
 }
 
 func (service *printModeAgent) ToolNames() []string { return nil }
+
+func (service *printModeAgent) CompactSession(context.Context, *agent.Session, requests.CompactConversationRequest) (agent.CompactionOutcome, error) {
+	return agent.CompactionOutcome{Skipped: true}, nil
+}
+
+func (service *printModeAgent) ReflectOnSession(context.Context, *agent.Session, shared.Prompter) (agent.ReflectionOutcome, error) {
+	return agent.ReflectionOutcome{Skipped: true}, nil
+}
 
 // newSessionRoot builds a bare root command with the session attached, like root_command.go does.
 func newSessionRoot(agentService agent.AgentService, events shared.ObservedEventLogService) *cobra.Command {

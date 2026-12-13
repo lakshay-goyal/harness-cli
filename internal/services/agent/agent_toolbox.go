@@ -19,11 +19,11 @@ import (
 )
 
 // maxToolResultLength bounds what one tool result adds to the conversation. Longer results are cut and say so;
-// the agent can read the full file with read_project_file.
+// the agent reads the rest of a file with read_project_file (offset and limit).
 const maxToolResultLength = 12000
 
 // toolResultCutNotice ends a result that was cut.
-const toolResultCutNotice = "\n… (cut; read the file with read_project_file for the rest)"
+const toolResultCutNotice = "\n… (cut; read the rest with read_project_file using offset and limit, or narrow grep_project / list_project_files)"
 
 // ToolboxDependencies are the phase services the agent's tools call. They are the same services the old
 // one-command-per-phase CLI called, so the agent and the hidden commands share one implementation.
@@ -47,12 +47,15 @@ type ToolboxDependencies struct {
 	AcceptanceService    verify.AcceptanceService
 	ReportRenderService  monitor.ReportRenderService
 	SavedAnswerService   intake.SavedAnswerService // .forge/answers.json: ask_user reuses and saves answers
+	MemoryService        MemoryService             // remember and forget_memory; nil means memory is off
 	Logger               *slog.Logger
 }
 
 // ToolboxSettings are fixed for the process.
 type ToolboxSettings struct {
 	ProjectDirectory string // absolute; read_project_file never leaves it
+	// MaxGrepFilesSearched bounds how many files one grep_project call reads; 0 means maxGrepFilesSearched.
+	MaxGrepFilesSearched int
 }
 
 // toolHandler runs one tool with its decoded arguments and returns what to show the model.
@@ -91,8 +94,12 @@ func NewToolbox(dependencies ToolboxDependencies, settings ToolboxSettings) *Too
 		toolbox.newTool("run_simulation", runSimulationDescription, runSimulationSchema, toolbox.runSimulation),
 		toolbox.newTool("collect_acceptance", collectAcceptanceDescription, collectAcceptanceSchema, toolbox.collectAcceptance),
 		toolbox.newTool("render_report", renderReportDescription, noArgumentsSchema, toolbox.renderReport),
+		toolbox.newTool("list_project_files", listProjectFilesDescription, listProjectFilesSchema, toolbox.listProjectFiles),
+		toolbox.newTool("grep_project", grepProjectDescription, grepProjectSchema, toolbox.grepProject),
 		toolbox.newTool("read_project_file", readProjectFileDescription, readProjectFileSchema, toolbox.readProjectFile),
 		toolbox.newTool("ask_user", askUserDescription, askUserSchema, toolbox.askUser),
+		toolbox.newTool("remember", rememberDescription, rememberSchema, toolbox.remember),
+		toolbox.newTool("forget_memory", forgetMemoryDescription, forgetMemorySchema, toolbox.forgetMemory),
 	}
 	return toolbox
 }

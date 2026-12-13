@@ -33,6 +33,7 @@ import (
 	"harness_cli/internal/models/monitormodels"
 	"harness_cli/internal/models/sharedmodels"
 	"harness_cli/internal/models/verifymodels"
+	"harness_cli/internal/repositories/agentrepositories"
 	"harness_cli/internal/repositories/benchrepositories"
 	"harness_cli/internal/repositories/buildrepositories"
 	"harness_cli/internal/repositories/deployrepositories"
@@ -86,6 +87,8 @@ type App struct {
 	EventObserver        shared.ObservedEventLogService // ADR 0009: the agent's TUI watches every event
 	AgentService         agent.AgentService             // ADR 0009: the interactive agent `forge` runs
 	AgentModel           string                         // ADR 0009: the model the agent starts with
+	AgentMemoryService   agent.MemoryService            // feature 010: the agent's global and project memory
+	AgentReflectOnExit   bool                           // feature 010: reflect on the session when it ends
 	LoginModel           string                         // the model `forge login` saved, or "" (read once, at start)
 	ProfileService       shared.ProfileService
 	ToolGateService      shared.ToolGateService
@@ -262,14 +265,18 @@ func newApplication(appConfig config.Config, forgeFileStore storage.FileStore, p
 	if err != nil {
 		return nil, err
 	}
-	addForgeAgentService(application, builtRepositories)
+	addForgeAgentService(application, builtRepositories, forgeFileStore)
 	return application, nil
 }
 
 // addForgeAgentService builds the interactive agent that `forge` runs (ADR 0009). It runs last, because its tools
 // call the outermost decorator of every phase service.
-func addForgeAgentService(application *App, builtRepositories repositorySet) {
+func addForgeAgentService(application *App, builtRepositories repositorySet, forgeFileStore storage.FileStore) {
 	agentConfig := config.LoadAgentConfig()
+	memoryConfig := config.LoadMemoryConfig()
+	memoryService := newAgentMemoryService(application, builtRepositories, forgeFileStore, memoryConfig)
+	application.AgentMemoryService = memoryService
+	application.AgentReflectOnExit = memoryConfig.ReflectOnSessionEnd
 	application.AgentModel = agentConfig.Model
 	if application.AgentModel == "" {
 		application.AgentModel = application.LoginService.SavedAgentModel()
@@ -284,10 +291,34 @@ func addForgeAgentService(application *App, builtRepositories repositorySet) {
 		BuildService: application.BuildService, SecretEnvFileService: application.SecretEnvFileService,
 		FixLoopService: application.FixLoopService, SimulationService: application.SimulationService,
 		AcceptanceService: application.AcceptanceService, ReportRenderService: application.ReportRenderService,
-		SavedAnswerService: application.SavedAnswerService, Logger: application.Logger,
+		SavedAnswerService: application.SavedAnswerService, MemoryService: memoryService, Logger: application.Logger,
 	}, agent.ToolboxSettings{ProjectDirectory: application.AbsoluteProjectDirectory})
 	chatClient := openrouteradapters.NewChatClient(agentConfig.APIBaseURL, application.LoginService.SavedOpenRouterAPIKey)
-	application.AgentService = agent.NewAgentService(agent.AgentDependencies{ChatClient: chatClient, Tools: toolbox, Logger: application.Logger})
+	application.AgentService = agent.NewAgentService(agent.AgentDependencies{
+		ChatClient: chatClient, Tools: toolbox, Logger: application.Logger, Memory: memoryService,
+		ContextWindowTokens: memoryConfig.ContextWindowTokens, CurrentTime: application.CurrentTime,
+		SaveReflectionWithoutAsking: memoryConfig.SaveReflectionWithoutAsking,
+		ContextRepository:           agentrepositories.NewContextRepository(forgeFileStore),
+		SecretScanner:               application.SecretScanner,
+	})
+}
+
+// newAgentMemoryService builds the agent's memory: global memory in FORGE_HOME (or ~/.forge) when the home folder
+// is known, project memory and episodes in the project's .forge folder, and FORGE.md as the project index.
+func newAgentMemoryService(application *App, builtRepositories repositorySet, forgeFileStore storage.FileStore,
+	memoryConfig config.MemoryConfig) agent.MemoryService {
+	var globalMemoryRepository agentrepositories.MemoryRepository
+	if memoryConfig.GlobalForgeDirectory != "" {
+		globalMemoryRepository = agentrepositories.NewMemoryRepository(storage.NewLocalFileStore(memoryConfig.GlobalForgeDirectory))
+	}
+	return agent.NewMemoryService(agent.MemoryDependencies{
+		GlobalMemoryRepository:  globalMemoryRepository,
+		ProjectMemoryRepository: agentrepositories.NewMemoryRepository(forgeFileStore),
+		ForgeIndexRepository:    builtRepositories.forgeIndexRepository,
+		SecretScanner:           application.SecretScanner,
+		Logger:                  application.Logger,
+		CurrentTime:             application.CurrentTime,
+	})
 }
 
 // addLaterWaveServices builds the services of waves six to twelve, in the order the waves were added.

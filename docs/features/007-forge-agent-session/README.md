@@ -65,7 +65,7 @@ from the help.
 
 `enter` send · `ctrl+j` / `alt+enter` new line · `esc` interrupt the turn · `↑`/`↓` earlier prompts ·
 `ctrl+c` clear the box, or twice to leave. `/help`, `/login`, `/model [id]`, `/effort [low|medium|high|off]`,
-`/tools`, `/cost`, `/clear`, `/exit`.
+`/tools`, `/cost`, `/memory` and `/compact` (feature 010), `/clear`, `/exit`.
 
 Questions a tool asks (the intake interview, signing the intent, gap decisions, picking a design, acceptance) open
 a panel in place of the prompt box: arrows or `1`–`9` pick, `space` ticks a multi-choice, `enter` answers, `esc`
@@ -91,6 +91,6 @@ interrupts.
 
 ## Limits
 
-- The conversation lives in memory and is not trimmed. Quitting or `/clear` loses the chat, not the project; a new session starts from `project_status`. A very long session can outgrow the model's context (D1693).
+- The conversation lives in memory. Quitting or `/clear` loses the chat, not the project; a new session starts from `project_status`. Since feature 010 the conversation is compacted before it outgrows the context, and leaving or `/clear` first saves what the session taught Forge to memory (D1693 (a) is resolved there).
 - The model decides the order of the tools. The phase gates still refuse a phase that may not run yet, and the agent reads that refusal.
 - `forge deploy` is not a tool: deploying stays the user's own command.

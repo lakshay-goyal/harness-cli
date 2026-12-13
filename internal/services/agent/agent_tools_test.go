@@ -4,6 +4,7 @@ import (
 	"context"
 	"os"
 	"path/filepath"
+	"strconv"
 	"strings"
 	"testing"
 
@@ -142,5 +143,116 @@ func TestReadProjectFileCutsALargeFileAndNeverNamesHostPaths(t *testing.T) {
 	}
 	if !missing.IsError || strings.Contains(missing.Text, projectDirectory) {
 		t.Fatalf("missing file result = %q, want a refusal without the host path", missing.Text)
+	}
+}
+
+// numberedLines is a file of lineCount lines, "line 1" to "line N", each ending with a newline.
+func numberedLines(lineCount int) string {
+	var content strings.Builder
+	for lineNumber := 1; lineNumber <= lineCount; lineNumber++ {
+		content.WriteString("line " + strconv.Itoa(lineNumber) + "\n")
+	}
+	return content.String()
+}
+
+// readFileWithArguments calls read_project_file with the given JSON arguments, the way the model does.
+func readFileWithArguments(toolbox *Toolbox, arguments string) ToolResult {
+	call := ToolCall{ID: "call", Name: "read_project_file", Arguments: arguments}
+	return toolbox.Run(context.Background(), call, &testutil.FakeQuestionPrompter{})
+}
+
+func TestReadProjectFileReturnsTheRequestedLineWindowUnderAHeader(t *testing.T) {
+	toolbox, projectDirectory := newFileToolbox(t)
+	writeProjectFiles(t, projectDirectory, map[string]string{"long.txt": numberedLines(950)})
+	testCases := []struct {
+		name       string
+		arguments  string
+		wantHeader string
+		wantFirst  string
+		wantLast   string
+	}{
+		{name: "a window in the middle", arguments: `{"path":"long.txt","offset":120,"limit":61}`, wantHeader: "lines 120-180 of 950 (use offset and limit to read more)", wantFirst: "line 120", wantLast: "line 180"},
+		{name: "a window that reaches the end", arguments: `{"path":"long.txt","offset":940,"limit":50}`, wantHeader: "lines 940-950 of 950", wantFirst: "line 940", wantLast: "line 950"},
+		{name: "a limit without an offset starts at line 1", arguments: `{"path":"long.txt","limit":2}`, wantHeader: "lines 1-2 of 950 (use offset and limit to read more)", wantFirst: "line 1", wantLast: "line 2"},
+		{name: "a long file without offset or limit shows the first window", arguments: `{"path":"long.txt"}`, wantHeader: "lines 1-400 of 950 (use offset and limit to read more)", wantFirst: "line 1", wantLast: "line 400"},
+		{name: "a limit over the maximum is lowered to it", arguments: `{"path":"long.txt","limit":5000}`, wantHeader: "lines 1-950 of 950", wantFirst: "line 1", wantLast: "line 950"},
+	}
+	for _, testCase := range testCases {
+		t.Run(testCase.name, func(t *testing.T) {
+			result := readFileWithArguments(toolbox, testCase.arguments)
+
+			lines := strings.Split(result.Text, "\n")
+			if result.IsError || lines[0] != testCase.wantHeader {
+				t.Fatalf("result starts %q (error %v), want header %q", lines[0], result.IsError, testCase.wantHeader)
+			}
+			if lines[1] != testCase.wantFirst || lines[len(lines)-1] != testCase.wantLast {
+				t.Fatalf("window runs %q to %q, want %q to %q", lines[1], lines[len(lines)-1], testCase.wantFirst, testCase.wantLast)
+			}
+		})
+	}
+}
+
+func TestReadProjectFileReadsAWindowPastTheWholeFileCap(t *testing.T) {
+	toolbox, projectDirectory := newFileToolbox(t)
+	writeProjectFiles(t, projectDirectory, map[string]string{"huge.txt": numberedLines(20000)})
+
+	result := readFileWithArguments(toolbox, `{"path":"huge.txt","offset":15000,"limit":3}`)
+
+	want := "lines 15000-15002 of 20000 (use offset and limit to read more)\nline 15000\nline 15001\nline 15002"
+	if result.IsError || result.Text != want {
+		t.Fatalf("result = %q, want %q", result.Text, want)
+	}
+}
+
+func TestReadProjectFileKeepsAWindowOfLongLinesUnderTheResultCap(t *testing.T) {
+	toolbox, projectDirectory := newFileToolbox(t)
+	writeProjectFiles(t, projectDirectory, map[string]string{"wide.txt": strings.Repeat(strings.Repeat("w", 100)+"\n", 300)})
+
+	result := readFileWithArguments(toolbox, `{"path":"wide.txt"}`)
+
+	if result.IsError || strings.HasSuffix(result.Text, toolResultCutNotice) || len(result.Text) > maxToolResultLength {
+		t.Fatalf("result has %d characters (error %v), want a window under the cap", len(result.Text), result.IsError)
+	}
+	header := strings.Split(result.Text, "\n")[0]
+	if !strings.HasPrefix(header, "lines 1-") || !strings.HasSuffix(header, "of 300 (use offset and limit to read more)") {
+		t.Fatalf("header = %q, want a partial window of 300 lines", header)
+	}
+}
+
+func TestReadProjectFileRefusesABadWindow(t *testing.T) {
+	testCases := []struct {
+		name      string
+		arguments string
+		wantText  string
+	}{
+		{name: "offset past the end", arguments: `{"path":"notes.md","offset":5}`, wantText: "offset 5 is past the end of the file, which has 1 lines"},
+		{name: "negative offset", arguments: `{"path":"notes.md","offset":-1}`, wantText: "must not be negative"},
+		{name: "negative limit", arguments: `{"path":"notes.md","limit":-3}`, wantText: "must not be negative"},
+		{name: "a window of a secret file", arguments: `{"path":".env","offset":1,"limit":5}`, wantText: "secret files are never read"},
+	}
+	for _, testCase := range testCases {
+		t.Run(testCase.name, func(t *testing.T) {
+			toolbox, _ := newFileToolbox(t)
+
+			result := readFileWithArguments(toolbox, testCase.arguments)
+
+			if !result.IsError || !strings.Contains(result.Text, testCase.wantText) || strings.Contains(result.Text, "secret-value") {
+				t.Fatalf("result = %+v, want a refusal saying %q", result, testCase.wantText)
+			}
+		})
+	}
+}
+
+func TestIsSecretFileNameCoversCommonCredentialAndKeyFiles(t *testing.T) {
+	for _, fileName := range []string{".env", ".envrc", "credentials", "Credentials.JSON", "secrets.yaml", ".netrc", ".npmrc",
+		".pypirc", ".git-credentials", "id_rsa", "id_ed25519", "terraform.tfvars", "server.pem", "tls.key", "store.p12"} {
+		if !isSecretFileName(fileName) {
+			t.Errorf("isSecretFileName(%q) = false, want true", fileName)
+		}
+	}
+	for _, fileName := range []string{".env.example", "notes.md", "keyboard.go", "credentials_test.go"} {
+		if isSecretFileName(fileName) {
+			t.Errorf("isSecretFileName(%q) = true, want false", fileName)
+		}
 	}
 }
