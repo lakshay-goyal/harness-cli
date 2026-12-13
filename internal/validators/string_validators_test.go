@@ -100,3 +100,23 @@ func TestRequireOneOfAcceptsOnlyAnOptionAndListsTheOptions(t *testing.T) {
 		})
 	}
 }
+
+func TestRequireSingleLine(t *testing.T) {
+	if err := RequireSingleLine("name", "one line"); err != nil {
+		t.Errorf("RequireSingleLine(one line) error = %v", err)
+	}
+	for _, value := range []string{"a\nb", "a\rb", "a\x1b[31mb", "a\tb", "a\u0085b"} {
+		if err := RequireSingleLine("name", value); err == nil {
+			t.Errorf("RequireSingleLine(%q) = nil, want an error", value)
+		}
+	}
+}
+
+func TestRequireNotContaining(t *testing.T) {
+	if err := RequireNotContaining("name", "plain", "**"); err != nil {
+		t.Errorf("RequireNotContaining(plain) error = %v", err)
+	}
+	if err := RequireNotContaining("name", "a**b", "**"); err == nil {
+		t.Error("RequireNotContaining(a**b) = nil, want an error")
+	}
+}

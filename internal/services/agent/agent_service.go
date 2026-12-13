@@ -8,11 +8,15 @@ import (
 	"errors"
 	"fmt"
 	"log/slog"
+	"time"
 
 	"harness_cli/internal/adapters/openrouteradapters"
 	"harness_cli/internal/apperrors/agenterrors"
 	"harness_cli/internal/apperrors/sharederrors"
 	"harness_cli/internal/assets"
+	"harness_cli/internal/models/agentmodels"
+	"harness_cli/internal/repositories/agentrepositories"
+	"harness_cli/internal/requests"
 	"harness_cli/internal/services/shared"
 )
 
@@ -28,6 +32,12 @@ const (
 	maxConsecutiveToolFailures = 2
 	// repeatedFailureToolResult is the result of a refused call; %s is the tool name.
 	repeatedFailureToolResult = "not run: %s failed twice in a row in this turn; stop calling tools, explain both failures to the person and wait for their reply"
+	// defaultContextWindowTokens is used when the dependencies give no context window.
+	defaultContextWindowTokens = 128000
+	// sessionIDTimeFormat turns the session's start time into its id.
+	sessionIDTimeFormat = "20060102T150405.000Z"
+	// stoppedOutcomePrefix starts the outcome of an episode whose turn ended with an error.
+	stoppedOutcomePrefix = "stopped: "
 )
 
 // AgentService runs the interactive forge agent: it sends the conversation to the model, runs the tools the model
@@ -40,14 +50,29 @@ type AgentService interface {
 	RunTurn(ctx context.Context, session *Session, userPrompt string, prompter shared.Prompter, observer Observer) error
 	// ToolNames lists the tools the agent can call, in the order the model sees them.
 	ToolNames() []string
+	// ReflectOnSession is the end-of-session reflection: one model call that reads the session and proposes memory
+	// changes, which the person approves through the prompter before they are saved. It is skipped when there was
+	// no new turn since the last reflection.
+	ReflectOnSession(ctx context.Context, session *Session, prompter shared.Prompter) (ReflectionOutcome, error)
+	// CompactSession compacts the conversation now (/compact): lossless steps first, then, unless the request
+	// asks for lossless steps only, a summary of the older messages.
+	CompactSession(ctx context.Context, session *Session, request requests.CompactConversationRequest) (CompactionOutcome, error)
 }
 
 // Session is one conversation with the agent. It is not safe for concurrent use: one turn runs at a time.
 type Session struct {
+	ID              string // the start time; episodes of this session carry it
 	Model           string
 	ReasoningEffort string
 	Messages        []openrouteradapters.ChatMessage
 	Usage           SessionUsage
+	// LastPromptTokens is the prompt size the provider reported for the latest call; 0 after compaction.
+	LastPromptTokens int
+	// CompactionCount is how many times older messages were summarized to save context.
+	CompactionCount int
+	// TurnCount is how many prompts the person sent; ReflectedTurnCount is TurnCount at the last reflection.
+	TurnCount          int
+	ReflectedTurnCount int
 }
 
 // SessionUsage adds up what every model call of the session used.
@@ -79,26 +104,59 @@ type Observer interface {
 	ToolFinished(call ToolCall, result ToolResult)
 }
 
-// AgentDependencies are the model client and the phase tools.
+// AgentDependencies are the model client, the phase tools, the memory and the context window.
 type AgentDependencies struct {
 	ChatClient openrouteradapters.ChatClient
 	Tools      *Toolbox
 	Logger     *slog.Logger
+	// Memory loads the memory block of every new session and saves an episode after every turn; nil means none.
+	Memory MemoryService
+	// ContextWindowTokens is the model's context window; 0 means defaultContextWindowTokens.
+	ContextWindowTokens int
+	// CurrentTime is the clock of session ids; nil means time.Now.
+	CurrentTime func() time.Time
+	// SaveReflectionWithoutAsking makes the end-of-session reflection save its changes without asking the person
+	// first (FORGE_AGENT_REFLECTION=auto). The default, false, asks.
+	SaveReflectionWithoutAsking bool
+	// ContextRepository saves big old tool results to .forge/context/ (lossless compaction); nil clears them instead.
+	ContextRepository agentrepositories.ContextRepository
+	// SecretScanner keeps a tool result that looks like it holds a secret from being written to disk; nil moves nothing.
+	SecretScanner shared.SecretScanner
 }
 
 type agentService struct {
 	dependencies AgentDependencies
 }
 
-// NewAgentService builds the agent.
+// NewAgentService builds the agent. Missing optional dependencies get safe defaults.
 func NewAgentService(dependencies AgentDependencies) AgentService {
+	if dependencies.Memory == nil {
+		dependencies.Memory = noMemoryService{}
+	}
+	if dependencies.ContextWindowTokens <= 0 {
+		dependencies.ContextWindowTokens = defaultContextWindowTokens
+	}
+	if dependencies.CurrentTime == nil {
+		dependencies.CurrentTime = time.Now
+	}
 	return &agentService{dependencies: dependencies}
 }
 
-// NewSession starts a conversation that holds only the system prompt.
+// NewSession starts a conversation that holds only the system prompt: the fixed instructions, then the memory
+// block (the person's preferences, the project's facts and procedures, recent episodes and the project index).
 func (service *agentService) NewSession(model string) *Session {
-	systemMessage := openrouteradapters.ChatMessage{Role: openrouteradapters.ChatRoleSystem, Content: assets.AgentSystemPrompt}
-	return &Session{Model: model, ReasoningEffort: DefaultReasoningEffort, Messages: []openrouteradapters.ChatMessage{systemMessage}}
+	systemPrompt := assets.AgentSystemPrompt
+	memoryContext := service.dependencies.Memory.SessionContext()
+	if memoryContext != "" {
+		systemPrompt += "\n\n" + memoryContext
+	}
+	systemMessage := openrouteradapters.ChatMessage{Role: openrouteradapters.ChatRoleSystem, Content: systemPrompt}
+	return &Session{
+		ID:              service.dependencies.CurrentTime().UTC().Format(sessionIDTimeFormat),
+		Model:           model,
+		ReasoningEffort: DefaultReasoningEffort,
+		Messages:        []openrouteradapters.ChatMessage{systemMessage},
+	}
 }
 
 // ToolNames lists the tools the agent can call.
@@ -106,7 +164,8 @@ func (service *agentService) ToolNames() []string {
 	return service.dependencies.Tools.Names()
 }
 
-// RunTurn is one prompt of the user: the agent thinks, calls tools one by one and answers.
+// RunTurn is one prompt of the user: the agent thinks, calls tools one by one and answers. What happened is saved
+// as one episode of the project's memory, also when the turn stops with an error.
 func (service *agentService) RunTurn(ctx context.Context, session *Session, userPrompt string, prompter shared.Prompter, observer Observer) error {
 	// 1. Check the prompt before anything is sent.
 	if err := guardUserPrompt(userPrompt); err != nil {
@@ -114,29 +173,71 @@ func (service *agentService) RunTurn(ctx context.Context, session *Session, user
 	}
 
 	// 2. Add the prompt to the conversation.
+	session.TurnCount++
 	session.Messages = append(session.Messages, openrouteradapters.ChatMessage{Role: openrouteradapters.ChatRoleUser, Content: userPrompt})
 
-	// 3. Call the model, run the tools it picks, and repeat until it answers without a tool call. The failure
-	// counts start at zero every turn, so the person's new message lets a refused tool run again.
+	// 3. Run the agent loop until it answers.
+	record := &turnRecord{}
+	err := service.runAgentLoop(ctx, session, prompter, observer, record)
+
+	// 4. Save the turn as an episode: the prompt, the tools used and how it ended.
+	service.dependencies.Memory.RecordEpisode(agentmodels.Episode{
+		SessionID: session.ID, Kind: agentmodels.EpisodeKindTurn, Prompt: userPrompt,
+		ToolsUsed: record.toolsUsed, Outcome: turnOutcome(record.finalAnswer, err),
+	})
+	return err
+}
+
+// turnRecord collects what one turn did, for its episode.
+type turnRecord struct {
+	toolsUsed        []string
+	finalAnswer      string
+	summaryAttempted bool // the conversation is summarized at most once per turn
+}
+
+// runAgentLoop calls the model, runs the tools it picks, and repeats until it answers without a tool call. Before
+// each call it keeps the conversation inside the context window. The failure counts start at zero every turn, so
+// the person's new message lets a refused tool run again.
+func (service *agentService) runAgentLoop(ctx context.Context, session *Session, prompter shared.Prompter, observer Observer, record *turnRecord) error {
 	failedCallsByTool := map[string]int{}
 	for step := 0; step < MaxAgentStepsPerTurn; step++ {
+		service.manageContext(ctx, session, record)
 		response, err := service.callModel(ctx, session, observer)
 		if err != nil {
 			return err
 		}
 		session.Messages = append(session.Messages, response.Message)
 		if len(response.Message.ToolCalls) == 0 {
+			record.finalAnswer = response.Message.Content
 			return nil
 		}
+		record.toolsUsed = addToolNames(record.toolsUsed, response.Message.ToolCalls)
 		service.runToolCalls(ctx, session, response.Message.ToolCalls, prompter, observer, failedCallsByTool)
 		if ctx.Err() != nil {
 			return agenterrors.NewErrAgentTurnCancelled()
 		}
 	}
-
-	// 4. The model kept calling tools: stop and let the user decide.
+	// The model kept calling tools: stop and let the user decide.
 	service.dependencies.Logger.Warn("agent turn reached the step limit", "max_steps", MaxAgentStepsPerTurn)
 	return agenterrors.NewErrTooManyAgentSteps(MaxAgentStepsPerTurn)
+}
+
+// addToolNames adds the names of the called tools that are not in the list yet, in the order first called.
+func addToolNames(toolNames []string, toolCalls []openrouteradapters.ToolCall) []string {
+	for _, toolCall := range toolCalls {
+		if !containsText(toolNames, toolCall.Function.Name) {
+			toolNames = append(toolNames, toolCall.Function.Name)
+		}
+	}
+	return toolNames
+}
+
+// turnOutcome is the episode's outcome: the final answer, or why the turn stopped.
+func turnOutcome(finalAnswer string, err error) string {
+	if err != nil {
+		return stoppedOutcomePrefix + err.Error()
+	}
+	return finalAnswer
 }
 
 // callModel streams one model call and adds its usage to the session. When the provider refuses the saved
@@ -163,6 +264,7 @@ func (service *agentService) callModel(ctx context.Context, session *Session, ob
 	session.Usage.PromptTokens += response.Usage.PromptTokens
 	session.Usage.CompletionTokens += response.Usage.CompletionTokens
 	session.Usage.CostUSD += response.Usage.CostUSD
+	session.LastPromptTokens = response.Usage.PromptTokens
 	observer.ModelCallFinished(session)
 	return response, nil
 }
@@ -237,3 +339,20 @@ func dropReasoningDetails(session *Session) {
 		session.Messages[index].ReasoningDetails = json.RawMessage(nil)
 	}
 }
+
+// noMemoryService is the memory of an agent built without one (tests, or a project without a .forge folder): it
+// loads nothing and saves nothing.
+type noMemoryService struct{}
+
+func (noMemoryService) Remember(requests.RememberMemoryRequest) (bool, error) {
+	return false, agenterrors.NewErrMemoryUnavailable(agenterrors.NoMemoryFolderReason)
+}
+func (noMemoryService) Forget(requests.ForgetMemoryRequest) error {
+	return agenterrors.NewErrMemoryUnavailable(agenterrors.NoMemoryFolderReason)
+}
+func (noMemoryService) SessionContext() string            { return "" }
+func (noMemoryService) RecordEpisode(agentmodels.Episode) {}
+func (noMemoryService) CheckRemember(requests.RememberMemoryRequest) error {
+	return agenterrors.NewErrMemoryUnavailable(agenterrors.NoMemoryFolderReason)
+}
+func (noMemoryService) MemoryOverview() MemoryOverview { return MemoryOverview{} }

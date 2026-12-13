@@ -35,6 +35,8 @@ type sessionDependencies struct {
 	folder         string
 	model          string
 	newTurnContext func() (context.Context, context.CancelFunc)
+	memoryService  agent.MemoryService // nil: /memory says memory is off
+	reflectOnExit  bool
 }
 
 // Messages the screen sends to itself.
@@ -71,6 +73,9 @@ type sessionModel struct {
 	loginKey string
 	// loginModel holds the typed model while the login box asks for the framework.
 	loginModel string
+
+	// pendingModel is a model saved by /login while a turn or reflection ran; it is switched to when that ends.
+	pendingModel string
 
 	history          []string
 	historyIndex     int
@@ -150,6 +155,10 @@ func (model *sessionModel) route(message tea.Msg) tea.Cmd {
 		return model.handleTurnFinished(typed.err)
 	case loginFinishedMessage:
 		return model.handleLoginFinished(typed)
+	case reflectionFinishedMessage:
+		return model.handleReflectionFinished(typed)
+	case compactionFinishedMessage:
+		return model.handleCompactionFinished(typed)
 	default:
 		return model.routeAgentMessage(message)
 	}
@@ -231,6 +240,7 @@ func (model *sessionModel) addSubEvent(line string) {
 func (model *sessionModel) handleTurnFinished(err error) tea.Cmd {
 	model.commitStreams()
 	model.busy = false
+	model.switchToPendingModel()
 	model.runningTool = nil
 	model.subEvents = nil
 	model.closeQuestion()
@@ -251,6 +261,15 @@ func (model *sessionModel) handleTurnFinished(err error) tea.Cmd {
 		model.print(renderErrorLine(model.styles, err.Error()))
 	}
 	return nil
+}
+
+// switchToPendingModel switches the session to the model /login saved while the session was busy.
+func (model *sessionModel) switchToPendingModel() {
+	if model.pendingModel == "" {
+		return
+	}
+	model.session.Model = model.pendingModel
+	model.pendingModel = ""
 }
 
 // closeQuestion answers an open question with "input closed", so the waiting service goroutine can return.

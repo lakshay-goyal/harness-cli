@@ -34,6 +34,8 @@ type SessionServices struct {
 	EventObserver    shared.ObservedEventLogService
 	Model            string
 	ProjectDirectory string
+	MemoryService    agent.MemoryService // /memory shows and changes it
+	ReflectOnExit    bool                // leaving and /clear run the end-of-session reflection first
 }
 
 // AttachSession makes the bare `forge` command start the agent: the interactive screen on a terminal, one prompt
@@ -82,6 +84,8 @@ func runInteractiveSession(ctx context.Context, command *cobra.Command, services
 		folder:         displayFolder(services.ProjectDirectory),
 		model:          model,
 		newTurnContext: newTurnContextFrom(ctx),
+		memoryService:  services.MemoryService,
+		reflectOnExit:  services.ReflectOnExit,
 	}
 	program := tea.NewProgram(newSessionModel(dependencies, sender),
 		tea.WithInput(command.InOrStdin()), tea.WithOutput(command.OutOrStdout()), tea.WithContext(ctx))

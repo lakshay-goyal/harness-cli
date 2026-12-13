@@ -3,8 +3,6 @@ package sharedrepositories
 import (
 	"encoding/json"
 	"errors"
-	"io/fs"
-	"strings"
 
 	"harness_cli/internal/models/sharedmodels"
 	"harness_cli/internal/storage"
@@ -14,8 +12,6 @@ import (
 const (
 	// CredentialsFileName is where `forge login` saves the user's OpenRouter API key (mode 0600).
 	CredentialsFileName = "credentials.json"
-	// forgeGitignoreFileName keeps the credentials file out of git, whatever the project's own .gitignore says.
-	forgeGitignoreFileName = ".gitignore"
 )
 
 // errUnsupportedCredentialsVersion is returned for a credentials file written by a newer Forge.
@@ -76,29 +72,5 @@ func (repository *credentialsRepository) StorageLocation() string {
 // ignoreCredentialsInGit adds "credentials.json" to the forge folder's .gitignore when the line is not there yet.
 // Other lines the user wrote are kept.
 func (repository *credentialsRepository) ignoreCredentialsInGit() error {
-	existing, err := repository.fileStore.ReadFile(forgeGitignoreFileName)
-	if errors.Is(err, fs.ErrNotExist) {
-		return repository.fileStore.WriteFile(forgeGitignoreFileName, []byte(CredentialsFileName+"\n"))
-	}
-	if err != nil {
-		return err
-	}
-	if gitignoreHasLine(string(existing), CredentialsFileName) {
-		return nil
-	}
-	updated := string(existing)
-	if updated != "" && !strings.HasSuffix(updated, "\n") {
-		updated += "\n"
-	}
-	return repository.fileStore.WriteFile(forgeGitignoreFileName, []byte(updated+CredentialsFileName+"\n"))
-}
-
-// gitignoreHasLine reports whether one line of the .gitignore text is exactly wantedLine (spaces around it ignored).
-func gitignoreHasLine(text string, wantedLine string) bool {
-	for _, line := range strings.Split(text, "\n") {
-		if strings.TrimSpace(line) == wantedLine {
-			return true
-		}
-	}
-	return false
+	return AddForgeGitignoreLine(repository.fileStore, CredentialsFileName)
 }

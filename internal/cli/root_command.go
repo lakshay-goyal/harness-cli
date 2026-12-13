@@ -104,6 +104,7 @@ func newRootCommand(application *app.App) *cobra.Command {
 		AgentService: application.AgentService, LoginService: application.LoginService,
 		EventObserver: application.EventObserver, Model: application.AgentModel,
 		ProjectDirectory: application.AbsoluteProjectDirectory,
+		MemoryService:    application.AgentMemoryService, ReflectOnExit: application.AgentReflectOnExit,
 	})
 	return rootCommand
 }

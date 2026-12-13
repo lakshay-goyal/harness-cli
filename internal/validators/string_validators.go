@@ -8,6 +8,7 @@ import (
 	"fmt"
 	"regexp"
 	"strings"
+	"unicode"
 
 	"harness_cli/internal/apperrors/sharederrors"
 )
@@ -66,6 +67,25 @@ func RequireModelIdentifier(field string, value string) error {
 			continue
 		}
 		return sharederrors.NewErrInvalidInput(field, "must be a model id such as deepseek/deepseek-v4.1-flash")
+	}
+	return nil
+}
+
+// RequireSingleLine fails when the value holds a line break or any other control character (such as the escape
+// character that starts a terminal sequence). Tabs are refused too, so the value is one plain line.
+func RequireSingleLine(field string, value string) error {
+	for _, character := range value {
+		if unicode.IsControl(character) {
+			return sharederrors.NewErrInvalidInput(field, "must be one line without control characters")
+		}
+	}
+	return nil
+}
+
+// RequireNotContaining fails when the value holds the forbidden text.
+func RequireNotContaining(field string, value string, forbiddenText string) error {
+	if strings.Contains(value, forbiddenText) {
+		return sharederrors.NewErrInvalidInput(field, "must not contain "+forbiddenText)
 	}
 	return nil
 }

@@ -22,8 +22,14 @@ const slashCommandHelp = `Commands
   /effort [level]    show or change how hard the model thinks: low, medium, high or off
   /tools             list the tools the agent can call
   /cost              show the tokens and cost of this session
-  /clear             start a new conversation
-  /exit              leave Forge
+  /memory            show what Forge remembers (global and this project)
+  /memory remember <global|project> <fact|procedure> <name>: <description>
+  /memory forget <global|project> <fact|procedure> <name>
+  /memory reflect    propose memory changes from this conversation now
+  /compact [focus]   shrink the conversation: lossless steps, then a summary (focus: what to keep in detail)
+  /compact lossless  only the lossless steps: no model call, nothing lost
+  /clear             start a new conversation (offers to save what it learned first)
+  /exit              leave Forge (offers to save what it learned first)
 
 Keys
   enter              send            ctrl+j / alt+enter   new line
@@ -101,8 +107,12 @@ func (model *sessionModel) handleControlC() tea.Cmd {
 }
 
 // quit leaves the session: it cancels a running turn, so its tools stop and an open question is released, and lets
-// Update quit once everything queued for the scrollback is printed.
+// Update quit once everything queued for the scrollback is printed. When the conversation taught Forge something
+// new and no turn runs, it first runs the end-of-session reflection, then quits.
 func (model *sessionModel) quit() tea.Cmd {
+	if !model.busy && model.reflectionIsDue() {
+		return model.startReflection(afterReflectionQuit)
+	}
 	model.interruptTurn()
 	model.closeQuestion()
 	model.closeLoginInput()
@@ -183,7 +193,7 @@ func (model *sessionModel) runSlashCommand(line string) tea.Cmd {
 	if len(fields) > 1 {
 		argument = fields[1]
 	}
-	model.print(model.styles.dim.Render(glyphPrompt + " " + line))
+	model.print(model.styles.dim.Render(glyphPrompt + " " + sanitizeScreenText(echoedCommandLine(fields))))
 	switch fields[0] {
 	case "/help", "/?":
 		model.print(renderNotice(model.styles, slashCommandHelp))
@@ -191,6 +201,36 @@ func (model *sessionModel) runSlashCommand(line string) tea.Cmd {
 		return model.quit()
 	case "/login":
 		model.openLoginInput()
+	case "/memory":
+		return model.runMemoryCommand(strings.TrimSpace(strings.TrimPrefix(line, fields[0])))
+	case "/compact":
+		return model.runCompactCommand(strings.TrimSpace(strings.TrimPrefix(line, fields[0])))
+	case "/clear":
+		if model.reflectionIsDue() {
+			return model.startReflection(afterReflectionClear)
+		}
+		model.clearConversation()
+	default:
+		model.runSettingCommand(fields[0], argument)
+	}
+	return nil
+}
+
+// echoedCommandLine is the slash command as it is shown in the scrollback. For /memory remember only the first
+// words are shown: the name and description may hold a secret that memory is about to refuse, and the scrollback
+// must never keep one (like the /login key).
+func echoedCommandLine(fields []string) string {
+	isRemember := len(fields) > 1 && fields[0] == "/memory" && fields[1] == memorySubcommandRemember
+	if isRemember && len(fields) > memoryAddressFieldCount+1 {
+		return strings.Join(fields[:memoryAddressFieldCount+1], " ") + " …"
+	}
+	return strings.Join(fields, " ")
+}
+
+// runSettingCommand runs the commands that show or change the session's settings: /model, /effort, /tools and
+// /cost.
+func (model *sessionModel) runSettingCommand(command string, argument string) {
+	switch command {
 	case "/model":
 		model.changeModel(argument)
 	case "/effort":
@@ -199,14 +239,16 @@ func (model *sessionModel) runSlashCommand(line string) tea.Cmd {
 		model.print(renderNotice(model.styles, "Tools: "+strings.Join(model.dependencies.agentService.ToolNames(), ", ")))
 	case "/cost", "/status":
 		model.print(renderNotice(model.styles, usageSummary(model.session.Model, model.usage)))
-	case "/clear":
-		model.session = model.dependencies.agentService.NewSession(model.session.Model)
-		model.usage = agent.SessionUsage{}
-		model.print(renderNotice(model.styles, "Started a new conversation. The project's files are unchanged."))
 	default:
-		model.print(renderErrorLine(model.styles, "Unknown command "+fields[0]+". Type /help for the list."))
+		model.print(renderErrorLine(model.styles, "Unknown command "+command+". Type /help for the list."))
 	}
-	return nil
+}
+
+// clearConversation starts a new session, which loads memory again.
+func (model *sessionModel) clearConversation() {
+	model.session = model.dependencies.agentService.NewSession(model.session.Model)
+	model.usage = agent.SessionUsage{}
+	model.print(renderNotice(model.styles, "Started a new conversation. The project's files are unchanged."))
 }
 
 // changeModel shows the model, or switches the session to another one.
@@ -352,11 +394,19 @@ func (model *sessionModel) handleLoginFinished(message loginFinishedMessage) tea
 		return nil
 	}
 	model.loggedIn = true
-	if message.model != "" {
+	if message.model != "" && model.busy {
+		// The running turn or reflection reads the session's model on its own goroutine; switch once it ends.
+		model.pendingModel = message.model
+	}
+	if message.model != "" && !model.busy {
 		model.session.Model = message.model
 	}
+	loggedInModel := model.session.Model
+	if message.model != "" {
+		loggedInModel = message.model
+	}
 	model.print(model.styles.bulletDone.Render(glyphBullet) + " Logged in to OpenRouter with key " + message.maskedKey +
-		" · model " + sanitizeScreenText(model.session.Model) + " · framework " + sanitizeScreenText(message.framework))
+		" · model " + sanitizeScreenText(loggedInModel) + " · framework " + sanitizeScreenText(message.framework))
 	return nil
 }
 
