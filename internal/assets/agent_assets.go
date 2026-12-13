@@ -7,3 +7,15 @@ import _ "embed"
 //
 //go:embed agent/system_prompt.md
 var AgentSystemPrompt string
+
+// AgentCompactionPrompt is the system prompt of the call that summarizes a long agent conversation when it nears
+// the model's context window.
+//
+//go:embed agent/compaction_prompt.md
+var AgentCompactionPrompt string
+
+// AgentReflectionPrompt is the system prompt of the end-of-session reflection: one call that reads the session and
+// the current memory and answers with the memory changes to make, as JSON.
+//
+//go:embed agent/reflection_prompt.md
+var AgentReflectionPrompt string

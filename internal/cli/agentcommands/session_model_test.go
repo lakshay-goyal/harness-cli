@@ -17,20 +17,49 @@ import (
 	"harness_cli/internal/services/shared"
 )
 
-// fakeAgentService records the prompts it gets and finishes every turn with turnError.
+// fakeAgentService records the prompts it gets and finishes every turn with turnError. Each turn adds to the
+// session's TurnCount like the real service. A reflection asks reflectionQuestion through the prompter when it is
+// set, then returns reflectionOutcome and reflectionError.
 type fakeAgentService struct {
-	prompts   []string
-	turnError error
+	prompts            []string
+	turnError          error
+	reflections        int
+	reflectionOutcome  agent.ReflectionOutcome
+	reflectionError    error
+	reflectionQuestion *sharedmodels.Question
+	reflectionAnswer   sharedmodels.Answer
+	compactRequests    []requests.CompactConversationRequest
+	compactOutcome     agent.CompactionOutcome
+	compactError       error
+}
+
+func (service *fakeAgentService) CompactSession(_ context.Context, _ *agent.Session, request requests.CompactConversationRequest) (agent.CompactionOutcome, error) {
+	service.compactRequests = append(service.compactRequests, request)
+	return service.compactOutcome, service.compactError
 }
 
 func (service *fakeAgentService) NewSession(model string) *agent.Session {
 	return &agent.Session{Model: model, ReasoningEffort: agent.DefaultReasoningEffort}
 }
 
-func (service *fakeAgentService) RunTurn(_ context.Context, _ *agent.Session, userPrompt string, _ shared.Prompter, observer agent.Observer) error {
+func (service *fakeAgentService) RunTurn(_ context.Context, session *agent.Session, userPrompt string, _ shared.Prompter, observer agent.Observer) error {
+	session.TurnCount++
 	service.prompts = append(service.prompts, userPrompt)
 	observer.TextDelta("answer")
 	return service.turnError
+}
+
+func (service *fakeAgentService) ReflectOnSession(_ context.Context, session *agent.Session, prompter shared.Prompter) (agent.ReflectionOutcome, error) {
+	service.reflections++
+	if service.reflectionQuestion != nil {
+		answer, err := prompter.Ask(*service.reflectionQuestion)
+		if err != nil {
+			return agent.ReflectionOutcome{}, err
+		}
+		service.reflectionAnswer = answer
+	}
+	session.ReflectedTurnCount = session.TurnCount
+	return service.reflectionOutcome, service.reflectionError
 }
 
 func (service *fakeAgentService) ToolNames() []string {

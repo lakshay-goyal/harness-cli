@@ -77,7 +77,7 @@ const (
 	runSimulationDescription     = "Simulate the workflow on a virtual clock with fault injection. Every outside send is stubbed, so nothing real is sent. Returns every assertion and the timeline."
 	collectAcceptanceDescription = "Show the user sample outputs of a simulation, let them rate each one and accept or reject. The user is asked directly."
 	renderReportDescription      = "Write the HTML verification report of the latest verify run and return its path and verdict."
-	readProjectFileDescription   = "Read a text file inside the project (for example .forge/spec.yaml, .forge/intent.yaml, a generated node). Secret files (.env, credentials) are never readable."
+	readProjectFileDescription   = "Read a text file inside the project (for example .forge/spec.yaml, .forge/intent.yaml, a generated node). Find what you need with grep_project or list_project_files first, then read only the lines you need: offset is the first line (counting from 1), limit the number of lines (default 400, at most 2000). A small file comes back whole; a long file, or any read with offset or limit, comes back as a window under a header such as \"lines 120-180 of 950\". Secret files (.env, credentials) are never readable."
 	askUserDescription           = "Ask the user one question and wait for the answer. Use only for decisions no other tool asks. Never ask for a secret. Read .forge/answers.json first and do not ask what is already answered there. Write the question in short, plain words a non-technical person understands. The answer is saved, and the same question is answered from .forge/answers.json without asking again; set ask_again only when the user wants to change that answer."
 )
 
@@ -89,12 +89,20 @@ const (
 	runDesignSchema         = `{"type":"object","properties":{"variants":{"type":"integer","minimum":2,"maximum":3,"description":"how many variants to propose (default 3)"}},"additionalProperties":false}`
 	runSimulationSchema     = `{"type":"object","properties":{"window":{"type":"string","description":"virtual time to simulate, <n>h or <n>d, between 1h and 90d (default 7d)"},"faults":{"type":"boolean","description":"inject faults: timeouts, rate limits, bad data (default true)"}},"additionalProperties":false}`
 	collectAcceptanceSchema = `{"type":"object","properties":{"simulation_run_id":{"type":"string","description":"the run_id from run_simulation; blank takes the latest"}},"additionalProperties":false}`
-	readProjectFileSchema   = `{"type":"object","properties":{"path":{"type":"string","description":"path relative to the project folder"}},"required":["path"],"additionalProperties":false}`
+	readProjectFileSchema   = `{"type":"object","properties":{"path":{"type":"string","description":"path relative to the project folder"},"offset":{"type":"integer","minimum":1,"description":"first line to read, counting from 1"},"limit":{"type":"integer","minimum":1,"maximum":2000,"description":"number of lines to read; default 400"}},"required":["path"],"additionalProperties":false}`
 	askUserSchema           = `{"type":"object","properties":{"question":{"type":"string"},"options":{"type":"array","items":{"type":"string"},"description":"choices to offer; leave empty for a free-text answer"},"ask_again":{"type":"boolean","description":"true only when the user wants to change an earlier answer to this same question"}},"required":["question"],"additionalProperties":false}`
 )
 
-// secretFileNames are files read_project_file never opens, whatever folder they are in.
-var secretFileNames = []string{".env", "credentials.json"}
+// secretFileNames are files read_project_file, grep_project and list_project_files never open or show, whatever
+// folder they are in: env files, credential stores of common tools, and private keys.
+var secretFileNames = []string{
+	".env", ".envrc", "credentials.json", "credentials", "secrets.json", "secrets.yaml", "secrets.yml",
+	".netrc", ".npmrc", ".pypirc", ".git-credentials", "id_rsa", "id_dsa", "id_ecdsa", "id_ed25519",
+	"terraform.tfvars", "terraform.tfstate",
+}
+
+// secretFileExtensions are endings of private key and certificate store files that are never opened.
+var secretFileExtensions = []string{".pem", ".key", ".p12", ".pfx", ".jks", ".keystore"}
 
 // projectStatusOutput is what project_status returns.
 type projectStatusOutput struct {
@@ -459,15 +467,22 @@ func (toolbox *Toolbox) renderReport(_ context.Context, _ json.RawMessage, _ sha
 	return toolbox.dependencies.ReportRenderService.RenderReportFile(monitor.ReportRenderOptions{})
 }
 
-// readProjectFileArguments are the arguments of read_project_file.
+// readProjectFileArguments are the arguments of read_project_file. Offset and limit are optional; 0 means not given.
 type readProjectFileArguments struct {
-	Path string `json:"path"`
+	Path   string `json:"path"`
+	Offset int    `json:"offset"`
+	Limit  int    `json:"limit"`
 }
 
-// readProjectFile reads one text file inside the project, never a secret file and never outside the folder.
+// readProjectFile reads one text file inside the project, never a secret file and never outside the folder. A
+// small file comes back whole; a long one, or a read with offset or limit, comes back as a line window.
 func (toolbox *Toolbox) readProjectFile(_ context.Context, arguments json.RawMessage, _ shared.Prompter) (any, error) {
 	var input readProjectFileArguments
-	if err := decodeToolArguments("read_project_file", arguments, &input); err != nil {
+	if err := decodeToolArguments(readProjectFileToolName, arguments, &input); err != nil {
+		return nil, err
+	}
+	offset, limit, err := boundedLineWindow(input.Offset, input.Limit)
+	if err != nil {
 		return nil, err
 	}
 	absolutePath, err := guardProjectFilePath(toolbox.settings.ProjectDirectory, input.Path)
@@ -478,14 +493,10 @@ func (toolbox *Toolbox) readProjectFile(_ context.Context, arguments json.RawMes
 	if err != nil {
 		return nil, err
 	}
-	content, err := readRegularFileStart(absolutePath)
-	if err != nil {
-		return nil, agenterrors.NewErrProjectFileRefused(input.Path, err.Error())
+	if input.Offset == 0 && input.Limit == 0 {
+		return readWholeFileOrFirstLines(input.Path, absolutePath)
 	}
-	if len(content) > maxProjectFileBytes {
-		return string(content[:maxProjectFileBytes]) + toolResultCutNotice, nil
-	}
-	return string(content), nil
+	return readLineWindow(input.Path, absolutePath, offset, limit)
 }
 
 // errNotARegularFile and errUnreadableFile are the reasons the model sees; they never name a path on this computer.
@@ -494,19 +505,11 @@ var (
 	errUnreadableFile  = errors.New("it does not exist or cannot be read")
 )
 
-// readRegularFileStart reads at most maxProjectFileBytes+1 bytes of a regular file. A pipe or device is refused
-// before it is opened, because reading one could block the turn forever.
+// readRegularFileStart reads at most maxProjectFileBytes+1 bytes of a regular file.
 func readRegularFileStart(absolutePath string) ([]byte, error) {
-	information, err := os.Lstat(absolutePath)
+	file, _, err := openRegularFile(absolutePath)
 	if err != nil {
-		return nil, errUnreadableFile
-	}
-	if !information.Mode().IsRegular() {
-		return nil, errNotARegularFile
-	}
-	file, err := os.Open(absolutePath)
-	if err != nil {
-		return nil, errUnreadableFile
+		return nil, err
 	}
 	defer file.Close()
 	content, err := io.ReadAll(io.LimitReader(file, maxProjectFileBytes+1))
@@ -514,6 +517,23 @@ func readRegularFileStart(absolutePath string) ([]byte, error) {
 		return nil, errUnreadableFile
 	}
 	return content, nil
+}
+
+// openRegularFile opens a regular file and returns its size. A pipe or device is refused before it is opened,
+// because reading one could block the turn forever.
+func openRegularFile(absolutePath string) (*os.File, int64, error) {
+	information, err := os.Lstat(absolutePath)
+	if err != nil {
+		return nil, 0, errUnreadableFile
+	}
+	if !information.Mode().IsRegular() {
+		return nil, 0, errNotARegularFile
+	}
+	file, err := os.Open(absolutePath)
+	if err != nil {
+		return nil, 0, errUnreadableFile
+	}
+	return file, information.Size(), nil
 }
 
 // askUserArguments are the arguments of ask_user.
@@ -640,13 +660,11 @@ func guardLinkTarget(projectDirectory string, requestedPath string, absolutePath
 }
 
 // isSecretFileName reports whether a file holds secrets: .env, .env.local and the like (but not .env.example),
-// and credentials.json. Case is ignored, because macOS opens .ENV as .env.
+// the names in secretFileNames and the endings in secretFileExtensions. Case is ignored, because macOS opens .ENV as .env.
 func isSecretFileName(fileName string) bool {
 	baseName := strings.ToLower(fileName)
-	for _, secretFileName := range secretFileNames {
-		if baseName == secretFileName {
-			return true
-		}
+	if containsText(secretFileNames, baseName) || containsText(secretFileExtensions, filepath.Ext(baseName)) {
+		return true
 	}
 	return strings.HasPrefix(baseName, ".env.") && baseName != ".env.example"
 }

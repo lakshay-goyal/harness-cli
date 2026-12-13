@@ -65,3 +65,23 @@ func TestResearchStepFailedSaysWhatIsDoneAndKeepsTheCauseExitCode(t *testing.T) 
 		t.Errorf("errors.As does not reach the ErrQuoteVerificationAborted cause")
 	}
 }
+
+func TestInvalidSearchPatternNamesThePatternAndReachesTheCause(t *testing.T) {
+	cause := errors.New("missing closing )")
+
+	err := NewErrInvalidSearchPattern("func (", cause)
+
+	var invalidPattern *ErrInvalidSearchPattern
+	if !errors.As(err, &invalidPattern) {
+		t.Fatalf("error %T is not an ErrInvalidSearchPattern", err)
+	}
+	if invalidPattern.Error() != `the search pattern "func (" is not valid: missing closing )` {
+		t.Errorf("Error() = %q", invalidPattern.Error())
+	}
+	if invalidPattern.ExitCode() != sharederrors.ExitCodeInvalidInput || invalidPattern.ErrorCode() != "agent_invalid_search_pattern" {
+		t.Errorf("ExitCode() = %d, ErrorCode() = %q", invalidPattern.ExitCode(), invalidPattern.ErrorCode())
+	}
+	if !errors.Is(err, cause) {
+		t.Errorf("errors.Is does not reach the cause")
+	}
+}

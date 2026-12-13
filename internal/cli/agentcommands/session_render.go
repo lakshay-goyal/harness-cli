@@ -130,7 +130,7 @@ func renderErrorLine(styles sessionStyles, message string) string {
 
 // renderNotice draws a short dim system line, such as the answer to a slash command.
 func renderNotice(styles sessionStyles, message string) string {
-	return indentLines(styles.dim.Render(message), "  ")
+	return indentLines(styles.dim.Render(sanitizeScreenText(message)), "  ")
 }
 
 // renderSpinnerLine draws the working line: the turning star, the verb, the time and the hint to interrupt.
