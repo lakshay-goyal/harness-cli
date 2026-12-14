@@ -7,11 +7,11 @@ import (
 	"harness_cli/internal/adapters/openrouteradapters"
 )
 
-// offloadOldToolResults moves every big tool result except the newest recentToolResultsKept into a
+// OffloadOldToolResults moves every big tool result except the newest recentToolResultsKept into a
 // .forge/context/ file and leaves a pointer with a short preview, so nothing is lost. A result that looks like it
 // holds a secret is never written to disk; it stays for clearOldToolResults. Without a ContextRepository or a
 // SecretScanner nothing is moved. It returns how many results it moved.
-func (service *agentService) offloadOldToolResults(session *Session) int {
+func (service *AgentServiceImpl) OffloadOldToolResults(session *Session) int {
 	if service.dependencies.ContextRepository == nil || service.dependencies.SecretScanner == nil {
 		return 0
 	}
@@ -25,7 +25,7 @@ func (service *agentService) offloadOldToolResults(session *Session) int {
 		}
 		toolResultsSeen++
 		toolName := toolNames[message.ToolCallID]
-		if toolResultsSeen <= recentToolResultsKept || !isClearableToolResult(toolName, message.Content) {
+		if toolResultsSeen <= RecentToolResultsKept || !isClearableToolResult(toolName, message.Content) {
 			continue
 		}
 		if service.offloadToolResult(session.ID, toolName, message) {
@@ -41,11 +41,11 @@ func (service *agentService) offloadOldToolResults(session *Session) int {
 // offloadToolResult saves one result and replaces it with the pointer. It reports false, and leaves the result
 // as it was, when the result looks like it holds a secret, the pointer would not be shorter, or the file cannot
 // be written.
-func (service *agentService) offloadToolResult(sessionID string, toolName string, message *openrouteradapters.ChatMessage) bool {
+func (service *AgentServiceImpl) offloadToolResult(sessionID string, toolName string, message *openrouteradapters.ChatMessage) bool {
 	if len(service.dependencies.SecretScanner.FindLiteralSecrets(message.Content)) > 0 {
 		return false
 	}
-	fileName := offloadFileName(service.dependencies.CurrentTime().UTC().Format(offloadTimeFormat), sessionID, message.ToolCallID)
+	fileName := OffloadFileName(service.dependencies.CurrentTime().UTC().Format(offloadTimeFormat), sessionID, message.ToolCallID)
 	pointer := fmt.Sprintf(offloadedToolResultFormat, toolName, len(message.Content),
 		offloadedResultsDisplayFolder+service.dependencies.ContextRepository.ToolResultPath(fileName), resultPreview(message.Content))
 	if len(pointer) >= len(message.Content) {
@@ -59,9 +59,9 @@ func (service *agentService) offloadToolResult(sessionID string, toolName string
 	return true
 }
 
-// offloadFileName is "<save time>-<session id>-<call id>", with only letters, digits, dots, dashes and
+// OffloadFileName is "<save time>-<session id>-<call id>", with only letters, digits, dots, dashes and
 // underscores. The save time comes first, so the names sort oldest first across every session.
-func offloadFileName(saveTime string, sessionID string, callID string) string {
+func OffloadFileName(saveTime string, sessionID string, callID string) string {
 	if sessionID == "" {
 		sessionID = unknownSessionFilePart
 	}
@@ -83,12 +83,12 @@ func safeFileNamePart(text string) string {
 
 // resultPreview is the first offloadPreviewLines lines of a result, each cut to offloadPreviewLineLength.
 func resultPreview(content string) string {
-	lines := strings.SplitN(content, "\n", offloadPreviewLines+1)
-	if len(lines) > offloadPreviewLines {
-		lines = append(lines[:offloadPreviewLines], "…")
+	lines := strings.SplitN(content, "\n", OffloadPreviewLines+1)
+	if len(lines) > OffloadPreviewLines {
+		lines = append(lines[:OffloadPreviewLines], "…")
 	}
 	for index, line := range lines {
-		lines[index] = cutText(line, offloadPreviewLineLength, "…")
+		lines[index] = cutText(line, OffloadPreviewLineLength, "…")
 	}
 	return strings.Join(lines, "\n")
 }
@@ -96,14 +96,14 @@ func resultPreview(content string) string {
 // trimOffloadedResults deletes the oldest moved results beyond maxOffloadedResults. Files of the current session
 // are never deleted, because its pointers still name them. A failure is only logged: old files take disk space
 // but never break a session.
-func (service *agentService) trimOffloadedResults(sessionID string) {
+func (service *AgentServiceImpl) trimOffloadedResults(sessionID string) {
 	saved, err := service.dependencies.ContextRepository.ListToolResults()
 	if err != nil {
 		service.dependencies.Logger.Warn("could not list moved tool results", "error", err)
 		return
 	}
 	currentSessionPart := "-" + safeFileNamePart(sessionID) + "-"
-	toDelete := len(saved) - maxOffloadedResults
+	toDelete := len(saved) - MaxOffloadedResults
 	for index := 0; index < len(saved) && toDelete > 0; index++ {
 		if sessionID != "" && strings.Contains(saved[index], currentSessionPart) {
 			continue

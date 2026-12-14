@@ -211,7 +211,7 @@ func (service *holisticJudgeService) JudgeSimulation(ctx context.Context, simula
 		return service.finishWithoutCriteria(simulationRunID), nil
 	}
 	// 6. Build the materials: intent, adopted gaps and a capped sample of the simulation (R07–R10).
-	inputs.selectedLedgerLines = selectLedgerLines(len(inputs.simulation.Ledger), labelledLedgerLines(humanLabels))
+	inputs.selectedLedgerLines = SelectLedgerLines(len(inputs.simulation.Ledger), labelledLedgerLines(humanLabels))
 	request, err := service.newHolisticJudgeRequest(inputs)
 	if err != nil {
 		return HolisticJudgeOutcome{}, service.logHolisticJudgeStopped(simulationRunID, err)
@@ -805,7 +805,7 @@ func buildJudgeMaterials(inputs judgeInputs) ([]byte, error) {
 	if err != nil {
 		return nil, err
 	}
-	excerpt, transcriptTotal := transcriptExcerpt(simulation.Transcript)
+	excerpt, transcriptTotal := TranscriptExcerpt(simulation.Transcript)
 	materials := judgeMaterials{
 		Workflow:        simulation.Summary.Workflow,
 		SimulationRunID: inputs.simulationRunID,
@@ -854,7 +854,7 @@ func adoptedGaps(gapList *researchmodels.GapList) []judgedGap {
 func judgedLedgerOutputs(ledger []verifymodels.LedgerEntry, selectedLines []int) ([]any, error) {
 	outputs := []any{}
 	for _, line := range selectedLines {
-		output, err := ledgerOutput(line, ledger[line-1])
+		output, err := LedgerOutput(line, ledger[line-1])
 		if err != nil {
 			return nil, err
 		}
@@ -875,10 +875,10 @@ func judgedSimulationFailures(failures []verifymodels.SimulationFailure) []judge
 	return judged
 }
 
-// selectLedgerLines picks at most maxJudgedLedgerEntries 1-based ledger lines: every labelled line first
+// SelectLedgerLines picks at most maxJudgedLedgerEntries 1-based ledger lines: every labelled line first
 // (lowest first), then lines spread evenly over the ledger. The result is in line order and depends only on
 // its input, so the same files always give the same selection (R08).
-func selectLedgerLines(total int, labelled []int) []int {
+func SelectLedgerLines(total int, labelled []int) []int {
 	chosen := map[int]bool{}
 	if total <= maxJudgedLedgerEntries {
 		for line := 1; line <= total; line++ {
@@ -910,9 +910,9 @@ func sortedHolisticLines(chosen map[int]bool) []int {
 	return lines
 }
 
-// ledgerOutput is one ledger entry as the judge sees it: whole when its JSON is at most maxJudgedEntryBytes
+// LedgerOutput is one ledger entry as the judge sees it: whole when its JSON is at most maxJudgedEntryBytes
 // bytes, otherwise a truncated form whose prefix ends on a whole UTF-8 character (R09).
-func ledgerOutput(line int, entry verifymodels.LedgerEntry) (any, error) {
+func LedgerOutput(line int, entry verifymodels.LedgerEntry) (any, error) {
 	outputID := holisticLedgerOutputPrefix + strconv.Itoa(line)
 	entryJSON, err := encodeHolisticJSON(entry, "")
 	if err != nil {
@@ -936,9 +936,9 @@ const (
 	holisticApprovalDecidedEvent  = "approval_decided"
 )
 
-// transcriptExcerpt keeps, in seq order, the first maxTranscriptExcerptEvents faults, kills, restarts,
+// TranscriptExcerpt keeps, in seq order, the first maxTranscriptExcerptEvents faults, kills, restarts,
 // approvals and failed fires. It also returns how many events the transcript has in all.
-func transcriptExcerpt(events []verifymodels.TranscriptEvent) ([]verifymodels.TranscriptEvent, int) {
+func TranscriptExcerpt(events []verifymodels.TranscriptEvent) ([]verifymodels.TranscriptEvent, int) {
 	eventsBySeq := append([]verifymodels.TranscriptEvent{}, events...)
 	sort.SliceStable(eventsBySeq, func(first int, second int) bool {
 		return eventsBySeq[first].Seq < eventsBySeq[second].Seq

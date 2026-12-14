@@ -70,7 +70,7 @@ type DeployConfig struct {
 
 // LoadDeployConfig reads the deploy settings from the environment.
 func LoadDeployConfig() (DeployConfig, error) {
-	deployerChoice, err := readChoiceEnvOrDefault(DeployerEnvName, deployerAuto, allowedDeployerChoices)
+	deployerChoice, err := ReadChoiceEnvOrDefault(DeployerEnvName, deployerAuto, allowedDeployerChoices)
 	if err != nil {
 		return DeployConfig{}, err
 	}
@@ -110,7 +110,7 @@ func ResolveDeployerName(choice string, operatingSystem string) string {
 
 // readDeployRunTimeout reads FORGE_DEPLOY_RUN_TIMEOUT and checks that it is between 1 minute and 24 hours.
 func readDeployRunTimeout() (time.Duration, error) {
-	runTimeout, err := readDurationEnvOrDefault(DeployRunTimeoutEnvName, DefaultDeployRunTimeout)
+	runTimeout, err := ReadDurationEnvOrDefault(DeployRunTimeoutEnvName, DefaultDeployRunTimeout)
 	if err != nil {
 		return 0, err
 	}

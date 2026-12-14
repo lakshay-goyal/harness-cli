@@ -29,12 +29,12 @@ const (
 
 	defaultListDepth      = 3
 	maxListDepth          = 8
-	maxListedEntries      = 200
+	MaxListedEntries      = 200
 	defaultGrepResults    = 50
 	maxGrepResults        = 200
 	maxGrepFileBytes      = 1 << 20
 	binaryCheckBytes      = 8000
-	maxGrepLineCharacters = 200
+	MaxGrepLineCharacters = 200
 	// maxGrepFilesSearched bounds how many files one grep_project call reads, so a search that matches nothing
 	// cannot read a whole large tree.
 	maxGrepFilesSearched = 5000
@@ -44,7 +44,7 @@ const (
 	maxLineWindowFileBytes = 4 << 20
 	// lineWindowCharacterBudget keeps a line window under the toolbox's result cap, so the header's line range is
 	// exactly what the model sees.
-	lineWindowCharacterBudget = maxToolResultLength - 1000
+	lineWindowCharacterBudget = MaxToolResultLength - 1000
 )
 
 // Descriptions and JSON Schemas of the search tools, as the model sees them.
@@ -74,8 +74,8 @@ type listProjectFilesArguments struct {
 	MaxDepth int    `json:"max_depth"`
 }
 
-// listProjectFiles lists the files and folders under a project folder, one relative path per line.
-func (toolbox *Toolbox) listProjectFiles(ctx context.Context, arguments json.RawMessage, _ shared.Prompter) (any, error) {
+// ListProjectFiles lists the files and folders under a project folder, one relative path per line.
+func (toolbox *Toolbox) ListProjectFiles(ctx context.Context, arguments json.RawMessage, _ shared.Prompter) (any, error) {
 	var input listProjectFilesArguments
 	if err := decodeToolArguments(listProjectFilesToolName, arguments, &input); err != nil {
 		return nil, err
@@ -110,8 +110,8 @@ type grepProjectArguments struct {
 	MaxResults int    `json:"max_results"`
 }
 
-// grepProject finds the lines of the project's text files that match a regular expression.
-func (toolbox *Toolbox) grepProject(ctx context.Context, arguments json.RawMessage, _ shared.Prompter) (any, error) {
+// GrepProject finds the lines of the project's text files that match a regular expression.
+func (toolbox *Toolbox) GrepProject(ctx context.Context, arguments json.RawMessage, _ shared.Prompter) (any, error) {
 	var input grepProjectArguments
 	if err := decodeToolArguments(grepProjectToolName, arguments, &input); err != nil {
 		return nil, err
@@ -224,7 +224,7 @@ func isHiddenFromSearch(entry fs.DirEntry) bool {
 	if entry.IsDir() {
 		return isIgnoredDirectoryName(entry.Name())
 	}
-	return isSecretFileName(entry.Name())
+	return IsSecretFileName(entry.Name())
 }
 
 // isIgnoredDirectoryName reports whether a folder is one of ignoredDirectoryNames.
@@ -308,7 +308,7 @@ func (listing *fileListing) add(path string, entry fs.DirEntry) {
 	if !matchesFileNameGlob(listing.pattern, entry.Name()) {
 		return
 	}
-	if len(listing.entries) >= maxListedEntries {
+	if len(listing.entries) >= MaxListedEntries {
 		listing.leftOut++
 		return
 	}
@@ -408,7 +408,7 @@ func (search *projectSearch) searchFile(path string, entry fs.DirEntry) {
 			search.wasCut = true
 			return
 		}
-		shownLine := cutToCharacters(strings.TrimSpace(line), maxGrepLineCharacters)
+		shownLine := cutToCharacters(strings.TrimSpace(line), MaxGrepLineCharacters)
 		search.matches = append(search.matches, fmt.Sprintf("%s:%d: %s", shownPath, index+1, shownLine))
 	}
 }

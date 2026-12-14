@@ -136,7 +136,7 @@ func buildSlotState(intent *intakemodels.IntentContract, slot intakemodels.Recip
 		return state
 	}
 	state.Confidence = intakemodels.SlotConfidenceHigh
-	assumption, found := findAssumption(intent, slot.ID)
+	assumption, found := FindAssumption(intent, slot.ID)
 	state.Assumed = found && assumption.Assumed
 	return state
 }
@@ -146,7 +146,7 @@ func readSlotValue(intent *intakemodels.IntentContract, slot intakemodels.Recipe
 	if slot.IntentField != intentFieldNone && isIntentFieldKnown(slot.IntentField) {
 		return readIntentField(intent, slot.IntentField)
 	}
-	assumption, found := findAssumption(intent, slot.ID)
+	assumption, found := FindAssumption(intent, slot.ID)
 	if !found || IsBlank(assumption.Value) {
 		return false, ""
 	}
@@ -453,7 +453,7 @@ func isKnownCriterionCheck(check string) bool {
 func (engine *slotEngine) findVagueTerm(text string) (string, bool) {
 	textWords := splitCriterionWords(text)
 	for _, termWords := range engine.vagueTerms {
-		if containsWordRun(textWords, termWords) {
+		if ContainsWordRun(textWords, termWords) {
 			return strings.Join(termWords, " "), true
 		}
 	}

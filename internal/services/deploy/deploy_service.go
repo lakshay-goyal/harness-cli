@@ -354,7 +354,7 @@ func (service *deployService) loadSpecAndSchedule(intent *intakemodels.IntentCon
 }
 
 // buildEntryAndDeployment builds the scheduler entry (every path in it checked) and the canary deployment.
-func (service *deployService) buildEntryAndDeployment(intent *intakemodels.IntentContract, spec *designmodels.WorkflowSpec, schedule cron.Schedule, workflowZone *time.Location, project runnableProject) (deployadapters.SchedulerEntry, *deploymodels.Deployment, error) {
+func (service *deployService) buildEntryAndDeployment(intent *intakemodels.IntentContract, spec *designmodels.WorkflowSpec, schedule cron.Schedule, workflowZone *time.Location, project RunnableProject) (deployadapters.SchedulerEntry, *deploymodels.Deployment, error) {
 	entry, err := service.buildSchedulerEntry(schedule, workflowZone, project)
 	if err != nil {
 		return deployadapters.SchedulerEntry{}, nil, err
@@ -622,55 +622,55 @@ func deployScheduleOfSpec(spec *designmodels.WorkflowSpec, intent *intakemodels.
 	return schedule, workflowZone, nil
 }
 
-// runnableProject is what a scheduled run starts: the framework picked in intake and the absolute programs.
-type runnableProject struct {
+// RunnableProject is what a scheduled run starts: the framework picked in intake and the absolute programs.
+type RunnableProject struct {
 	framework  string
-	nodePath   string
-	pythonPath string // "" unless the framework's export is a Python project
+	NodePath   string
+	PythonPath string // "" unless the framework's export is a Python project
 }
 
 // findRunnableProject returns the absolute path of node (it goes into the scheduler entry), checks that the project
 // folder holds the compiled src/main.ts, and for a framework export also finds its program and entry file.
-func (service *deployService) findRunnableProject(intent *intakemodels.IntentContract) (runnableProject, error) {
-	project := runnableProject{framework: intake.FrameworkOf(intent)}
+func (service *deployService) findRunnableProject(intent *intakemodels.IntentContract) (RunnableProject, error) {
+	project := RunnableProject{framework: intake.FrameworkOf(intent)}
 	if !intake.IsKnownFramework(project.framework) {
 		service.logger.Error("the picked framework is unknown", "framework", project.framework)
-		return runnableProject{}, builderrors.NewErrUnknownFramework(project.framework, intake.KnownFrameworks())
+		return RunnableProject{}, builderrors.NewErrUnknownFramework(project.framework, intake.KnownFrameworks())
 	}
 	nodePath, err := service.processRunner.LookPath(service.settings.NodeCommand)
 	if err != nil {
-		return runnableProject{}, deployerrors.NewErrDeployDependencyUnavailable(deployNodeProgramName, deployNodeNotFoundReason, err)
+		return RunnableProject{}, deployerrors.NewErrDeployDependencyUnavailable(deployNodeProgramName, deployNodeNotFoundReason, err)
 	}
-	project.nodePath = nodePath
+	project.NodePath = nodePath
 	if err := service.guardCompiledProjectExists(); err != nil {
-		return runnableProject{}, err
+		return RunnableProject{}, err
 	}
 	if err := service.guardFrameworkExportExists(project.framework); err != nil {
-		return runnableProject{}, err
+		return RunnableProject{}, err
 	}
 	if !intake.IsPythonFamilyFramework(project.framework) {
 		return project, nil
 	}
 	pythonPath, err := service.processRunner.LookPath(service.settings.PythonCommand)
 	if err != nil {
-		return runnableProject{}, deployerrors.NewErrDeployDependencyUnavailable(deployPythonProgramName, deployPythonNotFoundReason, err)
+		return RunnableProject{}, deployerrors.NewErrDeployDependencyUnavailable(deployPythonProgramName, deployPythonNotFoundReason, err)
 	}
-	project.pythonPath = pythonPath
+	project.PythonPath = pythonPath
 	return project, nil
 }
 
 // buildSchedulerEntry builds the entry: absolute paths, a minimal PATH, the log file and no secret value (R08, D07).
 // A line break, carriage return or NUL in any path is ErrInvalidInput field path (R12).
-func (service *deployService) buildSchedulerEntry(schedule cron.Schedule, workflowZone *time.Location, project runnableProject) (deployadapters.SchedulerEntry, error) {
+func (service *deployService) buildSchedulerEntry(schedule cron.Schedule, workflowZone *time.Location, project RunnableProject) (deployadapters.SchedulerEntry, error) {
 	mode, crontabFields, intervals := PlanSchedule(schedule, workflowZone, service.settings.MachineZone, service.currentTime())
 	environment := []string{
 		deployForgeDirectoryEnvironmentName + "=" + service.settings.ForgeDirectory,
-		deployNodeCommandEnvironmentName + "=" + project.nodePath,
+		deployNodeCommandEnvironmentName + "=" + project.NodePath,
 		deployProjectDirectoryEnvironmentName + "=" + service.settings.ProjectDirectory,
-		deployPathEnvironmentName + "=" + schedulerSearchPath(project),
+		deployPathEnvironmentName + "=" + SchedulerSearchPath(project),
 	}
-	if project.pythonPath != "" {
-		environment = append(environment, deployPythonCommandEnvironmentName+"="+project.pythonPath)
+	if project.PythonPath != "" {
+		environment = append(environment, deployPythonCommandEnvironmentName+"="+project.PythonPath)
 	}
 	sort.Strings(environment)
 	entry := deployadapters.SchedulerEntry{
@@ -689,11 +689,11 @@ func (service *deployService) buildSchedulerEntry(schedule cron.Schedule, workfl
 	return entry, nil
 }
 
-// schedulerSearchPath is node's folder, python's folder when it is another one, then the system folders.
-func schedulerSearchPath(project runnableProject) string {
-	searchPath := filepath.Dir(project.nodePath)
-	if project.pythonPath != "" && filepath.Dir(project.pythonPath) != searchPath {
-		searchPath += ":" + filepath.Dir(project.pythonPath)
+// SchedulerSearchPath is node's folder, python's folder when it is another one, then the system folders.
+func SchedulerSearchPath(project RunnableProject) string {
+	searchPath := filepath.Dir(project.NodePath)
+	if project.PythonPath != "" && filepath.Dir(project.PythonPath) != searchPath {
+		searchPath += ":" + filepath.Dir(project.PythonPath)
 	}
 	return searchPath + ":" + deploySchedulerSystemPath
 }

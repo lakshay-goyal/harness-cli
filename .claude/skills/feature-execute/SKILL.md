@@ -16,7 +16,7 @@ argument-hint: "<feature folder> <spec id>"
 2. Validate after every row:
    ```bash
    go build ./... && go vet ./... && make fmt-check
-   go test ./internal/<package>/...
+   go test ./tests/internal/<package>/...
    ```
 3. Mark the row green in your working notes. Don't edit the manifest.
 

@@ -58,15 +58,15 @@ type AgentDefinition struct {
 	Effects          string                       `json:"effects"`
 	OutputSchemaName string                       `json:"output_schema_name,omitempty"`
 	OutputSchema     map[string]any               `json:"output_schema,omitempty"`
-	Inputs           map[string]agentInputBinding `json:"inputs"`
+	Inputs           map[string]AgentInputBinding `json:"inputs"`
 	DataEgress       []string                     `json:"data_egress"`
 	Secrets          []string                     `json:"secrets"`
 	Covers           []string                     `json:"covers"`
-	Trigger          agentTriggerDefinition       `json:"trigger"`
+	Trigger          AgentTriggerDefinition       `json:"trigger"`
 }
 
-// agentTriggerDefinition is the trigger the compiled agent documents.
-type agentTriggerDefinition struct {
+// AgentTriggerDefinition is the trigger the compiled agent documents.
+type AgentTriggerDefinition struct {
 	Type     string `json:"type"`
 	Cron     string `json:"cron,omitempty"`
 	Every    string `json:"every,omitempty"`
@@ -117,7 +117,7 @@ func (target *AgentSDKTarget) Compile(spec *designmodels.WorkflowSpec, intent *i
 		return buildmodels.CompileResult{}, err
 	}
 	// 4. Turn the spec into the agent definition; anything the target cannot map stops here, before any write.
-	definition, err := buildAgentDefinition(spec, intent, specHash)
+	definition, err := BuildAgentDefinition(spec, intent, specHash)
 	if err != nil {
 		return buildmodels.CompileResult{}, err
 	}
@@ -140,9 +140,9 @@ func (target *AgentSDKTarget) Compile(spec *designmodels.WorkflowSpec, intent *i
 	return buildAgentSDKCompileResult(spec, specHash, renderedFiles, keptPaths, out.RootDirectory()), nil
 }
 
-// buildAgentDefinition checks the whole spec and builds the agent definition (R02 to R11).
+// BuildAgentDefinition checks the whole spec and builds the agent definition (R02 to R11).
 // It finds the agent root again on purpose: the §4.1 signature carries only the spec, so it must not trust its caller.
-func buildAgentDefinition(spec *designmodels.WorkflowSpec, intent *intakemodels.IntentContract, specHash string) (AgentDefinition, error) {
+func BuildAgentDefinition(spec *designmodels.WorkflowSpec, intent *intakemodels.IntentContract, specHash string) (AgentDefinition, error) {
 	agentNode, triggerNodeIdentifier, err := findAgentRoot(spec)
 	if err != nil {
 		return AgentDefinition{}, err
@@ -151,11 +151,11 @@ func buildAgentDefinition(spec *designmodels.WorkflowSpec, intent *intakemodels.
 	if err != nil {
 		return AgentDefinition{}, err
 	}
-	definition.Inputs, err = mapAgentInputs(agentNode, triggerNodeIdentifier)
+	definition.Inputs, err = MapAgentInputs(agentNode, triggerNodeIdentifier)
 	if err != nil {
 		return AgentDefinition{}, err
 	}
-	definition.Trigger, err = agentTrigger(spec, intent)
+	definition.Trigger, err = AgentTrigger(spec, intent)
 	if err != nil {
 		return AgentDefinition{}, err
 	}
@@ -165,15 +165,15 @@ func buildAgentDefinition(spec *designmodels.WorkflowSpec, intent *intakemodels.
 // BuildAgentNodeDefinition builds the parts of the definition that belong to the agent node alone (R05 to R08, R10).
 // The eval runner uses it too, because an eval runs the node outside its workflow.
 func BuildAgentNodeDefinition(spec *designmodels.WorkflowSpec, node designmodels.SpecNode, specHash string) (AgentDefinition, error) {
-	toolSet, err := mapAgentTools(node)
+	toolSet, err := MapAgentTools(node)
 	if err != nil {
 		return AgentDefinition{}, err
 	}
-	outputSchema, err := agentOutputSchema(spec, node)
+	outputSchema, err := AgentOutputSchema(spec, node)
 	if err != nil {
 		return AgentDefinition{}, err
 	}
-	timeoutMilliseconds, err := agentTimeoutMilliseconds(node)
+	timeoutMilliseconds, err := AgentTimeoutMilliseconds(node)
 	if err != nil {
 		return AgentDefinition{}, err
 	}
@@ -194,16 +194,16 @@ func BuildAgentNodeDefinition(spec *designmodels.WorkflowSpec, node designmodels
 		Effects:          textOrDefault(node.Effects, designmodels.NodeEffectNone),
 		OutputSchemaName: strings.TrimSpace(node.Out.Schema),
 		OutputSchema:     outputSchema,
-		Inputs:           map[string]agentInputBinding{},
+		Inputs:           map[string]AgentInputBinding{},
 		DataEgress:       agentSDKLowerCaseList(node.DataEgress),
 		Secrets:          agentSDKTextListOrEmpty(spec.Secrets),
 		Covers:           agentSDKTextListOrEmpty(node.Covers),
-		Trigger:          agentTriggerDefinition{Type: designmodels.SpecTriggerManual},
+		Trigger:          AgentTriggerDefinition{Type: designmodels.SpecTriggerManual},
 	}, nil
 }
 
-// agentOutputSchema returns the node's output schema as strict JSON Schema, or nil when the node has none (R08).
-func agentOutputSchema(spec *designmodels.WorkflowSpec, node designmodels.SpecNode) (map[string]any, error) {
+// AgentOutputSchema returns the node's output schema as strict JSON Schema, or nil when the node has none (R08).
+func AgentOutputSchema(spec *designmodels.WorkflowSpec, node designmodels.SpecNode) (map[string]any, error) {
 	schemaName := strings.TrimSpace(node.Out.Schema)
 	if schemaName == "" {
 		return nil, nil
@@ -224,13 +224,13 @@ func agentOutputSchema(spec *designmodels.WorkflowSpec, node designmodels.SpecNo
 	return decoded, nil
 }
 
-// agentTrigger returns the spec trigger with its time zone (R11).
-func agentTrigger(spec *designmodels.WorkflowSpec, intent *intakemodels.IntentContract) (agentTriggerDefinition, error) {
+// AgentTrigger returns the spec trigger with its time zone (R11).
+func AgentTrigger(spec *designmodels.WorkflowSpec, intent *intakemodels.IntentContract) (AgentTriggerDefinition, error) {
 	timeZone, err := triggerTimeZone(spec.Trigger, intent)
 	if err != nil {
-		return agentTriggerDefinition{}, err
+		return AgentTriggerDefinition{}, err
 	}
-	return agentTriggerDefinition{Type: spec.Trigger.Type, Cron: spec.Trigger.Cron, Every: spec.Trigger.Every, TimeZone: timeZone}, nil
+	return AgentTriggerDefinition{Type: spec.Trigger.Type, Cron: spec.Trigger.Cron, Every: spec.Trigger.Every, TimeZone: timeZone}, nil
 }
 
 // BuildAgentSDKTemplateData turns the definition into the JSON texts and stub text the templates use (R18).
@@ -303,7 +303,7 @@ func (target *AgentSDKTarget) RenderProject(data AgentSDKTemplateData, agentIden
 		if err != nil {
 			return nil, err
 		}
-		outputPath, llmOwned := outputPathFor(templatePath, assets.AgentSDKProjectTemplateDirectory, agentIdentifier)
+		outputPath, llmOwned := OutputPathFor(templatePath, assets.AgentSDKProjectTemplateDirectory, agentIdentifier)
 		renderedFiles = append(renderedFiles, RenderedFile{Path: outputPath, Content: content, LLMOwned: llmOwned, Source: templatePath})
 	}
 	return renderedFiles, nil

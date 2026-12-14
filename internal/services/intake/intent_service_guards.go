@@ -83,7 +83,7 @@ func checkIntentRules(intent *intakemodels.IntentContract, contentHash string, h
 	problems = append(problems, checkSuccessCriteria(intent.SuccessCriteria)...)
 	problems = append(problems, checkBudget(intent.Budget)...)
 	problems = append(problems, checkFailurePolicy(intent.FailurePolicy)...)
-	problems = append(problems, checkAssumptions(intent.Assumptions)...)
+	problems = append(problems, CheckAssumptions(intent.Assumptions)...)
 	problems = append(problems, checkContentHash(hashError)...)
 	problems = append(problems, checkSignature(intent.Signature, contentHash, hashError)...)
 	return problems
@@ -407,8 +407,8 @@ func checkFailurePolicy(failurePolicy intakemodels.FailurePolicy) []sharedmodels
 	return problems
 }
 
-// checkAssumptions runs V30 (slot shape) and V31 (no slot twice).
-func checkAssumptions(assumptions []intakemodels.Assumption) []sharedmodels.ValidationProblem {
+// CheckAssumptions runs V30 (slot shape) and V31 (no slot twice).
+func CheckAssumptions(assumptions []intakemodels.Assumption) []sharedmodels.ValidationProblem {
 	problems := []sharedmodels.ValidationProblem{}
 	seenSlots := map[string]bool{}
 	for index, assumption := range assumptions {

@@ -1,0 +1,180 @@
+package agent_test
+
+import (
+	"context"
+	"strings"
+	"testing"
+
+	agent "harness_cli/internal/services/agent"
+
+	"harness_cli/internal/models/intakemodels"
+	"harness_cli/internal/repositories/intakerepositories"
+	"harness_cli/internal/services/intake"
+	"harness_cli/internal/storage"
+	"harness_cli/internal/testutil"
+)
+
+// newTestSavedAnswerService keeps .forge/answers.json in memory.
+func newTestSavedAnswerService() intake.SavedAnswerService {
+	repository := intakerepositories.NewSavedAnswersRepository(storage.NewMemoryFileStore())
+	return intake.NewSavedAnswerService(repository, testutil.DiscardLogger(), testutil.FixedClock())
+}
+
+// newAskUserToolbox builds a toolbox whose ask_user reads and writes the given saved answers.
+func newAskUserToolbox(t *testing.T, savedAnswers intake.SavedAnswerService) *agent.Toolbox {
+	t.Helper()
+	return agent.NewToolbox(agent.ToolboxDependencies{SavedAnswerService: savedAnswers, Logger: testutil.DiscardLogger()}, agent.ToolboxSettings{ProjectDirectory: t.TempDir()})
+}
+
+func TestAskUserSavesTheAnswerToTheAnswersFile(t *testing.T) {
+	savedAnswers := newTestSavedAnswerService()
+	toolbox := newAskUserToolbox(t, savedAnswers)
+	prompter := &testutil.FakeQuestionPrompter{AnswerValues: []string{"every hour"}}
+
+	result := toolbox.Run(context.Background(), agent.ToolCall{Name: "ask_user", Arguments: `{"question":"How often should it run?"}`}, prompter)
+
+	if result.IsError || result.Text != "every hour" {
+		t.Fatalf("result = %+v, want the answer", result)
+	}
+	saved, isSaved, err := savedAnswers.FindAnswerToQuestion("How often should it run?")
+	if err != nil || !isSaved || strings.Join(saved.Values, ",") != "every hour" || saved.Slot != "" {
+		t.Fatalf("saved = %+v (found %v, err %v), want the answer saved without a slot", saved, isSaved, err)
+	}
+}
+
+func TestAskUserAnswersARepeatedQuestionFromTheAnswersFileWithoutAsking(t *testing.T) {
+	savedAnswers := newTestSavedAnswerService()
+	if err := savedAnswers.RememberAnswer(intakemodels.SavedAnswer{Question: "Which schedule should it use?", Values: []string{"every hour"}}); err != nil {
+		t.Fatal(err)
+	}
+	toolbox := newAskUserToolbox(t, savedAnswers)
+	prompter := &testutil.FakeQuestionPrompter{AnswerValues: []string{"every 2 hours"}}
+
+	result := toolbox.Run(context.Background(), agent.ToolCall{Name: "ask_user", Arguments: `{"question":"  which schedule   should it use?"}`}, prompter)
+
+	if len(prompter.Questions) != 0 {
+		t.Fatalf("questions = %+v, want none: the answer is saved", prompter.Questions)
+	}
+	if result.IsError || !strings.HasPrefix(result.Text, "every hour") || !strings.Contains(result.Text, "answers.json") {
+		t.Fatalf("result = %+v, want the saved answer and where it came from", result)
+	}
+}
+
+func TestAskUserReportsABrokenAnswersFileAsAToolError(t *testing.T) {
+	store := storage.NewMemoryFileStore()
+	if err := store.WriteFile("answers.json", []byte("{")); err != nil {
+		t.Fatal(err)
+	}
+	savedAnswers := intake.NewSavedAnswerService(intakerepositories.NewSavedAnswersRepository(store), testutil.DiscardLogger(), testutil.FixedClock())
+	toolbox := newAskUserToolbox(t, savedAnswers)
+	prompter := &testutil.FakeQuestionPrompter{AnswerValues: []string{"yes"}}
+
+	result := toolbox.Run(context.Background(), agent.ToolCall{Name: "ask_user", Arguments: `{"question":"Ready?"}`}, prompter)
+
+	if !result.IsError || !strings.Contains(result.Text, "saved answers") || len(prompter.Questions) != 0 {
+		t.Fatalf("result = %+v, questions = %d; want a saved-answers error before asking", result, len(prompter.Questions))
+	}
+}
+
+// answersWriteFailingStore is a memory store whose writes of answers.json fail.
+type answersWriteFailingStore struct {
+	*storage.MemoryFileStore
+}
+
+func (store answersWriteFailingStore) WriteFile(relativePath string, data []byte) error {
+	if relativePath == "answers.json" {
+		return testutil.ErrDiskFull
+	}
+	return store.MemoryFileStore.WriteFile(relativePath, data)
+}
+
+func TestAskUserStillReturnsTheAnswerWhenSavingItFails(t *testing.T) {
+	store := answersWriteFailingStore{MemoryFileStore: storage.NewMemoryFileStore()}
+	savedAnswers := intake.NewSavedAnswerService(intakerepositories.NewSavedAnswersRepository(store), testutil.DiscardLogger(), testutil.FixedClock())
+	toolbox := newAskUserToolbox(t, savedAnswers)
+	prompter := &testutil.FakeQuestionPrompter{AnswerValues: []string{"work"}}
+
+	result := toolbox.Run(context.Background(), agent.ToolCall{Name: "ask_user", Arguments: `{"question":"Which inbox?"}`}, prompter)
+
+	if result.IsError || result.Text != "work" {
+		t.Fatalf("result = %+v, want the answer even though it could not be saved", result)
+	}
+}
+
+func TestAskUserNeverSavesTheAnswerToAQuestionAboutACredential(t *testing.T) {
+	savedAnswers := newTestSavedAnswerService()
+	toolbox := newAskUserToolbox(t, savedAnswers)
+	prompter := &testutil.FakeQuestionPrompter{AnswerValues: []string{"sk-123"}}
+
+	toolbox.Run(context.Background(), agent.ToolCall{Name: "ask_user", Arguments: `{"question":"What is your API key?"}`}, prompter)
+
+	loaded, err := savedAnswers.LoadSavedAnswers()
+	if err != nil || len(loaded.Answers) != 0 {
+		t.Fatalf("saved = %+v (err %v), want nothing saved", loaded, err)
+	}
+}
+
+func TestAskUserAsksAgainWhenTheSavedAnswerIsNotAnOptionOrTheModelAsksAgain(t *testing.T) {
+	testCases := []struct {
+		name      string
+		arguments string
+	}{
+		{"saved answer is not one of the options", `{"question":"Which inbox?","options":["home","personal"]}`},
+		{"the user wants to change the answer", `{"question":"Which inbox?","ask_again":true}`},
+	}
+	for _, testCase := range testCases {
+		t.Run(testCase.name, func(t *testing.T) {
+			savedAnswers := newTestSavedAnswerService()
+			if err := savedAnswers.RememberAnswer(intakemodels.SavedAnswer{Question: "Which inbox?", Values: []string{"work"}}); err != nil {
+				t.Fatal(err)
+			}
+			toolbox := newAskUserToolbox(t, savedAnswers)
+			prompter := &testutil.FakeQuestionPrompter{AnswerValues: []string{"home"}}
+
+			result := toolbox.Run(context.Background(), agent.ToolCall{Name: "ask_user", Arguments: testCase.arguments}, prompter)
+
+			if len(prompter.Questions) != 1 || result.Text != "home" {
+				t.Fatalf("questions = %d, result = %+v; want the question asked again", len(prompter.Questions), result)
+			}
+			saved, _, _ := savedAnswers.FindAnswerToQuestion("Which inbox?")
+			if saved.Values[0] != "home" {
+				t.Fatalf("saved = %+v, want the new answer", saved)
+			}
+		})
+	}
+}
+
+func TestAskUserReusesASavedAnswerThatIsStillAnOption(t *testing.T) {
+	savedAnswers := newTestSavedAnswerService()
+	if err := savedAnswers.RememberAnswer(intakemodels.SavedAnswer{Question: "Which inbox?", Values: []string{"work"}}); err != nil {
+		t.Fatal(err)
+	}
+	toolbox := newAskUserToolbox(t, savedAnswers)
+	prompter := &testutil.FakeQuestionPrompter{AnswerValues: []string{"home"}}
+
+	result := toolbox.Run(context.Background(), agent.ToolCall{Name: "ask_user", Arguments: `{"question":"Which inbox?","options":["work","home"]}`}, prompter)
+
+	if len(prompter.Questions) != 0 || !strings.HasPrefix(result.Text, "work") {
+		t.Fatalf("questions = %d, result = %+v; want the saved option reused", len(prompter.Questions), result)
+	}
+}
+
+func TestStartProjectRefusesABlankSlotToForgetBeforeCreatingTheProject(t *testing.T) {
+	toolbox := newAskUserToolbox(t, newTestSavedAnswerService())
+
+	result := toolbox.Run(context.Background(), agent.ToolCall{Name: "start_project", Arguments: `{"goal":"draft one mail","forget_answers":[" "]}`}, &testutil.FakeQuestionPrompter{})
+
+	if !result.IsError || !strings.Contains(result.Text, "forget_answers") {
+		t.Fatalf("result = %+v, want the blank slot refused (the toolbox has no project service, so creating one would panic)", result)
+	}
+}
+
+func TestStartProjectRefusesABlankChangedAnswerBeforeCreatingTheProject(t *testing.T) {
+	toolbox := newAskUserToolbox(t, newTestSavedAnswerService())
+
+	result := toolbox.Run(context.Background(), agent.ToolCall{Name: "start_project", Arguments: `{"goal":"draft one mail","change_answers":[{"slot":"schedule","answer":" "}]}`}, &testutil.FakeQuestionPrompter{})
+
+	if !result.IsError || !strings.Contains(result.Text, "change_answers.answer") {
+		t.Fatalf("result = %+v, want the blank answer refused (the toolbox has no project service, so creating one would panic)", result)
+	}
+}

@@ -375,7 +375,7 @@ func intakeRecipeID(recipe *intakemodels.Recipe) string {
 
 // newIntakeProgress makes the empty progress of one interview, with the run id of its events.
 func (service *intakeService) newIntakeProgress() (*intakeProgress, error) {
-	runIdentifier, err := newIntakeRunID(service.currentTime())
+	runIdentifier, err := NewIntakeRunID(service.currentTime())
 	if err != nil {
 		return nil, intakeerrors.NewErrIntakeInternal("run_id", err)
 	}
@@ -388,8 +388,8 @@ func (service *intakeService) newIntakeProgress() (*intakeProgress, error) {
 	return progress, nil
 }
 
-// newIntakeRunID builds a run id like run-20261128T090000-a1b2c3 from the UTC time and 3 random bytes.
-func newIntakeRunID(now time.Time) (string, error) {
+// NewIntakeRunID builds a run id like run-20261128T090000-a1b2c3 from the UTC time and 3 random bytes.
+func NewIntakeRunID(now time.Time) (string, error) {
 	randomBytes := make([]byte, 3)
 	if _, err := rand.Read(randomBytes); err != nil {
 		return "", err
@@ -469,7 +469,7 @@ func (service *intakeService) runInterview(ctx context.Context, intent *intakemo
 // markUnconfirmedPrefillsAssumed records every pre-filled slot the user was never asked about as assumed.
 func markUnconfirmedPrefillsAssumed(intent *intakemodels.IntentContract, progress *intakeProgress) {
 	for slotID := range progress.unconfirmedPrefills {
-		if prefilled, isRecorded := findAssumption(intent, slotID); isRecorded {
+		if prefilled, isRecorded := FindAssumption(intent, slotID); isRecorded {
 			upsertAssumption(intent, slotID, prefilled.Value, true)
 		}
 	}
@@ -575,7 +575,7 @@ func (service *intakeService) askWithRetries(ctx context.Context, intent *intake
 // rememberSlotAnswer saves the accepted answer to .forge/answers.json: its values as given (never re-split, so an
 // answer holding a comma stays one value), the goal it was given for, and whether the user took the default.
 func (service *intakeService) rememberSlotAnswer(intent *intakemodels.IntentContract, slotID string, question sharedmodels.Question, answer sharedmodels.Answer, progress *intakeProgress) error {
-	recorded, isRecorded := findAssumption(intent, slotID)
+	recorded, isRecorded := FindAssumption(intent, slotID)
 	if !progress.useSavedAnswers || !isRecorded {
 		return nil
 	}
@@ -596,7 +596,7 @@ func recordConfirmedPrefill(intent *intakemodels.IntentContract, slotID string, 
 		return
 	}
 	delete(progress.unconfirmedPrefills, slotID)
-	if confirmed, isRecorded := findAssumption(intent, slotID); isRecorded {
+	if confirmed, isRecorded := FindAssumption(intent, slotID); isRecorded {
 		upsertAssumption(intent, slotID, confirmed.Value, false)
 	}
 }
@@ -796,7 +796,7 @@ func (service *intakeService) applyPrefills(intent *intakemodels.IntentContract,
 			continue
 		}
 		progress.unconfirmedPrefills[slot.ID] = value
-		if appliedAssumption, isRecorded := findAssumption(intent, slot.ID); isRecorded {
+		if appliedAssumption, isRecorded := FindAssumption(intent, slot.ID); isRecorded {
 			progress.unconfirmedPrefills[slot.ID] = appliedAssumption.Value
 		}
 	}
@@ -843,7 +843,7 @@ func (service *intakeService) runInterviewerCall(ctx context.Context, task strin
 		service.warnInterviewerCallSkipped(task, intakeSkipTokenBudgetSpent)
 		return nil, false, nil
 	}
-	runIdentifier, err := newIntakeRunID(service.currentTime())
+	runIdentifier, err := NewIntakeRunID(service.currentTime())
 	if err != nil {
 		return nil, false, intakeerrors.NewErrIntakeInternal("run_id", err)
 	}
@@ -957,22 +957,22 @@ func normalizeIntakeEvidence(text string) string {
 // fillStructuredFields writes Budget, Inputs, Outputs, FailurePolicy and IrreversibleActions from the
 // assumptions (spec S29 §4.6). It overwrites each field every time, so a rerun gives the same intent.
 func (service *intakeService) fillStructuredFields(intent *intakemodels.IntentContract) {
-	if budget, found := findAssumption(intent, "budget"); found {
+	if budget, found := FindAssumption(intent, "budget"); found {
 		intent.Budget.LLMUSDPerMonth = 0
 		if amount, isValid := parseIntakeBudget(budget.Value); isValid {
 			intent.Budget.LLMUSDPerMonth = amount
 		}
 	}
-	if outputs, found := findAssumption(intent, "outputs"); found {
+	if outputs, found := FindAssumption(intent, "outputs"); found {
 		intent.Outputs = []intakemodels.NamedSource{{Name: "destination", Value: outputs.Value}}
 	}
-	if inputs, found := findAssumption(intent, "inputs"); found {
+	if inputs, found := FindAssumption(intent, "inputs"); found {
 		intent.Inputs = intakeInputsFromValue(inputs.Value)
 	}
-	if actions, found := findAssumption(intent, "irreversible_actions"); found {
+	if actions, found := FindAssumption(intent, "irreversible_actions"); found {
 		intent.IrreversibleActions = intakeIrreversibleActionsFromValue(actions.Value)
 	}
-	notify, found := findAssumption(intent, "failure_notify")
+	notify, found := FindAssumption(intent, "failure_notify")
 	if !found || IsBlank(notify.Value) {
 		notify = intakemodels.Assumption{Slot: "failure_notify", Value: defaultIntakeFailureNotify, Assumed: true}
 		upsertAssumption(intent, notify.Slot, notify.Value, notify.Assumed)

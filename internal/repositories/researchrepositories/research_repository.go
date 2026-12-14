@@ -167,8 +167,8 @@ func (repository *researchRepository) SaveBrief(markdown []byte) error {
 	return repository.fileStore.WriteFile(ResearchBriefFile, markdown)
 }
 
-// encodeClaimLine turns one claim into one JSON line ending in a newline.
-func encodeClaimLine(claim researchmodels.Claim) ([]byte, error) {
+// EncodeClaimLine turns one claim into one JSON line ending in a newline.
+func EncodeClaimLine(claim researchmodels.Claim) ([]byte, error) {
 	return sharedrepositories.EncodeJSON(claim, "")
 }
 
@@ -177,7 +177,7 @@ func encodeClaimLines(claims []researchmodels.Claim) ([]byte, error) {
 	var allLines bytes.Buffer
 	for _, claim := range claims {
 		claim.SchemaVersion = researchmodels.CurrentClaimSchemaVersion // claim is a copy
-		line, err := encodeClaimLine(claim)
+		line, err := EncodeClaimLine(claim)
 		if err != nil {
 			return nil, err
 		}

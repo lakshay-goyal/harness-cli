@@ -96,7 +96,7 @@ func (store *MemoryFileStore) ListFiles(relativeDirectory string) ([]string, err
 			continue
 		}
 		nameInsideFolder := strings.TrimPrefix(key, prefix)
-		if strings.Contains(nameInsideFolder, "/") || isTemporaryFileName(nameInsideFolder) {
+		if strings.Contains(nameInsideFolder, "/") || IsTemporaryFileName(nameInsideFolder) {
 			continue
 		}
 		files = append(files, key)

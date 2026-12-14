@@ -184,7 +184,7 @@ func (service *labelEvalCaseService) candidateForLabel(spec *designmodels.Workfl
 	if skipReason := guardLabelUsable(label); skipReason != "" {
 		return labelledCaseCandidate{}, skipReason, nil
 	}
-	targetNodeID, skipReason := findTargetLLMNode(spec, label.NodeID)
+	targetNodeID, skipReason := FindTargetLLMNode(spec, label.NodeID)
 	if skipReason != "" {
 		return labelledCaseCandidate{}, skipReason, nil
 	}
@@ -192,15 +192,15 @@ func (service *labelEvalCaseService) candidateForLabel(spec *designmodels.Workfl
 	if err != nil {
 		return labelledCaseCandidate{}, "", service.nodeInputsReadFailed(err)
 	}
-	rawInput, skipReason := pickNodeInput(records, targetNodeID)
+	rawInput, skipReason := PickNodeInput(records, targetNodeID)
 	if skipReason != "" {
 		return labelledCaseCandidate{}, skipReason, nil
 	}
-	canonicalInput, err := canonicalJSON(rawInput, service.secretScanner)
+	canonicalInput, err := CanonicalJSON(rawInput, service.secretScanner)
 	if err != nil {
 		return labelledCaseCandidate{}, "", service.nodeInputsReadFailed(err)
 	}
-	evalCase := buildLabelledCase(label, targetNodeID, canonicalInput, service.secretScanner)
+	evalCase := BuildLabelledCase(label, targetNodeID, canonicalInput, service.secretScanner)
 	return labelledCaseCandidate{label: label, canonicalInput: canonicalInput, evalCase: evalCase}, "", nil
 }
 
@@ -214,9 +214,9 @@ func (service *labelEvalCaseService) nodeInputsReadFailed(err error) error {
 	return verifyerrors.NewErrLoadingLabelEvalInputs(labelEvalWhatNodeInputs, err)
 }
 
-// canonicalJSON decodes an input (numbers kept exactly), redacts every string value at every depth, and encodes
+// CanonicalJSON decodes an input (numbers kept exactly), redacts every string value at every depth, and encodes
 // it with sorted keys, no spaces, no HTML escaping and no trailing newline (R17).
-func canonicalJSON(raw json.RawMessage, secretScanner shared.SecretScanner) ([]byte, error) {
+func CanonicalJSON(raw json.RawMessage, secretScanner shared.SecretScanner) ([]byte, error) {
 	value, err := decodeJSONKeepingNumbers(raw)
 	if err != nil {
 		return nil, err
@@ -281,18 +281,18 @@ func encodeCanonicalJSON(value any) ([]byte, error) {
 	return bytes.TrimSuffix(buffer.Bytes(), []byte("\n")), nil
 }
 
-// acceptanceCaseIdentity returns the case id (acceptance- + 12 hex of the digest) and whether the case is held out
+// AcceptanceCaseIdentity returns the case id (acceptance- + 12 hex of the digest) and whether the case is held out
 // (the digest's first byte is a multiple of 4), from the node id and the canonical input (R18).
-func acceptanceCaseIdentity(nodeID string, canonicalInput []byte) (string, bool) {
+func AcceptanceCaseIdentity(nodeID string, canonicalInput []byte) (string, bool) {
 	digest := sha256.Sum256([]byte(nodeID + "\n" + string(canonicalInput)))
 	caseID := verifymodels.AcceptanceEvalCaseIDPrefix + hex.EncodeToString(digest[:])[:acceptanceCaseIDHexLength]
 	heldOut := digest[0]%labelHeldOutModulus == 0
 	return caseID, heldOut
 }
 
-// buildLabelledCase builds the eval case of one label for the target node (R19, §4.5).
-func buildLabelledCase(label verifymodels.AcceptanceLabel, targetNodeID string, canonicalInput []byte, secretScanner shared.SecretScanner) verifymodels.EvalCase {
-	caseID, heldOut := acceptanceCaseIdentity(targetNodeID, canonicalInput)
+// BuildLabelledCase builds the eval case of one label for the target node (R19, §4.5).
+func BuildLabelledCase(label verifymodels.AcceptanceLabel, targetNodeID string, canonicalInput []byte, secretScanner shared.SecretScanner) verifymodels.EvalCase {
+	caseID, heldOut := AcceptanceCaseIdentity(targetNodeID, canonicalInput)
 	category := verifymodels.EvalCategoryGolden
 	if label.Kind == verifymodels.AcceptanceSampleKindEdge {
 		category = verifymodels.EvalCategoryBoundary
@@ -416,7 +416,7 @@ func candidatesOfNode(candidates []labelledCaseCandidate, nodeID string) []label
 // planNodeMerge reads one node's eval sets and merges its candidates into them. A node without a visible eval
 // set is skipped and its file is not created, so S40 still generates the set (R22, D13).
 func (service *labelEvalCaseService) planNodeMerge(node designmodels.SpecNode, candidates []labelledCaseCandidate, skipReasons []string) (labelledCaseNodePlan, error) {
-	visiblePath, err := evalSetPathForNode(node)
+	visiblePath, err := EvalSetPathForNode(node)
 	if err != nil {
 		return labelledCaseNodePlan{}, err
 	}

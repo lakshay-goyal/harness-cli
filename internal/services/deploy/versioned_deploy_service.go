@@ -14,8 +14,8 @@ import (
 
 // Log lines of the first-version step.
 const (
-	firstVersionRecordFailedLog  = "recording the first version failed; the run that passes the canary tries again"
-	firstVersionPromoteFailedLog = "making the first version live failed; the next run tries again"
+	FirstVersionRecordFailedLog  = "recording the first version failed; the run that passes the canary tries again"
+	FirstVersionPromoteFailedLog = "making the first version live failed; the next run tries again"
 	firstVersionReportFolder     = "reports"
 )
 
@@ -47,7 +47,7 @@ func (service *versionedDeployService) Deploy(ctx context.Context, target string
 	// 2. Record the first version from the verify report deploy was allowed on. The scheduler entry is already
 	//    installed, so a failure here is logged and does not undo the deploy; the canary pass records it instead.
 	if err := service.recordFirstVersion(); err != nil {
-		service.logger.Error(firstVersionRecordFailedLog, "error", err)
+		service.logger.Error(FirstVersionRecordFailedLog, "error", err)
 	}
 	return deployment, nil
 }
@@ -95,7 +95,7 @@ func (service *versionedDeployService) promoteFirstVersionAfterCanary(outcome de
 		return
 	}
 	if err := service.promoteFirstVersion(outcome); err != nil {
-		service.logger.Error(firstVersionPromoteFailedLog, "error", err)
+		service.logger.Error(FirstVersionPromoteFailedLog, "error", err)
 	}
 }
 

@@ -34,8 +34,8 @@ const (
 	benchTaskReasonDuplicateID    = "task id appears twice"
 )
 
-// benchRunnerLabelPattern is the shape of a run label, e.g. "baseline".
-var benchRunnerLabelPattern = regexp.MustCompile(`^[a-z0-9][a-z0-9-]{0,39}$`)
+// BenchRunnerLabelPattern is the shape of a run label, e.g. "baseline".
+var BenchRunnerLabelPattern = regexp.MustCompile(`^[a-z0-9][a-z0-9-]{0,39}$`)
 
 // benchRunnerTaskIDPattern is the shape of a task id: one safe folder name (S59's id rule).
 var benchRunnerTaskIDPattern = regexp.MustCompile(`^[a-z0-9][a-z0-9-]*$`)
@@ -67,7 +67,7 @@ func (service *benchRunnerService) guardBenchRunOptions(options benchmodels.Benc
 	if err := guardBenchFilter(options.Filter); err != nil {
 		return err
 	}
-	if options.Label != "" && !benchRunnerLabelPattern.MatchString(options.Label) {
+	if options.Label != "" && !BenchRunnerLabelPattern.MatchString(options.Label) {
 		return sharederrors.NewErrInvalidInput(benchFieldLabel, "must match [a-z0-9][a-z0-9-]{0,39}")
 	}
 	return service.guardOutputDirectory(options.OutputDirectory)

@@ -15,9 +15,9 @@ import (
 
 // What the screen does when a reflection finishes.
 const (
-	afterReflectionNothing = iota
+	AfterReflectionNothing = iota
 	afterReflectionClear
-	afterReflectionQuit
+	AfterReflectionQuit
 )
 
 // The /memory sub-commands and their usage lines.
@@ -26,82 +26,82 @@ const (
 	memorySubcommandForget   = "forget"
 	memorySubcommandReflect  = "reflect"
 	memorySubcommandShow     = "show"
-	rememberUsage            = "Usage: /memory remember <global|project> <fact|procedure> <name>: <description>"
-	forgetUsage              = "Usage: /memory forget <global|project> <fact|procedure> <name>"
-	memoryOffNotice          = "Memory is off in this session."
+	RememberUsage            = "Usage: /memory remember <global|project> <fact|procedure> <name>: <description>"
+	ForgetUsage              = "Usage: /memory forget <global|project> <fact|procedure> <name>"
+	MemoryOffNotice          = "Memory is off in this session."
 	// memoryAddressFieldCount is how many words come before the name: the sub-command, the scope and the kind.
 	memoryAddressFieldCount = 3
 )
 
-// reflectionFinishedMessage is sent when the end-of-session reflection returns.
-type reflectionFinishedMessage struct {
-	outcome agent.ReflectionOutcome
-	err     error
-	next    int // afterReflectionNothing, afterReflectionClear or afterReflectionQuit
+// ReflectionFinishedMessage is sent when the end-of-session reflection returns.
+type ReflectionFinishedMessage struct {
+	Outcome agent.ReflectionOutcome
+	Err     error
+	Next    int // afterReflectionNothing, afterReflectionClear or afterReflectionQuit
 }
 
 // reflectionIsDue reports whether leaving or /clear should reflect first: reflection is on, the person is logged in
 // and sent a prompt since the last reflection.
-func (model *sessionModel) reflectionIsDue() bool {
-	return model.dependencies.reflectOnExit && model.loggedIn && model.session.TurnCount > model.session.ReflectedTurnCount
+func (model *SessionModel) reflectionIsDue() bool {
+	return model.Dependencies.ReflectOnExit && model.LoggedIn && model.Session.TurnCount > model.Session.ReflectedTurnCount
 }
 
 // startReflection runs the reflection on its own goroutine, like a turn, so Esc or Ctrl-C can stop it.
-func (model *sessionModel) startReflection(next int) tea.Cmd {
-	reflectionContext, cancel := model.dependencies.newTurnContext()
-	model.busy = true
+func (model *SessionModel) startReflection(next int) tea.Cmd {
+	reflectionContext, cancel := model.Dependencies.NewTurnContext()
+	model.Busy = true
 	model.turnStartedAt = time.Now()
-	model.cancelTurn = cancel
-	model.print(renderNotice(model.styles, "Reviewing this conversation for memory changes… (esc to skip)"))
-	agentService := model.dependencies.agentService
-	session := model.session
-	prompter := newScreenPrompter(reflectionContext, model.sender)
+	model.CancelTurn = cancel
+	model.Print(renderNotice(model.styles, "Reviewing this conversation for memory changes… (esc to skip)"))
+	agentService := model.Dependencies.AgentService
+	session := model.Session
+	prompter := NewScreenPrompter(reflectionContext, model.Sender)
 	reflect := func() tea.Msg {
 		outcome, err := agentService.ReflectOnSession(reflectionContext, session, prompter)
-		return reflectionFinishedMessage{outcome: outcome, err: err, next: next}
+		return ReflectionFinishedMessage{Outcome: outcome, Err: err, Next: next}
 	}
 	return tea.Batch(reflect, spinnerTick())
 }
 
 // handleReflectionFinished reports what the reflection changed, then clears or quits when that was asked.
-func (model *sessionModel) handleReflectionFinished(message reflectionFinishedMessage) tea.Cmd {
-	model.busy = false
+func (model *SessionModel) handleReflectionFinished(message ReflectionFinishedMessage) tea.Cmd {
+	model.Busy = false
 	model.closeQuestion()
 	model.switchToPendingModel()
-	if model.cancelTurn != nil {
-		model.cancelTurn()
-		model.cancelTurn = nil
+	if model.CancelTurn != nil {
+		model.CancelTurn()
+		model.CancelTurn = nil
 	}
-	model.usage = model.session.Usage
+	model.Usage = model.Session.Usage
 	model.printReflectionOutcome(message)
-	switch message.next {
+	switch message.Next {
 	case afterReflectionClear:
 		model.clearConversation()
-	case afterReflectionQuit:
-		model.quitAfterPrinted = true
+	case AfterReflectionQuit:
+		model.QuitAfterPrinted = true
 	}
 	return nil
 }
 
 // printReflectionOutcome prints one line about the reflection, plus one per refused change.
-func (model *sessionModel) printReflectionOutcome(message reflectionFinishedMessage) {
+func (model *SessionModel) printReflectionOutcome(message ReflectionFinishedMessage) {
 	var cancelledError *agenterrors.ErrAgentTurnCancelled
-	if errors.As(message.err, &cancelledError) {
-		model.print(renderNotice(model.styles, "Skipped saving to memory."))
+	if errors.As(message.Err, &cancelledError) {
+		model.Print(renderNotice(model.styles, "Skipped saving to memory."))
 		return
 	}
-	if message.err != nil {
-		model.print(renderErrorLine(model.styles, message.err.Error()))
+	if message.Err != nil {
+		model.Print(renderErrorLine(model.styles, message.Err.Error()))
 		return
 	}
-	model.print(renderNotice(model.styles, reflectionSummary(message.outcome)))
-	for _, refused := range message.outcome.Refused {
-		model.print(renderNotice(model.styles, "  not saved: "+refused))
+	model.Print(renderNotice(model.styles, ReflectionSummary(message.Outcome)))
+	for _, refused := range message.Outcome.Refused {
+		model.Print(renderNotice(model.styles, "  not saved: "+refused))
 	}
 }
 
-// reflectionSummary says in one line what the reflection changed.
-func reflectionSummary(outcome agent.ReflectionOutcome) string {
+// ReflectionSummary says in one line what the reflection changed.
+func ReflectionSummary(outcome agent.ReflectionOutcome) string {
 	if outcome.Skipped {
 		return "Nothing new to save to memory."
 	}
@@ -117,16 +117,16 @@ func reflectionSummary(outcome agent.ReflectionOutcome) string {
 }
 
 // runMemoryCommand runs /memory and its sub-commands. arguments is everything after "/memory".
-func (model *sessionModel) runMemoryCommand(arguments string) tea.Cmd {
-	memoryService := model.dependencies.memoryService
+func (model *SessionModel) runMemoryCommand(arguments string) tea.Cmd {
+	memoryService := model.Dependencies.MemoryService
 	if memoryService == nil {
-		model.print(renderNotice(model.styles, memoryOffNotice))
+		model.Print(renderNotice(model.styles, MemoryOffNotice))
 		return nil
 	}
 	subcommand, _, _ := strings.Cut(arguments, " ")
 	switch subcommand {
 	case "", memorySubcommandShow:
-		model.print(renderNotice(model.styles, renderMemoryOverview(memoryService.MemoryOverview())))
+		model.Print(renderNotice(model.styles, renderMemoryOverview(memoryService.MemoryOverview())))
 	case memorySubcommandRemember:
 		model.rememberFromCommand(memoryService, arguments)
 	case memorySubcommandForget:
@@ -134,57 +134,57 @@ func (model *sessionModel) runMemoryCommand(arguments string) tea.Cmd {
 	case memorySubcommandReflect:
 		return model.reflectNow()
 	default:
-		model.print(renderErrorLine(model.styles, "Unknown /memory command "+subcommand+". Type /help for the list."))
+		model.Print(renderErrorLine(model.styles, "Unknown /memory command "+subcommand+". Type /help for the list."))
 	}
 	return nil
 }
 
 // rememberFromCommand saves "/memory remember <scope> <kind> <name>: <description>".
-func (model *sessionModel) rememberFromCommand(memoryService agent.MemoryService, arguments string) {
+func (model *SessionModel) rememberFromCommand(memoryService agent.MemoryService, arguments string) {
 	scope, kind, rest, found := splitMemoryAddress(arguments)
 	name, description, hasDescription := strings.Cut(rest, ":")
 	if !found || !hasDescription {
-		model.print(renderErrorLine(model.styles, rememberUsage))
+		model.Print(renderErrorLine(model.styles, RememberUsage))
 		return
 	}
 	request := requests.RememberMemoryRequest{Scope: scope, Kind: kind, Name: strings.TrimSpace(name), Description: strings.TrimSpace(description)}
 	replaced, err := memoryService.Remember(request)
 	if err != nil {
-		model.print(renderErrorLine(model.styles, err.Error()))
+		model.Print(renderErrorLine(model.styles, err.Error()))
 		return
 	}
 	verb := "Saved"
 	if replaced {
 		verb = "Updated"
 	}
-	model.print(renderNotice(model.styles, verb+" "+scope+" "+kind+" "+request.Name+". New sessions start with it."))
+	model.Print(renderNotice(model.styles, verb+" "+scope+" "+kind+" "+request.Name+". New sessions start with it."))
 }
 
 // forgetFromCommand deletes "/memory forget <scope> <kind> <name>".
-func (model *sessionModel) forgetFromCommand(memoryService agent.MemoryService, arguments string) {
+func (model *SessionModel) forgetFromCommand(memoryService agent.MemoryService, arguments string) {
 	scope, kind, name, found := splitMemoryAddress(arguments)
 	if !found || strings.TrimSpace(name) == "" {
-		model.print(renderErrorLine(model.styles, forgetUsage))
+		model.Print(renderErrorLine(model.styles, ForgetUsage))
 		return
 	}
 	if err := memoryService.Forget(requests.ForgetMemoryRequest{Scope: scope, Kind: kind, Name: strings.TrimSpace(name)}); err != nil {
-		model.print(renderErrorLine(model.styles, err.Error()))
+		model.Print(renderErrorLine(model.styles, err.Error()))
 		return
 	}
-	model.print(renderNotice(model.styles, "Forgot "+scope+" "+kind+" "+strings.TrimSpace(name)+"."))
+	model.Print(renderNotice(model.styles, "Forgot "+scope+" "+kind+" "+strings.TrimSpace(name)+"."))
 }
 
 // reflectNow runs the reflection on demand, whether or not reflection on exit is on.
-func (model *sessionModel) reflectNow() tea.Cmd {
-	if !model.loggedIn {
-		model.print(renderErrorLine(model.styles, "Not logged in. Type /login to save your OpenRouter API key."))
+func (model *SessionModel) reflectNow() tea.Cmd {
+	if !model.LoggedIn {
+		model.Print(renderErrorLine(model.styles, "Not logged in. Type /login to save your OpenRouter API key."))
 		return nil
 	}
-	if model.session.TurnCount <= model.session.ReflectedTurnCount {
-		model.print(renderNotice(model.styles, "Nothing new to save to memory."))
+	if model.Session.TurnCount <= model.Session.ReflectedTurnCount {
+		model.Print(renderNotice(model.styles, "Nothing new to save to memory."))
 		return nil
 	}
-	return model.startReflection(afterReflectionNothing)
+	return model.startReflection(AfterReflectionNothing)
 }
 
 // splitMemoryAddress reads "<sub-command> <scope> <kind> <rest…>" and returns scope, kind and the rest as typed.

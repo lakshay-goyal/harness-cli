@@ -31,7 +31,7 @@ const (
 	maximumFixtureNameLength  = 64
 	workflowTriggerTestPath   = "tests/nodes/_trigger.test.ts"
 	fixtureRoot               = "tests/fixtures/"
-	compiledWorkflowPath      = "src/workflow.ts"
+	CompiledWorkflowPath      = "src/workflow.ts"
 )
 
 // Template folders inside assets.NodeTestTemplateDirectory: one folder per kind, the workflow trigger, and the
@@ -52,7 +52,7 @@ const (
 	ledgerAssertPrefix     = "ledger:"
 	workflowTriggerPlanID  = "_trigger"
 	unsupportedAssertText  = "assertion is not supported: use out.<field> == <value> or !="
-	blankTriggerZoneText   = "the trigger has no time zone (tz); a schedule or poll trigger needs one to be tested"
+	BlankTriggerZoneText   = "the trigger has no time zone (tz); a schedule or poll trigger needs one to be tested"
 	fixtureEntryProblemFmt = "fixture \"%s\" must be a name ([a-z0-9_-], up to %d) or a path under tests/fixtures/ ending in .json"
 )
 
@@ -76,33 +76,33 @@ type TestGenerationService interface {
 	GenerateNodeTests(spec *designmodels.WorkflowSpec, out storage.FileStore) ([]string, error)
 }
 
-// nodeTestGenerator builds the plan of one node kind.
-type nodeTestGenerator interface {
+// NodeTestGenerator builds the plan of one node kind.
+type NodeTestGenerator interface {
 	Kind() string
-	BuildPlan(node designmodels.SpecNode, spec *designmodels.WorkflowSpec) (nodeTestPlan, []fixtureStub)
+	BuildPlan(node designmodels.SpecNode, spec *designmodels.WorkflowSpec) (NodeTestPlan, []FixtureStub)
 }
 
-// fixtureStub is one fixture file written only when it does not exist yet.
-type fixtureStub struct {
+// FixtureStub is one fixture file written only when it does not exist yet.
+type FixtureStub struct {
 	Path    string
 	Content []byte
 }
 
-// nodeTestPlan is the JSON every generated test file passes to its describe…Node call (§4.2). Field order is JSON order.
-type nodeTestPlan struct {
+// NodeTestPlan is the JSON every generated test file passes to its describe…Node call (§4.2). Field order is JSON order.
+type NodeTestPlan struct {
 	SchemaVersion int                        `json:"schema_version"`
 	NodeID        string                     `json:"node_id"`
 	Kind          string                     `json:"kind"`
-	Asserts       []planAssert               `json:"asserts"`
-	Fixtures      []planFixture              `json:"fixtures"`
-	Mutants       []planFixture              `json:"mutants"`
+	Asserts       []PlanAssert               `json:"asserts"`
+	Fixtures      []PlanFixture              `json:"fixtures"`
+	Mutants       []PlanFixture              `json:"mutants"`
 	InputSchemas  map[string]json.RawMessage `json:"input_schemas"`
 	PropertyRuns  int                        `json:"property_runs"`
-	Trigger       *planTrigger               `json:"trigger"`
+	Trigger       *PlanTrigger               `json:"trigger"`
 }
 
-// planAssert is one parsed verify.assert entry; Problem is set when the text is outside the §4.5 grammar.
-type planAssert struct {
+// PlanAssert is one parsed verify.assert entry; Problem is set when the text is outside the §4.5 grammar.
+type PlanAssert struct {
 	Text     string          `json:"text"`
 	Path     []string        `json:"path"`
 	Operator string          `json:"operator"`
@@ -110,24 +110,24 @@ type planAssert struct {
 	Problem  string          `json:"problem"`
 }
 
-// planFixture is one fixture file of a plan; Problem is set when the entry is not a safe name or path.
-type planFixture struct {
+// PlanFixture is one fixture file of a plan; Problem is set when the entry is not a safe name or path.
+type PlanFixture struct {
 	Name    string `json:"name"`
 	Path    string `json:"path"`
 	Problem string `json:"problem"`
 }
 
-// planTrigger is the schedule a trigger test checks, with the fire times Go expects in each window.
-type planTrigger struct {
+// PlanTrigger is the schedule a trigger test checks, with the fire times Go expects in each window.
+type PlanTrigger struct {
 	Type       string       `json:"type"`
 	Expression string       `json:"expression"`
 	TimeZone   string       `json:"time_zone"`
-	Windows    []planWindow `json:"windows"`
+	Windows    []PlanWindow `json:"windows"`
 	Problem    string       `json:"problem"`
 }
 
-// planWindow is one time window (from, until] with the number of fires and the first 50 fire times (RFC 3339 UTC).
-type planWindow struct {
+// PlanWindow is one time window (from, until] with the number of fires and the first 50 fire times (RFC 3339 UTC).
+type PlanWindow struct {
 	Label         string   `json:"label"`
 	From          string   `json:"from"`
 	Until         string   `json:"until"`
@@ -143,8 +143,8 @@ type nodeTestTemplateData struct {
 
 // testGenerationService renders the node test templates with S34's template renderer.
 type testGenerationService struct {
-	renderer   *templateRenderer
-	generators []nodeTestGenerator
+	renderer   *TemplateRenderer
+	generators []NodeTestGenerator
 	logger     *slog.Logger
 }
 
@@ -153,14 +153,14 @@ func NewTestGenerationService(templateFiles fs.FS, logger *slog.Logger) (TestGen
 	if err := guardTemplateFilesGiven(templateFiles); err != nil {
 		return nil, err
 	}
-	renderer := &templateRenderer{files: templateFiles, templates: map[string]*template.Template{}, templatePaths: []string{}}
+	renderer := &TemplateRenderer{files: templateFiles, templates: map[string]*template.Template{}, templatePaths: []string{}}
 	if err := renderer.discoverFolder(assets.NodeTestTemplateDirectory); err != nil {
 		return nil, err
 	}
 	if err := guardNodeTestTemplatesPresent(renderer.templatePaths); err != nil {
 		return nil, err
 	}
-	return &testGenerationService{renderer: renderer, generators: newNodeTestGenerators(), logger: logger}, nil
+	return &testGenerationService{renderer: renderer, generators: NewNodeTestGenerators(), logger: logger}, nil
 }
 
 // NodeKindsWithTestFiles returns the node kinds that get a tests/nodes/<id>.test.ts file, in this fixed order:
@@ -172,9 +172,9 @@ func NodeKindsWithTestFiles() []string {
 	}
 }
 
-// newNodeTestGenerators returns one generator per kind of NodeKindsWithTestFiles, in the same order.
-func newNodeTestGenerators() []nodeTestGenerator {
-	return []nodeTestGenerator{
+// NewNodeTestGenerators returns one generator per kind of NodeKindsWithTestFiles, in the same order.
+func NewNodeTestGenerators() []NodeTestGenerator {
+	return []NodeTestGenerator{
 		actionTestGenerator{},
 		transformTestGenerator{},
 		checkTestGenerator{},
@@ -247,12 +247,12 @@ func specWithCompiledTriggerZone(spec *designmodels.WorkflowSpec, out storage.Fi
 // file or the line is missing. A file that cannot be read, or a trigger line that is not JSON, is an error that
 // names the file.
 func readCompiledTriggerZone(out storage.FileStore) (string, error) {
-	content, err := out.ReadFile(compiledWorkflowPath)
+	content, err := out.ReadFile(CompiledWorkflowPath)
 	if errors.Is(err, fs.ErrNotExist) {
 		return "", nil
 	}
 	if err != nil {
-		return "", builderrors.NewErrWritingCompiledProject(compiledWorkflowPath, err)
+		return "", builderrors.NewErrWritingCompiledProject(CompiledWorkflowPath, err)
 	}
 	match := compiledTriggerPattern.FindSubmatch(content)
 	if match == nil {
@@ -260,16 +260,16 @@ func readCompiledTriggerZone(out storage.FileStore) (string, error) {
 	}
 	var compiledTrigger typeScriptTrigger
 	if err := json.Unmarshal(match[1], &compiledTrigger); err != nil {
-		return "", builderrors.NewErrWritingCompiledProject(compiledWorkflowPath, err)
+		return "", builderrors.NewErrWritingCompiledProject(CompiledWorkflowPath, err)
 	}
 	return strings.TrimSpace(compiledTrigger.TimeZone), nil
 }
 
 // buildNodePlans runs the generator of every node kind that has one, in spec node order, and collects the stubs.
 // Nodes without a generator (llm, agent, branch, unknown kinds) get nothing (R02, §8).
-func (service *testGenerationService) buildNodePlans(spec *designmodels.WorkflowSpec) ([]nodeTestPlan, []fixtureStub) {
-	plans := []nodeTestPlan{}
-	stubs := []fixtureStub{}
+func (service *testGenerationService) buildNodePlans(spec *designmodels.WorkflowSpec) ([]NodeTestPlan, []FixtureStub) {
+	plans := []NodeTestPlan{}
+	stubs := []FixtureStub{}
 	for _, node := range spec.Nodes {
 		generator := service.generatorFor(node.Kind)
 		if generator == nil {
@@ -283,7 +283,7 @@ func (service *testGenerationService) buildNodePlans(spec *designmodels.Workflow
 }
 
 // generatorFor returns the generator of a kind, or nil when the kind has none.
-func (service *testGenerationService) generatorFor(kind string) nodeTestGenerator {
+func (service *testGenerationService) generatorFor(kind string) NodeTestGenerator {
 	for _, generator := range service.generators {
 		if generator.Kind() == kind {
 			return generator
@@ -293,9 +293,9 @@ func (service *testGenerationService) generatorFor(kind string) nodeTestGenerato
 }
 
 // uniqueStubs keeps the first stub of every path, so a name listed twice is written once (R05).
-func uniqueStubs(stubs []fixtureStub) []fixtureStub {
+func uniqueStubs(stubs []FixtureStub) []FixtureStub {
 	seenPaths := map[string]bool{}
-	unique := []fixtureStub{}
+	unique := []FixtureStub{}
 	for _, stub := range stubs {
 		if seenPaths[stub.Path] {
 			continue
@@ -308,7 +308,7 @@ func uniqueStubs(stubs []fixtureStub) []fixtureStub {
 
 // renderNodeTestFiles renders each node plan with its kind's template, the workflow trigger template when needed,
 // and copies every support module (R03).
-func (service *testGenerationService) renderNodeTestFiles(nodePlans []nodeTestPlan, spec *designmodels.WorkflowSpec) ([]RenderedFile, error) {
+func (service *testGenerationService) renderNodeTestFiles(nodePlans []NodeTestPlan, spec *designmodels.WorkflowSpec) ([]RenderedFile, error) {
 	renderedFiles := []RenderedFile{}
 	for _, plan := range nodePlans {
 		kindRoot := assets.NodeTestTemplateDirectory + "/" + nodeTestKindsFolder + "/" + plan.Kind
@@ -335,7 +335,7 @@ func (service *testGenerationService) renderNodeTestFiles(nodePlans []nodeTestPl
 
 // renderPlan renders every template under one root with the plan as JSON. json.Marshal escapes <, > and &,
 // and U+2028/U+2029, so no spec text can break out of the inlined JSON (E34).
-func (service *testGenerationService) renderPlan(templateRoot string, nodeIdentifier string, plan nodeTestPlan) ([]RenderedFile, error) {
+func (service *testGenerationService) renderPlan(templateRoot string, nodeIdentifier string, plan NodeTestPlan) ([]RenderedFile, error) {
 	planJSON, err := json.Marshal(plan)
 	if err != nil {
 		return nil, builderrors.NewErrRenderingTemplate(templateRoot, err)
@@ -362,7 +362,7 @@ func (service *testGenerationService) copySupportFiles() ([]RenderedFile, error)
 
 // findExistingStubs returns the stub paths that already exist. When the store cannot say, generation stops:
 // a fixture the user filled is never assumed absent (R05, R23).
-func findExistingStubs(stubs []fixtureStub, out storage.FileStore) (map[string]bool, error) {
+func findExistingStubs(stubs []FixtureStub, out storage.FileStore) (map[string]bool, error) {
 	keptStubPaths := map[string]bool{}
 	for _, stub := range stubs {
 		exists, err := out.FileExists(stub.Path)
@@ -378,7 +378,7 @@ func findExistingStubs(stubs []fixtureStub, out storage.FileStore) (map[string]b
 
 // writeNodeTestFiles writes every rendered file and every stub that is not kept, in byte order of path.
 // Test and support files are always overwritten: they are generated, never edited by hand (R04).
-func writeNodeTestFiles(renderedFiles []RenderedFile, stubs []fixtureStub, keptStubPaths map[string]bool, out storage.FileStore) error {
+func writeNodeTestFiles(renderedFiles []RenderedFile, stubs []FixtureStub, keptStubPaths map[string]bool, out storage.FileStore) error {
 	contentByPath := map[string][]byte{}
 	for _, file := range renderedFiles {
 		contentByPath[file.Path] = file.Content
@@ -402,7 +402,7 @@ func writeNodeTestFiles(renderedFiles []RenderedFile, stubs []fixtureStub, keptS
 }
 
 // listNodeTestPaths returns every rendered and stub path once, sorted in byte order (R06).
-func listNodeTestPaths(renderedFiles []RenderedFile, stubs []fixtureStub) []string {
+func listNodeTestPaths(renderedFiles []RenderedFile, stubs []FixtureStub) []string {
 	paths := []string{}
 	for _, file := range renderedFiles {
 		paths = append(paths, file.Path)
@@ -428,29 +428,29 @@ func (service *testGenerationService) logWriteFailure(err error) error {
 // ---------------------------------------------------------------------------
 
 // newNodeTestPlan returns the empty plan of one node: every list is [] and every map is {} in JSON (R22).
-func newNodeTestPlan(node designmodels.SpecNode) nodeTestPlan {
-	return nodeTestPlan{
+func newNodeTestPlan(node designmodels.SpecNode) NodeTestPlan {
+	return NodeTestPlan{
 		SchemaVersion: nodeTestPlanSchemaVersion,
 		NodeID:        node.ID,
 		Kind:          node.Kind,
-		Asserts:       []planAssert{},
-		Fixtures:      []planFixture{},
-		Mutants:       []planFixture{},
+		Asserts:       []PlanAssert{},
+		Fixtures:      []PlanFixture{},
+		Mutants:       []PlanFixture{},
 		InputSchemas:  map[string]json.RawMessage{},
 	}
 }
 
-// resolveFixtureEntry turns one verify.fixtures or verify.mutants entry into a plan fixture (R07, §4.4).
+// ResolveFixtureEntry turns one verify.fixtures or verify.mutants entry into a plan fixture (R07, §4.4).
 // A bare name maps to tests/fixtures/<node>/<folder>/<name>.json; a safe path is used as given; anything else
 // carries the §4.4 problem and no path, so its test fails with that text.
-func resolveFixtureEntry(nodeID string, folder string, entry string) planFixture {
+func ResolveFixtureEntry(nodeID string, folder string, entry string) PlanFixture {
 	if fixtureNamePattern.MatchString(entry) {
-		return planFixture{Name: entry, Path: fixtureRoot + nodeID + "/" + folder + "/" + entry + fixtureFileSuffix}
+		return PlanFixture{Name: entry, Path: fixtureRoot + nodeID + "/" + folder + "/" + entry + fixtureFileSuffix}
 	}
 	if isSafeFixturePath(entry) {
-		return planFixture{Name: strings.TrimSuffix(path.Base(entry), fixtureFileSuffix), Path: entry}
+		return PlanFixture{Name: strings.TrimSuffix(path.Base(entry), fixtureFileSuffix), Path: entry}
 	}
-	return planFixture{Name: entry, Problem: fmt.Sprintf(fixtureEntryProblemFmt, entry, maximumFixtureNameLength)}
+	return PlanFixture{Name: entry, Problem: fmt.Sprintf(fixtureEntryProblemFmt, entry, maximumFixtureNameLength)}
 }
 
 // isSafeFixturePath reports whether a path is relative and clean, starts with tests/fixtures/, ends in .json and
@@ -471,11 +471,11 @@ func isSafeFixturePath(entry string) bool {
 }
 
 // resolveFixtureEntries resolves every entry in order and builds a stub for every bare name, using stubFor.
-func resolveFixtureEntries(nodeID string, folder string, entries []string, stubFor func(string, string) fixtureStub) ([]planFixture, []fixtureStub) {
-	fixtures := []planFixture{}
-	stubs := []fixtureStub{}
+func resolveFixtureEntries(nodeID string, folder string, entries []string, stubFor func(string, string) FixtureStub) ([]PlanFixture, []FixtureStub) {
+	fixtures := []PlanFixture{}
+	stubs := []FixtureStub{}
 	for _, entry := range entries {
-		fixture := resolveFixtureEntry(nodeID, folder, entry)
+		fixture := ResolveFixtureEntry(nodeID, folder, entry)
 		fixtures = append(fixtures, fixture)
 		if stubFor != nil && fixtureNamePattern.MatchString(entry) {
 			stub := stubFor(nodeID, entry)
@@ -504,19 +504,19 @@ type mutantFixtureStubFile struct {
 }
 
 // caseFixtureStub returns the case stub of one node and name (its path is set by the caller).
-func caseFixtureStub(nodeID string, name string) fixtureStub {
-	return fixtureStub{Content: indentedStubJSON(caseFixtureStubFile{SchemaVersion: nodeTestPlanSchemaVersion, NodeID: nodeID, Name: name})}
+func caseFixtureStub(nodeID string, name string) FixtureStub {
+	return FixtureStub{Content: IndentedStubJSON(caseFixtureStubFile{SchemaVersion: nodeTestPlanSchemaVersion, NodeID: nodeID, Name: name})}
 }
 
 // mutantFixtureStub returns the mutant stub of one node and name (its path is set by the caller).
-func mutantFixtureStub(nodeID string, name string) fixtureStub {
-	return fixtureStub{Content: indentedStubJSON(mutantFixtureStubFile{SchemaVersion: nodeTestPlanSchemaVersion, NodeID: nodeID, Name: name})}
+func mutantFixtureStub(nodeID string, name string) FixtureStub {
+	return FixtureStub{Content: IndentedStubJSON(mutantFixtureStubFile{SchemaVersion: nodeTestPlanSchemaVersion, NodeID: nodeID, Name: name})}
 }
 
-// indentedStubJSON writes a stub as two-space JSON with a trailing newline. A stub holds only ids, names and
+// IndentedStubJSON writes a stub as two-space JSON with a trailing newline. A stub holds only ids, names and
 // nulls, which always encode. If encoding ever failed, the stub would be "null": the case or mutant test then fails
 // naming the file because inputs is not a JSON object (R14, R16), so the failure stays visible in L1 (fail closed).
-func indentedStubJSON(stub any) []byte {
+func IndentedStubJSON(stub any) []byte {
 	encoded, err := json.MarshalIndent(stub, "", "  ")
 	if err != nil {
 		return []byte("null\n")
@@ -525,21 +525,21 @@ func indentedStubJSON(stub any) []byte {
 }
 
 // buildPlanAsserts parses every verify.assert entry except the ledger: ones, which S44 checks at L3 (R08).
-func buildPlanAsserts(texts []string) []planAssert {
-	asserts := []planAssert{}
+func buildPlanAsserts(texts []string) []PlanAssert {
+	asserts := []PlanAssert{}
 	for _, text := range texts {
 		if strings.HasPrefix(text, ledgerAssertPrefix) {
 			continue
 		}
-		asserts = append(asserts, parsePlanAssert(text))
+		asserts = append(asserts, ParsePlanAssert(text))
 	}
 	return asserts
 }
 
-// parsePlanAssert parses `out[.field]* (==|!=) <literal>` (§4.5). Text outside the grammar keeps its text and
+// ParsePlanAssert parses `out[.field]* (==|!=) <literal>` (§4.5). Text outside the grammar keeps its text and
 // gets the R08 problem, so its test fails instead of being skipped.
-func parsePlanAssert(text string) planAssert {
-	unsupported := planAssert{Text: text, Path: []string{}, Problem: unsupportedAssertText}
+func ParsePlanAssert(text string) PlanAssert {
+	unsupported := PlanAssert{Text: text, Path: []string{}, Problem: unsupportedAssertText}
 	match := planAssertPattern.FindStringSubmatch(text)
 	if match == nil {
 		return unsupported
@@ -548,7 +548,7 @@ func parsePlanAssert(text string) planAssert {
 	if !isLiteral {
 		return unsupported
 	}
-	return planAssert{Text: text, Path: assertPathSegments(match[1]), Operator: match[2], Value: value}
+	return PlanAssert{Text: text, Path: assertPathSegments(match[1]), Operator: match[2], Value: value}
 }
 
 // assertPathSegments turns ".a.b" into ["a", "b"], and "" into [].
@@ -572,9 +572,9 @@ func assertLiteralJSON(literal string) (json.RawMessage, bool) {
 	return nil, false
 }
 
-// boundInputSchemas returns, for every input of a node, the JSON of the schema its binding points to: the upstream
+// BoundInputSchemas returns, for every input of a node, the JSON of the schema its binding points to: the upstream
 // node's out.schema for node.out, or one property of it for node.out.field; JSON null when either is unknown (R15).
-func boundInputSchemas(node designmodels.SpecNode, spec *designmodels.WorkflowSpec) map[string]json.RawMessage {
+func BoundInputSchemas(node designmodels.SpecNode, spec *designmodels.WorkflowSpec) map[string]json.RawMessage {
 	inputSchemas := map[string]json.RawMessage{}
 	for inputName, bindingText := range node.In {
 		inputSchemas[inputName] = boundSchemaJSON(bindingText, spec)
@@ -630,11 +630,11 @@ type actionTestGenerator struct{}
 func (generator actionTestGenerator) Kind() string { return designmodels.NodeKindAction }
 
 // BuildPlan keeps the out. asserts and resolves recordings to tests/fixtures/<node>/recorded/.
-func (generator actionTestGenerator) BuildPlan(node designmodels.SpecNode, spec *designmodels.WorkflowSpec) (nodeTestPlan, []fixtureStub) {
+func (generator actionTestGenerator) BuildPlan(node designmodels.SpecNode, spec *designmodels.WorkflowSpec) (NodeTestPlan, []FixtureStub) {
 	plan := newNodeTestPlan(node)
 	plan.Asserts = buildPlanAsserts(node.Verify.Assert)
 	plan.Fixtures, _ = resolveFixtureEntries(node.ID, fixtureRecordedFolder, node.Verify.Fixtures, nil)
-	return plan, []fixtureStub{}
+	return plan, []FixtureStub{}
 }
 
 // transformTestGenerator plans case tests and 50 seeded property runs (R14, R15).
@@ -644,12 +644,12 @@ type transformTestGenerator struct{}
 func (generator transformTestGenerator) Kind() string { return designmodels.NodeKindTransform }
 
 // BuildPlan resolves the cases (with stubs), keeps the out. asserts and binds the input schemas.
-func (generator transformTestGenerator) BuildPlan(node designmodels.SpecNode, spec *designmodels.WorkflowSpec) (nodeTestPlan, []fixtureStub) {
+func (generator transformTestGenerator) BuildPlan(node designmodels.SpecNode, spec *designmodels.WorkflowSpec) (NodeTestPlan, []FixtureStub) {
 	plan := newNodeTestPlan(node)
 	plan.Asserts = buildPlanAsserts(node.Verify.Assert)
 	caseFixtures, caseStubs := resolveFixtureEntries(node.ID, fixtureCasesFolder, node.Verify.Fixtures, caseFixtureStub)
 	plan.Fixtures = caseFixtures
-	plan.InputSchemas = boundInputSchemas(node, spec)
+	plan.InputSchemas = BoundInputSchemas(node, spec)
 	plan.PropertyRuns = propertyRunCount
 	return plan, caseStubs
 }
@@ -661,7 +661,7 @@ type checkTestGenerator struct{}
 func (generator checkTestGenerator) Kind() string { return designmodels.NodeKindCheck }
 
 // BuildPlan resolves the cases and mutants, each with a stub for a bare name.
-func (generator checkTestGenerator) BuildPlan(node designmodels.SpecNode, spec *designmodels.WorkflowSpec) (nodeTestPlan, []fixtureStub) {
+func (generator checkTestGenerator) BuildPlan(node designmodels.SpecNode, spec *designmodels.WorkflowSpec) (NodeTestPlan, []FixtureStub) {
 	plan := newNodeTestPlan(node)
 	plan.Asserts = buildPlanAsserts(node.Verify.Assert)
 	caseFixtures, caseStubs := resolveFixtureEntries(node.ID, fixtureCasesFolder, node.Verify.Fixtures, caseFixtureStub)
@@ -678,8 +678,8 @@ type humanTestGenerator struct{}
 func (generator humanTestGenerator) Kind() string { return designmodels.NodeKindHuman }
 
 // BuildPlan returns the plain plan of the node.
-func (generator humanTestGenerator) BuildPlan(node designmodels.SpecNode, spec *designmodels.WorkflowSpec) (nodeTestPlan, []fixtureStub) {
-	return newNodeTestPlan(node), []fixtureStub{}
+func (generator humanTestGenerator) BuildPlan(node designmodels.SpecNode, spec *designmodels.WorkflowSpec) (NodeTestPlan, []FixtureStub) {
+	return newNodeTestPlan(node), []FixtureStub{}
 }
 
 // controlTestGenerator plans the store, wait and map tests, whose checks need nothing from the spec (R20).
@@ -691,8 +691,8 @@ type controlTestGenerator struct {
 func (generator controlTestGenerator) Kind() string { return generator.kind }
 
 // BuildPlan returns the plain plan of the node.
-func (generator controlTestGenerator) BuildPlan(node designmodels.SpecNode, spec *designmodels.WorkflowSpec) (nodeTestPlan, []fixtureStub) {
-	return newNodeTestPlan(node), []fixtureStub{}
+func (generator controlTestGenerator) BuildPlan(node designmodels.SpecNode, spec *designmodels.WorkflowSpec) (NodeTestPlan, []FixtureStub) {
+	return newNodeTestPlan(node), []FixtureStub{}
 }
 
 // triggerTestGenerator plans the schedule test of a trigger node (R18, R19).
@@ -702,14 +702,14 @@ type triggerTestGenerator struct{}
 func (generator triggerTestGenerator) Kind() string { return designmodels.NodeKindTrigger }
 
 // BuildPlan adds the workflow trigger with the fire times Go expects.
-func (generator triggerTestGenerator) BuildPlan(node designmodels.SpecNode, spec *designmodels.WorkflowSpec) (nodeTestPlan, []fixtureStub) {
+func (generator triggerTestGenerator) BuildPlan(node designmodels.SpecNode, spec *designmodels.WorkflowSpec) (NodeTestPlan, []FixtureStub) {
 	plan := newNodeTestPlan(node)
 	plan.Trigger = buildTriggerPlan(spec.Trigger)
-	return plan, []fixtureStub{}
+	return plan, []FixtureStub{}
 }
 
 // buildWorkflowTriggerPlan returns the plan of tests/nodes/_trigger.test.ts, for a spec without a trigger node.
-func buildWorkflowTriggerPlan(spec *designmodels.WorkflowSpec) nodeTestPlan {
+func buildWorkflowTriggerPlan(spec *designmodels.WorkflowSpec) NodeTestPlan {
 	plan := newNodeTestPlan(designmodels.SpecNode{ID: workflowTriggerPlanID, Kind: designmodels.NodeKindTrigger})
 	plan.Trigger = buildTriggerPlan(spec.Trigger)
 	return plan
@@ -717,17 +717,17 @@ func buildWorkflowTriggerPlan(spec *designmodels.WorkflowSpec) nodeTestPlan {
 
 // buildTriggerPlan computes the expected fire times of a schedule or poll trigger in 2027 (R18). A webhook or
 // manual trigger has nothing to compute; a blank zone or a schedule or zone Go refuses becomes the plan's problem.
-func buildTriggerPlan(trigger designmodels.SpecTrigger) *planTrigger {
+func buildTriggerPlan(trigger designmodels.SpecTrigger) *PlanTrigger {
 	expression := trigger.Cron
 	if expression == "" {
 		expression = trigger.Every
 	}
-	plan := &planTrigger{Type: trigger.Type, Expression: expression, TimeZone: strings.TrimSpace(trigger.Timezone), Windows: []planWindow{}}
+	plan := &PlanTrigger{Type: trigger.Type, Expression: expression, TimeZone: strings.TrimSpace(trigger.Timezone), Windows: []PlanWindow{}}
 	if !isTimedTrigger(trigger.Type) {
 		return plan
 	}
 	if plan.TimeZone == "" {
-		plan.Problem = blankTriggerZoneText
+		plan.Problem = BlankTriggerZoneText
 		return plan
 	}
 	schedule, err := cron.Parse(expression)
@@ -763,9 +763,9 @@ func triggerCalendarWindows() []triggerCalendarWindow {
 
 // buildTriggerWindows returns one window around each UTC-offset change of the zone in 2027 (36 hours either side),
 // then the three calendar windows, each with its fire count and first 50 fire times from internal/cron (D10).
-func buildTriggerWindows(schedule cron.Schedule, location *time.Location) []planWindow {
-	windows := []planWindow{}
-	for _, change := range findZoneOffsetChanges(location, triggerReferenceYear) {
+func buildTriggerWindows(schedule cron.Schedule, location *time.Location) []PlanWindow {
+	windows := []PlanWindow{}
+	for _, change := range FindZoneOffsetChanges(location, triggerReferenceYear) {
 		label := "offset change " + formatTriggerInstant(change)
 		windows = append(windows, buildTriggerWindow(schedule, location, label, change.Add(-triggerWindowHalfWidth), change.Add(triggerWindowHalfWidth)))
 	}
@@ -779,7 +779,7 @@ func buildTriggerWindows(schedule cron.Schedule, location *time.Location) []plan
 }
 
 // buildTriggerWindow counts the fires in (from, until] and keeps the first 50 as RFC 3339 UTC text.
-func buildTriggerWindow(schedule cron.Schedule, location *time.Location, label string, from time.Time, until time.Time) planWindow {
+func buildTriggerWindow(schedule cron.Schedule, location *time.Location, label string, from time.Time, until time.Time) PlanWindow {
 	fireTimes := cron.NextFireTimes(schedule, location, from, until)
 	expectedFirst := []string{}
 	for _, fireTime := range fireTimes {
@@ -788,7 +788,7 @@ func buildTriggerWindow(schedule cron.Schedule, location *time.Location, label s
 		}
 		expectedFirst = append(expectedFirst, formatTriggerInstant(fireTime))
 	}
-	return planWindow{
+	return PlanWindow{
 		Label:         label,
 		From:          formatTriggerInstant(from),
 		Until:         formatTriggerInstant(until),
@@ -802,9 +802,9 @@ func formatTriggerInstant(instant time.Time) string {
 	return instant.UTC().Format(time.RFC3339)
 }
 
-// findZoneOffsetChanges returns every instant in the given (UTC) year at which the zone's UTC offset changes,
+// FindZoneOffsetChanges returns every instant in the given (UTC) year at which the zone's UTC offset changes,
 // in time order. It walks the zone's periods with ZoneBounds and skips a boundary where only the name changes.
-func findZoneOffsetChanges(location *time.Location, year int) []time.Time {
+func FindZoneOffsetChanges(location *time.Location, year int) []time.Time {
 	changes := []time.Time{}
 	yearEnd := time.Date(year+1, time.January, 1, 0, 0, 0, 0, time.UTC)
 	current := time.Date(year, time.January, 1, 0, 0, 0, 0, time.UTC).In(location)

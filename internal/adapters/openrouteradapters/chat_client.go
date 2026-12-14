@@ -183,7 +183,7 @@ func (client *chatClient) newHTTPRequest(ctx context.Context, request ChatReques
 	if err != nil {
 		return nil, err
 	}
-	httpRequest.Header.Set(authorizationHeader, bearerPrefix+apiKey)
+	httpRequest.Header.Set(AuthorizationHeader, bearerPrefix+apiKey)
 	httpRequest.Header.Set(contentTypeHeader, jsonContentType)
 	httpRequest.Header.Set(chatTitleHeader, chatTitle)
 	return httpRequest, nil

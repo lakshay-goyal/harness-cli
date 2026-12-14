@@ -111,17 +111,17 @@ type researchFacetService struct {
 	currentTime             func() time.Time
 }
 
-// facetRun is one facet's work for one RunFacets call. Only its own worker writes result and events;
+// FacetRun is one facet's work for one RunFacets call. Only its own worker writes result and events;
 // the worker only reads the service's fields (dependencies, settings, clock), which never change after construction.
-type facetRun struct {
+type FacetRun struct {
 	service       *researchFacetService
-	facet         string
+	Facet         string
 	recordIndex   int // position of this facet's record in progress.Facets
 	request       coreadapters.AgentRunRequest
 	retrievedDate string             // today's UTC date, given to every source of this run's claims
 	cancelAll     context.CancelFunc // cancels the shared worker context (R11)
 	events        *facetEventBuffer
-	result        facetRunResult
+	Result        facetRunResult
 }
 
 // facetRunResult is what one worker found out. A result with neither output nor failure code means
@@ -129,8 +129,8 @@ type facetRun struct {
 type facetRunResult struct {
 	output          *researchmodels.FacetOutput
 	agentResult     coreadapters.AgentRunResult
-	failureCode     string
-	failureReason   string
+	FailureCode     string
+	FailureReason   string
 	stagedSaveError error
 }
 
@@ -245,7 +245,7 @@ func (service *researchFacetService) loadProgressAndFinishAppend(contentHash str
 
 // planUnfinishedFacetRuns reuses the staged outputs a crash left behind, then plans one run per unfinished facet.
 func (service *researchFacetService) planUnfinishedFacetRuns(progress *researchmodels.FacetProgress, researcher ResearcherRunSettings,
-	intent *intakemodels.IntentContract, now time.Time) ([]*facetRun, error) {
+	intent *intakemodels.IntentContract, now time.Time) ([]*FacetRun, error) {
 	if err := service.markStagedFacets(progress); err != nil {
 		return nil, err
 	}
@@ -253,7 +253,7 @@ func (service *researchFacetService) planUnfinishedFacetRuns(progress *researchm
 }
 
 // recordAndForwardFacetResults saves what every facet did, then hands the buffered events to the event log.
-func (service *researchFacetService) recordAndForwardFacetResults(progress *researchmodels.FacetProgress, runs []*facetRun) error {
+func (service *researchFacetService) recordAndForwardFacetResults(progress *researchmodels.FacetProgress, runs []*FacetRun) error {
 	if err := service.recordFacetResults(progress, runs); err != nil {
 		return err
 	}
@@ -261,11 +261,11 @@ func (service *researchFacetService) recordAndForwardFacetResults(progress *rese
 }
 
 // guardAndAppendStagedClaims stops when a facet run failed or a facet is not staged, then appends the claims.
-func (service *researchFacetService) guardAndAppendStagedClaims(ctx context.Context, progress *researchmodels.FacetProgress, runs []*facetRun) error {
+func (service *researchFacetService) guardAndAppendStagedClaims(ctx context.Context, progress *researchmodels.FacetProgress, runs []*FacetRun) error {
 	if err := guardFacetRunsSucceeded(ctx, progress, runs); err != nil {
 		return err
 	}
-	if err := guardAllFacetsStagedOrAppended(progress); err != nil {
+	if err := GuardAllFacetsStagedOrAppended(progress); err != nil {
 		return err
 	}
 	return service.appendStagedClaims(progress)
@@ -429,26 +429,26 @@ func markFacetStaged(record *researchmodels.FacetRecord, claimCount int) {
 // planFacetRuns builds one facetRun per unfinished facet and saves those facets as running, with a new
 // run id and one more attempt, before any of them starts (R07, R22).
 func (service *researchFacetService) planFacetRuns(progress *researchmodels.FacetProgress, researcher ResearcherRunSettings,
-	intent *intakemodels.IntentContract, now time.Time) ([]*facetRun, error) {
+	intent *intakemodels.IntentContract, now time.Time) ([]*FacetRun, error) {
 	intentDataBlock, err := buildIntentDataBlock(intent)
 	if err != nil {
 		return nil, researcherrors.NewErrResearchInternal("intent_data", err)
 	}
 	today := now.Format(ResearchDateLayout)
-	runs := []*facetRun{}
+	runs := []*FacetRun{}
 	for index := range progress.Facets {
 		record := &progress.Facets[index]
 		if !facetNeedsRun(record.Status) {
 			continue
 		}
-		runID, err := newResearchRunID(now)
+		runID, err := NewResearchRunID(now)
 		if err != nil {
 			return nil, researcherrors.NewErrResearchInternal("run_id", err)
 		}
 		markFacetRunning(record, runID, now)
 		prompt := buildFacetPrompt(record.Facet, intentDataBlock, today)
 		request := service.buildFacetRequest(runID, prompt, researcher)
-		runs = append(runs, &facetRun{service: service, facet: record.Facet, recordIndex: index, request: request, retrievedDate: today, events: &facetEventBuffer{}})
+		runs = append(runs, &FacetRun{service: service, Facet: record.Facet, recordIndex: index, request: request, retrievedDate: today, events: &facetEventBuffer{}})
 	}
 	if len(runs) == 0 {
 		return runs, nil
@@ -560,8 +560,8 @@ func ResearchToolsWithoutWrites(allowedTools []string) []string {
 	return researchTools
 }
 
-// newResearchRunID builds a run id like run-20261128T090000-a1b2c3 from the UTC time and 3 random bytes.
-func newResearchRunID(now time.Time) (string, error) {
+// NewResearchRunID builds a run id like run-20261128T090000-a1b2c3 from the UTC time and 3 random bytes.
+func NewResearchRunID(now time.Time) (string, error) {
 	randomBytes := make([]byte, researchRunIDRandomBytes)
 	if _, err := rand.Read(randomBytes); err != nil {
 		return "", err
@@ -571,7 +571,7 @@ func newResearchRunID(now time.Time) (string, error) {
 
 // runFacetWorkers runs every planned facet through RunBounded with one shared worker context, and
 // returns only after every worker returned. Results are read only after that.
-func (service *researchFacetService) runFacetWorkers(ctx context.Context, runs []*facetRun) {
+func (service *researchFacetService) runFacetWorkers(ctx context.Context, runs []*FacetRun) {
 	workerContext, cancelAll := context.WithCancel(ctx)
 	defer cancelAll()
 	tasks := []func(context.Context) error{}
@@ -583,31 +583,31 @@ func (service *researchFacetService) runFacetWorkers(ctx context.Context, runs [
 	// cancel keeps an empty result, so its facet goes back to pending; the cancel itself is checked in step 11.
 	taskErrors := shared.RunBounded(workerContext, tasks, researchFacetWorkerLimit)
 	for index, taskError := range taskErrors {
-		runs[index].recordTaskError(taskError)
+		runs[index].RecordTaskError(taskError)
 	}
 }
 
-// recordTaskError keeps an error RunBounded reported for this facet's task as an adapter_error failure, so
+// RecordTaskError keeps an error RunBounded reported for this facet's task as an adapter_error failure, so
 // the facet never silently goes back to pending. A context error only means the task was skipped after a
 // cancel, which step 11 reports.
-func (run *facetRun) recordTaskError(taskError error) {
+func (run *FacetRun) RecordTaskError(taskError error) {
 	if taskError == nil || errors.Is(taskError, context.Canceled) || errors.Is(taskError, context.DeadlineExceeded) {
 		return
 	}
-	run.result.failureCode = facetFailureAdapterError
-	run.result.failureReason = researchFirstRunes(taskError.Error(), maxFacetAdapterErrorRunes)
+	run.Result.FailureCode = facetFailureAdapterError
+	run.Result.FailureReason = researchFirstRunes(taskError.Error(), maxFacetAdapterErrorRunes)
 }
 
 // run is passed to RunBounded as run.run (a method value). It runs one facet with its own deadline and
 // either stages its output, records a failure, or (when the shared context was cancelled) records nothing.
-func (run *facetRun) run(workerContext context.Context) error {
+func (run *FacetRun) run(workerContext context.Context) error {
 	callTimeout := run.service.facetCallTimeout()
 	facetContext, cancelFacet := context.WithTimeout(workerContext, callTimeout)
 	defer cancelFacet()
 
 	agentResult, runError := run.service.coreAdapter.Run(facetContext, run.request, run.events)
-	run.result.agentResult = agentResult
-	output, failureCode, failureReason := checkFacetAnswer(run.facet, agentResult, runError)
+	run.Result.agentResult = agentResult
+	output, failureCode, failureReason := checkFacetAnswer(run.Facet, agentResult, runError)
 	if failureCode != "" {
 		run.recordFailure(workerContext, facetContext, callTimeout, failureCode, failureReason)
 		return nil
@@ -658,7 +658,7 @@ func researchFirstRunes(text string, maxRunes int) string {
 
 // recordFailure keeps a facet failure, unless the shared context was cancelled: then the facet was stopped,
 // not failed, and goes back to pending. A passed per-facet deadline is reported as a timeout.
-func (run *facetRun) recordFailure(workerContext context.Context, facetContext context.Context, callTimeout time.Duration, failureCode string, failureReason string) {
+func (run *FacetRun) recordFailure(workerContext context.Context, facetContext context.Context, callTimeout time.Duration, failureCode string, failureReason string) {
 	if workerContext.Err() != nil {
 		return
 	}
@@ -666,30 +666,30 @@ func (run *facetRun) recordFailure(workerContext context.Context, facetContext c
 		failureCode = facetFailureTimeout
 		failureReason = "no answer within " + callTimeout.String()
 	}
-	run.result.failureCode = failureCode
-	run.result.failureReason = failureReason
+	run.Result.FailureCode = failureCode
+	run.Result.FailureReason = failureReason
 }
 
 // stageOutput saves the accepted claims as this facet's staged output. When that fails, every other
 // facet is stopped through the shared context (R11).
-func (run *facetRun) stageOutput(output facetClaimsOutput) {
+func (run *FacetRun) stageOutput(output facetClaimsOutput) {
 	stagedOutput := &researchmodels.FacetOutput{
 		SchemaVersion: researchmodels.CurrentFacetProgressSchemaVersion,
-		Facet:         run.facet,
+		Facet:         run.Facet,
 		RunID:         run.request.RunID,
-		Claims:        toFacetClaims(output, run.facet, run.retrievedDate),
+		Claims:        toFacetClaims(output, run.Facet, run.retrievedDate),
 	}
 	if err := run.service.facetProgressRepository.SaveFacetOutput(stagedOutput); err != nil {
-		run.result.stagedSaveError = err
+		run.Result.stagedSaveError = err
 		run.cancelAll()
 		return
 	}
-	run.result.output = stagedOutput
+	run.Result.output = stagedOutput
 }
 
 // outputPath is the staged output file of this run's facet (used in error messages).
-func (run *facetRun) outputPath() string {
-	return facetOutputFileName(run.facet)
+func (run *FacetRun) outputPath() string {
+	return facetOutputFileName(run.Facet)
 }
 
 // toFacetClaims turns the model's claims into Forge claims (R15). Forge, not the model, sets the facet,
@@ -733,10 +733,10 @@ func (buffer *facetEventBuffer) Emit(event eventadapters.Event) error {
 }
 
 // recordFacetResults writes every worker's result into its facet record and saves facets.json.
-func (service *researchFacetService) recordFacetResults(progress *researchmodels.FacetProgress, runs []*facetRun) error {
+func (service *researchFacetService) recordFacetResults(progress *researchmodels.FacetProgress, runs []*FacetRun) error {
 	finishedAt := service.currentTime().UTC()
 	for _, run := range runs {
-		recordFacetRunResult(&progress.Facets[run.recordIndex], run.result, finishedAt)
+		recordFacetRunResult(&progress.Facets[run.recordIndex], run.Result, finishedAt)
 	}
 	progress.UpdatedAt = finishedAt
 	return service.saveFacetProgress(progress)
@@ -751,10 +751,10 @@ func recordFacetRunResult(record *researchmodels.FacetRecord, result facetRunRes
 		record.FinishedAt = &finishedAt
 		return
 	}
-	if result.failureCode != "" {
+	if result.FailureCode != "" {
 		record.Status = researchmodels.FacetStatusFailed
-		record.FailureCode = result.failureCode
-		record.FailureReason = result.failureReason
+		record.FailureCode = result.FailureCode
+		record.FailureReason = result.FailureReason
 		record.FinishedAt = &finishedAt
 		return
 	}
@@ -763,10 +763,10 @@ func recordFacetRunResult(record *researchmodels.FacetRecord, result facetRunRes
 
 // forwardFacetEvents sends every buffered event to the event sink in facet order, from this goroutine
 // only. A sink error is returned unchanged.
-func (service *researchFacetService) forwardFacetEvents(runs []*facetRun) error {
+func (service *researchFacetService) forwardFacetEvents(runs []*FacetRun) error {
 	for _, run := range runs {
 		if run.events.dropped > 0 {
-			service.logger.Warn("facet events dropped", "facet", run.facet, "run_id", run.request.RunID, "dropped", run.events.dropped)
+			service.logger.Warn("facet events dropped", "facet", run.Facet, "run_id", run.request.RunID, "dropped", run.events.dropped)
 		}
 		for _, event := range run.events.events {
 			if err := service.eventSink.Emit(event); err != nil {

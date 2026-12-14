@@ -68,7 +68,7 @@ func parseCronFields(expression string, words []string) (Schedule, error) {
 		DayOfMonthRestricted: !strings.HasPrefix(words[2], "*"),
 		DayOfWeekRestricted:  !strings.HasPrefix(words[4], "*"),
 	}
-	if err := guardScheduleCanFire(schedule); err != nil {
+	if err := GuardScheduleCanFire(schedule); err != nil {
 		return Schedule{}, err
 	}
 	return schedule, nil

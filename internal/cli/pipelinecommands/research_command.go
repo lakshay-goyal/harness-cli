@@ -22,7 +22,7 @@ func NewResearchCommand(pipelineService pipeline.PipelineService) *cobra.Command
 			}
 
 			// 2. Re-run research, printing one line per step.
-			return pipelineService.RunResearch(command.Context(), prompter, newPipelineProgressPrinter(command.OutOrStdout()))
+			return pipelineService.RunResearch(command.Context(), prompter, NewPipelineProgressPrinter(command.OutOrStdout()))
 		},
 	}
 

@@ -20,12 +20,12 @@ func NewEvalCommand(labelEvalCaseService verify.LabelEvalCaseService) *cobra.Com
 		Use:   "eval",
 		Short: "Work with the eval sets of llm nodes",
 	}
-	evalCommand.AddCommand(newEvalLabelsCommand(labelEvalCaseService))
+	evalCommand.AddCommand(NewEvalLabelsCommand(labelEvalCaseService))
 	return evalCommand
 }
 
-// newEvalLabelsCommand turns acceptance labels into eval cases.
-func newEvalLabelsCommand(labelEvalCaseService verify.LabelEvalCaseService) *cobra.Command {
+// NewEvalLabelsCommand turns acceptance labels into eval cases.
+func NewEvalLabelsCommand(labelEvalCaseService verify.LabelEvalCaseService) *cobra.Command {
 	labelsCommand := &cobra.Command{
 		Use:   "labels",
 		Short: "Turn your acceptance labels into eval cases of the llm node behind each output",

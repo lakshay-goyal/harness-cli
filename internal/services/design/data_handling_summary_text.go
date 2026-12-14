@@ -25,7 +25,7 @@ func shortDataText(summary designmodels.DataHandlingSummary) string {
 	if len(summary.UndeclaredNodeIDs) > 0 {
 		shownIDs := []string{}
 		for _, nodeID := range summary.UndeclaredNodeIDs {
-			shownIDs = append(shownIDs, replaceControlCharacters(nodeID))
+			shownIDs = append(shownIDs, ReplaceControlCharacters(nodeID))
 		}
 		return dataUndeclaredPrefix + strings.Join(shownIDs, ", ")
 	}
@@ -43,7 +43,7 @@ func shortHostList(hosts []string) string {
 		if index == maximumHostsInShortText {
 			break
 		}
-		shownHosts = append(shownHosts, replaceControlCharacters(host))
+		shownHosts = append(shownHosts, ReplaceControlCharacters(host))
 	}
 	text := strings.Join(shownHosts, ", ")
 	if len(hosts) > maximumHostsInShortText {
@@ -52,8 +52,8 @@ func shortHostList(hosts []string) string {
 	return text
 }
 
-// replaceControlCharacters turns every control character into "?", so spec text cannot rewrite the terminal (R20).
-func replaceControlCharacters(text string) string {
+// ReplaceControlCharacters turns every control character into "?", so spec text cannot rewrite the terminal (R20).
+func ReplaceControlCharacters(text string) string {
 	var builder strings.Builder
 	for _, character := range text {
 		if unicode.IsControl(character) {

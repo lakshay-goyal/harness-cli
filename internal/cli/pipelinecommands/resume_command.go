@@ -22,7 +22,7 @@ func NewResumeCommand(pipelineService pipeline.PipelineService) *cobra.Command {
 			}
 
 			// 2. Continue the pipeline, printing one line per step.
-			return pipelineService.Resume(command.Context(), prompter, newPipelineProgressPrinter(command.OutOrStdout()))
+			return pipelineService.Resume(command.Context(), prompter, NewPipelineProgressPrinter(command.OutOrStdout()))
 		},
 	}
 

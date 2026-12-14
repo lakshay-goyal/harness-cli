@@ -10,7 +10,7 @@ import (
 
 // Fixed text of the project_index block (D21).
 const (
-	profileDecoratorReadFailedLog = "FORGE.md could not be read; the agent runs without it"
+	ProfileDecoratorReadFailedLog = "FORGE.md could not be read; the agent runs without it"
 	projectIndexOpenTag           = `<project_index file="FORGE.md">`
 	projectIndexCloseTag          = "</project_index>"
 	projectIndexOpenTagPrefix     = "<project_index"
@@ -48,7 +48,7 @@ func (service *forgeIndexProfileService) GetSystemPrompt(profile sharedmodels.Ag
 	//    included, is a warning: the agent runs as it does today (D18). The file's text is never logged (R09.3).
 	forgeIndexText, err := service.forgeIndexService.ReadForgeIndexText()
 	if err != nil {
-		service.logger.Warn(profileDecoratorReadFailedLog, "profile", profile.Name, "error", err)
+		service.logger.Warn(ProfileDecoratorReadFailedLog, "profile", profile.Name, "error", err)
 		return prompt, nil
 	}
 
@@ -82,7 +82,7 @@ func buildPromptWithProjectIndex(prompt string, forgeIndexText string) string {
 // neutraliseGoalTags (D73), so FORGE.md cannot open or close the block itself (R08.4).
 func neutraliseProjectIndexTags(text string) string {
 	validText := strings.ToValidUTF8(text, string(unicode.ReplacementChar))
-	lowerCaseText := lowerCaseASCII(validText)
+	lowerCaseText := LowerCaseASCII(validText)
 	var builder strings.Builder
 	position := 0
 	for position < len(validText) {

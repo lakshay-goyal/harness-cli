@@ -51,8 +51,8 @@ func isAbsoluteDirectory(directory string) bool {
 	return strings.TrimSpace(directory) != "" && filepath.IsAbs(directory)
 }
 
-// checkAgentEvalRequest checks the node, the run id, the case id and the case input (R32).
-func checkAgentEvalRequest(node designmodels.SpecNode, runID string, caseID string, caseInput json.RawMessage) error {
+// CheckAgentEvalRequest checks the node, the run id, the case id and the case input (R32).
+func CheckAgentEvalRequest(node designmodels.SpecNode, runID string, caseID string, caseInput json.RawMessage) error {
 	if node.Kind != designmodels.NodeKindAgent {
 		return verifyerrors.NewErrAgentEvalInvalid("node", agentEvalNodeReason)
 	}

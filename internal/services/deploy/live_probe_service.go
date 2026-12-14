@@ -224,7 +224,7 @@ func (service *liveProbeService) runnerFailure(ctx context.Context, runID string
 }
 
 // newLiveProbeRecord builds the record to save from an accepted report.
-func newLiveProbeRecord(runID string, plan liveProbePlan, report liveProbeReport, startedAt time.Time, finishedAt time.Time) *deploymodels.LiveProbeRecord {
+func newLiveProbeRecord(runID string, plan liveProbePlan, report LiveProbeReport, startedAt time.Time, finishedAt time.Time) *deploymodels.LiveProbeRecord {
 	return &deploymodels.LiveProbeRecord{
 		SchemaVersion:    deploymodels.CurrentLiveProbeSchemaVersion,
 		RunID:            runID,

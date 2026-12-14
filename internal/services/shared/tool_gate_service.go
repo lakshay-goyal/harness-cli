@@ -221,11 +221,11 @@ func (gate *toolGateService) checkSymbolicLinks(toolName string, target toolTarg
 	return sharedmodels.ToolCallDecision{}, false
 }
 
-// classifyTargetPath turns a written path into its pattern path: "." and "src/a.ts" for the project
+// ClassifyTargetPath turns a written path into its pattern path: "." and "src/a.ts" for the project
 // folder, ".forge/…" for the forge folder. inside is false for anything outside both, for a NUL byte,
 // for a path that starts with "~" (the tool would read the home folder instead), and for a ".forge"
 // first segment (any case) in the project while the forge folder lives elsewhere.
-func classifyTargetPath(settings ToolGateSettings, targetPath string) (patternPath string, inside bool) {
+func ClassifyTargetPath(settings ToolGateSettings, targetPath string) (patternPath string, inside bool) {
 	if strings.ContainsRune(targetPath, 0) || strings.HasPrefix(targetPath, homeFolderPrefix) {
 		return "", false
 	}
@@ -308,10 +308,10 @@ func ResolveExistingPath(absolutePath string) (string, error) {
 	}
 }
 
-// matchPathPattern reports whether a slash-separated pattern path matches a pattern of spec D15:
+// MatchPathPattern reports whether a slash-separated pattern path matches a pattern of spec D15:
 // "**" matches zero or more whole segments, every other segment uses path.Match. With ignoreCase, both
 // sides are case-folded first (deny and protected patterns, D14); allow patterns keep case.
-func matchPathPattern(pattern string, patternPath string, ignoreCase bool) bool {
+func MatchPathPattern(pattern string, patternPath string, ignoreCase bool) bool {
 	if ignoreCase {
 		pattern = foldCase(pattern)
 		patternPath = foldCase(patternPath)

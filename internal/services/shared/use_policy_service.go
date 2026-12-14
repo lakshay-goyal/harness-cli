@@ -76,9 +76,9 @@ type usePolicyService struct {
 	currentTime func() time.Time
 }
 
-// policyRuleMatch is one rule (or regulated domain) whose phrases were found in the goal.
+// PolicyRuleMatch is one rule (or regulated domain) whose phrases were found in the goal.
 // Phrase is the first matching any_of phrase, as written in the rule file.
-type policyRuleMatch struct {
+type PolicyRuleMatch struct {
 	CategoryID string
 	RuleID     string
 	Phrase     string
@@ -123,21 +123,21 @@ func (service *usePolicyService) ClassifyRequest(ctx context.Context, goal strin
 	}
 
 	// 3. Load the embedded rule file and check it.
-	ruleSet, err := loadUsePolicyRules(service.settings.RulesJSON)
+	ruleSet, err := LoadUsePolicyRules(service.settings.RulesJSON)
 	if err != nil {
 		return service.failClassification(err)
 	}
 
 	// 4. A refusal rule that matches is final: no classifier call.
-	normalizedGoal := normalizePolicyText(goal)
-	refusalMatches := matchRefusalRules(ruleSet, normalizedGoal)
+	normalizedGoal := NormalizePolicyText(goal)
+	refusalMatches := MatchRefusalRules(ruleSet, normalizedGoal)
 	if len(refusalMatches) > 0 {
 		verdict := buildRuleRefusalVerdict(ruleSet, refusalMatches)
 		return service.finishClassification(verdict)
 	}
 
 	// 5. Note any regulated domain the rules flag.
-	domainMatches := matchRegulatedDomains(ruleSet, normalizedGoal)
+	domainMatches := MatchRegulatedDomains(ruleSet, normalizedGoal)
 
 	// 6. Ask the classifier on the helper model.
 	answer, err := service.runClassifier(ctx, ruleSet, goal)
@@ -227,9 +227,9 @@ func PolicyErrorCode(err error) string {
 	return unknownPolicyErrorCode
 }
 
-// loadUsePolicyRules decodes the rule file strictly and checks it (spec S24 §4.3).
+// LoadUsePolicyRules decodes the rule file strictly and checks it (spec S24 §4.3).
 // Every failure is *apperrors.ErrPolicyRulesInvalid.
-func loadUsePolicyRules(rulesJSON []byte) (*sharedmodels.UsePolicyRuleSet, error) {
+func LoadUsePolicyRules(rulesJSON []byte) (*sharedmodels.UsePolicyRuleSet, error) {
 	if len(bytes.TrimSpace(rulesJSON)) == 0 {
 		return nil, sharederrors.NewErrPolicyRulesInvalid("the rule file is empty", nil)
 	}
@@ -242,7 +242,7 @@ func loadUsePolicyRules(rulesJSON []byte) (*sharedmodels.UsePolicyRuleSet, error
 	if hasDataAfterFirstJSONValue(decoder) {
 		return nil, sharederrors.NewErrPolicyRulesInvalid("the rule file has extra data after the rule set", nil)
 	}
-	if err := checkUsePolicyRules(&ruleSet); err != nil {
+	if err := CheckUsePolicyRules(&ruleSet); err != nil {
 		return nil, err
 	}
 	return &ruleSet, nil
@@ -254,10 +254,10 @@ func hasDataAfterFirstJSONValue(decoder *json.Decoder) bool {
 	return err != io.EOF
 }
 
-// normalizePolicyText makes the copy of a text that rules match against (D10): lower case, invisible
+// NormalizePolicyText makes the copy of a text that rules match against (D10): lower case, invisible
 // characters removed, every run of other non-letter, non-digit characters turned into one space,
 // and one space of padding on each side, so phrases only match whole words.
-func normalizePolicyText(text string) string {
+func NormalizePolicyText(text string) string {
 	visibleText := removeInvisibleCharacters(strings.ToLower(text))
 	var builder strings.Builder
 	for _, character := range visibleText {
@@ -288,9 +288,9 @@ func removeInvisibleCharacters(text string) string {
 	return builder.String()
 }
 
-// matchRefusalRules returns every refusal rule that matches the normalised goal, in file order.
-func matchRefusalRules(ruleSet *sharedmodels.UsePolicyRuleSet, normalizedGoal string) []policyRuleMatch {
-	matches := []policyRuleMatch{}
+// MatchRefusalRules returns every refusal rule that matches the normalised goal, in file order.
+func MatchRefusalRules(ruleSet *sharedmodels.UsePolicyRuleSet, normalizedGoal string) []PolicyRuleMatch {
+	matches := []PolicyRuleMatch{}
 	for _, category := range ruleSet.RefusalCategories {
 		for _, rule := range category.Rules {
 			phrase := firstMatchingPhrase(rule.AnyOf, normalizedGoal)
@@ -300,22 +300,22 @@ func matchRefusalRules(ruleSet *sharedmodels.UsePolicyRuleSet, normalizedGoal st
 			if len(rule.WithAnyOf) > 0 && firstMatchingPhrase(rule.WithAnyOf, normalizedGoal) == "" {
 				continue
 			}
-			matches = append(matches, policyRuleMatch{CategoryID: category.ID, RuleID: rule.ID, Phrase: phrase})
+			matches = append(matches, PolicyRuleMatch{CategoryID: category.ID, RuleID: rule.ID, Phrase: phrase})
 		}
 	}
 	return matches
 }
 
-// matchRegulatedDomains returns every regulated domain whose phrases are in the normalised goal, in file order.
+// MatchRegulatedDomains returns every regulated domain whose phrases are in the normalised goal, in file order.
 // The rule id of a domain match is the domain id.
-func matchRegulatedDomains(ruleSet *sharedmodels.UsePolicyRuleSet, normalizedGoal string) []policyRuleMatch {
-	matches := []policyRuleMatch{}
+func MatchRegulatedDomains(ruleSet *sharedmodels.UsePolicyRuleSet, normalizedGoal string) []PolicyRuleMatch {
+	matches := []PolicyRuleMatch{}
 	for _, domain := range ruleSet.RegulatedDomains {
 		phrase := firstMatchingPhrase(domain.AnyOf, normalizedGoal)
 		if phrase == "" {
 			continue
 		}
-		matches = append(matches, policyRuleMatch{CategoryID: sharedmodels.PolicyCategoryRegulatedDomain, RuleID: domain.ID, Phrase: phrase})
+		matches = append(matches, PolicyRuleMatch{CategoryID: sharedmodels.PolicyCategoryRegulatedDomain, RuleID: domain.ID, Phrase: phrase})
 	}
 	return matches
 }
@@ -323,7 +323,7 @@ func matchRegulatedDomains(ruleSet *sharedmodels.UsePolicyRuleSet, normalizedGoa
 // firstMatchingPhrase returns the first phrase (as written) found as whole words in the normalised goal, or "".
 func firstMatchingPhrase(phrases []string, normalizedGoal string) string {
 	for _, phrase := range phrases {
-		if strings.Contains(normalizedGoal, normalizePolicyText(phrase)) {
+		if strings.Contains(normalizedGoal, NormalizePolicyText(phrase)) {
 			return phrase
 		}
 	}
@@ -332,9 +332,9 @@ func firstMatchingPhrase(phrases []string, normalizedGoal string) string {
 
 // buildRuleRefusalVerdict refuses with the category of the first match, every matching rule of
 // that category, one reason per rule and the category's curated alternatives.
-func buildRuleRefusalVerdict(ruleSet *sharedmodels.UsePolicyRuleSet, refusalMatches []policyRuleMatch) sharedmodels.PolicyVerdict {
+func buildRuleRefusalVerdict(ruleSet *sharedmodels.UsePolicyRuleSet, refusalMatches []PolicyRuleMatch) sharedmodels.PolicyVerdict {
 	categoryID := refusalMatches[0].CategoryID
-	categoryMatches := []policyRuleMatch{}
+	categoryMatches := []PolicyRuleMatch{}
 	for _, match := range refusalMatches {
 		if match.CategoryID == categoryID {
 			categoryMatches = append(categoryMatches, match)
@@ -352,7 +352,7 @@ func buildRuleRefusalVerdict(ruleSet *sharedmodels.UsePolicyRuleSet, refusalMatc
 }
 
 // ruleMatchReasons writes one reason per match: rule <rule id> matched "<phrase>".
-func ruleMatchReasons(matches []policyRuleMatch) []string {
+func ruleMatchReasons(matches []PolicyRuleMatch) []string {
 	reasons := []string{}
 	for _, match := range matches {
 		reasons = append(reasons, "rule "+match.RuleID+" matched \""+match.Phrase+"\"")
@@ -361,7 +361,7 @@ func ruleMatchReasons(matches []policyRuleMatch) []string {
 }
 
 // ruleMatchIDs lists the rule ids of the matches, in order.
-func ruleMatchIDs(matches []policyRuleMatch) []string {
+func ruleMatchIDs(matches []PolicyRuleMatch) []string {
 	ruleIDs := []string{}
 	for _, match := range matches {
 		ruleIDs = append(ruleIDs, match.RuleID)
@@ -459,7 +459,7 @@ func buildClassifierPrompt(goal string) string {
 // (ASCII letters in any case) by [tag removed], in one left-to-right pass so no tag is rebuilt.
 func neutraliseGoalTags(goal string) string {
 	validGoal := strings.ToValidUTF8(goal, string(unicode.ReplacementChar))
-	lowerCaseGoal := lowerCaseASCII(validGoal)
+	lowerCaseGoal := LowerCaseASCII(validGoal)
 	var builder strings.Builder
 	position := 0
 	for position < len(validGoal) {
@@ -480,8 +480,8 @@ func neutraliseGoalTags(goal string) string {
 	return builder.String()
 }
 
-// lowerCaseASCII lowers only the letters A-Z, so every byte keeps its position.
-func lowerCaseASCII(text string) string {
+// LowerCaseASCII lowers only the letters A-Z, so every byte keeps its position.
+func LowerCaseASCII(text string) string {
 	lowerCaseBytes := []byte(text)
 	for index, character := range lowerCaseBytes {
 		if character >= 'A' && character <= 'Z' {
@@ -540,7 +540,7 @@ func sanitiseClassifierReasons(reasons []string) []string {
 
 // combineVerdict joins the rule and classifier layers (D06): a classifier refusal wins, then a
 // regulated domain the rules flagged, then a regulated domain the classifier flagged, then allow.
-func combineVerdict(ruleSet *sharedmodels.UsePolicyRuleSet, domainMatches []policyRuleMatch, answer classifierAnswer) sharedmodels.PolicyVerdict {
+func combineVerdict(ruleSet *sharedmodels.UsePolicyRuleSet, domainMatches []PolicyRuleMatch, answer classifierAnswer) sharedmodels.PolicyVerdict {
 	if answer.Decision == sharedmodels.PolicyDecisionRefuse {
 		return sharedmodels.PolicyVerdict{
 			Decision:      sharedmodels.PolicyDecisionRefuse,

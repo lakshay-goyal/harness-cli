@@ -104,7 +104,7 @@ func (service *recipeService) MatchRecipe(goal string) (*intakemodels.RecipeSumm
 	}
 
 	// 3. Score every recipe against the words of the goal.
-	goalWords := splitIntoWords(goal)
+	goalWords := SplitIntoWords(goal)
 	scores := []int{}
 	for _, summary := range summaries {
 		scores = append(scores, scoreRecipe(summary, goalWords))
@@ -239,8 +239,8 @@ func (service *recipeService) guardAndLogExistingPin(pinnedItem sharedmodels.Loc
 	return nil
 }
 
-// splitIntoWords lowercases the text and splits it into runs of letters, digits and combining marks.
-func splitIntoWords(text string) []string {
+// SplitIntoWords lowercases the text and splits it into runs of letters, digits and combining marks.
+func SplitIntoWords(text string) []string {
 	return strings.FieldsFunc(strings.ToLower(text), isNotRecipeWordCharacter)
 }
 
@@ -251,11 +251,11 @@ func isNotRecipeWordCharacter(character rune) bool {
 
 // normalizeKeyword is the stored form of a keyword: lowercase words joined by one space.
 func normalizeKeyword(keyword string) string {
-	return strings.Join(splitIntoWords(keyword), " ")
+	return strings.Join(SplitIntoWords(keyword), " ")
 }
 
-// containsWordRun reports whether run appears inside words as a contiguous run of whole words.
-func containsWordRun(words []string, run []string) bool {
+// ContainsWordRun reports whether run appears inside words as a contiguous run of whole words.
+func ContainsWordRun(words []string, run []string) bool {
 	if len(run) == 0 {
 		return false
 	}
@@ -279,8 +279,8 @@ func wordsStartWith(words []string, run []string) bool {
 func scoreRecipe(summary intakemodels.RecipeSummary, goalWords []string) int {
 	score := 0
 	for _, keyword := range summary.Keywords {
-		keywordWords := splitIntoWords(keyword)
-		if containsWordRun(goalWords, keywordWords) {
+		keywordWords := SplitIntoWords(keyword)
+		if ContainsWordRun(goalWords, keywordWords) {
 			score += len(keywordWords)
 		}
 	}

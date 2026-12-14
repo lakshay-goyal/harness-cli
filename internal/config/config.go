@@ -52,7 +52,7 @@ type Config struct {
 
 // Load reads the configuration from environment variables.
 func Load() (Config, error) {
-	logLevel, err := readChoiceEnvOrDefault(LogLevelEnvName, DefaultLogLevel, allowedLogLevels)
+	logLevel, err := ReadChoiceEnvOrDefault(LogLevelEnvName, DefaultLogLevel, allowedLogLevels)
 	if err != nil {
 		return Config{}, err
 	}
@@ -74,9 +74,9 @@ func readEnvOrDefault(name string, defaultValue string) string {
 	return value
 }
 
-// readIntEnvOrDefault returns the variable as a whole number, or the default when it is empty.
+// ReadIntEnvOrDefault returns the variable as a whole number, or the default when it is empty.
 // A value that is not a whole number is ErrInvalidInput naming the variable.
-func readIntEnvOrDefault(name string, defaultValue int) (int, error) {
+func ReadIntEnvOrDefault(name string, defaultValue int) (int, error) {
 	value := os.Getenv(name)
 	if value == "" {
 		return defaultValue, nil
@@ -89,9 +89,9 @@ func readIntEnvOrDefault(name string, defaultValue int) (int, error) {
 	return number, nil
 }
 
-// readDurationEnvOrDefault returns the variable as a duration such as "30s", or the default
+// ReadDurationEnvOrDefault returns the variable as a duration such as "30s", or the default
 // when it is empty. A value that does not parse, or is zero or negative, is ErrInvalidInput.
-func readDurationEnvOrDefault(name string, defaultValue time.Duration) (time.Duration, error) {
+func ReadDurationEnvOrDefault(name string, defaultValue time.Duration) (time.Duration, error) {
 	value := os.Getenv(name)
 	if value == "" {
 		return defaultValue, nil
@@ -104,9 +104,9 @@ func readDurationEnvOrDefault(name string, defaultValue time.Duration) (time.Dur
 	return duration, nil
 }
 
-// readChoiceEnvOrDefault returns the variable when it is one of allowedValues, or the default
+// ReadChoiceEnvOrDefault returns the variable when it is one of allowedValues, or the default
 // when it is empty. Any other value (including other letter case or spaces) is ErrInvalidInput.
-func readChoiceEnvOrDefault(name string, defaultValue string, allowedValues []string) (string, error) {
+func ReadChoiceEnvOrDefault(name string, defaultValue string, allowedValues []string) (string, error) {
 	value := readEnvOrDefault(name, defaultValue)
 
 	if !isOneOf(value, allowedValues) {

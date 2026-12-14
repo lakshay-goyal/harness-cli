@@ -201,8 +201,8 @@ func summariseNorthStar(workflows []monitormodels.NorthStarWorkflow, now time.Ti
 	return result
 }
 
-// latestRunPerID keeps the last index line of each run id and drops runs that started before deployedAt.
-func latestRunPerID(entries []deploymodels.RunIndexEntry, deployedAt time.Time) []deploymodels.RunIndexEntry {
+// LatestRunPerID keeps the last index line of each run id and drops runs that started before deployedAt.
+func LatestRunPerID(entries []deploymodels.RunIndexEntry, deployedAt time.Time) []deploymodels.RunIndexEntry {
 	positionByRunID := map[string]int{}
 	latestRuns := []deploymodels.RunIndexEntry{}
 	for _, entry := range entries {
@@ -223,8 +223,8 @@ func latestRunPerID(entries []deploymodels.RunIndexEntry, deployedAt time.Time) 
 	return keptRuns
 }
 
-// finishedRunsInOrder returns succeeded/failed runs ordered by StartedAt, then run id.
-func finishedRunsInOrder(runs []deploymodels.RunIndexEntry) []deploymodels.RunIndexEntry {
+// FinishedRunsInOrder returns succeeded/failed runs ordered by StartedAt, then run id.
+func FinishedRunsInOrder(runs []deploymodels.RunIndexEntry) []deploymodels.RunIndexEntry {
 	finishedRuns := []deploymodels.RunIndexEntry{}
 	for _, run := range runs {
 		if run.Status == deploymodels.RunStatusSucceeded || run.Status == deploymodels.RunStatusFailed {

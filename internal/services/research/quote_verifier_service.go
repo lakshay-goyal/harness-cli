@@ -36,8 +36,8 @@ const (
 const (
 	pageExcerptRadius                    = 800
 	maximumConsecutiveJudgeFailures      = 3
-	maximumNetworkFailuresWithoutSuccess = 5
-	quotePageExtractorCache              = "cache" // the page text came from research/pages, not a fetch
+	MaximumNetworkFailuresWithoutSuccess = 5
+	QuotePageExtractorCache              = "cache" // the page text came from research/pages, not a fetch
 	quoteFetchNetworkDetail              = "network_error"
 	quoteJudgeKeySeparator               = "\x00"
 	quoteSourceHTTPSScheme               = "https"
@@ -373,7 +373,7 @@ func (service *quoteVerifierService) cachedSourcePage(pageURL string, cachedText
 	if err != nil && !errors.Is(err, fs.ErrNotExist) {
 		return quoteSourcePage{}, service.failRun(researcherrors.NewErrLoadingPageCache(pageURL, err))
 	}
-	return quoteSourcePage{normalizedText: NormalizeForMatching(cachedText), finalURL: finalURL, extractor: quotePageExtractorCache}, nil
+	return quoteSourcePage{normalizedText: NormalizeForMatching(cachedText), finalURL: finalURL, extractor: QuotePageExtractorCache}, nil
 }
 
 // fetchAndCachePage fetches the page, extracts its text and saves the final URL and the text before it is
@@ -415,7 +415,7 @@ func (service *quoteVerifierService) pageForFetchFailure(ctx context.Context, ru
 		return quoteSourcePage{failedOutcome: outcome, failureDetail: detail}, nil
 	}
 	run.networkFailures++
-	if !run.anyFetchSucceeded && run.networkFailures >= maximumNetworkFailuresWithoutSuccess {
+	if !run.anyFetchSucceeded && run.networkFailures >= MaximumNetworkFailuresWithoutSuccess {
 		return quoteSourcePage{}, service.abortRun(quoteNetworkAbortReason, err)
 	}
 	return quoteSourcePage{failedOutcome: SourceOutcomeFetchFailed, failureDetail: quoteFetchNetworkDetail}, nil

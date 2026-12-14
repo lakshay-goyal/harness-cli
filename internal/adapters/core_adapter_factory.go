@@ -46,7 +46,7 @@ func NewCoreAdapterFromConfig(coreConfig config.CoreConfig, sidecarConfig config
 	case config.CoreScripted:
 		return newScriptedClosableCoreAdapter(coreConfig.ScriptPath)
 	case config.CoreSidecarTypeScript, config.CoreSidecarPython:
-		return newLazySidecarCoreAdapter(coreConfig.Core, sidecarConfig, decider, openRouterAPIKey, logger)
+		return NewLazySidecarCoreAdapter(coreConfig.Core, sidecarConfig, decider, openRouterAPIKey, logger)
 	}
 	return nil, sharederrors.NewErrInvalidInput(config.CoreEnvName, anyCoreReason)
 }
@@ -57,11 +57,11 @@ func SidecarProcessSpecFor(core string, sidecarConfig config.SidecarConfig, logg
 	if err != nil {
 		return sidecar.ProcessSpec{}, err
 	}
-	return processSpecWithEntryPath(core, entryPath, sidecarConfig, logger), nil
+	return ProcessSpecWithEntryPath(core, entryPath, sidecarConfig, logger), nil
 }
 
-// processSpecWithEntryPath builds the start spec of a sidecar core whose entry path is already known.
-func processSpecWithEntryPath(core string, entryPath string, sidecarConfig config.SidecarConfig, logger *slog.Logger) sidecar.ProcessSpec {
+// ProcessSpecWithEntryPath builds the start spec of a sidecar core whose entry path is already known.
+func ProcessSpecWithEntryPath(core string, entryPath string, sidecarConfig config.SidecarConfig, logger *slog.Logger) sidecar.ProcessSpec {
 	spec := sidecar.ProcessSpec{HandshakeTimeout: sidecarConfig.HandshakeTimeout, Logger: logger}
 	if core == config.CoreSidecarTypeScript {
 		spec.Language = sidecar.LanguageTypeScript
@@ -135,9 +135,9 @@ func newScriptedClosableCoreAdapter(scriptPath string) (coreadapters.ClosableCor
 	return scriptedClosableCoreAdapter{CoreAdapter: scriptedCore}, nil
 }
 
-// newLazySidecarCoreAdapter builds a sidecar core whose process starts on the first Run or Fork (D02). The user's
+// NewLazySidecarCoreAdapter builds a sidecar core whose process starts on the first Run or Fork (D02). The user's
 // OpenRouter key is read then too, so a command that calls no model never reads it (ADR 0008).
-func newLazySidecarCoreAdapter(core string, sidecarConfig config.SidecarConfig, decider coreadapters.ToolCallDecider,
+func NewLazySidecarCoreAdapter(core string, sidecarConfig config.SidecarConfig, decider coreadapters.ToolCallDecider,
 	openRouterAPIKey OpenRouterAPIKeySource, logger *slog.Logger) (coreadapters.ClosableCoreAdapter, error) {
 	if decider == nil {
 		return nil, sharederrors.NewErrInvalidInput(toolCallDeciderField, sidecarDeciderReason)
@@ -149,41 +149,41 @@ func newLazySidecarCoreAdapter(core string, sidecarConfig config.SidecarConfig, 
 	if err != nil {
 		return nil, err
 	}
-	starter := &openRouterSidecarStarter{
-		spec:             processSpecWithEntryPath(core, entryPath, sidecarConfig, logger),
-		entryPath:        entryPath,
-		openRouterAPIKey: openRouterAPIKey,
-		startProcess:     NewProcessSidecarStarter,
+	starter := &OpenRouterSidecarStarter{
+		Spec:             ProcessSpecWithEntryPath(core, entryPath, sidecarConfig, logger),
+		EntryPath:        entryPath,
+		OpenRouterAPIKey: openRouterAPIKey,
+		StartProcess:     NewProcessSidecarStarter,
 	}
 	return coreadapters.NewSidecarCoreAdapter(starter, decider), nil
 }
 
-// openRouterSidecarStarter starts a sidecar whose Agent SDK calls OpenRouter with the user's key, read at start.
-type openRouterSidecarStarter struct {
-	spec             sidecar.ProcessSpec
-	entryPath        string
-	openRouterAPIKey OpenRouterAPIKeySource
+// OpenRouterSidecarStarter starts a sidecar whose Agent SDK calls OpenRouter with the user's key, read at start.
+type OpenRouterSidecarStarter struct {
+	Spec             sidecar.ProcessSpec
+	EntryPath        string
+	OpenRouterAPIKey OpenRouterAPIKeySource
 	// startProcess makes the starter that runs the process; NewProcessSidecarStarter, or a recording fake in tests.
-	startProcess func(spec sidecar.ProcessSpec, entryPath string) coreadapters.SidecarStarter
+	StartProcess func(spec sidecar.ProcessSpec, entryPath string) coreadapters.SidecarStarter
 }
 
 // Language returns the language of the host it starts.
-func (starter *openRouterSidecarStarter) Language() string {
-	return starter.spec.Language
+func (starter *OpenRouterSidecarStarter) Language() string {
+	return starter.Spec.Language
 }
 
 // StartSidecar reads the key (ErrNotLoggedIn when none is saved), adds the OpenRouter variables and starts the host.
-func (starter *openRouterSidecarStarter) StartSidecar(ctx context.Context, handlers sidecar.Handlers) (sidecar.Client, error) {
-	apiKey, err := starter.openRouterAPIKey()
+func (starter *OpenRouterSidecarStarter) StartSidecar(ctx context.Context, handlers sidecar.Handlers) (sidecar.Client, error) {
+	apiKey, err := starter.OpenRouterAPIKey()
 	if err != nil {
 		return nil, err
 	}
-	spec := withOpenRouterEnvironment(starter.spec, apiKey)
-	return starter.startProcess(spec, starter.entryPath).StartSidecar(ctx, handlers)
+	spec := WithOpenRouterEnvironment(starter.Spec, apiKey)
+	return starter.StartProcess(spec, starter.EntryPath).StartSidecar(ctx, handlers)
 }
 
-// withOpenRouterEnvironment returns the spec with the variables that point its Agent SDK at OpenRouter with apiKey.
-func withOpenRouterEnvironment(spec sidecar.ProcessSpec, apiKey string) sidecar.ProcessSpec {
+// WithOpenRouterEnvironment returns the spec with the variables that point its Agent SDK at OpenRouter with apiKey.
+func WithOpenRouterEnvironment(spec sidecar.ProcessSpec, apiKey string) sidecar.ProcessSpec {
 	spec.Env = openrouteradapters.SidecarEnvironment(apiKey)
 	return spec
 }

@@ -229,13 +229,13 @@ func isTypedFacetFileError(err error) bool {
 
 // guardFacetRunsSucceeded picks the one error of a fan-out, in this order: cancelled, a staged output
 // that could not be saved, then failed facets named in PRD order.
-func guardFacetRunsSucceeded(ctx context.Context, progress *researchmodels.FacetProgress, runs []*facetRun) error {
+func guardFacetRunsSucceeded(ctx context.Context, progress *researchmodels.FacetProgress, runs []*FacetRun) error {
 	if ctx.Err() != nil {
 		return researcherrors.NewErrResearchCancelled(ctx.Err())
 	}
 	for _, run := range runs {
-		if run.result.stagedSaveError != nil {
-			return researcherrors.NewErrSavingFacetProgress(run.outputPath(), run.result.stagedSaveError)
+		if run.Result.stagedSaveError != nil {
+			return researcherrors.NewErrSavingFacetProgress(run.outputPath(), run.Result.stagedSaveError)
 		}
 	}
 	failedFacets := []string{}
@@ -252,9 +252,9 @@ func guardFacetRunsSucceeded(ctx context.Context, progress *researchmodels.Facet
 	return nil
 }
 
-// guardAllFacetsStagedOrAppended allows the append only when all six facets are staged or appended, so
+// GuardAllFacetsStagedOrAppended allows the append only when all six facets are staged or appended, so
 // claims.jsonl never holds half a research run (D06).
-func guardAllFacetsStagedOrAppended(progress *researchmodels.FacetProgress) error {
+func GuardAllFacetsStagedOrAppended(progress *researchmodels.FacetProgress) error {
 	for _, record := range progress.Facets {
 		if record.Status != researchmodels.FacetStatusStaged && record.Status != researchmodels.FacetStatusAppended {
 			return researcherrors.NewErrResearchInternal(facetsNotStagedReason,

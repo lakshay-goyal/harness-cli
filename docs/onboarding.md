@@ -18,8 +18,8 @@ Follow these steps in order. Don't skip ahead.
    `internal/repositories/sharedrepositories/forge_index_repository.go` → `internal/repositories/sharedrepositories/project_repository.go` →
    `internal/storage/local_file_store.go` → `internal/mappers/sharedmappers/project_mapper.go` →
    `internal/apperrors/sharederrors/project_errors.go` → `internal/app/app.go`.
-4. **Read the tests for that command.** `internal/services/shared/project_service_test.go`,
-   `internal/cli/cli_test.go`, `tests/e2e/forge_e2e_test.go`.
+4. **Read the tests for that command.** `tests/internal/services/shared/project_service_test.go`,
+   `tests/internal/cli/cli_test.go`, `tests/e2e/forge_e2e_test.go`.
 5. **Read one feature folder.** [`features/001-project-init/`](features/001-project-init/).
 6. **Before you build anything, search for it.** Look in services, repositories, mappers, validators
    and apperrors first. Reuse beats recreate.

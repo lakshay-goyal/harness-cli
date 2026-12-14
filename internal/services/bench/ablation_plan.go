@@ -95,12 +95,12 @@ func AblatedPipelineDependencies(dependencies pipeline.PipelineDependencies, nam
 		if err := guardNoResearchServicesWired(noResearch); err != nil {
 			return pipeline.PipelineDependencies{}, err
 		}
-		ablated.ResearchFacetService = &researchSkippingFacetService{inner: dependencies.ResearchFacetService, logger: dependencies.Logger}
+		ablated.ResearchFacetService = &ResearchSkippingFacetService{Inner: dependencies.ResearchFacetService, Logger: dependencies.Logger}
 		ablated.GapService = noResearch.GapService
 		ablated.DesignService = noResearch.DesignService
 		ablated.FixLoopService = noResearch.FixLoopService
 	case benchmodels.AblationL1Only:
-		ablated.FixLoopService = &l1OnlyFixLoopService{inner: dependencies.FixLoopService, phaseService: dependencies.PhaseService, logger: dependencies.Logger}
+		ablated.FixLoopService = &L1OnlyFixLoopService{Inner: dependencies.FixLoopService, PhaseService: dependencies.PhaseService, Logger: dependencies.Logger}
 	default:
 		return pipeline.PipelineDependencies{}, shared.NewErrUnknownAblation()
 	}
@@ -134,40 +134,40 @@ func guardNoResearchServicesWired(noResearch NoResearchServices) error {
 	return nil
 }
 
-// researchSkippingFacetService runs no research facet (R12).
-type researchSkippingFacetService struct {
-	inner  research.ResearchFacetService
-	logger *slog.Logger
+// ResearchSkippingFacetService runs no research facet (R12).
+type ResearchSkippingFacetService struct {
+	Inner  research.ResearchFacetService
+	Logger *slog.Logger
 }
 
 // RunFacets runs no facet and calls no agent: it logs the ablation and returns an empty claim list.
-func (service *researchSkippingFacetService) RunFacets(ctx context.Context, intent *intakemodels.IntentContract) ([]researchmodels.Claim, error) {
-	service.logger.Info("ablation applied", "ablation", benchmodels.AblationNoResearch, "skipped", ablationSkippedResearchStep)
+func (service *ResearchSkippingFacetService) RunFacets(ctx context.Context, intent *intakemodels.IntentContract) ([]researchmodels.Claim, error) {
+	service.Logger.Info("ablation applied", "ablation", benchmodels.AblationNoResearch, "skipped", ablationSkippedResearchStep)
 	return []researchmodels.Claim{}, nil
 }
 
 // ResetFacets goes straight to the wrapped service.
-func (service *researchSkippingFacetService) ResetFacets() error {
-	return service.inner.ResetFacets()
+func (service *ResearchSkippingFacetService) ResetFacets() error {
+	return service.Inner.ResetFacets()
 }
 
-// l1OnlyFixLoopService caps verify at L1 and decides the verify gate on that report (R19–R22).
-type l1OnlyFixLoopService struct {
-	inner        verify.FixLoopService
-	phaseService shared.PhaseService
-	logger       *slog.Logger
+// L1OnlyFixLoopService caps verify at L1 and decides the verify gate on that report (R19–R22).
+type L1OnlyFixLoopService struct {
+	Inner        verify.FixLoopService
+	PhaseService shared.PhaseService
+	Logger       *slog.Logger
 }
 
 // VerifyUntilGreen runs verify up to L1 only and records the verify gate as ablated, never as a full pass.
-func (service *l1OnlyFixLoopService) VerifyUntilGreen(ctx context.Context, request requests.VerifyRequest) (*verifymodels.VerifyReport, *verifymodels.BlockedReport, error) {
+func (service *L1OnlyFixLoopService) VerifyUntilGreen(ctx context.Context, request requests.VerifyRequest) (*verifymodels.VerifyReport, *verifymodels.BlockedReport, error) {
 	// 1. Start verify, so a build that has not passed stops here.
-	if err := service.phaseService.StartPhase(sharedmodels.PhaseVerify); err != nil {
+	if err := service.PhaseService.StartPhase(sharedmodels.PhaseVerify); err != nil {
 		return nil, nil, service.logL1OnlyFailure("starting verify under the l1-only ablation failed", err)
 	}
 
 	// 2. Run the wrapped loop with the ladder capped at L1.
-	service.logger.Info("ablation applied", "ablation", benchmodels.AblationL1Only, "top_layer", ablationTopLayer)
-	report, blocked, err := service.inner.VerifyUntilGreen(ctx, CapVerifyTopLayer(request))
+	service.Logger.Info("ablation applied", "ablation", benchmodels.AblationL1Only, "top_layer", ablationTopLayer)
+	report, blocked, err := service.Inner.VerifyUntilGreen(ctx, CapVerifyTopLayer(request))
 
 	// 3. A cancelled run changes no phase.
 	if verify.IsVerifyCancellation(err) {
@@ -185,10 +185,10 @@ func (service *l1OnlyFixLoopService) VerifyUntilGreen(ctx context.Context, reque
 }
 
 // RunFixLoop passes a copy whose verify request is capped at L1; it makes no phase call.
-func (service *l1OnlyFixLoopService) RunFixLoop(ctx context.Context, fixLoopRequest verify.FixLoopRequest) (verify.FixLoopOutcome, error) {
+func (service *L1OnlyFixLoopService) RunFixLoop(ctx context.Context, fixLoopRequest verify.FixLoopRequest) (verify.FixLoopOutcome, error) {
 	cappedRequest := fixLoopRequest
 	cappedRequest.Verify = CapVerifyTopLayer(fixLoopRequest.Verify)
-	return service.inner.RunFixLoop(ctx, cappedRequest)
+	return service.Inner.RunFixLoop(ctx, cappedRequest)
 }
 
 // isL1OnlyReportPassing reports whether a report came back with the verdict pass or pass_with_warnings.
@@ -200,8 +200,8 @@ func isL1OnlyReportPassing(report *verifymodels.VerifyReport) bool {
 }
 
 // approveL1OnlyVerify writes the audit entry, the ablated gate and completes verify, stopping at the first error.
-func (service *l1OnlyFixLoopService) approveL1OnlyVerify(report *verifymodels.VerifyReport) error {
-	if err := service.phaseService.AppendAudit(l1OnlyAuditEntry()); err != nil {
+func (service *L1OnlyFixLoopService) approveL1OnlyVerify(report *verifymodels.VerifyReport) error {
+	if err := service.PhaseService.AppendAudit(l1OnlyAuditEntry()); err != nil {
 		return service.logL1OnlyFailure("writing the l1-only audit entry failed", err)
 	}
 	gate := sharedmodels.GateRecord{
@@ -210,32 +210,32 @@ func (service *l1OnlyFixLoopService) approveL1OnlyVerify(report *verifymodels.Ve
 		DecidedBy: sharedmodels.GateDeciderVerifier,
 		Note:      l1OnlyGateNote(report),
 	}
-	if err := service.phaseService.RecordGate(gate); err != nil {
+	if err := service.PhaseService.RecordGate(gate); err != nil {
 		return service.logL1OnlyFailure("recording the ablated verify gate failed", err)
 	}
-	if err := service.phaseService.CompletePhase(sharedmodels.PhaseVerify); err != nil {
+	if err := service.PhaseService.CompletePhase(sharedmodels.PhaseVerify); err != nil {
 		return service.logL1OnlyFailure("completing verify under the l1-only ablation failed", err)
 	}
 	return nil
 }
 
 // logL1OnlyFailure logs a failed phase call of the l1-only ablation and returns the error unchanged.
-func (service *l1OnlyFixLoopService) logL1OnlyFailure(message string, err error) error {
-	service.logger.Error(message, "ablation", benchmodels.AblationL1Only, "error", err)
+func (service *L1OnlyFixLoopService) logL1OnlyFailure(message string, err error) error {
+	service.Logger.Error(message, "ablation", benchmodels.AblationL1Only, "error", err)
 	return err
 }
 
 // blockL1OnlyVerify writes the audit entry when a report came back and blocks verify. Failures are only logged,
 // because the wrapped error is the one the caller must see.
-func (service *l1OnlyFixLoopService) blockL1OnlyVerify(report *verifymodels.VerifyReport, verifyError error) {
+func (service *L1OnlyFixLoopService) blockL1OnlyVerify(report *verifymodels.VerifyReport, verifyError error) {
 	if report != nil {
-		if err := service.phaseService.AppendAudit(l1OnlyAuditEntry()); err != nil {
-			service.logger.Warn("could not write the l1-only audit entry", "error", err)
+		if err := service.PhaseService.AppendAudit(l1OnlyAuditEntry()); err != nil {
+			service.Logger.Warn("could not write the l1-only audit entry", "error", err)
 		}
 	}
 	reason := l1OnlyOutcomeText(report, verifyError) + l1OnlyBlockSuffix
-	if err := service.phaseService.BlockPhase(sharedmodels.PhaseVerify, reason); err != nil {
-		service.logger.Warn("could not block verify after the l1-only run", "reason", reason, "error", err)
+	if err := service.PhaseService.BlockPhase(sharedmodels.PhaseVerify, reason); err != nil {
+		service.Logger.Warn("could not block verify after the l1-only run", "reason", reason, "error", err)
 	}
 }
 

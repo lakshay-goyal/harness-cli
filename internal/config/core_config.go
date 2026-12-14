@@ -45,7 +45,7 @@ type CoreConfig struct {
 // LoadCoreConfig reads the core settings from the environment.
 // The script file itself is read later, by the scripted core, not here.
 func LoadCoreConfig() (CoreConfig, error) {
-	core, err := readChoiceEnvOrDefault(CoreEnvName, DefaultCore, allowedCores)
+	core, err := ReadChoiceEnvOrDefault(CoreEnvName, DefaultCore, allowedCores)
 	if err != nil {
 		return CoreConfig{}, err
 	}

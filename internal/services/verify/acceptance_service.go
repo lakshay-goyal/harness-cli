@@ -24,9 +24,9 @@ import (
 
 // Limits and wording of the text shown to the user and saved with each label.
 const (
-	maximumPreviewRunes      = 500
-	maximumStoredOutputBytes = 65536
-	truncationSuffix         = " … (truncated)"
+	MaximumPreviewRunes      = 500
+	MaximumStoredOutputBytes = 65536
+	TruncationSuffix         = " … (truncated)"
 	acceptanceTimeLayout     = "Mon 2006-01-02 15:04 MST"
 )
 
@@ -226,14 +226,14 @@ func (service *acceptanceService) fillSampleTexts(samples []verifymodels.Accepta
 		timeText := sample.At.In(location).Format(acceptanceTimeLayout)
 		if sample.LedgerIndex < 0 {
 			failure := outputs.Summary.Failures[0] // the selector only ever picks the first failure
-			message := cutTextToRunes(shared.RedactText(failure.Message, service.secretScanner), maximumPreviewRunes)
+			message := cutTextToRunes(shared.RedactText(failure.Message, service.secretScanner), MaximumPreviewRunes)
 			sample.Shown = fmt.Sprintf("%s · fire %d would fail: %s: %s", timeText, failure.Fire, failure.Reason, message)
 			continue
 		}
 		redactedPayload := shared.RedactText(compactPayloadText(outputs.Ledger[sample.LedgerIndex].Payload), service.secretScanner)
-		sample.Output = cutTextToBytes(redactedPayload, maximumStoredOutputBytes)
+		sample.Output = cutTextToBytes(redactedPayload, MaximumStoredOutputBytes)
 		sample.Shown = fmt.Sprintf("%s · %s would call %s.%s: %s", timeText, sample.NodeID,
-			sample.Connector, sample.Operation, cutTextToRunes(redactedPayload, maximumPreviewRunes))
+			sample.Connector, sample.Operation, cutTextToRunes(redactedPayload, MaximumPreviewRunes))
 	}
 }
 
@@ -257,7 +257,7 @@ func cutTextToRunes(text string, maximumRunes int) string {
 	runesKept := 0
 	for byteOffset := range text {
 		if runesKept == maximumRunes {
-			return text[:byteOffset] + truncationSuffix
+			return text[:byteOffset] + TruncationSuffix
 		}
 		runesKept++
 	}
@@ -273,7 +273,7 @@ func cutTextToBytes(text string, maximumBytes int) string {
 	for cutAt > 0 && !utf8.RuneStart(text[cutAt]) {
 		cutAt--
 	}
-	return text[:cutAt] + truncationSuffix
+	return text[:cutAt] + TruncationSuffix
 }
 
 // makeSureSimulatePhaseIsRunning starts the simulate phase unless it is already running.

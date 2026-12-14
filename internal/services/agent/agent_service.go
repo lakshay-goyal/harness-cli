@@ -26,8 +26,8 @@ const (
 	MaxAgentStepsPerTurn = 80
 	// DefaultReasoningEffort is how hard the model thinks before it answers or calls a tool.
 	DefaultReasoningEffort = "high"
-	// interruptedToolResult is the result of a tool call that never ran because the user pressed Esc.
-	interruptedToolResult = "not run: the user interrupted the agent"
+	// InterruptedToolResult is the result of a tool call that never ran because the user pressed Esc.
+	InterruptedToolResult = "not run: the user interrupted the agent"
 	// maxConsecutiveToolFailures is how many errors in a row one tool may return in a turn before Forge refuses it.
 	maxConsecutiveToolFailures = 2
 	// repeatedFailureToolResult is the result of a refused call; %s is the tool name.
@@ -36,8 +36,8 @@ const (
 	defaultContextWindowTokens = 128000
 	// sessionIDTimeFormat turns the session's start time into its id.
 	sessionIDTimeFormat = "20060102T150405.000Z"
-	// stoppedOutcomePrefix starts the outcome of an episode whose turn ended with an error.
-	stoppedOutcomePrefix = "stopped: "
+	// StoppedOutcomePrefix starts the outcome of an episode whose turn ended with an error.
+	StoppedOutcomePrefix = "stopped: "
 )
 
 // AgentService runs the interactive forge agent: it sends the conversation to the model, runs the tools the model
@@ -124,7 +124,8 @@ type AgentDependencies struct {
 	SecretScanner shared.SecretScanner
 }
 
-type agentService struct {
+// AgentServiceImpl is the default AgentService implementation.
+type AgentServiceImpl struct {
 	dependencies AgentDependencies
 }
 
@@ -139,12 +140,12 @@ func NewAgentService(dependencies AgentDependencies) AgentService {
 	if dependencies.CurrentTime == nil {
 		dependencies.CurrentTime = time.Now
 	}
-	return &agentService{dependencies: dependencies}
+	return &AgentServiceImpl{dependencies: dependencies}
 }
 
 // NewSession starts a conversation that holds only the system prompt: the fixed instructions, then the memory
 // block (the person's preferences, the project's facts and procedures, recent episodes and the project index).
-func (service *agentService) NewSession(model string) *Session {
+func (service *AgentServiceImpl) NewSession(model string) *Session {
 	systemPrompt := assets.AgentSystemPrompt
 	memoryContext := service.dependencies.Memory.SessionContext()
 	if memoryContext != "" {
@@ -160,13 +161,13 @@ func (service *agentService) NewSession(model string) *Session {
 }
 
 // ToolNames lists the tools the agent can call.
-func (service *agentService) ToolNames() []string {
+func (service *AgentServiceImpl) ToolNames() []string {
 	return service.dependencies.Tools.Names()
 }
 
 // RunTurn is one prompt of the user: the agent thinks, calls tools one by one and answers. What happened is saved
 // as one episode of the project's memory, also when the turn stops with an error.
-func (service *agentService) RunTurn(ctx context.Context, session *Session, userPrompt string, prompter shared.Prompter, observer Observer) error {
+func (service *AgentServiceImpl) RunTurn(ctx context.Context, session *Session, userPrompt string, prompter shared.Prompter, observer Observer) error {
 	// 1. Check the prompt before anything is sent.
 	if err := guardUserPrompt(userPrompt); err != nil {
 		return err
@@ -177,7 +178,7 @@ func (service *agentService) RunTurn(ctx context.Context, session *Session, user
 	session.Messages = append(session.Messages, openrouteradapters.ChatMessage{Role: openrouteradapters.ChatRoleUser, Content: userPrompt})
 
 	// 3. Run the agent loop until it answers.
-	record := &turnRecord{}
+	record := &TurnRecord{}
 	err := service.runAgentLoop(ctx, session, prompter, observer, record)
 
 	// 4. Save the turn as an episode: the prompt, the tools used and how it ended.
@@ -188,20 +189,20 @@ func (service *agentService) RunTurn(ctx context.Context, session *Session, user
 	return err
 }
 
-// turnRecord collects what one turn did, for its episode.
-type turnRecord struct {
+// TurnRecord collects what one turn did, for its episode.
+type TurnRecord struct {
 	toolsUsed        []string
 	finalAnswer      string
-	summaryAttempted bool // the conversation is summarized at most once per turn
+	SummaryAttempted bool // the conversation is summarized at most once per turn
 }
 
 // runAgentLoop calls the model, runs the tools it picks, and repeats until it answers without a tool call. Before
 // each call it keeps the conversation inside the context window. The failure counts start at zero every turn, so
 // the person's new message lets a refused tool run again.
-func (service *agentService) runAgentLoop(ctx context.Context, session *Session, prompter shared.Prompter, observer Observer, record *turnRecord) error {
+func (service *AgentServiceImpl) runAgentLoop(ctx context.Context, session *Session, prompter shared.Prompter, observer Observer, record *TurnRecord) error {
 	failedCallsByTool := map[string]int{}
 	for step := 0; step < MaxAgentStepsPerTurn; step++ {
-		service.manageContext(ctx, session, record)
+		service.ManageContext(ctx, session, record)
 		response, err := service.callModel(ctx, session, observer)
 		if err != nil {
 			return err
@@ -235,14 +236,14 @@ func addToolNames(toolNames []string, toolCalls []openrouteradapters.ToolCall) [
 // turnOutcome is the episode's outcome: the final answer, or why the turn stopped.
 func turnOutcome(finalAnswer string, err error) string {
 	if err != nil {
-		return stoppedOutcomePrefix + err.Error()
+		return StoppedOutcomePrefix + err.Error()
 	}
 	return finalAnswer
 }
 
 // callModel streams one model call and adds its usage to the session. When the provider refuses the saved
 // reasoning blocks, it retries once without reasoning, because a conversation must never get stuck on them.
-func (service *agentService) callModel(ctx context.Context, session *Session, observer Observer) (openrouteradapters.ChatResponse, error) {
+func (service *AgentServiceImpl) callModel(ctx context.Context, session *Session, observer Observer) (openrouteradapters.ChatResponse, error) {
 	onDelta := func(delta openrouteradapters.ChatDelta) {
 		if delta.ReasoningText != "" {
 			observer.ReasoningDelta(delta.ReasoningText)
@@ -270,7 +271,7 @@ func (service *agentService) callModel(ctx context.Context, session *Session, ob
 }
 
 // chatRequest builds one model call from the session.
-func (service *agentService) chatRequest(session *Session) openrouteradapters.ChatRequest {
+func (service *AgentServiceImpl) chatRequest(session *Session) openrouteradapters.ChatRequest {
 	return openrouteradapters.ChatRequest{
 		Model:           session.Model,
 		Messages:        session.Messages,
@@ -281,7 +282,7 @@ func (service *agentService) chatRequest(session *Session) openrouteradapters.Ch
 
 // modelCallError turns a failed call into the error the user sees: cancelled when they pressed Esc, the
 // not-logged-in error unchanged, and ErrCallingModel for everything else.
-func (service *agentService) modelCallError(ctx context.Context, model string, err error) error {
+func (service *AgentServiceImpl) modelCallError(ctx context.Context, model string, err error) error {
 	if ctx.Err() != nil {
 		return agenterrors.NewErrAgentTurnCancelled()
 	}
@@ -296,11 +297,11 @@ func (service *agentService) modelCallError(ctx context.Context, model string, e
 // runToolCalls runs every tool call of one model answer in order and adds one result per call, so the next model
 // call always sees a result for each call it made (the chat API requires that), even after Esc or a refusal.
 // failedCallsByTool holds, per tool name, how many errors in a row that tool returned in this turn.
-func (service *agentService) runToolCalls(ctx context.Context, session *Session, toolCalls []openrouteradapters.ToolCall,
+func (service *AgentServiceImpl) runToolCalls(ctx context.Context, session *Session, toolCalls []openrouteradapters.ToolCall,
 	prompter shared.Prompter, observer Observer, failedCallsByTool map[string]int) {
 	for _, toolCall := range toolCalls {
 		call := ToolCall{ID: toolCall.ID, Name: toolCall.Function.Name, Arguments: toolCall.Function.Arguments}
-		result := ToolResult{Text: interruptedToolResult, IsError: true}
+		result := ToolResult{Text: InterruptedToolResult, IsError: true}
 		if ctx.Err() == nil {
 			result = service.runOneToolCall(ctx, call, prompter, observer, failedCallsByTool)
 		}
@@ -314,7 +315,7 @@ func (service *agentService) runToolCalls(ctx context.Context, session *Session,
 
 // runOneToolCall runs one call, or refuses it after two failures in a row, tells the observer and updates the count.
 // A refused call does not change the count; an error adds one and any other result sets it back to zero.
-func (service *agentService) runOneToolCall(ctx context.Context, call ToolCall, prompter shared.Prompter,
+func (service *AgentServiceImpl) runOneToolCall(ctx context.Context, call ToolCall, prompter shared.Prompter,
 	observer Observer, failedCallsByTool map[string]int) ToolResult {
 	observer.ToolStarted(call)
 	if !guardToolMayRunAgain(call.Name, failedCallsByTool) {

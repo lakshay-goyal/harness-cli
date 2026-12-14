@@ -26,79 +26,80 @@ const (
 	inputPlaceholder     = `Try "every morning, email me a digest of new Hacker News posts about Go"`
 )
 
-// sessionDependencies are what the session screen calls. newTurnContext gives each turn a context the user can
+// SessionDependencies are what the session screen calls. newTurnContext gives each turn a context the user can
 // cancel with Esc, under the command's own context.
-type sessionDependencies struct {
-	agentService   agent.AgentService
-	loginService   shared.LoginService
-	version        string
-	folder         string
-	model          string
-	newTurnContext func() (context.Context, context.CancelFunc)
-	memoryService  agent.MemoryService // nil: /memory says memory is off
-	reflectOnExit  bool
+type SessionDependencies struct {
+	AgentService   agent.AgentService
+	LoginService   shared.LoginService
+	Version        string
+	Folder         string
+	Model          string
+	NewTurnContext func() (context.Context, context.CancelFunc)
+	MemoryService  agent.MemoryService // nil: /memory says memory is off
+	ReflectOnExit  bool
 }
 
 // Messages the screen sends to itself.
 type (
 	spinnerTickMessage struct{}
-	printDoneMessage   struct{}
+	// PrintDoneMessage tells the screen the queued output has been printed.
+	PrintDoneMessage struct{}
 )
 
-// sessionModel is the whole state of the session screen. Only Update changes it.
-type sessionModel struct {
-	dependencies sessionDependencies
+// SessionModel is the whole state of the session screen. Only Update changes it.
+type SessionModel struct {
+	Dependencies SessionDependencies
 	styles       sessionStyles
-	sender       *messageSender
-	session      *agent.Session
-	input        textarea.Model
+	Sender       *MessageSender
+	Session      *agent.Session
+	Input        textarea.Model
 	width        int
-	loggedIn     bool
+	LoggedIn     bool
 
-	busy          bool
+	Busy          bool
 	turnStartedAt time.Time
-	cancelTurn    context.CancelFunc
+	CancelTurn    context.CancelFunc
 	spinnerFrame  int
 	reasoning     strings.Builder
 	streamedText  strings.Builder
 	runningTool   *agent.ToolCall
 	subEvents     []string
-	usage         agent.SessionUsage
+	Usage         agent.SessionUsage
 
-	question   *questionPanel
-	loginInput *textinput.Model
+	Question   *questionPanel
+	LoginInput *textinput.Model
 	// loginStep is which box /login shows: the key, the model or the framework (loginStepKey …).
-	loginStep int
+	LoginStep int
 	// loginKey holds the typed key while the login box asks for the model and the framework.
-	loginKey string
+	LoginKey string
 	// loginModel holds the typed model while the login box asks for the framework.
-	loginModel string
+	LoginModel string
 
 	// pendingModel is a model saved by /login while a turn or reflection ran; it is switched to when that ends.
 	pendingModel string
 
-	history          []string
+	History          []string
 	historyIndex     int
 	exitArmedAt      time.Time
-	footerNotice     string
-	pendingOutput    []string
+	FooterNotice     string
+	PendingOutput    []string
 	printInFlight    bool
-	quitAfterPrinted bool
+	QuitAfterPrinted bool
 }
 
-// newSessionModel builds the screen and queues the welcome header.
-func newSessionModel(dependencies sessionDependencies, sender *messageSender) *sessionModel {
-	model := &sessionModel{
-		dependencies: dependencies,
+// NewSessionModel builds the screen and queues the welcome header.
+func NewSessionModel(dependencies SessionDependencies, sender *MessageSender) *SessionModel {
+	model := &SessionModel{
+		Dependencies: dependencies,
 		styles:       newSessionStyles(),
-		sender:       sender,
-		session:      dependencies.agentService.NewSession(dependencies.model),
-		input:        newPromptInput(),
+		Sender:       sender,
+		Session:      dependencies.AgentService.NewSession(dependencies.Model),
+		Input:        newPromptInput(),
 		width:        80,
 	}
-	_, keyError := dependencies.loginService.SavedOpenRouterAPIKey()
-	model.loggedIn = keyError == nil
-	model.print(renderWelcome(model.styles, dependencies.version, dependencies.model, dependencies.folder, model.loggedIn))
+	_, keyError := dependencies.LoginService.SavedOpenRouterAPIKey()
+	model.LoggedIn = keyError == nil
+	model.Print(renderWelcome(model.styles, dependencies.Version, dependencies.Model, dependencies.Folder, model.LoggedIn))
 	return model
 }
 
@@ -112,7 +113,7 @@ func newPromptInput() textarea.Model {
 	input.MaxHeight = maxInputRows
 	input.SetPromptFunc(2, func(lineIndex int) string {
 		if lineIndex == 0 {
-			return glyphPrompt + " "
+			return GlyphPrompt + " "
 		}
 		return "  "
 	})
@@ -124,40 +125,40 @@ func newPromptInput() textarea.Model {
 }
 
 // Init prints the header and starts the cursor blinking.
-func (model *sessionModel) Init() tea.Cmd {
+func (model *SessionModel) Init() tea.Cmd {
 	return tea.Batch(textarea.Blink, model.flushOutput())
 }
 
 // Update handles one message and then prints whatever it queued for the scrollback.
-func (model *sessionModel) Update(message tea.Msg) (tea.Model, tea.Cmd) {
-	command := model.route(message)
-	if model.quitAfterPrinted && !model.printInFlight && len(model.pendingOutput) == 0 {
+func (model *SessionModel) Update(message tea.Msg) (tea.Model, tea.Cmd) {
+	command := model.Route(message)
+	if model.QuitAfterPrinted && !model.printInFlight && len(model.PendingOutput) == 0 {
 		return model, tea.Quit
 	}
 	return model, tea.Batch(command, model.flushOutput())
 }
 
-// route sends each kind of message to its handler.
-func (model *sessionModel) route(message tea.Msg) tea.Cmd {
+// Route sends each kind of message to its handler.
+func (model *SessionModel) Route(message tea.Msg) tea.Cmd {
 	switch typed := message.(type) {
 	case tea.WindowSizeMsg:
 		model.width = typed.Width
-		model.input.SetWidth(safeWidth(typed.Width - 2))
+		model.Input.SetWidth(safeWidth(typed.Width - 2))
 		return nil
 	case tea.KeyMsg:
 		return model.handleKey(typed)
 	case spinnerTickMessage:
 		return model.handleSpinnerTick()
-	case printDoneMessage:
+	case PrintDoneMessage:
 		model.printInFlight = false
 		return nil
-	case turnFinishedMessage:
-		return model.handleTurnFinished(typed.err)
-	case loginFinishedMessage:
+	case TurnFinishedMessage:
+		return model.handleTurnFinished(typed.Err)
+	case LoginFinishedMessage:
 		return model.handleLoginFinished(typed)
-	case reflectionFinishedMessage:
+	case ReflectionFinishedMessage:
 		return model.handleReflectionFinished(typed)
-	case compactionFinishedMessage:
+	case CompactionFinishedMessage:
 		return model.handleCompactionFinished(typed)
 	default:
 		return model.routeAgentMessage(message)
@@ -165,28 +166,28 @@ func (model *sessionModel) route(message tea.Msg) tea.Cmd {
 }
 
 // routeAgentMessage handles what the agent's goroutine reports while a turn runs.
-func (model *sessionModel) routeAgentMessage(message tea.Msg) tea.Cmd {
+func (model *SessionModel) routeAgentMessage(message tea.Msg) tea.Cmd {
 	switch typed := message.(type) {
-	case reasoningDeltaMessage:
-		model.reasoning.WriteString(typed.text)
+	case ReasoningDeltaMessage:
+		model.reasoning.WriteString(typed.Text)
 	case textDeltaMessage:
 		model.commitReasoning()
-		model.streamedText.WriteString(typed.text)
-	case modelCallFinishedMessage:
+		model.streamedText.WriteString(typed.Text)
+	case ModelCallFinishedMessage:
 		model.commitStreams()
-		model.usage = typed.usage
-	case toolStartedMessage:
+		model.Usage = typed.Usage
+	case ToolStartedMessage:
 		model.commitStreams()
-		call := typed.call
+		call := typed.Call
 		model.runningTool = &call
 		model.subEvents = nil
-	case toolFinishedMessage:
-		model.handleToolFinished(typed.call, typed.result)
-	case subEventMessage:
-		model.addSubEvent(typed.line)
-	case questionMessage:
+	case ToolFinishedMessage:
+		model.handleToolFinished(typed.Call, typed.Result)
+	case SubEventMessage:
+		model.addSubEvent(typed.Line)
+	case QuestionMessage:
 		model.commitStreams()
-		model.question = newQuestionPanel(typed.question, typed.reply, model.width)
+		model.Question = newQuestionPanel(typed.Question, typed.Reply, model.width)
 	default:
 		return model.forwardToInput(message)
 	}
@@ -194,15 +195,15 @@ func (model *sessionModel) routeAgentMessage(message tea.Msg) tea.Cmd {
 }
 
 // forwardToInput lets the prompt box handle its own blink messages.
-func (model *sessionModel) forwardToInput(message tea.Msg) tea.Cmd {
+func (model *SessionModel) forwardToInput(message tea.Msg) tea.Cmd {
 	var command tea.Cmd
-	model.input, command = model.input.Update(message)
+	model.Input, command = model.Input.Update(message)
 	return command
 }
 
 // handleSpinnerTick turns the star while a turn runs.
-func (model *sessionModel) handleSpinnerTick() tea.Cmd {
-	if !model.busy {
+func (model *SessionModel) handleSpinnerTick() tea.Cmd {
+	if !model.Busy {
 		return nil
 	}
 	model.spinnerFrame++
@@ -215,18 +216,18 @@ func spinnerTick() tea.Cmd {
 }
 
 // handleToolFinished keeps the call and its result in the scrollback with a green or red bullet.
-func (model *sessionModel) handleToolFinished(call agent.ToolCall, result agent.ToolResult) {
+func (model *SessionModel) handleToolFinished(call agent.ToolCall, result agent.ToolResult) {
 	bullet := model.styles.bulletDone
 	if result.IsError {
 		bullet = model.styles.bulletError
 	}
-	model.print(renderToolCall(model.styles, call, bullet) + "\n" + renderToolResult(model.styles, result, model.width))
+	model.Print(renderToolCall(model.styles, call, bullet) + "\n" + renderToolResult(model.styles, result, model.width))
 	model.runningTool = nil
 	model.subEvents = nil
 }
 
 // addSubEvent keeps the last few progress lines of the running tool.
-func (model *sessionModel) addSubEvent(line string) {
+func (model *SessionModel) addSubEvent(line string) {
 	if model.runningTool == nil {
 		return
 	}
@@ -237,84 +238,84 @@ func (model *sessionModel) addSubEvent(line string) {
 }
 
 // handleTurnFinished ends the turn: it keeps what was streamed, closes an open question and reports how it ended.
-func (model *sessionModel) handleTurnFinished(err error) tea.Cmd {
+func (model *SessionModel) handleTurnFinished(err error) tea.Cmd {
 	model.commitStreams()
-	model.busy = false
+	model.Busy = false
 	model.switchToPendingModel()
 	model.runningTool = nil
 	model.subEvents = nil
 	model.closeQuestion()
-	if model.cancelTurn != nil {
-		model.cancelTurn()
-		model.cancelTurn = nil
+	if model.CancelTurn != nil {
+		model.CancelTurn()
+		model.CancelTurn = nil
 	}
 	var cancelledError *agenterrors.ErrAgentTurnCancelled
 	var notLoggedInError *sharederrors.ErrNotLoggedIn
 	switch {
 	case err == nil:
 	case errors.As(err, &cancelledError):
-		model.print(model.styles.errorText.Render(resultIndent + "Interrupted · What should Forge do instead?"))
+		model.Print(model.styles.errorText.Render(resultIndent + "Interrupted · What should Forge do instead?"))
 	case errors.As(err, &notLoggedInError):
-		model.loggedIn = false
-		model.print(renderErrorLine(model.styles, "Not logged in. Type /login to save your OpenRouter API key."))
+		model.LoggedIn = false
+		model.Print(renderErrorLine(model.styles, "Not logged in. Type /login to save your OpenRouter API key."))
 	default:
-		model.print(renderErrorLine(model.styles, err.Error()))
+		model.Print(renderErrorLine(model.styles, err.Error()))
 	}
 	return nil
 }
 
 // switchToPendingModel switches the session to the model /login saved while the session was busy.
-func (model *sessionModel) switchToPendingModel() {
+func (model *SessionModel) switchToPendingModel() {
 	if model.pendingModel == "" {
 		return
 	}
-	model.session.Model = model.pendingModel
+	model.Session.Model = model.pendingModel
 	model.pendingModel = ""
 }
 
 // closeQuestion answers an open question with "input closed", so the waiting service goroutine can return.
-func (model *sessionModel) closeQuestion() {
-	if model.question == nil {
+func (model *SessionModel) closeQuestion() {
+	if model.Question == nil {
 		return
 	}
-	model.question.reply <- questionReply{err: sharederrors.NewErrPromptInputClosed(model.question.question.ID)}
-	model.question = nil
+	model.Question.reply <- QuestionReply{Err: sharederrors.NewErrPromptInputClosed(model.Question.question.ID)}
+	model.Question = nil
 }
 
 // commitStreams moves the streamed reasoning and text into the scrollback.
-func (model *sessionModel) commitStreams() {
+func (model *SessionModel) commitStreams() {
 	model.commitReasoning()
 	if model.streamedText.Len() > 0 {
-		model.print(renderAssistantText(model.styles, model.streamedText.String(), model.width))
+		model.Print(renderAssistantText(model.styles, model.streamedText.String(), model.width))
 		model.streamedText.Reset()
 	}
 }
 
 // commitReasoning moves the streamed reasoning into the scrollback.
-func (model *sessionModel) commitReasoning() {
+func (model *SessionModel) commitReasoning() {
 	if model.reasoning.Len() == 0 {
 		return
 	}
-	model.print(renderReasoning(model.styles, model.reasoning.String(), model.width))
+	model.Print(renderReasoning(model.styles, model.reasoning.String(), model.width))
 	model.reasoning.Reset()
 }
 
-// print queues a block for the scrollback. Blank blocks are dropped.
-func (model *sessionModel) print(block string) {
+// Print queues a block for the scrollback. Blank blocks are dropped.
+func (model *SessionModel) Print(block string) {
 	if strings.TrimSpace(block) == "" {
 		return
 	}
-	model.pendingOutput = append(model.pendingOutput, block)
+	model.PendingOutput = append(model.PendingOutput, block)
 }
 
 // flushOutput prints the queued blocks above the live area. One print runs at a time and tells the screen when it
 // is done, because Bubble Tea runs commands in parallel and two prints could otherwise swap places.
-func (model *sessionModel) flushOutput() tea.Cmd {
-	if model.printInFlight || len(model.pendingOutput) == 0 {
+func (model *SessionModel) flushOutput() tea.Cmd {
+	if model.printInFlight || len(model.PendingOutput) == 0 {
 		return nil
 	}
-	text := strings.Join(model.pendingOutput, "\n\n") + "\n"
-	model.pendingOutput = nil
+	text := strings.Join(model.PendingOutput, "\n\n") + "\n"
+	model.PendingOutput = nil
 	model.printInFlight = true
-	return tea.Sequence(tea.Println(text), func() tea.Msg { return printDoneMessage{} })
+	return tea.Sequence(tea.Println(text), func() tea.Msg { return PrintDoneMessage{} })
 }

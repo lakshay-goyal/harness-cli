@@ -115,7 +115,7 @@ func (client *sidecarClient) handleSidecarMessage(message wireMessage) {
 	err := client.writeMessage(answer, message.Method)
 	var tooLargeError *sharederrors.ErrSidecarMessageTooLarge
 	if errors.As(err, &tooLargeError) {
-		answer = newErrorMessage(message.ID, errorCodeInternalError, "forge's answer to "+message.Method+" is longer than the line limit")
+		answer = newErrorMessage(message.ID, ErrorCodeInternalError, "forge's answer to "+message.Method+" is longer than the line limit")
 		err = client.writeMessage(answer, message.Method)
 	}
 	if err != nil {
@@ -128,19 +128,19 @@ func (client *sidecarClient) handleSidecarMessage(message wireMessage) {
 // -32601 when there is no handler, -32603 when the handler fails or its result cannot be encoded.
 func (client *sidecarClient) answerSidecarRequest(request wireMessage) wireMessage {
 	if client.handlers.OnRequest == nil {
-		return newErrorMessage(request.ID, errorCodeMethodNotFound, "method not found: "+request.Method)
+		return newErrorMessage(request.ID, ErrorCodeMethodNotFound, "method not found: "+request.Method)
 	}
 
 	result, err := client.handlers.OnRequest(request.Method, request.Params)
 	if err != nil {
-		return newErrorMessage(request.ID, errorCodeInternalError, "forge could not answer "+request.Method+": "+err.Error())
+		return newErrorMessage(request.ID, ErrorCodeInternalError, "forge could not answer "+request.Method+": "+err.Error())
 	}
 	if result == nil {
 		return newResultMessage(request.ID, json.RawMessage("{}"))
 	}
 	encodedResult, err := json.Marshal(result)
 	if err != nil {
-		return newErrorMessage(request.ID, errorCodeInternalError, "forge could not encode its answer to "+request.Method)
+		return newErrorMessage(request.ID, ErrorCodeInternalError, "forge could not encode its answer to "+request.Method)
 	}
 	return newResultMessage(request.ID, encodedResult)
 }

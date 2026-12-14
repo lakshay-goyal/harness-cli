@@ -55,10 +55,10 @@ const (
 	maxVersionPartDigits = 6 // 999999 has six digits
 )
 
-// classifyNodeField gives the class of one changed node field (spec §4.3). Paths not named below
+// ClassifyNodeField gives the class of one changed node field (spec §4.3). Paths not named below
 // (in, out, rules, on_fail, human.when, idempotency_key, replay, tools, data_egress, covers, and
 // any path added later) are logic changes: the larger bump is the safe choice.
-func classifyNodeField(path string, change designmodels.NodeChange) string {
+func ClassifyNodeField(path string, change designmodels.NodeChange) string {
 	switch path {
 	case nodeFieldKind, nodeFieldUses, nodeFieldEffects:
 		return classifyEffectBearingField(path, change)

@@ -9,9 +9,9 @@ import (
 	"harness_cli/internal/storage"
 )
 
-// forgeGitignoreFileName keeps files Forge writes for itself (credentials, offloaded tool results) out of git,
+// ForgeGitignoreFileName keeps files Forge writes for itself (credentials, offloaded tool results) out of git,
 // whatever the project's own .gitignore says.
-const forgeGitignoreFileName = ".gitignore"
+const ForgeGitignoreFileName = ".gitignore"
 
 // forgeGitignoreLock serializes the read-modify-write of .forge/.gitignore: /login saves the key on its own
 // goroutine while a turn may move tool results, and losing the credentials line would let git pick up the key.
@@ -22,25 +22,25 @@ var forgeGitignoreLock sync.Mutex
 func AddForgeGitignoreLine(fileStore storage.FileStore, wantedLine string) error {
 	forgeGitignoreLock.Lock()
 	defer forgeGitignoreLock.Unlock()
-	existing, err := fileStore.ReadFile(forgeGitignoreFileName)
+	existing, err := fileStore.ReadFile(ForgeGitignoreFileName)
 	if errors.Is(err, fs.ErrNotExist) {
-		return fileStore.WriteFile(forgeGitignoreFileName, []byte(wantedLine+"\n"))
+		return fileStore.WriteFile(ForgeGitignoreFileName, []byte(wantedLine+"\n"))
 	}
 	if err != nil {
 		return err
 	}
-	if gitignoreHasLine(string(existing), wantedLine) {
+	if GitignoreHasLine(string(existing), wantedLine) {
 		return nil
 	}
 	updated := string(existing)
 	if updated != "" && !strings.HasSuffix(updated, "\n") {
 		updated += "\n"
 	}
-	return fileStore.WriteFile(forgeGitignoreFileName, []byte(updated+wantedLine+"\n"))
+	return fileStore.WriteFile(ForgeGitignoreFileName, []byte(updated+wantedLine+"\n"))
 }
 
-// gitignoreHasLine reports whether the .gitignore text already holds the line.
-func gitignoreHasLine(text string, wantedLine string) bool {
+// GitignoreHasLine reports whether the .gitignore text already holds the line.
+func GitignoreHasLine(text string, wantedLine string) bool {
 	for _, line := range strings.Split(text, "\n") {
 		if strings.TrimSpace(line) == wantedLine {
 			return true

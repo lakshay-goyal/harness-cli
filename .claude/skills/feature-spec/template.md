@@ -37,7 +37,7 @@ The only place in this spec where signatures, formats and exit codes are defined
 ## 7. Test plan (TDD order)
 | id | requirement | level (unit/command/e2e) | test name | file | proves |
 |---|---|---|---|---|---|
-| T01 | R01 | unit | TestXxx | internal/…_test.go | … |
+| T01 | R01 | unit | TestXxx | tests/internal/…_test.go | … |
 
 ## 8. Out of scope
 - …
@@ -49,6 +49,6 @@ The only place in this spec where signatures, formats and exit codes are defined
 ## 10. Verification
 ```bash
 go build ./... && go vet ./...
-go test ./internal/<package>/...
+go test ./tests/internal/<package>/...
 make verify
 ```

@@ -109,7 +109,7 @@ func checkStillRunning(inputs northStarInputs, now time.Time) monitormodels.Nort
 		return northStarCheck(monitormodels.NorthStarCheckStillRunning, monitormodels.NorthStarCheckUnknown,
 			fmt.Sprintf("could not read the run index: %v", inputs.runsError))
 	}
-	finishedRuns := finishedRunsInOrder(latestRunPerID(inputs.runs, inputs.deployment.DeployedAt))
+	finishedRuns := FinishedRunsInOrder(LatestRunPerID(inputs.runs, inputs.deployment.DeployedAt))
 	if len(finishedRuns) == 0 {
 		return northStarCheck(monitormodels.NorthStarCheckStillRunning, monitormodels.NorthStarCheckFail, northStarNoRunReason)
 	}

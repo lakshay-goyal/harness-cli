@@ -27,8 +27,8 @@ const (
 	LanguagePython          = "python"
 	defaultHandshakeTimeout = 30 * time.Second
 	defaultShutdownGrace    = 2 * time.Second
-	defaultMaxLineBytes     = 8 * 1024 * 1024
-	maxStderrLineBytes      = 4 * 1024
+	DefaultMaxLineBytes     = 8 * 1024 * 1024
+	MaxStderrLineBytes      = 4 * 1024
 )
 
 // Reasons and field names used in the errors of this file.

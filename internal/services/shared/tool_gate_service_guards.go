@@ -182,7 +182,7 @@ func locateToolTarget(settings ToolGateSettings, request sharedmodels.ToolCallRe
 	if request.TargetPath != "" && filepath.Clean(request.TargetPath) != filepath.Clean(writtenPath) {
 		return toolTarget{}, denyDecision(sharedmodels.RuleTargetPathMismatch, tool.Name+" target_path "+quoted(request.TargetPath)+" does not match its input path "+quoted(writtenPath)), true
 	}
-	patternPath, inside := classifyTargetPath(settings, writtenPath)
+	patternPath, inside := ClassifyTargetPath(settings, writtenPath)
 	if !inside {
 		return toolTarget{}, denyDecision(sharedmodels.RulePathOutsideProject, tool.Name+" path "+quoted(writtenPath)+" is outside the project folder"), true
 	}
@@ -219,7 +219,7 @@ func hasParentPart(pattern string) bool {
 // is denied too (spec R17), because listing, searching or replacing that folder would reach the denied files.
 func checkReadDenylist(toolName string, profile sharedmodels.AgentProfile, target toolTarget) (sharedmodels.ToolCallDecision, bool) {
 	for _, pattern := range profile.ReadDenylist {
-		matches := matchPathPattern(pattern, target.patternPath, true)
+		matches := MatchPathPattern(pattern, target.patternPath, true)
 		coversDeniedFolder := isFolderAbovePattern(target.patternPath, pattern)
 		if matches || coversDeniedFolder {
 			return denyDecision(sharedmodels.RuleReadDenied, toolName+" of "+target.patternPath+" is denied by read_denylist "+pattern), true
@@ -267,7 +267,7 @@ func decideWrite(toolName string, profile sharedmodels.AgentProfile, target tool
 		return denyDecision(sharedmodels.RuleReadonlyModeWrite, "profile "+profile.Name+" is readonly and may not write "+target.patternPath)
 	}
 	for _, protectedPattern := range protectedWritePatterns() {
-		if matchPathPattern(protectedPattern, target.patternPath, true) {
+		if MatchPathPattern(protectedPattern, target.patternPath, true) {
 			return denyDecision(sharedmodels.RuleProtectedPath, toolName+" to "+target.patternPath+" is a protected path")
 		}
 	}
@@ -275,7 +275,7 @@ func decideWrite(toolName string, profile sharedmodels.AgentProfile, target tool
 		return denyDecision(sharedmodels.RulePlanModeWriteOutsideForge, "profile "+profile.Name+" is in plan mode and may only write under .forge/, not "+target.patternPath)
 	}
 	for _, allowedPattern := range profile.WriteAllowlist {
-		if matchPathPattern(allowedPattern, target.patternPath, false) {
+		if MatchPathPattern(allowedPattern, target.patternPath, false) {
 			return allowDecision(toolName + " to " + target.patternPath + " matches write allowlist " + allowedPattern)
 		}
 	}

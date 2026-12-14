@@ -43,7 +43,7 @@ func Execute(arguments []string) int {
 	signalContext, stopSignals := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)
 	defer stopSignals()
 	context.AfterFunc(signalContext, stopSignals)
-	return runAndClose(signalContext, application, arguments, os.Stdout, os.Stderr)
+	return RunAndClose(signalContext, application, arguments, os.Stdout, os.Stderr)
 }
 
 // RunWithApp runs the CLI against an already-built App and prints any error. It does not close the core,
@@ -56,9 +56,9 @@ func RunWithApp(application *app.App, arguments []string, standardOutput io.Writ
 	return sharederrors.ExitCodeSuccess
 }
 
-// runAndClose runs one command, then closes the core once so no sidecar process is left behind. The core is closed
+// RunAndClose runs one command, then closes the core once so no sidecar process is left behind. The core is closed
 // with a fresh context, because the command's context may already be cancelled by Ctrl-C.
-func runAndClose(ctx context.Context, application *app.App, arguments []string, standardOutput io.Writer, errorOutput io.Writer) int {
+func RunAndClose(ctx context.Context, application *app.App, arguments []string, standardOutput io.Writer, errorOutput io.Writer) int {
 	commandError := executeRootCommand(ctx, application, arguments, standardOutput, errorOutput)
 	closeError := application.CoreAdapter.Close(context.WithoutCancel(ctx))
 	err := errors.Join(commandError, closeError)
@@ -70,7 +70,7 @@ func runAndClose(ctx context.Context, application *app.App, arguments []string, 
 
 // executeRootCommand builds the root command, wires the streams and runs it with the given context.
 func executeRootCommand(ctx context.Context, application *app.App, arguments []string, standardOutput io.Writer, errorOutput io.Writer) error {
-	rootCommand := newRootCommand(application)
+	rootCommand := NewRootCommand(application)
 	rootCommand.SetArgs(arguments)
 	rootCommand.SetOut(standardOutput)
 	rootCommand.SetErr(errorOutput)

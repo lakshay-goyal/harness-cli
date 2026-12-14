@@ -89,8 +89,8 @@ func guardClassifierAnswerIsConsistent(answer classifierAnswer) error {
 	return nil
 }
 
-// checkUsePolicyRules runs every §4.3 check on a decoded rule file and names the first problem.
-func checkUsePolicyRules(ruleSet *sharedmodels.UsePolicyRuleSet) error {
+// CheckUsePolicyRules runs every §4.3 check on a decoded rule file and names the first problem.
+func CheckUsePolicyRules(ruleSet *sharedmodels.UsePolicyRuleSet) error {
 	problem := firstRuleSetHeaderProblem(ruleSet)
 	if problem == "" {
 		problem = firstRefusalCategoryProblem(ruleSet.RefusalCategories)
@@ -217,7 +217,7 @@ func hasBlankPolicyAlternative(alternatives []string) bool {
 // hasBlankPolicyPhrase reports whether any phrase is empty after normalising (it would match every goal).
 func hasBlankPolicyPhrase(phrases []string) bool {
 	for _, phrase := range phrases {
-		if strings.TrimSpace(normalizePolicyText(phrase)) == "" {
+		if strings.TrimSpace(NormalizePolicyText(phrase)) == "" {
 			return true
 		}
 	}

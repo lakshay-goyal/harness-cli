@@ -242,7 +242,7 @@ func readGoldenCaseAnswer(runResult coreadapters.AgentRunResult) ([]json.RawMess
 // keptGoldenCase is one generated case that passed R10, with its input decoded and in canonical JSON.
 type keptGoldenCase struct {
 	input         any
-	canonicalJSON json.RawMessage
+	CanonicalJSON json.RawMessage
 	expectation   string
 	claimIDs      []string
 }
@@ -254,10 +254,10 @@ func keepValidGoldenCases(rawCases []json.RawMessage, node designmodels.SpecNode
 	seenInputs := map[string]bool{}
 	for _, rawCase := range rawCases {
 		candidate, isValid := decodeGoldenCase(rawCase, node, inputSchemas)
-		if !isValid || seenInputs[string(candidate.canonicalJSON)] {
+		if !isValid || seenInputs[string(candidate.CanonicalJSON)] {
 			continue
 		}
-		seenInputs[string(candidate.canonicalJSON)] = true
+		seenInputs[string(candidate.CanonicalJSON)] = true
 		keptCases = append(keptCases, candidate)
 		if len(keptCases) == GoldenCaseCount {
 			break
@@ -288,7 +288,7 @@ func decodeGoldenCase(rawCase json.RawMessage, node designmodels.SpecNode, input
 	if err != nil {
 		return keptGoldenCase{}, false
 	}
-	return keptGoldenCase{input: inputObject, canonicalJSON: canonicalInput, expectation: fields.Expectation, claimIDs: fields.ClaimIDs}, true
+	return keptGoldenCase{input: inputObject, CanonicalJSON: canonicalInput, expectation: fields.Expectation, claimIDs: fields.ClaimIDs}, true
 }
 
 // hasExactlyNodeInputs reports whether the input's keys are exactly the node's input names.
@@ -338,7 +338,7 @@ func buildGoldenCase(nodeID string, position int, keptCase keptGoldenCase, claim
 		Category:      verifymodels.EvalCategoryGolden,
 		Source:        source,
 		ClaimIDs:      claimIDs,
-		Input:         keptCase.canonicalJSON,
+		Input:         keptCase.CanonicalJSON,
 		Expectation:   keptCase.expectation,
 		AllowedLinks:  allowedLinks,
 		HeldOut:       position%HeldOutEveryNth == 0,

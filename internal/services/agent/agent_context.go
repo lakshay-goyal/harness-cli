@@ -18,26 +18,26 @@ import (
 const (
 	// clearToolResultsAtPercent is how full the window must be before old tool results are cleared.
 	clearToolResultsAtPercent = 50
-	// summarizeAtPercent is how full the window must still be after clearing before older messages are summarized.
-	summarizeAtPercent = 75
+	// SummarizeAtPercent is how full the window must still be after clearing before older messages are summarized.
+	SummarizeAtPercent = 75
 	// keptTailPercent is how much of the window the recent messages kept after a summary may fill.
 	keptTailPercent = 30
-	// recentToolResultsKept is how many of the newest tool results are never cleared.
-	recentToolResultsKept = 4
-	// minClearedToolResultLength is the size below which a tool result is not worth clearing.
-	minClearedToolResultLength = 800
+	// RecentToolResultsKept is how many of the newest tool results are never cleared.
+	RecentToolResultsKept = 4
+	// MinClearedToolResultLength is the size below which a tool result is not worth clearing.
+	MinClearedToolResultLength = 800
 	// charactersPerToken estimates tokens from characters when the provider has not reported a count yet.
 	charactersPerToken = 4
 	// maxTranscriptPartLength bounds one message in the transcript sent to the summarizer.
 	maxTranscriptPartLength = 3000
 	// clearedToolResultFormat replaces a cleared result; %s is the tool name, %d its length.
 	clearedToolResultFormat = "[cleared to save context: an earlier %s result of %d characters. Run the tool again or read the file with read_project_file (offset and limit) if you need it.]"
-	// clearedToolResultStart marks a result that was already cleared.
-	clearedToolResultStart = "[cleared to save context:"
-	// summaryMessageStart starts the user message that replaces the summarized messages.
-	// summaryFocusStart introduces what the person asked /compact to keep in most detail.
-	summaryFocusStart   = "\n\nThe person asked this summary to keep the following in the most detail: "
-	summaryMessageStart = "[Summary of the earlier conversation, written by Forge to save context. The person's requests and decisions in it still hold.]\n\n"
+	// ClearedToolResultStart marks a result that was already cleared.
+	ClearedToolResultStart = "[cleared to save context:"
+	// SummaryMessageStart starts the user message that replaces the summarized messages.
+	// SummaryFocusStart introduces what the person asked /compact to keep in most detail.
+	SummaryFocusStart   = "\n\nThe person asked this summary to keep the following in the most detail: "
+	SummaryMessageStart = "[Summary of the earlier conversation, written by Forge to save context. The person's requests and decisions in it still hold.]\n\n"
 )
 
 // errEmptySummary is logged when the summarizer answers with no text; the conversation is then left as it is.
@@ -46,31 +46,31 @@ var errEmptySummary = errors.New("the summary came back empty")
 // memoryToolNames are tools whose results are never cleared: they are small and record what the person wants.
 var memoryToolNames = []string{"remember", "forget_memory", "ask_user"}
 
-// manageContext keeps the conversation inside the context window: it clears old tool results and, when that is
-// not enough, summarizes older messages, at most once per turn (record.summaryAttempted), so a summary that fails
+// ManageContext keeps the conversation inside the context window: it clears old tool results and, when that is
+// not enough, summarizes older messages, at most once per turn (record.SummaryAttempted), so a summary that fails
 // or does not help never costs a model call on every step. A failed summary is logged and the turn carries on.
-func (service *agentService) manageContext(ctx context.Context, session *Session, record *turnRecord) {
+func (service *AgentServiceImpl) ManageContext(ctx context.Context, session *Session, record *TurnRecord) {
 	window := service.dependencies.ContextWindowTokens
-	if estimateContextTokens(session) < window*clearToolResultsAtPercent/100 {
+	if EstimateContextTokens(session) < window*clearToolResultsAtPercent/100 {
 		return
 	}
 	var compacted CompactionOutcome
-	service.compactToolResults(session, &compacted)
+	service.CompactToolResults(session, &compacted)
 	if compacted.Deduplicated+compacted.Offloaded+compacted.Cleared > 0 {
 		service.dependencies.Logger.Info("compacted old tool results to save context", "deduplicated", compacted.Deduplicated,
 			"offloaded", compacted.Offloaded, "cleared", compacted.Cleared)
 	}
-	if record.summaryAttempted || estimateContextTokens(session) < window*summarizeAtPercent/100 {
+	if record.SummaryAttempted || EstimateContextTokens(session) < window*SummarizeAtPercent/100 {
 		return
 	}
-	record.summaryAttempted = true
+	record.SummaryAttempted = true
 	if err := service.summarizeOlderMessages(ctx, session); err != nil {
 		service.dependencies.Logger.Warn("could not summarize the conversation; carrying on without a summary", "error", err)
 	}
 }
 
-// estimateContextTokens returns the larger of the provider's last prompt count and an estimate from characters.
-func estimateContextTokens(session *Session) int {
+// EstimateContextTokens returns the larger of the provider's last prompt count and an estimate from characters.
+func EstimateContextTokens(session *Session) int {
 	estimate := charactersOfMessages(session.Messages) / charactersPerToken
 	if session.LastPromptTokens > estimate {
 		return session.LastPromptTokens
@@ -90,9 +90,9 @@ func charactersOfMessages(messages []openrouteradapters.ChatMessage) int {
 	return total
 }
 
-// clearOldToolResults replaces every large tool result except the newest recentToolResultsKept with a short note.
+// ClearOldToolResults replaces every large tool result except the newest recentToolResultsKept with a short note.
 // The tool message itself stays, because the chat API needs one result for every tool call.
-func clearOldToolResults(session *Session) int {
+func ClearOldToolResults(session *Session) int {
 	namesByCallID := toolNamesByCallID(session.Messages)
 	toolResultsSeen := 0
 	clearedCount := 0
@@ -103,7 +103,7 @@ func clearOldToolResults(session *Session) int {
 		}
 		toolResultsSeen++
 		toolName := namesByCallID[message.ToolCallID]
-		if toolResultsSeen <= recentToolResultsKept || !isClearableToolResult(toolName, message.Content) {
+		if toolResultsSeen <= RecentToolResultsKept || !isClearableToolResult(toolName, message.Content) {
 			continue
 		}
 		message.Content = fmt.Sprintf(clearedToolResultFormat, toolName, len(message.Content))
@@ -125,7 +125,7 @@ func toolNamesByCallID(messages []openrouteradapters.ChatMessage) map[string]str
 
 // isClearableToolResult reports whether a result is large, not cleared yet and not from a memory tool.
 func isClearableToolResult(toolName string, content string) bool {
-	if len(content) < minClearedToolResultLength || isCompactionNote(content) {
+	if len(content) < MinClearedToolResultLength || isCompactionNote(content) {
 		return false
 	}
 	return !containsText(memoryToolNames, toolName)
@@ -133,8 +133,8 @@ func isClearableToolResult(toolName string, content string) bool {
 
 // summarizeOlderMessages asks the model for a summary of the older messages and puts it in their place, as one
 // user message after the system prompt. The cut is never inside a tool call and its results.
-func (service *agentService) summarizeOlderMessages(ctx context.Context, session *Session) error {
-	cutIndex := findSummaryCutIndex(session.Messages, service.dependencies.ContextWindowTokens*keptTailPercent/100)
+func (service *AgentServiceImpl) summarizeOlderMessages(ctx context.Context, session *Session) error {
+	cutIndex := FindSummaryCutIndex(session.Messages, service.dependencies.ContextWindowTokens*keptTailPercent/100)
 	if cutIndex <= 1 {
 		return nil
 	}
@@ -149,20 +149,20 @@ func (service *agentService) summarizeOlderMessages(ctx context.Context, session
 
 // replaceWithSummary replaces the messages between the system prompt and cutIndex with one user message holding
 // the summary, and saves the summary as an episode.
-func (service *agentService) replaceWithSummary(session *Session, cutIndex int, summary string) {
+func (service *AgentServiceImpl) replaceWithSummary(session *Session, cutIndex int, summary string) {
 	keptMessages := append([]openrouteradapters.ChatMessage{}, session.Messages[cutIndex:]...)
-	summaryMessage := openrouteradapters.ChatMessage{Role: openrouteradapters.ChatRoleUser, Content: summaryMessageStart + summary}
+	summaryMessage := openrouteradapters.ChatMessage{Role: openrouteradapters.ChatRoleUser, Content: SummaryMessageStart + summary}
 	session.Messages = append([]openrouteradapters.ChatMessage{session.Messages[0], summaryMessage}, keptMessages...)
 	session.LastPromptTokens = 0
 	session.CompactionCount++
 	service.dependencies.Memory.RecordEpisode(agentmodels.Episode{SessionID: session.ID, Kind: agentmodels.EpisodeKindSummary, Outcome: summary})
 }
 
-// findSummaryCutIndex returns the first message kept after a summary: the earliest user or assistant message from
+// FindSummaryCutIndex returns the first message kept after a summary: the earliest user or assistant message from
 // which the rest fits in tailTokens. Tool results never start the kept part, so no tool call loses its result, and
 // the cut is never after the latest user message, so the person's current request is always kept word for word.
 // It returns 0 when nothing can be summarized.
-func findSummaryCutIndex(messages []openrouteradapters.ChatMessage, tailTokens int) int {
+func FindSummaryCutIndex(messages []openrouteradapters.ChatMessage, tailTokens int) int {
 	lastCandidate := 0
 	latestUserIndex := latestUserMessageIndex(messages)
 	for index := 2; index <= latestUserIndex; index++ {
@@ -188,10 +188,10 @@ func latestUserMessageIndex(messages []openrouteradapters.ChatMessage) int {
 }
 
 // requestSummary sends the older messages as one transcript to the model, without tools, and returns its summary.
-func (service *agentService) requestSummary(ctx context.Context, session *Session, olderMessages []openrouteradapters.ChatMessage, focus string) (string, error) {
+func (service *AgentServiceImpl) requestSummary(ctx context.Context, session *Session, olderMessages []openrouteradapters.ChatMessage, focus string) (string, error) {
 	transcript := renderTranscript(olderMessages)
 	if focus != "" {
-		transcript += summaryFocusStart + focus
+		transcript += SummaryFocusStart + focus
 	}
 	request := openrouteradapters.ChatRequest{
 		Model: session.Model,

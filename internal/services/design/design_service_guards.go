@@ -53,7 +53,7 @@ func guardSomeVariantPickable(variants []designmodels.DesignVariant) error {
 }
 
 // guardVariantUnchanged checks that the saved spec still has the hash that the record and the review were made for (D03).
-func (service *designService) guardVariantUnchanged(variant designmodels.DesignVariant) error {
+func (service *DesignServiceImpl) guardVariantUnchanged(variant designmodels.DesignVariant) error {
 	currentHash, err := service.specService.SpecHash(variant.Spec)
 	if err != nil {
 		return err

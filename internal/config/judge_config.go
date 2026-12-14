@@ -43,7 +43,7 @@ type JudgeConfig struct {
 
 // LoadJudgeConfig reads the judge settings from the environment.
 func LoadJudgeConfig() (JudgeConfig, error) {
-	judge, err := readChoiceEnvOrDefault(JudgeEnvName, DefaultJudge, allowedJudges)
+	judge, err := ReadChoiceEnvOrDefault(JudgeEnvName, DefaultJudge, allowedJudges)
 	if err != nil {
 		return JudgeConfig{}, err
 	}

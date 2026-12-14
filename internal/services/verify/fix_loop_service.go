@@ -503,7 +503,7 @@ func (service *fixLoopService) fixWriteAndReverify(ctx context.Context, loop *fi
 	if !fixIsFailWithReport(verifyError, loop.latest.Report) {
 		return "", verifyError
 	}
-	attempt.Outcome = fixOutcomeAfterRerun(loop.latest.Report, target, loop.spec)
+	attempt.Outcome = FixOutcomeAfterRerun(loop.latest.Report, target, loop.spec)
 	service.fixRecordAttempt(loop, attempt)
 	return fixTryEndContinue, nil
 }

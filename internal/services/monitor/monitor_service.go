@@ -650,7 +650,7 @@ func (service *monitorService) callDriftJudge(ctx context.Context, materials mon
 		return judgeadapters.JudgeResult{}, err
 	}
 	request := judgeadapters.JudgeRequest{
-		RunID:            monitorDriftRunID(monitorSampleRunIDs(materials.Samples)),
+		RunID:            MonitorDriftRunID(monitorSampleRunIDs(materials.Samples)),
 		RubricText:       assets.MonitorDriftRubricMarkdown,
 		MaterialsJSON:    materialsJSON,
 		OutputSchemaJSON: json.RawMessage(assets.MonitorDriftVerdictSchemaJSON),
@@ -669,8 +669,8 @@ func monitorInvalidVerdictMessage(err error) string {
 	return monitorInvalidVerdictPrefix + err.Error()
 }
 
-// monitorDriftRunID is "drift-" plus the first 12 hex of sha256 of the sorted sampled run ids joined by ",".
-func monitorDriftRunID(sampledRunIDs []string) string {
+// MonitorDriftRunID is "drift-" plus the first 12 hex of sha256 of the sorted sampled run ids joined by ",".
+func MonitorDriftRunID(sampledRunIDs []string) string {
 	sortedRunIDs := append([]string{}, sampledRunIDs...)
 	sort.Strings(sortedRunIDs)
 	digest := sha256.Sum256([]byte(strings.Join(sortedRunIDs, ",")))
