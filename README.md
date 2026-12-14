@@ -10,7 +10,8 @@ make build
 mkdir hn-digest && cd hn-digest
 ../bin/forge login        # paste your OpenRouter API key, pick a model (Enter = deepseek/deepseek-v4.1-flash) and the
                           # framework workflows are built with (Enter = typescript; also python, n8n, crewai,
-                          # langgraph, agent-sdk); all three are saved to .forge/credentials.json
+                          # langgraph, agent-sdk); the key is saved in .forge/credentials.json and the model and
+                          # framework in .forge/config.json, so intake never asks the framework again
 ../bin/forge              # opens the agent session: describe the automation you want
 ../bin/forge -p "every morning, email me new Hacker News posts about Go"   # one turn, no screen (scripts)
 make verify               # every check: format, vet, build, tests, e2e, coverage, lint

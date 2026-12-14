@@ -15,6 +15,7 @@ the folder is owned by one skill. A file still holding the `<!-- PLACEHOLDER` ma
 | 008 | Never ask the same question twice: saved answers, plain questions, Tab to take a suggestion | done | [008-saved-answers](008-saved-answers/) |
 | 009 | Stop the research rerun loop: judge model, fail-soft quote checks, honest run_research results | in progress | [009-research-loop-fixes](009-research-loop-fixes/) |
 | 010 | Agent memory (global + project facts and procedures, episodes) and context engineering (grep/list/windowed reads, lossless + lossy compaction, `/compact`), end-of-session reflection, `/memory` | done | [010-agent-memory-and-context](010-agent-memory-and-context/) |
+| 011 | One configuration file: `.forge/config.json` holds login choices, every answer and every stage decision and is checked before asking | done | [011-project-config](011-project-config/) |
 
 ## The folder layout
 

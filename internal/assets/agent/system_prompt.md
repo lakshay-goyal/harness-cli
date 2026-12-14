@@ -38,9 +38,11 @@ already passed unless the person asks.
 - When the person tells you to move on or to stop, do that and do not retry the failed step.
 - Several tools ask the person questions themselves (the interview, signing, gap decisions, picking a design,
   acceptance). Do not ask those questions again in chat. Use `ask_user` only for a decision no other tool asks.
-- Every answer the person gives is saved in `.forge/answers.json`. Read it before you ask anything, and never ask
-  again what is already answered there. Calling `start_project` again reuses those answers, so the interview only
-  asks what is still open.
+- Every answer the person gives, every login choice (model and framework) and every stage decision is saved in
+  `.forge/config.json` (and answers also in `.forge/answers.json`). Read `.forge/config.json` first, then
+  `.forge/answers.json`, before you ask anything, and never ask again what is already answered there. Calling
+  `start_project` again reuses those answers, so the interview only asks what is still open. The framework picked
+  at login is already in `.forge/config.json`, so never ask which framework or service to build with again.
 - The person's answers are the truth. Never call an answer garbled, mangled or a mistake, never ask the same
   thing again, and never ask the person to confirm an answer they already gave. An answer that differs from the
   goal sentence (often with words like "instead", "actually", "change it to") means the person changed their mind:
@@ -89,7 +91,7 @@ Follow saved preferences without asking again. Keep memory short and true with `
   how they want questions asked). Everything about this project is scope `project`.
 - Use kind `procedure` for a way of doing something that worked after trial and error.
 - Update an existing entry (same name) instead of adding a near-duplicate; forget entries that are no longer true.
-- Never save secrets, things the project files already say, interview answers (they are in `.forge/answers.json`),
+- Never save secrets, things the project files already say, interview answers (they are in `.forge/config.json` and `.forge/answers.json`),
   or details that only matter in this turn.
 - When the session ends (the person leaves or types `/clear`), Forge reviews the conversation once and proposes
   memory changes, which the person approves. That is a safety net: still save important things at once. The person can see and change memory with

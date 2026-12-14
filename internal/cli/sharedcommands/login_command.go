@@ -24,8 +24,8 @@ const LoginPrompt = "OpenRouter API key (from https://openrouter.ai/settings/key
 // ModelPromptFormat asks for the model the forge agent uses; Enter keeps the default shown in brackets.
 const ModelPromptFormat = "Model for the forge agent (any OpenRouter model id) [%s]: "
 
-// FrameworkPromptFormat asks for the framework Forge builds workflows with by default; Enter keeps typescript.
-// Intake still asks the framework question for every project, with this answer as its default.
+// FrameworkPromptFormat asks for the framework Forge builds workflows with; Enter keeps typescript. The answer is
+// saved in .forge/config.json together with the model, so intake reads it before asking and skips the question.
 const FrameworkPromptFormat = "Framework Forge builds your workflows with (%s) [%s]: "
 
 // loginTakesNoArgumentsReason explains where the key goes instead.
@@ -44,9 +44,10 @@ func NewLoginCommand(loginService types.LoginService) *cobra.Command {
 		Short: "Save your OpenRouter API key for this project, after checking it with OpenRouter",
 		Long: "Asks for your OpenRouter API key, the model the forge agent should use and the framework Forge builds your\n" +
 			"workflows with (typescript, python, n8n, crewai, langgraph or agent-sdk), checks the key with OpenRouter, and\n" +
-			"saves all three in the project's forge folder (readable by you only, ignored by git). Forge and the workflows\n" +
-			"it builds call models with this key. The framework is the default answer of intake's framework question; you\n" +
-			"can still pick another one per project. Press Enter at the model or framework question to keep the default.\n" +
+			"saves the key in credentials.json and the model and framework in .forge/config.json. Forge and the workflows\n" +
+			"it builds call models with this key, and intake reads the framework from the config so it does not ask which\n" +
+			"framework or service to build with again (change it in .forge/config.json or with start_project). Press Enter\n" +
+			"at the model or framework question to keep the default.\n" +
 			"You can also pipe them in, one per line (key, model, framework): forge login < login.txt",
 		Args: refuseLoginArguments,
 		RunE: func(command *cobra.Command, arguments []string) error {

@@ -27,6 +27,7 @@ const (
 type projectService struct {
 	projectRepository types.ProjectRepository
 	forgeIndexService types.ForgeIndexService
+	configService     types.ProjectConfigService
 	gitRunner         types.GitRunner
 	projectDirectory  string
 	logger            *slog.Logger
@@ -46,6 +47,28 @@ func NewProjectService(
 	return &projectService{
 		projectRepository: projectRepository,
 		forgeIndexService: forgeIndexService,
+		gitRunner:         gitRunner,
+		projectDirectory:  projectDirectory,
+		logger:            logger,
+		currentTime:       currentTime,
+	}
+}
+
+// NewProjectServiceWithConfig is NewProjectService plus the project config: `forge init` creates .forge/config.json
+// when it is missing, so every later stage finds one configuration file.
+func NewProjectServiceWithConfig(
+	projectRepository types.ProjectRepository,
+	forgeIndexService types.ForgeIndexService,
+	configService types.ProjectConfigService,
+	gitRunner types.GitRunner,
+	projectDirectory string,
+	logger *slog.Logger,
+	currentTime func() time.Time,
+) types.ProjectService {
+	return &projectService{
+		projectRepository: projectRepository,
+		forgeIndexService: forgeIndexService,
+		configService:     configService,
 		gitRunner:         gitRunner,
 		projectDirectory:  projectDirectory,
 		logger:            logger,
@@ -73,14 +96,21 @@ func (service *projectService) InitProject(ctx context.Context, request requests
 		return sharedmodels.ProjectInitOutcome{}, err
 	}
 
-	// 4. Save state.json last: it marks the project initialized.
+	// 4. Create the central config file when it is missing; login preferences written before init are kept.
+	if service.configService != nil {
+		if err := service.configService.EnsureConfig(); err != nil {
+			return sharedmodels.ProjectInitOutcome{}, err
+		}
+	}
+
+	// 5. Save state.json last: it marks the project initialized.
 	newState := sharedmappers.ToNewProjectState(request, service.currentTime())
 	if err := service.projectRepository.SaveProjectState(newState); err != nil {
 		service.logger.Error("saving project state failed", "project", request.Name, "error", err)
 		return sharedmodels.ProjectInitOutcome{}, sharederrors.NewErrSavingProject(err)
 	}
 
-	// 5. Say what happened.
+	// 6. Say what happened.
 	service.logger.Info("project initialized", "project", newState.Name,
 		"git", gitResult.Status, "forge_index", forgeIndexResult.Status)
 	return sharedmodels.ProjectInitOutcome{State: newState, Git: gitResult, ForgeIndex: forgeIndexResult}, nil

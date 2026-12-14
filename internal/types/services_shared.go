@@ -59,6 +59,31 @@ type LoginService interface {
 	SavedFramework() string
 }
 
+// ProjectConfigService reads and updates .forge/config.json. It is the first place Forge looks before asking the
+// user a question: login choices, intake answers and records of the agent's questions and major decisions live there.
+type ProjectConfigService interface {
+	// LoadConfig returns the config; a missing file is an empty config, never an error.
+	LoadConfig() (*sharedmodels.ProjectConfig, error)
+	// SaveConfig writes the config with the current schema version.
+	SaveConfig(config *sharedmodels.ProjectConfig) error
+	// EnsureConfig creates an empty config file when none exists yet.
+	EnsureConfig() error
+	// SetPreferences saves login and other persistent inputs (framework, model, ...), creating the file if needed.
+	SetPreferences(preferences map[string]string) error
+	// RememberAnswer saves one answer, replacing an earlier answer for the same slot or question text.
+	RememberAnswer(answer sharedmodels.ConfigAnswer) error
+	// ForgetAnswers removes saved answers for these slots.
+	ForgetAnswers(slotIDs []string) error
+	// FindAnswerForSlot finds a saved answer or preference for one intake slot.
+	FindAnswerForSlot(slotID string) (sharedmodels.ConfigAnswer, bool, error)
+	// FindAnswerToQuestion finds an earlier answer to the same question text (case and spacing ignored).
+	FindAnswerToQuestion(questionText string) (sharedmodels.ConfigAnswer, bool, error)
+	// MoveAnswersToGoal updates the goal of every saved slot answer.
+	MoveAnswersToGoal(goal string) error
+	// RecordDecision appends a stage question and answer to the decisions, replacing the same question id and text.
+	RecordDecision(decision sharedmodels.ConfigDecision) error
+}
+
 // SecretScanner finds literal secrets in text.
 type SecretScanner interface {
 	FindLiteralSecrets(text string) []sharedmodels.SecretMatch // sorted by Start, merged; nil or empty both mean none

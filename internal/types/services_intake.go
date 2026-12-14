@@ -78,16 +78,17 @@ type IntakeService interface {
 
 // IntakeDependencies groups the services and ports the intake uses (all required, none nil).
 type IntakeDependencies struct {
-	PhaseService     PhaseService       // S03
-	UsePolicyService UsePolicyService   // S24
-	RecipeService    RecipeService      // S14
-	SlotEngine       SlotEngine         // S25
-	IntentService    IntentService      // S04: GetIntent, CheckIntent, IntentHash
-	IntentRepository IntentRepository   // S04: SaveIntent
-	ProfileService   ProfileService     // S08
-	CoreAdapter      CoreAdapter        // S07
-	EventSink        EventSink          // S07 (EventLogService in production)
-	SavedAnswers     SavedAnswerService // .forge/answers.json: answers reused by later interviews
+	PhaseService     PhaseService         // S03
+	UsePolicyService UsePolicyService     // S24
+	RecipeService    RecipeService        // S14
+	SlotEngine       SlotEngine           // S25
+	IntentService    IntentService        // S04: GetIntent, CheckIntent, IntentHash
+	IntentRepository IntentRepository     // S04: SaveIntent
+	ProfileService   ProfileService       // S08
+	CoreAdapter      CoreAdapter          // S07
+	EventSink        EventSink            // S07 (EventLogService in production)
+	SavedAnswers     SavedAnswerService   // .forge/answers.json: answers reused by later interviews
+	Config           ProjectConfigService // .forge/config.json: login choices and answers checked before asking
 }
 
 // IntakeSettings are plain values from wiring.

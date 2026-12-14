@@ -50,6 +50,15 @@ type CredentialsRepository interface {
 	StorageLocation() string
 }
 
+// ProjectConfigRepository saves and loads .forge/config.json: the user's inputs, answers and stage decisions.
+type ProjectConfigRepository interface {
+	SaveProjectConfig(config *sharedmodels.ProjectConfig) error
+	// FindProjectConfig reads the file; a missing file is an error matching fs.ErrNotExist.
+	FindProjectConfig() (*sharedmodels.ProjectConfig, error)
+	ProjectConfigExists() (bool, error)
+	StorageLocation() string
+}
+
 // AuditRepository appends to and reads .forge/audit.jsonl, one JSON object per line.
 type AuditRepository interface {
 	// AppendAuditEntry adds the entry as one JSON line ending in "\n".

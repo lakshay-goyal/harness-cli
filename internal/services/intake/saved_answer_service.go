@@ -9,6 +9,7 @@ import (
 
 	"harness_cli/internal/apperrors/intakeerrors"
 	"harness_cli/internal/models/intakemodels"
+	"harness_cli/internal/models/sharedmodels"
 	"harness_cli/internal/types"
 )
 
@@ -20,6 +21,7 @@ var errSavedAnswersNewerSchema = errors.New("the file was written by a newer For
 
 type savedAnswerService struct {
 	repository  types.SavedAnswersRepository
+	config      types.ProjectConfigService
 	logger      *slog.Logger
 	currentTime func() time.Time
 }
@@ -27,6 +29,12 @@ type savedAnswerService struct {
 // NewSavedAnswerService builds the service on the answers.json repository.
 func NewSavedAnswerService(repository types.SavedAnswersRepository, logger *slog.Logger, currentTime func() time.Time) types.SavedAnswerService {
 	return &savedAnswerService{repository: repository, logger: logger, currentTime: currentTime}
+}
+
+// NewSavedAnswerServiceWithConfig builds the service on answers.json and mirrors every answer in .forge/config.json,
+// which is read first when a question is asked again.
+func NewSavedAnswerServiceWithConfig(repository types.SavedAnswersRepository, config types.ProjectConfigService, logger *slog.Logger, currentTime func() time.Time) types.SavedAnswerService {
+	return &savedAnswerService{repository: repository, config: config, logger: logger, currentTime: currentTime}
 }
 
 // LoadSavedAnswers reads answers.json; a missing file is an empty list, a broken one an error.
@@ -44,7 +52,49 @@ func (service *savedAnswerService) LoadSavedAnswers() (*intakemodels.SavedAnswer
 		service.logger.Error("saved answers have a newer schema version", "schema_version", answers.SchemaVersion)
 		return nil, intakeerrors.NewErrSavedAnswers("load", savedAnswersLocation, errSavedAnswersNewerSchema)
 	}
+	if service.config != nil {
+		config, err := service.config.LoadConfig()
+		if err != nil {
+			return nil, err
+		}
+		answers.Answers = mergeConfigAnswers(answers.Answers, config.Answers)
+	}
 	return answers, nil
+}
+
+// mergeConfigAnswers adds the answers kept in config.json, which win over an earlier answers.json entry.
+func mergeConfigAnswers(saved []intakemodels.SavedAnswer, configAnswers []sharedmodels.ConfigAnswer) []intakemodels.SavedAnswer {
+	merged := append([]intakemodels.SavedAnswer{}, saved...)
+	for _, configAnswer := range configAnswers {
+		replacement := savedAnswerFromConfig(configAnswer)
+		kept := []intakemodels.SavedAnswer{}
+		for _, earlier := range merged {
+			sameSlot := replacement.Slot != "" && earlier.Slot == replacement.Slot
+			sameQuestion := replacement.Slot == "" && earlier.Slot == "" && normalizeQuestionText(earlier.Question) == normalizeQuestionText(replacement.Question)
+			if sameSlot || sameQuestion {
+				continue
+			}
+			kept = append(kept, earlier)
+		}
+		merged = append(append([]intakemodels.SavedAnswer{}, kept...), replacement)
+	}
+	return merged
+}
+
+// savedAnswerFromConfig turns one config answer into the intake saved-answer shape.
+func savedAnswerFromConfig(answer sharedmodels.ConfigAnswer) intakemodels.SavedAnswer {
+	return intakemodels.SavedAnswer{
+		Slot: answer.Slot, Goal: answer.Goal, Question: answer.Question, Values: append([]string{}, answer.Values...),
+		Assumed: answer.Assumed, AnsweredAt: answer.AnsweredAt,
+	}
+}
+
+// configAnswerFromSaved turns one saved answer into the config.json shape.
+func configAnswerFromSaved(answer intakemodels.SavedAnswer) sharedmodels.ConfigAnswer {
+	return sharedmodels.ConfigAnswer{
+		Slot: answer.Slot, Goal: answer.Goal, Question: answer.Question, Values: append([]string{}, answer.Values...),
+		Assumed: answer.Assumed, AnsweredAt: answer.AnsweredAt,
+	}
 }
 
 // RememberAnswer loads the answers, replaces or adds this one and saves them.
@@ -63,7 +113,22 @@ func (service *savedAnswerService) RememberAnswer(answer intakemodels.SavedAnswe
 	}
 	answers.Answers = withoutMatchingAnswer(answers.Answers, newAnswer)
 	answers.Answers = append(answers.Answers, newAnswer)
-	return service.saveAnswers(answers)
+	if err := service.saveAnswers(answers); err != nil {
+		return err
+	}
+	return service.mirrorAnswerToConfig(newAnswer)
+}
+
+// mirrorAnswerToConfig keeps the same answer in .forge/config.json, the project's central configuration file.
+func (service *savedAnswerService) mirrorAnswerToConfig(answer intakemodels.SavedAnswer) error {
+	if service.config == nil {
+		return nil
+	}
+	if err := service.config.RememberAnswer(configAnswerFromSaved(answer)); err != nil {
+		service.logger.Error("saving the answer in the project config failed", "error", err)
+		return intakeerrors.NewErrSavedAnswers("save", ".forge/config.json", err)
+	}
+	return nil
 }
 
 // ForgetSlotAnswers removes every answer whose slot is in the list and saves the rest.
@@ -83,7 +148,16 @@ func (service *savedAnswerService) ForgetSlotAnswers(slotIDs []string) error {
 		keptAnswers = append(keptAnswers, answer)
 	}
 	answers.Answers = keptAnswers
-	return service.saveAnswers(answers)
+	if err := service.saveAnswers(answers); err != nil {
+		return err
+	}
+	if service.config == nil {
+		return nil
+	}
+	if err := service.config.ForgetAnswers(slotIDs); err != nil {
+		return intakeerrors.NewErrSavedAnswers("save", ".forge/config.json", err)
+	}
+	return nil
 }
 
 // MoveAnswersToGoal sets the goal of every slot answer to this goal and saves them when one changed.
@@ -103,7 +177,16 @@ func (service *savedAnswerService) MoveAnswersToGoal(goal string) error {
 	if changedCount == 0 {
 		return nil
 	}
-	return service.saveAnswers(answers)
+	if err := service.saveAnswers(answers); err != nil {
+		return err
+	}
+	if service.config == nil {
+		return nil
+	}
+	if err := service.config.MoveAnswersToGoal(goal); err != nil {
+		return intakeerrors.NewErrSavedAnswers("save", ".forge/config.json", err)
+	}
+	return nil
 }
 
 // FindAnswerToQuestion looks for a saved answer whose question text matches.
