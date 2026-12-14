@@ -33,7 +33,7 @@ func runForgeWithStandardInput(t *testing.T, workingDirectory string, standardIn
 
 	command := exec.CommandContext(t.Context(), forgeBinaryPath, arguments...)
 	command.Dir = workingDirectory
-	command.Env = forgeEnvironment(workingDirectory)
+	command.Env = withInternalCommands(forgeEnvironment(workingDirectory))
 	command.Stdin = strings.NewReader(standardInput)
 	var standardOutput, errorOutput bytes.Buffer
 	command.Stdout = &standardOutput

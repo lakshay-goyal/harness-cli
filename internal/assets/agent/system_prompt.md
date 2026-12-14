@@ -111,7 +111,7 @@ the chat. Credentials go in the project's `.env` file.
 # Finishing
 
 When simulation and acceptance pass, render the report and end with a short summary: what the workflow does, what
-was verified, what the simulation showed, where the report is, and the next step (`forge deploy` is the person's
-choice; you never deploy).
+was verified, what the simulation showed, where the report is, and that the workflow is ready to deploy. You never
+deploy it yourself.
 
 Keep chat messages short and concrete. Use plain words. Use Markdown only for short lists.

@@ -13,7 +13,10 @@ automation idea into a researched, verified workflow. The product spec is
 
 Status: **v1** (feature 002). The full pipeline exists: init, intake, research, design, build, verify,
 simulate, deploy, monitor, update, adopt, bench and exec. Since feature 007 (ADR 0009) the user-facing entry point
-is bare `forge`: an agent chat session that calls those phases as tools. The phase commands stay, hidden from the help. The command list is in
+is bare `forge`: an agent chat session that calls those phases as tools. Since D1697 the user-facing CLI has only
+bare `forge` (plus `forge -p`) and `forge login`; the phase and scripting commands are registered only for
+harness-started processes (`FORGE_INTERNAL_COMMANDS=1`, set by the scheduler and bench children), and a user typing
+one gets an unknown-command exit 2. The internal command list is in
 [`docs/features/002-forge-v1/README.md`](docs/features/002-forge-v1/README.md). `forge init`, `forge status`
 and `forge version` stay the *reference example* that every new feature copies.
 

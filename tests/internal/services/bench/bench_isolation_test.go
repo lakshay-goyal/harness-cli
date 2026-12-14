@@ -63,12 +63,13 @@ func TestPlanBenchWorkspacePutsPersonaOutsideTheWorkspace(t *testing.T) {
 }
 
 // T02 (R15; E18, E19, E20, finder E49, E50, E51): the child's environment holds only allowlisted parent variables,
-// relative path variables are made absolute, the four set variables win, and the list is sorted and never nil.
+// relative path variables are made absolute, the five set variables win, and the list is sorted and never nil.
 func TestBuildBenchEnvironmentKeepsOnlyAllowlistedVariables(t *testing.T) {
 	workspace := benchIsolationWorkspace()
 	setVariables := []string{
 		"FORGE_DEPLOYER=fake",
 		"FORGE_DIR=" + workspace.ForgeFolder,
+		"FORGE_INTERNAL_COMMANDS=1",
 		"FORGE_PROJECT_DIR=" + workspace.WorkspaceFolder,
 		"TMPDIR=" + workspace.TemporaryFolder,
 	}
@@ -87,36 +88,36 @@ func TestBuildBenchEnvironmentKeepsOnlyAllowlistedVariables(t *testing.T) {
 			expectedEnvironment: []string{
 				"ANTHROPIC_API_KEY=" + benchIsolationFakeAnthropicKey,
 				"FORGE_CORE_SCRIPT=" + filepath.Join(benchIsolationProjectDirectory, "fixtures", "core.jsonl"),
-				setVariables[0], setVariables[1], setVariables[2],
+				setVariables[0], setVariables[1], setVariables[2], setVariables[3],
 				"HOME=/home/sam",
 				"PATH=/usr/bin",
-				setVariables[3],
+				setVariables[4],
 			},
 		},
 		{
 			name:                "an absolute path variable is kept as is",
 			baseEnvironment:     []string{"CODEX_HOME=/home/sam/.codex"},
-			expectedEnvironment: []string{"CODEX_HOME=/home/sam/.codex", setVariables[0], setVariables[1], setVariables[2], setVariables[3]},
+			expectedEnvironment: []string{"CODEX_HOME=/home/sam/.codex", setVariables[0], setVariables[1], setVariables[2], setVariables[3], setVariables[4]},
 		},
 		{
-			name:                "an empty base environment gives exactly the four set variables",
+			name:                "an empty base environment gives exactly the five set variables",
 			baseEnvironment:     []string{},
 			expectedEnvironment: setVariables,
 		},
 		{
-			name:                "a nil base environment gives exactly the four set variables",
+			name:                "a nil base environment gives exactly the five set variables",
 			baseEnvironment:     nil,
 			expectedEnvironment: setVariables,
 		},
 		{
 			name:                "a set but empty path variable is passed as is and never becomes the project folder",
 			baseEnvironment:     []string{"FORGE_CORE_SCRIPT="},
-			expectedEnvironment: []string{"FORGE_CORE_SCRIPT=", setVariables[0], setVariables[1], setVariables[2], setVariables[3]},
+			expectedEnvironment: []string{"FORGE_CORE_SCRIPT=", setVariables[0], setVariables[1], setVariables[2], setVariables[3], setVariables[4]},
 		},
 		{
 			name:                "a malformed entry is dropped and the last duplicate wins",
 			baseEnvironment:     []string{"NOEQUALSSIGN", "PATH=/first/bin", "PATH=/last/bin", "=nameless"},
-			expectedEnvironment: []string{setVariables[0], setVariables[1], setVariables[2], "PATH=/last/bin", setVariables[3]},
+			expectedEnvironment: []string{setVariables[0], setVariables[1], setVariables[2], setVariables[3], "PATH=/last/bin", setVariables[4]},
 		},
 	}
 

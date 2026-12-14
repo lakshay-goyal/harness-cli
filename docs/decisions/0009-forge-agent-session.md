@@ -37,8 +37,12 @@ when it needs the user (a question, or credentials in `.env`) and continues when
   reasoning, the running tool with its last progress lines, the spinner, the prompt box between two rules and the
   footer) is redrawn below it. Text from the model or a tool has control characters removed before it is drawn.
 - **Bare `forge`:** on a terminal it opens the screen; `forge -p "<prompt>"` runs one turn and prints plain lines
-  (for scripts and tests; questions are read from stdin); with neither it prints the help, as before. Every other
-  command stays and still works (scripts, e2e tests) but is hidden from the help. The completion command is off.
+  (for scripts and tests; questions are read from stdin); with neither it prints the help, as before. The
+  completion command is off. **Amended 2026-12-14 (D1697):** the phase and scripting commands are no longer
+  registered on a user process at all; only the bare agent session and `forge login` exist for users. The harness
+  registers the internal commands only when it starts the binary itself with `FORGE_INTERNAL_COMMANDS=1` (the
+  scheduler's `runs start --scheduled` and a bench task's `exec` child); the agent never calls the Cobra commands,
+  it uses the phase services through its toolbox.
 - **Logs:** while the screen runs, the logger writes to `<user cache dir>/forge/logs/session.log` (0600) instead of
   stderr, because a log line would draw over the screen (`app.NewAppWithLogWriter`).
 
@@ -61,7 +65,10 @@ in `Update`. A question waits for its reply channel or the end of the turn, so E
 | Anthropic Messages API for the agent | same API as the sidecars | ADR 0008 routes all model calls through OpenRouter; its chat API is the one with tool calling for every model |
 
 ## Consequences
-- `forge new` / `forge resume` and the phase commands keep working and keep their tests; they are hidden, not removed.
+- The phase commands stay in the repository as internal command packages and keep their tests, but a user cannot run
+  `forge new`, `forge resume`, `forge intake`, `forge build`, `forge verify` or any other phase command; typing one
+  exits 2 as an unknown command. Harness-started processes reach them with the internal switch, and the agent reaches
+  the same services through its tools.
 - Forge needs network access to openrouter.ai for every agent turn.
 - A session's conversation is kept in memory only. Quitting loses the chat, not the project: every phase saved its
   results under `.forge/`, and the agent's first `project_status` call picks the project up again.

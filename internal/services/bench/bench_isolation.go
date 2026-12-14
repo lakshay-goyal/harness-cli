@@ -10,6 +10,7 @@ import (
 	"strings"
 
 	"harness_cli/internal/apperrors/sharederrors"
+	"harness_cli/internal/config"
 	"harness_cli/internal/models/benchmodels"
 	"harness_cli/internal/repositories/benchrepositories"
 	"harness_cli/internal/types"
@@ -81,11 +82,13 @@ func BuildBenchEnvironment(baseEnvironment []string, projectDirectory string, wo
 		childValues[name] = value
 	}
 
-	// 3. Set the task's own folders last, so they always win.
+	// 3. Set the task's own folders last, so they always win. The child is started by the harness, so it gets the
+	// internal command switch that registers `forge exec` for it and no user process.
 	childValues[benchForgeDirectoryVariable] = workspace.ForgeFolder
 	childValues[benchProjectDirectoryVariable] = workspace.WorkspaceFolder
 	childValues[benchDeployerVariable] = benchFakeDeployer
 	childValues[benchTemporaryFolderVariable] = workspace.TemporaryFolder
+	childValues[config.InternalCommandsEnvName] = config.InternalCommandsEnvValue
 
 	// 4. Return "NAME=value" entries sorted by name.
 	names := []string{}

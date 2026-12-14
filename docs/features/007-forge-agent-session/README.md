@@ -40,8 +40,10 @@ and every tool call (with the progress of the phase's own agents underneath), an
 | `forge --model <id>` | Picks the model for this run (an OpenRouter id such as `deepseek/deepseek-v4.1-flash`, or a Forge id such as `claude-opus-5-5`). Otherwise `FORGE_AGENT_MODEL`, else the model `forge login` saved, else `deepseek/deepseek-v4.1-flash` (D1695). |
 | `forge login` | Asks for the OpenRouter API key, then the model (Enter keeps the default), then the framework workflows are built with (`typescript`, `python`, `n8n`, `crewai`, `langgraph` or `agent-sdk`; Enter keeps `typescript`), and saves all three in `.forge/credentials.json` (ADR 0008, D1695, D1696). Every phase agent uses that model too. The framework becomes the default answer of intake's framework question; intake still asks it per project. `/login` inside the session asks the same three things, the key in a masked box and the framework box filled with the saved one. |
 
-Every earlier command (`forge intake`, `forge research`, … `forge new`, `forge resume`) still works but is hidden
-from the help.
+The phase and scripting commands (`forge intake`, `forge research`, … `forge new`, `forge resume`) are not part of
+the user-facing CLI (D1697). Only harness-started processes register them, through `FORGE_INTERNAL_COMMANDS=1`
+(the scheduler's `runs start --scheduled` and a bench task's `exec` child); a user typing one gets an unknown-command
+error (exit 2). The agent calls the phase services through its tools instead.
 
 ### The agent's tools
 
@@ -78,7 +80,7 @@ interrupts.
 - `internal/cli/agentcommands/` — the screen: `session_command.go` (bare `forge`, `-p`), `session_model.go`, `session_keys.go`, `session_view.go`, `session_render.go`, `session_question.go`, `session_bridge.go`, `session_styles.go`.
 - `internal/services/shared/observed_event_log_service.go` — lets the screen see the events of the phases' own agents.
 - `internal/apperrors/agenterrors/agent_errors.go`, `internal/config/agent_config.go`, `internal/assets/agent/system_prompt.md`.
-- Wiring: `internal/app/app.go` (`App.AgentService`, `App.EventObserver`, `NewAppWithLogWriter`), `internal/cli/root_command.go` (hides every command but `login`), `internal/cli/execute.go` (session log file).
+- Wiring: `internal/app/app.go` (`App.AgentService`, `App.EventObserver`, `NewAppWithLogWriter`), `internal/cli/root_command.go` (only `login` for users; phase commands only with `FORGE_INTERNAL_COMMANDS=1`), `internal/config/internal_commands_config.go`, `internal/cli/execute.go` (session log file).
 
 ## Errors
 
@@ -93,4 +95,4 @@ interrupts.
 
 - The conversation lives in memory. Quitting or `/clear` loses the chat, not the project; a new session starts from `project_status`. Since feature 010 the conversation is compacted before it outgrows the context, and leaving or `/clear` first saves what the session taught Forge to memory (D1693 (a) is resolved there).
 - The model decides the order of the tools. The phase gates still refuse a phase that may not run yet, and the agent reads that refusal.
-- `forge deploy` is not a tool: deploying stays the user's own command.
+- `forge deploy` is not an agent tool and has no user-facing command since D1697; deployment is outside the agent session.
