@@ -24,13 +24,13 @@ const (
 
 // typeScriptCompileTarget turns a workflow spec into a TypeScript project that Node runs with type stripping.
 type typeScriptCompileTarget struct {
-	renderer     *templateRenderer
+	renderer     *TemplateRenderer
 	runtimeFiles []RenderedFile
 	hashSpec     func(*designmodels.WorkflowSpec) (string, error)
 }
 
-// projectTemplateData is what every project template may use.
-type projectTemplateData struct {
+// ProjectTemplateData is what every project template may use.
+type ProjectTemplateData struct {
 	SpecID                string
 	SpecIDJSON            string
 	SpecHash              string
@@ -38,7 +38,7 @@ type projectTemplateData struct {
 	Version               string // "spec-" + the first 12 hex of the spec hash
 	VersionJSON           string // Version as a JSON string
 	NodeCount             int
-	Nodes                 []nodeTemplateData // in run order
+	Nodes                 []NodeTemplateData // in run order
 	TriggerJSON           string
 	OrderJSON             string // node ids in run order, as a JSON list
 	EdgesJSON             string // the spec's edges, in spec order, as a JSON list of pairs
@@ -48,8 +48,8 @@ type projectTemplateData struct {
 	NotifyTargetJSON      string // where a failed run is reported, e.g. "slack:#ops", as a JSON string ("" for none)
 }
 
-// nodeTemplateData is what every node template may use.
-type nodeTemplateData struct {
+// NodeTemplateData is what every node template may use.
+type NodeTemplateData struct {
 	ID             string
 	Kind           string
 	DefinitionJSON string
@@ -60,11 +60,11 @@ type nodeTemplateData struct {
 
 // NewTypeScriptTarget parses every template and reads the runtime once, so a broken template fails at startup.
 func NewTypeScriptTarget(templateFiles fs.FS, runtimeFiles fs.FS, hashSpec func(*designmodels.WorkflowSpec) (string, error)) (CompileTarget, error) {
-	renderer, err := newTemplateRenderer(templateFiles)
+	renderer, err := NewTemplateRenderer(templateFiles)
 	if err != nil {
 		return nil, err
 	}
-	copiedRuntimeFiles, err := copyRuntimeFiles(runtimeFiles, assets.TypeScriptRuntimeDirectory)
+	copiedRuntimeFiles, err := CopyRuntimeFiles(runtimeFiles, assets.TypeScriptRuntimeDirectory)
 	if err != nil {
 		return nil, err
 	}
@@ -116,24 +116,24 @@ func (target *typeScriptCompileTarget) Compile(spec *designmodels.WorkflowSpec, 
 }
 
 // buildProjectTemplateData checks every spec part the target maps and builds the project and node template data.
-func buildProjectTemplateData(spec *designmodels.WorkflowSpec, intent *intakemodels.IntentContract, specHash string, orderedNodes []designmodels.SpecNode) (projectTemplateData, map[string]nodeTemplateData, error) {
+func buildProjectTemplateData(spec *designmodels.WorkflowSpec, intent *intakemodels.IntentContract, specHash string, orderedNodes []designmodels.SpecNode) (ProjectTemplateData, map[string]NodeTemplateData, error) {
 	triggerJSON, err := buildTriggerJSON(spec.Trigger, intent)
 	if err != nil {
-		return projectTemplateData{}, nil, err
+		return ProjectTemplateData{}, nil, err
 	}
 	schemaTypes, schemasJSON, err := buildSchemaOutputs(spec)
 	if err != nil {
-		return projectTemplateData{}, nil, err
+		return ProjectTemplateData{}, nil, err
 	}
 	nodeDataByID, err := buildEveryNodeTemplateData(spec, orderedNodes)
 	if err != nil {
-		return projectTemplateData{}, nil, err
+		return ProjectTemplateData{}, nil, err
 	}
 	connectorsExampleJSON, err := buildConnectorsExampleJSON(spec)
 	if err != nil {
-		return projectTemplateData{}, nil, err
+		return ProjectTemplateData{}, nil, err
 	}
-	projectData := projectTemplateData{
+	projectData := ProjectTemplateData{
 		SpecID:                spec.ID,
 		SpecIDJSON:            shared.JSONText(spec.ID),
 		SpecHash:              specHash,
@@ -166,18 +166,18 @@ func failureNotifyTarget(spec *designmodels.WorkflowSpec, intent *intakemodels.I
 }
 
 // buildEveryNodeTemplateData builds the template data of every node, in spec order.
-func buildEveryNodeTemplateData(spec *designmodels.WorkflowSpec, orderedNodes []designmodels.SpecNode) (map[string]nodeTemplateData, error) {
+func buildEveryNodeTemplateData(spec *designmodels.WorkflowSpec, orderedNodes []designmodels.SpecNode) (map[string]NodeTemplateData, error) {
 	runPositions := map[string]int{}
 	for position, node := range orderedNodes {
 		runPositions[node.ID] = position
 	}
-	nodeDataByID := map[string]nodeTemplateData{}
+	nodeDataByID := map[string]NodeTemplateData{}
 	for _, node := range spec.Nodes {
 		definitionJSON, err := buildNodeDefinition(spec, node, runPositions)
 		if err != nil {
 			return nil, err
 		}
-		nodeDataByID[node.ID] = nodeTemplateData{
+		nodeDataByID[node.ID] = NodeTemplateData{
 			ID:             node.ID,
 			Kind:           node.Kind,
 			DefinitionJSON: definitionJSON,
@@ -190,13 +190,13 @@ func buildEveryNodeTemplateData(spec *designmodels.WorkflowSpec, orderedNodes []
 }
 
 // renderEveryFile renders the project templates, each node's templates in spec order, then the runtime copies.
-func (target *typeScriptCompileTarget) renderEveryFile(spec *designmodels.WorkflowSpec, projectData projectTemplateData, nodeDataByID map[string]nodeTemplateData) ([]RenderedFile, error) {
+func (target *typeScriptCompileTarget) renderEveryFile(spec *designmodels.WorkflowSpec, projectData ProjectTemplateData, nodeDataByID map[string]NodeTemplateData) ([]RenderedFile, error) {
 	renderedFiles, err := target.renderer.RenderProject(projectData)
 	if err != nil {
 		return nil, err
 	}
 	for _, node := range spec.Nodes {
-		nodeFiles, err := target.renderer.renderNode(node.Kind, nodeDataByID[node.ID])
+		nodeFiles, err := target.renderer.RenderNode(node.Kind, nodeDataByID[node.ID])
 		if err != nil {
 			return nil, err
 		}
@@ -291,8 +291,8 @@ func specVersionFor(specHash string) string {
 }
 
 // nodeDataInRunOrder returns the node template data in run order.
-func nodeDataInRunOrder(orderedNodes []designmodels.SpecNode, nodeDataByID map[string]nodeTemplateData) []nodeTemplateData {
-	orderedData := []nodeTemplateData{}
+func nodeDataInRunOrder(orderedNodes []designmodels.SpecNode, nodeDataByID map[string]NodeTemplateData) []NodeTemplateData {
+	orderedData := []NodeTemplateData{}
 	for _, node := range orderedNodes {
 		orderedData = append(orderedData, nodeDataByID[node.ID])
 	}

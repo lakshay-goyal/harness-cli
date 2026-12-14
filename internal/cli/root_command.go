@@ -20,9 +20,9 @@ import (
 	"harness_cli/internal/cli/verifycommands"
 )
 
-// newRootCommand builds the `forge` command and registers every sub-command.
+// NewRootCommand builds the `forge` command and registers every sub-command.
 // To add a command: create <phase>commands/<name>_command.go and add it to the list below.
-func newRootCommand(application *app.App) *cobra.Command {
+func NewRootCommand(application *app.App) *cobra.Command {
 	rootCommand := &cobra.Command{
 		Use:   "forge",
 		Short: "Forge turns an automation idea into a researched, verified workflow",

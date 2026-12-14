@@ -39,9 +39,9 @@ func guardLabelUsable(label verifymodels.AcceptanceLabel) string {
 	return ""
 }
 
-// evalSetPathForNode returns the node's visible eval set path: verify.eval_set when set, else
+// EvalSetPathForNode returns the node's visible eval set path: verify.eval_set when set, else
 // evals/<node-id>/cases.jsonl (R21). A path that leaves the project or is not a .jsonl file is ErrInvalidInput.
-func evalSetPathForNode(node designmodels.SpecNode) (string, error) {
+func EvalSetPathForNode(node designmodels.SpecNode) (string, error) {
 	evalSetPath := node.Verify.Evals
 	// Same rule as S40's guardEvalNodePaths (llm_eval_service_guards.go:105); keep the two in step until one shared guard exists (RFC).
 	if evalSetPath != "" && (isEscapingProjectPath(evalSetPath) || !strings.HasSuffix(evalSetPath, evalSetFileSuffix)) {
@@ -51,9 +51,9 @@ func evalSetPathForNode(node designmodels.SpecNode) (string, error) {
 	return EvalSetPath(node), nil
 }
 
-// findTargetLLMNode finds the llm node a label's case belongs to (R14). It returns the target node id, or a
+// FindTargetLLMNode finds the llm node a label's case belongs to (R14). It returns the target node id, or a
 // skip reason: the producer is gone, no llm node is upstream, or the nearest upstream level has several.
-func findTargetLLMNode(spec *designmodels.WorkflowSpec, producerID string) (string, string) {
+func FindTargetLLMNode(spec *designmodels.WorkflowSpec, producerID string) (string, string) {
 	producer, found := design.FindSpecNode(spec, producerID)
 	if !found {
 		return "", verifymodels.LabelSkipNodeNotInSpec
@@ -129,9 +129,9 @@ func llmNodeIDsOf(nodes []designmodels.SpecNode) []string {
 	return llmNodeIDs
 }
 
-// pickNodeInput returns the target node's recorded input of one fire, or a skip reason (R16): no record,
+// PickNodeInput returns the target node's recorded input of one fire, or a skip reason (R16): no record,
 // records with different inputs (a fan-out), an input that was not recorded, or one that is not a JSON object.
-func pickNodeInput(records []verifymodels.NodeInputRecord, targetID string) (json.RawMessage, string) {
+func PickNodeInput(records []verifymodels.NodeInputRecord, targetID string) (json.RawMessage, string) {
 	targetRecords := []verifymodels.NodeInputRecord{}
 	for _, record := range records {
 		if record.NodeID == targetID {

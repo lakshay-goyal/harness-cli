@@ -40,8 +40,8 @@ const (
 // adoptAssumptionPathPattern is the shape of a proposed assumption path: words joined by dots, like nodes.send.effects.
 var adoptAssumptionPathPattern = regexp.MustCompile(`^[a-z][a-z0-9_]*(\.[a-z0-9_]+)*$`)
 
-// adoptScriptProposalSchemaJSON is the draft-07 schema the architect answers with.
-const adoptScriptProposalSchemaJSON = `{ "$schema": "http://json-schema.org/draft-07/schema#", "$id": "urn:forge:schema:adopt-script-proposal:1",
+// AdoptScriptProposalSchemaJSON is the draft-07 schema the architect answers with.
+const AdoptScriptProposalSchemaJSON = `{ "$schema": "http://json-schema.org/draft-07/schema#", "$id": "urn:forge:schema:adopt-script-proposal:1",
   "type": "object", "additionalProperties": false,
   "required": ["schema_version", "goal", "summary", "spec", "prompts", "assumptions", "unmapped"],
   "properties": {
@@ -101,8 +101,8 @@ func ScriptLanguage(extension string) string {
 	return adoptScriptUnknownFormat
 }
 
-// inferSpecFromScript asks the architect for a spec of the script (R14–R16).
-func (service *adoptService) inferSpecFromScript(ctx context.Context, sourcePath string, sourceText string, specID string) (adoptmodels.AdoptedWorkflow, error) {
+// InferSpecFromScript asks the architect for a spec of the script (R14–R16).
+func (service *AdoptServiceImpl) InferSpecFromScript(ctx context.Context, sourcePath string, sourceText string, specID string) (adoptmodels.AdoptedWorkflow, error) {
 	// 1. Load the architect profile and its system prompt.
 	profile, err := service.profileService.GetProfile(sharedmodels.ProfileArchitect)
 	if err != nil {
@@ -140,7 +140,7 @@ func (service *adoptService) inferSpecFromScript(ctx context.Context, sourcePath
 }
 
 // buildScriptPrompt writes the §4.4 prompt: fixed lines, then the redacted script in a data block.
-func (service *adoptService) buildScriptPrompt(sourcePath string, sourceText string) string {
+func (service *AdoptServiceImpl) buildScriptPrompt(sourcePath string, sourceText string) string {
 	redacted := shared.RedactText(sourceText, service.secretScanner)
 	safeText := strings.ReplaceAll(redacted, adoptScriptCloseTag, adoptScriptCloseTagSafe)
 	safePath := strings.NewReplacer(`"`, "_", "<", "_", ">", "_", "\n", "_", "\r", "_").Replace(shared.RedactText(sourcePath, service.secretScanner))
@@ -149,7 +149,7 @@ func (service *adoptService) buildScriptPrompt(sourcePath string, sourceText str
 }
 
 // buildScriptRunRequest fills one architect request. The write allowlist is empty: the model writes no file.
-func (service *adoptService) buildScriptRunRequest(profile sharedmodels.AgentProfile, systemPrompt string, runName string, prompt string, resumeSessionID string) coreadapters.AgentRunRequest {
+func (service *AdoptServiceImpl) buildScriptRunRequest(profile sharedmodels.AgentProfile, systemPrompt string, runName string, prompt string, resumeSessionID string) coreadapters.AgentRunRequest {
 	return coreadapters.AgentRunRequest{
 		RunID:            "adopt-" + runName,
 		ProfileName:      sharedmodels.ProfileArchitect,
@@ -160,13 +160,13 @@ func (service *adoptService) buildScriptRunRequest(profile sharedmodels.AgentPro
 		WriteAllowlist:   []string{},
 		MaxTurns:         profile.MaxTurns,
 		TokenBudget:      profile.TokenBudget,
-		OutputSchemaJSON: json.RawMessage(adoptScriptProposalSchemaJSON),
+		OutputSchemaJSON: json.RawMessage(AdoptScriptProposalSchemaJSON),
 		ResumeSessionID:  resumeSessionID,
 	}
 }
 
 // runScriptInference runs the core once. A cancel or a deadline becomes ErrAdoptCancelled (R23).
-func (service *adoptService) runScriptInference(ctx context.Context, request coreadapters.AgentRunRequest) (coreadapters.AgentRunResult, error) {
+func (service *AdoptServiceImpl) runScriptInference(ctx context.Context, request coreadapters.AgentRunRequest) (coreadapters.AgentRunResult, error) {
 	result, err := service.coreAdapter.Run(ctx, request, service.eventSink)
 	if err == nil {
 		return result, nil
@@ -319,7 +319,7 @@ func findProposalAssumptionProblems(assumptions []adoptProposedAssumption) []str
 }
 
 // buildWorkflowFromProposal forces the id and intent, marks writes, and turns the proposal into files and findings (R16).
-func (service *adoptService) buildWorkflowFromProposal(proposal adoptScriptProposal, specID string) adoptmodels.AdoptedWorkflow {
+func (service *AdoptServiceImpl) buildWorkflowFromProposal(proposal adoptScriptProposal, specID string) adoptmodels.AdoptedWorkflow {
 	spec := proposal.Spec
 	spec.ID = specID
 	spec.Intent = adoptIntentPath
@@ -358,6 +358,6 @@ func pointNodeAtPrompt(spec *designmodels.WorkflowSpec, nodeID string, promptPat
 }
 
 // redactText hides secrets in text with the S13 scanner.
-func (service *adoptService) redactText(text string) string {
+func (service *AdoptServiceImpl) redactText(text string) string {
 	return shared.RedactText(text, service.secretScanner)
 }

@@ -291,7 +291,7 @@ func (service *claimRecheckService) recheckOneClaim(ctx context.Context, researc
 		return newUnconfirmedClaim(dueClaim, unconfirmedReason), nil
 	}
 	// 2. Read the answer by the output rules.
-	answer, brokenPath := decodeClaimRecheckOutput(agentResult.StructuredOutputJSON, oldClaim.Facet)
+	answer, brokenPath := DecodeClaimRecheckOutput(agentResult.StructuredOutputJSON, oldClaim.Facet)
 	if brokenPath != "" {
 		return newUnconfirmedClaim(dueClaim, claimReasonInvalidOutput+brokenPath), nil
 	}
@@ -299,7 +299,7 @@ func (service *claimRecheckService) recheckOneClaim(ctx context.Context, researc
 		return newUnconfirmedClaim(dueClaim, claimReasonNoClaimReturned), nil
 	}
 	// 3. Let S31 verify the candidate; only S31 can say "verified".
-	candidate := newClaimRecheckCandidate(oldClaim, *answer, now)
+	candidate := NewClaimRecheckCandidate(oldClaim, *answer, now)
 	check, err := service.dependencies.QuoteVerifierService.CheckClaim(ctx, candidate)
 	if err != nil {
 		return recheckedClaim{}, cancelledOrUnchanged(ctx, err)
@@ -311,19 +311,19 @@ func (service *claimRecheckService) recheckOneClaim(ctx context.Context, researc
 // claimRecheckOutput mirrors S30's facet output for one claim.
 type claimRecheckOutput struct {
 	Facet  string                    `json:"facet"`
-	Claims []claimRecheckOutputClaim `json:"claims"`
+	Claims []ClaimRecheckOutputClaim `json:"claims"`
 }
 
-// claimRecheckOutputClaim is the one claim the researcher wrote. Forge sets every other field.
-type claimRecheckOutputClaim struct {
+// ClaimRecheckOutputClaim is the one claim the researcher wrote. Forge sets every other field.
+type ClaimRecheckOutputClaim struct {
 	Claim     string                     `json:"claim"`
 	Level     string                     `json:"level"`
-	Sources   []claimRecheckOutputSource `json:"sources"`
+	Sources   []ClaimRecheckOutputSource `json:"sources"`
 	AppliesTo []string                   `json:"applies_to"`
 }
 
-// claimRecheckOutputSource is one source of the answered claim.
-type claimRecheckOutputSource struct {
+// ClaimRecheckOutputSource is one source of the answered claim.
+type ClaimRecheckOutputSource struct {
 	URL       string `json:"url"`
 	Quote     string `json:"quote"`
 	Published string `json:"published"`
@@ -348,9 +348,9 @@ func decodeClaimRecheckObject(outputJSON []byte) (claimRecheckOutput, bool) {
 	return output, true
 }
 
-// newClaimRecheckCandidate builds the claim given to CheckClaim: the old identity with the answer's text,
+// NewClaimRecheckCandidate builds the claim given to CheckClaim: the old identity with the answer's text,
 // level, sources and applies_to, and every verification field reset.
-func newClaimRecheckCandidate(oldClaim researchmodels.Claim, answer claimRecheckOutputClaim, now time.Time) researchmodels.Claim {
+func NewClaimRecheckCandidate(oldClaim researchmodels.Claim, answer ClaimRecheckOutputClaim, now time.Time) researchmodels.Claim {
 	retrievedDate := now.UTC().Format(research.ResearchDateLayout)
 	candidateSources := []researchmodels.ClaimSource{}
 	for _, source := range answer.Sources {

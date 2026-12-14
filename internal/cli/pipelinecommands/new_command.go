@@ -40,7 +40,7 @@ func NewNewCommand(pipelineService pipeline.PipelineService) *cobra.Command {
 			// 2. Run every phase from intake. RunPipeline (not RunNew) carries the answer file and --use-defaults
 			// to the interview; only the error matters here, the progress lines are printed as the run goes.
 			request := pipelinemodels.PipelineRequest{Mode: pipelinemodels.PipelineModeNew, Goal: arguments[0], AnswersPath: answersPath, UseDefaults: useDefaults}
-			_, err = pipelineService.RunPipeline(command.Context(), request, prompter, newPipelineProgressPrinter(command.OutOrStdout()))
+			_, err = pipelineService.RunPipeline(command.Context(), request, prompter, NewPipelineProgressPrinter(command.OutOrStdout()))
 			return err
 		},
 	}
@@ -63,19 +63,19 @@ func choosePipelinePrompter(command *cobra.Command, answersPath string) (shared.
 	return answerFilePrompter, nil
 }
 
-// pipelineProgressPrinter prints each pipeline_step and pipeline_finished event as one line (spec S69 §4.7).
+// PipelineProgressPrinter prints each pipeline_step and pipeline_finished event as one line (spec S69 §4.7).
 // It implements adapters.EventSink and ignores every other event type.
-type pipelineProgressPrinter struct {
+type PipelineProgressPrinter struct {
 	output io.Writer
 }
 
-// newPipelineProgressPrinter builds a printer that writes to output.
-func newPipelineProgressPrinter(output io.Writer) *pipelineProgressPrinter {
-	return &pipelineProgressPrinter{output: output}
+// NewPipelineProgressPrinter builds a printer that writes to output.
+func NewPipelineProgressPrinter(output io.Writer) *PipelineProgressPrinter {
+	return &PipelineProgressPrinter{output: output}
 }
 
 // Emit prints one progress line. Events of other types and data it cannot read print nothing.
-func (printer *pipelineProgressPrinter) Emit(event eventadapters.Event) error {
+func (printer *PipelineProgressPrinter) Emit(event eventadapters.Event) error {
 	if event.Type != pipelinemodels.PipelineEventTypeStep && event.Type != pipelinemodels.PipelineEventTypeFinished {
 		return nil
 	}

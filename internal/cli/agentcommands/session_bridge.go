@@ -14,97 +14,105 @@ import (
 // The messages the agent's goroutine sends to the screen. Bubble Tea delivers them to Update one at a time, so the
 // screen's state is only ever changed by Update (ADR 0009).
 type (
-	reasoningDeltaMessage    struct{ text string }
-	textDeltaMessage         struct{ text string }
-	modelCallFinishedMessage struct{ usage agent.SessionUsage }
-	toolStartedMessage       struct{ call agent.ToolCall }
-	toolFinishedMessage      struct {
-		call   agent.ToolCall
-		result agent.ToolResult
+	// ReasoningDeltaMessage carries a piece of the model's reasoning.
+	ReasoningDeltaMessage struct{ Text string }
+	textDeltaMessage      struct{ Text string }
+	// ModelCallFinishedMessage carries the session usage after a model call.
+	ModelCallFinishedMessage struct{ Usage agent.SessionUsage }
+	// ToolStartedMessage carries a tool call that started.
+	ToolStartedMessage struct{ Call agent.ToolCall }
+	// ToolFinishedMessage carries a tool call and its result.
+	ToolFinishedMessage struct {
+		Call   agent.ToolCall
+		Result agent.ToolResult
 	}
-	subEventMessage struct{ line string }
-	questionMessage struct {
-		question sharedmodels.Question
-		reply    chan questionReply
+	// SubEventMessage carries one progress line from a phase service.
+	SubEventMessage struct{ Line string }
+	// QuestionMessage carries a question for the screen and its reply channel.
+	QuestionMessage struct {
+		Question sharedmodels.Question
+		Reply    chan QuestionReply
 	}
-	turnFinishedMessage  struct{ err error }
-	loginFinishedMessage struct {
-		maskedKey string
-		model     string
-		framework string
-		err       error
+	// TurnFinishedMessage carries the error that ended a turn, if any.
+	TurnFinishedMessage struct{ Err error }
+	// LoginFinishedMessage carries the result of /login.
+	LoginFinishedMessage struct {
+		MaskedKey string
+		Model     string
+		Framework string
+		Err       error
 	}
 )
 
-// messageSender delivers a message to the running program. Program.Send is safe from any goroutine.
-type messageSender struct {
+// MessageSender delivers a message to the running program. Program.Send is safe from any goroutine.
+type MessageSender struct {
 	program *tea.Program
 }
 
 // send delivers one message; before the program exists it does nothing.
-func (sender *messageSender) send(message tea.Msg) {
+func (sender *MessageSender) send(message tea.Msg) {
 	if sender.program != nil {
 		sender.program.Send(message)
 	}
 }
 
-// screenObserver forwards what the agent does to the screen.
-type screenObserver struct {
-	sender *messageSender
+// ScreenObserver forwards what the agent does to the screen.
+type ScreenObserver struct {
+	Sender *MessageSender
 }
 
 // ReasoningDelta forwards a piece of reasoning.
-func (observer screenObserver) ReasoningDelta(text string) {
-	observer.sender.send(reasoningDeltaMessage{text: text})
+func (observer ScreenObserver) ReasoningDelta(text string) {
+	observer.Sender.send(ReasoningDeltaMessage{Text: text})
 }
 
 // TextDelta forwards a piece of the answer.
-func (observer screenObserver) TextDelta(text string) {
-	observer.sender.send(textDeltaMessage{text: text})
+func (observer ScreenObserver) TextDelta(text string) {
+	observer.Sender.send(textDeltaMessage{Text: text})
 }
 
 // ModelCallFinished forwards the session's usage so far. The usage is copied: the session stays the agent's.
-func (observer screenObserver) ModelCallFinished(session *agent.Session) {
-	observer.sender.send(modelCallFinishedMessage{usage: session.Usage})
+func (observer ScreenObserver) ModelCallFinished(session *agent.Session) {
+	observer.Sender.send(ModelCallFinishedMessage{Usage: session.Usage})
 }
 
 // ToolStarted forwards the start of a tool call.
-func (observer screenObserver) ToolStarted(call agent.ToolCall) {
-	observer.sender.send(toolStartedMessage{call: call})
+func (observer ScreenObserver) ToolStarted(call agent.ToolCall) {
+	observer.Sender.send(ToolStartedMessage{Call: call})
 }
 
 // ToolFinished forwards a tool's result.
-func (observer screenObserver) ToolFinished(call agent.ToolCall, result agent.ToolResult) {
-	observer.sender.send(toolFinishedMessage{call: call, result: result})
+func (observer ScreenObserver) ToolFinished(call agent.ToolCall, result agent.ToolResult) {
+	observer.Sender.send(ToolFinishedMessage{Call: call, Result: result})
 }
 
 // forwardEvent turns an event of a phase service's own agent into a progress line on screen.
-func (observer screenObserver) forwardEvent(event eventadapters.Event) {
+func (observer ScreenObserver) forwardEvent(event eventadapters.Event) {
 	line := subEventLine(event)
 	if line != "" {
-		observer.sender.send(subEventMessage{line: line})
+		observer.Sender.send(SubEventMessage{Line: line})
 	}
 }
 
-// screenPrompter shows the phase services' questions on screen and waits for the answer. One prompter serves
+// ScreenPrompter shows the phase services' questions on screen and waits for the answer. One prompter serves
 // one turn; when the turn is interrupted it stops waiting.
-type screenPrompter struct {
-	sender    *messageSender
+type ScreenPrompter struct {
+	Sender    *MessageSender
 	turnEnded <-chan struct{}
 }
 
-// newScreenPrompter builds the prompter of one turn.
-func newScreenPrompter(ctx context.Context, sender *messageSender) screenPrompter {
-	return screenPrompter{sender: sender, turnEnded: ctx.Done()}
+// NewScreenPrompter builds the prompter of one turn.
+func NewScreenPrompter(ctx context.Context, sender *MessageSender) ScreenPrompter {
+	return ScreenPrompter{Sender: sender, turnEnded: ctx.Done()}
 }
 
 // Ask shows the question and waits for the user's answer or for the turn to end.
-func (prompter screenPrompter) Ask(question sharedmodels.Question) (sharedmodels.Answer, error) {
-	reply := make(chan questionReply, 1)
-	prompter.sender.send(questionMessage{question: question, reply: reply})
+func (prompter ScreenPrompter) Ask(question sharedmodels.Question) (sharedmodels.Answer, error) {
+	reply := make(chan QuestionReply, 1)
+	prompter.Sender.send(QuestionMessage{Question: question, Reply: reply})
 	select {
 	case answered := <-reply:
-		return answered.answer, answered.err
+		return answered.Answer, answered.Err
 	case <-prompter.turnEnded:
 		return sharedmodels.Answer{}, sharederrors.NewErrPromptInputClosed(question.ID)
 	}

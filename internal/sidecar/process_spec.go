@@ -60,7 +60,7 @@ func withDefaults(spec ProcessSpec) ProcessSpec {
 		spec.ShutdownGrace = defaultShutdownGrace
 	}
 	if spec.MaxLineBytes == 0 {
-		spec.MaxLineBytes = defaultMaxLineBytes
+		spec.MaxLineBytes = DefaultMaxLineBytes
 	}
 	if spec.Logger == nil {
 		spec.Logger = slog.New(slog.DiscardHandler)

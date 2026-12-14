@@ -136,7 +136,7 @@ func (target *pythonFamilyTarget) Compile(spec *designmodels.WorkflowSpec, inten
 }
 
 // renderEveryFile renders the generated files first, then appends the static project files.
-func (target *pythonFamilyTarget) renderEveryFile(spec *designmodels.WorkflowSpec, projectData projectTemplateData, nodeDataByID map[string]nodeTemplateData) ([]RenderedFile, error) {
+func (target *pythonFamilyTarget) renderEveryFile(spec *designmodels.WorkflowSpec, projectData ProjectTemplateData, nodeDataByID map[string]NodeTemplateData) ([]RenderedFile, error) {
 	workflowFile, err := target.renderWorkflowFile(projectData)
 	if err != nil {
 		return nil, err
@@ -156,7 +156,7 @@ func (target *pythonFamilyTarget) renderEveryFile(spec *designmodels.WorkflowSpe
 }
 
 // renderWorkflowFile builds forge_workflow.json from the project data.
-func (target *pythonFamilyTarget) renderWorkflowFile(projectData projectTemplateData) (RenderedFile, error) {
+func (target *pythonFamilyTarget) renderWorkflowFile(projectData ProjectTemplateData) (RenderedFile, error) {
 	document := pythonWorkflowDocument{
 		SchemaVersion: pythonWorkflowSchemaVer,
 		Framework:     target.framework,
@@ -191,7 +191,7 @@ func pythonNotifyTarget(notifyTargetJSON string) string {
 
 // renderNodeFiles renders one node's LLM-owned stubs: prompts/<id>.md for llm nodes, nodes/<id>_body.py for every
 // kind with a body. Both are written only when absent, so a recompile keeps what the builder ported.
-func (target *pythonFamilyTarget) renderNodeFiles(nodeData nodeTemplateData) ([]RenderedFile, error) {
+func (target *pythonFamilyTarget) renderNodeFiles(nodeData NodeTemplateData) ([]RenderedFile, error) {
 	files := []RenderedFile{}
 	if nodeData.PromptFile != "" {
 		files = append(files, RenderedFile{Path: nodeData.PromptFile, Content: []byte(nodeData.PromptText + "\n"), LLMOwned: true, Source: pythonBodyStubTemplateName})

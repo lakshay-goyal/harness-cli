@@ -38,7 +38,7 @@ const (
 	VerifyAssertionNoResult   = "no_result"
 	VerifyAssertionThreshold  = "threshold"
 	VerifyAssertionUnmeasured = "threshold_unmeasured"
-	maxVerifyLayerFailures    = 20
+	MaxVerifyLayerFailures    = 20
 	defaultVerifySpecPath     = designmodels.DefaultSpecPath
 )
 
@@ -224,10 +224,10 @@ func formatVerifyThreshold(threshold float64) string {
 
 // limitVerifyFailures keeps at most maxVerifyLayerFailures failures.
 func limitVerifyFailures(failures []sharedmodels.CheckFailure) []sharedmodels.CheckFailure {
-	if len(failures) <= maxVerifyLayerFailures {
+	if len(failures) <= MaxVerifyLayerFailures {
 		return failures
 	}
-	return failures[:maxVerifyLayerFailures]
+	return failures[:MaxVerifyLayerFailures]
 }
 
 // MergeNodeResults joins the runner's and the eval's result for one node (R11). Pure.

@@ -100,13 +100,13 @@ func (service *specDiffService) Diff(oldSpec, newSpec *designmodels.WorkflowSpec
 	diff.RemovedEdges = edgesMissingFrom(oldSpec.Edges, newSpec.Edges)
 
 	// 5. Spec-level fields and schemas, in contract order; schema names come from those changes.
-	diff.SpecChanges = changedFields(specFieldPaths(oldSpec, newSpec), specFieldValues(oldSpec), specFieldValues(newSpec))
+	diff.SpecChanges = changedFields(specFieldPaths(oldSpec, newSpec), SpecFieldValues(oldSpec), SpecFieldValues(newSpec))
 	diff.ChangedSchemas = schemaNamesOf(diff.SpecChanges)
 	return diff
 }
 
-// fieldValue is one compared field of a node or a spec: its contract path and its JSON text ("" when absent).
-type fieldValue struct {
+// FieldValue is one compared field of a node or a spec: its contract path and its JSON text ("" when absent).
+type FieldValue struct {
 	Path string
 	Text string
 }
@@ -190,19 +190,19 @@ func FindSpecNode(spec *designmodels.WorkflowSpec, nodeID string) (designmodels.
 
 // compareNodes lists every changed field of one node, in contract order.
 func compareNodes(oldNode designmodels.SpecNode, newNode designmodels.SpecNode) designmodels.NodeChange {
-	oldValues := nodeFieldValues(oldNode)
+	oldValues := NodeFieldValues(oldNode)
 	return designmodels.NodeChange{
 		NodeID:     newNode.ID,
 		OldKind:    oldNode.Kind,
 		NewKind:    newNode.Kind,
 		OldEffects: effectsOrNone(oldNode.Effects),
 		NewEffects: effectsOrNone(newNode.Effects),
-		Fields:     changedFields(fieldPathsOf(oldValues), oldValues, nodeFieldValues(newNode)),
+		Fields:     changedFields(fieldPathsOf(oldValues), oldValues, NodeFieldValues(newNode)),
 	}
 }
 
 // fieldPathsOf returns the paths of the values, in their order.
-func fieldPathsOf(values []fieldValue) []string {
+func fieldPathsOf(values []FieldValue) []string {
 	paths := []string{}
 	for _, value := range values {
 		paths = append(paths, value.Path)
@@ -211,7 +211,7 @@ func fieldPathsOf(values []fieldValue) []string {
 }
 
 // changedFields compares old and new values path by path, in the order of paths.
-func changedFields(paths []string, oldValues []fieldValue, newValues []fieldValue) []designmodels.FieldChange {
+func changedFields(paths []string, oldValues []FieldValue, newValues []FieldValue) []designmodels.FieldChange {
 	oldTexts := fieldTextsByPath(oldValues)
 	newTexts := fieldTextsByPath(newValues)
 	changes := []designmodels.FieldChange{}
@@ -225,7 +225,7 @@ func changedFields(paths []string, oldValues []fieldValue, newValues []fieldValu
 }
 
 // fieldTextsByPath turns a value list into a path → text lookup; a missing path reads as "" (absent).
-func fieldTextsByPath(values []fieldValue) map[string]string {
+func fieldTextsByPath(values []FieldValue) map[string]string {
 	textsByPath := map[string]string{}
 	for _, value := range values {
 		textsByPath[value.Path] = value.Text
@@ -233,14 +233,14 @@ func fieldTextsByPath(values []fieldValue) map[string]string {
 	return textsByPath
 }
 
-// nodeFieldValues returns the compared fields of a node in contract order (spec §4.3).
+// NodeFieldValues returns the compared fields of a node in contract order (spec §4.3).
 // Set-like lists (tools, data_egress, covers) are sorted; rules and the lists inside retry and verify keep their order.
-func nodeFieldValues(node designmodels.SpecNode) []fieldValue {
+func NodeFieldValues(node designmodels.SpecNode) []FieldValue {
 	humanGate := designmodels.HumanGate{}
 	if node.Human != nil {
 		humanGate = *node.Human
 	}
-	return []fieldValue{
+	return []FieldValue{
 		{Path: nodeFieldKind, Text: textFieldText(node.Kind)},
 		{Path: nodeFieldUses, Text: textFieldText(node.Uses)},
 		{Path: nodeFieldEffects, Text: textFieldText(effectsOrNone(node.Effects))},
@@ -266,10 +266,10 @@ func nodeFieldValues(node designmodels.SpecNode) []fieldValue {
 	}
 }
 
-// specFieldValues returns the compared spec-level fields in contract order, then one
+// SpecFieldValues returns the compared spec-level fields in contract order, then one
 // "schemas.<Name>" value per schema in name order (schema required lists sorted, at any depth).
-func specFieldValues(spec *designmodels.WorkflowSpec) []fieldValue {
-	values := []fieldValue{
+func SpecFieldValues(spec *designmodels.WorkflowSpec) []FieldValue {
+	values := []FieldValue{
 		{Path: specFieldVersion, Text: numberFieldText(spec.Version)},
 		{Path: specFieldID, Text: textFieldText(spec.ID)},
 		{Path: specFieldIntent, Text: textFieldText(spec.Intent)},
@@ -282,14 +282,14 @@ func specFieldValues(spec *designmodels.WorkflowSpec) []fieldValue {
 	}
 	for _, schemaName := range shared.SortedSchemaNames(spec.Schemas) {
 		normalizedSchema := schemaWithSortedRequired(spec.Schemas[schemaName])
-		values = append(values, fieldValue{Path: schemaFieldPathPrefix + schemaName, Text: shared.JSONText(normalizedSchema)})
+		values = append(values, FieldValue{Path: schemaFieldPathPrefix + schemaName, Text: shared.JSONText(normalizedSchema)})
 	}
 	return values
 }
 
 // specFieldPaths is the fixed spec paths followed by "schemas.<Name>" for every schema of either spec, by name.
 func specFieldPaths(oldSpec *designmodels.WorkflowSpec, newSpec *designmodels.WorkflowSpec) []string {
-	paths := fieldPathsOf(specFieldValues(&designmodels.WorkflowSpec{}))
+	paths := fieldPathsOf(SpecFieldValues(&designmodels.WorkflowSpec{}))
 	schemasOfBothSpecs := map[string]designmodels.JSONSchemaSubset{}
 	for schemaName, schema := range oldSpec.Schemas {
 		schemasOfBothSpecs[schemaName] = schema
@@ -787,7 +787,7 @@ func nodeFieldFindings(changedNodes []designmodels.NodeChange) []designmodels.Ch
 	for _, nodeChange := range changedNodes {
 		for _, field := range nodeChange.Fields {
 			findings = append(findings, designmodels.ChangeFinding{
-				Class:  classifyNodeField(field.Path, nodeChange),
+				Class:  ClassifyNodeField(field.Path, nodeChange),
 				NodeID: nodeChange.NodeID,
 				Path:   field.Path,
 				Detail: fieldChangeDetail(field),

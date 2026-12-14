@@ -66,8 +66,8 @@ var liveProbeStatuses = []string{deploymodels.LiveProbeStatusPassed, deploymodel
 // liveProbeNodeStatuses are the node statuses a report may hold.
 var liveProbeNodeStatuses = []string{deploymodels.LiveProbeNodeOK, deploymodels.LiveProbeNodeAuthFailed, deploymodels.LiveProbeNodeScopeMissing, deploymodels.LiveProbeNodeError, deploymodels.LiveProbeNodeSkipped, deploymodels.LiveProbeNodeWriteRefused}
 
-// liveProbeReport is the strict decode of the src/probe.ts JSON line (§4.6).
-type liveProbeReport struct {
+// LiveProbeReport is the strict decode of the src/probe.ts JSON line (§4.6).
+type LiveProbeReport struct {
 	SchemaVersion int                   `json:"schema_version"`
 	RunID         string                `json:"run_id"`
 	SpecHash      string                `json:"spec_hash"`
@@ -231,18 +231,18 @@ func (service *liveProbeService) lookupProbeSecret(secrets buildmodels.SecretEnv
 
 // acceptLiveProbeReport accepts a run's report only when the exit code, the line and the status all agree (R16).
 // The detail of a refusal is the last redacted `forge probe: ` stderr line, never any other stderr text.
-func acceptLiveProbeReport(result processadapters.NodeRunResult, runID string, requestedNodeIDs []string, scanner shared.SecretScanner) (liveProbeReport, error) {
+func acceptLiveProbeReport(result processadapters.NodeRunResult, runID string, requestedNodeIDs []string, scanner shared.SecretScanner) (LiveProbeReport, error) {
 	detail := lastStderrLine(result.Stderr, scanner)
 	if result.ExitCode != liveProbeExitPassed && result.ExitCode != liveProbeExitNotPassed {
-		return liveProbeReport{}, deployerrors.NewErrLiveProbeRunFailed(liveProbeReasonBadExit, detail, nil)
+		return LiveProbeReport{}, deployerrors.NewErrLiveProbeRunFailed(liveProbeReasonBadExit, detail, nil)
 	}
-	report, err := decodeLiveProbeReport(result.Stdout, runID, requestedNodeIDs)
+	report, err := DecodeLiveProbeReport(result.Stdout, runID, requestedNodeIDs)
 	if err != nil {
-		return liveProbeReport{}, withLiveProbeDetail(err, detail)
+		return LiveProbeReport{}, withLiveProbeDetail(err, detail)
 	}
 	passed := report.Status == deploymodels.LiveProbeStatusPassed
 	if passed != (result.ExitCode == liveProbeExitPassed) {
-		return liveProbeReport{}, deployerrors.NewErrLiveProbeRunFailed(liveProbeReasonInconsistentReport, detail, nil)
+		return LiveProbeReport{}, deployerrors.NewErrLiveProbeRunFailed(liveProbeReasonInconsistentReport, detail, nil)
 	}
 	return report, nil
 }
@@ -256,27 +256,27 @@ func withLiveProbeDetail(err error, detail string) error {
 	return err
 }
 
-// decodeLiveProbeReport decodes the first stdout line strictly and checks every field and the status (R16, §4.6).
+// DecodeLiveProbeReport decodes the first stdout line strictly and checks every field and the status (R16, §4.6).
 // A refusal is ErrLiveProbeRunFailed bad_report or inconsistent_report with an empty detail; it never repeats stdout.
-func decodeLiveProbeReport(stdout []byte, runID string, requestedNodeIDs []string) (liveProbeReport, error) {
+func DecodeLiveProbeReport(stdout []byte, runID string, requestedNodeIDs []string) (LiveProbeReport, error) {
 	firstLine, rest, _ := bytes.Cut(stdout, []byte("\n"))
 	if len(firstLine) > maxLiveProbeReportBytes || len(bytes.TrimSpace(rest)) != 0 {
-		return liveProbeReport{}, badLiveProbeReport()
+		return LiveProbeReport{}, badLiveProbeReport()
 	}
 	decoder := json.NewDecoder(bytes.NewReader(firstLine))
 	decoder.DisallowUnknownFields()
-	var report liveProbeReport
+	var report LiveProbeReport
 	if err := decoder.Decode(&report); err != nil {
-		return liveProbeReport{}, badLiveProbeReport()
+		return LiveProbeReport{}, badLiveProbeReport()
 	}
 	if len(bytes.TrimSpace(firstLine[decoder.InputOffset():])) != 0 {
-		return liveProbeReport{}, badLiveProbeReport()
+		return LiveProbeReport{}, badLiveProbeReport()
 	}
 	if !isValidLiveProbeReport(report, runID, requestedNodeIDs) {
-		return liveProbeReport{}, badLiveProbeReport()
+		return LiveProbeReport{}, badLiveProbeReport()
 	}
-	if overallLiveProbeStatus(liveProbeNodeResultsOf(report.Nodes)) != report.Status {
-		return liveProbeReport{}, deployerrors.NewErrLiveProbeRunFailed(liveProbeReasonInconsistentReport, "", nil)
+	if OverallLiveProbeStatus(liveProbeNodeResultsOf(report.Nodes)) != report.Status {
+		return LiveProbeReport{}, deployerrors.NewErrLiveProbeRunFailed(liveProbeReasonInconsistentReport, "", nil)
 	}
 	return report, nil
 }
@@ -287,7 +287,7 @@ func badLiveProbeReport() error {
 }
 
 // isValidLiveProbeReport checks the header fields and every node line against §4.6.
-func isValidLiveProbeReport(report liveProbeReport, runID string, requestedNodeIDs []string) bool {
+func isValidLiveProbeReport(report LiveProbeReport, runID string, requestedNodeIDs []string) bool {
 	if !isValidLiveProbeHeader(report, runID) {
 		return false
 	}
@@ -305,7 +305,7 @@ func isValidLiveProbeReport(report liveProbeReport, runID string, requestedNodeI
 }
 
 // isValidLiveProbeHeader checks the schema version, run id, spec hash, version and status of a report.
-func isValidLiveProbeHeader(report liveProbeReport, runID string) bool {
+func isValidLiveProbeHeader(report LiveProbeReport, runID string) bool {
 	return report.SchemaVersion == deploymodels.CurrentLiveProbeSchemaVersion && report.RunID == runID &&
 		liveProbeSpecHashPattern.MatchString(report.SpecHash) && liveProbeVersionPattern.MatchString(report.Version) &&
 		shared.ContainsUpdateText(liveProbeStatuses, report.Status) && report.Nodes != nil
@@ -328,8 +328,8 @@ func isValidLiveProbeNodeReport(node liveProbeNodeReport) bool {
 	return isOK == (node.ErrorCode == "")
 }
 
-// overallLiveProbeStatus is R08 in Go: nothing probed, or anything unknown, is never a pass (D05).
-func overallLiveProbeStatus(nodes []deploymodels.LiveProbeNodeResult) string {
+// OverallLiveProbeStatus is R08 in Go: nothing probed, or anything unknown, is never a pass (D05).
+func OverallLiveProbeStatus(nodes []deploymodels.LiveProbeNodeResult) string {
 	if len(nodes) == 0 {
 		return deploymodels.LiveProbeStatusNoReadNodes
 	}

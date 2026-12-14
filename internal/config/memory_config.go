@@ -44,7 +44,7 @@ type MemoryConfig struct {
 // LoadMemoryConfig reads the memory settings from the environment. A context window that is not a whole number,
 // or is smaller than minAgentContextTokens, falls back to the default, because a bad value must never stop a session.
 func LoadMemoryConfig() MemoryConfig {
-	contextWindowTokens, err := readIntEnvOrDefault(AgentContextTokensEnvName, DefaultAgentContextTokens)
+	contextWindowTokens, err := ReadIntEnvOrDefault(AgentContextTokensEnvName, DefaultAgentContextTokens)
 	if err != nil || contextWindowTokens < minAgentContextTokens {
 		contextWindowTokens = DefaultAgentContextTokens
 	}

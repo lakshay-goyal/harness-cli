@@ -119,7 +119,7 @@ func EventWallTime(events []eventadapters.Event) (time.Duration, bool) {
 	if len(events) == 0 {
 		return 0, false
 	}
-	firstEvent := events[0] //nolint:gosec // events is not empty: checked above
+	firstEvent := events[0]
 	lastEvent := events[len(events)-1]
 	return lastEvent.At.Sub(firstEvent.At), true
 }

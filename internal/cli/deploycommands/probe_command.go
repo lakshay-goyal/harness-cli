@@ -45,7 +45,7 @@ func NewProbeCommand(liveProbeService deploy.LiveProbeService) *cobra.Command {
 			}
 
 			// 4. Map to a DTO and print it as JSON or as text.
-			probeDTO := deploymappers.ToLiveProbeDTO(record, probeRecordPath(record.RunID))
+			probeDTO := deploymappers.ToLiveProbeDTO(record, ProbeRecordPath(record.RunID))
 			if printAsJSON {
 				if printError := sharedcommands.PrintIndentedJSON(command.OutOrStdout(), probeDTO); printError != nil {
 					return printError
@@ -63,8 +63,8 @@ func NewProbeCommand(liveProbeService deploy.LiveProbeService) *cobra.Command {
 	return probeCommand
 }
 
-// probeRecordPath is where the probe of one run is saved, relative to FORGE_DIR.
-func probeRecordPath(runID string) string {
+// ProbeRecordPath is where the probe of one run is saved, relative to FORGE_DIR.
+func ProbeRecordPath(runID string) string {
 	return probeRecordFolder + "/" + runID + ".json"
 }
 

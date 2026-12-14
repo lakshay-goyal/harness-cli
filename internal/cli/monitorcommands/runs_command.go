@@ -22,8 +22,8 @@ const (
 	runsCanaryWord       = "canary"
 )
 
-// newRunsCommand builds `forge runs` without failure notifications (S51's shape).
-func newRunsCommand(runQueryService deploy.RunQueryService, deployService deploy.DeployService) *cobra.Command {
+// NewRunsCommand builds `forge runs` without failure notifications (S51's shape).
+func NewRunsCommand(runQueryService deploy.RunQueryService, deployService deploy.DeployService) *cobra.Command {
 	return NewRunsCommandWithNotifications(runQueryService, deployService, nil)
 }
 

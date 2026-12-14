@@ -21,15 +21,15 @@ const (
 
 // Error codes of sidecars/protocol/error_codes.json.
 const (
-	errorCodeParseError             = -32700
-	errorCodeInvalidRequest         = -32600
-	errorCodeMethodNotFound         = -32601
-	errorCodeInvalidParams          = -32602
-	errorCodeInternalError          = -32603
-	errorCodeCapabilityNotSupported = -32001
-	errorCodeRunAborted             = -32002
-	errorCodeUpstreamSDKError       = -32003
-	errorCodeBudgetExceeded         = -32004
+	ErrorCodeParseError             = -32700
+	ErrorCodeInvalidRequest         = -32600
+	ErrorCodeMethodNotFound         = -32601
+	ErrorCodeInvalidParams          = -32602
+	ErrorCodeInternalError          = -32603
+	ErrorCodeCapabilityNotSupported = -32001
+	ErrorCodeRunAborted             = -32002
+	ErrorCodeUpstreamSDKError       = -32003
+	ErrorCodeBudgetExceeded         = -32004
 )
 
 // jsonNull is the JSON text null. A field that holds it counts as absent.
@@ -78,13 +78,13 @@ func remoteError(language string, method string, responseError wireError) error 
 	}
 
 	switch responseError.Code {
-	case errorCodeCapabilityNotSupported:
+	case ErrorCodeCapabilityNotSupported:
 		return sharederrors.NewErrCapabilityNotSupported(language, method)
-	case errorCodeRunAborted:
+	case ErrorCodeRunAborted:
 		return sharederrors.NewErrSidecarRunAborted(method, responseError.Message, data)
-	case errorCodeUpstreamSDKError:
+	case ErrorCodeUpstreamSDKError:
 		return sharederrors.NewErrSidecarUpstream(method, responseError.Message, data)
-	case errorCodeBudgetExceeded:
+	case ErrorCodeBudgetExceeded:
 		return sharederrors.NewErrSidecarBudgetExceeded(method, responseError.Message, data)
 	}
 	return sharederrors.NewErrSidecarCallFailed(method, responseError.Message, responseError.Code, data)

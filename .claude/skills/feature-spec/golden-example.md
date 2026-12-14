@@ -54,11 +54,11 @@ type InitProjectRequest struct { Name string; Goal string }
 ## 7. Test plan (TDD order)
 | id | requirement | level | test name | file | proves |
 |---|---|---|---|---|---|
-| T01 | R03 | unit | TestInitProjectRequestRejectsBadInput | internal/requests/init_project_request_test.go | each bad name is rejected for the right field |
-| T02 | R01 | unit | TestInitProjectCreatesAProjectInTheIntakePhase | internal/services/shared/project_service_test.go | phase and time are set |
-| T03 | R02 | unit | TestInitProjectTwiceReturnsAlreadyInitialized | internal/services/shared/project_service_test.go | guard works |
-| T04 | R01 | unit | TestInitProjectReturnsSavingErrorWhenStorageFails | internal/services/shared/project_service_test.go | E02 |
-| T05 | R03 | command | TestInitWithInvalidNameExitsWithInvalidInput | internal/cli/cli_test.go | exit 2 + message |
+| T01 | R03 | unit | TestInitProjectRequestRejectsBadInput | tests/internal/requests/init_project_request_test.go | each bad name is rejected for the right field |
+| T02 | R01 | unit | TestInitProjectCreatesAProjectInTheIntakePhase | tests/internal/services/shared/project_service_test.go | phase and time are set |
+| T03 | R02 | unit | TestInitProjectTwiceReturnsAlreadyInitialized | tests/internal/services/shared/project_service_test.go | guard works |
+| T04 | R01 | unit | TestInitProjectReturnsSavingErrorWhenStorageFails | tests/internal/services/shared/project_service_test.go | E02 |
+| T05 | R03 | command | TestInitWithInvalidNameExitsWithInvalidInput | tests/internal/cli/cli_test.go | exit 2 + message |
 | T06 | R01 | e2e | TestUserCanInitAndSeeStatus | tests/e2e/forge_e2e_test.go | the real binary writes the file |
 | T07 | R02 | e2e | TestInitTwiceFailsWithConflictExitCode | tests/e2e/forge_e2e_test.go | exit 4 |
 
@@ -73,6 +73,6 @@ type InitProjectRequest struct { Name string; Goal string }
 ## 10. Verification
 ```bash
 go build ./... && go vet ./...
-go test ./internal/requests/... ./internal/services/... ./internal/cli/...
+go test ./tests/internal/requests/... ./tests/internal/services/... ./tests/internal/cli/...
 make verify
 ```

@@ -56,7 +56,7 @@ const (
 	monitorDriftVerdictPass      = "pass"
 	monitorDriftVerdictFail      = "fail"
 	monitorDriftVerdictUnknown   = "unknown"
-	monitorDriftSamplesMissing   = "samples is missing"
+	MonitorDriftSamplesMissing   = "samples is missing"
 	monitorDriftTrailingData     = "there is text after the verdict object"
 	monitorDriftVerdictOutOfEnum = "verdict %q is not pass, fail or unknown"
 	monitorDriftJudgeName        = "drift"
@@ -412,7 +412,7 @@ func monitorDecodeDriftVerdict(verdictJSON []byte) (monitorDriftVerdict, error) 
 		return monitorDriftVerdict{}, verifyerrors.NewErrJudgeVerdictInvalid(monitorDriftJudgeName, monitorDriftTrailingData)
 	}
 	if verdict.Samples == nil {
-		return monitorDriftVerdict{}, verifyerrors.NewErrJudgeVerdictInvalid(monitorDriftJudgeName, monitorDriftSamplesMissing)
+		return monitorDriftVerdict{}, verifyerrors.NewErrJudgeVerdictInvalid(monitorDriftJudgeName, MonitorDriftSamplesMissing)
 	}
 	for _, sample := range *verdict.Samples {
 		for _, criterion := range sample.Criteria {

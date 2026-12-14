@@ -531,7 +531,7 @@ func (service *pipelineService) waitForFilledSecrets(run *pipelineRun, phase sha
 	if run.request.SkipSecretsWait {
 		return nil
 	}
-	return guardSecretsFilled(phase, secretFiles.MissingNames)
+	return GuardSecretsFilled(phase, secretFiles.MissingNames)
 }
 
 // runVerifyStep verifies the build and lets the fix loop repair it within its own budget (D13).

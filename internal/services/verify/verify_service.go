@@ -285,15 +285,15 @@ func lintLayerResult(lintReport designmodels.LintReport, lintFailed bool) verify
 			continue
 		}
 		errorCount++
-		if errorCount <= maxVerifyLayerFailures {
+		if errorCount <= MaxVerifyLayerFailures {
 			layer.Failures = append(layer.Failures, sharedmodels.CheckFailure{Assertion: finding.RuleID, Message: finding.Message, NodeID: finding.NodeID})
 		}
 	}
 	if errorCount > 0 || lintFailed {
 		layer.Status = sharedmodels.CheckStatusFail
 	}
-	if errorCount > maxVerifyLayerFailures {
-		layer.Notes = append(layer.Notes, fmt.Sprintf("%d of %d lint errors shown", maxVerifyLayerFailures, errorCount))
+	if errorCount > MaxVerifyLayerFailures {
+		layer.Notes = append(layer.Notes, fmt.Sprintf("%d of %d lint errors shown", MaxVerifyLayerFailures, errorCount))
 	}
 	return layer
 }
@@ -551,8 +551,8 @@ func (service *verifyService) loadAgentEvalCases(node designmodels.SpecNode) ([]
 	if err != nil {
 		return nil, agentEvalProblem(node, sharedmodels.CheckStatusErrorInfra, verifyAssertionAgentEvalInfra, err)
 	}
-	if len(evalCases) > maxAgentEvalRunsPerNode {
-		evalCases = evalCases[:maxAgentEvalRunsPerNode]
+	if len(evalCases) > MaxAgentEvalRunsPerNode {
+		evalCases = evalCases[:MaxAgentEvalRunsPerNode]
 	}
 	return evalCases, nil
 }

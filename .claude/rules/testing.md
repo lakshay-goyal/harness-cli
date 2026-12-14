@@ -15,9 +15,10 @@ paths:
 - Cover the happy path **and every error path** the code can return.
 - Use real repositories on `storage.NewMemoryFileStore()`. Use `testutil.FixedClock()` and `testutil.DiscardLogger()`.
 - Fake failures with `testutil.FailingFileStore` or a tiny fake in the test file. Don't use mocking libraries.
+- Go unit, service, repository, mapper, contract and command tests live under `tests/internal/`, mirroring the production folder structure (for example `tests/internal/services/shared/project_service_test.go`), and use external `package <name>_test` packages.
 - E2E tests go in `tests/e2e/`, start with `//go:build e2e`, and run the real binary in `t.TempDir()`.
 - Never delete, skip or loosen a test to make a check pass. When a test truly needs something missing, call `t.Skip("reason")`.
-- Each command has `internal/cli/<phase>commands/<name>_command_test.go`. It builds the real service on `storage.NewMemoryFileStore()` and runs the command with `clitest.RunCommand(t, command, standardInput, arguments...)` from `internal/cli/clitest`.
+- Each command has `tests/internal/cli/<phase>commands/<name>_command_test.go`. It builds the real service on `storage.NewMemoryFileStore()` and runs the command with `clitest.RunCommand(t, command, standardInput, arguments...)` from `internal/cli/clitest`.
 - Fakes shared by several test files live in `internal/testutil/<domain>_fakes.go`. `testutil.go` is not edited after wave 0.
 - TypeScript tests run with `node --test` on Node ≥ 22.18, with type stripping, zero npm packages and erasable syntax only.
 - Python tests run with `pytest` on Python ≥ 3.11.

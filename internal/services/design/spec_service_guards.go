@@ -137,7 +137,7 @@ const specCronFieldCount = 5
 // The known values of the closed lists in the spec.
 var (
 	knownTriggerTypes = []string{designmodels.SpecTriggerSchedule, designmodels.SpecTriggerWebhook, designmodels.SpecTriggerPoll, designmodels.SpecTriggerManual}
-	knownNodeKinds    = []string{
+	KnownNodeKinds    = []string{
 		designmodels.NodeKindTrigger, designmodels.NodeKindAction, designmodels.NodeKindLLM, designmodels.NodeKindAgent,
 		designmodels.NodeKindTransform, designmodels.NodeKindCheck, designmodels.NodeKindBranch, designmodels.NodeKindMap,
 		designmodels.NodeKindWait, designmodels.NodeKindHuman, designmodels.NodeKindStore,
@@ -415,7 +415,7 @@ func checkNodeID(nodePath string, nodeID string, seenNodeIDs map[string]bool) []
 // checkNodeKindFields checks the kind (W15). For a known kind it then checks effects (W16) and
 // the fields that kind needs (W17–W19). An unknown kind skips W16–W19.
 func checkNodeKindFields(nodePath string, node designmodels.SpecNode) []designmodels.SpecValidationProblem {
-	if !shared.IsOneOf(node.Kind, knownNodeKinds) {
+	if !shared.IsOneOf(node.Kind, KnownNodeKinds) {
 		return []designmodels.SpecValidationProblem{specProblem(nodePath+".kind", ruleMessageBadKind)}
 	}
 	problems := checkNodeEffects(nodePath, node)

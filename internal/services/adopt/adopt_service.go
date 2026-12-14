@@ -34,10 +34,10 @@ const (
 
 // Limits of adopt.
 const (
-	maxAdoptN8nBytes      = 1 << 20
-	maxAdoptScriptBytes   = 256 << 10
+	MaxAdoptN8nBytes      = 1 << 20
+	MaxAdoptScriptBytes   = 256 << 10
 	maxAdoptNodes         = 200
-	maxAdoptProblemsShown = 20
+	MaxAdoptProblemsShown = 20
 )
 
 // Values the adopted intent gets (spec §4.5). Each one is recorded as assumed.
@@ -45,9 +45,9 @@ const (
 	adoptDefaultTimezone      = "UTC"
 	adoptDefaultSuccessText   = "Every run finishes without a node error"
 	adoptDefaultCriterionID   = "SC1"
-	adoptDefaultBudgetUSD     = 10.0
+	AdoptDefaultBudgetUSD     = 10.0
 	adoptDefaultBudgetText    = "10"
-	adoptDefaultFailureNotify = "forge status"
+	AdoptDefaultFailureNotify = "forge status"
 	adoptDefaultFailureEvent  = "run_failed"
 	adoptAuditKind            = "adopted"
 	adoptAuditAuthor          = "user"
@@ -84,7 +84,8 @@ type AdoptDependencies struct {
 	Logger           *slog.Logger
 }
 
-type adoptService struct {
+// AdoptServiceImpl is the default AdoptService implementation.
+type AdoptServiceImpl struct {
 	phaseService     shared.PhaseService
 	specService      design.SpecService
 	specRepository   designrepositories.SpecRepository
@@ -110,7 +111,7 @@ func NewAdoptService(dependencies AdoptDependencies) (AdoptService, error) {
 	if err != nil {
 		return nil, err
 	}
-	return &adoptService{
+	return &AdoptServiceImpl{
 		phaseService:     dependencies.PhaseService,
 		specService:      dependencies.SpecService,
 		specRepository:   dependencies.SpecRepository,
@@ -129,7 +130,7 @@ func NewAdoptService(dependencies AdoptDependencies) (AdoptService, error) {
 }
 
 // Adopt reads an n8n export or a script, builds a spec and an intent, saves them and runs L0 (R01).
-func (service *adoptService) Adopt(ctx context.Context, request AdoptRequest) (adoptmodels.AdoptOutcome, error) {
+func (service *AdoptServiceImpl) Adopt(ctx context.Context, request AdoptRequest) (adoptmodels.AdoptOutcome, error) {
 	// 1. Check the shape of the request.
 	if err := ValidateAdoptRequest(request); err != nil {
 		return adoptmodels.AdoptOutcome{}, err
@@ -212,14 +213,14 @@ func findMissingAdoptDependency(dependencies AdoptDependencies) string {
 }
 
 // buildAdoptedWorkflow builds the workflow of an n8n file or a script and gives it its spec id and source name.
-func (service *adoptService) buildAdoptedWorkflow(ctx context.Context, request AdoptRequest, kind string, sourceData []byte) (adoptmodels.AdoptedWorkflow, error) {
+func (service *AdoptServiceImpl) buildAdoptedWorkflow(ctx context.Context, request AdoptRequest, kind string, sourceData []byte) (adoptmodels.AdoptedWorkflow, error) {
 	fileName := path.Base(strings.ReplaceAll(request.SourcePath, `\`, "/"))
 	specID := request.Name
 	if specID == "" {
 		specID = AdoptSpecID(adoptFileLabel(request.SourcePath))
 	}
 	if kind == AdoptKindScript {
-		workflow, err := service.inferSpecFromScript(ctx, request.SourcePath, string(sourceData), specID)
+		workflow, err := service.InferSpecFromScript(ctx, request.SourcePath, string(sourceData), specID)
 		workflow.SourceName = fileName
 		return workflow, err
 	}
@@ -260,7 +261,7 @@ func buildAdoptedIntent(workflow adoptmodels.AdoptedWorkflow, kind string) *inta
 	assumptions = appendAdoptAssumption(assumptions, "intent.autonomy", string(intakemodels.AutonomyDraftOnly))
 	assumptions = appendAdoptAssumption(assumptions, "intent.success_criteria", adoptDefaultCriterionID)
 	assumptions = appendAdoptAssumption(assumptions, "intent.budget", adoptDefaultBudgetText)
-	assumptions = appendAdoptAssumption(assumptions, "intent.failure_policy", adoptDefaultFailureNotify)
+	assumptions = appendAdoptAssumption(assumptions, "intent.failure_policy", AdoptDefaultFailureNotify)
 	return &intakemodels.IntentContract{
 		SchemaVersion: intakemodels.CurrentIntentSchemaVersion,
 		Goal:          goal,
@@ -270,8 +271,8 @@ func buildAdoptedIntent(workflow adoptmodels.AdoptedWorkflow, kind string) *inta
 		SuccessCriteria: []intakemodels.SuccessCriterion{
 			{ID: adoptDefaultCriterionID, Text: adoptDefaultSuccessText, Check: intakemodels.CriterionCheckDeterministic},
 		},
-		Budget:        intakemodels.IntentBudget{LLMUSDPerMonth: adoptDefaultBudgetUSD},
-		FailurePolicy: intakemodels.FailurePolicy{Notify: adoptDefaultFailureNotify, On: []string{adoptDefaultFailureEvent}},
+		Budget:        intakemodels.IntentBudget{LLMUSDPerMonth: AdoptDefaultBudgetUSD},
+		FailurePolicy: intakemodels.FailurePolicy{Notify: AdoptDefaultFailureNotify, On: []string{adoptDefaultFailureEvent}},
 		Assumptions:   assumptions,
 	}
 }
@@ -297,7 +298,7 @@ func appendAdoptAssumption(assumptions []intakemodels.Assumption, slot string, v
 
 // saveAdoption writes the prompt files, then intent.yaml, then spec.yaml (R19).
 // When a write fails it deletes every file this run wrote and returns ErrSavingAdoption naming the failed path.
-func (service *adoptService) saveAdoption(workflow adoptmodels.AdoptedWorkflow, intent *intakemodels.IntentContract) ([]string, error) {
+func (service *AdoptServiceImpl) saveAdoption(workflow adoptmodels.AdoptedWorkflow, intent *intakemodels.IntentContract) ([]string, error) {
 	writtenFiles := []string{}
 	for _, prompt := range workflow.Prompts {
 		if err := service.projectFileStore.WriteFile(prompt.Path, []byte(prompt.Text)); err != nil {
@@ -316,7 +317,7 @@ func (service *adoptService) saveAdoption(workflow adoptmodels.AdoptedWorkflow, 
 }
 
 // failAdoptSave logs the failure, deletes the files written so far and returns ErrSavingAdoption.
-func (service *adoptService) failAdoptSave(failedPath string, saveError error, writtenFiles []string) error {
+func (service *AdoptServiceImpl) failAdoptSave(failedPath string, saveError error, writtenFiles []string) error {
 	service.logger.Error("adopt save failed", "path", failedPath, "error", saveError)
 	for _, writtenFile := range writtenFiles {
 		store := service.projectFileStore
@@ -346,7 +347,7 @@ func buildAdoptOutcome(request AdoptRequest, kind string, workflow adoptmodels.A
 }
 
 // appendAdoptAudit records the `adopted` audit entry (R20).
-func (service *adoptService) appendAdoptAudit(outcome adoptmodels.AdoptOutcome) error {
+func (service *AdoptServiceImpl) appendAdoptAudit(outcome adoptmodels.AdoptOutcome) error {
 	detail := adoptAuditDetail(outcome)
 	return service.phaseService.AppendAudit(sharedmodels.AuditEntry{Kind: adoptAuditKind, Subject: outcome.SpecID, Detail: detail, By: adoptAuditAuthor})
 }
@@ -357,7 +358,7 @@ func adoptAuditDetail(outcome adoptmodels.AdoptOutcome) string {
 }
 
 // runAdoptVerification runs the first rung of the ladder (L0). Its error comes back unchanged, with the outcome (R21).
-func (service *adoptService) runAdoptVerification(ctx context.Context, outcome adoptmodels.AdoptOutcome) (adoptmodels.AdoptOutcome, error) {
+func (service *AdoptServiceImpl) runAdoptVerification(ctx context.Context, outcome adoptmodels.AdoptOutcome) (adoptmodels.AdoptOutcome, error) {
 	verifyOutcome, err := service.verifyService.RunVerification(ctx, requests.VerifyRequest{TopLayer: adoptVerifyTopLayer})
 	if verifyOutcome.Report != nil {
 		outcome.VerifyVerdict = verifyOutcome.Report.Verdict

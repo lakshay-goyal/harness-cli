@@ -43,7 +43,7 @@ const (
 	simulationLocalTimeLayout             = "Mon 02 Jan 15:04"
 	simulationFallbackZone                = "UTC"
 	maxPayloadPreviewRunes                = 120
-	harnessExitAborted                    = 1
+	HarnessExitAborted                    = 1
 	harnessExitRefused                    = 2
 	simulationStateFolderName             = ".forge"
 	emptyStderrDescription                = "the harness printed nothing on stderr"
@@ -427,7 +427,7 @@ func describeSimulationHarnessProblem(harnessResult processadapters.NodeRunResul
 	switch harnessResult.ExitCode {
 	case 0:
 		return sharedmodels.CheckStatusPass, ""
-	case harnessExitAborted:
+	case HarnessExitAborted:
 		return sharedmodels.CheckStatusErrorInfra, "simulation aborted: " + lastHarnessStderrLine(harnessResult.Stderr)
 	case harnessExitRefused:
 		return sharedmodels.CheckStatusUnknown, "the harness refused the input: " + lastHarnessStderrLine(harnessResult.Stderr)

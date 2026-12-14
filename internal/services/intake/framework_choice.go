@@ -36,7 +36,7 @@ func FrameworkOf(intent *intakemodels.IntentContract) string {
 	if intent == nil {
 		return intakemodels.FrameworkTypeScript
 	}
-	assumption, found := findAssumption(intent, intakemodels.FrameworkSlot)
+	assumption, found := FindAssumption(intent, intakemodels.FrameworkSlot)
 	if !found || IsBlank(assumption.Value) {
 		return intakemodels.FrameworkTypeScript
 	}

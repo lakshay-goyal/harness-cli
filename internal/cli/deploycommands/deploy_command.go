@@ -15,8 +15,8 @@ import (
 	"harness_cli/internal/services/deploy"
 )
 
-// newDeployCommand keeps S51's signature; --probe on it fails with ErrLiveProbeUnavailable (S77 R27).
-func newDeployCommand(deployService deploy.DeployService) *cobra.Command {
+// NewDeployCommand keeps S51's signature; --probe on it fails with ErrLiveProbeUnavailable (S77 R27).
+func NewDeployCommand(deployService deploy.DeployService) *cobra.Command {
 	return buildDeployCommand(deployService, nil)
 }
 
@@ -75,7 +75,7 @@ func runDeployWithProbe(command *cobra.Command, probeDeployService deploy.ProbeD
 	if probed == nil || probed.Probe == nil {
 		return err
 	}
-	probedDTO := deploymappers.ToProbedDeploymentDTO(probed, probeRecordPath(probed.Probe.RunID))
+	probedDTO := deploymappers.ToProbedDeploymentDTO(probed, ProbeRecordPath(probed.Probe.RunID))
 	if printAsJSON {
 		if printError := sharedcommands.PrintIndentedJSON(command.OutOrStdout(), probedDTO); printError != nil {
 			return printError

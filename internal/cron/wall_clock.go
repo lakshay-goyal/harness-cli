@@ -7,10 +7,10 @@ import "time"
 // wall clock read as UTC. 24 h is wider than that, so one probe always lands before a change.
 const probeDistance = 24 * time.Hour
 
-// resolveWallClock turns a local wall clock time into one instant, even at a daylight saving change.
+// ResolveWallClock turns a local wall clock time into one instant, even at a daylight saving change.
 // A time that happens twice gives the earlier instant. A time that never happens (a gap)
 // gives the first instant after the gap.
-func resolveWallClock(year int, month time.Month, day, hour, minute int, location *time.Location) time.Time {
+func ResolveWallClock(year int, month time.Month, day, hour, minute int, location *time.Location) time.Time {
 	// The wall clock as if it were UTC. We subtract a zone offset from it to get a real instant.
 	wallClockAsUTC := time.Date(year, month, day, hour, minute, 0, 0, time.UTC)
 

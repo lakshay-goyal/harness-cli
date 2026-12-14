@@ -273,7 +273,7 @@ func TestUpdateFlowOnRealBinary(t *testing.T) {
 	}
 }
 
-// waveEightAdoptFixture returns the path of a fixture of internal/services/adopt/testdata/adopt.
+// waveEightAdoptFixture returns the path of a fixture of tests/internal/services/adopt/testdata/adopt.
 func waveEightAdoptFixture(t *testing.T, fileName string) string {
 	t.Helper()
 
@@ -281,7 +281,7 @@ func waveEightAdoptFixture(t *testing.T, fileName string) string {
 	if !ok {
 		t.Fatal("could not find this test file's folder")
 	}
-	return filepath.Join(filepath.Dir(thisFile), "..", "..", "internal", "services", "adopt", "testdata", "adopt", fileName)
+	return filepath.Join(filepath.Dir(thisFile), "..", "internal", "services", "adopt", "testdata", "adopt", fileName)
 }
 
 // waveEightCopyAdoptFixture copies an adopt fixture into the working folder and returns the file name used there.

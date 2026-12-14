@@ -16,7 +16,7 @@ const (
 	AgentEvalRunIDPrefix    = "agent-eval-"
 	OutcomeCheckEventType   = eventadapters.EventTypeOutcomeCheck // "outcome_check"; S07's twelfth event type
 	agentEvalSpecHashLength = 12
-	maxAgentEvalRunsPerNode = 50
+	MaxAgentEvalRunsPerNode = 50
 )
 
 // OutcomeCheckEventData is the data of one outcome_check event: a state check on the final state of one agent eval run.
@@ -73,8 +73,8 @@ func (source *eventLogTrajectorySource) CollectTrajectories(ctx context.Context,
 
 	// 3. Group this node's runs in first-seen order and keep only the newest ones.
 	groups := groupAgentEvalRuns(events, AgentEvalRunID(specHash, node.ID, ""))
-	if len(groups) > maxAgentEvalRunsPerNode {
-		groups = groups[len(groups)-maxAgentEvalRunsPerNode:]
+	if len(groups) > MaxAgentEvalRunsPerNode {
+		groups = groups[len(groups)-MaxAgentEvalRunsPerNode:]
 	}
 
 	// 4. Turn every run into a trajectory; a run that cannot be read keeps only its infra reason.

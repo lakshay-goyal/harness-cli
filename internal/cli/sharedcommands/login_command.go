@@ -17,16 +17,16 @@ import (
 	"harness_cli/internal/services/shared"
 )
 
-// loginPrompt asks for the key. The key is read from standard input, never from a flag, so it does not end up
+// LoginPrompt asks for the key. The key is read from standard input, never from a flag, so it does not end up
 // in the shell history.
-const loginPrompt = "OpenRouter API key (from https://openrouter.ai/settings/keys): "
+const LoginPrompt = "OpenRouter API key (from https://openrouter.ai/settings/keys): "
 
-// modelPromptFormat asks for the model the forge agent uses; Enter keeps the default shown in brackets.
-const modelPromptFormat = "Model for the forge agent (any OpenRouter model id) [%s]: "
+// ModelPromptFormat asks for the model the forge agent uses; Enter keeps the default shown in brackets.
+const ModelPromptFormat = "Model for the forge agent (any OpenRouter model id) [%s]: "
 
-// frameworkPromptFormat asks for the framework Forge builds workflows with by default; Enter keeps typescript.
+// FrameworkPromptFormat asks for the framework Forge builds workflows with by default; Enter keeps typescript.
 // Intake still asks the framework question for every project, with this answer as its default.
-const frameworkPromptFormat = "Framework Forge builds your workflows with (%s) [%s]: "
+const FrameworkPromptFormat = "Framework Forge builds your workflows with (%s) [%s]: "
 
 // loginTakesNoArgumentsReason explains where the key goes instead.
 const loginTakesNoArgumentsReason = "forge login takes no arguments: run it and paste the key when asked, or pipe it in"
@@ -52,15 +52,15 @@ func NewLoginCommand(loginService shared.LoginService) *cobra.Command {
 		RunE: func(command *cobra.Command, arguments []string) error {
 			// 1. Read the key, the model and the framework into a request.
 			lineReader := bufio.NewReader(io.LimitReader(command.InOrStdin(), loginLineCount*maxLoginLineBytes))
-			apiKey, err := askLoginLine(command.OutOrStdout(), lineReader, loginPrompt)
+			apiKey, err := askLoginLine(command.OutOrStdout(), lineReader, LoginPrompt)
 			if err != nil {
 				return err
 			}
-			model, err := askLoginLine(command.OutOrStdout(), lineReader, fmt.Sprintf(modelPromptFormat, sharedmodels.DefaultAgentModel))
+			model, err := askLoginLine(command.OutOrStdout(), lineReader, fmt.Sprintf(ModelPromptFormat, sharedmodels.DefaultAgentModel))
 			if err != nil {
 				return err
 			}
-			frameworkPrompt := fmt.Sprintf(frameworkPromptFormat, strings.Join(intakemodels.FrameworkOptions(), ", "), intakemodels.FrameworkTypeScript)
+			frameworkPrompt := fmt.Sprintf(FrameworkPromptFormat, strings.Join(intakemodels.FrameworkOptions(), ", "), intakemodels.FrameworkTypeScript)
 			framework, err := askLoginLine(command.OutOrStdout(), lineReader, frameworkPrompt)
 			if err != nil {
 				return err

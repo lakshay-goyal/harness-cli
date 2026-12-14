@@ -271,7 +271,7 @@ func (service *compileService) checkCompiledProject(ctx context.Context, outputS
 		Timeout:   service.checkTimeout,
 	})
 	if err == nil {
-		return evaluateCompileCheck(checkResult, result.NodeCount, result.SpecHash)
+		return EvaluateCompileCheck(checkResult, result.NodeCount, result.SpecHash)
 	}
 	if errors.Is(err, context.DeadlineExceeded) && ctx.Err() == nil {
 		return builderrors.NewErrCompileCheckFailed(timedOutExitCode, timedOutDetail(service.checkTimeout))

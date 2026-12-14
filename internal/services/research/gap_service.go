@@ -755,7 +755,7 @@ func (service *gapService) saveGapAnalysis(goal string, reference *researchmodel
 	if err := service.dependencies.ResearchRepository.SaveReference(reference); err != nil {
 		return service.logGapFailure("saving reference.json failed", researcherrors.NewErrSavingResearch(researchrepositories.ResearchReferenceFile, err))
 	}
-	if err := service.dependencies.ResearchRepository.SaveBrief(renderGapBrief(goal, reference, gapList, citedClaims)); err != nil {
+	if err := service.dependencies.ResearchRepository.SaveBrief(RenderGapBrief(goal, reference, gapList, citedClaims)); err != nil {
 		return service.logGapFailure("saving brief.md failed", researcherrors.NewErrSavingResearch(researchrepositories.ResearchBriefFile, err))
 	}
 	return service.saveDecidedGaps(gapList)
@@ -777,7 +777,7 @@ func (service *gapService) restorePreviousGapAnalysis(goal string, previousAnaly
 	if err != nil {
 		return
 	}
-	earlierBrief := renderGapBrief(goal, previousAnalysis.Reference, previousAnalysis.Gaps, citedClaims)
+	earlierBrief := RenderGapBrief(goal, previousAnalysis.Reference, previousAnalysis.Gaps, citedClaims)
 	if err := service.dependencies.ResearchRepository.SaveBrief(earlierBrief); err != nil {
 		service.logger.Error("putting the earlier brief.md back failed", "error", err)
 		return
@@ -1119,7 +1119,7 @@ func (service *gapService) rerenderGapBrief(gapList *researchmodels.GapList) err
 	if err != nil {
 		return err
 	}
-	if err := service.dependencies.ResearchRepository.SaveBrief(renderGapBrief(intent.Goal, reference, gapList, citedClaims)); err != nil {
+	if err := service.dependencies.ResearchRepository.SaveBrief(RenderGapBrief(intent.Goal, reference, gapList, citedClaims)); err != nil {
 		return service.logGapFailure("saving brief.md failed", researcherrors.NewErrSavingResearch(researchrepositories.ResearchBriefFile, err))
 	}
 	return nil

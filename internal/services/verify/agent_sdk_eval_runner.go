@@ -66,8 +66,8 @@ type AgentSDKEvalRunner struct {
 	target       *build.AgentSDKTarget // the parsed templates, shared with Compile
 }
 
-// agentEvalRunOutput is what one finished eval run left behind.
-type agentEvalRunOutput struct {
+// AgentEvalRunOutput is what one finished eval run left behind.
+type AgentEvalRunOutput struct {
 	HasStructuredOutput bool                  // from the summary line
 	Events              []eventadapters.Event // agent_events.jsonl, in file order
 	WorkspaceFileCount  int                   // files under workspace/ after the run
@@ -95,7 +95,7 @@ func NewAgentSDKEvalRunner(dependencies AgentSDKEvalRunnerDependencies) (*AgentS
 // RunAgentEval runs node on one case and appends its events under runID (R32 to R38).
 func (runner *AgentSDKEvalRunner) RunAgentEval(ctx context.Context, spec *designmodels.WorkflowSpec, node designmodels.SpecNode, runID string, caseID string, caseInput json.RawMessage) error {
 	// 1. Check the request before anything runs.
-	if err := checkAgentEvalRequest(node, runID, caseID, caseInput); err != nil {
+	if err := CheckAgentEvalRequest(node, runID, caseID, caseInput); err != nil {
 		return err
 	}
 	// 2. Hash the spec and build the definition of this one node; a node the rules refuse stops here.
@@ -124,7 +124,7 @@ func (runner *AgentSDKEvalRunner) RunAgentEval(ctx context.Context, spec *design
 	}
 	// 6. Compute the outcome checks from the final sandbox state, then put the events in the producer contract order.
 	checks := computeOutcomeChecks(definition, output)
-	orderedEvents, err := orderAgentEvalEvents(runID, output, checks)
+	orderedEvents, err := OrderAgentEvalEvents(runID, output, checks)
 	if err != nil {
 		return err
 	}
@@ -213,7 +213,7 @@ func (runner *AgentSDKEvalRunner) promptTextOf(node designmodels.SpecNode) ([]by
 }
 
 // runEvalProcess runs node once in the sandbox and reads the summary, the events and the workspace (R35).
-func (runner *AgentSDKEvalRunner) runEvalProcess(ctx context.Context, sandboxDirectory string, runID string, timeout time.Duration) (agentEvalRunOutput, error) {
+func (runner *AgentSDKEvalRunner) runEvalProcess(ctx context.Context, sandboxDirectory string, runID string, timeout time.Duration) (AgentEvalRunOutput, error) {
 	request := processadapters.NodeRunRequest{
 		Directory:   sandboxDirectory,
 		Arguments:   []string{"src/main.ts", "--eval-case", agentEvalCaseFileName, "--run-id", runID, "--fixtures", runner.dependencies.FixturesDirectory},
@@ -222,34 +222,34 @@ func (runner *AgentSDKEvalRunner) runEvalProcess(ctx context.Context, sandboxDir
 	}
 	result, err := runner.dependencies.NodeRunner.Run(ctx, request)
 	if ctx.Err() != nil {
-		return agentEvalRunOutput{}, ctx.Err()
+		return AgentEvalRunOutput{}, ctx.Err()
 	}
 	if err != nil {
-		return agentEvalRunOutput{}, verifyerrors.NewErrAgentEvalRunFailed(runID, "node could not run", err)
+		return AgentEvalRunOutput{}, verifyerrors.NewErrAgentEvalRunFailed(runID, "node could not run", err)
 	}
 	if result.ExitCode != 0 && result.ExitCode != agentEvalProcessExitFailed {
-		return agentEvalRunOutput{}, verifyerrors.NewErrAgentEvalRunFailed(runID, "node exited with code "+agentEvalNumberText(result.ExitCode), nil)
+		return AgentEvalRunOutput{}, verifyerrors.NewErrAgentEvalRunFailed(runID, "node exited with code "+agentEvalNumberText(result.ExitCode), nil)
 	}
 	return readAgentEvalRunOutput(sandboxDirectory, runID, result.Stdout)
 }
 
 // readAgentEvalRunOutput reads the summary line, agent_events.jsonl and the workspace of a finished run.
-func readAgentEvalRunOutput(sandboxDirectory string, runID string, standardOutput []byte) (agentEvalRunOutput, error) {
+func readAgentEvalRunOutput(sandboxDirectory string, runID string, standardOutput []byte) (AgentEvalRunOutput, error) {
 	summary, err := parseAgentEvalSummary(standardOutput)
 	if err != nil {
-		return agentEvalRunOutput{}, verifyerrors.NewErrAgentEvalRunFailed(runID, "the last stdout line is not an agent run summary", err)
+		return AgentEvalRunOutput{}, verifyerrors.NewErrAgentEvalRunFailed(runID, "the last stdout line is not an agent run summary", err)
 	}
 	events, err := readAgentEvalEvents(sandboxDirectory, runID)
 	if err != nil {
-		return agentEvalRunOutput{}, verifyerrors.NewErrAgentEvalRunFailed(runID, "could not read "+agentEvalEventsFileName, err)
+		return AgentEvalRunOutput{}, verifyerrors.NewErrAgentEvalRunFailed(runID, "could not read "+agentEvalEventsFileName, err)
 	}
 	fileCount, err := countAgentEvalWorkspaceFiles(filepath.Join(sandboxDirectory, agentEvalWorkspaceName))
 	if err != nil {
-		return agentEvalRunOutput{}, verifyerrors.NewErrAgentEvalRunFailed(runID, "could not read the workspace", err)
+		return AgentEvalRunOutput{}, verifyerrors.NewErrAgentEvalRunFailed(runID, "could not read the workspace", err)
 	}
 	structured := bytes.TrimSpace(summary.StructuredOutput)
 	hasStructured := len(structured) > 0 && string(structured) != shared.ApprovalNullPayload
-	return agentEvalRunOutput{HasStructuredOutput: hasStructured, Events: events, WorkspaceFileCount: fileCount}, nil
+	return AgentEvalRunOutput{HasStructuredOutput: hasStructured, Events: events, WorkspaceFileCount: fileCount}, nil
 }
 
 // parseAgentEvalSummary decodes the last non-blank stdout line as an AgentRunSummary.
@@ -313,7 +313,7 @@ func countAgentEvalWorkspaceFiles(workspaceDirectory string) (int, error) {
 }
 
 // computeOutcomeChecks computes the checks from the final sandbox state, never from the agent's text (R36).
-func computeOutcomeChecks(definition build.AgentDefinition, output agentEvalRunOutput) []eventadapters.OutcomeCheckPayload {
+func computeOutcomeChecks(definition build.AgentDefinition, output AgentEvalRunOutput) []eventadapters.OutcomeCheckPayload {
 	checks := []eventadapters.OutcomeCheckPayload{}
 	if definition.OutputSchema != nil {
 		check := eventadapters.OutcomeCheckPayload{Assertion: OutcomeAssertionOutputSchema, Passed: output.HasStructuredOutput}
@@ -332,9 +332,9 @@ func computeOutcomeChecks(definition build.AgentDefinition, output agentEvalRunO
 	return checks
 }
 
-// orderAgentEvalEvents puts the events in S54 §4.4's order: tool and text events in file order, the last
+// OrderAgentEvalEvents puts the events in S54 §4.4's order: tool and text events in file order, the last
 // run_finished, the upstream errors, then one outcome_check per check carrying the run_finished time (R37).
-func orderAgentEvalEvents(runID string, output agentEvalRunOutput, checks []eventadapters.OutcomeCheckPayload) ([]eventadapters.Event, error) {
+func OrderAgentEvalEvents(runID string, output AgentEvalRunOutput, checks []eventadapters.OutcomeCheckPayload) ([]eventadapters.Event, error) {
 	runFinished, hasRunFinished := lastAgentEvalRunFinished(output.Events)
 	if !hasRunFinished {
 		return nil, verifyerrors.NewErrAgentEvalRunFailed(runID, "agent_events.jsonl has no run_finished event", nil)
