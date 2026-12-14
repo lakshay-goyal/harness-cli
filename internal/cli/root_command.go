@@ -18,11 +18,14 @@ import (
 	"harness_cli/internal/cli/sharedcommands"
 	"harness_cli/internal/cli/simulatecommands"
 	"harness_cli/internal/cli/verifycommands"
+	"harness_cli/internal/config"
 	"harness_cli/internal/types"
 )
 
-// NewRootCommand builds the `forge` command and registers every sub-command.
-// To add a command: create <phase>commands/<name>_command.go and add it to the list below.
+// NewRootCommand builds the `forge` command. A user gets the agent session (`forge`, `forge -p`) and `forge login`.
+// The phase and scripting commands are registered only when the harness itself starts the binary with the internal
+// command switch (the scheduler and bench children), so a user cannot run intake, research, design, build, verify,
+// new, exec or any other phase command by hand. The agent reaches the same services through its tools instead.
 func NewRootCommand(application *app.App) *cobra.Command {
 	rootCommand := &cobra.Command{
 		Use:   "forge",
@@ -37,6 +40,29 @@ func NewRootCommand(application *app.App) *cobra.Command {
 		SilenceUsage:  true,
 	}
 
+	rootCommand.AddCommand(sharedcommands.NewLoginCommand(application.LoginService)) // ADR 0008
+	if config.InternalCommandsEnabled() {
+		registerInternalCommands(rootCommand, application)
+	}
+
+	// Usage mistakes exit 2 for every command (branch review B17).
+	sharedcommands.ReportUsageErrorsAsInvalidInput(rootCommand)
+
+	// ADR 0009: `forge` itself is the agent. Even on an internal run, help shows only `forge` and `forge login`.
+	hideEveryCommandExcept(rootCommand, "login")
+	rootCommand.CompletionOptions.DisableDefaultCmd = true
+	agentcommands.AttachSession(rootCommand, types.SessionServices{
+		AgentService: application.AgentService, LoginService: application.LoginService,
+		EventObserver: application.EventObserver, Model: application.AgentModel,
+		ProjectDirectory: application.AbsoluteProjectDirectory,
+		MemoryService:    application.AgentMemoryService, ReflectOnExit: application.AgentReflectOnExit,
+	})
+	return rootCommand
+}
+
+// registerInternalCommands adds the phase, pipeline and scripting commands for harness-started processes only.
+// The agent does not use these Cobra commands: its toolbox calls the same services directly.
+func registerInternalCommands(rootCommand *cobra.Command, application *app.App) {
 	intentCommand := intakecommands.NewIntentCommand(application.IntentService)
 	intentCommand.AddCommand(intakecommands.NewIntentSignCommand(application.IntakeService))
 
@@ -51,7 +77,6 @@ func NewRootCommand(application *app.App) *cobra.Command {
 	rootCommand.AddCommand(
 		sharedcommands.NewVersionCommand(),
 		sharedcommands.NewInitCommand(application.ProjectService),
-		sharedcommands.NewLoginCommand(application.LoginService), // ADR 0008
 		sharedcommands.NewStatusCommand(application.ProjectService),
 		intentCommand,
 		designcommands.NewSpecCommand(application.SpecService),
@@ -93,21 +118,6 @@ func NewRootCommand(application *app.App) *cobra.Command {
 		monitorcommands.NewMetricsCommand(application.NorthStarService, application.AbsoluteProjectDirectory), // S74
 		verifycommands.NewEvalCommand(application.LabelEvalCaseService),                                       // S79
 	)
-
-	// Usage mistakes exit 2 for every command (branch review B17).
-	sharedcommands.ReportUsageErrorsAsInvalidInput(rootCommand)
-
-	// ADR 0009: `forge` itself is the agent. The phase commands stay for scripts and tests but are hidden, so the
-	// help shows only `forge` and `forge login`.
-	hideEveryCommandExcept(rootCommand, "login")
-	rootCommand.CompletionOptions.DisableDefaultCmd = true
-	agentcommands.AttachSession(rootCommand, types.SessionServices{
-		AgentService: application.AgentService, LoginService: application.LoginService,
-		EventObserver: application.EventObserver, Model: application.AgentModel,
-		ProjectDirectory: application.AbsoluteProjectDirectory,
-		MemoryService:    application.AgentMemoryService, ReflectOnExit: application.AgentReflectOnExit,
-	})
-	return rootCommand
 }
 
 // hideEveryCommandExcept hides every sub-command of the root except the named ones.

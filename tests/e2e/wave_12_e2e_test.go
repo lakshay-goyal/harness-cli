@@ -1089,8 +1089,8 @@ func TestHelpListsEveryWaveTwelveCommand(t *testing.T) {
 	designHelp := waveFiveRunExpecting(t, workingDirectory, environment, 0, "design", "--help")
 	deployHelp := waveFiveRunExpecting(t, workingDirectory, environment, 0, "deploy", "--help")
 
-	// ADR 0009 (feature 007): the root help lists only `forge` and `forge login`; every wave 12 command is hidden
-	// from it but still registered, so `forge <command> --help` shows its own usage.
+	// ADR 0009 (feature 007) and the internal-only command switch: the root help lists only `forge` and
+	// `forge login`; a harness-started process still resolves each internal phase command and its help.
 	for _, name := range []string{"probe", "diagram", "metrics", "eval", "design", "deploy", "runs", "monitor"} {
 		if got := waveTwelveCountCommandRows(rootHelp, name); got != 0 {
 			t.Errorf("expected forge --help to hide %q, got %d rows:\n%s", name, got, rootHelp)
@@ -1240,7 +1240,7 @@ func TestInterruptDuringBuildExitsWithTheCancelledCode(t *testing.T) {
 	}
 	command := exec.CommandContext(t.Context(), forgeBinaryPath, "build")
 	command.Dir = workingDirectory
-	command.Env = append(append([]string{}, environment...), "FORGE_NODE_COMMAND="+slowNodePath)
+	command.Env = withInternalCommands(append(append([]string{}, environment...), "FORGE_NODE_COMMAND="+slowNodePath))
 	var standardOutput, errorOutput bytes.Buffer
 	command.Stdout = &standardOutput
 	command.Stderr = &errorOutput

@@ -659,6 +659,7 @@ func benchRunnerCheckChildRequest(t *testing.T, fixture *benchRunnerFixture, tas
 		"ANTHROPIC_API_KEY=" + benchRunnerFakeAnthropicKey,
 		"FORGE_DEPLOYER=fake",
 		"FORGE_DIR=" + filepath.Join(workspaceFolder, ".forge"),
+		"FORGE_INTERNAL_COMMANDS=1",
 		"FORGE_PROJECT_DIR=" + workspaceFolder,
 		"HOME=/home/sam",
 		"PATH=/usr/bin",

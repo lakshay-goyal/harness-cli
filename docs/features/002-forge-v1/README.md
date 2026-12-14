@@ -19,6 +19,10 @@ the codex judge and crontab or launchd.
 Every flag below comes from `forge <command> --help`. Exit codes follow the shared table in
 [`errors-and-validation.md`](../../architecture/errors-and-validation.md); see "Exit codes" after this table.
 
+> Since D1697 (feature 007, 2026-12-14) the commands in this section are internal to the harness. A user process
+> registers only the bare agent session (`forge`, `forge -p`) and `forge login`; a harness-started process sets
+> `FORGE_INTERNAL_COMMANDS=1` and can run the commands below. The tables remain the internal command reference.
+
 ### Project and contracts
 
 | Command | Result | Flags |

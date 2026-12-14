@@ -16,6 +16,9 @@ mkdir hn-digest && cd hn-digest
 make verify               # every check: format, vet, build, tests, e2e, coverage, lint
 ```
 
+The only user-facing commands are `forge` and `forge login`. The agent runs intake, research, design, build,
+verify, simulate and report itself; there are no phase subcommands to type.
+
 The agent runs the pipeline (intake, research, design, lint, build, verify, simulate, acceptance, report) as tools,
 shows its reasoning and every tool call, and stops when it needs you: a question, or credentials to fill in `.env`
 (type "continue" when done). See [feature 007](docs/features/007-forge-agent-session/README.md).

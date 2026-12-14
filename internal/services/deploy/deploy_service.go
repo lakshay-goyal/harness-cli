@@ -22,6 +22,7 @@ import (
 	"harness_cli/internal/adapters/deployadapters"
 	"harness_cli/internal/apperrors/builderrors"
 	"harness_cli/internal/apperrors/deployerrors"
+	"harness_cli/internal/config"
 	"harness_cli/internal/cron"
 	"harness_cli/internal/models/buildmodels"
 	"harness_cli/internal/models/deploymodels"
@@ -608,6 +609,7 @@ func (service *deployService) buildSchedulerEntry(schedule types.Schedule, workf
 	mode, crontabFields, intervals := PlanSchedule(schedule, workflowZone, service.settings.MachineZone, service.currentTime())
 	environment := []string{
 		deployForgeDirectoryEnvironmentName + "=" + service.settings.ForgeDirectory,
+		config.InternalCommandsEnvName + "=" + config.InternalCommandsEnvValue,
 		deployNodeCommandEnvironmentName + "=" + project.NodePath,
 		deployProjectDirectoryEnvironmentName + "=" + service.settings.ProjectDirectory,
 		deployPathEnvironmentName + "=" + SchedulerSearchPath(project),

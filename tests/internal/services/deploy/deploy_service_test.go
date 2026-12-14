@@ -113,6 +113,7 @@ func deployRequireExpectedEntry(t *testing.T, entry types.SchedulerEntry) {
 	}
 	expectedEnvironment := []string{
 		"FORGE_DIR=" + deployTestForgeDirectory,
+		"FORGE_INTERNAL_COMMANDS=1",
 		"FORGE_NODE_COMMAND=" + deployTestNodePath,
 		"FORGE_PROJECT_DIR=" + deployTestProjectDirectory,
 		"PATH=/opt/homebrew/bin:/usr/bin:/bin",

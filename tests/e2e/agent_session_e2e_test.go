@@ -6,6 +6,7 @@ import (
 	"io"
 	"net/http"
 	"net/http/httptest"
+	"os"
 	"path/filepath"
 	"strings"
 	"sync"
@@ -129,18 +130,46 @@ func TestForgePrintModeWithoutLoginStopsBeforeCallingTheModel(t *testing.T) {
 	}
 }
 
-// ADR 0009: the help shows only forge and forge login; the phase commands still run.
+// ADR 0009: the help shows only forge and forge login. The phase commands are not registered for a user, so
+// running one by hand exits 2 instead of invoking a phase.
 func TestForgeHelpShowsOnlyTheAgentAndLogin(t *testing.T) {
 	workingDirectory := t.TempDir()
+	environment := forgeEnvironment(workingDirectory)
 
-	standardOutput, _, exitCode := runForgeWithEnvironment(t, workingDirectory, forgeEnvironment(workingDirectory), "--help")
-	_, _, versionExitCode := runForgeWithEnvironment(t, workingDirectory, forgeEnvironment(workingDirectory), "version")
+	standardOutput, _, exitCode := runForgeAsUser(t, workingDirectory, environment, "--help")
+	_, versionErrors, versionExitCode := runForgeAsUser(t, workingDirectory, environment, "version")
 
 	commandList := standardOutput[strings.Index(standardOutput, "Available Commands:"):strings.Index(standardOutput, "Flags:")]
 	if exitCode != 0 || !strings.Contains(commandList, "login") || strings.Contains(commandList, "intake") || strings.Contains(commandList, "simulate") {
 		t.Fatalf("exit = %d, command list = %q", exitCode, commandList)
 	}
-	if versionExitCode != 0 {
-		t.Fatalf("hidden `forge version` exit = %d, want 0", versionExitCode)
+	if versionExitCode != 2 || !strings.Contains(versionErrors, "unknown command") {
+		t.Fatalf("user `forge version` exit = %d, stderr = %q; want exit 2 with an unknown command", versionExitCode, versionErrors)
+	}
+}
+
+// The user-facing CLI has no phase or scripting command: typing one is an unknown command (exit 2) and starts no
+// work. The same capabilities stay inside the agent session and the phase services.
+func TestUserCannotRunPhaseOrScriptingCommands(t *testing.T) {
+	workingDirectory := t.TempDir()
+	environment := forgeEnvironment(workingDirectory)
+
+	commands := [][]string{
+		{"intake", "post to X"}, {"research"}, {"design"}, {"build"}, {"verify"}, {"simulate"},
+		{"new", "post to X"}, {"resume"}, {"exec", "--json", "post to X"}, {"bench", "run"},
+		{"deploy"}, {"runs"}, {"monitor"}, {"status"}, {"lint"},
+	}
+	for _, arguments := range commands {
+		standardOutput, errorOutput, exitCode := runForgeAsUser(t, workingDirectory, environment, arguments...)
+		if exitCode != 2 || standardOutput != "" {
+			t.Errorf("forge %v: expected exit 2 and no stdout, got %d, stdout %q, stderr %q", arguments, exitCode, standardOutput, errorOutput)
+			continue
+		}
+		if !strings.Contains(errorOutput, "unknown command") && !strings.Contains(errorOutput, "unknown flag") {
+			t.Errorf("forge %v: expected an unknown command or flag error, got %q", arguments, errorOutput)
+		}
+	}
+	if _, err := os.Stat(filepath.Join(workingDirectory, ".forge")); !os.IsNotExist(err) {
+		t.Errorf("expected no project folder created by a refused command, got %v", err)
 	}
 }
