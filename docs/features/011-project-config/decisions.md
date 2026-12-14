@@ -1,0 +1,9 @@
+# 011 · Decisions
+
+- D1800 · 2026-12-15 · One central project configuration file lives at `.forge/config.json` (JSON, schema_version 1). It holds `framework`, `model`, `preferences`, `answers` and `decisions`. It is read before asking any question and written by login, project init, intake, saved answers and the agent prompter. source: owner request 2026-12-15 · by: owner change session
+- D1801 · 2026-12-15 · The OpenRouter API key is never copied into `config.json`; it stays in `credentials.json`. The config is the non-secret configuration/decision record. · by: owner change session
+- D1802 · 2026-12-15 · `forge login` writes the chosen model and framework both in `credentials.json` and `config.json`. `SavedFramework` prefers `config.json`, so a framework chosen at login is reused without asking. · by: owner change session
+- D1803 · 2026-12-15 · Intake applies config answers before `answers.json` and before the interview through the same `acceptAnswer` path as a typed answer. The framework from login is filled into the intent and not asked. `forget_answers`/`change_answers` still ask; `--answers` file runs ignore the config. · by: owner change session
+- D1804 · 2026-12-15 · Saved answers mirror into `config.json` and `config.json` answers are merged when reading `answers.json`, so either file edited by the user is honored and both stay in sync. A broken or newer `config.json` stops with exit 1 instead of being overwritten. · by: owner change session
+- D1805 · 2026-12-15 · `ConfigPrompter` wraps the agent's prompter and records every stage question and answer in `decisions` (replacing the same question id and text), returning the answer unchanged. It never auto-answers a safety gate. · by: owner change session
+- D1806 · 2026-12-15 · Supersedes D1696's "intake still asks the framework question for every project": with `config.json` the framework picked at login is already answered and is not asked again. · by: owner change session

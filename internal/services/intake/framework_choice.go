@@ -13,8 +13,9 @@ func KnownFrameworks() []string {
 }
 
 // WithFrameworkDefault returns a copy of the slot catalog whose framework slot defaults to the framework `forge login`
-// saved. Intake still asks the framework question for every project; only the answer Enter (or --use-defaults)
-// picks changes. An unknown framework keeps the catalog's own default. The given catalog is never changed.
+// saved. When .forge/config.json has the framework, intake fills the slot before asking and skips the question
+// completely; this default still covers runs without a config (for example --use-defaults with --answers).
+// An unknown framework keeps the catalog's own default. The given catalog is never changed.
 func WithFrameworkDefault(catalog intakemodels.IntentSlotCatalog, framework string) intakemodels.IntentSlotCatalog {
 	if !IsKnownFramework(framework) {
 		return catalog

@@ -1,0 +1,133 @@
+package intake_test
+
+import (
+	"context"
+	"encoding/json"
+	"strings"
+	"testing"
+
+	intake "harness_cli/internal/services/intake"
+	"harness_cli/internal/services/shared"
+
+	"harness_cli/internal/models/intakemodels"
+	"harness_cli/internal/models/sharedmodels"
+	"harness_cli/internal/requests"
+)
+
+func configProjectOf(t *testing.T, harness *intakeTestHarness) sharedmodels.ProjectConfig {
+	t.Helper()
+	var config sharedmodels.ProjectConfig
+	if err := json.Unmarshal(harness.fileBytes(t, "config.json"), &config); err != nil {
+		t.Fatalf("config.json is not JSON: %v", err)
+	}
+	return config
+}
+
+func TestRunIntakeUsesTheFrameworkFromConfigAndNeverAsksIt(t *testing.T) {
+	harness := newTestIntakeService(t, intakeTestOptions{withConfig: true})
+	requireNoError(t, harness.config.SetPreferences(map[string]string{"framework": "python", "model": "deepseek/deepseek-v4.1-flash"}), "saving login preferences")
+
+	intent, err := harness.runIntake(intakeTestRequest())
+
+	requireNoError(t, err, "RunIntake")
+	if harness.prompter.askCount("framework") != 0 {
+		t.Fatalf("framework was asked %d times, want 0: it was chosen at login and saved in config.json", harness.prompter.askCount("framework"))
+	}
+	if intake.FrameworkOf(intent) != "python" {
+		t.Fatalf("framework = %q, want python", intake.FrameworkOf(intent))
+	}
+	config := configProjectOf(t, harness)
+	if config.Framework != "python" || config.Model != sharedmodels.DefaultAgentModel {
+		t.Errorf("config = %+v, want the saved framework and model", config)
+	}
+}
+
+func TestRunIntakeAppliesSavedConfigAnswersBeforeAskingAndStillMirrorsAnswers(t *testing.T) {
+	harness := newTestIntakeService(t, intakeTestOptions{withConfig: true})
+	requireNoError(t, harness.config.SetPreferences(map[string]string{"framework": "python"}), "saving framework")
+	requireNoError(t, harness.config.RememberAnswer(sharedmodels.ConfigAnswer{Slot: "schedule", Question: "How often?", Values: []string{"every hour"}}), "saving schedule")
+	requireNoError(t, harness.config.RememberAnswer(sharedmodels.ConfigAnswer{Slot: "autonomy", Question: "How much can it do?", Values: []string{"L0"}}), "saving autonomy")
+	requireNoError(t, harness.config.RememberAnswer(sharedmodels.ConfigAnswer{Slot: "budget", Question: "Budget?", Values: []string{"15"}}), "saving budget")
+	harness.prompter.answers["schedule"] = []string{"daily 09:00"}
+	harness.prompter.answers["autonomy"] = []string{"L1"}
+	harness.prompter.answers["budget"] = []string{"20"}
+
+	intent, err := harness.runIntake(requests.IntakeRequest{Goal: "draft a different report every hour"})
+
+	requireNoError(t, err, "RunIntake")
+	for _, slotID := range []string{"framework", "schedule", "autonomy", "budget"} {
+		if harness.prompter.askCount(slotID) != 0 {
+			t.Errorf("slot %q was asked %d times, want 0: its value is in config.json", slotID, harness.prompter.askCount(slotID))
+		}
+	}
+	if intent.Trigger.Every != "every hour" || intent.Autonomy != intakemodels.AutonomyDraftOnly || intent.Budget.LLMUSDPerMonth != 15 {
+		t.Fatalf("intent = trigger %+v autonomy %q budget %v; want the config values", intent.Trigger, intent.Autonomy, intent.Budget.LLMUSDPerMonth)
+	}
+	config := configProjectOf(t, harness)
+	questions := []string{}
+	for _, answer := range config.Answers {
+		questions = append(questions, answer.Slot)
+	}
+	if !strings.Contains(strings.Join(questions, ","), "outputs") || !strings.Contains(strings.Join(questions, ","), "accounts") {
+		t.Errorf("config answers = %v, want the new interview answers mirrored", questions)
+	}
+}
+
+func TestRunIntakeForgetAnswersStillAsksEvenWhenConfigHasTheAnswer(t *testing.T) {
+	harness := newTestIntakeService(t, intakeTestOptions{withConfig: true})
+	requireNoError(t, harness.config.RememberAnswer(sharedmodels.ConfigAnswer{Slot: "schedule", Question: "How often?", Values: []string{"every hour"}}), "saving schedule")
+	request := intakeTestRequest()
+	request.ForgetAnswers = []string{"schedule"}
+
+	intent, err := harness.runIntake(request)
+
+	requireNoError(t, err, "RunIntake")
+	if harness.prompter.askCount("schedule") != 1 {
+		t.Fatalf("schedule asked %d times, want once after forget_answers", harness.prompter.askCount("schedule"))
+	}
+	if intent.Trigger.Every != "daily 09:00" {
+		t.Fatalf("trigger = %+v, want the new answer", intent.Trigger)
+	}
+}
+
+func TestRunIntakeFromAnAnswersFileIgnoresTheConfig(t *testing.T) {
+	harness := newTestIntakeService(t, intakeTestOptions{withConfig: true})
+	requireNoError(t, harness.config.SetPreferences(map[string]string{"framework": "python"}), "saving framework")
+	request := intakeTestRequest()
+	request.AnswersFlagGiven = true
+	request.AnswersPath = intakeTestAnswersPath
+	answers := intakeCompleteAnswers()
+	answers["framework"] = []string{"typescript"}
+
+	intent, err := harness.runIntake(request)
+
+	requireNoError(t, err, "RunIntake")
+	if intake.FrameworkOf(intent) != "typescript" || harness.prompter.askCount("framework") != 1 {
+		t.Fatalf("framework = %q asked %d; want the answers file to decide", intake.FrameworkOf(intent), harness.prompter.askCount("framework"))
+	}
+}
+
+func TestRunIntakeWritesEveryAskedQuestionAndDecisionToConfig(t *testing.T) {
+	harness := newTestIntakeService(t, intakeTestOptions{withConfig: true})
+	recordingPrompter := shared.NewConfigPrompter(harness.prompter, harness.config, nil)
+
+	intent, err := harness.service.RunIntake(context.Background(), intakeTestRequest(), recordingPrompter)
+
+	requireNoError(t, err, "RunIntake")
+	if intent == nil {
+		t.Fatal("no intent")
+	}
+	config := configProjectOf(t, harness)
+	if len(config.Decisions) == 0 {
+		t.Fatal("config decisions = 0, want every asked question recorded")
+	}
+	foundSchedule := false
+	for _, decision := range config.Decisions {
+		if decision.ID == "schedule" && len(decision.Values) == 1 && decision.Values[0] == "daily 09:00" {
+			foundSchedule = true
+		}
+	}
+	if !foundSchedule {
+		t.Fatalf("decisions = %+v, want the schedule answer recorded", config.Decisions)
+	}
+}

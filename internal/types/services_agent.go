@@ -31,8 +31,9 @@ type ToolboxDependencies struct {
 	SimulationService    SimulationService
 	AcceptanceService    AcceptanceService
 	ReportRenderService  ReportRenderService
-	SavedAnswerService   SavedAnswerService // .forge/answers.json: ask_user reuses and saves answers
-	MemoryService        MemoryService      // remember and forget_memory; nil means memory is off
+	SavedAnswerService   SavedAnswerService   // .forge/answers.json: ask_user reuses and saves answers
+	ConfigService        ProjectConfigService // .forge/config.json: answers and decisions checked and recorded
+	MemoryService        MemoryService        // remember and forget_memory; nil means memory is off
 	Logger               *slog.Logger
 }
 
@@ -214,6 +215,8 @@ type AgentDependencies struct {
 	ContextRepository ContextRepository
 	// SecretScanner keeps a tool result that looks like it holds a secret from being written to disk; nil moves nothing.
 	SecretScanner SecretScanner
+	// ConfigService records every stage question and answer in .forge/config.json; nil records nothing.
+	ConfigService ProjectConfigService
 }
 
 // TurnRecord collects what one turn did, for its episode.

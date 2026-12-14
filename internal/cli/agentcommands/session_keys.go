@@ -283,7 +283,7 @@ func (model *SessionModel) openLoginModelInput(apiKey string) {
 }
 
 // openLoginFrameworkInput shows the third login box: the framework Forge builds workflows with, filled with the
-// saved one so Enter keeps it. Intake still asks per project; this is only its default answer.
+// saved one so Enter keeps it. The answer is saved in .forge/config.json and reused by intake without asking.
 func (model *SessionModel) openLoginFrameworkInput(modelID string) {
 	frameworkInput := textinput.New()
 	frameworkInput.Prompt = "Framework: "

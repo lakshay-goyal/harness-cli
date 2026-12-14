@@ -14,6 +14,7 @@ import (
 	"harness_cli/internal/assets"
 	"harness_cli/internal/models/agentmodels"
 	"harness_cli/internal/requests"
+	"harness_cli/internal/services/shared"
 	"harness_cli/internal/types"
 )
 
@@ -85,6 +86,7 @@ func (service *AgentServiceImpl) RunTurn(ctx context.Context, session *types.Ses
 	if err := guardUserPrompt(userPrompt); err != nil {
 		return err
 	}
+	prompter = service.configuredPrompter(prompter)
 
 	// 2. Add the prompt to the conversation.
 	session.TurnCount++
@@ -100,6 +102,11 @@ func (service *AgentServiceImpl) RunTurn(ctx context.Context, session *types.Ses
 		ToolsUsed: record.ToolsUsed, Outcome: turnOutcome(record.FinalAnswer, err),
 	})
 	return err
+}
+
+// configuredPrompter wraps the prompter so every stage question and answer is recorded in .forge/config.json.
+func (service *AgentServiceImpl) configuredPrompter(prompter types.Prompter) types.Prompter {
+	return shared.NewConfigPrompter(prompter, service.dependencies.ConfigService, service.dependencies.Logger)
 }
 
 // runAgentLoop calls the model, runs the tools it picks, and repeats until it answers without a tool call. Before

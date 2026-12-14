@@ -65,6 +65,7 @@ func (service *AgentServiceImpl) ReflectOnSession(ctx context.Context, session *
 	if session.TurnCount <= session.ReflectedTurnCount {
 		return types.ReflectionOutcome{Skipped: true}, nil
 	}
+	prompter = service.configuredPrompter(prompter)
 	// 2. Ask the model what to remember and forget.
 	answer, err := service.requestReflection(ctx, session)
 	if err != nil {

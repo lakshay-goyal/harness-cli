@@ -1,0 +1,93 @@
+package intake
+
+import (
+	"strings"
+
+	"harness_cli/internal/models/intakemodels"
+	"harness_cli/internal/models/sharedmodels"
+	"harness_cli/internal/requests"
+)
+
+// applyConfigAnswers fills every open intake slot whose answer is already in .forge/config.json. It runs before
+// saved answers and before any question, so the framework chosen at login and any other saved configuration are
+// never asked again. A slot the user forgot or changed is skipped. An --answers file run ignores the config, so
+// the file alone decides.
+func (service *intakeService) applyConfigAnswers(intent *intakemodels.IntentContract, recipe *intakemodels.Recipe, request requests.IntakeRequest, progress *intakeProgress) error {
+	if service.dependencies.Config == nil || request.AnswersFlagGiven {
+		return nil
+	}
+	for pass := 0; pass <= len(KnownFrameworks())+maxIntakeQuestions; pass++ {
+		appliedCount, err := service.applyConfigAnswersOnce(intent, recipe, progress)
+		if err != nil {
+			return err
+		}
+		if appliedCount == 0 {
+			return nil
+		}
+	}
+	return nil
+}
+
+// applyConfigAnswersOnce writes every config answer that fits a slot still open, and returns how many it wrote.
+func (service *intakeService) applyConfigAnswersOnce(intent *intakemodels.IntentContract, recipe *intakemodels.Recipe, progress *intakeProgress) (int, error) {
+	openSlots := openSlotsByID(service.dependencies.SlotEngine.OpenSlots(intent, service.interviewRecipe(recipe, intent)))
+	appliedCount := 0
+	for slotID, slot := range openSlots {
+		if progress.plainSlots[slotID] {
+			continue
+		}
+		configAnswer, found, err := service.dependencies.Config.FindAnswerForSlot(slotID)
+		if err != nil {
+			return appliedCount, err
+		}
+		if !found || len(configAnswer.Values) == 0 {
+			continue
+		}
+		values, ok := normalizeConfigSlotValues(slot, configAnswer.Values)
+		if !ok {
+			continue
+		}
+		replayQuestion := sharedmodels.Question{ID: slot.ID, Slot: slot.ID, Default: slot.Default}
+		answer := sharedmodels.Answer{QuestionID: slot.ID, Values: values}
+		if rejection := service.acceptAnswer(intent, slot, replayQuestion, answer); rejection != "" {
+			service.logger.Info("a config answer no longer fits its slot; asking again", "slot", slot.ID)
+			continue
+		}
+		if configAnswer.Assumed {
+			upsertAssumption(intent, slot.ID, strings.Join(values, slotAnswerSeparator), true)
+		}
+		appliedCount++
+	}
+	return appliedCount, nil
+}
+
+// normalizeConfigSlotValues matches option values without care for letter case, so a hand-edited "Python" fits
+// the "python" option. A value that is not an option is refused, so that slot is asked again.
+func normalizeConfigSlotValues(slot intakemodels.RecipeSlot, values []string) ([]string, bool) {
+	normalized := []string{}
+	for _, value := range values {
+		trimmed := strings.TrimSpace(value)
+		if trimmed == "" {
+			continue
+		}
+		if len(slot.Options) == 0 {
+			normalized = append(normalized, trimmed)
+			continue
+		}
+		matchedOption := ""
+		for _, option := range slot.Options {
+			if strings.EqualFold(option, trimmed) {
+				matchedOption = option
+				break
+			}
+		}
+		if matchedOption == "" {
+			return nil, false
+		}
+		normalized = append(normalized, matchedOption)
+	}
+	if len(normalized) == 0 {
+		return nil, false
+	}
+	return normalized, true
+}

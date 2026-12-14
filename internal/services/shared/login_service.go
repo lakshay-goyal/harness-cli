@@ -17,6 +17,7 @@ import (
 type loginService struct {
 	credentialsRepository types.CredentialsRepository
 	keyChecker            types.KeyChecker
+	configService         types.ProjectConfigService
 	logger                *slog.Logger
 }
 
@@ -29,6 +30,22 @@ func NewLoginService(
 	return &loginService{
 		credentialsRepository: credentialsRepository,
 		keyChecker:            keyChecker,
+		logger:                logger,
+	}
+}
+
+// NewLoginServiceWithConfig is the factory for LoginService when the chosen model and framework are also saved
+// in .forge/config.json, so intake reads them first and never asks the framework question again.
+func NewLoginServiceWithConfig(
+	credentialsRepository types.CredentialsRepository,
+	keyChecker types.KeyChecker,
+	configService types.ProjectConfigService,
+	logger *slog.Logger,
+) types.LoginService {
+	return &loginService{
+		credentialsRepository: credentialsRepository,
+		keyChecker:            keyChecker,
+		configService:         configService,
 		logger:                logger,
 	}
 }
@@ -56,6 +73,17 @@ func (service *loginService) Login(ctx context.Context, request requests.LoginRe
 		service.logger.Error("saving the OpenRouter key failed", "error", err)
 		return sharedmodels.Credentials{}, sharederrors.NewErrSavingCredentials(err)
 	}
+	// 4. Save the non-secret choices in the project config too, so every later stage reads them before asking.
+	if service.configService != nil {
+		preferences := map[string]string{
+			intakemodels.FrameworkSlot: credentials.Framework,
+			"model":                    credentials.Model,
+		}
+		if err := service.configService.SetPreferences(preferences); err != nil {
+			service.logger.Error("saving the login preferences in the project config failed", "error", err)
+			return sharedmodels.Credentials{}, err
+		}
+	}
 
 	service.logger.Info("logged in to OpenRouter", "location", service.credentialsRepository.StorageLocation(), "model", credentials.Model, "framework", credentials.Framework)
 	return credentials, nil
@@ -80,6 +108,12 @@ func (service *loginService) SavedOpenRouterAPIKey() (string, error) {
 // SavedAgentModel returns the saved model. Without saved credentials, or with a file saved before the model was
 // asked for, it returns the default: the model is not a secret, so a missing one is never an error.
 func (service *loginService) SavedAgentModel() string {
+	if service.configService != nil {
+		config, err := service.configService.LoadConfig()
+		if err == nil && strings.TrimSpace(config.Model) != "" {
+			return modelOrDefault(config.Model)
+		}
+	}
 	credentials, err := service.credentialsRepository.FindCredentials()
 	if err != nil {
 		return sharedmodels.DefaultAgentModel
@@ -90,6 +124,12 @@ func (service *loginService) SavedAgentModel() string {
 // SavedFramework returns the saved framework. Like the model it is not a secret, so a missing file, a file saved
 // before the framework was asked for, or a hand-edited unknown framework all mean typescript, never an error.
 func (service *loginService) SavedFramework() string {
+	if service.configService != nil {
+		config, err := service.configService.LoadConfig()
+		if err == nil && strings.TrimSpace(config.Framework) != "" {
+			return frameworkOrDefault(config.Framework)
+		}
+	}
 	credentials, err := service.credentialsRepository.FindCredentials()
 	if err != nil {
 		return intakemodels.FrameworkTypeScript

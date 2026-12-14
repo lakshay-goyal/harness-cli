@@ -181,6 +181,11 @@ func (service *intakeService) startDraftWithSavedAnswers(goal string, recipe *in
 	if err := service.saveAnswerChanges(intent, recipe, request, progress); err != nil {
 		return nil, nil, err
 	}
+	// The project config is read before answers.json: login choices such as the framework are already provided
+	// and must not be asked again or overridden by an older saved answer.
+	if err := service.applyConfigAnswers(intent, recipe, request, progress); err != nil {
+		return nil, nil, err
+	}
 	if err := service.reuseSavedAnswers(intent, recipe, request.ForgetAnswers, progress); err != nil {
 		return nil, nil, err
 	}

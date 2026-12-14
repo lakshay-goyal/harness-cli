@@ -20,6 +20,7 @@ import (
 	"harness_cli/internal/models/intakemodels"
 	"harness_cli/internal/models/sharedmodels"
 	"harness_cli/internal/repositories/intakerepositories"
+	"harness_cli/internal/repositories/sharedrepositories"
 	"harness_cli/internal/requests"
 	"harness_cli/internal/services/shared"
 	"harness_cli/internal/storage"
@@ -478,9 +479,10 @@ func (store *intakeAuditAppendFailingStore) AppendFile(relativePath string, data
 
 // intakeTestOptions changes how newTestIntakeService builds the service.
 type intakeTestOptions struct {
-	skipInit  bool                                                       // no `forge init` first
-	wrapStore func(memoryStore *storage.MemoryFileStore) types.FileStore // wraps the store the service uses
-	clock     func() time.Time                                           // default testutil.FixedClock()
+	skipInit   bool                                                       // no `forge init` first
+	withConfig bool                                                       // wire .forge/config.json
+	wrapStore  func(memoryStore *storage.MemoryFileStore) types.FileStore // wraps the store the service uses
+	clock      func() time.Time                                           // default testutil.FixedClock()
 }
 
 // intakeTestHarness is the intake service plus every fake and real dependency, for assertions.
@@ -498,6 +500,7 @@ type intakeTestHarness struct {
 	sink             *testutil.RecordingEventSink
 	prompter         *intakeScriptedPrompter
 	savedAnswers     types.SavedAnswerService
+	config           types.ProjectConfigService
 	logOutput        *bytes.Buffer
 }
 
@@ -541,6 +544,10 @@ func newTestIntakeService(t *testing.T, options intakeTestOptions) *intakeTestHa
 		realPolicy: shared.NewUsePolicyService(nil, nil, types.UsePolicySettings{}, testutil.DiscardLogger(), testutil.FixedClock()),
 	}
 	harness.savedAnswers = intake.NewSavedAnswerService(intakerepositories.NewSavedAnswersRepository(fileStore), testutil.DiscardLogger(), clock)
+	if options.withConfig {
+		harness.config = shared.NewProjectConfigService(sharedrepositories.NewProjectConfigRepository(fileStore), testutil.DiscardLogger(), clock)
+		harness.savedAnswers = intake.NewSavedAnswerServiceWithConfig(intakerepositories.NewSavedAnswersRepository(fileStore), harness.config, testutil.DiscardLogger(), clock)
+	}
 	harness.service = intake.NewIntakeService(types.IntakeDependencies{
 		PhaseService:     harness.phaseService,
 		UsePolicyService: harness.policy,
@@ -552,6 +559,7 @@ func newTestIntakeService(t *testing.T, options intakeTestOptions) *intakeTestHa
 		CoreAdapter:      harness.core,
 		EventSink:        harness.sink,
 		SavedAnswers:     harness.savedAnswers,
+		Config:           harness.config,
 	}, types.IntakeSettings{WorkingDirectory: intakeTestWorkingDirectory}, logger, clock)
 	return harness
 }
