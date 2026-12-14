@@ -1,4 +1,4 @@
-package build
+package compiletarget
 
 import (
 	"context"
@@ -250,7 +250,7 @@ func (service *compileService) checkNodeBeforeCompiling(ctx context.Context, tar
 	versionText, err := service.nodeRunner.CheckVersion(ctx)
 	if err != nil {
 		var unreadableError *builderrors.ErrNodeVersionUnreadable
-		if errors.As(err, &unreadableError) || isContextError(err) {
+		if errors.As(err, &unreadableError) || IsContextError(err) {
 			return "", err
 		}
 		return "", builderrors.NewErrNodeNotInstalled(nodeProgramNameOf(err), err)
@@ -276,7 +276,7 @@ func (service *compileService) checkCompiledProject(ctx context.Context, outputS
 	if errors.Is(err, context.DeadlineExceeded) && ctx.Err() == nil {
 		return builderrors.NewErrCompileCheckFailed(timedOutExitCode, timedOutDetail(service.checkTimeout))
 	}
-	if isContextError(err) {
+	if IsContextError(err) {
 		return err
 	}
 	return builderrors.NewErrNodeNotInstalled(nodeProgramNameOf(err), err)
@@ -300,7 +300,7 @@ func (service *compileService) checkPythonProject(ctx context.Context, outputSto
 	if errors.Is(err, context.DeadlineExceeded) && ctx.Err() == nil {
 		return builderrors.NewErrPythonCheckFailed(result.Target, timedOutExitCode, timedOutDetail(service.checkTimeout))
 	}
-	if isContextError(err) {
+	if IsContextError(err) {
 		return err
 	}
 	return builderrors.NewErrPythonNotInstalled(service.pythonCheck.Command, err)
@@ -314,8 +314,8 @@ func pythonCheckEnvironmentOf(environment []string) []string {
 	return environment
 }
 
-// isContextError reports whether an error is a cancelled or expired context.
-func isContextError(err error) bool {
+// IsContextError reports whether an error is a cancelled or expired context.
+func IsContextError(err error) bool {
 	return errors.Is(err, context.Canceled) || errors.Is(err, context.DeadlineExceeded)
 }
 

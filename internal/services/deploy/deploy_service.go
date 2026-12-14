@@ -18,6 +18,7 @@ import (
 	"strings"
 	"time"
 
+	compiletarget "harness_cli/compile-target"
 	"harness_cli/internal/adapters/deployadapters"
 	"harness_cli/internal/adapters/processadapters"
 	"harness_cli/internal/apperrors/builderrors"
@@ -1137,13 +1138,13 @@ func (service *deployService) liveRunProgram(framework string, run liveRun) (pro
 		Timeout:     service.settings.RunTimeout,
 	}
 	if intake.IsPythonFamilyFramework(framework) {
-		request.Directory = filepath.Join(service.settings.ProjectDirectory, filepath.FromSlash(build.ExportDirectoryOf(framework)))
+		request.Directory = filepath.Join(service.settings.ProjectDirectory, filepath.FromSlash(compiletarget.ExportDirectoryOf(framework)))
 		request.Arguments = append(append([]string{}, liveRunPythonArguments...), runID)
 		request.Environment = withProjectDirectory(request.Environment, service.settings.ProjectDirectory)
 		return service.pythonRunner, request
 	}
 	if framework == intakemodels.FrameworkAgentSDK {
-		request.Directory = filepath.Join(service.settings.ProjectDirectory, filepath.FromSlash(build.ExportDirectoryOf(framework)))
+		request.Directory = filepath.Join(service.settings.ProjectDirectory, filepath.FromSlash(compiletarget.ExportDirectoryOf(framework)))
 	}
 	return service.nodeRunner, request
 }

@@ -15,6 +15,11 @@ import (
 	"strings"
 	"time"
 
+	compiletarget "harness_cli/compile-target"
+	agentsdk "harness_cli/compile-target/agent-sdk"
+	"harness_cli/compile-target/n8n"
+	"harness_cli/compile-target/python"
+	"harness_cli/compile-target/typescript"
 	"harness_cli/internal/adapters"
 	"harness_cli/internal/adapters/coreadapters"
 	"harness_cli/internal/adapters/deployadapters"
@@ -110,7 +115,7 @@ type App struct {
 	QuoteVerifierService research.QuoteVerifierService // S31, for S69
 	SpecReviewService    design.SpecReviewService      // S32, for S38 via S45
 	DesignScoringService design.DesignScoringService   // S33, for S38 via S45
-	CompileService       build.CompileService          // S34
+	CompileService       compiletarget.CompileService  // S34
 	NodeConfig           config.NodeConfig             // S34; shared with later waves
 	PythonConfig         config.PythonConfig           // framework exports (D1671): python, crewai, langgraph
 	NodeRunner           processadapters.NodeRunner    // S34; the one Node runner of the App
@@ -825,9 +830,9 @@ func addCompileService(application *App) error {
 	if err != nil {
 		return err
 	}
-	compileService, err := build.NewCompileService(application.SpecService, application.IntentService,
+	compileService, err := compiletarget.NewCompileService(application.SpecService, application.IntentService,
 		compileTargets, application.ProjectFileStore, openLocalFileStore,
-		application.NodeRunner, build.PythonCheckSettings{ProcessRunner: application.ProcessRunner, Command: pythonConfig.Command, Environment: pythonConfig.CheckEnvironment},
+		application.NodeRunner, compiletarget.PythonCheckSettings{ProcessRunner: application.ProcessRunner, Command: pythonConfig.Command, Environment: pythonConfig.CheckEnvironment},
 		config.NodeCheckTimeout, application.Logger)
 	if err != nil {
 		return sharederrors.NewErrBuildingApplication(compileTargetsPart, err)
@@ -838,23 +843,23 @@ func addCompileService(application *App) error {
 
 // newCompileTargets builds every compile target: TypeScript (S34), n8n (S57), the Agent SDK (S58), and the
 // python, crewai and langgraph exports (D1671).
-func newCompileTargets(application *App) ([]build.CompileTarget, error) {
-	typeScriptTarget, err := build.NewTypeScriptTarget(assets.TypeScriptTemplateFiles,
+func newCompileTargets(application *App) ([]compiletarget.CompileTarget, error) {
+	typeScriptTarget, err := typescript.NewTarget(assets.TypeScriptTemplateFiles,
 		assets.TypeScriptRuntimeFiles, application.SpecService.SpecHash)
 	if err != nil {
 		return nil, sharederrors.NewErrBuildingApplication(typeScriptTemplatesPart, err)
 	}
-	n8nTarget, err := build.NewN8nTarget(assets.N8nNodeTypesJSON, application.SpecService.SpecHash)
+	n8nTarget, err := n8n.NewTarget(assets.N8nNodeTypesJSON, application.SpecService.SpecHash)
 	if err != nil {
 		return nil, sharederrors.NewErrBuildingApplication(n8nNodeTypesPart, err)
 	}
-	agentSDKTarget, err := build.NewAgentSDKTarget(assets.AgentSDKTemplateFiles, application.SpecService.SpecHash)
+	agentSDKTarget, err := agentsdk.NewTarget(assets.AgentSDKTemplateFiles, application.SpecService.SpecHash)
 	if err != nil {
 		return nil, sharederrors.NewErrBuildingApplication(agentSDKTemplatesPart, err)
 	}
-	compileTargets := []build.CompileTarget{typeScriptTarget, n8nTarget, agentSDKTarget}
+	compileTargets := []compiletarget.CompileTarget{typeScriptTarget, n8nTarget, agentSDKTarget}
 	for _, framework := range []string{intakemodels.FrameworkPython, intakemodels.FrameworkCrewAI, intakemodels.FrameworkLangGraph} {
-		pythonTarget, err := build.NewPythonFamilyTarget(framework, assets.PythonProjectFiles,
+		pythonTarget, err := python.NewTarget(framework, assets.PythonProjectFiles,
 			assets.PythonNodeBodyStubTemplate, application.SpecService.SpecHash)
 		if err != nil {
 			return nil, sharederrors.NewErrBuildingApplication(pythonProjectPart, err)

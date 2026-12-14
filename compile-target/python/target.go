@@ -1,4 +1,4 @@
-package build
+package python
 
 import (
 	"bytes"
@@ -7,6 +7,9 @@ import (
 	"io/fs"
 	"strings"
 	"text/template"
+
+	compiletarget "harness_cli/compile-target"
+	"harness_cli/compile-target/definitions"
 
 	"harness_cli/internal/apperrors/builderrors"
 	"harness_cli/internal/assets"
@@ -20,13 +23,13 @@ import (
 // Files of a python-family export (python, crewai, langgraph). Python reads forge_workflow.json, so no node
 // definition is ever pasted into Python source (JSON true/null are not Python literals).
 const (
-	PythonWorkflowFile         = "forge_workflow.json"
+	WorkflowFile               = "forge_workflow.json"
 	pythonWorkflowSchemaVer    = 1
 	pythonConnectorsExample    = "connectors.example.json"
 	pythonNodeBodyFolder       = "nodes/"
 	pythonNodeBodyFileSuffix   = "_body.py"
 	pythonBodyStubTemplateName = "python/node_body_stub.py.tmpl"
-	pythonWorkflowSource       = "generated:" + PythonWorkflowFile
+	pythonWorkflowSource       = "generated:" + WorkflowFile
 	pythonConnectorsSource     = "generated:" + pythonConnectorsExample
 )
 
@@ -47,7 +50,7 @@ var pythonReturnContracts = map[string]string{
 // definition is the TypeScript target's, so both runtimes read the same contract (D1671).
 type pythonFamilyTarget struct {
 	framework    string
-	staticFiles  []RenderedFile
+	staticFiles  []compiletarget.RenderedFile
 	stubTemplate *template.Template
 	hashSpec     func(*designmodels.WorkflowSpec) (string, error)
 }
@@ -74,9 +77,9 @@ type pythonWorkflowDocument struct {
 	Nodes         []json.RawMessage `json:"nodes"` // in run order
 }
 
-// NewPythonFamilyTarget builds the target of one python-family framework. It reads the embedded project files and
+// NewTarget builds the target of one python-family framework. It reads the embedded project files and
 // parses the body stub once, so a broken asset fails at startup.
-func NewPythonFamilyTarget(framework string, projectFiles fs.FS, bodyStubTemplate string, hashSpec func(*designmodels.WorkflowSpec) (string, error)) (CompileTarget, error) {
+func NewTarget(framework string, projectFiles fs.FS, bodyStubTemplate string, hashSpec func(*designmodels.WorkflowSpec) (string, error)) (compiletarget.CompileTarget, error) {
 	if !intake.IsPythonFamilyFramework(framework) {
 		return nil, builderrors.NewErrRenderingTemplate(assets.PythonProjectDirectory, errors.New("framework "+framework+" has no python project"))
 	}
@@ -84,8 +87,8 @@ func NewPythonFamilyTarget(framework string, projectFiles fs.FS, bodyStubTemplat
 	if err != nil {
 		return nil, err
 	}
-	stubTemplate, err := template.New(pythonBodyStubTemplateName).Delims(templateLeftDelimiter, templateRightDelimiter).
-		Option(templateMissingKeyOption).Parse(bodyStubTemplate)
+	stubTemplate, err := template.New(pythonBodyStubTemplateName).Delims(compiletarget.TemplateLeftDelimiter, compiletarget.TemplateRightDelimiter).
+		Option(compiletarget.TemplateMissingKeyOption).Parse(bodyStubTemplate)
 	if err != nil {
 		return nil, builderrors.NewErrRenderingTemplate(pythonBodyStubTemplateName, err)
 	}
@@ -104,12 +107,12 @@ func (target *pythonFamilyTarget) Compile(spec *designmodels.WorkflowSpec, inten
 	if err != nil {
 		return buildmodels.CompileResult{}, err
 	}
-	orderedNodes, err := orderNodes(spec)
+	orderedNodes, err := definitions.OrderNodes(spec)
 	if err != nil {
 		return buildmodels.CompileResult{}, err
 	}
 	// 2. Build the node definitions with the TypeScript target's checks; anything it cannot map stops here.
-	projectData, nodeDataByID, err := buildProjectTemplateData(spec, intent, specHash, orderedNodes)
+	projectData, nodeDataByID, err := definitions.BuildProjectTemplateData(spec, intent, specHash, orderedNodes)
 	if err != nil {
 		return buildmodels.CompileResult{}, err
 	}
@@ -118,30 +121,28 @@ func (target *pythonFamilyTarget) Compile(spec *designmodels.WorkflowSpec, inten
 	if err != nil {
 		return buildmodels.CompileResult{}, err
 	}
-	if err := GuardOneSourcePerOutputPath(renderedFiles); err != nil {
+	if err := compiletarget.GuardOneSourcePerOutputPath(renderedFiles); err != nil {
 		return buildmodels.CompileResult{}, err
 	}
 	// 4. Keep LLM-owned files that exist (ported bodies, real prompts), write the rest.
-	keptPaths, err := findKeptFiles(renderedFiles, out)
+	keptPaths, err := compiletarget.FindKeptFiles(renderedFiles, out)
 	if err != nil {
 		return buildmodels.CompileResult{}, err
 	}
-	if err := WriteRenderedFiles(renderedFiles, keptPaths, out); err != nil {
+	if err := compiletarget.WriteRenderedFiles(renderedFiles, keptPaths, out); err != nil {
 		return buildmodels.CompileResult{}, err
 	}
 	// 5. Say what was written, under this framework's name.
-	result := buildCompileResult(spec, specHash, renderedFiles, keptPaths, out.RootDirectory())
-	result.Target = target.framework
-	return result, nil
+	return compiletarget.BuildCompileResult(target.framework, spec, specHash, renderedFiles, keptPaths, out.RootDirectory()), nil
 }
 
 // renderEveryFile renders the generated files first, then appends the static project files.
-func (target *pythonFamilyTarget) renderEveryFile(spec *designmodels.WorkflowSpec, projectData ProjectTemplateData, nodeDataByID map[string]NodeTemplateData) ([]RenderedFile, error) {
+func (target *pythonFamilyTarget) renderEveryFile(spec *designmodels.WorkflowSpec, projectData definitions.ProjectTemplateData, nodeDataByID map[string]definitions.NodeTemplateData) ([]compiletarget.RenderedFile, error) {
 	workflowFile, err := target.renderWorkflowFile(projectData)
 	if err != nil {
 		return nil, err
 	}
-	renderedFiles := []RenderedFile{
+	renderedFiles := []compiletarget.RenderedFile{
 		workflowFile,
 		{Path: pythonConnectorsExample, Content: []byte(projectData.ConnectorsExampleJSON + "\n"), Source: pythonConnectorsSource},
 	}
@@ -156,7 +157,7 @@ func (target *pythonFamilyTarget) renderEveryFile(spec *designmodels.WorkflowSpe
 }
 
 // renderWorkflowFile builds forge_workflow.json from the project data.
-func (target *pythonFamilyTarget) renderWorkflowFile(projectData ProjectTemplateData) (RenderedFile, error) {
+func (target *pythonFamilyTarget) renderWorkflowFile(projectData definitions.ProjectTemplateData) (compiletarget.RenderedFile, error) {
 	document := pythonWorkflowDocument{
 		SchemaVersion: pythonWorkflowSchemaVer,
 		Framework:     target.framework,
@@ -175,9 +176,9 @@ func (target *pythonFamilyTarget) renderWorkflowFile(projectData ProjectTemplate
 	}
 	encoded, err := json.MarshalIndent(document, "", "  ")
 	if err != nil {
-		return RenderedFile{}, builderrors.NewErrRenderingTemplate(PythonWorkflowFile, err)
+		return compiletarget.RenderedFile{}, builderrors.NewErrRenderingTemplate(WorkflowFile, err)
 	}
-	return RenderedFile{Path: PythonWorkflowFile, Content: append(encoded, '\n'), Source: pythonWorkflowSource}, nil
+	return compiletarget.RenderedFile{Path: WorkflowFile, Content: append(encoded, '\n'), Source: pythonWorkflowSource}, nil
 }
 
 // pythonNotifyTarget decodes the notify target the TypeScript helpers wrote as a JSON string.
@@ -191,35 +192,35 @@ func pythonNotifyTarget(notifyTargetJSON string) string {
 
 // renderNodeFiles renders one node's LLM-owned stubs: prompts/<id>.md for llm nodes, nodes/<id>_body.py for every
 // kind with a body. Both are written only when absent, so a recompile keeps what the builder ported.
-func (target *pythonFamilyTarget) renderNodeFiles(nodeData NodeTemplateData) ([]RenderedFile, error) {
-	files := []RenderedFile{}
+func (target *pythonFamilyTarget) renderNodeFiles(nodeData definitions.NodeTemplateData) ([]compiletarget.RenderedFile, error) {
+	files := []compiletarget.RenderedFile{}
 	if nodeData.PromptFile != "" {
-		files = append(files, RenderedFile{Path: nodeData.PromptFile, Content: []byte(nodeData.PromptText + "\n"), LLMOwned: true, Source: pythonBodyStubTemplateName})
+		files = append(files, compiletarget.RenderedFile{Path: nodeData.PromptFile, Content: []byte(nodeData.PromptText + "\n"), LLMOwned: true, Source: pythonBodyStubTemplateName})
 	}
 	if !nodeData.HasBody {
 		return files, nil
 	}
 	var output bytes.Buffer
-	stubData := pythonBodyStubData{ID: nodeData.ID, Kind: nodeData.Kind, ReturnContract: PythonReturnContract(nodeData.Kind)}
+	stubData := pythonBodyStubData{ID: nodeData.ID, Kind: nodeData.Kind, ReturnContract: ReturnContract(nodeData.Kind)}
 	if err := target.stubTemplate.Execute(&output, stubData); err != nil {
 		return nil, builderrors.NewErrRenderingTemplate(pythonBodyStubTemplateName, err)
 	}
-	return append(files, RenderedFile{Path: PythonNodeBodyPath(nodeData.ID), Content: output.Bytes(), LLMOwned: true, Source: pythonBodyStubTemplateName}), nil
+	return append(files, compiletarget.RenderedFile{Path: NodeBodyPath(nodeData.ID), Content: output.Bytes(), LLMOwned: true, Source: pythonBodyStubTemplateName}), nil
 }
 
-// PythonNodeBodyPath is "nodes/<id>_body.py", relative to the export folder.
-func PythonNodeBodyPath(nodeID string) string {
+// NodeBodyPath is "nodes/<id>_body.py", relative to the export folder.
+func NodeBodyPath(nodeID string) string {
 	return pythonNodeBodyFolder + nodeID + pythonNodeBodyFileSuffix
 }
 
-// PythonReturnContract says what a Python body of that kind must define and return ("" for kinds without a body).
-func PythonReturnContract(kind string) string {
+// ReturnContract says what a Python body of that kind must define and return ("" for kinds without a body).
+func ReturnContract(kind string) string {
 	return pythonReturnContracts[kind]
 }
 
 // copyPythonProjectFiles reads the common project files, then the framework's own files, each at its path relative
 // to its folder. Cache folders left by a local test run are skipped.
-func copyPythonProjectFiles(projectFiles fs.FS, framework string) ([]RenderedFile, error) {
+func copyPythonProjectFiles(projectFiles fs.FS, framework string) ([]compiletarget.RenderedFile, error) {
 	commonFiles, err := readPythonFolder(projectFiles, assets.PythonCommonProjectDirectory)
 	if err != nil {
 		return nil, err
@@ -232,8 +233,8 @@ func copyPythonProjectFiles(projectFiles fs.FS, framework string) ([]RenderedFil
 }
 
 // readPythonFolder returns every file under folder, byte for byte, with paths relative to folder.
-func readPythonFolder(projectFiles fs.FS, folder string) ([]RenderedFile, error) {
-	files := []RenderedFile{}
+func readPythonFolder(projectFiles fs.FS, folder string) ([]compiletarget.RenderedFile, error) {
+	files := []compiletarget.RenderedFile{}
 	walkError := fs.WalkDir(projectFiles, folder, func(filePath string, entry fs.DirEntry, err error) error {
 		if err != nil {
 			return builderrors.NewErrRenderingTemplate(filePath, err)
@@ -248,7 +249,7 @@ func readPythonFolder(projectFiles fs.FS, folder string) ([]RenderedFile, error)
 		if err != nil {
 			return builderrors.NewErrRenderingTemplate(filePath, err)
 		}
-		files = append(files, RenderedFile{Path: strings.TrimPrefix(filePath, folder+"/"), Content: content, Source: filePath})
+		files = append(files, compiletarget.RenderedFile{Path: strings.TrimPrefix(filePath, folder+"/"), Content: content, Source: filePath})
 		return nil
 	})
 	if walkError != nil {

@@ -8,15 +8,16 @@ import (
 	"testing"
 	"testing/fstest"
 
-	build "harness_cli/internal/services/build"
-
+	compiletarget "harness_cli/compile-target"
+	definitions "harness_cli/compile-target/definitions"
+	typescript "harness_cli/compile-target/typescript"
 	"harness_cli/internal/apperrors/builderrors"
 	"harness_cli/internal/apperrors/sharederrors"
 	"harness_cli/internal/assets"
 )
 
 // templateRendererPaths returns the output paths of rendered files in byte order.
-func templateRendererPaths(renderedFiles []build.RenderedFile) []string {
+func templateRendererPaths(renderedFiles []compiletarget.RenderedFile) []string {
 	paths := []string{}
 	for _, file := range renderedFiles {
 		paths = append(paths, file.Path)
@@ -26,7 +27,7 @@ func templateRendererPaths(renderedFiles []build.RenderedFile) []string {
 }
 
 // templateRendererFileByPath returns the rendered file with that output path, or fails the test.
-func templateRendererFileByPath(t *testing.T, renderedFiles []build.RenderedFile, path string) build.RenderedFile {
+func templateRendererFileByPath(t *testing.T, renderedFiles []compiletarget.RenderedFile, path string) compiletarget.RenderedFile {
 	t.Helper()
 
 	for _, file := range renderedFiles {
@@ -35,7 +36,7 @@ func templateRendererFileByPath(t *testing.T, renderedFiles []build.RenderedFile
 		}
 	}
 	t.Fatalf("expected a rendered file %q, got %v", path, templateRendererPaths(renderedFiles))
-	return build.RenderedFile{}
+	return compiletarget.RenderedFile{}
 }
 
 // T06 (R08): the template root is stripped, NODE_ID segments and stems become the node id, and a final
@@ -60,7 +61,7 @@ func TestOutputPathForMapsTemplatePaths(t *testing.T) {
 	}
 	for _, testCase := range testCases {
 		t.Run(testCase.name, func(t *testing.T) {
-			outputPath, llmOwned := build.OutputPathFor(testCase.templatePath, testCase.templateRoot, testCase.nodeIdentifier)
+			outputPath, llmOwned := compiletarget.OutputPathFor(testCase.templatePath, testCase.templateRoot, testCase.nodeIdentifier)
 
 			if outputPath != testCase.expectedPath || llmOwned != testCase.expectedLLMOwned {
 				t.Errorf("expected (%q, %v), got (%q, %v)", testCase.expectedPath, testCase.expectedLLMOwned, outputPath, llmOwned)
@@ -77,20 +78,20 @@ func TestTemplateRendererDiscoversEveryFileWithoutAList(t *testing.T) {
 		"typescript/project/src/b.ts.tmpl":                    {Data: []byte("export const b = <% .NodeCount %>;\n")},
 		"typescript/nodes/llm/src/nodes/NODE_ID/node.ts.tmpl": {Data: []byte("// <% .ID %>\n")},
 	}
-	renderer, err := build.NewTemplateRenderer(templateFiles)
+	renderer, err := compiletarget.NewTemplateRenderer(templateFiles)
 	if err != nil {
 		t.Fatalf("expected no error, got %v", err)
 	}
 	templateFiles["typescript/project/src/new_file.ts"] = &fstest.MapFile{Data: []byte("export {};\n")}
-	rendererWithNewFile, err := build.NewTemplateRenderer(templateFiles)
+	rendererWithNewFile, err := compiletarget.NewTemplateRenderer(templateFiles)
 	if err != nil {
 		t.Fatalf("expected no error, got %v", err)
 	}
 
-	projectFiles, projectError := renderer.RenderProject(build.ProjectTemplateData{NodeCount: 2})
-	projectFilesWithNewFile, newFileError := rendererWithNewFile.RenderProject(build.ProjectTemplateData{NodeCount: 2})
-	llmFiles, llmError := renderer.RenderNode("llm", build.NodeTemplateData{ID: "draft", Kind: "llm"})
-	waitFiles, waitError := renderer.RenderNode("wait", build.NodeTemplateData{ID: "pause", Kind: "wait"})
+	projectFiles, projectError := renderer.RenderProject(definitions.ProjectTemplateData{NodeCount: 2})
+	projectFilesWithNewFile, newFileError := rendererWithNewFile.RenderProject(definitions.ProjectTemplateData{NodeCount: 2})
+	llmFiles, llmError := renderer.RenderNode("llm", definitions.NodeTemplateData{ID: "draft", Kind: "llm"})
+	waitFiles, waitError := renderer.RenderNode("wait", definitions.NodeTemplateData{ID: "pause", Kind: "wait"})
 
 	if projectError != nil || newFileError != nil || llmError != nil || waitError != nil {
 		t.Fatalf("expected no errors, got %v, %v, %v, %v", projectError, newFileError, llmError, waitError)
@@ -126,14 +127,14 @@ func TestTemplateRendererUsesPercentDelimitersAndFailsOnMissingKeys(t *testing.T
 		"typescript/project/broken.ts.tmpl": {Data: []byte(`<% if %>`)},
 	}
 
-	goodRenderer, goodError := build.NewTemplateRenderer(goodTemplates)
-	_, brokenError := build.NewTemplateRenderer(brokenTemplates)
-	missingRenderer, missingConstructorError := build.NewTemplateRenderer(missingFieldTemplates)
+	goodRenderer, goodError := compiletarget.NewTemplateRenderer(goodTemplates)
+	_, brokenError := compiletarget.NewTemplateRenderer(brokenTemplates)
+	missingRenderer, missingConstructorError := compiletarget.NewTemplateRenderer(missingFieldTemplates)
 
 	if goodError != nil {
 		t.Fatalf("expected no error, got %v", goodError)
 	}
-	renderedFiles, err := goodRenderer.RenderProject(build.ProjectTemplateData{SpecIDJSON: `"demo"`})
+	renderedFiles, err := goodRenderer.RenderProject(definitions.ProjectTemplateData{SpecIDJSON: `"demo"`})
 	if err != nil {
 		t.Fatalf("expected no error, got %v", err)
 	}
@@ -148,7 +149,7 @@ func TestTemplateRendererUsesPercentDelimitersAndFailsOnMissingKeys(t *testing.T
 		templateRendererExpectRenderingError(t, missingConstructorError, "typescript/project/bad.ts.tmpl")
 		return
 	}
-	_, missingRenderError := missingRenderer.RenderProject(build.ProjectTemplateData{})
+	_, missingRenderError := missingRenderer.RenderProject(definitions.ProjectTemplateData{})
 	templateRendererExpectRenderingError(t, missingRenderError, "typescript/project/bad.ts.tmpl")
 }
 
@@ -181,7 +182,7 @@ func TestCopyRuntimeFilesSkipsTestFiles(t *testing.T) {
 		"typescript/runtime/x.test.mts":            {Data: []byte("module test\n")},
 	}
 
-	copiedFiles, err := build.CopyRuntimeFiles(runtimeFiles, "typescript/runtime")
+	copiedFiles, err := compiletarget.CopyRuntimeFiles(runtimeFiles, "typescript/runtime")
 
 	if err != nil {
 		t.Fatalf("expected no error, got %v", err)
@@ -206,7 +207,7 @@ func (templateRendererBrokenFS) Open(name string) (fs.File, error) {
 
 // T58 (R07, R11, E32): a failing walk of the template folders is ErrRenderingTemplate (exit 1), never a raw error.
 func TestNewTypeScriptTargetTurnsWalkErrorsIntoRenderingErrors(t *testing.T) {
-	_, err := build.NewTypeScriptTarget(templateRendererBrokenFS{}, fstest.MapFS{}, typeScriptTargetFixedHash)
+	_, err := typescript.NewTarget(templateRendererBrokenFS{}, fstest.MapFS{}, typeScriptTargetFixedHash)
 
 	var renderingError *builderrors.ErrRenderingTemplate
 	if !errors.As(err, &renderingError) {

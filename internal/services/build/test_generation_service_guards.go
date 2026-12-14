@@ -5,6 +5,7 @@ import (
 	"io/fs"
 	"strings"
 
+	"harness_cli/compile-target/definitions"
 	"harness_cli/internal/apperrors/builderrors"
 	"harness_cli/internal/apperrors/sharederrors"
 	"harness_cli/internal/assets"
@@ -23,7 +24,7 @@ func guardNodeTestInput(spec *designmodels.WorkflowSpec, out storage.FileStore) 
 		return sharederrors.NewErrInvalidInput("out", "the compiled project store is missing")
 	}
 	for _, node := range spec.Nodes {
-		if !typeScriptNodeIDPattern.MatchString(node.ID) {
+		if !definitions.NodeIDPattern.MatchString(node.ID) {
 			return sharederrors.NewErrInvalidInput("spec", fmt.Sprintf("node id %q must start with a-z and use only a-z, 0-9 and _", node.ID))
 		}
 	}

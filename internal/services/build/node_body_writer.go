@@ -11,6 +11,7 @@ import (
 	"strings"
 	"unicode/utf8"
 
+	"harness_cli/compile-target/definitions"
 	"harness_cli/internal/apperrors/builderrors"
 	"harness_cli/internal/models/buildmodels"
 	"harness_cli/internal/models/designmodels"
@@ -34,7 +35,7 @@ const (
 // NodeKindHasBody says whether the builder writes src/nodes/<id>/body.ts for a node kind.
 // These are the five kinds S34 writes a body stub for: llm, agent, transform, check and branch.
 func NodeKindHasBody(kind string) bool {
-	return nodeKindHasBody(kind)
+	return definitions.NodeKindHasBody(kind)
 }
 
 // NodeKindHasPrompt says whether the builder writes prompts/<id>.md for a node kind (llm only).

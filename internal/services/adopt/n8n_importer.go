@@ -10,12 +10,12 @@ import (
 	"strings"
 	"unicode/utf8"
 
+	"harness_cli/compile-target/n8n"
 	"harness_cli/internal/apperrors/adopterrors"
 	"harness_cli/internal/models/adoptmodels"
 	"harness_cli/internal/models/buildmodels"
 	"harness_cli/internal/models/designmodels"
 	"harness_cli/internal/models/intakemodels"
-	"harness_cli/internal/services/build"
 	"harness_cli/internal/services/design"
 	"harness_cli/internal/services/shared"
 )
@@ -85,7 +85,7 @@ type n8nKeptNode struct {
 
 // ParseN8nNodeTypeCatalog decodes S57's embedded catalog (ErrN8nNodeTypesInvalid on failure).
 func ParseN8nNodeTypeCatalog(data []byte) (buildmodels.N8nNodeTypeCatalog, error) {
-	return build.DecodeN8nCatalog(data)
+	return n8n.DecodeN8nCatalog(data)
 }
 
 // ImportN8nWorkflow maps an n8n export to a spec (R06–R13). redact is RedactText bound to the scanner by the caller.
@@ -354,7 +354,7 @@ func AdoptSpecID(name string) string {
 
 // n8nLiteral answers false for a value that starts with "=": that is an n8n expression (R26).
 func n8nLiteral(value string) (string, bool) {
-	if strings.HasPrefix(value, build.N8nExpressionPrefix) {
+	if strings.HasPrefix(value, n8n.N8nExpressionPrefix) {
 		return "", false
 	}
 	return value, true

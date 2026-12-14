@@ -5,11 +5,11 @@ import (
 	"net/url"
 	"strings"
 
+	"harness_cli/compile-target/n8n"
 	"harness_cli/internal/models/adoptmodels"
 	"harness_cli/internal/models/buildmodels"
 	"harness_cli/internal/models/designmodels"
 	"harness_cli/internal/models/intakemodels"
-	"harness_cli/internal/services/build"
 	"harness_cli/internal/services/shared"
 )
 
@@ -64,21 +64,21 @@ var adoptReadOperations = []string{"get", "get_all", "get_many", "getall", "sear
 func (state *n8nImportState) roleOf(nodeType string) string {
 	nodes := state.catalog.Nodes
 	switch nodeType {
-	case nodes[build.N8nCatalogKeyScheduleTrigger].Type:
+	case nodes[n8n.N8nCatalogKeyScheduleTrigger].Type:
 		return n8nRoleScheduleTrigger
-	case nodes[build.N8nCatalogKeyWebhook].Type:
+	case nodes[n8n.N8nCatalogKeyWebhook].Type:
 		return n8nRoleWebhookTrigger
-	case nodes[build.N8nCatalogKeyManualTrigger].Type:
+	case nodes[n8n.N8nCatalogKeyManualTrigger].Type:
 		return n8nRoleManualTrigger
-	case nodes[build.N8nCatalogKeyHTTPRequest].Type:
+	case nodes[n8n.N8nCatalogKeyHTTPRequest].Type:
 		return n8nRoleHTTP
-	case nodes[build.N8nCatalogKeyLLMChain].Type:
+	case nodes[n8n.N8nCatalogKeyLLMChain].Type:
 		return n8nRoleChain
-	case nodes[build.N8nCatalogKeyCode].Type:
+	case nodes[n8n.N8nCatalogKeyCode].Type:
 		return n8nRoleCode
-	case nodes[build.N8nCatalogKeyWait].Type:
+	case nodes[n8n.N8nCatalogKeyWait].Type:
 		return n8nRoleWait
-	case nodes[build.N8nCatalogKeyDataTable].Type:
+	case nodes[n8n.N8nCatalogKeyDataTable].Type:
 		return n8nRoleDataTable
 	}
 	return state.roleOfFixedType(nodeType)
@@ -107,7 +107,7 @@ func (state *n8nImportState) roleOfFixedType(nodeType string) string {
 
 // findConnectorKey returns the catalog connector key (gmail, slack …) of an n8n node type.
 func (state *n8nImportState) findConnectorKey(nodeType string) (string, bool) {
-	for _, key := range build.SortedN8nConnectorKeys(state.catalog.Connectors) {
+	for _, key := range n8n.SortedN8nConnectorKeys(state.catalog.Connectors) {
 		if state.catalog.Connectors[key].Type == nodeType {
 			return key, true
 		}
@@ -557,7 +557,7 @@ func (state *n8nImportState) readLinkedModelName(kept n8nKeptNode) string {
 		state.addFinding(state.nodePart(kept.Node, true), "has no chat model linked; the model was left blank")
 		return ""
 	}
-	if modelNode.Type != state.catalog.Nodes[build.N8nCatalogKeyAnthropicChatModel].Type {
+	if modelNode.Type != state.catalog.Nodes[n8n.N8nCatalogKeyAnthropicChatModel].Type {
 		state.addFinding(state.nodePart(modelNode, true), "is not an Anthropic chat model; the model of the chain was left blank")
 		return ""
 	}
