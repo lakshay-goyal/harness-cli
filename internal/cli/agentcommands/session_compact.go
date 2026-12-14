@@ -4,46 +4,12 @@ import (
 	"errors"
 	"fmt"
 	"strings"
-	"time"
 
 	tea "github.com/charmbracelet/bubbletea"
 
 	"harness_cli/internal/apperrors/agenterrors"
-	"harness_cli/internal/requests"
 	"harness_cli/internal/types"
 )
-
-// compactLosslessArgument makes /compact run only the steps that lose nothing.
-const compactLosslessArgument = "lossless"
-
-// runCompactCommand runs "/compact", "/compact lossless" or "/compact <what to keep>" on its own goroutine, like a
-// turn, so Esc can stop the summary call. arguments is everything after "/compact".
-func (model *SessionModel) runCompactCommand(arguments string) tea.Cmd {
-	request := requests.CompactConversationRequest{Focus: arguments}
-	if strings.EqualFold(arguments, compactLosslessArgument) {
-		request = requests.CompactConversationRequest{LosslessOnly: true}
-	}
-	if err := request.Validate(); err != nil {
-		model.Print(renderErrorLine(model.styles, err.Error()))
-		return nil
-	}
-	if !request.LosslessOnly && !model.LoggedIn {
-		model.Print(renderErrorLine(model.styles, "Not logged in. Type /login, or use /compact lossless (no model call)."))
-		return nil
-	}
-	compactionContext, cancel := model.Dependencies.NewTurnContext()
-	model.Busy = true
-	model.turnStartedAt = time.Now()
-	model.CancelTurn = cancel
-	model.Print(renderNotice(model.styles, "Compacting the conversation… (esc to stop)"))
-	agentService := model.Dependencies.AgentService
-	session := model.Session
-	compact := func() tea.Msg {
-		outcome, err := agentService.CompactSession(compactionContext, session, request)
-		return types.CompactionFinishedMessage{Outcome: outcome, Err: err}
-	}
-	return tea.Batch(compact, spinnerTick())
-}
 
 // handleCompactionFinished reports what /compact changed.
 func (model *SessionModel) handleCompactionFinished(message types.CompactionFinishedMessage) tea.Cmd {

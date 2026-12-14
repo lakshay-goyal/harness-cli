@@ -10,6 +10,7 @@ import (
 	"github.com/charmbracelet/lipgloss"
 
 	"harness_cli/internal/adapters/eventadapters"
+	"harness_cli/internal/commands"
 	"harness_cli/internal/types"
 )
 
@@ -128,7 +129,7 @@ func renderErrorLine(styles sessionStyles, message string) string {
 	return styles.bulletError.Render(glyphBullet) + " " + styles.errorText.Render(SanitizeScreenText(message))
 }
 
-// renderNotice draws a short dim system line, such as the answer to a slash command.
+// renderNotice draws a short dim system line, such as the answer to a slash commands.
 func renderNotice(styles sessionStyles, message string) string {
 	return indentLines(styles.dim.Render(SanitizeScreenText(message)), "  ")
 }
@@ -254,10 +255,7 @@ func hangingIndent(first string, body string) string {
 
 // compactNumber writes 1234 as 1.2k.
 func compactNumber(number int) string {
-	if number < 1000 {
-		return fmt.Sprintf("%d", number)
-	}
-	return fmt.Sprintf("%.1fk", float64(number)/1000)
+	return commands.CompactNumber(number)
 }
 
 // safeWidth keeps a width usable on a very narrow or unknown terminal.

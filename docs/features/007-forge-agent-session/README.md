@@ -78,6 +78,7 @@ interrupts.
 - `internal/services/agent/` — `agent_service.go` (the turn loop), `agent_service_guards.go`, `agent_toolbox.go`, `agent_tools.go`.
 - `internal/adapters/openrouteradapters/chat_client.go`, `chat_response_builder.go` — streaming chat with tools and reasoning.
 - `internal/cli/agentcommands/` — the screen: `session_command.go` (bare `forge`, `-p`), `session_model.go`, `session_keys.go`, `session_view.go`, `session_render.go`, `session_question.go`, `session_bridge.go`, `session_styles.go`.
+- `internal/commands/` — every slash command in its own file (`help_command.go`, `login_command.go`, `model_command.go`, `effort_command.go`, `tools_command.go`, `cost_command.go`, `memory_command.go`, `compact_command.go`, `clear_command.go`, `exit_command.go`) plus the `commands.Command` registry and `/help` text in `command.go`.
 - `internal/services/shared/observed_event_log_service.go` — lets the screen see the events of the phases' own agents.
 - `internal/apperrors/agenterrors/agent_errors.go`, `internal/config/agent_config.go`, `internal/assets/agent/system_prompt.md`.
 - Wiring: `internal/app/app.go` (`App.AgentService`, `App.EventObserver`, `NewAppWithLogWriter`), `internal/cli/root_command.go` (only `login` for users; phase commands only with `FORGE_INTERNAL_COMMANDS=1`), `internal/config/internal_commands_config.go`, `internal/cli/execute.go` (session log file).

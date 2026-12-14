@@ -8,36 +8,12 @@ import (
 	"github.com/charmbracelet/bubbles/textinput"
 	tea "github.com/charmbracelet/bubbletea"
 
+	"harness_cli/internal/commands"
 	"harness_cli/internal/models/intakemodels"
 	"harness_cli/internal/models/sharedmodels"
 	"harness_cli/internal/requests"
 	"harness_cli/internal/types"
 )
-
-// slashCommandHelp lists the slash commands and keys.
-const slashCommandHelp = `Commands
-  /help              show this help
-  /login             save your OpenRouter API key for this project
-  /model [id]        show or change the model (for example anthropic/claude-sonnet-5.5)
-  /effort [level]    show or change how hard the model thinks: low, medium, high or off
-  /tools             list the tools the agent can call
-  /cost              show the tokens and cost of this session
-  /memory            show what Forge remembers (global and this project)
-  /memory remember <global|project> <fact|procedure> <name>: <description>
-  /memory forget <global|project> <fact|procedure> <name>
-  /memory reflect    propose memory changes from this conversation now
-  /compact [focus]   shrink the conversation: lossless steps, then a summary (focus: what to keep in detail)
-  /compact lossless  only the lossless steps: no model call, nothing lost
-  /clear             start a new conversation (offers to save what it learned first)
-  /exit              leave Forge (offers to save what it learned first)
-
-Keys
-  enter              send            ctrl+j / alt+enter   new line
-  esc                interrupt       ↑ / ↓                earlier prompts
-  ctrl+c             clear, or press twice to leave`
-
-// allowedEfforts are the reasoning levels /effort accepts.
-var allowedEfforts = []string{"low", "medium", "high", "off"}
 
 // handleKey routes a key press: to the open question, the login box, or the prompt box.
 func (model *SessionModel) handleKey(key tea.KeyMsg) tea.Cmd {
@@ -66,9 +42,9 @@ func (model *SessionModel) handleKey(key tea.KeyMsg) tea.Cmd {
 			return nil
 		}
 	}
-	var command tea.Cmd
-	model.Input, command = model.Input.Update(key)
-	return command
+	var nextCommand tea.Cmd
+	model.Input, nextCommand = model.Input.Update(key)
+	return nextCommand
 }
 
 // handleQuestionKey answers the open question, or interrupts the turn on Esc.
@@ -78,9 +54,9 @@ func (model *SessionModel) handleQuestionKey(key tea.KeyMsg) tea.Cmd {
 		model.closeQuestion()
 		return nil
 	}
-	reply, command := model.Question.handleKey(key)
+	reply, nextCommand := model.Question.handleKey(key)
 	if reply == nil {
-		return command
+		return nextCommand
 	}
 	model.Print(model.styles.dim.Render(resultIndent + model.Question.summary(reply.Answer)))
 	model.Question.reply <- *reply
@@ -186,62 +162,83 @@ func (model *SessionModel) startTurn(prompt string) tea.Cmd {
 	return tea.Batch(runTurn, spinnerTick())
 }
 
-// runSlashCommand runs one of the commands listed in slashCommandHelp.
+// runSlashCommand runs one of the commands in the command folder's registry, or reports an unknown one.
 func (model *SessionModel) runSlashCommand(line string) tea.Cmd {
 	fields := strings.Fields(line)
-	argument := ""
-	if len(fields) > 1 {
-		argument = fields[1]
+	arguments := strings.TrimSpace(strings.TrimPrefix(line, fields[0]))
+	model.Print(model.styles.dim.Render(GlyphPrompt + " " + SanitizeScreenText(commands.EchoedLine(fields))))
+	slashCommand, found := commands.Lookup(fields[0])
+	if !found {
+		model.Print(renderErrorLine(model.styles, "Unknown command "+fields[0]+". Type /help for the list."))
+		return nil
 	}
-	model.Print(model.styles.dim.Render(GlyphPrompt + " " + SanitizeScreenText(echoedCommandLine(fields))))
-	switch fields[0] {
-	case "/help", "/?":
-		model.Print(renderNotice(model.styles, slashCommandHelp))
-	case "/exit", "/quit":
+	result := slashCommand.Run(model, arguments)
+	switch result.Action {
+	case commands.ActionNone:
+		return nil
+	case commands.ActionQuit:
 		return model.quit()
-	case "/login":
-		model.openLoginInput()
-	case "/memory":
-		return model.runMemoryCommand(strings.TrimSpace(strings.TrimPrefix(line, fields[0])))
-	case "/compact":
-		return model.runCompactCommand(strings.TrimSpace(strings.TrimPrefix(line, fields[0])))
-	case "/clear":
-		if model.reflectionIsDue() {
-			return model.startReflection(afterReflectionClear)
-		}
-		model.clearConversation()
-	default:
-		model.runSettingCommand(fields[0], argument)
+	case commands.ActionReflection:
+		return model.startReflection(result.ReflectionNext)
+	case commands.ActionCompaction:
+		return model.BeginCompaction(result.Compaction)
 	}
 	return nil
 }
 
-// echoedCommandLine is the slash command as it is shown in the scrollback. For /memory remember only the first
-// words are shown: the name and description may hold a secret that memory is about to refuse, and the scrollback
-// must never keep one (like the /login key).
-func echoedCommandLine(fields []string) string {
-	isRemember := len(fields) > 1 && fields[0] == "/memory" && fields[1] == memorySubcommandRemember
-	if isRemember && len(fields) > memoryAddressFieldCount+1 {
-		return strings.Join(fields[:memoryAddressFieldCount+1], " ") + " …"
-	}
-	return strings.Join(fields, " ")
+// PrintNotice queues a short dim notice, such as the answer to a slash commands.
+func (model *SessionModel) PrintNotice(message string) {
+	model.Print(renderNotice(model.styles, message))
 }
 
-// runSettingCommand runs the commands that show or change the session's settings: /model, /effort, /tools and
-// /cost.
-func (model *SessionModel) runSettingCommand(command string, argument string) {
-	switch command {
-	case "/model":
-		model.changeModel(argument)
-	case "/effort":
-		model.changeEffort(argument)
-	case "/tools":
-		model.Print(renderNotice(model.styles, "Tools: "+strings.Join(model.Dependencies.AgentService.ToolNames(), ", ")))
-	case "/cost", "/status":
-		model.Print(renderNotice(model.styles, usageSummary(model.Session.Model, model.Usage)))
-	default:
-		model.Print(renderErrorLine(model.styles, "Unknown command "+command+". Type /help for the list."))
+// PrintError queues an error line under a red bullet.
+func (model *SessionModel) PrintError(message string) {
+	model.Print(renderErrorLine(model.styles, message))
+}
+
+// SessionState returns the conversation the screen is showing.
+func (model *SessionModel) SessionState() *types.Session { return model.Session }
+
+// SessionUsage returns what the session used so far.
+func (model *SessionModel) SessionUsage() types.SessionUsage { return model.Usage }
+
+// IsLoggedIn reports whether the project has an OpenRouter key.
+func (model *SessionModel) IsLoggedIn() bool { return model.LoggedIn }
+
+// ToolNames lists the agent tools.
+func (model *SessionModel) ToolNames() []string { return model.Dependencies.AgentService.ToolNames() }
+
+// MemoryService returns the memory service, or nil when memory is off.
+func (model *SessionModel) MemoryService() types.MemoryService {
+	return model.Dependencies.MemoryService
+}
+
+// ReflectionIsDue reports whether leaving or /clear should reflect first.
+func (model *SessionModel) ReflectionIsDue() bool { return model.reflectionIsDue() }
+
+// ClearConversation starts a new session, which loads memory again.
+func (model *SessionModel) ClearConversation() { model.clearConversation() }
+
+// Quit leaves the session.
+func (model *SessionModel) Quit() tea.Cmd { return model.quit() }
+
+// OpenLogin shows the masked login box.
+func (model *SessionModel) OpenLogin() { model.openLoginInput() }
+
+// BeginCompaction starts the compaction the /compact command validated.
+func (model *SessionModel) BeginCompaction(request requests.CompactConversationRequest) tea.Cmd {
+	compactionContext, cancel := model.Dependencies.NewTurnContext()
+	model.Busy = true
+	model.turnStartedAt = time.Now()
+	model.CancelTurn = cancel
+	model.Print(renderNotice(model.styles, "Compacting the conversation… (esc to stop)"))
+	agentService := model.Dependencies.AgentService
+	session := model.Session
+	compact := func() tea.Msg {
+		outcome, err := agentService.CompactSession(compactionContext, session, request)
+		return types.CompactionFinishedMessage{Outcome: outcome, Err: err}
 	}
+	return tea.Batch(compact, spinnerTick())
 }
 
 // clearConversation starts a new session, which loads memory again.
@@ -249,36 +246,6 @@ func (model *SessionModel) clearConversation() {
 	model.Session = model.Dependencies.AgentService.NewSession(model.Session.Model)
 	model.Usage = types.SessionUsage{}
 	model.Print(renderNotice(model.styles, "Started a new conversation. The project's files are unchanged."))
-}
-
-// changeModel shows the model, or switches the session to another one.
-func (model *SessionModel) changeModel(modelID string) {
-	if modelID == "" {
-		model.Print(renderNotice(model.styles, "Model: "+model.Session.Model))
-		return
-	}
-	model.Session.Model = modelID
-	model.Print(renderNotice(model.styles, "Model set to "+modelID))
-}
-
-// changeEffort shows or sets how hard the model thinks.
-func (model *SessionModel) changeEffort(level string) {
-	if level == "" {
-		model.Print(renderNotice(model.styles, "Effort: "+effortLabel(model.Session.ReasoningEffort)))
-		return
-	}
-	for _, allowed := range allowedEfforts {
-		if level != allowed {
-			continue
-		}
-		model.Session.ReasoningEffort = level
-		if level == "off" {
-			model.Session.ReasoningEffort = ""
-		}
-		model.Print(renderNotice(model.styles, "Effort set to "+level))
-		return
-	}
-	model.Print(renderErrorLine(model.styles, "Effort must be one of: "+strings.Join(allowedEfforts, ", ")))
 }
 
 // The steps of the /login box, in the order it asks them.
@@ -340,9 +307,9 @@ func (model *SessionModel) handleLoginKey(key tea.KeyMsg) tea.Cmd {
 	case "enter":
 		return model.advanceLogin(strings.TrimSpace(model.LoginInput.Value()))
 	}
-	updatedInput, command := model.LoginInput.Update(key)
+	updatedInput, nextCommand := model.LoginInput.Update(key)
 	model.LoginInput = &updatedInput
-	return command
+	return nextCommand
 }
 
 // advanceLogin takes the typed value of the current step and opens the next box, or saves after the last one.
@@ -420,16 +387,7 @@ func maskAPIKey(apiKey string) string {
 
 // effortLabel shows "off" for an empty effort.
 func effortLabel(effort string) string {
-	if effort == "" {
-		return "off"
-	}
-	return effort
-}
-
-// usageSummary describes what the session used.
-func usageSummary(modelID string, usage types.SessionUsage) string {
-	return "Model " + modelID + " · ↑ " + compactNumber(usage.PromptTokens) + " tokens in · ↓ " +
-		compactNumber(usage.CompletionTokens) + " tokens out · " + formatCost(usage.CostUSD)
+	return commands.EffortLabel(effort)
 }
 
 // newTurnContextFrom makes each turn's cancellable context under the command's context.

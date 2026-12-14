@@ -41,6 +41,7 @@ still safe to ship. Details are in [`.claude/rules/simple-code.md`](.claude/rule
 |---|---|---|
 | `cmd/forge/` | `main.go`: calls `cli.Execute` | anything else |
 | `internal/cli/` | `execute.go` and `root_command.go`, which registers every command. The commands live in `internal/cli/<phase>commands/`, one file per command: `<name>_command.go`, in the folder of the latest service phase it calls; each command's constructor takes the service interfaces it calls | business rules |
+| `internal/commands/` | Every slash command of the `forge` agent session, one file per command, with the `All`/`Lookup` registry and `/help` text in `command.go` | screen state, rendering, Bubble Tea |
 | `internal/requests/` | Input structs + `Validate()` (shape rules) | business rules, I/O |
 | `internal/validators/` | Reusable one-rule checks (`RequireNotBlank` …) | domain knowledge |
 | `internal/services/<phase>/` | Business logic: guards, decisions, logging, typed errors. One folder per pipeline phase, in this order: `shared`, `intake`, `research`, `design`, `build`, `simulate`, `verify`, `deploy`, `monitor`, `pipeline`, `bench`, `adopt`, `execution`, `agent` (the forge agent, ADR 0009; nothing imports it). A phase may import only phases **before** it, never one after it (no import cycles; `make lint` enforces it). A helper two phases need goes in the earlier one | flag parsing, printing; an import of a later phase |

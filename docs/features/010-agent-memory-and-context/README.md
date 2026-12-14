@@ -87,9 +87,9 @@ end-of-session reflection writes a `"kind":"session_end"` episode with what was 
 - `internal/services/agent/agent_context.go`: when to compact, clearing and summarizing
 - `internal/services/agent/agent_compaction.go` + `agent_compaction_offload.go`: `/compact` and the lossless steps (tidy, deduplicate, move to files)
 - `internal/repositories/agentrepositories/context_repository.go`: `.forge/context/` files; `sharedrepositories/forge_gitignore.go` keeps them out of git
-- `internal/cli/agentcommands/session_compact.go`: the `/compact` command
+- `internal/commands/compact_command.go`: the `/compact` command
 - `internal/services/agent/agent_reflection.go` + `internal/assets/agent/reflection_prompt.md`: the end-of-session reflection
-- `internal/cli/agentcommands/session_memory.go`: `/memory` and running the reflection on exit and `/clear`
+- `internal/commands/memory_command.go`: `/memory`; `internal/cli/agentcommands/session_memory.go`: running the reflection on exit and `/clear`
 - `internal/apperrors/agenterrors/memory_errors.go`, `internal/config/memory_config.go`, wiring in `internal/app/app.go`
 
 ## Known limits
