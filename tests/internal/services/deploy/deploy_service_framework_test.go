@@ -48,6 +48,7 @@ func TestDeployOfAPythonExportSavesTheFrameworkAndHandsPythonToTheScheduler(t *t
 	}
 	expectedEnvironment := []string{
 		"FORGE_DIR=" + deployTestForgeDirectory,
+		"FORGE_INTERNAL_COMMANDS=1",
 		"FORGE_NODE_COMMAND=" + deployTestNodePath,
 		"FORGE_PROJECT_DIR=" + deployTestProjectDirectory,
 		"FORGE_PYTHON_COMMAND=" + deployTestPythonPath,

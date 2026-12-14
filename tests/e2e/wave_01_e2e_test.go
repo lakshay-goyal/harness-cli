@@ -12,6 +12,7 @@ import (
 	"strings"
 	"testing"
 
+	"harness_cli/internal/config"
 	"harness_cli/internal/testutil"
 )
 
@@ -36,8 +37,52 @@ func forgeEnvironment(workingDirectory string, extraVariables ...string) []strin
 	return append(environment, extraVariables...)
 }
 
-// runForgeWithEnvironment runs the built binary in workingDirectory with exactly the given environment.
+// withInternalCommands adds the harness-internal switch to an environment. Existing e2e tests exercise the
+// phase and scripting commands the way the harness itself runs them (scheduler, bench, old scripts).
+func withInternalCommands(environment []string) []string {
+	return withEnvironmentEntry(environment, config.InternalCommandsEnvName+"="+config.InternalCommandsEnvValue)
+}
+
+// withoutInternalCommands removes the harness-internal switch, so the binary sees the user-facing CLI only.
+func withoutInternalCommands(environment []string) []string {
+	kept := []string{}
+	prefix := config.InternalCommandsEnvName + "="
+	for _, entry := range environment {
+		if !strings.HasPrefix(entry, prefix) {
+			kept = append(kept, entry)
+		}
+	}
+	return kept
+}
+
+// withEnvironmentEntry replaces any existing entry of the same name with entry.
+func withEnvironmentEntry(environment []string, entry string) []string {
+	name, _, _ := strings.Cut(entry, "=")
+	kept := []string{}
+	for _, existing := range environment {
+		if existingName, _, found := strings.Cut(existing, "="); found && existingName == name {
+			continue
+		}
+		kept = append(kept, existing)
+	}
+	return append(kept, entry)
+}
+
+// runForgeWithEnvironment runs the built binary as the harness does: as an internal process with the internal
+// command switch on.
 func runForgeWithEnvironment(t *testing.T, workingDirectory string, environment []string, arguments ...string) (string, string, int) {
+	t.Helper()
+	return runForgeWithRawEnvironment(t, workingDirectory, withInternalCommands(environment), arguments...)
+}
+
+// runForgeAsUser runs the built binary as a person does, with only the user-facing CLI available.
+func runForgeAsUser(t *testing.T, workingDirectory string, environment []string, arguments ...string) (string, string, int) {
+	t.Helper()
+	return runForgeWithRawEnvironment(t, workingDirectory, withoutInternalCommands(environment), arguments...)
+}
+
+// runForgeWithRawEnvironment runs the built binary with exactly the environment it is given.
+func runForgeWithRawEnvironment(t *testing.T, workingDirectory string, environment []string, arguments ...string) (string, string, int) {
 	t.Helper()
 
 	command := exec.CommandContext(t.Context(), forgeBinaryPath, arguments...)
