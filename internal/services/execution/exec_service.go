@@ -88,7 +88,7 @@ type execAnswerSource struct {
 	prompter           shared.Prompter
 	persona            *prompteradapters.PersonaPrompter // set only with --persona
 	personaEventSink   *execBestEffortEventSink          // set only with --persona; keeps the persona's first event failure
-	emitQuestionEvents bool                              // false for the persona, which emits its own events
+	EmitQuestionEvents bool                              // false for the persona, which emits its own events
 }
 
 // Exec runs the whole pipeline without a person: events and one final result go to stdout as JSON lines.
@@ -228,12 +228,12 @@ func (service *execService) openAnswerSource(request requests.ExecRequest, runID
 		if err != nil {
 			return execAnswerSource{}, err
 		}
-		return execAnswerSource{prompter: answerFilePrompter, emitQuestionEvents: true}, nil
+		return execAnswerSource{prompter: answerFilePrompter, EmitQuestionEvents: true}, nil
 	}
 	if request.PersonaPath != "" {
 		return service.openPersonaSource(request.PersonaPath, runID, jsonlSink)
 	}
-	return execAnswerSource{prompter: defaultsOnlyPrompter{}, emitQuestionEvents: true}, nil
+	return execAnswerSource{prompter: DefaultsOnlyPrompter{}, EmitQuestionEvents: true}, nil
 }
 
 // openPersonaSource loads the persona and builds S59's persona prompter, which emits to the event log and stdout.
@@ -249,7 +249,7 @@ func (service *execService) openPersonaSource(path string, runID string, jsonlSi
 	if err != nil {
 		return execAnswerSource{}, executionerrors.NewErrExecPersonaInvalid(path, err)
 	}
-	return execAnswerSource{prompter: personaPrompter, persona: personaPrompter, personaEventSink: personaEventSink, emitQuestionEvents: false}, nil
+	return execAnswerSource{prompter: personaPrompter, persona: personaPrompter, personaEventSink: personaEventSink, EmitQuestionEvents: false}, nil
 }
 
 // execBestEffortEventSink sends each event to its target and never fails; it keeps the first failure for Exec to log.
@@ -276,14 +276,14 @@ func (service *execService) prompterEventSink(jsonlSink *eventadapters.JSONLEven
 }
 
 // newHeadlessPrompter wraps the answer source in the headless rules, with the exec run id on its events.
-func (service *execService) newHeadlessPrompter(answerSource execAnswerSource, runID string, jsonlSink *eventadapters.JSONLEventSink) *headlessPrompter {
-	return &headlessPrompter{
-		source:             answerSource.prompter,
-		eventSink:          service.prompterEventSink(jsonlSink),
-		emitQuestionEvents: answerSource.emitQuestionEvents,
-		runID:              runID,
-		clock:              service.dependencies.CurrentTime,
-		overrides:          []eventadapters.ExecOverride{},
+func (service *execService) newHeadlessPrompter(answerSource execAnswerSource, runID string, jsonlSink *eventadapters.JSONLEventSink) *HeadlessPrompter {
+	return &HeadlessPrompter{
+		Source:             answerSource.prompter,
+		EventSink:          service.prompterEventSink(jsonlSink),
+		EmitQuestionEvents: answerSource.EmitQuestionEvents,
+		RunID:              runID,
+		Clock:              service.dependencies.CurrentTime,
+		Overrides:          []eventadapters.ExecOverride{},
 	}
 }
 
@@ -302,7 +302,7 @@ func toExecPipelineRequest(request requests.ExecRequest) pipelinemodels.Pipeline
 
 // logPrompterEventError logs the first event the headless prompter or the persona could not send. Events are only
 // a view of the run, so a failed event never stops it.
-func (service *execService) logPrompterEventError(prompter *headlessPrompter, answerSource execAnswerSource) {
+func (service *execService) logPrompterEventError(prompter *HeadlessPrompter, answerSource execAnswerSource) {
 	eventError := prompter.firstEventError
 	if eventError == nil && answerSource.personaEventSink != nil {
 		eventError = answerSource.personaEventSink.firstError
@@ -314,15 +314,15 @@ func (service *execService) logPrompterEventError(prompter *headlessPrompter, an
 }
 
 // fillExecResult copies what the pipeline, the project state and the prompter know into the result.
-func (service *execService) fillExecResult(result eventadapters.ExecResult, pipelineResult pipelinemodels.PipelineResult, prompter *headlessPrompter, answerSource execAnswerSource) eventadapters.ExecResult {
+func (service *execService) fillExecResult(result eventadapters.ExecResult, pipelineResult pipelinemodels.PipelineResult, prompter *HeadlessPrompter, answerSource execAnswerSource) eventadapters.ExecResult {
 	result.PipelineRunID = pipelineResult.RunID
 	result.Status = execStatusOf(pipelineResult)
 	result.LastPhase = string(pipelineResult.LastPhase)
 	result.TotalCostUSD = pipelineResult.TotalCostUSD
 	result.Phases = service.readPhaseStatuses()
-	result.QuestionsAsked = prompter.questionsAsked
-	result.AnswersFromDefaults = prompter.answersFromDefaults
-	result.Overrides = append([]eventadapters.ExecOverride{}, prompter.overrides...)
+	result.QuestionsAsked = prompter.QuestionsAsked
+	result.AnswersFromDefaults = prompter.AnswersFromDefaults
+	result.Overrides = append([]eventadapters.ExecOverride{}, prompter.Overrides...)
 	if answerSource.persona != nil {
 		result.RevealedRequirementIDs = answerSource.persona.RevealedRequirementIDs()
 		result.PersonaApprovedGates = answerSource.persona.ApprovedGates()
@@ -424,17 +424,17 @@ func (service *execService) writeExecResult(jsonlSink *eventadapters.JSONLEventS
 	return executionerrors.NewErrExecOutputFailed(writeError)
 }
 
-// headlessPrompter applies the headless rules (R07–R09) and the question and answer events (R11) around the
+// HeadlessPrompter applies the headless rules (R07–R09) and the question and answer events (R11) around the
 // answer source. It is used by one goroutine at a time, like every Prompter.
-type headlessPrompter struct {
-	source              shared.Prompter
-	eventSink           eventadapters.EventSink // tee of event log and JSONL sink
-	emitQuestionEvents  bool                    // false for the persona, which emits its own (S59 R14)
-	runID               string
-	clock               func() time.Time
-	questionsAsked      int
-	answersFromDefaults int
-	overrides           []eventadapters.ExecOverride
+type HeadlessPrompter struct {
+	Source              shared.Prompter
+	EventSink           eventadapters.EventSink // tee of event log and JSONL sink
+	EmitQuestionEvents  bool                    // false for the persona, which emits its own (S59 R14)
+	RunID               string
+	Clock               func() time.Time
+	QuestionsAsked      int
+	AnswersFromDefaults int
+	Overrides           []eventadapters.ExecOverride
 	firstEventError     error // the first event that could not be sent; Exec logs it
 }
 
@@ -457,11 +457,11 @@ type execAnswerEventData struct {
 
 // Ask answers one question by the headless rules: an override is never asked and is always no, a default yes
 // becomes no, and every other answer comes from the source unchanged.
-func (prompter *headlessPrompter) Ask(question sharedmodels.Question) (sharedmodels.Answer, error) {
+func (prompter *HeadlessPrompter) Ask(question sharedmodels.Question) (sharedmodels.Answer, error) {
 	// 1. Count every question, also one the source cannot answer.
-	prompter.questionsAsked++
+	prompter.QuestionsAsked++
 	// 2. Tell the sinks a question was asked (the persona tells them itself).
-	if prompter.emitQuestionEvents {
+	if prompter.EmitQuestionEvents {
 		prompter.emitEvent(eventadapters.EventTypeQuestion, execQuestionEventData{QuestionID: question.ID, Text: question.Text, Slot: question.Slot, Kind: question.Kind})
 	}
 	// 3. A must-gap override (a confirm whose ID or Slot ends in "_override") is always no, and the source is
@@ -470,56 +470,56 @@ func (prompter *headlessPrompter) Ask(question sharedmodels.Question) (sharedmod
 		return prompter.overrideAnswer(question, execOverrideFromNotAsked, false, eventadapters.ExecOverrideNeverOverrideMustGap), nil
 	}
 	// 4. Ask the source. Its error goes back unchanged and no answer is recorded (R19).
-	answer, err := prompter.source.Ask(question)
+	answer, err := prompter.Source.Ask(question)
 	if err != nil {
 		return sharedmodels.Answer{}, err
 	}
 	// 5. A yes that came from a default never approves (R08).
 	if isDefaultConfirmYes(question, answer) {
-		prompter.answersFromDefaults++
+		prompter.AnswersFromDefaults++
 		return prompter.overrideAnswer(question, sharedmodels.ConfirmAnswerYes, true, eventadapters.ExecOverrideDefaultNeverApproves), nil
 	}
 	// 6. Keep the answer, count a default, and tell the sinks (the persona tells them itself).
 	if answer.UsedDefault {
-		prompter.answersFromDefaults++
+		prompter.AnswersFromDefaults++
 	}
-	if prompter.emitQuestionEvents {
+	if prompter.EmitQuestionEvents {
 		prompter.emitEvent(eventadapters.EventTypeAnswer, execAnswerEventData{QuestionID: question.ID, Text: strings.Join(answer.Values, execAnswerTextSeparator), UsedDefault: answer.UsedDefault})
 	}
 	return answer, nil
 }
 
 // overrideAnswer answers no in place of the source, records the override and emits an answer event naming the rule.
-func (prompter *headlessPrompter) overrideAnswer(question sharedmodels.Question, from string, usedDefault bool, rule string) sharedmodels.Answer {
-	prompter.overrides = append(prompter.overrides, eventadapters.ExecOverride{QuestionID: question.ID, From: from, To: sharedmodels.ConfirmAnswerNo, Rule: rule})
+func (prompter *HeadlessPrompter) overrideAnswer(question sharedmodels.Question, from string, usedDefault bool, rule string) sharedmodels.Answer {
+	prompter.Overrides = append(prompter.Overrides, eventadapters.ExecOverride{QuestionID: question.ID, From: from, To: sharedmodels.ConfirmAnswerNo, Rule: rule})
 	eventData := execAnswerEventData{QuestionID: question.ID, Text: sharedmodels.ConfirmAnswerNo, UsedDefault: usedDefault, OverriddenRule: rule, From: from}
 	prompter.emitEvent(eventadapters.EventTypeAnswer, eventData)
 	return sharedmodels.Answer{QuestionID: question.ID, Values: []string{sharedmodels.ConfirmAnswerNo}, UsedDefault: usedDefault}
 }
 
 // emitEvent sends one event stamped with the exec run id and the clock, and keeps the first failure for Exec to log.
-func (prompter *headlessPrompter) emitEvent(eventType string, data any) {
+func (prompter *HeadlessPrompter) emitEvent(eventType string, data any) {
 	encodedData, err := json.Marshal(data)
 	if err != nil {
 		prompter.keepEventError(err)
 		return
 	}
-	event := eventadapters.Event{At: prompter.clock(), RunID: prompter.runID, Type: eventType, Data: encodedData, SchemaVersion: eventadapters.CurrentEventSchemaVersion}
-	prompter.keepEventError(prompter.eventSink.Emit(event))
+	event := eventadapters.Event{At: prompter.Clock(), RunID: prompter.RunID, Type: eventType, Data: encodedData, SchemaVersion: eventadapters.CurrentEventSchemaVersion}
+	prompter.keepEventError(prompter.EventSink.Emit(event))
 }
 
 // keepEventError remembers the first event failure; later ones add nothing new.
-func (prompter *headlessPrompter) keepEventError(err error) {
+func (prompter *HeadlessPrompter) keepEventError(err error) {
 	if err != nil && prompter.firstEventError == nil {
 		prompter.firstEventError = err
 	}
 }
 
-// defaultsOnlyPrompter answers from question defaults only (R09).
-type defaultsOnlyPrompter struct{}
+// DefaultsOnlyPrompter answers from question defaults only (R09).
+type DefaultsOnlyPrompter struct{}
 
 // Ask returns the question's default, or ErrExecAnswerRequired when it has none.
-func (prompter defaultsOnlyPrompter) Ask(question sharedmodels.Question) (sharedmodels.Answer, error) {
+func (prompter DefaultsOnlyPrompter) Ask(question sharedmodels.Question) (sharedmodels.Answer, error) {
 	answer, hasDefault := prompteradapters.DefaultAnswer(question)
 	if !hasDefault {
 		return sharedmodels.Answer{}, executionerrors.NewErrExecAnswerRequired(question.ID, question.Slot)

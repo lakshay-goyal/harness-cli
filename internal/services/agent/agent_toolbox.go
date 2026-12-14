@@ -18,12 +18,12 @@ import (
 	"harness_cli/internal/services/verify"
 )
 
-// maxToolResultLength bounds what one tool result adds to the conversation. Longer results are cut and say so;
+// MaxToolResultLength bounds what one tool result adds to the conversation. Longer results are cut and say so;
 // the agent reads the rest of a file with read_project_file (offset and limit).
-const maxToolResultLength = 12000
+const MaxToolResultLength = 12000
 
-// toolResultCutNotice ends a result that was cut.
-const toolResultCutNotice = "\n… (cut; read the rest with read_project_file using offset and limit, or narrow grep_project / list_project_files)"
+// ToolResultCutNotice ends a result that was cut.
+const ToolResultCutNotice = "\n… (cut; read the rest with read_project_file using offset and limit, or narrow grep_project / list_project_files)"
 
 // ToolboxDependencies are the phase services the agent's tools call. They are the same services the old
 // one-command-per-phase CLI called, so the agent and the hidden commands share one implementation.
@@ -58,13 +58,13 @@ type ToolboxSettings struct {
 	MaxGrepFilesSearched int
 }
 
-// toolHandler runs one tool with its decoded arguments and returns what to show the model.
-type toolHandler func(ctx context.Context, arguments json.RawMessage, prompter shared.Prompter) (any, error)
+// ToolHandler runs one tool with its decoded arguments and returns what to show the model.
+type ToolHandler func(ctx context.Context, arguments json.RawMessage, prompter shared.Prompter) (any, error)
 
 // agentTool is one tool: what the model sees and the code that runs it.
 type agentTool struct {
 	definition openrouteradapters.ToolDefinition
-	handler    toolHandler
+	handler    ToolHandler
 }
 
 // Toolbox holds every tool of the agent, in the order the model sees them.
@@ -82,7 +82,7 @@ func NewToolbox(dependencies ToolboxDependencies, settings ToolboxSettings) *Too
 		toolbox.newTool("start_project", startProjectDescription, startProjectSchema, toolbox.startProject),
 		toolbox.newTool("show_intent", showIntentDescription, noArgumentsSchema, toolbox.showIntent),
 		toolbox.newTool("sign_intent", signIntentDescription, noArgumentsSchema, toolbox.signIntent),
-		toolbox.newTool("run_research", runResearchDescription, runResearchSchema, toolbox.runResearch),
+		toolbox.newTool("run_research", runResearchDescription, runResearchSchema, toolbox.RunResearch),
 		toolbox.newTool("decide_gaps", decideGapsDescription, noArgumentsSchema, toolbox.decideGaps),
 		toolbox.newTool("run_design", runDesignDescription, runDesignSchema, toolbox.runDesign),
 		toolbox.newTool("show_spec", showSpecDescription, noArgumentsSchema, toolbox.showSpec),
@@ -94,9 +94,9 @@ func NewToolbox(dependencies ToolboxDependencies, settings ToolboxSettings) *Too
 		toolbox.newTool("run_simulation", runSimulationDescription, runSimulationSchema, toolbox.runSimulation),
 		toolbox.newTool("collect_acceptance", collectAcceptanceDescription, collectAcceptanceSchema, toolbox.collectAcceptance),
 		toolbox.newTool("render_report", renderReportDescription, noArgumentsSchema, toolbox.renderReport),
-		toolbox.newTool("list_project_files", listProjectFilesDescription, listProjectFilesSchema, toolbox.listProjectFiles),
-		toolbox.newTool("grep_project", grepProjectDescription, grepProjectSchema, toolbox.grepProject),
-		toolbox.newTool("read_project_file", readProjectFileDescription, readProjectFileSchema, toolbox.readProjectFile),
+		toolbox.newTool("list_project_files", listProjectFilesDescription, listProjectFilesSchema, toolbox.ListProjectFiles),
+		toolbox.newTool("grep_project", grepProjectDescription, grepProjectSchema, toolbox.GrepProject),
+		toolbox.newTool("read_project_file", readProjectFileDescription, readProjectFileSchema, toolbox.ReadProjectFile),
 		toolbox.newTool("ask_user", askUserDescription, askUserSchema, toolbox.askUser),
 		toolbox.newTool("remember", rememberDescription, rememberSchema, toolbox.remember),
 		toolbox.newTool("forget_memory", forgetMemoryDescription, forgetMemorySchema, toolbox.forgetMemory),
@@ -105,7 +105,7 @@ func NewToolbox(dependencies ToolboxDependencies, settings ToolboxSettings) *Too
 }
 
 // newTool pairs a definition with its handler.
-func (toolbox *Toolbox) newTool(name string, description string, schema string, handler toolHandler) agentTool {
+func (toolbox *Toolbox) newTool(name string, description string, schema string, handler ToolHandler) agentTool {
 	return agentTool{definition: openrouteradapters.NewToolDefinition(name, description, json.RawMessage(schema)), handler: handler}
 }
 
@@ -172,10 +172,10 @@ func encodeToolOutput(output any) string {
 		}
 		text = string(encoded)
 	}
-	if len(text) <= maxToolResultLength {
+	if len(text) <= MaxToolResultLength {
 		return text
 	}
-	return text[:maxToolResultLength] + toolResultCutNotice
+	return text[:MaxToolResultLength] + ToolResultCutNotice
 }
 
 // decodeToolArguments reads the model's JSON arguments into target.

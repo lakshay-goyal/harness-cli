@@ -113,7 +113,7 @@ Example `agent.event` line:
   `$any_object`. Objects match when every recorded key matches; extra keys are allowed, except inside `result` of a
   sidecar message.
 - Hosts replay the `forge` steps and assert the `sidecar` steps. The Go test
-  (`internal/sidecar/conformance_test.go`) replays the `sidecar` steps through a fake sidecar and asserts the `forge`
+  (`tests/internal/sidecar/conformance_test.go`) replays the `sidecar` steps through a fake sidecar and asserts the `forge`
   steps; its fake announces in hello exactly the methods the `forge` steps call, and `sidecar.shutdown` comes from
   `Client.Close`.
 

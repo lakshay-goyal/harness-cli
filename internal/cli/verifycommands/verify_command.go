@@ -27,8 +27,8 @@ const (
 	verifyBlockedReportLineFormat = "blocked report: %s\n"
 )
 
-// newVerifyCommand builds `forge verify` without the fix loop: it behaves as S54 wrote it.
-func newVerifyCommand(verifyService verify.VerifyService) *cobra.Command {
+// NewVerifyCommand builds `forge verify` without the fix loop: it behaves as S54 wrote it.
+func NewVerifyCommand(verifyService verify.VerifyService) *cobra.Command {
 	return NewVerifyCommandWithFixLoop(verifyService, nil)
 }
 

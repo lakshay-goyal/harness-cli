@@ -14,11 +14,11 @@ import (
 // File and folder permissions for everything Forge writes.
 const (
 	folderPermission       = 0o755
-	filePermission         = 0o644
+	FilePermission         = 0o644
 	secretFilePermission   = 0o600
-	secretTemporaryPattern = ".secret-*" + temporaryFileSuffix
-	// temporaryFilePrefix starts the name of WriteFile's temporary file.
-	temporaryFilePrefix = ".write-"
+	secretTemporaryPattern = ".secret-*" + TemporaryFileSuffix
+	// TemporaryFilePrefix starts the name of WriteFile's temporary file.
+	TemporaryFilePrefix = ".write-"
 )
 
 // LocalFileStore keeps files on the real disk inside rootDirectory.
@@ -53,13 +53,13 @@ func (store *LocalFileStore) WriteFile(relativePath string, data []byte) error {
 	}
 
 	// O_EXCL fails on any entry already at the path, a link included, so nothing a repo shipped is ever opened.
-	temporaryPath := temporaryFilePath(fullPath)
-	temporaryFile, err := os.OpenFile(temporaryPath, os.O_WRONLY|os.O_CREATE|os.O_EXCL, filePermission)
+	temporaryPath := TemporaryFilePath(fullPath)
+	temporaryFile, err := os.OpenFile(temporaryPath, os.O_WRONLY|os.O_CREATE|os.O_EXCL, FilePermission)
 	if err != nil {
 		return err
 	}
 
-	if err := writeAndCloseFile(temporaryFile, data); err != nil {
+	if err := WriteAndCloseFile(temporaryFile, data); err != nil {
 		return errors.Join(err, os.Remove(temporaryPath))
 	}
 	if err := os.Rename(temporaryPath, fullPath); err != nil {
@@ -68,16 +68,16 @@ func (store *LocalFileStore) WriteFile(relativePath string, data []byte) error {
 	return nil
 }
 
-// temporaryFilePath returns a new temporary path in fullPath's folder, for example
+// TemporaryFilePath returns a new temporary path in fullPath's folder, for example
 // ".write-7GQ2M4K3XW5ZB6YH2C4DNLJ3RA.tmp". The random part cannot be guessed, so no stale file or planted link sits
 // at it, and the name leaves out the target's name, so its length never depends on it.
-func temporaryFilePath(fullPath string) string {
-	return filepath.Join(filepath.Dir(fullPath), temporaryFilePrefix+rand.Text()+temporaryFileSuffix)
+func TemporaryFilePath(fullPath string) string {
+	return filepath.Join(filepath.Dir(fullPath), TemporaryFilePrefix+rand.Text()+TemporaryFileSuffix)
 }
 
-// writeAndCloseFile writes data and closes the file, returning the write error joined with any close error,
+// WriteAndCloseFile writes data and closes the file, returning the write error joined with any close error,
 // or the close error.
-func writeAndCloseFile(file *os.File, data []byte) error {
+func WriteAndCloseFile(file *os.File, data []byte) error {
 	if _, err := file.Write(data); err != nil {
 		return errors.Join(err, file.Close())
 	}
@@ -153,7 +153,7 @@ func (store *LocalFileStore) AppendFile(relativePath string, data []byte) error 
 		return err
 	}
 
-	file, err := os.OpenFile(fullPath, os.O_APPEND|os.O_CREATE|os.O_WRONLY, filePermission)
+	file, err := os.OpenFile(fullPath, os.O_APPEND|os.O_CREATE|os.O_WRONLY, FilePermission)
 	if err != nil {
 		return err
 	}
@@ -163,7 +163,7 @@ func (store *LocalFileStore) AppendFile(relativePath string, data []byte) error 
 		return errors.Join(err, file.Close())
 	}
 
-	if err := appendWithoutPartialWrite(file, data, fileInfo.Size()); err != nil {
+	if err := AppendWithoutPartialWrite(file, data, fileInfo.Size()); err != nil {
 		return errors.Join(err, file.Close())
 	}
 
@@ -194,7 +194,7 @@ func (store *LocalFileStore) ListFiles(relativeDirectory string) ([]string, erro
 
 	files := []string{}
 	for _, entry := range entries {
-		if entry.IsDir() || isTemporaryFileName(entry.Name()) {
+		if entry.IsDir() || IsTemporaryFileName(entry.Name()) {
 			continue
 		}
 		files = append(files, path.Join(cleanDirectory, entry.Name()))
@@ -234,10 +234,10 @@ type appendTarget interface {
 	Truncate(size int64) error
 }
 
-// appendWithoutPartialWrite writes data to the end of target. When the write fails it
+// AppendWithoutPartialWrite writes data to the end of target. When the write fails it
 // cuts target back to originalSize and returns the write error (joined with any
 // truncate error, so neither is lost).
-func appendWithoutPartialWrite(target appendTarget, data []byte, originalSize int64) error {
+func AppendWithoutPartialWrite(target appendTarget, data []byte, originalSize int64) error {
 	_, writeError := target.Write(data)
 	if writeError == nil {
 		return nil
@@ -247,9 +247,9 @@ func appendWithoutPartialWrite(target appendTarget, data []byte, originalSize in
 	return errors.Join(writeError, truncateError)
 }
 
-// isTemporaryFileName reports whether a name is one WriteFile uses for its temporary file.
-func isTemporaryFileName(fileName string) bool {
-	return strings.HasSuffix(fileName, temporaryFileSuffix)
+// IsTemporaryFileName reports whether a name is one WriteFile uses for its temporary file.
+func IsTemporaryFileName(fileName string) bool {
+	return strings.HasSuffix(fileName, TemporaryFileSuffix)
 }
 
 // fullPath joins the root folder and the relative path.

@@ -16,7 +16,7 @@ const (
 	keyCheckPath           = "/v1/key"
 	keyCheckTimeout        = 15 * time.Second
 	keyCheckMaxBodyBytes   = 64 << 10
-	authorizationHeader    = "Authorization"
+	AuthorizationHeader    = "Authorization"
 	bearerPrefix           = "Bearer "
 	statusUnauthorized     = http.StatusUnauthorized
 	statusForbidden        = http.StatusForbidden
@@ -70,7 +70,7 @@ func (checker *keyChecker) CheckKey(ctx context.Context, apiKey string) (KeyChec
 	if err != nil {
 		return KeyCheckResult{}, err
 	}
-	request.Header.Set(authorizationHeader, bearerPrefix+apiKey)
+	request.Header.Set(AuthorizationHeader, bearerPrefix+apiKey)
 
 	response, err := checker.httpClient.Do(request)
 	if err != nil {

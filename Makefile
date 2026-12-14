@@ -36,7 +36,7 @@ test-e2e: ## Run end-to-end tests against the real binary
 	go test -tags e2e -timeout $(E2E_TIMEOUT) ./tests/e2e/...
 
 test-race: ## Run Go tests with the race detector (ADR 0005)
-	go test -race ./internal/...
+	go test -race ./tests/internal/... ./internal/...
 
 test-sidecars: ## Run the TypeScript and Python sidecar suites (NOT RUN when the toolchain is missing)
 	./scripts/run_or_not_run.sh typescript-sidecar sidecars/typescript node 22.18 node --test
@@ -47,7 +47,7 @@ test-runtime: ## Run the TypeScript and Python runtime tests under internal/asse
 	PYTHONDONTWRITEBYTECODE=1 ./scripts/run_or_not_run.sh python-runtime internal/assets/python python3 3.11 python3 -m pytest -q -p no:cacheprovider tests
 
 cover: ## Run tests with coverage and fail below MIN_COVERAGE percent
-	go test -coverprofile=coverage.out ./internal/...
+	go test -coverprofile=coverage.out -coverpkg=./internal/... ./tests/internal/...
 	./scripts/check_coverage.sh coverage.out $(MIN_COVERAGE)
 
 fmt: ## Format all Go code

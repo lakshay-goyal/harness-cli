@@ -26,7 +26,7 @@ const terminalPrompterLineEndingBytes = 2
 type TerminalPrompter struct {
 	lineScanner *bufio.Scanner // made once; buffer max = adapters.MaxAnswerTextBytes plus the line ending
 	output      io.Writer
-	echoAnswers bool // true when the input is not an interactive terminal
+	EchoAnswers bool // true when the input is not an interactive terminal
 }
 
 // NewTerminalPrompter makes a prompter that reads lines from input and writes questions to output.
@@ -37,7 +37,7 @@ func NewTerminalPrompter(input io.Reader, output io.Writer) *TerminalPrompter {
 	return &TerminalPrompter{
 		lineScanner: lineScanner,
 		output:      output,
-		echoAnswers: !isInteractiveInput(input),
+		EchoAnswers: !IsInteractiveInput(input),
 	}
 }
 
@@ -85,7 +85,7 @@ func (prompter *TerminalPrompter) askOnce(question sharedmodels.Question) (share
 	if err != nil {
 		return sharedmodels.Answer{}, "", err
 	}
-	if prompter.echoAnswers {
+	if prompter.EchoAnswers {
 		if err := prompter.writeText(sanitizeTerminalText(line) + "\n"); err != nil {
 			return sharedmodels.Answer{}, "", err
 		}
@@ -175,8 +175,8 @@ func isPromptOptionNumber(text string) bool {
 	return true
 }
 
-// isInteractiveInput says whether input is a terminal: an *os.File with the character-device mode.
-func isInteractiveInput(input io.Reader) bool {
+// IsInteractiveInput says whether input is a terminal: an *os.File with the character-device mode.
+func IsInteractiveInput(input io.Reader) bool {
 	file, isFile := input.(*os.File)
 	if !isFile {
 		return false

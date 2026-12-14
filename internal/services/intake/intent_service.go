@@ -142,7 +142,7 @@ func signatureMatchesContentHash(signature *intakemodels.IntentSignature, conten
 
 // computeIntentContentHash hashes the canonical JSON of the contract and returns the raw error when it cannot.
 func computeIntentContentHash(intent *intakemodels.IntentContract) (string, error) {
-	canonicalJSON, err := canonicalIntentJSON(intent)
+	canonicalJSON, err := CanonicalIntentJSON(intent)
 	if err != nil {
 		return "", err
 	}
@@ -150,10 +150,10 @@ func computeIntentContentHash(intent *intakemodels.IntentContract) (string, erro
 	return hex.EncodeToString(digest[:]), nil
 }
 
-// canonicalIntentJSON is Forge canonical JSON of the contract without its signature (spec S04 §4.3):
+// CanonicalIntentJSON is Forge canonical JSON of the contract without its signature (spec S04 §4.3):
 // marshal, decode into plain values (map keys then come out sorted), encode without HTML escaping,
 // and drop the final newline. Key order, comments and YAML style therefore never change the result.
-func canonicalIntentJSON(intent *intakemodels.IntentContract) ([]byte, error) {
+func CanonicalIntentJSON(intent *intakemodels.IntentContract) ([]byte, error) {
 	unsignedIntent := *intent
 	unsignedIntent.Signature = nil
 

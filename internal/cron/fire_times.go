@@ -39,7 +39,7 @@ func CountFireTimes(schedule Schedule, location *time.Location, from, until time
 func appendFireTimesOfDay(fireTimes []time.Time, schedule Schedule, location *time.Location, date time.Time, from time.Time, until time.Time) []time.Time {
 	for _, hour := range schedule.Hours {
 		for _, minute := range schedule.Minutes {
-			instant := resolveWallClock(date.Year(), date.Month(), date.Day(), hour, minute, location)
+			instant := ResolveWallClock(date.Year(), date.Month(), date.Day(), hour, minute, location)
 			if !instant.After(from) || instant.After(until) {
 				continue
 			}

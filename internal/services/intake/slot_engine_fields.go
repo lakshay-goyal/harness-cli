@@ -144,8 +144,8 @@ func appendNewConstraints(intent *intakemodels.IntentContract, values []string) 
 	}
 }
 
-// findAssumption returns the first assumption recorded for the slot.
-func findAssumption(intent *intakemodels.IntentContract, slotID string) (intakemodels.Assumption, bool) {
+// FindAssumption returns the first assumption recorded for the slot.
+func FindAssumption(intent *intakemodels.IntentContract, slotID string) (intakemodels.Assumption, bool) {
 	for _, assumption := range intent.Assumptions {
 		if assumption.Slot == slotID {
 			return assumption, true

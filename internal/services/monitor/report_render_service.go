@@ -220,20 +220,22 @@ func (service *reportRenderService) pickOutputPlace(options ReportRenderOptions,
 
 type statusView struct{ Symbol, Word, ClassName string } // ClassName comes from a fixed list only
 
-type reportPageView struct {
+// ReportPageView is the data the HTML report template renders.
+type ReportPageView struct {
 	Workflow, SpecHash, CreatedAt, MandatoryLayers string
 	Verdict                                        statusView
 	VerdictMeaning                                 string // "" for pass and pass_with_warnings
 	ShowBanner                                     bool
 	JudgeFellBack                                  bool
-	Attention                                      []attentionItemView
+	Attention                                      []AttentionItemView
 	Ladder                                         []ladderRowView
-	LayerSections                                  []layerSectionView
+	LayerSections                                  []LayerSectionView
 	BuildCost, MonthlyCost                         string
 	Diagram                                        *diagramSectionView // nil means no "Workflow diagram" section
 }
 
-type attentionItemView struct {
+// AttentionItemView is one item in the report attention list.
+type AttentionItemView struct {
 	Subject string
 	Status  statusView
 	Message string
@@ -246,7 +248,8 @@ type ladderRowView struct {
 	Summary       string
 }
 
-type layerSectionView struct {
+// LayerSectionView is one layer section of the report.
+type LayerSectionView struct {
 	LayerID, Name string
 	Nodes         []nodeRowView
 	Edges         []edgeRowView
@@ -301,16 +304,16 @@ type reportViewBuilder struct {
 	secretScanner shared.SecretScanner
 }
 
-// buildReportPageView builds the view with the built-in secret scanner. RenderHTML does not call it;
+// BuildReportPageView builds the view with the built-in secret scanner. RenderHTML does not call it;
 // it exists so view tests can build a view without a service.
-func buildReportPageView(report *verifymodels.VerifyReport) reportPageView {
+func BuildReportPageView(report *verifymodels.VerifyReport) ReportPageView {
 	return reportViewBuilder{}.buildPageView(report)
 }
 
 // buildPageView builds the whole page view from a report.
-func (builder reportViewBuilder) buildPageView(report *verifymodels.VerifyReport) reportPageView {
+func (builder reportViewBuilder) buildPageView(report *verifymodels.VerifyReport) ReportPageView {
 	verdictView, verdictMeaning, verdictPasses := reportVerdictView(report.Verdict)
-	view := reportPageView{
+	view := ReportPageView{
 		Workflow:        builder.cleanText(report.Workflow),
 		SpecHash:        builder.cleanText(report.SpecHash),
 		CreatedAt:       report.CreatedAt.UTC().Format(reportHeaderTimeLayout),
@@ -326,7 +329,7 @@ func (builder reportViewBuilder) buildPageView(report *verifymodels.VerifyReport
 	}
 	view.Attention = builder.buildAttention(report)
 	if len(view.Attention) == 0 && !verdictPasses {
-		view.Attention = []attentionItemView{{
+		view.Attention = []AttentionItemView{{
 			Subject: "Verdict " + verdictView.Word + ": " + verdictMeaning,
 			Status:  verdictView,
 		}}
@@ -523,14 +526,14 @@ func countPassingEdges(edges []verifymodels.EdgeResult) int {
 }
 
 // buildLayerSections makes a section for every layer that has details, in ladder order.
-func (builder reportViewBuilder) buildLayerSections(report *verifymodels.VerifyReport) []layerSectionView {
-	sections := []layerSectionView{}
+func (builder reportViewBuilder) buildLayerSections(report *verifymodels.VerifyReport) []LayerSectionView {
+	sections := []LayerSectionView{}
 	for _, layer := range reportLadderLayers() {
 		result, found := report.Layers[layer.ID]
 		if !found || !layerHasDetails(result) {
 			continue
 		}
-		section := layerSectionView{LayerID: layer.ID, Name: layer.Name}
+		section := LayerSectionView{LayerID: layer.ID, Name: layer.Name}
 		section.Nodes = builder.buildNodeRows(result.Nodes)
 		section.Edges = builder.buildEdgeRows(result.Edges)
 		section.Simulation = builder.buildSimulation(result.Simulation)
@@ -659,13 +662,13 @@ func (builder reportViewBuilder) failureText(failure sharedmodels.CheckFailure) 
 }
 
 // buildAttention lists everything that is not a pass, in layer order L0-L5.
-func (builder reportViewBuilder) buildAttention(report *verifymodels.VerifyReport) []attentionItemView {
-	items := []attentionItemView{}
+func (builder reportViewBuilder) buildAttention(report *verifymodels.VerifyReport) []AttentionItemView {
+	items := []AttentionItemView{}
 	for _, layer := range reportLadderLayers() {
 		result, found := report.Layers[layer.ID]
 		if !found {
 			if reportLayerIsMandatory(report, layer.ID) {
-				items = append(items, attentionItemView{
+				items = append(items, AttentionItemView{
 					Subject: layer.ID + " " + layer.Name + " did not run (mandatory)",
 					Status:  reportStatusView(sharedmodels.CheckStatusUnknown),
 					Message: reportNoEvidenceMessage,
@@ -679,8 +682,8 @@ func (builder reportViewBuilder) buildAttention(report *verifymodels.VerifyRepor
 }
 
 // layerAttention lists the layer itself, then its nodes, edges, simulation failures and criteria.
-func (builder reportViewBuilder) layerAttention(layer reportLayerInfo, result verifymodels.LayerResult) []attentionItemView {
-	items := []attentionItemView{}
+func (builder reportViewBuilder) layerAttention(layer reportLayerInfo, result verifymodels.LayerResult) []AttentionItemView {
+	items := []AttentionItemView{}
 	if reportStatusNeedsAttention(result.Status) {
 		items = append(items, builder.attentionItem(layer.ID+" "+layer.Name, result.Status, nil, result.Notes))
 	}
@@ -709,8 +712,8 @@ func (builder reportViewBuilder) layerAttention(layer reportLayerInfo, result ve
 }
 
 // attentionItem builds one item; the message is the first failure, else the first non-blank note.
-func (builder reportViewBuilder) attentionItem(subject string, status sharedmodels.CheckStatus, failures []sharedmodels.CheckFailure, notes []string) attentionItemView {
-	item := attentionItemView{Subject: subject, Status: reportStatusView(status)}
+func (builder reportViewBuilder) attentionItem(subject string, status sharedmodels.CheckStatus, failures []sharedmodels.CheckFailure, notes []string) AttentionItemView {
+	item := AttentionItemView{Subject: subject, Status: reportStatusView(status)}
 	if len(failures) > 0 {
 		item.Message = builder.failureMessage(failures[0])
 		return item

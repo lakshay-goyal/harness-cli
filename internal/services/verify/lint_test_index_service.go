@@ -28,7 +28,7 @@ type testIndexedSpecLintService struct {
 	clock              func() time.Time
 	logger             *slog.Logger
 	buildStateReader   LintBuildStateReader
-	evidence           lintTestEvidence
+	evidence           LintTestEvidence
 }
 
 // NewTestIndexedSpecLintService lints like NewSpecLintService, and after a passed build also gives L0-07 the real test ids.
@@ -53,10 +53,10 @@ func NewTestIndexedSpecLintService(
 		clock:              clock,
 		logger:             logger,
 		buildStateReader:   buildStateReader,
-		evidence: lintTestEvidence{
-			projectFileStore: projectFileStore,
-			evalRepository:   evalRepository,
-			trajectorySource: trajectorySource,
+		evidence: LintTestEvidence{
+			ProjectFileStore: projectFileStore,
+			EvalRepository:   evalRepository,
+			TrajectorySource: trajectorySource,
 		},
 	}
 }
@@ -81,7 +81,7 @@ func (service *testIndexedSpecLintService) LintSpec(specPath string) (designmode
 	}
 
 	// 4. Before a finished build there are no generated tests: lint exactly like S12.
-	if !isBuildDone(state) {
+	if !IsBuildDone(state) {
 		return service.plainService.LintSpec(cleanSpecPath)
 	}
 
@@ -90,7 +90,7 @@ func (service *testIndexedSpecLintService) LintSpec(specPath string) (designmode
 	if err != nil {
 		return emptyLintReport(cleanSpecPath), err
 	}
-	index, pendingCount, err := buildLintTestIndex(spec, service.evidence, isVerifyPassed(state))
+	index, pendingCount, err := BuildLintTestIndex(spec, service.evidence, IsVerifyPassed(state))
 	if err != nil {
 		service.logger.Error("building the lint test index failed", "spec", cleanSpecPath, "error", err)
 		return emptyLintReport(cleanSpecPath), err
@@ -101,7 +101,7 @@ func (service *testIndexedSpecLintService) LintSpec(specPath string) (designmode
 	if len(index) == 0 {
 		return service.plainService.LintSpec(cleanSpecPath)
 	}
-	indexedRules := withTestIndex(service.rules, index)
+	indexedRules := WithTestIndex(service.rules, index)
 	return design.NewSpecLintService(service.specRepository, service.intentRepository, service.researchRepository,
 		indexedRules, service.clock, service.logger).LintSpec(cleanSpecPath)
 }
@@ -159,8 +159,8 @@ func emptyLintReport(specPath string) designmodels.LintReport {
 	return designmodels.LintReport{SpecPath: specPath, Findings: []designmodels.LintFinding{}, Passed: false}
 }
 
-// withTestIndex returns each rule wrapped so it sees the index. It returns the rules unchanged when index is empty.
-func withTestIndex(rules []lintrules.Rule, index map[string][]string) []lintrules.Rule {
+// WithTestIndex returns each rule wrapped so it sees the index. It returns the rules unchanged when index is empty.
+func WithTestIndex(rules []lintrules.Rule, index map[string][]string) []lintrules.Rule {
 	if len(index) == 0 {
 		return rules
 	}

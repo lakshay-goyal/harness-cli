@@ -16,21 +16,21 @@ argument-hint: "<domain name, e.g. intent> <short purpose>"
    |---|---|---|
    | 1 | `internal/models/<phase>models/<thing>.go` | `models/sharedmodels/project_state.go` |
    | 2 | `internal/apperrors/<phase>errors/<domain>_errors.go` | `apperrors/sharederrors/project_errors.go` |
-   | 3 | `internal/repositories/<phase>repositories/<domain>_repository.go` (+ `_test.go`) | `repositories/sharedrepositories/project_repository.go` |
-   | 4 | `internal/requests/<action>_<domain>_request.go` (+ `_test.go`) | `requests/init_project_request.go` |
-   | 5 | `internal/services/<phase>/<domain>_service.go` + `<domain>_service_guards.go` (+ `_test.go`); pick the phase folder by the rule in AGENTS.md §3 | `services/shared/project_service*.go` |
+   | 3 | `internal/repositories/<phase>repositories/<domain>_repository.go` (+ `tests/internal/repositories/<phase>repositories/<domain>_repository_test.go`) | `repositories/sharedrepositories/project_repository.go` |
+   | 4 | `internal/requests/<action>_<domain>_request.go` (+ `tests/internal/requests/<action>_<domain>_request_test.go`) | `requests/init_project_request.go` |
+   | 5 | `internal/services/<phase>/<domain>_service.go` + `<domain>_service_guards.go` (+ `tests/internal/services/<phase>/<domain>_service_test.go`); pick the phase folder by the rule in AGENTS.md §3 | `services/shared/project_service*.go` |
    | 6 | `internal/dtos/<phase>dtos/<domain>_<view>_dto.go` | `dtos/shareddtos/project_status_dto.go` |
-   | 7 | `internal/mappers/<phase>mappers/<domain>_mapper.go` (+ `_test.go`) | `mappers/sharedmappers/project_mapper.go` |
+   | 7 | `internal/mappers/<phase>mappers/<domain>_mapper.go` (+ `tests/internal/mappers/<phase>mappers/<domain>_mapper_test.go`) | `mappers/sharedmappers/project_mapper.go` |
    | 8 | `internal/cli/<phase>commands/<action>_command.go` (the latest service phase it calls) | `cli/sharedcommands/init_command.go` (use the `add-command` skill) |
 4. **Wire it**: add the repository and service to `internal/app/app.go` (a new field on `App`, built in
    `NewAppWithDependencies`) and the command to `internal/cli/root_command.go`.
-5. Add command tests in `internal/cli/<phase>commands/<name>_command_test.go` (via `clitest.RunCommand` from `internal/cli/clitest`) and an e2e test (the `e2e-test` skill).
+5. Add command tests in `tests/internal/cli/<phase>commands/<name>_command_test.go` (via `clitest.RunCommand` from `internal/cli/clitest`) and an e2e test (the `e2e-test` skill).
 6. Add or update `docs/features/<NNN>-<slug>/README.md` with a "files by layer" table, like `001-project-init`.
 
 ## Checks
 ```bash
 go build ./... && go vet ./...
-go test ./internal/...
+go test ./tests/internal/...
 grep -n "<Domain>Service" internal/app/app.go      # must print the wiring line
 make verify
 ```

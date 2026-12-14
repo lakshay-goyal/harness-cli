@@ -18,8 +18,8 @@ import (
 
 // Limits of a spec review verdict. They match the embedded schema.
 const (
-	maximumSpecReviewFindings = 50
-	maximumFindingTextLength  = 1000
+	MaximumSpecReviewFindings = 50
+	MaximumFindingTextLength  = 1000
 	specReviewAttempts        = 2
 	// maximumReportedFieldNameLength cuts a field name from the model before it goes into a reason.
 	maximumReportedFieldNameLength = 64
@@ -70,8 +70,8 @@ func splitSpecReviewVerdict(verdictJSON []byte) ([]json.RawMessage, error) {
 	if !specReviewStartsWith(rawList, '[') || json.Unmarshal(rawList, &rawFindings) != nil {
 		return nil, designerrors.NewErrSpecReviewVerdictInvalid("findings must be an array")
 	}
-	if len(rawFindings) > maximumSpecReviewFindings {
-		return nil, designerrors.NewErrSpecReviewVerdictInvalid(fmt.Sprintf("findings must have at most %d items", maximumSpecReviewFindings))
+	if len(rawFindings) > MaximumSpecReviewFindings {
+		return nil, designerrors.NewErrSpecReviewVerdictInvalid(fmt.Sprintf("findings must have at most %d items", MaximumSpecReviewFindings))
 	}
 	return rawFindings, nil
 }
@@ -193,8 +193,8 @@ func checkSpecReviewTextLength(label string, text string) error {
 	if strings.TrimSpace(text) == "" {
 		return designerrors.NewErrSpecReviewVerdictInvalid(label + " must not be blank")
 	}
-	if utf8.RuneCountInString(text) > maximumFindingTextLength {
-		return designerrors.NewErrSpecReviewVerdictInvalid(fmt.Sprintf("%s must be at most %d characters", label, maximumFindingTextLength))
+	if utf8.RuneCountInString(text) > MaximumFindingTextLength {
+		return designerrors.NewErrSpecReviewVerdictInvalid(fmt.Sprintf("%s must be at most %d characters", label, MaximumFindingTextLength))
 	}
 	return nil
 }

@@ -19,9 +19,9 @@ import (
 
 // The three files an n8n compile writes, and the names and limits its workflow uses.
 const (
-	n8nReportPath       = "n8n/compile-report.json"
-	n8nWorkflowPath     = "n8n/workflow.json"
-	n8nMockWorkflowPath = "n8n/workflow.mock.json"
+	N8nReportPath       = "n8n/compile-report.json"
+	N8nWorkflowPath     = "n8n/workflow.json"
+	N8nMockWorkflowPath = "n8n/workflow.mock.json"
 	n8nTriggerName      = "Trigger"
 	n8nModelNameSuffix  = " model"
 	n8nCredentialPrefix = "forge "
@@ -637,7 +637,7 @@ func writeN8nFiles(out storage.FileStore, report buildmodels.N8nCompileReport, w
 	files := []struct {
 		path  string
 		value any
-	}{{n8nReportPath, report}, {n8nWorkflowPath, workflow}, {n8nMockWorkflowPath, mockWorkflow}}
+	}{{N8nReportPath, report}, {N8nWorkflowPath, workflow}, {N8nMockWorkflowPath, mockWorkflow}}
 	for _, file := range files {
 		content, err := json.MarshalIndent(file.value, "", "  ")
 		if err != nil {
@@ -655,7 +655,7 @@ func buildN8nCompileResult(spec *designmodels.WorkflowSpec, specHash string, out
 	return buildmodels.CompileResult{
 		Target:         buildmodels.CompileTargetN8n,
 		OutDirectory:   outDirectory,
-		Files:          []string{n8nReportPath, n8nWorkflowPath, n8nMockWorkflowPath},
+		Files:          []string{N8nReportPath, N8nWorkflowPath, N8nMockWorkflowPath},
 		TemplatedFiles: 3,
 		LLMFiles:       0,
 		LLMOwnedFiles:  []string{},

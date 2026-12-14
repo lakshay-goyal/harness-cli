@@ -51,10 +51,11 @@ func NodeTestFilePath(nodeID string) string {
 	return NodeTestDirectory + "/" + nodeID + nodeTestFileSuffix
 }
 
-type l1RunnerService struct {
+// L1RunnerServiceImpl is the default L1RunnerService implementation.
+type L1RunnerServiceImpl struct {
 	specService    design.SpecService
-	testFileRunner *NodeTestFileRunner
-	settings       L1RunnerSettings
+	TestFileRunner *NodeTestFileRunner
+	Settings       L1RunnerSettings
 	logger         *slog.Logger
 }
 
@@ -65,16 +66,16 @@ func NewL1RunnerService(
 	settings L1RunnerSettings,
 	logger *slog.Logger,
 ) L1RunnerService {
-	return &l1RunnerService{
+	return &L1RunnerServiceImpl{
 		specService:    specService,
-		testFileRunner: testFileRunner,
-		settings:       settings,
+		TestFileRunner: testFileRunner,
+		Settings:       settings,
 		logger:         logger,
 	}
 }
 
 // RunNodeTests runs the test file of each chosen node and returns the L1 layer.
-func (service *l1RunnerService) RunNodeTests(ctx context.Context, nodeIDs []string) (verifymodels.LayerResult, error) {
+func (service *L1RunnerServiceImpl) RunNodeTests(ctx context.Context, nodeIDs []string) (verifymodels.LayerResult, error) {
 	// 1. Stop at once when the run is already cancelled.
 	if err := guardContextIsNotDone(ctx); err != nil {
 		return verifymodels.LayerResult{}, err
@@ -96,7 +97,7 @@ func (service *l1RunnerService) RunNodeTests(ctx context.Context, nodeIDs []stri
 	}
 
 	// 4. Ask node for its version once. When node is missing, every node is error_infra.
-	nodeVersion, versionError := service.testFileRunner.CheckVersion(ctx)
+	nodeVersion, versionError := service.TestFileRunner.CheckVersion(ctx)
 	if versionError != nil {
 		return service.buildLayerWhenNodeIsMissing(ctx, selectedNodes, versionError)
 	}
@@ -114,18 +115,18 @@ func (service *l1RunnerService) RunNodeTests(ctx context.Context, nodeIDs []stri
 }
 
 // buildLayerWithoutNodes returns the unknown layer of a spec without nodes and logs it.
-func (service *l1RunnerService) buildLayerWithoutNodes() verifymodels.LayerResult {
+func (service *L1RunnerServiceImpl) buildLayerWithoutNodes() verifymodels.LayerResult {
 	layer := verifymodels.LayerResult{Status: sharedmodels.CheckStatusUnknown, Notes: []string{noNodesNote}}
 	service.logLayerFinished(layer)
 	return layer
 }
 
 // specPath returns the configured spec path or the default one.
-func (service *l1RunnerService) specPath() string {
-	if strings.TrimSpace(service.settings.SpecPath) == "" {
+func (service *L1RunnerServiceImpl) specPath() string {
+	if strings.TrimSpace(service.Settings.SpecPath) == "" {
 		return designmodels.DefaultSpecPath
 	}
-	return service.settings.SpecPath
+	return service.Settings.SpecPath
 }
 
 // selectNodesToRun returns the chosen nodes in spec order, each once. Without ids it returns every node.
@@ -155,7 +156,7 @@ func selectNodesToRun(spec *designmodels.WorkflowSpec, nodeIDs []string) ([]desi
 
 // buildLayerWhenNodeIsMissing returns the context error when the run was cancelled,
 // otherwise a layer where every node is error_infra.
-func (service *l1RunnerService) buildLayerWhenNodeIsMissing(ctx context.Context, nodes []designmodels.SpecNode, versionError error) (verifymodels.LayerResult, error) {
+func (service *L1RunnerServiceImpl) buildLayerWhenNodeIsMissing(ctx context.Context, nodes []designmodels.SpecNode, versionError error) (verifymodels.LayerResult, error) {
 	if err := guardContextIsNotDone(ctx); err != nil {
 		return verifymodels.LayerResult{}, err
 	}
@@ -179,14 +180,14 @@ func nodeUnavailableResults(nodes []designmodels.SpecNode, versionError error) [
 
 // l1NodeTask runs the test file of one node and keeps the result.
 type l1NodeTask struct {
-	service *l1RunnerService
+	service *L1RunnerServiceImpl
 	node    designmodels.SpecNode
 	result  verifymodels.NodeResult
 }
 
 // run runs the node's test file. It returns an error only when ctx is done.
 func (task *l1NodeTask) run(ctx context.Context) error {
-	fileResult, err := task.service.testFileRunner.RunTestFile(ctx, NodeTestFilePath(task.node.ID))
+	fileResult, err := task.service.TestFileRunner.RunTestFile(ctx, NodeTestFilePath(task.node.ID))
 	if err != nil {
 		return err
 	}
@@ -196,7 +197,7 @@ func (task *l1NodeTask) run(ctx context.Context) error {
 
 // runNodeTestFiles runs one test file per node and returns the results in the order of nodes.
 // It returns the context's error when the run is cancelled.
-func (service *l1RunnerService) runNodeTestFiles(ctx context.Context, nodes []designmodels.SpecNode) ([]verifymodels.NodeResult, error) {
+func (service *L1RunnerServiceImpl) runNodeTestFiles(ctx context.Context, nodes []designmodels.SpecNode) ([]verifymodels.NodeResult, error) {
 	nodeTasks := []*l1NodeTask{}
 	taskFunctions := []func(context.Context) error{}
 	for _, node := range nodes {
@@ -205,7 +206,7 @@ func (service *l1RunnerService) runNodeTestFiles(ctx context.Context, nodes []de
 		taskFunctions = append(taskFunctions, task.run)
 	}
 
-	taskErrors := shared.RunBounded(ctx, taskFunctions, service.workerLimit())
+	taskErrors := shared.RunBounded(ctx, taskFunctions, service.WorkerLimit())
 	for _, taskError := range taskErrors {
 		if taskError != nil {
 			return nil, taskError
@@ -219,12 +220,12 @@ func (service *l1RunnerService) runNodeTestFiles(ctx context.Context, nodes []de
 	return nodeResults, nil
 }
 
-// workerLimit returns the configured number of workers, or the default when it is below 1.
-func (service *l1RunnerService) workerLimit() int {
-	if service.settings.WorkerLimit < 1 {
+// WorkerLimit returns the configured number of workers, or the default when it is below 1.
+func (service *L1RunnerServiceImpl) WorkerLimit() int {
+	if service.Settings.WorkerLimit < 1 {
 		return DefaultL1WorkerLimit
 	}
-	return service.settings.WorkerLimit
+	return service.Settings.WorkerLimit
 }
 
 // attachNodeIdentity sets the node's id and kind on its result and the node id on each failure.
@@ -252,7 +253,7 @@ func buildL1Layer(nodeResults []verifymodels.NodeResult, nodeVersion string) ver
 
 // logLayerFinished logs one info record, and one warn record per node that could not run.
 // It logs ids and statuses only, never test output.
-func (service *l1RunnerService) logLayerFinished(layer verifymodels.LayerResult) {
+func (service *L1RunnerServiceImpl) logLayerFinished(layer verifymodels.LayerResult) {
 	service.logger.Info("l1 tests finished", "status", string(layer.Status), "nodes", len(layer.Nodes))
 	for _, nodeResult := range layer.Nodes {
 		if nodeResult.Status == sharedmodels.CheckStatusErrorInfra {

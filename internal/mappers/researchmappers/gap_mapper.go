@@ -57,7 +57,7 @@ func toGapReferenceStepDTOs(reference *researchmodels.ReferenceWorkflow) []resea
 	for _, step := range reference.Steps {
 		stepDTOs = append(stepDTOs, researchdtos.ReferenceStepDTO{
 			Order:    step.Order,
-			Text:     sanitizeGapText(step.Text),
+			Text:     SanitizeGapText(step.Text),
 			ClaimIDs: copyGapClaimIDs(step.ClaimIDs),
 		})
 	}
@@ -67,13 +67,13 @@ func toGapReferenceStepDTOs(reference *researchmodels.ReferenceWorkflow) []resea
 // toGapDTO copies one gap with every text sanitised.
 func toGapDTO(gap researchmodels.Gap) researchdtos.GapDTO {
 	return researchdtos.GapDTO{
-		ID:           sanitizeGapText(gap.ID),
-		Severity:     sanitizeGapText(gap.Severity),
-		RequestSays:  sanitizeGapText(gap.RequestSays),
-		PracticeSays: sanitizeGapText(gap.PracticeSays),
+		ID:           SanitizeGapText(gap.ID),
+		Severity:     SanitizeGapText(gap.Severity),
+		RequestSays:  SanitizeGapText(gap.RequestSays),
+		PracticeSays: SanitizeGapText(gap.PracticeSays),
 		ClaimIDs:     copyGapClaimIDs(gap.ClaimIDs),
-		Decision:     sanitizeGapText(gap.Decision),
-		Reason:       sanitizeGapText(gap.Reason),
+		Decision:     SanitizeGapText(gap.Decision),
+		Reason:       SanitizeGapText(gap.Reason),
 		Override:     gap.Override,
 	}
 }
@@ -97,7 +97,7 @@ func addGapToCounts(analysisDTO *researchdtos.GapAnalysisDTO, gap researchmodels
 func copyGapClaimIDs(claimIDs []string) []string {
 	copied := []string{}
 	for _, claimID := range claimIDs {
-		copied = append(copied, sanitizeGapText(claimID))
+		copied = append(copied, SanitizeGapText(claimID))
 	}
 	return copied
 }
@@ -105,12 +105,12 @@ func copyGapClaimIDs(claimIDs []string) []string {
 // ToPlainGapText makes model text safe for a terminal with the same rule as every gap DTO, so the gap
 // questions the service asks are cleaned exactly like the rows `forge gaps` prints.
 func ToPlainGapText(text string) string {
-	return sanitizeGapText(text)
+	return SanitizeGapText(text)
 }
 
-// sanitizeGapText makes model text safe for a terminal: newlines and tabs become one space, every other
+// SanitizeGapText makes model text safe for a terminal: newlines and tabs become one space, every other
 // control character (ESC, BEL, carriage return, DEL, C1 codes) is dropped, and the ends are trimmed.
-func sanitizeGapText(text string) string {
+func SanitizeGapText(text string) string {
 	var cleaned strings.Builder
 	for _, character := range text {
 		if character == '\n' || character == '\t' {

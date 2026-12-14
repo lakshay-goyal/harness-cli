@@ -24,8 +24,8 @@ const (
 	monitorAlertsFormat       = "alerts written: %d\n"
 )
 
-// newMonitorCommand builds `forge monitor` without failure notifications (S55's shape).
-func newMonitorCommand(monitorService monitor.MonitorService) *cobra.Command {
+// NewMonitorCommand builds `forge monitor` without failure notifications (S55's shape).
+func NewMonitorCommand(monitorService monitor.MonitorService) *cobra.Command {
 	return NewMonitorCommandWithNotifications(monitorService, nil)
 }
 

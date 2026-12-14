@@ -91,8 +91,8 @@ const (
 	claimRecheckProblemSeparator = ": "
 )
 
-// decodeClaimRecheckOutput returns the one claim, nil for an empty list, or the first broken rule's path.
-func decodeClaimRecheckOutput(outputJSON []byte, facet string) (*claimRecheckOutputClaim, string) {
+// DecodeClaimRecheckOutput returns the one claim, nil for an empty list, or the first broken rule's path.
+func DecodeClaimRecheckOutput(outputJSON []byte, facet string) (*ClaimRecheckOutputClaim, string) {
 	output, isOneObject := decodeClaimRecheckObject(outputJSON)
 	if !isOneObject {
 		return nil, claimRecheckPathOutput
@@ -113,7 +113,7 @@ func decodeClaimRecheckOutput(outputJSON []byte, facet string) (*claimRecheckOut
 }
 
 // checkClaimRecheckAnswer applies S30's field rules to the answered claim and returns the broken path, or "".
-func checkClaimRecheckAnswer(answer claimRecheckOutputClaim) string {
+func checkClaimRecheckAnswer(answer ClaimRecheckOutputClaim) string {
 	facetClaim := research.FacetClaimOutput{Claim: answer.Claim, Level: answer.Level, AppliesTo: answer.AppliesTo}
 	for _, source := range answer.Sources {
 		facetClaim.Sources = append(facetClaim.Sources, research.FacetSourceOutput(source))

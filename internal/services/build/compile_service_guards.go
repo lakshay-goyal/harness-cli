@@ -98,9 +98,9 @@ func parseNodeVersion(versionText string) ([3]int, bool) {
 	return version, true
 }
 
-// evaluateCompileCheck passes only when node exited 0 and its first stdout line is exactly
+// EvaluateCompileCheck passes only when node exited 0 and its first stdout line is exactly
 // {"ok":true,"nodes":<n>,"spec_hash":"<hash>"}; later lines are ignored.
-func evaluateCompileCheck(result processadapters.NodeRunResult, nodeCount int, specHash string) error {
+func EvaluateCompileCheck(result processadapters.NodeRunResult, nodeCount int, specHash string) error {
 	if result.ExitCode != 0 {
 		return builderrors.NewErrCompileCheckFailed(result.ExitCode, NodeFailureLine(string(result.Stderr)))
 	}

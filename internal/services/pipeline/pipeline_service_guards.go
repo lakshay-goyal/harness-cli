@@ -113,9 +113,9 @@ func checkPhaseAfterStep(phase sharedmodels.ProjectPhase, state *sharedmodels.Pr
 	return pipelineerrors.NewErrPipelinePhaseBlocked(string(phase), string(status), reason)
 }
 
-// guardSecretsFilled pauses at the phase while any secret name has no value yet. The pause names the secrets,
+// GuardSecretsFilled pauses at the phase while any secret name has no value yet. The pause names the secrets,
 // never a value, and waits at the phase's own gate so forge resume starts the phase again (feature 006).
-func guardSecretsFilled(phase sharedmodels.ProjectPhase, missingNames []string) error {
+func GuardSecretsFilled(phase sharedmodels.ProjectPhase, missingNames []string) error {
 	if len(missingNames) == 0 {
 		return nil
 	}

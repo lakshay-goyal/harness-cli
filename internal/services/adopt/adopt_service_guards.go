@@ -66,7 +66,7 @@ func validateAdoptPath(sourcePath string) error {
 }
 
 // guardAdoptCanStart checks the project exists, intake has not started, and no intent or spec is saved yet (R03).
-func (service *adoptService) guardAdoptCanStart() error {
+func (service *AdoptServiceImpl) guardAdoptCanStart() error {
 	state, err := service.phaseService.CurrentState()
 	if err != nil {
 		return err
@@ -94,7 +94,7 @@ func refuseWhenAdoptFileExists(exists bool, err error, fileName string) error {
 }
 
 // loadAdoptSource works out the kind of the file, then reads it.
-func (service *adoptService) loadAdoptSource(request AdoptRequest) (string, []byte, error) {
+func (service *AdoptServiceImpl) loadAdoptSource(request AdoptRequest) (string, []byte, error) {
 	kind, err := resolveAdoptKind(request)
 	if err != nil {
 		return "", nil, err
@@ -107,7 +107,7 @@ func (service *adoptService) loadAdoptSource(request AdoptRequest) (string, []by
 }
 
 // guardAdoptCanWrite checks the run is not cancelled and no prompt file is in the way.
-func (service *adoptService) guardAdoptCanWrite(ctx context.Context, prompts []adoptmodels.AdoptPrompt) error {
+func (service *AdoptServiceImpl) guardAdoptCanWrite(ctx context.Context, prompts []adoptmodels.AdoptPrompt) error {
 	if err := guardAdoptNotCancelled(ctx); err != nil {
 		return err
 	}
@@ -132,7 +132,7 @@ func resolveAdoptKind(request AdoptRequest) (string, error) {
 }
 
 // readAdoptSource reads the file from the project folder and checks its size against the limit of its kind (R04).
-func (service *adoptService) readAdoptSource(sourcePath string, kind string) ([]byte, error) {
+func (service *AdoptServiceImpl) readAdoptSource(sourcePath string, kind string) ([]byte, error) {
 	exists, err := service.projectFileStore.FileExists(sourcePath)
 	if err != nil {
 		return nil, adopterrors.NewErrLoadingAdoptSource(sourcePath, err)
@@ -144,9 +144,9 @@ func (service *adoptService) readAdoptSource(sourcePath string, kind string) ([]
 	if err != nil {
 		return nil, adopterrors.NewErrLoadingAdoptSource(sourcePath, err)
 	}
-	limit := int64(maxAdoptN8nBytes)
+	limit := int64(MaxAdoptN8nBytes)
 	if kind == AdoptKindScript {
-		limit = int64(maxAdoptScriptBytes)
+		limit = int64(MaxAdoptScriptBytes)
 	}
 	if int64(len(data)) > limit {
 		return nil, adopterrors.NewErrAdoptSourceTooLarge(sourcePath, int64(len(data)), limit)
@@ -155,7 +155,7 @@ func (service *adoptService) readAdoptSource(sourcePath string, kind string) ([]
 }
 
 // guardAdoptedSpecIsValid runs the S05 rules on the built spec (R17).
-func (service *adoptService) guardAdoptedSpecIsValid(spec *designmodels.WorkflowSpec) error {
+func (service *AdoptServiceImpl) guardAdoptedSpecIsValid(spec *designmodels.WorkflowSpec) error {
 	problems := []string{}
 	for _, problem := range service.specService.CheckSpec(spec) {
 		problems = append(problems, problem.Path+": "+problem.Message)
@@ -167,7 +167,7 @@ func (service *adoptService) guardAdoptedSpecIsValid(spec *designmodels.Workflow
 }
 
 // guardAdoptedIntentIsValid runs the S04 rules on the built intent (R18).
-func (service *adoptService) guardAdoptedIntentIsValid(intent *intakemodels.IntentContract) error {
+func (service *AdoptServiceImpl) guardAdoptedIntentIsValid(intent *intakemodels.IntentContract) error {
 	problems := []string{}
 	for _, problem := range service.intentService.CheckIntent(intent) {
 		problems = append(problems, problem.Path+": "+problem.Message)
@@ -180,14 +180,14 @@ func (service *adoptService) guardAdoptedIntentIsValid(intent *intakemodels.Inte
 
 // cutAdoptProblems keeps at most 20 problems for an error message.
 func cutAdoptProblems(problems []string) []string {
-	if len(problems) > maxAdoptProblemsShown {
-		return problems[:maxAdoptProblemsShown]
+	if len(problems) > MaxAdoptProblemsShown {
+		return problems[:MaxAdoptProblemsShown]
 	}
 	return problems
 }
 
 // guardAdoptPromptsAreNew refuses to overwrite a prompt file that already exists (R19).
-func (service *adoptService) guardAdoptPromptsAreNew(prompts []adoptmodels.AdoptPrompt) error {
+func (service *AdoptServiceImpl) guardAdoptPromptsAreNew(prompts []adoptmodels.AdoptPrompt) error {
 	for _, prompt := range prompts {
 		exists, err := service.projectFileStore.FileExists(prompt.Path)
 		if err != nil {

@@ -33,14 +33,14 @@ func (e *ErrGitCommandFailed) Error() string {
 	return message + ": " + printableGitText(e.Stderr)
 }
 
-func (e *ErrGitCommandFailed) Unwrap() error     { return gitCommandFailedProcessExit{} }
+func (e *ErrGitCommandFailed) Unwrap() error     { return GitCommandFailedProcessExit{} }
 func (e *ErrGitCommandFailed) ErrorCode() string { return "git_command_failed" }
 
-// gitCommandFailedProcessExit gives ErrGitCommandFailed its Forge exit code (9).
-type gitCommandFailedProcessExit struct{}
+// GitCommandFailedProcessExit gives ErrGitCommandFailed its Forge exit code (9).
+type GitCommandFailedProcessExit struct{}
 
-func (gitCommandFailedProcessExit) Error() string { return "the git command failed" }
-func (gitCommandFailedProcessExit) ExitCode() int { return ExitCodeDependencyUnavailable }
+func (GitCommandFailedProcessExit) Error() string { return "the git command failed" }
+func (GitCommandFailedProcessExit) ExitCode() int { return ExitCodeDependencyUnavailable }
 
 // printableGitText returns text with every control character replaced by "?".
 func printableGitText(text string) string {

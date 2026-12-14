@@ -8,12 +8,12 @@ import (
 	"harness_cli/internal/models/researchmodels"
 )
 
-// renderGapBrief writes research/brief.md (S37 §4.6). Every text that comes from the intent, the model
+// RenderGapBrief writes research/brief.md (S37 §4.6). Every text that comes from the intent, the model
 // or a claim goes through escapeGapBriefText. The same input always gives the same bytes.
-func renderGapBrief(goal string, reference *researchmodels.ReferenceWorkflow, gaps *researchmodels.GapList, claims []researchmodels.Claim) []byte {
+func RenderGapBrief(goal string, reference *researchmodels.ReferenceWorkflow, gaps *researchmodels.GapList, claims []researchmodels.Claim) []byte {
 	var brief strings.Builder
 	brief.WriteString("# Research brief\n\n")
-	brief.WriteString("Goal: " + escapeGapBriefText(goal) + "\n\n")
+	brief.WriteString("Goal: " + EscapeGapBriefText(goal) + "\n\n")
 	brief.WriteString("## Reference workflow\n\n")
 	writeGapBriefSteps(&brief, reference)
 	brief.WriteString("\n## Gaps vs your request\n\n")
@@ -29,7 +29,7 @@ func writeGapBriefSteps(brief *strings.Builder, reference *researchmodels.Refere
 		return
 	}
 	for _, step := range reference.Steps {
-		fmt.Fprintf(brief, "%d. %s (%s)\n", step.Order, escapeGapBriefText(step.Text), joinGapBriefClaimIDs(step.ClaimIDs))
+		fmt.Fprintf(brief, "%d. %s (%s)\n", step.Order, EscapeGapBriefText(step.Text), joinGapBriefClaimIDs(step.ClaimIDs))
 	}
 }
 
@@ -45,8 +45,8 @@ func writeGapBriefTable(brief *strings.Builder, gaps *researchmodels.GapList) {
 	brief.WriteString("|---|---|---|---|---|---|\n")
 	for _, gap := range gapRows {
 		fmt.Fprintf(brief, "| %s | %s | %s | %s | %s | %s |\n",
-			escapeGapBriefText(gap.ID), escapeGapBriefText(gap.Severity),
-			escapeGapBriefText(gap.RequestSays), escapeGapBriefText(gap.PracticeSays),
+			EscapeGapBriefText(gap.ID), EscapeGapBriefText(gap.Severity),
+			EscapeGapBriefText(gap.RequestSays), EscapeGapBriefText(gap.PracticeSays),
 			joinGapBriefClaimIDs(gap.ClaimIDs), describeGapBriefDecision(gap))
 	}
 }
@@ -59,10 +59,10 @@ func writeGapBriefClaims(brief *strings.Builder, claims []researchmodels.Claim) 
 	}
 	brief.WriteString("\n")
 	for _, claim := range claims {
-		line := fmt.Sprintf("- %s (%s, %s): %s", escapeGapBriefText(claim.ID), escapeGapBriefText(claim.Facet),
-			escapeGapBriefText(claim.Level), escapeGapBriefText(claim.Claim))
+		line := fmt.Sprintf("- %s (%s, %s): %s", EscapeGapBriefText(claim.ID), EscapeGapBriefText(claim.Facet),
+			EscapeGapBriefText(claim.Level), EscapeGapBriefText(claim.Claim))
 		if len(claim.Sources) > 0 {
-			line += " Source: " + escapeGapBriefText(claim.Sources[0].URL)
+			line += " Source: " + EscapeGapBriefText(claim.Sources[0].URL)
 		}
 		brief.WriteString(line + "\n")
 	}
@@ -71,19 +71,19 @@ func writeGapBriefClaims(brief *strings.Builder, claims []researchmodels.Claim) 
 // describeGapBriefDecision is the text of a gap's decision cell.
 func describeGapBriefDecision(gap researchmodels.Gap) string {
 	if gap.Decision != researchmodels.GapDecisionRejected {
-		return escapeGapBriefText(gap.Decision)
+		return EscapeGapBriefText(gap.Decision)
 	}
 	if gap.Override {
-		return "rejected (override): " + escapeGapBriefText(gap.Reason)
+		return "rejected (override): " + EscapeGapBriefText(gap.Reason)
 	}
-	return "rejected: " + escapeGapBriefText(gap.Reason)
+	return "rejected: " + EscapeGapBriefText(gap.Reason)
 }
 
 // joinGapBriefClaimIDs writes claim ids as "C3, C10".
 func joinGapBriefClaimIDs(claimIDs []string) string {
 	escapedClaimIDs := make([]string, 0, len(claimIDs))
 	for _, claimID := range claimIDs {
-		escapedClaimIDs = append(escapedClaimIDs, escapeGapBriefText(claimID))
+		escapedClaimIDs = append(escapedClaimIDs, EscapeGapBriefText(claimID))
 	}
 	return strings.Join(escapedClaimIDs, ", ")
 }
@@ -104,10 +104,10 @@ func countGapSeverities(gaps []researchmodels.Gap) (int, int, int) {
 	return mustCount, shouldCount, couldCount
 }
 
-// escapeGapBriefText makes one untrusted text safe for a Markdown line or table cell (R26):
+// EscapeGapBriefText makes one untrusted text safe for a Markdown line or table cell (R26):
 // newlines and tabs become one space, other control characters are removed, the text is cut to
 // 500 characters, and then &, <, > become entities and | becomes \|.
-func escapeGapBriefText(text string) string {
+func EscapeGapBriefText(text string) string {
 	var cleaned strings.Builder
 	keptCharacters := 0
 	for _, character := range text {

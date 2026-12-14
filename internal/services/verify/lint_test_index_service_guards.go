@@ -10,13 +10,13 @@ func (service *testIndexedSpecLintService) guardTestIndexDependencies() error {
 	if service.buildStateReader == nil {
 		return designerrors.NewErrLintRulesMisconfigured("the project state reader is missing")
 	}
-	if service.evidence.projectFileStore == nil {
+	if service.evidence.ProjectFileStore == nil {
 		return designerrors.NewErrLintRulesMisconfigured("the project file store is missing")
 	}
-	if service.evidence.evalRepository == nil {
+	if service.evidence.EvalRepository == nil {
 		return designerrors.NewErrLintRulesMisconfigured("the eval repository is missing")
 	}
-	if service.evidence.trajectorySource == nil {
+	if service.evidence.TrajectorySource == nil {
 		return designerrors.NewErrLintRulesMisconfigured("the agent trajectory source is missing")
 	}
 	return nil

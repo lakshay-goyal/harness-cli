@@ -22,17 +22,17 @@ import (
 const (
 	// minDeduplicatedLength is the size below which an identical tool result is not worth replacing.
 	minDeduplicatedLength = 200
-	// offloadPreviewLines and offloadPreviewLineLength bound the preview kept in place of a moved result.
-	offloadPreviewLines      = 3
-	offloadPreviewLineLength = 120
-	// maxOffloadedResults is how many moved results Forge keeps in .forge/context/; older ones are deleted.
-	maxOffloadedResults = 500
+	// OffloadPreviewLines and offloadPreviewLineLength bound the preview kept in place of a moved result.
+	OffloadPreviewLines      = 3
+	OffloadPreviewLineLength = 120
+	// MaxOffloadedResults is how many moved results Forge keeps in .forge/context/; older ones are deleted.
+	MaxOffloadedResults = 500
 	// offloadedResultsDisplayFolder is where moved results are, relative to the project (the forge folder).
 	offloadedResultsDisplayFolder = ".forge/"
-	// offloadedToolResultStart marks a result that was moved to a file.
-	offloadedToolResultStart = "[moved out of the conversation to save context:"
+	// OffloadedToolResultStart marks a result that was moved to a file.
+	OffloadedToolResultStart = "[moved out of the conversation to save context:"
 	// offloadedToolResultFormat replaces a moved result: tool name, length, path, preview.
-	offloadedToolResultFormat = offloadedToolResultStart + " the %s result of %d characters is saved in %s. " +
+	offloadedToolResultFormat = OffloadedToolResultStart + " the %s result of %d characters is saved in %s. " +
 		"Read it with read_project_file (offset and limit) or search it with grep_project if you need it. It starts:\n%s]"
 	// deduplicatedToolResultStart marks a result that is identical to a later one.
 	deduplicatedToolResultStart = "[identical to a later result:"
@@ -66,7 +66,7 @@ type CompactionOutcome struct {
 // CompactSession compacts the conversation now (/compact): first every lossless step, then, unless the request
 // asks for lossless steps only, a summary of everything but the newest messages. The person's latest request is
 // never summarized. A failed summary keeps the lossless steps and returns ErrCompactionFailed.
-func (service *agentService) CompactSession(ctx context.Context, session *Session, request requests.CompactConversationRequest) (CompactionOutcome, error) {
+func (service *AgentServiceImpl) CompactSession(ctx context.Context, session *Session, request requests.CompactConversationRequest) (CompactionOutcome, error) {
 	// 1. Check the input, and that there is something to compact.
 	if err := request.Validate(); err != nil {
 		return CompactionOutcome{}, err
@@ -79,14 +79,14 @@ func (service *agentService) CompactSession(ctx context.Context, session *Sessio
 	}
 	outcome := CompactionOutcome{TokensBefore: charactersOfMessages(session.Messages) / charactersPerToken}
 	// 2. Run the lossless steps (and clear what could not be moved).
-	service.compactToolResults(session, &outcome)
+	service.CompactToolResults(session, &outcome)
 	outcome.TokensAfterLossless = charactersOfMessages(session.Messages) / charactersPerToken
 	outcome.TokensAfter = outcome.TokensAfterLossless
 	if request.LosslessOnly {
 		return outcome, nil
 	}
 	// 3. Summarize the older messages, keeping the newest ones and the latest request word for word.
-	cutIndex := findSummaryCutIndex(session.Messages, service.dependencies.ContextWindowTokens*manualKeptTailPercent/100)
+	cutIndex := FindSummaryCutIndex(session.Messages, service.dependencies.ContextWindowTokens*manualKeptTailPercent/100)
 	if cutIndex <= 1 {
 		return outcome, nil
 	}
@@ -105,7 +105,7 @@ func (service *agentService) CompactSession(ctx context.Context, session *Sessio
 
 // guardFocusHoldsNoSecret refuses a /compact focus that looks like it holds a secret: the focus goes to the model
 // and shapes a summary that is saved as an episode.
-func (service *agentService) guardFocusHoldsNoSecret(focus string) error {
+func (service *AgentServiceImpl) guardFocusHoldsNoSecret(focus string) error {
 	if service.dependencies.SecretScanner == nil || len(service.dependencies.SecretScanner.FindLiteralSecrets(focus)) == 0 {
 		return nil
 	}
@@ -119,11 +119,11 @@ func hasMessagesToCompact(messages []openrouteradapters.ChatMessage) bool {
 	if len(messages) > 2 {
 		return true
 	}
-	return len(messages) == 2 && !strings.HasPrefix(messages[1].Content, summaryMessageStart)
+	return len(messages) == 2 && !strings.HasPrefix(messages[1].Content, SummaryMessageStart)
 }
 
 // compactionError turns a failed summary into a cancelled compaction (Esc) or ErrCompactionFailed.
-func (service *agentService) compactionError(ctx context.Context, err error) error {
+func (service *AgentServiceImpl) compactionError(ctx context.Context, err error) error {
 	if ctx.Err() != nil {
 		return agenterrors.NewErrAgentTurnCancelled()
 	}
@@ -131,13 +131,13 @@ func (service *agentService) compactionError(ctx context.Context, err error) err
 	return agenterrors.NewErrCompactionFailed(err)
 }
 
-// compactToolResults runs the steps on tool results, lossless first: tidy, deduplicate, move to files; then it
+// CompactToolResults runs the steps on tool results, lossless first: tidy, deduplicate, move to files; then it
 // clears the old results that could not be moved. Automatic compaction and /compact both use it.
-func (service *agentService) compactToolResults(session *Session, outcome *CompactionOutcome) {
-	outcome.CharactersTidied += tidyToolResults(session.Messages)
-	outcome.Deduplicated += deduplicateToolResults(session.Messages)
-	outcome.Offloaded += service.offloadOldToolResults(session)
-	outcome.Cleared += clearOldToolResults(session)
+func (service *AgentServiceImpl) CompactToolResults(session *Session, outcome *CompactionOutcome) {
+	outcome.CharactersTidied += TidyToolResults(session.Messages)
+	outcome.Deduplicated += DeduplicateToolResults(session.Messages)
+	outcome.Offloaded += service.OffloadOldToolResults(session)
+	outcome.Cleared += ClearOldToolResults(session)
 	if outcome.Deduplicated+outcome.Offloaded+outcome.Cleared > 0 || outcome.CharactersTidied > 0 {
 		session.LastPromptTokens = 0 // the provider's count is stale now; estimate from characters until the next call
 	}
@@ -147,9 +147,9 @@ func (service *agentService) compactToolResults(session *Session, outcome *Compa
 // sees still matches the file line for line.
 var fileContentToolNames = []string{readProjectFileToolName, grepProjectToolName}
 
-// tidyToolResults removes terminal escape codes and other control characters from every tool result, and trailing
+// TidyToolResults removes terminal escape codes and other control characters from every tool result, and trailing
 // spaces and runs of blank lines from results that are not file content. It returns how many characters it removed.
-func tidyToolResults(messages []openrouteradapters.ChatMessage) int {
+func TidyToolResults(messages []openrouteradapters.ChatMessage) int {
 	toolNames := toolNamesByCallID(messages)
 	removed := 0
 	for index := range messages {
@@ -157,16 +157,16 @@ func tidyToolResults(messages []openrouteradapters.ChatMessage) int {
 			continue
 		}
 		keepSpacing := containsText(fileContentToolNames, toolNames[messages[index].ToolCallID])
-		tidied := tidyText(messages[index].Content, keepSpacing)
+		tidied := TidyText(messages[index].Content, keepSpacing)
 		removed += len(messages[index].Content) - len(tidied)
 		messages[index].Content = tidied
 	}
 	return removed
 }
 
-// tidyText is one tool result without escape codes and control characters; a lone carriage return (a progress
+// TidyText is one tool result without escape codes and control characters; a lone carriage return (a progress
 // bar redrawing its line) becomes a line break. Unless keepSpacing, trailing spaces and extra blank lines go too.
-func tidyText(text string, keepSpacing bool) string {
+func TidyText(text string, keepSpacing bool) string {
 	text = terminalEscapeSequence.ReplaceAllString(text, "")
 	text = strings.ReplaceAll(strings.ReplaceAll(text, "\r\n", "\n"), "\r", "\n")
 	lines := strings.Split(text, "\n")
@@ -204,9 +204,9 @@ func dropControlCharacters(line string) string {
 	return kept.String()
 }
 
-// deduplicateToolResults replaces every older copy of an identical tool result with a pointer to the newest copy,
+// DeduplicateToolResults replaces every older copy of an identical tool result with a pointer to the newest copy,
 // which stays in the conversation. Memory and question results are left alone. It returns how many it replaced.
-func deduplicateToolResults(messages []openrouteradapters.ChatMessage) int {
+func DeduplicateToolResults(messages []openrouteradapters.ChatMessage) int {
 	toolNames := toolNamesByCallID(messages)
 	newestCallByContent := map[string]string{}
 	replaced := 0
@@ -237,6 +237,6 @@ func isDeduplicableToolResult(toolName string, content string) bool {
 
 // isCompactionNote reports whether a result was already cleared, moved or deduplicated.
 func isCompactionNote(content string) bool {
-	return strings.HasPrefix(content, clearedToolResultStart) || strings.HasPrefix(content, offloadedToolResultStart) ||
+	return strings.HasPrefix(content, ClearedToolResultStart) || strings.HasPrefix(content, OffloadedToolResultStart) ||
 		strings.HasPrefix(content, deduplicatedToolResultStart)
 }

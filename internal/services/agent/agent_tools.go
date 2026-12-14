@@ -32,7 +32,7 @@ const (
 	minDesignVariantCount     = 2
 	maxDesignVariantCount     = 3
 	defaultSimulationWindow   = "7d"
-	maxProjectFileBytes       = 64 << 10
+	MaxProjectFileBytes       = 64 << 10
 	defaultProjectName        = "workflow"
 	askUserQuestionID         = "agent.ask_user"
 	savedAnswerNotice         = " (the user gave this answer earlier; it is saved in .forge/answers.json, so they were not asked again)"
@@ -49,14 +49,14 @@ const (
 	researchFromScratchQuestionID = "agent.research_from_scratch"
 	researchFromScratchQuestion   = "Forget all research (%d claims) and start again? This runs every researcher again and costs money."
 	researchFromScratchWhy        = "Without starting over, finished facets and checked claims are kept and only the missing steps run."
-	researchKeptResult            = "the person chose to keep the research; nothing was wiped. Call run_research without from_scratch."
+	ResearchKeptResult            = "the person chose to keep the research; nothing was wiped. Call run_research without from_scratch."
 
-	retryWithoutFromScratchAdvice = "Call run_research again without from_scratch; finished steps are not run again."
-	quoteCheckStoppedAdvice       = "Retry run_research later without from_scratch; the claims checked so far are kept."
-	judgeFailedAdvice             = "The judge could not check the claims. Tell the person to fix the judge (codex, or FORGE_JUDGE) or retry run_research later without from_scratch. Never use from_scratch for this."
-	noVerifiedClaimsAdvice        = "No claim could be verified. Tell the person and ask what to do; only they may decide to start research over."
-	retryFacetsAdvice             = "Call run_research again without from_scratch to retry only the failed facets."
-	researchDoneNext              = "Research is done up to the gap decisions. Call decide_gaps next."
+	RetryWithoutFromScratchAdvice = "Call run_research again without from_scratch; finished steps are not run again."
+	QuoteCheckStoppedAdvice       = "Retry run_research later without from_scratch; the claims checked so far are kept."
+	JudgeFailedAdvice             = "The judge could not check the claims. Tell the person to fix the judge (codex, or FORGE_JUDGE) or retry run_research later without from_scratch. Never use from_scratch for this."
+	NoVerifiedClaimsAdvice        = "No claim could be verified. Tell the person and ask what to do; only they may decide to start research over."
+	RetryFacetsAdvice             = "Call run_research again without from_scratch to retry only the failed facets."
+	ResearchDoneNext              = "Research is done up to the gap decisions. Call decide_gaps next."
 )
 
 // Tool descriptions: what the model reads to pick a tool.
@@ -156,7 +156,7 @@ func (toolbox *Toolbox) createProjectWhenMissing(ctx context.Context, goal strin
 	if !errors.As(err, &notFoundError) {
 		return err
 	}
-	request := requests.InitProjectRequest{Name: projectNameOfFolder(toolbox.settings.ProjectDirectory), Goal: goal}
+	request := requests.InitProjectRequest{Name: ProjectNameOfFolder(toolbox.settings.ProjectDirectory), Goal: goal}
 	if err := request.Validate(); err != nil {
 		return err
 	}
@@ -204,9 +204,9 @@ type runResearchOutput struct {
 	GapAnalysis                 research.GapAnalysis `json:"gap_analysis"`
 }
 
-// runResearch runs the facets, checks every quote not checked yet and analyses the gaps. A failure says which step
+// RunResearch runs the facets, checks every quote not checked yet and analyses the gaps. A failure says which step
 // failed, what is already done and how to retry without starting over.
-func (toolbox *Toolbox) runResearch(ctx context.Context, arguments json.RawMessage, prompter shared.Prompter) (any, error) {
+func (toolbox *Toolbox) RunResearch(ctx context.Context, arguments json.RawMessage, prompter shared.Prompter) (any, error) {
 	// 1. Read the arguments.
 	var input runResearchArguments
 	if err := decodeToolArguments("run_research", arguments, &input); err != nil {
@@ -220,7 +220,7 @@ func (toolbox *Toolbox) runResearch(ctx context.Context, arguments json.RawMessa
 			return nil, err
 		}
 		if !confirmed {
-			return researchKeptResult, nil
+			return ResearchKeptResult, nil
 		}
 	}
 
@@ -233,7 +233,7 @@ func (toolbox *Toolbox) runResearch(ctx context.Context, arguments json.RawMessa
 
 	// 4. Run the facets not finished yet (none when all are done, so a retry costs no researcher call).
 	if _, err := toolbox.dependencies.ResearchFacetService.RunFacets(ctx, intent); err != nil {
-		return nil, agenterrors.NewErrResearchStepFailed(false, 0, researchStepFacets, retryFacetsAdvice, err)
+		return nil, agenterrors.NewErrResearchStepFailed(false, 0, researchStepFacets, RetryFacetsAdvice, err)
 	}
 
 	// 5. Check the quotes of the claims not checked yet; each checked claim is already saved.
@@ -251,7 +251,7 @@ func (toolbox *Toolbox) runResearch(ctx context.Context, arguments json.RawMessa
 
 	// 7. Say what is done and what comes next.
 	return runResearchOutput{FacetsDone: true, ClaimsSaved: claimsSaved, ClaimsTheJudgeCouldNotCheck: claimsTheJudgeCouldNotCheck,
-		Next: researchDoneNext, GapAnalysis: gapAnalysis}, nil
+		Next: ResearchDoneNext, GapAnalysis: gapAnalysis}, nil
 }
 
 // confirmResearchFromScratch asks the person whether to forget all research; true only on "yes".
@@ -327,9 +327,9 @@ func countClaimsTheJudgeCouldNotCheck(claims []researchmodels.Claim) int {
 func quoteCheckAdvice(err error) string {
 	var abortedError *researcherrors.ErrQuoteVerificationAborted
 	if errors.As(err, &abortedError) {
-		return quoteCheckStoppedAdvice
+		return QuoteCheckStoppedAdvice
 	}
-	return retryWithoutFromScratchAdvice
+	return RetryWithoutFromScratchAdvice
 }
 
 // gapAnalysisAdvice tells the agent how to go on after the gap analysis failed: a judge outage needs the judge
@@ -337,12 +337,12 @@ func quoteCheckAdvice(err error) string {
 func gapAnalysisAdvice(err error) string {
 	var noVerifiedClaimsError *researcherrors.ErrNoVerifiedClaims
 	if !errors.As(err, &noVerifiedClaimsError) {
-		return retryWithoutFromScratchAdvice
+		return RetryWithoutFromScratchAdvice
 	}
 	if noVerifiedClaimsError.ClaimsJudgeCouldNotCheck > 0 {
-		return judgeFailedAdvice
+		return JudgeFailedAdvice
 	}
-	return noVerifiedClaimsAdvice
+	return NoVerifiedClaimsAdvice
 }
 
 // decideGaps lets the user decide every gap, which completes research.
@@ -474,9 +474,9 @@ type readProjectFileArguments struct {
 	Limit  int    `json:"limit"`
 }
 
-// readProjectFile reads one text file inside the project, never a secret file and never outside the folder. A
+// ReadProjectFile reads one text file inside the project, never a secret file and never outside the folder. A
 // small file comes back whole; a long one, or a read with offset or limit, comes back as a line window.
-func (toolbox *Toolbox) readProjectFile(_ context.Context, arguments json.RawMessage, _ shared.Prompter) (any, error) {
+func (toolbox *Toolbox) ReadProjectFile(_ context.Context, arguments json.RawMessage, _ shared.Prompter) (any, error) {
 	var input readProjectFileArguments
 	if err := decodeToolArguments(readProjectFileToolName, arguments, &input); err != nil {
 		return nil, err
@@ -512,7 +512,7 @@ func readRegularFileStart(absolutePath string) ([]byte, error) {
 		return nil, err
 	}
 	defer file.Close()
-	content, err := io.ReadAll(io.LimitReader(file, maxProjectFileBytes+1))
+	content, err := io.ReadAll(io.LimitReader(file, MaxProjectFileBytes+1))
 	if err != nil {
 		return nil, errUnreadableFile
 	}
@@ -632,7 +632,7 @@ func guardProjectFilePath(projectDirectory string, relativePath string) (string,
 	if cleanPath == "." || filepath.IsAbs(cleanPath) || cleanPath == ".." || strings.HasPrefix(cleanPath, ".."+string(filepath.Separator)) {
 		return "", agenterrors.NewErrProjectFileRefused(relativePath, "only files inside the project folder can be read")
 	}
-	if isSecretFileName(filepath.Base(cleanPath)) {
+	if IsSecretFileName(filepath.Base(cleanPath)) {
 		return "", agenterrors.NewErrProjectFileRefused(relativePath, "secret files are never read")
 	}
 	return filepath.Join(projectDirectory, cleanPath), nil
@@ -659,9 +659,9 @@ func guardLinkTarget(projectDirectory string, requestedPath string, absolutePath
 	return realPath, nil
 }
 
-// isSecretFileName reports whether a file holds secrets: .env, .env.local and the like (but not .env.example),
+// IsSecretFileName reports whether a file holds secrets: .env, .env.local and the like (but not .env.example),
 // the names in secretFileNames and the endings in secretFileExtensions. Case is ignored, because macOS opens .ENV as .env.
-func isSecretFileName(fileName string) bool {
+func IsSecretFileName(fileName string) bool {
 	baseName := strings.ToLower(fileName)
 	if containsText(secretFileNames, baseName) || containsText(secretFileExtensions, filepath.Ext(baseName)) {
 		return true
@@ -669,8 +669,8 @@ func isSecretFileName(fileName string) bool {
 	return strings.HasPrefix(baseName, ".env.") && baseName != ".env.example"
 }
 
-// projectNameOfFolder turns the project folder's name into a valid project name.
-func projectNameOfFolder(projectDirectory string) string {
+// ProjectNameOfFolder turns the project folder's name into a valid project name.
+func ProjectNameOfFolder(projectDirectory string) string {
 	var projectName strings.Builder
 	for _, character := range strings.ToLower(filepath.Base(projectDirectory)) {
 		isSimple := (character >= 'a' && character <= 'z') || (character >= '0' && character <= '9')

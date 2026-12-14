@@ -76,21 +76,21 @@ func runInteractiveSession(ctx context.Context, command *cobra.Command, services
 	// Ask the terminal for its background colour now, before Bubble Tea reads stdin; otherwise the answer to the
 	// colour query lands in the prompt box. Lip Gloss keeps the answer.
 	lipgloss.SetHasDarkBackground(lipgloss.HasDarkBackground())
-	sender := &messageSender{}
-	dependencies := sessionDependencies{
-		agentService:   services.AgentService,
-		loginService:   services.LoginService,
-		version:        version.Version,
-		folder:         displayFolder(services.ProjectDirectory),
-		model:          model,
-		newTurnContext: newTurnContextFrom(ctx),
-		memoryService:  services.MemoryService,
-		reflectOnExit:  services.ReflectOnExit,
+	sender := &MessageSender{}
+	dependencies := SessionDependencies{
+		AgentService:   services.AgentService,
+		LoginService:   services.LoginService,
+		Version:        version.Version,
+		Folder:         displayFolder(services.ProjectDirectory),
+		Model:          model,
+		NewTurnContext: newTurnContextFrom(ctx),
+		MemoryService:  services.MemoryService,
+		ReflectOnExit:  services.ReflectOnExit,
 	}
-	program := tea.NewProgram(newSessionModel(dependencies, sender),
+	program := tea.NewProgram(NewSessionModel(dependencies, sender),
 		tea.WithInput(command.InOrStdin()), tea.WithOutput(command.OutOrStdout()), tea.WithContext(ctx))
 	sender.program = program
-	observer := screenObserver{sender: sender}
+	observer := ScreenObserver{Sender: sender}
 	services.EventObserver.SetListener(observer.forwardEvent)
 	defer services.EventObserver.SetListener(nil)
 	_, err := program.Run()
@@ -222,5 +222,5 @@ func (observer *printObserver) endLine() {
 
 // writeText writes to the output; a failed write to the user's terminal cannot be reported anywhere better.
 func writeText(output io.Writer, text string) {
-	_, _ = io.WriteString(output, sanitizeScreenText(text))
+	_, _ = io.WriteString(output, SanitizeScreenText(text))
 }

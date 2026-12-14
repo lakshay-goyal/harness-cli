@@ -6,8 +6,8 @@ import (
 	"harness_cli/internal/models/sharedmodels"
 )
 
-// phaseDecoratorIndexFailedLog is logged at warn level when FORGE.md could not be grown after a phase passed.
-const phaseDecoratorIndexFailedLog = "FORGE.md was not updated after the phase passed; the phase result is kept"
+// PhaseDecoratorIndexFailedLog is logged at warn level when FORGE.md could not be grown after a phase passed.
+const PhaseDecoratorIndexFailedLog = "FORGE.md was not updated after the phase passed; the phase result is kept"
 
 // forgeIndexingPhaseService adds each passed phase's index points to FORGE.md (R12, D17).
 // It copies the "log, don't fail" decorator of deploy.versionedDeployService: a FORGE.md failure is a warning,
@@ -32,7 +32,7 @@ func (service *forgeIndexingPhaseService) CompletePhase(phase sharedmodels.Proje
 
 	// 2. Add the phase's index points. The phase has already passed, so a failure is only a warning (D18).
 	if err := service.forgeIndexService.AddIndexPointsForPhase(phase); err != nil {
-		service.logger.Warn(phaseDecoratorIndexFailedLog, "phase", string(phase), "error", err)
+		service.logger.Warn(PhaseDecoratorIndexFailedLog, "phase", string(phase), "error", err)
 	}
 	return nil
 }

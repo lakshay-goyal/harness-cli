@@ -12,14 +12,14 @@ import (
 
 // Fixed text of the secret files (feature 006).
 const (
-	projectGitignoreFileName = ".gitignore"
+	ProjectGitignoreFileName = ".gitignore"
 	envExportPrefix          = "export "
 	envCommentPrefix         = "#"
 	envAssignment            = "="
 	envInlineCommentStart    = " #"
-	envExampleHeader         = "# The secrets this workflow needs. Copy the names into .env and fill in the values there.\n" +
+	EnvExampleHeader         = "# The secrets this workflow needs. Copy the names into .env and fill in the values there.\n" +
 		"# Forge never asks for them while it builds; run \"forge resume\" once .env is filled in.\n"
-	envFileHeader = "# Fill in every value, then run \"forge resume\". Forge keeps this file out of git.\n"
+	EnvFileHeader = "# Fill in every value, then run \"forge resume\". Forge keeps this file out of git.\n"
 )
 
 // SecretEnvFileRepository reads and writes the project's .env and .env.example files.
@@ -63,7 +63,7 @@ func (repository *secretEnvFileRepository) FindEnvEntries() ([]buildmodels.Secre
 func (repository *secretEnvFileRepository) AppendEnvNames(names []string) error {
 	existing, err := repository.fileStore.ReadFile(buildmodels.SecretEnvFileName)
 	if errors.Is(err, fs.ErrNotExist) {
-		existing = []byte(envFileHeader)
+		existing = []byte(EnvFileHeader)
 		err = nil
 	}
 	if err != nil {
@@ -78,14 +78,14 @@ func (repository *secretEnvFileRepository) AppendEnvNames(names []string) error 
 
 // SaveEnvExample writes the example file from scratch: it only ever holds names.
 func (repository *secretEnvFileRepository) SaveEnvExample(names []string) error {
-	return repository.fileStore.WriteFile(buildmodels.SecretEnvExampleFileName, []byte(envExampleHeader+emptyEnvLines(names)))
+	return repository.fileStore.WriteFile(buildmodels.SecretEnvExampleFileName, []byte(EnvExampleHeader+emptyEnvLines(names)))
 }
 
 // IgnoreEnvFileInGit keeps the user's filled-in .env out of git; other .gitignore lines are kept.
 func (repository *secretEnvFileRepository) IgnoreEnvFileInGit() error {
-	existing, err := repository.fileStore.ReadFile(projectGitignoreFileName)
+	existing, err := repository.fileStore.ReadFile(ProjectGitignoreFileName)
 	if errors.Is(err, fs.ErrNotExist) {
-		return repository.fileStore.WriteFile(projectGitignoreFileName, []byte(buildmodels.SecretEnvFileName+"\n"))
+		return repository.fileStore.WriteFile(ProjectGitignoreFileName, []byte(buildmodels.SecretEnvFileName+"\n"))
 	}
 	if err != nil {
 		return err
@@ -97,7 +97,7 @@ func (repository *secretEnvFileRepository) IgnoreEnvFileInGit() error {
 	if updated != "" && !strings.HasSuffix(updated, "\n") {
 		updated += "\n"
 	}
-	return repository.fileStore.WriteFile(projectGitignoreFileName, []byte(updated+buildmodels.SecretEnvFileName+"\n"))
+	return repository.fileStore.WriteFile(ProjectGitignoreFileName, []byte(updated+buildmodels.SecretEnvFileName+"\n"))
 }
 
 // EnvFilePath returns the absolute path of .env.

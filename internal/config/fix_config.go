@@ -46,7 +46,7 @@ func LoadFixConfig() (FixConfig, error) {
 
 // readIntEnvInRange reads a whole number variable (or its default) and rejects a value outside lowest..highest.
 func readIntEnvInRange(name string, defaultValue int, lowest int, highest int) (int, error) {
-	number, err := readIntEnvOrDefault(name, defaultValue)
+	number, err := ReadIntEnvOrDefault(name, defaultValue)
 	if err != nil {
 		return 0, err
 	}

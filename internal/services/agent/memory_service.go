@@ -23,18 +23,18 @@ const (
 	MaxMemoryEntriesPerFile = 60
 	// RecentEpisodesInSession is how many past turns of this project the session starts with.
 	RecentEpisodesInSession = 6
-	// maxSavedEpisodes is how many episodes episodes.jsonl keeps; older ones are dropped.
-	maxSavedEpisodes = 300
-	// maxEpisodeTextLength bounds the prompt and outcome saved in one episode.
-	maxEpisodeTextLength = 240
+	// MaxSavedEpisodes is how many episodes episodes.jsonl keeps; older ones are dropped.
+	MaxSavedEpisodes = 300
+	// MaxEpisodeTextLength bounds the prompt and outcome saved in one episode.
+	MaxEpisodeTextLength = 240
 	// maxProjectIndexLength bounds how much of FORGE.md the session starts with.
 	maxProjectIndexLength = 6000
 	// maxMemoryContextLength bounds the whole memory block of the system prompt.
 	maxMemoryContextLength = 24000
 	// memoryContextCutNotice ends a memory block that was cut.
 	memoryContextCutNotice = "\n… (memory cut; read .forge/memory/ with read_project_file for the rest)"
-	// secretLeftOutNotice replaces episode text that looked like it held a secret.
-	secretLeftOutNotice = "(left out: it looked like it held a secret)"
+	// SecretLeftOutNotice replaces episode text that looked like it held a secret.
+	SecretLeftOutNotice = "(left out: it looked like it held a secret)"
 )
 
 // MemoryService keeps the agent's long-term memory: facts and procedures in a global and a project scope, and an
@@ -232,8 +232,8 @@ func RenderMemoryNotes(overview MemoryOverview) string {
 // RecordEpisode saves one episode and keeps only the newest maxSavedEpisodes.
 func (service *memoryService) RecordEpisode(episode agentmodels.Episode) {
 	episode.Time = service.dependencies.CurrentTime().UTC()
-	episode.Prompt = service.withoutSecrets(shortenToOneLine(episode.Prompt, maxEpisodeTextLength))
-	episode.Outcome = service.withoutSecrets(shortenToOneLine(episode.Outcome, maxEpisodeTextLength))
+	episode.Prompt = service.withoutSecrets(ShortenToOneLine(episode.Prompt, MaxEpisodeTextLength))
+	episode.Outcome = service.withoutSecrets(ShortenToOneLine(episode.Outcome, MaxEpisodeTextLength))
 	repository := service.dependencies.ProjectMemoryRepository
 	if err := repository.AppendEpisode(episode); err != nil {
 		service.dependencies.Logger.Warn("could not save the episode", "error", err)
@@ -246,7 +246,7 @@ func (service *memoryService) RecordEpisode(episode agentmodels.Episode) {
 // pasted into the chat is never written to the episode log and never loaded into a later session.
 func (service *memoryService) withoutSecrets(text string) string {
 	if guardMemoryHoldsNoSecret(service.dependencies.SecretScanner, text) != nil {
-		return secretLeftOutNotice
+		return SecretLeftOutNotice
 	}
 	return text
 }
@@ -337,10 +337,10 @@ func (service *memoryService) trimEpisodes(repository agentrepositories.MemoryRe
 		service.dependencies.Logger.Warn("could not read the episode log to trim it", "error", err)
 		return
 	}
-	if len(episodes) <= maxSavedEpisodes {
+	if len(episodes) <= MaxSavedEpisodes {
 		return
 	}
-	if err := repository.SaveEpisodes(episodes[len(episodes)-maxSavedEpisodes:]); err != nil {
+	if err := repository.SaveEpisodes(episodes[len(episodes)-MaxSavedEpisodes:]); err != nil {
 		service.dependencies.Logger.Warn("could not trim the episode log", "error", err)
 	}
 }
@@ -383,8 +383,8 @@ func formatEpisode(episode agentmodels.Episode) string {
 	return fmt.Sprintf("- %s asked %q; %s; outcome: %s", when, episode.Prompt, tools, episode.Outcome)
 }
 
-// shortenToOneLine joins the lines of text and cuts it to maxLength characters.
-func shortenToOneLine(text string, maxLength int) string {
+// ShortenToOneLine joins the lines of text and cuts it to maxLength characters.
+func ShortenToOneLine(text string, maxLength int) string {
 	oneLine := strings.Join(strings.Fields(text), " ")
 	runes := []rune(oneLine)
 	if len(runes) <= maxLength {

@@ -58,6 +58,7 @@ still safe to ship. Details are in [`.claude/rules/simple-code.md`](.claude/rule
 | `sidecars/protocol/` | The language-neutral protocol: JSON Schemas of every message + conformance transcripts both sidecars must pass | code |
 | `sidecars/typescript/` | The TypeScript sidecar host (Node ≥ 22.18), own `package.json`, own tests | Go |
 | `sidecars/python/` | The Python sidecar host (Python ≥ 3.11), own `pyproject.toml`, own tests | Go |
+| `tests/internal/` | Every Go unit, service, repository, mapper, contract and command test, mirroring `internal/` folder structure (`tests/internal/services/<phase>/`, `tests/internal/cli/<phase>commands/`, …) | production code |
 | `tests/e2e/` | End-to-end tests against the real binary (`//go:build e2e`) | unit tests |
 | `docs/` | Architecture, testing, **one folder per feature**, ADRs, RFCs | code |
 | `.claude/` | Rules, skills, agents and hooks: how this repo is built | — |
@@ -91,7 +92,7 @@ To add anything, open the matching file of the `project` domain and copy its sha
 | errors | `internal/apperrors/sharederrors/project_errors.go` |
 | a mapper / DTO | `internal/mappers/sharedmappers/project_mapper.go`, `internal/dtos/shareddtos/project_status_dto.go` |
 | wiring | `internal/app/app.go` |
-| tests | `internal/services/shared/project_service_test.go`, `internal/cli/cli_test.go`, `internal/cli/<phase>commands/<name>_command_test.go` (via `clitest.RunCommand` from `internal/cli/clitest`), `tests/e2e/forge_e2e_test.go` |
+| tests | `tests/internal/services/shared/project_service_test.go`, `tests/internal/cli/cli_test.go`, `tests/internal/cli/<phase>commands/<name>_command_test.go` (via `clitest.RunCommand` from `internal/cli/clitest`), `tests/e2e/forge_e2e_test.go` |
 | feature docs | `docs/features/001-project-init/` |
 | a sidecar capability | `docs/architecture/polyglot-sidecars.md` |
 

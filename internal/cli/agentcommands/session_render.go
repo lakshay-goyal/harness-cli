@@ -17,7 +17,7 @@ import (
 const (
 	glyphBullet      = "⏺"
 	glyphResult      = "⎿"
-	glyphPrompt      = "❯"
+	GlyphPrompt      = "❯"
 	glyphReasoning   = "✻"
 	resultIndent     = "  " + glyphResult + "  "
 	continueIndent   = "     "
@@ -60,12 +60,12 @@ func renderWelcome(styles sessionStyles, version string, model string, folder st
 
 // renderUserPrompt draws what the user typed, on a grey band like other agent CLIs.
 func renderUserPrompt(styles sessionStyles, prompt string, width int) string {
-	lines := strings.Split(sanitizeScreenText(prompt), "\n")
+	lines := strings.Split(SanitizeScreenText(prompt), "\n")
 	rendered := []string{}
 	for index, line := range lines {
 		prefix := "  "
 		if index == 0 {
-			prefix = glyphPrompt + " "
+			prefix = GlyphPrompt + " "
 		}
 		rendered = append(rendered, styles.userPrompt.Width(safeWidth(width)).Render(prefix+line))
 	}
@@ -74,7 +74,7 @@ func renderUserPrompt(styles sessionStyles, prompt string, width int) string {
 
 // renderReasoning draws the model's reasoning, dim and italic, under a "Thinking" line.
 func renderReasoning(styles sessionStyles, reasoning string, width int) string {
-	trimmed := strings.TrimSpace(sanitizeScreenText(reasoning))
+	trimmed := strings.TrimSpace(SanitizeScreenText(reasoning))
 	if trimmed == "" {
 		return ""
 	}
@@ -85,7 +85,7 @@ func renderReasoning(styles sessionStyles, reasoning string, width int) string {
 
 // renderAssistantText draws the agent's answer behind a white bullet.
 func renderAssistantText(styles sessionStyles, text string, width int) string {
-	trimmed := strings.TrimSpace(sanitizeScreenText(text))
+	trimmed := strings.TrimSpace(SanitizeScreenText(text))
 	if trimmed == "" {
 		return ""
 	}
@@ -100,7 +100,7 @@ func renderToolCall(styles sessionStyles, call agent.ToolCall, bullet lipgloss.S
 
 // renderToolResult draws the first lines of a tool result under the call.
 func renderToolResult(styles sessionStyles, result agent.ToolResult, width int) string {
-	lines := strings.Split(strings.TrimSpace(sanitizeScreenText(result.Text)), "\n")
+	lines := strings.Split(strings.TrimSpace(SanitizeScreenText(result.Text)), "\n")
 	shown := lines
 	if len(lines) > maxResultLines {
 		shown = lines[:maxResultLines]
@@ -125,12 +125,12 @@ func renderToolResult(styles sessionStyles, result agent.ToolResult, width int) 
 
 // renderErrorLine draws an error under a red bullet.
 func renderErrorLine(styles sessionStyles, message string) string {
-	return styles.bulletError.Render(glyphBullet) + " " + styles.errorText.Render(sanitizeScreenText(message))
+	return styles.bulletError.Render(glyphBullet) + " " + styles.errorText.Render(SanitizeScreenText(message))
 }
 
 // renderNotice draws a short dim system line, such as the answer to a slash command.
 func renderNotice(styles sessionStyles, message string) string {
-	return indentLines(styles.dim.Render(sanitizeScreenText(message)), "  ")
+	return indentLines(styles.dim.Render(SanitizeScreenText(message)), "  ")
 }
 
 // renderSpinnerLine draws the working line: the turning star, the verb, the time and the hint to interrupt.
@@ -148,7 +148,7 @@ func renderSpinnerLine(styles sessionStyles, frame int, elapsed time.Duration, o
 
 // toolTitle turns a tool name into a title: run_research → Run research.
 func toolTitle(name string) string {
-	words := strings.ReplaceAll(sanitizeScreenText(name), "_", " ")
+	words := strings.ReplaceAll(SanitizeScreenText(name), "_", " ")
 	if words == "" {
 		return name
 	}
@@ -221,7 +221,7 @@ func sortedMapKeys(values map[string]any) []string {
 
 // truncateText cuts text to at most limit characters on one line, ending with "…" when cut.
 func truncateText(text string, limit int) string {
-	oneLine := strings.Join(strings.Fields(sanitizeScreenText(text)), " ")
+	oneLine := strings.Join(strings.Fields(SanitizeScreenText(text)), " ")
 	runes := []rune(oneLine)
 	if limit < 2 || len(runes) <= limit {
 		return oneLine
@@ -268,9 +268,9 @@ func safeWidth(width int) int {
 	return width
 }
 
-// sanitizeScreenText drops control characters (escape sequences included) that text from a model or a tool could
+// SanitizeScreenText drops control characters (escape sequences included) that text from a model or a tool could
 // use to redraw the user's terminal. Line breaks and tabs stay.
-func sanitizeScreenText(text string) string {
+func SanitizeScreenText(text string) string {
 	var cleaned strings.Builder
 	for _, character := range text {
 		isControl := character < 0x20 || (character >= 0x7f && character < 0xa0)

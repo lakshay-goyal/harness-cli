@@ -38,7 +38,7 @@ func (writer *stderrWriter) Write(data []byte) (int, error) {
 
 // keep adds text to the current line, dropping whatever goes past maxStderrLineBytes.
 func (writer *stderrWriter) keep(text []byte) {
-	room := maxStderrLineBytes - len(writer.partialLine)
+	room := MaxStderrLineBytes - len(writer.partialLine)
 	if room <= 0 {
 		return
 	}

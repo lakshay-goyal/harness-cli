@@ -17,7 +17,7 @@ argument-hint: "<command, e.g. 'research' or 'verify --node'>"
    - `RunE`: **1** build the request · **2** `Validate()` · **3** one service call · **4** map to a DTO and print to `command.OutOrStdout()`
    - return errors as they are. `cli.Execute` prints them and picks the exit code.
 3. Register it in `newRootCommand` in `internal/cli/root_command.go`.
-4. Command tests in `internal/cli/<phase>commands/<name>_command_test.go`: the happy path output, plus each error exit code (use `clitest.RunCommand`, see `.claude/rules/testing.md`).
+4. Command tests in `tests/internal/cli/<phase>commands/<name>_command_test.go`: the happy path output, plus each error exit code (use `clitest.RunCommand`, see `.claude/rules/testing.md`).
 5. E2E test for the main user flow (the `e2e-test` skill).
 6. Document the command in the feature README (a table: command | args | flags | output | exit codes).
 
@@ -29,6 +29,6 @@ argument-hint: "<command, e.g. 'research' or 'verify --node'>"
 ## Checks
 ```bash
 go build ./... && ./bin/forge <name> --help
-go test ./internal/cli/...
+go test ./tests/internal/cli/...
 make verify
 ```

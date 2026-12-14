@@ -22,11 +22,11 @@ const (
 	designDefaultVariantCount = 3
 )
 
-// newDesignCommand builds `forge design [--variants <n>] [--answers <file>] [--no-pick] [--json]`
+// NewDesignCommand builds `forge design [--variants <n>] [--answers <file>] [--no-pick] [--json]`
 // with `forge design pick <letter>` as its sub-command.
 // It prints the outcome whenever variants were proposed (also before an error), then returns the
 // service error unchanged, so Execute prints one error line and exits with its code.
-func newDesignCommand(designService design.DesignService) *cobra.Command {
+func NewDesignCommand(designService design.DesignService) *cobra.Command {
 	var variantCount int
 	var answersPath string
 	var noPick bool
@@ -70,7 +70,7 @@ func newDesignCommand(designService design.DesignService) *cobra.Command {
 	}
 
 	addDesignFlags(designCommand, &variantCount, &answersPath, &noPick, &printJSON)
-	designCommand.AddCommand(newDesignPickCommand(designService))
+	designCommand.AddCommand(NewDesignPickCommand(designService))
 	return designCommand
 }
 
@@ -82,8 +82,8 @@ func addDesignFlags(designCommand *cobra.Command, variantCount *int, answersPath
 	designCommand.Flags().BoolVar(printJSON, "json", false, "print the result as JSON")
 }
 
-// newDesignPickCommand builds `forge design pick <letter> [--json]`.
-func newDesignPickCommand(designService design.DesignService) *cobra.Command {
+// NewDesignPickCommand builds `forge design pick <letter> [--json]`.
+func NewDesignPickCommand(designService design.DesignService) *cobra.Command {
 	var printJSON bool
 
 	pickCommand := &cobra.Command{

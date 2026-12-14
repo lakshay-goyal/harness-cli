@@ -426,9 +426,9 @@ func fixBodyWithoutMarker(body string, nodeID string, specHash string) string {
 	return body
 }
 
-// fixOutcomeAfterRerun is still_failing when the target node still fails in the target's layer of the newest
+// FixOutcomeAfterRerun is still_failing when the target node still fails in the target's layer of the newest
 // report, and moved_on otherwise (R16).
-func fixOutcomeAfterRerun(report *verifymodels.VerifyReport, target FixTarget, spec *designmodels.WorkflowSpec) string {
+func FixOutcomeAfterRerun(report *verifymodels.VerifyReport, target FixTarget, spec *designmodels.WorkflowSpec) string {
 	if fixNodeStillFailsInLayer(report, target, spec) {
 		return verifymodels.FixOutcomeStillFailing
 	}
