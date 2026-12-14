@@ -13,20 +13,14 @@ import (
 
 	"harness_cli/internal/apperrors/sharederrors"
 	"harness_cli/internal/cli/sharedcommands"
+	"harness_cli/internal/types"
 )
-
-// CommandResult is what one command run printed and returned.
-type CommandResult struct {
-	Stdout   string
-	Stderr   string
-	ExitCode int
-}
 
 // RunCommand runs one freshly built command. Build a new command for every run: Cobra keeps flag values.
 //
 // With no arguments it passes an empty list, because Cobra reads os.Args[1:] (the test binary's
 // -test.* flags) when its argument list is nil.
-func RunCommand(t *testing.T, command *cobra.Command, standardInput string, arguments ...string) CommandResult {
+func RunCommand(t *testing.T, command *cobra.Command, standardInput string, arguments ...string) types.CommandResult {
 	t.Helper()
 
 	if arguments == nil {
@@ -44,5 +38,5 @@ func RunCommand(t *testing.T, command *cobra.Command, standardInput string, argu
 	if err := command.Execute(); err != nil {
 		exitCode = sharedcommands.PrintErrorAndGetExitCode(&errorOutput, err)
 	}
-	return CommandResult{Stdout: standardOutput.String(), Stderr: errorOutput.String(), ExitCode: exitCode}
+	return types.CommandResult{Stdout: standardOutput.String(), Stderr: errorOutput.String(), ExitCode: exitCode}
 }

@@ -8,6 +8,7 @@ import (
 	"testing"
 
 	bench "harness_cli/internal/services/bench"
+	"harness_cli/internal/types"
 
 	"harness_cli/internal/apperrors/bencherrors"
 	"harness_cli/internal/apperrors/deployerrors"
@@ -560,7 +561,7 @@ func TestContributeRemovesTheDraftWhenItDoesNotReload(t *testing.T) {
 			harness := newBenchContributionHarness()
 			harness.seedFailedRun(t)
 			failingRepository := testCase.repository
-			harness.dependencies.OpenContributionTasks = func() benchrepositories.BenchTaskRepository { return failingRepository }
+			harness.dependencies.OpenContributionTasks = func() types.BenchTaskRepository { return failingRepository }
 
 			_, err := harness.contribute()
 

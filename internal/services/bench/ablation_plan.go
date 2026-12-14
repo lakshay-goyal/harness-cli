@@ -8,18 +8,16 @@ import (
 	"strings"
 
 	"harness_cli/internal/apperrors/bencherrors"
-	"harness_cli/internal/apperrors/sharederrors"
 	"harness_cli/internal/models/benchmodels"
 	"harness_cli/internal/models/intakemodels"
 	"harness_cli/internal/models/researchmodels"
 	"harness_cli/internal/models/sharedmodels"
 	"harness_cli/internal/models/verifymodels"
 	"harness_cli/internal/requests"
-	"harness_cli/internal/services/design"
 	"harness_cli/internal/services/pipeline"
-	"harness_cli/internal/services/research"
 	"harness_cli/internal/services/shared"
 	"harness_cli/internal/services/verify"
+	"harness_cli/internal/types"
 )
 
 // ablationTopLayer is the highest verify layer the l1-only ablation runs.
@@ -79,21 +77,14 @@ func CapVerifyTopLayer(request requests.VerifyRequest) requests.VerifyRequest {
 	return capped
 }
 
-// NoResearchServices are the services wiring builds with the no-research lint and traceability services (§8).
-type NoResearchServices struct {
-	GapService     research.GapService   // NewAblatedGapService(…, AblationNoResearch, …)
-	DesignService  design.DesignService  // S80 NewDisclosingDesignService around NewDesignService with the no-research lint service
-	FixLoopService verify.FixLoopService // NewFixLoopService over a VerifyService built with the no-research lint and traceability services
-}
-
 // AblatedPipelineDependencies returns a copy of dependencies with only the services the ablation names replaced (R23).
 // Every safety service (use policy, tool gate, effect gate, autonomy) stays the same instance (R35).
-func AblatedPipelineDependencies(dependencies pipeline.PipelineDependencies, name string, noResearch NoResearchServices) (pipeline.PipelineDependencies, error) {
+func AblatedPipelineDependencies(dependencies types.PipelineDependencies, name string, noResearch types.NoResearchServices) (types.PipelineDependencies, error) {
 	ablated := dependencies
 	switch name {
 	case benchmodels.AblationNoResearch:
 		if err := guardNoResearchServicesWired(noResearch); err != nil {
-			return pipeline.PipelineDependencies{}, err
+			return types.PipelineDependencies{}, err
 		}
 		ablated.ResearchFacetService = &ResearchSkippingFacetService{Inner: dependencies.ResearchFacetService, Logger: dependencies.Logger}
 		ablated.GapService = noResearch.GapService
@@ -102,14 +93,14 @@ func AblatedPipelineDependencies(dependencies pipeline.PipelineDependencies, nam
 	case benchmodels.AblationL1Only:
 		ablated.FixLoopService = &L1OnlyFixLoopService{Inner: dependencies.FixLoopService, PhaseService: dependencies.PhaseService, Logger: dependencies.Logger}
 	default:
-		return pipeline.PipelineDependencies{}, shared.NewErrUnknownAblation()
+		return types.PipelineDependencies{}, shared.NewErrUnknownAblation()
 	}
 	return ablated, nil
 }
 
 // NewAblatedPipelineServices builds one pipeline per name in models.Ablations (R24). S85 calls it once.
-func NewAblatedPipelineServices(dependencies pipeline.PipelineDependencies, settings pipeline.PipelineSettings, noResearch NoResearchServices) (map[string]pipeline.PipelineService, error) {
-	pipelines := map[string]pipeline.PipelineService{}
+func NewAblatedPipelineServices(dependencies types.PipelineDependencies, settings types.PipelineSettings, noResearch types.NoResearchServices) (map[string]types.PipelineService, error) {
+	pipelines := map[string]types.PipelineService{}
 	for _, ablation := range benchmodels.Ablations {
 		ablatedDependencies, err := AblatedPipelineDependencies(dependencies, ablation.Name, noResearch)
 		if err != nil {
@@ -121,7 +112,7 @@ func NewAblatedPipelineServices(dependencies pipeline.PipelineDependencies, sett
 }
 
 // guardNoResearchServicesWired refuses a no-research pipeline when wiring left one of its services out.
-func guardNoResearchServicesWired(noResearch NoResearchServices) error {
+func guardNoResearchServicesWired(noResearch types.NoResearchServices) error {
 	if noResearch.GapService == nil {
 		return bencherrors.NewErrAblationNotAvailable(benchmodels.AblationNoResearch, "gap service")
 	}
@@ -136,7 +127,7 @@ func guardNoResearchServicesWired(noResearch NoResearchServices) error {
 
 // ResearchSkippingFacetService runs no research facet (R12).
 type ResearchSkippingFacetService struct {
-	Inner  research.ResearchFacetService
+	Inner  types.ResearchFacetService
 	Logger *slog.Logger
 }
 
@@ -153,8 +144,8 @@ func (service *ResearchSkippingFacetService) ResetFacets() error {
 
 // L1OnlyFixLoopService caps verify at L1 and decides the verify gate on that report (R19–R22).
 type L1OnlyFixLoopService struct {
-	Inner        verify.FixLoopService
-	PhaseService shared.PhaseService
+	Inner        types.FixLoopService
+	PhaseService types.PhaseService
 	Logger       *slog.Logger
 }
 
@@ -185,7 +176,7 @@ func (service *L1OnlyFixLoopService) VerifyUntilGreen(ctx context.Context, reque
 }
 
 // RunFixLoop passes a copy whose verify request is capped at L1; it makes no phase call.
-func (service *L1OnlyFixLoopService) RunFixLoop(ctx context.Context, fixLoopRequest verify.FixLoopRequest) (verify.FixLoopOutcome, error) {
+func (service *L1OnlyFixLoopService) RunFixLoop(ctx context.Context, fixLoopRequest types.FixLoopRequest) (types.FixLoopOutcome, error) {
 	cappedRequest := fixLoopRequest
 	cappedRequest.Verify = CapVerifyTopLayer(fixLoopRequest.Verify)
 	return service.Inner.RunFixLoop(ctx, cappedRequest)
@@ -255,7 +246,7 @@ func l1OnlyOutcomeText(report *verifymodels.VerifyReport, verifyError error) str
 	if report != nil {
 		return report.Verdict
 	}
-	var codedError sharederrors.ErrorCoder
+	var codedError types.ErrorCoder
 	if errors.As(verifyError, &codedError) {
 		return codedError.ErrorCode()
 	}

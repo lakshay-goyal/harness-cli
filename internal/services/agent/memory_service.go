@@ -4,16 +4,13 @@ import (
 	"errors"
 	"fmt"
 	"io/fs"
-	"log/slog"
 	"strings"
 	"time"
 
 	"harness_cli/internal/apperrors/agenterrors"
 	"harness_cli/internal/models/agentmodels"
-	"harness_cli/internal/repositories/agentrepositories"
-	"harness_cli/internal/repositories/sharedrepositories"
 	"harness_cli/internal/requests"
-	"harness_cli/internal/services/shared"
+	"harness_cli/internal/types"
 )
 
 // Memory limits. They keep the block loaded into every session small (context engineering: load a short index up
@@ -37,75 +34,20 @@ const (
 	SecretLeftOutNotice = "(left out: it looked like it held a secret)"
 )
 
-// MemoryService keeps the agent's long-term memory: facts and procedures in a global and a project scope, and an
-// episode log of the project. It builds the memory block every session starts with.
-type MemoryService interface {
-	// Remember saves one entry, replacing the entry with the same name. It reports whether one was replaced.
-	Remember(request requests.RememberMemoryRequest) (bool, error)
-	// Forget deletes one entry.
-	Forget(request requests.ForgetMemoryRequest) error
-	// SessionContext is the memory block appended to the system prompt. It never fails: a memory that cannot be
-	// read is logged and left out, because a broken memory file must not stop the session.
-	SessionContext() string
-	// RecordEpisode appends one episode to the project's log. A failed write is only logged.
-	RecordEpisode(episode agentmodels.Episode)
-	// CheckRemember runs every check Remember runs before it saves (the input, the scope, no secret), without
-	// saving. The reflection uses it so the person is never asked to approve a change that would be refused.
-	CheckRemember(request requests.RememberMemoryRequest) error
-	// MemoryOverview lists every saved entry and the newest episodes, for the /memory screen and the reflection.
-	// Like SessionContext it never fails: an unreadable file is marked Unreadable.
-	MemoryOverview() MemoryOverview
-}
-
-// MemoryOverview is what memory holds now.
-type MemoryOverview struct {
-	GlobalFolder   string          // "" when global memory is off
-	ProjectFolder  string          // the project's .forge/memory
-	Sections       []MemorySection // global facts, global procedures, project facts, project procedures
-	EpisodeCount   int
-	RecentEpisodes []string // the newest RecentEpisodesInSession episodes, one line each, oldest first
-}
-
-// MemorySection is one memory file.
-type MemorySection struct {
-	Scope      agentmodels.MemoryScope
-	Kind       agentmodels.MemoryKind
-	Title      string
-	Notes      []MemoryNote
-	Unreadable bool // the file could not be read, or global memory is off
-}
-
-// MemoryNote is one saved entry.
-type MemoryNote struct {
-	Name        string
-	Description string
-}
-
 // memorySectionOrder is the order sections are shown and loaded in, with their titles.
-var memorySectionOrder = []MemorySection{
+var memorySectionOrder = []types.MemorySection{
 	{Scope: agentmodels.MemoryScopeGlobal, Kind: agentmodels.MemoryKindFact, Title: "About the person (global facts, ~/.forge/memory/facts.md)"},
 	{Scope: agentmodels.MemoryScopeGlobal, Kind: agentmodels.MemoryKindProcedure, Title: "How the person likes things done (global procedures, ~/.forge/memory/procedures.md)"},
 	{Scope: agentmodels.MemoryScopeProject, Kind: agentmodels.MemoryKindFact, Title: "This project (project facts, .forge/memory/facts.md)"},
 	{Scope: agentmodels.MemoryScopeProject, Kind: agentmodels.MemoryKindProcedure, Title: "How things are done in this project (project procedures, .forge/memory/procedures.md)"},
 }
 
-// MemoryDependencies are the memory folders and the helpers the memory service needs.
-type MemoryDependencies struct {
-	// GlobalMemoryRepository is ~/.forge/memory; nil when the home folder is unknown.
-	GlobalMemoryRepository  agentrepositories.MemoryRepository
-	ProjectMemoryRepository agentrepositories.MemoryRepository
-	ForgeIndexRepository    sharedrepositories.ForgeIndexRepository // FORGE.md, the project index; may be nil
-	SecretScanner           shared.SecretScanner
-	Logger                  *slog.Logger
-	CurrentTime             func() time.Time
-}
-
 type memoryService struct {
-	dependencies MemoryDependencies
+	dependencies types.MemoryDependencies
 }
 
 // NewMemoryService builds the memory service.
-func NewMemoryService(dependencies MemoryDependencies) MemoryService {
+func NewMemoryService(dependencies types.MemoryDependencies) types.MemoryService {
 	if dependencies.CurrentTime == nil {
 		dependencies.CurrentTime = time.Now
 	}
@@ -196,8 +138,8 @@ func (service *memoryService) SessionContext() string {
 }
 
 // MemoryOverview reads every memory file and the newest episodes.
-func (service *memoryService) MemoryOverview() MemoryOverview {
-	overview := MemoryOverview{ProjectFolder: service.dependencies.ProjectMemoryRepository.MemoryFolder()}
+func (service *memoryService) MemoryOverview() types.MemoryOverview {
+	overview := types.MemoryOverview{ProjectFolder: service.dependencies.ProjectMemoryRepository.MemoryFolder()}
 	if service.dependencies.GlobalMemoryRepository != nil {
 		overview.GlobalFolder = service.dependencies.GlobalMemoryRepository.MemoryFolder()
 	}
@@ -220,7 +162,7 @@ func (service *memoryService) MemoryOverview() MemoryOverview {
 }
 
 // RenderMemoryNotes writes every section of the overview as a titled bullet list.
-func RenderMemoryNotes(overview MemoryOverview) string {
+func RenderMemoryNotes(overview types.MemoryOverview) string {
 	var text strings.Builder
 	for _, section := range overview.Sections {
 		text.WriteString("\n## " + section.Title + "\n")
@@ -252,7 +194,7 @@ func (service *memoryService) withoutSecrets(text string) string {
 }
 
 // repositoryOfScope returns the memory folder of a scope.
-func (service *memoryService) repositoryOfScope(scope string) (agentrepositories.MemoryRepository, error) {
+func (service *memoryService) repositoryOfScope(scope string) (types.MemoryRepository, error) {
 	if agentmodels.MemoryScope(scope) == agentmodels.MemoryScopeProject {
 		return service.dependencies.ProjectMemoryRepository, nil
 	}
@@ -269,7 +211,7 @@ func (service *memoryService) logged(err error) error {
 }
 
 // readSection reads the notes of one section, or marks it unreadable.
-func (service *memoryService) readSection(section MemorySection) MemorySection {
+func (service *memoryService) readSection(section types.MemorySection) types.MemorySection {
 	repository, err := service.repositoryOfScope(string(section.Scope))
 	if err != nil {
 		section.Unreadable = true
@@ -282,13 +224,13 @@ func (service *memoryService) readSection(section MemorySection) MemorySection {
 		return section
 	}
 	for _, entry := range notes.Entries {
-		section.Notes = append(section.Notes, MemoryNote{Name: entry.Name, Description: entry.Description})
+		section.Notes = append(section.Notes, types.MemoryNote{Name: entry.Name, Description: entry.Description})
 	}
 	return section
 }
 
 // renderSectionNotes writes the notes of one section as bullets, or says why there are none.
-func renderSectionNotes(section MemorySection) string {
+func renderSectionNotes(section types.MemorySection) string {
 	if section.Unreadable && section.Scope == agentmodels.MemoryScopeGlobal {
 		return "- (global memory is off or could not be read)\n"
 	}
@@ -306,7 +248,7 @@ func renderSectionNotes(section MemorySection) string {
 }
 
 // renderEpisodesSection writes the newest episodes of the project, oldest first.
-func renderEpisodesSection(overview MemoryOverview) string {
+func renderEpisodesSection(overview types.MemoryOverview) string {
 	section := "\n## Recent sessions in this project (episodes, oldest first; older ones: grep_project in .forge/memory/episodes.jsonl)\n"
 	if len(overview.RecentEpisodes) == 0 {
 		return section + "- (no earlier sessions)\n"
@@ -331,7 +273,7 @@ func (service *memoryService) projectIndexSection() string {
 }
 
 // trimEpisodes rewrites the log with only the newest maxSavedEpisodes episodes. A failure is only logged.
-func (service *memoryService) trimEpisodes(repository agentrepositories.MemoryRepository) {
+func (service *memoryService) trimEpisodes(repository types.MemoryRepository) {
 	episodes, err := repository.FindEpisodes()
 	if err != nil {
 		service.dependencies.Logger.Warn("could not read the episode log to trim it", "error", err)

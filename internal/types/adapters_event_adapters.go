@@ -1,0 +1,173 @@
+package types
+
+import (
+	"encoding/json"
+	"time"
+)
+
+// ExecResult is the last stdout line of forge exec.
+type ExecResult struct {
+	SchemaVersion          int                    `json:"schema_version"`
+	ExecRunID              string                 `json:"exec_run_id"`
+	PipelineRunID          string                 `json:"pipeline_run_id,omitempty"`
+	Status                 string                 `json:"status"` // finished | stopped_after | paused | stopped | failed
+	ExitCode               int                    `json:"exit_code"`
+	ErrorCode              string                 `json:"error_code,omitempty"`
+	ErrorMessage           string                 `json:"error_message,omitempty"` // redacted, at most 2000 bytes
+	StopAfter              string                 `json:"stop_after,omitempty"`
+	LastPhase              string                 `json:"last_phase,omitempty"`
+	TotalCostUSD           float64                `json:"total_cost_usd"`
+	Phases                 []ExecPhaseStatus      `json:"phases"`                   // never nil
+	QuestionsAsked         int                    `json:"questions_asked"`          //
+	AnswersFromDefaults    int                    `json:"answers_from_defaults"`    //
+	Overrides              []ExecOverride         `json:"overrides"`                // never nil
+	RevealedRequirementIDs []string               `json:"revealed_requirement_ids"` // never nil; persona only
+	PersonaApprovedGates   []string               `json:"persona_approved_gates"`   // never nil; persona only
+	OutputSchema           *ExecOutputSchemaCheck `json:"output_schema,omitempty"`
+	StartedAt              time.Time              `json:"started_at"`
+	FinishedAt             time.Time              `json:"finished_at"`
+}
+
+// ExecLine is one stdout line of forge exec.
+type ExecLine struct {
+	SchemaVersion int         `json:"schema_version"`
+	Kind          string      `json:"kind"`
+	Sequence      int         `json:"seq"`
+	Event         *Event      `json:"event,omitempty"`
+	Result        *ExecResult `json:"result,omitempty"`
+}
+
+// TextRedactor removes secrets from text (S07's services.EventRedactor has this method).
+type TextRedactor interface {
+	RedactText(text string) string
+}
+
+// Event is one thing that happened during a run: one line of events.jsonl.
+type Event struct {
+	At            time.Time       `json:"at"`
+	RunID         string          `json:"run_id"`
+	Type          string          `json:"type"`
+	Data          json.RawMessage `json:"data"`
+	SchemaVersion int             `json:"schema_version"`
+}
+
+// EventSink receives events while a run is going on.
+type EventSink interface {
+	Emit(event Event) error
+}
+
+// ExecPhaseStatus is one phase's status at the end of the run.
+type ExecPhaseStatus struct {
+	Phase  string `json:"phase"`
+	Status string `json:"status"`
+}
+
+// RunStartedData is the payload of a run_started event.
+type RunStartedData struct {
+	ProfileName     string `json:"profile_name"`
+	Model           string `json:"model"`
+	ResumeSessionID string `json:"resume_session_id,omitempty"`
+}
+
+// ExecOverride records one answer the headless rules changed.
+type ExecOverride struct {
+	QuestionID string `json:"question_id"`
+	From       string `json:"from"`
+	To         string `json:"to"`
+	Rule       string `json:"rule"`
+}
+
+// AssistantTextData is the payload of an assistant_text event.
+type AssistantTextData struct {
+	Text string `json:"text"`
+}
+
+// ExecOutputSchemaCheck is the result of --output-schema.
+type ExecOutputSchemaCheck struct {
+	Path     string   `json:"path"`
+	Valid    bool     `json:"valid"`
+	Failures []string `json:"failures"`
+}
+
+// ToolCallData is the payload of a tool_call event.
+type ToolCallData struct {
+	ToolUseID string          `json:"tool_use_id"`
+	ToolName  string          `json:"tool_name"`
+	Input     json.RawMessage `json:"input"`
+}
+
+// ToolResultData is the payload of a tool_result event.
+type ToolResultData struct {
+	ToolUseID string `json:"tool_use_id"`
+	IsError   bool   `json:"is_error"`
+	Text      string `json:"text"`
+}
+
+// GateDecisionData is the payload of a gate_decision event. Decision is allow, deny or capture.
+type GateDecisionData struct {
+	ToolName string `json:"tool_name"`
+	Decision string `json:"decision"`
+	Reason   string `json:"reason"`
+}
+
+// UsageData is the payload of a usage event: the run's final totals.
+type UsageData struct {
+	Usage Usage `json:"usage"`
+}
+
+// RunFinishedData is the payload of a run_finished event.
+type RunFinishedData struct {
+	ProfileName          string `json:"profile_name"`
+	SessionID            string `json:"session_id"`
+	ResumedFromSessionID string `json:"resumed_from_session_id,omitempty"`
+	StopReason           string `json:"stop_reason"`
+	NumTurns             int    `json:"num_turns"`
+	Usage                Usage  `json:"usage"`
+}
+
+// ErrorData is the payload of an error event.
+type ErrorData struct {
+	Message string `json:"message"`
+	Code    string `json:"code,omitempty"`
+}
+
+// PhaseChangedData is the payload of a phase_changed event.
+type PhaseChangedData struct {
+	Phase  string `json:"phase"`
+	Status string `json:"status"`
+}
+
+// QuestionData is the payload of a question event.
+type QuestionData struct {
+	QuestionID string `json:"question_id"`
+	Text       string `json:"text"`
+}
+
+// AnswerData is the payload of an answer event.
+type AnswerData struct {
+	QuestionID string `json:"question_id"`
+	Text       string `json:"text"`
+}
+
+// OutcomeCheckPayload is the payload of an outcome_check event: one final-state check of an agent eval run.
+type OutcomeCheckPayload struct {
+	Assertion string `json:"assertion"`
+	Passed    bool   `json:"passed"`
+	Message   string `json:"message"`
+}
+
+// AblationAppliedData is the Data of an ablation_applied event: which ablation the run applied.
+type AblationAppliedData struct {
+	Ablation    string `json:"ablation"`
+	Description string `json:"description"`
+}
+
+// Usage is the token count and estimated cost of one run (an estimate, not billing data).
+type Usage struct {
+	Model            string  `json:"model"`
+	InputTokens      int     `json:"input_tokens"`
+	OutputTokens     int     `json:"output_tokens"`
+	CacheReadTokens  int     `json:"cache_read_tokens"`
+	CacheWriteTokens int     `json:"cache_write_tokens"`
+	CostUSD          float64 `json:"cost_usd"`
+}

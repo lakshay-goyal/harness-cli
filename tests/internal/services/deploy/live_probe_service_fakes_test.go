@@ -10,8 +10,8 @@ import (
 	"time"
 
 	deploy "harness_cli/internal/services/deploy"
+	"harness_cli/internal/types"
 
-	"harness_cli/internal/adapters/processadapters"
 	"harness_cli/internal/models/deploymodels"
 	"harness_cli/internal/models/designmodels"
 	"harness_cli/internal/repositories/buildrepositories"
@@ -49,7 +49,7 @@ const liveProbeTestStderrMarker = "MCPSERVERSTDERRMARKER"
 // liveProbeFakeNodeRunner records every request and answers with a canned result or error. With no canned stdout it
 // prints a report for the run id it was given, built from reportStatus and reportNodes.
 type liveProbeFakeNodeRunner struct {
-	requests     []processadapters.NodeRunRequest
+	requests     []types.NodeRunRequest
 	exitCode     int
 	stdout       string
 	stderr       string
@@ -60,23 +60,23 @@ type liveProbeFakeNodeRunner struct {
 }
 
 // Run records the request and returns the canned answer.
-func (runner *liveProbeFakeNodeRunner) Run(ctx context.Context, request processadapters.NodeRunRequest) (processadapters.NodeRunResult, error) {
+func (runner *liveProbeFakeNodeRunner) Run(ctx context.Context, request types.NodeRunRequest) (types.NodeRunResult, error) {
 	runner.requests = append(runner.requests, request)
 	if runner.beforeAnswer != nil {
 		runner.beforeAnswer()
 	}
 	if runner.err != nil {
-		return processadapters.NodeRunResult{}, runner.err
+		return types.NodeRunResult{}, runner.err
 	}
 	stdout := runner.stdout
 	if stdout == "" {
 		reportLine, err := liveProbeReportLine(liveProbeArgumentAfter(request.Arguments, "--run-id"), runner.reportStatus, runner.reportNodes)
 		if err != nil {
-			return processadapters.NodeRunResult{}, err
+			return types.NodeRunResult{}, err
 		}
 		stdout = reportLine + "\n"
 	}
-	return processadapters.NodeRunResult{ExitCode: runner.exitCode, Stdout: []byte(stdout), Stderr: []byte(runner.stderr)}, nil
+	return types.NodeRunResult{ExitCode: runner.exitCode, Stdout: []byte(stdout), Stderr: []byte(runner.stderr)}, nil
 }
 
 // CheckVersion is never used by the probe.
@@ -126,13 +126,13 @@ func liveProbeFailedNode(nodeID string, status string, errorCode string, httpSta
 
 // liveProbeFixture is a live Forge folder and project with every live probe dependency on memory stores.
 type liveProbeFixture struct {
-	forgeStore   storage.FileStore
-	projectStore storage.FileStore
+	forgeStore   types.FileStore
+	projectStore types.FileStore
 	runner       *liveProbeFakeNodeRunner
 	environment  map[string]string
 	logBuffer    *bytes.Buffer
-	dependencies deploy.LiveProbeDependencies
-	settings     deploy.LiveProbeSettings
+	dependencies types.LiveProbeDependencies
+	settings     types.LiveProbeSettings
 }
 
 // newLiveProbeFixture seeds the x-posting spec (secrets X_API_TOKEN and GOOGLE_SHEETS_TOKEN, one read node next_post),
@@ -150,7 +150,7 @@ func newLiveProbeFixture(t *testing.T) *liveProbeFixture {
 	liveProbeWrite(t, fixture.projectStore, liveProbeTestEntryPath, "// probe entry")
 	liveProbeWrite(t, fixture.projectStore, liveProbeTestConnectorsPath, `{"schema_version":1,"connectors":{}}`)
 	logger := slog.New(slog.NewTextHandler(fixture.logBuffer, &slog.HandlerOptions{Level: slog.LevelDebug}))
-	fixture.dependencies = deploy.LiveProbeDependencies{
+	fixture.dependencies = types.LiveProbeDependencies{
 		SpecService:         design.NewSpecService(designrepositories.NewSpecRepository(fixture.forgeStore), testutil.DiscardLogger()),
 		LiveProbeRepository: deployrepositories.NewLiveProbeRepository(fixture.forgeStore),
 		NodeRunner:          fixture.runner,
@@ -162,7 +162,7 @@ func newLiveProbeFixture(t *testing.T) *liveProbeFixture {
 		CurrentTime:         testutil.FixedClock(),
 		RandomSource:        &updateRepeatingRandomSource{},
 	}
-	fixture.settings = deploy.LiveProbeSettings{ForgeDirectory: liveProbeTestForgeDirectory, ProjectDirectory: liveProbeTestProjectDirectory, Timeout: liveProbeTestTimeout}
+	fixture.settings = types.LiveProbeSettings{ForgeDirectory: liveProbeTestForgeDirectory, ProjectDirectory: liveProbeTestProjectDirectory, Timeout: liveProbeTestTimeout}
 	return fixture
 }
 
@@ -173,7 +173,7 @@ func (fixture *liveProbeFixture) useEnvFile(t *testing.T, baseEnvironment []stri
 	liveProbeWrite(t, fixture.projectStore, ".env", envText)
 	fixture.dependencies.SecretEnvFileService = build.NewSecretEnvFileService(nil,
 		buildrepositories.NewSecretEnvFileRepository(storage.AsSecretFileStore(fixture.projectStore)),
-		build.SecretEnvFileSettings{BaseEnvironment: baseEnvironment}, testutil.DiscardLogger())
+		types.SecretEnvFileSettings{BaseEnvironment: baseEnvironment}, testutil.DiscardLogger())
 }
 
 // lookupEnvironment reads the fixture's fake environment.
@@ -183,7 +183,7 @@ func (fixture *liveProbeFixture) lookupEnvironment(name string) (string, bool) {
 }
 
 // service builds the live probe service or stops the test.
-func (fixture *liveProbeFixture) service(t *testing.T) deploy.LiveProbeService {
+func (fixture *liveProbeFixture) service(t *testing.T) types.LiveProbeService {
 	t.Helper()
 
 	liveProbeService, err := deploy.NewLiveProbeService(fixture.dependencies, fixture.settings)
@@ -221,7 +221,7 @@ func (fixture *liveProbeFixture) savedProbeFiles(t *testing.T) []string {
 }
 
 // liveProbeWrite writes one file or stops the test.
-func liveProbeWrite(t *testing.T, fileStore storage.FileStore, filePath string, content string) {
+func liveProbeWrite(t *testing.T, fileStore types.FileStore, filePath string, content string) {
 	t.Helper()
 
 	if err := fileStore.WriteFile(filePath, []byte(content)); err != nil {
@@ -366,7 +366,7 @@ func liveProbeLogLines(logText string, parts ...string) []string {
 
 // liveProbeExistsFailingStore fails FileExists for one path and passes every other call to the store inside.
 type liveProbeExistsFailingStore struct {
-	storage.FileStore
+	types.FileStore
 	failPath string
 }
 

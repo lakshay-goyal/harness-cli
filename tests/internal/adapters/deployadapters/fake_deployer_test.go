@@ -9,16 +9,17 @@ import (
 	"harness_cli/internal/adapters/deployadapters"
 	"harness_cli/internal/apperrors/deployerrors"
 	"harness_cli/internal/storage"
+	"harness_cli/internal/types"
 )
 
 // deployerFakeSchedulerFile is the §4.2 shape of deploy/fake_scheduler.json.
 type deployerFakeSchedulerFile struct {
-	SchemaVersion int                                      `json:"schema_version"`
-	Entries       map[string]deployadapters.SchedulerEntry `json:"entries"`
+	SchemaVersion int                             `json:"schema_version"`
+	Entries       map[string]types.SchedulerEntry `json:"entries"`
 }
 
 // deployerReadFakeScheduler reads deploy/fake_scheduler.json back from the store.
-func deployerReadFakeScheduler(t *testing.T, fileStore storage.FileStore) deployerFakeSchedulerFile {
+func deployerReadFakeScheduler(t *testing.T, fileStore types.FileStore) deployerFakeSchedulerFile {
 	t.Helper()
 
 	data, err := fileStore.ReadFile(deployadapters.FakeSchedulerFile)

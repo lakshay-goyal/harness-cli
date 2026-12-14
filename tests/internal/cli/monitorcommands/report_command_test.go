@@ -5,19 +5,19 @@ import (
 	"testing"
 
 	monitorcommands "harness_cli/internal/cli/monitorcommands"
+	"harness_cli/internal/types"
 
 	"harness_cli/internal/apperrors/monitorerrors"
 	"harness_cli/internal/apperrors/sharederrors"
 	"harness_cli/internal/cli/clitest"
 	"harness_cli/internal/models/verifymodels"
-	"harness_cli/internal/services/monitor"
 )
 
 // reportCommandFakeService returns a fixed result and error and remembers every options value it got.
 type reportCommandFakeService struct {
-	result          monitor.RenderedReportFile
+	result          types.RenderedReportFile
 	err             error
-	receivedOptions []monitor.ReportRenderOptions
+	receivedOptions []types.ReportRenderOptions
 }
 
 // RenderHTML is not used by the command.
@@ -26,14 +26,14 @@ func (service *reportCommandFakeService) RenderHTML(report *verifymodels.VerifyR
 }
 
 // RenderReportFile remembers the options and returns the fixed result and error.
-func (service *reportCommandFakeService) RenderReportFile(options monitor.ReportRenderOptions) (monitor.RenderedReportFile, error) {
+func (service *reportCommandFakeService) RenderReportFile(options types.ReportRenderOptions) (types.RenderedReportFile, error) {
 	service.receivedOptions = append(service.receivedOptions, options)
 	return service.result, service.err
 }
 
 // T23 (R22): the command prints where the page was written, and passes the flags through.
 func TestReportCommandPrintsWhereThePageWasWritten(t *testing.T) {
-	fakeService := &reportCommandFakeService{result: monitor.RenderedReportFile{
+	fakeService := &reportCommandFakeService{result: types.RenderedReportFile{
 		OutputPath: ".forge/reports/verify-2026-11-28T09-00.html", DisplayPath: "/work/.forge/reports/verify-2026-11-28T09-00.html", Verdict: "pass",
 	}}
 
@@ -45,7 +45,7 @@ func TestReportCommandPrintsWhereThePageWasWritten(t *testing.T) {
 	if result.Stdout != "Report written to /work/.forge/reports/verify-2026-11-28T09-00.html (verdict: pass).\n" {
 		t.Errorf("stdout = %q", result.Stdout)
 	}
-	want := monitor.ReportRenderOptions{ReportFile: "r/a.json", ReportFileGiven: true, OutputFile: "p/a.html", OutputFileGiven: true}
+	want := types.ReportRenderOptions{ReportFile: "r/a.json", ReportFileGiven: true, OutputFile: "p/a.html", OutputFileGiven: true}
 	if len(fakeService.receivedOptions) != 1 || fakeService.receivedOptions[0] != want {
 		t.Errorf("options = %+v, want one call with %+v", fakeService.receivedOptions, want)
 	}
@@ -53,14 +53,14 @@ func TestReportCommandPrintsWhereThePageWasWritten(t *testing.T) {
 
 // T23 (R22): without flags nothing is marked as given.
 func TestReportCommandWithoutFlagsPassesNothingGiven(t *testing.T) {
-	fakeService := &reportCommandFakeService{result: monitor.RenderedReportFile{DisplayPath: "x.html", Verdict: "pass"}}
+	fakeService := &reportCommandFakeService{result: types.RenderedReportFile{DisplayPath: "x.html", Verdict: "pass"}}
 
 	result := clitest.RunCommand(t, monitorcommands.NewReportCommand(fakeService), "")
 
 	if result.ExitCode != sharederrors.ExitCodeSuccess || len(fakeService.receivedOptions) != 1 {
 		t.Fatalf("exit code = %d, calls = %d", result.ExitCode, len(fakeService.receivedOptions))
 	}
-	if fakeService.receivedOptions[0] != (monitor.ReportRenderOptions{}) {
+	if fakeService.receivedOptions[0] != (types.ReportRenderOptions{}) {
 		t.Errorf("options = %+v, want none given", fakeService.receivedOptions[0])
 	}
 }

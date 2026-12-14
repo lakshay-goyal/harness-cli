@@ -10,6 +10,7 @@ import (
 
 	"harness_cli/internal/models/intakemodels"
 	"harness_cli/internal/repositories/sharedrepositories"
+	"harness_cli/internal/types"
 )
 
 // RecipeFileName is the name of the one file that makes a folder a recipe.
@@ -20,14 +21,6 @@ const frontMatterLine = "---"
 
 // recipePathSegmentCount is how many folders a recipe sits in below the library: <domain>/<name>.
 const recipePathSegmentCount = 2
-
-// RecipeRepository reads the recipe library. It only reads: recipes are build assets.
-type RecipeRepository interface {
-	// ListRecipeSummaries returns every recipe's front-matter summary, sorted by id.
-	ListRecipeSummaries() ([]intakemodels.RecipeSummary, error)
-	// FindRecipe returns one full recipe, or (nil, nil) when the file does not exist.
-	FindRecipe(id string) (*intakemodels.Recipe, error)
-}
 
 // RecipeDecodeError says one RECIPE.md is not a valid recipe file. Path names the file; Err is the reason.
 type RecipeDecodeError struct {
@@ -51,7 +44,7 @@ type recipeRepository struct {
 }
 
 // NewRecipeRepository creates a RecipeRepository that reads recipes from libraryDirectory inside recipeFiles.
-func NewRecipeRepository(recipeFiles fs.FS, libraryDirectory string) RecipeRepository {
+func NewRecipeRepository(recipeFiles fs.FS, libraryDirectory string) types.RecipeRepository {
 	return &recipeRepository{recipeFiles: recipeFiles, libraryDirectory: libraryDirectory}
 }
 

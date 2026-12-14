@@ -7,6 +7,7 @@ import (
 	intakeerrors "harness_cli/internal/apperrors/intakeerrors"
 
 	"harness_cli/internal/apperrors/sharederrors"
+	"harness_cli/internal/types"
 )
 
 // Review F05 (spec S04 §4.5): every intent error keeps its exit code, error code and message,
@@ -71,7 +72,7 @@ func TestIntentErrorsKeepTheirContract(t *testing.T) {
 
 	for _, testCase := range testCases {
 		t.Run(testCase.name, func(t *testing.T) {
-			var codedError sharederrors.ErrorCoder
+			var codedError types.ErrorCoder
 			isCoded := errors.As(testCase.err, &codedError)
 
 			if sharederrors.ExitCodeFor(testCase.err) != testCase.expectedExitCode {

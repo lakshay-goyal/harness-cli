@@ -11,7 +11,6 @@ import (
 	"strings"
 	"time"
 
-	"harness_cli/internal/adapters/processadapters"
 	"harness_cli/internal/apperrors/bencherrors"
 	"harness_cli/internal/models/benchmodels"
 	"harness_cli/internal/repositories/benchrepositories"
@@ -19,6 +18,7 @@ import (
 	"harness_cli/internal/services/deploy"
 	"harness_cli/internal/services/shared"
 	"harness_cli/internal/services/verify"
+	"harness_cli/internal/types"
 )
 
 // benchABPreflightTimeout is how long `<binary> version` may take before the arm counts as broken.
@@ -39,39 +39,19 @@ const benchABArmParallelism = 1
 // benchABLabelPrefix starts the S67 run label of each arm: "ab-baseline", "ab-candidate".
 const benchABLabelPrefix = "ab-"
 
-// BenchABService runs a paired A/B comparison of two Forge builds on ForgeBench.
-type BenchABService interface {
-	// RunAB runs every selected task with both binaries and applies the ship rule.
-	// The request must already be validated. On must_not_ship, no_headline, cancelled and scoring
-	// failures it returns the saved result together with the typed error.
-	RunAB(ctx context.Context, request requests.BenchABRequest) (*benchmodels.ABResult, error)
-}
-
-// BenchABDependencies are everything NewBenchABService needs.
-type BenchABDependencies struct {
-	BenchRunner        BenchRunnerService        // S67
-	AblatedBenchRunner AblatedBenchRunnerService // S75: runs an ablated candidate arm; nil = ablation not wired
-	ScorecardService   BenchScorecardService     // S66
-	ProcessRunner      processadapters.ProcessRunner
-	ABResultRepository benchrepositories.ABResultRepository
-	RandomSource       io.Reader // crypto/rand.Reader in production
-	Logger             *slog.Logger
-	CurrentTime        func() time.Time
-}
-
 type benchABService struct {
-	benchRunner        BenchRunnerService
-	ablatedBenchRunner AblatedBenchRunnerService
-	scorecardService   BenchScorecardService
-	processRunner      processadapters.ProcessRunner
-	abResultRepository benchrepositories.ABResultRepository
+	benchRunner        types.BenchRunnerService
+	ablatedBenchRunner types.AblatedBenchRunnerService
+	scorecardService   types.BenchScorecardService
+	processRunner      types.ProcessRunner
+	abResultRepository types.ABResultRepository
 	randomSource       io.Reader
 	logger             *slog.Logger
 	currentTime        func() time.Time
 }
 
 // NewBenchABService is the factory for BenchABService.
-func NewBenchABService(dependencies BenchABDependencies) BenchABService {
+func NewBenchABService(dependencies types.BenchABDependencies) types.BenchABService {
 	return &benchABService{
 		benchRunner:        dependencies.BenchRunner,
 		ablatedBenchRunner: dependencies.AblatedBenchRunner,
@@ -175,7 +155,7 @@ func (service *benchABService) preflightArm(ctx context.Context, arm string, bin
 		return benchmodels.ABArm{}, bencherrors.NewErrBenchArmUnavailable(arm, binaryPath, "cannot make the path absolute: "+err.Error(), err)
 	}
 
-	versionRequest := processadapters.ProcessRequest{
+	versionRequest := types.ProcessRequest{
 		Command:        []string{absolutePath, benchABVersionArgument},
 		Timeout:        benchABPreflightTimeout,
 		MaxOutputBytes: benchABVersionOutputLimit,
@@ -369,7 +349,7 @@ func (service *benchABService) scoreAllArms(ctx context.Context, request request
 // scoreArm scores one arm's one-task run with S66 and returns the task's row (R09). ablation is the one the arm
 // ran with ("" for the baseline), so S66 can check the task's events against it (S75 R28).
 func (service *benchABService) scoreArm(ctx context.Context, request requests.BenchABRequest, taskID string, benchRun *benchmodels.BenchRun, ablation string) (benchmodels.ScorecardTask, error) {
-	scoreRequest := ScoreRunRequest{
+	scoreRequest := types.ScoreRunRequest{
 		RunDirectory:      benchrepositories.BenchRunFolder(request.OutputDirectory, benchRun.RunID),
 		TasksDirectory:    request.TaskDirectory,
 		TaskIDs:           []string{taskID},

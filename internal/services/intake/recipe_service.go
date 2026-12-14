@@ -12,37 +12,25 @@ import (
 	"harness_cli/internal/models/intakemodels"
 	"harness_cli/internal/models/sharedmodels"
 	"harness_cli/internal/repositories/intakerepositories"
-	"harness_cli/internal/repositories/sharedrepositories"
+	"harness_cli/internal/types"
 	"harness_cli/internal/validators"
 )
 
 // recipeFrontMatterField is the field name used when a recipe file cannot be split or decoded.
 const recipeFrontMatterField = "front matter"
 
-// RecipeService lists, finds, matches and pins the recipes built into this Forge.
-type RecipeService interface {
-	// ListRecipes returns one summary per recipe, sorted by id.
-	ListRecipes() ([]intakemodels.RecipeSummary, error)
-	// GetRecipe returns one full recipe by id such as "social/x-posting".
-	GetRecipe(id string) (*intakemodels.Recipe, error)
-	// MatchRecipe returns the one recipe that best fits the goal, or nil, nil when there is no single best match.
-	MatchRecipe(goal string) (*intakemodels.RecipeSummary, error)
-	// PinRecipe writes the recipe's version and hash into forge.lock.
-	PinRecipe(id string, version string) error
-}
-
 type recipeService struct {
-	recipeRepository intakerepositories.RecipeRepository
-	lockRepository   sharedrepositories.LockRepository
+	recipeRepository types.RecipeRepository
+	lockRepository   types.LockRepository
 	logger           *slog.Logger
 }
 
 // NewRecipeService is the factory for RecipeService. Every dependency is passed in.
 func NewRecipeService(
-	recipeRepository intakerepositories.RecipeRepository,
-	lockRepository sharedrepositories.LockRepository,
+	recipeRepository types.RecipeRepository,
+	lockRepository types.LockRepository,
 	logger *slog.Logger,
-) RecipeService {
+) types.RecipeService {
 	return &recipeService{recipeRepository: recipeRepository, lockRepository: lockRepository, logger: logger}
 }
 

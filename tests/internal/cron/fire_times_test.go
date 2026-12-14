@@ -5,10 +5,11 @@ import (
 	"time"
 
 	cron "harness_cli/internal/cron"
+	"harness_cli/internal/types"
 )
 
 // mustParseSchedule parses an expression or fails the test.
-func mustParseSchedule(t *testing.T, expression string) cron.Schedule {
+func mustParseSchedule(t *testing.T, expression string) types.Schedule {
 	t.Helper()
 	schedule, err := cron.Parse(expression)
 	if err != nil {
@@ -92,7 +93,7 @@ func TestNextFireTimesUsesHalfOpenWindowAtMinuteResolution(t *testing.T) {
 		},
 	})
 
-	schedule := cron.Schedule{}
+	schedule := types.Schedule{}
 	from := mustParseTime(t, "2026-11-28T00:00:00Z")
 	until := mustParseTime(t, "2026-11-30T00:00:00Z")
 	if got := cron.NextFireTimes(schedule, time.UTC, from, until); len(got) != 0 {
@@ -286,7 +287,7 @@ func TestNextFireTimesIgnoresSecondsInTheWindowBounds(t *testing.T) {
 
 // T38 (edge case E30: a hand-built schedule with an empty list gives nothing and does not panic)
 func TestNextFireTimesReturnsNothingForHandBuiltSchedulesWithEmptyLists(t *testing.T) {
-	full := cron.Schedule{
+	full := types.Schedule{
 		Minutes: []int{0}, Hours: []int{9}, DaysOfMonth: integersBetween(1, 31),
 		Months: integersBetween(1, 12), DaysOfWeek: integersBetween(0, 6),
 	}
@@ -300,7 +301,7 @@ func TestNextFireTimesReturnsNothingForHandBuiltSchedulesWithEmptyLists(t *testi
 	noDaysOfWeek.DaysOfWeek = nil
 	testCases := []struct {
 		name     string
-		schedule cron.Schedule
+		schedule types.Schedule
 	}{
 		{"no hours", noHours},
 		{"no days of month", noDaysOfMonth},

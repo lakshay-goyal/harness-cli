@@ -12,7 +12,7 @@ import (
 
 	"harness_cli/internal/models/verifymodels"
 	"harness_cli/internal/repositories/sharedrepositories"
-	"harness_cli/internal/storage"
+	"harness_cli/internal/types"
 )
 
 // Where eval files live in the Forge folder (06-contracts.md §2). Visible eval sets live in the project folder,
@@ -27,31 +27,6 @@ const (
 	evalResultsFileName      = "results.json"
 	evalCarriageReturnSuffix = "\r"
 )
-
-// EvalRepository loads and saves eval sets, scratch case files and eval results. Nothing else.
-type EvalRepository interface {
-	// FindEvalCases reads a JSONL eval set in the project folder: fs.ErrNotExist when missing,
-	// *EvalDecodeError for the first line that is not an EvalCase object. Blank lines are skipped.
-	FindEvalCases(projectRelativePath string) ([]verifymodels.EvalCase, error)
-	// SaveEvalCases writes the whole eval set at once, one compact JSON object per line.
-	SaveEvalCases(projectRelativePath string, cases []verifymodels.EvalCase) error
-	// EvalCasesExist reports whether the eval set file is there.
-	EvalCasesExist(projectRelativePath string) (bool, error)
-	// FindHeldOutCases reads judge/<id>/held_out.jsonl in the Forge folder; a missing file is an empty list.
-	FindHeldOutCases(nodeID string) ([]verifymodels.EvalCase, error)
-	// SaveHeldOutCases writes judge/<id>/held_out.jsonl in the Forge folder at once.
-	SaveHeldOutCases(nodeID string, cases []verifymodels.EvalCase) error
-	// WriteCaseFile writes judge/<id>/run/<case-id>.json ({"node_id","case_id","inputs"}) and returns its path.
-	WriteCaseFile(nodeID string, evalCase verifymodels.EvalCase) (forgeRelativePath string, err error)
-	// DeleteCaseFile removes a case file; a missing file is not an error.
-	DeleteCaseFile(forgeRelativePath string) error
-	// FindProjectText reads a text file in the project folder (a rubric); fs.ErrNotExist when missing.
-	FindProjectText(projectRelativePath string) ([]byte, error)
-	// SaveEvalResults writes evals/<id>/results.json in the Forge folder as indented JSON.
-	SaveEvalResults(results *verifymodels.EvalResults) error
-	// FindEvalResults reads evals/<id>/results.json; fs.ErrNotExist when missing.
-	FindEvalResults(nodeID string) (*verifymodels.EvalResults, error)
-}
 
 // EvalDecodeError marks one eval set line that is not a valid EvalCase JSON object (unknown fields rejected).
 type EvalDecodeError struct {
@@ -78,12 +53,12 @@ type evalCaseFile struct {
 }
 
 type evalRepository struct {
-	projectFileStore storage.FileStore
-	forgeFileStore   storage.FileStore
+	projectFileStore types.FileStore
+	forgeFileStore   types.FileStore
 }
 
 // NewEvalRepository creates an EvalRepository on the project folder and the Forge folder stores.
-func NewEvalRepository(projectFileStore storage.FileStore, forgeFileStore storage.FileStore) EvalRepository {
+func NewEvalRepository(projectFileStore types.FileStore, forgeFileStore types.FileStore) types.EvalRepository {
 	return &evalRepository{projectFileStore: projectFileStore, forgeFileStore: forgeFileStore}
 }
 

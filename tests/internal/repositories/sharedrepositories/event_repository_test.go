@@ -7,6 +7,7 @@ import (
 	"time"
 
 	sharedrepositories "harness_cli/internal/repositories/sharedrepositories"
+	"harness_cli/internal/types"
 
 	"harness_cli/internal/adapters/eventadapters"
 	"harness_cli/internal/apperrors/sharederrors"
@@ -34,11 +35,11 @@ const validEventLine = `{"at":"2026-11-28T09:00:00Z","run_id":"run-1","type":"as
 func TestEventRepositoryAppendsAndListsLinesInOrder(t *testing.T) {
 	fileStore := &appendCountingFileStore{MemoryFileStore: storage.NewMemoryFileStore()}
 	repository := sharedrepositories.NewEventRepository(fileStore)
-	firstEvent := eventadapters.Event{
+	firstEvent := types.Event{
 		At: time.Date(2026, 11, 28, 9, 0, 0, 0, time.UTC), RunID: "run-1", Type: eventadapters.EventTypeAssistantText,
 		Data: []byte(`{"text":"<b>Tom & Jerry</b>"}`), SchemaVersion: 1,
 	}
-	secondEvent := eventadapters.Event{
+	secondEvent := types.Event{
 		At: time.Date(2026, 11, 28, 9, 0, 1, 0, time.UTC), RunID: "run-1", Type: eventadapters.EventTypeUsage,
 		Data: []byte(`{"usage":{"cost_usd":0.01}}`), SchemaVersion: 1,
 	}
@@ -144,7 +145,7 @@ const longEventDataBytes = 100000
 func TestEventRepositoryReadsLinesLongerThanSixtyFourKilobytes(t *testing.T) {
 	repository := sharedrepositories.NewEventRepository(storage.NewMemoryFileStore())
 	longData := `{"text":"` + strings.Repeat("a", longEventDataBytes-11) + `"}`
-	longEvent := eventadapters.Event{At: time.Date(2026, 11, 28, 9, 0, 0, 0, time.UTC), RunID: "run-1", Type: eventadapters.EventTypeAssistantText, Data: []byte(longData), SchemaVersion: 1}
+	longEvent := types.Event{At: time.Date(2026, 11, 28, 9, 0, 0, 0, time.UTC), RunID: "run-1", Type: eventadapters.EventTypeAssistantText, Data: []byte(longData), SchemaVersion: 1}
 	if err := repository.AppendEvent(longEvent); err != nil {
 		t.Fatalf("expected no error, got %v", err)
 	}

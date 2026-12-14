@@ -1,0 +1,91 @@
+package types
+
+import (
+	"harness_cli/internal/models/sharedmodels"
+)
+
+// LockRepository saves and loads forge.lock.
+type LockRepository interface {
+	// LockExists reports whether forge.lock was saved before.
+	LockExists() (bool, error)
+	// FindLock reads forge.lock. Unknown keys and broken YAML are errors.
+	FindLock() (*sharedmodels.ForgeLock, error)
+	// SaveLock writes forge.lock in one atomic write.
+	SaveLock(lock *sharedmodels.ForgeLock) error
+}
+
+// ProjectRepository saves and loads the project state file.
+type ProjectRepository interface {
+	SaveProjectState(state *sharedmodels.ProjectState) error
+	FindProjectState() (*sharedmodels.ProjectState, error)
+	ProjectStateExists() (bool, error)
+	// StorageLocation says where the state is kept (used in error messages).
+	StorageLocation() string
+}
+
+// SessionRepository saves and loads sessions/<session-id>.json (pretty JSON, atomic WriteFile).
+// It takes ids the service has already checked, so an id never escapes sessions/.
+type SessionRepository interface {
+	SaveSession(record *SessionRecord) error
+	// FindSession returns the saved record; a missing one is an error matching fs.ErrNotExist.
+	FindSession(sessionID string) (*SessionRecord, error)
+}
+
+// EventRepository appends to and reads .forge/events.jsonl.
+type EventRepository interface {
+	// AppendEvent writes the event as one compact JSON line (HTML escaping off) with one AppendFile call.
+	AppendEvent(event Event) error
+	// ListEvents returns every event in file order. A missing file gives an empty list;
+	// a bad line gives ErrEventLogCorrupt; a read failure is returned as it is.
+	ListEvents() ([]Event, error)
+}
+
+// CredentialsRepository saves and loads .forge/credentials.json.
+type CredentialsRepository interface {
+	// SaveCredentials makes sure git ignores the file, then writes it so only the owner can read it.
+	SaveCredentials(credentials sharedmodels.Credentials) error
+	// FindCredentials reads the file. It returns an fs.ErrNotExist error when nothing was saved.
+	FindCredentials() (sharedmodels.Credentials, error)
+	// StorageLocation says where the file is kept (used in messages).
+	StorageLocation() string
+}
+
+// AuditRepository appends to and reads .forge/audit.jsonl, one JSON object per line.
+type AuditRepository interface {
+	// AppendAuditEntry adds the entry as one JSON line ending in "\n".
+	AppendAuditEntry(entry sharedmodels.AuditEntry) error
+	// FindAuditEntries returns every entry in file order. A missing file gives an empty list;
+	// blank lines are skipped.
+	FindAuditEntries() ([]sharedmodels.AuditEntry, error)
+}
+
+// ProfileRepository loads agent profiles, their system prompts and the tool catalog.
+type ProfileRepository interface {
+	// FindProfile returns the override in .forge/profiles/ if there is one, else the embedded profile.
+	// When neither exists the error matches fs.ErrNotExist.
+	FindProfile(name string) (*sharedmodels.AgentProfile, error)
+	// ListProfiles returns the seven profiles in name order, each loaded like FindProfile.
+	ListProfiles() ([]sharedmodels.AgentProfile, error)
+	// ListOverrideFileNames returns the *.yaml file names directly inside .forge/profiles/, sorted.
+	ListOverrideFileNames() ([]string, error)
+	// FindSystemPrompt returns a profile's prompt text: an override profile's prompt is read from
+	// .forge/profiles/ first, then from the embedded files; an embedded profile's only from the embedded files.
+	FindSystemPrompt(profile sharedmodels.AgentProfile) (string, error)
+	// FindToolCatalog returns the embedded tool catalog (profiles/tools.yaml).
+	FindToolCatalog() (*sharedmodels.ToolCatalog, error)
+}
+
+// ForgeIndexRepository loads and saves FORGE.md on the project file store.
+type ForgeIndexRepository interface {
+	// ForgeIndexExists reports whether FORGE.md exists; a symbolic link counts as existing and is not followed (R04.9).
+	ForgeIndexExists() (bool, error)
+	// FindForgeIndexText returns FORGE.md's raw text; a missing file is an fs.ErrNotExist error,
+	// a symbolic link is storage.ErrSymbolicLink and is never read (R04.8).
+	FindForgeIndexText() (string, error)
+	// FindForgeIndex returns FORGE.md split into user text and the Forge block (R12.1–R12.7, R04.8).
+	FindForgeIndex() (*sharedmodels.ForgeIndex, error)
+	// SaveForgeIndex renders the index and writes FORGE.md atomically (R04.1, R06.2, R12.4, R12.6).
+	SaveForgeIndex(index sharedmodels.ForgeIndex) error
+	// StorageLocation returns FORGE.md's path, for messages.
+	StorageLocation() string
+}

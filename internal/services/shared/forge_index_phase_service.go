@@ -4,6 +4,7 @@ import (
 	"log/slog"
 
 	"harness_cli/internal/models/sharedmodels"
+	"harness_cli/internal/types"
 )
 
 // PhaseDecoratorIndexFailedLog is logged at warn level when FORGE.md could not be grown after a phase passed.
@@ -13,13 +14,13 @@ const PhaseDecoratorIndexFailedLog = "FORGE.md was not updated after the phase p
 // It copies the "log, don't fail" decorator of deploy.versionedDeployService: a FORGE.md failure is a warning,
 // never a failed phase (D18).
 type forgeIndexingPhaseService struct {
-	inner             PhaseService
-	forgeIndexService ForgeIndexService
+	inner             types.PhaseService
+	forgeIndexService types.ForgeIndexService
 	logger            *slog.Logger
 }
 
 // NewForgeIndexingPhaseService returns a PhaseService whose CompletePhase also grows FORGE.md.
-func NewForgeIndexingPhaseService(inner PhaseService, forgeIndexService ForgeIndexService, logger *slog.Logger) PhaseService {
+func NewForgeIndexingPhaseService(inner types.PhaseService, forgeIndexService types.ForgeIndexService, logger *slog.Logger) types.PhaseService {
 	return &forgeIndexingPhaseService{inner: inner, forgeIndexService: forgeIndexService, logger: logger}
 }
 

@@ -21,9 +21,9 @@ import (
 	"harness_cli/internal/assets"
 	"harness_cli/internal/models/intakemodels"
 	"harness_cli/internal/models/sharedmodels"
-	"harness_cli/internal/repositories/intakerepositories"
 	"harness_cli/internal/requests"
 	"harness_cli/internal/services/shared"
+	"harness_cli/internal/types"
 )
 
 // Interview limits (PRD §8 phase 0, spec S29 D04).
@@ -78,43 +78,15 @@ const intakeAnswerDefaultText = "(default)"
 // intakeCanaryRunsSlotID is the slot added while autonomy is L2 without canary runs (spec S29 D15).
 const intakeCanaryRunsSlotID = "canary_runs"
 
-// IntakeService runs the phase-0 interview and signs the Intent Contract.
-type IntakeService interface {
-	// RunIntake interviews the user about the goal and saves .forge/intent.yaml as an unsigned draft.
-	RunIntake(ctx context.Context, request requests.IntakeRequest, prompter shared.Prompter) (*intakemodels.IntentContract, error)
-	// SignIntent checks the draft, re-runs the use policy, signs it and passes the intent_signed gate.
-	SignIntent(ctx context.Context, request requests.SignIntentRequest) (*intakemodels.IntentContract, error)
-}
-
-// IntakeDependencies groups the services and ports the intake uses (all required, none nil).
-type IntakeDependencies struct {
-	PhaseService     shared.PhaseService                 // S03
-	UsePolicyService shared.UsePolicyService             // S24
-	RecipeService    RecipeService                       // S14
-	SlotEngine       SlotEngine                          // S25
-	IntentService    IntentService                       // S04: GetIntent, CheckIntent, IntentHash
-	IntentRepository intakerepositories.IntentRepository // S04: SaveIntent
-	ProfileService   shared.ProfileService               // S08
-	CoreAdapter      coreadapters.CoreAdapter            // S07
-	EventSink        eventadapters.EventSink             // S07 (EventLogService in production)
-	SavedAnswers     SavedAnswerService                  // .forge/answers.json: answers reused by later interviews
-}
-
-// IntakeSettings are plain values from wiring.
-type IntakeSettings struct {
-	WorkingDirectory string        // project directory, sent as AgentRunRequest.WorkingDirectory
-	CallTimeout      time.Duration // per interviewer call; 0 means defaultIntakeCallTimeout
-}
-
 type intakeService struct {
-	dependencies IntakeDependencies
-	settings     IntakeSettings
+	dependencies types.IntakeDependencies
+	settings     types.IntakeSettings
 	logger       *slog.Logger
 	currentTime  func() time.Time
 }
 
 // NewIntakeService builds the intake service.
-func NewIntakeService(dependencies IntakeDependencies, settings IntakeSettings, logger *slog.Logger, currentTime func() time.Time) IntakeService {
+func NewIntakeService(dependencies types.IntakeDependencies, settings types.IntakeSettings, logger *slog.Logger, currentTime func() time.Time) types.IntakeService {
 	return &intakeService{
 		dependencies: dependencies,
 		settings:     settings,
@@ -135,7 +107,7 @@ type intakeProgress struct {
 }
 
 // RunIntake interviews the user about the goal and saves .forge/intent.yaml as an unsigned draft.
-func (service *intakeService) RunIntake(ctx context.Context, request requests.IntakeRequest, prompter shared.Prompter) (*intakemodels.IntentContract, error) {
+func (service *intakeService) RunIntake(ctx context.Context, request requests.IntakeRequest, prompter types.Prompter) (*intakemodels.IntentContract, error) {
 	// 1. Check the input; the goal is used trimmed everywhere.
 	if err := request.Validate(); err != nil {
 		return nil, err
@@ -350,7 +322,7 @@ func openSlotsByID(states []intakemodels.SlotState) map[string]intakemodels.Reci
 }
 
 // interviewAndAssumeDefaults interviews the user, then takes the default of every slot left open.
-func (service *intakeService) interviewAndAssumeDefaults(ctx context.Context, intent *intakemodels.IntentContract, recipe *intakemodels.Recipe, useDefaults bool, prompter shared.Prompter, progress *intakeProgress) error {
+func (service *intakeService) interviewAndAssumeDefaults(ctx context.Context, intent *intakemodels.IntentContract, recipe *intakemodels.Recipe, useDefaults bool, prompter types.Prompter, progress *intakeProgress) error {
 	if err := service.runInterview(ctx, intent, recipe, useDefaults, prompter, progress); err != nil {
 		return err
 	}
@@ -446,7 +418,7 @@ func withIntakeCanaryRunsSlot(slots []intakemodels.RecipeSlot) []intakemodels.Re
 
 // runInterview asks at most maxInterviewRounds rounds of questions and stops early when nothing is left to ask.
 // With --use-defaults it first takes every default, so only required slots without one are asked (D05).
-func (service *intakeService) runInterview(ctx context.Context, intent *intakemodels.IntentContract, recipe *intakemodels.Recipe, useDefaults bool, prompter shared.Prompter, progress *intakeProgress) error {
+func (service *intakeService) runInterview(ctx context.Context, intent *intakemodels.IntentContract, recipe *intakemodels.Recipe, useDefaults bool, prompter types.Prompter, progress *intakeProgress) error {
 	if useDefaults {
 		if err := service.assumeIntakeDefaults(intent, recipe); err != nil {
 			return err
@@ -476,7 +448,7 @@ func markUnconfirmedPrefillsAssumed(intent *intakemodels.IntentContract, progres
 }
 
 // runInterviewRound asks one round of questions. It returns true when the interview is finished.
-func (service *intakeService) runInterviewRound(ctx context.Context, round int, intent *intakemodels.IntentContract, recipe *intakemodels.Recipe, useDefaults bool, prompter shared.Prompter, progress *intakeProgress) (bool, error) {
+func (service *intakeService) runInterviewRound(ctx context.Context, round int, intent *intakemodels.IntentContract, recipe *intakemodels.Recipe, useDefaults bool, prompter types.Prompter, progress *intakeProgress) (bool, error) {
 	// 1. Stop when nothing required is open, or no question is left to ask.
 	isLaterRound := round > 1
 	states := service.interviewStates(intent, recipe, isLaterRound, progress)
@@ -550,7 +522,7 @@ func intakeSlotsByID(states []intakemodels.SlotState) map[string]intakemodels.Re
 }
 
 // askWithRetries asks one question until the answer is accepted, at most maxAnswerAttempts times.
-func (service *intakeService) askWithRetries(ctx context.Context, intent *intakemodels.IntentContract, slot intakemodels.RecipeSlot, question sharedmodels.Question, prompter shared.Prompter, progress *intakeProgress) error {
+func (service *intakeService) askWithRetries(ctx context.Context, intent *intakemodels.IntentContract, slot intakemodels.RecipeSlot, question sharedmodels.Question, prompter types.Prompter, progress *intakeProgress) error {
 	progress.questionsAsked++
 	// The default offered to the user is the one a default answer means (a pre-filled value when confirming).
 	slot.Default = question.Default
@@ -603,7 +575,7 @@ func recordConfirmedPrefill(intent *intakemodels.IntentContract, slotID string, 
 
 // askOnce records the question, asks it and records the answer. Errors from the prompter and the
 // event sink are returned unchanged (the closed-input error names --answers <file>, S36 Q03).
-func (service *intakeService) askOnce(question sharedmodels.Question, prompter shared.Prompter, progress *intakeProgress) (sharedmodels.Answer, error) {
+func (service *intakeService) askOnce(question sharedmodels.Question, prompter types.Prompter, progress *intakeProgress) (sharedmodels.Answer, error) {
 	if err := service.emitQuestionEvent(question, progress); err != nil {
 		return sharedmodels.Answer{}, err
 	}
@@ -638,7 +610,7 @@ func intakeAnswerValues(question sharedmodels.Question, answer sharedmodels.Answ
 
 // emitQuestionEvent sends a question event for the question about to be asked.
 func (service *intakeService) emitQuestionEvent(question sharedmodels.Question, progress *intakeProgress) error {
-	data := eventadapters.QuestionData{QuestionID: question.ID, Text: question.Text}
+	data := types.QuestionData{QuestionID: question.ID, Text: question.Text}
 	return service.emitIntakeEvent(eventadapters.EventTypeQuestion, data, progress)
 }
 
@@ -648,7 +620,7 @@ func (service *intakeService) emitAnswerEvent(question sharedmodels.Question, an
 	if answer.UsedDefault {
 		answerText = intakeAnswerDefaultText
 	}
-	data := eventadapters.AnswerData{QuestionID: question.ID, Text: answerText}
+	data := types.AnswerData{QuestionID: question.ID, Text: answerText}
 	return service.emitIntakeEvent(eventadapters.EventTypeAnswer, data, progress)
 }
 
@@ -658,7 +630,7 @@ func (service *intakeService) emitIntakeEvent(eventType string, data any, progre
 	if err != nil {
 		return intakeerrors.NewErrIntakeInternal("event", err)
 	}
-	event := eventadapters.Event{
+	event := types.Event{
 		At:            service.currentTime(),
 		RunID:         progress.runIdentifier,
 		Type:          eventType,
@@ -865,8 +837,8 @@ func (service *intakeService) runInterviewerCall(ctx context.Context, task strin
 }
 
 // buildInterviewerRequest fills the agent run request from the interviewer profile (spec S29 §4.5).
-func (service *intakeService) buildInterviewerRequest(profile *sharedmodels.AgentProfile, systemPrompt string, prompt string, schemaJSON []byte, runIdentifier string, tokensLeft int) coreadapters.AgentRunRequest {
-	return coreadapters.AgentRunRequest{
+func (service *intakeService) buildInterviewerRequest(profile *sharedmodels.AgentProfile, systemPrompt string, prompt string, schemaJSON []byte, runIdentifier string, tokensLeft int) types.AgentRunRequest {
+	return types.AgentRunRequest{
 		RunID:            runIdentifier,
 		ProfileName:      sharedmodels.ProfileInterviewer,
 		SystemPrompt:     systemPrompt,
@@ -890,7 +862,7 @@ func (service *intakeService) interviewerCallTimeout() time.Duration {
 }
 
 // intakeCallFailureReason says why a finished call cannot be used, or "" when it can.
-func intakeCallFailureReason(result coreadapters.AgentRunResult, runError error) string {
+func intakeCallFailureReason(result types.AgentRunResult, runError error) string {
 	if errors.Is(runError, context.DeadlineExceeded) {
 		return intakeSkipTimeout
 	}

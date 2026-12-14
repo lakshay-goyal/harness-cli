@@ -5,29 +5,18 @@ import (
 
 	"harness_cli/internal/apperrors/deployerrors"
 	"harness_cli/internal/models/deploymodels"
-	"harness_cli/internal/storage"
+	"harness_cli/internal/types"
 )
 
 // liveProbeDirectory is the folder inside the Forge folder that holds one record per live read probe.
 const liveProbeDirectory = "probes"
 
-// LiveProbeRepository saves and loads live read probe records (probes/<run-id>.json, spec S77 §4.7).
-type LiveProbeRepository interface {
-	// SaveLiveProbe writes probes/<run-id>.json atomically, as 2-space JSON with a final newline.
-	SaveLiveProbe(record *deploymodels.LiveProbeRecord) error
-	// FindLiveProbe returns the record: fs.ErrNotExist when missing, ErrLiveProbeRecordCorrupt for bad JSON or a
-	// missing schema_version, ErrUnsupportedLiveProbeVersion for a newer version.
-	FindLiveProbe(runID string) (*deploymodels.LiveProbeRecord, error)
-	// LiveProbePath returns "probes/<run-id>.json", relative to the Forge folder.
-	LiveProbePath(runID string) string
-}
-
 type liveProbeRepository struct {
-	forgeFileStore storage.FileStore
+	forgeFileStore types.FileStore
 }
 
 // NewLiveProbeRepository creates a LiveProbeRepository on the Forge folder's file store.
-func NewLiveProbeRepository(forgeFileStore storage.FileStore) LiveProbeRepository {
+func NewLiveProbeRepository(forgeFileStore types.FileStore) types.LiveProbeRepository {
 	return &liveProbeRepository{forgeFileStore: forgeFileStore}
 }
 

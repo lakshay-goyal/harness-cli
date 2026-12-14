@@ -13,6 +13,7 @@ import (
 	"harness_cli/internal/models/designmodels"
 	"harness_cli/internal/models/intakemodels"
 	"harness_cli/internal/models/sharedmodels"
+	"harness_cli/internal/types"
 )
 
 // adoptSpecIDPattern is the shape of a spec id the user may choose with --name.
@@ -28,7 +29,7 @@ const adoptSpecFileName = "spec.yaml"
 const adoptIntakeName = "intake"
 
 // ValidateAdoptRequest checks the shape of the request (R02).
-func ValidateAdoptRequest(request AdoptRequest) error {
+func ValidateAdoptRequest(request types.AdoptRequest) error {
 	if err := validateAdoptPath(request.SourcePath); err != nil {
 		return err
 	}
@@ -94,7 +95,7 @@ func refuseWhenAdoptFileExists(exists bool, err error, fileName string) error {
 }
 
 // loadAdoptSource works out the kind of the file, then reads it.
-func (service *AdoptServiceImpl) loadAdoptSource(request AdoptRequest) (string, []byte, error) {
+func (service *AdoptServiceImpl) loadAdoptSource(request types.AdoptRequest) (string, []byte, error) {
 	kind, err := resolveAdoptKind(request)
 	if err != nil {
 		return "", nil, err
@@ -115,7 +116,7 @@ func (service *AdoptServiceImpl) guardAdoptCanWrite(ctx context.Context, prompts
 }
 
 // resolveAdoptKind turns --kind auto into n8n or script by the file extension (R05).
-func resolveAdoptKind(request AdoptRequest) (string, error) {
+func resolveAdoptKind(request types.AdoptRequest) (string, error) {
 	if request.Kind == AdoptKindN8n || request.Kind == AdoptKindScript {
 		return request.Kind, nil
 	}

@@ -6,6 +6,7 @@ import (
 
 	"harness_cli/internal/apperrors/sharederrors"
 	"harness_cli/internal/models/designmodels"
+	"harness_cli/internal/types"
 )
 
 // Node field paths, in contract order (spec §4.3).
@@ -229,33 +230,26 @@ func claimIDFromRateLimit(rateLimit string) (string, bool) {
 	return claimID, true
 }
 
-// SemanticVersionParts are the three numbers of a vMAJOR.MINOR.PATCH version.
-type SemanticVersionParts struct {
-	Major int
-	Minor int
-	Patch int
-}
-
 // ParseVersionParts reads "vMAJOR.MINOR.PATCH": a lower-case v, three whole numbers without leading
 // zeros, each at most 999999, and nothing else (no pre-release or build suffix).
-func ParseVersionParts(currentVersion string) (SemanticVersionParts, error) {
+func ParseVersionParts(currentVersion string) (types.SemanticVersionParts, error) {
 	invalidVersion := sharederrors.NewErrInvalidInput("version", "must look like vMAJOR.MINOR.PATCH, for example v1.2.0")
 	if !strings.HasPrefix(currentVersion, versionPrefix) {
-		return SemanticVersionParts{}, invalidVersion
+		return types.SemanticVersionParts{}, invalidVersion
 	}
 	partTexts := strings.Split(strings.TrimPrefix(currentVersion, versionPrefix), ".")
 	if len(partTexts) != versionPartCount {
-		return SemanticVersionParts{}, invalidVersion
+		return types.SemanticVersionParts{}, invalidVersion
 	}
 	numbers := []int{}
 	for _, partText := range partTexts {
 		number, isValidPart := versionPartNumber(partText)
 		if !isValidPart {
-			return SemanticVersionParts{}, invalidVersion
+			return types.SemanticVersionParts{}, invalidVersion
 		}
 		numbers = append(numbers, number)
 	}
-	return SemanticVersionParts{Major: numbers[0], Minor: numbers[1], Patch: numbers[2]}, nil
+	return types.SemanticVersionParts{Major: numbers[0], Minor: numbers[1], Patch: numbers[2]}, nil
 }
 
 // versionPartNumber reads one version part: digits only, no leading zero, at most six digits.
@@ -284,7 +278,7 @@ func guardKnownBump(bump string) error {
 }
 
 // guardVersionPartsWithinLimit refuses a bumped version with a part over 999999.
-func guardVersionPartsWithinLimit(versionParts SemanticVersionParts) error {
+func guardVersionPartsWithinLimit(versionParts types.SemanticVersionParts) error {
 	if versionParts.Major > maxVersionPart || versionParts.Minor > maxVersionPart || versionParts.Patch > maxVersionPart {
 		return sharederrors.NewErrInvalidInput("version", "the bump would take a part of the version past 999999")
 	}

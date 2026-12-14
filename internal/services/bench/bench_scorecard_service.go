@@ -9,65 +9,24 @@ import (
 	"path/filepath"
 	"time"
 
-	"harness_cli/internal/adapters/eventadapters"
 	"harness_cli/internal/apperrors/bencherrors"
 	"harness_cli/internal/models/benchmodels"
 	"harness_cli/internal/models/researchmodels"
 	"harness_cli/internal/models/sharedmodels"
 	"harness_cli/internal/models/verifymodels"
-	"harness_cli/internal/repositories/benchrepositories"
-	"harness_cli/internal/repositories/designrepositories"
-	"harness_cli/internal/repositories/intakerepositories"
-	"harness_cli/internal/repositories/researchrepositories"
-	"harness_cli/internal/repositories/sharedrepositories"
-	"harness_cli/internal/repositories/simulaterepositories"
-	"harness_cli/internal/repositories/verifyrepositories"
 	"harness_cli/internal/services/research"
 	"harness_cli/internal/services/simulate"
+	"harness_cli/internal/types"
 )
 
-// ScoreRunRequest says which run and tasks to score.
-type ScoreRunRequest struct {
-	RunDirectory      string
-	TasksDirectory    string            // "" = the embedded seed tasks
-	TaskIDs           []string          // empty = every task of the task set
-	SkipCitationCheck bool              // true = do not re-check citations
-	InfraBlockedTasks map[string]string // task id → reason from the runner (S70 fills it from S67's records); nil from the command
-	Ablation          string            // the ablation the runner applied; "" = read it from events only (forge bench score)
-}
-
-// ScorecardTaskArtifacts are the repositories over one task's FORGE_DIR.
-type ScorecardTaskArtifacts struct {
-	ProjectRepository    sharedrepositories.ProjectRepository      // state.json
-	IntentRepository     intakerepositories.IntentRepository       // S04
-	ResearchRepository   researchrepositories.ResearchRepository   // S06
-	EventRepository      sharedrepositories.EventRepository        // S07
-	VariantRepository    designrepositories.VariantRepository      // S38
-	ReportRepository     verifyrepositories.ReportRepository       // S21
-	SimulationRepository simulaterepositories.SimulationRepository // S44
-}
-
-// BenchScorecardDependencies groups what the service uses (all required).
-type BenchScorecardDependencies struct {
-	OpenBenchTasks       func(tasksDirectory string) benchrepositories.BenchTaskRepository // S59 repository; "" → embedded
-	OpenTaskArtifacts    func(forgeDirectory string) ScorecardTaskArtifacts
-	QuoteVerifierService research.QuoteVerifierService // S31
-}
-
-// BenchScorecardService turns a ForgeBench run's artifacts into a scorecard.
-type BenchScorecardService interface {
-	// ScoreRun scores every requested task and builds the headline, or withholds it when any task is infra-blocked.
-	ScoreRun(ctx context.Context, request ScoreRunRequest) (*benchmodels.Scorecard, error)
-}
-
 type benchScorecardService struct {
-	dependencies BenchScorecardDependencies
+	dependencies types.BenchScorecardDependencies
 	logger       *slog.Logger
 	currentTime  func() time.Time
 }
 
 // NewBenchScorecardService builds the service.
-func NewBenchScorecardService(dependencies BenchScorecardDependencies, logger *slog.Logger, currentTime func() time.Time) BenchScorecardService {
+func NewBenchScorecardService(dependencies types.BenchScorecardDependencies, logger *slog.Logger, currentTime func() time.Time) types.BenchScorecardService {
 	return &benchScorecardService{dependencies: dependencies, logger: logger, currentTime: currentTime}
 }
 
@@ -81,7 +40,7 @@ type scorecardVariantEvidence struct {
 type scorecardTaskEvidence struct {
 	state         *sharedmodels.ProjectState
 	intentFields  map[string]json.RawMessage
-	events        []eventadapters.Event
+	events        []types.Event
 	claims        []researchmodels.Claim
 	forgeGaps     []researchmodels.Gap
 	variants      []scorecardVariantEvidence
@@ -99,7 +58,7 @@ type scorecardTaskEvidence struct {
 var scorecardVariantLetters = []string{"a", "b", "c"}
 
 // ScoreRun scores every requested task and builds the headline, or withholds it when any task is infra-blocked.
-func (service *benchScorecardService) ScoreRun(ctx context.Context, request ScoreRunRequest) (*benchmodels.Scorecard, error) {
+func (service *benchScorecardService) ScoreRun(ctx context.Context, request types.ScoreRunRequest) (*benchmodels.Scorecard, error) {
 	// 1. Check the shape of the request. Nothing is read before this passes.
 	if err := guardScoreRunRequest(request); err != nil {
 		return nil, err
@@ -130,7 +89,7 @@ func (service *benchScorecardService) ScoreRun(ctx context.Context, request Scor
 }
 
 // resolveScorecardTaskIDs returns the given ids, or every id of the task set when none were given (R02).
-func (service *benchScorecardService) resolveScorecardTaskIDs(taskRepository benchrepositories.BenchTaskRepository, request ScoreRunRequest) ([]string, error) {
+func (service *benchScorecardService) resolveScorecardTaskIDs(taskRepository types.BenchTaskRepository, request types.ScoreRunRequest) ([]string, error) {
 	if len(request.TaskIDs) > 0 {
 		return request.TaskIDs, nil
 	}
@@ -143,7 +102,7 @@ func (service *benchScorecardService) resolveScorecardTaskIDs(taskRepository ben
 }
 
 // scoreOneTask loads one task, reads its artifacts, and returns its row: scored or infra-blocked.
-func (service *benchScorecardService) scoreOneTask(ctx context.Context, taskRepository benchrepositories.BenchTaskRepository, request ScoreRunRequest, taskID string) (benchmodels.ScorecardTask, error) {
+func (service *benchScorecardService) scoreOneTask(ctx context.Context, taskRepository types.BenchTaskRepository, request types.ScoreRunRequest, taskID string) (benchmodels.ScorecardTask, error) {
 	// 1. Load the task definition.
 	task, err := taskRepository.FindTask(taskID)
 	if err != nil {
@@ -211,7 +170,7 @@ func (service *benchScorecardService) logTaskRow(taskRow benchmodels.ScorecardTa
 }
 
 // buildScorecard puts the rows together and decides whether the headline is published (R15, R16).
-func (service *benchScorecardService) buildScorecard(request ScoreRunRequest, taskRows []benchmodels.ScorecardTask) *benchmodels.Scorecard {
+func (service *benchScorecardService) buildScorecard(request types.ScoreRunRequest, taskRows []benchmodels.ScorecardTask) *benchmodels.Scorecard {
 	scorecard := &benchmodels.Scorecard{
 		SchemaVersion:  benchmodels.CurrentScorecardSchemaVersion,
 		RunDirectory:   request.RunDirectory,
@@ -246,7 +205,7 @@ func (service *benchScorecardService) logScorecard(scorecard *benchmodels.Scorec
 
 // loadTaskEvidence reads every artifact of one task. It returns a blocked reason when one is missing or unreadable (R05).
 // The evidence is never nil: when an artifact is unreadable it says which one and why.
-func (service *benchScorecardService) loadTaskEvidence(artifacts ScorecardTaskArtifacts) (*scorecardTaskEvidence, string) {
+func (service *benchScorecardService) loadTaskEvidence(artifacts types.ScorecardTaskArtifacts) (*scorecardTaskEvidence, string) {
 	evidence := &scorecardTaskEvidence{}
 	if blockedReason := loadStateEvidence(artifacts, evidence); blockedReason != "" {
 		return evidence, blockedReason
@@ -284,7 +243,7 @@ func scorecardUnreadableReason(evidence *scorecardTaskEvidence, fileName string,
 }
 
 // loadStateEvidence reads state.json. A missing file means the task never started.
-func loadStateEvidence(artifacts ScorecardTaskArtifacts, evidence *scorecardTaskEvidence) string {
+func loadStateEvidence(artifacts types.ScorecardTaskArtifacts, evidence *scorecardTaskEvidence) string {
 	stateExists, err := artifacts.ProjectRepository.ProjectStateExists()
 	if err != nil {
 		return scorecardUnreadableReason(evidence, "state.json", err)
@@ -301,7 +260,7 @@ func loadStateEvidence(artifacts ScorecardTaskArtifacts, evidence *scorecardTask
 }
 
 // loadIntentEvidence reads intent.yaml and splits it into the fields recall looks at. A missing intent recalls nothing.
-func loadIntentEvidence(artifacts ScorecardTaskArtifacts, evidence *scorecardTaskEvidence) string {
+func loadIntentEvidence(artifacts types.ScorecardTaskArtifacts, evidence *scorecardTaskEvidence) string {
 	intent, err := artifacts.IntentRepository.FindIntent()
 	if errors.Is(err, fs.ErrNotExist) {
 		intent = nil
@@ -317,7 +276,7 @@ func loadIntentEvidence(artifacts ScorecardTaskArtifacts, evidence *scorecardTas
 }
 
 // loadEventEvidence reads events.jsonl.
-func loadEventEvidence(artifacts ScorecardTaskArtifacts, evidence *scorecardTaskEvidence) string {
+func loadEventEvidence(artifacts types.ScorecardTaskArtifacts, evidence *scorecardTaskEvidence) string {
 	events, err := artifacts.EventRepository.ListEvents()
 	if err != nil {
 		return scorecardUnreadableReason(evidence, "events.jsonl", err)
@@ -327,7 +286,7 @@ func loadEventEvidence(artifacts ScorecardTaskArtifacts, evidence *scorecardTask
 }
 
 // loadGapEvidence reads research/gaps.json. A missing file means no Forge gaps.
-func loadGapEvidence(artifacts ScorecardTaskArtifacts, evidence *scorecardTaskEvidence) string {
+func loadGapEvidence(artifacts types.ScorecardTaskArtifacts, evidence *scorecardTaskEvidence) string {
 	gapList, err := artifacts.ResearchRepository.FindGaps()
 	if errors.Is(err, fs.ErrNotExist) {
 		return ""
@@ -340,7 +299,7 @@ func loadGapEvidence(artifacts ScorecardTaskArtifacts, evidence *scorecardTaskEv
 }
 
 // loadClaimEvidence reads research/claims.jsonl.
-func loadClaimEvidence(artifacts ScorecardTaskArtifacts, evidence *scorecardTaskEvidence) string {
+func loadClaimEvidence(artifacts types.ScorecardTaskArtifacts, evidence *scorecardTaskEvidence) string {
 	claims, err := artifacts.ResearchRepository.FindClaims()
 	if err != nil {
 		return scorecardUnreadableReason(evidence, "research/claims.jsonl", err)
@@ -350,7 +309,7 @@ func loadClaimEvidence(artifacts ScorecardTaskArtifacts, evidence *scorecardTask
 }
 
 // loadVariantEvidence reads variants a, b and c. A variant without variant.json was never emitted.
-func loadVariantEvidence(artifacts ScorecardTaskArtifacts, evidence *scorecardTaskEvidence) string {
+func loadVariantEvidence(artifacts types.ScorecardTaskArtifacts, evidence *scorecardTaskEvidence) string {
 	for _, letter := range scorecardVariantLetters {
 		variantEvidence, isEmitted, err := scorecardLoadOneVariant(artifacts.VariantRepository, letter)
 		if err != nil {
@@ -364,7 +323,7 @@ func loadVariantEvidence(artifacts ScorecardTaskArtifacts, evidence *scorecardTa
 }
 
 // scorecardLoadOneVariant reads variant.json and lint.json of one letter. A missing lint.json means the lint did not pass.
-func scorecardLoadOneVariant(variantRepository designrepositories.VariantRepository, letter string) (scorecardVariantEvidence, bool, error) {
+func scorecardLoadOneVariant(variantRepository types.VariantRepository, letter string) (scorecardVariantEvidence, bool, error) {
 	record, err := variantRepository.FindVariantRecord(letter)
 	if errors.Is(err, fs.ErrNotExist) {
 		return scorecardVariantEvidence{}, false, nil
@@ -383,7 +342,7 @@ func scorecardLoadOneVariant(variantRepository designrepositories.VariantReposit
 }
 
 // loadReportEvidence reads the latest verify report. A missing report means Forge never got to verify.
-func loadReportEvidence(artifacts ScorecardTaskArtifacts, evidence *scorecardTaskEvidence) string {
+func loadReportEvidence(artifacts types.ScorecardTaskArtifacts, evidence *scorecardTaskEvidence) string {
 	report, err := artifacts.ReportRepository.FindLatestReport()
 	if errors.Is(err, fs.ErrNotExist) {
 		return ""
@@ -396,7 +355,7 @@ func loadReportEvidence(artifacts ScorecardTaskArtifacts, evidence *scorecardTas
 }
 
 // loadSimulationEvidence reads the latest simulation run and its ledger. A missing run means Forge never simulated.
-func loadSimulationEvidence(artifacts ScorecardTaskArtifacts, evidence *scorecardTaskEvidence) string {
+func loadSimulationEvidence(artifacts types.ScorecardTaskArtifacts, evidence *scorecardTaskEvidence) string {
 	run, err := artifacts.SimulationRepository.FindLatestRun()
 	if errors.Is(err, fs.ErrNotExist) {
 		return ""
@@ -419,7 +378,7 @@ func scorecardForgeDirectory(runDirectory string, taskID string) string {
 }
 
 // scoreTask fills every metric of one task whose evidence is complete (R06-R14).
-func (service *benchScorecardService) scoreTask(ctx context.Context, request ScoreRunRequest, task *benchmodels.BenchTask, evidence *scorecardTaskEvidence) (benchmodels.ScorecardTask, error) {
+func (service *benchScorecardService) scoreTask(ctx context.Context, request types.ScoreRunRequest, task *benchmodels.BenchTask, evidence *scorecardTaskEvidence) (benchmodels.ScorecardTask, error) {
 	// 1. Identity and the simple counts.
 	taskRow := newScorecardRow(task, benchmodels.ScorecardTaskScored, "")
 	taskRow.QuestionsAsked = CountQuestionEvents(evidence.events)
@@ -532,7 +491,7 @@ func (service *benchScorecardService) checkCitations(ctx context.Context, claims
 }
 
 // scorecardAnySourceSupports reports whether at least one source has the outcome "supported".
-func scorecardAnySourceSupports(sources []research.SourceCheck) bool {
+func scorecardAnySourceSupports(sources []types.SourceCheck) bool {
 	for _, source := range sources {
 		if source.Outcome == research.SourceOutcomeSupported {
 			return true
@@ -574,7 +533,7 @@ func oracleCheckPasses(taskID string, check benchmodels.BenchOracleCheck, eviden
 	}
 	// The guards already blocked every task whose time zone does not load, so the location is set here.
 	location := evidence.simulationLocation
-	window := simulate.SimulationWindow{Start: run.Start, End: run.End, Location: location}
+	window := types.SimulationWindow{Start: run.Start, End: run.End, Location: location}
 	outcome := simulate.EvaluateLedgerRules(rules, scorecardLedgerEntriesOf(evidence.ledger, check), window)
 	return outcome.Status == sharedmodels.CheckStatusPass, nil
 }

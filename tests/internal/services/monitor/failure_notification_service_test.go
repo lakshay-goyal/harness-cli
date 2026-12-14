@@ -9,6 +9,7 @@ import (
 	"time"
 
 	monitor "harness_cli/internal/services/monitor"
+	"harness_cli/internal/types"
 
 	"harness_cli/internal/apperrors/monitorerrors"
 	"harness_cli/internal/apperrors/sharederrors"
@@ -23,13 +24,13 @@ import (
 )
 
 // postRunNotify calls NotifyAfterRun with a request.
-func postRunNotify(harness *postRunHarness, outcome deploymodels.RunOutcome, report *monitormodels.MonitorReport) (monitor.FailureNotificationResult, error) {
-	return harness.service.NotifyAfterRun(context.Background(), monitor.FailureNotificationRequest{Outcome: outcome, Report: report})
+func postRunNotify(harness *postRunHarness, outcome deploymodels.RunOutcome, report *monitormodels.MonitorReport) (types.FailureNotificationResult, error) {
+	return harness.service.NotifyAfterRun(context.Background(), types.FailureNotificationRequest{Outcome: outcome, Report: report})
 }
 
 // postRunFailingStore returns a wrapper that builds the given path-failing store around the memory store.
-func postRunFailingStore(configure func(store *postRunPathFailingFileStore)) func(storage.FileStore) storage.FileStore {
-	return func(inner storage.FileStore) storage.FileStore {
+func postRunFailingStore(configure func(store *postRunPathFailingFileStore)) func(types.FileStore) types.FileStore {
+	return func(inner types.FileStore) types.FileStore {
 		failingStore := &postRunPathFailingFileStore{FileStore: inner}
 		configure(failingStore)
 		return failingStore
@@ -41,8 +42,8 @@ func postRunFailingStore(configure func(store *postRunPathFailingFileStore)) fun
 func TestNewFailureNotificationServiceRejectsNilDependencies(t *testing.T) {
 	logger, _ := postRunLogger()
 	memoryStore := storage.NewMemoryFileStore()
-	validDependencies := func() monitor.FailureNotificationDependencies {
-		return monitor.FailureNotificationDependencies{
+	validDependencies := func() types.FailureNotificationDependencies {
+		return types.FailureNotificationDependencies{
 			IntentRepository:       intakerepositories.NewIntentRepository(memoryStore),
 			RunRepository:          deployrepositories.NewRunRepository(memoryStore),
 			NotificationRepository: monitorrepositories.NewNotificationRepository(memoryStore),
@@ -52,14 +53,14 @@ func TestNewFailureNotificationServiceRejectsNilDependencies(t *testing.T) {
 	}
 	testCases := []struct {
 		name            string
-		change          func(dependencies *monitor.FailureNotificationDependencies)
+		change          func(dependencies *types.FailureNotificationDependencies)
 		expectedSetting string
 	}{
-		{"intent repository", func(d *monitor.FailureNotificationDependencies) { d.IntentRepository = nil }, "IntentRepository"},
-		{"run repository", func(d *monitor.FailureNotificationDependencies) { d.RunRepository = nil }, "RunRepository"},
-		{"notification repository", func(d *monitor.FailureNotificationDependencies) { d.NotificationRepository = nil }, "NotificationRepository"},
-		{"clock", func(d *monitor.FailureNotificationDependencies) { d.Clock = nil }, "Clock"},
-		{"logger", func(d *monitor.FailureNotificationDependencies) { d.Logger = nil }, "Logger"},
+		{"intent repository", func(d *types.FailureNotificationDependencies) { d.IntentRepository = nil }, "IntentRepository"},
+		{"run repository", func(d *types.FailureNotificationDependencies) { d.RunRepository = nil }, "RunRepository"},
+		{"notification repository", func(d *types.FailureNotificationDependencies) { d.NotificationRepository = nil }, "NotificationRepository"},
+		{"clock", func(d *types.FailureNotificationDependencies) { d.Clock = nil }, "Clock"},
+		{"logger", func(d *types.FailureNotificationDependencies) { d.Logger = nil }, "Logger"},
 	}
 
 	for _, testCase := range testCases {
@@ -164,7 +165,7 @@ func TestNotifyAfterRunHandlesMissingAndBrokenIntent(t *testing.T) {
 	})
 
 	t.Run("unreadable intent", func(t *testing.T) {
-		harness := postRunNewHarness(t, func(inner storage.FileStore) storage.FileStore {
+		harness := postRunNewHarness(t, func(inner types.FileStore) types.FileStore {
 			return testutil.UnreadableIntentFileStore{FileStore: inner}
 		}, nil)
 
@@ -655,7 +656,7 @@ func TestFailureNotificationServiceWritesOnlyTheNotificationsFile(t *testing.T) 
 		}
 	}
 
-	dependenciesType := reflect.TypeOf(monitor.FailureNotificationDependencies{})
+	dependenciesType := reflect.TypeOf(types.FailureNotificationDependencies{})
 	expectedFields := []string{"IntentRepository", "RunRepository", "NotificationRepository", "Clock", "Logger"}
 	actualFields := []string{}
 	for index := 0; index < dependenciesType.NumField(); index++ {
@@ -745,7 +746,7 @@ func TestNotifyAfterRunUsesUTCForDateKeyAndTime(t *testing.T) {
 		t.Run(testCase.name, func(t *testing.T) {
 			harness := postRunNewHarness(t, nil, postRunPolicy(monitormodels.NotificationEventAuthError))
 			logger, _ := postRunLogger()
-			service, err := monitor.NewFailureNotificationService(monitor.FailureNotificationDependencies{
+			service, err := monitor.NewFailureNotificationService(types.FailureNotificationDependencies{
 				IntentRepository:       harness.intentRepository,
 				RunRepository:          harness.runRepository,
 				NotificationRepository: harness.notificationRepository,
@@ -756,7 +757,7 @@ func TestNotifyAfterRunUsesUTCForDateKeyAndTime(t *testing.T) {
 				t.Fatalf("arrange: %v", err)
 			}
 
-			result, notifyError := service.NotifyAfterRun(context.Background(), monitor.FailureNotificationRequest{
+			result, notifyError := service.NotifyAfterRun(context.Background(), types.FailureNotificationRequest{
 				Outcome: postRunFailedOutcome("run-a-01", "runtime_exit_1"),
 				Report:  postRunReport(monitormodels.MonitorStatusTripped),
 			})

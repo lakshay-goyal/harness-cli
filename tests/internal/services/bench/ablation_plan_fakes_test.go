@@ -12,8 +12,7 @@ import (
 	"harness_cli/internal/models/sharedmodels"
 	"harness_cli/internal/models/verifymodels"
 	"harness_cli/internal/requests"
-	"harness_cli/internal/services/shared"
-	"harness_cli/internal/services/verify"
+	"harness_cli/internal/types"
 )
 
 // Fakes shared by the S75 ablation tests. Every package-level name starts with "ablation" so it never clashes
@@ -44,7 +43,7 @@ func (log *ablationCallLog) has(call string) bool {
 // to the real service; without it every call succeeds and CurrentState returns state. failing scripts an error
 // per method name ("StartPhase", "RecordGate", "CompletePhase", "BlockPhase", "AppendAudit", "CurrentState").
 type ablationRecordingPhaseService struct {
-	inner        shared.PhaseService
+	inner        types.PhaseService
 	log          *ablationCallLog
 	state        *sharedmodels.ProjectState
 	failing      map[string]error
@@ -54,7 +53,7 @@ type ablationRecordingPhaseService struct {
 }
 
 // newAblationRecordingPhaseService builds a recording phase service on a call log; inner may be nil.
-func newAblationRecordingPhaseService(log *ablationCallLog, inner shared.PhaseService) *ablationRecordingPhaseService {
+func newAblationRecordingPhaseService(log *ablationCallLog, inner types.PhaseService) *ablationRecordingPhaseService {
 	return &ablationRecordingPhaseService{inner: inner, log: log, failing: map[string]error{}}
 }
 
@@ -156,10 +155,10 @@ type ablationFakeFixLoopService struct {
 	report          *verifymodels.VerifyReport
 	blocked         *verifymodels.BlockedReport
 	err             error
-	outcome         verify.FixLoopOutcome
+	outcome         types.FixLoopOutcome
 	fixLoopError    error
 	verifyRequests  []requests.VerifyRequest
-	fixLoopRequests []verify.FixLoopRequest
+	fixLoopRequests []types.FixLoopRequest
 }
 
 // VerifyUntilGreen records the request and returns the scripted report, blocked report and error.
@@ -170,7 +169,7 @@ func (service *ablationFakeFixLoopService) VerifyUntilGreen(ctx context.Context,
 }
 
 // RunFixLoop records the request and returns the scripted outcome and error.
-func (service *ablationFakeFixLoopService) RunFixLoop(ctx context.Context, request verify.FixLoopRequest) (verify.FixLoopOutcome, error) {
+func (service *ablationFakeFixLoopService) RunFixLoop(ctx context.Context, request types.FixLoopRequest) (types.FixLoopOutcome, error) {
 	service.log.record("RunFixLoop")
 	service.fixLoopRequests = append(service.fixLoopRequests, request)
 	return service.outcome, service.fixLoopError

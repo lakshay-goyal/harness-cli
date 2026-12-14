@@ -5,7 +5,7 @@ import (
 	"strings"
 
 	"harness_cli/internal/repositories/sharedrepositories"
-	"harness_cli/internal/storage"
+	"harness_cli/internal/types"
 )
 
 // Where offloaded tool results live, relative to the forge folder (.forge).
@@ -18,27 +18,13 @@ const (
 	offloadedResultExtension = ".txt"
 )
 
-// ContextRepository saves tool results the agent moved out of the conversation to save context, so they can be
-// read again with read_project_file or grep_project (lossless compaction).
-type ContextRepository interface {
-	// SaveToolResult writes the result as context/<fileName>.txt, after making sure git ignores the folder.
-	// It returns the path relative to the forge folder.
-	SaveToolResult(fileName string, content string) (string, error)
-	// ToolResultPath is where SaveToolResult writes fileName, relative to the forge folder.
-	ToolResultPath(fileName string) string
-	// ListToolResults returns the saved result paths sorted by name (file names start with the save time).
-	ListToolResults() ([]string, error)
-	// DeleteToolResult removes one saved result.
-	DeleteToolResult(relativePath string) error
-}
-
 // contextRepository stores offloaded results through a FileStore rooted at the forge folder.
 type contextRepository struct {
-	fileStore storage.FileStore
+	fileStore types.FileStore
 }
 
 // NewContextRepository builds a ContextRepository on the forge folder's FileStore.
-func NewContextRepository(fileStore storage.FileStore) ContextRepository {
+func NewContextRepository(fileStore types.FileStore) types.ContextRepository {
 	return &contextRepository{fileStore: fileStore}
 }
 

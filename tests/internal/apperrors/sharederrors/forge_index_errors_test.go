@@ -6,6 +6,7 @@ import (
 	"testing"
 
 	sharederrors "harness_cli/internal/apperrors/sharederrors"
+	"harness_cli/internal/types"
 )
 
 // T01 (R04.6): both FORGE.md errors have exit code 1, their error code, and a message with the path and the cause.
@@ -28,7 +29,7 @@ func TestForgeIndexErrorsHaveTheirExitAndErrorCodes(t *testing.T) {
 			if actualExitCode != 1 {
 				t.Errorf("expected exit code 1, got %d", actualExitCode)
 			}
-			var errorCoder sharederrors.ErrorCoder
+			var errorCoder types.ErrorCoder
 			if !errors.As(testCase.err, &errorCoder) || errorCoder.ErrorCode() != testCase.expectedErrorCode {
 				t.Errorf("expected error code %q, got %v", testCase.expectedErrorCode, errorCoder)
 			}

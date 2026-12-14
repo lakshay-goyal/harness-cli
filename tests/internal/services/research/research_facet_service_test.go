@@ -13,9 +13,9 @@ import (
 	"unicode/utf8"
 
 	research "harness_cli/internal/services/research"
+	"harness_cli/internal/types"
 
 	"harness_cli/internal/adapters/coreadapters"
-	"harness_cli/internal/adapters/eventadapters"
 	"harness_cli/internal/apperrors/researcherrors"
 	"harness_cli/internal/apperrors/sharederrors"
 	"harness_cli/internal/assets"
@@ -366,7 +366,7 @@ func TestRunFacetsRunsSixFacetsWithResearcherSettings(t *testing.T) {
 }
 
 // researchFacetRequireRequestSettings checks every field of one facet request that comes from the profile and settings.
-func researchFacetRequireRequestSettings(t *testing.T, facet string, request coreadapters.AgentRunRequest, expectedBudget int) {
+func researchFacetRequireRequestSettings(t *testing.T, facet string, request types.AgentRunRequest, expectedBudget int) {
 	t.Helper()
 	if request.ProfileName != sharedmodels.ProfileResearcher {
 		t.Errorf("%s: expected profile researcher, got %q", facet, request.ProfileName)
@@ -966,9 +966,9 @@ func TestRunFacetsForwardsBufferedEventsInFacetOrder(t *testing.T) {
 }
 
 // researchFacetEventFacet reads the facet name the fake core put at the start of the event text.
-func researchFacetEventFacet(t *testing.T, event eventadapters.Event) string {
+func researchFacetEventFacet(t *testing.T, event types.Event) string {
 	t.Helper()
-	var data eventadapters.AssistantTextData
+	var data types.AssistantTextData
 	if err := json.Unmarshal(event.Data, &data); err != nil {
 		t.Fatalf("event data is not assistant text: %s", event.Data)
 	}

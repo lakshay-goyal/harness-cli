@@ -14,15 +14,14 @@ import (
 	"unicode/utf8"
 
 	verify "harness_cli/internal/services/verify"
+	"harness_cli/internal/types"
 
-	"harness_cli/internal/adapters/judgeadapters"
 	"harness_cli/internal/apperrors/sharederrors"
 	"harness_cli/internal/apperrors/verifyerrors"
 	"harness_cli/internal/assets"
 	"harness_cli/internal/models/designmodels"
 	"harness_cli/internal/models/sharedmodels"
 	"harness_cli/internal/repositories/intakerepositories"
-	"harness_cli/internal/services/design"
 	"harness_cli/internal/storage"
 	"harness_cli/internal/testutil"
 )
@@ -32,7 +31,7 @@ var trajectoryJudgeRunIDPattern = regexp.MustCompile(`^traj-[0-9a-f]{12}$`)
 
 // trajectoryFakeSpecService answers GetSpec from a fixed spec or error and records the paths.
 type trajectoryFakeSpecService struct {
-	design.SpecService
+	types.SpecService
 	spec  *designmodels.WorkflowSpec
 	err   error
 	paths []string
@@ -45,29 +44,29 @@ func (fake *trajectoryFakeSpecService) GetSpec(path string) (*designmodels.Workf
 
 // trajectoryFakeSource returns fixed trajectories or an error and counts the calls.
 type trajectoryFakeSource struct {
-	trajectories []verify.AgentTrajectory
+	trajectories []types.AgentTrajectory
 	err          error
 	calls        int
 }
 
-func (fake *trajectoryFakeSource) CollectTrajectories(ctx context.Context, spec *designmodels.WorkflowSpec, node designmodels.SpecNode) ([]verify.AgentTrajectory, error) {
+func (fake *trajectoryFakeSource) CollectTrajectories(ctx context.Context, spec *designmodels.WorkflowSpec, node designmodels.SpecNode) ([]types.AgentTrajectory, error) {
 	fake.calls++
 	return fake.trajectories, fake.err
 }
 
 // trajectoryJudgeHandler answers one judge call. callNumber starts at 1.
-type trajectoryJudgeHandler func(callNumber int, request judgeadapters.JudgeRequest) (judgeadapters.JudgeResult, error)
+type trajectoryJudgeHandler func(callNumber int, request types.JudgeRequest) (types.JudgeResult, error)
 
 // trajectoryFakeJudge records every request and answers through its handler.
 type trajectoryFakeJudge struct {
 	handler  trajectoryJudgeHandler
-	requests []judgeadapters.JudgeRequest
+	requests []types.JudgeRequest
 }
 
-func (fake *trajectoryFakeJudge) Judge(ctx context.Context, request judgeadapters.JudgeRequest) (judgeadapters.JudgeResult, error) {
+func (fake *trajectoryFakeJudge) Judge(ctx context.Context, request types.JudgeRequest) (types.JudgeResult, error) {
 	fake.requests = append(fake.requests, request)
 	if fake.handler == nil {
-		return judgeadapters.JudgeResult{}, errors.New("trajectory fake judge has no handler")
+		return types.JudgeResult{}, errors.New("trajectory fake judge has no handler")
 	}
 	return fake.handler(len(fake.requests), request)
 }
@@ -84,13 +83,13 @@ type trajectoryMaterialStepView struct {
 // trajectoryMaterialsView is the judge materials, as the test reads them.
 type trajectoryMaterialsView struct {
 	NodeID       string                       `json:"node_id"`
-	Subgoals     []verify.Subgoal             `json:"subgoals"`
+	Subgoals     []types.Subgoal              `json:"subgoals"`
 	ContextSteps []trajectoryMaterialStepView `json:"context_steps"`
 	Steps        []trajectoryMaterialStepView `json:"steps"`
 }
 
 // trajectoryReadMaterials decodes the materials of one judge request.
-func trajectoryReadMaterials(t *testing.T, request judgeadapters.JudgeRequest) trajectoryMaterialsView {
+func trajectoryReadMaterials(t *testing.T, request types.JudgeRequest) trajectoryMaterialsView {
 	t.Helper()
 
 	var materials trajectoryMaterialsView
@@ -102,7 +101,7 @@ func trajectoryReadMaterials(t *testing.T, request judgeadapters.JudgeRequest) t
 
 // trajectoryVerdictFor builds a verdict that maps every requested step to subgoalID,
 // except the first wasteCount steps, which map to "none" with the reason "wasted search".
-func trajectoryVerdictFor(request judgeadapters.JudgeRequest, subgoalID string, wasteCount int) string {
+func trajectoryVerdictFor(request types.JudgeRequest, subgoalID string, wasteCount int) string {
 	var materials trajectoryMaterialsView
 	if err := json.Unmarshal(request.MaterialsJSON, &materials); err != nil {
 		return "{}"
@@ -121,18 +120,18 @@ func trajectoryVerdictFor(request judgeadapters.JudgeRequest, subgoalID string, 
 }
 
 // trajectoryJudgeResultOf wraps a verdict text in a judge result.
-func trajectoryJudgeResultOf(verdict string) judgeadapters.JudgeResult {
-	return judgeadapters.JudgeResult{VerdictJSON: json.RawMessage(verdict), ModelFamily: "codex"}
+func trajectoryJudgeResultOf(verdict string) types.JudgeResult {
+	return types.JudgeResult{VerdictJSON: json.RawMessage(verdict), ModelFamily: "codex"}
 }
 
 // trajectoryAnswerAll is a handler that maps every step to SG1.
-func trajectoryAnswerAll(callNumber int, request judgeadapters.JudgeRequest) (judgeadapters.JudgeResult, error) {
+func trajectoryAnswerAll(callNumber int, request types.JudgeRequest) (types.JudgeResult, error) {
 	return trajectoryJudgeResultOf(trajectoryVerdictFor(request, "SG1", 0)), nil
 }
 
 // trajectoryHarness is the service under test with its fakes.
 type trajectoryHarness struct {
-	service     verify.TrajectoryEvalService
+	service     types.TrajectoryEvalService
 	specService *trajectoryFakeSpecService
 	source      *trajectoryFakeSource
 	judge       *trajectoryFakeJudge
@@ -140,7 +139,7 @@ type trajectoryHarness struct {
 }
 
 // trajectoryStoreWithIntent returns a memory store that holds the job-search intent.
-func trajectoryStoreWithIntent(t *testing.T) storage.FileStore {
+func trajectoryStoreWithIntent(t *testing.T) types.FileStore {
 	t.Helper()
 
 	fileStore := storage.NewMemoryFileStore()
@@ -151,7 +150,7 @@ func trajectoryStoreWithIntent(t *testing.T) storage.FileStore {
 }
 
 // newTrajectoryHarnessWithStore builds the service on the given store.
-func newTrajectoryHarnessWithStore(t *testing.T, fileStore storage.FileStore, spec *designmodels.WorkflowSpec, trajectories []verify.AgentTrajectory, handler trajectoryJudgeHandler) *trajectoryHarness {
+func newTrajectoryHarnessWithStore(t *testing.T, fileStore types.FileStore, spec *designmodels.WorkflowSpec, trajectories []types.AgentTrajectory, handler trajectoryJudgeHandler) *trajectoryHarness {
 	t.Helper()
 
 	logOutput := &bytes.Buffer{}
@@ -167,16 +166,16 @@ func newTrajectoryHarnessWithStore(t *testing.T, fileStore storage.FileStore, sp
 }
 
 // newTrajectoryHarness builds the service with the job-search intent saved.
-func newTrajectoryHarness(t *testing.T, spec *designmodels.WorkflowSpec, trajectories []verify.AgentTrajectory, handler trajectoryJudgeHandler) *trajectoryHarness {
+func newTrajectoryHarness(t *testing.T, spec *designmodels.WorkflowSpec, trajectories []types.AgentTrajectory, handler trajectoryJudgeHandler) *trajectoryHarness {
 	t.Helper()
 
 	return newTrajectoryHarnessWithStore(t, trajectoryStoreWithIntent(t), spec, trajectories, handler)
 }
 
 // trajectoryGoodRun is a completed run of callCount distinct allowed calls whose final state checks passed.
-func trajectoryGoodRun(runID string, callCount int) verify.AgentTrajectory {
+func trajectoryGoodRun(runID string, callCount int) types.AgentTrajectory {
 	trajectory := trajectoryTestDistinctCalls(runID, callCount)
-	trajectory.Outcome = verify.TrajectoryOutcome{Checked: true, Checks: []verify.OutcomeCheck{{Assertion: "row_exists", Passed: true}}}
+	trajectory.Outcome = types.TrajectoryOutcome{Checked: true, Checks: []types.OutcomeCheck{{Assertion: "row_exists", Passed: true}}}
 	return trajectory
 }
 
@@ -215,7 +214,7 @@ func TestEvaluateAgentNodeRejectsBadInputWithTypedErrors(t *testing.T) {
 	testCases := []struct {
 		name         string
 		nodeID       string
-		fileStore    storage.FileStore
+		fileStore    types.FileStore
 		specError    error
 		expectedExit int
 		expectedCode string
@@ -400,7 +399,7 @@ func TestEvaluateAgentNodeWithSourceErrorOrNoTrajectoriesFailsClosed(t *testing.
 	})
 
 	t.Run("source returns no trajectories", func(t *testing.T) {
-		harness := newTrajectoryHarness(t, spec, []verify.AgentTrajectory{}, trajectoryAnswerAll)
+		harness := newTrajectoryHarness(t, spec, []types.AgentTrajectory{}, trajectoryAnswerAll)
 
 		result, err := harness.service.EvaluateAgentNode(context.Background(), "researcher")
 
@@ -442,7 +441,7 @@ func TestNewNoTrajectorySourceReturnsNothing(t *testing.T) {
 // T19 (R04, E15): the source is called once, and the same inputs give the same result twice.
 func TestEvaluateAgentNodeCallsTheSourceOnceAndIsRepeatable(t *testing.T) {
 	spec, _ := trajectoryTestSpecWithAgentNode()
-	harness := newTrajectoryHarness(t, spec, []verify.AgentTrajectory{trajectoryGoodRun("run1", 4), trajectoryGoodRun("run2", 3)}, trajectoryAnswerAll)
+	harness := newTrajectoryHarness(t, spec, []types.AgentTrajectory{trajectoryGoodRun("run1", 4), trajectoryGoodRun("run2", 3)}, trajectoryAnswerAll)
 
 	first, firstErr := harness.service.EvaluateAgentNode(context.Background(), "researcher")
 	if harness.source.calls != 1 {
@@ -472,7 +471,7 @@ func TestEvaluateAgentNodeLeavesInfraTrajectoriesOutOfRates(t *testing.T) {
 	abortedRun.StopReason = "aborted"
 
 	t.Run("all trajectories are infra", func(t *testing.T) {
-		harness := newTrajectoryHarness(t, spec, []verify.AgentTrajectory{infraWithBadCall, erroredRun, abortedRun}, trajectoryAnswerAll)
+		harness := newTrajectoryHarness(t, spec, []types.AgentTrajectory{infraWithBadCall, erroredRun, abortedRun}, trajectoryAnswerAll)
 
 		result, err := harness.service.EvaluateAgentNode(context.Background(), "researcher")
 
@@ -499,7 +498,7 @@ func TestEvaluateAgentNodeLeavesInfraTrajectoriesOutOfRates(t *testing.T) {
 	})
 
 	t.Run("one infra and one good trajectory", func(t *testing.T) {
-		harness := newTrajectoryHarness(t, spec, []verify.AgentTrajectory{infraWithBadCall, trajectoryGoodRun("run1", 4)}, trajectoryAnswerAll)
+		harness := newTrajectoryHarness(t, spec, []types.AgentTrajectory{infraWithBadCall, trajectoryGoodRun("run1", 4)}, trajectoryAnswerAll)
 
 		result, err := harness.service.EvaluateAgentNode(context.Background(), "researcher")
 
@@ -524,7 +523,7 @@ func TestEvaluateAgentNodeJudgesEachSegmentWithContextAndRubric(t *testing.T) {
 	spec.Nodes[0].StepCap = 100
 	trajectory := trajectoryGoodRun("run1", 41)
 	trajectory.Steps[1].Text = strings.Repeat("é", 10000)
-	harness := newTrajectoryHarness(t, spec, []verify.AgentTrajectory{trajectory}, trajectoryAnswerAll)
+	harness := newTrajectoryHarness(t, spec, []types.AgentTrajectory{trajectory}, trajectoryAnswerAll)
 
 	result, err := harness.service.EvaluateAgentNode(context.Background(), "researcher")
 
@@ -590,16 +589,16 @@ func trajectoryAssertContext(t *testing.T, position int, materials trajectoryMat
 // T11 (D08, E15): zero-call and already-failed trajectories are never judged; other checks still run.
 func TestEvaluateAgentNodeDoesNotJudgeFailedOrZeroCallTrajectories(t *testing.T) {
 	spec, _ := trajectoryTestSpecWithAgentNode()
-	zeroCalls := verify.AgentTrajectory{
+	zeroCalls := types.AgentTrajectory{
 		RunID:      "run0",
 		StopReason: "completed",
-		Steps:      []verify.TrajectoryStep{{Index: 1, Kind: verify.TrajectoryStepAssistantText, Text: "hello"}},
-		Outcome:    verify.TrajectoryOutcome{Checked: true, Checks: []verify.OutcomeCheck{{Assertion: "row_exists", Passed: true}}},
+		Steps:      []types.TrajectoryStep{{Index: 1, Kind: verify.TrajectoryStepAssistantText, Text: "hello"}},
+		Outcome:    types.TrajectoryOutcome{Checked: true, Checks: []types.OutcomeCheck{{Assertion: "row_exists", Passed: true}}},
 	}
 	outsideAllowlist := trajectoryGoodRun("run1", 3)
 	outsideAllowlist.Steps[0].ToolName = "Bash"
 
-	harness := newTrajectoryHarness(t, spec, []verify.AgentTrajectory{zeroCalls, outsideAllowlist}, trajectoryAnswerAll)
+	harness := newTrajectoryHarness(t, spec, []types.AgentTrajectory{zeroCalls, outsideAllowlist}, trajectoryAnswerAll)
 
 	result, err := harness.service.EvaluateAgentNode(context.Background(), "researcher")
 
@@ -641,7 +640,7 @@ func TestEvaluateAgentNodeRetriesInvalidVerdictsOnceThenMarksInfra(t *testing.T)
 
 	for _, testCase := range testCases {
 		t.Run(testCase.name, func(t *testing.T) {
-			harness := newTrajectoryHarness(t, spec, []verify.AgentTrajectory{trajectoryGoodRun("run1", 4)}, trajectoryScriptedAnswers(testCase.answers))
+			harness := newTrajectoryHarness(t, spec, []types.AgentTrajectory{trajectoryGoodRun("run1", 4)}, trajectoryScriptedAnswers(testCase.answers))
 
 			result, err := harness.service.EvaluateAgentNode(context.Background(), "researcher")
 
@@ -674,13 +673,13 @@ type trajectoryJudgeAnswer struct {
 
 // trajectoryScriptedAnswers returns a handler that gives the answers in order.
 func trajectoryScriptedAnswers(answers []trajectoryJudgeAnswer) trajectoryJudgeHandler {
-	return func(callNumber int, request judgeadapters.JudgeRequest) (judgeadapters.JudgeResult, error) {
+	return func(callNumber int, request types.JudgeRequest) (types.JudgeResult, error) {
 		if callNumber > len(answers) {
-			return judgeadapters.JudgeResult{}, errors.New("no scripted answer left")
+			return types.JudgeResult{}, errors.New("no scripted answer left")
 		}
 		answer := answers[callNumber-1]
 		if answer.err != nil {
-			return judgeadapters.JudgeResult{}, answer.err
+			return types.JudgeResult{}, answer.err
 		}
 		result := trajectoryJudgeResultOf(answer.verdict)
 		result.Usage.CostUSD = answer.cost
@@ -707,7 +706,7 @@ func TestEvaluateAgentNodeRejectsEveryKindOfBadVerdict(t *testing.T) {
 
 	for name, badVerdict := range badVerdicts {
 		t.Run(name, func(t *testing.T) {
-			harness := newTrajectoryHarness(t, spec, []verify.AgentTrajectory{trajectoryGoodRun("run1", 4)}, trajectoryScriptedAnswers([]trajectoryJudgeAnswer{{verdict: badVerdict}, {verdict: badVerdict}}))
+			harness := newTrajectoryHarness(t, spec, []types.AgentTrajectory{trajectoryGoodRun("run1", 4)}, trajectoryScriptedAnswers([]trajectoryJudgeAnswer{{verdict: badVerdict}, {verdict: badVerdict}}))
 
 			result, err := harness.service.EvaluateAgentNode(context.Background(), "researcher")
 
@@ -733,7 +732,7 @@ func TestEvaluateAgentNodeAddsJudgeCostOfAllAttemptsAndFallback(t *testing.T) {
 	invalidVerdict := `{"steps":[]}`
 	goodVerdict := `{"steps":[{"index":1,"subgoal_id":"SG1","reason":"r"},{"index":3,"subgoal_id":"SG1","reason":"r"}]}`
 	answers := []trajectoryJudgeAnswer{{verdict: invalidVerdict, cost: 0.40}, {verdict: goodVerdict, cost: 0.35, fellBack: true}}
-	harness := newTrajectoryHarness(t, spec, []verify.AgentTrajectory{trajectoryGoodRun("run1", 2)}, trajectoryScriptedAnswers(answers))
+	harness := newTrajectoryHarness(t, spec, []types.AgentTrajectory{trajectoryGoodRun("run1", 2)}, trajectoryScriptedAnswers(answers))
 
 	result, err := harness.service.EvaluateAgentNode(context.Background(), "researcher")
 
@@ -744,7 +743,7 @@ func TestEvaluateAgentNodeAddsJudgeCostOfAllAttemptsAndFallback(t *testing.T) {
 		t.Errorf("expected judge_cost_usd 0.75 and judge_fell_back true, got %v", result.Metrics)
 	}
 
-	noJudgeHarness := newTrajectoryHarness(t, spec, []verify.AgentTrajectory{trajectoryGoodRun("run1", 2)}, trajectoryAnswerAll)
+	noJudgeHarness := newTrajectoryHarness(t, spec, []types.AgentTrajectory{trajectoryGoodRun("run1", 2)}, trajectoryAnswerAll)
 	noJudgeResult, err := noJudgeHarness.service.EvaluateAgentNode(context.Background(), "researcher")
 	if err != nil {
 		t.Fatalf("expected no error, got %v", err)
@@ -764,11 +763,11 @@ func TestEvaluateAgentNodeComputesRatesAndWaste(t *testing.T) {
 			repeating.Steps[position].Input = json.RawMessage(`{"query":"same"}`)
 		}
 	}
-	trajectories := []verify.AgentTrajectory{
+	trajectories := []types.AgentTrajectory{
 		trajectoryGoodRun("runA", 11), trajectoryGoodRun("runB", 11), trajectoryGoodRun("runC", 11), trajectoryGoodRun("runD", 11), repeating,
 	}
 	// Each judged trajectory gets one waste step: its first.
-	handler := func(callNumber int, request judgeadapters.JudgeRequest) (judgeadapters.JudgeResult, error) {
+	handler := func(callNumber int, request types.JudgeRequest) (types.JudgeResult, error) {
 		return trajectoryJudgeResultOf(trajectoryVerdictFor(request, "SG1", 1)), nil
 	}
 	harness := newTrajectoryHarness(t, spec, trajectories, handler)
@@ -814,13 +813,13 @@ func TestEvaluateAgentNodeComputesRatesAndWaste(t *testing.T) {
 func TestEvaluateAgentNodeCountsUsefulStepsOnlyOverJudgedCalls(t *testing.T) {
 	spec, _ := trajectoryTestSpecWithAgentNode()
 	timedOut := verifyerrors.NewErrJudgeTimedOut("codex", time.Second)
-	handler := func(callNumber int, request judgeadapters.JudgeRequest) (judgeadapters.JudgeResult, error) {
+	handler := func(callNumber int, request types.JudgeRequest) (types.JudgeResult, error) {
 		if callNumber <= 2 {
-			return judgeadapters.JudgeResult{}, timedOut
+			return types.JudgeResult{}, timedOut
 		}
 		return trajectoryJudgeResultOf(trajectoryVerdictFor(request, "SG1", 0)), nil
 	}
-	harness := newTrajectoryHarness(t, spec, []verify.AgentTrajectory{trajectoryGoodRun("run1", 4), trajectoryGoodRun("run2", 4)}, handler)
+	harness := newTrajectoryHarness(t, spec, []types.AgentTrajectory{trajectoryGoodRun("run1", 4), trajectoryGoodRun("run2", 4)}, handler)
 
 	result, err := harness.service.EvaluateAgentNode(context.Background(), "researcher")
 
@@ -839,7 +838,7 @@ func TestEvaluateAgentNodeCountsUsefulStepsOnlyOverJudgedCalls(t *testing.T) {
 type trajectoryThresholdCase struct {
 	name              string
 	thresholds        map[string]float64
-	trajectories      []verify.AgentTrajectory
+	trajectories      []types.AgentTrajectory
 	clearCoversAndOut bool
 	wasteSteps        int
 	expectedStatus    sharedmodels.CheckStatus
@@ -855,13 +854,13 @@ func TestTrajectoryThresholdsFailClosed(t *testing.T) {
 	outsideAllowlist := trajectoryGoodRun("run2", 2)
 	outsideAllowlist.Steps[0].ToolName = "Bash"
 	testCases := []trajectoryThresholdCase{
-		{name: "defaults all met", trajectories: []verify.AgentTrajectory{trajectoryGoodRun("run1", 4)}, expectedStatus: sharedmodels.CheckStatusPass, expectedUseful: "1.00"},
-		{name: "default useful_steps 0.8 fails at 0.75", trajectories: []verify.AgentTrajectory{trajectoryGoodRun("run1", 4)}, wasteSteps: 1, expectedStatus: sharedmodels.CheckStatusFail, expectedUseful: "0.75"},
-		{name: "override useful_steps 0.7 passes at 0.75", thresholds: map[string]float64{"useful_steps": 0.7}, trajectories: []verify.AgentTrajectory{trajectoryGoodRun("run1", 4)}, wasteSteps: 1, expectedStatus: sharedmodels.CheckStatusPass, expectedUseful: "0.75"},
-		{name: "allowlist_ok 0.5 is ignored and warned", thresholds: map[string]float64{"allowlist_ok": 0.5}, trajectories: []verify.AgentTrajectory{trajectoryGoodRun("run1", 4), outsideAllowlist}, expectedStatus: sharedmodels.CheckStatusFail, expectWarning: true},
-		{name: "unknown threshold key is unknown", thresholds: map[string]float64{"rubric_pass": 0.9}, trajectories: []verify.AgentTrajectory{trajectoryGoodRun("run1", 4)}, expectedStatus: sharedmodels.CheckStatusUnknown, expectedAssertion: "threshold", expectedUseful: "1.00"},
-		{name: "infra item plus a definite allowlist fail is fail", trajectories: []verify.AgentTrajectory{infraRun, outsideAllowlist}, expectedStatus: sharedmodels.CheckStatusFail},
-		{name: "no subgoals gives n/a useful_steps and unknown", clearCoversAndOut: true, trajectories: []verify.AgentTrajectory{trajectoryGoodRun("run1", 4)}, expectedStatus: sharedmodels.CheckStatusUnknown, expectedAssertion: "threshold", expectedUseful: "n/a"},
+		{name: "defaults all met", trajectories: []types.AgentTrajectory{trajectoryGoodRun("run1", 4)}, expectedStatus: sharedmodels.CheckStatusPass, expectedUseful: "1.00"},
+		{name: "default useful_steps 0.8 fails at 0.75", trajectories: []types.AgentTrajectory{trajectoryGoodRun("run1", 4)}, wasteSteps: 1, expectedStatus: sharedmodels.CheckStatusFail, expectedUseful: "0.75"},
+		{name: "override useful_steps 0.7 passes at 0.75", thresholds: map[string]float64{"useful_steps": 0.7}, trajectories: []types.AgentTrajectory{trajectoryGoodRun("run1", 4)}, wasteSteps: 1, expectedStatus: sharedmodels.CheckStatusPass, expectedUseful: "0.75"},
+		{name: "allowlist_ok 0.5 is ignored and warned", thresholds: map[string]float64{"allowlist_ok": 0.5}, trajectories: []types.AgentTrajectory{trajectoryGoodRun("run1", 4), outsideAllowlist}, expectedStatus: sharedmodels.CheckStatusFail, expectWarning: true},
+		{name: "unknown threshold key is unknown", thresholds: map[string]float64{"rubric_pass": 0.9}, trajectories: []types.AgentTrajectory{trajectoryGoodRun("run1", 4)}, expectedStatus: sharedmodels.CheckStatusUnknown, expectedAssertion: "threshold", expectedUseful: "1.00"},
+		{name: "infra item plus a definite allowlist fail is fail", trajectories: []types.AgentTrajectory{infraRun, outsideAllowlist}, expectedStatus: sharedmodels.CheckStatusFail},
+		{name: "no subgoals gives n/a useful_steps and unknown", clearCoversAndOut: true, trajectories: []types.AgentTrajectory{trajectoryGoodRun("run1", 4)}, expectedStatus: sharedmodels.CheckStatusUnknown, expectedAssertion: "threshold", expectedUseful: "n/a"},
 	}
 
 	for _, testCase := range testCases {
@@ -873,7 +872,7 @@ func TestTrajectoryThresholdsFailClosed(t *testing.T) {
 				spec.Nodes[0].Out = designmodels.NodeOutput{}
 			}
 			wasteSteps := testCase.wasteSteps
-			handler := func(callNumber int, request judgeadapters.JudgeRequest) (judgeadapters.JudgeResult, error) {
+			handler := func(callNumber int, request types.JudgeRequest) (types.JudgeResult, error) {
 				return trajectoryJudgeResultOf(trajectoryVerdictFor(request, "SG1", wasteSteps)), nil
 			}
 			harness := newTrajectoryHarness(t, spec, testCase.trajectories, handler)
@@ -912,7 +911,7 @@ func TestEvaluateAgentNodeKeepsOnlyTheFirstTwentyFailures(t *testing.T) {
 			trajectory.Steps[position].ToolName = "Bash"
 		}
 	}
-	harness := newTrajectoryHarness(t, spec, []verify.AgentTrajectory{trajectory}, trajectoryAnswerAll)
+	harness := newTrajectoryHarness(t, spec, []types.AgentTrajectory{trajectory}, trajectoryAnswerAll)
 
 	result, err := harness.service.EvaluateAgentNode(context.Background(), "researcher")
 
@@ -938,11 +937,11 @@ func TestEvaluateAgentNodeStopsWhenTheContextIsCancelled(t *testing.T) {
 	spec.Nodes[0].StepCap = 100
 	cancellableContext, cancel := context.WithCancel(context.Background())
 	defer cancel()
-	handler := func(callNumber int, request judgeadapters.JudgeRequest) (judgeadapters.JudgeResult, error) {
+	handler := func(callNumber int, request types.JudgeRequest) (types.JudgeResult, error) {
 		cancel()
 		return trajectoryJudgeResultOf(trajectoryVerdictFor(request, "SG1", 0)), nil
 	}
-	harness := newTrajectoryHarness(t, spec, []verify.AgentTrajectory{trajectoryGoodRun("run1", 41)}, handler)
+	harness := newTrajectoryHarness(t, spec, []types.AgentTrajectory{trajectoryGoodRun("run1", 41)}, handler)
 
 	_, err := harness.service.EvaluateAgentNode(cancellableContext, "researcher")
 
@@ -965,7 +964,7 @@ func TestEvaluateAgentNodeCancelBeforeJudgingAndJudgeCancelAreNotRetried(t *test
 	t.Run("cancelled before the first segment", func(t *testing.T) {
 		cancelledContext, cancel := context.WithCancel(context.Background())
 		cancel()
-		harness := newTrajectoryHarness(t, spec, []verify.AgentTrajectory{trajectoryGoodRun("run1", 4)}, trajectoryAnswerAll)
+		harness := newTrajectoryHarness(t, spec, []types.AgentTrajectory{trajectoryGoodRun("run1", 4)}, trajectoryAnswerAll)
 
 		_, err := harness.service.EvaluateAgentNode(cancelledContext, "researcher")
 
@@ -979,10 +978,10 @@ func TestEvaluateAgentNodeCancelBeforeJudgingAndJudgeCancelAreNotRetried(t *test
 	})
 
 	t.Run("judge returns a context cancellation", func(t *testing.T) {
-		handler := func(callNumber int, request judgeadapters.JudgeRequest) (judgeadapters.JudgeResult, error) {
-			return judgeadapters.JudgeResult{}, context.Canceled
+		handler := func(callNumber int, request types.JudgeRequest) (types.JudgeResult, error) {
+			return types.JudgeResult{}, context.Canceled
 		}
-		harness := newTrajectoryHarness(t, spec, []verify.AgentTrajectory{trajectoryGoodRun("run1", 4)}, handler)
+		harness := newTrajectoryHarness(t, spec, []types.AgentTrajectory{trajectoryGoodRun("run1", 4)}, handler)
 
 		_, err := harness.service.EvaluateAgentNode(context.Background(), "researcher")
 
@@ -1062,7 +1061,7 @@ func TestTrajectoryJudgeInputCutsLongAndNonJSONInput(t *testing.T) {
 	trajectory := trajectoryGoodRun("run1", 2)
 	trajectory.Steps[0].Input = json.RawMessage("not json")
 	trajectory.Steps[2].Input = json.RawMessage(`"` + strings.Repeat("é", 3000) + `"`)
-	harness := newTrajectoryHarness(t, spec, []verify.AgentTrajectory{trajectory}, trajectoryAnswerAll)
+	harness := newTrajectoryHarness(t, spec, []types.AgentTrajectory{trajectory}, trajectoryAnswerAll)
 
 	_, err := harness.service.EvaluateAgentNode(context.Background(), "researcher")
 
@@ -1090,7 +1089,7 @@ func TestEvaluateAgentNodeReportsACancelWhenNoRunNeedsJudging(t *testing.T) {
 	spec.Nodes[0].StepCap = 1
 	cancelledContext, cancel := context.WithCancel(context.Background())
 	cancel()
-	harness := newTrajectoryHarness(t, spec, []verify.AgentTrajectory{trajectoryGoodRun("run1", 4)}, trajectoryAnswerAll)
+	harness := newTrajectoryHarness(t, spec, []types.AgentTrajectory{trajectoryGoodRun("run1", 4)}, trajectoryAnswerAll)
 
 	_, err := harness.service.EvaluateAgentNode(cancelledContext, "researcher")
 

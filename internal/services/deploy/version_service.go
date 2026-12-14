@@ -14,8 +14,7 @@ import (
 	"harness_cli/internal/models/designmodels"
 	"harness_cli/internal/models/verifymodels"
 	"harness_cli/internal/repositories/deployrepositories"
-	"harness_cli/internal/repositories/verifyrepositories"
-	"harness_cli/internal/services/design"
+	"harness_cli/internal/types"
 )
 
 // maxVersionTextLength is the longest trigger detail or rollback note, in characters.
@@ -36,64 +35,24 @@ const (
 	versionFirstNumber          = "v1.0.0"
 )
 
-// VersionSpecDiffer is the part of S52's SpecDiffService that the version store needs (D16).
-type VersionSpecDiffer interface {
-	Diff(oldSpec *designmodels.WorkflowSpec, newSpec *designmodels.WorkflowSpec) designmodels.SpecDiff
-}
-
-// RecordVersionRequest asks for a new immutable version.
-type RecordVersionRequest struct {
-	SpecPath   string // FORGE_DIR-relative; "" = models.DefaultSpecPath
-	ReportPath string // FORGE_DIR-relative, e.g. "reports/verify-2026-11-28T09-00.json"
-	Bump       string // initial | major | minor | patch
-	Trigger    deploymodels.VersionTrigger
-}
-
-// PromoteRequest asks to make a recorded version live.
-type PromoteRequest struct {
-	Version  string
-	Evidence deploymodels.PromotionEvidence
-}
-
-// RollbackRequest asks to move the live pointer back. ToVersion "" means the default target (D14).
-type RollbackRequest struct {
-	ToVersion string
-	Cause     string // user | monitor_trip
-	Note      string // optional, at most 500 characters, no control characters
-}
-
-// VersionService keeps the immutable versions and the live pointer.
-type VersionService interface {
-	// RecordVersion stores the spec, report, lock and prompts as a new version that is never rewritten.
-	RecordVersion(request RecordVersionRequest) (*deploymodels.WorkflowVersionMeta, error)
-	// Promote makes a recorded version live when the promotion rule allows it.
-	Promote(request PromoteRequest) (deploymodels.PromotionDecision, error)
-	// CanPromote is the pure promotion rule (it delegates to the package-level CanPromote).
-	CanPromote(candidate deploymodels.PromotionCandidate, live *verifymodels.VerifyReport) deploymodels.PromotionDecision
-	// History lists every recorded version, newest first.
-	History() (deploymodels.VersionHistory, error)
-	// Rollback moves the live pointer back to a version that was live before.
-	Rollback(request RollbackRequest) (deploymodels.LiveVersionChange, error)
-}
-
 type versionService struct {
-	versionRepository deployrepositories.VersionRepository
-	specService       design.SpecService
-	reportRepository  verifyrepositories.ReportRepository
-	specDiffer        VersionSpecDiffer
+	versionRepository types.VersionRepository
+	specService       types.SpecService
+	reportRepository  types.ReportRepository
+	specDiffer        types.VersionSpecDiffer
 	logger            *slog.Logger
 	currentTime       func() time.Time
 }
 
 // NewVersionService is the factory for VersionService. The report repository works on the FORGE_DIR store.
 func NewVersionService(
-	versionRepository deployrepositories.VersionRepository,
-	specService design.SpecService,
-	reportRepository verifyrepositories.ReportRepository,
-	specDiffer VersionSpecDiffer,
+	versionRepository types.VersionRepository,
+	specService types.SpecService,
+	reportRepository types.ReportRepository,
+	specDiffer types.VersionSpecDiffer,
 	logger *slog.Logger,
 	currentTime func() time.Time,
-) VersionService {
+) types.VersionService {
 	return &versionService{
 		versionRepository: versionRepository,
 		specService:       specService,
@@ -110,7 +69,7 @@ func NewVersionService(
 
 // RecordVersion copies the working spec, verify report, forge.lock and prompts into a new
 // versions/<version>/ folder, checks the copies, and writes meta.json last (D01).
-func (service *versionService) RecordVersion(request RecordVersionRequest) (*deploymodels.WorkflowVersionMeta, error) {
+func (service *versionService) RecordVersion(request types.RecordVersionRequest) (*deploymodels.WorkflowVersionMeta, error) {
 	// 1. Check the trigger detail and both paths before anything is read.
 	specPath, err := guardRecordVersionRequest(request)
 	if err != nil {
@@ -217,7 +176,7 @@ func (service *versionService) loadPromotionReports(version string, liveVersion 
 
 // allocateVersionNumber checks the bump and trigger against the store and returns the next number.
 // The first version is v1.0.0; later ones bump the highest indexed number, finished or not.
-func (service *versionService) allocateVersionNumber(index *deploymodels.VersionIndex, request RecordVersionRequest) (string, error) {
+func (service *versionService) allocateVersionNumber(index *deploymodels.VersionIndex, request types.RecordVersionRequest) (string, error) {
 	if err := guardBumpAndTriggerFitStore(index, request.Bump, request.Trigger.Kind); err != nil {
 		return "", err
 	}
@@ -387,7 +346,7 @@ func (service *versionService) appendVersionToIndex(index *deploymodels.VersionI
 
 // newWorkflowVersionMeta builds meta.json: the files sorted by path, the lock hash ("" without a lock)
 // and the D20 content hash over the sorted list.
-func newWorkflowVersionMeta(version string, parentVersion string, request RecordVersionRequest, report *verifymodels.VerifyReport, fileRecords []deploymodels.VersionFileRecord, now time.Time) *deploymodels.WorkflowVersionMeta {
+func newWorkflowVersionMeta(version string, parentVersion string, request types.RecordVersionRequest, report *verifymodels.VerifyReport, fileRecords []deploymodels.VersionFileRecord, now time.Time) *deploymodels.WorkflowVersionMeta {
 	sort.Slice(fileRecords, func(left int, right int) bool { return fileRecords[left].Path < fileRecords[right].Path })
 	return &deploymodels.WorkflowVersionMeta{
 		SchemaVersion: deploymodels.CurrentVersionStoreSchemaVersion,
@@ -419,7 +378,7 @@ func lockHashOf(fileRecords []deploymodels.VersionFileRecord) string {
 // ---------------------------------------------------------------------------------------------
 
 // Promote makes a finished version newer than the live one live, when the promotion rule allows it (R20, R21).
-func (service *versionService) Promote(request PromoteRequest) (deploymodels.PromotionDecision, error) {
+func (service *versionService) Promote(request types.PromoteRequest) (deploymodels.PromotionDecision, error) {
 	// 1. The version must be a strict vX.Y.Z.
 	if _, err := ParseWorkflowVersion(request.Version); err != nil {
 		return deploymodels.PromotionDecision{}, err
@@ -580,7 +539,7 @@ func versionFilesInclude(fileRecords []deploymodels.VersionFileRecord, relativeP
 
 // Rollback moves the live pointer to an earlier live version, or to the --to target (R22–R26).
 // It writes only versions/live.json; no file under versions/<semver>/ is touched (D03).
-func (service *versionService) Rollback(request RollbackRequest) (deploymodels.LiveVersionChange, error) {
+func (service *versionService) Rollback(request types.RollbackRequest) (deploymodels.LiveVersionChange, error) {
 	// 1. Check the cause, the note and the target's format before anything is read.
 	if err := guardRollbackRequest(request); err != nil {
 		return deploymodels.LiveVersionChange{}, err

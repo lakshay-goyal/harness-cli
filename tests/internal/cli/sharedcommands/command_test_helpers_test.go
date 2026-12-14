@@ -8,6 +8,7 @@ import (
 	"testing"
 
 	sharedcommands "harness_cli/internal/cli/sharedcommands"
+	"harness_cli/internal/types"
 
 	"github.com/spf13/cobra"
 
@@ -51,10 +52,10 @@ func runCommandForTest(t *testing.T, command *cobra.Command, standardInput strin
 }
 
 // newTestProjectService builds a real project service on top of the given store.
-func newTestProjectService(fileStore storage.FileStore) shared.ProjectService {
+func newTestProjectService(fileStore types.FileStore) types.ProjectService {
 	projectRepository := sharedrepositories.NewProjectRepository(fileStore)
 	forgeIndexService := shared.NewForgeIndexService(
-		sharedrepositories.NewForgeIndexRepository(storage.NewMemoryFileStore()), shared.ForgeIndexSettings{}, testutil.DiscardLogger())
+		sharedrepositories.NewForgeIndexRepository(storage.NewMemoryFileStore()), types.ForgeIndexSettings{}, testutil.DiscardLogger())
 	return shared.NewProjectService(projectRepository, forgeIndexService, &testutil.FakeGitRunner{InsideRepository: true},
 		"/test/project", testutil.DiscardLogger(), testutil.FixedClock())
 }

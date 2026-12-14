@@ -15,6 +15,7 @@ import (
 	"time"
 
 	sidecar "harness_cli/internal/sidecar"
+	"harness_cli/internal/types"
 )
 
 // protocolFolder is sidecars/protocol, seen from this package's folder (go test runs here).
@@ -404,7 +405,7 @@ func replayTranscript(t *testing.T, transcriptPath string) {
 		fakeProgressFileEnvName+"="+progressPath)
 	answers := &forgeAnswers{answers: forgeAnswerSteps(transcript)}
 	notifications := &notificationCounter{}
-	handlers := sidecar.Handlers{OnNotification: notifications.add, OnRequest: answers.next}
+	handlers := types.Handlers{OnNotification: notifications.add, OnRequest: answers.next}
 
 	client, err := sidecar.Start(context.Background(), spec, handlers)
 	if err != nil {
@@ -439,7 +440,7 @@ func forgeAnswerSteps(transcript conformanceTranscript) []conformanceStep {
 // sendForgeSteps makes the client send every Forge request step after hello, one at a time and in
 // order: each Call runs in its own goroutine (a response may come later, as in transcript 05), and
 // the next step waits until the fake has read this one. sidecar.shutdown is sent by Close.
-func sendForgeSteps(t *testing.T, client sidecar.Client, transcript conformanceTranscript, progressPath string, reportPath string) []transcriptCallOutcome {
+func sendForgeSteps(t *testing.T, client types.Client, transcript conformanceTranscript, progressPath string, reportPath string) []transcriptCallOutcome {
 	t.Helper()
 	outcomeChannel := make(chan transcriptCallOutcome, len(transcript.Steps))
 	callCount := 0
@@ -466,7 +467,7 @@ func sendForgeSteps(t *testing.T, client sidecar.Client, transcript conformanceT
 }
 
 // callForStep sends one Forge request step through Call and reports what it returned.
-func callForStep(client sidecar.Client, stepIndex int, method string, params any, outcomeChannel chan<- transcriptCallOutcome) {
+func callForStep(client types.Client, stepIndex int, method string, params any, outcomeChannel chan<- transcriptCallOutcome) {
 	var result json.RawMessage
 	err := client.Call(context.Background(), method, params, &result)
 	outcomeChannel <- transcriptCallOutcome{stepIndex: stepIndex, err: err}

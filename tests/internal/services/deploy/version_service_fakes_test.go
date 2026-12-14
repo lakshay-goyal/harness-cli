@@ -12,6 +12,7 @@ import (
 	"testing"
 
 	deploy "harness_cli/internal/services/deploy"
+	"harness_cli/internal/types"
 
 	"harness_cli/internal/apperrors/sharederrors"
 	"harness_cli/internal/models/deploymodels"
@@ -115,7 +116,7 @@ type versionTestHarness struct {
 	projectStore *versionTestStore
 	differ       *versionTestDiffer
 	logBuffer    *bytes.Buffer
-	service      deploy.VersionService
+	service      types.VersionService
 	specHash     string
 }
 
@@ -228,7 +229,7 @@ func (harness *versionTestHarness) recordVersion(t *testing.T, bump string, trig
 func (harness *versionTestHarness) promote(t *testing.T, version string) {
 	t.Helper()
 
-	if _, err := harness.service.Promote(deploy.PromoteRequest{Version: version, Evidence: promotionGoodEvidence()}); err != nil {
+	if _, err := harness.service.Promote(types.PromoteRequest{Version: version, Evidence: promotionGoodEvidence()}); err != nil {
 		t.Fatalf("promoting %s failed: %v", version, err)
 	}
 }
@@ -291,8 +292,8 @@ func (harness *versionTestHarness) indexedVersions(t *testing.T) []string {
 }
 
 // versionTestRecordRequest asks for a version from spec.yaml (the default path) and the working report.
-func versionTestRecordRequest(bump string, triggerKind string) deploy.RecordVersionRequest {
-	return deploy.RecordVersionRequest{
+func versionTestRecordRequest(bump string, triggerKind string) types.RecordVersionRequest {
+	return types.RecordVersionRequest{
 		SpecPath:   "",
 		ReportPath: versionTestReportPath,
 		Bump:       bump,
@@ -372,7 +373,7 @@ func versionTestFilePaths(files []deploymodels.VersionFileRecord) []string {
 
 // versionTestErrorCode is the ErrorCode of a typed error, or "" when the error has none.
 func versionTestErrorCode(err error) string {
-	var errorCoder sharederrors.ErrorCoder
+	var errorCoder types.ErrorCoder
 	if errors.As(err, &errorCoder) {
 		return errorCoder.ErrorCode()
 	}

@@ -8,6 +8,7 @@ import (
 	"testing"
 
 	verify "harness_cli/internal/services/verify"
+	"harness_cli/internal/types"
 
 	"harness_cli/internal/apperrors/designerrors"
 	"harness_cli/internal/apperrors/sharederrors"
@@ -36,7 +37,7 @@ func lintIndexSpec(nodes []designmodels.SpecNode, edges [][2]string) *designmode
 }
 
 // lintIndexPutFile writes one file into a project store or fails the test.
-func lintIndexPutFile(t *testing.T, projectStore storage.FileStore, filePath string) {
+func lintIndexPutFile(t *testing.T, projectStore types.FileStore, filePath string) {
 	t.Helper()
 
 	if err := projectStore.WriteFile(filePath, []byte("// generated\n")); err != nil {
@@ -45,7 +46,7 @@ func lintIndexPutFile(t *testing.T, projectStore storage.FileStore, filePath str
 }
 
 // lintIndexPutEvalCases saves count eval cases at filePath through the real eval repository.
-func lintIndexPutEvalCases(t *testing.T, projectStore storage.FileStore, filePath string, count int) {
+func lintIndexPutEvalCases(t *testing.T, projectStore types.FileStore, filePath string, count int) {
 	t.Helper()
 
 	cases := []verifymodels.EvalCase{}
@@ -59,7 +60,7 @@ func lintIndexPutEvalCases(t *testing.T, projectStore storage.FileStore, filePat
 }
 
 // lintIndexEvidence builds the evidence readers on a project store and a trajectory source.
-func lintIndexEvidence(projectStore storage.FileStore, source verify.AgentTrajectorySource) verify.LintTestEvidence {
+func lintIndexEvidence(projectStore types.FileStore, source types.AgentTrajectorySource) verify.LintTestEvidence {
 	return verify.LintTestEvidence{
 		ProjectFileStore: projectStore,
 		EvalRepository:   verifyrepositories.NewEvalRepository(projectStore, storage.NewMemoryFileStore()),
@@ -68,13 +69,13 @@ func lintIndexEvidence(projectStore storage.FileStore, source verify.AgentTrajec
 }
 
 // lintIndexGoodTrajectories returns one trajectory that was recorded fine.
-func lintIndexGoodTrajectories() []verify.AgentTrajectory {
-	return []verify.AgentTrajectory{{RunID: "run-1", CaseID: "case-1"}}
+func lintIndexGoodTrajectories() []types.AgentTrajectory {
+	return []types.AgentTrajectory{{RunID: "run-1", CaseID: "case-1"}}
 }
 
 // lintIndexPathFailingStore fails the existence check of one path with ErrDiskFull.
 type lintIndexPathFailingStore struct {
-	storage.FileStore
+	types.FileStore
 	failingPath string
 }
 
@@ -107,7 +108,7 @@ func lintIndexBuildGate(decision string) sharedmodels.GateRecord {
 func lintIndexAssertExitCode(t *testing.T, err error, expectedExitCode int) {
 	t.Helper()
 
-	var exitCoder sharederrors.ExitCoder
+	var exitCoder types.ExitCoder
 	if !errors.As(err, &exitCoder) || exitCoder.ExitCode() != expectedExitCode {
 		t.Errorf("expected an error with exit code %d, got %v", expectedExitCode, err)
 	}
@@ -235,32 +236,32 @@ func TestBuildLintTestIndexCountsAnLLMNodeWithEvalCases(t *testing.T) {
 	testCases := []struct {
 		name     string
 		verify   designmodels.NodeVerify
-		prepare  func(t *testing.T, projectStore storage.FileStore)
+		prepare  func(t *testing.T, projectStore types.FileStore)
 		expected []string
 	}{
 		{name: "default path with cases", verify: lintIndexFixtureVerify(), expected: []string{"L1:draft"},
-			prepare: func(t *testing.T, projectStore storage.FileStore) {
+			prepare: func(t *testing.T, projectStore types.FileStore) {
 				t.Helper()
 
 				lintIndexPutEvalCases(t, projectStore, "evals/draft/cases.jsonl", 2)
 			}},
 		{name: "custom path with cases", verify: designmodels.NodeVerify{Evals: "tests/evals/draft.jsonl"}, expected: []string{"L1:draft"},
-			prepare: func(t *testing.T, projectStore storage.FileStore) {
+			prepare: func(t *testing.T, projectStore types.FileStore) {
 				t.Helper()
 
 				lintIndexPutEvalCases(t, projectStore, "tests/evals/draft.jsonl", 1)
 			}},
 		{name: "custom path set but only the default file exists", verify: designmodels.NodeVerify{Evals: "tests/evals/draft.jsonl"}, expected: []string{},
-			prepare: func(t *testing.T, projectStore storage.FileStore) {
+			prepare: func(t *testing.T, projectStore types.FileStore) {
 				t.Helper()
 
 				lintIndexPutEvalCases(t, projectStore, "evals/draft/cases.jsonl", 2)
 			}},
-		{name: "file missing", verify: lintIndexFixtureVerify(), expected: []string{}, prepare: func(t *testing.T, projectStore storage.FileStore) {
+		{name: "file missing", verify: lintIndexFixtureVerify(), expected: []string{}, prepare: func(t *testing.T, projectStore types.FileStore) {
 			t.Helper()
 		}},
 		{name: "file with zero cases", verify: lintIndexFixtureVerify(), expected: []string{},
-			prepare: func(t *testing.T, projectStore storage.FileStore) {
+			prepare: func(t *testing.T, projectStore types.FileStore) {
 				t.Helper()
 
 				lintIndexPutFile(t, projectStore, "evals/draft/cases.jsonl")
@@ -344,14 +345,14 @@ func TestLintEvalSetPathUsesTheDefaultAndRejectsBadPaths(t *testing.T) {
 func TestBuildLintTestIndexCountsAnAgentNodeWithATrajectory(t *testing.T) {
 	testCases := []struct {
 		name         string
-		source       verify.AgentTrajectorySource
+		source       types.AgentTrajectorySource
 		expected     []string
 		expectedFail bool
 	}{
 		{name: "one good trajectory", source: &trajectoryFakeSource{trajectories: lintIndexGoodTrajectories()}, expected: []string{"L1:triage"}},
-		{name: "good one among infra failures", source: &trajectoryFakeSource{trajectories: []verify.AgentTrajectory{{InfraReason: "crash"}, {RunID: "ok"}}}, expected: []string{"L1:triage"}},
+		{name: "good one among infra failures", source: &trajectoryFakeSource{trajectories: []types.AgentTrajectory{{InfraReason: "crash"}, {RunID: "ok"}}}, expected: []string{"L1:triage"}},
 		{name: "no trajectory source", source: verify.NewNoTrajectorySource(), expected: []string{}},
-		{name: "only infra trajectories", source: &trajectoryFakeSource{trajectories: []verify.AgentTrajectory{{InfraReason: "crash"}}}, expected: []string{}},
+		{name: "only infra trajectories", source: &trajectoryFakeSource{trajectories: []types.AgentTrajectory{{InfraReason: "crash"}}}, expected: []string{}},
 		{name: "source fails", source: &trajectoryFakeSource{err: testutil.ErrDiskFull}, expectedFail: true},
 	}
 
@@ -410,7 +411,7 @@ func TestBuildLintTestIndexCountsABranchNodeOnlyWhenEveryEdgeHasATestFile(t *tes
 
 // lintIndexCountingEvalRepository counts the eval set reads and then passes them on.
 type lintIndexCountingEvalRepository struct {
-	verifyrepositories.EvalRepository
+	types.EvalRepository
 	readPaths []string
 }
 

@@ -7,6 +7,7 @@ import (
 	"time"
 
 	simulate "harness_cli/internal/services/simulate"
+	"harness_cli/internal/types"
 
 	"harness_cli/internal/models/sharedmodels"
 	"harness_cli/internal/models/verifymodels"
@@ -17,32 +18,32 @@ import (
 func TestParseLedgerRulesRecognisesEachPattern(t *testing.T) {
 	testCases := []struct {
 		text          string
-		expectedRules []simulate.LedgerRule
+		expectedRules []types.LedgerRule
 	}{
-		{text: "at most 3 posts per day", expectedRules: []simulate.LedgerRule{{Kind: simulate.LedgerRuleAtMostPerDay, Count: 3}}},
-		{text: "≤ 3 posts per weekday", expectedRules: []simulate.LedgerRule{{Kind: simulate.LedgerRuleAtMostPerWeekday, Count: 3}}},
-		{text: "≤3 posts per weekday", expectedRules: []simulate.LedgerRule{{Kind: simulate.LedgerRuleAtMostPerWeekday, Count: 3}}},
-		{text: "no more than 10 emails per week", expectedRules: []simulate.LedgerRule{{Kind: simulate.LedgerRuleAtMostPerWeek, Count: 10}}},
-		{text: "at most 10 emails per week", expectedRules: []simulate.LedgerRule{{Kind: simulate.LedgerRuleAtMostPerWeek, Count: 10}}},
-		{text: "exactly 1 digest per day", expectedRules: []simulate.LedgerRule{{Kind: simulate.LedgerRuleExactlyPerDay, Count: 1}}},
-		{text: "exactly 3 posts per weekday", expectedRules: []simulate.LedgerRule{{Kind: simulate.LedgerRuleExactlyPerWeekday, Count: 3}}},
-		{text: "exactly 15 posts on weekdays", expectedRules: []simulate.LedgerRule{{Kind: simulate.LedgerRuleExactlyOnWeekdays, Count: 15}}},
-		{text: "exactly 15 posts in total", expectedRules: []simulate.LedgerRule{{Kind: simulate.LedgerRuleExactlyInTotal, Count: 15}}},
-		{text: "exactly 15 posts in the window", expectedRules: []simulate.LedgerRule{{Kind: simulate.LedgerRuleExactlyInTotal, Count: 15}}},
-		{text: "0 on weekends", expectedRules: []simulate.LedgerRule{{Kind: simulate.LedgerRuleNoneOnWeekends}}},
-		{text: "never post on weekends", expectedRules: []simulate.LedgerRule{{Kind: simulate.LedgerRuleNoneOnWeekends}}},
-		{text: "no posts on weekend", expectedRules: []simulate.LedgerRule{{Kind: simulate.LedgerRuleNoneOnWeekends}}},
-		{text: "daily digest arrives by 08:30 local", expectedRules: []simulate.LedgerRule{{Kind: simulate.LedgerRuleByLocalTime, Hour: 8, Minute: 30}}},
-		{text: "by 23:59", expectedRules: []simulate.LedgerRule{{Kind: simulate.LedgerRuleByLocalTime, Hour: 23, Minute: 59}}},
-		{text: "at most 0 posts per day", expectedRules: []simulate.LedgerRule{{Kind: simulate.LedgerRuleAtMostPerDay, Count: 0}}},
-		{text: "at most 10000 per day", expectedRules: []simulate.LedgerRule{{Kind: simulate.LedgerRuleAtMostPerDay, Count: 10000}}},
-		{text: "Exactly 15 Posts On Weekdays", expectedRules: []simulate.LedgerRule{{Kind: simulate.LedgerRuleExactlyOnWeekdays, Count: 15}}},
-		{text: "  at   most  3   posts per   day ", expectedRules: []simulate.LedgerRule{{Kind: simulate.LedgerRuleAtMostPerDay, Count: 3}}},
-		{text: "at most 3\tposts\nper day", expectedRules: []simulate.LedgerRule{{Kind: simulate.LedgerRuleAtMostPerDay, Count: 3}}},
-		{text: "the user's posts by 18:00", expectedRules: []simulate.LedgerRule{{Kind: simulate.LedgerRuleByLocalTime, Hour: 18}}},
+		{text: "at most 3 posts per day", expectedRules: []types.LedgerRule{{Kind: simulate.LedgerRuleAtMostPerDay, Count: 3}}},
+		{text: "≤ 3 posts per weekday", expectedRules: []types.LedgerRule{{Kind: simulate.LedgerRuleAtMostPerWeekday, Count: 3}}},
+		{text: "≤3 posts per weekday", expectedRules: []types.LedgerRule{{Kind: simulate.LedgerRuleAtMostPerWeekday, Count: 3}}},
+		{text: "no more than 10 emails per week", expectedRules: []types.LedgerRule{{Kind: simulate.LedgerRuleAtMostPerWeek, Count: 10}}},
+		{text: "at most 10 emails per week", expectedRules: []types.LedgerRule{{Kind: simulate.LedgerRuleAtMostPerWeek, Count: 10}}},
+		{text: "exactly 1 digest per day", expectedRules: []types.LedgerRule{{Kind: simulate.LedgerRuleExactlyPerDay, Count: 1}}},
+		{text: "exactly 3 posts per weekday", expectedRules: []types.LedgerRule{{Kind: simulate.LedgerRuleExactlyPerWeekday, Count: 3}}},
+		{text: "exactly 15 posts on weekdays", expectedRules: []types.LedgerRule{{Kind: simulate.LedgerRuleExactlyOnWeekdays, Count: 15}}},
+		{text: "exactly 15 posts in total", expectedRules: []types.LedgerRule{{Kind: simulate.LedgerRuleExactlyInTotal, Count: 15}}},
+		{text: "exactly 15 posts in the window", expectedRules: []types.LedgerRule{{Kind: simulate.LedgerRuleExactlyInTotal, Count: 15}}},
+		{text: "0 on weekends", expectedRules: []types.LedgerRule{{Kind: simulate.LedgerRuleNoneOnWeekends}}},
+		{text: "never post on weekends", expectedRules: []types.LedgerRule{{Kind: simulate.LedgerRuleNoneOnWeekends}}},
+		{text: "no posts on weekend", expectedRules: []types.LedgerRule{{Kind: simulate.LedgerRuleNoneOnWeekends}}},
+		{text: "daily digest arrives by 08:30 local", expectedRules: []types.LedgerRule{{Kind: simulate.LedgerRuleByLocalTime, Hour: 8, Minute: 30}}},
+		{text: "by 23:59", expectedRules: []types.LedgerRule{{Kind: simulate.LedgerRuleByLocalTime, Hour: 23, Minute: 59}}},
+		{text: "at most 0 posts per day", expectedRules: []types.LedgerRule{{Kind: simulate.LedgerRuleAtMostPerDay, Count: 0}}},
+		{text: "at most 10000 per day", expectedRules: []types.LedgerRule{{Kind: simulate.LedgerRuleAtMostPerDay, Count: 10000}}},
+		{text: "Exactly 15 Posts On Weekdays", expectedRules: []types.LedgerRule{{Kind: simulate.LedgerRuleExactlyOnWeekdays, Count: 15}}},
+		{text: "  at   most  3   posts per   day ", expectedRules: []types.LedgerRule{{Kind: simulate.LedgerRuleAtMostPerDay, Count: 3}}},
+		{text: "at most 3\tposts\nper day", expectedRules: []types.LedgerRule{{Kind: simulate.LedgerRuleAtMostPerDay, Count: 3}}},
+		{text: "the user's posts by 18:00", expectedRules: []types.LedgerRule{{Kind: simulate.LedgerRuleByLocalTime, Hour: 18}}},
 		{
 			text: "exactly 15 posts on weekdays and 0 on weekends",
-			expectedRules: []simulate.LedgerRule{
+			expectedRules: []types.LedgerRule{
 				{Kind: simulate.LedgerRuleExactlyOnWeekdays, Count: 15},
 				{Kind: simulate.LedgerRuleNoneOnWeekends},
 			},
@@ -118,7 +119,7 @@ func ledgerAssertionEntries(t *testing.T, times ...string) []verifymodels.Ledger
 }
 
 // ledgerAssertionWindow returns the window (start, end] in the named zone.
-func ledgerAssertionWindow(t *testing.T, startText string, endText string, zoneName string) simulate.SimulationWindow {
+func ledgerAssertionWindow(t *testing.T, startText string, endText string, zoneName string) types.SimulationWindow {
 	t.Helper()
 
 	location, err := time.LoadLocation(zoneName)
@@ -130,7 +131,7 @@ func ledgerAssertionWindow(t *testing.T, startText string, endText string, zoneN
 	if startError != nil || endError != nil {
 		t.Fatalf("bad test window %q to %q", startText, endText)
 	}
-	return simulate.SimulationWindow{Start: start, End: end, Location: location}
+	return types.SimulationWindow{Start: start, End: end, Location: location}
 }
 
 // ledgerAssertionWeekdayPosts is the x-posting week: 09:00, 13:00 and 18:00 UTC from Mon 30 Nov to Fri 4 Dec 2026.

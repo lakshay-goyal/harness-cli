@@ -13,6 +13,7 @@ import (
 	"testing"
 
 	design "harness_cli/internal/services/design"
+	"harness_cli/internal/types"
 
 	"harness_cli/internal/apperrors/designerrors"
 	"harness_cli/internal/apperrors/sharederrors"
@@ -26,13 +27,13 @@ import (
 const testSpecPath = "spec.yaml"
 
 // newTestSpecService builds a real spec service on top of any FileStore.
-func newTestSpecService(fileStore storage.FileStore) design.SpecService {
+func newTestSpecService(fileStore types.FileStore) types.SpecService {
 	specRepository := designrepositories.NewSpecRepository(fileStore)
 	return design.NewSpecService(specRepository, testutil.DiscardLogger())
 }
 
 // newTestSpecServiceWithLog builds a real spec service whose log lines go into the returned buffer.
-func newTestSpecServiceWithLog(fileStore storage.FileStore) (design.SpecService, *bytes.Buffer) {
+func newTestSpecServiceWithLog(fileStore types.FileStore) (types.SpecService, *bytes.Buffer) {
 	var logOutput bytes.Buffer
 	logger := slog.New(slog.NewTextHandler(&logOutput, &slog.HandlerOptions{Level: slog.LevelDebug}))
 	specRepository := designrepositories.NewSpecRepository(fileStore)
@@ -110,7 +111,7 @@ func assertExitCodeAndErrorCode(t *testing.T, err error, expectedExitCode int, e
 	if sharederrors.ExitCodeFor(err) != expectedExitCode {
 		t.Errorf("expected exit code %d, got %d (%v)", expectedExitCode, sharederrors.ExitCodeFor(err), err)
 	}
-	var errorCoder sharederrors.ErrorCoder
+	var errorCoder types.ErrorCoder
 	if !errors.As(err, &errorCoder) || errorCoder.ErrorCode() != expectedErrorCode {
 		t.Errorf("expected error code %q, got %v", expectedErrorCode, err)
 	}
@@ -192,7 +193,7 @@ func (specExistsFailingFileStore) FileExists(string) (bool, error) {
 func TestSpecServiceReturnsLoadingErrorWhenStorageFails(t *testing.T) {
 	testCases := []struct {
 		name      string
-		fileStore storage.FileStore
+		fileStore types.FileStore
 	}{
 		{"read fails", testutil.UnreadableSpecFileStore{FileStore: storage.NewMemoryFileStore()}},
 		{"exists check fails", specExistsFailingFileStore{MemoryFileStore: storage.NewMemoryFileStore()}},
@@ -535,7 +536,7 @@ func TestValidateSpecFileReturnsProblemsWithInvalidError(t *testing.T) {
 func TestValidateSpecFileUsesTheDefaultPathAndReturnsLoadErrors(t *testing.T) {
 	testCases := []struct {
 		name              string
-		fileStore         storage.FileStore
+		fileStore         types.FileStore
 		path              string
 		expectedExitCode  int
 		expectedErrorCode string

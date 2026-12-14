@@ -16,18 +16,12 @@ import (
 	"harness_cli/internal/models/researchmodels"
 	"harness_cli/internal/models/sharedmodels"
 	"harness_cli/internal/models/verifymodels"
-	"harness_cli/internal/repositories/researchrepositories"
 	"harness_cli/internal/repositories/sharedrepositories"
 	"harness_cli/internal/requests"
-	"harness_cli/internal/services/design"
-	"harness_cli/internal/services/intake"
-	"harness_cli/internal/services/pipeline"
-	"harness_cli/internal/services/research"
 	"harness_cli/internal/services/shared"
-	"harness_cli/internal/services/simulate"
-	"harness_cli/internal/services/verify"
 	"harness_cli/internal/storage"
 	"harness_cli/internal/testutil"
+	"harness_cli/internal/types"
 )
 
 // Test helpers copied from the pipeline package tests, because a test can only use helpers of its own package.
@@ -55,12 +49,12 @@ type pipelineStepOutcome struct {
 // service. Every fake writes its calls into the shared calls log and moves the phase on the real phase service.
 type pipelineTestFixture struct {
 	t                    *testing.T
-	store                storage.FileStore
+	store                types.FileStore
 	projectFileStore     *storage.MemoryFileStore
 	gitRunner            *testutil.FakeGitRunner
-	projectRepository    sharedrepositories.ProjectRepository
-	realProjectService   shared.ProjectService
-	realPhaseService     shared.PhaseService
+	projectRepository    types.ProjectRepository
+	realProjectService   types.ProjectService
+	realPhaseService     types.PhaseService
 	projectService       *pipelineRecordingProjectService
 	phaseService         *pipelineRecordingPhaseService
 	intentService        *pipelineFakeIntentService
@@ -91,7 +85,7 @@ func newPipelineTestFixture(t *testing.T) *pipelineTestFixture {
 	projectFileStore := storage.NewMemoryFileStore()
 	gitRunner := &testutil.FakeGitRunner{InsideRepository: true}
 	forgeIndexService := shared.NewForgeIndexService(
-		sharedrepositories.NewForgeIndexRepository(projectFileStore), shared.ForgeIndexSettings{}, testutil.DiscardLogger())
+		sharedrepositories.NewForgeIndexRepository(projectFileStore), types.ForgeIndexSettings{}, testutil.DiscardLogger())
 	projectRepository := sharedrepositories.NewProjectRepository(store)
 	auditRepository := sharedrepositories.NewAuditRepository(store)
 	fixture := &pipelineTestFixture{
@@ -128,8 +122,8 @@ func newPipelineTestFixture(t *testing.T) *pipelineTestFixture {
 }
 
 // dependencies returns the PipelineDependencies built from the fixture's fakes.
-func (fixture *pipelineTestFixture) dependencies() pipeline.PipelineDependencies {
-	return pipeline.PipelineDependencies{
+func (fixture *pipelineTestFixture) dependencies() types.PipelineDependencies {
+	return types.PipelineDependencies{
 		ProjectService:       fixture.projectService,
 		PhaseService:         fixture.phaseService,
 		IntentService:        fixture.intentService,
@@ -363,7 +357,7 @@ func (service *pipelineRecordingPhaseService) ListAudit() ([]sharedmodels.AuditE
 
 // pipelineFakeIntentService holds the saved intent in memory (nil = no intent.yaml).
 type pipelineFakeIntentService struct {
-	intake.IntentService
+	types.IntentService
 	fixture *pipelineTestFixture
 	intent  *intakemodels.IntentContract
 }
@@ -389,7 +383,7 @@ type pipelineFakeIntakeService struct {
 }
 
 // RunIntake records the request, starts intake and saves an unsigned draft.
-func (service *pipelineFakeIntakeService) RunIntake(ctx context.Context, request requests.IntakeRequest, prompter shared.Prompter) (*intakemodels.IntentContract, error) {
+func (service *pipelineFakeIntakeService) RunIntake(ctx context.Context, request requests.IntakeRequest, prompter types.Prompter) (*intakemodels.IntentContract, error) {
 	service.fixture.record("RunIntake")
 	service.intakeRequests = append(service.intakeRequests, request)
 	if err := service.fixture.failingCall("RunIntake"); err != nil {
@@ -448,7 +442,7 @@ func (service *pipelineFakeResearchFacetService) ResetFacets() error {
 
 // pipelineFakeResearchRepository keeps claims in memory; only FindClaims is used by the pipeline.
 type pipelineFakeResearchRepository struct {
-	researchrepositories.ResearchRepository
+	types.ResearchRepository
 	fixture *pipelineTestFixture
 	claims  []researchmodels.Claim
 }
@@ -464,7 +458,7 @@ func (repository *pipelineFakeResearchRepository) FindClaims() ([]researchmodels
 
 // pipelineFakeQuoteVerifierService records which claims were sent to it.
 type pipelineFakeQuoteVerifierService struct {
-	research.QuoteVerifierService
+	types.QuoteVerifierService
 	fixture    *pipelineTestFixture
 	claimsSent [][]researchmodels.Claim
 }
@@ -486,26 +480,26 @@ func (service *pipelineFakeQuoteVerifierService) VerifyClaims(ctx context.Contex
 
 // pipelineFakeGapService analyses (records refresh) and decides (ends the research phase as scripted).
 type pipelineFakeGapService struct {
-	research.GapService
+	types.GapService
 	fixture                  *pipelineTestFixture
 	passResearchBeforeDecide bool
-	decidePrompters          []shared.Prompter
+	decidePrompters          []types.Prompter
 }
 
 // LoadOrAnalyzeGaps records the refresh flag; it can pass research early (spec S69 E33).
-func (service *pipelineFakeGapService) LoadOrAnalyzeGaps(ctx context.Context, refresh bool) (research.GapAnalysis, error) {
+func (service *pipelineFakeGapService) LoadOrAnalyzeGaps(ctx context.Context, refresh bool) (types.GapAnalysis, error) {
 	service.fixture.record(fmt.Sprintf("LoadOrAnalyzeGaps(%t)", refresh))
 	if err := service.fixture.failingCall("LoadOrAnalyzeGaps"); err != nil {
-		return research.GapAnalysis{}, err
+		return types.GapAnalysis{}, err
 	}
 	if service.passResearchBeforeDecide {
 		service.fixture.passRunningPhase(sharedmodels.PhaseResearch)
 	}
-	return research.GapAnalysis{}, nil
+	return types.GapAnalysis{}, nil
 }
 
 // DecideGaps records the call and ends the research phase as scripted.
-func (service *pipelineFakeGapService) DecideGaps(prompter shared.Prompter) error {
+func (service *pipelineFakeGapService) DecideGaps(prompter types.Prompter) error {
 	service.fixture.record("DecideGaps")
 	service.decidePrompters = append(service.decidePrompters, prompter)
 	if service.fixture.phaseStatus(sharedmodels.PhaseResearch) == sharedmodels.PhaseStatusPassed {
@@ -516,13 +510,13 @@ func (service *pipelineFakeGapService) DecideGaps(prompter shared.Prompter) erro
 
 // pipelineFakeDesignService proposes and picks in one call, as S38 RunDesign does with a prompter.
 type pipelineFakeDesignService struct {
-	design.DesignService
+	types.DesignService
 	fixture   *pipelineTestFixture
-	prompters []shared.Prompter
+	prompters []types.Prompter
 }
 
 // RunDesign records the variant count and ends the design phase as scripted.
-func (service *pipelineFakeDesignService) RunDesign(ctx context.Context, count int, prompter shared.Prompter) (designmodels.DesignOutcome, error) {
+func (service *pipelineFakeDesignService) RunDesign(ctx context.Context, count int, prompter types.Prompter) (designmodels.DesignOutcome, error) {
 	service.fixture.record(fmt.Sprintf("RunDesign(%d)", count))
 	service.prompters = append(service.prompters, prompter)
 	return designmodels.DesignOutcome{}, service.fixture.finishStep(sharedmodels.PhaseDesign)
@@ -541,7 +535,7 @@ func (service *pipelineFakeBuildService) Build(ctx context.Context) (buildmodels
 
 // pipelineFakeFixLoopService ends the verify phase as scripted.
 type pipelineFakeFixLoopService struct {
-	verify.FixLoopService
+	types.FixLoopService
 	fixture  *pipelineTestFixture
 	requests []requests.VerifyRequest
 }
@@ -555,7 +549,7 @@ func (service *pipelineFakeFixLoopService) VerifyUntilGreen(ctx context.Context,
 
 // pipelineFakeSimulationService starts the simulate phase and returns a fixed run.
 type pipelineFakeSimulationService struct {
-	simulate.SimulationService
+	types.SimulationService
 	fixture  *pipelineTestFixture
 	requests []requests.SimulateRequest
 }
@@ -577,7 +571,7 @@ type pipelineFakeAcceptanceService struct {
 }
 
 // CollectAcceptance records the run id and ends the simulate phase as scripted.
-func (service *pipelineFakeAcceptanceService) CollectAcceptance(ctx context.Context, simulationRunID string, prompter shared.Prompter) (verifymodels.AcceptanceResult, error) {
+func (service *pipelineFakeAcceptanceService) CollectAcceptance(ctx context.Context, simulationRunID string, prompter types.Prompter) (verifymodels.AcceptanceResult, error) {
 	service.fixture.record("CollectAcceptance(" + simulationRunID + ")")
 	return verifymodels.AcceptanceResult{}, service.fixture.finishStep(sharedmodels.PhaseSimulate)
 }

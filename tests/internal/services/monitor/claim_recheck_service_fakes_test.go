@@ -11,9 +11,9 @@ import (
 	"time"
 
 	monitor "harness_cli/internal/services/monitor"
+	"harness_cli/internal/types"
 
 	"harness_cli/internal/adapters/coreadapters"
-	"harness_cli/internal/adapters/eventadapters"
 	"harness_cli/internal/apperrors/designerrors"
 	"harness_cli/internal/models/deploymodels"
 	"harness_cli/internal/models/designmodels"
@@ -22,7 +22,6 @@ import (
 	"harness_cli/internal/repositories/designrepositories"
 	"harness_cli/internal/repositories/researchrepositories"
 	"harness_cli/internal/services/design"
-	"harness_cli/internal/services/research"
 	"harness_cli/internal/storage"
 	"harness_cli/internal/testutil"
 )
@@ -226,14 +225,14 @@ type claimRecheckCoreAnswer struct {
 // claimRecheckFakeCore answers by the claim id found in the prompt and records every request.
 type claimRecheckFakeCore struct {
 	answers   map[string]claimRecheckCoreAnswer
-	requests  []coreadapters.AgentRunRequest
+	requests  []types.AgentRunRequest
 	claimIDs  []string
 	onCall    func(callNumber int) // runs at the start of a call (tests cancel the caller's context here)
 	deadlines []bool               // whether each call's context had a deadline
 }
 
 // Run records the call, then answers as scripted.
-func (core *claimRecheckFakeCore) Run(ctx context.Context, request coreadapters.AgentRunRequest, sink eventadapters.EventSink) (coreadapters.AgentRunResult, error) {
+func (core *claimRecheckFakeCore) Run(ctx context.Context, request types.AgentRunRequest, sink types.EventSink) (types.AgentRunResult, error) {
 	claimID, facet, oldText, level := claimRecheckReadPromptClaim(request.Prompt)
 	core.requests = append(core.requests, request)
 	core.claimIDs = append(core.claimIDs, claimID)
@@ -246,13 +245,13 @@ func (core *claimRecheckFakeCore) Run(ctx context.Context, request coreadapters.
 	if answer.waitForContext {
 		select {
 		case <-ctx.Done():
-			return coreadapters.AgentRunResult{}, ctx.Err()
+			return types.AgentRunResult{}, ctx.Err()
 		case <-time.After(claimRecheckTestSafetyTimeout):
-			return coreadapters.AgentRunResult{}, errors.New("the fake core waited for the context too long")
+			return types.AgentRunResult{}, errors.New("the fake core waited for the context too long")
 		}
 	}
 	if answer.err != nil {
-		return coreadapters.AgentRunResult{}, answer.err
+		return types.AgentRunResult{}, answer.err
 	}
 	output := answer.output
 	if output == "" && answer.stopReason == "" {
@@ -262,7 +261,7 @@ func (core *claimRecheckFakeCore) Run(ctx context.Context, request coreadapters.
 	if stopReason == "" {
 		stopReason = coreadapters.StopReasonCompleted
 	}
-	result := coreadapters.AgentRunResult{SessionID: "session-" + claimID, StopReason: stopReason, NumTurns: 5}
+	result := types.AgentRunResult{SessionID: "session-" + claimID, StopReason: stopReason, NumTurns: 5}
 	if output != "" {
 		result.StructuredOutputJSON = json.RawMessage(output)
 	}
@@ -314,14 +313,14 @@ type claimRecheckFakeVerifier struct {
 }
 
 // CheckClaim records the candidate and returns it with the scripted status.
-func (verifier *claimRecheckFakeVerifier) CheckClaim(ctx context.Context, claim researchmodels.Claim) (research.ClaimCheck, error) {
+func (verifier *claimRecheckFakeVerifier) CheckClaim(ctx context.Context, claim researchmodels.Claim) (types.ClaimCheck, error) {
 	verifier.candidates = append(verifier.candidates, claim)
 	if verifier.onCheck != nil {
 		verifier.onCheck()
 	}
 	outcome, scripted := verifier.outcomes[claim.ID]
 	if outcome.err != nil {
-		return research.ClaimCheck{}, outcome.err
+		return types.ClaimCheck{}, outcome.err
 	}
 	checked := claim
 	checked.Status = researchmodels.ClaimStatusVerified
@@ -331,7 +330,7 @@ func (verifier *claimRecheckFakeVerifier) CheckClaim(ctx context.Context, claim 
 		checked.Status = outcome.status
 	}
 	checked.Stale = outcome.stale
-	return research.ClaimCheck{Claim: checked}, nil
+	return types.ClaimCheck{Claim: checked}, nil
 }
 
 func (verifier *claimRecheckFakeVerifier) VerifyClaims(context.Context, []researchmodels.Claim) ([]researchmodels.Claim, error) {
@@ -393,7 +392,7 @@ func (store *claimRecheckSwitchStore) WriteFile(relativePath string, data []byte
 
 // claimRecheckOrderRepository records every ReplaceClaims call in the shared ordering list.
 type claimRecheckOrderRepository struct {
-	researchrepositories.ResearchRepository
+	types.ResearchRepository
 	events       *[]string
 	replaceCalls int
 }
@@ -421,7 +420,7 @@ type claimRecheckFixture struct {
 	specs      *claimRecheckFakeSpecService
 	store      *claimRecheckSwitchStore
 	repository *claimRecheckOrderRepository
-	settings   monitor.ClaimRecheckSettings
+	settings   types.ClaimRecheckSettings
 	logBuffer  *bytes.Buffer
 	events     *[]string
 	now        func() time.Time
@@ -451,7 +450,7 @@ func newClaimRecheckFixture(t *testing.T, claims []researchmodels.Claim, spec *d
 		specs:      specs,
 		store:      store,
 		repository: &claimRecheckOrderRepository{ResearchRepository: realRepository, events: &events},
-		settings:   monitor.ClaimRecheckSettings{WorkingDirectory: claimRecheckTestWorkingDirectory},
+		settings:   types.ClaimRecheckSettings{WorkingDirectory: claimRecheckTestWorkingDirectory},
 		logBuffer:  &bytes.Buffer{},
 		events:     &events,
 		now:        testutil.FixedClock(),
@@ -459,9 +458,9 @@ func newClaimRecheckFixture(t *testing.T, claims []researchmodels.Claim, spec *d
 }
 
 // service builds the service under test from the fixture's current fakes and settings.
-func (fixture *claimRecheckFixture) service() monitor.ClaimRecheckService {
+func (fixture *claimRecheckFixture) service() types.ClaimRecheckService {
 	logger := slog.New(slog.NewTextHandler(fixture.logBuffer, &slog.HandlerOptions{Level: slog.LevelDebug}))
-	return monitor.NewClaimRecheckService(monitor.ClaimRecheckDependencies{
+	return monitor.NewClaimRecheckService(types.ClaimRecheckDependencies{
 		PhaseService:         fixture.phase,
 		ProfileService:       fixture.profiles,
 		CoreAdapter:          fixture.core,
@@ -499,14 +498,14 @@ type claimRecheckFakeRecheckService struct {
 }
 
 // RecheckClaims is not used by the decorator.
-func (service *claimRecheckFakeRecheckService) RecheckClaims(context.Context, monitor.ClaimRecheckRequest) (monitor.ClaimRecheckResult, error) {
-	return monitor.ClaimRecheckResult{}, errors.New("the deploy decorator never calls RecheckClaims")
+func (service *claimRecheckFakeRecheckService) RecheckClaims(context.Context, types.ClaimRecheckRequest) (types.ClaimRecheckResult, error) {
+	return types.ClaimRecheckResult{}, errors.New("the deploy decorator never calls RecheckClaims")
 }
 
 // RecheckBeforeDeploy counts the call and returns the configured error.
-func (service *claimRecheckFakeRecheckService) RecheckBeforeDeploy(context.Context) (monitor.ClaimRecheckResult, error) {
+func (service *claimRecheckFakeRecheckService) RecheckBeforeDeploy(context.Context) (types.ClaimRecheckResult, error) {
 	service.calls++
-	return monitor.ClaimRecheckResult{}, service.err
+	return types.ClaimRecheckResult{}, service.err
 }
 
 // claimRecheckFakeDeployService is the inner DeployService; it records every call.

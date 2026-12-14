@@ -12,6 +12,7 @@ import (
 	"harness_cli/internal/models/designmodels"
 	"harness_cli/internal/models/verifymodels"
 	"harness_cli/internal/services/design"
+	"harness_cli/internal/types"
 )
 
 // The suffix and the separator the report path rules check.
@@ -26,7 +27,7 @@ const (
 
 // guardRecordVersionRequest checks the trigger detail and both paths before anything is read (R06).
 // It returns the spec path to use: "" means spec.yaml.
-func guardRecordVersionRequest(request RecordVersionRequest) (string, error) {
+func guardRecordVersionRequest(request types.RecordVersionRequest) (string, error) {
 	if err := guardVersionText("trigger.detail", request.Trigger.Detail); err != nil {
 		return "", err
 	}
@@ -100,7 +101,7 @@ func guardVersionSourcePath(field string, sourcePath string) error {
 }
 
 // guardRollbackRequest checks the cause, the note and the target's format before anything is read (R23, R26).
-func guardRollbackRequest(request RollbackRequest) error {
+func guardRollbackRequest(request types.RollbackRequest) error {
 	if request.Cause != deploymodels.RollbackCauseUser && request.Cause != deploymodels.RollbackCauseMonitorTrip {
 		return sharederrors.NewErrInvalidInput("cause", "must be user or monitor_trip")
 	}

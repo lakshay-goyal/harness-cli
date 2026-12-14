@@ -16,7 +16,7 @@ import (
 	"strings"
 
 	"harness_cli/internal/apperrors/agenterrors"
-	"harness_cli/internal/services/shared"
+	"harness_cli/internal/types"
 )
 
 // The file tools let the agent find things with list_project_files and grep_project, then read only the lines it
@@ -75,7 +75,7 @@ type listProjectFilesArguments struct {
 }
 
 // ListProjectFiles lists the files and folders under a project folder, one relative path per line.
-func (toolbox *Toolbox) ListProjectFiles(ctx context.Context, arguments json.RawMessage, _ shared.Prompter) (any, error) {
+func (toolbox *Toolbox) ListProjectFiles(ctx context.Context, arguments json.RawMessage, _ types.Prompter) (any, error) {
 	var input listProjectFilesArguments
 	if err := decodeToolArguments(listProjectFilesToolName, arguments, &input); err != nil {
 		return nil, err
@@ -111,7 +111,7 @@ type grepProjectArguments struct {
 }
 
 // GrepProject finds the lines of the project's text files that match a regular expression.
-func (toolbox *Toolbox) GrepProject(ctx context.Context, arguments json.RawMessage, _ shared.Prompter) (any, error) {
+func (toolbox *Toolbox) GrepProject(ctx context.Context, arguments json.RawMessage, _ types.Prompter) (any, error) {
 	var input grepProjectArguments
 	if err := decodeToolArguments(grepProjectToolName, arguments, &input); err != nil {
 		return nil, err

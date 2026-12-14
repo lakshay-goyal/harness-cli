@@ -5,6 +5,7 @@ import (
 	"strings"
 
 	"harness_cli/internal/models/designmodels"
+	"harness_cli/internal/types"
 )
 
 // ExternalWriteRuleID is the id of the rule that checks every external write is safe to retry.
@@ -18,7 +19,7 @@ const externalWriteRuleTitle = "external-write-reliability"
 type externalWriteRule struct{}
 
 // NewExternalWriteRule builds the L0-03 rule.
-func NewExternalWriteRule() Rule {
+func NewExternalWriteRule() types.Rule {
 	return externalWriteRule{}
 }
 
@@ -30,7 +31,7 @@ func (rule externalWriteRule) Title() string { return externalWriteRuleTitle }
 
 // Check looks at every external write in node order and reports each missing reliability field,
 // then warns when the idempotency key changes between attempts.
-func (rule externalWriteRule) Check(input LintInput) []designmodels.LintFinding {
+func (rule externalWriteRule) Check(input types.LintInput) []designmodels.LintFinding {
 	spec := input.Spec
 	if spec == nil {
 		return nil

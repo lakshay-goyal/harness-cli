@@ -6,6 +6,7 @@ import (
 	"time"
 
 	bench "harness_cli/internal/services/bench"
+	"harness_cli/internal/types"
 
 	"harness_cli/internal/adapters/eventadapters"
 	"harness_cli/internal/models/benchmodels"
@@ -142,7 +143,7 @@ func TestBlankPhrasesAndKeywordsNeverMatch(t *testing.T) {
 // T04 (R07, R14, E26, E27): questions are counted by type, wall time is last minus first.
 func TestCountQuestionEventsAndEventWallTime(t *testing.T) {
 	start := testutil.FixedTime
-	events := []eventadapters.Event{
+	events := []types.Event{
 		scorecardTestEvent(start, eventadapters.EventTypeRunStarted),
 		scorecardTestEvent(start.Add(time.Minute), eventadapters.EventTypeQuestion),
 		scorecardTestEvent(start.Add(2*time.Minute), eventadapters.EventTypeAnswer),
@@ -152,9 +153,9 @@ func TestCountQuestionEventsAndEventWallTime(t *testing.T) {
 
 	wallTime, hasEvents := bench.EventWallTime(events)
 	singleWallTime, singleHasEvents := bench.EventWallTime(events[:1])
-	_, noneHasEvents := bench.EventWallTime([]eventadapters.Event{})
+	_, noneHasEvents := bench.EventWallTime([]types.Event{})
 
-	if bench.CountQuestionEvents(events) != 2 || bench.CountQuestionEvents([]eventadapters.Event{}) != 0 {
+	if bench.CountQuestionEvents(events) != 2 || bench.CountQuestionEvents([]types.Event{}) != 0 {
 		t.Errorf("expected 2 questions and 0 for no events, got %d", bench.CountQuestionEvents(events))
 	}
 	if !hasEvents || wallTime != 899*time.Second {
@@ -183,7 +184,7 @@ func TestScoreRunWallTimeTargetIsUnderFifteenMinutes(t *testing.T) {
 		t.Run(testCase.name, func(t *testing.T) {
 			world := newScorecardTestWorld()
 			world.addCompleteTask(t, scorecardTestTaskID)
-			scorecardTestSeedEvents(t, world.taskStore(scorecardTestTaskID), []eventadapters.Event{
+			scorecardTestSeedEvents(t, world.taskStore(scorecardTestTaskID), []types.Event{
 				scorecardTestEvent(testutil.FixedTime, eventadapters.EventTypeRunStarted),
 				scorecardTestEvent(testutil.FixedTime.Add(testCase.lastEventAt), eventadapters.EventTypeRunFinished),
 			})
@@ -354,14 +355,14 @@ func TestBuildScorecardHeadlineWithNoScoredTasksHasNilRates(t *testing.T) {
 }
 
 // ablationAppliedEvent is one ablation_applied event naming the ablation (S75 §4.2).
-func ablationAppliedEvent(name string) eventadapters.Event {
+func ablationAppliedEvent(name string) types.Event {
 	data := `{"ablation":"` + name + `","description":"switched off for the test"}`
-	return eventadapters.Event{At: testutil.FixedTime, RunID: "run-1", Type: "ablation_applied", Data: []byte(data), SchemaVersion: eventadapters.CurrentEventSchemaVersion}
+	return types.Event{At: testutil.FixedTime, RunID: "run-1", Type: "ablation_applied", Data: []byte(data), SchemaVersion: eventadapters.CurrentEventSchemaVersion}
 }
 
 // ablationEventWithData is one ablation_applied event with raw data.
-func ablationEventWithData(data string) eventadapters.Event {
-	return eventadapters.Event{At: testutil.FixedTime, RunID: "run-1", Type: "ablation_applied", Data: []byte(data), SchemaVersion: eventadapters.CurrentEventSchemaVersion}
+func ablationEventWithData(data string) types.Event {
+	return types.Event{At: testutil.FixedTime, RunID: "run-1", Type: "ablation_applied", Data: []byte(data), SchemaVersion: eventadapters.CurrentEventSchemaVersion}
 }
 
 // T23 (S75 R25, D11, E19, E20; finder E37): TaskAblationFromEvents reads the ablation_applied events: none gives
@@ -371,19 +372,19 @@ func TestTaskAblationFromEventsReadsTheAblationAppliedEvent(t *testing.T) {
 	runStarted := scorecardTestEvent(testutil.FixedTime, eventadapters.EventTypeRunStarted)
 	testCases := []struct {
 		name            string
-		events          []eventadapters.Event
+		events          []types.Event
 		expectedName    string
 		expectedProblem string
 	}{
 		{name: "no events", events: nil},
-		{name: "no ablation event", events: []eventadapters.Event{runStarted, scorecardTestEvent(testutil.FixedTime, eventadapters.EventTypeQuestion)}},
-		{name: "one no-research event", events: []eventadapters.Event{ablationAppliedEvent("no-research"), runStarted}, expectedName: "no-research"},
-		{name: "two equal l1-only events", events: []eventadapters.Event{ablationAppliedEvent("l1-only"), runStarted, ablationAppliedEvent("l1-only")}, expectedName: "l1-only"},
-		{name: "two different events (E20)", events: []eventadapters.Event{ablationAppliedEvent("l1-only"), ablationAppliedEvent("no-research")}, expectedProblem: "conflicting"},
-		{name: "unknown name (E20)", events: []eventadapters.Event{ablationAppliedEvent("no-tests")}, expectedProblem: "no-tests"},
-		{name: "upper-case name is unknown", events: []eventadapters.Event{ablationAppliedEvent("L1-Only")}, expectedProblem: "L1-Only"},
-		{name: "data that is not JSON", events: []eventadapters.Event{ablationEventWithData(`{not json`)}, expectedProblem: "undecodable"},
-		{name: "data that is a list", events: []eventadapters.Event{ablationEventWithData(`["l1-only"]`)}, expectedProblem: "undecodable"},
+		{name: "no ablation event", events: []types.Event{runStarted, scorecardTestEvent(testutil.FixedTime, eventadapters.EventTypeQuestion)}},
+		{name: "one no-research event", events: []types.Event{ablationAppliedEvent("no-research"), runStarted}, expectedName: "no-research"},
+		{name: "two equal l1-only events", events: []types.Event{ablationAppliedEvent("l1-only"), runStarted, ablationAppliedEvent("l1-only")}, expectedName: "l1-only"},
+		{name: "two different events (E20)", events: []types.Event{ablationAppliedEvent("l1-only"), ablationAppliedEvent("no-research")}, expectedProblem: "conflicting"},
+		{name: "unknown name (E20)", events: []types.Event{ablationAppliedEvent("no-tests")}, expectedProblem: "no-tests"},
+		{name: "upper-case name is unknown", events: []types.Event{ablationAppliedEvent("L1-Only")}, expectedProblem: "L1-Only"},
+		{name: "data that is not JSON", events: []types.Event{ablationEventWithData(`{not json`)}, expectedProblem: "undecodable"},
+		{name: "data that is a list", events: []types.Event{ablationEventWithData(`["l1-only"]`)}, expectedProblem: "undecodable"},
 	}
 
 	for _, testCase := range testCases {

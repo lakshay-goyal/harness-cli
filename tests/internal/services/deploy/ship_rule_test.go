@@ -7,6 +7,7 @@ import (
 	"testing"
 
 	deploy "harness_cli/internal/services/deploy"
+	"harness_cli/internal/types"
 
 	"harness_cli/internal/models/benchmodels"
 )
@@ -59,7 +60,7 @@ func shipRuleTestHeadline() benchmodels.ScorecardHeadline {
 }
 
 // shipRuleTestFindComparison returns the comparison with the given name or fails the test.
-func shipRuleTestFindComparison(t *testing.T, outcome deploy.ShipRuleOutcome, name string) benchmodels.ABMetricComparison {
+func shipRuleTestFindComparison(t *testing.T, outcome types.ShipRuleOutcome, name string) benchmodels.ABMetricComparison {
 	t.Helper()
 	for _, comparison := range outcome.Comparisons {
 		if comparison.Name == name {
@@ -85,7 +86,7 @@ type shipRuleTestCase struct {
 func shipRuleTestNoChange(headline *benchmodels.ScorecardHeadline) {}
 
 // shipRuleTestRun evaluates one case and checks the metric's status, reason and the verdict.
-func shipRuleTestRun(t *testing.T, testCase shipRuleTestCase) deploy.ShipRuleOutcome {
+func shipRuleTestRun(t *testing.T, testCase shipRuleTestCase) types.ShipRuleOutcome {
 	t.Helper()
 	baseline := shipRuleTestHeadline()
 	candidate := shipRuleTestHeadline()

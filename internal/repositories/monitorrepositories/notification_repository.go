@@ -8,7 +8,7 @@ import (
 
 	"harness_cli/internal/apperrors/monitorerrors"
 	"harness_cli/internal/models/monitormodels"
-	"harness_cli/internal/storage"
+	"harness_cli/internal/types"
 )
 
 // The files of the failure notifications inside the forge folder (06-contracts.md §2, S81 D06).
@@ -23,25 +23,12 @@ const (
 	notificationLineVersionUnknownReason = "schema_version is missing or not 1"
 )
 
-// NotificationRepository appends and lists failure notifications, and keeps the "seen" counter.
-type NotificationRepository interface {
-	// AppendNotification writes one compact JSON line with one AppendFile call.
-	AppendNotification(notification monitormodels.Notification) error
-	// ListNotifications returns the lines in file order. A missing file is an empty, non-nil list; a bad line is
-	// ErrNotificationLogCorrupt naming its 1-based line number.
-	ListNotifications() ([]monitormodels.Notification, error)
-	// FindSeenCount returns how many notifications the user has seen; 0 when the marker is missing.
-	FindSeenCount() (int, error)
-	// SaveSeenCount writes the marker atomically.
-	SaveSeenCount(count int) error
-}
-
 type notificationRepository struct {
-	fileStore storage.FileStore
+	fileStore types.FileStore
 }
 
 // NewNotificationRepository builds the repository on the Forge folder store.
-func NewNotificationRepository(fileStore storage.FileStore) NotificationRepository {
+func NewNotificationRepository(fileStore types.FileStore) types.NotificationRepository {
 	return &notificationRepository{fileStore: fileStore}
 }
 

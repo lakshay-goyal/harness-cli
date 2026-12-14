@@ -10,6 +10,7 @@ import (
 	"testing"
 
 	bench "harness_cli/internal/services/bench"
+	"harness_cli/internal/types"
 
 	"harness_cli/internal/adapters/eventadapters"
 	"harness_cli/internal/apperrors/bencherrors"
@@ -20,10 +21,8 @@ import (
 	"harness_cli/internal/models/verifymodels"
 	"harness_cli/internal/repositories/researchrepositories"
 	"harness_cli/internal/requests"
-	"harness_cli/internal/services/pipeline"
 	"harness_cli/internal/services/research"
 	"harness_cli/internal/services/shared"
-	"harness_cli/internal/services/verify"
 	"harness_cli/internal/testutil"
 )
 
@@ -112,7 +111,7 @@ func TestAblationsListIsClosedAndOrdered(t *testing.T) {
 // T05 (S75 R11, §4.2; row 16b): ablation_applied is the 13th and last S07 event type, listed once, and its data
 // encodes with the keys "ablation" and "description".
 func TestAblationAppliedIsAValidEventType(t *testing.T) {
-	data := eventadapters.AblationAppliedData{Ablation: "no-research", Description: "no research facets or claims; research passes with zero gaps, recorded as ablated"}
+	data := types.AblationAppliedData{Ablation: "no-research", Description: "no research facets or claims; research passes with zero gaps, recorded as ablated"}
 
 	encoded, err := json.Marshal(data)
 
@@ -303,7 +302,7 @@ func TestNoResearchFacetServiceRunsNoFacet(t *testing.T) {
 	log := &ablationCallLog{}
 	inner := &ablationFakeResearchFacetService{log: log, resetError: testutil.ErrDiskFull}
 	logger, logOutput := ablationTestLogger()
-	var facetService research.ResearchFacetService = &bench.ResearchSkippingFacetService{Inner: inner, Logger: logger}
+	var facetService types.ResearchFacetService = &bench.ResearchSkippingFacetService{Inner: inner, Logger: logger}
 
 	claims, runError := facetService.RunFacets(context.Background(), pipelineSignedIntent())
 	resetError := facetService.ResetFacets()
@@ -333,7 +332,7 @@ func TestL1OnlyFixLoopPassDecidesTheGateOnMandatoryLayers(t *testing.T) {
 		report := ablationPassedReport(verifymodels.VerdictPass, "L0", "L1")
 		inner := &ablationFakeFixLoopService{log: log, report: report}
 		logger, logOutput := ablationTestLogger()
-		var fixLoop verify.FixLoopService = &bench.L1OnlyFixLoopService{Inner: inner, PhaseService: phaseService, Logger: logger}
+		var fixLoop types.FixLoopService = &bench.L1OnlyFixLoopService{Inner: inner, PhaseService: phaseService, Logger: logger}
 		request := requests.VerifyRequest{TopLayer: "", K: 3, Full: true}
 
 		actualReport, blocked, err := fixLoop.VerifyUntilGreen(context.Background(), request)
@@ -367,7 +366,7 @@ func TestL1OnlyFixLoopPassDecidesTheGateOnMandatoryLayers(t *testing.T) {
 		log := &ablationCallLog{}
 		phaseService := newAblationRecordingPhaseService(log, nil)
 		inner := &ablationFakeFixLoopService{log: log, report: ablationPassedReport(verifymodels.VerdictPassWithWarnings, "L0")}
-		var fixLoop verify.FixLoopService = &bench.L1OnlyFixLoopService{Inner: inner, PhaseService: phaseService, Logger: testutil.DiscardLogger()}
+		var fixLoop types.FixLoopService = &bench.L1OnlyFixLoopService{Inner: inner, PhaseService: phaseService, Logger: testutil.DiscardLogger()}
 
 		_, _, err := fixLoop.VerifyUntilGreen(context.Background(), requests.VerifyRequest{TopLayer: "L4"})
 
@@ -403,7 +402,7 @@ func TestL1OnlyFixLoopPassDecidesTheGateOnMandatoryLayers(t *testing.T) {
 			report := ablationPassedReport(verifymodels.VerdictPass, "L0", "L1")
 			inner := &ablationFakeFixLoopService{log: log, report: report}
 			logger, logOutput := ablationTestLogger()
-			var fixLoop verify.FixLoopService = &bench.L1OnlyFixLoopService{Inner: inner, PhaseService: phaseService, Logger: logger}
+			var fixLoop types.FixLoopService = &bench.L1OnlyFixLoopService{Inner: inner, PhaseService: phaseService, Logger: logger}
 
 			actualReport, _, err := fixLoop.VerifyUntilGreen(context.Background(), requests.VerifyRequest{})
 
@@ -467,7 +466,7 @@ func TestL1OnlyFixLoopFailureBlocksVerify(t *testing.T) {
 			}
 			inner := &ablationFakeFixLoopService{log: log, report: testCase.report, blocked: testCase.blocked, err: testCase.innerError}
 			logger, logOutput := ablationTestLogger()
-			var fixLoop verify.FixLoopService = &bench.L1OnlyFixLoopService{Inner: inner, PhaseService: phaseService, Logger: logger}
+			var fixLoop types.FixLoopService = &bench.L1OnlyFixLoopService{Inner: inner, PhaseService: phaseService, Logger: logger}
 
 			actualReport, actualBlocked, err := fixLoop.VerifyUntilGreen(context.Background(), requests.VerifyRequest{})
 
@@ -510,7 +509,7 @@ func TestL1OnlyFixLoopReturnsStartPhaseErrorsUnchanged(t *testing.T) {
 	phaseService.failing["StartPhase"] = startError
 	inner := &ablationFakeFixLoopService{log: log, report: ablationPassedReport(verifymodels.VerdictPass, "L0", "L1")}
 	logger, logOutput := ablationTestLogger()
-	var fixLoop verify.FixLoopService = &bench.L1OnlyFixLoopService{Inner: inner, PhaseService: phaseService, Logger: logger}
+	var fixLoop types.FixLoopService = &bench.L1OnlyFixLoopService{Inner: inner, PhaseService: phaseService, Logger: logger}
 
 	report, blocked, err := fixLoop.VerifyUntilGreen(context.Background(), requests.VerifyRequest{})
 
@@ -532,17 +531,17 @@ func TestL1OnlyFixLoopReturnsStartPhaseErrorsUnchanged(t *testing.T) {
 func TestL1OnlyRunFixLoopCapsTheVerifyRequestOnly(t *testing.T) {
 	log := &ablationCallLog{}
 	phaseService := newAblationRecordingPhaseService(log, nil)
-	expectedOutcome := verify.FixLoopOutcome{TriesUsed: 2, MaxTries: 4, TokensUsed: 900}
+	expectedOutcome := types.FixLoopOutcome{TriesUsed: 2, MaxTries: 4, TokensUsed: 900}
 	inner := &ablationFakeFixLoopService{log: log, outcome: expectedOutcome, fixLoopError: testutil.ErrDiskFull}
-	var fixLoop verify.FixLoopService = &bench.L1OnlyFixLoopService{Inner: inner, PhaseService: phaseService, Logger: testutil.DiscardLogger()}
-	request := verify.FixLoopRequest{Verify: requests.VerifyRequest{TopLayer: "L3", NodeID: "publish", K: 2}, MaxTries: 4}
+	var fixLoop types.FixLoopService = &bench.L1OnlyFixLoopService{Inner: inner, PhaseService: phaseService, Logger: testutil.DiscardLogger()}
+	request := types.FixLoopRequest{Verify: requests.VerifyRequest{TopLayer: "L3", NodeID: "publish", K: 2}, MaxTries: 4}
 
 	outcome, err := fixLoop.RunFixLoop(context.Background(), request)
 
 	if !reflect.DeepEqual(outcome, expectedOutcome) || !errors.Is(err, testutil.ErrDiskFull) {
 		t.Errorf("expected the wrapped outcome and error, got %+v %v", outcome, err)
 	}
-	expectedRequest := verify.FixLoopRequest{Verify: requests.VerifyRequest{TopLayer: "L1", NodeID: "publish", K: 2}, MaxTries: 4}
+	expectedRequest := types.FixLoopRequest{Verify: requests.VerifyRequest{TopLayer: "L1", NodeID: "publish", K: 2}, MaxTries: 4}
 	if len(inner.fixLoopRequests) != 1 || !reflect.DeepEqual(inner.fixLoopRequests[0], expectedRequest) {
 		t.Errorf("expected the wrapped request %+v, got %+v", expectedRequest, inner.fixLoopRequests)
 	}
@@ -563,7 +562,7 @@ func ablationRequireSameService(t *testing.T, field string, actual any, expected
 }
 
 // ablationRequireUnchangedFields checks every PipelineDependencies field S75 never replaces (R23, R35).
-func ablationRequireUnchangedFields(t *testing.T, actual pipeline.PipelineDependencies, expected pipeline.PipelineDependencies) {
+func ablationRequireUnchangedFields(t *testing.T, actual types.PipelineDependencies, expected types.PipelineDependencies) {
 	t.Helper()
 	ablationRequireSameService(t, "ProjectService", actual.ProjectService, expected.ProjectService)
 	ablationRequireSameService(t, "PhaseService", actual.PhaseService, expected.PhaseService)
@@ -593,7 +592,7 @@ func TestAblatedPipelineDependenciesReplacesOnlyNamedServices(t *testing.T) {
 	normalFixLoop := &ablationFakeFixLoopService{log: log}
 	dependencies := fixture.dependencies()
 	dependencies.FixLoopService = normalFixLoop
-	noResearch := bench.NoResearchServices{
+	noResearch := types.NoResearchServices{
 		GapService:     &pipelineFakeGapService{fixture: fixture},
 		DesignService:  &pipelineFakeDesignService{fixture: fixture},
 		FixLoopService: &ablationFakeFixLoopService{log: &ablationCallLog{}},
@@ -626,7 +625,7 @@ func TestAblatedPipelineDependenciesReplacesOnlyNamedServices(t *testing.T) {
 	})
 
 	t.Run("l1-only", func(t *testing.T) {
-		ablated, err := bench.AblatedPipelineDependencies(dependencies, benchmodels.AblationL1Only, bench.NoResearchServices{})
+		ablated, err := bench.AblatedPipelineDependencies(dependencies, benchmodels.AblationL1Only, types.NoResearchServices{})
 
 		if err != nil {
 			t.Fatalf("expected no error, got %v", err)
@@ -638,7 +637,7 @@ func TestAblatedPipelineDependenciesReplacesOnlyNamedServices(t *testing.T) {
 		if ablated.FixLoopService == nil || ablated.FixLoopService == dependencies.FixLoopService {
 			t.Fatal("expected the fix loop replaced by the l1-only wrapper")
 		}
-		_, runError := ablated.FixLoopService.RunFixLoop(context.Background(), verify.FixLoopRequest{Verify: requests.VerifyRequest{TopLayer: "L4"}, MaxTries: 3})
+		_, runError := ablated.FixLoopService.RunFixLoop(context.Background(), types.FixLoopRequest{Verify: requests.VerifyRequest{TopLayer: "L4"}, MaxTries: 3})
 		if runError != nil || len(normalFixLoop.fixLoopRequests) != 1 || normalFixLoop.fixLoopRequests[0].Verify.TopLayer != "L1" {
 			t.Errorf("expected the wrapper to send TopLayer L1 to the normal fix loop, got %+v %v", normalFixLoop.fixLoopRequests, runError)
 		}
@@ -655,12 +654,12 @@ func TestAblatedPipelineDependenciesReplacesOnlyNamedServices(t *testing.T) {
 
 	missingCases := []struct {
 		name            string
-		change          func(services *bench.NoResearchServices)
+		change          func(services *types.NoResearchServices)
 		expectedMissing string
 	}{
-		{name: "nil gap service", change: func(services *bench.NoResearchServices) { services.GapService = nil }, expectedMissing: "gap service"},
-		{name: "nil design service (E25)", change: func(services *bench.NoResearchServices) { services.DesignService = nil }, expectedMissing: "design service"},
-		{name: "nil fix loop service", change: func(services *bench.NoResearchServices) { services.FixLoopService = nil }, expectedMissing: "fix loop service"},
+		{name: "nil gap service", change: func(services *types.NoResearchServices) { services.GapService = nil }, expectedMissing: "gap service"},
+		{name: "nil design service (E25)", change: func(services *types.NoResearchServices) { services.DesignService = nil }, expectedMissing: "design service"},
+		{name: "nil fix loop service", change: func(services *types.NoResearchServices) { services.FixLoopService = nil }, expectedMissing: "fix loop service"},
 	}
 	for _, testCase := range missingCases {
 		t.Run(testCase.name, func(t *testing.T) {
@@ -678,11 +677,11 @@ func TestAblatedPipelineDependenciesReplacesOnlyNamedServices(t *testing.T) {
 // no-research pipeline never calls the facet service and the l1-only pipeline sends TopLayer L1 after starting
 // verify; a missing no-research service gives a nil map and ErrAblationNotAvailable.
 func TestNewAblatedPipelineServicesBuildsOnePipelinePerAblation(t *testing.T) {
-	settings := pipeline.PipelineSettings{ProjectDirectory: pipelineTestProjectDirectory}
+	settings := types.PipelineSettings{ProjectDirectory: pipelineTestProjectDirectory}
 
 	t.Run("two keys and the no-research pipeline runs no facet", func(t *testing.T) {
 		fixture := newPipelineTestFixture(t)
-		noResearch := bench.NoResearchServices{GapService: fixture.gapService, DesignService: fixture.designService, FixLoopService: fixture.fixLoopService}
+		noResearch := types.NoResearchServices{GapService: fixture.gapService, DesignService: fixture.designService, FixLoopService: fixture.fixLoopService}
 
 		pipelines, err := bench.NewAblatedPipelineServices(fixture.dependencies(), settings, noResearch)
 
@@ -708,7 +707,7 @@ func TestNewAblatedPipelineServicesBuildsOnePipelinePerAblation(t *testing.T) {
 
 	t.Run("the l1-only pipeline caps verify at L1", func(t *testing.T) {
 		fixture := newPipelineTestFixture(t)
-		noResearch := bench.NoResearchServices{GapService: fixture.gapService, DesignService: fixture.designService, FixLoopService: fixture.fixLoopService}
+		noResearch := types.NoResearchServices{GapService: fixture.gapService, DesignService: fixture.designService, FixLoopService: fixture.fixLoopService}
 		pipelines, err := bench.NewAblatedPipelineServices(fixture.dependencies(), settings, noResearch)
 		if err != nil {
 			t.Fatalf("expected no error, got %v", err)
@@ -735,7 +734,7 @@ func TestNewAblatedPipelineServicesBuildsOnePipelinePerAblation(t *testing.T) {
 
 	t.Run("a nil design service gives no map", func(t *testing.T) {
 		fixture := newPipelineTestFixture(t)
-		noResearch := bench.NoResearchServices{GapService: fixture.gapService, FixLoopService: fixture.fixLoopService}
+		noResearch := types.NoResearchServices{GapService: fixture.gapService, FixLoopService: fixture.fixLoopService}
 
 		pipelines, err := bench.NewAblatedPipelineServices(fixture.dependencies(), settings, noResearch)
 
@@ -747,7 +746,7 @@ func TestNewAblatedPipelineServicesBuildsOnePipelinePerAblation(t *testing.T) {
 }
 
 // ablationPassPhase starts a phase, approves its gate as the user and completes it on a real phase service.
-func ablationPassPhase(t *testing.T, phaseService shared.PhaseService, phase sharedmodels.ProjectPhase) {
+func ablationPassPhase(t *testing.T, phaseService types.PhaseService, phase sharedmodels.ProjectPhase) {
 	t.Helper()
 	requireNoError(t, phaseService.StartPhase(phase), "starting "+string(phase))
 	gate := sharedmodels.GateRecord{Gate: pipelineGateOf(phase), Decision: sharedmodels.GateDecisionApproved, DecidedBy: sharedmodels.GateDeciderUser}
@@ -774,7 +773,7 @@ func TestAblatedGatesPassWithTheRealPhaseService(t *testing.T) {
 	store := newInitializedStore(t)
 	phaseService := newTestPhaseService(store, testutil.FixedClock())
 	ablationPassPhase(t, phaseService, sharedmodels.PhaseIntake)
-	gapService, err := research.NewAblatedGapService(research.GapDependencies{
+	gapService, err := research.NewAblatedGapService(types.GapDependencies{
 		PhaseService:       phaseService,
 		IntentService:      &fakeGapIntentService{intent: gapTestIntent()},
 		ResearchRepository: researchrepositories.NewResearchRepository(store),
@@ -791,7 +790,7 @@ func TestAblatedGatesPassWithTheRealPhaseService(t *testing.T) {
 	ablationPassPhase(t, phaseService, sharedmodels.PhaseDesign)
 	ablationPassPhase(t, phaseService, sharedmodels.PhaseBuild)
 	inner := &ablationFakeFixLoopService{log: &ablationCallLog{}, report: ablationPassedReport(verifymodels.VerdictPass, "L0", "L1")}
-	var fixLoop verify.FixLoopService = &bench.L1OnlyFixLoopService{Inner: inner, PhaseService: phaseService, Logger: testutil.DiscardLogger()}
+	var fixLoop types.FixLoopService = &bench.L1OnlyFixLoopService{Inner: inner, PhaseService: phaseService, Logger: testutil.DiscardLogger()}
 	_, _, verifyError := fixLoop.VerifyUntilGreen(context.Background(), requests.VerifyRequest{})
 
 	requireNoError(t, decideError, "deciding the ablated gaps")

@@ -12,7 +12,7 @@ import (
 	"harness_cli/internal/mappers/deploymappers"
 	"harness_cli/internal/models/deploymodels"
 	"harness_cli/internal/services/deploy"
-	"harness_cli/internal/services/monitor"
+	"harness_cli/internal/types"
 )
 
 // The words `forge runs` prints.
@@ -23,14 +23,14 @@ const (
 )
 
 // NewRunsCommand builds `forge runs` without failure notifications (S51's shape).
-func NewRunsCommand(runQueryService deploy.RunQueryService, deployService deploy.DeployService) *cobra.Command {
+func NewRunsCommand(runQueryService types.RunQueryService, deployService types.DeployService) *cobra.Command {
 	return NewRunsCommandWithNotifications(runQueryService, deployService, nil)
 }
 
 // NewRunsCommandWithNotifications builds `forge runs [--limit n] [--json]` and its sub-command
 // `forge runs start [--scheduled]`. A nil notification service means no notifications are shown.
-func NewRunsCommandWithNotifications(runQueryService deploy.RunQueryService, deployService deploy.DeployService,
-	notificationQueryService monitor.FailureNotificationQueryService) *cobra.Command {
+func NewRunsCommandWithNotifications(runQueryService types.RunQueryService, deployService types.DeployService,
+	notificationQueryService types.FailureNotificationQueryService) *cobra.Command {
 	var limit int
 	var printAsJSON bool
 
@@ -67,7 +67,7 @@ func NewRunsCommandWithNotifications(runQueryService deploy.RunQueryService, dep
 }
 
 // newRunsStartCommand builds `forge runs start [--scheduled]`, the command the scheduler entry runs.
-func newRunsStartCommand(deployService deploy.DeployService) *cobra.Command {
+func newRunsStartCommand(deployService types.DeployService) *cobra.Command {
 	var scheduled bool
 
 	startCommand := &cobra.Command{

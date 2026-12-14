@@ -8,6 +8,7 @@ import (
 
 	agentsdk "harness_cli/compile-target/agent-sdk"
 	"harness_cli/internal/models/designmodels"
+	"harness_cli/internal/types"
 )
 
 // agentSDKNotAllowedReasonOf is the §4.4 reason for a tool name outside the allowed set.
@@ -150,7 +151,7 @@ func TestMapAgentToolsMapsBuiltinAndMCPToolNames(t *testing.T) {
 		if err != nil {
 			t.Fatalf("expected no error, got %v", err)
 		}
-		expected := agentsdk.AgentToolSet{
+		expected := types.AgentToolSet{
 			BuiltinTools:  []string{"WebSearch", "Read"},
 			AllowedTools:  []string{"WebSearch", "mcp__job-feed__list_postings", "Read", "mcp__crm__get-1", "mcp__job-feed__other"},
 			SpecTools:     node.Tools,
@@ -307,10 +308,10 @@ func TestMapAgentInputsAcceptsOnlyTriggerBindings(t *testing.T) {
 	const expectedReason = "an agent input must bind the trigger node as daily.out or daily.out.fired_at"
 	accepted := []struct {
 		binding  string
-		expected agentsdk.AgentInputBinding
+		expected types.AgentInputBinding
 	}{
-		{binding: "daily.out.fired_at", expected: agentsdk.AgentInputBinding{Node: "daily", Field: "fired_at"}},
-		{binding: "daily.out", expected: agentsdk.AgentInputBinding{Node: "daily"}},
+		{binding: "daily.out.fired_at", expected: types.AgentInputBinding{Node: "daily", Field: "fired_at"}},
+		{binding: "daily.out", expected: types.AgentInputBinding{Node: "daily"}},
 	}
 	for _, testCase := range accepted {
 		t.Run(testCase.binding, func(t *testing.T) {
@@ -318,7 +319,7 @@ func TestMapAgentInputsAcceptsOnlyTriggerBindings(t *testing.T) {
 
 			bindings, err := agentsdk.MapAgentInputs(node, "daily")
 
-			if err != nil || !reflect.DeepEqual(bindings, map[string]agentsdk.AgentInputBinding{"when": testCase.expected}) {
+			if err != nil || !reflect.DeepEqual(bindings, map[string]types.AgentInputBinding{"when": testCase.expected}) {
 				t.Errorf("expected %+v, got %+v and %v", testCase.expected, bindings, err)
 			}
 		})

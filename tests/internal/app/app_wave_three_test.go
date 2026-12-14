@@ -6,6 +6,7 @@ import (
 	"testing"
 
 	app "harness_cli/internal/app"
+	"harness_cli/internal/types"
 
 	"harness_cli/internal/config"
 	"harness_cli/internal/storage"
@@ -13,7 +14,7 @@ import (
 )
 
 // waveThreeBuildApp builds the App on memory stores with the given settings and fails the test on an error.
-func waveThreeBuildApp(t *testing.T, appConfig config.Config) *app.App {
+func waveThreeBuildApp(t *testing.T, appConfig types.Config) *app.App {
 	t.Helper()
 
 	application, err := app.NewAppWithDependencies(appConfig, storage.NewMemoryFileStore(), storage.NewMemoryFileStore(), testutil.DiscardLogger())
@@ -71,7 +72,7 @@ func TestAppKeepsTheProjectDirectoryAsOneAbsolutePath(t *testing.T) {
 
 	for _, testCase := range testCases {
 		t.Run(testCase.name, func(t *testing.T) {
-			application := waveThreeBuildApp(t, config.Config{ProjectDirectory: testCase.projectDirectory})
+			application := waveThreeBuildApp(t, types.Config{ProjectDirectory: testCase.projectDirectory})
 
 			if !filepath.IsAbs(application.AbsoluteProjectDirectory) {
 				t.Fatalf("expected an absolute path, got %q", application.AbsoluteProjectDirectory)

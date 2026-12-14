@@ -4,7 +4,7 @@ import (
 	"reflect"
 	"testing"
 
-	build "harness_cli/internal/services/build"
+	"harness_cli/internal/types"
 
 	"harness_cli/internal/models/designmodels"
 )
@@ -24,7 +24,7 @@ func TestActionTestGeneratorBuildsPlanForReadsAndWrites(t *testing.T) {
 	writePlan, writeStubs := generator.BuildPlan(writeNode, spec)
 	readPlan, readStubs := generator.BuildPlan(spec.Nodes[0], spec)
 
-	expectedFixtures := []build.PlanFixture{
+	expectedFixtures := []types.PlanFixture{
 		{Name: "posted_ok", Path: "tests/fixtures/publish/recorded/posted_ok.json"},
 		{Name: "x_ok", Path: "tests/fixtures/shared/x_ok.json"},
 	}

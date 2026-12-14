@@ -13,6 +13,7 @@ import (
 
 	"harness_cli/internal/adapters/processadapters"
 	"harness_cli/internal/apperrors/sharederrors"
+	"harness_cli/internal/types"
 )
 
 // The helper-process pattern: the test binary starts itself again and plays one small program.
@@ -91,8 +92,8 @@ func processHelperEchoStandardInput() int {
 }
 
 // processHelperRequest builds a request that runs this test binary in one helper mode.
-func processHelperRequest(mode string) processadapters.ProcessRequest {
-	return processadapters.ProcessRequest{
+func processHelperRequest(mode string) types.ProcessRequest {
+	return types.ProcessRequest{
 		Command: []string{os.Args[0], processHelperRunPattern},
 		Env:     append(os.Environ(), processHelperModeEnvName+"="+mode),
 	}
@@ -113,7 +114,7 @@ func TestProcessRunnerWithEmptyCommandReturnsInvalidInput(t *testing.T) {
 		t.Run(testCase.name, func(t *testing.T) {
 			runner := processadapters.NewProcessRunner()
 
-			result, err := runner.Run(context.Background(), processadapters.ProcessRequest{Command: testCase.command})
+			result, err := runner.Run(context.Background(), types.ProcessRequest{Command: testCase.command})
 
 			var invalidInput *sharederrors.ErrInvalidInput
 			if !errors.As(err, &invalidInput) || invalidInput.Field != "command" {
@@ -174,7 +175,7 @@ func TestProcessRunnerReturnsExitCodeOutputAndUsesStdin(t *testing.T) {
 	t.Run("a nil Env uses Forge's environment", func(t *testing.T) {
 		t.Setenv(processHelperModeEnvName, processHelperModeShowEnv)
 		t.Setenv(processHelperValueEnvName, "inherited")
-		request := processadapters.ProcessRequest{Command: []string{os.Args[0], processHelperRunPattern}}
+		request := types.ProcessRequest{Command: []string{os.Args[0], processHelperRunPattern}}
 
 		result, err := runner.Run(context.Background(), request)
 
@@ -188,7 +189,7 @@ func TestProcessRunnerReturnsExitCodeOutputAndUsesStdin(t *testing.T) {
 func TestProcessRunnerWithMissingProgramReturnsNotFound(t *testing.T) {
 	runner := processadapters.NewProcessRunner()
 
-	result, err := runner.Run(context.Background(), processadapters.ProcessRequest{Command: []string{"no-such-program-xyz"}})
+	result, err := runner.Run(context.Background(), types.ProcessRequest{Command: []string{"no-such-program-xyz"}})
 
 	if !errors.Is(err, exec.ErrNotFound) && !errors.Is(err, fs.ErrNotExist) {
 		t.Fatalf("expected a not-found error, got %v", err)

@@ -1,0 +1,97 @@
+package types
+
+import (
+	"context"
+	"time"
+
+	"harness_cli/internal/models/intakemodels"
+	"harness_cli/internal/models/sharedmodels"
+	"harness_cli/internal/requests"
+)
+
+// IntentService reads, describes, checks and hashes the Intent Contract in .forge/intent.yaml.
+type IntentService interface {
+	// GetIntent loads the saved contract.
+	GetIntent() (*intakemodels.IntentContract, error)
+	// DescribeIntent loads the contract and adds its location, content hash and whether a signature still matches.
+	DescribeIntent() (intakemodels.IntentDescription, error)
+	// ValidateIntent loads the contract and checks every rule; with problems the error is ErrIntentInvalid.
+	ValidateIntent() ([]sharedmodels.ValidationProblem, error)
+	// CheckIntentFile loads the contract once, checks every rule and hashes that same contract (`forge intent validate`).
+	CheckIntentFile() (intakemodels.IntentCheck, error)
+	// CheckIntent runs every rule on a contract in memory (intake calls it before saving).
+	CheckIntent(intent *intakemodels.IntentContract) []sharedmodels.ValidationProblem
+	// IntentHash returns the SHA-256 content hash of the contract without its signature.
+	IntentHash(intent *intakemodels.IntentContract) (string, error)
+}
+
+// RecipeService lists, finds, matches and pins the recipes built into this Forge.
+type RecipeService interface {
+	// ListRecipes returns one summary per recipe, sorted by id.
+	ListRecipes() ([]intakemodels.RecipeSummary, error)
+	// GetRecipe returns one full recipe by id such as "social/x-posting".
+	GetRecipe(id string) (*intakemodels.Recipe, error)
+	// MatchRecipe returns the one recipe that best fits the goal, or nil, nil when there is no single best match.
+	MatchRecipe(goal string) (*intakemodels.RecipeSummary, error)
+	// PinRecipe writes the recipe's version and hash into forge.lock.
+	PinRecipe(id string, version string) error
+}
+
+// SavedAnswerService remembers every answer the user gives in .forge/answers.json, so the interview and the
+// agent never ask the same question twice. The intake and the agent's ask_user tool both use it.
+type SavedAnswerService interface {
+	// LoadSavedAnswers returns every saved answer; no file yet means no answers.
+	LoadSavedAnswers() (*intakemodels.SavedAnswers, error)
+	// RememberAnswer saves the answer with the current time, replacing an earlier answer to the same slot (or,
+	// without a slot, the same question text).
+	RememberAnswer(answer intakemodels.SavedAnswer) error
+	// ForgetSlotAnswers removes the answers of these slots, so the interview asks them again.
+	ForgetSlotAnswers(slotIDs []string) error
+	// FindAnswerToQuestion finds an earlier answer to the same question text (case and spacing ignored).
+	FindAnswerToQuestion(questionText string) (intakemodels.SavedAnswer, bool, error)
+	// MoveAnswersToGoal records every slot answer as given for this goal: the user reworded the goal of the same
+	// automation, so the answers still hold.
+	MoveAnswersToGoal(goal string) error
+}
+
+// SlotEngine is the deterministic part of intake: which slots are open, how ambiguous the intent is,
+// what to ask next, how an answer lands in the intent, and which criteria are untestable.
+type SlotEngine interface {
+	OpenSlots(intent *intakemodels.IntentContract, recipe *intakemodels.Recipe) []intakemodels.SlotState
+	AmbiguityScore(states []intakemodels.SlotState) int
+	NextQuestions(states []intakemodels.SlotState, budgetLeft int) []sharedmodels.Question
+	ApplyAnswer(intent *intakemodels.IntentContract, slot intakemodels.RecipeSlot, answer sharedmodels.Answer) error
+	UntestableCriteria(intent *intakemodels.IntentContract) []string
+	// AssumeDefaults answers every unfilled slot that has a default and returns those slot ids.
+	AssumeDefaults(intent *intakemodels.IntentContract, states []intakemodels.SlotState) ([]string, error)
+	// FindUntestableCriteria lists each success criterion that cannot be tested yet, with the reason.
+	FindUntestableCriteria(intent *intakemodels.IntentContract) []intakemodels.UntestableCriterion
+}
+
+// IntakeService runs the phase-0 interview and signs the Intent Contract.
+type IntakeService interface {
+	// RunIntake interviews the user about the goal and saves .forge/intent.yaml as an unsigned draft.
+	RunIntake(ctx context.Context, request requests.IntakeRequest, prompter Prompter) (*intakemodels.IntentContract, error)
+	// SignIntent checks the draft, re-runs the use policy, signs it and passes the intent_signed gate.
+	SignIntent(ctx context.Context, request requests.SignIntentRequest) (*intakemodels.IntentContract, error)
+}
+
+// IntakeDependencies groups the services and ports the intake uses (all required, none nil).
+type IntakeDependencies struct {
+	PhaseService     PhaseService       // S03
+	UsePolicyService UsePolicyService   // S24
+	RecipeService    RecipeService      // S14
+	SlotEngine       SlotEngine         // S25
+	IntentService    IntentService      // S04: GetIntent, CheckIntent, IntentHash
+	IntentRepository IntentRepository   // S04: SaveIntent
+	ProfileService   ProfileService     // S08
+	CoreAdapter      CoreAdapter        // S07
+	EventSink        EventSink          // S07 (EventLogService in production)
+	SavedAnswers     SavedAnswerService // .forge/answers.json: answers reused by later interviews
+}
+
+// IntakeSettings are plain values from wiring.
+type IntakeSettings struct {
+	WorkingDirectory string        // project directory, sent as AgentRunRequest.WorkingDirectory
+	CallTimeout      time.Duration // per interviewer call; 0 means defaultIntakeCallTimeout
+}

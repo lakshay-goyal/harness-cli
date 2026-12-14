@@ -1,11 +1,15 @@
 package cron
 
-import "time"
+import (
+	"time"
+
+	"harness_cli/internal/types"
+)
 
 // NextFireTimes lists every instant t with from < t <= until at which the schedule fires in location.
 // The result is ascending, has no duplicates, and each time is on a whole minute and shown in location.
 // A nil location means UTC. An empty window or an empty schedule gives an empty list.
-func NextFireTimes(schedule Schedule, location *time.Location, from time.Time, until time.Time) []time.Time {
+func NextFireTimes(schedule types.Schedule, location *time.Location, from time.Time, until time.Time) []time.Time {
 	// 1. Fill in the defaults and stop early when there is nothing to do.
 	if location == nil {
 		location = time.UTC
@@ -31,12 +35,12 @@ func NextFireTimes(schedule Schedule, location *time.Location, from time.Time, u
 }
 
 // CountFireTimes returns how many times the schedule fires in (from, until].
-func CountFireTimes(schedule Schedule, location *time.Location, from, until time.Time) int {
+func CountFireTimes(schedule types.Schedule, location *time.Location, from, until time.Time) int {
 	return len(NextFireTimes(schedule, location, from, until))
 }
 
 // appendFireTimesOfDay adds the fire times of one matching date that are inside the window.
-func appendFireTimesOfDay(fireTimes []time.Time, schedule Schedule, location *time.Location, date time.Time, from time.Time, until time.Time) []time.Time {
+func appendFireTimesOfDay(fireTimes []time.Time, schedule types.Schedule, location *time.Location, date time.Time, from time.Time, until time.Time) []time.Time {
 	for _, hour := range schedule.Hours {
 		for _, minute := range schedule.Minutes {
 			instant := ResolveWallClock(date.Year(), date.Month(), date.Day(), hour, minute, location)
@@ -55,7 +59,7 @@ func appendFireTimesOfDay(fireTimes []time.Time, schedule Schedule, location *ti
 
 // dayMatches says whether the schedule allows this calendar date (held at noon UTC).
 // When both day fields are restricted, either one matching is enough. Otherwise both must match.
-func dayMatches(schedule Schedule, day time.Time) bool {
+func dayMatches(schedule types.Schedule, day time.Time) bool {
 	if !containsInteger(schedule.Months, int(day.Month())) {
 		return false
 	}

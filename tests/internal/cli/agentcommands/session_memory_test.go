@@ -6,6 +6,7 @@ import (
 	"testing"
 
 	agentcommands "harness_cli/internal/cli/agentcommands"
+	"harness_cli/internal/types"
 
 	tea "github.com/charmbracelet/bubbletea"
 
@@ -22,8 +23,8 @@ import (
 
 // newMemoryTestScreen builds the session screen with a real memory service on in-memory stores, and reflection on
 // exit turned on. cancelled counts how often a turn or reflection was cancelled.
-func newMemoryTestScreen(agentService *fakeAgentService) (*agentcommands.SessionModel, agent.MemoryService, *int) {
-	memoryService := agent.NewMemoryService(agent.MemoryDependencies{
+func newMemoryTestScreen(agentService *fakeAgentService) (*agentcommands.SessionModel, types.MemoryService, *int) {
+	memoryService := agent.NewMemoryService(types.MemoryDependencies{
 		GlobalMemoryRepository:  agentrepositories.NewMemoryRepository(storage.NewMemoryFileStore()),
 		ProjectMemoryRepository: agentrepositories.NewMemoryRepository(storage.NewMemoryFileStore()),
 		ForgeIndexRepository:    sharedrepositories.NewForgeIndexRepository(storage.NewMemoryFileStore()),
@@ -46,7 +47,7 @@ func finishTurn(t *testing.T, model *agentcommands.SessionModel) {
 
 // runReflection runs the reflection command (the first command of the batch; the second is the spinner) and
 // returns its message.
-func runReflection(t *testing.T, command tea.Cmd) agentcommands.ReflectionFinishedMessage {
+func runReflection(t *testing.T, command tea.Cmd) types.ReflectionFinishedMessage {
 	t.Helper()
 	if command == nil {
 		t.Fatal("no reflection command was returned")
@@ -55,7 +56,7 @@ func runReflection(t *testing.T, command tea.Cmd) agentcommands.ReflectionFinish
 	if !isBatch || len(batch) == 0 {
 		t.Fatal("the reflection command is not a batch")
 	}
-	message, isReflection := batch[0]().(agentcommands.ReflectionFinishedMessage)
+	message, isReflection := batch[0]().(types.ReflectionFinishedMessage)
 	if !isReflection {
 		t.Fatal("the first command of the batch is not the reflection")
 	}
@@ -141,7 +142,7 @@ func TestMemoryCommandWithoutMemorySaysItIsOff(t *testing.T) {
 }
 
 func TestExitAfterATurnReflectsFirstThenQuits(t *testing.T) {
-	agentService := &fakeAgentService{reflectionOutcome: agent.ReflectionOutcome{Saved: 2, Forgotten: 1, Refused: []string{"remember global fact key: looks like a secret"}}}
+	agentService := &fakeAgentService{reflectionOutcome: types.ReflectionOutcome{Saved: 2, Forgotten: 1, Refused: []string{"remember global fact key: looks like a secret"}}}
 	model, _, _ := newMemoryTestScreen(agentService)
 	typeText(model, "build me a digest")
 	finishTurn(t, model)
@@ -220,7 +221,7 @@ func TestClearAfterATurnReflectsThenStartsANewConversation(t *testing.T) {
 }
 
 func TestMemoryReflectRunsNowAndOnlyWhenThereIsSomethingNew(t *testing.T) {
-	agentService := &fakeAgentService{reflectionOutcome: agent.ReflectionOutcome{}}
+	agentService := &fakeAgentService{reflectionOutcome: types.ReflectionOutcome{}}
 	model, _, _ := newMemoryTestScreen(agentService)
 	model.Dependencies.ReflectOnExit = false
 	typeText(model, "/memory reflect")
@@ -242,13 +243,13 @@ func TestMemoryReflectRunsNowAndOnlyWhenThereIsSomethingNew(t *testing.T) {
 func TestReflectionSummaryNamesWhatChanged(t *testing.T) {
 	testCases := []struct {
 		name    string
-		outcome agent.ReflectionOutcome
+		outcome types.ReflectionOutcome
 		want    string
 	}{
-		{name: "skipped", outcome: agent.ReflectionOutcome{Skipped: true}, want: "Nothing new"},
-		{name: "no change", outcome: agent.ReflectionOutcome{}, want: "Memory unchanged"},
-		{name: "changes", outcome: agent.ReflectionOutcome{Saved: 1, Updated: 2, Forgotten: 3}, want: "1 saved, 2 updated, 3 forgotten. See"},
-		{name: "everything declined", outcome: agent.ReflectionOutcome{Declined: 2}, want: "0 saved, 0 updated, 0 forgotten, 2 declined"},
+		{name: "skipped", outcome: types.ReflectionOutcome{Skipped: true}, want: "Nothing new"},
+		{name: "no change", outcome: types.ReflectionOutcome{}, want: "Memory unchanged"},
+		{name: "changes", outcome: types.ReflectionOutcome{Saved: 1, Updated: 2, Forgotten: 3}, want: "1 saved, 2 updated, 3 forgotten. See"},
+		{name: "everything declined", outcome: types.ReflectionOutcome{Declined: 2}, want: "0 saved, 0 updated, 0 forgotten, 2 declined"},
 	}
 	for _, testCase := range testCases {
 		t.Run(testCase.name, func(t *testing.T) {
@@ -273,13 +274,13 @@ func TestReflectionApprovalQuestionIsShownAndEnterApprovesBeforeQuitting(t *test
 	typeText(model, "build me a digest")
 	finishTurn(t, model)
 	typeText(model, "/exit")
-	reply := make(chan agentcommands.QuestionReply, 1)
+	reply := make(chan types.QuestionReply, 1)
 
-	model.Route(agentcommands.QuestionMessage{Question: approvalQuestion(), Reply: reply})
+	model.Route(types.QuestionMessage{Question: approvalQuestion(), Reply: reply})
 	shownView := model.View()
 	model.Route(tea.KeyMsg{Type: tea.KeyEnter})
 	answered := <-reply
-	model.Route(agentcommands.ReflectionFinishedMessage{Outcome: agent.ReflectionOutcome{Saved: 1}, Next: agentcommands.AfterReflectionQuit})
+	model.Route(types.ReflectionFinishedMessage{Outcome: types.ReflectionOutcome{Saved: 1}, Next: agentcommands.AfterReflectionQuit})
 
 	if !strings.Contains(shownView, "Save them?") || !strings.Contains(shownView, "prefers-typescript") {
 		t.Fatalf("view = %q; want the approval question with the proposed change", shownView)
@@ -295,12 +296,12 @@ func TestEscOnTheReflectionApprovalQuestionSkipsSavingAndStillQuits(t *testing.T
 	finishTurn(t, model)
 	typeText(model, "/exit")
 	cancelledBefore := *cancelled
-	reply := make(chan agentcommands.QuestionReply, 1)
-	model.Route(agentcommands.QuestionMessage{Question: approvalQuestion(), Reply: reply})
+	reply := make(chan types.QuestionReply, 1)
+	model.Route(types.QuestionMessage{Question: approvalQuestion(), Reply: reply})
 
 	model.Route(tea.KeyMsg{Type: tea.KeyEsc})
 	answered := <-reply
-	model.Route(agentcommands.ReflectionFinishedMessage{Err: agenterrors.NewErrAgentTurnCancelled(), Next: agentcommands.AfterReflectionQuit})
+	model.Route(types.ReflectionFinishedMessage{Err: agenterrors.NewErrAgentTurnCancelled(), Next: agentcommands.AfterReflectionQuit})
 
 	if answered.Err == nil || *cancelled == cancelledBefore {
 		t.Fatalf("reply = %+v, cancelled = %d; want the question released and the reflection cancelled", answered, *cancelled-cancelledBefore)
@@ -312,10 +313,10 @@ func TestEscOnTheReflectionApprovalQuestionSkipsSavingAndStillQuits(t *testing.T
 
 func TestReflectionFinishingClosesAnOpenApprovalQuestion(t *testing.T) {
 	model, _, _ := newMemoryTestScreen(&fakeAgentService{})
-	reply := make(chan agentcommands.QuestionReply, 1)
-	model.Route(agentcommands.QuestionMessage{Question: approvalQuestion(), Reply: reply})
+	reply := make(chan types.QuestionReply, 1)
+	model.Route(types.QuestionMessage{Question: approvalQuestion(), Reply: reply})
 
-	model.Route(agentcommands.ReflectionFinishedMessage{Next: agentcommands.AfterReflectionNothing})
+	model.Route(types.ReflectionFinishedMessage{Next: agentcommands.AfterReflectionNothing})
 
 	answered := <-reply
 	var inputClosed *sharederrors.ErrPromptInputClosed
@@ -339,7 +340,7 @@ func TestReflectionPrompterGivesUpWhenTheReflectionIsCancelled(t *testing.T) {
 	go func() { finished <- batch[0]() }()
 
 	model.Route(tea.KeyMsg{Type: tea.KeyEsc})
-	message, _ := (<-finished).(agentcommands.ReflectionFinishedMessage)
+	message, _ := (<-finished).(types.ReflectionFinishedMessage)
 
 	var inputClosed *sharederrors.ErrPromptInputClosed
 	if !errors.As(message.Err, &inputClosed) || message.Next != agentcommands.AfterReflectionQuit {
@@ -361,7 +362,7 @@ func TestMemoryRememberNeverEchoesTheTypedDescriptionIntoTheScrollback(t *testin
 func TestReflectionRefusalLinesAreDrawnWithoutEscapeSequences(t *testing.T) {
 	model, _, _ := newMemoryTestScreen(&fakeAgentService{})
 
-	model.Route(agentcommands.ReflectionFinishedMessage{Outcome: agent.ReflectionOutcome{Refused: []string{"rem\x1b[31member global fact: refused"}}})
+	model.Route(types.ReflectionFinishedMessage{Outcome: types.ReflectionOutcome{Refused: []string{"rem\x1b[31member global fact: refused"}}})
 
 	if strings.Contains(printed(model), "\x1b") || !strings.Contains(printed(model), "global fact: refused") {
 		t.Fatalf("output = %q; want the escape sequence dropped", printed(model))
@@ -374,9 +375,9 @@ func TestLoginFinishingDuringAReflectionSwitchesTheModelOnlyAfterItEnds(t *testi
 	finishTurn(t, model)
 	typeText(model, "/memory reflect")
 
-	model.Route(agentcommands.LoginFinishedMessage{MaskedKey: "sk-or-…abcd", Model: "openai/gpt-6", Framework: "typescript"})
+	model.Route(types.LoginFinishedMessage{MaskedKey: "sk-or-…abcd", Model: "openai/gpt-6", Framework: "typescript"})
 	modelWhileBusy := model.Session.Model
-	model.Route(agentcommands.ReflectionFinishedMessage{Next: agentcommands.AfterReflectionNothing})
+	model.Route(types.ReflectionFinishedMessage{Next: agentcommands.AfterReflectionNothing})
 
 	if modelWhileBusy != "claude-opus-5-5" || model.Session.Model != "openai/gpt-6" || !strings.Contains(printed(model), "model openai/gpt-6") {
 		t.Fatalf("model while busy = %q, after = %q, output = %q", modelWhileBusy, model.Session.Model, printed(model))

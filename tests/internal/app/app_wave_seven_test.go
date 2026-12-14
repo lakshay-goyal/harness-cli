@@ -5,9 +5,9 @@ import (
 	"testing"
 
 	app "harness_cli/internal/app"
+	"harness_cli/internal/types"
 
 	"harness_cli/internal/models/verifymodels"
-	"harness_cli/internal/services/monitor"
 )
 
 // waveSevenFailingRenderService is a ReportRenderService whose render always fails with a known error.
@@ -21,8 +21,8 @@ func (stub waveSevenFailingRenderService) RenderHTML(report *verifymodels.Verify
 }
 
 // RenderReportFile returns the known error.
-func (stub waveSevenFailingRenderService) RenderReportFile(options monitor.ReportRenderOptions) (monitor.RenderedReportFile, error) {
-	return monitor.RenderedReportFile{}, stub.renderError
+func (stub waveSevenFailingRenderService) RenderReportFile(options types.ReportRenderOptions) (types.RenderedReportFile, error) {
+	return types.RenderedReportFile{}, stub.renderError
 }
 
 // S61 F08 (R03): the page writer returns the render error unchanged.

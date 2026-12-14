@@ -6,7 +6,7 @@ import (
 	"strings"
 	"sync"
 
-	"harness_cli/internal/storage"
+	"harness_cli/internal/types"
 )
 
 // ForgeGitignoreFileName keeps files Forge writes for itself (credentials, offloaded tool results) out of git,
@@ -19,7 +19,7 @@ var forgeGitignoreLock sync.Mutex
 
 // AddForgeGitignoreLine adds the line to the forge folder's .gitignore when it is not there yet. Other lines the
 // user wrote are kept.
-func AddForgeGitignoreLine(fileStore storage.FileStore, wantedLine string) error {
+func AddForgeGitignoreLine(fileStore types.FileStore, wantedLine string) error {
 	forgeGitignoreLock.Lock()
 	defer forgeGitignoreLock.Unlock()
 	existing, err := fileStore.ReadFile(ForgeGitignoreFileName)

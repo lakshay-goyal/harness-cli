@@ -8,12 +8,11 @@ import (
 	"unicode"
 	"unicode/utf8"
 
-	"harness_cli/internal/adapters/processadapters"
 	"harness_cli/internal/apperrors/sharederrors"
 	"harness_cli/internal/mappers/sharedmappers"
 	"harness_cli/internal/models/sharedmodels"
-	"harness_cli/internal/repositories/sharedrepositories"
 	"harness_cli/internal/requests"
+	"harness_cli/internal/types"
 )
 
 const (
@@ -25,19 +24,10 @@ const (
 	unknownGitSkipReason = "unknown error"
 )
 
-// ProjectService creates a project and reads its status.
-type ProjectService interface {
-	// InitProject puts the folder under git, writes FORGE.md and saves state.json, in that order (D15).
-	// The request must already be validated.
-	InitProject(ctx context.Context, request requests.InitProjectRequest) (sharedmodels.ProjectInitOutcome, error)
-	// GetProjectStatus returns the saved project.
-	GetProjectStatus() (*sharedmodels.ProjectState, error)
-}
-
 type projectService struct {
-	projectRepository sharedrepositories.ProjectRepository
-	forgeIndexService ForgeIndexService
-	gitRunner         processadapters.GitRunner
+	projectRepository types.ProjectRepository
+	forgeIndexService types.ForgeIndexService
+	gitRunner         types.GitRunner
 	projectDirectory  string
 	logger            *slog.Logger
 	currentTime       func() time.Time
@@ -46,13 +36,13 @@ type projectService struct {
 // NewProjectService is the factory for ProjectService. projectDirectory is the absolute project folder that git
 // is run in. Every dependency is passed in, so tests can give it in-memory stores, a fake git and a fixed clock.
 func NewProjectService(
-	projectRepository sharedrepositories.ProjectRepository,
-	forgeIndexService ForgeIndexService,
-	gitRunner processadapters.GitRunner,
+	projectRepository types.ProjectRepository,
+	forgeIndexService types.ForgeIndexService,
+	gitRunner types.GitRunner,
 	projectDirectory string,
 	logger *slog.Logger,
 	currentTime func() time.Time,
-) ProjectService {
+) types.ProjectService {
 	return &projectService{
 		projectRepository: projectRepository,
 		forgeIndexService: forgeIndexService,

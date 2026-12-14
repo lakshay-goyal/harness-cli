@@ -4,6 +4,7 @@ import (
 	"testing"
 
 	lintrules "harness_cli/internal/services/lintrules"
+	"harness_cli/internal/types"
 
 	"harness_cli/internal/models/designmodels"
 	"harness_cli/internal/models/intakemodels"
@@ -41,7 +42,7 @@ func externalWriteRunCases(t *testing.T, testCases []externalWriteTestCase) {
 	for _, testCase := range testCases {
 		t.Run(testCase.name, func(t *testing.T) {
 			rule := lintrules.NewExternalWriteRule()
-			input := lintrules.LintInput{Spec: policyInlineSpec([]designmodels.SpecNode{testCase.node}, nil), Now: testutil.FixedTime}
+			input := types.LintInput{Spec: policyInlineSpec([]designmodels.SpecNode{testCase.node}, nil), Now: testutil.FixedTime}
 
 			findings := policyCheckWithoutPanic(t, rule, input)
 

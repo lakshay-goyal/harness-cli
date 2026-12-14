@@ -9,10 +9,11 @@ import (
 	"harness_cli/internal/models/benchmodels"
 	"harness_cli/internal/models/intakemodels"
 	"harness_cli/internal/models/researchmodels"
+	"harness_cli/internal/types"
 )
 
 // guardPromoteRequest checks the shape of the request before any file is read (R23).
-func guardPromoteRequest(request PromoteRecipesRequest) error {
+func guardPromoteRequest(request types.PromoteRecipesRequest) error {
 	if request.MinimumRuns < MinimumRunsLowerLimit || request.MinimumRuns > MinimumRunsUpperLimit {
 		reason := fmt.Sprintf("must be between %d and %d", MinimumRunsLowerLimit, MinimumRunsUpperLimit)
 		return sharederrors.NewErrInvalidInput("min runs", reason)

@@ -6,13 +6,13 @@ import (
 	"fmt"
 	"strings"
 
-	"harness_cli/internal/adapters/processadapters"
 	"harness_cli/internal/apperrors/bencherrors"
 	"harness_cli/internal/apperrors/sharederrors"
 	"harness_cli/internal/models/benchmodels"
 	"harness_cli/internal/requests"
 	"harness_cli/internal/services/deploy"
 	"harness_cli/internal/services/shared"
+	"harness_cli/internal/types"
 )
 
 // benchABNotRunReason is the infra reason of an arm a cancel kept from running.
@@ -22,7 +22,7 @@ const benchABNotRunReason = "cancelled"
 const benchABMissingScorecardRowReason = "scorecard has no row for the task"
 
 // guardBenchABVersionAnswered refuses an arm whose `version` exited non-zero or printed a blank first line.
-func guardBenchABVersionAnswered(arm string, absolutePath string, versionResult processadapters.ProcessResult) error {
+func guardBenchABVersionAnswered(arm string, absolutePath string, versionResult types.ProcessResult) error {
 	if versionResult.ExitCode != 0 {
 		reason := fmt.Sprintf("version exited %d", versionResult.ExitCode)
 		return bencherrors.NewErrBenchArmUnavailable(arm, absolutePath, reason, nil)
@@ -218,7 +218,7 @@ func applyABShipRule(result *benchmodels.ABResult, scoring benchABScoring) error
 
 // guardBenchABAblationWired refuses an unknown ablation (exit 2), then a known one this binary cannot run because
 // no ablated bench runner is wired (exit 1). A blank ablation always passes (S75 R03).
-func guardBenchABAblationWired(ablation string, ablatedBenchRunner AblatedBenchRunnerService) error {
+func guardBenchABAblationWired(ablation string, ablatedBenchRunner types.AblatedBenchRunnerService) error {
 	if err := shared.CheckAblationName(ablation); err != nil {
 		return err
 	}

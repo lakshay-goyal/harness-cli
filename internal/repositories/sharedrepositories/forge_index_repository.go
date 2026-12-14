@@ -6,6 +6,7 @@ import (
 
 	"harness_cli/internal/models/sharedmodels"
 	"harness_cli/internal/storage"
+	"harness_cli/internal/types"
 )
 
 // ForgeIndexFileName is the project index file at the project root.
@@ -27,28 +28,13 @@ const (
 // markerLineSpaces are trimmed from both ends of a line before it is compared with a marker (R12.5).
 const markerLineSpaces = " \t\r\n"
 
-// ForgeIndexRepository loads and saves FORGE.md on the project file store.
-type ForgeIndexRepository interface {
-	// ForgeIndexExists reports whether FORGE.md exists; a symbolic link counts as existing and is not followed (R04.9).
-	ForgeIndexExists() (bool, error)
-	// FindForgeIndexText returns FORGE.md's raw text; a missing file is an fs.ErrNotExist error,
-	// a symbolic link is storage.ErrSymbolicLink and is never read (R04.8).
-	FindForgeIndexText() (string, error)
-	// FindForgeIndex returns FORGE.md split into user text and the Forge block (R12.1–R12.7, R04.8).
-	FindForgeIndex() (*sharedmodels.ForgeIndex, error)
-	// SaveForgeIndex renders the index and writes FORGE.md atomically (R04.1, R06.2, R12.4, R12.6).
-	SaveForgeIndex(index sharedmodels.ForgeIndex) error
-	// StorageLocation returns FORGE.md's path, for messages.
-	StorageLocation() string
-}
-
 type forgeIndexRepository struct {
-	fileStore storage.LinkCheckingFileStore
+	fileStore types.LinkCheckingFileStore
 }
 
 // NewForgeIndexRepository builds the repository on the project file store (not the forge store).
 // It wraps the store once with storage.AsLinkCheckingFileStore (R04.12).
-func NewForgeIndexRepository(projectFileStore storage.FileStore) ForgeIndexRepository {
+func NewForgeIndexRepository(projectFileStore types.FileStore) types.ForgeIndexRepository {
 	return &forgeIndexRepository{fileStore: storage.AsLinkCheckingFileStore(projectFileStore)}
 }
 

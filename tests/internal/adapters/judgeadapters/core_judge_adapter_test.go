@@ -13,6 +13,7 @@ import (
 	"harness_cli/internal/adapters/judgeadapters"
 	"harness_cli/internal/apperrors/sharederrors"
 	"harness_cli/internal/apperrors/verifyerrors"
+	"harness_cli/internal/types"
 )
 
 // T19 (R16, E28, E41): one fresh run with no tools, no resume, an empty absolute folder that is removed afterwards.
@@ -86,10 +87,10 @@ func TestCoreJudgeVerdictRules(t *testing.T) {
 
 	invalidCases := []struct {
 		name   string
-		result coreadapters.AgentRunResult
+		result types.AgentRunResult
 	}{
-		{name: "max turns", result: coreadapters.AgentRunResult{StopReason: coreadapters.StopReasonMaxTurns, StructuredOutputJSON: json.RawMessage(`{"score":1}`)}},
-		{name: "completed without output", result: coreadapters.AgentRunResult{StopReason: coreadapters.StopReasonCompleted}},
+		{name: "max turns", result: types.AgentRunResult{StopReason: coreadapters.StopReasonMaxTurns, StructuredOutputJSON: json.RawMessage(`{"score":1}`)}},
+		{name: "completed without output", result: types.AgentRunResult{StopReason: coreadapters.StopReasonCompleted}},
 		{name: "output is an array", result: codexJudgeCompletedResult(`[1]`)},
 		{name: "output is null", result: codexJudgeCompletedResult(`null`)},
 		{name: "output is an empty string", result: codexJudgeCompletedResult(`""`)},
@@ -109,7 +110,7 @@ func TestCoreJudgeVerdictRules(t *testing.T) {
 	}
 
 	t.Run("the stop reason is named in the reason", func(t *testing.T) {
-		core := &codexJudgeFakeCoreAdapter{Result: coreadapters.AgentRunResult{StopReason: coreadapters.StopReasonMaxTurns}}
+		core := &codexJudgeFakeCoreAdapter{Result: types.AgentRunResult{StopReason: coreadapters.StopReasonMaxTurns}}
 
 		_, err := judgeadapters.NewCoreJudgeAdapter(core, codexJudgeProfile()).Judge(context.Background(), codexJudgeValidRequest())
 

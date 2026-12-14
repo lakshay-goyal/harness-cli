@@ -5,6 +5,7 @@ import (
 	"time"
 
 	lintrules "harness_cli/internal/services/lintrules"
+	"harness_cli/internal/types"
 
 	"harness_cli/internal/models/benchmodels"
 	"harness_cli/internal/models/designmodels"
@@ -18,7 +19,7 @@ const rateLimitBindsC7 = "rate_limit of publish binds claim C7, "
 // rateLimitTestCase is one lint input and the exact L0-06 findings it must give.
 type rateLimitTestCase struct {
 	name     string
-	input    lintrules.LintInput
+	input    types.LintInput
 	expected []designmodels.LintFinding
 }
 
@@ -58,7 +59,7 @@ func rateLimitRunCases(t *testing.T, testCases []rateLimitTestCase) {
 }
 
 // rateLimitInput is the x-posting input with these claims and this lint time.
-func rateLimitInput(t *testing.T, claims []researchmodels.Claim, now time.Time) lintrules.LintInput {
+func rateLimitInput(t *testing.T, claims []researchmodels.Claim, now time.Time) types.LintInput {
 	t.Helper()
 
 	input := policyTestInput(t, "x_posting_valid.yaml")
@@ -68,7 +69,7 @@ func rateLimitInput(t *testing.T, claims []researchmodels.Claim, now time.Time) 
 }
 
 // rateLimitInputWithValue is the x-posting input with this rate_limit on publish.
-func rateLimitInputWithValue(t *testing.T, rateLimit string) lintrules.LintInput {
+func rateLimitInputWithValue(t *testing.T, rateLimit string) types.LintInput {
 	t.Helper()
 
 	input := policyTestInput(t, "x_posting_valid.yaml")
@@ -333,7 +334,7 @@ func TestAblatedRateLimitClaimRuleTurnsErrorsIntoAblatedWarnings(t *testing.T) {
 	staleClaim.Stale = true
 	testCases := []struct {
 		name     string
-		input    lintrules.LintInput
+		input    types.LintInput
 		expected []designmodels.LintFinding
 	}{
 		{name: "rate_limit 100/day (E10)", input: rateLimitInputWithValue(t, "100/day"),
@@ -364,7 +365,7 @@ func TestAblatedRateLimitClaimRuleTurnsErrorsIntoAblatedWarnings(t *testing.T) {
 	}
 
 	staleInput := rateLimitInput(t, []researchmodels.Claim{staleClaim}, testutil.FixedTime)
-	otherInputs := []lintrules.LintInput{
+	otherInputs := []types.LintInput{
 		rateLimitInputWithValue(t, "100/day"),
 		rateLimitInput(t, nil, testutil.FixedTime),
 		staleInput,

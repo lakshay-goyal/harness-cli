@@ -7,6 +7,7 @@ import (
 	"testing"
 
 	intake "harness_cli/internal/services/intake"
+	"harness_cli/internal/types"
 
 	"harness_cli/internal/apperrors/sharederrors"
 	"harness_cli/internal/assets"
@@ -43,7 +44,7 @@ func slotEngineAssertInvalidInput(t *testing.T, err error, wantField string, wan
 }
 
 // slotEngineNewEngine builds the engine from the embedded catalog.
-func slotEngineNewEngine(t *testing.T) intake.SlotEngine {
+func slotEngineNewEngine(t *testing.T) types.SlotEngine {
 	t.Helper()
 	catalog, err := intake.LoadIntentSlotCatalog(assets.IntentSlotsYAML)
 	if err != nil {

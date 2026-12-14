@@ -5,6 +5,7 @@ import (
 	"testing"
 
 	verify "harness_cli/internal/services/verify"
+	"harness_cli/internal/types"
 
 	"harness_cli/internal/models/designmodels"
 	"harness_cli/internal/models/sharedmodels"
@@ -18,7 +19,7 @@ type fixTargetCase struct {
 	spec           *designmodels.WorkflowSpec // nil = the x-posting spec
 	layers         map[string]verifymodels.LayerResult
 	expectedOK     bool
-	expectedTarget verify.FixTarget
+	expectedTarget types.FixTarget
 	expectedReason string
 }
 
@@ -82,7 +83,7 @@ func TestPickFixTargetChoosesTheLowestFailingLayerAndNode(t *testing.T) {
 				}},
 			},
 			expectedOK:     true,
-			expectedTarget: verify.FixTarget{Layer: "L1", NodeID: "draft", NodeKind: designmodels.NodeKindLLM, Failures: []sharedmodels.CheckFailure{draftFailure}},
+			expectedTarget: types.FixTarget{Layer: "L1", NodeID: "draft", NodeKind: designmodels.NodeKindLLM, Failures: []sharedmodels.CheckFailure{draftFailure}},
 		},
 		{
 			name: "L1 node kind without a body",
@@ -103,7 +104,7 @@ func TestPickFixTargetChoosesTheLowestFailingLayerAndNode(t *testing.T) {
 				verifymodels.LayerL2: {Status: sharedmodels.CheckStatusFail, Edges: []verifymodels.EdgeResult{{From: "guard", To: "approve", Status: sharedmodels.CheckStatusFail, Failures: []sharedmodels.CheckFailure{guardFailure}}}},
 			},
 			expectedOK:     true,
-			expectedTarget: verify.FixTarget{Layer: "L1", NodeID: "draft", NodeKind: designmodels.NodeKindLLM, Failures: []sharedmodels.CheckFailure{draftFailure}},
+			expectedTarget: types.FixTarget{Layer: "L1", NodeID: "draft", NodeKind: designmodels.NodeKindLLM, Failures: []sharedmodels.CheckFailure{draftFailure}},
 		},
 		{
 			name: "L1 status pass with a failing node is still a failing layer",
@@ -112,7 +113,7 @@ func TestPickFixTargetChoosesTheLowestFailingLayerAndNode(t *testing.T) {
 				verifymodels.LayerL1: {Status: sharedmodels.CheckStatusPass, Nodes: []verifymodels.NodeResult{{ID: "draft", Kind: designmodels.NodeKindLLM, Status: sharedmodels.CheckStatusFail, Failures: []sharedmodels.CheckFailure{draftFailure}}}},
 			},
 			expectedOK:     true,
-			expectedTarget: verify.FixTarget{Layer: "L1", NodeID: "draft", NodeKind: designmodels.NodeKindLLM, Failures: []sharedmodels.CheckFailure{draftFailure}},
+			expectedTarget: types.FixTarget{Layer: "L1", NodeID: "draft", NodeKind: designmodels.NodeKindLLM, Failures: []sharedmodels.CheckFailure{draftFailure}},
 		},
 		{
 			name: "L2 node id of the first failure that has one",
@@ -123,7 +124,7 @@ func TestPickFixTargetChoosesTheLowestFailingLayerAndNode(t *testing.T) {
 				}},
 			}),
 			expectedOK:     true,
-			expectedTarget: verify.FixTarget{Layer: "L2", NodeID: "guard", NodeKind: designmodels.NodeKindCheck, Failures: []sharedmodels.CheckFailure{edgeFailureWithoutNode, guardFailure}},
+			expectedTarget: types.FixTarget{Layer: "L2", NodeID: "guard", NodeKind: designmodels.NodeKindCheck, Failures: []sharedmodels.CheckFailure{edgeFailureWithoutNode, guardFailure}},
 		},
 		{
 			name: "L2 without a node id targets the edge's From",
@@ -133,7 +134,7 @@ func TestPickFixTargetChoosesTheLowestFailingLayerAndNode(t *testing.T) {
 				}},
 			}),
 			expectedOK:     true,
-			expectedTarget: verify.FixTarget{Layer: "L2", NodeID: "draft", NodeKind: designmodels.NodeKindLLM, Failures: []sharedmodels.CheckFailure{edgeFailureWithoutNode}},
+			expectedTarget: types.FixTarget{Layer: "L2", NodeID: "draft", NodeKind: designmodels.NodeKindLLM, Failures: []sharedmodels.CheckFailure{edgeFailureWithoutNode}},
 		},
 		{
 			name: "L3 failures with a node id",
@@ -144,7 +145,7 @@ func TestPickFixTargetChoosesTheLowestFailingLayerAndNode(t *testing.T) {
 				}}},
 			}),
 			expectedOK:     true,
-			expectedTarget: verify.FixTarget{Layer: "L3", NodeID: "guard", NodeKind: designmodels.NodeKindCheck, Failures: []sharedmodels.CheckFailure{guardFailure}},
+			expectedTarget: types.FixTarget{Layer: "L3", NodeID: "guard", NodeKind: designmodels.NodeKindCheck, Failures: []sharedmodels.CheckFailure{guardFailure}},
 		},
 		{
 			name: "L3 failures without a node id",
@@ -164,7 +165,7 @@ func TestPickFixTargetChoosesTheLowestFailingLayerAndNode(t *testing.T) {
 				}},
 			}),
 			expectedOK: true,
-			expectedTarget: verify.FixTarget{
+			expectedTarget: types.FixTarget{
 				Layer: "L4", NodeID: "draft", NodeKind: designmodels.NodeKindLLM,
 				Failures:  []sharedmodels.CheckFailure{{Assertion: "criterion SC3", Message: "drafts match the brand voice", NodeID: "draft"}},
 				Criterion: &sc3,
@@ -218,7 +219,7 @@ func TestPickFixTargetHandlesUnknownNodesMixedNodeIDsAndMixedCovers(t *testing.T
 				verifymodels.LayerL3: {Status: sharedmodels.CheckStatusFail, Simulation: &verifymodels.SimulationResult{Window: "7d", Failures: []sharedmodels.CheckFailure{guardFirst, draftSecond, guardThird}}},
 			}),
 			expectedOK:     true,
-			expectedTarget: verify.FixTarget{Layer: "L3", NodeID: "guard", NodeKind: designmodels.NodeKindCheck, Failures: []sharedmodels.CheckFailure{guardFirst, guardThird}},
+			expectedTarget: types.FixTarget{Layer: "L3", NodeID: "guard", NodeKind: designmodels.NodeKindCheck, Failures: []sharedmodels.CheckFailure{guardFirst, guardThird}},
 		},
 		{
 			name: "L4 first covering node in spec order with a body",
@@ -228,7 +229,7 @@ func TestPickFixTargetHandlesUnknownNodesMixedNodeIDsAndMixedCovers(t *testing.T
 				verifymodels.LayerL4: {Status: sharedmodels.CheckStatusFail, Criteria: []verifymodels.CriterionResult{{ID: "SC1", Status: sharedmodels.CheckStatusFail, Note: "judge note"}}},
 			},
 			expectedOK: true,
-			expectedTarget: verify.FixTarget{
+			expectedTarget: types.FixTarget{
 				Layer: "L4", NodeID: "shape", NodeKind: designmodels.NodeKindTransform,
 				Failures:  []sharedmodels.CheckFailure{{Assertion: "criterion SC1", Message: "every queued row that is due is posted", NodeID: "shape"}},
 				Criterion: &sc1,
@@ -242,7 +243,7 @@ func TestPickFixTargetHandlesUnknownNodesMixedNodeIDsAndMixedCovers(t *testing.T
 				verifymodels.LayerL4: {Status: sharedmodels.CheckStatusFail, Criteria: []verifymodels.CriterionResult{{ID: "SC9", Status: sharedmodels.CheckStatusFail, Note: "SECRET judge note"}}},
 			},
 			expectedOK: true,
-			expectedTarget: verify.FixTarget{
+			expectedTarget: types.FixTarget{
 				Layer: "L4", NodeID: "shape", NodeKind: designmodels.NodeKindTransform,
 				Failures: []sharedmodels.CheckFailure{{Assertion: "criterion SC9", Message: "", NodeID: "shape"}},
 			},
@@ -259,7 +260,7 @@ func TestPickFixTargetHandlesUnknownNodesMixedNodeIDsAndMixedCovers(t *testing.T
 func TestPickFixTargetWithoutAReportIsNotFixable(t *testing.T) {
 	target, ok, reason := verify.PickFixTarget(nil, fixLoopXPostingSpec(), testutil.NewXPostingIntent())
 
-	if ok || reason != "the report has no failing layer" || !reflect.DeepEqual(target, verify.FixTarget{}) {
+	if ok || reason != "the report has no failing layer" || !reflect.DeepEqual(target, types.FixTarget{}) {
 		t.Errorf("expected (empty target, false, no failing layer), got (%+v, %v, %q)", target, ok, reason)
 	}
 }
@@ -270,13 +271,13 @@ func TestFixOutcomeAfterRerunChecksTheTargetNodeInItsLayer(t *testing.T) {
 	draftFailure := sharedmodels.CheckFailure{Assertion: "out.text.length <= 280", Message: "got 312 characters", NodeID: "draft"}
 	guardFailure := sharedmodels.CheckFailure{Assertion: "no duplicate", Message: "row 7 posted twice", NodeID: "guard"}
 	unnamedFailure := sharedmodels.CheckFailure{Assertion: "draft.out matches guard.in", Message: "missing field text"}
-	draftInL1 := verify.FixTarget{Layer: verifymodels.LayerL1, NodeID: "draft", NodeKind: designmodels.NodeKindLLM}
-	draftInL2 := verify.FixTarget{Layer: verifymodels.LayerL2, NodeID: "draft", NodeKind: designmodels.NodeKindLLM}
-	draftInL3 := verify.FixTarget{Layer: verifymodels.LayerL3, NodeID: "draft", NodeKind: designmodels.NodeKindLLM}
-	draftInL4 := verify.FixTarget{Layer: verifymodels.LayerL4, NodeID: "draft", NodeKind: designmodels.NodeKindLLM}
+	draftInL1 := types.FixTarget{Layer: verifymodels.LayerL1, NodeID: "draft", NodeKind: designmodels.NodeKindLLM}
+	draftInL2 := types.FixTarget{Layer: verifymodels.LayerL2, NodeID: "draft", NodeKind: designmodels.NodeKindLLM}
+	draftInL3 := types.FixTarget{Layer: verifymodels.LayerL3, NodeID: "draft", NodeKind: designmodels.NodeKindLLM}
+	draftInL4 := types.FixTarget{Layer: verifymodels.LayerL4, NodeID: "draft", NodeKind: designmodels.NodeKindLLM}
 	testCases := []struct {
 		name     string
-		target   verify.FixTarget
+		target   types.FixTarget
 		layers   map[string]verifymodels.LayerResult
 		expected string
 	}{

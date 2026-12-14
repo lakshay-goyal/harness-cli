@@ -9,14 +9,15 @@ import (
 	"testing"
 
 	storage "harness_cli/internal/storage"
+	"harness_cli/internal/types"
 )
 
 // Both FileStore versions must behave the same way (Liskov substitution),
 // so every test below runs against both of them.
-func fileStoresUnderTest(t *testing.T) map[string]storage.FileStore {
+func fileStoresUnderTest(t *testing.T) map[string]types.FileStore {
 	t.Helper()
 
-	return map[string]storage.FileStore{
+	return map[string]types.FileStore{
 		"local":  storage.NewLocalFileStore(filepath.Join(t.TempDir(), ".forge")),
 		"memory": storage.NewMemoryFileStore(),
 	}
@@ -58,7 +59,7 @@ func TestFileStoreReportsMissingFiles(t *testing.T) {
 }
 
 // readFileForTest reads a file and stops the test when it cannot.
-func readFileForTest(t *testing.T, fileStore storage.FileStore, relativePath string) string {
+func readFileForTest(t *testing.T, fileStore types.FileStore, relativePath string) string {
 	t.Helper()
 
 	data, err := fileStore.ReadFile(relativePath)
@@ -69,7 +70,7 @@ func readFileForTest(t *testing.T, fileStore storage.FileStore, relativePath str
 }
 
 // writeFilesForTest saves every file with a short body and stops the test on failure.
-func writeFilesForTest(t *testing.T, fileStore storage.FileStore, relativePaths ...string) {
+func writeFilesForTest(t *testing.T, fileStore types.FileStore, relativePaths ...string) {
 	t.Helper()
 
 	for _, relativePath := range relativePaths {

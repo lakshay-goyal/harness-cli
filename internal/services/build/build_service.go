@@ -9,8 +9,6 @@ import (
 	"time"
 
 	compiletarget "harness_cli/compile-target"
-	"harness_cli/internal/adapters/coreadapters"
-	"harness_cli/internal/adapters/eventadapters"
 	"harness_cli/internal/apperrors/builderrors"
 	"harness_cli/internal/assets"
 	"harness_cli/internal/models/buildmodels"
@@ -18,11 +16,8 @@ import (
 	"harness_cli/internal/models/intakemodels"
 	"harness_cli/internal/models/sharedmodels"
 	"harness_cli/internal/models/verifymodels"
-	"harness_cli/internal/repositories/deployrepositories"
-	"harness_cli/internal/services/design"
-	"harness_cli/internal/services/intake"
 	"harness_cli/internal/services/shared"
-	"harness_cli/internal/storage"
+	"harness_cli/internal/types"
 )
 
 // Fixed values of a build (S46 §4.4).
@@ -36,56 +31,27 @@ const (
 	buildGateNoteFormat       = "%d nodes, %d built, %d reused, L1 pass on %d tested nodes"
 )
 
-// BuildService is `forge build`: it compiles the spec, lets the builder write each node's body and tests each node.
-type BuildService interface {
-	// Build runs one build. After the compile step a result comes back for every outcome, together with any error.
-	Build(ctx context.Context) (buildmodels.BuildResult, error)
-}
-
-// BuildDependencies are the services, adapters and store the build calls.
-type BuildDependencies struct {
-	PhaseService          shared.PhaseService
-	SpecService           design.SpecService
-	IntentService         intake.IntentService
-	ProfileService        shared.ProfileService
-	CompileService        compiletarget.CompileService
-	TestGenerationService TestGenerationService
-	L1RunnerService       L1RunnerService
-	CoreAdapter           coreadapters.CoreAdapter
-	EventSink             eventadapters.EventSink // the S07 EventLogService; it adds each run's cost to the project
-	ProjectFileStore      storage.FileStore
-	DeploymentRepository  deployrepositories.DeploymentRepository // S51; a canary or live deployment is never rebuilt in place
-	ExportService         FrameworkExportService                  // D1671; exports the verified build to the picked framework
-	SecretEnvFileService  SecretEnvFileService                    // feature 006; writes .env and .env.example; nil skips
-}
-
-// BuildSettings are the folder and random source of a build.
-type BuildSettings struct {
-	ProjectDirectory string    // absolute FORGE_PROJECT_DIR (builder working directory)
-	RandomSource     io.Reader // run id suffixes; crypto/rand.Reader in wiring
-}
-
 type buildService struct {
-	phaseService          shared.PhaseService
-	specService           design.SpecService
-	intentService         intake.IntentService
-	profileService        shared.ProfileService
-	compileService        compiletarget.CompileService
-	testGenerationService TestGenerationService
-	l1RunnerService       L1RunnerService
-	coreAdapter           coreadapters.CoreAdapter
-	eventSink             eventadapters.EventSink
-	projectFileStore      storage.FileStore
-	deploymentRepository  deployrepositories.DeploymentRepository
-	exportService         FrameworkExportService
-	secretEnvFileService  SecretEnvFileService
-	settings              BuildSettings
+	phaseService          types.PhaseService
+	specService           types.SpecService
+	intentService         types.IntentService
+	profileService        types.ProfileService
+	compileService        types.CompileService
+	testGenerationService types.TestGenerationService
+	l1RunnerService       types.L1RunnerService
+	coreAdapter           types.CoreAdapter
+	eventSink             types.EventSink
+	projectFileStore      types.FileStore
+	deploymentRepository  types.DeploymentRepository
+	exportService         types.FrameworkExportService
+	secretEnvFileService  types.SecretEnvFileService
+	settings              types.BuildSettings
 	logger                *slog.Logger
 	currentTime           func() time.Time
 }
 
 // NewBuildService is the factory for BuildService.
-func NewBuildService(dependencies BuildDependencies, settings BuildSettings, logger *slog.Logger, currentTime func() time.Time) BuildService {
+func NewBuildService(dependencies types.BuildDependencies, settings types.BuildSettings, logger *slog.Logger, currentTime func() time.Time) types.BuildService {
 	return &buildService{
 		phaseService:          dependencies.PhaseService,
 		specService:           dependencies.SpecService,
@@ -345,7 +311,7 @@ func (service *buildService) writeBodyFromBuilder(ctx context.Context, run *buil
 	if err != nil {
 		return err
 	}
-	promptInput := NodePromptInput{
+	promptInput := types.NodePromptInput{
 		Node: node, Spec: run.spec, Intent: run.intent,
 		CurrentBody: currentBody, CurrentPrompt: currentPrompt, EarlierFailures: earlierFailures,
 	}
@@ -371,7 +337,7 @@ func CurrentPromptOf(writer *NodeBodyWriter, node designmodels.SpecNode) (string
 }
 
 // askBuilderForBody runs the builder, and once more with the problem quoted when the first answer breaks a rule (D08).
-func (service *buildService) askBuilderForBody(ctx context.Context, run *buildRun, promptInput NodePromptInput, allowedPaths []string, record *buildmodels.NodeBuildRecord) (buildmodels.NodeBodyOutput, error) {
+func (service *buildService) askBuilderForBody(ctx context.Context, run *buildRun, promptInput types.NodePromptInput, allowedPaths []string, record *buildmodels.NodeBuildRecord) (buildmodels.NodeBodyOutput, error) {
 	output, problem, err := service.runBuilderOnce(ctx, run, promptInput, allowedPaths, record)
 	if err != nil || problem == "" {
 		return output, err
@@ -387,7 +353,7 @@ func (service *buildService) askBuilderForBody(ctx context.Context, run *buildRu
 
 // runBuilderOnce runs one builder call. It returns the checked answer, or the answer's problem text (the rule it
 // broke, "" when the answer is valid), or the error that stops the build (a stop reason, a core error, a cancel).
-func (service *buildService) runBuilderOnce(ctx context.Context, run *buildRun, promptInput NodePromptInput, allowedPaths []string, record *buildmodels.NodeBuildRecord) (buildmodels.NodeBodyOutput, string, error) {
+func (service *buildService) runBuilderOnce(ctx context.Context, run *buildRun, promptInput types.NodePromptInput, allowedPaths []string, record *buildmodels.NodeBuildRecord) (buildmodels.NodeBodyOutput, string, error) {
 	nodeID := promptInput.Node.ID
 	runID, err := service.newBuildRunID()
 	if err != nil {
@@ -420,8 +386,8 @@ func (service *buildService) newBuildRunID() (string, error) {
 }
 
 // builderRequest is the §4.4 request: read-only tools, the node's own paths, the node_body schema, a fresh session.
-func (service *buildService) builderRequest(run *buildRun, runID string, prompt string, allowedPaths []string) coreadapters.AgentRunRequest {
-	return coreadapters.AgentRunRequest{
+func (service *buildService) builderRequest(run *buildRun, runID string, prompt string, allowedPaths []string) types.AgentRunRequest {
+	return types.AgentRunRequest{
 		RunID:            runID,
 		ProfileName:      sharedmodels.ProfileBuilder,
 		SystemPrompt:     run.systemPrompt,

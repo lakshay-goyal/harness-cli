@@ -4,6 +4,7 @@ import (
 	"testing"
 
 	lintrules "harness_cli/internal/services/lintrules"
+	"harness_cli/internal/types"
 
 	"harness_cli/internal/models/designmodels"
 	"harness_cli/internal/models/intakemodels"
@@ -12,7 +13,7 @@ import (
 // traceabilityTestCase is one lint input and the exact L0-07 findings it must give.
 type traceabilityTestCase struct {
 	name     string
-	input    lintrules.LintInput
+	input    types.LintInput
 	expected []designmodels.LintFinding
 }
 
@@ -37,14 +38,14 @@ func traceabilityRunCases(t *testing.T, testCases []traceabilityTestCase) {
 }
 
 // traceabilityValidInput is the lint input of the valid x-posting spec.
-func traceabilityValidInput(t *testing.T) lintrules.LintInput {
+func traceabilityValidInput(t *testing.T) types.LintInput {
 	t.Helper()
 
 	return policyTestInput(t, "x_posting_valid.yaml")
 }
 
 // traceabilityInputWithIndex is the valid x-posting input with this test index.
-func traceabilityInputWithIndex(t *testing.T, testIndex map[string][]string) lintrules.LintInput {
+func traceabilityInputWithIndex(t *testing.T, testIndex map[string][]string) types.LintInput {
 	t.Helper()
 
 	input := traceabilityValidInput(t)

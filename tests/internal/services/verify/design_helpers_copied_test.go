@@ -12,8 +12,8 @@ import (
 	"harness_cli/internal/repositories/researchrepositories"
 	"harness_cli/internal/services/design"
 	"harness_cli/internal/services/lintrules"
-	"harness_cli/internal/storage"
 	"harness_cli/internal/testutil"
+	"harness_cli/internal/types"
 )
 
 // Test helpers copied from the design package tests, because a test can only use helpers of its own package.
@@ -22,7 +22,7 @@ import (
 type fakeLintRule struct {
 	identifier  string
 	findings    []designmodels.LintFinding
-	seenInputs  []lintrules.LintInput
+	seenInputs  []types.LintInput
 	callHistory *[]string
 }
 
@@ -33,7 +33,7 @@ func (rule *fakeLintRule) ID() string { return rule.identifier }
 func (rule *fakeLintRule) Title() string { return "fake-" + rule.identifier }
 
 // Check remembers the input (and the call order, when asked) and returns a copy of the fixed findings.
-func (rule *fakeLintRule) Check(input lintrules.LintInput) []designmodels.LintFinding {
+func (rule *fakeLintRule) Check(input types.LintInput) []designmodels.LintFinding {
 	rule.seenInputs = append(rule.seenInputs, input)
 	if rule.callHistory != nil {
 		*rule.callHistory = append(*rule.callHistory, rule.identifier)
@@ -43,7 +43,7 @@ func (rule *fakeLintRule) Check(input lintrules.LintInput) []designmodels.LintFi
 
 // lintCountingFileStore records every path that is checked or read, then passes the call on.
 type lintCountingFileStore struct {
-	storage.FileStore
+	types.FileStore
 	touchedPaths []string
 }
 
@@ -61,7 +61,7 @@ func (store *lintCountingFileStore) ReadFile(relativePath string) ([]byte, error
 
 // lintNilSpecRepository says a spec exists but returns a nil spec and no error.
 type lintNilSpecRepository struct {
-	designrepositories.SpecRepository
+	types.SpecRepository
 }
 
 // SpecExists always says yes.
@@ -74,12 +74,12 @@ func (lintNilSpecRepository) FindSpec(string) (*designmodels.WorkflowSpec, error
 func (lintNilSpecRepository) StorageLocation(path string) string { return "fake:///" + path }
 
 // newTestSpecLintService builds a real lint service whose three repositories share one .forge store.
-func newTestSpecLintService(fileStore storage.FileStore, rules []lintrules.Rule) design.SpecLintService {
+func newTestSpecLintService(fileStore types.FileStore, rules []types.Rule) types.SpecLintService {
 	return newTestSpecLintServiceWithLogger(fileStore, rules, testutil.DiscardLogger())
 }
 
 // newTestSpecLintServiceWithLogger is newTestSpecLintService with a chosen logger.
-func newTestSpecLintServiceWithLogger(fileStore storage.FileStore, rules []lintrules.Rule, logger *slog.Logger) design.SpecLintService {
+func newTestSpecLintServiceWithLogger(fileStore types.FileStore, rules []types.Rule, logger *slog.Logger) types.SpecLintService {
 	return design.NewSpecLintService(
 		designrepositories.NewSpecRepository(fileStore),
 		intakerepositories.NewIntentRepository(fileStore),
@@ -91,14 +91,14 @@ func newTestSpecLintServiceWithLogger(fileStore storage.FileStore, rules []lintr
 }
 
 // newLintSpecStore returns a memory store holding the named S05 test-data file at spec.yaml.
-func newLintSpecStore(t *testing.T, fileName string) storage.FileStore {
+func newLintSpecStore(t *testing.T, fileName string) types.FileStore {
 	t.Helper()
 
 	return testutil.NewMemoryStoreWithSpec(t, fileName, designmodels.DefaultSpecPath)
 }
 
 // lintWriteFile writes one file into the store or fails the test.
-func lintWriteFile(t *testing.T, fileStore storage.FileStore, path string, content string) {
+func lintWriteFile(t *testing.T, fileStore types.FileStore, path string, content string) {
 	t.Helper()
 
 	if err := fileStore.WriteFile(path, []byte(content)); err != nil {
@@ -107,8 +107,8 @@ func lintWriteFile(t *testing.T, fileStore storage.FileStore, path string, conte
 }
 
 // lintRealRules returns the two graph rules, built fresh.
-func lintRealRules() []lintrules.Rule {
-	return []lintrules.Rule{lintrules.NewDAGRule(), lintrules.NewBindingsRule()}
+func lintRealRules() []types.Rule {
+	return []types.Rule{lintrules.NewDAGRule(), lintrules.NewBindingsRule()}
 }
 
 // lintPassingRule returns a fake L0-01 rule with no findings.

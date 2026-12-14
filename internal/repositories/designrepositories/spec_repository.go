@@ -5,7 +5,7 @@ import (
 
 	"harness_cli/internal/models/designmodels"
 	"harness_cli/internal/repositories/sharedrepositories"
-	"harness_cli/internal/storage"
+	"harness_cli/internal/types"
 )
 
 // emptySpecReason is the decode reason for a file that is empty or holds only comments.
@@ -13,19 +13,6 @@ const emptySpecReason = "the file is empty"
 
 // ErrNoSpecToSave is returned when SaveSpec is given a nil spec; nothing is written.
 var ErrNoSpecToSave = errors.New("there is no workflow spec to save")
-
-// SpecRepository saves and loads workflow spec files (spec.yaml) as YAML.
-type SpecRepository interface {
-	// SaveSpec writes the spec at path with one atomic write.
-	SaveSpec(path string, spec *designmodels.WorkflowSpec) error
-	// FindSpec reads the spec at path. It returns an fs.ErrNotExist error when there is no file,
-	// and a *SpecDecodeError when the file is not a valid spec document.
-	FindSpec(path string) (*designmodels.WorkflowSpec, error)
-	// SpecExists reports whether a file is saved at path.
-	SpecExists(path string) (bool, error)
-	// StorageLocation says where path is kept (used in error messages).
-	StorageLocation(path string) string
-}
 
 // SpecDecodeError says a spec file is not a valid spec document.
 type SpecDecodeError struct {
@@ -55,11 +42,11 @@ func specDecodeReason(path string, err error) string {
 }
 
 type specRepository struct {
-	fileStore storage.FileStore
+	fileStore types.FileStore
 }
 
 // NewSpecRepository creates a SpecRepository on top of any FileStore.
-func NewSpecRepository(fileStore storage.FileStore) SpecRepository {
+func NewSpecRepository(fileStore types.FileStore) types.SpecRepository {
 	return &specRepository{fileStore: fileStore}
 }
 

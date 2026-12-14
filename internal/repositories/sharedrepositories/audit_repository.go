@@ -9,7 +9,7 @@ import (
 
 	"harness_cli/internal/apperrors/sharederrors"
 	"harness_cli/internal/models/sharedmodels"
-	"harness_cli/internal/storage"
+	"harness_cli/internal/types"
 )
 
 // auditLogFileName is where the audit log lives inside the forge folder.
@@ -21,21 +21,12 @@ const (
 	auditEntryKindMissingReason    = "kind is missing"
 )
 
-// AuditRepository appends to and reads .forge/audit.jsonl, one JSON object per line.
-type AuditRepository interface {
-	// AppendAuditEntry adds the entry as one JSON line ending in "\n".
-	AppendAuditEntry(entry sharedmodels.AuditEntry) error
-	// FindAuditEntries returns every entry in file order. A missing file gives an empty list;
-	// blank lines are skipped.
-	FindAuditEntries() ([]sharedmodels.AuditEntry, error)
-}
-
 type auditRepository struct {
-	fileStore storage.FileStore
+	fileStore types.FileStore
 }
 
 // NewAuditRepository creates an AuditRepository on top of any FileStore.
-func NewAuditRepository(fileStore storage.FileStore) AuditRepository {
+func NewAuditRepository(fileStore types.FileStore) types.AuditRepository {
 	return &auditRepository{fileStore: fileStore}
 }
 

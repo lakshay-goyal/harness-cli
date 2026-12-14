@@ -4,6 +4,8 @@ import (
 	"os"
 	"path/filepath"
 	"strings"
+
+	"harness_cli/internal/types"
 )
 
 // Environment variables of the agent's memory and context window.
@@ -26,30 +28,15 @@ const (
 	minAgentContextTokens = 8000
 )
 
-// MemoryConfig is where the agent keeps memory and how big its context window is.
-type MemoryConfig struct {
-	// GlobalForgeDirectory is FORGE_HOME, or ~/.forge; "" when the home folder is unknown (global memory is off).
-	GlobalForgeDirectory string
-	// ContextWindowTokens is FORGE_AGENT_CONTEXT_TOKENS, or DefaultAgentContextTokens.
-	ContextWindowTokens int
-	// ReflectOnSessionEnd is false only when FORGE_AGENT_REFLECTION is "off": then leaving or /clear saves no
-	// reflection (/memory reflect still works).
-	ReflectOnSessionEnd bool
-	// SaveReflectionWithoutAsking is true only when FORGE_AGENT_REFLECTION is "auto". Any other value asks the
-	// person to approve the reflection's changes. Auto is riskier: the reflection reads tool results (project files,
-	// grep output), so text planted in a project could be saved into memory that every later session loads.
-	SaveReflectionWithoutAsking bool
-}
-
 // LoadMemoryConfig reads the memory settings from the environment. A context window that is not a whole number,
 // or is smaller than minAgentContextTokens, falls back to the default, because a bad value must never stop a session.
-func LoadMemoryConfig() MemoryConfig {
+func LoadMemoryConfig() types.MemoryConfig {
 	contextWindowTokens, err := ReadIntEnvOrDefault(AgentContextTokensEnvName, DefaultAgentContextTokens)
 	if err != nil || contextWindowTokens < minAgentContextTokens {
 		contextWindowTokens = DefaultAgentContextTokens
 	}
 	reflectionSetting := strings.ToLower(strings.TrimSpace(os.Getenv(AgentReflectionEnvName)))
-	return MemoryConfig{
+	return types.MemoryConfig{
 		GlobalForgeDirectory:        globalForgeDirectory(),
 		ContextWindowTokens:         contextWindowTokens,
 		ReflectOnSessionEnd:         reflectionSetting != reflectionOffValue,

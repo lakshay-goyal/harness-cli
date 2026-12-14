@@ -10,14 +10,9 @@ import (
 	"strings"
 
 	"harness_cli/internal/models/sharedmodels"
+	"harness_cli/internal/types"
 	"harness_cli/internal/validators"
 )
-
-// LiteralSecretFinder finds literal secrets in text. services.SecretScanner satisfies it.
-// This package never imports services, so the finder is declared here (an import cycle otherwise).
-type LiteralSecretFinder interface {
-	FindLiteralSecrets(text string) []sharedmodels.SecretMatch
-}
 
 // maxRedactionPasses bounds the repeat in RedactUntilStable. A marker can open a new word boundary,
 // so each key glued right after a redacted one needs one more pass.
@@ -26,13 +21,13 @@ const maxRedactionPasses = 16
 // redactingHandler hides secrets in every record before the next handler sees it.
 type redactingHandler struct {
 	next   slog.Handler
-	finder LiteralSecretFinder
+	finder types.LiteralSecretFinder
 }
 
 // RedactWithFinder replaces every range the finder returns with the redaction marker.
 // It sorts a copy of the matches and merges overlaps, so a fake finder cannot break it.
 // A nil finder hides the whole text (non-empty text becomes the marker).
-func RedactWithFinder(text string, finder LiteralSecretFinder) string {
+func RedactWithFinder(text string, finder types.LiteralSecretFinder) string {
 	if text == "" {
 		return ""
 	}
@@ -56,7 +51,7 @@ func RedactWithFinder(text string, finder LiteralSecretFinder) string {
 
 // RedactUntilStable repeats RedactWithFinder until the text stops changing, so a second call changes nothing.
 // Text that still changes after maxRedactionPasses passes is hidden whole (fail closed).
-func RedactUntilStable(text string, finder LiteralSecretFinder) string {
+func RedactUntilStable(text string, finder types.LiteralSecretFinder) string {
 	redacted := text
 	for pass := 0; pass < maxRedactionPasses; pass++ {
 		next := RedactWithFinder(redacted, finder)
@@ -108,17 +103,17 @@ func MergeSecretMatches(matches []sharedmodels.SecretMatch) []sharedmodels.Secre
 
 // NewRedactingHandler wraps next so that every message and attribute is redacted first.
 // A nil finder hides every message and text value (fail closed).
-func NewRedactingHandler(next slog.Handler, finder LiteralSecretFinder) slog.Handler {
+func NewRedactingHandler(next slog.Handler, finder types.LiteralSecretFinder) slog.Handler {
 	return &redactingHandler{next: next, finder: finder}
 }
 
 // NewRedacting is New with redaction (stderr, text format).
-func NewRedacting(level string, finder LiteralSecretFinder) *slog.Logger {
+func NewRedacting(level string, finder types.LiteralSecretFinder) *slog.Logger {
 	return NewRedactingWithWriter(os.Stderr, level, finder)
 }
 
 // NewRedactingWithWriter is NewWithWriter with redaction.
-func NewRedactingWithWriter(writer io.Writer, level string, finder LiteralSecretFinder) *slog.Logger {
+func NewRedactingWithWriter(writer io.Writer, level string, finder types.LiteralSecretFinder) *slog.Logger {
 	handlerOptions := &slog.HandlerOptions{Level: parseLogLevel(level)}
 	textHandler := slog.NewTextHandler(writer, handlerOptions)
 	return slog.New(NewRedactingHandler(textHandler, finder))
@@ -155,7 +150,7 @@ func (handler *redactingHandler) WithGroup(name string) slog.Handler {
 }
 
 // redactAttributes redacts a list of attributes.
-func redactAttributes(attrs []slog.Attr, finder LiteralSecretFinder) []slog.Attr {
+func redactAttributes(attrs []slog.Attr, finder types.LiteralSecretFinder) []slog.Attr {
 	redacted := make([]slog.Attr, 0, len(attrs))
 	for _, attr := range attrs {
 		redacted = append(redacted, redactAttribute(attr, finder))
@@ -164,7 +159,7 @@ func redactAttributes(attrs []slog.Attr, finder LiteralSecretFinder) []slog.Attr
 }
 
 // redactAttribute redacts one attribute: sensitive keys are hidden whole (groups too), other groups are walked, text is scanned.
-func redactAttribute(attr slog.Attr, finder LiteralSecretFinder) slog.Attr {
+func redactAttribute(attr slog.Attr, finder types.LiteralSecretFinder) slog.Attr {
 	value := attr.Value.Resolve()
 	if isSensitiveKeyName(attr.Key) {
 		return redactSensitiveValue(attr.Key, value)
@@ -186,7 +181,7 @@ func redactSensitiveValue(key string, value slog.Value) slog.Attr {
 }
 
 // redactValue scans text values; numbers, booleans, times and durations stay as they are.
-func redactValue(value slog.Value, finder LiteralSecretFinder) slog.Value {
+func redactValue(value slog.Value, finder types.LiteralSecretFinder) slog.Value {
 	if value.Kind() == slog.KindString {
 		return slog.StringValue(RedactUntilStable(value.String(), finder))
 	}

@@ -10,17 +10,11 @@ import (
 
 	"harness_cli/internal/apperrors/agenterrors"
 	"harness_cli/internal/requests"
-	"harness_cli/internal/services/agent"
+	"harness_cli/internal/types"
 )
 
 // compactLosslessArgument makes /compact run only the steps that lose nothing.
 const compactLosslessArgument = "lossless"
-
-// CompactionFinishedMessage is sent when /compact returns.
-type CompactionFinishedMessage struct {
-	Outcome agent.CompactionOutcome
-	Err     error
-}
 
 // runCompactCommand runs "/compact", "/compact lossless" or "/compact <what to keep>" on its own goroutine, like a
 // turn, so Esc can stop the summary call. arguments is everything after "/compact".
@@ -46,13 +40,13 @@ func (model *SessionModel) runCompactCommand(arguments string) tea.Cmd {
 	session := model.Session
 	compact := func() tea.Msg {
 		outcome, err := agentService.CompactSession(compactionContext, session, request)
-		return CompactionFinishedMessage{Outcome: outcome, Err: err}
+		return types.CompactionFinishedMessage{Outcome: outcome, Err: err}
 	}
 	return tea.Batch(compact, spinnerTick())
 }
 
 // handleCompactionFinished reports what /compact changed.
-func (model *SessionModel) handleCompactionFinished(message CompactionFinishedMessage) tea.Cmd {
+func (model *SessionModel) handleCompactionFinished(message types.CompactionFinishedMessage) tea.Cmd {
 	model.Busy = false
 	if model.CancelTurn != nil {
 		model.CancelTurn()
@@ -74,7 +68,7 @@ func (model *SessionModel) handleCompactionFinished(message CompactionFinishedMe
 }
 
 // compactionSummary says what each kind of step did, lossless first, with the size before and after.
-func compactionSummary(outcome agent.CompactionOutcome) string {
+func compactionSummary(outcome types.CompactionOutcome) string {
 	if outcome.Skipped {
 		return "Nothing to compact yet."
 	}

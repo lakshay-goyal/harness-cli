@@ -16,14 +16,13 @@ import (
 	"harness_cli/internal/models/intakemodels"
 	"harness_cli/internal/models/sharedmodels"
 	"harness_cli/internal/models/verifymodels"
-	"harness_cli/internal/repositories/intakerepositories"
-	"harness_cli/internal/repositories/sharedrepositories"
 	"harness_cli/internal/repositories/verifyrepositories"
 	"harness_cli/internal/requests"
 	"harness_cli/internal/services/build"
 	"harness_cli/internal/services/design"
 	"harness_cli/internal/services/shared"
 	"harness_cli/internal/services/simulate"
+	"harness_cli/internal/types"
 )
 
 // Texts the verify service writes into notes and failures.
@@ -40,51 +39,9 @@ const (
 	verifyJudgeFellBackValue      = "true"
 )
 
-// VerifyService runs the verification ladder (06-contracts.md §5).
-type VerifyService interface {
-	Verify(ctx context.Context, request requests.VerifyRequest) (*verifymodels.VerifyReport, error)
-	RunVerification(ctx context.Context, request requests.VerifyRequest) (VerifyOutcome, error)
-}
-
-// VerifyOutcome is one finished verify run.
-type VerifyOutcome struct {
-	Report         *verifymodels.VerifyReport
-	ReportPath     string // FORGE_DIR-relative, e.g. reports/verify-2026-11-28T09-00.json
-	HTMLReportPath string // "" when no HTML writer is configured
-	GateRecorded   bool   // verify_thresholds approved by this run
-}
-
-// VerifyHTMLWriter writes the HTML page of a saved report next to it and returns its path (S50).
-type VerifyHTMLWriter interface {
-	WriteHTMLReport(report *verifymodels.VerifyReport) (string, error)
-}
-
-// VerifyDependencies are the services the ladder calls. Only HTMLWriter and AgentEvalRunner may be nil.
-type VerifyDependencies struct {
-	PhaseService          shared.PhaseService                 // S03
-	SpecService           design.SpecService                  // S05
-	IntentRepository      intakerepositories.IntentRepository // S04
-	LintService           design.SpecLintService              // S12 (with the S22 and S23 rules)
-	CostService           shared.CostService                  // S22
-	NodeTestService       build.L1RunnerService               // S42
-	LLMEvalService        LLMEvalService                      // S40
-	TrajectoryEvalService TrajectoryEvalService               // S41
-	EvalRepository        verifyrepositories.EvalRepository   // S40; agent eval cases (R26)
-	EventRepository       sharedrepositories.EventRepository  // S07; which agent-eval runs exist (R26)
-	AgentEvalRunner       AgentEvalRunner                     // S58, wired by S61; nil = score recorded runs only (R28)
-	EdgeTestService       build.EdgeTestService               // S43
-	SimulationService     simulate.SimulationService          // S44
-	HolisticJudgeService  HolisticJudgeService                // S48
-	TraceabilityService   design.TraceabilityService          // S47
-	ReportRepository      verifyrepositories.ReportRepository // S21
-	HTMLWriter            VerifyHTMLWriter                    // S50; nil = no HTML page
-	Clock                 func() time.Time
-	Logger                *slog.Logger
-}
-
 // verifyService is the implementation of VerifyService. It keeps the dependencies exactly as they were given.
 type verifyService struct {
-	dependencies VerifyDependencies
+	dependencies types.VerifyDependencies
 	logger       *slog.Logger
 }
 
@@ -107,7 +64,7 @@ type verifyRun struct {
 }
 
 // NewVerifyService builds the ladder. It returns ErrVerifyMisconfigured naming the first nil dependency.
-func NewVerifyService(dependencies VerifyDependencies) (VerifyService, error) {
+func NewVerifyService(dependencies types.VerifyDependencies) (types.VerifyService, error) {
 	if err := guardVerifyDependencies(dependencies); err != nil {
 		return nil, err
 	}
@@ -122,28 +79,28 @@ func (service *verifyService) Verify(ctx context.Context, request requests.Verif
 
 // RunVerification is `forge verify`: it runs the ladder L0 → L4 bottom-up, saves the report and, on a passing
 // full run, approves the verify_thresholds gate. A failing verdict comes back with the outcome and its typed error.
-func (service *verifyService) RunVerification(ctx context.Context, request requests.VerifyRequest) (VerifyOutcome, error) {
+func (service *verifyService) RunVerification(ctx context.Context, request requests.VerifyRequest) (types.VerifyOutcome, error) {
 	// 1. Check the request, then load the spec, its hash and the intent before anything else.
 	if err := request.Validate(); err != nil {
-		return VerifyOutcome{}, err
+		return types.VerifyOutcome{}, err
 	}
 	run, err := service.loadVerifyRun(request)
 	if err != nil {
-		return VerifyOutcome{}, err
+		return types.VerifyOutcome{}, err
 	}
 	if err := guardVerifyNodesExist(run.spec, request); err != nil {
-		return VerifyOutcome{}, err
+		return types.VerifyOutcome{}, err
 	}
 
 	// 2. A full run starts the verify phase, which needs the build phase passed.
 	if err := service.startVerifyPhase(run); err != nil {
-		return VerifyOutcome{}, err
+		return types.VerifyOutcome{}, err
 	}
 
 	// 3. Run the ladder bottom-up. A layer starts only after the mandatory ones below it pass or warn.
 	//    Only a cancellation stops the run here; every other layer error becomes that layer's status.
 	if err := service.runLayersBottomUp(ctx, run); err != nil {
-		return VerifyOutcome{}, err
+		return types.VerifyOutcome{}, err
 	}
 
 	// 4. Build the report with its verdict and cost, then save the JSON report and the HTML page.
@@ -707,7 +664,7 @@ func (service *verifyService) runIntentLayer(ctx context.Context, run *verifyRun
 	}
 	judgeOutcome, err := service.dependencies.HolisticJudgeService.JudgeSimulation(ctx, run.simulationRunID)
 	if err != nil {
-		judgeOutcome = HolisticJudgeOutcome{}
+		judgeOutcome = types.HolisticJudgeOutcome{}
 		judgeOutcome.Layer, err = service.layerFromServiceError(verifymodels.LayerL4, err)
 		if err != nil {
 			return err
@@ -715,7 +672,7 @@ func (service *verifyService) runIntentLayer(ctx context.Context, run *verifyRun
 	}
 	nodeLayer := run.layers[verifymodels.LayerL1]
 	simulationLayer := run.layers[verifymodels.LayerL3]
-	evidence := design.TraceabilityEvidence{NodeTests: &nodeLayer, Simulation: &simulationLayer, Judge: &judgeOutcome.Layer}
+	evidence := types.TraceabilityEvidence{NodeTests: &nodeLayer, Simulation: &simulationLayer, Judge: &judgeOutcome.Layer}
 	traceabilityOutcome, err := service.dependencies.TraceabilityService.ScoreMatrix(ctx, evidence)
 	intentLayer := traceabilityOutcome.Layer
 	if err != nil {
@@ -788,13 +745,13 @@ func anyNodeJudgeFellBack(nodeLayer verifymodels.LayerResult) bool {
 
 // saveVerifyReport saves the JSON report, then writes the HTML page when a writer is configured (R19).
 // When only the HTML write fails, the outcome still holds the saved report and its path.
-func (service *verifyService) saveVerifyReport(report *verifymodels.VerifyReport) (VerifyOutcome, error) {
+func (service *verifyService) saveVerifyReport(report *verifymodels.VerifyReport) (types.VerifyOutcome, error) {
 	reportPath, err := service.dependencies.ReportRepository.SaveReport(report)
 	if err != nil {
 		service.logger.Error("could not save the verify report", "error", err)
-		return VerifyOutcome{}, monitorerrors.NewErrSavingReport(err)
+		return types.VerifyOutcome{}, monitorerrors.NewErrSavingReport(err)
 	}
-	outcome := VerifyOutcome{Report: report, ReportPath: reportPath}
+	outcome := types.VerifyOutcome{Report: report, ReportPath: reportPath}
 	if service.dependencies.HTMLWriter == nil {
 		return outcome, nil
 	}
@@ -809,7 +766,7 @@ func (service *verifyService) saveVerifyReport(report *verifymodels.VerifyReport
 
 // recordVerifyGate moves the verify phase after a full run (R20): a passing verdict approves verify_thresholds and
 // completes the phase; any other verdict blocks it. A partial run never touches the phase (D04).
-func (service *verifyService) recordVerifyGate(run *verifyRun, outcome *VerifyOutcome) error {
+func (service *verifyService) recordVerifyGate(run *verifyRun, outcome *types.VerifyOutcome) error {
 	if !run.request.IsFullRun() {
 		return nil
 	}

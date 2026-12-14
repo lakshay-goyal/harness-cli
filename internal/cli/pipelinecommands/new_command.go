@@ -7,12 +7,10 @@ import (
 
 	"github.com/spf13/cobra"
 
-	"harness_cli/internal/adapters/eventadapters"
 	"harness_cli/internal/adapters/prompteradapters"
 	"harness_cli/internal/cli/sharedcommands"
 	"harness_cli/internal/models/pipelinemodels"
-	"harness_cli/internal/services/pipeline"
-	"harness_cli/internal/services/shared"
+	"harness_cli/internal/types"
 )
 
 // The flags of `forge new`; `forge resume` and `forge research` share pipelineAnswersFlag.
@@ -22,7 +20,7 @@ const (
 )
 
 // NewNewCommand builds `forge new "<goal>" [--answers <file>] [--use-defaults]`. The wiring spec registers it.
-func NewNewCommand(pipelineService pipeline.PipelineService) *cobra.Command {
+func NewNewCommand(pipelineService types.PipelineService) *cobra.Command {
 	var answersPath string
 	var useDefaults bool
 
@@ -52,7 +50,7 @@ func NewNewCommand(pipelineService pipeline.PipelineService) *cobra.Command {
 
 // choosePipelinePrompter returns the answer-file prompter for --answers (its errors unchanged, also for a blank
 // path), else the terminal prompter.
-func choosePipelinePrompter(command *cobra.Command, answersPath string) (shared.Prompter, error) {
+func choosePipelinePrompter(command *cobra.Command, answersPath string) (types.Prompter, error) {
 	if !command.Flags().Changed(pipelineAnswersFlag) {
 		return sharedcommands.NewTerminalPrompter(command.InOrStdin(), command.OutOrStdout()), nil
 	}
@@ -75,7 +73,7 @@ func NewPipelineProgressPrinter(output io.Writer) *PipelineProgressPrinter {
 }
 
 // Emit prints one progress line. Events of other types and data it cannot read print nothing.
-func (printer *PipelineProgressPrinter) Emit(event eventadapters.Event) error {
+func (printer *PipelineProgressPrinter) Emit(event types.Event) error {
 	if event.Type != pipelinemodels.PipelineEventTypeStep && event.Type != pipelinemodels.PipelineEventTypeFinished {
 		return nil
 	}

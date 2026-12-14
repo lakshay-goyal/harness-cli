@@ -13,7 +13,7 @@ import (
 	"harness_cli/internal/models/agentmodels"
 	"harness_cli/internal/models/sharedmodels"
 	"harness_cli/internal/requests"
-	"harness_cli/internal/services/shared"
+	"harness_cli/internal/types"
 )
 
 // Limits of the end-of-session reflection.
@@ -40,17 +40,6 @@ const (
 // errNoJSONObject is the reason the reflection's answer cannot be read when it holds no JSON object.
 var errNoJSONObject = errors.New("the answer holds no JSON object")
 
-// ReflectionOutcome is what one end-of-session reflection changed.
-type ReflectionOutcome struct {
-	Skipped   bool // there was no new turn since the last reflection, so no model call was made
-	Saved     int
-	Updated   int
-	Forgotten int
-	Declined  int      // proposed changes the person said no to
-	Refused   []string // one line per operation memory refused, with the reason
-	Summary   string
-}
-
 // reflectionAnswer is the JSON the reflection prompt asks for. Each operation is read on its own, so one badly
 // shaped operation is refused alone instead of losing every other one.
 type reflectionAnswer struct {
@@ -71,24 +60,24 @@ type reflectionOperation struct {
 // changes. Each change is checked first, so the person is only asked about changes memory would accept; then the
 // person approves them through the prompter (unless SaveReflectionWithoutAsking), and only approved changes are
 // saved. The session summary is saved as an episode.
-func (service *AgentServiceImpl) ReflectOnSession(ctx context.Context, session *Session, prompter shared.Prompter) (ReflectionOutcome, error) {
+func (service *AgentServiceImpl) ReflectOnSession(ctx context.Context, session *types.Session, prompter types.Prompter) (types.ReflectionOutcome, error) {
 	// 1. Only reflect when the person said something since the last reflection.
 	if session.TurnCount <= session.ReflectedTurnCount {
-		return ReflectionOutcome{Skipped: true}, nil
+		return types.ReflectionOutcome{Skipped: true}, nil
 	}
 	// 2. Ask the model what to remember and forget.
 	answer, err := service.requestReflection(ctx, session)
 	if err != nil {
-		return ReflectionOutcome{}, err
+		return types.ReflectionOutcome{}, err
 	}
 	// 3. Read at most maxReflectionOperations changes, and set aside the ones memory would refuse.
-	outcome := ReflectionOutcome{Summary: strings.TrimSpace(answer.SessionSummary)}
+	outcome := types.ReflectionOutcome{Summary: strings.TrimSpace(answer.SessionSummary)}
 	operations := readReflectionOperations(answer.MemoryOperations, &outcome)
 	proposed := service.checkReflectionOperations(operations, &outcome)
 	// 4. Ask the person which changes to save.
 	approved, err := service.approveReflectionOperations(ctx, proposed, prompter)
 	if err != nil {
-		return ReflectionOutcome{}, err
+		return types.ReflectionOutcome{}, err
 	}
 	outcome.Declined = len(proposed) - len(approved)
 	// 5. Save the approved changes.
@@ -106,15 +95,15 @@ func (service *AgentServiceImpl) ReflectOnSession(ctx context.Context, session *
 }
 
 // requestReflection sends the memory and the conversation to the model and reads its JSON answer.
-func (service *AgentServiceImpl) requestReflection(ctx context.Context, session *Session) (reflectionAnswer, error) {
-	request := openrouteradapters.ChatRequest{
+func (service *AgentServiceImpl) requestReflection(ctx context.Context, session *types.Session) (reflectionAnswer, error) {
+	request := types.ChatRequest{
 		Model: session.Model,
-		Messages: []openrouteradapters.ChatMessage{
+		Messages: []types.ChatMessage{
 			{Role: openrouteradapters.ChatRoleSystem, Content: assets.AgentReflectionPrompt},
 			{Role: openrouteradapters.ChatRoleUser, Content: service.ReflectionInput(session)},
 		},
 	}
-	response, err := service.dependencies.ChatClient.StreamChat(ctx, request, func(openrouteradapters.ChatDelta) {})
+	response, err := service.dependencies.ChatClient.StreamChat(ctx, request, func(types.ChatDelta) {})
 	if err != nil {
 		if ctx.Err() != nil {
 			return reflectionAnswer{}, agenterrors.NewErrAgentTurnCancelled()
@@ -135,7 +124,7 @@ func (service *AgentServiceImpl) requestReflection(ctx context.Context, session 
 
 // ReflectionInput is the user message of the reflection: the memory as it is now, then the conversation, whose
 // oldest part is left out when it is longer than reflectionTranscriptPercent of the context window.
-func (service *AgentServiceImpl) ReflectionInput(session *Session) string {
+func (service *AgentServiceImpl) ReflectionInput(session *types.Session) string {
 	memoryNow := RenderMemoryNotes(service.dependencies.Memory.MemoryOverview())
 	conversation := session.Messages
 	if len(conversation) > 0 && conversation[0].Role == openrouteradapters.ChatRoleSystem {
@@ -165,7 +154,7 @@ func decodeReflectionAnswer(content string) (reflectionAnswer, error) {
 
 // readReflectionOperations reads each proposed change, at most maxReflectionOperations. A change that cannot be
 // read, and every change over the limit, is listed in the outcome as refused.
-func readReflectionOperations(rawOperations []json.RawMessage, outcome *ReflectionOutcome) []reflectionOperation {
+func readReflectionOperations(rawOperations []json.RawMessage, outcome *types.ReflectionOutcome) []reflectionOperation {
 	if len(rawOperations) > MaxReflectionOperations {
 		outcome.Refused = append(outcome.Refused, fmt.Sprintf("%d more changes were left out: at most %d are proposed at once",
 			len(rawOperations)-MaxReflectionOperations, MaxReflectionOperations))
@@ -185,7 +174,7 @@ func readReflectionOperations(rawOperations []json.RawMessage, outcome *Reflecti
 
 // checkReflectionOperations returns the changes memory would accept. A change it would refuse is listed in the
 // outcome with its reason, and is never shown to the person, so a proposed secret never reaches the screen.
-func (service *AgentServiceImpl) checkReflectionOperations(operations []reflectionOperation, outcome *ReflectionOutcome) []reflectionOperation {
+func (service *AgentServiceImpl) checkReflectionOperations(operations []reflectionOperation, outcome *types.ReflectionOutcome) []reflectionOperation {
 	accepted := []reflectionOperation{}
 	for _, operation := range operations {
 		var err error
@@ -210,7 +199,7 @@ func (service *AgentServiceImpl) checkReflectionOperations(operations []reflecti
 // approveReflectionOperations asks the person which proposed changes to save: one yes/no question for a single
 // change; for several, "all", "none", or one yes/no question per change. Esc while a question is open cancels the
 // whole reflection.
-func (service *AgentServiceImpl) approveReflectionOperations(ctx context.Context, proposed []reflectionOperation, prompter shared.Prompter) ([]reflectionOperation, error) {
+func (service *AgentServiceImpl) approveReflectionOperations(ctx context.Context, proposed []reflectionOperation, prompter types.Prompter) ([]reflectionOperation, error) {
 	if len(proposed) == 0 || service.dependencies.SaveReflectionWithoutAsking {
 		return proposed, nil
 	}
@@ -232,7 +221,7 @@ func (service *AgentServiceImpl) approveReflectionOperations(ctx context.Context
 }
 
 // approveEachOperation asks one yes/no question per change and returns the changes the person said yes to.
-func (service *AgentServiceImpl) approveEachOperation(ctx context.Context, proposed []reflectionOperation, prompter shared.Prompter) ([]reflectionOperation, error) {
+func (service *AgentServiceImpl) approveEachOperation(ctx context.Context, proposed []reflectionOperation, prompter types.Prompter) ([]reflectionOperation, error) {
 	approved := []reflectionOperation{}
 	for _, operation := range proposed {
 		question := sharedmodels.Question{
@@ -285,7 +274,7 @@ func (service *AgentServiceImpl) reflectionQuestionError(ctx context.Context, er
 
 // applyReflectionOperation saves one approved change and counts it in the outcome; a change that still fails (the
 // file is full, the entry is gone) is listed with its reason and never stops the others.
-func (service *AgentServiceImpl) applyReflectionOperation(operation reflectionOperation, outcome *ReflectionOutcome) {
+func (service *AgentServiceImpl) applyReflectionOperation(operation reflectionOperation, outcome *types.ReflectionOutcome) {
 	if operation.Action == reflectionActionForget {
 		if err := service.dependencies.Memory.Forget(forgetRequestOf(operation)); err != nil {
 			outcome.Refused = append(outcome.Refused, reflectionOperationLabel(operation)+": "+err.Error())

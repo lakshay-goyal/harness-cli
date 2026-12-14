@@ -9,6 +9,7 @@ import (
 	"time"
 
 	monitor "harness_cli/internal/services/monitor"
+	"harness_cli/internal/types"
 
 	"harness_cli/internal/models/deploymodels"
 	"harness_cli/internal/models/intakemodels"
@@ -119,15 +120,15 @@ func (service *postRunFakeMonitorService) CheckMonitors(ctx context.Context) (mo
 
 // postRunFakeFailureNotificationService records its requests and returns a set result and error.
 type postRunFakeFailureNotificationService struct {
-	result    monitor.FailureNotificationResult
+	result    types.FailureNotificationResult
 	err       error
-	requests  []monitor.FailureNotificationRequest
+	requests  []types.FailureNotificationRequest
 	contexts  []context.Context
 	callOrder *[]string
 }
 
 // NotifyAfterRun records the request.
-func (service *postRunFakeFailureNotificationService) NotifyAfterRun(ctx context.Context, request monitor.FailureNotificationRequest) (monitor.FailureNotificationResult, error) {
+func (service *postRunFakeFailureNotificationService) NotifyAfterRun(ctx context.Context, request types.FailureNotificationRequest) (types.FailureNotificationResult, error) {
 	service.requests = append(service.requests, request)
 	service.contexts = append(service.contexts, ctx)
 	if service.callOrder != nil {
@@ -138,7 +139,7 @@ func (service *postRunFakeFailureNotificationService) NotifyAfterRun(ctx context
 
 // postRunPathFailingFileStore wraps a store and fails chosen reads, appends and writes by path.
 type postRunPathFailingFileStore struct {
-	storage.FileStore
+	types.FileStore
 	failReadPath          string
 	failWritePath         string
 	failAppendPath        string
@@ -181,22 +182,22 @@ func (store *postRunPathFailingFileStore) AppendFile(relativePath string, data [
 // postRunHarness is a real FailureNotificationService on a memory store, plus handles to read and fill it.
 type postRunHarness struct {
 	memoryStore            *storage.MemoryFileStore
-	fileStore              storage.FileStore
-	intentRepository       intakerepositories.IntentRepository
-	runRepository          deployrepositories.RunRepository
-	notificationRepository monitorrepositories.NotificationRepository
+	fileStore              types.FileStore
+	intentRepository       types.IntentRepository
+	runRepository          types.RunRepository
+	notificationRepository types.NotificationRepository
 	logBuffer              *bytes.Buffer
 	clock                  func() time.Time
-	service                monitor.FailureNotificationService
+	service                types.FailureNotificationService
 }
 
 // postRunNewHarness builds the harness on the given store wrapper (nil means the plain memory store) and saves
 // an intent with the given policy (a nil policy saves no intent).
-func postRunNewHarness(t *testing.T, wrap func(storage.FileStore) storage.FileStore, policy *intakemodels.FailurePolicy) *postRunHarness {
+func postRunNewHarness(t *testing.T, wrap func(types.FileStore) types.FileStore, policy *intakemodels.FailurePolicy) *postRunHarness {
 	t.Helper()
 
 	memoryStore := storage.NewMemoryFileStore()
-	var fileStore storage.FileStore = memoryStore
+	var fileStore types.FileStore = memoryStore
 	if wrap != nil {
 		fileStore = wrap(memoryStore)
 	}
@@ -217,7 +218,7 @@ func postRunNewHarness(t *testing.T, wrap func(storage.FileStore) storage.FileSt
 			t.Fatalf("arrange: could not save the intent: %v", err)
 		}
 	}
-	service, err := monitor.NewFailureNotificationService(monitor.FailureNotificationDependencies{
+	service, err := monitor.NewFailureNotificationService(types.FailureNotificationDependencies{
 		IntentRepository:       harness.intentRepository,
 		RunRepository:          harness.runRepository,
 		NotificationRepository: harness.notificationRepository,

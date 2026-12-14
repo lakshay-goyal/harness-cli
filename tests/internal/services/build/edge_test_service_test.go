@@ -9,6 +9,7 @@ import (
 	"testing"
 
 	build "harness_cli/internal/services/build"
+	"harness_cli/internal/types"
 
 	"harness_cli/internal/apperrors/designerrors"
 	"harness_cli/internal/apperrors/sharederrors"
@@ -160,7 +161,7 @@ func newEdgeFakeRunner() *fakeEdgeTestFileRunner {
 }
 
 // newEdgeServiceForTest builds the edge service on a spec held in its own memory store and a project store for the files.
-func newEdgeServiceForTest(t *testing.T, specText string, runner build.EdgeTestFileRunner, projectStore storage.FileStore, settings build.EdgeTestSettings) build.EdgeTestService {
+func newEdgeServiceForTest(t *testing.T, specText string, runner types.EdgeTestFileRunner, projectStore types.FileStore, settings types.EdgeTestSettings) types.EdgeTestService {
 	t.Helper()
 
 	specStore := newMemoryStoreWithText(t, edgeSpecPathInStore, specText)
@@ -196,7 +197,7 @@ func edgeAssertStatuses(t *testing.T, edges []verifymodels.EdgeResult, expected 
 }
 
 // edgeAssertNoFiles checks that nothing was written under the project store.
-func edgeAssertNoFiles(t *testing.T, projectStore storage.FileStore) {
+func edgeAssertNoFiles(t *testing.T, projectStore types.FileStore) {
 	t.Helper()
 
 	for _, directory := range []string{build.EdgeTestDirectory, "tests", ""} {
@@ -560,7 +561,7 @@ func edgeSplitTemplate(t *testing.T) (string, string) {
 }
 
 // edgeReadCase reads a generated test file, checks that it is the template around one JSON literal, and decodes the literal.
-func edgeReadCase(t *testing.T, projectStore storage.FileStore, path string) (string, edgeCaseJSONForTest) {
+func edgeReadCase(t *testing.T, projectStore types.FileStore, path string) (string, edgeCaseJSONForTest) {
 	t.Helper()
 
 	fileBytes, err := projectStore.ReadFile(path)

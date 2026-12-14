@@ -9,6 +9,7 @@ import (
 	"harness_cli/internal/models/sharedmodels"
 	"harness_cli/internal/services/design"
 	"harness_cli/internal/services/research"
+	"harness_cli/internal/types"
 )
 
 // Why a claim was due for a re-check.
@@ -22,17 +23,9 @@ const (
 // claimRecheckMonths is how old a confirmation may get before the claim is due again.
 const claimRecheckMonths = 12
 
-// DueClaim is one claim that needs a re-check and why.
-type DueClaim struct {
-	Claim      researchmodels.Claim
-	Reason     string   // ClaimDueReason...
-	BoundNodes []string // RateLimitBoundNodes
-	position   int      // index in the saved claims, so a save puts the claim back in its place
-}
-
 // SelectDueClaims returns the claims that need a re-check, in input order. spec may be nil.
-func SelectDueClaims(claims []researchmodels.Claim, spec *designmodels.WorkflowSpec, all bool, now time.Time) []DueClaim {
-	dueClaims := []DueClaim{}
+func SelectDueClaims(claims []researchmodels.Claim, spec *designmodels.WorkflowSpec, all bool, now time.Time) []types.DueClaim {
+	dueClaims := []types.DueClaim{}
 	cutoff := now.UTC().AddDate(0, -claimRecheckMonths, 0)
 	for position, claim := range claims {
 		if claim.Status == researchmodels.ClaimStatusRejected {
@@ -44,7 +37,7 @@ func SelectDueClaims(claims []researchmodels.Claim, spec *designmodels.WorkflowS
 		if reason == "" {
 			continue
 		}
-		dueClaims = append(dueClaims, DueClaim{Claim: claim, Reason: reason, BoundNodes: boundNodes, position: position})
+		dueClaims = append(dueClaims, types.DueClaim{Claim: claim, Reason: reason, BoundNodes: boundNodes, Position: position})
 	}
 	return dueClaims
 }
@@ -92,7 +85,7 @@ const (
 )
 
 // DecodeClaimRecheckOutput returns the one claim, nil for an empty list, or the first broken rule's path.
-func DecodeClaimRecheckOutput(outputJSON []byte, facet string) (*ClaimRecheckOutputClaim, string) {
+func DecodeClaimRecheckOutput(outputJSON []byte, facet string) (*types.ClaimRecheckOutputClaim, string) {
 	output, isOneObject := decodeClaimRecheckObject(outputJSON)
 	if !isOneObject {
 		return nil, claimRecheckPathOutput
@@ -113,10 +106,10 @@ func DecodeClaimRecheckOutput(outputJSON []byte, facet string) (*ClaimRecheckOut
 }
 
 // checkClaimRecheckAnswer applies S30's field rules to the answered claim and returns the broken path, or "".
-func checkClaimRecheckAnswer(answer ClaimRecheckOutputClaim) string {
-	facetClaim := research.FacetClaimOutput{Claim: answer.Claim, Level: answer.Level, AppliesTo: answer.AppliesTo}
+func checkClaimRecheckAnswer(answer types.ClaimRecheckOutputClaim) string {
+	facetClaim := types.FacetClaimOutput{Claim: answer.Claim, Level: answer.Level, AppliesTo: answer.AppliesTo}
 	for _, source := range answer.Sources {
-		facetClaim.Sources = append(facetClaim.Sources, research.FacetSourceOutput(source))
+		facetClaim.Sources = append(facetClaim.Sources, types.FacetSourceOutput(source))
 	}
 	problem := research.CheckFacetClaim(facetClaim, claimRecheckPathFirst)
 	if problem == "" {

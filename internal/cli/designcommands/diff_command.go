@@ -11,7 +11,7 @@ import (
 	"harness_cli/internal/cli/sharedcommands"
 	"harness_cli/internal/dtos/designdtos"
 	"harness_cli/internal/mappers/designmappers"
-	"harness_cli/internal/services/design"
+	"harness_cli/internal/types"
 )
 
 // Layout of the forge diff text (spec S38 §4.9).
@@ -22,7 +22,7 @@ const (
 )
 
 // NewDiffCommand builds `forge diff <a> <b> [--json]`: two saved design variants side by side.
-func NewDiffCommand(designService design.DesignService) *cobra.Command {
+func NewDiffCommand(designService types.DesignService) *cobra.Command {
 	var printJSON bool
 
 	diffCommand := &cobra.Command{

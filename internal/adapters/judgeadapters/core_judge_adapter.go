@@ -7,6 +7,7 @@ import (
 	"harness_cli/internal/adapters/eventadapters"
 	"harness_cli/internal/apperrors/verifyerrors"
 	"harness_cli/internal/models/sharedmodels"
+	"harness_cli/internal/types"
 )
 
 // coreJudgeSystemPrompt is the system prompt of the core judge.
@@ -14,44 +15,44 @@ const coreJudgeSystemPrompt = "You are Forge's judge. You have no tools and no h
 
 // coreJudgeAdapter asks the agent core for a verdict in a fresh context with no tools.
 type coreJudgeAdapter struct {
-	core         coreadapters.CoreAdapter
+	core         types.CoreAdapter
 	judgeProfile sharedmodels.AgentProfile
 }
 
 // NewCoreJudgeAdapter returns a judge that asks the agent core in a fresh context with no tools.
-func NewCoreJudgeAdapter(core coreadapters.CoreAdapter, judgeProfile sharedmodels.AgentProfile) JudgeAdapter {
+func NewCoreJudgeAdapter(core types.CoreAdapter, judgeProfile sharedmodels.AgentProfile) types.JudgeAdapter {
 	return &coreJudgeAdapter{core: core, judgeProfile: judgeProfile}
 }
 
 // Judge asks the core for one verdict.
-func (adapter *coreJudgeAdapter) Judge(ctx context.Context, request JudgeRequest) (JudgeResult, error) {
+func (adapter *coreJudgeAdapter) Judge(ctx context.Context, request types.JudgeRequest) (types.JudgeResult, error) {
 	// 1. Check the request before anything is created.
 	if err := guardJudgeRequest(request); err != nil {
-		return JudgeResult{}, err
+		return types.JudgeResult{}, err
 	}
 	prompt, err := buildJudgePrompt(request)
 	if err != nil {
-		return JudgeResult{}, err
+		return types.JudgeResult{}, err
 	}
 
 	// 2. Make an empty private working folder, so the judge cannot read builder files.
 	folder, err := makePrivateJudgeFolder()
 	if err != nil {
-		return JudgeResult{}, err
+		return types.JudgeResult{}, err
 	}
 	defer removeJudgeFolder(folder)
 
 	// 3. Run the core once, with no tools and no resumed session.
 	runResult, err := adapter.core.Run(ctx, adapter.buildRunRequest(request, prompt, folder), discardEventSink{})
 	if err != nil {
-		return JudgeResult{}, err
+		return types.JudgeResult{}, err
 	}
 
 	// 4. Accept only a completed run that holds a JSON object.
 	if err := guardCoreVerdict(runResult); err != nil {
-		return JudgeResult{}, err
+		return types.JudgeResult{}, err
 	}
-	return JudgeResult{
+	return types.JudgeResult{
 		VerdictJSON: runResult.StructuredOutputJSON,
 		ModelFamily: ModelFamilyAnthropic,
 		Usage:       runResult.Usage,
@@ -59,12 +60,12 @@ func (adapter *coreJudgeAdapter) Judge(ctx context.Context, request JudgeRequest
 }
 
 // buildRunRequest builds the core run request of spec section 4.4.
-func (adapter *coreJudgeAdapter) buildRunRequest(request JudgeRequest, prompt string, folder string) coreadapters.AgentRunRequest {
+func (adapter *coreJudgeAdapter) buildRunRequest(request types.JudgeRequest, prompt string, folder string) types.AgentRunRequest {
 	model := request.Model
 	if model == "" {
 		model = adapter.judgeProfile.Model
 	}
-	return coreadapters.AgentRunRequest{
+	return types.AgentRunRequest{
 		RunID:            request.RunID,
 		ProfileName:      adapter.judgeProfile.Name,
 		SystemPrompt:     coreJudgeSystemPrompt,
@@ -81,7 +82,7 @@ func (adapter *coreJudgeAdapter) buildRunRequest(request JudgeRequest, prompt st
 }
 
 // guardCoreVerdict checks that the run completed and gave one JSON object.
-func guardCoreVerdict(runResult coreadapters.AgentRunResult) error {
+func guardCoreVerdict(runResult types.AgentRunResult) error {
 	if runResult.StopReason != coreadapters.StopReasonCompleted {
 		return verifyerrors.NewErrJudgeVerdictInvalid(coreJudgeName, "stop reason "+runResult.StopReason)
 	}
@@ -95,6 +96,6 @@ func guardCoreVerdict(runResult coreadapters.AgentRunResult) error {
 type discardEventSink struct{}
 
 // Emit drops the event.
-func (sink discardEventSink) Emit(event eventadapters.Event) error {
+func (sink discardEventSink) Emit(event types.Event) error {
 	return nil
 }

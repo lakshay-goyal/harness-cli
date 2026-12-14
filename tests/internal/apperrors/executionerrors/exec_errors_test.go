@@ -7,6 +7,7 @@ import (
 	executionerrors "harness_cli/internal/apperrors/executionerrors"
 
 	"harness_cli/internal/apperrors/sharederrors"
+	"harness_cli/internal/types"
 )
 
 // T24 (S72 R06, §4.8): every exec error keeps its exit code, error code and message, and wrapping errors unwrap.
@@ -100,7 +101,7 @@ func TestExecErrorsHaveExitCodesAndMessages(t *testing.T) {
 	for _, testCase := range testCases {
 		t.Run(testCase.name, func(t *testing.T) {
 			actualExitCode := sharederrors.ExitCodeFor(testCase.err)
-			var errorCoder sharederrors.ErrorCoder
+			var errorCoder types.ErrorCoder
 			isErrorCoder := errors.As(testCase.err, &errorCoder)
 
 			if actualExitCode != testCase.expectedExitCode {

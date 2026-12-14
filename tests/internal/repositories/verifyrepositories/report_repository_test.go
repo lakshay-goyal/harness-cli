@@ -15,6 +15,7 @@ import (
 	_ "time/tzdata" // Europe/Berlin must load even on machines without a zoneinfo folder
 
 	verifyrepositories "harness_cli/internal/repositories/verifyrepositories"
+	"harness_cli/internal/types"
 
 	"harness_cli/internal/apperrors/monitorerrors"
 	"harness_cli/internal/apperrors/sharederrors"
@@ -301,7 +302,7 @@ func TestFindLatestReportPicksTheNewestReportName(t *testing.T) {
 
 	for _, testCase := range testCases {
 		memoryStore := reportTestStoreWith(t, testCase.reportNames, testCase.ignoredNames)
-		fileStores := map[string]storage.FileStore{
+		fileStores := map[string]types.FileStore{
 			"root-relative paths": memoryStore,
 			"bare names":          reportBareNameListFileStore{MemoryFileStore: memoryStore},
 		}
@@ -529,7 +530,7 @@ func TestReportErrorsReportTheirExitAndErrorCodes(t *testing.T) {
 			if actualExit := sharederrors.ExitCodeFor(testCase.err); actualExit != testCase.expectedExit {
 				t.Errorf("expected exit %d, got %d", testCase.expectedExit, actualExit)
 			}
-			errorCoder, isErrorCoder := testCase.err.(sharederrors.ErrorCoder)
+			errorCoder, isErrorCoder := testCase.err.(types.ErrorCoder)
 			if !isErrorCoder || errorCoder.ErrorCode() != testCase.expectedCode {
 				t.Errorf("expected error code %q", testCase.expectedCode)
 			}
@@ -741,7 +742,7 @@ func reportTestJSON(t *testing.T, workflow string, schemaVersion int) []byte {
 }
 
 // reportTestWriteFile writes one file straight into the store, failing the test on error.
-func reportTestWriteFile(t *testing.T, fileStore storage.FileStore, relativePath string, data []byte) {
+func reportTestWriteFile(t *testing.T, fileStore types.FileStore, relativePath string, data []byte) {
 	t.Helper()
 	if err := fileStore.WriteFile(relativePath, data); err != nil {
 		t.Fatalf("could not write %s: %v", relativePath, err)
@@ -768,7 +769,7 @@ func reportTestNumberedPath(number int) string {
 }
 
 // reportExpectMissing fails the test when the file exists.
-func reportExpectMissing(t *testing.T, fileStore storage.FileStore, relativePath string) {
+func reportExpectMissing(t *testing.T, fileStore types.FileStore, relativePath string) {
 	t.Helper()
 	if exists, _ := fileStore.FileExists(relativePath); exists {
 		t.Errorf("expected %s not to exist", relativePath)
@@ -776,7 +777,7 @@ func reportExpectMissing(t *testing.T, fileStore storage.FileStore, relativePath
 }
 
 // reportExpectNoReports fails the test when anything was written to reports/.
-func reportExpectNoReports(t *testing.T, fileStore storage.FileStore) {
+func reportExpectNoReports(t *testing.T, fileStore types.FileStore) {
 	t.Helper()
 	files, err := fileStore.ListFiles("reports")
 	if err != nil || len(files) != 0 {

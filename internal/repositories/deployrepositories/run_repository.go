@@ -9,7 +9,7 @@ import (
 
 	"harness_cli/internal/apperrors/deployerrors"
 	"harness_cli/internal/models/deploymodels"
-	"harness_cli/internal/storage"
+	"harness_cli/internal/types"
 )
 
 // The files of the run index and of one run (S51 §4.2, S27 §4.4).
@@ -22,26 +22,12 @@ const (
 	runTraceSchemaVersion = 1
 )
 
-// RunRepository appends to the run index and reads what the runtime wrote for each run.
-type RunRepository interface {
-	AppendRunIndexEntry(entry deploymodels.RunIndexEntry) error
-	// ListRunIndexEntries returns every index line in file order; a missing index is empty.
-	ListRunIndexEntries() ([]deploymodels.RunIndexEntry, error)
-	// FindRuntimeRunRecord returns an fs.ErrNotExist error when runs/<id>/run.json is missing.
-	FindRuntimeRunRecord(runID string) (*deploymodels.RuntimeRunRecord, error)
-	// FindTraceSpans returns the run's trace lines; a missing trace is empty.
-	FindTraceSpans(runID string) ([]deploymodels.TraceSpan, error)
-	AppendRunOutput(runID string, text string) error
-	// FindRunOutput returns runs/<id>/output.log; a missing file is "".
-	FindRunOutput(runID string) (string, error)
-}
-
 type runRepository struct {
-	fileStore storage.FileStore
+	fileStore types.FileStore
 }
 
 // NewRunRepository creates a RunRepository on top of any FileStore.
-func NewRunRepository(fileStore storage.FileStore) RunRepository {
+func NewRunRepository(fileStore types.FileStore) types.RunRepository {
 	return &runRepository{fileStore: fileStore}
 }
 

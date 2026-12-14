@@ -4,6 +4,7 @@ import (
 	"strings"
 
 	"harness_cli/internal/apperrors/sharederrors"
+	"harness_cli/internal/types"
 )
 
 // Judge names FORGE_JUDGE accepts.
@@ -29,26 +30,14 @@ const judgeScriptRequiredReason = "is required when FORGE_JUDGE is scripted"
 // allowedJudges lists every value FORGE_JUDGE may have.
 var allowedJudges = []string{JudgeCodex, JudgeCore, JudgeScripted}
 
-// JudgeConfig is the judge settings.
-type JudgeConfig struct {
-	// Judge is which judge gives verdicts: codex, core or scripted.
-	Judge string
-	// CodexCommand is the program that runs codex.
-	CodexCommand string
-	// FallbackModel is the model of the core judge used when codex is missing.
-	FallbackModel string
-	// ScriptPath is the script the scripted judge replays (only used when Judge is scripted).
-	ScriptPath string
-}
-
 // LoadJudgeConfig reads the judge settings from the environment.
-func LoadJudgeConfig() (JudgeConfig, error) {
+func LoadJudgeConfig() (types.JudgeConfig, error) {
 	judge, err := ReadChoiceEnvOrDefault(JudgeEnvName, DefaultJudge, allowedJudges)
 	if err != nil {
-		return JudgeConfig{}, err
+		return types.JudgeConfig{}, err
 	}
 
-	judgeConfig := JudgeConfig{
+	judgeConfig := types.JudgeConfig{
 		Judge:         judge,
 		CodexCommand:  readEnvOrDefault(CodexCommandEnvName, DefaultCodexCommand),
 		FallbackModel: readEnvOrDefault(JudgeFallbackModelEnvName, DefaultJudgeFallbackModel),
@@ -56,7 +45,7 @@ func LoadJudgeConfig() (JudgeConfig, error) {
 	}
 
 	if judgeConfig.Judge == JudgeScripted && strings.TrimSpace(judgeConfig.ScriptPath) == "" {
-		return JudgeConfig{}, sharederrors.NewErrInvalidInput(CoreScriptEnvName, judgeScriptRequiredReason)
+		return types.JudgeConfig{}, sharederrors.NewErrInvalidInput(CoreScriptEnvName, judgeScriptRequiredReason)
 	}
 	return judgeConfig, nil
 }

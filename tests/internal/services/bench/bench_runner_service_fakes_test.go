@@ -14,8 +14,8 @@ import (
 	"time"
 
 	bench "harness_cli/internal/services/bench"
+	"harness_cli/internal/types"
 
-	"harness_cli/internal/adapters/processadapters"
 	"harness_cli/internal/models/benchmodels"
 	"harness_cli/internal/models/designmodels"
 	"harness_cli/internal/models/sharedmodels"
@@ -73,7 +73,7 @@ type benchRunnerStep struct {
 	cancelRun    bool          // when true, the run's context is cancelled and context.Canceled returned
 	advanceClock time.Duration // how far the fake clock moves while the child runs
 	sleep        time.Duration // how long the child takes in real time (parallelism test)
-	onRun        func(request processadapters.ProcessRequest)
+	onRun        func(request types.ProcessRequest)
 }
 
 // benchRunnerDefaultStep is a child that prints two JSONL lines and exits 0.
@@ -87,7 +87,7 @@ type benchRunnerFakeProcessRunner struct {
 	knownBinaries map[string]bool
 	lookPathed    []string
 	steps         map[string]benchRunnerStep
-	requests      []processadapters.ProcessRequest
+	requests      []types.ProcessRequest
 	running       int
 	maxRunning    int
 	cancelRun     context.CancelFunc
@@ -107,7 +107,7 @@ func (runner *benchRunnerFakeProcessRunner) LookPath(program string) (string, er
 }
 
 // Run records the request, plays the task's step and returns its result.
-func (runner *benchRunnerFakeProcessRunner) Run(ctx context.Context, request processadapters.ProcessRequest) (processadapters.ProcessResult, error) {
+func (runner *benchRunnerFakeProcessRunner) Run(ctx context.Context, request types.ProcessRequest) (types.ProcessResult, error) {
 	step := runner.startRun(request)
 	defer runner.finishRun()
 
@@ -122,12 +122,12 @@ func (runner *benchRunnerFakeProcessRunner) Run(ctx context.Context, request pro
 	}
 	if step.cancelRun {
 		runner.cancelRun()
-		return processadapters.ProcessResult{}, context.Canceled
+		return types.ProcessResult{}, context.Canceled
 	}
 	if step.err != nil {
-		return processadapters.ProcessResult{}, step.err
+		return types.ProcessResult{}, step.err
 	}
-	return processadapters.ProcessResult{
+	return types.ProcessResult{
 		ExitCode:        step.exitCode,
 		Stdout:          []byte(step.stdout),
 		Stderr:          []byte(step.stderr),
@@ -136,7 +136,7 @@ func (runner *benchRunnerFakeProcessRunner) Run(ctx context.Context, request pro
 }
 
 // startRun records the request, counts it as running and returns the step of its task.
-func (runner *benchRunnerFakeProcessRunner) startRun(request processadapters.ProcessRequest) benchRunnerStep {
+func (runner *benchRunnerFakeProcessRunner) startRun(request types.ProcessRequest) benchRunnerStep {
 	runner.mutex.Lock()
 	defer runner.mutex.Unlock()
 
@@ -169,7 +169,7 @@ func (runner *benchRunnerFakeProcessRunner) runCount() int {
 }
 
 // requestFor returns the request of a task, and whether there was one.
-func (runner *benchRunnerFakeProcessRunner) requestFor(taskID string) (processadapters.ProcessRequest, bool) {
+func (runner *benchRunnerFakeProcessRunner) requestFor(taskID string) (types.ProcessRequest, bool) {
 	runner.mutex.Lock()
 	defer runner.mutex.Unlock()
 
@@ -178,11 +178,11 @@ func (runner *benchRunnerFakeProcessRunner) requestFor(taskID string) (processad
 			return request, true
 		}
 	}
-	return processadapters.ProcessRequest{}, false
+	return types.ProcessRequest{}, false
 }
 
 // benchRunnerTaskIDOf reads the task id from the request's working directory <task>/workspace.
-func benchRunnerTaskIDOf(request processadapters.ProcessRequest) string {
+func benchRunnerTaskIDOf(request types.ProcessRequest) string {
 	return filepath.Base(filepath.Dir(request.WorkingDirectory))
 }
 
@@ -348,11 +348,11 @@ type benchRunnerFixture struct {
 	clock                 *benchRunnerClock
 	logOutput             *bytes.Buffer
 	randomSource          io.Reader
-	settings              bench.BenchRunnerSettings
+	settings              types.BenchRunnerSettings
 	runContext            context.Context
 	cancelRunContext      context.CancelFunc
-	openTaskDirectoryHook func(absoluteDirectory string) benchrepositories.BenchTaskRepository
-	projectStoreOverride  storage.FileStore // when set, the runner saves here instead of fileStore
+	openTaskDirectoryHook func(absoluteDirectory string) types.BenchTaskRepository
+	projectStoreOverride  types.FileStore // when set, the runner saves here instead of fileStore
 	loginService          *testutil.FakeLoginService
 	taskCredentials       *benchTaskCredentialsStores
 }
@@ -365,7 +365,7 @@ type benchTaskCredentialsStores struct {
 }
 
 // Open returns a credentials repository on the memory store of that forge folder.
-func (stores *benchTaskCredentialsStores) Open(absoluteForgeDirectory string) sharedrepositories.CredentialsRepository {
+func (stores *benchTaskCredentialsStores) Open(absoluteForgeDirectory string) types.CredentialsRepository {
 	stores.mutex.Lock()
 	defer stores.mutex.Unlock()
 
@@ -397,7 +397,7 @@ func newBenchRunnerFixture(t *testing.T, tasks ...benchmodels.BenchTask) *benchR
 		clock:               clock,
 		logOutput:           &bytes.Buffer{},
 		randomSource:        benchRunnerRandomSource(),
-		settings: bench.BenchRunnerSettings{
+		settings: types.BenchRunnerSettings{
 			ProjectDirectory: benchRunnerProjectDirectory,
 			ForgeDirectory:   benchRunnerForgeDirectory,
 			ForgeBinaryPath:  benchRunnerBinaryPath,
@@ -423,7 +423,7 @@ func benchRunnerRepositoryOf(tasks []benchmodels.BenchTask) *benchRunnerFakeTask
 }
 
 // openTaskDirectory records the folder and returns the directory repository (or the hook's repository).
-func (fixture *benchRunnerFixture) openTaskDirectory(absoluteDirectory string) benchrepositories.BenchTaskRepository {
+func (fixture *benchRunnerFixture) openTaskDirectory(absoluteDirectory string) types.BenchTaskRepository {
 	fixture.openedDirectories = append(fixture.openedDirectories, absoluteDirectory)
 	if fixture.openTaskDirectoryHook != nil {
 		return fixture.openTaskDirectoryHook(absoluteDirectory)
@@ -432,12 +432,12 @@ func (fixture *benchRunnerFixture) openTaskDirectory(absoluteDirectory string) b
 }
 
 // service builds the real runner on the fixture's fakes.
-func (fixture *benchRunnerFixture) service() bench.BenchRunnerService {
-	var projectStore storage.FileStore = fixture.fileStore
+func (fixture *benchRunnerFixture) service() types.BenchRunnerService {
+	var projectStore types.FileStore = fixture.fileStore
 	if fixture.projectStoreOverride != nil {
 		projectStore = fixture.projectStoreOverride
 	}
-	dependencies := bench.BenchRunnerDependencies{
+	dependencies := types.BenchRunnerDependencies{
 		ProcessRunner:          fixture.processRunner,
 		BenchRunRepository:     benchrepositories.NewBenchRunRepository(projectStore),
 		EmbeddedTaskRepository: fixture.embeddedRepository,
@@ -461,7 +461,7 @@ func benchRunnerOptions() benchmodels.BenchRunOptions {
 }
 
 // benchRunnerReadSavedRun decodes the run.json saved in the store, or fails the test.
-func benchRunnerReadSavedRun(t *testing.T, fileStore storage.FileStore, runFilePath string) benchmodels.BenchRun {
+func benchRunnerReadSavedRun(t *testing.T, fileStore types.FileStore, runFilePath string) benchmodels.BenchRun {
 	t.Helper()
 
 	run, err := benchRunnerDecodeRunFile(fileStore, runFilePath)
@@ -472,7 +472,7 @@ func benchRunnerReadSavedRun(t *testing.T, fileStore storage.FileStore, runFileP
 }
 
 // benchRunnerDecodeRunFile decodes the run.json saved in the store; safe to call from a fake child's goroutine.
-func benchRunnerDecodeRunFile(fileStore storage.FileStore, runFilePath string) (benchmodels.BenchRun, error) {
+func benchRunnerDecodeRunFile(fileStore types.FileStore, runFilePath string) (benchmodels.BenchRun, error) {
 	var run benchmodels.BenchRun
 	runBytes, err := fileStore.ReadFile(runFilePath)
 	if err != nil {

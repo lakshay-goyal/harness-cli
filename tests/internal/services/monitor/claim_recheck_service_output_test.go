@@ -7,6 +7,7 @@ import (
 	"time"
 
 	monitor "harness_cli/internal/services/monitor"
+	"harness_cli/internal/types"
 
 	"harness_cli/internal/models/researchmodels"
 	"harness_cli/internal/testutil"
@@ -83,10 +84,10 @@ func TestClaimRecheckCandidateKeepsIdentityAndResetsVerification(t *testing.T) {
 	oldClaim.Corroboration = 3
 	oldClaim.SchemaVersion = researchmodels.CurrentClaimSchemaVersion
 	oldClaim.AppliesTo = []string{"publish", "draft"}
-	answer := monitor.ClaimRecheckOutputClaim{
+	answer := types.ClaimRecheckOutputClaim{
 		Claim: "  New text  ",
 		Level: researchmodels.ClaimLevelMust,
-		Sources: []monitor.ClaimRecheckOutputSource{
+		Sources: []types.ClaimRecheckOutputSource{
 			{URL: "https://example.com/a", Quote: "quote a", Published: "2026-10", Primary: true},
 			{URL: "https://example.com/b", Quote: "quote b"},
 		},
@@ -126,7 +127,7 @@ func TestClaimRecheckCandidateKeepsIdentityAndResetsVerification(t *testing.T) {
 // T26 (E14): a clock in another zone still stamps today's UTC date.
 func TestClaimRecheckCandidateUsesTheUTCDate(t *testing.T) {
 	lateEvening := testutil.FixedTime.Add(15 * time.Hour) // 2026-11-29 00:00 UTC
-	answer := monitor.ClaimRecheckOutputClaim{Claim: "A", Level: "must", Sources: []monitor.ClaimRecheckOutputSource{{URL: "https://example.com/a", Quote: "q"}}}
+	answer := types.ClaimRecheckOutputClaim{Claim: "A", Level: "must", Sources: []types.ClaimRecheckOutputSource{{URL: "https://example.com/a", Quote: "q"}}}
 	zones := []*time.Location{time.FixedZone("minus12", -12*3600), time.FixedZone("plus14", 14*3600)}
 	for _, zone := range zones {
 		candidate := monitor.NewClaimRecheckCandidate(testutil.NewTestClaim("C1", researchmodels.ClaimFacetPlatform, "must"), answer, lateEvening.In(zone))

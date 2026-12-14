@@ -7,6 +7,7 @@ import (
 	"testing"
 
 	shared "harness_cli/internal/services/shared"
+	"harness_cli/internal/types"
 
 	"harness_cli/internal/apperrors/sharederrors"
 	"harness_cli/internal/models/sharedmodels"
@@ -17,7 +18,7 @@ import (
 )
 
 // newTestLoginService builds a login service on the given store and key checker.
-func newTestLoginService(fileStore storage.SecretFileStore, keyChecker *testutil.FakeKeyChecker) shared.LoginService {
+func newTestLoginService(fileStore types.SecretFileStore, keyChecker *testutil.FakeKeyChecker) types.LoginService {
 	return shared.NewLoginService(sharedrepositories.NewCredentialsRepository(fileStore), keyChecker, testutil.DiscardLogger())
 }
 

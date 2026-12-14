@@ -10,6 +10,7 @@ import (
 	"harness_cli/internal/apperrors/sharederrors"
 	"harness_cli/internal/models/benchmodels"
 	"harness_cli/internal/services/bench"
+	"harness_cli/internal/types"
 )
 
 // benchSummaryColumnGap is the space between two columns of the bench run summary.
@@ -20,7 +21,7 @@ const benchSummaryNoDetail = "-"
 
 // NewBenchCommand returns `forge bench` with its `run` sub-command; wiring adds `score` (S66) and `ab` (S70).
 // On its own it prints help that lists the sub-commands.
-func NewBenchCommand(benchRunnerService bench.BenchRunnerService) *cobra.Command {
+func NewBenchCommand(benchRunnerService types.BenchRunnerService) *cobra.Command {
 	benchCommand := &cobra.Command{
 		Use:   "bench",
 		Short: "Run the ForgeBench tasks and keep their results",
@@ -32,7 +33,7 @@ func NewBenchCommand(benchRunnerService bench.BenchRunnerService) *cobra.Command
 
 // newBenchRunCommand builds `forge bench run [--tasks dir] [--filter text] [--out dir] [--parallel n]
 // [--task-timeout dur] [--binary path] [--label name]`.
-func newBenchRunCommand(benchRunnerService bench.BenchRunnerService) *cobra.Command {
+func newBenchRunCommand(benchRunnerService types.BenchRunnerService) *cobra.Command {
 	options := benchmodels.BenchRunOptions{}
 
 	runCommand := &cobra.Command{

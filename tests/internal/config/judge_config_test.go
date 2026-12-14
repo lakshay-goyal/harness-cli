@@ -5,6 +5,7 @@ import (
 	"testing"
 
 	config "harness_cli/internal/config"
+	"harness_cli/internal/types"
 
 	"harness_cli/internal/apperrors/sharederrors"
 )
@@ -26,14 +27,14 @@ func TestLoadJudgeConfigReadsDefaultsAndSetValues(t *testing.T) {
 		codexCommand   string
 		fallbackModel  string
 		scriptPath     string
-		expectedConfig config.JudgeConfig
+		expectedConfig types.JudgeConfig
 	}{
-		{name: "nothing set", expectedConfig: config.JudgeConfig{Judge: "codex", CodexCommand: "codex", FallbackModel: "claude-sonnet-5-5", ScriptPath: ""}},
-		{name: "set values", judge: "core", codexCommand: "/opt/codex", fallbackModel: "claude-x", scriptPath: "s.json", expectedConfig: config.JudgeConfig{Judge: "core", CodexCommand: "/opt/codex", FallbackModel: "claude-x", ScriptPath: "s.json"}},
-		{name: "scripted with a script", judge: "scripted", scriptPath: "my script.json", expectedConfig: config.JudgeConfig{Judge: "scripted", CodexCommand: "codex", FallbackModel: "claude-sonnet-5-5", ScriptPath: "my script.json"}},
-		{name: "a whitespace codex command is not trimmed", codexCommand: "  ", expectedConfig: config.JudgeConfig{Judge: "codex", CodexCommand: "  ", FallbackModel: "claude-sonnet-5-5"}},
-		{name: "a multi-word codex command is kept as one value", codexCommand: "npx codex", expectedConfig: config.JudgeConfig{Judge: "codex", CodexCommand: "npx codex", FallbackModel: "claude-sonnet-5-5"}},
-		{name: "a spaces-only script is ignored when the judge is codex", scriptPath: "   ", expectedConfig: config.JudgeConfig{Judge: "codex", CodexCommand: "codex", FallbackModel: "claude-sonnet-5-5", ScriptPath: "   "}},
+		{name: "nothing set", expectedConfig: types.JudgeConfig{Judge: "codex", CodexCommand: "codex", FallbackModel: "claude-sonnet-5-5", ScriptPath: ""}},
+		{name: "set values", judge: "core", codexCommand: "/opt/codex", fallbackModel: "claude-x", scriptPath: "s.json", expectedConfig: types.JudgeConfig{Judge: "core", CodexCommand: "/opt/codex", FallbackModel: "claude-x", ScriptPath: "s.json"}},
+		{name: "scripted with a script", judge: "scripted", scriptPath: "my script.json", expectedConfig: types.JudgeConfig{Judge: "scripted", CodexCommand: "codex", FallbackModel: "claude-sonnet-5-5", ScriptPath: "my script.json"}},
+		{name: "a whitespace codex command is not trimmed", codexCommand: "  ", expectedConfig: types.JudgeConfig{Judge: "codex", CodexCommand: "  ", FallbackModel: "claude-sonnet-5-5"}},
+		{name: "a multi-word codex command is kept as one value", codexCommand: "npx codex", expectedConfig: types.JudgeConfig{Judge: "codex", CodexCommand: "npx codex", FallbackModel: "claude-sonnet-5-5"}},
+		{name: "a spaces-only script is ignored when the judge is codex", scriptPath: "   ", expectedConfig: types.JudgeConfig{Judge: "codex", CodexCommand: "codex", FallbackModel: "claude-sonnet-5-5", ScriptPath: "   "}},
 	}
 	for _, testCase := range testCases {
 		t.Run(testCase.name, func(t *testing.T) {

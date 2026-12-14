@@ -11,9 +11,9 @@ import (
 	"time"
 
 	verify "harness_cli/internal/services/verify"
+	"harness_cli/internal/types"
 
 	"harness_cli/internal/adapters/coreadapters"
-	"harness_cli/internal/adapters/eventadapters"
 	"harness_cli/internal/apperrors/sharederrors"
 	"harness_cli/internal/apperrors/verifyerrors"
 	"harness_cli/internal/models/designmodels"
@@ -23,9 +23,6 @@ import (
 	"harness_cli/internal/repositories/deployrepositories"
 	"harness_cli/internal/repositories/verifyrepositories"
 	"harness_cli/internal/requests"
-	"harness_cli/internal/services/design"
-	"harness_cli/internal/services/intake"
-	"harness_cli/internal/services/shared"
 	"harness_cli/internal/storage"
 	"harness_cli/internal/testutil"
 )
@@ -109,7 +106,7 @@ func fixLoopReport(verdict string, layers map[string]verifymodels.LayerResult) *
 
 // fixLoopVerifyAnswer is one scripted verify run.
 type fixLoopVerifyAnswer struct {
-	outcome     verify.VerifyOutcome
+	outcome     types.VerifyOutcome
 	err         error
 	cancelFirst bool // cancel the loop context, then still answer (a run that finished as the user pressed Ctrl-C)
 }
@@ -124,7 +121,7 @@ func fixLoopNodeFailAnswer(reportPath string, nodeID string, nodeKind string, as
 		}}},
 	})
 	return fixLoopVerifyAnswer{
-		outcome: verify.VerifyOutcome{Report: report, ReportPath: reportPath},
+		outcome: types.VerifyOutcome{Report: report, ReportPath: reportPath},
 		err:     verifyerrors.NewErrVerificationFailed(reportPath, []string{verifymodels.LayerL1}),
 	}
 }
@@ -145,7 +142,7 @@ func fixLoopEdgeFailAnswer(reportPath string, from string, to string, nodeID str
 		}}},
 	})
 	return fixLoopVerifyAnswer{
-		outcome: verify.VerifyOutcome{Report: report, ReportPath: reportPath},
+		outcome: types.VerifyOutcome{Report: report, ReportPath: reportPath},
 		err:     verifyerrors.NewErrVerificationFailed(reportPath, []string{verifymodels.LayerL2}),
 	}
 }
@@ -156,7 +153,7 @@ func fixLoopPassAnswer(reportPath string, gateRecorded bool) fixLoopVerifyAnswer
 		verifymodels.LayerL0: {Status: sharedmodels.CheckStatusPass, Rules: 14},
 		verifymodels.LayerL1: {Status: sharedmodels.CheckStatusPass},
 	})
-	return fixLoopVerifyAnswer{outcome: verify.VerifyOutcome{Report: report, ReportPath: reportPath, GateRecorded: gateRecorded}}
+	return fixLoopVerifyAnswer{outcome: types.VerifyOutcome{Report: report, ReportPath: reportPath, GateRecorded: gateRecorded}}
 }
 
 // fixLoopInfraAnswer is a verify run whose L1 hit an infrastructure error (verdict error, exit 9).
@@ -166,7 +163,7 @@ func fixLoopInfraAnswer(reportPath string) fixLoopVerifyAnswer {
 		verifymodels.LayerL1: {Status: sharedmodels.CheckStatusErrorInfra},
 	})
 	return fixLoopVerifyAnswer{
-		outcome: verify.VerifyOutcome{Report: report, ReportPath: reportPath},
+		outcome: types.VerifyOutcome{Report: report, ReportPath: reportPath},
 		err:     verifyerrors.NewErrVerificationInfrastructure(reportPath, []string{verifymodels.LayerL1}),
 	}
 }
@@ -186,11 +183,11 @@ func (service *fixLoopFakeVerifyService) Verify(ctx context.Context, request req
 }
 
 // RunVerification records the request and returns the next scripted answer.
-func (service *fixLoopFakeVerifyService) RunVerification(ctx context.Context, request requests.VerifyRequest) (verify.VerifyOutcome, error) {
+func (service *fixLoopFakeVerifyService) RunVerification(ctx context.Context, request requests.VerifyRequest) (types.VerifyOutcome, error) {
 	service.requests = append(service.requests, request)
 	if len(service.answers) == 0 {
 		service.t.Errorf("unexpected verify run %d with %+v", len(service.requests), request)
-		return verify.VerifyOutcome{}, errFixLoopUnscripted
+		return types.VerifyOutcome{}, errFixLoopUnscripted
 	}
 	answer := service.answers[0]
 	service.answers = service.answers[1:]
@@ -202,7 +199,7 @@ func (service *fixLoopFakeVerifyService) RunVerification(ctx context.Context, re
 
 // fixLoopFakePhaseService records audit entries and BlockPhase calls. Other methods are not used by the loop.
 type fixLoopFakePhaseService struct {
-	shared.PhaseService
+	types.PhaseService
 	auditEntries []sharedmodels.AuditEntry
 	appendError  error
 	blockCalls   int
@@ -222,7 +219,7 @@ func (service *fixLoopFakePhaseService) BlockPhase(phase sharedmodels.ProjectPha
 
 // fixLoopFakeSpecService returns a fixed spec and hash, or a canned error.
 type fixLoopFakeSpecService struct {
-	design.SpecService
+	types.SpecService
 	spec      *designmodels.WorkflowSpec
 	specHash  string
 	getError  error
@@ -249,7 +246,7 @@ func (service *fixLoopFakeSpecService) SpecHash(spec *designmodels.WorkflowSpec)
 
 // fixLoopFakeIntentService returns a fixed intent or a canned error.
 type fixLoopFakeIntentService struct {
-	intake.IntentService
+	types.IntentService
 	intent   *intakemodels.IntentContract
 	getError error
 	getCalls int
@@ -266,7 +263,7 @@ func (service *fixLoopFakeIntentService) GetIntent() (*intakemodels.IntentContra
 
 // fixLoopFakeProfileService returns the builder profile and its system prompt, or canned errors.
 type fixLoopFakeProfileService struct {
-	shared.ProfileService
+	types.ProfileService
 	profile        sharedmodels.AgentProfile
 	profileError   error
 	promptError    error
@@ -308,31 +305,31 @@ type fixLoopFakeCoreAdapter struct {
 	t        *testing.T
 	answers  []fixLoopCoreAnswer
 	cancel   context.CancelFunc
-	requests []coreadapters.AgentRunRequest
-	sinks    []eventadapters.EventSink
+	requests []types.AgentRunRequest
+	sinks    []types.EventSink
 }
 
 // Run records the request and returns the next scripted answer. A run after a cancel returns the context error.
-func (core *fixLoopFakeCoreAdapter) Run(ctx context.Context, request coreadapters.AgentRunRequest, sink eventadapters.EventSink) (coreadapters.AgentRunResult, error) {
+func (core *fixLoopFakeCoreAdapter) Run(ctx context.Context, request types.AgentRunRequest, sink types.EventSink) (types.AgentRunResult, error) {
 	core.requests = append(core.requests, request)
 	core.sinks = append(core.sinks, sink)
 	if ctx.Err() != nil {
-		return coreadapters.AgentRunResult{}, ctx.Err()
+		return types.AgentRunResult{}, ctx.Err()
 	}
 	if len(core.answers) == 0 {
 		core.t.Errorf("unexpected builder run %d", len(core.requests))
-		return coreadapters.AgentRunResult{}, errFixLoopUnscripted
+		return types.AgentRunResult{}, errFixLoopUnscripted
 	}
 	answer := core.answers[0]
 	core.answers = core.answers[1:]
 	if answer.cancelFirst {
 		core.cancel()
-		return coreadapters.AgentRunResult{}, ctx.Err()
+		return types.AgentRunResult{}, ctx.Err()
 	}
-	result := coreadapters.AgentRunResult{
+	result := types.AgentRunResult{
 		SessionID:            "session-fix",
 		StructuredOutputJSON: answer.output,
-		Usage:                eventadapters.Usage{Model: "claude-opus-5-5", InputTokens: answer.inputTokens, OutputTokens: answer.outputTokens},
+		Usage:                types.Usage{Model: "claude-opus-5-5", InputTokens: answer.inputTokens, OutputTokens: answer.outputTokens},
 		StopReason:           answer.stopReason,
 		NumTurns:             3,
 	}
@@ -414,11 +411,11 @@ type fixLoopFixture struct {
 	coreAdapter    *fixLoopFakeCoreAdapter
 	eventSink      *testutil.RecordingEventSink
 	projectStore   *fixLoopProjectStore
-	forgeStore     storage.FileStore
-	deployStore    storage.FileStore // deploy/deployment.json, apart from forgeStore so a failing forge store stays about the report
+	forgeStore     types.FileStore
+	deployStore    types.FileStore // deploy/deployment.json, apart from forgeStore so a failing forge store stays about the report
 	clock          func() time.Time
 	logOutput      *bytes.Buffer
-	settings       verify.FixLoopSettings
+	settings       types.FixLoopSettings
 }
 
 // newFixLoopFixture returns fakes for the x-posting project with draft's stub body and prompt on disk, a budget of
@@ -452,8 +449,8 @@ func newFixLoopFixture(t *testing.T) *fixLoopFixture {
 		deployStore:    storage.NewMemoryFileStore(),
 		clock:          testutil.FixedClock(),
 		logOutput:      &bytes.Buffer{},
-		settings: verify.FixLoopSettings{
-			Budget:           verify.FixBudget{MaxTries: 3, TokenBudget: 200000},
+		settings: types.FixLoopSettings{
+			Budget:           types.FixBudget{MaxTries: 3, TokenBudget: 200000},
 			ProjectDirectory: fixLoopProjectDirectory,
 		},
 	}
@@ -468,8 +465,8 @@ func fixLoopWriteProjectFile(t *testing.T, store *storage.MemoryFileStore, relat
 }
 
 // dependencies returns every dependency, built on the fixture's fakes and a real blocked report repository.
-func (fixture *fixLoopFixture) dependencies() verify.FixLoopDependencies {
-	return verify.FixLoopDependencies{
+func (fixture *fixLoopFixture) dependencies() types.FixLoopDependencies {
+	return types.FixLoopDependencies{
 		VerifyService:           fixture.verifyService,
 		PhaseService:            fixture.phaseService,
 		SpecService:             fixture.specService,
@@ -487,7 +484,7 @@ func (fixture *fixLoopFixture) dependencies() verify.FixLoopDependencies {
 }
 
 // newService builds the real fix loop service on the fakes, failing the test on error.
-func (fixture *fixLoopFixture) newService() verify.FixLoopService {
+func (fixture *fixLoopFixture) newService() types.FixLoopService {
 	fixture.t.Helper()
 	service, err := verify.NewFixLoopService(fixture.dependencies(), fixture.settings)
 	if err != nil {
@@ -497,9 +494,9 @@ func (fixture *fixLoopFixture) newService() verify.FixLoopService {
 }
 
 // run runs one fix loop for the request with the given tries value.
-func (fixture *fixLoopFixture) run(verifyRequest requests.VerifyRequest, maxTries int) (verify.FixLoopOutcome, error) {
+func (fixture *fixLoopFixture) run(verifyRequest requests.VerifyRequest, maxTries int) (types.FixLoopOutcome, error) {
 	fixture.t.Helper()
-	return fixture.newService().RunFixLoop(fixture.ctx, verify.FixLoopRequest{Verify: verifyRequest, MaxTries: maxTries})
+	return fixture.newService().RunFixLoop(fixture.ctx, types.FixLoopRequest{Verify: verifyRequest, MaxTries: maxTries})
 }
 
 // queueVerify adds scripted verify runs in order.

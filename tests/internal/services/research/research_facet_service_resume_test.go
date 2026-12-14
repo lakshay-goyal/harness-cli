@@ -11,8 +11,8 @@ import (
 	"harness_cli/internal/apperrors/researcherrors"
 	"harness_cli/internal/apperrors/sharederrors"
 	"harness_cli/internal/models/researchmodels"
-	"harness_cli/internal/storage"
 	"harness_cli/internal/testutil"
+	"harness_cli/internal/types"
 )
 
 // Run ids of an earlier research run, as a crash would leave them in facets.json.
@@ -25,7 +25,7 @@ const (
 )
 
 // researchFacetWriteJSON writes any value as JSON straight into the store, bypassing the production repository.
-func researchFacetWriteJSON(t *testing.T, store storage.FileStore, relativePath string, value any) {
+func researchFacetWriteJSON(t *testing.T, store types.FileStore, relativePath string, value any) {
 	t.Helper()
 	data, err := json.MarshalIndent(value, "", "  ")
 	if err != nil {
@@ -37,7 +37,7 @@ func researchFacetWriteJSON(t *testing.T, store storage.FileStore, relativePath 
 }
 
 // researchFacetWriteText writes raw text into the store.
-func researchFacetWriteText(t *testing.T, store storage.FileStore, relativePath string, text string) {
+func researchFacetWriteText(t *testing.T, store types.FileStore, relativePath string, text string) {
 	t.Helper()
 	if err := store.WriteFile(relativePath, []byte(text)); err != nil {
 		t.Fatalf("write %s failed: %v", relativePath, err)
@@ -45,7 +45,7 @@ func researchFacetWriteText(t *testing.T, store storage.FileStore, relativePath 
 }
 
 // researchFacetRequireAllAppended fails unless every facet in facets.json is appended.
-func researchFacetRequireAllAppended(t *testing.T, store storage.FileStore) *researchmodels.FacetProgress {
+func researchFacetRequireAllAppended(t *testing.T, store types.FileStore) *researchmodels.FacetProgress {
 	t.Helper()
 	progress := researchFacetRequireProgress(t, store)
 	for _, facet := range researchFacetTestOrder() {

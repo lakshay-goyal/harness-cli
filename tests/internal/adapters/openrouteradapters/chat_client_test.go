@@ -11,6 +11,7 @@ import (
 	"testing"
 
 	openrouteradapters "harness_cli/internal/adapters/openrouteradapters"
+	"harness_cli/internal/types"
 )
 
 // streamingServer answers every chat call with the given server-sent events and records the last request.
@@ -37,7 +38,7 @@ func (server *streamingServer) ServeHTTP(writer http.ResponseWriter, request *ht
 }
 
 // startStreamingServer starts the fake OpenRouter and returns a client pointed at it.
-func startStreamingServer(t *testing.T, server *streamingServer) openrouteradapters.ChatClient {
+func startStreamingServer(t *testing.T, server *streamingServer) types.ChatClient {
 	t.Helper()
 	httpServer := httptest.NewServer(server)
 	t.Cleanup(httpServer.Close)
@@ -56,10 +57,10 @@ func TestStreamChatAssemblesTextReasoningToolCallsAndUsage(t *testing.T) {
 		"data: [DONE]",
 	}}
 	client := startStreamingServer(t, server)
-	var streamed []openrouteradapters.ChatDelta
+	var streamed []types.ChatDelta
 
-	response, err := client.StreamChat(context.Background(), openrouteradapters.ChatRequest{Model: "claude-opus-5-5", ReasoningEffort: "high",
-		Messages: []openrouteradapters.ChatMessage{{Role: openrouteradapters.ChatRoleUser, Content: "hi"}}}, func(delta openrouteradapters.ChatDelta) { streamed = append(streamed, delta) })
+	response, err := client.StreamChat(context.Background(), types.ChatRequest{Model: "claude-opus-5-5", ReasoningEffort: "high",
+		Messages: []types.ChatMessage{{Role: openrouteradapters.ChatRoleUser, Content: "hi"}}}, func(delta types.ChatDelta) { streamed = append(streamed, delta) })
 
 	if err != nil {
 		t.Fatalf("StreamChat() error = %v", err)
@@ -89,7 +90,7 @@ func TestStreamChatLeavesReasoningOutWhenItIsOff(t *testing.T) {
 	server := &streamingServer{events: []string{`data: {"choices":[{"delta":{"content":"ok"},"finish_reason":"stop"}]}`, "data: [DONE]"}}
 	client := startStreamingServer(t, server)
 
-	_, err := client.StreamChat(context.Background(), openrouteradapters.ChatRequest{Model: "m"}, func(openrouteradapters.ChatDelta) {})
+	_, err := client.StreamChat(context.Background(), types.ChatRequest{Model: "m"}, func(types.ChatDelta) {})
 
 	if err != nil {
 		t.Fatalf("StreamChat() error = %v", err)
@@ -102,7 +103,7 @@ func TestStreamChatLeavesReasoningOutWhenItIsOff(t *testing.T) {
 func TestStreamChatReturnsTheStatusErrorWithItsBody(t *testing.T) {
 	client := startStreamingServer(t, &streamingServer{status: http.StatusPaymentRequired})
 
-	_, err := client.StreamChat(context.Background(), openrouteradapters.ChatRequest{Model: "m"}, func(openrouteradapters.ChatDelta) {})
+	_, err := client.StreamChat(context.Background(), types.ChatRequest{Model: "m"}, func(types.ChatDelta) {})
 
 	var statusError *openrouteradapters.ChatStatusError
 	if !errors.As(err, &statusError) || statusError.StatusCode != http.StatusPaymentRequired || !strings.Contains(statusError.Body, "no credits") {
@@ -113,7 +114,7 @@ func TestStreamChatReturnsTheStatusErrorWithItsBody(t *testing.T) {
 func TestStreamChatReturnsAnErrorSentInsideTheStream(t *testing.T) {
 	client := startStreamingServer(t, &streamingServer{events: []string{`data: {"error":{"message":"provider overloaded"}}`}})
 
-	_, err := client.StreamChat(context.Background(), openrouteradapters.ChatRequest{Model: "m"}, func(openrouteradapters.ChatDelta) {})
+	_, err := client.StreamChat(context.Background(), types.ChatRequest{Model: "m"}, func(types.ChatDelta) {})
 
 	var streamError *openrouteradapters.ChatStreamError
 	if !errors.As(err, &streamError) || !strings.Contains(err.Error(), "provider overloaded") {
@@ -125,7 +126,7 @@ func TestStreamChatStopsBeforeSendingWhenNoKeyIsSaved(t *testing.T) {
 	notLoggedIn := errors.New("not logged in")
 	client := openrouteradapters.NewChatClient("http://127.0.0.1:1", func() (string, error) { return "", notLoggedIn })
 
-	_, err := client.StreamChat(context.Background(), openrouteradapters.ChatRequest{Model: "m"}, func(openrouteradapters.ChatDelta) {})
+	_, err := client.StreamChat(context.Background(), types.ChatRequest{Model: "m"}, func(types.ChatDelta) {})
 
 	if !errors.Is(err, notLoggedIn) {
 		t.Fatalf("StreamChat() error = %v, want the key error unchanged", err)
@@ -137,7 +138,7 @@ func TestStreamChatRefusesAStreamCutOffBeforeTheEnd(t *testing.T) {
 		`data: {"choices":[{"delta":{"tool_calls":[{"index":0,"id":"call_1","function":{"name":"run_build","arguments":"{\"a"}}]}}]}`,
 	}})
 
-	_, err := client.StreamChat(context.Background(), openrouteradapters.ChatRequest{Model: "m"}, func(openrouteradapters.ChatDelta) {})
+	_, err := client.StreamChat(context.Background(), types.ChatRequest{Model: "m"}, func(types.ChatDelta) {})
 
 	var streamError *openrouteradapters.ChatStreamError
 	if !errors.As(err, &streamError) {
@@ -151,7 +152,7 @@ func TestStreamChatGivesAnIdToAToolCallSentWithout(t *testing.T) {
 		"data: [DONE]",
 	}})
 
-	response, err := client.StreamChat(context.Background(), openrouteradapters.ChatRequest{Model: "m"}, func(openrouteradapters.ChatDelta) {})
+	response, err := client.StreamChat(context.Background(), types.ChatRequest{Model: "m"}, func(types.ChatDelta) {})
 
 	if err != nil || len(response.Message.ToolCalls) != 1 || response.Message.ToolCalls[0].ID != "call_2" {
 		t.Fatalf("err = %v, tool calls = %+v; want id call_2", err, response.Message.ToolCalls)
@@ -162,7 +163,7 @@ func TestStreamChatNeverSendsTheKeyOverPlainHTTPToAnotherComputer(t *testing.T) 
 	keyRead := false
 	client := openrouteradapters.NewChatClient("http://example.com/api", func() (string, error) { keyRead = true; return "sk-or-test", nil })
 
-	_, err := client.StreamChat(context.Background(), openrouteradapters.ChatRequest{Model: "m"}, func(openrouteradapters.ChatDelta) {})
+	_, err := client.StreamChat(context.Background(), types.ChatRequest{Model: "m"}, func(types.ChatDelta) {})
 
 	var streamError *openrouteradapters.ChatStreamError
 	if !errors.As(err, &streamError) || keyRead {

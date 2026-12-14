@@ -9,6 +9,7 @@ import (
 	"harness_cli/internal/models/intakemodels"
 	"harness_cli/internal/models/researchmodels"
 	"harness_cli/internal/models/sharedmodels"
+	"harness_cli/internal/types"
 )
 
 // Numbers and texts the scoring rules use.
@@ -35,11 +36,6 @@ const (
 	noFailureNotificationNote         = "no failure notification in on_error"
 )
 
-// DesignScoringService scores a spec variant on the weighted design rubric (PRD §8 phase 2).
-type DesignScoringService interface {
-	ScoreVariant(spec *designmodels.WorkflowSpec, intent *intakemodels.IntentContract, claims []researchmodels.Claim, cost *sharedmodels.CostProjection) designmodels.DesignScore
-}
-
 type designScoringService struct {
 	weights designmodels.DesignWeights
 }
@@ -60,7 +56,7 @@ func DefaultDesignWeights() designmodels.DesignWeights {
 }
 
 // NewDesignScoringService checks the weights and builds the service.
-func NewDesignScoringService(weights designmodels.DesignWeights) (DesignScoringService, error) {
+func NewDesignScoringService(weights designmodels.DesignWeights) (types.DesignScoringService, error) {
 	if err := checkDesignWeights(weights); err != nil {
 		return nil, err
 	}

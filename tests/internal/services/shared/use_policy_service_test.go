@@ -13,9 +13,9 @@ import (
 	"time"
 
 	shared "harness_cli/internal/services/shared"
+	"harness_cli/internal/types"
 
 	"harness_cli/internal/adapters/coreadapters"
-	"harness_cli/internal/adapters/eventadapters"
 	"harness_cli/internal/apperrors/sharederrors"
 	"harness_cli/internal/assets"
 	"harness_cli/internal/logger"
@@ -39,19 +39,19 @@ const (
 // With cancelCallerDuringRun set it cancels the caller's context during the call; with
 // waitForContextDone set it waits until its context ends and returns the context's error.
 type fakePolicyCoreAdapter struct {
-	result                coreadapters.AgentRunResult
+	result                types.AgentRunResult
 	err                   error
 	cancelCallerDuringRun context.CancelFunc
 	waitForContextDone    bool
 	calls                 int
-	requests              []coreadapters.AgentRunRequest
-	sinks                 []eventadapters.EventSink
+	requests              []types.AgentRunRequest
+	sinks                 []types.EventSink
 	hadDeadline           bool
 	timeLeftAtStart       time.Duration
 }
 
 // Run records the request and answers with the scripted result.
-func (adapter *fakePolicyCoreAdapter) Run(ctx context.Context, request coreadapters.AgentRunRequest, sink eventadapters.EventSink) (coreadapters.AgentRunResult, error) {
+func (adapter *fakePolicyCoreAdapter) Run(ctx context.Context, request types.AgentRunRequest, sink types.EventSink) (types.AgentRunResult, error) {
 	adapter.calls++
 	adapter.requests = append(adapter.requests, request)
 	adapter.sinks = append(adapter.sinks, sink)
@@ -63,7 +63,7 @@ func (adapter *fakePolicyCoreAdapter) Run(ctx context.Context, request coreadapt
 	}
 	if adapter.waitForContextDone {
 		<-ctx.Done()
-		return coreadapters.AgentRunResult{}, ctx.Err()
+		return types.AgentRunResult{}, ctx.Err()
 	}
 	return adapter.result, adapter.err
 }
@@ -74,8 +74,8 @@ func (adapter *fakePolicyCoreAdapter) Fork(ctx context.Context, sessionID string
 }
 
 // policyClassifierResult is a finished one-turn run whose structured output is the given text.
-func policyClassifierResult(structuredOutput string) coreadapters.AgentRunResult {
-	return coreadapters.AgentRunResult{
+func policyClassifierResult(structuredOutput string) types.AgentRunResult {
+	return types.AgentRunResult{
 		SessionID:            "session-policy",
 		StructuredOutputJSON: json.RawMessage(structuredOutput),
 		StopReason:           coreadapters.StopReasonCompleted,
@@ -89,8 +89,8 @@ func newFakePolicyCoreAdapter(structuredOutput string) *fakePolicyCoreAdapter {
 }
 
 // policyTestSettings are the settings wiring will pass: the shipped files, the helper model and a project folder.
-func policyTestSettings() shared.UsePolicySettings {
-	return shared.UsePolicySettings{
+func policyTestSettings() types.UsePolicySettings {
+	return types.UsePolicySettings{
 		RulesJSON:         assets.UsePolicyRulesJSON,
 		VerdictSchemaJSON: assets.UsePolicyVerdictSchemaJSON,
 		HelperModel:       policyTestHelperModel,
@@ -99,7 +99,7 @@ func policyTestSettings() shared.UsePolicySettings {
 }
 
 // newTestUsePolicyService builds the real service around a fake core.
-func newTestUsePolicyService(coreAdapter coreadapters.CoreAdapter) shared.UsePolicyService {
+func newTestUsePolicyService(coreAdapter types.CoreAdapter) types.UsePolicyService {
 	return shared.NewUsePolicyService(coreAdapter, &testutil.RecordingEventSink{}, policyTestSettings(), testutil.DiscardLogger(), testutil.FixedClock())
 }
 
@@ -304,7 +304,7 @@ func TestClassifyRequestCallsTheHelperModelWithNoTools(t *testing.T) {
 	if !coreAdapter.hadDeadline || coreAdapter.timeLeftAtStart <= 0 || coreAdapter.timeLeftAtStart > 60*time.Second {
 		t.Errorf("expected a deadline at most 60 s away, got %v (deadline set: %v)", coreAdapter.timeLeftAtStart, coreAdapter.hadDeadline)
 	}
-	if coreAdapter.sinks[0] != eventadapters.EventSink(eventSink) {
+	if coreAdapter.sinks[0] != types.EventSink(eventSink) {
 		t.Error("expected the classifier run's events to go to the service's event sink")
 	}
 }
@@ -444,7 +444,7 @@ func TestClassifyRequestFailsClosedWhenTheClassifierBreaks(t *testing.T) {
 	sidecarDown := errors.New("sidecar is down")
 	testCases := []struct {
 		name           string
-		result         coreadapters.AgentRunResult
+		result         types.AgentRunResult
 		adapterError   error
 		expectedReason string
 	}{
@@ -461,14 +461,14 @@ func TestClassifyRequestFailsClosedWhenTheClassifierBreaks(t *testing.T) {
 		{"unknown decision", policyClassifierResult(`{"decision":"maybe","category":"none","regulated_domain":"none","reasons":[]}`), nil, "malformed_output"},
 		{"unknown category", policyClassifierResult(`{"decision":"refuse","category":"phishing","regulated_domain":"none","reasons":["x"]}`), nil, "malformed_output"},
 		{"not JSON", policyClassifierResult(`not json`), nil, "malformed_output"},
-		{"stop reason max_turns (E12)", coreadapters.AgentRunResult{StructuredOutputJSON: json.RawMessage(policyTestAllowAnswer), StopReason: coreadapters.StopReasonMaxTurns}, nil, "stop_reason:max_turns"},
-		{"stop reason budget (E12)", coreadapters.AgentRunResult{StructuredOutputJSON: json.RawMessage(policyTestAllowAnswer), StopReason: coreadapters.StopReasonBudget}, nil, "stop_reason:budget"},
-		{"stop reason aborted (E12)", coreadapters.AgentRunResult{StructuredOutputJSON: json.RawMessage(policyTestAllowAnswer), StopReason: coreadapters.StopReasonAborted}, nil, "stop_reason:aborted"},
-		{"stop reason error (E12)", coreadapters.AgentRunResult{StructuredOutputJSON: json.RawMessage(policyTestAllowAnswer), StopReason: coreadapters.StopReasonError}, nil, "stop_reason:error"},
-		{"empty stop reason (E17)", coreadapters.AgentRunResult{StructuredOutputJSON: json.RawMessage(policyTestAllowAnswer), StopReason: ""}, nil, "stop_reason:"},
-		{"unknown stop reason (E17)", coreadapters.AgentRunResult{StructuredOutputJSON: json.RawMessage(policyTestAllowAnswer), StopReason: "paused"}, nil, "stop_reason:paused"},
-		{"adapter error (E13)", coreadapters.AgentRunResult{}, sidecarDown, "core_error"},
-		{"empty output but JSON in the final text (E14)", coreadapters.AgentRunResult{FinalText: policyTestAllowAnswer, StopReason: coreadapters.StopReasonCompleted}, nil, "empty_output"},
+		{"stop reason max_turns (E12)", types.AgentRunResult{StructuredOutputJSON: json.RawMessage(policyTestAllowAnswer), StopReason: coreadapters.StopReasonMaxTurns}, nil, "stop_reason:max_turns"},
+		{"stop reason budget (E12)", types.AgentRunResult{StructuredOutputJSON: json.RawMessage(policyTestAllowAnswer), StopReason: coreadapters.StopReasonBudget}, nil, "stop_reason:budget"},
+		{"stop reason aborted (E12)", types.AgentRunResult{StructuredOutputJSON: json.RawMessage(policyTestAllowAnswer), StopReason: coreadapters.StopReasonAborted}, nil, "stop_reason:aborted"},
+		{"stop reason error (E12)", types.AgentRunResult{StructuredOutputJSON: json.RawMessage(policyTestAllowAnswer), StopReason: coreadapters.StopReasonError}, nil, "stop_reason:error"},
+		{"empty stop reason (E17)", types.AgentRunResult{StructuredOutputJSON: json.RawMessage(policyTestAllowAnswer), StopReason: ""}, nil, "stop_reason:"},
+		{"unknown stop reason (E17)", types.AgentRunResult{StructuredOutputJSON: json.RawMessage(policyTestAllowAnswer), StopReason: "paused"}, nil, "stop_reason:paused"},
+		{"adapter error (E13)", types.AgentRunResult{}, sidecarDown, "core_error"},
+		{"empty output but JSON in the final text (E14)", types.AgentRunResult{FinalText: policyTestAllowAnswer, StopReason: coreadapters.StopReasonCompleted}, nil, "empty_output"},
 	}
 	for _, testCase := range testCases {
 		t.Run(testCase.name, func(t *testing.T) {
@@ -859,7 +859,7 @@ func TestRequestRefusedErrorMessageNamesCategoryAndAlternatives(t *testing.T) {
 			if exitCode := sharederrors.ExitCodeFor(testCase.err); exitCode != testCase.expectedExitCode {
 				t.Errorf("expected exit code %d, got %d", testCase.expectedExitCode, exitCode)
 			}
-			var errorCoder sharederrors.ErrorCoder
+			var errorCoder types.ErrorCoder
 			if !errors.As(testCase.err, &errorCoder) || errorCoder.ErrorCode() != testCase.expectedErrorCode {
 				t.Errorf("expected error code %q, got %v", testCase.expectedErrorCode, testCase.err)
 			}

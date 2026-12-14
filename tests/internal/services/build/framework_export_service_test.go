@@ -11,9 +11,9 @@ import (
 	"testing"
 
 	build "harness_cli/internal/services/build"
+	"harness_cli/internal/types"
 
 	"harness_cli/internal/adapters/coreadapters"
-	"harness_cli/internal/adapters/eventadapters"
 	"harness_cli/internal/apperrors/builderrors"
 	"harness_cli/internal/assets"
 	"harness_cli/internal/models/buildmodels"
@@ -60,13 +60,13 @@ type exportFakeCoreAdapter struct {
 	answersByNode map[string][]json.RawMessage
 	runError      error
 	stopReason    string
-	requests      []coreadapters.AgentRunRequest
+	requests      []types.AgentRunRequest
 }
 
 // Run returns the next answer for the node named in the prompt's first line.
-func (fake *exportFakeCoreAdapter) Run(ctx context.Context, request coreadapters.AgentRunRequest, sink eventadapters.EventSink) (coreadapters.AgentRunResult, error) {
+func (fake *exportFakeCoreAdapter) Run(ctx context.Context, request types.AgentRunRequest, sink types.EventSink) (types.AgentRunResult, error) {
 	fake.requests = append(fake.requests, request)
-	result := coreadapters.AgentRunResult{Usage: eventadapters.Usage{CostUSD: 0.25}, StopReason: coreadapters.StopReasonCompleted}
+	result := types.AgentRunResult{Usage: types.Usage{CostUSD: 0.25}, StopReason: coreadapters.StopReasonCompleted}
 	if fake.stopReason != "" {
 		result.StopReason = fake.stopReason
 	}
@@ -154,7 +154,7 @@ func newExportServiceFixture(t *testing.T) *exportServiceFixture {
 
 // export runs one export for the framework on the X posting spec.
 func (fixture *exportServiceFixture) export(framework string) (buildmodels.FrameworkExport, error) {
-	var projectFileStore storage.FileStore = fixture.projectStore
+	var projectFileStore types.FileStore = fixture.projectStore
 	if fixture.failWritesUnder != "" {
 		projectFileStore = &exportWriteFailingStore{MemoryFileStore: fixture.projectStore, failWritesUnder: fixture.failWritesUnder}
 	}
@@ -162,10 +162,10 @@ func (fixture *exportServiceFixture) export(framework string) (buildmodels.Frame
 	if randomSource == nil {
 		randomSource = bytes.NewReader(bytes.Repeat([]byte{1}, 64))
 	}
-	service := build.NewFrameworkExportService(build.FrameworkExportDependencies{
+	service := build.NewFrameworkExportService(types.FrameworkExportDependencies{
 		CompileService: fixture.compileService, ProfileService: fixture.profileService,
 		CoreAdapter: fixture.coreAdapter, EventSink: &testutil.RecordingEventSink{}, ProjectFileStore: projectFileStore,
-	}, build.BuildSettings{ProjectDirectory: exportTestProjectDirectory, RandomSource: randomSource},
+	}, types.BuildSettings{ProjectDirectory: exportTestProjectDirectory, RandomSource: randomSource},
 		testutil.DiscardLogger(), testutil.FixedClock())
 	intent := &intakemodels.IntentContract{}
 	if framework != "" {
@@ -508,8 +508,8 @@ func TestCheckFrameworkCanExport(t *testing.T) {
 		t.Run(testCase.name, func(t *testing.T) {
 			fixture := newExportServiceFixture(t)
 			fixture.compileService.checkError = testCase.compileRefusal
-			service := build.NewFrameworkExportService(build.FrameworkExportDependencies{CompileService: fixture.compileService},
-				build.BuildSettings{ProjectDirectory: exportTestProjectDirectory}, testutil.DiscardLogger(), testutil.FixedClock())
+			service := build.NewFrameworkExportService(types.FrameworkExportDependencies{CompileService: fixture.compileService},
+				types.BuildSettings{ProjectDirectory: exportTestProjectDirectory}, testutil.DiscardLogger(), testutil.FixedClock())
 			intent := &intakemodels.IntentContract{Assumptions: []intakemodels.Assumption{{Slot: intakemodels.FrameworkSlot, Value: testCase.framework}}}
 
 			err := service.CheckFrameworkCanExport(newXPostingCompileSpec(), intent)

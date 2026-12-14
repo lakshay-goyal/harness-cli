@@ -11,13 +11,12 @@ import (
 	"time"
 	"unicode/utf8"
 
-	"harness_cli/internal/adapters/judgeadapters"
-	"harness_cli/internal/adapters/webadapters"
 	"harness_cli/internal/apperrors/researcherrors"
 	"harness_cli/internal/assets"
 	"harness_cli/internal/models/researchmodels"
 	"harness_cli/internal/repositories/researchrepositories"
 	"harness_cli/internal/services/shared"
+	"harness_cli/internal/types"
 )
 
 // The outcomes one source of a claim can have (spec S31 §4.2).
@@ -46,47 +45,13 @@ const (
 	quoteRunIDAbortReason                = "could not make a run id"
 )
 
-// QuoteVerifierService checks that each claim's quotes are on the cited pages and support the claim.
-type QuoteVerifierService interface {
-	// VerifyClaims checks every claim and saves each one to research/claims.jsonl as soon as it is checked, then
-	// returns the checked claims in input order. A judge failure only marks its claim; only bad input, a cancel,
-	// the network stop, a run-id failure or a storage error return an error, and claims checked before them stay saved.
-	VerifyClaims(ctx context.Context, claims []researchmodels.Claim) ([]researchmodels.Claim, error)
-	// CheckClaim checks one claim and returns the detail. It does not save claims.
-	CheckClaim(ctx context.Context, claim researchmodels.Claim) (ClaimCheck, error)
-}
-
-// QuoteVerifierSettings holds the judge model, from CoreConfig.HelperModel (S07).
-type QuoteVerifierSettings struct {
-	HelperModel string
-}
-
-// ClaimCheck is the detail of one checked claim (not stored).
-type ClaimCheck struct {
-	Claim          researchmodels.Claim // Status, Confidence, Corroboration, Stale, CheckedAt updated
-	Sources        []SourceCheck
-	LoadBearing    bool
-	RecencyApplies bool
-}
-
-// SourceCheck is what happened to one source of a claim.
-type SourceCheck struct {
-	URL           string
-	Domain        string  // registrable domain (§4.8)
-	Outcome       string  // SourceOutcome* above
-	Detail        string  // e.g. fetch refusal reason or HTTP code; never page text
-	MatchScore    float64 // 1 for exact, the similarity for fuzzy, 0 when not found
-	Extractor     string
-	JudgeFellBack bool
-}
-
 type quoteVerifierService struct {
-	researchRepository  researchrepositories.ResearchRepository
-	pageCacheRepository researchrepositories.PageCacheRepository
-	webFetcher          webadapters.WebFetcher
-	textExtractor       webadapters.TextExtractor
-	judgeAdapter        judgeadapters.JudgeAdapter
-	settings            QuoteVerifierSettings
+	researchRepository  types.ResearchRepository
+	pageCacheRepository types.PageCacheRepository
+	webFetcher          types.WebFetcher
+	textExtractor       types.TextExtractor
+	judgeAdapter        types.JudgeAdapter
+	settings            types.QuoteVerifierSettings
 	logger              *slog.Logger
 	currentTime         func() time.Time
 }
@@ -128,15 +93,15 @@ type quoteSupportMaterials struct {
 
 // NewQuoteVerifierService builds the service from its repositories, adapters and settings.
 func NewQuoteVerifierService(
-	researchRepository researchrepositories.ResearchRepository,
-	pageCacheRepository researchrepositories.PageCacheRepository,
-	webFetcher webadapters.WebFetcher,
-	textExtractor webadapters.TextExtractor,
-	judgeAdapter judgeadapters.JudgeAdapter,
-	settings QuoteVerifierSettings,
+	researchRepository types.ResearchRepository,
+	pageCacheRepository types.PageCacheRepository,
+	webFetcher types.WebFetcher,
+	textExtractor types.TextExtractor,
+	judgeAdapter types.JudgeAdapter,
+	settings types.QuoteVerifierSettings,
 	logger *slog.Logger,
 	currentTime func() time.Time,
-) QuoteVerifierService {
+) types.QuoteVerifierService {
 	return &quoteVerifierService{
 		researchRepository:  researchRepository,
 		pageCacheRepository: pageCacheRepository,
@@ -222,16 +187,16 @@ func (service *quoteVerifierService) warnAboutClaimsTheJudgeCouldNotCheck(run *q
 }
 
 // CheckClaim checks one claim and returns what happened to each source. It does not save claims.
-func (service *quoteVerifierService) CheckClaim(ctx context.Context, claim researchmodels.Claim) (ClaimCheck, error) {
+func (service *quoteVerifierService) CheckClaim(ctx context.Context, claim researchmodels.Claim) (types.ClaimCheck, error) {
 	// 1. The claim needs an id, at least one source, and a URL on every source.
 	if err := guardClaimCanBeChecked(quoteVerifierClaimField, claim); err != nil {
-		return ClaimCheck{}, service.failRun(err)
+		return types.ClaimCheck{}, service.failRun(err)
 	}
 
 	// 2. Start the run.
 	run, err := service.startRun()
 	if err != nil {
-		return ClaimCheck{}, err
+		return types.ClaimCheck{}, err
 	}
 
 	// 3. Check the claim and return the detail.
@@ -256,16 +221,16 @@ func (service *quoteVerifierService) startRun() (*quoteVerificationRun, error) {
 
 // checkClaim checks every source of one claim, then decides its status, confidence, corroboration and
 // staleness (R19, R20) and logs one line about it.
-func (service *quoteVerifierService) checkClaim(ctx context.Context, run *quoteVerificationRun, claim researchmodels.Claim) (ClaimCheck, error) {
+func (service *quoteVerifierService) checkClaim(ctx context.Context, run *quoteVerificationRun, claim researchmodels.Claim) (types.ClaimCheck, error) {
 	if ctx.Err() != nil {
-		return ClaimCheck{}, service.cancelRun(ctx.Err())
+		return types.ClaimCheck{}, service.cancelRun(ctx.Err())
 	}
-	sourceChecks := []SourceCheck{}
+	sourceChecks := []types.SourceCheck{}
 	primaryHTTPSSupported := false
 	for _, source := range claim.Sources {
 		sourceCheck, finalURL, err := service.checkSource(ctx, run, claim, source)
 		if err != nil {
-			return ClaimCheck{}, err
+			return types.ClaimCheck{}, err
 		}
 		if source.Primary && sourceCheck.Outcome == SourceOutcomeSupported && isHTTPSQuoteSource(finalURL) {
 			primaryHTTPSSupported = true
@@ -285,12 +250,12 @@ func (service *quoteVerifierService) checkClaim(ctx context.Context, run *quoteV
 	checkedClaim.UncheckedReason = claimUncheckedReason(checkedClaim.Status, sourceChecks)
 	service.logger.Info("claim checked", "claim_id", claim.ID, "status", checkedClaim.Status,
 		"corroboration", checkedClaim.Corroboration, "stale", checkedClaim.Stale)
-	return ClaimCheck{Claim: checkedClaim, Sources: sourceChecks, LoadBearing: loadBearing, RecencyApplies: recencyApplies}, nil
+	return types.ClaimCheck{Claim: checkedClaim, Sources: sourceChecks, LoadBearing: loadBearing, RecencyApplies: recencyApplies}, nil
 }
 
 // claimUncheckedReason is judge_error when the claim is unverified and the judge failed for one of its sources:
 // a working judge could still change its status (D1720). Any other claim has no reason, so an old one is cleared.
-func claimUncheckedReason(status string, sourceChecks []SourceCheck) string {
+func claimUncheckedReason(status string, sourceChecks []types.SourceCheck) string {
 	if status != researchmodels.ClaimStatusUnverified {
 		return ""
 	}
@@ -304,8 +269,8 @@ func claimUncheckedReason(status string, sourceChecks []SourceCheck) string {
 
 // checkSource checks one source: the quote must be usable, the page must be had, the quote must be on it, and
 // the judge must say it supports the claim. It also returns the page's final URL, for the primary rule.
-func (service *quoteVerifierService) checkSource(ctx context.Context, run *quoteVerificationRun, claim researchmodels.Claim, source researchmodels.ClaimSource) (SourceCheck, string, error) {
-	sourceCheck := SourceCheck{URL: source.URL, Domain: RegistrableDomain(quoteSourceHost(source.URL))}
+func (service *quoteVerifierService) checkSource(ctx context.Context, run *quoteVerificationRun, claim researchmodels.Claim, source researchmodels.ClaimSource) (types.SourceCheck, string, error) {
+	sourceCheck := types.SourceCheck{URL: source.URL, Domain: RegistrableDomain(quoteSourceHost(source.URL))}
 	normalizedQuote := NormalizeForMatching(source.Quote)
 	if !isUsableQuote(normalizedQuote) {
 		sourceCheck.Outcome = SourceOutcomeQuoteUnusable
@@ -314,7 +279,7 @@ func (service *quoteVerifierService) checkSource(ctx context.Context, run *quote
 
 	page, err := service.loadSourcePage(ctx, run, source.URL)
 	if err != nil {
-		return SourceCheck{}, "", err
+		return types.SourceCheck{}, "", err
 	}
 	sourceCheck.Extractor = page.extractor
 	if page.failedOutcome != "" {
@@ -333,7 +298,7 @@ func (service *quoteVerifierService) checkSource(ctx context.Context, run *quote
 	excerpt := quotePageExcerpt(page.normalizedText, matchStart, matchEnd)
 	judged, err := service.judgeQuoteSupport(ctx, run, claim, source, excerpt)
 	if err != nil {
-		return SourceCheck{}, "", err
+		return types.SourceCheck{}, "", err
 	}
 	sourceCheck.Outcome, sourceCheck.JudgeFellBack = judged.outcome, judged.fellBack
 	return sourceCheck, page.finalURL, nil
@@ -466,7 +431,7 @@ func (service *quoteVerifierService) askJudge(ctx context.Context, runID string,
 	if err != nil {
 		return judgedQuoteSupport{outcome: SourceOutcomeJudgeError, failure: err}
 	}
-	result, err := service.judgeAdapter.Judge(ctx, judgeadapters.JudgeRequest{
+	result, err := service.judgeAdapter.Judge(ctx, types.JudgeRequest{
 		RunID:            runID,
 		RubricText:       assets.QuoteSupportRubric,
 		MaterialsJSON:    materialsJSON,
@@ -511,7 +476,7 @@ func quotePageExcerpt(normalizedPage string, matchStart int, matchEnd int) strin
 }
 
 // claimRecencyDates returns the published dates of the supported sources, or of every source when none is supported.
-func claimRecencyDates(claim researchmodels.Claim, sourceChecks []SourceCheck) []string {
+func claimRecencyDates(claim researchmodels.Claim, sourceChecks []types.SourceCheck) []string {
 	supportedDates := []string{}
 	allDates := []string{}
 	for index, source := range claim.Sources {

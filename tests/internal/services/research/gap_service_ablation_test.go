@@ -8,6 +8,7 @@ import (
 	"testing"
 
 	research "harness_cli/internal/services/research"
+	"harness_cli/internal/types"
 
 	"harness_cli/internal/apperrors/bencherrors"
 	"harness_cli/internal/apperrors/researcherrors"
@@ -32,7 +33,7 @@ const ablationGapTestNote = "ablated (no-research): research skipped, zero gaps"
 // Its phase service records every call into log and passes it on to the real S03 service.
 type ablationGapHarness struct {
 	*gapTestHarness
-	ablated      research.GapService
+	ablated      types.GapService
 	log          *ablationCallLog
 	phaseService *ablationRecordingPhaseService
 }
@@ -44,7 +45,7 @@ func newAblationGapHarness(t *testing.T, options gapTestOptions) *ablationGapHar
 	base := newGapTestHarness(t, options)
 	log := &ablationCallLog{}
 	phaseService := newAblationRecordingPhaseService(log, base.phaseService)
-	ablated, err := research.NewAblatedGapService(research.GapDependencies{
+	ablated, err := research.NewAblatedGapService(types.GapDependencies{
 		PhaseService:       phaseService,
 		IntentService:      base.intents,
 		ResearchRepository: base.researchRepository,
@@ -447,7 +448,7 @@ func TestAblatedDecideGapsInTheWrongPhaseRecordsNoGate(t *testing.T) {
 // T19 (S75 R13, D15): NewAblatedGapService accepts only no-research; l1-only, blank and other names are exit 2.
 func TestNewAblatedGapServiceAcceptsOnlyNoResearch(t *testing.T) {
 	base := newGapTestHarness(t, gapTestOptions{})
-	dependencies := research.GapDependencies{
+	dependencies := types.GapDependencies{
 		PhaseService:       base.phaseService,
 		IntentService:      base.intents,
 		ResearchRepository: base.researchRepository,

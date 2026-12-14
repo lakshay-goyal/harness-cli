@@ -7,6 +7,7 @@ import (
 	"testing"
 
 	designcommands "harness_cli/internal/cli/designcommands"
+	"harness_cli/internal/types"
 
 	"harness_cli/internal/apperrors/sharederrors"
 	"harness_cli/internal/assets"
@@ -19,13 +20,13 @@ import (
 )
 
 // newTestSpecService builds a real spec service on top of the given store.
-func newTestSpecService(fileStore storage.FileStore) design.SpecService {
+func newTestSpecService(fileStore types.FileStore) types.SpecService {
 	specRepository := designrepositories.NewSpecRepository(fileStore)
 	return design.NewSpecService(specRepository, testutil.DiscardLogger())
 }
 
 // expectedSpecHashForTest returns the content hash of the spec stored at path.
-func expectedSpecHashForTest(t *testing.T, specService design.SpecService, path string) string {
+func expectedSpecHashForTest(t *testing.T, specService types.SpecService, path string) string {
 	t.Helper()
 
 	spec, err := specService.GetSpec(path)
@@ -84,7 +85,7 @@ func TestSpecShowPrintsTheSpec(t *testing.T) {
 }
 
 // assertSpecShowJSON checks that show --json printed only an indented SpecDTO of the x-posting spec.
-func assertSpecShowJSON(t *testing.T, jsonResult clitest.CommandResult) {
+func assertSpecShowJSON(t *testing.T, jsonResult types.CommandResult) {
 	t.Helper()
 
 	if jsonResult.ExitCode != sharederrors.ExitCodeSuccess || jsonResult.Stderr != "" {
@@ -124,7 +125,7 @@ func TestSpecValidatePrintsOKOrProblems(t *testing.T) {
 	if validResult.ExitCode != sharederrors.ExitCodeSuccess || validResult.Stdout != expectedValidLine {
 		t.Errorf("expected exit 0 and %q, got exit %d, stdout %q, stderr %q", expectedValidLine, validResult.ExitCode, validResult.Stdout, validResult.Stderr)
 	}
-	for _, brokenResult := range []clitest.CommandResult{firstBrokenResult, secondBrokenResult} {
+	for _, brokenResult := range []types.CommandResult{firstBrokenResult, secondBrokenResult} {
 		if brokenResult.ExitCode != sharederrors.ExitCodeInvalidInput {
 			t.Errorf("expected exit %d, got %d", sharederrors.ExitCodeInvalidInput, brokenResult.ExitCode)
 		}
@@ -165,7 +166,7 @@ func TestSpecSchemaPrintsTheEmbeddedSchema(t *testing.T) {
 func TestSpecCommandsExitCodesOnErrors(t *testing.T) {
 	testCases := []struct {
 		name             string
-		fileStore        func(t *testing.T) storage.FileStore
+		fileStore        func(t *testing.T) types.FileStore
 		arguments        []string
 		expectedExitCode int
 		expectedError    string
@@ -203,22 +204,22 @@ func TestSpecCommandsExitCodesOnErrors(t *testing.T) {
 }
 
 // emptySpecStore returns an empty memory store.
-func emptySpecStore(t *testing.T) storage.FileStore {
+func emptySpecStore(t *testing.T) types.FileStore {
 	t.Helper()
 
 	return storage.NewMemoryFileStore()
 }
 
 // unreadableSpecStore returns a store whose spec exists but cannot be read.
-func unreadableSpecStore(t *testing.T) storage.FileStore {
+func unreadableSpecStore(t *testing.T) types.FileStore {
 	t.Helper()
 
 	return testutil.UnreadableSpecFileStore{FileStore: storage.NewMemoryFileStore()}
 }
 
 // specStoreWith returns a store function that holds one test-data file at spec.yaml.
-func specStoreWith(fileName string) func(t *testing.T) storage.FileStore {
-	return func(t *testing.T) storage.FileStore {
+func specStoreWith(fileName string) func(t *testing.T) types.FileStore {
+	return func(t *testing.T) types.FileStore {
 		t.Helper()
 
 		return testutil.NewMemoryStoreWithSpec(t, fileName, "spec.yaml")

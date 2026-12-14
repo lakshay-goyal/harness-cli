@@ -8,6 +8,7 @@ import (
 	"testing"
 
 	verifycommands "harness_cli/internal/cli/verifycommands"
+	"harness_cli/internal/types"
 
 	"harness_cli/internal/apperrors/sharederrors"
 	"harness_cli/internal/apperrors/verifyerrors"
@@ -16,7 +17,6 @@ import (
 	"harness_cli/internal/mappers/verifymappers"
 	"harness_cli/internal/models/verifymodels"
 	"harness_cli/internal/requests"
-	"harness_cli/internal/services/verify"
 	"harness_cli/internal/testutil"
 )
 
@@ -28,7 +28,7 @@ type verifyCommandContextKey struct{}
 
 // verifyCommandFakeService returns a fixed outcome and error and remembers every request and context.
 type verifyCommandFakeService struct {
-	outcome          verify.VerifyOutcome
+	outcome          types.VerifyOutcome
 	err              error
 	receivedRequests []requests.VerifyRequest
 	receivedMarks    []any
@@ -42,7 +42,7 @@ func (service *verifyCommandFakeService) Verify(ctx context.Context, request req
 }
 
 // RunVerification remembers the request and the context mark and returns the fixed answer.
-func (service *verifyCommandFakeService) RunVerification(ctx context.Context, request requests.VerifyRequest) (verify.VerifyOutcome, error) {
+func (service *verifyCommandFakeService) RunVerification(ctx context.Context, request requests.VerifyRequest) (types.VerifyOutcome, error) {
 	service.receivedRequests = append(service.receivedRequests, request)
 	var mark any
 	if ctx != nil {
@@ -53,13 +53,13 @@ func (service *verifyCommandFakeService) RunVerification(ctx context.Context, re
 }
 
 // verifyCommandOutcome is the canonical S21 report with a full spec hash and an L3 run id.
-func verifyCommandOutcome(gateRecorded bool) verify.VerifyOutcome {
+func verifyCommandOutcome(gateRecorded bool) types.VerifyOutcome {
 	report := testutil.NewTestVerifyReport()
 	report.SpecHash = verifyCommandSpecHash
 	simulationLayer := report.Layers[verifymodels.LayerL3]
 	simulationLayer.Simulation.RunID = "run-20261128T090000-a1b2c3"
 	report.Layers[verifymodels.LayerL3] = simulationLayer
-	return verify.VerifyOutcome{
+	return types.VerifyOutcome{
 		Report:         report,
 		ReportPath:     "reports/verify-2026-11-28T09-00.json",
 		HTMLReportPath: "reports/verify-2026-11-28T09-00.html",

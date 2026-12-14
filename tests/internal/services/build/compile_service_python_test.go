@@ -7,22 +7,21 @@ import (
 	"reflect"
 	"testing"
 
-	compiletarget "harness_cli/compile-target"
-	"harness_cli/internal/adapters/processadapters"
 	"harness_cli/internal/apperrors/builderrors"
 	"harness_cli/internal/apperrors/sharederrors"
 	"harness_cli/internal/testutil"
+	"harness_cli/internal/types"
 )
 
 // compileFakeProcessRunner answers the python check with a fixed result or error and records the request.
 type compileFakeProcessRunner struct {
-	result   processadapters.ProcessResult
+	result   types.ProcessResult
 	err      error
-	requests []processadapters.ProcessRequest
+	requests []types.ProcessRequest
 }
 
 // Run records the request and returns the fixed answer.
-func (runner *compileFakeProcessRunner) Run(ctx context.Context, request processadapters.ProcessRequest) (processadapters.ProcessResult, error) {
+func (runner *compileFakeProcessRunner) Run(ctx context.Context, request types.ProcessRequest) (types.ProcessResult, error) {
 	runner.requests = append(runner.requests, request)
 	return runner.result, runner.err
 }
@@ -41,12 +40,12 @@ func compilePythonCheckLine(framework string) string {
 func newPythonCompileFixture(framework string, runner *compileFakeProcessRunner) *compileServiceFixture {
 	fixture := newCompileServiceFixture()
 	fixture.targets = append(fixture.targets, &compileFakeTarget{name: framework})
-	fixture.pythonCheck = compiletarget.PythonCheckSettings{ProcessRunner: runner, Command: "python3", Environment: []string{"PATH=/usr/bin", "PYTHONDONTWRITEBYTECODE=1"}}
+	fixture.pythonCheck = types.PythonCheckSettings{ProcessRunner: runner, Command: "python3", Environment: []string{"PATH=/usr/bin", "PYTHONDONTWRITEBYTECODE=1"}}
 	return fixture
 }
 
 func TestCompilePythonTargetRunsTheLoadCheckInTheOutputFolder(t *testing.T) {
-	runner := &compileFakeProcessRunner{result: processadapters.ProcessResult{Stdout: []byte(compilePythonCheckLine("crewai") + "\n")}}
+	runner := &compileFakeProcessRunner{result: types.ProcessResult{Stdout: []byte(compilePythonCheckLine("crewai") + "\n")}}
 	fixture := newPythonCompileFixture("crewai", runner)
 	compileService := fixture.build(t)
 
@@ -78,7 +77,7 @@ func TestCompilePythonTargetRunsTheLoadCheckInTheOutputFolder(t *testing.T) {
 
 // Review F12: with no configured environment the check still gets an empty one, never Forge's own.
 func TestCompilePythonCheckNeverInheritsForgesEnvironment(t *testing.T) {
-	runner := &compileFakeProcessRunner{result: processadapters.ProcessResult{Stdout: []byte(compilePythonCheckLine("python") + "\n")}}
+	runner := &compileFakeProcessRunner{result: types.ProcessResult{Stdout: []byte(compilePythonCheckLine("python") + "\n")}}
 	fixture := newPythonCompileFixture("python", runner)
 	fixture.pythonCheck.Environment = nil
 	compileService := fixture.build(t)
@@ -96,7 +95,7 @@ func TestCompilePythonCheckNeverInheritsForgesEnvironment(t *testing.T) {
 // Review F06: without --out a python-family project goes to exports/<target>, never into the project root, where
 // its README.md and requirements.txt would replace the user's own files.
 func TestCompilePythonTargetWithoutOutWritesIntoTheExportFolder(t *testing.T) {
-	runner := &compileFakeProcessRunner{result: processadapters.ProcessResult{Stdout: []byte(compilePythonCheckLine("langgraph") + "\n")}}
+	runner := &compileFakeProcessRunner{result: types.ProcessResult{Stdout: []byte(compilePythonCheckLine("langgraph") + "\n")}}
 	fixture := newPythonCompileFixture("langgraph", runner)
 	compileService := fixture.build(t)
 
@@ -119,9 +118,9 @@ func TestCompilePythonTargetFailsWhenTheCheckDoesNotPass(t *testing.T) {
 		wantExitCode int
 		wantCode     string
 	}{
-		{name: "python exits non-zero", runner: &compileFakeProcessRunner{result: processadapters.ProcessResult{ExitCode: 1, Stderr: []byte("Traceback\nSyntaxError: bad\n")}}, wantExitCode: sharederrors.ExitCodeCheckFailed, wantCode: "python_check_failed"},
-		{name: "wrong framework in the line", runner: &compileFakeProcessRunner{result: processadapters.ProcessResult{Stdout: []byte(compilePythonCheckLine("python"))}}, wantExitCode: sharederrors.ExitCodeCheckFailed, wantCode: "python_check_failed"},
-		{name: "not json", runner: &compileFakeProcessRunner{result: processadapters.ProcessResult{Stdout: []byte("hello")}}, wantExitCode: sharederrors.ExitCodeCheckFailed, wantCode: "python_check_failed"},
+		{name: "python exits non-zero", runner: &compileFakeProcessRunner{result: types.ProcessResult{ExitCode: 1, Stderr: []byte("Traceback\nSyntaxError: bad\n")}}, wantExitCode: sharederrors.ExitCodeCheckFailed, wantCode: "python_check_failed"},
+		{name: "wrong framework in the line", runner: &compileFakeProcessRunner{result: types.ProcessResult{Stdout: []byte(compilePythonCheckLine("python"))}}, wantExitCode: sharederrors.ExitCodeCheckFailed, wantCode: "python_check_failed"},
+		{name: "not json", runner: &compileFakeProcessRunner{result: types.ProcessResult{Stdout: []byte("hello")}}, wantExitCode: sharederrors.ExitCodeCheckFailed, wantCode: "python_check_failed"},
 		{name: "timeout", runner: &compileFakeProcessRunner{err: context.DeadlineExceeded}, wantExitCode: sharederrors.ExitCodeCheckFailed, wantCode: "python_check_failed"},
 		{name: "python missing", runner: &compileFakeProcessRunner{err: errors.New("exec: python3: not found")}, wantExitCode: sharederrors.ExitCodeDependencyUnavailable, wantCode: "python_not_installed"},
 	}

@@ -5,43 +5,15 @@ import (
 
 	tea "github.com/charmbracelet/bubbletea"
 
-	"harness_cli/internal/adapters/eventadapters"
 	"harness_cli/internal/apperrors/sharederrors"
 	"harness_cli/internal/models/sharedmodels"
-	"harness_cli/internal/services/agent"
+	"harness_cli/internal/types"
 )
 
 // The messages the agent's goroutine sends to the screen. Bubble Tea delivers them to Update one at a time, so the
 // screen's state is only ever changed by Update (ADR 0009).
 type (
-	// ReasoningDeltaMessage carries a piece of the model's reasoning.
-	ReasoningDeltaMessage struct{ Text string }
-	textDeltaMessage      struct{ Text string }
-	// ModelCallFinishedMessage carries the session usage after a model call.
-	ModelCallFinishedMessage struct{ Usage agent.SessionUsage }
-	// ToolStartedMessage carries a tool call that started.
-	ToolStartedMessage struct{ Call agent.ToolCall }
-	// ToolFinishedMessage carries a tool call and its result.
-	ToolFinishedMessage struct {
-		Call   agent.ToolCall
-		Result agent.ToolResult
-	}
-	// SubEventMessage carries one progress line from a phase service.
-	SubEventMessage struct{ Line string }
-	// QuestionMessage carries a question for the screen and its reply channel.
-	QuestionMessage struct {
-		Question sharedmodels.Question
-		Reply    chan QuestionReply
-	}
-	// TurnFinishedMessage carries the error that ended a turn, if any.
-	TurnFinishedMessage struct{ Err error }
-	// LoginFinishedMessage carries the result of /login.
-	LoginFinishedMessage struct {
-		MaskedKey string
-		Model     string
-		Framework string
-		Err       error
-	}
+	textDeltaMessage struct{ Text string }
 )
 
 // MessageSender delivers a message to the running program. Program.Send is safe from any goroutine.
@@ -63,7 +35,7 @@ type ScreenObserver struct {
 
 // ReasoningDelta forwards a piece of reasoning.
 func (observer ScreenObserver) ReasoningDelta(text string) {
-	observer.Sender.send(ReasoningDeltaMessage{Text: text})
+	observer.Sender.send(types.ReasoningDeltaMessage{Text: text})
 }
 
 // TextDelta forwards a piece of the answer.
@@ -72,25 +44,25 @@ func (observer ScreenObserver) TextDelta(text string) {
 }
 
 // ModelCallFinished forwards the session's usage so far. The usage is copied: the session stays the agent's.
-func (observer ScreenObserver) ModelCallFinished(session *agent.Session) {
-	observer.Sender.send(ModelCallFinishedMessage{Usage: session.Usage})
+func (observer ScreenObserver) ModelCallFinished(session *types.Session) {
+	observer.Sender.send(types.ModelCallFinishedMessage{Usage: session.Usage})
 }
 
 // ToolStarted forwards the start of a tool call.
-func (observer ScreenObserver) ToolStarted(call agent.ToolCall) {
-	observer.Sender.send(ToolStartedMessage{Call: call})
+func (observer ScreenObserver) ToolStarted(call types.ToolCall) {
+	observer.Sender.send(types.ToolStartedMessage{Call: call})
 }
 
 // ToolFinished forwards a tool's result.
-func (observer ScreenObserver) ToolFinished(call agent.ToolCall, result agent.ToolResult) {
-	observer.Sender.send(ToolFinishedMessage{Call: call, Result: result})
+func (observer ScreenObserver) ToolFinished(call types.ToolCall, result types.ToolResult) {
+	observer.Sender.send(types.ToolFinishedMessage{Call: call, Result: result})
 }
 
 // forwardEvent turns an event of a phase service's own agent into a progress line on screen.
-func (observer ScreenObserver) forwardEvent(event eventadapters.Event) {
+func (observer ScreenObserver) forwardEvent(event types.Event) {
 	line := subEventLine(event)
 	if line != "" {
-		observer.Sender.send(SubEventMessage{Line: line})
+		observer.Sender.send(types.SubEventMessage{Line: line})
 	}
 }
 
@@ -108,8 +80,8 @@ func NewScreenPrompter(ctx context.Context, sender *MessageSender) ScreenPrompte
 
 // Ask shows the question and waits for the user's answer or for the turn to end.
 func (prompter ScreenPrompter) Ask(question sharedmodels.Question) (sharedmodels.Answer, error) {
-	reply := make(chan QuestionReply, 1)
-	prompter.Sender.send(QuestionMessage{Question: question, Reply: reply})
+	reply := make(chan types.QuestionReply, 1)
+	prompter.Sender.send(types.QuestionMessage{Question: question, Reply: reply})
 	select {
 	case answered := <-reply:
 		return answered.Answer, answered.Err

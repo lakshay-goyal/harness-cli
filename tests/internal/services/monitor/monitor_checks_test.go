@@ -6,6 +6,7 @@ import (
 	"time"
 
 	monitor "harness_cli/internal/services/monitor"
+	"harness_cli/internal/types"
 
 	"harness_cli/internal/models/deploymodels"
 	"harness_cli/internal/models/monitormodels"
@@ -105,7 +106,7 @@ func TestCheckSuccessRateNeedsVolumeAndTripsBelowMinimum(t *testing.T) {
 	testCases := []struct {
 		name            string
 		runs            []deploymodels.RunIndexEntry
-		thresholds      monitor.MonitorThresholds
+		thresholds      types.MonitorThresholds
 		expectedStatus  string
 		expectedValue   string
 		expectedMessage string

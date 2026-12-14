@@ -12,6 +12,7 @@ import (
 	"testing/fstest"
 
 	intake "harness_cli/internal/services/intake"
+	"harness_cli/internal/types"
 
 	"harness_cli/internal/apperrors/intakeerrors"
 	"harness_cli/internal/apperrors/sharederrors"
@@ -101,13 +102,13 @@ func (fake *recipeServiceFakeRepository) FindRecipe(string) (*intakemodels.Recip
 }
 
 // recipeServiceOnEmbedded builds a real service over the embedded recipes and the given project store.
-func recipeServiceOnEmbedded(projectStore storage.FileStore, logger *slog.Logger) intake.RecipeService {
+func recipeServiceOnEmbedded(projectStore types.FileStore, logger *slog.Logger) types.RecipeService {
 	recipeRepository := intakerepositories.NewRecipeRepository(assets.RecipeFiles, assets.RecipeLibraryDirectory)
 	return intake.NewRecipeService(recipeRepository, sharedrepositories.NewLockRepository(projectStore), logger)
 }
 
 // recipeServiceOnFiles builds a real service over a fake file system of recipes (path to text).
-func recipeServiceOnFiles(files map[string]string) intake.RecipeService {
+func recipeServiceOnFiles(files map[string]string) types.RecipeService {
 	fakeFiles := fstest.MapFS{}
 	for path, content := range files {
 		fakeFiles[path] = &fstest.MapFile{Data: []byte(content)}
@@ -124,7 +125,7 @@ func recipeServiceNewBufferLogger() (*slog.Logger, *bytes.Buffer) {
 }
 
 // recipeServiceWriteLock puts raw forge.lock bytes into the store.
-func recipeServiceWriteLock(t *testing.T, fileStore storage.FileStore, content string) {
+func recipeServiceWriteLock(t *testing.T, fileStore types.FileStore, content string) {
 	t.Helper()
 
 	if err := fileStore.WriteFile(recipeServiceLockFileName, []byte(content)); err != nil {
@@ -133,7 +134,7 @@ func recipeServiceWriteLock(t *testing.T, fileStore storage.FileStore, content s
 }
 
 // recipeServiceReadLock returns the forge.lock text, or "" when there is no file.
-func recipeServiceReadLock(t *testing.T, fileStore storage.FileStore) string {
+func recipeServiceReadLock(t *testing.T, fileStore types.FileStore) string {
 	t.Helper()
 
 	content, err := fileStore.ReadFile(recipeServiceLockFileName)

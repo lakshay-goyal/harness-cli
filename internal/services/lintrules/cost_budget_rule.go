@@ -8,6 +8,7 @@ import (
 	"harness_cli/internal/models/designmodels"
 	"harness_cli/internal/models/intakemodels"
 	"harness_cli/internal/models/sharedmodels"
+	"harness_cli/internal/types"
 )
 
 // CostBudgetRuleID is the id of the rule that checks the projected monthly cost against the budget.
@@ -25,18 +26,13 @@ const costBudgetRecheckDays = 365
 // maxCostBudgetCents keeps whole-cent maths far away from int64 overflow.
 const maxCostBudgetCents = math.MaxInt64 / 1000
 
-// MonthlyCostProjector projects a spec's monthly run cost. services.CostService satisfies it.
-type MonthlyCostProjector interface {
-	ProjectMonthlyCost(spec *designmodels.WorkflowSpec, intent *intakemodels.IntentContract) (sharedmodels.CostProjection, error)
-}
-
 // costBudgetRule is L0-08: the projected monthly cost stays within the intent's budget (PRD §10.1).
 type costBudgetRule struct {
-	projector MonthlyCostProjector
+	projector types.MonthlyCostProjector
 }
 
 // NewCostBudgetRule returns rule L0-08. A nil projector makes every check fail closed unless CostKnown is set.
-func NewCostBudgetRule(projector MonthlyCostProjector) Rule {
+func NewCostBudgetRule(projector types.MonthlyCostProjector) types.Rule {
 	return costBudgetRule{projector: projector}
 }
 
@@ -48,7 +44,7 @@ func (rule costBudgetRule) Title() string { return costBudgetRuleTitle }
 
 // Check compares the projected monthly cost with the budget. Anything unknown is an error (fail closed), except
 // a trigger that has no schedule: a run-on-demand workflow cannot be projected, so it gets a warning instead.
-func (rule costBudgetRule) Check(input LintInput) []designmodels.LintFinding {
+func (rule costBudgetRule) Check(input types.LintInput) []designmodels.LintFinding {
 	// 1. There must be an intent with a usable budget.
 	if finding, found := checkCostBudgetIntent(input.Intent); found {
 		return []designmodels.LintFinding{finding}
@@ -104,7 +100,7 @@ func checkCostBudgetIntent(intent *intakemodels.IntentContract) (designmodels.Li
 
 // checkTriggerHasNoSchedule returns a warning when the cost is unknown and the trigger is manual or a webhook,
 // because such a workflow has no runs per month to project. A known cost is still checked.
-func checkTriggerHasNoSchedule(input LintInput) (designmodels.LintFinding, bool) {
+func checkTriggerHasNoSchedule(input types.LintInput) (designmodels.LintFinding, bool) {
 	if input.CostKnown || input.Spec == nil {
 		return designmodels.LintFinding{}, false
 	}
@@ -117,7 +113,7 @@ func checkTriggerHasNoSchedule(input LintInput) (designmodels.LintFinding, bool)
 }
 
 // findProjection returns the projection to judge. When it cannot, it returns an error finding and true.
-func (rule costBudgetRule) findProjection(input LintInput) (sharedmodels.CostProjection, designmodels.LintFinding, bool) {
+func (rule costBudgetRule) findProjection(input types.LintInput) (sharedmodels.CostProjection, designmodels.LintFinding, bool) {
 	if input.CostKnown {
 		return sharedmodels.CostProjection{TotalUSDPerMonth: input.ProjectedMonthlyCostUSD}, designmodels.LintFinding{}, false
 	}
@@ -133,7 +129,7 @@ func (rule costBudgetRule) findProjection(input LintInput) (sharedmodels.CostPro
 }
 
 // compareCostWithBudget returns the over-budget error or the near-budget warning, or nothing.
-func compareCostWithBudget(input LintInput, projection sharedmodels.CostProjection, projectorRan bool) []designmodels.LintFinding {
+func compareCostWithBudget(input types.LintInput, projection sharedmodels.CostProjection, projectorRan bool) []designmodels.LintFinding {
 	costCents := toCents(projection.TotalUSDPerMonth)
 	budgetCents := toCents(input.Intent.Budget.LLMUSDPerMonth)
 	costText := formatUSD(projection.TotalUSDPerMonth)

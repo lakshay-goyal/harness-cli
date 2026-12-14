@@ -7,6 +7,7 @@ import (
 	"testing"
 
 	agent "harness_cli/internal/services/agent"
+	"harness_cli/internal/types"
 
 	"harness_cli/internal/adapters/openrouteradapters"
 	"harness_cli/internal/apperrors/agenterrors"
@@ -19,7 +20,7 @@ import (
 )
 
 // sessionAfterOneTurn runs one turn answered "done" and returns the session, ready to reflect on.
-func sessionAfterOneTurn(t *testing.T, service agent.AgentService) *agent.Session {
+func sessionAfterOneTurn(t *testing.T, service types.AgentService) *types.Session {
 	t.Helper()
 	session := service.NewSession("model")
 	if err := service.RunTurn(context.Background(), session, "build me a digest in TypeScript", &testutil.FakeQuestionPrompter{}, &recordingObserver{}); err != nil {
@@ -211,11 +212,11 @@ func TestReflectionInputLeavesOutTheOldestPartOfALongConversation(t *testing.T) 
 	fixture := newMemoryFixture()
 	AgentService := newMemoryAgent(t, &testutil.FakeChatClient{}, fixture, 8000).(*agent.AgentServiceImpl)
 	session := AgentService.NewSession("model")
-	session.Messages = append(session.Messages, openrouteradapters.ChatMessage{Role: openrouteradapters.ChatRoleUser, Content: "the oldest request"})
+	session.Messages = append(session.Messages, types.ChatMessage{Role: openrouteradapters.ChatRoleUser, Content: "the oldest request"})
 	for index := 0; index < 40; index++ {
-		session.Messages = append(session.Messages, openrouteradapters.ChatMessage{Role: openrouteradapters.ChatRoleAssistant, Content: strings.Repeat("x", 1000)})
+		session.Messages = append(session.Messages, types.ChatMessage{Role: openrouteradapters.ChatRoleAssistant, Content: strings.Repeat("x", 1000)})
 	}
-	session.Messages = append(session.Messages, openrouteradapters.ChatMessage{Role: openrouteradapters.ChatRoleUser, Content: "the newest request"})
+	session.Messages = append(session.Messages, types.ChatMessage{Role: openrouteradapters.ChatRoleUser, Content: "the newest request"})
 
 	input := AgentService.ReflectionInput(session)
 
@@ -330,8 +331,8 @@ func TestReflectOnSessionNeverShowsARefusedChangeToThePerson(t *testing.T) {
 
 func TestReflectOnSessionWithAutoSaveAsksNothing(t *testing.T) {
 	fixture := newMemoryFixture()
-	AgentService := agent.NewAgentService(agent.AgentDependencies{
-		ChatClient: reflectionScript(twoChangesAnswer), Tools: agent.NewToolbox(agent.ToolboxDependencies{Logger: testutil.DiscardLogger()}, agent.ToolboxSettings{ProjectDirectory: t.TempDir()}),
+	AgentService := agent.NewAgentService(types.AgentDependencies{
+		ChatClient: reflectionScript(twoChangesAnswer), Tools: agent.NewToolbox(types.ToolboxDependencies{Logger: testutil.DiscardLogger()}, types.ToolboxSettings{ProjectDirectory: t.TempDir()}),
 		Logger: testutil.DiscardLogger(), Memory: fixture.service, CurrentTime: testutil.FixedClock(), SaveReflectionWithoutAsking: true,
 	})
 	session := sessionAfterOneTurn(t, AgentService)
@@ -423,7 +424,7 @@ func TestReflectionInputWorksForASessionWithoutMessages(t *testing.T) {
 	fixture := newMemoryFixture()
 	AgentService := newMemoryAgent(t, &testutil.FakeChatClient{}, fixture, 0).(*agent.AgentServiceImpl)
 
-	input := AgentService.ReflectionInput(&agent.Session{})
+	input := AgentService.ReflectionInput(&types.Session{})
 
 	if !strings.Contains(input, "# The conversation") {
 		t.Fatalf("input = %q", input)

@@ -5,8 +5,8 @@ import (
 
 	"harness_cli/internal/apperrors/sharederrors"
 	"harness_cli/internal/requests"
-	"harness_cli/internal/services/execution"
 	"harness_cli/internal/services/shared"
+	"harness_cli/internal/types"
 )
 
 // The flags of `forge exec` and the field named when its flags or arguments are wrong.
@@ -22,7 +22,7 @@ const (
 )
 
 // NewExecCommand builds `forge exec --json [flags] "<goal>"`.
-func NewExecCommand(execService execution.ExecService) *cobra.Command {
+func NewExecCommand(execService types.ExecService) *cobra.Command {
 	var printAsJSON bool
 	var answersPath, personaPath, outputSchemaPath, stopAfter, ablation string
 

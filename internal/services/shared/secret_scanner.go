@@ -7,6 +7,7 @@ import (
 
 	"harness_cli/internal/logger"
 	"harness_cli/internal/models/sharedmodels"
+	"harness_cli/internal/types"
 	"harness_cli/internal/validators"
 )
 
@@ -17,11 +18,6 @@ const (
 	minimumHighEntropyLength       = 32
 	minimumEntropyBitsPerCharacter = 4.2
 )
-
-// SecretScanner finds literal secrets in text.
-type SecretScanner interface {
-	FindLiteralSecrets(text string) []sharedmodels.SecretMatch // sorted by Start, merged; nil or empty both mean none
-}
 
 // secretPatternRule is one regular-expression rule of the scanner.
 type secretPatternRule struct {
@@ -37,7 +33,7 @@ type literalSecretScanner struct {
 }
 
 // NewSecretScanner builds the default scanner with every rule.
-func NewSecretScanner() SecretScanner {
+func NewSecretScanner() types.SecretScanner {
 	return &literalSecretScanner{patternRules: newSecretPatternRules()}
 }
 
@@ -54,7 +50,7 @@ func (scanner *literalSecretScanner) FindLiteralSecrets(text string) []sharedmod
 
 // RedactText replaces every match with RedactionMarker. A nil scanner means NewSecretScanner().
 // It calls logger.RedactUntilStable, the same routine the log handler uses, so a second call changes nothing.
-func RedactText(text string, scanner SecretScanner) string {
+func RedactText(text string, scanner types.SecretScanner) string {
 	if scanner == nil {
 		scanner = NewSecretScanner()
 	}

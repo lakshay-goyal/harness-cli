@@ -6,6 +6,7 @@ import (
 	"testing"
 
 	shared "harness_cli/internal/services/shared"
+	"harness_cli/internal/types"
 )
 
 // T16 (R14, R17, R18; D14, D15; finder E13, E30): "**" matches zero or more whole segments, "*" one segment;
@@ -54,15 +55,15 @@ func TestMatchPathPatternHandlesStarsAndDoubleStars(t *testing.T) {
 // T17 (R14; E10, E11, E23, E27; finder E19, E20, E21, E22): a written path becomes a pattern path relative
 // to the project, or ".forge/…" when it lies in the forge folder; anything else is outside.
 func TestClassifyTargetPathMapsForgeAndProjectPaths(t *testing.T) {
-	nestedForge := shared.ToolGateSettings{ProjectDirectory: "/proj", ForgeDirectory: "/proj/.forge"}
-	separateForge := shared.ToolGateSettings{ProjectDirectory: "/proj", ForgeDirectory: "/data/forge"}
-	renamedForge := shared.ToolGateSettings{ProjectDirectory: "/proj", ForgeDirectory: "/proj/state"}
-	trailingSlashes := shared.ToolGateSettings{ProjectDirectory: "/proj/", ForgeDirectory: "/proj/.forge/"}
-	spacedFolders := shared.ToolGateSettings{ProjectDirectory: "/my proj", ForgeDirectory: "/my proj/.forge"}
+	nestedForge := types.ToolGateSettings{ProjectDirectory: "/proj", ForgeDirectory: "/proj/.forge"}
+	separateForge := types.ToolGateSettings{ProjectDirectory: "/proj", ForgeDirectory: "/data/forge"}
+	renamedForge := types.ToolGateSettings{ProjectDirectory: "/proj", ForgeDirectory: "/proj/state"}
+	trailingSlashes := types.ToolGateSettings{ProjectDirectory: "/proj/", ForgeDirectory: "/proj/.forge/"}
+	spacedFolders := types.ToolGateSettings{ProjectDirectory: "/my proj", ForgeDirectory: "/my proj/.forge"}
 
 	testCases := []struct {
 		name                string
-		settings            shared.ToolGateSettings
+		settings            types.ToolGateSettings
 		targetPath          string
 		expectedPatternPath string
 		expectedInside      bool

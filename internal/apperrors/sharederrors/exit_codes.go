@@ -1,6 +1,8 @@
 package sharederrors
 
-import "errors"
+import (
+	"errors"
+)
 
 // Process exit codes. Scripts and CI can rely on these numbers.
 const (
@@ -24,7 +26,7 @@ func ExitCodeFor(err error) int {
 		return ExitCodeSuccess
 	}
 
-	var exitCoder ExitCoder
+	var exitCoder interface{ ExitCode() int }
 	if errors.As(err, &exitCoder) {
 		return exitCoder.ExitCode()
 	}

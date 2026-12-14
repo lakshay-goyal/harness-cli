@@ -8,6 +8,7 @@ import (
 	"harness_cli/internal/models/benchmodels"
 	"harness_cli/internal/models/designmodels"
 	"harness_cli/internal/models/researchmodels"
+	"harness_cli/internal/types"
 )
 
 // RateLimitClaimRuleID is the id of the rule that checks every rate limit is bound to a verified claim.
@@ -33,7 +34,7 @@ const (
 type rateLimitClaimRule struct{}
 
 // NewRateLimitClaimRule builds the L0-06 rule.
-func NewRateLimitClaimRule() Rule {
+func NewRateLimitClaimRule() types.Rule {
 	return rateLimitClaimRule{}
 }
 
@@ -45,7 +46,7 @@ func (rule rateLimitClaimRule) Title() string { return rateLimitClaimRuleTitle }
 
 // Check gives each node with a rate_limit at most one finding: the first problem of its claim, or a warning
 // when the claim applies to other nodes.
-func (rule rateLimitClaimRule) Check(input LintInput) []designmodels.LintFinding {
+func (rule rateLimitClaimRule) Check(input types.LintInput) []designmodels.LintFinding {
 	spec := input.Spec
 	if spec == nil {
 		return nil
@@ -76,7 +77,7 @@ type noResearchRateLimitClaimRule struct {
 
 // NewAblatedRateLimitClaimRule returns L0-06 with errors turned into "ablated (<name>): " warnings for
 // no-research only (S75 R17). For any other name it returns the plain S23 rule.
-func NewAblatedRateLimitClaimRule(ablation string) Rule {
+func NewAblatedRateLimitClaimRule(ablation string) types.Rule {
 	if ablation != benchmodels.AblationNoResearch {
 		return NewRateLimitClaimRule()
 	}
@@ -90,7 +91,7 @@ func (rule noResearchRateLimitClaimRule) ID() string { return RateLimitClaimRule
 func (rule noResearchRateLimitClaimRule) Title() string { return rateLimitClaimRuleTitle }
 
 // Check runs the S23 check and turns each error into a warning whose message starts with the ablated prefix.
-func (rule noResearchRateLimitClaimRule) Check(input LintInput) []designmodels.LintFinding {
+func (rule noResearchRateLimitClaimRule) Check(input types.LintInput) []designmodels.LintFinding {
 	findings := rule.plainRule.Check(input)
 	for index, finding := range findings {
 		if finding.Severity != designmodels.LintSeverityError {
@@ -103,7 +104,7 @@ func (rule noResearchRateLimitClaimRule) Check(input LintInput) []designmodels.L
 }
 
 // checkRateLimitClaim returns the severity and message of the node's first rate-limit problem, or "" when there is none.
-func checkRateLimitClaim(node designmodels.SpecNode, input LintInput) (string, string) {
+func checkRateLimitClaim(node designmodels.SpecNode, input types.LintInput) (string, string) {
 	shownNodeID := DisplayName(node.ID)
 	// 1. The value must name a claim by its id.
 	claimID, isReference := parseClaimReference(node.RateLimit)

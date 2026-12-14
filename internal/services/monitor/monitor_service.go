@@ -15,18 +15,14 @@ import (
 	"time"
 	"unicode/utf8"
 
-	"harness_cli/internal/adapters/judgeadapters"
 	"harness_cli/internal/apperrors/monitorerrors"
 	"harness_cli/internal/apperrors/verifyerrors"
 	"harness_cli/internal/assets"
 	"harness_cli/internal/models/deploymodels"
 	"harness_cli/internal/models/intakemodels"
 	"harness_cli/internal/models/monitormodels"
-	"harness_cli/internal/repositories/deployrepositories"
-	"harness_cli/internal/repositories/intakerepositories"
-	"harness_cli/internal/repositories/monitorrepositories"
-	"harness_cli/internal/repositories/verifyrepositories"
 	"harness_cli/internal/services/shared"
+	"harness_cli/internal/types"
 )
 
 // Limits and formats of the monitors (S55 §4.3, R05, R12, R14).
@@ -60,48 +56,9 @@ const (
 	monitorInvalidVerdictPrefix  = "judge verdict invalid: " // E23
 )
 
-// MonitorService checks the live workflow's monitors (06-contracts.md §5).
-type MonitorService interface {
-	// CheckMonitors captures new run failures as regression fixtures, runs the five checks, writes alerts and
-	// returns the report. A tripped check returns the report together with ErrMonitorTripped (exit 6).
-	CheckMonitors(ctx context.Context) (monitormodels.MonitorReport, error)
-}
-
-// MonitorDependencies are what the monitors read and write. None may be nil.
-type MonitorDependencies struct {
-	DeploymentRepository        deployrepositories.DeploymentRepository         // S51
-	RunRepository               deployrepositories.RunRepository                // S51
-	IntentRepository            intakerepositories.IntentRepository             // S04
-	ReportRepository            verifyrepositories.ReportRepository             // S21
-	AlertRepository             monitorrepositories.AlertRepository             // S55
-	RegressionFixtureRepository monitorrepositories.RegressionFixtureRepository // S55
-	JudgeAdapter                judgeadapters.JudgeAdapter                      // S07/S18
-	SecretScanner               shared.SecretScanner                            // S13
-	Clock                       func() time.Time
-	Logger                      *slog.Logger
-}
-
-// MonitorSettings come from the deploy settings and the judge config.
-type MonitorSettings struct {
-	RunTimeout time.Duration // S51 DeploySettings.RunTimeout; 0 or less makes latency unknown
-	JudgeModel string        // the model value S48 passes in JudgeRequest.Model
-}
-
-// MonitorThresholds are the limits of D04.
-type MonitorThresholds struct {
-	MinimumSuccessRate          float64 // 0.95; range (0, 1]
-	WindowRuns                  int     // 20; range 1..1000
-	MinimumRunsForRates         int     // 5; range 1..WindowRuns
-	LatencyFractionOfRunTimeout float64 // 0.8; range (0, 1]
-	CostWarningFraction         float64 // 0.8; range (0, 1)
-	AllowedDriftDrop            float64 // 0.10; range [0, 1)
-	DriftSamples                int     // 5; range 1..20
-	MaxFixturesPerCheck         int     // 20; range 1..100
-}
-
 // DefaultMonitorThresholds returns the D04 values.
-func DefaultMonitorThresholds() MonitorThresholds {
-	return MonitorThresholds{
+func DefaultMonitorThresholds() types.MonitorThresholds {
+	return types.MonitorThresholds{
 		MinimumSuccessRate:          0.95,
 		WindowRuns:                  20,
 		MinimumRunsForRates:         5,
@@ -114,23 +71,23 @@ func DefaultMonitorThresholds() MonitorThresholds {
 }
 
 type monitorService struct {
-	deploymentRepository        deployrepositories.DeploymentRepository
-	runRepository               deployrepositories.RunRepository
-	intentRepository            intakerepositories.IntentRepository
-	reportRepository            verifyrepositories.ReportRepository
-	alertRepository             monitorrepositories.AlertRepository
-	regressionFixtureRepository monitorrepositories.RegressionFixtureRepository
-	judgeAdapter                judgeadapters.JudgeAdapter
-	secretScanner               shared.SecretScanner
+	deploymentRepository        types.DeploymentRepository
+	runRepository               types.RunRepository
+	intentRepository            types.IntentRepository
+	reportRepository            types.ReportRepository
+	alertRepository             types.AlertRepository
+	regressionFixtureRepository types.RegressionFixtureRepository
+	judgeAdapter                types.JudgeAdapter
+	secretScanner               types.SecretScanner
 	clock                       func() time.Time
 	logger                      *slog.Logger
-	settings                    MonitorSettings
-	thresholds                  MonitorThresholds
+	settings                    types.MonitorSettings
+	thresholds                  types.MonitorThresholds
 }
 
 // NewMonitorService builds the service, or returns ErrMonitorMisconfigured naming a nil dependency or a
 // threshold out of range (R22). The settings are not checked: a zero run timeout makes latency unknown.
-func NewMonitorService(dependencies MonitorDependencies, settings MonitorSettings, thresholds MonitorThresholds) (MonitorService, error) {
+func NewMonitorService(dependencies types.MonitorDependencies, settings types.MonitorSettings, thresholds types.MonitorThresholds) (types.MonitorService, error) {
 	if err := guardMonitorDependencies(dependencies); err != nil {
 		return nil, err
 	}
@@ -403,7 +360,7 @@ func (service *monitorService) traceSpans(spansByRunID map[string][]deploymodels
 // version and spec hash (the deployment's hash when there is no record) and every trace span. Reasons and outputs
 // are redacted, and each output is cut to 16384 bytes.
 func BuildRegressionFixture(entry deploymodels.RunIndexEntry, record *deploymodels.RuntimeRunRecord, spans []deploymodels.TraceSpan,
-	deploymentSpecHash string, capturedAt time.Time, scanner shared.SecretScanner) *monitormodels.RegressionFixture {
+	deploymentSpecHash string, capturedAt time.Time, scanner types.SecretScanner) *monitormodels.RegressionFixture {
 	fixture := &monitormodels.RegressionFixture{
 		SchemaVersion: monitormodels.CurrentRegressionFixtureSchemaVersion,
 		RunID:         entry.RunID,
@@ -439,7 +396,7 @@ func BuildRegressionFixture(entry deploymodels.RunIndexEntry, record *deploymode
 
 // monitorSafeOutputText is a span output as text, redacted first (so a cut never splits a secret out of
 // sight of the scanner) and then cut to the output limit.
-func monitorSafeOutputText(output json.RawMessage, scanner shared.SecretScanner) string {
+func monitorSafeOutputText(output json.RawMessage, scanner types.SecretScanner) string {
 	return TruncateUTF8(shared.RedactText(string(output), scanner), monitorOutputLimitBytes)
 }
 
@@ -597,7 +554,7 @@ func (service *monitorService) driftBaseline() (float64, string, string) {
 }
 
 // monitorUnknownDriftCheck is a judge_drift check that could not be scored.
-func monitorUnknownDriftCheck(source string, message string, thresholds MonitorThresholds) monitormodels.MonitorCheck {
+func monitorUnknownDriftCheck(source string, message string, thresholds types.MonitorThresholds) monitormodels.MonitorCheck {
 	check := CheckJudgeDrift(0, 0, 0, false, thresholds)
 	check.Source = source
 	check.Message = message
@@ -644,12 +601,12 @@ func (service *monitorService) driftSamples(finishedRuns []deploymodels.RunIndex
 }
 
 // callDriftJudge makes the one judge call of a monitor check, with the fixed drift rubric and verdict schema.
-func (service *monitorService) callDriftJudge(ctx context.Context, materials monitorDriftJudgeMaterials) (judgeadapters.JudgeResult, error) {
+func (service *monitorService) callDriftJudge(ctx context.Context, materials monitorDriftJudgeMaterials) (types.JudgeResult, error) {
 	materialsJSON, err := json.Marshal(materials)
 	if err != nil {
-		return judgeadapters.JudgeResult{}, err
+		return types.JudgeResult{}, err
 	}
-	request := judgeadapters.JudgeRequest{
+	request := types.JudgeRequest{
 		RunID:            MonitorDriftRunID(monitorSampleRunIDs(materials.Samples)),
 		RubricText:       assets.MonitorDriftRubricMarkdown,
 		MaterialsJSON:    materialsJSON,

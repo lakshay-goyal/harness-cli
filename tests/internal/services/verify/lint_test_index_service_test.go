@@ -9,6 +9,7 @@ import (
 	"testing"
 
 	verify "harness_cli/internal/services/verify"
+	"harness_cli/internal/types"
 
 	"harness_cli/internal/apperrors/designerrors"
 	"harness_cli/internal/apperrors/sharederrors"
@@ -20,7 +21,6 @@ import (
 	"harness_cli/internal/repositories/researchrepositories"
 	"harness_cli/internal/repositories/verifyrepositories"
 	"harness_cli/internal/services/build"
-	"harness_cli/internal/services/design"
 	"harness_cli/internal/services/lintrules"
 	"harness_cli/internal/storage"
 	"harness_cli/internal/testutil"
@@ -41,7 +41,7 @@ func (reader *lintIndexStateReader) CurrentState() (*sharedmodels.ProjectState, 
 
 // lintIndexWriteWatchStore counts every write, append and delete that goes through it.
 type lintIndexWriteWatchStore struct {
-	storage.FileStore
+	types.FileStore
 	writeCount int
 }
 
@@ -70,9 +70,9 @@ type lintIndexRig struct {
 	projectStore *lintCountingFileStore
 	projectWrite *lintIndexWriteWatchStore
 	stateReader  *lintIndexStateReader
-	source       verify.AgentTrajectorySource
+	source       types.AgentTrajectorySource
 	logOutput    *bytes.Buffer
-	rules        []lintrules.Rule
+	rules        []types.Rule
 }
 
 // newLintIndexRig builds a rig whose .forge store holds the x-posting spec and intent, and whose state is
@@ -93,7 +93,7 @@ func newLintIndexRig(t *testing.T) *lintIndexRig {
 		stateReader:  &lintIndexStateReader{},
 		source:       verify.NewNoTrajectorySource(),
 		logOutput:    &bytes.Buffer{},
-		rules:        []lintrules.Rule{lintrules.NewTraceabilityRule()},
+		rules:        []types.Rule{lintrules.NewTraceabilityRule()},
 	}
 	rig.setState(sharedmodels.PhaseStatusPassed, sharedmodels.PhaseStatusPassed, []sharedmodels.GateRecord{lintIndexBuildGate(sharedmodels.GateDecisionApproved)})
 	return rig
@@ -123,12 +123,12 @@ func (rig *lintIndexRig) putSpec(spec *designmodels.WorkflowSpec) {
 }
 
 // service builds the test-indexed lint service over the rig.
-func (rig *lintIndexRig) service() design.SpecLintService {
+func (rig *lintIndexRig) service() types.SpecLintService {
 	return rig.serviceWith(designrepositories.NewSpecRepository(rig.forgeStore), rig.stateReader)
 }
 
 // serviceWith builds the service with a chosen spec repository and state reader.
-func (rig *lintIndexRig) serviceWith(specRepository designrepositories.SpecRepository, stateReader verify.LintBuildStateReader) design.SpecLintService {
+func (rig *lintIndexRig) serviceWith(specRepository types.SpecRepository, stateReader types.LintBuildStateReader) types.SpecLintService {
 	return verify.NewTestIndexedSpecLintService(
 		specRepository,
 		intakerepositories.NewIntentRepository(rig.forgeStore),
@@ -144,7 +144,7 @@ func (rig *lintIndexRig) serviceWith(specRepository designrepositories.SpecRepos
 }
 
 // plainService builds S12's service over the same .forge store and rules.
-func (rig *lintIndexRig) plainService() design.SpecLintService {
+func (rig *lintIndexRig) plainService() types.SpecLintService {
 	return newTestSpecLintService(rig.forgeStore, rig.rules)
 }
 
@@ -187,11 +187,11 @@ func lintIndexHasText(texts []string, parts ...string) bool {
 func TestTestIndexedLintDelegatesInvalidInputToThePlainService(t *testing.T) {
 	testCases := []struct {
 		name     string
-		rules    []lintrules.Rule
+		rules    []types.Rule
 		specPath string
 	}{
-		{name: "no rules", rules: []lintrules.Rule{}, specPath: "spec.yaml"},
-		{name: "duplicate rule ids", rules: []lintrules.Rule{lintPassingRule(), lintPassingRule()}, specPath: "spec.yaml"},
+		{name: "no rules", rules: []types.Rule{}, specPath: "spec.yaml"},
+		{name: "duplicate rule ids", rules: []types.Rule{lintPassingRule(), lintPassingRule()}, specPath: "spec.yaml"},
 		{name: "path outside the project", specPath: "../x.yaml"},
 		{name: "spec file missing", specPath: "missing.yaml"},
 	}
@@ -232,8 +232,8 @@ func TestTestIndexedLintWithANilDependencyIsMisconfigured(t *testing.T) {
 	for index, testCase := range testCases {
 		t.Run(testCase.name, func(t *testing.T) {
 			rig := newLintIndexRig(t)
-			var stateReader verify.LintBuildStateReader = rig.stateReader
-			var projectStore storage.FileStore = rig.projectStore
+			var stateReader types.LintBuildStateReader = rig.stateReader
+			var projectStore types.FileStore = rig.projectStore
 			evalRepository := verifyrepositories.NewEvalRepository(rig.projectStore, rig.forgeStore)
 			source := rig.source
 			switch index {
@@ -549,7 +549,7 @@ func TestTestIndexedLintOnTheXPostingExamplesKeepsTheM0Results(t *testing.T) {
 
 // lintIndexFlakySpecRepository fails SpecExists on its first call only.
 type lintIndexFlakySpecRepository struct {
-	designrepositories.SpecRepository
+	types.SpecRepository
 	existsCalls int
 }
 

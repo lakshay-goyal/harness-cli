@@ -10,6 +10,7 @@ import (
 	"time"
 
 	verifyrepositories "harness_cli/internal/repositories/verifyrepositories"
+	"harness_cli/internal/types"
 
 	"harness_cli/internal/models/verifymodels"
 	"harness_cli/internal/storage"
@@ -157,7 +158,7 @@ func TestSaveBlockedReportWritesTheExampleAndAddsSuffixes(t *testing.T) {
 }
 
 // blockedReportFillMinute takes the plain name and -2 … -99 for the example's minute.
-func blockedReportFillMinute(t *testing.T, fileStore storage.FileStore) {
+func blockedReportFillMinute(t *testing.T, fileStore types.FileStore) {
 	t.Helper()
 
 	takenPaths := []string{blockedReportExamplePath}

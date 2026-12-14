@@ -5,6 +5,7 @@ import (
 	"testing"
 
 	"harness_cli/internal/storage"
+	"harness_cli/internal/types"
 )
 
 // specTestdataFolder is where the workflow spec test data lives inside specTestdataFiles.
@@ -28,7 +29,7 @@ func SpecTestdata(t *testing.T, fileName string) []byte {
 }
 
 // NewMemoryStoreWithSpec returns a memory FileStore holding that test-data file at path.
-func NewMemoryStoreWithSpec(t *testing.T, fileName string, path string) storage.FileStore {
+func NewMemoryStoreWithSpec(t *testing.T, fileName string, path string) types.FileStore {
 	t.Helper()
 
 	fileStore := storage.NewMemoryFileStore()
@@ -41,7 +42,7 @@ func NewMemoryStoreWithSpec(t *testing.T, fileName string, path string) storage.
 // UnreadableSpecFileStore says every file exists, but reading any file fails with ErrDiskFull.
 // Every other call goes to the FileStore inside it.
 type UnreadableSpecFileStore struct {
-	storage.FileStore
+	types.FileStore
 }
 
 // FileExists always says the file is there, so the code goes on to read it.
@@ -53,7 +54,7 @@ func (UnreadableSpecFileStore) ReadFile(string) ([]byte, error) { return nil, Er
 // ChangingSpecFileStore counts every ReadFile call. The first read returns the stored bytes;
 // every later read returns LaterContent. Code that reads the spec twice sees two different specs.
 type ChangingSpecFileStore struct {
-	storage.FileStore
+	types.FileStore
 	LaterContent []byte
 	ReadCount    int
 }

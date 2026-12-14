@@ -9,6 +9,7 @@ import (
 	"time"
 
 	designrepositories "harness_cli/internal/repositories/designrepositories"
+	"harness_cli/internal/types"
 
 	"harness_cli/internal/apperrors/designerrors"
 	"harness_cli/internal/apperrors/sharederrors"
@@ -41,7 +42,7 @@ func dataHandlingRepositoryTestRecord() *designmodels.DataHandlingRecord {
 
 // dataHandlingWriteFailingStore is a memory store whose WriteFile always fails and counts its attempts.
 type dataHandlingWriteFailingStore struct {
-	storage.FileStore
+	types.FileStore
 	writeAttempts int
 }
 
@@ -53,7 +54,7 @@ func (store *dataHandlingWriteFailingStore) WriteFile(string, []byte) error {
 
 // dataHandlingReadFailingStore is a memory store whose ReadFile always fails with a plain I/O error.
 type dataHandlingReadFailingStore struct {
-	storage.FileStore
+	types.FileStore
 }
 
 // ReadFile fails with an error that is not fs.ErrNotExist.

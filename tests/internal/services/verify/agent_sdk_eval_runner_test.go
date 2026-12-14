@@ -13,9 +13,9 @@ import (
 	"time"
 
 	verify "harness_cli/internal/services/verify"
+	"harness_cli/internal/types"
 
 	"harness_cli/internal/adapters/eventadapters"
-	"harness_cli/internal/adapters/processadapters"
 	"harness_cli/internal/apperrors/builderrors"
 	"harness_cli/internal/apperrors/sharederrors"
 	"harness_cli/internal/apperrors/verifyerrors"
@@ -46,7 +46,7 @@ var agentEvalTestTime = time.Date(2026, 11, 28, 7, 0, 0, 0, time.UTC)
 type agentEvalScript struct {
 	exitCode       int
 	stdout         string // replaces the default summary line when set
-	events         []eventadapters.Event
+	events         []types.Event
 	rawEventsFile  string // written instead of events when set
 	skipEventsFile bool
 	workspaceFiles map[string]string // path under workspace/ -> content
@@ -59,25 +59,25 @@ type agentEvalScript struct {
 // agentEvalFakeNodeRunner is a NodeRunner that records requests and plays an agentEvalScript.
 type agentEvalFakeNodeRunner struct {
 	script   agentEvalScript
-	requests []processadapters.NodeRunRequest
+	requests []types.NodeRunRequest
 }
 
 // Run records the request, writes the scripted files and answers like the generated project would.
-func (runner *agentEvalFakeNodeRunner) Run(ctx context.Context, request processadapters.NodeRunRequest) (processadapters.NodeRunResult, error) {
+func (runner *agentEvalFakeNodeRunner) Run(ctx context.Context, request types.NodeRunRequest) (types.NodeRunResult, error) {
 	runner.requests = append(runner.requests, request)
 	if runner.script.cancelContext != nil {
 		runner.script.cancelContext()
-		return processadapters.NodeRunResult{}, ctx.Err()
+		return types.NodeRunResult{}, ctx.Err()
 	}
 	if runner.script.runnerError != nil {
-		return processadapters.NodeRunResult{}, runner.script.runnerError
+		return types.NodeRunResult{}, runner.script.runnerError
 	}
 	runner.writeScriptedFiles(request)
 	stdout := runner.script.stdout
 	if stdout == "" {
 		stdout = agentEvalSummaryLine(runner.script.hasStructured)
 	}
-	return processadapters.NodeRunResult{ExitCode: runner.script.exitCode, Stdout: []byte(stdout)}, nil
+	return types.NodeRunResult{ExitCode: runner.script.exitCode, Stdout: []byte(stdout)}, nil
 }
 
 // CheckVersion is not used by the eval runner.
@@ -86,7 +86,7 @@ func (runner *agentEvalFakeNodeRunner) CheckVersion(ctx context.Context) (string
 }
 
 // writeScriptedFiles writes agent_events.jsonl under FORGE_DIR and files under workspace/.
-func (runner *agentEvalFakeNodeRunner) writeScriptedFiles(request processadapters.NodeRunRequest) {
+func (runner *agentEvalFakeNodeRunner) writeScriptedFiles(request types.NodeRunRequest) {
 	for _, variable := range request.Environment {
 		forgeDirectory, found := strings.CutPrefix(variable, "FORGE_DIR=")
 		if !found || runner.script.skipEventsFile {
@@ -129,9 +129,9 @@ func agentEvalSummaryLine(hasStructured bool) string {
 }
 
 // agentEvalMakeEvent builds one scripted S07 event.
-func agentEvalMakeEvent(eventType string, secondsAfterStart int, data any) eventadapters.Event {
+func agentEvalMakeEvent(eventType string, secondsAfterStart int, data any) types.Event {
 	encoded, _ := json.Marshal(data) //nolint:errchkjson // marshalling a plain test fixture cannot fail, and this helper has no *testing.T
-	return eventadapters.Event{
+	return types.Event{
 		At:            agentEvalTestTime.Add(time.Duration(secondsAfterStart) * time.Second),
 		RunID:         agentEvalTestRunID,
 		Type:          eventType,
@@ -141,15 +141,15 @@ func agentEvalMakeEvent(eventType string, secondsAfterStart int, data any) event
 }
 
 // agentEvalDefaultEvents is a normal run: run_started, usage, tool_call, tool_result, assistant_text, gate_decision, run_finished.
-func agentEvalDefaultEvents() []eventadapters.Event {
-	return []eventadapters.Event{
-		agentEvalMakeEvent(eventadapters.EventTypeRunStarted, 0, eventadapters.RunStartedData{ProfileName: "agent-sdk:triage", Model: "m"}),
-		agentEvalMakeEvent(eventadapters.EventTypeToolCall, 1, eventadapters.ToolCallData{ToolUseID: "t1", ToolName: "Read", Input: json.RawMessage(`{"file_path":"a.md"}`)}),
-		agentEvalMakeEvent(eventadapters.EventTypeGateDecision, 1, eventadapters.GateDecisionData{ToolName: "Read", Decision: "allow"}),
-		agentEvalMakeEvent(eventadapters.EventTypeToolResult, 2, eventadapters.ToolResultData{ToolUseID: "t1", Text: "ok"}),
-		agentEvalMakeEvent(eventadapters.EventTypeAssistantText, 3, eventadapters.AssistantTextData{Text: "done"}),
-		agentEvalMakeEvent(eventadapters.EventTypeUsage, 4, eventadapters.UsageData{}),
-		agentEvalMakeEvent(eventadapters.EventTypeRunFinished, 5, eventadapters.RunFinishedData{ProfileName: "agent-sdk:triage", SessionID: "s1", StopReason: "completed", NumTurns: 2}),
+func agentEvalDefaultEvents() []types.Event {
+	return []types.Event{
+		agentEvalMakeEvent(eventadapters.EventTypeRunStarted, 0, types.RunStartedData{ProfileName: "agent-sdk:triage", Model: "m"}),
+		agentEvalMakeEvent(eventadapters.EventTypeToolCall, 1, types.ToolCallData{ToolUseID: "t1", ToolName: "Read", Input: json.RawMessage(`{"file_path":"a.md"}`)}),
+		agentEvalMakeEvent(eventadapters.EventTypeGateDecision, 1, types.GateDecisionData{ToolName: "Read", Decision: "allow"}),
+		agentEvalMakeEvent(eventadapters.EventTypeToolResult, 2, types.ToolResultData{ToolUseID: "t1", Text: "ok"}),
+		agentEvalMakeEvent(eventadapters.EventTypeAssistantText, 3, types.AssistantTextData{Text: "done"}),
+		agentEvalMakeEvent(eventadapters.EventTypeUsage, 4, types.UsageData{}),
+		agentEvalMakeEvent(eventadapters.EventTypeRunFinished, 5, types.RunFinishedData{ProfileName: "agent-sdk:triage", SessionID: "s1", StopReason: "completed", NumTurns: 2}),
 	}
 }
 
@@ -186,22 +186,22 @@ func agentEvalTriageNode() designmodels.SpecNode {
 // agentEvalEnvironment is one runner with its fakes and folders.
 type agentEvalEnvironment struct {
 	runner       *verify.AgentSDKEvalRunner
-	dependencies verify.AgentSDKEvalRunnerDependencies
+	dependencies types.AgentSDKEvalRunnerDependencies
 	nodeRunner   *agentEvalFakeNodeRunner
-	eventStore   storage.FileStore
-	eventRepo    sharedrepositories.EventRepository
-	projectStore storage.FileStore
+	eventStore   types.FileStore
+	eventRepo    types.EventRepository
+	projectStore types.FileStore
 	sandboxRoot  string
 }
 
 // agentEvalDefaultDependencies returns a complete dependency set on temp folders and fakes.
-func agentEvalDefaultDependencies(t *testing.T, script agentEvalScript) (verify.AgentSDKEvalRunnerDependencies, *agentEvalFakeNodeRunner, storage.FileStore) {
+func agentEvalDefaultDependencies(t *testing.T, script agentEvalScript) (types.AgentSDKEvalRunnerDependencies, *agentEvalFakeNodeRunner, types.FileStore) {
 	t.Helper()
 
 	root := t.TempDir()
 	nodeRunner := &agentEvalFakeNodeRunner{script: script}
 	eventStore := storage.NewMemoryFileStore()
-	return verify.AgentSDKEvalRunnerDependencies{
+	return types.AgentSDKEvalRunnerDependencies{
 		TemplateFiles:       agentSDKSmallTemplates(),
 		HashSpec:            typeScriptTargetFixedHash,
 		NodeRunner:          nodeRunner,
@@ -223,7 +223,7 @@ func newAgentEvalEnvironment(t *testing.T, script agentEvalScript) *agentEvalEnv
 }
 
 // newAgentEvalEnvironmentFrom builds the runner on given dependencies.
-func newAgentEvalEnvironmentFrom(t *testing.T, dependencies verify.AgentSDKEvalRunnerDependencies, nodeRunner *agentEvalFakeNodeRunner, eventStore storage.FileStore) *agentEvalEnvironment {
+func newAgentEvalEnvironmentFrom(t *testing.T, dependencies types.AgentSDKEvalRunnerDependencies, nodeRunner *agentEvalFakeNodeRunner, eventStore types.FileStore) *agentEvalEnvironment {
 	t.Helper()
 
 	runner, err := verify.NewAgentSDKEvalRunner(dependencies)
@@ -247,7 +247,7 @@ func (environment *agentEvalEnvironment) sandbox() string {
 }
 
 // appendedEvents lists the events the runner appended.
-func (environment *agentEvalEnvironment) appendedEvents(t *testing.T) []eventadapters.Event {
+func (environment *agentEvalEnvironment) appendedEvents(t *testing.T) []types.Event {
 	t.Helper()
 
 	events, err := environment.eventRepo.ListEvents()
@@ -258,12 +258,12 @@ func (environment *agentEvalEnvironment) appendedEvents(t *testing.T) []eventada
 }
 
 // agentEvalEventTypes returns the type of every event.
-func agentEvalEventTypes(events []eventadapters.Event) []string {
-	types := []string{}
+func agentEvalEventTypes(events []types.Event) []string {
+	eventTypes := []string{}
 	for _, event := range events {
-		types = append(types, event.Type)
+		eventTypes = append(eventTypes, event.Type)
 	}
-	return types
+	return eventTypes
 }
 
 // agentEvalExpectRunFailed fails the test unless err is ErrAgentEvalRunFailed (exit 9) for the default run id.
@@ -284,20 +284,20 @@ func agentEvalExpectRunFailed(t *testing.T, err error) *verifyerrors.ErrAgentEva
 func TestNewAgentSDKEvalRunnerRejectsMissingDependencies(t *testing.T) {
 	testCases := []struct {
 		name       string
-		change     func(dependencies *verify.AgentSDKEvalRunnerDependencies)
+		change     func(dependencies *types.AgentSDKEvalRunnerDependencies)
 		dependency string
 	}{
-		{name: "no templates", change: func(d *verify.AgentSDKEvalRunnerDependencies) { d.TemplateFiles = nil }, dependency: "TemplateFiles"},
-		{name: "no hash function", change: func(d *verify.AgentSDKEvalRunnerDependencies) { d.HashSpec = nil }, dependency: "HashSpec"},
-		{name: "no node runner", change: func(d *verify.AgentSDKEvalRunnerDependencies) { d.NodeRunner = nil }, dependency: "NodeRunner"},
-		{name: "no event repository", change: func(d *verify.AgentSDKEvalRunnerDependencies) { d.EventRepository = nil }, dependency: "EventRepository"},
-		{name: "no project store", change: func(d *verify.AgentSDKEvalRunnerDependencies) { d.ProjectFileStore = nil }, dependency: "ProjectFileStore"},
-		{name: "blank sandbox", change: func(d *verify.AgentSDKEvalRunnerDependencies) { d.SandboxDirectory = "" }, dependency: "SandboxDirectory"},
-		{name: "relative sandbox", change: func(d *verify.AgentSDKEvalRunnerDependencies) { d.SandboxDirectory = "sandbox" }, dependency: "SandboxDirectory"},
-		{name: "blank fixtures", change: func(d *verify.AgentSDKEvalRunnerDependencies) { d.FixturesDirectory = "  " }, dependency: "FixturesDirectory"},
-		{name: "relative modules", change: func(d *verify.AgentSDKEvalRunnerDependencies) { d.SDKModulesDirectory = "node_modules" }, dependency: "SDKModulesDirectory"},
-		{name: "no login service", change: func(d *verify.AgentSDKEvalRunnerDependencies) { d.LoginService = nil }, dependency: "LoginService"},
-		{name: "two missing: the earlier field is named", change: func(d *verify.AgentSDKEvalRunnerDependencies) {
+		{name: "no templates", change: func(d *types.AgentSDKEvalRunnerDependencies) { d.TemplateFiles = nil }, dependency: "TemplateFiles"},
+		{name: "no hash function", change: func(d *types.AgentSDKEvalRunnerDependencies) { d.HashSpec = nil }, dependency: "HashSpec"},
+		{name: "no node runner", change: func(d *types.AgentSDKEvalRunnerDependencies) { d.NodeRunner = nil }, dependency: "NodeRunner"},
+		{name: "no event repository", change: func(d *types.AgentSDKEvalRunnerDependencies) { d.EventRepository = nil }, dependency: "EventRepository"},
+		{name: "no project store", change: func(d *types.AgentSDKEvalRunnerDependencies) { d.ProjectFileStore = nil }, dependency: "ProjectFileStore"},
+		{name: "blank sandbox", change: func(d *types.AgentSDKEvalRunnerDependencies) { d.SandboxDirectory = "" }, dependency: "SandboxDirectory"},
+		{name: "relative sandbox", change: func(d *types.AgentSDKEvalRunnerDependencies) { d.SandboxDirectory = "sandbox" }, dependency: "SandboxDirectory"},
+		{name: "blank fixtures", change: func(d *types.AgentSDKEvalRunnerDependencies) { d.FixturesDirectory = "  " }, dependency: "FixturesDirectory"},
+		{name: "relative modules", change: func(d *types.AgentSDKEvalRunnerDependencies) { d.SDKModulesDirectory = "node_modules" }, dependency: "SDKModulesDirectory"},
+		{name: "no login service", change: func(d *types.AgentSDKEvalRunnerDependencies) { d.LoginService = nil }, dependency: "LoginService"},
+		{name: "two missing: the earlier field is named", change: func(d *types.AgentSDKEvalRunnerDependencies) {
 			d.SandboxDirectory = ""
 			d.NodeRunner = nil
 		}, dependency: "NodeRunner"},
@@ -672,13 +672,13 @@ func agentEvalContains(values []string, wanted string) bool {
 
 // agentEvalFailingEventRepository fails the append number failOnAppend (1-based) with ErrDiskFull.
 type agentEvalFailingEventRepository struct {
-	sharedrepositories.EventRepository
+	types.EventRepository
 	failOnAppend int
 	appendCount  int
 }
 
 // AppendEvent counts the call and fails the chosen one.
-func (repository *agentEvalFailingEventRepository) AppendEvent(event eventadapters.Event) error {
+func (repository *agentEvalFailingEventRepository) AppendEvent(event types.Event) error {
 	repository.appendCount++
 	if repository.appendCount == repository.failOnAppend {
 		return testutil.ErrDiskFull
@@ -687,15 +687,15 @@ func (repository *agentEvalFailingEventRepository) AppendEvent(event eventadapte
 }
 
 // agentEvalOutcomePayloads decodes every outcome_check event.
-func agentEvalOutcomePayloads(t *testing.T, events []eventadapters.Event) []eventadapters.OutcomeCheckPayload {
+func agentEvalOutcomePayloads(t *testing.T, events []types.Event) []types.OutcomeCheckPayload {
 	t.Helper()
 
-	payloads := []eventadapters.OutcomeCheckPayload{}
+	payloads := []types.OutcomeCheckPayload{}
 	for _, event := range events {
 		if event.Type != eventadapters.EventTypeOutcomeCheck {
 			continue
 		}
-		var payload eventadapters.OutcomeCheckPayload
+		var payload types.OutcomeCheckPayload
 		if err := json.Unmarshal(event.Data, &payload); err != nil {
 			t.Fatalf("bad outcome_check payload: %v", err)
 		}
@@ -722,7 +722,7 @@ func TestRunAgentEvalAppendsEventsInTheProducerContractOrder(t *testing.T) {
 			}
 		}
 		payloads := agentEvalOutcomePayloads(t, events)
-		expectedPayloads := []eventadapters.OutcomeCheckPayload{{Assertion: "output_schema", Passed: true}, {Assertion: "effects", Passed: true}}
+		expectedPayloads := []types.OutcomeCheckPayload{{Assertion: "output_schema", Passed: true}, {Assertion: "effects", Passed: true}}
 		if !reflect.DeepEqual(payloads, expectedPayloads) {
 			t.Errorf("expected %+v, got %+v", expectedPayloads, payloads)
 		}
@@ -779,10 +779,10 @@ func TestRunAgentEvalAppendsEventsInTheProducerContractOrder(t *testing.T) {
 		}
 	})
 	t.Run("run_started, usage, gate_decision and other errors are dropped; upstream errors come after run_finished", func(t *testing.T) {
-		events := append([]eventadapters.Event{}, agentEvalDefaultEvents()[:6]...)
+		events := append([]types.Event{}, agentEvalDefaultEvents()[:6]...)
 		events = append(events,
-			agentEvalMakeEvent(eventadapters.EventTypeError, 5, eventadapters.ErrorData{Message: "no structured output", Code: "structured_output_missing"}),
-			agentEvalMakeEvent(eventadapters.EventTypeError, 5, eventadapters.ErrorData{Message: "sdk down", Code: "upstream_sdk_error"}),
+			agentEvalMakeEvent(eventadapters.EventTypeError, 5, types.ErrorData{Message: "no structured output", Code: "structured_output_missing"}),
+			agentEvalMakeEvent(eventadapters.EventTypeError, 5, types.ErrorData{Message: "sdk down", Code: "upstream_sdk_error"}),
 			agentEvalDefaultEvents()[6])
 		environment := newAgentEvalEnvironment(t, agentEvalScript{events: events, hasStructured: true})
 
@@ -813,11 +813,11 @@ func TestRunAgentEvalAppendsEventsInTheProducerContractOrder(t *testing.T) {
 
 // T68 (R37, E46): with two run_finished events the last one is used, once, and the checks carry its time.
 func TestOrderAgentEvalEventsUsesTheLastRunFinished(t *testing.T) {
-	firstFinished := agentEvalMakeEvent(eventadapters.EventTypeRunFinished, 5, eventadapters.RunFinishedData{StopReason: "error"})
-	lastFinished := agentEvalMakeEvent(eventadapters.EventTypeRunFinished, 9, eventadapters.RunFinishedData{StopReason: "completed"})
-	toolCall := agentEvalMakeEvent(eventadapters.EventTypeToolCall, 6, eventadapters.ToolCallData{ToolUseID: "t1", ToolName: "Read"})
-	output := verify.AgentEvalRunOutput{Events: []eventadapters.Event{firstFinished, toolCall, lastFinished}}
-	checks := []eventadapters.OutcomeCheckPayload{{Assertion: verify.OutcomeAssertionEffects, Passed: true}}
+	firstFinished := agentEvalMakeEvent(eventadapters.EventTypeRunFinished, 5, types.RunFinishedData{StopReason: "error"})
+	lastFinished := agentEvalMakeEvent(eventadapters.EventTypeRunFinished, 9, types.RunFinishedData{StopReason: "completed"})
+	toolCall := agentEvalMakeEvent(eventadapters.EventTypeToolCall, 6, types.ToolCallData{ToolUseID: "t1", ToolName: "Read"})
+	output := types.AgentEvalRunOutput{Events: []types.Event{firstFinished, toolCall, lastFinished}}
+	checks := []types.OutcomeCheckPayload{{Assertion: verify.OutcomeAssertionEffects, Passed: true}}
 
 	ordered, err := verify.OrderAgentEvalEvents(agentEvalTestRunID, output, checks)
 
@@ -834,7 +834,7 @@ func TestOrderAgentEvalEventsUsesTheLastRunFinished(t *testing.T) {
 
 // agentEvalRecordingProjectStore records every path read from the project store.
 type agentEvalRecordingProjectStore struct {
-	storage.FileStore
+	types.FileStore
 	readPaths []string
 }
 
@@ -880,7 +880,7 @@ func TestRunAgentEvalNeverReadsJudgeFiles(t *testing.T) {
 			t.Errorf("expected no read under judge/ or evals/, got %s", readPath)
 		}
 	}
-	dependenciesType := reflect.TypeOf(verify.AgentSDKEvalRunnerDependencies{})
+	dependenciesType := reflect.TypeOf(types.AgentSDKEvalRunnerDependencies{})
 	for fieldIndex := 0; fieldIndex < dependenciesType.NumField(); fieldIndex++ {
 		fieldName := strings.ToLower(dependenciesType.Field(fieldIndex).Name)
 		for _, forbidden := range []string{"judge", "expect", "rubric"} {

@@ -10,7 +10,7 @@ import (
 
 	"harness_cli/internal/apperrors/monitorerrors"
 	"harness_cli/internal/models/verifymodels"
-	"harness_cli/internal/storage"
+	"harness_cli/internal/types"
 )
 
 // Where verification reports live and how their files are named (06-contracts.md §2):
@@ -27,24 +27,12 @@ const (
 // The first report of a minute has no number (it counts as 1).
 const firstNumberedReport = 2
 
-// ReportRepository saves verification reports and finds them again.
-type ReportRepository interface {
-	// SaveReport writes the report under its UTC minute stamp and returns the relative path it used.
-	SaveReport(report *verifymodels.VerifyReport) (path string, err error)
-	// FindLatestReport loads the newest report in reports/, or returns an fs.ErrNotExist error.
-	FindLatestReport() (*verifymodels.VerifyReport, error)
-	// FindLatestReportPath returns the forge-folder path of the newest report in reports/, or an fs.ErrNotExist error.
-	FindLatestReportPath() (string, error)
-	// FindReport loads the report at a path relative to the forge folder.
-	FindReport(relativePath string) (*verifymodels.VerifyReport, error)
-}
-
 type reportRepository struct {
-	fileStore storage.FileStore
+	fileStore types.FileStore
 }
 
 // NewReportRepository creates a ReportRepository on the FORGE_DIR file store.
-func NewReportRepository(fileStore storage.FileStore) ReportRepository {
+func NewReportRepository(fileStore types.FileStore) types.ReportRepository {
 	return &reportRepository{fileStore: fileStore}
 }
 

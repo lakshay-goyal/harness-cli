@@ -16,7 +16,6 @@ import (
 	"unicode/utf8"
 
 	compiletarget "harness_cli/compile-target"
-	"harness_cli/internal/adapters/processadapters"
 	"harness_cli/internal/apperrors/builderrors"
 	"harness_cli/internal/apperrors/designerrors"
 	"harness_cli/internal/apperrors/intakeerrors"
@@ -26,9 +25,9 @@ import (
 	"harness_cli/internal/models/intakemodels"
 	"harness_cli/internal/repositories/designrepositories"
 	"harness_cli/internal/services/design"
-	"harness_cli/internal/services/intake"
 	"harness_cli/internal/storage"
 	"harness_cli/internal/testutil"
+	"harness_cli/internal/types"
 )
 
 // compileTestCheckTimeout is the --check timeout the compile service tests pass in.
@@ -48,7 +47,7 @@ type compileFakeTarget struct {
 	name           string
 	err            error
 	calls          int
-	receivedStore  storage.FileStore
+	receivedStore  types.FileStore
 	receivedSpec   *designmodels.WorkflowSpec
 	receivedIntent *intakemodels.IntentContract
 }
@@ -57,7 +56,7 @@ type compileFakeTarget struct {
 func (target *compileFakeTarget) Name() string { return target.name }
 
 // Compile records what it got, writes src/main.ts and returns a result for the x_posting spec.
-func (target *compileFakeTarget) Compile(spec *designmodels.WorkflowSpec, intent *intakemodels.IntentContract, out storage.FileStore) (buildmodels.CompileResult, error) {
+func (target *compileFakeTarget) Compile(spec *designmodels.WorkflowSpec, intent *intakemodels.IntentContract, out types.FileStore) (buildmodels.CompileResult, error) {
 	target.calls++
 	target.receivedStore = out
 	target.receivedSpec = spec
@@ -86,14 +85,14 @@ type compileFakeNodeRunner struct {
 	version       string
 	versionError  error
 	versionCalls  int
-	runResult     processadapters.NodeRunResult
+	runResult     types.NodeRunResult
 	runError      error
-	runRequests   []processadapters.NodeRunRequest
+	runRequests   []types.NodeRunRequest
 	runRequestCtx []context.Context
 }
 
 // Run records the request and returns the canned answer.
-func (runner *compileFakeNodeRunner) Run(ctx context.Context, request processadapters.NodeRunRequest) (processadapters.NodeRunResult, error) {
+func (runner *compileFakeNodeRunner) Run(ctx context.Context, request types.NodeRunRequest) (types.NodeRunResult, error) {
 	runner.runRequests = append(runner.runRequests, request)
 	runner.runRequestCtx = append(runner.runRequestCtx, ctx)
 	return runner.runResult, runner.runError
@@ -108,11 +107,11 @@ func (runner *compileFakeNodeRunner) CheckVersion(ctx context.Context) (string, 
 // compileFakeSpecService returns a fixed spec, a load error or fixed problems. CheckSpec goes to realChecker
 // when it is set. Other SpecService methods are not used by compile.
 type compileFakeSpecService struct {
-	design.SpecService
+	types.SpecService
 	spec         *designmodels.WorkflowSpec
 	getError     error
 	problems     []designmodels.SpecValidationProblem
-	realChecker  design.SpecService
+	realChecker  types.SpecService
 	getSpecPaths []string
 }
 
@@ -132,7 +131,7 @@ func (service *compileFakeSpecService) CheckSpec(spec *designmodels.WorkflowSpec
 
 // compileFakeIntentService returns a fixed intent or error.
 type compileFakeIntentService struct {
-	intake.IntentService
+	types.IntentService
 	intent   *intakemodels.IntentContract
 	getError error
 	calls    int
@@ -148,10 +147,10 @@ func (service *compileFakeIntentService) GetIntent() (*intakemodels.IntentContra
 type compileServiceFixture struct {
 	specService       *compileFakeSpecService
 	intentService     *compileFakeIntentService
-	targets           []compiletarget.CompileTarget
+	targets           []types.CompileTarget
 	typeScriptTarget  *compileFakeTarget
 	nodeRunner        *compileFakeNodeRunner
-	pythonCheck       compiletarget.PythonCheckSettings
+	pythonCheck       types.PythonCheckSettings
 	projectStore      *storage.MemoryFileStore
 	openedDirectories []string
 	outputStores      map[string]*storage.MemoryFileStore
@@ -165,11 +164,11 @@ func newCompileServiceFixture() *compileServiceFixture {
 	return &compileServiceFixture{
 		specService:      &compileFakeSpecService{spec: newXPostingCompileSpec()},
 		intentService:    &compileFakeIntentService{intent: testutil.NewJobSearchIntent()},
-		targets:          []compiletarget.CompileTarget{typeScriptTarget},
+		targets:          []types.CompileTarget{typeScriptTarget},
 		typeScriptTarget: typeScriptTarget,
 		nodeRunner: &compileFakeNodeRunner{
 			version:   "v22.18.0",
-			runResult: processadapters.NodeRunResult{ExitCode: 0, Stdout: []byte(compileCheckLine(5, typeScriptTargetTestHash) + "\n")},
+			runResult: types.NodeRunResult{ExitCode: 0, Stdout: []byte(compileCheckLine(5, typeScriptTargetTestHash) + "\n")},
 		},
 		projectStore: storage.NewMemoryFileStore(),
 		outputStores: map[string]*storage.MemoryFileStore{},
@@ -178,7 +177,7 @@ func newCompileServiceFixture() *compileServiceFixture {
 }
 
 // openOutputStore records the folder and returns a fresh memory store for it.
-func (fixture *compileServiceFixture) openOutputStore(directory string) storage.FileStore {
+func (fixture *compileServiceFixture) openOutputStore(directory string) types.FileStore {
 	fixture.openedDirectories = append(fixture.openedDirectories, directory)
 	outputStore := storage.NewMemoryFileStore()
 	fixture.outputStores[directory] = outputStore
@@ -186,7 +185,7 @@ func (fixture *compileServiceFixture) openOutputStore(directory string) storage.
 }
 
 // build makes the compile service from the fixture, failing the test on a constructor error.
-func (fixture *compileServiceFixture) build(t *testing.T) compiletarget.CompileService {
+func (fixture *compileServiceFixture) build(t *testing.T) types.CompileService {
 	t.Helper()
 
 	logger := slog.New(slog.NewJSONHandler(fixture.logOutput, &slog.HandlerOptions{Level: slog.LevelDebug}))
@@ -401,7 +400,7 @@ func compileExpectOutputStore(t *testing.T, fixture *compileServiceFixture, outD
 	t.Helper()
 
 	if outDirectory == "" {
-		if len(fixture.openedDirectories) != 0 || fixture.typeScriptTarget.receivedStore != storage.FileStore(fixture.projectStore) {
+		if len(fixture.openedDirectories) != 0 || fixture.typeScriptTarget.receivedStore != types.FileStore(fixture.projectStore) {
 			t.Errorf("expected the project store, opened %v", fixture.openedDirectories)
 		}
 		return
@@ -409,7 +408,7 @@ func compileExpectOutputStore(t *testing.T, fixture *compileServiceFixture, outD
 	if !reflect.DeepEqual(fixture.openedDirectories, []string{outDirectory}) {
 		t.Fatalf("expected one store opened at %q, got %v", outDirectory, fixture.openedDirectories)
 	}
-	if fixture.typeScriptTarget.receivedStore != storage.FileStore(fixture.outputStores[outDirectory]) {
+	if fixture.typeScriptTarget.receivedStore != types.FileStore(fixture.outputStores[outDirectory]) {
 		t.Error("expected the target to write into the --out store")
 	}
 }
@@ -602,7 +601,7 @@ func TestCompileCheckRunsMainWithCheckFlag(t *testing.T) {
 	compileService := fixture.build(t)
 	otherFixture := newCompileServiceFixture()
 	otherTarget := &compileFakeTarget{name: "agent_sdk"}
-	otherFixture.targets = []compiletarget.CompileTarget{otherFixture.typeScriptTarget, otherTarget}
+	otherFixture.targets = []types.CompileTarget{otherFixture.typeScriptTarget, otherTarget}
 	otherService := otherFixture.build(t)
 
 	result, err := compileService.Compile(context.Background(), "typescript", "")
@@ -635,18 +634,18 @@ func TestCompileCheckFailuresReturnCheckFailed(t *testing.T) {
 	goodLine := compileCheckLine(5, typeScriptTargetTestHash)
 	testCases := []struct {
 		name             string
-		runResult        processadapters.NodeRunResult
+		runResult        types.NodeRunResult
 		runError         error
 		expectedExitCode int
 		expectedCheck    int
 		expectedDetail   string
 	}{
-		{name: "exit 1", runResult: processadapters.NodeRunResult{ExitCode: 1, Stderr: []byte("file:///x/src/main.ts:3\nSyntaxError: Unexpected token\n\n")}, expectedExitCode: sharederrors.ExitCodeCheckFailed, expectedCheck: 1, expectedDetail: "SyntaxError: Unexpected token"},
-		{name: "wrong count", runResult: processadapters.NodeRunResult{Stdout: []byte(compileCheckLine(4, typeScriptTargetTestHash) + "\n")}, expectedExitCode: sharederrors.ExitCodeCheckFailed},
-		{name: "wrong hash", runResult: processadapters.NodeRunResult{Stdout: []byte(compileCheckLine(5, strings.Repeat("f", 64)) + "\n")}, expectedExitCode: sharederrors.ExitCodeCheckFailed},
-		{name: "not JSON", runResult: processadapters.NodeRunResult{Stdout: []byte("hello\n" + goodLine + "\n")}, expectedExitCode: sharederrors.ExitCodeCheckFailed},
-		{name: "long stderr line", runResult: processadapters.NodeRunResult{ExitCode: 1, Stderr: []byte(strings.Repeat("e", 300) + "\n")}, expectedExitCode: sharederrors.ExitCodeCheckFailed, expectedCheck: 1, expectedDetail: strings.Repeat("e", 200)},
-		{name: "killed by a signal", runResult: processadapters.NodeRunResult{ExitCode: -1}, expectedExitCode: sharederrors.ExitCodeCheckFailed, expectedCheck: -1},
+		{name: "exit 1", runResult: types.NodeRunResult{ExitCode: 1, Stderr: []byte("file:///x/src/main.ts:3\nSyntaxError: Unexpected token\n\n")}, expectedExitCode: sharederrors.ExitCodeCheckFailed, expectedCheck: 1, expectedDetail: "SyntaxError: Unexpected token"},
+		{name: "wrong count", runResult: types.NodeRunResult{Stdout: []byte(compileCheckLine(4, typeScriptTargetTestHash) + "\n")}, expectedExitCode: sharederrors.ExitCodeCheckFailed},
+		{name: "wrong hash", runResult: types.NodeRunResult{Stdout: []byte(compileCheckLine(5, strings.Repeat("f", 64)) + "\n")}, expectedExitCode: sharederrors.ExitCodeCheckFailed},
+		{name: "not JSON", runResult: types.NodeRunResult{Stdout: []byte("hello\n" + goodLine + "\n")}, expectedExitCode: sharederrors.ExitCodeCheckFailed},
+		{name: "long stderr line", runResult: types.NodeRunResult{ExitCode: 1, Stderr: []byte(strings.Repeat("e", 300) + "\n")}, expectedExitCode: sharederrors.ExitCodeCheckFailed, expectedCheck: 1, expectedDetail: strings.Repeat("e", 200)},
+		{name: "killed by a signal", runResult: types.NodeRunResult{ExitCode: -1}, expectedExitCode: sharederrors.ExitCodeCheckFailed, expectedCheck: -1},
 		{name: "timeout", runError: context.DeadlineExceeded, expectedExitCode: sharederrors.ExitCodeCheckFailed, expectedDetail: "timed out after 60s"},
 		{name: "cannot start", runError: &exec.Error{Name: "node", Err: exec.ErrNotFound}, expectedExitCode: sharederrors.ExitCodeDependencyUnavailable},
 	}
@@ -734,7 +733,7 @@ func TestEvaluateCompileCheckReadsOnlyTheFirstStdoutLine(t *testing.T) {
 	}
 	for _, testCase := range testCases {
 		t.Run(testCase.name, func(t *testing.T) {
-			err := compiletarget.EvaluateCompileCheck(processadapters.NodeRunResult{ExitCode: 0, Stdout: []byte(testCase.stdout)}, 5, typeScriptTargetTestHash)
+			err := compiletarget.EvaluateCompileCheck(types.NodeRunResult{ExitCode: 0, Stdout: []byte(testCase.stdout)}, 5, typeScriptTargetTestHash)
 
 			if testCase.expectOK {
 				if err != nil {
@@ -764,7 +763,7 @@ func TestEvaluateCompileCheckDetailIsTheLastStderrLineCutByRune(t *testing.T) {
 	}
 	for _, testCase := range testCases {
 		t.Run(testCase.name, func(t *testing.T) {
-			err := compiletarget.EvaluateCompileCheck(processadapters.NodeRunResult{ExitCode: 1, Stderr: []byte(testCase.stderr)}, 5, typeScriptTargetTestHash)
+			err := compiletarget.EvaluateCompileCheck(types.NodeRunResult{ExitCode: 1, Stderr: []byte(testCase.stderr)}, 5, typeScriptTargetTestHash)
 
 			var checkFailedError *builderrors.ErrCompileCheckFailed
 			if !errors.As(err, &checkFailedError) {
@@ -775,7 +774,7 @@ func TestEvaluateCompileCheckDetailIsTheLastStderrLineCutByRune(t *testing.T) {
 			}
 		})
 	}
-	controlError := compiletarget.EvaluateCompileCheck(processadapters.NodeRunResult{ExitCode: 1, Stderr: []byte("bad\x1b[31mline\n")}, 5, typeScriptTargetTestHash)
+	controlError := compiletarget.EvaluateCompileCheck(types.NodeRunResult{ExitCode: 1, Stderr: []byte("bad\x1b[31mline\n")}, 5, typeScriptTargetTestHash)
 	if controlError == nil || strings.Contains(controlError.Error(), "\x1b") || !strings.Contains(controlError.Error(), "bad?[31mline") {
 		t.Errorf("expected control characters printed as ?, got %q", controlError)
 	}
@@ -808,7 +807,7 @@ func TestEvaluateCompileCheckDetailIsNodesErrorLineNotItsVersionFooter(t *testin
 	}
 	for _, testCase := range testCases {
 		t.Run(testCase.name, func(t *testing.T) {
-			err := compiletarget.EvaluateCompileCheck(processadapters.NodeRunResult{ExitCode: 1, Stderr: []byte(testCase.stderr)}, 5, typeScriptTargetTestHash)
+			err := compiletarget.EvaluateCompileCheck(types.NodeRunResult{ExitCode: 1, Stderr: []byte(testCase.stderr)}, 5, typeScriptTargetTestHash)
 
 			var checkFailedError *builderrors.ErrCompileCheckFailed
 			if !errors.As(err, &checkFailedError) {
@@ -925,18 +924,18 @@ func TestCompileReturnsTheTargetErrorUnchangedAndLogsItOnce(t *testing.T) {
 func TestNewCompileServiceRejectsDuplicateTargets(t *testing.T) {
 	testCases := []struct {
 		name           string
-		targets        []compiletarget.CompileTarget
+		targets        []types.CompileTarget
 		expectedReason string
 	}{
-		{name: "duplicate", targets: []compiletarget.CompileTarget{&compileFakeTarget{name: "typescript"}, &compileFakeTarget{name: "typescript"}}, expectedReason: "duplicate target typescript"},
-		{name: "blank name", targets: []compiletarget.CompileTarget{&compileFakeTarget{name: "typescript"}, &compileFakeTarget{name: "  "}}, expectedReason: "a target has a blank name"},
+		{name: "duplicate", targets: []types.CompileTarget{&compileFakeTarget{name: "typescript"}, &compileFakeTarget{name: "typescript"}}, expectedReason: "duplicate target typescript"},
+		{name: "blank name", targets: []types.CompileTarget{&compileFakeTarget{name: "typescript"}, &compileFakeTarget{name: "  "}}, expectedReason: "a target has a blank name"},
 	}
 	for _, testCase := range testCases {
 		t.Run(testCase.name, func(t *testing.T) {
 			fixture := newCompileServiceFixture()
 
 			_, err := compiletarget.NewCompileService(fixture.specService, fixture.intentService, testCase.targets, fixture.projectStore,
-				fixture.openOutputStore, fixture.nodeRunner, compiletarget.PythonCheckSettings{}, compileTestCheckTimeout, testutil.DiscardLogger())
+				fixture.openOutputStore, fixture.nodeRunner, types.PythonCheckSettings{}, compileTestCheckTimeout, testutil.DiscardLogger())
 
 			var invalidInputError *sharederrors.ErrInvalidInput
 			if !errors.As(err, &invalidInputError) || invalidInputError.Field != "targets" || invalidInputError.Reason != testCase.expectedReason {

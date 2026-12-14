@@ -12,6 +12,7 @@ import (
 	"time"
 
 	"harness_cli/internal/apperrors/researcherrors"
+	"harness_cli/internal/types"
 )
 
 // The production limits of the web fetcher (spec S31 R04, R06).
@@ -40,44 +41,15 @@ const (
 	replacementText    = "\uFFFD"
 )
 
-// WebFetcher downloads one public web page safely. It never logs.
-type WebFetcher interface {
-	// Fetch downloads pageURL after the URL, address and robots.txt checks. A refusal is *apperrors.ErrPageFetchRefused;
-	// a network failure is returned as the raw error.
-	Fetch(ctx context.Context, pageURL string) (FetchedPage, error)
-}
-
-// FetchedPage is one downloaded page, already decoded to UTF-8.
-type FetchedPage struct {
-	RequestedURL string
-	FinalURL     string // after redirects
-	StatusCode   int
-	MediaType    string // "text/html", "application/xhtml+xml" or "text/plain"
-	Content      string // UTF-8; invalid bytes replaced with U+FFFD
-}
-
-// WebFetcherSettings holds the limits. AllowLoopbackForTests is false outside tests.
-type WebFetcherSettings struct {
-	UserAgent             string
-	DialTimeout           time.Duration // 10s
-	TLSHandshakeTimeout   time.Duration // 10s
-	ResponseHeaderTimeout time.Duration // 15s
-	RequestTimeout        time.Duration // 30s, whole request incl. redirects
-	MaxRedirects          int           // 5
-	MaxPageBytes          int64         // 5 << 20
-	MaxRobotsBytes        int64         // 500 << 10
-	AllowLoopbackForTests bool          // lets httptest servers on 127.0.0.1/::1 and any port through
-}
-
 type webFetcher struct {
-	settings      WebFetcherSettings
+	settings      types.WebFetcherSettings
 	httpClient    *http.Client
 	robotsAnswers map[string]robotsAnswer // keyed by scheme://host:port, for the life of the fetcher (D07)
 }
 
 // DefaultWebFetcherSettings returns the production limits with "Forge/<forgeVersion> (quote verifier)".
-func DefaultWebFetcherSettings(forgeVersion string) WebFetcherSettings {
-	return WebFetcherSettings{
+func DefaultWebFetcherSettings(forgeVersion string) types.WebFetcherSettings {
+	return types.WebFetcherSettings{
 		UserAgent:             robotsProductToken + "/" + forgeVersion + userAgentSuffix,
 		DialTimeout:           defaultFetchDialTimeout,
 		TLSHandshakeTimeout:   defaultFetchTLSHandshakeTimeout,
@@ -91,7 +63,7 @@ func DefaultWebFetcherSettings(forgeVersion string) WebFetcherSettings {
 
 // NewWebFetcher builds the fetcher. It keeps a robots cache keyed by scheme://host:port.
 // The client has no proxy (Q01), no cookie jar and a dial guard that checks every resolved address (D05).
-func NewWebFetcher(settings WebFetcherSettings) WebFetcher {
+func NewWebFetcher(settings types.WebFetcherSettings) types.WebFetcher {
 	fetcher := &webFetcher{settings: settings, robotsAnswers: map[string]robotsAnswer{}}
 	dialer := &net.Dialer{
 		Timeout: settings.DialTimeout,
@@ -113,40 +85,40 @@ func NewWebFetcher(settings WebFetcherSettings) WebFetcher {
 }
 
 // Fetch downloads one page: URL check, robots.txt, the request, then the status, type, size and charset checks.
-func (fetcher *webFetcher) Fetch(ctx context.Context, pageURL string) (FetchedPage, error) {
+func (fetcher *webFetcher) Fetch(ctx context.Context, pageURL string) (types.FetchedPage, error) {
 	// 1. Only an absolute http(s) URL with a host, no user info and a default port may be fetched.
 	parsedURL, err := checkPageURL(pageURL, fetcher.settings.AllowLoopbackForTests)
 	if err != nil {
-		return FetchedPage{}, err
+		return types.FetchedPage{}, err
 	}
 
 	// 2. The site's robots.txt must allow the path.
 	if err := fetcher.checkRobots(ctx, parsedURL, pageURL); err != nil {
-		return FetchedPage{}, refusalForURL(pageURL, err)
+		return types.FetchedPage{}, refusalForURL(pageURL, err)
 	}
 
 	// 3. Ask for the page; every redirect hop and every dialled address is checked again.
 	response, err := fetcher.send(ctx, pageURL)
 	if err != nil {
-		return FetchedPage{}, err
+		return types.FetchedPage{}, err
 	}
 	defer response.Body.Close()
 
 	// 4. Only a 2xx text page in a known charset is accepted.
 	mediaType, charset, err := checkPageResponse(pageURL, response)
 	if err != nil {
-		return FetchedPage{}, err
+		return types.FetchedPage{}, err
 	}
 
 	// 5. Read at most MaxPageBytes and decode the bytes to UTF-8.
 	body, tooLarge, err := readCappedBody(response, fetcher.settings.MaxPageBytes)
 	if err != nil {
-		return FetchedPage{}, err
+		return types.FetchedPage{}, err
 	}
 	if tooLarge {
-		return FetchedPage{}, researcherrors.NewErrPageFetchRefused(pageURL, researcherrors.FetchRefusedTooLarge, "")
+		return types.FetchedPage{}, researcherrors.NewErrPageFetchRefused(pageURL, researcherrors.FetchRefusedTooLarge, "")
 	}
-	return FetchedPage{
+	return types.FetchedPage{
 		RequestedURL: pageURL,
 		FinalURL:     response.Request.URL.String(),
 		StatusCode:   response.StatusCode,

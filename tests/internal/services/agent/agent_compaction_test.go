@@ -8,6 +8,7 @@ import (
 	"testing"
 
 	agent "harness_cli/internal/services/agent"
+	"harness_cli/internal/types"
 
 	"harness_cli/internal/adapters/openrouteradapters"
 	"harness_cli/internal/apperrors/agenterrors"
@@ -20,20 +21,20 @@ import (
 )
 
 // newCompactionAgent builds the agent with lossless offloading into contextStore (the forge folder).
-func newCompactionAgent(t *testing.T, chatClient *testutil.FakeChatClient, contextStore storage.FileStore) *agent.AgentServiceImpl {
+func newCompactionAgent(t *testing.T, chatClient *testutil.FakeChatClient, contextStore types.FileStore) *agent.AgentServiceImpl {
 	t.Helper()
 	fixture := newMemoryFixture()
-	toolbox := agent.NewToolbox(agent.ToolboxDependencies{SavedAnswerService: newTestSavedAnswerService(), MemoryService: fixture.service, Logger: testutil.DiscardLogger()},
-		agent.ToolboxSettings{ProjectDirectory: t.TempDir()})
-	return agent.NewAgentService(agent.AgentDependencies{
+	toolbox := agent.NewToolbox(types.ToolboxDependencies{SavedAnswerService: newTestSavedAnswerService(), MemoryService: fixture.service, Logger: testutil.DiscardLogger()},
+		types.ToolboxSettings{ProjectDirectory: t.TempDir()})
+	return agent.NewAgentService(types.AgentDependencies{
 		ChatClient: chatClient, Tools: toolbox, Logger: testutil.DiscardLogger(), Memory: fixture.service, ContextWindowTokens: 8000,
 		CurrentTime: testutil.FixedClock(), ContextRepository: agentrepositories.NewContextRepository(contextStore), SecretScanner: shared.NewSecretScanner(),
 	}).(*agent.AgentServiceImpl)
 }
 
 // sessionWithToolResults is a session whose old tool results are big and distinct, followed by the newest four.
-func sessionWithToolResults(oldResults ...string) *agent.Session {
-	session := &agent.Session{ID: "20261213T090000.000Z", Model: "model", Messages: []openrouteradapters.ChatMessage{
+func sessionWithToolResults(oldResults ...string) *types.Session {
+	session := &types.Session{ID: "20261213T090000.000Z", Model: "model", Messages: []types.ChatMessage{
 		{Role: openrouteradapters.ChatRoleSystem, Content: "system"},
 		{Role: openrouteradapters.ChatRoleUser, Content: "build me a digest"},
 	}}
@@ -80,7 +81,7 @@ func TestTidyTextRemovesEscapeCodesTrailingSpacesAndExtraBlankLines(t *testing.T
 
 func TestDeduplicateToolResultsKeepsTheNewestCopyOnly(t *testing.T) {
 	repeated := strings.Repeat("same output ", 40)
-	messages := []openrouteradapters.ChatMessage{{Role: openrouteradapters.ChatRoleSystem, Content: "system"}}
+	messages := []types.ChatMessage{{Role: openrouteradapters.ChatRoleSystem, Content: "system"}}
 	messages = append(messages, toolExchange("first", "read_project_file", repeated)...)
 	messages = append(messages, toolExchange("memory", "remember", repeated)...)
 	messages = append(messages, toolExchange("small_1", "show_spec", "ok")...)
@@ -128,7 +129,7 @@ func TestCompactToolResultsClearsWhatCannotBeMovedLosslessly(t *testing.T) {
 	secretResult := "export OPENROUTER_API_KEY=" + fakeOpenRouterKey + "\n" + bigResult("beta")
 	testCases := []struct {
 		name         string
-		contextStore storage.FileStore
+		contextStore types.FileStore
 		result       string
 	}{
 		{name: "the result holds a secret", contextStore: storage.NewMemoryFileStore(), result: secretResult},
@@ -138,7 +139,7 @@ func TestCompactToolResultsClearsWhatCannotBeMovedLosslessly(t *testing.T) {
 		t.Run(testCase.name, func(t *testing.T) {
 			service := newCompactionAgent(t, &testutil.FakeChatClient{}, testCase.contextStore)
 			session := sessionWithToolResults(testCase.result)
-			var outcome agent.CompactionOutcome
+			var outcome types.CompactionOutcome
 
 			service.CompactToolResults(session, &outcome)
 
@@ -178,7 +179,7 @@ func TestManageContextMovesOldResultsInsteadOfClearingThem(t *testing.T) {
 	session := sessionWithToolResults(bigResult("one"), bigResult("two"), bigResult("three"), bigResult("four"), bigResult("five"))
 	session.LastPromptTokens = 6000
 
-	service.ManageContext(context.Background(), session, &agent.TurnRecord{SummaryAttempted: true})
+	service.ManageContext(context.Background(), session, &types.TurnRecord{SummaryAttempted: true})
 
 	for index := 3; index <= 11; index += 2 {
 		if !strings.HasPrefix(session.Messages[index].Content, agent.OffloadedToolResultStart) {
@@ -208,13 +209,13 @@ func TestCompactSessionLosslessOnlyMakesNoModelCall(t *testing.T) {
 func TestCompactSessionSummarizesOlderMessagesWithTheFocusAndKeepsTheLatestRequest(t *testing.T) {
 	chatClient := &testutil.FakeChatClient{Script: []testutil.ScriptedChatCall{{Response: testutil.AssistantText("## Goal\nHN digest")}}}
 	service := newCompactionAgent(t, chatClient, storage.NewMemoryFileStore())
-	session := &agent.Session{ID: "s", Model: "model", Messages: []openrouteradapters.ChatMessage{{Role: openrouteradapters.ChatRoleSystem, Content: "system"}}}
+	session := &types.Session{ID: "s", Model: "model", Messages: []types.ChatMessage{{Role: openrouteradapters.ChatRoleSystem, Content: "system"}}}
 	for index := 0; index < 6; index++ {
 		session.Messages = append(session.Messages,
-			openrouteradapters.ChatMessage{Role: openrouteradapters.ChatRoleUser, Content: fmt.Sprintf("request %d %s", index, strings.Repeat("words ", 200))},
-			openrouteradapters.ChatMessage{Role: openrouteradapters.ChatRoleAssistant, Content: "answer"})
+			types.ChatMessage{Role: openrouteradapters.ChatRoleUser, Content: fmt.Sprintf("request %d %s", index, strings.Repeat("words ", 200))},
+			types.ChatMessage{Role: openrouteradapters.ChatRoleAssistant, Content: "answer"})
 	}
-	session.Messages = append(session.Messages, openrouteradapters.ChatMessage{Role: openrouteradapters.ChatRoleUser, Content: "the latest request"})
+	session.Messages = append(session.Messages, types.ChatMessage{Role: openrouteradapters.ChatRoleUser, Content: "the latest request"})
 
 	outcome, err := service.CompactSession(context.Background(), session, requests.CompactConversationRequest{Focus: "keep the deploy details"})
 
@@ -233,7 +234,7 @@ func TestCompactSessionSkipsANewSessionAndAnAlreadyCompactedOne(t *testing.T) {
 	chatClient := &testutil.FakeChatClient{}
 	service := newCompactionAgent(t, chatClient, storage.NewMemoryFileStore())
 	newSession := service.NewSession("model")
-	compacted := &agent.Session{Messages: []openrouteradapters.ChatMessage{{Role: openrouteradapters.ChatRoleSystem}, {Role: openrouteradapters.ChatRoleUser, Content: agent.SummaryMessageStart + "s"}}}
+	compacted := &types.Session{Messages: []types.ChatMessage{{Role: openrouteradapters.ChatRoleSystem}, {Role: openrouteradapters.ChatRoleUser, Content: agent.SummaryMessageStart + "s"}}}
 
 	newOutcome, newErr := service.CompactSession(context.Background(), newSession, requests.CompactConversationRequest{})
 	compactedOutcome, compactedErr := service.CompactSession(context.Background(), compacted, requests.CompactConversationRequest{})
@@ -257,7 +258,7 @@ func TestCompactSessionKeepsTheLosslessStepsWhenTheSummaryFails(t *testing.T) {
 			chatClient := &testutil.FakeChatClient{Script: []testutil.ScriptedChatCall{{Err: errors.New("provider down")}}}
 			service := newCompactionAgent(t, chatClient, storage.NewMemoryFileStore())
 			session := sessionWithToolResults(bigResult("one"))
-			session.Messages = append(session.Messages, openrouteradapters.ChatMessage{Role: openrouteradapters.ChatRoleUser, Content: "next request"})
+			session.Messages = append(session.Messages, types.ChatMessage{Role: openrouteradapters.ChatRoleUser, Content: "next request"})
 			compactionContext, cancel := context.WithCancel(context.Background())
 			defer cancel()
 			if testCase.cancel {
@@ -298,7 +299,7 @@ func TestOffloadFileNameKeepsOnlySafeCharacters(t *testing.T) {
 }
 
 func TestTidyToolResultsKeepsTheSpacingOfFileContent(t *testing.T) {
-	messages := []openrouteradapters.ChatMessage{{Role: openrouteradapters.ChatRoleSystem, Content: "system"}}
+	messages := []types.ChatMessage{{Role: openrouteradapters.ChatRoleSystem, Content: "system"}}
 	messages = append(messages, toolExchange("read", "read_project_file", "key: |\n  value  \n\n\n\nnext")...)
 	messages = append(messages, toolExchange("command", "run_build", "done   \n\n\n\nok")...)
 
@@ -349,9 +350,9 @@ func TestOffloadPointerIsShorterThanTheSmallestResultItMoves(t *testing.T) {
 func TestAMovedResultCanBeReadBackWithReadProjectFile(t *testing.T) {
 	projectDirectory := t.TempDir()
 	fixture := newMemoryFixture()
-	toolbox := agent.NewToolbox(agent.ToolboxDependencies{SavedAnswerService: newTestSavedAnswerService(), MemoryService: fixture.service, Logger: testutil.DiscardLogger()},
-		agent.ToolboxSettings{ProjectDirectory: projectDirectory})
-	service := agent.NewAgentService(agent.AgentDependencies{
+	toolbox := agent.NewToolbox(types.ToolboxDependencies{SavedAnswerService: newTestSavedAnswerService(), MemoryService: fixture.service, Logger: testutil.DiscardLogger()},
+		types.ToolboxSettings{ProjectDirectory: projectDirectory})
+	service := agent.NewAgentService(types.AgentDependencies{
 		ChatClient: &testutil.FakeChatClient{}, Tools: toolbox, Logger: testutil.DiscardLogger(), Memory: fixture.service, ContextWindowTokens: 8000,
 		CurrentTime: testutil.FixedClock(), ContextRepository: agentrepositories.NewContextRepository(storage.NewLocalFileStore(projectDirectory + "/.forge")),
 		SecretScanner: shared.NewSecretScanner(),

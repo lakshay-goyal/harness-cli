@@ -8,6 +8,7 @@ import (
 	"harness_cli/internal/apperrors/sharederrors"
 	"harness_cli/internal/models/sharedmodels"
 	"harness_cli/internal/repositories/sharedrepositories"
+	"harness_cli/internal/types"
 )
 
 // overrideFolderText names the override folder in messages about the folder as a whole.
@@ -23,25 +24,13 @@ var errBlankSystemPrompt = errors.New("the prompt file is blank")
 // errUnsafePromptFileName is the cause kept in ErrLoadingSystemPrompt when the prompt file name is not a plain *.md name.
 var errUnsafePromptFileName = errors.New("the prompt file name must be a plain file name ending in .md")
 
-// ProfileService gives validated agent profiles, their system prompts and the tool catalog.
-type ProfileService interface {
-	// GetProfile returns one valid profile: ErrProfileNotFound (3), ErrInvalidProfile (2) or ErrLoadingProfile (1) otherwise.
-	GetProfile(name string) (*sharedmodels.AgentProfile, error)
-	// ListProfiles returns the seven valid profiles in name order; an override file with an unknown name is ErrInvalidProfile.
-	ListProfiles() ([]sharedmodels.AgentProfile, error)
-	// GetSystemPrompt returns the non-blank prompt text of a profile, or ErrLoadingSystemPrompt (1).
-	GetSystemPrompt(profile sharedmodels.AgentProfile) (string, error)
-	// GetToolCatalog returns the valid tool catalog, or ErrLoadingToolCatalog (1).
-	GetToolCatalog() (*sharedmodels.ToolCatalog, error)
-}
-
 type profileService struct {
-	profileRepository sharedrepositories.ProfileRepository
+	profileRepository types.ProfileRepository
 	logger            *slog.Logger
 }
 
 // NewProfileService is the factory for ProfileService.
-func NewProfileService(profileRepository sharedrepositories.ProfileRepository, logger *slog.Logger) ProfileService {
+func NewProfileService(profileRepository types.ProfileRepository, logger *slog.Logger) types.ProfileService {
 	return &profileService{profileRepository: profileRepository, logger: logger}
 }
 

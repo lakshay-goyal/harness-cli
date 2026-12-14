@@ -5,6 +5,7 @@ import (
 	"strings"
 
 	"harness_cli/internal/models/designmodels"
+	"harness_cli/internal/types"
 )
 
 // DataEgressRuleID is the id of the rule that checks nodes declare where their data goes.
@@ -27,7 +28,7 @@ const minHostLabelCount = 2
 type dataEgressRule struct{}
 
 // NewDataEgressRule builds the L0-09 rule.
-func NewDataEgressRule() Rule {
+func NewDataEgressRule() types.Rule {
 	return dataEgressRule{}
 }
 
@@ -39,7 +40,7 @@ func (rule dataEgressRule) Title() string { return dataEgressRuleTitle }
 
 // Check looks at every node in order: a node that sends data off the machine needs a data_egress entry,
 // and every entry must be a host name.
-func (rule dataEgressRule) Check(input LintInput) []designmodels.LintFinding {
+func (rule dataEgressRule) Check(input types.LintInput) []designmodels.LintFinding {
 	spec := input.Spec
 	if spec == nil {
 		return nil

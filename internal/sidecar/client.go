@@ -6,7 +6,6 @@ import (
 	"encoding/json"
 	"errors"
 	"io"
-	"log/slog"
 	"os"
 	"os/exec"
 	"strconv"
@@ -14,6 +13,7 @@ import (
 	"time"
 
 	"harness_cli/internal/apperrors/sharederrors"
+	"harness_cli/internal/types"
 	"harness_cli/internal/validators"
 	"harness_cli/internal/version"
 )
@@ -40,58 +40,10 @@ const (
 	emptyParams              = "{}"
 )
 
-// Client is one running sidecar process.
-type Client interface {
-	// Call sends a request and decodes the response's result into result.
-	// nil params are sent as {}; a nil result means the result is discarded.
-	Call(ctx context.Context, method string, params any, result any) error
-	// Capabilities returns a copy of the methods the sidecar announced in its hello answer.
-	Capabilities() []string
-	// Hello returns a copy of the sidecar's full hello answer.
-	Hello() HelloResult
-	// Close shuts the sidecar down and leaves no process behind. A second Close returns nil.
-	Close(ctx context.Context) error
-}
-
-// Handlers receive what the sidecar sends on its own. Both run on the reader goroutine, in arrival order, so
-// they must be quick and must not call the Client (spec D08).
-type Handlers struct {
-	// OnNotification receives every notification (such as agent.event). nil drops them.
-	OnNotification func(method string, params json.RawMessage)
-	// OnRequest answers every sidecar request (such as gate.decide_tool_call). nil answers -32601.
-	OnRequest func(method string, params json.RawMessage) (any, error)
-}
-
-// ProcessSpec says how to start one sidecar. Zero durations and sizes mean the defaults above.
-type ProcessSpec struct {
-	Language         string   // typescript | python
-	Command          []string // program and arguments, e.g. ["node", "<home>/typescript/src/main.ts"]
-	WorkingDirectory string   // "" = Forge's own working directory
-	Env              []string // added after os.Environ(), so an entry here wins
-	HandshakeTimeout time.Duration
-	ShutdownGrace    time.Duration
-	MaxLineBytes     int
-	Logger           *slog.Logger // stderr lines (debug) and protocol warnings (warn); nil = discard
-}
-
-// HelloParams are the params of sidecar.hello.
-type HelloParams struct {
-	ForgeVersion    string `json:"forge_version"`
-	ProtocolVersion int    `json:"protocol_version"`
-}
-
-// HelloResult is the sidecar's answer to sidecar.hello.
-type HelloResult struct {
-	ProtocolVersion int      `json:"protocol_version"`
-	Language        string   `json:"language"`
-	SDKVersion      string   `json:"sdk_version"`
-	Capabilities    []string `json:"capabilities"`
-}
-
 // sidecarClient is the Client of one sidecar process.
 type sidecarClient struct {
-	spec         ProcessSpec
-	handlers     Handlers
+	spec         types.ProcessSpec
+	handlers     types.Handlers
 	startContext context.Context //nolint:containedctx // deliberate: the Start context is the process lifetime, and the reader reads it after Start returns; when it ends, os/exec kills the process group (spec R17)
 	command      *exec.Cmd
 	stdin        io.WriteCloser
@@ -101,11 +53,11 @@ type sidecarClient struct {
 	calls        *pendingCalls
 	// readerDone is closed once when the reader goroutine exits, so Close can wait for it (see ADR 0005).
 	readerDone chan struct{}
-	hello      HelloResult // set once, before Start returns
+	hello      types.HelloResult // set once, before Start returns
 }
 
 // Start spawns the sidecar, runs sidecar.hello and checks protocol_version and language.
-func Start(ctx context.Context, spec ProcessSpec, handlers Handlers) (Client, error) {
+func Start(ctx context.Context, spec types.ProcessSpec, handlers types.Handlers) (types.Client, error) {
 	// 1. Check the spec and fill in the defaults. Nothing starts when the spec is wrong.
 	if err := validateProcessSpec(spec); err != nil {
 		return nil, err
@@ -141,7 +93,7 @@ func Start(ctx context.Context, spec ProcessSpec, handlers Handlers) (Client, er
 }
 
 // startProcess starts the command with its three pipes and the reader goroutine.
-func startProcess(startContext context.Context, spec ProcessSpec, handlers Handlers) (*sidecarClient, error) {
+func startProcess(startContext context.Context, spec types.ProcessSpec, handlers types.Handlers) (*sidecarClient, error) {
 	command := exec.CommandContext(startContext, spec.Command[0], spec.Command[1:]...)
 	command.Dir = spec.WorkingDirectory
 	command.Env = append(os.Environ(), spec.Env...)
@@ -173,14 +125,14 @@ func startProcess(startContext context.Context, spec ProcessSpec, handlers Handl
 
 // sayHello sends sidecar.hello and decodes the answer. Every failure becomes ErrSidecarUnavailable, except a
 // Start context that ended, which gives the same error as a Call would.
-func (client *sidecarClient) sayHello(ctx context.Context) (HelloResult, error) {
+func (client *sidecarClient) sayHello(ctx context.Context) (types.HelloResult, error) {
 	handshakeContext, cancel := context.WithTimeout(ctx, client.spec.HandshakeTimeout)
 	defer cancel()
 
-	helloParams := HelloParams{ForgeVersion: version.Version, ProtocolVersion: ProtocolVersion}
+	helloParams := types.HelloParams{ForgeVersion: version.Version, ProtocolVersion: ProtocolVersion}
 	var rawHello json.RawMessage
 	if err := client.call(handshakeContext, helloMethod, helloParams, &rawHello); err != nil {
-		return HelloResult{}, client.handshakeError(err)
+		return types.HelloResult{}, client.handshakeError(err)
 	}
 	return client.decodeHelloResult(rawHello)
 }
@@ -216,21 +168,21 @@ func describeExitStatus(exitStatus int) string {
 
 // decodeHelloResult reads the hello answer. It must be a JSON object whose fields have the right JSON types;
 // missing fields become zero values and are judged by guardHelloMatches.
-func (client *sidecarClient) decodeHelloResult(rawHello json.RawMessage) (HelloResult, error) {
+func (client *sidecarClient) decodeHelloResult(rawHello json.RawMessage) (types.HelloResult, error) {
 	trimmedHello := bytes.TrimSpace(rawHello)
 	if len(trimmedHello) == 0 || trimmedHello[0] != '{' {
-		return HelloResult{}, sharederrors.NewErrSidecarUnavailable(client.spec.Language, invalidHelloResultReason, nil)
+		return types.HelloResult{}, sharederrors.NewErrSidecarUnavailable(client.spec.Language, invalidHelloResultReason, nil)
 	}
 
-	var hello HelloResult
+	var hello types.HelloResult
 	if err := json.Unmarshal(trimmedHello, &hello); err != nil {
-		return HelloResult{}, sharederrors.NewErrSidecarUnavailable(client.spec.Language, invalidHelloResultReason+": "+err.Error(), err)
+		return types.HelloResult{}, sharederrors.NewErrSidecarUnavailable(client.spec.Language, invalidHelloResultReason+": "+err.Error(), err)
 	}
 	return hello, nil
 }
 
 // guardHelloMatches checks the protocol version first, then the language (spec R05).
-func guardHelloMatches(language string, hello HelloResult) error {
+func guardHelloMatches(language string, hello types.HelloResult) error {
 	if hello.ProtocolVersion != ProtocolVersion {
 		return sharederrors.NewErrSidecarProtocolMismatch(language, protocolVersionFieldName, strconv.Itoa(ProtocolVersion), strconv.Itoa(hello.ProtocolVersion))
 	}
@@ -381,7 +333,7 @@ func (client *sidecarClient) Capabilities() []string {
 }
 
 // Hello returns a copy of the hello answer.
-func (client *sidecarClient) Hello() HelloResult {
+func (client *sidecarClient) Hello() types.HelloResult {
 	helloCopy := client.hello
 	helloCopy.Capabilities = client.Capabilities()
 	return helloCopy

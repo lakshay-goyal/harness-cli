@@ -8,6 +8,7 @@ import (
 	"testing"
 
 	intake "harness_cli/internal/services/intake"
+	"harness_cli/internal/types"
 
 	"harness_cli/internal/apperrors/intakeerrors"
 	"harness_cli/internal/apperrors/sharederrors"
@@ -160,7 +161,7 @@ func TestRunIntakeStopsWithSavedAnswersErrorWhenTheFileIsBroken(t *testing.T) {
 }
 
 func TestRunIntakeStopsWithSavedAnswersErrorWhenAnAnswerCannotBeSaved(t *testing.T) {
-	harness := newTestIntakeService(t, intakeTestOptions{wrapStore: func(memoryStore *storage.MemoryFileStore) storage.FileStore {
+	harness := newTestIntakeService(t, intakeTestOptions{wrapStore: func(memoryStore *storage.MemoryFileStore) types.FileStore {
 		return intakeAnswersWriteFailingStore{MemoryFileStore: memoryStore}
 	}})
 
@@ -271,7 +272,7 @@ func TestRunIntakeFromAnAnswersFileNeitherReadsNorWritesSavedAnswers(t *testing.
 }
 
 func TestRunIntakeStopsWhenForgettingAnAnswerCannotBeSaved(t *testing.T) {
-	harness := newTestIntakeService(t, intakeTestOptions{wrapStore: func(memoryStore *storage.MemoryFileStore) storage.FileStore {
+	harness := newTestIntakeService(t, intakeTestOptions{wrapStore: func(memoryStore *storage.MemoryFileStore) types.FileStore {
 		return intakeAnswersWriteFailingStore{MemoryFileStore: memoryStore}
 	}})
 	request := intakeTestRequest()

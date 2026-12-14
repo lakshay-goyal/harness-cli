@@ -17,20 +17,16 @@ import (
 	"unicode/utf8"
 
 	"harness_cli/internal/adapters/coreadapters"
-	"harness_cli/internal/adapters/eventadapters"
 	"harness_cli/internal/apperrors/designerrors"
 	"harness_cli/internal/apperrors/sharederrors"
 	"harness_cli/internal/assets"
 	"harness_cli/internal/mappers/designmappers"
 	"harness_cli/internal/models/designmodels"
 	"harness_cli/internal/models/intakemodels"
-	"harness_cli/internal/models/researchmodels"
 	"harness_cli/internal/models/sharedmodels"
-	"harness_cli/internal/repositories/designrepositories"
 	"harness_cli/internal/repositories/researchrepositories"
-	"harness_cli/internal/services/intake"
-	"harness_cli/internal/services/lintrules"
 	"harness_cli/internal/services/shared"
+	"harness_cli/internal/types"
 )
 
 // Limits and fixed names of the design phase (spec S38 §4.5).
@@ -83,68 +79,26 @@ const (
 	autonomousStyleLine        = "External writes are fully automatic, guarded by checks and monitors, with no routine human approval."
 )
 
-// DesignService runs the design phase: propose variants, let the user pick one, compare two.
-type DesignService interface {
-	// ProposeVariants proposes, checks and saves 2 or 3 spec variants. The design phase stays running.
-	ProposeVariants(ctx context.Context, count int) ([]designmodels.DesignVariant, error)
-	// RunDesign proposes the variants and, when prompter is not nil, asks which one to pick and picks it.
-	RunDesign(ctx context.Context, count int, prompter shared.Prompter) (designmodels.DesignOutcome, error)
-	// PickVariant makes one checked variant the project's spec.yaml and passes the design phase.
-	PickVariant(letter string) error
-	// DiffVariants compares two saved variants without changing anything.
-	DiffVariants(leftLetter string, rightLetter string) (designmodels.VariantDiff, error)
-}
-
-// DesignServiceDependencies lists everything the design service needs.
-type DesignServiceDependencies struct {
-	PhaseService         shared.PhaseService
-	IntentService        intake.IntentService
-	ResearchRepository   researchrepositories.ResearchRepository
-	SpecService          SpecService
-	SpecRepository       designrepositories.SpecRepository
-	VariantRepository    designrepositories.VariantRepository
-	ProfileService       shared.ProfileService
-	CoreAdapter          coreadapters.CoreAdapter
-	EventSink            eventadapters.EventSink
-	SpecLintService      SpecLintService
-	LintRules            []lintrules.Rule // the same rules the lint service runs; used for the prompt list
-	SpecReviewService    SpecReviewService
-	CostService          shared.CostService
-	DesignScoringService DesignScoringService
-	WorkingDirectory     string // absolute project folder (S02 Config.ProjectDirectory)
-	Logger               *slog.Logger
-	Clock                func() time.Time
-	RandomSource         io.Reader // crypto/rand.Reader in production
-}
-
 // DesignServiceImpl is the default DesignService implementation.
 type DesignServiceImpl struct {
-	phaseService         shared.PhaseService
-	intentService        intake.IntentService
-	researchRepository   researchrepositories.ResearchRepository
-	specService          SpecService
-	specRepository       designrepositories.SpecRepository
-	variantRepository    designrepositories.VariantRepository
-	profileService       shared.ProfileService
-	coreAdapter          coreadapters.CoreAdapter
-	eventSink            eventadapters.EventSink
-	specLintService      SpecLintService
-	lintRules            []lintrules.Rule
-	specReviewService    SpecReviewService
-	costService          shared.CostService
-	designScoringService DesignScoringService
+	phaseService         types.PhaseService
+	intentService        types.IntentService
+	researchRepository   types.ResearchRepository
+	specService          types.SpecService
+	specRepository       types.SpecRepository
+	variantRepository    types.VariantRepository
+	profileService       types.ProfileService
+	coreAdapter          types.CoreAdapter
+	eventSink            types.EventSink
+	specLintService      types.SpecLintService
+	lintRules            []types.Rule
+	specReviewService    types.SpecReviewService
+	costService          types.CostService
+	designScoringService types.DesignScoringService
 	workingDirectory     string
 	logger               *slog.Logger
 	clock                func() time.Time
 	randomSource         io.Reader
-}
-
-// DesignInputs are the files the architect reads. A nil reference or gap list means "none recorded".
-type DesignInputs struct {
-	Intent    *intakemodels.IntentContract
-	Claims    []researchmodels.Claim
-	Reference *researchmodels.ReferenceWorkflow
-	Gaps      *researchmodels.GapList
 }
 
 // designRun is what every variant of one design run shares.
@@ -153,7 +107,7 @@ type designRun struct {
 	startedAt             time.Time
 	profile               sharedmodels.AgentProfile
 	systemPrompt          string
-	inputs                DesignInputs
+	inputs                types.DesignInputs
 	baseSessionIdentifier string
 }
 
@@ -174,7 +128,7 @@ type lintedProposal struct {
 }
 
 // NewDesignService builds the design service.
-func NewDesignService(dependencies DesignServiceDependencies) DesignService {
+func NewDesignService(dependencies types.DesignServiceDependencies) types.DesignService {
 	return &DesignServiceImpl{
 		phaseService:         dependencies.PhaseService,
 		intentService:        dependencies.IntentService,
@@ -258,7 +212,7 @@ func (service *DesignServiceImpl) proposeAllVariants(ctx context.Context, run de
 }
 
 // RunDesign proposes the variants and, with a prompter, asks the user to pick one (forge design).
-func (service *DesignServiceImpl) RunDesign(ctx context.Context, count int, prompter shared.Prompter) (designmodels.DesignOutcome, error) {
+func (service *DesignServiceImpl) RunDesign(ctx context.Context, count int, prompter types.Prompter) (designmodels.DesignOutcome, error) {
 	// 1. Propose, check and save the variants.
 	variants, err := service.ProposeVariants(ctx, count)
 	if err != nil {
@@ -385,7 +339,7 @@ func (service *DesignServiceImpl) blockDesign(runIdentifier string, originalErro
 
 // designErrorCode returns the error's machine-readable code, or "internal" when it has none.
 func designErrorCode(err error) string {
-	var errorCoder sharederrors.ErrorCoder
+	var errorCoder types.ErrorCoder
 	if errors.As(err, &errorCoder) {
 		return errorCoder.ErrorCode()
 	}
@@ -393,29 +347,29 @@ func designErrorCode(err error) string {
 }
 
 // LoadDesignInputs loads the intent, the claims, the reference workflow and the gaps (R03).
-func (service *DesignServiceImpl) LoadDesignInputs() (DesignInputs, error) {
+func (service *DesignServiceImpl) LoadDesignInputs() (types.DesignInputs, error) {
 	intent, err := service.intentService.GetIntent()
 	if err != nil {
-		return DesignInputs{}, designInputLoadError(designIntentFileName, err)
+		return types.DesignInputs{}, designInputLoadError(designIntentFileName, err)
 	}
 	claims, err := service.researchRepository.FindClaims()
 	if err != nil {
-		return DesignInputs{}, designInputLoadError(researchrepositories.ResearchClaimsFile, err)
+		return types.DesignInputs{}, designInputLoadError(researchrepositories.ResearchClaimsFile, err)
 	}
 	reference, err := service.researchRepository.FindReference()
 	if err != nil && !errors.Is(err, fs.ErrNotExist) {
-		return DesignInputs{}, designInputLoadError(researchrepositories.ResearchReferenceFile, err)
+		return types.DesignInputs{}, designInputLoadError(researchrepositories.ResearchReferenceFile, err)
 	}
 	gaps, err := service.researchRepository.FindGaps()
 	if err != nil && !errors.Is(err, fs.ErrNotExist) {
-		return DesignInputs{}, designInputLoadError(researchrepositories.ResearchGapsFile, err)
+		return types.DesignInputs{}, designInputLoadError(researchrepositories.ResearchGapsFile, err)
 	}
-	return DesignInputs{Intent: intent, Claims: claims, Reference: reference, Gaps: gaps}, nil
+	return types.DesignInputs{Intent: intent, Claims: claims, Reference: reference, Gaps: gaps}, nil
 }
 
 // designInputLoadError keeps an error that already has an exit code, and wraps any other one naming the file.
 func designInputLoadError(fileName string, err error) error {
-	var exitCoder sharederrors.ExitCoder
+	var exitCoder types.ExitCoder
 	if errors.As(err, &exitCoder) {
 		return err
 	}
@@ -472,8 +426,8 @@ func (service *DesignServiceImpl) runDesignContext(ctx context.Context, run desi
 }
 
 // buildAgentRequest fills one architect request (spec §4.6). A nil schema means no structured output.
-func (service *DesignServiceImpl) buildAgentRequest(run designRun, runIdentifier string, prompt string, resumeSessionIdentifier string, outputSchema []byte) coreadapters.AgentRunRequest {
-	return coreadapters.AgentRunRequest{
+func (service *DesignServiceImpl) buildAgentRequest(run designRun, runIdentifier string, prompt string, resumeSessionIdentifier string, outputSchema []byte) types.AgentRunRequest {
+	return types.AgentRunRequest{
 		RunID:            runIdentifier,
 		ProfileName:      sharedmodels.ProfileArchitect,
 		SystemPrompt:     run.systemPrompt,
@@ -521,8 +475,8 @@ func (service *DesignServiceImpl) buildDesignContextPrompt(run designRun) (strin
 }
 
 // formatLintRuleList writes one "- <rule id> <rule title>" line per rule, sorted by id.
-func formatLintRuleList(rules []lintrules.Rule) string {
-	sortedRules := append([]lintrules.Rule{}, rules...)
+func formatLintRuleList(rules []types.Rule) string {
+	sortedRules := append([]types.Rule{}, rules...)
 	sort.Slice(sortedRules, func(left int, right int) bool { return sortedRules[left].ID() < sortedRules[right].ID() })
 	var ruleList strings.Builder
 	for _, rule := range sortedRules {
@@ -704,7 +658,7 @@ func (service *DesignServiceImpl) proposeVariant(ctx context.Context, run design
 }
 
 // sessionToResume is the session a run returned, or the session it resumed when it returned none.
-func sessionToResume(result coreadapters.AgentRunResult, request coreadapters.AgentRunRequest) string {
+func sessionToResume(result types.AgentRunResult, request types.AgentRunRequest) string {
 	if strings.TrimSpace(result.SessionID) == "" {
 		return request.ResumeSessionID
 	}
@@ -752,7 +706,7 @@ func buildRepairPrompt(letter string, problems []string) (string, error) {
 }
 
 // checkProposal decodes and checks one proposal run in the §4.5 order and returns every problem found (R09).
-func (service *DesignServiceImpl) checkProposal(result coreadapters.AgentRunResult, letter string, style string) (designmodels.VariantProposal, []string) {
+func (service *DesignServiceImpl) checkProposal(result types.AgentRunResult, letter string, style string) (designmodels.VariantProposal, []string) {
 	problems := []string{}
 	proposal, decodeProblem := decodeProposal(result.StructuredOutputJSON)
 	if decodeProblem != "" {
@@ -950,7 +904,7 @@ func (service *DesignServiceImpl) projectVariantCost(spec *designmodels.Workflow
 }
 
 // scoreAndSaveVariant scores the variant on the design rubric and saves score.json (R15).
-func (service *DesignServiceImpl) scoreAndSaveVariant(letter string, spec *designmodels.WorkflowSpec, inputs DesignInputs, costProjection *sharedmodels.CostProjection) (designmodels.DesignScore, error) {
+func (service *DesignServiceImpl) scoreAndSaveVariant(letter string, spec *designmodels.WorkflowSpec, inputs types.DesignInputs, costProjection *sharedmodels.CostProjection) (designmodels.DesignScore, error) {
 	score := service.designScoringService.ScoreVariant(spec, inputs.Intent, inputs.Claims, costProjection)
 	if err := service.variantRepository.SaveVariantScore(letter, &score); err != nil {
 		return designmodels.DesignScore{}, designerrors.NewErrSavingVariant(letter, service.variantRepository.VariantFilePath(letter, designVariantScoreFileName), err)

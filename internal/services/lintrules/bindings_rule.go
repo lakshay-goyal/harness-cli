@@ -7,6 +7,7 @@ import (
 	"strings"
 
 	"harness_cli/internal/models/designmodels"
+	"harness_cli/internal/types"
 )
 
 // BindingsRuleID is the id of the rule that checks every node input binding.
@@ -34,7 +35,7 @@ const (
 type bindingsRule struct{}
 
 // NewBindingsRule builds the L0-02 rule.
-func NewBindingsRule() Rule {
+func NewBindingsRule() types.Rule {
 	return bindingsRule{}
 }
 
@@ -46,7 +47,7 @@ func (rule bindingsRule) Title() string { return bindingsRuleTitle }
 
 // Check looks at every input of every node, in node order and then input-name order,
 // and gives each binding at most one finding: its first problem, or a warning.
-func (rule bindingsRule) Check(input LintInput) []designmodels.LintFinding {
+func (rule bindingsRule) Check(input types.LintInput) []designmodels.LintFinding {
 	spec := input.Spec
 	if spec == nil {
 		return nil

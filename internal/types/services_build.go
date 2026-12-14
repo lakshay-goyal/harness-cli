@@ -1,0 +1,232 @@
+package types
+
+import (
+	"context"
+	"encoding/json"
+	"io"
+	"time"
+
+	"harness_cli/internal/models/buildmodels"
+	"harness_cli/internal/models/designmodels"
+	"harness_cli/internal/models/intakemodels"
+	"harness_cli/internal/models/sharedmodels"
+	"harness_cli/internal/models/verifymodels"
+)
+
+// EdgeTestService runs the L2 edge tests of the workflow (PRD §10.3).
+type EdgeTestService interface {
+	// RunEdgeTests checks every edge of the spec and returns the L2 layer.
+	// Errors: SpecService.GetSpec errors unchanged; ctx.Err() unchanged.
+	RunEdgeTests(ctx context.Context) (verifymodels.LayerResult, error)
+}
+
+// EdgeBinding is one consumer input bound to a producer's output.
+type EdgeBinding struct {
+	Input    string   `json:"input"`    // consumer input name
+	Producer string   `json:"producer"` // producer node id
+	Path     []string `json:"path"`     // fields after ".out"; empty = the whole output
+}
+
+// SecretEnvFileService handles the secrets a workflow needs without ever asking for them during the build
+// (feature 006). The build writes .env.example and an .env with empty values; the user fills in .env; the pipeline
+// waits until every value is there; verify and simulate then run with those values.
+type SecretEnvFileService interface {
+	// WriteSecretEnvFiles writes .env.example, adds every missing name to .env and keeps .env out of git. A spec
+	// without secrets writes nothing. A secrets entry that is not an environment name is refused.
+	WriteSecretEnvFiles(spec *designmodels.WorkflowSpec) (buildmodels.SecretEnvFiles, error)
+	// PrepareSecretEnvFiles loads the project's spec and writes its secret files like WriteSecretEnvFiles, so a
+	// project built before .env existed, or whose spec gained a secret, still gets the names to fill in. Its
+	// MissingNames are the secrets that have no value in .env or the shell.
+	PrepareSecretEnvFiles() (buildmodels.SecretEnvFiles, error)
+	// SecretEnvironment is the shell's environment plus every filled .env value whose name the shell does not set,
+	// with the added values listed so output can be redacted. A value set in the shell wins over .env.
+	SecretEnvironment() (buildmodels.SecretEnvironment, error)
+}
+
+// NodePromptInput is everything one builder prompt quotes as data.
+type NodePromptInput struct {
+	Node            designmodels.SpecNode
+	Spec            *designmodels.WorkflowSpec
+	Intent          *intakemodels.IntentContract
+	CurrentBody     string
+	CurrentPrompt   string                      // llm only
+	EarlierFailures []sharedmodels.CheckFailure // rebuild only; "<assertion>: <message>" per line
+	AnswerProblem   string                      // retry only
+}
+
+// EdgeCompatibility is the static result for one edge.
+type EdgeCompatibility struct {
+	From     string
+	To       string
+	DataEdge bool          // at least one binding of To names From
+	Bindings []EdgeBinding // To's bindings that name From, in input-name order
+	Status   sharedmodels.CheckStatus
+	Failures []sharedmodels.CheckFailure
+}
+
+// EdgeTestFileRunner runs one TypeScript test file. S42's *NodeTestFileRunner satisfies it.
+type EdgeTestFileRunner interface {
+	CheckVersion(ctx context.Context) (string, error)
+	RunTestFile(ctx context.Context, testFilePath string) (verifymodels.NodeResult, error)
+}
+
+// L1RunnerService runs the L1 test file of each workflow node and reports the L1 layer.
+type L1RunnerService interface {
+	// RunNodeTests runs the chosen nodes' test files (every node when nodeIDs is empty).
+	// Errors: apperrors.ErrInvalidInput (field "node"), SpecService.GetSpec errors unchanged, ctx.Err() unchanged.
+	RunNodeTests(ctx context.Context, nodeIDs []string) (verifymodels.LayerResult, error)
+}
+
+// NodeTestCase is one <testcase> of a JUnit report.
+type NodeTestCase struct {
+	Name           string // suite names and test name joined with " > "
+	AtRoot         bool   // directly under <testsuites>
+	Skipped        bool
+	Failed         bool
+	FailureType    string // <failure type>, for example testCodeFailure or testTimeoutFailure
+	FailureMessage string // <failure message>
+}
+
+// BuildService is `forge build`: it compiles the spec, lets the builder write each node's body and tests each node.
+type BuildService interface {
+	// Build runs one build. After the compile step a result comes back for every outcome, together with any error.
+	Build(ctx context.Context) (buildmodels.BuildResult, error)
+}
+
+// NodeTestReport is every case of one report, in document order per level.
+type NodeTestReport struct {
+	Cases []NodeTestCase
+}
+
+// L1RunnerSettings are the knobs of the L1 runner. Zero values mean the defaults.
+type L1RunnerSettings struct {
+	SpecPath    string // "" = models.DefaultSpecPath
+	WorkerLimit int    // < 1 = DefaultL1WorkerLimit
+}
+
+// FrameworkExportService exports the verified build to the framework the user picked in intake (D1671).
+type FrameworkExportService interface {
+	// ExportFramework compiles exports/<framework>/, ports every verified body for python-family frameworks,
+	// and runs the export's load check. TypeScript needs no export and returns Exported false.
+	ExportFramework(ctx context.Context, spec *designmodels.WorkflowSpec, intent *intakemodels.IntentContract) (buildmodels.FrameworkExport, error)
+	// CheckFrameworkCanExport refuses an unknown framework, or a spec the framework's target cannot compile
+	// (agent-sdk takes single-agent specs only), before the build pays for any builder run.
+	CheckFrameworkCanExport(spec *designmodels.WorkflowSpec, intent *intakemodels.IntentContract) error
+}
+
+// NodeTestFileRunnerSettings are the knobs of one test file run. Zero values mean the defaults.
+type NodeTestFileRunnerSettings struct {
+	Timeout        time.Duration // <= 0 = DefaultNodeTestFileTimeout
+	MaxReportBytes int           // <= 0 = DefaultMaxNodeTestReportBytes
+}
+
+// BuildDependencies are the services, adapters and store the build calls.
+type BuildDependencies struct {
+	PhaseService          PhaseService
+	SpecService           SpecService
+	IntentService         IntentService
+	ProfileService        ProfileService
+	CompileService        CompileService
+	TestGenerationService TestGenerationService
+	L1RunnerService       L1RunnerService
+	CoreAdapter           CoreAdapter
+	EventSink             EventSink // the S07 EventLogService; it adds each run's cost to the project
+	ProjectFileStore      FileStore
+	DeploymentRepository  DeploymentRepository   // S51; a canary or live deployment is never rebuilt in place
+	ExportService         FrameworkExportService // D1671; exports the verified build to the picked framework
+	SecretEnvFileService  SecretEnvFileService   // feature 006; writes .env and .env.example; nil skips
+}
+
+// SecretEnvFileSettings are fixed for the process.
+type SecretEnvFileSettings struct {
+	BaseEnvironment []string // os.Environ() in wiring: a name set here counts as filled in
+}
+
+// EdgeTestSettings are the knobs of the edge tests. Zero values mean the defaults.
+type EdgeTestSettings struct {
+	SpecPath       string // "" = models.DefaultSpecPath
+	SamplesPerEdge int    // < 1 = DefaultEdgeSamples
+}
+
+// FrameworkExportDependencies are what an export needs.
+type FrameworkExportDependencies struct {
+	CompileService   CompileService
+	ProfileService   ProfileService
+	CoreAdapter      CoreAdapter
+	EventSink        EventSink
+	ProjectFileStore FileStore
+}
+
+// BuildSettings are the folder and random source of a build.
+type BuildSettings struct {
+	ProjectDirectory string    // absolute FORGE_PROJECT_DIR (builder working directory)
+	RandomSource     io.Reader // run id suffixes; crypto/rand.Reader in wiring
+}
+
+// TestGenerationService writes the L1 node tests of a workflow spec into a compiled project (PRD §10.2).
+type TestGenerationService interface {
+	// GenerateNodeTests writes tests/nodes/*.test.ts, tests/nodes/support/*.ts and fixture stubs into out
+	// (the store rooted at the compiled project folder, the same store S34 compiled into) and returns every path the
+	// suite uses, relative to that root with "/" separators, sorted in byte order. Safe to call again (R05, R22).
+	// Errors: ErrInvalidInput (2), ErrRenderingTemplate (1), ErrWritingCompiledProject (1); nothing else.
+	GenerateNodeTests(spec *designmodels.WorkflowSpec, out FileStore) ([]string, error)
+}
+
+// NodeTestGenerator builds the plan of one node kind.
+type NodeTestGenerator interface {
+	Kind() string
+	BuildPlan(node designmodels.SpecNode, spec *designmodels.WorkflowSpec) (NodeTestPlan, []FixtureStub)
+}
+
+// FixtureStub is one fixture file written only when it does not exist yet.
+type FixtureStub struct {
+	Path    string
+	Content []byte
+}
+
+// NodeTestPlan is the JSON every generated test file passes to its describe…Node call (§4.2). Field order is JSON order.
+type NodeTestPlan struct {
+	SchemaVersion int                        `json:"schema_version"`
+	NodeID        string                     `json:"node_id"`
+	Kind          string                     `json:"kind"`
+	Asserts       []PlanAssert               `json:"asserts"`
+	Fixtures      []PlanFixture              `json:"fixtures"`
+	Mutants       []PlanFixture              `json:"mutants"`
+	InputSchemas  map[string]json.RawMessage `json:"input_schemas"`
+	PropertyRuns  int                        `json:"property_runs"`
+	Trigger       *PlanTrigger               `json:"trigger"`
+}
+
+// PlanAssert is one parsed verify.assert entry; Problem is set when the text is outside the §4.5 grammar.
+type PlanAssert struct {
+	Text     string          `json:"text"`
+	Path     []string        `json:"path"`
+	Operator string          `json:"operator"`
+	Value    json.RawMessage `json:"value"`
+	Problem  string          `json:"problem"`
+}
+
+// PlanFixture is one fixture file of a plan; Problem is set when the entry is not a safe name or path.
+type PlanFixture struct {
+	Name    string `json:"name"`
+	Path    string `json:"path"`
+	Problem string `json:"problem"`
+}
+
+// PlanTrigger is the schedule a trigger test checks, with the fire times Go expects in each window.
+type PlanTrigger struct {
+	Type       string       `json:"type"`
+	Expression string       `json:"expression"`
+	TimeZone   string       `json:"time_zone"`
+	Windows    []PlanWindow `json:"windows"`
+	Problem    string       `json:"problem"`
+}
+
+// PlanWindow is one time window (from, until] with the number of fires and the first 50 fire times (RFC 3339 UTC).
+type PlanWindow struct {
+	Label         string   `json:"label"`
+	From          string   `json:"from"`
+	Until         string   `json:"until"`
+	ExpectedCount int      `json:"expected_count"`
+	ExpectedFirst []string `json:"expected_first"`
+}

@@ -15,7 +15,6 @@ import (
 	"testing/fstest"
 	"time"
 
-	compiletarget "harness_cli/compile-target"
 	typescript "harness_cli/compile-target/typescript"
 	"harness_cli/internal/apperrors/builderrors"
 	"harness_cli/internal/apperrors/sharederrors"
@@ -24,6 +23,7 @@ import (
 	"harness_cli/internal/services/build"
 	"harness_cli/internal/storage"
 	"harness_cli/internal/testutil"
+	"harness_cli/internal/types"
 )
 
 // Test helpers copied from the build package tests, because a test can only use helpers of its own package.
@@ -102,7 +102,7 @@ func testGenerationAllKindsSpec() *designmodels.WorkflowSpec {
 }
 
 // testGenerationGenerate runs GenerateNodeTests with the embedded templates into a fresh memory store.
-func testGenerationGenerate(t *testing.T, spec *designmodels.WorkflowSpec) ([]string, storage.FileStore) {
+func testGenerationGenerate(t *testing.T, spec *designmodels.WorkflowSpec) ([]string, types.FileStore) {
 	t.Helper()
 
 	outputStore := storage.NewMemoryFileStore()
@@ -114,7 +114,7 @@ func testGenerationGenerate(t *testing.T, spec *designmodels.WorkflowSpec) ([]st
 }
 
 // newTestGenerationServiceWithLogger builds the service on the embedded node test templates.
-func newTestGenerationServiceWithLogger(t *testing.T, logger *slog.Logger) build.TestGenerationService {
+func newTestGenerationServiceWithLogger(t *testing.T, logger *slog.Logger) types.TestGenerationService {
 	t.Helper()
 
 	service, err := build.NewTestGenerationService(assets.NodeTestTemplateFiles, logger)
@@ -125,7 +125,7 @@ func newTestGenerationServiceWithLogger(t *testing.T, logger *slog.Logger) build
 }
 
 // newTestGenerationServiceForTest builds the service on the embedded templates with a silent logger.
-func newTestGenerationServiceForTest(t *testing.T) build.TestGenerationService {
+func newTestGenerationServiceForTest(t *testing.T) types.TestGenerationService {
 	t.Helper()
 
 	return newTestGenerationServiceWithLogger(t, testutil.DiscardLogger())
@@ -272,7 +272,7 @@ func newAllKindsCompileSpec() *designmodels.WorkflowSpec {
 }
 
 // newRealTypeScriptTargetForTest builds the target on the embedded templates and runtime.
-func newRealTypeScriptTargetForTest(t *testing.T) compiletarget.CompileTarget {
+func newRealTypeScriptTargetForTest(t *testing.T) types.CompileTarget {
 	t.Helper()
 
 	target, err := typescript.NewTarget(assets.TypeScriptTemplateFiles, assets.TypeScriptRuntimeFiles, typeScriptTargetFixedHash)

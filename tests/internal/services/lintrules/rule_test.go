@@ -8,14 +8,15 @@ import (
 	"harness_cli/internal/models/designmodels"
 	"harness_cli/internal/services/lintrules"
 	"harness_cli/internal/testutil"
+	"harness_cli/internal/types"
 )
 
 // lintGraphRuleRepeatCount is how many times T13 runs each rule on the same input.
 const lintGraphRuleRepeatCount = 50
 
 // lintGraphRules returns both graph rules, freshly built.
-func lintGraphRules() []lintrules.Rule {
-	return []lintrules.Rule{lintrules.NewDAGRule(), lintrules.NewBindingsRule()}
+func lintGraphRules() []types.Rule {
+	return []types.Rule{lintrules.NewDAGRule(), lintrules.NewBindingsRule()}
 }
 
 // lintSortedFindings returns a copy of the findings sorted by path, node id, severity and message,
@@ -51,7 +52,7 @@ func lintAssertFindings(t *testing.T, expected []designmodels.LintFinding, actua
 }
 
 // lintCheckWithoutPanic runs the rule and turns a panic into a test failure instead of a crash.
-func lintCheckWithoutPanic(t *testing.T, rule lintrules.Rule, input lintrules.LintInput) (findings []designmodels.LintFinding) {
+func lintCheckWithoutPanic(t *testing.T, rule types.Rule, input types.LintInput) (findings []designmodels.LintFinding) {
 	t.Helper()
 
 	defer func() {
@@ -111,16 +112,16 @@ func TestGraphRulesNeverPanicOnPartialSpecs(t *testing.T) {
 	specWithBlankEdges.Edges = [][2]string{{"", ""}, {"read_rows", ""}}
 	testCases := []struct {
 		name  string
-		input lintrules.LintInput
+		input types.LintInput
 	}{
-		{name: "nil spec", input: lintrules.LintInput{}},
-		{name: "empty spec", input: lintrules.LintInput{Spec: &designmodels.WorkflowSpec{}}},
-		{name: "nil inputs", input: lintrules.LintInput{Spec: specWithNilInputs}},
-		{name: "nil schemas", input: lintrules.LintInput{Spec: specWithNilSchemas}},
-		{name: "nil properties", input: lintrules.LintInput{Spec: specWithNilProperties}},
-		{name: "nil items", input: lintrules.LintInput{Spec: specWithNilItems}},
-		{name: "nil edges", input: lintrules.LintInput{Spec: specWithNilEdges}},
-		{name: "blank edges", input: lintrules.LintInput{Spec: specWithBlankEdges}},
+		{name: "nil spec", input: types.LintInput{}},
+		{name: "empty spec", input: types.LintInput{Spec: &designmodels.WorkflowSpec{}}},
+		{name: "nil inputs", input: types.LintInput{Spec: specWithNilInputs}},
+		{name: "nil schemas", input: types.LintInput{Spec: specWithNilSchemas}},
+		{name: "nil properties", input: types.LintInput{Spec: specWithNilProperties}},
+		{name: "nil items", input: types.LintInput{Spec: specWithNilItems}},
+		{name: "nil edges", input: types.LintInput{Spec: specWithNilEdges}},
+		{name: "blank edges", input: types.LintInput{Spec: specWithBlankEdges}},
 	}
 
 	for _, testCase := range testCases {
@@ -162,7 +163,7 @@ func lintDeterminismSpec() *designmodels.WorkflowSpec {
 
 // T13 (R18, E27): the same input gives the same findings in the same order on every run.
 func TestGraphRulesReturnTheSameFindingsEveryRun(t *testing.T) {
-	inputs := []lintrules.LintInput{
+	inputs := []types.LintInput{
 		{Spec: testutil.LintLinearSpec()},
 		{Spec: testutil.LintMapLoopSpec()},
 		{Spec: lintDeterminismSpec()},
@@ -180,7 +181,7 @@ func TestGraphRulesReturnTheSameFindingsEveryRun(t *testing.T) {
 			}
 		}
 	}
-	if len(lintGraphRules()[1].Check(lintrules.LintInput{Spec: lintDeterminismSpec()})) < 5 {
+	if len(lintGraphRules()[1].Check(types.LintInput{Spec: lintDeterminismSpec()})) < 5 {
 		t.Error("expected the determinism spec to give several L0-02 findings, so the order is really tested")
 	}
 }
@@ -194,7 +195,7 @@ func TestGraphRulesTreatADuplicateEdgeAsOneEdge(t *testing.T) {
 
 	for _, spec := range []*designmodels.WorkflowSpec{linearSpec, mapLoopSpec} {
 		for _, rule := range lintGraphRules() {
-			findings := rule.Check(lintrules.LintInput{Spec: spec})
+			findings := rule.Check(types.LintInput{Spec: spec})
 
 			if len(findings) != 0 {
 				t.Errorf("spec %s, rule %s: expected no findings, got %+v", spec.ID, rule.ID(), findings)

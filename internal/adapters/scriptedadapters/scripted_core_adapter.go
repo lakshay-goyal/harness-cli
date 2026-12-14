@@ -10,6 +10,7 @@ import (
 	"harness_cli/internal/adapters/coreadapters"
 	"harness_cli/internal/adapters/eventadapters"
 	"harness_cli/internal/apperrors/sharederrors"
+	"harness_cli/internal/types"
 )
 
 // scriptedFailureErrorCode is the code of the error event a scripted failure emits.
@@ -27,7 +28,7 @@ type scriptedCoreAdapter struct {
 }
 
 // NewScriptedCoreAdapter loads a script file and returns a core that replays it. Used by tests and e2e runs.
-func NewScriptedCoreAdapter(scriptPath string) (coreadapters.CoreAdapter, error) {
+func NewScriptedCoreAdapter(scriptPath string) (types.CoreAdapter, error) {
 	script, err := loadScript(scriptPath)
 	if err != nil {
 		return nil, err
@@ -40,22 +41,22 @@ func NewScriptedCoreAdapter(scriptPath string) (coreadapters.CoreAdapter, error)
 }
 
 // Run replays the first script entry that matches the request, sending its events to sink.
-func (adapter *scriptedCoreAdapter) Run(ctx context.Context, request coreadapters.AgentRunRequest, sink eventadapters.EventSink) (coreadapters.AgentRunResult, error) {
+func (adapter *scriptedCoreAdapter) Run(ctx context.Context, request types.AgentRunRequest, sink types.EventSink) (types.AgentRunResult, error) {
 	// 1. A run whose context is already cancelled does nothing.
 	if err := ctx.Err(); err != nil {
-		return coreadapters.AgentRunResult{StopReason: coreadapters.StopReasonAborted}, err
+		return types.AgentRunResult{StopReason: coreadapters.StopReasonAborted}, err
 	}
 	// 2. Find the first matching entry and spend one of its uses.
 	entryIndex, err := adapter.findCoreEntry(request)
 	if err != nil {
-		return coreadapters.AgentRunResult{}, err
+		return types.AgentRunResult{}, err
 	}
 	entry := adapter.script.Core[entryIndex]
 
 	// 3. Build the events and the result the entry replays.
 	run, err := buildScriptedRun(request, entry, entryIndex)
 	if err != nil {
-		return coreadapters.AgentRunResult{}, err
+		return types.AgentRunResult{}, err
 	}
 
 	// 4. Send the events one by one; stop at a cancelled context or a failing sink.
@@ -86,7 +87,7 @@ func (adapter *scriptedCoreAdapter) Fork(ctx context.Context, sessionID string) 
 
 // findCoreEntry returns the index of the first entry that matches and spends one use of it.
 // An entry that would have to invent a structured output is refused, and no use is spent.
-func (adapter *scriptedCoreAdapter) findCoreEntry(request coreadapters.AgentRunRequest) (int, error) {
+func (adapter *scriptedCoreAdapter) findCoreEntry(request types.AgentRunRequest) (int, error) {
 	adapter.lock.Lock()
 	defer adapter.lock.Unlock()
 
@@ -106,7 +107,7 @@ func (adapter *scriptedCoreAdapter) findCoreEntry(request coreadapters.AgentRunR
 
 // coreEntryMatches reports whether an entry serves the request: same profile, prompt contains the
 // entry's text, and uses left. The caller holds the lock.
-func (adapter *scriptedCoreAdapter) coreEntryMatches(entryIndex int, entry scriptCoreEntry, request coreadapters.AgentRunRequest) bool {
+func (adapter *scriptedCoreAdapter) coreEntryMatches(entryIndex int, entry scriptCoreEntry, request types.AgentRunRequest) bool {
 	if entry.Profile != request.ProfileName {
 		return false
 	}
@@ -118,7 +119,7 @@ func (adapter *scriptedCoreAdapter) coreEntryMatches(entryIndex int, entry scrip
 
 // entryLacksStructuredOutput reports whether the request asks for structured output that the entry's result does not have.
 // A literal JSON null counts as missing, so `"structured_output": null` is refused too.
-func entryLacksStructuredOutput(entry scriptCoreEntry, request coreadapters.AgentRunRequest) bool {
+func entryLacksStructuredOutput(entry scriptCoreEntry, request types.AgentRunRequest) bool {
 	if entry.Result == nil || len(request.OutputSchemaJSON) == 0 {
 		return false
 	}
@@ -129,13 +130,13 @@ func entryLacksStructuredOutput(entry scriptCoreEntry, request coreadapters.Agen
 // scriptedRun is what one matched entry replays: the events in order, the result to return and,
 // for a failure entry, the upstream error to return after the events.
 type scriptedRun struct {
-	events        []eventadapters.Event
-	result        coreadapters.AgentRunResult
+	events        []types.Event
+	result        types.AgentRunResult
 	upstreamError error
 }
 
 // buildScriptedRun turns the matched entry into the run it replays.
-func buildScriptedRun(request coreadapters.AgentRunRequest, entry scriptCoreEntry, entryIndex int) (scriptedRun, error) {
+func buildScriptedRun(request types.AgentRunRequest, entry scriptCoreEntry, entryIndex int) (scriptedRun, error) {
 	if entry.Failure != nil {
 		return buildFailureRun(request, *entry.Failure, entryIndex)
 	}
@@ -144,13 +145,13 @@ func buildScriptedRun(request coreadapters.AgentRunRequest, entry scriptCoreEntr
 
 // buildResultRun replays a result entry: its scripted events, then its result.
 // A blank usage model takes the request's model.
-func buildResultRun(request coreadapters.AgentRunRequest, scriptedResult coreadapters.AgentRunResult, scriptedEvents []scriptEvent) (scriptedRun, error) {
+func buildResultRun(request types.AgentRunRequest, scriptedResult types.AgentRunResult, scriptedEvents []scriptEvent) (scriptedRun, error) {
 	result := scriptedResult
 	result.Usage = eventadapters.UsageWithModel(result.Usage, request.Model)
 
-	middleEvents := []eventadapters.Event{}
+	middleEvents := []types.Event{}
 	for _, scriptedEvent := range scriptedEvents {
-		middleEvents = append(middleEvents, eventadapters.Event{RunID: request.RunID, Type: scriptedEvent.Type, Data: scriptedEvent.Data})
+		middleEvents = append(middleEvents, types.Event{RunID: request.RunID, Type: scriptedEvent.Type, Data: scriptedEvent.Data})
 	}
 
 	events, err := wrapRunEvents(request, result, middleEvents)
@@ -162,18 +163,18 @@ func buildResultRun(request coreadapters.AgentRunRequest, scriptedResult coreada
 
 // buildFailureRun replays a failure entry: one error event, stop reason error and ErrCoreUpstream.
 // The session id is the resumed one when there is one, else scripted-failed-<entry index>.
-func buildFailureRun(request coreadapters.AgentRunRequest, failure scriptFailure, entryIndex int) (scriptedRun, error) {
+func buildFailureRun(request types.AgentRunRequest, failure scriptFailure, entryIndex int) (scriptedRun, error) {
 	sessionID := request.ResumeSessionID
 	if sessionID == "" {
 		sessionID = fmt.Sprintf("scripted-failed-%d", entryIndex)
 	}
-	result := coreadapters.AgentRunResult{SessionID: sessionID, StopReason: coreadapters.StopReasonError, Usage: eventadapters.UsageWithModel(failure.Usage, request.Model)}
+	result := types.AgentRunResult{SessionID: sessionID, StopReason: coreadapters.StopReasonError, Usage: eventadapters.UsageWithModel(failure.Usage, request.Model)}
 
-	errorEvent, err := eventadapters.NewEvent(request.RunID, eventadapters.EventTypeError, eventadapters.ErrorData{Message: failure.Message, Code: scriptedFailureErrorCode})
+	errorEvent, err := eventadapters.NewEvent(request.RunID, eventadapters.EventTypeError, types.ErrorData{Message: failure.Message, Code: scriptedFailureErrorCode})
 	if err != nil {
 		return scriptedRun{}, err
 	}
-	events, err := wrapRunEvents(request, result, []eventadapters.Event{errorEvent})
+	events, err := wrapRunEvents(request, result, []types.Event{errorEvent})
 	if err != nil {
 		return scriptedRun{}, err
 	}
@@ -181,18 +182,18 @@ func buildFailureRun(request coreadapters.AgentRunRequest, failure scriptFailure
 }
 
 // wrapRunEvents puts run_started before the middle events, and usage and run_finished after them.
-func wrapRunEvents(request coreadapters.AgentRunRequest, result coreadapters.AgentRunResult, middleEvents []eventadapters.Event) ([]eventadapters.Event, error) {
-	runStarted, err := eventadapters.NewEvent(request.RunID, eventadapters.EventTypeRunStarted, eventadapters.RunStartedData{
+func wrapRunEvents(request types.AgentRunRequest, result types.AgentRunResult, middleEvents []types.Event) ([]types.Event, error) {
+	runStarted, err := eventadapters.NewEvent(request.RunID, eventadapters.EventTypeRunStarted, types.RunStartedData{
 		ProfileName: request.ProfileName, Model: request.Model, ResumeSessionID: request.ResumeSessionID,
 	})
 	if err != nil {
 		return nil, err
 	}
-	usage, err := eventadapters.NewEvent(request.RunID, eventadapters.EventTypeUsage, eventadapters.UsageData{Usage: result.Usage})
+	usage, err := eventadapters.NewEvent(request.RunID, eventadapters.EventTypeUsage, types.UsageData{Usage: result.Usage})
 	if err != nil {
 		return nil, err
 	}
-	runFinished, err := eventadapters.NewEvent(request.RunID, eventadapters.EventTypeRunFinished, eventadapters.RunFinishedData{
+	runFinished, err := eventadapters.NewEvent(request.RunID, eventadapters.EventTypeRunFinished, types.RunFinishedData{
 		ProfileName: request.ProfileName, SessionID: result.SessionID, ResumedFromSessionID: request.ResumeSessionID,
 		StopReason: result.StopReason, NumTurns: result.NumTurns, Usage: result.Usage,
 	})
@@ -200,14 +201,14 @@ func wrapRunEvents(request coreadapters.AgentRunRequest, result coreadapters.Age
 		return nil, err
 	}
 
-	events := []eventadapters.Event{runStarted}
+	events := []types.Event{runStarted}
 	events = append(events, middleEvents...)
 	return append(events, usage, runFinished), nil
 }
 
 // emitEvents sends the events in order. It checks the context before each one and stops at the
 // first cancelled context or sink error, returning that error unchanged.
-func emitEvents(ctx context.Context, sink eventadapters.EventSink, events []eventadapters.Event) error {
+func emitEvents(ctx context.Context, sink types.EventSink, events []types.Event) error {
 	for _, event := range events {
 		if err := ctx.Err(); err != nil {
 			return err
@@ -221,9 +222,9 @@ func emitEvents(ctx context.Context, sink eventadapters.EventSink, events []even
 
 // stoppedRunResult is the result of a run that stopped early: stop reason aborted when the
 // context ended, an empty result when the sink failed.
-func stoppedRunResult(ctx context.Context, err error) coreadapters.AgentRunResult {
+func stoppedRunResult(ctx context.Context, err error) types.AgentRunResult {
 	if ctx.Err() != nil && errors.Is(err, ctx.Err()) {
-		return coreadapters.AgentRunResult{StopReason: coreadapters.StopReasonAborted}
+		return types.AgentRunResult{StopReason: coreadapters.StopReasonAborted}
 	}
-	return coreadapters.AgentRunResult{}
+	return types.AgentRunResult{}
 }

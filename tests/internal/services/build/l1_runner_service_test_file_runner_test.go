@@ -11,8 +11,8 @@ import (
 	"unicode/utf8"
 
 	build "harness_cli/internal/services/build"
+	"harness_cli/internal/types"
 
-	"harness_cli/internal/adapters/processadapters"
 	"harness_cli/internal/models/sharedmodels"
 	"harness_cli/internal/models/verifymodels"
 	"harness_cli/internal/storage"
@@ -29,17 +29,17 @@ const l1PassingReport = `<testsuites><testcase name="works"/></testsuites>`
 type fakeL1NodeRunner struct {
 	version        string
 	versionError   error
-	resultsByPath  map[string]processadapters.NodeRunResult
+	resultsByPath  map[string]types.NodeRunResult
 	runError       error
 	onRun          func()
 	onCheckVersion func()
 	recordRuns     bool
-	runRequests    []processadapters.NodeRunRequest
+	runRequests    []types.NodeRunRequest
 	versionCalls   int
 }
 
 // Run returns the canned result of the file named by the last argument.
-func (runner *fakeL1NodeRunner) Run(ctx context.Context, request processadapters.NodeRunRequest) (processadapters.NodeRunResult, error) {
+func (runner *fakeL1NodeRunner) Run(ctx context.Context, request types.NodeRunRequest) (types.NodeRunResult, error) {
 	if runner.recordRuns {
 		runner.runRequests = append(runner.runRequests, request)
 	}
@@ -47,7 +47,7 @@ func (runner *fakeL1NodeRunner) Run(ctx context.Context, request processadapters
 		runner.onRun()
 	}
 	if runner.runError != nil {
-		return processadapters.NodeRunResult{}, runner.runError
+		return types.NodeRunResult{}, runner.runError
 	}
 	lastIndex := len(request.Arguments) - 1
 	return runner.resultsByPath[request.Arguments[lastIndex]], nil
@@ -73,7 +73,7 @@ func (existsErrorFileStore) FileExists(string) (bool, error) {
 }
 
 // l1RunnerWithFile builds a test file runner whose store holds the test file and whose node prints stdout.
-func l1RunnerWithFile(t *testing.T, stdout string, exitCode int, settings build.NodeTestFileRunnerSettings) (*build.NodeTestFileRunner, *fakeL1NodeRunner) {
+func l1RunnerWithFile(t *testing.T, stdout string, exitCode int, settings types.NodeTestFileRunnerSettings) (*build.NodeTestFileRunner, *fakeL1NodeRunner) {
 	t.Helper()
 
 	fileStore := storage.NewMemoryFileStore()
@@ -83,7 +83,7 @@ func l1RunnerWithFile(t *testing.T, stdout string, exitCode int, settings build.
 	fakeRunner := &fakeL1NodeRunner{
 		version:       "v22.18.0",
 		recordRuns:    true,
-		resultsByPath: map[string]processadapters.NodeRunResult{l1TestFilePath: {ExitCode: exitCode, Stdout: []byte(stdout)}},
+		resultsByPath: map[string]types.NodeRunResult{l1TestFilePath: {ExitCode: exitCode, Stdout: []byte(stdout)}},
 	}
 	return build.NewNodeTestFileRunner(fakeRunner, fileStore, settings), fakeRunner
 }
@@ -99,7 +99,7 @@ func l1FailureMessages(result verifymodels.NodeResult) []string {
 
 // T05 (R11): node starts in the project root with the four arguments, no environment and the timeout.
 func TestRunTestFileStartsNodeWithTheJUnitReporterInTheProjectRoot(t *testing.T) {
-	nodeTestFileRunner, fakeRunner := l1RunnerWithFile(t, l1PassingReport, 0, build.NodeTestFileRunnerSettings{})
+	nodeTestFileRunner, fakeRunner := l1RunnerWithFile(t, l1PassingReport, 0, types.NodeTestFileRunnerSettings{})
 
 	if _, err := nodeTestFileRunner.RunTestFile(context.Background(), l1TestFilePath); err != nil {
 		t.Fatalf("unexpected error: %v", err)
@@ -123,7 +123,7 @@ func TestRunTestFileStartsNodeWithTheJUnitReporterInTheProjectRoot(t *testing.T)
 		t.Errorf("NodeTestArguments = %v", build.NodeTestArguments(l1TestFilePath))
 	}
 
-	customRunner, customFake := l1RunnerWithFile(t, l1PassingReport, 0, build.NodeTestFileRunnerSettings{Timeout: 7 * time.Second})
+	customRunner, customFake := l1RunnerWithFile(t, l1PassingReport, 0, types.NodeTestFileRunnerSettings{Timeout: 7 * time.Second})
 	if _, err := customRunner.RunTestFile(context.Background(), l1TestFilePath); err != nil {
 		t.Fatalf("unexpected error: %v", err)
 	}
@@ -135,7 +135,7 @@ func TestRunTestFileStartsNodeWithTheJUnitReporterInTheProjectRoot(t *testing.T)
 // T06 (R12, E08): a missing file is unknown and node is not started.
 func TestRunTestFileWithoutTheFileReturnsUnknownAndStartsNothing(t *testing.T) {
 	fakeRunner := &fakeL1NodeRunner{recordRuns: true}
-	nodeTestFileRunner := build.NewNodeTestFileRunner(fakeRunner, storage.NewMemoryFileStore(), build.NodeTestFileRunnerSettings{})
+	nodeTestFileRunner := build.NewNodeTestFileRunner(fakeRunner, storage.NewMemoryFileStore(), types.NodeTestFileRunnerSettings{})
 
 	result, err := nodeTestFileRunner.RunTestFile(context.Background(), l1TestFilePath)
 
@@ -155,7 +155,7 @@ func TestRunTestFileWithoutTheFileReturnsUnknownAndStartsNothing(t *testing.T) {
 func TestRunTestFileReturnsErrorInfraWhenFileCheckFails(t *testing.T) {
 	fakeRunner := &fakeL1NodeRunner{recordRuns: true}
 	fileStore := existsErrorFileStore{MemoryFileStore: storage.NewMemoryFileStore()}
-	nodeTestFileRunner := build.NewNodeTestFileRunner(fakeRunner, fileStore, build.NodeTestFileRunnerSettings{})
+	nodeTestFileRunner := build.NewNodeTestFileRunner(fakeRunner, fileStore, types.NodeTestFileRunnerSettings{})
 
 	result, err := nodeTestFileRunner.RunTestFile(context.Background(), l1TestFilePath)
 
@@ -173,7 +173,7 @@ func TestRunTestFileReturnsErrorInfraWhenFileCheckFails(t *testing.T) {
 
 // T08 (R13, E20): a Run error with a live context is error_infra.
 func TestRunTestFileReturnsErrorInfraWhenNodeDoesNotFinish(t *testing.T) {
-	nodeTestFileRunner, fakeRunner := l1RunnerWithFile(t, "", 0, build.NodeTestFileRunnerSettings{})
+	nodeTestFileRunner, fakeRunner := l1RunnerWithFile(t, "", 0, types.NodeTestFileRunnerSettings{})
 	fakeRunner.runError = errors.New("timed out")
 
 	result, err := nodeTestFileRunner.RunTestFile(context.Background(), l1TestFilePath)
@@ -189,7 +189,7 @@ func TestRunTestFileReturnsErrorInfraWhenNodeDoesNotFinish(t *testing.T) {
 
 // T08 (R22): a long Run error is cut like every other failure message.
 func TestRunTestFileCutsALongRunErrorMessage(t *testing.T) {
-	nodeTestFileRunner, fakeRunner := l1RunnerWithFile(t, "", 0, build.NodeTestFileRunnerSettings{})
+	nodeTestFileRunner, fakeRunner := l1RunnerWithFile(t, "", 0, types.NodeTestFileRunnerSettings{})
 	fakeRunner.runError = errors.New(strings.Repeat("x", 3000))
 
 	result, err := nodeTestFileRunner.RunTestFile(context.Background(), l1TestFilePath)
@@ -205,7 +205,7 @@ func TestRunTestFileCutsALongRunErrorMessage(t *testing.T) {
 
 // The default settings carry the documented values (S45 wiring relies on them).
 func TestDefaultNodeTestFileRunnerSettingsHoldTheDocumentedValues(t *testing.T) {
-	want := build.NodeTestFileRunnerSettings{Timeout: 5 * time.Minute, MaxReportBytes: 16 << 20}
+	want := types.NodeTestFileRunnerSettings{Timeout: 5 * time.Minute, MaxReportBytes: 16 << 20}
 	if build.DefaultNodeTestFileRunnerSettings() != want {
 		t.Errorf("settings = %+v", build.DefaultNodeTestFileRunnerSettings())
 	}
@@ -215,7 +215,7 @@ func TestDefaultNodeTestFileRunnerSettingsHoldTheDocumentedValues(t *testing.T) 
 func TestRunTestFileReturnsTheContextErrorWhenCancelled(t *testing.T) {
 	cancelledContext, cancel := context.WithCancel(context.Background())
 	cancel()
-	nodeTestFileRunner, fakeRunner := l1RunnerWithFile(t, l1PassingReport, 0, build.NodeTestFileRunnerSettings{})
+	nodeTestFileRunner, fakeRunner := l1RunnerWithFile(t, l1PassingReport, 0, types.NodeTestFileRunnerSettings{})
 	result, err := nodeTestFileRunner.RunTestFile(cancelledContext, l1TestFilePath)
 	if !errors.Is(err, context.Canceled) || !reflect.DeepEqual(result, verifymodels.NodeResult{}) {
 		t.Errorf("before run: result = %+v, err = %v", result, err)
@@ -225,7 +225,7 @@ func TestRunTestFileReturnsTheContextErrorWhenCancelled(t *testing.T) {
 	}
 
 	midContext, midCancel := context.WithCancel(context.Background())
-	midRunner, midFake := l1RunnerWithFile(t, "", 0, build.NodeTestFileRunnerSettings{})
+	midRunner, midFake := l1RunnerWithFile(t, "", 0, types.NodeTestFileRunnerSettings{})
 	midFake.runError = errors.New("killed")
 	midFake.onRun = midCancel
 	result, err = midRunner.RunTestFile(midContext, l1TestFilePath)
@@ -236,7 +236,7 @@ func TestRunTestFileReturnsTheContextErrorWhenCancelled(t *testing.T) {
 
 // T10 (R14, E23, E31): a report above the cap is error_infra; a report of exactly the cap is parsed.
 func TestRunTestFileRefusesAnOversizedReport(t *testing.T) {
-	settings := build.NodeTestFileRunnerSettings{MaxReportBytes: 64}
+	settings := types.NodeTestFileRunnerSettings{MaxReportBytes: 64}
 	oversized := l1PassingReport + strings.Repeat(" ", 64)
 	nodeTestFileRunner, _ := l1RunnerWithFile(t, oversized, 0, settings)
 
@@ -260,7 +260,7 @@ func TestRunTestFileRefusesAnOversizedReport(t *testing.T) {
 // T11 (R15, E09, E10, E32): an unreadable report is error_infra; stderr is appended, cut to 300 runes.
 func TestRunTestFileReturnsErrorInfraForAnUnreadableReport(t *testing.T) {
 	for _, stdout := range []string{"Could not find 'x.test.ts'", ""} {
-		nodeTestFileRunner, _ := l1RunnerWithFile(t, stdout, 1, build.NodeTestFileRunnerSettings{})
+		nodeTestFileRunner, _ := l1RunnerWithFile(t, stdout, 1, types.NodeTestFileRunnerSettings{})
 		result, err := nodeTestFileRunner.RunTestFile(context.Background(), l1TestFilePath)
 		if err != nil || result.Status != sharedmodels.CheckStatusErrorInfra || len(result.Failures) != 1 {
 			t.Fatalf("stdout %q: result = %+v, err = %v", stdout, result, err)
@@ -274,9 +274,9 @@ func TestRunTestFileReturnsErrorInfraForAnUnreadableReport(t *testing.T) {
 		}
 	}
 
-	nodeTestFileRunner, fakeRunner := l1RunnerWithFile(t, "garbage", 1, build.NodeTestFileRunnerSettings{})
+	nodeTestFileRunner, fakeRunner := l1RunnerWithFile(t, "garbage", 1, types.NodeTestFileRunnerSettings{})
 	longStderr := strings.Repeat("é", 400)
-	fakeRunner.resultsByPath[l1TestFilePath] = processadapters.NodeRunResult{ExitCode: 1, Stdout: []byte("garbage"), Stderr: []byte(longStderr)}
+	fakeRunner.resultsByPath[l1TestFilePath] = types.NodeRunResult{ExitCode: 1, Stdout: []byte("garbage"), Stderr: []byte(longStderr)}
 	result, _ := nodeTestFileRunner.RunTestFile(context.Background(), l1TestFilePath)
 	wantSuffix := " (stderr: " + strings.Repeat("é", 300) + ")"
 	message := result.Failures[0].Message
@@ -288,7 +288,7 @@ func TestRunTestFileReturnsErrorInfraForAnUnreadableReport(t *testing.T) {
 // T12 (R19, E13, E14): a file-level case is a crash (error_infra) or no tests (unknown), never pass.
 func TestRunTestFileTreatsAFileLevelCaseAsCrashOrNoTests(t *testing.T) {
 	crashReport := `<testsuites><testcase name="publish.test.ts"><failure type="testCodeFailure" message="test failed"/></testcase></testsuites>`
-	nodeTestFileRunner, _ := l1RunnerWithFile(t, crashReport, 1, build.NodeTestFileRunnerSettings{})
+	nodeTestFileRunner, _ := l1RunnerWithFile(t, crashReport, 1, types.NodeTestFileRunnerSettings{})
 	result, _ := nodeTestFileRunner.RunTestFile(context.Background(), l1TestFilePath)
 	wantMessages := []string{"test file stopped before reporting its tests: test failed"}
 	if result.Status != sharedmodels.CheckStatusErrorInfra || !reflect.DeepEqual(l1FailureMessages(result), wantMessages) {
@@ -296,7 +296,7 @@ func TestRunTestFileTreatsAFileLevelCaseAsCrashOrNoTests(t *testing.T) {
 	}
 
 	noTestsReport := `<testsuites><testcase name="publish.test.ts"/></testsuites>`
-	noTestsRunner, _ := l1RunnerWithFile(t, noTestsReport, 0, build.NodeTestFileRunnerSettings{})
+	noTestsRunner, _ := l1RunnerWithFile(t, noTestsReport, 0, types.NodeTestFileRunnerSettings{})
 	result, _ = noTestsRunner.RunTestFile(context.Background(), l1TestFilePath)
 	if result.Status != sharedmodels.CheckStatusUnknown || !reflect.DeepEqual(l1FailureMessages(result), []string{"test file defines no tests"}) {
 		t.Errorf("no tests: result = %+v", result)
@@ -322,7 +322,7 @@ func TestRunTestFileCombinesCasesIntoStatusFailuresAndMetrics(t *testing.T) {
 	}
 	for _, testRow := range testRows {
 		t.Run(testRow.name, func(t *testing.T) {
-			nodeTestFileRunner, _ := l1RunnerWithFile(t, testRow.report, 0, build.NodeTestFileRunnerSettings{})
+			nodeTestFileRunner, _ := l1RunnerWithFile(t, testRow.report, 0, types.NodeTestFileRunnerSettings{})
 			fileResult, _ := nodeTestFileRunner.RunTestFile(context.Background(), l1TestFilePath)
 			if fileResult.Status != testRow.wantStatus {
 				t.Errorf("status = %q, want %q", fileResult.Status, testRow.wantStatus)
@@ -335,7 +335,7 @@ func TestRunTestFileCombinesCasesIntoStatusFailuresAndMetrics(t *testing.T) {
 			}
 		})
 	}
-	nodeTestFileRunner, _ := l1RunnerWithFile(t, `<testsuites>`+failCase+`</testsuites>`, 1, build.NodeTestFileRunnerSettings{})
+	nodeTestFileRunner, _ := l1RunnerWithFile(t, `<testsuites>`+failCase+`</testsuites>`, 1, types.NodeTestFileRunnerSettings{})
 	fileResult, _ := nodeTestFileRunner.RunTestFile(context.Background(), l1TestFilePath)
 	if len(fileResult.Failures) != 1 || fileResult.Failures[0].Assertion != "publish honours Retry-After" {
 		t.Errorf("failure = %+v", fileResult.Failures)
@@ -345,14 +345,14 @@ func TestRunTestFileCombinesCasesIntoStatusFailuresAndMetrics(t *testing.T) {
 // T14 (R21, E18, E19, E38): the report wins when it shows a failure; a bad exit code with a clean report is error_infra.
 func TestRunTestFileChecksTheExitCodeAgainstTheReport(t *testing.T) {
 	failReport := `<testsuites><testcase name="a"><failure type="testCodeFailure" message="boom"/></testcase></testsuites>`
-	failRunner, _ := l1RunnerWithFile(t, failReport, 0, build.NodeTestFileRunnerSettings{})
+	failRunner, _ := l1RunnerWithFile(t, failReport, 0, types.NodeTestFileRunnerSettings{})
 	result, _ := failRunner.RunTestFile(context.Background(), l1TestFilePath)
 	if result.Status != sharedmodels.CheckStatusFail {
 		t.Errorf("exit 0 with a failing case: status = %q", result.Status)
 	}
 
 	for _, exitCode := range []int{1, -1} {
-		cleanRunner, _ := l1RunnerWithFile(t, l1PassingReport, exitCode, build.NodeTestFileRunnerSettings{})
+		cleanRunner, _ := l1RunnerWithFile(t, l1PassingReport, exitCode, types.NodeTestFileRunnerSettings{})
 		result, _ = cleanRunner.RunTestFile(context.Background(), l1TestFilePath)
 		wantFailure := sharedmodels.CheckFailure{Assertion: "node --test exit code", Message: "node exited with code " + strconv.Itoa(exitCode) + " but reported no failing test"}
 		if result.Status != sharedmodels.CheckStatusErrorInfra || !reflect.DeepEqual(result.Failures, []sharedmodels.CheckFailure{wantFailure}) {
@@ -370,7 +370,7 @@ func TestRunTestFileCutsLongFailureMessagesOnARuneBoundary(t *testing.T) {
 	}
 	for _, longMessage := range messages {
 		report := `<testsuites><testcase name="a"><failure type="testCodeFailure" message="` + longMessage + `"/></testcase></testsuites>`
-		nodeTestFileRunner, _ := l1RunnerWithFile(t, report, 1, build.NodeTestFileRunnerSettings{})
+		nodeTestFileRunner, _ := l1RunnerWithFile(t, report, 1, types.NodeTestFileRunnerSettings{})
 		result, _ := nodeTestFileRunner.RunTestFile(context.Background(), l1TestFilePath)
 		message := result.Failures[0].Message
 		if utf8.RuneCountInString(message) != build.MaxFailureMessageRunes || !strings.HasSuffix(message, "…") || !utf8.ValidString(message) {
@@ -379,7 +379,7 @@ func TestRunTestFileCutsLongFailureMessagesOnARuneBoundary(t *testing.T) {
 	}
 
 	shortReport := `<testsuites><testcase name="a"><failure type="testCodeFailure" message="&lt;script&gt;"/></testcase></testsuites>`
-	shortRunner, _ := l1RunnerWithFile(t, shortReport, 1, build.NodeTestFileRunnerSettings{})
+	shortRunner, _ := l1RunnerWithFile(t, shortReport, 1, types.NodeTestFileRunnerSettings{})
 	result, _ := shortRunner.RunTestFile(context.Background(), l1TestFilePath)
 	if result.Failures[0].Message != "<script>" {
 		t.Errorf("short message changed: %q", result.Failures[0].Message)
@@ -389,7 +389,7 @@ func TestRunTestFileCutsLongFailureMessagesOnARuneBoundary(t *testing.T) {
 // T31 (R10, E18): when Run succeeds but the context was cancelled meanwhile, the context error wins.
 func TestRunTestFileReturnsTheContextErrorWhenCancelledDuringASuccessfulRun(t *testing.T) {
 	runContext, cancel := context.WithCancel(context.Background())
-	nodeTestFileRunner, fakeRunner := l1RunnerWithFile(t, l1PassingReport, 0, build.NodeTestFileRunnerSettings{})
+	nodeTestFileRunner, fakeRunner := l1RunnerWithFile(t, l1PassingReport, 0, types.NodeTestFileRunnerSettings{})
 	fakeRunner.onRun = cancel
 
 	result, err := nodeTestFileRunner.RunTestFile(runContext, l1TestFilePath)

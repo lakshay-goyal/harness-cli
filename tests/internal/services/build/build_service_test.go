@@ -13,9 +13,9 @@ import (
 	"time"
 
 	build "harness_cli/internal/services/build"
+	"harness_cli/internal/types"
 
 	"harness_cli/internal/adapters/coreadapters"
-	"harness_cli/internal/adapters/eventadapters"
 	"harness_cli/internal/apperrors/builderrors"
 	"harness_cli/internal/apperrors/designerrors"
 	"harness_cli/internal/apperrors/intakeerrors"
@@ -29,9 +29,6 @@ import (
 	"harness_cli/internal/models/sharedmodels"
 	"harness_cli/internal/models/verifymodels"
 	"harness_cli/internal/repositories/deployrepositories"
-	"harness_cli/internal/services/design"
-	"harness_cli/internal/services/intake"
-	"harness_cli/internal/services/shared"
 	"harness_cli/internal/storage"
 	"harness_cli/internal/testutil"
 )
@@ -98,7 +95,7 @@ func (callLog *buildServiceCallLog) count(prefix string) int {
 
 // buildServiceFakePhaseService records phase calls and returns canned errors.
 type buildServiceFakePhaseService struct {
-	shared.PhaseService
+	types.PhaseService
 	callLog         *buildServiceCallLog
 	startError      error
 	recordGateError error
@@ -146,7 +143,7 @@ func (phase *buildServiceFakePhaseService) AddBuildCost(costUSD float64) error {
 
 // buildServiceFakeSpecService returns a fixed spec or error.
 type buildServiceFakeSpecService struct {
-	design.SpecService
+	types.SpecService
 	callLog   *buildServiceCallLog
 	spec      *designmodels.WorkflowSpec
 	getError  error
@@ -165,7 +162,7 @@ func (service *buildServiceFakeSpecService) GetSpec(path string) (*designmodels.
 
 // buildServiceFakeIntentService returns a fixed intent or error.
 type buildServiceFakeIntentService struct {
-	intake.IntentService
+	types.IntentService
 	callLog  *buildServiceCallLog
 	intent   *intakemodels.IntentContract
 	getError error
@@ -182,7 +179,7 @@ func (service *buildServiceFakeIntentService) GetIntent() (*intakemodels.IntentC
 
 // buildServiceFakeProfileService returns a fixed builder profile and system prompt, or canned errors.
 type buildServiceFakeProfileService struct {
-	shared.ProfileService
+	types.ProfileService
 	callLog        *buildServiceCallLog
 	profile        sharedmodels.AgentProfile
 	profileError   error
@@ -270,11 +267,11 @@ type buildServiceFakeTestGenerationService struct {
 	callLog        *buildServiceCallLog
 	paths          []string
 	generateError  error
-	receivedStores []storage.FileStore
+	receivedStores []types.FileStore
 }
 
 // GenerateNodeTests records the store and returns the fixed paths or the error.
-func (service *buildServiceFakeTestGenerationService) GenerateNodeTests(spec *designmodels.WorkflowSpec, out storage.FileStore) ([]string, error) {
+func (service *buildServiceFakeTestGenerationService) GenerateNodeTests(spec *designmodels.WorkflowSpec, out types.FileStore) ([]string, error) {
 	service.callLog.add("GenerateNodeTests")
 	service.receivedStores = append(service.receivedStores, out)
 	if service.generateError != nil {
@@ -342,29 +339,29 @@ type buildServiceFakeCoreAdapter struct {
 	defaultCosts   map[string]float64
 	kindsByNode    map[string]string
 	cancel         context.CancelFunc
-	requests       []coreadapters.AgentRunRequest
+	requests       []types.AgentRunRequest
 	requestNodeIDs []string
-	sinks          []eventadapters.EventSink
+	sinks          []types.EventSink
 }
 
 // Run records the request and returns the next scripted answer for the node the request is for.
-func (core *buildServiceFakeCoreAdapter) Run(ctx context.Context, request coreadapters.AgentRunRequest, sink eventadapters.EventSink) (coreadapters.AgentRunResult, error) {
+func (core *buildServiceFakeCoreAdapter) Run(ctx context.Context, request types.AgentRunRequest, sink types.EventSink) (types.AgentRunResult, error) {
 	nodeID := buildServiceNodeIDOfRequest(request)
 	core.callLog.add("Run " + nodeID)
 	core.requests = append(core.requests, request)
 	core.requestNodeIDs = append(core.requestNodeIDs, nodeID)
 	core.sinks = append(core.sinks, sink)
 	if ctx.Err() != nil {
-		return coreadapters.AgentRunResult{}, ctx.Err()
+		return types.AgentRunResult{}, ctx.Err()
 	}
 	answer := core.nextAnswer(nodeID)
 	if answer.cancelFirst && core.cancel != nil {
 		core.cancel()
 	}
-	result := coreadapters.AgentRunResult{
+	result := types.AgentRunResult{
 		SessionID:            "session-" + nodeID,
 		StructuredOutputJSON: answer.structuredOutput,
-		Usage:                eventadapters.Usage{Model: "claude-opus-5-5", CostUSD: answer.costUSD},
+		Usage:                types.Usage{Model: "claude-opus-5-5", CostUSD: answer.costUSD},
 		StopReason:           answer.stopReason,
 		NumTurns:             3,
 	}
@@ -392,7 +389,7 @@ func (core *buildServiceFakeCoreAdapter) Fork(ctx context.Context, sessionID str
 }
 
 // buildServiceNodeIDOfRequest finds the node a builder request is for from its body path in the write allowlist.
-func buildServiceNodeIDOfRequest(request coreadapters.AgentRunRequest) string {
+func buildServiceNodeIDOfRequest(request types.AgentRunRequest) string {
 	for _, path := range request.WriteAllowlist {
 		if strings.HasPrefix(path, "src/nodes/") && strings.HasSuffix(path, "/body.ts") {
 			return strings.TrimSuffix(strings.TrimPrefix(path, "src/nodes/"), "/body.ts")
@@ -437,13 +434,13 @@ type buildServiceFixture struct {
 	l1Runner              *buildServiceFakeL1Runner
 	coreAdapter           *buildServiceFakeCoreAdapter
 	exportService         *buildServiceFakeExportService
-	secretEnvFileService  build.SecretEnvFileService // nil by default: the build writes no secret files
+	secretEnvFileService  types.SecretEnvFileService // nil by default: the build writes no secret files
 	eventSink             *testutil.RecordingEventSink
 	memoryStore           *storage.MemoryFileStore
 	recordingStore        *nodeBodyRecordingFileStore
-	projectStore          storage.FileStore // what the service writes through; the recording store by default
-	deployStore           storage.FileStore // holds deploy/deployment.json; empty by default
-	settings              build.BuildSettings
+	projectStore          types.FileStore // what the service writes through; the recording store by default
+	deployStore           types.FileStore // holds deploy/deployment.json; empty by default
+	settings              types.BuildSettings
 	clock                 func() time.Time
 	logOutput             *bytes.Buffer
 	ctx                   context.Context
@@ -489,7 +486,7 @@ func newBuildServiceFixture(t *testing.T, spec *designmodels.WorkflowSpec) *buil
 		recordingStore: recordingStore,
 		projectStore:   recordingStore,
 		deployStore:    storage.NewMemoryFileStore(),
-		settings:       build.BuildSettings{ProjectDirectory: buildServiceTestProjectDirectory, RandomSource: bytes.NewReader(buildServiceTestRandomBytes)},
+		settings:       types.BuildSettings{ProjectDirectory: buildServiceTestProjectDirectory, RandomSource: bytes.NewReader(buildServiceTestRandomBytes)},
 		clock:          testutil.FixedClock(),
 		logOutput:      &bytes.Buffer{},
 		ctx:            ctx,
@@ -499,7 +496,7 @@ func newBuildServiceFixture(t *testing.T, spec *designmodels.WorkflowSpec) *buil
 
 // run builds the real service on the fixture's fakes and runs one build.
 func (fixture *buildServiceFixture) run() (buildmodels.BuildResult, error) {
-	dependencies := build.BuildDependencies{
+	dependencies := types.BuildDependencies{
 		PhaseService:          fixture.phaseService,
 		SpecService:           fixture.specService,
 		IntentService:         fixture.intentService,
@@ -639,7 +636,7 @@ func TestBuildXPostingWritesOnlyBodiesAndPassesTheGate(t *testing.T) {
 		if !strings.Contains(request.Prompt, `<forge-data name="node">`) {
 			t.Errorf("request %d: expected the §4.5 prompt, got %q", index, request.Prompt)
 		}
-		if fixture.coreAdapter.sinks[index] != eventadapters.EventSink(fixture.eventSink) {
+		if fixture.coreAdapter.sinks[index] != types.EventSink(fixture.eventSink) {
 			t.Errorf("request %d: expected the event sink to be passed to the core", index)
 		}
 	}
@@ -710,11 +707,11 @@ func TestBuildXPostingWritesOnlyBodiesAndPassesTheGate(t *testing.T) {
 func TestBuildRejectsMisconfiguredSettings(t *testing.T) {
 	testCases := []struct {
 		name     string
-		settings build.BuildSettings
+		settings types.BuildSettings
 	}{
-		{name: "relative project folder", settings: build.BuildSettings{ProjectDirectory: "my-x-scheduler", RandomSource: bytes.NewReader(buildServiceTestRandomBytes)}},
-		{name: "empty project folder", settings: build.BuildSettings{ProjectDirectory: "", RandomSource: bytes.NewReader(buildServiceTestRandomBytes)}},
-		{name: "no random source", settings: build.BuildSettings{ProjectDirectory: buildServiceTestProjectDirectory}},
+		{name: "relative project folder", settings: types.BuildSettings{ProjectDirectory: "my-x-scheduler", RandomSource: bytes.NewReader(buildServiceTestRandomBytes)}},
+		{name: "empty project folder", settings: types.BuildSettings{ProjectDirectory: "", RandomSource: bytes.NewReader(buildServiceTestRandomBytes)}},
+		{name: "no random source", settings: types.BuildSettings{ProjectDirectory: buildServiceTestProjectDirectory}},
 	}
 
 	for _, testCase := range testCases {
@@ -771,7 +768,7 @@ func TestBuildRefusesToRebuildADeployedWorkflow(t *testing.T) {
 				}
 				return
 			}
-			var errorCoder sharederrors.ErrorCoder
+			var errorCoder types.ErrorCoder
 			if !errors.As(err, &errorCoder) || errorCoder.ErrorCode() != testCase.expectedCode {
 				t.Fatalf("expected %s, got %v", testCase.expectedCode, err)
 			}
@@ -958,7 +955,7 @@ func TestBuildRetriesOnceOnAnInvalidAnswer(t *testing.T) {
 			if err != nil {
 				t.Fatalf("expected the retry to succeed, got %v", err)
 			}
-			nodeRequests := []coreadapters.AgentRunRequest{}
+			nodeRequests := []types.AgentRunRequest{}
 			for index, request := range fixture.coreAdapter.requests {
 				if fixture.coreAdapter.requestNodeIDs[index] == testCase.nodeID {
 					nodeRequests = append(nodeRequests, request)

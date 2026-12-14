@@ -9,6 +9,7 @@ import (
 	"testing"
 
 	benchcommands "harness_cli/internal/cli/benchcommands"
+	"harness_cli/internal/types"
 
 	"harness_cli/internal/adapters/prompteradapters"
 	"harness_cli/internal/apperrors/bencherrors"
@@ -17,7 +18,6 @@ import (
 	"harness_cli/internal/models/benchmodels"
 	"harness_cli/internal/models/sharedmodels"
 	"harness_cli/internal/services/bench"
-	"harness_cli/internal/services/shared"
 )
 
 // recipePromotionCommandFakeService records the request and prompter of PromoteRecipes and returns a scripted result.
@@ -26,23 +26,23 @@ type recipePromotionCommandFakeService struct {
 	result      benchmodels.RecipePromotionResult
 	promoteErr  error
 	askQuestion *sharedmodels.Question
-	requests    []bench.PromoteRecipesRequest
-	prompters   []shared.Prompter
+	requests    []types.PromoteRecipesRequest
+	prompters   []types.Prompter
 	answers     []sharedmodels.Answer
 }
 
 // DetectProposals is not called by the command.
-func (service *recipePromotionCommandFakeService) DetectProposals(ctx context.Context, request bench.PromoteRecipesRequest) (benchmodels.RecipePromotionResult, error) {
+func (service *recipePromotionCommandFakeService) DetectProposals(ctx context.Context, request types.PromoteRecipesRequest) (benchmodels.RecipePromotionResult, error) {
 	return benchmodels.RecipePromotionResult{}, nil
 }
 
 // ReviewProposals is not called by the command.
-func (service *recipePromotionCommandFakeService) ReviewProposals(ctx context.Context, prompter shared.Prompter) ([]benchmodels.ProposalDecision, error) {
+func (service *recipePromotionCommandFakeService) ReviewProposals(ctx context.Context, prompter types.Prompter) ([]benchmodels.ProposalDecision, error) {
 	return nil, nil
 }
 
 // PromoteRecipes records its input, optionally asks one question, and returns the script.
-func (service *recipePromotionCommandFakeService) PromoteRecipes(ctx context.Context, request bench.PromoteRecipesRequest, prompter shared.Prompter) (benchmodels.RecipePromotionResult, error) {
+func (service *recipePromotionCommandFakeService) PromoteRecipes(ctx context.Context, request types.PromoteRecipesRequest, prompter types.Prompter) (benchmodels.RecipePromotionResult, error) {
 	service.requests = append(service.requests, request)
 	service.prompters = append(service.prompters, prompter)
 	if service.askQuestion != nil {

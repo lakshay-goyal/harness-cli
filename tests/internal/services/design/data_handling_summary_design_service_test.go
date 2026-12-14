@@ -10,13 +10,12 @@ import (
 	"time"
 
 	design "harness_cli/internal/services/design"
+	"harness_cli/internal/types"
 
 	"harness_cli/internal/apperrors/designerrors"
 	"harness_cli/internal/apperrors/sharederrors"
 	"harness_cli/internal/models/designmodels"
 	"harness_cli/internal/models/sharedmodels"
-	"harness_cli/internal/services/shared"
-	"harness_cli/internal/storage"
 	"harness_cli/internal/testutil"
 )
 
@@ -65,7 +64,7 @@ func (inner *dataHandlingFakeInnerService) ProposeVariants(ctx context.Context, 
 }
 
 // RunDesign asks the scripted question and picks the answer, as S38 does.
-func (inner *dataHandlingFakeInnerService) RunDesign(ctx context.Context, count int, prompter shared.Prompter) (designmodels.DesignOutcome, error) {
+func (inner *dataHandlingFakeInnerService) RunDesign(ctx context.Context, count int, prompter types.Prompter) (designmodels.DesignOutcome, error) {
 	inner.runCalls++
 	inner.receivedNilPrompter = prompter == nil
 	outcome := inner.outcome
@@ -102,7 +101,7 @@ func (inner *dataHandlingFakeInnerService) DiffVariants(leftLetter string, right
 
 // dataHandlingWriteFailsFromStore fails the data_handling.json writes from a given write number on.
 type dataHandlingWriteFailsFromStore struct {
-	storage.FileStore
+	types.FileStore
 	failFromWrite int
 	writeCount    int
 }
@@ -120,8 +119,8 @@ func (store *dataHandlingWriteFailsFromStore) WriteFile(relativePath string, dat
 }
 
 // dataHandlingNewDisclosingService builds the decorator over the fake inner service.
-func (harness *dataHandlingHarness) newDisclosingService(inner design.DesignService, summaryService design.DataHandlingSummaryService) design.DisclosingDesignService {
-	return design.NewDisclosingDesignService(design.DisclosingDesignServiceDependencies{
+func (harness *dataHandlingHarness) newDisclosingService(inner types.DesignService, summaryService types.DataHandlingSummaryService) types.DisclosingDesignService {
+	return design.NewDisclosingDesignService(types.DisclosingDesignServiceDependencies{
 		Inner:        inner,
 		DataHandling: summaryService,
 		Logger:       slog.New(slog.NewTextHandler(harness.logBuffer, &slog.HandlerOptions{Level: slog.LevelDebug})),
@@ -254,7 +253,7 @@ func TestRunDesignDisclosedShortTextForUndeclaredNodesNamesThemAndHidesHosts(t *
 func TestRunDesignDisclosedPassesOtherQuestionsAndANilPrompterThrough(t *testing.T) {
 	harness := newDataHandlingHarness(t)
 	dataHandlingSaveABC(t, harness)
-	service := func(inner *dataHandlingFakeInnerService) design.DisclosingDesignService {
+	service := func(inner *dataHandlingFakeInnerService) types.DisclosingDesignService {
 		return harness.newDisclosingService(inner, harness.summaryService)
 	}
 
@@ -675,7 +674,7 @@ func TestDisclosingServiceRoutesRunDesignAndPickVariantThroughTheDisclosure(t *t
 		harness := newDataHandlingHarness(t)
 		dataHandlingSaveABC(t, harness)
 		inner := harness.newInner()
-		var service design.DesignService = harness.newDisclosingService(inner, harness.summaryService)
+		var service types.DesignService = harness.newDisclosingService(inner, harness.summaryService)
 
 		err := service.PickVariant("c")
 
@@ -691,7 +690,7 @@ func TestDisclosingServiceRoutesRunDesignAndPickVariantThroughTheDisclosure(t *t
 		harness := newDataHandlingHarness(t)
 		dataHandlingSaveABC(t, harness)
 		inner := harness.newInner()
-		var service design.DesignService = harness.newDisclosingService(inner, harness.summaryService)
+		var service types.DesignService = harness.newDisclosingService(inner, harness.summaryService)
 
 		err := service.PickVariant("b")
 
@@ -706,7 +705,7 @@ func TestDisclosingServiceRoutesRunDesignAndPickVariantThroughTheDisclosure(t *t
 		inner := harness.newInner()
 		inner.question = dataHandlingPickQuestion("a", "b")
 		prompter := &dataHandlingFakePrompter{answer: sharedmodels.Answer{Values: []string{"b"}}}
-		var service design.DesignService = harness.newDisclosingService(inner, harness.summaryService)
+		var service types.DesignService = harness.newDisclosingService(inner, harness.summaryService)
 
 		_, err := service.RunDesign(context.Background(), 2, prompter)
 

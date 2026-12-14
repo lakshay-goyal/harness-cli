@@ -13,6 +13,7 @@ import (
 	"time"
 
 	monitor "harness_cli/internal/services/monitor"
+	"harness_cli/internal/types"
 
 	"harness_cli/internal/apperrors/monitorerrors"
 	"harness_cli/internal/apperrors/sharederrors"
@@ -36,7 +37,7 @@ func reportRenderTestSecret() string { return "TOP" + "SECRET-" + "VALUE-1234" }
 
 // reportRenderFixture holds a service on fake repositories and memory stores.
 type reportRenderFixture struct {
-	service           monitor.ReportRenderService
+	service           types.ReportRenderService
 	forgeStore        *storage.MemoryFileStore
 	projectStore      *storage.MemoryFileStore
 	forgeRepository   *reportRenderFakeRepository
@@ -79,7 +80,7 @@ func reportRenderPage(t *testing.T, report *verifymodels.VerifyReport) string {
 }
 
 // reportRenderFindAttention returns the first attention item whose subject holds every part.
-func reportRenderFindAttention(view monitor.ReportPageView, parts ...string) (monitor.AttentionItemView, bool) {
+func reportRenderFindAttention(view types.ReportPageView, parts ...string) (types.AttentionItemView, bool) {
 	for _, item := range view.Attention {
 		matches := true
 		for _, part := range parts {
@@ -91,17 +92,17 @@ func reportRenderFindAttention(view monitor.ReportPageView, parts ...string) (mo
 			return item, true
 		}
 	}
-	return monitor.AttentionItemView{}, false
+	return types.AttentionItemView{}, false
 }
 
 // reportRenderFindSection returns the layer section with the id.
-func reportRenderFindSection(view monitor.ReportPageView, layerID string) (monitor.LayerSectionView, bool) {
+func reportRenderFindSection(view types.ReportPageView, layerID string) (types.LayerSectionView, bool) {
 	for _, section := range view.LayerSections {
 		if section.LayerID == layerID {
 			return section, true
 		}
 	}
-	return monitor.LayerSectionView{}, false
+	return types.LayerSectionView{}, false
 }
 
 // reportRenderMinimalReport is a report with only a verdict and a workflow.
@@ -378,7 +379,7 @@ func TestBuildReportPageViewListsEverythingThatNeedsAttention(t *testing.T) {
 }
 
 // reportRenderAssertAttentionOrder checks the layer prefix of every attention subject never goes back.
-func reportRenderAssertAttentionOrder(t *testing.T, view monitor.ReportPageView) {
+func reportRenderAssertAttentionOrder(t *testing.T, view types.ReportPageView) {
 	t.Helper()
 	lastLayer := ""
 	for _, item := range view.Attention {
@@ -454,7 +455,7 @@ func TestBuildReportPageViewAlwaysHasSixLadderRows(t *testing.T) {
 }
 
 // reportRenderAssertSummaries checks the ladder summaries of the canonical report.
-func reportRenderAssertSummaries(t *testing.T, view monitor.ReportPageView) {
+func reportRenderAssertSummaries(t *testing.T, view types.ReportPageView) {
 	t.Helper()
 	if view.Ladder[0].Name != "Spec lint" || view.Ladder[0].Summary != "14 rules" {
 		t.Errorf("L0 row = %+v", view.Ladder[0])
@@ -605,7 +606,7 @@ func TestRenderReportFileWritesTheLatestReportNextToTheReports(t *testing.T) {
 	fixture := newReportRenderFixture()
 	fixture.forgeRepository.latestReport = testutil.NewTestVerifyReport()
 
-	result, err := fixture.service.RenderReportFile(monitor.ReportRenderOptions{})
+	result, err := fixture.service.RenderReportFile(types.ReportRenderOptions{})
 
 	if err != nil {
 		t.Fatalf("RenderReportFile returned an error: %v", err)
@@ -632,7 +633,7 @@ func TestRenderReportFileWritesAGivenReportAsASiblingPage(t *testing.T) {
 	reportPath := ".forge/reports/verify-2026-11-28T09-00.json"
 	fixture.projectRepository.reportsByPath[reportPath] = testutil.NewTestVerifyReport()
 
-	result, err := fixture.service.RenderReportFile(monitor.ReportRenderOptions{ReportFile: reportPath, ReportFileGiven: true})
+	result, err := fixture.service.RenderReportFile(types.ReportRenderOptions{ReportFile: reportPath, ReportFileGiven: true})
 
 	if err != nil {
 		t.Fatalf("RenderReportFile returned an error: %v", err)
@@ -661,7 +662,7 @@ func TestRenderReportFileSiblingPageKeepsOddPaths(t *testing.T) {
 			fixture := newReportRenderFixture()
 			fixture.projectRepository.reportsByPath[reportPath] = testutil.NewTestVerifyReport()
 
-			result, err := fixture.service.RenderReportFile(monitor.ReportRenderOptions{ReportFile: reportPath, ReportFileGiven: true})
+			result, err := fixture.service.RenderReportFile(types.ReportRenderOptions{ReportFile: reportPath, ReportFileGiven: true})
 
 			if err != nil {
 				t.Fatalf("%q: %v", reportPath, err)
@@ -681,7 +682,7 @@ func TestRenderReportFileWritesToTheOutPath(t *testing.T) {
 		t.Fatalf("setup: %v", err)
 	}
 
-	result, err := fixture.service.RenderReportFile(monitor.ReportRenderOptions{OutputFile: "out/page.html", OutputFileGiven: true})
+	result, err := fixture.service.RenderReportFile(types.ReportRenderOptions{OutputFile: "out/page.html", OutputFileGiven: true})
 
 	if err != nil || result.OutputPath != "out/page.html" {
 		t.Fatalf("result = %+v, err = %v", result, err)
@@ -696,7 +697,7 @@ func TestRenderReportFileWritesToTheOutPath(t *testing.T) {
 
 	fileFixture := newReportRenderFixture()
 	fileFixture.projectRepository.reportsByPath["r/a.json"] = testutil.NewTestVerifyReport()
-	fileResult, err := fileFixture.service.RenderReportFile(monitor.ReportRenderOptions{ReportFile: "r/a.json", ReportFileGiven: true, OutputFile: "elsewhere/b.html", OutputFileGiven: true})
+	fileResult, err := fileFixture.service.RenderReportFile(types.ReportRenderOptions{ReportFile: "r/a.json", ReportFileGiven: true, OutputFile: "elsewhere/b.html", OutputFileGiven: true})
 	if err != nil || fileResult.OutputPath != "elsewhere/b.html" {
 		t.Errorf("--file with --out: %+v, %v", fileResult, err)
 	}
@@ -706,19 +707,19 @@ func TestRenderReportFileWritesToTheOutPath(t *testing.T) {
 func TestRenderReportFileRejectsBadPaths(t *testing.T) {
 	cases := []struct {
 		name    string
-		options monitor.ReportRenderOptions
+		options types.ReportRenderOptions
 		field   string
 	}{
-		{"absolute file", monitor.ReportRenderOptions{ReportFile: "/etc/x.json", ReportFileGiven: true}, "file"},
-		{"parent file", monitor.ReportRenderOptions{ReportFile: "../x.json", ReportFileGiven: true}, "file"},
-		{"wrong file extension", monitor.ReportRenderOptions{ReportFile: "r.txt", ReportFileGiven: true}, "file"},
-		{"uppercase extension", monitor.ReportRenderOptions{ReportFile: "r.JSON", ReportFileGiven: true}, "file"},
-		{"blank file", monitor.ReportRenderOptions{ReportFile: "", ReportFileGiven: true}, "file"},
-		{"spaces file", monitor.ReportRenderOptions{ReportFile: "  ", ReportFileGiven: true}, "file"},
-		{"parent out", monitor.ReportRenderOptions{OutputFile: "a/../../b.html", OutputFileGiven: true}, "out"},
-		{"wrong out extension", monitor.ReportRenderOptions{OutputFile: "page.htm", OutputFileGiven: true}, "out"},
-		{"absolute out", monitor.ReportRenderOptions{OutputFile: "/tmp/p.html", OutputFileGiven: true}, "out"},
-		{"blank out", monitor.ReportRenderOptions{OutputFile: "", OutputFileGiven: true}, "out"},
+		{"absolute file", types.ReportRenderOptions{ReportFile: "/etc/x.json", ReportFileGiven: true}, "file"},
+		{"parent file", types.ReportRenderOptions{ReportFile: "../x.json", ReportFileGiven: true}, "file"},
+		{"wrong file extension", types.ReportRenderOptions{ReportFile: "r.txt", ReportFileGiven: true}, "file"},
+		{"uppercase extension", types.ReportRenderOptions{ReportFile: "r.JSON", ReportFileGiven: true}, "file"},
+		{"blank file", types.ReportRenderOptions{ReportFile: "", ReportFileGiven: true}, "file"},
+		{"spaces file", types.ReportRenderOptions{ReportFile: "  ", ReportFileGiven: true}, "file"},
+		{"parent out", types.ReportRenderOptions{OutputFile: "a/../../b.html", OutputFileGiven: true}, "out"},
+		{"wrong out extension", types.ReportRenderOptions{OutputFile: "page.htm", OutputFileGiven: true}, "out"},
+		{"absolute out", types.ReportRenderOptions{OutputFile: "/tmp/p.html", OutputFileGiven: true}, "out"},
+		{"blank out", types.ReportRenderOptions{OutputFile: "", OutputFileGiven: true}, "out"},
 	}
 	for _, testCase := range cases {
 		t.Run(testCase.name, func(t *testing.T) {
@@ -744,19 +745,19 @@ func TestRenderReportFileRejectsBadPaths(t *testing.T) {
 // T20 (R16, R17, E15, E16, E-F01): no report is exit 3, for an empty store, a missing folder and a missing file.
 func TestRenderReportFileWithoutAReportReturnsNotFound(t *testing.T) {
 	fixture := newReportRenderFixture()
-	_, err := fixture.service.RenderReportFile(monitor.ReportRenderOptions{})
+	_, err := fixture.service.RenderReportFile(types.ReportRenderOptions{})
 	var notFound *monitorerrors.ErrReportNotFound
 	if !errors.As(err, &notFound) || notFound.Directory != "reports" || sharederrors.ExitCodeFor(err) != sharederrors.ExitCodeNotFound {
 		t.Errorf("no reports: want ErrReportNotFound reports exit 3, got %v", err)
 	}
 
 	realFixture := newReportRenderRealFixture()
-	_, err = realFixture.service.RenderReportFile(monitor.ReportRenderOptions{})
+	_, err = realFixture.service.RenderReportFile(types.ReportRenderOptions{})
 	if !errors.As(err, &notFound) || notFound.Directory != "reports" {
 		t.Errorf("a missing reports folder must be not found, got %v", err)
 	}
 
-	_, err = fixture.service.RenderReportFile(monitor.ReportRenderOptions{ReportFile: "missing.json", ReportFileGiven: true})
+	_, err = fixture.service.RenderReportFile(types.ReportRenderOptions{ReportFile: "missing.json", ReportFileGiven: true})
 	if !errors.As(err, &notFound) || notFound.Directory != "missing.json" || sharederrors.ExitCodeFor(err) != sharederrors.ExitCodeNotFound {
 		t.Errorf("missing file: want ErrReportNotFound naming the path, got %v", err)
 	}
@@ -768,7 +769,7 @@ func TestRenderReportFileMapsLoadErrors(t *testing.T) {
 	if err := fixture.projectStore.WriteFile("v2.json", []byte(`{"schema_version":2}`)); err != nil {
 		t.Fatalf("setup: %v", err)
 	}
-	_, err := fixture.service.RenderReportFile(monitor.ReportRenderOptions{ReportFile: "v2.json", ReportFileGiven: true})
+	_, err := fixture.service.RenderReportFile(types.ReportRenderOptions{ReportFile: "v2.json", ReportFileGiven: true})
 	var unsupported *monitorerrors.ErrUnsupportedReportVersion
 	if !errors.As(err, &unsupported) || unsupported.Found != 2 || sharederrors.ExitCodeFor(err) != sharederrors.ExitCodeInternalError {
 		t.Errorf("want ErrUnsupportedReportVersion for version 2, got %v", err)
@@ -782,7 +783,7 @@ func TestRenderReportFileMapsLoadErrors(t *testing.T) {
 			if err := fixture.projectStore.WriteFile(name, []byte(content)); err != nil {
 				t.Fatalf("setup: %v", err)
 			}
-			_, err := fixture.service.RenderReportFile(monitor.ReportRenderOptions{ReportFile: name, ReportFileGiven: true})
+			_, err := fixture.service.RenderReportFile(types.ReportRenderOptions{ReportFile: name, ReportFileGiven: true})
 			var loading *monitorerrors.ErrLoadingReport
 			if !errors.As(err, &loading) || loading.Path != name || sharederrors.ExitCodeFor(err) != sharederrors.ExitCodeInternalError {
 				t.Errorf("%s: want ErrLoadingReport with the path, got %v", name, err)
@@ -798,7 +799,7 @@ func TestRenderReportFileWithNullJSONReturnsAnError(t *testing.T) {
 		t.Fatalf("setup: %v", err)
 	}
 
-	_, err := fixture.service.RenderReportFile(monitor.ReportRenderOptions{ReportFile: "null.json", ReportFileGiven: true})
+	_, err := fixture.service.RenderReportFile(types.ReportRenderOptions{ReportFile: "null.json", ReportFileGiven: true})
 
 	if err == nil {
 		t.Fatalf("a null report must be an error")
@@ -820,7 +821,7 @@ func TestRenderReportFileNeverFallsBackToAnOlderReport(t *testing.T) {
 		t.Fatalf("setup: %v", err)
 	}
 
-	_, err = fixture.service.RenderReportFile(monitor.ReportRenderOptions{})
+	_, err = fixture.service.RenderReportFile(types.ReportRenderOptions{})
 
 	var loading *monitorerrors.ErrLoadingReport
 	if !errors.As(err, &loading) {
@@ -838,7 +839,7 @@ func TestRenderReportFileReturnsSavingErrorWhenWriteFails(t *testing.T) {
 	logger := slog.New(slog.NewTextHandler(fixture.logOutput, nil))
 	service := monitor.NewReportRenderService(fixture.forgeRepository, fixture.projectRepository, testutil.FailingFileStore{}, fixture.projectStore, nil, logger)
 
-	_, err := service.RenderReportFile(monitor.ReportRenderOptions{})
+	_, err := service.RenderReportFile(types.ReportRenderOptions{})
 
 	var saving *monitorerrors.ErrSavingReportPage
 	if !errors.As(err, &saving) || saving.Path != reportRenderLatestPagePath {
@@ -959,7 +960,7 @@ func TestRenderReportFileRedactsTheVerdict(t *testing.T) {
 	fixture.forgeRepository.latestReport = report
 	service := monitor.NewReportRenderService(fixture.forgeRepository, fixture.projectRepository, fixture.forgeStore, fixture.projectStore, scanner, slog.New(slog.NewTextHandler(fixture.logOutput, nil)))
 
-	result, err := service.RenderReportFile(monitor.ReportRenderOptions{})
+	result, err := service.RenderReportFile(types.ReportRenderOptions{})
 
 	if err != nil {
 		t.Fatalf("RenderReportFile returned an error: %v", err)
@@ -1000,7 +1001,7 @@ func TestRenderReportFilePageNameUsesUTC(t *testing.T) {
 	latestReport.CreatedAt = time.Date(2026, 11, 27, 23, 30, 0, 0, time.FixedZone("UTC-5", -5*3600))
 	fixture.forgeRepository.latestReport = latestReport
 
-	result, err := fixture.service.RenderReportFile(monitor.ReportRenderOptions{})
+	result, err := fixture.service.RenderReportFile(types.ReportRenderOptions{})
 
 	if err != nil {
 		t.Fatalf("RenderReportFile returned an error: %v", err)

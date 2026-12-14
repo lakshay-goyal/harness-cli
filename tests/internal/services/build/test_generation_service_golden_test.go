@@ -12,6 +12,7 @@ import (
 	"testing"
 
 	build "harness_cli/internal/services/build"
+	"harness_cli/internal/types"
 
 	"harness_cli/internal/assets"
 	"harness_cli/internal/models/designmodels"
@@ -75,7 +76,7 @@ func testGenerationAllKindsSpec() *designmodels.WorkflowSpec {
 }
 
 // testGenerationGenerate runs GenerateNodeTests with the embedded templates into a fresh memory store.
-func testGenerationGenerate(t *testing.T, spec *designmodels.WorkflowSpec) ([]string, storage.FileStore) {
+func testGenerationGenerate(t *testing.T, spec *designmodels.WorkflowSpec) ([]string, types.FileStore) {
 	t.Helper()
 
 	outputStore := storage.NewMemoryFileStore()
@@ -88,7 +89,7 @@ func testGenerationGenerate(t *testing.T, spec *designmodels.WorkflowSpec) ([]st
 
 // testGenerationGoldenCompare checks files.txt against the returned paths, every non-support output against the
 // golden folder, and every support output against the embedded asset. With -update it rewrites the folder instead.
-func testGenerationGoldenCompare(t *testing.T, caseName string, paths []string, outputStore storage.FileStore) {
+func testGenerationGoldenCompare(t *testing.T, caseName string, paths []string, outputStore types.FileStore) {
 	t.Helper()
 
 	goldenFolder := filepath.Join(testGenerationGoldenFolder, caseName)
@@ -119,7 +120,7 @@ func testGenerationGoldenCompare(t *testing.T, caseName string, paths []string, 
 }
 
 // testGenerationExpectSupportFileVerbatim checks that one support output equals its embedded asset byte for byte.
-func testGenerationExpectSupportFileVerbatim(t *testing.T, outputStore storage.FileStore, outputPath string) {
+func testGenerationExpectSupportFileVerbatim(t *testing.T, outputStore types.FileStore, outputPath string) {
 	t.Helper()
 
 	assetPath := assets.NodeTestTemplateDirectory + "/support/" + outputPath
@@ -134,7 +135,7 @@ func testGenerationExpectSupportFileVerbatim(t *testing.T, outputStore storage.F
 }
 
 // testGenerationGoldenRewrite replaces the golden folder with the current non-support outputs and files.txt.
-func testGenerationGoldenRewrite(t *testing.T, goldenFolder string, fileList string, paths []string, outputStore storage.FileStore) {
+func testGenerationGoldenRewrite(t *testing.T, goldenFolder string, fileList string, paths []string, outputStore types.FileStore) {
 	t.Helper()
 
 	if err := os.RemoveAll(goldenFolder); err != nil {
@@ -286,7 +287,7 @@ func TestGeneratedNodeTestsUseOnlyStrippableSyntaxAndNoLiveConnectors(t *testing
 	scannedFiles := 0
 	for _, generated := range []struct {
 		paths []string
-		store storage.FileStore
+		store types.FileStore
 	}{{xPostingPaths, xPostingStore}, {allKindsPaths, allKindsStore}} {
 		for _, outputPath := range generated.paths {
 			if !strings.HasSuffix(outputPath, ".ts") {

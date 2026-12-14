@@ -18,10 +18,7 @@ import (
 	"time"
 	"unicode/utf8"
 
-	"harness_cli/internal/adapters/eventadapters"
-	"harness_cli/internal/adapters/judgeadapters"
 	"harness_cli/internal/apperrors/researcherrors"
-	"harness_cli/internal/apperrors/sharederrors"
 	"harness_cli/internal/apperrors/simulateerrors"
 	"harness_cli/internal/apperrors/verifyerrors"
 	"harness_cli/internal/assets"
@@ -30,11 +27,10 @@ import (
 	"harness_cli/internal/models/sharedmodels"
 	"harness_cli/internal/models/verifymodels"
 	"harness_cli/internal/repositories/researchrepositories"
-	"harness_cli/internal/repositories/simulaterepositories"
 	"harness_cli/internal/repositories/verifyrepositories"
 	"harness_cli/internal/requests"
-	"harness_cli/internal/services/intake"
 	"harness_cli/internal/services/shared"
+	"harness_cli/internal/types"
 )
 
 // Limits of the L4 holistic judge (spec S48 §4.3).
@@ -84,86 +80,28 @@ const (
 	holisticInfraCriterionPrefix = "the holistic judge could not run: "
 )
 
-// HolisticJudgeService runs the L4 holistic judge on one completed simulation (PRD §10.4).
-type HolisticJudgeService interface {
-	// JudgeWorkflow returns only the L4 layer part of JudgeSimulation.
-	JudgeWorkflow(ctx context.Context, simulationRunID string) (verifymodels.LayerResult, error)
-	// JudgeSimulation judges one simulation run and returns the layer part plus what the report needs.
-	JudgeSimulation(ctx context.Context, simulationRunID string) (HolisticJudgeOutcome, error)
-}
-
-// HolisticJudgeOutcome is the judge's L4 layer part plus what the report needs about the judge.
-type HolisticJudgeOutcome struct {
-	Layer       verifymodels.LayerResult // Status, Criteria, Notes, JudgeHumanAgreement
-	FellBack    bool
-	ModelFamily string // adapters.ModelFamilyOpenAI | ModelFamilyAnthropic | "" when the judge never answered
-	Attempts    int
-	RecordPath  string // "judge/holistic/<id>.json"; "" when the judge was not called
-	Usage       eventadapters.Usage
-}
-
-// HumanLabel is one human thumbs-up or thumbs-down on a simulation output.
-type HumanLabel struct {
-	OutputID string // ledger:<n> or failure:<fire_run_id>
-	Accepted bool
-}
-
-// HumanLabelSource gives the human labels of one simulation run; none gives an empty list and no error.
-type HumanLabelSource interface {
-	FindHumanLabels(simulationRunID string) ([]HumanLabel, error)
-}
-
-// HolisticVerdict is a checked judge answer.
-type HolisticVerdict struct {
-	Criteria []HolisticCriterionVerdict
-	Risks    []UnstatedExpectationRisk
-	Outputs  []HolisticOutputRating
-}
-
-// HolisticCriterionVerdict is the judge's answer for one success criterion.
-type HolisticCriterionVerdict struct {
-	ID        string
-	Status    sharedmodels.CheckStatus
-	Evidence  string
-	OutputIDs []string
-}
-
-// UnstatedExpectationRisk is something the user likely expects but did not write down, which the outputs put at risk.
-type UnstatedExpectationRisk struct {
-	Risk      string
-	Evidence  string
-	OutputIDs []string
-}
-
-// HolisticOutputRating says whether the user would find one output acceptable.
-type HolisticOutputRating struct {
-	OutputID   string
-	Acceptable bool
-	Reason     string
-}
-
 type holisticJudgeService struct {
-	intentService           intake.IntentService
-	researchRepository      researchrepositories.ResearchRepository
-	simulationOutputReader  simulaterepositories.SimulationOutputReader
-	holisticJudgeRepository verifyrepositories.HolisticJudgeRepository
-	humanLabelSource        HumanLabelSource
-	judgeAdapter            judgeadapters.JudgeAdapter
+	intentService           types.IntentService
+	researchRepository      types.ResearchRepository
+	simulationOutputReader  types.SimulationOutputReader
+	holisticJudgeRepository types.HolisticJudgeRepository
+	humanLabelSource        types.HumanLabelSource
+	judgeAdapter            types.JudgeAdapter
 	logger                  *slog.Logger
 	currentTime             func() time.Time
 }
 
 // NewHolisticJudgeService builds the service. It takes no core, session or event dependency on purpose (D02).
 func NewHolisticJudgeService(
-	intentService intake.IntentService,
-	researchRepository researchrepositories.ResearchRepository,
-	simulationOutputReader simulaterepositories.SimulationOutputReader,
-	holisticJudgeRepository verifyrepositories.HolisticJudgeRepository,
-	humanLabelSource HumanLabelSource,
-	judgeAdapter judgeadapters.JudgeAdapter,
+	intentService types.IntentService,
+	researchRepository types.ResearchRepository,
+	simulationOutputReader types.SimulationOutputReader,
+	holisticJudgeRepository types.HolisticJudgeRepository,
+	humanLabelSource types.HumanLabelSource,
+	judgeAdapter types.JudgeAdapter,
 	logger *slog.Logger,
 	currentTime func() time.Time,
-) HolisticJudgeService {
+) types.HolisticJudgeService {
 	return &holisticJudgeService{
 		intentService:           intentService,
 		researchRepository:      researchRepository,
@@ -184,27 +122,27 @@ func (service *holisticJudgeService) JudgeWorkflow(ctx context.Context, simulati
 
 // JudgeSimulation asks an isolated judge whether a completed simulation meets the user's intent, and
 // returns the L4 layer part. Infrastructure failures give an error_infra layer, never a pass or a fail.
-func (service *holisticJudgeService) JudgeSimulation(ctx context.Context, simulationRunID string) (HolisticJudgeOutcome, error) {
+func (service *holisticJudgeService) JudgeSimulation(ctx context.Context, simulationRunID string) (types.HolisticJudgeOutcome, error) {
 	// 1. Check the run id, and stop at once when the caller already gave up (R01, R15).
 	if err := requests.ValidateSimulationRunID(simulationRunID); err != nil {
-		return HolisticJudgeOutcome{}, err
+		return types.HolisticJudgeOutcome{}, err
 	}
 	if err := ctx.Err(); err != nil {
-		return HolisticJudgeOutcome{}, service.logHolisticJudgeStopped(simulationRunID, err)
+		return types.HolisticJudgeOutcome{}, service.logHolisticJudgeStopped(simulationRunID, err)
 	}
 	// 2. Load what the judge may see: the intent, the gaps and the simulation output (R02, R05, R06).
 	inputs, err := service.loadJudgeInputs(simulationRunID)
 	if err != nil {
-		return HolisticJudgeOutcome{}, service.logHolisticJudgeStopped(simulationRunID, err)
+		return types.HolisticJudgeOutcome{}, service.logHolisticJudgeStopped(simulationRunID, err)
 	}
 	// 3. The judge needs a completed simulation of this very run (R04).
 	if err := guardSimulationCanBeJudged(simulationRunID, inputs.simulation.Summary); err != nil {
-		return HolisticJudgeOutcome{}, service.logHolisticJudgeStopped(simulationRunID, err)
+		return types.HolisticJudgeOutcome{}, service.logHolisticJudgeStopped(simulationRunID, err)
 	}
 	// 4. Load the human labels. They are compared after the verdict and never shown to the judge (D03).
 	humanLabels, err := service.humanLabelSource.FindHumanLabels(simulationRunID)
 	if err != nil {
-		return HolisticJudgeOutcome{}, service.logHolisticJudgeStopped(simulationRunID, err)
+		return types.HolisticJudgeOutcome{}, service.logHolisticJudgeStopped(simulationRunID, err)
 	}
 	// 5. Without success criteria there is nothing to judge (R03).
 	if len(inputs.intent.SuccessCriteria) == 0 {
@@ -214,7 +152,7 @@ func (service *holisticJudgeService) JudgeSimulation(ctx context.Context, simula
 	inputs.selectedLedgerLines = SelectLedgerLines(len(inputs.simulation.Ledger), labelledLedgerLines(humanLabels))
 	request, err := service.newHolisticJudgeRequest(inputs)
 	if err != nil {
-		return HolisticJudgeOutcome{}, service.logHolisticJudgeStopped(simulationRunID, err)
+		return types.HolisticJudgeOutcome{}, service.logHolisticJudgeStopped(simulationRunID, err)
 	}
 	// 7. Ask the judge, retrying infrastructure failures and invalid verdicts (R11–R15).
 	judgeRun := service.askHolisticJudge(ctx, request, holisticCriterionIDs(inputs.intent), holisticMaterialOutputIDs(inputs))
@@ -225,10 +163,10 @@ func (service *holisticJudgeService) JudgeSimulation(ctx context.Context, simula
 	service.logHolisticJudgeFinished(simulationRunID, judgeRun, outcome)
 	// 10. A judge error or a cancellation wins over a failed save, so the real reason is never hidden.
 	if judgeRun.stopError != nil {
-		return HolisticJudgeOutcome{}, judgeRun.stopError
+		return types.HolisticJudgeOutcome{}, judgeRun.stopError
 	}
 	if saveError != nil {
-		return HolisticJudgeOutcome{}, saveError
+		return types.HolisticJudgeOutcome{}, saveError
 	}
 	return outcome, nil
 }
@@ -297,16 +235,16 @@ func (service *holisticJudgeService) findHolisticSimulationOutputs(simulationRun
 }
 
 // finishWithoutCriteria is the R03 outcome: unknown, one note, no judge call and no record.
-func (service *holisticJudgeService) finishWithoutCriteria(simulationRunID string) HolisticJudgeOutcome {
+func (service *holisticJudgeService) finishWithoutCriteria(simulationRunID string) types.HolisticJudgeOutcome {
 	layer := verifymodels.LayerResult{Status: sharedmodels.CheckStatusUnknown, Notes: []string{holisticNoCriteriaLayerNote}}
 	service.logger.Info("holistic judge finished", "simulation_run_id", simulationRunID, "judge_run_id", "",
 		"status", layer.Status, "attempts", 0, "fell_back", false, "model_family", "")
-	return HolisticJudgeOutcome{Layer: layer}
+	return types.HolisticJudgeOutcome{Layer: layer}
 }
 
 // labelledLedgerLines returns the line numbers of every human label of the form ledger:<n>.
 // Malformed labels are skipped; selectLedgerLines drops lines out of range.
-func labelledLedgerLines(humanLabels []HumanLabel) []int {
+func labelledLedgerLines(humanLabels []types.HumanLabel) []int {
 	lines := []int{}
 	for _, label := range humanLabels {
 		if !strings.HasPrefix(label.OutputID, holisticLedgerOutputPrefix) {
@@ -322,16 +260,16 @@ func labelledLedgerLines(humanLabels []HumanLabel) []int {
 }
 
 // newHolisticJudgeRequest builds the one request every attempt sends, with a new judge run id (R11).
-func (service *holisticJudgeService) newHolisticJudgeRequest(inputs judgeInputs) (judgeadapters.JudgeRequest, error) {
+func (service *holisticJudgeService) newHolisticJudgeRequest(inputs judgeInputs) (types.JudgeRequest, error) {
 	materialsJSON, err := buildJudgeMaterials(inputs)
 	if err != nil {
-		return judgeadapters.JudgeRequest{}, service.logHolisticFailure("building the judge materials failed", verifyerrors.NewErrPreparingJudge(err))
+		return types.JudgeRequest{}, service.logHolisticFailure("building the judge materials failed", verifyerrors.NewErrPreparingJudge(err))
 	}
 	judgeRunID, err := newHolisticJudgeRunID(service.currentTime())
 	if err != nil {
-		return judgeadapters.JudgeRequest{}, service.logHolisticFailure("making the judge run id failed", verifyerrors.NewErrPreparingJudge(err))
+		return types.JudgeRequest{}, service.logHolisticFailure("making the judge run id failed", verifyerrors.NewErrPreparingJudge(err))
 	}
-	return judgeadapters.JudgeRequest{
+	return types.JudgeRequest{
 		RunID:            judgeRunID,
 		RubricText:       assets.HolisticJudgeRubric,
 		MaterialsJSON:    materialsJSON,
@@ -375,10 +313,10 @@ type holisticJudgeRun struct {
 	judgeRunID  string
 	status      string // holisticRunJudged | holisticRunErrorInfra | holisticRunError | holisticRunCancelled
 	attempts    []holisticAttemptRecord
-	lastResult  judgeadapters.JudgeResult // the last answer the judge gave, valid or not
-	verdict     HolisticVerdict           // set when status is judged
-	lastProblem error                     // the last infra failure or invalid verdict (error_infra)
-	stopError   error                     // the error to return (error, cancelled)
+	lastResult  types.JudgeResult     // the last answer the judge gave, valid or not
+	verdict     types.HolisticVerdict // set when status is judged
+	lastProblem error                 // the last infra failure or invalid verdict (error_infra)
+	stopError   error                 // the error to return (error, cancelled)
 }
 
 // holisticAttemptRecord is one attempts[] entry of the judge record.
@@ -390,7 +328,7 @@ type holisticAttemptRecord struct {
 
 // askHolisticJudge asks the judge up to holisticJudgeAttempts times. Infra failures and invalid verdicts are
 // retried at once; a missing judge is not; any other error or a cancellation stops the run (R13–R15).
-func (service *holisticJudgeService) askHolisticJudge(ctx context.Context, request judgeadapters.JudgeRequest, criterionIDs []string, outputIDs []string) holisticJudgeRun {
+func (service *holisticJudgeService) askHolisticJudge(ctx context.Context, request types.JudgeRequest, criterionIDs []string, outputIDs []string) holisticJudgeRun {
 	judgeRun := holisticJudgeRun{judgeRunID: request.RunID, status: holisticRunErrorInfra}
 	for attemptNumber := 1; attemptNumber <= holisticJudgeAttempts; attemptNumber++ {
 		if err := ctx.Err(); err != nil {
@@ -429,21 +367,21 @@ func (service *holisticJudgeService) askHolisticJudge(ctx context.Context, reque
 
 // checkHolisticJudgeAnswer classifies one attempt: a valid verdict, an invalid verdict, an infra failure,
 // a cancellation or another error. problem is the error that made the attempt fail, if any.
-func checkHolisticJudgeAnswer(ctx context.Context, result judgeadapters.JudgeResult, judgeError error, criterionIDs []string, outputIDs []string) (HolisticVerdict, string, error) {
+func checkHolisticJudgeAnswer(ctx context.Context, result types.JudgeResult, judgeError error, criterionIDs []string, outputIDs []string) (types.HolisticVerdict, string, error) {
 	if judgeError == nil {
 		verdict, verdictProblem := ParseHolisticVerdict(result.VerdictJSON, criterionIDs, outputIDs)
 		if verdictProblem != nil {
-			return HolisticVerdict{}, holisticAttemptInvalidVerdict, verdictProblem
+			return types.HolisticVerdict{}, holisticAttemptInvalidVerdict, verdictProblem
 		}
 		return verdict, holisticAttemptVerdict, nil
 	}
 	if ctx.Err() != nil {
-		return HolisticVerdict{}, holisticAttemptCancelled, judgeError
+		return types.HolisticVerdict{}, holisticAttemptCancelled, judgeError
 	}
 	if isHolisticJudgeInfraFailure(judgeError) {
-		return HolisticVerdict{}, holisticAttemptInfraError, judgeError
+		return types.HolisticVerdict{}, holisticAttemptInfraError, judgeError
 	}
-	return HolisticVerdict{}, holisticAttemptError, judgeError
+	return types.HolisticVerdict{}, holisticAttemptError, judgeError
 }
 
 // holisticErrorText is the error's text, or "" for no error.
@@ -455,8 +393,8 @@ func holisticErrorText(err error) string {
 }
 
 // buildHolisticOutcome turns a judge run into the outcome and the agreement counts for the record.
-func buildHolisticOutcome(judgeRun holisticJudgeRun, inputs judgeInputs, humanLabels []HumanLabel) (HolisticJudgeOutcome, holisticAgreementRecord) {
-	outcome := HolisticJudgeOutcome{
+func buildHolisticOutcome(judgeRun holisticJudgeRun, inputs judgeInputs, humanLabels []types.HumanLabel) (types.HolisticJudgeOutcome, holisticAgreementRecord) {
+	outcome := types.HolisticJudgeOutcome{
 		FellBack:    judgeRun.lastResult.FellBack,
 		ModelFamily: judgeRun.lastResult.ModelFamily,
 		Attempts:    len(judgeRun.attempts),
@@ -553,7 +491,7 @@ type holisticAgreementRecord struct {
 }
 
 // compareJudgeWithHumanLabels compares the first label of every output the judge rated (R17).
-func compareJudgeWithHumanLabels(ratings []HolisticOutputRating, humanLabels []HumanLabel) holisticAgreementRecord {
+func compareJudgeWithHumanLabels(ratings []types.HolisticOutputRating, humanLabels []types.HumanLabel) holisticAgreementRecord {
 	judgeAccepts := map[string]bool{}
 	for _, rating := range ratings {
 		judgeAccepts[rating.OutputID] = rating.Acceptable
@@ -613,13 +551,13 @@ type holisticJudgeRecord struct {
 	Attempts        []holisticAttemptRecord `json:"attempts"`
 	Verdict         json.RawMessage         `json:"verdict"` // nil is written as null
 	Agreement       holisticAgreementRecord `json:"agreement"`
-	Usage           eventadapters.Usage     `json:"usage"`
+	Usage           types.Usage             `json:"usage"`
 	JudgedAt        time.Time               `json:"judged_at"`
 }
 
 // saveHolisticJudgeRecord saves the record of a run that made at least one attempt (R19). A failed save is
 // logged and returned as ErrSavingHolisticJudgeRecord.
-func (service *holisticJudgeService) saveHolisticJudgeRecord(judgeRun holisticJudgeRun, inputs judgeInputs, request judgeadapters.JudgeRequest, agreement holisticAgreementRecord) error {
+func (service *holisticJudgeService) saveHolisticJudgeRecord(judgeRun holisticJudgeRun, inputs judgeInputs, request types.JudgeRequest, agreement holisticAgreementRecord) error {
 	if len(judgeRun.attempts) == 0 {
 		return nil
 	}
@@ -654,7 +592,7 @@ func (service *holisticJudgeService) saveHolisticJudgeRecord(judgeRun holisticJu
 
 // logHolisticJudgeFinished logs the one summary line of a judge run. It never logs materials, verdict text
 // or label reasons (R21). status is the layer status, or the record status when the run ended with an error.
-func (service *holisticJudgeService) logHolisticJudgeFinished(simulationRunID string, judgeRun holisticJudgeRun, outcome HolisticJudgeOutcome) {
+func (service *holisticJudgeService) logHolisticJudgeFinished(simulationRunID string, judgeRun holisticJudgeRun, outcome types.HolisticJudgeOutcome) {
 	status := string(outcome.Layer.Status)
 	if judgeRun.stopError != nil {
 		status = judgeRun.status
@@ -676,7 +614,7 @@ func holisticStoppedStatus(err error) string {
 	if errors.Is(err, context.Canceled) || errors.Is(err, context.DeadlineExceeded) {
 		return holisticRunCancelled
 	}
-	var errorCoder sharederrors.ErrorCoder
+	var errorCoder types.ErrorCoder
 	if errors.As(err, &errorCoder) {
 		return errorCoder.ErrorCode()
 	}

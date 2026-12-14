@@ -8,6 +8,7 @@ import (
 
 	"harness_cli/internal/adapters/eventadapters"
 	"harness_cli/internal/models/sharedmodels"
+	"harness_cli/internal/types"
 )
 
 // PersonaProfileName is the profile name on the prompter's events.
@@ -31,26 +32,14 @@ func personaTypedSlotNeutralAnswer(slot string) (string, bool) {
 	return "", false
 }
 
-// PersonaExchange is one question the persona answered.
-type PersonaExchange struct {
-	QuestionID             string   `json:"question_id"`
-	Slot                   string   `json:"slot,omitempty"`
-	Kind                   string   `json:"kind"`
-	Values                 []string `json:"values"`
-	UsedDefault            bool     `json:"used_default"`
-	RevealedRequirementIDs []string `json:"revealed_requirement_ids"`   // never nil
-	Gate                   string   `json:"gate,omitempty"`             // gate id when the question is a gate (R21)
-	PersonaApproved        bool     `json:"persona_approved,omitempty"` // the persona approved that gate
-}
-
 // PersonaPrompter answers typed questions as a simulated user (satisfies services.Prompter).
 // What it reveals follows fixed rules, so the same persona and questions always give the same answers.
 type PersonaPrompter struct {
 	persona    *sharedmodels.Persona
-	eventSink  eventadapters.EventSink // nil = no events
+	eventSink  types.EventSink // nil = no events
 	runID      string
 	clock      func() time.Time
-	transcript []PersonaExchange
+	transcript []types.PersonaExchange
 }
 
 // personaQuestionEventData is the data of the question event the persona prompter emits.
@@ -73,14 +62,14 @@ type personaAnswerEventData struct {
 }
 
 // NewPersonaPrompter checks the persona and builds a prompter. eventSink may be nil; a nil clock means time.Now.
-func NewPersonaPrompter(persona *sharedmodels.Persona, eventSink eventadapters.EventSink, runID string, clock func() time.Time) (*PersonaPrompter, error) {
+func NewPersonaPrompter(persona *sharedmodels.Persona, eventSink types.EventSink, runID string, clock func() time.Time) (*PersonaPrompter, error) {
 	if err := CheckPersona(persona); err != nil {
 		return nil, err
 	}
 	if clock == nil {
 		clock = time.Now
 	}
-	return &PersonaPrompter{persona: persona, eventSink: eventSink, runID: runID, clock: clock, transcript: []PersonaExchange{}}, nil
+	return &PersonaPrompter{persona: persona, eventSink: eventSink, runID: runID, clock: clock, transcript: []types.PersonaExchange{}}, nil
 }
 
 // Ask answers one question as the persona and records the exchange.
@@ -109,8 +98,8 @@ func (prompter *PersonaPrompter) Ask(question sharedmodels.Question) (sharedmode
 }
 
 // Transcript returns a copy of every exchange so far, in the order asked.
-func (prompter *PersonaPrompter) Transcript() []PersonaExchange {
-	transcriptCopy := []PersonaExchange{}
+func (prompter *PersonaPrompter) Transcript() []types.PersonaExchange {
+	transcriptCopy := []types.PersonaExchange{}
 	for _, exchange := range prompter.transcript {
 		exchange.Values = personaCopyStrings(exchange.Values)
 		exchange.RevealedRequirementIDs = personaCopyStrings(exchange.RevealedRequirementIDs)
@@ -140,8 +129,8 @@ func (prompter *PersonaPrompter) ApprovedGates() []string {
 }
 
 // decideExchange picks the answer for an already-checked question and says what it revealed or approved.
-func (prompter *PersonaPrompter) decideExchange(question sharedmodels.Question) (PersonaExchange, error) {
-	exchange := PersonaExchange{QuestionID: question.ID, Slot: question.Slot, Kind: question.Kind, RevealedRequirementIDs: []string{}}
+func (prompter *PersonaPrompter) decideExchange(question sharedmodels.Question) (types.PersonaExchange, error) {
+	exchange := types.PersonaExchange{QuestionID: question.ID, Slot: question.Slot, Kind: question.Kind, RevealedRequirementIDs: []string{}}
 	if IsOverrideQuestion(question) {
 		exchange.Values = []string{sharedmodels.ConfirmAnswerNo}
 		return exchange, nil
@@ -164,7 +153,7 @@ func (prompter *PersonaPrompter) decideExchange(question sharedmodels.Question) 
 }
 
 // decideGateExchange answers a gate question from the gates block only. An unlisted confirm gate is a default "no".
-func (prompter *PersonaPrompter) decideGateExchange(exchange PersonaExchange, gateID string, question sharedmodels.Question) (PersonaExchange, error) {
+func (prompter *PersonaPrompter) decideGateExchange(exchange types.PersonaExchange, gateID string, question sharedmodels.Question) (types.PersonaExchange, error) {
 	values, approved, err := AnswerGate(prompter.persona, gateID, question)
 	if err != nil {
 		return exchange, err
@@ -281,7 +270,7 @@ func (prompter *PersonaPrompter) emitQuestionEvent(question sharedmodels.Questio
 }
 
 // emitAnswerEvent sends the answer event, when there is a sink. A gate answer adds gate and persona_approved.
-func (prompter *PersonaPrompter) emitAnswerEvent(exchange PersonaExchange) error {
+func (prompter *PersonaPrompter) emitAnswerEvent(exchange types.PersonaExchange) error {
 	data := personaAnswerEventData{
 		QuestionID:             exchange.QuestionID,
 		Text:                   strings.Join(exchange.Values, personaAnswerTextSeparator),
@@ -305,7 +294,7 @@ func (prompter *PersonaPrompter) emitEvent(eventType string, data any) error {
 	if err != nil {
 		return err
 	}
-	event := eventadapters.Event{At: prompter.clock(), RunID: prompter.runID, Type: eventType, Data: encodedData, SchemaVersion: eventadapters.CurrentEventSchemaVersion}
+	event := types.Event{At: prompter.clock(), RunID: prompter.runID, Type: eventType, Data: encodedData, SchemaVersion: eventadapters.CurrentEventSchemaVersion}
 	return prompter.eventSink.Emit(event)
 }
 

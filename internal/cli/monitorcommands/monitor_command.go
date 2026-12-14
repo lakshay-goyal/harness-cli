@@ -10,7 +10,7 @@ import (
 	"harness_cli/internal/dtos/monitordtos"
 	"harness_cli/internal/mappers/monitormappers"
 	"harness_cli/internal/models/monitormodels"
-	"harness_cli/internal/services/monitor"
+	"harness_cli/internal/types"
 )
 
 // The layout of the `forge monitor` text output (§4.6).
@@ -25,14 +25,14 @@ const (
 )
 
 // NewMonitorCommand builds `forge monitor` without failure notifications (S55's shape).
-func NewMonitorCommand(monitorService monitor.MonitorService) *cobra.Command {
+func NewMonitorCommand(monitorService types.MonitorService) *cobra.Command {
 	return NewMonitorCommandWithNotifications(monitorService, nil)
 }
 
 // NewMonitorCommandWithNotifications builds `forge monitor [--json]`. A nil notification service means no
 // notifications are shown.
-func NewMonitorCommandWithNotifications(monitorService monitor.MonitorService,
-	notificationQueryService monitor.FailureNotificationQueryService) *cobra.Command {
+func NewMonitorCommandWithNotifications(monitorService types.MonitorService,
+	notificationQueryService types.FailureNotificationQueryService) *cobra.Command {
 	var printAsJSON bool
 
 	monitorCommand := &cobra.Command{

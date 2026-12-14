@@ -14,6 +14,7 @@ import (
 	"harness_cli/internal/models/intakemodels"
 	"harness_cli/internal/models/sharedmodels"
 	"harness_cli/internal/services/shared"
+	"harness_cli/internal/types"
 )
 
 // RoundOneQuestionBudget is the most questions the first interview round may ask (PRD §8 phase 0 said 8;
@@ -23,27 +24,13 @@ const RoundOneQuestionBudget = 9
 // slotAnswerSeparator joins several answer values into one recorded assumption value.
 const slotAnswerSeparator = ", "
 
-// SlotEngine is the deterministic part of intake: which slots are open, how ambiguous the intent is,
-// what to ask next, how an answer lands in the intent, and which criteria are untestable.
-type SlotEngine interface {
-	OpenSlots(intent *intakemodels.IntentContract, recipe *intakemodels.Recipe) []intakemodels.SlotState
-	AmbiguityScore(states []intakemodels.SlotState) int
-	NextQuestions(states []intakemodels.SlotState, budgetLeft int) []sharedmodels.Question
-	ApplyAnswer(intent *intakemodels.IntentContract, slot intakemodels.RecipeSlot, answer sharedmodels.Answer) error
-	UntestableCriteria(intent *intakemodels.IntentContract) []string
-	// AssumeDefaults answers every unfilled slot that has a default and returns those slot ids.
-	AssumeDefaults(intent *intakemodels.IntentContract, states []intakemodels.SlotState) ([]string, error)
-	// FindUntestableCriteria lists each success criterion that cannot be tested yet, with the reason.
-	FindUntestableCriteria(intent *intakemodels.IntentContract) []intakemodels.UntestableCriterion
-}
-
 type slotEngine struct {
 	baseSlots  []intakemodels.RecipeSlot // converted from the catalog, catalog order
 	vagueTerms [][]string                // each term split into lower-case words
 }
 
 // NewSlotEngine builds the engine from a catalog that LoadIntentSlotCatalog returned.
-func NewSlotEngine(catalog intakemodels.IntentSlotCatalog) SlotEngine {
+func NewSlotEngine(catalog intakemodels.IntentSlotCatalog) types.SlotEngine {
 	baseSlots := []intakemodels.RecipeSlot{}
 	for _, definition := range catalog.Slots {
 		baseSlots = append(baseSlots, intakemodels.RecipeSlot{

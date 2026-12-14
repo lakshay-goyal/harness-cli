@@ -7,6 +7,7 @@ import (
 	verifyerrors "harness_cli/internal/apperrors/verifyerrors"
 
 	"harness_cli/internal/apperrors/sharederrors"
+	"harness_cli/internal/types"
 )
 
 // T02 (R19, R21; §4.8): every fix-loop error has its exit code, error code and message, the three
@@ -69,7 +70,7 @@ func TestFixErrorsKeepExitCodesMessagesAndCauses(t *testing.T) {
 		t.Run(testCase.name, func(t *testing.T) {
 			exitCode := sharederrors.ExitCodeFor(testCase.err)
 			message := testCase.err.Error()
-			var errorCoder sharederrors.ErrorCoder
+			var errorCoder types.ErrorCoder
 			hasErrorCode := errors.As(testCase.err, &errorCoder)
 
 			if exitCode != testCase.expectedExitCode {

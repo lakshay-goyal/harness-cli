@@ -8,19 +8,19 @@ import (
 	"strings"
 	"testing"
 
-	"harness_cli/internal/adapters/eventadapters"
 	"harness_cli/internal/apperrors/sharederrors"
 	"harness_cli/internal/models/designmodels"
 	"harness_cli/internal/repositories/designrepositories"
 	"harness_cli/internal/services/lintrules"
 	"harness_cli/internal/testutil"
+	"harness_cli/internal/types"
 )
 
 // costTestKnownNames is the sorted list of every price name of the embedded table.
 const costTestKnownNames = "claude-haiku-5-5, claude-opus-5-5, claude-sonnet-5-5, tier:fast"
 
 // costTestPriceUsage prices one usage with the real service and the embedded prices.
-func costTestPriceUsage(t *testing.T, usage eventadapters.Usage) (float64, error) {
+func costTestPriceUsage(t *testing.T, usage types.Usage) (float64, error) {
 	t.Helper()
 
 	return costTestNewService(t).PriceUsage(usage)
@@ -64,7 +64,7 @@ func costTestRequireUnknownModel(t *testing.T, err error) *sharederrors.ErrUnkno
 
 // T03 (R04, E05, E06): all four token classes are priced, zero tokens cost 0, and usage.CostUSD is ignored.
 func TestPriceUsageAddsAllFourTokenClasses(t *testing.T) {
-	usage := eventadapters.Usage{
+	usage := types.Usage{
 		Model: "claude-opus-5-5", InputTokens: 1000000, OutputTokens: 100000,
 		CacheReadTokens: 2000000, CacheWriteTokens: 400000,
 	}
@@ -78,7 +78,7 @@ func TestPriceUsageAddsAllFourTokenClasses(t *testing.T) {
 		t.Errorf("expected 8.40, got %v", cost)
 	}
 
-	zeroCost, zeroErr := costTestPriceUsage(t, eventadapters.Usage{Model: "claude-opus-5-5"})
+	zeroCost, zeroErr := costTestPriceUsage(t, types.Usage{Model: "claude-opus-5-5"})
 	if zeroErr != nil || zeroCost != 0 {
 		t.Errorf("expected 0 and no error for zero tokens, got %v, %v", zeroCost, zeroErr)
 	}
@@ -92,7 +92,7 @@ func TestPriceUsageAddsAllFourTokenClasses(t *testing.T) {
 
 // T04 (R04, E04): the alias tier:fast is priced as claude-haiku-5-5.
 func TestPriceUsageResolvesTheTierFastAlias(t *testing.T) {
-	cost, err := costTestPriceUsage(t, eventadapters.Usage{Model: "tier:fast", InputTokens: 1000000, OutputTokens: 1000000})
+	cost, err := costTestPriceUsage(t, types.Usage{Model: "tier:fast", InputTokens: 1000000, OutputTokens: 1000000})
 
 	if err != nil {
 		t.Fatalf("expected no error, got %v", err)
@@ -104,17 +104,17 @@ func TestPriceUsageResolvesTheTierFastAlias(t *testing.T) {
 
 // T05 (R05, E01, E02): a blank model or a negative token count is invalid usage, exit 1, cost 0.
 func TestPriceUsageRejectsBlankModelAndNegativeTokens(t *testing.T) {
-	blankCost, blankErr := costTestPriceUsage(t, eventadapters.Usage{Model: "", InputTokens: 5})
+	blankCost, blankErr := costTestPriceUsage(t, types.Usage{Model: "", InputTokens: 5})
 	costTestRequireInvalidUsage(t, blankCost, blankErr, "model", "invalid usage: model: is blank")
 
-	negativeCost, negativeErr := costTestPriceUsage(t, eventadapters.Usage{Model: "claude-opus-5-5", OutputTokens: -1})
+	negativeCost, negativeErr := costTestPriceUsage(t, types.Usage{Model: "claude-opus-5-5", OutputTokens: -1})
 	costTestRequireInvalidUsage(t, negativeCost, negativeErr, "output_tokens", "invalid usage: output_tokens: must be 0 or more")
 }
 
 // T06 (R06, R20, E03): an unlisted model is an unknown price, exit 2, with sorted known names and a quoted model.
 func TestPriceUsageReturnsUnknownModelPriceForUnlistedModels(t *testing.T) {
 	for _, model := range []string{"gpt-x", "Claude-Opus-5-5"} {
-		cost, err := costTestPriceUsage(t, eventadapters.Usage{Model: model, InputTokens: 1})
+		cost, err := costTestPriceUsage(t, types.Usage{Model: model, InputTokens: 1})
 
 		unknownModel := costTestRequireUnknownModel(t, err)
 		if cost != 0 {
@@ -130,7 +130,7 @@ func TestPriceUsageReturnsUnknownModelPriceForUnlistedModels(t *testing.T) {
 		}
 	}
 
-	_, err := costTestPriceUsage(t, eventadapters.Usage{Model: "gpt\x1b"})
+	_, err := costTestPriceUsage(t, types.Usage{Model: "gpt\x1b"})
 	if _ = costTestRequireUnknownModel(t, err); strings.Contains(err.Error(), "\x1b") || !strings.Contains(err.Error(), `"gpt\x1b"`) {
 		t.Errorf("expected the model to be quoted without a raw control character, got %q", err.Error())
 	}
@@ -138,7 +138,7 @@ func TestPriceUsageReturnsUnknownModelPriceForUnlistedModels(t *testing.T) {
 
 // T20 (R05, E01): a model of only spaces is blank too, so it is invalid usage (exit 1), not an unknown price.
 func TestPriceUsageTreatsAWhitespaceModelAsBlank(t *testing.T) {
-	cost, err := costTestPriceUsage(t, eventadapters.Usage{Model: "  \t ", InputTokens: 1})
+	cost, err := costTestPriceUsage(t, types.Usage{Model: "  \t ", InputTokens: 1})
 
 	costTestRequireInvalidUsage(t, cost, err, "model", "invalid usage: model: is blank")
 }
@@ -146,7 +146,7 @@ func TestPriceUsageTreatsAWhitespaceModelAsBlank(t *testing.T) {
 // T21 (R06, E04): model names match exactly: no trimming, no case folding, no half alias.
 func TestPriceUsageMatchesModelNamesExactly(t *testing.T) {
 	for _, model := range []string{" claude-opus-5-5", "claude-opus-5-5 ", "CLAUDE-OPUS-5-5", "Tier:fast", "tier:", "tier:fast "} {
-		cost, err := costTestPriceUsage(t, eventadapters.Usage{Model: model, InputTokens: 1})
+		cost, err := costTestPriceUsage(t, types.Usage{Model: model, InputTokens: 1})
 
 		unknownModel := costTestRequireUnknownModel(t, err)
 		if cost != 0 || unknownModel.Model != model {
@@ -159,12 +159,12 @@ func TestPriceUsageMatchesModelNamesExactly(t *testing.T) {
 func TestPriceUsageNamesTheNegativeTokenField(t *testing.T) {
 	testCases := []struct {
 		field string
-		usage eventadapters.Usage
+		usage types.Usage
 	}{
-		{"input_tokens", eventadapters.Usage{Model: "claude-opus-5-5", InputTokens: -1}},
-		{"output_tokens", eventadapters.Usage{Model: "claude-opus-5-5", OutputTokens: -1}},
-		{"cache_read_tokens", eventadapters.Usage{Model: "claude-opus-5-5", CacheReadTokens: -1}},
-		{"cache_write_tokens", eventadapters.Usage{Model: "claude-opus-5-5", CacheWriteTokens: -1}},
+		{"input_tokens", types.Usage{Model: "claude-opus-5-5", InputTokens: -1}},
+		{"output_tokens", types.Usage{Model: "claude-opus-5-5", OutputTokens: -1}},
+		{"cache_read_tokens", types.Usage{Model: "claude-opus-5-5", CacheReadTokens: -1}},
+		{"cache_write_tokens", types.Usage{Model: "claude-opus-5-5", CacheWriteTokens: -1}},
 	}
 
 	for _, testCase := range testCases {
@@ -177,7 +177,7 @@ func TestPriceUsageNamesTheNegativeTokenField(t *testing.T) {
 // T23 (R04, E03): token counts near the largest int still give a finite, positive price.
 func TestPriceUsageStaysFiniteForHugeTokenCounts(t *testing.T) {
 	hugeCount := math.MaxInt / 4
-	usage := eventadapters.Usage{Model: "claude-opus-5-5", InputTokens: hugeCount, OutputTokens: hugeCount, CacheReadTokens: hugeCount, CacheWriteTokens: hugeCount}
+	usage := types.Usage{Model: "claude-opus-5-5", InputTokens: hugeCount, OutputTokens: hugeCount, CacheReadTokens: hugeCount, CacheWriteTokens: hugeCount}
 
 	cost, err := costTestPriceUsage(t, usage)
 
@@ -195,7 +195,7 @@ func TestCostBudgetRuleWithTheCostServicePassesTheXPostingSpec(t *testing.T) {
 	rule := lintrules.NewCostBudgetRule(costTestNewService(t))
 	intent := testutil.NewJobSearchIntent()
 
-	findings := rule.Check(lintrules.LintInput{Spec: spec, Intent: intent, Now: testutil.FixedTime})
+	findings := rule.Check(types.LintInput{Spec: spec, Intent: intent, Now: testutil.FixedTime})
 
 	if len(findings) != 0 {
 		t.Errorf("expected no findings, got %+v", findings)
@@ -215,7 +215,7 @@ func TestCostBudgetRuleWithTheCostServiceFailsAnExpensiveAgentSpec(t *testing.T)
 	spec.Nodes = append(spec.Nodes, designmodels.SpecNode{ID: "researcher", Kind: designmodels.NodeKindAgent, Model: "claude-opus-5-5", StepCap: 50})
 	rule := lintrules.NewCostBudgetRule(costTestNewService(t))
 
-	findings := rule.Check(lintrules.LintInput{Spec: spec, Intent: testutil.NewJobSearchIntent(), Now: testutil.FixedTime})
+	findings := rule.Check(types.LintInput{Spec: spec, Intent: testutil.NewJobSearchIntent(), Now: testutil.FixedTime})
 
 	expected := []designmodels.LintFinding{{
 		RuleID:   "L0-08",

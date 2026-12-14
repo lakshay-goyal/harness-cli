@@ -8,14 +8,14 @@ import (
 	"testing"
 
 	simulate "harness_cli/internal/services/simulate"
+	"harness_cli/internal/types"
 
 	"harness_cli/internal/models/buildmodels"
-	"harness_cli/internal/services/build"
 )
 
 // simulationFakeSecretService returns a fixed environment or error.
 type simulationFakeSecretService struct {
-	build.SecretEnvFileService
+	types.SecretEnvFileService
 	environment buildmodels.SecretEnvironment
 	err         error
 }

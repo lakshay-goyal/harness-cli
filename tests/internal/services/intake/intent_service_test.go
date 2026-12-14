@@ -10,6 +10,7 @@ import (
 	"testing"
 
 	intake "harness_cli/internal/services/intake"
+	"harness_cli/internal/types"
 
 	"harness_cli/internal/apperrors/intakeerrors"
 	"harness_cli/internal/apperrors/sharederrors"
@@ -24,13 +25,13 @@ import (
 const intentServiceTestFileName = "intent.yaml"
 
 // newTestIntentService builds a real intent service on top of any FileStore.
-func newTestIntentService(fileStore storage.FileStore) intake.IntentService {
+func newTestIntentService(fileStore types.FileStore) types.IntentService {
 	intentRepository := intakerepositories.NewIntentRepository(fileStore)
 	return intake.NewIntentService(intentRepository, testutil.DiscardLogger())
 }
 
 // writeIntentFileForServiceTest puts raw intent.yaml bytes into the store, the way a user would hand-write the file.
-func writeIntentFileForServiceTest(t *testing.T, fileStore storage.FileStore, content string) {
+func writeIntentFileForServiceTest(t *testing.T, fileStore types.FileStore, content string) {
 	t.Helper()
 
 	if err := fileStore.WriteFile(intentServiceTestFileName, []byte(content)); err != nil {
@@ -39,7 +40,7 @@ func writeIntentFileForServiceTest(t *testing.T, fileStore storage.FileStore, co
 }
 
 // saveIntentForServiceTest saves a contract through the real repository.
-func saveIntentForServiceTest(t *testing.T, fileStore storage.FileStore, intent *intakemodels.IntentContract) {
+func saveIntentForServiceTest(t *testing.T, fileStore types.FileStore, intent *intakemodels.IntentContract) {
 	t.Helper()
 
 	if err := intakerepositories.NewIntentRepository(fileStore).SaveIntent(intent); err != nil {
@@ -48,7 +49,7 @@ func saveIntentForServiceTest(t *testing.T, fileStore storage.FileStore, intent 
 }
 
 // signIntentForServiceTest sets a correct signature on the contract, the way S29 will.
-func signIntentForServiceTest(t *testing.T, intentService intake.IntentService, intent *intakemodels.IntentContract) {
+func signIntentForServiceTest(t *testing.T, intentService types.IntentService, intent *intakemodels.IntentContract) {
 	t.Helper()
 
 	contentHash, err := intentService.IntentHash(intent)
@@ -110,12 +111,12 @@ func TestValidateIntentReturnsEveryProblemInOrderWithInvalidError(t *testing.T) 
 func TestIntentServiceReturnsNotFoundWhenThereIsNoIntent(t *testing.T) {
 	testCases := []struct {
 		name       string
-		callMethod func(intentService intake.IntentService) error
+		callMethod func(intentService types.IntentService) error
 	}{
-		{name: "GetIntent", callMethod: func(intentService intake.IntentService) error { _, err := intentService.GetIntent(); return err }},
-		{name: "DescribeIntent", callMethod: func(intentService intake.IntentService) error { _, err := intentService.DescribeIntent(); return err }},
-		{name: "ValidateIntent", callMethod: func(intentService intake.IntentService) error { _, err := intentService.ValidateIntent(); return err }},
-		{name: "CheckIntentFile", callMethod: func(intentService intake.IntentService) error { _, err := intentService.CheckIntentFile(); return err }},
+		{name: "GetIntent", callMethod: func(intentService types.IntentService) error { _, err := intentService.GetIntent(); return err }},
+		{name: "DescribeIntent", callMethod: func(intentService types.IntentService) error { _, err := intentService.DescribeIntent(); return err }},
+		{name: "ValidateIntent", callMethod: func(intentService types.IntentService) error { _, err := intentService.ValidateIntent(); return err }},
+		{name: "CheckIntentFile", callMethod: func(intentService types.IntentService) error { _, err := intentService.CheckIntentFile(); return err }},
 	}
 
 	for _, testCase := range testCases {
@@ -157,7 +158,7 @@ func (store intentExistsFailingFileStore) FileExists(string) (bool, error) {
 func TestIntentServiceReturnsLoadingErrorWhenStorageFails(t *testing.T) {
 	testCases := []struct {
 		name      string
-		fileStore storage.FileStore
+		fileStore types.FileStore
 	}{
 		{name: "reading the file fails", fileStore: testutil.UnreadableIntentFileStore{FileStore: storage.NewMemoryFileStore()}},
 		{name: "checking for the file fails", fileStore: intentExistsFailingFileStore{MemoryFileStore: storage.NewMemoryFileStore()}},

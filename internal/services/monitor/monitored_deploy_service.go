@@ -6,10 +6,9 @@ import (
 	"log/slog"
 
 	"harness_cli/internal/apperrors/monitorerrors"
-	"harness_cli/internal/apperrors/sharederrors"
 	"harness_cli/internal/models/deploymodels"
 	"harness_cli/internal/models/monitormodels"
-	"harness_cli/internal/services/deploy"
+	"harness_cli/internal/types"
 )
 
 // Log lines of the post-run step.
@@ -22,16 +21,16 @@ const (
 )
 
 type monitoredDeployService struct {
-	inner                      deploy.DeployService
-	monitorService             MonitorService
-	failureNotificationService FailureNotificationService
+	inner                      types.DeployService
+	monitorService             types.MonitorService
+	failureNotificationService types.FailureNotificationService
 	logger                     *slog.Logger
 }
 
 // NewMonitoredDeployService returns a DeployService that runs the monitors and the failure policy after each
 // StartRun or DecideRun that ends a run.
-func NewMonitoredDeployService(inner deploy.DeployService, monitorService MonitorService,
-	failureNotificationService FailureNotificationService, logger *slog.Logger) (deploy.DeployService, error) {
+func NewMonitoredDeployService(inner types.DeployService, monitorService types.MonitorService,
+	failureNotificationService types.FailureNotificationService, logger *slog.Logger) (types.DeployService, error) {
 	if inner == nil {
 		return nil, monitorerrors.NewErrPostRunMonitorsMisconfigured("inner")
 	}
@@ -92,7 +91,7 @@ func (service *monitoredDeployService) runPostRunStep(ctx context.Context, outco
 	report := service.checkMonitors(ctx)
 
 	// 3. Apply the failure policy.
-	result, err := service.failureNotificationService.NotifyAfterRun(ctx, FailureNotificationRequest{Outcome: outcome, Report: report})
+	result, err := service.failureNotificationService.NotifyAfterRun(ctx, types.FailureNotificationRequest{Outcome: outcome, Report: report})
 	if err != nil {
 		service.logger.Warn(postRunNotifyFailedLog, "error_code", postRunErrorCode(err), "error", err.Error())
 	}
@@ -129,7 +128,7 @@ func shouldMonitorOutcome(outcome deploymodels.RunOutcome) bool {
 
 // postRunErrorCode returns the error's short code, or "unknown" when it has none.
 func postRunErrorCode(err error) string {
-	var errorCoder sharederrors.ErrorCoder
+	var errorCoder types.ErrorCoder
 	if errors.As(err, &errorCoder) {
 		return errorCoder.ErrorCode()
 	}

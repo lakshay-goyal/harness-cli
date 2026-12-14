@@ -10,6 +10,7 @@ import (
 	"unicode/utf8"
 
 	design "harness_cli/internal/services/design"
+	"harness_cli/internal/types"
 
 	"harness_cli/internal/apperrors/designerrors"
 	"harness_cli/internal/apperrors/sharederrors"
@@ -70,7 +71,7 @@ func (scanner *specDiagramFakeSecretScanner) FindLiteralSecrets(text string) []s
 func specDiagramTestSecret() string { return "TOP" + "SECRET-" + "VALUE-1234" }
 
 // specDiagramNewService builds a diagram service on an empty spec store and an empty project store.
-func specDiagramNewService(scanner shared.SecretScanner) design.SpecDiagramService {
+func specDiagramNewService(scanner types.SecretScanner) types.SpecDiagramService {
 	forgeStore := storage.NewMemoryFileStore()
 	return design.NewSpecDiagramService(
 		newTestSpecService(forgeStore),
@@ -98,7 +99,7 @@ func specDiagramNode(id string, kind string, effects string) designmodels.SpecNo
 }
 
 // specDiagramDraw draws a spec and fails the test on error.
-func specDiagramDraw(t *testing.T, scanner shared.SecretScanner, spec *designmodels.WorkflowSpec) design.SpecDiagramResult {
+func specDiagramDraw(t *testing.T, scanner types.SecretScanner, spec *designmodels.WorkflowSpec) types.SpecDiagramResult {
 	t.Helper()
 	result, err := specDiagramNewService(scanner).DrawSpec(spec)
 	if err != nil {
@@ -476,14 +477,14 @@ func TestDrawSpecListsNodesAndConnectionsForReview(t *testing.T) {
 
 	result := specDiagramDraw(t, nil, spec)
 
-	wantNodes := []design.SpecDiagramNode{
+	wantNodes := []types.SpecDiagramNode{
 		{SpecID: "first", Kind: "action", Effects: "none", HumanGate: false},
 		{SpecID: "ask", Kind: "human", Effects: "read", HumanGate: true},
 	}
 	if len(result.Nodes) != 2 || result.Nodes[0] != wantNodes[0] || result.Nodes[1] != wantNodes[1] {
 		t.Errorf("nodes = %+v, want %+v", result.Nodes, wantNodes)
 	}
-	wantConnections := []design.SpecDiagramConnection{{From: "(trigger)", To: "first"}, {From: "first", To: "ask"}}
+	wantConnections := []types.SpecDiagramConnection{{From: "(trigger)", To: "first"}, {From: "first", To: "ask"}}
 	if len(result.Connections) != 2 || result.Connections[0] != wantConnections[0] || result.Connections[1] != wantConnections[1] {
 		t.Errorf("connections = %+v, want %+v", result.Connections, wantConnections)
 	}

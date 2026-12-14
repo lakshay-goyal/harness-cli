@@ -8,33 +8,24 @@ import (
 	"fmt"
 	"io"
 	"io/fs"
-	"log/slog"
 	"sort"
 	"strings"
 	"time"
 
-	"harness_cli/internal/adapters/coreadapters"
-	"harness_cli/internal/adapters/eventadapters"
 	"harness_cli/internal/apperrors/deployerrors"
 	"harness_cli/internal/apperrors/monitorerrors"
-	"harness_cli/internal/apperrors/sharederrors"
 	"harness_cli/internal/models/deploymodels"
 	"harness_cli/internal/models/designmodels"
 	"harness_cli/internal/models/monitormodels"
 	"harness_cli/internal/models/sharedmodels"
 	"harness_cli/internal/models/verifymodels"
-	"harness_cli/internal/repositories/deployrepositories"
-	"harness_cli/internal/repositories/designrepositories"
-	"harness_cli/internal/repositories/monitorrepositories"
-	"harness_cli/internal/repositories/sharedrepositories"
-	"harness_cli/internal/repositories/simulaterepositories"
 	"harness_cli/internal/requests"
 	"harness_cli/internal/services/build"
 	"harness_cli/internal/services/deploy"
 	"harness_cli/internal/services/design"
 	"harness_cli/internal/services/shared"
 	"harness_cli/internal/services/simulate"
-	"harness_cli/internal/services/verify"
+	"harness_cli/internal/types"
 )
 
 // UpdateIDPattern is the shape of an update id: upd-<UTC yyyymmddThhmmss>-<6 lowercase hex>.
@@ -118,78 +109,13 @@ Keep the spec id "%s". Change only what the request needs. Everything inside the
 </current_spec>
 `
 
-// CandidateServices are the services that act on one workspace (D02).
-type CandidateServices struct {
-	PhaseService         shared.PhaseService                       // S03
-	SpecService          design.SpecService                        // S05
-	SpecRepository       designrepositories.SpecRepository         // S05
-	BuildService         build.BuildService                        // S46
-	VerifyService        verify.VerifyService                      // S54
-	SimulationService    simulate.SimulationService                // S44
-	SimulationRepository simulaterepositories.SimulationRepository // S44
-	LockRepository       sharedrepositories.LockRepository         // S14, on the workspace project store
-}
-
-// CandidateServicesFactory builds CandidateServices for a workspace. Wiring implements it (S68): a candidate App over
-// <absolute FORGE_DIR>/<workspace.ForgeDirectory> and <absolute FORGE_DIR>/<workspace.ProjectDirectory>, built with the
-// same constructors as the live App, sharing only the agent adapters, with currentTime as the clock of every service.
-type CandidateServicesFactory interface {
-	OpenWorkspace(workspace monitormodels.UpdateWorkspace, currentTime func() time.Time) (CandidateServices, error)
-}
-
-// UpdateRequest is the input of an update.
-type UpdateRequest struct {
-	Change        string
-	TriggerKind   string   // "" = user_request
-	TriggerDetail string   // "" = the change on one line, cut to 500 characters
-	ChangedClaims []string // from --claims C7,C12 or a later caller; S52 then plans stale_claim
-}
-
-// UpdateService ships a change to a deployed workflow through the PRD §8.2 path.
-type UpdateService interface {
-	// Update is the contract method: UpdateWithRequest with trigger user_request.
-	Update(ctx context.Context, change string, prompter shared.Prompter) (monitormodels.UpdateResult, error)
-	// UpdateWithRequest is `forge update "<change>"`: build, verify and shadow a candidate, then start its canary.
-	UpdateWithRequest(ctx context.Context, request UpdateRequest, prompter shared.Prompter) (monitormodels.UpdateResult, error)
-	// CheckUpdate is `forge update --check`: wait, promote or roll the canary back.
-	CheckUpdate(ctx context.Context) (monitormodels.UpdateResult, error)
-	// AbortUpdate is `forge update --abort`: stop the update and put the previous version back when needed.
-	AbortUpdate(ctx context.Context) (monitormodels.UpdateResult, error)
-	// ReinstallLiveVersion is `forge update --reinstall`: deploy the version `forge rollback` made live (R44–R47).
-	ReinstallLiveVersion(ctx context.Context) (monitormodels.UpdateResult, error)
-}
-
-// UpdateDependencies are the live-side services. None may be nil, except LiveProbeService (S77 R31).
-type UpdateDependencies struct {
-	PhaseService                shared.PhaseService                             // S03, live
-	SpecService                 design.SpecService                              // S05, live
-	DeploymentRepository        deployrepositories.DeploymentRepository         // S51
-	DeployService               deploy.DeployService                            // S51
-	VersionService              deploy.VersionService                           // S56
-	VersionRepository           deployrepositories.VersionRepository            // S56 (FindLivePointer, FindVersionMeta)
-	SpecDiffService             design.SpecDiffService                          // S52
-	MonitorService              MonitorService                                  // S55
-	RegressionFixtureRepository monitorrepositories.RegressionFixtureRepository // S55
-	LockRepository              sharedrepositories.LockRepository               // S14, live project store
-	ProfileService              shared.ProfileService                           // S08
-	CoreAdapter                 coreadapters.CoreAdapter                        // S07
-	EventSink                   eventadapters.EventSink                         // S07 EventLogService
-	WorkspaceRepository         monitorrepositories.UpdateWorkspaceRepository   // D21
-	CandidateFactory            CandidateServicesFactory
-	ShadowRunService            simulate.ShadowRunService
-	LiveProbeService            deploy.LiveProbeService // S77; optional: nil fails an update only when a read node must be probed (R31)
-	Logger                      *slog.Logger
-	CurrentTime                 func() time.Time
-	RandomSource                io.Reader
-}
-
 // UpdateServiceImpl is the default UpdateService implementation.
 type UpdateServiceImpl struct {
-	Dependencies UpdateDependencies
+	Dependencies types.UpdateDependencies
 }
 
 // NewUpdateService creates an UpdateService. A nil dependency is ErrUpdateMisconfigured naming the first one (R42).
-func NewUpdateService(dependencies UpdateDependencies) (UpdateService, error) {
+func NewUpdateService(dependencies types.UpdateDependencies) (types.UpdateService, error) {
 	if missing := firstMissingUpdateDependency(dependencies); missing != "" {
 		return nil, monitorerrors.NewErrUpdateMisconfigured(missing)
 	}
@@ -197,7 +123,7 @@ func NewUpdateService(dependencies UpdateDependencies) (UpdateService, error) {
 }
 
 // firstMissingUpdateDependency returns the name of the first nil field, in UpdateDependencies order, or "".
-func firstMissingUpdateDependency(dependencies UpdateDependencies) string {
+func firstMissingUpdateDependency(dependencies types.UpdateDependencies) string {
 	checks := []struct {
 		name    string
 		missing bool
@@ -241,12 +167,12 @@ type updateLiveState struct {
 // updateRun is one update while it runs: the record plus everything the stages hand to each other.
 type updateRun struct {
 	record        *monitormodels.UpdateRecord
-	prompter      shared.Prompter
+	prompter      types.Prompter
 	liveSpec      *designmodels.WorkflowSpec
 	candidateSpec *designmodels.WorkflowSpec
 	versionMeta   *deploymodels.WorkflowVersionMeta // --reinstall: the stored version to put back
-	baseline      CandidateServices
-	candidate     CandidateServices
+	baseline      types.CandidateServices
+	candidate     types.CandidateServices
 	impact        designmodels.ImpactAnalysis
 	addedNodeIDs  []string // nodes the forge.lock and regression checks put into the L1 scope (R16, R17)
 	fixtures      []*monitormodels.RegressionFixture
@@ -264,13 +190,13 @@ type updateStage struct {
 }
 
 // Update runs an update asked for by the user (trigger user_request).
-func (service *UpdateServiceImpl) Update(ctx context.Context, change string, prompter shared.Prompter) (monitormodels.UpdateResult, error) {
-	return service.UpdateWithRequest(ctx, UpdateRequest{Change: change}, prompter)
+func (service *UpdateServiceImpl) Update(ctx context.Context, change string, prompter types.Prompter) (monitormodels.UpdateResult, error) {
+	return service.UpdateWithRequest(ctx, types.UpdateRequest{Change: change}, prompter)
 }
 
 // UpdateWithRequest is `forge update "<change>"`: the architect writes a new spec in a copy of the live project, Forge
 // diffs, builds, verifies and shadows it there, and only then installs it and starts its canary (PRD §8.2).
-func (service *UpdateServiceImpl) UpdateWithRequest(ctx context.Context, request UpdateRequest, prompter shared.Prompter) (monitormodels.UpdateResult, error) {
+func (service *UpdateServiceImpl) UpdateWithRequest(ctx context.Context, request types.UpdateRequest, prompter types.Prompter) (monitormodels.UpdateResult, error) {
 	// 1. Check the shape of the request (R02, R03).
 	if err := ValidateUpdateRequest(request); err != nil {
 		return monitormodels.UpdateResult{}, err
@@ -511,7 +437,7 @@ func (service *UpdateServiceImpl) loadCurrentUpdate() (*monitormodels.UpdateReco
 	if errors.Is(err, fs.ErrNotExist) {
 		return nil, nil
 	}
-	var exitCoder sharederrors.ExitCoder
+	var exitCoder types.ExitCoder
 	if errors.As(err, &exitCoder) {
 		return nil, err
 	}
@@ -577,7 +503,7 @@ func (service *UpdateServiceImpl) loadLiveSpec() (*designmodels.WorkflowSpec, st
 
 // updateTriggerOf fills the defaults of the trigger: kind user_request, and the change on one line, at most
 // 500 characters, as the detail.
-func updateTriggerOf(request UpdateRequest) monitormodels.UpdateTrigger {
+func updateTriggerOf(request types.UpdateRequest) monitormodels.UpdateTrigger {
 	trigger := monitormodels.UpdateTrigger{Kind: request.TriggerKind, Detail: request.TriggerDetail}
 	if trigger.Kind == "" {
 		trigger.Kind = deploymodels.VersionTriggerUserRequest
@@ -594,7 +520,7 @@ func updateTriggerOf(request UpdateRequest) monitormodels.UpdateTrigger {
 
 // startUpdateRun gives the draft record its id, the live facts and the two workspaces, and saves it as preparing
 // before anything is copied, so a second update sees it (R07, Q09).
-func (service *UpdateServiceImpl) startUpdateRun(draft monitormodels.UpdateRecord, live updateLiveState, prompter shared.Prompter) (*updateRun, error) {
+func (service *UpdateServiceImpl) startUpdateRun(draft monitormodels.UpdateRecord, live updateLiveState, prompter types.Prompter) (*updateRun, error) {
 	now := service.now()
 	updateID, err := newUpdateID(now, service.Dependencies.RandomSource)
 	if err != nil {
@@ -687,7 +613,7 @@ func (service *UpdateServiceImpl) failUpdate(record *monitormodels.UpdateRecord,
 
 // updateErrorCodeOf returns the error's own code, or internal_error when it has none.
 func updateErrorCodeOf(err error) string {
-	var errorCoder sharederrors.ErrorCoder
+	var errorCoder types.ErrorCoder
 	if errors.As(err, &errorCoder) {
 		return errorCoder.ErrorCode()
 	}
@@ -838,8 +764,8 @@ func buildUpdateArchitectPrompt(triggerKind string, change string, liveSpec *des
 
 // runArchitect runs the architect once (a new session when resumeSessionID is "") and adds its cost to the record.
 // It may not write any file (D04).
-func (service *UpdateServiceImpl) runArchitect(ctx context.Context, run *updateRun, architect updateArchitect, prompt string, resumeSessionID string) (coreadapters.AgentRunResult, error) {
-	request := coreadapters.AgentRunRequest{
+func (service *UpdateServiceImpl) runArchitect(ctx context.Context, run *updateRun, architect updateArchitect, prompt string, resumeSessionID string) (types.AgentRunResult, error) {
+	request := types.AgentRunRequest{
 		RunID:            run.record.UpdateID,
 		ProfileName:      sharedmodels.ProfileArchitect,
 		SystemPrompt:     architect.systemPrompt,
@@ -854,7 +780,7 @@ func (service *UpdateServiceImpl) runArchitect(ctx context.Context, run *updateR
 	}
 	result, err := service.Dependencies.CoreAdapter.Run(ctx, request, service.Dependencies.EventSink)
 	if err != nil {
-		return coreadapters.AgentRunResult{}, err
+		return types.AgentRunResult{}, err
 	}
 	run.record.ArchitectCostUSD += result.Usage.CostUSD
 	return result, nil
@@ -951,7 +877,7 @@ func (service *UpdateServiceImpl) addLockFindings(run *updateRun) error {
 
 // lockConnectorsOf reads the connectors of one forge.lock by id; a missing lock has no connectors, any other
 // error (a damaged lock) comes back unchanged.
-func lockConnectorsOf(lockRepository sharedrepositories.LockRepository) (map[string]sharedmodels.LockedItem, error) {
+func lockConnectorsOf(lockRepository types.LockRepository) (map[string]sharedmodels.LockedItem, error) {
 	connectors := map[string]sharedmodels.LockedItem{}
 	lock, err := lockRepository.FindLock()
 	if errors.Is(err, fs.ErrNotExist) {
@@ -1109,7 +1035,7 @@ func (service *UpdateServiceImpl) runCandidateVerification(ctx context.Context, 
 
 // addWorkspaceReportFiles adds the report (and its HTML page) the verification wrote to the workspace's files, so
 // deleting the workspace deletes them too.
-func addWorkspaceReportFiles(workspace monitormodels.UpdateWorkspace, outcome verify.VerifyOutcome) []string {
+func addWorkspaceReportFiles(workspace monitormodels.UpdateWorkspace, outcome types.VerifyOutcome) []string {
 	files := append([]string{}, workspace.Files...)
 	for _, reportPath := range []string{outcome.ReportPath, outcome.HTMLReportPath} {
 		workspacePath := workspace.ForgeDirectory + "/" + reportPath
@@ -1152,9 +1078,9 @@ func (service *UpdateServiceImpl) shadowCandidate(ctx context.Context, run *upda
 	if err != nil {
 		return err
 	}
-	comparison, err := service.Dependencies.ShadowRunService.RunShadow(ctx, simulate.ShadowRunRequest{
-		Baseline:        simulate.ShadowSide{SimulationService: baseline.SimulationService, SimulationRepository: baseline.SimulationRepository},
-		Candidate:       simulate.ShadowSide{SimulationService: candidate.SimulationService, SimulationRepository: candidate.SimulationRepository},
+	comparison, err := service.Dependencies.ShadowRunService.RunShadow(ctx, types.ShadowRunRequest{
+		Baseline:        types.ShadowSide{SimulationService: baseline.SimulationService, SimulationRepository: baseline.SimulationRepository},
+		Candidate:       types.ShadowSide{SimulationService: candidate.SimulationService, SimulationRepository: candidate.SimulationRepository},
 		ExpectedNodeIDs: expectedShadowNodeIDs(run),
 	})
 	// A failed shadow still keeps its comparison when both simulations ran, so the history record shows which
@@ -1319,7 +1245,7 @@ func (service *UpdateServiceImpl) installCandidate(ctx context.Context, run *upd
 
 // recordCandidateVersion stores the installed candidate as a new S56 version with the plan's bump and the trigger.
 func (service *UpdateServiceImpl) recordCandidateVersion(run *updateRun) error {
-	meta, err := service.Dependencies.VersionService.RecordVersion(deploy.RecordVersionRequest{
+	meta, err := service.Dependencies.VersionService.RecordVersion(types.RecordVersionRequest{
 		SpecPath:   designmodels.DefaultSpecPath,
 		ReportPath: run.record.ReportPath,
 		Bump:       run.record.Plan.Bump,
@@ -1399,7 +1325,7 @@ func (service *UpdateServiceImpl) trippedMonitorReasons(ctx context.Context) ([]
 // promoteCandidate asks S56 to promote the candidate with the regression and canary evidence. A refusal
 // (ErrPromotionRefused or Allowed false) returns the rule ids and refused true; any other error comes back unchanged.
 func (service *UpdateServiceImpl) promoteCandidate(record *monitormodels.UpdateRecord, deployment *deploymodels.Deployment) ([]string, bool, error) {
-	decision, err := service.Dependencies.VersionService.Promote(deploy.PromoteRequest{
+	decision, err := service.Dependencies.VersionService.Promote(types.PromoteRequest{
 		Version: record.CandidateVersion,
 		Evidence: deploymodels.PromotionEvidence{
 			RegressionTestsRun:    record.RegressionsRun,
@@ -1472,10 +1398,10 @@ func (service *UpdateServiceImpl) workspaceNodeIDs(record *monitormodels.UpdateR
 }
 
 // OpenWorkspace checks that the workspace folders stay inside FORGE_DIR, then builds the services on them.
-func (service *UpdateServiceImpl) OpenWorkspace(workspace monitormodels.UpdateWorkspace, currentTime func() time.Time) (CandidateServices, error) {
+func (service *UpdateServiceImpl) OpenWorkspace(workspace monitormodels.UpdateWorkspace, currentTime func() time.Time) (types.CandidateServices, error) {
 	if err := GuardWorkspaceInsideForgeDirectory(workspace); err != nil {
 		service.Dependencies.Logger.Error("refused an update workspace outside the Forge folder", "error", err)
-		return CandidateServices{}, err
+		return types.CandidateServices{}, err
 	}
 	return service.Dependencies.CandidateFactory.OpenWorkspace(workspace, currentTime)
 }

@@ -11,17 +11,18 @@ import (
 
 	"harness_cli/internal/adapters/processadapters"
 	"harness_cli/internal/apperrors/builderrors"
+	"harness_cli/internal/types"
 )
 
 // nodeRunnerFakeProcessRunner records every request and answers each Run with the same result or error.
 type nodeRunnerFakeProcessRunner struct {
-	requests []processadapters.ProcessRequest
-	result   processadapters.ProcessResult
+	requests []types.ProcessRequest
+	result   types.ProcessResult
 	err      error
 }
 
 // Run records the request and returns the canned answer.
-func (runner *nodeRunnerFakeProcessRunner) Run(ctx context.Context, request processadapters.ProcessRequest) (processadapters.ProcessResult, error) {
+func (runner *nodeRunnerFakeProcessRunner) Run(ctx context.Context, request types.ProcessRequest) (types.ProcessResult, error) {
 	runner.requests = append(runner.requests, request)
 	return runner.result, runner.err
 }
@@ -44,11 +45,11 @@ func nodeRunnerSteppingClock(start time.Time, step time.Duration) func() time.Ti
 // T03 (R33): Run passes [nodeCommand, arguments…], the folder, the environment and the timeout to the process
 // runner, and a non-zero exit comes back as a result with the duration of the injected clock.
 func TestNodeRunnerRunsNodeWithArgumentsDirectoryAndTimeout(t *testing.T) {
-	processRunner := &nodeRunnerFakeProcessRunner{result: processadapters.ProcessResult{ExitCode: 1, Stdout: []byte("out"), Stderr: []byte("SyntaxError: bad\n")}}
+	processRunner := &nodeRunnerFakeProcessRunner{result: types.ProcessResult{ExitCode: 1, Stdout: []byte("out"), Stderr: []byte("SyntaxError: bad\n")}}
 	clock := nodeRunnerSteppingClock(time.Date(2026, 12, 9, 9, 0, 0, 0, time.UTC), 1500*time.Millisecond)
 	nodeRunner := processadapters.NewNodeRunner("/opt/my node/bin/node", processRunner, clock)
 
-	result, err := nodeRunner.Run(context.Background(), processadapters.NodeRunRequest{
+	result, err := nodeRunner.Run(context.Background(), types.NodeRunRequest{
 		Directory:   "/work/my project",
 		Arguments:   []string{"src/main.ts", "--check"},
 		Environment: []string{"FORGE_DIR=.forge"},
@@ -85,7 +86,7 @@ func TestNodeRunnerKeepsANilEnvironment(t *testing.T) {
 	processRunner := &nodeRunnerFakeProcessRunner{}
 	nodeRunner := processadapters.NewNodeRunner("node", processRunner, time.Now)
 
-	_, err := nodeRunner.Run(context.Background(), processadapters.NodeRunRequest{Directory: "out", Arguments: []string{"src/main.ts"}})
+	_, err := nodeRunner.Run(context.Background(), types.NodeRunRequest{Directory: "out", Arguments: []string{"src/main.ts"}})
 
 	if err != nil {
 		t.Fatalf("expected no error, got %v", err)
@@ -103,17 +104,17 @@ func TestNodeRunnerCheckVersionTrimsOutputAndReportsFailures(t *testing.T) {
 	longStderr := strings.Repeat("x", 300)
 	testCases := []struct {
 		name            string
-		result          processadapters.ProcessResult
+		result          types.ProcessResult
 		runError        error
 		expectedVersion string
 		expectedOutput  string
 		expectUnread    bool
 		expectStartErr  bool
 	}{
-		{name: "ok", result: processadapters.ProcessResult{Stdout: []byte("v22.18.0\n")}, expectedVersion: "v22.18.0"},
-		{name: "ok with CRLF and a blank line", result: processadapters.ProcessResult{Stdout: []byte("  v24.1.0\r\n\r\n")}, expectedVersion: "v24.1.0"},
-		{name: "exit 1", result: processadapters.ProcessResult{ExitCode: 1, Stderr: []byte("  bad option\n")}, expectUnread: true, expectedOutput: "bad option"},
-		{name: "exit 1 with a long stderr", result: processadapters.ProcessResult{ExitCode: 1, Stderr: []byte(longStderr)}, expectUnread: true, expectedOutput: strings.Repeat("x", 200)},
+		{name: "ok", result: types.ProcessResult{Stdout: []byte("v22.18.0\n")}, expectedVersion: "v22.18.0"},
+		{name: "ok with CRLF and a blank line", result: types.ProcessResult{Stdout: []byte("  v24.1.0\r\n\r\n")}, expectedVersion: "v24.1.0"},
+		{name: "exit 1", result: types.ProcessResult{ExitCode: 1, Stderr: []byte("  bad option\n")}, expectUnread: true, expectedOutput: "bad option"},
+		{name: "exit 1 with a long stderr", result: types.ProcessResult{ExitCode: 1, Stderr: []byte(longStderr)}, expectUnread: true, expectedOutput: strings.Repeat("x", 200)},
 		{name: "not found", runError: startError, expectStartErr: true},
 	}
 	for _, testCase := range testCases {
@@ -163,7 +164,7 @@ func TestNodeRunnerRunReturnsTimeoutErrorsUnchanged(t *testing.T) {
 	processRunner := &nodeRunnerFakeProcessRunner{err: context.DeadlineExceeded}
 	nodeRunner := processadapters.NewNodeRunner("node", processRunner, time.Now)
 
-	_, err := nodeRunner.Run(context.Background(), processadapters.NodeRunRequest{Directory: "out", Arguments: []string{"src/main.ts", "--check"}, Timeout: time.Minute})
+	_, err := nodeRunner.Run(context.Background(), types.NodeRunRequest{Directory: "out", Arguments: []string{"src/main.ts", "--check"}, Timeout: time.Minute})
 
 	if !errors.Is(err, context.DeadlineExceeded) {
 		t.Fatalf("expected context.DeadlineExceeded to come back unchanged, got %v", err)

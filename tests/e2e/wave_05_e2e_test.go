@@ -27,6 +27,7 @@ import (
 	"harness_cli/internal/services/shared"
 	"harness_cli/internal/storage"
 	"harness_cli/internal/testutil"
+	"harness_cli/internal/types"
 )
 
 // waveFiveGoal is the goal text of the x-posting project the wave 5 rows seed.
@@ -79,7 +80,7 @@ func waveFiveSeedSignedXPostingProject(t *testing.T, workingDirectory string) {
 }
 
 // waveFiveSaveSignedIntent saves the x-posting intent signed with its own content hash.
-func waveFiveSaveSignedIntent(t *testing.T, forgeFileStore storage.FileStore) {
+func waveFiveSaveSignedIntent(t *testing.T, forgeFileStore types.FileStore) {
 	t.Helper()
 
 	intentRepository := intakerepositories.NewIntentRepository(forgeFileStore)
@@ -96,7 +97,7 @@ func waveFiveSaveSignedIntent(t *testing.T, forgeFileStore storage.FileStore) {
 }
 
 // waveFiveSaveTodayClaims saves the verified claims with every source date set to today (UTC).
-func waveFiveSaveTodayClaims(t *testing.T, forgeFileStore storage.FileStore) {
+func waveFiveSaveTodayClaims(t *testing.T, forgeFileStore types.FileStore) {
 	t.Helper()
 
 	today := time.Now().UTC().Format("2006-01-02")
@@ -113,7 +114,7 @@ func waveFiveSaveTodayClaims(t *testing.T, forgeFileStore storage.FileStore) {
 }
 
 // waveFivePassIntake starts intake, records the signed gate as the user and completes the phase.
-func waveFivePassIntake(t *testing.T, forgeFileStore storage.FileStore) {
+func waveFivePassIntake(t *testing.T, forgeFileStore types.FileStore) {
 	t.Helper()
 
 	phaseService := shared.NewPhaseService(sharedrepositories.NewProjectRepository(forgeFileStore),

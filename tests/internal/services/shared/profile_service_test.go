@@ -10,6 +10,7 @@ import (
 	"testing"
 
 	shared "harness_cli/internal/services/shared"
+	"harness_cli/internal/types"
 
 	"harness_cli/internal/apperrors/sharederrors"
 	"harness_cli/internal/assets"
@@ -71,7 +72,7 @@ external_writes: deny
 `
 
 // newTestProfileService builds a real profile service on the real embedded assets and a forge store.
-func newTestProfileService(forgeFileStore storage.FileStore) shared.ProfileService {
+func newTestProfileService(forgeFileStore types.FileStore) types.ProfileService {
 	profileRepository := sharedrepositories.NewProfileRepository(forgeFileStore, assets.ProfileFiles)
 	return shared.NewProfileService(profileRepository, testutil.DiscardLogger())
 }
@@ -148,7 +149,7 @@ func TestListProfilesReturnsTheSevenEmbeddedProfilesSorted(t *testing.T) {
 
 // catalogCountingProfileRepository is the real repository that counts how often the tool catalog is loaded.
 type catalogCountingProfileRepository struct {
-	sharedrepositories.ProfileRepository
+	types.ProfileRepository
 	catalogLoads int
 }
 
@@ -410,7 +411,7 @@ func TestListProfilesRejectsOverrideWithUnknownName(t *testing.T) {
 func TestGetProfileReturnsLoadingErrorWhenStorageFails(t *testing.T) {
 	testCases := []struct {
 		name           string
-		forgeFileStore storage.FileStore
+		forgeFileStore types.FileStore
 	}{
 		{name: "override exists but cannot be read", forgeFileStore: unreadableOverrideFileStore{}},
 		{name: "existence check fails", forgeFileStore: unreadableOverrideFileStore{existsError: testutil.ErrDiskFull}},
@@ -526,7 +527,7 @@ func TestListProfilesReturnsLoadingErrorWhenOverrideFolderCannotBeListed(t *test
 	}
 	testCases := []struct {
 		name           string
-		forgeFileStore storage.FileStore
+		forgeFileStore types.FileStore
 		expectedCause  error
 	}{
 		{name: "storage fails", forgeFileStore: testutil.FailingFileStore{}, expectedCause: testutil.ErrDiskFull},

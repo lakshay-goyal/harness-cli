@@ -13,9 +13,9 @@ import (
 	"time"
 
 	design "harness_cli/internal/services/design"
+	"harness_cli/internal/types"
 
 	"harness_cli/internal/adapters/coreadapters"
-	"harness_cli/internal/adapters/eventadapters"
 	"harness_cli/internal/apperrors/designerrors"
 	"harness_cli/internal/apperrors/sharederrors"
 	"harness_cli/internal/models/designmodels"
@@ -125,12 +125,12 @@ type designCoreReply struct {
 type designFakeCoreAdapter struct {
 	replies          map[string][]designCoreReply
 	defaultProposals map[string]string
-	requests         []coreadapters.AgentRunRequest
+	requests         []types.AgentRunRequest
 	forkedFrom       []string
 	callOrder        []string
 	forkErrors       map[int]error // fork call number (1-based) → error
 	blankForkOnCall  int
-	probeStore       storage.FileStore
+	probeStore       types.FileStore
 	probePaths       []string
 	existedAtFirst   map[string]bool
 }
@@ -201,13 +201,13 @@ func (core *designFakeCoreAdapter) probeFilesOnFirstRun() {
 }
 
 // Run records the request and answers as scripted.
-func (core *designFakeCoreAdapter) Run(ctx context.Context, request coreadapters.AgentRunRequest, sink eventadapters.EventSink) (coreadapters.AgentRunResult, error) {
+func (core *designFakeCoreAdapter) Run(ctx context.Context, request types.AgentRunRequest, sink types.EventSink) (types.AgentRunResult, error) {
 	core.probeFilesOnFirstRun()
 	core.requests = append(core.requests, request)
 	key := designCoreKeyOf(request.Prompt)
 	core.callOrder = append(core.callOrder, "run "+key)
 	if key == "unknown" {
-		return coreadapters.AgentRunResult{}, errors.New("design fake core: the prompt has no known first line")
+		return types.AgentRunResult{}, errors.New("design fake core: the prompt has no known first line")
 	}
 	reply, found := core.nextReply(key)
 	if !found {
@@ -215,16 +215,16 @@ func (core *designFakeCoreAdapter) Run(ctx context.Context, request coreadapters
 	}
 	if reply.cancel != nil {
 		reply.cancel()
-		return coreadapters.AgentRunResult{}, ctx.Err()
+		return types.AgentRunResult{}, ctx.Err()
 	}
 	if reply.err != nil {
-		return coreadapters.AgentRunResult{}, reply.err
+		return types.AgentRunResult{}, reply.err
 	}
 	return designRunResult(request, reply), nil
 }
 
 // designRunResult turns a scripted reply into the result of one run.
-func designRunResult(request coreadapters.AgentRunRequest, reply designCoreReply) coreadapters.AgentRunResult {
+func designRunResult(request types.AgentRunRequest, reply designCoreReply) types.AgentRunResult {
 	sessionID := reply.sessionID
 	if sessionID == "" {
 		sessionID = request.ResumeSessionID
@@ -236,11 +236,11 @@ func designRunResult(request coreadapters.AgentRunRequest, reply designCoreReply
 	if stopReason == "" {
 		stopReason = coreadapters.StopReasonCompleted
 	}
-	result := coreadapters.AgentRunResult{
+	result := types.AgentRunResult{
 		SessionID:  sessionID,
 		StopReason: stopReason,
 		NumTurns:   3,
-		Usage:      eventadapters.Usage{Model: "claude-opus-5-5", CostUSD: reply.costUSD},
+		Usage:      types.Usage{Model: "claude-opus-5-5", CostUSD: reply.costUSD},
 	}
 	if reply.structuredOutput != "" {
 		result.StructuredOutputJSON = json.RawMessage(reply.structuredOutput)
@@ -263,8 +263,8 @@ func (core *designFakeCoreAdapter) Fork(ctx context.Context, sessionID string) (
 }
 
 // requestsWithKey returns the recorded requests of one queue key, in order.
-func (core *designFakeCoreAdapter) requestsWithKey(key string) []coreadapters.AgentRunRequest {
-	matching := []coreadapters.AgentRunRequest{}
+func (core *designFakeCoreAdapter) requestsWithKey(key string) []types.AgentRunRequest {
+	matching := []types.AgentRunRequest{}
 	for _, request := range core.requests {
 		if designCoreKeyOf(request.Prompt) == key {
 			matching = append(matching, request)
@@ -442,7 +442,7 @@ func (service *designFakeSpecLintService) LintSpec(specPath string) (designmodel
 
 // designFakeSpecReviewService reviews by hashing the spec it is given, so hashes match the record.
 type designFakeSpecReviewService struct {
-	specService  design.SpecService
+	specService  types.SpecService
 	errorsByPath map[string]error
 	hashOverride string
 	reviewedPath []string
@@ -499,7 +499,7 @@ func newDesignFakeCostService() *designFakeCostService {
 	return &designFakeCostService{errorsBySpecID: map[string]error{}}
 }
 
-func (service *designFakeCostService) PriceUsage(usage eventadapters.Usage) (float64, error) {
+func (service *designFakeCostService) PriceUsage(usage types.Usage) (float64, error) {
 	return usage.CostUSD, nil
 }
 
@@ -656,7 +656,7 @@ type designTestHarness struct {
 	costService    *designFakeCostService
 	scoringService *designFakeDesignScoringService
 	eventSink      *testutil.RecordingEventSink
-	lintRules      []lintrules.Rule
+	lintRules      []types.Rule
 	clock          func() time.Time
 	randomSource   io.Reader
 	logBuffer      *bytes.Buffer
@@ -682,7 +682,7 @@ func newDesignTestHarness(t *testing.T) *designTestHarness {
 		costService:    newDesignFakeCostService(),
 		scoringService: newDesignFakeDesignScoringService(),
 		eventSink:      &testutil.RecordingEventSink{},
-		lintRules:      []lintrules.Rule{lintrules.NewBindingsRule(), lintrules.NewDAGRule()},
+		lintRules:      []types.Rule{lintrules.NewBindingsRule(), lintrules.NewDAGRule()},
 		clock:          testutil.FixedClock(),
 		randomSource:   designTestRandomBytes(),
 		logBuffer:      &bytes.Buffer{},
@@ -700,12 +700,12 @@ func newDesignTestHarness(t *testing.T) *designTestHarness {
 }
 
 // newService builds the real design service with real S04/S05/S06 services and this spec's repository on the store.
-func (harness *designTestHarness) newService() design.DesignService {
+func (harness *designTestHarness) newService() types.DesignService {
 	specRepository := designrepositories.NewSpecRepository(harness.fileStore)
 	specService := design.NewSpecService(specRepository, testutil.DiscardLogger())
 	harness.reviewService.specService = specService
 	logger := slog.New(slog.NewJSONHandler(harness.logBuffer, &slog.HandlerOptions{Level: slog.LevelDebug}))
-	return design.NewDesignService(design.DesignServiceDependencies{
+	return design.NewDesignService(types.DesignServiceDependencies{
 		PhaseService:         harness.phaseService,
 		IntentService:        intake.NewIntentService(intakerepositories.NewIntentRepository(harness.fileStore), testutil.DiscardLogger()),
 		ResearchRepository:   researchrepositories.NewResearchRepository(harness.fileStore),
@@ -728,7 +728,7 @@ func (harness *designTestHarness) newService() design.DesignService {
 }
 
 // variantRepository returns this spec's repository on the harness memory store (for arranging and checking files).
-func (harness *designTestHarness) variantRepository() designrepositories.VariantRepository {
+func (harness *designTestHarness) variantRepository() types.VariantRepository {
 	return designrepositories.NewVariantRepository(harness.memoryStore)
 }
 

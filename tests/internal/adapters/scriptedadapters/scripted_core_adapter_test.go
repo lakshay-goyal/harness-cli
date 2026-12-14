@@ -9,10 +9,10 @@ import (
 	"unicode/utf8"
 
 	"harness_cli/internal/adapters/coreadapters"
-	"harness_cli/internal/adapters/eventadapters"
 	"harness_cli/internal/apperrors/sharederrors"
 	"harness_cli/internal/services/shared"
 	"harness_cli/internal/testutil"
+	"harness_cli/internal/types"
 )
 
 // legalResearchPrompt matches the researcher entry of core_pipeline.json.
@@ -25,7 +25,7 @@ const sendEmailPrompt = "Write node: send_email"
 const promptExcerptRunes = 80
 
 // decodeEventData decodes an event's data into a payload struct.
-func decodeEventData(t *testing.T, event eventadapters.Event, payload any) {
+func decodeEventData(t *testing.T, event types.Event, payload any) {
 	t.Helper()
 	if err := json.Unmarshal(event.Data, payload); err != nil {
 		t.Fatalf("could not decode %s data %s: %v", event.Type, event.Data, err)
@@ -33,7 +33,7 @@ func decodeEventData(t *testing.T, event eventadapters.Event, payload any) {
 }
 
 // assertEventTypes checks the sink got exactly these event types in this order.
-func assertEventTypes(t *testing.T, events []eventadapters.Event, expectedTypes []string) {
+func assertEventTypes(t *testing.T, events []types.Event, expectedTypes []string) {
 	t.Helper()
 	actualTypes := eventTypesOf(events)
 	if strings.Join(actualTypes, ",") != strings.Join(expectedTypes, ",") {
@@ -65,27 +65,27 @@ func TestScriptedCoreReplaysTheMatchingEntry(t *testing.T) {
 		t.Fatalf("expected 6 events, got %d", len(sink.Events))
 	}
 
-	var runStarted eventadapters.RunStartedData
+	var runStarted types.RunStartedData
 	decodeEventData(t, sink.Events[0], &runStarted)
 	if runStarted.ProfileName != "researcher" || runStarted.Model != testModel || runStarted.ResumeSessionID != "" {
 		t.Errorf("unexpected run_started data: %+v", runStarted)
 	}
-	var assistantText eventadapters.AssistantTextData
+	var assistantText types.AssistantTextData
 	decodeEventData(t, sink.Events[1], &assistantText)
 	if assistantText.Text != "Checking anti-spam law" {
 		t.Errorf("expected the scripted text, got %q", assistantText.Text)
 	}
-	var toolCall eventadapters.ToolCallData
+	var toolCall types.ToolCallData
 	decodeEventData(t, sink.Events[2], &toolCall)
 	if toolCall.ToolUseID != "t1" || toolCall.ToolName != "WebFetch" || compactJSON(t, toolCall.Input) != `{"url":"https://example.com/law"}` {
 		t.Errorf("unexpected tool_call data: %+v", toolCall)
 	}
-	var usage eventadapters.UsageData
+	var usage types.UsageData
 	decodeEventData(t, sink.Events[4], &usage)
 	if usage.Usage.Model != testModel || usage.Usage.InputTokens != 1200 || usage.Usage.CostUSD != 0.0315 {
 		t.Errorf("unexpected usage data: %+v", usage)
 	}
-	var runFinished eventadapters.RunFinishedData
+	var runFinished types.RunFinishedData
 	decodeEventData(t, sink.Events[5], &runFinished)
 	if runFinished.ProfileName != "researcher" || runFinished.SessionID != "sess-legal-1" || runFinished.StopReason != coreadapters.StopReasonCompleted ||
 		runFinished.NumTurns != 3 || runFinished.Usage.Model != testModel || runFinished.Usage.CostUSD != 0.0315 {
@@ -98,7 +98,7 @@ func TestScriptedCoreReplaysTheMatchingEntry(t *testing.T) {
 	if compactJSON(t, result.StructuredOutputJSON) != `{"claims":[]}` {
 		t.Errorf("expected the scripted structured output, got %s", result.StructuredOutputJSON)
 	}
-	expectedUsage := eventadapters.Usage{Model: testModel, InputTokens: 1200, OutputTokens: 300, CostUSD: 0.0315}
+	expectedUsage := types.Usage{Model: testModel, InputTokens: 1200, OutputTokens: 300, CostUSD: 0.0315}
 	if result.Usage != expectedUsage {
 		t.Errorf("expected usage %+v (blank model filled from the request), got %+v", expectedUsage, result.Usage)
 	}
@@ -341,7 +341,7 @@ func TestScriptedCoreFailureEntryEmitsErrorAndReturnsUpstream(t *testing.T) {
 	}
 	assertEventTypes(t, sink.Events, []string{"run_started", "error", "usage", "run_finished"})
 	if len(sink.Events) == 4 {
-		var runFinished eventadapters.RunFinishedData
+		var runFinished types.RunFinishedData
 		decodeEventData(t, sink.Events[3], &runFinished)
 		if runFinished.StopReason != coreadapters.StopReasonError {
 			t.Errorf("expected run_finished stop reason error, got %q", runFinished.StopReason)
@@ -378,17 +378,17 @@ func TestScriptedCoreFailureEventsCarryMessageSessionAndUsage(t *testing.T) {
 			if len(sink.Events) != 4 {
 				t.Fatalf("expected 4 events, got %v", eventTypesOf(sink.Events))
 			}
-			var errorData eventadapters.ErrorData
+			var errorData types.ErrorData
 			decodeEventData(t, sink.Events[1], &errorData)
 			if errorData.Message != "rate limited" || errorData.Code != "upstream" {
 				t.Errorf("unexpected error data: %+v", errorData)
 			}
-			var usageData eventadapters.UsageData
+			var usageData types.UsageData
 			decodeEventData(t, sink.Events[2], &usageData)
 			if usageData.Usage.CostUSD != 0.02 || usageData.Usage.InputTokens != 50 {
 				t.Errorf("expected the failure usage, got %+v", usageData.Usage)
 			}
-			var runFinished eventadapters.RunFinishedData
+			var runFinished types.RunFinishedData
 			decodeEventData(t, sink.Events[3], &runFinished)
 			if runFinished.SessionID != testCase.expectedSessionID {
 				t.Errorf("expected session id %q, got %q", testCase.expectedSessionID, runFinished.SessionID)
@@ -405,12 +405,12 @@ func TestScriptedCoreFailureEventsCarryMessageSessionAndUsage(t *testing.T) {
 
 // cancellingEventSink keeps events and cancels the run's context on one call (1-based).
 type cancellingEventSink struct {
-	events       []eventadapters.Event
+	events       []types.Event
 	cancelOnCall int
 	cancel       context.CancelFunc
 }
 
-func (sink *cancellingEventSink) Emit(event eventadapters.Event) error {
+func (sink *cancellingEventSink) Emit(event types.Event) error {
 	sink.events = append(sink.events, event)
 	if len(sink.events) == sink.cancelOnCall {
 		sink.cancel()
@@ -419,7 +419,7 @@ func (sink *cancellingEventSink) Emit(event eventadapters.Event) error {
 }
 
 // assertAborted checks a cancelled run returned stop reason aborted and the context's error.
-func assertAborted(t *testing.T, result coreadapters.AgentRunResult, err error) {
+func assertAborted(t *testing.T, result types.AgentRunResult, err error) {
 	t.Helper()
 	if !errors.Is(err, context.Canceled) {
 		t.Errorf("expected context.Canceled, got %v", err)
@@ -670,7 +670,7 @@ const concurrentRunLimit = 8
 
 // concurrentRun is one worker's call; each worker has its own sink (S03 D23).
 type concurrentRun struct {
-	core      coreadapters.CoreAdapter
+	core      types.CoreAdapter
 	sink      *testutil.RecordingEventSink
 	sessionID string
 }

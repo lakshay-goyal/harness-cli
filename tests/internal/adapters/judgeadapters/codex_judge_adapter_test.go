@@ -13,43 +13,42 @@ import (
 	"time"
 	"unicode/utf8"
 
-	"harness_cli/internal/adapters/eventadapters"
 	"harness_cli/internal/adapters/judgeadapters"
-	"harness_cli/internal/adapters/processadapters"
 	"harness_cli/internal/apperrors/sharederrors"
 	"harness_cli/internal/apperrors/verifyerrors"
+	"harness_cli/internal/types"
 )
 
 // codexJudgeInvalidRequestCases lists requests that both judges must reject, with the field they name.
 func codexJudgeInvalidRequestCases() []struct {
 	name          string
-	change        func(request *judgeadapters.JudgeRequest)
+	change        func(request *types.JudgeRequest)
 	expectedField string
 } {
 	return []struct {
 		name          string
-		change        func(request *judgeadapters.JudgeRequest)
+		change        func(request *types.JudgeRequest)
 		expectedField string
 	}{
-		{"empty run id", func(r *judgeadapters.JudgeRequest) { r.RunID = "" }, "run_id"},
-		{"path in run id", func(r *judgeadapters.JudgeRequest) { r.RunID = "../x" }, "run_id"},
-		{"run id of 101 characters", func(r *judgeadapters.JudgeRequest) { r.RunID = strings.Repeat("a", 101) }, "run_id"},
-		{"run id starting with a dot", func(r *judgeadapters.JudgeRequest) { r.RunID = ".hidden" }, "run_id"},
-		{"run id starting with a dash", func(r *judgeadapters.JudgeRequest) { r.RunID = "-flag" }, "run_id"},
-		{"run id with a space", func(r *judgeadapters.JudgeRequest) { r.RunID = "a b" }, "run_id"},
-		{"run id with unicode", func(r *judgeadapters.JudgeRequest) { r.RunID = "run-é" }, "run_id"},
-		{"run id with a trailing newline", func(r *judgeadapters.JudgeRequest) { r.RunID = "run-1\n" }, "run_id"},
-		{"blank rubric", func(r *judgeadapters.JudgeRequest) { r.RubricText = "  " }, "rubric_text"},
-		{"materials array", func(r *judgeadapters.JudgeRequest) { r.MaterialsJSON = json.RawMessage(`[1]`) }, "materials"},
-		{"materials string", func(r *judgeadapters.JudgeRequest) { r.MaterialsJSON = json.RawMessage(`"x"`) }, "materials"},
-		{"materials broken", func(r *judgeadapters.JudgeRequest) { r.MaterialsJSON = json.RawMessage(`{bad`) }, "materials"},
-		{"materials empty", func(r *judgeadapters.JudgeRequest) { r.MaterialsJSON = nil }, "materials"},
-		{"materials null", func(r *judgeadapters.JudgeRequest) { r.MaterialsJSON = json.RawMessage(`null`) }, "materials"},
-		{"materials with trailing garbage", func(r *judgeadapters.JudgeRequest) { r.MaterialsJSON = json.RawMessage(`{} {}`) }, "materials"},
-		{"schema empty", func(r *judgeadapters.JudgeRequest) { r.OutputSchemaJSON = nil }, "output_schema"},
-		{"schema true", func(r *judgeadapters.JudgeRequest) { r.OutputSchemaJSON = json.RawMessage(`true`) }, "output_schema"},
-		{"schema array", func(r *judgeadapters.JudgeRequest) { r.OutputSchemaJSON = json.RawMessage(`[1]`) }, "output_schema"},
-		{"schema null", func(r *judgeadapters.JudgeRequest) { r.OutputSchemaJSON = json.RawMessage(`null`) }, "output_schema"},
+		{"empty run id", func(r *types.JudgeRequest) { r.RunID = "" }, "run_id"},
+		{"path in run id", func(r *types.JudgeRequest) { r.RunID = "../x" }, "run_id"},
+		{"run id of 101 characters", func(r *types.JudgeRequest) { r.RunID = strings.Repeat("a", 101) }, "run_id"},
+		{"run id starting with a dot", func(r *types.JudgeRequest) { r.RunID = ".hidden" }, "run_id"},
+		{"run id starting with a dash", func(r *types.JudgeRequest) { r.RunID = "-flag" }, "run_id"},
+		{"run id with a space", func(r *types.JudgeRequest) { r.RunID = "a b" }, "run_id"},
+		{"run id with unicode", func(r *types.JudgeRequest) { r.RunID = "run-é" }, "run_id"},
+		{"run id with a trailing newline", func(r *types.JudgeRequest) { r.RunID = "run-1\n" }, "run_id"},
+		{"blank rubric", func(r *types.JudgeRequest) { r.RubricText = "  " }, "rubric_text"},
+		{"materials array", func(r *types.JudgeRequest) { r.MaterialsJSON = json.RawMessage(`[1]`) }, "materials"},
+		{"materials string", func(r *types.JudgeRequest) { r.MaterialsJSON = json.RawMessage(`"x"`) }, "materials"},
+		{"materials broken", func(r *types.JudgeRequest) { r.MaterialsJSON = json.RawMessage(`{bad`) }, "materials"},
+		{"materials empty", func(r *types.JudgeRequest) { r.MaterialsJSON = nil }, "materials"},
+		{"materials null", func(r *types.JudgeRequest) { r.MaterialsJSON = json.RawMessage(`null`) }, "materials"},
+		{"materials with trailing garbage", func(r *types.JudgeRequest) { r.MaterialsJSON = json.RawMessage(`{} {}`) }, "materials"},
+		{"schema empty", func(r *types.JudgeRequest) { r.OutputSchemaJSON = nil }, "output_schema"},
+		{"schema true", func(r *types.JudgeRequest) { r.OutputSchemaJSON = json.RawMessage(`true`) }, "output_schema"},
+		{"schema array", func(r *types.JudgeRequest) { r.OutputSchemaJSON = json.RawMessage(`[1]`) }, "output_schema"},
+		{"schema null", func(r *types.JudgeRequest) { r.OutputSchemaJSON = json.RawMessage(`null`) }, "output_schema"},
 	}
 }
 
@@ -61,7 +60,7 @@ func TestJudgesRejectInvalidRequests(t *testing.T) {
 			testCase.change(&request)
 			runner := codexJudgeOkRunner()
 			core := &codexJudgeFakeCoreAdapter{Result: codexJudgeCompletedResult(`{"score":1}`)}
-			judges := map[string]judgeadapters.JudgeAdapter{
+			judges := map[string]types.JudgeAdapter{
 				"codex": judgeadapters.NewCodexJudgeAdapter("codex", runner),
 				"core":  judgeadapters.NewCoreJudgeAdapter(core, codexJudgeProfile()),
 			}
@@ -98,7 +97,7 @@ func TestJudgesAcceptEdgeValidRequestsAndNameFirstBadField(t *testing.T) {
 	})
 
 	t.Run("run id is named before the other bad fields", func(t *testing.T) {
-		request := judgeadapters.JudgeRequest{RunID: "", RubricText: "", MaterialsJSON: json.RawMessage(`[`), OutputSchemaJSON: json.RawMessage(`[`)}
+		request := types.JudgeRequest{RunID: "", RubricText: "", MaterialsJSON: json.RawMessage(`[`), OutputSchemaJSON: json.RawMessage(`[`)}
 
 		_, err := judgeadapters.NewCodexJudgeAdapter("codex", codexJudgeOkRunner()).Judge(context.Background(), request)
 
@@ -239,7 +238,7 @@ garbage line
 func TestCodexJudgeReturnsVerdictAndSummedUsage(t *testing.T) {
 	runner := codexJudgeOkRunner()
 	runner.VerdictContent = "{ \"score\": 4 }\n"
-	runner.Result = processadapters.ProcessResult{Stdout: []byte(codexJudgeUsageStdout)}
+	runner.Result = types.ProcessResult{Stdout: []byte(codexJudgeUsageStdout)}
 
 	result, err := judgeadapters.NewCodexJudgeAdapter("codex", runner).Judge(context.Background(), codexJudgeValidRequest())
 
@@ -249,7 +248,7 @@ func TestCodexJudgeReturnsVerdictAndSummedUsage(t *testing.T) {
 	if string(result.VerdictJSON) != `{"score":4}` || result.ModelFamily != "openai" || result.FellBack {
 		t.Errorf("unexpected result: %+v", result)
 	}
-	expectedUsage := eventadapters.Usage{Model: "codex-default", InputTokens: 2500, CacheReadTokens: 100, OutputTokens: 320, CostUSD: 0}
+	expectedUsage := types.Usage{Model: "codex-default", InputTokens: 2500, CacheReadTokens: 100, OutputTokens: 320, CostUSD: 0}
 	if result.Usage != expectedUsage {
 		t.Errorf("expected usage %+v, got %+v", expectedUsage, result.Usage)
 	}
@@ -276,7 +275,7 @@ func TestCodexJudgeReadsOddJSONLShapes(t *testing.T) {
 	for _, testCase := range testCases {
 		t.Run(testCase.name, func(t *testing.T) {
 			runner := codexJudgeOkRunner()
-			runner.Result = processadapters.ProcessResult{Stdout: []byte(testCase.stdout), StdoutTruncated: testCase.truncated}
+			runner.Result = types.ProcessResult{Stdout: []byte(testCase.stdout), StdoutTruncated: testCase.truncated}
 
 			result, err := judgeadapters.NewCodexJudgeAdapter("codex", runner).Judge(context.Background(), codexJudgeValidRequest())
 
@@ -336,21 +335,21 @@ func TestCodexJudgeFailuresReturnJudgeFailed(t *testing.T) {
 	longMessage := strings.Repeat("é", 500)
 	testCases := []struct {
 		name           string
-		result         processadapters.ProcessResult
+		result         types.ProcessResult
 		verdictFile    bool
 		expectedExit   int
 		expectedDetail string
 	}{
-		{name: "last non-blank stderr line", result: processadapters.ProcessResult{ExitCode: 1, Stderr: []byte("warn\nNot logged in\n\n")}, expectedExit: 1, expectedDetail: "Not logged in"},
-		{name: "turn.failed with exit 0", result: processadapters.ProcessResult{Stdout: []byte(`{"type":"turn.failed","error":{"message":"quota"}}` + "\n")}, expectedExit: 0, expectedDetail: "quota"},
-		{name: "the first failure event wins", result: processadapters.ProcessResult{Stdout: []byte(`{"type":"turn.failed","error":{"message":"quota"}}` + "\n" + `{"type":"error","message":"later"}` + "\n")}, expectedExit: 0, expectedDetail: "quota"},
-		{name: "error event with exit 0", result: processadapters.ProcessResult{Stdout: []byte(`{"type":"error","message":"stream broke"}` + "\n")}, expectedExit: 0, expectedDetail: "stream broke"},
-		{name: "turn.failed wins over a valid verdict file", result: processadapters.ProcessResult{Stdout: []byte(`{"type":"turn.failed","error":{"message":"quota"}}` + "\n")}, verdictFile: true, expectedExit: 0, expectedDetail: "quota"},
-		{name: "non-zero exit wins over a valid verdict file", result: processadapters.ProcessResult{ExitCode: 2, Stderr: []byte("late failure\n")}, verdictFile: true, expectedExit: 2, expectedDetail: "late failure"},
-		{name: "killed by a signal", result: processadapters.ProcessResult{ExitCode: -1, Stderr: []byte("killed\n")}, expectedExit: -1, expectedDetail: "killed"},
-		{name: "empty error message falls back to stderr", result: processadapters.ProcessResult{Stdout: []byte(`{"type":"error","message":""}` + "\n"), Stderr: []byte("real reason\n"), ExitCode: 1}, expectedExit: 1, expectedDetail: "real reason"},
-		{name: "500 unicode characters are cut to 200", result: processadapters.ProcessResult{Stdout: []byte(`{"type":"turn.failed","error":{"message":"` + longMessage + `"}}` + "\n")}, expectedExit: 0, expectedDetail: strings.Repeat("é", 200)},
-		{name: "no detail at all", result: processadapters.ProcessResult{ExitCode: 5}, expectedExit: 5, expectedDetail: ""},
+		{name: "last non-blank stderr line", result: types.ProcessResult{ExitCode: 1, Stderr: []byte("warn\nNot logged in\n\n")}, expectedExit: 1, expectedDetail: "Not logged in"},
+		{name: "turn.failed with exit 0", result: types.ProcessResult{Stdout: []byte(`{"type":"turn.failed","error":{"message":"quota"}}` + "\n")}, expectedExit: 0, expectedDetail: "quota"},
+		{name: "the first failure event wins", result: types.ProcessResult{Stdout: []byte(`{"type":"turn.failed","error":{"message":"quota"}}` + "\n" + `{"type":"error","message":"later"}` + "\n")}, expectedExit: 0, expectedDetail: "quota"},
+		{name: "error event with exit 0", result: types.ProcessResult{Stdout: []byte(`{"type":"error","message":"stream broke"}` + "\n")}, expectedExit: 0, expectedDetail: "stream broke"},
+		{name: "turn.failed wins over a valid verdict file", result: types.ProcessResult{Stdout: []byte(`{"type":"turn.failed","error":{"message":"quota"}}` + "\n")}, verdictFile: true, expectedExit: 0, expectedDetail: "quota"},
+		{name: "non-zero exit wins over a valid verdict file", result: types.ProcessResult{ExitCode: 2, Stderr: []byte("late failure\n")}, verdictFile: true, expectedExit: 2, expectedDetail: "late failure"},
+		{name: "killed by a signal", result: types.ProcessResult{ExitCode: -1, Stderr: []byte("killed\n")}, expectedExit: -1, expectedDetail: "killed"},
+		{name: "empty error message falls back to stderr", result: types.ProcessResult{Stdout: []byte(`{"type":"error","message":""}` + "\n"), Stderr: []byte("real reason\n"), ExitCode: 1}, expectedExit: 1, expectedDetail: "real reason"},
+		{name: "500 unicode characters are cut to 200", result: types.ProcessResult{Stdout: []byte(`{"type":"turn.failed","error":{"message":"` + longMessage + `"}}` + "\n")}, expectedExit: 0, expectedDetail: strings.Repeat("é", 200)},
+		{name: "no detail at all", result: types.ProcessResult{ExitCode: 5}, expectedExit: 5, expectedDetail: ""},
 	}
 	for _, testCase := range testCases {
 		t.Run(testCase.name, func(t *testing.T) {
@@ -432,7 +431,7 @@ func TestCodexJudgeTimeoutAndCancel(t *testing.T) {
 
 	t.Run("a cancelled caller gets context.Canceled", func(t *testing.T) {
 		ctx, cancel := context.WithCancel(context.Background())
-		runner := &codexJudgeFakeProcessRunner{RunError: context.Canceled, BeforeReturn: func(request processadapters.ProcessRequest) { cancel() }}
+		runner := &codexJudgeFakeProcessRunner{RunError: context.Canceled, BeforeReturn: func(request types.ProcessRequest) { cancel() }}
 
 		_, err := judgeadapters.NewCodexJudgeAdapter("codex", runner).Judge(ctx, codexJudgeValidRequest())
 
@@ -445,7 +444,7 @@ func TestCodexJudgeTimeoutAndCancel(t *testing.T) {
 	t.Run("a deadline set by the caller is not ErrJudgeTimedOut", func(t *testing.T) {
 		ctx, cancel := context.WithTimeout(context.Background(), time.Millisecond)
 		defer cancel()
-		runner := &codexJudgeFakeProcessRunner{RunError: context.DeadlineExceeded, BeforeReturn: func(request processadapters.ProcessRequest) { <-ctx.Done() }}
+		runner := &codexJudgeFakeProcessRunner{RunError: context.DeadlineExceeded, BeforeReturn: func(request types.ProcessRequest) { <-ctx.Done() }}
 
 		_, err := judgeadapters.NewCodexJudgeAdapter("codex", runner).Judge(ctx, codexJudgeValidRequest())
 

@@ -11,6 +11,7 @@ import (
 	"harness_cli/internal/apperrors/sharederrors"
 	"harness_cli/internal/apperrors/verifyerrors"
 	"harness_cli/internal/models/designmodels"
+	"harness_cli/internal/types"
 )
 
 // The names of the thresholds an agent node can set, and their defaults (R16).
@@ -81,7 +82,7 @@ func trajectoryErrorIsCancel(ctx context.Context, err error) bool {
 }
 
 // trajectoryIsInfra reports whether the run could not be recorded or ended in error or abort (R06).
-func trajectoryIsInfra(trajectory AgentTrajectory) bool {
+func trajectoryIsInfra(trajectory types.AgentTrajectory) bool {
 	if trajectory.InfraReason != "" {
 		return true
 	}
@@ -89,7 +90,7 @@ func trajectoryIsInfra(trajectory AgentTrajectory) bool {
 }
 
 // trajectoryInfraReason writes why a run counts as infra.
-func trajectoryInfraReason(trajectory AgentTrajectory) string {
+func trajectoryInfraReason(trajectory types.AgentTrajectory) string {
 	if trajectory.InfraReason != "" {
 		return fmt.Sprintf("run %s: could not be recorded: %q", trajectory.RunID, trajectory.InfraReason)
 	}
@@ -102,7 +103,7 @@ func trajectoryPassedDeterministicChecks(evaluation trajectoryEvaluation) bool {
 }
 
 // trajectoryNeedsJudging reports whether a run's tool calls go to the judge (R12).
-func trajectoryNeedsJudging(evaluation trajectoryEvaluation, subgoals []Subgoal) bool {
+func trajectoryNeedsJudging(evaluation trajectoryEvaluation, subgoals []types.Subgoal) bool {
 	if !trajectoryPassedDeterministicChecks(evaluation) || evaluation.ToolCalls == 0 {
 		return false
 	}
@@ -110,7 +111,7 @@ func trajectoryNeedsJudging(evaluation trajectoryEvaluation, subgoals []Subgoal)
 }
 
 // trajectoryHasSGSubgoal reports whether any subgoal comes from a success criterion (not the fixed recover_from_error one).
-func trajectoryHasSGSubgoal(subgoals []Subgoal) bool {
+func trajectoryHasSGSubgoal(subgoals []types.Subgoal) bool {
 	for _, subgoal := range subgoals {
 		if subgoal.ID != RecoverFromErrorSubgoal {
 			return true
@@ -135,7 +136,7 @@ type trajectoryVerdict struct {
 const maxTrajectoryReasonLength = 500
 
 // guardVerdictMatchesSegment decodes a verdict and checks it answers each segment step once, with a listed subgoal (R13).
-func guardVerdictMatchesSegment(verdictJSON json.RawMessage, segment []int, subgoals []Subgoal) (map[int]trajectoryVerdictStep, error) {
+func guardVerdictMatchesSegment(verdictJSON json.RawMessage, segment []int, subgoals []types.Subgoal) (map[int]trajectoryVerdictStep, error) {
 	var verdict trajectoryVerdict
 	if err := json.Unmarshal(verdictJSON, &verdict); err != nil {
 		return nil, verifyerrors.NewErrTrajectoryVerdictInvalid(fmt.Sprintf("the verdict is not valid JSON: %s", err))
@@ -163,7 +164,7 @@ func guardVerdictMatchesSegment(verdictJSON json.RawMessage, segment []int, subg
 }
 
 // guardVerdictEntry checks one verdict entry: a listed subgoal id (or none) and a short reason.
-func guardVerdictEntry(answer trajectoryVerdictStep, subgoals []Subgoal) error {
+func guardVerdictEntry(answer trajectoryVerdictStep, subgoals []types.Subgoal) error {
 	if utf8.RuneCountInString(answer.Reason) > maxTrajectoryReasonLength {
 		return verifyerrors.NewErrTrajectoryVerdictInvalid(fmt.Sprintf("the reason for step %d is longer than %d characters", answer.Index, maxTrajectoryReasonLength))
 	}

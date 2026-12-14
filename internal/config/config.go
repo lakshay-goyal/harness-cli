@@ -11,6 +11,7 @@ import (
 	"time"
 
 	"harness_cli/internal/apperrors/sharederrors"
+	"harness_cli/internal/types"
 )
 
 // Default values used when an environment variable is not set.
@@ -40,24 +41,14 @@ const (
 // allowedLogLevels lists every value FORGE_LOG_LEVEL may have.
 var allowedLogLevels = []string{"debug", "info", "warn", "error"}
 
-// Config is every setting the application reads at startup.
-type Config struct {
-	// ForgeDirectory is the folder where Forge keeps its files (state.json, specs...).
-	ForgeDirectory string
-	// ProjectDirectory is the folder for compiled output (src/, tests/, package.json, forge.lock).
-	ProjectDirectory string
-	// LogLevel is one of: debug, info, warn, error.
-	LogLevel string
-}
-
 // Load reads the configuration from environment variables.
-func Load() (Config, error) {
+func Load() (types.Config, error) {
 	logLevel, err := ReadChoiceEnvOrDefault(LogLevelEnvName, DefaultLogLevel, allowedLogLevels)
 	if err != nil {
-		return Config{}, err
+		return types.Config{}, err
 	}
 
-	appConfig := Config{
+	appConfig := types.Config{
 		ForgeDirectory:   readEnvOrDefault(ForgeDirectoryEnvName, DefaultForgeDirectory),
 		ProjectDirectory: readEnvOrDefault(ProjectDirectoryEnvName, DefaultProjectDirectory),
 		LogLevel:         logLevel,

@@ -8,11 +8,10 @@ import (
 	"strings"
 	"time"
 
-	"harness_cli/internal/adapters/processadapters"
 	"harness_cli/internal/models/sharedmodels"
 	"harness_cli/internal/models/verifymodels"
 	"harness_cli/internal/services/shared"
-	"harness_cli/internal/storage"
+	"harness_cli/internal/types"
 )
 
 // DefaultNodeTestFileTimeout bounds one `node --test` process.
@@ -41,15 +40,9 @@ const (
 	noTestsInReportAssertion  = "report lists tests"
 )
 
-// NodeTestFileRunnerSettings are the knobs of one test file run. Zero values mean the defaults.
-type NodeTestFileRunnerSettings struct {
-	Timeout        time.Duration // <= 0 = DefaultNodeTestFileTimeout
-	MaxReportBytes int           // <= 0 = DefaultMaxNodeTestReportBytes
-}
-
 // DefaultNodeTestFileRunnerSettings returns the default settings.
-func DefaultNodeTestFileRunnerSettings() NodeTestFileRunnerSettings {
-	return NodeTestFileRunnerSettings{
+func DefaultNodeTestFileRunnerSettings() types.NodeTestFileRunnerSettings {
+	return types.NodeTestFileRunnerSettings{
 		Timeout:        DefaultNodeTestFileTimeout,
 		MaxReportBytes: DefaultMaxNodeTestReportBytes,
 	}
@@ -57,13 +50,13 @@ func DefaultNodeTestFileRunnerSettings() NodeTestFileRunnerSettings {
 
 // NodeTestFileRunner runs one TypeScript test file with `node --test` and reads its JUnit report.
 type NodeTestFileRunner struct {
-	nodeRunner       processadapters.NodeRunner
-	projectFileStore storage.FileStore
-	settings         NodeTestFileRunnerSettings
+	nodeRunner       types.NodeRunner
+	projectFileStore types.FileStore
+	settings         types.NodeTestFileRunnerSettings
 }
 
 // NewNodeTestFileRunner builds a runner that starts node in projectFileStore.RootDirectory().
-func NewNodeTestFileRunner(nodeRunner processadapters.NodeRunner, projectFileStore storage.FileStore, settings NodeTestFileRunnerSettings) *NodeTestFileRunner {
+func NewNodeTestFileRunner(nodeRunner types.NodeRunner, projectFileStore types.FileStore, settings types.NodeTestFileRunnerSettings) *NodeTestFileRunner {
 	return &NodeTestFileRunner{
 		nodeRunner:       nodeRunner,
 		projectFileStore: projectFileStore,
@@ -123,12 +116,12 @@ func (runner *NodeTestFileRunner) checkTestFileExists(testFilePath string) (veri
 }
 
 // buildRunRequest returns the node request for one test file.
-func (runner *NodeTestFileRunner) buildRunRequest(testFilePath string) processadapters.NodeRunRequest {
+func (runner *NodeTestFileRunner) buildRunRequest(testFilePath string) types.NodeRunRequest {
 	timeout := runner.settings.Timeout
 	if timeout <= 0 {
 		timeout = DefaultNodeTestFileTimeout
 	}
-	return processadapters.NodeRunRequest{
+	return types.NodeRunRequest{
 		Directory:   runner.projectFileStore.RootDirectory(),
 		Arguments:   NodeTestArguments(testFilePath),
 		Environment: nil,
@@ -137,7 +130,7 @@ func (runner *NodeTestFileRunner) buildRunRequest(testFilePath string) processad
 }
 
 // buildResultFromRun checks the size of node's report, parses it and classifies it.
-func (runner *NodeTestFileRunner) buildResultFromRun(testFilePath string, runResult processadapters.NodeRunResult) verifymodels.NodeResult {
+func (runner *NodeTestFileRunner) buildResultFromRun(testFilePath string, runResult types.NodeRunResult) verifymodels.NodeResult {
 	maxReportBytes := runner.settings.MaxReportBytes
 	if maxReportBytes <= 0 {
 		maxReportBytes = DefaultMaxNodeTestReportBytes
@@ -162,7 +155,7 @@ func (runner *NodeTestFileRunner) buildResultFromRun(testFilePath string, runRes
 
 // buildFileLevelResult handles a report that holds only one case named after the file.
 // That means the file crashed before its tests ran, or it defines no tests. It is never a pass.
-func buildFileLevelResult(report NodeTestReport, testFilePath string) (verifymodels.NodeResult, bool) {
+func buildFileLevelResult(report types.NodeTestReport, testFilePath string) (verifymodels.NodeResult, bool) {
 	if len(report.Cases) != 1 {
 		return verifymodels.NodeResult{}, false
 	}
@@ -178,7 +171,7 @@ func buildFileLevelResult(report NodeTestReport, testFilePath string) (verifymod
 }
 
 // buildResultFromCases combines the case statuses into one status, the failures and the metrics.
-func buildResultFromCases(report NodeTestReport) verifymodels.NodeResult {
+func buildResultFromCases(report types.NodeTestReport) verifymodels.NodeResult {
 	result := verifymodels.NodeResult{}
 	if len(report.Cases) == 0 {
 		return nodeResultWithFailure(sharedmodels.CheckStatusUnknown, noTestsInReportAssertion, "report lists no tests")

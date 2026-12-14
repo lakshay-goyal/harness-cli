@@ -9,11 +9,11 @@ import (
 	"testing"
 
 	bench "harness_cli/internal/services/bench"
+	"harness_cli/internal/types"
 
 	"harness_cli/internal/models/benchmodels"
 	"harness_cli/internal/models/researchmodels"
 	"harness_cli/internal/models/sharedmodels"
-	"harness_cli/internal/repositories/benchrepositories"
 	"harness_cli/internal/repositories/designrepositories"
 	"harness_cli/internal/repositories/intakerepositories"
 	"harness_cli/internal/repositories/researchrepositories"
@@ -65,7 +65,7 @@ func (repository *scorecardTestTaskRepository) FindPersona(path string) (*shared
 
 // scorecardTestRecordingStore counts every write, append and delete that reaches the store below it.
 type scorecardTestRecordingStore struct {
-	storage.FileStore
+	types.FileStore
 	changeCount int
 }
 
@@ -101,20 +101,20 @@ func (verifier *scorecardTestVerifier) VerifyClaims(ctx context.Context, claims 
 }
 
 // CheckClaim remembers the claim and returns the prepared sources, or the prepared error.
-func (verifier *scorecardTestVerifier) CheckClaim(ctx context.Context, claim researchmodels.Claim) (research.ClaimCheck, error) {
+func (verifier *scorecardTestVerifier) CheckClaim(ctx context.Context, claim researchmodels.Claim) (types.ClaimCheck, error) {
 	verifier.checkedClaimIDs = append(verifier.checkedClaimIDs, claim.ID)
 	if verifier.failWith != nil && verifier.failOnClaimID == claim.ID {
-		return research.ClaimCheck{}, verifier.failWith
+		return types.ClaimCheck{}, verifier.failWith
 	}
 	outcomes, hasOutcomes := verifier.sourceOutcomes[claim.ID]
 	if !hasOutcomes {
 		outcomes = []string{research.SourceOutcomeSupported}
 	}
-	sources := []research.SourceCheck{}
+	sources := []types.SourceCheck{}
 	for _, outcome := range outcomes {
-		sources = append(sources, research.SourceCheck{URL: "https://example.test/page", Outcome: outcome})
+		sources = append(sources, types.SourceCheck{URL: "https://example.test/page", Outcome: outcome})
 	}
-	return research.ClaimCheck{Claim: claim, Sources: sources}, nil
+	return types.ClaimCheck{Claim: claim, Sources: sources}, nil
 }
 
 // scorecardTestNetworkError is an error with exit code 9, like a verifier whose network is down.
@@ -129,7 +129,7 @@ func (scorecardTestNetworkError) ExitCode() int { return 9 }
 // scorecardTestWorld holds the fakes behind one BenchScorecardService under test.
 type scorecardTestWorld struct {
 	runDirectory      string
-	taskSet           benchrepositories.BenchTaskRepository
+	taskSet           types.BenchTaskRepository
 	taskRepository    *scorecardTestTaskRepository
 	verifier          *scorecardTestVerifier
 	innerStores       map[string]*storage.MemoryFileStore
@@ -182,7 +182,7 @@ func (world *scorecardTestWorld) changeCount(taskID string) int {
 }
 
 // openTaskArtifacts is the OpenTaskArtifacts dependency: real repositories over the task's recording store.
-func (world *scorecardTestWorld) openTaskArtifacts(forgeDirectory string) bench.ScorecardTaskArtifacts {
+func (world *scorecardTestWorld) openTaskArtifacts(forgeDirectory string) types.ScorecardTaskArtifacts {
 	world.openedForgeDirs = append(world.openedForgeDirs, forgeDirectory)
 	if world.afterOpenHook != nil {
 		world.afterOpenHook(forgeDirectory)
@@ -192,7 +192,7 @@ func (world *scorecardTestWorld) openTaskArtifacts(forgeDirectory string) bench.
 	}
 	recordingStore := &scorecardTestRecordingStore{FileStore: world.innerStores[forgeDirectory]}
 	world.recordingStores[forgeDirectory] = recordingStore
-	return bench.ScorecardTaskArtifacts{
+	return types.ScorecardTaskArtifacts{
 		ProjectRepository:    sharedrepositories.NewProjectRepository(recordingStore),
 		IntentRepository:     intakerepositories.NewIntentRepository(recordingStore),
 		ResearchRepository:   researchrepositories.NewResearchRepository(recordingStore),
@@ -204,9 +204,9 @@ func (world *scorecardTestWorld) openTaskArtifacts(forgeDirectory string) bench.
 }
 
 // dependencies returns the service dependencies wired to this world.
-func (world *scorecardTestWorld) dependencies() bench.BenchScorecardDependencies {
-	return bench.BenchScorecardDependencies{
-		OpenBenchTasks: func(tasksDirectory string) benchrepositories.BenchTaskRepository {
+func (world *scorecardTestWorld) dependencies() types.BenchScorecardDependencies {
+	return types.BenchScorecardDependencies{
+		OpenBenchTasks: func(tasksDirectory string) types.BenchTaskRepository {
 			world.openedTaskSetDirs = append(world.openedTaskSetDirs, tasksDirectory)
 			return world.taskSet
 		},
@@ -216,7 +216,7 @@ func (world *scorecardTestWorld) dependencies() bench.BenchScorecardDependencies
 }
 
 // newService builds the service with a discard logger and the fixed clock.
-func (world *scorecardTestWorld) newService() bench.BenchScorecardService {
+func (world *scorecardTestWorld) newService() types.BenchScorecardService {
 	return bench.NewBenchScorecardService(world.dependencies(), testutil.DiscardLogger(), testutil.FixedClock())
 }
 
@@ -230,8 +230,8 @@ func (world *scorecardTestWorld) addCompleteTask(t *testing.T, taskID string) *b
 }
 
 // scorecardTestRequest is a request for the whole task set on the default run directory.
-func scorecardTestRequest(taskIDs ...string) bench.ScoreRunRequest {
-	return bench.ScoreRunRequest{RunDirectory: scorecardTestRunDirectory, TaskIDs: taskIDs}
+func scorecardTestRequest(taskIDs ...string) types.ScoreRunRequest {
+	return types.ScoreRunRequest{RunDirectory: scorecardTestRunDirectory, TaskIDs: taskIDs}
 }
 
 // scorecardTestFindRow returns the row of a task id, or stops the test.
@@ -285,7 +285,7 @@ func scorecardTestRequireBlockedRow(t *testing.T, row benchmodels.ScorecardTask,
 
 // scorecardTestExistsFailingStore is a FileStore whose FileExists always fails.
 type scorecardTestExistsFailingStore struct {
-	storage.FileStore
+	types.FileStore
 }
 
 // FileExists fails like a folder without the right to look inside.

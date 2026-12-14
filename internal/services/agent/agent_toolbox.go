@@ -3,19 +3,10 @@ package agent
 import (
 	"context"
 	"encoding/json"
-	"log/slog"
 
 	"harness_cli/internal/adapters/openrouteradapters"
 	"harness_cli/internal/apperrors/agenterrors"
-	"harness_cli/internal/repositories/researchrepositories"
-	"harness_cli/internal/services/build"
-	"harness_cli/internal/services/design"
-	"harness_cli/internal/services/intake"
-	"harness_cli/internal/services/monitor"
-	"harness_cli/internal/services/research"
-	"harness_cli/internal/services/shared"
-	"harness_cli/internal/services/simulate"
-	"harness_cli/internal/services/verify"
+	"harness_cli/internal/types"
 )
 
 // MaxToolResultLength bounds what one tool result adds to the conversation. Longer results are cut and say so;
@@ -25,57 +16,21 @@ const MaxToolResultLength = 12000
 // ToolResultCutNotice ends a result that was cut.
 const ToolResultCutNotice = "\n… (cut; read the rest with read_project_file using offset and limit, or narrow grep_project / list_project_files)"
 
-// ToolboxDependencies are the phase services the agent's tools call. They are the same services the old
-// one-command-per-phase CLI called, so the agent and the hidden commands share one implementation.
-type ToolboxDependencies struct {
-	ProjectService       shared.ProjectService
-	PhaseService         shared.PhaseService
-	IntentService        intake.IntentService
-	IntakeService        intake.IntakeService
-	ResearchFacetService research.ResearchFacetService
-	ResearchRepository   researchrepositories.ResearchRepository
-	QuoteVerifierService research.QuoteVerifierService
-	GapService           research.GapService
-	DesignService        design.DesignService
-	SpecService          design.SpecService
-	SpecLintService      design.SpecLintService
-	SpecDiagramService   design.SpecDiagramService
-	BuildService         build.BuildService
-	SecretEnvFileService build.SecretEnvFileService
-	FixLoopService       verify.FixLoopService
-	SimulationService    simulate.SimulationService
-	AcceptanceService    verify.AcceptanceService
-	ReportRenderService  monitor.ReportRenderService
-	SavedAnswerService   intake.SavedAnswerService // .forge/answers.json: ask_user reuses and saves answers
-	MemoryService        MemoryService             // remember and forget_memory; nil means memory is off
-	Logger               *slog.Logger
-}
-
-// ToolboxSettings are fixed for the process.
-type ToolboxSettings struct {
-	ProjectDirectory string // absolute; read_project_file never leaves it
-	// MaxGrepFilesSearched bounds how many files one grep_project call reads; 0 means maxGrepFilesSearched.
-	MaxGrepFilesSearched int
-}
-
-// ToolHandler runs one tool with its decoded arguments and returns what to show the model.
-type ToolHandler func(ctx context.Context, arguments json.RawMessage, prompter shared.Prompter) (any, error)
-
 // agentTool is one tool: what the model sees and the code that runs it.
 type agentTool struct {
-	definition openrouteradapters.ToolDefinition
-	handler    ToolHandler
+	definition types.ToolDefinition
+	handler    types.ToolHandler
 }
 
 // Toolbox holds every tool of the agent, in the order the model sees them.
 type Toolbox struct {
-	dependencies ToolboxDependencies
-	settings     ToolboxSettings
+	dependencies types.ToolboxDependencies
+	settings     types.ToolboxSettings
 	tools        []agentTool
 }
 
 // NewToolbox builds the tools. The list below is the whole surface the agent can act through.
-func NewToolbox(dependencies ToolboxDependencies, settings ToolboxSettings) *Toolbox {
+func NewToolbox(dependencies types.ToolboxDependencies, settings types.ToolboxSettings) *Toolbox {
 	toolbox := &Toolbox{dependencies: dependencies, settings: settings}
 	toolbox.tools = []agentTool{
 		toolbox.newTool("project_status", projectStatusDescription, noArgumentsSchema, toolbox.projectStatus),
@@ -105,7 +60,7 @@ func NewToolbox(dependencies ToolboxDependencies, settings ToolboxSettings) *Too
 }
 
 // newTool pairs a definition with its handler.
-func (toolbox *Toolbox) newTool(name string, description string, schema string, handler ToolHandler) agentTool {
+func (toolbox *Toolbox) newTool(name string, description string, schema string, handler types.ToolHandler) agentTool {
 	return agentTool{definition: openrouteradapters.NewToolDefinition(name, description, json.RawMessage(schema)), handler: handler}
 }
 
@@ -119,8 +74,8 @@ func (toolbox *Toolbox) Names() []string {
 }
 
 // Definitions lists what the model sees of every tool.
-func (toolbox *Toolbox) Definitions() []openrouteradapters.ToolDefinition {
-	definitions := []openrouteradapters.ToolDefinition{}
+func (toolbox *Toolbox) Definitions() []types.ToolDefinition {
+	definitions := []types.ToolDefinition{}
 	for _, tool := range toolbox.tools {
 		definitions = append(definitions, tool.definition)
 	}
@@ -129,7 +84,7 @@ func (toolbox *Toolbox) Definitions() []openrouteradapters.ToolDefinition {
 
 // Run runs one tool call and turns its outcome into text for the model. A failing tool is not a failed turn: the
 // model reads the error and decides what to do next.
-func (toolbox *Toolbox) Run(ctx context.Context, call ToolCall, prompter shared.Prompter) ToolResult {
+func (toolbox *Toolbox) Run(ctx context.Context, call types.ToolCall, prompter types.Prompter) types.ToolResult {
 	tool, found := toolbox.findTool(call.Name)
 	if !found {
 		return errorToolResult(agenterrors.NewErrUnknownAgentTool(call.Name))
@@ -143,7 +98,7 @@ func (toolbox *Toolbox) Run(ctx context.Context, call ToolCall, prompter shared.
 		toolbox.dependencies.Logger.Warn("agent tool failed", "tool", call.Name, "error", err)
 		return errorToolResult(err)
 	}
-	return ToolResult{Text: encodeToolOutput(output)}
+	return types.ToolResult{Text: encodeToolOutput(output)}
 }
 
 // findTool returns the tool with this name.
@@ -157,8 +112,8 @@ func (toolbox *Toolbox) findTool(name string) (agentTool, bool) {
 }
 
 // errorToolResult turns an error into a result the model can read.
-func errorToolResult(err error) ToolResult {
-	return ToolResult{Text: "error: " + err.Error(), IsError: true}
+func errorToolResult(err error) types.ToolResult {
+	return types.ToolResult{Text: "error: " + err.Error(), IsError: true}
 }
 
 // encodeToolOutput turns a tool's output into text: strings as they are, anything else as indented JSON, cut

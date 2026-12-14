@@ -19,6 +19,7 @@ import (
 	"harness_cli/internal/repositories/verifyrepositories"
 	"harness_cli/internal/storage"
 	"harness_cli/internal/testutil"
+	"harness_cli/internal/types"
 )
 
 // The fixed names of the "complete task" fixture used by the S66 scorecard tests.
@@ -77,8 +78,8 @@ func scorecardTestNewTask(taskID string) *benchmodels.BenchTask {
 }
 
 // scorecardTestEvent builds one event line with an empty data object.
-func scorecardTestEvent(at time.Time, eventType string) eventadapters.Event {
-	return eventadapters.Event{At: at, RunID: "run-1", Type: eventType, Data: json.RawMessage(`{}`), SchemaVersion: eventadapters.CurrentEventSchemaVersion}
+func scorecardTestEvent(at time.Time, eventType string) types.Event {
+	return types.Event{At: at, RunID: "run-1", Type: eventType, Data: json.RawMessage(`{}`), SchemaVersion: eventadapters.CurrentEventSchemaVersion}
 }
 
 // scorecardTestStopOnError fails the test when a seed step failed.
@@ -90,7 +91,7 @@ func scorecardTestStopOnError(t *testing.T, step string, err error) {
 }
 
 // scorecardTestSeedState saves state.json with every phase passed, except runningPhase (when not blank) which is running.
-func scorecardTestSeedState(t *testing.T, store storage.FileStore, costUSD float64, runningPhase sharedmodels.ProjectPhase) {
+func scorecardTestSeedState(t *testing.T, store types.FileStore, costUSD float64, runningPhase sharedmodels.ProjectPhase) {
 	t.Helper()
 	phases := map[sharedmodels.ProjectPhase]sharedmodels.PhaseRecord{}
 	for _, phaseGate := range sharedmodels.PipelinePhases() {
@@ -114,7 +115,7 @@ func scorecardTestSeedState(t *testing.T, store storage.FileStore, costUSD float
 }
 
 // scorecardTestSeedIntent saves intent.yaml; "hubspot" never appears, "weekend" and "google_sheets" do.
-func scorecardTestSeedIntent(t *testing.T, store storage.FileStore) {
+func scorecardTestSeedIntent(t *testing.T, store types.FileStore) {
 	t.Helper()
 	intent := testutil.NewJobSearchIntent()
 	intent.Constraints = []string{"never post on weekends"}
@@ -122,7 +123,7 @@ func scorecardTestSeedIntent(t *testing.T, store storage.FileStore) {
 }
 
 // scorecardTestSeedEvents replaces events.jsonl with the given events.
-func scorecardTestSeedEvents(t *testing.T, store storage.FileStore, events []eventadapters.Event) {
+func scorecardTestSeedEvents(t *testing.T, store types.FileStore, events []types.Event) {
 	t.Helper()
 	scorecardTestStopOnError(t, "events.jsonl", store.DeleteFile("events.jsonl"))
 	eventRepository := sharedrepositories.NewEventRepository(store)
@@ -132,9 +133,9 @@ func scorecardTestSeedEvents(t *testing.T, store storage.FileStore, events []eve
 }
 
 // scorecardTestStandardEvents is four questions between 09:00:00 and 09:11:30 (690 seconds).
-func scorecardTestStandardEvents() []eventadapters.Event {
+func scorecardTestStandardEvents() []types.Event {
 	start := testutil.FixedTime
-	return []eventadapters.Event{
+	return []types.Event{
 		scorecardTestEvent(start, eventadapters.EventTypeRunStarted),
 		scorecardTestEvent(start.Add(1*time.Minute), eventadapters.EventTypeQuestion),
 		scorecardTestEvent(start.Add(2*time.Minute), eventadapters.EventTypeQuestion),
@@ -158,7 +159,7 @@ func scorecardTestClaim(claimID string, status string) researchmodels.Claim {
 }
 
 // scorecardTestSeedClaims replaces research/claims.jsonl with the given claims.
-func scorecardTestSeedClaims(t *testing.T, store storage.FileStore, claims []researchmodels.Claim) {
+func scorecardTestSeedClaims(t *testing.T, store types.FileStore, claims []researchmodels.Claim) {
 	t.Helper()
 	scorecardTestStopOnError(t, "claims.jsonl", store.DeleteFile(researchrepositories.ResearchClaimsFile))
 	scorecardTestStopOnError(t, "claims.jsonl", researchrepositories.NewResearchRepository(store).AppendClaims(claims))
@@ -170,14 +171,14 @@ func scorecardTestGap(gapID string, severity string, requestSays string, practic
 }
 
 // scorecardTestSeedGaps saves research/gaps.json.
-func scorecardTestSeedGaps(t *testing.T, store storage.FileStore, gaps []researchmodels.Gap) {
+func scorecardTestSeedGaps(t *testing.T, store types.FileStore, gaps []researchmodels.Gap) {
 	t.Helper()
 	gapList := &researchmodels.GapList{SchemaVersion: researchmodels.CurrentGapListSchemaVersion, Gaps: gaps}
 	scorecardTestStopOnError(t, "gaps.json", researchrepositories.NewResearchRepository(store).SaveGaps(gapList))
 }
 
 // scorecardTestSeedVariant saves variants/<letter>/variant.json and, unless lintMode says missing, lint.json.
-func scorecardTestSeedVariant(t *testing.T, store storage.FileStore, letter string, attempts int, lintMode int) {
+func scorecardTestSeedVariant(t *testing.T, store types.FileStore, letter string, attempts int, lintMode int) {
 	t.Helper()
 	variantRepository := designrepositories.NewVariantRepository(store)
 	record := &designmodels.VariantRecord{
@@ -199,7 +200,7 @@ func scorecardTestSeedVariant(t *testing.T, store storage.FileStore, letter stri
 }
 
 // scorecardTestSeedReport replaces every report with one report. A blank l4Status means the report has no L4 layer.
-func scorecardTestSeedReport(t *testing.T, store storage.FileStore, verdict string, l4Status sharedmodels.CheckStatus) {
+func scorecardTestSeedReport(t *testing.T, store types.FileStore, verdict string, l4Status sharedmodels.CheckStatus) {
 	t.Helper()
 	oldReports, err := store.ListFiles("reports")
 	scorecardTestStopOnError(t, "reports", err)
@@ -259,7 +260,7 @@ func scorecardTestLedgerEntry(at time.Time, connector string, operation string, 
 }
 
 // scorecardTestSeedSimulation saves result.json, latest.json, summary.json and ledger.jsonl of one run.
-func scorecardTestSeedSimulation(t *testing.T, store storage.FileStore, simulation scorecardTestSimulation) {
+func scorecardTestSeedSimulation(t *testing.T, store types.FileStore, simulation scorecardTestSimulation) {
 	t.Helper()
 	windowStart := time.Date(2026, 11, 23, 0, 0, 0, 0, time.UTC)
 	run := &verifymodels.SimulationRun{
@@ -303,7 +304,7 @@ func scorecardTestSeedSimulation(t *testing.T, store storage.FileStore, simulati
 // scorecardTestSeedCompleteTask saves every artifact of the fixture task. Its scores:
 // recall H1+H3 (2/3), 4 questions, gaps found 1/1, precision 1/2, citations 1/2 (C1 supported, C3 not),
 // spec validity 2/3, verified, oracle 2/2, cost 1.42, wall 690 seconds.
-func scorecardTestSeedCompleteTask(t *testing.T, store storage.FileStore) {
+func scorecardTestSeedCompleteTask(t *testing.T, store types.FileStore) {
 	t.Helper()
 	scorecardTestSeedState(t, store, 1.42, "")
 	scorecardTestSeedIntent(t, store)

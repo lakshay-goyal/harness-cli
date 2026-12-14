@@ -10,6 +10,7 @@ import (
 	"harness_cli/internal/adapters/eventadapters"
 	"harness_cli/internal/apperrors/sharederrors"
 	"harness_cli/internal/models/pipelinemodels"
+	"harness_cli/internal/types"
 )
 
 // sessionIdentifierPattern is what a session id must look like before it becomes a file name,
@@ -29,7 +30,7 @@ const (
 )
 
 // guardEventIsValid checks the run id, the type and the data of an event. Nothing is written when it fails.
-func (service *eventLogService) guardEventIsValid(event eventadapters.Event) error {
+func (service *eventLogService) guardEventIsValid(event types.Event) error {
 	if strings.TrimSpace(event.RunID) == "" {
 		return service.rejectEvent("run_id", requiredReason)
 	}
@@ -45,23 +46,23 @@ func (service *eventLogService) guardEventIsValid(event eventadapters.Event) err
 
 // guardRunFinishedIsValid decodes and checks the payload of a run_finished event: safe session
 // ids and a cost of 0 or more. For any other event type it returns an empty payload and no error.
-func (service *eventLogService) guardRunFinishedIsValid(event eventadapters.Event) (eventadapters.RunFinishedData, error) {
+func (service *eventLogService) guardRunFinishedIsValid(event types.Event) (types.RunFinishedData, error) {
 	if event.Type != eventadapters.EventTypeRunFinished {
-		return eventadapters.RunFinishedData{}, nil
+		return types.RunFinishedData{}, nil
 	}
 
-	var finishedRun eventadapters.RunFinishedData
+	var finishedRun types.RunFinishedData
 	if err := json.Unmarshal(event.Data, &finishedRun); err != nil {
-		return eventadapters.RunFinishedData{}, service.rejectEvent("data", undecodableRunFinishedText)
+		return types.RunFinishedData{}, service.rejectEvent("data", undecodableRunFinishedText)
 	}
 	if !isSafeSessionIdentifier(finishedRun.SessionID) {
-		return eventadapters.RunFinishedData{}, service.rejectEvent("session_id", unsafeSessionIDReason)
+		return types.RunFinishedData{}, service.rejectEvent("session_id", unsafeSessionIDReason)
 	}
 	if finishedRun.ResumedFromSessionID != "" && !isSafeSessionIdentifier(finishedRun.ResumedFromSessionID) {
-		return eventadapters.RunFinishedData{}, service.rejectEvent("resumed_from_session_id", unsafeSessionIDReason)
+		return types.RunFinishedData{}, service.rejectEvent("resumed_from_session_id", unsafeSessionIDReason)
 	}
 	if !isValidCost(finishedRun.Usage.CostUSD) {
-		return eventadapters.RunFinishedData{}, service.rejectEvent("usage.cost_usd", badCostReason)
+		return types.RunFinishedData{}, service.rejectEvent("usage.cost_usd", badCostReason)
 	}
 	return finishedRun, nil
 }

@@ -1,0 +1,169 @@
+package types
+
+import (
+	"context"
+
+	"harness_cli/internal/models/designmodels"
+	"harness_cli/internal/models/intakemodels"
+	"harness_cli/internal/models/sharedmodels"
+	"harness_cli/internal/requests"
+)
+
+// Prompter asks the user one typed question and returns a checked answer.
+// Implementations: cli.TerminalPrompter (a person) and adapters.AnswerFilePrompter (headless).
+// A Prompter is used by one goroutine at a time.
+type Prompter interface {
+	Ask(question sharedmodels.Question) (sharedmodels.Answer, error)
+}
+
+// ObservedEventLogService is the event log plus one listener that sees every event as it is written. The forge
+// agent's terminal UI listens, so the user sees the tool calls the phase services' own agents make (ADR 0009).
+type ObservedEventLogService interface {
+	EventLogService
+	// SetListener replaces the listener; nil stops listening. The listener must be safe to call from any
+	// goroutine, because research facets emit from RunBounded's goroutines.
+	SetListener(listener func(event Event))
+}
+
+// PhaseService moves the project through its phases. It is used by one goroutine at a time (D23):
+// each method loads, changes and saves state.json, so callers never call it from RunBounded workers.
+type PhaseService interface {
+	// CurrentState returns the saved project state, upgraded to the current version.
+	CurrentState() (*sharedmodels.ProjectState, error)
+	// StartPhase starts a phase, or resumes it when it is already running.
+	StartPhase(phase sharedmodels.ProjectPhase) error
+	// RecordGate saves one gate decision for a running phase.
+	RecordGate(gate sharedmodels.GateRecord) error
+	// CompletePhase marks a running phase passed once its gate is approved for this run.
+	CompletePhase(phase sharedmodels.ProjectPhase) error
+	// BlockPhase stops a running phase with a reason.
+	BlockPhase(phase sharedmodels.ProjectPhase, reason string) error
+	// AddBuildCost adds an amount in US dollars to the project's build cost.
+	AddBuildCost(costUSD float64) error
+	// AppendAudit adds one entry to .forge/audit.jsonl.
+	AppendAudit(entry sharedmodels.AuditEntry) error
+	// ListAudit returns every audit entry, oldest first.
+	ListAudit() ([]sharedmodels.AuditEntry, error)
+}
+
+// LoginService keeps the user's own OpenRouter API key. Forge has no shared key: every model call uses the key
+// saved here by `forge login` (ADR 0008).
+type LoginService interface {
+	// Login checks the key with OpenRouter and saves it only when OpenRouter accepts it.
+	Login(ctx context.Context, request requests.LoginRequest) (sharedmodels.Credentials, error)
+	// SavedOpenRouterAPIKey returns the saved key, or ErrNotLoggedIn when `forge login` was never run.
+	SavedOpenRouterAPIKey() (string, error)
+	// SavedAgentModel returns the model `forge login` saved, or sharedmodels.DefaultAgentModel when none is saved.
+	SavedAgentModel() string
+	// SavedFramework returns the framework `forge login` saved, or typescript when none (or an unknown one) is saved.
+	SavedFramework() string
+}
+
+// SecretScanner finds literal secrets in text.
+type SecretScanner interface {
+	FindLiteralSecrets(text string) []sharedmodels.SecretMatch // sorted by Start, merged; nil or empty both mean none
+}
+
+// ToolGateService decides every agent tool call. It never returns an error: any failure is a deny.
+type ToolGateService interface {
+	// DecideToolCall answers allow, deny or capture for one tool call, and logs the answer.
+	DecideToolCall(request sharedmodels.ToolCallRequest) sharedmodels.ToolCallDecision
+}
+
+// EventLogService is the EventSink every run writes to. It logs events, keeps session records and adds build cost.
+// It is used by one goroutine at a time; callers that fan out buffer events per worker and forward them afterwards.
+type EventLogService interface {
+	EventSink
+	// ListEvents returns the events of one run in file order (every event when runID is blank).
+	ListEvents(runID string) ([]Event, error)
+	// FindSession returns the saved record of one agent session.
+	FindSession(sessionID string) (*SessionRecord, error)
+}
+
+// CostService prices model usage and projects a workflow's monthly run cost. It does no I/O and no logging.
+type CostService interface {
+	// PriceUsage returns the USD cost of the tokens in one usage.
+	PriceUsage(usage Usage) (float64, error)
+	// ProjectMonthlyCost returns the expected monthly run cost of a spec.
+	ProjectMonthlyCost(spec *designmodels.WorkflowSpec, intent *intakemodels.IntentContract) (sharedmodels.CostProjection, error)
+}
+
+// ProjectService creates a project and reads its status.
+type ProjectService interface {
+	// InitProject puts the folder under git, writes FORGE.md and saves state.json, in that order (D15).
+	// The request must already be validated.
+	InitProject(ctx context.Context, request requests.InitProjectRequest) (sharedmodels.ProjectInitOutcome, error)
+	// GetProjectStatus returns the saved project.
+	GetProjectStatus() (*sharedmodels.ProjectState, error)
+}
+
+// ToolGateSettings are the two folders paths are checked against. Both must be absolute.
+type ToolGateSettings struct {
+	ProjectDirectory string // FORGE_PROJECT_DIR made absolute; the agent's working directory
+	ForgeDirectory   string // FORGE_DIR made absolute; what ".forge/" means in patterns
+}
+
+// ProfileService gives validated agent profiles, their system prompts and the tool catalog.
+type ProfileService interface {
+	// GetProfile returns one valid profile: ErrProfileNotFound (3), ErrInvalidProfile (2) or ErrLoadingProfile (1) otherwise.
+	GetProfile(name string) (*sharedmodels.AgentProfile, error)
+	// ListProfiles returns the seven valid profiles in name order; an override file with an unknown name is ErrInvalidProfile.
+	ListProfiles() ([]sharedmodels.AgentProfile, error)
+	// GetSystemPrompt returns the non-blank prompt text of a profile, or ErrLoadingSystemPrompt (1).
+	GetSystemPrompt(profile sharedmodels.AgentProfile) (string, error)
+	// GetToolCatalog returns the valid tool catalog, or ErrLoadingToolCatalog (1).
+	GetToolCatalog() (*sharedmodels.ToolCatalog, error)
+}
+
+// ForgeIndexService writes, grows and reads the project's FORGE.md.
+type ForgeIndexService interface {
+	// CreateForgeIndex writes the 15-line FORGE.md of a new project; an existing file is kept untouched (D03).
+	CreateForgeIndex(projectName string, goal string) (sharedmodels.ForgeIndexWriteResult, error)
+	// AddIndexPointsForPhase adds the phase's index points to the Forge block (R12).
+	// No FORGE.md → nothing written (D19); no block → one is appended at the end of the file.
+	AddIndexPointsForPhase(phase sharedmodels.ProjectPhase) error
+	// ReadForgeIndexText returns FORGE.md's text, or "" when there is no FORGE.md (R09).
+	ReadForgeIndexText() (string, error)
+}
+
+// BuildCostRecorder adds a run's cost to the project's build cost. S03's PhaseService satisfies it.
+type BuildCostRecorder interface {
+	AddBuildCost(costUSD float64) error
+}
+
+// EventRedactor removes secrets from event text. S13 supplies the real one through wiring.
+type EventRedactor interface {
+	RedactText(text string) string
+}
+
+// ForgeIndexSettings holds what the service cannot find out itself.
+type ForgeIndexSettings struct {
+	ForgeFolderPath string // the forge folder as seen from the project root; ".forge" when blank (D20)
+}
+
+// UsePolicyService decides whether Forge may build a workflow for a goal (PRD §14).
+type UsePolicyService interface {
+	// ClassifyRequest runs the rules, then the classifier. On a refusal it returns the
+	// filled verdict AND *apperrors.ErrRequestRefused. On any other error the verdict is zero.
+	ClassifyRequest(ctx context.Context, goal string) (sharedmodels.PolicyVerdict, error)
+	// ApplyVerdictToIntent writes a regulated verdict into the intent (autonomy capped at L1).
+	ApplyVerdictToIntent(intent *intakemodels.IntentContract, verdict sharedmodels.PolicyVerdict) (sharedmodels.PolicyApplication, error)
+	// CheckIntentAutonomy is the guard S29 runs before signing: regulated ⇒ autonomy L0 or L1.
+	CheckIntentAutonomy(intent *intakemodels.IntentContract) error
+}
+
+// UsePolicySettings groups the embedded files and the model name the service needs.
+type UsePolicySettings struct {
+	RulesJSON         []byte // assets.UsePolicyRulesJSON
+	VerdictSchemaJSON []byte // assets.UsePolicyVerdictSchemaJSON
+	HelperModel       string // FORGE_HELPER_MODEL (S07 core config), default claude-haiku-5-5
+	WorkingDirectory  string // absolute project directory, sent as AgentRunRequest.WorkingDirectory (S17 R04)
+}
+
+// PolicyRuleMatch is one rule (or regulated domain) whose phrases were found in the goal.
+// Phrase is the first matching any_of phrase, as written in the rule file.
+type PolicyRuleMatch struct {
+	CategoryID string
+	RuleID     string
+	Phrase     string
+}

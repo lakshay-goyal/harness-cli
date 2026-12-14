@@ -1,0 +1,224 @@
+package types
+
+import (
+	"context"
+	"encoding/json"
+	"log/slog"
+	"time"
+
+	"harness_cli/internal/models/agentmodels"
+	"harness_cli/internal/requests"
+)
+
+// ToolboxDependencies are the phase services the agent's tools call. They are the same services the old
+// one-command-per-phase CLI called, so the agent and the hidden commands share one implementation.
+type ToolboxDependencies struct {
+	ProjectService       ProjectService
+	PhaseService         PhaseService
+	IntentService        IntentService
+	IntakeService        IntakeService
+	ResearchFacetService ResearchFacetService
+	ResearchRepository   ResearchRepository
+	QuoteVerifierService QuoteVerifierService
+	GapService           GapService
+	DesignService        DesignService
+	SpecService          SpecService
+	SpecLintService      SpecLintService
+	SpecDiagramService   SpecDiagramService
+	BuildService         BuildService
+	SecretEnvFileService SecretEnvFileService
+	FixLoopService       FixLoopService
+	SimulationService    SimulationService
+	AcceptanceService    AcceptanceService
+	ReportRenderService  ReportRenderService
+	SavedAnswerService   SavedAnswerService // .forge/answers.json: ask_user reuses and saves answers
+	MemoryService        MemoryService      // remember and forget_memory; nil means memory is off
+	Logger               *slog.Logger
+}
+
+// MemoryService keeps the agent's long-term memory: facts and procedures in a global and a project scope, and an
+// episode log of the project. It builds the memory block every session starts with.
+type MemoryService interface {
+	// Remember saves one entry, replacing the entry with the same name. It reports whether one was replaced.
+	Remember(request requests.RememberMemoryRequest) (bool, error)
+	// Forget deletes one entry.
+	Forget(request requests.ForgetMemoryRequest) error
+	// SessionContext is the memory block appended to the system prompt. It never fails: a memory that cannot be
+	// read is logged and left out, because a broken memory file must not stop the session.
+	SessionContext() string
+	// RecordEpisode appends one episode to the project's log. A failed write is only logged.
+	RecordEpisode(episode agentmodels.Episode)
+	// CheckRemember runs every check Remember runs before it saves (the input, the scope, no secret), without
+	// saving. The reflection uses it so the person is never asked to approve a change that would be refused.
+	CheckRemember(request requests.RememberMemoryRequest) error
+	// MemoryOverview lists every saved entry and the newest episodes, for the /memory screen and the reflection.
+	// Like SessionContext it never fails: an unreadable file is marked Unreadable.
+	MemoryOverview() MemoryOverview
+}
+
+// ReflectionOutcome is what one end-of-session reflection changed.
+type ReflectionOutcome struct {
+	Skipped   bool // there was no new turn since the last reflection, so no model call was made
+	Saved     int
+	Updated   int
+	Forgotten int
+	Declined  int      // proposed changes the person said no to
+	Refused   []string // one line per operation memory refused, with the reason
+	Summary   string
+}
+
+// AgentService runs the interactive forge agent: it sends the conversation to the model, runs the tools the model
+// picks and repeats until the model answers without calling a tool.
+type AgentService interface {
+	// NewSession starts an empty conversation with the system prompt and the given model.
+	NewSession(model string) *Session
+	// RunTurn adds the user's prompt to the session and runs the agent until it answers. Questions the phase
+	// services ask go to prompter; reasoning, text and tool calls go to observer as they happen.
+	RunTurn(ctx context.Context, session *Session, userPrompt string, prompter Prompter, observer Observer) error
+	// ToolNames lists the tools the agent can call, in the order the model sees them.
+	ToolNames() []string
+	// ReflectOnSession is the end-of-session reflection: one model call that reads the session and proposes memory
+	// changes, which the person approves through the prompter before they are saved. It is skipped when there was
+	// no new turn since the last reflection.
+	ReflectOnSession(ctx context.Context, session *Session, prompter Prompter) (ReflectionOutcome, error)
+	// CompactSession compacts the conversation now (/compact): lossless steps first, then, unless the request
+	// asks for lossless steps only, a summary of the older messages.
+	CompactSession(ctx context.Context, session *Session, request requests.CompactConversationRequest) (CompactionOutcome, error)
+}
+
+// ToolboxSettings are fixed for the process.
+type ToolboxSettings struct {
+	ProjectDirectory string // absolute; read_project_file never leaves it
+	// MaxGrepFilesSearched bounds how many files one grep_project call reads; 0 means maxGrepFilesSearched.
+	MaxGrepFilesSearched int
+}
+
+// ToolHandler runs one tool with its decoded arguments and returns what to show the model.
+type ToolHandler func(ctx context.Context, arguments json.RawMessage, prompter Prompter) (any, error)
+
+// MemoryOverview is what memory holds now.
+type MemoryOverview struct {
+	GlobalFolder   string          // "" when global memory is off
+	ProjectFolder  string          // the project's .forge/memory
+	Sections       []MemorySection // global facts, global procedures, project facts, project procedures
+	EpisodeCount   int
+	RecentEpisodes []string // the newest RecentEpisodesInSession episodes, one line each, oldest first
+}
+
+// CompactionOutcome is what one compaction changed. Token counts are estimates (characters ÷ 4).
+type CompactionOutcome struct {
+	Skipped             bool // the conversation had nothing to compact
+	TokensBefore        int
+	TokensAfterLossless int
+	TokensAfter         int
+	CharactersTidied    int // lossless: escape codes, trailing spaces and extra blank lines removed
+	Deduplicated        int // lossless: older copies of identical tool results replaced by a pointer
+	Offloaded           int // lossless: big old tool results moved to .forge/context/
+	Cleared             int // lossy: old tool results that could not be moved, replaced by a note
+	SummarizedMessages  int // lossy: older messages replaced by the model's summary
+}
+
+// MemorySection is one memory file.
+type MemorySection struct {
+	Scope      agentmodels.MemoryScope
+	Kind       agentmodels.MemoryKind
+	Title      string
+	Notes      []MemoryNote
+	Unreadable bool // the file could not be read, or global memory is off
+}
+
+// Session is one conversation with the agent. It is not safe for concurrent use: one turn runs at a time.
+type Session struct {
+	ID              string // the start time; episodes of this session carry it
+	Model           string
+	ReasoningEffort string
+	Messages        []ChatMessage
+	Usage           SessionUsage
+	// LastPromptTokens is the prompt size the provider reported for the latest call; 0 after compaction.
+	LastPromptTokens int
+	// CompactionCount is how many times older messages were summarized to save context.
+	CompactionCount int
+	// TurnCount is how many prompts the person sent; ReflectedTurnCount is TurnCount at the last reflection.
+	TurnCount          int
+	ReflectedTurnCount int
+}
+
+// MemoryNote is one saved entry.
+type MemoryNote struct {
+	Name        string
+	Description string
+}
+
+// SessionUsage adds up what every model call of the session used.
+type SessionUsage struct {
+	PromptTokens     int
+	CompletionTokens int
+	CostUSD          float64
+}
+
+// ToolCall is one tool call the agent makes, as the observer sees it.
+type ToolCall struct {
+	ID        string
+	Name      string
+	Arguments string // the JSON arguments as the model sent them
+}
+
+// ToolResult is what one tool call returned.
+type ToolResult struct {
+	Text    string
+	IsError bool
+}
+
+// MemoryDependencies are the memory folders and the helpers the memory service needs.
+type MemoryDependencies struct {
+	// GlobalMemoryRepository is ~/.forge/memory; nil when the home folder is unknown.
+	GlobalMemoryRepository  MemoryRepository
+	ProjectMemoryRepository MemoryRepository
+	ForgeIndexRepository    ForgeIndexRepository // FORGE.md, the project index; may be nil
+	SecretScanner           SecretScanner
+	Logger                  *slog.Logger
+	CurrentTime             func() time.Time
+}
+
+// Observer receives what the agent does while a turn runs. The TUI and the print mode implement it.
+type Observer interface {
+	ReasoningDelta(text string)
+	TextDelta(text string)
+	ModelCallFinished(session *Session)
+	ToolStarted(call ToolCall)
+	ToolFinished(call ToolCall, result ToolResult)
+}
+
+// AgentToolbox is the set of tools the agent service can run.
+type AgentToolbox interface {
+	Names() []string
+	Definitions() []ToolDefinition
+	Run(ctx context.Context, call ToolCall, prompter Prompter) ToolResult
+}
+
+// AgentDependencies are the model client, the phase tools, the memory and the context window.
+type AgentDependencies struct {
+	ChatClient ChatClient
+	Tools      AgentToolbox
+	Logger     *slog.Logger
+	// Memory loads the memory block of every new session and saves an episode after every turn; nil means none.
+	Memory MemoryService
+	// ContextWindowTokens is the model's context window; 0 means defaultContextWindowTokens.
+	ContextWindowTokens int
+	// CurrentTime is the clock of session ids; nil means time.Now.
+	CurrentTime func() time.Time
+	// SaveReflectionWithoutAsking makes the end-of-session reflection save its changes without asking the person
+	// first (FORGE_AGENT_REFLECTION=auto). The default, false, asks.
+	SaveReflectionWithoutAsking bool
+	// ContextRepository saves big old tool results to .forge/context/ (lossless compaction); nil clears them instead.
+	ContextRepository ContextRepository
+	// SecretScanner keeps a tool result that looks like it holds a secret from being written to disk; nil moves nothing.
+	SecretScanner SecretScanner
+}
+
+// TurnRecord collects what one turn did, for its episode.
+type TurnRecord struct {
+	ToolsUsed        []string
+	FinalAnswer      string
+	SummaryAttempted bool // the conversation is summarized at most once per turn
+}

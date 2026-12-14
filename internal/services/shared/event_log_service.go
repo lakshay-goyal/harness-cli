@@ -12,7 +12,7 @@ import (
 	"harness_cli/internal/adapters/coreadapters"
 	"harness_cli/internal/adapters/eventadapters"
 	"harness_cli/internal/apperrors/sharederrors"
-	"harness_cli/internal/repositories/sharedrepositories"
+	"harness_cli/internal/types"
 )
 
 // maxEventDataBytes is the largest event data stored as it is; larger data is replaced by a marker.
@@ -25,30 +25,10 @@ const (
 	truncatedEventDataFormat = `{"truncated":true,"original_bytes":%d}`
 )
 
-// EventLogService is the EventSink every run writes to. It logs events, keeps session records and adds build cost.
-// It is used by one goroutine at a time; callers that fan out buffer events per worker and forward them afterwards.
-type EventLogService interface {
-	eventadapters.EventSink
-	// ListEvents returns the events of one run in file order (every event when runID is blank).
-	ListEvents(runID string) ([]eventadapters.Event, error)
-	// FindSession returns the saved record of one agent session.
-	FindSession(sessionID string) (*coreadapters.SessionRecord, error)
-}
-
-// BuildCostRecorder adds a run's cost to the project's build cost. S03's PhaseService satisfies it.
-type BuildCostRecorder interface {
-	AddBuildCost(costUSD float64) error
-}
-
-// EventRedactor removes secrets from event text. S13 supplies the real one through wiring.
-type EventRedactor interface {
-	RedactText(text string) string
-}
-
 type passThroughEventRedactor struct{}
 
 // NewPassThroughEventRedactor returns a redactor that changes nothing (used until S13 is wired).
-func NewPassThroughEventRedactor() EventRedactor {
+func NewPassThroughEventRedactor() types.EventRedactor {
 	return passThroughEventRedactor{}
 }
 
@@ -58,23 +38,23 @@ func (passThroughEventRedactor) RedactText(text string) string {
 }
 
 type eventLogService struct {
-	eventRepository   sharedrepositories.EventRepository
-	sessionRepository sharedrepositories.SessionRepository
-	buildCostRecorder BuildCostRecorder
-	redactor          EventRedactor
+	eventRepository   types.EventRepository
+	sessionRepository types.SessionRepository
+	buildCostRecorder types.BuildCostRecorder
+	redactor          types.EventRedactor
 	logger            *slog.Logger
 	currentTime       func() time.Time
 }
 
 // NewEventLogService builds the service. Every dependency is passed in, so tests can use memory stores and a fixed clock.
 func NewEventLogService(
-	eventRepository sharedrepositories.EventRepository,
-	sessionRepository sharedrepositories.SessionRepository,
-	buildCostRecorder BuildCostRecorder,
-	redactor EventRedactor,
+	eventRepository types.EventRepository,
+	sessionRepository types.SessionRepository,
+	buildCostRecorder types.BuildCostRecorder,
+	redactor types.EventRedactor,
 	logger *slog.Logger,
 	currentTime func() time.Time,
-) EventLogService {
+) types.EventLogService {
 	return &eventLogService{
 		eventRepository:   eventRepository,
 		sessionRepository: sessionRepository,
@@ -87,7 +67,7 @@ func NewEventLogService(
 
 // Emit stores one event in events.jsonl. For a run_finished event it also saves the session
 // record and adds the run's new cost to the build cost, in that order.
-func (service *eventLogService) Emit(event eventadapters.Event) error {
+func (service *eventLogService) Emit(event types.Event) error {
 	// 1. Check the event, and the run_finished payload, before anything is written.
 	if err := service.guardEventIsValid(event); err != nil {
 		return err
@@ -134,7 +114,7 @@ func (service *eventLogService) Emit(event eventadapters.Event) error {
 }
 
 // ListEvents returns the events of one run in file order; a blank runID returns every event.
-func (service *eventLogService) ListEvents(runID string) ([]eventadapters.Event, error) {
+func (service *eventLogService) ListEvents(runID string) ([]types.Event, error) {
 	allEvents, err := service.eventRepository.ListEvents()
 	if err != nil {
 		service.logger.Error("loading events failed", "error", err)
@@ -144,7 +124,7 @@ func (service *eventLogService) ListEvents(runID string) ([]eventadapters.Event,
 	if strings.TrimSpace(runID) == "" {
 		return allEvents, nil
 	}
-	runEvents := []eventadapters.Event{}
+	runEvents := []types.Event{}
 	for _, event := range allEvents {
 		if event.RunID == runID {
 			runEvents = append(runEvents, event)
@@ -154,7 +134,7 @@ func (service *eventLogService) ListEvents(runID string) ([]eventadapters.Event,
 }
 
 // FindSession returns the saved record of one agent session.
-func (service *eventLogService) FindSession(sessionID string) (*coreadapters.SessionRecord, error) {
+func (service *eventLogService) FindSession(sessionID string) (*types.SessionRecord, error) {
 	if err := guardSessionIdentifierIsSafe(sessionID); err != nil {
 		return nil, err
 	}
@@ -190,7 +170,7 @@ func (service *eventLogService) prepareEventData(data json.RawMessage) json.RawM
 
 // findFinishedRunRecords loads the record of the run's own session and of the session it resumed.
 // Either may be nil when it was never saved. A session resumed in place is read once and returned twice.
-func (service *eventLogService) findFinishedRunRecords(finishedRun eventadapters.RunFinishedData) (*coreadapters.SessionRecord, *coreadapters.SessionRecord, error) {
+func (service *eventLogService) findFinishedRunRecords(finishedRun types.RunFinishedData) (*types.SessionRecord, *types.SessionRecord, error) {
 	ownRecord, err := service.findSessionRecordIfSaved(finishedRun.SessionID)
 	if err != nil {
 		return nil, nil, err
@@ -208,7 +188,7 @@ func (service *eventLogService) findFinishedRunRecords(finishedRun eventadapters
 
 // findSessionRecordIfSaved loads a session record. It returns nil without an error when the id is
 // blank or there is no record yet, and ErrLoadingSession when the record cannot be read.
-func (service *eventLogService) findSessionRecordIfSaved(sessionID string) (*coreadapters.SessionRecord, error) {
+func (service *eventLogService) findSessionRecordIfSaved(sessionID string) (*types.SessionRecord, error) {
 	if sessionID == "" {
 		return nil, nil
 	}
@@ -227,7 +207,7 @@ func (service *eventLogService) findSessionRecordIfSaved(sessionID string) (*cor
 // computeCostIncrement returns the cost this run added. When the run resumed a session with a
 // record, a report at least as large as that session's last report is a running total, so only
 // the difference is new; a smaller report started again from zero and is new as a whole.
-func computeCostIncrement(reportedCostUSD float64, resumedRecord *coreadapters.SessionRecord) float64 {
+func computeCostIncrement(reportedCostUSD float64, resumedRecord *types.SessionRecord) float64 {
 	if resumedRecord == nil {
 		return reportedCostUSD
 	}
@@ -240,9 +220,9 @@ func computeCostIncrement(reportedCostUSD float64, resumedRecord *coreadapters.S
 
 // updatedSessionRecord returns the record to save for the finished run: a new record, or the
 // existing one with one more run.
-func (service *eventLogService) updatedSessionRecord(existingRecord *coreadapters.SessionRecord, runID string, finishedRun eventadapters.RunFinishedData) *coreadapters.SessionRecord {
+func (service *eventLogService) updatedSessionRecord(existingRecord *types.SessionRecord, runID string, finishedRun types.RunFinishedData) *types.SessionRecord {
 	now := service.currentTime()
-	record := &coreadapters.SessionRecord{
+	record := &types.SessionRecord{
 		SchemaVersion: coreadapters.CurrentSessionRecordSchemaVersion,
 		SessionID:     finishedRun.SessionID,
 		CreatedAt:     now,

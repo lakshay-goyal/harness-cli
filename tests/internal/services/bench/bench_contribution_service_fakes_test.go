@@ -12,6 +12,7 @@ import (
 	"time"
 
 	bench "harness_cli/internal/services/bench"
+	"harness_cli/internal/types"
 
 	"harness_cli/internal/models/benchmodels"
 	"harness_cli/internal/models/deploymodels"
@@ -63,7 +64,7 @@ type benchContributionStoreCall struct {
 // benchContributionRecordingStore records every FileStore call and can fail chosen ones. RootDirectory is not
 // recorded: it reads no file.
 type benchContributionRecordingStore struct {
-	storage.FileStore
+	types.FileStore
 	calls            []benchContributionStoreCall
 	failWriteSuffix  string // a WriteFile of a path with this suffix fails with testutil.ErrDiskFull
 	failDelete       bool   // every DeleteFile fails with errBenchContributionTestDeleteError
@@ -157,7 +158,7 @@ func (scanner *benchContributionCountingScanner) FindLiteralSecrets(text string)
 
 // benchContributionFindIntentRepository is the real intent repository whose FindIntent returns a fixed intent.
 type benchContributionFindIntentRepository struct {
-	intakerepositories.IntentRepository
+	types.IntentRepository
 	intent *intakemodels.IntentContract
 }
 
@@ -189,7 +190,7 @@ func (repository *benchContributionFailingTaskRepository) FindPersona(personaPat
 
 // benchContributionTaskFiles copies the draft folder of the test task from the memory store into a MapFS rooted at
 // contributions/bench, the way wiring's os.DirFS opener sees the folder.
-func benchContributionTaskFiles(memoryStore storage.FileStore) fstest.MapFS {
+func benchContributionTaskFiles(memoryStore types.FileStore) fstest.MapFS {
 	taskFiles := fstest.MapFS{}
 	filePaths, err := memoryStore.ListFiles(path.Join(benchrepositories.BenchContributionsDirectory, benchContributionTestTaskID))
 	if err != nil {
@@ -212,8 +213,8 @@ type benchContributionHarness struct {
 	logBuffer    *bytes.Buffer
 	clock        *benchContributionClock
 	scanner      *benchContributionCountingScanner
-	dependencies bench.BenchContributionDependencies
-	settings     bench.BenchContributionSettings
+	dependencies types.BenchContributionDependencies
+	settings     types.BenchContributionSettings
 }
 
 // newBenchContributionHarness builds every §4.7 dependency on one recording store over a memory store.
@@ -227,15 +228,15 @@ func newBenchContributionHarness() *benchContributionHarness {
 	specRepository := designrepositories.NewSpecRepository(recordingStore)
 	logger := slog.New(slog.NewJSONHandler(logBuffer, nil))
 	harness := &benchContributionHarness{memoryStore: memoryStore, store: recordingStore, logBuffer: logBuffer, clock: clock, scanner: scanner,
-		settings: bench.BenchContributionSettings{HomeDirectory: benchContributionTestHomeDirectory}}
-	harness.dependencies = bench.BenchContributionDependencies{
+		settings: types.BenchContributionSettings{HomeDirectory: benchContributionTestHomeDirectory}}
+	harness.dependencies = types.BenchContributionDependencies{
 		RunRepository:               deployrepositories.NewRunRepository(recordingStore),
 		RegressionFixtureRepository: monitorrepositories.NewRegressionFixtureRepository(recordingStore),
 		IntentRepository:            intakerepositories.NewIntentRepository(recordingStore),
 		SpecService:                 design.NewSpecService(specRepository, logger),
 		SpecRepository:              specRepository,
 		BenchContributionRepository: benchrepositories.NewBenchContributionRepository(recordingStore),
-		OpenContributionTasks: func() benchrepositories.BenchTaskRepository {
+		OpenContributionTasks: func() types.BenchTaskRepository {
 			return benchrepositories.NewBenchTaskRepository(benchContributionTaskFiles(memoryStore), ".")
 		},
 		SecretScanner: scanner,
@@ -376,7 +377,7 @@ func (harness *benchContributionHarness) deleteRaw(t *testing.T, relativePath st
 }
 
 // service builds the service from the harness dependencies.
-func (harness *benchContributionHarness) service() bench.BenchContributionService {
+func (harness *benchContributionHarness) service() types.BenchContributionService {
 	return bench.NewBenchContributionService(harness.dependencies, harness.settings)
 }
 

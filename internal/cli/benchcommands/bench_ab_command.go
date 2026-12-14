@@ -14,6 +14,7 @@ import (
 	"harness_cli/internal/requests"
 	"harness_cli/internal/services/bench"
 	"harness_cli/internal/services/shared"
+	"harness_cli/internal/types"
 )
 
 // The column layout of the `forge bench ab` summary (spec S70 §4.7).
@@ -29,7 +30,7 @@ const (
 
 // NewBenchABCommand builds `forge bench ab --baseline <binary> --candidate <binary> [--tasks dir]
 // [--filter text] [--out dir] [--task-timeout dur] [--workers n] [--ablation name] [--json]`; wiring adds it under `forge bench`.
-func NewBenchABCommand(benchABService bench.BenchABService) *cobra.Command {
+func NewBenchABCommand(benchABService types.BenchABService) *cobra.Command {
 	request := requests.BenchABRequest{}
 	printAsJSON := false
 
