@@ -79,7 +79,8 @@ type App struct {
 	// and ProfileService are wrapped with it (D98, D80). In a candidate App this is the live project's service: read
 	// only. Never wrap a candidate's PhaseService with it (D91, D94).
 	ForgeIndexService types.ForgeIndexService
-	LoginService      types.LoginService // ADR 0008: the user's own OpenRouter key
+	ConfigService     types.ProjectConfigService // .forge/config.json: inputs, answers and stage decisions
+	LoginService      types.LoginService         // ADR 0008: the user's own OpenRouter key
 	// CredentialsDirectory is the absolute folder that holds credentials.json: the live forge folder, also for an
 	// update candidate (ADR 0008).
 	CredentialsDirectory string
@@ -281,7 +282,8 @@ func addForgeAgentService(application *App, builtRepositories RepositorySet, for
 		BuildService: application.BuildService, SecretEnvFileService: application.SecretEnvFileService,
 		FixLoopService: application.FixLoopService, SimulationService: application.SimulationService,
 		AcceptanceService: application.AcceptanceService, ReportRenderService: application.ReportRenderService,
-		SavedAnswerService: application.SavedAnswerService, MemoryService: memoryService, Logger: application.Logger,
+		SavedAnswerService: application.SavedAnswerService, ConfigService: application.ConfigService,
+		MemoryService: memoryService, Logger: application.Logger,
 	}, types.ToolboxSettings{ProjectDirectory: application.AbsoluteProjectDirectory})
 	chatClient := openrouteradapters.NewChatClient(agentConfig.APIBaseURL, application.LoginService.SavedOpenRouterAPIKey)
 	application.AgentService = agent.NewAgentService(types.AgentDependencies{
@@ -290,6 +292,7 @@ func addForgeAgentService(application *App, builtRepositories RepositorySet, for
 		SaveReflectionWithoutAsking: memoryConfig.SaveReflectionWithoutAsking,
 		ContextRepository:           agentrepositories.NewContextRepository(forgeFileStore),
 		SecretScanner:               application.SecretScanner,
+		ConfigService:               application.ConfigService,
 	})
 }
 
@@ -348,14 +351,15 @@ type RepositorySet struct {
 	// forgeIndexRepository reads and writes FORGE.md in the project store.
 	forgeIndexRepository types.ForgeIndexRepository
 	// credentialsRepository holds the user's OpenRouter key in .forge/credentials.json (ADR 0008).
-	credentialsRepository  types.CredentialsRepository
-	auditRepository        types.AuditRepository
-	intentRepository       types.IntentRepository
-	savedAnswersRepository types.SavedAnswersRepository
-	specRepository         types.SpecRepository
-	eventRepository        types.EventRepository
-	sessionRepository      types.SessionRepository
-	profileRepository      types.ProfileRepository
+	credentialsRepository   types.CredentialsRepository
+	projectConfigRepository types.ProjectConfigRepository
+	auditRepository         types.AuditRepository
+	intentRepository        types.IntentRepository
+	savedAnswersRepository  types.SavedAnswersRepository
+	specRepository          types.SpecRepository
+	eventRepository         types.EventRepository
+	sessionRepository       types.SessionRepository
+	profileRepository       types.ProfileRepository
 	// Wave 2: research uses the .forge store, recipes are embedded, locks use the project store.
 	researchRepository types.ResearchRepository
 	recipeRepository   types.RecipeRepository
@@ -397,16 +401,17 @@ type RepositorySet struct {
 // NewRepositorySet builds every repository. Most use the .forge store; the lock repository uses the project store.
 func NewRepositorySet(forgeFileStore types.FileStore, projectFileStore types.FileStore) RepositorySet {
 	return RepositorySet{
-		projectRepository:      sharedrepositories.NewProjectRepository(forgeFileStore),
-		forgeIndexRepository:   sharedrepositories.NewForgeIndexRepository(projectFileStore),
-		credentialsRepository:  sharedrepositories.NewCredentialsRepository(storage.AsSecretFileStore(forgeFileStore)),
-		auditRepository:        sharedrepositories.NewAuditRepository(forgeFileStore),
-		intentRepository:       intakerepositories.NewIntentRepository(forgeFileStore),
-		savedAnswersRepository: intakerepositories.NewSavedAnswersRepository(forgeFileStore),
-		specRepository:         designrepositories.NewSpecRepository(forgeFileStore),
-		eventRepository:        sharedrepositories.NewEventRepository(forgeFileStore),
-		sessionRepository:      sharedrepositories.NewSessionRepository(forgeFileStore),
-		profileRepository:      sharedrepositories.NewProfileRepository(forgeFileStore, assets.ProfileFiles),
+		projectRepository:       sharedrepositories.NewProjectRepository(forgeFileStore),
+		forgeIndexRepository:    sharedrepositories.NewForgeIndexRepository(projectFileStore),
+		credentialsRepository:   sharedrepositories.NewCredentialsRepository(storage.AsSecretFileStore(forgeFileStore)),
+		projectConfigRepository: sharedrepositories.NewProjectConfigRepository(forgeFileStore),
+		auditRepository:         sharedrepositories.NewAuditRepository(forgeFileStore),
+		intentRepository:        intakerepositories.NewIntentRepository(forgeFileStore),
+		savedAnswersRepository:  intakerepositories.NewSavedAnswersRepository(forgeFileStore),
+		specRepository:          designrepositories.NewSpecRepository(forgeFileStore),
+		eventRepository:         sharedrepositories.NewEventRepository(forgeFileStore),
+		sessionRepository:       sharedrepositories.NewSessionRepository(forgeFileStore),
+		profileRepository:       sharedrepositories.NewProfileRepository(forgeFileStore, assets.ProfileFiles),
 
 		researchRepository: researchrepositories.NewResearchRepository(forgeFileStore),
 		recipeRepository:   intakerepositories.NewRecipeRepository(assets.RecipeFiles, assets.RecipeLibraryDirectory),
@@ -461,10 +466,12 @@ func addProjectServices(application *App, builtRepositories RepositorySet) error
 		application.Logger)
 	// The git runner has its own stateless process runner: App.ProcessRunner is built later (D63).
 	gitRunner := processadapters.NewGitRunner(processadapters.NewProcessRunner())
-	application.ProjectService = shared.NewProjectService(builtRepositories.projectRepository,
-		application.ForgeIndexService, gitRunner, projectDirectory, application.Logger, application.CurrentTime)
-	application.LoginService = shared.NewLoginService(builtRepositories.credentialsRepository,
-		openrouteradapters.NewKeyChecker(openrouteradapters.APIBaseURL), application.Logger)
+	application.ConfigService = shared.NewProjectConfigService(builtRepositories.projectConfigRepository,
+		application.Logger, application.CurrentTime)
+	application.ProjectService = shared.NewProjectServiceWithConfig(builtRepositories.projectRepository,
+		application.ForgeIndexService, application.ConfigService, gitRunner, projectDirectory, application.Logger, application.CurrentTime)
+	application.LoginService = shared.NewLoginServiceWithConfig(builtRepositories.credentialsRepository,
+		openrouteradapters.NewKeyChecker(openrouteradapters.APIBaseURL), application.ConfigService, application.Logger)
 	application.PhaseService = shared.NewPhaseService(builtRepositories.projectRepository,
 		builtRepositories.auditRepository, application.Logger, application.CurrentTime)
 	return nil
@@ -761,13 +768,15 @@ func addWaveFourServices(application *App, builtRepositories RepositorySet) erro
 
 // addIntakeInterviewer builds the intake interviewer (S29) on S28's slot engine and use-policy service.
 func addIntakeInterviewer(application *App, builtRepositories RepositorySet, projectDirectory string) {
-	application.SavedAnswerService = intake.NewSavedAnswerService(builtRepositories.savedAnswersRepository, application.Logger, application.CurrentTime)
+	application.SavedAnswerService = intake.NewSavedAnswerServiceWithConfig(builtRepositories.savedAnswersRepository,
+		application.ConfigService, application.Logger, application.CurrentTime)
 	application.IntakeService = intake.NewIntakeService(types.IntakeDependencies{
 		PhaseService: application.PhaseService, UsePolicyService: application.UsePolicyService,
 		RecipeService: application.RecipeService, SlotEngine: application.SlotEngine,
 		IntentService: application.IntentService, IntentRepository: builtRepositories.intentRepository,
 		ProfileService: application.ProfileService, CoreAdapter: application.CoreAdapter,
 		EventSink: application.EventLogService, SavedAnswers: application.SavedAnswerService,
+		Config: application.ConfigService,
 	}, types.IntakeSettings{WorkingDirectory: projectDirectory}, application.Logger, application.CurrentTime)
 }
 
