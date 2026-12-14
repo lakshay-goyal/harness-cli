@@ -6,12 +6,12 @@ import (
 	"testing"
 
 	deploycommands "harness_cli/internal/cli/deploycommands"
+	"harness_cli/internal/types"
 
 	"harness_cli/internal/apperrors/deployerrors"
 	"harness_cli/internal/apperrors/sharederrors"
 	"harness_cli/internal/cli/clitest"
 	"harness_cli/internal/models/deploymodels"
-	"harness_cli/internal/services/deploy"
 )
 
 // versionCommandRollbackOutput is the exact output of a rollback from v1.3.0 to v1.2.0 (R29, D22).
@@ -30,11 +30,11 @@ func TestRollbackCommandSwapsPointerAndPrints(t *testing.T) {
 	requestCases := []struct {
 		name        string
 		arguments   []string
-		wantRequest deploy.RollbackRequest
+		wantRequest types.RollbackRequest
 	}{
-		{name: "no flag", arguments: []string{}, wantRequest: deploy.RollbackRequest{ToVersion: "", Cause: deploymodels.RollbackCauseUser}},
-		{name: "--to", arguments: []string{"--to", "v1.2.0"}, wantRequest: deploy.RollbackRequest{ToVersion: "v1.2.0", Cause: deploymodels.RollbackCauseUser}},
-		{name: "--to=", arguments: []string{"--to="}, wantRequest: deploy.RollbackRequest{ToVersion: "", Cause: deploymodels.RollbackCauseUser}},
+		{name: "no flag", arguments: []string{}, wantRequest: types.RollbackRequest{ToVersion: "", Cause: deploymodels.RollbackCauseUser}},
+		{name: "--to", arguments: []string{"--to", "v1.2.0"}, wantRequest: types.RollbackRequest{ToVersion: "v1.2.0", Cause: deploymodels.RollbackCauseUser}},
+		{name: "--to=", arguments: []string{"--to="}, wantRequest: types.RollbackRequest{ToVersion: "", Cause: deploymodels.RollbackCauseUser}},
 	}
 	for _, testCase := range requestCases {
 		t.Run(testCase.name, func(t *testing.T) {
@@ -48,7 +48,7 @@ func TestRollbackCommandSwapsPointerAndPrints(t *testing.T) {
 			if result.Stdout != versionCommandRollbackOutput {
 				t.Errorf("unexpected output %q, want %q", result.Stdout, versionCommandRollbackOutput)
 			}
-			if !reflect.DeepEqual(versionService.rollbackRequests, []deploy.RollbackRequest{testCase.wantRequest}) {
+			if !reflect.DeepEqual(versionService.rollbackRequests, []types.RollbackRequest{testCase.wantRequest}) {
 				t.Errorf("expected one request %+v, got %+v", testCase.wantRequest, versionService.rollbackRequests)
 			}
 		})

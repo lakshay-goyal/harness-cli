@@ -12,6 +12,7 @@ import (
 	"time"
 
 	deploy "harness_cli/internal/services/deploy"
+	"harness_cli/internal/types"
 
 	"harness_cli/internal/apperrors/deployerrors"
 	"harness_cli/internal/apperrors/designerrors"
@@ -74,8 +75,8 @@ func TestNewLiveProbeServiceRejectsMissingDependencies(t *testing.T) {
 		{name: "zero timeout", change: func(f *liveProbeFixture) { f.settings.Timeout = 0 }, wantField: "Timeout"},
 		{name: "negative timeout", change: func(f *liveProbeFixture) { f.settings.Timeout = -time.Second }, wantField: "Timeout"},
 		{name: "finder E37 everything missing names the first field", change: func(f *liveProbeFixture) {
-			f.dependencies = deploy.LiveProbeDependencies{}
-			f.settings = deploy.LiveProbeSettings{}
+			f.dependencies = types.LiveProbeDependencies{}
+			f.settings = types.LiveProbeSettings{}
 		}, wantField: "SpecService"},
 	}
 	for _, testCase := range testCases {
@@ -323,7 +324,7 @@ func liveProbeRequireFileCheckFailure(t *testing.T, fixture *liveProbeFixture, e
 }
 
 // liveProbeDelete removes one file or stops the test.
-func liveProbeDelete(t *testing.T, fileStore storage.FileStore, filePath string) {
+func liveProbeDelete(t *testing.T, fileStore types.FileStore, filePath string) {
 	t.Helper()
 
 	if err := fileStore.DeleteFile(filePath); err != nil {
@@ -719,7 +720,7 @@ func TestProbeLiveFailsBeforeRunningWhenNoRunIDCanBeMade(t *testing.T) {
 	if err == nil || record != nil {
 		t.Fatalf("expected an error and no record, got %+v and %v", record, err)
 	}
-	var errorCoder sharederrors.ErrorCoder
+	var errorCoder types.ErrorCoder
 	if !errors.As(err, &errorCoder) || sharederrors.ExitCodeFor(err) == sharederrors.ExitCodeSuccess {
 		t.Errorf("expected a typed error with a non-zero exit, got %v", err)
 	}

@@ -7,6 +7,7 @@ import (
 	verifyerrors "harness_cli/internal/apperrors/verifyerrors"
 
 	"harness_cli/internal/apperrors/sharederrors"
+	"harness_cli/internal/types"
 )
 
 // Review F07 (spec S41 §4.5): every trajectory eval error keeps its message, exit code and error code.
@@ -31,7 +32,7 @@ func TestTrajectoryEvalErrorsKeepTheirContract(t *testing.T) {
 
 	for _, testCase := range testCases {
 		t.Run(testCase.name, func(t *testing.T) {
-			var codedError sharederrors.ErrorCoder
+			var codedError types.ErrorCoder
 			isCoded := errors.As(testCase.err, &codedError)
 
 			if sharederrors.ExitCodeFor(testCase.err) != testCase.expectedExitCode {

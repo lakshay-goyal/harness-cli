@@ -11,6 +11,7 @@ import (
 	"testing"
 
 	design "harness_cli/internal/services/design"
+	"harness_cli/internal/types"
 
 	"harness_cli/internal/apperrors/designerrors"
 	"harness_cli/internal/apperrors/sharederrors"
@@ -22,7 +23,7 @@ import (
 
 // specDiagramRecordingStore counts every read of the store it wraps.
 type specDiagramRecordingStore struct {
-	storage.FileStore
+	types.FileStore
 	readCount int
 }
 
@@ -40,7 +41,7 @@ func (store *specDiagramRecordingStore) FileExists(relativePath string) (bool, e
 
 // specDiagramFakeSpecService is a real SpecService whose SpecHash can be made to fail.
 type specDiagramFakeSpecService struct {
-	design.SpecService
+	types.SpecService
 	hashError error
 }
 
@@ -54,7 +55,7 @@ func (service *specDiagramFakeSpecService) SpecHash(spec *designmodels.WorkflowS
 
 // specDiagramFixture is a diagram service on a Forge store (spec files) and a project store (--out).
 type specDiagramFixture struct {
-	service      design.SpecDiagramService
+	service      types.SpecDiagramService
 	forgeStore   *specDiagramRecordingStore
 	projectStore *storage.MemoryFileStore
 	logOutput    *bytes.Buffer
@@ -76,7 +77,7 @@ func newSpecDiagramFixture(t *testing.T, files map[string]string) *specDiagramFi
 }
 
 // newSpecDiagramFixtureOnStore builds a fixture on any Forge store; a nil spec service means the real one.
-func newSpecDiagramFixtureOnStore(forgeStore *specDiagramRecordingStore, specService design.SpecService) *specDiagramFixture {
+func newSpecDiagramFixtureOnStore(forgeStore *specDiagramRecordingStore, specService types.SpecService) *specDiagramFixture {
 	fixture := &specDiagramFixture{forgeStore: forgeStore, projectStore: storage.NewMemoryFileStore(), logOutput: &bytes.Buffer{}}
 	logger := slog.New(slog.NewTextHandler(fixture.logOutput, nil))
 	if specService == nil {
@@ -97,7 +98,7 @@ func TestRenderDiagramRejectsABadVariantBeforeReading(t *testing.T) {
 		t.Run("variant "+variant, func(t *testing.T) {
 			fixture := newSpecDiagramFixture(t, specDiagramPickedSpecFiles())
 
-			_, err := fixture.service.RenderDiagram(design.SpecDiagramOptions{Variant: variant, VariantGiven: true})
+			_, err := fixture.service.RenderDiagram(types.SpecDiagramOptions{Variant: variant, VariantGiven: true})
 
 			var invalidInput *sharederrors.ErrInvalidInput
 			if !errors.As(err, &invalidInput) || invalidInput.Field != "variant" {
@@ -117,7 +118,7 @@ func TestRenderDiagramRejectsBadOutputPaths(t *testing.T) {
 		t.Run("out "+outputFile, func(t *testing.T) {
 			fixture := newSpecDiagramFixture(t, specDiagramPickedSpecFiles())
 
-			_, err := fixture.service.RenderDiagram(design.SpecDiagramOptions{OutputFile: outputFile, OutputFileGiven: true})
+			_, err := fixture.service.RenderDiagram(types.SpecDiagramOptions{OutputFile: outputFile, OutputFileGiven: true})
 
 			var invalidInput *sharederrors.ErrInvalidInput
 			if !errors.As(err, &invalidInput) || invalidInput.Field != "out" {
@@ -138,7 +139,7 @@ func TestRenderDiagramRejectsBadOutputPaths(t *testing.T) {
 func TestRenderDiagramReadsThePickedSpec(t *testing.T) {
 	fixture := newSpecDiagramFixture(t, specDiagramPickedSpecFiles())
 
-	result, err := fixture.service.RenderDiagram(design.SpecDiagramOptions{})
+	result, err := fixture.service.RenderDiagram(types.SpecDiagramOptions{})
 
 	if err != nil {
 		t.Fatalf("RenderDiagram returned an error: %v", err)
@@ -162,7 +163,7 @@ func TestRenderDiagramReadsTheNamedVariant(t *testing.T) {
 	variantPath := designrepositories.NewVariantRepository(storage.NewMemoryFileStore()).VariantSpecPath(designmodels.VariantLetterB)
 	fixture := newSpecDiagramFixture(t, map[string]string{variantPath: "x_posting_valid.yaml"})
 
-	result, err := fixture.service.RenderDiagram(design.SpecDiagramOptions{Variant: "b", VariantGiven: true})
+	result, err := fixture.service.RenderDiagram(types.SpecDiagramOptions{Variant: "b", VariantGiven: true})
 
 	if err != nil {
 		t.Fatalf("RenderDiagram returned an error: %v", err)
@@ -183,14 +184,14 @@ func TestRenderDiagramReturnsLoadErrorsUnchanged(t *testing.T) {
 	}
 	cases := []struct {
 		name     string
-		store    storage.FileStore
-		options  design.SpecDiagramOptions
+		store    types.FileStore
+		options  types.SpecDiagramOptions
 		wantExit int
 	}{
-		{"missing variant", storage.NewMemoryFileStore(), design.SpecDiagramOptions{Variant: "b", VariantGiven: true}, sharederrors.ExitCodeNotFound},
-		{"no forge folder", storage.NewMemoryFileStore(), design.SpecDiagramOptions{}, sharederrors.ExitCodeNotFound},
-		{"malformed spec", malformedStore, design.SpecDiagramOptions{}, sharederrors.ExitCodeInvalidInput},
-		{"unreadable spec", testutil.UnreadableSpecFileStore{FileStore: storage.NewMemoryFileStore()}, design.SpecDiagramOptions{}, sharederrors.ExitCodeInternalError},
+		{"missing variant", storage.NewMemoryFileStore(), types.SpecDiagramOptions{Variant: "b", VariantGiven: true}, sharederrors.ExitCodeNotFound},
+		{"no forge folder", storage.NewMemoryFileStore(), types.SpecDiagramOptions{}, sharederrors.ExitCodeNotFound},
+		{"malformed spec", malformedStore, types.SpecDiagramOptions{}, sharederrors.ExitCodeInvalidInput},
+		{"unreadable spec", testutil.UnreadableSpecFileStore{FileStore: storage.NewMemoryFileStore()}, types.SpecDiagramOptions{}, sharederrors.ExitCodeInternalError},
 	}
 	for _, testCase := range cases {
 		t.Run(testCase.name, func(t *testing.T) {
@@ -211,7 +212,7 @@ func TestRenderDiagramReturnsLoadErrorsUnchanged(t *testing.T) {
 }
 
 // specDiagramSpecPathFor returns the path RenderDiagram must read for the options.
-func specDiagramSpecPathFor(options design.SpecDiagramOptions) string {
+func specDiagramSpecPathFor(options types.SpecDiagramOptions) string {
 	if !options.VariantGiven {
 		return ""
 	}
@@ -228,7 +229,7 @@ func TestRenderDiagramReturnsHashErrors(t *testing.T) {
 	fakeSpecService := &specDiagramFakeSpecService{SpecService: newTestSpecService(forgeStore), hashError: hashError}
 	fixture := newSpecDiagramFixtureOnStore(forgeStore, fakeSpecService)
 
-	_, err := fixture.service.RenderDiagram(design.SpecDiagramOptions{})
+	_, err := fixture.service.RenderDiagram(types.SpecDiagramOptions{})
 
 	if !errors.Is(err, hashError) {
 		t.Fatalf("want the hash error unchanged, got %v", err)
@@ -241,7 +242,7 @@ func TestRenderDiagramReturnsHashErrors(t *testing.T) {
 // T20 (R16, E22, E33, E34): the file is written to the project store; running twice gives the same bytes.
 func TestRenderDiagramWritesTheOutputFileAtomically(t *testing.T) {
 	fixture := newSpecDiagramFixture(t, specDiagramPickedSpecFiles())
-	options := design.SpecDiagramOptions{OutputFile: "out/my dir/a b.mmd", OutputFileGiven: true}
+	options := types.SpecDiagramOptions{OutputFile: "out/my dir/a b.mmd", OutputFileGiven: true}
 
 	first, err := fixture.service.RenderDiagram(options)
 	if err != nil {
@@ -274,7 +275,7 @@ func TestRenderDiagramReturnsSavingErrorWhenWriteFails(t *testing.T) {
 	logger := slog.New(slog.NewTextHandler(fixture.logOutput, nil))
 	service := design.NewSpecDiagramService(newTestSpecService(fixture.forgeStore), designrepositories.NewVariantRepository(fixture.forgeStore), testutil.FailingFileStore{}, nil, logger)
 
-	_, err := service.RenderDiagram(design.SpecDiagramOptions{OutputFile: "d.mmd", OutputFileGiven: true})
+	_, err := service.RenderDiagram(types.SpecDiagramOptions{OutputFile: "d.mmd", OutputFileGiven: true})
 
 	var savingError *designerrors.ErrSavingDiagram
 	if !errors.As(err, &savingError) {
@@ -295,11 +296,11 @@ func TestRenderDiagramWritesNothingElse(t *testing.T) {
 	beforeRoot, _ := fixture.forgeStore.ListFiles("")
 	beforeVariants, _ := fixture.forgeStore.ListFiles("variants/b")
 
-	if _, err := fixture.service.RenderDiagram(design.SpecDiagramOptions{}); err != nil {
+	if _, err := fixture.service.RenderDiagram(types.SpecDiagramOptions{}); err != nil {
 		t.Fatalf("RenderDiagram without --out failed: %v", err)
 	}
 	projectAfterPrint, _ := fixture.projectStore.ListFiles("")
-	if _, err := fixture.service.RenderDiagram(design.SpecDiagramOptions{Variant: "b", VariantGiven: true, OutputFile: "d.mmd", OutputFileGiven: true}); err != nil {
+	if _, err := fixture.service.RenderDiagram(types.SpecDiagramOptions{Variant: "b", VariantGiven: true, OutputFile: "d.mmd", OutputFileGiven: true}); err != nil {
 		t.Fatalf("RenderDiagram with --out failed: %v", err)
 	}
 
@@ -318,7 +319,7 @@ func TestRenderDiagramWritesNothingElse(t *testing.T) {
 func TestRenderDiagramReturnsInvalidSpecError(t *testing.T) {
 	fixture := newSpecDiagramFixture(t, map[string]string{designmodels.DefaultSpecPath: "broken_edge_unknown_node.yaml"})
 
-	_, err := fixture.service.RenderDiagram(design.SpecDiagramOptions{})
+	_, err := fixture.service.RenderDiagram(types.SpecDiagramOptions{})
 
 	var invalidSpec *designerrors.ErrDiagramSpecInvalid
 	if !errors.As(err, &invalidSpec) || sharederrors.ExitCodeFor(err) != sharederrors.ExitCodeInvalidInput {
@@ -330,7 +331,7 @@ func TestRenderDiagramReturnsInvalidSpecError(t *testing.T) {
 func TestRenderDiagramAcceptsNestedOutputPathsWithSpaces(t *testing.T) {
 	fixture := newSpecDiagramFixture(t, specDiagramPickedSpecFiles())
 
-	result, err := fixture.service.RenderDiagram(design.SpecDiagramOptions{OutputFile: "my dir/deep/a b.mmd", OutputFileGiven: true})
+	result, err := fixture.service.RenderDiagram(types.SpecDiagramOptions{OutputFile: "my dir/deep/a b.mmd", OutputFileGiven: true})
 
 	if err != nil {
 		t.Fatalf("a valid nested path was refused: %v", err)
@@ -345,11 +346,11 @@ func TestRenderDiagramAcceptsNestedOutputPathsWithSpaces(t *testing.T) {
 func TestRenderDiagramChecksVariantThenOutputBeforeReading(t *testing.T) {
 	cases := []struct {
 		name      string
-		options   design.SpecDiagramOptions
+		options   types.SpecDiagramOptions
 		wantField string
 	}{
-		{"good variant, bad out", design.SpecDiagramOptions{Variant: "a", VariantGiven: true, OutputFile: "x.txt", OutputFileGiven: true}, "out"},
-		{"bad variant, bad out", design.SpecDiagramOptions{Variant: "z", VariantGiven: true, OutputFile: "x.txt", OutputFileGiven: true}, "variant"},
+		{"good variant, bad out", types.SpecDiagramOptions{Variant: "a", VariantGiven: true, OutputFile: "x.txt", OutputFileGiven: true}, "out"},
+		{"bad variant, bad out", types.SpecDiagramOptions{Variant: "z", VariantGiven: true, OutputFile: "x.txt", OutputFileGiven: true}, "variant"},
 	}
 	for _, testCase := range cases {
 		t.Run(testCase.name, func(t *testing.T) {

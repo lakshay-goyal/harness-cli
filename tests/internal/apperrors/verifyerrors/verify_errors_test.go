@@ -7,6 +7,7 @@ import (
 	verifyerrors "harness_cli/internal/apperrors/verifyerrors"
 
 	"harness_cli/internal/apperrors/sharederrors"
+	"harness_cli/internal/types"
 )
 
 // Review B24: every verify error keeps the exit code, error code and message the user sees.
@@ -46,7 +47,7 @@ func TestVerifyErrorsHaveTheirExitCodesAndMessages(t *testing.T) {
 	for _, testCase := range testCases {
 		t.Run(testCase.name, func(t *testing.T) {
 			actualExitCode := sharederrors.ExitCodeFor(testCase.err)
-			var errorCoder sharederrors.ErrorCoder
+			var errorCoder types.ErrorCoder
 			isErrorCoder := errors.As(testCase.err, &errorCoder)
 
 			if actualExitCode != testCase.expectedExitCode {

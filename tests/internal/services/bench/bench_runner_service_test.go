@@ -16,8 +16,8 @@ import (
 	"time"
 
 	bench "harness_cli/internal/services/bench"
+	"harness_cli/internal/types"
 
-	"harness_cli/internal/adapters/processadapters"
 	"harness_cli/internal/apperrors/bencherrors"
 	"harness_cli/internal/apperrors/sharederrors"
 	"harness_cli/internal/models/benchmodels"
@@ -709,7 +709,7 @@ func TestRunBenchSavesRunningRunFileBeforeTheFirstTask(t *testing.T) {
 	fixture.processRunner.steps["job-search-agent"] = benchRunnerStep{
 		exitCode: 0,
 		stdout:   benchRunnerJSONStdout,
-		onRun: func(request processadapters.ProcessRequest) {
+		onRun: func(request types.ProcessRequest) {
 			runSeenByFirstChild, readError = benchRunnerDecodeRunFile(fixture.fileStore, benchRunnerRunFilePath)
 		},
 	}
@@ -1203,13 +1203,13 @@ func TestLoadBenchTasksFromRealFolders(t *testing.T) {
 }
 
 // benchRunnerOpenRealTaskDirectory is the production OpenTaskDirectory of spec §8: S59's repository over os.DirFS.
-func benchRunnerOpenRealTaskDirectory(absoluteDirectory string) benchrepositories.BenchTaskRepository {
+func benchRunnerOpenRealTaskDirectory(absoluteDirectory string) types.BenchTaskRepository {
 	return benchrepositories.NewBenchTaskRepository(os.DirFS(absoluteDirectory), ".")
 }
 
 // ablationBenchRunnerDependencies builds the S67 runner dependencies on the fixture, exactly as fixture.service() does.
-func ablationBenchRunnerDependencies(fixture *benchRunnerFixture) bench.BenchRunnerDependencies {
-	return bench.BenchRunnerDependencies{
+func ablationBenchRunnerDependencies(fixture *benchRunnerFixture) types.BenchRunnerDependencies {
+	return types.BenchRunnerDependencies{
 		ProcessRunner:          fixture.processRunner,
 		BenchRunRepository:     benchrepositories.NewBenchRunRepository(fixture.fileStore),
 		EmbeddedTaskRepository: fixture.embeddedRepository,
@@ -1223,7 +1223,7 @@ func ablationBenchRunnerDependencies(fixture *benchRunnerFixture) bench.BenchRun
 }
 
 // ablationBenchRunnerService builds the ablated runner (S75 §4.7) on the fixture's fakes.
-func ablationBenchRunnerService(fixture *benchRunnerFixture) bench.AblatedBenchRunnerService {
+func ablationBenchRunnerService(fixture *benchRunnerFixture) types.AblatedBenchRunnerService {
 	return bench.NewAblatedBenchRunnerService(ablationBenchRunnerDependencies(fixture), fixture.settings)
 }
 

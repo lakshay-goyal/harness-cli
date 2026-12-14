@@ -10,7 +10,7 @@ import (
 
 	"harness_cli/internal/dtos/shareddtos"
 	"harness_cli/internal/mappers/sharedmappers"
-	"harness_cli/internal/services/shared"
+	"harness_cli/internal/types"
 )
 
 // The phase table layout (spec §4.6): columns padded by two spaces.
@@ -48,7 +48,7 @@ const statusUnknownTime = "an unknown time"
 const statusPrintableCharacter = '?'
 
 // NewStatusCommand builds `forge status [--json]`.
-func NewStatusCommand(projectService shared.ProjectService) *cobra.Command {
+func NewStatusCommand(projectService types.ProjectService) *cobra.Command {
 	var printAsJSON bool
 
 	statusCommand := &cobra.Command{

@@ -6,6 +6,7 @@ import (
 	"strings"
 
 	"harness_cli/internal/models/sharedmodels"
+	"harness_cli/internal/types"
 )
 
 // patternEscapeSeparators split a glob pattern into the parts that could climb out of its folder.
@@ -48,7 +49,7 @@ func captureDecision(reason string) sharedmodels.ToolCallDecision {
 }
 
 // checkGateAndRequest denies every call of a misconfigured gate, then a malformed request.
-func checkGateAndRequest(settings ToolGateSettings, request sharedmodels.ToolCallRequest) (sharedmodels.ToolCallDecision, bool) {
+func checkGateAndRequest(settings types.ToolGateSettings, request sharedmodels.ToolCallRequest) (sharedmodels.ToolCallDecision, bool) {
 	if decision, decided := checkGateSettings(settings); decided {
 		return decision, true
 	}
@@ -56,7 +57,7 @@ func checkGateAndRequest(settings ToolGateSettings, request sharedmodels.ToolCal
 }
 
 // checkGateSettings denies every call when either folder is blank or not absolute (gate_misconfigured).
-func checkGateSettings(settings ToolGateSettings) (sharedmodels.ToolCallDecision, bool) {
+func checkGateSettings(settings types.ToolGateSettings) (sharedmodels.ToolCallDecision, bool) {
 	for _, directory := range []string{settings.ProjectDirectory, settings.ForgeDirectory} {
 		if strings.TrimSpace(directory) == "" || !filepath.IsAbs(directory) {
 			return denyDecision(sharedmodels.RuleGateMisconfigured, "the tool gate's project or forge folder is blank or not absolute"), true
@@ -172,7 +173,7 @@ func readStringField(fieldsByName map[string]json.RawMessage, fieldName string) 
 // locateToolTarget finds the target: a missing optional path is the project folder, a missing required
 // path is missing_target_path, a disagreeing target_path is target_path_mismatch, and a path outside the
 // project and forge folders is path_outside_project.
-func locateToolTarget(settings ToolGateSettings, request sharedmodels.ToolCallRequest, tool sharedmodels.ToolDefinition, writtenPath string) (toolTarget, sharedmodels.ToolCallDecision, bool) {
+func locateToolTarget(settings types.ToolGateSettings, request sharedmodels.ToolCallRequest, tool sharedmodels.ToolDefinition, writtenPath string) (toolTarget, sharedmodels.ToolCallDecision, bool) {
 	if strings.TrimSpace(writtenPath) == "" {
 		if !tool.PathOptional {
 			return toolTarget{}, denyDecision(sharedmodels.RuleMissingTargetPath, tool.Name+" needs a path in "+tool.PathField), true

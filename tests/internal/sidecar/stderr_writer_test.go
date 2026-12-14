@@ -6,6 +6,7 @@ import (
 	"testing"
 
 	sidecar "harness_cli/internal/sidecar"
+	"harness_cli/internal/types"
 )
 
 // T20 (R14, E25, E48): every stderr line is logged at debug with the language, cut to 4 KiB; the last
@@ -14,7 +15,7 @@ func TestStderrLinesAreLoggedAtDebug(t *testing.T) {
 	bufferLogger, logBuffer := newBufferLogger()
 	spec := newFakeProcessSpec(t)
 	spec.Logger = bufferLogger
-	client := startFakeSidecar(t, spec, sidecar.Handlers{})
+	client := startFakeSidecar(t, spec, types.Handlers{})
 	longLine := strings.Repeat("a", 10*1024)
 	stderrText := "first-stderr-line\n" +
 		longLine + "\n" +
@@ -55,7 +56,7 @@ func TestClientNeverLogsParamsOrResultsAndAcceptsNilLogger(t *testing.T) {
 		bufferLogger, logBuffer := newBufferLogger()
 		spec := newFakeProcessSpec(t)
 		spec.Logger = bufferLogger
-		client := startFakeSidecar(t, spec, sidecar.Handlers{})
+		client := startFakeSidecar(t, spec, types.Handlers{})
 		secretMarker := "params-marker-7f3a9c"
 
 		echoErr := client.Call(context.Background(), "test.echo", map[string]string{"secret": secretMarker}, nil)
@@ -73,7 +74,7 @@ func TestClientNeverLogsParamsOrResultsAndAcceptsNilLogger(t *testing.T) {
 	t.Run("nil logger", func(t *testing.T) {
 		spec := newFakeProcessSpec(t)
 		spec.Logger = nil
-		client := startFakeSidecar(t, spec, sidecar.Handlers{})
+		client := startFakeSidecar(t, spec, types.Handlers{})
 
 		stderrErr := client.Call(context.Background(), "test.stderr", map[string]string{"text": "to nowhere\n"}, nil)
 		strayErr := client.Call(context.Background(), "test.write_stdout_then_reply", map[string]string{"stdout": "npm WARN stray\n"}, nil)

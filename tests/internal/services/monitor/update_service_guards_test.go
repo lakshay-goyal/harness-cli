@@ -6,6 +6,7 @@ import (
 	"testing"
 
 	monitor "harness_cli/internal/services/monitor"
+	"harness_cli/internal/types"
 
 	"harness_cli/internal/apperrors/sharederrors"
 )
@@ -16,27 +17,27 @@ import (
 func TestValidateUpdateRequestRejectsBadShapes(t *testing.T) {
 	testCases := []struct {
 		name      string
-		request   monitor.UpdateRequest
+		request   types.UpdateRequest
 		wantField string
 	}{
-		{name: "E01 blank change", request: monitor.UpdateRequest{Change: "   "}, wantField: "change"},
-		{name: "empty change", request: monitor.UpdateRequest{Change: ""}, wantField: "change"},
-		{name: "only newline and tab", request: monitor.UpdateRequest{Change: "\n\t\n"}, wantField: "change"},
-		{name: "E02 change of 2001 characters", request: monitor.UpdateRequest{Change: strings.Repeat("a", 2001)}, wantField: "change"},
-		{name: "change of 2001 runes", request: monitor.UpdateRequest{Change: strings.Repeat("é", 2001)}, wantField: "change"},
-		{name: "E02 change with NUL", request: monitor.UpdateRequest{Change: "post\x00 more"}, wantField: "change"},
-		{name: "change with escape", request: monitor.UpdateRequest{Change: "post \x1b[31m red"}, wantField: "change"},
-		{name: "E03 trigger manual", request: monitor.UpdateRequest{Change: "x", TriggerKind: "manual"}, wantField: "trigger"},
-		{name: "trigger wrong case", request: monitor.UpdateRequest{Change: "x", TriggerKind: "USER_REQUEST"}, wantField: "trigger"},
-		{name: "detail of 501 characters", request: monitor.UpdateRequest{Change: "x", TriggerDetail: strings.Repeat("d", 501)}, wantField: "detail"},
-		{name: "detail with bell", request: monitor.UpdateRequest{Change: "x", TriggerDetail: "ring \x07"}, wantField: "detail"},
-		{name: "detail with newline", request: monitor.UpdateRequest{Change: "x", TriggerDetail: "two\nlines"}, wantField: "detail"},
-		{name: "claim X1", request: monitor.UpdateRequest{Change: "x", ChangedClaims: []string{"X1"}}, wantField: "changed_claims"},
-		{name: "claim lower case", request: monitor.UpdateRequest{Change: "x", ChangedClaims: []string{"c7"}}, wantField: "changed_claims"},
-		{name: "claim empty element", request: monitor.UpdateRequest{Change: "x", ChangedClaims: []string{"C7", "", "C12"}}, wantField: "changed_claims"},
-		{name: "claim with a space", request: monitor.UpdateRequest{Change: "x", ChangedClaims: []string{"C7", " C12"}}, wantField: "changed_claims"},
-		{name: "claim C alone", request: monitor.UpdateRequest{Change: "x", ChangedClaims: []string{"C"}}, wantField: "changed_claims"},
-		{name: "claim with suffix", request: monitor.UpdateRequest{Change: "x", ChangedClaims: []string{"C7a"}}, wantField: "changed_claims"},
+		{name: "E01 blank change", request: types.UpdateRequest{Change: "   "}, wantField: "change"},
+		{name: "empty change", request: types.UpdateRequest{Change: ""}, wantField: "change"},
+		{name: "only newline and tab", request: types.UpdateRequest{Change: "\n\t\n"}, wantField: "change"},
+		{name: "E02 change of 2001 characters", request: types.UpdateRequest{Change: strings.Repeat("a", 2001)}, wantField: "change"},
+		{name: "change of 2001 runes", request: types.UpdateRequest{Change: strings.Repeat("é", 2001)}, wantField: "change"},
+		{name: "E02 change with NUL", request: types.UpdateRequest{Change: "post\x00 more"}, wantField: "change"},
+		{name: "change with escape", request: types.UpdateRequest{Change: "post \x1b[31m red"}, wantField: "change"},
+		{name: "E03 trigger manual", request: types.UpdateRequest{Change: "x", TriggerKind: "manual"}, wantField: "trigger"},
+		{name: "trigger wrong case", request: types.UpdateRequest{Change: "x", TriggerKind: "USER_REQUEST"}, wantField: "trigger"},
+		{name: "detail of 501 characters", request: types.UpdateRequest{Change: "x", TriggerDetail: strings.Repeat("d", 501)}, wantField: "detail"},
+		{name: "detail with bell", request: types.UpdateRequest{Change: "x", TriggerDetail: "ring \x07"}, wantField: "detail"},
+		{name: "detail with newline", request: types.UpdateRequest{Change: "x", TriggerDetail: "two\nlines"}, wantField: "detail"},
+		{name: "claim X1", request: types.UpdateRequest{Change: "x", ChangedClaims: []string{"X1"}}, wantField: "changed_claims"},
+		{name: "claim lower case", request: types.UpdateRequest{Change: "x", ChangedClaims: []string{"c7"}}, wantField: "changed_claims"},
+		{name: "claim empty element", request: types.UpdateRequest{Change: "x", ChangedClaims: []string{"C7", "", "C12"}}, wantField: "changed_claims"},
+		{name: "claim with a space", request: types.UpdateRequest{Change: "x", ChangedClaims: []string{"C7", " C12"}}, wantField: "changed_claims"},
+		{name: "claim C alone", request: types.UpdateRequest{Change: "x", ChangedClaims: []string{"C"}}, wantField: "changed_claims"},
+		{name: "claim with suffix", request: types.UpdateRequest{Change: "x", ChangedClaims: []string{"C7a"}}, wantField: "changed_claims"},
 	}
 	for _, testCase := range testCases {
 		t.Run(testCase.name, func(t *testing.T) {
@@ -62,20 +63,20 @@ func TestValidateUpdateRequestRejectsBadShapes(t *testing.T) {
 func TestValidateUpdateRequestAcceptsBoundaryShapes(t *testing.T) {
 	testCases := []struct {
 		name    string
-		request monitor.UpdateRequest
+		request types.UpdateRequest
 	}{
-		{name: "2000 ASCII characters", request: monitor.UpdateRequest{Change: strings.Repeat("a", 2000)}},
-		{name: "2000 accented runes", request: monitor.UpdateRequest{Change: strings.Repeat("é", 2000)}},
-		{name: "2000 emoji runes", request: monitor.UpdateRequest{Change: strings.Repeat("🚀", 2000)}},
-		{name: "2000 CJK runes", request: monitor.UpdateRequest{Change: strings.Repeat("投", 2000)}},
-		{name: "newline and tab", request: monitor.UpdateRequest{Change: "also post to LinkedIn\n\tand keep X"}},
-		{name: "blank trigger means user_request", request: monitor.UpdateRequest{Change: "x", TriggerKind: ""}},
-		{name: "user_request", request: monitor.UpdateRequest{Change: "x", TriggerKind: "user_request"}},
-		{name: "monitor_alert", request: monitor.UpdateRequest{Change: "x", TriggerKind: "monitor_alert"}},
-		{name: "research_expiry", request: monitor.UpdateRequest{Change: "x", TriggerKind: "research_expiry"}},
-		{name: "500-rune detail", request: monitor.UpdateRequest{Change: "x", TriggerDetail: strings.Repeat("ü", 500)}},
-		{name: "claims", request: monitor.UpdateRequest{Change: "x", TriggerKind: "research_expiry", ChangedClaims: []string{"C0", "C7", "C12"}}},
-		{name: "no claims", request: monitor.UpdateRequest{Change: "x", ChangedClaims: nil}},
+		{name: "2000 ASCII characters", request: types.UpdateRequest{Change: strings.Repeat("a", 2000)}},
+		{name: "2000 accented runes", request: types.UpdateRequest{Change: strings.Repeat("é", 2000)}},
+		{name: "2000 emoji runes", request: types.UpdateRequest{Change: strings.Repeat("🚀", 2000)}},
+		{name: "2000 CJK runes", request: types.UpdateRequest{Change: strings.Repeat("投", 2000)}},
+		{name: "newline and tab", request: types.UpdateRequest{Change: "also post to LinkedIn\n\tand keep X"}},
+		{name: "blank trigger means user_request", request: types.UpdateRequest{Change: "x", TriggerKind: ""}},
+		{name: "user_request", request: types.UpdateRequest{Change: "x", TriggerKind: "user_request"}},
+		{name: "monitor_alert", request: types.UpdateRequest{Change: "x", TriggerKind: "monitor_alert"}},
+		{name: "research_expiry", request: types.UpdateRequest{Change: "x", TriggerKind: "research_expiry"}},
+		{name: "500-rune detail", request: types.UpdateRequest{Change: "x", TriggerDetail: strings.Repeat("ü", 500)}},
+		{name: "claims", request: types.UpdateRequest{Change: "x", TriggerKind: "research_expiry", ChangedClaims: []string{"C0", "C7", "C12"}}},
+		{name: "no claims", request: types.UpdateRequest{Change: "x", ChangedClaims: nil}},
 	}
 	for _, testCase := range testCases {
 		t.Run(testCase.name, func(t *testing.T) {

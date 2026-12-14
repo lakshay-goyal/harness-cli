@@ -8,13 +8,14 @@ import (
 	"time"
 
 	build "harness_cli/internal/services/build"
+	"harness_cli/internal/types"
 
 	"harness_cli/internal/cron"
 	"harness_cli/internal/models/designmodels"
 )
 
 // testGenerationTriggerPlan builds the plan of a trigger node "start" in a spec with this workflow trigger.
-func testGenerationTriggerPlan(t *testing.T, trigger designmodels.SpecTrigger) (build.NodeTestPlan, []build.FixtureStub) {
+func testGenerationTriggerPlan(t *testing.T, trigger designmodels.SpecTrigger) (types.NodeTestPlan, []types.FixtureStub) {
 	t.Helper()
 
 	spec := typeScriptTargetSpecWithNodes([]designmodels.SpecNode{{ID: "start", Kind: designmodels.NodeKindTrigger}}, nil)
@@ -30,7 +31,7 @@ type testGenerationWindowSummary struct {
 }
 
 // testGenerationSummarizeWindows returns the label, from and until of every window, in order.
-func testGenerationSummarizeWindows(windows []build.PlanWindow) []testGenerationWindowSummary {
+func testGenerationSummarizeWindows(windows []types.PlanWindow) []testGenerationWindowSummary {
 	summaries := []testGenerationWindowSummary{}
 	for _, window := range windows {
 		summaries = append(summaries, testGenerationWindowSummary{Label: window.Label, From: window.From, Until: window.Until})
@@ -39,7 +40,7 @@ func testGenerationSummarizeWindows(windows []build.PlanWindow) []testGeneration
 }
 
 // testGenerationExpectWindowsMatchCron checks every window's count and first instants against internal/cron (D10).
-func testGenerationExpectWindowsMatchCron(t *testing.T, expression string, zone string, windows []build.PlanWindow) {
+func testGenerationExpectWindowsMatchCron(t *testing.T, expression string, zone string, windows []types.PlanWindow) {
 	t.Helper()
 
 	schedule, err := cron.Parse(expression)

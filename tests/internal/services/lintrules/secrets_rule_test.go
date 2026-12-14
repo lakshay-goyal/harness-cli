@@ -6,6 +6,7 @@ import (
 	"testing"
 
 	lintrules "harness_cli/internal/services/lintrules"
+	"harness_cli/internal/types"
 
 	"harness_cli/internal/models/designmodels"
 	"harness_cli/internal/models/sharedmodels"
@@ -113,7 +114,7 @@ func TestLiteralSecretsRuleRejectsSecretsEntriesThatAreNotNames(t *testing.T) {
 			spec := policyInlineSpec([]designmodels.SpecNode{{ID: "work", Kind: designmodels.NodeKindAction}}, nil)
 			spec.Secrets = []string{testCase.entry}
 
-			findings := policyCheckWithoutPanic(t, lintrules.NewLiteralSecretsRule(finder), lintrules.LintInput{Spec: spec})
+			findings := policyCheckWithoutPanic(t, lintrules.NewLiteralSecretsRule(finder), types.LintInput{Spec: spec})
 
 			policyAssertFindings(t, []designmodels.LintFinding{secretsBadName("0")}, findings)
 			secretsAssertNoMessageHolds(t, findings, testCase.entry)
@@ -163,7 +164,7 @@ func TestLiteralSecretsRuleScansValidSecretNamesButNeverBadOnes(t *testing.T) {
 	spec := policyInlineSpec([]designmodels.SpecNode{{ID: "work", Kind: designmodels.NodeKindAction}}, nil)
 	spec.Secrets = []string{"sk_ant_abc", "sk-ant-bad"}
 
-	findings := policyCheckWithoutPanic(t, lintrules.NewLiteralSecretsRule(substringSecretFinder{marker: "ant"}), lintrules.LintInput{Spec: spec})
+	findings := policyCheckWithoutPanic(t, lintrules.NewLiteralSecretsRule(substringSecretFinder{marker: "ant"}), types.LintInput{Spec: spec})
 
 	policyAssertFindings(t, []designmodels.LintFinding{
 		secretsFound("", "secrets[0]"),
@@ -247,7 +248,7 @@ func TestLiteralSecretsRuleReportsEveryPathInTheDocumentedOrder(t *testing.T) {
 		expected = append(expected, secretsFound(nodeID, path))
 	}
 
-	findings := policyCheckWithoutPanic(t, lintrules.NewLiteralSecretsRule(substringSecretFinder{marker: secretsMarker}), lintrules.LintInput{Spec: spec})
+	findings := policyCheckWithoutPanic(t, lintrules.NewLiteralSecretsRule(substringSecretFinder{marker: secretsMarker}), types.LintInput{Spec: spec})
 
 	policyAssertFindings(t, expected, findings)
 }
@@ -259,8 +260,8 @@ func TestPolicyRulesHandleLongAndUnicodeText(t *testing.T) {
 	unicodeNode := policyProtectedWrite("nœud")
 	unicodeNode.Replay = ""
 
-	secretFindings := policyCheckWithoutPanic(t, lintrules.NewLiteralSecretsRule(substringSecretFinder{marker: secretsMarker}), lintrules.LintInput{Spec: longSpec})
-	writeFindings := policyCheckWithoutPanic(t, lintrules.NewExternalWriteRule(), lintrules.LintInput{Spec: policyInlineSpec([]designmodels.SpecNode{unicodeNode}, nil), Now: testutil.FixedTime})
+	secretFindings := policyCheckWithoutPanic(t, lintrules.NewLiteralSecretsRule(substringSecretFinder{marker: secretsMarker}), types.LintInput{Spec: longSpec})
+	writeFindings := policyCheckWithoutPanic(t, lintrules.NewExternalWriteRule(), types.LintInput{Spec: policyInlineSpec([]designmodels.SpecNode{unicodeNode}, nil), Now: testutil.FixedTime})
 
 	policyAssertFindings(t, []designmodels.LintFinding{secretsFound("draft", "nodes[0].prompt")}, secretFindings)
 	policyAssertFindings(t, []designmodels.LintFinding{

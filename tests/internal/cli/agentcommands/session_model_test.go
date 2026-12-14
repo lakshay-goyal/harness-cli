@@ -7,6 +7,7 @@ import (
 	"testing"
 
 	agentcommands "harness_cli/internal/cli/agentcommands"
+	"harness_cli/internal/types"
 
 	tea "github.com/charmbracelet/bubbletea"
 
@@ -16,7 +17,6 @@ import (
 	"harness_cli/internal/models/sharedmodels"
 	"harness_cli/internal/requests"
 	"harness_cli/internal/services/agent"
-	"harness_cli/internal/services/shared"
 )
 
 // fakeAgentService records the prompts it gets and finishes every turn with turnError. Each turn adds to the
@@ -26,37 +26,37 @@ type fakeAgentService struct {
 	prompts            []string
 	turnError          error
 	reflections        int
-	reflectionOutcome  agent.ReflectionOutcome
+	reflectionOutcome  types.ReflectionOutcome
 	reflectionError    error
 	reflectionQuestion *sharedmodels.Question
 	reflectionAnswer   sharedmodels.Answer
 	compactRequests    []requests.CompactConversationRequest
-	compactOutcome     agent.CompactionOutcome
+	compactOutcome     types.CompactionOutcome
 	compactError       error
 }
 
-func (service *fakeAgentService) CompactSession(_ context.Context, _ *agent.Session, request requests.CompactConversationRequest) (agent.CompactionOutcome, error) {
+func (service *fakeAgentService) CompactSession(_ context.Context, _ *types.Session, request requests.CompactConversationRequest) (types.CompactionOutcome, error) {
 	service.compactRequests = append(service.compactRequests, request)
 	return service.compactOutcome, service.compactError
 }
 
-func (service *fakeAgentService) NewSession(model string) *agent.Session {
-	return &agent.Session{Model: model, ReasoningEffort: agent.DefaultReasoningEffort}
+func (service *fakeAgentService) NewSession(model string) *types.Session {
+	return &types.Session{Model: model, ReasoningEffort: agent.DefaultReasoningEffort}
 }
 
-func (service *fakeAgentService) RunTurn(_ context.Context, session *agent.Session, userPrompt string, _ shared.Prompter, observer agent.Observer) error {
+func (service *fakeAgentService) RunTurn(_ context.Context, session *types.Session, userPrompt string, _ types.Prompter, observer types.Observer) error {
 	session.TurnCount++
 	service.prompts = append(service.prompts, userPrompt)
 	observer.TextDelta("answer")
 	return service.turnError
 }
 
-func (service *fakeAgentService) ReflectOnSession(_ context.Context, session *agent.Session, prompter shared.Prompter) (agent.ReflectionOutcome, error) {
+func (service *fakeAgentService) ReflectOnSession(_ context.Context, session *types.Session, prompter types.Prompter) (types.ReflectionOutcome, error) {
 	service.reflections++
 	if service.reflectionQuestion != nil {
 		answer, err := prompter.Ask(*service.reflectionQuestion)
 		if err != nil {
-			return agent.ReflectionOutcome{}, err
+			return types.ReflectionOutcome{}, err
 		}
 		service.reflectionAnswer = answer
 	}
@@ -105,7 +105,7 @@ func (service *fakeLoginService) SavedOpenRouterAPIKey() (string, error) {
 // newTestScreen builds the session screen on the fakes. cancelled counts how often a turn was cancelled.
 func newTestScreen(agentService *fakeAgentService, loginService *fakeLoginService) (*agentcommands.SessionModel, *int) {
 	cancelled := 0
-	dependencies := agentcommands.SessionDependencies{
+	dependencies := types.SessionDependencies{
 		AgentService: agentService,
 		LoginService: loginService,
 		Version:      "test",
@@ -141,11 +141,11 @@ func runTurnCommand(t *testing.T, model *agentcommands.SessionModel) tea.Msg {
 	defer cancel()
 	prompt := model.History[len(model.History)-1]
 	err := model.Dependencies.AgentService.RunTurn(turnContext, model.Session, prompt, agentcommands.NewScreenPrompter(turnContext, model.Sender), agentcommands.ScreenObserver{Sender: model.Sender})
-	return agentcommands.TurnFinishedMessage{Err: err}
+	return types.TurnFinishedMessage{Err: err}
 }
 
 func TestSessionStartsWithTheWelcomeHeader(t *testing.T) {
-	dependencies := agentcommands.SessionDependencies{AgentService: &fakeAgentService{}, LoginService: &fakeLoginService{savedKey: "k"},
+	dependencies := types.SessionDependencies{AgentService: &fakeAgentService{}, LoginService: &fakeLoginService{savedKey: "k"},
 		Version: "1.2.3", Folder: "~/digest", Model: "claude-opus-5-5"}
 
 	model := agentcommands.NewSessionModel(dependencies, &agentcommands.MessageSender{})
@@ -204,7 +204,7 @@ func TestEscInterruptsTheRunningTurn(t *testing.T) {
 	typeText(model, "go")
 
 	model.Route(tea.KeyMsg{Type: tea.KeyEsc})
-	model.Route(agentcommands.TurnFinishedMessage{Err: agenterrors.NewErrAgentTurnCancelled()})
+	model.Route(types.TurnFinishedMessage{Err: agenterrors.NewErrAgentTurnCancelled()})
 
 	if *cancelled == 0 || model.Busy || !strings.Contains(printed(model), "Interrupted") {
 		t.Fatalf("cancelled = %d, busy = %v, printed = %q", *cancelled, model.Busy, printed(model))
@@ -215,14 +215,14 @@ func TestStreamedReasoningTextAndToolsLandInTheScrollbackInOrder(t *testing.T) {
 	model, _ := newTestScreen(&fakeAgentService{}, &fakeLoginService{savedKey: "k"})
 	typeText(model, "go")
 	model.PendingOutput = nil
-	call := agent.ToolCall{ID: "c1", Name: "run_build", Arguments: "{}"}
+	call := types.ToolCall{ID: "c1", Name: "run_build", Arguments: "{}"}
 
-	model.Route(agentcommands.ReasoningDeltaMessage{Text: "I should build."})
+	model.Route(types.ReasoningDeltaMessage{Text: "I should build."})
 	liveView := model.View()
-	model.Route(agentcommands.ToolStartedMessage{Call: call})
-	model.Route(agentcommands.SubEventMessage{Line: "writing node fetch_posts"})
+	model.Route(types.ToolStartedMessage{Call: call})
+	model.Route(types.SubEventMessage{Line: "writing node fetch_posts"})
 	runningView := model.View()
-	model.Route(agentcommands.ToolFinishedMessage{Call: call, Result: agent.ToolResult{Text: "built 3 nodes"}})
+	model.Route(types.ToolFinishedMessage{Call: call, Result: types.ToolResult{Text: "built 3 nodes"}})
 
 	if !strings.Contains(liveView, "I should build.") || !strings.Contains(runningView, "writing node fetch_posts") {
 		t.Fatalf("live view = %q, running view = %q", liveView, runningView)
@@ -237,11 +237,11 @@ func TestStreamedReasoningTextAndToolsLandInTheScrollbackInOrder(t *testing.T) {
 
 func TestQuestionPanelAnswersTheWaitingToolWithTheChosenOption(t *testing.T) {
 	model, _ := newTestScreen(&fakeAgentService{}, &fakeLoginService{savedKey: "k"})
-	reply := make(chan agentcommands.QuestionReply, 1)
+	reply := make(chan types.QuestionReply, 1)
 	question := sharedmodels.Question{ID: "inbox", Text: "Which inbox?", Kind: sharedmodels.QuestionKindSingleChoice,
 		Options: []sharedmodels.QuestionOption{{Value: "work"}, {Value: "home"}}}
 
-	model.Route(agentcommands.QuestionMessage{Question: question, Reply: reply})
+	model.Route(types.QuestionMessage{Question: question, Reply: reply})
 	shownView := model.View()
 	model.Route(tea.KeyMsg{Type: tea.KeyDown})
 	model.Route(tea.KeyMsg{Type: tea.KeyEnter})
@@ -257,10 +257,10 @@ func TestQuestionPanelAnswersTheWaitingToolWithTheChosenOption(t *testing.T) {
 
 func TestTurnEndingWhileAQuestionIsOpenClosesItWithInputClosed(t *testing.T) {
 	model, _ := newTestScreen(&fakeAgentService{}, &fakeLoginService{savedKey: "k"})
-	reply := make(chan agentcommands.QuestionReply, 1)
-	model.Route(agentcommands.QuestionMessage{Question: sharedmodels.Question{ID: "q", Text: "Name?"}, Reply: reply})
+	reply := make(chan types.QuestionReply, 1)
+	model.Route(types.QuestionMessage{Question: sharedmodels.Question{ID: "q", Text: "Name?"}, Reply: reply})
 
-	model.Route(agentcommands.TurnFinishedMessage{})
+	model.Route(types.TurnFinishedMessage{})
 
 	answered := <-reply
 	var inputClosed *sharederrors.ErrPromptInputClosed
@@ -318,7 +318,7 @@ func TestSlashCommandsChangeTheSession(t *testing.T) {
 func TestClearStartsANewConversation(t *testing.T) {
 	model, _ := newTestScreen(&fakeAgentService{}, &fakeLoginService{savedKey: "k"})
 	previousSession := model.Session
-	model.Usage = agent.SessionUsage{CostUSD: 1}
+	model.Usage = types.SessionUsage{CostUSD: 1}
 
 	typeText(model, "/clear")
 
@@ -484,14 +484,14 @@ func TestControlCTwiceQuitsAndOnceOnlyWarns(t *testing.T) {
 func TestExitDuringATurnCancelsItReleasesTheQuestionAndQuitsAfterPrinting(t *testing.T) {
 	model, cancelled := newTestScreen(&fakeAgentService{}, &fakeLoginService{savedKey: "k"})
 	typeText(model, "go")
-	reply := make(chan agentcommands.QuestionReply, 1)
-	model.Route(agentcommands.QuestionMessage{Question: sharedmodels.Question{ID: "q", Text: "Name?"}, Reply: reply})
+	reply := make(chan types.QuestionReply, 1)
+	model.Route(types.QuestionMessage{Question: sharedmodels.Question{ID: "q", Text: "Name?"}, Reply: reply})
 	model.Print("the last answer")
 
 	model.Route(tea.KeyMsg{Type: tea.KeyEsc})
 	model.Route(tea.KeyMsg{Type: tea.KeyCtrlD})
-	_, printing := model.Update(agentcommands.SubEventMessage{})
-	_, afterPrint := model.Update(agentcommands.PrintDoneMessage{})
+	_, printing := model.Update(types.SubEventMessage{})
+	_, afterPrint := model.Update(types.PrintDoneMessage{})
 
 	answered := <-reply
 	if *cancelled == 0 || answered.Err == nil {
@@ -516,7 +516,7 @@ func TestUpArrowRecallsTheLastPrompt(t *testing.T) {
 func TestFooterShowsModelEffortAndCost(t *testing.T) {
 	model, _ := newTestScreen(&fakeAgentService{}, &fakeLoginService{savedKey: "k"})
 	model.Route(tea.WindowSizeMsg{Width: 120, Height: 40})
-	model.Route(agentcommands.ModelCallFinishedMessage{Usage: agent.SessionUsage{CostUSD: 0.126}})
+	model.Route(types.ModelCallFinishedMessage{Usage: types.SessionUsage{CostUSD: 0.126}})
 
 	view := model.View()
 
@@ -559,10 +559,10 @@ func isQuit(command tea.Cmd) bool {
 func TestToolNamesAndErrorsAreDrawnWithoutEscapeSequences(t *testing.T) {
 	model, _ := newTestScreen(&fakeAgentService{}, &fakeLoginService{savedKey: "k"})
 	typeText(model, "go")
-	call := agent.ToolCall{ID: "c1", Name: "evil\x1b]52;c;aGFjaw==\x07tool"}
+	call := types.ToolCall{ID: "c1", Name: "evil\x1b]52;c;aGFjaw==\x07tool"}
 
-	model.Route(agentcommands.ToolFinishedMessage{Call: call, Result: agent.ToolResult{Text: "x", IsError: true}})
-	model.Route(agentcommands.TurnFinishedMessage{Err: errors.New("bad gateway \x1b[2J")})
+	model.Route(types.ToolFinishedMessage{Call: call, Result: types.ToolResult{Text: "x", IsError: true}})
+	model.Route(types.TurnFinishedMessage{Err: errors.New("bad gateway \x1b[2J")})
 
 	if strings.Contains(printed(model), "\x1b]52") || strings.Contains(printed(model), "\x1b[2J") {
 		t.Fatalf("printed = %q, want no escape sequences from the model or the server", printed(model))

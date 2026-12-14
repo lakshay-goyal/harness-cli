@@ -5,7 +5,7 @@ import (
 	"errors"
 	"strings"
 
-	"harness_cli/internal/sidecar"
+	"harness_cli/internal/types"
 )
 
 // The extractor names and the sidecar limits (spec S31 §4.1).
@@ -20,20 +20,6 @@ const (
 // errSidecarExtractedNoText means the sidecar answered, but with no text at all.
 var errSidecarExtractedNoText = errors.New("the sidecar extracted no text")
 
-// TextExtractor turns a fetched page into plain text.
-type TextExtractor interface {
-	// Extract returns the page's visible text. It returns an error only when the context is done.
-	Extract(ctx context.Context, page FetchedPage) (ExtractedText, error)
-}
-
-// ExtractedText is the visible text of one page and which extractor produced it.
-type ExtractedText struct {
-	Text      string
-	Title     string
-	Extractor string // ExtractorPython | ExtractorGo | ExtractorPlain
-	FellBack  bool   // the sidecar was asked and failed
-}
-
 // textExtractParams and textExtractResult are the text.extract call shape (§4.1).
 type textExtractParams struct {
 	HTML string `json:"html"`
@@ -46,20 +32,20 @@ type textExtractResult struct {
 }
 
 type textExtractor struct {
-	sidecarClient sidecar.Client // nil when no Python sidecar runs
+	sidecarClient types.Client // nil when no Python sidecar runs
 }
 
 // NewTextExtractor uses the sidecar when it announces text.extract. sidecarClient may be nil.
-func NewTextExtractor(sidecarClient sidecar.Client) TextExtractor {
+func NewTextExtractor(sidecarClient types.Client) types.TextExtractor {
 	return &textExtractor{sidecarClient: sidecarClient}
 }
 
 // Extract returns plain text as it is, sends small HTML pages to the Python sidecar when it can extract,
 // and uses the Go extractor otherwise or when the sidecar call fails (R07).
-func (extractor *textExtractor) Extract(ctx context.Context, page FetchedPage) (ExtractedText, error) {
+func (extractor *textExtractor) Extract(ctx context.Context, page types.FetchedPage) (types.ExtractedText, error) {
 	// 1. A plain-text page is already text.
 	if page.MediaType == MediaTypePlainText {
-		return ExtractedText{Text: page.Content, Extractor: ExtractorPlain}, nil
+		return types.ExtractedText{Text: page.Content, Extractor: ExtractorPlain}, nil
 	}
 
 	// 2. Without a sidecar that can extract this page, the Go extractor does it.
@@ -75,7 +61,7 @@ func (extractor *textExtractor) Extract(ctx context.Context, page FetchedPage) (
 
 	// 4. A cancelled caller gets the context error; any other failure falls back to Go.
 	if ctx.Err() != nil {
-		return ExtractedText{}, ctx.Err()
+		return types.ExtractedText{}, ctx.Err()
 	}
 	fallback := ExtractTextFromHTML(page.Content)
 	fallback.FellBack = true
@@ -83,7 +69,7 @@ func (extractor *textExtractor) Extract(ctx context.Context, page FetchedPage) (
 }
 
 // sidecarCanExtract reports whether a sidecar is there, announces text.extract and the page is small enough.
-func (extractor *textExtractor) sidecarCanExtract(page FetchedPage) bool {
+func (extractor *textExtractor) sidecarCanExtract(page types.FetchedPage) bool {
 	if extractor.sidecarClient == nil || len(page.Content) > MaxSidecarExtractBytes {
 		return false
 	}
@@ -96,14 +82,14 @@ func (extractor *textExtractor) sidecarCanExtract(page FetchedPage) bool {
 }
 
 // extractWithSidecar makes the text.extract call. Blank text counts as a failure, so the Go extractor gets a try.
-func (extractor *textExtractor) extractWithSidecar(ctx context.Context, page FetchedPage) (ExtractedText, error) {
+func (extractor *textExtractor) extractWithSidecar(ctx context.Context, page types.FetchedPage) (types.ExtractedText, error) {
 	var result textExtractResult
 	params := textExtractParams{HTML: page.Content, URL: page.RequestedURL}
 	if err := extractor.sidecarClient.Call(ctx, TextExtractCapability, params, &result); err != nil {
-		return ExtractedText{}, err
+		return types.ExtractedText{}, err
 	}
 	if strings.TrimSpace(result.Text) == "" {
-		return ExtractedText{}, errSidecarExtractedNoText
+		return types.ExtractedText{}, errSidecarExtractedNoText
 	}
-	return ExtractedText{Text: result.Text, Title: result.Title, Extractor: ExtractorPython}, nil
+	return types.ExtractedText{Text: result.Text, Title: result.Title, Extractor: ExtractorPython}, nil
 }

@@ -8,9 +8,9 @@ import (
 	"strings"
 	"text/template"
 
-	"harness_cli/compile-target/definitions"
 	"harness_cli/internal/apperrors/builderrors"
 	"harness_cli/internal/assets"
+	"harness_cli/internal/types"
 )
 
 // Template file endings: a .stub.tmpl file is LLM-owned, a .tmpl file is rendered, any other file is copied.
@@ -36,14 +36,6 @@ const runtimeOutputFolder = "src/runtime"
 
 // RuntimeTestFileSuffix marks runtime test files, which are not copied (S34 D06).
 const RuntimeTestFileSuffix = ".test.ts"
-
-// RenderedFile is one output file of a compile, still in memory.
-type RenderedFile struct {
-	Path     string // output path, relative to the output root
-	Content  []byte
-	LLMOwned bool   // written only when absent (from a .stub.tmpl)
-	Source   string // the template or runtime file it came from
-}
 
 // TemplateRenderer renders the project and node templates of the TypeScript target.
 type TemplateRenderer struct {
@@ -112,18 +104,18 @@ func (renderer *TemplateRenderer) parseTemplate(templatePath string) error {
 }
 
 // RenderProject renders every file under the project template folder once.
-func (renderer *TemplateRenderer) RenderProject(data definitions.ProjectTemplateData) ([]RenderedFile, error) {
+func (renderer *TemplateRenderer) RenderProject(data types.ProjectTemplateData) ([]types.RenderedFile, error) {
 	return renderer.RenderFolder(assets.TypeScriptProjectTemplateDirectory, "", data)
 }
 
 // RenderNode renders every file under the folder of one node kind for one node. A kind without a folder renders nothing.
-func (renderer *TemplateRenderer) RenderNode(kind string, data definitions.NodeTemplateData) ([]RenderedFile, error) {
+func (renderer *TemplateRenderer) RenderNode(kind string, data types.NodeTemplateData) ([]types.RenderedFile, error) {
 	return renderer.RenderFolder(assets.TypeScriptNodeTemplateDirectory+"/"+kind, data.ID, data)
 }
 
 // RenderFolder renders every discovered file under one template root with the given data.
-func (renderer *TemplateRenderer) RenderFolder(templateRoot string, nodeIdentifier string, data any) ([]RenderedFile, error) {
-	renderedFiles := []RenderedFile{}
+func (renderer *TemplateRenderer) RenderFolder(templateRoot string, nodeIdentifier string, data any) ([]types.RenderedFile, error) {
+	renderedFiles := []types.RenderedFile{}
 	for _, templatePath := range renderer.templatePaths {
 		if !strings.HasPrefix(templatePath, templateRoot+"/") {
 			continue
@@ -133,7 +125,7 @@ func (renderer *TemplateRenderer) RenderFolder(templateRoot string, nodeIdentifi
 			return nil, err
 		}
 		outputPath, llmOwned := OutputPathFor(templatePath, templateRoot, nodeIdentifier)
-		renderedFiles = append(renderedFiles, RenderedFile{Path: outputPath, Content: content, LLMOwned: llmOwned, Source: templatePath})
+		renderedFiles = append(renderedFiles, types.RenderedFile{Path: outputPath, Content: content, LLMOwned: llmOwned, Source: templatePath})
 	}
 	return renderedFiles, nil
 }
@@ -157,8 +149,8 @@ func (renderer *TemplateRenderer) renderOneFile(templatePath string, data any) (
 
 // CopyRuntimeFiles copies every runtime module to src/runtime/<same relative path>, byte for byte,
 // except files whose name ends in .test.ts.
-func CopyRuntimeFiles(runtimeFiles fs.FS, runtimeDirectory string) ([]RenderedFile, error) {
-	copiedFiles := []RenderedFile{}
+func CopyRuntimeFiles(runtimeFiles fs.FS, runtimeDirectory string) ([]types.RenderedFile, error) {
+	copiedFiles := []types.RenderedFile{}
 	walkError := fs.WalkDir(runtimeFiles, runtimeDirectory, func(runtimePath string, entry fs.DirEntry, err error) error {
 		if err != nil {
 			return builderrors.NewErrRenderingTemplate(runtimePath, err)
@@ -171,7 +163,7 @@ func CopyRuntimeFiles(runtimeFiles fs.FS, runtimeDirectory string) ([]RenderedFi
 			return builderrors.NewErrRenderingTemplate(runtimePath, err)
 		}
 		relativePath := strings.TrimPrefix(runtimePath, runtimeDirectory+"/")
-		copiedFiles = append(copiedFiles, RenderedFile{Path: runtimeOutputFolder + "/" + relativePath, Content: content, Source: runtimePath})
+		copiedFiles = append(copiedFiles, types.RenderedFile{Path: runtimeOutputFolder + "/" + relativePath, Content: content, Source: runtimePath})
 		return nil
 	})
 	if walkError != nil {

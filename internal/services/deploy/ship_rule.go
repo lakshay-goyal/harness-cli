@@ -5,30 +5,16 @@ import (
 	"math"
 
 	"harness_cli/internal/models/benchmodels"
+	"harness_cli/internal/types"
 )
 
 // shipRuleFloatEpsilon absorbs float rounding only; it is not a tolerance.
 const shipRuleFloatEpsilon = 1e-9
 
-// ShipRuleMetric is one headline value with its name and direction.
-type ShipRuleMetric struct {
-	Name      string
-	Direction string
-	Available bool // false when the S66 rate had no denominator
-	Value     float64
-}
-
-// ShipRuleOutcome is the verdict, reasons and comparisons of one ship-rule check.
-type ShipRuleOutcome struct {
-	Verdict     string   // ABVerdictShip or ABVerdictMustNotShip
-	Reasons     []string // never nil
-	Comparisons []benchmodels.ABMetricComparison
-}
-
 // HeadlineMetrics lists the 14 compared metrics of one S66 headline in ship-rule table order
 // (a rate with a nil Value is unavailable). tasks_scored is not compared: both arms score the same tasks.
-func HeadlineMetrics(headline benchmodels.ScorecardHeadline) []ShipRuleMetric {
-	return []ShipRuleMetric{
+func HeadlineMetrics(headline benchmodels.ScorecardHeadline) []types.ShipRuleMetric {
+	return []types.ShipRuleMetric{
 		shipRuleRateMetric("false_pass_rate", benchmodels.MetricDirectionLowerIsBetter, headline.FalsePassRate),
 		shipRuleRateMetric("hidden_requirement_recall", benchmodels.MetricDirectionHigherIsBetter, headline.HiddenRequirementRecall),
 		shipRuleRateMetric("question_efficiency", benchmodels.MetricDirectionHigherIsBetter, headline.QuestionEfficiency),
@@ -48,11 +34,11 @@ func HeadlineMetrics(headline benchmodels.ScorecardHeadline) []ShipRuleMetric {
 
 // EvaluateShipRule compares two headlines metric by metric (no I/O, no clock).
 // The candidate ships only when no metric regressed.
-func EvaluateShipRule(baseline benchmodels.ScorecardHeadline, candidate benchmodels.ScorecardHeadline) ShipRuleOutcome {
+func EvaluateShipRule(baseline benchmodels.ScorecardHeadline, candidate benchmodels.ScorecardHeadline) types.ShipRuleOutcome {
 	baselineMetrics := HeadlineMetrics(baseline)
 	candidateMetrics := HeadlineMetrics(candidate)
 
-	outcome := ShipRuleOutcome{Verdict: benchmodels.ABVerdictShip, Reasons: []string{}, Comparisons: []benchmodels.ABMetricComparison{}}
+	outcome := types.ShipRuleOutcome{Verdict: benchmodels.ABVerdictShip, Reasons: []string{}, Comparisons: []benchmodels.ABMetricComparison{}}
 	for metricIndex := range baselineMetrics {
 		comparison := compareShipRuleMetric(baselineMetrics[metricIndex], candidateMetrics[metricIndex])
 		outcome.Comparisons = append(outcome.Comparisons, comparison)
@@ -65,20 +51,20 @@ func EvaluateShipRule(baseline benchmodels.ScorecardHeadline, candidate benchmod
 }
 
 // shipRuleRateMetric turns an S66 rate into a metric; a nil Value means "no denominator", so unavailable.
-func shipRuleRateMetric(name string, direction string, rate benchmodels.ScorecardRate) ShipRuleMetric {
+func shipRuleRateMetric(name string, direction string, rate benchmodels.ScorecardRate) types.ShipRuleMetric {
 	if rate.Value == nil {
-		return ShipRuleMetric{Name: name, Direction: direction, Available: false}
+		return types.ShipRuleMetric{Name: name, Direction: direction, Available: false}
 	}
-	return ShipRuleMetric{Name: name, Direction: direction, Available: true, Value: *rate.Value}
+	return types.ShipRuleMetric{Name: name, Direction: direction, Available: true, Value: *rate.Value}
 }
 
 // shipRuleNumberMetric turns a plain S66 number (cost, wall time) into a lower-is-better metric; it is always available.
-func shipRuleNumberMetric(name string, value float64) ShipRuleMetric {
-	return ShipRuleMetric{Name: name, Direction: benchmodels.MetricDirectionLowerIsBetter, Available: true, Value: value}
+func shipRuleNumberMetric(name string, value float64) types.ShipRuleMetric {
+	return types.ShipRuleMetric{Name: name, Direction: benchmodels.MetricDirectionLowerIsBetter, Available: true, Value: value}
 }
 
 // compareShipRuleMetric applies the case table to one metric; the first matching case wins.
-func compareShipRuleMetric(baseline ShipRuleMetric, candidate ShipRuleMetric) benchmodels.ABMetricComparison {
+func compareShipRuleMetric(baseline types.ShipRuleMetric, candidate types.ShipRuleMetric) benchmodels.ABMetricComparison {
 	comparison := newShipRuleComparison(baseline, candidate)
 
 	if isShipRuleNonNumber(baseline) {
@@ -111,7 +97,7 @@ func compareShipRuleMetric(baseline ShipRuleMetric, candidate ShipRuleMetric) be
 
 // newShipRuleComparison fills the name, direction and values; a NaN or infinite value is kept
 // unavailable and 0, so encoding/json never fails on it.
-func newShipRuleComparison(baseline ShipRuleMetric, candidate ShipRuleMetric) benchmodels.ABMetricComparison {
+func newShipRuleComparison(baseline types.ShipRuleMetric, candidate types.ShipRuleMetric) benchmodels.ABMetricComparison {
 	comparison := benchmodels.ABMetricComparison{Name: baseline.Name, Direction: baseline.Direction}
 	if baseline.Available && !isShipRuleNonNumber(baseline) {
 		comparison.BaselineAvailable = true
@@ -125,7 +111,7 @@ func newShipRuleComparison(baseline ShipRuleMetric, candidate ShipRuleMetric) be
 }
 
 // isShipRuleNonNumber reports whether an available value is NaN or infinite.
-func isShipRuleNonNumber(metric ShipRuleMetric) bool {
+func isShipRuleNonNumber(metric types.ShipRuleMetric) bool {
 	return metric.Available && (math.IsNaN(metric.Value) || math.IsInf(metric.Value, 0))
 }
 

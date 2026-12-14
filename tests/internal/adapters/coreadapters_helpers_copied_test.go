@@ -6,11 +6,10 @@ import (
 	"sync"
 	"testing"
 
-	"harness_cli/internal/adapters/coreadapters"
-	"harness_cli/internal/adapters/eventadapters"
 	"harness_cli/internal/apperrors/sharederrors"
 	"harness_cli/internal/models/sharedmodels"
 	"harness_cli/internal/testutil"
+	"harness_cli/internal/types"
 )
 
 // Test helpers copied from the coreadapters package tests, because a test can only use helpers of its own package.
@@ -33,13 +32,13 @@ const (
 // When failOnCall > 0, that call (1-based) returns testutil.ErrDiskFull and the event is not kept.
 type sidecarCoreRecordingSink struct {
 	mutex      sync.Mutex
-	events     []eventadapters.Event
+	events     []types.Event
 	failOnCall int
 	emitCalls  int
 }
 
 // Emit keeps the event, or fails on the call named by failOnCall.
-func (sink *sidecarCoreRecordingSink) Emit(event eventadapters.Event) error {
+func (sink *sidecarCoreRecordingSink) Emit(event types.Event) error {
 	sink.mutex.Lock()
 	defer sink.mutex.Unlock()
 	sink.emitCalls++
@@ -51,8 +50,8 @@ func (sink *sidecarCoreRecordingSink) Emit(event eventadapters.Event) error {
 }
 
 // sidecarCoreBuilderRequest is the builder run of the spec's §4.3 example.
-func sidecarCoreBuilderRequest() coreadapters.AgentRunRequest {
-	return coreadapters.AgentRunRequest{
+func sidecarCoreBuilderRequest() types.AgentRunRequest {
+	return types.AgentRunRequest{
 		RunID:            sidecarCoreTestRunID,
 		ProfileName:      sharedmodels.ProfileBuilder,
 		Prompt:           "Build node draft_post",
@@ -83,7 +82,7 @@ func sidecarCoreAssertInvalidInput(t *testing.T, err error, expectedField string
 // sidecarCoreAssertExitCode checks the error knows the expected exit code.
 func sidecarCoreAssertExitCode(t *testing.T, err error, expectedExitCode int) {
 	t.Helper()
-	var exitCoder sharederrors.ExitCoder
+	var exitCoder types.ExitCoder
 	if !errors.As(err, &exitCoder) {
 		t.Fatalf("expected an error with an exit code, got %v", err)
 	}
@@ -107,6 +106,6 @@ func fixturePath(fixtureName string) string {
 }
 
 // coreRequest builds a request for one profile and prompt.
-func coreRequest(profileName string, prompt string) coreadapters.AgentRunRequest {
-	return coreadapters.AgentRunRequest{RunID: "run-1", ProfileName: profileName, Prompt: prompt, Model: testModel}
+func coreRequest(profileName string, prompt string) types.AgentRunRequest {
+	return types.AgentRunRequest{RunID: "run-1", ProfileName: profileName, Prompt: prompt, Model: testModel}
 }

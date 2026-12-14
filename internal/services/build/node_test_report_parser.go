@@ -7,6 +7,7 @@ import (
 	"strings"
 
 	"harness_cli/internal/models/sharedmodels"
+	"harness_cli/internal/types"
 )
 
 // NodeTestInfraMarker starts a failure message that means "infrastructure, not behaviour".
@@ -27,21 +28,6 @@ const (
 	nodeTestCancelledFailureType  = "cancelledByParent"
 	nodeTestReportRootElementName = "testsuites"
 )
-
-// NodeTestCase is one <testcase> of a JUnit report.
-type NodeTestCase struct {
-	Name           string // suite names and test name joined with " > "
-	AtRoot         bool   // directly under <testsuites>
-	Skipped        bool
-	Failed         bool
-	FailureType    string // <failure type>, for example testCodeFailure or testTimeoutFailure
-	FailureMessage string // <failure message>
-}
-
-// NodeTestReport is every case of one report, in document order per level.
-type NodeTestReport struct {
-	Cases []NodeTestCase
-}
 
 // NodeTestReportError means node's stdout is not a JUnit report Forge can read.
 type NodeTestReportError struct {
@@ -86,25 +72,25 @@ type junitSkipped struct {
 }
 
 // ParseNodeTestReport reads the JUnit XML that `node --test --test-reporter=junit` prints.
-func ParseNodeTestReport(reportXML []byte) (NodeTestReport, error) {
+func ParseNodeTestReport(reportXML []byte) (types.NodeTestReport, error) {
 	// 1. Decode the XML. Text and comments before the root element are skipped by the decoder.
 	var decodedSuites junitSuites
 	if err := xml.NewDecoder(bytes.NewReader(reportXML)).Decode(&decodedSuites); err != nil {
-		return NodeTestReport{}, &NodeTestReportError{Reason: err.Error()}
+		return types.NodeTestReport{}, &NodeTestReportError{Reason: err.Error()}
 	}
 
 	// 2. Collect the cases of the root, then of every suite.
 	rootCases := collectNodeTestCases(decodedSuites.Cases, nil, true)
 	suiteCases, err := collectCasesOfSuites(decodedSuites.Suites, nil, 1)
 	if err != nil {
-		return NodeTestReport{}, err
+		return types.NodeTestReport{}, err
 	}
-	return NodeTestReport{Cases: append(rootCases, suiteCases...)}, nil
+	return types.NodeTestReport{Cases: append(rootCases, suiteCases...)}, nil
 }
 
 // collectCasesOfSuites walks the suites of one level. Each suite gives its own cases first, then its inner suites.
-func collectCasesOfSuites(suites []junitSuite, parentNames []string, depth int) ([]NodeTestCase, error) {
-	collectedCases := []NodeTestCase{}
+func collectCasesOfSuites(suites []junitSuite, parentNames []string, depth int) ([]types.NodeTestCase, error) {
+	collectedCases := []types.NodeTestCase{}
 	for _, suite := range suites {
 		if depth > MaxNodeTestSuiteDepth {
 			return nil, &NodeTestReportError{Reason: "suites are nested deeper than " + strconv.Itoa(MaxNodeTestSuiteDepth) + " levels"}
@@ -129,10 +115,10 @@ func joinSuiteName(parentNames []string, name string) []string {
 }
 
 // collectNodeTestCases turns decoded cases into NodeTestCase values named after their suites.
-func collectNodeTestCases(cases []junitCase, suiteNames []string, atRoot bool) []NodeTestCase {
-	collectedCases := []NodeTestCase{}
+func collectNodeTestCases(cases []junitCase, suiteNames []string, atRoot bool) []types.NodeTestCase {
+	collectedCases := []types.NodeTestCase{}
 	for _, decodedCase := range cases {
-		testCase := NodeTestCase{
+		testCase := types.NodeTestCase{
 			Name:    strings.Join(joinSuiteName(suiteNames, decodedCase.Name), NodeTestNameSeparator),
 			AtRoot:  atRoot,
 			Skipped: decodedCase.Skipped != nil,
@@ -148,7 +134,7 @@ func collectNodeTestCases(cases []junitCase, suiteNames []string, atRoot bool) [
 }
 
 // ClassifyNodeTestCase returns the check status of one case.
-func ClassifyNodeTestCase(testCase NodeTestCase) sharedmodels.CheckStatus {
+func ClassifyNodeTestCase(testCase types.NodeTestCase) sharedmodels.CheckStatus {
 	if testCase.Skipped {
 		return sharedmodels.CheckStatusSkipped
 	}

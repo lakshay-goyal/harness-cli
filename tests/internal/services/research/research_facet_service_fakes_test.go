@@ -13,6 +13,7 @@ import (
 	"time"
 
 	research "harness_cli/internal/services/research"
+	"harness_cli/internal/types"
 
 	"harness_cli/internal/adapters/coreadapters"
 	"harness_cli/internal/adapters/eventadapters"
@@ -88,7 +89,7 @@ type facetFakeAnswer struct {
 	cancelParent       context.CancelFunc // called during the run (a user pressing Ctrl-C)
 	eventCount         int
 	costUSD            float64
-	readProgressFrom   storage.FileStore // read facets.json during the run (T14)
+	readProgressFrom   types.FileStore // read facets.json during the run (T14)
 }
 
 // fakeFacetCore answers each run by the facet named on the prompt's first line. Every record is a
@@ -97,7 +98,7 @@ type facetFakeAnswer struct {
 type fakeFacetCore struct {
 	answers              map[string]facetFakeAnswer
 	calls                [6]int
-	requests             [6]coreadapters.AgentRunRequest
+	requests             [6]types.AgentRunRequest
 	hadDeadline          [6]bool
 	timeLeftAtStart      [6]time.Duration
 	sawCancelledContext  [6]bool
@@ -121,11 +122,11 @@ func (core *fakeFacetCore) answerFor(facet string) facetFakeAnswer {
 }
 
 // Run records the request in the facet's slot and answers as scripted.
-func (core *fakeFacetCore) Run(ctx context.Context, request coreadapters.AgentRunRequest, sink eventadapters.EventSink) (coreadapters.AgentRunResult, error) {
+func (core *fakeFacetCore) Run(ctx context.Context, request types.AgentRunRequest, sink types.EventSink) (types.AgentRunResult, error) {
 	facet := researchFacetFromPrompt(request.Prompt)
 	index := researchFacetTestIndex(facet)
 	if index < 0 {
-		return coreadapters.AgentRunResult{}, errors.New("fake facet core: the prompt names no known facet")
+		return types.AgentRunResult{}, errors.New("fake facet core: the prompt names no known facet")
 	}
 	core.calls[index]++
 	core.requests[index] = request
@@ -138,7 +139,7 @@ func (core *fakeFacetCore) Run(ctx context.Context, request coreadapters.AgentRu
 		core.progressDuringRun[index], core.progressReadErrors[index] = researchFacetReadProgress(answer.readProgressFrom)
 	}
 	if err := researchFacetEmitEvents(sink, request.RunID, facet, answer.eventCount); err != nil {
-		return coreadapters.AgentRunResult{}, err
+		return types.AgentRunResult{}, err
 	}
 	if answer.cancelParent != nil {
 		answer.cancelParent()
@@ -146,11 +147,11 @@ func (core *fakeFacetCore) Run(ctx context.Context, request coreadapters.AgentRu
 	if answer.waitForContextDone {
 		<-ctx.Done()
 		core.sawCancelledContext[index] = true
-		return coreadapters.AgentRunResult{}, ctx.Err()
+		return types.AgentRunResult{}, ctx.Err()
 	}
 	core.contextErrorAtReturn[index] = ctx.Err()
 	if answer.err != nil {
-		return coreadapters.AgentRunResult{}, answer.err
+		return types.AgentRunResult{}, answer.err
 	}
 	return researchFacetResult(facet, answer), nil
 }
@@ -175,16 +176,16 @@ func (core *fakeFacetCore) callsFor(facet string) int {
 }
 
 // researchFacetResult is a finished run that answers with the scripted output and stop reason.
-func researchFacetResult(facet string, answer facetFakeAnswer) coreadapters.AgentRunResult {
+func researchFacetResult(facet string, answer facetFakeAnswer) types.AgentRunResult {
 	stopReason := answer.stopReason
 	if stopReason == "" {
 		stopReason = coreadapters.StopReasonCompleted
 	}
-	result := coreadapters.AgentRunResult{
+	result := types.AgentRunResult{
 		SessionID:  "session-" + facet,
 		StopReason: stopReason,
 		NumTurns:   7,
-		Usage:      eventadapters.Usage{Model: researchFacetTestModel, CostUSD: answer.costUSD},
+		Usage:      types.Usage{Model: researchFacetTestModel, CostUSD: answer.costUSD},
 	}
 	if answer.structuredOutput != "" {
 		result.StructuredOutputJSON = json.RawMessage(answer.structuredOutput)
@@ -193,9 +194,9 @@ func researchFacetResult(facet string, answer facetFakeAnswer) coreadapters.Agen
 }
 
 // researchFacetEmitEvents sends eventCount assistant_text events whose text starts with the facet name.
-func researchFacetEmitEvents(sink eventadapters.EventSink, runID string, facet string, eventCount int) error {
+func researchFacetEmitEvents(sink types.EventSink, runID string, facet string, eventCount int) error {
 	for eventNumber := 1; eventNumber <= eventCount; eventNumber++ {
-		event := eventadapters.Event{
+		event := types.Event{
 			At:            testutil.FixedTime,
 			RunID:         runID,
 			Type:          eventadapters.EventTypeAssistantText,
@@ -331,17 +332,17 @@ func (profiles *fakeResearcherProfileService) GetToolCatalog() (*sharedmodels.To
 // recordingFacetSink keeps every forwarded event. When failOnCall > 0 that call (1-based) returns failError
 // and saves a snapshot of facets.json, to prove the progress was saved before forwarding.
 type recordingFacetSink struct {
-	events                  []eventadapters.Event
+	events                  []types.Event
 	failOnCall              int
 	failError               error
 	calls                   int
-	progressStore           storage.FileStore
+	progressStore           types.FileStore
 	progressAtFailure       *researchmodels.FacetProgress
 	progressAtFailureReadIn error
 }
 
 // Emit keeps the event, or fails on the configured call.
-func (sink *recordingFacetSink) Emit(event eventadapters.Event) error {
+func (sink *recordingFacetSink) Emit(event types.Event) error {
 	sink.calls++
 	if sink.failOnCall > 0 && sink.calls == sink.failOnCall {
 		if sink.progressStore != nil {
@@ -355,7 +356,7 @@ func (sink *recordingFacetSink) Emit(event eventadapters.Event) error {
 
 // facetWriteFailingStore fails WriteFile for one path (or, with failWhenContains set, only when the data holds that text).
 type facetWriteFailingStore struct {
-	storage.FileStore
+	types.FileStore
 	failPath         string
 	failWhenContains string
 }
@@ -373,7 +374,7 @@ func (store facetWriteFailingStore) WriteFile(relativePath string, data []byte) 
 
 // facetReadFailingStore fails ReadFile for one path.
 type facetReadFailingStore struct {
-	storage.FileStore
+	types.FileStore
 	failPath string
 }
 
@@ -387,7 +388,7 @@ func (store facetReadFailingStore) ReadFile(relativePath string) ([]byte, error)
 
 // facetAppendFailingStore fails every AppendFile.
 type facetAppendFailingStore struct {
-	storage.FileStore
+	types.FileStore
 }
 
 // AppendFile always fails.
@@ -397,7 +398,7 @@ func (store facetAppendFailingStore) AppendFile(string, []byte) error {
 
 // facetDeleteFailingStore fails DeleteFile for one path, or for every path when failPath is empty.
 type facetDeleteFailingStore struct {
-	storage.FileStore
+	types.FileStore
 	failPath string
 }
 
@@ -411,7 +412,7 @@ func (store facetDeleteFailingStore) DeleteFile(relativePath string) error {
 
 // facetCountingAppendStore counts AppendFile calls. Only use it where workers never append.
 type facetCountingAppendStore struct {
-	storage.FileStore
+	types.FileStore
 	appendCalls *int
 }
 
@@ -423,7 +424,7 @@ func (store facetCountingAppendStore) AppendFile(relativePath string, data []byt
 
 // facetTouchRecordingStore records every path the service touches. Only use it where no worker runs.
 type facetTouchRecordingStore struct {
-	storage.FileStore
+	types.FileStore
 	touchedPaths *[]string
 }
 
@@ -455,13 +456,13 @@ func (store facetTouchRecordingStore) DeleteFile(relativePath string) error {
 // researchFacetTestFixture holds the real repositories' store, the fakes and the settings of one test.
 type researchFacetTestFixture struct {
 	memoryStore   *storage.MemoryFileStore
-	fileStore     storage.FileStore // the store the service uses; tests may wrap memoryStore
+	fileStore     types.FileStore // the store the service uses; tests may wrap memoryStore
 	core          *fakeFacetCore
 	phase         *fakeResearchPhaseService
 	intentService *fakeResearchIntentService
 	profiles      *fakeResearcherProfileService
 	sink          *recordingFacetSink
-	settings      research.ResearchFacetSettings
+	settings      types.ResearchFacetSettings
 	logger        *slog.Logger
 	logBuffer     *bytes.Buffer
 	clock         func() time.Time
@@ -479,7 +480,7 @@ func newResearchFacetTestFixture() *researchFacetTestFixture {
 		intentService: &fakeResearchIntentService{hash: researchFacetTestHash},
 		profiles:      newFakeResearcherProfileService(),
 		sink:          &recordingFacetSink{},
-		settings: research.ResearchFacetSettings{
+		settings: types.ResearchFacetSettings{
 			WorkingDirectory: researchFacetTestWorkingDirectory,
 			FacetCallTimeout: researchFacetSafetyTimeout,
 		},
@@ -490,8 +491,8 @@ func newResearchFacetTestFixture() *researchFacetTestFixture {
 }
 
 // service builds the real ResearchFacetService with real repositories on the fixture's store.
-func (fixture *researchFacetTestFixture) service() research.ResearchFacetService {
-	dependencies := research.ResearchFacetDependencies{
+func (fixture *researchFacetTestFixture) service() types.ResearchFacetService {
+	dependencies := types.ResearchFacetDependencies{
 		PhaseService:            fixture.phase,
 		IntentService:           fixture.intentService,
 		ProfileService:          fixture.profiles,
@@ -504,12 +505,12 @@ func (fixture *researchFacetTestFixture) service() research.ResearchFacetService
 }
 
 // repositoryForSeeding is a real S06 repository on the unwrapped memory store, for arranging claims.
-func (fixture *researchFacetTestFixture) repositoryForSeeding() researchrepositories.ResearchRepository {
+func (fixture *researchFacetTestFixture) repositoryForSeeding() types.ResearchRepository {
 	return researchrepositories.NewResearchRepository(fixture.memoryStore)
 }
 
 // progressRepositoryForChecks is a real facet progress repository on the unwrapped memory store, for assertions.
-func (fixture *researchFacetTestFixture) progressRepositoryForChecks() researchrepositories.FacetProgressRepository {
+func (fixture *researchFacetTestFixture) progressRepositoryForChecks() types.FacetProgressRepository {
 	return researchrepositories.NewFacetProgressRepository(fixture.memoryStore)
 }
 
@@ -594,7 +595,7 @@ func researchFacetValidOutput(facet string, claimCount int) string {
 }
 
 // researchFacetReadProgress decodes research/facets.json straight from the store (no production code).
-func researchFacetReadProgress(store storage.FileStore) (*researchmodels.FacetProgress, error) {
+func researchFacetReadProgress(store types.FileStore) (*researchmodels.FacetProgress, error) {
 	data, err := store.ReadFile(researchFacetProgressPath)
 	if err != nil {
 		return nil, err
@@ -607,7 +608,7 @@ func researchFacetReadProgress(store storage.FileStore) (*researchmodels.FacetPr
 }
 
 // researchFacetRequireProgress reads facets.json and stops the test when it is missing or has not six records.
-func researchFacetRequireProgress(t *testing.T, store storage.FileStore) *researchmodels.FacetProgress {
+func researchFacetRequireProgress(t *testing.T, store types.FileStore) *researchmodels.FacetProgress {
 	t.Helper()
 	progress, err := researchFacetReadProgress(store)
 	if err != nil {
@@ -660,7 +661,7 @@ func researchFacetSetRecord(progress *researchmodels.FacetProgress, record resea
 }
 
 // researchFacetSeedProgress saves a progress through the real repository.
-func researchFacetSeedProgress(t *testing.T, store storage.FileStore, progress *researchmodels.FacetProgress) {
+func researchFacetSeedProgress(t *testing.T, store types.FileStore, progress *researchmodels.FacetProgress) {
 	t.Helper()
 	if err := researchrepositories.NewFacetProgressRepository(store).SaveFacetProgress(progress); err != nil {
 		t.Fatalf("seed facets.json failed: %v", err)
@@ -693,7 +694,7 @@ func researchFacetStagedClaims(facet string, claimCount int) []researchmodels.Cl
 }
 
 // researchFacetSeedOutput saves a staged output file for the facet through the real repository.
-func researchFacetSeedOutput(t *testing.T, store storage.FileStore, facet string, runID string, claimCount int) {
+func researchFacetSeedOutput(t *testing.T, store types.FileStore, facet string, runID string, claimCount int) {
 	t.Helper()
 	output := &researchmodels.FacetOutput{
 		SchemaVersion: researchmodels.CurrentFacetProgressSchemaVersion,
@@ -712,7 +713,7 @@ func researchFacetOutputPath(facet string) string {
 }
 
 // researchFacetFileExists reports whether a file exists and stops the test if the check fails.
-func researchFacetFileExists(t *testing.T, store storage.FileStore, relativePath string) bool {
+func researchFacetFileExists(t *testing.T, store types.FileStore, relativePath string) bool {
 	t.Helper()
 	exists, err := store.FileExists(relativePath)
 	if err != nil {
@@ -722,7 +723,7 @@ func researchFacetFileExists(t *testing.T, store storage.FileStore, relativePath
 }
 
 // researchFacetReadText reads a whole file as text and stops the test when it cannot.
-func researchFacetReadText(t *testing.T, store storage.FileStore, relativePath string) string {
+func researchFacetReadText(t *testing.T, store types.FileStore, relativePath string) string {
 	t.Helper()
 	data, err := store.ReadFile(relativePath)
 	if err != nil {
@@ -732,7 +733,7 @@ func researchFacetReadText(t *testing.T, store storage.FileStore, relativePath s
 }
 
 // researchFacetClaimsInFile reads claims.jsonl through the real S06 repository.
-func researchFacetClaimsInFile(t *testing.T, store storage.FileStore) []researchmodels.Claim {
+func researchFacetClaimsInFile(t *testing.T, store types.FileStore) []researchmodels.Claim {
 	t.Helper()
 	claims, err := researchrepositories.NewResearchRepository(store).FindClaims()
 	if err != nil {
@@ -765,7 +766,7 @@ func researchFacetRequireErrorCode(t *testing.T, err error, expectedExitCode int
 	if exitCode := sharederrors.ExitCodeFor(err); exitCode != expectedExitCode {
 		t.Errorf("expected exit code %d, got %d (%v)", expectedExitCode, exitCode, err)
 	}
-	var errorCoder sharederrors.ErrorCoder
+	var errorCoder types.ErrorCoder
 	if !errors.As(err, &errorCoder) {
 		t.Fatalf("expected an error with an error code, got %T: %v", err, err)
 	}

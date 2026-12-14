@@ -33,7 +33,7 @@ assets:         internal/assets, read by services and app.go: //go:embed files o
 sidecar hosts:  sidecars/typescript and sidecars/python, started by internal/sidecar; sidecars/protocol
                 holds the JSON Schemas and conformance transcripts both hosts must pass.
 
-side packages:  requests · validators · models · dtos · mappers · apperrors · config · logger
+side packages:  requests · validators · models · dtos · mappers · types · apperrors · config · logger
 wiring:         app.NewApp()   ← the only place objects are created
 ```
 
@@ -41,6 +41,11 @@ The sidecar hosts are explained in [`polyglot-sidecars.md`](polyglot-sidecars.md
 
 A layer only calls the layer directly below it. A command never touches a repository, and a
 repository never logs.
+
+`internal/types` is the one home for every exported interface and plain data type shared across layers
+(service, repository, adapter, storage, config, event and sidecar contracts). Its files mirror the layer
+and phase folders (`services_<phase>.go`, `repositories_<phase>.go`, `adapters_<kind>_adapters.go`, …).
+Execution stays in its layer: implementations and typed errors keep their methods where they live.
 
 
 ### Service phase folders
@@ -87,7 +92,7 @@ projectService    := shared.NewProjectService(projectRepository, forgeIndexServi
 	projectDirectory, appLogger, time.Now)
 ```
 
-Services receive **interfaces** (`sharedrepositories.ProjectRepository`), never concrete structs. Tests
+Services receive **interfaces** (`types.ProjectRepository`), never concrete structs. Tests
 can therefore pass an in-memory store and a fixed clock: see `tests/internal/services/shared/project_service_test.go`.
 
 ## Adding a new domain (for example `intent`)
@@ -164,7 +169,7 @@ Unless noted, files are under `internal/`. Compile targets live in `compile-targ
 | Intake and use policy | `services/intake/intake_service.go`, `services/intake/slot_engine.go`, `services/shared/use_policy_service.go` |
 | Research, claims and gaps | `services/research/research_facet_service.go`, `services/research/quote_verifier_service.go`, `services/research/gap_service.go`, `services/monitor/claim_recheck_service.go` |
 | L0 spec lint | `services/design/spec_lint_service.go`, one rule per file in `services/lintrules/` |
-| CoreAdapter (agent SDK sidecars, scripted fake) | `adapters/coreadapters/core_adapter.go` (interface), `adapters/coreadapters/sidecar_core_adapter.go`, `adapters/scriptedadapters/scripted_core_adapter.go` |
+| CoreAdapter (agent SDK sidecars, scripted fake) | `types/adapters_core_adapters.go` (interface), `adapters/coreadapters/sidecar_core_adapter.go`, `adapters/scriptedadapters/scripted_core_adapter.go` |
 | Compile targets | `compile-target/compile_service.go` (service + registry), `compile-target/template_renderer.go`, `compile-target/rendered_files.go`, `compile-target/definitions/`, `compile-target/typescript/target.go`, `compile-target/n8n/target.go`, `compile-target/agent-sdk/target.go`, `compile-target/python/target.go` |
 | Verifier ladder L0–L4 | `services/verify/verify_service.go` (the ladder), `services/build/l1_runner_service.go` (L1), `services/build/edge_test_service.go` (L2), `services/simulate/simulation_service.go` (L3), `services/design/traceability_service.go` and `services/verify/holistic_judge_service.go` (L4), `services/verify/fix_loop_service.go` |
 | Deploy and scheduler | `services/deploy/deploy_service.go`, `adapters/deployadapters/crontab_deployer.go`, `adapters/deployadapters/launchd_deployer.go`, `adapters/deployadapters/fake_deployer.go` |

@@ -17,8 +17,6 @@ import (
 	"time"
 	"unicode/utf8"
 
-	"harness_cli/internal/adapters/judgeadapters"
-	"harness_cli/internal/adapters/processadapters"
 	"harness_cli/internal/apperrors/verifyerrors"
 	"harness_cli/internal/assets"
 	"harness_cli/internal/models/designmodels"
@@ -26,11 +24,9 @@ import (
 	"harness_cli/internal/models/researchmodels"
 	"harness_cli/internal/models/sharedmodels"
 	"harness_cli/internal/models/verifymodels"
-	"harness_cli/internal/repositories/intakerepositories"
-	"harness_cli/internal/repositories/researchrepositories"
 	"harness_cli/internal/repositories/verifyrepositories"
-	"harness_cli/internal/services/design"
 	"harness_cli/internal/services/shared"
+	"harness_cli/internal/types"
 )
 
 // Limits of llm node evals (S40 §4.5, Q05). Each is a named constant, so it is easy to tune.
@@ -48,25 +44,6 @@ const (
 
 // MaxEvalStdoutBytes is the most stdout one eval run may print (S40 §4.4).
 const MaxEvalStdoutBytes = 1 << 20
-
-// LLMEvalService evaluates one llm node on its eval set (06-contracts.md §5).
-type LLMEvalService interface {
-	// EvaluateNode runs every case of the node's eval set k times and returns the node's L1 result.
-	EvaluateNode(ctx context.Context, nodeID string, k int) (verifymodels.NodeResult, error)
-	// EnsureEvalSet returns the node's eval set, generating and saving it first when it does not exist.
-	EnsureEvalSet(ctx context.Context, nodeID string) (*verifymodels.EvalSet, error)
-}
-
-// LLMEvalSettings are paths and limits the wiring passes in. Both directories are absolute.
-type LLMEvalSettings struct {
-	ProjectDirectory string
-	ForgeDirectory   string
-	// CredentialsDirectory is the absolute folder of the user's credentials.json, given to the eval runner as
-	// FORGE_CREDENTIALS_DIR; "" leaves the runner's default (its FORGE_DIR). ADR 0008.
-	CredentialsDirectory string
-	SampleTimeout        time.Duration // 0 → DefaultSampleTimeout
-	GoldenCaseModel      string        // AgentRunRequest.Model for golden generation (Q04)
-}
 
 // Paths and file names of the eval files (06-contracts.md §2).
 const (
@@ -113,23 +90,23 @@ const (
 )
 
 type llmEvalService struct {
-	specService        design.SpecService
-	intentRepository   intakerepositories.IntentRepository
-	researchRepository researchrepositories.ResearchRepository
-	evalRepository     verifyrepositories.EvalRepository
-	evalSetGenerator   EvalSetGenerator
-	nodeRunner         processadapters.NodeRunner
-	judge              judgeadapters.JudgeAdapter
-	settings           LLMEvalSettings
+	specService        types.SpecService
+	intentRepository   types.IntentRepository
+	researchRepository types.ResearchRepository
+	evalRepository     types.EvalRepository
+	evalSetGenerator   types.EvalSetGenerator
+	nodeRunner         types.NodeRunner
+	judge              types.JudgeAdapter
+	settings           types.LLMEvalSettings
 	logger             *slog.Logger
 	currentTime        func() time.Time
 }
 
 // NewLLMEvalService creates the LLMEvalService. Every dependency is passed in, so tests can use fakes.
-func NewLLMEvalService(specService design.SpecService, intentRepository intakerepositories.IntentRepository,
-	researchRepository researchrepositories.ResearchRepository, evalRepository verifyrepositories.EvalRepository,
-	evalSetGenerator EvalSetGenerator, nodeRunner processadapters.NodeRunner, judge judgeadapters.JudgeAdapter,
-	settings LLMEvalSettings, logger *slog.Logger, currentTime func() time.Time) LLMEvalService {
+func NewLLMEvalService(specService types.SpecService, intentRepository types.IntentRepository,
+	researchRepository types.ResearchRepository, evalRepository types.EvalRepository,
+	evalSetGenerator types.EvalSetGenerator, nodeRunner types.NodeRunner, judge types.JudgeAdapter,
+	settings types.LLMEvalSettings, logger *slog.Logger, currentTime func() time.Time) types.LLMEvalService {
 	return &llmEvalService{
 		specService:        specService,
 		intentRepository:   intentRepository,
@@ -407,7 +384,7 @@ func (service *llmEvalService) evalSetReadFailed(err error) error {
 // save never leaves a visible set without its held-out cases, and the next call generates again.
 func (service *llmEvalService) generateAndSaveEvalSet(ctx context.Context, inputs llmEvalInputs, visiblePath string) (*verifymodels.EvalSet, error) {
 	nodeID := inputs.node.ID
-	evalSet, err := service.evalSetGenerator.GenerateEvalSet(ctx, EvalGenerationRequest{
+	evalSet, err := service.evalSetGenerator.GenerateEvalSet(ctx, types.EvalGenerationRequest{
 		Spec:             inputs.spec,
 		Node:             inputs.node,
 		Intent:           inputs.intent,
@@ -593,7 +570,7 @@ func (service *llmEvalService) evalEnvironment() []string {
 // It returns the output line, or the last infrastructure reason when every attempt failed.
 func (service *llmEvalService) runNodeWithRetry(ctx context.Context, run *llmEvalRun, evalCase verifymodels.EvalCase, absoluteCasePath string) (evalNodeOutputLine, string, error) {
 	nodeID := run.inputs.node.ID
-	request := processadapters.NodeRunRequest{
+	request := types.NodeRunRequest{
 		Directory:   service.settings.ProjectDirectory,
 		Arguments:   []string{evalMainScript, evalNodeFlag, nodeID, evalCaseFlag, absoluteCasePath},
 		Environment: service.evalEnvironment(),
@@ -624,7 +601,7 @@ func (service *llmEvalService) sampleTimeout() time.Duration {
 
 // readEvalNodeOutput checks one node run and reads its last non-empty stdout line. A non-empty problem means an
 // infrastructure failure: the run did not tell us anything about the node.
-func readEvalNodeOutput(result processadapters.NodeRunResult, runErr error, nodeID string, caseID string) (evalNodeOutputLine, string) {
+func readEvalNodeOutput(result types.NodeRunResult, runErr error, nodeID string, caseID string) (evalNodeOutputLine, string) {
 	if runErr != nil {
 		return evalNodeOutputLine{}, "node run failed: " + runErr.Error()
 	}
@@ -694,7 +671,7 @@ func (service *llmEvalService) judgeSample(ctx context.Context, run *llmEvalRun,
 		sample.InfraReason = "could not encode the judge materials: " + err.Error()
 		return sample, nil //nolint:nilerr // an encoding failure is recorded on the sample as an infra reason
 	}
-	request := judgeadapters.JudgeRequest{RubricText: run.rubricText, MaterialsJSON: materialsJSON, OutputSchemaJSON: json.RawMessage(assets.EvalVerdictSchemaJSON)}
+	request := types.JudgeRequest{RubricText: run.rubricText, MaterialsJSON: materialsJSON, OutputSchemaJSON: json.RawMessage(assets.EvalVerdictSchemaJSON)}
 	infraReason := ""
 	for attempt := 1; attempt <= MaxInfraAttempts; attempt++ {
 		request.RunID = evalJudgeRunID(nodeID, evalCase.ID, sample.Index, attempt)

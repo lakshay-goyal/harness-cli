@@ -15,7 +15,7 @@ import (
 	"harness_cli/internal/apperrors/builderrors"
 	"harness_cli/internal/models/buildmodels"
 	"harness_cli/internal/models/designmodels"
-	"harness_cli/internal/storage"
+	"harness_cli/internal/types"
 )
 
 // Limits and fixed text of a builder answer (S46 §4.3).
@@ -213,12 +213,12 @@ func matchesOneWritePattern(relativePath string, pattern string) bool {
 
 // NodeBodyWriter writes builder output into the project FileStore, and nothing else.
 type NodeBodyWriter struct {
-	projectFileStore storage.FileStore
+	projectFileStore types.FileStore
 	writeAllowlist   []string
 }
 
 // NewNodeBodyWriter builds a writer that may write only the paths the allowlist matches.
-func NewNodeBodyWriter(projectFileStore storage.FileStore, writeAllowlist []string) *NodeBodyWriter {
+func NewNodeBodyWriter(projectFileStore types.FileStore, writeAllowlist []string) *NodeBodyWriter {
 	return &NodeBodyWriter{projectFileStore: projectFileStore, writeAllowlist: writeAllowlist}
 }
 

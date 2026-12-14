@@ -5,8 +5,8 @@ import (
 	"testing"
 
 	app "harness_cli/internal/app"
+	"harness_cli/internal/types"
 
-	"harness_cli/internal/config"
 	"harness_cli/internal/storage"
 	"harness_cli/internal/testutil"
 )
@@ -15,7 +15,7 @@ import (
 func TestLiveAppReadsTheKeyFromItsForgeFolder(t *testing.T) {
 	forgeDirectory := filepath.Join(t.TempDir(), ".forge")
 
-	application, err := app.NewApplication(config.Config{ForgeDirectory: forgeDirectory}, storage.NewMemoryFileStore(), storage.NewMemoryFileStore(), testutil.DiscardLogger(), nil, testutil.FixedClock())
+	application, err := app.NewApplication(types.Config{ForgeDirectory: forgeDirectory}, storage.NewMemoryFileStore(), storage.NewMemoryFileStore(), testutil.DiscardLogger(), nil, testutil.FixedClock())
 
 	if err != nil {
 		t.Fatalf("could not build the application: %v", err)
@@ -28,14 +28,14 @@ func TestLiveAppReadsTheKeyFromItsForgeFolder(t *testing.T) {
 // ADR 0008 (review F01): an update candidate uses the live project's login and credentials folder, because forge
 // login saves the key in the live forge folder only.
 func TestCandidateAppUsesTheLiveLogin(t *testing.T) {
-	live, err := app.NewApplication(config.Config{ForgeDirectory: filepath.Join(t.TempDir(), ".forge")}, storage.NewMemoryFileStore(), storage.NewMemoryFileStore(), testutil.DiscardLogger(), nil, testutil.FixedClock())
+	live, err := app.NewApplication(types.Config{ForgeDirectory: filepath.Join(t.TempDir(), ".forge")}, storage.NewMemoryFileStore(), storage.NewMemoryFileStore(), testutil.DiscardLogger(), nil, testutil.FixedClock())
 	if err != nil {
 		t.Fatalf("could not build the live application: %v", err)
 	}
-	shared := &app.AgentAdapters{ProcessRunner: live.ProcessRunner, CoreAdapter: live.CoreAdapter, JudgeAdapter: live.JudgeAdapter,
+	shared := &types.AgentAdapters{ProcessRunner: live.ProcessRunner, CoreAdapter: live.CoreAdapter, JudgeAdapter: live.JudgeAdapter,
 		LoginService: live.LoginService, CredentialsDirectory: live.CredentialsDirectory}
 
-	candidate, err := app.NewApplication(config.Config{ForgeDirectory: filepath.Join(t.TempDir(), "candidate", ".forge")}, storage.NewMemoryFileStore(), storage.NewMemoryFileStore(), testutil.DiscardLogger(), shared, testutil.FixedClock())
+	candidate, err := app.NewApplication(types.Config{ForgeDirectory: filepath.Join(t.TempDir(), "candidate", ".forge")}, storage.NewMemoryFileStore(), storage.NewMemoryFileStore(), testutil.DiscardLogger(), shared, testutil.FixedClock())
 
 	if err != nil {
 		t.Fatalf("could not build the candidate application: %v", err)
@@ -48,7 +48,7 @@ func TestCandidateAppUsesTheLiveLogin(t *testing.T) {
 // ADR 0008 (review F17): the update factory the live App builds hands candidates the live login and credentials
 // folder, so forge update finds the key saved by forge login.
 func TestUpdateFactoryHandsCandidatesTheLiveLogin(t *testing.T) {
-	live, err := app.NewApplication(config.Config{ForgeDirectory: filepath.Join(t.TempDir(), ".forge")}, storage.NewMemoryFileStore(), storage.NewMemoryFileStore(), testutil.DiscardLogger(), nil, testutil.FixedClock())
+	live, err := app.NewApplication(types.Config{ForgeDirectory: filepath.Join(t.TempDir(), ".forge")}, storage.NewMemoryFileStore(), storage.NewMemoryFileStore(), testutil.DiscardLogger(), nil, testutil.FixedClock())
 	if err != nil {
 		t.Fatalf("could not build the live application: %v", err)
 	}

@@ -6,6 +6,7 @@ import (
 	"unicode"
 
 	"harness_cli/internal/models/sharedmodels"
+	"harness_cli/internal/types"
 )
 
 // Fixed text of the project_index block (D21).
@@ -21,13 +22,13 @@ const (
 // forgeIndexProfileService inlines FORGE.md into the system prompt of builder-side agents (R08, D21, D22).
 // FORGE.md is a file the user edits, so its text goes in as untrusted data, never as instructions.
 type forgeIndexProfileService struct {
-	inner             ProfileService
-	forgeIndexService ForgeIndexService
+	inner             types.ProfileService
+	forgeIndexService types.ForgeIndexService
 	logger            *slog.Logger
 }
 
 // NewForgeIndexProfileService returns a ProfileService whose GetSystemPrompt also carries FORGE.md.
-func NewForgeIndexProfileService(inner ProfileService, forgeIndexService ForgeIndexService, logger *slog.Logger) ProfileService {
+func NewForgeIndexProfileService(inner types.ProfileService, forgeIndexService types.ForgeIndexService, logger *slog.Logger) types.ProfileService {
 	return &forgeIndexProfileService{inner: inner, forgeIndexService: forgeIndexService, logger: logger}
 }
 

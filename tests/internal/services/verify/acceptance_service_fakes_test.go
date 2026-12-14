@@ -11,12 +11,12 @@ import (
 	"time"
 
 	verify "harness_cli/internal/services/verify"
+	"harness_cli/internal/types"
 
 	"harness_cli/internal/models/sharedmodels"
 	"harness_cli/internal/models/verifymodels"
 	"harness_cli/internal/repositories/simulaterepositories"
 	"harness_cli/internal/repositories/verifyrepositories"
-	"harness_cli/internal/services/shared"
 	"harness_cli/internal/storage"
 	"harness_cli/internal/testutil"
 )
@@ -29,7 +29,7 @@ const acceptanceTestSecret = "FAKE-SECRET-VALUE"
 
 // acceptanceRecordingStore wraps a store: it records every path read, counts appends and can fail them.
 type acceptanceRecordingStore struct {
-	storage.FileStore
+	types.FileStore
 	readPaths   []string
 	readError   error
 	appendError error
@@ -56,7 +56,7 @@ func (store *acceptanceRecordingStore) AppendFile(relativePath string, data []by
 
 // acceptanceFakePhaseService records the calls in order and returns canned state and errors.
 type acceptanceFakePhaseService struct {
-	shared.PhaseService
+	types.PhaseService
 	simulateStatus sharedmodels.PhaseStatus
 	stateError     error
 	startError     error
@@ -106,7 +106,7 @@ func (service *acceptanceFakePhaseService) BlockPhase(phase sharedmodels.Project
 
 // acceptanceFakeReportRepository returns a canned latest report or error.
 type acceptanceFakeReportRepository struct {
-	verifyrepositories.ReportRepository
+	types.ReportRepository
 	report *verifymodels.VerifyReport
 	err    error
 	calls  int
@@ -188,7 +188,7 @@ type acceptanceSetup struct {
 	reports     *acceptanceFakeReportRepository
 	prompter    *acceptanceScriptedPrompter
 	logBuffer   *bytes.Buffer
-	service     verify.AcceptanceService
+	service     types.AcceptanceService
 }
 
 // newAcceptanceSetup builds the service on a memory store holding the default run (acceptanceDefaultOutputs).
@@ -257,7 +257,7 @@ func acceptanceDefaultOutputs() verifymodels.SimulationOutputs {
 }
 
 // acceptanceWriteRun writes summary.json, ledger.jsonl and transcript.jsonl of a run into the store.
-func acceptanceWriteRun(t *testing.T, store storage.FileStore, runID string, outputs verifymodels.SimulationOutputs) {
+func acceptanceWriteRun(t *testing.T, store types.FileStore, runID string, outputs verifymodels.SimulationOutputs) {
 	t.Helper()
 	summaryBytes, err := json.Marshal(outputs.Summary)
 	if err != nil {
@@ -280,7 +280,7 @@ func acceptanceWriteRun(t *testing.T, store storage.FileStore, runID string, out
 }
 
 // acceptanceWriteRunFile writes one file of a run.
-func acceptanceWriteRunFile(t *testing.T, store storage.FileStore, runID string, fileName string, content string) {
+func acceptanceWriteRunFile(t *testing.T, store types.FileStore, runID string, fileName string, content string) {
 	t.Helper()
 	if err := store.WriteFile("sim/"+runID+"/"+fileName, []byte(content)); err != nil {
 		t.Fatalf("could not write %s: %v", fileName, err)

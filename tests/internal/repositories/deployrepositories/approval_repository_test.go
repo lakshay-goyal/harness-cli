@@ -8,6 +8,7 @@ import (
 	"testing"
 
 	deployrepositories "harness_cli/internal/repositories/deployrepositories"
+	"harness_cli/internal/types"
 
 	"harness_cli/internal/apperrors/deployerrors"
 	"harness_cli/internal/models/deploymodels"
@@ -28,7 +29,7 @@ const deployS27ApprovalExample = `{ "schema_version": 1, "run_id": "run-20261201
     "requested_at": "2026-12-01T18:00:03.000Z", "timeout_at": "2026-12-02T18:00:03.000Z" } ] }`
 
 // deployWriteApprovalText writes raw text to approvals/<run id>.json.
-func deployWriteApprovalText(t *testing.T, fileStore storage.FileStore, runID string, text string) {
+func deployWriteApprovalText(t *testing.T, fileStore types.FileStore, runID string, text string) {
 	t.Helper()
 
 	if err := fileStore.WriteFile("approvals/"+runID+".json", []byte(text)); err != nil {

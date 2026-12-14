@@ -5,12 +5,11 @@ import (
 	"errors"
 	"time"
 
-	"harness_cli/internal/adapters/coreadapters"
-	"harness_cli/internal/adapters/eventadapters"
 	"harness_cli/internal/adapters/prompteradapters"
 	"harness_cli/internal/apperrors/sharederrors"
 	"harness_cli/internal/models/intakemodels"
 	"harness_cli/internal/models/sharedmodels"
+	"harness_cli/internal/types"
 )
 
 // Test helpers copied from the research package tests, because a test can only use helpers of its own package.
@@ -31,17 +30,17 @@ const (
 
 // fakeGapCoreAdapter returns one scripted result and error, and records every call.
 type fakeGapCoreAdapter struct {
-	result         coreadapters.AgentRunResult
+	result         types.AgentRunResult
 	err            error
-	requests       []coreadapters.AgentRunRequest
-	sinks          []eventadapters.EventSink
+	requests       []types.AgentRunRequest
+	sinks          []types.EventSink
 	hadDeadline    []bool
 	timeLeft       []time.Duration
 	cancelFunction context.CancelFunc // when set, the call cancels its caller and returns ctx.Err()
 }
 
 // Run records the request, the sink and the deadline, and returns the script.
-func (core *fakeGapCoreAdapter) Run(ctx context.Context, request coreadapters.AgentRunRequest, sink eventadapters.EventSink) (coreadapters.AgentRunResult, error) {
+func (core *fakeGapCoreAdapter) Run(ctx context.Context, request types.AgentRunRequest, sink types.EventSink) (types.AgentRunResult, error) {
 	core.requests = append(core.requests, request)
 	core.sinks = append(core.sinks, sink)
 	deadline, hasDeadline := ctx.Deadline()
@@ -49,7 +48,7 @@ func (core *fakeGapCoreAdapter) Run(ctx context.Context, request coreadapters.Ag
 	core.timeLeft = append(core.timeLeft, time.Until(deadline))
 	if core.cancelFunction != nil {
 		core.cancelFunction()
-		return coreadapters.AgentRunResult{}, ctx.Err()
+		return types.AgentRunResult{}, ctx.Err()
 	}
 	return core.result, core.err
 }

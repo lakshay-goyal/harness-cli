@@ -12,6 +12,7 @@ import (
 	"testing"
 
 	storage "harness_cli/internal/storage"
+	"harness_cli/internal/types"
 )
 
 // Fake failures for the append seam.
@@ -226,8 +227,8 @@ func TestLocalDeleteOfASymlinkToAFolderRemovesOnlyTheLink(t *testing.T) {
 
 // Both stores can write secret files.
 var (
-	_ storage.SecretFileStore = (*storage.LocalFileStore)(nil)
-	_ storage.SecretFileStore = (*storage.MemoryFileStore)(nil)
+	_ types.SecretFileStore = (*storage.LocalFileStore)(nil)
+	_ types.SecretFileStore = (*storage.MemoryFileStore)(nil)
 )
 
 func TestLocalWriteSecretFileCreatesAnOwnerOnlyFileWithTheData(t *testing.T) {
@@ -324,14 +325,14 @@ func TestAsSecretFileStoreKeepsAStoreThatCanWriteSecrets(t *testing.T) {
 
 	secretStore := storage.AsSecretFileStore(memoryStore)
 
-	if secretStore != storage.SecretFileStore(memoryStore) {
+	if secretStore != types.SecretFileStore(memoryStore) {
 		t.Errorf("expected the same store back, got %T", secretStore)
 	}
 }
 
 // plainFileStore is a FileStore that cannot write secret files.
 type plainFileStore struct {
-	storage.FileStore
+	types.FileStore
 }
 
 func TestAsSecretFileStoreRefusesSecretWritesOnAPlainStore(t *testing.T) {

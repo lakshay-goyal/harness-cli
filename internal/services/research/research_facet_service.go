@@ -13,17 +13,14 @@ import (
 	"strings"
 	"time"
 
-	"harness_cli/internal/adapters/coreadapters"
-	"harness_cli/internal/adapters/eventadapters"
 	"harness_cli/internal/apperrors/researcherrors"
-	"harness_cli/internal/apperrors/sharederrors"
 	"harness_cli/internal/assets"
 	"harness_cli/internal/models/intakemodels"
 	"harness_cli/internal/models/researchmodels"
 	"harness_cli/internal/models/sharedmodels"
 	"harness_cli/internal/repositories/researchrepositories"
-	"harness_cli/internal/services/intake"
 	"harness_cli/internal/services/shared"
+	"harness_cli/internal/types"
 )
 
 // The fixed settings of a research run (spec S30 §4.3).
@@ -72,41 +69,15 @@ const (
 	researchIntentDataCloseTag = "</intent_data>"
 )
 
-// ResearchFacetService runs the six research facets and appends their claims to research/claims.jsonl.
-type ResearchFacetService interface {
-	// RunFacets runs every facet that has not finished for this signed intent and returns this run's claims.
-	RunFacets(ctx context.Context, intent *intakemodels.IntentContract) ([]researchmodels.Claim, error)
-	// ResetFacets forgets all facet progress and claims, so the next RunFacets starts fresh.
-	ResetFacets() error
-}
-
-// ResearchFacetDependencies groups what the service uses (all required).
-type ResearchFacetDependencies struct {
-	PhaseService            shared.PhaseService                          // S03: CurrentState (gate check)
-	IntentService           intake.IntentService                         // S04: IntentHash
-	ProfileService          shared.ProfileService                        // S08
-	CoreAdapter             coreadapters.CoreAdapter                     // S07
-	EventSink               eventadapters.EventSink                      // S07 EventLogService in production
-	ResearchRepository      researchrepositories.ResearchRepository      // S06
-	FacetProgressRepository researchrepositories.FacetProgressRepository // this spec
-}
-
-// ResearchFacetSettings are plain values from wiring.
-type ResearchFacetSettings struct {
-	WorkingDirectory string
-	FacetCallTimeout time.Duration // 0 (or less) = defaultResearchFacetCallTimeout
-	FacetTokenBudget int           // 0 = the researcher profile's TokenBudget
-}
-
 type researchFacetService struct {
-	phaseService            shared.PhaseService
-	intentService           intake.IntentService
-	profileService          shared.ProfileService
-	coreAdapter             coreadapters.CoreAdapter
-	eventSink               eventadapters.EventSink
-	researchRepository      researchrepositories.ResearchRepository
-	facetProgressRepository researchrepositories.FacetProgressRepository
-	settings                ResearchFacetSettings
+	phaseService            types.PhaseService
+	intentService           types.IntentService
+	profileService          types.ProfileService
+	coreAdapter             types.CoreAdapter
+	eventSink               types.EventSink
+	researchRepository      types.ResearchRepository
+	facetProgressRepository types.FacetProgressRepository
+	settings                types.ResearchFacetSettings
 	logger                  *slog.Logger
 	currentTime             func() time.Time
 }
@@ -117,7 +88,7 @@ type FacetRun struct {
 	service       *researchFacetService
 	Facet         string
 	recordIndex   int // position of this facet's record in progress.Facets
-	request       coreadapters.AgentRunRequest
+	request       types.AgentRunRequest
 	retrievedDate string             // today's UTC date, given to every source of this run's claims
 	cancelAll     context.CancelFunc // cancels the shared worker context (R11)
 	events        *facetEventBuffer
@@ -128,7 +99,7 @@ type FacetRun struct {
 // the facet was stopped by a cancel and goes back to pending.
 type facetRunResult struct {
 	output          *researchmodels.FacetOutput
-	agentResult     coreadapters.AgentRunResult
+	agentResult     types.AgentRunResult
 	FailureCode     string
 	FailureReason   string
 	stagedSaveError error
@@ -137,7 +108,7 @@ type facetRunResult struct {
 // facetEventBuffer implements adapters.EventSink by appending to its own slice, keeping at most
 // maxBufferedEventsPerFacet events and counting the rest.
 type facetEventBuffer struct {
-	events  []eventadapters.Event
+	events  []types.Event
 	dropped int
 }
 
@@ -155,8 +126,8 @@ type researchIntentData struct {
 }
 
 // NewResearchFacetService builds the service.
-func NewResearchFacetService(dependencies ResearchFacetDependencies, settings ResearchFacetSettings,
-	logger *slog.Logger, currentTime func() time.Time) ResearchFacetService {
+func NewResearchFacetService(dependencies types.ResearchFacetDependencies, settings types.ResearchFacetSettings,
+	logger *slog.Logger, currentTime func() time.Time) types.ResearchFacetService {
 	return &researchFacetService{
 		phaseService:            dependencies.PhaseService,
 		intentService:           dependencies.IntentService,
@@ -219,13 +190,13 @@ func (service *researchFacetService) RunFacets(ctx context.Context, intent *inta
 
 // loadSafeResearcherProfile loads the researcher profile and makes sure it can only search, fetch and write
 // inside research/.
-func (service *researchFacetService) loadSafeResearcherProfile() (ResearcherRunSettings, error) {
+func (service *researchFacetService) loadSafeResearcherProfile() (types.ResearcherRunSettings, error) {
 	researcher, err := service.loadResearcherProfile()
 	if err != nil {
-		return ResearcherRunSettings{}, err
+		return types.ResearcherRunSettings{}, err
 	}
 	if err := guardResearcherProfileSafe(researcher); err != nil {
-		return ResearcherRunSettings{}, err
+		return types.ResearcherRunSettings{}, err
 	}
 	return researcher, nil
 }
@@ -244,7 +215,7 @@ func (service *researchFacetService) loadProgressAndFinishAppend(contentHash str
 }
 
 // planUnfinishedFacetRuns reuses the staged outputs a crash left behind, then plans one run per unfinished facet.
-func (service *researchFacetService) planUnfinishedFacetRuns(progress *researchmodels.FacetProgress, researcher ResearcherRunSettings,
+func (service *researchFacetService) planUnfinishedFacetRuns(progress *researchmodels.FacetProgress, researcher types.ResearcherRunSettings,
 	intent *intakemodels.IntentContract, now time.Time) ([]*FacetRun, error) {
 	if err := service.markStagedFacets(progress); err != nil {
 		return nil, err
@@ -288,7 +259,7 @@ func (service *researchFacetService) ResetFacets() error {
 // logResearchFailure logs a failed research step with its error code and returns the error unchanged.
 func (service *researchFacetService) logResearchFailure(err error) error {
 	errorCode := unknownResearchErrorCode
-	var errorCoder sharederrors.ErrorCoder
+	var errorCoder types.ErrorCoder
 	if errors.As(err, &errorCoder) {
 		errorCode = errorCoder.ErrorCode()
 	}
@@ -428,7 +399,7 @@ func markFacetStaged(record *researchmodels.FacetRecord, claimCount int) {
 
 // planFacetRuns builds one facetRun per unfinished facet and saves those facets as running, with a new
 // run id and one more attempt, before any of them starts (R07, R22).
-func (service *researchFacetService) planFacetRuns(progress *researchmodels.FacetProgress, researcher ResearcherRunSettings,
+func (service *researchFacetService) planFacetRuns(progress *researchmodels.FacetProgress, researcher types.ResearcherRunSettings,
 	intent *intakemodels.IntentContract, now time.Time) ([]*FacetRun, error) {
 	intentDataBlock, err := buildIntentDataBlock(intent)
 	if err != nil {
@@ -532,8 +503,8 @@ func facetObjective(facet string) string {
 
 // buildFacetRequest is one researcher call. Tools and allowlist come only from the profile, never from the
 // intent or the model, and the write tools are removed so only Go writes claims.
-func (service *researchFacetService) buildFacetRequest(runID string, prompt string, researcher ResearcherRunSettings) coreadapters.AgentRunRequest {
-	return coreadapters.AgentRunRequest{
+func (service *researchFacetService) buildFacetRequest(runID string, prompt string, researcher types.ResearcherRunSettings) types.AgentRunRequest {
+	return types.AgentRunRequest{
 		RunID:            runID,
 		ProfileName:      sharedmodels.ProfileResearcher,
 		SystemPrompt:     researcher.SystemPrompt,
@@ -626,7 +597,7 @@ func (service *researchFacetService) facetCallTimeout() time.Duration {
 
 // checkFacetAnswer accepts a run only when it completed without error and its output passes every rule.
 // It returns the decoded output, or a failure code and reason.
-func checkFacetAnswer(facet string, agentResult coreadapters.AgentRunResult, runError error) (facetClaimsOutput, string, string) {
+func checkFacetAnswer(facet string, agentResult types.AgentRunResult, runError error) (facetClaimsOutput, string, string) {
 	if runError != nil {
 		return facetClaimsOutput{}, facetFailureAdapterError, researchFirstRunes(runError.Error(), maxFacetAdapterErrorRunes)
 	}
@@ -723,7 +694,7 @@ func toFacetClaims(output facetClaimsOutput, facet string, retrievedDate string)
 }
 
 // Emit keeps the event, or counts it as dropped once maxBufferedEventsPerFacet events are kept.
-func (buffer *facetEventBuffer) Emit(event eventadapters.Event) error {
+func (buffer *facetEventBuffer) Emit(event types.Event) error {
 	if len(buffer.events) >= maxBufferedEventsPerFacet {
 		buffer.dropped++
 		return nil

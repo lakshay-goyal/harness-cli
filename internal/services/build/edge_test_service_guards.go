@@ -6,6 +6,7 @@ import (
 
 	"harness_cli/internal/models/sharedmodels"
 	"harness_cli/internal/services/design"
+	"harness_cli/internal/types"
 )
 
 // guardEdgeContextIsNotDone returns the context's own error, unchanged, when the run was cancelled.
@@ -14,7 +15,7 @@ func guardEdgeContextIsNotDone(ctx context.Context) error {
 }
 
 // guardEdgeIsTestable says whether an edge passed the static check and has data to feed (status pass or warn).
-func guardEdgeIsTestable(compatibility EdgeCompatibility) bool {
+func guardEdgeIsTestable(compatibility types.EdgeCompatibility) bool {
 	if !compatibility.DataEdge {
 		return false
 	}

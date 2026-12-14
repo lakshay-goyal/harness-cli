@@ -2,7 +2,7 @@ package testutil
 
 import (
 	"harness_cli/internal/models/intakemodels"
-	"harness_cli/internal/storage"
+	"harness_cli/internal/types"
 )
 
 // intentFileName is the file UnreadableIntentFileStore pretends to have.
@@ -73,7 +73,7 @@ func NewJobSearchIntent() *intakemodels.IntentContract {
 // UnreadableIntentFileStore says intent.yaml exists but fails to read it with ErrDiskFull.
 // Every other call goes to the embedded FileStore, so build it with a real store inside.
 type UnreadableIntentFileStore struct {
-	storage.FileStore
+	types.FileStore
 }
 
 // FileExists reports intent.yaml as present.
@@ -96,7 +96,7 @@ func (store UnreadableIntentFileStore) ReadFile(relativePath string) ([]byte, er
 // every later read, as if the user edited the file in between. ReadCount says how often it was read.
 // Every other call goes to the embedded FileStore, so build it with a real store inside.
 type ChangingIntentFileStore struct {
-	storage.FileStore
+	types.FileStore
 	FirstContent string
 	LaterContent string
 	ReadCount    int

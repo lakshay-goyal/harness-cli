@@ -10,6 +10,7 @@ import (
 	"time"
 
 	verify "harness_cli/internal/services/verify"
+	"harness_cli/internal/types"
 
 	"harness_cli/internal/adapters/eventadapters"
 	"harness_cli/internal/models/designmodels"
@@ -22,8 +23,6 @@ import (
 	"harness_cli/internal/repositories/verifyrepositories"
 	"harness_cli/internal/requests"
 	"harness_cli/internal/services/design"
-	"harness_cli/internal/services/shared"
-	"harness_cli/internal/services/simulate"
 	"harness_cli/internal/storage"
 	"harness_cli/internal/testutil"
 )
@@ -78,7 +77,7 @@ func (log *verifyLadderCallLog) lastIndexOf(prefix string) int {
 
 // verifyLadderFakePhaseService records every phase call and returns canned errors.
 type verifyLadderFakePhaseService struct {
-	shared.PhaseService
+	types.PhaseService
 	log           *verifyLadderCallLog
 	state         *sharedmodels.ProjectState
 	stateError    error
@@ -143,7 +142,7 @@ func (service *verifyLadderFakeLintService) LintSpec(specPath string) (designmod
 
 // verifyLadderFakeCostService returns a canned projection and error.
 type verifyLadderFakeCostService struct {
-	shared.CostService
+	types.CostService
 	projection sharedmodels.CostProjection
 	err        error
 }
@@ -187,7 +186,7 @@ type verifyLadderLLMEvalCall struct {
 
 // verifyLadderFakeLLMEvalService answers EvaluateNode from canned results and errors.
 type verifyLadderFakeLLMEvalService struct {
-	verify.LLMEvalService
+	types.LLMEvalService
 	log         *verifyLadderCallLog
 	resultsByID map[string]verifymodels.NodeResult
 	errorsByID  map[string]error
@@ -238,7 +237,7 @@ func (service *verifyLadderFakeEdgeTestService) RunEdgeTests(ctx context.Context
 
 // verifyLadderFakeSimulationService returns a canned L3 layer, run id and error.
 type verifyLadderFakeSimulationService struct {
-	simulate.SimulationService
+	types.SimulationService
 	log      *verifyLadderCallLog
 	layer    verifymodels.LayerResult
 	runID    string
@@ -255,15 +254,15 @@ func (service *verifyLadderFakeSimulationService) Simulate(ctx context.Context, 
 
 // verifyLadderFakeHolisticJudgeService returns a canned outcome and error.
 type verifyLadderFakeHolisticJudgeService struct {
-	verify.HolisticJudgeService
+	types.HolisticJudgeService
 	log     *verifyLadderCallLog
-	outcome verify.HolisticJudgeOutcome
+	outcome types.HolisticJudgeOutcome
 	err     error
 	runIDs  []string
 }
 
 // JudgeSimulation records the run id and returns the canned answer.
-func (service *verifyLadderFakeHolisticJudgeService) JudgeSimulation(ctx context.Context, simulationRunID string) (verify.HolisticJudgeOutcome, error) {
+func (service *verifyLadderFakeHolisticJudgeService) JudgeSimulation(ctx context.Context, simulationRunID string) (types.HolisticJudgeOutcome, error) {
 	service.log.add("JudgeSimulation " + simulationRunID)
 	service.runIDs = append(service.runIDs, simulationRunID)
 	return service.outcome, service.err
@@ -271,15 +270,15 @@ func (service *verifyLadderFakeHolisticJudgeService) JudgeSimulation(ctx context
 
 // verifyLadderFakeTraceabilityService returns a canned outcome and error and keeps every evidence it got.
 type verifyLadderFakeTraceabilityService struct {
-	design.TraceabilityService
+	types.TraceabilityService
 	log       *verifyLadderCallLog
-	outcome   design.TraceabilityOutcome
+	outcome   types.TraceabilityOutcome
 	err       error
-	evidences []design.TraceabilityEvidence
+	evidences []types.TraceabilityEvidence
 }
 
 // ScoreMatrix records the evidence and returns the canned answer.
-func (service *verifyLadderFakeTraceabilityService) ScoreMatrix(ctx context.Context, evidence design.TraceabilityEvidence) (design.TraceabilityOutcome, error) {
+func (service *verifyLadderFakeTraceabilityService) ScoreMatrix(ctx context.Context, evidence types.TraceabilityEvidence) (types.TraceabilityOutcome, error) {
 	service.log.add("ScoreMatrix")
 	service.evidences = append(service.evidences, evidence)
 	return service.outcome, service.err
@@ -288,7 +287,7 @@ func (service *verifyLadderFakeTraceabilityService) ScoreMatrix(ctx context.Cont
 // verifyLadderFakeHTMLWriter returns a canned path and error and checks the JSON report was saved first.
 type verifyLadderFakeHTMLWriter struct {
 	log                *verifyLadderCallLog
-	forgeStore         storage.FileStore
+	forgeStore         types.FileStore
 	path               string
 	err                error
 	reports            []*verifymodels.VerifyReport
@@ -333,7 +332,7 @@ func (runner *verifyLadderFakeAgentEvalRunner) RunAgentEval(ctx context.Context,
 
 // verifyLadderSpecHashFailingService is the real spec service whose SpecHash always fails.
 type verifyLadderSpecHashFailingService struct {
-	design.SpecService
+	types.SpecService
 	err error
 }
 
@@ -344,12 +343,12 @@ func (service *verifyLadderSpecHashFailingService) SpecHash(spec *designmodels.W
 
 // verifyLadderCountingEventRepository is the real event repository that counts its ListEvents calls.
 type verifyLadderCountingEventRepository struct {
-	sharedrepositories.EventRepository
+	types.EventRepository
 	listCount int
 }
 
 // ListEvents counts the call and lists the real log.
-func (repository *verifyLadderCountingEventRepository) ListEvents() ([]eventadapters.Event, error) {
+func (repository *verifyLadderCountingEventRepository) ListEvents() ([]types.Event, error) {
 	repository.listCount++
 	return repository.EventRepository.ListEvents()
 }
@@ -368,8 +367,8 @@ func (store *verifyLadderReadFailingStore) ReadFile(string) ([]byte, error) {
 type verifyLadderServiceFixture struct {
 	forgeStore              *storage.MemoryFileStore
 	projectStore            *storage.MemoryFileStore
-	reportStore             storage.FileStore                    // nil means forgeStore
-	evalProjectStore        storage.FileStore                    // nil means projectStore
+	reportStore             types.FileStore                      // nil means forgeStore
+	evalProjectStore        types.FileStore                      // nil means projectStore
 	specHashError           error                                // nil means the real SpecHash
 	countingEventRepository *verifyLadderCountingEventRepository // nil means the real event repository, uncounted
 	spec                    *designmodels.WorkflowSpec
@@ -447,11 +446,11 @@ func newVerifyLadderServiceFixture(t *testing.T) *verifyLadderServiceFixture {
 		simulationService: &verifyLadderFakeSimulationService{log: callLog, runID: verifyLadderTestRunID, layer: verifymodels.LayerResult{
 			Status: sharedmodels.CheckStatusPass, Simulation: &verifymodels.SimulationResult{RunID: verifyLadderTestRunID, Window: "7d"},
 		}},
-		holisticJudgeService: &verifyLadderFakeHolisticJudgeService{log: callLog, outcome: verify.HolisticJudgeOutcome{Layer: verifymodels.LayerResult{
+		holisticJudgeService: &verifyLadderFakeHolisticJudgeService{log: callLog, outcome: types.HolisticJudgeOutcome{Layer: verifymodels.LayerResult{
 			Status: sharedmodels.CheckStatusPass, Criteria: []verifymodels.CriterionResult{{ID: "SC3", Status: sharedmodels.CheckStatusPass}},
 			JudgeHumanAgreement: &judgeHumanAgreement,
 		}}},
-		traceabilityService: &verifyLadderFakeTraceabilityService{log: callLog, outcome: design.TraceabilityOutcome{Layer: verifymodels.LayerResult{
+		traceabilityService: &verifyLadderFakeTraceabilityService{log: callLog, outcome: types.TraceabilityOutcome{Layer: verifymodels.LayerResult{
 			Status: sharedmodels.CheckStatusPass, Criteria: []verifymodels.CriterionResult{{ID: "SC1", Status: sharedmodels.CheckStatusPass}, {ID: "SC3", Status: sharedmodels.CheckStatusPass}},
 		}}},
 		htmlWriter: &verifyLadderFakeHTMLWriter{log: callLog, forgeStore: forgeStore, path: verifyLadderTestHTMLPath},
@@ -461,7 +460,7 @@ func newVerifyLadderServiceFixture(t *testing.T) *verifyLadderServiceFixture {
 }
 
 // dependencies returns the VerifyDependencies of the fixture. Nil fakes stay untyped nil interfaces.
-func (fixture *verifyLadderServiceFixture) dependencies() verify.VerifyDependencies {
+func (fixture *verifyLadderServiceFixture) dependencies() types.VerifyDependencies {
 	reportStore := fixture.reportStore
 	if reportStore == nil {
 		reportStore = fixture.forgeStore
@@ -470,7 +469,7 @@ func (fixture *verifyLadderServiceFixture) dependencies() verify.VerifyDependenc
 	if evalProjectStore == nil {
 		evalProjectStore = fixture.projectStore
 	}
-	dependencies := verify.VerifyDependencies{
+	dependencies := types.VerifyDependencies{
 		PhaseService:          fixture.phaseService,
 		SpecService:           design.NewSpecService(designrepositories.NewSpecRepository(fixture.forgeStore), testutil.DiscardLogger()),
 		IntentRepository:      intakerepositories.NewIntentRepository(fixture.forgeStore),
@@ -505,7 +504,7 @@ func (fixture *verifyLadderServiceFixture) dependencies() verify.VerifyDependenc
 }
 
 // build saves the fixture's spec and intent (when set) and builds the service.
-func (fixture *verifyLadderServiceFixture) build(t *testing.T) verify.VerifyService {
+func (fixture *verifyLadderServiceFixture) build(t *testing.T) types.VerifyService {
 	t.Helper()
 
 	if fixture.spec != nil {
@@ -526,14 +525,14 @@ func (fixture *verifyLadderServiceFixture) build(t *testing.T) verify.VerifyServ
 }
 
 // run builds the service and runs one verification.
-func (fixture *verifyLadderServiceFixture) run(t *testing.T, request requests.VerifyRequest) (verify.VerifyOutcome, error) {
+func (fixture *verifyLadderServiceFixture) run(t *testing.T, request requests.VerifyRequest) (types.VerifyOutcome, error) {
 	t.Helper()
 
 	return fixture.build(t).RunVerification(context.Background(), request)
 }
 
 // runWithReport runs one verification and stops the test when the outcome holds no report.
-func (fixture *verifyLadderServiceFixture) runWithReport(t *testing.T, request requests.VerifyRequest) (verify.VerifyOutcome, error) {
+func (fixture *verifyLadderServiceFixture) runWithReport(t *testing.T, request requests.VerifyRequest) (types.VerifyOutcome, error) {
 	t.Helper()
 
 	outcome, err := fixture.run(t, request)
@@ -592,7 +591,7 @@ func (fixture *verifyLadderServiceFixture) saveEvalCases(t *testing.T, casesPath
 func (fixture *verifyLadderServiceFixture) appendEvent(t *testing.T, runID string) {
 	t.Helper()
 
-	event := eventadapters.Event{At: testutil.FixedTime, RunID: runID, Type: eventadapters.EventTypeRunFinished,
+	event := types.Event{At: testutil.FixedTime, RunID: runID, Type: eventadapters.EventTypeRunFinished,
 		Data: json.RawMessage(`{"stop_reason":"completed"}`), SchemaVersion: eventadapters.CurrentEventSchemaVersion}
 	if err := sharedrepositories.NewEventRepository(fixture.forgeStore).AppendEvent(event); err != nil {
 		t.Fatalf("could not append the event: %v", err)

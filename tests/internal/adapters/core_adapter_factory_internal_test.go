@@ -7,8 +7,8 @@ import (
 	"testing"
 
 	adapters "harness_cli/internal/adapters"
+	"harness_cli/internal/types"
 
-	"harness_cli/internal/adapters/coreadapters"
 	"harness_cli/internal/apperrors/sharederrors"
 	"harness_cli/internal/config"
 	"harness_cli/internal/sidecar"
@@ -18,7 +18,7 @@ import (
 // ADR 0008: the sidecar process gets the OpenRouter base URL, the user's key as the auth token, and a blank
 // ANTHROPIC_API_KEY, on top of the parent environment; the rest of the spec is the plain sidecar spec.
 func TestWithOpenRouterEnvironmentAddsTheOpenRouterVariables(t *testing.T) {
-	sidecarConfig := config.SidecarConfig{Home: t.TempDir()}
+	sidecarConfig := types.SidecarConfig{Home: t.TempDir()}
 	for _, coreName := range []string{config.CoreSidecarTypeScript, config.CoreSidecarPython} {
 		t.Run(coreName, func(t *testing.T) {
 			entryPath, err := adapters.SidecarEntryPathFor(coreName, sidecarConfig)
@@ -50,10 +50,10 @@ func TestOpenRouterSidecarStarterReadsTheKeyOnlyAtStart(t *testing.T) {
 		keyReads++
 		return "", sharederrors.NewErrNotLoggedIn("/work/.forge")
 	}
-	starter := &adapters.OpenRouterSidecarStarter{Spec: sidecar.ProcessSpec{Language: sidecar.LanguageTypeScript}, EntryPath: "/missing",
+	starter := &adapters.OpenRouterSidecarStarter{Spec: types.ProcessSpec{Language: sidecar.LanguageTypeScript}, EntryPath: "/missing",
 		OpenRouterAPIKey: notLoggedIn, StartProcess: adapters.NewProcessSidecarStarter}
 
-	_, err := starter.StartSidecar(context.Background(), sidecar.Handlers{})
+	_, err := starter.StartSidecar(context.Background(), types.Handlers{})
 
 	var notLoggedInError *sharederrors.ErrNotLoggedIn
 	if !errors.As(err, &notLoggedInError) || keyReads != 1 {
@@ -66,13 +66,13 @@ func TestOpenRouterSidecarStarterReadsTheKeyOnlyAtStart(t *testing.T) {
 
 // recordingProcessStarter records the spec it was made with and refuses to start, so no real process runs.
 type recordingProcessStarter struct {
-	startedSpecs *[]sidecar.ProcessSpec
-	spec         sidecar.ProcessSpec
+	startedSpecs *[]types.ProcessSpec
+	spec         types.ProcessSpec
 }
 
 func (starter recordingProcessStarter) Language() string { return starter.spec.Language }
 
-func (starter recordingProcessStarter) StartSidecar(ctx context.Context, handlers sidecar.Handlers) (sidecar.Client, error) {
+func (starter recordingProcessStarter) StartSidecar(ctx context.Context, handlers types.Handlers) (types.Client, error) {
 	*starter.startedSpecs = append(*starter.startedSpecs, starter.spec)
 	return nil, errRecordingStarterRefused
 }
@@ -83,22 +83,22 @@ var errRecordingStarterRefused = errors.New("recording starter: no process start
 // ADR 0008 (review F16): a logged-in start runs the process with the OpenRouter variables and the user's key, on top
 // of the plain sidecar spec built by the factory.
 func TestOpenRouterSidecarStarterStartsTheProcessWithTheOpenRouterEnvironment(t *testing.T) {
-	sidecarConfig := config.SidecarConfig{Home: t.TempDir()}
+	sidecarConfig := types.SidecarConfig{Home: t.TempDir()}
 	entryPath, err := adapters.SidecarEntryPathFor(config.CoreSidecarTypeScript, sidecarConfig)
 	if err != nil {
 		t.Fatalf("entry path: %v", err)
 	}
-	startedSpecs := []sidecar.ProcessSpec{}
+	startedSpecs := []types.ProcessSpec{}
 	starter := &adapters.OpenRouterSidecarStarter{
 		Spec:             adapters.ProcessSpecWithEntryPath(config.CoreSidecarTypeScript, entryPath, sidecarConfig, nil),
 		EntryPath:        entryPath,
 		OpenRouterAPIKey: func() (string, error) { return testutil.TestOpenRouterAPIKey, nil },
-		StartProcess: func(spec sidecar.ProcessSpec, startEntryPath string) coreadapters.SidecarStarter {
+		StartProcess: func(spec types.ProcessSpec, startEntryPath string) types.SidecarStarter {
 			return recordingProcessStarter{startedSpecs: &startedSpecs, spec: spec}
 		},
 	}
 
-	_, err = starter.StartSidecar(context.Background(), sidecar.Handlers{})
+	_, err = starter.StartSidecar(context.Background(), types.Handlers{})
 
 	if !errors.Is(err, errRecordingStarterRefused) || len(startedSpecs) != 1 {
 		t.Fatalf("expected one recorded start, got %d and %v", len(startedSpecs), err)
@@ -112,7 +112,7 @@ func TestOpenRouterSidecarStarterStartsTheProcessWithTheOpenRouterEnvironment(t 
 
 // ADR 0008 (review F16): the factory wires the real process starter into the OpenRouter starter.
 func TestNewLazySidecarCoreAdapterUsesTheProcessStarter(t *testing.T) {
-	sidecarConfig := config.SidecarConfig{Home: t.TempDir()}
+	sidecarConfig := types.SidecarConfig{Home: t.TempDir()}
 
 	core, err := adapters.NewLazySidecarCoreAdapter(config.CoreSidecarTypeScript, sidecarConfig, testutil.AllowAllToolCallDecider{},
 		func() (string, error) { return testutil.TestOpenRouterAPIKey, nil }, nil)
@@ -120,7 +120,7 @@ func TestNewLazySidecarCoreAdapterUsesTheProcessStarter(t *testing.T) {
 	if err != nil || core == nil {
 		t.Fatalf("expected a core, got %v", err)
 	}
-	_, runError := core.Run(context.Background(), coreadapters.AgentRunRequest{RunID: "run-20261128T090000-a1b2c3", ProfileName: "builder",
+	_, runError := core.Run(context.Background(), types.AgentRunRequest{RunID: "run-20261128T090000-a1b2c3", ProfileName: "builder",
 		Prompt: "p", Model: "claude-opus-5-5", WorkingDirectory: t.TempDir()}, &testutil.RecordingEventSink{})
 	var unavailableError *sharederrors.ErrSidecarUnavailable
 	if !errors.As(runError, &unavailableError) {

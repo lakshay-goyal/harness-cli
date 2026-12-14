@@ -11,16 +11,15 @@ import (
 	"time"
 
 	research "harness_cli/internal/services/research"
+	"harness_cli/internal/types"
 
 	"harness_cli/internal/adapters/coreadapters"
-	"harness_cli/internal/adapters/eventadapters"
 	"harness_cli/internal/adapters/prompteradapters"
 	"harness_cli/internal/apperrors/sharederrors"
 	"harness_cli/internal/models/intakemodels"
 	"harness_cli/internal/models/researchmodels"
 	"harness_cli/internal/models/sharedmodels"
 	"harness_cli/internal/repositories/researchrepositories"
-	"harness_cli/internal/services/shared"
 	"harness_cli/internal/storage"
 	"harness_cli/internal/testutil"
 )
@@ -101,11 +100,11 @@ func gapTestDefaultProposal() gapTestProposal {
 }
 
 // gapTestCompletedResult is a completed run whose structured output is the given text.
-func gapTestCompletedResult(structuredOutput string) coreadapters.AgentRunResult {
-	return coreadapters.AgentRunResult{
+func gapTestCompletedResult(structuredOutput string) types.AgentRunResult {
+	return types.AgentRunResult{
 		SessionID:            "session-gaps",
 		StructuredOutputJSON: json.RawMessage(structuredOutput),
-		Usage:                eventadapters.Usage{Model: gapTestProfileModel, InputTokens: 100, OutputTokens: 50, CostUSD: 0.01},
+		Usage:                types.Usage{Model: gapTestProfileModel, InputTokens: 100, OutputTokens: 50, CostUSD: 0.01},
 		StopReason:           coreadapters.StopReasonCompleted,
 		NumTurns:             1,
 	}
@@ -113,17 +112,17 @@ func gapTestCompletedResult(structuredOutput string) coreadapters.AgentRunResult
 
 // fakeGapCoreAdapter returns one scripted result and error, and records every call.
 type fakeGapCoreAdapter struct {
-	result         coreadapters.AgentRunResult
+	result         types.AgentRunResult
 	err            error
-	requests       []coreadapters.AgentRunRequest
-	sinks          []eventadapters.EventSink
+	requests       []types.AgentRunRequest
+	sinks          []types.EventSink
 	hadDeadline    []bool
 	timeLeft       []time.Duration
 	cancelFunction context.CancelFunc // when set, the call cancels its caller and returns ctx.Err()
 }
 
 // Run records the request, the sink and the deadline, and returns the script.
-func (core *fakeGapCoreAdapter) Run(ctx context.Context, request coreadapters.AgentRunRequest, sink eventadapters.EventSink) (coreadapters.AgentRunResult, error) {
+func (core *fakeGapCoreAdapter) Run(ctx context.Context, request types.AgentRunRequest, sink types.EventSink) (types.AgentRunResult, error) {
 	core.requests = append(core.requests, request)
 	core.sinks = append(core.sinks, sink)
 	deadline, hasDeadline := ctx.Deadline()
@@ -131,7 +130,7 @@ func (core *fakeGapCoreAdapter) Run(ctx context.Context, request coreadapters.Ag
 	core.timeLeft = append(core.timeLeft, time.Until(deadline))
 	if core.cancelFunction != nil {
 		core.cancelFunction()
-		return coreadapters.AgentRunResult{}, ctx.Err()
+		return types.AgentRunResult{}, ctx.Err()
 	}
 	return core.result, core.err
 }
@@ -377,10 +376,10 @@ type gapTestOptions struct {
 
 // gapTestHarness is the gap service plus every fake and real dependency, for assertions.
 type gapTestHarness struct {
-	service            research.GapService
+	service            types.GapService
 	store              *gapRecordingStore
-	phaseService       shared.PhaseService
-	researchRepository researchrepositories.ResearchRepository
+	phaseService       types.PhaseService
+	researchRepository types.ResearchRepository
 	core               *fakeGapCoreAdapter
 	intents            *fakeGapIntentService
 	profiles           *fakeGapProfileService
@@ -417,14 +416,14 @@ func newGapTestHarness(t *testing.T, options gapTestOptions) *gapTestHarness {
 	if !options.skipInit && !options.skipIntake {
 		harness.passPhase(t, sharedmodels.PhaseIntake, sharedmodels.GateIntentSigned)
 	}
-	harness.service = research.NewGapService(research.GapDependencies{
+	harness.service = research.NewGapService(types.GapDependencies{
 		PhaseService:       harness.phaseService,
 		IntentService:      harness.intents,
 		ResearchRepository: harness.researchRepository,
 		ProfileService:     harness.profiles,
 		CoreAdapter:        harness.core,
 		EventSink:          harness.sink,
-	}, research.GapSettings{WorkingDirectory: gapTestWorkingDirectory, CallTimeout: options.callTimeout},
+	}, types.GapSettings{WorkingDirectory: gapTestWorkingDirectory, CallTimeout: options.callTimeout},
 		slog.New(slog.NewTextHandler(logOutput, nil)), clock)
 	store.operations = nil
 	return harness

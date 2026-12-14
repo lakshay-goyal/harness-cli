@@ -7,6 +7,7 @@ import (
 	"testing"
 
 	verify "harness_cli/internal/services/verify"
+	"harness_cli/internal/types"
 
 	"harness_cli/internal/models/verifymodels"
 	"harness_cli/internal/repositories/verifyrepositories"
@@ -40,7 +41,7 @@ func TestFindHumanLabelsReturnsOnlyTheNewestSessionOfTheRun(t *testing.T) {
 		name   string
 		labels []verifymodels.AcceptanceLabel
 		runID  string
-		want   []verify.HumanLabel
+		want   []types.HumanLabel
 	}{
 		{
 			name: "spec example: sessions 1, 1, 2 of run-A and run-B session 1",
@@ -49,19 +50,19 @@ func TestFindHumanLabelsReturnsOnlyTheNewestSessionOfTheRun(t *testing.T) {
 				labelSourceLabel("run-A", 2, "ledger:1", false), labelSourceLabel("run-B", 1, "ledger:1", true),
 			},
 			runID: "run-A",
-			want:  []verify.HumanLabel{{OutputID: "ledger:1", Accepted: false}},
+			want:  []types.HumanLabel{{OutputID: "ledger:1", Accepted: false}},
 		},
 		{
 			name:   "no labels at all gives an empty, non-nil slice",
 			labels: []verifymodels.AcceptanceLabel{},
 			runID:  "run-A",
-			want:   []verify.HumanLabel{},
+			want:   []types.HumanLabel{},
 		},
 		{
 			name:   "labels of another run only give an empty, non-nil slice",
 			labels: []verifymodels.AcceptanceLabel{labelSourceLabel("run-B", 1, "ledger:1", true)},
 			runID:  "run-A",
-			want:   []verify.HumanLabel{},
+			want:   []types.HumanLabel{},
 		},
 		{
 			name: "file order is kept inside the newest session",
@@ -71,7 +72,7 @@ func TestFindHumanLabelsReturnsOnlyTheNewestSessionOfTheRun(t *testing.T) {
 				labelSourceLabel("run-A", 2, "ledger:1", true),
 			},
 			runID: "run-A",
-			want:  []verify.HumanLabel{{OutputID: "ledger:3", Accepted: true}, {OutputID: "failure:f1", Accepted: false}, {OutputID: "ledger:1", Accepted: true}},
+			want:  []types.HumanLabel{{OutputID: "ledger:3", Accepted: true}, {OutputID: "failure:f1", Accepted: false}, {OutputID: "ledger:1", Accepted: true}},
 		},
 	}
 	for _, testCase := range testCases {
@@ -156,17 +157,17 @@ func TestFindHumanLabelsChoosesTheNewestSessionPerRunAndKeepsIds(t *testing.T) {
 	emptyRun, _ := source.FindHumanLabels("")
 	runZ, _ := source.FindHumanLabels("run-Z")
 
-	wantRunA := []verify.HumanLabel{{OutputID: "ledger:1", Accepted: true}, {OutputID: "ledger:1", Accepted: false}, {OutputID: "failure:é-日本", Accepted: true}, {OutputID: longOutputID, Accepted: true}}
+	wantRunA := []types.HumanLabel{{OutputID: "ledger:1", Accepted: true}, {OutputID: "ledger:1", Accepted: false}, {OutputID: "failure:é-日本", Accepted: true}, {OutputID: longOutputID, Accepted: true}}
 	if !reflect.DeepEqual(runA, wantRunA) {
 		t.Errorf("run-A: expected %+v, got %+v", wantRunA, runA)
 	}
-	if !reflect.DeepEqual(runB, []verify.HumanLabel{{OutputID: "ledger:2", Accepted: false}}) {
+	if !reflect.DeepEqual(runB, []types.HumanLabel{{OutputID: "ledger:2", Accepted: false}}) {
 		t.Errorf("run-B: expected its own newest session, got %+v", runB)
 	}
-	if !reflect.DeepEqual(emptyRun, []verify.HumanLabel{{OutputID: "ledger:4", Accepted: true}}) {
+	if !reflect.DeepEqual(emptyRun, []types.HumanLabel{{OutputID: "ledger:4", Accepted: true}}) {
 		t.Errorf("empty run id with session 0: got %+v", emptyRun)
 	}
-	if !reflect.DeepEqual(runZ, []verify.HumanLabel{{OutputID: "ledger:6", Accepted: true}}) {
+	if !reflect.DeepEqual(runZ, []types.HumanLabel{{OutputID: "ledger:6", Accepted: true}}) {
 		t.Errorf("negative sessions: expected the highest (-1), got %+v", runZ)
 	}
 }

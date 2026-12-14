@@ -6,6 +6,7 @@ import (
 	"testing"
 
 	lintrules "harness_cli/internal/services/lintrules"
+	"harness_cli/internal/types"
 
 	"harness_cli/internal/models/designmodels"
 	"harness_cli/internal/models/sharedmodels"
@@ -33,10 +34,10 @@ func loadPolicyTestSpec(t *testing.T, fileName string) *designmodels.WorkflowSpe
 
 // policyTestInput is the lint input of the x-posting project: the spec file, its intent and claims, the fixed
 // time and an empty test index (as before build).
-func policyTestInput(t *testing.T, fileName string) lintrules.LintInput {
+func policyTestInput(t *testing.T, fileName string) types.LintInput {
 	t.Helper()
 
-	return lintrules.LintInput{
+	return types.LintInput{
 		Spec:      loadPolicyTestSpec(t, fileName),
 		Intent:    testutil.NewXPostingIntent(),
 		Claims:    testutil.NewXPostingClaims(),
@@ -86,7 +87,7 @@ func policyAssertFindings(t *testing.T, expected []designmodels.LintFinding, act
 }
 
 // policyCheckWithoutPanic runs the rule and turns a panic into a test failure instead of a crash.
-func policyCheckWithoutPanic(t *testing.T, rule lintrules.Rule, input lintrules.LintInput) (findings []designmodels.LintFinding) {
+func policyCheckWithoutPanic(t *testing.T, rule types.Rule, input types.LintInput) (findings []designmodels.LintFinding) {
 	t.Helper()
 
 	defer func() {
@@ -98,8 +99,8 @@ func policyCheckWithoutPanic(t *testing.T, rule lintrules.Rule, input lintrules.
 }
 
 // policyAllRules returns the six S23 rules, freshly built, with the given secret finder for L0-05.
-func policyAllRules(finder lintrules.LiteralSecretFinder) []lintrules.Rule {
-	return []lintrules.Rule{
+func policyAllRules(finder types.LiteralSecretFinder) []types.Rule {
+	return []types.Rule{
 		lintrules.NewExternalWriteRule(),
 		lintrules.NewAutonomyGateRule(),
 		lintrules.NewLiteralSecretsRule(finder),

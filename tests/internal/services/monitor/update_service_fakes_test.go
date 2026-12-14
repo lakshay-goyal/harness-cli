@@ -15,9 +15,9 @@ import (
 	"time"
 
 	monitor "harness_cli/internal/services/monitor"
+	"harness_cli/internal/types"
 
 	"harness_cli/internal/adapters/coreadapters"
-	"harness_cli/internal/adapters/eventadapters"
 	"harness_cli/internal/apperrors/sharederrors"
 	"harness_cli/internal/models/buildmodels"
 	"harness_cli/internal/models/deploymodels"
@@ -30,10 +30,7 @@ import (
 	"harness_cli/internal/repositories/monitorrepositories"
 	"harness_cli/internal/repositories/sharedrepositories"
 	"harness_cli/internal/requests"
-	"harness_cli/internal/services/deploy"
 	"harness_cli/internal/services/design"
-	"harness_cli/internal/services/simulate"
-	"harness_cli/internal/services/verify"
 	"harness_cli/internal/storage"
 	"harness_cli/internal/testutil"
 )
@@ -187,7 +184,7 @@ func (store *updateTrackingFileStore) sortedWrittenPaths() []string {
 
 // updatePrefixFileStore shows one folder of another store as its own root (a workspace's Forge or project folder).
 type updatePrefixFileStore struct {
-	inner  storage.FileStore
+	inner  types.FileStore
 	prefix string
 }
 
@@ -352,10 +349,10 @@ const updateNoSessionID = "-"
 // updateFakeCoreAdapter answers architect runs from a queue; the last reply repeats.
 type updateFakeCoreAdapter struct {
 	replies  []updateCoreReply
-	requests []coreadapters.AgentRunRequest
+	requests []types.AgentRunRequest
 }
 
-func (core *updateFakeCoreAdapter) Run(ctx context.Context, request coreadapters.AgentRunRequest, sink eventadapters.EventSink) (coreadapters.AgentRunResult, error) {
+func (core *updateFakeCoreAdapter) Run(ctx context.Context, request types.AgentRunRequest, sink types.EventSink) (types.AgentRunResult, error) {
 	core.requests = append(core.requests, request)
 	reply := core.replies[len(core.replies)-1]
 	if len(core.requests) <= len(core.replies) {
@@ -363,16 +360,16 @@ func (core *updateFakeCoreAdapter) Run(ctx context.Context, request coreadapters
 	}
 	if reply.cancel != nil {
 		reply.cancel()
-		return coreadapters.AgentRunResult{}, ctx.Err()
+		return types.AgentRunResult{}, ctx.Err()
 	}
 	if reply.err != nil {
-		return coreadapters.AgentRunResult{}, reply.err
+		return types.AgentRunResult{}, reply.err
 	}
 	return updateRunResult(reply), nil
 }
 
 // updateRunResult turns a scripted reply into the result of one run.
-func updateRunResult(reply updateCoreReply) coreadapters.AgentRunResult {
+func updateRunResult(reply updateCoreReply) types.AgentRunResult {
 	sessionID := reply.sessionID
 	if sessionID == "" {
 		sessionID = updateTestSessionID
@@ -384,11 +381,11 @@ func updateRunResult(reply updateCoreReply) coreadapters.AgentRunResult {
 	if stopReason == "" {
 		stopReason = coreadapters.StopReasonCompleted
 	}
-	result := coreadapters.AgentRunResult{
+	result := types.AgentRunResult{
 		SessionID:  sessionID,
 		StopReason: stopReason,
 		NumTurns:   2,
-		Usage:      eventadapters.Usage{Model: "claude-opus-5-5", CostUSD: reply.costUSD},
+		Usage:      types.Usage{Model: "claude-opus-5-5", CostUSD: reply.costUSD},
 	}
 	if reply.structuredOutput != "" {
 		result.StructuredOutputJSON = json.RawMessage(reply.structuredOutput)
@@ -406,8 +403,8 @@ type updateFakeBuildService struct {
 	callOrder      *[]string
 	calls          int
 	err            error
-	forgeStore     storage.FileStore // the workspace Forge folder, set by the factory
-	projectStore   storage.FileStore // the workspace project folder, set by the factory
+	forgeStore     types.FileStore // the workspace Forge folder, set by the factory
+	projectStore   types.FileStore // the workspace project folder, set by the factory
 	lockToWrite    *sharedmodels.ForgeLock
 	deleteLock     bool
 	generatedFiles map[string]string // project-relative files the build writes, like S46's prompts and tests
@@ -446,7 +443,7 @@ func (build *updateFakeBuildService) Build(ctx context.Context) (buildmodels.Bui
 type updateFakeVerifyService struct {
 	name        string
 	callOrder   *[]string
-	forgeStore  storage.FileStore // the workspace Forge folder, set by the factory
+	forgeStore  types.FileStore // the workspace Forge folder, set by the factory
 	requests    []requests.VerifyRequest
 	err         error
 	l1Statuses  map[string]sharedmodels.CheckStatus // node id → status; nodes not listed pass
@@ -458,21 +455,21 @@ func (fakeVerify *updateFakeVerifyService) Verify(ctx context.Context, request r
 	return nil, errors.New("update fake verify: Verify must not be called")
 }
 
-func (fakeVerify *updateFakeVerifyService) RunVerification(ctx context.Context, request requests.VerifyRequest) (verify.VerifyOutcome, error) {
+func (fakeVerify *updateFakeVerifyService) RunVerification(ctx context.Context, request requests.VerifyRequest) (types.VerifyOutcome, error) {
 	fakeVerify.requests = append(fakeVerify.requests, request)
 	*fakeVerify.callOrder = append(*fakeVerify.callOrder, fakeVerify.name+" RunVerification")
 	if fakeVerify.err != nil {
-		return verify.VerifyOutcome{}, fakeVerify.err
+		return types.VerifyOutcome{}, fakeVerify.err
 	}
 	report := fakeVerify.report(request.ScopedNodeIDs)
 	data, err := json.Marshal(report)
 	if err != nil {
-		return verify.VerifyOutcome{}, err
+		return types.VerifyOutcome{}, err
 	}
 	if err := fakeVerify.forgeStore.WriteFile(updateTestReportPath, data); err != nil {
-		return verify.VerifyOutcome{}, err
+		return types.VerifyOutcome{}, err
 	}
-	return verify.VerifyOutcome{Report: report, ReportPath: updateTestReportPath, GateRecorded: true}, nil
+	return types.VerifyOutcome{Report: report, ReportPath: updateTestReportPath, GateRecorded: true}, nil
 }
 
 // report builds a verify report with one L1 result per scoped node (and per scripted node).
@@ -509,7 +506,7 @@ func (fakeVerify *updateFakeVerifyService) report(scopedNodeIDs []string) *verif
 
 // updateFakeSpecRepository fails SaveSpec and otherwise uses the real repository.
 type updateFakeSpecRepository struct {
-	designrepositories.SpecRepository
+	types.SpecRepository
 	saveError error
 }
 
@@ -522,12 +519,12 @@ type updateFactoryOpen struct {
 	workspace  monitormodels.UpdateWorkspace
 	firstTime  time.Time
 	secondTime time.Time
-	services   monitor.CandidateServices
+	services   types.CandidateServices
 }
 
 // updateFakeCandidateFactory builds candidate services over the workspace folders of the Forge store.
 type updateFakeCandidateFactory struct {
-	forgeStore     storage.FileStore
+	forgeStore     types.FileStore
 	callOrder      *[]string
 	phaseServices  map[string]*updateFakePhaseService
 	buildServices  map[string]*updateFakeBuildService
@@ -537,7 +534,7 @@ type updateFakeCandidateFactory struct {
 	opens          []updateFactoryOpen
 }
 
-func newUpdateFakeCandidateFactory(forgeStore storage.FileStore, callOrder *[]string) *updateFakeCandidateFactory {
+func newUpdateFakeCandidateFactory(forgeStore types.FileStore, callOrder *[]string) *updateFakeCandidateFactory {
 	factory := &updateFakeCandidateFactory{
 		forgeStore:     forgeStore,
 		callOrder:      callOrder,
@@ -565,13 +562,13 @@ func (factory *updateFakeCandidateFactory) opensOf(name string) int {
 	return count
 }
 
-func (factory *updateFakeCandidateFactory) OpenWorkspace(workspace monitormodels.UpdateWorkspace, currentTime func() time.Time) (monitor.CandidateServices, error) {
+func (factory *updateFakeCandidateFactory) OpenWorkspace(workspace monitormodels.UpdateWorkspace, currentTime func() time.Time) (types.CandidateServices, error) {
 	open := updateFactoryOpen{workspace: workspace, firstTime: currentTime(), secondTime: currentTime()}
 	openNumber := factory.opensOf(workspace.Name) + 1
 	*factory.callOrder = append(*factory.callOrder, fmt.Sprintf("OpenWorkspace %s/%d", workspace.Name, openNumber))
 	if err, found := factory.failOpen[fmt.Sprintf("%s/%d", workspace.Name, openNumber)]; found {
 		factory.opens = append(factory.opens, open)
-		return monitor.CandidateServices{}, err
+		return types.CandidateServices{}, err
 	}
 	forgeStore := updatePrefixFileStore{inner: factory.forgeStore, prefix: workspace.ForgeDirectory}
 	projectStore := updatePrefixFileStore{inner: factory.forgeStore, prefix: workspace.ProjectDirectory}
@@ -584,7 +581,7 @@ func (factory *updateFakeCandidateFactory) OpenWorkspace(workspace monitormodels
 	build.projectStore = projectStore
 	workspaceVerify := factory.verifyServices[workspace.Name]
 	workspaceVerify.forgeStore = forgeStore
-	open.services = monitor.CandidateServices{
+	open.services = types.CandidateServices{
 		PhaseService:         factory.phaseServices[workspace.Name],
 		SpecService:          design.NewSpecService(specRepository, testutil.DiscardLogger()),
 		SpecRepository:       specRepository,
@@ -601,14 +598,14 @@ func (factory *updateFakeCandidateFactory) OpenWorkspace(workspace monitormodels
 // updateFakeShadowRunService records the request and answers a scripted comparison.
 type updateFakeShadowRunService struct {
 	callOrder       *[]string
-	requests        []simulate.ShadowRunRequest
+	requests        []types.ShadowRunRequest
 	comparison      monitormodels.ShadowComparison
 	err             error
 	cancel          context.CancelFunc // when set, cancel the update's context during the run
 	returnCancelled bool               // with cancel: return the context's error instead of a result
 }
 
-func (shadow *updateFakeShadowRunService) RunShadow(ctx context.Context, request simulate.ShadowRunRequest) (monitormodels.ShadowComparison, error) {
+func (shadow *updateFakeShadowRunService) RunShadow(ctx context.Context, request types.ShadowRunRequest) (monitormodels.ShadowComparison, error) {
 	*shadow.callOrder = append(*shadow.callOrder, "RunShadow")
 	shadow.requests = append(shadow.requests, request)
 	if shadow.cancel != nil {
@@ -639,7 +636,7 @@ func updatePassingComparison(expectedDifferences int) monitormodels.ShadowCompar
 
 // updateFakeSpecDiffService delegates to the real S52 service, records its inputs and can override the plan.
 type updateFakeSpecDiffService struct {
-	real             design.SpecDiffService
+	real             types.SpecDiffService
 	impactDiffs      []designmodels.SpecDiff
 	planDiffs        []designmodels.SpecDiff
 	overrideBump     string
@@ -692,9 +689,9 @@ func (service *updateFakeSpecDiffService) NextVersion(currentVersion string, bum
 // A successful Deploy saves a canary deployment of the live spec.yaml, like S51.
 type updateFakeDeployService struct {
 	callOrder            *[]string
-	forgeStore           storage.FileStore
-	deploymentRepository deployrepositories.DeploymentRepository
-	specService          design.SpecService
+	forgeStore           types.FileStore
+	deploymentRepository types.DeploymentRepository
+	specService          types.SpecService
 	undeployErrors       []error // per call, 1-based by index; nil = success
 	deployErrors         []error
 	undeployCalls        int
@@ -797,17 +794,17 @@ func updateTestDeployment(status string, specHash string) *deploymodels.Deployme
 // updateFakeVersionService records RecordVersion, Promote and Rollback.
 type updateFakeVersionService struct {
 	callOrder        *[]string
-	forgeStore       storage.FileStore
-	recordRequests   []deploy.RecordVersionRequest
+	forgeStore       types.FileStore
+	recordRequests   []types.RecordVersionRequest
 	liveSpecAtRecord []string
 	recordError      error
-	promoteRequests  []deploy.PromoteRequest
+	promoteRequests  []types.PromoteRequest
 	promoteDecision  deploymodels.PromotionDecision
 	promoteError     error
-	rollbackRequests []deploy.RollbackRequest
+	rollbackRequests []types.RollbackRequest
 }
 
-func (service *updateFakeVersionService) RecordVersion(request deploy.RecordVersionRequest) (*deploymodels.WorkflowVersionMeta, error) {
+func (service *updateFakeVersionService) RecordVersion(request types.RecordVersionRequest) (*deploymodels.WorkflowVersionMeta, error) {
 	*service.callOrder = append(*service.callOrder, "RecordVersion")
 	service.recordRequests = append(service.recordRequests, request)
 	data, err := service.forgeStore.ReadFile(designmodels.DefaultSpecPath)
@@ -821,7 +818,7 @@ func (service *updateFakeVersionService) RecordVersion(request deploy.RecordVers
 	return &deploymodels.WorkflowVersionMeta{SchemaVersion: 1, Version: updateTestCandidateVersion, Bump: request.Bump, Trigger: request.Trigger}, nil
 }
 
-func (service *updateFakeVersionService) Promote(request deploy.PromoteRequest) (deploymodels.PromotionDecision, error) {
+func (service *updateFakeVersionService) Promote(request types.PromoteRequest) (deploymodels.PromotionDecision, error) {
 	*service.callOrder = append(*service.callOrder, "Promote")
 	service.promoteRequests = append(service.promoteRequests, request)
 	return service.promoteDecision, service.promoteError
@@ -835,7 +832,7 @@ func (service *updateFakeVersionService) History() (deploymodels.VersionHistory,
 	return deploymodels.VersionHistory{}, nil
 }
 
-func (service *updateFakeVersionService) Rollback(request deploy.RollbackRequest) (deploymodels.LiveVersionChange, error) {
+func (service *updateFakeVersionService) Rollback(request types.RollbackRequest) (deploymodels.LiveVersionChange, error) {
 	*service.callOrder = append(*service.callOrder, "Rollback")
 	service.rollbackRequests = append(service.rollbackRequests, request)
 	return deploymodels.LiveVersionChange{}, nil
@@ -843,7 +840,7 @@ func (service *updateFakeVersionService) Rollback(request deploy.RollbackRequest
 
 // updateRecordingVersionRepository records every ReadVersionFile and otherwise uses the real repository.
 type updateRecordingVersionRepository struct {
-	deployrepositories.VersionRepository
+	types.VersionRepository
 	callOrder     *[]string
 	readFileError map[string]error
 }
@@ -872,7 +869,7 @@ func (service *updateFakeMonitorService) CheckMonitors(ctx context.Context) (mon
 
 // updateFakeRegressionRepository fails the listing and otherwise uses the real repository (finder E33).
 type updateFakeRegressionRepository struct {
-	monitorrepositories.RegressionFixtureRepository
+	types.RegressionFixtureRepository
 	listError error
 }
 
@@ -917,12 +914,12 @@ type updateTestKit struct {
 	prompter        *updateFakePrompter
 	eventSink       *testutil.RecordingEventSink
 	logBuffer       *bytes.Buffer
-	liveSpecService design.SpecService
+	liveSpecService types.SpecService
 	liveSpecText    string
 	liveSpecHash    string
 	ctx             context.Context
 	cancel          context.CancelFunc
-	dependencies    monitor.UpdateDependencies
+	dependencies    types.UpdateDependencies
 }
 
 // newUpdateTestKit seeds the live folders and wires every fake; tests change fakes before kit.service(t).
@@ -990,7 +987,7 @@ func (kit *updateTestKit) wireFakes() {
 	kit.prompter = &updateFakePrompter{answerValues: []string{sharedmodels.ConfirmAnswerYes}}
 	kit.eventSink = &testutil.RecordingEventSink{}
 	logger := slog.New(slog.NewTextHandler(kit.logBuffer, &slog.HandlerOptions{Level: slog.LevelDebug}))
-	kit.dependencies = monitor.UpdateDependencies{
+	kit.dependencies = types.UpdateDependencies{
 		PhaseService:                kit.livePhase,
 		SpecService:                 kit.liveSpecService,
 		DeploymentRepository:        deploymentRepository,
@@ -1015,7 +1012,7 @@ func (kit *updateTestKit) wireFakes() {
 }
 
 // service builds the update service from the kit's dependencies.
-func (kit *updateTestKit) service(t *testing.T) monitor.UpdateService {
+func (kit *updateTestKit) service(t *testing.T) types.UpdateService {
 	t.Helper()
 
 	if kit.core.replies[0].structuredOutput == "" {
@@ -1029,7 +1026,7 @@ func (kit *updateTestKit) service(t *testing.T) monitor.UpdateService {
 }
 
 // runUpdate runs `forge update "<change>"` with the kit's prompter.
-func (kit *updateTestKit) runUpdate(t *testing.T, request monitor.UpdateRequest) (monitormodels.UpdateResult, error) {
+func (kit *updateTestKit) runUpdate(t *testing.T, request types.UpdateRequest) (monitormodels.UpdateResult, error) {
 	t.Helper()
 
 	return kit.service(t).UpdateWithRequest(kit.ctx, request, kit.prompter)
@@ -1039,7 +1036,7 @@ func (kit *updateTestKit) runUpdate(t *testing.T, request monitor.UpdateRequest)
 func (kit *updateTestKit) runUpdateToCanary(t *testing.T) monitormodels.UpdateResult {
 	t.Helper()
 
-	result, err := kit.runUpdate(t, monitor.UpdateRequest{Change: updateTestChange})
+	result, err := kit.runUpdate(t, types.UpdateRequest{Change: updateTestChange})
 	if err != nil {
 		t.Fatalf("expected the update to reach the canary, got %v", err)
 	}
@@ -1345,7 +1342,7 @@ func updateTestProposalJSON(t *testing.T, spec *designmodels.WorkflowSpec) strin
 }
 
 // updateTestWrite writes one file or stops the test.
-func updateTestWrite(t *testing.T, fileStore storage.FileStore, filePath string, content string) {
+func updateTestWrite(t *testing.T, fileStore types.FileStore, filePath string, content string) {
 	t.Helper()
 
 	if err := fileStore.WriteFile(filePath, []byte(content)); err != nil {
@@ -1354,7 +1351,7 @@ func updateTestWrite(t *testing.T, fileStore storage.FileStore, filePath string,
 }
 
 // updateTestRead reads one file, or returns "<missing>".
-func updateTestRead(t *testing.T, fileStore storage.FileStore, filePath string) string {
+func updateTestRead(t *testing.T, fileStore types.FileStore, filePath string) string {
 	t.Helper()
 
 	data, err := fileStore.ReadFile(filePath)
@@ -1408,7 +1405,7 @@ func updateTestAssertExit(t *testing.T, err error, wantExitCode int) {
 }
 
 // rawService builds the update service without filling in the default proposal (for scripted architect replies).
-func (kit *updateTestKit) rawService(t *testing.T) monitor.UpdateService {
+func (kit *updateTestKit) rawService(t *testing.T) types.UpdateService {
 	t.Helper()
 
 	UpdateService, err := monitor.NewUpdateService(kit.dependencies)

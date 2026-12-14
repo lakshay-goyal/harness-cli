@@ -9,11 +9,12 @@ import (
 	"harness_cli/internal/dtos/deploydtos"
 	"harness_cli/internal/mappers/deploymappers"
 	"harness_cli/internal/services/monitor"
+	"harness_cli/internal/types"
 )
 
 // takeUnseenNotificationDTOs asks the notification service once for the unseen notifications. A failure is a
 // `warning:` line on the error output and never changes the exit code (R25). A nil service asks for nothing.
-func takeUnseenNotificationDTOs(command *cobra.Command, notificationQueryService monitor.FailureNotificationQueryService) []deploydtos.NotificationDTO {
+func takeUnseenNotificationDTOs(command *cobra.Command, notificationQueryService types.FailureNotificationQueryService) []deploydtos.NotificationDTO {
 	if notificationQueryService == nil {
 		return nil
 	}

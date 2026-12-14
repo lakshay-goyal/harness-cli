@@ -9,6 +9,7 @@ import (
 	"time"
 
 	shared "harness_cli/internal/services/shared"
+	"harness_cli/internal/types"
 
 	"harness_cli/internal/apperrors/sharederrors"
 	"harness_cli/internal/assets"
@@ -50,7 +51,7 @@ func costTestMarshal(t *testing.T, priceTable sharedmodels.PriceTable) []byte {
 }
 
 // costTestNewService builds the real cost service on the embedded prices with the fixed clock.
-func costTestNewService(t *testing.T) shared.CostService {
+func costTestNewService(t *testing.T) types.CostService {
 	t.Helper()
 
 	service, err := shared.NewCostService(assets.ModelPricesJSON, testutil.FixedClock())
@@ -61,7 +62,7 @@ func costTestNewService(t *testing.T) shared.CostService {
 }
 
 // costTestRequireInvalidTable fails the test unless err is an ErrPricingTableInvalid (exit 1) with the reason inside.
-func costTestRequireInvalidTable(t *testing.T, service shared.CostService, err error, expectedReason string) *sharederrors.ErrPricingTableInvalid {
+func costTestRequireInvalidTable(t *testing.T, service types.CostService, err error, expectedReason string) *sharederrors.ErrPricingTableInvalid {
 	t.Helper()
 
 	if service != nil {

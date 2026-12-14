@@ -11,6 +11,7 @@ import (
 	"testing"
 
 	shared "harness_cli/internal/services/shared"
+	"harness_cli/internal/types"
 
 	"harness_cli/internal/apperrors/sharederrors"
 	"harness_cli/internal/mappers/sharedmappers"
@@ -90,7 +91,7 @@ func (store *linkReportingFileStore) IsSymbolicLink(string) (bool, error) {
 }
 
 // Compile-time proof that the link store is a link-checking store.
-var _ storage.LinkCheckingFileStore = (*linkReportingFileStore)(nil)
+var _ types.LinkCheckingFileStore = (*linkReportingFileStore)(nil)
 
 // newForgeIndexTestStore returns an empty counting memory store.
 func newForgeIndexTestStore() *writeCountingFileStore {
@@ -98,15 +99,15 @@ func newForgeIndexTestStore() *writeCountingFileStore {
 }
 
 // newForgeIndexTestService builds the real service on the given store with a discarded logger.
-func newForgeIndexTestService(fileStore storage.FileStore, forgeFolderPath string) shared.ForgeIndexService {
+func newForgeIndexTestService(fileStore types.FileStore, forgeFolderPath string) types.ForgeIndexService {
 	repository := sharedrepositories.NewForgeIndexRepository(fileStore)
-	return shared.NewForgeIndexService(repository, shared.ForgeIndexSettings{ForgeFolderPath: forgeFolderPath}, testutil.DiscardLogger())
+	return shared.NewForgeIndexService(repository, types.ForgeIndexSettings{ForgeFolderPath: forgeFolderPath}, testutil.DiscardLogger())
 }
 
 // newForgeIndexTestServiceWithLogger builds the real service on the given store with the given logger.
-func newForgeIndexTestServiceWithLogger(fileStore storage.FileStore, logger *slog.Logger) shared.ForgeIndexService {
+func newForgeIndexTestServiceWithLogger(fileStore types.FileStore, logger *slog.Logger) types.ForgeIndexService {
 	repository := sharedrepositories.NewForgeIndexRepository(fileStore)
-	return shared.NewForgeIndexService(repository, shared.ForgeIndexSettings{ForgeFolderPath: ".forge"}, logger)
+	return shared.NewForgeIndexService(repository, types.ForgeIndexSettings{ForgeFolderPath: ".forge"}, logger)
 }
 
 // writeForgeIndexTestFile saves text as FORGE.md without counting it as a write by the service.
@@ -119,7 +120,7 @@ func writeForgeIndexTestFile(t *testing.T, fileStore *writeCountingFileStore, te
 }
 
 // readForgeIndexTestFile returns the saved FORGE.md text.
-func readForgeIndexTestFile(t *testing.T, fileStore storage.FileStore) string {
+func readForgeIndexTestFile(t *testing.T, fileStore types.FileStore) string {
 	t.Helper()
 
 	data, err := fileStore.ReadFile(forgeIndexTestFileName)
@@ -130,7 +131,7 @@ func readForgeIndexTestFile(t *testing.T, fileStore storage.FileStore) string {
 }
 
 // forgeIndexTestFileExists says whether FORGE.md is in the store.
-func forgeIndexTestFileExists(t *testing.T, fileStore storage.FileStore) bool {
+func forgeIndexTestFileExists(t *testing.T, fileStore types.FileStore) bool {
 	t.Helper()
 
 	exists, err := fileStore.FileExists(forgeIndexTestFileName)
@@ -141,7 +142,7 @@ func forgeIndexTestFileExists(t *testing.T, fileStore storage.FileStore) bool {
 }
 
 // findForgeIndexTestIndex loads FORGE.md through the real repository.
-func findForgeIndexTestIndex(t *testing.T, fileStore storage.FileStore) sharedmodels.ForgeIndex {
+func findForgeIndexTestIndex(t *testing.T, fileStore types.FileStore) sharedmodels.ForgeIndex {
 	t.Helper()
 
 	index, err := sharedrepositories.NewForgeIndexRepository(fileStore).FindForgeIndex()
@@ -152,7 +153,7 @@ func findForgeIndexTestIndex(t *testing.T, fileStore storage.FileStore) sharedmo
 }
 
 // createForgeIndexTestFile runs init on the store and fails the test when it does not work.
-func createForgeIndexTestFile(t *testing.T, fileStore storage.FileStore, forgeFolderPath string) {
+func createForgeIndexTestFile(t *testing.T, fileStore types.FileStore, forgeFolderPath string) {
 	t.Helper()
 
 	_, err := newForgeIndexTestService(fileStore, forgeFolderPath).CreateForgeIndex("demo", "post to X")
@@ -744,7 +745,7 @@ func TestAddIndexPointsForPhaseDoesNothingWithoutAFile(t *testing.T) {
 	plainStore := newForgeIndexTestStore()
 	testCases := []struct {
 		name       string
-		fileStore  storage.FileStore
+		fileStore  types.FileStore
 		innerStore *writeCountingFileStore
 	}{
 		{name: "exists check that fails", fileStore: existsFailingStore, innerStore: existsFailingStore.writeCountingFileStore},
@@ -805,7 +806,7 @@ func TestAddIndexPointsForPhaseAppendsABlockToAUserFile(t *testing.T) {
 // or exists checks fail, so any file access would surface as an error.
 func TestAddIndexPointsForPhaseSkipsPhasesWithoutPoints(t *testing.T) {
 	existsFailingStore := &failingMethodFileStore{writeCountingFileStore: newForgeIndexTestStore(), existsError: errForgeIndexTestExists}
-	stores := map[string]storage.FileStore{
+	stores := map[string]types.FileStore{
 		"failing store":        testutil.FailingFileStore{},
 		"exists failing store": existsFailingStore,
 	}
@@ -1085,26 +1086,26 @@ func TestForgeIndexServiceLogsOnlyTheCreateSaveFailure(t *testing.T) {
 	failureCases := []struct {
 		name      string
 		fileStore *failingMethodFileStore
-		act       func(service shared.ForgeIndexService) error
+		act       func(service types.ForgeIndexService) error
 	}{
 		{
 			name:      "add read failure",
 			fileStore: &failingMethodFileStore{writeCountingFileStore: newForgeIndexTestStore(), readError: errForgeIndexTestRead},
-			act: func(service shared.ForgeIndexService) error {
+			act: func(service types.ForgeIndexService) error {
 				return service.AddIndexPointsForPhase(sharedmodels.PhaseResearch)
 			},
 		},
 		{
 			name:      "add write failure",
 			fileStore: &failingMethodFileStore{writeCountingFileStore: newForgeIndexTestStore(), writeError: errForgeIndexTestWrite},
-			act: func(service shared.ForgeIndexService) error {
+			act: func(service types.ForgeIndexService) error {
 				return service.AddIndexPointsForPhase(sharedmodels.PhaseResearch)
 			},
 		},
 		{
 			name:      "read failure",
 			fileStore: &failingMethodFileStore{writeCountingFileStore: newForgeIndexTestStore(), readError: errForgeIndexTestRead},
-			act: func(service shared.ForgeIndexService) error {
+			act: func(service types.ForgeIndexService) error {
 				_, err := service.ReadForgeIndexText()
 				return err
 			},

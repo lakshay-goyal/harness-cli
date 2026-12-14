@@ -7,6 +7,7 @@ import (
 	"testing"
 
 	build "harness_cli/internal/services/build"
+	"harness_cli/internal/types"
 
 	"harness_cli/internal/models/designmodels"
 )
@@ -29,30 +30,30 @@ func TestResolveFixtureEntryMapsNamesAndRejectsUnsafePaths(t *testing.T) {
 		name     string
 		folder   string
 		entry    string
-		expected build.PlanFixture
+		expected types.PlanFixture
 	}{
-		{name: "case name", folder: "cases", entry: "fresh_post", expected: build.PlanFixture{Name: "fresh_post", Path: "tests/fixtures/guard/cases/fresh_post.json"}},
-		{name: "mutant name", folder: "mutants", entry: "dead_link", expected: build.PlanFixture{Name: "dead_link", Path: "tests/fixtures/guard/mutants/dead_link.json"}},
-		{name: "recording name", folder: "recorded", entry: "ok-200", expected: build.PlanFixture{Name: "ok-200", Path: "tests/fixtures/guard/recorded/ok-200.json"}},
-		{name: "name starting with a digit", folder: "cases", entry: "1st", expected: build.PlanFixture{Name: "1st", Path: "tests/fixtures/guard/cases/1st.json"}},
-		{name: "name of 64 characters", folder: "cases", entry: sixtyFourCharacters, expected: build.PlanFixture{Name: sixtyFourCharacters, Path: "tests/fixtures/guard/cases/" + sixtyFourCharacters + ".json"}},
-		{name: "path kept as given", folder: "cases", entry: "tests/fixtures/guard/cases/real.json", expected: build.PlanFixture{Name: "real", Path: "tests/fixtures/guard/cases/real.json"}},
-		{name: "path of another node folder", folder: "recorded", entry: "tests/fixtures/shared/x_ok.json", expected: build.PlanFixture{Name: "x_ok", Path: "tests/fixtures/shared/x_ok.json"}},
-		{name: "parent folder", folder: "cases", entry: "../x", expected: build.PlanFixture{Name: "../x", Problem: testGenerationFixtureProblem("../x")}},
-		{name: "absolute path", folder: "cases", entry: "/etc/x.json", expected: build.PlanFixture{Name: "/etc/x.json", Problem: testGenerationFixtureProblem("/etc/x.json")}},
-		{name: "space in name", folder: "cases", entry: "a b", expected: build.PlanFixture{Name: "a b", Problem: testGenerationFixtureProblem("a b")}},
-		{name: "csv path (Q02)", folder: "recorded", entry: "tests/fixtures/calendar.csv", expected: build.PlanFixture{Name: "tests/fixtures/calendar.csv", Problem: testGenerationFixtureProblem("tests/fixtures/calendar.csv")}},
-		{name: "name of 65 characters", folder: "cases", entry: sixtyFiveCharacters, expected: build.PlanFixture{Name: sixtyFiveCharacters, Problem: testGenerationFixtureProblem(sixtyFiveCharacters)}},
-		{name: "empty entry", folder: "cases", entry: "", expected: build.PlanFixture{Name: "", Problem: testGenerationFixtureProblem("")}},
-		{name: "uppercase name", folder: "cases", entry: "Fresh", expected: build.PlanFixture{Name: "Fresh", Problem: testGenerationFixtureProblem("Fresh")}},
-		{name: "unicode name", folder: "cases", entry: "café", expected: build.PlanFixture{Name: "café", Problem: testGenerationFixtureProblem("café")}},
-		{name: "name starting with a dash", folder: "cases", entry: "-x", expected: build.PlanFixture{Name: "-x", Problem: testGenerationFixtureProblem("-x")}},
-		{name: "backslash path", folder: "cases", entry: `tests\fixtures\x.json`, expected: build.PlanFixture{Name: `tests\fixtures\x.json`, Problem: testGenerationFixtureProblem(`tests\fixtures\x.json`)}},
-		{name: "trailing slash", folder: "cases", entry: "tests/fixtures/x/", expected: build.PlanFixture{Name: "tests/fixtures/x/", Problem: testGenerationFixtureProblem("tests/fixtures/x/")}},
-		{name: "dot-slash prefix", folder: "cases", entry: "./tests/fixtures/x.json", expected: build.PlanFixture{Name: "./tests/fixtures/x.json", Problem: testGenerationFixtureProblem("./tests/fixtures/x.json")}},
-		{name: "dot-dot segment inside", folder: "cases", entry: "tests/fixtures/../fixtures/x.json", expected: build.PlanFixture{Name: "tests/fixtures/../fixtures/x.json", Problem: testGenerationFixtureProblem("tests/fixtures/../fixtures/x.json")}},
-		{name: "double slash", folder: "cases", entry: "tests/fixtures//x.json", expected: build.PlanFixture{Name: "tests/fixtures//x.json", Problem: testGenerationFixtureProblem("tests/fixtures//x.json")}},
-		{name: "path outside tests/fixtures", folder: "cases", entry: "src/x.json", expected: build.PlanFixture{Name: "src/x.json", Problem: testGenerationFixtureProblem("src/x.json")}},
+		{name: "case name", folder: "cases", entry: "fresh_post", expected: types.PlanFixture{Name: "fresh_post", Path: "tests/fixtures/guard/cases/fresh_post.json"}},
+		{name: "mutant name", folder: "mutants", entry: "dead_link", expected: types.PlanFixture{Name: "dead_link", Path: "tests/fixtures/guard/mutants/dead_link.json"}},
+		{name: "recording name", folder: "recorded", entry: "ok-200", expected: types.PlanFixture{Name: "ok-200", Path: "tests/fixtures/guard/recorded/ok-200.json"}},
+		{name: "name starting with a digit", folder: "cases", entry: "1st", expected: types.PlanFixture{Name: "1st", Path: "tests/fixtures/guard/cases/1st.json"}},
+		{name: "name of 64 characters", folder: "cases", entry: sixtyFourCharacters, expected: types.PlanFixture{Name: sixtyFourCharacters, Path: "tests/fixtures/guard/cases/" + sixtyFourCharacters + ".json"}},
+		{name: "path kept as given", folder: "cases", entry: "tests/fixtures/guard/cases/real.json", expected: types.PlanFixture{Name: "real", Path: "tests/fixtures/guard/cases/real.json"}},
+		{name: "path of another node folder", folder: "recorded", entry: "tests/fixtures/shared/x_ok.json", expected: types.PlanFixture{Name: "x_ok", Path: "tests/fixtures/shared/x_ok.json"}},
+		{name: "parent folder", folder: "cases", entry: "../x", expected: types.PlanFixture{Name: "../x", Problem: testGenerationFixtureProblem("../x")}},
+		{name: "absolute path", folder: "cases", entry: "/etc/x.json", expected: types.PlanFixture{Name: "/etc/x.json", Problem: testGenerationFixtureProblem("/etc/x.json")}},
+		{name: "space in name", folder: "cases", entry: "a b", expected: types.PlanFixture{Name: "a b", Problem: testGenerationFixtureProblem("a b")}},
+		{name: "csv path (Q02)", folder: "recorded", entry: "tests/fixtures/calendar.csv", expected: types.PlanFixture{Name: "tests/fixtures/calendar.csv", Problem: testGenerationFixtureProblem("tests/fixtures/calendar.csv")}},
+		{name: "name of 65 characters", folder: "cases", entry: sixtyFiveCharacters, expected: types.PlanFixture{Name: sixtyFiveCharacters, Problem: testGenerationFixtureProblem(sixtyFiveCharacters)}},
+		{name: "empty entry", folder: "cases", entry: "", expected: types.PlanFixture{Name: "", Problem: testGenerationFixtureProblem("")}},
+		{name: "uppercase name", folder: "cases", entry: "Fresh", expected: types.PlanFixture{Name: "Fresh", Problem: testGenerationFixtureProblem("Fresh")}},
+		{name: "unicode name", folder: "cases", entry: "café", expected: types.PlanFixture{Name: "café", Problem: testGenerationFixtureProblem("café")}},
+		{name: "name starting with a dash", folder: "cases", entry: "-x", expected: types.PlanFixture{Name: "-x", Problem: testGenerationFixtureProblem("-x")}},
+		{name: "backslash path", folder: "cases", entry: `tests\fixtures\x.json`, expected: types.PlanFixture{Name: `tests\fixtures\x.json`, Problem: testGenerationFixtureProblem(`tests\fixtures\x.json`)}},
+		{name: "trailing slash", folder: "cases", entry: "tests/fixtures/x/", expected: types.PlanFixture{Name: "tests/fixtures/x/", Problem: testGenerationFixtureProblem("tests/fixtures/x/")}},
+		{name: "dot-slash prefix", folder: "cases", entry: "./tests/fixtures/x.json", expected: types.PlanFixture{Name: "./tests/fixtures/x.json", Problem: testGenerationFixtureProblem("./tests/fixtures/x.json")}},
+		{name: "dot-dot segment inside", folder: "cases", entry: "tests/fixtures/../fixtures/x.json", expected: types.PlanFixture{Name: "tests/fixtures/../fixtures/x.json", Problem: testGenerationFixtureProblem("tests/fixtures/../fixtures/x.json")}},
+		{name: "double slash", folder: "cases", entry: "tests/fixtures//x.json", expected: types.PlanFixture{Name: "tests/fixtures//x.json", Problem: testGenerationFixtureProblem("tests/fixtures//x.json")}},
+		{name: "path outside tests/fixtures", folder: "cases", entry: "src/x.json", expected: types.PlanFixture{Name: "src/x.json", Problem: testGenerationFixtureProblem("src/x.json")}},
 	}
 	for _, testCase := range testCases {
 		t.Run(testCase.name, func(t *testing.T) {

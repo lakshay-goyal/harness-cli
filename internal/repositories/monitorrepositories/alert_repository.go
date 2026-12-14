@@ -8,7 +8,7 @@ import (
 
 	"harness_cli/internal/apperrors/monitorerrors"
 	"harness_cli/internal/models/monitormodels"
-	"harness_cli/internal/storage"
+	"harness_cli/internal/types"
 )
 
 // The files of the monitors inside the forge folder (06-contracts.md §2, S55 D02).
@@ -24,21 +24,12 @@ const (
 	alertLineVersionUnknownReason = "schema_version is missing or not 1"
 )
 
-// AlertRepository appends and lists monitor alerts in alerts.jsonl.
-type AlertRepository interface {
-	// AppendAlert writes the alert as one compact JSON line (HTML escaping off) with one AppendFile call.
-	AppendAlert(alert monitormodels.Alert) error
-	// ListAlerts returns the alerts in file order. A missing file is an empty, non-nil list; a bad line is
-	// ErrAlertLogCorrupt naming its 1-based line number.
-	ListAlerts() ([]monitormodels.Alert, error)
-}
-
 type alertRepository struct {
-	fileStore storage.FileStore
+	fileStore types.FileStore
 }
 
 // NewAlertRepository creates an AlertRepository on top of any FileStore.
-func NewAlertRepository(fileStore storage.FileStore) AlertRepository {
+func NewAlertRepository(fileStore types.FileStore) types.AlertRepository {
 	return &alertRepository{fileStore: fileStore}
 }
 

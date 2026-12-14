@@ -7,6 +7,7 @@ import (
 	intakeerrors "harness_cli/internal/apperrors/intakeerrors"
 
 	"harness_cli/internal/apperrors/sharederrors"
+	"harness_cli/internal/types"
 )
 
 // intakeErrorsTestLocation stands in for IntentRepository.StorageLocation().
@@ -87,7 +88,7 @@ func TestIntakeErrorsKeepTheirContract(t *testing.T) {
 
 	for _, testCase := range testCases {
 		t.Run(testCase.name, func(t *testing.T) {
-			var codedError sharederrors.ErrorCoder
+			var codedError types.ErrorCoder
 			isCoded := errors.As(testCase.err, &codedError)
 
 			if sharederrors.ExitCodeFor(testCase.err) != testCase.expectedExitCode {

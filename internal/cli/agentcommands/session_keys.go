@@ -11,7 +11,7 @@ import (
 	"harness_cli/internal/models/intakemodels"
 	"harness_cli/internal/models/sharedmodels"
 	"harness_cli/internal/requests"
-	"harness_cli/internal/services/agent"
+	"harness_cli/internal/types"
 )
 
 // slashCommandHelp lists the slash commands and keys.
@@ -181,7 +181,7 @@ func (model *SessionModel) startTurn(prompt string) tea.Cmd {
 	observer := ScreenObserver{Sender: model.Sender}
 	runTurn := func() tea.Msg {
 		err := agentService.RunTurn(turnContext, session, prompt, prompter, observer)
-		return TurnFinishedMessage{Err: err}
+		return types.TurnFinishedMessage{Err: err}
 	}
 	return tea.Batch(runTurn, spinnerTick())
 }
@@ -247,7 +247,7 @@ func (model *SessionModel) runSettingCommand(command string, argument string) {
 // clearConversation starts a new session, which loads memory again.
 func (model *SessionModel) clearConversation() {
 	model.Session = model.Dependencies.AgentService.NewSession(model.Session.Model)
-	model.Usage = agent.SessionUsage{}
+	model.Usage = types.SessionUsage{}
 	model.Print(renderNotice(model.styles, "Started a new conversation. The project's files are unchanged."))
 }
 
@@ -383,12 +383,12 @@ func (model *SessionModel) saveLogin(apiKey string, modelID string, framework st
 	return func() tea.Msg {
 		defer cancel()
 		credentials, err := loginService.Login(turnContext, request)
-		return LoginFinishedMessage{MaskedKey: maskAPIKey(apiKey), Model: credentials.Model, Framework: credentials.Framework, Err: err}
+		return types.LoginFinishedMessage{MaskedKey: maskAPIKey(apiKey), Model: credentials.Model, Framework: credentials.Framework, Err: err}
 	}
 }
 
 // handleLoginFinished reports the login, with the saved framework, and switches the session to the saved model.
-func (model *SessionModel) handleLoginFinished(message LoginFinishedMessage) tea.Cmd {
+func (model *SessionModel) handleLoginFinished(message types.LoginFinishedMessage) tea.Cmd {
 	if message.Err != nil {
 		model.Print(renderErrorLine(model.styles, message.Err.Error()))
 		return nil
@@ -427,7 +427,7 @@ func effortLabel(effort string) string {
 }
 
 // usageSummary describes what the session used.
-func usageSummary(modelID string, usage agent.SessionUsage) string {
+func usageSummary(modelID string, usage types.SessionUsage) string {
 	return "Model " + modelID + " · ↑ " + compactNumber(usage.PromptTokens) + " tokens in · ↓ " +
 		compactNumber(usage.CompletionTokens) + " tokens out · " + formatCost(usage.CostUSD)
 }

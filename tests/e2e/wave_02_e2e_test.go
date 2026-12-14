@@ -15,9 +15,9 @@ import (
 	"time"
 
 	"harness_cli/internal/adapters"
-	"harness_cli/internal/config"
 	"harness_cli/internal/sidecar"
 	"harness_cli/internal/testutil"
+	"harness_cli/internal/types"
 )
 
 // waveTwoSyntheticSecret is the S13 example key. It matches rule anthropic_api_key and is not a real key.
@@ -82,13 +82,13 @@ func startHostAndCheckHello(t *testing.T, core string, wantLanguage string) {
 	t.Helper()
 
 	t.Setenv("FORGE_SIDECAR_HOME", repositorySidecarsDirectory(t))
-	sidecarConfig := config.SidecarConfig{Home: repositorySidecarsDirectory(t), HandshakeTimeout: 30 * time.Second}
+	sidecarConfig := types.SidecarConfig{Home: repositorySidecarsDirectory(t), HandshakeTimeout: 30 * time.Second}
 	processSpec, err := adapters.SidecarProcessSpecFor(core, sidecarConfig, nil)
 	if err != nil {
 		t.Fatalf("could not build the process spec for %s: %v", core, err)
 	}
 
-	client, err := sidecar.Start(context.Background(), processSpec, sidecar.Handlers{})
+	client, err := sidecar.Start(context.Background(), processSpec, types.Handlers{})
 	if err != nil {
 		t.Fatalf("could not start %s: %v", core, err)
 	}

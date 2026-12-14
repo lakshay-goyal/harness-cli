@@ -12,13 +12,14 @@ import (
 	"harness_cli/internal/dtos/adoptdtos"
 	"harness_cli/internal/mappers/adoptmappers"
 	"harness_cli/internal/services/adopt"
+	"harness_cli/internal/types"
 )
 
 // adoptNextStepText is the last line of the summary.
 const adoptNextStepText = "next: review the assumed values in intent.yaml, then continue with forge build and forge verify"
 
 // NewAdoptCommand builds `forge adopt <path>`.
-func NewAdoptCommand(adoptService adopt.AdoptService) *cobra.Command {
+func NewAdoptCommand(adoptService types.AdoptService) *cobra.Command {
 	var kind, name string
 	var printAsJSON bool
 
@@ -28,7 +29,7 @@ func NewAdoptCommand(adoptService adopt.AdoptService) *cobra.Command {
 		Args:  requireOneAdoptArgument,
 		RunE: func(command *cobra.Command, arguments []string) error {
 			// 1. Read the argument and the flags into one request.
-			request := adopt.AdoptRequest{SourcePath: arguments[0], Kind: kind, Name: name}
+			request := types.AdoptRequest{SourcePath: arguments[0], Kind: kind, Name: name}
 
 			// 2. Call the service once. An L0 failure comes back together with the outcome.
 			outcome, err := adoptService.Adopt(command.Context(), request)

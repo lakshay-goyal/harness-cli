@@ -9,6 +9,7 @@ import (
 	"testing/fstest"
 
 	intakerepositories "harness_cli/internal/repositories/intakerepositories"
+	"harness_cli/internal/types"
 
 	"harness_cli/internal/assets"
 )
@@ -40,7 +41,7 @@ func recipeRepositoryText(recipeID string, title string, lineEnding string, body
 }
 
 // recipeRepositoryNewForTest builds a repository over a map file system holding the given files.
-func recipeRepositoryNewForTest(files map[string]string) intakerepositories.RecipeRepository {
+func recipeRepositoryNewForTest(files map[string]string) types.RecipeRepository {
 	fakeFiles := fstest.MapFS{}
 	for path, content := range files {
 		fakeFiles[path] = &fstest.MapFile{Data: []byte(content)}

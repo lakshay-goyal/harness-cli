@@ -12,14 +12,14 @@ import (
 	"harness_cli/internal/mappers/monitormappers"
 	"harness_cli/internal/models/monitormodels"
 	"harness_cli/internal/requests"
-	"harness_cli/internal/services/monitor"
+	"harness_cli/internal/types"
 )
 
 // metricsNorthStarTitle is the first line of the text report.
 const metricsNorthStarTitle = "North star: verified-and-kept rate (kept after %d days) · measured %s\n"
 
 // NewMetricsCommand builds `forge metrics`, the parent of the metric commands.
-func NewMetricsCommand(northStarService monitor.NorthStarService, defaultProjectDirectory string) *cobra.Command {
+func NewMetricsCommand(northStarService types.NorthStarService, defaultProjectDirectory string) *cobra.Command {
 	metricsCommand := &cobra.Command{
 		Use:   "metrics",
 		Short: "Measure how well Forge workflows do",
@@ -29,7 +29,7 @@ func NewMetricsCommand(northStarService monitor.NorthStarService, defaultProject
 }
 
 // newNorthStarCommand builds `forge metrics north-star [<project-dir>…] [--json]`.
-func newNorthStarCommand(northStarService monitor.NorthStarService, defaultProjectDirectory string) *cobra.Command {
+func newNorthStarCommand(northStarService types.NorthStarService, defaultProjectDirectory string) *cobra.Command {
 	var printAsJSON bool
 
 	northStarCommand := &cobra.Command{

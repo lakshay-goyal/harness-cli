@@ -197,6 +197,15 @@ linters:
           deny:
             - pkg: os
               desc: "DTOs do no I/O"
+        types-are-plain-data:
+          files: ["**/internal/types/**", "!$test"]
+          allow:
+            - $gostd
+            - harness_cli/internal/models
+            - harness_cli/internal/requests
+          deny:
+            - pkg: os
+              desc: "types do no I/O"
         pure-packages-do-no-io:
           files:
             - "**/internal/cron/**"
@@ -526,7 +535,7 @@ linters:
         text: "os.Exit"
         linters: [forbidigo, revive]
       # ExitCode and ErrorCode are documented once, on the ExitCoder and ErrorCoder
-      # interfaces in error_interfaces.go; repeating that on 400 error types adds nothing.
+      # interfaces in internal/types/errors.go; repeating that on 400 error types adds nothing.
       - path: internal/apperrors/
         text: "exported method \\w+\\.(ExitCode|ErrorCode) should have comment"
         linters: [revive]

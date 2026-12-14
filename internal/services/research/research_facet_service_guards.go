@@ -21,6 +21,7 @@ import (
 	"harness_cli/internal/models/sharedmodels"
 	"harness_cli/internal/repositories/researchrepositories"
 	"harness_cli/internal/services/intake"
+	"harness_cli/internal/types"
 )
 
 // Limits of one facet answer (spec S30 §4.5).
@@ -40,33 +41,10 @@ const (
 // researchPublishedDatePattern is a publication date: YYYY-MM or YYYY-MM-DD.
 var researchPublishedDatePattern = regexp.MustCompile(`^[0-9]{4}-[0-9]{2}(-[0-9]{2})?$`)
 
-// ResearcherRunSettings is the researcher profile as one facet run uses it.
-type ResearcherRunSettings struct {
-	Profile      *sharedmodels.AgentProfile
-	SystemPrompt string
-	TokenBudget  int // settings.FacetTokenBudget, or the profile's when that is 0
-}
-
 // facetClaimsOutput is the model's structured answer for one facet (internal/assets/schemas/facet_claims.schema.json).
 type facetClaimsOutput struct {
-	Facet  string             `json:"facet"`
-	Claims []FacetClaimOutput `json:"claims"`
-}
-
-// FacetClaimOutput is one claim as the model wrote it. Forge sets every other claim field itself.
-type FacetClaimOutput struct {
-	Claim     string              `json:"claim"`
-	Level     string              `json:"level"`
-	Sources   []FacetSourceOutput `json:"sources"`
-	AppliesTo []string            `json:"applies_to"`
-}
-
-// FacetSourceOutput is one source of a claim as the model wrote it.
-type FacetSourceOutput struct {
-	URL       string `json:"url"`
-	Quote     string `json:"quote"`
-	Published string `json:"published"`
-	Primary   bool   `json:"primary"`
+	Facet  string                   `json:"facet"`
+	Claims []types.FacetClaimOutput `json:"claims"`
 }
 
 // guardResearchIntentSigned allows research only for a signed intent that did not change since, with the
@@ -110,25 +88,25 @@ func latestResearchIntentSignedDecision(gates []sharedmodels.GateRecord) string 
 }
 
 // loadResearcherProfile loads the researcher profile and its system prompt. S08 errors are returned unchanged.
-func (service *researchFacetService) loadResearcherProfile() (ResearcherRunSettings, error) {
+func (service *researchFacetService) loadResearcherProfile() (types.ResearcherRunSettings, error) {
 	profile, err := service.profileService.GetProfile(sharedmodels.ProfileResearcher)
 	if err != nil {
-		return ResearcherRunSettings{}, err
+		return types.ResearcherRunSettings{}, err
 	}
 	systemPrompt, err := service.profileService.GetSystemPrompt(*profile)
 	if err != nil {
-		return ResearcherRunSettings{}, err
+		return types.ResearcherRunSettings{}, err
 	}
 	tokenBudget := service.settings.FacetTokenBudget
 	if tokenBudget == 0 {
 		tokenBudget = profile.TokenBudget
 	}
-	return ResearcherRunSettings{Profile: profile, SystemPrompt: systemPrompt, TokenBudget: tokenBudget}, nil
+	return types.ResearcherRunSettings{Profile: profile, SystemPrompt: systemPrompt, TokenBudget: tokenBudget}, nil
 }
 
 // guardResearcherProfileSafe refuses a profile that cannot search and fetch, could write outside
 // .forge/research/, or has no token budget.
-func guardResearcherProfileSafe(researcher ResearcherRunSettings) error {
+func guardResearcherProfileSafe(researcher types.ResearcherRunSettings) error {
 	for _, requiredTool := range []string{researchWebSearchToolName, researchWebFetchToolName} {
 		if !ResearchListHas(researcher.Profile.AllowedTools, requiredTool) {
 			return researcherrors.NewErrResearchProfileUnsafe("allowed tools must include " + requiredTool)
@@ -299,7 +277,7 @@ func checkFacetClaimsOutput(output facetClaimsOutput, askedFacet string) string 
 }
 
 // CheckFacetClaim checks one claim: text, level, sources, then applies_to.
-func CheckFacetClaim(claim FacetClaimOutput, path string) string {
+func CheckFacetClaim(claim types.FacetClaimOutput, path string) string {
 	if !researchRuneCountWithin(claim.Claim, maxFacetClaimRunes) {
 		return fmt.Sprintf("%s.claim: must be 1 to %d characters", path, maxFacetClaimRunes)
 	}
@@ -326,7 +304,7 @@ func CheckFacetClaim(claim FacetClaimOutput, path string) string {
 }
 
 // checkFacetSource checks one source: an http(s) URL with a host, a quote, and an optional publication date.
-func checkFacetSource(source FacetSourceOutput, path string) string {
+func checkFacetSource(source types.FacetSourceOutput, path string) string {
 	if problem := checkFacetSourceURL(source.URL); problem != "" {
 		return path + ".url: " + problem
 	}

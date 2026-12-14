@@ -11,7 +11,7 @@ import (
 	"harness_cli/internal/apperrors/sharederrors"
 	"harness_cli/internal/mappers/sharedmappers"
 	"harness_cli/internal/models/sharedmodels"
-	"harness_cli/internal/repositories/sharedrepositories"
+	"harness_cli/internal/types"
 )
 
 // The log messages of this service.
@@ -32,31 +32,15 @@ const (
 	parentFolderPrefix = "../"
 )
 
-// ForgeIndexService writes, grows and reads the project's FORGE.md.
-type ForgeIndexService interface {
-	// CreateForgeIndex writes the 15-line FORGE.md of a new project; an existing file is kept untouched (D03).
-	CreateForgeIndex(projectName string, goal string) (sharedmodels.ForgeIndexWriteResult, error)
-	// AddIndexPointsForPhase adds the phase's index points to the Forge block (R12).
-	// No FORGE.md → nothing written (D19); no block → one is appended at the end of the file.
-	AddIndexPointsForPhase(phase sharedmodels.ProjectPhase) error
-	// ReadForgeIndexText returns FORGE.md's text, or "" when there is no FORGE.md (R09).
-	ReadForgeIndexText() (string, error)
-}
-
-// ForgeIndexSettings holds what the service cannot find out itself.
-type ForgeIndexSettings struct {
-	ForgeFolderPath string // the forge folder as seen from the project root; ".forge" when blank (D20)
-}
-
 type forgeIndexService struct {
-	forgeIndexRepository sharedrepositories.ForgeIndexRepository
+	forgeIndexRepository types.ForgeIndexRepository
 	forgeFolderPath      string
 	logger               *slog.Logger
 }
 
 // NewForgeIndexService is the factory. The constructor does no I/O.
-func NewForgeIndexService(forgeIndexRepository sharedrepositories.ForgeIndexRepository,
-	settings ForgeIndexSettings, logger *slog.Logger) ForgeIndexService {
+func NewForgeIndexService(forgeIndexRepository types.ForgeIndexRepository,
+	settings types.ForgeIndexSettings, logger *slog.Logger) types.ForgeIndexService {
 	return &forgeIndexService{
 		forgeIndexRepository: forgeIndexRepository,
 		forgeFolderPath:      cleanForgeFolderPath(settings.ForgeFolderPath),

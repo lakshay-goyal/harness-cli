@@ -14,6 +14,7 @@ import (
 	"time"
 
 	sidecar "harness_cli/internal/sidecar"
+	"harness_cli/internal/types"
 
 	"harness_cli/internal/apperrors/sharederrors"
 	"harness_cli/internal/version"
@@ -32,21 +33,21 @@ func TestStartRejectsInvalidProcessSpec(t *testing.T) {
 	}
 	testCases := []struct {
 		name          string
-		changeSpec    func(spec *sidecar.ProcessSpec)
+		changeSpec    func(spec *types.ProcessSpec)
 		expectedField string
 	}{
-		{name: "empty command", changeSpec: func(spec *sidecar.ProcessSpec) { spec.Command = []string{} }, expectedField: "command"},
-		{name: "nil command", changeSpec: func(spec *sidecar.ProcessSpec) { spec.Command = nil }, expectedField: "command"},
-		{name: "blank command", changeSpec: func(spec *sidecar.ProcessSpec) { spec.Command = []string{" "} }, expectedField: "command"},
-		{name: "blank program with arguments", changeSpec: func(spec *sidecar.ProcessSpec) { spec.Command = []string{" ", "main.ts"} }, expectedField: "command"},
-		{name: "unknown language", changeSpec: func(spec *sidecar.ProcessSpec) { spec.Language = "ruby" }, expectedField: "language"},
-		{name: "language in other letter case", changeSpec: func(spec *sidecar.ProcessSpec) { spec.Language = "TypeScript" }, expectedField: "language"},
-		{name: "empty language", changeSpec: func(spec *sidecar.ProcessSpec) { spec.Language = "" }, expectedField: "language"},
-		{name: "missing working directory", changeSpec: func(spec *sidecar.ProcessSpec) { spec.WorkingDirectory = missingFolder }, expectedField: "working_directory"},
-		{name: "working directory is a file", changeSpec: func(spec *sidecar.ProcessSpec) { spec.WorkingDirectory = someFile }, expectedField: "working_directory"},
-		{name: "negative handshake timeout", changeSpec: func(spec *sidecar.ProcessSpec) { spec.HandshakeTimeout = -time.Second }, expectedField: "handshake_timeout"},
-		{name: "negative shutdown grace", changeSpec: func(spec *sidecar.ProcessSpec) { spec.ShutdownGrace = -time.Second }, expectedField: "shutdown_grace"},
-		{name: "negative max line bytes", changeSpec: func(spec *sidecar.ProcessSpec) { spec.MaxLineBytes = -1 }, expectedField: "max_line_bytes"},
+		{name: "empty command", changeSpec: func(spec *types.ProcessSpec) { spec.Command = []string{} }, expectedField: "command"},
+		{name: "nil command", changeSpec: func(spec *types.ProcessSpec) { spec.Command = nil }, expectedField: "command"},
+		{name: "blank command", changeSpec: func(spec *types.ProcessSpec) { spec.Command = []string{" "} }, expectedField: "command"},
+		{name: "blank program with arguments", changeSpec: func(spec *types.ProcessSpec) { spec.Command = []string{" ", "main.ts"} }, expectedField: "command"},
+		{name: "unknown language", changeSpec: func(spec *types.ProcessSpec) { spec.Language = "ruby" }, expectedField: "language"},
+		{name: "language in other letter case", changeSpec: func(spec *types.ProcessSpec) { spec.Language = "TypeScript" }, expectedField: "language"},
+		{name: "empty language", changeSpec: func(spec *types.ProcessSpec) { spec.Language = "" }, expectedField: "language"},
+		{name: "missing working directory", changeSpec: func(spec *types.ProcessSpec) { spec.WorkingDirectory = missingFolder }, expectedField: "working_directory"},
+		{name: "working directory is a file", changeSpec: func(spec *types.ProcessSpec) { spec.WorkingDirectory = someFile }, expectedField: "working_directory"},
+		{name: "negative handshake timeout", changeSpec: func(spec *types.ProcessSpec) { spec.HandshakeTimeout = -time.Second }, expectedField: "handshake_timeout"},
+		{name: "negative shutdown grace", changeSpec: func(spec *types.ProcessSpec) { spec.ShutdownGrace = -time.Second }, expectedField: "shutdown_grace"},
+		{name: "negative max line bytes", changeSpec: func(spec *types.ProcessSpec) { spec.MaxLineBytes = -1 }, expectedField: "max_line_bytes"},
 	}
 	pidFolder := t.TempDir() // the parent's folder outlives the subtests, so the check below can read it
 	var pidFilePaths []string
@@ -58,7 +59,7 @@ func TestStartRejectsInvalidProcessSpec(t *testing.T) {
 			spec := newFakeProcessSpec(t, fakePIDFileEnvName+"="+pidFilePath)
 			testCase.changeSpec(&spec)
 
-			client, err := sidecar.Start(context.Background(), spec, sidecar.Handlers{})
+			client, err := sidecar.Start(context.Background(), spec, types.Handlers{})
 
 			var invalidInputError *sharederrors.ErrInvalidInput
 			if !errors.As(err, &invalidInputError) {
@@ -86,7 +87,7 @@ func TestStartRejectsInvalidProcessSpec(t *testing.T) {
 
 // T07 (R02, R08): Start sends hello with forge_version and protocol_version 1 as id 1, and keeps the answer.
 func TestStartCompletesHelloAndReportsCapabilities(t *testing.T) {
-	client := startFakeSidecar(t, newFakeProcessSpec(t), sidecar.Handlers{})
+	client := startFakeSidecar(t, newFakeProcessSpec(t), types.Handlers{})
 
 	hello := client.Hello()
 	capabilities := client.Capabilities()
@@ -101,7 +102,7 @@ func TestStartCompletesHelloAndReportsCapabilities(t *testing.T) {
 	if len(messages) == 0 || messages[0].Method != "sidecar.hello" || string(messages[0].ID) != "1" || messages[0].JSONRPC != "2.0" {
 		t.Fatalf("expected the first message to be sidecar.hello with id 1, got %+v", messages)
 	}
-	var helloParams sidecar.HelloParams
+	var helloParams types.HelloParams
 	if err := json.Unmarshal(messages[0].Params, &helloParams); err != nil {
 		t.Fatalf("expected hello params to decode, got %v", err)
 	}
@@ -119,7 +120,7 @@ func TestStartReturnsUnavailableWhenSidecarFailsHandshake(t *testing.T) {
 	}
 	testCases := []struct {
 		name           string
-		changeSpec     func(spec *sidecar.ProcessSpec)
+		changeSpec     func(spec *types.ProcessSpec)
 		extraEnv       string
 		expectedReason string
 		expectedCause  error
@@ -146,7 +147,7 @@ func TestStartReturnsUnavailableWhenSidecarFailsHandshake(t *testing.T) {
 			}
 			startedAt := time.Now()
 
-			client, err := sidecar.Start(context.Background(), spec, sidecar.Handlers{})
+			client, err := sidecar.Start(context.Background(), spec, types.Handlers{})
 
 			var unavailableError *sharederrors.ErrSidecarUnavailable
 			if !errors.As(err, &unavailableError) {
@@ -170,8 +171,8 @@ func TestStartReturnsUnavailableWhenSidecarFailsHandshake(t *testing.T) {
 }
 
 // setCommand returns a spec change that replaces the command with one program.
-func setCommand(program string) func(spec *sidecar.ProcessSpec) {
-	return func(spec *sidecar.ProcessSpec) { spec.Command = []string{program} }
+func setCommand(program string) func(spec *types.ProcessSpec) {
+	return func(spec *types.ProcessSpec) { spec.Command = []string{program} }
 }
 
 // T09 (R05, E06, E07, E12, E13): a wrong protocol_version or language is ErrSidecarProtocolMismatch;
@@ -197,7 +198,7 @@ func TestStartReturnsProtocolMismatchForWrongVersionOrLanguage(t *testing.T) {
 			pidFilePath := newPIDFilePath(t)
 			spec := newFakeProcessSpec(t, fakePIDFileEnvName+"="+pidFilePath, fakeHelloResultEnvName+"="+testCase.helloResult)
 
-			_, err := sidecar.Start(context.Background(), spec, sidecar.Handlers{})
+			_, err := sidecar.Start(context.Background(), spec, types.Handlers{})
 
 			var mismatchError *sharederrors.ErrSidecarProtocolMismatch
 			if !errors.As(err, &mismatchError) {
@@ -224,7 +225,7 @@ func TestStartWithTinyMaxLineFailsAndStopsTheProcess(t *testing.T) {
 	spec := newFakeProcessSpec(t, fakePIDFileEnvName+"="+pidFilePath)
 	spec.MaxLineBytes = 10
 
-	client, err := sidecar.Start(context.Background(), spec, sidecar.Handlers{})
+	client, err := sidecar.Start(context.Background(), spec, types.Handlers{})
 
 	var unavailableError *sharederrors.ErrSidecarUnavailable
 	if !errors.As(err, &unavailableError) || client != nil {
@@ -241,7 +242,7 @@ func TestStartWithTinyMaxLineFailsAndStopsTheProcess(t *testing.T) {
 // none; an empty sdk_version is accepted.
 func TestHelloCapabilitiesAreCopiedAndMayBeEmpty(t *testing.T) {
 	t.Run("callers cannot change the client's capabilities", func(t *testing.T) {
-		client := startFakeSidecar(t, newFakeProcessSpec(t), sidecar.Handlers{})
+		client := startFakeSidecar(t, newFakeProcessSpec(t), types.Handlers{})
 
 		firstCopy := client.Capabilities()
 		firstCopy[0] = "changed"
@@ -262,7 +263,7 @@ func TestHelloCapabilitiesAreCopiedAndMayBeEmpty(t *testing.T) {
 	}
 	for _, testCase := range testCases {
 		t.Run(testCase.name, func(t *testing.T) {
-			client := startFakeSidecar(t, newFakeProcessSpec(t, fakeHelloResultEnvName+"="+testCase.helloResult), sidecar.Handlers{})
+			client := startFakeSidecar(t, newFakeProcessSpec(t, fakeHelloResultEnvName+"="+testCase.helloResult), types.Handlers{})
 
 			capabilities := client.Capabilities()
 			err := client.Call(context.Background(), "test.echo", nil, nil)
@@ -300,7 +301,7 @@ func TestStartContextDoneDuringHandshakeReturnsTypedError(t *testing.T) {
 			defer cancel()
 			startedAt := time.Now()
 
-			client, err := sidecar.Start(startContext, spec, sidecar.Handlers{})
+			client, err := sidecar.Start(startContext, spec, types.Handlers{})
 
 			if errorCodeOf(err) != testCase.expectedErrorCode || client != nil {
 				t.Fatalf("expected %s and no client, got %v", testCase.expectedErrorCode, err)
@@ -341,7 +342,7 @@ func TestStartSkipsStrayLinesAndServesHandlersBeforeHello(t *testing.T) {
 	t.Run("stray line before hello", func(t *testing.T) {
 		spec := newFakeProcessSpec(t, fakeBeforeHelloEnvName+"="+fakeStrayBeforeHello)
 
-		client, err := sidecar.Start(context.Background(), spec, sidecar.Handlers{})
+		client, err := sidecar.Start(context.Background(), spec, types.Handlers{})
 
 		if err != nil {
 			t.Fatalf("expected Start to skip the stray line, got %v", err)
@@ -352,7 +353,7 @@ func TestStartSkipsStrayLinesAndServesHandlersBeforeHello(t *testing.T) {
 	t.Run("messages before hello reach the handlers", func(t *testing.T) {
 		recorder := &handlerRecorder{requestResult: map[string]string{"answer": "yes"}}
 		spec := newFakeProcessSpec(t, fakeBeforeHelloEnvName+"="+fakeEarlyMessages)
-		client := startFakeSidecar(t, spec, sidecar.Handlers{OnNotification: recorder.recordNotification, OnRequest: recorder.answerRequest})
+		client := startFakeSidecar(t, spec, types.Handlers{OnNotification: recorder.recordNotification, OnRequest: recorder.answerRequest})
 
 		messages := receivedMessages(t, client)
 
@@ -410,8 +411,8 @@ func findReceivedByID(messages []receivedMessage, rawID string) *receivedMessage
 func TestTwoStartsAreIndependentProcesses(t *testing.T) {
 	firstPIDFile := newPIDFilePath(t)
 	secondPIDFile := newPIDFilePath(t)
-	firstClient := startFakeSidecar(t, newFakeProcessSpec(t, fakePIDFileEnvName+"="+firstPIDFile), sidecar.Handlers{})
-	secondClient := startFakeSidecar(t, newFakeProcessSpec(t, fakePIDFileEnvName+"="+secondPIDFile), sidecar.Handlers{})
+	firstClient := startFakeSidecar(t, newFakeProcessSpec(t, fakePIDFileEnvName+"="+firstPIDFile), types.Handlers{})
+	secondClient := startFakeSidecar(t, newFakeProcessSpec(t, fakePIDFileEnvName+"="+secondPIDFile), types.Handlers{})
 
 	firstMessages := receivedMessages(t, firstClient)
 	secondMessages := receivedMessages(t, secondClient)
@@ -437,7 +438,7 @@ func TestTwoStartsAreIndependentProcesses(t *testing.T) {
 // T11 (R06, E11): a message larger than MaxLineBytes is refused before anything is written, and the
 // client stays usable.
 func TestCallRejectsMessageLargerThanMaxLine(t *testing.T) {
-	client := startFakeSidecar(t, newFakeProcessSpec(t), sidecar.Handlers{})
+	client := startFakeSidecar(t, newFakeProcessSpec(t), types.Handlers{})
 	hugeText := strings.Repeat("x", sidecar.DefaultMaxLineBytes+1)
 
 	err := client.Call(context.Background(), "test.echo", map[string]string{"text": hugeText}, nil)
@@ -464,7 +465,7 @@ func TestReaderIgnoresStrayLinesAndAcceptsCRLF(t *testing.T) {
 	bufferLogger, logBuffer := newBufferLogger()
 	spec := newFakeProcessSpec(t)
 	spec.Logger = bufferLogger
-	client := startFakeSidecar(t, spec, sidecar.Handlers{})
+	client := startFakeSidecar(t, spec, types.Handlers{})
 	ignoredLines := []string{
 		"npm WARN deprecated left-pad@1.0.0",
 		"[1,2]",
@@ -500,7 +501,7 @@ func TestReaderIgnoresStrayLinesAndAcceptsCRLF(t *testing.T) {
 // every later call get ErrSidecarProtocolViolation, and the process is killed.
 func TestOverlongLineBreaksTheClient(t *testing.T) {
 	pidFilePath := newPIDFilePath(t)
-	client := startFakeSidecar(t, newFakeProcessSpec(t, fakePIDFileEnvName+"="+pidFilePath), sidecar.Handlers{})
+	client := startFakeSidecar(t, newFakeProcessSpec(t, fakePIDFileEnvName+"="+pidFilePath), types.Handlers{})
 
 	pendingErr := client.Call(context.Background(), "test.huge_line", map[string]int{"size": sidecar.DefaultMaxLineBytes + 1024*1024}, nil)
 	laterErr := client.Call(context.Background(), "test.echo", nil, nil)
@@ -520,7 +521,7 @@ func TestOverlongLineBreaksTheClient(t *testing.T) {
 // T14 (R08, E15, E60): 50 Calls at the same time each get the answer to their own params (run with -race).
 func TestConcurrentCallsGetTheirOwnResults(t *testing.T) {
 	const callCount = 50
-	client := startFakeSidecar(t, newFakeProcessSpec(t), sidecar.Handlers{})
+	client := startFakeSidecar(t, newFakeProcessSpec(t), types.Handlers{})
 	results := make([]int, callCount)
 	callErrors := make([]error, callCount)
 	var waitGroup sync.WaitGroup
@@ -547,7 +548,7 @@ func TestConcurrentCallsGetTheirOwnResults(t *testing.T) {
 
 // T15 (R09, E26, E28): a method missing from the capabilities is ErrCapabilityNotSupported, not sent.
 func TestCallToMissingCapabilityFailsWithoutSending(t *testing.T) {
-	client := startFakeSidecar(t, newFakeProcessSpec(t), sidecar.Handlers{})
+	client := startFakeSidecar(t, newFakeProcessSpec(t), types.Handlers{})
 
 	err := client.Call(context.Background(), "text.extract", map[string]string{"html": "<p>x</p>", "url": "https://example.com"}, nil)
 
@@ -568,10 +569,10 @@ func TestCallToMissingCapabilityFailsWithoutSending(t *testing.T) {
 
 // T33 (R09, E27): sidecar.hello and sidecar.shutdown may be called without being in the capabilities.
 func TestHelloAndShutdownCanBeCalledWithoutCapability(t *testing.T) {
-	client := startFakeSidecar(t, newFakeProcessSpec(t), sidecar.Handlers{})
-	var helloAgain sidecar.HelloResult
+	client := startFakeSidecar(t, newFakeProcessSpec(t), types.Handlers{})
+	var helloAgain types.HelloResult
 
-	helloErr := client.Call(context.Background(), "sidecar.hello", sidecar.HelloParams{ForgeVersion: version.Version, ProtocolVersion: sidecar.ProtocolVersion}, &helloAgain)
+	helloErr := client.Call(context.Background(), "sidecar.hello", types.HelloParams{ForgeVersion: version.Version, ProtocolVersion: sidecar.ProtocolVersion}, &helloAgain)
 	shutdownErr := client.Call(context.Background(), "sidecar.shutdown", nil, nil)
 	closeErr := client.Close(context.Background())
 
@@ -590,7 +591,7 @@ func TestHelloAndShutdownCanBeCalledWithoutCapability(t *testing.T) {
 // ErrorData keeps error.data exactly (nil when absent or null) and Error() never contains it; a
 // response with both or neither of result and error fails only that call.
 func TestRemoteErrorsBecomeTypedErrors(t *testing.T) {
-	client := startFakeSidecar(t, newFakeProcessSpec(t), sidecar.Handlers{})
+	client := startFakeSidecar(t, newFakeProcessSpec(t), types.Handlers{})
 	budgetData := `{"session_id":"s1-secret-session","usage":{"input_tokens":3,"cost_usd":0.5}}`
 	testCases := []struct {
 		name              string
@@ -657,7 +658,7 @@ func requireErrorData(t *testing.T, err error, expectedData string) {
 // context that is already done sends nothing.
 func TestCallCancelledOrTimedOutReturnsTypedError(t *testing.T) {
 	t.Run("cancelled mid-call, response arrives later", func(t *testing.T) {
-		client := startFakeSidecar(t, newFakeProcessSpec(t), sidecar.Handlers{})
+		client := startFakeSidecar(t, newFakeProcessSpec(t), types.Handlers{})
 		callContext, cancel := context.WithCancel(context.Background())
 		defer cancel()
 		time.AfterFunc(50*time.Millisecond, cancel)
@@ -681,7 +682,7 @@ func TestCallCancelledOrTimedOutReturnsTypedError(t *testing.T) {
 	})
 
 	t.Run("deadline passes", func(t *testing.T) {
-		client := startFakeSidecar(t, newFakeProcessSpec(t), sidecar.Handlers{})
+		client := startFakeSidecar(t, newFakeProcessSpec(t), types.Handlers{})
 		callContext, cancel := context.WithTimeout(context.Background(), 50*time.Millisecond)
 		defer cancel()
 
@@ -697,7 +698,7 @@ func TestCallCancelledOrTimedOutReturnsTypedError(t *testing.T) {
 	})
 
 	t.Run("context already done sends nothing", func(t *testing.T) {
-		client := startFakeSidecar(t, newFakeProcessSpec(t), sidecar.Handlers{})
+		client := startFakeSidecar(t, newFakeProcessSpec(t), types.Handlers{})
 		cancelledContext, cancel := alreadyCancelledContext()
 		defer cancel()
 		expiredContext, cancelExpired := context.WithDeadline(context.Background(), time.Now().Add(-time.Second))
@@ -718,7 +719,7 @@ func TestCallCancelledOrTimedOutReturnsTypedError(t *testing.T) {
 // T30 (E23, E26): a blank method or params that cannot be encoded are ErrInvalidInput; nothing is
 // sent and the client stays usable.
 func TestCallRejectsBlankMethodAndUnencodableParams(t *testing.T) {
-	client := startFakeSidecar(t, newFakeProcessSpec(t), sidecar.Handlers{})
+	client := startFakeSidecar(t, newFakeProcessSpec(t), types.Handlers{})
 	testCases := []struct {
 		name          string
 		method        string
@@ -750,7 +751,7 @@ func TestCallRejectsBlankMethodAndUnencodableParams(t *testing.T) {
 // T32 (E24): a result that does not fit the caller's value is ErrSidecarProtocolViolation for that
 // call only.
 func TestCallWithResultThatDoesNotFitReturnsProtocolViolation(t *testing.T) {
-	client := startFakeSidecar(t, newFakeProcessSpec(t), sidecar.Handlers{})
+	client := startFakeSidecar(t, newFakeProcessSpec(t), types.Handlers{})
 	var answer struct {
 		Text string `json:"text"`
 	}
@@ -776,7 +777,7 @@ func TestNotificationsArriveInOrder(t *testing.T) {
 	t.Run("in order", func(t *testing.T) {
 		const notificationCount = 100
 		collector := &notificationCollector{}
-		client := startFakeSidecar(t, newFakeProcessSpec(t), sidecar.Handlers{OnNotification: collector.collect})
+		client := startFakeSidecar(t, newFakeProcessSpec(t), types.Handlers{OnNotification: collector.collect})
 
 		err := client.Call(context.Background(), "test.notify", map[string]int{"count": notificationCount}, nil)
 
@@ -795,7 +796,7 @@ func TestNotificationsArriveInOrder(t *testing.T) {
 	})
 
 	t.Run("nil handler drops them", func(t *testing.T) {
-		client := startFakeSidecar(t, newFakeProcessSpec(t), sidecar.Handlers{})
+		client := startFakeSidecar(t, newFakeProcessSpec(t), types.Handlers{})
 
 		err := client.Call(context.Background(), "test.notify", map[string]int{"count": 5}, nil)
 
@@ -842,7 +843,7 @@ type forgeAnswer struct {
 }
 
 // askForgeThroughFake makes the fake send Forge a request with this raw id and returns Forge's answer.
-func askForgeThroughFake(t *testing.T, client sidecar.Client, rawRequestID string) forgeAnswer {
+func askForgeThroughFake(t *testing.T, client types.Client, rawRequestID string) forgeAnswer {
 	t.Helper()
 	var fakeAnswer struct {
 		Answer string `json:"answer"`
@@ -880,7 +881,7 @@ func TestSidecarRequestsAreAnsweredByHandler(t *testing.T) {
 
 	for _, testCase := range testCases {
 		t.Run(testCase.name, func(t *testing.T) {
-			handlers := sidecar.Handlers{}
+			handlers := types.Handlers{}
 			if testCase.recorder != nil {
 				handlers.OnRequest = testCase.recorder.answerRequest
 			}
@@ -935,7 +936,7 @@ func TestCrashFailsPendingAndLaterCalls(t *testing.T) {
 	for _, testCase := range testCases {
 		t.Run(testCase.name, func(t *testing.T) {
 			pidFilePath := newPIDFilePath(t)
-			client := startFakeSidecar(t, newFakeProcessSpec(t, fakePIDFileEnvName+"="+pidFilePath), sidecar.Handlers{})
+			client := startFakeSidecar(t, newFakeProcessSpec(t, fakePIDFileEnvName+"="+pidFilePath), types.Handlers{})
 
 			pendingErr := client.Call(context.Background(), "test.crash", testCase.params, nil)
 			laterErr := client.Call(context.Background(), "test.echo", nil, nil)
@@ -964,7 +965,7 @@ func TestCloseShutsDownGracefullyThenKills(t *testing.T) {
 		pidFilePath := newPIDFilePath(t)
 		spec := newFakeProcessSpec(t, fakePIDFileEnvName+"="+pidFilePath)
 		spec.ShutdownGrace = 10 * time.Second
-		client := startFakeSidecar(t, spec, sidecar.Handlers{})
+		client := startFakeSidecar(t, spec, types.Handlers{})
 		startedAt := time.Now()
 
 		firstCloseErr := client.Close(context.Background())
@@ -992,7 +993,7 @@ func TestCloseShutsDownGracefullyThenKills(t *testing.T) {
 		pidFilePath := newPIDFilePath(t)
 		spec := newFakeProcessSpec(t, fakePIDFileEnvName+"="+pidFilePath, fakeShutdownEnvName+"="+fakeIgnoreShutdown)
 		spec.ShutdownGrace = 300 * time.Millisecond
-		client := startFakeSidecar(t, spec, sidecar.Handlers{})
+		client := startFakeSidecar(t, spec, types.Handlers{})
 		startedAt := time.Now()
 
 		closeErr := client.Close(context.Background())
@@ -1011,7 +1012,7 @@ func TestCloseShutsDownGracefullyThenKills(t *testing.T) {
 // T34 (E34): Close while calls are in flight fails them with ErrSidecarClosed; nothing hangs (run with -race).
 func TestCloseDuringInFlightCallsFailsThemWithClosed(t *testing.T) {
 	const callCount = 20
-	client := startFakeSidecar(t, newFakeProcessSpec(t), sidecar.Handlers{})
+	client := startFakeSidecar(t, newFakeProcessSpec(t), types.Handlers{})
 	callErrors := make(chan error, callCount)
 	for index := 0; index < callCount; index++ {
 		go func() { callErrors <- client.Call(context.Background(), "test.hang", nil, nil) }()
@@ -1042,7 +1043,7 @@ func TestCloseKillsChildProcessesThatHoldTheOutput(t *testing.T) {
 	childPIDFilePath := filepath.Join(t.TempDir(), "child.pid")
 	spec := newFakeProcessSpec(t, fakePIDFileEnvName+"="+pidFilePath, fakeChildPIDFileEnvName+"="+childPIDFilePath)
 	spec.ShutdownGrace = 300 * time.Millisecond
-	client := startFakeSidecar(t, spec, sidecar.Handlers{})
+	client := startFakeSidecar(t, spec, types.Handlers{})
 	waitForPIDFile(t, childPIDFilePath)
 	startedAt := time.Now()
 
@@ -1063,7 +1064,7 @@ func TestCloseKillsChildProcessesThatHoldTheOutput(t *testing.T) {
 func TestCloseAfterCrashOrFailedShutdownOrCancelledContextReturnsNil(t *testing.T) {
 	t.Run("after a crash", func(t *testing.T) {
 		pidFilePath := newPIDFilePath(t)
-		client := startFakeSidecar(t, newFakeProcessSpec(t, fakePIDFileEnvName+"="+pidFilePath), sidecar.Handlers{})
+		client := startFakeSidecar(t, newFakeProcessSpec(t, fakePIDFileEnvName+"="+pidFilePath), types.Handlers{})
 		_ = client.Call(context.Background(), "test.crash", map[string]int{"exit_code": 3}, nil) // the crash itself is T21
 
 		closeErr := client.Close(context.Background())
@@ -1077,7 +1078,7 @@ func TestCloseAfterCrashOrFailedShutdownOrCancelledContextReturnsNil(t *testing.
 	t.Run("shutdown answered with an error", func(t *testing.T) {
 		pidFilePath := newPIDFilePath(t)
 		spec := newFakeProcessSpec(t, fakePIDFileEnvName+"="+pidFilePath, fakeShutdownEnvName+"="+fakeShutdownError)
-		client := startFakeSidecar(t, spec, sidecar.Handlers{})
+		client := startFakeSidecar(t, spec, types.Handlers{})
 
 		closeErr := client.Close(context.Background())
 
@@ -1091,7 +1092,7 @@ func TestCloseAfterCrashOrFailedShutdownOrCancelledContextReturnsNil(t *testing.
 		pidFilePath := newPIDFilePath(t)
 		spec := newFakeProcessSpec(t, fakePIDFileEnvName+"="+pidFilePath, fakeShutdownEnvName+"="+fakeIgnoreShutdown)
 		spec.ShutdownGrace = 10 * time.Second
-		client := startFakeSidecar(t, spec, sidecar.Handlers{})
+		client := startFakeSidecar(t, spec, types.Handlers{})
 		cancelledContext, cancel := alreadyCancelledContext()
 		defer cancel()
 		startedAt := time.Now()
@@ -1113,7 +1114,7 @@ func TestStartContextCancelKillsSidecar(t *testing.T) {
 	pidFilePath := newPIDFilePath(t)
 	startContext, cancel := context.WithCancel(context.Background())
 	defer cancel()
-	client, err := sidecar.Start(startContext, newFakeProcessSpec(t, fakePIDFileEnvName+"="+pidFilePath), sidecar.Handlers{})
+	client, err := sidecar.Start(startContext, newFakeProcessSpec(t, fakePIDFileEnvName+"="+pidFilePath), types.Handlers{})
 	if err != nil {
 		t.Fatalf("expected the fake to start, got %v", err)
 	}
@@ -1145,7 +1146,7 @@ func TestStartContextCancelKillsSidecar(t *testing.T) {
 func TestSpecEnvironmentWinsOverInheritedEnvironment(t *testing.T) {
 	t.Setenv("FORGE_FAKE_SIDECAR_MARKER", "inherited")
 	t.Setenv("FORGE_FAKE_SIDECAR_ONLY_INHERITED", "yes")
-	client := startFakeSidecar(t, newFakeProcessSpec(t, "FORGE_FAKE_SIDECAR_MARKER=from-spec"), sidecar.Handlers{})
+	client := startFakeSidecar(t, newFakeProcessSpec(t, "FORGE_FAKE_SIDECAR_MARKER=from-spec"), types.Handlers{})
 
 	markerValue := fakeEnvironmentValue(t, client, "FORGE_FAKE_SIDECAR_MARKER")
 	inheritedValue := fakeEnvironmentValue(t, client, "FORGE_FAKE_SIDECAR_ONLY_INHERITED")
@@ -1159,7 +1160,7 @@ func TestSpecEnvironmentWinsOverInheritedEnvironment(t *testing.T) {
 }
 
 // fakeEnvironmentValue asks the fake for one of its environment variables.
-func fakeEnvironmentValue(t *testing.T, client sidecar.Client, name string) string {
+func fakeEnvironmentValue(t *testing.T, client types.Client, name string) string {
 	t.Helper()
 	var answer struct {
 		Value string `json:"value"`
@@ -1191,7 +1192,7 @@ func TestWorkingDirectoryWithSpacesAndRelativePath(t *testing.T) {
 		t.Run(testCase.name, func(t *testing.T) {
 			spec := newFakeProcessSpec(t)
 			spec.WorkingDirectory = testCase.workingDirectory
-			client := startFakeSidecar(t, spec, sidecar.Handlers{})
+			client := startFakeSidecar(t, spec, types.Handlers{})
 			var answer struct {
 				Directory string `json:"directory"`
 			}

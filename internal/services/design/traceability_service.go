@@ -17,8 +17,8 @@ import (
 	"harness_cli/internal/models/verifymodels"
 	"harness_cli/internal/repositories/designrepositories"
 	"harness_cli/internal/repositories/researchrepositories"
-	"harness_cli/internal/services/intake"
 	"harness_cli/internal/services/shared"
+	"harness_cli/internal/types"
 )
 
 // Cover ids the matrix uses. S48 and S54 can name them.
@@ -36,60 +36,30 @@ const (
 	traceabilityNoResearchNote  = "ablated (no-research): adopted gaps were not re-checked against research" // S75 R18
 )
 
-// TraceabilityService builds, scores and saves the L4 traceability matrix (PRD §10.4).
-type TraceabilityService interface {
-	// BuildMatrix builds the matrix from the intent and the spec with no evidence (all unknown) and saves it.
-	BuildMatrix(ctx context.Context) (*designmodels.TraceabilityMatrix, error)
-	// ScoreMatrix rebuilds the matrix, scores it from the evidence, re-checks adopted gaps, saves it and returns the result.
-	ScoreMatrix(ctx context.Context, evidence TraceabilityEvidence) (TraceabilityOutcome, error)
-}
-
-// TraceabilityEvidence is what the lower layers and the holistic judge found. A nil layer was not run.
-type TraceabilityEvidence struct {
-	NodeTests  *verifymodels.LayerResult // L1 (S42): Nodes
-	Simulation *verifymodels.LayerResult // L3 (S44)
-	Judge      *verifymodels.LayerResult // holistic judge (S48): Criteria
-}
-
-// GapCheck is the L4 re-check of one adopted or pending research gap.
-type GapCheck struct {
-	GapID   string
-	Status  sharedmodels.CheckStatus
-	NodeIDs []string // implementing nodes, spec order; empty when none
-	Note    string   // empty when Status is pass
-}
-
-// TraceabilityOutcome is the scored matrix, the gap checks and the L4 traceability layer part.
-type TraceabilityOutcome struct {
-	Matrix    *designmodels.TraceabilityMatrix
-	GapChecks []GapCheck
-	Layer     verifymodels.LayerResult // Status, Criteria, Notes only
-}
-
 type traceabilityService struct {
-	intentService          intake.IntentService
-	specService            SpecService
-	researchRepository     researchrepositories.ResearchRepository
-	traceabilityRepository designrepositories.TraceabilityRepository
+	intentService          types.IntentService
+	specService            types.SpecService
+	researchRepository     types.ResearchRepository
+	traceabilityRepository types.TraceabilityRepository
 	logger                 *slog.Logger
 	ablation               string // "" = none; no-research adds the R18 note (S75)
 }
 
 // NewTraceabilityService builds the service. It needs no clock: the matrix holds no time.
 func NewTraceabilityService(
-	intentService intake.IntentService,
-	specService SpecService,
-	researchRepository researchrepositories.ResearchRepository,
-	traceabilityRepository designrepositories.TraceabilityRepository,
+	intentService types.IntentService,
+	specService types.SpecService,
+	researchRepository types.ResearchRepository,
+	traceabilityRepository types.TraceabilityRepository,
 	logger *slog.Logger,
-) TraceabilityService {
+) types.TraceabilityService {
 	return NewAblatedTraceabilityService(intentService, specService, researchRepository, traceabilityRepository, logger, "")
 }
 
 // NewAblatedTraceabilityService is NewTraceabilityService plus the R18 note for no-research (S75).
-func NewAblatedTraceabilityService(intentService intake.IntentService, specService SpecService,
-	researchRepository researchrepositories.ResearchRepository, traceabilityRepository designrepositories.TraceabilityRepository,
-	logger *slog.Logger, ablation string) TraceabilityService {
+func NewAblatedTraceabilityService(intentService types.IntentService, specService types.SpecService,
+	researchRepository types.ResearchRepository, traceabilityRepository types.TraceabilityRepository,
+	logger *slog.Logger, ablation string) types.TraceabilityService {
 	return &traceabilityService{
 		intentService:          intentService,
 		specService:            specService,
@@ -125,19 +95,19 @@ func (service *traceabilityService) BuildMatrix(ctx context.Context) (*designmod
 
 // ScoreMatrix answers L4's "does it meet the user's expectation?": it scores every criterion from the evidence,
 // re-checks the adopted research gaps and saves the scored matrix.
-func (service *traceabilityService) ScoreMatrix(ctx context.Context, evidence TraceabilityEvidence) (TraceabilityOutcome, error) {
+func (service *traceabilityService) ScoreMatrix(ctx context.Context, evidence types.TraceabilityEvidence) (types.TraceabilityOutcome, error) {
 	// 1. Stop at once when the caller has already given up.
 	if err := guardTraceabilityContextNotDone(ctx); err != nil {
-		return TraceabilityOutcome{}, err
+		return types.TraceabilityOutcome{}, err
 	}
 	// 2. Load the intent, the spec and the research gap list (a missing gap list is allowed).
 	intent, spec, err := service.loadIntentAndSpec()
 	if err != nil {
-		return TraceabilityOutcome{}, err
+		return types.TraceabilityOutcome{}, err
 	}
 	gapList, gapListFound, err := service.loadGapList()
 	if err != nil {
-		return TraceabilityOutcome{}, err
+		return types.TraceabilityOutcome{}, err
 	}
 	// 3. Rebuild the covers from the current intent and spec, so the matrix never goes stale.
 	tracedCriteria := buildTracedCriteria(intent, spec)
@@ -154,9 +124,9 @@ func (service *traceabilityService) ScoreMatrix(ctx context.Context, evidence Tr
 		Criteria:      scoredCriteria,
 	}
 	if err := service.saveMatrix(matrix, layer.Status, len(gapChecks)); err != nil {
-		return TraceabilityOutcome{}, err
+		return types.TraceabilityOutcome{}, err
 	}
-	return TraceabilityOutcome{Matrix: matrix, GapChecks: gapChecks, Layer: layer}, nil
+	return types.TraceabilityOutcome{Matrix: matrix, GapChecks: gapChecks, Layer: layer}, nil
 }
 
 // loadIntentAndSpec loads the intent and the default spec, returning their errors unchanged.
@@ -242,7 +212,7 @@ func newUnknownCover(kind string, coverID string) designmodels.CoverRef {
 }
 
 // scoreTracedCriteria scores every criterion and returns the scored criteria with their layer results.
-func scoreTracedCriteria(tracedCriteria []designmodels.TracedCriterion, evidence TraceabilityEvidence) ([]designmodels.TracedCriterion, []verifymodels.CriterionResult) {
+func scoreTracedCriteria(tracedCriteria []designmodels.TracedCriterion, evidence types.TraceabilityEvidence) ([]designmodels.TracedCriterion, []verifymodels.CriterionResult) {
 	scoredCriteria := []designmodels.TracedCriterion{}
 	criterionResults := []verifymodels.CriterionResult{}
 	for _, criterion := range tracedCriteria {
@@ -254,7 +224,7 @@ func scoreTracedCriteria(tracedCriteria []designmodels.TracedCriterion, evidence
 }
 
 // scoreCriterion sets every cover from its evidence, then the criterion status and its one note.
-func scoreCriterion(criterion designmodels.TracedCriterion, evidence TraceabilityEvidence) (designmodels.TracedCriterion, verifymodels.CriterionResult) {
+func scoreCriterion(criterion designmodels.TracedCriterion, evidence types.TraceabilityEvidence) (designmodels.TracedCriterion, verifymodels.CriterionResult) {
 	scoredCovers := []designmodels.CoverRef{}
 	judgeNote := ""
 	for _, cover := range criterion.Covers {
@@ -281,7 +251,7 @@ func scoreCriterion(criterion designmodels.TracedCriterion, evidence Traceabilit
 }
 
 // nodeTestStatus is the L1 status of the first result for the node; missing or skipped evidence is unknown.
-func nodeTestStatus(nodeID string, evidence TraceabilityEvidence) sharedmodels.CheckStatus {
+func nodeTestStatus(nodeID string, evidence types.TraceabilityEvidence) sharedmodels.CheckStatus {
 	if evidence.NodeTests == nil {
 		return sharedmodels.CheckStatusUnknown
 	}
@@ -294,7 +264,7 @@ func nodeTestStatus(nodeID string, evidence TraceabilityEvidence) sharedmodels.C
 }
 
 // simulationStatus is the effective L3 status, counting failed children; missing or skipped L3 is unknown.
-func simulationStatus(evidence TraceabilityEvidence) sharedmodels.CheckStatus {
+func simulationStatus(evidence types.TraceabilityEvidence) sharedmodels.CheckStatus {
 	if evidence.Simulation == nil {
 		return sharedmodels.CheckStatusUnknown
 	}
@@ -302,7 +272,7 @@ func simulationStatus(evidence TraceabilityEvidence) sharedmodels.CheckStatus {
 }
 
 // judgeCriterion is the holistic judge's status and note for the first entry with the criterion id.
-func judgeCriterion(criterionID string, evidence TraceabilityEvidence) (sharedmodels.CheckStatus, string) {
+func judgeCriterion(criterionID string, evidence types.TraceabilityEvidence) (sharedmodels.CheckStatus, string) {
 	if evidence.Judge == nil {
 		return sharedmodels.CheckStatusUnknown, ""
 	}
@@ -323,7 +293,7 @@ func unknownWhenSkipped(status sharedmodels.CheckStatus) sharedmodels.CheckStatu
 }
 
 // buildTraceabilityLayer collects the criterion results, the notes in R14 order and the combined status.
-func buildTraceabilityLayer(intent *intakemodels.IntentContract, spec *designmodels.WorkflowSpec, criterionResults []verifymodels.CriterionResult, gapChecks []GapCheck, gapListFound bool) verifymodels.LayerResult {
+func buildTraceabilityLayer(intent *intakemodels.IntentContract, spec *designmodels.WorkflowSpec, criterionResults []verifymodels.CriterionResult, gapChecks []types.GapCheck, gapListFound bool) verifymodels.LayerResult {
 	notes := []string{}
 	statuses := []sharedmodels.CheckStatus{}
 	if len(intent.SuccessCriteria) == 0 {

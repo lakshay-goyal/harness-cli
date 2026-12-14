@@ -12,15 +12,14 @@ import (
 	"strings"
 	"time"
 
-	"harness_cli/internal/adapters/processadapters"
 	"harness_cli/internal/apperrors/bencherrors"
 	"harness_cli/internal/apperrors/sharederrors"
 	"harness_cli/internal/models/benchmodels"
 	"harness_cli/internal/models/sharedmodels"
 	"harness_cli/internal/repositories/benchrepositories"
-	"harness_cli/internal/repositories/sharedrepositories"
 	"harness_cli/internal/services/deploy"
 	"harness_cli/internal/services/shared"
+	"harness_cli/internal/types"
 )
 
 // The defaults and limits of forge bench run (spec S67 §4.6).
@@ -40,73 +39,31 @@ const benchEmbeddedTaskSource = "embedded tasks"
 // benchExitCodeNotExited is the exit code of a child that never started or did not exit by itself.
 const benchExitCodeNotExited = -1
 
-// BenchRunnerService runs ForgeBench tasks through forge exec, one isolated folder per task.
-// It keeps no state of its own between calls, so two RunTasks calls may run at the same time (S70 --workers);
-// each call gets its own random run id and writes only its own run folder.
-type BenchRunnerService interface {
-	// LoadBenchTasks reads, filters and checks tasks (R04–R08).
-	LoadBenchTasks(tasksDirectory string, filter string) ([]benchmodels.BenchTask, error)
-	// RunBench is LoadBenchTasks followed by RunTasks.
-	RunBench(ctx context.Context, options benchmodels.BenchRunOptions) (*benchmodels.BenchRun, error)
-	// RunTasks runs the given tasks in the given order (S70 passes its own order).
-	RunTasks(ctx context.Context, options benchmodels.BenchRunOptions, tasks []benchmodels.BenchTask) (*benchmodels.BenchRun, error)
-}
-
-// AblatedBenchRunnerService runs ForgeBench tasks with one part of Forge switched off in every child (S75 D13).
-// It is a second interface over the same runner, so BenchRunnerService stays as S67 wrote it.
-type AblatedBenchRunnerService interface {
-	// RunAblatedTasks is RunTasks with "--ablation <name>" given to every child forge exec; "" behaves like RunTasks.
-	RunAblatedTasks(ctx context.Context, options benchmodels.BenchRunOptions, ablation string, tasks []benchmodels.BenchTask) (*benchmodels.BenchRun, error)
-}
-
-// BenchRunnerDependencies are the ports the runner needs.
-type BenchRunnerDependencies struct {
-	ProcessRunner          processadapters.ProcessRunner
-	BenchRunRepository     benchrepositories.BenchRunRepository
-	EmbeddedTaskRepository benchrepositories.BenchTaskRepository                                // assets.BenchTaskFiles, assets.BenchTaskDirectory
-	OpenTaskDirectory      func(absoluteDirectory string) benchrepositories.BenchTaskRepository // NewBenchTaskRepository(os.DirFS(dir), ".")
-	// LoginService gives the user's saved OpenRouter key; each task gets a copy in its own forge folder (ADR 0008).
-	LoginService shared.LoginService
-	// OpenTaskCredentials opens the credentials of a task's forge folder (NewCredentialsRepository on a LocalFileStore).
-	OpenTaskCredentials func(absoluteForgeDirectory string) sharedrepositories.CredentialsRepository
-	Logger              *slog.Logger
-	Clock               func() time.Time
-	RandomSource        io.Reader // crypto/rand.Reader in production
-}
-
-// BenchRunnerSettings are fixed for the process. All paths are absolute.
-type BenchRunnerSettings struct {
-	ProjectDirectory string   // absolute FORGE_PROJECT_DIR
-	ForgeDirectory   string   // absolute FORGE_DIR (out must not be inside it)
-	ForgeBinaryPath  string   // os.Executable()
-	BaseEnvironment  []string // os.Environ()
-}
-
 type benchRunnerService struct {
-	processRunner          processadapters.ProcessRunner
-	benchRunRepository     benchrepositories.BenchRunRepository
-	embeddedTaskRepository benchrepositories.BenchTaskRepository
-	openTaskDirectory      func(absoluteDirectory string) benchrepositories.BenchTaskRepository
-	loginService           shared.LoginService
-	openTaskCredentials    func(absoluteForgeDirectory string) sharedrepositories.CredentialsRepository
+	processRunner          types.ProcessRunner
+	benchRunRepository     types.BenchRunRepository
+	embeddedTaskRepository types.BenchTaskRepository
+	openTaskDirectory      func(absoluteDirectory string) types.BenchTaskRepository
+	loginService           types.LoginService
+	openTaskCredentials    func(absoluteForgeDirectory string) types.CredentialsRepository
 	logger                 *slog.Logger
 	clock                  func() time.Time
 	randomSource           io.Reader
-	settings               BenchRunnerSettings
+	settings               types.BenchRunnerSettings
 }
 
 // NewBenchRunnerService builds the runner.
-func NewBenchRunnerService(dependencies BenchRunnerDependencies, settings BenchRunnerSettings) BenchRunnerService {
+func NewBenchRunnerService(dependencies types.BenchRunnerDependencies, settings types.BenchRunnerSettings) types.BenchRunnerService {
 	return newBenchRunner(dependencies, settings)
 }
 
 // NewAblatedBenchRunnerService builds the same runner, seen through its ablated interface (S75 §4.7).
-func NewAblatedBenchRunnerService(dependencies BenchRunnerDependencies, settings BenchRunnerSettings) AblatedBenchRunnerService {
+func NewAblatedBenchRunnerService(dependencies types.BenchRunnerDependencies, settings types.BenchRunnerSettings) types.AblatedBenchRunnerService {
 	return newBenchRunner(dependencies, settings)
 }
 
 // newBenchRunner builds the one runner struct both constructors return.
-func newBenchRunner(dependencies BenchRunnerDependencies, settings BenchRunnerSettings) *benchRunnerService {
+func newBenchRunner(dependencies types.BenchRunnerDependencies, settings types.BenchRunnerSettings) *benchRunnerService {
 	return &benchRunnerService{
 		processRunner:          dependencies.ProcessRunner,
 		benchRunRepository:     dependencies.BenchRunRepository,
@@ -242,7 +199,7 @@ func (service *benchRunnerService) benchTaskSourceName(tasksDirectory string) st
 }
 
 // benchTaskRepositoryFor returns the embedded repository, or one opened on the absolute tasks folder.
-func (service *benchRunnerService) benchTaskRepositoryFor(tasksDirectory string, source string) benchrepositories.BenchTaskRepository {
+func (service *benchRunnerService) benchTaskRepositoryFor(tasksDirectory string, source string) types.BenchTaskRepository {
 	if tasksDirectory == "" {
 		return service.embeddedTaskRepository
 	}
@@ -250,7 +207,7 @@ func (service *benchRunnerService) benchTaskRepositoryFor(tasksDirectory string,
 }
 
 // readAllBenchTasks lists the task ids once and reads every task in that order (R05).
-func readAllBenchTasks(taskRepository benchrepositories.BenchTaskRepository, source string) ([]benchmodels.BenchTask, error) {
+func readAllBenchTasks(taskRepository types.BenchTaskRepository, source string) ([]benchmodels.BenchTask, error) {
 	taskIDs, err := taskRepository.ListTaskIDs()
 	if err != nil {
 		return nil, benchTaskLoadError(source, "", err)
@@ -416,7 +373,7 @@ func (service *benchRunnerService) runOneBenchTask(ctx context.Context, run *ben
 
 // benchTaskOutcome is how one task ended: the child's result (empty when it never started), its status and reason.
 type benchTaskOutcome struct {
-	result processadapters.ProcessResult
+	result types.ProcessResult
 	status benchmodels.BenchTaskStatus
 	reason benchmodels.BenchInfraReason
 }
@@ -424,7 +381,7 @@ type benchTaskOutcome struct {
 // newNotStartedBenchTaskOutcome is the outcome of a task whose child never started: no output and exit code -1.
 func newNotStartedBenchTaskOutcome(status benchmodels.BenchTaskStatus, reason benchmodels.BenchInfraReason) benchTaskOutcome {
 	return benchTaskOutcome{
-		result: processadapters.ProcessResult{ExitCode: benchExitCodeNotExited},
+		result: types.ProcessResult{ExitCode: benchExitCodeNotExited},
 		status: status,
 		reason: reason,
 	}
@@ -460,8 +417,8 @@ func (service *benchRunnerService) copySavedKeyIntoTask(taskForgeFolder string) 
 
 // runBenchExec runs forge exec for the task in its workspace and classifies the result (§4.4).
 // A child that did not exit by itself gets exit code -1. A non-blank ablation goes right after "exec" (S75 R06).
-func (service *benchRunnerService) runBenchExec(ctx context.Context, task benchmodels.BenchTask, options benchmodels.BenchRunOptions, binaryPath string, workspace BenchWorkspace, environment []string, ablation string) benchTaskOutcome {
-	request := processadapters.ProcessRequest{
+func (service *benchRunnerService) runBenchExec(ctx context.Context, task benchmodels.BenchTask, options benchmodels.BenchRunOptions, binaryPath string, workspace types.BenchWorkspace, environment []string, ablation string) benchTaskOutcome {
+	request := types.ProcessRequest{
 		Command:          WithAblationArgument(BuildBenchExecCommand(binaryPath, workspace, task.Request), ablation),
 		WorkingDirectory: workspace.WorkspaceFolder,
 		Env:              environment,
@@ -506,7 +463,7 @@ func recordBenchTaskOutcome(taskRun *benchmodels.BenchTaskRun, outcome benchTask
 }
 
 // saveBenchTaskFiles saves the redacted stdout and stderr, then task.json; it tries both and returns the first failure.
-func (service *benchRunnerService) saveBenchTaskFiles(outputDirectory string, taskRun benchmodels.BenchTaskRun, result processadapters.ProcessResult, environment []string) error {
+func (service *benchRunnerService) saveBenchTaskFiles(outputDirectory string, taskRun benchmodels.BenchTaskRun, result types.ProcessResult, environment []string) error {
 	var firstSaveError error
 	stdout := service.redactSavedKey(RedactBenchOutput(result.Stdout, environment))
 	stderr := service.redactSavedKey(RedactBenchOutput(result.Stderr, environment))

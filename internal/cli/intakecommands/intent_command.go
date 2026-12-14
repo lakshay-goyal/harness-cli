@@ -11,7 +11,7 @@ import (
 	"harness_cli/internal/cli/sharedcommands"
 	"harness_cli/internal/dtos/intakedtos"
 	"harness_cli/internal/mappers/intakemappers"
-	"harness_cli/internal/services/intake"
+	"harness_cli/internal/types"
 )
 
 // emptyNameListText is printed when a contract has no inputs or no outputs.
@@ -19,7 +19,7 @@ const emptyNameListText = "(none)"
 
 // NewIntentCommand builds `forge intent`, the parent of `show` and `validate`.
 // Run alone it prints its help. Intake (S29) adds `sign` to it later.
-func NewIntentCommand(intentService intake.IntentService) *cobra.Command {
+func NewIntentCommand(intentService types.IntentService) *cobra.Command {
 	intentCommand := &cobra.Command{
 		Use:   "intent",
 		Short: "Show and check the Intent Contract (.forge/intent.yaml)",
@@ -31,7 +31,7 @@ func NewIntentCommand(intentService intake.IntentService) *cobra.Command {
 }
 
 // newIntentShowCommand builds `forge intent show [--json]`.
-func newIntentShowCommand(intentService intake.IntentService) *cobra.Command {
+func newIntentShowCommand(intentService types.IntentService) *cobra.Command {
 	var printJSON bool
 
 	showCommand := &cobra.Command{
@@ -60,7 +60,7 @@ func newIntentShowCommand(intentService intake.IntentService) *cobra.Command {
 }
 
 // newIntentValidateCommand builds `forge intent validate`.
-func newIntentValidateCommand(intentService intake.IntentService) *cobra.Command {
+func newIntentValidateCommand(intentService types.IntentService) *cobra.Command {
 	return &cobra.Command{
 		Use:   "validate",
 		Short: "Check the Intent Contract and list every problem",

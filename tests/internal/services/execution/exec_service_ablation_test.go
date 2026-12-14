@@ -11,6 +11,7 @@ import (
 	"testing"
 
 	execution "harness_cli/internal/services/execution"
+	"harness_cli/internal/types"
 
 	"harness_cli/internal/adapters/eventadapters"
 	"harness_cli/internal/apperrors/bencherrors"
@@ -20,7 +21,6 @@ import (
 	"harness_cli/internal/models/pipelinemodels"
 	"harness_cli/internal/models/sharedmodels"
 	"harness_cli/internal/requests"
-	"harness_cli/internal/services/pipeline"
 )
 
 // These tests cover the S75 ablation steps of exec_service.go (there is no exec_service_ablation.go; D39).
@@ -41,7 +41,7 @@ type ablationExecWorld struct {
 	opener          *execFakeInputOpener
 	eventLog        *execRecordingEventSink
 	logOutput       *bytes.Buffer
-	dependencies    execution.ExecDependencies
+	dependencies    types.ExecDependencies
 }
 
 // newAblationExecWorld builds dependencies with both ablated pipelines wired, inside a bench workspace.
@@ -61,7 +61,7 @@ func newAblationExecWorld() *ablationExecWorld {
 	world.dependencies.EventLog = world.eventLog
 	world.dependencies.Logger = slog.New(slog.NewTextHandler(world.logOutput, nil))
 	world.dependencies.ProjectDirectory = ablationExecProjectDirectory
-	world.dependencies.AblatedPipelineServices = map[string]pipeline.PipelineService{
+	world.dependencies.AblatedPipelineServices = map[string]types.PipelineService{
 		benchmodels.AblationNoResearch: world.ablatedPipeline[benchmodels.AblationNoResearch],
 		benchmodels.AblationL1Only:     world.ablatedPipeline[benchmodels.AblationL1Only],
 	}
@@ -154,10 +154,10 @@ func TestExecPicksTheAblatedPipeline(t *testing.T) {
 	}{
 		{name: "nil map (E22)", change: func(world *ablationExecWorld) { world.dependencies.AblatedPipelineServices = nil }},
 		{name: "map without the key (E22)", change: func(world *ablationExecWorld) {
-			world.dependencies.AblatedPipelineServices = map[string]pipeline.PipelineService{benchmodels.AblationNoResearch: world.ablatedPipeline[benchmodels.AblationNoResearch]}
+			world.dependencies.AblatedPipelineServices = map[string]types.PipelineService{benchmodels.AblationNoResearch: world.ablatedPipeline[benchmodels.AblationNoResearch]}
 		}},
 		{name: "nil pipeline under the key (finder E25)", change: func(world *ablationExecWorld) {
-			world.dependencies.AblatedPipelineServices = map[string]pipeline.PipelineService{benchmodels.AblationL1Only: nil}
+			world.dependencies.AblatedPipelineServices = map[string]types.PipelineService{benchmodels.AblationL1Only: nil}
 		}},
 	}
 	for _, testCase := range missingCases {
@@ -267,9 +267,9 @@ func TestExecWithAblationOutsideABenchWorkspaceIsRefused(t *testing.T) {
 }
 
 // ablationDecodeAppliedData decodes the data of an ablation_applied event.
-func ablationDecodeAppliedData(t *testing.T, event eventadapters.Event) eventadapters.AblationAppliedData {
+func ablationDecodeAppliedData(t *testing.T, event types.Event) types.AblationAppliedData {
 	t.Helper()
-	var data eventadapters.AblationAppliedData
+	var data types.AblationAppliedData
 	if err := json.Unmarshal(event.Data, &data); err != nil {
 		t.Fatalf("could not decode ablation_applied data %s: %v", event.Data, err)
 	}
@@ -283,7 +283,7 @@ func ablationDecodeAppliedData(t *testing.T, event eventadapters.Event) eventada
 func TestExecWithAblationEmitsAblationAppliedFirst(t *testing.T) {
 	t.Run("first on stdout and in the event log", func(t *testing.T) {
 		world := newAblationExecWorld()
-		world.ablatedPipeline[benchmodels.AblationL1Only].events = []eventadapters.Event{execTestStepEvent(t, 1, sharedmodels.PhaseIntake, pipelinemodels.PipelineStepStatusStarted)}
+		world.ablatedPipeline[benchmodels.AblationL1Only].events = []types.Event{execTestStepEvent(t, 1, sharedmodels.PhaseIntake, pipelinemodels.PipelineStepStatusStarted)}
 
 		standardOutput, _, err := execTestRun(t, world.dependencies, ablationExecRequest("l1-only"))
 

@@ -1,0 +1,130 @@
+package types
+
+import (
+	"context"
+	"time"
+
+	"harness_cli/internal/models/intakemodels"
+	"harness_cli/internal/models/researchmodels"
+	"harness_cli/internal/models/sharedmodels"
+)
+
+// GapService turns verified claims into a reference workflow and gaps, and records the user's gap decisions.
+type GapService interface {
+	// AnalyzeGaps runs the researcher once and saves reference.json, brief.md and gaps.json (all gaps pending).
+	AnalyzeGaps(ctx context.Context) (*researchmodels.GapList, error)
+	// LoadOrAnalyzeGaps returns the saved analysis, or runs AnalyzeGaps when none is saved or refresh is true.
+	LoadOrAnalyzeGaps(ctx context.Context, refresh bool) (GapAnalysis, error)
+	// DecideGaps asks the user about every open gap and records the gaps_acknowledged gate.
+	DecideGaps(prompter Prompter) error
+	// LoadSavedGaps returns the saved gaps.json only: no analysis, no state change (ErrResearchArtifactNotFound when missing).
+	LoadSavedGaps() (*researchmodels.GapList, error)
+}
+
+// ResearcherRunSettings is the researcher profile as one facet run uses it.
+type ResearcherRunSettings struct {
+	Profile      *sharedmodels.AgentProfile
+	SystemPrompt string
+	TokenBudget  int // settings.FacetTokenBudget, or the profile's when that is 0
+}
+
+// GapAnalysis is what LoadOrAnalyzeGaps returns.
+type GapAnalysis struct {
+	Reference      *researchmodels.ReferenceWorkflow
+	Gaps           *researchmodels.GapList
+	Claims         []researchmodels.Claim // the claims the reference and gaps cite, in claim-number order
+	Analyzed       bool                   // true when this call ran the researcher
+	ResearchPassed bool                   // true when the research phase has passed (the command then says so)
+}
+
+// FacetClaimOutput is one claim as the model wrote it. Forge sets every other claim field itself.
+type FacetClaimOutput struct {
+	Claim     string              `json:"claim"`
+	Level     string              `json:"level"`
+	Sources   []FacetSourceOutput `json:"sources"`
+	AppliesTo []string            `json:"applies_to"`
+}
+
+// QuoteVerifierService checks that each claim's quotes are on the cited pages and support the claim.
+type QuoteVerifierService interface {
+	// VerifyClaims checks every claim and saves each one to research/claims.jsonl as soon as it is checked, then
+	// returns the checked claims in input order. A judge failure only marks its claim; only bad input, a cancel,
+	// the network stop, a run-id failure or a storage error return an error, and claims checked before them stay saved.
+	VerifyClaims(ctx context.Context, claims []researchmodels.Claim) ([]researchmodels.Claim, error)
+	// CheckClaim checks one claim and returns the detail. It does not save claims.
+	CheckClaim(ctx context.Context, claim researchmodels.Claim) (ClaimCheck, error)
+}
+
+// FacetSourceOutput is one source of a claim as the model wrote it.
+type FacetSourceOutput struct {
+	URL       string `json:"url"`
+	Quote     string `json:"quote"`
+	Published string `json:"published"`
+	Primary   bool   `json:"primary"`
+}
+
+// GapDependencies groups the services and ports GapService uses (all required, none nil).
+type GapDependencies struct {
+	PhaseService       PhaseService       // S03
+	IntentService      IntentService      // S04
+	ResearchRepository ResearchRepository // S06
+	ProfileService     ProfileService     // S08
+	CoreAdapter        CoreAdapter        // S07
+	EventSink          EventSink          // S07 (EventLogService in production)
+}
+
+// GapSettings are plain values from wiring.
+type GapSettings struct {
+	WorkingDirectory string        // project directory, sent as AgentRunRequest.WorkingDirectory
+	CallTimeout      time.Duration // 0 means defaultGapCallTimeout
+}
+
+// QuoteVerifierSettings holds the judge model, from CoreConfig.HelperModel (S07).
+type QuoteVerifierSettings struct {
+	HelperModel string
+}
+
+// ClaimCheck is the detail of one checked claim (not stored).
+type ClaimCheck struct {
+	Claim          researchmodels.Claim // Status, Confidence, Corroboration, Stale, CheckedAt updated
+	Sources        []SourceCheck
+	LoadBearing    bool
+	RecencyApplies bool
+}
+
+// SourceCheck is what happened to one source of a claim.
+type SourceCheck struct {
+	URL           string
+	Domain        string  // registrable domain (§4.8)
+	Outcome       string  // SourceOutcome* above
+	Detail        string  // e.g. fetch refusal reason or HTTP code; never page text
+	MatchScore    float64 // 1 for exact, the similarity for fuzzy, 0 when not found
+	Extractor     string
+	JudgeFellBack bool
+}
+
+// ResearchFacetService runs the six research facets and appends their claims to research/claims.jsonl.
+type ResearchFacetService interface {
+	// RunFacets runs every facet that has not finished for this signed intent and returns this run's claims.
+	RunFacets(ctx context.Context, intent *intakemodels.IntentContract) ([]researchmodels.Claim, error)
+	// ResetFacets forgets all facet progress and claims, so the next RunFacets starts fresh.
+	ResetFacets() error
+}
+
+// ResearchFacetDependencies groups what the service uses (all required).
+type ResearchFacetDependencies struct {
+	PhaseService            PhaseService            // S03: CurrentState (gate check)
+	IntentService           IntentService           // S04: IntentHash
+	ProfileService          ProfileService          // S08
+	CoreAdapter             CoreAdapter             // S07
+	EventSink               EventSink               // S07 EventLogService in production
+	ResearchRepository      ResearchRepository      // S06
+	FacetProgressRepository FacetProgressRepository // this spec
+}
+
+// ResearchFacetSettings are plain values from wiring.
+type ResearchFacetSettings struct {
+	WorkingDirectory string
+	FacetCallTimeout time.Duration // 0 (or less) = defaultResearchFacetCallTimeout
+	FacetTokenBudget int           // 0 = the researcher profile's TokenBudget
+}

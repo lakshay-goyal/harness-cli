@@ -7,6 +7,7 @@ import (
 	requests "harness_cli/internal/requests"
 
 	"harness_cli/internal/apperrors/sharederrors"
+	"harness_cli/internal/types"
 )
 
 // northStarRequestAssertProjectDirError checks the error is an invalid input on the field project-dir.
@@ -22,8 +23,8 @@ func northStarRequestAssertProjectDirError(t *testing.T, err error) {
 	if invalidInput.Field != "project-dir" {
 		t.Errorf("expected field project-dir, got %q", invalidInput.Field)
 	}
-	if err.(sharederrors.ExitCoder).ExitCode() != sharederrors.ExitCodeInvalidInput {
-		t.Errorf("expected exit code 2, got %d", err.(sharederrors.ExitCoder).ExitCode())
+	if err.(types.ExitCoder).ExitCode() != sharederrors.ExitCodeInvalidInput {
+		t.Errorf("expected exit code 2, got %d", err.(types.ExitCoder).ExitCode())
 	}
 }
 

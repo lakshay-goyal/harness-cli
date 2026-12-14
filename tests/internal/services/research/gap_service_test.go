@@ -13,9 +13,9 @@ import (
 	"time"
 
 	research "harness_cli/internal/services/research"
+	"harness_cli/internal/types"
 
 	"harness_cli/internal/adapters/coreadapters"
-	"harness_cli/internal/adapters/eventadapters"
 	"harness_cli/internal/apperrors/intakeerrors"
 	"harness_cli/internal/apperrors/researcherrors"
 	"harness_cli/internal/apperrors/sharederrors"
@@ -169,7 +169,7 @@ func TestAnalyzeGapsSendsOnlyVerifiedClaimsAsDataWithNoTools(t *testing.T) {
 	if request.WorkingDirectory != gapTestWorkingDirectory || request.ResumeSessionID != "" {
 		t.Errorf("unexpected working directory %q or resume session %q", request.WorkingDirectory, request.ResumeSessionID)
 	}
-	if len(harness.core.sinks) != 1 || harness.core.sinks[0] != eventadapters.EventSink(harness.sink) {
+	if len(harness.core.sinks) != 1 || harness.core.sinks[0] != types.EventSink(harness.sink) {
 		t.Errorf("expected the injected event sink to reach the core")
 	}
 	if !reflect.DeepEqual(harness.profiles.requestedNames, []string{sharedmodels.ProfileResearcher}) {
@@ -264,7 +264,7 @@ func TestAnalyzeGapsWhenTheAdapterFailsKeepsTheInnerExitCode(t *testing.T) {
 			harness.seedVerifiedClaims(t, "C1", "C2")
 			harness.core.err = testCase.err
 			if !testCase.withResult {
-				harness.core.result = coreadapters.AgentRunResult{}
+				harness.core.result = types.AgentRunResult{}
 			}
 
 			_, err := harness.analyze()

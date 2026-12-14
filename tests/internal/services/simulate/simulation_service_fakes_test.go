@@ -12,17 +12,13 @@ import (
 	"time"
 
 	simulate "harness_cli/internal/services/simulate"
+	"harness_cli/internal/types"
 
-	"harness_cli/internal/adapters/processadapters"
 	"harness_cli/internal/models/designmodels"
 	"harness_cli/internal/models/intakemodels"
 	"harness_cli/internal/models/sharedmodels"
 	"harness_cli/internal/models/verifymodels"
 	"harness_cli/internal/repositories/simulaterepositories"
-	"harness_cli/internal/services/build"
-	"harness_cli/internal/services/design"
-	"harness_cli/internal/services/intake"
-	"harness_cli/internal/services/shared"
 	"harness_cli/internal/storage"
 	"harness_cli/internal/testutil"
 )
@@ -42,7 +38,7 @@ var simulationTestRandomBytes = []byte{0x0a, 0x1b, 0x2c}
 // fakeSimulationNodeRunner records each request; on Run it writes S35-shaped outputs into the forge store under
 // sim/<run id from --run-id>/ and returns the configured exit code, stderr or error.
 type fakeSimulationNodeRunner struct {
-	forgeStore     storage.FileStore
+	forgeStore     types.FileStore
 	version        string
 	versionError   error
 	versionCalls   int
@@ -53,7 +49,7 @@ type fakeSimulationNodeRunner struct {
 	overrideFiles  map[string]string         // file name → content that replaces the encoded file
 	omitFiles      map[string]bool           // file names not written
 	cancelInRun    context.CancelFunc        // called inside Run before it returns
-	runRequests    []processadapters.NodeRunRequest
+	runRequests    []types.NodeRunRequest
 	planExistedRun []bool
 	writeErrors    []error
 }
@@ -65,21 +61,21 @@ func (runner *fakeSimulationNodeRunner) CheckVersion(ctx context.Context) (strin
 }
 
 // Run records the request, writes the outputs of the run and returns the canned answer.
-func (runner *fakeSimulationNodeRunner) Run(ctx context.Context, request processadapters.NodeRunRequest) (processadapters.NodeRunResult, error) {
+func (runner *fakeSimulationNodeRunner) Run(ctx context.Context, request types.NodeRunRequest) (types.NodeRunResult, error) {
 	runner.runRequests = append(runner.runRequests, request)
 	runner.recordWhetherPlanExists(request.Arguments)
 	if runner.cancelInRun != nil {
 		runner.cancelInRun()
 	}
 	if runner.runError != nil {
-		return processadapters.NodeRunResult{}, runner.runError
+		return types.NodeRunResult{}, runner.runError
 	}
 	if ctx.Err() != nil && runner.cancelInRun == nil {
-		return processadapters.NodeRunResult{}, ctx.Err()
+		return types.NodeRunResult{}, ctx.Err()
 	}
 	runID := simulationArgumentAfter(request.Arguments, "--run-id")
 	runner.writeOutputs(runID)
-	return processadapters.NodeRunResult{ExitCode: runner.exitCode, Stderr: []byte(runner.stderr)}, nil
+	return types.NodeRunResult{ExitCode: runner.exitCode, Stderr: []byte(runner.stderr)}, nil
 }
 
 // recordWhetherPlanExists notes whether the --faults file was already in the forge store when Run started.
@@ -124,7 +120,7 @@ func simulationArgumentAfter(arguments []string, flag string) string {
 
 // simulationFakePhaseService records StartPhase and BlockPhase and returns canned errors.
 type simulationFakePhaseService struct {
-	shared.PhaseService
+	types.PhaseService
 	startError    error
 	blockError    error
 	startedPhases []sharedmodels.ProjectPhase
@@ -147,7 +143,7 @@ func (service *simulationFakePhaseService) BlockPhase(phase sharedmodels.Project
 
 // simulationFakeSpecService returns a fixed spec or error.
 type simulationFakeSpecService struct {
-	design.SpecService
+	types.SpecService
 	spec         *designmodels.WorkflowSpec
 	getError     error
 	getSpecPaths []string
@@ -161,7 +157,7 @@ func (service *simulationFakeSpecService) GetSpec(path string) (*designmodels.Wo
 
 // simulationFakeIntentService returns a fixed intent or error.
 type simulationFakeIntentService struct {
-	intake.IntentService
+	types.IntentService
 	intent   *intakemodels.IntentContract
 	getError error
 }
@@ -360,10 +356,10 @@ type simulationServiceFixture struct {
 	specService   *simulationFakeSpecService
 	intentService *simulationFakeIntentService
 	nodeRunner    *fakeSimulationNodeRunner
-	secretService build.SecretEnvFileService // nil by default: the harness gets Forge's own environment
-	forgeStore    storage.FileStore
-	projectStore  storage.FileStore
-	settings      simulate.SimulationSettings
+	secretService types.SecretEnvFileService // nil by default: the harness gets Forge's own environment
+	forgeStore    types.FileStore
+	projectStore  types.FileStore
+	settings      types.SimulationSettings
 	clock         func() time.Time
 	logOutput     *bytes.Buffer
 }
@@ -383,7 +379,7 @@ func newSimulationServiceFixture(t *testing.T) *simulationServiceFixture {
 		nodeRunner:    &fakeSimulationNodeRunner{version: "v22.18.0", outputs: simulationXPostingOutputs()},
 		forgeStore:    storage.NewMemoryFileStore(),
 		projectStore:  projectStore,
-		settings: simulate.SimulationSettings{
+		settings: types.SimulationSettings{
 			ProjectDirectory: simulationTestProjectDirectory,
 			StateDirectory:   simulationTestStateDirectory,
 			RandomSource:     bytes.NewReader(simulationTestRandomBytes),
@@ -395,11 +391,11 @@ func newSimulationServiceFixture(t *testing.T) *simulationServiceFixture {
 }
 
 // build makes the simulation service from the fixture on a real repository.
-func (fixture *simulationServiceFixture) build() simulate.SimulationService {
+func (fixture *simulationServiceFixture) build() types.SimulationService {
 	fixture.nodeRunner.forgeStore = fixture.forgeStore
 	simulationRepository := simulaterepositories.NewSimulationRepository(fixture.forgeStore, fixture.projectStore)
 	logger := slog.New(slog.NewJSONHandler(fixture.logOutput, &slog.HandlerOptions{Level: slog.LevelDebug}))
-	dependencies := simulate.SimulationDependencies{
+	dependencies := types.SimulationDependencies{
 		PhaseService:         fixture.phaseService,
 		SpecService:          fixture.specService,
 		IntentService:        fixture.intentService,
@@ -465,7 +461,7 @@ func simulationNotesContain(notes []string, text string) bool {
 }
 
 // simulationExpectNothingSaved fails the test when a plan, result or latest pointer of the run was written.
-func simulationExpectNothingSaved(t *testing.T, forgeStore storage.FileStore, runID string) {
+func simulationExpectNothingSaved(t *testing.T, forgeStore types.FileStore, runID string) {
 	t.Helper()
 
 	for _, relativePath := range []string{"sim/latest.json", "sim/" + runID + "/result.json", "sim/fault-plans/" + runID + ".json"} {

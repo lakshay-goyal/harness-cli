@@ -11,8 +11,8 @@ import (
 	"harness_cli/internal/models/sharedmodels"
 	"harness_cli/internal/repositories/sharedrepositories"
 	"harness_cli/internal/services/shared"
-	"harness_cli/internal/storage"
 	"harness_cli/internal/testutil"
+	"harness_cli/internal/types"
 )
 
 // Test helpers copied from the shared package tests, because a test can only use helpers of its own package.
@@ -74,13 +74,13 @@ func requireInvalidInputField(t *testing.T, err error, field string) *sharederro
 }
 
 // newTestProfileService builds a real profile service on the real embedded assets and a forge store.
-func newTestProfileService(forgeFileStore storage.FileStore) shared.ProfileService {
+func newTestProfileService(forgeFileStore types.FileStore) types.ProfileService {
 	profileRepository := sharedrepositories.NewProfileRepository(forgeFileStore, assets.ProfileFiles)
 	return shared.NewProfileService(profileRepository, testutil.DiscardLogger())
 }
 
 // testGateSettings is a project in /proj with its forge folder at /proj/.forge.
-var testGateSettings = shared.ToolGateSettings{ProjectDirectory: "/proj", ForgeDirectory: "/proj/.forge"}
+var testGateSettings = types.ToolGateSettings{ProjectDirectory: "/proj", ForgeDirectory: "/proj/.forge"}
 
 // fakeProfileService serves fixed profiles and the test catalog, or fails the way a test asks.
 type fakeProfileService struct {
@@ -166,8 +166,8 @@ func toolCallForTest(phase string, profileName string, toolName string, inputJSO
 // expectedAllow and expectedCapture are left out because the verify tests never set them.
 type gateDecisionCase struct {
 	name           string
-	profileService shared.ProfileService
-	settings       *shared.ToolGateSettings
+	profileService types.ProfileService
+	settings       *types.ToolGateSettings
 	resolver       func(string) (string, error)
 	request        sharedmodels.ToolCallRequest
 	expectedRule   string

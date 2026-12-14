@@ -9,6 +9,7 @@ import (
 	"testing"
 
 	shared "harness_cli/internal/services/shared"
+	"harness_cli/internal/types"
 
 	"harness_cli/internal/apperrors/sharederrors"
 	"harness_cli/internal/assets"
@@ -46,7 +47,7 @@ func policyRequireRulesInvalid(t *testing.T, err error) {
 }
 
 // policyMatchedRuleIDs lists the rule ids of the matches, in order.
-func policyMatchedRuleIDs(matches []shared.PolicyRuleMatch) []string {
+func policyMatchedRuleIDs(matches []types.PolicyRuleMatch) []string {
 	ruleIDs := []string{}
 	for _, match := range matches {
 		ruleIDs = append(ruleIDs, match.RuleID)
@@ -184,7 +185,7 @@ func TestMatchRefusalRulesFindsEveryShippedRule(t *testing.T) {
 		t.Run(testCase.expectedRuleID, func(t *testing.T) {
 			matches := shared.MatchRefusalRules(&ruleSet, shared.NormalizePolicyText(testCase.goal))
 
-			expectedMatches := []shared.PolicyRuleMatch{{CategoryID: testCase.expectedCategory, RuleID: testCase.expectedRuleID, Phrase: testCase.expectedPhrase}}
+			expectedMatches := []types.PolicyRuleMatch{{CategoryID: testCase.expectedCategory, RuleID: testCase.expectedRuleID, Phrase: testCase.expectedPhrase}}
 			if !reflect.DeepEqual(matches, expectedMatches) {
 				t.Errorf("expected %+v, got %+v", expectedMatches, matches)
 			}

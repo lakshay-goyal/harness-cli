@@ -5,9 +5,9 @@ import (
 	"testing"
 
 	verify "harness_cli/internal/services/verify"
+	"harness_cli/internal/types"
 
 	"harness_cli/internal/models/designmodels"
-	"harness_cli/internal/services/lintrules"
 )
 
 // lintIndexEditingRule is a rule that deletes and adds keys in the index it is given.
@@ -16,7 +16,7 @@ type lintIndexEditingRule struct {
 }
 
 // Check edits the input's map, then remembers the input.
-func (rule *lintIndexEditingRule) Check(input lintrules.LintInput) []designmodels.LintFinding {
+func (rule *lintIndexEditingRule) Check(input types.LintInput) []designmodels.LintFinding {
 	if input.TestIndex != nil {
 		delete(input.TestIndex, "SC1")
 		input.TestIndex["EDITED"] = []string{"x"}
@@ -30,15 +30,15 @@ func TestWithTestIndexWrapsRulesAndFillsOnlyAnEmptyIndex(t *testing.T) {
 	index := map[string][]string{"SC1": {"L1:guard"}}
 	innerRule := &fakeLintRule{identifier: "L0-07"}
 
-	wrappedRules := verify.WithTestIndex([]lintrules.Rule{innerRule}, index)
+	wrappedRules := verify.WithTestIndex([]types.Rule{innerRule}, index)
 
 	if len(wrappedRules) != 1 || wrappedRules[0].ID() != "L0-07" || wrappedRules[0].Title() != "fake-L0-07" {
 		t.Fatalf("expected one wrapped rule that keeps ID and Title, got %+v", wrappedRules)
 	}
-	wrappedRules[0].Check(lintrules.LintInput{})
-	wrappedRules[0].Check(lintrules.LintInput{TestIndex: map[string][]string{}})
+	wrappedRules[0].Check(types.LintInput{})
+	wrappedRules[0].Check(types.LintInput{TestIndex: map[string][]string{}})
 	ownIndex := map[string][]string{"SC9": {"L1:other"}}
-	wrappedRules[0].Check(lintrules.LintInput{TestIndex: ownIndex})
+	wrappedRules[0].Check(types.LintInput{TestIndex: ownIndex})
 	if len(innerRule.seenInputs) != 3 {
 		t.Fatalf("expected 3 calls, got %d", len(innerRule.seenInputs))
 	}
@@ -49,8 +49,8 @@ func TestWithTestIndexWrapsRulesAndFillsOnlyAnEmptyIndex(t *testing.T) {
 		t.Errorf("expected the input's own index to be kept, got %v", innerRule.seenInputs[2].TestIndex)
 	}
 
-	unchangedRules := verify.WithTestIndex([]lintrules.Rule{innerRule}, map[string][]string{})
-	if len(unchangedRules) != 1 || unchangedRules[0] != lintrules.Rule(innerRule) {
+	unchangedRules := verify.WithTestIndex([]types.Rule{innerRule}, map[string][]string{})
+	if len(unchangedRules) != 1 || unchangedRules[0] != types.Rule(innerRule) {
 		t.Errorf("expected an empty index to return the rules unchanged, got %+v", unchangedRules)
 	}
 }
@@ -59,10 +59,10 @@ func TestWithTestIndexWrapsRulesAndFillsOnlyAnEmptyIndex(t *testing.T) {
 func TestWithTestIndexDoesNotShareTheMapWithTheRule(t *testing.T) {
 	index := map[string][]string{"SC1": {"L1:guard"}}
 	editingRule := &lintIndexEditingRule{fakeLintRule: fakeLintRule{identifier: "L0-07"}}
-	wrappedRules := verify.WithTestIndex([]lintrules.Rule{editingRule}, index)
+	wrappedRules := verify.WithTestIndex([]types.Rule{editingRule}, index)
 
-	wrappedRules[0].Check(lintrules.LintInput{})
-	wrappedRules[0].Check(lintrules.LintInput{})
+	wrappedRules[0].Check(types.LintInput{})
+	wrappedRules[0].Check(types.LintInput{})
 
 	expected := map[string][]string{"SC1": {"L1:guard"}}
 	if !reflect.DeepEqual(index, expected) {

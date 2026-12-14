@@ -11,6 +11,7 @@ import (
 	"time"
 
 	simulaterepositories "harness_cli/internal/repositories/simulaterepositories"
+	"harness_cli/internal/types"
 
 	"harness_cli/internal/apperrors/sharederrors"
 	"harness_cli/internal/apperrors/simulateerrors"
@@ -77,7 +78,7 @@ func simulationRepositoryTranscriptLine(fire string) string {
 }
 
 // simulationRepositoryWriteOutputs writes the given harness files of the test run into the store.
-func simulationRepositoryWriteOutputs(t *testing.T, store storage.FileStore, files map[string]string) {
+func simulationRepositoryWriteOutputs(t *testing.T, store types.FileStore, files map[string]string) {
 	t.Helper()
 
 	for fileName, content := range files {
@@ -436,7 +437,7 @@ func TestFindNodeInputsReadsRecordsInFileOrder(t *testing.T) {
 	if missingErr != nil || len(missingRecords) != 0 {
 		t.Errorf("expected a missing file to be empty and nil, got %d records and %v", len(missingRecords), missingErr)
 	}
-	if _, isReader := simulaterepositories.NewSimulationRepository(store, nil).(simulaterepositories.SimulationNodeInputReader); !isReader {
+	if _, isReader := simulaterepositories.NewSimulationRepository(store, nil).(types.SimulationNodeInputReader); !isReader {
 		t.Error("expected the S44 simulation repository to implement SimulationNodeInputReader too")
 	}
 }

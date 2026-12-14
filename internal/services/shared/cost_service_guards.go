@@ -7,18 +7,18 @@ import (
 	"strings"
 	"time"
 
-	"harness_cli/internal/adapters/eventadapters"
 	"harness_cli/internal/apperrors/sharederrors"
 	"harness_cli/internal/models/designmodels"
 	"harness_cli/internal/models/intakemodels"
 	"harness_cli/internal/models/sharedmodels"
+	"harness_cli/internal/types"
 )
 
 // costPriceDateLayout is how prices_as_of is written: 2026-11-03.
 const costPriceDateLayout = "2006-01-02"
 
 // guardUsage refuses a usage with a blank model or a negative token count.
-func guardUsage(usage eventadapters.Usage) error {
+func guardUsage(usage types.Usage) error {
 	if strings.TrimSpace(usage.Model) == "" {
 		return sharederrors.NewErrInvalidUsage("model", "is blank")
 	}

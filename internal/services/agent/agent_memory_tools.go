@@ -6,7 +6,7 @@ import (
 	"fmt"
 
 	"harness_cli/internal/requests"
-	"harness_cli/internal/services/shared"
+	"harness_cli/internal/types"
 )
 
 // Descriptions and schemas of the memory tools.
@@ -32,7 +32,7 @@ type rememberArguments struct {
 }
 
 // remember saves one memory entry and says whether it was new or replaced an older one.
-func (toolbox *Toolbox) remember(_ context.Context, arguments json.RawMessage, _ shared.Prompter) (any, error) {
+func (toolbox *Toolbox) remember(_ context.Context, arguments json.RawMessage, _ types.Prompter) (any, error) {
 	var input rememberArguments
 	if err := decodeToolArguments("remember", arguments, &input); err != nil {
 		return nil, err
@@ -56,7 +56,7 @@ type forgetMemoryArguments struct {
 }
 
 // forgetMemory deletes one memory entry.
-func (toolbox *Toolbox) forgetMemory(_ context.Context, arguments json.RawMessage, _ shared.Prompter) (any, error) {
+func (toolbox *Toolbox) forgetMemory(_ context.Context, arguments json.RawMessage, _ types.Prompter) (any, error) {
 	var input forgetMemoryArguments
 	if err := decodeToolArguments("forget_memory", arguments, &input); err != nil {
 		return nil, err
@@ -69,7 +69,7 @@ func (toolbox *Toolbox) forgetMemory(_ context.Context, arguments json.RawMessag
 }
 
 // memoryService returns the toolbox's memory, or one that saves nothing when the toolbox was built without one.
-func (toolbox *Toolbox) memoryService() MemoryService {
+func (toolbox *Toolbox) memoryService() types.MemoryService {
 	if toolbox.dependencies.MemoryService == nil {
 		return noMemoryService{}
 	}

@@ -10,11 +10,11 @@ import (
 	"harness_cli/internal/models/sharedmodels"
 	"harness_cli/internal/models/verifymodels"
 	"harness_cli/internal/requests"
-	"harness_cli/internal/services/shared"
+	"harness_cli/internal/types"
 )
 
 // guardAcceptanceInput checks the run id format and that a prompter is present, before any file is read.
-func guardAcceptanceInput(simulationRunID string, prompter shared.Prompter) error {
+func guardAcceptanceInput(simulationRunID string, prompter types.Prompter) error {
 	if err := guardGivenRunIDFormat(simulationRunID); err != nil {
 		return err
 	}
@@ -22,7 +22,7 @@ func guardAcceptanceInput(simulationRunID string, prompter shared.Prompter) erro
 }
 
 // guardPrompterIsPresent refuses a missing prompter before any file is read.
-func guardPrompterIsPresent(prompter shared.Prompter) error {
+func guardPrompterIsPresent(prompter types.Prompter) error {
 	if prompter == nil {
 		return sharederrors.NewErrInvalidInput("prompter", "is required")
 	}

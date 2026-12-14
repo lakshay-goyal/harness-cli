@@ -7,37 +7,16 @@ import (
 
 	"harness_cli/internal/apperrors/sharederrors"
 	"harness_cli/internal/models/sharedmodels"
-	"harness_cli/internal/repositories/sharedrepositories"
+	"harness_cli/internal/types"
 	"harness_cli/internal/validators"
 )
 
 // AuditAuthorForge is the "by" of audit entries Forge writes on its own.
 const AuditAuthorForge = "forge"
 
-// PhaseService moves the project through its phases. It is used by one goroutine at a time (D23):
-// each method loads, changes and saves state.json, so callers never call it from RunBounded workers.
-type PhaseService interface {
-	// CurrentState returns the saved project state, upgraded to the current version.
-	CurrentState() (*sharedmodels.ProjectState, error)
-	// StartPhase starts a phase, or resumes it when it is already running.
-	StartPhase(phase sharedmodels.ProjectPhase) error
-	// RecordGate saves one gate decision for a running phase.
-	RecordGate(gate sharedmodels.GateRecord) error
-	// CompletePhase marks a running phase passed once its gate is approved for this run.
-	CompletePhase(phase sharedmodels.ProjectPhase) error
-	// BlockPhase stops a running phase with a reason.
-	BlockPhase(phase sharedmodels.ProjectPhase, reason string) error
-	// AddBuildCost adds an amount in US dollars to the project's build cost.
-	AddBuildCost(costUSD float64) error
-	// AppendAudit adds one entry to .forge/audit.jsonl.
-	AppendAudit(entry sharedmodels.AuditEntry) error
-	// ListAudit returns every audit entry, oldest first.
-	ListAudit() ([]sharedmodels.AuditEntry, error)
-}
-
 type phaseService struct {
-	projectRepository sharedrepositories.ProjectRepository
-	auditRepository   sharedrepositories.AuditRepository
+	projectRepository types.ProjectRepository
+	auditRepository   types.AuditRepository
 	logger            *slog.Logger
 	currentTime       func() time.Time
 }
@@ -45,11 +24,11 @@ type phaseService struct {
 // NewPhaseService is the factory for PhaseService. Every dependency is passed in, so tests
 // can give it an in-memory store and a clock they control.
 func NewPhaseService(
-	projectRepository sharedrepositories.ProjectRepository,
-	auditRepository sharedrepositories.AuditRepository,
+	projectRepository types.ProjectRepository,
+	auditRepository types.AuditRepository,
 	logger *slog.Logger,
 	currentTime func() time.Time,
-) PhaseService {
+) types.PhaseService {
 	return &phaseService{
 		projectRepository: projectRepository,
 		auditRepository:   auditRepository,

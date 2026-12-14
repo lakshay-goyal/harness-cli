@@ -5,13 +5,14 @@ import (
 	"strings"
 
 	"harness_cli/internal/adapters/openrouteradapters"
+	"harness_cli/internal/types"
 )
 
 // OffloadOldToolResults moves every big tool result except the newest recentToolResultsKept into a
 // .forge/context/ file and leaves a pointer with a short preview, so nothing is lost. A result that looks like it
 // holds a secret is never written to disk; it stays for clearOldToolResults. Without a ContextRepository or a
 // SecretScanner nothing is moved. It returns how many results it moved.
-func (service *AgentServiceImpl) OffloadOldToolResults(session *Session) int {
+func (service *AgentServiceImpl) OffloadOldToolResults(session *types.Session) int {
 	if service.dependencies.ContextRepository == nil || service.dependencies.SecretScanner == nil {
 		return 0
 	}
@@ -41,7 +42,7 @@ func (service *AgentServiceImpl) OffloadOldToolResults(session *Session) int {
 // offloadToolResult saves one result and replaces it with the pointer. It reports false, and leaves the result
 // as it was, when the result looks like it holds a secret, the pointer would not be shorter, or the file cannot
 // be written.
-func (service *AgentServiceImpl) offloadToolResult(sessionID string, toolName string, message *openrouteradapters.ChatMessage) bool {
+func (service *AgentServiceImpl) offloadToolResult(sessionID string, toolName string, message *types.ChatMessage) bool {
 	if len(service.dependencies.SecretScanner.FindLiteralSecrets(message.Content)) > 0 {
 		return false
 	}

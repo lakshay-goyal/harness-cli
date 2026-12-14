@@ -11,6 +11,7 @@ import (
 	"harness_cli/internal/models/sharedmodels"
 	"harness_cli/internal/repositories/researchrepositories"
 	"harness_cli/internal/services/shared"
+	"harness_cli/internal/types"
 )
 
 // ablatedResearchBrief is the brief.md the no-research ablation saves (S75 §4.4).
@@ -31,7 +32,7 @@ type noResearchGapService struct {
 
 // NewAblatedGapService returns a GapService that writes empty research artifacts and never calls an agent.
 // Only models.AblationNoResearch is accepted; any other name returns ErrInvalidInput field "ablation".
-func NewAblatedGapService(dependencies GapDependencies, ablation string, logger *slog.Logger, currentTime func() time.Time) (GapService, error) {
+func NewAblatedGapService(dependencies types.GapDependencies, ablation string, logger *slog.Logger, currentTime func() time.Time) (types.GapService, error) {
 	if ablation != benchmodels.AblationNoResearch {
 		return nil, shared.NewErrUnknownAblation()
 	}
@@ -49,7 +50,7 @@ func (service *noResearchGapService) AnalyzeGaps(ctx context.Context) (*research
 }
 
 // LoadOrAnalyzeGaps returns the saved analysis, or saves the empty research when none is saved or refresh is true.
-func (service *noResearchGapService) LoadOrAnalyzeGaps(ctx context.Context, refresh bool) (GapAnalysis, error) {
+func (service *noResearchGapService) LoadOrAnalyzeGaps(ctx context.Context, refresh bool) (types.GapAnalysis, error) {
 	// 1. --refresh always writes the empty research again.
 	if refresh {
 		return service.saveEmptyResearch()
@@ -58,7 +59,7 @@ func (service *noResearchGapService) LoadOrAnalyzeGaps(ctx context.Context, refr
 	// 2. Without a saved gaps.json nothing was written yet, so write it now.
 	savedGaps, found, err := service.gapService.findSavedGaps()
 	if err != nil {
-		return GapAnalysis{}, err
+		return types.GapAnalysis{}, err
 	}
 	if !found {
 		return service.saveEmptyResearch()
@@ -69,7 +70,7 @@ func (service *noResearchGapService) LoadOrAnalyzeGaps(ctx context.Context, refr
 }
 
 // DecideGaps records the gaps_acknowledged gate as decided by Forge under the ablation; it asks the user nothing.
-func (service *noResearchGapService) DecideGaps(prompter shared.Prompter) error {
+func (service *noResearchGapService) DecideGaps(prompter types.Prompter) error {
 	// 1. Load the saved gaps; without gaps.json there is nothing to decide.
 	gapList, err := service.gapService.loadGapsToDecide()
 	if err != nil {
@@ -95,14 +96,14 @@ func (service *noResearchGapService) LoadSavedGaps() (*researchmodels.GapList, e
 }
 
 // saveEmptyResearch saves reference.json, brief.md and gaps.json, in that order, with no steps and no gaps.
-func (service *noResearchGapService) saveEmptyResearch() (GapAnalysis, error) {
+func (service *noResearchGapService) saveEmptyResearch() (types.GapAnalysis, error) {
 	reference := &researchmodels.ReferenceWorkflow{SchemaVersion: researchmodels.CurrentReferenceWorkflowSchemaVersion, Steps: []researchmodels.ReferenceStep{}}
 	gapList := &researchmodels.GapList{SchemaVersion: researchmodels.CurrentGapListSchemaVersion, Gaps: []researchmodels.Gap{}}
 	if err := service.saveEmptyResearchFiles(reference, gapList); err != nil {
-		return GapAnalysis{}, err
+		return types.GapAnalysis{}, err
 	}
 	service.gapService.logger.Info("ablation applied", "ablation", benchmodels.AblationNoResearch, "skipped", "gap_analysis")
-	return GapAnalysis{Reference: reference, Gaps: gapList, Claims: []researchmodels.Claim{}}, nil
+	return types.GapAnalysis{Reference: reference, Gaps: gapList, Claims: []researchmodels.Claim{}}, nil
 }
 
 // saveEmptyResearchFiles saves reference.json, then brief.md, then gaps.json (gaps last, as S37 D09), so a run that
@@ -119,20 +120,20 @@ func (service *noResearchGapService) saveEmptyResearchFiles(reference *researchm
 }
 
 // loadSavedAnalysis loads reference.json and the cited claims that go with the saved gaps.json.
-func (service *noResearchGapService) loadSavedAnalysis(savedGaps *researchmodels.GapList) (GapAnalysis, error) {
+func (service *noResearchGapService) loadSavedAnalysis(savedGaps *researchmodels.GapList) (types.GapAnalysis, error) {
 	reference, err := service.gapService.loadGapReference()
 	if err != nil {
-		return GapAnalysis{}, err
+		return types.GapAnalysis{}, err
 	}
 	citedClaims, err := service.gapService.loadCitedGapClaims(reference, savedGaps)
 	if err != nil {
-		return GapAnalysis{}, err
+		return types.GapAnalysis{}, err
 	}
 	researchPassed, err := service.gapService.researchHasPassed()
 	if err != nil {
-		return GapAnalysis{}, err
+		return types.GapAnalysis{}, err
 	}
-	return GapAnalysis{Reference: reference, Gaps: savedGaps, Claims: citedClaims, ResearchPassed: researchPassed}, nil
+	return types.GapAnalysis{Reference: reference, Gaps: savedGaps, Claims: citedClaims, ResearchPassed: researchPassed}, nil
 }
 
 // approveNoResearchGate appends the audit entry, records the ablated gate and completes research.

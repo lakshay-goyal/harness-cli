@@ -12,7 +12,6 @@ import (
 	"testing"
 	"testing/fstest"
 
-	compiletarget "harness_cli/compile-target"
 	agentsdk "harness_cli/compile-target/agent-sdk"
 	"harness_cli/internal/apperrors/builderrors"
 	"harness_cli/internal/assets"
@@ -21,6 +20,7 @@ import (
 	"harness_cli/internal/models/intakemodels"
 	"harness_cli/internal/storage"
 	"harness_cli/internal/testutil"
+	"harness_cli/internal/types"
 )
 
 // agentSDKJobSearchPrompt holds every character that could break a template, a quote or a script tag (E19).
@@ -102,7 +102,7 @@ func agentSDKSmallTemplatesWith(templatePath string, content string) fstest.MapF
 }
 
 // newAgentSDKTargetForTest builds the agent-sdk target on given templates and the fixed hash.
-func newAgentSDKTargetForTest(t *testing.T, templateFiles fs.FS) compiletarget.CompileTarget {
+func newAgentSDKTargetForTest(t *testing.T, templateFiles fs.FS) types.CompileTarget {
 	t.Helper()
 
 	target, err := agentsdk.NewTarget(templateFiles, typeScriptTargetFixedHash)
@@ -113,7 +113,7 @@ func newAgentSDKTargetForTest(t *testing.T, templateFiles fs.FS) compiletarget.C
 }
 
 // newAgentSDKRealTargetForTest builds the agent-sdk target on the embedded templates.
-func newAgentSDKRealTargetForTest(t *testing.T) compiletarget.CompileTarget {
+func newAgentSDKRealTargetForTest(t *testing.T) types.CompileTarget {
 	t.Helper()
 
 	target, err := agentsdk.NewTarget(assets.AgentSDKTemplateFiles, typeScriptTargetFixedHash)
@@ -124,7 +124,7 @@ func newAgentSDKRealTargetForTest(t *testing.T) compiletarget.CompileTarget {
 }
 
 // agentSDKCompileOrFail compiles a spec on the embedded templates into a fresh memory store.
-func agentSDKCompileOrFail(t *testing.T, spec *designmodels.WorkflowSpec) (buildmodels.CompileResult, storage.FileStore) {
+func agentSDKCompileOrFail(t *testing.T, spec *designmodels.WorkflowSpec) (buildmodels.CompileResult, types.FileStore) {
 	t.Helper()
 
 	outputStore := storage.NewMemoryFileStore()
@@ -139,7 +139,7 @@ func agentSDKCompileOrFail(t *testing.T, spec *designmodels.WorkflowSpec) (build
 const agentSDKDefinitionLinePrefix = "export const definition: AgentDefinition = "
 
 // agentSDKDefinitionOf reads the definition JSON out of the compiled src/agent.ts.
-func agentSDKDefinitionOf(t *testing.T, outputStore storage.FileStore) map[string]any {
+func agentSDKDefinitionOf(t *testing.T, outputStore types.FileStore) map[string]any {
 	t.Helper()
 
 	agentFile := typeScriptTargetReadFile(t, outputStore, "src/agent.ts")

@@ -15,8 +15,8 @@ import (
 	"time"
 
 	research "harness_cli/internal/services/research"
+	"harness_cli/internal/types"
 
-	"harness_cli/internal/adapters/judgeadapters"
 	"harness_cli/internal/adapters/webadapters"
 	"harness_cli/internal/apperrors/researcherrors"
 	"harness_cli/internal/apperrors/sharederrors"
@@ -38,14 +38,14 @@ const (
 // quoteVerifierFakeFetcher serves text/plain pages from a map and records every fetch.
 // Pages and failures are keyed by URL without the fragment.
 type quoteVerifierFakeFetcher struct {
-	pages       map[string]webadapters.FetchedPage
+	pages       map[string]types.FetchedPage
 	failures    map[string]error
 	fetchedURLs []string
 	beforeFetch func(pageURL string) // optional hook, for example to cancel the run mid-fetch
 }
 
 func newQuoteVerifierFakeFetcher() *quoteVerifierFakeFetcher {
-	return &quoteVerifierFakeFetcher{pages: map[string]webadapters.FetchedPage{}, failures: map[string]error{}}
+	return &quoteVerifierFakeFetcher{pages: map[string]types.FetchedPage{}, failures: map[string]error{}}
 }
 
 // addPage serves text at pageURL with no redirect.
@@ -55,7 +55,7 @@ func (fetcher *quoteVerifierFakeFetcher) addPage(pageURL string, text string) {
 
 // addRedirectedPage serves text at pageURL as if the last redirect ended at finalURL.
 func (fetcher *quoteVerifierFakeFetcher) addRedirectedPage(pageURL string, finalURL string, text string) {
-	fetcher.pages[pageURL] = webadapters.FetchedPage{
+	fetcher.pages[pageURL] = types.FetchedPage{
 		RequestedURL: pageURL,
 		FinalURL:     finalURL,
 		StatusCode:   200,
@@ -69,21 +69,21 @@ func (fetcher *quoteVerifierFakeFetcher) addFailure(pageURL string, err error) {
 	fetcher.failures[pageURL] = err
 }
 
-func (fetcher *quoteVerifierFakeFetcher) Fetch(ctx context.Context, pageURL string) (webadapters.FetchedPage, error) {
+func (fetcher *quoteVerifierFakeFetcher) Fetch(ctx context.Context, pageURL string) (types.FetchedPage, error) {
 	fetcher.fetchedURLs = append(fetcher.fetchedURLs, pageURL)
 	if fetcher.beforeFetch != nil {
 		fetcher.beforeFetch(pageURL)
 	}
 	if err := ctx.Err(); err != nil {
-		return webadapters.FetchedPage{}, err
+		return types.FetchedPage{}, err
 	}
 	pageKey, _, _ := strings.Cut(pageURL, "#")
 	if failure, failing := fetcher.failures[pageKey]; failing {
-		return webadapters.FetchedPage{}, failure
+		return types.FetchedPage{}, failure
 	}
 	page, known := fetcher.pages[pageKey]
 	if !known {
-		return webadapters.FetchedPage{}, researcherrors.NewErrPageFetchRefused(pageURL, researcherrors.FetchRefusedHTTPStatus, "404")
+		return types.FetchedPage{}, researcherrors.NewErrPageFetchRefused(pageURL, researcherrors.FetchRefusedHTTPStatus, "404")
 	}
 	return page, nil
 }
@@ -99,20 +99,20 @@ type quoteVerifierJudgeAnswer struct {
 // With no answers it always answers supports.
 type quoteVerifierRecordingJudge struct {
 	answers     []quoteVerifierJudgeAnswer
-	requests    []judgeadapters.JudgeRequest
+	requests    []types.JudgeRequest
 	duringJudge func() // optional hook, run after the request is recorded
 }
 
-func (judge *quoteVerifierRecordingJudge) Judge(ctx context.Context, request judgeadapters.JudgeRequest) (judgeadapters.JudgeResult, error) {
+func (judge *quoteVerifierRecordingJudge) Judge(ctx context.Context, request types.JudgeRequest) (types.JudgeResult, error) {
 	judge.requests = append(judge.requests, request)
 	if judge.duringJudge != nil {
 		judge.duringJudge()
 	}
 	answer := judge.currentAnswer()
 	if answer.err != nil {
-		return judgeadapters.JudgeResult{}, answer.err
+		return types.JudgeResult{}, answer.err
 	}
-	return judgeadapters.JudgeResult{VerdictJSON: json.RawMessage(answer.verdictJSON), ModelFamily: "codex", FellBack: answer.fellBack}, nil
+	return types.JudgeResult{VerdictJSON: json.RawMessage(answer.verdictJSON), ModelFamily: "codex", FellBack: answer.fellBack}, nil
 }
 
 func (judge *quoteVerifierRecordingJudge) currentAnswer() quoteVerifierJudgeAnswer {
@@ -128,18 +128,18 @@ func (judge *quoteVerifierRecordingJudge) currentAnswer() quoteVerifierJudgeAnsw
 
 // quoteVerifierRig is a real quote verifier on a store, with a fake fetcher, a recording judge and a log buffer.
 type quoteVerifierRig struct {
-	fileStore storage.FileStore
+	fileStore types.FileStore
 	fetcher   *quoteVerifierFakeFetcher
 	judge     *quoteVerifierRecordingJudge
 	logOutput *bytes.Buffer
-	service   research.QuoteVerifierService
+	service   types.QuoteVerifierService
 }
 
-func newQuoteVerifierRig(fileStore storage.FileStore) *quoteVerifierRig {
+func newQuoteVerifierRig(fileStore types.FileStore) *quoteVerifierRig {
 	return newQuoteVerifierRigWithClock(fileStore, testutil.FixedClock())
 }
 
-func newQuoteVerifierRigWithClock(fileStore storage.FileStore, clock func() time.Time) *quoteVerifierRig {
+func newQuoteVerifierRigWithClock(fileStore types.FileStore, clock func() time.Time) *quoteVerifierRig {
 	rig := &quoteVerifierRig{
 		fileStore: fileStore,
 		fetcher:   newQuoteVerifierFakeFetcher(),
@@ -153,7 +153,7 @@ func newQuoteVerifierRigWithClock(fileStore storage.FileStore, clock func() time
 		rig.fetcher,
 		webadapters.NewTextExtractor(nil),
 		rig.judge,
-		research.QuoteVerifierSettings{HelperModel: quoteVerifierHelperModel},
+		types.QuoteVerifierSettings{HelperModel: quoteVerifierHelperModel},
 		logger,
 		clock,
 	)
@@ -198,7 +198,7 @@ func quoteVerifierGuideClaims(rig *quoteVerifierRig, count int) []researchmodels
 }
 
 // quoteVerifierSeedClaims saves existing claims and returns the bytes of claims.jsonl.
-func quoteVerifierSeedClaims(t *testing.T, fileStore storage.FileStore, claims ...researchmodels.Claim) []byte {
+func quoteVerifierSeedClaims(t *testing.T, fileStore types.FileStore, claims ...researchmodels.Claim) []byte {
 	t.Helper()
 	if err := researchrepositories.NewResearchRepository(fileStore).ReplaceClaims(claims); err != nil {
 		t.Fatalf("seeding claims failed: %v", err)
@@ -206,7 +206,7 @@ func quoteVerifierSeedClaims(t *testing.T, fileStore storage.FileStore, claims .
 	return quoteVerifierClaimsBytes(t, fileStore)
 }
 
-func quoteVerifierClaimsBytes(t *testing.T, fileStore storage.FileStore) []byte {
+func quoteVerifierClaimsBytes(t *testing.T, fileStore types.FileStore) []byte {
 	t.Helper()
 	data, err := fileStore.ReadFile(researchrepositories.ResearchClaimsFile)
 	if err != nil {
@@ -216,7 +216,7 @@ func quoteVerifierClaimsBytes(t *testing.T, fileStore storage.FileStore) []byte 
 }
 
 // quoteVerifierRequireClaimsUnchanged fails unless claims.jsonl still holds exactly before.
-func quoteVerifierRequireClaimsUnchanged(t *testing.T, fileStore storage.FileStore, before []byte) {
+func quoteVerifierRequireClaimsUnchanged(t *testing.T, fileStore types.FileStore, before []byte) {
 	t.Helper()
 	if after := quoteVerifierClaimsBytes(t, fileStore); !bytes.Equal(before, after) {
 		t.Errorf("expected claims.jsonl unchanged, got:\n%s", after)
@@ -224,7 +224,7 @@ func quoteVerifierRequireClaimsUnchanged(t *testing.T, fileStore storage.FileSto
 }
 
 // quoteVerifierCheckOne runs CheckClaim and fails on an error.
-func quoteVerifierCheckOne(t *testing.T, rig *quoteVerifierRig, claim researchmodels.Claim) research.ClaimCheck {
+func quoteVerifierCheckOne(t *testing.T, rig *quoteVerifierRig, claim researchmodels.Claim) types.ClaimCheck {
 	t.Helper()
 	check, err := rig.service.CheckClaim(context.Background(), claim)
 	if err != nil {
@@ -827,9 +827,9 @@ type quoteVerifierCancellingExtractor struct {
 	cancel context.CancelFunc
 }
 
-func (extractor *quoteVerifierCancellingExtractor) Extract(ctx context.Context, page webadapters.FetchedPage) (webadapters.ExtractedText, error) {
+func (extractor *quoteVerifierCancellingExtractor) Extract(ctx context.Context, page types.FetchedPage) (types.ExtractedText, error) {
 	extractor.cancel()
-	return webadapters.ExtractedText{}, ctx.Err()
+	return types.ExtractedText{}, ctx.Err()
 }
 
 // T27 (E27 at service level)
@@ -846,7 +846,7 @@ func TestVerifyClaimsStopsWhenCancelledDuringTextExtraction(t *testing.T) {
 		fetcher,
 		&quoteVerifierCancellingExtractor{cancel: cancel},
 		&quoteVerifierRecordingJudge{},
-		research.QuoteVerifierSettings{HelperModel: quoteVerifierHelperModel},
+		types.QuoteVerifierSettings{HelperModel: quoteVerifierHelperModel},
 		testutil.DiscardLogger(),
 		testutil.FixedClock(),
 	)
@@ -1054,7 +1054,7 @@ func quoteVerifierRequireStatusesAndReasons(t *testing.T, claims []researchmodel
 }
 
 // quoteVerifierSavedClaims returns the claims of claims.jsonl in file order.
-func quoteVerifierSavedClaims(t *testing.T, fileStore storage.FileStore) []researchmodels.Claim {
+func quoteVerifierSavedClaims(t *testing.T, fileStore types.FileStore) []researchmodels.Claim {
 	t.Helper()
 	claims, err := researchrepositories.NewResearchRepository(fileStore).FindClaims()
 	if err != nil {
@@ -1073,7 +1073,7 @@ func quoteVerifierClaimIDs(claims []researchmodels.Claim) []string {
 }
 
 // quoteVerifierRequireSeededClaimKept fails unless claims.jsonl still starts with the seeded line, byte for byte.
-func quoteVerifierRequireSeededClaimKept(t *testing.T, fileStore storage.FileStore, seededBytes []byte) {
+func quoteVerifierRequireSeededClaimKept(t *testing.T, fileStore types.FileStore, seededBytes []byte) {
 	t.Helper()
 	if after := quoteVerifierClaimsBytes(t, fileStore); !bytes.HasPrefix(after, seededBytes) {
 		t.Errorf("expected the seeded claim unchanged at the top of claims.jsonl, got:\n%s", after)

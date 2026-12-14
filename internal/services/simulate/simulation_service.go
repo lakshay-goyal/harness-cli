@@ -17,7 +17,6 @@ import (
 	"unicode"
 
 	compiletarget "harness_cli/compile-target"
-	"harness_cli/internal/adapters/processadapters"
 	"harness_cli/internal/apperrors/builderrors"
 	"harness_cli/internal/apperrors/simulateerrors"
 	"harness_cli/internal/cron"
@@ -26,12 +25,10 @@ import (
 	"harness_cli/internal/models/intakemodels"
 	"harness_cli/internal/models/sharedmodels"
 	"harness_cli/internal/models/verifymodels"
-	"harness_cli/internal/repositories/simulaterepositories"
 	"harness_cli/internal/requests"
 	"harness_cli/internal/services/build"
-	"harness_cli/internal/services/design"
-	"harness_cli/internal/services/intake"
 	"harness_cli/internal/services/shared"
+	"harness_cli/internal/types"
 )
 
 // DefaultSimulationHarnessTimeout bounds one harness run when SimulationSettings.HarnessTimeout is not set (D14).
@@ -52,50 +49,20 @@ const (
 	simulationSpecPathForDefault          = ""
 )
 
-// SimulationService runs the L3 simulation: the generated project's harness on a virtual clock, then the
-// ledger assertions over what it wrote.
-type SimulationService interface {
-	// Simulate runs one simulation and returns its L3 layer and run id. It never touches the phase (D01).
-	Simulate(ctx context.Context, request requests.SimulateRequest) (verifymodels.LayerResult, string, error)
-	// SimulatePhase is `forge simulate`: it starts the simulate phase, simulates and blocks the phase on fail or unknown.
-	SimulatePhase(ctx context.Context, request requests.SimulateRequest) (*verifymodels.SimulationRun, error)
-	// FindLatestSimulation returns the newest saved simulation run.
-	FindLatestSimulation() (*verifymodels.SimulationRun, error)
-}
-
-// SimulationDependencies are the services, repository and adapter the simulation service calls.
-type SimulationDependencies struct {
-	PhaseService         shared.PhaseService
-	SpecService          design.SpecService
-	IntentService        intake.IntentService
-	SimulationRepository simulaterepositories.SimulationRepository
-	NodeRunner           processadapters.NodeRunner
-	SecretEnvFileService build.SecretEnvFileService // feature 006; the harness gets the filled .env values; nil skips
-}
-
-// SimulationSettings are the folders, limits and random source of a simulation.
-type SimulationSettings struct {
-	ProjectDirectory string        // absolute FORGE_PROJECT_DIR
-	StateDirectory   string        // absolute FORGE_DIR; must be <ProjectDirectory>/.forge
-	HarnessTimeout   time.Duration // ≤ 0 → DefaultSimulationHarnessTimeout
-	RandomSource     io.Reader     // crypto/rand.Reader in wiring; a fixed reader in tests
-	NodeCommand      string        // FORGE_NODE_COMMAND, used only in node error messages; blank → "node"
-}
-
 type simulationService struct {
-	phaseService         shared.PhaseService
-	specService          design.SpecService
-	intentService        intake.IntentService
-	simulationRepository simulaterepositories.SimulationRepository
-	nodeRunner           processadapters.NodeRunner
-	secretEnvFileService build.SecretEnvFileService
-	settings             SimulationSettings
+	phaseService         types.PhaseService
+	specService          types.SpecService
+	intentService        types.IntentService
+	simulationRepository types.SimulationRepository
+	nodeRunner           types.NodeRunner
+	secretEnvFileService types.SecretEnvFileService
+	settings             types.SimulationSettings
 	logger               *slog.Logger
 	currentTime          func() time.Time
 }
 
 // NewSimulationService is the factory for SimulationService.
-func NewSimulationService(dependencies SimulationDependencies, settings SimulationSettings, logger *slog.Logger, currentTime func() time.Time) SimulationService {
+func NewSimulationService(dependencies types.SimulationDependencies, settings types.SimulationSettings, logger *slog.Logger, currentTime func() time.Time) types.SimulationService {
 	return &simulationService{
 		phaseService:         dependencies.PhaseService,
 		specService:          dependencies.SpecService,
@@ -179,7 +146,7 @@ func (service *simulationService) runSimulation(ctx context.Context, request req
 	if err != nil {
 		return nil, err
 	}
-	window := SimulationWindow{Start: start, End: start.Add(request.WindowDuration()), Location: location}
+	window := types.SimulationWindow{Start: start, End: start.Add(request.WindowDuration()), Location: location}
 	// 5. Save the fault plan before the harness starts, when faults are on.
 	faultPlanPath, err := service.saveFaultPlanWhenAsked(request, spec, runID, window)
 	if err != nil {
@@ -287,7 +254,7 @@ func (service *simulationService) makeRunIdentity() (string, time.Time, error) {
 }
 
 // saveFaultPlanWhenAsked saves the seeded fault plan when faults are on and returns its .forge-relative path.
-func (service *simulationService) saveFaultPlanWhenAsked(request requests.SimulateRequest, spec *designmodels.WorkflowSpec, runID string, window SimulationWindow) (string, error) {
+func (service *simulationService) saveFaultPlanWhenAsked(request requests.SimulateRequest, spec *designmodels.WorkflowSpec, runID string, window types.SimulationWindow) (string, error) {
 	if !request.Faults {
 		return "", nil
 	}
@@ -302,7 +269,7 @@ func (service *simulationService) saveFaultPlanWhenAsked(request requests.Simula
 
 // countSimulationPlannedFires counts the schedule's fire times in (start, end]; 0 when there is no schedule or it
 // does not parse.
-func countSimulationPlannedFires(trigger designmodels.SpecTrigger, window SimulationWindow) int {
+func countSimulationPlannedFires(trigger designmodels.SpecTrigger, window types.SimulationWindow) int {
 	scheduleText := simulationTriggerScheduleText(trigger)
 	if scheduleText == "" {
 		return 0
@@ -326,7 +293,7 @@ func simulationTriggerScheduleText(trigger designmodels.SpecTrigger) string {
 
 // harnessRunRequest builds the one node run of §4.5: `node src/main.ts --simulate …`, no shell involved.
 // Its environment is Forge's own plus the filled .env values (feature 006); nil also means Forge's own.
-func (service *simulationService) harnessRunRequest(request requests.SimulateRequest, runID string, start time.Time, faultPlanPath string, environment []string) processadapters.NodeRunRequest {
+func (service *simulationService) harnessRunRequest(request requests.SimulateRequest, runID string, start time.Time, faultPlanPath string, environment []string) types.NodeRunRequest {
 	arguments := []string{
 		verifymodels.CompiledEntryFile, "--simulate",
 		"--window", request.Window,
@@ -343,13 +310,13 @@ func (service *simulationService) harnessRunRequest(request requests.SimulateReq
 	if timeout <= 0 {
 		timeout = DefaultSimulationHarnessTimeout
 	}
-	return processadapters.NodeRunRequest{Directory: service.settings.ProjectDirectory, Arguments: arguments, Timeout: timeout, Environment: environment}
+	return types.NodeRunRequest{Directory: service.settings.ProjectDirectory, Arguments: arguments, Timeout: timeout, Environment: environment}
 }
 
 // simulationHarnessRun is one harness run: what it printed and wrote, and the error of the run itself, which is
 // judged rather than returned.
 type simulationHarnessRun struct {
-	result   processadapters.NodeRunResult
+	result   types.NodeRunResult
 	runError error
 }
 
@@ -379,7 +346,7 @@ func (service *simulationService) loadSecretEnvironment() (buildmodels.SecretEnv
 }
 
 // newSimulationRun returns the run record before the harness outcome is judged.
-func (service *simulationService) newSimulationRun(request requests.SimulateRequest, runID string, window SimulationWindow, faultPlanPath string) *verifymodels.SimulationRun {
+func (service *simulationService) newSimulationRun(request requests.SimulateRequest, runID string, window types.SimulationWindow, faultPlanPath string) *verifymodels.SimulationRun {
 	return &verifymodels.SimulationRun{
 		SchemaVersion: verifymodels.CurrentSimulationSchemaVersion,
 		RunID:         runID,
@@ -398,7 +365,7 @@ func (service *simulationService) newSimulationRun(request requests.SimulateRequ
 
 // judgeHarnessRun fills the run's exit code, layer, assertions and timeline. Harness problems become a layer
 // status (error_infra or unknown), never an error (D02), and then no assertion runs.
-func (service *simulationService) judgeHarnessRun(run *verifymodels.SimulationRun, harnessResult processadapters.NodeRunResult, runError error, inputs simulationAssertionInputs) {
+func (service *simulationService) judgeHarnessRun(run *verifymodels.SimulationRun, harnessResult types.NodeRunResult, runError error, inputs simulationAssertionInputs) {
 	run.HarnessExitCode = harnessResult.ExitCode
 	problemStatus, problemNote := describeSimulationHarnessProblem(harnessResult, runError)
 	if problemNote != "" {
@@ -421,7 +388,7 @@ func (service *simulationService) judgeHarnessRun(run *verifymodels.SimulationRu
 }
 
 // describeSimulationHarnessProblem returns the layer status and note for a runner error or a non-zero exit, or "" for exit 0.
-func describeSimulationHarnessProblem(harnessResult processadapters.NodeRunResult, runError error) (sharedmodels.CheckStatus, string) {
+func describeSimulationHarnessProblem(harnessResult types.NodeRunResult, runError error) (sharedmodels.CheckStatus, string) {
 	if runError != nil {
 		return sharedmodels.CheckStatusErrorInfra, "the harness could not run: " + cleanSimulationNoteText(runError.Error())
 	}
@@ -547,7 +514,7 @@ func simulationSettingsNote(run *verifymodels.SimulationRun) string {
 }
 
 // buildSimulationTimeline makes one "it would …" entry per ledger entry, in file order, in the workflow's zone.
-func buildSimulationTimeline(entries []verifymodels.LedgerEntry, window SimulationWindow) []verifymodels.TimelineEntry {
+func buildSimulationTimeline(entries []verifymodels.LedgerEntry, window types.SimulationWindow) []verifymodels.TimelineEntry {
 	timeline := []verifymodels.TimelineEntry{}
 	for _, entry := range entries {
 		timeline = append(timeline, verifymodels.TimelineEntry{

@@ -8,6 +8,7 @@ import (
 	"testing"
 
 	shared "harness_cli/internal/services/shared"
+	"harness_cli/internal/types"
 
 	"harness_cli/internal/apperrors/sharederrors"
 	"harness_cli/internal/models/sharedmodels"
@@ -16,7 +17,7 @@ import (
 )
 
 // testGateSettings is a project in /proj with its forge folder at /proj/.forge.
-var testGateSettings = shared.ToolGateSettings{ProjectDirectory: "/proj", ForgeDirectory: "/proj/.forge"}
+var testGateSettings = types.ToolGateSettings{ProjectDirectory: "/proj", ForgeDirectory: "/proj/.forge"}
 
 // errResolverFailed is the failure the fake symlink resolver returns.
 var errResolverFailed = errors.New("resolver failed")
@@ -140,8 +141,8 @@ func withEffectClass(request sharedmodels.ToolCallRequest, effectClass string) s
 // gateDecisionCase is one row of a decision table.
 type gateDecisionCase struct {
 	name            string
-	profileService  shared.ProfileService
-	settings        *shared.ToolGateSettings
+	profileService  types.ProfileService
+	settings        *types.ToolGateSettings
 	resolver        func(string) (string, error)
 	request         sharedmodels.ToolCallRequest
 	expectedAllow   bool
@@ -186,12 +187,12 @@ func assertDecisionForTest(t *testing.T, decision sharedmodels.ToolCallDecision,
 
 // T19 (R10–R19; E08–E28; finder E11, E15–E19, E21, E26, E28–E34, E37): one row per rule and edge case.
 func TestDecideToolCallDecisionTable(t *testing.T) {
-	relativeProject := shared.ToolGateSettings{ProjectDirectory: "proj", ForgeDirectory: "/proj/.forge"}
-	blankProject := shared.ToolGateSettings{ProjectDirectory: "", ForgeDirectory: "/proj/.forge"}
-	blankForge := shared.ToolGateSettings{ProjectDirectory: "/proj", ForgeDirectory: "  "}
-	relativeForge := shared.ToolGateSettings{ProjectDirectory: "/proj", ForgeDirectory: ".forge"}
-	separateForge := shared.ToolGateSettings{ProjectDirectory: "/proj", ForgeDirectory: "/data/forge"}
-	macTemporaryProject := shared.ToolGateSettings{ProjectDirectory: "/var/x", ForgeDirectory: "/var/x/.forge"}
+	relativeProject := types.ToolGateSettings{ProjectDirectory: "proj", ForgeDirectory: "/proj/.forge"}
+	blankProject := types.ToolGateSettings{ProjectDirectory: "", ForgeDirectory: "/proj/.forge"}
+	blankForge := types.ToolGateSettings{ProjectDirectory: "/proj", ForgeDirectory: "  "}
+	relativeForge := types.ToolGateSettings{ProjectDirectory: "/proj", ForgeDirectory: ".forge"}
+	separateForge := types.ToolGateSettings{ProjectDirectory: "/proj", ForgeDirectory: "/data/forge"}
+	macTemporaryProject := types.ToolGateSettings{ProjectDirectory: "/var/x", ForgeDirectory: "/var/x/.forge"}
 
 	allowingBuilder := builderProfileForTest()
 	allowingBuilder.ExternalWrites = sharedmodels.ExternalWritesAllow
@@ -359,7 +360,7 @@ func TestDecideToolCallDeniesWhenProfileServiceFails(t *testing.T) {
 	failingRepositoryService := newTestProfileService(unreadableOverrideFileStore{})
 	testCases := []struct {
 		name           string
-		profileService shared.ProfileService
+		profileService types.ProfileService
 		expectedRule   string
 	}{
 		{name: "catalog cannot load", profileService: fakeProfileService{catalogError: sharederrors.NewErrLoadingToolCatalog(testutil.ErrDiskFull)}, expectedRule: sharedmodels.RuleCatalogUnavailable},

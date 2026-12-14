@@ -4,7 +4,6 @@ import (
 	"context"
 	"errors"
 	"fmt"
-	"log/slog"
 	"path/filepath"
 	"sort"
 	"strings"
@@ -17,15 +16,8 @@ import (
 	"harness_cli/internal/models/researchmodels"
 	"harness_cli/internal/models/sharedmodels"
 	"harness_cli/internal/repositories/benchrepositories"
-	"harness_cli/internal/services/intake"
-	"harness_cli/internal/services/shared"
+	"harness_cli/internal/types"
 )
-
-// PromoteRecipesRequest holds the command's input. The guard checks it (R23).
-type PromoteRecipesRequest struct {
-	ExtraProjectDirectories []string // absolute, from --from
-	MinimumRuns             int      // --min-runs, default DefaultMinimumRuns
-}
 
 // Limits and defaults of recipe promotion.
 const (
@@ -38,32 +30,9 @@ const (
 	DefaultRejectReason   = "rejected by reviewer"
 )
 
-// RecipePromotionService finds recurring verified claims and runs the human review of recipe proposals.
-type RecipePromotionService interface {
-	DetectProposals(ctx context.Context, request PromoteRecipesRequest) (benchmodels.RecipePromotionResult, error)
-	ReviewProposals(ctx context.Context, prompter shared.Prompter) ([]benchmodels.ProposalDecision, error)
-	// PromoteRecipes runs DetectProposals then ReviewProposals and joins the results.
-	PromoteRecipes(ctx context.Context, request PromoteRecipesRequest, prompter shared.Prompter) (benchmodels.RecipePromotionResult, error)
-}
-
-// RecipePromotionDependencies holds everything the service needs, built once by the factory.
-type RecipePromotionDependencies struct {
-	RecipeService             intake.RecipeService
-	ProposalRepository        benchrepositories.ProposalRepository
-	ProjectEvidenceRepository benchrepositories.ProjectEvidenceRepository
-	CurrentTime               func() time.Time
-	Logger                    *slog.Logger
-}
-
-// RecipePromotionSettings holds the folders of the current project.
-type RecipePromotionSettings struct {
-	CurrentProjectDirectory string // absolute
-	CurrentForgeDirectory   string // absolute
-}
-
 type recipePromotionService struct {
-	dependencies RecipePromotionDependencies
-	settings     RecipePromotionSettings
+	dependencies types.RecipePromotionDependencies
+	settings     types.RecipePromotionSettings
 }
 
 // recipePromotionCandidate is one recurring claim while it is being counted.
@@ -77,12 +46,12 @@ type recipePromotionCandidate struct {
 }
 
 // NewRecipePromotionService creates the service.
-func NewRecipePromotionService(dependencies RecipePromotionDependencies, settings RecipePromotionSettings) RecipePromotionService {
+func NewRecipePromotionService(dependencies types.RecipePromotionDependencies, settings types.RecipePromotionSettings) types.RecipePromotionService {
 	return &recipePromotionService{dependencies: dependencies, settings: settings}
 }
 
 // PromoteRecipes is the feature behind `forge recipes promote`: find proposals, then ask the human.
-func (service *recipePromotionService) PromoteRecipes(ctx context.Context, request PromoteRecipesRequest, prompter shared.Prompter) (benchmodels.RecipePromotionResult, error) {
+func (service *recipePromotionService) PromoteRecipes(ctx context.Context, request types.PromoteRecipesRequest, prompter types.Prompter) (benchmodels.RecipePromotionResult, error) {
 	// 1. Find recurring claims and write proposals.
 	result, err := service.DetectProposals(ctx, request)
 	if err != nil {
@@ -99,7 +68,7 @@ func (service *recipePromotionService) PromoteRecipes(ctx context.Context, reque
 }
 
 // DetectProposals counts verified claims across projects and saves one pending proposal per recipe.
-func (service *recipePromotionService) DetectProposals(ctx context.Context, request PromoteRecipesRequest) (benchmodels.RecipePromotionResult, error) {
+func (service *recipePromotionService) DetectProposals(ctx context.Context, request types.PromoteRecipesRequest) (benchmodels.RecipePromotionResult, error) {
 	result := benchmodels.RecipePromotionResult{}
 
 	// 1. Check the request before reading any file.
@@ -165,7 +134,7 @@ func (service *recipePromotionService) findStaleProposals(summaries []intakemode
 }
 
 // scanProjects reads the current project and every --from folder once, in order, and counts claims per recipe.
-func (service *recipePromotionService) scanProjects(ctx context.Context, request PromoteRecipesRequest, summaries []intakemodels.RecipeSummary, result *benchmodels.RecipePromotionResult) (map[string]map[string]*recipePromotionCandidate, error) {
+func (service *recipePromotionService) scanProjects(ctx context.Context, request types.PromoteRecipesRequest, summaries []intakemodels.RecipeSummary, result *benchmodels.RecipePromotionResult) (map[string]map[string]*recipePromotionCandidate, error) {
 	libraryRecipeIDs := map[string]bool{}
 	for _, summary := range summaries {
 		libraryRecipeIDs[summary.ID] = true
@@ -193,7 +162,7 @@ func (service *recipePromotionService) scanProjects(ctx context.Context, request
 }
 
 // directoriesToScan returns the current project first, then the --from folders, each cleaned and only once.
-func (service *recipePromotionService) directoriesToScan(request PromoteRecipesRequest) []string {
+func (service *recipePromotionService) directoriesToScan(request types.PromoteRecipesRequest) []string {
 	directories := []string{}
 	alreadyListed := map[string]bool{}
 	allDirectories := append([]string{service.settings.CurrentProjectDirectory}, request.ExtraProjectDirectories...)
@@ -409,7 +378,7 @@ func (service *recipePromotionService) buildProposal(recipe *intakemodels.Recipe
 }
 
 // ReviewProposals asks the human about every pending proposal and applies the answer.
-func (service *recipePromotionService) ReviewProposals(ctx context.Context, prompter shared.Prompter) ([]benchmodels.ProposalDecision, error) {
+func (service *recipePromotionService) ReviewProposals(ctx context.Context, prompter types.Prompter) ([]benchmodels.ProposalDecision, error) {
 	decisions := []benchmodels.ProposalDecision{}
 
 	// 1. Load the recipe library.
@@ -443,7 +412,7 @@ func (service *recipePromotionService) ReviewProposals(ctx context.Context, prom
 }
 
 // reviewOneProposal marks the proposal stale when its recipe changed; otherwise it asks and applies the answer.
-func (service *recipePromotionService) reviewOneProposal(ctx context.Context, prompter shared.Prompter, recipe *intakemodels.Recipe, proposal benchmodels.RecipeProposal) (benchmodels.ProposalDecision, error) {
+func (service *recipePromotionService) reviewOneProposal(ctx context.Context, prompter types.Prompter, recipe *intakemodels.Recipe, proposal benchmodels.RecipeProposal) (benchmodels.ProposalDecision, error) {
 	if err := ctx.Err(); err != nil {
 		return benchmodels.ProposalDecision{}, err
 	}
@@ -467,7 +436,7 @@ func (service *recipePromotionService) reviewOneProposal(ctx context.Context, pr
 }
 
 // askAboutProposal asks the approve / reject / later question. No answer means "later".
-func (service *recipePromotionService) askAboutProposal(prompter shared.Prompter, proposal benchmodels.RecipeProposal) (string, error) {
+func (service *recipePromotionService) askAboutProposal(prompter types.Prompter, proposal benchmodels.RecipeProposal) (string, error) {
 	location := service.dependencies.ProposalRepository.ProposalLocation(proposal.ID)
 	question := sharedmodels.Question{
 		ID:   "promote:" + proposal.ID,
@@ -528,7 +497,7 @@ func applyProposalToRecipe(libraryRecipe *intakemodels.Recipe, proposal benchmod
 }
 
 // rejectProposal asks for a reason and saves the proposal as rejected.
-func (service *recipePromotionService) rejectProposal(prompter shared.Prompter, proposal benchmodels.RecipeProposal) (benchmodels.ProposalDecision, error) {
+func (service *recipePromotionService) rejectProposal(prompter types.Prompter, proposal benchmodels.RecipeProposal) (benchmodels.ProposalDecision, error) {
 	reasonAnswer, err := prompter.Ask(sharedmodels.Question{
 		ID:      "reject_reason:" + proposal.ID,
 		Text:    "Why do you reject " + proposal.ID + "?",

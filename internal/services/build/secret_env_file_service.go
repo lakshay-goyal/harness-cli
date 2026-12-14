@@ -8,43 +8,21 @@ import (
 	"harness_cli/internal/apperrors/builderrors"
 	"harness_cli/internal/models/buildmodels"
 	"harness_cli/internal/models/designmodels"
-	"harness_cli/internal/repositories/buildrepositories"
-	"harness_cli/internal/services/design"
+	"harness_cli/internal/types"
 )
 
 // secretEnvSpecPathForDefault makes GetSpec load the project's spec.yaml.
 const secretEnvSpecPathForDefault = ""
 
-// SecretEnvFileService handles the secrets a workflow needs without ever asking for them during the build
-// (feature 006). The build writes .env.example and an .env with empty values; the user fills in .env; the pipeline
-// waits until every value is there; verify and simulate then run with those values.
-type SecretEnvFileService interface {
-	// WriteSecretEnvFiles writes .env.example, adds every missing name to .env and keeps .env out of git. A spec
-	// without secrets writes nothing. A secrets entry that is not an environment name is refused.
-	WriteSecretEnvFiles(spec *designmodels.WorkflowSpec) (buildmodels.SecretEnvFiles, error)
-	// PrepareSecretEnvFiles loads the project's spec and writes its secret files like WriteSecretEnvFiles, so a
-	// project built before .env existed, or whose spec gained a secret, still gets the names to fill in. Its
-	// MissingNames are the secrets that have no value in .env or the shell.
-	PrepareSecretEnvFiles() (buildmodels.SecretEnvFiles, error)
-	// SecretEnvironment is the shell's environment plus every filled .env value whose name the shell does not set,
-	// with the added values listed so output can be redacted. A value set in the shell wins over .env.
-	SecretEnvironment() (buildmodels.SecretEnvironment, error)
-}
-
-// SecretEnvFileSettings are fixed for the process.
-type SecretEnvFileSettings struct {
-	BaseEnvironment []string // os.Environ() in wiring: a name set here counts as filled in
-}
-
 type secretEnvFileService struct {
-	specService             design.SpecService
-	secretEnvFileRepository buildrepositories.SecretEnvFileRepository
-	settings                SecretEnvFileSettings
+	specService             types.SpecService
+	secretEnvFileRepository types.SecretEnvFileRepository
+	settings                types.SecretEnvFileSettings
 	logger                  *slog.Logger
 }
 
 // NewSecretEnvFileService is the factory for SecretEnvFileService.
-func NewSecretEnvFileService(specService design.SpecService, secretEnvFileRepository buildrepositories.SecretEnvFileRepository, settings SecretEnvFileSettings, logger *slog.Logger) SecretEnvFileService {
+func NewSecretEnvFileService(specService types.SpecService, secretEnvFileRepository types.SecretEnvFileRepository, settings types.SecretEnvFileSettings, logger *slog.Logger) types.SecretEnvFileService {
 	return &secretEnvFileService{specService: specService, secretEnvFileRepository: secretEnvFileRepository, settings: settings, logger: logger}
 }
 

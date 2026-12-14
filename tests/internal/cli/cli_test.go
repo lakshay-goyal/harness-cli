@@ -15,18 +15,16 @@ import (
 	"time"
 
 	cli "harness_cli/internal/cli"
+	"harness_cli/internal/types"
 
 	"github.com/spf13/cobra"
 
-	"harness_cli/internal/adapters/coreadapters"
 	"harness_cli/internal/adapters/eventadapters"
-	"harness_cli/internal/adapters/judgeadapters"
 	"harness_cli/internal/app"
 	"harness_cli/internal/apperrors/monitorerrors"
 	"harness_cli/internal/apperrors/sharederrors"
 	"harness_cli/internal/cli/clitest"
 	"harness_cli/internal/cli/sharedcommands"
-	"harness_cli/internal/config"
 	"harness_cli/internal/models/benchmodels"
 	"harness_cli/internal/models/deploymodels"
 	"harness_cli/internal/models/designmodels"
@@ -40,11 +38,8 @@ import (
 	"harness_cli/internal/repositories/sharedrepositories"
 	"harness_cli/internal/repositories/verifyrepositories"
 	"harness_cli/internal/requests"
-	"harness_cli/internal/services/deploy"
-	"harness_cli/internal/services/design"
 	"harness_cli/internal/services/intake"
 	"harness_cli/internal/services/shared"
-	"harness_cli/internal/services/verify"
 	"harness_cli/internal/storage"
 	"harness_cli/internal/testutil"
 )
@@ -66,7 +61,7 @@ func runForge(application *app.App, arguments ...string) commandResult {
 // newTestApp builds the whole App on memory stores, with a temporary project folder (004 D26), and fails the test if it cannot be built (E12).
 func newTestApp(t *testing.T) *app.App {
 	t.Helper()
-	application, err := app.NewAppWithDependencies(config.Config{ProjectDirectory: t.TempDir()}, storage.NewMemoryFileStore(), storage.NewMemoryFileStore(), testutil.DiscardLogger())
+	application, err := app.NewAppWithDependencies(types.Config{ProjectDirectory: t.TempDir()}, storage.NewMemoryFileStore(), storage.NewMemoryFileStore(), testutil.DiscardLogger())
 	if err != nil {
 		t.Fatalf("could not build the test app: %v", err)
 	}
@@ -175,7 +170,7 @@ func TestInitWritesStateIntoTheForgeStoreNotTheProjectStore(t *testing.T) {
 	t.Setenv("GIT_CEILING_DIRECTORIES", filepath.Dir(temporaryFolder))
 	forgeFileStore := storage.NewMemoryFileStore()
 	projectFileStore := storage.NewMemoryFileStore()
-	testConfig := config.Config{ForgeDirectory: filepath.Join(temporaryFolder, ".forge"), ProjectDirectory: temporaryFolder}
+	testConfig := types.Config{ForgeDirectory: filepath.Join(temporaryFolder, ".forge"), ProjectDirectory: temporaryFolder}
 	application, err := app.NewAppWithDependencies(testConfig, forgeFileStore, projectFileStore, testutil.DiscardLogger())
 	if err != nil {
 		t.Fatalf("could not build the test app: %v", err)
@@ -186,7 +181,7 @@ func TestInitWritesStateIntoTheForgeStoreNotTheProjectStore(t *testing.T) {
 	if result.exitCode != sharederrors.ExitCodeSuccess {
 		t.Fatalf("init failed with %d: %s", result.exitCode, result.errorOutput)
 	}
-	if application.ProjectFileStore != storage.FileStore(projectFileStore) {
+	if application.ProjectFileStore != types.FileStore(projectFileStore) {
 		t.Error("expected App.ProjectFileStore to be the second store")
 	}
 	if application.ForgeIndexService == nil {
@@ -233,7 +228,7 @@ func TestInitMakesARelativeProjectFolderAbsolute(t *testing.T) {
 	}
 	forgeFileStore := storage.NewMemoryFileStore()
 	projectFileStore := storage.NewMemoryFileStore()
-	testConfig := config.Config{ForgeDirectory: ".forge", ProjectDirectory: "."}
+	testConfig := types.Config{ForgeDirectory: ".forge", ProjectDirectory: "."}
 	application, err := app.NewAppWithDependencies(testConfig, forgeFileStore, projectFileStore, testutil.DiscardLogger())
 	if err != nil {
 		t.Fatalf("could not build the test app: %v", err)
@@ -263,7 +258,7 @@ func TestInitMakesARelativeProjectFolderAbsolute(t *testing.T) {
 
 // T02 (R01, R03, R04, E12): the App builds with an empty config and holds every wave 1 service.
 func TestNewAppWithDependenciesBuildsEveryWaveOneService(t *testing.T) {
-	application, err := app.NewAppWithDependencies(config.Config{}, storage.NewMemoryFileStore(), storage.NewMemoryFileStore(), testutil.DiscardLogger())
+	application, err := app.NewAppWithDependencies(types.Config{}, storage.NewMemoryFileStore(), storage.NewMemoryFileStore(), testutil.DiscardLogger())
 
 	if err != nil {
 		t.Fatalf("expected no error, got %v", err)
@@ -301,7 +296,7 @@ func TestIntentValidateRunsThroughTheApp(t *testing.T) {
 	if err := forgeFileStore.WriteFile("intent.yaml", []byte(testutil.JobSearchIntentYAML)); err != nil {
 		t.Fatal(err)
 	}
-	application, err := app.NewAppWithDependencies(config.Config{}, forgeFileStore, storage.NewMemoryFileStore(), testutil.DiscardLogger())
+	application, err := app.NewAppWithDependencies(types.Config{}, forgeFileStore, storage.NewMemoryFileStore(), testutil.DiscardLogger())
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -319,7 +314,7 @@ func TestIntentValidateRunsThroughTheApp(t *testing.T) {
 // T05 (R01, R02): spec validate works through the whole App; without a spec it exits 3.
 func TestSpecValidateRunsThroughTheApp(t *testing.T) {
 	forgeFileStore := testutil.NewMemoryStoreWithSpec(t, "x_posting_valid.yaml", "spec.yaml")
-	application, err := app.NewAppWithDependencies(config.Config{}, forgeFileStore, storage.NewMemoryFileStore(), testutil.DiscardLogger())
+	application, err := app.NewAppWithDependencies(types.Config{}, forgeFileStore, storage.NewMemoryFileStore(), testutil.DiscardLogger())
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -351,7 +346,7 @@ func TestBareIntentAndSpecCommandsPrintHelp(t *testing.T) {
 
 // T17 (E18): building the App never reads the store, so a failing store cannot break `forge version`.
 func TestNewAppWithDependenciesDoesNotTouchTheStore(t *testing.T) {
-	application, err := app.NewAppWithDependencies(config.Config{}, testutil.FailingFileStore{}, testutil.FailingFileStore{}, testutil.DiscardLogger())
+	application, err := app.NewAppWithDependencies(types.Config{}, testutil.FailingFileStore{}, testutil.FailingFileStore{}, testutil.DiscardLogger())
 
 	if err != nil {
 		t.Fatalf("expected the App to build, got %v", err)
@@ -372,8 +367,8 @@ type wireRecordingCoreAdapter struct {
 	closeContextError error // the Close context's Err(), to prove Close gets a fresh context
 }
 
-func (adapter *wireRecordingCoreAdapter) Run(ctx context.Context, request coreadapters.AgentRunRequest, sink eventadapters.EventSink) (coreadapters.AgentRunResult, error) {
-	return coreadapters.AgentRunResult{}, nil
+func (adapter *wireRecordingCoreAdapter) Run(ctx context.Context, request types.AgentRunRequest, sink types.EventSink) (types.AgentRunResult, error) {
+	return types.AgentRunResult{}, nil
 }
 
 func (adapter *wireRecordingCoreAdapter) Fork(ctx context.Context, sessionID string) (string, error) {
@@ -438,7 +433,7 @@ func TestBadCoreSettingGivesACoreThatFailsOnFirstUse(t *testing.T) {
 	t.Setenv("FORGE_CORE", "nope")
 	application := newTestApp(t)
 
-	_, runError := application.CoreAdapter.Run(context.Background(), coreadapters.AgentRunRequest{}, nil)
+	_, runError := application.CoreAdapter.Run(context.Background(), types.AgentRunRequest{}, nil)
 	_, forkError := application.CoreAdapter.Fork(context.Background(), "session")
 
 	wireRequireExitCodeAndText(t, runError, sharederrors.ExitCodeInvalidInput, "FORGE_CORE")
@@ -453,7 +448,7 @@ func TestBadJudgeSettingGivesAJudgeThatFailsOnFirstUse(t *testing.T) {
 	t.Setenv("FORGE_JUDGE", "gpt")
 	application := newTestApp(t)
 
-	_, judgeError := application.JudgeAdapter.Judge(context.Background(), judgeadapters.JudgeRequest{})
+	_, judgeError := application.JudgeAdapter.Judge(context.Background(), types.JudgeRequest{})
 
 	wireRequireExitCodeAndText(t, judgeError, sharederrors.ExitCodeInvalidInput, "FORGE_JUDGE")
 	if result := runForge(application, "version"); result.exitCode != sharederrors.ExitCodeSuccess {
@@ -561,7 +556,7 @@ func TestEventLogThroughTheAppRedactsSecrets(t *testing.T) {
 	}
 	runID := "run-20261128T090000-a1b2c3"
 
-	emitError := application.EventLogService.Emit(eventadapters.Event{RunID: runID, Type: eventadapters.EventTypeAssistantText, Data: eventData})
+	emitError := application.EventLogService.Emit(types.Event{RunID: runID, Type: eventadapters.EventTypeAssistantText, Data: eventData})
 	events, listError := application.EventLogService.ListEvents(runID)
 
 	if emitError != nil || listError != nil || len(events) != 1 {
@@ -592,7 +587,7 @@ func TestBadSidecarTimeoutGivesACoreThatFailsOnFirstUse(t *testing.T) {
 		t.Setenv("FORGE_SIDECAR_TIMEOUT", badTimeout)
 		application := newTestApp(t)
 
-		_, runError := application.CoreAdapter.Run(context.Background(), coreadapters.AgentRunRequest{}, nil)
+		_, runError := application.CoreAdapter.Run(context.Background(), types.AgentRunRequest{}, nil)
 
 		wireRequireExitCodeAndText(t, runError, sharederrors.ExitCodeInvalidInput, "FORGE_SIDECAR_TIMEOUT")
 	}
@@ -604,7 +599,7 @@ func TestBadCoreAndBadJudgeTogetherStillNameTheJudgeSetting(t *testing.T) {
 	t.Setenv("FORGE_JUDGE", "gpt")
 	application := newTestApp(t)
 
-	_, judgeError := application.JudgeAdapter.Judge(context.Background(), judgeadapters.JudgeRequest{})
+	_, judgeError := application.JudgeAdapter.Judge(context.Background(), types.JudgeRequest{})
 
 	wireRequireExitCodeAndText(t, judgeError, sharederrors.ExitCodeInvalidInput, "FORGE_JUDGE")
 }
@@ -616,11 +611,11 @@ func TestCorruptJudgeProfileGivesAJudgeThatFailsOnFirstUse(t *testing.T) {
 		t.Fatal(err)
 	}
 
-	application, err := app.NewAppWithDependencies(config.Config{}, forgeFileStore, storage.NewMemoryFileStore(), testutil.DiscardLogger())
+	application, err := app.NewAppWithDependencies(types.Config{}, forgeFileStore, storage.NewMemoryFileStore(), testutil.DiscardLogger())
 	if err != nil {
 		t.Fatalf("a corrupt judge profile must not stop the App: %v", err)
 	}
-	_, judgeError := application.JudgeAdapter.Judge(context.Background(), judgeadapters.JudgeRequest{})
+	_, judgeError := application.JudgeAdapter.Judge(context.Background(), types.JudgeRequest{})
 
 	if judgeError == nil {
 		t.Fatal("expected the judge stand-in to return the profile error")
@@ -680,7 +675,7 @@ func TestEventLogThroughTheAppRedactsASecretInANestedField(t *testing.T) {
 	eventData := []byte(`{"tool":"Bash","input":{"command":"curl -H ` + wireSyntheticSecret + `"}}`)
 	runID := "run-20261128T090000-a1b2c3"
 
-	emitError := application.EventLogService.Emit(eventadapters.Event{RunID: runID, Type: eventadapters.EventTypeToolCall, Data: eventData})
+	emitError := application.EventLogService.Emit(types.Event{RunID: runID, Type: eventadapters.EventTypeToolCall, Data: eventData})
 	events, listError := application.EventLogService.ListEvents(runID)
 
 	if emitError != nil || listError != nil || len(events) != 1 {
@@ -705,7 +700,7 @@ func waveThreeNewAppWithXPostingProject(t *testing.T, budgetUSDPerMonth float64)
 	if err := researchrepositories.NewResearchRepository(forgeFileStore).AppendClaims(testutil.NewXPostingClaims()); err != nil {
 		t.Fatalf("could not append the claims: %v", err)
 	}
-	application, err := app.NewAppWithDependencies(config.Config{}, forgeFileStore, storage.NewMemoryFileStore(), testutil.DiscardLogger())
+	application, err := app.NewAppWithDependencies(types.Config{}, forgeFileStore, storage.NewMemoryFileStore(), testutil.DiscardLogger())
 	if err != nil {
 		t.Fatalf("could not build the test app: %v", err)
 	}
@@ -714,7 +709,7 @@ func waveThreeNewAppWithXPostingProject(t *testing.T, budgetUSDPerMonth float64)
 
 // S28 T01 (R01, R03, R04, E11): the App builds with the cost, slot and use-policy services and an absolute project folder.
 func TestNewAppWithDependenciesBuildsEveryWaveThreeService(t *testing.T) {
-	application, err := app.NewAppWithDependencies(config.Config{}, storage.NewMemoryFileStore(), storage.NewMemoryFileStore(), testutil.DiscardLogger())
+	application, err := app.NewAppWithDependencies(types.Config{}, storage.NewMemoryFileStore(), storage.NewMemoryFileStore(), testutil.DiscardLogger())
 
 	if err != nil {
 		t.Fatalf("expected no error, got %v", err)
@@ -736,7 +731,7 @@ func TestNewAppWithDependenciesBuildsEveryWaveThreeService(t *testing.T) {
 func TestAppBuildsWithBadCoreSettingsAndTheDefaultHelperModel(t *testing.T) {
 	t.Setenv("FORGE_CORE", "nope")
 
-	application, err := app.NewAppWithDependencies(config.Config{}, storage.NewMemoryFileStore(), storage.NewMemoryFileStore(), testutil.DiscardLogger())
+	application, err := app.NewAppWithDependencies(types.Config{}, storage.NewMemoryFileStore(), storage.NewMemoryFileStore(), testutil.DiscardLogger())
 
 	if err != nil {
 		t.Fatalf("expected the app to build, got %v", err)
@@ -764,7 +759,7 @@ func TestNewAppWithDependenciesBuildsWaveFourServices(t *testing.T) {
 	t.Setenv("FORGE_NODE_COMMAND", "")
 	t.Setenv("FORGE_CORE", "scripted")
 
-	application, err := app.NewAppWithDependencies(config.Config{}, storage.NewMemoryFileStore(), storage.NewMemoryFileStore(), testutil.DiscardLogger())
+	application, err := app.NewAppWithDependencies(types.Config{}, storage.NewMemoryFileStore(), storage.NewMemoryFileStore(), testutil.DiscardLogger())
 
 	if err != nil {
 		t.Fatalf("expected no error, got %v", err)
@@ -814,7 +809,7 @@ func TestIntentCommandKeepsShowAndValidate(t *testing.T) {
 func TestNewAppWithDependenciesBuildsWaveFiveServices(t *testing.T) {
 	t.Setenv("FORGE_CORE", "scripted")
 
-	application, err := app.NewAppWithDependencies(config.Config{}, storage.NewMemoryFileStore(), storage.NewMemoryFileStore(), testutil.DiscardLogger())
+	application, err := app.NewAppWithDependencies(types.Config{}, storage.NewMemoryFileStore(), storage.NewMemoryFileStore(), testutil.DiscardLogger())
 
 	if err != nil {
 		t.Fatalf("expected no error, got %v", err)
@@ -830,7 +825,7 @@ func TestNewAppWithDependenciesBuildsWaveFiveServices(t *testing.T) {
 func TestNewAppWithDependenciesBuildsWaveFiveServicesWithABrokenCoreSetting(t *testing.T) {
 	t.Setenv("FORGE_CORE", "nope")
 
-	application, err := app.NewAppWithDependencies(config.Config{}, storage.NewMemoryFileStore(), storage.NewMemoryFileStore(), testutil.DiscardLogger())
+	application, err := app.NewAppWithDependencies(types.Config{}, storage.NewMemoryFileStore(), storage.NewMemoryFileStore(), testutil.DiscardLogger())
 
 	if err != nil {
 		t.Fatalf("expected the wave 5 wiring not to fail start-up, got %v", err)
@@ -908,7 +903,7 @@ func wireSixNewAppWithDeployer(t *testing.T, deployerName string) (*app.App, err
 	t.Helper()
 	t.Setenv("FORGE_CORE", "scripted")
 	t.Setenv("FORGE_DEPLOYER", deployerName)
-	return app.NewAppWithDependencies(config.Config{}, storage.NewMemoryFileStore(), storage.NewMemoryFileStore(), testutil.DiscardLogger())
+	return app.NewAppWithDependencies(types.Config{}, storage.NewMemoryFileStore(), storage.NewMemoryFileStore(), testutil.DiscardLogger())
 }
 
 // S53 T03 (R01, R05, E23): the App builds the nine wave 6 services once each.
@@ -1035,7 +1030,7 @@ func TestNewAppWithDependenciesBuildsWithARelativeForgeDirectory(t *testing.T) {
 	t.Setenv("FORGE_CORE", "scripted")
 	t.Setenv("FORGE_DEPLOYER", "fake")
 
-	application, err := app.NewAppWithDependencies(config.Config{ForgeDirectory: "relative-forge"}, storage.NewMemoryFileStore(), storage.NewMemoryFileStore(), testutil.DiscardLogger())
+	application, err := app.NewAppWithDependencies(types.Config{ForgeDirectory: "relative-forge"}, storage.NewMemoryFileStore(), storage.NewMemoryFileStore(), testutil.DiscardLogger())
 
 	if err != nil || application == nil || application.DeployService == nil {
 		t.Fatalf("expected a built App, got %v", err)
@@ -1089,7 +1084,7 @@ edges:
 
 // waveSevenNewAppWithBuiltReadOnlyProject builds the App on memory stores holding a read-only spec, a signed intent
 // with one criterion and no irreversible action, and every phase up to build passed (S54 fast path, R03).
-func waveSevenNewAppWithBuiltReadOnlyProject(t *testing.T) (*app.App, storage.FileStore, storage.FileStore) {
+func waveSevenNewAppWithBuiltReadOnlyProject(t *testing.T) (*app.App, types.FileStore, types.FileStore) {
 	t.Helper()
 
 	forgeFileStore := storage.NewMemoryFileStore()
@@ -1128,7 +1123,7 @@ func waveSevenNewAppWithBuiltReadOnlyProject(t *testing.T) (*app.App, storage.Fi
 			t.Fatalf("could not write the generated test %s: %v", testPath, err)
 		}
 	}
-	application, err := app.NewAppWithDependencies(config.Config{}, forgeFileStore, projectFileStore, testutil.DiscardLogger())
+	application, err := app.NewAppWithDependencies(types.Config{}, forgeFileStore, projectFileStore, testutil.DiscardLogger())
 	if err != nil {
 		t.Fatalf("could not build the test app: %v", err)
 	}
@@ -1136,7 +1131,7 @@ func waveSevenNewAppWithBuiltReadOnlyProject(t *testing.T) (*app.App, storage.Fi
 }
 
 // waveSevenPassPhase starts a phase, approves its gate as the user and completes it.
-func waveSevenPassPhase(t *testing.T, phaseService shared.PhaseService, phaseGate sharedmodels.PhaseGate) {
+func waveSevenPassPhase(t *testing.T, phaseService types.PhaseService, phaseGate sharedmodels.PhaseGate) {
 	t.Helper()
 
 	if err := phaseService.StartPhase(phaseGate.Phase); err != nil {
@@ -1156,7 +1151,7 @@ func TestNewAppWithDependenciesBuildsEveryWaveSevenService(t *testing.T) {
 	t.Setenv("FORGE_CORE", "scripted")
 	t.Setenv("FORGE_DEPLOYER", "fake")
 
-	application, err := app.NewAppWithDependencies(config.Config{}, storage.NewMemoryFileStore(), storage.NewMemoryFileStore(), testutil.DiscardLogger())
+	application, err := app.NewAppWithDependencies(types.Config{}, storage.NewMemoryFileStore(), storage.NewMemoryFileStore(), testutil.DiscardLogger())
 
 	if err != nil {
 		t.Fatalf("expected no error, got %v", err)
@@ -1174,7 +1169,7 @@ func TestAppBuildsWithABadDeployRunTimeoutForMonitors(t *testing.T) {
 	t.Setenv("FORGE_DEPLOYER", "fake")
 	t.Setenv("FORGE_DEPLOY_RUN_TIMEOUT", "abc")
 
-	application, err := app.NewAppWithDependencies(config.Config{}, storage.NewMemoryFileStore(), storage.NewMemoryFileStore(), testutil.DiscardLogger())
+	application, err := app.NewAppWithDependencies(types.Config{}, storage.NewMemoryFileStore(), storage.NewMemoryFileStore(), testutil.DiscardLogger())
 
 	if err != nil {
 		t.Fatalf("expected the app to build, got %v", err)
@@ -1257,7 +1252,7 @@ func TestVerifyThroughTheAppWritesTheHTMLPage(t *testing.T) {
 func TestAppBuildsWithABadSidecarSettingAndNoAgentEvalRunner(t *testing.T) {
 	t.Setenv("FORGE_SIDECAR_TIMEOUT", "abc")
 
-	application, err := app.NewAppWithDependencies(config.Config{}, storage.NewMemoryFileStore(), storage.NewMemoryFileStore(), testutil.DiscardLogger())
+	application, err := app.NewAppWithDependencies(types.Config{}, storage.NewMemoryFileStore(), storage.NewMemoryFileStore(), testutil.DiscardLogger())
 
 	if err != nil {
 		t.Fatalf("expected the app to build, got %v", err)
@@ -1286,7 +1281,7 @@ func waveEightNewLiveApp(t *testing.T) (*app.App, string, string) {
 	t.Setenv("FORGE_DEPLOYER", "fake")
 	rootDirectory := t.TempDir()
 	forgeDirectory := filepath.Join(rootDirectory, ".forge")
-	liveConfig := config.Config{ForgeDirectory: forgeDirectory, ProjectDirectory: filepath.Join(rootDirectory, "project")}
+	liveConfig := types.Config{ForgeDirectory: forgeDirectory, ProjectDirectory: filepath.Join(rootDirectory, "project")}
 	application, err := app.NewAppWithDependencies(liveConfig, storage.NewLocalFileStore(forgeDirectory),
 		storage.NewLocalFileStore(liveConfig.ProjectDirectory), testutil.DiscardLogger())
 	if err != nil {
@@ -1327,9 +1322,9 @@ func waveEightRequireWorkspaceRefused(t *testing.T, err error) {
 }
 
 // newSeedForgeIndexService builds a FORGE.md service on a memory store of its own, for tests that only seed a project.
-func newSeedForgeIndexService() shared.ForgeIndexService {
+func newSeedForgeIndexService() types.ForgeIndexService {
 	return shared.NewForgeIndexService(
-		sharedrepositories.NewForgeIndexRepository(storage.NewMemoryFileStore()), shared.ForgeIndexSettings{}, testutil.DiscardLogger())
+		sharedrepositories.NewForgeIndexRepository(storage.NewMemoryFileStore()), types.ForgeIndexSettings{}, testutil.DiscardLogger())
 }
 
 // waveEightSeedCandidateProject writes the x-posting spec and a fresh project state into the workspace folders.
@@ -1352,7 +1347,7 @@ func TestNewAppWithDependenciesBuildsEveryWaveEightService(t *testing.T) {
 	t.Setenv("FORGE_CORE", "scripted")
 	t.Setenv("FORGE_DEPLOYER", "fake")
 
-	application, err := app.NewAppWithDependencies(config.Config{}, storage.NewMemoryFileStore(), storage.NewMemoryFileStore(), testutil.DiscardLogger())
+	application, err := app.NewAppWithDependencies(types.Config{}, storage.NewMemoryFileStore(), storage.NewMemoryFileStore(), testutil.DiscardLogger())
 
 	if err != nil {
 		t.Fatalf("expected no error, got %v", err)
@@ -1370,7 +1365,7 @@ func TestAppBuildsWithABadFixBudgetAndVerifyReportsIt(t *testing.T) {
 	t.Setenv("FORGE_DEPLOYER", "fake")
 	t.Setenv("FORGE_FIX_MAX_TRIES", "99")
 
-	application, err := app.NewAppWithDependencies(config.Config{}, storage.NewMemoryFileStore(), storage.NewMemoryFileStore(), testutil.DiscardLogger())
+	application, err := app.NewAppWithDependencies(types.Config{}, storage.NewMemoryFileStore(), storage.NewMemoryFileStore(), testutil.DiscardLogger())
 
 	if err != nil {
 		t.Fatalf("expected the app to build, got %v", err)
@@ -1508,7 +1503,7 @@ func TestAppBuildsWithEachBadFixSettingAndVerifyNamesIt(t *testing.T) {
 			t.Setenv("FORGE_DEPLOYER", "fake")
 			t.Setenv(testCase.variableName, testCase.value)
 
-			application, err := app.NewAppWithDependencies(config.Config{}, storage.NewMemoryFileStore(), storage.NewMemoryFileStore(), testutil.DiscardLogger())
+			application, err := app.NewAppWithDependencies(types.Config{}, storage.NewMemoryFileStore(), storage.NewMemoryFileStore(), testutil.DiscardLogger())
 
 			if err != nil {
 				t.Fatalf("expected the app to build, got %v", err)
@@ -1526,13 +1521,13 @@ func TestStandInFixLoopServiceReturnsTheConfigErrorFromBothMethods(t *testing.T)
 	t.Setenv("FORGE_CORE", "scripted")
 	t.Setenv("FORGE_DEPLOYER", "fake")
 	t.Setenv("FORGE_FIX_MAX_TRIES", "99")
-	application, err := app.NewAppWithDependencies(config.Config{}, storage.NewMemoryFileStore(), storage.NewMemoryFileStore(), testutil.DiscardLogger())
+	application, err := app.NewAppWithDependencies(types.Config{}, storage.NewMemoryFileStore(), storage.NewMemoryFileStore(), testutil.DiscardLogger())
 	if err != nil {
 		t.Fatalf("expected the app to build, got %v", err)
 	}
 
 	_, _, verifyError := application.FixLoopService.VerifyUntilGreen(context.Background(), requests.VerifyRequest{})
-	_, loopError := application.FixLoopService.RunFixLoop(context.Background(), verify.FixLoopRequest{})
+	_, loopError := application.FixLoopService.RunFixLoop(context.Background(), types.FixLoopRequest{})
 
 	for name, methodError := range map[string]error{"VerifyUntilGreen": verifyError, "RunFixLoop": loopError} {
 		var invalidInput *sharederrors.ErrInvalidInput
@@ -1615,7 +1610,7 @@ func TestCandidateFactoryWithARelativeForgeDirectoryKeepsTheBuildTimeFolder(t *t
 	t.Setenv("FORGE_DEPLOYER", "fake")
 	buildFolder := t.TempDir()
 	t.Chdir(buildFolder)
-	application, err := app.NewAppWithDependencies(config.Config{ForgeDirectory: "relative-forge"},
+	application, err := app.NewAppWithDependencies(types.Config{ForgeDirectory: "relative-forge"},
 		storage.NewMemoryFileStore(), storage.NewMemoryFileStore(), testutil.DiscardLogger())
 	if err != nil {
 		t.Fatalf("expected the app to build, got %v", err)
@@ -1714,7 +1709,7 @@ func waveNineNewScriptedApp(t *testing.T) *app.App {
 	t.Setenv("FORGE_DEPLOYER", "fake")
 	projectDirectory := t.TempDir()
 	t.Setenv("GIT_CEILING_DIRECTORIES", filepath.Dir(projectDirectory))
-	application, err := app.NewAppWithDependencies(config.Config{ProjectDirectory: projectDirectory}, storage.NewMemoryFileStore(), storage.NewMemoryFileStore(), testutil.DiscardLogger())
+	application, err := app.NewAppWithDependencies(types.Config{ProjectDirectory: projectDirectory}, storage.NewMemoryFileStore(), storage.NewMemoryFileStore(), testutil.DiscardLogger())
 	if err != nil {
 		t.Fatalf("expected no error, got %v", err)
 	}
@@ -1895,7 +1890,7 @@ func TestFeatureReadmeRecordsWaveNineWiringAndTheNotRunRow(t *testing.T) {
 
 // S73 T01 (R01, R02): the App builds the exec service.
 func TestNewAppWithDependenciesBuildsTheExecService(t *testing.T) {
-	application, err := app.NewAppWithDependencies(config.Config{}, storage.NewMemoryFileStore(), storage.NewMemoryFileStore(), testutil.DiscardLogger())
+	application, err := app.NewAppWithDependencies(types.Config{}, storage.NewMemoryFileStore(), storage.NewMemoryFileStore(), testutil.DiscardLogger())
 
 	if err != nil {
 		t.Fatalf("expected no error, got %v", err)
@@ -1937,7 +1932,7 @@ func waveTwelveNewScriptedApp(t *testing.T) *app.App {
 	t.Setenv("FORGE_DEPLOYER", "fake")
 	projectDirectory := t.TempDir()
 	t.Setenv("GIT_CEILING_DIRECTORIES", filepath.Dir(projectDirectory))
-	application, err := app.NewAppWithDependencies(config.Config{ProjectDirectory: projectDirectory}, storage.NewMemoryFileStore(), storage.NewMemoryFileStore(), testutil.DiscardLogger())
+	application, err := app.NewAppWithDependencies(types.Config{ProjectDirectory: projectDirectory}, storage.NewMemoryFileStore(), storage.NewMemoryFileStore(), testutil.DiscardLogger())
 	if err != nil {
 		t.Fatalf("could not build the test app: %v", err)
 	}
@@ -1971,7 +1966,7 @@ func TestLintBeforeBuildIsUnchangedAndNoResearchLintWarnsOnlyOnRuleL006(t *testi
 	if err := intakerepositories.NewIntentRepository(forgeFileStore).SaveIntent(testutil.NewXPostingIntent()); err != nil {
 		t.Fatalf("could not save the intent: %v", err)
 	}
-	application, err := app.NewAppWithDependencies(config.Config{}, forgeFileStore, storage.NewMemoryFileStore(), testutil.DiscardLogger())
+	application, err := app.NewAppWithDependencies(types.Config{}, forgeFileStore, storage.NewMemoryFileStore(), testutil.DiscardLogger())
 	if err != nil {
 		t.Fatalf("could not build the test app: %v", err)
 	}
@@ -2014,17 +2009,17 @@ func waveTwelveFindingsOfRule(report designmodels.LintReport, ruleID string) []d
 func TestDesignServiceIsTheDisclosingDecoratorAndDeployServiceIsTheProbeChain(t *testing.T) {
 	application := waveTwelveNewScriptedApp(t)
 
-	if application.DisclosingDesignService == nil || application.DesignService != design.DesignService(application.DisclosingDesignService) {
+	if application.DisclosingDesignService == nil || application.DesignService != types.DesignService(application.DisclosingDesignService) {
 		t.Error("expected App.DesignService to be App.DisclosingDesignService")
 	}
 	if application.ProbeDeployService == nil || application.DeployService == nil ||
-		application.DeployService != deploy.DeployService(application.ProbeDeployService) {
+		application.DeployService != types.DeployService(application.ProbeDeployService) {
 		t.Error("expected App.DeployService to be App.ProbeDeployService")
 	}
 }
 
 // waveTwelveSeedAblatedVerifyApproval passes every phase before verify and records the verify gate with a note.
-func waveTwelveSeedAblatedVerifyApproval(t *testing.T, forgeFileStore storage.FileStore, notes ...string) {
+func waveTwelveSeedAblatedVerifyApproval(t *testing.T, forgeFileStore types.FileStore, notes ...string) {
 	t.Helper()
 
 	phaseService := shared.NewPhaseService(sharedrepositories.NewProjectRepository(forgeFileStore),
@@ -2075,7 +2070,7 @@ func TestDeployThroughTheAppRefusesAnAblatedVerifyApproval(t *testing.T) {
 // S85 T04 (R04): forge report through the App adds the workflow diagram section when the report holds the spec hash.
 func TestReportPageHasTheDiagramThroughTheApp(t *testing.T) {
 	forgeFileStore := testutil.NewMemoryStoreWithSpec(t, "x_posting_valid.yaml", "spec.yaml")
-	application, err := app.NewAppWithDependencies(config.Config{}, forgeFileStore, storage.NewMemoryFileStore(), testutil.DiscardLogger())
+	application, err := app.NewAppWithDependencies(types.Config{}, forgeFileStore, storage.NewMemoryFileStore(), testutil.DiscardLogger())
 	if err != nil {
 		t.Fatalf("could not build the test app: %v", err)
 	}
@@ -2170,7 +2165,7 @@ func TestRunsAndMonitorShowAnUnseenNotificationOnce(t *testing.T) {
 	t.Setenv("FORGE_CORE", "scripted")
 	t.Setenv("FORGE_DEPLOYER", "fake")
 	forgeFileStore := storage.NewMemoryFileStore()
-	application, err := app.NewAppWithDependencies(config.Config{}, forgeFileStore, storage.NewMemoryFileStore(), testutil.DiscardLogger())
+	application, err := app.NewAppWithDependencies(types.Config{}, forgeFileStore, storage.NewMemoryFileStore(), testutil.DiscardLogger())
 	if err != nil {
 		t.Fatalf("could not build the test app: %v", err)
 	}
@@ -2199,7 +2194,7 @@ func TestApproveAndRejectUseTheDecoratedChain(t *testing.T) {
 	t.Setenv("FORGE_CORE", "scripted")
 	t.Setenv("FORGE_DEPLOYER", "fake")
 	forgeFileStore := storage.NewMemoryFileStore()
-	application, err := app.NewAppWithDependencies(config.Config{}, forgeFileStore, storage.NewMemoryFileStore(), testutil.DiscardLogger())
+	application, err := app.NewAppWithDependencies(types.Config{}, forgeFileStore, storage.NewMemoryFileStore(), testutil.DiscardLogger())
 	if err != nil {
 		t.Fatalf("could not build the test app: %v", err)
 	}
@@ -2229,7 +2224,7 @@ func TestMetricsNorthStarDefaultsToTheProjectFolder(t *testing.T) {
 	projectDirectory := t.TempDir()
 	t.Setenv("GIT_CEILING_DIRECTORIES", filepath.Dir(projectDirectory))
 	forgeDirectory := filepath.Join(projectDirectory, ".forge")
-	liveConfig := config.Config{ForgeDirectory: forgeDirectory, ProjectDirectory: projectDirectory}
+	liveConfig := types.Config{ForgeDirectory: forgeDirectory, ProjectDirectory: projectDirectory}
 	application, err := app.NewAppWithDependencies(liveConfig, storage.NewLocalFileStore(forgeDirectory),
 		storage.NewLocalFileStore(projectDirectory), testutil.DiscardLogger())
 	if err != nil {
@@ -2268,7 +2263,7 @@ func TestEvalLabelsIsRegisteredAndRejectsUnknownFlags(t *testing.T) {
 // S85 T12 (R11, E32): bench lists run, score, ab and contribute; contribute without --consent exits 5 and writes nothing.
 func TestBenchHelpListsContribute(t *testing.T) {
 	forgeFileStore := storage.NewMemoryFileStore()
-	application, err := app.NewAppWithDependencies(config.Config{}, forgeFileStore, storage.NewMemoryFileStore(), testutil.DiscardLogger())
+	application, err := app.NewAppWithDependencies(types.Config{}, forgeFileStore, storage.NewMemoryFileStore(), testutil.DiscardLogger())
 	if err != nil {
 		t.Fatalf("could not build the test app: %v", err)
 	}

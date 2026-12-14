@@ -13,11 +13,9 @@ import (
 	"github.com/charmbracelet/lipgloss"
 	"github.com/spf13/cobra"
 
-	"harness_cli/internal/adapters/eventadapters"
 	"harness_cli/internal/apperrors/sharederrors"
 	"harness_cli/internal/cli/sharedcommands"
-	"harness_cli/internal/services/agent"
-	"harness_cli/internal/services/shared"
+	"harness_cli/internal/types"
 	"harness_cli/internal/version"
 )
 
@@ -27,20 +25,9 @@ const (
 	modelFlagName = "model"
 )
 
-// SessionServices are what the forge agent session needs (ADR 0009).
-type SessionServices struct {
-	AgentService     agent.AgentService
-	LoginService     shared.LoginService
-	EventObserver    shared.ObservedEventLogService
-	Model            string
-	ProjectDirectory string
-	MemoryService    agent.MemoryService // /memory shows and changes it
-	ReflectOnExit    bool                // leaving and /clear run the end-of-session reflection first
-}
-
 // AttachSession makes the bare `forge` command start the agent: the interactive screen on a terminal, one prompt
 // with -p for scripts, and the help when nothing is a terminal and no prompt is given.
-func AttachSession(rootCommand *cobra.Command, services SessionServices) {
+func AttachSession(rootCommand *cobra.Command, services types.SessionServices) {
 	rootCommand.Flags().StringP(printFlagName, "p", "", "run one prompt without the interactive screen and print what the agent does")
 	rootCommand.Flags().String(modelFlagName, services.Model, "the model the agent thinks with (a Forge or OpenRouter model id)")
 	launcher := sessionLauncher{services: services}
@@ -49,7 +36,7 @@ func AttachSession(rootCommand *cobra.Command, services SessionServices) {
 
 // sessionLauncher starts the session the flags ask for.
 type sessionLauncher struct {
-	services SessionServices
+	services types.SessionServices
 }
 
 // run picks print mode, the interactive screen, or the help.
@@ -72,12 +59,12 @@ func (launcher sessionLauncher) run(command *cobra.Command, arguments []string) 
 }
 
 // runInteractiveSession runs the full-screen-width session until the user leaves.
-func runInteractiveSession(ctx context.Context, command *cobra.Command, services SessionServices, model string) error {
+func runInteractiveSession(ctx context.Context, command *cobra.Command, services types.SessionServices, model string) error {
 	// Ask the terminal for its background colour now, before Bubble Tea reads stdin; otherwise the answer to the
 	// colour query lands in the prompt box. Lip Gloss keeps the answer.
 	lipgloss.SetHasDarkBackground(lipgloss.HasDarkBackground())
 	sender := &MessageSender{}
-	dependencies := SessionDependencies{
+	dependencies := types.SessionDependencies{
 		AgentService:   services.AgentService,
 		LoginService:   services.LoginService,
 		Version:        version.Version,
@@ -102,7 +89,7 @@ func runInteractiveSession(ctx context.Context, command *cobra.Command, services
 
 // runPrintSession runs one prompt and prints what the agent does as plain lines. Questions are asked on the
 // terminal; piped answers work too.
-func runPrintSession(ctx context.Context, command *cobra.Command, services SessionServices, model string, prompt string) error {
+func runPrintSession(ctx context.Context, command *cobra.Command, services types.SessionServices, model string, prompt string) error {
 	session := services.AgentService.NewSession(model)
 	prompter := sharedcommands.NewTerminalPrompter(command.InOrStdin(), command.OutOrStdout())
 	observer := newPrintObserver(command.OutOrStdout())
@@ -178,23 +165,23 @@ func (observer *printObserver) TextDelta(text string) {
 }
 
 // ModelCallFinished ends the streamed line.
-func (observer *printObserver) ModelCallFinished(*agent.Session) {
+func (observer *printObserver) ModelCallFinished(*types.Session) {
 	observer.endLine()
 }
 
 // ToolStarted prints the call.
-func (observer *printObserver) ToolStarted(call agent.ToolCall) {
+func (observer *printObserver) ToolStarted(call types.ToolCall) {
 	observer.endLine()
 	writeText(observer.output, glyphBullet+" "+toolTitle(call.Name)+"("+toolArgumentsSummary(call.Arguments)+")\n")
 }
 
 // ToolFinished prints the first lines of the result.
-func (observer *printObserver) ToolFinished(_ agent.ToolCall, result agent.ToolResult) {
+func (observer *printObserver) ToolFinished(_ types.ToolCall, result types.ToolResult) {
 	writeText(observer.output, renderToolResult(sessionStyles{}, result, 120)+"\n")
 }
 
 // forwardEvent prints a progress line of a phase service's own agent.
-func (observer *printObserver) forwardEvent(event eventadapters.Event) {
+func (observer *printObserver) forwardEvent(event types.Event) {
 	line := subEventLine(event)
 	if line != "" {
 		writeText(observer.output, continueIndent+line+"\n")

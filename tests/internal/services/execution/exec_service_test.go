@@ -12,6 +12,7 @@ import (
 	"unicode/utf8"
 
 	execution "harness_cli/internal/services/execution"
+	"harness_cli/internal/types"
 
 	"harness_cli/internal/adapters/eventadapters"
 	"harness_cli/internal/apperrors/bencherrors"
@@ -48,35 +49,35 @@ func execTestRandomSource() io.Reader {
 // execFakePipelineService records each RunPipeline call, emits scripted events to the sink, asks scripted questions
 // through the prompter, and returns the scripted result and error. A failing Ask ends the run with that error.
 type execFakePipelineService struct {
-	events    []eventadapters.Event
+	events    []types.Event
 	questions []sharedmodels.Question
 	result    pipelinemodels.PipelineResult
 	err       error
 	calls     int
 	requests  []pipelinemodels.PipelineRequest
-	prompters []shared.Prompter
+	prompters []types.Prompter
 	contexts  []context.Context
 	answers   []sharedmodels.Answer
 	askErrors []error
 }
 
 // RunNew is never used by forge exec.
-func (service *execFakePipelineService) RunNew(ctx context.Context, goal string, prompter shared.Prompter, sink eventadapters.EventSink) error {
+func (service *execFakePipelineService) RunNew(ctx context.Context, goal string, prompter types.Prompter, sink types.EventSink) error {
 	return errExecTestNotUsedError
 }
 
 // Resume is never used by forge exec.
-func (service *execFakePipelineService) Resume(ctx context.Context, prompter shared.Prompter, sink eventadapters.EventSink) error {
+func (service *execFakePipelineService) Resume(ctx context.Context, prompter types.Prompter, sink types.EventSink) error {
 	return errExecTestNotUsedError
 }
 
 // RunResearch is never used by forge exec.
-func (service *execFakePipelineService) RunResearch(ctx context.Context, prompter shared.Prompter, sink eventadapters.EventSink) error {
+func (service *execFakePipelineService) RunResearch(ctx context.Context, prompter types.Prompter, sink types.EventSink) error {
 	return errExecTestNotUsedError
 }
 
 // RunPipeline records the call, emits the events, asks the questions and returns the scripted outcome.
-func (service *execFakePipelineService) RunPipeline(ctx context.Context, request pipelinemodels.PipelineRequest, prompter shared.Prompter, sink eventadapters.EventSink) (pipelinemodels.PipelineResult, error) {
+func (service *execFakePipelineService) RunPipeline(ctx context.Context, request pipelinemodels.PipelineRequest, prompter types.Prompter, sink types.EventSink) (pipelinemodels.PipelineResult, error) {
 	service.calls++
 	service.requests = append(service.requests, request)
 	service.prompters = append(service.prompters, prompter)
@@ -145,7 +146,7 @@ func (phase *execFakePhaseService) ListAudit() ([]sharedmodels.AuditEntry, error
 
 // execFakeInputOpener returns scripted answer sources, personas and schemas, and records what was opened.
 type execFakeInputOpener struct {
-	answerSource shared.Prompter
+	answerSource types.Prompter
 	answerError  error
 	persona      *sharedmodels.Persona
 	personaError error
@@ -158,7 +159,7 @@ type execFakeInputOpener struct {
 }
 
 // OpenAnswerFile returns the scripted answer source or error.
-func (opener *execFakeInputOpener) OpenAnswerFile(path string) (shared.Prompter, error) {
+func (opener *execFakeInputOpener) OpenAnswerFile(path string) (types.Prompter, error) {
 	opener.calls = append(opener.calls, "answers "+path)
 	if opener.answerError != nil {
 		return nil, opener.answerError
@@ -205,11 +206,11 @@ func (prompter *execScriptedPrompter) Ask(question sharedmodels.Question) (share
 
 // execRecordingEventSink keeps every event it receives.
 type execRecordingEventSink struct {
-	events []eventadapters.Event
+	events []types.Event
 }
 
 // Emit keeps the event.
-func (sink *execRecordingEventSink) Emit(event eventadapters.Event) error {
+func (sink *execRecordingEventSink) Emit(event types.Event) error {
 	sink.events = append(sink.events, event)
 	return nil
 }
@@ -246,8 +247,8 @@ func (redactor execTestRedactor) RedactText(text string) string {
 }
 
 // execTestDependencies returns working dependencies around the fake pipeline: no project state, no inputs.
-func execTestDependencies(pipeline *execFakePipelineService) execution.ExecDependencies {
-	return execution.ExecDependencies{
+func execTestDependencies(pipeline *execFakePipelineService) types.ExecDependencies {
+	return types.ExecDependencies{
 		PipelineService: pipeline,
 		PhaseService:    &execFakePhaseService{state: execTestState(nil)},
 		EventLog:        &execRecordingEventSink{},
@@ -286,24 +287,24 @@ func execTestState(statuses map[sharedmodels.ProjectPhase]sharedmodels.PhaseStat
 }
 
 // execTestEvent builds one S07 event with the pipeline run id.
-func execTestEvent(t *testing.T, eventType string, data any) eventadapters.Event {
+func execTestEvent(t *testing.T, eventType string, data any) types.Event {
 	t.Helper()
 	encodedData, err := json.Marshal(data)
 	if err != nil {
 		t.Fatalf("could not encode event data: %v", err)
 	}
-	return eventadapters.Event{At: testutil.FixedTime, RunID: execTestPipelineRunID, Type: eventType, Data: encodedData, SchemaVersion: eventadapters.CurrentEventSchemaVersion}
+	return types.Event{At: testutil.FixedTime, RunID: execTestPipelineRunID, Type: eventType, Data: encodedData, SchemaVersion: eventadapters.CurrentEventSchemaVersion}
 }
 
 // execTestStepEvent builds a pipeline_step event.
-func execTestStepEvent(t *testing.T, step int, phase sharedmodels.ProjectPhase, status pipelinemodels.PipelineStepStatus) eventadapters.Event {
+func execTestStepEvent(t *testing.T, step int, phase sharedmodels.ProjectPhase, status pipelinemodels.PipelineStepStatus) types.Event {
 	t.Helper()
 	data := pipelinemodels.PipelineStepData{Step: step, StepCount: 6, Phase: string(phase), Status: string(status)}
 	return execTestEvent(t, pipelinemodels.PipelineEventTypeStep, data)
 }
 
 // execTestRun runs Exec with a background context and returns stdout, the result and the error.
-func execTestRun(t *testing.T, dependencies execution.ExecDependencies, request requests.ExecRequest) (string, eventadapters.ExecResult, error) {
+func execTestRun(t *testing.T, dependencies types.ExecDependencies, request requests.ExecRequest) (string, types.ExecResult, error) {
 	t.Helper()
 	var standardOutput bytes.Buffer
 	result, err := execution.NewExecService(dependencies).Exec(context.Background(), request, &standardOutput)
@@ -311,15 +312,15 @@ func execTestRun(t *testing.T, dependencies execution.ExecDependencies, request 
 }
 
 // execTestLines splits stdout into lines and decodes each as an ExecLine; every line must end with a newline.
-func execTestLines(t *testing.T, standardOutput string) ([]string, []eventadapters.ExecLine) {
+func execTestLines(t *testing.T, standardOutput string) ([]string, []types.ExecLine) {
 	t.Helper()
 	if !strings.HasSuffix(standardOutput, "\n") {
 		t.Fatalf("expected stdout to end with a newline, got %q", standardOutput)
 	}
 	rawLines := strings.Split(strings.TrimSuffix(standardOutput, "\n"), "\n")
-	execLines := []eventadapters.ExecLine{}
+	execLines := []types.ExecLine{}
 	for _, rawLine := range rawLines {
-		var execLine eventadapters.ExecLine
+		var execLine types.ExecLine
 		if err := json.Unmarshal([]byte(rawLine), &execLine); err != nil {
 			t.Fatalf("expected a JSON line, got %q: %v", rawLine, err)
 		}
@@ -329,7 +330,7 @@ func execTestLines(t *testing.T, standardOutput string) ([]string, []eventadapte
 }
 
 // execTestResultLine checks that the last stdout line is the only result, with the highest seq, and returns it.
-func execTestResultLine(t *testing.T, standardOutput string) (eventadapters.ExecResult, string) {
+func execTestResultLine(t *testing.T, standardOutput string) (types.ExecResult, string) {
 	t.Helper()
 	rawLines, execLines := execTestLines(t, standardOutput)
 	for index, execLine := range execLines {
@@ -573,7 +574,7 @@ func TestExecReturnsPipelineErrorUnchangedAndReportsItsExitCode(t *testing.T) {
 // the revealed requirement ids, and pipeline events go to stdout only (S69 already logs them).
 func TestExecWithPersonaListsRevealedRequirements(t *testing.T) {
 	pipeline := execTestFinishedPipeline()
-	pipeline.events = []eventadapters.Event{execTestStepEvent(t, 1, sharedmodels.PhaseIntake, pipelinemodels.PipelineStepStatusStarted)}
+	pipeline.events = []types.Event{execTestStepEvent(t, 1, sharedmodels.PhaseIntake, pipelinemodels.PipelineStepStatusStarted)}
 	pipeline.questions = []sharedmodels.Question{
 		{ID: "q-preferences", Slot: "preferences", Kind: sharedmodels.QuestionKindFreeText, Text: "Any preferences for the roles?"},
 	}
@@ -701,7 +702,7 @@ func TestExecWhenStdoutFailsReturnsOutputFailed(t *testing.T) {
 		t.Run(testCase.name, func(t *testing.T) {
 			pipeline := execTestFinishedPipeline()
 			pipeline.err = testCase.pipelineError
-			pipeline.events = []eventadapters.Event{execTestStepEvent(t, 1, sharedmodels.PhaseIntake, pipelinemodels.PipelineStepStatusStarted)}
+			pipeline.events = []types.Event{execTestStepEvent(t, 1, sharedmodels.PhaseIntake, pipelinemodels.PipelineStepStatusStarted)}
 			var logOutput bytes.Buffer
 			dependencies := execTestDependencies(pipeline)
 			dependencies.Logger = slog.New(slog.NewTextHandler(&logOutput, nil))
@@ -842,7 +843,7 @@ func TestExecWhenCancelledWritesStoppedResult(t *testing.T) {
 // the logs go to the logger and never to stdout, and there is no human summary.
 func TestExecWritesOnlyEnvelopeLinesToStdout(t *testing.T) {
 	pipeline := execTestFinishedPipeline()
-	pipeline.events = []eventadapters.Event{
+	pipeline.events = []types.Event{
 		execTestStepEvent(t, 1, sharedmodels.PhaseIntake, pipelinemodels.PipelineStepStatusStarted),
 		execTestStepEvent(t, 1, sharedmodels.PhaseIntake, pipelinemodels.PipelineStepStatusPassed),
 	}
@@ -862,7 +863,7 @@ func TestExecWritesOnlyEnvelopeLinesToStdout(t *testing.T) {
 	for index, rawLine := range rawLines {
 		decoder := json.NewDecoder(strings.NewReader(rawLine))
 		decoder.DisallowUnknownFields()
-		var execLine eventadapters.ExecLine
+		var execLine types.ExecLine
 		if err := decoder.Decode(&execLine); err != nil {
 			t.Fatalf("line %d is not an envelope: %q: %v", index+1, rawLine, err)
 		}
@@ -1006,7 +1007,7 @@ func TestExecResultCutsLongErrorMessagesAtARuneBoundary(t *testing.T) {
 // T33 (R14, §4.4 "redacted"; finder E-28): a secret in an event or in the error message never reaches stdout.
 func TestExecRedactsSecretsInEventsAndTheErrorMessage(t *testing.T) {
 	pipeline := &execFakePipelineService{err: errors.New("token " + execTestSecret + " was refused")}
-	pipeline.events = []eventadapters.Event{execTestEvent(t, eventadapters.EventTypeAssistantText, eventadapters.AssistantTextData{Text: "using " + execTestSecret})}
+	pipeline.events = []types.Event{execTestEvent(t, eventadapters.EventTypeAssistantText, types.AssistantTextData{Text: "using " + execTestSecret})}
 	dependencies := execTestDependencies(pipeline)
 	dependencies.Redactor = execTestRedactor{word: execTestSecret, replacement: "[REDACTED]"}
 
@@ -1041,7 +1042,7 @@ func TestExecSendsPrompterEventsToTheEventLog(t *testing.T) {
 	testCases := []struct {
 		name         string
 		answersPath  string
-		answerSource shared.Prompter
+		answerSource types.Prompter
 		expectedText string
 	}{
 		{name: "answer file", answersPath: "a.json", expectedText: "daily", answerSource: &execScriptedPrompter{answers: map[string]sharedmodels.Answer{
@@ -1094,7 +1095,7 @@ var errExecTestEventLogError = errors.New("event log disk full")
 type execTestFailingEventSink struct{}
 
 // Emit always returns errExecTestEventLogError.
-func (sink execTestFailingEventSink) Emit(event eventadapters.Event) error {
+func (sink execTestFailingEventSink) Emit(event types.Event) error {
 	return errExecTestEventLogError
 }
 
@@ -1102,7 +1103,7 @@ func (sink execTestFailingEventSink) Emit(event eventadapters.Event) error {
 // the run is not stopped by the raw write error, and Exec returns ErrExecOutputFailed with a result that says so.
 func TestExecWithPersonaWhenStdoutFailsStillAnswersAndReturnsOutputFailed(t *testing.T) {
 	pipeline := execTestFinishedPipeline()
-	pipeline.events = []eventadapters.Event{execTestStepEvent(t, 1, sharedmodels.PhaseIntake, pipelinemodels.PipelineStepStatusStarted)}
+	pipeline.events = []types.Event{execTestStepEvent(t, 1, sharedmodels.PhaseIntake, pipelinemodels.PipelineStepStatusStarted)}
 	pipeline.questions = []sharedmodels.Question{
 		{ID: "q-preferences", Slot: "preferences", Kind: sharedmodels.QuestionKindFreeText, Text: "Any preferences for the roles?"},
 	}

@@ -7,11 +7,11 @@ import (
 	"harness_cli/internal/apperrors/builderrors"
 	"harness_cli/internal/models/buildmodels"
 	"harness_cli/internal/models/designmodels"
-	"harness_cli/internal/storage"
+	"harness_cli/internal/types"
 )
 
 // GuardOneSourcePerOutputPath returns ErrRenderingTemplate naming the second source of any output path.
-func GuardOneSourcePerOutputPath(renderedFiles []RenderedFile) error {
+func GuardOneSourcePerOutputPath(renderedFiles []types.RenderedFile) error {
 	firstSourceByPath := map[string]string{}
 	for _, file := range renderedFiles {
 		firstSource, alreadyWritten := firstSourceByPath[file.Path]
@@ -25,7 +25,7 @@ func GuardOneSourcePerOutputPath(renderedFiles []RenderedFile) error {
 
 // FindKeptFiles returns the LLM-owned outputs that already exist in the store. When the store cannot say,
 // the compile stops: an existing stub is never assumed absent.
-func FindKeptFiles(renderedFiles []RenderedFile, out storage.FileStore) (map[string]bool, error) {
+func FindKeptFiles(renderedFiles []types.RenderedFile, out types.FileStore) (map[string]bool, error) {
 	keptPaths := map[string]bool{}
 	for _, file := range renderedFiles {
 		if !file.LLMOwned {
@@ -43,8 +43,8 @@ func FindKeptFiles(renderedFiles []RenderedFile, out storage.FileStore) (map[str
 }
 
 // WriteRenderedFiles writes every output that is not kept, in byte order of path, each one atomically.
-func WriteRenderedFiles(renderedFiles []RenderedFile, keptPaths map[string]bool, out storage.FileStore) error {
-	sortedFiles := append([]RenderedFile{}, renderedFiles...)
+func WriteRenderedFiles(renderedFiles []types.RenderedFile, keptPaths map[string]bool, out types.FileStore) error {
+	sortedFiles := append([]types.RenderedFile{}, renderedFiles...)
 	sort.Slice(sortedFiles, func(left int, right int) bool { return sortedFiles[left].Path < sortedFiles[right].Path })
 	for _, file := range sortedFiles {
 		if keptPaths[file.Path] {
@@ -58,7 +58,7 @@ func WriteRenderedFiles(renderedFiles []RenderedFile, keptPaths map[string]bool,
 }
 
 // BuildCompileResult lists every output and counts templated and LLM-owned files for one target.
-func BuildCompileResult(targetName string, spec *designmodels.WorkflowSpec, specHash string, renderedFiles []RenderedFile, keptPaths map[string]bool, outDirectory string) buildmodels.CompileResult {
+func BuildCompileResult(targetName string, spec *designmodels.WorkflowSpec, specHash string, renderedFiles []types.RenderedFile, keptPaths map[string]bool, outDirectory string) buildmodels.CompileResult {
 	result := buildmodels.CompileResult{
 		Target:        targetName,
 		OutDirectory:  outDirectory,

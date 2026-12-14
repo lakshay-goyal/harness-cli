@@ -5,16 +5,15 @@ import (
 	"strings"
 	"testing"
 
-	agentcommands "harness_cli/internal/cli/agentcommands"
+	"harness_cli/internal/types"
 
 	tea "github.com/charmbracelet/bubbletea"
 
 	"harness_cli/internal/apperrors/agenterrors"
-	"harness_cli/internal/services/agent"
 )
 
 // runCompaction runs the compaction command (the first command of the batch; the second is the spinner).
-func runCompaction(t *testing.T, command tea.Cmd) agentcommands.CompactionFinishedMessage {
+func runCompaction(t *testing.T, command tea.Cmd) types.CompactionFinishedMessage {
 	t.Helper()
 	if command == nil {
 		t.Fatal("no compaction command was returned")
@@ -23,7 +22,7 @@ func runCompaction(t *testing.T, command tea.Cmd) agentcommands.CompactionFinish
 	if !isBatch {
 		t.Fatal("the compaction command is not a batch")
 	}
-	message, isCompaction := batch[0]().(agentcommands.CompactionFinishedMessage)
+	message, isCompaction := batch[0]().(types.CompactionFinishedMessage)
 	if !isCompaction {
 		t.Fatal("the first command of the batch is not the compaction")
 	}
@@ -75,21 +74,21 @@ func TestCompactionFinishedReportsLosslessAndLossySteps(t *testing.T) {
 		name  string
 		err   error
 		want  []string
-		outOf agent.CompactionOutcome
+		outOf types.CompactionOutcome
 	}{
-		{name: "done", outOf: agent.CompactionOutcome{TokensBefore: 45000, TokensAfter: 3000, CharactersTidied: 1200, Deduplicated: 2, Offloaded: 5, Cleared: 1, SummarizedMessages: 30},
+		{name: "done", outOf: types.CompactionOutcome{TokensBefore: 45000, TokensAfter: 3000, CharactersTidied: 1200, Deduplicated: 2, Offloaded: 5, Cleared: 1, SummarizedMessages: 30},
 			want: []string{"~45.0k → ~3.0k tokens", "lossless: 1.2k characters tidied · 2 duplicate results kept once · 5 results moved", "lossy:    1 results cleared · 30 older messages summarized"}},
-		{name: "nothing to compact", outOf: agent.CompactionOutcome{Skipped: true}, want: []string{"Nothing to compact yet."}},
-		{name: "summary failed", err: agenterrors.NewErrCompactionFailed(errors.New("provider down")), outOf: agent.CompactionOutcome{Offloaded: 3},
+		{name: "nothing to compact", outOf: types.CompactionOutcome{Skipped: true}, want: []string{"Nothing to compact yet."}},
+		{name: "summary failed", err: agenterrors.NewErrCompactionFailed(errors.New("provider down")), outOf: types.CompactionOutcome{Offloaded: 3},
 			want: []string{"provider down", "3 results moved"}},
-		{name: "stopped", err: agenterrors.NewErrAgentTurnCancelled(), outOf: agent.CompactionOutcome{Deduplicated: 1}, want: []string{"Stopped before the summary", "1 duplicate results"}},
+		{name: "stopped", err: agenterrors.NewErrAgentTurnCancelled(), outOf: types.CompactionOutcome{Deduplicated: 1}, want: []string{"Stopped before the summary", "1 duplicate results"}},
 	}
 	for _, testCase := range testCases {
 		t.Run(testCase.name, func(t *testing.T) {
 			model, _ := newTestScreen(&fakeAgentService{}, &fakeLoginService{savedKey: "k"})
 			typeText(model, "/compact")
 
-			model.Route(agentcommands.CompactionFinishedMessage{Outcome: testCase.outOf, Err: testCase.err})
+			model.Route(types.CompactionFinishedMessage{Outcome: testCase.outOf, Err: testCase.err})
 
 			output := printed(model)
 			for _, want := range testCase.want {

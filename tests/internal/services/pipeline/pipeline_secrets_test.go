@@ -8,6 +8,7 @@ import (
 	"testing"
 
 	pipeline "harness_cli/internal/services/pipeline"
+	"harness_cli/internal/types"
 
 	"harness_cli/internal/apperrors/pipelineerrors"
 	"harness_cli/internal/apperrors/sharederrors"
@@ -15,12 +16,11 @@ import (
 	"harness_cli/internal/models/designmodels"
 	"harness_cli/internal/models/pipelinemodels"
 	"harness_cli/internal/models/sharedmodels"
-	"harness_cli/internal/services/build"
 )
 
 // pipelineFakeSecretEnvFileService answers PrepareSecretEnvFiles from a script: one answer per call, the last repeats.
 type pipelineFakeSecretEnvFileService struct {
-	build.SecretEnvFileService
+	types.SecretEnvFileService
 	missingByCall [][]string
 	findError     error
 	calls         int
@@ -42,10 +42,10 @@ func (service *pipelineFakeSecretEnvFileService) WriteSecretEnvFiles(*designmode
 }
 
 // newServiceWithSecrets builds the pipeline with the fake secret service.
-func (fixture *pipelineTestFixture) newServiceWithSecrets(secretService build.SecretEnvFileService) pipeline.PipelineService {
+func (fixture *pipelineTestFixture) newServiceWithSecrets(secretService types.SecretEnvFileService) types.PipelineService {
 	dependencies := fixture.dependencies()
 	dependencies.SecretEnvFileService = secretService
-	return pipeline.NewPipelineService(dependencies, pipeline.PipelineSettings{ProjectDirectory: pipelineTestProjectDirectory})
+	return pipeline.NewPipelineService(dependencies, types.PipelineSettings{ProjectDirectory: pipelineTestProjectDirectory})
 }
 
 func TestPipelinePausesAfterBuildUntilEverySecretIsFilledIn(t *testing.T) {

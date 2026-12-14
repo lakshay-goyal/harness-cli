@@ -8,6 +8,7 @@ import (
 	"testing"
 
 	benchrepositories "harness_cli/internal/repositories/benchrepositories"
+	"harness_cli/internal/types"
 
 	"harness_cli/internal/apperrors/researcherrors"
 	"harness_cli/internal/models/researchmodels"
@@ -22,7 +23,7 @@ type proposalEvidenceStores struct {
 }
 
 // open returns the store of a folder, creating an empty one the first time.
-func (holder *proposalEvidenceStores) open(rootDirectory string) storage.FileStore {
+func (holder *proposalEvidenceStores) open(rootDirectory string) types.FileStore {
 	if holder.stores[rootDirectory] == nil {
 		holder.stores[rootDirectory] = storage.NewMemoryFileStore()
 	}

@@ -11,6 +11,7 @@ import (
 	"harness_cli/internal/models/monitormodels"
 	"harness_cli/internal/models/sharedmodels"
 	"harness_cli/internal/models/verifymodels"
+	"harness_cli/internal/types"
 )
 
 // northStarHashPrefixLength is how many characters of a spec hash are shown in a reason.
@@ -29,7 +30,7 @@ var northStarTooYoungReason = fmt.Sprintf("deployed less than %d days ago", moni
 var northStarNoRecentSuccessReason = fmt.Sprintf("no succeeded run in the last %d days", monitormodels.NorthStarKeepDays)
 
 // guardNorthStarProjectExists makes sure the folder holds a forge project (R03).
-func (service *northStarService) guardNorthStarProjectExists(project NorthStarProject, projectDirectory string) error {
+func (service *northStarService) guardNorthStarProjectExists(project types.NorthStarProject, projectDirectory string) error {
 	exists, err := project.ProjectRepository.ProjectStateExists()
 	if err != nil {
 		service.logger.Error("checking for a forge project failed", "directory", projectDirectory, "error", err)

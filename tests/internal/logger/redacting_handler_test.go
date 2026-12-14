@@ -17,6 +17,7 @@ import (
 	"time"
 
 	logger "harness_cli/internal/logger"
+	"harness_cli/internal/types"
 
 	"harness_cli/internal/models/sharedmodels"
 )
@@ -92,7 +93,7 @@ func redactionAttrsOf(record slog.Record) []slog.Attr {
 
 // redactionHandleOne sends one record with the given attributes through a redacting handler
 // and returns the attributes the next handler saw.
-func redactionHandleOne(t *testing.T, finder logger.LiteralSecretFinder, attrs ...slog.Attr) []slog.Attr {
+func redactionHandleOne(t *testing.T, finder types.LiteralSecretFinder, attrs ...slog.Attr) []slog.Attr {
 	t.Helper()
 	recorder := newRedactionRecordingHandler(slog.LevelDebug)
 	handler := logger.NewRedactingHandler(recorder, finder)

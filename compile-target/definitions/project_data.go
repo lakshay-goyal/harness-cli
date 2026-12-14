@@ -8,6 +8,7 @@ import (
 	"harness_cli/internal/models/designmodels"
 	"harness_cli/internal/models/intakemodels"
 	"harness_cli/internal/services/shared"
+	"harness_cli/internal/types"
 )
 
 // specVersionPrefix and specVersionHashLength build a workflow version before S56 versions exist: spec-<12 hex>.
@@ -16,54 +17,25 @@ const (
 	specVersionHashLength = 12
 )
 
-// ProjectTemplateData is what every project template may use.
-type ProjectTemplateData struct {
-	SpecID                string
-	SpecIDJSON            string
-	SpecHash              string
-	SpecHashJSON          string // SpecHash as a JSON string, so templates never paste raw text into code (D19)
-	Version               string // "spec-" + the first 12 hex of the spec hash
-	VersionJSON           string // Version as a JSON string
-	NodeCount             int
-	Nodes                 []NodeTemplateData // in run order
-	TriggerJSON           string
-	OrderJSON             string // node ids in run order, as a JSON list
-	EdgesJSON             string // the spec's edges, in spec order, as a JSON list of pairs
-	SchemaTypes           string
-	SchemasJSON           string
-	ConnectorsExampleJSON string // connectors.example.json: one empty entry per connector used
-	NotifyTargetJSON      string // where a failed run is reported, e.g. "slack:#ops", as a JSON string ("" for none)
-}
-
-// NodeTemplateData is what every node template may use.
-type NodeTemplateData struct {
-	ID             string
-	Kind           string
-	DefinitionJSON string
-	PromptFile     string
-	PromptText     string // the llm prompt stub's text
-	HasBody        bool
-}
-
 // BuildProjectTemplateData checks every spec part the target maps and builds the project and node template data.
-func BuildProjectTemplateData(spec *designmodels.WorkflowSpec, intent *intakemodels.IntentContract, specHash string, orderedNodes []designmodels.SpecNode) (ProjectTemplateData, map[string]NodeTemplateData, error) {
+func BuildProjectTemplateData(spec *designmodels.WorkflowSpec, intent *intakemodels.IntentContract, specHash string, orderedNodes []designmodels.SpecNode) (types.ProjectTemplateData, map[string]types.NodeTemplateData, error) {
 	triggerJSON, err := buildTriggerJSON(spec.Trigger, intent)
 	if err != nil {
-		return ProjectTemplateData{}, nil, err
+		return types.ProjectTemplateData{}, nil, err
 	}
 	schemaTypes, schemasJSON, err := buildSchemaOutputs(spec)
 	if err != nil {
-		return ProjectTemplateData{}, nil, err
+		return types.ProjectTemplateData{}, nil, err
 	}
 	nodeDataByID, err := buildEveryNodeTemplateData(spec, orderedNodes)
 	if err != nil {
-		return ProjectTemplateData{}, nil, err
+		return types.ProjectTemplateData{}, nil, err
 	}
 	connectorsExampleJSON, err := BuildConnectorsExampleJSON(spec)
 	if err != nil {
-		return ProjectTemplateData{}, nil, err
+		return types.ProjectTemplateData{}, nil, err
 	}
-	projectData := ProjectTemplateData{
+	projectData := types.ProjectTemplateData{
 		SpecID:                spec.ID,
 		SpecIDJSON:            shared.JSONText(spec.ID),
 		SpecHash:              specHash,
@@ -96,18 +68,18 @@ func failureNotifyTarget(spec *designmodels.WorkflowSpec, intent *intakemodels.I
 }
 
 // buildEveryNodeTemplateData builds the template data of every node, in spec order.
-func buildEveryNodeTemplateData(spec *designmodels.WorkflowSpec, orderedNodes []designmodels.SpecNode) (map[string]NodeTemplateData, error) {
+func buildEveryNodeTemplateData(spec *designmodels.WorkflowSpec, orderedNodes []designmodels.SpecNode) (map[string]types.NodeTemplateData, error) {
 	runPositions := map[string]int{}
 	for position, node := range orderedNodes {
 		runPositions[node.ID] = position
 	}
-	nodeDataByID := map[string]NodeTemplateData{}
+	nodeDataByID := map[string]types.NodeTemplateData{}
 	for _, node := range spec.Nodes {
 		definitionJSON, err := buildNodeDefinition(spec, node, runPositions)
 		if err != nil {
 			return nil, err
 		}
-		nodeDataByID[node.ID] = NodeTemplateData{
+		nodeDataByID[node.ID] = types.NodeTemplateData{
 			ID:             node.ID,
 			Kind:           node.Kind,
 			DefinitionJSON: definitionJSON,
@@ -120,8 +92,8 @@ func buildEveryNodeTemplateData(spec *designmodels.WorkflowSpec, orderedNodes []
 }
 
 // nodeDataInRunOrder returns the node template data in run order.
-func nodeDataInRunOrder(orderedNodes []designmodels.SpecNode, nodeDataByID map[string]NodeTemplateData) []NodeTemplateData {
-	orderedData := []NodeTemplateData{}
+func nodeDataInRunOrder(orderedNodes []designmodels.SpecNode, nodeDataByID map[string]types.NodeTemplateData) []types.NodeTemplateData {
+	orderedData := []types.NodeTemplateData{}
 	for _, node := range orderedNodes {
 		orderedData = append(orderedData, nodeDataByID[node.ID])
 	}

@@ -12,16 +12,14 @@ import (
 	"sort"
 
 	"harness_cli/internal/adapters/eventadapters"
-	"harness_cli/internal/adapters/judgeadapters"
 	"harness_cli/internal/apperrors/verifyerrors"
 	"harness_cli/internal/assets"
 	"harness_cli/internal/models/designmodels"
 	"harness_cli/internal/models/intakemodels"
 	"harness_cli/internal/models/sharedmodels"
 	"harness_cli/internal/models/verifymodels"
-	"harness_cli/internal/repositories/intakerepositories"
-	"harness_cli/internal/services/design"
 	"harness_cli/internal/services/shared"
+	"harness_cli/internal/types"
 )
 
 // Limits and names of the trajectory eval (spec S41 §4.1).
@@ -52,76 +50,31 @@ const trajectoryJudgeRunIDPrefix = "traj-"
 // trajectoryJudgeRunIDHexLength is how many hex characters of the hash the judge run id keeps.
 const trajectoryJudgeRunIDHexLength = 12
 
-// AgentTrajectory is one recorded run of an agent node.
-type AgentTrajectory struct {
-	RunID       string
-	CaseID      string // fixture or simulation case, for messages
-	Steps       []TrajectoryStep
-	StopReason  string // S07: completed|max_turns|budget|aborted|error
-	FinalText   string // the agent's own claim; never used for the outcome
-	Outcome     TrajectoryOutcome
-	InfraReason string // non-empty when the run could not be recorded
-}
-
-// TrajectoryStep is one tool call, tool result or assistant message.
-type TrajectoryStep struct {
-	Index     int
-	Kind      string
-	ToolUseID string
-	ToolName  string          // tool_call only
-	Input     json.RawMessage // tool_call only
-	IsError   bool            // tool_result only
-	Text      string          // tool_result and assistant_text
-}
-
-// TrajectoryOutcome is the state-based check on the final state, run by the source.
-type TrajectoryOutcome struct {
-	Checked bool
-	Checks  []OutcomeCheck
-}
-
-// OutcomeCheck is one check of the final state.
-type OutcomeCheck struct {
-	Assertion string
-	Passed    bool
-	Message   string
-}
-
-// AgentTrajectorySource records or loads the trajectories of one agent node.
-type AgentTrajectorySource interface {
-	CollectTrajectories(ctx context.Context, spec *designmodels.WorkflowSpec, node designmodels.SpecNode) ([]AgentTrajectory, error)
-}
-
 // noTrajectorySource is the source that has nothing to give.
 type noTrajectorySource struct{}
 
 // NewNoTrajectorySource returns a source with no trajectories (fail closed until a real source is wired).
-func NewNoTrajectorySource() AgentTrajectorySource {
+func NewNoTrajectorySource() types.AgentTrajectorySource {
 	return noTrajectorySource{}
 }
 
 // CollectTrajectories returns no trajectories and no error, so the eval result is unknown.
-func (source noTrajectorySource) CollectTrajectories(ctx context.Context, spec *designmodels.WorkflowSpec, node designmodels.SpecNode) ([]AgentTrajectory, error) {
+func (source noTrajectorySource) CollectTrajectories(ctx context.Context, spec *designmodels.WorkflowSpec, node designmodels.SpecNode) ([]types.AgentTrajectory, error) {
 	return nil, nil
-}
-
-// TrajectoryEvalService evaluates one agent node (06-contracts.md §5).
-type TrajectoryEvalService interface {
-	EvaluateAgentNode(ctx context.Context, nodeID string) (verifymodels.NodeResult, error)
 }
 
 // trajectoryEvalService is the implementation of TrajectoryEvalService.
 type trajectoryEvalService struct {
-	specService      design.SpecService
-	intentRepository intakerepositories.IntentRepository
-	trajectorySource AgentTrajectorySource
-	judge            judgeadapters.JudgeAdapter
+	specService      types.SpecService
+	intentRepository types.IntentRepository
+	trajectorySource types.AgentTrajectorySource
+	judge            types.JudgeAdapter
 	logger           *slog.Logger
 }
 
 // NewTrajectoryEvalService builds the service.
-func NewTrajectoryEvalService(specService design.SpecService, intentRepository intakerepositories.IntentRepository,
-	trajectorySource AgentTrajectorySource, judge judgeadapters.JudgeAdapter, logger *slog.Logger) TrajectoryEvalService {
+func NewTrajectoryEvalService(specService types.SpecService, intentRepository types.IntentRepository,
+	trajectorySource types.AgentTrajectorySource, judge types.JudgeAdapter, logger *slog.Logger) types.TrajectoryEvalService {
 	return &trajectoryEvalService{
 		specService:      specService,
 		intentRepository: intentRepository,
@@ -211,7 +164,7 @@ type trajectoryEvaluation struct {
 }
 
 // evaluateTrajectory runs the checks of one run. It returns an error only when the eval was cancelled.
-func (service *trajectoryEvalService) evaluateTrajectory(ctx context.Context, node designmodels.SpecNode, subgoals []Subgoal, trajectory AgentTrajectory) (trajectoryEvaluation, error) {
+func (service *trajectoryEvalService) evaluateTrajectory(ctx context.Context, node designmodels.SpecNode, subgoals []types.Subgoal, trajectory types.AgentTrajectory) (trajectoryEvaluation, error) {
 	evaluation := trajectoryEvaluation{RunID: trajectory.RunID, ToolCalls: countTrajectoryToolCalls(trajectory)}
 
 	// A run that could not be recorded is infra: no check runs on it.
@@ -248,7 +201,7 @@ func (service *trajectoryEvalService) evaluateTrajectory(ctx context.Context, no
 }
 
 // judgeTrajectory judges the tool calls of one run, segment by segment, and fills in the useful and waste counts (R12 to R14).
-func (service *trajectoryEvalService) judgeTrajectory(ctx context.Context, node designmodels.SpecNode, subgoals []Subgoal, trajectory AgentTrajectory, evaluation *trajectoryEvaluation) error {
+func (service *trajectoryEvalService) judgeTrajectory(ctx context.Context, node designmodels.SpecNode, subgoals []types.Subgoal, trajectory types.AgentTrajectory, evaluation *trajectoryEvaluation) error {
 	segments := SegmentToolCallIndexes(trajectory)
 	judgedFailures := []sharedmodels.CheckFailure{}
 	usefulCalls := 0
@@ -284,7 +237,7 @@ func (service *trajectoryEvalService) judgeTrajectory(ctx context.Context, node 
 }
 
 // markAttributionInfra records that the judge failed for this run. The deterministic results stay (R13).
-func (service *trajectoryEvalService) markAttributionInfra(trajectory AgentTrajectory, evaluation *trajectoryEvaluation, judgeError error) error {
+func (service *trajectoryEvalService) markAttributionInfra(trajectory types.AgentTrajectory, evaluation *trajectoryEvaluation, judgeError error) error {
 	service.logger.Warn("the judge gave no usable verdict", "run", trajectory.RunID, "error", judgeError)
 	evaluation.AttributionInfra = true
 	message := fmt.Sprintf("run %s: the judge gave no usable verdict: %q", trajectory.RunID, judgeError.Error())
@@ -293,14 +246,14 @@ func (service *trajectoryEvalService) markAttributionInfra(trajectory AgentTraje
 }
 
 // buildWasteFailure writes the failure of one tool call that served no subgoal.
-func buildWasteFailure(trajectory AgentTrajectory, stepIndex int, reason string) sharedmodels.CheckFailure {
+func buildWasteFailure(trajectory types.AgentTrajectory, stepIndex int, reason string) sharedmodels.CheckFailure {
 	message := fmt.Sprintf("run %s step %d: the call served no subgoal: %q", trajectory.RunID, stepIndex, reason)
 	return sharedmodels.CheckFailure{Assertion: trajectoryAssertionWasteStep, Message: message}
 }
 
 // judgeSegmentWithRetry asks the judge about one segment, retrying once on a bad answer (R13).
 // It adds the cost of every attempt to the evaluation. A cancel is returned at once and never retried.
-func (service *trajectoryEvalService) judgeSegmentWithRetry(ctx context.Context, node designmodels.SpecNode, subgoals []Subgoal, trajectory AgentTrajectory,
+func (service *trajectoryEvalService) judgeSegmentWithRetry(ctx context.Context, node designmodels.SpecNode, subgoals []types.Subgoal, trajectory types.AgentTrajectory,
 	segment []int, segmentNumber int, materials trajectoryJudgeMaterials, evaluation *trajectoryEvaluation) (map[int]trajectoryVerdictStep, error) {
 	materialsJSON, err := json.Marshal(materials)
 	if err != nil {
@@ -309,7 +262,7 @@ func (service *trajectoryEvalService) judgeSegmentWithRetry(ctx context.Context,
 
 	var lastError error
 	for attempt := 1; attempt <= MaxTrajectoryJudgeTries; attempt++ {
-		request := judgeadapters.JudgeRequest{
+		request := types.JudgeRequest{
 			RunID:            trajectoryJudgeRunID(node.ID, trajectory.RunID, segmentNumber, attempt),
 			RubricText:       string(assets.SubgoalAttributionRubricMarkdown),
 			MaterialsJSON:    materialsJSON,
@@ -355,13 +308,13 @@ type trajectoryJudgeStep struct {
 // trajectoryJudgeMaterials is what the judge gets for one segment.
 type trajectoryJudgeMaterials struct {
 	NodeID       string                `json:"node_id"`
-	Subgoals     []Subgoal             `json:"subgoals"`
+	Subgoals     []types.Subgoal       `json:"subgoals"`
 	ContextSteps []trajectoryJudgeStep `json:"context_steps"`
 	Steps        []trajectoryJudgeStep `json:"steps"`
 }
 
 // buildTrajectoryMaterials builds the judge materials of one segment: its steps plus the two calls before it as context.
-func buildTrajectoryMaterials(node designmodels.SpecNode, subgoals []Subgoal, trajectory AgentTrajectory, segments [][]int, segmentNumber int) trajectoryJudgeMaterials {
+func buildTrajectoryMaterials(node designmodels.SpecNode, subgoals []types.Subgoal, trajectory types.AgentTrajectory, segments [][]int, segmentNumber int) trajectoryJudgeMaterials {
 	materials := trajectoryJudgeMaterials{NodeID: node.ID, Subgoals: subgoals, ContextSteps: []trajectoryJudgeStep{}, Steps: []trajectoryJudgeStep{}}
 
 	allCallIndexes := []int{}
@@ -384,9 +337,9 @@ func buildTrajectoryMaterials(node designmodels.SpecNode, subgoals []Subgoal, tr
 }
 
 // trajectoryJudgeStepFor finds the tool call with this step index and its result.
-func trajectoryJudgeStepFor(trajectory AgentTrajectory, callIndex int) trajectoryJudgeStep {
+func trajectoryJudgeStepFor(trajectory types.AgentTrajectory, callIndex int) trajectoryJudgeStep {
 	judgeStep := trajectoryJudgeStep{Index: callIndex}
-	var callStep TrajectoryStep
+	var callStep types.TrajectoryStep
 	for _, step := range trajectory.Steps {
 		if step.Kind == TrajectoryStepToolCall && step.Index == callIndex {
 			callStep = step

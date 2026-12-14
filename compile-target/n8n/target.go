@@ -8,15 +8,13 @@ import (
 	"strings"
 	"time"
 
-	compiletarget "harness_cli/compile-target"
-
 	"harness_cli/internal/apperrors/builderrors"
 	"harness_cli/internal/apperrors/sharederrors"
 	"harness_cli/internal/models/buildmodels"
 	"harness_cli/internal/models/designmodels"
 	"harness_cli/internal/models/intakemodels"
 	"harness_cli/internal/services/shared"
-	"harness_cli/internal/storage"
+	"harness_cli/internal/types"
 )
 
 // The three files an n8n compile writes, and the names and limits its workflow uses.
@@ -83,7 +81,7 @@ type n8nMappedNode struct {
 
 // NewTarget builds the n8n compile target from the embedded node-type catalog.
 // hashSpec is S05's SpecService.SpecHash.
-func NewTarget(nodeTypesJSON []byte, hashSpec func(*designmodels.WorkflowSpec) (string, error)) (compiletarget.CompileTarget, error) {
+func NewTarget(nodeTypesJSON []byte, hashSpec func(*designmodels.WorkflowSpec) (string, error)) (types.CompileTarget, error) {
 	if hashSpec == nil {
 		return nil, sharederrors.NewErrInvalidInput("hashSpec", "the n8n target needs a function that hashes a spec")
 	}
@@ -100,7 +98,7 @@ func (target *n8nTarget) Name() string {
 }
 
 // Compile writes n8n/compile-report.json, n8n/workflow.json and n8n/workflow.mock.json into out.
-func (target *n8nTarget) Compile(spec *designmodels.WorkflowSpec, intent *intakemodels.IntentContract, out storage.FileStore) (buildmodels.CompileResult, error) {
+func (target *n8nTarget) Compile(spec *designmodels.WorkflowSpec, intent *intakemodels.IntentContract, out types.FileStore) (buildmodels.CompileResult, error) {
 	// 1. A missing spec is a bug in the caller.
 	if spec == nil {
 		return buildmodels.CompileResult{}, sharederrors.NewErrInvalidInput("spec", "there is no spec to compile")
@@ -635,7 +633,7 @@ func sampleOfString(schema designmodels.JSONSchemaSubset) string {
 }
 
 // writeN8nFiles encodes the three files and writes them in byte order of path; a failed write names its path.
-func writeN8nFiles(out storage.FileStore, report buildmodels.N8nCompileReport, workflow buildmodels.N8nWorkflow, mockWorkflow buildmodels.N8nWorkflow) error {
+func writeN8nFiles(out types.FileStore, report buildmodels.N8nCompileReport, workflow buildmodels.N8nWorkflow, mockWorkflow buildmodels.N8nWorkflow) error {
 	files := []struct {
 		path  string
 		value any

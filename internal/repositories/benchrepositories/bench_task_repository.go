@@ -15,6 +15,7 @@ import (
 	"harness_cli/internal/models/designmodels"
 	"harness_cli/internal/models/sharedmodels"
 	"harness_cli/internal/repositories/sharedrepositories"
+	"harness_cli/internal/types"
 )
 
 // maxBenchFileBytes is the largest task, persona or reference spec file the repository reads (1 MiB).
@@ -47,16 +48,6 @@ var benchTaskIDPattern = regexp.MustCompile(`^[a-z0-9][a-z0-9-]*$`)
 // benchTaskFileNamePattern is the shape of a persona_file or reference_spec_file: a plain .yaml name.
 var benchTaskFileNamePattern = regexp.MustCompile(`^[a-z0-9][a-z0-9_.-]*\.yaml$`)
 
-// BenchTaskRepository loads ForgeBench tasks and personas from a folder tree.
-type BenchTaskRepository interface {
-	// ListTaskIDs returns the task folder names directly under the root, in byte order.
-	ListTaskIDs() ([]string, error)
-	// FindTask reads <root>/<taskID>/task.yaml with its persona and reference spec.
-	FindTask(taskID string) (*benchmodels.BenchTask, error)
-	// FindPersona reads one persona file at a slash path inside the root (forge exec --persona, S72).
-	FindPersona(path string) (*sharedmodels.Persona, error)
-}
-
 type benchTaskRepository struct {
 	taskFiles     fs.FS
 	rootDirectory string
@@ -65,7 +56,7 @@ type benchTaskRepository struct {
 // NewBenchTaskRepository reads tasks under rootDirectory of taskFiles (assets.BenchTaskFiles, or os.DirFS(dir) with ".").
 // A task file that exists but cannot be used is returned as *apperrors.ErrBenchTaskFileInvalid; a missing file is
 // returned raw, so errors.Is(err, fs.ErrNotExist) holds.
-func NewBenchTaskRepository(taskFiles fs.FS, rootDirectory string) BenchTaskRepository {
+func NewBenchTaskRepository(taskFiles fs.FS, rootDirectory string) types.BenchTaskRepository {
 	return &benchTaskRepository{taskFiles: taskFiles, rootDirectory: rootDirectory}
 }
 

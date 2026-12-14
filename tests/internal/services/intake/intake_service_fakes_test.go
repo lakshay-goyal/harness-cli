@@ -11,9 +11,9 @@ import (
 	"time"
 
 	intake "harness_cli/internal/services/intake"
+	"harness_cli/internal/types"
 
 	"harness_cli/internal/adapters/coreadapters"
-	"harness_cli/internal/adapters/eventadapters"
 	"harness_cli/internal/adapters/prompteradapters"
 	"harness_cli/internal/apperrors/intakeerrors"
 	"harness_cli/internal/apperrors/sharederrors"
@@ -145,7 +145,7 @@ func (prompter *intakeScriptedPrompter) askIndex(slot string) int {
 
 // intakeCoreReply is one scripted answer of the fake core.
 type intakeCoreReply struct {
-	result coreadapters.AgentRunResult
+	result types.AgentRunResult
 	err    error
 }
 
@@ -153,7 +153,7 @@ type intakeCoreReply struct {
 // every request. With cancelOnTask set it cancels the caller during that task's call.
 type intakeFakeCore struct {
 	replies        map[string][]intakeCoreReply
-	requests       []coreadapters.AgentRunRequest
+	requests       []types.AgentRunRequest
 	tasks          []string
 	hadDeadline    []bool
 	timeLeft       []time.Duration
@@ -172,7 +172,7 @@ func (core *intakeFakeCore) script(task string, replies ...intakeCoreReply) {
 }
 
 // Run records the request and returns the next reply for its task.
-func (core *intakeFakeCore) Run(ctx context.Context, request coreadapters.AgentRunRequest, sink eventadapters.EventSink) (coreadapters.AgentRunResult, error) {
+func (core *intakeFakeCore) Run(ctx context.Context, request types.AgentRunRequest, sink types.EventSink) (types.AgentRunResult, error) {
 	task := intakeTaskOfPrompt(request.Prompt)
 	core.requests = append(core.requests, request)
 	core.tasks = append(core.tasks, task)
@@ -181,7 +181,7 @@ func (core *intakeFakeCore) Run(ctx context.Context, request coreadapters.AgentR
 	core.timeLeft = append(core.timeLeft, time.Until(deadline))
 	if core.cancelOnTask == task && core.cancelFunction != nil {
 		core.cancelFunction()
-		return coreadapters.AgentRunResult{}, ctx.Err()
+		return types.AgentRunResult{}, ctx.Err()
 	}
 	replies := core.replies[task]
 	if len(replies) == 0 {
@@ -199,8 +199,8 @@ func (core *intakeFakeCore) Fork(ctx context.Context, sessionID string) (string,
 }
 
 // callsFor lists the requests sent for one task.
-func (core *intakeFakeCore) callsFor(task string) []coreadapters.AgentRunRequest {
-	found := []coreadapters.AgentRunRequest{}
+func (core *intakeFakeCore) callsFor(task string) []types.AgentRunRequest {
+	found := []types.AgentRunRequest{}
 	for index, recordedTask := range core.tasks {
 		if recordedTask == task {
 			found = append(found, core.requests[index])
@@ -216,22 +216,22 @@ func intakeTaskOfPrompt(prompt string) string {
 }
 
 // intakeDefaultReply is an empty proposal, one good criterion, or an error for a rewrite.
-func intakeDefaultReply(task string) (coreadapters.AgentRunResult, error) {
+func intakeDefaultReply(task string) (types.AgentRunResult, error) {
 	switch task {
 	case intakeTestTaskPropose:
 		return intakeStructuredResult(`{"prefills":[],"questions":[]}`), nil
 	case intakeTestTaskDraft:
 		return intakeStructuredResult(intakeCriteriaJSON(intakeTestCriterion{"SC1", intakeTestGoodCriterion, "deterministic", ""})), nil
 	}
-	return coreadapters.AgentRunResult{}, errIntakeTestNoScriptedReply
+	return types.AgentRunResult{}, errIntakeTestNoScriptedReply
 }
 
 // intakeStructuredResult is a completed run whose structured output is the given JSON text.
-func intakeStructuredResult(structuredOutput string) coreadapters.AgentRunResult {
-	return coreadapters.AgentRunResult{
+func intakeStructuredResult(structuredOutput string) types.AgentRunResult {
+	return types.AgentRunResult{
 		SessionID:            "session-intake",
 		StructuredOutputJSON: json.RawMessage(structuredOutput),
-		Usage:                eventadapters.Usage{Model: intakeTestProfileModel, InputTokens: 100, OutputTokens: 50},
+		Usage:                types.Usage{Model: intakeTestProfileModel, InputTokens: 100, OutputTokens: 50},
 		StopReason:           coreadapters.StopReasonCompleted,
 		NumTurns:             1,
 	}
@@ -271,7 +271,7 @@ type intakeFakeUsePolicyService struct {
 	appliedVerdicts           []sharedmodels.PolicyVerdict
 	askedCountWhenApplied     int
 	prompter                  *intakeScriptedPrompter
-	realPolicy                shared.UsePolicyService
+	realPolicy                types.UsePolicyService
 	checkedAutonomyIntentGoal []string
 }
 
@@ -478,26 +478,26 @@ func (store *intakeAuditAppendFailingStore) AppendFile(relativePath string, data
 
 // intakeTestOptions changes how newTestIntakeService builds the service.
 type intakeTestOptions struct {
-	skipInit  bool                                                         // no `forge init` first
-	wrapStore func(memoryStore *storage.MemoryFileStore) storage.FileStore // wraps the store the service uses
-	clock     func() time.Time                                             // default testutil.FixedClock()
+	skipInit  bool                                                       // no `forge init` first
+	wrapStore func(memoryStore *storage.MemoryFileStore) types.FileStore // wraps the store the service uses
+	clock     func() time.Time                                           // default testutil.FixedClock()
 }
 
 // intakeTestHarness is the intake service plus every fake and real dependency, for assertions.
 type intakeTestHarness struct {
-	service          intake.IntakeService
+	service          types.IntakeService
 	memoryStore      *storage.MemoryFileStore
-	phaseService     shared.PhaseService
-	intentService    intake.IntentService
-	intentRepository intakerepositories.IntentRepository
-	slotEngine       intake.SlotEngine
+	phaseService     types.PhaseService
+	intentService    types.IntentService
+	intentRepository types.IntentRepository
+	slotEngine       types.SlotEngine
 	policy           *intakeFakeUsePolicyService
 	recipes          *intakeFakeRecipeService
 	profiles         *intakeFakeProfileService
 	core             *intakeFakeCore
 	sink             *testutil.RecordingEventSink
 	prompter         *intakeScriptedPrompter
-	savedAnswers     intake.SavedAnswerService
+	savedAnswers     types.SavedAnswerService
 	logOutput        *bytes.Buffer
 }
 
@@ -510,7 +510,7 @@ func newTestIntakeService(t *testing.T, options intakeTestOptions) *intakeTestHa
 	if !options.skipInit {
 		memoryStore = newInitializedStore(t)
 	}
-	var fileStore storage.FileStore = memoryStore
+	var fileStore types.FileStore = memoryStore
 	if options.wrapStore != nil {
 		fileStore = options.wrapStore(memoryStore)
 	}
@@ -538,10 +538,10 @@ func newTestIntakeService(t *testing.T, options intakeTestOptions) *intakeTestHa
 	harness.policy = &intakeFakeUsePolicyService{
 		verdict:    intakeAllowVerdict(),
 		prompter:   prompter,
-		realPolicy: shared.NewUsePolicyService(nil, nil, shared.UsePolicySettings{}, testutil.DiscardLogger(), testutil.FixedClock()),
+		realPolicy: shared.NewUsePolicyService(nil, nil, types.UsePolicySettings{}, testutil.DiscardLogger(), testutil.FixedClock()),
 	}
 	harness.savedAnswers = intake.NewSavedAnswerService(intakerepositories.NewSavedAnswersRepository(fileStore), testutil.DiscardLogger(), clock)
-	harness.service = intake.NewIntakeService(intake.IntakeDependencies{
+	harness.service = intake.NewIntakeService(types.IntakeDependencies{
 		PhaseService:     harness.phaseService,
 		UsePolicyService: harness.policy,
 		RecipeService:    harness.recipes,
@@ -552,7 +552,7 @@ func newTestIntakeService(t *testing.T, options intakeTestOptions) *intakeTestHa
 		CoreAdapter:      harness.core,
 		EventSink:        harness.sink,
 		SavedAnswers:     harness.savedAnswers,
-	}, intake.IntakeSettings{WorkingDirectory: intakeTestWorkingDirectory}, logger, clock)
+	}, types.IntakeSettings{WorkingDirectory: intakeTestWorkingDirectory}, logger, clock)
 	return harness
 }
 

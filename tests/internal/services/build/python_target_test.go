@@ -9,12 +9,12 @@ import (
 	"testing"
 	"testing/fstest"
 
-	compiletarget "harness_cli/compile-target"
 	python "harness_cli/compile-target/python"
 	"harness_cli/internal/apperrors/builderrors"
 	"harness_cli/internal/assets"
 	"harness_cli/internal/storage"
 	"harness_cli/internal/testutil"
+	"harness_cli/internal/types"
 )
 
 // pythonTargetTestStub is a small body stub template with the same data the real one uses.
@@ -38,7 +38,7 @@ func pythonTargetTestFiles() fstest.MapFS {
 }
 
 // newPythonTargetForTest builds one python-family target on the small tree and the fixed hash.
-func newPythonTargetForTest(t *testing.T, framework string) compiletarget.CompileTarget {
+func newPythonTargetForTest(t *testing.T, framework string) types.CompileTarget {
 	t.Helper()
 
 	target, err := python.NewTarget(framework, pythonTargetTestFiles(), pythonTargetTestStub, typeScriptTargetFixedHash)

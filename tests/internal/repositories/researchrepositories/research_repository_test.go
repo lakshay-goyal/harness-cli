@@ -9,6 +9,7 @@ import (
 	"time"
 
 	researchrepositories "harness_cli/internal/repositories/researchrepositories"
+	"harness_cli/internal/types"
 
 	"harness_cli/internal/apperrors/researcherrors"
 	"harness_cli/internal/apperrors/sharederrors"
@@ -45,7 +46,7 @@ func (store *countingFileStore) AppendFile(relativePath string, data []byte) err
 
 const minimalClaimLine = `{"id":"C1"}`
 
-func newResearchTestClaims(t *testing.T, repository researchrepositories.ResearchRepository) []researchmodels.Claim {
+func newResearchTestClaims(t *testing.T, repository types.ResearchRepository) []researchmodels.Claim {
 	t.Helper()
 	claims, err := repository.FindClaims()
 	if err != nil {
@@ -54,7 +55,7 @@ func newResearchTestClaims(t *testing.T, repository researchrepositories.Researc
 	return claims
 }
 
-func readStoredText(t *testing.T, store storage.FileStore, fileName string) string {
+func readStoredText(t *testing.T, store types.FileStore, fileName string) string {
 	t.Helper()
 	data, err := store.ReadFile(fileName)
 	if err != nil {
@@ -64,7 +65,7 @@ func readStoredText(t *testing.T, store storage.FileStore, fileName string) stri
 }
 
 // requireFileExists reports whether the file exists and stops the test if the check itself fails.
-func requireFileExists(t *testing.T, store storage.FileStore, fileName string) bool {
+func requireFileExists(t *testing.T, store types.FileStore, fileName string) bool {
 	t.Helper()
 	exists, err := store.FileExists(fileName)
 	if err != nil {
@@ -83,7 +84,7 @@ func marshalForCompare(t *testing.T, value any) string {
 	return string(data)
 }
 
-func writeStoredText(t *testing.T, store storage.FileStore, fileName string, content string) {
+func writeStoredText(t *testing.T, store types.FileStore, fileName string, content string) {
 	t.Helper()
 	if err := store.WriteFile(fileName, []byte(content)); err != nil {
 		t.Fatalf("seed %s failed: %v", fileName, err)
@@ -400,18 +401,18 @@ func TestResearchWritesKeepThePreviousFileWhenWriteFails(t *testing.T) {
 	testCases := []struct {
 		name     string
 		fileName string
-		run      func(repository researchrepositories.ResearchRepository) error
+		run      func(repository types.ResearchRepository) error
 	}{
-		{name: "replace claims", fileName: researchrepositories.ResearchClaimsFile, run: func(repository researchrepositories.ResearchRepository) error {
+		{name: "replace claims", fileName: researchrepositories.ResearchClaimsFile, run: func(repository types.ResearchRepository) error {
 			return repository.ReplaceClaims([]researchmodels.Claim{testutil.NewTestClaim("C1", researchmodels.ClaimFacetLegal, researchmodels.ClaimLevelMust)})
 		}},
-		{name: "save reference", fileName: researchrepositories.ResearchReferenceFile, run: func(repository researchrepositories.ResearchRepository) error {
+		{name: "save reference", fileName: researchrepositories.ResearchReferenceFile, run: func(repository types.ResearchRepository) error {
 			return repository.SaveReference(testutil.NewTestReferenceWorkflow())
 		}},
-		{name: "save gaps", fileName: researchrepositories.ResearchGapsFile, run: func(repository researchrepositories.ResearchRepository) error {
+		{name: "save gaps", fileName: researchrepositories.ResearchGapsFile, run: func(repository types.ResearchRepository) error {
 			return repository.SaveGaps(testutil.NewTestGapList(nil))
 		}},
-		{name: "save brief", fileName: researchrepositories.ResearchBriefFile, run: func(repository researchrepositories.ResearchRepository) error {
+		{name: "save brief", fileName: researchrepositories.ResearchBriefFile, run: func(repository types.ResearchRepository) error {
 			return repository.SaveBrief([]byte("new brief"))
 		}},
 	}
@@ -530,7 +531,7 @@ func TestFindReferenceAndGapsWithoutAFileReturnNotExist(t *testing.T) {
 	}
 }
 
-func findResearchFile(repository researchrepositories.ResearchRepository, fileName string) error {
+func findResearchFile(repository types.ResearchRepository, fileName string) error {
 	if fileName == researchrepositories.ResearchGapsFile {
 		_, err := repository.FindGaps()
 		return err

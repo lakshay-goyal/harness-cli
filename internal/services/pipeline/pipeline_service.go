@@ -5,11 +5,8 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
-	"io"
-	"log/slog"
 	"path/filepath"
 	"strings"
-	"time"
 
 	"harness_cli/internal/adapters/eventadapters"
 	"harness_cli/internal/apperrors/intakeerrors"
@@ -19,16 +16,10 @@ import (
 	"harness_cli/internal/models/pipelinemodels"
 	"harness_cli/internal/models/researchmodels"
 	"harness_cli/internal/models/sharedmodels"
-	"harness_cli/internal/repositories/researchrepositories"
 	"harness_cli/internal/requests"
-	"harness_cli/internal/services/build"
 	"harness_cli/internal/services/deploy"
-	"harness_cli/internal/services/design"
-	"harness_cli/internal/services/intake"
-	"harness_cli/internal/services/research"
-	"harness_cli/internal/services/shared"
 	"harness_cli/internal/services/simulate"
-	"harness_cli/internal/services/verify"
+	"harness_cli/internal/types"
 )
 
 // Fixed settings of the pipeline (spec S69 §4.2, D12).
@@ -47,61 +38,21 @@ const (
 	pipelineSignQuestionWhyFormat = "%d success criteria · autonomy %s · trigger %s. Signing fixes what Forge will build; review it with \"forge intent show\"."
 )
 
-// PipelineService runs the phases of a Forge project in order, pausing at user gates.
-type PipelineService interface {
-	// RunNew creates the project if needed and runs every phase from intake (06-contracts.md §5).
-	RunNew(ctx context.Context, goal string, prompter shared.Prompter, sink eventadapters.EventSink) error
-	// Resume continues from the first phase that has not passed (06-contracts.md §5).
-	Resume(ctx context.Context, prompter shared.Prompter, sink eventadapters.EventSink) error
-	// RunResearch re-runs the research phase from scratch.
-	RunResearch(ctx context.Context, prompter shared.Prompter, sink eventadapters.EventSink) error
-	// RunPipeline is the full form used by the three above and by S72.
-	RunPipeline(ctx context.Context, request pipelinemodels.PipelineRequest, prompter shared.Prompter, sink eventadapters.EventSink) (pipelinemodels.PipelineResult, error)
-}
-
-// PipelineDependencies are the services the pipeline calls. It holds no repository except the claims reader.
-// There is no deploy service here on purpose: the pipeline never deploys (D06).
-type PipelineDependencies struct {
-	ProjectService       shared.ProjectService
-	PhaseService         shared.PhaseService
-	IntentService        intake.IntentService
-	IntakeService        intake.IntakeService
-	ResearchFacetService research.ResearchFacetService
-	ResearchRepository   researchrepositories.ResearchRepository
-	QuoteVerifierService research.QuoteVerifierService
-	GapService           research.GapService
-	DesignService        design.DesignService
-	BuildService         build.BuildService
-	FixLoopService       verify.FixLoopService
-	SimulationService    simulate.SimulationService
-	AcceptanceService    verify.AcceptanceService
-	SecretEnvFileService build.SecretEnvFileService // feature 006; verify and simulate wait for a filled .env; nil skips
-	EventLog             eventadapters.EventSink    // S07 EventLogService; nil skips the log
-	Logger               *slog.Logger
-	Clock                func() time.Time
-	RandomSource         io.Reader
-}
-
-// PipelineSettings are fixed for the process.
-type PipelineSettings struct {
-	ProjectDirectory string // absolute FORGE_PROJECT_DIR; its base name becomes the project name
-}
-
 type pipelineService struct {
-	dependencies PipelineDependencies
-	settings     PipelineSettings
+	dependencies types.PipelineDependencies
+	settings     types.PipelineSettings
 }
 
 // NewPipelineService builds the orchestrator.
-func NewPipelineService(dependencies PipelineDependencies, settings PipelineSettings) PipelineService {
+func NewPipelineService(dependencies types.PipelineDependencies, settings types.PipelineSettings) types.PipelineService {
 	return &pipelineService{dependencies: dependencies, settings: settings}
 }
 
 // pipelineRun is what one run carries from step to step.
 type pipelineRun struct {
 	request  pipelinemodels.PipelineRequest
-	prompter shared.Prompter
-	sink     eventadapters.EventSink
+	prompter types.Prompter
+	sink     types.EventSink
 	goal     string // the interview goal: the request's for forge new, the saved one for resume
 	result   pipelinemodels.PipelineResult
 }
@@ -115,21 +66,21 @@ type pipelinePlan struct {
 }
 
 // RunNew creates the project if needed and runs every phase from intake.
-func (service *pipelineService) RunNew(ctx context.Context, goal string, prompter shared.Prompter, sink eventadapters.EventSink) error {
+func (service *pipelineService) RunNew(ctx context.Context, goal string, prompter types.Prompter, sink types.EventSink) error {
 	request := pipelinemodels.PipelineRequest{Mode: pipelinemodels.PipelineModeNew, Goal: goal}
 	_, err := service.RunPipeline(ctx, request, prompter, sink)
 	return err
 }
 
 // Resume continues from the first phase that has not passed.
-func (service *pipelineService) Resume(ctx context.Context, prompter shared.Prompter, sink eventadapters.EventSink) error {
+func (service *pipelineService) Resume(ctx context.Context, prompter types.Prompter, sink types.EventSink) error {
 	request := pipelinemodels.PipelineRequest{Mode: pipelinemodels.PipelineModeResume}
 	_, err := service.RunPipeline(ctx, request, prompter, sink)
 	return err
 }
 
 // RunResearch re-runs the research phase from scratch and stops after it.
-func (service *pipelineService) RunResearch(ctx context.Context, prompter shared.Prompter, sink eventadapters.EventSink) error {
+func (service *pipelineService) RunResearch(ctx context.Context, prompter types.Prompter, sink types.EventSink) error {
 	request := pipelinemodels.PipelineRequest{Mode: pipelinemodels.PipelineModeResearch}
 	_, err := service.RunPipeline(ctx, request, prompter, sink)
 	return err
@@ -137,7 +88,7 @@ func (service *pipelineService) RunResearch(ctx context.Context, prompter shared
 
 // RunPipeline walks the pipeline phases in order. Each phase's own services do the work and ask their user gates;
 // the pipeline only calls them, checks state.json after every step, reports progress and never deploys.
-func (service *pipelineService) RunPipeline(ctx context.Context, request pipelinemodels.PipelineRequest, prompter shared.Prompter, sink eventadapters.EventSink) (pipelinemodels.PipelineResult, error) {
+func (service *pipelineService) RunPipeline(ctx context.Context, request pipelinemodels.PipelineRequest, prompter types.Prompter, sink types.EventSink) (pipelinemodels.PipelineResult, error) {
 	// 1. Check the request before anything is written.
 	if err := guardPipelineRequest(request, prompter, sink); err != nil {
 		return pipelinemodels.PipelineResult{}, err
@@ -182,7 +133,7 @@ func (service *pipelineService) RunPipeline(ctx context.Context, request pipelin
 }
 
 // startPipelineRun makes the run id and fills the parts of the result known at the start.
-func (service *pipelineService) startPipelineRun(request pipelinemodels.PipelineRequest, prompter shared.Prompter, sink eventadapters.EventSink) (*pipelineRun, error) {
+func (service *pipelineService) startPipelineRun(request pipelinemodels.PipelineRequest, prompter types.Prompter, sink types.EventSink) (*pipelineRun, error) {
 	startedAt := service.dependencies.Clock()
 	runID, err := deploy.NewLiveRunID(startedAt, service.dependencies.RandomSource)
 	if err != nil {
@@ -418,7 +369,7 @@ func (service *pipelineService) loadOrInterviewIntent(ctx context.Context, run *
 }
 
 // askToSignIntent asks the sign question (default no) and reports whether the answer was exactly yes.
-func (service *pipelineService) askToSignIntent(intent *intakemodels.IntentContract, prompter shared.Prompter) (bool, error) {
+func (service *pipelineService) askToSignIntent(intent *intakemodels.IntentContract, prompter types.Prompter) (bool, error) {
 	answer, err := prompter.Ask(pipelineSignQuestion(intent))
 	if err != nil {
 		return false, err
@@ -628,7 +579,7 @@ func (service *pipelineService) emitPhaseChanged(run *pipelineRun, phase sharedm
 	if statusAfter == pipelinePhaseStatus(stateBefore, phase) {
 		return
 	}
-	service.emitPipelineEvent(run, eventadapters.EventTypePhaseChanged, eventadapters.PhaseChangedData{Phase: string(phase), Status: string(statusAfter)})
+	service.emitPipelineEvent(run, eventadapters.EventTypePhaseChanged, types.PhaseChangedData{Phase: string(phase), Status: string(statusAfter)})
 }
 
 // emitPipelineEvent sends one event to the caller's sink and to the event log. A failing receiver is logged and
@@ -639,7 +590,7 @@ func (service *pipelineService) emitPipelineEvent(run *pipelineRun, eventType st
 		service.dependencies.Logger.Warn("could not encode a pipeline event", "type", eventType, "error", err)
 		return
 	}
-	event := eventadapters.Event{At: service.dependencies.Clock(), RunID: run.result.RunID, Type: eventType, Data: encodedData, SchemaVersion: eventadapters.CurrentEventSchemaVersion}
+	event := types.Event{At: service.dependencies.Clock(), RunID: run.result.RunID, Type: eventType, Data: encodedData, SchemaVersion: eventadapters.CurrentEventSchemaVersion}
 	if err := run.sink.Emit(event); err != nil {
 		service.dependencies.Logger.Warn("could not send a pipeline event to the caller", "type", eventType, "error", err)
 	}
@@ -682,7 +633,7 @@ func pipelineEndedStepData(phase sharedmodels.ProjectPhase, costBefore float64, 
 		data.Message = outcome.Error()
 	}
 	data.ExitCode = sharederrors.ExitCodeFor(outcome)
-	var errorCoder sharederrors.ErrorCoder
+	var errorCoder types.ErrorCoder
 	if errors.As(outcome, &errorCoder) {
 		data.ErrorCode = errorCoder.ErrorCode()
 	}

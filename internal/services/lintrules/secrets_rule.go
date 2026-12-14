@@ -5,7 +5,7 @@ import (
 	"sort"
 
 	"harness_cli/internal/models/designmodels"
-	"harness_cli/internal/models/sharedmodels"
+	"harness_cli/internal/types"
 )
 
 // LiteralSecretsRuleID is the id of the rule that checks the spec holds no literal secret.
@@ -14,20 +14,14 @@ const LiteralSecretsRuleID = "L0-05"
 // literalSecretsRuleTitle is the short name of L0-05.
 const literalSecretsRuleTitle = "no-literal-secrets"
 
-// LiteralSecretFinder finds literal secrets in text. services.SecretScanner (S13) satisfies it.
-// It is declared here because lintrules cannot import services, which imports lintrules (D07).
-type LiteralSecretFinder interface {
-	FindLiteralSecrets(text string) []sharedmodels.SecretMatch
-}
-
 // literalSecretsRule is L0-05: the spec lists secrets by environment name only and holds no literal
 // secret in any text field (PRD §10.1, §14).
 type literalSecretsRule struct {
-	finder LiteralSecretFinder
+	finder types.LiteralSecretFinder
 }
 
 // NewLiteralSecretsRule returns rule L0-05. A nil finder makes every check report one error.
-func NewLiteralSecretsRule(finder LiteralSecretFinder) Rule {
+func NewLiteralSecretsRule(finder types.LiteralSecretFinder) types.Rule {
 	return literalSecretsRule{finder: finder}
 }
 
@@ -46,7 +40,7 @@ type specText struct {
 
 // Check reports every secrets entry that is not an environment name, then every text field that holds a
 // literal secret. Messages hold only the path and the scanner's rule id, never the found text (D08).
-func (rule literalSecretsRule) Check(input LintInput) []designmodels.LintFinding {
+func (rule literalSecretsRule) Check(input types.LintInput) []designmodels.LintFinding {
 	// 1. Without a scanner nothing can be checked, so the rule fails closed (R08).
 	if rule.finder == nil {
 		message := "cannot check for literal secrets: no secret scanner is configured"

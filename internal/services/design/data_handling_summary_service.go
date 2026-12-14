@@ -10,9 +10,9 @@ import (
 
 	"harness_cli/internal/apperrors/designerrors"
 	"harness_cli/internal/models/designmodels"
-	"harness_cli/internal/repositories/designrepositories"
 	"harness_cli/internal/services/intake"
 	"harness_cli/internal/services/lintrules"
+	"harness_cli/internal/types"
 )
 
 // The reasons a node sends data off the machine. The first four are the words of lint rule L0-09.
@@ -25,43 +25,17 @@ const (
 	dataHandlingProjectSpecRef = designmodels.DefaultSpecPath
 )
 
-// DataHandlingSummaryService builds and records data-handling summaries.
-type DataHandlingSummaryService interface {
-	// SummarizeSpec says which nodes send data off the machine. It is pure (R07).
-	SummarizeSpec(spec *designmodels.WorkflowSpec) designmodels.DataHandlingSummary
-	// DescribeVariant builds the record of one saved variant. It writes nothing (R08, R09).
-	DescribeVariant(letter string) (designmodels.DataHandlingRecord, error)
-	// SaveRecord writes data_handling.json.
-	SaveRecord(record designmodels.DataHandlingRecord) error
-	// FindRecorded returns the record when it matches the current spec.yaml (R17).
-	FindRecorded() (designmodels.DataHandlingRecord, error)
-	// FindPreviousRecord returns the record on disk before a new pick. A missing or corrupt file is "no previous record".
-	FindPreviousRecord() (previous designmodels.DataHandlingRecord, existed bool, err error)
-	// RestorePreviousRecord puts the previous record back, or deletes data_handling.json when there was none.
-	RestorePreviousRecord(previous designmodels.DataHandlingRecord, existed bool) error
-}
-
-// DataHandlingSummaryServiceDependencies lists everything the summary service needs.
-type DataHandlingSummaryServiceDependencies struct {
-	SpecRepository         designrepositories.SpecRepository
-	SpecService            SpecService
-	VariantRepository      designrepositories.VariantRepository
-	DataHandlingRepository designrepositories.DataHandlingRepository
-	Logger                 *slog.Logger
-	Clock                  func() time.Time
-}
-
 type dataHandlingSummaryService struct {
-	specRepository         designrepositories.SpecRepository
-	specService            SpecService
-	variantRepository      designrepositories.VariantRepository
-	dataHandlingRepository designrepositories.DataHandlingRepository
+	specRepository         types.SpecRepository
+	specService            types.SpecService
+	variantRepository      types.VariantRepository
+	dataHandlingRepository types.DataHandlingRepository
 	logger                 *slog.Logger
 	clock                  func() time.Time
 }
 
 // NewDataHandlingSummaryService is the factory for DataHandlingSummaryService.
-func NewDataHandlingSummaryService(dependencies DataHandlingSummaryServiceDependencies) DataHandlingSummaryService {
+func NewDataHandlingSummaryService(dependencies types.DataHandlingSummaryServiceDependencies) types.DataHandlingSummaryService {
 	return &dataHandlingSummaryService{
 		specRepository:         dependencies.SpecRepository,
 		specService:            dependencies.SpecService,

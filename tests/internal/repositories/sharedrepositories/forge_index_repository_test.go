@@ -11,6 +11,7 @@ import (
 	"testing"
 
 	sharedrepositories "harness_cli/internal/repositories/sharedrepositories"
+	"harness_cli/internal/types"
 
 	"harness_cli/internal/assets"
 	"harness_cli/internal/models/sharedmodels"
@@ -28,7 +29,7 @@ const (
 )
 
 // seedForgeIndexFile puts FORGE.md into a memory store and returns a repository on it.
-func seedForgeIndexFile(t *testing.T, text string) (sharedrepositories.ForgeIndexRepository, *storage.MemoryFileStore) {
+func seedForgeIndexFile(t *testing.T, text string) (types.ForgeIndexRepository, *storage.MemoryFileStore) {
 	t.Helper()
 
 	memoryStore := storage.NewMemoryFileStore()
@@ -39,7 +40,7 @@ func seedForgeIndexFile(t *testing.T, text string) (sharedrepositories.ForgeInde
 }
 
 // readSavedForgeIndexText returns FORGE.md from a store, failing the test when it cannot be read.
-func readSavedForgeIndexText(t *testing.T, fileStore storage.FileStore) string {
+func readSavedForgeIndexText(t *testing.T, fileStore types.FileStore) string {
 	t.Helper()
 
 	data, err := fileStore.ReadFile("FORGE.md")
@@ -81,7 +82,7 @@ func writeForgeIndexTestFile(t *testing.T, fullPath string, text string) {
 
 // existsFailingFileStore has no IsSymbolicLink, and its FileExists fails.
 type existsFailingFileStore struct {
-	storage.FileStore
+	types.FileStore
 }
 
 func (existsFailingFileStore) FileExists(string) (bool, error) { return false, testutil.ErrDiskFull }
@@ -770,7 +771,7 @@ func TestForgeIndexRepositoryRefusesToReadFORGEmdThroughALink(t *testing.T) {
 
 // linkCheckFakeFileStore is a memory store with its own IsSymbolicLink, and counters for the calls that must not happen.
 type linkCheckFakeFileStore struct {
-	storage.FileStore
+	types.FileStore
 	isLink       bool
 	linkError    error
 	readCount    int

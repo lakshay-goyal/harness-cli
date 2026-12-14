@@ -11,8 +11,8 @@ import (
 	"time"
 
 	benchcommands "harness_cli/internal/cli/benchcommands"
+	"harness_cli/internal/types"
 
-	"harness_cli/internal/adapters/processadapters"
 	"harness_cli/internal/apperrors/bencherrors"
 	"harness_cli/internal/apperrors/sharederrors"
 	"harness_cli/internal/cli/clitest"
@@ -62,19 +62,19 @@ func (benchRunCommandFakeProcessRunner) LookPath(program string) (string, error)
 }
 
 // Run always fails: the command tests never start a child.
-func (benchRunCommandFakeProcessRunner) Run(ctx context.Context, request processadapters.ProcessRequest) (processadapters.ProcessResult, error) {
-	return processadapters.ProcessResult{}, exec.ErrNotFound
+func (benchRunCommandFakeProcessRunner) Run(ctx context.Context, request types.ProcessRequest) (types.ProcessResult, error) {
+	return types.ProcessResult{}, exec.ErrNotFound
 }
 
 // benchRunCommandOpenCredentials opens a fresh in-memory credentials store; the command tests start no child.
-func benchRunCommandOpenCredentials(absoluteForgeDirectory string) sharedrepositories.CredentialsRepository {
+func benchRunCommandOpenCredentials(absoluteForgeDirectory string) types.CredentialsRepository {
 	return sharedrepositories.NewCredentialsRepository(storage.NewMemoryFileStore())
 }
 
 // benchRunCommandRealService builds the real runner on a memory store, with no tasks and a binary that is missing.
-func benchRunCommandRealService() bench.BenchRunnerService {
+func benchRunCommandRealService() types.BenchRunnerService {
 	emptyTasks := benchrepositories.NewBenchTaskRepository(fstest.MapFS{}, ".")
-	dependencies := bench.BenchRunnerDependencies{
+	dependencies := types.BenchRunnerDependencies{
 		ProcessRunner:          benchRunCommandFakeProcessRunner{},
 		BenchRunRepository:     benchrepositories.NewBenchRunRepository(storage.NewMemoryFileStore()),
 		EmbeddedTaskRepository: emptyTasks,
@@ -85,7 +85,7 @@ func benchRunCommandRealService() bench.BenchRunnerService {
 		Clock:                  testutil.FixedClock(),
 		RandomSource:           bytes.NewReader([]byte{0x0a, 0x1b, 0x2c}),
 	}
-	settings := bench.BenchRunnerSettings{
+	settings := types.BenchRunnerSettings{
 		ProjectDirectory: "/work/bench project",
 		ForgeDirectory:   "/work/bench project/.forge",
 		ForgeBinaryPath:  "/opt/forge/bin/forge",
@@ -95,7 +95,7 @@ func benchRunCommandRealService() bench.BenchRunnerService {
 }
 
 // benchRunCommandOpenNoTasks returns a task repository with no tasks for any folder.
-func benchRunCommandOpenNoTasks(absoluteDirectory string) benchrepositories.BenchTaskRepository {
+func benchRunCommandOpenNoTasks(absoluteDirectory string) types.BenchTaskRepository {
 	return benchrepositories.NewBenchTaskRepository(fstest.MapFS{}, ".")
 }
 

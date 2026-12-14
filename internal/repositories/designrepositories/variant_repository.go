@@ -9,7 +9,7 @@ import (
 	"harness_cli/internal/apperrors/designerrors"
 	"harness_cli/internal/models/designmodels"
 	"harness_cli/internal/repositories/sharedrepositories"
-	"harness_cli/internal/storage"
+	"harness_cli/internal/types"
 )
 
 // The folder and file names of one design variant, relative to the forge folder.
@@ -22,41 +22,12 @@ const (
 	variantScoreFileName  = "score.json"
 )
 
-// VariantRepository loads and saves the files of one design variant under variants/<x>/.
-//
-// A missing file gives an error that matches fs.ErrNotExist. A file that exists but cannot be used
-// (bad JSON, an unknown field, data after the object, another schema_version) is *apperrors.ErrVariantFileCorrupt.
-type VariantRepository interface {
-	// VariantSpecPath returns "variants/<x>/spec.yaml" (for SpecRepository, lint and review).
-	VariantSpecPath(letter string) string
-	// VariantFilePath returns "variants/<x>/<file>".
-	VariantFilePath(letter string, fileName string) string
-	// SaveVariantRecord writes variant.json; the path comes from record.Letter.
-	SaveVariantRecord(record *designmodels.VariantRecord) error
-	// FindVariantRecord reads variant.json.
-	FindVariantRecord(letter string) (*designmodels.VariantRecord, error)
-	// SaveVariantLint writes lint.json.
-	SaveVariantLint(letter string, lint *designmodels.VariantLint) error
-	// FindVariantLint reads lint.json.
-	FindVariantLint(letter string) (*designmodels.VariantLint, error)
-	// SaveVariantReview writes review.json.
-	SaveVariantReview(letter string, review *designmodels.SpecReview) error
-	// FindVariantReview reads review.json.
-	FindVariantReview(letter string) (*designmodels.SpecReview, error)
-	// SaveVariantScore writes score.json.
-	SaveVariantScore(letter string, score *designmodels.DesignScore) error
-	// FindVariantScore reads score.json.
-	FindVariantScore(letter string) (*designmodels.DesignScore, error)
-	// DeleteVariant removes the five files of one variant; a missing file is fine.
-	DeleteVariant(letter string) error
-}
-
 type variantRepository struct {
-	fileStore storage.FileStore
+	fileStore types.FileStore
 }
 
 // NewVariantRepository creates a VariantRepository on top of any FileStore.
-func NewVariantRepository(fileStore storage.FileStore) VariantRepository {
+func NewVariantRepository(fileStore types.FileStore) types.VariantRepository {
 	return &variantRepository{fileStore: fileStore}
 }
 

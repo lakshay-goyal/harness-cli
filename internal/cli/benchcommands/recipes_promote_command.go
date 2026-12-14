@@ -15,14 +15,14 @@ import (
 	"harness_cli/internal/mappers/benchmappers"
 	"harness_cli/internal/models/benchmodels"
 	"harness_cli/internal/services/bench"
-	"harness_cli/internal/services/shared"
+	"harness_cli/internal/types"
 )
 
 // recipesPromoteAnswersFlag is the flag that names a headless answer file.
 const recipesPromoteAnswersFlag = "answers"
 
 // NewRecipesPromoteCommand builds `forge recipes promote [--from dir]... [--min-runs n] [--answers file] [--json]`.
-func NewRecipesPromoteCommand(recipePromotionService bench.RecipePromotionService) *cobra.Command {
+func NewRecipesPromoteCommand(recipePromotionService types.RecipePromotionService) *cobra.Command {
 	var fromDirectories []string
 	var minimumRuns int
 	var answersPath string
@@ -38,7 +38,7 @@ func NewRecipesPromoteCommand(recipePromotionService bench.RecipePromotionServic
 			if err != nil {
 				return err
 			}
-			request := bench.PromoteRecipesRequest{ExtraProjectDirectories: absoluteDirectories, MinimumRuns: minimumRuns}
+			request := types.PromoteRecipesRequest{ExtraProjectDirectories: absoluteDirectories, MinimumRuns: minimumRuns}
 
 			// 2. Choose who answers the questions: an answer file or the terminal.
 			prompter, err := choosePromotionPrompter(command, answersPath, printAsJSON)
@@ -88,7 +88,7 @@ func makePromotionDirectoriesAbsolute(directories []string) ([]string, error) {
 
 // choosePromotionPrompter returns the answer-file prompter for --answers, else the terminal prompter.
 // With --json the terminal prompter writes to stderr, so stdout holds only the JSON.
-func choosePromotionPrompter(command *cobra.Command, answersPath string, printAsJSON bool) (shared.Prompter, error) {
+func choosePromotionPrompter(command *cobra.Command, answersPath string, printAsJSON bool) (types.Prompter, error) {
 	if command.Flags().Changed(recipesPromoteAnswersFlag) {
 		answerFilePrompter, err := prompteradapters.NewAnswerFilePrompter(answersPath)
 		if err != nil {

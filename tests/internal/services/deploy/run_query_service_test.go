@@ -7,6 +7,7 @@ import (
 	"time"
 
 	deploy "harness_cli/internal/services/deploy"
+	"harness_cli/internal/types"
 
 	"harness_cli/internal/apperrors/deployerrors"
 	"harness_cli/internal/apperrors/sharederrors"
@@ -65,7 +66,7 @@ func deployQueryStore(t *testing.T) *storage.MemoryFileStore {
 }
 
 // deployNewRunQueryService builds the real run query service on the store.
-func deployNewRunQueryService(fileStore storage.FileStore) deploy.RunQueryService {
+func deployNewRunQueryService(fileStore types.FileStore) types.RunQueryService {
 	return deploy.NewRunQueryService(deployrepositories.NewRunRepository(fileStore), deployFakeSecretScanner{}, testutil.DiscardLogger())
 }
 

@@ -12,6 +12,7 @@ import (
 	"harness_cli/internal/apperrors/sharederrors"
 	"harness_cli/internal/models/deploymodels"
 	"harness_cli/internal/models/intakemodels"
+	"harness_cli/internal/types"
 )
 
 // deployTestPythonPath is where the fake python lives.
@@ -191,12 +192,12 @@ func TestDeployOfAnInstalledAgentSDKExportSavesTheFramework(t *testing.T) {
 func TestSchedulerSearchPathNamesAFolderOnce(t *testing.T) {
 	testCases := []struct {
 		name    string
-		project deploy.RunnableProject
+		project types.RunnableProject
 		want    string
 	}{
-		{name: "node only", project: deploy.RunnableProject{NodePath: "/opt/homebrew/bin/node"}, want: "/opt/homebrew/bin:/usr/bin:/bin"},
-		{name: "python in another folder", project: deploy.RunnableProject{NodePath: "/opt/homebrew/bin/node", PythonPath: "/usr/local/bin/python3"}, want: "/opt/homebrew/bin:/usr/local/bin:/usr/bin:/bin"},
-		{name: "python next to node", project: deploy.RunnableProject{NodePath: "/opt/homebrew/bin/node", PythonPath: "/opt/homebrew/bin/python3"}, want: "/opt/homebrew/bin:/usr/bin:/bin"},
+		{name: "node only", project: types.RunnableProject{NodePath: "/opt/homebrew/bin/node"}, want: "/opt/homebrew/bin:/usr/bin:/bin"},
+		{name: "python in another folder", project: types.RunnableProject{NodePath: "/opt/homebrew/bin/node", PythonPath: "/usr/local/bin/python3"}, want: "/opt/homebrew/bin:/usr/local/bin:/usr/bin:/bin"},
+		{name: "python next to node", project: types.RunnableProject{NodePath: "/opt/homebrew/bin/node", PythonPath: "/opt/homebrew/bin/python3"}, want: "/opt/homebrew/bin:/usr/bin:/bin"},
 	}
 	for _, testCase := range testCases {
 		t.Run(testCase.name, func(t *testing.T) {

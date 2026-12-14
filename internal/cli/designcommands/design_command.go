@@ -11,8 +11,7 @@ import (
 	"harness_cli/internal/cli/sharedcommands"
 	"harness_cli/internal/dtos/designdtos"
 	"harness_cli/internal/mappers/designmappers"
-	"harness_cli/internal/services/design"
-	"harness_cli/internal/services/shared"
+	"harness_cli/internal/types"
 )
 
 // Flags and defaults of forge design.
@@ -26,7 +25,7 @@ const (
 // with `forge design pick <letter>` as its sub-command.
 // It prints the outcome whenever variants were proposed (also before an error), then returns the
 // service error unchanged, so Execute prints one error line and exits with its code.
-func NewDesignCommand(designService design.DesignService) *cobra.Command {
+func NewDesignCommand(designService types.DesignService) *cobra.Command {
 	var variantCount int
 	var answersPath string
 	var noPick bool
@@ -83,7 +82,7 @@ func addDesignFlags(designCommand *cobra.Command, variantCount *int, answersPath
 }
 
 // NewDesignPickCommand builds `forge design pick <letter> [--json]`.
-func NewDesignPickCommand(designService design.DesignService) *cobra.Command {
+func NewDesignPickCommand(designService types.DesignService) *cobra.Command {
 	var printJSON bool
 
 	pickCommand := &cobra.Command{
@@ -137,7 +136,7 @@ func checkDesignFlags(noPick bool, answersGiven bool) error {
 // chooseDesignPrompter returns no prompter for --no-pick, the answer-file prompter for --answers
 // (its errors unchanged), and otherwise the terminal prompter. With --json the questions go to stderr,
 // so stdout stays one JSON document.
-func chooseDesignPrompter(command *cobra.Command, noPick bool, answersPath string, printJSON bool) (shared.Prompter, error) {
+func chooseDesignPrompter(command *cobra.Command, noPick bool, answersPath string, printJSON bool) (types.Prompter, error) {
 	if noPick {
 		return nil, nil
 	}

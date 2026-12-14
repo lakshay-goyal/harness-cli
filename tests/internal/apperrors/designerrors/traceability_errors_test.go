@@ -7,6 +7,7 @@ import (
 	designerrors "harness_cli/internal/apperrors/designerrors"
 
 	"harness_cli/internal/apperrors/sharederrors"
+	"harness_cli/internal/types"
 )
 
 // S47 §4.5: every traceability error keeps its exit code, error code, message and wrapped cause.
@@ -52,7 +53,7 @@ func TestTraceabilityErrorsHaveTheirExitCodesAndMessages(t *testing.T) {
 	for _, testCase := range testCases {
 		t.Run(testCase.name, func(t *testing.T) {
 			actualExitCode := sharederrors.ExitCodeFor(testCase.err)
-			var errorCoder sharederrors.ErrorCoder
+			var errorCoder types.ErrorCoder
 			isErrorCoder := errors.As(testCase.err, &errorCoder)
 
 			if actualExitCode != sharederrors.ExitCodeInternalError {

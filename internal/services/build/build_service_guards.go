@@ -13,6 +13,7 @@ import (
 	"harness_cli/internal/models/designmodels"
 	"harness_cli/internal/models/sharedmodels"
 	"harness_cli/internal/models/verifymodels"
+	"harness_cli/internal/types"
 )
 
 // errBuilderRunAborted is the cause of ErrBuildCancelled when the core reports an aborted builder run.
@@ -56,7 +57,7 @@ func ReadOnlyBuilderTools(profileTools []string) []string {
 
 // guardBuilderRunFinished turns a builder run that did not complete into its typed error (R16, R17).
 // The run's error is checked before its stop reason.
-func guardBuilderRunFinished(ctx context.Context, nodeID string, runResult coreadapters.AgentRunResult, runError error) error {
+func guardBuilderRunFinished(ctx context.Context, nodeID string, runResult types.AgentRunResult, runError error) error {
 	if runError != nil {
 		return builderCallError(ctx, nodeID, runError)
 	}
@@ -80,7 +81,7 @@ func builderCallError(ctx context.Context, nodeID string, runError error) error 
 	if ctx.Err() != nil {
 		return builderrors.NewErrBuildCancelled(ctx.Err())
 	}
-	var exitCoder sharederrors.ExitCoder
+	var exitCoder types.ExitCoder
 	if errors.As(runError, &exitCoder) {
 		return runError
 	}

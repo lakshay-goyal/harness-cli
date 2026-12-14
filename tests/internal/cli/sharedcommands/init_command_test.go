@@ -7,8 +7,8 @@ import (
 	"testing"
 
 	sharedcommands "harness_cli/internal/cli/sharedcommands"
+	"harness_cli/internal/types"
 
-	"harness_cli/internal/adapters/processadapters"
 	"harness_cli/internal/apperrors/sharederrors"
 	"harness_cli/internal/repositories/sharedrepositories"
 	"harness_cli/internal/services/shared"
@@ -23,11 +23,11 @@ const initTestProjectDirectory = "/my project"
 type initTestContextKey struct{}
 
 // newInitTestProjectService builds a real project service: state.json goes to forgeFileStore, FORGE.md to projectFileStore.
-func newInitTestProjectService(forgeFileStore storage.FileStore, projectFileStore storage.FileStore,
-	gitRunner processadapters.GitRunner, projectDirectory string) shared.ProjectService {
+func newInitTestProjectService(forgeFileStore types.FileStore, projectFileStore types.FileStore,
+	gitRunner types.GitRunner, projectDirectory string) types.ProjectService {
 	projectRepository := sharedrepositories.NewProjectRepository(forgeFileStore)
 	forgeIndexService := shared.NewForgeIndexService(
-		sharedrepositories.NewForgeIndexRepository(projectFileStore), shared.ForgeIndexSettings{}, testutil.DiscardLogger())
+		sharedrepositories.NewForgeIndexRepository(projectFileStore), types.ForgeIndexSettings{}, testutil.DiscardLogger())
 	return shared.NewProjectService(projectRepository, forgeIndexService, gitRunner, projectDirectory,
 		testutil.DiscardLogger(), testutil.FixedClock())
 }

@@ -7,7 +7,7 @@ import (
 	"strings"
 	"testing"
 
-	design "harness_cli/internal/services/design"
+	"harness_cli/internal/types"
 
 	"harness_cli/internal/apperrors/researcherrors"
 	"harness_cli/internal/apperrors/sharederrors"
@@ -42,7 +42,7 @@ func traceabilityAdoptedGap(claimIDs []string) researchmodels.Gap {
 }
 
 // traceabilityScoreGaps saves the two-criteria intent, the changed fixture spec and the gaps, then scores the matrix.
-func traceabilityScoreGaps(t *testing.T, gaps []researchmodels.Gap, changeSpec func(spec *designmodels.WorkflowSpec), changeEvidence func(evidence *design.TraceabilityEvidence)) design.TraceabilityOutcome {
+func traceabilityScoreGaps(t *testing.T, gaps []researchmodels.Gap, changeSpec func(spec *designmodels.WorkflowSpec), changeEvidence func(evidence *types.TraceabilityEvidence)) types.TraceabilityOutcome {
 	t.Helper()
 
 	fileStore := storage.NewMemoryFileStore()
@@ -67,7 +67,7 @@ func traceabilityScoreGaps(t *testing.T, gaps []researchmodels.Gap, changeSpec f
 
 // traceabilityCheckGapCheck compares one gap check field by field; NodeIDs are compared as a joined list so that
 // nil and empty both mean "no node".
-func traceabilityCheckGapCheck(t *testing.T, got design.GapCheck, want design.GapCheck) {
+func traceabilityCheckGapCheck(t *testing.T, got types.GapCheck, want types.GapCheck) {
 	t.Helper()
 
 	if got.GapID != want.GapID || got.Status != want.Status || got.Note != want.Note {
@@ -79,7 +79,7 @@ func traceabilityCheckGapCheck(t *testing.T, got design.GapCheck, want design.Ga
 }
 
 // traceabilityExpectedGapNotes is the layer notes a single gap check gives: its note, or none when it is empty.
-func traceabilityExpectedGapNotes(gapCheck design.GapCheck) []string {
+func traceabilityExpectedGapNotes(gapCheck types.GapCheck) []string {
 	if gapCheck.Note == "" {
 		return []string{}
 	}
@@ -93,14 +93,14 @@ func TestScoreMatrixFailsL4ForAnAdoptedGapWithoutAnImplementingTestedNode(t *tes
 		name           string
 		claimIDs       []string
 		changeSpec     func(spec *designmodels.WorkflowSpec)
-		changeEvidence func(evidence *design.TraceabilityEvidence)
-		wantGapCheck   design.GapCheck
+		changeEvidence func(evidence *types.TraceabilityEvidence)
+		wantGapCheck   types.GapCheck
 		wantLayer      sharedmodels.CheckStatus
 	}{
 		{
 			name:         "E16 implemented by publish whose node test passes",
 			claimIDs:     []string{"C7"},
-			wantGapCheck: design.GapCheck{GapID: "G1", Status: sharedmodels.CheckStatusPass, NodeIDs: []string{"publish"}},
+			wantGapCheck: types.GapCheck{GapID: "G1", Status: sharedmodels.CheckStatusPass, NodeIDs: []string{"publish"}},
 			wantLayer:    sharedmodels.CheckStatusPass,
 		},
 		{
@@ -109,7 +109,7 @@ func TestScoreMatrixFailsL4ForAnAdoptedGapWithoutAnImplementingTestedNode(t *tes
 			changeSpec: func(spec *designmodels.WorkflowSpec) {
 				spec.Nodes[1].Rules = []string{"respect research://claims/C12 limits"}
 			},
-			wantGapCheck: design.GapCheck{
+			wantGapCheck: types.GapCheck{
 				GapID: "G1", Status: sharedmodels.CheckStatusFail,
 				Note: "adopted gap G1 is not implemented: no node cites research://claims/C1 (C1)",
 			},
@@ -118,7 +118,7 @@ func TestScoreMatrixFailsL4ForAnAdoptedGapWithoutAnImplementingTestedNode(t *tes
 		{
 			name:     "E14 cites no claim",
 			claimIDs: []string{},
-			wantGapCheck: design.GapCheck{
+			wantGapCheck: types.GapCheck{
 				GapID: "G1", Status: sharedmodels.CheckStatusFail,
 				Note: "adopted gap G1 cites no claim, so no node can be traced to it",
 			},
@@ -128,7 +128,7 @@ func TestScoreMatrixFailsL4ForAnAdoptedGapWithoutAnImplementingTestedNode(t *tes
 			name:       "E15 implemented only by a node with an empty verify block",
 			claimIDs:   []string{"C3"},
 			changeSpec: func(spec *designmodels.WorkflowSpec) { spec.Nodes[3].RateLimit = "research://claims/C3" },
-			wantGapCheck: design.GapCheck{
+			wantGapCheck: types.GapCheck{
 				GapID: "G1", Status: sharedmodels.CheckStatusFail, NodeIDs: []string{"notify"},
 				Note: "adopted gap G1 is implemented by notify but no test exercises it",
 			},
@@ -137,10 +137,10 @@ func TestScoreMatrixFailsL4ForAnAdoptedGapWithoutAnImplementingTestedNode(t *tes
 		{
 			name:     "implementing node test fails",
 			claimIDs: []string{"C7"},
-			changeEvidence: func(evidence *design.TraceabilityEvidence) {
+			changeEvidence: func(evidence *types.TraceabilityEvidence) {
 				traceabilitySetNodeTestStatus(evidence, "publish", sharedmodels.CheckStatusFail)
 			},
-			wantGapCheck: design.GapCheck{
+			wantGapCheck: types.GapCheck{
 				GapID: "G1", Status: sharedmodels.CheckStatusFail, NodeIDs: []string{"publish"},
 				Note: "adopted gap G1: the node tests of publish are fail",
 			},
@@ -149,7 +149,7 @@ func TestScoreMatrixFailsL4ForAnAdoptedGapWithoutAnImplementingTestedNode(t *tes
 		{
 			name:     "several claims and none implemented shows the first claim",
 			claimIDs: []string{"C5", "C6"},
-			wantGapCheck: design.GapCheck{
+			wantGapCheck: types.GapCheck{
 				GapID: "G1", Status: sharedmodels.CheckStatusFail,
 				Note: "adopted gap G1 is not implemented: no node cites research://claims/C5 (C5, C6)",
 			},
@@ -162,7 +162,7 @@ func TestScoreMatrixFailsL4ForAnAdoptedGapWithoutAnImplementingTestedNode(t *tes
 				spec.Nodes[1].Rules = []string{"tone rule from research://claims/C8"}
 				spec.Nodes[2].Rules = []string{"see research://claims/C8"}
 			},
-			wantGapCheck: design.GapCheck{GapID: "G1", Status: sharedmodels.CheckStatusPass, NodeIDs: []string{"draft", "publish"}},
+			wantGapCheck: types.GapCheck{GapID: "G1", Status: sharedmodels.CheckStatusPass, NodeIDs: []string{"draft", "publish"}},
 			wantLayer:    sharedmodels.CheckStatusPass,
 		},
 		{
@@ -171,10 +171,10 @@ func TestScoreMatrixFailsL4ForAnAdoptedGapWithoutAnImplementingTestedNode(t *tes
 			changeSpec: func(spec *designmodels.WorkflowSpec) {
 				spec.Nodes[1].Rules = []string{"tone rule from research://claims/C8"}
 			},
-			changeEvidence: func(evidence *design.TraceabilityEvidence) {
+			changeEvidence: func(evidence *types.TraceabilityEvidence) {
 				traceabilitySetNodeTestStatus(evidence, "publish", sharedmodels.CheckStatusFail)
 			},
-			wantGapCheck: design.GapCheck{
+			wantGapCheck: types.GapCheck{
 				GapID: "G1", Status: sharedmodels.CheckStatusFail, NodeIDs: []string{"draft", "publish"},
 				Note: "adopted gap G1: the node tests of draft, publish are fail",
 			},
@@ -317,7 +317,7 @@ func TestScoreMatrixHandlesMissingAndUnreadableGapLists(t *testing.T) {
 		t.Run(testCase.name, func(t *testing.T) {
 			memoryStore := storage.NewMemoryFileStore()
 			traceabilitySaveInputs(t, memoryStore, traceabilityTwoCriteriaIntent(), newTraceabilityTestSpec())
-			var fileStore storage.FileStore = memoryStore
+			var fileStore types.FileStore = memoryStore
 			if testCase.unreadable {
 				fileStore = traceabilityGapsUnreadableFileStore{MemoryFileStore: memoryStore}
 			} else if err := memoryStore.WriteFile(researchrepositories.ResearchGapsFile, []byte(testCase.gapFileData)); err != nil {
@@ -399,45 +399,45 @@ func TestScoreMatrixMatchesClaimReferencesOnlyAtTheEndOfTheClaimID(t *testing.T)
 func TestScoreMatrixHoldsAnAdoptedGapToItsNodeTestStatus(t *testing.T) {
 	testCases := []struct {
 		name           string
-		changeEvidence func(evidence *design.TraceabilityEvidence)
+		changeEvidence func(evidence *types.TraceabilityEvidence)
 		wantStatus     sharedmodels.CheckStatus
 	}{
 		{
 			name:           "no node tests at all",
-			changeEvidence: func(evidence *design.TraceabilityEvidence) { evidence.NodeTests = nil },
+			changeEvidence: func(evidence *types.TraceabilityEvidence) { evidence.NodeTests = nil },
 			wantStatus:     sharedmodels.CheckStatusUnknown,
 		},
 		{
 			name: "node test skipped",
-			changeEvidence: func(evidence *design.TraceabilityEvidence) {
+			changeEvidence: func(evidence *types.TraceabilityEvidence) {
 				traceabilitySetNodeTestStatus(evidence, "publish", sharedmodels.CheckStatusSkipped)
 			},
 			wantStatus: sharedmodels.CheckStatusUnknown,
 		},
 		{
 			name: "node missing from the results",
-			changeEvidence: func(evidence *design.TraceabilityEvidence) {
+			changeEvidence: func(evidence *types.TraceabilityEvidence) {
 				evidence.NodeTests.Nodes = []verifymodels.NodeResult{{ID: "draft", Status: sharedmodels.CheckStatusPass}}
 			},
 			wantStatus: sharedmodels.CheckStatusUnknown,
 		},
 		{
 			name: "node test unknown",
-			changeEvidence: func(evidence *design.TraceabilityEvidence) {
+			changeEvidence: func(evidence *types.TraceabilityEvidence) {
 				traceabilitySetNodeTestStatus(evidence, "publish", sharedmodels.CheckStatusUnknown)
 			},
 			wantStatus: sharedmodels.CheckStatusUnknown,
 		},
 		{
 			name: "node test could not run",
-			changeEvidence: func(evidence *design.TraceabilityEvidence) {
+			changeEvidence: func(evidence *types.TraceabilityEvidence) {
 				traceabilitySetNodeTestStatus(evidence, "publish", sharedmodels.CheckStatusErrorInfra)
 			},
 			wantStatus: sharedmodels.CheckStatusErrorInfra,
 		},
 		{
 			name: "node test passed with warnings",
-			changeEvidence: func(evidence *design.TraceabilityEvidence) {
+			changeEvidence: func(evidence *types.TraceabilityEvidence) {
 				traceabilitySetNodeTestStatus(evidence, "publish", sharedmodels.CheckStatusWarn)
 			},
 			wantStatus: sharedmodels.CheckStatusWarn,
@@ -453,7 +453,7 @@ func TestScoreMatrixHoldsAnAdoptedGapToItsNodeTestStatus(t *testing.T) {
 			if len(outcome.GapChecks) != 1 {
 				t.Fatalf("expected one gap check, got %+v", outcome.GapChecks)
 			}
-			traceabilityCheckGapCheck(t, outcome.GapChecks[0], design.GapCheck{
+			traceabilityCheckGapCheck(t, outcome.GapChecks[0], types.GapCheck{
 				GapID: "G1", Status: testCase.wantStatus, NodeIDs: []string{"publish"},
 				Note: "adopted gap G1: the node tests of publish are " + string(testCase.wantStatus),
 			})

@@ -6,6 +6,7 @@ import (
 	"strings"
 
 	"harness_cli/internal/apperrors/sharederrors"
+	"harness_cli/internal/types"
 )
 
 // Reasons given when a ProcessSpec field is not acceptable.
@@ -23,7 +24,7 @@ const (
 )
 
 // validateProcessSpec checks every field of the spec, in order, and names the first bad one (spec R03).
-func validateProcessSpec(spec ProcessSpec) error {
+func validateProcessSpec(spec types.ProcessSpec) error {
 	if spec.Language != LanguageTypeScript && spec.Language != LanguagePython {
 		return sharederrors.NewErrInvalidInput(languageFieldName, unknownLanguageReason)
 	}
@@ -52,7 +53,7 @@ func isFolder(path string) bool {
 }
 
 // withDefaults fills every zero duration, size and logger with its default (spec D11, D12).
-func withDefaults(spec ProcessSpec) ProcessSpec {
+func withDefaults(spec types.ProcessSpec) types.ProcessSpec {
 	if spec.HandshakeTimeout == 0 {
 		spec.HandshakeTimeout = defaultHandshakeTimeout
 	}

@@ -4,19 +4,19 @@ import (
 	"strings"
 
 	"harness_cli/internal/models/sharedmodels"
-	"harness_cli/internal/repositories/sharedrepositories"
+	"harness_cli/internal/types"
 )
 
 // loginModelProfileService wraps a ProfileService so every agent profile uses the model `forge login` saved.
 // The saved file is read on each call, so a login made during a session counts from the next agent call on.
 // Without saved credentials, or with a file saved before login asked for a model, the profiles keep their own models.
 type loginModelProfileService struct {
-	inner                 ProfileService
-	credentialsRepository sharedrepositories.CredentialsRepository
+	inner                 types.ProfileService
+	credentialsRepository types.CredentialsRepository
 }
 
 // NewLoginModelProfileService is the factory for the wrap that puts the saved login model in every profile.
-func NewLoginModelProfileService(inner ProfileService, credentialsRepository sharedrepositories.CredentialsRepository) ProfileService {
+func NewLoginModelProfileService(inner types.ProfileService, credentialsRepository types.CredentialsRepository) types.ProfileService {
 	return &loginModelProfileService{inner: inner, credentialsRepository: credentialsRepository}
 }
 

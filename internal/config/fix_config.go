@@ -4,6 +4,7 @@ import (
 	"fmt"
 
 	"harness_cli/internal/apperrors/sharederrors"
+	"harness_cli/internal/types"
 )
 
 // Environment variable names, defaults and limits of the fix loop budget.
@@ -20,28 +21,20 @@ const (
 // minFixTries is the smallest tries value: 0 turns the fix loop off.
 const minFixTries = 0
 
-// FixConfig is the fix loop budget read from the environment.
-type FixConfig struct {
-	// MaxTries is how many times the builder may try to repair a failing node (0–10).
-	MaxTries int
-	// TokenBudget is how many builder tokens the whole loop may spend (1000–10000000).
-	TokenBudget int
-}
-
 // LoadFixConfig reads the fix budget from the environment and checks the ranges.
 // The tries variable is checked before the token variable.
-func LoadFixConfig() (FixConfig, error) {
+func LoadFixConfig() (types.FixConfig, error) {
 	maxTries, err := readIntEnvInRange(FixMaxTriesEnvName, DefaultFixMaxTries, minFixTries, MaxFixTriesLimit)
 	if err != nil {
-		return FixConfig{}, err
+		return types.FixConfig{}, err
 	}
 
 	tokenBudget, err := readIntEnvInRange(FixTokenBudgetEnvName, DefaultFixTokenBudget, MinFixTokenBudget, MaxFixTokenBudget)
 	if err != nil {
-		return FixConfig{}, err
+		return types.FixConfig{}, err
 	}
 
-	return FixConfig{MaxTries: maxTries, TokenBudget: tokenBudget}, nil
+	return types.FixConfig{MaxTries: maxTries, TokenBudget: tokenBudget}, nil
 }
 
 // readIntEnvInRange reads a whole number variable (or its default) and rejects a value outside lowest..highest.

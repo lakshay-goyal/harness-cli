@@ -16,6 +16,7 @@ import (
 	"harness_cli/internal/models/sharedmodels"
 	"harness_cli/internal/sidecar"
 	"harness_cli/internal/testutil"
+	"harness_cli/internal/types"
 )
 
 // sidecarCoreExpectedRunParams is the §4.3 example agent.run params, byte for byte.
@@ -63,21 +64,21 @@ func TestNewSidecarCoreAdapterDoesNotStartTheSidecar(t *testing.T) {
 func TestRunWithInvalidRequestReturnsInvalidInputAndStartsNothing(t *testing.T) {
 	testCases := []struct {
 		name          string
-		change        func(request *coreadapters.AgentRunRequest)
+		change        func(request *types.AgentRunRequest)
 		useNilSink    bool
 		expectedField string
 	}{
-		{name: "blank run id", change: func(request *coreadapters.AgentRunRequest) { request.RunID = "" }, expectedField: "run_id"},
-		{name: "traversal run id", change: func(request *coreadapters.AgentRunRequest) { request.RunID = "../x" }, expectedField: "run_id"},
-		{name: "101-character run id", change: func(request *coreadapters.AgentRunRequest) { request.RunID = strings.Repeat("r", 101) }, expectedField: "run_id"},
-		{name: "unicode run id", change: func(request *coreadapters.AgentRunRequest) { request.RunID = "rün-1" }, expectedField: "run_id"},
-		{name: "unknown profile", change: func(request *coreadapters.AgentRunRequest) { request.ProfileName = "admin" }, expectedField: "profile_name"},
-		{name: "blank prompt", change: func(request *coreadapters.AgentRunRequest) { request.Prompt = "" }, expectedField: "prompt"},
-		{name: "whitespace prompt", change: func(request *coreadapters.AgentRunRequest) { request.Prompt = " \n\t\n" }, expectedField: "prompt"},
-		{name: "blank model", change: func(request *coreadapters.AgentRunRequest) { request.Model = "  " }, expectedField: "model"},
-		{name: "blank working directory", change: func(request *coreadapters.AgentRunRequest) { request.WorkingDirectory = "" }, expectedField: "working_directory"},
-		{name: "relative working directory", change: func(request *coreadapters.AgentRunRequest) { request.WorkingDirectory = "rel/dir" }, expectedField: "working_directory"},
-		{name: "nil sink", change: func(request *coreadapters.AgentRunRequest) {}, useNilSink: true, expectedField: "sink"},
+		{name: "blank run id", change: func(request *types.AgentRunRequest) { request.RunID = "" }, expectedField: "run_id"},
+		{name: "traversal run id", change: func(request *types.AgentRunRequest) { request.RunID = "../x" }, expectedField: "run_id"},
+		{name: "101-character run id", change: func(request *types.AgentRunRequest) { request.RunID = strings.Repeat("r", 101) }, expectedField: "run_id"},
+		{name: "unicode run id", change: func(request *types.AgentRunRequest) { request.RunID = "rün-1" }, expectedField: "run_id"},
+		{name: "unknown profile", change: func(request *types.AgentRunRequest) { request.ProfileName = "admin" }, expectedField: "profile_name"},
+		{name: "blank prompt", change: func(request *types.AgentRunRequest) { request.Prompt = "" }, expectedField: "prompt"},
+		{name: "whitespace prompt", change: func(request *types.AgentRunRequest) { request.Prompt = " \n\t\n" }, expectedField: "prompt"},
+		{name: "blank model", change: func(request *types.AgentRunRequest) { request.Model = "  " }, expectedField: "model"},
+		{name: "blank working directory", change: func(request *types.AgentRunRequest) { request.WorkingDirectory = "" }, expectedField: "working_directory"},
+		{name: "relative working directory", change: func(request *types.AgentRunRequest) { request.WorkingDirectory = "rel/dir" }, expectedField: "working_directory"},
+		{name: "nil sink", change: func(request *types.AgentRunRequest) {}, useNilSink: true, expectedField: "sink"},
 	}
 	for _, testCase := range testCases {
 		t.Run(testCase.name, func(t *testing.T) {
@@ -85,7 +86,7 @@ func TestRunWithInvalidRequestReturnsInvalidInputAndStartsNothing(t *testing.T) 
 			request := sidecarCoreBuilderRequest()
 			testCase.change(&request)
 			recordingSink := &sidecarCoreRecordingSink{}
-			var sink eventadapters.EventSink = recordingSink
+			var sink types.EventSink = recordingSink
 			if testCase.useNilSink {
 				sink = nil
 			}
@@ -275,7 +276,7 @@ func TestRunSendsWireParamsAndReturnsMappedResult(t *testing.T) {
 	if len(runCalls) != 1 || runCalls[0].paramsJSON != sidecarCoreExpectedRunParams {
 		t.Errorf("expected params\n%s\ngot\n%v", sidecarCoreExpectedRunParams, runCalls)
 	}
-	expectedUsage := eventadapters.Usage{Model: testModel, InputTokens: 100, OutputTokens: 40, CacheReadTokens: 3, CacheWriteTokens: 2, CostUSD: 0.25}
+	expectedUsage := types.Usage{Model: testModel, InputTokens: 100, OutputTokens: 40, CacheReadTokens: 3, CacheWriteTokens: 2, CostUSD: 0.25}
 	if result.SessionID != "sess-1" || result.FinalText != "done" || result.StopReason != coreadapters.StopReasonCompleted || result.Usage != expectedUsage || result.NumTurns != 0 {
 		t.Errorf("unexpected result: %+v", result)
 	}
@@ -293,9 +294,9 @@ func TestRunSendsWireParamsAndReturnsMappedResult(t *testing.T) {
 			t.Errorf("expected run id %s and a zero At on %s, got %q and %v", sidecarCoreTestRunID, event.Type, event.RunID, event.At)
 		}
 	}
-	var runStarted eventadapters.RunStartedData
+	var runStarted types.RunStartedData
 	decodeEventData(t, events[0], &runStarted)
-	if runStarted != (eventadapters.RunStartedData{ProfileName: "builder", Model: testModel}) {
+	if runStarted != (types.RunStartedData{ProfileName: "builder", Model: testModel}) {
 		t.Errorf("unexpected run_started data: %+v", runStarted)
 	}
 	if sidecarCoreUsageEvent(t, events) != expectedUsage {
@@ -936,7 +937,7 @@ func TestFailedRunUsesResumeSessionIdentifier(t *testing.T) {
 	if len(events) == 0 {
 		t.Fatal("expected events, got none")
 	}
-	var runStarted eventadapters.RunStartedData
+	var runStarted types.RunStartedData
 	decodeEventData(t, events[0], &runStarted)
 	if runStarted.ResumeSessionID != "sess-1" {
 		t.Errorf("expected run_started to name the resumed session, got %+v", runStarted)
@@ -1214,14 +1215,14 @@ const sidecarCoreNotificationWaitLimit = 2 * time.Second
 // sidecarCoreOverlapSink records events and the largest number of Emit calls running at once.
 type sidecarCoreOverlapSink struct {
 	mutex        sync.Mutex
-	events       []eventadapters.Event
+	events       []types.Event
 	inFlight     int
 	maxInFlight  int
 	onRunStarted func()
 }
 
 // Emit records the event; for run_started it first runs onRunStarted while still counted as in flight.
-func (sink *sidecarCoreOverlapSink) Emit(event eventadapters.Event) error {
+func (sink *sidecarCoreOverlapSink) Emit(event types.Event) error {
 	sink.mutex.Lock()
 	sink.inFlight++
 	if sink.inFlight > sink.maxInFlight {
@@ -1240,10 +1241,10 @@ func (sink *sidecarCoreOverlapSink) Emit(event eventadapters.Event) error {
 	return nil
 }
 
-func (sink *sidecarCoreOverlapSink) recordedEvents() []eventadapters.Event {
+func (sink *sidecarCoreOverlapSink) recordedEvents() []types.Event {
 	sink.mutex.Lock()
 	defer sink.mutex.Unlock()
-	return append([]eventadapters.Event{}, sink.events...)
+	return append([]types.Event{}, sink.events...)
 }
 
 func (sink *sidecarCoreOverlapSink) maximumInFlight() int {
@@ -1266,7 +1267,7 @@ func TestSidecarCoreAdapterIsRaceFree(t *testing.T) {
 		})
 	}
 	sinks := []*sidecarCoreRecordingSink{{}, {}}
-	results := make([]coreadapters.AgentRunResult, len(runIDs))
+	results := make([]types.AgentRunResult, len(runIDs))
 	runErrors := make([]error, len(runIDs))
 	var waitGroup sync.WaitGroup
 

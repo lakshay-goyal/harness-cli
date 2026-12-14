@@ -18,8 +18,8 @@ import (
 	"unicode/utf8"
 
 	verify "harness_cli/internal/services/verify"
+	"harness_cli/internal/types"
 
-	"harness_cli/internal/adapters/eventadapters"
 	"harness_cli/internal/adapters/judgeadapters"
 	"harness_cli/internal/apperrors/intakeerrors"
 	"harness_cli/internal/apperrors/researcherrors"
@@ -74,7 +74,7 @@ type holisticJudgeAnswer struct {
 	verdict     string
 	modelFamily string
 	fellBack    bool
-	usage       eventadapters.Usage
+	usage       types.Usage
 	err         error
 	cancel      context.CancelFunc
 }
@@ -82,24 +82,24 @@ type holisticJudgeAnswer struct {
 // holisticRecordingJudgeAdapter returns queued answers in order and keeps every request it was sent.
 type holisticRecordingJudgeAdapter struct {
 	answers  []holisticJudgeAnswer
-	requests []judgeadapters.JudgeRequest
+	requests []types.JudgeRequest
 }
 
 // Judge records the request and returns the next canned answer.
-func (judge *holisticRecordingJudgeAdapter) Judge(ctx context.Context, request judgeadapters.JudgeRequest) (judgeadapters.JudgeResult, error) {
+func (judge *holisticRecordingJudgeAdapter) Judge(ctx context.Context, request types.JudgeRequest) (types.JudgeResult, error) {
 	judge.requests = append(judge.requests, request)
 	attemptIndex := len(judge.requests) - 1
 	if attemptIndex >= len(judge.answers) {
-		return judgeadapters.JudgeResult{}, errHolisticJudgeOutOfAnswers
+		return types.JudgeResult{}, errHolisticJudgeOutOfAnswers
 	}
 	answer := judge.answers[attemptIndex]
 	if answer.cancel != nil {
 		answer.cancel()
 	}
 	if answer.err != nil {
-		return judgeadapters.JudgeResult{}, answer.err
+		return types.JudgeResult{}, answer.err
 	}
-	return judgeadapters.JudgeResult{
+	return types.JudgeResult{
 		VerdictJSON: json.RawMessage(answer.verdict),
 		ModelFamily: answer.modelFamily,
 		FellBack:    answer.fellBack,
@@ -109,20 +109,20 @@ func (judge *holisticRecordingJudgeAdapter) Judge(ctx context.Context, request j
 
 // holisticFixedLabelSource returns fixed human labels or a fixed error, and counts its calls.
 type holisticFixedLabelSource struct {
-	labels []verify.HumanLabel
+	labels []types.HumanLabel
 	err    error
 	calls  int
 }
 
 // FindHumanLabels returns the fixed labels or error.
-func (source *holisticFixedLabelSource) FindHumanLabels(simulationRunID string) ([]verify.HumanLabel, error) {
+func (source *holisticFixedLabelSource) FindHumanLabels(simulationRunID string) ([]types.HumanLabel, error) {
 	source.calls++
 	return source.labels, source.err
 }
 
 // holisticReadRecordingStore wraps a store and records every path that is read, checked or listed.
 type holisticReadRecordingStore struct {
-	storage.FileStore
+	types.FileStore
 	readPaths []string
 }
 
@@ -146,7 +146,7 @@ func (store *holisticReadRecordingStore) ListFiles(relativeDirectory string) ([]
 
 // holisticWriteFailingStore fails every write whose path starts with failingPrefix.
 type holisticWriteFailingStore struct {
-	storage.FileStore
+	types.FileStore
 	failingPrefix string
 }
 
@@ -160,7 +160,7 @@ func (store holisticWriteFailingStore) WriteFile(relativePath string, data []byt
 
 // holisticReadFailingStore fails reads of one path with a fixed raw error.
 type holisticReadFailingStore struct {
-	storage.FileStore
+	types.FileStore
 	failingPath string
 	failure     error
 }
@@ -180,11 +180,11 @@ type holisticTestRig struct {
 	judge       *holisticRecordingJudgeAdapter
 	labels      *holisticFixedLabelSource
 	logs        *bytes.Buffer
-	service     verify.HolisticJudgeService
+	service     types.HolisticJudgeService
 }
 
 // newHolisticTestService builds the real service with real S04, S06 and S44 pieces on one store.
-func newHolisticTestService(fileStore storage.FileStore, judge judgeadapters.JudgeAdapter, labelSource verify.HumanLabelSource, logger *slog.Logger, clock func() time.Time) verify.HolisticJudgeService {
+func newHolisticTestService(fileStore types.FileStore, judge types.JudgeAdapter, labelSource types.HumanLabelSource, logger *slog.Logger, clock func() time.Time) types.HolisticJudgeService {
 	intentService := intake.NewIntentService(intakerepositories.NewIntentRepository(fileStore), testutil.DiscardLogger())
 	return verify.NewHolisticJudgeService(
 		intentService,
@@ -206,7 +206,7 @@ func newHolisticBufferLogger() (*slog.Logger, *bytes.Buffer) {
 }
 
 // newHolisticRigOnStore builds a rig whose service reads and writes through fileStore.
-func newHolisticRigOnStore(memoryStore *storage.MemoryFileStore, fileStore storage.FileStore, answers ...holisticJudgeAnswer) *holisticTestRig {
+func newHolisticRigOnStore(memoryStore *storage.MemoryFileStore, fileStore types.FileStore, answers ...holisticJudgeAnswer) *holisticTestRig {
 	recordingStore := &holisticReadRecordingStore{FileStore: fileStore}
 	judge := &holisticRecordingJudgeAdapter{answers: answers}
 	labels := &holisticFixedLabelSource{}
@@ -243,7 +243,7 @@ func newHolisticTestIntent() *intakemodels.IntentContract {
 }
 
 // holisticSaveIntent saves an intent through the real S04 repository.
-func holisticSaveIntent(t *testing.T, fileStore storage.FileStore, intent *intakemodels.IntentContract) {
+func holisticSaveIntent(t *testing.T, fileStore types.FileStore, intent *intakemodels.IntentContract) {
 	t.Helper()
 
 	if err := intakerepositories.NewIntentRepository(fileStore).SaveIntent(intent); err != nil {
@@ -252,7 +252,7 @@ func holisticSaveIntent(t *testing.T, fileStore storage.FileStore, intent *intak
 }
 
 // holisticSaveGaps saves a gap list through the real S06 repository.
-func holisticSaveGaps(t *testing.T, fileStore storage.FileStore, gaps []researchmodels.Gap) {
+func holisticSaveGaps(t *testing.T, fileStore types.FileStore, gaps []researchmodels.Gap) {
 	t.Helper()
 
 	if err := researchrepositories.NewResearchRepository(fileStore).SaveGaps(testutil.NewTestGapList(gaps)); err != nil {
@@ -327,7 +327,7 @@ func holisticSummaryJSON(t *testing.T, runID string, status string, failures []v
 
 // holisticWriteSimulationFixture writes S35 output files of runID. A nil line list or an empty summary
 // leaves that file out, so the S44 reader sees it as missing.
-func holisticWriteSimulationFixture(t *testing.T, fileStore storage.FileStore, runID string, ledgerLines []string, transcriptLines []string, summaryJSON string) {
+func holisticWriteSimulationFixture(t *testing.T, fileStore types.FileStore, runID string, ledgerLines []string, transcriptLines []string, summaryJSON string) {
 	t.Helper()
 
 	folder := "sim/" + runID + "/"
@@ -351,7 +351,7 @@ func holisticJoinLines(lines []string) string {
 }
 
 // holisticWriteTestFile writes one file into the store or stops the test.
-func holisticWriteTestFile(t *testing.T, fileStore storage.FileStore, relativePath string, content string) {
+func holisticWriteTestFile(t *testing.T, fileStore types.FileStore, relativePath string, content string) {
 	t.Helper()
 
 	if err := fileStore.WriteFile(relativePath, []byte(content)); err != nil {
@@ -360,14 +360,14 @@ func holisticWriteTestFile(t *testing.T, fileStore storage.FileStore, relativePa
 }
 
 // holisticWriteStandardProject writes the intent, three gaps and a completed simulation with 3 ledger lines.
-func holisticWriteStandardProject(t *testing.T, fileStore storage.FileStore) {
+func holisticWriteStandardProject(t *testing.T, fileStore types.FileStore) {
 	t.Helper()
 
 	holisticWriteProjectWithLedger(t, fileStore, 3)
 }
 
 // holisticWriteProjectWithLedger writes the standard project with ledgerCount ledger lines.
-func holisticWriteProjectWithLedger(t *testing.T, fileStore storage.FileStore, ledgerCount int) {
+func holisticWriteProjectWithLedger(t *testing.T, fileStore types.FileStore, ledgerCount int) {
 	t.Helper()
 
 	holisticSaveIntent(t, fileStore, newHolisticTestIntent())
@@ -508,7 +508,7 @@ func holisticOutputIDs(t *testing.T, outputs []any) []string {
 }
 
 // holisticReadRecord decodes the saved judge record of holisticTestRunID.
-func holisticReadRecord(t *testing.T, fileStore storage.FileStore) (map[string]any, []byte) {
+func holisticReadRecord(t *testing.T, fileStore types.FileStore) (map[string]any, []byte) {
 	t.Helper()
 
 	data, err := fileStore.ReadFile(holisticTestRecordPath)
@@ -523,7 +523,7 @@ func holisticReadRecord(t *testing.T, fileStore storage.FileStore) (map[string]a
 }
 
 // holisticRecordExists reports whether a judge record of holisticTestRunID was saved.
-func holisticRecordExists(t *testing.T, fileStore storage.FileStore) bool {
+func holisticRecordExists(t *testing.T, fileStore types.FileStore) bool {
 	t.Helper()
 
 	exists, err := fileStore.FileExists(holisticTestRecordPath)
@@ -856,7 +856,7 @@ func TestJudgeSimulationReportsMissingCorruptAndIncompleteSimulations(t *testing
 				transcriptLines = testCase.transcriptLines
 			}
 			holisticWriteSimulationFixture(t, memoryStore, holisticTestRunID, ledgerLines, transcriptLines, summaryJSON)
-			var serviceStore storage.FileStore = memoryStore
+			var serviceStore types.FileStore = memoryStore
 			if testCase.failingReadPath != "" {
 				serviceStore = holisticReadFailingStore{FileStore: memoryStore, failingPath: testCase.failingReadPath, failure: permissionError}
 			}
@@ -936,7 +936,7 @@ func TestJudgeSimulationNeverShowsTheJudgeBuilderSessionsOrLabels(t *testing.T) 
 	holisticWriteTestFile(t, memoryStore, "acceptance/labels.jsonl", `{"output_id":"ledger:1","accepted":true,"reason":"LABEL-REASON-MARKER"}`+"\n")
 	timedOut := holisticErrorAnswer(verifyerrors.NewErrJudgeTimedOut("codex", 10*time.Minute))
 	rig := newHolisticRigOnStore(memoryStore, memoryStore, timedOut, holisticVerdictAnswer(holisticAllPassVerdict(t)))
-	rig.labels.labels = []verify.HumanLabel{{OutputID: "ledger:1", Accepted: true}, {OutputID: "ledger:2", Accepted: false}}
+	rig.labels.labels = []types.HumanLabel{{OutputID: "ledger:1", Accepted: true}, {OutputID: "ledger:2", Accepted: false}}
 
 	_, err := rig.service.JudgeSimulation(context.Background(), holisticTestRunID)
 
@@ -1302,7 +1302,7 @@ func TestJudgeSimulationReturnsOtherErrorsAndCancellation(t *testing.T) {
 // T17 (R19; finder E36): every attempted run saves the §4.7 record, whatever the outcome.
 func TestJudgeSimulationSavesARecordForEveryAttemptedRun(t *testing.T) {
 	t.Run("judged", func(t *testing.T) {
-		usage := eventadapters.Usage{Model: "gpt-5-codex", InputTokens: 10, OutputTokens: 4}
+		usage := types.Usage{Model: "gpt-5-codex", InputTokens: 10, OutputTokens: 4}
 		answer := holisticJudgeAnswer{verdict: holisticAllPassVerdict(t), modelFamily: judgeadapters.ModelFamilyOpenAI, usage: usage}
 		rig := newHolisticStandardRig(t, answer)
 
@@ -1561,7 +1561,7 @@ func TestJudgeSimulationLogsOneSummaryLineWithoutMaterials(t *testing.T) {
 	})
 	timedOut := holisticErrorAnswer(verifyerrors.NewErrJudgeTimedOut("codex", time.Minute))
 	rig := newHolisticRigOnStore(memoryStore, memoryStore, timedOut, holisticVerdictAnswer(verdict))
-	rig.labels.labels = []verify.HumanLabel{{OutputID: "ledger:1", Accepted: true}}
+	rig.labels.labels = []types.HumanLabel{{OutputID: "ledger:1", Accepted: true}}
 
 	_, err := rig.service.JudgeSimulation(context.Background(), holisticTestRunID)
 
@@ -1635,13 +1635,13 @@ func TestJudgeSimulationLogsOneSummaryLineWhenItStopsEarly(t *testing.T) {
 func TestJudgeSimulationPassesIntentAndGapErrorsThrough(t *testing.T) {
 	testCases := []struct {
 		name             string
-		prepare          func(t *testing.T, memoryStore *storage.MemoryFileStore) storage.FileStore
+		prepare          func(t *testing.T, memoryStore *storage.MemoryFileStore) types.FileStore
 		expectedExitCode int
 		checkError       func(t *testing.T, err error)
 	}{
 		{
 			name: "intent missing",
-			prepare: func(t *testing.T, memoryStore *storage.MemoryFileStore) storage.FileStore {
+			prepare: func(t *testing.T, memoryStore *storage.MemoryFileStore) types.FileStore {
 				t.Helper()
 
 				if err := memoryStore.DeleteFile("intent.yaml"); err != nil {
@@ -1661,7 +1661,7 @@ func TestJudgeSimulationPassesIntentAndGapErrorsThrough(t *testing.T) {
 		},
 		{
 			name: "intent malformed",
-			prepare: func(t *testing.T, memoryStore *storage.MemoryFileStore) storage.FileStore {
+			prepare: func(t *testing.T, memoryStore *storage.MemoryFileStore) types.FileStore {
 				t.Helper()
 
 				holisticWriteTestFile(t, memoryStore, "intent.yaml", "goal: [\n")
@@ -1679,7 +1679,7 @@ func TestJudgeSimulationPassesIntentAndGapErrorsThrough(t *testing.T) {
 		},
 		{
 			name: "gaps corrupt",
-			prepare: func(t *testing.T, memoryStore *storage.MemoryFileStore) storage.FileStore {
+			prepare: func(t *testing.T, memoryStore *storage.MemoryFileStore) types.FileStore {
 				t.Helper()
 
 				holisticWriteTestFile(t, memoryStore, "research/gaps.json", "{not json")
@@ -1697,7 +1697,7 @@ func TestJudgeSimulationPassesIntentAndGapErrorsThrough(t *testing.T) {
 		},
 		{
 			name: "gaps from a newer forge",
-			prepare: func(t *testing.T, memoryStore *storage.MemoryFileStore) storage.FileStore {
+			prepare: func(t *testing.T, memoryStore *storage.MemoryFileStore) types.FileStore {
 				t.Helper()
 
 				holisticWriteTestFile(t, memoryStore, "research/gaps.json", `{"schema_version":9,"gaps":[]}`)
@@ -1715,7 +1715,7 @@ func TestJudgeSimulationPassesIntentAndGapErrorsThrough(t *testing.T) {
 		},
 		{
 			name: "gaps unreadable",
-			prepare: func(t *testing.T, memoryStore *storage.MemoryFileStore) storage.FileStore {
+			prepare: func(t *testing.T, memoryStore *storage.MemoryFileStore) types.FileStore {
 				t.Helper()
 
 				return holisticReadFailingStore{FileStore: memoryStore, failingPath: "research/gaps.json", failure: fs.ErrPermission}
@@ -1802,7 +1802,7 @@ func TestJudgeSimulationShowsLabelledLedgerLinesFirstWhenTheLedgerIsLarge(t *tes
 	holisticWriteProjectWithLedger(t, memoryStore, 1500)
 	verdict := holisticAllPassVerdict(t)
 	rig := newHolisticRigOnStore(memoryStore, memoryStore, holisticVerdictAnswer(verdict), holisticVerdictAnswer(verdict))
-	rig.labels.labels = []verify.HumanLabel{
+	rig.labels.labels = []types.HumanLabel{
 		{OutputID: "ledger:1400", Accepted: true},
 		{OutputID: "ledger:7", Accepted: false},
 		{OutputID: "ledger:0", Accepted: true},

@@ -13,6 +13,7 @@ import (
 	"time"
 
 	monitor "harness_cli/internal/services/monitor"
+	"harness_cli/internal/types"
 
 	"harness_cli/internal/apperrors/monitorerrors"
 	"harness_cli/internal/apperrors/sharederrors"
@@ -38,7 +39,7 @@ const northStarKeepWindow = 14 * 24 * time.Hour
 type northStarFixture struct {
 	directory    string
 	store        *storage.MemoryFileStore
-	visibleStore storage.FileStore // what the repositories read; a test may wrap the store
+	visibleStore types.FileStore // what the repositories read; a test may wrap the store
 	deployedAt   time.Time
 }
 
@@ -187,8 +188,8 @@ func (fixture *northStarFixture) removeFile(t *testing.T, relativePath string) {
 }
 
 // project builds the repositories of the fixture on the store a test can see.
-func (fixture *northStarFixture) project() monitor.NorthStarProject {
-	return monitor.NorthStarProject{
+func (fixture *northStarFixture) project() types.NorthStarProject {
+	return types.NorthStarProject{
 		ProjectRepository:    sharedrepositories.NewProjectRepository(fixture.visibleStore),
 		ReportRepository:     verifyrepositories.NewReportRepository(fixture.visibleStore),
 		DeploymentRepository: deployrepositories.NewDeploymentRepository(fixture.visibleStore),
@@ -199,13 +200,13 @@ func (fixture *northStarFixture) project() monitor.NorthStarProject {
 
 // northStarFakeOpener hands out the fixtures by folder. An unknown folder is an empty project (no state.json).
 type northStarFakeOpener struct {
-	projects map[string]monitor.NorthStarProject
+	projects map[string]types.NorthStarProject
 	opened   []string
 }
 
 // newNorthStarFakeOpener maps every fixture to its folder.
 func newNorthStarFakeOpener(fixtures ...*northStarFixture) *northStarFakeOpener {
-	opener := &northStarFakeOpener{projects: map[string]monitor.NorthStarProject{}}
+	opener := &northStarFakeOpener{projects: map[string]types.NorthStarProject{}}
 	for _, fixture := range fixtures {
 		opener.projects[fixture.directory] = fixture.project()
 	}
@@ -213,7 +214,7 @@ func newNorthStarFakeOpener(fixtures ...*northStarFixture) *northStarFakeOpener 
 }
 
 // OpenNorthStarProject records the folder and returns its repositories.
-func (opener *northStarFakeOpener) OpenNorthStarProject(projectDirectory string) monitor.NorthStarProject {
+func (opener *northStarFakeOpener) OpenNorthStarProject(projectDirectory string) types.NorthStarProject {
 	opener.opened = append(opener.opened, projectDirectory)
 	if project, found := opener.projects[projectDirectory]; found {
 		return project
@@ -224,7 +225,7 @@ func (opener *northStarFakeOpener) OpenNorthStarProject(projectDirectory string)
 }
 
 // northStarMeasureWithLogger measures the fixtures in the given order with a chosen logger.
-func northStarMeasureWithLogger(logger *slog.Logger, opener monitor.NorthStarProjectOpener, directories ...string) (*monitormodels.NorthStarResult, error) {
+func northStarMeasureWithLogger(logger *slog.Logger, opener types.NorthStarProjectOpener, directories ...string) (*monitormodels.NorthStarResult, error) {
 	service := monitor.NewNorthStarService(opener, logger, testutil.FixedClock())
 	return service.MeasureNorthStar(requests.NorthStarRequest{ProjectDirectories: directories})
 }
@@ -265,7 +266,7 @@ func northStarFindCheck(t *testing.T, workflow monitormodels.NorthStarWorkflow, 
 
 // northStarExistsFailingStore fails FileExists, as a broken disk would.
 type northStarExistsFailingStore struct {
-	storage.FileStore
+	types.FileStore
 }
 
 // FileExists always fails.
@@ -275,7 +276,7 @@ func (northStarExistsFailingStore) FileExists(string) (bool, error) {
 
 // northStarReadFailingStore fails ReadFile for one path with the given error.
 type northStarReadFailingStore struct {
-	storage.FileStore
+	types.FileStore
 	failingPath string
 	failure     error
 }
@@ -302,8 +303,8 @@ func TestMeasureNorthStarWithMissingProjectReturnsNotFound(t *testing.T) {
 	if notFound.Directory != "/work/missing" {
 		t.Errorf("expected the folder /work/missing, got %q", notFound.Directory)
 	}
-	if err.(sharederrors.ExitCoder).ExitCode() != sharederrors.ExitCodeNotFound {
-		t.Errorf("expected exit code 3, got %d", err.(sharederrors.ExitCoder).ExitCode())
+	if err.(types.ExitCoder).ExitCode() != sharederrors.ExitCodeNotFound {
+		t.Errorf("expected exit code 3, got %d", err.(types.ExitCoder).ExitCode())
 	}
 	if !strings.Contains(err.Error(), "/work/missing/.forge/state.json") {
 		t.Errorf("expected the message to name the expected state file, got %q", err.Error())
@@ -330,8 +331,8 @@ func TestMeasureNorthStarWithStorageFailureReturnsReadingError(t *testing.T) {
 	if !errors.Is(err, testutil.ErrDiskFull) {
 		t.Errorf("expected the cause to stay reachable with errors.Is, got %v", err)
 	}
-	if err.(sharederrors.ExitCoder).ExitCode() != sharederrors.ExitCodeInternalError {
-		t.Errorf("expected exit code 1, got %d", err.(sharederrors.ExitCoder).ExitCode())
+	if err.(types.ExitCoder).ExitCode() != sharederrors.ExitCodeInternalError {
+		t.Errorf("expected exit code 1, got %d", err.(types.ExitCoder).ExitCode())
 	}
 	if result != nil {
 		t.Errorf("expected no result, got %+v", result)
@@ -767,7 +768,7 @@ func TestMeasureNorthStarWithAFileOrMissingPathInsteadOfAFolderFailsCleanly(t *t
 			if err == nil {
 				t.Fatal("expected an error, got none")
 			}
-			exitCoder, isExitCoder := err.(sharederrors.ExitCoder)
+			exitCoder, isExitCoder := err.(types.ExitCoder)
 			if !isExitCoder {
 				t.Fatalf("expected a typed error, got %T: %v", err, err)
 			}

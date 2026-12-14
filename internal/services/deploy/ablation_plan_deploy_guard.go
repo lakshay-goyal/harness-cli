@@ -8,7 +8,7 @@ import (
 	"harness_cli/internal/models/benchmodels"
 	"harness_cli/internal/models/deploymodels"
 	"harness_cli/internal/models/sharedmodels"
-	"harness_cli/internal/services/shared"
+	"harness_cli/internal/types"
 )
 
 // ablationGuardedGates are the gates an ablation can approve, in the order the deploy guard checks them (S75 R37).
@@ -16,12 +16,12 @@ var ablationGuardedGates = []sharedmodels.GateName{sharedmodels.GateVerifyThresh
 
 // ablationGuardedDeployService refuses to deploy a project whose latest verify or research approval was ablated.
 type ablationGuardedDeployService struct {
-	inner        DeployService
-	phaseService shared.PhaseService
+	inner        types.DeployService
+	phaseService types.PhaseService
 }
 
 // NewAblationGuardedDeployService returns a DeployService that refuses Deploy while an ablated gate approval is the latest (R37).
-func NewAblationGuardedDeployService(inner DeployService, phaseService shared.PhaseService) DeployService {
+func NewAblationGuardedDeployService(inner types.DeployService, phaseService types.PhaseService) types.DeployService {
 	return &ablationGuardedDeployService{inner: inner, phaseService: phaseService}
 }
 

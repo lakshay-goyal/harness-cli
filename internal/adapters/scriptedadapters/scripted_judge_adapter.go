@@ -5,8 +5,8 @@ import (
 	"strings"
 	"sync"
 
-	"harness_cli/internal/adapters/judgeadapters"
 	"harness_cli/internal/apperrors/sharederrors"
+	"harness_cli/internal/types"
 )
 
 // scriptedJudgeAdapter replays the "judge" entries of a script file, so judging is offline in tests.
@@ -19,7 +19,7 @@ type scriptedJudgeAdapter struct {
 }
 
 // NewScriptedJudgeAdapter loads a script file and returns a judge that replays its "judge" entries.
-func NewScriptedJudgeAdapter(scriptPath string) (judgeadapters.JudgeAdapter, error) {
+func NewScriptedJudgeAdapter(scriptPath string) (types.JudgeAdapter, error) {
 	script, err := loadScript(scriptPath)
 	if err != nil {
 		return nil, err
@@ -32,26 +32,26 @@ func NewScriptedJudgeAdapter(scriptPath string) (judgeadapters.JudgeAdapter, err
 }
 
 // Judge returns the verdict of the first judge entry that matches the request.
-func (adapter *scriptedJudgeAdapter) Judge(ctx context.Context, request judgeadapters.JudgeRequest) (judgeadapters.JudgeResult, error) {
+func (adapter *scriptedJudgeAdapter) Judge(ctx context.Context, request types.JudgeRequest) (types.JudgeResult, error) {
 	// 1. A cancelled context gets no verdict.
 	if err := ctx.Err(); err != nil {
-		return judgeadapters.JudgeResult{}, err
+		return types.JudgeResult{}, err
 	}
 	// 2. Find the first matching entry and spend one of its uses.
 	entry, err := adapter.findJudgeEntry(request)
 	if err != nil {
-		return judgeadapters.JudgeResult{}, err
+		return types.JudgeResult{}, err
 	}
 	// 3. A failure entry fails like a broken judge; a result entry gives its verdict.
 	if entry.Failure != nil {
-		return judgeadapters.JudgeResult{}, sharederrors.NewErrCoreUpstream(entry.Failure.Message)
+		return types.JudgeResult{}, sharederrors.NewErrCoreUpstream(entry.Failure.Message)
 	}
 	return *entry.Result, nil
 }
 
 // findJudgeEntry returns the first entry whose texts are found in the rubric and the raw materials
 // and that has uses left, and spends one use of it.
-func (adapter *scriptedJudgeAdapter) findJudgeEntry(request judgeadapters.JudgeRequest) (scriptJudgeEntry, error) {
+func (adapter *scriptedJudgeAdapter) findJudgeEntry(request types.JudgeRequest) (scriptJudgeEntry, error) {
 	adapter.lock.Lock()
 	defer adapter.lock.Unlock()
 

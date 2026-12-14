@@ -7,27 +7,27 @@ import (
 	"testing"
 
 	shared "harness_cli/internal/services/shared"
+	"harness_cli/internal/types"
 
-	"harness_cli/internal/adapters/coreadapters"
 	"harness_cli/internal/adapters/eventadapters"
 )
 
 // recordingEventLog keeps the events written to it and fails every write with writeError.
 type recordingEventLog struct {
-	written    []eventadapters.Event
+	written    []types.Event
 	writeError error
 }
 
-func (log *recordingEventLog) Emit(event eventadapters.Event) error {
+func (log *recordingEventLog) Emit(event types.Event) error {
 	log.written = append(log.written, event)
 	return log.writeError
 }
 
-func (log *recordingEventLog) ListEvents(string) ([]eventadapters.Event, error) {
+func (log *recordingEventLog) ListEvents(string) ([]types.Event, error) {
 	return log.written, nil
 }
 
-func (log *recordingEventLog) FindSession(string) (*coreadapters.SessionRecord, error) {
+func (log *recordingEventLog) FindSession(string) (*types.SessionRecord, error) {
 	return nil, nil
 }
 
@@ -35,9 +35,9 @@ func TestObservedEventLogWritesThenTellsTheListener(t *testing.T) {
 	inner := &recordingEventLog{}
 	observed := shared.NewObservedEventLogService(inner, shared.NewPassThroughEventRedactor())
 	var heard []string
-	observed.SetListener(func(event eventadapters.Event) { heard = append(heard, event.Type) })
+	observed.SetListener(func(event types.Event) { heard = append(heard, event.Type) })
 
-	err := observed.Emit(eventadapters.Event{Type: eventadapters.EventTypeToolCall})
+	err := observed.Emit(types.Event{Type: eventadapters.EventTypeToolCall})
 
 	if err != nil || len(inner.written) != 1 || len(heard) != 1 || heard[0] != eventadapters.EventTypeToolCall {
 		t.Fatalf("err = %v, written = %d, heard = %v", err, len(inner.written), heard)
@@ -48,9 +48,9 @@ func TestObservedEventLogStillTellsTheListenerWhenTheWriteFails(t *testing.T) {
 	writeError := errors.New("disk full")
 	observed := shared.NewObservedEventLogService(&recordingEventLog{writeError: writeError}, shared.NewPassThroughEventRedactor())
 	heard := 0
-	observed.SetListener(func(eventadapters.Event) { heard++ })
+	observed.SetListener(func(types.Event) { heard++ })
 
-	err := observed.Emit(eventadapters.Event{Type: eventadapters.EventTypeError})
+	err := observed.Emit(types.Event{Type: eventadapters.EventTypeError})
 
 	if !errors.Is(err, writeError) || heard != 1 {
 		t.Fatalf("err = %v, heard = %d; want the write error and the listener told", err, heard)
@@ -60,10 +60,10 @@ func TestObservedEventLogStillTellsTheListenerWhenTheWriteFails(t *testing.T) {
 func TestObservedEventLogWithoutAListenerOnlyWrites(t *testing.T) {
 	inner := &recordingEventLog{}
 	observed := shared.NewObservedEventLogService(inner, shared.NewPassThroughEventRedactor())
-	observed.SetListener(func(eventadapters.Event) { t.Fatal("the removed listener was called") })
+	observed.SetListener(func(types.Event) { t.Fatal("the removed listener was called") })
 	observed.SetListener(nil)
 
-	err := observed.Emit(eventadapters.Event{Type: eventadapters.EventTypeToolCall})
+	err := observed.Emit(types.Event{Type: eventadapters.EventTypeToolCall})
 
 	if err != nil || len(inner.written) != 1 {
 		t.Fatalf("err = %v, written = %d", err, len(inner.written))
@@ -79,10 +79,10 @@ func (keyRedactor) RedactText(text string) string {
 
 func TestObservedEventLogGivesTheListenerRedactedData(t *testing.T) {
 	observed := shared.NewObservedEventLogService(&recordingEventLog{}, keyRedactor{})
-	var heard eventadapters.Event
-	observed.SetListener(func(event eventadapters.Event) { heard = event })
+	var heard types.Event
+	observed.SetListener(func(event types.Event) { heard = event })
 
-	err := observed.Emit(eventadapters.Event{Type: eventadapters.EventTypeToolCall, Data: json.RawMessage(`{"input":"curl -H 'Authorization: sk-or-v1-leak'"}`)})
+	err := observed.Emit(types.Event{Type: eventadapters.EventTypeToolCall, Data: json.RawMessage(`{"input":"curl -H 'Authorization: sk-or-v1-leak'"}`)})
 
 	if err != nil || strings.Contains(string(heard.Data), "sk-or-v1-leak") || !strings.Contains(string(heard.Data), "[REDACTED]") {
 		t.Fatalf("err = %v, listener data = %s; want the key redacted", err, heard.Data)

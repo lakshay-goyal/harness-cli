@@ -11,13 +11,13 @@ import (
 	"harness_cli/internal/dtos/designdtos"
 	"harness_cli/internal/mappers/designmappers"
 	"harness_cli/internal/models/designmodels"
-	"harness_cli/internal/services/design"
+	"harness_cli/internal/types"
 )
 
 // NewLintCommand builds `forge lint [--file <path>] [--json]`.
 // It prints the report whenever the service produced one (also when lint failed), then returns the
 // service error unchanged, so Execute prints one error line and exits with its code.
-func NewLintCommand(specLintService design.SpecLintService) *cobra.Command {
+func NewLintCommand(specLintService types.SpecLintService) *cobra.Command {
 	var filePath string
 	var printJSON bool
 

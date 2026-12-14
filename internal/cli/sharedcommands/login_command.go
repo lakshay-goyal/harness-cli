@@ -14,7 +14,7 @@ import (
 	"harness_cli/internal/models/intakemodels"
 	"harness_cli/internal/models/sharedmodels"
 	"harness_cli/internal/requests"
-	"harness_cli/internal/services/shared"
+	"harness_cli/internal/types"
 )
 
 // LoginPrompt asks for the key. The key is read from standard input, never from a flag, so it does not end up
@@ -38,7 +38,7 @@ const loginLineCount = 3
 const maxLoginLineBytes = 4096
 
 // NewLoginCommand builds `forge login`: it asks for your OpenRouter API key, checks it with OpenRouter and saves it.
-func NewLoginCommand(loginService shared.LoginService) *cobra.Command {
+func NewLoginCommand(loginService types.LoginService) *cobra.Command {
 	return &cobra.Command{
 		Use:   "login",
 		Short: "Save your OpenRouter API key for this project, after checking it with OpenRouter",

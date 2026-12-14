@@ -6,6 +6,7 @@ import (
 	"strings"
 
 	"harness_cli/internal/models/researchmodels"
+	"harness_cli/internal/types"
 )
 
 // Registrable-domain rules (spec S31 §4.8): a two-letter country label under one of these second labels
@@ -73,7 +74,7 @@ func IsLoadBearingClaim(claim researchmodels.Claim) bool {
 
 // DecideClaimStatus applies the status table of §4.9 to a claim's checked sources. Corroboration is the number
 // of distinct registrable domains among the supported sources.
-func DecideClaimStatus(loadBearing bool, sources []SourceCheck, primaryHTTPSSupported bool) (status string, confidence string, corroboration int) {
+func DecideClaimStatus(loadBearing bool, sources []types.SourceCheck, primaryHTTPSSupported bool) (status string, confidence string, corroboration int) {
 	corroboration = countSupportedClaimDomains(sources)
 	if !hasSupportedClaimSource(sources) {
 		if everyClaimQuoteMissing(sources) {
@@ -92,7 +93,7 @@ func DecideClaimStatus(loadBearing bool, sources []SourceCheck, primaryHTTPSSupp
 }
 
 // countSupportedClaimDomains counts the distinct domains of the supported sources.
-func countSupportedClaimDomains(sources []SourceCheck) int {
+func countSupportedClaimDomains(sources []types.SourceCheck) int {
 	domains := map[string]bool{}
 	for _, source := range sources {
 		if source.Outcome == SourceOutcomeSupported {
@@ -103,7 +104,7 @@ func countSupportedClaimDomains(sources []SourceCheck) int {
 }
 
 // hasSupportedClaimSource reports whether any source supports the claim.
-func hasSupportedClaimSource(sources []SourceCheck) bool {
+func hasSupportedClaimSource(sources []types.SourceCheck) bool {
 	for _, source := range sources {
 		if source.Outcome == SourceOutcomeSupported {
 			return true
@@ -114,7 +115,7 @@ func hasSupportedClaimSource(sources []SourceCheck) bool {
 
 // everyClaimQuoteMissing reports whether there are sources and every quote was missing from its page or unusable.
 // Such a claim is rejected; any other failure (fetch, robots, judge) leaves it only unverified.
-func everyClaimQuoteMissing(sources []SourceCheck) bool {
+func everyClaimQuoteMissing(sources []types.SourceCheck) bool {
 	if len(sources) == 0 {
 		return false
 	}

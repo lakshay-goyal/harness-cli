@@ -1,4 +1,4 @@
-package sharederrors
+package types
 
 // ExitCoder is implemented by errors that know which process exit code to use.
 type ExitCoder interface {

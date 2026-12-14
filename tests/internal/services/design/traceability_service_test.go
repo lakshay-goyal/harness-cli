@@ -11,6 +11,7 @@ import (
 	"testing"
 
 	design "harness_cli/internal/services/design"
+	"harness_cli/internal/types"
 
 	"harness_cli/internal/apperrors/designerrors"
 	"harness_cli/internal/apperrors/intakeerrors"
@@ -73,14 +74,14 @@ func newTraceabilityTestSpec() *designmodels.WorkflowSpec {
 }
 
 // newTraceabilityTestService builds the real S04, S05, S06 and S47 repositories and services on one store.
-func newTraceabilityTestService(t *testing.T, fileStore storage.FileStore) design.TraceabilityService {
+func newTraceabilityTestService(t *testing.T, fileStore types.FileStore) types.TraceabilityService {
 	t.Helper()
 
 	return newTraceabilityTestServiceWithLogger(fileStore, testutil.DiscardLogger())
 }
 
 // newTraceabilityTestServiceWithLogger is newTraceabilityTestService with a logger the test can read.
-func newTraceabilityTestServiceWithLogger(fileStore storage.FileStore, logger *slog.Logger) design.TraceabilityService {
+func newTraceabilityTestServiceWithLogger(fileStore types.FileStore, logger *slog.Logger) types.TraceabilityService {
 	intentService := intake.NewIntentService(intakerepositories.NewIntentRepository(fileStore), testutil.DiscardLogger())
 	specService := design.NewSpecService(designrepositories.NewSpecRepository(fileStore), testutil.DiscardLogger())
 	return design.NewTraceabilityService(
@@ -99,7 +100,7 @@ func newTraceabilityTestLogger() (*slog.Logger, *bytes.Buffer) {
 }
 
 // traceabilitySaveInputs saves the intent and the spec where the services read them.
-func traceabilitySaveInputs(t *testing.T, fileStore storage.FileStore, intent *intakemodels.IntentContract, spec *designmodels.WorkflowSpec) {
+func traceabilitySaveInputs(t *testing.T, fileStore types.FileStore, intent *intakemodels.IntentContract, spec *designmodels.WorkflowSpec) {
 	t.Helper()
 
 	if intent != nil {
@@ -115,7 +116,7 @@ func traceabilitySaveInputs(t *testing.T, fileStore storage.FileStore, intent *i
 }
 
 // traceabilitySaveGaps saves research/gaps.json with the given gaps.
-func traceabilitySaveGaps(t *testing.T, fileStore storage.FileStore, gaps []researchmodels.Gap) {
+func traceabilitySaveGaps(t *testing.T, fileStore types.FileStore, gaps []researchmodels.Gap) {
 	t.Helper()
 
 	if err := researchrepositories.NewResearchRepository(fileStore).SaveGaps(testutil.NewTestGapList(gaps)); err != nil {
@@ -124,8 +125,8 @@ func traceabilitySaveGaps(t *testing.T, fileStore storage.FileStore, gaps []rese
 }
 
 // traceabilityPassingEvidence returns L1 pass for every fixture node, L3 pass and a judge pass for SC1–SC3.
-func traceabilityPassingEvidence() design.TraceabilityEvidence {
-	return design.TraceabilityEvidence{
+func traceabilityPassingEvidence() types.TraceabilityEvidence {
+	return types.TraceabilityEvidence{
 		NodeTests: &verifymodels.LayerResult{
 			Status: sharedmodels.CheckStatusPass,
 			Nodes: []verifymodels.NodeResult{
@@ -148,7 +149,7 @@ func traceabilityPassingEvidence() design.TraceabilityEvidence {
 }
 
 // traceabilitySetNodeTestStatus changes the L1 status of one node in the evidence.
-func traceabilitySetNodeTestStatus(evidence *design.TraceabilityEvidence, nodeID string, status sharedmodels.CheckStatus) {
+func traceabilitySetNodeTestStatus(evidence *types.TraceabilityEvidence, nodeID string, status sharedmodels.CheckStatus) {
 	for index := range evidence.NodeTests.Nodes {
 		if evidence.NodeTests.Nodes[index].ID == nodeID {
 			evidence.NodeTests.Nodes[index].Status = status
@@ -157,7 +158,7 @@ func traceabilitySetNodeTestStatus(evidence *design.TraceabilityEvidence, nodeID
 }
 
 // traceabilitySetJudgeVerdict changes the judge's status and note for one criterion.
-func traceabilitySetJudgeVerdict(evidence *design.TraceabilityEvidence, criterionID string, status sharedmodels.CheckStatus, note string) {
+func traceabilitySetJudgeVerdict(evidence *types.TraceabilityEvidence, criterionID string, status sharedmodels.CheckStatus, note string) {
 	for index := range evidence.Judge.Criteria {
 		if evidence.Judge.Criteria[index].ID == criterionID {
 			evidence.Judge.Criteria[index].Status = status
@@ -410,7 +411,7 @@ type traceabilityExpectation struct {
 }
 
 // traceabilityCheckExpectations scores the fixture with the changed evidence and spec and checks every expectation.
-func traceabilityCheckExpectations(t *testing.T, outcome design.TraceabilityOutcome, expectations []traceabilityExpectation) {
+func traceabilityCheckExpectations(t *testing.T, outcome types.TraceabilityOutcome, expectations []traceabilityExpectation) {
 	t.Helper()
 
 	for _, expectation := range expectations {
@@ -429,7 +430,7 @@ func traceabilityCheckExpectations(t *testing.T, outcome design.TraceabilityOutc
 }
 
 // traceabilityScoreWith saves the fixture inputs (with an empty gap list), applies the changes and scores the matrix.
-func traceabilityScoreWith(t *testing.T, changeSpec func(spec *designmodels.WorkflowSpec), changeEvidence func(evidence *design.TraceabilityEvidence)) design.TraceabilityOutcome {
+func traceabilityScoreWith(t *testing.T, changeSpec func(spec *designmodels.WorkflowSpec), changeEvidence func(evidence *types.TraceabilityEvidence)) types.TraceabilityOutcome {
 	t.Helper()
 
 	fileStore := storage.NewMemoryFileStore()
@@ -456,12 +457,12 @@ func traceabilityScoreWith(t *testing.T, changeSpec func(spec *designmodels.Work
 func TestScoreMatrixTreatsMissingOrSkippedEvidenceAsUnknown(t *testing.T) {
 	testCases := []struct {
 		name           string
-		changeEvidence func(evidence *design.TraceabilityEvidence)
+		changeEvidence func(evidence *types.TraceabilityEvidence)
 		expectations   []traceabilityExpectation
 	}{
 		{
 			name:           "E06 no node tests at all",
-			changeEvidence: func(evidence *design.TraceabilityEvidence) { evidence.NodeTests = nil },
+			changeEvidence: func(evidence *types.TraceabilityEvidence) { evidence.NodeTests = nil },
 			expectations: []traceabilityExpectation{
 				{"SC1", "L1:publish", sharedmodels.CheckStatusUnknown, sharedmodels.CheckStatusUnknown, "no evidence from L1:publish"},
 				{"SC2", "L1:draft", sharedmodels.CheckStatusUnknown, sharedmodels.CheckStatusUnknown, "no evidence from L1:draft"},
@@ -469,7 +470,7 @@ func TestScoreMatrixTreatsMissingOrSkippedEvidenceAsUnknown(t *testing.T) {
 		},
 		{
 			name: "E07 node test skipped",
-			changeEvidence: func(evidence *design.TraceabilityEvidence) {
+			changeEvidence: func(evidence *types.TraceabilityEvidence) {
 				traceabilitySetNodeTestStatus(evidence, "publish", sharedmodels.CheckStatusSkipped)
 			},
 			expectations: []traceabilityExpectation{
@@ -478,7 +479,7 @@ func TestScoreMatrixTreatsMissingOrSkippedEvidenceAsUnknown(t *testing.T) {
 		},
 		{
 			name: "E08 node listed twice, first entry wins",
-			changeEvidence: func(evidence *design.TraceabilityEvidence) {
+			changeEvidence: func(evidence *types.TraceabilityEvidence) {
 				traceabilitySetNodeTestStatus(evidence, "publish", sharedmodels.CheckStatusFail)
 				evidence.NodeTests.Nodes = append(evidence.NodeTests.Nodes, verifymodels.NodeResult{ID: "publish", Status: sharedmodels.CheckStatusPass})
 			},
@@ -488,7 +489,7 @@ func TestScoreMatrixTreatsMissingOrSkippedEvidenceAsUnknown(t *testing.T) {
 		},
 		{
 			name: "E09 unrecognised status text",
-			changeEvidence: func(evidence *design.TraceabilityEvidence) {
+			changeEvidence: func(evidence *types.TraceabilityEvidence) {
 				traceabilitySetNodeTestStatus(evidence, "publish", sharedmodels.CheckStatus("great"))
 			},
 			expectations: []traceabilityExpectation{
@@ -497,7 +498,7 @@ func TestScoreMatrixTreatsMissingOrSkippedEvidenceAsUnknown(t *testing.T) {
 		},
 		{
 			name: "E10 judge has no entry for SC2",
-			changeEvidence: func(evidence *design.TraceabilityEvidence) {
+			changeEvidence: func(evidence *types.TraceabilityEvidence) {
 				evidence.Judge.Criteria = []verifymodels.CriterionResult{{ID: "SC1", Status: sharedmodels.CheckStatusPass}, {ID: "SC3", Status: sharedmodels.CheckStatusPass}}
 			},
 			expectations: []traceabilityExpectation{
@@ -507,7 +508,7 @@ func TestScoreMatrixTreatsMissingOrSkippedEvidenceAsUnknown(t *testing.T) {
 		},
 		{
 			name: "judge verdict skipped",
-			changeEvidence: func(evidence *design.TraceabilityEvidence) {
+			changeEvidence: func(evidence *types.TraceabilityEvidence) {
 				traceabilitySetJudgeVerdict(evidence, "SC1", sharedmodels.CheckStatusSkipped, "")
 			},
 			expectations: []traceabilityExpectation{
@@ -516,7 +517,7 @@ func TestScoreMatrixTreatsMissingOrSkippedEvidenceAsUnknown(t *testing.T) {
 		},
 		{
 			name:           "E16 no judge at all",
-			changeEvidence: func(evidence *design.TraceabilityEvidence) { evidence.Judge = nil },
+			changeEvidence: func(evidence *types.TraceabilityEvidence) { evidence.Judge = nil },
 			expectations: []traceabilityExpectation{
 				{"SC1", "L4:holistic_judge", sharedmodels.CheckStatusUnknown, sharedmodels.CheckStatusUnknown, "no evidence from L4:holistic_judge"},
 				{"SC2", "L4:holistic_judge", sharedmodels.CheckStatusUnknown, sharedmodels.CheckStatusUnknown, "no evidence from L4:holistic_judge"},
@@ -524,7 +525,7 @@ func TestScoreMatrixTreatsMissingOrSkippedEvidenceAsUnknown(t *testing.T) {
 		},
 		{
 			name:           "E14 no simulation at all",
-			changeEvidence: func(evidence *design.TraceabilityEvidence) { evidence.Simulation = nil },
+			changeEvidence: func(evidence *types.TraceabilityEvidence) { evidence.Simulation = nil },
 			expectations: []traceabilityExpectation{
 				{"SC1", "L3:simulation", sharedmodels.CheckStatusUnknown, sharedmodels.CheckStatusUnknown, "no evidence from L3:simulation"},
 				{"SC3", "L3:simulation", sharedmodels.CheckStatusUnknown, sharedmodels.CheckStatusUnknown, "no node covers SC3"},
@@ -532,7 +533,7 @@ func TestScoreMatrixTreatsMissingOrSkippedEvidenceAsUnknown(t *testing.T) {
 		},
 		{
 			name: "E14 simulation skipped",
-			changeEvidence: func(evidence *design.TraceabilityEvidence) {
+			changeEvidence: func(evidence *types.TraceabilityEvidence) {
 				evidence.Simulation = &verifymodels.LayerResult{Status: sharedmodels.CheckStatusSkipped}
 			},
 			expectations: []traceabilityExpectation{
@@ -597,12 +598,12 @@ func TestScoreMatrixChoosesOneNotePerCriterion(t *testing.T) {
 	testCases := []struct {
 		name           string
 		changeSpec     func(spec *designmodels.WorkflowSpec)
-		changeEvidence func(evidence *design.TraceabilityEvidence)
+		changeEvidence func(evidence *types.TraceabilityEvidence)
 		expectation    traceabilityExpectation
 	}{
 		{
 			name: "rule 1 judge note beats a failing node test",
-			changeEvidence: func(evidence *design.TraceabilityEvidence) {
+			changeEvidence: func(evidence *types.TraceabilityEvidence) {
 				traceabilitySetNodeTestStatus(evidence, "publish", sharedmodels.CheckStatusFail)
 				traceabilitySetJudgeVerdict(evidence, "SC1", sharedmodels.CheckStatusFail, "a post went out twice on Tuesday")
 			},
@@ -610,28 +611,28 @@ func TestScoreMatrixChoosesOneNotePerCriterion(t *testing.T) {
 		},
 		{
 			name: "rule 1 judge note beats no node (E20)",
-			changeEvidence: func(evidence *design.TraceabilityEvidence) {
+			changeEvidence: func(evidence *types.TraceabilityEvidence) {
 				traceabilitySetJudgeVerdict(evidence, "SC3", sharedmodels.CheckStatusFail, "Monday's post was late")
 			},
 			expectation: traceabilityExpectation{criterionID: "SC3", criterionStatus: sharedmodels.CheckStatusFail, note: "Monday's post was late"},
 		},
 		{
 			name: "rule 1 judge warn note copied exactly (E11)",
-			changeEvidence: func(evidence *design.TraceabilityEvidence) {
+			changeEvidence: func(evidence *types.TraceabilityEvidence) {
 				traceabilitySetJudgeVerdict(evidence, "SC2", sharedmodels.CheckStatusWarn, judgeNoteWithUnicodeAndNewline)
 			},
 			expectation: traceabilityExpectation{criterionID: "SC2", criterionStatus: sharedmodels.CheckStatusWarn, note: judgeNoteWithUnicodeAndNewline},
 		},
 		{
 			name: "judge pass with a note gives no note (E12 of the edge list)",
-			changeEvidence: func(evidence *design.TraceabilityEvidence) {
+			changeEvidence: func(evidence *types.TraceabilityEvidence) {
 				traceabilitySetJudgeVerdict(evidence, "SC2", sharedmodels.CheckStatusPass, "tone looks fine")
 			},
 			expectation: traceabilityExpectation{criterionID: "SC2", criterionStatus: sharedmodels.CheckStatusPass, note: ""},
 		},
 		{
 			name: "judge fail without a note falls through to rule 4",
-			changeEvidence: func(evidence *design.TraceabilityEvidence) {
+			changeEvidence: func(evidence *types.TraceabilityEvidence) {
 				traceabilitySetJudgeVerdict(evidence, "SC2", sharedmodels.CheckStatusFail, "")
 			},
 			expectation: traceabilityExpectation{criterionID: "SC2", criterionStatus: sharedmodels.CheckStatusFail, note: "L4:holistic_judge failed"},
@@ -647,14 +648,14 @@ func TestScoreMatrixChoosesOneNotePerCriterion(t *testing.T) {
 		},
 		{
 			name: "rule 4 first failing cover",
-			changeEvidence: func(evidence *design.TraceabilityEvidence) {
+			changeEvidence: func(evidence *types.TraceabilityEvidence) {
 				traceabilitySetNodeTestStatus(evidence, "publish", sharedmodels.CheckStatusFail)
 			},
 			expectation: traceabilityExpectation{criterionID: "SC1", criterionStatus: sharedmodels.CheckStatusFail, note: "L1:publish failed"},
 		},
 		{
 			name: "rule 4 beats an earlier unknown cover",
-			changeEvidence: func(evidence *design.TraceabilityEvidence) {
+			changeEvidence: func(evidence *types.TraceabilityEvidence) {
 				traceabilitySetNodeTestStatus(evidence, "publish", sharedmodels.CheckStatusUnknown)
 				evidence.Simulation = &verifymodels.LayerResult{Status: sharedmodels.CheckStatusFail}
 			},
@@ -662,7 +663,7 @@ func TestScoreMatrixChoosesOneNotePerCriterion(t *testing.T) {
 		},
 		{
 			name: "rule 4 simulation passes but a child failed (E30)",
-			changeEvidence: func(evidence *design.TraceabilityEvidence) {
+			changeEvidence: func(evidence *types.TraceabilityEvidence) {
 				evidence.Simulation = &verifymodels.LayerResult{
 					Status: sharedmodels.CheckStatusPass,
 					Nodes:  []verifymodels.NodeResult{{ID: "publish", Status: sharedmodels.CheckStatusFail}},
@@ -675,21 +676,21 @@ func TestScoreMatrixChoosesOneNotePerCriterion(t *testing.T) {
 		},
 		{
 			name: "rule 5 node test could not run",
-			changeEvidence: func(evidence *design.TraceabilityEvidence) {
+			changeEvidence: func(evidence *types.TraceabilityEvidence) {
 				traceabilitySetNodeTestStatus(evidence, "publish", sharedmodels.CheckStatusErrorInfra)
 			},
 			expectation: traceabilityExpectation{criterionID: "SC1", criterionStatus: sharedmodels.CheckStatusErrorInfra, note: "L1:publish could not run"},
 		},
 		{
 			name: "rule 6 first cover without evidence",
-			changeEvidence: func(evidence *design.TraceabilityEvidence) {
+			changeEvidence: func(evidence *types.TraceabilityEvidence) {
 				traceabilitySetNodeTestStatus(evidence, "publish", sharedmodels.CheckStatusUnknown)
 			},
 			expectation: traceabilityExpectation{criterionID: "SC1", criterionStatus: sharedmodels.CheckStatusUnknown, note: "no evidence from L1:publish"},
 		},
 		{
 			name: "rule 7 first warning cover in cover order (E21)",
-			changeEvidence: func(evidence *design.TraceabilityEvidence) {
+			changeEvidence: func(evidence *types.TraceabilityEvidence) {
 				traceabilitySetNodeTestStatus(evidence, "publish", sharedmodels.CheckStatusWarn)
 				evidence.Simulation = &verifymodels.LayerResult{Status: sharedmodels.CheckStatusWarn}
 			},
@@ -1121,7 +1122,7 @@ func TestBuildAndScoreMatrixTraceDuplicateAndBlankCriteriaAsGiven(t *testing.T) 
 const ablationTraceabilityNote = "ablated (no-research): adopted gaps were not re-checked against research"
 
 // ablationNewTraceabilityService builds the ablated traceability service on the store, like newTraceabilityTestService.
-func ablationNewTraceabilityService(fileStore storage.FileStore, ablation string) design.TraceabilityService {
+func ablationNewTraceabilityService(fileStore types.FileStore, ablation string) types.TraceabilityService {
 	intentService := intake.NewIntentService(intakerepositories.NewIntentRepository(fileStore), testutil.DiscardLogger())
 	specService := design.NewSpecService(designrepositories.NewSpecRepository(fileStore), testutil.DiscardLogger())
 	return design.NewAblatedTraceabilityService(intentService, specService, researchrepositories.NewResearchRepository(fileStore),
@@ -1144,7 +1145,7 @@ func TestAblatedTraceabilityAddsTheAblatedNoteAsWarn(t *testing.T) {
 			plainStore := storage.NewMemoryFileStore()
 			ablatedStore := storage.NewMemoryFileStore()
 			blankStore := storage.NewMemoryFileStore()
-			for _, fileStore := range []storage.FileStore{plainStore, ablatedStore, blankStore} {
+			for _, fileStore := range []types.FileStore{plainStore, ablatedStore, blankStore} {
 				traceabilitySaveInputs(t, fileStore, traceabilityTwoCriteriaIntent(), newTraceabilityTestSpec())
 				traceabilitySaveGaps(t, fileStore, testCase.gaps)
 			}

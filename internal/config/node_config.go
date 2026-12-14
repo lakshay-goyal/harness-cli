@@ -6,6 +6,7 @@ import (
 	"time"
 
 	"harness_cli/internal/apperrors/sharederrors"
+	"harness_cli/internal/types"
 )
 
 // NodeCommandEnvName names the variable that says which program runs generated TypeScript.
@@ -21,20 +22,14 @@ const NodeCheckTimeout = 60 * time.Second
 // nodeCommandLineBreakReason is the reason given when FORGE_NODE_COMMAND holds a NUL byte or a line break.
 const nodeCommandLineBreakReason = "must not contain a NUL byte or a line break"
 
-// NodeConfig says which program runs generated TypeScript.
-type NodeConfig struct {
-	// Command is the program name or path, used as one word (never split on spaces).
-	Command string
-}
-
 // LoadNodeConfig reads FORGE_NODE_COMMAND (blank → "node").
-func LoadNodeConfig() (NodeConfig, error) {
+func LoadNodeConfig() (types.NodeConfig, error) {
 	commandValue := os.Getenv(NodeCommandEnvName)
 	if strings.TrimSpace(commandValue) == "" {
-		return NodeConfig{Command: DefaultNodeCommand}, nil
+		return types.NodeConfig{Command: DefaultNodeCommand}, nil
 	}
 	if strings.ContainsAny(commandValue, "\x00\r\n") {
-		return NodeConfig{}, sharederrors.NewErrInvalidInput(NodeCommandEnvName, nodeCommandLineBreakReason)
+		return types.NodeConfig{}, sharederrors.NewErrInvalidInput(NodeCommandEnvName, nodeCommandLineBreakReason)
 	}
-	return NodeConfig{Command: commandValue}, nil
+	return types.NodeConfig{Command: commandValue}, nil
 }

@@ -11,6 +11,7 @@ import (
 	"time"
 
 	intake "harness_cli/internal/services/intake"
+	"harness_cli/internal/types"
 
 	"harness_cli/internal/apperrors/intakeerrors"
 	"harness_cli/internal/apperrors/sharederrors"
@@ -148,7 +149,7 @@ func TestRunIntakeRefusedGoalBlocksPhaseAndAsksNothing(t *testing.T) {
 	})
 
 	t.Run("block fails", func(t *testing.T) {
-		harness := newTestIntakeService(t, intakeTestOptions{wrapStore: func(memoryStore *storage.MemoryFileStore) storage.FileStore {
+		harness := newTestIntakeService(t, intakeTestOptions{wrapStore: func(memoryStore *storage.MemoryFileStore) types.FileStore {
 			return &intakeAuditAppendFailingStore{MemoryFileStore: memoryStore, failAppends: true}
 		}})
 		verdict, refusal := intakeSpamRefusal()
@@ -270,7 +271,7 @@ func TestRunIntakeCancelledContextSavesNothing(t *testing.T) {
 
 // T28 (R26, E24): a failing intent.yaml write returns ErrSavingIntent, logs an error, keeps intake running.
 func TestRunIntakeSaveFailureReturnsSavingIntent(t *testing.T) {
-	harness := newTestIntakeService(t, intakeTestOptions{wrapStore: func(memoryStore *storage.MemoryFileStore) storage.FileStore {
+	harness := newTestIntakeService(t, intakeTestOptions{wrapStore: func(memoryStore *storage.MemoryFileStore) types.FileStore {
 		return intakeIntentWriteFailingStore{MemoryFileStore: memoryStore}
 	}})
 
@@ -408,7 +409,7 @@ func TestRunIntakeReplacesAMalformedIntentFile(t *testing.T) {
 // T57 (R04, E-21, decision): an intent.yaml that cannot be read stops the intake with ErrLoadingIntent
 // before any phase change, policy call or question; the file is left alone.
 func TestRunIntakeWithUnreadableIntentStopsBeforeAnyChange(t *testing.T) {
-	harness := newTestIntakeService(t, intakeTestOptions{wrapStore: func(memoryStore *storage.MemoryFileStore) storage.FileStore {
+	harness := newTestIntakeService(t, intakeTestOptions{wrapStore: func(memoryStore *storage.MemoryFileStore) types.FileStore {
 		return testutil.UnreadableIntentFileStore{FileStore: memoryStore}
 	}})
 

@@ -15,6 +15,7 @@ import (
 	"harness_cli/internal/models/designmodels"
 	"harness_cli/internal/storage"
 	"harness_cli/internal/testutil"
+	"harness_cli/internal/types"
 )
 
 // typeScriptGoldenUpdate rewrites the golden files: go test ./internal/services/ -run Golden -update
@@ -30,7 +31,7 @@ const typeScriptGoldenFileList = "files.txt"
 const typeScriptGoldenRuntimePrefix = "src/runtime/"
 
 // typeScriptGoldenCompile compiles a spec on the embedded templates into a fresh memory store.
-func typeScriptGoldenCompile(t *testing.T, spec *designmodels.WorkflowSpec) (buildmodels.CompileResult, storage.FileStore) {
+func typeScriptGoldenCompile(t *testing.T, spec *designmodels.WorkflowSpec) (buildmodels.CompileResult, types.FileStore) {
 	t.Helper()
 
 	outputStore := storage.NewMemoryFileStore()
@@ -43,7 +44,7 @@ func typeScriptGoldenCompile(t *testing.T, spec *designmodels.WorkflowSpec) (bui
 
 // typeScriptGoldenCompare checks every non-runtime output against the golden folder of the case, and files.txt
 // against result.Files. With -update it rewrites the folder instead.
-func typeScriptGoldenCompare(t *testing.T, caseName string, result buildmodels.CompileResult, outputStore storage.FileStore) {
+func typeScriptGoldenCompare(t *testing.T, caseName string, result buildmodels.CompileResult, outputStore types.FileStore) {
 	t.Helper()
 
 	goldenFolder := filepath.Join(typeScriptGoldenFolder, caseName)
@@ -73,7 +74,7 @@ func typeScriptGoldenCompare(t *testing.T, caseName string, result buildmodels.C
 }
 
 // typeScriptGoldenCompareOneFile compares one output with its golden copy.
-func typeScriptGoldenCompareOneFile(t *testing.T, goldenFolder string, path string, outputStore storage.FileStore) {
+func typeScriptGoldenCompareOneFile(t *testing.T, goldenFolder string, path string, outputStore types.FileStore) {
 	t.Helper()
 
 	actual, err := outputStore.ReadFile(path)
@@ -116,7 +117,7 @@ func typeScriptGoldenStoredPaths(t *testing.T, goldenFolder string) []string {
 }
 
 // typeScriptGoldenRewrite replaces the golden folder with the current outputs and files.txt.
-func typeScriptGoldenRewrite(t *testing.T, goldenFolder string, fileList string, result buildmodels.CompileResult, outputStore storage.FileStore) {
+func typeScriptGoldenRewrite(t *testing.T, goldenFolder string, fileList string, result buildmodels.CompileResult, outputStore types.FileStore) {
 	t.Helper()
 
 	if err := os.RemoveAll(goldenFolder); err != nil {
@@ -184,7 +185,7 @@ func typeScriptGoldenContains(values []string, wanted string) bool {
 }
 
 // typeScriptGoldenExpectPackageJSON checks package.json and tsconfig.json against §4.5 (R25).
-func typeScriptGoldenExpectPackageJSON(t *testing.T, outputStore storage.FileStore) {
+func typeScriptGoldenExpectPackageJSON(t *testing.T, outputStore types.FileStore) {
 	t.Helper()
 
 	expectedPackage := `{

@@ -17,6 +17,7 @@ import (
 	"time"
 
 	monitor "harness_cli/internal/services/monitor"
+	"harness_cli/internal/types"
 
 	"harness_cli/internal/apperrors/deployerrors"
 	"harness_cli/internal/apperrors/monitorerrors"
@@ -42,7 +43,7 @@ const monitorDriftRubricExactText = "You score production outputs of a deployed 
 
 // monitorErrorCode returns the machine code of a typed error, or "" for nil or an untyped error.
 func monitorErrorCode(err error) string {
-	var errorCoder sharederrors.ErrorCoder
+	var errorCoder types.ErrorCoder
 	if errors.As(err, &errorCoder) {
 		return errorCoder.ErrorCode()
 	}
@@ -1057,7 +1058,7 @@ func TestCheckMonitorsStopsOnCancellation(t *testing.T) {
 }
 
 // monitorDependenciesWithout returns the dependencies with the named one set to nil.
-func monitorDependenciesWithout(dependencies monitor.MonitorDependencies, dependencyName string) monitor.MonitorDependencies {
+func monitorDependenciesWithout(dependencies types.MonitorDependencies, dependencyName string) types.MonitorDependencies {
 	switch dependencyName {
 	case "DeploymentRepository":
 		dependencies.DeploymentRepository = nil
@@ -1084,7 +1085,7 @@ func monitorDependenciesWithout(dependencies monitor.MonitorDependencies, depend
 }
 
 // monitorThresholdsWith returns the default thresholds with one setting changed.
-func monitorThresholdsWith(settingName string, value float64) monitor.MonitorThresholds {
+func monitorThresholdsWith(settingName string, value float64) types.MonitorThresholds {
 	thresholds := monitor.DefaultMonitorThresholds()
 	switch settingName {
 	case "MinimumSuccessRate":
@@ -1178,7 +1179,7 @@ func TestNewMonitorServiceRejectsMissingDependenciesAndBadThresholds(t *testing.
 	}
 
 	t.Run("zero settings are accepted", func(t *testing.T) {
-		_, err := monitor.NewMonitorService(newMonitorTestHarness(t).dependencies(), monitor.MonitorSettings{}, monitor.DefaultMonitorThresholds())
+		_, err := monitor.NewMonitorService(newMonitorTestHarness(t).dependencies(), types.MonitorSettings{}, monitor.DefaultMonitorThresholds())
 
 		if err != nil {
 			t.Errorf("expected a zero RunTimeout and empty JudgeModel to be accepted (latency is unknown at run time), got %v", err)
@@ -1186,7 +1187,7 @@ func TestNewMonitorServiceRejectsMissingDependenciesAndBadThresholds(t *testing.
 	})
 
 	t.Run("defaults", func(t *testing.T) {
-		expected := monitor.MonitorThresholds{MinimumSuccessRate: 0.95, WindowRuns: 20, MinimumRunsForRates: 5, LatencyFractionOfRunTimeout: 0.8,
+		expected := types.MonitorThresholds{MinimumSuccessRate: 0.95, WindowRuns: 20, MinimumRunsForRates: 5, LatencyFractionOfRunTimeout: 0.8,
 			CostWarningFraction: 0.8, AllowedDriftDrop: 0.10, DriftSamples: 5, MaxFixturesPerCheck: 20}
 
 		if monitor.DefaultMonitorThresholds() != expected {
@@ -1196,7 +1197,7 @@ func TestNewMonitorServiceRejectsMissingDependenciesAndBadThresholds(t *testing.
 }
 
 // monitorRequireMisconfigured fails unless construction returned no service and ErrMonitorMisconfigured naming the setting.
-func monitorRequireMisconfigured(t *testing.T, monitorService monitor.MonitorService, err error, setting string) {
+func monitorRequireMisconfigured(t *testing.T, monitorService types.MonitorService, err error, setting string) {
 	t.Helper()
 	monitorRequireError(t, err, "monitor_misconfigured", sharederrors.ExitCodeInternalError)
 	var misconfiguredError *monitorerrors.ErrMonitorMisconfigured

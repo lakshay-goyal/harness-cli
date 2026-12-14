@@ -5,6 +5,7 @@ import (
 	"testing"
 
 	agentcommands "harness_cli/internal/cli/agentcommands"
+	"harness_cli/internal/types"
 
 	tea "github.com/charmbracelet/bubbletea"
 
@@ -12,13 +13,13 @@ import (
 )
 
 // openFreeTextQuestion shows a free-text question with the given suggestion and default.
-func openFreeTextQuestion(t *testing.T, recommended string, defaultAnswer string) (*agentcommands.SessionModel, chan agentcommands.QuestionReply) {
+func openFreeTextQuestion(t *testing.T, recommended string, defaultAnswer string) (*agentcommands.SessionModel, chan types.QuestionReply) {
 	t.Helper()
 	model, _ := newTestScreen(&fakeAgentService{}, &fakeLoginService{savedKey: "k"})
-	reply := make(chan agentcommands.QuestionReply, 1)
+	reply := make(chan types.QuestionReply, 1)
 	question := sharedmodels.Question{ID: "irreversible_actions", Slot: "irreversible_actions", Text: "Which of its actions can't be taken back?",
 		Kind: sharedmodels.QuestionKindFreeText, Recommended: recommended, Default: defaultAnswer}
-	model.Route(agentcommands.QuestionMessage{Question: question, Reply: reply})
+	model.Route(types.QuestionMessage{Question: question, Reply: reply})
 	return model, reply
 }
 

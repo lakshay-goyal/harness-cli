@@ -10,6 +10,7 @@ import (
 	"testing"
 
 	pipeline "harness_cli/internal/services/pipeline"
+	"harness_cli/internal/types"
 
 	"harness_cli/internal/adapters/eventadapters"
 	"harness_cli/internal/apperrors/builderrors"
@@ -25,7 +26,6 @@ import (
 	"harness_cli/internal/models/researchmodels"
 	"harness_cli/internal/models/sharedmodels"
 	"harness_cli/internal/requests"
-	"harness_cli/internal/services/shared"
 	"harness_cli/internal/services/simulate"
 	"harness_cli/internal/testutil"
 )
@@ -45,7 +45,7 @@ func pipelineNewRequest(stopAfter sharedmodels.ProjectPhase) pipelinemodels.Pipe
 }
 
 // pipelineEventIndex returns the index of the first pipeline_step event of a phase with a status, or -1.
-func pipelineEventIndex(t *testing.T, events []eventadapters.Event, phase sharedmodels.ProjectPhase, status string) int {
+func pipelineEventIndex(t *testing.T, events []types.Event, phase sharedmodels.ProjectPhase, status string) int {
 	t.Helper()
 	for index, record := range pipelineDecodeEvents(t, events) {
 		if record.eventType == pipelinemodels.PipelineEventTypeStep && record.data.Phase == string(phase) && record.data.Status == status {
@@ -56,13 +56,13 @@ func pipelineEventIndex(t *testing.T, events []eventadapters.Event, phase shared
 }
 
 // pipelinePhaseChangedIndex returns the index of the first phase_changed event with that phase and status, or -1.
-func pipelinePhaseChangedIndex(t *testing.T, events []eventadapters.Event, phase sharedmodels.ProjectPhase, status sharedmodels.PhaseStatus) int {
+func pipelinePhaseChangedIndex(t *testing.T, events []types.Event, phase sharedmodels.ProjectPhase, status sharedmodels.PhaseStatus) int {
 	t.Helper()
 	for index, event := range events {
 		if event.Type != eventadapters.EventTypePhaseChanged {
 			continue
 		}
-		var data eventadapters.PhaseChangedData
+		var data types.PhaseChangedData
 		if err := json.Unmarshal(event.Data, &data); err != nil {
 			t.Fatalf("could not decode phase_changed data %s: %v", event.Data, err)
 		}
@@ -74,14 +74,14 @@ func pipelinePhaseChangedIndex(t *testing.T, events []eventadapters.Event, phase
 }
 
 // pipelinePhaseChangedCount counts the phase_changed events naming a phase.
-func pipelinePhaseChangedCount(t *testing.T, events []eventadapters.Event, phase sharedmodels.ProjectPhase) int {
+func pipelinePhaseChangedCount(t *testing.T, events []types.Event, phase sharedmodels.ProjectPhase) int {
 	t.Helper()
 	count := 0
 	for _, event := range events {
 		if event.Type != eventadapters.EventTypePhaseChanged {
 			continue
 		}
-		var data eventadapters.PhaseChangedData
+		var data types.PhaseChangedData
 		if err := json.Unmarshal(event.Data, &data); err != nil {
 			t.Fatalf("could not decode phase_changed data %s: %v", event.Data, err)
 		}
@@ -117,11 +117,11 @@ func TestRunPipelineWithBadRequestReturnsInvalidInput(t *testing.T) {
 	for _, testCase := range testCases {
 		t.Run(testCase.name, func(t *testing.T) {
 			fixture := newPipelineTestFixture(t)
-			var prompter shared.Prompter = fixture.prompter
+			var prompter types.Prompter = fixture.prompter
 			if testCase.nilPrompter {
 				prompter = nil
 			}
-			var sink eventadapters.EventSink = fixture.sink
+			var sink types.EventSink = fixture.sink
 			if testCase.nilSink {
 				sink = nil
 			}
@@ -182,7 +182,7 @@ func TestRunNewInitsProjectOnlyWhenNoneExists(t *testing.T) {
 			t.Errorf("expected InitProject to get the run's context, got %v", fixture.projectService.initContexts)
 		}
 		// T18 (R10.2): forge new prints and emits nothing new about git or FORGE.md.
-		allEvents := []eventadapters.Event{}
+		allEvents := []types.Event{}
 		allEvents = append(allEvents, fixture.sink.Events...)
 		allEvents = append(allEvents, fixture.eventLog.Events...)
 		for _, event := range allEvents {
@@ -280,10 +280,10 @@ func TestRunNewRunsEveryPhaseInOrderAndNeverDeploys(t *testing.T) {
 	if len(fixture.simulationService.requests) != 1 || fixture.simulationService.requests[0] != expectedSimulateRequest {
 		t.Errorf("expected simulate request %+v, got %+v", expectedSimulateRequest, fixture.simulationService.requests)
 	}
-	if len(fixture.gapService.decidePrompters) != 1 || fixture.gapService.decidePrompters[0] != shared.Prompter(fixture.prompter) {
+	if len(fixture.gapService.decidePrompters) != 1 || fixture.gapService.decidePrompters[0] != types.Prompter(fixture.prompter) {
 		t.Error("expected DecideGaps to get the caller's prompter")
 	}
-	if len(fixture.designService.prompters) != 1 || fixture.designService.prompters[0] != shared.Prompter(fixture.prompter) {
+	if len(fixture.designService.prompters) != 1 || fixture.designService.prompters[0] != types.Prompter(fixture.prompter) {
 		t.Error("expected RunDesign to get the caller's prompter")
 	}
 	for _, phase := range pipelineTestOrderedPhases {
@@ -453,7 +453,7 @@ func TestRunNewPassesStepErrorsThroughUnchanged(t *testing.T) {
 			if !found {
 				t.Fatalf("expected a stopped event for %s, got %+v", testCase.phase, steps)
 			}
-			var errorCoder sharederrors.ErrorCoder
+			var errorCoder types.ErrorCoder
 			errors.As(testCase.stepError, &errorCoder)
 			if stopped.ExitCode != testCase.expectedExitCode || stopped.ErrorCode != errorCoder.ErrorCode() {
 				t.Errorf("expected exit %d and code %q on the stopped event, got %+v", testCase.expectedExitCode, errorCoder.ErrorCode(), stopped)
@@ -948,26 +948,26 @@ func TestRunNewContinuesWhenTheSinkFails(t *testing.T) {
 		name          string
 		sinkFails     bool
 		eventLogFails bool
-		expectHealthy func(fixture *pipelineTestFixture) []eventadapters.Event
+		expectHealthy func(fixture *pipelineTestFixture) []types.Event
 	}{
 		{name: "the caller's sink fails (E26)", sinkFails: true,
-			expectHealthy: func(fixture *pipelineTestFixture) []eventadapters.Event { return fixture.eventLog.Events }},
+			expectHealthy: func(fixture *pipelineTestFixture) []types.Event { return fixture.eventLog.Events }},
 		{name: "the event log fails", eventLogFails: true,
-			expectHealthy: func(fixture *pipelineTestFixture) []eventadapters.Event { return fixture.sink.Events }},
+			expectHealthy: func(fixture *pipelineTestFixture) []types.Event { return fixture.sink.Events }},
 	}
 	for _, testCase := range testCases {
 		t.Run(testCase.name, func(t *testing.T) {
 			fixture := newPipelineTestFixture(t)
 			failingSink := &pipelineAlwaysFailingSink{}
 			dependencies := fixture.dependencies()
-			var sink eventadapters.EventSink = fixture.sink
+			var sink types.EventSink = fixture.sink
 			if testCase.sinkFails {
 				sink = failingSink
 			}
 			if testCase.eventLogFails {
 				dependencies.EventLog = failingSink
 			}
-			service := pipeline.NewPipelineService(dependencies, pipeline.PipelineSettings{ProjectDirectory: pipelineTestProjectDirectory})
+			service := pipeline.NewPipelineService(dependencies, types.PipelineSettings{ProjectDirectory: pipelineTestProjectDirectory})
 
 			err := service.RunNew(context.Background(), pipelineTestGoal, fixture.prompter, sink)
 
@@ -995,7 +995,7 @@ func TestRunNewWithFailingRandomSourceReturnsPrepareError(t *testing.T) {
 	fixture := newPipelineTestFixture(t)
 	dependencies := fixture.dependencies()
 	dependencies.RandomSource = pipelineFailingRandomSource{}
-	service := pipeline.NewPipelineService(dependencies, pipeline.PipelineSettings{ProjectDirectory: pipelineTestProjectDirectory})
+	service := pipeline.NewPipelineService(dependencies, types.PipelineSettings{ProjectDirectory: pipelineTestProjectDirectory})
 
 	err := service.RunNew(context.Background(), pipelineTestGoal, fixture.prompter, fixture.sink)
 
@@ -1389,7 +1389,7 @@ func TestRunNewWithoutAnEventLogStillRuns(t *testing.T) {
 	fixture := newPipelineTestFixture(t)
 	dependencies := fixture.dependencies()
 	dependencies.EventLog = nil
-	service := pipeline.NewPipelineService(dependencies, pipeline.PipelineSettings{ProjectDirectory: pipelineTestProjectDirectory})
+	service := pipeline.NewPipelineService(dependencies, types.PipelineSettings{ProjectDirectory: pipelineTestProjectDirectory})
 
 	err := service.RunNew(context.Background(), pipelineTestGoal, fixture.prompter, fixture.sink)
 

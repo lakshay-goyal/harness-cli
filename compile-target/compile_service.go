@@ -11,15 +11,14 @@ import (
 	"strings"
 	"time"
 
-	"harness_cli/internal/adapters/processadapters"
 	"harness_cli/internal/apperrors/builderrors"
 	"harness_cli/internal/apperrors/sharederrors"
 	"harness_cli/internal/models/buildmodels"
 	"harness_cli/internal/models/designmodels"
 	"harness_cli/internal/models/intakemodels"
-	"harness_cli/internal/services/design"
 	"harness_cli/internal/services/intake"
 	"harness_cli/internal/storage"
+	"harness_cli/internal/types"
 )
 
 // minimumNodeVersion is the oldest node that runs generated TypeScript with type stripping by default.
@@ -34,13 +33,6 @@ var compileCheckArguments = []string{"src/main.ts", "--check"}
 // pythonCheckArguments is how the compile check runs an exported Python project: python3 main.py --check.
 var pythonCheckArguments = []string{"main.py", "--check"}
 
-// PythonCheckSettings say how the compile check starts Python for python-family exports.
-type PythonCheckSettings struct {
-	ProcessRunner processadapters.ProcessRunner
-	Command       string   // FORGE_PYTHON_COMMAND, "python3" by default
-	Environment   []string // the check's whole environment: never Forge's own, which may hold API keys
-}
-
 // Reasons NewCompileService gives for a bad target list.
 const (
 	blankTargetNameReason      = "a target has a blank name"
@@ -50,43 +42,24 @@ const (
 // UnknownErrorCode is logged for a failure that carries no error code (for example a cancelled context).
 const UnknownErrorCode = "internal_error"
 
-// CompileTarget turns a workflow spec into a runnable project inside one file store.
-type CompileTarget interface {
-	// Name is the --target name, for example "typescript".
-	Name() string
-	// Compile writes the project of the spec into out and says what it wrote.
-	Compile(spec *designmodels.WorkflowSpec, intent *intakemodels.IntentContract, out storage.FileStore) (buildmodels.CompileResult, error)
-}
-
-// CompileService is `forge compile`: it turns spec.yaml into a project and checks that the project loads.
-type CompileService interface {
-	// Compile compiles spec.yaml with one target. targetName "" means typescript; outDirectory "" means the project store.
-	Compile(ctx context.Context, targetName string, outDirectory string) (buildmodels.CompileResult, error)
-	// TargetNames returns the registered target names in byte order.
-	TargetNames() []string
-	// CheckTargetCanCompile compiles the spec with one target into memory, writing nothing, so a target that
-	// cannot map the spec is refused before a build pays for any builder run.
-	CheckTargetCanCompile(targetName string, spec *designmodels.WorkflowSpec, intent *intakemodels.IntentContract) error
-}
-
 type compileService struct {
-	specService      design.SpecService
-	intentService    intake.IntentService
-	targetsByName    map[string]CompileTarget
+	specService      types.SpecService
+	intentService    types.IntentService
+	targetsByName    map[string]types.CompileTarget
 	targetNames      []string
-	projectFileStore storage.FileStore
-	openOutputStore  func(directory string) storage.FileStore
-	nodeRunner       processadapters.NodeRunner
-	pythonCheck      PythonCheckSettings
+	projectFileStore types.FileStore
+	openOutputStore  func(directory string) types.FileStore
+	nodeRunner       types.NodeRunner
+	pythonCheck      types.PythonCheckSettings
 	checkTimeout     time.Duration
 	logger           *slog.Logger
 }
 
 // NewCompileService builds the compile service. Every target must have a name no other target has.
-func NewCompileService(specService design.SpecService, intentService intake.IntentService, targets []CompileTarget,
-	projectFileStore storage.FileStore, openOutputStore func(directory string) storage.FileStore,
-	nodeRunner processadapters.NodeRunner, pythonCheck PythonCheckSettings, checkTimeout time.Duration, logger *slog.Logger) (CompileService, error) {
-	targetsByName := map[string]CompileTarget{}
+func NewCompileService(specService types.SpecService, intentService types.IntentService, targets []types.CompileTarget,
+	projectFileStore types.FileStore, openOutputStore func(directory string) types.FileStore,
+	nodeRunner types.NodeRunner, pythonCheck types.PythonCheckSettings, checkTimeout time.Duration, logger *slog.Logger) (types.CompileService, error) {
+	targetsByName := map[string]types.CompileTarget{}
 	targetNames := []string{}
 	for _, target := range targets {
 		name := target.Name()
@@ -167,7 +140,7 @@ func (service *compileService) Compile(ctx context.Context, targetName string, o
 }
 
 // checkProjectLoads runs the target's load check, if it has one, and marks the result checked.
-func (service *compileService) checkProjectLoads(ctx context.Context, target CompileTarget, outputStore storage.FileStore, result buildmodels.CompileResult, nodeVersion string) (buildmodels.CompileResult, error) {
+func (service *compileService) checkProjectLoads(ctx context.Context, target types.CompileTarget, outputStore types.FileStore, result buildmodels.CompileResult, nodeVersion string) (buildmodels.CompileResult, error) {
 	if targetNeedsNode(target) {
 		if err := service.checkCompiledProject(ctx, outputStore, result); err != nil {
 			return result, err
@@ -202,7 +175,7 @@ func (service *compileService) CheckTargetCanCompile(targetName string, spec *de
 // compileFailed logs a failed compile once, with the target and the error code, and returns the error unchanged.
 func (service *compileService) compileFailed(targetName string, err error) (buildmodels.CompileResult, error) {
 	errorCode := UnknownErrorCode
-	var errorCoder sharederrors.ErrorCoder
+	var errorCoder types.ErrorCoder
 	if errors.As(err, &errorCoder) {
 		errorCode = errorCoder.ErrorCode()
 	}
@@ -219,7 +192,7 @@ func targetNameOrDefault(targetName string) string {
 }
 
 // findTarget returns the registered target with that exact name; "" means typescript.
-func (service *compileService) findTarget(targetName string) (CompileTarget, error) {
+func (service *compileService) findTarget(targetName string) (types.CompileTarget, error) {
 	target, isRegistered := service.targetsByName[targetNameOrDefault(targetName)]
 	if !isRegistered {
 		return nil, builderrors.NewErrUnknownCompileTarget(targetName, service.TargetNames())
@@ -228,7 +201,7 @@ func (service *compileService) findTarget(targetName string) (CompileTarget, err
 }
 
 // outputStoreFor returns the project store for "", else a store rooted at the --out folder.
-func (service *compileService) outputStoreFor(target CompileTarget, outDirectory string) storage.FileStore {
+func (service *compileService) outputStoreFor(target types.CompileTarget, outDirectory string) types.FileStore {
 	if outDirectory == "" && intake.IsPythonFamilyFramework(target.Name()) {
 		// A Python project has its own README.md and requirements.txt: written into the project root, they would
 		// replace the user's files. Without --out it goes where `forge build` exports it (review F06).
@@ -243,7 +216,7 @@ func (service *compileService) outputStoreFor(target CompileTarget, outDirectory
 
 // checkNodeBeforeCompiling runs `node --version` for targets that need node and returns the version.
 // The runner's ErrNodeVersionUnreadable comes back unchanged; any other failure means node cannot start.
-func (service *compileService) checkNodeBeforeCompiling(ctx context.Context, target CompileTarget) (string, error) {
+func (service *compileService) checkNodeBeforeCompiling(ctx context.Context, target types.CompileTarget) (string, error) {
 	if !targetNeedsNode(target) {
 		return "", nil
 	}
@@ -264,8 +237,8 @@ func (service *compileService) checkNodeBeforeCompiling(ctx context.Context, tar
 // checkCompiledProject runs `node src/main.ts --check` in the output folder and checks what it printed.
 // A timeout is a check that ran and failed (exit 6); a cancel comes back unchanged; anything else means node
 // cannot start (exit 9).
-func (service *compileService) checkCompiledProject(ctx context.Context, outputStore storage.FileStore, result buildmodels.CompileResult) error {
-	checkResult, err := service.nodeRunner.Run(ctx, processadapters.NodeRunRequest{
+func (service *compileService) checkCompiledProject(ctx context.Context, outputStore types.FileStore, result buildmodels.CompileResult) error {
+	checkResult, err := service.nodeRunner.Run(ctx, types.NodeRunRequest{
 		Directory: outputStore.RootDirectory(),
 		Arguments: compileCheckArguments,
 		Timeout:   service.checkTimeout,
@@ -284,11 +257,11 @@ func (service *compileService) checkCompiledProject(ctx context.Context, outputS
 
 // checkPythonProject runs `python3 main.py --check` in the output folder and checks what it printed. A timeout is a
 // check that ran and failed (exit 6); a cancel comes back unchanged; a program that cannot start is exit 9.
-func (service *compileService) checkPythonProject(ctx context.Context, outputStore storage.FileStore, result buildmodels.CompileResult) error {
+func (service *compileService) checkPythonProject(ctx context.Context, outputStore types.FileStore, result buildmodels.CompileResult) error {
 	if service.pythonCheck.ProcessRunner == nil {
 		return builderrors.NewErrPythonNotInstalled(service.pythonCheck.Command, errors.New("no process runner"))
 	}
-	checkResult, err := service.pythonCheck.ProcessRunner.Run(ctx, processadapters.ProcessRequest{
+	checkResult, err := service.pythonCheck.ProcessRunner.Run(ctx, types.ProcessRequest{
 		Command:          append([]string{service.pythonCheck.Command}, pythonCheckArguments...),
 		WorkingDirectory: outputStore.RootDirectory(),
 		Env:              pythonCheckEnvironmentOf(service.pythonCheck.Environment),

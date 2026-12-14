@@ -6,12 +6,12 @@ import (
 	"errors"
 	"testing"
 
-	"harness_cli/internal/storage"
 	"harness_cli/internal/testutil"
+	"harness_cli/internal/types"
 )
 
 // FailingFileStore must still be a complete FileStore.
-var _ storage.FileStore = testutil.FailingFileStore{}
+var _ types.FileStore = testutil.FailingFileStore{}
 
 // T15 (R08): every new method of the failing store returns ErrDiskFull.
 func TestFailingFileStoreFailsEveryNewMethod(t *testing.T) {

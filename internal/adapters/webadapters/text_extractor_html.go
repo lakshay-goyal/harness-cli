@@ -3,6 +3,8 @@ package webadapters
 import (
 	"html"
 	"strings"
+
+	"harness_cli/internal/types"
 )
 
 // Markup markers the HTML scanner looks for (spec S31 §4.5).
@@ -34,12 +36,12 @@ type htmlTextScanner struct {
 // ExtractTextFromHTML is the stdlib extractor (R08). It never fails.
 // It drops comments and hidden elements, keeps the first title apart, turns block tags into line breaks,
 // decodes entities and tidies the whitespace of every line.
-func ExtractTextFromHTML(htmlContent string) ExtractedText {
+func ExtractTextFromHTML(htmlContent string) types.ExtractedText {
 	scanner := &htmlTextScanner{content: htmlContent}
 	for scanner.position < len(scanner.content) {
 		scanner.scanNextPiece()
 	}
-	return ExtractedText{
+	return types.ExtractedText{
 		Text:      tidyExtractedLines(scanner.text.String()),
 		Title:     scanner.title,
 		Extractor: ExtractorGo,

@@ -9,27 +9,11 @@ import (
 	"harness_cli/internal/models/sharedmodels"
 	"harness_cli/internal/services/design"
 	"harness_cli/internal/services/shared"
+	"harness_cli/internal/types"
 )
 
 // schemaCompatibilityAssertionText is the assertion name of every compatibility failure.
 const schemaCompatibilityAssertionText = "schema compatibility"
-
-// EdgeBinding is one consumer input bound to a producer's output.
-type EdgeBinding struct {
-	Input    string   `json:"input"`    // consumer input name
-	Producer string   `json:"producer"` // producer node id
-	Path     []string `json:"path"`     // fields after ".out"; empty = the whole output
-}
-
-// EdgeCompatibility is the static result for one edge.
-type EdgeCompatibility struct {
-	From     string
-	To       string
-	DataEdge bool          // at least one binding of To names From
-	Bindings []EdgeBinding // To's bindings that name From, in input-name order
-	Status   sharedmodels.CheckStatus
-	Failures []sharedmodels.CheckFailure
-}
 
 // ParseOutputBinding splits "draft.out.text" into ("draft", ["text"]); ok is false for any other shape.
 func ParseOutputBinding(binding string) (producer string, path []string, ok bool) {
@@ -42,18 +26,18 @@ func ParseOutputBinding(binding string) (producer string, path []string, ok bool
 }
 
 // NodeInputBindings returns every parseable binding of a node, in input-name order.
-func NodeInputBindings(node designmodels.SpecNode) []EdgeBinding {
+func NodeInputBindings(node designmodels.SpecNode) []types.EdgeBinding {
 	inputNames := []string{}
 	for inputName := range node.In {
 		inputNames = append(inputNames, inputName)
 	}
 	sort.Strings(inputNames)
 
-	bindings := []EdgeBinding{}
+	bindings := []types.EdgeBinding{}
 	for _, inputName := range inputNames {
 		producer, path, ok := ParseOutputBinding(node.In[inputName])
 		if ok {
-			bindings = append(bindings, EdgeBinding{Input: inputName, Producer: producer, Path: path})
+			bindings = append(bindings, types.EdgeBinding{Input: inputName, Producer: producer, Path: path})
 		}
 	}
 	return bindings
@@ -61,8 +45,8 @@ func NodeInputBindings(node designmodels.SpecNode) []EdgeBinding {
 
 // CheckEdgeCompatibility runs the static checks of one edge: both nodes exist, the producer declares an
 // output schema, and every binding of the consumer resolves to a typed field of that schema.
-func CheckEdgeCompatibility(spec *designmodels.WorkflowSpec, from string, to string) EdgeCompatibility {
-	result := EdgeCompatibility{From: from, To: to}
+func CheckEdgeCompatibility(spec *designmodels.WorkflowSpec, from string, to string) types.EdgeCompatibility {
+	result := types.EdgeCompatibility{From: from, To: to}
 
 	// 1. Both ends must be nodes of the spec, and different nodes.
 	if message := schemaEdgeEndsProblem(spec, from, to); message != "" {
@@ -96,7 +80,7 @@ func CheckEdgeCompatibility(spec *designmodels.WorkflowSpec, from string, to str
 }
 
 // schemaFailedCompatibility marks the edge as failed with one failure for the consumer.
-func schemaFailedCompatibility(result EdgeCompatibility, message string) EdgeCompatibility {
+func schemaFailedCompatibility(result types.EdgeCompatibility, message string) types.EdgeCompatibility {
 	result.Status = sharedmodels.CheckStatusFail
 	result.Failures = []sharedmodels.CheckFailure{schemaCompatibilityFailure(result.To, message)}
 	return result
@@ -135,8 +119,8 @@ func schemaEdgeEndsProblem(spec *designmodels.WorkflowSpec, from string, to stri
 }
 
 // schemaBindingsFrom keeps the bindings of the consumer that name the producer.
-func schemaBindingsFrom(consumer designmodels.SpecNode, producerID string) []EdgeBinding {
-	bindings := []EdgeBinding{}
+func schemaBindingsFrom(consumer designmodels.SpecNode, producerID string) []types.EdgeBinding {
+	bindings := []types.EdgeBinding{}
 	for _, binding := range NodeInputBindings(consumer) {
 		if binding.Producer == producerID {
 			bindings = append(bindings, binding)
@@ -160,7 +144,7 @@ func schemaProducerOutputSchema(spec *designmodels.WorkflowSpec, producerID stri
 
 // schemaCheckBinding resolves one binding. It returns fail with the first problem, or pass/warn with a warning
 // for every optional field on the path.
-func schemaCheckBinding(spec *designmodels.WorkflowSpec, producerSchema designmodels.JSONSchemaSubset, consumerID string, binding EdgeBinding) (sharedmodels.CheckStatus, []sharedmodels.CheckFailure) {
+func schemaCheckBinding(spec *designmodels.WorkflowSpec, producerSchema designmodels.JSONSchemaSubset, consumerID string, binding types.EdgeBinding) (sharedmodels.CheckStatus, []sharedmodels.CheckFailure) {
 	producer := schemaFindNode(spec, binding.Producer)
 	bindingText := strings.Join(append([]string{binding.Producer, "out"}, binding.Path...), ".")
 	prefix := fmt.Sprintf("%s.%s binds %s: ", consumerID, binding.Input, bindingText)

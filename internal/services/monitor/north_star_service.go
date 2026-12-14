@@ -15,6 +15,7 @@ import (
 	"harness_cli/internal/models/sharedmodels"
 	"harness_cli/internal/models/verifymodels"
 	"harness_cli/internal/requests"
+	"harness_cli/internal/types"
 )
 
 // northStarRequiredAge is the 14 days a workflow must be deployed before it is counted.
@@ -23,20 +24,14 @@ const northStarRequiredAge = monitormodels.NorthStarKeepDays * 24 * time.Hour
 // northStarDay is the length used to turn an age into whole days.
 const northStarDay = 24 * time.Hour
 
-// NorthStarService measures the verified-and-kept rate of one or more project folders.
-type NorthStarService interface {
-	// MeasureNorthStar reads every folder and returns the measurement. The request must be validated.
-	MeasureNorthStar(request requests.NorthStarRequest) (*monitormodels.NorthStarResult, error)
-}
-
 type northStarService struct {
-	opener      NorthStarProjectOpener
+	opener      types.NorthStarProjectOpener
 	logger      *slog.Logger
 	currentTime func() time.Time
 }
 
 // NewNorthStarService is the factory for NorthStarService.
-func NewNorthStarService(opener NorthStarProjectOpener, logger *slog.Logger, currentTime func() time.Time) NorthStarService {
+func NewNorthStarService(opener types.NorthStarProjectOpener, logger *slog.Logger, currentTime func() time.Time) types.NorthStarService {
 	return &northStarService{opener: opener, logger: logger, currentTime: currentTime}
 }
 
@@ -112,7 +107,7 @@ func (service *northStarService) measureProject(projectDirectory string, now tim
 }
 
 // readNorthStarInputs reads every file the five checks need, once.
-func readNorthStarInputs(project NorthStarProject) northStarInputs {
+func readNorthStarInputs(project types.NorthStarProject) northStarInputs {
 	inputs := northStarInputs{}
 	inputs.state, inputs.stateError = project.ProjectRepository.FindProjectState()
 	inputs.report, inputs.reportError = project.ReportRepository.FindLatestReport()

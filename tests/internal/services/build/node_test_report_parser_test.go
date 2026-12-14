@@ -7,6 +7,7 @@ import (
 	"testing"
 
 	build "harness_cli/internal/services/build"
+	"harness_cli/internal/types"
 
 	"harness_cli/internal/models/sharedmodels"
 )
@@ -41,8 +42,8 @@ const nodeTestReportSampleNode24 = `<?xml version="1.0" encoding="utf-8"?>
 `
 
 // nodeTestReportExpectedSampleCases is what both samples parse to.
-func nodeTestReportExpectedSampleCases() []build.NodeTestCase {
-	return []build.NodeTestCase{
+func nodeTestReportExpectedSampleCases() []types.NodeTestCase {
+	return []types.NodeTestCase{
 		{Name: "passes", AtRoot: true},
 		{Name: "fails", AtRoot: true, Failed: true, FailureType: "testCodeFailure", FailureMessage: "n should be 2\n\n1 !== 2"},
 		{Name: "skipped one", AtRoot: true, Skipped: true},
@@ -143,20 +144,20 @@ func TestParseNodeTestReportRejectsMalformedReports(t *testing.T) {
 func TestClassifyNodeTestCaseMapsEachOutcome(t *testing.T) {
 	testRows := []struct {
 		name     string
-		testCase build.NodeTestCase
+		testCase types.NodeTestCase
 		want     sharedmodels.CheckStatus
 	}{
-		{"skipped", build.NodeTestCase{Skipped: true}, sharedmodels.CheckStatusSkipped},
-		{"todo is skipped", build.NodeTestCase{Skipped: true, Failed: false}, sharedmodels.CheckStatusSkipped},
-		{"skipped wins over failed", build.NodeTestCase{Skipped: true, Failed: true, FailureType: "testCodeFailure"}, sharedmodels.CheckStatusSkipped},
-		{"pass", build.NodeTestCase{}, sharedmodels.CheckStatusPass},
-		{"code failure", build.NodeTestCase{Failed: true, FailureType: "testCodeFailure", FailureMessage: "x"}, sharedmodels.CheckStatusFail},
-		{"hook failure", build.NodeTestCase{Failed: true, FailureType: "hookFailed", FailureMessage: "x"}, sharedmodels.CheckStatusFail},
-		{"timeout", build.NodeTestCase{Failed: true, FailureType: "testTimeoutFailure", FailureMessage: "x"}, sharedmodels.CheckStatusErrorInfra},
-		{"cancelled by parent", build.NodeTestCase{Failed: true, FailureType: "cancelledByParent", FailureMessage: "x"}, sharedmodels.CheckStatusErrorInfra},
-		{"infra marker", build.NodeTestCase{Failed: true, FailureType: "testCodeFailure", FailureMessage: "[forge-infra] fixture missing"}, sharedmodels.CheckStatusErrorInfra},
-		{"marker in the middle is a fail", build.NodeTestCase{Failed: true, FailureType: "testCodeFailure", FailureMessage: "x [forge-infra]"}, sharedmodels.CheckStatusFail},
-		{"empty message is a fail", build.NodeTestCase{Failed: true, FailureType: "testCodeFailure"}, sharedmodels.CheckStatusFail},
+		{"skipped", types.NodeTestCase{Skipped: true}, sharedmodels.CheckStatusSkipped},
+		{"todo is skipped", types.NodeTestCase{Skipped: true, Failed: false}, sharedmodels.CheckStatusSkipped},
+		{"skipped wins over failed", types.NodeTestCase{Skipped: true, Failed: true, FailureType: "testCodeFailure"}, sharedmodels.CheckStatusSkipped},
+		{"pass", types.NodeTestCase{}, sharedmodels.CheckStatusPass},
+		{"code failure", types.NodeTestCase{Failed: true, FailureType: "testCodeFailure", FailureMessage: "x"}, sharedmodels.CheckStatusFail},
+		{"hook failure", types.NodeTestCase{Failed: true, FailureType: "hookFailed", FailureMessage: "x"}, sharedmodels.CheckStatusFail},
+		{"timeout", types.NodeTestCase{Failed: true, FailureType: "testTimeoutFailure", FailureMessage: "x"}, sharedmodels.CheckStatusErrorInfra},
+		{"cancelled by parent", types.NodeTestCase{Failed: true, FailureType: "cancelledByParent", FailureMessage: "x"}, sharedmodels.CheckStatusErrorInfra},
+		{"infra marker", types.NodeTestCase{Failed: true, FailureType: "testCodeFailure", FailureMessage: "[forge-infra] fixture missing"}, sharedmodels.CheckStatusErrorInfra},
+		{"marker in the middle is a fail", types.NodeTestCase{Failed: true, FailureType: "testCodeFailure", FailureMessage: "x [forge-infra]"}, sharedmodels.CheckStatusFail},
+		{"empty message is a fail", types.NodeTestCase{Failed: true, FailureType: "testCodeFailure"}, sharedmodels.CheckStatusFail},
 	}
 	for _, testRow := range testRows {
 		t.Run(testRow.name, func(t *testing.T) {

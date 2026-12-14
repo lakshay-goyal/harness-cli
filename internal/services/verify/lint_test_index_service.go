@@ -7,43 +7,38 @@ import (
 	"harness_cli/internal/apperrors/designerrors"
 	"harness_cli/internal/models/designmodels"
 	"harness_cli/internal/models/sharedmodels"
-	"harness_cli/internal/repositories/designrepositories"
-	"harness_cli/internal/repositories/intakerepositories"
-	"harness_cli/internal/repositories/researchrepositories"
-	"harness_cli/internal/repositories/verifyrepositories"
 	"harness_cli/internal/services/design"
-	"harness_cli/internal/services/lintrules"
-	"harness_cli/internal/storage"
+	"harness_cli/internal/types"
 )
 
 // lintStateArtifact names state.json in lint load errors.
 const lintStateArtifact = "state.json"
 
 type testIndexedSpecLintService struct {
-	plainService       design.SpecLintService
-	specRepository     designrepositories.SpecRepository
-	intentRepository   intakerepositories.IntentRepository
-	researchRepository researchrepositories.ResearchRepository
-	rules              []lintrules.Rule
+	plainService       types.SpecLintService
+	specRepository     types.SpecRepository
+	intentRepository   types.IntentRepository
+	researchRepository types.ResearchRepository
+	rules              []types.Rule
 	clock              func() time.Time
 	logger             *slog.Logger
-	buildStateReader   LintBuildStateReader
+	buildStateReader   types.LintBuildStateReader
 	evidence           LintTestEvidence
 }
 
 // NewTestIndexedSpecLintService lints like NewSpecLintService, and after a passed build also gives L0-07 the real test ids.
 func NewTestIndexedSpecLintService(
-	specRepository designrepositories.SpecRepository,
-	intentRepository intakerepositories.IntentRepository,
-	researchRepository researchrepositories.ResearchRepository,
-	rules []lintrules.Rule,
+	specRepository types.SpecRepository,
+	intentRepository types.IntentRepository,
+	researchRepository types.ResearchRepository,
+	rules []types.Rule,
 	clock func() time.Time,
 	logger *slog.Logger,
-	buildStateReader LintBuildStateReader,
-	projectFileStore storage.FileStore, // root = FORGE_PROJECT_DIR (the compiled project)
-	evalRepository verifyrepositories.EvalRepository, // S40, on the project and forge stores
-	trajectorySource AgentTrajectorySource, // S41 port; NewNoTrajectorySource() gives agent nodes no evidence
-) design.SpecLintService {
+	buildStateReader types.LintBuildStateReader,
+	projectFileStore types.FileStore, // root = FORGE_PROJECT_DIR (the compiled project)
+	evalRepository types.EvalRepository, // S40, on the project and forge stores
+	trajectorySource types.AgentTrajectorySource, // S41 port; NewNoTrajectorySource() gives agent nodes no evidence
+) types.SpecLintService {
 	return &testIndexedSpecLintService{
 		plainService:       design.NewSpecLintService(specRepository, intentRepository, researchRepository, rules, clock, logger),
 		specRepository:     specRepository,
@@ -160,11 +155,11 @@ func emptyLintReport(specPath string) designmodels.LintReport {
 }
 
 // WithTestIndex returns each rule wrapped so it sees the index. It returns the rules unchanged when index is empty.
-func WithTestIndex(rules []lintrules.Rule, index map[string][]string) []lintrules.Rule {
+func WithTestIndex(rules []types.Rule, index map[string][]string) []types.Rule {
 	if len(index) == 0 {
 		return rules
 	}
-	wrappedRules := []lintrules.Rule{}
+	wrappedRules := []types.Rule{}
 	for _, rule := range rules {
 		wrappedRules = append(wrappedRules, testIndexRule{inner: rule, index: index})
 	}
@@ -173,7 +168,7 @@ func WithTestIndex(rules []lintrules.Rule, index map[string][]string) []lintrule
 
 // testIndexRule wraps one rule and gives it the test index when the input has none.
 type testIndexRule struct {
-	inner lintrules.Rule
+	inner types.Rule
 	index map[string][]string
 }
 
@@ -188,7 +183,7 @@ func (rule testIndexRule) Title() string {
 }
 
 // Check runs the inner rule. An input without an index gets a copy of the stored one, so no rule can edit it.
-func (rule testIndexRule) Check(input lintrules.LintInput) []designmodels.LintFinding {
+func (rule testIndexRule) Check(input types.LintInput) []designmodels.LintFinding {
 	if len(input.TestIndex) == 0 {
 		input.TestIndex = copyLintTestIndex(rule.index)
 	}

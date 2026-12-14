@@ -9,13 +9,13 @@ import (
 	"testing"
 
 	"harness_cli/internal/adapters/coreadapters"
-	"harness_cli/internal/adapters/eventadapters"
+	"harness_cli/internal/types"
 )
 
 // Test helpers copied from the scriptedadapters package tests, because a test can only use helpers of its own package.
 
 // assertAborted checks a cancelled run returned stop reason aborted and the context's error.
-func assertAborted(t *testing.T, result coreadapters.AgentRunResult, err error) {
+func assertAborted(t *testing.T, result types.AgentRunResult, err error) {
 	t.Helper()
 	if !errors.Is(err, context.Canceled) {
 		t.Errorf("expected context.Canceled, got %v", err)
@@ -39,7 +39,7 @@ func compactJSON(t *testing.T, rawJSON []byte) string {
 }
 
 // eventTypesOf lists the types of the events in order.
-func eventTypesOf(events []eventadapters.Event) []string {
+func eventTypesOf(events []types.Event) []string {
 	eventTypes := []string{}
 	for _, event := range events {
 		eventTypes = append(eventTypes, event.Type)
@@ -48,7 +48,7 @@ func eventTypesOf(events []eventadapters.Event) []string {
 }
 
 // decodeEventData decodes an event's data into a payload struct.
-func decodeEventData(t *testing.T, event eventadapters.Event, payload any) {
+func decodeEventData(t *testing.T, event types.Event, payload any) {
 	t.Helper()
 	if err := json.Unmarshal(event.Data, payload); err != nil {
 		t.Fatalf("could not decode %s data %s: %v", event.Type, event.Data, err)
@@ -56,7 +56,7 @@ func decodeEventData(t *testing.T, event eventadapters.Event, payload any) {
 }
 
 // assertEventTypes checks the sink got exactly these event types in this order.
-func assertEventTypes(t *testing.T, events []eventadapters.Event, expectedTypes []string) {
+func assertEventTypes(t *testing.T, events []types.Event, expectedTypes []string) {
 	t.Helper()
 	actualTypes := eventTypesOf(events)
 	if strings.Join(actualTypes, ",") != strings.Join(expectedTypes, ",") {

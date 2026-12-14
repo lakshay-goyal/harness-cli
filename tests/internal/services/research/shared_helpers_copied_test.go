@@ -16,6 +16,7 @@ import (
 	"harness_cli/internal/services/shared"
 	"harness_cli/internal/storage"
 	"harness_cli/internal/testutil"
+	"harness_cli/internal/types"
 )
 
 // Test helpers copied from the shared package tests, because a test can only use helpers of its own package.
@@ -27,7 +28,7 @@ const (
 )
 
 // newTestPhaseService builds a real phase service on top of any FileStore.
-func newTestPhaseService(fileStore storage.FileStore, currentTime func() time.Time) shared.PhaseService {
+func newTestPhaseService(fileStore types.FileStore, currentTime func() time.Time) types.PhaseService {
 	projectRepository := sharedrepositories.NewProjectRepository(fileStore)
 	auditRepository := sharedrepositories.NewAuditRepository(fileStore)
 	return shared.NewPhaseService(projectRepository, auditRepository, testutil.DiscardLogger(), currentTime)
@@ -96,7 +97,7 @@ func requireInvalidInputField(t *testing.T, err error, field string) *sharederro
 }
 
 // loadStoredState reads state.json back through a fresh repository.
-func loadStoredState(t *testing.T, fileStore storage.FileStore) *sharedmodels.ProjectState {
+func loadStoredState(t *testing.T, fileStore types.FileStore) *sharedmodels.ProjectState {
 	t.Helper()
 
 	state, err := sharedrepositories.NewProjectRepository(fileStore).FindProjectState()
@@ -105,7 +106,7 @@ func loadStoredState(t *testing.T, fileStore storage.FileStore) *sharedmodels.Pr
 }
 
 // readStoredBytes returns the raw bytes of a stored file, or nil when it does not exist.
-func readStoredBytes(t *testing.T, fileStore storage.FileStore, fileName string) []byte {
+func readStoredBytes(t *testing.T, fileStore types.FileStore, fileName string) []byte {
 	t.Helper()
 
 	data, err := fileStore.ReadFile(fileName)
@@ -117,7 +118,7 @@ func readStoredBytes(t *testing.T, fileStore storage.FileStore, fileName string)
 }
 
 // requireStoredBytesUnchanged fails when a stored file differs from what it was before the action.
-func requireStoredBytesUnchanged(t *testing.T, fileStore storage.FileStore, fileName string, before []byte) {
+func requireStoredBytesUnchanged(t *testing.T, fileStore types.FileStore, fileName string, before []byte) {
 	t.Helper()
 
 	if after := readStoredBytes(t, fileStore, fileName); !bytes.Equal(after, before) {
@@ -126,7 +127,7 @@ func requireStoredBytesUnchanged(t *testing.T, fileStore storage.FileStore, file
 }
 
 // listStoredAudit reads audit.jsonl back through a fresh repository.
-func listStoredAudit(t *testing.T, fileStore storage.FileStore) []sharedmodels.AuditEntry {
+func listStoredAudit(t *testing.T, fileStore types.FileStore) []sharedmodels.AuditEntry {
 	t.Helper()
 
 	entries, err := sharedrepositories.NewAuditRepository(fileStore).FindAuditEntries()
@@ -144,10 +145,10 @@ func sameAuditEntry(got sharedmodels.AuditEntry, want sharedmodels.AuditEntry) b
 }
 
 // newTestProjectService builds a real service on top of any FileStore.
-func newTestProjectService(fileStore storage.FileStore) shared.ProjectService {
+func newTestProjectService(fileStore types.FileStore) types.ProjectService {
 	projectRepository := sharedrepositories.NewProjectRepository(fileStore)
 	forgeIndexService := shared.NewForgeIndexService(
-		sharedrepositories.NewForgeIndexRepository(storage.NewMemoryFileStore()), shared.ForgeIndexSettings{}, testutil.DiscardLogger())
+		sharedrepositories.NewForgeIndexRepository(storage.NewMemoryFileStore()), types.ForgeIndexSettings{}, testutil.DiscardLogger())
 	return shared.NewProjectService(projectRepository, forgeIndexService, &testutil.FakeGitRunner{InsideRepository: true},
 		"/test/project", testutil.DiscardLogger(), testutil.FixedClock())
 }

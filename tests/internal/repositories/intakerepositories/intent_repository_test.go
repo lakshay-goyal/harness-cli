@@ -8,6 +8,7 @@ import (
 	"testing"
 
 	intakerepositories "harness_cli/internal/repositories/intakerepositories"
+	"harness_cli/internal/types"
 
 	"harness_cli/internal/models/intakemodels"
 	"harness_cli/internal/repositories/sharedrepositories"
@@ -19,7 +20,7 @@ import (
 const intentTestFileName = "intent.yaml"
 
 // writeIntentFileForTest puts raw intent.yaml bytes into the store, the way a user would hand-write the file.
-func writeIntentFileForTest(t *testing.T, fileStore storage.FileStore, content string) {
+func writeIntentFileForTest(t *testing.T, fileStore types.FileStore, content string) {
 	t.Helper()
 
 	if err := fileStore.WriteFile(intentTestFileName, []byte(content)); err != nil {
@@ -28,7 +29,7 @@ func writeIntentFileForTest(t *testing.T, fileStore storage.FileStore, content s
 }
 
 // readIntentFileForTest returns the bytes of intent.yaml in the store.
-func readIntentFileForTest(t *testing.T, fileStore storage.FileStore) []byte {
+func readIntentFileForTest(t *testing.T, fileStore types.FileStore) []byte {
 	t.Helper()
 
 	data, err := fileStore.ReadFile(intentTestFileName)

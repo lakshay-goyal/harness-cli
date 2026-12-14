@@ -10,8 +10,8 @@ import (
 	"testing"
 
 	build "harness_cli/internal/services/build"
+	"harness_cli/internal/types"
 
-	"harness_cli/internal/adapters/processadapters"
 	"harness_cli/internal/apperrors/designerrors"
 	"harness_cli/internal/apperrors/sharederrors"
 	"harness_cli/internal/logger"
@@ -53,7 +53,7 @@ func l1Report(failing bool) string {
 
 // l1Fixture is everything one L1 service test needs.
 type l1Fixture struct {
-	service     build.L1RunnerService
+	service     types.L1RunnerService
 	fakeRunner  *fakeL1NodeRunner
 	projectFile *storage.MemoryFileStore
 	logOutput   *bytes.Buffer
@@ -71,14 +71,14 @@ func newL1Fixture(t *testing.T, specText string, filesWithReports map[string]str
 }
 
 // newL1FixtureOnSpecStore is newL1Fixture for a spec store the test prepared.
-func newL1FixtureOnSpecStore(t *testing.T, specStore storage.FileStore, filesWithReports map[string]string, workerLimit int) l1Fixture {
+func newL1FixtureOnSpecStore(t *testing.T, specStore types.FileStore, filesWithReports map[string]string, workerLimit int) l1Fixture {
 	t.Helper()
 
 	var logOutput bytes.Buffer
 	testLogger := logger.NewWithWriter(&logOutput, "debug")
 	specService := design.NewSpecService(designrepositories.NewSpecRepository(specStore), testutil.DiscardLogger())
 	projectFile := storage.NewMemoryFileStore()
-	fakeRunner := &fakeL1NodeRunner{version: "v22.18.0", recordRuns: workerLimit == 1, resultsByPath: map[string]processadapters.NodeRunResult{}}
+	fakeRunner := &fakeL1NodeRunner{version: "v22.18.0", recordRuns: workerLimit == 1, resultsByPath: map[string]types.NodeRunResult{}}
 	for nodeID, report := range filesWithReports {
 		path := build.NodeTestFilePath(nodeID)
 		if err := projectFile.WriteFile(path, []byte("// test")); err != nil {
@@ -88,10 +88,10 @@ func newL1FixtureOnSpecStore(t *testing.T, specStore storage.FileStore, filesWit
 		if strings.Contains(report, "<failure") {
 			exitCode = 1
 		}
-		fakeRunner.resultsByPath[path] = processadapters.NodeRunResult{ExitCode: exitCode, Stdout: []byte(report)}
+		fakeRunner.resultsByPath[path] = types.NodeRunResult{ExitCode: exitCode, Stdout: []byte(report)}
 	}
-	testFileRunner := build.NewNodeTestFileRunner(fakeRunner, projectFile, build.NodeTestFileRunnerSettings{})
-	service := build.NewL1RunnerService(specService, testFileRunner, build.L1RunnerSettings{WorkerLimit: workerLimit}, testLogger)
+	testFileRunner := build.NewNodeTestFileRunner(fakeRunner, projectFile, types.NodeTestFileRunnerSettings{})
+	service := build.NewL1RunnerService(specService, testFileRunner, types.L1RunnerSettings{WorkerLimit: workerLimit}, testLogger)
 	return l1Fixture{service: service, fakeRunner: fakeRunner, projectFile: projectFile, logOutput: &logOutput}
 }
 
@@ -438,7 +438,7 @@ func TestRunNodeTestsReturnsTheContextErrorWhenTheVersionCheckIsCancelled(t *tes
 
 // The default settings carry the documented values (S45 wiring relies on them).
 func TestDefaultL1RunnerSettingsHoldTheDocumentedValues(t *testing.T) {
-	want := build.L1RunnerSettings{SpecPath: designmodels.DefaultSpecPath, WorkerLimit: 4}
+	want := types.L1RunnerSettings{SpecPath: designmodels.DefaultSpecPath, WorkerLimit: 4}
 	if build.DefaultL1RunnerSettings() != want {
 		t.Errorf("settings = %+v", build.DefaultL1RunnerSettings())
 	}
@@ -447,7 +447,7 @@ func TestDefaultL1RunnerSettingsHoldTheDocumentedValues(t *testing.T) {
 // workerLimit uses the default below 1 and keeps a valid limit (E28).
 func TestL1WorkerLimitFallsBackToTheDefaultBelowOne(t *testing.T) {
 	for limit, want := range map[int]int{0: build.DefaultL1WorkerLimit, -3: build.DefaultL1WorkerLimit, 2: 2} {
-		service := &build.L1RunnerServiceImpl{Settings: build.L1RunnerSettings{WorkerLimit: limit}}
+		service := &build.L1RunnerServiceImpl{Settings: types.L1RunnerSettings{WorkerLimit: limit}}
 		if service.WorkerLimit() != want {
 			t.Errorf("limit %d: workerLimit = %d, want %d", limit, service.WorkerLimit(), want)
 		}
@@ -464,7 +464,7 @@ func TestRunNodeTestsReadsTheSpecFromACustomPath(t *testing.T) {
 	customService := build.NewL1RunnerService(
 		design.NewSpecService(designrepositories.NewSpecRepository(specStore), testutil.DiscardLogger()),
 		fixture.service.(*build.L1RunnerServiceImpl).TestFileRunner,
-		build.L1RunnerSettings{SpecPath: "specs/other.yaml", WorkerLimit: 1},
+		types.L1RunnerSettings{SpecPath: "specs/other.yaml", WorkerLimit: 1},
 		testutil.DiscardLogger(),
 	)
 

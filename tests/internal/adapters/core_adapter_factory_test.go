@@ -10,11 +10,11 @@ import (
 	"time"
 
 	"harness_cli/internal/adapters"
-	"harness_cli/internal/adapters/coreadapters"
 	"harness_cli/internal/apperrors/sharederrors"
 	"harness_cli/internal/config"
 	"harness_cli/internal/sidecar"
 	"harness_cli/internal/testutil"
+	"harness_cli/internal/types"
 )
 
 // sidecarCoreHandshakeTimeout is a handshake timeout that differs from S09's default, so the spec must copy it.
@@ -48,7 +48,7 @@ func sidecarCoreMakePath(t *testing.T, path string, asFolder bool) {
 }
 
 // sidecarCoreRunRequestIn is a valid builder request whose working directory exists.
-func sidecarCoreRunRequestIn(workingDirectory string) coreadapters.AgentRunRequest {
+func sidecarCoreRunRequestIn(workingDirectory string) types.AgentRunRequest {
 	request := sidecarCoreBuilderRequest()
 	request.WorkingDirectory = workingDirectory
 	return request
@@ -57,9 +57,9 @@ func sidecarCoreRunRequestIn(workingDirectory string) coreadapters.AgentRunReque
 // T34 (R24, D02; spec E45, E46; finder E45, E46): the factory builds the core FORGE_CORE names.
 func TestNewCoreAdapterFromConfigPicksTheCore(t *testing.T) {
 	t.Run("scripted replays the script and Close is a no-op", func(t *testing.T) {
-		coreConfig := config.CoreConfig{Core: config.CoreScripted, ScriptPath: fixturePath("core_pipeline.json")}
+		coreConfig := types.CoreConfig{Core: config.CoreScripted, ScriptPath: fixturePath("core_pipeline.json")}
 
-		core, err := adapters.NewCoreAdapterFromConfig(coreConfig, config.SidecarConfig{}, nil, nil, testutil.DiscardLogger())
+		core, err := adapters.NewCoreAdapterFromConfig(coreConfig, types.SidecarConfig{}, nil, nil, testutil.DiscardLogger())
 
 		if err != nil {
 			t.Fatalf("expected no error, got %v", err)
@@ -75,13 +75,13 @@ func TestNewCoreAdapterFromConfigPicksTheCore(t *testing.T) {
 
 	for _, coreName := range []string{config.CoreSidecarTypeScript, config.CoreSidecarPython} {
 		t.Run(coreName+" starts lazily and reports a missing host on first Run", func(t *testing.T) {
-			sidecarConfig := config.SidecarConfig{Home: sidecarCoreHomeWithSpace(t), HandshakeTimeout: sidecarCoreHandshakeTimeout}
+			sidecarConfig := types.SidecarConfig{Home: sidecarCoreHomeWithSpace(t), HandshakeTimeout: sidecarCoreHandshakeTimeout}
 			entryPath, entryError := adapters.SidecarEntryPathFor(coreName, sidecarConfig)
 			if entryError != nil {
 				t.Fatalf("expected an entry path, got %v", entryError)
 			}
 
-			core, err := adapters.NewCoreAdapterFromConfig(config.CoreConfig{Core: coreName}, sidecarConfig, testutil.AllowAllToolCallDecider{}, savedTestKey, testutil.DiscardLogger())
+			core, err := adapters.NewCoreAdapterFromConfig(types.CoreConfig{Core: coreName}, sidecarConfig, testutil.AllowAllToolCallDecider{}, savedTestKey, testutil.DiscardLogger())
 
 			if err != nil {
 				t.Fatalf("expected no error before first use, got %v", err)
@@ -99,9 +99,9 @@ func TestNewCoreAdapterFromConfigPicksTheCore(t *testing.T) {
 	}
 
 	t.Run("scripted with nil decider is fine", func(t *testing.T) {
-		coreConfig := config.CoreConfig{Core: config.CoreScripted, ScriptPath: fixturePath("core_pipeline.json")}
+		coreConfig := types.CoreConfig{Core: config.CoreScripted, ScriptPath: fixturePath("core_pipeline.json")}
 
-		_, err := adapters.NewCoreAdapterFromConfig(coreConfig, config.SidecarConfig{}, nil, nil, testutil.DiscardLogger())
+		_, err := adapters.NewCoreAdapterFromConfig(coreConfig, types.SidecarConfig{}, nil, nil, testutil.DiscardLogger())
 
 		if err != nil {
 			t.Errorf("expected the decider to be needed only by sidecar cores, got %v", err)
@@ -109,9 +109,9 @@ func TestNewCoreAdapterFromConfigPicksTheCore(t *testing.T) {
 	})
 
 	t.Run("scripted with a missing script passes the script error through", func(t *testing.T) {
-		coreConfig := config.CoreConfig{Core: config.CoreScripted, ScriptPath: filepath.Join(t.TempDir(), "missing.json")}
+		coreConfig := types.CoreConfig{Core: config.CoreScripted, ScriptPath: filepath.Join(t.TempDir(), "missing.json")}
 
-		_, err := adapters.NewCoreAdapterFromConfig(coreConfig, config.SidecarConfig{}, nil, nil, testutil.DiscardLogger())
+		_, err := adapters.NewCoreAdapterFromConfig(coreConfig, types.SidecarConfig{}, nil, nil, testutil.DiscardLogger())
 
 		var scriptError *sharederrors.ErrCoreScriptInvalid
 		if !errors.As(err, &scriptError) {
@@ -122,20 +122,20 @@ func TestNewCoreAdapterFromConfigPicksTheCore(t *testing.T) {
 
 	testCases := []struct {
 		name          string
-		coreConfig    config.CoreConfig
-		decider       coreadapters.ToolCallDecider
+		coreConfig    types.CoreConfig
+		decider       types.ToolCallDecider
 		expectedField string
 	}{
-		{name: "unknown core pi", coreConfig: config.CoreConfig{Core: "pi"}, decider: testutil.AllowAllToolCallDecider{}, expectedField: "FORGE_CORE"},
-		{name: "blank core", coreConfig: config.CoreConfig{Core: ""}, decider: testutil.AllowAllToolCallDecider{}, expectedField: "FORGE_CORE"},
-		{name: "upper-case core", coreConfig: config.CoreConfig{Core: "SIDECAR-TS"}, decider: testutil.AllowAllToolCallDecider{}, expectedField: "FORGE_CORE"},
-		{name: "scripted with blank path", coreConfig: config.CoreConfig{Core: config.CoreScripted, ScriptPath: "  "}, decider: testutil.AllowAllToolCallDecider{}, expectedField: "FORGE_CORE_SCRIPT"},
-		{name: "sidecar-ts with nil decider", coreConfig: config.CoreConfig{Core: config.CoreSidecarTypeScript}, decider: nil, expectedField: "tool_call_decider"},
-		{name: "sidecar-py with nil decider", coreConfig: config.CoreConfig{Core: config.CoreSidecarPython}, decider: nil, expectedField: "tool_call_decider"},
+		{name: "unknown core pi", coreConfig: types.CoreConfig{Core: "pi"}, decider: testutil.AllowAllToolCallDecider{}, expectedField: "FORGE_CORE"},
+		{name: "blank core", coreConfig: types.CoreConfig{Core: ""}, decider: testutil.AllowAllToolCallDecider{}, expectedField: "FORGE_CORE"},
+		{name: "upper-case core", coreConfig: types.CoreConfig{Core: "SIDECAR-TS"}, decider: testutil.AllowAllToolCallDecider{}, expectedField: "FORGE_CORE"},
+		{name: "scripted with blank path", coreConfig: types.CoreConfig{Core: config.CoreScripted, ScriptPath: "  "}, decider: testutil.AllowAllToolCallDecider{}, expectedField: "FORGE_CORE_SCRIPT"},
+		{name: "sidecar-ts with nil decider", coreConfig: types.CoreConfig{Core: config.CoreSidecarTypeScript}, decider: nil, expectedField: "tool_call_decider"},
+		{name: "sidecar-py with nil decider", coreConfig: types.CoreConfig{Core: config.CoreSidecarPython}, decider: nil, expectedField: "tool_call_decider"},
 	}
 	for _, testCase := range testCases {
 		t.Run(testCase.name, func(t *testing.T) {
-			sidecarConfig := config.SidecarConfig{Home: sidecarCoreHomeWithSpace(t), HandshakeTimeout: sidecarCoreHandshakeTimeout}
+			sidecarConfig := types.SidecarConfig{Home: sidecarCoreHomeWithSpace(t), HandshakeTimeout: sidecarCoreHandshakeTimeout}
 
 			core, err := adapters.NewCoreAdapterFromConfig(testCase.coreConfig, sidecarConfig, testCase.decider, savedTestKey, testutil.DiscardLogger())
 
@@ -163,7 +163,7 @@ func TestNewCoreAdapterFromConfigReadsTheKeyOnFirstUse(t *testing.T) {
 				return "", sharederrors.NewErrNotLoggedIn("/work/.forge")
 			}
 
-			core, err := adapters.NewCoreAdapterFromConfig(config.CoreConfig{Core: coreName}, config.SidecarConfig{Home: t.TempDir()}, testutil.AllowAllToolCallDecider{}, notLoggedIn, testutil.DiscardLogger())
+			core, err := adapters.NewCoreAdapterFromConfig(types.CoreConfig{Core: coreName}, types.SidecarConfig{Home: t.TempDir()}, testutil.AllowAllToolCallDecider{}, notLoggedIn, testutil.DiscardLogger())
 
 			if err != nil || keyReads != 0 {
 				t.Fatalf("expected a core built without reading the key, got %v and %d reads", err, keyReads)
@@ -175,7 +175,7 @@ func TestNewCoreAdapterFromConfigReadsTheKeyOnFirstUse(t *testing.T) {
 			}
 		})
 		t.Run(coreName+" without a key source", func(t *testing.T) {
-			_, err := adapters.NewCoreAdapterFromConfig(config.CoreConfig{Core: coreName}, config.SidecarConfig{}, testutil.AllowAllToolCallDecider{}, nil, testutil.DiscardLogger())
+			_, err := adapters.NewCoreAdapterFromConfig(types.CoreConfig{Core: coreName}, types.SidecarConfig{}, testutil.AllowAllToolCallDecider{}, nil, testutil.DiscardLogger())
 
 			sidecarCoreAssertInvalidInput(t, err, "openrouter_api_key_source")
 		})
@@ -183,7 +183,7 @@ func TestNewCoreAdapterFromConfigReadsTheKeyOnFirstUse(t *testing.T) {
 }
 
 // sidecarCoreAssertProcessSpec compares every field of a ProcessSpec.
-func sidecarCoreAssertProcessSpec(t *testing.T, actual sidecar.ProcessSpec, expected sidecar.ProcessSpec) {
+func sidecarCoreAssertProcessSpec(t *testing.T, actual types.ProcessSpec, expected types.ProcessSpec) {
 	t.Helper()
 	if actual.Language != expected.Language || actual.WorkingDirectory != expected.WorkingDirectory {
 		t.Errorf("expected language %q in %q, got %q in %q", expected.Language, expected.WorkingDirectory, actual.Language, actual.WorkingDirectory)
@@ -208,7 +208,7 @@ func TestSidecarProcessSpecForBuildsExactSpecs(t *testing.T) {
 
 	t.Run("typescript", func(t *testing.T) {
 		home := sidecarCoreHomeWithSpace(t)
-		sidecarConfig := config.SidecarConfig{Home: home, HandshakeTimeout: sidecarCoreHandshakeTimeout}
+		sidecarConfig := types.SidecarConfig{Home: home, HandshakeTimeout: sidecarCoreHandshakeTimeout}
 		entryPath := filepath.Join(home, "typescript", "bin", "forge-sidecar.mjs")
 
 		spec, err := adapters.SidecarProcessSpecFor(config.CoreSidecarTypeScript, sidecarConfig, logger)
@@ -217,7 +217,7 @@ func TestSidecarProcessSpecForBuildsExactSpecs(t *testing.T) {
 		if err != nil || entryError != nil {
 			t.Fatalf("expected no errors, got %v and %v", err, entryError)
 		}
-		sidecarCoreAssertProcessSpec(t, spec, sidecar.ProcessSpec{
+		sidecarCoreAssertProcessSpec(t, spec, types.ProcessSpec{
 			Language:         sidecar.LanguageTypeScript,
 			Command:          []string{"node", entryPath},
 			WorkingDirectory: filepath.Join(home, "typescript"),
@@ -245,7 +245,7 @@ func TestSidecarProcessSpecForBuildsExactSpecs(t *testing.T) {
 			if testCase.venvPython != "" {
 				sidecarCoreMakePath(t, venvPythonPath, testCase.venvPython == "folder")
 			}
-			sidecarConfig := config.SidecarConfig{Home: home, HandshakeTimeout: sidecarCoreHandshakeTimeout}
+			sidecarConfig := types.SidecarConfig{Home: home, HandshakeTimeout: sidecarCoreHandshakeTimeout}
 			expectedProgram := "python3"
 			if testCase.expectVenvCmd {
 				expectedProgram = venvPythonPath
@@ -257,7 +257,7 @@ func TestSidecarProcessSpecForBuildsExactSpecs(t *testing.T) {
 			if err != nil || entryError != nil {
 				t.Fatalf("expected no errors, got %v and %v", err, entryError)
 			}
-			sidecarCoreAssertProcessSpec(t, spec, sidecar.ProcessSpec{
+			sidecarCoreAssertProcessSpec(t, spec, types.ProcessSpec{
 				Language:         sidecar.LanguagePython,
 				Command:          []string{expectedProgram, "-m", "forge_sidecar"},
 				WorkingDirectory: filepath.Join(home, "python"),
@@ -271,7 +271,7 @@ func TestSidecarProcessSpecForBuildsExactSpecs(t *testing.T) {
 	}
 
 	t.Run("scripted is not a sidecar core", func(t *testing.T) {
-		sidecarConfig := config.SidecarConfig{Home: sidecarCoreHomeWithSpace(t)}
+		sidecarConfig := types.SidecarConfig{Home: sidecarCoreHomeWithSpace(t)}
 
 		_, specError := adapters.SidecarProcessSpecFor(config.CoreScripted, sidecarConfig, logger)
 		_, entryError := adapters.SidecarEntryPathFor(config.CoreScripted, sidecarConfig)
@@ -297,10 +297,10 @@ func TestProcessStarterWithMissingEntryReturnsSidecarUnavailable(t *testing.T) {
 			if testCase.entryIsAFolder {
 				sidecarCoreMakePath(t, entryPath, true)
 			}
-			spec := sidecar.ProcessSpec{Language: sidecar.LanguageTypeScript, Command: []string{"forge-s17-program-that-does-not-exist", entryPath}}
+			spec := types.ProcessSpec{Language: sidecar.LanguageTypeScript, Command: []string{"forge-s17-program-that-does-not-exist", entryPath}}
 			starter := adapters.NewProcessSidecarStarter(spec, entryPath)
 
-			client, err := starter.StartSidecar(context.Background(), sidecar.Handlers{})
+			client, err := starter.StartSidecar(context.Background(), types.Handlers{})
 
 			if starter.Language() != sidecar.LanguageTypeScript {
 				t.Errorf("expected language typescript, got %q", starter.Language())

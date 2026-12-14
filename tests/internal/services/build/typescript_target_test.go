@@ -13,7 +13,6 @@ import (
 	"testing"
 	"testing/fstest"
 
-	compiletarget "harness_cli/compile-target"
 	typescript "harness_cli/compile-target/typescript"
 	"harness_cli/internal/apperrors/builderrors"
 	"harness_cli/internal/apperrors/sharederrors"
@@ -22,6 +21,7 @@ import (
 	"harness_cli/internal/models/designmodels"
 	"harness_cli/internal/storage"
 	"harness_cli/internal/testutil"
+	"harness_cli/internal/types"
 )
 
 // typeScriptTargetTestHash is the spec hash every target test uses, so outputs never depend on S05's hash code.
@@ -165,7 +165,7 @@ func typeScriptTargetTestRuntime() fstest.MapFS {
 }
 
 // newTypeScriptTargetForTest builds the target on the given templates, the small runtime and the fixed hash.
-func newTypeScriptTargetForTest(t *testing.T, templateFiles fs.FS) compiletarget.CompileTarget {
+func newTypeScriptTargetForTest(t *testing.T, templateFiles fs.FS) types.CompileTarget {
 	t.Helper()
 
 	target, err := typescript.NewTarget(templateFiles, typeScriptTargetTestRuntime(), typeScriptTargetFixedHash)
@@ -176,7 +176,7 @@ func newTypeScriptTargetForTest(t *testing.T, templateFiles fs.FS) compiletarget
 }
 
 // newRealTypeScriptTargetForTest builds the target on the embedded templates and runtime.
-func newRealTypeScriptTargetForTest(t *testing.T) compiletarget.CompileTarget {
+func newRealTypeScriptTargetForTest(t *testing.T) types.CompileTarget {
 	t.Helper()
 
 	target, err := typescript.NewTarget(assets.TypeScriptTemplateFiles, assets.TypeScriptRuntimeFiles, typeScriptTargetFixedHash)
@@ -188,7 +188,7 @@ func newRealTypeScriptTargetForTest(t *testing.T) compiletarget.CompileTarget {
 
 // typeScriptTargetRecordingStore records every path written, in order, and passes every call on.
 type typeScriptTargetRecordingStore struct {
-	storage.FileStore
+	types.FileStore
 	writtenPaths []string
 }
 
@@ -206,7 +206,7 @@ func newTypeScriptTargetRecordingStore() *typeScriptTargetRecordingStore {
 // compileCountingFailingStore fails the write number failOnWrite (1-based; 0 never fails) with ErrDiskFull,
 // and fails every FileExists with fileExistsError when it is set.
 type compileCountingFailingStore struct {
-	storage.FileStore
+	types.FileStore
 	failOnWrite     int
 	writeCount      int
 	writtenPaths    []string
@@ -232,7 +232,7 @@ func (store *compileCountingFailingStore) FileExists(relativePath string) (bool,
 }
 
 // typeScriptTargetReadFile reads one output or fails the test.
-func typeScriptTargetReadFile(t *testing.T, fileStore storage.FileStore, path string) string {
+func typeScriptTargetReadFile(t *testing.T, fileStore types.FileStore, path string) string {
 	t.Helper()
 
 	data, err := fileStore.ReadFile(path)
@@ -243,7 +243,7 @@ func typeScriptTargetReadFile(t *testing.T, fileStore storage.FileStore, path st
 }
 
 // typeScriptTargetDefinitionOf returns the definition JSON the small node.ts template wrote for a node.
-func typeScriptTargetDefinitionOf(t *testing.T, fileStore storage.FileStore, nodeIdentifier string) string {
+func typeScriptTargetDefinitionOf(t *testing.T, fileStore types.FileStore, nodeIdentifier string) string {
 	t.Helper()
 
 	content := typeScriptTargetReadFile(t, fileStore, "src/nodes/"+nodeIdentifier+"/node.ts")

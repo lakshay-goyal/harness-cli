@@ -9,6 +9,7 @@ import (
 	"testing"
 
 	monitor "harness_cli/internal/services/monitor"
+	"harness_cli/internal/types"
 
 	"harness_cli/internal/apperrors/monitorerrors"
 	"harness_cli/internal/apperrors/sharederrors"
@@ -22,9 +23,9 @@ import (
 type postRunQueryWorld struct {
 	memoryStore            *storage.MemoryFileStore
 	failingStore           *postRunPathFailingFileStore
-	notificationRepository monitorrepositories.NotificationRepository
+	notificationRepository types.NotificationRepository
 	logBuffer              *bytes.Buffer
-	service                monitor.FailureNotificationQueryService
+	service                types.FailureNotificationQueryService
 }
 
 // postRunNewQueryWorld builds the query service; configure may set which paths fail (nil sets none).

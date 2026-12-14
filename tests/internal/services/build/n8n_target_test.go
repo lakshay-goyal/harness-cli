@@ -8,7 +8,6 @@ import (
 	"strings"
 	"testing"
 
-	compiletarget "harness_cli/compile-target"
 	n8n "harness_cli/compile-target/n8n"
 	"harness_cli/internal/apperrors/builderrors"
 	"harness_cli/internal/apperrors/sharederrors"
@@ -18,6 +17,7 @@ import (
 	"harness_cli/internal/models/intakemodels"
 	"harness_cli/internal/storage"
 	"harness_cli/internal/testutil"
+	"harness_cli/internal/types"
 )
 
 // n8nTestHash is the spec hash every n8n target test uses.
@@ -37,7 +37,7 @@ func n8nTestFailingHashSpec(spec *designmodels.WorkflowSpec) (string, error) {
 }
 
 // n8nTestNewTarget builds the n8n target on the embedded catalog.
-func n8nTestNewTarget(t *testing.T) compiletarget.CompileTarget {
+func n8nTestNewTarget(t *testing.T) types.CompileTarget {
 	t.Helper()
 
 	target, err := n8n.NewTarget(assets.N8nNodeTypesJSON, n8nTestHashSpec)
@@ -86,7 +86,7 @@ func n8nTestCompile(t *testing.T, spec *designmodels.WorkflowSpec, intent *intak
 }
 
 // n8nTestRead reads one output file or fails the test.
-func n8nTestRead(t *testing.T, store storage.FileStore, path string) string {
+func n8nTestRead(t *testing.T, store types.FileStore, path string) string {
 	t.Helper()
 
 	data, err := store.ReadFile(path)
@@ -182,7 +182,7 @@ func n8nTestProblems(t *testing.T, err error) []string {
 
 // n8nTestRootedStore is a memory store that reports another root folder.
 type n8nTestRootedStore struct {
-	storage.FileStore
+	types.FileStore
 	root string
 }
 
@@ -282,7 +282,7 @@ func TestNewN8nTargetRejectsBrokenCatalog(t *testing.T) {
 			if expectedText := "the embedded n8n node-type catalog is broken: " + invalidError.Reason; err.Error() != expectedText {
 				t.Errorf("expected message %q, got %q", expectedText, err.Error())
 			}
-			var errorCoder sharederrors.ErrorCoder
+			var errorCoder types.ErrorCoder
 			if !errors.As(err, &errorCoder) || errorCoder.ErrorCode() != "n8n_node_types_invalid" {
 				t.Errorf("expected error code n8n_node_types_invalid, got %v", err)
 			}
@@ -592,7 +592,7 @@ func TestN8nCompileIsDeterministic(t *testing.T) {
 // T22 (E40, E41): CompileService runs no Node for n8n, leaves Checked false and passes the typed error through.
 func TestCompileServiceSkipsNodeForTheN8nTarget(t *testing.T) {
 	fixture := newCompileServiceFixture()
-	fixture.targets = []compiletarget.CompileTarget{n8nTestNewTarget(t)}
+	fixture.targets = []types.CompileTarget{n8nTestNewTarget(t)}
 	fixture.nodeRunner.versionError = errors.New("node must not be called for n8n")
 	compileService := fixture.build(t)
 
@@ -615,14 +615,14 @@ func TestCompileServiceSkipsNodeForTheN8nTarget(t *testing.T) {
 // T22 (E41): the unsupported-constructs error reaches the caller through CompileService with its code and exit 2.
 func TestCompileServicePassesTheN8nUnsupportedErrorThrough(t *testing.T) {
 	fixture := newCompileServiceFixture()
-	fixture.targets = []compiletarget.CompileTarget{n8nTestNewTarget(t)}
+	fixture.targets = []types.CompileTarget{n8nTestNewTarget(t)}
 	fixture.specService.spec = n8nTestSpec([]designmodels.SpecNode{{ID: "r", Kind: designmodels.NodeKindAgent}}, nil)
 	compileService := fixture.build(t)
 
 	_, err := compileService.Compile(context.Background(), "n8n", "")
 
 	n8nTestProblems(t, err)
-	var errorCoder sharederrors.ErrorCoder
+	var errorCoder types.ErrorCoder
 	if !errors.As(err, &errorCoder) || errorCoder.ErrorCode() != "n8n_constructs_unsupported" {
 		t.Errorf("expected the code n8n_constructs_unsupported, got %v", err)
 	}

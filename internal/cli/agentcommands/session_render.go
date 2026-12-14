@@ -10,7 +10,7 @@ import (
 	"github.com/charmbracelet/lipgloss"
 
 	"harness_cli/internal/adapters/eventadapters"
-	"harness_cli/internal/services/agent"
+	"harness_cli/internal/types"
 )
 
 // Glyphs of the session screen.
@@ -94,12 +94,12 @@ func renderAssistantText(styles sessionStyles, text string, width int) string {
 }
 
 // renderToolCall draws one tool call: a bullet coloured by its state, the tool's title and its arguments.
-func renderToolCall(styles sessionStyles, call agent.ToolCall, bullet lipgloss.Style) string {
+func renderToolCall(styles sessionStyles, call types.ToolCall, bullet lipgloss.Style) string {
 	return bullet.Render(glyphBullet) + " " + styles.toolName.Render(toolTitle(call.Name)) + styles.dim.Render("("+toolArgumentsSummary(call.Arguments)+")")
 }
 
 // renderToolResult draws the first lines of a tool result under the call.
-func renderToolResult(styles sessionStyles, result agent.ToolResult, width int) string {
+func renderToolResult(styles sessionStyles, result types.ToolResult, width int) string {
 	lines := strings.Split(strings.TrimSpace(SanitizeScreenText(result.Text)), "\n")
 	shown := lines
 	if len(lines) > maxResultLines {
@@ -175,16 +175,16 @@ func toolArgumentsSummary(arguments string) string {
 
 // subEventLine turns an event of a phase service's own agent into one progress line, or "" for events that say
 // nothing useful on screen.
-func subEventLine(event eventadapters.Event) string {
+func subEventLine(event types.Event) string {
 	switch event.Type {
 	case eventadapters.EventTypeToolCall:
-		var data eventadapters.ToolCallData
+		var data types.ToolCallData
 		if json.Unmarshal(event.Data, &data) != nil {
 			return ""
 		}
 		return truncateText(data.ToolName+"("+compactJSON(data.Input)+")", maxSubEventChars)
 	case eventadapters.EventTypePhaseChanged:
-		var data eventadapters.PhaseChangedData
+		var data types.PhaseChangedData
 		if json.Unmarshal(event.Data, &data) != nil {
 			return ""
 		}

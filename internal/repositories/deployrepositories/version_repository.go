@@ -8,7 +8,7 @@ import (
 
 	"harness_cli/internal/models/deploymodels"
 	"harness_cli/internal/models/designmodels"
-	"harness_cli/internal/storage"
+	"harness_cli/internal/types"
 )
 
 // Where the version store keeps its files (spec §4.1). Store paths are relative to the forge folder;
@@ -22,43 +22,6 @@ const (
 	projectLockFileName     = "forge.lock" // in the project root
 	projectPromptsDirectory = "prompts"    // in the project root
 )
-
-// VersionRepository reads the working files a version is made from and keeps the version store.
-// Raw store and decode errors are returned unchanged; fs.ErrNotExist marks a missing file.
-type VersionRepository interface {
-	// ReadSpecSource reads the working spec from the forge folder.
-	ReadSpecSource(specPath string) ([]byte, error)
-	// ReadReportSource reads the working verify report from the forge folder.
-	ReadReportSource(reportPath string) ([]byte, error)
-	// ReadLockSource reads forge.lock from the project root; a missing lock gives nil, false, nil.
-	ReadLockSource() (data []byte, found bool, err error)
-	// ReadPromptSources reads every file directly in the project's prompts/ folder as "prompts/<name>".
-	ReadPromptSources() ([]deploymodels.VersionSourceFile, error)
-	// WriteVersionFile writes one file under versions/<version>/.
-	WriteVersionFile(version string, relativePath string, data []byte) error
-	// ReadVersionFile reads one file under versions/<version>/.
-	ReadVersionFile(version string, relativePath string) ([]byte, error)
-	// SaveVersionDiff writes versions/<version>/diff.json as two-space indented JSON.
-	SaveVersionDiff(version string, diff designmodels.SpecDiff) error
-	// VersionMetaExists reports whether versions/<version>/meta.json exists.
-	VersionMetaExists(version string) (bool, error)
-	// FindVersionMeta reads versions/<version>/meta.json; a missing file gives fs.ErrNotExist.
-	FindVersionMeta(version string) (*deploymodels.WorkflowVersionMeta, error)
-	// SaveVersionMeta writes versions/<meta.Version>/meta.json.
-	SaveVersionMeta(meta *deploymodels.WorkflowVersionMeta) error
-	// FindVersionIndex reads versions/index.json; a missing file gives an empty version-1 index.
-	FindVersionIndex() (*deploymodels.VersionIndex, error)
-	// SaveVersionIndex writes versions/index.json.
-	SaveVersionIndex(index *deploymodels.VersionIndex) error
-	// FindLivePointer reads versions/live.json; a missing file gives nil, nil.
-	FindLivePointer() (*deploymodels.LiveVersionPointer, error)
-	// SaveLivePointer rewrites versions/live.json whole (the store writes atomically).
-	SaveLivePointer(pointer *deploymodels.LiveVersionPointer) error
-	// VersionFilePath is the forge-folder path "versions/<version>/<relativePath>".
-	VersionFilePath(version string, relativePath string) string
-	// StorageLocation is the forge store root plus "/" plus the path (used in history and messages).
-	StorageLocation(relativePath string) string
-}
 
 // VersionDecodeError marks a JSON decode failure of index.json, live.json or meta.json.
 type VersionDecodeError struct {
@@ -77,12 +40,12 @@ func (decodeError *VersionDecodeError) Unwrap() error {
 }
 
 type versionRepository struct {
-	forgeFileStore   storage.FileStore
-	projectFileStore storage.FileStore
+	forgeFileStore   types.FileStore
+	projectFileStore types.FileStore
 }
 
 // NewVersionRepository keeps versions in the FORGE_DIR store and reads forge.lock and prompts/ from the project store.
-func NewVersionRepository(forgeFileStore storage.FileStore, projectFileStore storage.FileStore) VersionRepository {
+func NewVersionRepository(forgeFileStore types.FileStore, projectFileStore types.FileStore) types.VersionRepository {
 	return &versionRepository{forgeFileStore: forgeFileStore, projectFileStore: projectFileStore}
 }
 

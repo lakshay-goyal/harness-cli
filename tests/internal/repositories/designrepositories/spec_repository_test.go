@@ -11,6 +11,7 @@ import (
 	"testing"
 
 	designrepositories "harness_cli/internal/repositories/designrepositories"
+	"harness_cli/internal/types"
 
 	"gopkg.in/yaml.v3"
 
@@ -44,7 +45,7 @@ type specWriteFailingFileStore struct {
 func (specWriteFailingFileStore) WriteFile(string, []byte) error { return testutil.ErrDiskFull }
 
 // newSpecRepositoryWithContent returns a repository whose store holds content at testSpecPath.
-func newSpecRepositoryWithContent(t *testing.T, content []byte) designrepositories.SpecRepository {
+func newSpecRepositoryWithContent(t *testing.T, content []byte) types.SpecRepository {
 	t.Helper()
 
 	fileStore := storage.NewMemoryFileStore()

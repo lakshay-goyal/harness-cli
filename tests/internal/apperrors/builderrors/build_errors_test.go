@@ -7,6 +7,7 @@ import (
 	builderrors "harness_cli/internal/apperrors/builderrors"
 
 	"harness_cli/internal/apperrors/sharederrors"
+	"harness_cli/internal/types"
 )
 
 // T44 (§4.7): each of the 13 build errors has its exit code, error code and message, and the wrapping errors keep
@@ -91,7 +92,7 @@ func TestBuildErrorsHaveTheirContractExitCodesAndMessages(t *testing.T) {
 	for _, testCase := range testCases {
 		t.Run(testCase.name, func(t *testing.T) {
 			actualExitCode := sharederrors.ExitCodeFor(testCase.err)
-			var errorCoder sharederrors.ErrorCoder
+			var errorCoder types.ErrorCoder
 			hasErrorCode := errors.As(testCase.err, &errorCoder)
 
 			if actualExitCode != testCase.expectedExitCode {

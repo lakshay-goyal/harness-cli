@@ -5,6 +5,7 @@ import (
 	"testing"
 
 	build "harness_cli/internal/services/build"
+	"harness_cli/internal/types"
 
 	"harness_cli/internal/models/designmodels"
 	"harness_cli/internal/models/sharedmodels"
@@ -116,7 +117,7 @@ func TestNodeInputBindingsAreSortedByInputNameAndSkipLiterals(t *testing.T) {
 
 	bindings := build.NodeInputBindings(node)
 
-	expected := []build.EdgeBinding{
+	expected := []types.EdgeBinding{
 		{Input: "alpha", Producer: "next_post", Path: []string{}},
 		{Input: "zeta", Producer: "draft", Path: []string{"text"}},
 	}

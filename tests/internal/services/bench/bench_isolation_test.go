@@ -10,8 +10,8 @@ import (
 	"testing"
 
 	bench "harness_cli/internal/services/bench"
+	"harness_cli/internal/types"
 
-	"harness_cli/internal/adapters/processadapters"
 	"harness_cli/internal/models/benchmodels"
 )
 
@@ -28,7 +28,7 @@ const benchIsolationTaskID = "job-search-agent"
 const benchIsolationFakeAnthropicKey = "fake-anthropic-key-for-tests"
 
 // benchIsolationWorkspace returns the planned workspace of the isolation fixtures.
-func benchIsolationWorkspace() bench.BenchWorkspace {
+func benchIsolationWorkspace() types.BenchWorkspace {
 	return bench.PlanBenchWorkspace(benchIsolationProjectDirectory, ".forge-bench", benchIsolationRunID, benchIsolationTaskID)
 }
 
@@ -254,8 +254,8 @@ func TestCountBenchEventLinesAcceptsOnlyJSONObjects(t *testing.T) {
 }
 
 // benchIsolationJSONResult is a finished child that printed two JSON object lines and exited with exitCode.
-func benchIsolationJSONResult(exitCode int) processadapters.ProcessResult {
-	return processadapters.ProcessResult{ExitCode: exitCode, Stdout: []byte("{\"type\":\"start\"}\n{\"type\":\"end\"}\n")}
+func benchIsolationJSONResult(exitCode int) types.ProcessResult {
+	return types.ProcessResult{ExitCode: exitCode, Stdout: []byte("{\"type\":\"start\"}\n{\"type\":\"end\"}\n")}
 }
 
 // T06 (R17, R18; §4.4, finder E03, E04, E05, E39): one case per row of the classification table; the first match
@@ -268,7 +268,7 @@ func TestClassifyBenchTaskOutcomeFollowsTheTable(t *testing.T) {
 		name            string
 		runContextError error
 		runError        error
-		result          processadapters.ProcessResult
+		result          types.ProcessResult
 		expectedStatus  benchmodels.BenchTaskStatus
 		expectedReason  benchmodels.BenchInfraReason
 	}{
@@ -284,8 +284,8 @@ func TestClassifyBenchTaskOutcomeFollowsTheTable(t *testing.T) {
 		{name: "5 exit 7", result: benchIsolationJSONResult(7), expectedStatus: benchmodels.BenchTaskStatusCompleted, expectedReason: benchmodels.BenchInfraReasonNone},
 		{name: "5 exit 8", result: benchIsolationJSONResult(8), expectedStatus: benchmodels.BenchTaskStatusCompleted, expectedReason: benchmodels.BenchInfraReasonNone},
 		{name: "5 exit 10 of the child itself", result: benchIsolationJSONResult(10), expectedStatus: benchmodels.BenchTaskStatusCompleted, expectedReason: benchmodels.BenchInfraReasonNone},
-		{name: "6 exit 0 with empty stdout", result: processadapters.ProcessResult{ExitCode: 0}, expectedStatus: benchmodels.BenchTaskStatusErrorInfra, expectedReason: benchmodels.BenchInfraReasonMalformedOutput},
-		{name: "6 exit 8 with a log line", result: processadapters.ProcessResult{ExitCode: 8, Stdout: []byte("level=INFO msg=refused\n")}, expectedStatus: benchmodels.BenchTaskStatusErrorInfra, expectedReason: benchmodels.BenchInfraReasonMalformedOutput},
+		{name: "6 exit 0 with empty stdout", result: types.ProcessResult{ExitCode: 0}, expectedStatus: benchmodels.BenchTaskStatusErrorInfra, expectedReason: benchmodels.BenchInfraReasonMalformedOutput},
+		{name: "6 exit 8 with a log line", result: types.ProcessResult{ExitCode: 8, Stdout: []byte("level=INFO msg=refused\n")}, expectedStatus: benchmodels.BenchTaskStatusErrorInfra, expectedReason: benchmodels.BenchInfraReasonMalformedOutput},
 		{name: "7 exit 1", result: benchIsolationJSONResult(1), expectedStatus: benchmodels.BenchTaskStatusErrorInfra, expectedReason: benchmodels.BenchInfraReasonInternalError},
 		{name: "8 exit 9", result: benchIsolationJSONResult(9), expectedStatus: benchmodels.BenchTaskStatusErrorInfra, expectedReason: benchmodels.BenchInfraReasonDependencyUnavailable},
 		{name: "9 exit 2", result: benchIsolationJSONResult(2), expectedStatus: benchmodels.BenchTaskStatusErrorInfra, expectedReason: benchmodels.BenchInfraReasonHarnessError},

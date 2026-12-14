@@ -8,21 +8,14 @@ import (
 	"path"
 	"strings"
 
-	"harness_cli/internal/adapters/coreadapters"
-	"harness_cli/internal/adapters/eventadapters"
 	"harness_cli/internal/apperrors/adopterrors"
 	"harness_cli/internal/models/adoptmodels"
 	"harness_cli/internal/models/buildmodels"
 	"harness_cli/internal/models/intakemodels"
 	"harness_cli/internal/models/sharedmodels"
-	"harness_cli/internal/repositories/designrepositories"
-	"harness_cli/internal/repositories/intakerepositories"
 	"harness_cli/internal/requests"
-	"harness_cli/internal/services/design"
-	"harness_cli/internal/services/intake"
 	"harness_cli/internal/services/shared"
-	"harness_cli/internal/services/verify"
-	"harness_cli/internal/storage"
+	"harness_cli/internal/types"
 )
 
 // Adopt kinds.
@@ -54,56 +47,26 @@ const (
 	adoptVerifyTopLayer       = "L0"
 )
 
-// AdoptRequest is the input of forge adopt.
-type AdoptRequest struct {
-	SourcePath string // relative to the project folder
-	Kind       string // auto | n8n | script; "" = auto
-	Name       string // spec id; "" = from the workflow name or the file name
-}
-
-// AdoptService turns an existing automation into a Forge spec and checks it.
-type AdoptService interface {
-	Adopt(ctx context.Context, request AdoptRequest) (adoptmodels.AdoptOutcome, error)
-}
-
-// AdoptDependencies are what adoption needs. None may be nil.
-type AdoptDependencies struct {
-	PhaseService     shared.PhaseService                 // S03
-	SpecService      design.SpecService                  // S05
-	SpecRepository   designrepositories.SpecRepository   // S05
-	IntentService    intake.IntentService                // S04
-	IntentRepository intakerepositories.IntentRepository // S04
-	VerifyService    verify.VerifyService                // S54
-	ProfileService   shared.ProfileService               // S08
-	CoreAdapter      coreadapters.CoreAdapter            // S07
-	EventSink        eventadapters.EventSink             // S07 EventLogService
-	SecretScanner    shared.SecretScanner                // S13
-	ProjectFileStore storage.FileStore                   // reads the source, writes prompts/
-	ForgeFileStore   storage.FileStore                   // deletes intent.yaml and spec.yaml after a failed save
-	N8nNodeTypesJSON []byte                              // assets.N8nNodeTypesJSON (S57)
-	Logger           *slog.Logger
-}
-
 // AdoptServiceImpl is the default AdoptService implementation.
 type AdoptServiceImpl struct {
-	phaseService     shared.PhaseService
-	specService      design.SpecService
-	specRepository   designrepositories.SpecRepository
-	intentService    intake.IntentService
-	intentRepository intakerepositories.IntentRepository
-	verifyService    verify.VerifyService
-	profileService   shared.ProfileService
-	coreAdapter      coreadapters.CoreAdapter
-	eventSink        eventadapters.EventSink
-	secretScanner    shared.SecretScanner
-	projectFileStore storage.FileStore
-	forgeFileStore   storage.FileStore
+	phaseService     types.PhaseService
+	specService      types.SpecService
+	specRepository   types.SpecRepository
+	intentService    types.IntentService
+	intentRepository types.IntentRepository
+	verifyService    types.VerifyService
+	profileService   types.ProfileService
+	coreAdapter      types.CoreAdapter
+	eventSink        types.EventSink
+	secretScanner    types.SecretScanner
+	projectFileStore types.FileStore
+	forgeFileStore   types.FileStore
 	catalog          buildmodels.N8nNodeTypeCatalog
 	logger           *slog.Logger
 }
 
 // NewAdoptService is the factory for AdoptService. A nil dependency returns ErrAdoptMisconfigured naming it.
-func NewAdoptService(dependencies AdoptDependencies) (AdoptService, error) {
+func NewAdoptService(dependencies types.AdoptDependencies) (types.AdoptService, error) {
 	if missing := findMissingAdoptDependency(dependencies); missing != "" {
 		return nil, adopterrors.NewErrAdoptMisconfigured(missing)
 	}
@@ -130,7 +93,7 @@ func NewAdoptService(dependencies AdoptDependencies) (AdoptService, error) {
 }
 
 // Adopt reads an n8n export or a script, builds a spec and an intent, saves them and runs L0 (R01).
-func (service *AdoptServiceImpl) Adopt(ctx context.Context, request AdoptRequest) (adoptmodels.AdoptOutcome, error) {
+func (service *AdoptServiceImpl) Adopt(ctx context.Context, request types.AdoptRequest) (adoptmodels.AdoptOutcome, error) {
 	// 1. Check the shape of the request.
 	if err := ValidateAdoptRequest(request); err != nil {
 		return adoptmodels.AdoptOutcome{}, err
@@ -184,7 +147,7 @@ func (service *AdoptServiceImpl) Adopt(ctx context.Context, request AdoptRequest
 }
 
 // findMissingAdoptDependency returns the name of the first nil dependency, or "".
-func findMissingAdoptDependency(dependencies AdoptDependencies) string {
+func findMissingAdoptDependency(dependencies types.AdoptDependencies) string {
 	checks := []struct {
 		name      string
 		isMissing bool
@@ -213,7 +176,7 @@ func findMissingAdoptDependency(dependencies AdoptDependencies) string {
 }
 
 // buildAdoptedWorkflow builds the workflow of an n8n file or a script and gives it its spec id and source name.
-func (service *AdoptServiceImpl) buildAdoptedWorkflow(ctx context.Context, request AdoptRequest, kind string, sourceData []byte) (adoptmodels.AdoptedWorkflow, error) {
+func (service *AdoptServiceImpl) buildAdoptedWorkflow(ctx context.Context, request types.AdoptRequest, kind string, sourceData []byte) (adoptmodels.AdoptedWorkflow, error) {
 	fileName := path.Base(strings.ReplaceAll(request.SourcePath, `\`, "/"))
 	specID := request.Name
 	if specID == "" {
@@ -332,7 +295,7 @@ func (service *AdoptServiceImpl) failAdoptSave(failedPath string, saveError erro
 }
 
 // buildAdoptOutcome collects what the command prints.
-func buildAdoptOutcome(request AdoptRequest, kind string, workflow adoptmodels.AdoptedWorkflow, intent *intakemodels.IntentContract, writtenFiles []string) adoptmodels.AdoptOutcome {
+func buildAdoptOutcome(request types.AdoptRequest, kind string, workflow adoptmodels.AdoptedWorkflow, intent *intakemodels.IntentContract, writtenFiles []string) adoptmodels.AdoptOutcome {
 	return adoptmodels.AdoptOutcome{
 		SourcePath:   request.SourcePath,
 		Kind:         kind,

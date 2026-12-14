@@ -9,6 +9,7 @@ import (
 	"time"
 
 	designrepositories "harness_cli/internal/repositories/designrepositories"
+	"harness_cli/internal/types"
 
 	"harness_cli/internal/apperrors/designerrors"
 	"harness_cli/internal/apperrors/sharederrors"
@@ -115,7 +116,7 @@ func variantRepositoryJSON(t *testing.T, value any) string {
 }
 
 // variantRepositorySaveAll saves the four JSON files of variant b.
-func variantRepositorySaveAll(t *testing.T, repository designrepositories.VariantRepository) {
+func variantRepositorySaveAll(t *testing.T, repository types.VariantRepository) {
 	t.Helper()
 
 	if err := repository.SaveVariantRecord(variantRepositoryTestRecord()); err != nil {
@@ -135,25 +136,25 @@ func variantRepositorySaveAll(t *testing.T, repository designrepositories.Varian
 // variantRepositoryFinder loads one of the four JSON files of variant b and returns only the error.
 type variantRepositoryFinder struct {
 	fileName string
-	find     func(repository designrepositories.VariantRepository) error
+	find     func(repository types.VariantRepository) error
 }
 
 // variantRepositoryFinders lists the four finders in the order pick checks them.
 func variantRepositoryFinders() []variantRepositoryFinder {
 	return []variantRepositoryFinder{
-		{fileName: "variant.json", find: func(repository designrepositories.VariantRepository) error {
+		{fileName: "variant.json", find: func(repository types.VariantRepository) error {
 			_, err := repository.FindVariantRecord(designmodels.VariantLetterB)
 			return err
 		}},
-		{fileName: "lint.json", find: func(repository designrepositories.VariantRepository) error {
+		{fileName: "lint.json", find: func(repository types.VariantRepository) error {
 			_, err := repository.FindVariantLint(designmodels.VariantLetterB)
 			return err
 		}},
-		{fileName: "review.json", find: func(repository designrepositories.VariantRepository) error {
+		{fileName: "review.json", find: func(repository types.VariantRepository) error {
 			_, err := repository.FindVariantReview(designmodels.VariantLetterB)
 			return err
 		}},
-		{fileName: "score.json", find: func(repository designrepositories.VariantRepository) error {
+		{fileName: "score.json", find: func(repository types.VariantRepository) error {
 			_, err := repository.FindVariantScore(designmodels.VariantLetterB)
 			return err
 		}},

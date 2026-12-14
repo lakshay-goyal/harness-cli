@@ -11,6 +11,7 @@ import (
 
 	"harness_cli/internal/apperrors/builderrors"
 	"harness_cli/internal/models/designmodels"
+	"harness_cli/internal/types"
 )
 
 // The exact reasons of S58 §4.4 (node id and field are given where the error is made).
@@ -46,20 +47,6 @@ var agentSDKFileChangingTools = []string{"Edit", "NotebookEdit", "Write"}
 
 // agentSDKMCPToolPattern is the grammar of an mcp tool: mcp:<connector>/<operation>.
 var agentSDKMCPToolPattern = regexp.MustCompile(`^mcp:([a-z0-9][a-z0-9-]*)/([A-Za-z0-9][A-Za-z0-9_-]*)$`)
-
-// AgentToolSet is what the agent's tool list maps to.
-type AgentToolSet struct {
-	BuiltinTools  []string
-	AllowedTools  []string
-	SpecTools     []string
-	MCPConnectors []string
-}
-
-// AgentInputBinding names the trigger node's output, or one field of it.
-type AgentInputBinding struct {
-	Node  string `json:"node"`
-	Field string `json:"field,omitempty"`
-}
 
 // findAgentRoot returns the one agent node and the id of the trigger node ("" when there is none) (R02).
 func findAgentRoot(spec *designmodels.WorkflowSpec) (designmodels.SpecNode, string, error) {
@@ -125,17 +112,17 @@ func checkAgentUnmappableFields(node designmodels.SpecNode) error {
 }
 
 // MapAgentTools maps the tool list to SDK names and checks the grammar, duplicates and effects (R05, R06).
-func MapAgentTools(node designmodels.SpecNode) (AgentToolSet, error) {
-	toolSet := AgentToolSet{BuiltinTools: []string{}, AllowedTools: []string{}, SpecTools: append([]string{}, node.Tools...), MCPConnectors: []string{}}
+func MapAgentTools(node designmodels.SpecNode) (types.AgentToolSet, error) {
+	toolSet := types.AgentToolSet{BuiltinTools: []string{}, AllowedTools: []string{}, SpecTools: append([]string{}, node.Tools...), MCPConnectors: []string{}}
 	seenTools := map[string]bool{}
 	connectorSeen := map[string]bool{}
 	for _, toolName := range node.Tools {
 		sdkName, connector, err := mapOneAgentTool(node, toolName)
 		if err != nil {
-			return AgentToolSet{}, err
+			return types.AgentToolSet{}, err
 		}
 		if seenTools[toolName] {
-			return AgentToolSet{}, builderrors.NewErrCompileSpecUnsupported(node.ID, "tools", fmt.Sprintf(agentUnsupportedToolTwiceReason, toolName))
+			return types.AgentToolSet{}, builderrors.NewErrCompileSpecUnsupported(node.ID, "tools", fmt.Sprintf(agentUnsupportedToolTwiceReason, toolName))
 		}
 		seenTools[toolName] = true
 		toolSet.AllowedTools = append(toolSet.AllowedTools, sdkName)
@@ -150,7 +137,7 @@ func MapAgentTools(node designmodels.SpecNode) (AgentToolSet, error) {
 	}
 	sort.Strings(toolSet.MCPConnectors)
 	if err := checkAgentFileToolsHaveWriteEffects(node); err != nil {
-		return AgentToolSet{}, err
+		return types.AgentToolSet{}, err
 	}
 	return toolSet, nil
 }
@@ -184,8 +171,8 @@ func checkAgentFileToolsHaveWriteEffects(node designmodels.SpecNode) error {
 }
 
 // MapAgentInputs accepts only <trigger>.out and <trigger>.out.fired_at, as a map the JSON sorts by input name (R09).
-func MapAgentInputs(node designmodels.SpecNode, triggerNodeIdentifier string) (map[string]AgentInputBinding, error) {
-	bindings := map[string]AgentInputBinding{}
+func MapAgentInputs(node designmodels.SpecNode, triggerNodeIdentifier string) (map[string]types.AgentInputBinding, error) {
+	bindings := map[string]types.AgentInputBinding{}
 	for inputName, bindingText := range node.In {
 		binding, isValid := parseAgentInputBinding(bindingText, triggerNodeIdentifier)
 		if !isValid {
@@ -198,18 +185,18 @@ func MapAgentInputs(node designmodels.SpecNode, triggerNodeIdentifier string) (m
 }
 
 // parseAgentInputBinding reads "<trigger>.out" or "<trigger>.out.fired_at".
-func parseAgentInputBinding(bindingText string, triggerNodeIdentifier string) (AgentInputBinding, bool) {
+func parseAgentInputBinding(bindingText string, triggerNodeIdentifier string) (types.AgentInputBinding, bool) {
 	if triggerNodeIdentifier == "" {
-		return AgentInputBinding{}, false
+		return types.AgentInputBinding{}, false
 	}
 	trimmedText := strings.TrimSpace(bindingText)
 	if trimmedText == triggerNodeIdentifier+".out" {
-		return AgentInputBinding{Node: triggerNodeIdentifier}, true
+		return types.AgentInputBinding{Node: triggerNodeIdentifier}, true
 	}
 	if trimmedText == triggerNodeIdentifier+".out.fired_at" {
-		return AgentInputBinding{Node: triggerNodeIdentifier, Field: "fired_at"}, true
+		return types.AgentInputBinding{Node: triggerNodeIdentifier, Field: "fired_at"}, true
 	}
-	return AgentInputBinding{}, false
+	return types.AgentInputBinding{}, false
 }
 
 // AgentTimeoutMilliseconds turns the node timeout into whole milliseconds; blank gives 0 (R10).

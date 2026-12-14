@@ -21,7 +21,7 @@ import (
 	"harness_cli/internal/models/sharedmodels"
 	"harness_cli/internal/models/verifymodels"
 	"harness_cli/internal/services/build"
-	"harness_cli/internal/services/design"
+	"harness_cli/internal/types"
 	"harness_cli/internal/validators"
 )
 
@@ -50,7 +50,7 @@ var updateClaimIDPattern = regexp.MustCompile(`^C[0-9]+$`)
 
 // ValidateUpdateRequest checks the shape of the request (R02, R03): the change, the trigger kind, the trigger
 // detail and every changed-claim id.
-func ValidateUpdateRequest(request UpdateRequest) error {
+func ValidateUpdateRequest(request types.UpdateRequest) error {
 	if err := validateUpdateChange(request.Change); err != nil {
 		return err
 	}
@@ -224,7 +224,7 @@ type updateProposal struct {
 
 // checkUpdateProposal checks one architect result in the R11 order and collects every problem. It returns the
 // proposed spec only when there is no problem.
-func checkUpdateProposal(result coreadapters.AgentRunResult, liveSpecID string, specService design.SpecService) (*designmodels.WorkflowSpec, []string) {
+func checkUpdateProposal(result types.AgentRunResult, liveSpecID string, specService types.SpecService) (*designmodels.WorkflowSpec, []string) {
 	problems := []string{}
 	if result.StopReason != coreadapters.StopReasonCompleted {
 		problems = append(problems, "the run stopped: "+result.StopReason)

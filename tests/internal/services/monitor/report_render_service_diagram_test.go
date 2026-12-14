@@ -9,6 +9,7 @@ import (
 	"testing"
 
 	monitor "harness_cli/internal/services/monitor"
+	"harness_cli/internal/types"
 
 	"harness_cli/internal/apperrors/designerrors"
 	"harness_cli/internal/apperrors/monitorerrors"
@@ -40,7 +41,7 @@ edges:
 
 // specDiagramReportFixture is the report service with the diagram section, on fake report repositories.
 type specDiagramReportFixture struct {
-	service         monitor.ReportRenderService
+	service         types.ReportRenderService
 	forgeStore      *storage.MemoryFileStore
 	forgeRepository *reportRenderFakeRepository
 	logOutput       *bytes.Buffer
@@ -96,7 +97,7 @@ func specDiagramReportWithHash(specHash string) *verifymodels.VerifyReport {
 // specDiagramRenderPage renders the latest report and returns the page the service wrote.
 func specDiagramRenderPage(t *testing.T, fixture *specDiagramReportFixture) string {
 	t.Helper()
-	if _, err := fixture.service.RenderReportFile(monitor.ReportRenderOptions{}); err != nil {
+	if _, err := fixture.service.RenderReportFile(types.ReportRenderOptions{}); err != nil {
 		t.Fatalf("RenderReportFile returned an error: %v", err)
 	}
 	page, err := fixture.forgeStore.ReadFile(reportRenderLatestPagePath)
@@ -264,7 +265,7 @@ func TestReportWithoutDiagramDependenciesIsUnchanged(t *testing.T) {
 
 	htmlPage, htmlError := oldFixture.service.RenderHTML(testutil.NewTestVerifyReport())
 	oldFixture.forgeRepository.latestReport = testutil.NewTestVerifyReport()
-	if _, fileError := oldFixture.service.RenderReportFile(monitor.ReportRenderOptions{}); fileError != nil {
+	if _, fileError := oldFixture.service.RenderReportFile(types.ReportRenderOptions{}); fileError != nil {
 		t.Fatalf("RenderReportFile failed: %v", fileError)
 	}
 	filePage, _ := oldFixture.forgeStore.ReadFile(reportRenderLatestPagePath)
@@ -328,12 +329,12 @@ func TestReportServiceWithNilDiagramDependenciesDoesNotPanic(t *testing.T) {
 	logger := slog.New(slog.NewTextHandler(&bytes.Buffer{}, nil))
 	service := monitor.NewReportRenderServiceWithDiagram(forgeRepository, projectRepository, forgeStore, storage.NewMemoryFileStore(), nil, logger, nil, nil)
 
-	if _, err := service.RenderReportFile(monitor.ReportRenderOptions{}); err != nil {
+	if _, err := service.RenderReportFile(types.ReportRenderOptions{}); err != nil {
 		t.Fatalf("a report with no diagram dependencies must still render: %v", err)
 	}
 
 	missingFixture := newSpecDiagramReportFixture(t, specDiagramPostingSpecYAML(t), nil)
-	_, err := missingFixture.service.RenderReportFile(monitor.ReportRenderOptions{})
+	_, err := missingFixture.service.RenderReportFile(types.ReportRenderOptions{})
 	var notFound *monitorerrors.ErrReportNotFound
 	if !errors.As(err, &notFound) || sharederrors.ExitCodeFor(err) != sharederrors.ExitCodeNotFound {
 		t.Errorf("want ErrReportNotFound exit 3 as in S50, got %v", err)

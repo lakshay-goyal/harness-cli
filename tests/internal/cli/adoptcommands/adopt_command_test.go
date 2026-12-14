@@ -8,6 +8,7 @@ import (
 	"testing"
 
 	adoptcommands "harness_cli/internal/cli/adoptcommands"
+	"harness_cli/internal/types"
 
 	"harness_cli/internal/apperrors/adopterrors"
 	"harness_cli/internal/apperrors/sharederrors"
@@ -32,11 +33,11 @@ next: review the assumed values in intent.yaml, then continue with forge build a
 type adoptCommandFakeService struct {
 	outcome  adoptmodels.AdoptOutcome
 	err      error
-	requests []adopt.AdoptRequest
+	requests []types.AdoptRequest
 }
 
 // Adopt records the request and returns the script.
-func (service *adoptCommandFakeService) Adopt(ctx context.Context, request adopt.AdoptRequest) (adoptmodels.AdoptOutcome, error) {
+func (service *adoptCommandFakeService) Adopt(ctx context.Context, request types.AdoptRequest) (adoptmodels.AdoptOutcome, error) {
 	service.requests = append(service.requests, request)
 	return service.outcome, service.err
 }
@@ -101,7 +102,7 @@ func TestAdoptCommandPassesFlagsToTheService(t *testing.T) {
 	if result.ExitCode != sharederrors.ExitCodeSuccess {
 		t.Fatalf("expected success, got exit %d and stderr %q", result.ExitCode, result.Stderr)
 	}
-	want := adopt.AdoptRequest{SourcePath: "scripts/a.sh", Kind: "script", Name: "my-bot"}
+	want := types.AdoptRequest{SourcePath: "scripts/a.sh", Kind: "script", Name: "my-bot"}
 	if len(fakeService.requests) != 1 || fakeService.requests[0] != want {
 		t.Errorf("expected request %+v, got %+v", want, fakeService.requests)
 	}

@@ -9,6 +9,7 @@ import (
 	"harness_cli/internal/adapters/openrouteradapters"
 	"harness_cli/internal/assets"
 	"harness_cli/internal/models/agentmodels"
+	"harness_cli/internal/types"
 )
 
 // Context management (context engineering). Before every model call the agent checks how full the context window
@@ -49,12 +50,12 @@ var memoryToolNames = []string{"remember", "forget_memory", "ask_user"}
 // ManageContext keeps the conversation inside the context window: it clears old tool results and, when that is
 // not enough, summarizes older messages, at most once per turn (record.SummaryAttempted), so a summary that fails
 // or does not help never costs a model call on every step. A failed summary is logged and the turn carries on.
-func (service *AgentServiceImpl) ManageContext(ctx context.Context, session *Session, record *TurnRecord) {
+func (service *AgentServiceImpl) ManageContext(ctx context.Context, session *types.Session, record *types.TurnRecord) {
 	window := service.dependencies.ContextWindowTokens
 	if EstimateContextTokens(session) < window*clearToolResultsAtPercent/100 {
 		return
 	}
-	var compacted CompactionOutcome
+	var compacted types.CompactionOutcome
 	service.CompactToolResults(session, &compacted)
 	if compacted.Deduplicated+compacted.Offloaded+compacted.Cleared > 0 {
 		service.dependencies.Logger.Info("compacted old tool results to save context", "deduplicated", compacted.Deduplicated,
@@ -70,7 +71,7 @@ func (service *AgentServiceImpl) ManageContext(ctx context.Context, session *Ses
 }
 
 // EstimateContextTokens returns the larger of the provider's last prompt count and an estimate from characters.
-func EstimateContextTokens(session *Session) int {
+func EstimateContextTokens(session *types.Session) int {
 	estimate := charactersOfMessages(session.Messages) / charactersPerToken
 	if session.LastPromptTokens > estimate {
 		return session.LastPromptTokens
@@ -79,7 +80,7 @@ func EstimateContextTokens(session *Session) int {
 }
 
 // charactersOfMessages adds up the text of messages, tool call arguments included.
-func charactersOfMessages(messages []openrouteradapters.ChatMessage) int {
+func charactersOfMessages(messages []types.ChatMessage) int {
 	total := 0
 	for _, message := range messages {
 		total += len(message.Content)
@@ -92,7 +93,7 @@ func charactersOfMessages(messages []openrouteradapters.ChatMessage) int {
 
 // ClearOldToolResults replaces every large tool result except the newest recentToolResultsKept with a short note.
 // The tool message itself stays, because the chat API needs one result for every tool call.
-func ClearOldToolResults(session *Session) int {
+func ClearOldToolResults(session *types.Session) int {
 	namesByCallID := toolNamesByCallID(session.Messages)
 	toolResultsSeen := 0
 	clearedCount := 0
@@ -113,7 +114,7 @@ func ClearOldToolResults(session *Session) int {
 }
 
 // toolNamesByCallID maps every tool call id of the conversation to the tool's name.
-func toolNamesByCallID(messages []openrouteradapters.ChatMessage) map[string]string {
+func toolNamesByCallID(messages []types.ChatMessage) map[string]string {
 	names := map[string]string{}
 	for _, message := range messages {
 		for _, toolCall := range message.ToolCalls {
@@ -133,7 +134,7 @@ func isClearableToolResult(toolName string, content string) bool {
 
 // summarizeOlderMessages asks the model for a summary of the older messages and puts it in their place, as one
 // user message after the system prompt. The cut is never inside a tool call and its results.
-func (service *AgentServiceImpl) summarizeOlderMessages(ctx context.Context, session *Session) error {
+func (service *AgentServiceImpl) summarizeOlderMessages(ctx context.Context, session *types.Session) error {
 	cutIndex := FindSummaryCutIndex(session.Messages, service.dependencies.ContextWindowTokens*keptTailPercent/100)
 	if cutIndex <= 1 {
 		return nil
@@ -149,10 +150,10 @@ func (service *AgentServiceImpl) summarizeOlderMessages(ctx context.Context, ses
 
 // replaceWithSummary replaces the messages between the system prompt and cutIndex with one user message holding
 // the summary, and saves the summary as an episode.
-func (service *AgentServiceImpl) replaceWithSummary(session *Session, cutIndex int, summary string) {
-	keptMessages := append([]openrouteradapters.ChatMessage{}, session.Messages[cutIndex:]...)
-	summaryMessage := openrouteradapters.ChatMessage{Role: openrouteradapters.ChatRoleUser, Content: SummaryMessageStart + summary}
-	session.Messages = append([]openrouteradapters.ChatMessage{session.Messages[0], summaryMessage}, keptMessages...)
+func (service *AgentServiceImpl) replaceWithSummary(session *types.Session, cutIndex int, summary string) {
+	keptMessages := append([]types.ChatMessage{}, session.Messages[cutIndex:]...)
+	summaryMessage := types.ChatMessage{Role: openrouteradapters.ChatRoleUser, Content: SummaryMessageStart + summary}
+	session.Messages = append([]types.ChatMessage{session.Messages[0], summaryMessage}, keptMessages...)
 	session.LastPromptTokens = 0
 	session.CompactionCount++
 	service.dependencies.Memory.RecordEpisode(agentmodels.Episode{SessionID: session.ID, Kind: agentmodels.EpisodeKindSummary, Outcome: summary})
@@ -162,7 +163,7 @@ func (service *AgentServiceImpl) replaceWithSummary(session *Session, cutIndex i
 // which the rest fits in tailTokens. Tool results never start the kept part, so no tool call loses its result, and
 // the cut is never after the latest user message, so the person's current request is always kept word for word.
 // It returns 0 when nothing can be summarized.
-func FindSummaryCutIndex(messages []openrouteradapters.ChatMessage, tailTokens int) int {
+func FindSummaryCutIndex(messages []types.ChatMessage, tailTokens int) int {
 	lastCandidate := 0
 	latestUserIndex := latestUserMessageIndex(messages)
 	for index := 2; index <= latestUserIndex; index++ {
@@ -178,7 +179,7 @@ func FindSummaryCutIndex(messages []openrouteradapters.ChatMessage, tailTokens i
 }
 
 // latestUserMessageIndex returns the index of the newest user message, or 0 when there is none.
-func latestUserMessageIndex(messages []openrouteradapters.ChatMessage) int {
+func latestUserMessageIndex(messages []types.ChatMessage) int {
 	for index := len(messages) - 1; index > 0; index-- {
 		if messages[index].Role == openrouteradapters.ChatRoleUser {
 			return index
@@ -188,19 +189,19 @@ func latestUserMessageIndex(messages []openrouteradapters.ChatMessage) int {
 }
 
 // requestSummary sends the older messages as one transcript to the model, without tools, and returns its summary.
-func (service *AgentServiceImpl) requestSummary(ctx context.Context, session *Session, olderMessages []openrouteradapters.ChatMessage, focus string) (string, error) {
+func (service *AgentServiceImpl) requestSummary(ctx context.Context, session *types.Session, olderMessages []types.ChatMessage, focus string) (string, error) {
 	transcript := renderTranscript(olderMessages)
 	if focus != "" {
 		transcript += SummaryFocusStart + focus
 	}
-	request := openrouteradapters.ChatRequest{
+	request := types.ChatRequest{
 		Model: session.Model,
-		Messages: []openrouteradapters.ChatMessage{
+		Messages: []types.ChatMessage{
 			{Role: openrouteradapters.ChatRoleSystem, Content: assets.AgentCompactionPrompt},
 			{Role: openrouteradapters.ChatRoleUser, Content: transcript},
 		},
 	}
-	response, err := service.dependencies.ChatClient.StreamChat(ctx, request, func(openrouteradapters.ChatDelta) {})
+	response, err := service.dependencies.ChatClient.StreamChat(ctx, request, func(types.ChatDelta) {})
 	if err != nil {
 		return "", err
 	}
@@ -215,7 +216,7 @@ func (service *AgentServiceImpl) requestSummary(ctx context.Context, session *Se
 }
 
 // renderTranscript writes messages as plain text for the summarizer, each part cut to maxTranscriptPartLength.
-func renderTranscript(messages []openrouteradapters.ChatMessage) string {
+func renderTranscript(messages []types.ChatMessage) string {
 	var transcript strings.Builder
 	for _, message := range messages {
 		if strings.TrimSpace(message.Content) != "" {

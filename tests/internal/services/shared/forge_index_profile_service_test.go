@@ -12,6 +12,7 @@ import (
 	"testing"
 
 	shared "harness_cli/internal/services/shared"
+	"harness_cli/internal/types"
 
 	"harness_cli/internal/apperrors/sharederrors"
 	"harness_cli/internal/models/sharedmodels"
@@ -104,7 +105,7 @@ func (service *profileDecoratorTestForgeIndexService) ReadForgeIndexText() (stri
 
 // profileDecoratorTestFixture holds the decorated service, its two fakes, the call log and the log buffer.
 type profileDecoratorTestFixture struct {
-	service        shared.ProfileService
+	service        types.ProfileService
 	profileFake    *profileDecoratorTestProfileService
 	forgeIndexFake *profileDecoratorTestForgeIndexService
 	callLog        *[]string
@@ -452,7 +453,7 @@ func TestForgeIndexProfileServiceWithRealServicesInlinesTheProjectFile(t *testin
 		plainService := newTestProfileService(forgeStore)
 		plainPrompt := forgeDecoratorTestPlainBuilderPrompt(t, plainService)
 		logger, logBuffer := newBufferLoggerForTest()
-		forgeIndexService := shared.NewForgeIndexService(sharedrepositories.NewForgeIndexRepository(projectStore), shared.ForgeIndexSettings{}, testutil.DiscardLogger())
+		forgeIndexService := shared.NewForgeIndexService(sharedrepositories.NewForgeIndexRepository(projectStore), types.ForgeIndexSettings{}, testutil.DiscardLogger())
 		decorated := shared.NewForgeIndexProfileService(plainService, forgeIndexService, logger)
 
 		prompt, err := decorated.GetSystemPrompt(forgeDecoratorTestBuilderProfile(t, plainService))
@@ -465,7 +466,7 @@ func TestForgeIndexProfileServiceWithRealServicesInlinesTheProjectFile(t *testin
 		plainService := newTestProfileService(forgeStore)
 		plainPrompt := forgeDecoratorTestPlainBuilderPrompt(t, plainService)
 		logger, logBuffer := newBufferLoggerForTest()
-		forgeIndexService := shared.NewForgeIndexService(sharedrepositories.NewForgeIndexRepository(projectStore), shared.ForgeIndexSettings{}, testutil.DiscardLogger())
+		forgeIndexService := shared.NewForgeIndexService(sharedrepositories.NewForgeIndexRepository(projectStore), types.ForgeIndexSettings{}, testutil.DiscardLogger())
 		decorated := shared.NewForgeIndexProfileService(plainService, forgeIndexService, logger)
 
 		prompt, err := decorated.GetSystemPrompt(forgeDecoratorTestBuilderProfile(t, plainService))
@@ -476,7 +477,7 @@ func TestForgeIndexProfileServiceWithRealServicesInlinesTheProjectFile(t *testin
 }
 
 // forgeDecoratorTestPlainBuilderPrompt returns the builder prompt the given service gives, with no decorator.
-func forgeDecoratorTestPlainBuilderPrompt(t *testing.T, plainService shared.ProfileService) string {
+func forgeDecoratorTestPlainBuilderPrompt(t *testing.T, plainService types.ProfileService) string {
 	t.Helper()
 
 	profile, err := plainService.GetProfile(sharedmodels.ProfileBuilder)
@@ -487,7 +488,7 @@ func forgeDecoratorTestPlainBuilderPrompt(t *testing.T, plainService shared.Prof
 }
 
 // forgeDecoratorTestBuilderProfile returns the real builder profile the given service gives.
-func forgeDecoratorTestBuilderProfile(t *testing.T, plainService shared.ProfileService) sharedmodels.AgentProfile {
+func forgeDecoratorTestBuilderProfile(t *testing.T, plainService types.ProfileService) sharedmodels.AgentProfile {
 	t.Helper()
 
 	profile, err := plainService.GetProfile(sharedmodels.ProfileBuilder)
@@ -498,7 +499,7 @@ func forgeDecoratorTestBuilderProfile(t *testing.T, plainService shared.ProfileS
 // forgeDecoratorTestLinkedForgeIndexFixture is a project folder on a real disk whose FORGE.md is a symbolic link.
 type forgeDecoratorTestLinkedForgeIndexFixture struct {
 	forgeStore       *storage.MemoryFileStore
-	forgeIndex       shared.ForgeIndexService
+	forgeIndex       types.ForgeIndexService
 	logger           *slog.Logger
 	logBuffer        *bytes.Buffer
 	projectDirectory string
@@ -530,7 +531,7 @@ func forgeDecoratorTestNewLinkedForgeIndexFixture(t *testing.T, linkKind string)
 	}
 	projectStore := storage.NewLocalFileStore(projectDirectory)
 	logger, logBuffer := newBufferLoggerForTest()
-	forgeIndex := shared.NewForgeIndexService(sharedrepositories.NewForgeIndexRepository(projectStore), shared.ForgeIndexSettings{}, logger)
+	forgeIndex := shared.NewForgeIndexService(sharedrepositories.NewForgeIndexRepository(projectStore), types.ForgeIndexSettings{}, logger)
 	return forgeDecoratorTestLinkedForgeIndexFixture{
 		forgeStore: newInitializedStore(t), forgeIndex: forgeIndex, logger: logger, logBuffer: logBuffer,
 		projectDirectory: projectDirectory, targetPath: targetPath,

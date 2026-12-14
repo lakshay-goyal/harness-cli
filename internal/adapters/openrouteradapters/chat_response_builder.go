@@ -5,6 +5,8 @@ import (
 	"sort"
 	"strconv"
 	"strings"
+
+	"harness_cli/internal/types"
 )
 
 // chatReasoningDetail is one piece of the model's structured reasoning. Pieces with the same index belong to
@@ -23,18 +25,18 @@ type chatReasoningDetail struct {
 // chatResponseBuilder collects the streamed pieces of one assistant message.
 type chatResponseBuilder struct {
 	content          strings.Builder
-	toolCalls        map[int]*ToolCall
+	toolCalls        map[int]*types.ChatToolCall
 	reasoningDetails map[int]*chatReasoningDetail
 	finishReason     string
-	usage            ChatUsage
+	usage            types.ChatUsage
 }
 
 func newChatResponseBuilder() *chatResponseBuilder {
-	return &chatResponseBuilder{toolCalls: map[int]*ToolCall{}, reasoningDetails: map[int]*chatReasoningDetail{}}
+	return &chatResponseBuilder{toolCalls: map[int]*types.ChatToolCall{}, reasoningDetails: map[int]*chatReasoningDetail{}}
 }
 
 // addChunk reads one event and adds its pieces. An error event ends the stream with a ChatStreamError.
-func (builder *chatResponseBuilder) addChunk(payload string, onDelta func(ChatDelta)) error {
+func (builder *chatResponseBuilder) addChunk(payload string, onDelta func(types.ChatDelta)) error {
 	var chunk chatStreamChunk
 	if err := json.Unmarshal([]byte(payload), &chunk); err != nil {
 		return err
@@ -52,9 +54,9 @@ func (builder *chatResponseBuilder) addChunk(payload string, onDelta func(ChatDe
 }
 
 // addChoice adds the text, reasoning and tool-call pieces of one choice and tells the caller about new text.
-func (builder *chatResponseBuilder) addChoice(choice chatStreamChoice, onDelta func(ChatDelta)) {
+func (builder *chatResponseBuilder) addChoice(choice chatStreamChoice, onDelta func(types.ChatDelta)) {
 	if choice.Delta.Reasoning != "" || choice.Delta.Content != "" {
-		onDelta(ChatDelta{ReasoningText: choice.Delta.Reasoning, ContentText: choice.Delta.Content})
+		onDelta(types.ChatDelta{ReasoningText: choice.Delta.Reasoning, ContentText: choice.Delta.Content})
 	}
 	builder.content.WriteString(choice.Delta.Content)
 	for _, toolCallPiece := range choice.Delta.ToolCalls {
@@ -72,7 +74,7 @@ func (builder *chatResponseBuilder) addChoice(choice chatStreamChoice, onDelta f
 func (builder *chatResponseBuilder) addToolCallPiece(piece chatStreamToolCall) {
 	toolCall, found := builder.toolCalls[piece.Index]
 	if !found {
-		toolCall = &ToolCall{Type: toolTypeFunction}
+		toolCall = &types.ChatToolCall{Type: toolTypeFunction}
 		builder.toolCalls[piece.Index] = toolCall
 	}
 	if piece.ID != "" {
@@ -108,8 +110,8 @@ func keepWhenSet(target *string, value string) {
 }
 
 // response builds the finished message with tool calls and reasoning blocks in index order.
-func (builder *chatResponseBuilder) response() ChatResponse {
-	message := ChatMessage{Role: ChatRoleAssistant, Content: builder.content.String()}
+func (builder *chatResponseBuilder) response() types.ChatResponse {
+	message := types.ChatMessage{Role: ChatRoleAssistant, Content: builder.content.String()}
 	for _, index := range sortedToolCallIndexes(builder.toolCalls) {
 		toolCall := *builder.toolCalls[index]
 		// The next call must answer every tool call by its id; give one to a call the provider sent without.
@@ -119,7 +121,7 @@ func (builder *chatResponseBuilder) response() ChatResponse {
 		message.ToolCalls = append(message.ToolCalls, toolCall)
 	}
 	message.ReasoningDetails = builder.encodedReasoningDetails()
-	return ChatResponse{Message: message, FinishReason: builder.finishReason, Usage: builder.usage}
+	return types.ChatResponse{Message: message, FinishReason: builder.finishReason, Usage: builder.usage}
 }
 
 // encodedReasoningDetails returns the joined reasoning blocks as JSON, or nil when there are none.
@@ -139,7 +141,7 @@ func (builder *chatResponseBuilder) encodedReasoningDetails() json.RawMessage {
 }
 
 // sortedToolCallIndexes returns the tool-call indexes from small to large.
-func sortedToolCallIndexes(toolCalls map[int]*ToolCall) []int {
+func sortedToolCallIndexes(toolCalls map[int]*types.ChatToolCall) []int {
 	indexes := make([]int, 0, len(toolCalls))
 	for index := range toolCalls {
 		indexes = append(indexes, index)

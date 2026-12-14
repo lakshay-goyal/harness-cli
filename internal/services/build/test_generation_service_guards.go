@@ -10,13 +10,13 @@ import (
 	"harness_cli/internal/apperrors/sharederrors"
 	"harness_cli/internal/assets"
 	"harness_cli/internal/models/designmodels"
-	"harness_cli/internal/storage"
+	"harness_cli/internal/types"
 )
 
 // guardNodeTestInput refuses a missing spec or store, and a node id that would not be a safe file name (R01).
 // Every node id becomes part of a path (tests/nodes/<id>.test.ts, tests/fixtures/<id>/…), so it must match
 // S05's id rule before anything is rendered.
-func guardNodeTestInput(spec *designmodels.WorkflowSpec, out storage.FileStore) error {
+func guardNodeTestInput(spec *designmodels.WorkflowSpec, out types.FileStore) error {
 	if spec == nil {
 		return sharederrors.NewErrInvalidInput("spec", "the workflow spec is missing")
 	}

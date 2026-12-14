@@ -11,6 +11,7 @@ import (
 	"time"
 
 	monitorrepositories "harness_cli/internal/repositories/monitorrepositories"
+	"harness_cli/internal/types"
 
 	"harness_cli/internal/apperrors/monitorerrors"
 	"harness_cli/internal/apperrors/sharederrors"
@@ -60,7 +61,7 @@ func updateWorkspaceTestRecord() *monitormodels.UpdateRecord {
 }
 
 // updateWorkspaceTestWrite writes one file or stops the test.
-func updateWorkspaceTestWrite(t *testing.T, fileStore storage.FileStore, path string, content string) {
+func updateWorkspaceTestWrite(t *testing.T, fileStore types.FileStore, path string, content string) {
 	t.Helper()
 
 	if err := fileStore.WriteFile(path, []byte(content)); err != nil {
@@ -69,7 +70,7 @@ func updateWorkspaceTestWrite(t *testing.T, fileStore storage.FileStore, path st
 }
 
 // updateWorkspaceTestRead reads one file, or returns "<missing>" when it does not exist.
-func updateWorkspaceTestRead(t *testing.T, fileStore storage.FileStore, path string) string {
+func updateWorkspaceTestRead(t *testing.T, fileStore types.FileStore, path string) string {
 	t.Helper()
 
 	data, err := fileStore.ReadFile(path)
@@ -747,7 +748,7 @@ func TestUpdateWorkspaceRepositoryDeleteWorkspaceRefusesFoldersOutsideCurrent(t 
 // updateWorkspaceFaultyFileStore wraps a store and fails one kind of call ("read", "write", "list" or "delete") on one
 // path with testutil.ErrDiskFull; every other call goes to the wrapped store.
 type updateWorkspaceFaultyFileStore struct {
-	storage.FileStore
+	types.FileStore
 	failKind string
 	failPath string
 }
@@ -797,8 +798,8 @@ func updateWorkspaceTestRunWithFault(t *testing.T, operation string, side string
 		updateWorkspaceTestWrite(t, forgeMemory, updateWorkspaceTestLeftoverPath, "left behind")
 		workspace = updateWorkspaceTestCandidate()
 	}
-	var forgeStore storage.FileStore = forgeMemory
-	var projectStore storage.FileStore = projectMemory
+	var forgeStore types.FileStore = forgeMemory
+	var projectStore types.FileStore = projectMemory
 	if side == "forge" {
 		forgeStore = updateWorkspaceFaultyFileStore{FileStore: forgeMemory, failKind: failKind, failPath: failPath}
 	} else {

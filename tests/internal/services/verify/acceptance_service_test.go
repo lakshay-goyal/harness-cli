@@ -19,6 +19,7 @@ import (
 	"harness_cli/internal/models/verifymodels"
 	"harness_cli/internal/repositories/verifyrepositories"
 	"harness_cli/internal/testutil"
+	"harness_cli/internal/types"
 )
 
 // acceptanceQuestionIDs returns the id of every question the prompter was asked.
@@ -1016,8 +1017,8 @@ func TestAcceptanceErrorsHaveExitCodeCodeAndMessage(t *testing.T) {
 		{"cancelled", verifyerrors.NewErrAcceptanceCancelled(cause), 10, "acceptance_cancelled", ""},
 	}
 	for _, testCase := range cases {
-		exitCoder, isExitCoder := testCase.err.(sharederrors.ExitCoder)
-		errorCoder, isErrorCoder := testCase.err.(sharederrors.ErrorCoder)
+		exitCoder, isExitCoder := testCase.err.(types.ExitCoder)
+		errorCoder, isErrorCoder := testCase.err.(types.ErrorCoder)
 		if !isExitCoder || !isErrorCoder {
 			t.Fatalf("%s: error must have an exit code and an error code", testCase.name)
 		}

@@ -14,21 +14,18 @@ import (
 
 	compiletarget "harness_cli/compile-target"
 	"harness_cli/internal/adapters/coreadapters"
-	"harness_cli/internal/adapters/eventadapters"
 	"harness_cli/internal/apperrors/designerrors"
 	"harness_cli/internal/apperrors/monitorerrors"
 	"harness_cli/internal/apperrors/researcherrors"
-	"harness_cli/internal/apperrors/sharederrors"
 	"harness_cli/internal/assets"
 	"harness_cli/internal/models/deploymodels"
 	"harness_cli/internal/models/designmodels"
 	"harness_cli/internal/models/researchmodels"
 	"harness_cli/internal/models/sharedmodels"
 	"harness_cli/internal/repositories/researchrepositories"
-	"harness_cli/internal/services/deploy"
-	"harness_cli/internal/services/design"
 	"harness_cli/internal/services/research"
 	"harness_cli/internal/services/shared"
+	"harness_cli/internal/types"
 )
 
 // Fixed values of the claim re-check (spec S65 §4.1).
@@ -72,129 +69,73 @@ const (
 	claimRecheckLogFailed      = "claim re-check failed"
 )
 
-// ClaimRecheckRequest says which claims to re-check.
-type ClaimRecheckRequest struct {
-	All bool // re-check every claim that is not rejected
-}
-
-// ClaimRecheckItem is the outcome for one re-checked claim.
-type ClaimRecheckItem struct {
-	ClaimID    string
-	Facet      string
-	DueReason  string // ClaimDueReason...
-	Outcome    string // ClaimRecheckOutcome...
-	Reason     string // only for unconfirmed: invalid_output:<path>, no_claim_returned, stopped:<reason>, timeout, not_verified:<status>, stale_source
-	OldText    string
-	NewText    string   // only for changed
-	BoundNodes []string // spec order
-}
-
-// ClaimRecheckResult is what one re-check did.
-type ClaimRecheckResult struct {
-	TotalClaims       int
-	Items             []ClaimRecheckItem // claims.jsonl order
-	ChangedClaims     []string           // claims order
-	UnconfirmedClaims []string           // claims order
-	SpecFound         bool
-	Impact            *designmodels.ImpactAnalysis // nil unless a claim changed and a spec exists
-	Plan              *designmodels.ReverifyPlan   // same
-}
-
-// ClaimRecheckService re-researches and re-verifies research claims that are due.
-type ClaimRecheckService interface {
-	// RecheckClaims re-checks due claims (or all with request.All), saves them and records changes in the audit log.
-	RecheckClaims(ctx context.Context, request ClaimRecheckRequest) (ClaimRecheckResult, error)
-	// RecheckBeforeDeploy re-checks due claims and returns ErrClaimsBlockDeploy when deploying would be unsafe.
-	RecheckBeforeDeploy(ctx context.Context) (ClaimRecheckResult, error)
-}
-
-// ClaimRecheckDependencies groups what the service uses (all required).
-type ClaimRecheckDependencies struct {
-	PhaseService         shared.PhaseService                     // S03: CurrentState (gates), AppendAudit, ListAudit
-	ProfileService       shared.ProfileService                   // S08
-	CoreAdapter          coreadapters.CoreAdapter                // S07
-	EventSink            eventadapters.EventSink                 // S07 EventLogService in production (adds cost)
-	QuoteVerifierService research.QuoteVerifierService           // S31
-	ResearchRepository   researchrepositories.ResearchRepository // S06
-	SpecService          design.SpecService                      // S05
-	SpecDiffService      design.SpecDiffService                  // S52
-}
-
-// ClaimRecheckSettings are plain values from wiring.
-type ClaimRecheckSettings struct {
-	WorkingDirectory string
-	CallTimeout      time.Duration // 0 = defaultClaimRecheckCallTimeout
-	TokenBudget      int           // 0 = the researcher profile's TokenBudget
-	RandomSource     io.Reader     // nil = crypto/rand.Reader; tests give a failing reader for run ids
-}
-
 type claimRecheckService struct {
-	dependencies ClaimRecheckDependencies
-	settings     ClaimRecheckSettings
+	dependencies types.ClaimRecheckDependencies
+	settings     types.ClaimRecheckSettings
 	logger       *slog.Logger
 	currentTime  func() time.Time
 }
 
 // NewClaimRecheckService builds the service.
-func NewClaimRecheckService(dependencies ClaimRecheckDependencies, settings ClaimRecheckSettings,
-	logger *slog.Logger, currentTime func() time.Time) ClaimRecheckService {
+func NewClaimRecheckService(dependencies types.ClaimRecheckDependencies, settings types.ClaimRecheckSettings,
+	logger *slog.Logger, currentTime func() time.Time) types.ClaimRecheckService {
 	return &claimRecheckService{dependencies: dependencies, settings: settings, logger: logger, currentTime: currentTime}
 }
 
 // recheckedClaim is one due claim after its re-check: the outcome to show and the claim to save.
 type recheckedClaim struct {
 	position     int
-	item         ClaimRecheckItem
+	item         types.ClaimRecheckItem
 	claimToStore researchmodels.Claim
 }
 
 // RecheckClaims re-checks the claims that are due, saves them, and records every change in the audit log.
-func (service *claimRecheckService) RecheckClaims(ctx context.Context, request ClaimRecheckRequest) (ClaimRecheckResult, error) {
+func (service *claimRecheckService) RecheckClaims(ctx context.Context, request types.ClaimRecheckRequest) (types.ClaimRecheckResult, error) {
 	result, _, err := service.recheckClaimsWithSpec(ctx, request)
 	return result, err
 }
 
 // recheckClaimsWithSpec is the whole re-check. It also returns the live spec it loaded (nil when there is none),
 // so RecheckBeforeDeploy can reuse it instead of reading spec.yaml again.
-func (service *claimRecheckService) recheckClaimsWithSpec(ctx context.Context, request ClaimRecheckRequest) (ClaimRecheckResult, *designmodels.WorkflowSpec, error) {
+func (service *claimRecheckService) recheckClaimsWithSpec(ctx context.Context, request types.ClaimRecheckRequest) (types.ClaimRecheckResult, *designmodels.WorkflowSpec, error) {
 	// 1. The project must exist. Nothing else is read before this.
 	if _, err := service.dependencies.PhaseService.CurrentState(); err != nil {
-		return ClaimRecheckResult{}, nil, service.logRecheckFailure(err)
+		return types.ClaimRecheckResult{}, nil, service.logRecheckFailure(err)
 	}
 	// 2. Load the saved claims and the live spec (nil when there is none yet).
 	claims, spec, err := service.loadRecheckInputs()
 	if err != nil {
-		return ClaimRecheckResult{}, nil, service.logRecheckFailure(err)
+		return types.ClaimRecheckResult{}, nil, service.logRecheckFailure(err)
 	}
 	// 3. Find the claims that are due. Nothing due means nothing runs and nothing is written.
 	now := service.currentTime().UTC()
 	dueClaims := SelectDueClaims(claims, spec, request.All, now)
-	result := ClaimRecheckResult{TotalClaims: len(claims), Items: []ClaimRecheckItem{}, SpecFound: spec != nil}
+	result := types.ClaimRecheckResult{TotalClaims: len(claims), Items: []types.ClaimRecheckItem{}, SpecFound: spec != nil}
 	if len(dueClaims) == 0 {
 		return result, spec, nil
 	}
 	// 4. Load the researcher profile once.
 	researcher, err := service.loadRecheckProfile()
 	if err != nil {
-		return ClaimRecheckResult{}, spec, service.logRecheckFailure(err)
+		return types.ClaimRecheckResult{}, spec, service.logRecheckFailure(err)
 	}
 	// 5. Re-check each due claim, one at a time, in claims order. Any error stops everything unsaved.
 	rechecked, err := service.recheckDueClaims(ctx, researcher, dueClaims, now)
 	if err != nil {
-		return ClaimRecheckResult{}, spec, service.logRecheckFailure(err)
+		return types.ClaimRecheckResult{}, spec, service.logRecheckFailure(err)
 	}
 	result = fillRecheckResult(result, rechecked)
 	// A cancel that arrived while the last claim was checked must save nothing.
 	if ctx.Err() != nil {
-		return ClaimRecheckResult{}, spec, service.logRecheckFailure(monitorerrors.NewErrClaimRecheckCancelled(ctx.Err()))
+		return types.ClaimRecheckResult{}, spec, service.logRecheckFailure(monitorerrors.NewErrClaimRecheckCancelled(ctx.Err()))
 	}
 	// 6. Write the audit entries first, so a crash never hides a change from the deploy check.
 	if err := service.recordRecheckAudit(result.Items); err != nil {
-		return ClaimRecheckResult{}, spec, service.logRecheckFailure(err)
+		return types.ClaimRecheckResult{}, spec, service.logRecheckFailure(err)
 	}
 	// 7. Save all claims with one write that keeps the file order.
 	if err := service.saveRecheckedClaims(claims, rechecked); err != nil {
-		return ClaimRecheckResult{}, spec, service.logRecheckFailure(err)
+		return types.ClaimRecheckResult{}, spec, service.logRecheckFailure(err)
 	}
 	// 8. Tell the update flow which nodes the changes reach.
 	result = service.addRecheckImpact(result, spec)
@@ -210,7 +151,7 @@ func (service *claimRecheckService) recheckClaimsWithSpec(ctx context.Context, r
 // logRecheckFailure logs a failed re-check once, with the error code only (never claim text), and returns the error.
 func (service *claimRecheckService) logRecheckFailure(err error) error {
 	errorCode := compiletarget.UnknownErrorCode
-	var errorCoder sharederrors.ErrorCoder
+	var errorCoder types.ErrorCoder
 	if errors.As(err, &errorCoder) {
 		errorCode = errorCoder.ErrorCode()
 	}
@@ -245,25 +186,25 @@ func (service *claimRecheckService) loadLiveSpec() (*designmodels.WorkflowSpec, 
 }
 
 // loadRecheckProfile loads the researcher profile and its system prompt. S08 errors are returned unchanged.
-func (service *claimRecheckService) loadRecheckProfile() (research.ResearcherRunSettings, error) {
+func (service *claimRecheckService) loadRecheckProfile() (types.ResearcherRunSettings, error) {
 	profile, err := service.dependencies.ProfileService.GetProfile(sharedmodels.ProfileResearcher)
 	if err != nil {
-		return research.ResearcherRunSettings{}, err
+		return types.ResearcherRunSettings{}, err
 	}
 	systemPrompt, err := service.dependencies.ProfileService.GetSystemPrompt(*profile)
 	if err != nil {
-		return research.ResearcherRunSettings{}, err
+		return types.ResearcherRunSettings{}, err
 	}
 	tokenBudget := service.settings.TokenBudget
 	if tokenBudget == 0 {
 		tokenBudget = profile.TokenBudget
 	}
-	return research.ResearcherRunSettings{Profile: profile, SystemPrompt: systemPrompt, TokenBudget: tokenBudget}, nil
+	return types.ResearcherRunSettings{Profile: profile, SystemPrompt: systemPrompt, TokenBudget: tokenBudget}, nil
 }
 
 // recheckDueClaims runs the researcher for each due claim, one after the other.
-func (service *claimRecheckService) recheckDueClaims(ctx context.Context, researcher research.ResearcherRunSettings,
-	dueClaims []DueClaim, now time.Time) ([]recheckedClaim, error) {
+func (service *claimRecheckService) recheckDueClaims(ctx context.Context, researcher types.ResearcherRunSettings,
+	dueClaims []types.DueClaim, now time.Time) ([]recheckedClaim, error) {
 	rechecked := []recheckedClaim{}
 	for _, dueClaim := range dueClaims {
 		oneResult, err := service.recheckOneClaim(ctx, researcher, dueClaim, now)
@@ -276,8 +217,8 @@ func (service *claimRecheckService) recheckDueClaims(ctx context.Context, resear
 }
 
 // recheckOneClaim re-researches one claim, re-verifies the answer with S31, and decides its outcome.
-func (service *claimRecheckService) recheckOneClaim(ctx context.Context, researcher research.ResearcherRunSettings,
-	dueClaim DueClaim, now time.Time) (recheckedClaim, error) {
+func (service *claimRecheckService) recheckOneClaim(ctx context.Context, researcher types.ResearcherRunSettings,
+	dueClaim types.DueClaim, now time.Time) (recheckedClaim, error) {
 	if ctx.Err() != nil {
 		return recheckedClaim{}, monitorerrors.NewErrClaimRecheckCancelled(ctx.Err())
 	}
@@ -310,24 +251,8 @@ func (service *claimRecheckService) recheckOneClaim(ctx context.Context, researc
 
 // claimRecheckOutput mirrors S30's facet output for one claim.
 type claimRecheckOutput struct {
-	Facet  string                    `json:"facet"`
-	Claims []ClaimRecheckOutputClaim `json:"claims"`
-}
-
-// ClaimRecheckOutputClaim is the one claim the researcher wrote. Forge sets every other field.
-type ClaimRecheckOutputClaim struct {
-	Claim     string                     `json:"claim"`
-	Level     string                     `json:"level"`
-	Sources   []ClaimRecheckOutputSource `json:"sources"`
-	AppliesTo []string                   `json:"applies_to"`
-}
-
-// ClaimRecheckOutputSource is one source of the answered claim.
-type ClaimRecheckOutputSource struct {
-	URL       string `json:"url"`
-	Quote     string `json:"quote"`
-	Published string `json:"published"`
-	Primary   bool   `json:"primary"`
+	Facet  string                          `json:"facet"`
+	Claims []types.ClaimRecheckOutputClaim `json:"claims"`
 }
 
 // decodeClaimRecheckObject reads exactly one JSON object, with no unknown field and no data after it.
@@ -350,7 +275,7 @@ func decodeClaimRecheckObject(outputJSON []byte) (claimRecheckOutput, bool) {
 
 // NewClaimRecheckCandidate builds the claim given to CheckClaim: the old identity with the answer's text,
 // level, sources and applies_to, and every verification field reset.
-func NewClaimRecheckCandidate(oldClaim researchmodels.Claim, answer ClaimRecheckOutputClaim, now time.Time) researchmodels.Claim {
+func NewClaimRecheckCandidate(oldClaim researchmodels.Claim, answer types.ClaimRecheckOutputClaim, now time.Time) researchmodels.Claim {
 	retrievedDate := now.UTC().Format(research.ResearchDateLayout)
 	candidateSources := []researchmodels.ClaimSource{}
 	for _, source := range answer.Sources {
@@ -380,26 +305,26 @@ func NewClaimRecheckCandidate(oldClaim researchmodels.Claim, answer ClaimRecheck
 
 // askResearcher runs the researcher once with its own deadline. It returns the run result, or a reason the
 // claim stays unconfirmed (timeout, stopped run), or an error that stops the whole re-check.
-func (service *claimRecheckService) askResearcher(ctx context.Context, researcher research.ResearcherRunSettings,
-	oldClaim researchmodels.Claim, now time.Time) (coreadapters.AgentRunResult, string, error) {
+func (service *claimRecheckService) askResearcher(ctx context.Context, researcher types.ResearcherRunSettings,
+	oldClaim researchmodels.Claim, now time.Time) (types.AgentRunResult, string, error) {
 	request, err := service.buildClaimRecheckRequest(researcher, oldClaim, now)
 	if err != nil {
-		return coreadapters.AgentRunResult{}, "", err
+		return types.AgentRunResult{}, "", err
 	}
 	callContext, cancelCall := context.WithTimeout(ctx, service.claimRecheckCallTimeout())
 	defer cancelCall()
 	agentResult, runError := service.dependencies.CoreAdapter.Run(callContext, request, service.dependencies.EventSink)
 	if ctx.Err() != nil {
-		return coreadapters.AgentRunResult{}, "", monitorerrors.NewErrClaimRecheckCancelled(ctx.Err())
+		return types.AgentRunResult{}, "", monitorerrors.NewErrClaimRecheckCancelled(ctx.Err())
 	}
 	if runError != nil && errors.Is(callContext.Err(), context.DeadlineExceeded) {
-		return coreadapters.AgentRunResult{}, claimReasonTimeout, nil
+		return types.AgentRunResult{}, claimReasonTimeout, nil
 	}
 	if runError != nil {
-		return coreadapters.AgentRunResult{}, "", runError
+		return types.AgentRunResult{}, "", runError
 	}
 	if agentResult.StopReason != coreadapters.StopReasonCompleted {
-		return coreadapters.AgentRunResult{}, claimReasonStopped + agentResult.StopReason, nil
+		return types.AgentRunResult{}, claimReasonStopped + agentResult.StopReason, nil
 	}
 	return agentResult, "", nil
 }
@@ -422,17 +347,17 @@ func cancelledOrUnchanged(ctx context.Context, err error) error {
 
 // buildClaimRecheckRequest is one researcher call (spec S65 §4.4). Tools and allowlist come only from the
 // profile, and the write tools are removed so only Go writes claims.
-func (service *claimRecheckService) buildClaimRecheckRequest(researcher research.ResearcherRunSettings,
-	oldClaim researchmodels.Claim, now time.Time) (coreadapters.AgentRunRequest, error) {
+func (service *claimRecheckService) buildClaimRecheckRequest(researcher types.ResearcherRunSettings,
+	oldClaim researchmodels.Claim, now time.Time) (types.AgentRunRequest, error) {
 	runID, err := service.newClaimRecheckRunID(now)
 	if err != nil {
-		return coreadapters.AgentRunRequest{}, err
+		return types.AgentRunRequest{}, err
 	}
 	prompt, err := buildClaimRecheckPrompt(oldClaim, now)
 	if err != nil {
-		return coreadapters.AgentRunRequest{}, monitorerrors.NewErrClaimRecheckInternal(claimRecheckPromptReason, err)
+		return types.AgentRunRequest{}, monitorerrors.NewErrClaimRecheckInternal(claimRecheckPromptReason, err)
 	}
-	return coreadapters.AgentRunRequest{
+	return types.AgentRunRequest{
 		RunID:            runID,
 		ProfileName:      sharedmodels.ProfileResearcher,
 		SystemPrompt:     researcher.SystemPrompt,
@@ -503,16 +428,16 @@ func buildClaimRecheckPrompt(oldClaim researchmodels.Claim, now time.Time) (stri
 }
 
 // newUnconfirmedClaim keeps the old claim, marked stale, with the reason it could not be confirmed.
-func newUnconfirmedClaim(dueClaim DueClaim, reason string) recheckedClaim {
+func newUnconfirmedClaim(dueClaim types.DueClaim, reason string) recheckedClaim {
 	keptClaim := dueClaim.Claim
 	keptClaim.Stale = true
 	item := newRecheckItem(dueClaim, ClaimRecheckOutcomeUnconfirmed)
 	item.Reason = reason
-	return recheckedClaim{position: dueClaim.position, item: item, claimToStore: keptClaim}
+	return recheckedClaim{position: dueClaim.Position, item: item, claimToStore: keptClaim}
 }
 
 // newCheckedClaim turns S31's verdict into confirmed, changed or unconfirmed.
-func newCheckedClaim(dueClaim DueClaim, checkedClaim researchmodels.Claim, now time.Time) recheckedClaim {
+func newCheckedClaim(dueClaim types.DueClaim, checkedClaim researchmodels.Claim, now time.Time) recheckedClaim {
 	if reason := claimUnconfirmedReason(checkedClaim); reason != "" {
 		return newUnconfirmedClaim(dueClaim, reason)
 	}
@@ -523,12 +448,12 @@ func newCheckedClaim(dueClaim DueClaim, checkedClaim researchmodels.Claim, now t
 		item.Outcome = ClaimRecheckOutcomeChanged
 		item.NewText = checkedClaim.Claim
 	}
-	return recheckedClaim{position: dueClaim.position, item: item, claimToStore: checkedClaim}
+	return recheckedClaim{position: dueClaim.Position, item: item, claimToStore: checkedClaim}
 }
 
 // newRecheckItem starts the item of one due claim.
-func newRecheckItem(dueClaim DueClaim, outcome string) ClaimRecheckItem {
-	return ClaimRecheckItem{
+func newRecheckItem(dueClaim types.DueClaim, outcome string) types.ClaimRecheckItem {
+	return types.ClaimRecheckItem{
 		ClaimID:    dueClaim.Claim.ID,
 		Facet:      dueClaim.Claim.Facet,
 		DueReason:  dueClaim.Reason,
@@ -539,7 +464,7 @@ func newRecheckItem(dueClaim DueClaim, outcome string) ClaimRecheckItem {
 }
 
 // fillRecheckResult copies the items into the result and lists the changed and unconfirmed ids.
-func fillRecheckResult(result ClaimRecheckResult, rechecked []recheckedClaim) ClaimRecheckResult {
+func fillRecheckResult(result types.ClaimRecheckResult, rechecked []recheckedClaim) types.ClaimRecheckResult {
 	result.ChangedClaims = []string{}
 	result.UnconfirmedClaims = []string{}
 	for _, oneResult := range rechecked {
@@ -555,7 +480,7 @@ func fillRecheckResult(result ClaimRecheckResult, rechecked []recheckedClaim) Cl
 }
 
 // recordRecheckAudit appends one audit entry per changed and per unconfirmed claim, in claims order.
-func (service *claimRecheckService) recordRecheckAudit(items []ClaimRecheckItem) error {
+func (service *claimRecheckService) recordRecheckAudit(items []types.ClaimRecheckItem) error {
 	for _, item := range items {
 		entry, needed := newRecheckAuditEntry(item)
 		if !needed {
@@ -569,7 +494,7 @@ func (service *claimRecheckService) recordRecheckAudit(items []ClaimRecheckItem)
 }
 
 // newRecheckAuditEntry builds the audit entry of one item. Confirmed claims need none.
-func newRecheckAuditEntry(item ClaimRecheckItem) (sharedmodels.AuditEntry, bool) {
+func newRecheckAuditEntry(item types.ClaimRecheckItem) (sharedmodels.AuditEntry, bool) {
 	entry := sharedmodels.AuditEntry{Subject: item.ClaimID, By: claimRecheckAuditActor}
 	switch item.Outcome {
 	case ClaimRecheckOutcomeChanged:
@@ -598,7 +523,7 @@ func (service *claimRecheckService) saveRecheckedClaims(claims []researchmodels.
 }
 
 // addRecheckImpact adds the impact and the re-verify plan when a claim changed and a spec exists.
-func (service *claimRecheckService) addRecheckImpact(result ClaimRecheckResult, spec *designmodels.WorkflowSpec) ClaimRecheckResult {
+func (service *claimRecheckService) addRecheckImpact(result types.ClaimRecheckResult, spec *designmodels.WorkflowSpec) types.ClaimRecheckResult {
 	if len(result.ChangedClaims) == 0 || spec == nil {
 		return result
 	}
@@ -612,7 +537,7 @@ func (service *claimRecheckService) addRecheckImpact(result ClaimRecheckResult, 
 }
 
 // logRecheckResults logs one line per checked claim and one summary. It never logs claim text, quotes or URLs.
-func (service *claimRecheckService) logRecheckResults(result ClaimRecheckResult) {
+func (service *claimRecheckService) logRecheckResults(result types.ClaimRecheckResult) {
 	for _, item := range result.Items {
 		service.logger.Info(claimRecheckLogChecked,
 			"claim_id", item.ClaimID, "due_reason", item.DueReason, "outcome", item.Outcome, "reason", item.Reason)
@@ -624,9 +549,9 @@ func (service *claimRecheckService) logRecheckResults(result ClaimRecheckResult)
 
 // RecheckBeforeDeploy re-checks the due claims and stops a deploy while a claim is unconfirmed or a bound claim
 // changed after the last full verification.
-func (service *claimRecheckService) RecheckBeforeDeploy(ctx context.Context) (ClaimRecheckResult, error) {
+func (service *claimRecheckService) RecheckBeforeDeploy(ctx context.Context) (types.ClaimRecheckResult, error) {
 	// 1. Re-check what is due. An unconfirmed claim is not an error yet: it is judged in step 4.
-	result, spec, err := service.recheckClaimsWithSpec(ctx, ClaimRecheckRequest{})
+	result, spec, err := service.recheckClaimsWithSpec(ctx, types.ClaimRecheckRequest{})
 	var unconfirmedError *monitorerrors.ErrClaimsUnconfirmed
 	if err != nil && !errors.As(err, &unconfirmedError) {
 		return result, err
@@ -660,12 +585,12 @@ func (service *claimRecheckService) findPendingChangedClaims(spec *designmodels.
 }
 
 type claimCheckedDeployService struct {
-	inner               deploy.DeployService
-	claimRecheckService ClaimRecheckService
+	inner               types.DeployService
+	claimRecheckService types.ClaimRecheckService
 }
 
 // NewClaimCheckedDeployService returns a DeployService that re-checks research claims before every Deploy.
-func NewClaimCheckedDeployService(inner deploy.DeployService, claimRecheckService ClaimRecheckService) deploy.DeployService {
+func NewClaimCheckedDeployService(inner types.DeployService, claimRecheckService types.ClaimRecheckService) types.DeployService {
 	return &claimCheckedDeployService{inner: inner, claimRecheckService: claimRecheckService}
 }
 

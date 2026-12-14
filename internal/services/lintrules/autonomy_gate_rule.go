@@ -5,6 +5,7 @@ import (
 
 	"harness_cli/internal/models/designmodels"
 	"harness_cli/internal/models/intakemodels"
+	"harness_cli/internal/types"
 )
 
 // AutonomyGateRuleID is the id of the rule that checks human gates against the autonomy level.
@@ -19,7 +20,7 @@ const autonomyGateRuleTitle = "autonomy-human-gate"
 type autonomyGateRule struct{}
 
 // NewAutonomyGateRule builds the L0-04 rule.
-func NewAutonomyGateRule() Rule {
+func NewAutonomyGateRule() types.Rule {
 	return autonomyGateRule{}
 }
 
@@ -31,7 +32,7 @@ func (rule autonomyGateRule) Title() string { return autonomyGateRuleTitle }
 
 // Check reads the autonomy level from the intent and runs the check that level needs.
 // Without a known level it fails closed with one error (R04).
-func (rule autonomyGateRule) Check(input LintInput) []designmodels.LintFinding {
+func (rule autonomyGateRule) Check(input types.LintInput) []designmodels.LintFinding {
 	// 1. The autonomy level must be known.
 	if input.Intent == nil {
 		message := "cannot check human gates: intent.yaml is missing, so the autonomy level is unknown"

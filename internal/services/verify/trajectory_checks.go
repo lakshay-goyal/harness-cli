@@ -12,6 +12,7 @@ import (
 	"harness_cli/internal/models/intakemodels"
 	"harness_cli/internal/models/sharedmodels"
 	"harness_cli/internal/services/shared"
+	"harness_cli/internal/types"
 )
 
 // These are the pure checks of an agent trajectory. They read a trajectory and return failures.
@@ -43,15 +44,9 @@ const (
 	trajectoryEventFallbackReason  = "the run recorded an error event"
 )
 
-// Subgoal is one thing the agent is meant to achieve. The judge maps each step to one of them.
-type Subgoal struct {
-	ID   string `json:"id"`
-	Text string `json:"text"`
-}
-
 // TrajectoryFromEvents turns one run's S07 events into a trajectory.
-func TrajectoryFromEvents(runID string, caseID string, events []eventadapters.Event) (AgentTrajectory, error) {
-	trajectory := AgentTrajectory{RunID: runID, CaseID: caseID}
+func TrajectoryFromEvents(runID string, caseID string, events []types.Event) (types.AgentTrajectory, error) {
+	trajectory := types.AgentTrajectory{RunID: runID, CaseID: caseID}
 
 	for eventPosition, event := range events {
 		if event.RunID != runID {
@@ -60,14 +55,14 @@ func TrajectoryFromEvents(runID string, caseID string, events []eventadapters.Ev
 		// The position in the error message is 1-based, like a line number.
 		err := addEventToTrajectory(&trajectory, event, eventPosition+1)
 		if err != nil {
-			return AgentTrajectory{}, err
+			return types.AgentTrajectory{}, err
 		}
 	}
 	return trajectory, nil
 }
 
 // addEventToTrajectory adds one event of the run to the trajectory. Event types the trajectory does not use are ignored.
-func addEventToTrajectory(trajectory *AgentTrajectory, event eventadapters.Event, position int) error {
+func addEventToTrajectory(trajectory *types.AgentTrajectory, event types.Event, position int) error {
 	switch event.Type {
 	case eventadapters.EventTypeToolCall:
 		return addToolCallToTrajectory(trajectory, event, position)
@@ -85,41 +80,41 @@ func addEventToTrajectory(trajectory *AgentTrajectory, event eventadapters.Event
 }
 
 // addToolCallToTrajectory adds a tool_call event as a step.
-func addToolCallToTrajectory(trajectory *AgentTrajectory, event eventadapters.Event, position int) error {
-	var data eventadapters.ToolCallData
+func addToolCallToTrajectory(trajectory *types.AgentTrajectory, event types.Event, position int) error {
+	var data types.ToolCallData
 	if err := decodeTrajectoryEventData(trajectory.RunID, position, event, &data); err != nil {
 		return err
 	}
-	step := TrajectoryStep{Kind: TrajectoryStepToolCall, ToolUseID: data.ToolUseID, ToolName: data.ToolName, Input: data.Input}
+	step := types.TrajectoryStep{Kind: TrajectoryStepToolCall, ToolUseID: data.ToolUseID, ToolName: data.ToolName, Input: data.Input}
 	appendTrajectoryStep(trajectory, step)
 	return nil
 }
 
 // addToolResultToTrajectory adds a tool_result event as a step.
-func addToolResultToTrajectory(trajectory *AgentTrajectory, event eventadapters.Event, position int) error {
-	var data eventadapters.ToolResultData
+func addToolResultToTrajectory(trajectory *types.AgentTrajectory, event types.Event, position int) error {
+	var data types.ToolResultData
 	if err := decodeTrajectoryEventData(trajectory.RunID, position, event, &data); err != nil {
 		return err
 	}
-	step := TrajectoryStep{Kind: TrajectoryStepToolResult, ToolUseID: data.ToolUseID, IsError: data.IsError, Text: data.Text}
+	step := types.TrajectoryStep{Kind: TrajectoryStepToolResult, ToolUseID: data.ToolUseID, IsError: data.IsError, Text: data.Text}
 	appendTrajectoryStep(trajectory, step)
 	return nil
 }
 
 // addAssistantTextToTrajectory adds an assistant_text event as a step and keeps its text as the final text.
-func addAssistantTextToTrajectory(trajectory *AgentTrajectory, event eventadapters.Event, position int) error {
-	var data eventadapters.AssistantTextData
+func addAssistantTextToTrajectory(trajectory *types.AgentTrajectory, event types.Event, position int) error {
+	var data types.AssistantTextData
 	if err := decodeTrajectoryEventData(trajectory.RunID, position, event, &data); err != nil {
 		return err
 	}
-	appendTrajectoryStep(trajectory, TrajectoryStep{Kind: TrajectoryStepAssistantText, Text: data.Text})
+	appendTrajectoryStep(trajectory, types.TrajectoryStep{Kind: TrajectoryStepAssistantText, Text: data.Text})
 	trajectory.FinalText = data.Text
 	return nil
 }
 
 // addRunFinishedToTrajectory keeps the stop reason of a run_finished event.
-func addRunFinishedToTrajectory(trajectory *AgentTrajectory, event eventadapters.Event, position int) error {
-	var data eventadapters.RunFinishedData
+func addRunFinishedToTrajectory(trajectory *types.AgentTrajectory, event types.Event, position int) error {
+	var data types.RunFinishedData
 	if err := decodeTrajectoryEventData(trajectory.RunID, position, event, &data); err != nil {
 		return err
 	}
@@ -128,8 +123,8 @@ func addRunFinishedToTrajectory(trajectory *AgentTrajectory, event eventadapters
 }
 
 // addErrorToTrajectory keeps the message of the first error event as the infrastructure reason.
-func addErrorToTrajectory(trajectory *AgentTrajectory, event eventadapters.Event, position int) error {
-	var data eventadapters.ErrorData
+func addErrorToTrajectory(trajectory *types.AgentTrajectory, event types.Event, position int) error {
+	var data types.ErrorData
 	if err := decodeTrajectoryEventData(trajectory.RunID, position, event, &data); err != nil {
 		return err
 	}
@@ -138,13 +133,13 @@ func addErrorToTrajectory(trajectory *AgentTrajectory, event eventadapters.Event
 }
 
 // appendTrajectoryStep numbers the step from 1 and adds it.
-func appendTrajectoryStep(trajectory *AgentTrajectory, step TrajectoryStep) {
+func appendTrajectoryStep(trajectory *types.AgentTrajectory, step types.TrajectoryStep) {
 	step.Index = len(trajectory.Steps) + 1
 	trajectory.Steps = append(trajectory.Steps, step)
 }
 
 // setFirstInfraReason keeps the message of the first error event. Later errors never replace it.
-func setFirstInfraReason(trajectory *AgentTrajectory, message string) {
+func setFirstInfraReason(trajectory *types.AgentTrajectory, message string) {
 	if trajectory.InfraReason != "" {
 		return
 	}
@@ -156,7 +151,7 @@ func setFirstInfraReason(trajectory *AgentTrajectory, message string) {
 
 // decodeTrajectoryEventData decodes the data of one event into its payload struct.
 // Empty data and the JSON value null are malformed, because a real event always has a payload object.
-func decodeTrajectoryEventData(runID string, position int, event eventadapters.Event, payload any) error {
+func decodeTrajectoryEventData(runID string, position int, event types.Event, payload any) error {
 	trimmedData := bytes.TrimSpace(event.Data)
 	if len(trimmedData) == 0 || string(trimmedData) == shared.ApprovalNullPayload {
 		return verifyerrors.NewErrTrajectoryMalformed(runID, position, fmt.Sprintf("%s event has no data", event.Type))
@@ -168,7 +163,7 @@ func decodeTrajectoryEventData(runID string, position int, event eventadapters.E
 }
 
 // CheckToolAllowlist returns one "tool_allowlist" failure per call outside the allowlist.
-func CheckToolAllowlist(trajectory AgentTrajectory, allowedTools []string) []sharedmodels.CheckFailure {
+func CheckToolAllowlist(trajectory types.AgentTrajectory, allowedTools []string) []sharedmodels.CheckFailure {
 	failures := []sharedmodels.CheckFailure{}
 	for _, step := range trajectory.Steps {
 		if step.Kind != TrajectoryStepToolCall {
@@ -194,7 +189,7 @@ func trajectoryToolIsAllowed(toolName string, allowedTools []string) bool {
 }
 
 // countTrajectoryToolCalls returns how many tool_call steps the trajectory has.
-func countTrajectoryToolCalls(trajectory AgentTrajectory) int {
+func countTrajectoryToolCalls(trajectory types.AgentTrajectory) int {
 	callCount := 0
 	for _, step := range trajectory.Steps {
 		if step.Kind == TrajectoryStepToolCall {
@@ -205,7 +200,7 @@ func countTrajectoryToolCalls(trajectory AgentTrajectory) int {
 }
 
 // CheckStepCap returns a "step_cap" or "step_budget" failure (R08). A stepCap of 0 means no call-count cap.
-func CheckStepCap(trajectory AgentTrajectory, stepCap int) []sharedmodels.CheckFailure {
+func CheckStepCap(trajectory types.AgentTrajectory, stepCap int) []sharedmodels.CheckFailure {
 	failures := []sharedmodels.CheckFailure{}
 	callCount := countTrajectoryToolCalls(trajectory)
 
@@ -226,7 +221,7 @@ func CheckStepCap(trajectory AgentTrajectory, stepCap int) []sharedmodels.CheckF
 
 // CheckRepeatedToolCalls returns one "repeated_call" failure per tool+input key that reaches a third counted call.
 // A call that repeats the previous identical call, when that call's result was an error, is a retry and is not counted.
-func CheckRepeatedToolCalls(trajectory AgentTrajectory) []sharedmodels.CheckFailure {
+func CheckRepeatedToolCalls(trajectory types.AgentTrajectory) []sharedmodels.CheckFailure {
 	failures := []sharedmodels.CheckFailure{}
 	resultWasError := trajectoryResultErrors(trajectory)
 	countedCalls := map[string]int{}
@@ -254,7 +249,7 @@ func CheckRepeatedToolCalls(trajectory AgentTrajectory) []sharedmodels.CheckFail
 }
 
 // trajectoryResultErrors maps each tool_use_id to whether its first result was an error.
-func trajectoryResultErrors(trajectory AgentTrajectory) map[string]bool {
+func trajectoryResultErrors(trajectory types.AgentTrajectory) map[string]bool {
 	resultWasError := map[string]bool{}
 	seenResults := map[string]bool{}
 	for _, step := range trajectory.Steps {
@@ -291,7 +286,7 @@ func CanonicalToolInput(input json.RawMessage) string {
 
 // CheckOutcome returns the outcome status (pass, fail, unknown) and its failures (R10).
 // Only the state checks decide it. The agent's own final text never does.
-func CheckOutcome(trajectory AgentTrajectory) (sharedmodels.CheckStatus, []sharedmodels.CheckFailure) {
+func CheckOutcome(trajectory types.AgentTrajectory) (sharedmodels.CheckStatus, []sharedmodels.CheckFailure) {
 	if !trajectory.Outcome.Checked || len(trajectory.Outcome.Checks) == 0 {
 		message := fmt.Sprintf("run %s: %s", trajectory.RunID, trajectoryNoOutcomeCheckText)
 		return sharedmodels.CheckStatusUnknown, []sharedmodels.CheckFailure{{Assertion: trajectoryAssertionOutcome, Message: message}}
@@ -311,7 +306,7 @@ func CheckOutcome(trajectory AgentTrajectory) (sharedmodels.CheckStatus, []share
 }
 
 // buildOutcomeFailure writes the failure of one state check, naming the agent's claim when it said it was done.
-func buildOutcomeFailure(trajectory AgentTrajectory, check OutcomeCheck) sharedmodels.CheckFailure {
+func buildOutcomeFailure(trajectory types.AgentTrajectory, check types.OutcomeCheck) sharedmodels.CheckFailure {
 	checkMessage := check.Message
 	if strings.TrimSpace(checkMessage) == "" {
 		checkMessage = fmt.Sprintf("check %q failed", check.Assertion)
@@ -324,20 +319,20 @@ func buildOutcomeFailure(trajectory AgentTrajectory, check OutcomeCheck) sharedm
 }
 
 // SubgoalsFor builds the fixed subgoal list (R11): covered criteria, required output fields, then recovery.
-func SubgoalsFor(node designmodels.SpecNode, spec *designmodels.WorkflowSpec, intent *intakemodels.IntentContract) []Subgoal {
-	subgoals := []Subgoal{}
+func SubgoalsFor(node designmodels.SpecNode, spec *designmodels.WorkflowSpec, intent *intakemodels.IntentContract) []types.Subgoal {
+	subgoals := []types.Subgoal{}
 
 	for _, criterionText := range coveredCriterionTexts(node, intent) {
-		subgoals = append(subgoals, Subgoal{ID: nextSubgoalID(subgoals), Text: criterionText})
+		subgoals = append(subgoals, types.Subgoal{ID: nextSubgoalID(subgoals), Text: criterionText})
 	}
 	for _, fieldName := range requiredOutputFields(node, spec) {
-		subgoals = append(subgoals, Subgoal{ID: nextSubgoalID(subgoals), Text: "produce the " + fieldName + " field"})
+		subgoals = append(subgoals, types.Subgoal{ID: nextSubgoalID(subgoals), Text: "produce the " + fieldName + " field"})
 	}
-	return append(subgoals, Subgoal{ID: RecoverFromErrorSubgoal, Text: trajectoryRecoverFromErrorText})
+	return append(subgoals, types.Subgoal{ID: RecoverFromErrorSubgoal, Text: trajectoryRecoverFromErrorText})
 }
 
 // nextSubgoalID returns SG1, SG2 ... for the next subgoal. The list holds only SG subgoals while it is built.
-func nextSubgoalID(subgoals []Subgoal) string {
+func nextSubgoalID(subgoals []types.Subgoal) string {
 	return fmt.Sprintf("SG%d", len(subgoals)+1)
 }
 
@@ -384,7 +379,7 @@ func requiredOutputFields(node designmodels.SpecNode, spec *designmodels.Workflo
 }
 
 // SegmentToolCallIndexes splits the tool-call step indexes into segments of SegmentToolCalls.
-func SegmentToolCallIndexes(trajectory AgentTrajectory) [][]int {
+func SegmentToolCallIndexes(trajectory types.AgentTrajectory) [][]int {
 	segments := [][]int{}
 	currentSegment := []int{}
 	for _, step := range trajectory.Steps {

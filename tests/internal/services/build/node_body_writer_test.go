@@ -8,6 +8,7 @@ import (
 	"testing"
 
 	build "harness_cli/internal/services/build"
+	"harness_cli/internal/types"
 
 	"harness_cli/internal/apperrors/builderrors"
 	"harness_cli/internal/apperrors/sharederrors"
@@ -80,7 +81,7 @@ func (store *nodeBodyPathFailingFileStore) WriteFile(relativePath string, data [
 }
 
 // nodeBodyReadFile reads a file that must exist.
-func nodeBodyReadFile(t *testing.T, fileStore storage.FileStore, path string) string {
+func nodeBodyReadFile(t *testing.T, fileStore types.FileStore, path string) string {
 	t.Helper()
 
 	content, err := fileStore.ReadFile(path)
@@ -91,7 +92,7 @@ func nodeBodyReadFile(t *testing.T, fileStore storage.FileStore, path string) st
 }
 
 // nodeBodyRequireNoFile fails the test when the path exists.
-func nodeBodyRequireNoFile(t *testing.T, fileStore storage.FileStore, path string) {
+func nodeBodyRequireNoFile(t *testing.T, fileStore types.FileStore, path string) {
 	t.Helper()
 
 	exists, err := fileStore.FileExists(path)

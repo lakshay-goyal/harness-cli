@@ -13,6 +13,7 @@ import (
 	"harness_cli/internal/models/sharedmodels"
 	"harness_cli/internal/models/verifymodels"
 	"harness_cli/internal/services/shared"
+	"harness_cli/internal/types"
 )
 
 // Fixed numbers of the scorecard (PRD §11.2 and §15).
@@ -104,7 +105,7 @@ func scorecardTextHoldsAnyPhrase(lowerCaseText string, phrases []string) bool {
 }
 
 // CountQuestionEvents counts events of type question.
-func CountQuestionEvents(events []eventadapters.Event) int {
+func CountQuestionEvents(events []types.Event) int {
 	questionCount := 0
 	for _, event := range events {
 		if event.Type == eventadapters.EventTypeQuestion {
@@ -115,7 +116,7 @@ func CountQuestionEvents(events []eventadapters.Event) int {
 }
 
 // EventWallTime returns last At minus first At; false when there are no events.
-func EventWallTime(events []eventadapters.Event) (time.Duration, bool) {
+func EventWallTime(events []types.Event) (time.Duration, bool) {
 	if len(events) == 0 {
 		return 0, false
 	}
@@ -148,13 +149,13 @@ const (
 
 // TaskAblationFromEvents returns the ablation named by the ablation_applied events ("" when none) or an error text (R25).
 // The error text is what follows "unknown_ablation:": the unknown name, "undecodable" or "conflicting".
-func TaskAblationFromEvents(events []eventadapters.Event) (name string, problem string) {
+func TaskAblationFromEvents(events []types.Event) (name string, problem string) {
 	foundName := ""
 	for _, event := range events {
 		if event.Type != eventadapters.EventTypeAblationApplied {
 			continue
 		}
-		var data eventadapters.AblationAppliedData
+		var data types.AblationAppliedData
 		if err := json.Unmarshal(event.Data, &data); err != nil || data.Ablation == "" {
 			return "", scorecardAblationUndecodable
 		}

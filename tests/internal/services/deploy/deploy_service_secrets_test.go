@@ -7,6 +7,7 @@ import (
 	"testing"
 
 	deploy "harness_cli/internal/services/deploy"
+	"harness_cli/internal/types"
 
 	"harness_cli/internal/apperrors/builderrors"
 	"harness_cli/internal/apperrors/deployerrors"
@@ -35,7 +36,7 @@ func (fixture *deployServiceFixture) useEnvFile(t *testing.T, envText string) {
 	}
 	fixture.secretEnvFileService = build.NewSecretEnvFileService(nil,
 		buildrepositories.NewSecretEnvFileRepository(storage.AsSecretFileStore(fixture.projectStore)),
-		build.SecretEnvFileSettings{BaseEnvironment: fixture.settings.BaseEnvironment}, testutil.DiscardLogger())
+		types.SecretEnvFileSettings{BaseEnvironment: fixture.settings.BaseEnvironment}, testutil.DiscardLogger())
 }
 
 // deployEnvironmentValue returns the last value of name in environment, as a child process sees it.
@@ -118,7 +119,7 @@ func TestStartRunRefusesWhenEnvLeavesTheSecretBlank(t *testing.T) {
 func TestStartRunFailsWhenEnvCannotBeRead(t *testing.T) {
 	fixture := deployDueFixture(t)
 	fixture.secretEnvFileService = build.NewSecretEnvFileService(nil,
-		buildrepositories.NewSecretEnvFileRepository(testutil.FailingSecretFileStore{}), build.SecretEnvFileSettings{}, testutil.DiscardLogger())
+		buildrepositories.NewSecretEnvFileRepository(testutil.FailingSecretFileStore{}), types.SecretEnvFileSettings{}, testutil.DiscardLogger())
 
 	_, err := fixture.build().StartRun(context.Background(), true)
 

@@ -14,6 +14,7 @@ import (
 	"harness_cli/internal/apperrors/designerrors"
 	"harness_cli/internal/apperrors/sharederrors"
 	"harness_cli/internal/models/designmodels"
+	"harness_cli/internal/types"
 )
 
 // Limits of a spec review verdict. They match the embedded schema.
@@ -222,6 +223,6 @@ func isSpecReviewContextError(err error) bool {
 
 // isSpecReviewTypedError says whether the error already knows its exit code.
 func isSpecReviewTypedError(err error) bool {
-	var exitCoder sharederrors.ExitCoder
+	var exitCoder types.ExitCoder
 	return errors.As(err, &exitCoder)
 }

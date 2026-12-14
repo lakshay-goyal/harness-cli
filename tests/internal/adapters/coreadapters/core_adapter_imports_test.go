@@ -10,8 +10,8 @@ import (
 	"strings"
 	"testing"
 
-	"harness_cli/internal/adapters/coreadapters"
 	"harness_cli/internal/adapters/eventadapters"
+	"harness_cli/internal/types"
 )
 
 // forgeInternalImportPrefix is the only non-standard import an adapter file may have.
@@ -120,7 +120,7 @@ func decodeJSONKeys(t *testing.T, encoded []byte) map[string]json.RawMessage {
 // T04 (R01, D02, edge case E70): the request encodes with snake_case keys and a raw JSON schema.
 func TestAgentRunRequestEncodesAsSnakeCaseWithRawSchema(t *testing.T) {
 	schemaBytes := []byte(`{"type":"object"}`)
-	request := coreadapters.AgentRunRequest{
+	request := types.AgentRunRequest{
 		RunID:            "run-1",
 		ProfileName:      "researcher",
 		SystemPrompt:     "You research.",
@@ -158,11 +158,11 @@ func TestAgentRunRequestEncodesAsSnakeCaseWithRawSchema(t *testing.T) {
 	}
 
 	t.Run("empty optional fields are left out (E70)", func(t *testing.T) {
-		encodedEmptyRequest, err := json.Marshal(coreadapters.AgentRunRequest{RunID: "run-1"})
+		encodedEmptyRequest, err := json.Marshal(types.AgentRunRequest{RunID: "run-1"})
 		if err != nil {
 			t.Fatalf("expected no error, got %v", err)
 		}
-		encodedEmptyResult, err := json.Marshal(coreadapters.AgentRunResult{SessionID: "sess-1"})
+		encodedEmptyResult, err := json.Marshal(types.AgentRunResult{SessionID: "sess-1"})
 		if err != nil {
 			t.Fatalf("expected no error, got %v", err)
 		}

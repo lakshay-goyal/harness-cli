@@ -10,6 +10,7 @@ import (
 	"time"
 
 	verify "harness_cli/internal/services/verify"
+	"harness_cli/internal/types"
 
 	"harness_cli/internal/adapters/eventadapters"
 	"harness_cli/internal/apperrors/sharederrors"
@@ -24,8 +25,8 @@ import (
 // verifyLadderTrajectoryRig is a real event log and a real spec service on memory stores.
 type verifyLadderTrajectoryRig struct {
 	forgeStore      *storage.MemoryFileStore
-	eventRepository sharedrepositories.EventRepository
-	specService     design.SpecService
+	eventRepository types.EventRepository
+	specService     types.SpecService
 	spec            *designmodels.WorkflowSpec
 	specHash        string
 	eventCount      int
@@ -70,7 +71,7 @@ func (rig *verifyLadderTrajectoryRig) appendEvent(t *testing.T, runID string, ev
 func (rig *verifyLadderTrajectoryRig) appendRawEvent(t *testing.T, runID string, eventType string, data []byte) {
 	t.Helper()
 
-	event := eventadapters.Event{
+	event := types.Event{
 		At:            testutil.FixedTime.Add(time.Duration(rig.eventCount) * time.Second),
 		RunID:         runID,
 		Type:          eventType,
@@ -84,7 +85,7 @@ func (rig *verifyLadderTrajectoryRig) appendRawEvent(t *testing.T, runID string,
 }
 
 // collect runs the source for one node of the rig's spec.
-func (rig *verifyLadderTrajectoryRig) collect(t *testing.T, nodeID string) ([]verify.AgentTrajectory, error) {
+func (rig *verifyLadderTrajectoryRig) collect(t *testing.T, nodeID string) ([]types.AgentTrajectory, error) {
 	t.Helper()
 
 	source := verify.NewEventLogTrajectorySource(rig.eventRepository, rig.specService)
@@ -98,8 +99,8 @@ func (rig *verifyLadderTrajectoryRig) collect(t *testing.T, nodeID string) ([]ve
 }
 
 // verifyLadderToolCall is the payload of one tool_call event.
-func verifyLadderToolCall(toolUseID string) eventadapters.ToolCallData {
-	return eventadapters.ToolCallData{ToolUseID: toolUseID, ToolName: "Read", Input: json.RawMessage(`{"path":"inbox.json"}`)}
+func verifyLadderToolCall(toolUseID string) types.ToolCallData {
+	return types.ToolCallData{ToolUseID: toolUseID, ToolName: "Read", Input: json.RawMessage(`{"path":"inbox.json"}`)}
 }
 
 // T09 (R22, D14; spec E33, E36; finder E34): only this node's agent-eval runs of this spec hash are grouped, in first-seen order.
@@ -111,12 +112,12 @@ func TestEventLogTrajectorySourceGroupsOnlyThisNodesRunsForThisSpec(t *testing.T
 	rig.appendEvent(t, firstRunID, eventadapters.EventTypeToolCall, verifyLadderToolCall("t1"))
 	rig.appendEvent(t, verify.AgentEvalRunID(rig.specHash, "tri_age", "c9"), eventadapters.EventTypeToolCall, verifyLadderToolCall("x1"))
 	rig.appendEvent(t, verify.AgentEvalRunID(rig.specHash, "tri", "c7"), eventadapters.EventTypeToolCall, verifyLadderToolCall("y1"))
-	rig.appendEvent(t, firstRunID, eventadapters.EventTypeToolResult, eventadapters.ToolResultData{ToolUseID: "t1", Text: "[3 items]"})
+	rig.appendEvent(t, firstRunID, eventadapters.EventTypeToolResult, types.ToolResultData{ToolUseID: "t1", Text: "[3 items]"})
 	rig.appendEvent(t, "agent-eval-000000000000-triage-c1", eventadapters.EventTypeToolCall, verifyLadderToolCall("old"))
-	rig.appendEvent(t, secondRunID, eventadapters.EventTypeAssistantText, eventadapters.AssistantTextData{Text: "done"})
-	rig.appendEvent(t, firstRunID, eventadapters.EventTypeRunFinished, eventadapters.RunFinishedData{StopReason: "completed"})
+	rig.appendEvent(t, secondRunID, eventadapters.EventTypeAssistantText, types.AssistantTextData{Text: "done"})
+	rig.appendEvent(t, firstRunID, eventadapters.EventTypeRunFinished, types.RunFinishedData{StopReason: "completed"})
 	rig.appendEvent(t, "agent-eval-"+rig.specHash[:12]+"-triage-", eventadapters.EventTypeToolCall, verifyLadderToolCall("blank"))
-	rig.appendEvent(t, secondRunID, eventadapters.EventTypeRunFinished, eventadapters.RunFinishedData{StopReason: "max_turns"})
+	rig.appendEvent(t, secondRunID, eventadapters.EventTypeRunFinished, types.RunFinishedData{StopReason: "max_turns"})
 
 	triageTrajectories, triageErr := rig.collect(t, "triage")
 	triTrajectories, triErr := rig.collect(t, "tri")
@@ -150,16 +151,16 @@ func TestEventLogTrajectorySourceReadsOutcomeChecksAndFailsClosed(t *testing.T) 
 		rig := newVerifyLadderTrajectoryRig(t)
 		runID := verify.AgentEvalRunID(rig.specHash, "triage", "c1")
 		rig.appendEvent(t, runID, eventadapters.EventTypeToolCall, verifyLadderToolCall("t1"))
-		rig.appendEvent(t, runID, eventadapters.EventTypeRunFinished, eventadapters.RunFinishedData{StopReason: "completed"})
-		rig.appendEvent(t, runID, verify.OutcomeCheckEventType, verify.OutcomeCheckEventData{Assertion: "tracker has 3 rows", Passed: true})
-		rig.appendEvent(t, runID, verify.OutcomeCheckEventType, verify.OutcomeCheckEventData{Assertion: "no duplicate rows", Passed: false, Message: "row 2 twice"})
+		rig.appendEvent(t, runID, eventadapters.EventTypeRunFinished, types.RunFinishedData{StopReason: "completed"})
+		rig.appendEvent(t, runID, verify.OutcomeCheckEventType, types.OutcomeCheckEventData{Assertion: "tracker has 3 rows", Passed: true})
+		rig.appendEvent(t, runID, verify.OutcomeCheckEventType, types.OutcomeCheckEventData{Assertion: "no duplicate rows", Passed: false, Message: "row 2 twice"})
 
 		trajectories, err := rig.collect(t, "triage")
 
 		if err != nil || len(trajectories) != 1 {
 			t.Fatalf("expected one trajectory, got %+v and %v", trajectories, err)
 		}
-		expectedOutcome := verify.TrajectoryOutcome{Checked: true, Checks: []verify.OutcomeCheck{
+		expectedOutcome := types.TrajectoryOutcome{Checked: true, Checks: []types.OutcomeCheck{
 			{Assertion: "tracker has 3 rows", Passed: true},
 			{Assertion: "no duplicate rows", Passed: false, Message: "row 2 twice"},
 		}}
@@ -171,7 +172,7 @@ func TestEventLogTrajectorySourceReadsOutcomeChecksAndFailsClosed(t *testing.T) 
 	t.Run("no outcome events", func(t *testing.T) {
 		rig := newVerifyLadderTrajectoryRig(t)
 		runID := verify.AgentEvalRunID(rig.specHash, "triage", "c1")
-		rig.appendEvent(t, runID, eventadapters.EventTypeRunFinished, eventadapters.RunFinishedData{StopReason: "completed"})
+		rig.appendEvent(t, runID, eventadapters.EventTypeRunFinished, types.RunFinishedData{StopReason: "completed"})
 
 		trajectories, err := rig.collect(t, "triage")
 
@@ -196,7 +197,7 @@ func TestEventLogTrajectorySourceReadsOutcomeChecksAndFailsClosed(t *testing.T) 
 			rig := newVerifyLadderTrajectoryRig(t)
 			runID := verify.AgentEvalRunID(rig.specHash, "triage", "c1")
 			rig.appendEvent(t, runID, eventadapters.EventTypeToolCall, verifyLadderToolCall("t1"))
-			rig.appendEvent(t, runID, eventadapters.EventTypeRunFinished, eventadapters.RunFinishedData{StopReason: "completed"})
+			rig.appendEvent(t, runID, eventadapters.EventTypeRunFinished, types.RunFinishedData{StopReason: "completed"})
 			rig.appendRawEvent(t, runID, badRun.eventType, []byte(badRun.data))
 
 			trajectories, err := rig.collect(t, "triage")
@@ -208,7 +209,7 @@ func TestEventLogTrajectorySourceReadsOutcomeChecksAndFailsClosed(t *testing.T) 
 			if trajectory.InfraReason == "" {
 				t.Errorf("expected an infra reason")
 			}
-			onlyIdentity := verify.AgentTrajectory{RunID: runID, CaseID: "c1", InfraReason: trajectory.InfraReason}
+			onlyIdentity := types.AgentTrajectory{RunID: runID, CaseID: "c1", InfraReason: trajectory.InfraReason}
 			if !reflect.DeepEqual(trajectory, onlyIdentity) {
 				t.Errorf("expected only run id, case id and infra reason, got %+v", trajectory)
 			}
@@ -244,7 +245,7 @@ func TestEventLogTrajectorySourceReadsOutcomeChecksAndFailsClosed(t *testing.T) 
 		rig := newVerifyLadderTrajectoryRig(t)
 		for caseNumber := 1; caseNumber <= 60; caseNumber++ {
 			runID := verify.AgentEvalRunID(rig.specHash, "triage", fmt.Sprintf("c%02d", caseNumber))
-			rig.appendEvent(t, runID, eventadapters.EventTypeRunFinished, eventadapters.RunFinishedData{StopReason: "completed"})
+			rig.appendEvent(t, runID, eventadapters.EventTypeRunFinished, types.RunFinishedData{StopReason: "completed"})
 		}
 
 		trajectories, err := rig.collect(t, "triage")

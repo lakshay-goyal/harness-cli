@@ -12,6 +12,7 @@ import (
 	"time"
 
 	verify "harness_cli/internal/services/verify"
+	"harness_cli/internal/types"
 
 	"harness_cli/internal/apperrors/designerrors"
 	"harness_cli/internal/apperrors/sharederrors"
@@ -1408,12 +1409,12 @@ func TestVerifyReturnsTheReportAndTheVerdictError(t *testing.T) {
 
 	nilCases := []struct {
 		dependency string
-		clear      func(dependencies *verify.VerifyDependencies)
+		clear      func(dependencies *types.VerifyDependencies)
 	}{
-		{dependency: "PhaseService", clear: func(dependencies *verify.VerifyDependencies) { *dependencies = verify.VerifyDependencies{} }},
-		{dependency: "SimulationService", clear: func(dependencies *verify.VerifyDependencies) { dependencies.SimulationService = nil }},
-		{dependency: "Clock", clear: func(dependencies *verify.VerifyDependencies) { dependencies.Clock = nil }},
-		{dependency: "Logger", clear: func(dependencies *verify.VerifyDependencies) { dependencies.Logger = nil }},
+		{dependency: "PhaseService", clear: func(dependencies *types.VerifyDependencies) { *dependencies = types.VerifyDependencies{} }},
+		{dependency: "SimulationService", clear: func(dependencies *types.VerifyDependencies) { dependencies.SimulationService = nil }},
+		{dependency: "Clock", clear: func(dependencies *types.VerifyDependencies) { dependencies.Clock = nil }},
+		{dependency: "Logger", clear: func(dependencies *types.VerifyDependencies) { dependencies.Logger = nil }},
 	}
 	for _, nilCase := range nilCases {
 		t.Run("nil "+nilCase.dependency, func(t *testing.T) {

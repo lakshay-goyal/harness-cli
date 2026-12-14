@@ -11,6 +11,7 @@ import (
 	"time"
 
 	shared "harness_cli/internal/services/shared"
+	"harness_cli/internal/types"
 
 	"harness_cli/internal/apperrors/sharederrors"
 	"harness_cli/internal/cron"
@@ -50,7 +51,7 @@ func costTestMustProject(t *testing.T, spec *designmodels.WorkflowSpec) sharedmo
 }
 
 // costTestServiceWithClock builds the real service on the embedded prices with a clock at now.
-func costTestServiceWithClock(t *testing.T, now time.Time) shared.CostService {
+func costTestServiceWithClock(t *testing.T, now time.Time) types.CostService {
 	t.Helper()
 
 	service, err := shared.NewCostService(costTestMarshal(t, costTestPriceTable(t)), costTestClockAt(now))

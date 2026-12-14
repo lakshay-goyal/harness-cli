@@ -6,6 +6,8 @@ import (
 	"net/http"
 	"strconv"
 	"time"
+
+	"harness_cli/internal/types"
 )
 
 // OpenRouter addresses and limits of the key check.
@@ -23,21 +25,6 @@ const (
 	unexpectedStatusPrefix = "OpenRouter answered the key check with HTTP "
 )
 
-// KeyCheckResult is what OpenRouter said about a key.
-type KeyCheckResult struct {
-	// Accepted is true when OpenRouter knows the key (HTTP 200).
-	Accepted bool
-	// StatusCode is the HTTP status OpenRouter answered with.
-	StatusCode int
-}
-
-// KeyChecker asks OpenRouter whether an API key is valid.
-type KeyChecker interface {
-	// CheckKey returns Accepted false for a key OpenRouter refuses (401 or 403). Any other failure (no network,
-	// a timeout, another status) is an error: the key's validity is then unknown.
-	CheckKey(ctx context.Context, apiKey string) (KeyCheckResult, error)
-}
-
 // UnexpectedStatusError is returned when OpenRouter answers with a status that says nothing about the key.
 type UnexpectedStatusError struct {
 	StatusCode int
@@ -54,7 +41,7 @@ type keyChecker struct {
 
 // NewKeyChecker builds a checker that calls apiBaseURL + "/v1/key". Production passes APIBaseURL; tests pass
 // the address of a local test server. Redirects are not followed, so the key is never sent anywhere else.
-func NewKeyChecker(apiBaseURL string) KeyChecker {
+func NewKeyChecker(apiBaseURL string) types.KeyChecker {
 	return &keyChecker{
 		apiBaseURL: apiBaseURL,
 		httpClient: &http.Client{
@@ -65,34 +52,34 @@ func NewKeyChecker(apiBaseURL string) KeyChecker {
 }
 
 // CheckKey sends GET /v1/key with the key as a bearer token and reads only the status.
-func (checker *keyChecker) CheckKey(ctx context.Context, apiKey string) (KeyCheckResult, error) {
+func (checker *keyChecker) CheckKey(ctx context.Context, apiKey string) (types.KeyCheckResult, error) {
 	request, err := http.NewRequestWithContext(ctx, http.MethodGet, checker.apiBaseURL+keyCheckPath, http.NoBody)
 	if err != nil {
-		return KeyCheckResult{}, err
+		return types.KeyCheckResult{}, err
 	}
 	request.Header.Set(AuthorizationHeader, bearerPrefix+apiKey)
 
 	response, err := checker.httpClient.Do(request)
 	if err != nil {
-		return KeyCheckResult{}, err
+		return types.KeyCheckResult{}, err
 	}
 	defer response.Body.Close()
 	if _, err := io.Copy(io.Discard, io.LimitReader(response.Body, keyCheckMaxBodyBytes)); err != nil {
-		return KeyCheckResult{}, err
+		return types.KeyCheckResult{}, err
 	}
 
 	return resultForStatus(response.StatusCode)
 }
 
 // resultForStatus turns the HTTP status into a result: 200 accepted, 401 or 403 refused, anything else an error.
-func resultForStatus(statusCode int) (KeyCheckResult, error) {
+func resultForStatus(statusCode int) (types.KeyCheckResult, error) {
 	if statusCode == http.StatusOK {
-		return KeyCheckResult{Accepted: true, StatusCode: statusCode}, nil
+		return types.KeyCheckResult{Accepted: true, StatusCode: statusCode}, nil
 	}
 	if statusCode == statusUnauthorized || statusCode == statusForbidden {
-		return KeyCheckResult{Accepted: false, StatusCode: statusCode}, nil
+		return types.KeyCheckResult{Accepted: false, StatusCode: statusCode}, nil
 	}
-	return KeyCheckResult{}, &UnexpectedStatusError{StatusCode: statusCode}
+	return types.KeyCheckResult{}, &UnexpectedStatusError{StatusCode: statusCode}
 }
 
 // refuseRedirects stops the client at the first redirect and returns that response as it is.

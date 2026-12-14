@@ -12,13 +12,14 @@ import (
 	"harness_cli/internal/apperrors/sharederrors"
 	"harness_cli/internal/models/sharedmodels"
 	"harness_cli/internal/testutil"
+	"harness_cli/internal/types"
 )
 
 // sidecarCoreWriteInput is the tool input of the gate examples.
 const sidecarCoreWriteInput = `{"file_path":".forge/judge/x","content":"secret plan"}`
 
 // sidecarCoreGateRequestForRun is the builder request with a short tool list, so Bash is not allowed.
-func sidecarCoreGateRequestForRun() coreadapters.AgentRunRequest {
+func sidecarCoreGateRequestForRun() types.AgentRunRequest {
 	request := sidecarCoreBuilderRequest()
 	request.AllowedTools = []string{"Read", "Write"}
 	return request
@@ -34,14 +35,14 @@ func sidecarCoreRunWithGateSteps(t *testing.T, fixture *sidecarCoreFixture, step
 }
 
 // sidecarCoreGateDecisionEvents decodes the data of every gate_decision event, in order.
-func sidecarCoreGateDecisionEvents(t *testing.T, events []eventadapters.Event) []eventadapters.GateDecisionData {
+func sidecarCoreGateDecisionEvents(t *testing.T, events []types.Event) []types.GateDecisionData {
 	t.Helper()
-	decisionEvents := []eventadapters.GateDecisionData{}
+	decisionEvents := []types.GateDecisionData{}
 	for _, event := range events {
 		if event.Type != eventadapters.EventTypeGateDecision {
 			continue
 		}
-		var decisionData eventadapters.GateDecisionData
+		var decisionData types.GateDecisionData
 		decodeEventData(t, event, &decisionData)
 		decisionEvents = append(decisionEvents, decisionData)
 	}
@@ -191,7 +192,7 @@ func TestGateEmitsOneDecisionEventPerAnswer(t *testing.T) {
 	events := sink.recordedEvents()
 	assertEventTypes(t, events, []string{"run_started", "gate_decision", "gate_decision", "gate_decision", "usage", "run_finished"})
 	decisionEvents := sidecarCoreGateDecisionEvents(t, events)
-	expectedDecisions := []eventadapters.GateDecisionData{
+	expectedDecisions := []types.GateDecisionData{
 		{ToolName: "Write", Decision: "allow", Reason: "read is fine"},
 		{ToolName: "Write", Decision: "deny", Reason: "protected"},
 		{ToolName: "Write", Decision: "capture", Reason: "captured"},

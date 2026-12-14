@@ -14,9 +14,9 @@ import (
 	"harness_cli/internal/models/intakemodels"
 	"harness_cli/internal/models/sharedmodels"
 	"harness_cli/internal/requests"
-	"harness_cli/internal/services/shared"
 	"harness_cli/internal/storage"
 	"harness_cli/internal/testutil"
+	"harness_cli/internal/types"
 )
 
 // intakeRequireNotSignable fails unless err is ErrIntentNotSignable (exit 5) with exactly the problems.
@@ -290,7 +290,7 @@ func TestSignIntentRepairsGateAfterCrash(t *testing.T) {
 
 // T37 (R34): a failing signed save returns ErrSavingIntent and records no gate.
 func TestSignIntentSaveFailureRecordsNoGate(t *testing.T) {
-	harness := newTestIntakeService(t, intakeTestOptions{wrapStore: func(memoryStore *storage.MemoryFileStore) storage.FileStore {
+	harness := newTestIntakeService(t, intakeTestOptions{wrapStore: func(memoryStore *storage.MemoryFileStore) types.FileStore {
 		return intakeIntentWriteFailingStore{MemoryFileStore: memoryStore}
 	}})
 	harness.saveIntent(t, intakeSignableIntent())
@@ -386,12 +386,12 @@ func TestSignIntentReturnsRecipeErrorsUnchanged(t *testing.T) {
 func TestSignIntentRepairsGateWhenPhaseIsPendingOrBlocked(t *testing.T) {
 	testCases := []struct {
 		name    string
-		prepare func(t *testing.T, phaseService shared.PhaseService)
+		prepare func(t *testing.T, phaseService types.PhaseService)
 	}{
-		{name: "pending", prepare: func(t *testing.T, phaseService shared.PhaseService) {
+		{name: "pending", prepare: func(t *testing.T, phaseService types.PhaseService) {
 			t.Helper()
 		}},
-		{name: "blocked", prepare: func(t *testing.T, phaseService shared.PhaseService) {
+		{name: "blocked", prepare: func(t *testing.T, phaseService types.PhaseService) {
 			t.Helper()
 
 			requireNoError(t, phaseService.StartPhase(sharedmodels.PhaseIntake), "starting intake")
@@ -425,7 +425,7 @@ func TestSignIntentRepairsGateWhenPhaseIsPendingOrBlocked(t *testing.T) {
 // T68 (R34, D12, E-43): a phase failure after the signed save is returned; the next sign repairs the gate.
 func TestSignIntentPhaseFailureAfterSaveIsRepairedLater(t *testing.T) {
 	failingStore := &intakeAuditAppendFailingStore{}
-	harness := newTestIntakeService(t, intakeTestOptions{wrapStore: func(memoryStore *storage.MemoryFileStore) storage.FileStore {
+	harness := newTestIntakeService(t, intakeTestOptions{wrapStore: func(memoryStore *storage.MemoryFileStore) types.FileStore {
 		failingStore.MemoryFileStore = memoryStore
 		return failingStore
 	}})

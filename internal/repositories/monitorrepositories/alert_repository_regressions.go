@@ -9,30 +9,18 @@ import (
 
 	"harness_cli/internal/apperrors/monitorerrors"
 	"harness_cli/internal/models/monitormodels"
-	"harness_cli/internal/storage"
+	"harness_cli/internal/types"
 )
 
 // The reasons ErrRegressionFixtureCorrupt gives.
 const regressionFixtureVersionUnknownReason = "schema_version is missing or not 1"
 
-// RegressionFixtureRepository saves and loads regressions/<run-id>.json.
-type RegressionFixtureRepository interface {
-	// SaveRegressionFixture writes the fixture atomically as indented JSON and returns "regressions/<run-id>.json".
-	// A run id that could leave the regressions folder (empty, ".", "..", "/" or "\") is refused before any write.
-	SaveRegressionFixture(fixture *monitormodels.RegressionFixture) (path string, err error)
-	// FindRegressionFixture returns an fs.ErrNotExist error when the fixture is missing, and
-	// ErrRegressionFixtureCorrupt for bad JSON or a schema version other than 1.
-	FindRegressionFixture(runID string) (*monitormodels.RegressionFixture, error)
-	// ListRegressionFixtureRunIDs returns the run ids of regressions/*.json, sorted. A missing folder is empty.
-	ListRegressionFixtureRunIDs() ([]string, error)
-}
-
 type regressionFixtureRepository struct {
-	fileStore storage.FileStore
+	fileStore types.FileStore
 }
 
 // NewRegressionFixtureRepository creates a RegressionFixtureRepository on top of any FileStore.
-func NewRegressionFixtureRepository(fileStore storage.FileStore) RegressionFixtureRepository {
+func NewRegressionFixtureRepository(fileStore types.FileStore) types.RegressionFixtureRepository {
 	return &regressionFixtureRepository{fileStore: fileStore}
 }
 

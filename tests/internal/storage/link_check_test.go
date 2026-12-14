@@ -8,10 +8,11 @@ import (
 	"testing"
 
 	storage "harness_cli/internal/storage"
+	"harness_cli/internal/types"
 )
 
 // Both a real local store and the no-links wrapper answer IsSymbolicLink.
-var _ storage.LinkCheckingFileStore = (*storage.LocalFileStore)(nil)
+var _ types.LinkCheckingFileStore = (*storage.LocalFileStore)(nil)
 
 // T23 (R04.11): IsSymbolicLink looks at the path itself and never follows it.
 func TestLocalFileStoreIsSymbolicLinkSeesTheLinkItself(t *testing.T) {
@@ -119,7 +120,7 @@ func TestLocalFileStoreIsSymbolicLinkReturnsOtherLstatErrors(t *testing.T) {
 
 // noLinkCheckFileStore is a FileStore with no IsSymbolicLink method (storage tests cannot import testutil).
 type noLinkCheckFileStore struct {
-	storage.FileStore
+	types.FileStore
 }
 
 // T25 (R04.11, E30): link checkers come back as the same value; other stores report no link and still read.
@@ -130,10 +131,10 @@ func TestAsLinkCheckingFileStoreKeepsLinkCheckersAndReportsNoLinkForOthers(t *te
 		t.Fatalf("arrange: %v", err)
 	}
 
-	if storage.AsLinkCheckingFileStore(localStore) != storage.LinkCheckingFileStore(localStore) {
+	if storage.AsLinkCheckingFileStore(localStore) != types.LinkCheckingFileStore(localStore) {
 		t.Error("expected the local store back as the same value")
 	}
-	for name, otherStore := range map[string]storage.FileStore{
+	for name, otherStore := range map[string]types.FileStore{
 		"memory store":      memoryStore,
 		"fake without link": noLinkCheckFileStore{FileStore: memoryStore},
 	} {

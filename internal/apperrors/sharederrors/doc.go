@@ -1,4 +1,4 @@
-// Package sharederrors holds the errors every phase can return: exit codes, the error interfaces, validation, project, phase,
+// Package sharederrors holds the errors every phase can return: exit codes, validation, project, phase,
 // profile, policy, cost, cron, prompter and sidecar errors.
 //
 // Rules (see docs/architecture/errors-and-validation.md):

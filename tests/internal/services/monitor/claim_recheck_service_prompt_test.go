@@ -8,7 +8,7 @@ import (
 	"strings"
 	"testing"
 
-	monitor "harness_cli/internal/services/monitor"
+	"harness_cli/internal/types"
 
 	"harness_cli/internal/assets"
 	"harness_cli/internal/models/researchmodels"
@@ -65,7 +65,7 @@ func TestBuildClaimRecheckRequestUsesResearcherProfileAndMarksDataUntrusted(t *t
 	claim.Sources[0].Quote = claimRecheckTestQuoteMarker
 	fixture := newClaimRecheckFixture(t, []researchmodels.Claim{claim}, nil)
 
-	if _, err := fixture.service().RecheckClaims(context.Background(), monitor.ClaimRecheckRequest{}); err != nil {
+	if _, err := fixture.service().RecheckClaims(context.Background(), types.ClaimRecheckRequest{}); err != nil {
 		t.Fatalf("expected the re-check to succeed, got %v", err)
 	}
 
@@ -108,7 +108,7 @@ func TestBuildClaimRecheckRequestPrefersTheSettingsTokenBudget(t *testing.T) {
 	fixture := newClaimRecheckFixture(t, []researchmodels.Claim{claimRecheckTestDueClaim("C7", claimRecheckTestOldText)}, nil)
 	fixture.settings.TokenBudget = 777
 
-	if _, err := fixture.service().RecheckClaims(context.Background(), monitor.ClaimRecheckRequest{}); err != nil {
+	if _, err := fixture.service().RecheckClaims(context.Background(), types.ClaimRecheckRequest{}); err != nil {
 		t.Fatalf("expected success, got %v", err)
 	}
 
@@ -122,7 +122,7 @@ func TestBuildClaimRecheckRequestGivesEveryClaimItsOwnRunID(t *testing.T) {
 	claims := []researchmodels.Claim{claimRecheckTestDueClaim("C1", "first"), claimRecheckTestDueClaim("C2", "second")}
 	fixture := newClaimRecheckFixture(t, claims, nil)
 
-	if _, err := fixture.service().RecheckClaims(context.Background(), monitor.ClaimRecheckRequest{}); err != nil {
+	if _, err := fixture.service().RecheckClaims(context.Background(), types.ClaimRecheckRequest{}); err != nil {
 		t.Fatalf("expected success, got %v", err)
 	}
 
@@ -137,7 +137,7 @@ func TestBuildClaimRecheckRequestEscapesClaimTextThatClosesTheDataTag(t *testing
 	claim := claimRecheckTestDueClaim("C7", hostileText)
 	fixture := newClaimRecheckFixture(t, []researchmodels.Claim{claim}, nil)
 
-	if _, err := fixture.service().RecheckClaims(context.Background(), monitor.ClaimRecheckRequest{}); err != nil {
+	if _, err := fixture.service().RecheckClaims(context.Background(), types.ClaimRecheckRequest{}); err != nil {
 		t.Fatalf("expected success, got %v", err)
 	}
 

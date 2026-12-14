@@ -14,7 +14,7 @@ import (
 	"harness_cli/internal/models/sharedmodels"
 	"harness_cli/internal/models/verifymodels"
 	"harness_cli/internal/requests"
-	"harness_cli/internal/services/simulate"
+	"harness_cli/internal/types"
 )
 
 // maxTimelineLinesInText is how many "it would …" lines text mode prints; --json has all of them.
@@ -24,7 +24,7 @@ const maxTimelineLinesInText = 50
 const defaultSimulationSeedFlag int64 = 1
 
 // NewSimulateCommand builds `forge simulate [--window W] [--faults] [--seed N] [--json]`.
-func NewSimulateCommand(simulationService simulate.SimulationService) *cobra.Command {
+func NewSimulateCommand(simulationService types.SimulationService) *cobra.Command {
 	var window string
 	var faults bool
 	var seed int64

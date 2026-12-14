@@ -12,6 +12,7 @@ import (
 	"time"
 
 	shared "harness_cli/internal/services/shared"
+	"harness_cli/internal/types"
 
 	"harness_cli/internal/apperrors/sharederrors"
 	"harness_cli/internal/models/sharedmodels"
@@ -32,7 +33,7 @@ const (
 )
 
 // newTestPhaseService builds a real phase service on top of any FileStore.
-func newTestPhaseService(fileStore storage.FileStore, currentTime func() time.Time) shared.PhaseService {
+func newTestPhaseService(fileStore types.FileStore, currentTime func() time.Time) types.PhaseService {
 	projectRepository := sharedrepositories.NewProjectRepository(fileStore)
 	auditRepository := sharedrepositories.NewAuditRepository(fileStore)
 	return shared.NewPhaseService(projectRepository, auditRepository, testutil.DiscardLogger(), currentTime)
@@ -199,7 +200,7 @@ func requireGateNotApproved(t *testing.T, err error, latestDecision string) {
 }
 
 // loadStoredState reads state.json back through a fresh repository.
-func loadStoredState(t *testing.T, fileStore storage.FileStore) *sharedmodels.ProjectState {
+func loadStoredState(t *testing.T, fileStore types.FileStore) *sharedmodels.ProjectState {
 	t.Helper()
 
 	state, err := sharedrepositories.NewProjectRepository(fileStore).FindProjectState()
@@ -208,7 +209,7 @@ func loadStoredState(t *testing.T, fileStore storage.FileStore) *sharedmodels.Pr
 }
 
 // readStoredBytes returns the raw bytes of a stored file, or nil when it does not exist.
-func readStoredBytes(t *testing.T, fileStore storage.FileStore, fileName string) []byte {
+func readStoredBytes(t *testing.T, fileStore types.FileStore, fileName string) []byte {
 	t.Helper()
 
 	data, err := fileStore.ReadFile(fileName)
@@ -220,7 +221,7 @@ func readStoredBytes(t *testing.T, fileStore storage.FileStore, fileName string)
 }
 
 // requireStoredBytesUnchanged fails when a stored file differs from what it was before the action.
-func requireStoredBytesUnchanged(t *testing.T, fileStore storage.FileStore, fileName string, before []byte) {
+func requireStoredBytesUnchanged(t *testing.T, fileStore types.FileStore, fileName string, before []byte) {
 	t.Helper()
 
 	if after := readStoredBytes(t, fileStore, fileName); !bytes.Equal(after, before) {
@@ -229,7 +230,7 @@ func requireStoredBytesUnchanged(t *testing.T, fileStore storage.FileStore, file
 }
 
 // listStoredAudit reads audit.jsonl back through a fresh repository.
-func listStoredAudit(t *testing.T, fileStore storage.FileStore) []sharedmodels.AuditEntry {
+func listStoredAudit(t *testing.T, fileStore types.FileStore) []sharedmodels.AuditEntry {
 	t.Helper()
 
 	entries, err := sharedrepositories.NewAuditRepository(fileStore).FindAuditEntries()
@@ -265,14 +266,14 @@ func newVersionTwoState(lastPassed sharedmodels.ProjectPhase) *sharedmodels.Proj
 }
 
 // saveState stores a hand-made state, the way a hand edit or an old run would leave it.
-func saveState(t *testing.T, fileStore storage.FileStore, state *sharedmodels.ProjectState) {
+func saveState(t *testing.T, fileStore types.FileStore, state *sharedmodels.ProjectState) {
 	t.Helper()
 
 	requireNoError(t, sharedrepositories.NewProjectRepository(fileStore).SaveProjectState(state), "saving the test state")
 }
 
 // writeRawFile stores raw bytes under a file name.
-func writeRawFile(t *testing.T, fileStore storage.FileStore, fileName string, content string) {
+func writeRawFile(t *testing.T, fileStore types.FileStore, fileName string, content string) {
 	t.Helper()
 
 	requireNoError(t, fileStore.WriteFile(fileName, []byte(content)), "writing "+fileName)
@@ -289,7 +290,7 @@ func gateDecision(decision string) sharedmodels.GateRecord {
 }
 
 // approveAndCompleteIntake starts intake, approves its gate and completes it.
-func approveAndCompleteIntake(t *testing.T, service shared.PhaseService) {
+func approveAndCompleteIntake(t *testing.T, service types.PhaseService) {
 	t.Helper()
 
 	requireNoError(t, service.StartPhase(sharedmodels.PhaseIntake), "starting intake")
@@ -573,12 +574,12 @@ func TestCompletePhaseWithApprovedGateMarksItPassed(t *testing.T) {
 func TestCompletePhaseWithoutApprovalForThisRunReturnsGateNotApproved(t *testing.T) {
 	testCases := []struct {
 		name                   string
-		arrange                func(t *testing.T, service shared.PhaseService, clock *testClock)
+		arrange                func(t *testing.T, service types.PhaseService, clock *testClock)
 		expectedLatestDecision string
 	}{
 		{
 			name: "no record",
-			arrange: func(t *testing.T, service shared.PhaseService, clock *testClock) {
+			arrange: func(t *testing.T, service types.PhaseService, clock *testClock) {
 				t.Helper()
 
 				requireNoError(t, service.StartPhase(sharedmodels.PhaseIntake), "starting intake")
@@ -587,7 +588,7 @@ func TestCompletePhaseWithoutApprovalForThisRunReturnsGateNotApproved(t *testing
 		},
 		{
 			name: "rejected",
-			arrange: func(t *testing.T, service shared.PhaseService, clock *testClock) {
+			arrange: func(t *testing.T, service types.PhaseService, clock *testClock) {
 				t.Helper()
 
 				requireNoError(t, service.StartPhase(sharedmodels.PhaseIntake), "starting intake")
@@ -597,7 +598,7 @@ func TestCompletePhaseWithoutApprovalForThisRunReturnsGateNotApproved(t *testing
 		},
 		{
 			name: "approved then rejected",
-			arrange: func(t *testing.T, service shared.PhaseService, clock *testClock) {
+			arrange: func(t *testing.T, service types.PhaseService, clock *testClock) {
 				t.Helper()
 
 				requireNoError(t, service.StartPhase(sharedmodels.PhaseIntake), "starting intake")
@@ -609,7 +610,7 @@ func TestCompletePhaseWithoutApprovalForThisRunReturnsGateNotApproved(t *testing
 		},
 		{
 			name: "approved in an earlier run",
-			arrange: func(t *testing.T, service shared.PhaseService, clock *testClock) {
+			arrange: func(t *testing.T, service types.PhaseService, clock *testClock) {
 				t.Helper()
 
 				approveAndCompleteIntake(t, service)
@@ -656,30 +657,30 @@ func TestCompletePhaseMonitorNeedsNoGate(t *testing.T) {
 func TestCompleteOrBlockPhaseWhenNotRunningReturnsPhaseNotRunning(t *testing.T) {
 	testCases := []struct {
 		name           string
-		arrange        func(t *testing.T, service shared.PhaseService)
-		act            func(service shared.PhaseService) error
+		arrange        func(t *testing.T, service types.PhaseService)
+		act            func(service types.PhaseService) error
 		expectedStatus string
 	}{
 		{
 			name: "complete a pending phase",
-			arrange: func(t *testing.T, service shared.PhaseService) {
+			arrange: func(t *testing.T, service types.PhaseService) {
 				t.Helper()
 			},
-			act:            func(service shared.PhaseService) error { return service.CompletePhase(sharedmodels.PhaseIntake) },
+			act:            func(service types.PhaseService) error { return service.CompletePhase(sharedmodels.PhaseIntake) },
 			expectedStatus: "pending",
 		},
 		{
 			name:           "complete a passed phase twice",
 			arrange:        approveAndCompleteIntake,
-			act:            func(service shared.PhaseService) error { return service.CompletePhase(sharedmodels.PhaseIntake) },
+			act:            func(service types.PhaseService) error { return service.CompletePhase(sharedmodels.PhaseIntake) },
 			expectedStatus: "passed",
 		},
 		{
 			name: "block a pending phase",
-			arrange: func(t *testing.T, service shared.PhaseService) {
+			arrange: func(t *testing.T, service types.PhaseService) {
 				t.Helper()
 			},
-			act: func(service shared.PhaseService) error {
+			act: func(service types.PhaseService) error {
 				return service.BlockPhase(sharedmodels.PhaseIntake, "no sources")
 			},
 			expectedStatus: "pending",
@@ -885,7 +886,7 @@ func TestBlockOrStartPhaseWhenAuditAppendFailsLeavesStateUnchanged(t *testing.T)
 	testCases := []struct {
 		name    string
 		arrange func(t *testing.T, fileStore *storage.MemoryFileStore)
-		act     func(service shared.PhaseService) error
+		act     func(service types.PhaseService) error
 	}{
 		{
 			name: "BlockPhase",
@@ -896,7 +897,7 @@ func TestBlockOrStartPhaseWhenAuditAppendFailsLeavesStateUnchanged(t *testing.T)
 				state.Phases[sharedmodels.PhaseIntake] = runningPhase(testutil.FixedTime)
 				saveState(t, fileStore, state)
 			},
-			act: func(service shared.PhaseService) error {
+			act: func(service types.PhaseService) error {
 				return service.BlockPhase(sharedmodels.PhaseIntake, "no sources")
 			},
 		},
@@ -907,7 +908,7 @@ func TestBlockOrStartPhaseWhenAuditAppendFailsLeavesStateUnchanged(t *testing.T)
 
 				saveState(t, fileStore, newVersionTwoState(sharedmodels.PhaseDesign))
 			},
-			act: func(service shared.PhaseService) error { return service.StartPhase(sharedmodels.PhaseResearch) },
+			act: func(service types.PhaseService) error { return service.StartPhase(sharedmodels.PhaseResearch) },
 		},
 	}
 
@@ -1011,25 +1012,25 @@ func TestListAuditReturnsEntriesInOrderOrLoadingError(t *testing.T) {
 func TestPhaseServiceWithoutProjectReturnsProjectNotFound(t *testing.T) {
 	testCases := []struct {
 		name string
-		act  func(service shared.PhaseService) error
+		act  func(service types.PhaseService) error
 	}{
-		{name: "CurrentState", act: func(service shared.PhaseService) error {
+		{name: "CurrentState", act: func(service types.PhaseService) error {
 			_, err := service.CurrentState()
 			return err
 		}},
-		{name: "StartPhase", act: func(service shared.PhaseService) error { return service.StartPhase(sharedmodels.PhaseIntake) }},
-		{name: "RecordGate", act: func(service shared.PhaseService) error {
+		{name: "StartPhase", act: func(service types.PhaseService) error { return service.StartPhase(sharedmodels.PhaseIntake) }},
+		{name: "RecordGate", act: func(service types.PhaseService) error {
 			return service.RecordGate(gateDecision(sharedmodels.GateDecisionApproved))
 		}},
-		{name: "CompletePhase", act: func(service shared.PhaseService) error { return service.CompletePhase(sharedmodels.PhaseIntake) }},
-		{name: "BlockPhase", act: func(service shared.PhaseService) error {
+		{name: "CompletePhase", act: func(service types.PhaseService) error { return service.CompletePhase(sharedmodels.PhaseIntake) }},
+		{name: "BlockPhase", act: func(service types.PhaseService) error {
 			return service.BlockPhase(sharedmodels.PhaseIntake, "no sources")
 		}},
-		{name: "AddBuildCost", act: func(service shared.PhaseService) error { return service.AddBuildCost(0.25) }},
-		{name: "AppendAudit", act: func(service shared.PhaseService) error {
+		{name: "AddBuildCost", act: func(service types.PhaseService) error { return service.AddBuildCost(0.25) }},
+		{name: "AppendAudit", act: func(service types.PhaseService) error {
 			return service.AppendAudit(sharedmodels.AuditEntry{Kind: "gap_override", By: "user"})
 		}},
-		{name: "ListAudit", act: func(service shared.PhaseService) error {
+		{name: "ListAudit", act: func(service types.PhaseService) error {
 			_, err := service.ListAudit()
 			return err
 		}},
@@ -1054,11 +1055,11 @@ func TestPhaseServiceWithoutProjectReturnsProjectNotFound(t *testing.T) {
 func TestPhaseServiceRejectsUnknownPhase(t *testing.T) {
 	testCases := []struct {
 		name string
-		act  func(service shared.PhaseService) error
+		act  func(service types.PhaseService) error
 	}{
-		{name: "StartPhase", act: func(service shared.PhaseService) error { return service.StartPhase("review") }},
-		{name: "CompletePhase", act: func(service shared.PhaseService) error { return service.CompletePhase("review") }},
-		{name: "BlockPhase", act: func(service shared.PhaseService) error { return service.BlockPhase("review", "no sources") }},
+		{name: "StartPhase", act: func(service types.PhaseService) error { return service.StartPhase("review") }},
+		{name: "CompletePhase", act: func(service types.PhaseService) error { return service.CompletePhase("review") }},
+		{name: "BlockPhase", act: func(service types.PhaseService) error { return service.BlockPhase("review", "no sources") }},
 	}
 
 	for _, testCase := range testCases {
@@ -1517,7 +1518,7 @@ func TestStateSaveFailureAfterAuditAppendLeavesStateUnchanged(t *testing.T) {
 	testCases := []struct {
 		name              string
 		arrange           func(t *testing.T, fileStore *storage.MemoryFileStore)
-		act               func(service shared.PhaseService) error
+		act               func(service types.PhaseService) error
 		expectedAuditKind string
 	}{
 		{
@@ -1529,7 +1530,7 @@ func TestStateSaveFailureAfterAuditAppendLeavesStateUnchanged(t *testing.T) {
 				state.Phases[sharedmodels.PhaseIntake] = runningPhase(testutil.FixedTime)
 				saveState(t, fileStore, state)
 			},
-			act: func(service shared.PhaseService) error {
+			act: func(service types.PhaseService) error {
 				return service.BlockPhase(sharedmodels.PhaseIntake, "no sources")
 			},
 			expectedAuditKind: sharedmodels.AuditKindPhaseBlocked,
@@ -1541,7 +1542,7 @@ func TestStateSaveFailureAfterAuditAppendLeavesStateUnchanged(t *testing.T) {
 
 				saveState(t, fileStore, newVersionTwoState(sharedmodels.PhaseDesign))
 			},
-			act:               func(service shared.PhaseService) error { return service.StartPhase(sharedmodels.PhaseResearch) },
+			act:               func(service types.PhaseService) error { return service.StartPhase(sharedmodels.PhaseResearch) },
 			expectedAuditKind: sharedmodels.AuditKindPhasesMarkedStale,
 		},
 	}
@@ -1621,7 +1622,7 @@ func TestPhaseErrorsCarryTheContractErrorCodes(t *testing.T) {
 
 	for _, testCase := range testCases {
 		t.Run(testCase.name, func(t *testing.T) {
-			codedError, hasErrorCode := testCase.err.(sharederrors.ErrorCoder)
+			codedError, hasErrorCode := testCase.err.(types.ErrorCoder)
 
 			if !hasErrorCode {
 				t.Fatalf("expected %T to have ErrorCode()", testCase.err)

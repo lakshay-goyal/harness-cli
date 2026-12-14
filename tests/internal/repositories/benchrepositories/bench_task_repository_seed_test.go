@@ -27,6 +27,7 @@ import (
 	"harness_cli/internal/services/simulate"
 	"harness_cli/internal/storage"
 	"harness_cli/internal/testutil"
+	"harness_cli/internal/types"
 )
 
 // benchSeedOracleCheck is the part of one seed oracle check that §4.4 fixes.
@@ -112,7 +113,7 @@ var benchSeedExpectedRequirements = map[string][]benchSeedExpectedRequirement{
 var benchSeedWindowPattern = regexp.MustCompile(`^[1-9][0-9]*d$`)
 
 // benchSeedRepository returns the repository over the embedded seed tasks.
-func benchSeedRepository() benchrepositories.BenchTaskRepository {
+func benchSeedRepository() types.BenchTaskRepository {
 	return benchrepositories.NewBenchTaskRepository(assets.BenchTaskFiles, assets.BenchTaskDirectory)
 }
 
@@ -157,7 +158,7 @@ func benchSeedHasWriteNode(spec *designmodels.WorkflowSpec, connector string, op
 }
 
 // benchSeedIsExactlyZeroInTotal says whether the parsed rules are the one rule "exactly 0 … in total".
-func benchSeedIsExactlyZeroInTotal(rules []simulate.LedgerRule) bool {
+func benchSeedIsExactlyZeroInTotal(rules []types.LedgerRule) bool {
 	return len(rules) == 1 && rules[0].Kind == simulate.LedgerRuleExactlyInTotal && rules[0].Count == 0
 }
 
@@ -808,7 +809,7 @@ func benchSeedCountRuns(t *testing.T, task *benchmodels.BenchTask) int {
 }
 
 // benchSeedCheckRuleValue checks one parsed rule of a new task against the persona's answers and the cron runs (D07, D09).
-func benchSeedCheckRuleValue(t *testing.T, task *benchmodels.BenchTask, check benchmodels.BenchOracleCheck, rule simulate.LedgerRule, answers string) {
+func benchSeedCheckRuleValue(t *testing.T, task *benchmodels.BenchTask, check benchmodels.BenchOracleCheck, rule types.LedgerRule, answers string) {
 	t.Helper()
 	switch rule.Kind {
 	case simulate.LedgerRuleAtMostPerDay, simulate.LedgerRuleExactlyPerDay:

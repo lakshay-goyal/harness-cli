@@ -6,6 +6,7 @@ import (
 	"testing"
 
 	lintrules "harness_cli/internal/services/lintrules"
+	"harness_cli/internal/types"
 
 	"harness_cli/internal/models/designmodels"
 	"harness_cli/internal/models/intakemodels"
@@ -44,7 +45,7 @@ func dataEgressRunCases(t *testing.T, testCases []dataEgressTestCase) {
 	for _, testCase := range testCases {
 		t.Run(testCase.name, func(t *testing.T) {
 			rule := lintrules.NewDataEgressRule()
-			input := lintrules.LintInput{Spec: policyInlineSpec([]designmodels.SpecNode{testCase.node}, nil)}
+			input := types.LintInput{Spec: policyInlineSpec([]designmodels.SpecNode{testCase.node}, nil)}
 
 			findings := policyCheckWithoutPanic(t, rule, input)
 
@@ -80,7 +81,7 @@ func dataEgressHostName(labelLengths []int) string {
 }
 
 // dataEgressQuotingInput is an input on which all six rules report something about a node whose id has an escape byte.
-func dataEgressQuotingInput() lintrules.LintInput {
+func dataEgressQuotingInput() types.LintInput {
 	intent := testutil.NewXPostingIntent()
 	intent.Autonomy = intakemodels.AutonomyDraftOnly
 	node := designmodels.SpecNode{
@@ -92,7 +93,7 @@ func dataEgressQuotingInput() lintrules.LintInput {
 		RateLimit: "not-a-claim",
 		Covers:    []string{"S\x1bC"},
 	}
-	return lintrules.LintInput{
+	return types.LintInput{
 		Spec:   policyInlineSpec([]designmodels.SpecNode{node}, nil),
 		Intent: intent,
 		Claims: testutil.NewXPostingClaims(),
@@ -102,7 +103,7 @@ func dataEgressQuotingInput() lintrules.LintInput {
 
 // dataEgressBusyInput is the x-posting input with several problems, unsorted claims and a filled test index,
 // so a rule that sorted or edited its input would show it. Each call builds a new, equal input.
-func dataEgressBusyInput(t *testing.T) lintrules.LintInput {
+func dataEgressBusyInput(t *testing.T) types.LintInput {
 	t.Helper()
 
 	input := policyTestInput(t, "lint_l0_05_literal_secret.yaml")
@@ -264,14 +265,14 @@ func TestPolicyRulesNeverPanicOnNilOrEmptySpecs(t *testing.T) {
 	specWithNilLists := &designmodels.WorkflowSpec{Nodes: []designmodels.SpecNode{{ID: "publish", Kind: designmodels.NodeKindAction, Effects: designmodels.NodeEffectExternalWrite, RateLimit: "research://claims/C7"}}}
 	testCases := []struct {
 		name  string
-		input lintrules.LintInput
+		input types.LintInput
 	}{
-		{name: "nil spec without intent", input: lintrules.LintInput{}},
-		{name: "nil spec with intent", input: lintrules.LintInput{Intent: testutil.NewXPostingIntent(), Now: testutil.FixedTime}},
-		{name: "nil spec with a draft-only intent", input: lintrules.LintInput{Intent: &intakemodels.IntentContract{Autonomy: intakemodels.AutonomyDraftOnly}}},
-		{name: "empty spec", input: lintrules.LintInput{Spec: &designmodels.WorkflowSpec{}, Intent: testutil.NewXPostingIntent()}},
-		{name: "empty node list", input: lintrules.LintInput{Spec: policyInlineSpec([]designmodels.SpecNode{}, nil), Intent: testutil.NewXPostingIntent()}},
-		{name: "node with nil lists and maps", input: lintrules.LintInput{Spec: specWithNilLists, Intent: &intakemodels.IntentContract{Autonomy: intakemodels.AutonomyApproveEach}}},
+		{name: "nil spec without intent", input: types.LintInput{}},
+		{name: "nil spec with intent", input: types.LintInput{Intent: testutil.NewXPostingIntent(), Now: testutil.FixedTime}},
+		{name: "nil spec with a draft-only intent", input: types.LintInput{Intent: &intakemodels.IntentContract{Autonomy: intakemodels.AutonomyDraftOnly}}},
+		{name: "empty spec", input: types.LintInput{Spec: &designmodels.WorkflowSpec{}, Intent: testutil.NewXPostingIntent()}},
+		{name: "empty node list", input: types.LintInput{Spec: policyInlineSpec([]designmodels.SpecNode{}, nil), Intent: testutil.NewXPostingIntent()}},
+		{name: "node with nil lists and maps", input: types.LintInput{Spec: specWithNilLists, Intent: &intakemodels.IntentContract{Autonomy: intakemodels.AutonomyApproveEach}}},
 	}
 
 	for _, testCase := range testCases {

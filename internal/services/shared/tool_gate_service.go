@@ -13,6 +13,7 @@ import (
 
 	"harness_cli/internal/apperrors/sharederrors"
 	"harness_cli/internal/models/sharedmodels"
+	"harness_cli/internal/types"
 )
 
 // Pattern paths name the project root "." and the forge folder ".forge", wherever the forge folder lives.
@@ -24,22 +25,10 @@ const (
 	homeFolderPrefix       = "~"  // the SDK's file tools expand a leading "~" (and "~user") to a home folder
 )
 
-// ToolGateService decides every agent tool call. It never returns an error: any failure is a deny.
-type ToolGateService interface {
-	// DecideToolCall answers allow, deny or capture for one tool call, and logs the answer.
-	DecideToolCall(request sharedmodels.ToolCallRequest) sharedmodels.ToolCallDecision
-}
-
-// ToolGateSettings are the two folders paths are checked against. Both must be absolute.
-type ToolGateSettings struct {
-	ProjectDirectory string // FORGE_PROJECT_DIR made absolute; the agent's working directory
-	ForgeDirectory   string // FORGE_DIR made absolute; what ".forge/" means in patterns
-}
-
 // toolGateService holds no mutable state and caches nothing, so several goroutines may call it at once.
 type toolGateService struct {
-	profileService  ProfileService
-	settings        ToolGateSettings
+	profileService  types.ProfileService
+	settings        types.ToolGateSettings
 	resolveRealPath func(absolutePath string) (string, error)
 	logger          *slog.Logger
 }
@@ -54,11 +43,11 @@ type toolTarget struct {
 // NewToolGateService is the factory for ToolGateService. resolveRealPath is ResolveExistingPath in
 // production and a fake in tests, like the injected clock of the project service.
 func NewToolGateService(
-	profileService ProfileService,
-	settings ToolGateSettings,
+	profileService types.ProfileService,
+	settings types.ToolGateSettings,
 	resolveRealPath func(absolutePath string) (string, error),
 	logger *slog.Logger,
-) ToolGateService {
+) types.ToolGateService {
 	return &toolGateService{
 		profileService:  profileService,
 		settings:        settings,
@@ -225,7 +214,7 @@ func (gate *toolGateService) checkSymbolicLinks(toolName string, target toolTarg
 // folder, ".forge/…" for the forge folder. inside is false for anything outside both, for a NUL byte,
 // for a path that starts with "~" (the tool would read the home folder instead), and for a ".forge"
 // first segment (any case) in the project while the forge folder lives elsewhere.
-func ClassifyTargetPath(settings ToolGateSettings, targetPath string) (patternPath string, inside bool) {
+func ClassifyTargetPath(settings types.ToolGateSettings, targetPath string) (patternPath string, inside bool) {
 	if strings.ContainsRune(targetPath, 0) || strings.HasPrefix(targetPath, homeFolderPrefix) {
 		return "", false
 	}
@@ -253,7 +242,7 @@ func ClassifyTargetPath(settings ToolGateSettings, targetPath string) (patternPa
 }
 
 // absoluteTargetPath joins a relative path to the project folder and cleans the result.
-func absoluteTargetPath(settings ToolGateSettings, targetPath string) string {
+func absoluteTargetPath(settings types.ToolGateSettings, targetPath string) string {
 	if filepath.IsAbs(targetPath) {
 		return filepath.Clean(targetPath)
 	}
@@ -274,7 +263,7 @@ func relativePathInside(rootDirectory string, absolutePath string) (string, bool
 }
 
 // targetRootDirectory is the folder a pattern path is relative to: the forge folder for ".forge/…", else the project.
-func targetRootDirectory(settings ToolGateSettings, patternPath string) string {
+func targetRootDirectory(settings types.ToolGateSettings, patternPath string) string {
 	if patternPath == forgePatternPath || strings.HasPrefix(patternPath, forgePatternPath+patternSeparator) {
 		return filepath.Clean(settings.ForgeDirectory)
 	}

@@ -6,6 +6,7 @@ import (
 	"strings"
 
 	"harness_cli/internal/models/designmodels"
+	"harness_cli/internal/types"
 )
 
 // DAGRuleID is the id of the rule that checks the graph's shape.
@@ -19,7 +20,7 @@ const dagRuleTitle = "dag-acyclic-and-reachable"
 type dagRule struct{}
 
 // NewDAGRule builds the L0-01 rule.
-func NewDAGRule() Rule {
+func NewDAGRule() types.Rule {
 	return dagRule{}
 }
 
@@ -30,7 +31,7 @@ func (rule dagRule) ID() string { return DAGRuleID }
 func (rule dagRule) Title() string { return dagRuleTitle }
 
 // Check runs the L0-01 checks in order: structure, triggers, entry nodes and reachability, cycles.
-func (rule dagRule) Check(input LintInput) []designmodels.LintFinding {
+func (rule dagRule) Check(input types.LintInput) []designmodels.LintFinding {
 	spec := input.Spec
 	// 1. A spec without nodes has no graph to check.
 	if spec == nil || len(spec.Nodes) == 0 {

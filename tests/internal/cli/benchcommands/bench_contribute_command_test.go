@@ -9,6 +9,7 @@ import (
 	"testing/fstest"
 
 	benchcommands "harness_cli/internal/cli/benchcommands"
+	"harness_cli/internal/types"
 
 	"harness_cli/internal/apperrors/sharederrors"
 	"harness_cli/internal/cli/clitest"
@@ -103,9 +104,9 @@ func benchContributeCommandSeed(t *testing.T, fileStore *storage.MemoryFileStore
 }
 
 // benchContributeCommandService builds the real contribution service on the memory store.
-func benchContributeCommandService(fileStore *storage.MemoryFileStore) bench.BenchContributionService {
+func benchContributeCommandService(fileStore *storage.MemoryFileStore) types.BenchContributionService {
 	specRepository := designrepositories.NewSpecRepository(fileStore)
-	openContributionTasks := func() benchrepositories.BenchTaskRepository {
+	openContributionTasks := func() types.BenchTaskRepository {
 		taskFiles := fstest.MapFS{}
 		filePaths, err := fileStore.ListFiles(path.Join(benchrepositories.BenchContributionsDirectory, benchContributeCommandTaskID))
 		if err != nil {
@@ -119,7 +120,7 @@ func benchContributeCommandService(fileStore *storage.MemoryFileStore) bench.Ben
 		}
 		return benchrepositories.NewBenchTaskRepository(taskFiles, ".")
 	}
-	return bench.NewBenchContributionService(bench.BenchContributionDependencies{
+	return bench.NewBenchContributionService(types.BenchContributionDependencies{
 		RunRepository:               deployrepositories.NewRunRepository(fileStore),
 		RegressionFixtureRepository: monitorrepositories.NewRegressionFixtureRepository(fileStore),
 		IntentRepository:            intakerepositories.NewIntentRepository(fileStore),
@@ -130,7 +131,7 @@ func benchContributeCommandService(fileStore *storage.MemoryFileStore) bench.Ben
 		SecretScanner:               shared.NewSecretScanner(),
 		Logger:                      testutil.DiscardLogger(),
 		CurrentTime:                 testutil.FixedClock(),
-	}, bench.BenchContributionSettings{HomeDirectory: "/Users/janedoe"})
+	}, types.BenchContributionSettings{HomeDirectory: "/Users/janedoe"})
 }
 
 // benchContributeCommandDraftFiles lists the files in the draft folder of the test run.

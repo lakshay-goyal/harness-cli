@@ -6,6 +6,7 @@ import (
 	"testing"
 
 	agent "harness_cli/internal/services/agent"
+	"harness_cli/internal/types"
 
 	"harness_cli/internal/models/intakemodels"
 	"harness_cli/internal/repositories/intakerepositories"
@@ -15,15 +16,15 @@ import (
 )
 
 // newTestSavedAnswerService keeps .forge/answers.json in memory.
-func newTestSavedAnswerService() intake.SavedAnswerService {
+func newTestSavedAnswerService() types.SavedAnswerService {
 	repository := intakerepositories.NewSavedAnswersRepository(storage.NewMemoryFileStore())
 	return intake.NewSavedAnswerService(repository, testutil.DiscardLogger(), testutil.FixedClock())
 }
 
 // newAskUserToolbox builds a toolbox whose ask_user reads and writes the given saved answers.
-func newAskUserToolbox(t *testing.T, savedAnswers intake.SavedAnswerService) *agent.Toolbox {
+func newAskUserToolbox(t *testing.T, savedAnswers types.SavedAnswerService) *agent.Toolbox {
 	t.Helper()
-	return agent.NewToolbox(agent.ToolboxDependencies{SavedAnswerService: savedAnswers, Logger: testutil.DiscardLogger()}, agent.ToolboxSettings{ProjectDirectory: t.TempDir()})
+	return agent.NewToolbox(types.ToolboxDependencies{SavedAnswerService: savedAnswers, Logger: testutil.DiscardLogger()}, types.ToolboxSettings{ProjectDirectory: t.TempDir()})
 }
 
 func TestAskUserSavesTheAnswerToTheAnswersFile(t *testing.T) {
@@ -31,7 +32,7 @@ func TestAskUserSavesTheAnswerToTheAnswersFile(t *testing.T) {
 	toolbox := newAskUserToolbox(t, savedAnswers)
 	prompter := &testutil.FakeQuestionPrompter{AnswerValues: []string{"every hour"}}
 
-	result := toolbox.Run(context.Background(), agent.ToolCall{Name: "ask_user", Arguments: `{"question":"How often should it run?"}`}, prompter)
+	result := toolbox.Run(context.Background(), types.ToolCall{Name: "ask_user", Arguments: `{"question":"How often should it run?"}`}, prompter)
 
 	if result.IsError || result.Text != "every hour" {
 		t.Fatalf("result = %+v, want the answer", result)
@@ -50,7 +51,7 @@ func TestAskUserAnswersARepeatedQuestionFromTheAnswersFileWithoutAsking(t *testi
 	toolbox := newAskUserToolbox(t, savedAnswers)
 	prompter := &testutil.FakeQuestionPrompter{AnswerValues: []string{"every 2 hours"}}
 
-	result := toolbox.Run(context.Background(), agent.ToolCall{Name: "ask_user", Arguments: `{"question":"  which schedule   should it use?"}`}, prompter)
+	result := toolbox.Run(context.Background(), types.ToolCall{Name: "ask_user", Arguments: `{"question":"  which schedule   should it use?"}`}, prompter)
 
 	if len(prompter.Questions) != 0 {
 		t.Fatalf("questions = %+v, want none: the answer is saved", prompter.Questions)
@@ -69,7 +70,7 @@ func TestAskUserReportsABrokenAnswersFileAsAToolError(t *testing.T) {
 	toolbox := newAskUserToolbox(t, savedAnswers)
 	prompter := &testutil.FakeQuestionPrompter{AnswerValues: []string{"yes"}}
 
-	result := toolbox.Run(context.Background(), agent.ToolCall{Name: "ask_user", Arguments: `{"question":"Ready?"}`}, prompter)
+	result := toolbox.Run(context.Background(), types.ToolCall{Name: "ask_user", Arguments: `{"question":"Ready?"}`}, prompter)
 
 	if !result.IsError || !strings.Contains(result.Text, "saved answers") || len(prompter.Questions) != 0 {
 		t.Fatalf("result = %+v, questions = %d; want a saved-answers error before asking", result, len(prompter.Questions))
@@ -94,7 +95,7 @@ func TestAskUserStillReturnsTheAnswerWhenSavingItFails(t *testing.T) {
 	toolbox := newAskUserToolbox(t, savedAnswers)
 	prompter := &testutil.FakeQuestionPrompter{AnswerValues: []string{"work"}}
 
-	result := toolbox.Run(context.Background(), agent.ToolCall{Name: "ask_user", Arguments: `{"question":"Which inbox?"}`}, prompter)
+	result := toolbox.Run(context.Background(), types.ToolCall{Name: "ask_user", Arguments: `{"question":"Which inbox?"}`}, prompter)
 
 	if result.IsError || result.Text != "work" {
 		t.Fatalf("result = %+v, want the answer even though it could not be saved", result)
@@ -106,7 +107,7 @@ func TestAskUserNeverSavesTheAnswerToAQuestionAboutACredential(t *testing.T) {
 	toolbox := newAskUserToolbox(t, savedAnswers)
 	prompter := &testutil.FakeQuestionPrompter{AnswerValues: []string{"sk-123"}}
 
-	toolbox.Run(context.Background(), agent.ToolCall{Name: "ask_user", Arguments: `{"question":"What is your API key?"}`}, prompter)
+	toolbox.Run(context.Background(), types.ToolCall{Name: "ask_user", Arguments: `{"question":"What is your API key?"}`}, prompter)
 
 	loaded, err := savedAnswers.LoadSavedAnswers()
 	if err != nil || len(loaded.Answers) != 0 {
@@ -131,7 +132,7 @@ func TestAskUserAsksAgainWhenTheSavedAnswerIsNotAnOptionOrTheModelAsksAgain(t *t
 			toolbox := newAskUserToolbox(t, savedAnswers)
 			prompter := &testutil.FakeQuestionPrompter{AnswerValues: []string{"home"}}
 
-			result := toolbox.Run(context.Background(), agent.ToolCall{Name: "ask_user", Arguments: testCase.arguments}, prompter)
+			result := toolbox.Run(context.Background(), types.ToolCall{Name: "ask_user", Arguments: testCase.arguments}, prompter)
 
 			if len(prompter.Questions) != 1 || result.Text != "home" {
 				t.Fatalf("questions = %d, result = %+v; want the question asked again", len(prompter.Questions), result)
@@ -152,7 +153,7 @@ func TestAskUserReusesASavedAnswerThatIsStillAnOption(t *testing.T) {
 	toolbox := newAskUserToolbox(t, savedAnswers)
 	prompter := &testutil.FakeQuestionPrompter{AnswerValues: []string{"home"}}
 
-	result := toolbox.Run(context.Background(), agent.ToolCall{Name: "ask_user", Arguments: `{"question":"Which inbox?","options":["work","home"]}`}, prompter)
+	result := toolbox.Run(context.Background(), types.ToolCall{Name: "ask_user", Arguments: `{"question":"Which inbox?","options":["work","home"]}`}, prompter)
 
 	if len(prompter.Questions) != 0 || !strings.HasPrefix(result.Text, "work") {
 		t.Fatalf("questions = %d, result = %+v; want the saved option reused", len(prompter.Questions), result)
@@ -162,7 +163,7 @@ func TestAskUserReusesASavedAnswerThatIsStillAnOption(t *testing.T) {
 func TestStartProjectRefusesABlankSlotToForgetBeforeCreatingTheProject(t *testing.T) {
 	toolbox := newAskUserToolbox(t, newTestSavedAnswerService())
 
-	result := toolbox.Run(context.Background(), agent.ToolCall{Name: "start_project", Arguments: `{"goal":"draft one mail","forget_answers":[" "]}`}, &testutil.FakeQuestionPrompter{})
+	result := toolbox.Run(context.Background(), types.ToolCall{Name: "start_project", Arguments: `{"goal":"draft one mail","forget_answers":[" "]}`}, &testutil.FakeQuestionPrompter{})
 
 	if !result.IsError || !strings.Contains(result.Text, "forget_answers") {
 		t.Fatalf("result = %+v, want the blank slot refused (the toolbox has no project service, so creating one would panic)", result)
@@ -172,7 +173,7 @@ func TestStartProjectRefusesABlankSlotToForgetBeforeCreatingTheProject(t *testin
 func TestStartProjectRefusesABlankChangedAnswerBeforeCreatingTheProject(t *testing.T) {
 	toolbox := newAskUserToolbox(t, newTestSavedAnswerService())
 
-	result := toolbox.Run(context.Background(), agent.ToolCall{Name: "start_project", Arguments: `{"goal":"draft one mail","change_answers":[{"slot":"schedule","answer":" "}]}`}, &testutil.FakeQuestionPrompter{})
+	result := toolbox.Run(context.Background(), types.ToolCall{Name: "start_project", Arguments: `{"goal":"draft one mail","change_answers":[{"slot":"schedule","answer":" "}]}`}, &testutil.FakeQuestionPrompter{})
 
 	if !result.IsError || !strings.Contains(result.Text, "change_answers.answer") {
 		t.Fatalf("result = %+v, want the blank answer refused (the toolbox has no project service, so creating one would panic)", result)

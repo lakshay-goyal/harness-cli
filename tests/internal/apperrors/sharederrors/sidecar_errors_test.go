@@ -7,6 +7,7 @@ import (
 	"testing"
 
 	sharederrors "harness_cli/internal/apperrors/sharederrors"
+	"harness_cli/internal/types"
 )
 
 // T41 (§4.8, E63): every sidecar error has its exit code, its ErrorCode and a message that names the
@@ -43,7 +44,7 @@ func TestSidecarErrorsHaveTheirExitAndErrorCodes(t *testing.T) {
 			if actualExitCode != testCase.expectedExitCode {
 				t.Errorf("expected exit code %d, got %d", testCase.expectedExitCode, actualExitCode)
 			}
-			var errorCoder sharederrors.ErrorCoder
+			var errorCoder types.ErrorCoder
 			if !errors.As(testCase.err, &errorCoder) || errorCoder.ErrorCode() != testCase.expectedErrorCode {
 				t.Errorf("expected error code %q, got %v", testCase.expectedErrorCode, errorCoder)
 			}

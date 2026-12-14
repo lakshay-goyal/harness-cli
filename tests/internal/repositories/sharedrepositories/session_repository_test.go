@@ -8,9 +8,9 @@ import (
 	"time"
 
 	sharedrepositories "harness_cli/internal/repositories/sharedrepositories"
+	"harness_cli/internal/types"
 
 	"harness_cli/internal/adapters/coreadapters"
-	"harness_cli/internal/adapters/eventadapters"
 	"harness_cli/internal/storage"
 )
 
@@ -19,7 +19,7 @@ func TestSessionRepositorySavesAndFindsARecord(t *testing.T) {
 	fileStore := storage.NewMemoryFileStore()
 	repository := sharedrepositories.NewSessionRepository(fileStore)
 	savedAt := time.Date(2026, 11, 28, 9, 0, 0, 0, time.UTC)
-	savedRecord := &coreadapters.SessionRecord{
+	savedRecord := &types.SessionRecord{
 		SchemaVersion:       coreadapters.CurrentSessionRecordSchemaVersion,
 		SessionID:           "sess-legal-1",
 		RunID:               "run-20261128T090000-a1b2c3",
@@ -27,7 +27,7 @@ func TestSessionRepositorySavesAndFindsARecord(t *testing.T) {
 		StopReason:          coreadapters.StopReasonCompleted,
 		RunCount:            1,
 		LastReportedCostUSD: 0.0315,
-		Usage:               eventadapters.Usage{Model: "claude-opus-5-5", InputTokens: 1200, OutputTokens: 300, CostUSD: 0.0315},
+		Usage:               types.Usage{Model: "claude-opus-5-5", InputTokens: 1200, OutputTokens: 300, CostUSD: 0.0315},
 		CreatedAt:           savedAt,
 		UpdatedAt:           savedAt,
 	}

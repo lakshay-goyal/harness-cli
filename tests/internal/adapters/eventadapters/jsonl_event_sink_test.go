@@ -9,6 +9,7 @@ import (
 
 	"harness_cli/internal/adapters/eventadapters"
 	"harness_cli/internal/testutil"
+	"harness_cli/internal/types"
 )
 
 // jsonlSinkTestRunID is the run id on every event these tests send.
@@ -60,25 +61,25 @@ func (writer *jsonlSinkTestFailingWriter) Write(data []byte) (int, error) {
 type jsonlSinkTestOrderSink struct {
 	name   string
 	order  *[]string
-	events []eventadapters.Event
+	events []types.Event
 	err    error
 }
 
 // Emit records the call and the event, then returns the scripted error.
-func (sink *jsonlSinkTestOrderSink) Emit(event eventadapters.Event) error {
+func (sink *jsonlSinkTestOrderSink) Emit(event types.Event) error {
 	*sink.order = append(*sink.order, sink.name)
 	sink.events = append(sink.events, event)
 	return sink.err
 }
 
 // jsonlSinkTestEvent builds one S07 event with compact JSON data.
-func jsonlSinkTestEvent(t *testing.T, eventType string, data any) eventadapters.Event {
+func jsonlSinkTestEvent(t *testing.T, eventType string, data any) types.Event {
 	t.Helper()
 	encodedData, err := json.Marshal(data)
 	if err != nil {
 		t.Fatalf("could not encode event data: %v", err)
 	}
-	return eventadapters.Event{At: testutil.FixedTime, RunID: jsonlSinkTestRunID, Type: eventType, Data: encodedData, SchemaVersion: eventadapters.CurrentEventSchemaVersion}
+	return types.Event{At: testutil.FixedTime, RunID: jsonlSinkTestRunID, Type: eventType, Data: encodedData, SchemaVersion: eventadapters.CurrentEventSchemaVersion}
 }
 
 // jsonlSinkTestLines splits the output into lines, failing unless every line ends with a newline.
@@ -104,9 +105,9 @@ func jsonlSinkTestDecodeLine(t *testing.T, line string) map[string]json.RawMessa
 }
 
 // jsonlSinkTestDecodeExecLine decodes one line into an ExecLine.
-func jsonlSinkTestDecodeExecLine(t *testing.T, line string) eventadapters.ExecLine {
+func jsonlSinkTestDecodeExecLine(t *testing.T, line string) types.ExecLine {
 	t.Helper()
-	var execLine eventadapters.ExecLine
+	var execLine types.ExecLine
 	if err := json.Unmarshal([]byte(line), &execLine); err != nil {
 		t.Fatalf("expected an ExecLine, got %q: %v", line, err)
 	}
@@ -114,12 +115,12 @@ func jsonlSinkTestDecodeExecLine(t *testing.T, line string) eventadapters.ExecLi
 }
 
 // jsonlSinkTestEventCode returns the code inside the data of an error event.
-func jsonlSinkTestEventCode(t *testing.T, event *eventadapters.Event) string {
+func jsonlSinkTestEventCode(t *testing.T, event *types.Event) string {
 	t.Helper()
 	if event == nil {
 		t.Fatalf("expected an event in the line")
 	}
-	var errorData eventadapters.ErrorData
+	var errorData types.ErrorData
 	if err := json.Unmarshal(event.Data, &errorData); err != nil {
 		t.Fatalf("expected error data, got %s: %v", event.Data, err)
 	}
@@ -131,9 +132,9 @@ func jsonlSinkTestEventCode(t *testing.T, event *eventadapters.Event) string {
 func TestJSONLEventSinkWritesVersionedEnvelopesWithSequence(t *testing.T) {
 	var standardOutput bytes.Buffer
 	sink := eventadapters.NewJSONLEventSink(&standardOutput, jsonlSinkTestRedactor{})
-	events := []eventadapters.Event{
-		jsonlSinkTestEvent(t, eventadapters.EventTypeQuestion, eventadapters.QuestionData{QuestionID: "q3", Text: "How much should run without you?"}),
-		jsonlSinkTestEvent(t, eventadapters.EventTypeAnswer, eventadapters.AnswerData{QuestionID: "q3", Text: "line one\nline \"two\""}),
+	events := []types.Event{
+		jsonlSinkTestEvent(t, eventadapters.EventTypeQuestion, types.QuestionData{QuestionID: "q3", Text: "How much should run without you?"}),
+		jsonlSinkTestEvent(t, eventadapters.EventTypeAnswer, types.AnswerData{QuestionID: "q3", Text: "line one\nline \"two\""}),
 		jsonlSinkTestEvent(t, "pipeline_step", map[string]any{"step": 1, "phase": "intake", "status": "started"}),
 	}
 
@@ -181,16 +182,16 @@ func TestJSONLEventSinkWritesVersionedEnvelopesWithSequence(t *testing.T) {
 func TestJSONLEventSinkWritesResultAsLastLine(t *testing.T) {
 	var standardOutput bytes.Buffer
 	sink := eventadapters.NewJSONLEventSink(&standardOutput, jsonlSinkTestRedactor{})
-	result := eventadapters.ExecResult{
+	result := types.ExecResult{
 		SchemaVersion: eventadapters.CurrentExecResultSchemaVersion,
 		ExecRunID:     jsonlSinkTestRunID,
 		Status:        "finished",
-		OutputSchema:  &eventadapters.ExecOutputSchemaCheck{Path: "result-schema.json", Valid: true},
+		OutputSchema:  &types.ExecOutputSchemaCheck{Path: "result-schema.json", Valid: true},
 		StartedAt:     testutil.FixedTime,
 		FinishedAt:    testutil.FixedTime,
 	}
 
-	emitError := sink.Emit(jsonlSinkTestEvent(t, eventadapters.EventTypeQuestion, eventadapters.QuestionData{QuestionID: "q1", Text: "Goal?"}))
+	emitError := sink.Emit(jsonlSinkTestEvent(t, eventadapters.EventTypeQuestion, types.QuestionData{QuestionID: "q1", Text: "Goal?"}))
 	resultError := sink.WriteResult(result)
 
 	if emitError != nil || resultError != nil {
@@ -226,7 +227,7 @@ func TestJSONLEventSinkLeavesOutTheOutputSchemaWhenNotChecked(t *testing.T) {
 	var standardOutput bytes.Buffer
 	sink := eventadapters.NewJSONLEventSink(&standardOutput, jsonlSinkTestRedactor{})
 
-	err := sink.WriteResult(eventadapters.ExecResult{SchemaVersion: eventadapters.CurrentExecResultSchemaVersion, ExecRunID: jsonlSinkTestRunID, Status: eventadapters.ExecStatusFailed, ExitCode: 3})
+	err := sink.WriteResult(types.ExecResult{SchemaVersion: eventadapters.CurrentExecResultSchemaVersion, ExecRunID: jsonlSinkTestRunID, Status: eventadapters.ExecStatusFailed, ExitCode: 3})
 
 	if err != nil {
 		t.Fatalf("expected no error, got %v", err)
@@ -257,7 +258,7 @@ func TestJSONLEventSinkKeepsFirstWriteErrorAndSkipsLaterLines(t *testing.T) {
 
 	for _, testCase := range testCases {
 		t.Run(testCase.name, func(t *testing.T) {
-			firstEvent := jsonlSinkTestEvent(t, eventadapters.EventTypeQuestion, eventadapters.QuestionData{QuestionID: "q1", Text: "Goal?"})
+			firstEvent := jsonlSinkTestEvent(t, eventadapters.EventTypeQuestion, types.QuestionData{QuestionID: "q1", Text: "Goal?"})
 			allowedBytes := testCase.allowedBytes
 			if allowedBytes < 0 {
 				var oneLine bytes.Buffer
@@ -270,11 +271,11 @@ func TestJSONLEventSinkKeepsFirstWriteErrorAndSkipsLaterLines(t *testing.T) {
 			sink := eventadapters.NewJSONLEventSink(writer, jsonlSinkTestRedactor{})
 
 			_ = sink.Emit(firstEvent)
-			_ = sink.Emit(jsonlSinkTestEvent(t, eventadapters.EventTypeAnswer, eventadapters.AnswerData{QuestionID: "q1", Text: "x"}))
+			_ = sink.Emit(jsonlSinkTestEvent(t, eventadapters.EventTypeAnswer, types.AnswerData{QuestionID: "q1", Text: "x"}))
 			callsAfterFailure := writer.writeCalls
 			bytesAfterFailure := writer.written.Len()
-			_ = sink.Emit(jsonlSinkTestEvent(t, eventadapters.EventTypeAnswer, eventadapters.AnswerData{QuestionID: "q2", Text: "y"}))
-			_ = sink.WriteResult(eventadapters.ExecResult{SchemaVersion: 1, ExecRunID: jsonlSinkTestRunID, Status: "finished"})
+			_ = sink.Emit(jsonlSinkTestEvent(t, eventadapters.EventTypeAnswer, types.AnswerData{QuestionID: "q2", Text: "y"}))
+			_ = sink.WriteResult(types.ExecResult{SchemaVersion: 1, ExecRunID: jsonlSinkTestRunID, Status: "finished"})
 
 			if !errors.Is(sink.WriteError(), errJSONLSinkTestWrite) {
 				t.Fatalf("expected the first write error to be kept, got %v", sink.WriteError())
@@ -295,7 +296,7 @@ func TestJSONLEventSinkWithoutFailuresHasNoWriteError(t *testing.T) {
 	var standardOutput bytes.Buffer
 	sink := eventadapters.NewJSONLEventSink(&standardOutput, jsonlSinkTestRedactor{})
 
-	err := sink.WriteResult(eventadapters.ExecResult{SchemaVersion: 1, ExecRunID: jsonlSinkTestRunID, Status: "finished"})
+	err := sink.WriteResult(types.ExecResult{SchemaVersion: 1, ExecRunID: jsonlSinkTestRunID, Status: "finished"})
 
 	if err != nil || sink.WriteError() != nil {
 		t.Errorf("expected no errors, got %v and %v", err, sink.WriteError())
@@ -308,9 +309,9 @@ func TestJSONLEventSinkWithoutFailuresHasNoWriteError(t *testing.T) {
 // T05 (R14, E18; finder E-24): every line goes through the redactor; a line the redactor breaks becomes an
 // error event event_redaction_failed (seq still counts), or for the result the minimal result_redaction_failed.
 func TestJSONLEventSinkRedactsAndReplacesBrokenLines(t *testing.T) {
-	secretEvent := jsonlSinkTestEvent(t, eventadapters.EventTypeAnswer, eventadapters.AnswerData{QuestionID: "q1", Text: "token " + jsonlSinkTestSecret})
-	plainEvent := jsonlSinkTestEvent(t, eventadapters.EventTypeAnswer, eventadapters.AnswerData{QuestionID: "q2", Text: "plain"})
-	secretResult := eventadapters.ExecResult{
+	secretEvent := jsonlSinkTestEvent(t, eventadapters.EventTypeAnswer, types.AnswerData{QuestionID: "q1", Text: "token " + jsonlSinkTestSecret})
+	plainEvent := jsonlSinkTestEvent(t, eventadapters.EventTypeAnswer, types.AnswerData{QuestionID: "q2", Text: "plain"})
+	secretResult := types.ExecResult{
 		SchemaVersion: 1, ExecRunID: jsonlSinkTestRunID, Status: "stopped", ExitCode: 7, ErrorCode: "pipeline_phase_blocked",
 		ErrorMessage: "blocked by " + jsonlSinkTestSecret, PersonaApprovedGates: []string{"sign_intent"},
 	}
@@ -404,7 +405,7 @@ func TestTeeEventSinkEmitsToEverySinkAndReturnsFirstError(t *testing.T) {
 	failingSink := &jsonlSinkTestOrderSink{name: "failing", order: &order, err: firstError}
 	lastSink := &jsonlSinkTestOrderSink{name: "last", order: &order, err: secondError}
 	teeSink := eventadapters.NewTeeEventSink(firstSink, failingSink, lastSink)
-	event := jsonlSinkTestEvent(t, eventadapters.EventTypeQuestion, eventadapters.QuestionData{QuestionID: "q1", Text: "Goal?"})
+	event := jsonlSinkTestEvent(t, eventadapters.EventTypeQuestion, types.QuestionData{QuestionID: "q1", Text: "Goal?"})
 
 	err := teeSink.Emit(event)
 
@@ -426,7 +427,7 @@ func TestTeeEventSinkWithoutFailuresReturnsNil(t *testing.T) {
 	order := []string{}
 	teeSink := eventadapters.NewTeeEventSink(&jsonlSinkTestOrderSink{name: "only", order: &order})
 
-	err := teeSink.Emit(jsonlSinkTestEvent(t, eventadapters.EventTypeQuestion, eventadapters.QuestionData{QuestionID: "q1", Text: "Goal?"}))
+	err := teeSink.Emit(jsonlSinkTestEvent(t, eventadapters.EventTypeQuestion, types.QuestionData{QuestionID: "q1", Text: "Goal?"}))
 
 	if err != nil || len(order) != 1 {
 		t.Errorf("expected one successful emit, got %v and %v", err, order)

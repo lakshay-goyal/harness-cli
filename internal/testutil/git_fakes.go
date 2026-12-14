@@ -3,7 +3,7 @@ package testutil
 import (
 	"context"
 
-	"harness_cli/internal/adapters/processadapters"
+	"harness_cli/internal/types"
 )
 
 // FakeGitRunner is a GitRunner for tests. It records the directories it was asked about.
@@ -16,7 +16,7 @@ type FakeGitRunner struct {
 }
 
 // The compile-time check that the fake keeps the GitRunner shape.
-var _ processadapters.GitRunner = (*FakeGitRunner)(nil)
+var _ types.GitRunner = (*FakeGitRunner)(nil)
 
 // IsInsideRepository records the directory and returns the canned answer.
 func (runner *FakeGitRunner) IsInsideRepository(ctx context.Context, directory string) (bool, error) {

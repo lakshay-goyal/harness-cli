@@ -5,7 +5,7 @@ import (
 	"errors"
 
 	"harness_cli/internal/models/sharedmodels"
-	"harness_cli/internal/storage"
+	"harness_cli/internal/types"
 )
 
 // File names inside the forge folder.
@@ -17,22 +17,12 @@ const (
 // errUnsupportedCredentialsVersion is returned for a credentials file written by a newer Forge.
 var errUnsupportedCredentialsVersion = errors.New("credentials.json has a schema_version this Forge does not know")
 
-// CredentialsRepository saves and loads .forge/credentials.json.
-type CredentialsRepository interface {
-	// SaveCredentials makes sure git ignores the file, then writes it so only the owner can read it.
-	SaveCredentials(credentials sharedmodels.Credentials) error
-	// FindCredentials reads the file. It returns an fs.ErrNotExist error when nothing was saved.
-	FindCredentials() (sharedmodels.Credentials, error)
-	// StorageLocation says where the file is kept (used in messages).
-	StorageLocation() string
-}
-
 type credentialsRepository struct {
-	fileStore storage.SecretFileStore
+	fileStore types.SecretFileStore
 }
 
 // NewCredentialsRepository creates a CredentialsRepository on top of a store that can write secret files.
-func NewCredentialsRepository(fileStore storage.SecretFileStore) CredentialsRepository {
+func NewCredentialsRepository(fileStore types.SecretFileStore) types.CredentialsRepository {
 	return &credentialsRepository{fileStore: fileStore}
 }
 

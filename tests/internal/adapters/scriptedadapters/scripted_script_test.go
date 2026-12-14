@@ -11,11 +11,10 @@ import (
 	"strings"
 	"testing"
 
-	"harness_cli/internal/adapters/coreadapters"
-	"harness_cli/internal/adapters/eventadapters"
 	"harness_cli/internal/adapters/scriptedadapters"
 	"harness_cli/internal/apperrors/sharederrors"
 	"harness_cli/internal/testutil"
+	"harness_cli/internal/types"
 )
 
 // scriptsFolder holds the shared script fixtures (spec §4.9).
@@ -57,12 +56,12 @@ func scriptWithJudgeEntries(entries ...string) string {
 }
 
 // coreRequest builds a request for one profile and prompt.
-func coreRequest(profileName string, prompt string) coreadapters.AgentRunRequest {
-	return coreadapters.AgentRunRequest{RunID: "run-1", ProfileName: profileName, Prompt: prompt, Model: testModel}
+func coreRequest(profileName string, prompt string) types.AgentRunRequest {
+	return types.AgentRunRequest{RunID: "run-1", ProfileName: profileName, Prompt: prompt, Model: testModel}
 }
 
 // loadCore builds a scripted core and stops the test when the script does not load.
-func loadCore(t *testing.T, scriptPath string) coreadapters.CoreAdapter {
+func loadCore(t *testing.T, scriptPath string) types.CoreAdapter {
 	t.Helper()
 	core, err := scriptedadapters.NewScriptedCoreAdapter(scriptPath)
 	if err != nil {
@@ -72,7 +71,7 @@ func loadCore(t *testing.T, scriptPath string) coreadapters.CoreAdapter {
 }
 
 // eventTypesOf lists the types of the events in order.
-func eventTypesOf(events []eventadapters.Event) []string {
+func eventTypesOf(events []types.Event) []string {
 	eventTypes := []string{}
 	for _, event := range events {
 		eventTypes = append(eventTypes, event.Type)

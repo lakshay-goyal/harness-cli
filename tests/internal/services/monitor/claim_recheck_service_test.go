@@ -10,6 +10,7 @@ import (
 	"time"
 
 	monitor "harness_cli/internal/services/monitor"
+	"harness_cli/internal/types"
 
 	"harness_cli/internal/adapters/coreadapters"
 	"harness_cli/internal/apperrors/monitorerrors"
@@ -21,7 +22,7 @@ import (
 )
 
 // claimRecheckRun runs RecheckClaims with a background context.
-func claimRecheckRun(fixture *claimRecheckFixture, request monitor.ClaimRecheckRequest) (monitor.ClaimRecheckResult, error) {
+func claimRecheckRun(fixture *claimRecheckFixture, request types.ClaimRecheckRequest) (types.ClaimRecheckResult, error) {
 	return fixture.service().RecheckClaims(context.Background(), request)
 }
 
@@ -45,7 +46,7 @@ func TestRecheckClaimsConfirmsAnUnchangedClaim(t *testing.T) {
 	fixture := newClaimRecheckFixture(t, claims, nil)
 	fixture.core.answers["C7"] = claimRecheckCoreAnswer{output: claimRecheckTestAnswer(researchmodels.ClaimFacetPlatform, "x api basic tier allows  100 posts per 24 hours per user.", researchmodels.ClaimLevelMust)}
 
-	result, err := claimRecheckRun(fixture, monitor.ClaimRecheckRequest{})
+	result, err := claimRecheckRun(fixture, types.ClaimRecheckRequest{})
 
 	if err != nil {
 		t.Fatalf("expected success, got %v", err)
@@ -91,7 +92,7 @@ func TestRecheckClaimsWithChangedLimitRecordsAuditAndImpact(t *testing.T) {
 	fixture := newClaimRecheckFixture(t, claims, claimRecheckTestLoadXPostingSpec(t))
 	fixture.core.answers["C7"] = claimRecheckCoreAnswer{output: claimRecheckTestAnswer(researchmodels.ClaimFacetPlatform, claimRecheckTestNewText, researchmodels.ClaimLevelMust)}
 
-	result, err := claimRecheckRun(fixture, monitor.ClaimRecheckRequest{})
+	result, err := claimRecheckRun(fixture, types.ClaimRecheckRequest{})
 
 	if err != nil {
 		t.Fatalf("expected success, got %v", err)
@@ -168,7 +169,7 @@ func TestRecheckClaimsKeepsUnconfirmedClaimsStaleAndReturnsBlocked(t *testing.T)
 			fixture.verifier.outcomes["C9"] = testCase.outcome
 			oldClaims := fixture.savedClaims(t)
 
-			result, err := claimRecheckRun(fixture, monitor.ClaimRecheckRequest{})
+			result, err := claimRecheckRun(fixture, types.ClaimRecheckRequest{})
 
 			var unconfirmedError *monitorerrors.ErrClaimsUnconfirmed
 			if !errors.As(err, &unconfirmedError) || sharederrors.ExitCodeFor(err) != sharederrors.ExitCodeBlocked {
@@ -201,7 +202,7 @@ func TestRecheckClaimsWithNothingDueWritesNothing(t *testing.T) {
 	t.Run("no claims file", func(t *testing.T) {
 		fixture := newClaimRecheckFixture(t, nil, nil)
 
-		result, err := claimRecheckRun(fixture, monitor.ClaimRecheckRequest{})
+		result, err := claimRecheckRun(fixture, types.ClaimRecheckRequest{})
 
 		if err != nil || result.TotalClaims != 0 || len(result.Items) != 0 {
 			t.Fatalf("expected an empty result and no error, got %+v and %v", result, err)
@@ -218,7 +219,7 @@ func TestRecheckClaimsWithNothingDueWritesNothing(t *testing.T) {
 		fixture := newClaimRecheckFixture(t, claims, nil)
 		before := fixture.claimsFileBytes()
 
-		result, err := claimRecheckRun(fixture, monitor.ClaimRecheckRequest{})
+		result, err := claimRecheckRun(fixture, types.ClaimRecheckRequest{})
 
 		if err != nil || result.TotalClaims != 9 || len(result.Items) != 0 || len(result.ChangedClaims) != 0 {
 			t.Fatalf("expected 9 total, no items, no error, got %+v and %v", result, err)
@@ -233,7 +234,7 @@ func TestRecheckClaimsWithNothingDueWritesNothing(t *testing.T) {
 		cancelledContext, cancel := context.WithCancel(context.Background())
 		cancel()
 
-		_, err := fixture.service().RecheckClaims(cancelledContext, monitor.ClaimRecheckRequest{})
+		_, err := fixture.service().RecheckClaims(cancelledContext, types.ClaimRecheckRequest{})
 
 		if err != nil {
 			t.Errorf("expected no error when nothing is due, got %v", err)
@@ -251,7 +252,7 @@ func TestRecheckClaimsAllRechecksEveryNonRejectedClaim(t *testing.T) {
 	fixture := newClaimRecheckFixture(t, []researchmodels.Claim{legal, rejected, claimRecheckTestDueClaim("C3", "Platform fact"), claimRecheckTestDueClaim("C4", "Unconfirmable fact")}, nil)
 	fixture.verifier.outcomes["C4"] = claimRecheckVerifierOutcome{status: researchmodels.ClaimStatusSingleSource}
 
-	result, err := claimRecheckRun(fixture, monitor.ClaimRecheckRequest{All: true})
+	result, err := claimRecheckRun(fixture, types.ClaimRecheckRequest{All: true})
 
 	var unconfirmedError *monitorerrors.ErrClaimsUnconfirmed
 	if !errors.As(err, &unconfirmedError) {
@@ -265,7 +266,7 @@ func TestRecheckClaimsAllRechecksEveryNonRejectedClaim(t *testing.T) {
 	}
 
 	fixture.core.claimIDs = nil
-	_, secondError := claimRecheckRun(fixture, monitor.ClaimRecheckRequest{})
+	_, secondError := claimRecheckRun(fixture, types.ClaimRecheckRequest{})
 
 	if !errors.As(secondError, &unconfirmedError) || !reflect.DeepEqual(fixture.core.claimIDs, []string{"C4"}) {
 		t.Errorf("expected the second run to repeat only C4, got %v and %v", fixture.core.claimIDs, secondError)
@@ -281,7 +282,7 @@ func TestRecheckClaimsWithoutSpecUsesRecencyScopeOnly(t *testing.T) {
 		fixture := newClaimRecheckFixture(t, []researchmodels.Claim{bestPractice, claimRecheckTestDueClaim("C7", claimRecheckTestOldText)}, nil)
 		fixture.core.answers["C7"] = claimRecheckCoreAnswer{output: claimRecheckTestAnswer(researchmodels.ClaimFacetPlatform, claimRecheckTestNewText, researchmodels.ClaimLevelMust)}
 
-		result, err := claimRecheckRun(fixture, monitor.ClaimRecheckRequest{})
+		result, err := claimRecheckRun(fixture, types.ClaimRecheckRequest{})
 
 		if err != nil || result.SpecFound || len(result.Items) != 1 || result.Items[0].ClaimID != "C7" {
 			t.Fatalf("expected only the platform claim re-checked without a spec, got %+v and %v", result, err)
@@ -296,7 +297,7 @@ func TestRecheckClaimsWithoutSpecUsesRecencyScopeOnly(t *testing.T) {
 		fixture.specs.err = specProblem
 		before := fixture.claimsFileBytes()
 
-		_, err := claimRecheckRun(fixture, monitor.ClaimRecheckRequest{})
+		_, err := claimRecheckRun(fixture, types.ClaimRecheckRequest{})
 
 		if !errors.Is(err, specProblem) || len(fixture.core.requests) != 0 {
 			t.Errorf("expected the spec error and no agent run, got %v", err)
@@ -309,7 +310,7 @@ func TestRecheckClaimsWithoutSpecUsesRecencyScopeOnly(t *testing.T) {
 			t.Fatal(err)
 		}
 
-		_, err := claimRecheckRun(fixture, monitor.ClaimRecheckRequest{})
+		_, err := claimRecheckRun(fixture, types.ClaimRecheckRequest{})
 
 		if err == nil || len(fixture.core.requests) != 0 || sharederrors.ExitCodeFor(err) != sharederrors.ExitCodeInternalError {
 			t.Errorf("expected an exit 1 load error and no agent run, got %v", err)
@@ -323,7 +324,7 @@ func TestRecheckClaimsWithoutSpecUsesRecencyScopeOnly(t *testing.T) {
 			t.Fatal(err)
 		}
 
-		_, err := claimRecheckRun(fixture, monitor.ClaimRecheckRequest{})
+		_, err := claimRecheckRun(fixture, types.ClaimRecheckRequest{})
 
 		if err == nil || len(fixture.core.requests) != 0 {
 			t.Errorf("expected a load error and no agent run, got %v", err)
@@ -333,7 +334,7 @@ func TestRecheckClaimsWithoutSpecUsesRecencyScopeOnly(t *testing.T) {
 		fixture := newClaimRecheckFixture(t, []researchmodels.Claim{claimRecheckTestDueClaim("C1", "a")}, nil)
 		fixture.store.failReads = true
 
-		_, err := claimRecheckRun(fixture, monitor.ClaimRecheckRequest{})
+		_, err := claimRecheckRun(fixture, types.ClaimRecheckRequest{})
 
 		var loadingError *researcherrors.ErrLoadingResearch
 		if !errors.As(err, &loadingError) || !errors.Is(err, testutil.ErrDiskFull) || len(fixture.core.requests) != 0 {
@@ -375,7 +376,7 @@ func TestRecheckClaimsAbortsWithoutSavingOnDependencyErrors(t *testing.T) {
 			testCase.prepare(fixture)
 			before := fixture.claimsFileBytes()
 
-			_, err := claimRecheckRun(fixture, monitor.ClaimRecheckRequest{})
+			_, err := claimRecheckRun(fixture, types.ClaimRecheckRequest{})
 
 			if err == nil || sharederrors.ExitCodeFor(err) != testCase.wantExitCode {
 				t.Fatalf("expected exit %d, got %v", testCase.wantExitCode, err)
@@ -400,7 +401,7 @@ func TestRecheckClaimsAbortsWithoutSavingOnDependencyErrors(t *testing.T) {
 		fixture := newClaimRecheckFixture(t, []researchmodels.Claim{claimRecheckTestDueClaim("C1", "first")}, nil)
 		fixture.phase.stateError = sharederrors.NewErrProjectNotFound("/x")
 
-		_, _ = claimRecheckRun(fixture, monitor.ClaimRecheckRequest{})
+		_, _ = claimRecheckRun(fixture, types.ClaimRecheckRequest{})
 
 		if len(fixture.specs.getSpecPaths) != 0 {
 			t.Errorf("the spec must not be read before CurrentState succeeds")
@@ -439,7 +440,7 @@ func TestRecheckClaimsCancelledSavesNothing(t *testing.T) {
 		}
 		before := fixture.claimsFileBytes()
 
-		_, err := fixture.service().RecheckClaims(callContext, monitor.ClaimRecheckRequest{})
+		_, err := fixture.service().RecheckClaims(callContext, types.ClaimRecheckRequest{})
 
 		assertCancelled(t, fixture, err, before)
 		if len(fixture.core.requests) != 2 {
@@ -452,7 +453,7 @@ func TestRecheckClaimsCancelledSavesNothing(t *testing.T) {
 		cancel()
 		before := fixture.claimsFileBytes()
 
-		_, err := fixture.service().RecheckClaims(callContext, monitor.ClaimRecheckRequest{})
+		_, err := fixture.service().RecheckClaims(callContext, types.ClaimRecheckRequest{})
 
 		assertCancelled(t, fixture, err, before)
 	})
@@ -464,7 +465,7 @@ func TestRecheckClaimsCancelledSavesNothing(t *testing.T) {
 		fixture.verifier.onCheck = cancel
 		before := fixture.claimsFileBytes()
 
-		_, err := fixture.service().RecheckClaims(callContext, monitor.ClaimRecheckRequest{})
+		_, err := fixture.service().RecheckClaims(callContext, types.ClaimRecheckRequest{})
 
 		assertCancelled(t, fixture, err, before)
 	})
@@ -475,7 +476,7 @@ func TestRecheckClaimsCancelledSavesNothing(t *testing.T) {
 		fixture.verifier.onCheck = cancel
 		before := fixture.claimsFileBytes()
 
-		_, err := fixture.service().RecheckClaims(callContext, monitor.ClaimRecheckRequest{})
+		_, err := fixture.service().RecheckClaims(callContext, types.ClaimRecheckRequest{})
 
 		assertCancelled(t, fixture, err, before)
 	})
@@ -487,7 +488,7 @@ func TestRecheckClaimsCancelledSavesNothing(t *testing.T) {
 		fixture.core.onCall = func(callNumber int) { cancel() }
 		before := fixture.claimsFileBytes()
 
-		_, err := fixture.service().RecheckClaims(callContext, monitor.ClaimRecheckRequest{})
+		_, err := fixture.service().RecheckClaims(callContext, types.ClaimRecheckRequest{})
 
 		var cancelledError *monitorerrors.ErrClaimRecheckCancelled
 		if !errors.As(err, &cancelledError) || sharederrors.ExitCodeFor(err) != sharederrors.ExitCodeCancelled {
@@ -514,7 +515,7 @@ func TestRecheckClaimsWritesAuditBeforeClaimsAndReportsSaveFailures(t *testing.T
 	t.Run("audit entries come in claims order, then one save", func(t *testing.T) {
 		fixture := threeChanges(t)
 
-		_, err := claimRecheckRun(fixture, monitor.ClaimRecheckRequest{})
+		_, err := claimRecheckRun(fixture, types.ClaimRecheckRequest{})
 
 		var unconfirmedError *monitorerrors.ErrClaimsUnconfirmed
 		if !errors.As(err, &unconfirmedError) {
@@ -530,7 +531,7 @@ func TestRecheckClaimsWritesAuditBeforeClaimsAndReportsSaveFailures(t *testing.T
 		fixture.phase.appendFailOnCall = 1
 		before := fixture.claimsFileBytes()
 
-		_, err := claimRecheckRun(fixture, monitor.ClaimRecheckRequest{})
+		_, err := claimRecheckRun(fixture, types.ClaimRecheckRequest{})
 
 		if !errors.Is(err, testutil.ErrDiskFull) {
 			t.Errorf("expected the audit error, got %v", err)
@@ -542,7 +543,7 @@ func TestRecheckClaimsWritesAuditBeforeClaimsAndReportsSaveFailures(t *testing.T
 		fixture.phase.appendFailOnCall = 2
 		before := fixture.claimsFileBytes()
 
-		_, err := claimRecheckRun(fixture, monitor.ClaimRecheckRequest{})
+		_, err := claimRecheckRun(fixture, types.ClaimRecheckRequest{})
 
 		if !errors.Is(err, testutil.ErrDiskFull) || fixture.repository.replaceCalls != 0 || !bytes.Equal(fixture.claimsFileBytes(), before) {
 			t.Errorf("expected the audit error and no save, got %v with %d saves", err, fixture.repository.replaceCalls)
@@ -555,7 +556,7 @@ func TestRecheckClaimsWritesAuditBeforeClaimsAndReportsSaveFailures(t *testing.T
 		fixture := threeChanges(t)
 		fixture.store.failWrites = true
 
-		_, err := claimRecheckRun(fixture, monitor.ClaimRecheckRequest{})
+		_, err := claimRecheckRun(fixture, types.ClaimRecheckRequest{})
 
 		var savingError *researcherrors.ErrSavingResearch
 		if !errors.As(err, &savingError) || !errors.Is(err, testutil.ErrDiskFull) || sharederrors.ExitCodeFor(err) != sharederrors.ExitCodeInternalError {
@@ -577,7 +578,7 @@ func TestRecheckClaimsLogsIdsAndOutcomesOnly(t *testing.T) {
 	fixture.core.answers["C7"] = claimRecheckCoreAnswer{output: claimRecheckTestAnswer(researchmodels.ClaimFacetPlatform, claimRecheckTestTextMarker+" new", researchmodels.ClaimLevelMust)}
 	fixture.verifier.outcomes["C9"] = claimRecheckVerifierOutcome{status: researchmodels.ClaimStatusSingleSource}
 
-	_, _ = claimRecheckRun(fixture, monitor.ClaimRecheckRequest{})
+	_, _ = claimRecheckRun(fixture, types.ClaimRecheckRequest{})
 
 	logText := fixture.logBuffer.String()
 	for _, want := range []string{"claim_id=C7", "claim_id=C9", "due_reason=checked_over_12_months_ago", "outcome=changed", "outcome=unconfirmed", "total=2", "checked=2", "changed=1", "unconfirmed=1"} {
@@ -598,7 +599,7 @@ func TestRecheckClaimsUsesUTCForCheckedAt(t *testing.T) {
 	fixture := newClaimRecheckFixture(t, []researchmodels.Claim{claimRecheckTestDueClaim("C7", claimRecheckTestOldText)}, nil)
 	fixture.now = func() time.Time { return testutil.FixedTime.In(zone) }
 
-	if _, err := claimRecheckRun(fixture, monitor.ClaimRecheckRequest{}); err != nil {
+	if _, err := claimRecheckRun(fixture, types.ClaimRecheckRequest{}); err != nil {
 		t.Fatalf("expected success, got %v", err)
 	}
 

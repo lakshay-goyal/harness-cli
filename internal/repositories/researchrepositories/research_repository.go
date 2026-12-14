@@ -11,7 +11,7 @@ import (
 	"harness_cli/internal/apperrors/sharederrors"
 	"harness_cli/internal/models/researchmodels"
 	"harness_cli/internal/repositories/sharedrepositories"
-	"harness_cli/internal/storage"
+	"harness_cli/internal/types"
 )
 
 // Research file paths, relative to the forge folder. Exported so services can name them in errors.
@@ -22,24 +22,12 @@ const (
 	ResearchBriefFile     = "research/brief.md"
 )
 
-// ResearchRepository saves and loads the research artifacts in .forge/research/.
-type ResearchRepository interface {
-	AppendClaims(claims []researchmodels.Claim) error
-	FindClaims() ([]researchmodels.Claim, error)
-	ReplaceClaims(claims []researchmodels.Claim) error
-	SaveReference(reference *researchmodels.ReferenceWorkflow) error
-	FindReference() (*researchmodels.ReferenceWorkflow, error)
-	SaveGaps(gapList *researchmodels.GapList) error
-	FindGaps() (*researchmodels.GapList, error)
-	SaveBrief(markdown []byte) error
-}
-
 type researchRepository struct {
-	fileStore storage.FileStore
+	fileStore types.FileStore
 }
 
 // NewResearchRepository creates a ResearchRepository on top of any FileStore.
-func NewResearchRepository(fileStore storage.FileStore) ResearchRepository {
+func NewResearchRepository(fileStore types.FileStore) types.ResearchRepository {
 	return &researchRepository{fileStore: fileStore}
 }
 

@@ -9,31 +9,18 @@ import (
 	"harness_cli/internal/apperrors/designerrors"
 	"harness_cli/internal/models/designmodels"
 	"harness_cli/internal/repositories/sharedrepositories"
-	"harness_cli/internal/storage"
+	"harness_cli/internal/types"
 )
 
 // dataHandlingFileName is the file in the forge folder that holds the data-handling record of the picked variant.
 const dataHandlingFileName = "data_handling.json"
 
-// DataHandlingRepository loads and saves the data-handling record of the picked variant.
-//
-// A missing file gives an error that matches fs.ErrNotExist. A file that exists but cannot be used is
-// *apperrors.ErrDataHandlingFileCorrupt.
-type DataHandlingRepository interface {
-	// SaveDataHandling writes data_handling.json with one atomic write.
-	SaveDataHandling(record *designmodels.DataHandlingRecord) error
-	// FindDataHandling reads data_handling.json strictly.
-	FindDataHandling() (*designmodels.DataHandlingRecord, error)
-	// DeleteDataHandling removes data_handling.json; a missing file is not an error.
-	DeleteDataHandling() error
-}
-
 type dataHandlingRepository struct {
-	fileStore storage.FileStore
+	fileStore types.FileStore
 }
 
 // NewDataHandlingRepository creates a DataHandlingRepository on top of any FileStore.
-func NewDataHandlingRepository(fileStore storage.FileStore) DataHandlingRepository {
+func NewDataHandlingRepository(fileStore types.FileStore) types.DataHandlingRepository {
 	return &dataHandlingRepository{fileStore: fileStore}
 }
 

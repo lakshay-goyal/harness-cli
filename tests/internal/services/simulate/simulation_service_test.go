@@ -14,6 +14,7 @@ import (
 	"unicode/utf8"
 
 	simulate "harness_cli/internal/services/simulate"
+	"harness_cli/internal/types"
 
 	"harness_cli/internal/apperrors/builderrors"
 	"harness_cli/internal/apperrors/designerrors"
@@ -37,7 +38,7 @@ func simulationDefaultRequest() requests.SimulateRequest {
 
 // simulationErrorCodeOf returns the machine-readable code of the outermost typed error, or "".
 func simulationErrorCodeOf(err error) string {
-	var errorCoder sharederrors.ErrorCoder
+	var errorCoder types.ErrorCoder
 	if errors.As(err, &errorCoder) {
 		return errorCoder.ErrorCode()
 	}
@@ -309,7 +310,7 @@ func TestSimulateWithFaultsWritesSeededPlanAndPassesItToTheHarness(t *testing.T)
 }
 
 // simulationExpectSavedPlan checks the saved plan file decodes to the expected plan.
-func simulationExpectSavedPlan(t *testing.T, forgeStore storage.FileStore, runID string, expectedPlan verifymodels.FaultPlan) {
+func simulationExpectSavedPlan(t *testing.T, forgeStore types.FileStore, runID string, expectedPlan verifymodels.FaultPlan) {
 	t.Helper()
 
 	planBytes, err := forgeStore.ReadFile("sim/fault-plans/" + runID + ".json")

@@ -4,9 +4,8 @@ import (
 	"context"
 	"fmt"
 
-	"harness_cli/internal/adapters/deployadapters"
-	"harness_cli/internal/adapters/processadapters"
 	"harness_cli/internal/models/deploymodels"
+	"harness_cli/internal/types"
 )
 
 // deployerExampleEntryID is the entry id of the §4.2 examples.
@@ -27,7 +26,7 @@ const deployerExampleCrontabLine = "0 9,13,18 * * 1-5 cd '/Users/ana/x-poster' &
 
 // deployerScriptedAnswer is one canned answer of the scripted process runner.
 type deployerScriptedAnswer struct {
-	result processadapters.ProcessResult
+	result types.ProcessResult
 	err    error
 }
 
@@ -35,15 +34,15 @@ type deployerScriptedAnswer struct {
 // When the script runs out it answers exit 0 with no output.
 type deployerScriptedProcessRunner struct {
 	answers  []deployerScriptedAnswer
-	requests []processadapters.ProcessRequest
+	requests []types.ProcessRequest
 }
 
 // Run records the request and returns the next scripted answer.
-func (runner *deployerScriptedProcessRunner) Run(ctx context.Context, request processadapters.ProcessRequest) (processadapters.ProcessResult, error) {
+func (runner *deployerScriptedProcessRunner) Run(ctx context.Context, request types.ProcessRequest) (types.ProcessResult, error) {
 	runner.requests = append(runner.requests, request)
 	callIndex := len(runner.requests) - 1
 	if callIndex >= len(runner.answers) {
-		return processadapters.ProcessResult{}, nil
+		return types.ProcessResult{}, nil
 	}
 	answer := runner.answers[callIndex]
 	return answer.result, answer.err
@@ -65,12 +64,12 @@ func (runner *deployerScriptedProcessRunner) commands() [][]string {
 
 // deployerExitAnswer is an answer for a program that ran and exited with the code, stdout and stderr.
 func deployerExitAnswer(exitCode int, stdout string, stderr string) deployerScriptedAnswer {
-	return deployerScriptedAnswer{result: processadapters.ProcessResult{ExitCode: exitCode, Stdout: []byte(stdout), Stderr: []byte(stderr)}}
+	return deployerScriptedAnswer{result: types.ProcessResult{ExitCode: exitCode, Stdout: []byte(stdout), Stderr: []byte(stderr)}}
 }
 
 // deployerExampleEntry is the §4.2 entry: calendar mode, absolute paths and the four sorted environment values.
-func deployerExampleEntry() deployadapters.SchedulerEntry {
-	return deployadapters.SchedulerEntry{
+func deployerExampleEntry() types.SchedulerEntry {
+	return types.SchedulerEntry{
 		ID:           deployerExampleEntryID,
 		Schedule:     "0 9,13,18 * * 1-5",
 		ScheduleMode: deploymodels.ScheduleModeCalendar,

@@ -15,9 +15,9 @@ import (
 	"time"
 
 	adopt "harness_cli/internal/services/adopt"
+	"harness_cli/internal/types"
 
 	"harness_cli/internal/adapters/coreadapters"
-	"harness_cli/internal/adapters/eventadapters"
 	"harness_cli/internal/apperrors/adopterrors"
 	"harness_cli/internal/apperrors/builderrors"
 	"harness_cli/internal/apperrors/sharederrors"
@@ -32,7 +32,6 @@ import (
 	"harness_cli/internal/requests"
 	"harness_cli/internal/services/design"
 	"harness_cli/internal/services/intake"
-	"harness_cli/internal/services/verify"
 	"harness_cli/internal/storage"
 	"harness_cli/internal/testutil"
 )
@@ -130,7 +129,7 @@ func (phase *adoptFakePhaseService) ListAudit() ([]sharedmodels.AuditEntry, erro
 
 // adoptFakeVerifyService records the request and returns the scripted outcome and error.
 type adoptFakeVerifyService struct {
-	outcome  verify.VerifyOutcome
+	outcome  types.VerifyOutcome
 	err      error
 	requests []requests.VerifyRequest
 }
@@ -141,7 +140,7 @@ func (fakeVerify *adoptFakeVerifyService) Verify(ctx context.Context, request re
 }
 
 // RunVerification records the request.
-func (fakeVerify *adoptFakeVerifyService) RunVerification(ctx context.Context, request requests.VerifyRequest) (verify.VerifyOutcome, error) {
+func (fakeVerify *adoptFakeVerifyService) RunVerification(ctx context.Context, request requests.VerifyRequest) (types.VerifyOutcome, error) {
 	fakeVerify.requests = append(fakeVerify.requests, request)
 	return fakeVerify.outcome, fakeVerify.err
 }
@@ -201,25 +200,25 @@ type adoptCoreReply struct {
 // With no replies it answers the valid proposal fixture.
 type adoptFakeCoreAdapter struct {
 	replies  []adoptCoreReply
-	requests []coreadapters.AgentRunRequest
+	requests []types.AgentRunRequest
 }
 
 // Run records the request and answers as scripted.
-func (core *adoptFakeCoreAdapter) Run(ctx context.Context, request coreadapters.AgentRunRequest, sink eventadapters.EventSink) (coreadapters.AgentRunResult, error) {
+func (core *adoptFakeCoreAdapter) Run(ctx context.Context, request types.AgentRunRequest, sink types.EventSink) (types.AgentRunResult, error) {
 	core.requests = append(core.requests, request)
 	reply := core.replyNumber(len(core.requests) - 1)
 	if reply.cancel != nil {
 		reply.cancel()
-		return coreadapters.AgentRunResult{StopReason: coreadapters.StopReasonAborted}, ctx.Err()
+		return types.AgentRunResult{StopReason: coreadapters.StopReasonAborted}, ctx.Err()
 	}
 	if reply.err != nil {
-		return coreadapters.AgentRunResult{}, reply.err
+		return types.AgentRunResult{}, reply.err
 	}
 	stopReason := reply.stopReason
 	if stopReason == "" {
 		stopReason = coreadapters.StopReasonCompleted
 	}
-	result := coreadapters.AgentRunResult{SessionID: adoptTestSessionID, StopReason: stopReason, NumTurns: 2}
+	result := types.AgentRunResult{SessionID: adoptTestSessionID, StopReason: stopReason, NumTurns: 2}
 	if reply.structuredOutput != "" {
 		result.StructuredOutputJSON = json.RawMessage(reply.structuredOutput)
 	}
@@ -258,7 +257,7 @@ func adoptTestReadFixtureText(fileName string) string {
 
 // adoptFakeIntentService runs the real intent service but can add problems to CheckIntent.
 type adoptFakeIntentService struct {
-	intake.IntentService
+	types.IntentService
 	problems []sharedmodels.ValidationProblem
 }
 
@@ -272,7 +271,7 @@ func (service *adoptFakeIntentService) CheckIntent(intent *intakemodels.IntentCo
 
 // adoptRecordingStore wraps a store: it logs every write and delete, and can fail the write of one path.
 type adoptRecordingStore struct {
-	storage.FileStore
+	types.FileStore
 	label       string
 	log         *[]string
 	failPath    string
@@ -299,7 +298,7 @@ func (store *adoptRecordingStore) DeleteFile(relativePath string) error {
 
 // adoptReadFailingStore fails every read of one path.
 type adoptReadFailingStore struct {
-	storage.FileStore
+	types.FileStore
 	failPath string
 }
 
@@ -332,7 +331,7 @@ type adoptTestHarness struct {
 	core         *adoptFakeCoreAdapter
 	sink         *testutil.RecordingEventSink
 	logBuffer    *bytes.Buffer
-	dependencies adopt.AdoptDependencies
+	dependencies types.AdoptDependencies
 }
 
 // newAdoptTestHarness builds every dependency: real S05 and S04 services on a memory Forge store, fakes elsewhere.
@@ -343,7 +342,7 @@ func newAdoptTestHarness(t *testing.T) *adoptTestHarness {
 		projectStore: storage.NewMemoryFileStore(),
 		forgeStore:   storage.NewMemoryFileStore(),
 		phase:        newAdoptFakePhaseService(),
-		verify: &adoptFakeVerifyService{outcome: verify.VerifyOutcome{
+		verify: &adoptFakeVerifyService{outcome: types.VerifyOutcome{
 			Report:     &verifymodels.VerifyReport{Verdict: verifymodels.VerdictPass},
 			ReportPath: adoptTestReportPath,
 		}},
@@ -357,11 +356,11 @@ func newAdoptTestHarness(t *testing.T) *adoptTestHarness {
 }
 
 // useStores rebuilds the dependencies on the given stores (used to wrap the stores with recorders).
-func (harness *adoptTestHarness) useStores(projectStore storage.FileStore, forgeStore storage.FileStore) {
+func (harness *adoptTestHarness) useStores(projectStore types.FileStore, forgeStore types.FileStore) {
 	logger := slog.New(slog.NewTextHandler(harness.logBuffer, &slog.HandlerOptions{Level: slog.LevelDebug}))
 	specRepository := designrepositories.NewSpecRepository(forgeStore)
 	intentRepository := intakerepositories.NewIntentRepository(forgeStore)
-	harness.dependencies = adopt.AdoptDependencies{
+	harness.dependencies = types.AdoptDependencies{
 		PhaseService:     harness.phase,
 		SpecService:      design.NewSpecService(specRepository, testutil.DiscardLogger()),
 		SpecRepository:   specRepository,
@@ -380,7 +379,7 @@ func (harness *adoptTestHarness) useStores(projectStore storage.FileStore, forge
 }
 
 // newService builds the service; any error fails the test.
-func (harness *adoptTestHarness) newService(t *testing.T) adopt.AdoptService {
+func (harness *adoptTestHarness) newService(t *testing.T) types.AdoptService {
 	t.Helper()
 
 	service, err := adopt.NewAdoptService(harness.dependencies)
@@ -407,7 +406,7 @@ func (harness *adoptTestHarness) putFixture(t *testing.T, fixtureName string, pa
 }
 
 // adopt builds the service and runs one adoption.
-func (harness *adoptTestHarness) adopt(t *testing.T, request adopt.AdoptRequest) (adoptmodels.AdoptOutcome, error) {
+func (harness *adoptTestHarness) adopt(t *testing.T, request types.AdoptRequest) (adoptmodels.AdoptOutcome, error) {
 	t.Helper()
 
 	return harness.newService(t).Adopt(context.Background(), request)
@@ -450,8 +449,8 @@ func (harness *adoptTestHarness) expectFilesKept(t *testing.T) {
 }
 
 // adoptTestLeadReplyRequest is the request most tests send.
-func adoptTestLeadReplyRequest() adopt.AdoptRequest {
-	return adopt.AdoptRequest{SourcePath: "flows/lead_reply.n8n.json"}
+func adoptTestLeadReplyRequest() types.AdoptRequest {
+	return types.AdoptRequest{SourcePath: "flows/lead_reply.n8n.json"}
 }
 
 // adoptTestExpectError asserts an error type with errors.As and returns it.
@@ -470,22 +469,22 @@ func adoptTestExpectExitCode(t *testing.T, err error, wantCode int) {
 func TestNewAdoptServiceWithNilDependencyReturnsMisconfigured(t *testing.T) {
 	tests := []struct {
 		dependency string
-		remove     func(dependencies *adopt.AdoptDependencies)
+		remove     func(dependencies *types.AdoptDependencies)
 	}{
-		{"PhaseService", func(dependencies *adopt.AdoptDependencies) { dependencies.PhaseService = nil }},
-		{"SpecService", func(dependencies *adopt.AdoptDependencies) { dependencies.SpecService = nil }},
-		{"SpecRepository", func(dependencies *adopt.AdoptDependencies) { dependencies.SpecRepository = nil }},
-		{"IntentService", func(dependencies *adopt.AdoptDependencies) { dependencies.IntentService = nil }},
-		{"IntentRepository", func(dependencies *adopt.AdoptDependencies) { dependencies.IntentRepository = nil }},
-		{"VerifyService", func(dependencies *adopt.AdoptDependencies) { dependencies.VerifyService = nil }},
-		{"ProfileService", func(dependencies *adopt.AdoptDependencies) { dependencies.ProfileService = nil }},
-		{"CoreAdapter", func(dependencies *adopt.AdoptDependencies) { dependencies.CoreAdapter = nil }},
-		{"EventSink", func(dependencies *adopt.AdoptDependencies) { dependencies.EventSink = nil }},
-		{"SecretScanner", func(dependencies *adopt.AdoptDependencies) { dependencies.SecretScanner = nil }},
-		{"ProjectFileStore", func(dependencies *adopt.AdoptDependencies) { dependencies.ProjectFileStore = nil }},
-		{"ForgeFileStore", func(dependencies *adopt.AdoptDependencies) { dependencies.ForgeFileStore = nil }},
-		{"N8nNodeTypesJSON", func(dependencies *adopt.AdoptDependencies) { dependencies.N8nNodeTypesJSON = nil }},
-		{"Logger", func(dependencies *adopt.AdoptDependencies) { dependencies.Logger = nil }},
+		{"PhaseService", func(dependencies *types.AdoptDependencies) { dependencies.PhaseService = nil }},
+		{"SpecService", func(dependencies *types.AdoptDependencies) { dependencies.SpecService = nil }},
+		{"SpecRepository", func(dependencies *types.AdoptDependencies) { dependencies.SpecRepository = nil }},
+		{"IntentService", func(dependencies *types.AdoptDependencies) { dependencies.IntentService = nil }},
+		{"IntentRepository", func(dependencies *types.AdoptDependencies) { dependencies.IntentRepository = nil }},
+		{"VerifyService", func(dependencies *types.AdoptDependencies) { dependencies.VerifyService = nil }},
+		{"ProfileService", func(dependencies *types.AdoptDependencies) { dependencies.ProfileService = nil }},
+		{"CoreAdapter", func(dependencies *types.AdoptDependencies) { dependencies.CoreAdapter = nil }},
+		{"EventSink", func(dependencies *types.AdoptDependencies) { dependencies.EventSink = nil }},
+		{"SecretScanner", func(dependencies *types.AdoptDependencies) { dependencies.SecretScanner = nil }},
+		{"ProjectFileStore", func(dependencies *types.AdoptDependencies) { dependencies.ProjectFileStore = nil }},
+		{"ForgeFileStore", func(dependencies *types.AdoptDependencies) { dependencies.ForgeFileStore = nil }},
+		{"N8nNodeTypesJSON", func(dependencies *types.AdoptDependencies) { dependencies.N8nNodeTypesJSON = nil }},
+		{"Logger", func(dependencies *types.AdoptDependencies) { dependencies.Logger = nil }},
 	}
 	for _, test := range tests {
 		t.Run(test.dependency, func(t *testing.T) {
@@ -527,11 +526,11 @@ func TestAdoptGuardsRefuseUnsafeStarts(t *testing.T) {
 	tests := []struct {
 		name     string
 		prepare  func(t *testing.T, harness *adoptTestHarness)
-		request  adopt.AdoptRequest
+		request  types.AdoptRequest
 		wantCode int
 		check    func(t *testing.T, err error)
 	}{
-		{name: "no project", request: adopt.AdoptRequest{SourcePath: "a.json"}, wantCode: sharederrors.ExitCodeNotFound,
+		{name: "no project", request: types.AdoptRequest{SourcePath: "a.json"}, wantCode: sharederrors.ExitCodeNotFound,
 			prepare: func(t *testing.T, harness *adoptTestHarness) {
 				t.Helper()
 				harness.phase.stateError = sharederrors.NewErrProjectNotFound("/work/demo")
@@ -588,7 +587,7 @@ func TestAdoptGuardsRefuseUnsafeStarts(t *testing.T) {
 				t.Helper()
 				adoptTestExpectOverwritePath(t, err, "prompts/draft_reply.md")
 			}},
-		{name: "file missing", request: adopt.AdoptRequest{SourcePath: "missing.json"}, wantCode: sharederrors.ExitCodeNotFound,
+		{name: "file missing", request: types.AdoptRequest{SourcePath: "missing.json"}, wantCode: sharederrors.ExitCodeNotFound,
 			check: func(t *testing.T, err error) {
 				t.Helper()
 
@@ -597,7 +596,7 @@ func TestAdoptGuardsRefuseUnsafeStarts(t *testing.T) {
 					t.Errorf("expected ErrAdoptSourceNotFound for missing.json, got %T: %v", err, err)
 				}
 			}},
-		{name: "n8n file too large", request: adopt.AdoptRequest{SourcePath: "big.json"}, wantCode: sharederrors.ExitCodeInvalidInput,
+		{name: "n8n file too large", request: types.AdoptRequest{SourcePath: "big.json"}, wantCode: sharederrors.ExitCodeInvalidInput,
 			prepare: func(t *testing.T, harness *adoptTestHarness) {
 				t.Helper()
 				harness.putSource(t, "big.json", []byte(tooLargeN8n))
@@ -607,7 +606,7 @@ func TestAdoptGuardsRefuseUnsafeStarts(t *testing.T) {
 
 				adoptTestExpectTooLarge(t, err, int64(adopt.MaxAdoptN8nBytes+1), int64(adopt.MaxAdoptN8nBytes))
 			}},
-		{name: "script too large", request: adopt.AdoptRequest{SourcePath: "big.py"}, wantCode: sharederrors.ExitCodeInvalidInput,
+		{name: "script too large", request: types.AdoptRequest{SourcePath: "big.py"}, wantCode: sharederrors.ExitCodeInvalidInput,
 			prepare: func(t *testing.T, harness *adoptTestHarness) {
 				t.Helper()
 				harness.putSource(t, "big.py", []byte(tooLargeScript))
@@ -617,7 +616,7 @@ func TestAdoptGuardsRefuseUnsafeStarts(t *testing.T) {
 
 				adoptTestExpectTooLarge(t, err, int64(adopt.MaxAdoptScriptBytes+1), int64(adopt.MaxAdoptScriptBytes))
 			}},
-		{name: "yaml with kind auto", request: adopt.AdoptRequest{SourcePath: "workflow.yaml"}, wantCode: sharederrors.ExitCodeInvalidInput,
+		{name: "yaml with kind auto", request: types.AdoptRequest{SourcePath: "workflow.yaml"}, wantCode: sharederrors.ExitCodeInvalidInput,
 			prepare: func(t *testing.T, harness *adoptTestHarness) {
 				t.Helper()
 				harness.putSource(t, "workflow.yaml", []byte("nodes: []"))
@@ -626,7 +625,7 @@ func TestAdoptGuardsRefuseUnsafeStarts(t *testing.T) {
 				t.Helper()
 				adoptTestExpectUnsupported(t, err, ".yaml")
 			}},
-		{name: "no extension (E07)", request: adopt.AdoptRequest{SourcePath: "flow"}, wantCode: sharederrors.ExitCodeInvalidInput,
+		{name: "no extension (E07)", request: types.AdoptRequest{SourcePath: "flow"}, wantCode: sharederrors.ExitCodeInvalidInput,
 			prepare: func(t *testing.T, harness *adoptTestHarness) {
 				t.Helper()
 				harness.putSource(t, "flow", []byte("{}"))
@@ -635,7 +634,7 @@ func TestAdoptGuardsRefuseUnsafeStarts(t *testing.T) {
 				t.Helper()
 				adoptTestExpectUnsupported(t, err, "")
 			}},
-		{name: "text file (E07)", request: adopt.AdoptRequest{SourcePath: "notes.txt"}, wantCode: sharederrors.ExitCodeInvalidInput,
+		{name: "text file (E07)", request: types.AdoptRequest{SourcePath: "notes.txt"}, wantCode: sharederrors.ExitCodeInvalidInput,
 			prepare: func(t *testing.T, harness *adoptTestHarness) {
 				t.Helper()
 				harness.putSource(t, "notes.txt", []byte("hello"))
@@ -644,7 +643,7 @@ func TestAdoptGuardsRefuseUnsafeStarts(t *testing.T) {
 				t.Helper()
 				adoptTestExpectUnsupported(t, err, ".txt")
 			}},
-		{name: "invalid shape is refused before reading", request: adopt.AdoptRequest{SourcePath: "../x.json"}, wantCode: sharederrors.ExitCodeInvalidInput,
+		{name: "invalid shape is refused before reading", request: types.AdoptRequest{SourcePath: "../x.json"}, wantCode: sharederrors.ExitCodeInvalidInput,
 			check: func(t *testing.T, err error) {
 				t.Helper()
 				adoptTestExpectInvalidField(t, err, "path")
@@ -707,7 +706,7 @@ func TestAdoptAcceptsKindOverrideAndUpperCaseExtensions(t *testing.T) {
 		harness := newAdoptTestHarness(t)
 		harness.putFixture(t, "lead_reply.n8n.json", "workflow.yaml")
 
-		outcome, err := harness.adopt(t, adopt.AdoptRequest{SourcePath: "workflow.yaml", Kind: adopt.AdoptKindN8n})
+		outcome, err := harness.adopt(t, types.AdoptRequest{SourcePath: "workflow.yaml", Kind: adopt.AdoptKindN8n})
 
 		if err != nil || outcome.Kind != adopt.AdoptKindN8n {
 			t.Fatalf("expected an n8n adoption, got %+v and %v", outcome, err)
@@ -717,7 +716,7 @@ func TestAdoptAcceptsKindOverrideAndUpperCaseExtensions(t *testing.T) {
 		harness := newAdoptTestHarness(t)
 		harness.putFixture(t, "lead_reply.n8n.json", "FLOW.JSON")
 
-		outcome, err := harness.adopt(t, adopt.AdoptRequest{SourcePath: "FLOW.JSON"})
+		outcome, err := harness.adopt(t, types.AdoptRequest{SourcePath: "FLOW.JSON"})
 
 		if err != nil || outcome.Kind != adopt.AdoptKindN8n {
 			t.Fatalf("expected an n8n adoption of FLOW.JSON, got %+v and %v", outcome, err)
@@ -727,7 +726,7 @@ func TestAdoptAcceptsKindOverrideAndUpperCaseExtensions(t *testing.T) {
 		harness := newAdoptTestHarness(t)
 		harness.putFixture(t, "sync_contacts.py", "scripts/SYNC.PY")
 
-		outcome, err := harness.adopt(t, adopt.AdoptRequest{SourcePath: "scripts/SYNC.PY"})
+		outcome, err := harness.adopt(t, types.AdoptRequest{SourcePath: "scripts/SYNC.PY"})
 
 		if err != nil || outcome.Kind != adopt.AdoptKindScript {
 			t.Fatalf("expected a script adoption of SYNC.PY, got %+v and %v", outcome, err)
@@ -741,12 +740,12 @@ func TestAdoptRefusesFilesThatAreNotN8nExports(t *testing.T) {
 		name    string
 		path    string
 		content []byte
-		request adopt.AdoptRequest
+		request types.AdoptRequest
 	}{
-		{"script read as n8n", "scripts/sync.py", adoptTestFixture(t, "sync_contacts.py"), adopt.AdoptRequest{SourcePath: "scripts/sync.py", Kind: adopt.AdoptKindN8n}},
-		{"empty json file", "empty.json", []byte{}, adopt.AdoptRequest{SourcePath: "empty.json"}},
-		{"file with a byte order mark", "bom.json", append([]byte("\xef\xbb\xbf"), adoptTestFixture(t, "lead_reply.n8n.json")...), adopt.AdoptRequest{SourcePath: "bom.json"}},
-		{"json array", "array.json", []byte("[]"), adopt.AdoptRequest{SourcePath: "array.json"}},
+		{"script read as n8n", "scripts/sync.py", adoptTestFixture(t, "sync_contacts.py"), types.AdoptRequest{SourcePath: "scripts/sync.py", Kind: adopt.AdoptKindN8n}},
+		{"empty json file", "empty.json", []byte{}, types.AdoptRequest{SourcePath: "empty.json"}},
+		{"file with a byte order mark", "bom.json", append([]byte("\xef\xbb\xbf"), adoptTestFixture(t, "lead_reply.n8n.json")...), types.AdoptRequest{SourcePath: "bom.json"}},
+		{"json array", "array.json", []byte("[]"), types.AdoptRequest{SourcePath: "array.json"}},
 	}
 	for _, test := range tests {
 		t.Run(test.name, func(t *testing.T) {
@@ -786,7 +785,7 @@ func TestAdoptAcceptsSourcesOfExactlyTheLimit(t *testing.T) {
 		harness := newAdoptTestHarness(t)
 		harness.putSource(t, "exact.json", adoptTestPaddedExport(t, adopt.MaxAdoptN8nBytes))
 
-		_, err := harness.adopt(t, adopt.AdoptRequest{SourcePath: "exact.json"})
+		_, err := harness.adopt(t, types.AdoptRequest{SourcePath: "exact.json"})
 
 		var tooLarge *adopterrors.ErrAdoptSourceTooLarge
 		if errors.As(err, &tooLarge) {
@@ -797,7 +796,7 @@ func TestAdoptAcceptsSourcesOfExactlyTheLimit(t *testing.T) {
 		harness := newAdoptTestHarness(t)
 		harness.putSource(t, "scripts/exact.py", []byte("# "+strings.Repeat("x", adopt.MaxAdoptScriptBytes-2)))
 
-		_, err := harness.adopt(t, adopt.AdoptRequest{SourcePath: "scripts/exact.py"})
+		_, err := harness.adopt(t, types.AdoptRequest{SourcePath: "scripts/exact.py"})
 
 		var tooLarge *adopterrors.ErrAdoptSourceTooLarge
 		if errors.As(err, &tooLarge) {
@@ -843,7 +842,7 @@ func TestAdoptRefusesInvalidSpecOrIntent(t *testing.T) {
 		badCron := adoptScheduleNode(map[string]any{"field": "cronExpression", "expression": "15 0 9 * * 1-5"})
 		harness.putSource(t, "bad.json", adoptTestExport(t, []map[string]any{badCron}, nil))
 
-		_, err := harness.adopt(t, adopt.AdoptRequest{SourcePath: "bad.json"})
+		_, err := harness.adopt(t, types.AdoptRequest{SourcePath: "bad.json"})
 
 		var specInvalid *adopterrors.ErrAdoptedSpecInvalid
 		if !errors.As(err, &specInvalid) {
@@ -1026,7 +1025,7 @@ func TestAdoptChoosesOwnerTimezoneFromTheFile(t *testing.T) {
 			data := adoptTestExportWithSettings(t, []map[string]any{adoptTestNode("Step", "n8n-nodes-base.noOp", nil)}, nil, map[string]any{"timezone": test.timezone})
 			harness.putSource(t, "tz.json", data)
 
-			_, err := harness.adopt(t, adopt.AdoptRequest{SourcePath: "tz.json"})
+			_, err := harness.adopt(t, types.AdoptRequest{SourcePath: "tz.json"})
 
 			if err != nil {
 				t.Fatalf("expected success, got %v", err)
@@ -1060,7 +1059,7 @@ func TestAdoptSavesAnIntentForAnAwkwardWorkflowName(t *testing.T) {
 	}
 	harness.putSource(t, "awkward.json", data)
 
-	outcome, adoptError := harness.adopt(t, adopt.AdoptRequest{SourcePath: "awkward.json"})
+	outcome, adoptError := harness.adopt(t, types.AdoptRequest{SourcePath: "awkward.json"})
 
 	if adoptError != nil {
 		t.Fatalf("a normal file must not fail on its name, got %v", adoptError)
@@ -1078,7 +1077,7 @@ func TestAdoptUsesTheNameFlagAsSpecID(t *testing.T) {
 	harness := newAdoptTestHarness(t)
 	harness.putFixture(t, "lead_reply.n8n.json", "flows/lead_reply.n8n.json")
 
-	outcome, err := harness.adopt(t, adopt.AdoptRequest{SourcePath: "flows/lead_reply.n8n.json", Name: "my-reply-bot"})
+	outcome, err := harness.adopt(t, types.AdoptRequest{SourcePath: "flows/lead_reply.n8n.json", Name: "my-reply-bot"})
 
 	if err != nil || outcome.SpecID != "my-reply-bot" {
 		t.Fatalf("expected spec id my-reply-bot, got %+v and %v", outcome, err)
@@ -1090,7 +1089,7 @@ func TestAdoptSavesAScriptThroughTheArchitect(t *testing.T) {
 	harness := newAdoptTestHarness(t)
 	harness.putFixture(t, "sync_contacts.py", "scripts/sync_contacts.py")
 
-	outcome, err := harness.adopt(t, adopt.AdoptRequest{SourcePath: "scripts/sync_contacts.py"})
+	outcome, err := harness.adopt(t, types.AdoptRequest{SourcePath: "scripts/sync_contacts.py"})
 
 	if err != nil {
 		t.Fatalf("expected success, got %v", err)
@@ -1220,7 +1219,7 @@ func TestAdoptReturnsL0ErrorAndKeepsFiles(t *testing.T) {
 		harness := newAdoptTestHarness(t)
 		harness.putFixture(t, "lead_reply.n8n.json", "flows/lead_reply.n8n.json")
 		failure := verifyerrors.NewErrVerificationFailed(adoptTestReportPath, []string{"L0"})
-		harness.verify.outcome = verify.VerifyOutcome{Report: &verifymodels.VerifyReport{Verdict: verifymodels.VerdictFail}, ReportPath: adoptTestReportPath}
+		harness.verify.outcome = types.VerifyOutcome{Report: &verifymodels.VerifyReport{Verdict: verifymodels.VerdictFail}, ReportPath: adoptTestReportPath}
 		harness.verify.err = failure
 
 		outcome, err := harness.adopt(t, adoptTestLeadReplyRequest())
@@ -1241,7 +1240,7 @@ func TestAdoptReturnsL0ErrorAndKeepsFiles(t *testing.T) {
 		harness := newAdoptTestHarness(t)
 		harness.putFixture(t, "lead_reply.n8n.json", "flows/lead_reply.n8n.json")
 		infraError := &adoptTestExitError{code: sharederrors.ExitCodeDependencyUnavailable}
-		harness.verify.outcome = verify.VerifyOutcome{}
+		harness.verify.outcome = types.VerifyOutcome{}
 		harness.verify.err = infraError
 
 		outcome, err := harness.adopt(t, adoptTestLeadReplyRequest())
@@ -1288,7 +1287,7 @@ func TestAdoptCancelledBeforeSaveWritesNothing(t *testing.T) {
 		ctx, cancel := context.WithCancel(context.Background())
 		harness.core.replies = []adoptCoreReply{{cancel: cancel}}
 
-		_, err := harness.newService(t).Adopt(ctx, adopt.AdoptRequest{SourcePath: "scripts/sync_contacts.py"})
+		_, err := harness.newService(t).Adopt(ctx, types.AdoptRequest{SourcePath: "scripts/sync_contacts.py"})
 
 		adoptTestExpectCancelled(t, err, context.Canceled)
 		harness.expectNothingWritten(t)
@@ -1301,7 +1300,7 @@ func TestAdoptCancelledBeforeSaveWritesNothing(t *testing.T) {
 		<-ctx.Done()
 		harness.core.replies = []adoptCoreReply{{err: context.DeadlineExceeded}}
 
-		_, err := harness.newService(t).Adopt(ctx, adopt.AdoptRequest{SourcePath: "scripts/sync_contacts.py"})
+		_, err := harness.newService(t).Adopt(ctx, types.AdoptRequest{SourcePath: "scripts/sync_contacts.py"})
 
 		adoptTestExpectCancelled(t, err, context.DeadlineExceeded)
 		harness.expectNothingWritten(t)
@@ -1326,7 +1325,7 @@ func TestAdoptLogsWithoutSourceText(t *testing.T) {
 	harness := newAdoptTestHarness(t)
 	harness.putFixture(t, "sync_contacts.py", "scripts/sync_contacts.py")
 
-	if _, err := harness.adopt(t, adopt.AdoptRequest{SourcePath: "scripts/sync_contacts.py"}); err != nil {
+	if _, err := harness.adopt(t, types.AdoptRequest{SourcePath: "scripts/sync_contacts.py"}); err != nil {
 		t.Fatalf("expected success, got %v", err)
 	}
 
@@ -1351,7 +1350,7 @@ func TestAdoptLogsNothingSecretForN8nFiles(t *testing.T) {
 	}, nil)
 	harness.putSource(t, "secret.json", data)
 
-	if _, err := harness.adopt(t, adopt.AdoptRequest{SourcePath: "secret.json"}); err != nil {
+	if _, err := harness.adopt(t, types.AdoptRequest{SourcePath: "secret.json"}); err != nil {
 		t.Fatalf("expected success, got %v", err)
 	}
 
@@ -1374,7 +1373,7 @@ func adoptTestReadFile(path string) ([]byte, error) {
 
 // adoptExistsFailingStore fails FileExists for every path that ends with failSuffix.
 type adoptExistsFailingStore struct {
-	storage.FileStore
+	types.FileStore
 	failSuffix string
 }
 

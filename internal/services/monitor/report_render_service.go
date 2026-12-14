@@ -16,32 +16,9 @@ import (
 	"harness_cli/internal/assets"
 	"harness_cli/internal/models/sharedmodels"
 	"harness_cli/internal/models/verifymodels"
-	"harness_cli/internal/repositories/verifyrepositories"
-	"harness_cli/internal/services/design"
 	"harness_cli/internal/services/shared"
-	"harness_cli/internal/storage"
+	"harness_cli/internal/types"
 )
-
-// ReportRenderService turns a verification report into a self-contained HTML page.
-type ReportRenderService interface {
-	RenderHTML(report *verifymodels.VerifyReport) ([]byte, error)
-	RenderReportFile(options ReportRenderOptions) (RenderedReportFile, error)
-}
-
-// ReportRenderOptions are the optional paths of `forge report`.
-type ReportRenderOptions struct {
-	ReportFile      string // project-store path of a report JSON
-	ReportFileGiven bool   // --file was on the command line (even empty)
-	OutputFile      string // project-store path of the page
-	OutputFileGiven bool   // --out was on the command line (even empty)
-}
-
-// RenderedReportFile says where the page was written.
-type RenderedReportFile struct {
-	OutputPath  string // store-relative
-	DisplayPath string // filepath.Join(store.RootDirectory(), OutputPath)
-	Verdict     string // the report verdict as stored (redacted)
-}
 
 const (
 	reportPageDirectory       = "reports"
@@ -61,25 +38,25 @@ const (
 )
 
 type reportRenderService struct {
-	forgeReportRepository   verifyrepositories.ReportRepository
-	projectReportRepository verifyrepositories.ReportRepository
-	forgeFileStore          storage.FileStore
-	projectFileStore        storage.FileStore
+	forgeReportRepository   types.ReportRepository
+	projectReportRepository types.ReportRepository
+	forgeFileStore          types.FileStore
+	projectFileStore        types.FileStore
 	viewBuilder             reportViewBuilder
 	logger                  *slog.Logger
-	specService             design.SpecService        // nil unless built by NewReportRenderServiceWithDiagram
-	specDiagramService      design.SpecDiagramService // nil unless built by NewReportRenderServiceWithDiagram
+	specService             types.SpecService        // nil unless built by NewReportRenderServiceWithDiagram
+	specDiagramService      types.SpecDiagramService // nil unless built by NewReportRenderServiceWithDiagram
 }
 
 // NewReportRenderService creates a ReportRenderService. A nil secretScanner means the built-in scanner.
 func NewReportRenderService(
-	forgeReportRepository verifyrepositories.ReportRepository,
-	projectReportRepository verifyrepositories.ReportRepository,
-	forgeFileStore storage.FileStore,
-	projectFileStore storage.FileStore,
-	secretScanner shared.SecretScanner,
+	forgeReportRepository types.ReportRepository,
+	projectReportRepository types.ReportRepository,
+	forgeFileStore types.FileStore,
+	projectFileStore types.FileStore,
+	secretScanner types.SecretScanner,
 	logger *slog.Logger,
-) ReportRenderService {
+) types.ReportRenderService {
 	return &reportRenderService{
 		forgeReportRepository:   forgeReportRepository,
 		projectReportRepository: projectReportRepository,
@@ -93,15 +70,15 @@ func NewReportRenderService(
 // NewReportRenderServiceWithDiagram builds the report service of S50 and adds the "Workflow diagram" section.
 // The first six parameters are those of NewReportRenderService.
 func NewReportRenderServiceWithDiagram(
-	forgeReportRepository verifyrepositories.ReportRepository,
-	projectReportRepository verifyrepositories.ReportRepository,
-	forgeFileStore storage.FileStore,
-	projectFileStore storage.FileStore,
-	secretScanner shared.SecretScanner,
+	forgeReportRepository types.ReportRepository,
+	projectReportRepository types.ReportRepository,
+	forgeFileStore types.FileStore,
+	projectFileStore types.FileStore,
+	secretScanner types.SecretScanner,
 	logger *slog.Logger,
-	specService design.SpecService,
-	specDiagramService design.SpecDiagramService,
-) ReportRenderService {
+	specService types.SpecService,
+	specDiagramService types.SpecDiagramService,
+) types.ReportRenderService {
 	service := NewReportRenderService(forgeReportRepository, projectReportRepository, forgeFileStore, projectFileStore, secretScanner, logger)
 	reportService, isReportService := service.(*reportRenderService)
 	if !isReportService {
@@ -113,33 +90,33 @@ func NewReportRenderServiceWithDiagram(
 }
 
 // RenderReportFile loads a report, renders it and writes the page. It is the feature function of `forge report`.
-func (service *reportRenderService) RenderReportFile(options ReportRenderOptions) (RenderedReportFile, error) {
+func (service *reportRenderService) RenderReportFile(options types.ReportRenderOptions) (types.RenderedReportFile, error) {
 	// 1. Check the paths the user gave, before anything is read.
 	if err := guardReportRenderPaths(options); err != nil {
-		return RenderedReportFile{}, err
+		return types.RenderedReportFile{}, err
 	}
 	// 2. Load the report: the given file from the project store, else the latest in the Forge store.
 	report, err := service.loadReport(options)
 	if err != nil {
-		return RenderedReportFile{}, err
+		return types.RenderedReportFile{}, err
 	}
 	// 3. Build the workflow diagram section; a spec problem becomes a note, never an error.
 	diagramSection := service.buildDiagramSection(report)
 	// 4. Render the page.
 	page, err := service.renderPage(report, diagramSection)
 	if err != nil {
-		return RenderedReportFile{}, err
+		return types.RenderedReportFile{}, err
 	}
 	// 5. Decide where the page goes and write it in one atomic write.
 	outputPath, fileStore := service.pickOutputPlace(options, report)
 	if err := fileStore.WriteFile(outputPath, page); err != nil {
 		service.logger.Error("saving the report page failed", "path", outputPath, "error", err)
-		return RenderedReportFile{}, monitorerrors.NewErrSavingReportPage(outputPath, err)
+		return types.RenderedReportFile{}, monitorerrors.NewErrSavingReportPage(outputPath, err)
 	}
 	// 6. Log one line and say where the page is.
 	verdict := service.viewBuilder.cleanText(report.Verdict)
 	service.logger.Info("report page written", "path", outputPath, "verdict", verdict)
-	return RenderedReportFile{
+	return types.RenderedReportFile{
 		OutputPath:  outputPath,
 		DisplayPath: filepath.Join(fileStore.RootDirectory(), outputPath),
 		Verdict:     verdict,
@@ -152,7 +129,7 @@ func (service *reportRenderService) RenderHTML(report *verifymodels.VerifyReport
 }
 
 // renderPage builds the page; a nil diagram means the page has no "Workflow diagram" section.
-func (service *reportRenderService) renderPage(report *verifymodels.VerifyReport, diagram *diagramSectionView) ([]byte, error) {
+func (service *reportRenderService) renderPage(report *verifymodels.VerifyReport, diagram *types.DiagramSectionView) ([]byte, error) {
 	if err := guardReportIsNotNil(report); err != nil {
 		return nil, err
 	}
@@ -173,7 +150,7 @@ func (service *reportRenderService) renderPage(report *verifymodels.VerifyReport
 }
 
 // loadReport reads the report the options name, or the latest one in the Forge store.
-func (service *reportRenderService) loadReport(options ReportRenderOptions) (*verifymodels.VerifyReport, error) {
+func (service *reportRenderService) loadReport(options types.ReportRenderOptions) (*verifymodels.VerifyReport, error) {
 	if options.ReportFileGiven {
 		report, err := service.projectReportRepository.FindReport(options.ReportFile)
 		return service.checkLoadedReport(report, err, options.ReportFile)
@@ -204,7 +181,7 @@ func (service *reportRenderService) checkLoadedReport(report *verifymodels.Verif
 }
 
 // pickOutputPlace returns the page path and the store it is written to.
-func (service *reportRenderService) pickOutputPlace(options ReportRenderOptions, report *verifymodels.VerifyReport) (string, storage.FileStore) {
+func (service *reportRenderService) pickOutputPlace(options types.ReportRenderOptions, report *verifymodels.VerifyReport) (string, types.FileStore) {
 	if options.OutputFileGiven {
 		return options.OutputFile, service.projectFileStore
 	}
@@ -218,71 +195,7 @@ func (service *reportRenderService) pickOutputPlace(options ReportRenderOptions,
 
 // ---- the view: every word, symbol, number format and sort is decided here, so the template stays simple ----
 
-type statusView struct{ Symbol, Word, ClassName string } // ClassName comes from a fixed list only
-
-// ReportPageView is the data the HTML report template renders.
-type ReportPageView struct {
-	Workflow, SpecHash, CreatedAt, MandatoryLayers string
-	Verdict                                        statusView
-	VerdictMeaning                                 string // "" for pass and pass_with_warnings
-	ShowBanner                                     bool
-	JudgeFellBack                                  bool
-	Attention                                      []AttentionItemView
-	Ladder                                         []ladderRowView
-	LayerSections                                  []LayerSectionView
-	BuildCost, MonthlyCost                         string
-	Diagram                                        *diagramSectionView // nil means no "Workflow diagram" section
-}
-
-// AttentionItemView is one item in the report attention list.
-type AttentionItemView struct {
-	Subject string
-	Status  statusView
-	Message string
-}
-
-type ladderRowView struct {
-	LayerID, Name string
-	Status        statusView
-	Mandatory     string
-	Summary       string
-}
-
-// LayerSectionView is one layer section of the report.
-type LayerSectionView struct {
-	LayerID, Name string
-	Nodes         []nodeRowView
-	Edges         []edgeRowView
-	Simulation    *simulationView
-	Criteria      []criterionRowView
-	Notes         []string
-	Agreement     string // "0.88" | "not measured" | "" when the layer is not L4
-}
-
-type nodeRowView struct {
-	ID, Kind string
-	Status   statusView
-	Metrics  []string
-	Failures []string
-}
-
-type edgeRowView struct {
-	From, To string
-	Status   statusView
-	Failures []string
-}
-
-type simulationView struct {
-	RunID, Window string
-	Ledger        []string
-	Failures      []string
-}
-
-type criterionRowView struct {
-	ID     string
-	Status statusView
-	Note   string
-}
+// ClassName comes from a fixed list only
 
 // reportLayerInfo is the id and display name of one ladder layer.
 type reportLayerInfo struct{ ID, Name string }
@@ -301,19 +214,19 @@ func reportLadderLayers() []reportLayerInfo {
 
 // reportViewBuilder builds the view; every text from the report goes through cleanText.
 type reportViewBuilder struct {
-	secretScanner shared.SecretScanner
+	secretScanner types.SecretScanner
 }
 
 // BuildReportPageView builds the view with the built-in secret scanner. RenderHTML does not call it;
 // it exists so view tests can build a view without a service.
-func BuildReportPageView(report *verifymodels.VerifyReport) ReportPageView {
+func BuildReportPageView(report *verifymodels.VerifyReport) types.ReportPageView {
 	return reportViewBuilder{}.buildPageView(report)
 }
 
 // buildPageView builds the whole page view from a report.
-func (builder reportViewBuilder) buildPageView(report *verifymodels.VerifyReport) ReportPageView {
+func (builder reportViewBuilder) buildPageView(report *verifymodels.VerifyReport) types.ReportPageView {
 	verdictView, verdictMeaning, verdictPasses := reportVerdictView(report.Verdict)
-	view := ReportPageView{
+	view := types.ReportPageView{
 		Workflow:        builder.cleanText(report.Workflow),
 		SpecHash:        builder.cleanText(report.SpecHash),
 		CreatedAt:       report.CreatedAt.UTC().Format(reportHeaderTimeLayout),
@@ -329,7 +242,7 @@ func (builder reportViewBuilder) buildPageView(report *verifymodels.VerifyReport
 	}
 	view.Attention = builder.buildAttention(report)
 	if len(view.Attention) == 0 && !verdictPasses {
-		view.Attention = []AttentionItemView{{
+		view.Attention = []types.AttentionItemView{{
 			Subject: "Verdict " + verdictView.Word + ": " + verdictMeaning,
 			Status:  verdictView,
 		}}
@@ -385,46 +298,46 @@ func reportLayerIsMandatory(report *verifymodels.VerifyReport, layerID string) b
 }
 
 // reportStatusView gives the symbol, word and class of a status; anything unrecognised is unknown.
-func reportStatusView(status sharedmodels.CheckStatus) statusView {
+func reportStatusView(status sharedmodels.CheckStatus) types.StatusView {
 	switch shared.NormalizeCheckStatus(status) {
 	case sharedmodels.CheckStatusPass:
-		return statusView{"✔", "pass", "status-pass"}
+		return types.StatusView{Symbol: "✔", Word: "pass", ClassName: "status-pass"}
 	case sharedmodels.CheckStatusWarn:
-		return statusView{"⚠", "warn", "status-warn"}
+		return types.StatusView{Symbol: "⚠", Word: "warn", ClassName: "status-warn"}
 	case sharedmodels.CheckStatusFail:
-		return statusView{"✖", "fail", "status-fail"}
+		return types.StatusView{Symbol: "✖", Word: "fail", ClassName: "status-fail"}
 	case sharedmodels.CheckStatusErrorInfra:
-		return statusView{"⛔", "infra error", "status-error"}
+		return types.StatusView{Symbol: "⛔", Word: "infra error", ClassName: "status-error"}
 	case sharedmodels.CheckStatusSkipped:
-		return statusView{"–", "skipped", "status-skipped"}
+		return types.StatusView{Symbol: "–", Word: "skipped", ClassName: "status-skipped"}
 	default:
-		return statusView{"?", shared.UnknownValueText, "status-unknown"}
+		return types.StatusView{Symbol: "?", Word: shared.UnknownValueText, ClassName: "status-unknown"}
 	}
 }
 
 // reportMissingLayerView is the status of a layer that is not in the report.
-func reportMissingLayerView(isMandatory bool) statusView {
+func reportMissingLayerView(isMandatory bool) types.StatusView {
 	if isMandatory {
-		return statusView{"–", "not run", "status-unknown"}
+		return types.StatusView{Symbol: "–", Word: "not run", ClassName: "status-unknown"}
 	}
-	return statusView{"–", "not run", "status-skipped"}
+	return types.StatusView{Symbol: "–", Word: "not run", ClassName: "status-skipped"}
 }
 
 // reportVerdictView gives the verdict look, its banner meaning, and whether it counts as passing.
-func reportVerdictView(verdict string) (statusView, string, bool) {
+func reportVerdictView(verdict string) (types.StatusView, string, bool) {
 	switch verdict {
 	case verifymodels.VerdictPass:
-		return statusView{"✔", "pass", "status-pass"}, "", true
+		return types.StatusView{Symbol: "✔", Word: "pass", ClassName: "status-pass"}, "", true
 	case verifymodels.VerdictPassWithWarnings:
-		return statusView{"⚠", "pass with warnings", "status-warn"}, "", true
+		return types.StatusView{Symbol: "⚠", Word: "pass with warnings", ClassName: "status-warn"}, "", true
 	case verifymodels.VerdictFail:
-		return statusView{"✖", "fail", "status-fail"}, "a check failed; see Needs attention", false
+		return types.StatusView{Symbol: "✖", Word: "fail", ClassName: "status-fail"}, "a check failed; see Needs attention", false
 	case verifymodels.VerdictBlocked:
-		return statusView{"⛔", "blocked", "status-error"}, "a mandatory layer is unknown, missing or skipped; a human must look", false
+		return types.StatusView{Symbol: "⛔", Word: "blocked", ClassName: "status-error"}, "a mandatory layer is unknown, missing or skipped; a human must look", false
 	case verifymodels.VerdictError:
-		return statusView{"⛔", "error", "status-error"}, "an infrastructure error stopped a mandatory layer; retry", false
+		return types.StatusView{Symbol: "⛔", Word: "error", ClassName: "status-error"}, "an infrastructure error stopped a mandatory layer; retry", false
 	}
-	return statusView{"?", "unknown", "status-unknown"}, reportUnknownVerdictMeaning, false
+	return types.StatusView{Symbol: "?", Word: "unknown", ClassName: "status-unknown"}, reportUnknownVerdictMeaning, false
 }
 
 // reportStatusNeedsAttention is true for fail, error_infra and unknown (after normalizing).
@@ -436,11 +349,11 @@ func reportStatusNeedsAttention(status sharedmodels.CheckStatus) bool {
 }
 
 // buildLadder makes the six ladder rows, with "not run" for a layer that is missing.
-func (builder reportViewBuilder) buildLadder(report *verifymodels.VerifyReport) []ladderRowView {
-	rows := []ladderRowView{}
+func (builder reportViewBuilder) buildLadder(report *verifymodels.VerifyReport) []types.LadderRowView {
+	rows := []types.LadderRowView{}
 	for _, layer := range reportLadderLayers() {
 		isMandatory := reportLayerIsMandatory(report, layer.ID)
-		row := ladderRowView{LayerID: layer.ID, Name: layer.Name, Mandatory: "no"}
+		row := types.LadderRowView{LayerID: layer.ID, Name: layer.Name, Mandatory: "no"}
 		if isMandatory {
 			row.Mandatory = "yes"
 		}
@@ -526,14 +439,14 @@ func countPassingEdges(edges []verifymodels.EdgeResult) int {
 }
 
 // buildLayerSections makes a section for every layer that has details, in ladder order.
-func (builder reportViewBuilder) buildLayerSections(report *verifymodels.VerifyReport) []LayerSectionView {
-	sections := []LayerSectionView{}
+func (builder reportViewBuilder) buildLayerSections(report *verifymodels.VerifyReport) []types.LayerSectionView {
+	sections := []types.LayerSectionView{}
 	for _, layer := range reportLadderLayers() {
 		result, found := report.Layers[layer.ID]
 		if !found || !layerHasDetails(result) {
 			continue
 		}
-		section := LayerSectionView{LayerID: layer.ID, Name: layer.Name}
+		section := types.LayerSectionView{LayerID: layer.ID, Name: layer.Name}
 		section.Nodes = builder.buildNodeRows(result.Nodes)
 		section.Edges = builder.buildEdgeRows(result.Edges)
 		section.Simulation = builder.buildSimulation(result.Simulation)
@@ -571,10 +484,10 @@ func (builder reportViewBuilder) cleanTexts(texts []string) []string {
 }
 
 // buildNodeRows makes the L1 node table rows.
-func (builder reportViewBuilder) buildNodeRows(nodes []verifymodels.NodeResult) []nodeRowView {
-	rows := []nodeRowView{}
+func (builder reportViewBuilder) buildNodeRows(nodes []verifymodels.NodeResult) []types.NodeRowView {
+	rows := []types.NodeRowView{}
 	for _, node := range nodes {
-		rows = append(rows, nodeRowView{
+		rows = append(rows, types.NodeRowView{
 			ID:       builder.cleanText(node.ID),
 			Kind:     builder.cleanText(node.Kind),
 			Status:   reportStatusView(node.Status),
@@ -586,10 +499,10 @@ func (builder reportViewBuilder) buildNodeRows(nodes []verifymodels.NodeResult) 
 }
 
 // buildEdgeRows makes the L2 edge table rows.
-func (builder reportViewBuilder) buildEdgeRows(edges []verifymodels.EdgeResult) []edgeRowView {
-	rows := []edgeRowView{}
+func (builder reportViewBuilder) buildEdgeRows(edges []verifymodels.EdgeResult) []types.EdgeRowView {
+	rows := []types.EdgeRowView{}
 	for _, edge := range edges {
-		rows = append(rows, edgeRowView{
+		rows = append(rows, types.EdgeRowView{
 			From:     builder.cleanText(edge.From),
 			To:       builder.cleanText(edge.To),
 			Status:   reportStatusView(edge.Status),
@@ -600,11 +513,11 @@ func (builder reportViewBuilder) buildEdgeRows(edges []verifymodels.EdgeResult) 
 }
 
 // buildSimulation makes the L3 facts, or nil when the report has no simulation.
-func (builder reportViewBuilder) buildSimulation(simulation *verifymodels.SimulationResult) *simulationView {
+func (builder reportViewBuilder) buildSimulation(simulation *verifymodels.SimulationResult) *types.SimulationView {
 	if simulation == nil {
 		return nil
 	}
-	return &simulationView{
+	return &types.SimulationView{
 		RunID:    builder.cleanText(simulation.RunID),
 		Window:   builder.cleanText(simulation.Window),
 		Ledger:   builder.sortedPairs(simulation.Ledger),
@@ -613,10 +526,10 @@ func (builder reportViewBuilder) buildSimulation(simulation *verifymodels.Simula
 }
 
 // buildCriterionRows makes the L4 criteria table rows.
-func (builder reportViewBuilder) buildCriterionRows(criteria []verifymodels.CriterionResult) []criterionRowView {
-	rows := []criterionRowView{}
+func (builder reportViewBuilder) buildCriterionRows(criteria []verifymodels.CriterionResult) []types.CriterionRowView {
+	rows := []types.CriterionRowView{}
 	for _, criterion := range criteria {
-		rows = append(rows, criterionRowView{
+		rows = append(rows, types.CriterionRowView{
 			ID:     builder.cleanText(criterion.ID),
 			Status: reportStatusView(criterion.Status),
 			Note:   builder.cleanText(criterion.Note),
@@ -662,13 +575,13 @@ func (builder reportViewBuilder) failureText(failure sharedmodels.CheckFailure) 
 }
 
 // buildAttention lists everything that is not a pass, in layer order L0-L5.
-func (builder reportViewBuilder) buildAttention(report *verifymodels.VerifyReport) []AttentionItemView {
-	items := []AttentionItemView{}
+func (builder reportViewBuilder) buildAttention(report *verifymodels.VerifyReport) []types.AttentionItemView {
+	items := []types.AttentionItemView{}
 	for _, layer := range reportLadderLayers() {
 		result, found := report.Layers[layer.ID]
 		if !found {
 			if reportLayerIsMandatory(report, layer.ID) {
-				items = append(items, AttentionItemView{
+				items = append(items, types.AttentionItemView{
 					Subject: layer.ID + " " + layer.Name + " did not run (mandatory)",
 					Status:  reportStatusView(sharedmodels.CheckStatusUnknown),
 					Message: reportNoEvidenceMessage,
@@ -682,8 +595,8 @@ func (builder reportViewBuilder) buildAttention(report *verifymodels.VerifyRepor
 }
 
 // layerAttention lists the layer itself, then its nodes, edges, simulation failures and criteria.
-func (builder reportViewBuilder) layerAttention(layer reportLayerInfo, result verifymodels.LayerResult) []AttentionItemView {
-	items := []AttentionItemView{}
+func (builder reportViewBuilder) layerAttention(layer reportLayerInfo, result verifymodels.LayerResult) []types.AttentionItemView {
+	items := []types.AttentionItemView{}
 	if reportStatusNeedsAttention(result.Status) {
 		items = append(items, builder.attentionItem(layer.ID+" "+layer.Name, result.Status, nil, result.Notes))
 	}
@@ -712,8 +625,8 @@ func (builder reportViewBuilder) layerAttention(layer reportLayerInfo, result ve
 }
 
 // attentionItem builds one item; the message is the first failure, else the first non-blank note.
-func (builder reportViewBuilder) attentionItem(subject string, status sharedmodels.CheckStatus, failures []sharedmodels.CheckFailure, notes []string) AttentionItemView {
-	item := AttentionItemView{Subject: subject, Status: reportStatusView(status)}
+func (builder reportViewBuilder) attentionItem(subject string, status sharedmodels.CheckStatus, failures []sharedmodels.CheckFailure, notes []string) types.AttentionItemView {
+	item := types.AttentionItemView{Subject: subject, Status: reportStatusView(status)}
 	if len(failures) > 0 {
 		item.Message = builder.failureMessage(failures[0])
 		return item

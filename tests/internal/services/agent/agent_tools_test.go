@@ -9,6 +9,7 @@ import (
 	"testing"
 
 	agent "harness_cli/internal/services/agent"
+	"harness_cli/internal/types"
 
 	"harness_cli/internal/testutil"
 )
@@ -33,13 +34,13 @@ func newFileToolbox(t *testing.T) (*agent.Toolbox, string) {
 			t.Fatal(err)
 		}
 	}
-	toolbox := agent.NewToolbox(agent.ToolboxDependencies{SavedAnswerService: newTestSavedAnswerService(), Logger: testutil.DiscardLogger()}, agent.ToolboxSettings{ProjectDirectory: projectDirectory})
+	toolbox := agent.NewToolbox(types.ToolboxDependencies{SavedAnswerService: newTestSavedAnswerService(), Logger: testutil.DiscardLogger()}, types.ToolboxSettings{ProjectDirectory: projectDirectory})
 	return toolbox, projectDirectory
 }
 
 // readFile calls read_project_file the way the model does.
-func readFile(toolbox *agent.Toolbox, path string) agent.ToolResult {
-	call := agent.ToolCall{ID: "call", Name: "read_project_file", Arguments: `{"path":"` + path + `"}`}
+func readFile(toolbox *agent.Toolbox, path string) types.ToolResult {
+	call := types.ToolCall{ID: "call", Name: "read_project_file", Arguments: `{"path":"` + path + `"}`}
 	return toolbox.Run(context.Background(), call, &testutil.FakeQuestionPrompter{})
 }
 
@@ -109,11 +110,11 @@ func TestToolboxRunReportsUnknownToolsAndBadArgumentsAsToolErrors(t *testing.T) 
 	toolbox, _ := newFileToolbox(t)
 	prompter := &testutil.FakeQuestionPrompter{}
 
-	unknown := toolbox.Run(context.Background(), agent.ToolCall{Name: "deploy_everything"}, prompter)
-	badArguments := toolbox.Run(context.Background(), agent.ToolCall{Name: "read_project_file", Arguments: `{"path":`}, prompter)
-	blankQuestion := toolbox.Run(context.Background(), agent.ToolCall{Name: "ask_user", Arguments: `{"question":"  "}`}, prompter)
+	unknown := toolbox.Run(context.Background(), types.ToolCall{Name: "deploy_everything"}, prompter)
+	badArguments := toolbox.Run(context.Background(), types.ToolCall{Name: "read_project_file", Arguments: `{"path":`}, prompter)
+	blankQuestion := toolbox.Run(context.Background(), types.ToolCall{Name: "ask_user", Arguments: `{"question":"  "}`}, prompter)
 
-	for name, result := range map[string]agent.ToolResult{"unknown": unknown, "bad arguments": badArguments, "blank question": blankQuestion} {
+	for name, result := range map[string]types.ToolResult{"unknown": unknown, "bad arguments": badArguments, "blank question": blankQuestion} {
 		if !result.IsError || !strings.HasPrefix(result.Text, "error: ") {
 			t.Fatalf("%s = %+v, want an error result the model can read", name, result)
 		}
@@ -158,8 +159,8 @@ func numberedLines(lineCount int) string {
 }
 
 // readFileWithArguments calls read_project_file with the given JSON arguments, the way the model does.
-func readFileWithArguments(toolbox *agent.Toolbox, arguments string) agent.ToolResult {
-	call := agent.ToolCall{ID: "call", Name: "read_project_file", Arguments: arguments}
+func readFileWithArguments(toolbox *agent.Toolbox, arguments string) types.ToolResult {
+	call := types.ToolCall{ID: "call", Name: "read_project_file", Arguments: arguments}
 	return toolbox.Run(context.Background(), call, &testutil.FakeQuestionPrompter{})
 }
 

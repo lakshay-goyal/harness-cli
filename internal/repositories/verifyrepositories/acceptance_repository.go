@@ -10,18 +10,8 @@ import (
 
 	"harness_cli/internal/apperrors/verifyerrors"
 	"harness_cli/internal/models/verifymodels"
-	"harness_cli/internal/storage"
+	"harness_cli/internal/types"
 )
-
-// AcceptanceRepository reads and appends acceptance labels. Nothing else (simulation files are read by
-// SimulationOutputReader).
-type AcceptanceRepository interface {
-	// FindAcceptanceLabels reads every label in file order. A missing file gives an empty list;
-	// a bad line gives *AcceptanceDecodeError.
-	FindAcceptanceLabels() ([]verifymodels.AcceptanceLabel, error)
-	// AppendAcceptanceLabels adds all labels in one AppendFile call. An empty list makes no call.
-	AppendAcceptanceLabels(labels []verifymodels.AcceptanceLabel) error
-}
 
 // AcceptanceDecodeError marks a file or line that is not valid. Line 0 means the whole file.
 type AcceptanceDecodeError struct {
@@ -42,11 +32,11 @@ func (decodeError *AcceptanceDecodeError) Error() string {
 func (decodeError *AcceptanceDecodeError) Unwrap() error { return decodeError.Err }
 
 type acceptanceRepository struct {
-	forgeFileStore storage.FileStore
+	forgeFileStore types.FileStore
 }
 
 // NewAcceptanceRepository creates an AcceptanceRepository on the .forge store.
-func NewAcceptanceRepository(forgeFileStore storage.FileStore) AcceptanceRepository {
+func NewAcceptanceRepository(forgeFileStore types.FileStore) types.AcceptanceRepository {
 	return &acceptanceRepository{forgeFileStore: forgeFileStore}
 }
 

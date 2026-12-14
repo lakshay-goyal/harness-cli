@@ -8,18 +8,18 @@ import (
 	"time"
 
 	design "harness_cli/internal/services/design"
+	"harness_cli/internal/types"
 
 	"harness_cli/internal/apperrors/designerrors"
 	"harness_cli/internal/apperrors/sharederrors"
 	"harness_cli/internal/models/designmodels"
 	"harness_cli/internal/repositories/designrepositories"
-	"harness_cli/internal/storage"
 	"harness_cli/internal/testutil"
 )
 
 // dataHandlingPathReadFailingStore is a memory store whose ReadFile fails with a plain I/O error for one path.
 type dataHandlingPathReadFailingStore struct {
-	storage.FileStore
+	types.FileStore
 	failingPath string
 }
 
@@ -33,7 +33,7 @@ func (store dataHandlingPathReadFailingStore) ReadFile(relativePath string) ([]b
 
 // dataHandlingSpecExistsFailingStore fails FileExists for spec.yaml only.
 type dataHandlingSpecExistsFailingStore struct {
-	storage.FileStore
+	types.FileStore
 }
 
 // FileExists fails for spec.yaml and answers normally for every other path.
@@ -82,11 +82,11 @@ func TestDescribeVariantBuildsARecordWithoutWritingAFile(t *testing.T) {
 func TestDescribeVariantReturnsTheVariantErrors(t *testing.T) {
 	testCases := []struct {
 		name         string
-		prepare      func(t *testing.T, harness *dataHandlingHarness) design.DataHandlingSummaryService
+		prepare      func(t *testing.T, harness *dataHandlingHarness) types.DataHandlingSummaryService
 		expectedExit int
 		expectedType any
 	}{
-		{"variant record missing", func(t *testing.T, harness *dataHandlingHarness) design.DataHandlingSummaryService {
+		{"variant record missing", func(t *testing.T, harness *dataHandlingHarness) types.DataHandlingSummaryService {
 			t.Helper()
 
 			if err := harness.store.DeleteFile("variants/b/variant.json"); err != nil {
@@ -94,7 +94,7 @@ func TestDescribeVariantReturnsTheVariantErrors(t *testing.T) {
 			}
 			return harness.summaryService
 		}, sharederrors.ExitCodeNotFound, &designerrors.ErrVariantNotFound{}},
-		{"variant spec missing", func(t *testing.T, harness *dataHandlingHarness) design.DataHandlingSummaryService {
+		{"variant spec missing", func(t *testing.T, harness *dataHandlingHarness) types.DataHandlingSummaryService {
 			t.Helper()
 
 			if err := harness.store.DeleteFile("variants/b/spec.yaml"); err != nil {
@@ -102,7 +102,7 @@ func TestDescribeVariantReturnsTheVariantErrors(t *testing.T) {
 			}
 			return harness.summaryService
 		}, sharederrors.ExitCodeNotFound, &designerrors.ErrVariantNotFound{}},
-		{"variant spec changed", func(t *testing.T, harness *dataHandlingHarness) design.DataHandlingSummaryService {
+		{"variant spec changed", func(t *testing.T, harness *dataHandlingHarness) types.DataHandlingSummaryService {
 			t.Helper()
 
 			changed := dataHandlingTestDeclaredSpec()
@@ -112,7 +112,7 @@ func TestDescribeVariantReturnsTheVariantErrors(t *testing.T) {
 			}
 			return harness.summaryService
 		}, sharederrors.ExitCodeConflict, &designerrors.ErrVariantChanged{}},
-		{"variant record corrupt", func(t *testing.T, harness *dataHandlingHarness) design.DataHandlingSummaryService {
+		{"variant record corrupt", func(t *testing.T, harness *dataHandlingHarness) types.DataHandlingSummaryService {
 			t.Helper()
 
 			if err := harness.store.WriteFile("variants/b/variant.json", []byte("{not json")); err != nil {
@@ -120,7 +120,7 @@ func TestDescribeVariantReturnsTheVariantErrors(t *testing.T) {
 			}
 			return harness.summaryService
 		}, sharederrors.ExitCodeInvalidInput, &designerrors.ErrVariantFileCorrupt{}},
-		{"variant record unreadable", func(t *testing.T, harness *dataHandlingHarness) design.DataHandlingSummaryService {
+		{"variant record unreadable", func(t *testing.T, harness *dataHandlingHarness) types.DataHandlingSummaryService {
 			t.Helper()
 
 			failingStore := dataHandlingPathReadFailingStore{FileStore: harness.store, failingPath: "variants/b/variant.json"}
@@ -169,17 +169,17 @@ func TestFindRecordedReturnsTheRecordForTheCurrentSpec(t *testing.T) {
 func TestFindRecordedRejectsMissingStaleAndCorruptRecords(t *testing.T) {
 	testCases := []struct {
 		name         string
-		prepare      func(t *testing.T, harness *dataHandlingHarness) design.DataHandlingSummaryService
+		prepare      func(t *testing.T, harness *dataHandlingHarness) types.DataHandlingSummaryService
 		expectedExit int
 		expectedType any
 	}{
-		{"no record", func(t *testing.T, harness *dataHandlingHarness) design.DataHandlingSummaryService {
+		{"no record", func(t *testing.T, harness *dataHandlingHarness) types.DataHandlingSummaryService {
 			t.Helper()
 
 			harness.saveProjectSpec(t, dataHandlingTestDeclaredSpec())
 			return harness.summaryService
 		}, sharederrors.ExitCodeNotFound, &designerrors.ErrDataHandlingNotRecorded{}},
-		{"spec changed after the pick", func(t *testing.T, harness *dataHandlingHarness) design.DataHandlingSummaryService {
+		{"spec changed after the pick", func(t *testing.T, harness *dataHandlingHarness) types.DataHandlingSummaryService {
 			t.Helper()
 
 			hash := harness.saveProjectSpec(t, dataHandlingTestDeclaredSpec())
@@ -189,7 +189,7 @@ func TestFindRecordedRejectsMissingStaleAndCorruptRecords(t *testing.T) {
 			harness.saveProjectSpec(t, changed)
 			return harness.summaryService
 		}, sharederrors.ExitCodeConflict, &designerrors.ErrDataHandlingStale{}},
-		{"record has schema version 2", func(t *testing.T, harness *dataHandlingHarness) design.DataHandlingSummaryService {
+		{"record has schema version 2", func(t *testing.T, harness *dataHandlingHarness) types.DataHandlingSummaryService {
 			t.Helper()
 
 			harness.saveProjectSpec(t, dataHandlingTestDeclaredSpec())
@@ -198,26 +198,26 @@ func TestFindRecordedRejectsMissingStaleAndCorruptRecords(t *testing.T) {
 			}
 			return harness.summaryService
 		}, sharederrors.ExitCodeInvalidInput, &designerrors.ErrDataHandlingFileCorrupt{}},
-		{"spec.yaml missing", func(t *testing.T, harness *dataHandlingHarness) design.DataHandlingSummaryService {
+		{"spec.yaml missing", func(t *testing.T, harness *dataHandlingHarness) types.DataHandlingSummaryService {
 			t.Helper()
 
 			requireNoError(t, harness.summaryService.SaveRecord(dataHandlingTestRecord("abc")), "SaveRecord")
 			return harness.summaryService
 		}, sharederrors.ExitCodeNotFound, &designerrors.ErrDataHandlingNotRecorded{}},
-		{"record unreadable", func(t *testing.T, harness *dataHandlingHarness) design.DataHandlingSummaryService {
+		{"record unreadable", func(t *testing.T, harness *dataHandlingHarness) types.DataHandlingSummaryService {
 			t.Helper()
 
 			hash := harness.saveProjectSpec(t, dataHandlingTestDeclaredSpec())
 			requireNoError(t, harness.summaryService.SaveRecord(dataHandlingTestRecord(hash)), "SaveRecord")
 			return harness.newSummaryServiceOn(dataHandlingPathReadFailingStore{FileStore: harness.store, failingPath: "data_handling.json"})
 		}, sharederrors.ExitCodeInternalError, &designerrors.ErrLoadingDataHandling{}},
-		{"spec.yaml cannot be checked", func(t *testing.T, harness *dataHandlingHarness) design.DataHandlingSummaryService {
+		{"spec.yaml cannot be checked", func(t *testing.T, harness *dataHandlingHarness) types.DataHandlingSummaryService {
 			t.Helper()
 
 			hash := harness.saveProjectSpec(t, dataHandlingTestDeclaredSpec())
 			requireNoError(t, harness.summaryService.SaveRecord(dataHandlingTestRecord(hash)), "SaveRecord")
 			failingSpecRepository := designrepositories.NewSpecRepository(dataHandlingSpecExistsFailingStore{FileStore: harness.store})
-			return design.NewDataHandlingSummaryService(design.DataHandlingSummaryServiceDependencies{
+			return design.NewDataHandlingSummaryService(types.DataHandlingSummaryServiceDependencies{
 				SpecRepository:         failingSpecRepository,
 				SpecService:            harness.specService,
 				VariantRepository:      harness.variantRepository,
@@ -226,7 +226,7 @@ func TestFindRecordedRejectsMissingStaleAndCorruptRecords(t *testing.T) {
 				Clock:                  func() time.Time { return harness.clockTime },
 			})
 		}, sharederrors.ExitCodeInternalError, &designerrors.ErrLoadingSpec{}},
-		{"spec.yaml malformed", func(t *testing.T, harness *dataHandlingHarness) design.DataHandlingSummaryService {
+		{"spec.yaml malformed", func(t *testing.T, harness *dataHandlingHarness) types.DataHandlingSummaryService {
 			t.Helper()
 
 			requireNoError(t, harness.summaryService.SaveRecord(dataHandlingTestRecord("abc")), "SaveRecord")
@@ -321,6 +321,6 @@ func mustLoadFixedZone() *time.Location {
 }
 
 // newDataHandlingVariantRepository builds the real S38 variant repository on any store.
-func newDataHandlingVariantRepository(fileStore storage.FileStore) designrepositories.VariantRepository {
+func newDataHandlingVariantRepository(fileStore types.FileStore) types.VariantRepository {
 	return designrepositories.NewVariantRepository(fileStore)
 }

@@ -12,6 +12,7 @@ import (
 	"time"
 
 	bench "harness_cli/internal/services/bench"
+	"harness_cli/internal/types"
 
 	"harness_cli/internal/apperrors/bencherrors"
 	"harness_cli/internal/apperrors/researcherrors"
@@ -68,9 +69,9 @@ type recipePromotionHarness struct {
 	writes             []string
 	openCount          int
 	logBuffer          *bytes.Buffer
-	recipeService      intake.RecipeService
-	proposalRepository benchrepositories.ProposalRepository
-	service            bench.RecipePromotionService
+	recipeService      types.RecipeService
+	proposalRepository types.ProposalRepository
+	service            types.RecipePromotionService
 }
 
 // newRecipePromotionHarness builds the service over the embedded recipes and a memory store per folder.
@@ -86,19 +87,19 @@ func newRecipePromotionHarness(t *testing.T) *recipePromotionHarness {
 }
 
 // buildService builds a promotion service with the given proposal repository and clock.
-func (harness *recipePromotionHarness) buildService(proposalRepository benchrepositories.ProposalRepository, clock func() time.Time) bench.RecipePromotionService {
+func (harness *recipePromotionHarness) buildService(proposalRepository types.ProposalRepository, clock func() time.Time) types.RecipePromotionService {
 	logger := slog.New(slog.NewJSONHandler(harness.logBuffer, nil))
-	openFileStore := func(rootDirectory string) storage.FileStore {
+	openFileStore := func(rootDirectory string) types.FileStore {
 		harness.openCount++
 		return harness.store(rootDirectory)
 	}
-	return bench.NewRecipePromotionService(bench.RecipePromotionDependencies{
+	return bench.NewRecipePromotionService(types.RecipePromotionDependencies{
 		RecipeService:             harness.recipeService,
 		ProposalRepository:        proposalRepository,
 		ProjectEvidenceRepository: benchrepositories.NewProjectEvidenceRepository(openFileStore),
 		CurrentTime:               clock,
 		Logger:                    logger,
-	}, bench.RecipePromotionSettings{
+	}, types.RecipePromotionSettings{
 		CurrentProjectDirectory: recipePromotionCurrentDirectory,
 		CurrentForgeDirectory:   recipePromotionCurrentDirectory + "/.forge",
 	})
@@ -198,7 +199,7 @@ func (harness *recipePromotionHarness) currentFileBytes(relativePath string) []b
 }
 
 // detect runs DetectProposals with a background context.
-func (harness *recipePromotionHarness) detect(request bench.PromoteRecipesRequest) (benchmodels.RecipePromotionResult, error) {
+func (harness *recipePromotionHarness) detect(request types.PromoteRecipesRequest) (benchmodels.RecipePromotionResult, error) {
 	return harness.service.DetectProposals(context.Background(), request)
 }
 
@@ -210,8 +211,8 @@ func recipePromotionClaim(text string, facet string) researchmodels.Claim {
 }
 
 // recipePromotionRequest returns a request that scans the given extra folders with the default minimum of 3 runs.
-func recipePromotionRequest(extraDirectories ...string) bench.PromoteRecipesRequest {
-	return bench.PromoteRecipesRequest{ExtraProjectDirectories: extraDirectories, MinimumRuns: bench.DefaultMinimumRuns}
+func recipePromotionRequest(extraDirectories ...string) types.PromoteRecipesRequest {
+	return types.PromoteRecipesRequest{ExtraProjectDirectories: extraDirectories, MinimumRuns: bench.DefaultMinimumRuns}
 }
 
 // recipePromotionProposal returns a one-addition proposal for the library recipe with the given base hash and status.
@@ -264,15 +265,15 @@ func recipePromotionAssertCreatedOne(t *testing.T, harness *recipePromotionHarne
 func TestDetectProposalsRejectsBadMinimumRunsAndBlankFrom(t *testing.T) {
 	testCases := []struct {
 		name          string
-		request       bench.PromoteRecipesRequest
+		request       types.PromoteRecipesRequest
 		expectedField string
 	}{
-		{"minimum 1", bench.PromoteRecipesRequest{MinimumRuns: 1}, "min runs"},
-		{"minimum 1001", bench.PromoteRecipesRequest{MinimumRuns: 1001}, "min runs"},
-		{"minimum 0 (not set by the caller)", bench.PromoteRecipesRequest{MinimumRuns: 0}, "min runs"},
-		{"negative minimum", bench.PromoteRecipesRequest{MinimumRuns: -3}, "min runs"},
-		{"blank from", bench.PromoteRecipesRequest{MinimumRuns: 3, ExtraProjectDirectories: []string{"   "}}, "from"},
-		{"empty from", bench.PromoteRecipesRequest{MinimumRuns: 3, ExtraProjectDirectories: []string{"/work/b", ""}}, "from"},
+		{"minimum 1", types.PromoteRecipesRequest{MinimumRuns: 1}, "min runs"},
+		{"minimum 1001", types.PromoteRecipesRequest{MinimumRuns: 1001}, "min runs"},
+		{"minimum 0 (not set by the caller)", types.PromoteRecipesRequest{MinimumRuns: 0}, "min runs"},
+		{"negative minimum", types.PromoteRecipesRequest{MinimumRuns: -3}, "min runs"},
+		{"blank from", types.PromoteRecipesRequest{MinimumRuns: 3, ExtraProjectDirectories: []string{"   "}}, "from"},
+		{"empty from", types.PromoteRecipesRequest{MinimumRuns: 3, ExtraProjectDirectories: []string{"/work/b", ""}}, "from"},
 	}
 	for _, testCase := range testCases {
 		t.Run(testCase.name, func(t *testing.T) {
@@ -301,7 +302,7 @@ func TestDetectProposalsAcceptsTheMinimumRunLimits(t *testing.T) {
 		harness := newRecipePromotionHarness(t)
 		harness.seedProject(recipePromotionCurrentDirectory, recipePromotionRecipeID)
 
-		_, err := harness.detect(bench.PromoteRecipesRequest{MinimumRuns: minimumRuns})
+		_, err := harness.detect(types.PromoteRecipesRequest{MinimumRuns: minimumRuns})
 
 		if err != nil {
 			t.Errorf("minimum %d: expected no error, got %v", minimumRuns, err)
@@ -349,7 +350,7 @@ func TestDetectProposalsScansARepeatedDirectoryOnce(t *testing.T) {
 	harness := newRecipePromotionHarness(t)
 	harness.seedRecurringClaim(recipePromotionRecurringText, researchmodels.ClaimFacetPlatform, recipePromotionSecondDirectory)
 
-	result, err := harness.detect(bench.PromoteRecipesRequest{
+	result, err := harness.detect(types.PromoteRecipesRequest{
 		MinimumRuns: 2,
 		ExtraProjectDirectories: []string{
 			recipePromotionSecondDirectory, recipePromotionSecondDirectory + "/", "/work/x/../b",
@@ -393,7 +394,7 @@ func TestDetectProposalsCountsOnlyVerifiedFreshClaimsOncePerProject(t *testing.T
 	}
 
 	harness = buildHarness(t)
-	result, err = harness.detect(bench.PromoteRecipesRequest{MinimumRuns: 2, ExtraProjectDirectories: extraDirectories})
+	result, err = harness.detect(types.PromoteRecipesRequest{MinimumRuns: 2, ExtraProjectDirectories: extraDirectories})
 	if err != nil {
 		t.Fatalf("DetectProposals failed: %v", err)
 	}

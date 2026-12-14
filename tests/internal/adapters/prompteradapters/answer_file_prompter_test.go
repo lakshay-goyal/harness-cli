@@ -11,6 +11,7 @@ import (
 	"harness_cli/internal/adapters/prompteradapters"
 	"harness_cli/internal/apperrors/sharederrors"
 	"harness_cli/internal/models/sharedmodels"
+	"harness_cli/internal/types"
 )
 
 // prompterFileWriteAnswerFile writes an answer file into a temp folder and returns its path.
@@ -66,7 +67,7 @@ func TestPrompterErrorsReportTheirExitAndErrorCodes(t *testing.T) {
 			if actualExit := sharederrors.ExitCodeFor(testCase.err); actualExit != testCase.expectedExit {
 				t.Fatalf("expected exit %d, got %d", testCase.expectedExit, actualExit)
 			}
-			errorCoder, isErrorCoder := testCase.err.(sharederrors.ErrorCoder)
+			errorCoder, isErrorCoder := testCase.err.(types.ErrorCoder)
 			if !isErrorCoder || errorCoder.ErrorCode() != testCase.expectedCode {
 				t.Fatalf("expected error code %q, got %v", testCase.expectedCode, testCase.err)
 			}

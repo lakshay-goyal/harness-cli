@@ -11,8 +11,8 @@ import (
 	"unicode/utf8"
 
 	shared "harness_cli/internal/services/shared"
+	"harness_cli/internal/types"
 
-	"harness_cli/internal/adapters/processadapters"
 	"harness_cli/internal/apperrors/sharederrors"
 	"harness_cli/internal/logger"
 	"harness_cli/internal/models/sharedmodels"
@@ -30,7 +30,7 @@ type initTestFixture struct {
 	forgeStore   *storage.MemoryFileStore
 	projectStore *storage.MemoryFileStore
 	gitRunner    *testutil.FakeGitRunner
-	service      shared.ProjectService
+	service      types.ProjectService
 }
 
 // newInitTestFixture builds the fixture on two fresh memory stores.
@@ -46,17 +46,17 @@ func newInitTestFixture(gitRunner *testutil.FakeGitRunner) initTestFixture {
 }
 
 // newTestProjectServiceOnStores builds a real service whose state.json goes to forgeStore and FORGE.md to projectStore.
-func newTestProjectServiceOnStores(forgeStore storage.FileStore, projectStore storage.FileStore,
-	gitRunner processadapters.GitRunner, serviceLogger *slog.Logger) shared.ProjectService {
+func newTestProjectServiceOnStores(forgeStore types.FileStore, projectStore types.FileStore,
+	gitRunner types.GitRunner, serviceLogger *slog.Logger) types.ProjectService {
 	projectRepository := sharedrepositories.NewProjectRepository(forgeStore)
 	forgeIndexService := shared.NewForgeIndexService(
-		sharedrepositories.NewForgeIndexRepository(projectStore), shared.ForgeIndexSettings{ForgeFolderPath: ".forge"}, testutil.DiscardLogger())
+		sharedrepositories.NewForgeIndexRepository(projectStore), types.ForgeIndexSettings{ForgeFolderPath: ".forge"}, testutil.DiscardLogger())
 	return shared.NewProjectService(projectRepository, forgeIndexService, gitRunner, testProjectDirectory, serviceLogger, testutil.FixedClock())
 }
 
 // newTestProjectService builds a real service on top of any FileStore. FORGE.md goes to a memory store of its own
 // and git always says "inside a repository", so no other test sees a root file or a git call.
-func newTestProjectService(fileStore storage.FileStore) shared.ProjectService {
+func newTestProjectService(fileStore types.FileStore) types.ProjectService {
 	return newTestProjectServiceOnStores(fileStore, storage.NewMemoryFileStore(), &testutil.FakeGitRunner{InsideRepository: true}, testutil.DiscardLogger())
 }
 
@@ -80,7 +80,7 @@ func (runner *cancellingGitRunner) InitRepository(ctx context.Context, directory
 }
 
 // readTestFile returns a file of a memory store, failing the test when it is missing.
-func readTestFile(t *testing.T, fileStore storage.FileStore, relativePath string) string {
+func readTestFile(t *testing.T, fileStore types.FileStore, relativePath string) string {
 	t.Helper()
 
 	data, err := fileStore.ReadFile(relativePath)
@@ -91,7 +91,7 @@ func readTestFile(t *testing.T, fileStore storage.FileStore, relativePath string
 }
 
 // testFileExists reports whether a file is in a memory store, failing the test on a store error.
-func testFileExists(t *testing.T, fileStore storage.FileStore, relativePath string) bool {
+func testFileExists(t *testing.T, fileStore types.FileStore, relativePath string) bool {
 	t.Helper()
 
 	exists, err := fileStore.FileExists(relativePath)

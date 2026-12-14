@@ -8,10 +8,8 @@ import (
 	"testing"
 
 	"harness_cli/internal/adapters/coreadapters"
-	"harness_cli/internal/adapters/eventadapters"
-	"harness_cli/internal/adapters/judgeadapters"
-	"harness_cli/internal/adapters/processadapters"
 	"harness_cli/internal/models/sharedmodels"
+	"harness_cli/internal/types"
 )
 
 // codexJudgeCapturedFile is one file the fake runner saw in the judge folder while it was called.
@@ -22,21 +20,21 @@ type codexJudgeCapturedFile struct {
 
 // codexJudgeFakeProcessRunner records every request, shows what the judge folder held, and answers as programmed.
 type codexJudgeFakeProcessRunner struct {
-	Requests         []processadapters.ProcessRequest
+	Requests         []types.ProcessRequest
 	FilesSeen        []map[string]codexJudgeCapturedFile
 	FolderModesSeen  []os.FileMode
 	WriteVerdictFile bool
 	VerdictContent   string
-	Result           processadapters.ProcessResult
+	Result           types.ProcessResult
 	RunError         error
 	LookPathResult   string
 	LookPathError    error
 	LookPathPrograms []string
-	BeforeReturn     func(request processadapters.ProcessRequest)
+	BeforeReturn     func(request types.ProcessRequest)
 }
 
 // Run records the request, writes the verdict file when asked, and returns the programmed answer.
-func (runner *codexJudgeFakeProcessRunner) Run(ctx context.Context, request processadapters.ProcessRequest) (processadapters.ProcessResult, error) {
+func (runner *codexJudgeFakeProcessRunner) Run(ctx context.Context, request types.ProcessRequest) (types.ProcessResult, error) {
 	runner.Requests = append(runner.Requests, request)
 	runner.FilesSeen = append(runner.FilesSeen, readCodexJudgeFolder(request.WorkingDirectory))
 	runner.FolderModesSeen = append(runner.FolderModesSeen, codexJudgeFolderMode(request.WorkingDirectory))
@@ -91,16 +89,16 @@ func codexJudgeArgumentAfter(command []string, flagName string) string {
 
 // codexJudgeFakeCoreAdapter records the run request and answers as programmed.
 type codexJudgeFakeCoreAdapter struct {
-	Requests        []coreadapters.AgentRunRequest
+	Requests        []types.AgentRunRequest
 	SinksWereNotNil []bool
 	FolderWasEmpty  []bool
 	FolderModesSeen []os.FileMode
-	Result          coreadapters.AgentRunResult
+	Result          types.AgentRunResult
 	RunError        error
 }
 
 // Run records the request and the state of the working folder, then returns the programmed answer.
-func (core *codexJudgeFakeCoreAdapter) Run(ctx context.Context, request coreadapters.AgentRunRequest, sink eventadapters.EventSink) (coreadapters.AgentRunResult, error) {
+func (core *codexJudgeFakeCoreAdapter) Run(ctx context.Context, request types.AgentRunRequest, sink types.EventSink) (types.AgentRunResult, error) {
 	core.Requests = append(core.Requests, request)
 	core.SinksWereNotNil = append(core.SinksWereNotNil, sink != nil)
 	entries, err := os.ReadDir(request.WorkingDirectory)
@@ -120,8 +118,8 @@ func codexJudgeProfile() sharedmodels.AgentProfile {
 }
 
 // codexJudgeValidRequest is a request that passes validation.
-func codexJudgeValidRequest() judgeadapters.JudgeRequest {
-	return judgeadapters.JudgeRequest{
+func codexJudgeValidRequest() types.JudgeRequest {
+	return types.JudgeRequest{
 		RunID:            "run-1",
 		RubricText:       "Score faithfulness 0-1",
 		MaterialsJSON:    json.RawMessage(`{"claims": ["a"]}`),
@@ -130,11 +128,11 @@ func codexJudgeValidRequest() judgeadapters.JudgeRequest {
 }
 
 // codexJudgeCompletedResult is a core result that completed with the given structured output.
-func codexJudgeCompletedResult(structuredOutput string) coreadapters.AgentRunResult {
-	return coreadapters.AgentRunResult{
+func codexJudgeCompletedResult(structuredOutput string) types.AgentRunResult {
+	return types.AgentRunResult{
 		StopReason:           coreadapters.StopReasonCompleted,
 		StructuredOutputJSON: json.RawMessage(structuredOutput),
-		Usage:                eventadapters.Usage{Model: "claude-sonnet-5-5", InputTokens: 10, OutputTokens: 5, CostUSD: 0.01},
+		Usage:                types.Usage{Model: "claude-sonnet-5-5", InputTokens: 10, OutputTokens: 5, CostUSD: 0.01},
 	}
 }
 

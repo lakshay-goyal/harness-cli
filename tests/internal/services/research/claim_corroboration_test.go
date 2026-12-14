@@ -4,6 +4,7 @@ import (
 	"testing"
 
 	research "harness_cli/internal/services/research"
+	"harness_cli/internal/types"
 
 	"harness_cli/internal/models/researchmodels"
 )
@@ -75,8 +76,8 @@ func TestRegistrableDomainAndLoadBearingRules(t *testing.T) {
 }
 
 // claimCorroborationSource builds one SourceCheck with a domain and an outcome.
-func claimCorroborationSource(domain string, outcome string) research.SourceCheck {
-	return research.SourceCheck{URL: "https://" + domain + "/page", Domain: domain, Outcome: outcome}
+func claimCorroborationSource(domain string, outcome string) types.SourceCheck {
+	return types.SourceCheck{URL: "https://" + domain + "/page", Domain: domain, Outcome: outcome}
 }
 
 // T18
@@ -84,7 +85,7 @@ func TestDecideClaimStatusFollowsTheStatusTable(t *testing.T) {
 	testCases := []struct {
 		name                  string
 		loadBearing           bool
-		sources               []research.SourceCheck
+		sources               []types.SourceCheck
 		primaryHTTPSSupported bool
 		expectedStatus        string
 		expectedConfidence    string
@@ -93,85 +94,85 @@ func TestDecideClaimStatusFollowsTheStatusTable(t *testing.T) {
 		{
 			"load-bearing with two supported domains",
 			true,
-			[]research.SourceCheck{claimCorroborationSource("a.com", research.SourceOutcomeSupported), claimCorroborationSource("b.org", research.SourceOutcomeSupported)},
+			[]types.SourceCheck{claimCorroborationSource("a.com", research.SourceOutcomeSupported), claimCorroborationSource("b.org", research.SourceOutcomeSupported)},
 			false, researchmodels.ClaimStatusVerified, researchmodels.ClaimConfidenceHigh, 2,
 		},
 		{
 			"load-bearing with a supported primary https source",
 			true,
-			[]research.SourceCheck{claimCorroborationSource("a.com", research.SourceOutcomeSupported)},
+			[]types.SourceCheck{claimCorroborationSource("a.com", research.SourceOutcomeSupported)},
 			true, researchmodels.ClaimStatusVerified, researchmodels.ClaimConfidenceHigh, 1,
 		},
 		{
 			"load-bearing with one supported source",
 			true,
-			[]research.SourceCheck{claimCorroborationSource("a.com", research.SourceOutcomeSupported)},
+			[]types.SourceCheck{claimCorroborationSource("a.com", research.SourceOutcomeSupported)},
 			false, researchmodels.ClaimStatusSingleSource, researchmodels.ClaimConfidenceMedium, 1,
 		},
 		{
 			"load-bearing with two hosts under one domain",
 			true,
-			[]research.SourceCheck{claimCorroborationSource("x.com", research.SourceOutcomeSupported), claimCorroborationSource("x.com", research.SourceOutcomeSupported)},
+			[]types.SourceCheck{claimCorroborationSource("x.com", research.SourceOutcomeSupported), claimCorroborationSource("x.com", research.SourceOutcomeSupported)},
 			false, researchmodels.ClaimStatusSingleSource, researchmodels.ClaimConfidenceMedium, 1,
 		},
 		{
 			"load-bearing with a non-primary http source",
 			true,
-			[]research.SourceCheck{claimCorroborationSource("a.com", research.SourceOutcomeSupported)},
+			[]types.SourceCheck{claimCorroborationSource("a.com", research.SourceOutcomeSupported)},
 			false, researchmodels.ClaimStatusSingleSource, researchmodels.ClaimConfidenceMedium, 1,
 		},
 		{
 			"load-bearing counts only supported domains",
 			true,
-			[]research.SourceCheck{claimCorroborationSource("a.com", research.SourceOutcomeSupported), claimCorroborationSource("b.org", research.SourceOutcomeNotSupported)},
+			[]types.SourceCheck{claimCorroborationSource("a.com", research.SourceOutcomeSupported), claimCorroborationSource("b.org", research.SourceOutcomeNotSupported)},
 			false, researchmodels.ClaimStatusSingleSource, researchmodels.ClaimConfidenceMedium, 1,
 		},
 		{
 			"not load-bearing with two supported domains",
 			false,
-			[]research.SourceCheck{claimCorroborationSource("a.com", research.SourceOutcomeSupported), claimCorroborationSource("b.org", research.SourceOutcomeSupported)},
+			[]types.SourceCheck{claimCorroborationSource("a.com", research.SourceOutcomeSupported), claimCorroborationSource("b.org", research.SourceOutcomeSupported)},
 			false, researchmodels.ClaimStatusVerified, researchmodels.ClaimConfidenceHigh, 2,
 		},
 		{
 			"not load-bearing with a supported primary https source",
 			false,
-			[]research.SourceCheck{claimCorroborationSource("a.com", research.SourceOutcomeSupported)},
+			[]types.SourceCheck{claimCorroborationSource("a.com", research.SourceOutcomeSupported)},
 			true, researchmodels.ClaimStatusVerified, researchmodels.ClaimConfidenceHigh, 1,
 		},
 		{
 			"not load-bearing with one supported source",
 			false,
-			[]research.SourceCheck{claimCorroborationSource("a.com", research.SourceOutcomeSupported)},
+			[]types.SourceCheck{claimCorroborationSource("a.com", research.SourceOutcomeSupported)},
 			false, researchmodels.ClaimStatusVerified, researchmodels.ClaimConfidenceMedium, 1,
 		},
 		{
 			"every quote missing or unusable",
 			true,
-			[]research.SourceCheck{claimCorroborationSource("a.com", research.SourceOutcomeQuoteNotFound), claimCorroborationSource("b.org", research.SourceOutcomeQuoteUnusable)},
+			[]types.SourceCheck{claimCorroborationSource("a.com", research.SourceOutcomeQuoteNotFound), claimCorroborationSource("b.org", research.SourceOutcomeQuoteUnusable)},
 			false, researchmodels.ClaimStatusRejected, researchmodels.ClaimConfidenceLow, 0,
 		},
 		{
 			"not supported",
 			false,
-			[]research.SourceCheck{claimCorroborationSource("a.com", research.SourceOutcomeNotSupported)},
+			[]types.SourceCheck{claimCorroborationSource("a.com", research.SourceOutcomeNotSupported)},
 			false, researchmodels.ClaimStatusUnverified, researchmodels.ClaimConfidenceLow, 0,
 		},
 		{
 			"fetch failed plus quote not found",
 			false,
-			[]research.SourceCheck{claimCorroborationSource("a.com", research.SourceOutcomeFetchFailed), claimCorroborationSource("b.org", research.SourceOutcomeQuoteNotFound)},
+			[]types.SourceCheck{claimCorroborationSource("a.com", research.SourceOutcomeFetchFailed), claimCorroborationSource("b.org", research.SourceOutcomeQuoteNotFound)},
 			false, researchmodels.ClaimStatusUnverified, researchmodels.ClaimConfidenceLow, 0,
 		},
 		{
 			"judge error",
 			false,
-			[]research.SourceCheck{claimCorroborationSource("a.com", research.SourceOutcomeJudgeError)},
+			[]types.SourceCheck{claimCorroborationSource("a.com", research.SourceOutcomeJudgeError)},
 			false, researchmodels.ClaimStatusUnverified, researchmodels.ClaimConfidenceLow, 0,
 		},
 		{
 			"robots and unsupported content",
 			true,
-			[]research.SourceCheck{claimCorroborationSource("a.com", research.SourceOutcomeRobotsDisallowed), claimCorroborationSource("b.org", research.SourceOutcomeUnsupportedContent)},
+			[]types.SourceCheck{claimCorroborationSource("a.com", research.SourceOutcomeRobotsDisallowed), claimCorroborationSource("b.org", research.SourceOutcomeUnsupportedContent)},
 			false, researchmodels.ClaimStatusUnverified, researchmodels.ClaimConfidenceLow, 0,
 		},
 	}

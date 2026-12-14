@@ -7,6 +7,7 @@ import (
 	"harness_cli/internal/models/designmodels"
 	"harness_cli/internal/services/lintrules"
 	"harness_cli/internal/testutil"
+	"harness_cli/internal/types"
 )
 
 // bindingsTestCase is one spec and the exact L0-02 findings it must give.
@@ -47,7 +48,7 @@ func bindingsRunCases(t *testing.T, testCases []bindingsTestCase) {
 		t.Run(testCase.name, func(t *testing.T) {
 			rule := lintrules.NewBindingsRule()
 
-			findings := lintCheckWithoutPanic(t, rule, lintrules.LintInput{Spec: testCase.spec})
+			findings := lintCheckWithoutPanic(t, rule, types.LintInput{Spec: testCase.spec})
 
 			lintAssertFindings(t, testCase.expected, findings)
 		})
@@ -176,7 +177,7 @@ func TestBindingsRuleRejectsMissingSchemasFieldsAndTypes(t *testing.T) {
 func TestBindingsRuleRejectsAFieldStepInsideANonObject(t *testing.T) {
 	spec := bindingsSpecWithDraftRow("read_rows.out.title.length")
 
-	findings := lintCheckWithoutPanic(t, lintrules.NewBindingsRule(), lintrules.LintInput{Spec: spec})
+	findings := lintCheckWithoutPanic(t, lintrules.NewBindingsRule(), types.LintInput{Spec: spec})
 
 	if len(findings) != 1 {
 		t.Fatalf("expected exactly one finding, got %+v", findings)
@@ -244,7 +245,7 @@ func TestBindingsRuleWarnsOnceForANestedOptionalPath(t *testing.T) {
 		},
 	}
 
-	findings := lintCheckWithoutPanic(t, lintrules.NewBindingsRule(), lintrules.LintInput{Spec: spec})
+	findings := lintCheckWithoutPanic(t, lintrules.NewBindingsRule(), types.LintInput{Spec: spec})
 
 	if len(findings) != 1 {
 		t.Fatalf("expected exactly one finding, got %+v", findings)

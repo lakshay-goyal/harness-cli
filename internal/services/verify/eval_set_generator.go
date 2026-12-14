@@ -17,24 +17,8 @@ import (
 	"harness_cli/internal/models/intakemodels"
 	"harness_cli/internal/models/researchmodels"
 	"harness_cli/internal/models/verifymodels"
+	"harness_cli/internal/types"
 )
-
-// EvalSetGenerator builds a new eval set for one llm node (golden by the core, adversarial in Go).
-type EvalSetGenerator interface {
-	GenerateEvalSet(ctx context.Context, request EvalGenerationRequest) (*verifymodels.EvalSet, error)
-}
-
-// EvalGenerationRequest is everything golden generation needs about one node.
-type EvalGenerationRequest struct {
-	Spec   *designmodels.WorkflowSpec
-	Node   designmodels.SpecNode
-	Intent *intakemodels.IntentContract
-	Claims []researchmodels.Claim // already filtered: verified, not stale, applies to the node
-	Model  string                 // passed to AgentRunRequest.Model
-	// WorkingDirectory is the absolute project folder, sent as AgentRunRequest.WorkingDirectory (the sidecar
-	// core refuses a relative one). The service fills it from LLMEvalSettings.ProjectDirectory.
-	WorkingDirectory string
-}
 
 // Settings of the one golden-case core run (S40 §4.5, Q05).
 const (
@@ -87,17 +71,17 @@ const (
 )
 
 type evalSetGenerator struct {
-	core   coreadapters.CoreAdapter
+	core   types.CoreAdapter
 	logger *slog.Logger
 }
 
 // NewEvalSetGenerator creates the EvalSetGenerator that asks the core for golden cases.
-func NewEvalSetGenerator(core coreadapters.CoreAdapter, logger *slog.Logger) EvalSetGenerator {
+func NewEvalSetGenerator(core types.CoreAdapter, logger *slog.Logger) types.EvalSetGenerator {
 	return &evalSetGenerator{core: core, logger: logger}
 }
 
 // GenerateEvalSet asks the core for golden cases once, keeps the valid ones and adds the adversarial cases.
-func (generator *evalSetGenerator) GenerateEvalSet(ctx context.Context, request EvalGenerationRequest) (*verifymodels.EvalSet, error) {
+func (generator *evalSetGenerator) GenerateEvalSet(ctx context.Context, request types.EvalGenerationRequest) (*verifymodels.EvalSet, error) {
 	nodeID := request.Node.ID
 	inputSchemas := evalInputSchemas(request.Spec, request.Node)
 
@@ -151,7 +135,7 @@ func (generator *evalSetGenerator) GenerateEvalSet(ctx context.Context, request 
 type discardingEventSink struct{}
 
 // Emit accepts the event and keeps nothing.
-func (sink discardingEventSink) Emit(event eventadapters.Event) error {
+func (sink discardingEventSink) Emit(event types.Event) error {
 	return nil
 }
 
@@ -186,12 +170,12 @@ type goldenCaseClaimMaterial struct {
 
 // buildGoldenCaseRunRequest builds the one verifier run: no tools, 3 turns, 50 000 tokens, the golden schema.
 // json.Marshal escapes < and >, so no material can close the <data> block early.
-func buildGoldenCaseRunRequest(request EvalGenerationRequest, inputSchemas map[string]designmodels.JSONSchemaSubset) (coreadapters.AgentRunRequest, error) {
+func buildGoldenCaseRunRequest(request types.EvalGenerationRequest, inputSchemas map[string]designmodels.JSONSchemaSubset) (types.AgentRunRequest, error) {
 	materialsJSON, err := json.Marshal(buildGoldenCaseMaterials(request, inputSchemas))
 	if err != nil {
-		return coreadapters.AgentRunRequest{}, err
+		return types.AgentRunRequest{}, err
 	}
-	return coreadapters.AgentRunRequest{
+	return types.AgentRunRequest{
 		RunID:            goldenCaseRunIDPrefix + request.Node.ID,
 		ProfileName:      goldenCaseProfileName,
 		SystemPrompt:     fmt.Sprintf(goldenCaseSystemPromptTemplate, GoldenCaseCount),
@@ -207,7 +191,7 @@ func buildGoldenCaseRunRequest(request EvalGenerationRequest, inputSchemas map[s
 }
 
 // buildGoldenCaseMaterials collects the node, intent and claim materials.
-func buildGoldenCaseMaterials(request EvalGenerationRequest, inputSchemas map[string]designmodels.JSONSchemaSubset) goldenCaseMaterials {
+func buildGoldenCaseMaterials(request types.EvalGenerationRequest, inputSchemas map[string]designmodels.JSONSchemaSubset) goldenCaseMaterials {
 	materials := goldenCaseMaterials{Claims: []goldenCaseClaimMaterial{}}
 	materials.Node = goldenCaseNodeMaterials{ID: request.Node.ID, PromptPath: request.Node.Prompt, In: request.Node.In, InputSchemas: inputSchemas}
 	if outSchema, found := request.Spec.Schemas[request.Node.Out.Schema]; found {
@@ -223,7 +207,7 @@ func buildGoldenCaseMaterials(request EvalGenerationRequest, inputSchemas map[st
 }
 
 // readGoldenCaseAnswer returns the raw cases of a completed run, or why there are none.
-func readGoldenCaseAnswer(runResult coreadapters.AgentRunResult) ([]json.RawMessage, string) {
+func readGoldenCaseAnswer(runResult types.AgentRunResult) ([]json.RawMessage, string) {
 	if runResult.StopReason != coreadapters.StopReasonCompleted {
 		return nil, fmt.Sprintf("the core run stopped with %q", runResult.StopReason)
 	}

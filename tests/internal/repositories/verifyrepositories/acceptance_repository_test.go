@@ -8,6 +8,7 @@ import (
 	"time"
 
 	verifyrepositories "harness_cli/internal/repositories/verifyrepositories"
+	"harness_cli/internal/types"
 
 	"harness_cli/internal/models/verifymodels"
 	"harness_cli/internal/storage"
@@ -16,7 +17,7 @@ import (
 
 // acceptanceCountingFileStore counts AppendFile calls and remembers the bytes of each one.
 type acceptanceCountingFileStore struct {
-	storage.FileStore
+	types.FileStore
 	appendedBytes [][]byte
 }
 

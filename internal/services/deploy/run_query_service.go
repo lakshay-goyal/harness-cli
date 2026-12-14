@@ -9,8 +9,8 @@ import (
 	"harness_cli/internal/apperrors/deployerrors"
 	"harness_cli/internal/apperrors/sharederrors"
 	"harness_cli/internal/models/deploymodels"
-	"harness_cli/internal/repositories/deployrepositories"
 	"harness_cli/internal/services/shared"
+	"harness_cli/internal/types"
 )
 
 // The limits of `forge runs --limit`.
@@ -22,22 +22,14 @@ const (
 // runListLimitReason is the reason given when --limit is out of range.
 const runListLimitReason = "must be between 1 and 1000"
 
-// RunQueryService reads the run index and one run's files for `forge runs` and `forge logs`.
-type RunQueryService interface {
-	// ListRuns returns the latest index entry of each run, newest started_at first, at most limit.
-	ListRuns(limit int) ([]deploymodels.RunIndexEntry, error)
-	// GetRunLog returns a run's index entries, run.json, trace spans and output, redacted.
-	GetRunLog(runID string) (*deploymodels.RunLog, error)
-}
-
 type runQueryService struct {
-	runRepository deployrepositories.RunRepository
-	secretScanner shared.SecretScanner
+	runRepository types.RunRepository
+	secretScanner types.SecretScanner
 	logger        *slog.Logger
 }
 
 // NewRunQueryService is the factory for RunQueryService.
-func NewRunQueryService(runRepository deployrepositories.RunRepository, secretScanner shared.SecretScanner, logger *slog.Logger) RunQueryService {
+func NewRunQueryService(runRepository types.RunRepository, secretScanner types.SecretScanner, logger *slog.Logger) types.RunQueryService {
 	return &runQueryService{runRepository: runRepository, secretScanner: secretScanner, logger: logger}
 }
 

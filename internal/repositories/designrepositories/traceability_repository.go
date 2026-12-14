@@ -9,7 +9,7 @@ import (
 	"harness_cli/internal/apperrors/sharederrors"
 	"harness_cli/internal/models/designmodels"
 	"harness_cli/internal/repositories/sharedrepositories"
-	"harness_cli/internal/storage"
+	"harness_cli/internal/types"
 )
 
 // TraceabilityFile is the matrix path, relative to the forge folder (FORGE_DIR).
@@ -18,18 +18,12 @@ const TraceabilityFile = "traceability.json"
 // traceabilitySchemaVersionKey is the JSON field that holds the file format version.
 const traceabilitySchemaVersionKey = "schema_version"
 
-// TraceabilityRepository saves the traceability matrix and finds it again.
-type TraceabilityRepository interface {
-	SaveMatrix(matrix *designmodels.TraceabilityMatrix) error
-	FindMatrix() (*designmodels.TraceabilityMatrix, error) // fs.ErrNotExist | ErrTraceabilityFileCorrupt | ErrUnsupportedTraceabilityVersion
-}
-
 type traceabilityRepository struct {
-	fileStore storage.FileStore
+	fileStore types.FileStore
 }
 
 // NewTraceabilityRepository creates a TraceabilityRepository on the FORGE_DIR file store.
-func NewTraceabilityRepository(fileStore storage.FileStore) TraceabilityRepository {
+func NewTraceabilityRepository(fileStore types.FileStore) types.TraceabilityRepository {
 	return &traceabilityRepository{fileStore: fileStore}
 }
 

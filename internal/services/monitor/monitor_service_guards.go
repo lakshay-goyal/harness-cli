@@ -18,6 +18,7 @@ import (
 	"harness_cli/internal/models/verifymodels"
 	"harness_cli/internal/services/deploy"
 	"harness_cli/internal/services/shared"
+	"harness_cli/internal/types"
 )
 
 // Fixed numbers of the monitor checks (S55 §4.3, D04).
@@ -63,7 +64,7 @@ const (
 )
 
 // guardMonitorDependencies refuses a nil dependency, naming its field (R22).
-func guardMonitorDependencies(dependencies MonitorDependencies) error {
+func guardMonitorDependencies(dependencies types.MonitorDependencies) error {
 	checks := []struct {
 		name      string
 		isMissing bool
@@ -89,7 +90,7 @@ func guardMonitorDependencies(dependencies MonitorDependencies) error {
 
 // guardMonitorThresholds refuses a threshold outside its §4.3 range, naming its field (R22). Every float test is
 // written so that NaN fails it.
-func guardMonitorThresholds(thresholds MonitorThresholds) error {
+func guardMonitorThresholds(thresholds types.MonitorThresholds) error {
 	checks := []struct {
 		name    string
 		isValid bool
@@ -152,7 +153,7 @@ func IsAuthFailureErrorCode(errorCode string) bool {
 
 // CheckSuccessRate compares succeeded ÷ finished over the last WindowRuns finished runs with the minimum (R07).
 // Fewer than MinimumRunsForRates runs is unknown, never tripped (D03).
-func CheckSuccessRate(finishedRuns []deploymodels.RunIndexEntry, thresholds MonitorThresholds) monitormodels.MonitorCheck {
+func CheckSuccessRate(finishedRuns []deploymodels.RunIndexEntry, thresholds types.MonitorThresholds) monitormodels.MonitorCheck {
 	check := monitormodels.MonitorCheck{
 		Name:      monitormodels.MonitorCheckSuccessRate,
 		Threshold: fmt.Sprintf(">= %.2f", thresholds.MinimumSuccessRate),
@@ -183,7 +184,7 @@ func CheckSuccessRate(finishedRuns []deploymodels.RunIndexEntry, thresholds Moni
 
 // CheckLatency compares the nearest-rank p95 of the run durations in the window with a fraction of the run
 // timeout (R08). Missing or negative durations are skipped; too few durations or no timeout is unknown.
-func CheckLatency(finishedRuns []deploymodels.RunIndexEntry, runTimeout time.Duration, thresholds MonitorThresholds) monitormodels.MonitorCheck {
+func CheckLatency(finishedRuns []deploymodels.RunIndexEntry, runTimeout time.Duration, thresholds types.MonitorThresholds) monitormodels.MonitorCheck {
 	check := monitormodels.MonitorCheck{Name: monitormodels.MonitorCheckLatency, Threshold: monitorThresholdNotSet, Source: monitorSourceRunTimeout}
 	if runTimeout <= 0 {
 		check.Status = monitormodels.MonitorStatusUnknown
@@ -246,7 +247,7 @@ func PercentileNearestRank(sortedValues []time.Duration, percentile float64) tim
 
 // CheckLLMCost compares the month-to-date LLM spend, and its projection over a 720-hour month, with the intent
 // budget (R09): above the budget trips; above the warning fraction or a projection above the budget warns.
-func CheckLLMCost(monthToDateUSD float64, budgetUSD float64, now time.Time, thresholds MonitorThresholds) monitormodels.MonitorCheck {
+func CheckLLMCost(monthToDateUSD float64, budgetUSD float64, now time.Time, thresholds types.MonitorThresholds) monitormodels.MonitorCheck {
 	check := monitormodels.MonitorCheck{Name: monitormodels.MonitorCheckLLMCost, Threshold: monitorThresholdNotSet, Source: monitorSourceBudget}
 	if !(budgetUSD > 0) {
 		check.Status = monitormodels.MonitorStatusUnknown
@@ -432,7 +433,7 @@ func monitorIsDriftVerdictValue(value string) bool {
 
 // CheckJudgeDrift trips when the judged pass rate fell more than AllowedDriftDrop below the baseline (R13).
 // Nothing decided is unknown. A judge fallback is named at the end of the message (E24).
-func CheckJudgeDrift(baseline float64, passed int, decided int, fellBack bool, thresholds MonitorThresholds) monitormodels.MonitorCheck {
+func CheckJudgeDrift(baseline float64, passed int, decided int, fellBack bool, thresholds types.MonitorThresholds) monitormodels.MonitorCheck {
 	check := monitormodels.MonitorCheck{Name: monitormodels.MonitorCheckJudgeDrift, Threshold: fmt.Sprintf("drop <= %.2f", thresholds.AllowedDriftDrop)}
 	if decided == 0 {
 		check.Status = monitormodels.MonitorStatusUnknown

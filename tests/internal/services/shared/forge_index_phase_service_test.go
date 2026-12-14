@@ -8,6 +8,7 @@ import (
 	"testing"
 
 	shared "harness_cli/internal/services/shared"
+	"harness_cli/internal/types"
 
 	"harness_cli/internal/apperrors/sharederrors"
 	"harness_cli/internal/models/sharedmodels"
@@ -168,7 +169,7 @@ func forgeDecoratorTestRequireOneWarnLineWith(t *testing.T, logText string, want
 }
 
 // forgeDecoratorTestRequireIntakePassed fails unless state.json says intake is passed.
-func forgeDecoratorTestRequireIntakePassed(t *testing.T, service shared.PhaseService) {
+func forgeDecoratorTestRequireIntakePassed(t *testing.T, service types.PhaseService) {
 	t.Helper()
 
 	state, err := service.CurrentState()
@@ -180,17 +181,17 @@ func forgeDecoratorTestRequireIntakePassed(t *testing.T, service shared.PhaseSer
 
 // forgeDecoratorTestNewRealForgeIndexingPhaseService builds the real phase service on the forge store and the real
 // ForgeIndexService on the project store, joined by the decorator. The two stores are always different.
-func forgeDecoratorTestNewRealForgeIndexingPhaseService(forgeStore storage.FileStore, projectStore storage.FileStore, logger *slog.Logger) shared.PhaseService {
+func forgeDecoratorTestNewRealForgeIndexingPhaseService(forgeStore types.FileStore, projectStore types.FileStore, logger *slog.Logger) types.PhaseService {
 	phaseService := newTestPhaseService(forgeStore, newTestClock().currentTime)
-	forgeIndexService := shared.NewForgeIndexService(sharedrepositories.NewForgeIndexRepository(projectStore), shared.ForgeIndexSettings{}, logger)
+	forgeIndexService := shared.NewForgeIndexService(sharedrepositories.NewForgeIndexRepository(projectStore), types.ForgeIndexSettings{}, logger)
 	return shared.NewForgeIndexingPhaseService(phaseService, forgeIndexService, logger)
 }
 
 // forgeDecoratorTestCreateInitForgeIndex writes the real init FORGE.md of project demo into the project store.
-func forgeDecoratorTestCreateInitForgeIndex(t *testing.T, projectStore storage.FileStore) {
+func forgeDecoratorTestCreateInitForgeIndex(t *testing.T, projectStore types.FileStore) {
 	t.Helper()
 
-	forgeIndexService := shared.NewForgeIndexService(sharedrepositories.NewForgeIndexRepository(projectStore), shared.ForgeIndexSettings{}, testutil.DiscardLogger())
+	forgeIndexService := shared.NewForgeIndexService(sharedrepositories.NewForgeIndexRepository(projectStore), types.ForgeIndexSettings{}, testutil.DiscardLogger())
 	_, err := forgeIndexService.CreateForgeIndex("demo", "post to X")
 	requireNoError(t, err, "creating FORGE.md")
 }
@@ -279,9 +280,9 @@ func TestForgeIndexingPhaseServicePassesOtherMethodsThrough(t *testing.T) {
 		name         string
 		expectedCall string
 		expectedErr  error
-		call         func(t *testing.T, service shared.PhaseService) error
+		call         func(t *testing.T, service types.PhaseService) error
 	}{
-		{"CurrentState", "CurrentState", errors.New("state failed"), func(t *testing.T, service shared.PhaseService) error {
+		{"CurrentState", "CurrentState", errors.New("state failed"), func(t *testing.T, service types.PhaseService) error {
 			t.Helper()
 			state, err := service.CurrentState()
 			if state != expectedState {
@@ -289,22 +290,22 @@ func TestForgeIndexingPhaseServicePassesOtherMethodsThrough(t *testing.T) {
 			}
 			return err
 		}},
-		{"StartPhase", "StartPhase(design)", errStart, func(_ *testing.T, service shared.PhaseService) error {
+		{"StartPhase", "StartPhase(design)", errStart, func(_ *testing.T, service types.PhaseService) error {
 			return service.StartPhase(sharedmodels.PhaseDesign)
 		}},
-		{"RecordGate", "RecordGate(intent_signed,approved)", errGate, func(_ *testing.T, service shared.PhaseService) error {
+		{"RecordGate", "RecordGate(intent_signed,approved)", errGate, func(_ *testing.T, service types.PhaseService) error {
 			return service.RecordGate(gateDecision(sharedmodels.GateDecisionApproved))
 		}},
-		{"BlockPhase", "BlockPhase(build,out of money)", errBlock, func(_ *testing.T, service shared.PhaseService) error {
+		{"BlockPhase", "BlockPhase(build,out of money)", errBlock, func(_ *testing.T, service types.PhaseService) error {
 			return service.BlockPhase(sharedmodels.PhaseBuild, "out of money")
 		}},
-		{"AddBuildCost", "AddBuildCost(1.25)", errCost, func(_ *testing.T, service shared.PhaseService) error {
+		{"AddBuildCost", "AddBuildCost(1.25)", errCost, func(_ *testing.T, service types.PhaseService) error {
 			return service.AddBuildCost(1.25)
 		}},
-		{"AppendAudit", "AppendAudit(phase_blocked)", errAppend, func(_ *testing.T, service shared.PhaseService) error {
+		{"AppendAudit", "AppendAudit(phase_blocked)", errAppend, func(_ *testing.T, service types.PhaseService) error {
 			return service.AppendAudit(sharedmodels.AuditEntry{Kind: sharedmodels.AuditKindPhaseBlocked})
 		}},
-		{"ListAudit", "ListAudit", errors.New("list failed"), func(t *testing.T, service shared.PhaseService) error {
+		{"ListAudit", "ListAudit", errors.New("list failed"), func(t *testing.T, service types.PhaseService) error {
 			t.Helper()
 			entries, err := service.ListAudit()
 			if len(entries) != len(expectedEntries) || entries[0].Kind != expectedEntries[0].Kind {

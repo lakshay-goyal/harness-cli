@@ -23,6 +23,7 @@ import (
 	"harness_cli/internal/cli/agentcommands"
 	"harness_cli/internal/cli/sharedcommands"
 	"harness_cli/internal/config"
+	"harness_cli/internal/types"
 )
 
 // Execute runs the forge CLI with the given arguments and returns the exit code.
@@ -79,7 +80,7 @@ func executeRootCommand(ctx context.Context, application *app.App, arguments []s
 
 // newApplicationFor builds the App. The interactive agent screen sends logs to a file instead of stderr, because a
 // log line would draw over the screen (ADR 0009).
-func newApplicationFor(appConfig config.Config, arguments []string) (*app.App, error) {
+func newApplicationFor(appConfig types.Config, arguments []string) (*app.App, error) {
 	if !agentcommands.IsInteractiveLaunch(arguments) {
 		return app.NewApp(appConfig)
 	}

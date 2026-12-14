@@ -15,7 +15,7 @@ import (
 	"harness_cli/internal/models/designmodels"
 	"harness_cli/internal/models/intakemodels"
 	"harness_cli/internal/services/shared"
-	"harness_cli/internal/storage"
+	"harness_cli/internal/types"
 )
 
 // AgentSDKTargetName is the name of the Claude Agent SDK compile target.
@@ -32,52 +32,9 @@ type AgentSDKTarget struct {
 	hashSpec      func(*designmodels.WorkflowSpec) (string, error)
 }
 
-// AgentSDKTemplateData is what every agent-sdk template may use.
-type AgentSDKTemplateData struct {
-	SpecIDJSON            string
-	SpecHashJSON          string
-	VersionJSON           string
-	DefinitionJSON        string
-	PromptStub            string // the spec prompt, or "Write the prompt for <id> here."
-	ConnectorsExampleJSON string
-}
-
-// AgentDefinition is written as canonical JSON into src/agent.ts; the field order is the JSON key order.
-type AgentDefinition struct {
-	ID               string                       `json:"id"`
-	SpecID           string                       `json:"spec_id"`
-	SpecHash         string                       `json:"spec_hash"`
-	Version          string                       `json:"version"`
-	Model            string                       `json:"model,omitempty"`
-	PromptFile       string                       `json:"prompt_file"`
-	BuiltinTools     []string                     `json:"builtin_tools"`
-	AllowedTools     []string                     `json:"allowed_tools"`
-	SpecTools        []string                     `json:"spec_tools"`
-	MCPConnectors    []string                     `json:"mcp_connectors"`
-	StepCap          int                          `json:"step_cap"`
-	MaxTurns         int                          `json:"max_turns"`
-	TimeoutMS        int64                        `json:"timeout_ms,omitempty"`
-	Effects          string                       `json:"effects"`
-	OutputSchemaName string                       `json:"output_schema_name,omitempty"`
-	OutputSchema     map[string]any               `json:"output_schema,omitempty"`
-	Inputs           map[string]AgentInputBinding `json:"inputs"`
-	DataEgress       []string                     `json:"data_egress"`
-	Secrets          []string                     `json:"secrets"`
-	Covers           []string                     `json:"covers"`
-	Trigger          AgentTriggerDefinition       `json:"trigger"`
-}
-
-// AgentTriggerDefinition is the trigger the compiled agent documents.
-type AgentTriggerDefinition struct {
-	Type     string `json:"type"`
-	Cron     string `json:"cron,omitempty"`
-	Every    string `json:"every,omitempty"`
-	TimeZone string `json:"time_zone,omitempty"`
-}
-
 // NewTarget builds the agent-sdk target. It parses every .tmpl file under
 // assets.AgentSDKProjectTemplateDirectory once; a parse error is ErrRenderingTemplate.
-func NewTarget(templateFiles fs.FS, hashSpec func(*designmodels.WorkflowSpec) (string, error)) (compiletarget.CompileTarget, error) {
+func NewTarget(templateFiles fs.FS, hashSpec func(*designmodels.WorkflowSpec) (string, error)) (types.CompileTarget, error) {
 	target, err := NewTargetValue(templateFiles, hashSpec)
 	if err != nil {
 		return nil, err
@@ -100,7 +57,7 @@ func (target *AgentSDKTarget) Name() string {
 }
 
 // Compile writes the Agent SDK project of a spec into out and says what it wrote.
-func (target *AgentSDKTarget) Compile(spec *designmodels.WorkflowSpec, intent *intakemodels.IntentContract, out storage.FileStore) (buildmodels.CompileResult, error) {
+func (target *AgentSDKTarget) Compile(spec *designmodels.WorkflowSpec, intent *intakemodels.IntentContract, out types.FileStore) (buildmodels.CompileResult, error) {
 	// 1. The spec's work must be one agent node, fed by at most one trigger node.
 	agentNode, triggerNodeIdentifier, err := findAgentRoot(spec)
 	if err != nil {
@@ -144,42 +101,42 @@ func (target *AgentSDKTarget) Compile(spec *designmodels.WorkflowSpec, intent *i
 
 // BuildAgentDefinition checks the whole spec and builds the agent definition (R02 to R11).
 // It finds the agent root again on purpose: the §4.1 signature carries only the spec, so it must not trust its caller.
-func BuildAgentDefinition(spec *designmodels.WorkflowSpec, intent *intakemodels.IntentContract, specHash string) (AgentDefinition, error) {
+func BuildAgentDefinition(spec *designmodels.WorkflowSpec, intent *intakemodels.IntentContract, specHash string) (types.AgentDefinition, error) {
 	agentNode, triggerNodeIdentifier, err := findAgentRoot(spec)
 	if err != nil {
-		return AgentDefinition{}, err
+		return types.AgentDefinition{}, err
 	}
 	definition, err := BuildAgentNodeDefinition(spec, agentNode, specHash)
 	if err != nil {
-		return AgentDefinition{}, err
+		return types.AgentDefinition{}, err
 	}
 	definition.Inputs, err = MapAgentInputs(agentNode, triggerNodeIdentifier)
 	if err != nil {
-		return AgentDefinition{}, err
+		return types.AgentDefinition{}, err
 	}
 	definition.Trigger, err = AgentTrigger(spec, intent)
 	if err != nil {
-		return AgentDefinition{}, err
+		return types.AgentDefinition{}, err
 	}
 	return definition, nil
 }
 
 // BuildAgentNodeDefinition builds the parts of the definition that belong to the agent node alone (R05 to R08, R10).
 // The eval runner uses it too, because an eval runs the node outside its workflow.
-func BuildAgentNodeDefinition(spec *designmodels.WorkflowSpec, node designmodels.SpecNode, specHash string) (AgentDefinition, error) {
+func BuildAgentNodeDefinition(spec *designmodels.WorkflowSpec, node designmodels.SpecNode, specHash string) (types.AgentDefinition, error) {
 	toolSet, err := MapAgentTools(node)
 	if err != nil {
-		return AgentDefinition{}, err
+		return types.AgentDefinition{}, err
 	}
 	outputSchema, err := AgentOutputSchema(spec, node)
 	if err != nil {
-		return AgentDefinition{}, err
+		return types.AgentDefinition{}, err
 	}
 	timeoutMilliseconds, err := AgentTimeoutMilliseconds(node)
 	if err != nil {
-		return AgentDefinition{}, err
+		return types.AgentDefinition{}, err
 	}
-	return AgentDefinition{
+	return types.AgentDefinition{
 		ID:               node.ID,
 		SpecID:           spec.ID,
 		SpecHash:         specHash,
@@ -196,11 +153,11 @@ func BuildAgentNodeDefinition(spec *designmodels.WorkflowSpec, node designmodels
 		Effects:          definitions.TextOrDefault(node.Effects, designmodels.NodeEffectNone),
 		OutputSchemaName: strings.TrimSpace(node.Out.Schema),
 		OutputSchema:     outputSchema,
-		Inputs:           map[string]AgentInputBinding{},
+		Inputs:           map[string]types.AgentInputBinding{},
 		DataEgress:       agentSDKLowerCaseList(node.DataEgress),
 		Secrets:          agentSDKTextListOrEmpty(spec.Secrets),
 		Covers:           agentSDKTextListOrEmpty(node.Covers),
-		Trigger:          AgentTriggerDefinition{Type: designmodels.SpecTriggerManual},
+		Trigger:          types.AgentTriggerDefinition{Type: designmodels.SpecTriggerManual},
 	}, nil
 }
 
@@ -227,17 +184,17 @@ func AgentOutputSchema(spec *designmodels.WorkflowSpec, node designmodels.SpecNo
 }
 
 // AgentTrigger returns the spec trigger with its time zone (R11).
-func AgentTrigger(spec *designmodels.WorkflowSpec, intent *intakemodels.IntentContract) (AgentTriggerDefinition, error) {
+func AgentTrigger(spec *designmodels.WorkflowSpec, intent *intakemodels.IntentContract) (types.AgentTriggerDefinition, error) {
 	timeZone, err := definitions.TriggerTimeZone(spec.Trigger, intent)
 	if err != nil {
-		return AgentTriggerDefinition{}, err
+		return types.AgentTriggerDefinition{}, err
 	}
-	return AgentTriggerDefinition{Type: spec.Trigger.Type, Cron: spec.Trigger.Cron, Every: spec.Trigger.Every, TimeZone: timeZone}, nil
+	return types.AgentTriggerDefinition{Type: spec.Trigger.Type, Cron: spec.Trigger.Cron, Every: spec.Trigger.Every, TimeZone: timeZone}, nil
 }
 
 // BuildAgentSDKTemplateData turns the definition into the JSON texts and stub text the templates use (R18).
-func BuildAgentSDKTemplateData(agentNode designmodels.SpecNode, definition AgentDefinition) AgentSDKTemplateData {
-	return AgentSDKTemplateData{
+func BuildAgentSDKTemplateData(agentNode designmodels.SpecNode, definition types.AgentDefinition) types.AgentSDKTemplateData {
+	return types.AgentSDKTemplateData{
 		SpecIDJSON:            shared.JSONText(definition.SpecID),
 		SpecHashJSON:          shared.JSONText(definition.SpecHash),
 		VersionJSON:           shared.JSONText(definition.Version),
@@ -284,21 +241,21 @@ func (target *AgentSDKTarget) parseTemplate(templatePath string) error {
 }
 
 // RenderProject renders every template and copies every other file, in memory (R12, R14).
-func (target *AgentSDKTarget) RenderProject(data AgentSDKTemplateData, agentIdentifier string) ([]compiletarget.RenderedFile, error) {
-	renderedFiles := []compiletarget.RenderedFile{}
+func (target *AgentSDKTarget) RenderProject(data types.AgentSDKTemplateData, agentIdentifier string) ([]types.RenderedFile, error) {
+	renderedFiles := []types.RenderedFile{}
 	for _, templatePath := range target.templatePaths {
 		content, err := target.renderOneFile(templatePath, data)
 		if err != nil {
 			return nil, err
 		}
 		outputPath, llmOwned := compiletarget.OutputPathFor(templatePath, assets.AgentSDKProjectTemplateDirectory, agentIdentifier)
-		renderedFiles = append(renderedFiles, compiletarget.RenderedFile{Path: outputPath, Content: content, LLMOwned: llmOwned, Source: templatePath})
+		renderedFiles = append(renderedFiles, types.RenderedFile{Path: outputPath, Content: content, LLMOwned: llmOwned, Source: templatePath})
 	}
 	return renderedFiles, nil
 }
 
 // renderOneFile executes a .tmpl file, or returns any other file byte for byte.
-func (target *AgentSDKTarget) renderOneFile(templatePath string, data AgentSDKTemplateData) ([]byte, error) {
+func (target *AgentSDKTarget) renderOneFile(templatePath string, data types.AgentSDKTemplateData) ([]byte, error) {
 	parsed, isTemplate := target.templates[templatePath]
 	if !isTemplate {
 		content, err := fs.ReadFile(target.templateFiles, templatePath)
@@ -315,7 +272,7 @@ func (target *AgentSDKTarget) renderOneFile(templatePath string, data AgentSDKTe
 }
 
 // writeAgentSDKOutputs writes every output that is not kept, in byte order, and returns the kept LLM-owned paths (R13, R15).
-func writeAgentSDKOutputs(renderedFiles []compiletarget.RenderedFile, out storage.FileStore) (map[string]bool, error) {
+func writeAgentSDKOutputs(renderedFiles []types.RenderedFile, out types.FileStore) (map[string]bool, error) {
 	keptPaths, err := compiletarget.FindKeptFiles(renderedFiles, out)
 	if err != nil {
 		return nil, err

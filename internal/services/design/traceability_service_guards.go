@@ -11,6 +11,7 @@ import (
 	"harness_cli/internal/models/researchmodels"
 	"harness_cli/internal/models/sharedmodels"
 	"harness_cli/internal/services/shared"
+	"harness_cli/internal/types"
 )
 
 // guardTraceabilityContextNotDone stops the work before any read or write when the context is already done.
@@ -122,8 +123,8 @@ func hasNodeTestCover(criterion designmodels.TracedCriterion) bool {
 }
 
 // checkGaps re-checks every adopted or pending gap, in gap-list order. Rejected, deferred and other gaps are left out.
-func checkGaps(gapList *researchmodels.GapList, spec *designmodels.WorkflowSpec, evidence TraceabilityEvidence) []GapCheck {
-	gapChecks := []GapCheck{}
+func checkGaps(gapList *researchmodels.GapList, spec *designmodels.WorkflowSpec, evidence types.TraceabilityEvidence) []types.GapCheck {
+	gapChecks := []types.GapCheck{}
 	for _, gap := range gapList.Gaps {
 		if gap.Decision == researchmodels.GapDecisionAdopted {
 			gapChecks = append(gapChecks, checkAdoptedGap(gap, spec, evidence))
@@ -136,12 +137,12 @@ func checkGaps(gapList *researchmodels.GapList, spec *designmodels.WorkflowSpec,
 }
 
 // checkPendingGap holds a gap the user has not decided yet as unknown.
-func checkPendingGap(gap researchmodels.Gap) GapCheck {
-	return GapCheck{GapID: gap.ID, Status: sharedmodels.CheckStatusUnknown, Note: "gap " + gap.ID + " is still pending a decision"}
+func checkPendingGap(gap researchmodels.Gap) types.GapCheck {
+	return types.GapCheck{GapID: gap.ID, Status: sharedmodels.CheckStatusUnknown, Note: "gap " + gap.ID + " is still pending a decision"}
 }
 
 // checkAdoptedGap passes an adopted gap only when a node cites one of its claims, has a test, and that test passes.
-func checkAdoptedGap(gap researchmodels.Gap, spec *designmodels.WorkflowSpec, evidence TraceabilityEvidence) GapCheck {
+func checkAdoptedGap(gap researchmodels.Gap, spec *designmodels.WorkflowSpec, evidence types.TraceabilityEvidence) types.GapCheck {
 	if len(gap.ClaimIDs) == 0 {
 		return failedGapCheck(gap, nil, "adopted gap "+gap.ID+" cites no claim, so no node can be traced to it")
 	}
@@ -164,7 +165,7 @@ func checkAdoptedGap(gap researchmodels.Gap, spec *designmodels.WorkflowSpec, ev
 		return failedGapCheck(gap, implementingIDs, "adopted gap "+gap.ID+" is implemented by "+
 			strings.Join(implementingIDs, ", ")+" but no test exercises it")
 	}
-	gapCheck := GapCheck{GapID: gap.ID, Status: shared.CombineCheckStatuses(nodeTestStatuses), NodeIDs: implementingIDs}
+	gapCheck := types.GapCheck{GapID: gap.ID, Status: shared.CombineCheckStatuses(nodeTestStatuses), NodeIDs: implementingIDs}
 	if gapCheck.Status != sharedmodels.CheckStatusPass {
 		gapCheck.Note = "adopted gap " + gap.ID + ": the node tests of " + strings.Join(testedIDs, ", ") +
 			" are " + string(gapCheck.Status)
@@ -173,8 +174,8 @@ func checkAdoptedGap(gap researchmodels.Gap, spec *designmodels.WorkflowSpec, ev
 }
 
 // failedGapCheck is a failed gap check with its implementing nodes and its note.
-func failedGapCheck(gap researchmodels.Gap, nodeIDs []string, note string) GapCheck {
-	return GapCheck{GapID: gap.ID, Status: sharedmodels.CheckStatusFail, NodeIDs: nodeIDs, Note: note}
+func failedGapCheck(gap researchmodels.Gap, nodeIDs []string, note string) types.GapCheck {
+	return types.GapCheck{GapID: gap.ID, Status: sharedmodels.CheckStatusFail, NodeIDs: nodeIDs, Note: note}
 }
 
 // implementingNodes returns the spec nodes, in spec order and each once, that cite one of the gap's claims

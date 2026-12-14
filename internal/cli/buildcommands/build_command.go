@@ -13,7 +13,7 @@ import (
 	"harness_cli/internal/mappers/buildmappers"
 	"harness_cli/internal/models/buildmodels"
 	"harness_cli/internal/models/sharedmodels"
-	"harness_cli/internal/services/build"
+	"harness_cli/internal/types"
 )
 
 // Text layout of `forge build` (S46 §4.6).
@@ -26,7 +26,7 @@ const (
 )
 
 // NewBuildCommand builds `forge build [--json]`.
-func NewBuildCommand(buildService build.BuildService) *cobra.Command {
+func NewBuildCommand(buildService types.BuildService) *cobra.Command {
 	var printAsJSON bool
 
 	buildCommand := &cobra.Command{

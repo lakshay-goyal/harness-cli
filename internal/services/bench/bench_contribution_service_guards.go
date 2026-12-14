@@ -11,8 +11,8 @@ import (
 	"harness_cli/internal/models/designmodels"
 	"harness_cli/internal/repositories/benchrepositories"
 	"harness_cli/internal/requests"
-	"harness_cli/internal/services/design"
 	"harness_cli/internal/services/simulate"
+	"harness_cli/internal/types"
 )
 
 // The reasons CheckContributionDraft gives (S76 §4.6). They hold ids, labels and counts, never intent text.
@@ -77,7 +77,7 @@ func (service *benchContributionService) guardContributionIsNew(taskID string) e
 
 // CheckContributionDraft runs S59's task checks on a draft; the first broken rule is returned as
 // ErrBenchContributionDraftInvalid (exit 6).
-func CheckContributionDraft(task *benchmodels.BenchTask, specService design.SpecService) error {
+func CheckContributionDraft(task *benchmodels.BenchTask, specService types.SpecService) error {
 	reason := firstBrokenTaskRule(task)
 	if reason == "" {
 		reason = firstBrokenPersonaOrSpecRule(task, specService)
@@ -139,7 +139,7 @@ func hasNonBlankText(texts []string) bool {
 
 // firstBrokenPersonaOrSpecRule checks rules 6 and 7: the persona passes CheckPersona and the reference spec has
 // no S05 problem.
-func firstBrokenPersonaOrSpecRule(task *benchmodels.BenchTask, specService design.SpecService) string {
+func firstBrokenPersonaOrSpecRule(task *benchmodels.BenchTask, specService types.SpecService) string {
 	if task.Persona == nil {
 		return contributionReasonPersonaMissing
 	}
@@ -217,6 +217,6 @@ func splitContributionMCPUses(uses string) (connector string, operation string, 
 
 // isExactlyZeroInTotal reports whether the rules are the one rule "exactly 0 … in total", which may name an
 // operation no node performs (S59 R16).
-func isExactlyZeroInTotal(ledgerRules []simulate.LedgerRule) bool {
+func isExactlyZeroInTotal(ledgerRules []types.LedgerRule) bool {
 	return len(ledgerRules) == 1 && ledgerRules[0].Kind == simulate.LedgerRuleExactlyInTotal && ledgerRules[0].Count == 0
 }

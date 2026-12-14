@@ -6,6 +6,7 @@ import (
 	"testing"
 
 	bench "harness_cli/internal/services/bench"
+	"harness_cli/internal/types"
 
 	"harness_cli/internal/apperrors/bencherrors"
 	"harness_cli/internal/apperrors/sharederrors"
@@ -19,7 +20,7 @@ import (
 )
 
 // benchContributionChecksSpecService is a real S05 spec service; CheckContributionDraft only calls CheckSpec.
-func benchContributionChecksSpecService() design.SpecService {
+func benchContributionChecksSpecService() types.SpecService {
 	return design.NewSpecService(designrepositories.NewSpecRepository(storage.NewMemoryFileStore()), testutil.DiscardLogger())
 }
 

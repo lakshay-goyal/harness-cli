@@ -9,6 +9,7 @@ import (
 	"testing"
 
 	agent "harness_cli/internal/services/agent"
+	"harness_cli/internal/types"
 
 	"harness_cli/internal/apperrors/agenterrors"
 	"harness_cli/internal/apperrors/researcherrors"
@@ -17,9 +18,6 @@ import (
 	"harness_cli/internal/models/researchmodels"
 	"harness_cli/internal/models/sharedmodels"
 	"harness_cli/internal/repositories/researchrepositories"
-	"harness_cli/internal/services/intake"
-	"harness_cli/internal/services/research"
-	"harness_cli/internal/services/shared"
 	"harness_cli/internal/storage"
 	"harness_cli/internal/testutil"
 )
@@ -31,7 +29,7 @@ type researchCallLog struct {
 
 // fakeResearchPhaseService records StartPhase; it fails with startError when it is set.
 type fakeResearchPhaseService struct {
-	shared.PhaseService
+	types.PhaseService
 	log        *researchCallLog
 	startError error
 }
@@ -43,7 +41,7 @@ func (service *fakeResearchPhaseService) StartPhase(sharedmodels.ProjectPhase) e
 
 // fakeResearchIntentService returns an empty intent.
 type fakeResearchIntentService struct {
-	intake.IntentService
+	types.IntentService
 }
 
 func (service *fakeResearchIntentService) GetIntent() (*intakemodels.IntentContract, error) {
@@ -52,7 +50,7 @@ func (service *fakeResearchIntentService) GetIntent() (*intakemodels.IntentContr
 
 // fakeResearchFacetService records RunFacets and ResetFacets; each fails with its error when it is set.
 type fakeResearchFacetService struct {
-	research.ResearchFacetService
+	types.ResearchFacetService
 	log        *researchCallLog
 	runError   error
 	resetError error
@@ -70,7 +68,7 @@ func (service *fakeResearchFacetService) ResetFacets() error {
 
 // fakeResearchQuoteVerifier records the claims it gets and marks judgeErrorClaimIDs with judge_error.
 type fakeResearchQuoteVerifier struct {
-	research.QuoteVerifierService
+	types.QuoteVerifierService
 	log                *researchCallLog
 	receivedClaims     []researchmodels.Claim
 	judgeErrorClaimIDs []string
@@ -95,14 +93,14 @@ func (verifier *fakeResearchQuoteVerifier) VerifyClaims(_ context.Context, claim
 
 // fakeResearchGapService records LoadOrAnalyzeGaps and the refresh flag it got.
 type fakeResearchGapService struct {
-	research.GapService
+	types.GapService
 	log            *researchCallLog
 	refreshFlags   []bool
 	analysisError  error
-	returnAnalysis research.GapAnalysis
+	returnAnalysis types.GapAnalysis
 }
 
-func (service *fakeResearchGapService) LoadOrAnalyzeGaps(_ context.Context, refresh bool) (research.GapAnalysis, error) {
+func (service *fakeResearchGapService) LoadOrAnalyzeGaps(_ context.Context, refresh bool) (types.GapAnalysis, error) {
 	service.log.calls = append(service.log.calls, "LoadOrAnalyzeGaps")
 	service.refreshFlags = append(service.refreshFlags, refresh)
 	return service.returnAnalysis, service.analysisError
@@ -145,7 +143,7 @@ func newResearchToolbox(t *testing.T, claims []researchmodels.Claim) (*agent.Too
 }
 
 // newResearchToolboxOnRepository builds the research toolbox on the given research repository.
-func newResearchToolboxOnRepository(t *testing.T, repository researchrepositories.ResearchRepository) (*agent.Toolbox, researchFakes) {
+func newResearchToolboxOnRepository(t *testing.T, repository types.ResearchRepository) (*agent.Toolbox, researchFakes) {
 	t.Helper()
 	log := &researchCallLog{}
 	fakes := researchFakes{
@@ -155,7 +153,7 @@ func newResearchToolboxOnRepository(t *testing.T, repository researchrepositorie
 		verifier: &fakeResearchQuoteVerifier{log: log},
 		gaps:     &fakeResearchGapService{log: log},
 	}
-	toolbox := agent.NewToolbox(agent.ToolboxDependencies{
+	toolbox := agent.NewToolbox(types.ToolboxDependencies{
 		PhaseService:         fakes.phase,
 		IntentService:        &fakeResearchIntentService{},
 		ResearchFacetService: fakes.facets,
@@ -164,7 +162,7 @@ func newResearchToolboxOnRepository(t *testing.T, repository researchrepositorie
 		GapService:           fakes.gaps,
 		SavedAnswerService:   newTestSavedAnswerService(),
 		Logger:               testutil.DiscardLogger(),
-	}, agent.ToolboxSettings{ProjectDirectory: t.TempDir()})
+	}, types.ToolboxSettings{ProjectDirectory: t.TempDir()})
 	return toolbox, fakes
 }
 
@@ -184,8 +182,8 @@ func verifiedClaims(count int) []researchmodels.Claim {
 }
 
 // runResearchTool calls run_research the way the model does.
-func runResearchTool(toolbox *agent.Toolbox, arguments string, prompter shared.Prompter) agent.ToolResult {
-	return toolbox.Run(context.Background(), agent.ToolCall{ID: "call", Name: "run_research", Arguments: arguments}, prompter)
+func runResearchTool(toolbox *agent.Toolbox, arguments string, prompter types.Prompter) types.ToolResult {
+	return toolbox.Run(context.Background(), types.ToolCall{ID: "call", Name: "run_research", Arguments: arguments}, prompter)
 }
 
 // S03 T02 (R15, E01, E04): from_scratch asks first; a "no" changes nothing and is not a tool error.
@@ -482,7 +480,7 @@ func TestRunResearchReturnsCountsAndTheGapAnalysis(t *testing.T) {
 	}
 	toolbox, fakes := newResearchToolbox(t, claims)
 	fakes.verifier.judgeErrorClaimIDs = []string{"C2", "C3"}
-	fakes.gaps.returnAnalysis = research.GapAnalysis{Analyzed: true}
+	fakes.gaps.returnAnalysis = types.GapAnalysis{Analyzed: true}
 
 	result := runResearchTool(toolbox, `{}`, &recordingResearchPrompter{log: fakes.log})
 

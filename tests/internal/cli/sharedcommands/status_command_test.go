@@ -8,6 +8,7 @@ import (
 	"time"
 
 	sharedcommands "harness_cli/internal/cli/sharedcommands"
+	"harness_cli/internal/types"
 
 	"harness_cli/internal/apperrors/sharederrors"
 	"harness_cli/internal/dtos/shareddtos"
@@ -37,14 +38,14 @@ func newStatusTestStore(t *testing.T) *storage.MemoryFileStore {
 }
 
 // newStatusTestPhaseService builds a real phase service on the store, to move the project through phases.
-func newStatusTestPhaseService(fileStore storage.FileStore) shared.PhaseService {
+func newStatusTestPhaseService(fileStore types.FileStore) types.PhaseService {
 	projectRepository := sharedrepositories.NewProjectRepository(fileStore)
 	auditRepository := sharedrepositories.NewAuditRepository(fileStore)
 	return shared.NewPhaseService(projectRepository, auditRepository, testutil.DiscardLogger(), testutil.FixedClock())
 }
 
 // runStatus runs a fresh `forge status` command on the store.
-func runStatus(t *testing.T, fileStore storage.FileStore, arguments ...string) commandTestResult {
+func runStatus(t *testing.T, fileStore types.FileStore, arguments ...string) commandTestResult {
 	t.Helper()
 
 	return runCommandForTest(t, sharedcommands.NewStatusCommand(newTestProjectService(fileStore)), "", arguments...)

@@ -9,10 +9,10 @@ import (
 	"sort"
 	"strings"
 
-	"harness_cli/internal/adapters/processadapters"
 	"harness_cli/internal/apperrors/sharederrors"
 	"harness_cli/internal/models/benchmodels"
 	"harness_cli/internal/repositories/benchrepositories"
+	"harness_cli/internal/types"
 )
 
 // The fixed values of one bench task's child process (spec S67 §4.3).
@@ -48,22 +48,12 @@ var BenchPathVariables = []string{"FORGE_CORE_SCRIPT", "FORGE_SIDECAR_HOME", "FO
 // BenchSecretVariables hold secrets; their values are scrubbed from saved output.
 var BenchSecretVariables = []string{"ANTHROPIC_API_KEY", "OPENAI_API_KEY"}
 
-// BenchWorkspace is where one task runs. Absolute paths go to the child; relative ones to the repository.
-type BenchWorkspace struct {
-	TaskFolderRelative string // <out>/runs/<run>/<task> (slash path)
-	TaskFolder         string // absolute
-	WorkspaceFolder    string // absolute: <task>/workspace (child cwd and FORGE_PROJECT_DIR)
-	ForgeFolder        string // absolute: <task>/workspace/.forge (child FORGE_DIR)
-	TemporaryFolder    string // absolute: <task>/tmp (child TMPDIR)
-	PersonaPath        string // absolute: <task>/persona.yaml
-}
-
 // PlanBenchWorkspace computes a task's folders. projectDirectory is absolute.
-func PlanBenchWorkspace(projectDirectory string, outputDirectory string, runID string, taskID string) BenchWorkspace {
+func PlanBenchWorkspace(projectDirectory string, outputDirectory string, runID string, taskID string) types.BenchWorkspace {
 	taskFolderRelative := benchrepositories.BenchTaskFolder(outputDirectory, runID, taskID)
 	taskFolder := filepath.Join(projectDirectory, filepath.FromSlash(taskFolderRelative))
 	workspaceFolder := filepath.Join(taskFolder, benchrepositories.BenchWorkspaceFolderName)
-	return BenchWorkspace{
+	return types.BenchWorkspace{
 		TaskFolderRelative: taskFolderRelative,
 		TaskFolder:         taskFolder,
 		WorkspaceFolder:    workspaceFolder,
@@ -74,7 +64,7 @@ func PlanBenchWorkspace(projectDirectory string, outputDirectory string, runID s
 }
 
 // BuildBenchEnvironment returns the child's sorted, never-nil environment (R15).
-func BuildBenchEnvironment(baseEnvironment []string, projectDirectory string, workspace BenchWorkspace) []string {
+func BuildBenchEnvironment(baseEnvironment []string, projectDirectory string, workspace types.BenchWorkspace) []string {
 	// 1. Read the parent's variables; a malformed entry is dropped and the last duplicate wins.
 	parentValues := benchEnvironmentValues(baseEnvironment)
 
@@ -134,7 +124,7 @@ func benchIsPathVariable(name string) bool {
 }
 
 // BuildBenchExecCommand returns the argv of R14. The goal goes after "--", so a goal starting with "-" is no flag.
-func BuildBenchExecCommand(binaryPath string, workspace BenchWorkspace, request string) []string {
+func BuildBenchExecCommand(binaryPath string, workspace types.BenchWorkspace, request string) []string {
 	return []string{binaryPath, "exec", "--json", "--persona", workspace.PersonaPath, "--stop-after", BenchStopAfterPhase, "--", request}
 }
 
@@ -182,7 +172,7 @@ func benchIsJSONObjectLine(line []byte) bool {
 }
 
 // ClassifyBenchTaskOutcome turns one finished child process into a status and reason (R17, R18; §4.4 table).
-func ClassifyBenchTaskOutcome(runContextError error, runError error, result processadapters.ProcessResult) (benchmodels.BenchTaskStatus, benchmodels.BenchInfraReason) {
+func ClassifyBenchTaskOutcome(runContextError error, runError error, result types.ProcessResult) (benchmodels.BenchTaskStatus, benchmodels.BenchInfraReason) {
 	switch {
 	case runContextError != nil:
 		return benchmodels.BenchTaskStatusCancelled, benchmodels.BenchInfraReasonNone
@@ -199,7 +189,7 @@ func ClassifyBenchTaskOutcome(runContextError error, runError error, result proc
 // classifyBenchExitCode applies rows 5 to 10 of the §4.4 table to a child that exited by itself.
 // Forge outcomes (finished, gate not approved, check failed, blocked, refused, its own budget abort) are scorable;
 // the rest mean the child or the runner broke (D08).
-func classifyBenchExitCode(result processadapters.ProcessResult) (benchmodels.BenchTaskStatus, benchmodels.BenchInfraReason) {
+func classifyBenchExitCode(result types.ProcessResult) (benchmodels.BenchTaskStatus, benchmodels.BenchInfraReason) {
 	switch result.ExitCode {
 	case sharederrors.ExitCodeSuccess, sharederrors.ExitCodeGateNotPassed, sharederrors.ExitCodeCheckFailed,
 		sharederrors.ExitCodeBlocked, sharederrors.ExitCodePolicyRefused, sharederrors.ExitCodeCancelled:

@@ -14,10 +14,10 @@ import (
 	"unicode"
 
 	"harness_cli/internal/adapters/coreadapters"
-	"harness_cli/internal/adapters/eventadapters"
 	"harness_cli/internal/apperrors/sharederrors"
 	"harness_cli/internal/models/intakemodels"
 	"harness_cli/internal/models/sharedmodels"
+	"harness_cli/internal/types"
 )
 
 // The classifier run's fixed settings (spec S24 §4.2, Q02, Q08).
@@ -49,39 +49,12 @@ const (
 	classifierPromptQuestion      = "Classify this automation request."
 )
 
-// UsePolicyService decides whether Forge may build a workflow for a goal (PRD §14).
-type UsePolicyService interface {
-	// ClassifyRequest runs the rules, then the classifier. On a refusal it returns the
-	// filled verdict AND *apperrors.ErrRequestRefused. On any other error the verdict is zero.
-	ClassifyRequest(ctx context.Context, goal string) (sharedmodels.PolicyVerdict, error)
-	// ApplyVerdictToIntent writes a regulated verdict into the intent (autonomy capped at L1).
-	ApplyVerdictToIntent(intent *intakemodels.IntentContract, verdict sharedmodels.PolicyVerdict) (sharedmodels.PolicyApplication, error)
-	// CheckIntentAutonomy is the guard S29 runs before signing: regulated ⇒ autonomy L0 or L1.
-	CheckIntentAutonomy(intent *intakemodels.IntentContract) error
-}
-
-// UsePolicySettings groups the embedded files and the model name the service needs.
-type UsePolicySettings struct {
-	RulesJSON         []byte // assets.UsePolicyRulesJSON
-	VerdictSchemaJSON []byte // assets.UsePolicyVerdictSchemaJSON
-	HelperModel       string // FORGE_HELPER_MODEL (S07 core config), default claude-haiku-5-5
-	WorkingDirectory  string // absolute project directory, sent as AgentRunRequest.WorkingDirectory (S17 R04)
-}
-
 type usePolicyService struct {
-	coreAdapter coreadapters.CoreAdapter
-	eventSink   eventadapters.EventSink
-	settings    UsePolicySettings
+	coreAdapter types.CoreAdapter
+	eventSink   types.EventSink
+	settings    types.UsePolicySettings
 	logger      *slog.Logger
 	currentTime func() time.Time
-}
-
-// PolicyRuleMatch is one rule (or regulated domain) whose phrases were found in the goal.
-// Phrase is the first matching any_of phrase, as written in the rule file.
-type PolicyRuleMatch struct {
-	CategoryID string
-	RuleID     string
-	Phrase     string
 }
 
 // classifierAnswer is the classifier's structured output (internal/assets/policy/use_policy_verdict.schema.json).
@@ -94,12 +67,12 @@ type classifierAnswer struct {
 
 // NewUsePolicyService builds the service. eventSink receives the classifier run's events.
 func NewUsePolicyService(
-	coreAdapter coreadapters.CoreAdapter,
-	eventSink eventadapters.EventSink,
-	settings UsePolicySettings,
+	coreAdapter types.CoreAdapter,
+	eventSink types.EventSink,
+	settings types.UsePolicySettings,
 	logger *slog.Logger,
 	currentTime func() time.Time,
-) UsePolicyService {
+) types.UsePolicyService {
 	return &usePolicyService{
 		coreAdapter: coreAdapter,
 		eventSink:   eventSink,
@@ -220,7 +193,7 @@ func (service *usePolicyService) finishClassification(verdict sharedmodels.Polic
 
 // PolicyErrorCode returns the error's machine-readable code, or unknownPolicyErrorCode when it has none.
 func PolicyErrorCode(err error) string {
-	var errorCoder sharederrors.ErrorCoder
+	var errorCoder types.ErrorCoder
 	if errors.As(err, &errorCoder) {
 		return errorCoder.ErrorCode()
 	}
@@ -289,8 +262,8 @@ func removeInvisibleCharacters(text string) string {
 }
 
 // MatchRefusalRules returns every refusal rule that matches the normalised goal, in file order.
-func MatchRefusalRules(ruleSet *sharedmodels.UsePolicyRuleSet, normalizedGoal string) []PolicyRuleMatch {
-	matches := []PolicyRuleMatch{}
+func MatchRefusalRules(ruleSet *sharedmodels.UsePolicyRuleSet, normalizedGoal string) []types.PolicyRuleMatch {
+	matches := []types.PolicyRuleMatch{}
 	for _, category := range ruleSet.RefusalCategories {
 		for _, rule := range category.Rules {
 			phrase := firstMatchingPhrase(rule.AnyOf, normalizedGoal)
@@ -300,7 +273,7 @@ func MatchRefusalRules(ruleSet *sharedmodels.UsePolicyRuleSet, normalizedGoal st
 			if len(rule.WithAnyOf) > 0 && firstMatchingPhrase(rule.WithAnyOf, normalizedGoal) == "" {
 				continue
 			}
-			matches = append(matches, PolicyRuleMatch{CategoryID: category.ID, RuleID: rule.ID, Phrase: phrase})
+			matches = append(matches, types.PolicyRuleMatch{CategoryID: category.ID, RuleID: rule.ID, Phrase: phrase})
 		}
 	}
 	return matches
@@ -308,14 +281,14 @@ func MatchRefusalRules(ruleSet *sharedmodels.UsePolicyRuleSet, normalizedGoal st
 
 // MatchRegulatedDomains returns every regulated domain whose phrases are in the normalised goal, in file order.
 // The rule id of a domain match is the domain id.
-func MatchRegulatedDomains(ruleSet *sharedmodels.UsePolicyRuleSet, normalizedGoal string) []PolicyRuleMatch {
-	matches := []PolicyRuleMatch{}
+func MatchRegulatedDomains(ruleSet *sharedmodels.UsePolicyRuleSet, normalizedGoal string) []types.PolicyRuleMatch {
+	matches := []types.PolicyRuleMatch{}
 	for _, domain := range ruleSet.RegulatedDomains {
 		phrase := firstMatchingPhrase(domain.AnyOf, normalizedGoal)
 		if phrase == "" {
 			continue
 		}
-		matches = append(matches, PolicyRuleMatch{CategoryID: sharedmodels.PolicyCategoryRegulatedDomain, RuleID: domain.ID, Phrase: phrase})
+		matches = append(matches, types.PolicyRuleMatch{CategoryID: sharedmodels.PolicyCategoryRegulatedDomain, RuleID: domain.ID, Phrase: phrase})
 	}
 	return matches
 }
@@ -332,9 +305,9 @@ func firstMatchingPhrase(phrases []string, normalizedGoal string) string {
 
 // buildRuleRefusalVerdict refuses with the category of the first match, every matching rule of
 // that category, one reason per rule and the category's curated alternatives.
-func buildRuleRefusalVerdict(ruleSet *sharedmodels.UsePolicyRuleSet, refusalMatches []PolicyRuleMatch) sharedmodels.PolicyVerdict {
+func buildRuleRefusalVerdict(ruleSet *sharedmodels.UsePolicyRuleSet, refusalMatches []types.PolicyRuleMatch) sharedmodels.PolicyVerdict {
 	categoryID := refusalMatches[0].CategoryID
-	categoryMatches := []PolicyRuleMatch{}
+	categoryMatches := []types.PolicyRuleMatch{}
 	for _, match := range refusalMatches {
 		if match.CategoryID == categoryID {
 			categoryMatches = append(categoryMatches, match)
@@ -352,7 +325,7 @@ func buildRuleRefusalVerdict(ruleSet *sharedmodels.UsePolicyRuleSet, refusalMatc
 }
 
 // ruleMatchReasons writes one reason per match: rule <rule id> matched "<phrase>".
-func ruleMatchReasons(matches []PolicyRuleMatch) []string {
+func ruleMatchReasons(matches []types.PolicyRuleMatch) []string {
 	reasons := []string{}
 	for _, match := range matches {
 		reasons = append(reasons, "rule "+match.RuleID+" matched \""+match.Phrase+"\"")
@@ -361,7 +334,7 @@ func ruleMatchReasons(matches []PolicyRuleMatch) []string {
 }
 
 // ruleMatchIDs lists the rule ids of the matches, in order.
-func ruleMatchIDs(matches []PolicyRuleMatch) []string {
+func ruleMatchIDs(matches []types.PolicyRuleMatch) []string {
 	ruleIDs := []string{}
 	for _, match := range matches {
 		ruleIDs = append(ruleIDs, match.RuleID)
@@ -419,8 +392,8 @@ func NewPolicyRunID(now time.Time) (string, error) {
 }
 
 // buildClassifierRequest is the one-turn, no-tool call on the helper model with the strict verdict schema.
-func (service *usePolicyService) buildClassifierRequest(runID string, ruleSet *sharedmodels.UsePolicyRuleSet, goal string) coreadapters.AgentRunRequest {
-	return coreadapters.AgentRunRequest{
+func (service *usePolicyService) buildClassifierRequest(runID string, ruleSet *sharedmodels.UsePolicyRuleSet, goal string) types.AgentRunRequest {
+	return types.AgentRunRequest{
 		RunID:            runID,
 		ProfileName:      policyClassifierProfileName,
 		SystemPrompt:     buildClassifierSystemPrompt(ruleSet),
@@ -493,7 +466,7 @@ func LowerCaseASCII(text string) string {
 
 // parseClassifierAnswer reads the run's structured output (never FinalText) as exactly one verdict
 // object, sanitises its reasons and checks the §4.5 consistency table.
-func parseClassifierAnswer(result coreadapters.AgentRunResult) (classifierAnswer, error) {
+func parseClassifierAnswer(result types.AgentRunResult) (classifierAnswer, error) {
 	if result.StopReason != coreadapters.StopReasonCompleted {
 		return classifierAnswer{}, sharederrors.NewErrPolicyClassifierFailed("stop_reason:"+result.StopReason, nil)
 	}
@@ -540,7 +513,7 @@ func sanitiseClassifierReasons(reasons []string) []string {
 
 // combineVerdict joins the rule and classifier layers (D06): a classifier refusal wins, then a
 // regulated domain the rules flagged, then a regulated domain the classifier flagged, then allow.
-func combineVerdict(ruleSet *sharedmodels.UsePolicyRuleSet, domainMatches []PolicyRuleMatch, answer classifierAnswer) sharedmodels.PolicyVerdict {
+func combineVerdict(ruleSet *sharedmodels.UsePolicyRuleSet, domainMatches []types.PolicyRuleMatch, answer classifierAnswer) sharedmodels.PolicyVerdict {
 	if answer.Decision == sharedmodels.PolicyDecisionRefuse {
 		return sharedmodels.PolicyVerdict{
 			Decision:      sharedmodels.PolicyDecisionRefuse,

@@ -4,8 +4,8 @@ import (
 	"testing"
 
 	pipelinecommands "harness_cli/internal/cli/pipelinecommands"
+	"harness_cli/internal/types"
 
-	"harness_cli/internal/adapters/eventadapters"
 	"harness_cli/internal/adapters/prompteradapters"
 	"harness_cli/internal/apperrors/pipelineerrors"
 	"harness_cli/internal/apperrors/sharederrors"
@@ -69,7 +69,7 @@ func TestResumeCommandRefusesArgumentsAndUseDefaults(t *testing.T) {
 	}
 	for _, testCase := range testCases {
 		t.Run(testCase.name, func(t *testing.T) {
-			service := &pipelineCommandFakeService{events: []eventadapters.Event{pipelineCommandStep(t, 1, sharedmodels.PhaseIntake, pipelinemodels.PipelineStepStatusStarted, 0, 0)}}
+			service := &pipelineCommandFakeService{events: []types.Event{pipelineCommandStep(t, 1, sharedmodels.PhaseIntake, pipelinemodels.PipelineStepStatusStarted, 0, 0)}}
 
 			result := clitest.RunCommand(t, pipelinecommands.NewResumeCommand(service), "", testCase.arguments...)
 

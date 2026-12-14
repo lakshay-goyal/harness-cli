@@ -10,44 +10,21 @@ import (
 
 	"harness_cli/internal/apperrors/simulateerrors"
 	"harness_cli/internal/models/verifymodels"
-	"harness_cli/internal/storage"
+	"harness_cli/internal/types"
 )
 
-// SimulationOutputReader is the one Go reader of S35's harness files (summary.json, ledger.jsonl,
-// transcript.jsonl) and of S44's result.json / latest.json. S48 and S49 reuse it; nobody else decodes these files.
-type SimulationOutputReader interface {
-	// FindOutputs reads the three harness files of a run. A missing summary is fs.ErrNotExist; a missing
-	// ledger or transcript is empty; bad JSON or a wrong version is *apperrors.ErrSimulationOutputUnreadable.
-	FindOutputs(runID string) (*verifymodels.SimulationOutputs, error)
-	// FindRun reads sim/<run-id>/result.json; a missing file is fs.ErrNotExist.
-	FindRun(runID string) (*verifymodels.SimulationRun, error)
-	// FindLatestRun reads the run sim/latest.json points at; no latest.json is fs.ErrNotExist.
-	FindLatestRun() (*verifymodels.SimulationRun, error)
-}
-
-// SimulationRepository is the reader plus the writes only S44 makes.
-type SimulationRepository interface {
-	SimulationOutputReader
-	// CompiledEntryExists reports whether the project store has src/main.ts.
-	CompiledEntryExists() (bool, error)
-	// SaveFaultPlan writes sim/fault-plans/<run-id>.json and returns that .forge-relative path.
-	SaveFaultPlan(runID string, plan verifymodels.FaultPlan) (string, error)
-	// SaveRun writes sim/<run-id>/result.json, then sim/latest.json.
-	SaveRun(run *verifymodels.SimulationRun) error
-}
-
 type simulationRepository struct {
-	forgeFileStore   storage.FileStore
-	projectFileStore storage.FileStore // nil for the output reader
+	forgeFileStore   types.FileStore
+	projectFileStore types.FileStore // nil for the output reader
 }
 
 // NewSimulationRepository creates a SimulationRepository on the .forge store and the project root store.
-func NewSimulationRepository(forgeFileStore storage.FileStore, projectFileStore storage.FileStore) SimulationRepository {
+func NewSimulationRepository(forgeFileStore types.FileStore, projectFileStore types.FileStore) types.SimulationRepository {
 	return &simulationRepository{forgeFileStore: forgeFileStore, projectFileStore: projectFileStore}
 }
 
 // NewSimulationOutputReader reads only the .forge store (same struct, no project store).
-func NewSimulationOutputReader(forgeFileStore storage.FileStore) SimulationOutputReader {
+func NewSimulationOutputReader(forgeFileStore types.FileStore) types.SimulationOutputReader {
 	return &simulationRepository{forgeFileStore: forgeFileStore}
 }
 
@@ -274,16 +251,8 @@ func unsafeSimulationRunError(runID string) error {
 	return &fs.PathError{Op: "open simulation run", Path: runID, Err: fs.ErrInvalid}
 }
 
-// SimulationNodeInputReader reads the node inputs the TS runtime recorded during a simulation (S79 §4.3).
-type SimulationNodeInputReader interface {
-	// FindNodeInputs reads judge/sim-inputs/<simulationRunID>/<fireRunID>/inputs.jsonl. Missing file → empty, nil.
-	// Bad line → *apperrors.ErrSimulationOutputUnreadable{File, Line, Reason}. Callers validate the ids; an id that
-	// would leave its folder is still refused here as a path error (the same check S44 uses).
-	FindNodeInputs(simulationRunID string, fireRunID string) ([]verifymodels.NodeInputRecord, error)
-}
-
 // NewSimulationNodeInputReader reads only the .forge store (same struct as the S44 repository).
-func NewSimulationNodeInputReader(forgeFileStore storage.FileStore) SimulationNodeInputReader {
+func NewSimulationNodeInputReader(forgeFileStore types.FileStore) types.SimulationNodeInputReader {
 	return &simulationRepository{forgeFileStore: forgeFileStore}
 }
 

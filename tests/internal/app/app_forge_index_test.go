@@ -9,9 +9,9 @@ import (
 	"testing"
 
 	app "harness_cli/internal/app"
+	"harness_cli/internal/types"
 
 	"harness_cli/internal/assets"
-	"harness_cli/internal/config"
 	"harness_cli/internal/mappers/sharedmappers"
 	"harness_cli/internal/models/monitormodels"
 	"harness_cli/internal/models/sharedmodels"
@@ -47,7 +47,7 @@ func buildLiveForgeIndexApplication(t *testing.T, goal string, logger *slog.Logg
 	if err := os.MkdirAll(forgeDirectory, 0o755); err != nil {
 		t.Fatalf("could not create the live folders: %v", err)
 	}
-	liveConfig := config.Config{ForgeDirectory: forgeDirectory, ProjectDirectory: projectDirectory}
+	liveConfig := types.Config{ForgeDirectory: forgeDirectory, ProjectDirectory: projectDirectory}
 	forgeStore := storage.NewLocalFileStore(forgeDirectory)
 	projectStore := storage.NewLocalFileStore(projectDirectory)
 	live, err := app.NewApplication(liveConfig, forgeStore, projectStore, logger, nil, testutil.FixedClock())
@@ -107,7 +107,7 @@ func buildCandidateApplication(t *testing.T, live *app.App, logger *slog.Logger)
 
 // systemPromptOf returns the system prompt of the named profile from the given ProfileService, loading the full
 // profile first, as the real call sites do.
-func systemPromptOf(t *testing.T, profileService shared.ProfileService, profileName string) string {
+func systemPromptOf(t *testing.T, profileService types.ProfileService, profileName string) string {
 	t.Helper()
 
 	profile, err := profileService.GetProfile(profileName)
@@ -122,7 +122,7 @@ func systemPromptOf(t *testing.T, profileService shared.ProfileService, profileN
 }
 
 // completeIntake starts intake, records the approved intent gate and completes the phase.
-func completeIntake(t *testing.T, phaseService shared.PhaseService) {
+func completeIntake(t *testing.T, phaseService types.PhaseService) {
 	t.Helper()
 
 	if err := phaseService.StartPhase(sharedmodels.PhaseIntake); err != nil {
@@ -335,10 +335,10 @@ func TestCandidateWithoutASharedForgeIndexServiceStillBuilds(t *testing.T) {
 	writeFileBytes(t, candidateForgeMdPath, forgeIndexCandidateMarker)
 	liveForgeMdPath := filepath.Join(liveProjectDirectory, "FORGE.md")
 	liveBefore := readFileBytes(t, liveForgeMdPath)
-	sharedWithoutIndex := &app.AgentAdapters{ProcessRunner: live.ProcessRunner, CoreAdapter: live.CoreAdapter, JudgeAdapter: live.JudgeAdapter,
+	sharedWithoutIndex := &types.AgentAdapters{ProcessRunner: live.ProcessRunner, CoreAdapter: live.CoreAdapter, JudgeAdapter: live.JudgeAdapter,
 		LoginService: live.LoginService, CredentialsDirectory: live.CredentialsDirectory}
 
-	candidate, err := app.NewApplication(config.Config{ForgeDirectory: candidateForgeDirectory, ProjectDirectory: candidateProjectDirectory},
+	candidate, err := app.NewApplication(types.Config{ForgeDirectory: candidateForgeDirectory, ProjectDirectory: candidateProjectDirectory},
 		storage.NewLocalFileStore(candidateForgeDirectory), storage.NewLocalFileStore(candidateProjectDirectory),
 		testutil.DiscardLogger(), sharedWithoutIndex, testutil.FixedClock())
 

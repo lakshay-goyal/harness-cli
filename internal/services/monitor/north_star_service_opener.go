@@ -8,38 +8,25 @@ import (
 	"harness_cli/internal/repositories/sharedrepositories"
 	"harness_cli/internal/repositories/verifyrepositories"
 	"harness_cli/internal/storage"
+	"harness_cli/internal/types"
 )
 
 // northStarForgeFolderName is the folder inside a measured project that holds Forge's files (D14).
 // FORGE_DIR is not used here, because it describes only the project the user is standing in.
 const northStarForgeFolderName = ".forge"
 
-// NorthStarProject holds the existing read repositories of one project folder.
-type NorthStarProject struct {
-	ProjectRepository    sharedrepositories.ProjectRepository    // S03: FindProjectState, ProjectStateExists
-	ReportRepository     verifyrepositories.ReportRepository     // S21: FindLatestReport
-	DeploymentRepository deployrepositories.DeploymentRepository // S51: FindDeployment
-	RunRepository        deployrepositories.RunRepository        // S51: ListRunIndexEntries
-	AcceptanceRepository verifyrepositories.AcceptanceRepository // S49: FindAcceptanceLabels
-}
-
-// NorthStarProjectOpener builds the read-only repositories of one project folder.
-type NorthStarProjectOpener interface {
-	OpenNorthStarProject(projectDirectory string) NorthStarProject
-}
-
 type localNorthStarProjectOpener struct{}
 
 // NewLocalNorthStarProjectOpener opens <folder>/.forge on disk through a read-only store (R04).
-func NewLocalNorthStarProjectOpener() NorthStarProjectOpener {
+func NewLocalNorthStarProjectOpener() types.NorthStarProjectOpener {
 	return &localNorthStarProjectOpener{}
 }
 
 // OpenNorthStarProject builds every repository on one read-only store. Nothing is created on disk.
-func (opener *localNorthStarProjectOpener) OpenNorthStarProject(projectDirectory string) NorthStarProject {
+func (opener *localNorthStarProjectOpener) OpenNorthStarProject(projectDirectory string) types.NorthStarProject {
 	localStore := storage.NewLocalFileStore(filepath.Join(projectDirectory, northStarForgeFolderName))
 	readOnlyStore := NewReadOnlyFileStore(localStore)
-	return NorthStarProject{
+	return types.NorthStarProject{
 		ProjectRepository:    sharedrepositories.NewProjectRepository(readOnlyStore),
 		ReportRepository:     verifyrepositories.NewReportRepository(readOnlyStore),
 		DeploymentRepository: deployrepositories.NewDeploymentRepository(readOnlyStore),
@@ -49,14 +36,14 @@ func (opener *localNorthStarProjectOpener) OpenNorthStarProject(projectDirectory
 }
 
 type readOnlyFileStore struct {
-	inner storage.FileStore
+	inner types.FileStore
 }
 
 // NewReadOnlyFileStore wraps a store; ReadFile, FileExists, ListFiles and RootDirectory pass through,
 // WriteFile, AppendFile and DeleteFile return apperrors.NewErrNorthStarReadOnly(path) and never call the inner store.
 // It implements every method of S02's FileStore; a method added to FileStore later must be added here as
 // refused unless it only reads.
-func NewReadOnlyFileStore(inner storage.FileStore) storage.FileStore {
+func NewReadOnlyFileStore(inner types.FileStore) types.FileStore {
 	return &readOnlyFileStore{inner: inner}
 }
 

@@ -13,12 +13,13 @@ import (
 	"harness_cli/internal/services/shared"
 	"harness_cli/internal/storage"
 	"harness_cli/internal/testutil"
+	"harness_cli/internal/types"
 )
 
 // Test helpers copied from the shared package tests, because a test can only use helpers of its own package.
 
 // newTestPhaseService builds a real phase service on top of any FileStore.
-func newTestPhaseService(fileStore storage.FileStore, currentTime func() time.Time) shared.PhaseService {
+func newTestPhaseService(fileStore types.FileStore, currentTime func() time.Time) types.PhaseService {
 	projectRepository := sharedrepositories.NewProjectRepository(fileStore)
 	auditRepository := sharedrepositories.NewAuditRepository(fileStore)
 	return shared.NewPhaseService(projectRepository, auditRepository, testutil.DiscardLogger(), currentTime)
@@ -66,7 +67,7 @@ func requireExitCode(t *testing.T, err error, expectedExitCode int) {
 }
 
 // loadStoredState reads state.json back through a fresh repository.
-func loadStoredState(t *testing.T, fileStore storage.FileStore) *sharedmodels.ProjectState {
+func loadStoredState(t *testing.T, fileStore types.FileStore) *sharedmodels.ProjectState {
 	t.Helper()
 
 	state, err := sharedrepositories.NewProjectRepository(fileStore).FindProjectState()
@@ -75,7 +76,7 @@ func loadStoredState(t *testing.T, fileStore storage.FileStore) *sharedmodels.Pr
 }
 
 // listStoredAudit reads audit.jsonl back through a fresh repository.
-func listStoredAudit(t *testing.T, fileStore storage.FileStore) []sharedmodels.AuditEntry {
+func listStoredAudit(t *testing.T, fileStore types.FileStore) []sharedmodels.AuditEntry {
 	t.Helper()
 
 	entries, err := sharedrepositories.NewAuditRepository(fileStore).FindAuditEntries()
@@ -84,10 +85,10 @@ func listStoredAudit(t *testing.T, fileStore storage.FileStore) []sharedmodels.A
 }
 
 // newTestProjectService builds a real service on top of any FileStore.
-func newTestProjectService(fileStore storage.FileStore) shared.ProjectService {
+func newTestProjectService(fileStore types.FileStore) types.ProjectService {
 	projectRepository := sharedrepositories.NewProjectRepository(fileStore)
 	forgeIndexService := shared.NewForgeIndexService(
-		sharedrepositories.NewForgeIndexRepository(storage.NewMemoryFileStore()), shared.ForgeIndexSettings{}, testutil.DiscardLogger())
+		sharedrepositories.NewForgeIndexRepository(storage.NewMemoryFileStore()), types.ForgeIndexSettings{}, testutil.DiscardLogger())
 	return shared.NewProjectService(projectRepository, forgeIndexService, &testutil.FakeGitRunner{InsideRepository: true},
 		"/test/project", testutil.DiscardLogger(), testutil.FixedClock())
 }

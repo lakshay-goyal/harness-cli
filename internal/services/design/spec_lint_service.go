@@ -9,31 +9,23 @@ import (
 	"time"
 
 	"harness_cli/internal/apperrors/designerrors"
-	"harness_cli/internal/apperrors/sharederrors"
 	"harness_cli/internal/models/designmodels"
 	"harness_cli/internal/models/intakemodels"
 	"harness_cli/internal/models/researchmodels"
 	"harness_cli/internal/repositories/designrepositories"
 	"harness_cli/internal/repositories/intakerepositories"
 	"harness_cli/internal/repositories/researchrepositories"
-	"harness_cli/internal/services/lintrules"
+	"harness_cli/internal/types"
 )
 
 // lintIntentArtifact names intent.yaml in lint load errors.
 const lintIntentArtifact = "intent.yaml"
 
-// SpecLintService runs the L0 lint rules on a workflow spec (`forge lint`).
-type SpecLintService interface {
-	// LintSpec lints the spec at specPath (relative to the .forge folder). When some finding is an error,
-	// it returns the full report together with ErrLintFailed.
-	LintSpec(specPath string) (designmodels.LintReport, error)
-}
-
 type specLintService struct {
-	specRepository     designrepositories.SpecRepository
-	intentRepository   intakerepositories.IntentRepository
-	researchRepository researchrepositories.ResearchRepository
-	rules              []lintrules.Rule
+	specRepository     types.SpecRepository
+	intentRepository   types.IntentRepository
+	researchRepository types.ResearchRepository
+	rules              []types.Rule
 	clock              func() time.Time
 	logger             *slog.Logger
 }
@@ -41,13 +33,13 @@ type specLintService struct {
 // NewSpecLintService is the factory for SpecLintService. The rules are given here, so the wiring decides
 // which rules run; all three repositories work on the .forge store.
 func NewSpecLintService(
-	specRepository designrepositories.SpecRepository,
-	intentRepository intakerepositories.IntentRepository,
-	researchRepository researchrepositories.ResearchRepository,
-	rules []lintrules.Rule,
+	specRepository types.SpecRepository,
+	intentRepository types.IntentRepository,
+	researchRepository types.ResearchRepository,
+	rules []types.Rule,
 	clock func() time.Time,
 	logger *slog.Logger,
-) SpecLintService {
+) types.SpecLintService {
 	return &specLintService{
 		specRepository:     specRepository,
 		intentRepository:   intentRepository,
@@ -107,21 +99,21 @@ func (service *specLintService) LintSpec(specPath string) (designmodels.LintRepo
 }
 
 // loadLintInput loads everything the rules may read. Cost and test index are filled by later specs.
-func (service *specLintService) loadLintInput(specPath string) (lintrules.LintInput, error) {
+func (service *specLintService) loadLintInput(specPath string) (types.LintInput, error) {
 	spec, err := service.loadSpecForLint(specPath)
 	if err != nil {
-		return lintrules.LintInput{}, err
+		return types.LintInput{}, err
 	}
 	intent, err := service.loadIntentForLint()
 	if err != nil {
-		return lintrules.LintInput{}, err
+		return types.LintInput{}, err
 	}
 	claims, err := service.loadClaimsForLint()
 	if err != nil {
-		return lintrules.LintInput{}, err
+		return types.LintInput{}, err
 	}
 
-	return lintrules.LintInput{
+	return types.LintInput{
 		Spec:      spec,
 		Intent:    intent,
 		Claims:    claims,
@@ -177,7 +169,7 @@ func (service *specLintService) loadClaimsForLint() ([]researchmodels.Claim, err
 // its exit code is returned unchanged; a decode error means the file is malformed (exit 2);
 // anything else is a load failure (exit 1). It does not log.
 func ClassifyLintLoadError(artifact string, err error) error {
-	var exitCoder sharederrors.ExitCoder
+	var exitCoder types.ExitCoder
 	if errors.As(err, &exitCoder) {
 		return err
 	}
@@ -191,7 +183,7 @@ func ClassifyLintLoadError(artifact string, err error) error {
 
 // runLintRules runs the rules in the given order and collects every finding, normalised (R09).
 // The list is never nil, so a clean report prints "findings": [].
-func runLintRules(rules []lintrules.Rule, input lintrules.LintInput) []designmodels.LintFinding {
+func runLintRules(rules []types.Rule, input types.LintInput) []designmodels.LintFinding {
 	findings := []designmodels.LintFinding{}
 	for _, rule := range rules {
 		for _, finding := range rule.Check(input) {

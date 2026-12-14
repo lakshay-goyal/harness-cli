@@ -17,9 +17,9 @@ import (
 	"harness_cli/internal/apperrors/verifyerrors"
 	"harness_cli/internal/models/sharedmodels"
 	"harness_cli/internal/models/verifymodels"
-	"harness_cli/internal/repositories/simulaterepositories"
 	"harness_cli/internal/repositories/verifyrepositories"
 	"harness_cli/internal/services/shared"
+	"harness_cli/internal/types"
 )
 
 // Limits and wording of the text shown to the user and saved with each label.
@@ -30,19 +30,12 @@ const (
 	acceptanceTimeLayout     = "Mon 2006-01-02 15:04 MST"
 )
 
-// AcceptanceService shows the user a sample of a simulation's outputs and records their labels and the gate.
-type AcceptanceService interface {
-	// CollectAcceptance asks about every sample of one simulation run, saves the labels and records the
-	// simulation_accepted gate. A blank run id means the L3 run of the latest verify report.
-	CollectAcceptance(ctx context.Context, simulationRunID string, prompter shared.Prompter) (verifymodels.AcceptanceResult, error)
-}
-
 type acceptanceService struct {
-	phaseService           shared.PhaseService
-	reportRepository       verifyrepositories.ReportRepository
-	simulationOutputReader simulaterepositories.SimulationOutputReader
-	acceptanceRepository   verifyrepositories.AcceptanceRepository
-	secretScanner          shared.SecretScanner
+	phaseService           types.PhaseService
+	reportRepository       types.ReportRepository
+	simulationOutputReader types.SimulationOutputReader
+	acceptanceRepository   types.AcceptanceRepository
+	secretScanner          types.SecretScanner
 	logger                 *slog.Logger
 	currentTime            func() time.Time
 }
@@ -55,14 +48,14 @@ type acceptanceAnswer struct {
 
 // NewAcceptanceService is the factory for AcceptanceService. A nil secretScanner means the built-in scanner.
 func NewAcceptanceService(
-	phaseService shared.PhaseService,
-	reportRepository verifyrepositories.ReportRepository,
-	simulationOutputReader simulaterepositories.SimulationOutputReader,
-	acceptanceRepository verifyrepositories.AcceptanceRepository,
-	secretScanner shared.SecretScanner,
+	phaseService types.PhaseService,
+	reportRepository types.ReportRepository,
+	simulationOutputReader types.SimulationOutputReader,
+	acceptanceRepository types.AcceptanceRepository,
+	secretScanner types.SecretScanner,
 	logger *slog.Logger,
 	currentTime func() time.Time,
-) AcceptanceService {
+) types.AcceptanceService {
 	return &acceptanceService{
 		phaseService:           phaseService,
 		reportRepository:       reportRepository,
@@ -76,7 +69,7 @@ func NewAcceptanceService(
 
 // CollectAcceptance is `forge accept`: it reads a finished simulation, asks the user to rate a sample of its
 // outputs, saves the ratings as labels and records the simulation_accepted gate.
-func (service *acceptanceService) CollectAcceptance(ctx context.Context, simulationRunID string, prompter shared.Prompter) (verifymodels.AcceptanceResult, error) {
+func (service *acceptanceService) CollectAcceptance(ctx context.Context, simulationRunID string, prompter types.Prompter) (verifymodels.AcceptanceResult, error) {
 	// 1. Check the input before any file is read.
 	if err := guardAcceptanceInput(simulationRunID, prompter); err != nil {
 		return verifymodels.AcceptanceResult{}, err
@@ -289,7 +282,7 @@ func (service *acceptanceService) makeSureSimulatePhaseIsRunning() error {
 }
 
 // askAboutEverySample asks the verdict and the reason of each sample, checking for cancel before each one.
-func (service *acceptanceService) askAboutEverySample(ctx context.Context, samples []verifymodels.AcceptanceSample, prompter shared.Prompter) ([]acceptanceAnswer, error) {
+func (service *acceptanceService) askAboutEverySample(ctx context.Context, samples []verifymodels.AcceptanceSample, prompter types.Prompter) ([]acceptanceAnswer, error) {
 	answers := []acceptanceAnswer{}
 	for index, sample := range samples {
 		if err := guardNotCancelled(ctx); err != nil {
@@ -316,7 +309,7 @@ func (service *acceptanceService) askAboutEverySample(ctx context.Context, sampl
 }
 
 // askForDecision asks the final accept question and returns "yes" or "no".
-func (service *acceptanceService) askForDecision(ctx context.Context, runID string, result verifymodels.AcceptanceResult, prompter shared.Prompter) (string, error) {
+func (service *acceptanceService) askForDecision(ctx context.Context, runID string, result verifymodels.AcceptanceResult, prompter types.Prompter) (string, error) {
 	if err := guardNotCancelled(ctx); err != nil {
 		return "", err
 	}
@@ -343,7 +336,7 @@ func (service *acceptanceService) askForDecision(ctx context.Context, runID stri
 }
 
 // askAcceptanceQuestion asks one question and returns its first answer value ("" when there is none).
-func askAcceptanceQuestion(prompter shared.Prompter, question sharedmodels.Question) (string, error) {
+func askAcceptanceQuestion(prompter types.Prompter, question sharedmodels.Question) (string, error) {
 	answer, err := prompter.Ask(question)
 	if err != nil {
 		return "", err

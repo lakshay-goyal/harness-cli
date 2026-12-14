@@ -9,27 +9,21 @@ import (
 	"harness_cli/internal/repositories/researchrepositories"
 	"harness_cli/internal/repositories/sharedrepositories"
 	"harness_cli/internal/storage"
+	"harness_cli/internal/types"
 )
 
-// ProjectEvidenceRepository reads what another Forge project knows: its claims and its forge.lock.
-type ProjectEvidenceRepository interface {
-	// FindProjectEvidence reads <forgeDirectory>/state.json (existence only), research/claims.jsonl
-	// and <projectDirectory>/forge.lock. It returns (nil, nil) when state.json does not exist.
-	FindProjectEvidence(projectDirectory string, forgeDirectory string) (*benchmodels.ProjectEvidence, error)
-}
-
 type projectEvidenceRepository struct {
-	openFileStore func(rootDirectory string) storage.FileStore
+	openFileStore func(rootDirectory string) types.FileStore
 }
 
 // NewProjectEvidenceRepository creates a ProjectEvidenceRepository. openFileStore opens a store per folder,
 // so tests can hand out memory stores.
-func NewProjectEvidenceRepository(openFileStore func(rootDirectory string) storage.FileStore) ProjectEvidenceRepository {
+func NewProjectEvidenceRepository(openFileStore func(rootDirectory string) types.FileStore) types.ProjectEvidenceRepository {
 	return &projectEvidenceRepository{openFileStore: openFileStore}
 }
 
 // OpenLocalFileStore opens a real-disk file store for a folder.
-func OpenLocalFileStore(rootDirectory string) storage.FileStore {
+func OpenLocalFileStore(rootDirectory string) types.FileStore {
 	return storage.NewLocalFileStore(rootDirectory)
 }
 

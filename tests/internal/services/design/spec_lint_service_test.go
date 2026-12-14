@@ -9,6 +9,7 @@ import (
 	"testing"
 
 	design "harness_cli/internal/services/design"
+	"harness_cli/internal/types"
 
 	"harness_cli/internal/apperrors/designerrors"
 	"harness_cli/internal/apperrors/researcherrors"
@@ -30,7 +31,7 @@ const lintClaimsFile = "research/claims.jsonl"
 type fakeLintRule struct {
 	identifier  string
 	findings    []designmodels.LintFinding
-	seenInputs  []lintrules.LintInput
+	seenInputs  []types.LintInput
 	callHistory *[]string
 }
 
@@ -41,7 +42,7 @@ func (rule *fakeLintRule) ID() string { return rule.identifier }
 func (rule *fakeLintRule) Title() string { return "fake-" + rule.identifier }
 
 // Check remembers the input (and the call order, when asked) and returns a copy of the fixed findings.
-func (rule *fakeLintRule) Check(input lintrules.LintInput) []designmodels.LintFinding {
+func (rule *fakeLintRule) Check(input types.LintInput) []designmodels.LintFinding {
 	rule.seenInputs = append(rule.seenInputs, input)
 	if rule.callHistory != nil {
 		*rule.callHistory = append(*rule.callHistory, rule.identifier)
@@ -51,7 +52,7 @@ func (rule *fakeLintRule) Check(input lintrules.LintInput) []designmodels.LintFi
 
 // lintCountingFileStore records every path that is checked or read, then passes the call on.
 type lintCountingFileStore struct {
-	storage.FileStore
+	types.FileStore
 	touchedPaths []string
 }
 
@@ -69,7 +70,7 @@ func (store *lintCountingFileStore) ReadFile(relativePath string) ([]byte, error
 
 // lintExistsFailingFileStore fails every existence check with ErrDiskFull.
 type lintExistsFailingFileStore struct {
-	storage.FileStore
+	types.FileStore
 }
 
 // FileExists always fails.
@@ -79,7 +80,7 @@ func (lintExistsFailingFileStore) FileExists(string) (bool, error) {
 
 // lintUnreadableClaimsFileStore fails to read the claims file with ErrDiskFull; everything else passes through.
 type lintUnreadableClaimsFileStore struct {
-	storage.FileStore
+	types.FileStore
 }
 
 // ReadFile fails for the claims file only.
@@ -92,7 +93,7 @@ func (store lintUnreadableClaimsFileStore) ReadFile(relativePath string) ([]byte
 
 // lintNilSpecRepository says a spec exists but returns a nil spec and no error.
 type lintNilSpecRepository struct {
-	designrepositories.SpecRepository
+	types.SpecRepository
 }
 
 // SpecExists always says yes.
@@ -105,12 +106,12 @@ func (lintNilSpecRepository) FindSpec(string) (*designmodels.WorkflowSpec, error
 func (lintNilSpecRepository) StorageLocation(path string) string { return "fake:///" + path }
 
 // newTestSpecLintService builds a real lint service whose three repositories share one .forge store.
-func newTestSpecLintService(fileStore storage.FileStore, rules []lintrules.Rule) design.SpecLintService {
+func newTestSpecLintService(fileStore types.FileStore, rules []types.Rule) types.SpecLintService {
 	return newTestSpecLintServiceWithLogger(fileStore, rules, testutil.DiscardLogger())
 }
 
 // newTestSpecLintServiceWithLogger is newTestSpecLintService with a chosen logger.
-func newTestSpecLintServiceWithLogger(fileStore storage.FileStore, rules []lintrules.Rule, logger *slog.Logger) design.SpecLintService {
+func newTestSpecLintServiceWithLogger(fileStore types.FileStore, rules []types.Rule, logger *slog.Logger) types.SpecLintService {
 	return design.NewSpecLintService(
 		designrepositories.NewSpecRepository(fileStore),
 		intakerepositories.NewIntentRepository(fileStore),
@@ -122,14 +123,14 @@ func newTestSpecLintServiceWithLogger(fileStore storage.FileStore, rules []lintr
 }
 
 // newLintSpecStore returns a memory store holding the named S05 test-data file at spec.yaml.
-func newLintSpecStore(t *testing.T, fileName string) storage.FileStore {
+func newLintSpecStore(t *testing.T, fileName string) types.FileStore {
 	t.Helper()
 
 	return testutil.NewMemoryStoreWithSpec(t, fileName, designmodels.DefaultSpecPath)
 }
 
 // lintWriteFile writes one file into the store or fails the test.
-func lintWriteFile(t *testing.T, fileStore storage.FileStore, path string, content string) {
+func lintWriteFile(t *testing.T, fileStore types.FileStore, path string, content string) {
 	t.Helper()
 
 	if err := fileStore.WriteFile(path, []byte(content)); err != nil {
@@ -138,8 +139,8 @@ func lintWriteFile(t *testing.T, fileStore storage.FileStore, path string, conte
 }
 
 // lintRealRules returns the two graph rules, built fresh.
-func lintRealRules() []lintrules.Rule {
-	return []lintrules.Rule{lintrules.NewDAGRule(), lintrules.NewBindingsRule()}
+func lintRealRules() []types.Rule {
+	return []types.Rule{lintrules.NewDAGRule(), lintrules.NewBindingsRule()}
 }
 
 // lintPassingRule returns a fake L0-01 rule with no findings.
@@ -151,14 +152,14 @@ func lintPassingRule() *fakeLintRule {
 func TestLintSpecWithNoRulesOrDuplicateRuleIDsReturnsMisconfigured(t *testing.T) {
 	testCases := []struct {
 		name            string
-		rules           []lintrules.Rule
+		rules           []types.Rule
 		expectedMessage string
 	}{
 		{name: "nil rules", rules: nil, expectedMessage: "lint is misconfigured: no rules were given"},
-		{name: "empty rules", rules: []lintrules.Rule{}, expectedMessage: "lint is misconfigured: no rules were given"},
-		{name: "duplicate ids", rules: []lintrules.Rule{&fakeLintRule{identifier: "L0-01"}, &fakeLintRule{identifier: "L0-01"}},
+		{name: "empty rules", rules: []types.Rule{}, expectedMessage: "lint is misconfigured: no rules were given"},
+		{name: "duplicate ids", rules: []types.Rule{&fakeLintRule{identifier: "L0-01"}, &fakeLintRule{identifier: "L0-01"}},
 			expectedMessage: "lint is misconfigured: rule L0-01 is registered twice"},
-		{name: "missing rule", rules: []lintrules.Rule{lintPassingRule(), nil},
+		{name: "missing rule", rules: []types.Rule{lintPassingRule(), nil},
 			expectedMessage: "lint is misconfigured: a rule in the list is missing"},
 	}
 
@@ -197,7 +198,7 @@ func TestLintSpecRejectsPathsOutsideTheProject(t *testing.T) {
 	for _, refusedPath := range refusedPaths {
 		t.Run("refuses "+refusedPath, func(t *testing.T) {
 			countingStore := &lintCountingFileStore{FileStore: newLintSpecStore(t, "x_posting_valid.yaml")}
-			service := newTestSpecLintService(countingStore, []lintrules.Rule{lintPassingRule()})
+			service := newTestSpecLintService(countingStore, []types.Rule{lintPassingRule()})
 
 			report, err := service.LintSpec(refusedPath)
 
@@ -221,7 +222,7 @@ func TestLintSpecRejectsPathsOutsideTheProject(t *testing.T) {
 		memoryStore := storage.NewMemoryFileStore()
 		lintWriteFile(t, memoryStore, "variants/a/spec.yaml", string(testutil.SpecTestdata(t, "x_posting_valid.yaml")))
 		countingStore := &lintCountingFileStore{FileStore: memoryStore}
-		service := newTestSpecLintService(countingStore, []lintrules.Rule{lintPassingRule()})
+		service := newTestSpecLintService(countingStore, []types.Rule{lintPassingRule()})
 
 		report, err := service.LintSpec("./variants/a/spec.yaml")
 
@@ -254,8 +255,8 @@ func lintContainsText(texts []string, wanted string) bool {
 
 // T16 (R05, E20, E35): a missing spec is exit 3; a failing existence check is a load failure (exit 1), never exit 3.
 func TestLintSpecWithoutASpecFileReturnsNotFound(t *testing.T) {
-	missingService := newTestSpecLintService(storage.NewMemoryFileStore(), []lintrules.Rule{lintPassingRule()})
-	failingService := newTestSpecLintService(lintExistsFailingFileStore{FileStore: storage.NewMemoryFileStore()}, []lintrules.Rule{lintPassingRule()})
+	missingService := newTestSpecLintService(storage.NewMemoryFileStore(), []types.Rule{lintPassingRule()})
+	failingService := newTestSpecLintService(lintExistsFailingFileStore{FileStore: storage.NewMemoryFileStore()}, []types.Rule{lintPassingRule()})
 
 	missingReport, missingErr := missingService.LintSpec("spec.yaml")
 	failingReport, failingErr := failingService.LintSpec("spec.yaml")
@@ -286,19 +287,19 @@ func TestLintSpecWithoutASpecFileReturnsNotFound(t *testing.T) {
 func TestLintSpecClassifiesLoadFailures(t *testing.T) {
 	testCases := []struct {
 		name              string
-		fileStore         func(t *testing.T) storage.FileStore
+		fileStore         func(t *testing.T) types.FileStore
 		expectedExitCode  int
 		expectedArtifact  string
 		expectedMalformed bool
 		expectedCause     error
 	}{
 		{name: "malformed spec", expectedExitCode: sharederrors.ExitCodeInvalidInput, expectedArtifact: "spec.yaml", expectedMalformed: true,
-			fileStore: func(t *testing.T) storage.FileStore {
+			fileStore: func(t *testing.T) types.FileStore {
 				t.Helper()
 				return newLintSpecStore(t, "broken_unknown_field.yaml")
 			}},
 		{name: "malformed intent", expectedExitCode: sharederrors.ExitCodeInvalidInput, expectedArtifact: "intent.yaml", expectedMalformed: true,
-			fileStore: func(t *testing.T) storage.FileStore {
+			fileStore: func(t *testing.T) types.FileStore {
 				t.Helper()
 
 				fileStore := newLintSpecStore(t, "x_posting_valid.yaml")
@@ -306,19 +307,19 @@ func TestLintSpecClassifiesLoadFailures(t *testing.T) {
 				return fileStore
 			}},
 		{name: "unreadable spec", expectedExitCode: sharederrors.ExitCodeInternalError, expectedArtifact: "spec.yaml", expectedCause: testutil.ErrDiskFull,
-			fileStore: func(t *testing.T) storage.FileStore {
+			fileStore: func(t *testing.T) types.FileStore {
 				t.Helper()
 
 				return testutil.UnreadableSpecFileStore{FileStore: newLintSpecStore(t, "x_posting_valid.yaml")}
 			}},
 		{name: "unreadable intent", expectedExitCode: sharederrors.ExitCodeInternalError, expectedArtifact: "intent.yaml", expectedCause: testutil.ErrDiskFull,
-			fileStore: func(t *testing.T) storage.FileStore {
+			fileStore: func(t *testing.T) types.FileStore {
 				t.Helper()
 
 				return testutil.UnreadableIntentFileStore{FileStore: newLintSpecStore(t, "x_posting_valid.yaml")}
 			}},
 		{name: "unreadable claims", expectedExitCode: sharederrors.ExitCodeInternalError, expectedArtifact: lintClaimsFile, expectedCause: testutil.ErrDiskFull,
-			fileStore: func(t *testing.T) storage.FileStore {
+			fileStore: func(t *testing.T) types.FileStore {
 				t.Helper()
 
 				return lintUnreadableClaimsFileStore{FileStore: newLintSpecStore(t, "x_posting_valid.yaml")}
@@ -328,7 +329,7 @@ func TestLintSpecClassifiesLoadFailures(t *testing.T) {
 	for _, testCase := range testCases {
 		t.Run(testCase.name, func(t *testing.T) {
 			var logOutput bytes.Buffer
-			service := newTestSpecLintServiceWithLogger(testCase.fileStore(t), []lintrules.Rule{lintPassingRule()}, slog.New(slog.NewTextHandler(&logOutput, nil)))
+			service := newTestSpecLintServiceWithLogger(testCase.fileStore(t), []types.Rule{lintPassingRule()}, slog.New(slog.NewTextHandler(&logOutput, nil)))
 
 			report, err := service.LintSpec("spec.yaml")
 
@@ -349,7 +350,7 @@ func TestLintSpecClassifiesLoadFailures(t *testing.T) {
 	}
 
 	t.Run("malformed spec keeps the decode error", func(t *testing.T) {
-		service := newTestSpecLintService(newLintSpecStore(t, "broken_unknown_field.yaml"), []lintrules.Rule{lintPassingRule()})
+		service := newTestSpecLintService(newLintSpecStore(t, "broken_unknown_field.yaml"), []types.Rule{lintPassingRule()})
 
 		_, err := service.LintSpec("spec.yaml")
 
@@ -361,7 +362,7 @@ func TestLintSpecClassifiesLoadFailures(t *testing.T) {
 	t.Run("corrupt claims error is returned unchanged", func(t *testing.T) {
 		fileStore := newLintSpecStore(t, "x_posting_valid.yaml")
 		lintWriteFile(t, fileStore, lintClaimsFile, "not json\n")
-		service := newTestSpecLintService(fileStore, []lintrules.Rule{lintPassingRule()})
+		service := newTestSpecLintService(fileStore, []types.Rule{lintPassingRule()})
 
 		_, err := service.LintSpec("spec.yaml")
 
@@ -373,7 +374,7 @@ func TestLintSpecClassifiesLoadFailures(t *testing.T) {
 		var logOutput bytes.Buffer
 		memoryStore := storage.NewMemoryFileStore()
 		service := design.NewSpecLintService(lintNilSpecRepository{}, intakerepositories.NewIntentRepository(memoryStore),
-			researchrepositories.NewResearchRepository(memoryStore), []lintrules.Rule{lintPassingRule()},
+			researchrepositories.NewResearchRepository(memoryStore), []types.Rule{lintPassingRule()},
 			testutil.FixedClock(), slog.New(slog.NewTextHandler(&logOutput, nil)))
 
 		report, err := service.LintSpec("spec.yaml")
@@ -420,7 +421,7 @@ func TestLintSpecBuildsTheRuleInputFromTheProject(t *testing.T) {
 			t.Fatalf("could not save the claims: %v", err)
 		}
 		capturingRule := lintPassingRule()
-		service := newTestSpecLintService(fileStore, []lintrules.Rule{capturingRule})
+		service := newTestSpecLintService(fileStore, []types.Rule{capturingRule})
 
 		_, err := service.LintSpec("spec.yaml")
 
@@ -442,7 +443,7 @@ func TestLintSpecBuildsTheRuleInputFromTheProject(t *testing.T) {
 
 	t.Run("without intent and claims", func(t *testing.T) {
 		capturingRule := lintPassingRule()
-		service := newTestSpecLintService(newLintSpecStore(t, "x_posting_valid.yaml"), []lintrules.Rule{capturingRule})
+		service := newTestSpecLintService(newLintSpecStore(t, "x_posting_valid.yaml"), []types.Rule{capturingRule})
 
 		_, err := service.LintSpec("spec.yaml")
 
@@ -461,7 +462,7 @@ func TestLintSpecBuildsTheRuleInputFromTheProject(t *testing.T) {
 }
 
 // lintOnlySeenInput returns the one input the rule was given, or fails the test.
-func lintOnlySeenInput(t *testing.T, rule *fakeLintRule) lintrules.LintInput {
+func lintOnlySeenInput(t *testing.T, rule *fakeLintRule) types.LintInput {
 	t.Helper()
 
 	if len(rule.seenInputs) != 1 {
@@ -471,7 +472,7 @@ func lintOnlySeenInput(t *testing.T, rule *fakeLintRule) lintrules.LintInput {
 }
 
 // lintAssertLaterFieldsAreEmpty checks R08: Now from the clock, an empty non-nil TestIndex, and no cost yet.
-func lintAssertLaterFieldsAreEmpty(t *testing.T, input lintrules.LintInput) {
+func lintAssertLaterFieldsAreEmpty(t *testing.T, input types.LintInput) {
 	t.Helper()
 
 	if !input.Now.Equal(testutil.FixedTime) {
@@ -497,7 +498,7 @@ func TestLintSpecRunsRulesInIDOrderAndSortsFindings(t *testing.T) {
 		{RuleID: "L0-01", Severity: designmodels.LintSeverityError, NodeID: "a", Path: "nodes[0]", Message: "beta"},
 		{RuleID: "L0-01", Severity: designmodels.LintSeverityError, NodeID: "a", Path: "nodes[0]", Message: "alpha"},
 	}}
-	service := newTestSpecLintService(newLintSpecStore(t, "x_posting_valid.yaml"), []lintrules.Rule{secondRule, firstRule})
+	service := newTestSpecLintService(newLintSpecStore(t, "x_posting_valid.yaml"), []types.Rule{secondRule, firstRule})
 
 	report, err := service.LintSpec("spec.yaml")
 
@@ -528,8 +529,8 @@ func TestLintSpecWithOnlyWarningsPasses(t *testing.T) {
 	warningRule := &fakeLintRule{identifier: "L0-02", findings: []designmodels.LintFinding{
 		{RuleID: "L0-02", Severity: designmodels.LintSeverityWarning, NodeID: "publish", Path: "nodes[4].in.link", Message: "optional"},
 	}}
-	warningService := newTestSpecLintService(newLintSpecStore(t, "x_posting_valid.yaml"), []lintrules.Rule{warningRule})
-	cleanService := newTestSpecLintService(newLintSpecStore(t, "x_posting_valid.yaml"), []lintrules.Rule{lintPassingRule()})
+	warningService := newTestSpecLintService(newLintSpecStore(t, "x_posting_valid.yaml"), []types.Rule{warningRule})
+	cleanService := newTestSpecLintService(newLintSpecStore(t, "x_posting_valid.yaml"), []types.Rule{lintPassingRule()})
 
 	warningReport, warningErr := warningService.LintSpec("spec.yaml")
 	cleanReport, cleanErr := cleanService.LintSpec("spec.yaml")
@@ -562,7 +563,7 @@ func TestLintSpecWithAnErrorFindingReturnsReportAndLintFailed(t *testing.T) {
 			for index := 0; index < testCase.errorCount; index++ {
 				findings = append(findings, designmodels.LintFinding{RuleID: "L0-01", Severity: designmodels.LintSeverityError, Path: "nodes", Message: "error " + string(rune('a'+index))})
 			}
-			service := newTestSpecLintService(newLintSpecStore(t, "x_posting_valid.yaml"), []lintrules.Rule{&fakeLintRule{identifier: "L0-01", findings: findings}})
+			service := newTestSpecLintService(newLintSpecStore(t, "x_posting_valid.yaml"), []types.Rule{&fakeLintRule{identifier: "L0-01", findings: findings}})
 
 			report, err := service.LintSpec("spec.yaml")
 
@@ -684,7 +685,7 @@ func TestLintSpecAcceptsAPathWithSpaces(t *testing.T) {
 	memoryStore := storage.NewMemoryFileStore()
 	lintWriteFile(t, memoryStore, "my variants/a/spec.yaml", string(testutil.SpecTestdata(t, "x_posting_valid.yaml")))
 	countingStore := &lintCountingFileStore{FileStore: memoryStore}
-	service := newTestSpecLintService(countingStore, []lintrules.Rule{lintPassingRule()})
+	service := newTestSpecLintService(countingStore, []types.Rule{lintPassingRule()})
 
 	report, err := service.LintSpec("my variants/a/spec.yaml")
 

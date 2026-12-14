@@ -10,21 +10,16 @@ import (
 
 	"harness_cli/internal/adapters/prompteradapters"
 	"harness_cli/internal/models/sharedmodels"
+	"harness_cli/internal/types"
 )
 
 // SuggestionTooLongReason is shown when Enter would submit a suggestion the box cut off.
 const SuggestionTooLongReason = "The suggestion is longer than the box. Press Tab to see all of it, or type your answer."
 
-// QuestionReply is the user's answer to one question, or why there is none.
-type QuestionReply struct {
-	Answer sharedmodels.Answer
-	Err    error
-}
-
 // questionPanel is a question a phase service asked, shown in place of the prompt box until the user answers.
 type questionPanel struct {
 	question sharedmodels.Question
-	reply    chan QuestionReply
+	reply    chan types.QuestionReply
 	options  []sharedmodels.QuestionOption // the choices; yes/no for a confirm question
 	cursor   int
 	checked  map[int]bool // multi-choice ticks
@@ -33,7 +28,7 @@ type questionPanel struct {
 }
 
 // newQuestionPanel builds the panel with the cursor on the recommended or default choice.
-func newQuestionPanel(question sharedmodels.Question, reply chan QuestionReply, width int) *questionPanel {
+func newQuestionPanel(question sharedmodels.Question, reply chan types.QuestionReply, width int) *questionPanel {
 	panel := &questionPanel{question: question, reply: reply, options: questionChoices(question), checked: map[int]bool{}}
 	panel.FreeText = textinput.New()
 	panel.FreeText.Prompt = GlyphPrompt + " "
@@ -90,7 +85,7 @@ func (panel *questionPanel) isFreeText() bool {
 }
 
 // handleKey moves the cursor, ticks a choice or types, and returns the reply once the answer is valid.
-func (panel *questionPanel) handleKey(key tea.KeyMsg) (*QuestionReply, tea.Cmd) {
+func (panel *questionPanel) handleKey(key tea.KeyMsg) (*types.QuestionReply, tea.Cmd) {
 	if key.String() == "enter" {
 		return panel.submit(), nil
 	}
@@ -133,7 +128,7 @@ func (panel *questionPanel) jumpToNumber(keyName string) {
 
 // submit checks the answer with the same rules as the terminal prompter. A refused answer stays on screen with
 // its reason; a valid one becomes the reply. Enter on an empty text box takes the suggestion it shows.
-func (panel *questionPanel) submit() *QuestionReply {
+func (panel *questionPanel) submit() *types.QuestionReply {
 	if panel.isFreeText() && panel.FreeText.Value() == "" && panel.suggestion() != "" {
 		return panel.submitSuggestion()
 	}
@@ -143,7 +138,7 @@ func (panel *questionPanel) submit() *QuestionReply {
 // submitSuggestion answers with the suggestion shown in the empty box: the default (recorded as taken by default),
 // or a recommendation that differs from it. A suggestion cut off by the box is refused, so the user never submits
 // words they could not see; Tab shows it whole.
-func (panel *questionPanel) submitSuggestion() *QuestionReply {
+func (panel *questionPanel) submitSuggestion() *types.QuestionReply {
 	if utf8.RuneCountInString(panel.suggestion()) > panel.FreeText.Width {
 		panel.Reason = SuggestionTooLongReason
 		return nil
@@ -155,15 +150,15 @@ func (panel *questionPanel) submitSuggestion() *QuestionReply {
 	if !hasDefault {
 		return panel.submitTexts(panel.answerTexts())
 	}
-	return &QuestionReply{Answer: defaultAnswer}
+	return &types.QuestionReply{Answer: defaultAnswer}
 }
 
 // submitTexts checks the texts and returns the reply, or keeps the panel open with the reason they were refused.
-func (panel *questionPanel) submitTexts(texts []string) *QuestionReply {
+func (panel *questionPanel) submitTexts(texts []string) *types.QuestionReply {
 	if len(texts) == 0 {
 		defaultAnswer, hasDefault := prompteradapters.DefaultAnswer(panel.question)
 		if hasDefault {
-			return &QuestionReply{Answer: defaultAnswer}
+			return &types.QuestionReply{Answer: defaultAnswer}
 		}
 	}
 	values, err := prompteradapters.ResolveAnswerTexts(panel.question, texts)
@@ -171,7 +166,7 @@ func (panel *questionPanel) submitTexts(texts []string) *QuestionReply {
 		panel.Reason = prompteradapters.InvalidAnswerReason(err)
 		return nil
 	}
-	return &QuestionReply{Answer: sharedmodels.Answer{QuestionID: panel.question.ID, Values: values}}
+	return &types.QuestionReply{Answer: sharedmodels.Answer{QuestionID: panel.question.ID, Values: values}}
 }
 
 // answerTexts returns what the user chose or typed.

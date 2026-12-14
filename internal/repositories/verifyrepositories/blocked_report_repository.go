@@ -8,7 +8,7 @@ import (
 	"strconv"
 
 	"harness_cli/internal/models/verifymodels"
-	"harness_cli/internal/storage"
+	"harness_cli/internal/types"
 )
 
 // How blocked reports are named (06-contracts.md §2): reports/blocked-2026-11-28T09-00.json,
@@ -19,19 +19,12 @@ const (
 	blockedReportFileExtension = ".json"
 )
 
-// BlockedReportRepository saves fix-loop blocked reports.
-type BlockedReportRepository interface {
-	// SaveBlockedReport writes reports/blocked-<CreatedAt UTC yyyy-mm-ddThh-mm>.json atomically and returns the
-	// FORGE_DIR-relative path. A taken name gets -2 … -99; past -99 it returns an error.
-	SaveBlockedReport(report *verifymodels.BlockedReport) (string, error)
-}
-
 type blockedReportRepository struct {
-	forgeFileStore storage.FileStore
+	forgeFileStore types.FileStore
 }
 
 // NewBlockedReportRepository creates a BlockedReportRepository on the FORGE_DIR file store.
-func NewBlockedReportRepository(forgeFileStore storage.FileStore) BlockedReportRepository {
+func NewBlockedReportRepository(forgeFileStore types.FileStore) types.BlockedReportRepository {
 	return &blockedReportRepository{forgeFileStore: forgeFileStore}
 }
 

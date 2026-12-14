@@ -8,6 +8,7 @@ import (
 	"harness_cli/internal/requests"
 	"harness_cli/internal/services/build"
 	"harness_cli/internal/services/shared"
+	"harness_cli/internal/types"
 )
 
 // verifyDependencyCheck is one dependency of the verify service and whether it was given.
@@ -18,7 +19,7 @@ type verifyDependencyCheck struct {
 
 // guardVerifyDependencies returns ErrVerifyMisconfigured naming the first missing dependency.
 // Only HTMLWriter and AgentEvalRunner may be nil (R28, D15).
-func guardVerifyDependencies(dependencies VerifyDependencies) error {
+func guardVerifyDependencies(dependencies types.VerifyDependencies) error {
 	checks := []verifyDependencyCheck{
 		{name: shared.DependencyNamePhaseService, missing: dependencies.PhaseService == nil},
 		{name: shared.DependencyNameSpecService, missing: dependencies.SpecService == nil},

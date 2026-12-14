@@ -14,10 +14,8 @@ import (
 	"time"
 
 	verify "harness_cli/internal/services/verify"
+	"harness_cli/internal/types"
 
-	"harness_cli/internal/adapters/eventadapters"
-	"harness_cli/internal/adapters/judgeadapters"
-	"harness_cli/internal/adapters/processadapters"
 	"harness_cli/internal/models/designmodels"
 	"harness_cli/internal/models/intakemodels"
 	"harness_cli/internal/models/researchmodels"
@@ -62,25 +60,25 @@ const llmEvalGoodOutputJSON = `{"text":"Launch day! Our tracker is live: https:/
 // When okOutput is set, the runner prints an ok line with that output for the case it is running.
 type llmEvalRunnerReply struct {
 	okOutput string
-	result   processadapters.NodeRunResult
+	result   types.NodeRunResult
 	err      error
 }
 
 // llmEvalFakeNodeRunner records every run and answers from a script per case id, else with an ok line.
 type llmEvalFakeNodeRunner struct {
-	forgeStore    storage.FileStore
+	forgeStore    types.FileStore
 	repliesByCase map[string][]llmEvalRunnerReply
 	defaultOutput string
 	versionErr    error
 	versionCalls  int
-	requests      []processadapters.NodeRunRequest
+	requests      []types.NodeRunRequest
 	caseFilesSeen []string // the case file text at the moment of each run ("" when it did not exist)
 	cancelOnCall  int      // when > 0, cancel is called during that run (1-based)
 	cancel        context.CancelFunc
 }
 
 // Run records the request and the case file, then answers from the script.
-func (runner *llmEvalFakeNodeRunner) Run(ctx context.Context, request processadapters.NodeRunRequest) (processadapters.NodeRunResult, error) {
+func (runner *llmEvalFakeNodeRunner) Run(ctx context.Context, request types.NodeRunRequest) (types.NodeRunResult, error) {
 	runner.requests = append(runner.requests, request)
 	nodeID, caseID := llmEvalArgumentsOf(request.Arguments)
 	runner.caseFilesSeen = append(runner.caseFilesSeen, runner.readCaseFile(nodeID, caseID))
@@ -144,9 +142,9 @@ func llmEvalOutputLine(nodeID string, caseID string, status string, extraFields 
 }
 
 // llmEvalOKRunResult is an exit-0 run whose last line is an ok output, after a log line.
-func llmEvalOKRunResult(nodeID string, caseID string, outputJSON string) processadapters.NodeRunResult {
+func llmEvalOKRunResult(nodeID string, caseID string, outputJSON string) types.NodeRunResult {
 	stdout := "loading workflow\n" + llmEvalOutputLine(nodeID, caseID, "ok", `,"output":`+outputJSON) + "\n"
-	return processadapters.NodeRunResult{ExitCode: 0, Stdout: []byte(stdout)}
+	return types.NodeRunResult{ExitCode: 0, Stdout: []byte(stdout)}
 }
 
 // llmEvalReplyOK scripts an ok line with this output.
@@ -156,7 +154,7 @@ func llmEvalReplyOK(outputJSON string) llmEvalRunnerReply {
 
 // llmEvalReplyRun scripts a finished run with this exit code and stdout.
 func llmEvalReplyRun(exitCode int, stdout string) llmEvalRunnerReply {
-	return llmEvalRunnerReply{result: processadapters.NodeRunResult{ExitCode: exitCode, Stdout: []byte(stdout)}}
+	return llmEvalRunnerReply{result: types.NodeRunResult{ExitCode: exitCode, Stdout: []byte(stdout)}}
 }
 
 // llmEvalReplyError scripts a run that could not start or finish.
@@ -177,7 +175,7 @@ func llmEvalTextOutput(t *testing.T, text string, link string) string {
 
 // llmEvalJudgeReply is one scripted answer of the fake judge.
 type llmEvalJudgeReply struct {
-	result judgeadapters.JudgeResult
+	result types.JudgeResult
 	err    error
 }
 
@@ -185,7 +183,7 @@ type llmEvalJudgeReply struct {
 type llmEvalFakeJudge struct {
 	queuedReplies []llmEvalJudgeReply
 	fellBack      bool
-	requests      []judgeadapters.JudgeRequest
+	requests      []types.JudgeRequest
 	cancelOnCall  int
 	cancel        context.CancelFunc
 }
@@ -203,7 +201,7 @@ type llmEvalJudgeMaterials struct {
 }
 
 // Judge records the request, then answers from the queue or with the built verdict.
-func (judge *llmEvalFakeJudge) Judge(ctx context.Context, request judgeadapters.JudgeRequest) (judgeadapters.JudgeResult, error) {
+func (judge *llmEvalFakeJudge) Judge(ctx context.Context, request types.JudgeRequest) (types.JudgeResult, error) {
 	judge.requests = append(judge.requests, request)
 	if judge.cancelOnCall == len(judge.requests) && judge.cancel != nil {
 		judge.cancel()
@@ -217,10 +215,10 @@ func (judge *llmEvalFakeJudge) Judge(ctx context.Context, request judgeadapters.
 }
 
 // verdictFor passes every criterion, except the first when the output holds llmEvalJudgeFailMarker.
-func (judge *llmEvalFakeJudge) verdictFor(materialsJSON json.RawMessage) judgeadapters.JudgeResult {
+func (judge *llmEvalFakeJudge) verdictFor(materialsJSON json.RawMessage) types.JudgeResult {
 	var materials llmEvalJudgeMaterials
 	if err := json.Unmarshal(materialsJSON, &materials); err != nil {
-		return judgeadapters.JudgeResult{VerdictJSON: json.RawMessage(`"materials were not JSON"`)}
+		return types.JudgeResult{VerdictJSON: json.RawMessage(`"materials were not JSON"`)}
 	}
 	verdicts := []verifymodels.CriterionVerdict{}
 	for index, criterion := range materials.Criteria {
@@ -231,17 +229,17 @@ func (judge *llmEvalFakeJudge) verdictFor(materialsJSON json.RawMessage) judgead
 		verdicts = append(verdicts, verifymodels.CriterionVerdict{ID: criterion.ID, Verdict: verdict, Reason: "quoted the output"})
 	}
 	verdictJSON, _ := json.Marshal(map[string]any{"criteria": verdicts}) //nolint:errchkjson // marshalling a plain test fixture cannot fail, and this helper has no *testing.T
-	return judgeadapters.JudgeResult{
+	return types.JudgeResult{
 		VerdictJSON: verdictJSON,
 		ModelFamily: "openai",
 		FellBack:    judge.fellBack,
-		Usage:       eventadapters.Usage{Model: "judge-test", CostUSD: llmEvalJudgeCostUSD},
+		Usage:       types.Usage{Model: "judge-test", CostUSD: llmEvalJudgeCostUSD},
 	}
 }
 
 // llmEvalJudgeAnswer is a scripted judge answer with this verdict text.
 func llmEvalJudgeAnswer(verdictJSON string) llmEvalJudgeReply {
-	return llmEvalJudgeReply{result: judgeadapters.JudgeResult{VerdictJSON: json.RawMessage(verdictJSON), ModelFamily: "openai"}}
+	return llmEvalJudgeReply{result: types.JudgeResult{VerdictJSON: json.RawMessage(verdictJSON), ModelFamily: "openai"}}
 }
 
 // llmEvalFakeGenerator returns one eval set or error and records every request.
@@ -249,11 +247,11 @@ type llmEvalFakeGenerator struct {
 	set      *verifymodels.EvalSet
 	err      error
 	cancel   context.CancelFunc // when set, called before answering (a cancel during golden generation)
-	requests []verify.EvalGenerationRequest
+	requests []types.EvalGenerationRequest
 }
 
 // GenerateEvalSet records the request and answers.
-func (generator *llmEvalFakeGenerator) GenerateEvalSet(ctx context.Context, request verify.EvalGenerationRequest) (*verifymodels.EvalSet, error) {
+func (generator *llmEvalFakeGenerator) GenerateEvalSet(ctx context.Context, request types.EvalGenerationRequest) (*verifymodels.EvalSet, error) {
 	generator.requests = append(generator.requests, request)
 	if generator.cancel != nil {
 		generator.cancel()
@@ -263,7 +261,7 @@ func (generator *llmEvalFakeGenerator) GenerateEvalSet(ctx context.Context, requ
 
 // llmEvalFaultyStore fails writes or reads of paths that start with a prefix, and passes every other call on.
 type llmEvalFaultyStore struct {
-	storage.FileStore
+	types.FileStore
 	failWritePrefix string
 	failReadPrefix  string
 	writtenPaths    []string
@@ -298,12 +296,12 @@ func (store *llmEvalFaultyStore) FileExists(relativePath string) (bool, error) {
 type llmEvalTestRig struct {
 	projectStore *storage.MemoryFileStore
 	forgeStore   *storage.MemoryFileStore
-	projectFiles storage.FileStore // what the eval repository sees; tests may wrap projectStore
-	forgeFiles   storage.FileStore // what every Forge-store repository sees; tests may wrap forgeStore
+	projectFiles types.FileStore // what the eval repository sees; tests may wrap projectStore
+	forgeFiles   types.FileStore // what every Forge-store repository sees; tests may wrap forgeStore
 	runner       *llmEvalFakeNodeRunner
 	judge        *llmEvalFakeJudge
 	generator    *llmEvalFakeGenerator
-	settings     verify.LLMEvalSettings
+	settings     types.LLMEvalSettings
 	clock        func() time.Time
 	logs         *bytes.Buffer
 }
@@ -323,7 +321,7 @@ func newLLMEvalTestRig(t *testing.T) *llmEvalTestRig {
 		runner:       &llmEvalFakeNodeRunner{forgeStore: forgeStore, repliesByCase: map[string][]llmEvalRunnerReply{}, defaultOutput: llmEvalGoodOutputJSON},
 		judge:        &llmEvalFakeJudge{},
 		generator:    &llmEvalFakeGenerator{},
-		settings:     verify.LLMEvalSettings{ProjectDirectory: llmEvalProjectDirectory, ForgeDirectory: llmEvalForgeDirectory, GoldenCaseModel: llmEvalGoldenModel},
+		settings:     types.LLMEvalSettings{ProjectDirectory: llmEvalProjectDirectory, ForgeDirectory: llmEvalForgeDirectory, GoldenCaseModel: llmEvalGoldenModel},
 		clock:        testutil.FixedClock(),
 		logs:         &bytes.Buffer{},
 	}
@@ -341,7 +339,7 @@ func newLLMEvalTestRig(t *testing.T) *llmEvalTestRig {
 }
 
 // service builds the real LLMEvalService on the rig's stores and fakes.
-func (rig *llmEvalTestRig) service() verify.LLMEvalService {
+func (rig *llmEvalTestRig) service() types.LLMEvalService {
 	logger := slog.New(slog.NewTextHandler(rig.logs, nil))
 	specService := design.NewSpecService(designrepositories.NewSpecRepository(rig.forgeFiles), logger)
 	intentRepository := intakerepositories.NewIntentRepository(rig.forgeFiles)
@@ -493,7 +491,7 @@ func llmEvalJSONLines(t *testing.T, cases []verifymodels.EvalCase) string {
 }
 
 // llmEvalWriteFile writes text into a store or fails the test.
-func llmEvalWriteFile(t *testing.T, fileStore storage.FileStore, relativePath string, text string) {
+func llmEvalWriteFile(t *testing.T, fileStore types.FileStore, relativePath string, text string) {
 	t.Helper()
 
 	if err := fileStore.WriteFile(relativePath, []byte(text)); err != nil {
@@ -502,7 +500,7 @@ func llmEvalWriteFile(t *testing.T, fileStore storage.FileStore, relativePath st
 }
 
 // llmEvalReadFile reads text from a store or fails the test.
-func llmEvalReadFile(t *testing.T, fileStore storage.FileStore, relativePath string) string {
+func llmEvalReadFile(t *testing.T, fileStore types.FileStore, relativePath string) string {
 	t.Helper()
 
 	data, err := fileStore.ReadFile(relativePath)
@@ -513,7 +511,7 @@ func llmEvalReadFile(t *testing.T, fileStore storage.FileStore, relativePath str
 }
 
 // llmEvalFileExists reports whether a store holds a file.
-func llmEvalFileExists(t *testing.T, fileStore storage.FileStore, relativePath string) bool {
+func llmEvalFileExists(t *testing.T, fileStore types.FileStore, relativePath string) bool {
 	t.Helper()
 
 	exists, err := fileStore.FileExists(relativePath)
@@ -588,7 +586,7 @@ func llmEvalCriterionIDs(criteria []verifymodels.EvalCriterion) []string {
 }
 
 // llmEvalDecodeMaterials decodes the materials of one judge request.
-func llmEvalDecodeMaterials(t *testing.T, request judgeadapters.JudgeRequest) llmEvalJudgeMaterials {
+func llmEvalDecodeMaterials(t *testing.T, request types.JudgeRequest) llmEvalJudgeMaterials {
 	t.Helper()
 
 	var materials llmEvalJudgeMaterials

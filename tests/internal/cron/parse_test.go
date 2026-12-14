@@ -6,6 +6,7 @@ import (
 	"testing"
 
 	cron "harness_cli/internal/cron"
+	"harness_cli/internal/types"
 
 	"harness_cli/internal/apperrors/sharederrors"
 )
@@ -376,19 +377,19 @@ func TestParseStepsUseTheFieldSpan(t *testing.T) {
 		name       string
 		expression string
 		listName   string
-		pickList   func(schedule cron.Schedule) []int
+		pickList   func(schedule types.Schedule) []int
 		want       []int
 	}{
-		{"minute star over 60", "*/60 * * * *", "minutes", func(s cron.Schedule) []int { return s.Minutes }, []int{0}},
-		{"minute star over 59", "*/59 * * * *", "minutes", func(s cron.Schedule) []int { return s.Minutes }, []int{0, 59}},
-		{"minute star over 1", "*/1 * * * *", "minutes", func(s cron.Schedule) []int { return s.Minutes }, integersBetween(0, 59)},
-		{"range step bigger than range", "1-5/10 * * * *", "minutes", func(s cron.Schedule) []int { return s.Minutes }, []int{1}},
-		{"hour star over 24", "0 */24 * * *", "hours", func(s cron.Schedule) []int { return s.Hours }, []int{0}},
-		{"day of month star over 31", "0 0 */31 * *", "days of month", func(s cron.Schedule) []int { return s.DaysOfMonth }, []int{1}},
-		{"month star over 12", "0 0 * */12 *", "months", func(s cron.Schedule) []int { return s.Months }, []int{1}},
-		{"day of week star over 3", "0 0 * * */3", "days of week", func(s cron.Schedule) []int { return s.DaysOfWeek }, []int{0, 3, 6}},
-		{"day of week star over 7 folds seven", "0 0 * * */7", "days of week", func(s cron.Schedule) []int { return s.DaysOfWeek }, []int{0}},
-		{"day of week star over 8", "0 0 * * */8", "days of week", func(s cron.Schedule) []int { return s.DaysOfWeek }, []int{0}},
+		{"minute star over 60", "*/60 * * * *", "minutes", func(s types.Schedule) []int { return s.Minutes }, []int{0}},
+		{"minute star over 59", "*/59 * * * *", "minutes", func(s types.Schedule) []int { return s.Minutes }, []int{0, 59}},
+		{"minute star over 1", "*/1 * * * *", "minutes", func(s types.Schedule) []int { return s.Minutes }, integersBetween(0, 59)},
+		{"range step bigger than range", "1-5/10 * * * *", "minutes", func(s types.Schedule) []int { return s.Minutes }, []int{1}},
+		{"hour star over 24", "0 */24 * * *", "hours", func(s types.Schedule) []int { return s.Hours }, []int{0}},
+		{"day of month star over 31", "0 0 */31 * *", "days of month", func(s types.Schedule) []int { return s.DaysOfMonth }, []int{1}},
+		{"month star over 12", "0 0 * */12 *", "months", func(s types.Schedule) []int { return s.Months }, []int{1}},
+		{"day of week star over 3", "0 0 * * */3", "days of week", func(s types.Schedule) []int { return s.DaysOfWeek }, []int{0, 3, 6}},
+		{"day of week star over 7 folds seven", "0 0 * * */7", "days of week", func(s types.Schedule) []int { return s.DaysOfWeek }, []int{0}},
+		{"day of week star over 8", "0 0 * * */8", "days of week", func(s types.Schedule) []int { return s.DaysOfWeek }, []int{0}},
 	}
 	for _, testCase := range validCases {
 		t.Run(testCase.name, func(t *testing.T) {

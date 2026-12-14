@@ -7,6 +7,7 @@ import (
 	"harness_cli/internal/apperrors/researcherrors"
 	"harness_cli/internal/apperrors/sharederrors"
 	"harness_cli/internal/testutil"
+	"harness_cli/internal/types"
 )
 
 // T01
@@ -74,7 +75,7 @@ func TestResearchErrorsReportTheirExitAndErrorCodes(t *testing.T) {
 			if actualExit := sharederrors.ExitCodeFor(testCase.err); actualExit != testCase.expectedExit {
 				t.Errorf("expected exit %d, got %d", testCase.expectedExit, actualExit)
 			}
-			errorCoder, isErrorCoder := testCase.err.(sharederrors.ErrorCoder)
+			errorCoder, isErrorCoder := testCase.err.(types.ErrorCoder)
 			if !isErrorCoder {
 				t.Fatalf("expected %T to implement ErrorCoder", testCase.err)
 			}

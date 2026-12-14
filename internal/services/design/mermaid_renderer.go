@@ -8,6 +8,7 @@ import (
 	"harness_cli/internal/apperrors/designerrors"
 	"harness_cli/internal/models/designmodels"
 	"harness_cli/internal/services/shared"
+	"harness_cli/internal/types"
 )
 
 const (
@@ -28,14 +29,14 @@ const (
 )
 
 // drawFlowchart draws a whole spec as Mermaid source plus the lists of nodes and connections.
-func drawFlowchart(spec *designmodels.WorkflowSpec, scanner shared.SecretScanner) (SpecDiagramResult, error) {
+func drawFlowchart(spec *designmodels.WorkflowSpec, scanner types.SecretScanner) (types.SpecDiagramResult, error) {
 	if err := checkSpecIsDrawable(spec, scanner); err != nil {
-		return SpecDiagramResult{}, err
+		return types.SpecDiagramResult{}, err
 	}
 	lines := []string{"flowchart TD"}
 	lines = append(lines, diagramLineIndent+triggerNodeLine(spec.Trigger, scanner))
 
-	result := SpecDiagramResult{SpecID: cleanLabelText(spec.ID, scanner)}
+	result := types.SpecDiagramResult{SpecID: cleanLabelText(spec.ID, scanner)}
 	nodeClasses := map[string][]string{}
 	for index, node := range spec.Nodes {
 		lines = append(lines, diagramLineIndent+nodeLine(index, node, scanner))
@@ -58,7 +59,7 @@ func drawFlowchart(spec *designmodels.WorkflowSpec, scanner shared.SecretScanner
 }
 
 // checkSpecIsDrawable names the first problem that stops a spec from being drawn.
-func checkSpecIsDrawable(spec *designmodels.WorkflowSpec, scanner shared.SecretScanner) error {
+func checkSpecIsDrawable(spec *designmodels.WorkflowSpec, scanner types.SecretScanner) error {
 	if spec == nil {
 		return designerrors.NewErrDiagramSpecInvalid("the spec is missing")
 	}
@@ -103,13 +104,13 @@ func triggerLabel(trigger designmodels.SpecTrigger) string {
 }
 
 // triggerNodeLine draws the synthetic first node.
-func triggerNodeLine(trigger designmodels.SpecTrigger, scanner shared.SecretScanner) string {
+func triggerNodeLine(trigger designmodels.SpecTrigger, scanner types.SecretScanner) string {
 	label := escapeLabel(cutText(cleanText(triggerLabel(trigger), scanner)))
 	return `trigger(["` + label + `"])`
 }
 
 // nodeLine draws one spec node with the shape of its kind.
-func nodeLine(index int, node designmodels.SpecNode, scanner shared.SecretScanner) string {
+func nodeLine(index int, node designmodels.SpecNode, scanner types.SecretScanner) string {
 	label := escapeLabel(nodeLabel(node, scanner))
 	name := nodeName(index)
 	switch node.Kind {
@@ -128,7 +129,7 @@ func nodeLine(index int, node designmodels.SpecNode, scanner shared.SecretScanne
 }
 
 // nodeLabel is "<id>: <kind>, <effects>" plus ", human gate" for a gate, cleaned and cut but not escaped.
-func nodeLabel(node designmodels.SpecNode, scanner shared.SecretScanner) string {
+func nodeLabel(node designmodels.SpecNode, scanner types.SecretScanner) string {
 	label := cleanText(node.ID, scanner) + ": " + cleanText(node.Kind, scanner) + ", " + cleanText(effectsWord(node), scanner)
 	if nodeIsHumanGate(node) {
 		label += diagramHumanGateWords
@@ -161,8 +162,8 @@ func nodeClassName(node designmodels.SpecNode) string {
 }
 
 // nodeSummary is the review-table row of a node: cleaned and cut, without Mermaid entities.
-func nodeSummary(node designmodels.SpecNode, scanner shared.SecretScanner) SpecDiagramNode {
-	return SpecDiagramNode{
+func nodeSummary(node designmodels.SpecNode, scanner types.SecretScanner) types.SpecDiagramNode {
+	return types.SpecDiagramNode{
 		SpecID:    cleanLabelText(node.ID, scanner),
 		Kind:      cleanLabelText(node.Kind, scanner),
 		Effects:   cleanLabelText(effectsWord(node), scanner),
@@ -171,7 +172,7 @@ func nodeSummary(node designmodels.SpecNode, scanner shared.SecretScanner) SpecD
 }
 
 // edgeLinesAndConnections draws the trigger edges first (nodes without an incoming edge), then the spec edges.
-func edgeLinesAndConnections(spec *designmodels.WorkflowSpec, scanner shared.SecretScanner) ([]string, []SpecDiagramConnection) {
+func edgeLinesAndConnections(spec *designmodels.WorkflowSpec, scanner types.SecretScanner) ([]string, []types.SpecDiagramConnection) {
 	hasIncomingEdge := map[string]bool{}
 	nameOfID := map[string]string{}
 	for index, node := range spec.Nodes {
@@ -181,17 +182,17 @@ func edgeLinesAndConnections(spec *designmodels.WorkflowSpec, scanner shared.Sec
 		hasIncomingEdge[edge[1]] = true
 	}
 	edgeLines := []string{}
-	connections := []SpecDiagramConnection{}
+	connections := []types.SpecDiagramConnection{}
 	for _, node := range spec.Nodes {
 		if hasIncomingEdge[node.ID] {
 			continue
 		}
 		edgeLines = append(edgeLines, "trigger --> "+nameOfID[node.ID])
-		connections = append(connections, SpecDiagramConnection{From: triggerConnectionName, To: cleanLabelText(node.ID, scanner)})
+		connections = append(connections, types.SpecDiagramConnection{From: triggerConnectionName, To: cleanLabelText(node.ID, scanner)})
 	}
 	for _, edge := range spec.Edges {
 		edgeLines = append(edgeLines, nameOfID[edge[0]]+" --> "+nameOfID[edge[1]])
-		connections = append(connections, SpecDiagramConnection{From: cleanLabelText(edge[0], scanner), To: cleanLabelText(edge[1], scanner)})
+		connections = append(connections, types.SpecDiagramConnection{From: cleanLabelText(edge[0], scanner), To: cleanLabelText(edge[1], scanner)})
 	}
 	return edgeLines, connections
 }
@@ -215,7 +216,7 @@ func classLines(nodeClasses map[string][]string) []string {
 
 // cleanText redacts secrets, then replaces control and format characters (bidi too) with a space,
 // collapses runs of spaces and trims the ends.
-func cleanText(text string, scanner shared.SecretScanner) string {
+func cleanText(text string, scanner types.SecretScanner) string {
 	redactedText := shared.RedactText(text, scanner)
 	var cleaned strings.Builder
 	lastWasSpace := false
@@ -242,7 +243,7 @@ func cutText(text string) string {
 }
 
 // cleanLabelText is redact, clean and cut in one step, without Mermaid entities.
-func cleanLabelText(text string, scanner shared.SecretScanner) string {
+func cleanLabelText(text string, scanner types.SecretScanner) string {
 	return cutText(cleanText(text, scanner))
 }
 

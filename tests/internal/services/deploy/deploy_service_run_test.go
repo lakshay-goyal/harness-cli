@@ -14,6 +14,7 @@ import (
 	"time"
 
 	deploy "harness_cli/internal/services/deploy"
+	"harness_cli/internal/types"
 
 	"harness_cli/internal/apperrors/deployerrors"
 	"harness_cli/internal/apperrors/sharederrors"
@@ -563,7 +564,7 @@ func TestCanaryRunsCountAndPassTheCanaryGate(t *testing.T) {
 }
 
 // deployRunManyTimes starts that many manual runs and returns their outcomes, failing on any error.
-func deployRunManyTimes(t *testing.T, deployService deploy.DeployService, count int) []deploymodels.RunOutcome {
+func deployRunManyTimes(t *testing.T, deployService types.DeployService, count int) []deploymodels.RunOutcome {
 	t.Helper()
 
 	outcomes := []deploymodels.RunOutcome{}

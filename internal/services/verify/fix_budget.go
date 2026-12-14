@@ -4,6 +4,7 @@ import (
 	"fmt"
 
 	"harness_cli/internal/models/verifymodels"
+	"harness_cli/internal/types"
 )
 
 // Limits of one fix loop that are not settings (S62 §4.5, §4.6).
@@ -14,22 +15,9 @@ const (
 	MinFixTokensPerTry = 1000
 )
 
-// FixBudget is the budget of one loop.
-type FixBudget struct {
-	MaxTries    int
-	TokenBudget int
-}
-
-// FixBudgetUsage is what the loop has spent.
-type FixBudgetUsage struct {
-	TriesUsed   int
-	TokensUsed  int
-	InfraReruns int
-}
-
 // FixTryAllowed says whether another try may start; when not, it returns the stop reason.
 // Tries are checked before tokens; infrastructure re-runs never count.
-func FixTryAllowed(budget FixBudget, usage FixBudgetUsage) (allowed bool, stopReason string) {
+func FixTryAllowed(budget types.FixBudget, usage types.FixBudgetUsage) (allowed bool, stopReason string) {
 	if usage.TriesUsed >= budget.MaxTries {
 		return false, verifymodels.BlockedStopTriesExhausted
 	}
@@ -42,7 +30,7 @@ func FixTryAllowed(budget FixBudget, usage FixBudgetUsage) (allowed bool, stopRe
 // FixTokensForTry is the builder token budget for the next try: the smaller of the profile's budget and what
 // remains. It is never negative. A profile budget of 0 or less means "no budget of its own" and gets what remains;
 // S08 refuses such a profile at load, so this only keeps a builder from ever being sent a budget of 0.
-func FixTokensForTry(budget FixBudget, usage FixBudgetUsage, profileBudget int) int {
+func FixTokensForTry(budget types.FixBudget, usage types.FixBudgetUsage, profileBudget int) int {
 	remainingTokens := fixRemainingTokens(budget, usage)
 	if profileBudget > 0 && profileBudget < remainingTokens {
 		return profileBudget
@@ -51,7 +39,7 @@ func FixTokensForTry(budget FixBudget, usage FixBudgetUsage, profileBudget int) 
 }
 
 // FixBlockedReason is the blocked report's sentence for a stop reason, e.g. "3 of 3 tries used; node draft still fails L1".
-func FixBlockedReason(stopReason string, budget FixBudget, usage FixBudgetUsage, target FixTarget, notFixableReason string) string {
+func FixBlockedReason(stopReason string, budget types.FixBudget, usage types.FixBudgetUsage, target types.FixTarget, notFixableReason string) string {
 	switch stopReason {
 	case verifymodels.BlockedStopTriesExhausted:
 		return fmt.Sprintf("%d of %d tries used; node %s still fails %s", usage.TriesUsed, budget.MaxTries, target.NodeID, target.Layer)
@@ -64,7 +52,7 @@ func FixBlockedReason(stopReason string, budget FixBudget, usage FixBudgetUsage,
 }
 
 // fixRemainingTokens is the token budget minus the tokens used, never below 0 (a builder may overspend).
-func fixRemainingTokens(budget FixBudget, usage FixBudgetUsage) int {
+func fixRemainingTokens(budget types.FixBudget, usage types.FixBudgetUsage) int {
 	remainingTokens := budget.TokenBudget - usage.TokensUsed
 	if remainingTokens < 0 {
 		return 0

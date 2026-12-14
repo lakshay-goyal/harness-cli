@@ -7,12 +7,12 @@ import (
 	"strings"
 	"time"
 
-	"harness_cli/internal/adapters/eventadapters"
 	"harness_cli/internal/apperrors/bencherrors"
 	"harness_cli/internal/apperrors/sharederrors"
 	"harness_cli/internal/models/benchmodels"
 	"harness_cli/internal/models/sharedmodels"
 	"harness_cli/internal/models/verifymodels"
+	"harness_cli/internal/types"
 )
 
 // Reasons a task is infra-blocked, checked in this order.
@@ -33,7 +33,7 @@ const (
 )
 
 // guardScoreRunRequest checks the shape of the request (R01). It reads nothing.
-func guardScoreRunRequest(request ScoreRunRequest) error {
+func guardScoreRunRequest(request types.ScoreRunRequest) error {
 	if strings.TrimSpace(request.RunDirectory) == "" {
 		return sharederrors.NewErrInvalidInput("run_directory", "must not be blank")
 	}
@@ -71,7 +71,7 @@ func scorecardTaskLoadError(taskID string, loadError error) error {
 }
 
 // findRunnerBlockedReason returns the runner's reason for a task as a blocked reason, or "" when there is none.
-func findRunnerBlockedReason(request ScoreRunRequest, taskID string) string {
+func findRunnerBlockedReason(request types.ScoreRunRequest, taskID string) string {
 	runnerReason, isBlocked := request.InfraBlockedTasks[taskID]
 	if !isBlocked {
 		return ""
@@ -102,7 +102,7 @@ func findEvidenceBlockedReason(task *benchmodels.BenchTask, evidence *scorecardT
 
 // findAblationBlockedReason blocks a task whose events name an unknown or conflicting ablation, or whose ablation
 // differs from the one the runner applied (S75 R25, D11: fail closed). It returns "" when the task can be scored.
-func findAblationBlockedReason(requestAblation string, events []eventadapters.Event) string {
+func findAblationBlockedReason(requestAblation string, events []types.Event) string {
 	taskAblation, problem := TaskAblationFromEvents(events)
 	if problem != "" {
 		return ScorecardBlockedUnknownAblationPrefix + problem

@@ -10,15 +10,15 @@ import (
 	"time"
 
 	app "harness_cli/internal/app"
+	"harness_cli/internal/types"
 
 	"harness_cli/internal/config"
 	"harness_cli/internal/models/deploymodels"
-	"harness_cli/internal/services/deploy"
 	"harness_cli/internal/storage"
 )
 
 // The stand-in must satisfy the whole DeployService interface (E19); a changed interface breaks this line at compile time.
-var _ deploy.DeployService = app.UnavailableDeployService{}
+var _ types.DeployService = app.UnavailableDeployService{}
 
 // S53 T24 (R05, E12): newDeployer picks the adapter FORGE_DEPLOYER resolved to, using fakes only.
 func TestNewDeployerPicksTheAdapterOfTheResolvedChoice(t *testing.T) {
@@ -32,7 +32,7 @@ func TestNewDeployerPicksTheAdapterOfTheResolvedChoice(t *testing.T) {
 		{config.DeployerFake, "fakeDeployer"},
 	}
 	for _, testCase := range testCases {
-		deployConfig := config.DeployConfig{Deployer: testCase.deployerName, CrontabCommand: "crontab-not-run",
+		deployConfig := types.DeployConfig{Deployer: testCase.deployerName, CrontabCommand: "crontab-not-run",
 			LaunchctlCommand: "launchctl-not-run", LaunchAgentsDirectory: t.TempDir()}
 
 		deployer := app.NewDeployer(deployConfig, nil, storage.NewMemoryFileStore(), forgeDirectory)
@@ -51,9 +51,9 @@ func typeNameOf(value any) string {
 // S53 T25 (R05, E14): the deploy settings carry the absolute folders and the machine zone.
 func TestNewDeploySettingsCopiesTheResolvedValues(t *testing.T) {
 	forgeDirectory := filepath.Join(t.TempDir(), "forge dir with spaces")
-	deployConfig := config.DeployConfig{ForgeExecutable: "/usr/local/bin/forge", RunTimeout: 7 * time.Minute}
+	deployConfig := types.DeployConfig{ForgeExecutable: "/usr/local/bin/forge", RunTimeout: 7 * time.Minute}
 
-	settings := app.NewDeploySettings(deployConfig, config.NodeConfig{Command: "node"}, config.PythonConfig{Command: "python3"}, forgeDirectory, "/project")
+	settings := app.NewDeploySettings(deployConfig, types.NodeConfig{Command: "node"}, types.PythonConfig{Command: "python3"}, forgeDirectory, "/project")
 
 	if settings.ForgeDirectory != forgeDirectory || settings.ProjectDirectory != "/project" || settings.NodeCommand != "node" ||
 		settings.ForgeExecutable != "/usr/local/bin/forge" || settings.RunTimeout != 7*time.Minute || settings.MachineZone != time.Local {

@@ -4,6 +4,7 @@ import (
 	"testing"
 
 	cron "harness_cli/internal/cron"
+	"harness_cli/internal/types"
 )
 
 // T10 (also E25, E26, E27)
@@ -39,7 +40,7 @@ func TestParseRejectsSchedulesThatCanNeverFire(t *testing.T) {
 
 // T10 (E26: the guard applies only when day of month is restricted and day of week is not)
 func TestGuardScheduleCanFireOnlyChecksWhenOnlyDayOfMonthIsRestricted(t *testing.T) {
-	neverFiring := cron.Schedule{
+	neverFiring := types.Schedule{
 		DaysOfMonth: []int{30}, Months: []int{2}, DaysOfWeek: integersBetween(0, 6),
 		DayOfMonthRestricted: true, DayOfWeekRestricted: false,
 	}

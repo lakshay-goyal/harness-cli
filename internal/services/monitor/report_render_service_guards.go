@@ -4,10 +4,11 @@ import (
 	"harness_cli/internal/apperrors/sharederrors"
 	"harness_cli/internal/models/verifymodels"
 	"harness_cli/internal/services/shared"
+	"harness_cli/internal/types"
 )
 
 // guardReportRenderPaths checks the report file and the output file the user gave, before anything is read.
-func guardReportRenderPaths(options ReportRenderOptions) error {
+func guardReportRenderPaths(options types.ReportRenderOptions) error {
 	if options.ReportFileGiven {
 		if err := shared.GuardGivenReportPath("file", options.ReportFile, reportFileExtension); err != nil {
 			return err

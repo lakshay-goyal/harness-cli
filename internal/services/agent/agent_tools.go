@@ -18,12 +18,9 @@ import (
 	"harness_cli/internal/models/researchmodels"
 	"harness_cli/internal/models/sharedmodels"
 	"harness_cli/internal/requests"
-	"harness_cli/internal/services/design"
 	"harness_cli/internal/services/intake"
-	"harness_cli/internal/services/monitor"
-	"harness_cli/internal/services/research"
-	"harness_cli/internal/services/shared"
 	"harness_cli/internal/services/simulate"
+	"harness_cli/internal/types"
 )
 
 // Tool settings and limits.
@@ -114,7 +111,7 @@ type projectStatusOutput struct {
 }
 
 // projectStatus reports the phases of the project, or that there is none yet.
-func (toolbox *Toolbox) projectStatus(_ context.Context, _ json.RawMessage, _ shared.Prompter) (any, error) {
+func (toolbox *Toolbox) projectStatus(_ context.Context, _ json.RawMessage, _ types.Prompter) (any, error) {
 	state, err := toolbox.dependencies.PhaseService.CurrentState()
 	var notFoundError *sharederrors.ErrProjectNotFound
 	if errors.As(err, &notFoundError) {
@@ -134,7 +131,7 @@ type startProjectArguments struct {
 }
 
 // startProject creates the project when it is missing and runs the intake interview.
-func (toolbox *Toolbox) startProject(ctx context.Context, arguments json.RawMessage, prompter shared.Prompter) (any, error) {
+func (toolbox *Toolbox) startProject(ctx context.Context, arguments json.RawMessage, prompter types.Prompter) (any, error) {
 	var input startProjectArguments
 	if err := decodeToolArguments("start_project", arguments, &input); err != nil {
 		return nil, err
@@ -165,12 +162,12 @@ func (toolbox *Toolbox) createProjectWhenMissing(ctx context.Context, goal strin
 }
 
 // showIntent returns the saved intent and whether its signature still matches.
-func (toolbox *Toolbox) showIntent(_ context.Context, _ json.RawMessage, _ shared.Prompter) (any, error) {
+func (toolbox *Toolbox) showIntent(_ context.Context, _ json.RawMessage, _ types.Prompter) (any, error) {
 	return toolbox.dependencies.IntentService.DescribeIntent()
 }
 
 // signIntent asks the user to confirm the intent, then signs it.
-func (toolbox *Toolbox) signIntent(ctx context.Context, _ json.RawMessage, prompter shared.Prompter) (any, error) {
+func (toolbox *Toolbox) signIntent(ctx context.Context, _ json.RawMessage, prompter types.Prompter) (any, error) {
 	question := sharedmodels.Question{
 		ID:          signIntentQuestionID,
 		Kind:        sharedmodels.QuestionKindConfirm,
@@ -197,16 +194,16 @@ type runResearchArguments struct {
 // runResearchOutput is what run_research returns when every step worked. The counts and next come before the gap
 // analysis, so a long analysis cut at maxToolResultLength still tells the agent what to call next (D1739).
 type runResearchOutput struct {
-	FacetsDone                  bool                 `json:"facets_done"`
-	ClaimsSaved                 int                  `json:"claims_saved"`
-	ClaimsTheJudgeCouldNotCheck int                  `json:"claims_the_judge_could_not_check"`
-	Next                        string               `json:"next"`
-	GapAnalysis                 research.GapAnalysis `json:"gap_analysis"`
+	FacetsDone                  bool              `json:"facets_done"`
+	ClaimsSaved                 int               `json:"claims_saved"`
+	ClaimsTheJudgeCouldNotCheck int               `json:"claims_the_judge_could_not_check"`
+	Next                        string            `json:"next"`
+	GapAnalysis                 types.GapAnalysis `json:"gap_analysis"`
 }
 
 // RunResearch runs the facets, checks every quote not checked yet and analyses the gaps. A failure says which step
 // failed, what is already done and how to retry without starting over.
-func (toolbox *Toolbox) RunResearch(ctx context.Context, arguments json.RawMessage, prompter shared.Prompter) (any, error) {
+func (toolbox *Toolbox) RunResearch(ctx context.Context, arguments json.RawMessage, prompter types.Prompter) (any, error) {
 	// 1. Read the arguments.
 	var input runResearchArguments
 	if err := decodeToolArguments("run_research", arguments, &input); err != nil {
@@ -255,7 +252,7 @@ func (toolbox *Toolbox) RunResearch(ctx context.Context, arguments json.RawMessa
 }
 
 // confirmResearchFromScratch asks the person whether to forget all research; true only on "yes".
-func (toolbox *Toolbox) confirmResearchFromScratch(prompter shared.Prompter) (bool, error) {
+func (toolbox *Toolbox) confirmResearchFromScratch(prompter types.Prompter) (bool, error) {
 	claims, err := toolbox.dependencies.ResearchRepository.FindClaims()
 	if err != nil {
 		return false, err
@@ -346,7 +343,7 @@ func gapAnalysisAdvice(err error) string {
 }
 
 // decideGaps lets the user decide every gap, which completes research.
-func (toolbox *Toolbox) decideGaps(_ context.Context, _ json.RawMessage, prompter shared.Prompter) (any, error) {
+func (toolbox *Toolbox) decideGaps(_ context.Context, _ json.RawMessage, prompter types.Prompter) (any, error) {
 	if err := toolbox.dependencies.GapService.DecideGaps(prompter); err != nil {
 		return nil, err
 	}
@@ -359,7 +356,7 @@ type runDesignArguments struct {
 }
 
 // runDesign proposes variants and lets the user pick one.
-func (toolbox *Toolbox) runDesign(ctx context.Context, arguments json.RawMessage, prompter shared.Prompter) (any, error) {
+func (toolbox *Toolbox) runDesign(ctx context.Context, arguments json.RawMessage, prompter types.Prompter) (any, error) {
 	var input runDesignArguments
 	if err := decodeToolArguments("run_design", arguments, &input); err != nil {
 		return nil, err
@@ -372,18 +369,18 @@ func (toolbox *Toolbox) runDesign(ctx context.Context, arguments json.RawMessage
 }
 
 // showSpec describes the picked spec.
-func (toolbox *Toolbox) showSpec(_ context.Context, _ json.RawMessage, _ shared.Prompter) (any, error) {
+func (toolbox *Toolbox) showSpec(_ context.Context, _ json.RawMessage, _ types.Prompter) (any, error) {
 	return toolbox.dependencies.SpecService.DescribeSpec(designmodels.DefaultSpecPath)
 }
 
 // lintSpec runs the L0 rules on the picked spec.
-func (toolbox *Toolbox) lintSpec(_ context.Context, _ json.RawMessage, _ shared.Prompter) (any, error) {
+func (toolbox *Toolbox) lintSpec(_ context.Context, _ json.RawMessage, _ types.Prompter) (any, error) {
 	return toolbox.dependencies.SpecLintService.LintSpec(designmodels.DefaultSpecPath)
 }
 
 // showDiagram returns the Mermaid flowchart of the picked spec.
-func (toolbox *Toolbox) showDiagram(_ context.Context, _ json.RawMessage, _ shared.Prompter) (any, error) {
-	diagram, err := toolbox.dependencies.SpecDiagramService.RenderDiagram(design.SpecDiagramOptions{})
+func (toolbox *Toolbox) showDiagram(_ context.Context, _ json.RawMessage, _ types.Prompter) (any, error) {
+	diagram, err := toolbox.dependencies.SpecDiagramService.RenderDiagram(types.SpecDiagramOptions{})
 	if err != nil {
 		return nil, err
 	}
@@ -391,12 +388,12 @@ func (toolbox *Toolbox) showDiagram(_ context.Context, _ json.RawMessage, _ shar
 }
 
 // runBuild builds the workflow from the picked spec.
-func (toolbox *Toolbox) runBuild(ctx context.Context, _ json.RawMessage, _ shared.Prompter) (any, error) {
+func (toolbox *Toolbox) runBuild(ctx context.Context, _ json.RawMessage, _ types.Prompter) (any, error) {
 	return toolbox.dependencies.BuildService.Build(ctx)
 }
 
 // checkSecrets writes .env and .env.example when they are missing and lists the empty secrets.
-func (toolbox *Toolbox) checkSecrets(_ context.Context, _ json.RawMessage, _ shared.Prompter) (any, error) {
+func (toolbox *Toolbox) checkSecrets(_ context.Context, _ json.RawMessage, _ types.Prompter) (any, error) {
 	return toolbox.dependencies.SecretEnvFileService.PrepareSecretEnvFiles()
 }
 
@@ -407,7 +404,7 @@ type runVerifyOutput struct {
 }
 
 // runVerify runs the ladder and lets the fix loop repair it within its budget.
-func (toolbox *Toolbox) runVerify(ctx context.Context, _ json.RawMessage, _ shared.Prompter) (any, error) {
+func (toolbox *Toolbox) runVerify(ctx context.Context, _ json.RawMessage, _ types.Prompter) (any, error) {
 	report, blockedReport, err := toolbox.dependencies.FixLoopService.VerifyUntilGreen(ctx, requests.VerifyRequest{})
 	if err != nil && blockedReport == nil {
 		return nil, err
@@ -422,7 +419,7 @@ type runSimulationArguments struct {
 }
 
 // runSimulation simulates the workflow on a virtual clock.
-func (toolbox *Toolbox) runSimulation(ctx context.Context, arguments json.RawMessage, _ shared.Prompter) (any, error) {
+func (toolbox *Toolbox) runSimulation(ctx context.Context, arguments json.RawMessage, _ types.Prompter) (any, error) {
 	var input runSimulationArguments
 	if err := decodeToolArguments("run_simulation", arguments, &input); err != nil {
 		return nil, err
@@ -446,7 +443,7 @@ type collectAcceptanceArguments struct {
 }
 
 // collectAcceptance lets the user rate sample outputs of a simulation.
-func (toolbox *Toolbox) collectAcceptance(ctx context.Context, arguments json.RawMessage, prompter shared.Prompter) (any, error) {
+func (toolbox *Toolbox) collectAcceptance(ctx context.Context, arguments json.RawMessage, prompter types.Prompter) (any, error) {
 	var input collectAcceptanceArguments
 	if err := decodeToolArguments("collect_acceptance", arguments, &input); err != nil {
 		return nil, err
@@ -463,8 +460,8 @@ func (toolbox *Toolbox) collectAcceptance(ctx context.Context, arguments json.Ra
 }
 
 // renderReport writes the HTML report of the latest verify run.
-func (toolbox *Toolbox) renderReport(_ context.Context, _ json.RawMessage, _ shared.Prompter) (any, error) {
-	return toolbox.dependencies.ReportRenderService.RenderReportFile(monitor.ReportRenderOptions{})
+func (toolbox *Toolbox) renderReport(_ context.Context, _ json.RawMessage, _ types.Prompter) (any, error) {
+	return toolbox.dependencies.ReportRenderService.RenderReportFile(types.ReportRenderOptions{})
 }
 
 // readProjectFileArguments are the arguments of read_project_file. Offset and limit are optional; 0 means not given.
@@ -476,7 +473,7 @@ type readProjectFileArguments struct {
 
 // ReadProjectFile reads one text file inside the project, never a secret file and never outside the folder. A
 // small file comes back whole; a long one, or a read with offset or limit, comes back as a line window.
-func (toolbox *Toolbox) ReadProjectFile(_ context.Context, arguments json.RawMessage, _ shared.Prompter) (any, error) {
+func (toolbox *Toolbox) ReadProjectFile(_ context.Context, arguments json.RawMessage, _ types.Prompter) (any, error) {
 	var input readProjectFileArguments
 	if err := decodeToolArguments(readProjectFileToolName, arguments, &input); err != nil {
 		return nil, err
@@ -544,7 +541,7 @@ type askUserArguments struct {
 }
 
 // askUser asks the user one question through the prompter and returns the answer.
-func (toolbox *Toolbox) askUser(_ context.Context, arguments json.RawMessage, prompter shared.Prompter) (any, error) {
+func (toolbox *Toolbox) askUser(_ context.Context, arguments json.RawMessage, prompter types.Prompter) (any, error) {
 	var input askUserArguments
 	if err := decodeToolArguments("ask_user", arguments, &input); err != nil {
 		return nil, err

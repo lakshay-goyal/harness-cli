@@ -9,6 +9,7 @@ import (
 
 	"harness_cli/internal/adapters/webadapters"
 	"harness_cli/internal/sidecar"
+	"harness_cli/internal/types"
 )
 
 // textExtractorFakeCall is one Call the fake sidecar client received, with its params as JSON.
@@ -51,15 +52,15 @@ func (client *textExtractorFakeSidecarClient) Capabilities() []string {
 	return append([]string(nil), client.capabilities...)
 }
 
-func (client *textExtractorFakeSidecarClient) Hello() sidecar.HelloResult {
-	return sidecar.HelloResult{ProtocolVersion: 1, Language: sidecar.LanguagePython, Capabilities: client.Capabilities()}
+func (client *textExtractorFakeSidecarClient) Hello() types.HelloResult {
+	return types.HelloResult{ProtocolVersion: 1, Language: sidecar.LanguagePython, Capabilities: client.Capabilities()}
 }
 
 func (client *textExtractorFakeSidecarClient) Close(ctx context.Context) error { return nil }
 
 // textExtractorHTMLPage builds a fetched HTML page for the extractor tests.
-func textExtractorHTMLPage(content string) webadapters.FetchedPage {
-	return webadapters.FetchedPage{
+func textExtractorHTMLPage(content string) types.FetchedPage {
+	return types.FetchedPage{
 		RequestedURL: "https://docs.example.com/guide",
 		FinalURL:     "https://docs.example.com/guide",
 		StatusCode:   200,
@@ -216,7 +217,7 @@ func TestTextExtractorFallsBackToGo(t *testing.T) {
 
 	for _, testCase := range testCases {
 		t.Run(testCase.name, func(t *testing.T) {
-			var client sidecar.Client
+			var client types.Client
 			if testCase.client != nil {
 				client = testCase.client
 			}

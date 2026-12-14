@@ -46,8 +46,9 @@ still safe to ship. Details are in [`.claude/rules/simple-code.md`](.claude/rule
 | `internal/storage/` | `FileStore` interface + local and in-memory versions | domain knowledge |
 | `internal/models/<phase>models/` | Plain data structs saved to disk, one folder per phase (`sharedmodels`, `designmodels` …) | methods with logic; imports of other layers |
 | `internal/dtos/<phase>dtos/` | Output structs that commands print, one folder per phase (`shareddtos`, `designdtos` …) | models |
+| `internal/types/` | Every exported interface and plain data type shared by layers (service, repository, adapter, storage, config, event and sidecar contracts), split into files named after the layer/phase it came from (`services_<phase>.go`, `repositories_<phase>.go`, `adapters_<kind>_adapters.go` …) | implementation structs, methods with behaviour, imports of services, repositories, adapters, storage or apperrors |
 | `internal/mappers/<phase>mappers/` | `ToXxx` functions: request→model, model→DTO, one folder per phase (`sharedmappers`, `designmappers` …) | I/O |
-| `internal/apperrors/<phase>errors/` | One `<domain>_errors.go` per domain, in the folder of its phase (`sharederrors`, `designerrors`, `deployerrors` …, same phases as `services`); exit codes and the error interfaces live in `sharederrors`; every error knows its exit code | `fmt.Errorf` domain errors elsewhere |
+| `internal/apperrors/<phase>errors/` | One `<domain>_errors.go` per domain, in the folder of its phase (`sharederrors`, `designerrors`, `deployerrors` …, same phases as `services`); exit codes live in `sharederrors` and the `ExitCoder`/`ErrorCoder` interfaces live in `internal/types`; every error knows its exit code | `fmt.Errorf` domain errors elsewhere |
 | `internal/app/` | **The factory**: builds every repository and service once | logic |
 | `internal/config/`, `logger/`, `version/` | Settings (one `<domain>_config.go` per domain), the shared `slog` logger, build info | — |
 | `internal/testutil/` | Test helpers (fixed clock, failing store; per-domain fakes in `<domain>_fakes.go`) | production code |

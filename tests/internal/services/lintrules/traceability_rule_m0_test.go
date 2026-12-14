@@ -10,6 +10,7 @@ import (
 	"harness_cli/internal/services/lintrules"
 	"harness_cli/internal/services/shared"
 	"harness_cli/internal/testutil"
+	"harness_cli/internal/types"
 )
 
 // policyM0SpecPath is where the M0 test puts each test-data spec inside the memory store.
@@ -24,8 +25,8 @@ type policyM0Error struct {
 
 // policyM0Rules returns every L0 rule built so far except L0-08: S12's two graph rules and S23's six policy
 // rules, with the real S13 secret scanner.
-func policyM0Rules() []lintrules.Rule {
-	return []lintrules.Rule{
+func policyM0Rules() []types.Rule {
+	return []types.Rule{
 		lintrules.NewDAGRule(),
 		lintrules.NewBindingsRule(),
 		lintrules.NewExternalWriteRule(),
@@ -38,7 +39,7 @@ func policyM0Rules() []lintrules.Rule {
 }
 
 // policyM0Input loads one test-data spec through the real repository and adds the x-posting intent and claims.
-func policyM0Input(t *testing.T, fileName string) lintrules.LintInput {
+func policyM0Input(t *testing.T, fileName string) types.LintInput {
 	t.Helper()
 
 	fileStore := testutil.NewMemoryStoreWithSpec(t, fileName, policyM0SpecPath)
@@ -46,7 +47,7 @@ func policyM0Input(t *testing.T, fileName string) lintrules.LintInput {
 	if err != nil {
 		t.Fatalf("could not load spec test data %q: %v", fileName, err)
 	}
-	return lintrules.LintInput{
+	return types.LintInput{
 		Spec:      spec,
 		Intent:    testutil.NewXPostingIntent(),
 		Claims:    testutil.NewXPostingClaims(),
@@ -56,7 +57,7 @@ func policyM0Input(t *testing.T, fileName string) lintrules.LintInput {
 }
 
 // policyM0ErrorsOf runs every rule and keeps only the error findings, as sorted rule · node · path triples.
-func policyM0ErrorsOf(t *testing.T, input lintrules.LintInput) []policyM0Error {
+func policyM0ErrorsOf(t *testing.T, input types.LintInput) []policyM0Error {
 	t.Helper()
 
 	var foundErrors []policyM0Error

@@ -11,8 +11,8 @@ import (
 	"time"
 
 	monitor "harness_cli/internal/services/monitor"
+	"harness_cli/internal/types"
 
-	"harness_cli/internal/adapters/judgeadapters"
 	"harness_cli/internal/models/deploymodels"
 	"harness_cli/internal/models/monitormodels"
 	"harness_cli/internal/models/sharedmodels"
@@ -218,7 +218,7 @@ func (store *monitorFakeStore) AppendFile(relativePath string, data []byte) erro
 // monitorFakeJudge is a JudgeAdapter that records each request and what was on disk at the time of the call.
 // With no canned verdict it answers answerEveryPairWith for every sent run and criterion.
 type monitorFakeJudge struct {
-	observedStore       storage.FileStore
+	observedStore       types.FileStore
 	verdictJSON         json.RawMessage
 	answerEveryPairWith string
 	err                 error
@@ -226,13 +226,13 @@ type monitorFakeJudge struct {
 	cancel              context.CancelFunc
 	cancelDuringCall    bool
 	cancelAfterAnswer   bool
-	requests            []judgeadapters.JudgeRequest
+	requests            []types.JudgeRequest
 	fixtureFilesAtCall  []int
 	alertsExistedAtCall []bool
 }
 
 // Judge records the request and returns the canned answer.
-func (judge *monitorFakeJudge) Judge(ctx context.Context, request judgeadapters.JudgeRequest) (judgeadapters.JudgeResult, error) {
+func (judge *monitorFakeJudge) Judge(ctx context.Context, request types.JudgeRequest) (types.JudgeResult, error) {
 	judge.requests = append(judge.requests, request)
 	if judge.observedStore != nil {
 		fixtureFiles, _ := judge.observedStore.ListFiles(monitorFixturesFolder)
@@ -242,10 +242,10 @@ func (judge *monitorFakeJudge) Judge(ctx context.Context, request judgeadapters.
 	}
 	if judge.cancelDuringCall {
 		judge.cancel()
-		return judgeadapters.JudgeResult{}, ctx.Err()
+		return types.JudgeResult{}, ctx.Err()
 	}
 	if judge.err != nil {
-		return judgeadapters.JudgeResult{}, judge.err
+		return types.JudgeResult{}, judge.err
 	}
 	verdict := judge.verdictJSON
 	if verdict == nil {
@@ -254,7 +254,7 @@ func (judge *monitorFakeJudge) Judge(ctx context.Context, request judgeadapters.
 	if judge.cancelAfterAnswer {
 		judge.cancel()
 	}
-	return judgeadapters.JudgeResult{VerdictJSON: verdict, ModelFamily: "openai", FellBack: judge.fellBack}, nil
+	return types.JudgeResult{VerdictJSON: verdict, ModelFamily: "openai", FellBack: judge.fellBack}, nil
 }
 
 // monitorDriftMaterials is the §4.3 materials shape.
@@ -386,8 +386,8 @@ func (harness *monitorTestHarness) addFailedRun(index int, errorCode string) {
 }
 
 // dependencies returns real repositories on the harness store plus the fakes.
-func (harness *monitorTestHarness) dependencies() monitor.MonitorDependencies {
-	return monitor.MonitorDependencies{
+func (harness *monitorTestHarness) dependencies() types.MonitorDependencies {
+	return types.MonitorDependencies{
 		DeploymentRepository:        deployrepositories.NewDeploymentRepository(harness.store),
 		RunRepository:               harness.runRepository,
 		IntentRepository:            intakerepositories.NewIntentRepository(harness.store),
@@ -402,18 +402,18 @@ func (harness *monitorTestHarness) dependencies() monitor.MonitorDependencies {
 }
 
 // monitorTestSettings are the deploy run timeout (5m, so the latency limit is 4m0s) and the judge model.
-func monitorTestSettings() monitor.MonitorSettings {
-	return monitor.MonitorSettings{RunTimeout: monitorTestRunTimeout, JudgeModel: monitorTestJudgeModel}
+func monitorTestSettings() types.MonitorSettings {
+	return types.MonitorSettings{RunTimeout: monitorTestRunTimeout, JudgeModel: monitorTestJudgeModel}
 }
 
 // service builds the real monitor service with the default thresholds.
-func (harness *monitorTestHarness) service(t *testing.T) monitor.MonitorService {
+func (harness *monitorTestHarness) service(t *testing.T) types.MonitorService {
 	t.Helper()
 	return monitorBuildService(t, harness.dependencies())
 }
 
 // monitorBuildService builds the real monitor service with the given dependencies and the default thresholds.
-func monitorBuildService(t *testing.T, dependencies monitor.MonitorDependencies) monitor.MonitorService {
+func monitorBuildService(t *testing.T, dependencies types.MonitorDependencies) types.MonitorService {
 	t.Helper()
 	monitorService, err := monitor.NewMonitorService(dependencies, monitorTestSettings(), monitor.DefaultMonitorThresholds())
 	if err != nil {

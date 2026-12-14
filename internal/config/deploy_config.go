@@ -8,6 +8,7 @@ import (
 	"time"
 
 	"harness_cli/internal/apperrors/sharederrors"
+	"harness_cli/internal/types"
 )
 
 // Resolved deployer names; wiring (S53) compares DeployConfig.Deployer with these, never with string literals.
@@ -57,32 +58,21 @@ const homeEnvName = "HOME"
 // allowedDeployerChoices lists every value FORGE_DEPLOYER may have.
 var allowedDeployerChoices = []string{deployerAuto, DeployerCrontab, DeployerLaunchd, DeployerFake}
 
-// DeployConfig is the deploy settings: which scheduler, the programs it uses, and how long a run may take.
-type DeployConfig struct {
-	Deployer              string // resolved: crontab | launchd | fake
-	CrontabCommand        string
-	LaunchctlCommand      string
-	LaunchAgentsDirectory string
-	RunTimeout            time.Duration
-	ForgeExecutable       string // os.Executable, symlinks resolved
-	UserID                int    // os.Getuid
-}
-
 // LoadDeployConfig reads the deploy settings from the environment.
-func LoadDeployConfig() (DeployConfig, error) {
+func LoadDeployConfig() (types.DeployConfig, error) {
 	deployerChoice, err := ReadChoiceEnvOrDefault(DeployerEnvName, deployerAuto, allowedDeployerChoices)
 	if err != nil {
-		return DeployConfig{}, err
+		return types.DeployConfig{}, err
 	}
 	runTimeout, err := readDeployRunTimeout()
 	if err != nil {
-		return DeployConfig{}, err
+		return types.DeployConfig{}, err
 	}
 	forgeExecutable, err := findForgeExecutable()
 	if err != nil {
-		return DeployConfig{}, err
+		return types.DeployConfig{}, err
 	}
-	deployConfig := DeployConfig{
+	deployConfig := types.DeployConfig{
 		Deployer:              ResolveDeployerName(deployerChoice, runtime.GOOS),
 		CrontabCommand:        readEnvOrDefault(CrontabCommandEnvName, DefaultCrontabCommand),
 		LaunchctlCommand:      readEnvOrDefault(LaunchctlCommandEnvName, DefaultLaunchctlCommand),
@@ -92,7 +82,7 @@ func LoadDeployConfig() (DeployConfig, error) {
 		UserID:                os.Getuid(),
 	}
 	if deployConfig.Deployer == DeployerLaunchd && deployConfig.LaunchAgentsDirectory == "" {
-		return DeployConfig{}, sharederrors.NewErrInvalidInput(LaunchAgentsDirectoryEnvName, launchAgentsNeedsHomeReason)
+		return types.DeployConfig{}, sharederrors.NewErrInvalidInput(LaunchAgentsDirectoryEnvName, launchAgentsNeedsHomeReason)
 	}
 	return deployConfig, nil
 }

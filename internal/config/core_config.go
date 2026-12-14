@@ -4,6 +4,7 @@ import (
 	"strings"
 
 	"harness_cli/internal/apperrors/sharederrors"
+	"harness_cli/internal/types"
 )
 
 // Core names FORGE_CORE accepts.
@@ -30,27 +31,15 @@ const coreScriptRequiredReason = "is required when FORGE_CORE is scripted"
 // allowedCores lists every value FORGE_CORE may have.
 var allowedCores = []string{CoreSidecarTypeScript, CoreSidecarPython, CoreScripted}
 
-// CoreConfig is the agent-core settings.
-type CoreConfig struct {
-	// Core is which agent core runs agent calls: sidecar-ts, sidecar-py or scripted.
-	Core string
-	// ScriptPath is the script the scripted core replays (only used when Core is scripted).
-	ScriptPath string
-	// BuilderModel is the model for the main agent calls.
-	BuilderModel string
-	// HelperModel is the model for small helper calls.
-	HelperModel string
-}
-
 // LoadCoreConfig reads the core settings from the environment.
 // The script file itself is read later, by the scripted core, not here.
-func LoadCoreConfig() (CoreConfig, error) {
+func LoadCoreConfig() (types.CoreConfig, error) {
 	core, err := ReadChoiceEnvOrDefault(CoreEnvName, DefaultCore, allowedCores)
 	if err != nil {
-		return CoreConfig{}, err
+		return types.CoreConfig{}, err
 	}
 
-	coreConfig := CoreConfig{
+	coreConfig := types.CoreConfig{
 		Core:         core,
 		ScriptPath:   readEnvOrDefault(CoreScriptEnvName, ""),
 		BuilderModel: readEnvOrDefault(BuilderModelEnvName, DefaultBuilderModel),
@@ -58,7 +47,7 @@ func LoadCoreConfig() (CoreConfig, error) {
 	}
 
 	if coreConfig.Core == CoreScripted && strings.TrimSpace(coreConfig.ScriptPath) == "" {
-		return CoreConfig{}, sharederrors.NewErrInvalidInput(CoreScriptEnvName, coreScriptRequiredReason)
+		return types.CoreConfig{}, sharederrors.NewErrInvalidInput(CoreScriptEnvName, coreScriptRequiredReason)
 	}
 	return coreConfig, nil
 }

@@ -15,6 +15,7 @@ import (
 	"harness_cli/internal/models/sharedmodels"
 	"harness_cli/internal/sidecar"
 	"harness_cli/internal/testutil"
+	"harness_cli/internal/types"
 )
 
 // Wire names the fake host understands (S09 §4.2).
@@ -71,7 +72,7 @@ type sidecarCoreFakeAnswer struct {
 // calling the captured handlers the way S09's reader goroutine would (spec D17).
 type sidecarCoreFakeClient struct {
 	mutex            sync.Mutex
-	handlers         sidecar.Handlers
+	handlers         types.Handlers
 	capabilities     []string
 	runScripts       map[string]sidecarCoreFakeRunScript // by run id
 	defaultRunScript sidecarCoreFakeRunScript            // used when the run id has no script
@@ -117,8 +118,8 @@ func (client *sidecarCoreFakeClient) Capabilities() []string {
 }
 
 // Hello returns a TypeScript hello answer with the announced methods.
-func (client *sidecarCoreFakeClient) Hello() sidecar.HelloResult {
-	return sidecar.HelloResult{ProtocolVersion: sidecar.ProtocolVersion, Language: sidecar.LanguageTypeScript, Capabilities: client.Capabilities()}
+func (client *sidecarCoreFakeClient) Hello() types.HelloResult {
+	return types.HelloResult{ProtocolVersion: sidecar.ProtocolVersion, Language: sidecar.LanguageTypeScript, Capabilities: client.Capabilities()}
 }
 
 // Close counts the call, marks the fake closed and returns closeError.
@@ -131,7 +132,7 @@ func (client *sidecarCoreFakeClient) Close(ctx context.Context) error {
 }
 
 // setHandlers keeps the handlers the adapter gave the starter.
-func (client *sidecarCoreFakeClient) setHandlers(handlers sidecar.Handlers) {
+func (client *sidecarCoreFakeClient) setHandlers(handlers types.Handlers) {
 	client.mutex.Lock()
 	defer client.mutex.Unlock()
 	client.handlers = handlers
@@ -206,7 +207,7 @@ func (client *sidecarCoreFakeClient) scriptFor(runID string) sidecarCoreFakeRunS
 	return script
 }
 
-func (client *sidecarCoreFakeClient) currentHandlers() sidecar.Handlers {
+func (client *sidecarCoreFakeClient) currentHandlers() types.Handlers {
 	client.mutex.Lock()
 	defer client.mutex.Unlock()
 	return client.handlers
@@ -263,7 +264,7 @@ type sidecarCoreFakeStarter struct {
 	client       *sidecarCoreFakeClient
 	startErrors  []error
 	startCount   int
-	handlers     sidecar.Handlers
+	handlers     types.Handlers
 	startContext context.Context // the context of the last start
 }
 
@@ -271,7 +272,7 @@ type sidecarCoreFakeStarter struct {
 func (starter *sidecarCoreFakeStarter) Language() string { return sidecar.LanguageTypeScript }
 
 // StartSidecar counts the start, keeps the handlers and the context, and returns the client or the scripted error.
-func (starter *sidecarCoreFakeStarter) StartSidecar(ctx context.Context, handlers sidecar.Handlers) (sidecar.Client, error) {
+func (starter *sidecarCoreFakeStarter) StartSidecar(ctx context.Context, handlers types.Handlers) (types.Client, error) {
 	starter.mutex.Lock()
 	starter.startCount++
 	startIndex := starter.startCount - 1
@@ -292,7 +293,7 @@ func (starter *sidecarCoreFakeStarter) startCalls() int {
 	return starter.startCount
 }
 
-func (starter *sidecarCoreFakeStarter) capturedHandlers() sidecar.Handlers {
+func (starter *sidecarCoreFakeStarter) capturedHandlers() types.Handlers {
 	starter.mutex.Lock()
 	defer starter.mutex.Unlock()
 	return starter.handlers
@@ -306,7 +307,7 @@ func (starter *sidecarCoreFakeStarter) capturedStartContext() context.Context {
 }
 
 // requireHandlers returns the captured handlers and stops the test when the adapter gave none.
-func (starter *sidecarCoreFakeStarter) requireHandlers(t *testing.T) sidecar.Handlers {
+func (starter *sidecarCoreFakeStarter) requireHandlers(t *testing.T) types.Handlers {
 	t.Helper()
 	handlers := starter.capturedHandlers()
 	if handlers.OnNotification == nil || handlers.OnRequest == nil {
@@ -348,13 +349,13 @@ func (decider *sidecarCoreRecordingDecider) recordedRequests() []sharedmodels.To
 // When failOnCall > 0, that call (1-based) returns testutil.ErrDiskFull and the event is not kept.
 type sidecarCoreRecordingSink struct {
 	mutex      sync.Mutex
-	events     []eventadapters.Event
+	events     []types.Event
 	failOnCall int
 	emitCalls  int
 }
 
 // Emit keeps the event, or fails on the call named by failOnCall.
-func (sink *sidecarCoreRecordingSink) Emit(event eventadapters.Event) error {
+func (sink *sidecarCoreRecordingSink) Emit(event types.Event) error {
 	sink.mutex.Lock()
 	defer sink.mutex.Unlock()
 	sink.emitCalls++
@@ -365,10 +366,10 @@ func (sink *sidecarCoreRecordingSink) Emit(event eventadapters.Event) error {
 	return nil
 }
 
-func (sink *sidecarCoreRecordingSink) recordedEvents() []eventadapters.Event {
+func (sink *sidecarCoreRecordingSink) recordedEvents() []types.Event {
 	sink.mutex.Lock()
 	defer sink.mutex.Unlock()
-	return append([]eventadapters.Event{}, sink.events...)
+	return append([]types.Event{}, sink.events...)
 }
 
 func (sink *sidecarCoreRecordingSink) emitCallCount() int {
@@ -382,7 +383,7 @@ type sidecarCoreFixture struct {
 	client  *sidecarCoreFakeClient
 	starter *sidecarCoreFakeStarter
 	decider *sidecarCoreRecordingDecider
-	adapter coreadapters.ClosableCoreAdapter
+	adapter types.ClosableCoreAdapter
 }
 
 // newSidecarCoreFixture builds the adapter under test. Change client fields before the first Run.
@@ -394,8 +395,8 @@ func newSidecarCoreFixture() *sidecarCoreFixture {
 }
 
 // sidecarCoreBuilderRequest is the builder run of the spec's §4.3 example.
-func sidecarCoreBuilderRequest() coreadapters.AgentRunRequest {
-	return coreadapters.AgentRunRequest{
+func sidecarCoreBuilderRequest() types.AgentRunRequest {
+	return types.AgentRunRequest{
 		RunID:            sidecarCoreTestRunID,
 		ProfileName:      sharedmodels.ProfileBuilder,
 		Prompt:           "Build node draft_post",
@@ -409,7 +410,7 @@ func sidecarCoreBuilderRequest() coreadapters.AgentRunRequest {
 }
 
 // sidecarCoreRequestWithID is the builder request with another run id.
-func sidecarCoreRequestWithID(runID string) coreadapters.AgentRunRequest {
+func sidecarCoreRequestWithID(runID string) types.AgentRunRequest {
 	request := sidecarCoreBuilderRequest()
 	request.RunID = runID
 	return request
@@ -495,14 +496,14 @@ func sidecarCoreOnlyAnswer(t *testing.T, client *sidecarCoreFakeClient) sidecarC
 }
 
 // sidecarCoreErrorEvents decodes the data of every error event, in order.
-func sidecarCoreErrorEvents(t *testing.T, events []eventadapters.Event) []eventadapters.ErrorData {
+func sidecarCoreErrorEvents(t *testing.T, events []types.Event) []types.ErrorData {
 	t.Helper()
-	errorEvents := []eventadapters.ErrorData{}
+	errorEvents := []types.ErrorData{}
 	for _, event := range events {
 		if event.Type != eventadapters.EventTypeError {
 			continue
 		}
-		var errorData eventadapters.ErrorData
+		var errorData types.ErrorData
 		decodeEventData(t, event, &errorData)
 		errorEvents = append(errorEvents, errorData)
 	}
@@ -510,28 +511,28 @@ func sidecarCoreErrorEvents(t *testing.T, events []eventadapters.Event) []eventa
 }
 
 // sidecarCoreLastRunFinished decodes the run_finished event, which must be the last event.
-func sidecarCoreLastRunFinished(t *testing.T, events []eventadapters.Event) eventadapters.RunFinishedData {
+func sidecarCoreLastRunFinished(t *testing.T, events []types.Event) types.RunFinishedData {
 	t.Helper()
 	if len(events) == 0 || events[len(events)-1].Type != eventadapters.EventTypeRunFinished {
 		t.Fatalf("expected run_finished as the last event, got %v", eventTypesOf(events))
 	}
-	var runFinished eventadapters.RunFinishedData
+	var runFinished types.RunFinishedData
 	decodeEventData(t, events[len(events)-1], &runFinished)
 	return runFinished
 }
 
 // sidecarCoreUsageEvent decodes the one usage event.
-func sidecarCoreUsageEvent(t *testing.T, events []eventadapters.Event) eventadapters.Usage {
+func sidecarCoreUsageEvent(t *testing.T, events []types.Event) types.Usage {
 	t.Helper()
 	for _, event := range events {
 		if event.Type == eventadapters.EventTypeUsage {
-			var usageData eventadapters.UsageData
+			var usageData types.UsageData
 			decodeEventData(t, event, &usageData)
 			return usageData.Usage
 		}
 	}
 	t.Fatalf("expected a usage event, got %v", eventTypesOf(events))
-	return eventadapters.Usage{}
+	return types.Usage{}
 }
 
 // sidecarCoreAssertInvalidInput checks err is ErrInvalidInput (exit 2) naming the field.
@@ -552,7 +553,7 @@ func sidecarCoreAssertInvalidInput(t *testing.T, err error, expectedField string
 // sidecarCoreAssertExitCode checks the error knows the expected exit code.
 func sidecarCoreAssertExitCode(t *testing.T, err error, expectedExitCode int) {
 	t.Helper()
-	var exitCoder sharederrors.ExitCoder
+	var exitCoder types.ExitCoder
 	if !errors.As(err, &exitCoder) {
 		t.Fatalf("expected an error with an exit code, got %v", err)
 	}

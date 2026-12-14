@@ -14,6 +14,7 @@ import (
 
 	"harness_cli/internal/adapters/processadapters"
 	"harness_cli/internal/apperrors/sharederrors"
+	"harness_cli/internal/types"
 )
 
 const (
@@ -25,19 +26,19 @@ const (
 // gitFakeProcessRunner records every request and answers each Run with the same result or error.
 // When no error is set and the context has ended, it returns the context's error like the real runner.
 type gitFakeProcessRunner struct {
-	requests []processadapters.ProcessRequest
-	result   processadapters.ProcessResult
+	requests []types.ProcessRequest
+	result   types.ProcessResult
 	err      error
 }
 
 // Run records the request and returns the canned answer.
-func (runner *gitFakeProcessRunner) Run(ctx context.Context, request processadapters.ProcessRequest) (processadapters.ProcessResult, error) {
+func (runner *gitFakeProcessRunner) Run(ctx context.Context, request types.ProcessRequest) (types.ProcessResult, error) {
 	runner.requests = append(runner.requests, request)
 	if runner.err != nil {
-		return processadapters.ProcessResult{}, runner.err
+		return types.ProcessResult{}, runner.err
 	}
 	if ctx.Err() != nil {
-		return processadapters.ProcessResult{}, ctx.Err()
+		return types.ProcessResult{}, ctx.Err()
 	}
 	return runner.result, nil
 }
@@ -48,8 +49,8 @@ func (runner *gitFakeProcessRunner) LookPath(program string) (string, error) {
 }
 
 // gitTestResult builds a process result from text.
-func gitTestResult(exitCode int, stdout string, stderr string) processadapters.ProcessResult {
-	return processadapters.ProcessResult{ExitCode: exitCode, Stdout: []byte(stdout), Stderr: []byte(stderr)}
+func gitTestResult(exitCode int, stdout string, stderr string) types.ProcessResult {
+	return types.ProcessResult{ExitCode: exitCode, Stdout: []byte(stdout), Stderr: []byte(stderr)}
 }
 
 // gitTestExpectCommandFailed checks that err is *ErrGitCommandFailed with the given fields and exit code 9.
@@ -130,7 +131,7 @@ func TestGitRunnerIsInsideRepositoryRunsRevParseInTheFolder(t *testing.T) {
 func TestGitRunnerIsInsideRepositoryRunsRevParseInTheFolderAnswerVariants(t *testing.T) {
 	testCases := []struct {
 		name           string
-		result         processadapters.ProcessResult
+		result         types.ProcessResult
 		expectedInside bool
 		expectedStderr string // the stderr text the error must carry; only used when an error is expected
 		expectError    bool
@@ -197,7 +198,7 @@ func TestGitRunnerIsInsideRepositoryReturnsErrorForAnUnclearAnswer(t *testing.T)
 	longStdout := strings.Repeat("x", 600)
 	testCases := []struct {
 		name             string
-		result           processadapters.ProcessResult
+		result           types.ProcessResult
 		expectedExitCode int
 		expectedStderr   string
 	}{

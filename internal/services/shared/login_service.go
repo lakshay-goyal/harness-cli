@@ -7,39 +7,25 @@ import (
 	"log/slog"
 	"strings"
 
-	"harness_cli/internal/adapters/openrouteradapters"
 	"harness_cli/internal/apperrors/sharederrors"
 	"harness_cli/internal/models/intakemodels"
 	"harness_cli/internal/models/sharedmodels"
-	"harness_cli/internal/repositories/sharedrepositories"
 	"harness_cli/internal/requests"
+	"harness_cli/internal/types"
 )
 
-// LoginService keeps the user's own OpenRouter API key. Forge has no shared key: every model call uses the key
-// saved here by `forge login` (ADR 0008).
-type LoginService interface {
-	// Login checks the key with OpenRouter and saves it only when OpenRouter accepts it.
-	Login(ctx context.Context, request requests.LoginRequest) (sharedmodels.Credentials, error)
-	// SavedOpenRouterAPIKey returns the saved key, or ErrNotLoggedIn when `forge login` was never run.
-	SavedOpenRouterAPIKey() (string, error)
-	// SavedAgentModel returns the model `forge login` saved, or sharedmodels.DefaultAgentModel when none is saved.
-	SavedAgentModel() string
-	// SavedFramework returns the framework `forge login` saved, or typescript when none (or an unknown one) is saved.
-	SavedFramework() string
-}
-
 type loginService struct {
-	credentialsRepository sharedrepositories.CredentialsRepository
-	keyChecker            openrouteradapters.KeyChecker
+	credentialsRepository types.CredentialsRepository
+	keyChecker            types.KeyChecker
 	logger                *slog.Logger
 }
 
 // NewLoginService is the factory for LoginService.
 func NewLoginService(
-	credentialsRepository sharedrepositories.CredentialsRepository,
-	keyChecker openrouteradapters.KeyChecker,
+	credentialsRepository types.CredentialsRepository,
+	keyChecker types.KeyChecker,
 	logger *slog.Logger,
-) LoginService {
+) types.LoginService {
 	return &loginService{
 		credentialsRepository: credentialsRepository,
 		keyChecker:            keyChecker,

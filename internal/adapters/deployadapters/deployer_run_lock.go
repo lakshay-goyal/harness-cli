@@ -6,6 +6,8 @@ import (
 	"io/fs"
 	"os"
 	"path/filepath"
+
+	"harness_cli/internal/types"
 )
 
 // runLockFilePermission is the mode of the run lock and takeover files.
@@ -14,27 +16,13 @@ const runLockFilePermission = 0o644
 // runLockTakeoverSuffix names the second lock file that guards a stale-lock takeover (S51 D20).
 const runLockTakeoverSuffix = ".takeover"
 
-// RunLock is the one-live-run lock file. It holds no staleness rule: the service decides what is stale.
-type RunLock interface {
-	// TryAcquire creates the lock with content; false means it is already held.
-	TryAcquire(content []byte) (bool, error)
-	// ReadHolder returns the lock content; fs.ErrNotExist when the lock is free.
-	ReadHolder() ([]byte, error)
-	// Release removes the lock; a missing lock is not an error.
-	Release() error
-	// ReplaceStale takes <lockPath>.takeover (exclusive create; held → false), re-reads the lock, and only when it is
-	// byte-equal to expectedHolder removes it and exclusive-creates it with content. The takeover file it made is
-	// removed on every path.
-	ReplaceStale(expectedHolder, content []byte) (bool, error)
-}
-
 // fileRunLock is a RunLock on an exclusive-create file.
 type fileRunLock struct {
 	lockPath string
 }
 
 // NewFileRunLock returns a RunLock on lockPath. The folder is created when the lock is first taken.
-func NewFileRunLock(lockPath string) RunLock {
+func NewFileRunLock(lockPath string) types.RunLock {
 	return &fileRunLock{lockPath: lockPath}
 }
 

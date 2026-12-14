@@ -10,32 +10,16 @@ import (
 	"harness_cli/internal/apperrors/intakeerrors"
 	"harness_cli/internal/models/intakemodels"
 	"harness_cli/internal/models/sharedmodels"
-	"harness_cli/internal/repositories/intakerepositories"
+	"harness_cli/internal/types"
 )
 
-// IntentService reads, describes, checks and hashes the Intent Contract in .forge/intent.yaml.
-type IntentService interface {
-	// GetIntent loads the saved contract.
-	GetIntent() (*intakemodels.IntentContract, error)
-	// DescribeIntent loads the contract and adds its location, content hash and whether a signature still matches.
-	DescribeIntent() (intakemodels.IntentDescription, error)
-	// ValidateIntent loads the contract and checks every rule; with problems the error is ErrIntentInvalid.
-	ValidateIntent() ([]sharedmodels.ValidationProblem, error)
-	// CheckIntentFile loads the contract once, checks every rule and hashes that same contract (`forge intent validate`).
-	CheckIntentFile() (intakemodels.IntentCheck, error)
-	// CheckIntent runs every rule on a contract in memory (intake calls it before saving).
-	CheckIntent(intent *intakemodels.IntentContract) []sharedmodels.ValidationProblem
-	// IntentHash returns the SHA-256 content hash of the contract without its signature.
-	IntentHash(intent *intakemodels.IntentContract) (string, error)
-}
-
 type intentService struct {
-	intentRepository intakerepositories.IntentRepository
+	intentRepository types.IntentRepository
 	logger           *slog.Logger
 }
 
 // NewIntentService is the factory for IntentService. Every dependency is passed in, so tests can use memory storage.
-func NewIntentService(intentRepository intakerepositories.IntentRepository, logger *slog.Logger) IntentService {
+func NewIntentService(intentRepository types.IntentRepository, logger *slog.Logger) types.IntentService {
 	return &intentService{
 		intentRepository: intentRepository,
 		logger:           logger,

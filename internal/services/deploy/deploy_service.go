@@ -20,10 +20,8 @@ import (
 
 	compiletarget "harness_cli/compile-target"
 	"harness_cli/internal/adapters/deployadapters"
-	"harness_cli/internal/adapters/processadapters"
 	"harness_cli/internal/apperrors/builderrors"
 	"harness_cli/internal/apperrors/deployerrors"
-	"harness_cli/internal/apperrors/sharederrors"
 	"harness_cli/internal/cron"
 	"harness_cli/internal/models/buildmodels"
 	"harness_cli/internal/models/deploymodels"
@@ -31,12 +29,10 @@ import (
 	"harness_cli/internal/models/intakemodels"
 	"harness_cli/internal/models/sharedmodels"
 	"harness_cli/internal/models/verifymodels"
-	"harness_cli/internal/repositories/deployrepositories"
 	"harness_cli/internal/services/build"
-	"harness_cli/internal/services/design"
 	"harness_cli/internal/services/intake"
 	"harness_cli/internal/services/shared"
-	"harness_cli/internal/storage"
+	"harness_cli/internal/types"
 )
 
 // Named limits and formats of deploy and runs (S51 §4.4).
@@ -126,77 +122,30 @@ var liveRunPythonArguments = []string{pythonExportEntryFile, "--run-once", "--ru
 // pythonExportEntryFile is the entry file of a python, crewai or langgraph export.
 const pythonExportEntryFile = "main.py"
 
-// DeployService installs the workflow in the local scheduler and runs it (S51).
-type DeployService interface {
-	// Deploy installs one scheduler entry and saves a canary deployment (`forge deploy`).
-	Deploy(ctx context.Context, target string) (*deploymodels.Deployment, error)
-	// Undeploy removes the scheduler entry and marks the deployment undeployed (`forge undeploy`).
-	Undeploy(ctx context.Context) (*deploymodels.Deployment, error)
-	// StartRun runs the workflow once; scheduled runs only when a fire time is due (`forge runs start`).
-	StartRun(ctx context.Context, scheduled bool) (deploymodels.RunOutcome, error)
-	// DecideRun approves or rejects a waiting run's approval and resumes the run (`forge approve` / `forge reject`).
-	DecideRun(ctx context.Context, decision deploymodels.ApprovalDecision) (deploymodels.RunOutcome, error)
-}
-
-// DeployDependencies are the services, repositories and adapters the deploy service uses.
-type DeployDependencies struct {
-	PhaseService         shared.PhaseService
-	IntentService        intake.IntentService
-	SpecService          design.SpecService
-	ApprovalService      ApprovalService
-	DeploymentRepository deployrepositories.DeploymentRepository
-	RunRepository        deployrepositories.RunRepository
-	Deployer             deployadapters.Deployer
-	NodeRunner           processadapters.NodeRunner
-	PythonRunner         processadapters.NodeRunner // the same program runner, started with python (D1671)
-	ProcessRunner        processadapters.ProcessRunner
-	RunLock              deployadapters.RunLock
-	ProjectFileStore     storage.FileStore    // to check src/main.ts
-	SecretScanner        shared.SecretScanner // S13
-	LoginService         shared.LoginService  // ADR 0008: a workflow that calls a model needs the user's key
-	// SecretEnvFileService adds the filled .env values to a live run's environment (feature 006). nil: the run sees
-	// Forge's own environment only.
-	SecretEnvFileService build.SecretEnvFileService
-	Logger               *slog.Logger
-	CurrentTime          func() time.Time
-	RandomSource         io.Reader // crypto/rand.Reader in production; run ids use NewLiveRunID
-}
-
-// DeploySettings are the absolute folders and programs deploy writes into the scheduler entry.
-type DeploySettings struct {
-	ForgeDirectory, ProjectDirectory string // absolute
-	ForgeExecutable                  string // absolute
-	NodeCommand                      string // S34 NodeConfig value, resolved with LookPath at deploy
-	PythonCommand                    string // FORGE_PYTHON_COMMAND, resolved with LookPath at deploy of a python-family export
-	RunTimeout                       time.Duration
-	MachineZone                      *time.Location // time.Local in production
-	BaseEnvironment                  []string       // os.Environ() from config
-}
-
 type deployService struct {
-	phaseService         shared.PhaseService
-	intentService        intake.IntentService
-	specService          design.SpecService
-	approvalService      ApprovalService
-	deploymentRepository deployrepositories.DeploymentRepository
-	runRepository        deployrepositories.RunRepository
-	deployer             deployadapters.Deployer
-	nodeRunner           processadapters.NodeRunner
-	pythonRunner         processadapters.NodeRunner
-	processRunner        processadapters.ProcessRunner
-	runLock              deployadapters.RunLock
-	projectFileStore     storage.FileStore
-	secretScanner        shared.SecretScanner
-	loginService         shared.LoginService
-	secretEnvFileService build.SecretEnvFileService
+	phaseService         types.PhaseService
+	intentService        types.IntentService
+	specService          types.SpecService
+	approvalService      types.ApprovalService
+	deploymentRepository types.DeploymentRepository
+	runRepository        types.RunRepository
+	deployer             types.Deployer
+	nodeRunner           types.NodeRunner
+	pythonRunner         types.NodeRunner
+	processRunner        types.ProcessRunner
+	runLock              types.RunLock
+	projectFileStore     types.FileStore
+	secretScanner        types.SecretScanner
+	loginService         types.LoginService
+	secretEnvFileService types.SecretEnvFileService
 	logger               *slog.Logger
 	currentTime          func() time.Time
 	randomSource         io.Reader
-	settings             DeploySettings
+	settings             types.DeploySettings
 }
 
 // NewDeployService is the factory for DeployService.
-func NewDeployService(dependencies DeployDependencies, settings DeploySettings) DeployService {
+func NewDeployService(dependencies types.DeployDependencies, settings types.DeploySettings) types.DeployService {
 	if settings.MachineZone == nil {
 		settings.MachineZone = time.Local
 	}
@@ -330,41 +279,41 @@ func (service *deployService) guardDeployCanStart(target string) error {
 
 // loadDeployableSpec loads the spec and its schedule, then refuses a workflow with model calls while no OpenRouter
 // key is saved (ADR 0008).
-func (service *deployService) loadDeployableSpec(intent *intakemodels.IntentContract) (*designmodels.WorkflowSpec, cron.Schedule, *time.Location, error) {
+func (service *deployService) loadDeployableSpec(intent *intakemodels.IntentContract) (*designmodels.WorkflowSpec, types.Schedule, *time.Location, error) {
 	spec, schedule, workflowZone, err := service.loadSpecAndSchedule(intent)
 	if err != nil {
-		return nil, cron.Schedule{}, nil, err
+		return nil, types.Schedule{}, nil, err
 	}
 	if err := service.guardLoggedInWhenSpecCallsAModel(spec); err != nil {
-		return nil, cron.Schedule{}, nil, err
+		return nil, types.Schedule{}, nil, err
 	}
 	return spec, schedule, workflowZone, nil
 }
 
 // loadSpecAndSchedule loads the spec and turns its trigger into a schedule and a time zone.
-func (service *deployService) loadSpecAndSchedule(intent *intakemodels.IntentContract) (*designmodels.WorkflowSpec, cron.Schedule, *time.Location, error) {
+func (service *deployService) loadSpecAndSchedule(intent *intakemodels.IntentContract) (*designmodels.WorkflowSpec, types.Schedule, *time.Location, error) {
 	spec, err := service.specService.GetSpec(designmodels.DefaultSpecPath)
 	if err != nil {
-		return nil, cron.Schedule{}, nil, err
+		return nil, types.Schedule{}, nil, err
 	}
 	schedule, workflowZone, err := deployScheduleOfSpec(spec, intent)
 	if err != nil {
-		return nil, cron.Schedule{}, nil, err
+		return nil, types.Schedule{}, nil, err
 	}
 	return spec, schedule, workflowZone, nil
 }
 
 // buildEntryAndDeployment builds the scheduler entry (every path in it checked) and the canary deployment.
-func (service *deployService) buildEntryAndDeployment(intent *intakemodels.IntentContract, spec *designmodels.WorkflowSpec, schedule cron.Schedule, workflowZone *time.Location, project RunnableProject) (deployadapters.SchedulerEntry, *deploymodels.Deployment, error) {
+func (service *deployService) buildEntryAndDeployment(intent *intakemodels.IntentContract, spec *designmodels.WorkflowSpec, schedule types.Schedule, workflowZone *time.Location, project types.RunnableProject) (types.SchedulerEntry, *deploymodels.Deployment, error) {
 	entry, err := service.buildSchedulerEntry(schedule, workflowZone, project)
 	if err != nil {
-		return deployadapters.SchedulerEntry{}, nil, err
+		return types.SchedulerEntry{}, nil, err
 	}
 	deployment, err := service.newCanaryDeployment(intent, spec, schedule, workflowZone, entry)
 	if err != nil {
-		return deployadapters.SchedulerEntry{}, nil, err
+		return types.SchedulerEntry{}, nil, err
 	}
-	deployment.Framework = deployedFramework(project.framework)
+	deployment.Framework = deployedFramework(project.Framework)
 	return entry, deployment, nil
 }
 
@@ -573,7 +522,7 @@ func CanaryRunsRequired(intent *intakemodels.IntentContract) int {
 // PlanSchedule chooses what to install. When both zones keep the same UTC offset for the next year the scheduler
 // fires at the schedule's own times (calendar); otherwise, or when launchd would need no or too many intervals, it
 // fires every minute and Forge filters the fire times itself (minute_tick, D08).
-func PlanSchedule(schedule cron.Schedule, workflowZone, machineZone *time.Location, now time.Time) (mode string, crontabFields string, intervals []deployadapters.CalendarInterval) {
+func PlanSchedule(schedule types.Schedule, workflowZone, machineZone *time.Location, now time.Time) (mode string, crontabFields string, intervals []types.CalendarInterval) {
 	if !zonesKeepTheSameOffset(workflowZone, machineZone, now) {
 		return deploymodels.ScheduleModeMinuteTick, minuteTickCrontabFields, nil
 	}
@@ -600,9 +549,9 @@ func (service *deployService) loadIntentAllowedToDeploy() (*intakemodels.IntentC
 
 // deployScheduleOfSpec parses the trigger's schedule (cron, else every) and loads its zone (tz, else the owner's zone).
 // The S10 errors come back unchanged.
-func deployScheduleOfSpec(spec *designmodels.WorkflowSpec, intent *intakemodels.IntentContract) (cron.Schedule, *time.Location, error) {
+func deployScheduleOfSpec(spec *designmodels.WorkflowSpec, intent *intakemodels.IntentContract) (types.Schedule, *time.Location, error) {
 	if err := guardDeployTrigger(spec); err != nil {
-		return cron.Schedule{}, nil, err
+		return types.Schedule{}, nil, err
 	}
 	scheduleText := spec.Trigger.Cron
 	if scheduleText == "" {
@@ -610,7 +559,7 @@ func deployScheduleOfSpec(spec *designmodels.WorkflowSpec, intent *intakemodels.
 	}
 	schedule, err := cron.Parse(scheduleText)
 	if err != nil {
-		return cron.Schedule{}, nil, err
+		return types.Schedule{}, nil, err
 	}
 	zoneName := spec.Trigger.Timezone
 	if zoneName == "" {
@@ -618,43 +567,36 @@ func deployScheduleOfSpec(spec *designmodels.WorkflowSpec, intent *intakemodels.
 	}
 	workflowZone, err := cron.LoadZone(zoneName)
 	if err != nil {
-		return cron.Schedule{}, nil, err
+		return types.Schedule{}, nil, err
 	}
 	return schedule, workflowZone, nil
 }
 
-// RunnableProject is what a scheduled run starts: the framework picked in intake and the absolute programs.
-type RunnableProject struct {
-	framework  string
-	NodePath   string
-	PythonPath string // "" unless the framework's export is a Python project
-}
-
 // findRunnableProject returns the absolute path of node (it goes into the scheduler entry), checks that the project
 // folder holds the compiled src/main.ts, and for a framework export also finds its program and entry file.
-func (service *deployService) findRunnableProject(intent *intakemodels.IntentContract) (RunnableProject, error) {
-	project := RunnableProject{framework: intake.FrameworkOf(intent)}
-	if !intake.IsKnownFramework(project.framework) {
-		service.logger.Error("the picked framework is unknown", "framework", project.framework)
-		return RunnableProject{}, builderrors.NewErrUnknownFramework(project.framework, intake.KnownFrameworks())
+func (service *deployService) findRunnableProject(intent *intakemodels.IntentContract) (types.RunnableProject, error) {
+	project := types.RunnableProject{Framework: intake.FrameworkOf(intent)}
+	if !intake.IsKnownFramework(project.Framework) {
+		service.logger.Error("the picked framework is unknown", "framework", project.Framework)
+		return types.RunnableProject{}, builderrors.NewErrUnknownFramework(project.Framework, intake.KnownFrameworks())
 	}
 	nodePath, err := service.processRunner.LookPath(service.settings.NodeCommand)
 	if err != nil {
-		return RunnableProject{}, deployerrors.NewErrDeployDependencyUnavailable(deployNodeProgramName, deployNodeNotFoundReason, err)
+		return types.RunnableProject{}, deployerrors.NewErrDeployDependencyUnavailable(deployNodeProgramName, deployNodeNotFoundReason, err)
 	}
 	project.NodePath = nodePath
 	if err := service.guardCompiledProjectExists(); err != nil {
-		return RunnableProject{}, err
+		return types.RunnableProject{}, err
 	}
-	if err := service.guardFrameworkExportExists(project.framework); err != nil {
-		return RunnableProject{}, err
+	if err := service.guardFrameworkExportExists(project.Framework); err != nil {
+		return types.RunnableProject{}, err
 	}
-	if !intake.IsPythonFamilyFramework(project.framework) {
+	if !intake.IsPythonFamilyFramework(project.Framework) {
 		return project, nil
 	}
 	pythonPath, err := service.processRunner.LookPath(service.settings.PythonCommand)
 	if err != nil {
-		return RunnableProject{}, deployerrors.NewErrDeployDependencyUnavailable(deployPythonProgramName, deployPythonNotFoundReason, err)
+		return types.RunnableProject{}, deployerrors.NewErrDeployDependencyUnavailable(deployPythonProgramName, deployPythonNotFoundReason, err)
 	}
 	project.PythonPath = pythonPath
 	return project, nil
@@ -662,7 +604,7 @@ func (service *deployService) findRunnableProject(intent *intakemodels.IntentCon
 
 // buildSchedulerEntry builds the entry: absolute paths, a minimal PATH, the log file and no secret value (R08, D07).
 // A line break, carriage return or NUL in any path is ErrInvalidInput field path (R12).
-func (service *deployService) buildSchedulerEntry(schedule cron.Schedule, workflowZone *time.Location, project RunnableProject) (deployadapters.SchedulerEntry, error) {
+func (service *deployService) buildSchedulerEntry(schedule types.Schedule, workflowZone *time.Location, project types.RunnableProject) (types.SchedulerEntry, error) {
 	mode, crontabFields, intervals := PlanSchedule(schedule, workflowZone, service.settings.MachineZone, service.currentTime())
 	environment := []string{
 		deployForgeDirectoryEnvironmentName + "=" + service.settings.ForgeDirectory,
@@ -674,7 +616,7 @@ func (service *deployService) buildSchedulerEntry(schedule cron.Schedule, workfl
 		environment = append(environment, deployPythonCommandEnvironmentName+"="+project.PythonPath)
 	}
 	sort.Strings(environment)
-	entry := deployadapters.SchedulerEntry{
+	entry := types.SchedulerEntry{
 		ID:                DeployEntryID(service.settings.ForgeDirectory),
 		Schedule:          crontabFields,
 		ScheduleMode:      mode,
@@ -685,13 +627,13 @@ func (service *deployService) buildSchedulerEntry(schedule cron.Schedule, workfl
 		LogPath:           filepath.Join(service.settings.ForgeDirectory, deploySchedulerLogFile),
 	}
 	if err := deployadapters.CheckSchedulerEntry(entry); err != nil {
-		return deployadapters.SchedulerEntry{}, err
+		return types.SchedulerEntry{}, err
 	}
 	return entry, nil
 }
 
 // SchedulerSearchPath is node's folder, python's folder when it is another one, then the system folders.
-func SchedulerSearchPath(project RunnableProject) string {
+func SchedulerSearchPath(project types.RunnableProject) string {
 	searchPath := filepath.Dir(project.NodePath)
 	if project.PythonPath != "" && filepath.Dir(project.PythonPath) != searchPath {
 		searchPath += ":" + filepath.Dir(project.PythonPath)
@@ -705,7 +647,7 @@ func (service *deployService) scheduledRunCommand() []string {
 }
 
 // newCanaryDeployment builds the deployment.json of a fresh deploy: status canary, counters at 0.
-func (service *deployService) newCanaryDeployment(intent *intakemodels.IntentContract, spec *designmodels.WorkflowSpec, schedule cron.Schedule, workflowZone *time.Location, entry deployadapters.SchedulerEntry) (*deploymodels.Deployment, error) {
+func (service *deployService) newCanaryDeployment(intent *intakemodels.IntentContract, spec *designmodels.WorkflowSpec, schedule types.Schedule, workflowZone *time.Location, entry types.SchedulerEntry) (*deploymodels.Deployment, error) {
 	specHash, err := service.specService.SpecHash(spec)
 	if err != nil {
 		return nil, err
@@ -765,7 +707,7 @@ func (service *deployService) schedulerError(operation string, err error) error 
 		detail := fmt.Sprintf("exit %d: %q", programError.ExitCode, programError.Stderr)
 		return deployerrors.NewErrSchedulerFailed(schedulerName, operation, detail, err)
 	}
-	var typedError sharederrors.ExitCoder
+	var typedError types.ExitCoder
 	if errors.As(err, &typedError) {
 		return err
 	}
@@ -1129,9 +1071,9 @@ func (service *deployService) runNodeOnce(ctx context.Context, run liveRun, trig
 // exports/<framework> for python, crewai and langgraph; `node src/main.ts --run-once --run-id <id>` in
 // exports/agent-sdk for the Agent SDK; and the verified TypeScript project for typescript and n8n (an n8n export
 // runs inside n8n, not under Forge's scheduler).
-func (service *deployService) liveRunProgram(framework string, run liveRun) (processadapters.NodeRunner, processadapters.NodeRunRequest) {
+func (service *deployService) liveRunProgram(framework string, run liveRun) (types.NodeRunner, types.NodeRunRequest) {
 	runID := run.runID
-	request := processadapters.NodeRunRequest{
+	request := types.NodeRunRequest{
 		Directory:   service.settings.ProjectDirectory,
 		Arguments:   append(append([]string{}, liveRunNodeArguments...), runID),
 		Environment: service.runEnvironment(run.secrets.Variables),
@@ -1188,7 +1130,7 @@ func liveRunNodeStartFailure(ctx context.Context, err error) (liveRunResult, err
 
 // liveRunResultOfNode reads the run's status from the last non-blank stdout line (S34 RunSummary) when it is this run's
 // summary, else from the exit code: 0 succeeded, 3 waiting_approval, anything else failed (R22).
-func liveRunResultOfNode(runID string, nodeResult processadapters.NodeRunResult) liveRunResult {
+func liveRunResultOfNode(runID string, nodeResult types.NodeRunResult) liveRunResult {
 	exitCode := nodeResult.ExitCode
 	summary, found := lastLiveRunSummary(nodeResult.Stdout)
 	if found && summary.RunID == runID && isLiveRunSummaryStatus(summary.Status) {
@@ -1228,7 +1170,7 @@ func isLiveRunSummaryStatus(status string) bool {
 
 // saveRunOutput appends the attempt's header and its stdout and stderr to runs/<id>/output.log, with the run's .env
 // values and every literal secret S13 finds redacted.
-func (service *deployService) saveRunOutput(run liveRun, trigger string, attemptStartedAt time.Time, nodeResult processadapters.NodeRunResult) error {
+func (service *deployService) saveRunOutput(run liveRun, trigger string, attemptStartedAt time.Time, nodeResult types.NodeRunResult) error {
 	header := fmt.Sprintf(outputHeaderFormat, trigger, attemptStartedAt.UTC().Format(time.RFC3339), nodeResult.ExitCode)
 	text := header + deployOutputWithTrailingNewline(string(nodeResult.Stdout)) + deployOutputWithTrailingNewline(string(nodeResult.Stderr))
 	text = build.RedactSecretValues(text, run.secrets.SecretValues)
@@ -1401,7 +1343,7 @@ func zonesKeepTheSameOffset(workflowZone, machineZone *time.Location, now time.T
 // calendarIntervalsOf expands a schedule into launchd intervals: a full field is left out, the other fields are
 // multiplied, and two restricted day fields give the union of both (cron's OR rule). It returns nil when every field
 // is full (every minute) or when there would be more than 256 intervals.
-func calendarIntervalsOf(schedule cron.Schedule) []deployadapters.CalendarInterval {
+func calendarIntervalsOf(schedule types.Schedule) []types.CalendarInterval {
 	months := calendarFieldValues(schedule.Months, calendarMonthsInYear)
 	dayChoices := calendarDayChoices(schedule)
 	hours := calendarFieldValues(schedule.Hours, calendarHoursInDay)
@@ -1409,17 +1351,17 @@ func calendarIntervalsOf(schedule cron.Schedule) []deployadapters.CalendarInterv
 	if len(months)*len(dayChoices)*len(hours)*len(minutes) > maxCalendarIntervals {
 		return nil
 	}
-	intervals := []deployadapters.CalendarInterval{}
+	intervals := []types.CalendarInterval{}
 	for _, month := range months {
 		for _, dayChoice := range dayChoices {
 			for _, hour := range hours {
 				for _, minute := range minutes {
-					intervals = append(intervals, deployadapters.CalendarInterval{Month: month, Day: dayChoice.Day, Weekday: dayChoice.Weekday, Hour: hour, Minute: minute})
+					intervals = append(intervals, types.CalendarInterval{Month: month, Day: dayChoice.Day, Weekday: dayChoice.Weekday, Hour: hour, Minute: minute})
 				}
 			}
 		}
 	}
-	if len(intervals) == 1 && intervals[0] == (deployadapters.CalendarInterval{}) {
+	if len(intervals) == 1 && intervals[0] == (types.CalendarInterval{}) {
 		return nil
 	}
 	sortCalendarIntervals(intervals)
@@ -1440,26 +1382,26 @@ func calendarFieldValues(values []int, fullCount int) []*int {
 
 // calendarDayChoices returns the day part of the intervals: restricted days of the month, restricted weekdays, both
 // (as a union), or one "any day" choice.
-func calendarDayChoices(schedule cron.Schedule) []deployadapters.CalendarInterval {
-	dayChoices := []deployadapters.CalendarInterval{}
+func calendarDayChoices(schedule types.Schedule) []types.CalendarInterval {
+	dayChoices := []types.CalendarInterval{}
 	if schedule.DayOfMonthRestricted {
 		for _, day := range schedule.DaysOfMonth {
-			dayChoices = append(dayChoices, deployadapters.CalendarInterval{Day: calendarValuePointer(day)})
+			dayChoices = append(dayChoices, types.CalendarInterval{Day: calendarValuePointer(day)})
 		}
 	}
 	if schedule.DayOfWeekRestricted {
 		for _, weekday := range schedule.DaysOfWeek {
-			dayChoices = append(dayChoices, deployadapters.CalendarInterval{Weekday: calendarValuePointer(weekday)})
+			dayChoices = append(dayChoices, types.CalendarInterval{Weekday: calendarValuePointer(weekday)})
 		}
 	}
 	if len(dayChoices) == 0 {
-		dayChoices = append(dayChoices, deployadapters.CalendarInterval{})
+		dayChoices = append(dayChoices, types.CalendarInterval{})
 	}
 	return dayChoices
 }
 
 // sortCalendarIntervals orders intervals by (Month, Day, Weekday, Hour, Minute), "any" first.
-func sortCalendarIntervals(intervals []deployadapters.CalendarInterval) {
+func sortCalendarIntervals(intervals []types.CalendarInterval) {
 	sort.SliceStable(intervals, func(first, second int) bool {
 		firstKey := calendarSortKey(intervals[first])
 		secondKey := calendarSortKey(intervals[second])
@@ -1473,7 +1415,7 @@ func sortCalendarIntervals(intervals []deployadapters.CalendarInterval) {
 }
 
 // calendarSortKey is an interval as five numbers, with -1 for "any".
-func calendarSortKey(interval deployadapters.CalendarInterval) [5]int {
+func calendarSortKey(interval types.CalendarInterval) [5]int {
 	return [5]int{
 		calendarValueOrAny(interval.Month), calendarValueOrAny(interval.Day), calendarValueOrAny(interval.Weekday),
 		calendarValueOrAny(interval.Hour), calendarValueOrAny(interval.Minute),
@@ -1497,7 +1439,7 @@ func calendarValuePointer(value int) *int {
 
 // savingDeployFilesError logs a failed write of a deploy file and wraps it in ErrSavingDeployment.
 func savingDeployFilesError(logger *slog.Logger, err error) error {
-	var typedError sharederrors.ExitCoder
+	var typedError types.ExitCoder
 	if errors.As(err, &typedError) {
 		return err
 	}

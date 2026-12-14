@@ -9,7 +9,7 @@ import (
 
 	"harness_cli/internal/apperrors/deployerrors"
 	"harness_cli/internal/models/deploymodels"
-	"harness_cli/internal/storage"
+	"harness_cli/internal/types"
 )
 
 // The approvals folder and its file extension (S27 §4.6).
@@ -25,22 +25,12 @@ var knownApprovalStatuses = []string{
 	deploymodels.ApprovalStatusPending, deploymodels.ApprovalStatusApproved, deploymodels.ApprovalStatusRejected, deploymodels.ApprovalStatusTimedOut,
 }
 
-// ApprovalRepository loads and saves approvals/<run-id>.json.
-type ApprovalRepository interface {
-	// FindApprovalFile returns an fs.ErrNotExist error when the run asked for no approval.
-	FindApprovalFile(runID string) (*deploymodels.ApprovalFile, error)
-	// SaveApprovalFile writes the file atomically with the entries sorted by node_id.
-	SaveApprovalFile(file *deploymodels.ApprovalFile) error
-	// ListApprovalRunIDs returns the run ids of every *.json file in approvals/, sorted.
-	ListApprovalRunIDs() ([]string, error)
-}
-
 type approvalRepository struct {
-	fileStore storage.FileStore
+	fileStore types.FileStore
 }
 
 // NewApprovalRepository creates an ApprovalRepository on top of any FileStore.
-func NewApprovalRepository(fileStore storage.FileStore) ApprovalRepository {
+func NewApprovalRepository(fileStore types.FileStore) types.ApprovalRepository {
 	return &approvalRepository{fileStore: fileStore}
 }
 

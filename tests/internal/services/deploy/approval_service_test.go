@@ -8,6 +8,7 @@ import (
 	"testing"
 
 	deploy "harness_cli/internal/services/deploy"
+	"harness_cli/internal/types"
 
 	"harness_cli/internal/apperrors/deployerrors"
 	"harness_cli/internal/apperrors/sharederrors"
@@ -54,7 +55,7 @@ func deployApprovalTestStore(t *testing.T) *deployCountingFileStore {
 }
 
 // deployNewApprovalService builds the real approval service on the store with the fixed clock.
-func deployNewApprovalService(fileStore storage.FileStore) deploy.ApprovalService {
+func deployNewApprovalService(fileStore types.FileStore) types.ApprovalService {
 	return deploy.NewApprovalService(deployrepositories.NewApprovalRepository(fileStore), deployFakeSecretScanner{}, testutil.DiscardLogger(), testutil.FixedClock())
 }
 
@@ -325,58 +326,58 @@ func TestApprovalStorageFailuresReturnTypedErrors(t *testing.T) {
 	approveRunA := deploymodels.ApprovalDecision{RunID: deployApprovalRunA, NodeID: "approve", Decision: deploymodels.ApprovalStatusApproved, DecidedBy: "cli"}
 	testCases := []struct {
 		name              string
-		fileStore         func(t *testing.T) storage.FileStore
-		action            func(approvalService deploy.ApprovalService) error
+		fileStore         func(t *testing.T) types.FileStore
+		action            func(approvalService types.ApprovalService) error
 		expectSavingError bool
 	}{
 		{name: "list fails",
-			fileStore: func(t *testing.T) storage.FileStore {
+			fileStore: func(t *testing.T) types.FileStore {
 				t.Helper()
 				return testutil.FailingFileStore{}
 			},
-			action: func(approvalService deploy.ApprovalService) error {
+			action: func(approvalService types.ApprovalService) error {
 				_, err := approvalService.ListPendingApprovals()
 				return err
 			}},
 		{name: "list finds a file it cannot read",
-			fileStore: func(t *testing.T) storage.FileStore {
+			fileStore: func(t *testing.T) types.FileStore {
 				t.Helper()
 
 				return deployUnreadableFileStore{MemoryFileStore: deployApprovalTestStore(t).MemoryFileStore}
 			},
-			action: func(approvalService deploy.ApprovalService) error {
+			action: func(approvalService types.ApprovalService) error {
 				_, err := approvalService.ListPendingApprovals()
 				return err
 			}},
 		{name: "decide cannot read the file",
-			fileStore: func(t *testing.T) storage.FileStore {
+			fileStore: func(t *testing.T) types.FileStore {
 				t.Helper()
 
 				return deployUnreadableFileStore{MemoryFileStore: deployApprovalTestStore(t).MemoryFileStore}
 			},
-			action: func(approvalService deploy.ApprovalService) error {
+			action: func(approvalService types.ApprovalService) error {
 				_, err := approvalService.DecideApproval(approveRunA)
 				return err
 			}},
 		{name: "decide cannot save the file",
-			fileStore: func(t *testing.T) storage.FileStore {
+			fileStore: func(t *testing.T) types.FileStore {
 				t.Helper()
 
 				return &deployPathFailingFileStore{MemoryFileStore: deployApprovalTestStore(t).MemoryFileStore,
 					failingWritePath: "approvals/" + deployApprovalRunA + ".json"}
 			},
-			action: func(approvalService deploy.ApprovalService) error {
+			action: func(approvalService types.ApprovalService) error {
 				_, err := approvalService.DecideApproval(approveRunA)
 				return err
 			},
 			expectSavingError: true},
 		{name: "pending node ids cannot read the file",
-			fileStore: func(t *testing.T) storage.FileStore {
+			fileStore: func(t *testing.T) types.FileStore {
 				t.Helper()
 
 				return deployUnreadableFileStore{MemoryFileStore: deployApprovalTestStore(t).MemoryFileStore}
 			},
-			action: func(approvalService deploy.ApprovalService) error {
+			action: func(approvalService types.ApprovalService) error {
 				_, err := approvalService.PendingNodeIDs(deployApprovalRunA)
 				return err
 			}},

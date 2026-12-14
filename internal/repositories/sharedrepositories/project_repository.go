@@ -6,27 +6,18 @@ import (
 
 	"harness_cli/internal/apperrors/sharederrors"
 	"harness_cli/internal/models/sharedmodels"
-	"harness_cli/internal/storage"
+	"harness_cli/internal/types"
 )
 
 // ProjectStateFileName is where the project state lives inside the forge folder.
 const ProjectStateFileName = "state.json"
 
-// ProjectRepository saves and loads the project state file.
-type ProjectRepository interface {
-	SaveProjectState(state *sharedmodels.ProjectState) error
-	FindProjectState() (*sharedmodels.ProjectState, error)
-	ProjectStateExists() (bool, error)
-	// StorageLocation says where the state is kept (used in error messages).
-	StorageLocation() string
-}
-
 type projectRepository struct {
-	fileStore storage.FileStore
+	fileStore types.FileStore
 }
 
 // NewProjectRepository creates a ProjectRepository on top of any FileStore.
-func NewProjectRepository(fileStore storage.FileStore) ProjectRepository {
+func NewProjectRepository(fileStore types.FileStore) types.ProjectRepository {
 	return &projectRepository{fileStore: fileStore}
 }
 

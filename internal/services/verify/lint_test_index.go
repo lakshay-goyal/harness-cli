@@ -11,28 +11,21 @@ import (
 	"harness_cli/internal/apperrors/sharederrors"
 	"harness_cli/internal/models/designmodels"
 	"harness_cli/internal/models/sharedmodels"
-	"harness_cli/internal/repositories/verifyrepositories"
 	"harness_cli/internal/services/build"
 	"harness_cli/internal/services/design"
-	"harness_cli/internal/services/shared"
-	"harness_cli/internal/storage"
+	"harness_cli/internal/types"
 )
-
-// LintBuildStateReader reads the project state. PhaseService satisfies it.
-type LintBuildStateReader interface {
-	CurrentState() (*sharedmodels.ProjectState, error)
-}
 
 // lintBuildStateReader gives S84's lint the project state, and treats "no project yet" as "not built yet".
 // Before wave 12, `forge lint` worked in a folder with a spec and no project; this keeps that (S85 E10).
 // Any other failure to read the state is still an error.
 type lintBuildStateReader struct {
-	phaseService shared.PhaseService
+	phaseService types.PhaseService
 }
 
 // NewLintBuildStateReader returns the state reader `forge lint` uses: the project state, or an empty state (build
 // not done) when there is no project yet.
-func NewLintBuildStateReader(phaseService shared.PhaseService) LintBuildStateReader {
+func NewLintBuildStateReader(phaseService types.PhaseService) types.LintBuildStateReader {
 	return lintBuildStateReader{phaseService: phaseService}
 }
 
@@ -102,9 +95,9 @@ func LintNodeHasVerifyBlock(verify designmodels.NodeVerify) bool {
 
 // LintTestEvidence holds the readers the index needs. It is built once by the constructor.
 type LintTestEvidence struct {
-	ProjectFileStore storage.FileStore
-	EvalRepository   verifyrepositories.EvalRepository
-	TrajectorySource AgentTrajectorySource
+	ProjectFileStore types.FileStore
+	EvalRepository   types.EvalRepository
+	TrajectorySource types.AgentTrajectorySource
 }
 
 // BuildLintTestIndex maps every covered success criterion to the ids of the nodes that really have tests.
@@ -255,7 +248,7 @@ func (evidence LintTestEvidence) hasEdgeTests(spec *designmodels.WorkflowSpec, n
 
 // wrapLintEvidenceError keeps an error that already has an exit code, and wraps any other as a load error.
 func wrapLintEvidenceError(artifact string, err error) error {
-	var exitCoder sharederrors.ExitCoder
+	var exitCoder types.ExitCoder
 	if errors.As(err, &exitCoder) {
 		return err
 	}
