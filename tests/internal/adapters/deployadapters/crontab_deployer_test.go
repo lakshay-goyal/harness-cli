@@ -12,6 +12,7 @@ import (
 	"time"
 
 	"harness_cli/internal/adapters/deployadapters"
+	"harness_cli/internal/types"
 )
 
 // deployerCrontabListCommand and deployerCrontabWriteCommand are the only two crontab calls (§4.3).
@@ -50,7 +51,7 @@ func deployerRequireOnlyBackupInFolder(t *testing.T, backupPath string) {
 // T06 (R12, R08; E05, E06; finder E12): the block is the §4.2 markers plus one line; every path and environment value
 // is single-quoted, a ' becomes '\” and a % becomes \%; spaces, $ and backticks stay inside the quotes.
 func TestRenderCrontabBlockQuotesPathsAndEscapesPercent(t *testing.T) {
-	percentEntry := deployadapters.SchedulerEntry{
+	percentEntry := types.SchedulerEntry{
 		ID:               deployerExampleEntryID,
 		Schedule:         "30 8 * * *",
 		Command:          []string{"/Users/ana/100% sure/bin/forge", "runs", "start", "--scheduled"},
@@ -58,7 +59,7 @@ func TestRenderCrontabBlockQuotesPathsAndEscapesPercent(t *testing.T) {
 		WorkingDirectory: "/Users/ana/100% sure/it's",
 		LogPath:          "/Users/ana/100% sure/it's/.forge/deploy/scheduler.log",
 	}
-	shellEntry := deployadapters.SchedulerEntry{
+	shellEntry := types.SchedulerEntry{
 		ID:               deployerExampleEntryID,
 		Schedule:         "* * * * *",
 		Command:          []string{"/usr/local/bin/forge", "runs", "start", "--scheduled"},
@@ -68,7 +69,7 @@ func TestRenderCrontabBlockQuotesPathsAndEscapesPercent(t *testing.T) {
 	}
 	testCases := []struct {
 		name         string
-		entry        deployadapters.SchedulerEntry
+		entry        types.SchedulerEntry
 		expectedLine string
 	}{
 		{name: "contract example", entry: deployerExampleEntry(), expectedLine: deployerExampleCrontabLine},

@@ -3,7 +3,7 @@ package build_test
 import (
 	"testing"
 
-	build "harness_cli/internal/services/build"
+	"harness_cli/internal/types"
 
 	"harness_cli/internal/models/designmodels"
 )
@@ -18,7 +18,7 @@ func testGenerationGuardNode(fixtures []string, mutants []string) designmodels.S
 }
 
 // testGenerationStubsByPath indexes stubs by path, failing on a path that appears twice.
-func testGenerationStubsByPath(t *testing.T, stubs []build.FixtureStub) map[string]string {
+func testGenerationStubsByPath(t *testing.T, stubs []types.FixtureStub) map[string]string {
 	t.Helper()
 
 	stubContents := map[string]string{}

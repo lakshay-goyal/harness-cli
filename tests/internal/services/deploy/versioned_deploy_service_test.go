@@ -9,6 +9,7 @@ import (
 	"testing"
 
 	deploy "harness_cli/internal/services/deploy"
+	"harness_cli/internal/types"
 
 	"harness_cli/internal/apperrors/sharederrors"
 	"harness_cli/internal/models/deploymodels"
@@ -53,7 +54,7 @@ var versionedTestCanaryPassed = deploymodels.RunOutcome{RunID: "run-1", Status: 
 	DeploymentStatus: deploymodels.DeploymentStatusLive, GoodCanaryRuns: 3, CanaryRunsRequired: 3}
 
 // newVersionedTestService wraps the fake deploy service around the real version service of the harness.
-func newVersionedTestService(harness *versionTestHarness, inner deploy.DeployService) deploy.DeployService {
+func newVersionedTestService(harness *versionTestHarness, inner types.DeployService) types.DeployService {
 	return deploy.NewVersionedDeployService(inner, harness.service, verifyrepositories.NewReportRepository(harness.forgeStore), testutil.DiscardLogger())
 }
 

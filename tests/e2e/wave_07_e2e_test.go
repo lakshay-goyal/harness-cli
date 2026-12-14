@@ -28,6 +28,7 @@ import (
 	"harness_cli/internal/services/shared"
 	"harness_cli/internal/storage"
 	"harness_cli/internal/testutil"
+	"harness_cli/internal/types"
 )
 
 // waveSevenReadOnlySpecYAML is a two-node read-only transform spec: the S54 fast path takes it (L0 only).
@@ -116,7 +117,7 @@ func scriptedWaveSevenEnvironment(t *testing.T, workingDirectory string, scriptJ
 }
 
 // waveSevenSignedReadOnlyIntent is the x-posting intent with one criterion (SC1), no irreversible action and a signature.
-func waveSevenSignedReadOnlyIntent(t *testing.T, forgeFileStore storage.FileStore) {
+func waveSevenSignedReadOnlyIntent(t *testing.T, forgeFileStore types.FileStore) {
 	t.Helper()
 
 	intentRepository := intakerepositories.NewIntentRepository(forgeFileStore)
@@ -134,7 +135,7 @@ func waveSevenSignedReadOnlyIntent(t *testing.T, forgeFileStore storage.FileStor
 }
 
 // waveSevenPassPhasesUpToVerify starts, gates and completes every phase before verify as the user.
-func waveSevenPassPhasesUpToVerify(t *testing.T, forgeFileStore storage.FileStore) {
+func waveSevenPassPhasesUpToVerify(t *testing.T, forgeFileStore types.FileStore) {
 	t.Helper()
 
 	phaseService := shared.NewPhaseService(sharedrepositories.NewProjectRepository(forgeFileStore),

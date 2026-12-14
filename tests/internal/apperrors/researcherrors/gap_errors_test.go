@@ -9,6 +9,7 @@ import (
 	researcherrors "harness_cli/internal/apperrors/researcherrors"
 
 	"harness_cli/internal/apperrors/sharederrors"
+	"harness_cli/internal/types"
 )
 
 // gapErrorsTestMustTail is the shared end of every ErrMustGapRejected message (spec S37 §4.2).
@@ -92,7 +93,7 @@ func TestGapErrorsHaveTheirExitCodesAndMessages(t *testing.T) {
 	for _, testCase := range testCases {
 		t.Run(testCase.name, func(t *testing.T) {
 			actualExitCode := sharederrors.ExitCodeFor(testCase.err)
-			var errorCoder sharederrors.ErrorCoder
+			var errorCoder types.ErrorCoder
 			isErrorCoder := errors.As(testCase.err, &errorCoder)
 
 			if actualExitCode != testCase.expectedExitCode {

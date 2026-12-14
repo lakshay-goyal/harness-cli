@@ -6,6 +6,7 @@ import (
 	"strings"
 
 	"harness_cli/internal/apperrors/sharederrors"
+	"harness_cli/internal/types"
 )
 
 // minutesInHour and hoursInDay are what an "every N" interval has to divide evenly.
@@ -29,18 +30,18 @@ var allowedMinuteIntervals = []int{1, 2, 3, 4, 5, 6, 10, 12, 15, 20, 30}
 var allowedHourIntervals = []int{1, 2, 3, 4, 6, 8, 12}
 
 // parseDailyOrWeekday reads "daily H:MM" or "weekday H:MM" (the words slice is the whole expression).
-func parseDailyOrWeekday(expression string, words []string) (Schedule, error) {
+func parseDailyOrWeekday(expression string, words []string) (types.Schedule, error) {
 	if len(words) != timeShorthandWordCount {
 		reason := fmt.Sprintf("expected %q followed by one time like 08:00", words[0])
-		return Schedule{}, sharederrors.NewErrInvalidSchedule(expression, FieldTime, KindSyntax, reason)
+		return types.Schedule{}, sharederrors.NewErrInvalidSchedule(expression, FieldTime, KindSyntax, reason)
 	}
 
 	hour, minute, err := parseTimeOfDay(expression, words[1])
 	if err != nil {
-		return Schedule{}, err
+		return types.Schedule{}, err
 	}
 
-	schedule := Schedule{
+	schedule := types.Schedule{
 		Expression:  expression,
 		Form:        FormDaily,
 		Canonical:   fmt.Sprintf("%d %d * * *", minute, hour),
@@ -80,10 +81,10 @@ func parseTimeOfDay(expression string, text string) (int, int, error) {
 }
 
 // parseEvery reads "every N minutes" or "every N hours" (the words slice is the whole expression).
-func parseEvery(expression string, words []string) (Schedule, error) {
+func parseEvery(expression string, words []string) (types.Schedule, error) {
 	if len(words) != everyShorthandWordCount {
 		reason := `expected "every N minutes" or "every N hours"`
-		return Schedule{}, sharederrors.NewErrInvalidSchedule(expression, FieldInterval, KindSyntax, reason)
+		return types.Schedule{}, sharederrors.NewErrInvalidSchedule(expression, FieldInterval, KindSyntax, reason)
 	}
 
 	unit := strings.ToLower(words[2])
@@ -91,12 +92,12 @@ func parseEvery(expression string, words []string) (Schedule, error) {
 	isHours := unit == "hour" || unit == "hours"
 	if !isMinutes && !isHours {
 		reason := fmt.Sprintf("unit %q must be minutes or hours", words[2])
-		return Schedule{}, sharederrors.NewErrInvalidSchedule(expression, FieldInterval, KindSyntax, reason)
+		return types.Schedule{}, sharederrors.NewErrInvalidSchedule(expression, FieldInterval, KindSyntax, reason)
 	}
 
 	interval, err := parseInterval(expression, words[1])
 	if err != nil {
-		return Schedule{}, err
+		return types.Schedule{}, err
 	}
 	if isMinutes {
 		return buildEveryMinutes(expression, interval)
@@ -128,15 +129,15 @@ func parseInterval(expression string, text string) (int, error) {
 }
 
 // buildEveryMinutes makes the schedule for "every N minutes".
-func buildEveryMinutes(expression string, interval int) (Schedule, error) {
+func buildEveryMinutes(expression string, interval int) (types.Schedule, error) {
 	if err := guardIntervalIsAllowed(expression, interval, "minutes", allowedMinuteIntervals); err != nil {
-		return Schedule{}, err
+		return types.Schedule{}, err
 	}
 	canonical := fmt.Sprintf("*/%d * * * *", interval)
 	if interval == 1 {
 		canonical = "* * * * *"
 	}
-	return Schedule{
+	return types.Schedule{
 		Expression:  expression,
 		Form:        FormEveryMinutes,
 		Canonical:   canonical,
@@ -149,15 +150,15 @@ func buildEveryMinutes(expression string, interval int) (Schedule, error) {
 }
 
 // buildEveryHours makes the schedule for "every N hours".
-func buildEveryHours(expression string, interval int) (Schedule, error) {
+func buildEveryHours(expression string, interval int) (types.Schedule, error) {
 	if err := guardIntervalIsAllowed(expression, interval, "hours", allowedHourIntervals); err != nil {
-		return Schedule{}, err
+		return types.Schedule{}, err
 	}
 	canonical := fmt.Sprintf("0 */%d * * *", interval)
 	if interval == 1 {
 		canonical = "0 * * * *"
 	}
-	return Schedule{
+	return types.Schedule{
 		Expression:  expression,
 		Form:        FormEveryHours,
 		Canonical:   canonical,

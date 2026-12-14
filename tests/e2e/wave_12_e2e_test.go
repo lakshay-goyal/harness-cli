@@ -29,6 +29,7 @@ import (
 	"harness_cli/internal/services/design"
 	"harness_cli/internal/storage"
 	"harness_cli/internal/testutil"
+	"harness_cli/internal/types"
 )
 
 // waveTwelveAuthFailureCode and waveTwelveOtherFailureCode are the error codes the fake node script reports.
@@ -114,7 +115,7 @@ func waveTwelveSeedNorthStarFolder(t *testing.T, projectDirectory string, deploy
 }
 
 // waveTwelveSeedRuns writes one run a day for the last six days (or fewer when the deployment is younger).
-func waveTwelveSeedRuns(t *testing.T, forgeFileStore storage.FileStore, now time.Time, deployedDaysAgo int, lastRunStatus string) {
+func waveTwelveSeedRuns(t *testing.T, forgeFileStore types.FileStore, now time.Time, deployedDaysAgo int, lastRunStatus string) {
 	t.Helper()
 
 	runRepository := deployrepositories.NewRunRepository(forgeFileStore)

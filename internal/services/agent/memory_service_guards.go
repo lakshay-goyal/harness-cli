@@ -3,11 +3,11 @@ package agent
 import (
 	"harness_cli/internal/apperrors/agenterrors"
 	"harness_cli/internal/models/agentmodels"
-	"harness_cli/internal/services/shared"
+	"harness_cli/internal/types"
 )
 
 // guardMemoryHoldsNoSecret refuses text that holds a literal secret or talks about a password, key or token value.
-func guardMemoryHoldsNoSecret(secretScanner shared.SecretScanner, text string) error {
+func guardMemoryHoldsNoSecret(secretScanner types.SecretScanner, text string) error {
 	if secretScanner != nil && len(secretScanner.FindLiteralSecrets(text)) > 0 {
 		return agenterrors.NewErrMemoryHoldsSecret()
 	}

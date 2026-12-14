@@ -14,28 +14,8 @@ import (
 	"harness_cli/internal/adapters/openrouteradapters"
 	"harness_cli/internal/apperrors/sharederrors"
 	"harness_cli/internal/models/sharedmodels"
-	"harness_cli/internal/sidecar"
+	"harness_cli/internal/types"
 )
-
-// ToolCallDecider answers one agent tool call. S08's ToolGateService satisfies it.
-type ToolCallDecider interface {
-	DecideToolCall(request sharedmodels.ToolCallRequest) sharedmodels.ToolCallDecision
-}
-
-// SidecarStarter starts one sidecar process whose notifications and requests go to handlers.
-type SidecarStarter interface {
-	// Language returns sidecar.LanguageTypeScript or sidecar.LanguagePython.
-	Language() string
-	// StartSidecar starts the process, says hello, and returns the running client.
-	StartSidecar(ctx context.Context, handlers sidecar.Handlers) (sidecar.Client, error)
-}
-
-// ClosableCoreAdapter is a CoreAdapter that may own a child process, which Close stops.
-type ClosableCoreAdapter interface {
-	CoreAdapter
-	// Close stops the child process, if any. A second Close returns nil.
-	Close(ctx context.Context) error
-}
 
 // Codes used in ErrorData.Code of the error events this adapter emits.
 const (
@@ -78,10 +58,10 @@ const (
 // a handler makes. Handlers run on the sidecar's reader goroutine and never take startMutex, so they can
 // never wait on a start that is itself waiting for the host's hello.
 type sidecarCoreAdapter struct {
-	starter    SidecarStarter
-	decider    ToolCallDecider
+	starter    types.SidecarStarter
+	decider    types.ToolCallDecider
 	startMutex sync.Mutex // guards client and closed
-	client     sidecar.Client
+	client     types.Client
 	closed     bool
 	stateMutex sync.Mutex // guards activeRuns and every handler-side sink call
 	activeRuns map[string]*activeRun
@@ -93,13 +73,13 @@ type activeRun struct {
 	runID, phase, profileName string
 	allowedTools              []string
 	wantsStructuredOutput     bool // the run sent an output schema
-	sink                      eventadapters.EventSink
+	sink                      types.EventSink
 	cancelCall                context.CancelFunc
 	sinkError                 error // first emit failure inside a handler
 }
 
 // NewSidecarCoreAdapter returns a core that runs agents in a sidecar host. The sidecar starts on first use.
-func NewSidecarCoreAdapter(starter SidecarStarter, decider ToolCallDecider) ClosableCoreAdapter {
+func NewSidecarCoreAdapter(starter types.SidecarStarter, decider types.ToolCallDecider) types.ClosableCoreAdapter {
 	return &sidecarCoreAdapter{starter: starter, decider: decider, activeRuns: map[string]*activeRun{}}
 }
 
@@ -125,11 +105,11 @@ type agentRunParams struct {
 
 // agentRunWireResult is the result of agent.run, and the partial result a host puts in error.data.
 type agentRunWireResult struct {
-	SessionID            string              `json:"session_id"`
-	FinalText            string              `json:"final_text"`
-	StructuredOutputJSON json.RawMessage     `json:"structured_output_json,omitempty"`
-	Usage                eventadapters.Usage `json:"usage"`
-	StopReason           string              `json:"stop_reason"`
+	SessionID            string          `json:"session_id"`
+	FinalText            string          `json:"final_text"`
+	StructuredOutputJSON json.RawMessage `json:"structured_output_json,omitempty"`
+	Usage                types.Usage     `json:"usage"`
+	StopReason           string          `json:"stop_reason"`
 }
 
 // errorWithData is the method S09's remote errors have, which returns the response's error.data.
@@ -182,19 +162,19 @@ type gateRequestParams struct {
 }
 
 // Run runs one agent call in the sidecar and sends every event of the run to sink.
-func (adapter *sidecarCoreAdapter) Run(ctx context.Context, request AgentRunRequest, sink eventadapters.EventSink) (AgentRunResult, error) {
+func (adapter *sidecarCoreAdapter) Run(ctx context.Context, request types.AgentRunRequest, sink types.EventSink) (types.AgentRunResult, error) {
 	// 1. Check the request. A bad request starts nothing and emits nothing.
 	if err := guardRunRequest(request, sink); err != nil {
-		return AgentRunResult{}, err
+		return types.AgentRunResult{}, err
 	}
 	// 2. A context that is already done does nothing.
 	if err := ctx.Err(); err != nil {
-		return AgentRunResult{StopReason: StopReasonAborted}, err
+		return types.AgentRunResult{StopReason: StopReasonAborted}, err
 	}
 	// 3. Start the sidecar on first use, or reuse the running one.
 	client, err := adapter.ensureClient(ctx)
 	if err != nil {
-		return AgentRunResult{}, err
+		return types.AgentRunResult{}, err
 	}
 
 	// 4. Register the run, so host events and gate requests can find it, and emit run_started.
@@ -202,7 +182,7 @@ func (adapter *sidecarCoreAdapter) Run(ctx context.Context, request AgentRunRequ
 	defer cancelCall()
 	run := newActiveRun(request, sink, cancelCall)
 	if err := adapter.registerRun(run, request); err != nil {
-		return AgentRunResult{StopReason: StopReasonError}, err
+		return types.AgentRunResult{StopReason: StopReasonError}, err
 	}
 
 	// 5. Ask the host to run the agent. No mutex is held while the call is pending.
@@ -273,7 +253,7 @@ func (adapter *sidecarCoreAdapter) Close(ctx context.Context) error {
 
 // ensureClient returns the running sidecar, starting it with the adapter's own handlers when none runs (R02, R03).
 // A failed start keeps nothing, so the next call tries again.
-func (adapter *sidecarCoreAdapter) ensureClient(ctx context.Context) (sidecar.Client, error) {
+func (adapter *sidecarCoreAdapter) ensureClient(ctx context.Context) (types.Client, error) {
 	adapter.startMutex.Lock()
 	defer adapter.startMutex.Unlock()
 
@@ -297,7 +277,7 @@ func (adapter *sidecarCoreAdapter) ensureClient(ctx context.Context) (sidecar.Cl
 }
 
 // closeRefusedClient closes a host that was refused, and returns the refusal (joined with a close failure, if any).
-func closeRefusedClient(ctx context.Context, client sidecar.Client, refusal error) error {
+func closeRefusedClient(ctx context.Context, client types.Client, refusal error) error {
 	if closeError := client.Close(ctx); closeError != nil {
 		return errors.Join(refusal, closeError)
 	}
@@ -305,7 +285,7 @@ func closeRefusedClient(ctx context.Context, client sidecar.Client, refusal erro
 }
 
 // newActiveRun builds the record of one run from Forge's own request.
-func newActiveRun(request AgentRunRequest, sink eventadapters.EventSink, cancelCall context.CancelFunc) *activeRun {
+func newActiveRun(request types.AgentRunRequest, sink types.EventSink, cancelCall context.CancelFunc) *activeRun {
 	return &activeRun{
 		runID:                 request.RunID,
 		phase:                 phaseForProfile(request.ProfileName),
@@ -319,14 +299,14 @@ func newActiveRun(request AgentRunRequest, sink eventadapters.EventSink, cancelC
 
 // registerRun adds the run and emits run_started while stateMutex is held, so no host event of this run can
 // reach the sink before run_started or at the same time (R06, R07, R23). A failed emit registers nothing.
-func (adapter *sidecarCoreAdapter) registerRun(run *activeRun, request AgentRunRequest) error {
+func (adapter *sidecarCoreAdapter) registerRun(run *activeRun, request types.AgentRunRequest) error {
 	adapter.stateMutex.Lock()
 	defer adapter.stateMutex.Unlock()
 
 	if err := guardRunIsNotActive(adapter.activeRuns, run.runID); err != nil {
 		return err
 	}
-	runStarted, err := eventadapters.NewEvent(run.runID, eventadapters.EventTypeRunStarted, eventadapters.RunStartedData{
+	runStarted, err := eventadapters.NewEvent(run.runID, eventadapters.EventTypeRunStarted, types.RunStartedData{
 		ProfileName: request.ProfileName, Model: request.Model, ResumeSessionID: request.ResumeSessionID,
 	})
 	if err != nil {
@@ -342,7 +322,7 @@ func (adapter *sidecarCoreAdapter) registerRun(run *activeRun, request AgentRunR
 // toAgentRunParams turns a run request into agent.run params. The phase comes from the profile, never from the caller.
 // The model goes out as an OpenRouter id (claude-opus-5-5 → anthropic/claude-opus-5.5), because the sidecar's SDK
 // talks to OpenRouter (ADR 0008).
-func toAgentRunParams(request AgentRunRequest, phase string) agentRunParams {
+func toAgentRunParams(request types.AgentRunRequest, phase string) agentRunParams {
 	return agentRunParams{
 		RunID:            request.RunID,
 		Phase:            phase,
@@ -383,7 +363,7 @@ func (adapter *sidecarCoreAdapter) unregisterRun(runID string) error {
 
 // runOutcome is how one run ended: what Run returns and what it still has to do.
 type runOutcome struct {
-	result            AgentRunResult
+	result            types.AgentRunResult
 	err               error
 	sendAbort         bool   // Forge stopped the run, so the host must be told
 	sinkBroken        bool   // a handler's emit failed: no further events at all
@@ -392,10 +372,10 @@ type runOutcome struct {
 }
 
 // decideOutcome picks the first matching row of the outcome table (§4.5).
-func decideOutcome(ctx context.Context, request AgentRunRequest, wireResult agentRunWireResult, callError error, handlerSinkError error, language string) runOutcome {
+func decideOutcome(ctx context.Context, request types.AgentRunRequest, wireResult agentRunWireResult, callError error, handlerSinkError error, language string) runOutcome {
 	// Row 1: a handler's emit failed. The sink is broken, so nothing more is emitted.
 	if handlerSinkError != nil {
-		return runOutcome{result: AgentRunResult{StopReason: StopReasonError}, err: handlerSinkError, sendAbort: true, sinkBroken: true}
+		return runOutcome{result: types.AgentRunResult{StopReason: StopReasonError}, err: handlerSinkError, sendAbort: true, sinkBroken: true}
 	}
 	// Rows 2 and 3: the host returned a result, valid or not.
 	if callError == nil {
@@ -413,7 +393,7 @@ func decideOutcome(ctx context.Context, request AgentRunRequest, wireResult agen
 }
 
 // resultOutcome is row 2 (a valid result) or row 3 (a result that breaks R09).
-func resultOutcome(request AgentRunRequest, wireResult agentRunWireResult, language string) runOutcome {
+func resultOutcome(request types.AgentRunRequest, wireResult agentRunWireResult, language string) runOutcome {
 	problem := agentRunResultProblem(wireResult, request)
 	if problem != "" {
 		return failedRunOutcome(request, nil, StopReasonError, sharederrors.NewErrSidecarProtocolViolation(language, problem))
@@ -423,8 +403,8 @@ func resultOutcome(request AgentRunRequest, wireResult agentRunWireResult, langu
 }
 
 // toAgentRunResult turns a checked wire result into an AgentRunResult. A blank usage model takes the request's model.
-func toAgentRunResult(wireResult agentRunWireResult, requestModel string) AgentRunResult {
-	return AgentRunResult{
+func toAgentRunResult(wireResult agentRunWireResult, requestModel string) types.AgentRunResult {
+	return types.AgentRunResult{
 		SessionID:            wireResult.SessionID,
 		FinalText:            wireResult.FinalText,
 		StructuredOutputJSON: presentJSONOrNil(wireResult.StructuredOutputJSON),
@@ -435,7 +415,7 @@ func toAgentRunResult(wireResult agentRunWireResult, requestModel string) AgentR
 
 // usageWithForgeModel gives back the Forge id when the sidecar reports the OpenRouter id it was sent, so the
 // price table (keyed by Forge ids) still finds the model.
-func usageWithForgeModel(usage eventadapters.Usage, requestModel string) eventadapters.Usage {
+func usageWithForgeModel(usage types.Usage, requestModel string) types.Usage {
 	if usage.Model != "" && usage.Model == openrouteradapters.ToOpenRouterModel(requestModel) {
 		usage.Model = requestModel
 	}
@@ -457,7 +437,7 @@ func isMissingJSON(rawJSON json.RawMessage) bool {
 }
 
 // hostErrorOutcome maps a host error to its stop reason and the error Run returns (rows 5 to 8, R19).
-func hostErrorOutcome(request AgentRunRequest, callError error) runOutcome {
+func hostErrorOutcome(request types.AgentRunRequest, callError error) runOutcome {
 	var budgetError *sharederrors.ErrSidecarBudgetExceeded
 	if errors.As(callError, &budgetError) {
 		return failedRunOutcome(request, callError, StopReasonBudget, nil)
@@ -472,9 +452,9 @@ func hostErrorOutcome(request AgentRunRequest, callError error) runOutcome {
 // failedRunOutcome builds the outcome of a run that ended without a valid result (R18). Session id, usage and
 // text come from the partial result in the host error's data when it is usable; otherwise the usage is zero and
 // run_finished records the resumed session id, or sidecar-failed-<run id>. The stop reason is always the row's.
-func failedRunOutcome(request AgentRunRequest, callError error, stopReason string, returnedError error) runOutcome {
+func failedRunOutcome(request types.AgentRunRequest, callError error, stopReason string, returnedError error) runOutcome {
 	outcome := runOutcome{
-		result:            AgentRunResult{StopReason: stopReason, Usage: eventadapters.Usage{Model: request.Model}},
+		result:            types.AgentRunResult{StopReason: stopReason, Usage: types.Usage{Model: request.Model}},
 		err:               returnedError,
 		errorEvent:        returnedError != nil,
 		recordedSessionID: placeholderSessionID(request),
@@ -490,23 +470,23 @@ func failedRunOutcome(request AgentRunRequest, callError error, stopReason strin
 
 // partialResultFrom reads the partial result a host put in the error's data (-32002/-32003/-32004).
 // It reports false when there is no data, the data cannot be read, or its session id or usage breaks the rules.
-func partialResultFrom(callError error, requestModel string) (AgentRunResult, bool) {
+func partialResultFrom(callError error, requestModel string) (types.AgentRunResult, bool) {
 	var dataError errorWithData
 	if !errors.As(callError, &dataError) {
-		return AgentRunResult{}, false
+		return types.AgentRunResult{}, false
 	}
 	var wireResult agentRunWireResult
 	if err := json.Unmarshal(dataError.ErrorData(), &wireResult); err != nil {
-		return AgentRunResult{}, false
+		return types.AgentRunResult{}, false
 	}
 	if partialResultProblem(wireResult) != "" {
-		return AgentRunResult{}, false
+		return types.AgentRunResult{}, false
 	}
 	return toAgentRunResult(wireResult, requestModel), true
 }
 
 // placeholderSessionID is the session id a run without a usable result is recorded under.
-func placeholderSessionID(request AgentRunRequest) string {
+func placeholderSessionID(request types.AgentRunRequest) string {
 	if request.ResumeSessionID != "" {
 		return request.ResumeSessionID
 	}
@@ -525,7 +505,7 @@ func coreErrorFrom(callError error) error {
 
 // sendAbort tells the host to stop the run. It uses a fresh context, because the caller's may be cancelled,
 // and waits at most abortCallTimeout. The host may ignore it (D08).
-func sendAbort(ctx context.Context, client sidecar.Client, runID string) error {
+func sendAbort(ctx context.Context, client types.Client, runID string) error {
 	abortContext, cancel := context.WithTimeout(context.WithoutCancel(ctx), abortCallTimeout)
 	defer cancel()
 
@@ -537,7 +517,7 @@ func sendAbort(ctx context.Context, client sidecar.Client, runID string) error {
 // run_finished (R08, R18, R20). It stops at the first sink failure and returns it.
 // With a broken sink it emits nothing: a failed abort then has nowhere to be recorded, and the sink error
 // that Run returns is what the caller must act on.
-func emitClosingEvents(sink eventadapters.EventSink, request AgentRunRequest, outcome runOutcome, abortError error) error {
+func emitClosingEvents(sink types.EventSink, request types.AgentRunRequest, outcome runOutcome, abortError error) error {
 	if outcome.sinkBroken {
 		return nil
 	}
@@ -554,17 +534,17 @@ func emitClosingEvents(sink eventadapters.EventSink, request AgentRunRequest, ou
 }
 
 // closingEvents builds the closing events of one run.
-func closingEvents(request AgentRunRequest, outcome runOutcome, abortError error) ([]eventadapters.Event, error) {
+func closingEvents(request types.AgentRunRequest, outcome runOutcome, abortError error) ([]types.Event, error) {
 	payloads := []eventPayload{}
 	if abortError != nil {
-		payloads = append(payloads, eventPayload{eventType: eventadapters.EventTypeError, payload: eventadapters.ErrorData{Message: "agent.abort failed: " + abortError.Error(), Code: AbortFailedCode}})
+		payloads = append(payloads, eventPayload{eventType: eventadapters.EventTypeError, payload: types.ErrorData{Message: "agent.abort failed: " + abortError.Error(), Code: AbortFailedCode}})
 	}
 	if outcome.errorEvent {
-		payloads = append(payloads, eventPayload{eventType: eventadapters.EventTypeError, payload: eventadapters.ErrorData{Message: outcome.err.Error(), Code: errorCodeOf(outcome.err)}})
+		payloads = append(payloads, eventPayload{eventType: eventadapters.EventTypeError, payload: types.ErrorData{Message: outcome.err.Error(), Code: errorCodeOf(outcome.err)}})
 	}
 	payloads = append(payloads,
-		eventPayload{eventType: eventadapters.EventTypeUsage, payload: eventadapters.UsageData{Usage: outcome.result.Usage}},
-		eventPayload{eventType: eventadapters.EventTypeRunFinished, payload: eventadapters.RunFinishedData{
+		eventPayload{eventType: eventadapters.EventTypeUsage, payload: types.UsageData{Usage: outcome.result.Usage}},
+		eventPayload{eventType: eventadapters.EventTypeRunFinished, payload: types.RunFinishedData{
 			ProfileName: request.ProfileName, SessionID: outcome.recordedSessionID, ResumedFromSessionID: request.ResumeSessionID,
 			StopReason: outcome.result.StopReason, NumTurns: outcome.result.NumTurns, Usage: outcome.result.Usage,
 		}},
@@ -579,8 +559,8 @@ type eventPayload struct {
 }
 
 // eventsOf encodes the payloads, in order, into events of the run.
-func eventsOf(runID string, payloads []eventPayload) ([]eventadapters.Event, error) {
-	events := []eventadapters.Event{}
+func eventsOf(runID string, payloads []eventPayload) ([]types.Event, error) {
+	events := []types.Event{}
 	for _, payload := range payloads {
 		event, err := eventadapters.NewEvent(runID, payload.eventType, payload.payload)
 		if err != nil {
@@ -593,7 +573,7 @@ func eventsOf(runID string, payloads []eventPayload) ([]eventadapters.Event, err
 
 // errorCodeOf returns the error's machine-readable code, or "sidecar_error" when it has none.
 func errorCodeOf(err error) string {
-	var errorCoder sharederrors.ErrorCoder
+	var errorCoder types.ErrorCoder
 	if errors.As(err, &errorCoder) {
 		return errorCoder.ErrorCode()
 	}
@@ -605,8 +585,8 @@ func errorCodeOf(err error) string {
 // while they emit to its sink, so the events of one run never overlap (R23). They never take startMutex.
 
 // handlers returns the adapter's own handlers, given to the sidecar when it starts.
-func (adapter *sidecarCoreAdapter) handlers() sidecar.Handlers {
-	return sidecar.Handlers{OnNotification: adapter.handleNotification, OnRequest: adapter.handleRequest}
+func (adapter *sidecarCoreAdapter) handlers() types.Handlers {
+	return types.Handlers{OnNotification: adapter.handleNotification, OnRequest: adapter.handleRequest}
 }
 
 // handleNotification forwards one host event to its run's sink, or drops or rejects it (R10 to R13).
@@ -719,7 +699,7 @@ func denyDecision(rule string, reason string) sharedmodels.ToolCallDecision {
 // emitGateDecision records the answer as one gate_decision event. The tool input is never put in the event.
 // The caller holds stateMutex.
 func emitGateDecision(run *activeRun, toolName string, decision sharedmodels.ToolCallDecision) error {
-	event, err := eventadapters.NewEvent(run.runID, eventadapters.EventTypeGateDecision, eventadapters.GateDecisionData{
+	event, err := eventadapters.NewEvent(run.runID, eventadapters.EventTypeGateDecision, types.GateDecisionData{
 		ToolName: toolName, Decision: gateDecisionWord(decision), Reason: decision.Reason,
 	})
 	if err != nil {
@@ -742,17 +722,17 @@ func gateDecisionWord(decision sharedmodels.ToolCallDecision) string {
 
 // hostEventFor returns the host event to forward, or the rejection error event that replaces it (R10, R12).
 // Missing or null data is forwarded as {}. The run id and a zero At come from Forge, not the host.
-func hostEventFor(runID string, wireEvent agentWireEvent) (eventadapters.Event, error) {
+func hostEventFor(runID string, wireEvent agentWireEvent) (types.Event, error) {
 	problem := hostEventProblem(runID, wireEvent)
 	if problem != "" {
 		message := fmt.Sprintf(rejectedEventMessageTemplate, firstRunes(wireEvent.Type, maxRejectedTypeRunes), problem)
-		return eventadapters.NewEvent(runID, eventadapters.EventTypeError, eventadapters.ErrorData{Message: message, Code: SidecarEventRejectedCode})
+		return eventadapters.NewEvent(runID, eventadapters.EventTypeError, types.ErrorData{Message: message, Code: SidecarEventRejectedCode})
 	}
 	data := wireEvent.Data
 	if isMissingJSON(data) {
 		data = json.RawMessage("{}")
 	}
-	return eventadapters.Event{RunID: runID, Type: wireEvent.Type, Data: data}, nil
+	return types.Event{RunID: runID, Type: wireEvent.Type, Data: data}, nil
 }
 
 // firstRunes cuts text to at most limit runes, so a long host value never floods the event log.
@@ -765,7 +745,7 @@ func firstRunes(text string, limit int) string {
 }
 
 // emitForRun sends one event to the run's sink. On failure it stops the run (R17). The caller holds stateMutex.
-func emitForRun(run *activeRun, event eventadapters.Event) error {
+func emitForRun(run *activeRun, event types.Event) error {
 	if err := run.sink.Emit(event); err != nil {
 		stopRunAfterSinkFailure(run, err)
 		return err

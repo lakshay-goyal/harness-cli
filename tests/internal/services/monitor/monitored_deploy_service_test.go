@@ -9,12 +9,12 @@ import (
 	"testing"
 
 	monitorservice "harness_cli/internal/services/monitor"
+	"harness_cli/internal/types"
 
 	"harness_cli/internal/apperrors/monitorerrors"
 	"harness_cli/internal/apperrors/sharederrors"
 	"harness_cli/internal/models/deploymodels"
 	"harness_cli/internal/models/monitormodels"
-	"harness_cli/internal/services/deploy"
 	"harness_cli/internal/testutil"
 )
 
@@ -23,7 +23,7 @@ type postRunDecoratorWorld struct {
 	inner     *postRunFakeDeployService
 	monitor   *postRunFakeMonitorService
 	notifier  *postRunFakeFailureNotificationService
-	service   deploy.DeployService
+	service   types.DeployService
 	logBuffer *bytes.Buffer
 	callOrder []string
 }
@@ -53,16 +53,16 @@ func postRunNewDecoratorWorld(t *testing.T, outcome deploymodels.RunOutcome, inn
 // postRunCallBoth runs StartRun and DecideRun as two named calls, so a table can cover both methods.
 type postRunCallBoth struct {
 	name string
-	call func(service deploy.DeployService) (deploymodels.RunOutcome, error)
+	call func(service types.DeployService) (deploymodels.RunOutcome, error)
 }
 
 // postRunBothMethods are the two methods the decorator adds behaviour to.
 func postRunBothMethods() []postRunCallBoth {
 	return []postRunCallBoth{
-		{name: "StartRun", call: func(service deploy.DeployService) (deploymodels.RunOutcome, error) {
+		{name: "StartRun", call: func(service types.DeployService) (deploymodels.RunOutcome, error) {
 			return service.StartRun(context.Background(), true)
 		}},
-		{name: "DecideRun", call: func(service deploy.DeployService) (deploymodels.RunOutcome, error) {
+		{name: "DecideRun", call: func(service types.DeployService) (deploymodels.RunOutcome, error) {
 			return service.DecideRun(context.Background(), deploymodels.ApprovalDecision{RunID: "run-a-01", NodeID: "send", Decision: "approved", DecidedBy: "ana"})
 		}},
 	}
@@ -76,22 +76,22 @@ func TestNewMonitoredDeployServiceRejectsNilArguments(t *testing.T) {
 	notifier := &postRunFakeFailureNotificationService{}
 	testCases := []struct {
 		name            string
-		build           func() (deploy.DeployService, error)
+		build           func() (types.DeployService, error)
 		expectedSetting string
 	}{
-		{"nil inner", func() (deploy.DeployService, error) {
+		{"nil inner", func() (types.DeployService, error) {
 			return monitorservice.NewMonitoredDeployService(nil, monitor, notifier, logger)
 		}, "inner"},
-		{"nil monitor", func() (deploy.DeployService, error) {
+		{"nil monitor", func() (types.DeployService, error) {
 			return monitorservice.NewMonitoredDeployService(inner, nil, notifier, logger)
 		}, "monitorService"},
-		{"nil notifier", func() (deploy.DeployService, error) {
+		{"nil notifier", func() (types.DeployService, error) {
 			return monitorservice.NewMonitoredDeployService(inner, monitor, nil, logger)
 		}, "failureNotificationService"},
-		{"nil logger", func() (deploy.DeployService, error) {
+		{"nil logger", func() (types.DeployService, error) {
 			return monitorservice.NewMonitoredDeployService(inner, monitor, notifier, nil)
 		}, "logger"},
-		{"all nil names the first", func() (deploy.DeployService, error) {
+		{"all nil names the first", func() (types.DeployService, error) {
 			return monitorservice.NewMonitoredDeployService(nil, nil, nil, nil)
 		}, "inner"},
 	}
@@ -347,7 +347,7 @@ func TestMonitoredDeployServiceLogsNotifierErrorAndReturnsNothing(t *testing.T) 
 	t.Run("debug summary counts what was recorded", func(t *testing.T) {
 		world := postRunNewDecoratorWorld(t, failedOutcome, nil)
 		world.monitor.report = *postRunReport(monitormodels.MonitorStatusOK)
-		world.notifier.result = monitorservice.FailureNotificationResult{Recorded: []monitormodels.Notification{{Key: "a"}, {Key: "b"}}}
+		world.notifier.result = types.FailureNotificationResult{Recorded: []monitormodels.Notification{{Key: "a"}, {Key: "b"}}}
 
 		_, _ = world.service.StartRun(context.Background(), false)
 

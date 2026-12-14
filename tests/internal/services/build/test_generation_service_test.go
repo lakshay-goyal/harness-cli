@@ -13,6 +13,7 @@ import (
 	"testing/fstest"
 
 	build "harness_cli/internal/services/build"
+	"harness_cli/internal/types"
 
 	"harness_cli/internal/apperrors/builderrors"
 	"harness_cli/internal/apperrors/sharederrors"
@@ -24,7 +25,7 @@ import (
 )
 
 // testGenerationGeneratorFor returns the generator of one kind from newNodeTestGenerators, or fails the test.
-func testGenerationGeneratorFor(t *testing.T, kind string) build.NodeTestGenerator {
+func testGenerationGeneratorFor(t *testing.T, kind string) types.NodeTestGenerator {
 	t.Helper()
 
 	for _, generator := range build.NewNodeTestGenerators() {
@@ -37,7 +38,7 @@ func testGenerationGeneratorFor(t *testing.T, kind string) build.NodeTestGenerat
 }
 
 // testGenerationPlanJSON returns json.Marshal of a plan, or fails the test.
-func testGenerationPlanJSON(t *testing.T, plan build.NodeTestPlan) string {
+func testGenerationPlanJSON(t *testing.T, plan types.NodeTestPlan) string {
 	t.Helper()
 
 	encoded, err := json.Marshal(plan)
@@ -48,7 +49,7 @@ func testGenerationPlanJSON(t *testing.T, plan build.NodeTestPlan) string {
 }
 
 // newTestGenerationServiceWithLogger builds the service on the embedded node test templates.
-func newTestGenerationServiceWithLogger(t *testing.T, logger *slog.Logger) build.TestGenerationService {
+func newTestGenerationServiceWithLogger(t *testing.T, logger *slog.Logger) types.TestGenerationService {
 	t.Helper()
 
 	service, err := build.NewTestGenerationService(assets.NodeTestTemplateFiles, logger)
@@ -59,7 +60,7 @@ func newTestGenerationServiceWithLogger(t *testing.T, logger *slog.Logger) build
 }
 
 // newTestGenerationServiceForTest builds the service on the embedded templates with a silent logger.
-func newTestGenerationServiceForTest(t *testing.T) build.TestGenerationService {
+func newTestGenerationServiceForTest(t *testing.T) types.TestGenerationService {
 	t.Helper()
 
 	return newTestGenerationServiceWithLogger(t, testutil.DiscardLogger())
@@ -92,7 +93,7 @@ func testGenerationSupportPaths() []string {
 
 // testGenerationRecordingStore records every path written, in order, and passes every call on.
 type testGenerationRecordingStore struct {
-	storage.FileStore
+	types.FileStore
 	writtenPaths []string
 }
 
@@ -109,7 +110,7 @@ func newTestGenerationRecordingStore() *testGenerationRecordingStore {
 
 // testGenerationFailOnPathFileStore fails WriteFile on failWritePath and FileExists on failExistsPath with ErrDiskFull.
 type testGenerationFailOnPathFileStore struct {
-	storage.FileStore
+	types.FileStore
 	failWritePath  string
 	failExistsPath string
 }
@@ -132,7 +133,7 @@ func (store *testGenerationFailOnPathFileStore) FileExists(relativePath string) 
 
 // testGenerationCountingFailingStore fails write number failOnWrite (1-based) with ErrDiskFull and remembers its path.
 type testGenerationCountingFailingStore struct {
-	storage.FileStore
+	types.FileStore
 	failOnWrite  int
 	writeCount   int
 	failedPath   string
@@ -151,7 +152,7 @@ func (store *testGenerationCountingFailingStore) WriteFile(relativePath string, 
 }
 
 // testGenerationReadFile reads one output or fails the test.
-func testGenerationReadFile(t *testing.T, fileStore storage.FileStore, path string) string {
+func testGenerationReadFile(t *testing.T, fileStore types.FileStore, path string) string {
 	t.Helper()
 
 	data, err := fileStore.ReadFile(path)
@@ -163,7 +164,7 @@ func testGenerationReadFile(t *testing.T, fileStore storage.FileStore, path stri
 
 // testGenerationPlanFromTestFile reads the plan JSON out of a generated test file: the text between the describe
 // call's "(" and the argument list ending, for example ", nodeModule, schemas);".
-func testGenerationPlanFromTestFile(t *testing.T, content string, describeCall string, argumentEnding string) build.NodeTestPlan {
+func testGenerationPlanFromTestFile(t *testing.T, content string, describeCall string, argumentEnding string) types.NodeTestPlan {
 	t.Helper()
 
 	_, afterCall, found := strings.Cut(content, describeCall+"(")
@@ -174,7 +175,7 @@ func testGenerationPlanFromTestFile(t *testing.T, content string, describeCall s
 	if !found {
 		t.Fatalf("expected the call to end with %q in\n%s", argumentEnding, content)
 	}
-	var plan build.NodeTestPlan
+	var plan types.NodeTestPlan
 	if err := json.Unmarshal([]byte(planText), &plan); err != nil {
 		t.Fatalf("expected the plan to be JSON, got %q: %v", planText, err)
 	}
@@ -266,7 +267,7 @@ func TestGenerateNodeTestsWritesOneFilePerSupportedNodeAndReturnsSortedPaths(t *
 	if plan.NodeID != "next_post" || len(plan.Fixtures) != 1 || plan.Fixtures[0].Problem != testGenerationFixtureProblem("tests/fixtures/calendar.csv") {
 		t.Errorf("expected the calendar.csv recording to carry the §4.4 problem, got %+v", plan.Fixtures)
 	}
-	testGenerationExpectAsserts(t, plan.Asserts, []build.PlanAssert{
+	testGenerationExpectAsserts(t, plan.Asserts, []types.PlanAssert{
 		{Text: "out.status == 'queued'"},
 		{Text: "out.scheduled_for <= now()", Problem: testGenerationAssertProblem},
 	})
@@ -342,7 +343,7 @@ func testGenerationAllKindsWithoutTriggerZone() *designmodels.WorkflowSpec {
 }
 
 // testGenerationTriggerPlanOf reads the plan of the all-kinds trigger node out of tests/nodes/start.test.ts.
-func testGenerationTriggerPlanOf(t *testing.T, outputStore storage.FileStore) *build.PlanTrigger {
+func testGenerationTriggerPlanOf(t *testing.T, outputStore types.FileStore) *types.PlanTrigger {
 	t.Helper()
 
 	content := testGenerationReadFile(t, outputStore, "tests/nodes/start.test.ts")
@@ -636,7 +637,7 @@ func TestGenerateNodeTestsMapsStoreFailuresToWritingCompiledProject(t *testing.T
 }
 
 // testGenerationReadAll reads every listed path of a store into a map.
-func testGenerationReadAll(t *testing.T, fileStore storage.FileStore, paths []string) map[string]string {
+func testGenerationReadAll(t *testing.T, fileStore types.FileStore, paths []string) map[string]string {
 	t.Helper()
 
 	contents := map[string]string{}

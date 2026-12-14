@@ -16,8 +16,8 @@ import (
 	"time"
 
 	bench "harness_cli/internal/services/bench"
+	"harness_cli/internal/types"
 
-	"harness_cli/internal/adapters/processadapters"
 	"harness_cli/internal/apperrors/bencherrors"
 	"harness_cli/internal/apperrors/sharederrors"
 	"harness_cli/internal/models/benchmodels"
@@ -120,7 +120,7 @@ func benchABStepKey(label string, taskID string) string {
 
 // benchABVersionStep is what one fake `<binary> version` call does.
 type benchABVersionStep struct {
-	result processadapters.ProcessResult
+	result types.ProcessResult
 	err    error
 }
 
@@ -130,7 +130,7 @@ type benchABFakeProcessRunner struct {
 	lookPathResults map[string]string             // program → resolved path; missing = not found
 	versionSteps    map[string]benchABVersionStep // resolved path → what version does; missing = prints "forge test"
 	lookPathed      []string
-	requests        []processadapters.ProcessRequest
+	requests        []types.ProcessRequest
 }
 
 // LookPath returns the scripted path or exec's not-found error.
@@ -144,14 +144,14 @@ func (runner *benchABFakeProcessRunner) LookPath(program string) (string, error)
 }
 
 // Run records the request, stops on a done context like the real runner, and plays the version step.
-func (runner *benchABFakeProcessRunner) Run(ctx context.Context, request processadapters.ProcessRequest) (processadapters.ProcessResult, error) {
+func (runner *benchABFakeProcessRunner) Run(ctx context.Context, request types.ProcessRequest) (types.ProcessResult, error) {
 	runner.requests = append(runner.requests, request)
 	if err := ctx.Err(); err != nil {
-		return processadapters.ProcessResult{}, err
+		return types.ProcessResult{}, err
 	}
 	step, isScripted := runner.versionSteps[request.Command[0]]
 	if !isScripted {
-		return processadapters.ProcessResult{ExitCode: 0, Stdout: []byte("forge test\n")}, nil
+		return types.ProcessResult{ExitCode: 0, Stdout: []byte("forge test\n")}, nil
 	}
 	return step.result, step.err
 }
@@ -161,8 +161,8 @@ func newBenchABFakeProcessRunner() *benchABFakeProcessRunner {
 	return &benchABFakeProcessRunner{
 		lookPathResults: map[string]string{benchABBaselinePath: benchABBaselinePath, benchABCandidatePath: benchABCandidatePath},
 		versionSteps: map[string]benchABVersionStep{
-			benchABBaselinePath:  {result: processadapters.ProcessResult{Stdout: []byte("forge 0.9.0\n")}},
-			benchABCandidatePath: {result: processadapters.ProcessResult{Stdout: []byte("forge 0.10.0-dev\nbuilt today\n")}},
+			benchABBaselinePath:  {result: types.ProcessResult{Stdout: []byte("forge 0.9.0\n")}},
+			benchABCandidatePath: {result: types.ProcessResult{Stdout: []byte("forge 0.10.0-dev\nbuilt today\n")}},
 		},
 	}
 }
@@ -194,8 +194,8 @@ type benchABFakeRunnerService struct {
 	calls              []benchABRunnerCall
 	recordNothing      bool
 	cancelRunContext   context.CancelFunc
-	cancelWithoutError bool              // on a done context, return the cancelled task status but no error
-	watchedStore       storage.FileStore // when set, each call checks that no ab_result.json exists yet
+	cancelWithoutError bool            // on a done context, return the cancelled task status but no error
+	watchedStore       types.FileStore // when set, each call checks that no ab_result.json exists yet
 	sawResultDuringRun bool
 }
 
@@ -316,12 +316,12 @@ type benchABFakeScorecardService struct {
 	failingRunFolders     map[string]error
 	rowlessRunFolders     map[string]bool // run folder → the scorecard has no task rows
 	candidateCostIncrease float64
-	requests              []bench.ScoreRunRequest
+	requests              []types.ScoreRunRequest
 	recordNothing         bool
 }
 
 // ScoreRun records the request and returns the scripted one-row scorecard.
-func (scorer *benchABFakeScorecardService) ScoreRun(ctx context.Context, request bench.ScoreRunRequest) (*benchmodels.Scorecard, error) {
+func (scorer *benchABFakeScorecardService) ScoreRun(ctx context.Context, request types.ScoreRunRequest) (*benchmodels.Scorecard, error) {
 	if !scorer.recordNothing {
 		scorer.requests = append(scorer.requests, request)
 	}
@@ -353,7 +353,7 @@ type benchABTestWorld struct {
 	processRunner    *benchABFakeProcessRunner
 	benchRunner      *benchABFakeRunnerService
 	scorecardService *benchABFakeScorecardService
-	resultStore      storage.FileStore
+	resultStore      types.FileStore
 	randomSource     io.Reader
 	logger           *slog.Logger
 }
@@ -372,8 +372,8 @@ func newBenchABTestWorld(taskIDs ...string) *benchABTestWorld {
 }
 
 // newService builds the real A/B service on the world's fakes.
-func (world *benchABTestWorld) newService() bench.BenchABService {
-	return bench.NewBenchABService(bench.BenchABDependencies{
+func (world *benchABTestWorld) newService() types.BenchABService {
+	return bench.NewBenchABService(types.BenchABDependencies{
 		BenchRunner:        world.benchRunner,
 		ScorecardService:   world.scorecardService,
 		ProcessRunner:      world.processRunner,
@@ -390,7 +390,7 @@ func (world *benchABTestWorld) runAB(request requests.BenchABRequest) (*benchmod
 }
 
 // benchABResultSaved reports whether ab_result.json of the fixture run exists.
-func benchABResultSaved(t *testing.T, fileStore storage.FileStore) bool {
+func benchABResultSaved(t *testing.T, fileStore types.FileStore) bool {
 	t.Helper()
 	exists, err := fileStore.FileExists(benchABResultPath)
 	if err != nil {
@@ -400,7 +400,7 @@ func benchABResultSaved(t *testing.T, fileStore storage.FileStore) bool {
 }
 
 // benchABReadSavedResult reads the saved ab_result.json back.
-func benchABReadSavedResult(t *testing.T, fileStore storage.FileStore) benchmodels.ABResult {
+func benchABReadSavedResult(t *testing.T, fileStore types.FileStore) benchmodels.ABResult {
 	t.Helper()
 	data, err := fileStore.ReadFile(benchABResultPath)
 	if err != nil {
@@ -458,16 +458,16 @@ func TestRunABWithBrokenArmBinaryReturnsArmUnavailable(t *testing.T) {
 			runner.versionSteps[benchABCandidatePath] = benchABVersionStep{err: context.DeadlineExceeded}
 		}, benchmodels.ABArmCandidate, "version timed out after 30s"},
 		{"candidate version exits 2 (E04)", func(runner *benchABFakeProcessRunner) {
-			runner.versionSteps[benchABCandidatePath] = benchABVersionStep{result: processadapters.ProcessResult{ExitCode: 2, Stdout: []byte("forge 1\n")}}
+			runner.versionSteps[benchABCandidatePath] = benchABVersionStep{result: types.ProcessResult{ExitCode: 2, Stdout: []byte("forge 1\n")}}
 		}, benchmodels.ABArmCandidate, "version exited 2"},
 		{"candidate version killed by a signal (N13)", func(runner *benchABFakeProcessRunner) {
-			runner.versionSteps[benchABCandidatePath] = benchABVersionStep{result: processadapters.ProcessResult{ExitCode: -1}}
+			runner.versionSteps[benchABCandidatePath] = benchABVersionStep{result: types.ProcessResult{ExitCode: -1}}
 		}, benchmodels.ABArmCandidate, "version exited -1"},
 		{"candidate version prints nothing (E05)", func(runner *benchABFakeProcessRunner) {
-			runner.versionSteps[benchABCandidatePath] = benchABVersionStep{result: processadapters.ProcessResult{ExitCode: 0}}
+			runner.versionSteps[benchABCandidatePath] = benchABVersionStep{result: types.ProcessResult{ExitCode: 0}}
 		}, benchmodels.ABArmCandidate, "version printed nothing"},
 		{"candidate version prints a blank first line (N11)", func(runner *benchABFakeProcessRunner) {
-			runner.versionSteps[benchABCandidatePath] = benchABVersionStep{result: processadapters.ProcessResult{Stdout: []byte("   \nforge 1.0\n")}}
+			runner.versionSteps[benchABCandidatePath] = benchABVersionStep{result: types.ProcessResult{Stdout: []byte("   \nforge 1.0\n")}}
 		}, benchmodels.ABArmCandidate, "version printed nothing"},
 	}
 
@@ -514,7 +514,7 @@ func TestRunABResolvesBareBinaryNameToAbsolutePath(t *testing.T) {
 		world := newBenchABTestWorld("task-a")
 		world.processRunner.lookPathResults["forge"] = "/usr/local/bin/forge"
 		world.processRunner.versionSteps["/usr/local/bin/forge"] = benchABVersionStep{
-			result: processadapters.ProcessResult{Stdout: []byte(strings.Repeat("v", 250) + "\nsecond line\n")},
+			result: types.ProcessResult{Stdout: []byte(strings.Repeat("v", 250) + "\nsecond line\n")},
 		}
 		request := benchABRequest()
 		request.BaselineBinary = "forge"

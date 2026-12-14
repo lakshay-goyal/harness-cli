@@ -11,6 +11,7 @@ import (
 	"harness_cli/internal/adapters/eventadapters"
 	"harness_cli/internal/apperrors/sharederrors"
 	"harness_cli/internal/models/sharedmodels"
+	"harness_cli/internal/types"
 )
 
 // Identifier rules. A run id stays at most 100 characters, so "sidecar-failed-<run id>" stays a valid session id.
@@ -55,7 +56,7 @@ var forgeOnlyEventTypes = []string{eventadapters.EventTypeRunStarted, eventadapt
 var requiredCapabilities = []string{methodAgentRun, methodAgentAbort}
 
 // guardRunRequest checks every field of a run request, in order, and names the first bad one (R04).
-func guardRunRequest(request AgentRunRequest, sink eventadapters.EventSink) error {
+func guardRunRequest(request types.AgentRunRequest, sink types.EventSink) error {
 	if !runIdentifierExpression.MatchString(request.RunID) {
 		return sharederrors.NewErrInvalidInput(runIDField, runIdentifierReason)
 	}
@@ -134,7 +135,7 @@ func guardForkedSessionIdentifier(language string, sourceSessionID string, forke
 
 // agentRunResultProblem says what is wrong with an agent.run result, or "" when it is valid (R09).
 // Every problem names the field, because it ends up in an ErrSidecarProtocolViolation.
-func agentRunResultProblem(wireResult agentRunWireResult, request AgentRunRequest) string {
+func agentRunResultProblem(wireResult agentRunWireResult, request types.AgentRunRequest) string {
 	if problem := partialResultProblem(wireResult); problem != "" {
 		return problem
 	}
@@ -160,7 +161,7 @@ func partialResultProblem(wireResult agentRunWireResult) string {
 }
 
 // isValidUsage reports whether every token count is zero or more and the cost is a finite number, zero or more.
-func isValidUsage(usage eventadapters.Usage) bool {
+func isValidUsage(usage types.Usage) bool {
 	if usage.InputTokens < 0 || usage.OutputTokens < 0 || usage.CacheReadTokens < 0 || usage.CacheWriteTokens < 0 {
 		return false
 	}

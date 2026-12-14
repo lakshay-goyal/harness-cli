@@ -10,11 +10,9 @@ import (
 	"time"
 
 	"harness_cli/internal/adapters"
-	"harness_cli/internal/adapters/coreadapters"
-	"harness_cli/internal/adapters/judgeadapters"
 	"harness_cli/internal/apperrors/sharederrors"
 	"harness_cli/internal/apperrors/verifyerrors"
-	"harness_cli/internal/config"
+	"harness_cli/internal/types"
 )
 
 // T01 (R24): every judge error has a message, an exit code, an error code, and Unwrap where it wraps.
@@ -43,7 +41,7 @@ func TestJudgeErrorsHaveMessagesExitCodesAndErrorCodes(t *testing.T) {
 			if sharederrors.ExitCodeFor(testCase.err) != testCase.expectedExit {
 				t.Errorf("expected exit %d, got %d", testCase.expectedExit, sharederrors.ExitCodeFor(testCase.err))
 			}
-			errorCoder, isCoder := testCase.err.(sharederrors.ErrorCoder)
+			errorCoder, isCoder := testCase.err.(types.ErrorCoder)
 			if !isCoder || errorCoder.ErrorCode() != testCase.expectedCode {
 				t.Errorf("expected error code %q", testCase.expectedCode)
 			}
@@ -68,8 +66,8 @@ func codexJudgeNotFoundError() error {
 }
 
 // codexJudgeConfigFor builds a judge config with the defaults for the other settings.
-func codexJudgeConfigFor(judgeName string, scriptPath string) config.JudgeConfig {
-	return config.JudgeConfig{Judge: judgeName, CodexCommand: "codex", FallbackModel: "claude-fallback", ScriptPath: scriptPath}
+func codexJudgeConfigFor(judgeName string, scriptPath string) types.JudgeConfig {
+	return types.JudgeConfig{Judge: judgeName, CodexCommand: "codex", FallbackModel: "claude-fallback", ScriptPath: scriptPath}
 }
 
 // T21 (R20, E46): the factory picks the judge FORGE_JUDGE names, and rejects bad combinations.
@@ -240,7 +238,7 @@ func TestNoJudgeAvailableWhenCodexAndCoreAreMissing(t *testing.T) {
 	sidecarUnavailable := sharederrors.NewErrSidecarUnavailable("typescript", "node not found", nil)
 	testCases := []struct {
 		name          string
-		core          coreadapters.CoreAdapter
+		core          types.CoreAdapter
 		expectNoJudge bool
 		expectedError error
 	}{
@@ -293,7 +291,7 @@ func TestInstalledCodexThatFailsDoesNotFallBack(t *testing.T) {
 const judgeFactoryForeignModel = "deepseek/deepseek-v4.1-flash"
 
 // judgeFactoryRequestWithModel is a valid request that names a model.
-func judgeFactoryRequestWithModel(model string) judgeadapters.JudgeRequest {
+func judgeFactoryRequestWithModel(model string) types.JudgeRequest {
 	request := codexJudgeValidRequest()
 	request.Model = model
 	return request

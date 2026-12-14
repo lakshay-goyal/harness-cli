@@ -12,12 +12,12 @@ import (
 	"harness_cli/internal/apperrors/bencherrors"
 	"harness_cli/internal/apperrors/sharederrors"
 	"harness_cli/internal/models/sharedmodels"
-	"harness_cli/internal/services/shared"
 	"harness_cli/internal/testutil"
+	"harness_cli/internal/types"
 )
 
 // The persona prompter must stay usable wherever a services.Prompter is expected (spec D06).
-var _ shared.Prompter = (*prompteradapters.PersonaPrompter)(nil)
+var _ types.Prompter = (*prompteradapters.PersonaPrompter)(nil)
 
 // personaTestRunID is the run id every persona prompter test uses.
 const personaTestRunID = "run-20261128T090000-bench01"
@@ -73,7 +73,7 @@ func personaTestOptions(values ...string) []sharedmodels.QuestionOption {
 }
 
 // personaTestNewPrompter builds a prompter with the fixed clock and stops the test when it fails.
-func personaTestNewPrompter(t *testing.T, persona *sharedmodels.Persona, eventSink eventadapters.EventSink) *prompteradapters.PersonaPrompter {
+func personaTestNewPrompter(t *testing.T, persona *sharedmodels.Persona, eventSink types.EventSink) *prompteradapters.PersonaPrompter {
 	t.Helper()
 	prompter, err := prompteradapters.NewPersonaPrompter(persona, eventSink, personaTestRunID, testutil.FixedClock())
 	if err != nil {
@@ -93,7 +93,7 @@ func personaTestAsk(t *testing.T, prompter *prompteradapters.PersonaPrompter, qu
 }
 
 // personaTestLastExchange returns the newest transcript entry and stops the test when there is none.
-func personaTestLastExchange(t *testing.T, prompter *prompteradapters.PersonaPrompter) prompteradapters.PersonaExchange {
+func personaTestLastExchange(t *testing.T, prompter *prompteradapters.PersonaPrompter) types.PersonaExchange {
 	t.Helper()
 	transcript := prompter.Transcript()
 	if len(transcript) == 0 {
@@ -103,7 +103,7 @@ func personaTestLastExchange(t *testing.T, prompter *prompteradapters.PersonaPro
 }
 
 // personaTestEventData decodes the data of one event into a map.
-func personaTestEventData(t *testing.T, event eventadapters.Event) map[string]any {
+func personaTestEventData(t *testing.T, event types.Event) map[string]any {
 	t.Helper()
 	data := map[string]any{}
 	if err := json.Unmarshal(event.Data, &data); err != nil {
@@ -113,8 +113,8 @@ func personaTestEventData(t *testing.T, event eventadapters.Event) map[string]an
 }
 
 // personaTestEventsOfType returns the events of one type.
-func personaTestEventsOfType(events []eventadapters.Event, eventType string) []eventadapters.Event {
-	matchingEvents := []eventadapters.Event{}
+func personaTestEventsOfType(events []types.Event, eventType string) []types.Event {
+	matchingEvents := []types.Event{}
 	for _, event := range events {
 		if event.Type == eventType {
 			matchingEvents = append(matchingEvents, event)

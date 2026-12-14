@@ -7,7 +7,7 @@ import (
 
 	"harness_cli/internal/apperrors/sharederrors"
 	"harness_cli/internal/models/sharedmodels"
-	"harness_cli/internal/services/shared"
+	"harness_cli/internal/types"
 )
 
 // Test helpers copied from the bench package tests, because a test can only use helpers of its own package.
@@ -41,7 +41,7 @@ func (log *ablationCallLog) callsStartingWith(prefixes ...string) []string {
 // to the real service; without it every call succeeds and CurrentState returns state. failing scripts an error
 // per method name ("StartPhase", "RecordGate", "CompletePhase", "BlockPhase", "AppendAudit", "CurrentState").
 type ablationRecordingPhaseService struct {
-	inner        shared.PhaseService
+	inner        types.PhaseService
 	log          *ablationCallLog
 	state        *sharedmodels.ProjectState
 	failing      map[string]error
@@ -51,7 +51,7 @@ type ablationRecordingPhaseService struct {
 }
 
 // newAblationRecordingPhaseService builds a recording phase service on a call log; inner may be nil.
-func newAblationRecordingPhaseService(log *ablationCallLog, inner shared.PhaseService) *ablationRecordingPhaseService {
+func newAblationRecordingPhaseService(log *ablationCallLog, inner types.PhaseService) *ablationRecordingPhaseService {
 	return &ablationRecordingPhaseService{inner: inner, log: log, failing: map[string]error{}}
 }
 

@@ -8,7 +8,7 @@ import (
 	"harness_cli/internal/models/benchmodels"
 	"harness_cli/internal/models/sharedmodels"
 	"harness_cli/internal/repositories/sharedrepositories"
-	"harness_cli/internal/storage"
+	"harness_cli/internal/types"
 )
 
 // The fixed folder and file names of a bench run (spec S67 §4.2). The repository writes only these names.
@@ -36,30 +36,12 @@ func BenchTaskFolder(outputDirectory string, runID string, taskID string) string
 	return path.Join(BenchRunFolder(outputDirectory, runID), taskID)
 }
 
-// BenchRunRepository loads and saves bench run files. Raw errors only.
-type BenchRunRepository interface {
-	// BenchRunExists reports whether run.json of the run is saved.
-	BenchRunExists(outputDirectory string, runID string) (bool, error)
-	// SaveBenchRun writes run.json as indented JSON (atomic).
-	SaveBenchRun(outputDirectory string, run benchmodels.BenchRun) error
-	// FindBenchRun reads run.json; fs.ErrNotExist when missing, *apperrors.ErrUnsupportedBenchRunVersion for an unknown version.
-	FindBenchRun(outputDirectory string, runID string) (*benchmodels.BenchRun, error)
-	// SaveBenchTaskRun writes task.json in the task folder.
-	SaveBenchTaskRun(outputDirectory string, taskRun benchmodels.BenchTaskRun) error
-	// SaveBenchPersona writes persona.yaml beside the task's workspace.
-	SaveBenchPersona(outputDirectory string, runID string, taskID string, persona *sharedmodels.Persona) error
-	// SaveBenchTaskOutput writes stdout.jsonl and stderr.log beside the task's workspace.
-	SaveBenchTaskOutput(outputDirectory string, runID string, taskID string, stdout []byte, stderr []byte) error
-	// SaveBenchTaskMarkers writes workspace/.forge-bench-workspace (task id + "\n") and tmp/.keep.
-	SaveBenchTaskMarkers(outputDirectory string, runID string, taskID string) error
-}
-
 type benchRunRepository struct {
-	projectFileStore storage.FileStore
+	projectFileStore types.FileStore
 }
 
 // NewBenchRunRepository stores bench runs in projectFileStore (root = FORGE_PROJECT_DIR).
-func NewBenchRunRepository(projectFileStore storage.FileStore) BenchRunRepository {
+func NewBenchRunRepository(projectFileStore types.FileStore) types.BenchRunRepository {
 	return &benchRunRepository{projectFileStore: projectFileStore}
 }
 

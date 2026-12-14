@@ -8,7 +8,7 @@ import (
 
 	"harness_cli/internal/apperrors/researcherrors"
 	"harness_cli/internal/models/researchmodels"
-	"harness_cli/internal/storage"
+	"harness_cli/internal/types"
 )
 
 // Facet progress paths, relative to the forge folder.
@@ -17,17 +17,8 @@ const (
 	FacetOutputDirectory = "research/facet_outputs"
 )
 
-// FacetProgressRepository saves and loads research/facets.json and the staged facet outputs.
-type FacetProgressRepository interface {
-	FindFacetProgress() (*researchmodels.FacetProgress, error)         // fs.ErrNotExist when missing
-	SaveFacetProgress(progress *researchmodels.FacetProgress) error    // json.MarshalIndent + atomic WriteFile
-	FindFacetOutput(facet string) (*researchmodels.FacetOutput, error) // fs.ErrNotExist when missing
-	SaveFacetOutput(output *researchmodels.FacetOutput) error          // <FacetOutputDirectory>/<facet>.json
-	DeleteFacetProgress() error                                        // facets.json + every file ListFiles finds in FacetOutputDirectory
-}
-
 type facetProgressRepository struct {
-	fileStore storage.FileStore
+	fileStore types.FileStore
 }
 
 // facetFileHeader reads only the schema version, so a missing or non-integer version can be told apart.
@@ -36,7 +27,7 @@ type facetFileHeader struct {
 }
 
 // NewFacetProgressRepository creates the repository on top of any FileStore.
-func NewFacetProgressRepository(fileStore storage.FileStore) FacetProgressRepository {
+func NewFacetProgressRepository(fileStore types.FileStore) types.FacetProgressRepository {
 	return &facetProgressRepository{fileStore: fileStore}
 }
 

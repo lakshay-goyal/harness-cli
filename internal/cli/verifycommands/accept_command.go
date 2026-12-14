@@ -11,8 +11,7 @@ import (
 	"harness_cli/internal/apperrors/verifyerrors"
 	"harness_cli/internal/cli/sharedcommands"
 	"harness_cli/internal/models/verifymodels"
-	"harness_cli/internal/services/shared"
-	"harness_cli/internal/services/verify"
+	"harness_cli/internal/types"
 )
 
 // acceptAnswersFlag is the flag of `forge accept` that names a headless answer file.
@@ -22,7 +21,7 @@ const acceptAnswersFlag = "answers"
 const acceptRunFlag = "run"
 
 // NewAcceptCommand builds `forge accept [--answers <file>] [--run <run-id>]`. The wiring spec registers it.
-func NewAcceptCommand(acceptanceService verify.AcceptanceService) *cobra.Command {
+func NewAcceptCommand(acceptanceService types.AcceptanceService) *cobra.Command {
 	var answersPath string
 	var simulationRunID string
 
@@ -56,7 +55,7 @@ func NewAcceptCommand(acceptanceService verify.AcceptanceService) *cobra.Command
 
 // chooseAcceptPrompter returns the answer-file prompter for --answers (its errors unchanged, also for a blank
 // path), else the terminal prompter.
-func chooseAcceptPrompter(command *cobra.Command, answersPath string) (shared.Prompter, error) {
+func chooseAcceptPrompter(command *cobra.Command, answersPath string) (types.Prompter, error) {
 	if !command.Flags().Changed(acceptAnswersFlag) {
 		return sharedcommands.NewTerminalPrompter(command.InOrStdin(), command.OutOrStdout()), nil
 	}

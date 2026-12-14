@@ -4,6 +4,7 @@ import (
 	"testing"
 
 	lintrules "harness_cli/internal/services/lintrules"
+	"harness_cli/internal/types"
 
 	"harness_cli/internal/models/designmodels"
 	"harness_cli/internal/models/intakemodels"
@@ -13,7 +14,7 @@ import (
 // autonomyGateTestCase is one lint input and the exact L0-04 findings it must give.
 type autonomyGateTestCase struct {
 	name     string
-	input    lintrules.LintInput
+	input    types.LintInput
 	expected []designmodels.LintFinding
 }
 
@@ -44,7 +45,7 @@ func autonomyGateRunCases(t *testing.T, testCases []autonomyGateTestCase) {
 }
 
 // autonomyGateInput is the lint input of a test-data spec with the x-posting intent at this autonomy level.
-func autonomyGateInput(t *testing.T, fileName string, autonomy intakemodels.AutonomyLevel) lintrules.LintInput {
+func autonomyGateInput(t *testing.T, fileName string, autonomy intakemodels.AutonomyLevel) types.LintInput {
 	t.Helper()
 
 	input := policyTestInput(t, fileName)
@@ -53,10 +54,10 @@ func autonomyGateInput(t *testing.T, fileName string, autonomy intakemodels.Auto
 }
 
 // autonomyGateInlineInput is the lint input of an inline spec with the x-posting intent at this autonomy level.
-func autonomyGateInlineInput(nodes []designmodels.SpecNode, edges [][2]string, autonomy intakemodels.AutonomyLevel) lintrules.LintInput {
+func autonomyGateInlineInput(nodes []designmodels.SpecNode, edges [][2]string, autonomy intakemodels.AutonomyLevel) types.LintInput {
 	intent := testutil.NewXPostingIntent()
 	intent.Autonomy = autonomy
-	return lintrules.LintInput{Spec: policyInlineSpec(nodes, edges), Intent: intent, Now: testutil.FixedTime}
+	return types.LintInput{Spec: policyInlineSpec(nodes, edges), Intent: intent, Now: testutil.FixedTime}
 }
 
 // autonomyGateNode builds a node with an id, a kind and an effect, which is all L0-04 reads.
@@ -133,7 +134,7 @@ func TestAutonomyGateRuleRefusesExternalWritesAtDraftOnly(t *testing.T) {
 		},
 		{
 			name:     "spec without an external write at L0",
-			input:    lintrules.LintInput{Spec: testutil.LintLinearSpec(), Intent: &intakemodels.IntentContract{Autonomy: intakemodels.AutonomyDraftOnly}},
+			input:    types.LintInput{Spec: testutil.LintLinearSpec(), Intent: &intakemodels.IntentContract{Autonomy: intakemodels.AutonomyDraftOnly}},
 			expected: nil,
 		},
 	})

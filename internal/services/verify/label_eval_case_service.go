@@ -15,10 +15,9 @@ import (
 	"harness_cli/internal/apperrors/verifyerrors"
 	"harness_cli/internal/models/designmodels"
 	"harness_cli/internal/models/verifymodels"
-	"harness_cli/internal/repositories/simulaterepositories"
 	"harness_cli/internal/repositories/verifyrepositories"
-	"harness_cli/internal/services/design"
 	"harness_cli/internal/services/shared"
+	"harness_cli/internal/types"
 )
 
 // Fixed values of labelled eval cases (S79 §4.4).
@@ -35,30 +34,24 @@ const (
 	labelEvalWhatNodeInputs       = "node inputs"
 )
 
-// LabelEvalCaseService turns the user's acceptance labels into eval cases of the llm node behind each output.
-type LabelEvalCaseService interface {
-	// ExtendEvalSets adds or updates one eval case per usable label and returns what changed.
-	ExtendEvalSets(ctx context.Context) (verifymodels.LabelEvalCaseResult, error)
-}
-
 type labelEvalCaseService struct {
-	specService          design.SpecService
-	acceptanceRepository verifyrepositories.AcceptanceRepository
-	nodeInputReader      simulaterepositories.SimulationNodeInputReader
-	evalRepository       verifyrepositories.EvalRepository
-	secretScanner        shared.SecretScanner
+	specService          types.SpecService
+	acceptanceRepository types.AcceptanceRepository
+	nodeInputReader      types.SimulationNodeInputReader
+	evalRepository       types.EvalRepository
+	secretScanner        types.SecretScanner
 	logger               *slog.Logger
 }
 
 // NewLabelEvalCaseService creates a LabelEvalCaseService. A nil secretScanner means NewSecretScanner().
 func NewLabelEvalCaseService(
-	specService design.SpecService,
-	acceptanceRepository verifyrepositories.AcceptanceRepository,
-	nodeInputReader simulaterepositories.SimulationNodeInputReader,
-	evalRepository verifyrepositories.EvalRepository,
-	secretScanner shared.SecretScanner,
+	specService types.SpecService,
+	acceptanceRepository types.AcceptanceRepository,
+	nodeInputReader types.SimulationNodeInputReader,
+	evalRepository types.EvalRepository,
+	secretScanner types.SecretScanner,
 	logger *slog.Logger,
-) LabelEvalCaseService {
+) types.LabelEvalCaseService {
 	return &labelEvalCaseService{
 		specService:          specService,
 		acceptanceRepository: acceptanceRepository,
@@ -216,7 +209,7 @@ func (service *labelEvalCaseService) nodeInputsReadFailed(err error) error {
 
 // CanonicalJSON decodes an input (numbers kept exactly), redacts every string value at every depth, and encodes
 // it with sorted keys, no spaces, no HTML escaping and no trailing newline (R17).
-func CanonicalJSON(raw json.RawMessage, secretScanner shared.SecretScanner) ([]byte, error) {
+func CanonicalJSON(raw json.RawMessage, secretScanner types.SecretScanner) ([]byte, error) {
 	value, err := decodeJSONKeepingNumbers(raw)
 	if err != nil {
 		return nil, err
@@ -250,7 +243,7 @@ func decodeJSONKeepingNumbers(raw json.RawMessage) (any, error) {
 }
 
 // redactJSONStrings replaces every string value (not object keys) with its redacted text, at every depth.
-func redactJSONStrings(value any, secretScanner shared.SecretScanner) any {
+func redactJSONStrings(value any, secretScanner types.SecretScanner) any {
 	switch typedValue := value.(type) {
 	case string:
 		return shared.RedactText(typedValue, secretScanner)
@@ -291,7 +284,7 @@ func AcceptanceCaseIdentity(nodeID string, canonicalInput []byte) (string, bool)
 }
 
 // BuildLabelledCase builds the eval case of one label for the target node (R19, §4.5).
-func BuildLabelledCase(label verifymodels.AcceptanceLabel, targetNodeID string, canonicalInput []byte, secretScanner shared.SecretScanner) verifymodels.EvalCase {
+func BuildLabelledCase(label verifymodels.AcceptanceLabel, targetNodeID string, canonicalInput []byte, secretScanner types.SecretScanner) verifymodels.EvalCase {
 	caseID, heldOut := AcceptanceCaseIdentity(targetNodeID, canonicalInput)
 	category := verifymodels.EvalCategoryGolden
 	if label.Kind == verifymodels.AcceptanceSampleKindEdge {
@@ -322,7 +315,7 @@ func BuildLabelledCase(label verifymodels.AcceptanceLabel, targetNodeID string, 
 
 // buildExpectation tells the judge what the user said about the output, and shows that output when there is one.
 // The reason and the output are redacted again and each cut to 500 runes (§4.5).
-func buildExpectation(label verifymodels.AcceptanceLabel, secretScanner shared.SecretScanner) string {
+func buildExpectation(label verifymodels.AcceptanceLabel, secretScanner types.SecretScanner) string {
 	opening := "User rejected this output: "
 	if label.Verdict == verifymodels.AcceptanceVerdictPass {
 		opening = "User accepted this output: "

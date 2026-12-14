@@ -7,6 +7,7 @@ import (
 	"github.com/spf13/cobra"
 
 	"harness_cli/internal/apperrors/sharederrors"
+	"harness_cli/internal/types"
 )
 
 // A usage mistake (a wrong number of arguments, an unknown flag or an unknown command) is bad input: exit 2, the
@@ -49,7 +50,7 @@ func (check argumentsCheck) validate(command *cobra.Command, arguments []string)
 	if err == nil {
 		return nil
 	}
-	var exitCoder sharederrors.ExitCoder
+	var exitCoder types.ExitCoder
 	if errors.As(err, &exitCoder) {
 		return err
 	}

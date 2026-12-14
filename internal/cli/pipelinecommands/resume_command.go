@@ -3,11 +3,11 @@ package pipelinecommands
 import (
 	"github.com/spf13/cobra"
 
-	"harness_cli/internal/services/pipeline"
+	"harness_cli/internal/types"
 )
 
 // NewResumeCommand builds `forge resume [--answers <file>]`. The wiring spec registers it.
-func NewResumeCommand(pipelineService pipeline.PipelineService) *cobra.Command {
+func NewResumeCommand(pipelineService types.PipelineService) *cobra.Command {
 	var answersPath string
 
 	resumeCommand := &cobra.Command{

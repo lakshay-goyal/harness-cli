@@ -21,6 +21,7 @@ import (
 	"harness_cli/internal/models/sharedmodels"
 	"harness_cli/internal/requests"
 	"harness_cli/internal/testutil"
+	"harness_cli/internal/types"
 )
 
 // Prompt lines the spec fixes exactly (§4.5).
@@ -342,8 +343,8 @@ func TestRunIntakeFallsBackToEngineQuestionsWhenInterviewerFails(t *testing.T) {
 		expectDraftIncomplete bool
 	}{
 		{name: "core error", reply: intakeCoreReply{err: errors.New("upstream down")}},
-		{name: "stop reason max_turns", reply: intakeCoreReply{result: coreadapters.AgentRunResult{StopReason: coreadapters.StopReasonMaxTurns, StructuredOutputJSON: json.RawMessage(`{"prefills":[],"questions":[{"slot":"accounts","text":"Reworded?"}]}`)}}},
-		{name: "empty output", reply: intakeCoreReply{result: coreadapters.AgentRunResult{StopReason: coreadapters.StopReasonCompleted}}},
+		{name: "stop reason max_turns", reply: intakeCoreReply{result: types.AgentRunResult{StopReason: coreadapters.StopReasonMaxTurns, StructuredOutputJSON: json.RawMessage(`{"prefills":[],"questions":[{"slot":"accounts","text":"Reworded?"}]}`)}}},
+		{name: "empty output", reply: intakeCoreReply{result: types.AgentRunResult{StopReason: coreadapters.StopReasonCompleted}}},
 		{name: "not JSON", reply: intakeReply(`questions please`)},
 		{name: "unknown key", reply: intakeReply(`{"prefills":[],"questions":[{"slot":"accounts","text":"Reworded?"}],"extra":1}`)},
 		{name: "trailing data", reply: intakeReply(`{"prefills":[],"questions":[{"slot":"accounts","text":"Reworded?"}]} {}`)},
@@ -413,8 +414,8 @@ func TestRunIntakeEmitsQuestionAndAnswerEvents(t *testing.T) {
 		if questionEvent.RunID != runID || answerEvent.RunID != runID || questionEvent.SchemaVersion != eventadapters.CurrentEventSchemaVersion {
 			t.Errorf("event pair %d: expected run id %q and the current schema version", index, runID)
 		}
-		var questionData eventadapters.QuestionData
-		var answerData eventadapters.AnswerData
+		var questionData types.QuestionData
+		var answerData types.AnswerData
 		requireNoError(t, json.Unmarshal(questionEvent.Data, &questionData), "decoding question data")
 		requireNoError(t, json.Unmarshal(answerEvent.Data, &answerData), "decoding answer data")
 		if questionData.QuestionID != question.ID || questionData.Text != question.Text || answerData.QuestionID != question.ID {

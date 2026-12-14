@@ -11,6 +11,7 @@ import (
 	"harness_cli/internal/apperrors/agenterrors"
 	"harness_cli/internal/requests"
 	"harness_cli/internal/services/agent"
+	"harness_cli/internal/types"
 )
 
 // What the screen does when a reflection finishes.
@@ -33,13 +34,6 @@ const (
 	memoryAddressFieldCount = 3
 )
 
-// ReflectionFinishedMessage is sent when the end-of-session reflection returns.
-type ReflectionFinishedMessage struct {
-	Outcome agent.ReflectionOutcome
-	Err     error
-	Next    int // afterReflectionNothing, afterReflectionClear or afterReflectionQuit
-}
-
 // reflectionIsDue reports whether leaving or /clear should reflect first: reflection is on, the person is logged in
 // and sent a prompt since the last reflection.
 func (model *SessionModel) reflectionIsDue() bool {
@@ -58,13 +52,13 @@ func (model *SessionModel) startReflection(next int) tea.Cmd {
 	prompter := NewScreenPrompter(reflectionContext, model.Sender)
 	reflect := func() tea.Msg {
 		outcome, err := agentService.ReflectOnSession(reflectionContext, session, prompter)
-		return ReflectionFinishedMessage{Outcome: outcome, Err: err, Next: next}
+		return types.ReflectionFinishedMessage{Outcome: outcome, Err: err, Next: next}
 	}
 	return tea.Batch(reflect, spinnerTick())
 }
 
 // handleReflectionFinished reports what the reflection changed, then clears or quits when that was asked.
-func (model *SessionModel) handleReflectionFinished(message ReflectionFinishedMessage) tea.Cmd {
+func (model *SessionModel) handleReflectionFinished(message types.ReflectionFinishedMessage) tea.Cmd {
 	model.Busy = false
 	model.closeQuestion()
 	model.switchToPendingModel()
@@ -84,7 +78,7 @@ func (model *SessionModel) handleReflectionFinished(message ReflectionFinishedMe
 }
 
 // printReflectionOutcome prints one line about the reflection, plus one per refused change.
-func (model *SessionModel) printReflectionOutcome(message ReflectionFinishedMessage) {
+func (model *SessionModel) printReflectionOutcome(message types.ReflectionFinishedMessage) {
 	var cancelledError *agenterrors.ErrAgentTurnCancelled
 	if errors.As(message.Err, &cancelledError) {
 		model.Print(renderNotice(model.styles, "Skipped saving to memory."))
@@ -101,7 +95,7 @@ func (model *SessionModel) printReflectionOutcome(message ReflectionFinishedMess
 }
 
 // ReflectionSummary says in one line what the reflection changed.
-func ReflectionSummary(outcome agent.ReflectionOutcome) string {
+func ReflectionSummary(outcome types.ReflectionOutcome) string {
 	if outcome.Skipped {
 		return "Nothing new to save to memory."
 	}
@@ -140,7 +134,7 @@ func (model *SessionModel) runMemoryCommand(arguments string) tea.Cmd {
 }
 
 // rememberFromCommand saves "/memory remember <scope> <kind> <name>: <description>".
-func (model *SessionModel) rememberFromCommand(memoryService agent.MemoryService, arguments string) {
+func (model *SessionModel) rememberFromCommand(memoryService types.MemoryService, arguments string) {
 	scope, kind, rest, found := splitMemoryAddress(arguments)
 	name, description, hasDescription := strings.Cut(rest, ":")
 	if !found || !hasDescription {
@@ -161,7 +155,7 @@ func (model *SessionModel) rememberFromCommand(memoryService agent.MemoryService
 }
 
 // forgetFromCommand deletes "/memory forget <scope> <kind> <name>".
-func (model *SessionModel) forgetFromCommand(memoryService agent.MemoryService, arguments string) {
+func (model *SessionModel) forgetFromCommand(memoryService types.MemoryService, arguments string) {
 	scope, kind, name, found := splitMemoryAddress(arguments)
 	if !found || strings.TrimSpace(name) == "" {
 		model.Print(renderErrorLine(model.styles, ForgetUsage))
@@ -197,7 +191,7 @@ func splitMemoryAddress(arguments string) (string, string, string, bool) {
 }
 
 // renderMemoryOverview draws every memory file with its entries, the folders and the newest episodes.
-func renderMemoryOverview(overview agent.MemoryOverview) string {
+func renderMemoryOverview(overview types.MemoryOverview) string {
 	var text strings.Builder
 	text.WriteString("Memory")
 	if overview.GlobalFolder != "" {

@@ -8,13 +8,13 @@ import (
 	"time"
 
 	designcommands "harness_cli/internal/cli/designcommands"
+	"harness_cli/internal/types"
 
 	"harness_cli/internal/apperrors/designerrors"
 	"harness_cli/internal/apperrors/sharederrors"
 	"harness_cli/internal/cli/clitest"
 	"harness_cli/internal/dtos/designdtos"
 	"harness_cli/internal/models/designmodels"
-	"harness_cli/internal/services/shared"
 )
 
 // dataHandlingCommandHash is the spec hash of the §4.7 example.
@@ -32,7 +32,7 @@ type dataHandlingCommandFakeService struct {
 	disclosed            designmodels.DisclosedDesignOutcome
 	disclosedError       error
 	disclosedCounts      []int
-	disclosedPrompters   []shared.Prompter
+	disclosedPrompters   []types.Prompter
 	disclosedPickRecord  designmodels.DataHandlingRecord
 	disclosedPickError   error
 	disclosedPickLetters []string
@@ -42,7 +42,7 @@ type dataHandlingCommandFakeService struct {
 }
 
 // RunDesignDisclosed records the count and prompter and returns the script.
-func (service *dataHandlingCommandFakeService) RunDesignDisclosed(ctx context.Context, count int, prompter shared.Prompter) (designmodels.DisclosedDesignOutcome, error) {
+func (service *dataHandlingCommandFakeService) RunDesignDisclosed(ctx context.Context, count int, prompter types.Prompter) (designmodels.DisclosedDesignOutcome, error) {
 	service.disclosedCounts = append(service.disclosedCounts, count)
 	service.disclosedPrompters = append(service.disclosedPrompters, prompter)
 	return service.disclosed, service.disclosedError
@@ -154,7 +154,7 @@ func TestDisclosedDesignCommandJsonAddsDataHandlingAndPrintsPartialResultOnError
 		textResult := clitest.RunCommand(t, designcommands.NewDisclosedDesignCommand(service), "", "--no-pick")
 		jsonResult := clitest.RunCommand(t, designcommands.NewDisclosedDesignCommand(service), "", "--json", "--no-pick")
 
-		for _, result := range []clitest.CommandResult{textResult, jsonResult} {
+		for _, result := range []types.CommandResult{textResult, jsonResult} {
 			if result.Stdout != "" || result.ExitCode != sharederrors.ExitCodeInvalidInput || !strings.Contains(result.Stderr, "must be 2 or 3") {
 				t.Errorf("expected empty stdout and the unchanged error, got %d %q %q", result.ExitCode, result.Stdout, result.Stderr)
 			}
@@ -167,7 +167,7 @@ func TestDisclosedDesignCommandJsonAddsDataHandlingAndPrintsPartialResultOnError
 		textResult := clitest.RunCommand(t, designcommands.NewDisclosedDesignCommand(service), "", "--no-pick")
 		jsonResult := clitest.RunCommand(t, designcommands.NewDisclosedDesignCommand(service), "", "--json", "--no-pick")
 
-		for _, result := range []clitest.CommandResult{textResult, jsonResult} {
+		for _, result := range []types.CommandResult{textResult, jsonResult} {
 			if result.ExitCode != sharederrors.ExitCodeCheckFailed || !strings.HasPrefix(result.Stderr, "Error: variant \"c\" cannot be picked") {
 				t.Errorf("expected exit 6 and the unchanged error, got %d %q", result.ExitCode, result.Stderr)
 			}

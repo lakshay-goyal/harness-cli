@@ -9,6 +9,7 @@ import (
 	"harness_cli/internal/apperrors/verifyerrors"
 	"harness_cli/internal/models/designmodels"
 	"harness_cli/internal/services/shared"
+	"harness_cli/internal/types"
 )
 
 // Reasons of ErrAgentEvalInvalid (S58 §4.9).
@@ -23,7 +24,7 @@ const (
 )
 
 // checkAgentEvalDependencies returns ErrAgentEvalMisconfigured naming the first missing dependency, in field order (R31).
-func checkAgentEvalDependencies(dependencies AgentSDKEvalRunnerDependencies) error {
+func checkAgentEvalDependencies(dependencies types.AgentSDKEvalRunnerDependencies) error {
 	checks := []struct {
 		name      string
 		isMissing bool

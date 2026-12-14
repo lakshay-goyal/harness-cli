@@ -10,6 +10,7 @@ import (
 	"harness_cli/internal/models/benchmodels"
 	"harness_cli/internal/models/intakemodels"
 	"harness_cli/internal/services/shared"
+	"harness_cli/internal/types"
 )
 
 // minKnownTermRunes is the shortest known term the anonymizer replaces; shorter ones would hit common words.
@@ -31,14 +32,14 @@ var (
 
 // Anonymizer removes secrets and personal data from texts copied into a contribution. Not safe for concurrent use.
 type Anonymizer struct {
-	secretScanner    shared.SecretScanner
+	secretScanner    types.SecretScanner
 	knownTermPattern *regexp.Regexp // nil when there are no known terms
 	counts           map[string]int
 }
 
 // NewAnonymizer builds an anonymizer. knownTerms must come from CollectKnownTerms. A nil scanner means NewSecretScanner().
 // The error is returned only when the known-terms pattern cannot be compiled (for example, too large).
-func NewAnonymizer(secretScanner shared.SecretScanner, knownTerms []string) (*Anonymizer, error) {
+func NewAnonymizer(secretScanner types.SecretScanner, knownTerms []string) (*Anonymizer, error) {
 	if secretScanner == nil {
 		secretScanner = shared.NewSecretScanner()
 	}

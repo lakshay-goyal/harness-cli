@@ -10,8 +10,8 @@ import (
 
 	"harness_cli/internal/adapters/coreadapters"
 	"harness_cli/internal/adapters/eventadapters"
-	"harness_cli/internal/adapters/judgeadapters"
 	"harness_cli/internal/apperrors/sharederrors"
+	"harness_cli/internal/types"
 )
 
 // currentScriptSchemaVersion is the only script version the scripted adapters read.
@@ -32,21 +32,21 @@ type scriptFile struct {
 
 // scriptCoreEntry is one scripted answer of the core: either a result or a failure.
 type scriptCoreEntry struct {
-	Profile        string                       `json:"profile"`
-	PromptContains string                       `json:"prompt_contains"`
-	MaxUses        int                          `json:"max_uses"`
-	Events         []scriptEvent                `json:"events"`
-	Result         *coreadapters.AgentRunResult `json:"result"`
-	Failure        *scriptFailure               `json:"failure"`
+	Profile        string                `json:"profile"`
+	PromptContains string                `json:"prompt_contains"`
+	MaxUses        int                   `json:"max_uses"`
+	Events         []scriptEvent         `json:"events"`
+	Result         *types.AgentRunResult `json:"result"`
+	Failure        *scriptFailure        `json:"failure"`
 }
 
 // scriptJudgeEntry is one scripted answer of the judge: either a result or a failure.
 type scriptJudgeEntry struct {
-	RubricContains    string                     `json:"rubric_contains"`
-	MaterialsContains string                     `json:"materials_contains"`
-	MaxUses           int                        `json:"max_uses"`
-	Result            *judgeadapters.JudgeResult `json:"result"`
-	Failure           *scriptFailure             `json:"failure"`
+	RubricContains    string             `json:"rubric_contains"`
+	MaterialsContains string             `json:"materials_contains"`
+	MaxUses           int                `json:"max_uses"`
+	Result            *types.JudgeResult `json:"result"`
+	Failure           *scriptFailure     `json:"failure"`
 }
 
 // scriptEvent is one event the scripted core replays between run_started and usage.
@@ -57,8 +57,8 @@ type scriptEvent struct {
 
 // scriptFailure is a scripted failure: the message of the error and the usage spent before it.
 type scriptFailure struct {
-	Message string              `json:"message"`
-	Usage   eventadapters.Usage `json:"usage"`
+	Message string      `json:"message"`
+	Usage   types.Usage `json:"usage"`
 }
 
 // loadScript reads the script file once and checks every rule. Any problem is ErrCoreScriptInvalid.

@@ -9,6 +9,7 @@ import (
 	"time"
 
 	intake "harness_cli/internal/services/intake"
+	"harness_cli/internal/types"
 
 	"harness_cli/internal/apperrors/intakeerrors"
 	"harness_cli/internal/apperrors/sharederrors"
@@ -84,7 +85,7 @@ func loadIntentFromYAMLForTest(t *testing.T, content string) *intakemodels.Inten
 }
 
 // hashIntentForTest hashes a contract and fails the test on an error.
-func hashIntentForTest(t *testing.T, intentService intake.IntentService, intent *intakemodels.IntentContract) string {
+func hashIntentForTest(t *testing.T, intentService types.IntentService, intent *intakemodels.IntentContract) string {
 	t.Helper()
 
 	contentHash, err := intentService.IntentHash(intent)

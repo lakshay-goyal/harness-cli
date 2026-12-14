@@ -11,7 +11,6 @@ import (
 	"time"
 
 	"harness_cli/internal/apperrors/bencherrors"
-	"harness_cli/internal/apperrors/sharederrors"
 	"harness_cli/internal/models/benchmodels"
 	"harness_cli/internal/models/deploymodels"
 	"harness_cli/internal/models/designmodels"
@@ -19,14 +18,10 @@ import (
 	"harness_cli/internal/models/monitormodels"
 	"harness_cli/internal/models/sharedmodels"
 	"harness_cli/internal/repositories/benchrepositories"
-	"harness_cli/internal/repositories/deployrepositories"
-	"harness_cli/internal/repositories/designrepositories"
-	"harness_cli/internal/repositories/intakerepositories"
-	"harness_cli/internal/repositories/monitorrepositories"
 	"harness_cli/internal/requests"
-	"harness_cli/internal/services/design"
 	"harness_cli/internal/services/shared"
 	"harness_cli/internal/services/simulate"
+	"harness_cli/internal/types"
 )
 
 // Fixed texts and sizes of a contribution draft (S76 §4.5).
@@ -46,47 +41,22 @@ const (
 	contributionIntentArtifact      = "intent.yaml"
 )
 
-// BenchContributionService turns one failed production run into a local, anonymized ForgeBench draft.
-type BenchContributionService interface {
-	// ContributeProductionFailure needs request.Consent; the request must already be validated.
-	ContributeProductionFailure(request requests.BenchContributeRequest) (*benchmodels.BenchContributionResult, error)
-}
-
-// BenchContributionDependencies are everything the service may touch (R21). No adapter, model or network.
-type BenchContributionDependencies struct {
-	RunRepository               deployrepositories.RunRepository                // S51
-	RegressionFixtureRepository monitorrepositories.RegressionFixtureRepository // S55
-	IntentRepository            intakerepositories.IntentRepository             // S04
-	SpecService                 design.SpecService                              // S05: GetSpec, SpecHash, CheckSpec
-	SpecRepository              designrepositories.SpecRepository               // S05: SaveSpec for reference_spec.yaml
-	BenchContributionRepository benchrepositories.BenchContributionRepository   // this spec
-	OpenContributionTasks       func() benchrepositories.BenchTaskRepository    // S59 repository over contributions/bench
-	SecretScanner               shared.SecretScanner                            // S13
-	Logger                      *slog.Logger
-	CurrentTime                 func() time.Time
-}
-
-// BenchContributionSettings are plain values from wiring.
-type BenchContributionSettings struct {
-	HomeDirectory string // os.UserHomeDir(); "" when unknown
-}
-
 type benchContributionService struct {
-	runRepository               deployrepositories.RunRepository
-	regressionFixtureRepository monitorrepositories.RegressionFixtureRepository
-	intentRepository            intakerepositories.IntentRepository
-	specService                 design.SpecService
-	specRepository              designrepositories.SpecRepository
-	benchContributionRepository benchrepositories.BenchContributionRepository
-	openContributionTasks       func() benchrepositories.BenchTaskRepository
-	secretScanner               shared.SecretScanner
+	runRepository               types.RunRepository
+	regressionFixtureRepository types.RegressionFixtureRepository
+	intentRepository            types.IntentRepository
+	specService                 types.SpecService
+	specRepository              types.SpecRepository
+	benchContributionRepository types.BenchContributionRepository
+	openContributionTasks       func() types.BenchTaskRepository
+	secretScanner               types.SecretScanner
 	logger                      *slog.Logger
 	currentTime                 func() time.Time
 	homeDirectory               string
 }
 
 // NewBenchContributionService is the factory for BenchContributionService. Every dependency is passed in.
-func NewBenchContributionService(dependencies BenchContributionDependencies, settings BenchContributionSettings) BenchContributionService {
+func NewBenchContributionService(dependencies types.BenchContributionDependencies, settings types.BenchContributionSettings) types.BenchContributionService {
 	return &benchContributionService{
 		runRepository:               dependencies.RunRepository,
 		regressionFixtureRepository: dependencies.RegressionFixtureRepository,
@@ -229,7 +199,7 @@ func (service *benchContributionService) loadMatchingSpec(fixture *monitormodels
 // inputLoadError returns a load error that already knows its exit code unchanged. Any other error is logged once
 // (artifact and error code only, never its text) and wrapped as ErrLoadingBenchContributionInput (R07).
 func (service *benchContributionService) inputLoadError(artifact string, err error) error {
-	var exitCoder sharederrors.ExitCoder
+	var exitCoder types.ExitCoder
 	if errors.As(err, &exitCoder) {
 		return err
 	}

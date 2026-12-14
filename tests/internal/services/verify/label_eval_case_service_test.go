@@ -13,6 +13,7 @@ import (
 	"time"
 
 	verify "harness_cli/internal/services/verify"
+	"harness_cli/internal/types"
 
 	"harness_cli/internal/apperrors/designerrors"
 	"harness_cli/internal/apperrors/sharederrors"
@@ -143,7 +144,7 @@ func (store *labelEvalRecordingStore) DeleteFile(relativePath string) error {
 
 // labelEvalCountingNodeInputReader counts FindNodeInputs calls and passes them to the real reader.
 type labelEvalCountingNodeInputReader struct {
-	inner simulaterepositories.SimulationNodeInputReader
+	inner types.SimulationNodeInputReader
 	calls []string
 }
 
@@ -189,7 +190,7 @@ func newLabelEvalXPostingRig(t *testing.T) *labelEvalTestRig {
 }
 
 // service builds the real LabelEvalCaseService on the rig's stores, with a real S05 spec service.
-func (rig *labelEvalTestRig) service() verify.LabelEvalCaseService {
+func (rig *labelEvalTestRig) service() types.LabelEvalCaseService {
 	logger := slog.New(slog.NewTextHandler(rig.logs, nil))
 	specService := design.NewSpecService(designrepositories.NewSpecRepository(rig.forgeStore), logger)
 	acceptanceRepository := verifyrepositories.NewAcceptanceRepository(rig.forgeStore)
@@ -285,7 +286,7 @@ func labelEvalRequireNoWrites(t *testing.T, rig *labelEvalTestRig) {
 }
 
 // labelEvalWrite puts a text file into a memory store.
-func labelEvalWrite(t *testing.T, store storage.FileStore, path string, text string) {
+func labelEvalWrite(t *testing.T, store types.FileStore, path string, text string) {
 	t.Helper()
 
 	if err := store.WriteFile(path, []byte(text)); err != nil {

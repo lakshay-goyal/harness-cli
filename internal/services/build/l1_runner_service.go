@@ -9,8 +9,8 @@ import (
 	"harness_cli/internal/models/designmodels"
 	"harness_cli/internal/models/sharedmodels"
 	"harness_cli/internal/models/verifymodels"
-	"harness_cli/internal/services/design"
 	"harness_cli/internal/services/shared"
+	"harness_cli/internal/types"
 )
 
 // DefaultL1WorkerLimit is how many node test files run at the same time.
@@ -28,22 +28,9 @@ const nodeUnavailableAssertion = "node is available"
 // noNodesNote is the layer note of a spec without nodes.
 const noNodesNote = "spec has no nodes"
 
-// L1RunnerService runs the L1 test file of each workflow node and reports the L1 layer.
-type L1RunnerService interface {
-	// RunNodeTests runs the chosen nodes' test files (every node when nodeIDs is empty).
-	// Errors: apperrors.ErrInvalidInput (field "node"), SpecService.GetSpec errors unchanged, ctx.Err() unchanged.
-	RunNodeTests(ctx context.Context, nodeIDs []string) (verifymodels.LayerResult, error)
-}
-
-// L1RunnerSettings are the knobs of the L1 runner. Zero values mean the defaults.
-type L1RunnerSettings struct {
-	SpecPath    string // "" = models.DefaultSpecPath
-	WorkerLimit int    // < 1 = DefaultL1WorkerLimit
-}
-
 // DefaultL1RunnerSettings returns the default L1 settings.
-func DefaultL1RunnerSettings() L1RunnerSettings {
-	return L1RunnerSettings{SpecPath: designmodels.DefaultSpecPath, WorkerLimit: DefaultL1WorkerLimit}
+func DefaultL1RunnerSettings() types.L1RunnerSettings {
+	return types.L1RunnerSettings{SpecPath: designmodels.DefaultSpecPath, WorkerLimit: DefaultL1WorkerLimit}
 }
 
 // NodeTestFilePath returns "tests/nodes/<nodeID>.test.ts".
@@ -53,19 +40,19 @@ func NodeTestFilePath(nodeID string) string {
 
 // L1RunnerServiceImpl is the default L1RunnerService implementation.
 type L1RunnerServiceImpl struct {
-	specService    design.SpecService
+	specService    types.SpecService
 	TestFileRunner *NodeTestFileRunner
-	Settings       L1RunnerSettings
+	Settings       types.L1RunnerSettings
 	logger         *slog.Logger
 }
 
 // NewL1RunnerService builds the L1 runner.
 func NewL1RunnerService(
-	specService design.SpecService,
+	specService types.SpecService,
 	testFileRunner *NodeTestFileRunner,
-	settings L1RunnerSettings,
+	settings types.L1RunnerSettings,
 	logger *slog.Logger,
-) L1RunnerService {
+) types.L1RunnerService {
 	return &L1RunnerServiceImpl{
 		specService:    specService,
 		TestFileRunner: testFileRunner,

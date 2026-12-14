@@ -14,6 +14,7 @@ import (
 	"harness_cli/internal/models/intakemodels"
 	"harness_cli/internal/models/sharedmodels"
 	"harness_cli/internal/models/verifymodels"
+	"harness_cli/internal/types"
 )
 
 // The kinds of ledger rule the grammar of S44 §4.3 recognises.
@@ -59,34 +60,13 @@ var ledgerRulePatterns = []ledgerRulePattern{
 	{kind: LedgerRuleByLocalTime, pattern: regexp.MustCompile(`^(?:[a-z'-]+ )*by ([01][0-9]|2[0-3]):([0-5][0-9])(?: local)?$`)},
 }
 
-// LedgerRule is one recognised clause of a ledger assertion.
-type LedgerRule struct {
-	Kind   string // one of the LedgerRule* constants
-	Count  int
-	Hour   int // LedgerRuleByLocalTime only
-	Minute int
-}
-
-// SimulationWindow is the simulated span and the zone used for day buckets.
-type SimulationWindow struct {
-	Start, End time.Time
-	Location   *time.Location
-}
-
-// LedgerRuleOutcome is the result of all rules of one assertion over its entries.
-type LedgerRuleOutcome struct {
-	Status   sharedmodels.CheckStatus
-	Observed string // "max 3 per weekday", "15 on weekdays", "0 on weekends", "latest 18:00"
-	Message  string // first violation: "Sat 05 Dec has 1 entry (expected 0)"
-}
-
 // ParseLedgerRules returns the rules of a text, or false when any clause is not recognised.
-func ParseLedgerRules(text string) ([]LedgerRule, bool) {
+func ParseLedgerRules(text string) ([]types.LedgerRule, bool) {
 	normalizedText := normalizeLedgerText(text)
 	if normalizedText == "" {
 		return nil, false
 	}
-	rules := []LedgerRule{}
+	rules := []types.LedgerRule{}
 	for _, clause := range strings.Split(normalizedText, ledgerClauseJoiner) {
 		rule, recognised := parseLedgerClause(clause)
 		if !recognised {
@@ -106,8 +86,8 @@ func normalizeLedgerText(text string) string {
 }
 
 // parseLedgerClause recognises one clause; it must match exactly one pattern.
-func parseLedgerClause(clause string) (LedgerRule, bool) {
-	matchedRules := []LedgerRule{}
+func parseLedgerClause(clause string) (types.LedgerRule, bool) {
+	matchedRules := []types.LedgerRule{}
 	for _, rulePattern := range ledgerRulePatterns {
 		groups := rulePattern.pattern.FindStringSubmatch(clause)
 		if groups == nil {
@@ -119,32 +99,32 @@ func parseLedgerClause(clause string) (LedgerRule, bool) {
 		}
 	}
 	if len(matchedRules) != 1 {
-		return LedgerRule{}, false
+		return types.LedgerRule{}, false
 	}
 	return matchedRules[0], true
 }
 
 // buildLedgerRule turns the matched groups into a rule; a count over 10000 or with a leading zero is refused.
-func buildLedgerRule(kind string, groups []string) (LedgerRule, bool) {
+func buildLedgerRule(kind string, groups []string) (types.LedgerRule, bool) {
 	if kind == LedgerRuleNoneOnWeekends {
-		return LedgerRule{Kind: kind}, true
+		return types.LedgerRule{Kind: kind}, true
 	}
 	if kind == LedgerRuleByLocalTime {
 		hour, hourError := strconv.Atoi(groups[1])
 		minute, minuteError := strconv.Atoi(groups[2])
-		return LedgerRule{Kind: kind, Hour: hour, Minute: minute}, hourError == nil && minuteError == nil
+		return types.LedgerRule{Kind: kind, Hour: hour, Minute: minute}, hourError == nil && minuteError == nil
 	}
 	count, err := strconv.Atoi(groups[1])
 	if err != nil || count > maxLedgerRuleCount || strconv.Itoa(count) != groups[1] {
-		return LedgerRule{}, false
+		return types.LedgerRule{}, false
 	}
-	return LedgerRule{Kind: kind, Count: count}, true
+	return types.LedgerRule{Kind: kind, Count: count}, true
 }
 
 // EvaluateLedgerRules checks every rule over the entries; the first failing rule decides the message.
-func EvaluateLedgerRules(rules []LedgerRule, entries []verifymodels.LedgerEntry, window SimulationWindow) LedgerRuleOutcome {
+func EvaluateLedgerRules(rules []types.LedgerRule, entries []verifymodels.LedgerEntry, window types.SimulationWindow) types.LedgerRuleOutcome {
 	localDays := countEntriesPerLocalDay(entries, window)
-	outcome := LedgerRuleOutcome{Status: sharedmodels.CheckStatusPass}
+	outcome := types.LedgerRuleOutcome{Status: sharedmodels.CheckStatusPass}
 	observedParts := []string{}
 	for _, rule := range rules {
 		observed, message := evaluateLedgerRule(rule, entries, localDays, window)
@@ -159,7 +139,7 @@ func EvaluateLedgerRules(rules []LedgerRule, entries []verifymodels.LedgerEntry,
 }
 
 // evaluateLedgerRule checks one rule and returns what it saw and the first violation ("" when it passes).
-func evaluateLedgerRule(rule LedgerRule, entries []verifymodels.LedgerEntry, localDays []ledgerLocalDay, window SimulationWindow) (string, string) {
+func evaluateLedgerRule(rule types.LedgerRule, entries []verifymodels.LedgerEntry, localDays []ledgerLocalDay, window types.SimulationWindow) (string, string) {
 	switch rule.Kind {
 	case LedgerRuleAtMostPerDay:
 		return checkLedgerLocalDays(localDays, rule.Count, false, false, "day")
@@ -193,7 +173,7 @@ type ledgerLocalDay struct {
 
 // countEntriesPerLocalDay lists every local day the window touches, in order, with its entry count.
 // Days are stepped with time.Date, so a 23- or 25-hour DST day is still one day.
-func countEntriesPerLocalDay(entries []verifymodels.LedgerEntry, window SimulationWindow) []ledgerLocalDay {
+func countEntriesPerLocalDay(entries []verifymodels.LedgerEntry, window types.SimulationWindow) []ledgerLocalDay {
 	location := simulationWindowLocation(window)
 	countsByDate := map[string]int{}
 	for _, entry := range entries {
@@ -256,7 +236,7 @@ func ledgerDayViolationMessage(localDay ledgerLocalDay, count int, mustBeExact b
 }
 
 // checkWeekBlocks checks "at most N per week" over 7-day blocks (start + k·7d, start + (k+1)·7d].
-func checkWeekBlocks(entries []verifymodels.LedgerEntry, window SimulationWindow, count int) (string, string) {
+func checkWeekBlocks(entries []verifymodels.LedgerEntry, window types.SimulationWindow, count int) (string, string) {
 	week := ledgerDaysPerWeek * 24 * time.Hour
 	countsByBlock := map[int]int{}
 	for _, entry := range entries {
@@ -316,7 +296,7 @@ func checkNoWeekendEntries(localDays []ledgerLocalDay) (string, string) {
 }
 
 // checkLatestLocalTime checks that no entry's local time of day is after HH:MM.
-func checkLatestLocalTime(entries []verifymodels.LedgerEntry, window SimulationWindow, hour int, minute int) (string, string) {
+func checkLatestLocalTime(entries []verifymodels.LedgerEntry, window types.SimulationWindow, hour int, minute int) (string, string) {
 	limitSeconds := hour*3600 + minute*60
 	latestSeconds, firstMessage := -1, ""
 	for _, entry := range entries {
@@ -347,7 +327,7 @@ func isLedgerWeekday(weekday time.Weekday) bool {
 }
 
 // simulationWindowLocation is the window's zone, or UTC when none is set.
-func simulationWindowLocation(window SimulationWindow) *time.Location {
+func simulationWindowLocation(window types.SimulationWindow) *time.Location {
 	if window.Location == nil {
 		return time.UTC
 	}
@@ -374,7 +354,7 @@ type simulationAssertionInputs struct {
 	spec            *designmodels.WorkflowSpec
 	intent          *intakemodels.IntentContract
 	outputs         *verifymodels.SimulationOutputs
-	window          SimulationWindow
+	window          types.SimulationWindow
 	notifyConnector string // "" when there is none
 }
 
@@ -631,7 +611,7 @@ func evaluateNodeVerifyAssertions(inputs simulationAssertionInputs) []verifymode
 }
 
 // evaluateLedgerText parses the text and evaluates it over the entries; unrecognised text is unknown, never pass.
-func evaluateLedgerText(assertionID string, source string, text string, entries []verifymodels.LedgerEntry, window SimulationWindow) verifymodels.LedgerAssertionResult {
+func evaluateLedgerText(assertionID string, source string, text string, entries []verifymodels.LedgerEntry, window types.SimulationWindow) verifymodels.LedgerAssertionResult {
 	result := verifymodels.LedgerAssertionResult{ID: assertionID, Source: source, Text: text}
 	rules, recognised := ParseLedgerRules(text)
 	if !recognised {
@@ -710,7 +690,7 @@ func findNotifyConnector(spec *designmodels.WorkflowSpec, intent *intakemodels.I
 }
 
 // buildSimulationMetrics returns the §4.6 metrics of a run, all as text.
-func buildSimulationMetrics(outputs *verifymodels.SimulationOutputs, notifyConnector string, window SimulationWindow) map[string]string {
+func buildSimulationMetrics(outputs *verifymodels.SimulationOutputs, notifyConnector string, window types.SimulationWindow) map[string]string {
 	summary := outputs.Summary
 	duplicateCount := max(len(findDuplicateLedgerKeys(outputs.Ledger)), len(summary.Ledger.DuplicateKeys))
 	return map[string]string{
@@ -740,7 +720,7 @@ func countExternalWriteEntries(entries []verifymodels.LedgerEntry) int {
 }
 
 // countWeekendEntries counts the entries on a local Saturday or Sunday.
-func countWeekendEntries(entries []verifymodels.LedgerEntry, window SimulationWindow) int {
+func countWeekendEntries(entries []verifymodels.LedgerEntry, window types.SimulationWindow) int {
 	weekendEntries := 0
 	for _, entry := range entries {
 		if !isLedgerWeekday(entry.At.In(simulationWindowLocation(window)).Weekday()) {

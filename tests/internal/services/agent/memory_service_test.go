@@ -6,6 +6,7 @@ import (
 	"testing"
 
 	agent "harness_cli/internal/services/agent"
+	"harness_cli/internal/types"
 
 	"harness_cli/internal/apperrors/agenterrors"
 	"harness_cli/internal/models/agentmodels"
@@ -19,7 +20,7 @@ import (
 
 // memoryFixture is a memory service on in-memory global, project and FORGE.md stores.
 type memoryFixture struct {
-	service      agent.MemoryService
+	service      types.MemoryService
 	globalStore  *storage.MemoryFileStore
 	projectStore *storage.MemoryFileStore
 	indexStore   *storage.MemoryFileStore
@@ -28,7 +29,7 @@ type memoryFixture struct {
 // newMemoryFixture builds the memory service on empty in-memory stores.
 func newMemoryFixture() memoryFixture {
 	fixture := memoryFixture{globalStore: storage.NewMemoryFileStore(), projectStore: storage.NewMemoryFileStore(), indexStore: storage.NewMemoryFileStore()}
-	fixture.service = agent.NewMemoryService(agent.MemoryDependencies{
+	fixture.service = agent.NewMemoryService(types.MemoryDependencies{
 		GlobalMemoryRepository:  agentrepositories.NewMemoryRepository(fixture.globalStore),
 		ProjectMemoryRepository: agentrepositories.NewMemoryRepository(fixture.projectStore),
 		ForgeIndexRepository:    sharedrepositories.NewForgeIndexRepository(fixture.indexStore),
@@ -39,7 +40,7 @@ func newMemoryFixture() memoryFixture {
 	return fixture
 }
 
-func readStoreFile(t *testing.T, fileStore storage.FileStore, path string) string {
+func readStoreFile(t *testing.T, fileStore types.FileStore, path string) string {
 	t.Helper()
 	data, err := fileStore.ReadFile(path)
 	if err != nil {
@@ -117,7 +118,7 @@ func TestRememberRefusesSecretsInvalidInputAndAFullFile(t *testing.T) {
 }
 
 func TestRememberGlobalWithoutAHomeFolderSaysToUseTheProject(t *testing.T) {
-	service := agent.NewMemoryService(agent.MemoryDependencies{
+	service := agent.NewMemoryService(types.MemoryDependencies{
 		ProjectMemoryRepository: agentrepositories.NewMemoryRepository(storage.NewMemoryFileStore()),
 		Logger:                  testutil.DiscardLogger(),
 	})
@@ -131,7 +132,7 @@ func TestRememberGlobalWithoutAHomeFolderSaysToUseTheProject(t *testing.T) {
 }
 
 func TestRememberReturnsATypedErrorWhenTheFileCannotBeSaved(t *testing.T) {
-	service := agent.NewMemoryService(agent.MemoryDependencies{
+	service := agent.NewMemoryService(types.MemoryDependencies{
 		ProjectMemoryRepository: agentrepositories.NewMemoryRepository(testutil.FailingFileStore{}),
 		Logger:                  testutil.DiscardLogger(),
 	})
@@ -207,7 +208,7 @@ func TestSessionContextOfAnEmptyMemorySaysNothingIsSaved(t *testing.T) {
 }
 
 func TestSessionContextNeverFailsOnABrokenMemory(t *testing.T) {
-	service := agent.NewMemoryService(agent.MemoryDependencies{
+	service := agent.NewMemoryService(types.MemoryDependencies{
 		ProjectMemoryRepository: agentrepositories.NewMemoryRepository(testutil.FailingFileStore{}),
 		Logger:                  testutil.DiscardLogger(),
 	})
@@ -267,7 +268,7 @@ func TestMemoryOverviewListsEverySectionTheFoldersAndTheNewestEpisodes(t *testin
 }
 
 func TestMemoryOverviewWithoutGlobalMemoryMarksItsSectionsUnreadable(t *testing.T) {
-	service := agent.NewMemoryService(agent.MemoryDependencies{
+	service := agent.NewMemoryService(types.MemoryDependencies{
 		ProjectMemoryRepository: agentrepositories.NewMemoryRepository(storage.NewMemoryFileStore()),
 		ForgeIndexRepository:    sharedrepositories.NewForgeIndexRepository(storage.NewMemoryFileStore()),
 		SecretScanner:           shared.NewSecretScanner(),

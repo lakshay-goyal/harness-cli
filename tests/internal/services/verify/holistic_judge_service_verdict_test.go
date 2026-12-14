@@ -11,8 +11,8 @@ import (
 	"unicode/utf8"
 
 	verify "harness_cli/internal/services/verify"
+	"harness_cli/internal/types"
 
-	"harness_cli/internal/adapters/eventadapters"
 	"harness_cli/internal/adapters/judgeadapters"
 	"harness_cli/internal/assets"
 	"harness_cli/internal/models/sharedmodels"
@@ -127,18 +127,18 @@ func TestParseHolisticVerdictEnforcesTheStrictShape(t *testing.T) {
 		if err != nil {
 			t.Fatalf("expected no error, got %v", err)
 		}
-		expectedCriteria := []verify.HolisticCriterionVerdict{
+		expectedCriteria := []types.HolisticCriterionVerdict{
 			{ID: "SC1", Status: sharedmodels.CheckStatusPass, Evidence: "", OutputIDs: []string{"ledger:1"}},
 			{ID: "SC2", Status: sharedmodels.CheckStatusWarn, Evidence: "2 of 3 drafts use slang", OutputIDs: []string{"ledger:2"}},
 		}
 		if !reflect.DeepEqual(verdict.Criteria, expectedCriteria) {
 			t.Errorf("expected %+v, got %+v", expectedCriteria, verdict.Criteria)
 		}
-		expectedRisks := []verify.UnstatedExpectationRisk{{Risk: "user expects no emoji", Evidence: "ledger:3 uses emoji", OutputIDs: []string{"ledger:3"}}}
+		expectedRisks := []types.UnstatedExpectationRisk{{Risk: "user expects no emoji", Evidence: "ledger:3 uses emoji", OutputIDs: []string{"ledger:3"}}}
 		if !reflect.DeepEqual(verdict.Risks, expectedRisks) {
 			t.Errorf("expected %+v, got %+v", expectedRisks, verdict.Risks)
 		}
-		expectedOutputs := []verify.HolisticOutputRating{{OutputID: "ledger:1", Acceptable: true, Reason: "fine"}, {OutputID: "ledger:2", Acceptable: false, Reason: "slang"}}
+		expectedOutputs := []types.HolisticOutputRating{{OutputID: "ledger:1", Acceptable: true, Reason: "fine"}, {OutputID: "ledger:2", Acceptable: false, Reason: "slang"}}
 		if !reflect.DeepEqual(verdict.Outputs, expectedOutputs) {
 			t.Errorf("expected %+v, got %+v", expectedOutputs, verdict.Outputs)
 		}
@@ -302,7 +302,7 @@ func TestJudgeSimulationMapsTheVerdictToTheL4Layer(t *testing.T) {
 					t.Fatalf("could not delete gaps.json: %v", err)
 				}
 			}
-			usage := eventadapters.Usage{Model: "judge-model", InputTokens: 7}
+			usage := types.Usage{Model: "judge-model", InputTokens: 7}
 			answer := holisticJudgeAnswer{verdict: holisticEncodeVerdict(t, testCase.verdict), modelFamily: judgeadapters.ModelFamilyOpenAI, usage: usage}
 			if testCase.fellBack {
 				answer.fellBack = true
@@ -344,7 +344,7 @@ type holisticAgreementCase struct {
 	name              string
 	ledgerCount       int
 	ratings           []holisticTestRating
-	labels            []verify.HumanLabel
+	labels            []types.HumanLabel
 	expectedValue     *float64
 	expectedNote      string
 	expectedAgreement map[string]any
@@ -360,10 +360,10 @@ func holisticRatings(count int, rejected map[int]bool) []holisticTestRating {
 }
 
 // holisticLabels labels ledger:1 … ledger:count; the lines in rejected get a thumbs-down.
-func holisticLabels(count int, rejected map[int]bool) []verify.HumanLabel {
-	labels := []verify.HumanLabel{}
+func holisticLabels(count int, rejected map[int]bool) []types.HumanLabel {
+	labels := []types.HumanLabel{}
 	for line := 1; line <= count; line++ {
-		labels = append(labels, verify.HumanLabel{OutputID: fmt.Sprintf("ledger:%d", line), Accepted: !rejected[line]})
+		labels = append(labels, types.HumanLabel{OutputID: fmt.Sprintf("ledger:%d", line), Accepted: !rejected[line]})
 	}
 	return labels
 }
@@ -387,9 +387,9 @@ func holisticFloat(value float64) *float64 {
 func TestJudgeHumanAgreementCountsOnlyComparedLabels(t *testing.T) {
 	sevenOfEightLabels := holisticLabels(8, map[int]bool{6: true, 7: true, 8: true})
 	sevenOfEightLabels = append(sevenOfEightLabels,
-		verify.HumanLabel{OutputID: "ledger:6", Accepted: true},
-		verify.HumanLabel{OutputID: "failure:" + holisticTestFailureRunID, Accepted: true},
-		verify.HumanLabel{OutputID: "ledger:42", Accepted: false},
+		types.HumanLabel{OutputID: "ledger:6", Accepted: true},
+		types.HumanLabel{OutputID: "failure:" + holisticTestFailureRunID, Accepted: true},
+		types.HumanLabel{OutputID: "ledger:42", Accepted: false},
 	)
 	testCases := []holisticAgreementCase{
 		{
@@ -411,7 +411,7 @@ func TestJudgeHumanAgreementCountsOnlyComparedLabels(t *testing.T) {
 		},
 		{
 			name: "labels only on outputs the judge did not rate", ledgerCount: 3, ratings: holisticRatings(2, nil),
-			labels:       []verify.HumanLabel{{OutputID: "ledger:3", Accepted: true}, {OutputID: "failure:" + holisticTestFailureRunID, Accepted: false}},
+			labels:       []types.HumanLabel{{OutputID: "ledger:3", Accepted: true}, {OutputID: "failure:" + holisticTestFailureRunID, Accepted: false}},
 			expectedNote: holisticNoAgreementNote,
 		},
 		{

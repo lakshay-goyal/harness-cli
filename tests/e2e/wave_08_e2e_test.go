@@ -19,6 +19,7 @@ import (
 	"harness_cli/internal/repositories/sharedrepositories"
 	"harness_cli/internal/storage"
 	"harness_cli/internal/testutil"
+	"harness_cli/internal/types"
 )
 
 // waveEightQuoteURL is the page the x-posting claim C7 cites (testutil.NewXPostingClaims).
@@ -442,7 +443,7 @@ func waveEightSeedBenchTask(t *testing.T, runDirectory string, taskID string, wi
 	environment := forgeEnvironment(workspaceDirectory, "FORGE_PROJECT_DIR="+workspaceDirectory)
 	waveFiveRunExpecting(t, workspaceDirectory, environment, 0, "init", "demo", "--goal", "bench task")
 	eventRepository := sharedrepositories.NewEventRepository(storage.NewLocalFileStore(filepath.Join(workspaceDirectory, ".forge")))
-	event := eventadapters.Event{At: time.Now().UTC(), RunID: "run-1", Type: eventadapters.EventTypeRunStarted, Data: json.RawMessage(`{"task":"bench"}`), SchemaVersion: 1}
+	event := types.Event{At: time.Now().UTC(), RunID: "run-1", Type: eventadapters.EventTypeRunStarted, Data: json.RawMessage(`{"task":"bench"}`), SchemaVersion: 1}
 	if err := eventRepository.AppendEvent(event); err != nil {
 		t.Fatalf("could not append the event: %v", err)
 	}

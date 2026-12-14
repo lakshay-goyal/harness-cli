@@ -6,10 +6,10 @@ import (
 
 	"github.com/spf13/cobra"
 
-	compiletarget "harness_cli/compile-target"
 	"harness_cli/internal/apperrors/sharederrors"
 	"harness_cli/internal/models/buildmodels"
 	"harness_cli/internal/services/intake"
+	"harness_cli/internal/types"
 )
 
 // compileCheckedMainFile is the file the compile check loads, named in the summary.
@@ -19,7 +19,7 @@ const compileCheckedMainFile = "src/main.ts"
 const compilePythonCheckedMainFile = "main.py"
 
 // NewCompileCommand builds `forge compile [--target <name>] [--out <dir>]`.
-func NewCompileCommand(compileService compiletarget.CompileService) *cobra.Command {
+func NewCompileCommand(compileService types.CompileService) *cobra.Command {
 	var targetName string
 	var outDirectory string
 

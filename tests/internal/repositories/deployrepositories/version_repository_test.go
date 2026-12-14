@@ -10,6 +10,7 @@ import (
 	"time"
 
 	deployrepositories "harness_cli/internal/repositories/deployrepositories"
+	"harness_cli/internal/types"
 
 	"harness_cli/internal/models/deploymodels"
 	"harness_cli/internal/models/designmodels"
@@ -55,7 +56,7 @@ const versionRepositoryLiveExample = `{ "schema_version": 1, "live_version": "v1
     "cause": "monitor_trip", "note": "canary success rate 0.60 < 0.95" } ] }`
 
 // versionRepositoryWriteFile puts a file into a memory store and fails the test on an error.
-func versionRepositoryWriteFile(t *testing.T, fileStore storage.FileStore, relativePath string, data []byte) {
+func versionRepositoryWriteFile(t *testing.T, fileStore types.FileStore, relativePath string, data []byte) {
 	t.Helper()
 
 	if err := fileStore.WriteFile(relativePath, data); err != nil {
@@ -173,17 +174,17 @@ func TestVersionRepositoryRoundTripsIndexLiveAndMeta(t *testing.T) {
 	decodeCases := []struct {
 		name     string
 		path     string
-		findFile func(repository deployrepositories.VersionRepository) error
+		findFile func(repository types.VersionRepository) error
 	}{
-		{name: "index", path: "versions/index.json", findFile: func(repository deployrepositories.VersionRepository) error {
+		{name: "index", path: "versions/index.json", findFile: func(repository types.VersionRepository) error {
 			_, err := repository.FindVersionIndex()
 			return err
 		}},
-		{name: "live", path: "versions/live.json", findFile: func(repository deployrepositories.VersionRepository) error {
+		{name: "live", path: "versions/live.json", findFile: func(repository types.VersionRepository) error {
 			_, err := repository.FindLivePointer()
 			return err
 		}},
-		{name: "meta", path: "versions/v1.0.0/meta.json", findFile: func(repository deployrepositories.VersionRepository) error {
+		{name: "meta", path: "versions/v1.0.0/meta.json", findFile: func(repository types.VersionRepository) error {
 			_, err := repository.FindVersionMeta("v1.0.0")
 			return err
 		}},

@@ -9,6 +9,7 @@ import (
 	"time"
 
 	"harness_cli/internal/apperrors/sharederrors"
+	"harness_cli/internal/types"
 )
 
 const (
@@ -16,37 +17,11 @@ const (
 	processWaitDelay      = 2 * time.Second
 )
 
-// ProcessRequest is one program to run to the end.
-type ProcessRequest struct {
-	Command          []string      // program and arguments; never run through a shell
-	WorkingDirectory string        // "" = Forge's working directory
-	Env              []string      // nil = Forge's environment
-	Stdin            []byte        // nil = no input
-	Timeout          time.Duration // 0 = only the context limits it
-	MaxOutputBytes   int           // per stream; 0 = defaultMaxOutputBytes
-}
-
-// ProcessResult is what the program did.
-type ProcessResult struct {
-	ExitCode        int // -1 when killed by a signal
-	Stdout, Stderr  []byte
-	StdoutTruncated bool
-	StderrTruncated bool
-}
-
-// ProcessRunner runs external programs. S34 (node) and S51 (crontab, launchctl) reuse it.
-type ProcessRunner interface {
-	// Run starts the program, waits for it to exit and returns its exit code and output.
-	Run(ctx context.Context, request ProcessRequest) (ProcessResult, error)
-	// LookPath returns the full path of a program, as exec.LookPath does.
-	LookPath(program string) (string, error)
-}
-
 // osProcessRunner is the ProcessRunner that uses os/exec.
 type osProcessRunner struct{}
 
 // NewProcessRunner returns the os/exec runner.
-func NewProcessRunner() ProcessRunner {
+func NewProcessRunner() types.ProcessRunner {
 	return &osProcessRunner{}
 }
 
@@ -56,13 +31,13 @@ func (runner *osProcessRunner) LookPath(program string) (string, error) {
 }
 
 // Run runs one program to the end and returns what it did.
-func (runner *osProcessRunner) Run(ctx context.Context, request ProcessRequest) (ProcessResult, error) {
+func (runner *osProcessRunner) Run(ctx context.Context, request types.ProcessRequest) (types.ProcessResult, error) {
 	// 1. Check the request and that the caller still wants the program to run.
 	if err := checkProcessRequest(request); err != nil {
-		return ProcessResult{}, err
+		return types.ProcessResult{}, err
 	}
 	if err := ctx.Err(); err != nil {
-		return ProcessResult{}, err
+		return types.ProcessResult{}, err
 	}
 
 	// 2. Limit the run by the timeout, when there is one.
@@ -86,17 +61,17 @@ func (runner *osProcessRunner) Run(ctx context.Context, request ProcessRequest) 
 
 	// 4. Start it, wait for it, and say why it stopped.
 	if err := command.Start(); err != nil {
-		return ProcessResult{}, err
+		return types.ProcessResult{}, err
 	}
 	waitError := command.Wait()
 	if err := whyRunStopped(ctx, runContext); err != nil {
-		return ProcessResult{}, err
+		return types.ProcessResult{}, err
 	}
 	exitCode, err := exitCodeOf(command, waitError)
 	if err != nil {
-		return ProcessResult{}, err
+		return types.ProcessResult{}, err
 	}
-	return ProcessResult{
+	return types.ProcessResult{
 		ExitCode:        exitCode,
 		Stdout:          stdoutBuffer.data.Bytes(),
 		Stderr:          stderrBuffer.data.Bytes(),
@@ -106,7 +81,7 @@ func (runner *osProcessRunner) Run(ctx context.Context, request ProcessRequest) 
 }
 
 // checkProcessRequest rejects an empty command or a blank program name.
-func checkProcessRequest(request ProcessRequest) error {
+func checkProcessRequest(request types.ProcessRequest) error {
 	if len(request.Command) == 0 || strings.TrimSpace(request.Command[0]) == "" {
 		return sharederrors.NewErrInvalidInput("command", "must name a program")
 	}
@@ -122,7 +97,7 @@ func contextWithOptionalTimeout(ctx context.Context, timeout time.Duration) (con
 }
 
 // outputLimitFor returns the per-stream output cap of a request.
-func outputLimitFor(request ProcessRequest) int {
+func outputLimitFor(request types.ProcessRequest) int {
 	if request.MaxOutputBytes > 0 {
 		return request.MaxOutputBytes
 	}

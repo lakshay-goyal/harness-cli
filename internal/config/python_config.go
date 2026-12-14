@@ -5,6 +5,7 @@ import (
 	"strings"
 
 	"harness_cli/internal/apperrors/sharederrors"
+	"harness_cli/internal/types"
 )
 
 // PythonCommandEnvName names the variable that says which program runs exported Python projects
@@ -21,24 +22,16 @@ var pythonCheckPassedVariables = []string{"PATH", "HOME", "LANG", "TMPDIR", "VIR
 // pythonCheckFixedVariables are always set for the load check: no .pyc files land in the export.
 var pythonCheckFixedVariables = []string{"PYTHONDONTWRITEBYTECODE=1"}
 
-// PythonConfig says which program runs exported Python projects.
-type PythonConfig struct {
-	// Command is the program name or path, used as one word (never split on spaces).
-	Command string
-	// CheckEnvironment is the environment of `python3 main.py --check`: a few harmless variables, no secrets.
-	CheckEnvironment []string
-}
-
 // LoadPythonConfig reads FORGE_PYTHON_COMMAND (blank → "python3").
-func LoadPythonConfig() (PythonConfig, error) {
+func LoadPythonConfig() (types.PythonConfig, error) {
 	commandValue := os.Getenv(PythonCommandEnvName)
 	if strings.TrimSpace(commandValue) == "" {
-		return PythonConfig{Command: DefaultPythonCommand, CheckEnvironment: pythonCheckEnvironment()}, nil
+		return types.PythonConfig{Command: DefaultPythonCommand, CheckEnvironment: pythonCheckEnvironment()}, nil
 	}
 	if strings.ContainsAny(commandValue, "\x00\r\n") {
-		return PythonConfig{}, sharederrors.NewErrInvalidInput(PythonCommandEnvName, nodeCommandLineBreakReason)
+		return types.PythonConfig{}, sharederrors.NewErrInvalidInput(PythonCommandEnvName, nodeCommandLineBreakReason)
 	}
-	return PythonConfig{Command: commandValue, CheckEnvironment: pythonCheckEnvironment()}, nil
+	return types.PythonConfig{Command: commandValue, CheckEnvironment: pythonCheckEnvironment()}, nil
 }
 
 // pythonCheckEnvironment copies the passed variables that are set, then adds the fixed ones.

@@ -8,9 +8,9 @@ import (
 	"testing"
 
 	app "harness_cli/internal/app"
+	"harness_cli/internal/types"
 
 	"harness_cli/internal/apperrors/sharederrors"
-	"harness_cli/internal/config"
 	"harness_cli/internal/models/deploymodels"
 	"harness_cli/internal/requests"
 	"harness_cli/internal/storage"
@@ -89,7 +89,7 @@ func TestAddDeployDecoratorsWithoutAMonitorServiceReturnsABuildingError(t *testi
 func TestNewUpdateDependenciesCarriesTheLiveProbeService(t *testing.T) {
 	forgeFileStore := storage.NewMemoryFileStore()
 	projectFileStore := storage.NewMemoryFileStore()
-	application, err := app.NewApplication(config.Config{}, forgeFileStore, projectFileStore, testutil.DiscardLogger(), nil, testutil.FixedClock())
+	application, err := app.NewApplication(types.Config{}, forgeFileStore, projectFileStore, testutil.DiscardLogger(), nil, testutil.FixedClock())
 	if err != nil {
 		t.Fatalf("could not build the application: %v", err)
 	}
@@ -165,7 +165,7 @@ func TestABadFixBudgetGivesBothFixLoopsTheSameStandIn(t *testing.T) {
 	t.Setenv("FORGE_DEPLOYER", "fake")
 	t.Setenv("FORGE_FIX_MAX_TRIES", "99")
 
-	application, err := app.NewApplication(config.Config{}, storage.NewMemoryFileStore(), storage.NewMemoryFileStore(), testutil.DiscardLogger(), nil, testutil.FixedClock())
+	application, err := app.NewApplication(types.Config{}, storage.NewMemoryFileStore(), storage.NewMemoryFileStore(), testutil.DiscardLogger(), nil, testutil.FixedClock())
 
 	if err != nil {
 		t.Fatalf("expected the application to build, got %v", err)

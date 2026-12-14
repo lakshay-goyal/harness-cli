@@ -11,7 +11,7 @@ import (
 	"strings"
 
 	"harness_cli/internal/models/agentmodels"
-	"harness_cli/internal/storage"
+	"harness_cli/internal/types"
 )
 
 // Memory file names, relative to the store's root (.forge for a project, ~/.forge for global memory).
@@ -31,28 +31,12 @@ const (
 // notesHeaderHint is written under the title of every notes file, so a person editing it knows the format.
 const notesHeaderHint = "<!-- Forge memory. One entry per line: \"- **name**: description\". Forge loads this file at the start of every session. -->"
 
-// MemoryRepository saves and loads one memory folder. A missing file is never an error: it reads as empty.
-type MemoryRepository interface {
-	// FindMemoryNotes reads facts.md or procedures.md.
-	FindMemoryNotes(kind agentmodels.MemoryKind) (*agentmodels.MemoryNotes, error)
-	// SaveMemoryNotes writes facts.md or procedures.md atomically.
-	SaveMemoryNotes(kind agentmodels.MemoryKind, notes *agentmodels.MemoryNotes) error
-	// AppendEpisode adds one line to episodes.jsonl.
-	AppendEpisode(episode agentmodels.Episode) error
-	// FindEpisodes returns every episode, oldest first; lines that are not valid JSON are skipped.
-	FindEpisodes() ([]agentmodels.Episode, error)
-	// SaveEpisodes replaces episodes.jsonl with these episodes.
-	SaveEpisodes(episodes []agentmodels.Episode) error
-	// MemoryFolder is the folder that holds the memory files, for messages.
-	MemoryFolder() string
-}
-
 type memoryRepository struct {
-	fileStore storage.FileStore
+	fileStore types.FileStore
 }
 
 // NewMemoryRepository creates a MemoryRepository on top of any FileStore.
-func NewMemoryRepository(fileStore storage.FileStore) MemoryRepository {
+func NewMemoryRepository(fileStore types.FileStore) types.MemoryRepository {
 	return &memoryRepository{fileStore: fileStore}
 }
 

@@ -6,6 +6,7 @@ import (
 	"harness_cli/internal/models/designmodels"
 	"harness_cli/internal/services/lintrules"
 	"harness_cli/internal/testutil"
+	"harness_cli/internal/types"
 )
 
 // dagTestCase is one spec and the exact L0-01 findings it must give.
@@ -50,7 +51,7 @@ func dagRunCases(t *testing.T, testCases []dagTestCase) {
 		t.Run(testCase.name, func(t *testing.T) {
 			rule := lintrules.NewDAGRule()
 
-			findings := lintCheckWithoutPanic(t, rule, lintrules.LintInput{Spec: testCase.spec})
+			findings := lintCheckWithoutPanic(t, rule, types.LintInput{Spec: testCase.spec})
 
 			lintAssertFindings(t, testCase.expected, findings)
 		})
@@ -61,8 +62,8 @@ func dagRunCases(t *testing.T, testCases []dagTestCase) {
 func TestDAGRuleAcceptsAValidLinearSpecAndAMapLoop(t *testing.T) {
 	rule := lintrules.NewDAGRule()
 
-	linearFindings := rule.Check(lintrules.LintInput{Spec: testutil.LintLinearSpec()})
-	mapLoopFindings := rule.Check(lintrules.LintInput{Spec: testutil.LintMapLoopSpec()})
+	linearFindings := rule.Check(types.LintInput{Spec: testutil.LintLinearSpec()})
+	mapLoopFindings := rule.Check(types.LintInput{Spec: testutil.LintMapLoopSpec()})
 
 	if rule.ID() != "L0-01" || lintrules.DAGRuleID != "L0-01" {
 		t.Errorf("expected rule id L0-01, got %q (constant %q)", rule.ID(), lintrules.DAGRuleID)

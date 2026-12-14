@@ -7,6 +7,7 @@ import (
 	pipelineerrors "harness_cli/internal/apperrors/pipelineerrors"
 
 	"harness_cli/internal/apperrors/sharederrors"
+	"harness_cli/internal/types"
 )
 
 // T47 (S69 §4.6, R03, R15, R16, R17, R01): every pipeline error keeps its exit code, error code and message.
@@ -59,7 +60,7 @@ func TestPipelineErrorsHaveTheirExitCodesAndMessages(t *testing.T) {
 	for _, testCase := range testCases {
 		t.Run(testCase.name, func(t *testing.T) {
 			actualExitCode := sharederrors.ExitCodeFor(testCase.err)
-			var errorCoder sharederrors.ErrorCoder
+			var errorCoder types.ErrorCoder
 			isErrorCoder := errors.As(testCase.err, &errorCoder)
 
 			if actualExitCode != testCase.expectedExitCode {

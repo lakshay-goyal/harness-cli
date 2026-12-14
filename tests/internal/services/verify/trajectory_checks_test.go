@@ -8,6 +8,7 @@ import (
 	"testing"
 
 	verify "harness_cli/internal/services/verify"
+	"harness_cli/internal/types"
 
 	"harness_cli/internal/adapters/eventadapters"
 	"harness_cli/internal/apperrors/sharederrors"
@@ -21,24 +22,24 @@ import (
 const trajectoryTestRunID = "agent-eval-0123456789ab-researcher-case1"
 
 // trajectoryTestEvent builds one S07 event of a run. data is encoded as JSON.
-func trajectoryTestEvent(t *testing.T, runID string, eventType string, data any) eventadapters.Event {
+func trajectoryTestEvent(t *testing.T, runID string, eventType string, data any) types.Event {
 	t.Helper()
 
 	encodedData, err := json.Marshal(data)
 	if err != nil {
 		t.Fatalf("could not encode event data: %v", err)
 	}
-	return eventadapters.Event{RunID: runID, Type: eventType, Data: encodedData, SchemaVersion: eventadapters.CurrentEventSchemaVersion}
+	return types.Event{RunID: runID, Type: eventType, Data: encodedData, SchemaVersion: eventadapters.CurrentEventSchemaVersion}
 }
 
 // trajectoryTestRawEvent builds an event whose data is the given raw text, valid JSON or not.
-func trajectoryTestRawEvent(runID string, eventType string, rawData string) eventadapters.Event {
-	return eventadapters.Event{RunID: runID, Type: eventType, Data: json.RawMessage(rawData), SchemaVersion: eventadapters.CurrentEventSchemaVersion}
+func trajectoryTestRawEvent(runID string, eventType string, rawData string) types.Event {
+	return types.Event{RunID: runID, Type: eventType, Data: json.RawMessage(rawData), SchemaVersion: eventadapters.CurrentEventSchemaVersion}
 }
 
 // trajectoryTestCallStep is one tool_call step.
-func trajectoryTestCallStep(index int, toolUseID string, toolName string, input string) verify.TrajectoryStep {
-	return verify.TrajectoryStep{
+func trajectoryTestCallStep(index int, toolUseID string, toolName string, input string) types.TrajectoryStep {
+	return types.TrajectoryStep{
 		Index:     index,
 		Kind:      verify.TrajectoryStepToolCall,
 		ToolUseID: toolUseID,
@@ -48,8 +49,8 @@ func trajectoryTestCallStep(index int, toolUseID string, toolName string, input 
 }
 
 // trajectoryTestResultStep is one tool_result step.
-func trajectoryTestResultStep(index int, toolUseID string, isError bool, text string) verify.TrajectoryStep {
-	return verify.TrajectoryStep{
+func trajectoryTestResultStep(index int, toolUseID string, isError bool, text string) types.TrajectoryStep {
+	return types.TrajectoryStep{
 		Index:     index,
 		Kind:      verify.TrajectoryStepToolResult,
 		ToolUseID: toolUseID,
@@ -60,8 +61,8 @@ func trajectoryTestResultStep(index int, toolUseID string, isError bool, text st
 
 // trajectoryTestDistinctCalls builds a trajectory of callCount different WebSearch calls,
 // each followed by its result. Call number n has step index 2n-1 and its result 2n.
-func trajectoryTestDistinctCalls(runID string, callCount int) verify.AgentTrajectory {
-	steps := []verify.TrajectoryStep{}
+func trajectoryTestDistinctCalls(runID string, callCount int) types.AgentTrajectory {
+	steps := []types.TrajectoryStep{}
 	for callNumber := 1; callNumber <= callCount; callNumber++ {
 		toolUseID := fmt.Sprintf("tu%d", callNumber)
 		input := fmt.Sprintf(`{"query":"company %d"}`, callNumber)
@@ -69,7 +70,7 @@ func trajectoryTestDistinctCalls(runID string, callCount int) verify.AgentTrajec
 			trajectoryTestCallStep(2*callNumber-1, toolUseID, "WebSearch", input),
 			trajectoryTestResultStep(2*callNumber, toolUseID, false, "ok"))
 	}
-	return verify.AgentTrajectory{RunID: runID, CaseID: "case1", Steps: steps, StopReason: "completed"}
+	return types.AgentTrajectory{RunID: runID, CaseID: "case1", Steps: steps, StopReason: "completed"}
 }
 
 // trajectoryTestFailureMessages returns the messages of the failures, for readable errors.
@@ -85,19 +86,19 @@ func trajectoryTestFailureMessages(failures []sharedmodels.CheckFailure) []strin
 func TestTrajectoryFromEventsKeepsOneRunsStepsInOrder(t *testing.T) {
 	runID := "agent-eval-aaaaaaaaaaaa-researcher-case1"
 	otherRunID := "agent-eval-bbbbbbbbbbbb-researcher-case2"
-	events := []eventadapters.Event{
-		trajectoryTestEvent(t, runID, eventadapters.EventTypeRunStarted, eventadapters.RunStartedData{ProfileName: "p"}),
-		trajectoryTestEvent(t, runID, eventadapters.EventTypeToolCall, eventadapters.ToolCallData{ToolUseID: "tu1", ToolName: "WebSearch", Input: json.RawMessage(`{"q":"a"}`)}),
-		trajectoryTestEvent(t, otherRunID, eventadapters.EventTypeToolCall, eventadapters.ToolCallData{ToolUseID: "other1", ToolName: "WebFetch", Input: json.RawMessage(`{}`)}),
-		trajectoryTestEvent(t, runID, eventadapters.EventTypeToolResult, eventadapters.ToolResultData{ToolUseID: "tu1", IsError: true, Text: "boom"}),
+	events := []types.Event{
+		trajectoryTestEvent(t, runID, eventadapters.EventTypeRunStarted, types.RunStartedData{ProfileName: "p"}),
+		trajectoryTestEvent(t, runID, eventadapters.EventTypeToolCall, types.ToolCallData{ToolUseID: "tu1", ToolName: "WebSearch", Input: json.RawMessage(`{"q":"a"}`)}),
+		trajectoryTestEvent(t, otherRunID, eventadapters.EventTypeToolCall, types.ToolCallData{ToolUseID: "other1", ToolName: "WebFetch", Input: json.RawMessage(`{}`)}),
+		trajectoryTestEvent(t, runID, eventadapters.EventTypeToolResult, types.ToolResultData{ToolUseID: "tu1", IsError: true, Text: "boom"}),
 		trajectoryTestRawEvent(runID, eventadapters.EventTypeOutcomeCheck, `"not an object"`),
-		trajectoryTestEvent(t, runID, eventadapters.EventTypeAssistantText, eventadapters.AssistantTextData{Text: "first"}),
-		trajectoryTestEvent(t, otherRunID, eventadapters.EventTypeRunFinished, eventadapters.RunFinishedData{StopReason: "aborted"}),
-		trajectoryTestEvent(t, runID, eventadapters.EventTypeAssistantText, eventadapters.AssistantTextData{Text: "Done!"}),
-		trajectoryTestEvent(t, runID, eventadapters.EventTypeRunFinished, eventadapters.RunFinishedData{StopReason: "max_turns"}),
-		trajectoryTestEvent(t, runID, eventadapters.EventTypeRunFinished, eventadapters.RunFinishedData{StopReason: "completed"}),
-		trajectoryTestEvent(t, runID, eventadapters.EventTypeError, eventadapters.ErrorData{Message: "first problem"}),
-		trajectoryTestEvent(t, runID, eventadapters.EventTypeError, eventadapters.ErrorData{Message: "second problem"}),
+		trajectoryTestEvent(t, runID, eventadapters.EventTypeAssistantText, types.AssistantTextData{Text: "first"}),
+		trajectoryTestEvent(t, otherRunID, eventadapters.EventTypeRunFinished, types.RunFinishedData{StopReason: "aborted"}),
+		trajectoryTestEvent(t, runID, eventadapters.EventTypeAssistantText, types.AssistantTextData{Text: "Done!"}),
+		trajectoryTestEvent(t, runID, eventadapters.EventTypeRunFinished, types.RunFinishedData{StopReason: "max_turns"}),
+		trajectoryTestEvent(t, runID, eventadapters.EventTypeRunFinished, types.RunFinishedData{StopReason: "completed"}),
+		trajectoryTestEvent(t, runID, eventadapters.EventTypeError, types.ErrorData{Message: "first problem"}),
+		trajectoryTestEvent(t, runID, eventadapters.EventTypeError, types.ErrorData{Message: "second problem"}),
 	}
 
 	trajectory, err := verify.TrajectoryFromEvents(runID, "case1", events)
@@ -145,9 +146,9 @@ func TestTrajectoryFromEventsRejectsMalformedKeptEvents(t *testing.T) {
 
 	for _, malformedData := range malformedDataValues {
 		t.Run("tool_call data "+malformedData, func(t *testing.T) {
-			events := []eventadapters.Event{
-				trajectoryTestEvent(t, "other-run", eventadapters.EventTypeAssistantText, eventadapters.AssistantTextData{Text: "x"}),
-				trajectoryTestEvent(t, runID, eventadapters.EventTypeAssistantText, eventadapters.AssistantTextData{Text: "ok"}),
+			events := []types.Event{
+				trajectoryTestEvent(t, "other-run", eventadapters.EventTypeAssistantText, types.AssistantTextData{Text: "x"}),
+				trajectoryTestEvent(t, runID, eventadapters.EventTypeAssistantText, types.AssistantTextData{Text: "ok"}),
 				trajectoryTestRawEvent(runID, eventadapters.EventTypeToolCall, malformedData),
 			}
 
@@ -177,7 +178,7 @@ func TestTrajectoryFromEventsRejectsMalformedKeptEvents(t *testing.T) {
 // T22 (R05, E17, E19): no run_finished leaves the stop reason empty; malformed data of an ignored type is no error.
 func TestTrajectoryFromEventsWithoutRunFinishedAndIgnoredMalformedData(t *testing.T) {
 	runID := "agent-eval-aaaaaaaaaaaa-researcher-case1"
-	events := []eventadapters.Event{
+	events := []types.Event{
 		trajectoryTestRawEvent(runID, eventadapters.EventTypeUsage, `"garbage"`),
 		trajectoryTestRawEvent(runID, eventadapters.EventTypeGateDecision, `null`),
 		trajectoryTestRawEvent(runID, eventadapters.EventTypePhaseChanged, `[]`),
@@ -202,9 +203,9 @@ func TestTrajectoryFromEventsWithoutRunFinishedAndIgnoredMalformedData(t *testin
 
 // T02 (R07, E08): each call outside the allowlist fails with the documented message; names are exact.
 func TestCheckToolAllowlistFlagsEachCallOutsideTheAllowlist(t *testing.T) {
-	trajectory := verify.AgentTrajectory{
+	trajectory := types.AgentTrajectory{
 		RunID: trajectoryTestRunID,
-		Steps: []verify.TrajectoryStep{
+		Steps: []types.TrajectoryStep{
 			trajectoryTestCallStep(1, "a", "WebSearch", `{}`),
 			trajectoryTestCallStep(2, "b", "websearch", `{}`),
 			trajectoryTestCallStep(3, "c", "Bash", `{}`),
@@ -229,9 +230,9 @@ func TestCheckToolAllowlistFlagsEachCallOutsideTheAllowlist(t *testing.T) {
 
 // T31 (R07, E20, E22, E41): an empty allowlist fails every call; odd tool names are printed with %q.
 func TestCheckToolAllowlistEmptyListAndOddToolNames(t *testing.T) {
-	trajectory := verify.AgentTrajectory{
+	trajectory := types.AgentTrajectory{
 		RunID: trajectoryTestRunID,
-		Steps: []verify.TrajectoryStep{
+		Steps: []types.TrajectoryStep{
 			trajectoryTestCallStep(1, "a", "Web\nSearch", `{}`),
 			trajectoryTestCallStep(2, "b", "", `{}`),
 			trajectoryTestCallStep(3, "c", "WebSearch ", `{}`),
@@ -322,19 +323,19 @@ func TestCheckStepCapZeroMeansNoCallCountCap(t *testing.T) {
 func TestCheckRepeatedToolCallsFailsTheThirdIdenticalCall(t *testing.T) {
 	testCases := []struct {
 		name            string
-		steps           []verify.TrajectoryStep
+		steps           []types.TrajectoryStep
 		expectedFailure bool
 	}{
 		{
 			name: "same tool and input twice is fine",
-			steps: []verify.TrajectoryStep{
+			steps: []types.TrajectoryStep{
 				trajectoryTestCallStep(1, "a", "WebSearch", `{"q":"a"}`),
 				trajectoryTestCallStep(3, "b", "WebSearch", `{"q":"a"}`),
 			},
 		},
 		{
 			name: "third identical call fails even when key order and spaces differ",
-			steps: []verify.TrajectoryStep{
+			steps: []types.TrajectoryStep{
 				trajectoryTestCallStep(1, "a", "WebSearch", `{"q":"a","n":1}`),
 				trajectoryTestCallStep(3, "b", "WebSearch", `{"n":1, "q":"a"}`),
 				trajectoryTestCallStep(5, "c", "WebSearch", `{ "q": "a", "n": 1 }`),
@@ -343,7 +344,7 @@ func TestCheckRepeatedToolCallsFailsTheThirdIdenticalCall(t *testing.T) {
 		},
 		{
 			name: "a different input is not counted",
-			steps: []verify.TrajectoryStep{
+			steps: []types.TrajectoryStep{
 				trajectoryTestCallStep(1, "a", "WebSearch", `{"q":"a"}`),
 				trajectoryTestCallStep(3, "b", "WebSearch", `{"q":"b"}`),
 				trajectoryTestCallStep(5, "c", "WebSearch", `{"q":"a"}`),
@@ -351,7 +352,7 @@ func TestCheckRepeatedToolCallsFailsTheThirdIdenticalCall(t *testing.T) {
 		},
 		{
 			name: "a different tool with the same input is not counted",
-			steps: []verify.TrajectoryStep{
+			steps: []types.TrajectoryStep{
 				trajectoryTestCallStep(1, "a", "WebSearch", `{"q":"a"}`),
 				trajectoryTestCallStep(3, "b", "WebFetch", `{"q":"a"}`),
 				trajectoryTestCallStep(5, "c", "WebSearch", `{"q":"a"}`),
@@ -359,7 +360,7 @@ func TestCheckRepeatedToolCallsFailsTheThirdIdenticalCall(t *testing.T) {
 		},
 		{
 			name: "retries after an error result are not counted",
-			steps: []verify.TrajectoryStep{
+			steps: []types.TrajectoryStep{
 				trajectoryTestCallStep(1, "a", "WebSearch", `{"q":"a"}`),
 				trajectoryTestResultStep(2, "a", true, "boom"),
 				trajectoryTestCallStep(3, "b", "WebSearch", `{"q":"a"}`),
@@ -370,7 +371,7 @@ func TestCheckRepeatedToolCallsFailsTheThirdIdenticalCall(t *testing.T) {
 		},
 		{
 			name: "only the second call had an error result",
-			steps: []verify.TrajectoryStep{
+			steps: []types.TrajectoryStep{
 				trajectoryTestCallStep(1, "a", "WebSearch", `{"q":"a"}`),
 				trajectoryTestResultStep(2, "a", false, "ok"),
 				trajectoryTestCallStep(3, "b", "WebSearch", `{"q":"a"}`),
@@ -381,7 +382,7 @@ func TestCheckRepeatedToolCallsFailsTheThirdIdenticalCall(t *testing.T) {
 		},
 		{
 			name: "third counted call after one error retry fails",
-			steps: []verify.TrajectoryStep{
+			steps: []types.TrajectoryStep{
 				trajectoryTestCallStep(1, "a", "WebSearch", `{"q":"a"}`),
 				trajectoryTestResultStep(2, "a", true, "boom"),
 				trajectoryTestCallStep(3, "b", "WebSearch", `{"q":"a"}`),
@@ -397,7 +398,7 @@ func TestCheckRepeatedToolCallsFailsTheThirdIdenticalCall(t *testing.T) {
 
 	for _, testCase := range testCases {
 		t.Run(testCase.name, func(t *testing.T) {
-			trajectory := verify.AgentTrajectory{RunID: trajectoryTestRunID, Steps: testCase.steps}
+			trajectory := types.AgentTrajectory{RunID: trajectoryTestRunID, Steps: testCase.steps}
 
 			failures := verify.CheckRepeatedToolCalls(trajectory)
 
@@ -419,7 +420,7 @@ func TestCheckRepeatedToolCallsFailsTheThirdIdenticalCall(t *testing.T) {
 
 // T24 (R09, E27): one failure per key, not one per extra call; two keys give two failures.
 func TestCheckRepeatedToolCallsGivesOneFailurePerKey(t *testing.T) {
-	steps := []verify.TrajectoryStep{}
+	steps := []types.TrajectoryStep{}
 	for callNumber := 1; callNumber <= 5; callNumber++ {
 		steps = append(steps, trajectoryTestCallStep(callNumber, fmt.Sprintf("a%d", callNumber), "WebSearch", `{"q":"a"}`))
 	}
@@ -427,7 +428,7 @@ func TestCheckRepeatedToolCallsGivesOneFailurePerKey(t *testing.T) {
 		steps = append(steps, trajectoryTestCallStep(10+callNumber, fmt.Sprintf("b%d", callNumber), "WebFetch", `{"url":"u"}`))
 	}
 
-	failures := verify.CheckRepeatedToolCalls(verify.AgentTrajectory{RunID: trajectoryTestRunID, Steps: steps})
+	failures := verify.CheckRepeatedToolCalls(types.AgentTrajectory{RunID: trajectoryTestRunID, Steps: steps})
 
 	if len(failures) != 2 {
 		t.Errorf("expected one failure per repeated key, got %v", trajectoryTestFailureMessages(failures))
@@ -463,36 +464,36 @@ func TestCanonicalToolInputSortsKeysAndKeepsNonJSONAsText(t *testing.T) {
 func TestCheckOutcomeUsesOnlyTheFinalStateChecks(t *testing.T) {
 	testCases := []struct {
 		name               string
-		trajectory         verify.AgentTrajectory
+		trajectory         types.AgentTrajectory
 		expectedStatus     sharedmodels.CheckStatus
 		expectedMessageHas []string
 		messageMustNotHave string
 	}{
 		{
 			name:               "not checked is unknown even when the agent says done",
-			trajectory:         verify.AgentTrajectory{RunID: trajectoryTestRunID, StopReason: "completed", FinalText: "Done!"},
+			trajectory:         types.AgentTrajectory{RunID: trajectoryTestRunID, StopReason: "completed", FinalText: "Done!"},
 			expectedStatus:     sharedmodels.CheckStatusUnknown,
 			expectedMessageHas: []string{"no final state check"},
 		},
 		{
 			name: "checked and all passed",
-			trajectory: verify.AgentTrajectory{RunID: trajectoryTestRunID, StopReason: "completed", FinalText: "Done!", Outcome: verify.TrajectoryOutcome{
-				Checked: true, Checks: []verify.OutcomeCheck{{Assertion: "row_exists", Passed: true}},
+			trajectory: types.AgentTrajectory{RunID: trajectoryTestRunID, StopReason: "completed", FinalText: "Done!", Outcome: types.TrajectoryOutcome{
+				Checked: true, Checks: []types.OutcomeCheck{{Assertion: "row_exists", Passed: true}},
 			}},
 			expectedStatus: sharedmodels.CheckStatusPass,
 		},
 		{
 			name: "a failed check fails and mentions the agent's claim when completed",
-			trajectory: verify.AgentTrajectory{RunID: trajectoryTestRunID, StopReason: "completed", FinalText: "Done!", Outcome: verify.TrajectoryOutcome{
-				Checked: true, Checks: []verify.OutcomeCheck{{Assertion: "row_exists", Passed: false, Message: "tracker row missing"}},
+			trajectory: types.AgentTrajectory{RunID: trajectoryTestRunID, StopReason: "completed", FinalText: "Done!", Outcome: types.TrajectoryOutcome{
+				Checked: true, Checks: []types.OutcomeCheck{{Assertion: "row_exists", Passed: false, Message: "tracker row missing"}},
 			}},
 			expectedStatus:     sharedmodels.CheckStatusFail,
 			expectedMessageHas: []string{trajectoryTestRunID, "tracker row missing", "the agent reported completion"},
 		},
 		{
 			name: "a failed check without completion does not mention the claim",
-			trajectory: verify.AgentTrajectory{RunID: trajectoryTestRunID, StopReason: "max_turns", FinalText: "Done!", Outcome: verify.TrajectoryOutcome{
-				Checked: true, Checks: []verify.OutcomeCheck{{Assertion: "row_exists", Passed: false, Message: "tracker row missing"}},
+			trajectory: types.AgentTrajectory{RunID: trajectoryTestRunID, StopReason: "max_turns", FinalText: "Done!", Outcome: types.TrajectoryOutcome{
+				Checked: true, Checks: []types.OutcomeCheck{{Assertion: "row_exists", Passed: false, Message: "tracker row missing"}},
 			}},
 			expectedStatus:     sharedmodels.CheckStatusFail,
 			expectedMessageHas: []string{"tracker row missing"},
@@ -500,7 +501,7 @@ func TestCheckOutcomeUsesOnlyTheFinalStateChecks(t *testing.T) {
 		},
 		{
 			name: "checked with zero checks is unknown, never pass",
-			trajectory: verify.AgentTrajectory{RunID: trajectoryTestRunID, StopReason: "completed", FinalText: "Done!", Outcome: verify.TrajectoryOutcome{
+			trajectory: types.AgentTrajectory{RunID: trajectoryTestRunID, StopReason: "completed", FinalText: "Done!", Outcome: types.TrajectoryOutcome{
 				Checked: true,
 			}},
 			expectedStatus: sharedmodels.CheckStatusUnknown,
@@ -569,7 +570,7 @@ func TestSubgoalsForListsCoveredCriteriaRequiredFieldsAndRecovery(t *testing.T) 
 
 	subgoals := verify.SubgoalsFor(node, spec, intent)
 
-	expected := []verify.Subgoal{
+	expected := []types.Subgoal{
 		{ID: "SG1", Text: "no job is surfaced twice"},
 		{ID: "SG2", Text: "≥80% of surfaced jobs match all hard preferences"},
 		{ID: "SG3", Text: "produce the row_id field"},

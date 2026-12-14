@@ -4,25 +4,18 @@ import (
 	"encoding/json"
 
 	"harness_cli/internal/models/intakemodels"
-	"harness_cli/internal/storage"
+	"harness_cli/internal/types"
 )
 
 // savedAnswersFileName is where the user's answers live inside the forge folder.
 const savedAnswersFileName = "answers.json"
 
-// SavedAnswersRepository saves and loads answers.json (pretty JSON, atomic WriteFile).
-type SavedAnswersRepository interface {
-	SaveSavedAnswers(answers *intakemodels.SavedAnswers) error
-	// FindSavedAnswers returns the saved answers; a missing file is an error matching fs.ErrNotExist.
-	FindSavedAnswers() (*intakemodels.SavedAnswers, error)
-}
-
 type savedAnswersRepository struct {
-	fileStore storage.FileStore
+	fileStore types.FileStore
 }
 
 // NewSavedAnswersRepository creates a SavedAnswersRepository on top of any FileStore.
-func NewSavedAnswersRepository(fileStore storage.FileStore) SavedAnswersRepository {
+func NewSavedAnswersRepository(fileStore types.FileStore) types.SavedAnswersRepository {
 	return &savedAnswersRepository{fileStore: fileStore}
 }
 

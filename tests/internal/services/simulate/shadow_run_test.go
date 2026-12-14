@@ -9,6 +9,7 @@ import (
 	"time"
 
 	simulate "harness_cli/internal/services/simulate"
+	"harness_cli/internal/types"
 
 	"harness_cli/internal/apperrors/monitorerrors"
 	"harness_cli/internal/apperrors/sharederrors"
@@ -240,9 +241,9 @@ func TestRunShadowMapsSimulationOutcomes(t *testing.T) {
 		baselineSimulation, baselineRepository, candidateSimulation, candidateRepository := shadowTestSides(&callOrder, shadowTestLedger(), shadowTestManyLinkedInWrites(2))
 		service := simulate.NewShadowRunService(testutil.DiscardLogger())
 
-		comparison, err := service.RunShadow(context.Background(), simulate.ShadowRunRequest{
-			Baseline:        simulate.ShadowSide{SimulationService: baselineSimulation, SimulationRepository: baselineRepository},
-			Candidate:       simulate.ShadowSide{SimulationService: candidateSimulation, SimulationRepository: candidateRepository},
+		comparison, err := service.RunShadow(context.Background(), types.ShadowRunRequest{
+			Baseline:        types.ShadowSide{SimulationService: baselineSimulation, SimulationRepository: baselineRepository},
+			Candidate:       types.ShadowSide{SimulationService: candidateSimulation, SimulationRepository: candidateRepository},
 			ExpectedNodeIDs: []string{"publish_linkedin"},
 		})
 
@@ -277,9 +278,9 @@ func TestRunShadowMapsSimulationOutcomes(t *testing.T) {
 		baselineSimulation, baselineRepository, candidateSimulation, candidateRepository := shadowTestSides(nil, shadowTestLedger(), shadowTestManyLinkedInWrites(60))
 		service := simulate.NewShadowRunService(testutil.DiscardLogger())
 
-		comparison, err := service.RunShadow(context.Background(), simulate.ShadowRunRequest{
-			Baseline:        simulate.ShadowSide{SimulationService: baselineSimulation, SimulationRepository: baselineRepository},
-			Candidate:       simulate.ShadowSide{SimulationService: candidateSimulation, SimulationRepository: candidateRepository},
+		comparison, err := service.RunShadow(context.Background(), types.ShadowRunRequest{
+			Baseline:        types.ShadowSide{SimulationService: baselineSimulation, SimulationRepository: baselineRepository},
+			Candidate:       types.ShadowSide{SimulationService: candidateSimulation, SimulationRepository: candidateRepository},
 			ExpectedNodeIDs: []string{"publish_linkedin"},
 		})
 
@@ -309,9 +310,9 @@ func TestRunShadowMapsSimulationOutcomes(t *testing.T) {
 			candidateSimulation.layer.Status = testCase.candidateStatus
 			service := simulate.NewShadowRunService(testutil.DiscardLogger())
 
-			comparison, err := service.RunShadow(context.Background(), simulate.ShadowRunRequest{
-				Baseline:  simulate.ShadowSide{SimulationService: baselineSimulation, SimulationRepository: baselineRepository},
-				Candidate: simulate.ShadowSide{SimulationService: candidateSimulation, SimulationRepository: candidateRepository},
+			comparison, err := service.RunShadow(context.Background(), types.ShadowRunRequest{
+				Baseline:  types.ShadowSide{SimulationService: baselineSimulation, SimulationRepository: baselineRepository},
+				Candidate: types.ShadowSide{SimulationService: candidateSimulation, SimulationRepository: candidateRepository},
 			})
 
 			if err != nil || !comparison.Passed {
@@ -360,9 +361,9 @@ func TestRunShadowMapsSimulationOutcomes(t *testing.T) {
 			candidateSimulation.err = testCase.candidateError
 			service := simulate.NewShadowRunService(testutil.DiscardLogger())
 
-			_, err := service.RunShadow(context.Background(), simulate.ShadowRunRequest{
-				Baseline:  simulate.ShadowSide{SimulationService: baselineSimulation, SimulationRepository: baselineRepository},
-				Candidate: simulate.ShadowSide{SimulationService: candidateSimulation, SimulationRepository: candidateRepository},
+			_, err := service.RunShadow(context.Background(), types.ShadowRunRequest{
+				Baseline:  types.ShadowSide{SimulationService: baselineSimulation, SimulationRepository: baselineRepository},
+				Candidate: types.ShadowSide{SimulationService: candidateSimulation, SimulationRepository: candidateRepository},
 			})
 
 			if sharederrors.ExitCodeFor(err) != testCase.wantExitCode {

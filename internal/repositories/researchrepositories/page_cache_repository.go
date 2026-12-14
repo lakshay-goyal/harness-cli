@@ -7,7 +7,7 @@ import (
 	"net/url"
 	"strings"
 
-	"harness_cli/internal/storage"
+	"harness_cli/internal/types"
 )
 
 // PageCacheDirectory is where extracted page text is cached, relative to the forge folder (spec S31 §4.11).
@@ -26,26 +26,12 @@ const (
 	pageCacheDefaultHTTPSPort = "443"
 )
 
-// PageCacheRepository loads and saves extracted page text and the URL each page was finally fetched from.
-// Nothing else.
-type PageCacheRepository interface {
-	// FindPageText returns the cached text. The error matches fs.ErrNotExist when the page is not cached.
-	FindPageText(pageURL string) (string, error)
-	// SavePageText caches the text of one page, replacing any older copy.
-	SavePageText(pageURL string, text string) error
-	// FindPageFinalURL returns the URL the cached page was finally fetched from. The error matches
-	// fs.ErrNotExist when none was saved.
-	FindPageFinalURL(pageURL string) (string, error)
-	// SavePageFinalURL records the URL the page was finally fetched from, after redirects, beside its text.
-	SavePageFinalURL(pageURL string, finalURL string) error
-}
-
 type pageCacheRepository struct {
-	fileStore storage.FileStore
+	fileStore types.FileStore
 }
 
 // NewPageCacheRepository creates a PageCacheRepository on top of any FileStore.
-func NewPageCacheRepository(forgeFileStore storage.FileStore) PageCacheRepository {
+func NewPageCacheRepository(forgeFileStore types.FileStore) types.PageCacheRepository {
 	return &pageCacheRepository{fileStore: forgeFileStore}
 }
 

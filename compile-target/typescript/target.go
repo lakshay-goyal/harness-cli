@@ -11,18 +11,18 @@ import (
 	"harness_cli/internal/models/buildmodels"
 	"harness_cli/internal/models/designmodels"
 	"harness_cli/internal/models/intakemodels"
-	"harness_cli/internal/storage"
+	"harness_cli/internal/types"
 )
 
 // typeScriptCompileTarget turns a workflow spec into a TypeScript project that Node runs with type stripping.
 type typeScriptCompileTarget struct {
 	renderer     *compiletarget.TemplateRenderer
-	runtimeFiles []compiletarget.RenderedFile
+	runtimeFiles []types.RenderedFile
 	hashSpec     func(*designmodels.WorkflowSpec) (string, error)
 }
 
 // NewTarget parses every template and reads the runtime once, so a broken template fails at startup.
-func NewTarget(templateFiles fs.FS, runtimeFiles fs.FS, hashSpec func(*designmodels.WorkflowSpec) (string, error)) (compiletarget.CompileTarget, error) {
+func NewTarget(templateFiles fs.FS, runtimeFiles fs.FS, hashSpec func(*designmodels.WorkflowSpec) (string, error)) (types.CompileTarget, error) {
 	renderer, err := compiletarget.NewTemplateRenderer(templateFiles)
 	if err != nil {
 		return nil, err
@@ -40,7 +40,7 @@ func (target *typeScriptCompileTarget) Name() string {
 }
 
 // Compile writes the TypeScript project of a spec into out and says what it wrote.
-func (target *typeScriptCompileTarget) Compile(spec *designmodels.WorkflowSpec, intent *intakemodels.IntentContract, out storage.FileStore) (buildmodels.CompileResult, error) {
+func (target *typeScriptCompileTarget) Compile(spec *designmodels.WorkflowSpec, intent *intakemodels.IntentContract, out types.FileStore) (buildmodels.CompileResult, error) {
 	// 1. Hash the spec: the hash goes into package.json, workflow.ts and the result.
 	specHash, err := target.hashSpec(spec)
 	if err != nil {
@@ -79,7 +79,7 @@ func (target *typeScriptCompileTarget) Compile(spec *designmodels.WorkflowSpec, 
 }
 
 // renderEveryFile renders the project templates, each node's templates in spec order, then the runtime copies.
-func (target *typeScriptCompileTarget) renderEveryFile(spec *designmodels.WorkflowSpec, projectData definitions.ProjectTemplateData, nodeDataByID map[string]definitions.NodeTemplateData) ([]compiletarget.RenderedFile, error) {
+func (target *typeScriptCompileTarget) renderEveryFile(spec *designmodels.WorkflowSpec, projectData types.ProjectTemplateData, nodeDataByID map[string]types.NodeTemplateData) ([]types.RenderedFile, error) {
 	renderedFiles, err := target.renderer.RenderProject(projectData)
 	if err != nil {
 		return nil, err

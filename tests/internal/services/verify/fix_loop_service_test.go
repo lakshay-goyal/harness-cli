@@ -11,9 +11,9 @@ import (
 	"time"
 
 	verify "harness_cli/internal/services/verify"
+	"harness_cli/internal/types"
 
 	"harness_cli/internal/adapters/coreadapters"
-	"harness_cli/internal/adapters/eventadapters"
 	"harness_cli/internal/apperrors/builderrors"
 	"harness_cli/internal/apperrors/deployerrors"
 	"harness_cli/internal/apperrors/sharederrors"
@@ -41,21 +41,21 @@ func fixLoopDraftEvidence(message string) []sharedmodels.CheckFailure {
 func TestNewFixLoopServiceRejectsMissingDependencies(t *testing.T) {
 	dependencyCases := []struct {
 		name  string
-		clear func(dependencies *verify.FixLoopDependencies)
+		clear func(dependencies *types.FixLoopDependencies)
 	}{
-		{name: "VerifyService", clear: func(dependencies *verify.FixLoopDependencies) { dependencies.VerifyService = nil }},
-		{name: "PhaseService", clear: func(dependencies *verify.FixLoopDependencies) { dependencies.PhaseService = nil }},
-		{name: "SpecService", clear: func(dependencies *verify.FixLoopDependencies) { dependencies.SpecService = nil }},
-		{name: "IntentService", clear: func(dependencies *verify.FixLoopDependencies) { dependencies.IntentService = nil }},
-		{name: "ProfileService", clear: func(dependencies *verify.FixLoopDependencies) { dependencies.ProfileService = nil }},
-		{name: "CoreAdapter", clear: func(dependencies *verify.FixLoopDependencies) { dependencies.CoreAdapter = nil }},
-		{name: "EventSink", clear: func(dependencies *verify.FixLoopDependencies) { dependencies.EventSink = nil }},
-		{name: "ProjectFileStore", clear: func(dependencies *verify.FixLoopDependencies) { dependencies.ProjectFileStore = nil }},
-		{name: "BlockedReportRepository", clear: func(dependencies *verify.FixLoopDependencies) { dependencies.BlockedReportRepository = nil }},
-		{name: "DeploymentRepository", clear: func(dependencies *verify.FixLoopDependencies) { dependencies.DeploymentRepository = nil }},
-		{name: "Clock", clear: func(dependencies *verify.FixLoopDependencies) { dependencies.Clock = nil }},
-		{name: "RandomSource", clear: func(dependencies *verify.FixLoopDependencies) { dependencies.RandomSource = nil }},
-		{name: "Logger", clear: func(dependencies *verify.FixLoopDependencies) { dependencies.Logger = nil }},
+		{name: "VerifyService", clear: func(dependencies *types.FixLoopDependencies) { dependencies.VerifyService = nil }},
+		{name: "PhaseService", clear: func(dependencies *types.FixLoopDependencies) { dependencies.PhaseService = nil }},
+		{name: "SpecService", clear: func(dependencies *types.FixLoopDependencies) { dependencies.SpecService = nil }},
+		{name: "IntentService", clear: func(dependencies *types.FixLoopDependencies) { dependencies.IntentService = nil }},
+		{name: "ProfileService", clear: func(dependencies *types.FixLoopDependencies) { dependencies.ProfileService = nil }},
+		{name: "CoreAdapter", clear: func(dependencies *types.FixLoopDependencies) { dependencies.CoreAdapter = nil }},
+		{name: "EventSink", clear: func(dependencies *types.FixLoopDependencies) { dependencies.EventSink = nil }},
+		{name: "ProjectFileStore", clear: func(dependencies *types.FixLoopDependencies) { dependencies.ProjectFileStore = nil }},
+		{name: "BlockedReportRepository", clear: func(dependencies *types.FixLoopDependencies) { dependencies.BlockedReportRepository = nil }},
+		{name: "DeploymentRepository", clear: func(dependencies *types.FixLoopDependencies) { dependencies.DeploymentRepository = nil }},
+		{name: "Clock", clear: func(dependencies *types.FixLoopDependencies) { dependencies.Clock = nil }},
+		{name: "RandomSource", clear: func(dependencies *types.FixLoopDependencies) { dependencies.RandomSource = nil }},
+		{name: "Logger", clear: func(dependencies *types.FixLoopDependencies) { dependencies.Logger = nil }},
 	}
 	for _, testCase := range dependencyCases {
 		t.Run(testCase.name, func(t *testing.T) {
@@ -80,13 +80,13 @@ func TestNewFixLoopServiceRejectsMissingDependencies(t *testing.T) {
 
 	settingCases := []struct {
 		name            string
-		settings        verify.FixLoopSettings
+		settings        types.FixLoopSettings
 		expectedNameBit string
 	}{
-		{name: "relative project folder", settings: verify.FixLoopSettings{Budget: verify.FixBudget{MaxTries: 3, TokenBudget: 200000}, ProjectDirectory: "my-x-scheduler"}, expectedNameBit: "ProjectDirectory"},
-		{name: "too many tries", settings: verify.FixLoopSettings{Budget: verify.FixBudget{MaxTries: 11, TokenBudget: 200000}, ProjectDirectory: fixLoopProjectDirectory}, expectedNameBit: "MaxTries"},
-		{name: "negative tries", settings: verify.FixLoopSettings{Budget: verify.FixBudget{MaxTries: -1, TokenBudget: 200000}, ProjectDirectory: fixLoopProjectDirectory}, expectedNameBit: "MaxTries"},
-		{name: "token budget too small", settings: verify.FixLoopSettings{Budget: verify.FixBudget{MaxTries: 3, TokenBudget: 999}, ProjectDirectory: fixLoopProjectDirectory}, expectedNameBit: "TokenBudget"},
+		{name: "relative project folder", settings: types.FixLoopSettings{Budget: types.FixBudget{MaxTries: 3, TokenBudget: 200000}, ProjectDirectory: "my-x-scheduler"}, expectedNameBit: "ProjectDirectory"},
+		{name: "too many tries", settings: types.FixLoopSettings{Budget: types.FixBudget{MaxTries: 11, TokenBudget: 200000}, ProjectDirectory: fixLoopProjectDirectory}, expectedNameBit: "MaxTries"},
+		{name: "negative tries", settings: types.FixLoopSettings{Budget: types.FixBudget{MaxTries: -1, TokenBudget: 200000}, ProjectDirectory: fixLoopProjectDirectory}, expectedNameBit: "MaxTries"},
+		{name: "token budget too small", settings: types.FixLoopSettings{Budget: types.FixBudget{MaxTries: 3, TokenBudget: 999}, ProjectDirectory: fixLoopProjectDirectory}, expectedNameBit: "TokenBudget"},
 	}
 	for _, testCase := range settingCases {
 		t.Run(testCase.name, func(t *testing.T) {
@@ -117,7 +117,7 @@ func TestRunFixLoopReturnsAPassingRunWithoutCallingTheBuilder(t *testing.T) {
 	if !reflect.DeepEqual(outcome.Verify, passAnswer.outcome) {
 		t.Errorf("expected the verify outcome unchanged, got %+v", outcome.Verify)
 	}
-	expectedOutcome := verify.FixLoopOutcome{Verify: passAnswer.outcome, TriesUsed: 0, MaxTries: 3, TokensUsed: 0, TokenBudget: 200000}
+	expectedOutcome := types.FixLoopOutcome{Verify: passAnswer.outcome, TriesUsed: 0, MaxTries: 3, TokensUsed: 0, TokenBudget: 200000}
 	if !reflect.DeepEqual(outcome, expectedOutcome) {
 		t.Errorf("expected %+v, got %+v", expectedOutcome, outcome)
 	}
@@ -145,7 +145,7 @@ func TestRunFixLoopReturnsBlockedAndOtherErrorsUnchanged(t *testing.T) {
 		answer fixLoopVerifyAnswer
 	}{
 		{name: "blocked verdict", answer: fixLoopVerifyAnswer{
-			outcome: verify.VerifyOutcome{Report: blockedReport, ReportPath: fixLoopFirstReportPath},
+			outcome: types.VerifyOutcome{Report: blockedReport, ReportPath: fixLoopFirstReportPath},
 			err:     verifyerrors.NewErrVerificationBlocked(fixLoopFirstReportPath, []string{verifymodels.LayerL1}),
 		}},
 		{name: "input missing", answer: fixLoopVerifyAnswer{err: verifyerrors.NewErrVerifyInputMissing("intent.yaml")}},
@@ -229,7 +229,7 @@ func TestRunFixLoopRepairsAFailingNodeAndRerunsTheFailedLayerThenTheFullRequest(
 	if err != nil {
 		t.Fatalf("expected no error, got %v", err)
 	}
-	expectedOutcome := verify.FixLoopOutcome{Verify: finalAnswer.outcome, TriesUsed: 1, MaxTries: 3, TokensUsed: fixLoopTokensPerTry, TokenBudget: 200000}
+	expectedOutcome := types.FixLoopOutcome{Verify: finalAnswer.outcome, TriesUsed: 1, MaxTries: 3, TokensUsed: fixLoopTokensPerTry, TokenBudget: 200000}
 	if !reflect.DeepEqual(outcome, expectedOutcome) {
 		t.Errorf("expected %+v, got %+v", expectedOutcome, outcome)
 	}
@@ -240,11 +240,11 @@ func TestRunFixLoopRepairsAFailingNodeAndRerunsTheFailedLayerThenTheFullRequest(
 	if len(fixture.coreAdapter.requests) != 1 {
 		t.Fatalf("expected one builder run, got %d", len(fixture.coreAdapter.requests))
 	}
-	expectedPrompt := build.BuildNodePrompt(build.NodePromptInput{
+	expectedPrompt := build.BuildNodePrompt(types.NodePromptInput{
 		Node: fixLoopSpecNode(t, spec, "draft"), Spec: spec, Intent: fixture.intentService.intent,
 		CurrentBody: fixLoopStartBody, CurrentPrompt: fixLoopStartPrompt, EarlierFailures: fixLoopDraftEvidence(fixLoopDraftMessage),
 	})
-	expectedBuilderRequest := coreadapters.AgentRunRequest{
+	expectedBuilderRequest := types.AgentRunRequest{
 		RunID:            "run-20261128T090000-0a1b2c",
 		ProfileName:      sharedmodels.ProfileBuilder,
 		SystemPrompt:     fixLoopSystemPrompt,
@@ -260,7 +260,7 @@ func TestRunFixLoopRepairsAFailingNodeAndRerunsTheFailedLayerThenTheFullRequest(
 	if !reflect.DeepEqual(fixture.coreAdapter.requests[0], expectedBuilderRequest) {
 		t.Errorf("expected builder request\n%+v\ngot\n%+v", expectedBuilderRequest, fixture.coreAdapter.requests[0])
 	}
-	if fixture.coreAdapter.sinks[0] != eventadapters.EventSink(fixture.eventSink) {
+	if fixture.coreAdapter.sinks[0] != types.EventSink(fixture.eventSink) {
 		t.Errorf("expected the event sink passed to the core")
 	}
 	expectedBody := build.BuilderMarkerLine("draft", fixLoopSpecHash) + "\n" + fixLoopDraftBody("1")
@@ -532,7 +532,7 @@ func TestRunFixLoopCountsAnInvalidAnswerAndPassesTheProblemOn(t *testing.T) {
 	if len(fixture.coreAdapter.requests) != 2 {
 		t.Fatalf("expected two builder runs, got %d", len(fixture.coreAdapter.requests))
 	}
-	expectedSecondPrompt := build.BuildNodePrompt(build.NodePromptInput{
+	expectedSecondPrompt := build.BuildNodePrompt(types.NodePromptInput{
 		Node: fixLoopSpecNode(t, spec, "draft"), Spec: spec, Intent: fixture.intentService.intent,
 		CurrentBody: fixLoopStartBody, CurrentPrompt: fixLoopStartPrompt,
 		EarlierFailures: append(fixLoopDraftEvidence(fixLoopDraftMessage), sharedmodels.CheckFailure{Assertion: "earlier try 1", Message: "invalid_answer"}),
@@ -792,7 +792,7 @@ func TestRunFixLoopBlocksAtOnceWhenNothingIsFixable(t *testing.T) {
 		t.Run(testCase.name, func(t *testing.T) {
 			fixture := newFixLoopFixture(t)
 			fixture.queueVerify(fixLoopVerifyAnswer{
-				outcome: verify.VerifyOutcome{Report: testCase.report, ReportPath: fixLoopFirstReportPath},
+				outcome: types.VerifyOutcome{Report: testCase.report, ReportPath: fixLoopFirstReportPath},
 				err:     verifyerrors.NewErrVerificationFailed(fixLoopFirstReportPath, []string{testCase.failedLayer}),
 			})
 
@@ -1187,7 +1187,7 @@ func TestRunFixLoopRejectsABadTriesValueOrRequestBeforeVerifying(t *testing.T) {
 func TestRunFixLoopReturnsAFailWithoutAReportUnchanged(t *testing.T) {
 	fixture := newFixLoopFixture(t)
 	failWithoutReport := fixLoopVerifyAnswer{
-		outcome: verify.VerifyOutcome{ReportPath: fixLoopFirstReportPath},
+		outcome: types.VerifyOutcome{ReportPath: fixLoopFirstReportPath},
 		err:     verifyerrors.NewErrVerificationFailed(fixLoopFirstReportPath, []string{verifymodels.LayerL1}),
 	}
 	fixture.queueVerify(failWithoutReport)
@@ -1216,7 +1216,7 @@ func TestRunFixLoopBlocksWhenTheFailVerdictHasNoFailingLayer(t *testing.T) {
 	})
 	fixture := newFixLoopFixture(t)
 	fixture.queueVerify(fixLoopVerifyAnswer{
-		outcome: verify.VerifyOutcome{Report: report, ReportPath: fixLoopFirstReportPath},
+		outcome: types.VerifyOutcome{Report: report, ReportPath: fixLoopFirstReportPath},
 		err:     verifyerrors.NewErrVerificationFailed(fixLoopFirstReportPath, []string{verifymodels.LayerL1}),
 	})
 
@@ -1395,7 +1395,7 @@ func TestRunFixLoopStopsWhenCancelledAfterTheBodyIsWritten(t *testing.T) {
 // comes back unchanged, with its outcome and no blocked report.
 func TestRunFixLoopReturnsARerunsBlockedOrOtherErrorUnchanged(t *testing.T) {
 	blockedRerun := fixLoopVerifyAnswer{
-		outcome: verify.VerifyOutcome{Report: fixLoopReport(verifymodels.VerdictBlocked, map[string]verifymodels.LayerResult{
+		outcome: types.VerifyOutcome{Report: fixLoopReport(verifymodels.VerdictBlocked, map[string]verifymodels.LayerResult{
 			verifymodels.LayerL0: {Status: sharedmodels.CheckStatusPass, Rules: 14},
 			verifymodels.LayerL1: {Status: sharedmodels.CheckStatusUnknown},
 		}), ReportPath: "reports/verify-2026-11-28T09-00-2.json"},
@@ -1681,7 +1681,7 @@ func TestRunFixLoopReturnsAPreparingErrorWhenTheRandomSourceFails(t *testing.T) 
 		t.Fatalf("expected the service to build, got %v", err)
 	}
 
-	outcome, err := service.RunFixLoop(fixture.ctx, verify.FixLoopRequest{Verify: requests.VerifyRequest{}, MaxTries: verify.UseConfiguredFixTries})
+	outcome, err := service.RunFixLoop(fixture.ctx, types.FixLoopRequest{Verify: requests.VerifyRequest{}, MaxTries: verify.UseConfiguredFixTries})
 
 	var preparingError *builderrors.ErrPreparingBuild
 	if !errors.As(err, &preparingError) || !errors.Is(err, testutil.ErrDiskFull) {

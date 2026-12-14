@@ -3,11 +3,11 @@ package testutil
 import (
 	"context"
 
-	"harness_cli/internal/adapters/openrouteradapters"
 	"harness_cli/internal/models/intakemodels"
 	"harness_cli/internal/models/sharedmodels"
 	"harness_cli/internal/requests"
 	"harness_cli/internal/storage"
+	"harness_cli/internal/types"
 )
 
 // TestOpenRouterAPIKey is a fake OpenRouter key in the real shape: sk-or-v1- and 64 hex characters. It is built by
@@ -47,23 +47,23 @@ func LoggedInCredentials() sharedmodels.Credentials {
 
 // FakeKeyChecker answers every key check with Result and Err, and records the keys it was asked about.
 type FakeKeyChecker struct {
-	Result      openrouteradapters.KeyCheckResult
+	Result      types.KeyCheckResult
 	Err         error
 	CheckedKeys []string
 }
 
 // AcceptingKeyChecker returns a FakeKeyChecker that accepts every key.
 func AcceptingKeyChecker() *FakeKeyChecker {
-	return &FakeKeyChecker{Result: openrouteradapters.KeyCheckResult{Accepted: true, StatusCode: 200}}
+	return &FakeKeyChecker{Result: types.KeyCheckResult{Accepted: true, StatusCode: 200}}
 }
 
 // RejectingKeyChecker returns a FakeKeyChecker that refuses every key with HTTP 401.
 func RejectingKeyChecker() *FakeKeyChecker {
-	return &FakeKeyChecker{Result: openrouteradapters.KeyCheckResult{Accepted: false, StatusCode: 401}}
+	return &FakeKeyChecker{Result: types.KeyCheckResult{Accepted: false, StatusCode: 401}}
 }
 
 // CheckKey records the key and returns the fixed answer.
-func (checker *FakeKeyChecker) CheckKey(ctx context.Context, apiKey string) (openrouteradapters.KeyCheckResult, error) {
+func (checker *FakeKeyChecker) CheckKey(ctx context.Context, apiKey string) (types.KeyCheckResult, error) {
 	checker.CheckedKeys = append(checker.CheckedKeys, apiKey)
 	return checker.Result, checker.Err
 }

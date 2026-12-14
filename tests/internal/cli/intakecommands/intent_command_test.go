@@ -6,6 +6,7 @@ import (
 	"testing"
 
 	intakecommands "harness_cli/internal/cli/intakecommands"
+	"harness_cli/internal/types"
 
 	"harness_cli/internal/apperrors/sharederrors"
 	"harness_cli/internal/cli/clitest"
@@ -21,13 +22,13 @@ import (
 const intentCommandTestFileName = "intent.yaml"
 
 // newTestIntentService builds a real intent service on top of the given store.
-func newTestIntentService(fileStore storage.FileStore) intake.IntentService {
+func newTestIntentService(fileStore types.FileStore) types.IntentService {
 	intentRepository := intakerepositories.NewIntentRepository(fileStore)
 	return intake.NewIntentService(intentRepository, testutil.DiscardLogger())
 }
 
 // writeIntentFileForCommandTest puts raw intent.yaml bytes into the store, the way a user would hand-write the file.
-func writeIntentFileForCommandTest(t *testing.T, fileStore storage.FileStore, content string) {
+func writeIntentFileForCommandTest(t *testing.T, fileStore types.FileStore, content string) {
 	t.Helper()
 
 	if err := fileStore.WriteFile(intentCommandTestFileName, []byte(content)); err != nil {
@@ -36,7 +37,7 @@ func writeIntentFileForCommandTest(t *testing.T, fileStore storage.FileStore, co
 }
 
 // saveSignedIntentForCommandTest signs the fixture correctly, applies an optional edit, and saves it.
-func saveSignedIntentForCommandTest(t *testing.T, fileStore storage.FileStore, editAfterSigning string) {
+func saveSignedIntentForCommandTest(t *testing.T, fileStore types.FileStore, editAfterSigning string) {
 	t.Helper()
 
 	intent := testutil.NewJobSearchIntent()
@@ -295,7 +296,7 @@ func TestIntentValidateReadsTheFileOnce(t *testing.T) {
 func TestIntentCommandsExitCodesOnErrors(t *testing.T) {
 	testCases := []struct {
 		name                string
-		fileStore           func(t *testing.T) storage.FileStore
+		fileStore           func(t *testing.T) types.FileStore
 		arguments           []string
 		expectedExitCode    int
 		expectedErrorPieces []string
@@ -340,14 +341,14 @@ func TestIntentCommandsExitCodesOnErrors(t *testing.T) {
 }
 
 // emptyStoreForCommandTest is a store with no intent.yaml.
-func emptyStoreForCommandTest(t *testing.T) storage.FileStore {
+func emptyStoreForCommandTest(t *testing.T) types.FileStore {
 	t.Helper()
 
 	return storage.NewMemoryFileStore()
 }
 
 // fixtureStoreForCommandTest holds the PRD §7.1 fixture.
-func fixtureStoreForCommandTest(t *testing.T) storage.FileStore {
+func fixtureStoreForCommandTest(t *testing.T) types.FileStore {
 	t.Helper()
 
 	fileStore := storage.NewMemoryFileStore()
@@ -356,7 +357,7 @@ func fixtureStoreForCommandTest(t *testing.T) storage.FileStore {
 }
 
 // malformedStoreForCommandTest holds the fixture with a typo key.
-func malformedStoreForCommandTest(t *testing.T) storage.FileStore {
+func malformedStoreForCommandTest(t *testing.T) types.FileStore {
 	t.Helper()
 
 	fileStore := storage.NewMemoryFileStore()
@@ -365,7 +366,7 @@ func malformedStoreForCommandTest(t *testing.T) storage.FileStore {
 }
 
 // unreadableStoreForCommandTest says intent.yaml exists but cannot read it.
-func unreadableStoreForCommandTest(t *testing.T) storage.FileStore {
+func unreadableStoreForCommandTest(t *testing.T) types.FileStore {
 	t.Helper()
 
 	return testutil.UnreadableIntentFileStore{FileStore: storage.NewMemoryFileStore()}

@@ -7,6 +7,7 @@ import (
 	"testing"
 
 	build "harness_cli/internal/services/build"
+	"harness_cli/internal/types"
 
 	"harness_cli/internal/apperrors/builderrors"
 	"harness_cli/internal/models/buildmodels"
@@ -22,10 +23,10 @@ func secretEnvTestSpec() *designmodels.WorkflowSpec {
 }
 
 // newSecretEnvTestService builds the real service on a memory store with a fixed spec and shell environment.
-func newSecretEnvTestService(fileStore storage.SecretFileStore, spec *designmodels.WorkflowSpec, environment []string) build.SecretEnvFileService {
+func newSecretEnvTestService(fileStore types.SecretFileStore, spec *designmodels.WorkflowSpec, environment []string) types.SecretEnvFileService {
 	specService := &buildServiceFakeSpecService{callLog: &buildServiceCallLog{}, spec: spec}
 	return build.NewSecretEnvFileService(specService, buildrepositories.NewSecretEnvFileRepository(fileStore),
-		build.SecretEnvFileSettings{BaseEnvironment: environment}, testutil.DiscardLogger())
+		types.SecretEnvFileSettings{BaseEnvironment: environment}, testutil.DiscardLogger())
 }
 
 func TestWriteSecretEnvFilesWritesExampleEnvAndGitignore(t *testing.T) {
@@ -125,7 +126,7 @@ func TestWriteSecretEnvFilesWithoutSecretsWritesNothing(t *testing.T) {
 func TestWriteSecretEnvFilesWrapsStoreErrors(t *testing.T) {
 	testCases := []struct {
 		name      string
-		fileStore storage.SecretFileStore
+		fileStore types.SecretFileStore
 		want      any
 	}{
 		{name: "gitignore read fails", fileStore: testutil.FailingSecretFileStore{}, want: &builderrors.ErrWritingSecretEnvFiles{}},
@@ -173,7 +174,7 @@ func TestPrepareSecretEnvFilesReturnsSpecAndReadErrors(t *testing.T) {
 	specError := errors.New("no spec")
 	specService := &buildServiceFakeSpecService{callLog: &buildServiceCallLog{}, getError: specError}
 	withoutSpec := build.NewSecretEnvFileService(specService, buildrepositories.NewSecretEnvFileRepository(storage.NewMemoryFileStore()),
-		build.SecretEnvFileSettings{}, testutil.DiscardLogger())
+		types.SecretEnvFileSettings{}, testutil.DiscardLogger())
 	unreadable := newSecretEnvTestService(&secretEnvReadFailingStore{MemoryFileStore: storage.NewMemoryFileStore()}, secretEnvTestSpec(), nil)
 
 	_, specErr := withoutSpec.PrepareSecretEnvFiles()

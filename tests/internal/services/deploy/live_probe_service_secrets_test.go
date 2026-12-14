@@ -10,6 +10,7 @@ import (
 	"harness_cli/internal/repositories/buildrepositories"
 	"harness_cli/internal/services/build"
 	"harness_cli/internal/testutil"
+	"harness_cli/internal/types"
 )
 
 // liveProbeTestEnvFileValue is a fake secret the user filled in .env.
@@ -56,7 +57,7 @@ func TestProbeLiveRefusesWhenEnvLeavesASecretBlank(t *testing.T) {
 func TestProbeLiveStopsWhenEnvCannotBeRead(t *testing.T) {
 	fixture := newLiveProbeFixture(t)
 	fixture.dependencies.SecretEnvFileService = build.NewSecretEnvFileService(nil,
-		buildrepositories.NewSecretEnvFileRepository(testutil.FailingSecretFileStore{}), build.SecretEnvFileSettings{}, testutil.DiscardLogger())
+		buildrepositories.NewSecretEnvFileRepository(testutil.FailingSecretFileStore{}), types.SecretEnvFileSettings{}, testutil.DiscardLogger())
 
 	_, err := fixture.probeLive(t)
 

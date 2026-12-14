@@ -12,16 +12,16 @@ import (
 	"testing"
 
 	sharedcommands "harness_cli/internal/cli/sharedcommands"
+	"harness_cli/internal/types"
 
 	"harness_cli/internal/adapters/prompteradapters"
 	"harness_cli/internal/apperrors/sharederrors"
 	"harness_cli/internal/models/sharedmodels"
-	"harness_cli/internal/services/shared"
 )
 
 // Compile-time proof that both prompters can be used as services.Prompter (T30, R23).
-var _ shared.Prompter = (*sharedcommands.TerminalPrompter)(nil)
-var _ shared.Prompter = (*prompteradapters.AnswerFilePrompter)(nil)
+var _ types.Prompter = (*sharedcommands.TerminalPrompter)(nil)
+var _ types.Prompter = (*prompteradapters.AnswerFilePrompter)(nil)
 
 // prompterTestFailingReader fails every read with the given error.
 type prompterTestFailingReader struct {
@@ -589,7 +589,7 @@ func TestBothPromptersSatisfyThePrompterPort(t *testing.T) {
 		t.Fatalf("expected the answer file to load, got %v", err)
 	}
 	var output bytes.Buffer
-	var prompters = []shared.Prompter{sharedcommands.NewTerminalPrompter(strings.NewReader("1\n"), &output), answerFilePrompter}
+	var prompters = []types.Prompter{sharedcommands.NewTerminalPrompter(strings.NewReader("1\n"), &output), answerFilePrompter}
 
 	for _, prompter := range prompters {
 		answer, err := prompter.Ask(question)

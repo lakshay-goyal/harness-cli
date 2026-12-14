@@ -14,9 +14,9 @@ import (
 	"unicode/utf8"
 
 	verify "harness_cli/internal/services/verify"
+	"harness_cli/internal/types"
 
 	"harness_cli/internal/adapters/coreadapters"
-	"harness_cli/internal/adapters/eventadapters"
 	"harness_cli/internal/apperrors/sharederrors"
 	"harness_cli/internal/apperrors/verifyerrors"
 	"harness_cli/internal/models/designmodels"
@@ -37,17 +37,17 @@ var evalGeneratorAdversarialIDs = []string{"empty-01", "oversized-01", "off_topi
 
 // evalGeneratorFakeCore answers every run with one result or error and records the requests.
 type evalGeneratorFakeCore struct {
-	result   coreadapters.AgentRunResult
+	result   types.AgentRunResult
 	err      error
-	requests []coreadapters.AgentRunRequest
+	requests []types.AgentRunRequest
 	sinkErrs []error
 }
 
 // Run records the request, sends one event to the sink and answers.
-func (core *evalGeneratorFakeCore) Run(ctx context.Context, request coreadapters.AgentRunRequest, sink eventadapters.EventSink) (coreadapters.AgentRunResult, error) {
+func (core *evalGeneratorFakeCore) Run(ctx context.Context, request types.AgentRunRequest, sink types.EventSink) (types.AgentRunResult, error) {
 	core.requests = append(core.requests, request)
 	if sink != nil {
-		core.sinkErrs = append(core.sinkErrs, sink.Emit(eventadapters.Event{RunID: request.RunID, Type: "message", Data: json.RawMessage(`{}`), SchemaVersion: 1}))
+		core.sinkErrs = append(core.sinkErrs, sink.Emit(types.Event{RunID: request.RunID, Type: "message", Data: json.RawMessage(`{}`), SchemaVersion: 1}))
 	}
 	return core.result, core.err
 }
@@ -58,14 +58,14 @@ func (core *evalGeneratorFakeCore) Fork(ctx context.Context, sessionID string) (
 }
 
 // evalGeneratorCompleted returns a completed run whose structured output is {"cases": cases}.
-func evalGeneratorCompleted(t *testing.T, cases []map[string]any) coreadapters.AgentRunResult {
+func evalGeneratorCompleted(t *testing.T, cases []map[string]any) types.AgentRunResult {
 	t.Helper()
 
 	data, err := json.Marshal(map[string]any{"cases": cases})
 	if err != nil {
 		t.Fatalf("could not encode the golden cases: %v", err)
 	}
-	return coreadapters.AgentRunResult{StopReason: coreadapters.StopReasonCompleted, StructuredOutputJSON: data}
+	return types.AgentRunResult{StopReason: coreadapters.StopReasonCompleted, StructuredOutputJSON: data}
 }
 
 // evalGeneratorRowCase returns one raw golden case for draft with a valid PostRow input.
@@ -84,14 +84,14 @@ func evalGeneratorRowCase(rowID string, claimIDs ...string) map[string]any {
 }
 
 // evalGeneratorRequest returns the generation request of a node of x_posting_valid.yaml with C15 and C18.
-func evalGeneratorRequest(t *testing.T, nodeID string) verify.EvalGenerationRequest {
+func evalGeneratorRequest(t *testing.T, nodeID string) types.EvalGenerationRequest {
 	t.Helper()
 
 	spec := evalChecksXPostingSpec(t)
 	mustClaim := testutil.NewTestClaim("C15", researchmodels.ClaimFacetLegal, researchmodels.ClaimLevelMust)
 	mustClaim.Sources[0].URL = "https://example.com/statute"
 	couldClaim := testutil.NewTestClaim("C18", researchmodels.ClaimFacetBestPractice, researchmodels.ClaimLevelCould)
-	return verify.EvalGenerationRequest{
+	return types.EvalGenerationRequest{
 		Spec:   spec,
 		Node:   evalGeneratorNode(t, spec, nodeID),
 		Intent: testutil.NewJobSearchIntent(),
@@ -115,7 +115,7 @@ func evalGeneratorNode(t *testing.T, spec *designmodels.WorkflowSpec, nodeID str
 
 // evalGeneratorSmallSpecRequest returns a request for node "subject" of a two-node spec: "source" produces
 // schema Source, and subject binds it with the given in map.
-func evalGeneratorSmallSpecRequest(sourceSchema designmodels.JSONSchemaSubset, subjectIn map[string]string) verify.EvalGenerationRequest {
+func evalGeneratorSmallSpecRequest(sourceSchema designmodels.JSONSchemaSubset, subjectIn map[string]string) types.EvalGenerationRequest {
 	maxTextLength := 280
 	subject := designmodels.SpecNode{ID: "subject", Kind: designmodels.NodeKindLLM, In: subjectIn, Out: designmodels.NodeOutput{Schema: "Draft"}}
 	spec := &designmodels.WorkflowSpec{
@@ -131,11 +131,11 @@ func evalGeneratorSmallSpecRequest(sourceSchema designmodels.JSONSchemaSubset, s
 		},
 		Edges: [][2]string{{"source", "subject"}},
 	}
-	return verify.EvalGenerationRequest{Spec: spec, Node: subject, Intent: testutil.NewJobSearchIntent(), Model: "claude-golden-test"}
+	return types.EvalGenerationRequest{Spec: spec, Node: subject, Intent: testutil.NewJobSearchIntent(), Model: "claude-golden-test"}
 }
 
 // evalGeneratorRun builds the real generator on the fake core and generates a set.
-func evalGeneratorRun(t *testing.T, core *evalGeneratorFakeCore, request verify.EvalGenerationRequest) (*verifymodels.EvalSet, string, error) {
+func evalGeneratorRun(t *testing.T, core *evalGeneratorFakeCore, request types.EvalGenerationRequest) (*verifymodels.EvalSet, string, error) {
 	t.Helper()
 
 	logs := &bytes.Buffer{}
@@ -357,14 +357,14 @@ func TestGenerateEvalSetKeepsValidUniqueCasesAndHoldsOutEveryFourth(t *testing.T
 func TestGenerateEvalSetWithFailedCoreRunReturnsGoldenCasesUnavailable(t *testing.T) {
 	unavailableCases := []struct {
 		name   string
-		result coreadapters.AgentRunResult
+		result types.AgentRunResult
 		err    error
 	}{
-		{"run error", coreadapters.AgentRunResult{}, errors.New("sidecar crashed")},
-		{"max turns", coreadapters.AgentRunResult{StopReason: coreadapters.StopReasonMaxTurns, StructuredOutputJSON: json.RawMessage(`{"cases":[]}`)}, nil},
-		{"budget", coreadapters.AgentRunResult{StopReason: coreadapters.StopReasonBudget}, nil},
-		{"no structured output", coreadapters.AgentRunResult{StopReason: coreadapters.StopReasonCompleted, FinalText: "here are cases"}, nil},
-		{"structured output not an object", coreadapters.AgentRunResult{StopReason: coreadapters.StopReasonCompleted, StructuredOutputJSON: json.RawMessage(`[1,2]`)}, nil},
+		{"run error", types.AgentRunResult{}, errors.New("sidecar crashed")},
+		{"max turns", types.AgentRunResult{StopReason: coreadapters.StopReasonMaxTurns, StructuredOutputJSON: json.RawMessage(`{"cases":[]}`)}, nil},
+		{"budget", types.AgentRunResult{StopReason: coreadapters.StopReasonBudget}, nil},
+		{"no structured output", types.AgentRunResult{StopReason: coreadapters.StopReasonCompleted, FinalText: "here are cases"}, nil},
+		{"structured output not an object", types.AgentRunResult{StopReason: coreadapters.StopReasonCompleted, StructuredOutputJSON: json.RawMessage(`[1,2]`)}, nil},
 	}
 	for _, testCase := range unavailableCases {
 		t.Run(testCase.name, func(t *testing.T) {

@@ -17,6 +17,7 @@ import (
 	"harness_cli/internal/models/verifymodels"
 	"harness_cli/internal/services/build"
 	"harness_cli/internal/services/shared"
+	"harness_cli/internal/types"
 )
 
 // These are the pure rules of the verification ladder (S54): which layers are mandatory, when the fast
@@ -54,14 +55,8 @@ const (
 // verifyLadderOrder is every layer the ladder can run, bottom-up. L5 (the canary) is never part of verify.
 var verifyLadderOrder = []string{verifymodels.LayerL0, verifymodels.LayerL1, verifymodels.LayerL2, verifymodels.LayerL3, verifymodels.LayerL4}
 
-// FastPathDecision says whether the L0-only fast path applies and, when not, why.
-type FastPathDecision struct {
-	Eligible bool
-	Reasons  []string // eligible: the facts that made it eligible; not eligible: one per broken rule F1..F4
-}
-
 // DecideFastPath applies rules F1..F4 (R09). Pure.
-func DecideFastPath(spec *designmodels.WorkflowSpec, intent *intakemodels.IntentContract) FastPathDecision {
+func DecideFastPath(spec *designmodels.WorkflowSpec, intent *intakemodels.IntentContract) types.FastPathDecision {
 	reasons := []string{}
 	// F1: read-only means no node writes anything.
 	for _, node := range spec.Nodes {
@@ -79,9 +74,9 @@ func DecideFastPath(spec *designmodels.WorkflowSpec, intent *intakemodels.Intent
 	reasons = append(reasons, intentFastPathReasons(intent)...)
 
 	if len(reasons) > 0 {
-		return FastPathDecision{Eligible: false, Reasons: reasons}
+		return types.FastPathDecision{Eligible: false, Reasons: reasons}
 	}
-	return FastPathDecision{Eligible: true, Reasons: []string{verifyFastPathEligibleReason}}
+	return types.FastPathDecision{Eligible: true, Reasons: []string{verifyFastPathEligibleReason}}
 }
 
 // intentFastPathReasons returns the broken rules F3 (irreversible actions) and F4 (regulated domain).
@@ -285,7 +280,7 @@ func IsVerifyCancellation(err error) bool {
 	if errors.Is(err, context.Canceled) || errors.Is(err, context.DeadlineExceeded) {
 		return true
 	}
-	var exitCoder sharederrors.ExitCoder
+	var exitCoder types.ExitCoder
 	return errors.As(err, &exitCoder) && exitCoder.ExitCode() == sharederrors.ExitCodeCancelled
 }
 

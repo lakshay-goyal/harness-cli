@@ -10,6 +10,7 @@ import (
 	"testing/fstest"
 
 	bench "harness_cli/internal/services/bench"
+	"harness_cli/internal/types"
 
 	"harness_cli/internal/apperrors/bencherrors"
 	"harness_cli/internal/apperrors/sharederrors"
@@ -43,7 +44,7 @@ func (prompter *recipePromotionScriptedPrompter) Ask(question sharedmodels.Quest
 
 // recipePromotionFailingProposalRepository wraps a real repository and fails the chosen calls with a disk-full error.
 type recipePromotionFailingProposalRepository struct {
-	benchrepositories.ProposalRepository
+	types.ProposalRepository
 	failApprovedSave bool
 	failProposalSave bool
 }

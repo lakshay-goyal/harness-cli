@@ -15,8 +15,8 @@ import (
 	"time"
 
 	bench "harness_cli/internal/services/bench"
+	"harness_cli/internal/types"
 
-	"harness_cli/internal/adapters/eventadapters"
 	"harness_cli/internal/apperrors/bencherrors"
 	"harness_cli/internal/apperrors/sharederrors"
 	"harness_cli/internal/models/benchmodels"
@@ -51,14 +51,14 @@ func scorecardServiceRequireInvalidInput(t *testing.T, err error, expectedField 
 func TestScoreRunRejectsBlankRunDirectoryAndRepeatedTasks(t *testing.T) {
 	testCases := []struct {
 		name          string
-		request       bench.ScoreRunRequest
+		request       types.ScoreRunRequest
 		expectedField string
 	}{
-		{"empty run directory", bench.ScoreRunRequest{RunDirectory: ""}, "run_directory"},
-		{"blank run directory", bench.ScoreRunRequest{RunDirectory: "  "}, "run_directory"},
-		{"repeated task id", bench.ScoreRunRequest{RunDirectory: "runs/r1", TaskIDs: []string{"a", "a"}}, "task"},
-		{"empty task id", bench.ScoreRunRequest{RunDirectory: "runs/r1", TaskIDs: []string{"a", ""}}, "task"},
-		{"blank task id", bench.ScoreRunRequest{RunDirectory: "runs/r1", TaskIDs: []string{" "}}, "task"},
+		{"empty run directory", types.ScoreRunRequest{RunDirectory: ""}, "run_directory"},
+		{"blank run directory", types.ScoreRunRequest{RunDirectory: "  "}, "run_directory"},
+		{"repeated task id", types.ScoreRunRequest{RunDirectory: "runs/r1", TaskIDs: []string{"a", "a"}}, "task"},
+		{"empty task id", types.ScoreRunRequest{RunDirectory: "runs/r1", TaskIDs: []string{"a", ""}}, "task"},
+		{"blank task id", types.ScoreRunRequest{RunDirectory: "runs/r1", TaskIDs: []string{" "}}, "task"},
 	}
 	for _, testCase := range testCases {
 		t.Run(testCase.name, func(t *testing.T) {
@@ -85,7 +85,7 @@ func TestScoreRunLoadsTasksFromTheTaskSet(t *testing.T) {
 		world := newScorecardTestWorld()
 		world.addTask(scorecardTestNewTask("b-task"))
 		world.addTask(scorecardTestNewTask("a-task"))
-		request := bench.ScoreRunRequest{RunDirectory: scorecardTestRunDirectory, TasksDirectory: "my tasks"}
+		request := types.ScoreRunRequest{RunDirectory: scorecardTestRunDirectory, TasksDirectory: "my tasks"}
 
 		scorecard, err := world.newService().ScoreRun(context.Background(), request)
 
@@ -167,7 +167,7 @@ func TestScoreRunScoresACompleteTask(t *testing.T) {
 	world.runDirectory = scorecardTestRunDirectory + "/"
 	world.addCompleteTask(t, scorecardTestTaskID)
 	scorecardServiceUnsupportedClaims(world)
-	request := bench.ScoreRunRequest{RunDirectory: scorecardTestRunDirectory + "/", TaskIDs: []string{scorecardTestTaskID}}
+	request := types.ScoreRunRequest{RunDirectory: scorecardTestRunDirectory + "/", TaskIDs: []string{scorecardTestTaskID}}
 
 	scorecard, err := world.newService().ScoreRun(context.Background(), request)
 
@@ -259,7 +259,7 @@ func TestScoreRunBlocksTasksWithInfraEvidence(t *testing.T) {
 		{"no events at all", func(t *testing.T, world *scorecardTestWorld, task *benchmodels.BenchTask) {
 			t.Helper()
 
-			scorecardTestSeedEvents(t, world.taskStore(task.ID), []eventadapters.Event{})
+			scorecardTestSeedEvents(t, world.taskStore(task.ID), []types.Event{})
 		}, nil, "no_events"},
 		{"latest report verdict is error", func(t *testing.T, world *scorecardTestWorld, task *benchmodels.BenchTask) {
 			t.Helper()
@@ -396,7 +396,7 @@ func TestScoreRunBlocksTaskWhenStateLookupFails(t *testing.T) {
 	world := newScorecardTestWorld()
 	world.addCompleteTask(t, scorecardTestTaskID)
 	dependencies := world.dependencies()
-	dependencies.OpenTaskArtifacts = func(forgeDirectory string) bench.ScorecardTaskArtifacts {
+	dependencies.OpenTaskArtifacts = func(forgeDirectory string) types.ScorecardTaskArtifacts {
 		artifacts := world.openTaskArtifacts(forgeDirectory)
 		failingStore := scorecardTestExistsFailingStore{FileStore: world.taskStore(scorecardTestTaskID)}
 		artifacts.ProjectRepository = sharedrepositories.NewProjectRepository(failingStore)
@@ -452,7 +452,7 @@ func TestScoreRunListTasksFailureReturnsInternalError(t *testing.T) {
 	logger := slog.New(slog.NewTextHandler(&logBuffer, &slog.HandlerOptions{Level: slog.LevelDebug}))
 	service := bench.NewBenchScorecardService(world.dependencies(), logger, testutil.FixedClock())
 
-	scorecard, err := service.ScoreRun(context.Background(), bench.ScoreRunRequest{RunDirectory: scorecardTestRunDirectory})
+	scorecard, err := service.ScoreRun(context.Background(), types.ScoreRunRequest{RunDirectory: scorecardTestRunDirectory})
 
 	var internalError *bencherrors.ErrScorecardInternal
 	if !errors.As(err, &internalError) || sharederrors.ExitCodeFor(err) != 1 || !strings.Contains(err.Error(), "list_tasks") {
@@ -694,7 +694,7 @@ func TestScoreRunWithSimulationRunButNoOracleChecksIsScored(t *testing.T) {
 }
 
 // scorecardServiceManyClaims seeds 16 claims: C1..C14 verified, with U1 and U2 unverified in between.
-func scorecardServiceManyClaims(t *testing.T, store storage.FileStore) {
+func scorecardServiceManyClaims(t *testing.T, store types.FileStore) {
 	t.Helper()
 	claims := []researchmodels.Claim{}
 	for number := 1; number <= 14; number++ {
@@ -818,7 +818,7 @@ func TestScoreRunWithholdsHeadlineWhenAnyTaskIsBlocked(t *testing.T) {
 func TestScoreRunWithEmptyTaskSetPublishesAnEmptyHeadline(t *testing.T) {
 	world := newScorecardTestWorld()
 
-	scorecard, err := world.newService().ScoreRun(context.Background(), bench.ScoreRunRequest{RunDirectory: scorecardTestRunDirectory})
+	scorecard, err := world.newService().ScoreRun(context.Background(), types.ScoreRunRequest{RunDirectory: scorecardTestRunDirectory})
 
 	if err != nil {
 		t.Fatalf("expected no error, got %v", err)
@@ -1005,7 +1005,7 @@ func TestScoreRunTwiceGivesTheSameScorecard(t *testing.T) {
 
 // ablationSeedMandatoryReport replaces every report with one report that has mandatory layers and no L4 layer,
 // the way an l1-only run leaves it.
-func ablationSeedMandatoryReport(t *testing.T, store storage.FileStore, verdict string, mandatoryLayers ...string) {
+func ablationSeedMandatoryReport(t *testing.T, store types.FileStore, verdict string, mandatoryLayers ...string) {
 	t.Helper()
 	oldReports, err := store.ListFiles("reports")
 	scorecardTestStopOnError(t, "reports", err)
@@ -1030,7 +1030,7 @@ func ablationSeedMandatoryReport(t *testing.T, store storage.FileStore, verdict 
 func ablationSeedL1OnlyTask(t *testing.T, world *scorecardTestWorld, eventAblations ...string) {
 	t.Helper()
 	scorecardServiceLedgerTask(t, world)
-	events := []eventadapters.Event{}
+	events := []types.Event{}
 	for _, name := range eventAblations {
 		events = append(events, ablationAppliedEvent(name))
 	}

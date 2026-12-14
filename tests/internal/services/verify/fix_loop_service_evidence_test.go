@@ -10,6 +10,7 @@ import (
 	"unicode/utf8"
 
 	verify "harness_cli/internal/services/verify"
+	"harness_cli/internal/types"
 
 	"harness_cli/internal/models/designmodels"
 	"harness_cli/internal/models/sharedmodels"
@@ -29,8 +30,8 @@ func fixEvidenceFailures(count int) []sharedmodels.CheckFailure {
 }
 
 // fixEvidenceDraftTarget is an L1 target on draft with the given failures.
-func fixEvidenceDraftTarget(failures []sharedmodels.CheckFailure) verify.FixTarget {
-	return verify.FixTarget{Layer: "L1", NodeID: "draft", NodeKind: designmodels.NodeKindLLM, Failures: failures}
+func fixEvidenceDraftTarget(failures []sharedmodels.CheckFailure) types.FixTarget {
+	return types.FixTarget{Layer: "L1", NodeID: "draft", NodeKind: designmodels.NodeKindLLM, Failures: failures}
 }
 
 // T08 (R08; spec E17, E21; D05): at most 10 failures, assertions cut to 200 runes and messages to 500 runes with a

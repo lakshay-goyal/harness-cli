@@ -9,7 +9,7 @@ import (
 	"harness_cli/internal/apperrors/monitorerrors"
 	"harness_cli/internal/models/deploymodels"
 	"harness_cli/internal/models/designmodels"
-	"harness_cli/internal/repositories/verifyrepositories"
+	"harness_cli/internal/types"
 )
 
 // Log lines of the first-version step.
@@ -23,16 +23,16 @@ const (
 // deploy records v1.0.0 and the run that passes its canary makes it live. Every later version is recorded
 // and promoted by the update flow (S63), so this decorator never touches a store that already has a live version.
 type versionedDeployService struct {
-	inner            DeployService
-	versionService   VersionService
-	reportRepository verifyrepositories.ReportRepository
+	inner            types.DeployService
+	versionService   types.VersionService
+	reportRepository types.ReportRepository
 	logger           *slog.Logger
 }
 
 // NewVersionedDeployService returns a DeployService that records and promotes the first workflow version.
 // reportRepository works on the FORGE_DIR store, where verify saves its reports.
-func NewVersionedDeployService(inner DeployService, versionService VersionService,
-	reportRepository verifyrepositories.ReportRepository, logger *slog.Logger) DeployService {
+func NewVersionedDeployService(inner types.DeployService, versionService types.VersionService,
+	reportRepository types.ReportRepository, logger *slog.Logger) types.DeployService {
 	return &versionedDeployService{inner: inner, versionService: versionService, reportRepository: reportRepository, logger: logger}
 }
 
@@ -119,7 +119,7 @@ func (service *versionedDeployService) promoteFirstVersion(outcome deploymodels.
 	if candidateVersion == "" {
 		return nil
 	}
-	_, err = service.versionService.Promote(PromoteRequest{
+	_, err = service.versionService.Promote(types.PromoteRequest{
 		Version: candidateVersion,
 		Evidence: deploymodels.PromotionEvidence{
 			CanaryRunsRequired:  outcome.CanaryRunsRequired,
@@ -139,7 +139,7 @@ func (service *versionedDeployService) recordFirstVersionWhenStoreIsEmpty(histor
 	if err != nil {
 		return "", err
 	}
-	meta, err := service.versionService.RecordVersion(RecordVersionRequest{
+	meta, err := service.versionService.RecordVersion(types.RecordVersionRequest{
 		SpecPath:   designmodels.DefaultSpecPath,
 		ReportPath: reportPath,
 		Bump:       deploymodels.WorkflowVersionBumpInitial,

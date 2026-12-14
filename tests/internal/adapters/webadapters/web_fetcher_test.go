@@ -17,6 +17,7 @@ import (
 
 	"harness_cli/internal/adapters/webadapters"
 	"harness_cli/internal/apperrors/researcherrors"
+	"harness_cli/internal/types"
 )
 
 // webFetcherRecordedRequest is one request a webFetcherRecordingServer saw.
@@ -89,7 +90,7 @@ func (recordingServer *webFetcherRecordingServer) lastRequestTo(t *testing.T, pa
 }
 
 // webFetcherTestSettings returns the production limits with loopback allowed, so httptest servers can be fetched.
-func webFetcherTestSettings() webadapters.WebFetcherSettings {
+func webFetcherTestSettings() types.WebFetcherSettings {
 	settings := webadapters.DefaultWebFetcherSettings("dev")
 	settings.AllowLoopbackForTests = true
 	return settings
@@ -193,7 +194,7 @@ func TestFetchRefusesUnsupportedURLsWithoutDialling(t *testing.T) {
 	testCases := []struct {
 		name     string
 		pageURL  string
-		settings webadapters.WebFetcherSettings
+		settings types.WebFetcherSettings
 	}{
 		{"file scheme", "file:///etc/passwd", webFetcherTestSettings()},
 		{"ftp scheme", "ftp://" + serverHost + "/", webFetcherTestSettings()},
@@ -231,7 +232,7 @@ func TestFetchRefusesLoopbackWhenTestModeIsOff(t *testing.T) {
 	testCases := []struct {
 		name           string
 		pageURL        string
-		settings       webadapters.WebFetcherSettings
+		settings       types.WebFetcherSettings
 		expectedReason string
 	}{
 		{"httptest URL with its own port", recordingServer.URL + "/page", defaultSettings, researcherrors.FetchRefusedUnsupportedURL},

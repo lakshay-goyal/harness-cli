@@ -13,7 +13,7 @@ import (
 	"harness_cli/internal/mappers/deploymappers"
 	"harness_cli/internal/models/deploymodels"
 	"harness_cli/internal/requests"
-	"harness_cli/internal/services/deploy"
+	"harness_cli/internal/types"
 )
 
 // probeRecordFolder is the folder under FORGE_DIR where the probe service saves probes/<run-id>.json (S77 §4.7).
@@ -21,7 +21,7 @@ import (
 const probeRecordFolder = "probes"
 
 // NewProbeCommand returns "forge probe". It makes one call: ProbeLive.
-func NewProbeCommand(liveProbeService deploy.LiveProbeService) *cobra.Command {
+func NewProbeCommand(liveProbeService types.LiveProbeService) *cobra.Command {
 	var nodeIDs []string
 	var printAsJSON bool
 

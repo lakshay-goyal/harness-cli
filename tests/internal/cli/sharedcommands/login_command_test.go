@@ -7,6 +7,7 @@ import (
 	"testing"
 
 	sharedcommands "harness_cli/internal/cli/sharedcommands"
+	"harness_cli/internal/types"
 
 	"harness_cli/internal/models/sharedmodels"
 	"harness_cli/internal/repositories/sharedrepositories"
@@ -16,7 +17,7 @@ import (
 )
 
 // runLogin runs a fresh `forge login` on the store with the given key checker and standard input.
-func runLogin(t *testing.T, fileStore storage.SecretFileStore, keyChecker *testutil.FakeKeyChecker, standardInput string) commandTestResult {
+func runLogin(t *testing.T, fileStore types.SecretFileStore, keyChecker *testutil.FakeKeyChecker, standardInput string) commandTestResult {
 	t.Helper()
 
 	loginService := shared.NewLoginService(sharedrepositories.NewCredentialsRepository(fileStore), keyChecker, testutil.DiscardLogger())
@@ -131,7 +132,7 @@ func TestLoginCommandFailures(t *testing.T) {
 	testCases := []struct {
 		name             string
 		keyChecker       *testutil.FakeKeyChecker
-		fileStore        storage.SecretFileStore
+		fileStore        types.SecretFileStore
 		standardInput    string
 		expectedExitCode int
 		expectedInError  string

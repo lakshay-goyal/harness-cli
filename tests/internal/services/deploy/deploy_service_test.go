@@ -14,6 +14,7 @@ import (
 	"time"
 
 	deploy "harness_cli/internal/services/deploy"
+	"harness_cli/internal/types"
 
 	"harness_cli/internal/adapters/deployadapters"
 	"harness_cli/internal/apperrors/deployerrors"
@@ -100,7 +101,7 @@ func TestDeployInstallsEntryAndSavesCanaryDeployment(t *testing.T) {
 }
 
 // deployRequireExpectedEntry checks every field of the entry the fixture's deploy installs.
-func deployRequireExpectedEntry(t *testing.T, entry deployadapters.SchedulerEntry) {
+func deployRequireExpectedEntry(t *testing.T, entry types.SchedulerEntry) {
 	t.Helper()
 
 	if entry.ID != deployExpectedEntryID() || entry.Schedule != "0 9,13,18 * * 1-5" || entry.ScheduleMode != deploymodels.ScheduleModeCalendar {

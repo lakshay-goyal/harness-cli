@@ -12,9 +12,9 @@ import (
 	"time"
 
 	"harness_cli/internal/adapters/eventadapters"
-	"harness_cli/internal/adapters/processadapters"
 	"harness_cli/internal/apperrors/sharederrors"
 	"harness_cli/internal/apperrors/verifyerrors"
+	"harness_cli/internal/types"
 )
 
 // Model families a judge can report.
@@ -44,34 +44,34 @@ var judgeRunIdentifierExpression = regexp.MustCompile(judgeRunIdentifierPattern)
 // codexJudgeAdapter runs `codex exec` in a private temporary folder.
 type codexJudgeAdapter struct {
 	codexCommand string
-	runner       processadapters.ProcessRunner
+	runner       types.ProcessRunner
 }
 
 // NewCodexJudgeAdapter returns a judge that runs `codex exec` in a private temporary folder.
-func NewCodexJudgeAdapter(codexCommand string, runner processadapters.ProcessRunner) JudgeAdapter {
+func NewCodexJudgeAdapter(codexCommand string, runner types.ProcessRunner) types.JudgeAdapter {
 	return &codexJudgeAdapter{codexCommand: codexCommand, runner: runner}
 }
 
 // Judge asks codex for one verdict.
-func (adapter *codexJudgeAdapter) Judge(ctx context.Context, request JudgeRequest) (JudgeResult, error) {
+func (adapter *codexJudgeAdapter) Judge(ctx context.Context, request types.JudgeRequest) (types.JudgeResult, error) {
 	// 1. Check the request before anything is created.
 	if err := guardJudgeRequest(request); err != nil {
-		return JudgeResult{}, err
+		return types.JudgeResult{}, err
 	}
 	prompt, err := buildJudgePrompt(request)
 	if err != nil {
-		return JudgeResult{}, err
+		return types.JudgeResult{}, err
 	}
 
 	// 2. Make a private folder that holds only the materials, the rubric and the schema.
 	folder, err := prepareCodexJudgeFolder(request)
 	if err != nil {
-		return JudgeResult{}, err
+		return types.JudgeResult{}, err
 	}
 	defer removeJudgeFolder(folder)
 
 	// 3. Run codex with the exact command line and the prompt on stdin.
-	processRequest := processadapters.ProcessRequest{
+	processRequest := types.ProcessRequest{
 		Command:          buildCodexCommand(adapter.codexCommand, folder, request.Model),
 		WorkingDirectory: folder,
 		Stdin:            []byte(prompt),
@@ -81,15 +81,15 @@ func (adapter *codexJudgeAdapter) Judge(ctx context.Context, request JudgeReques
 
 	// 4. Turn a failed run into a typed error.
 	if err := classifyCodexRun(ctx, processResult, runError); err != nil {
-		return JudgeResult{}, err
+		return types.JudgeResult{}, err
 	}
 
 	// 5. Read the verdict file and the usage.
 	verdict, err := readCodexVerdict(filepath.Join(folder, verdictFileName))
 	if err != nil {
-		return JudgeResult{}, err
+		return types.JudgeResult{}, err
 	}
-	return JudgeResult{
+	return types.JudgeResult{
 		VerdictJSON: verdict,
 		ModelFamily: ModelFamilyOpenAI,
 		Usage:       codexUsageOf(readCodexEvents(processResult.Stdout), request.Model),
@@ -97,7 +97,7 @@ func (adapter *codexJudgeAdapter) Judge(ctx context.Context, request JudgeReques
 }
 
 // guardJudgeRequest checks the fields of a judge request, in order, and names the first bad one.
-func guardJudgeRequest(request JudgeRequest) error {
+func guardJudgeRequest(request types.JudgeRequest) error {
 	if !judgeRunIdentifierExpression.MatchString(request.RunID) {
 		return sharederrors.NewErrInvalidInput("run_id", "must be 1 to 100 letters, digits, dots, dashes or underscores and start with a letter or digit")
 	}
@@ -115,7 +115,7 @@ func guardJudgeRequest(request JudgeRequest) error {
 
 // buildJudgePrompt builds the prompt both judges use. The materials are compacted and HTML-escaped,
 // so the text "</data>" can never appear inside them and close the data block early.
-func buildJudgePrompt(request JudgeRequest) (string, error) {
+func buildJudgePrompt(request types.JudgeRequest) (string, error) {
 	var compactMaterials bytes.Buffer
 	if err := json.Compact(&compactMaterials, request.MaterialsJSON); err != nil {
 		return "", sharederrors.NewErrInvalidInput("materials", "must be a JSON object")
@@ -152,7 +152,7 @@ func removeJudgeFolder(folder string) {
 }
 
 // prepareCodexJudgeFolder makes the private folder and writes the three files codex may read.
-func prepareCodexJudgeFolder(request JudgeRequest) (string, error) {
+func prepareCodexJudgeFolder(request types.JudgeRequest) (string, error) {
 	folder, err := makePrivateJudgeFolder()
 	if err != nil {
 		return "", err
@@ -186,7 +186,7 @@ func buildCodexCommand(codexCommand string, folder string, model string) []strin
 }
 
 // classifyCodexRun returns nil when codex ran and exited 0 without a failure event.
-func classifyCodexRun(ctx context.Context, processResult processadapters.ProcessResult, runError error) error {
+func classifyCodexRun(ctx context.Context, processResult types.ProcessResult, runError error) error {
 	if runError != nil {
 		return classifyCodexRunError(ctx, runError)
 	}
@@ -236,12 +236,12 @@ func readCodexVerdict(verdictPath string) (json.RawMessage, error) {
 }
 
 // codexUsageOf maps the summed codex tokens onto Usage. Codex reports no cost.
-func codexUsageOf(summary codexRunSummary, requestedModel string) eventadapters.Usage {
+func codexUsageOf(summary codexRunSummary, requestedModel string) types.Usage {
 	modelName := requestedModel
 	if modelName == "" {
 		modelName = codexDefaultModelName
 	}
-	return eventadapters.Usage{
+	return types.Usage{
 		Model:           modelName,
 		InputTokens:     summary.InputTokens,
 		CacheReadTokens: summary.CachedInputTokens,

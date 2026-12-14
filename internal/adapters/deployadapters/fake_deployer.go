@@ -7,7 +7,7 @@ import (
 	"io/fs"
 
 	"harness_cli/internal/apperrors/deployerrors"
-	"harness_cli/internal/storage"
+	"harness_cli/internal/types"
 )
 
 // FakeSchedulerFile is where, inside the Forge folder, the fake deployer keeps its entries.
@@ -18,17 +18,17 @@ const fakeSchedulerSchemaVersion = 1
 
 // fakeSchedulerFile is the content of fake_scheduler.json: entries keyed by id.
 type fakeSchedulerFile struct {
-	SchemaVersion int                       `json:"schema_version"`
-	Entries       map[string]SchedulerEntry `json:"entries"`
+	SchemaVersion int                             `json:"schema_version"`
+	Entries       map[string]types.SchedulerEntry `json:"entries"`
 }
 
 // fakeDeployer keeps entries in the Forge store and runs no program. E2e tests and dry runs use it.
 type fakeDeployer struct {
-	fileStore storage.FileStore
+	fileStore types.FileStore
 }
 
 // NewFakeDeployer returns a Deployer that keeps its entries in deploy/fake_scheduler.json.
-func NewFakeDeployer(fileStore storage.FileStore) Deployer {
+func NewFakeDeployer(fileStore types.FileStore) types.Deployer {
 	return &fakeDeployer{fileStore: fileStore}
 }
 
@@ -38,7 +38,7 @@ func (deployer *fakeDeployer) Name() string {
 }
 
 // Install saves the entry, replacing an entry with the same id.
-func (deployer *fakeDeployer) Install(ctx context.Context, entry SchedulerEntry) error {
+func (deployer *fakeDeployer) Install(ctx context.Context, entry types.SchedulerEntry) error {
 	if err := CheckSchedulerEntry(entry); err != nil {
 		return err
 	}
@@ -67,7 +67,7 @@ func (deployer *fakeDeployer) Uninstall(ctx context.Context, entryID string) err
 func (deployer *fakeDeployer) readSchedulerFile() (*fakeSchedulerFile, error) {
 	data, err := deployer.fileStore.ReadFile(FakeSchedulerFile)
 	if errors.Is(err, fs.ErrNotExist) {
-		return &fakeSchedulerFile{SchemaVersion: fakeSchedulerSchemaVersion, Entries: map[string]SchedulerEntry{}}, nil
+		return &fakeSchedulerFile{SchemaVersion: fakeSchedulerSchemaVersion, Entries: map[string]types.SchedulerEntry{}}, nil
 	}
 	if err != nil {
 		return nil, err
@@ -83,7 +83,7 @@ func (deployer *fakeDeployer) readSchedulerFile() (*fakeSchedulerFile, error) {
 		return nil, deployerrors.NewErrUnsupportedDeployFileVersion(FakeSchedulerFile, schedulerFile.SchemaVersion, fakeSchedulerSchemaVersion)
 	}
 	if schedulerFile.Entries == nil {
-		schedulerFile.Entries = map[string]SchedulerEntry{}
+		schedulerFile.Entries = map[string]types.SchedulerEntry{}
 	}
 	return &schedulerFile, nil
 }

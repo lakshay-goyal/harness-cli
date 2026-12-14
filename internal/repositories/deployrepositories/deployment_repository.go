@@ -6,7 +6,7 @@ import (
 
 	"harness_cli/internal/apperrors/deployerrors"
 	"harness_cli/internal/models/deploymodels"
-	"harness_cli/internal/storage"
+	"harness_cli/internal/types"
 )
 
 // deploymentFileName is where the deployment lives inside the forge folder.
@@ -15,21 +15,12 @@ const deploymentFileName = "deploy/deployment.json"
 // deployFileMissingVersionReason is the corrupt reason of a deploy file without a schema_version.
 const deployFileMissingVersionReason = "schema_version is missing"
 
-// DeploymentRepository saves and loads deploy/deployment.json.
-type DeploymentRepository interface {
-	SaveDeployment(deployment *deploymodels.Deployment) error
-	// FindDeployment returns an fs.ErrNotExist error when nothing was ever deployed.
-	FindDeployment() (*deploymodels.Deployment, error)
-	// StorageLocation says where the deployment is kept (used in error messages).
-	StorageLocation() string
-}
-
 type deploymentRepository struct {
-	fileStore storage.FileStore
+	fileStore types.FileStore
 }
 
 // NewDeploymentRepository creates a DeploymentRepository on top of any FileStore.
-func NewDeploymentRepository(fileStore storage.FileStore) DeploymentRepository {
+func NewDeploymentRepository(fileStore types.FileStore) types.DeploymentRepository {
 	return &deploymentRepository{fileStore: fileStore}
 }
 

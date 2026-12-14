@@ -5,7 +5,7 @@ import (
 
 	"harness_cli/internal/models/benchmodels"
 	"harness_cli/internal/repositories/sharedrepositories"
-	"harness_cli/internal/storage"
+	"harness_cli/internal/types"
 )
 
 // abResultsFolderName is the folder under the bench output folder that holds every A/B run.
@@ -16,18 +16,12 @@ func ABResultPath(outputDirectory string, runID string) string {
 	return path.Join(outputDirectory, abResultsFolderName, runID, benchmodels.ABResultFileName)
 }
 
-// ABResultRepository saves A/B results beside S67's bench runs. Raw errors only.
-type ABResultRepository interface {
-	// SaveABResult writes <outputDirectory>/ab/<run-id>/ab_result.json as indented JSON ending in a newline, atomically.
-	SaveABResult(outputDirectory string, result *benchmodels.ABResult) error
-}
-
 type abResultRepository struct {
-	projectFileStore storage.FileStore
+	projectFileStore types.FileStore
 }
 
 // NewABResultRepository stores A/B results in projectFileStore (root = FORGE_PROJECT_DIR), like S67's bench runs.
-func NewABResultRepository(projectFileStore storage.FileStore) ABResultRepository {
+func NewABResultRepository(projectFileStore types.FileStore) types.ABResultRepository {
 	return &abResultRepository{projectFileStore: projectFileStore}
 }
 

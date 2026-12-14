@@ -9,6 +9,7 @@ import (
 	"testing"
 
 	design "harness_cli/internal/services/design"
+	"harness_cli/internal/types"
 
 	"harness_cli/internal/apperrors/sharederrors"
 	"harness_cli/internal/models/designmodels"
@@ -63,13 +64,13 @@ func newScoringTestCost() *sharedmodels.CostProjection {
 }
 
 // scoringTestDefaultService builds the service with the PRD weights.
-func scoringTestDefaultService(t *testing.T) design.DesignScoringService {
+func scoringTestDefaultService(t *testing.T) types.DesignScoringService {
 	t.Helper()
 	return scoringTestServiceWithWeights(t, design.DefaultDesignWeights())
 }
 
 // scoringTestServiceWithWeights builds the service and fails the test when the weights are refused.
-func scoringTestServiceWithWeights(t *testing.T, weights designmodels.DesignWeights) design.DesignScoringService {
+func scoringTestServiceWithWeights(t *testing.T, weights designmodels.DesignWeights) types.DesignScoringService {
 	t.Helper()
 	service, err := design.NewDesignScoringService(weights)
 	if err != nil {

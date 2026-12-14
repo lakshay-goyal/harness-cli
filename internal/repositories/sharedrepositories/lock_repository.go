@@ -2,28 +2,18 @@ package sharedrepositories
 
 import (
 	"harness_cli/internal/models/sharedmodels"
-	"harness_cli/internal/storage"
+	"harness_cli/internal/types"
 )
 
 // forgeLockFileName is the lock file in the project root.
 const forgeLockFileName = "forge.lock"
 
-// LockRepository saves and loads forge.lock.
-type LockRepository interface {
-	// LockExists reports whether forge.lock was saved before.
-	LockExists() (bool, error)
-	// FindLock reads forge.lock. Unknown keys and broken YAML are errors.
-	FindLock() (*sharedmodels.ForgeLock, error)
-	// SaveLock writes forge.lock in one atomic write.
-	SaveLock(lock *sharedmodels.ForgeLock) error
-}
-
 type lockRepository struct {
-	projectFileStore storage.FileStore
+	projectFileStore types.FileStore
 }
 
 // NewLockRepository creates a LockRepository on top of the project file store (the project root).
-func NewLockRepository(projectFileStore storage.FileStore) LockRepository {
+func NewLockRepository(projectFileStore types.FileStore) types.LockRepository {
 	return &lockRepository{projectFileStore: projectFileStore}
 }
 

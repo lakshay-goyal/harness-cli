@@ -7,14 +7,13 @@ import (
 	"testing"
 
 	monitor "harness_cli/internal/services/monitor"
+	"harness_cli/internal/types"
 
 	"harness_cli/internal/apperrors/deployerrors"
 	"harness_cli/internal/apperrors/sharederrors"
 	"harness_cli/internal/models/deploymodels"
 	"harness_cli/internal/models/designmodels"
 	"harness_cli/internal/models/monitormodels"
-	"harness_cli/internal/repositories/monitorrepositories"
-	"harness_cli/internal/services/design"
 )
 
 // liveProbeUpdateCandidateWorkspace is the FORGE_DIR-relative project folder of the candidate workspace (S63 D01).
@@ -22,7 +21,7 @@ const liveProbeUpdateCandidateWorkspace = "updates/current/candidate/project"
 
 // liveProbeStatusRecordingWorkspaceRepository passes every call on and records the status of each saved record.
 type liveProbeStatusRecordingWorkspaceRepository struct {
-	monitorrepositories.UpdateWorkspaceRepository
+	types.UpdateWorkspaceRepository
 	savedStatuses []string
 }
 
@@ -34,7 +33,7 @@ func (repository *liveProbeStatusRecordingWorkspaceRepository) SaveCurrentUpdate
 
 // liveProbePlanAddingSpecDiffService is the kit's S52 service, with extra findings and live_read_probe in every plan.
 type liveProbePlanAddingSpecDiffService struct {
-	design.SpecDiffService
+	types.SpecDiffService
 	addedFindings []designmodels.ChangeFinding
 }
 
@@ -95,7 +94,7 @@ func TestUpdateRunsLiveProbeWhenPlanListsIt(t *testing.T) {
 		liveProbeProposeCandidate(t, kit, liveProbeCandidateWithChangedUses(t, "next_post"))
 		recorder := liveProbeRecordStatuses(kit)
 
-		_, err := kit.runUpdate(t, monitor.UpdateRequest{Change: updateTestChange})
+		_, err := kit.runUpdate(t, types.UpdateRequest{Change: updateTestChange})
 
 		if err != nil {
 			t.Fatalf("expected the update to reach the canary, got %v", err)
@@ -145,7 +144,7 @@ func TestUpdateRunsLiveProbeWhenPlanListsIt(t *testing.T) {
 			kit.liveProbe.err = failureCase.probeError
 			before := kit.liveSnapshot(t)
 
-			_, err := kit.runUpdate(t, monitor.UpdateRequest{Change: updateTestChange})
+			_, err := kit.runUpdate(t, types.UpdateRequest{Change: updateTestChange})
 
 			if !errors.Is(err, failureCase.probeError) {
 				t.Fatalf("expected the probe error unchanged, got %v", err)
@@ -167,7 +166,7 @@ func TestUpdateSkipsLiveProbeWhenNoReadNodeUsesChangedConnector(t *testing.T) {
 	kit := newUpdateTestKit(t)
 	liveProbeProposeCandidate(t, kit, liveProbeCandidateWithChangedUses(t, "record"))
 
-	_, err := kit.runUpdate(t, monitor.UpdateRequest{Change: updateTestChange})
+	_, err := kit.runUpdate(t, types.UpdateRequest{Change: updateTestChange})
 
 	if err != nil {
 		t.Fatalf("expected the update to reach the canary, got %v", err)
@@ -193,7 +192,7 @@ func TestUpdateWithoutProbeCheckKeepsStageSequence(t *testing.T) {
 		kit := newUpdateTestKit(t)
 		recorder := liveProbeRecordStatuses(kit)
 
-		_, err := kit.runUpdate(t, monitor.UpdateRequest{Change: updateTestChange})
+		_, err := kit.runUpdate(t, types.UpdateRequest{Change: updateTestChange})
 
 		if err != nil {
 			t.Fatalf("expected the update to reach the canary, got %v", err)
@@ -258,7 +257,7 @@ func TestUpdateWithoutLiveProbeServiceFailsClosedOnlyWhenAReadNodeMustBeProbed(t
 		liveProbeProposeCandidate(t, kit, liveProbeCandidateWithChangedUses(t, "next_post"))
 		before := kit.liveSnapshot(t)
 
-		_, err := kit.runUpdate(t, monitor.UpdateRequest{Change: updateTestChange})
+		_, err := kit.runUpdate(t, types.UpdateRequest{Change: updateTestChange})
 
 		var unavailableError *deployerrors.ErrLiveProbeUnavailable
 		if !errors.As(err, &unavailableError) {
@@ -280,7 +279,7 @@ func TestUpdateWithoutLiveProbeServiceFailsClosedOnlyWhenAReadNodeMustBeProbed(t
 		kit.dependencies.LiveProbeService = nil
 		liveProbeProposeCandidate(t, kit, liveProbeCandidateWithChangedUses(t, "record"))
 
-		_, err := kit.runUpdate(t, monitor.UpdateRequest{Change: updateTestChange})
+		_, err := kit.runUpdate(t, types.UpdateRequest{Change: updateTestChange})
 
 		if err != nil {
 			t.Errorf("expected the update to reach the canary, got %v", err)
@@ -308,7 +307,7 @@ func TestUpdateProbeNodeListIsUniqueReadNodesInSpecOrder(t *testing.T) {
 		{Class: designmodels.ChangeClassLogic, NodeID: "fetch_mentions", Path: "added", Detail: "not a connector change"},
 	}}
 
-	_, err := kit.runUpdate(t, monitor.UpdateRequest{Change: updateTestChange})
+	_, err := kit.runUpdate(t, types.UpdateRequest{Change: updateTestChange})
 
 	if err != nil {
 		t.Fatalf("expected the update to reach the canary, got %v", err)

@@ -12,8 +12,7 @@ import (
 	"harness_cli/internal/cli/sharedcommands"
 	"harness_cli/internal/dtos/researchdtos"
 	"harness_cli/internal/mappers/researchmappers"
-	"harness_cli/internal/services/research"
-	"harness_cli/internal/services/shared"
+	"harness_cli/internal/types"
 )
 
 // gapsAnswersFlag is the flag of `forge gaps decide` that names a headless answer file.
@@ -26,7 +25,7 @@ const (
 )
 
 // NewGapsCommand builds `forge gaps [--json] [--refresh]` and adds its `decide` sub-command.
-func NewGapsCommand(gapService research.GapService) *cobra.Command {
+func NewGapsCommand(gapService types.GapService) *cobra.Command {
 	var printAsJSON bool
 	var refresh bool
 
@@ -58,7 +57,7 @@ func NewGapsCommand(gapService research.GapService) *cobra.Command {
 }
 
 // newGapsDecideCommand builds `forge gaps decide [--answers <file>]`.
-func newGapsDecideCommand(gapService research.GapService) *cobra.Command {
+func newGapsDecideCommand(gapService types.GapService) *cobra.Command {
 	var answersPath string
 
 	decideCommand := &cobra.Command{
@@ -93,7 +92,7 @@ func newGapsDecideCommand(gapService research.GapService) *cobra.Command {
 
 // chooseGapsPrompter returns the answer-file prompter for --answers (its errors unchanged, also for a blank
 // path), else the terminal prompter.
-func chooseGapsPrompter(command *cobra.Command, answersPath string) (shared.Prompter, error) {
+func chooseGapsPrompter(command *cobra.Command, answersPath string) (types.Prompter, error) {
 	if !command.Flags().Changed(gapsAnswersFlag) {
 		return sharedcommands.NewTerminalPrompter(command.InOrStdin(), command.OutOrStdout()), nil
 	}

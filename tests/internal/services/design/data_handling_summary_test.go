@@ -10,6 +10,7 @@ import (
 	"time"
 
 	design "harness_cli/internal/services/design"
+	"harness_cli/internal/types"
 
 	"harness_cli/internal/models/designmodels"
 	"harness_cli/internal/repositories/designrepositories"
@@ -21,13 +22,13 @@ import (
 // dataHandlingHarness holds one memory store and the real S05, S38 and S80 parts built on it.
 type dataHandlingHarness struct {
 	store                  *storage.MemoryFileStore
-	specRepository         designrepositories.SpecRepository
-	specService            design.SpecService
-	variantRepository      designrepositories.VariantRepository
-	dataHandlingRepository designrepositories.DataHandlingRepository
+	specRepository         types.SpecRepository
+	specService            types.SpecService
+	variantRepository      types.VariantRepository
+	dataHandlingRepository types.DataHandlingRepository
 	logBuffer              *bytes.Buffer
 	clockTime              time.Time
-	summaryService         design.DataHandlingSummaryService
+	summaryService         types.DataHandlingSummaryService
 }
 
 // newDataHandlingHarness builds the harness on a fresh memory store with the fixed clock.
@@ -49,8 +50,8 @@ func newDataHandlingHarness(t *testing.T) *dataHandlingHarness {
 }
 
 // newSummaryServiceOn builds the summary service with the harness repositories, but its own data-handling store.
-func (harness *dataHandlingHarness) newSummaryServiceOn(dataHandlingStore storage.FileStore) design.DataHandlingSummaryService {
-	return design.NewDataHandlingSummaryService(design.DataHandlingSummaryServiceDependencies{
+func (harness *dataHandlingHarness) newSummaryServiceOn(dataHandlingStore types.FileStore) types.DataHandlingSummaryService {
+	return design.NewDataHandlingSummaryService(types.DataHandlingSummaryServiceDependencies{
 		SpecRepository:         harness.specRepository,
 		SpecService:            harness.specService,
 		VariantRepository:      harness.variantRepository,
@@ -186,7 +187,7 @@ func dataHandlingTestUndeclaredSpec() *designmodels.WorkflowSpec {
 
 // dataHandlingSummarize runs the pure summary on a spec with a service that needs no files.
 func dataHandlingSummarize(spec *designmodels.WorkflowSpec) designmodels.DataHandlingSummary {
-	service := design.NewDataHandlingSummaryService(design.DataHandlingSummaryServiceDependencies{Logger: testutil.DiscardLogger(), Clock: testutil.FixedClock()})
+	service := design.NewDataHandlingSummaryService(types.DataHandlingSummaryServiceDependencies{Logger: testutil.DiscardLogger(), Clock: testutil.FixedClock()})
 	return service.SummarizeSpec(spec)
 }
 
@@ -250,7 +251,7 @@ func TestSummarizeSpecGivesAnLlmNodeWithAnExternalWriteTheModelProviderCategory(
 // dataHandlingEgressReasonFromLint runs L0-09 on one node without egress and returns the reason in its message, or "".
 func dataHandlingEgressReasonFromLint(node designmodels.SpecNode) string {
 	spec := dataHandlingTestSpec(node)
-	findings := lintrules.NewDataEgressRule().Check(lintrules.LintInput{Spec: spec})
+	findings := lintrules.NewDataEgressRule().Check(types.LintInput{Spec: spec})
 	if len(findings) == 0 {
 		return ""
 	}

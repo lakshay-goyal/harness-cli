@@ -16,9 +16,8 @@ import (
 	"time"
 
 	deploy "harness_cli/internal/services/deploy"
+	"harness_cli/internal/types"
 
-	"harness_cli/internal/adapters/deployadapters"
-	"harness_cli/internal/adapters/processadapters"
 	"harness_cli/internal/models/deploymodels"
 	"harness_cli/internal/models/designmodels"
 	"harness_cli/internal/models/intakemodels"
@@ -27,10 +26,8 @@ import (
 	"harness_cli/internal/repositories/deployrepositories"
 	"harness_cli/internal/repositories/designrepositories"
 	"harness_cli/internal/repositories/intakerepositories"
-	"harness_cli/internal/services/build"
 	"harness_cli/internal/services/design"
 	"harness_cli/internal/services/intake"
-	"harness_cli/internal/services/shared"
 	"harness_cli/internal/storage"
 	"harness_cli/internal/testutil"
 )
@@ -72,7 +69,7 @@ type deployFakeDeployer struct {
 	name             string
 	installError     error
 	uninstallError   error
-	installedEntries []deployadapters.SchedulerEntry
+	installedEntries []types.SchedulerEntry
 	uninstalledIDs   []string
 }
 
@@ -80,7 +77,7 @@ type deployFakeDeployer struct {
 func (deployer *deployFakeDeployer) Name() string { return deployer.name }
 
 // Install records the entry and returns the canned error.
-func (deployer *deployFakeDeployer) Install(ctx context.Context, entry deployadapters.SchedulerEntry) error {
+func (deployer *deployFakeDeployer) Install(ctx context.Context, entry types.SchedulerEntry) error {
 	deployer.installedEntries = append(deployer.installedEntries, entry)
 	return deployer.installError
 }
@@ -108,8 +105,8 @@ func (runner *deployFakeProcessRunner) LookPath(program string) (string, error) 
 }
 
 // Run is never used: node runs through the NodeRunner.
-func (runner *deployFakeProcessRunner) Run(ctx context.Context, request processadapters.ProcessRequest) (processadapters.ProcessResult, error) {
-	return processadapters.ProcessResult{}, fmt.Errorf("ProcessRunner.Run must not be called by the deploy service")
+func (runner *deployFakeProcessRunner) Run(ctx context.Context, request types.ProcessRequest) (types.ProcessResult, error) {
+	return types.ProcessResult{}, fmt.Errorf("ProcessRunner.Run must not be called by the deploy service")
 }
 
 // deployNodeStep is what the fake node does on one call.
@@ -126,17 +123,17 @@ type deployNodeStep struct {
 
 // deployFakeNodeRunner plays its steps in order (the last step repeats) and records every request.
 type deployFakeNodeRunner struct {
-	forgeStore  storage.FileStore
+	forgeStore  types.FileStore
 	steps       []deployNodeStep
 	cancelRun   context.CancelFunc
-	requests    []processadapters.NodeRunRequest
+	requests    []types.NodeRunRequest
 	writeErrors []error
 	clock       *testClock    // when set, each run moves the clock on by runDuration
 	runDuration time.Duration // how long each fake run takes on clock
 }
 
 // Run records the request, writes the step's approval and returns the step's result.
-func (runner *deployFakeNodeRunner) Run(ctx context.Context, request processadapters.NodeRunRequest) (processadapters.NodeRunResult, error) {
+func (runner *deployFakeNodeRunner) Run(ctx context.Context, request types.NodeRunRequest) (types.NodeRunResult, error) {
 	runner.requests = append(runner.requests, request)
 	if runner.clock != nil {
 		runner.clock.advance(runner.runDuration)
@@ -151,15 +148,15 @@ func (runner *deployFakeNodeRunner) Run(ctx context.Context, request processadap
 	}
 	if step.cancelContext && runner.cancelRun != nil {
 		runner.cancelRun()
-		return processadapters.NodeRunResult{}, ctx.Err()
+		return types.NodeRunResult{}, ctx.Err()
 	}
 	if step.err != nil {
-		return processadapters.NodeRunResult{}, step.err
+		return types.NodeRunResult{}, step.err
 	}
 	runID := deployArgumentAfter(request.Arguments, "--run-id")
 	runner.addPendingApproval(step, runID)
 	stdout := strings.ReplaceAll(step.stdout, "{run_id}", runID)
-	return processadapters.NodeRunResult{ExitCode: step.exitCode, Stdout: []byte(stdout), Stderr: []byte(step.stderr)}, nil
+	return types.NodeRunResult{ExitCode: step.exitCode, Stdout: []byte(stdout), Stderr: []byte(step.stderr)}, nil
 }
 
 // addPendingApproval writes the step's pending approval, as the S27 runtime would.
@@ -208,7 +205,7 @@ func deploySummaryLine(status string, failedNode string, errorCode string) strin
 }
 
 // deployAddPendingApproval adds one pending entry to approvals/<run id>.json, creating the file when missing.
-func deployAddPendingApproval(fileStore storage.FileStore, runID string, nodeID string, timeoutAt string) error {
+func deployAddPendingApproval(fileStore types.FileStore, runID string, nodeID string, timeoutAt string) error {
 	approvalFile := deploymodels.ApprovalFile{SchemaVersion: 1, RunID: runID, Entries: []deploymodels.ApprovalEntry{}}
 	existing, err := fileStore.ReadFile("approvals/" + runID + ".json")
 	if err == nil {
@@ -310,7 +307,7 @@ func (deployFakeSecretScanner) FindLiteralSecrets(text string) []sharedmodels.Se
 
 // deployFakeSpecService returns the fixture spec; SpecHash is the real S05 hash.
 type deployFakeSpecService struct {
-	design.SpecService
+	types.SpecService
 	spec *designmodels.WorkflowSpec
 }
 
@@ -321,7 +318,7 @@ func (service *deployFakeSpecService) GetSpec(path string) (*designmodels.Workfl
 
 // deployFakeIntentService returns the fixture intent; IntentHash is the real S04 hash.
 type deployFakeIntentService struct {
-	intake.IntentService
+	types.IntentService
 	intent *intakemodels.IntentContract
 }
 
@@ -424,10 +421,10 @@ func deployIntent() *intakemodels.IntentContract {
 type deployServiceFixture struct {
 	forgeMemory     *storage.MemoryFileStore
 	forgeStore      *deployCountingFileStore
-	deploymentStore storage.FileStore // the store of the deployment repository; nil = forgeStore
-	runStore        storage.FileStore // the store of the run repository; nil = forgeStore
+	deploymentStore types.FileStore // the store of the deployment repository; nil = forgeStore
+	runStore        types.FileStore // the store of the run repository; nil = forgeStore
 	projectStore    *storage.MemoryFileStore
-	phaseService    shared.PhaseService
+	phaseService    types.PhaseService
 	intentService   *deployFakeIntentService
 	specService     *deployFakeSpecService
 	deployer        *deployFakeDeployer
@@ -437,16 +434,16 @@ type deployServiceFixture struct {
 	runLock         *deployFakeRunLock
 	clock           *testClock
 	randomSource    io.Reader
-	settings        deploy.DeploySettings
+	settings        types.DeploySettings
 	logOutput       *bytes.Buffer
 	loginService    *deployFakeLoginService
 	// secretEnvFileService reads .env for live runs (feature 006); nil keeps Forge's environment only.
-	secretEnvFileService build.SecretEnvFileService
+	secretEnvFileService types.SecretEnvFileService
 }
 
 // deployFakeLoginService answers SavedOpenRouterAPIKey with a fixed key or error; Login is never used by deploy.
 type deployFakeLoginService struct {
-	shared.LoginService
+	types.LoginService
 	apiKey string
 	err    error
 }
@@ -494,7 +491,7 @@ func newDeployServiceFixture(t *testing.T) *deployServiceFixture {
 		runLock:       &deployFakeRunLock{},
 		clock:         clock,
 		randomSource:  bytes.NewReader(deployTestRandomBytes()),
-		settings: deploy.DeploySettings{
+		settings: types.DeploySettings{
 			ForgeDirectory:   deployTestForgeDirectory,
 			ProjectDirectory: deployTestProjectDirectory,
 			ForgeExecutable:  deployTestForgeExecutable,
@@ -512,7 +509,7 @@ func newDeployServiceFixture(t *testing.T) *deployServiceFixture {
 }
 
 // build makes the deploy service from the fixture on real repositories.
-func (fixture *deployServiceFixture) build() deploy.DeployService {
+func (fixture *deployServiceFixture) build() types.DeployService {
 	deploymentStore := fixture.deploymentStore
 	if deploymentStore == nil {
 		deploymentStore = fixture.forgeStore
@@ -523,7 +520,7 @@ func (fixture *deployServiceFixture) build() deploy.DeployService {
 	}
 	logger := slog.New(slog.NewJSONHandler(fixture.logOutput, &slog.HandlerOptions{Level: slog.LevelDebug}))
 	approvalService := deploy.NewApprovalService(deployrepositories.NewApprovalRepository(fixture.forgeStore), deployFakeSecretScanner{}, logger, fixture.clock.currentTime)
-	dependencies := deploy.DeployDependencies{
+	dependencies := types.DeployDependencies{
 		PhaseService:         fixture.phaseService,
 		IntentService:        fixture.intentService,
 		SpecService:          fixture.specService,
@@ -696,7 +693,7 @@ func (fixture *deployServiceFixture) startDeployPhase(t *testing.T) {
 }
 
 // deployPassPhasesThroughSimulate runs intake … simulate: start, approve the gate, complete.
-func deployPassPhasesThroughSimulate(t *testing.T, phaseService shared.PhaseService) {
+func deployPassPhasesThroughSimulate(t *testing.T, phaseService types.PhaseService) {
 	t.Helper()
 
 	for _, phaseGate := range sharedmodels.PipelinePhases() {
@@ -708,7 +705,7 @@ func deployPassPhasesThroughSimulate(t *testing.T, phaseService shared.PhaseServ
 }
 
 // deployPassOnePhase starts one phase, approves its gate and completes it.
-func deployPassOnePhase(t *testing.T, phaseService shared.PhaseService, phaseGate sharedmodels.PhaseGate) {
+func deployPassOnePhase(t *testing.T, phaseService types.PhaseService, phaseGate sharedmodels.PhaseGate) {
 	t.Helper()
 
 	if err := phaseService.StartPhase(phaseGate.Phase); err != nil {

@@ -13,25 +13,18 @@ import (
 	"strings"
 	"time"
 
-	"harness_cli/internal/adapters/judgeadapters"
 	"harness_cli/internal/apperrors/designerrors"
 	"harness_cli/internal/apperrors/sharederrors"
 	"harness_cli/internal/assets"
 	"harness_cli/internal/models/designmodels"
 	"harness_cli/internal/models/sharedmodels"
-	"harness_cli/internal/services/shared"
+	"harness_cli/internal/types"
 )
 
-// SpecReviewService asks an isolated reviewer to check one workflow spec and returns its tagged record.
-type SpecReviewService interface {
-	// ReviewSpec reviews the spec at specPath and returns the record. S38 saves it; this service writes nothing.
-	ReviewSpec(ctx context.Context, specPath string) (designmodels.SpecReview, error)
-}
-
 type specReviewService struct {
-	specService    SpecService
-	profileService shared.ProfileService
-	judgeAdapter   judgeadapters.JudgeAdapter
+	specService    types.SpecService
+	profileService types.ProfileService
+	judgeAdapter   types.JudgeAdapter
 	logger         *slog.Logger
 	currentTime    func() time.Time
 }
@@ -39,12 +32,12 @@ type specReviewService struct {
 // NewSpecReviewService builds the service. It takes no session, event or core dependency on purpose,
 // so the reviewer can never be given the architect's conversation.
 func NewSpecReviewService(
-	specService SpecService,
-	profileService shared.ProfileService,
-	judgeAdapter judgeadapters.JudgeAdapter,
+	specService types.SpecService,
+	profileService types.ProfileService,
+	judgeAdapter types.JudgeAdapter,
 	logger *slog.Logger,
 	currentTime func() time.Time,
-) SpecReviewService {
+) types.SpecReviewService {
 	return &specReviewService{
 		specService:    specService,
 		profileService: profileService,
@@ -95,18 +88,18 @@ func (service *specReviewService) ReviewSpec(ctx context.Context, specPath strin
 }
 
 // buildJudgeRequest builds the one request sent to the judge (once per review, so a retry sends the same one).
-func (service *specReviewService) buildJudgeRequest(specPath string, specHash string, spec *designmodels.WorkflowSpec, model string) (judgeadapters.JudgeRequest, error) {
+func (service *specReviewService) buildJudgeRequest(specPath string, specHash string, spec *designmodels.WorkflowSpec, model string) (types.JudgeRequest, error) {
 	materials, err := buildSpecReviewMaterials(specPath, specHash, spec)
 	if err != nil {
 		// The cause is the spec (a value JSON cannot hold), not the judge, so the user is told to fix the spec (exit 2).
 		service.logger.Error("spec review failed", "cause", err.Error())
-		return judgeadapters.JudgeRequest{}, designerrors.NewErrSpecMalformed(specPath, err)
+		return types.JudgeRequest{}, designerrors.NewErrSpecMalformed(specPath, err)
 	}
 	runIdentifier, err := service.newRunIdentifier()
 	if err != nil {
-		return judgeadapters.JudgeRequest{}, service.failUpstreamWithMessage("could not make a run id: " + err.Error())
+		return types.JudgeRequest{}, service.failUpstreamWithMessage("could not make a run id: " + err.Error())
 	}
-	return judgeadapters.JudgeRequest{
+	return types.JudgeRequest{
 		RunID:            runIdentifier,
 		RubricText:       assets.SpecReviewRubric,
 		MaterialsJSON:    materials,
@@ -116,12 +109,12 @@ func (service *specReviewService) buildJudgeRequest(specPath string, specHash st
 }
 
 // askJudgeForFindings calls the judge up to specReviewAttempts times until a verdict is accepted.
-func (service *specReviewService) askJudgeForFindings(ctx context.Context, request judgeadapters.JudgeRequest, nodeIdentifiers []string) (judgeadapters.JudgeResult, []designmodels.SpecReviewFinding, error) {
+func (service *specReviewService) askJudgeForFindings(ctx context.Context, request types.JudgeRequest, nodeIdentifiers []string) (types.JudgeResult, []designmodels.SpecReviewFinding, error) {
 	var lastVerdictError error
 	for attempt := 1; attempt <= specReviewAttempts; attempt++ {
 		judgeResult, err := service.judgeAdapter.Judge(ctx, request)
 		if err != nil {
-			return judgeadapters.JudgeResult{}, nil, service.mapJudgeError(err)
+			return types.JudgeResult{}, nil, service.mapJudgeError(err)
 		}
 		findings, verdictError := ParseSpecReviewVerdict(judgeResult.VerdictJSON, nodeIdentifiers)
 		if verdictError == nil {
@@ -130,11 +123,11 @@ func (service *specReviewService) askJudgeForFindings(ctx context.Context, reque
 		lastVerdictError = verdictError
 		service.logger.Warn("spec review verdict rejected", "reason", reasonOf(verdictError), "attempt", attempt)
 		if ctx.Err() != nil {
-			return judgeadapters.JudgeResult{}, nil, ctx.Err()
+			return types.JudgeResult{}, nil, ctx.Err()
 		}
 	}
 	service.logger.Error("spec review verdict invalid", "reason", reasonOf(lastVerdictError))
-	return judgeadapters.JudgeResult{}, nil, lastVerdictError
+	return types.JudgeResult{}, nil, lastVerdictError
 }
 
 // mapJudgeError keeps context errors and typed Forge errors as they are and wraps any other error.
@@ -161,7 +154,7 @@ func (service *specReviewService) failUpstreamWithMessage(causeText string) erro
 }
 
 // buildReviewRecord turns an accepted verdict into the tagged record.
-func (service *specReviewService) buildReviewRecord(specPath string, specHash string, request judgeadapters.JudgeRequest, judgeResult judgeadapters.JudgeResult, findings []designmodels.SpecReviewFinding) designmodels.SpecReview {
+func (service *specReviewService) buildReviewRecord(specPath string, specHash string, request types.JudgeRequest, judgeResult types.JudgeResult, findings []designmodels.SpecReviewFinding) designmodels.SpecReview {
 	rubricDigest := sha256.Sum256([]byte(request.RubricText))
 	return designmodels.SpecReview{
 		SchemaVersion: designmodels.SpecReviewSchemaVersion,

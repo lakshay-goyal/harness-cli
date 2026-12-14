@@ -8,6 +8,7 @@ import (
 	"testing"
 
 	monitor "harness_cli/internal/services/monitor"
+	"harness_cli/internal/types"
 
 	"harness_cli/internal/apperrors/monitorerrors"
 	"harness_cli/internal/apperrors/sharederrors"
@@ -17,7 +18,7 @@ import (
 
 // northStarCountingStore wraps a store and counts every call, so a test can prove nothing was written.
 type northStarCountingStore struct {
-	inner        storage.FileStore
+	inner        types.FileStore
 	writeCalls   int
 	appendCalls  int
 	deleteCalls  int
@@ -130,11 +131,11 @@ func TestReadOnlyFileStoreRefusesWriteAppendAndDelete(t *testing.T) {
 	}
 	testCases := []struct {
 		name string
-		run  func(store storage.FileStore) error
+		run  func(store types.FileStore) error
 	}{
-		{name: "WriteFile", run: func(store storage.FileStore) error { return store.WriteFile("state.json", []byte("new")) }},
-		{name: "AppendFile", run: func(store storage.FileStore) error { return store.AppendFile("state.json", []byte("more")) }},
-		{name: "DeleteFile", run: func(store storage.FileStore) error { return store.DeleteFile("state.json") }},
+		{name: "WriteFile", run: func(store types.FileStore) error { return store.WriteFile("state.json", []byte("new")) }},
+		{name: "AppendFile", run: func(store types.FileStore) error { return store.AppendFile("state.json", []byte("more")) }},
+		{name: "DeleteFile", run: func(store types.FileStore) error { return store.DeleteFile("state.json") }},
 	}
 	for _, testCase := range testCases {
 		t.Run(testCase.name, func(t *testing.T) {
@@ -150,8 +151,8 @@ func TestReadOnlyFileStoreRefusesWriteAppendAndDelete(t *testing.T) {
 			if readOnlyError.Path != "state.json" {
 				t.Errorf("expected path state.json, got %q", readOnlyError.Path)
 			}
-			if err.(sharederrors.ExitCoder).ExitCode() != sharederrors.ExitCodeInternalError {
-				t.Errorf("expected exit code 1, got %d", err.(sharederrors.ExitCoder).ExitCode())
+			if err.(types.ExitCoder).ExitCode() != sharederrors.ExitCodeInternalError {
+				t.Errorf("expected exit code 1, got %d", err.(types.ExitCoder).ExitCode())
 			}
 			if northStarWriteCallCount(countingStore) != 0 {
 				t.Errorf("expected zero write calls on the inner store, got %d", northStarWriteCallCount(countingStore))

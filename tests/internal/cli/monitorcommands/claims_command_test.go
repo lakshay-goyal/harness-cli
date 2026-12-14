@@ -6,6 +6,7 @@ import (
 	"testing"
 
 	monitorcommands "harness_cli/internal/cli/monitorcommands"
+	"harness_cli/internal/types"
 
 	"harness_cli/internal/apperrors/monitorerrors"
 	"harness_cli/internal/apperrors/sharederrors"
@@ -28,31 +29,31 @@ Next: forge update --trigger research_expiry --claims C7 "research claims C7 cha
 
 // claimsCommandFakeService is a ClaimRecheckService that returns a fixed result and error and records its calls.
 type claimsCommandFakeService struct {
-	result       monitor.ClaimRecheckResult
+	result       types.ClaimRecheckResult
 	err          error
-	requests     []monitor.ClaimRecheckRequest
+	requests     []types.ClaimRecheckRequest
 	contexts     []context.Context
 	deployChecks int
 }
 
 // RecheckClaims records the request and returns the fixed answer.
-func (service *claimsCommandFakeService) RecheckClaims(ctx context.Context, request monitor.ClaimRecheckRequest) (monitor.ClaimRecheckResult, error) {
+func (service *claimsCommandFakeService) RecheckClaims(ctx context.Context, request types.ClaimRecheckRequest) (types.ClaimRecheckResult, error) {
 	service.requests = append(service.requests, request)
 	service.contexts = append(service.contexts, ctx)
 	return service.result, service.err
 }
 
 // RecheckBeforeDeploy counts the call; the claims command never uses it.
-func (service *claimsCommandFakeService) RecheckBeforeDeploy(ctx context.Context) (monitor.ClaimRecheckResult, error) {
+func (service *claimsCommandFakeService) RecheckBeforeDeploy(ctx context.Context) (types.ClaimRecheckResult, error) {
 	service.deployChecks++
-	return monitor.ClaimRecheckResult{}, nil
+	return types.ClaimRecheckResult{}, nil
 }
 
 // claimsCommandResult is the §4.7 example result: one changed, one confirmed and one unconfirmed claim of nine.
-func claimsCommandResult() monitor.ClaimRecheckResult {
-	return monitor.ClaimRecheckResult{
+func claimsCommandResult() types.ClaimRecheckResult {
+	return types.ClaimRecheckResult{
 		TotalClaims: 9,
-		Items: []monitor.ClaimRecheckItem{
+		Items: []types.ClaimRecheckItem{
 			{ClaimID: "C7", Facet: researchmodels.ClaimFacetPlatform, Outcome: monitor.ClaimRecheckOutcomeChanged, OldText: "X API Basic tier allows 100 posts per 24 hours per user", NewText: "X API Basic tier allows 50 posts per 24 hours per user", BoundNodes: []string{"publish"}},
 			{ClaimID: "C12", Facet: researchmodels.ClaimFacetPlatform, Outcome: monitor.ClaimRecheckOutcomeConfirmed},
 			{ClaimID: "C9", Facet: researchmodels.ClaimFacetPlatform, Outcome: monitor.ClaimRecheckOutcomeUnconfirmed, Reason: "not_verified:single_source"},
@@ -83,7 +84,7 @@ func TestClaimsRecheckCommandPrintsOutcomesAndNextStep(t *testing.T) {
 		}
 	})
 	t.Run("--all reaches the request", func(t *testing.T) {
-		claimsService := &claimsCommandFakeService{result: monitor.ClaimRecheckResult{TotalClaims: 2}}
+		claimsService := &claimsCommandFakeService{result: types.ClaimRecheckResult{TotalClaims: 2}}
 
 		result := clitest.RunCommand(t, monitorcommands.NewClaimsCommand(claimsService), "", "recheck", "--all")
 
@@ -92,7 +93,7 @@ func TestClaimsRecheckCommandPrintsOutcomesAndNextStep(t *testing.T) {
 		}
 	})
 	t.Run("--all=false keeps All false", func(t *testing.T) {
-		claimsService := &claimsCommandFakeService{result: monitor.ClaimRecheckResult{TotalClaims: 2}}
+		claimsService := &claimsCommandFakeService{result: types.ClaimRecheckResult{TotalClaims: 2}}
 
 		clitest.RunCommand(t, monitorcommands.NewClaimsCommand(claimsService), "", "recheck", "--all=false")
 
@@ -110,7 +111,7 @@ func TestClaimsRecheckCommandPrintsOutcomesAndNextStep(t *testing.T) {
 		}
 	})
 	t.Run("nothing due", func(t *testing.T) {
-		claimsService := &claimsCommandFakeService{result: monitor.ClaimRecheckResult{TotalClaims: 9}}
+		claimsService := &claimsCommandFakeService{result: types.ClaimRecheckResult{TotalClaims: 9}}
 
 		result := clitest.RunCommand(t, monitorcommands.NewClaimsCommand(claimsService), "", "recheck")
 

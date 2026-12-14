@@ -6,6 +6,7 @@ import (
 
 	"harness_cli/internal/storage"
 	"harness_cli/internal/testutil"
+	"harness_cli/internal/types"
 )
 
 // Test helpers copied from the researchrepositories package tests, because a test can only use helpers of its own package.
@@ -20,7 +21,7 @@ type readFailingFileStore struct{ *storage.MemoryFileStore }
 
 func (store readFailingFileStore) ReadFile(string) ([]byte, error) { return nil, testutil.ErrDiskFull }
 
-func readStoredText(t *testing.T, store storage.FileStore, fileName string) string {
+func readStoredText(t *testing.T, store types.FileStore, fileName string) string {
 	t.Helper()
 	data, err := store.ReadFile(fileName)
 	if err != nil {
@@ -30,7 +31,7 @@ func readStoredText(t *testing.T, store storage.FileStore, fileName string) stri
 }
 
 // requireFileExists reports whether the file exists and stops the test if the check itself fails.
-func requireFileExists(t *testing.T, store storage.FileStore, fileName string) bool {
+func requireFileExists(t *testing.T, store types.FileStore, fileName string) bool {
 	t.Helper()
 	exists, err := store.FileExists(fileName)
 	if err != nil {

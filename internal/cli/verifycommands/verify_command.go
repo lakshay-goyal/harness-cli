@@ -14,6 +14,7 @@ import (
 	"harness_cli/internal/models/sharedmodels"
 	"harness_cli/internal/requests"
 	"harness_cli/internal/services/verify"
+	"harness_cli/internal/types"
 )
 
 // verifyShortSpecHashLength is how much of the spec hash the verdict line shows.
@@ -28,13 +29,13 @@ const (
 )
 
 // NewVerifyCommand builds `forge verify` without the fix loop: it behaves as S54 wrote it.
-func NewVerifyCommand(verifyService verify.VerifyService) *cobra.Command {
+func NewVerifyCommand(verifyService types.VerifyService) *cobra.Command {
 	return NewVerifyCommandWithFixLoop(verifyService, nil)
 }
 
 // NewVerifyCommandWithFixLoop builds `forge verify`. With a fix loop, a failing run is handed to the builder for
 // repair within the fix budget; with a nil fix loop it runs the ladder once, as S54 does.
-func NewVerifyCommandWithFixLoop(verifyService verify.VerifyService, fixLoopService verify.FixLoopService) *cobra.Command {
+func NewVerifyCommandWithFixLoop(verifyService types.VerifyService, fixLoopService types.FixLoopService) *cobra.Command {
 	var topLayer, nodeID string
 	var samples, fixBudget int
 	var full bool
@@ -50,11 +51,11 @@ func NewVerifyCommandWithFixLoop(verifyService verify.VerifyService, fixLoopServ
 			if err != nil {
 				return err
 			}
-			request := verify.FixLoopRequest{
+			request := types.FixLoopRequest{
 				Verify:   requests.VerifyRequest{TopLayer: topLayer, NodeID: nodeID, K: samples, Full: full},
 				MaxTries: maxTries,
 			}
-			if err := request.Validate(); err != nil {
+			if err := verify.ValidateFixLoopRequest(request); err != nil {
 				return err
 			}
 
@@ -93,7 +94,7 @@ func verifyFixTriesFromFlag(command *cobra.Command, fixBudget int) (int, error) 
 
 // runVerifyOnce is S54's flow: one RunVerification call, the report printed first, then the error returned.
 // A fix budget above 0 is refused first, because this build has no fix loop (R27).
-func runVerifyOnce(command *cobra.Command, verifyService verify.VerifyService, request verify.FixLoopRequest, printAsJSON bool) error {
+func runVerifyOnce(command *cobra.Command, verifyService types.VerifyService, request types.FixLoopRequest, printAsJSON bool) error {
 	if request.MaxTries > 0 {
 		return sharederrors.NewErrInvalidInput(verifyFixBudgetFlag, verifyFixLoopUnavailableText)
 	}
@@ -109,7 +110,7 @@ func runVerifyOnce(command *cobra.Command, verifyService verify.VerifyService, r
 
 // runVerifyWithFixLoop calls the fix loop once, prints S54's report of the last run and then, in text mode, the fix
 // lines (R26). The loop's error is returned last, so cli.Execute prints it once.
-func runVerifyWithFixLoop(command *cobra.Command, fixLoopService verify.FixLoopService, request verify.FixLoopRequest, printAsJSON bool) error {
+func runVerifyWithFixLoop(command *cobra.Command, fixLoopService types.FixLoopService, request types.FixLoopRequest, printAsJSON bool) error {
 	outcome, err := fixLoopService.RunFixLoop(command.Context(), request)
 	if outcome.Verify.Report == nil {
 		return err
@@ -124,13 +125,13 @@ func runVerifyWithFixLoop(command *cobra.Command, fixLoopService verify.FixLoopS
 }
 
 // printVerifyOutcome maps one verify run to its DTO and prints it as text or JSON.
-func printVerifyOutcome(output io.Writer, outcome verify.VerifyOutcome, printAsJSON bool) error {
+func printVerifyOutcome(output io.Writer, outcome types.VerifyOutcome, printAsJSON bool) error {
 	reportDTO := verifymappers.ToVerifyReportDTO(outcome.Report, outcome.ReportPath, outcome.HTMLReportPath, outcome.GateRecorded)
 	return printVerifyReport(output, reportDTO, printAsJSON)
 }
 
 // printVerifyFixLines prints the fix loop line when at least one try ran, and the blocked report path when one was saved.
-func printVerifyFixLines(output io.Writer, outcome verify.FixLoopOutcome) {
+func printVerifyFixLines(output io.Writer, outcome types.FixLoopOutcome) {
 	if outcome.TriesUsed > 0 {
 		fmt.Fprintf(output, verifyFixLoopLineFormat, outcome.TriesUsed, outcome.MaxTries, outcome.TokensUsed, outcome.TokenBudget)
 	}

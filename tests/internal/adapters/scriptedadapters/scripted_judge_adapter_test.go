@@ -6,13 +6,13 @@ import (
 	"errors"
 	"testing"
 
-	"harness_cli/internal/adapters/judgeadapters"
 	"harness_cli/internal/adapters/scriptedadapters"
 	"harness_cli/internal/apperrors/sharederrors"
+	"harness_cli/internal/types"
 )
 
 // loadJudge builds a scripted judge and stops the test when the script does not load.
-func loadJudge(t *testing.T, scriptPath string) judgeadapters.JudgeAdapter {
+func loadJudge(t *testing.T, scriptPath string) types.JudgeAdapter {
 	t.Helper()
 	judge, err := scriptedadapters.NewScriptedJudgeAdapter(scriptPath)
 	if err != nil {
@@ -28,7 +28,7 @@ func TestScriptedJudgeReplaysMatchesAndFailures(t *testing.T) {
 	t.Run("a matching entry returns its verdict", func(t *testing.T) {
 		judge := loadJudge(t, scriptPath)
 
-		result, err := judge.Judge(context.Background(), judgeadapters.JudgeRequest{RunID: "run-1", RubricText: "Score faithfulness 0-1", MaterialsJSON: json.RawMessage(`{"claims":[]}`)})
+		result, err := judge.Judge(context.Background(), types.JudgeRequest{RunID: "run-1", RubricText: "Score faithfulness 0-1", MaterialsJSON: json.RawMessage(`{"claims":[]}`)})
 
 		if err != nil {
 			t.Fatalf("expected no error, got %v", err)
@@ -44,7 +44,7 @@ func TestScriptedJudgeReplaysMatchesAndFailures(t *testing.T) {
 	t.Run("no matching entry is unmatched with exit 9", func(t *testing.T) {
 		judge := loadJudge(t, scriptPath)
 
-		_, err := judge.Judge(context.Background(), judgeadapters.JudgeRequest{RunID: "run-1", RubricText: "Score style"})
+		_, err := judge.Judge(context.Background(), types.JudgeRequest{RunID: "run-1", RubricText: "Score style"})
 
 		var unmatchedError *sharederrors.ErrScriptedCallUnmatched
 		if !errors.As(err, &unmatchedError) {
@@ -65,7 +65,7 @@ func TestScriptedJudgeReplaysMatchesAndFailures(t *testing.T) {
 	t.Run("a failure entry returns ErrCoreUpstream", func(t *testing.T) {
 		judge := loadJudge(t, scriptPath)
 
-		_, err := judge.Judge(context.Background(), judgeadapters.JudgeRequest{RunID: "run-1", RubricText: "Score completeness"})
+		_, err := judge.Judge(context.Background(), types.JudgeRequest{RunID: "run-1", RubricText: "Score completeness"})
 
 		var upstreamError *sharederrors.ErrCoreUpstream
 		if !errors.As(err, &upstreamError) {
@@ -81,7 +81,7 @@ func TestScriptedJudgeReplaysMatchesAndFailures(t *testing.T) {
 		ctx, cancel := context.WithCancel(context.Background())
 		cancel()
 
-		_, err := judge.Judge(ctx, judgeadapters.JudgeRequest{RunID: "run-1", RubricText: "Score faithfulness"})
+		_, err := judge.Judge(ctx, types.JudgeRequest{RunID: "run-1", RubricText: "Score faithfulness"})
 
 		if !errors.Is(err, context.Canceled) {
 			t.Errorf("expected context.Canceled, got %v", err)
@@ -94,8 +94,8 @@ func TestScriptedJudgeReplaysMatchesAndFailures(t *testing.T) {
 			`{"rubric_contains":"","materials_contains":"","result":{"verdict":{"pass":false},"model_family":"second"}}`,
 		)))
 
-		firstResult, firstError := judge.Judge(context.Background(), judgeadapters.JudgeRequest{RubricText: "any"})
-		secondResult, secondError := judge.Judge(context.Background(), judgeadapters.JudgeRequest{RubricText: "any"})
+		firstResult, firstError := judge.Judge(context.Background(), types.JudgeRequest{RubricText: "any"})
+		secondResult, secondError := judge.Judge(context.Background(), types.JudgeRequest{RubricText: "any"})
 
 		if firstError != nil || secondError != nil {
 			t.Fatalf("expected no errors, got %v and %v", firstError, secondError)
@@ -126,7 +126,7 @@ func TestScriptedJudgeMatchesMaterialsAsRawText(t *testing.T) {
 		t.Run(testCase.name, func(t *testing.T) {
 			judge := loadJudge(t, writeScriptFile(t, scriptContent))
 
-			result, err := judge.Judge(context.Background(), judgeadapters.JudgeRequest{RubricText: "any", MaterialsJSON: testCase.materialsJSON})
+			result, err := judge.Judge(context.Background(), types.JudgeRequest{RubricText: "any", MaterialsJSON: testCase.materialsJSON})
 
 			if err != nil {
 				t.Fatalf("expected no error, got %v", err)

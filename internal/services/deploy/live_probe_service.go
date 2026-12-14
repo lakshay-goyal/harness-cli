@@ -3,21 +3,16 @@ package deploy
 import (
 	"context"
 	"errors"
-	"io"
-	"log/slog"
 	"path/filepath"
 	"time"
 
-	"harness_cli/internal/adapters/processadapters"
 	"harness_cli/internal/apperrors/deployerrors"
 	"harness_cli/internal/models/deploymodels"
 	"harness_cli/internal/models/designmodels"
-	"harness_cli/internal/repositories/deployrepositories"
 	"harness_cli/internal/requests"
 	"harness_cli/internal/services/build"
-	"harness_cli/internal/services/design"
 	"harness_cli/internal/services/shared"
-	"harness_cli/internal/storage"
+	"harness_cli/internal/types"
 )
 
 // The live read probe (spec S77, REQ-C18) makes the real read calls of the compiled workflow with the user's
@@ -37,45 +32,14 @@ const (
 	liveProbeLiveProjectFolder  = "." // the record's project_directory for the live project
 )
 
-// LiveProbeService runs the live read probe.
-type LiveProbeService interface {
-	// ProbeLive probes the live project's read nodes (`forge probe`, `forge deploy --probe`).
-	ProbeLive(ctx context.Context, request requests.ProbeRequest) (*deploymodels.LiveProbeRecord, error)
-	// ProbeWorkspace probes a workspace project (the update flow), with connectors from the live project.
-	ProbeWorkspace(ctx context.Context, target deploymodels.LiveProbeTarget) (*deploymodels.LiveProbeRecord, error)
-}
-
-// LiveProbeDependencies are what the live probe service uses. None may be nil.
-type LiveProbeDependencies struct {
-	SpecService         design.SpecService // S05, live
-	LiveProbeRepository deployrepositories.LiveProbeRepository
-	NodeRunner          processadapters.NodeRunner       // S34
-	ProjectFileStore    storage.FileStore                // live project root (src/probe.ts, connectors.json)
-	ForgeFileStore      storage.FileStore                // FORGE_DIR root (workspace src/probe.ts)
-	SecretScanner       shared.SecretScanner             // S13
-	LookupEnvironment   func(name string) (string, bool) // os.LookupEnv in production
-	// SecretEnvFileService adds the filled .env values to the probe's secrets and environment (feature 006). nil:
-	// LookupEnvironment and Forge's own environment only.
-	SecretEnvFileService build.SecretEnvFileService
-	Logger               *slog.Logger
-	CurrentTime          func() time.Time
-	RandomSource         io.Reader // crypto/rand.Reader in production
-}
-
-// LiveProbeSettings are the absolute folders and the time limit of the live probe service.
-type LiveProbeSettings struct {
-	ForgeDirectory, ProjectDirectory string        // absolute
-	Timeout                          time.Duration // LiveProbeTimeout in production
-}
-
 type liveProbeService struct {
-	dependencies LiveProbeDependencies
-	settings     LiveProbeSettings
+	dependencies types.LiveProbeDependencies
+	settings     types.LiveProbeSettings
 }
 
 // NewLiveProbeService creates a LiveProbeService. A nil dependency, a folder that is not absolute or a timeout of 0
 // or less is ErrLiveProbeMisconfigured naming the first bad field (R21).
-func NewLiveProbeService(dependencies LiveProbeDependencies, settings LiveProbeSettings) (LiveProbeService, error) {
+func NewLiveProbeService(dependencies types.LiveProbeDependencies, settings types.LiveProbeSettings) (types.LiveProbeService, error) {
 	if badField := firstBadLiveProbeField(dependencies, settings); badField != "" {
 		return nil, deployerrors.NewErrLiveProbeMisconfigured(badField)
 	}
@@ -86,11 +50,11 @@ func NewLiveProbeService(dependencies LiveProbeDependencies, settings LiveProbeS
 type liveProbePlan struct {
 	trigger          string
 	triggerDetail    string
-	recordDirectory  string            // "." for the live project, the FORGE_DIR-relative workspace otherwise
-	entryFileStore   storage.FileStore // where src/probe.ts must exist
-	entryPath        string            // src/probe.ts, relative to entryFileStore
-	runDirectory     string            // the absolute folder node runs in
-	requestedNodeIDs []string          // empty = every read node
+	recordDirectory  string          // "." for the live project, the FORGE_DIR-relative workspace otherwise
+	entryFileStore   types.FileStore // where src/probe.ts must exist
+	entryPath        string          // src/probe.ts, relative to entryFileStore
+	runDirectory     string          // the absolute folder node runs in
+	requestedNodeIDs []string        // empty = every read node
 	secretNames      []string
 }
 
@@ -189,12 +153,12 @@ func (service *liveProbeService) runProbe(ctx context.Context, plan liveProbePla
 
 // probeRunRequest is `node src/probe.ts --run-id <id> --connectors-from <live project> [--node <id>]…` (R15).
 // Its environment is Forge's own plus the filled .env values; nil means Forge's own.
-func (service *liveProbeService) probeRunRequest(runID string, plan liveProbePlan, environment []string) processadapters.NodeRunRequest {
+func (service *liveProbeService) probeRunRequest(runID string, plan liveProbePlan, environment []string) types.NodeRunRequest {
 	arguments := []string{liveProbeEntryFile, liveProbeRunIDFlag, runID, liveProbeConnectorsFromFlag, service.settings.ProjectDirectory}
 	for _, nodeID := range plan.requestedNodeIDs {
 		arguments = append(arguments, liveProbeNodeFlag, nodeID)
 	}
-	return processadapters.NodeRunRequest{
+	return types.NodeRunRequest{
 		Directory:   plan.runDirectory,
 		Arguments:   arguments,
 		Environment: environment, // so connectors find the user's secrets
@@ -203,7 +167,7 @@ func (service *liveProbeService) probeRunRequest(runID string, plan liveProbePla
 }
 
 // redactProbeResult hides the filled .env values in what node printed, before the report is read and saved.
-func redactProbeResult(result processadapters.NodeRunResult, secretValues []string) processadapters.NodeRunResult {
+func redactProbeResult(result types.NodeRunResult, secretValues []string) types.NodeRunResult {
 	result.Stdout = []byte(build.RedactSecretValues(string(result.Stdout), secretValues))
 	result.Stderr = []byte(build.RedactSecretValues(string(result.Stderr), secretValues))
 	return result
@@ -224,7 +188,7 @@ func (service *liveProbeService) runnerFailure(ctx context.Context, runID string
 }
 
 // newLiveProbeRecord builds the record to save from an accepted report.
-func newLiveProbeRecord(runID string, plan liveProbePlan, report LiveProbeReport, startedAt time.Time, finishedAt time.Time) *deploymodels.LiveProbeRecord {
+func newLiveProbeRecord(runID string, plan liveProbePlan, report types.LiveProbeReport, startedAt time.Time, finishedAt time.Time) *deploymodels.LiveProbeRecord {
 	return &deploymodels.LiveProbeRecord{
 		SchemaVersion:    deploymodels.CurrentLiveProbeSchemaVersion,
 		RunID:            runID,
@@ -241,7 +205,7 @@ func newLiveProbeRecord(runID string, plan liveProbePlan, report LiveProbeReport
 }
 
 // liveProbeNodeResultsOf copies the report's node lines into record node results; never nil.
-func liveProbeNodeResultsOf(nodeReports []liveProbeNodeReport) []deploymodels.LiveProbeNodeResult {
+func liveProbeNodeResultsOf(nodeReports []types.LiveProbeNodeReport) []deploymodels.LiveProbeNodeResult {
 	nodeResults := []deploymodels.LiveProbeNodeResult{}
 	for _, nodeReport := range nodeReports {
 		nodeResults = append(nodeResults, deploymodels.LiveProbeNodeResult{
@@ -273,19 +237,12 @@ func (service *liveProbeService) logProbeFinished(record *deploymodels.LiveProbe
 }
 
 type probeCheckedDeployService struct {
-	inner            DeployService
-	liveProbeService LiveProbeService
-}
-
-// ProbeDeployService is S51's DeployService plus a Deploy that runs the live read probe first (D10).
-type ProbeDeployService interface {
-	DeployService
-	// DeployWithProbe is `forge deploy --probe`: probe the live project, and deploy only when the probe passed.
-	DeployWithProbe(ctx context.Context, target string) (*deploymodels.ProbedDeployment, error)
+	inner            types.DeployService
+	liveProbeService types.LiveProbeService
 }
 
 // NewProbeCheckedDeployService returns a DeployService that can run a live read probe before Deploy when asked.
-func NewProbeCheckedDeployService(inner DeployService, liveProbeService LiveProbeService) ProbeDeployService {
+func NewProbeCheckedDeployService(inner types.DeployService, liveProbeService types.LiveProbeService) types.ProbeDeployService {
 	return &probeCheckedDeployService{inner: inner, liveProbeService: liveProbeService}
 }
 

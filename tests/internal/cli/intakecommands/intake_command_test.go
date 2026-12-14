@@ -8,6 +8,7 @@ import (
 	"testing"
 
 	intakecommands "harness_cli/internal/cli/intakecommands"
+	"harness_cli/internal/types"
 
 	"harness_cli/internal/adapters/prompteradapters"
 	"harness_cli/internal/apperrors/intakeerrors"
@@ -17,7 +18,6 @@ import (
 	"harness_cli/internal/models/intakemodels"
 	"harness_cli/internal/models/sharedmodels"
 	"harness_cli/internal/requests"
-	"harness_cli/internal/services/shared"
 )
 
 // intakeCommandTestGoal is the goal of the spec's output example (§4.8).
@@ -46,12 +46,12 @@ type intakeCommandFakeService struct {
 	answers        []sharedmodels.Answer
 	askError       error
 	intakeRequests []requests.IntakeRequest
-	prompters      []shared.Prompter
+	prompters      []types.Prompter
 	signRequests   []requests.SignIntentRequest
 }
 
 // RunIntake records the request and prompter, optionally asks one question, and returns the script.
-func (service *intakeCommandFakeService) RunIntake(ctx context.Context, request requests.IntakeRequest, prompter shared.Prompter) (*intakemodels.IntentContract, error) {
+func (service *intakeCommandFakeService) RunIntake(ctx context.Context, request requests.IntakeRequest, prompter types.Prompter) (*intakemodels.IntentContract, error) {
 	service.intakeRequests = append(service.intakeRequests, request)
 	service.prompters = append(service.prompters, prompter)
 	if service.askQuestion != nil {

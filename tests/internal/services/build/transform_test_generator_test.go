@@ -4,7 +4,7 @@ import (
 	"reflect"
 	"testing"
 
-	build "harness_cli/internal/services/build"
+	"harness_cli/internal/types"
 
 	"harness_cli/internal/models/designmodels"
 )
@@ -48,7 +48,7 @@ func TestTransformTestGeneratorBuildsCasesAndPropertyPlan(t *testing.T) {
 	if plan.Kind != designmodels.NodeKindTransform || plan.NodeID != "shape" || plan.PropertyRuns != 50 {
 		t.Errorf("expected a transform plan with 50 property runs, got %+v", plan)
 	}
-	expectedFixtures := []build.PlanFixture{{Name: "two_rows", Path: "tests/fixtures/shape/cases/two_rows.json"}}
+	expectedFixtures := []types.PlanFixture{{Name: "two_rows", Path: "tests/fixtures/shape/cases/two_rows.json"}}
 	if !reflect.DeepEqual(plan.Fixtures, expectedFixtures) {
 		t.Errorf("expected cases %+v, got %+v", expectedFixtures, plan.Fixtures)
 	}
@@ -56,11 +56,11 @@ func TestTransformTestGeneratorBuildsCasesAndPropertyPlan(t *testing.T) {
 	if len(plan.InputSchemas) != 1 || !reflect.DeepEqual(testGenerationDecodeRaw(t, plan.InputSchemas["items"]), testGenerationSchemaJSON(t, itemsSchema)) {
 		t.Errorf("expected items bound to Rows.items, got %v", plan.InputSchemas)
 	}
-	expectedStubs := []build.FixtureStub{{Path: "tests/fixtures/shape/cases/two_rows.json", Content: []byte(testGenerationCaseStub("shape", "two_rows"))}}
+	expectedStubs := []types.FixtureStub{{Path: "tests/fixtures/shape/cases/two_rows.json", Content: []byte(testGenerationCaseStub("shape", "two_rows"))}}
 	if !reflect.DeepEqual(stubs, expectedStubs) {
 		t.Errorf("expected the case stub %q, got %+v", testGenerationCaseStub("shape", "two_rows"), stubs)
 	}
-	testGenerationExpectAsserts(t, plan.Asserts, []build.PlanAssert{
+	testGenerationExpectAsserts(t, plan.Asserts, []types.PlanAssert{
 		{Text: "out.count == 2"},
 		{Text: "Ledger: at most 1", Problem: testGenerationAssertProblem},
 		{Text: " ledger: spaced", Problem: testGenerationAssertProblem},
@@ -71,7 +71,7 @@ func TestTransformTestGeneratorBuildsCasesAndPropertyPlan(t *testing.T) {
 }
 
 // testGenerationExpectAsserts compares the text and problem of each assert, in order.
-func testGenerationExpectAsserts(t *testing.T, actual []build.PlanAssert, expected []build.PlanAssert) {
+func testGenerationExpectAsserts(t *testing.T, actual []types.PlanAssert, expected []types.PlanAssert) {
 	t.Helper()
 
 	if len(actual) != len(expected) {

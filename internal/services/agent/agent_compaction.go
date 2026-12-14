@@ -10,6 +10,7 @@ import (
 	"harness_cli/internal/apperrors/agenterrors"
 	"harness_cli/internal/apperrors/sharederrors"
 	"harness_cli/internal/requests"
+	"harness_cli/internal/types"
 )
 
 // Compaction keeps the conversation small in two kinds of steps (feature 010).
@@ -50,34 +51,21 @@ const (
 // characters, intermediate characters (space to slash) and one final character (@ to ~).
 var terminalEscapeSequence = regexp.MustCompile(`\x1b\[[0-9;?]*[\x20-\x2f]*[\x40-\x7e]`)
 
-// CompactionOutcome is what one compaction changed. Token counts are estimates (characters ÷ 4).
-type CompactionOutcome struct {
-	Skipped             bool // the conversation had nothing to compact
-	TokensBefore        int
-	TokensAfterLossless int
-	TokensAfter         int
-	CharactersTidied    int // lossless: escape codes, trailing spaces and extra blank lines removed
-	Deduplicated        int // lossless: older copies of identical tool results replaced by a pointer
-	Offloaded           int // lossless: big old tool results moved to .forge/context/
-	Cleared             int // lossy: old tool results that could not be moved, replaced by a note
-	SummarizedMessages  int // lossy: older messages replaced by the model's summary
-}
-
 // CompactSession compacts the conversation now (/compact): first every lossless step, then, unless the request
 // asks for lossless steps only, a summary of everything but the newest messages. The person's latest request is
 // never summarized. A failed summary keeps the lossless steps and returns ErrCompactionFailed.
-func (service *AgentServiceImpl) CompactSession(ctx context.Context, session *Session, request requests.CompactConversationRequest) (CompactionOutcome, error) {
+func (service *AgentServiceImpl) CompactSession(ctx context.Context, session *types.Session, request requests.CompactConversationRequest) (types.CompactionOutcome, error) {
 	// 1. Check the input, and that there is something to compact.
 	if err := request.Validate(); err != nil {
-		return CompactionOutcome{}, err
+		return types.CompactionOutcome{}, err
 	}
 	if err := service.guardFocusHoldsNoSecret(request.Focus); err != nil {
-		return CompactionOutcome{}, err
+		return types.CompactionOutcome{}, err
 	}
 	if !hasMessagesToCompact(session.Messages) {
-		return CompactionOutcome{Skipped: true}, nil
+		return types.CompactionOutcome{Skipped: true}, nil
 	}
-	outcome := CompactionOutcome{TokensBefore: charactersOfMessages(session.Messages) / charactersPerToken}
+	outcome := types.CompactionOutcome{TokensBefore: charactersOfMessages(session.Messages) / charactersPerToken}
 	// 2. Run the lossless steps (and clear what could not be moved).
 	service.CompactToolResults(session, &outcome)
 	outcome.TokensAfterLossless = charactersOfMessages(session.Messages) / charactersPerToken
@@ -115,7 +103,7 @@ func (service *AgentServiceImpl) guardFocusHoldsNoSecret(focus string) error {
 }
 
 // hasMessagesToCompact reports whether there is more than the system prompt and an earlier summary.
-func hasMessagesToCompact(messages []openrouteradapters.ChatMessage) bool {
+func hasMessagesToCompact(messages []types.ChatMessage) bool {
 	if len(messages) > 2 {
 		return true
 	}
@@ -133,7 +121,7 @@ func (service *AgentServiceImpl) compactionError(ctx context.Context, err error)
 
 // CompactToolResults runs the steps on tool results, lossless first: tidy, deduplicate, move to files; then it
 // clears the old results that could not be moved. Automatic compaction and /compact both use it.
-func (service *AgentServiceImpl) CompactToolResults(session *Session, outcome *CompactionOutcome) {
+func (service *AgentServiceImpl) CompactToolResults(session *types.Session, outcome *types.CompactionOutcome) {
 	outcome.CharactersTidied += TidyToolResults(session.Messages)
 	outcome.Deduplicated += DeduplicateToolResults(session.Messages)
 	outcome.Offloaded += service.OffloadOldToolResults(session)
@@ -149,7 +137,7 @@ var fileContentToolNames = []string{readProjectFileToolName, grepProjectToolName
 
 // TidyToolResults removes terminal escape codes and other control characters from every tool result, and trailing
 // spaces and runs of blank lines from results that are not file content. It returns how many characters it removed.
-func TidyToolResults(messages []openrouteradapters.ChatMessage) int {
+func TidyToolResults(messages []types.ChatMessage) int {
 	toolNames := toolNamesByCallID(messages)
 	removed := 0
 	for index := range messages {
@@ -206,7 +194,7 @@ func dropControlCharacters(line string) string {
 
 // DeduplicateToolResults replaces every older copy of an identical tool result with a pointer to the newest copy,
 // which stays in the conversation. Memory and question results are left alone. It returns how many it replaced.
-func DeduplicateToolResults(messages []openrouteradapters.ChatMessage) int {
+func DeduplicateToolResults(messages []types.ChatMessage) int {
 	toolNames := toolNamesByCallID(messages)
 	newestCallByContent := map[string]string{}
 	replaced := 0

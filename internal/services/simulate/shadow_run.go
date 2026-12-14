@@ -10,8 +10,8 @@ import (
 	"harness_cli/internal/models/monitormodels"
 	"harness_cli/internal/models/sharedmodels"
 	"harness_cli/internal/models/verifymodels"
-	"harness_cli/internal/repositories/simulaterepositories"
 	"harness_cli/internal/requests"
+	"harness_cli/internal/types"
 )
 
 // shadowSeed is the simulation seed both sides use, so their fixtures are the same.
@@ -26,30 +26,12 @@ const (
 	shadowSideCandidate = "candidate"
 )
 
-// ShadowSide is one version's simulation services.
-type ShadowSide struct {
-	SimulationService    SimulationService
-	SimulationRepository simulaterepositories.SimulationRepository
-}
-
-// ShadowRunRequest asks for one paired simulation.
-type ShadowRunRequest struct {
-	Baseline        ShadowSide
-	Candidate       ShadowSide
-	ExpectedNodeIDs []string
-}
-
-// ShadowRunService runs the candidate beside the live version and compares their effects.
-type ShadowRunService interface {
-	RunShadow(ctx context.Context, request ShadowRunRequest) (monitormodels.ShadowComparison, error)
-}
-
 type shadowRunService struct {
 	logger *slog.Logger
 }
 
 // NewShadowRunService creates a ShadowRunService.
-func NewShadowRunService(logger *slog.Logger) ShadowRunService {
+func NewShadowRunService(logger *slog.Logger) types.ShadowRunService {
 	return &shadowRunService{logger: logger}
 }
 
@@ -62,7 +44,7 @@ type shadowSideOutcome struct {
 
 // RunShadow simulates the live version and then the candidate on the same window and seed, and compares their
 // ledgers. The candidate must pass or warn and every difference must be on an expected node.
-func (service *shadowRunService) RunShadow(ctx context.Context, request ShadowRunRequest) (monitormodels.ShadowComparison, error) {
+func (service *shadowRunService) RunShadow(ctx context.Context, request types.ShadowRunRequest) (monitormodels.ShadowComparison, error) {
 	// 1. Simulate the live version; it must run and pass (or warn), or there is nothing to compare with.
 	baseline, err := simulateShadowSide(ctx, request.Baseline, shadowSideBaseline)
 	if err != nil {
@@ -93,7 +75,7 @@ func (service *shadowRunService) RunShadow(ctx context.Context, request ShadowRu
 
 // simulateShadowSide runs one side and reads its ledger. Every failure to run is an infrastructure error naming the
 // side, except a cancellation, which is returned unchanged.
-func simulateShadowSide(ctx context.Context, side ShadowSide, sideName string) (shadowSideOutcome, error) {
+func simulateShadowSide(ctx context.Context, side types.ShadowSide, sideName string) (shadowSideOutcome, error) {
 	simulateRequest := requests.SimulateRequest{Window: requests.DefaultSimulationWindow, Faults: false, Seed: shadowSeed}
 	layer, runID, err := side.SimulationService.Simulate(ctx, simulateRequest)
 	if err != nil && ctx.Err() != nil {

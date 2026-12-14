@@ -12,7 +12,7 @@ import (
 	"harness_cli/internal/models/intakemodels"
 	"harness_cli/internal/repositories/intakerepositories"
 	"harness_cli/internal/repositories/sharedrepositories"
-	"harness_cli/internal/storage"
+	"harness_cli/internal/types"
 )
 
 // RecipeProposalsDirectory is where proposals live, relative to the forge folder.
@@ -26,26 +26,12 @@ var (
 	proposalHashPattern    = regexp.MustCompile(`^[0-9a-f]{64}$`)
 )
 
-// ProposalRepository saves and loads recipe proposals and approved recipe files.
-type ProposalRepository interface {
-	// ListRecipeProposals returns the files directly in proposals/recipes/<recipe id>/, by target version.
-	ListRecipeProposals(recipeID string) ([]benchmodels.RecipeProposal, error)
-	// SaveRecipeProposal writes one proposal file atomically: front matter plus a rendered body.
-	SaveRecipeProposal(proposal *benchmodels.RecipeProposal) error
-	// SaveApprovedRecipe writes proposals/recipes/<proposal id>/RECIPE.md atomically.
-	SaveApprovedRecipe(proposalID string, recipe *intakemodels.Recipe) error
-	// ProposalLocation is the absolute path of the proposal .md file.
-	ProposalLocation(proposalID string) string
-	// ApprovedRecipeLocation is the absolute path of the approved RECIPE.md file.
-	ApprovedRecipeLocation(proposalID string) string
-}
-
 type proposalRepository struct {
-	forgeFileStore storage.FileStore
+	forgeFileStore types.FileStore
 }
 
 // NewProposalRepository creates a ProposalRepository on top of the forge folder's file store.
-func NewProposalRepository(forgeFileStore storage.FileStore) ProposalRepository {
+func NewProposalRepository(forgeFileStore types.FileStore) types.ProposalRepository {
 	return &proposalRepository{forgeFileStore: forgeFileStore}
 }
 

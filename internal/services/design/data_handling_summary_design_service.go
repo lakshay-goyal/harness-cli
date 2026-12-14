@@ -7,35 +7,17 @@ import (
 
 	"harness_cli/internal/models/designmodels"
 	"harness_cli/internal/models/sharedmodels"
-	"harness_cli/internal/services/shared"
+	"harness_cli/internal/types"
 )
 
-// DisclosingDesignService is the S38 DesignService plus the data-handling calls.
-type DisclosingDesignService interface {
-	DesignService
-	// RunDesignDisclosed runs the design phase and returns one data-handling summary per variant.
-	RunDesignDisclosed(ctx context.Context, count int, prompter shared.Prompter) (designmodels.DisclosedDesignOutcome, error)
-	// PickVariantDisclosed records the data handling of a variant, then picks it.
-	PickVariantDisclosed(letter string) (designmodels.DataHandlingRecord, error)
-	// FindRecordedDataHandling returns the record of the picked spec.
-	FindRecordedDataHandling() (designmodels.DataHandlingRecord, error)
-}
-
-// DisclosingDesignServiceDependencies lists everything the decorator needs.
-type DisclosingDesignServiceDependencies struct {
-	Inner        DesignService
-	DataHandling DataHandlingSummaryService
-	Logger       *slog.Logger
-}
-
 type disclosingDesignService struct {
-	inner        DesignService
-	dataHandling DataHandlingSummaryService
+	inner        types.DesignService
+	dataHandling types.DataHandlingSummaryService
 	logger       *slog.Logger
 }
 
 // NewDisclosingDesignService wraps a DesignService so every pick shows, records and guards its data handling.
-func NewDisclosingDesignService(dependencies DisclosingDesignServiceDependencies) DisclosingDesignService {
+func NewDisclosingDesignService(dependencies types.DisclosingDesignServiceDependencies) types.DisclosingDesignService {
 	return &disclosingDesignService{
 		inner:        dependencies.Inner,
 		dataHandling: dependencies.DataHandling,
@@ -54,7 +36,7 @@ func (service *disclosingDesignService) DiffVariants(leftLetter string, rightLet
 }
 
 // RunDesign is RunDesignDisclosed without the summaries, so every caller gets the same disclosure (R16).
-func (service *disclosingDesignService) RunDesign(ctx context.Context, count int, prompter shared.Prompter) (designmodels.DesignOutcome, error) {
+func (service *disclosingDesignService) RunDesign(ctx context.Context, count int, prompter types.Prompter) (designmodels.DesignOutcome, error) {
 	disclosed, err := service.RunDesignDisclosed(ctx, count, prompter)
 	return disclosed.DesignOutcome, err
 }
@@ -71,9 +53,9 @@ func (service *disclosingDesignService) FindRecordedDataHandling() (designmodels
 }
 
 // RunDesignDisclosed is the feature "run the design phase and tell the user where data goes".
-func (service *disclosingDesignService) RunDesignDisclosed(ctx context.Context, count int, prompter shared.Prompter) (designmodels.DisclosedDesignOutcome, error) {
+func (service *disclosingDesignService) RunDesignDisclosed(ctx context.Context, count int, prompter types.Prompter) (designmodels.DisclosedDesignOutcome, error) {
 	// 1. Wrap the prompter, so the pick question shows the data text and the answer is recorded and guarded.
-	var promptToUse shared.Prompter
+	var promptToUse types.Prompter
 	var wrappedPrompter *disclosingPrompter
 	if prompter != nil {
 		wrappedPrompter = &disclosingPrompter{inner: prompter, service: service}
@@ -181,7 +163,7 @@ func (service *disclosingDesignService) summarizeOutcome(outcome designmodels.De
 
 // disclosingPrompter adds the data text to the pick question and records the answer before the pick runs.
 type disclosingPrompter struct {
-	inner       shared.Prompter
+	inner       types.Prompter
 	service     *disclosingDesignService
 	savedRecord bool
 	backup      previousRecordBackup

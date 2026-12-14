@@ -18,6 +18,7 @@ import (
 	"harness_cli/internal/services/shared"
 	"harness_cli/internal/storage"
 	"harness_cli/internal/testutil"
+	"harness_cli/internal/types"
 )
 
 // Fixed texts the forge_md rows look for. The data line is a copy of the unexported constant
@@ -132,7 +133,7 @@ func wiredForgeIndexApplication(t *testing.T, projectDirectory string) *app.App 
 }
 
 // forgeIndexPromptOf returns the system prompt of the named profile from the given ProfileService.
-func forgeIndexPromptOf(t *testing.T, profileService shared.ProfileService, profileName string) string {
+func forgeIndexPromptOf(t *testing.T, profileService types.ProfileService, profileName string) string {
 	t.Helper()
 
 	profile, err := profileService.GetProfile(profileName)
@@ -147,7 +148,7 @@ func forgeIndexPromptOf(t *testing.T, profileService shared.ProfileService, prof
 }
 
 // forgeIndexCompleteIntake starts intake, records the approved intent gate and completes the phase.
-func forgeIndexCompleteIntake(t *testing.T, phaseService shared.PhaseService) {
+func forgeIndexCompleteIntake(t *testing.T, phaseService types.PhaseService) {
 	t.Helper()
 
 	if err := phaseService.StartPhase(sharedmodels.PhaseIntake); err != nil {

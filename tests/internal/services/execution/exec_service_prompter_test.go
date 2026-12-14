@@ -7,6 +7,7 @@ import (
 	"testing"
 
 	execution "harness_cli/internal/services/execution"
+	"harness_cli/internal/types"
 
 	"harness_cli/internal/adapters/eventadapters"
 	"harness_cli/internal/adapters/prompteradapters"
@@ -15,7 +16,6 @@ import (
 	"harness_cli/internal/apperrors/sharederrors"
 	"harness_cli/internal/models/sharedmodels"
 	"harness_cli/internal/services/pipeline"
-	"harness_cli/internal/services/shared"
 	"harness_cli/internal/testutil"
 )
 
@@ -66,7 +66,7 @@ func execTestAcceptQuestion() sharedmodels.Question {
 }
 
 // execTestNewHeadlessPrompter wraps a source in the headless rules with the exec run id and the fixed clock.
-func execTestNewHeadlessPrompter(source shared.Prompter, sink eventadapters.EventSink, emitQuestionEvents bool) *execution.HeadlessPrompter {
+func execTestNewHeadlessPrompter(source types.Prompter, sink types.EventSink, emitQuestionEvents bool) *execution.HeadlessPrompter {
 	return &execution.HeadlessPrompter{Source: source, EventSink: sink, EmitQuestionEvents: emitQuestionEvents, RunID: execTestRunID, Clock: testutil.FixedClock()}
 }
 
@@ -153,7 +153,7 @@ func TestHeadlessPrompterAnswersMustGapOverrideNo(t *testing.T) {
 			if answer.QuestionID != testCase.question.ID || strings.Join(answer.Values, ",") != sharedmodels.ConfirmAnswerNo {
 				t.Errorf("expected no, got %#v", answer)
 			}
-			expectedOverride := eventadapters.ExecOverride{QuestionID: testCase.question.ID, From: "not asked", To: "no", Rule: eventadapters.ExecOverrideNeverOverrideMustGap}
+			expectedOverride := types.ExecOverride{QuestionID: testCase.question.ID, From: "not asked", To: "no", Rule: eventadapters.ExecOverrideNeverOverrideMustGap}
 			if len(prompter.Overrides) != 1 || prompter.Overrides[0] != expectedOverride {
 				t.Errorf("expected override %#v, got %#v", expectedOverride, prompter.Overrides)
 			}
@@ -213,7 +213,7 @@ func TestHeadlessPrompterTurnsDefaultYesIntoNo(t *testing.T) {
 				}
 				return
 			}
-			expectedOverride := eventadapters.ExecOverride{QuestionID: testCase.question.ID, From: "yes", To: "no", Rule: eventadapters.ExecOverrideDefaultNeverApproves}
+			expectedOverride := types.ExecOverride{QuestionID: testCase.question.ID, From: "yes", To: "no", Rule: eventadapters.ExecOverrideDefaultNeverApproves}
 			if len(prompter.Overrides) != 1 || prompter.Overrides[0] != expectedOverride {
 				t.Errorf("expected override %#v, got %#v", expectedOverride, prompter.Overrides)
 			}
@@ -282,7 +282,7 @@ func TestHeadlessPrompterEmitsQuestionAndAnswerEventsForAnswerFile(t *testing.T)
 			t.Errorf("expected the exec run id, the clock and version 1, got %#v", event)
 		}
 	}
-	var questionData eventadapters.QuestionData
+	var questionData types.QuestionData
 	if err := json.Unmarshal(emittingSink.events[0].Data, &questionData); err != nil || questionData.QuestionID != "q3" || questionData.Text != question.Text {
 		t.Errorf("unexpected question data %s", emittingSink.events[0].Data)
 	}

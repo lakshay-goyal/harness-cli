@@ -12,8 +12,7 @@ import (
 	"harness_cli/internal/dtos/intakedtos"
 	"harness_cli/internal/mappers/intakemappers"
 	"harness_cli/internal/requests"
-	"harness_cli/internal/services/intake"
-	"harness_cli/internal/services/shared"
+	"harness_cli/internal/types"
 )
 
 // intakeAnswersFlag is the flag that names a headless answer file.
@@ -23,7 +22,7 @@ const intakeAnswersFlag = "answers"
 const intakeEmptyListText = "-"
 
 // NewIntakeCommand builds `forge intake "<goal>" [--answers <file>] [--use-defaults]`.
-func NewIntakeCommand(intakeService intake.IntakeService) *cobra.Command {
+func NewIntakeCommand(intakeService types.IntakeService) *cobra.Command {
 	var answersPath string
 	var useDefaults bool
 
@@ -75,7 +74,7 @@ func buildIntakeRequest(command *cobra.Command, goal string, answersPath string,
 }
 
 // chooseIntakePrompter returns the answer-file prompter for --answers (its errors unchanged), else the terminal prompter.
-func chooseIntakePrompter(command *cobra.Command, request requests.IntakeRequest) (shared.Prompter, error) {
+func chooseIntakePrompter(command *cobra.Command, request requests.IntakeRequest) (types.Prompter, error) {
 	if !request.AnswersFlagGiven {
 		return sharedcommands.NewTerminalPrompter(command.InOrStdin(), command.OutOrStdout()), nil
 	}

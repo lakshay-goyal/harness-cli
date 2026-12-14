@@ -18,8 +18,8 @@ import (
 	"time"
 
 	sidecar "harness_cli/internal/sidecar"
+	"harness_cli/internal/types"
 
-	"harness_cli/internal/apperrors/sharederrors"
 	"harness_cli/internal/logger"
 )
 
@@ -452,13 +452,13 @@ func fakeSidecarCommand(t *testing.T) []string {
 
 // newFakeProcessSpec returns a ProcessSpec for the scripted fake, plus any extra NAME=value settings
 // (empty settings are skipped, so a table may leave its setting blank).
-func newFakeProcessSpec(t *testing.T, extraEnvironment ...string) sidecar.ProcessSpec {
+func newFakeProcessSpec(t *testing.T, extraEnvironment ...string) types.ProcessSpec {
 	t.Helper()
 	return newFakeProcessSpecForRole(t, fakeRoleScript, extraEnvironment...)
 }
 
 // newFakeProcessSpecForRole returns a ProcessSpec that starts the fake in the given role.
-func newFakeProcessSpecForRole(t *testing.T, role string, extraEnvironment ...string) sidecar.ProcessSpec {
+func newFakeProcessSpecForRole(t *testing.T, role string, extraEnvironment ...string) types.ProcessSpec {
 	t.Helper()
 	environment := []string{raceExitWithoutSleepSetting, fakeRoleEnvName + "=" + role}
 	for _, setting := range extraEnvironment {
@@ -466,7 +466,7 @@ func newFakeProcessSpecForRole(t *testing.T, role string, extraEnvironment ...st
 			environment = append(environment, setting)
 		}
 	}
-	return sidecar.ProcessSpec{
+	return types.ProcessSpec{
 		Language:         sidecar.LanguageTypeScript,
 		Command:          fakeSidecarCommand(t),
 		Env:              environment,
@@ -477,7 +477,7 @@ func newFakeProcessSpecForRole(t *testing.T, role string, extraEnvironment ...st
 }
 
 // startFakeSidecar starts the fake, fails the test when it does not start, and closes it when the test ends.
-func startFakeSidecar(t *testing.T, spec sidecar.ProcessSpec, handlers sidecar.Handlers) sidecar.Client {
+func startFakeSidecar(t *testing.T, spec types.ProcessSpec, handlers types.Handlers) types.Client {
 	t.Helper()
 	client, err := sidecar.Start(context.Background(), spec, handlers)
 	if err != nil {
@@ -488,7 +488,7 @@ func startFakeSidecar(t *testing.T, spec sidecar.ProcessSpec, handlers sidecar.H
 }
 
 // closeClientAtTestEnd closes a client. Close is idempotent, so a test may already have closed it.
-func closeClientAtTestEnd(t *testing.T, client sidecar.Client) {
+func closeClientAtTestEnd(t *testing.T, client types.Client) {
 	t.Helper()
 
 	if err := client.Close(context.Background()); err != nil {
@@ -507,7 +507,7 @@ type receivedMessage struct {
 }
 
 // receivedMessages asks the fake for every message it has read so far (including this question).
-func receivedMessages(t *testing.T, client sidecar.Client) []receivedMessage {
+func receivedMessages(t *testing.T, client types.Client) []receivedMessage {
 	t.Helper()
 	var answer struct {
 		Lines []receivedMessage `json:"lines"`
@@ -530,7 +530,7 @@ func countReceivedMethod(messages []receivedMessage, method string) int {
 }
 
 // waitUntilFakeReceived polls the fake until it has read count messages with the given method.
-func waitUntilFakeReceived(t *testing.T, client sidecar.Client, method string, count int) {
+func waitUntilFakeReceived(t *testing.T, client types.Client, method string, count int) {
 	t.Helper()
 	deadline := time.Now().Add(processGoneTimeout)
 	for countReceivedMethod(receivedMessages(t, client), method) < count {
@@ -636,7 +636,7 @@ func logLinesContaining(logText string, marker string) []string {
 
 // errorCodeOf returns the ErrorCode of a typed error, or "" when the error has none.
 func errorCodeOf(err error) string {
-	var errorCoder sharederrors.ErrorCoder
+	var errorCoder types.ErrorCoder
 	if errors.As(err, &errorCoder) {
 		return errorCoder.ErrorCode()
 	}

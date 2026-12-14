@@ -14,6 +14,7 @@ Rule of thumb: **a name alone should tell you what something does.** Long and cl
 | Repository | `<domain>_repository.go` | `project_repository.go` |
 | Model | `<thing>.go` | `project_state.go` |
 | DTO | `<domain>_<view>_dto.go` | `project_status_dto.go` |
+| Shared types | `internal/types/<layer>_<domain>.go` | `services_shared.go`, `repositories_design.go` |
 | Mapper | `<domain>_mapper.go` | `project_mapper.go` |
 | Errors | `<domain>_errors.go` | `project_errors.go` |
 | Test | `<file>_test.go` beside the file | `project_service_test.go` |

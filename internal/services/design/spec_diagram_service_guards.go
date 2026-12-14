@@ -4,10 +4,11 @@ import (
 	"harness_cli/internal/apperrors/sharederrors"
 	"harness_cli/internal/models/designmodels"
 	"harness_cli/internal/services/shared"
+	"harness_cli/internal/types"
 )
 
 // guardDiagramFlags checks --variant first, then --out, before anything is read.
-func guardDiagramFlags(options SpecDiagramOptions) error {
+func guardDiagramFlags(options types.SpecDiagramOptions) error {
 	if options.VariantGiven {
 		if err := guardDiagramVariant(options.Variant); err != nil {
 			return err

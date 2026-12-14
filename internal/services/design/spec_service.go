@@ -11,40 +11,20 @@ import (
 	"harness_cli/internal/apperrors/designerrors"
 	"harness_cli/internal/assets"
 	"harness_cli/internal/models/designmodels"
-	"harness_cli/internal/repositories/designrepositories"
+	"harness_cli/internal/types"
 )
 
 // errNoSpecToHash is the cause of ErrSpecUnhashable when SpecHash is given a nil spec.
 var errNoSpecToHash = errors.New("there is no workflow spec to hash")
 
-// SpecService reads, checks and hashes the workflow spec (spec.yaml).
-// For GetSpec, DescribeSpec, ValidateSpec and ValidateSpecFile an empty path means models.DefaultSpecPath.
-type SpecService interface {
-	// GetSpec loads the spec at path without validating it.
-	GetSpec(path string) (*designmodels.WorkflowSpec, error)
-	// DescribeSpec loads the spec at path and adds its location and content hash.
-	DescribeSpec(path string) (designmodels.SpecDescription, error)
-	// ValidateSpec loads the spec at path and checks every rule. Problems come with ErrSpecInvalid.
-	ValidateSpec(path string) ([]designmodels.SpecValidationProblem, error)
-	// ValidateSpecFile reads the spec at path once, checks every rule and hashes that same spec.
-	// Problems come with ErrSpecInvalid. It is the `forge spec validate` feature.
-	ValidateSpecFile(path string) (designmodels.SpecCheck, error)
-	// CheckSpec runs every rule on a spec that is already in memory.
-	CheckSpec(spec *designmodels.WorkflowSpec) []designmodels.SpecValidationProblem
-	// SpecHash returns the SHA-256 of the spec's canonical JSON as 64 lowercase hex characters.
-	SpecHash(spec *designmodels.WorkflowSpec) (string, error)
-	// SchemaJSON returns the published JSON Schema of spec.yaml.
-	SchemaJSON() []byte
-}
-
 type specService struct {
-	specRepository designrepositories.SpecRepository
+	specRepository types.SpecRepository
 	logger         *slog.Logger
 }
 
 // NewSpecService is the factory for SpecService. Every dependency is passed in, so tests can
 // give it an in-memory repository.
-func NewSpecService(specRepository designrepositories.SpecRepository, logger *slog.Logger) SpecService {
+func NewSpecService(specRepository types.SpecRepository, logger *slog.Logger) types.SpecService {
 	return &specService{
 		specRepository: specRepository,
 		logger:         logger,

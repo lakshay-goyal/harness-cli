@@ -9,7 +9,7 @@ import (
 
 	"harness_cli/internal/apperrors/intakeerrors"
 	"harness_cli/internal/models/intakemodels"
-	"harness_cli/internal/repositories/intakerepositories"
+	"harness_cli/internal/types"
 )
 
 // savedAnswersLocation names the file in error messages.
@@ -18,31 +18,14 @@ const savedAnswersLocation = ".forge/answers.json"
 // errSavedAnswersNewerSchema is the reason a file written by a newer Forge is refused.
 var errSavedAnswersNewerSchema = errors.New("the file was written by a newer Forge (schema_version is too high)")
 
-// SavedAnswerService remembers every answer the user gives in .forge/answers.json, so the interview and the
-// agent never ask the same question twice. The intake and the agent's ask_user tool both use it.
-type SavedAnswerService interface {
-	// LoadSavedAnswers returns every saved answer; no file yet means no answers.
-	LoadSavedAnswers() (*intakemodels.SavedAnswers, error)
-	// RememberAnswer saves the answer with the current time, replacing an earlier answer to the same slot (or,
-	// without a slot, the same question text).
-	RememberAnswer(answer intakemodels.SavedAnswer) error
-	// ForgetSlotAnswers removes the answers of these slots, so the interview asks them again.
-	ForgetSlotAnswers(slotIDs []string) error
-	// FindAnswerToQuestion finds an earlier answer to the same question text (case and spacing ignored).
-	FindAnswerToQuestion(questionText string) (intakemodels.SavedAnswer, bool, error)
-	// MoveAnswersToGoal records every slot answer as given for this goal: the user reworded the goal of the same
-	// automation, so the answers still hold.
-	MoveAnswersToGoal(goal string) error
-}
-
 type savedAnswerService struct {
-	repository  intakerepositories.SavedAnswersRepository
+	repository  types.SavedAnswersRepository
 	logger      *slog.Logger
 	currentTime func() time.Time
 }
 
 // NewSavedAnswerService builds the service on the answers.json repository.
-func NewSavedAnswerService(repository intakerepositories.SavedAnswersRepository, logger *slog.Logger, currentTime func() time.Time) SavedAnswerService {
+func NewSavedAnswerService(repository types.SavedAnswersRepository, logger *slog.Logger, currentTime func() time.Time) types.SavedAnswerService {
 	return &savedAnswerService{repository: repository, logger: logger, currentTime: currentTime}
 }
 

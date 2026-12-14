@@ -7,6 +7,7 @@ import (
 	"testing"
 
 	designcommands "harness_cli/internal/cli/designcommands"
+	"harness_cli/internal/types"
 
 	"harness_cli/internal/apperrors/designerrors"
 	"harness_cli/internal/apperrors/sharederrors"
@@ -114,7 +115,7 @@ func TestLintCommandOnTheRealServicePrintsTheUnreachableReportAndExitsSix(t *tes
 		designrepositories.NewSpecRepository(fileStore),
 		intakerepositories.NewIntentRepository(fileStore),
 		researchrepositories.NewResearchRepository(fileStore),
-		[]lintrules.Rule{lintrules.NewDAGRule(), lintrules.NewBindingsRule()},
+		[]types.Rule{lintrules.NewDAGRule(), lintrules.NewBindingsRule()},
 		testutil.FixedClock(),
 		testutil.DiscardLogger(),
 	)

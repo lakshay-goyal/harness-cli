@@ -5,6 +5,7 @@ import (
 	"testing"
 
 	build "harness_cli/internal/services/build"
+	"harness_cli/internal/types"
 
 	"harness_cli/internal/models/designmodels"
 	"harness_cli/internal/models/sharedmodels"
@@ -58,7 +59,7 @@ func TestBuildNodePromptQuotesEveryInputAsData(t *testing.T) {
 	intent.SuccessCriteria[2].Text = "drafts match the brand voice " + buildPromptInjectionText
 
 	t.Run("every block in order and escaped", func(t *testing.T) {
-		input := build.NodePromptInput{
+		input := types.NodePromptInput{
 			Node:            draftNode,
 			Spec:            spec,
 			Intent:          intent,
@@ -113,7 +114,7 @@ func TestBuildNodePromptQuotesEveryInputAsData(t *testing.T) {
 	})
 
 	t.Run("optional blocks are left out", func(t *testing.T) {
-		input := build.NodePromptInput{Node: spec.Nodes[1], Spec: spec, Intent: intent, CurrentBody: "// body of guard\n"}
+		input := types.NodePromptInput{Node: spec.Nodes[1], Spec: spec, Intent: intent, CurrentBody: "// body of guard\n"}
 
 		prompt := build.BuildNodePrompt(input)
 

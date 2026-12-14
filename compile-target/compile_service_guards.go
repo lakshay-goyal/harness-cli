@@ -8,12 +8,12 @@ import (
 	"time"
 	"unicode/utf8"
 
-	"harness_cli/internal/adapters/processadapters"
 	"harness_cli/internal/apperrors/builderrors"
 	"harness_cli/internal/apperrors/sharederrors"
 	"harness_cli/internal/models/buildmodels"
 	"harness_cli/internal/models/designmodels"
 	"harness_cli/internal/services/shared"
+	"harness_cli/internal/types"
 )
 
 // outDirectoryField and blankOutReason are the ErrInvalidInput of a blank --out.
@@ -50,7 +50,7 @@ func (service *compileService) guardOutDirectory(outDirectory string) error {
 }
 
 // targetNeedsNode reports whether a target's output is checked with node; only TypeScript is (S34 D16).
-func targetNeedsNode(target CompileTarget) bool {
+func targetNeedsNode(target types.CompileTarget) bool {
 	return target.Name() == buildmodels.CompileTargetTypeScript
 }
 
@@ -100,7 +100,7 @@ func parseNodeVersion(versionText string) ([3]int, bool) {
 
 // EvaluateCompileCheck passes only when node exited 0 and its first stdout line is exactly
 // {"ok":true,"nodes":<n>,"spec_hash":"<hash>"}; later lines are ignored.
-func EvaluateCompileCheck(result processadapters.NodeRunResult, nodeCount int, specHash string) error {
+func EvaluateCompileCheck(result types.NodeRunResult, nodeCount int, specHash string) error {
 	if result.ExitCode != 0 {
 		return builderrors.NewErrCompileCheckFailed(result.ExitCode, NodeFailureLine(string(result.Stderr)))
 	}
@@ -126,7 +126,7 @@ const pythonCheckOK = "ok"
 
 // evaluatePythonCheck accepts exit 0 with a first line that names this framework, node count and spec hash.
 // framework_available may be false: crewai or langgraph need not be installed for the project to load.
-func evaluatePythonCheck(framework string, result processadapters.ProcessResult, nodeCount int, specHash string) error {
+func evaluatePythonCheck(framework string, result types.ProcessResult, nodeCount int, specHash string) error {
 	if result.ExitCode != 0 {
 		return builderrors.NewErrPythonCheckFailed(framework, result.ExitCode, LastNonBlankLine(string(result.Stderr)))
 	}

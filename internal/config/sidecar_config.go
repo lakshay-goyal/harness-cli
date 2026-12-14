@@ -6,6 +6,7 @@ import (
 	"time"
 
 	"harness_cli/internal/apperrors/sharederrors"
+	"harness_cli/internal/types"
 )
 
 // Names and defaults of the sidecar settings.
@@ -16,38 +17,30 @@ const (
 	SidecarFolderName     = "sidecars"
 )
 
-// SidecarConfig says where the sidecar hosts live and how long a handshake may take.
-type SidecarConfig struct {
-	// Home is the absolute folder that holds the sidecar hosts (typescript/, python/, protocol/).
-	Home string
-	// HandshakeTimeout is how long a sidecar may take to answer sidecar.hello.
-	HandshakeTimeout time.Duration
-}
-
 // LoadSidecarConfig reads FORGE_SIDECAR_HOME and FORGE_SIDECAR_TIMEOUT.
-func LoadSidecarConfig() (SidecarConfig, error) {
+func LoadSidecarConfig() (types.SidecarConfig, error) {
 	return LoadSidecarConfigFrom(os.Getwd)
 }
 
 // LoadSidecarConfigFrom looks up the working directory, so Home can be made absolute, and loads the
 // config. A failed lookup is ErrSidecarHomeUnknown: a relative Home would break the "absolute" promise.
-func LoadSidecarConfigFrom(workingDirectoryLookup func() (string, error)) (SidecarConfig, error) {
+func LoadSidecarConfigFrom(workingDirectoryLookup func() (string, error)) (types.SidecarConfig, error) {
 	workingDirectory, err := workingDirectoryLookup()
 	if err != nil {
-		return SidecarConfig{}, sharederrors.NewErrSidecarHomeUnknown(err)
+		return types.SidecarConfig{}, sharederrors.NewErrSidecarHomeUnknown(err)
 	}
 	return LoadSidecarConfigWith(os.Executable, isExistingDirectory, workingDirectory)
 }
 
 // LoadSidecarConfigWith is LoadSidecarConfig with the binary location, the folder check and the
 // working directory passed in, so tests can replace them.
-func LoadSidecarConfigWith(executablePath func() (string, error), isDirectory func(string) bool, workingDirectory string) (SidecarConfig, error) {
+func LoadSidecarConfigWith(executablePath func() (string, error), isDirectory func(string) bool, workingDirectory string) (types.SidecarConfig, error) {
 	handshakeTimeout, err := ReadDurationEnvOrDefault(SidecarTimeoutEnvName, DefaultSidecarTimeout)
 	if err != nil {
-		return SidecarConfig{}, err
+		return types.SidecarConfig{}, err
 	}
 
-	sidecarConfig := SidecarConfig{
+	sidecarConfig := types.SidecarConfig{
 		Home:             findSidecarHome(executablePath, isDirectory, workingDirectory),
 		HandshakeTimeout: handshakeTimeout,
 	}

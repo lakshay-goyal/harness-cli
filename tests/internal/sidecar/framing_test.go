@@ -9,7 +9,7 @@ import (
 	"testing"
 	"unicode/utf8"
 
-	sidecar "harness_cli/internal/sidecar"
+	"harness_cli/internal/types"
 
 	"harness_cli/internal/apperrors/sharederrors"
 )
@@ -20,7 +20,7 @@ type rawLineAnswer struct {
 }
 
 // callRawLine sends test.raw_line with the params and returns the exact line the fake read.
-func callRawLine(t *testing.T, client sidecar.Client, params any) string {
+func callRawLine(t *testing.T, client types.Client, params any) string {
 	t.Helper()
 	var answer rawLineAnswer
 	if err := client.Call(context.Background(), "test.raw_line", params, &answer); err != nil {
@@ -32,7 +32,7 @@ func callRawLine(t *testing.T, client sidecar.Client, params any) string {
 // T10 (R06, E30, E56): each message is one compact JSON object followed by "\n"; Unicode and a
 // newline inside a string become escapes or plain UTF-8, never a second line.
 func TestCallWritesOneCompactLinePerMessage(t *testing.T) {
-	client := startFakeSidecar(t, newFakeProcessSpec(t), sidecar.Handlers{})
+	client := startFakeSidecar(t, newFakeProcessSpec(t), types.Handlers{})
 	text := "héllo 世界 🚀\nsecond line\u2028third\r\ttab \"quoted\""
 
 	line := callRawLine(t, client, map[string]string{"text": text, "broken_utf8": "bad \xff byte"})
@@ -67,7 +67,7 @@ func TestCallWritesOneCompactLinePerMessage(t *testing.T) {
 
 // T31 (E25): nil params are sent as {}; a nil result means the answer is discarded.
 func TestCallWithNilParamsSendsEmptyObjectAndNilResultDiscards(t *testing.T) {
-	client := startFakeSidecar(t, newFakeProcessSpec(t), sidecar.Handlers{})
+	client := startFakeSidecar(t, newFakeProcessSpec(t), types.Handlers{})
 
 	line := callRawLine(t, client, nil)
 	discardErr := client.Call(context.Background(), "test.echo", map[string]int{"answer": 42}, nil)
@@ -87,7 +87,7 @@ func TestMaxLineBoundaryIsInclusive(t *testing.T) {
 		const readLimit = 1024
 		spec := newFakeProcessSpec(t)
 		spec.MaxLineBytes = readLimit
-		client := startFakeSidecar(t, spec, sidecar.Handlers{})
+		client := startFakeSidecar(t, spec, types.Handlers{})
 
 		err := client.Call(context.Background(), "test.line_of_size", map[string]int{"size": readLimit}, nil)
 
@@ -100,7 +100,7 @@ func TestMaxLineBoundaryIsInclusive(t *testing.T) {
 		const readLimit = 1024
 		spec := newFakeProcessSpec(t)
 		spec.MaxLineBytes = readLimit
-		client := startFakeSidecar(t, spec, sidecar.Handlers{})
+		client := startFakeSidecar(t, spec, types.Handlers{})
 
 		err := client.Call(context.Background(), "test.line_of_size", map[string]int{"size": readLimit + 1}, nil)
 
@@ -114,7 +114,7 @@ func TestMaxLineBoundaryIsInclusive(t *testing.T) {
 		const writeLimit = 4096
 		spec := newFakeProcessSpec(t)
 		spec.MaxLineBytes = writeLimit
-		client := startFakeSidecar(t, spec, sidecar.Handlers{})
+		client := startFakeSidecar(t, spec, types.Handlers{})
 		envelopeSize := measureEchoEnvelopeSize(t, client, writeLimit)
 
 		exactErr := client.Call(context.Background(), "test.echo", map[string]string{"text": strings.Repeat("x", writeLimit-envelopeSize)}, nil)
@@ -132,7 +132,7 @@ func TestMaxLineBoundaryIsInclusive(t *testing.T) {
 
 // measureEchoEnvelopeSize learns how many bytes a test.echo request adds around its text, from
 // the Size the client reports when it refuses a message that is clearly too large.
-func measureEchoEnvelopeSize(t *testing.T, client sidecar.Client, limit int) int {
+func measureEchoEnvelopeSize(t *testing.T, client types.Client, limit int) int {
 	t.Helper()
 	textLength := limit + 100
 	err := client.Call(context.Background(), "test.echo", map[string]string{"text": strings.Repeat("x", textLength)}, nil)

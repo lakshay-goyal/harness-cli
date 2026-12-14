@@ -10,27 +10,13 @@ import (
 	"harness_cli/internal/models/designmodels"
 	"harness_cli/internal/models/verifymodels"
 	"harness_cli/internal/services/shared"
+	"harness_cli/internal/types"
 )
-
-// SpecDiffService compares two workflow specs and plans what to verify again.
-//
-// It is pure: no repository, no logger and no clock. The same inputs always give the same output,
-// and the inputs are never changed.
-type SpecDiffService interface {
-	// Diff lists everything that changed from oldSpec to newSpec. A nil spec counts as an empty one.
-	Diff(oldSpec, newSpec *designmodels.WorkflowSpec) designmodels.SpecDiff
-	// Impact marks the nodes of spec that a diff touches and every node downstream of them.
-	Impact(diff designmodels.SpecDiff, spec *designmodels.WorkflowSpec) designmodels.ImpactAnalysis
-	// PlanReverify classifies every change and says which verify layers and extra checks run again.
-	PlanReverify(diff designmodels.SpecDiff, impact designmodels.ImpactAnalysis) designmodels.ReverifyPlan
-	// NextVersion applies a semver bump ("none", "patch", "minor", "major") to a vMAJOR.MINOR.PATCH version.
-	NextVersion(currentVersion string, bump string) (string, error)
-}
 
 type specDiffService struct{}
 
 // NewSpecDiffService is the factory for SpecDiffService. It has no dependencies.
-func NewSpecDiffService() SpecDiffService {
+func NewSpecDiffService() types.SpecDiffService {
 	return &specDiffService{}
 }
 
@@ -103,12 +89,6 @@ func (service *specDiffService) Diff(oldSpec, newSpec *designmodels.WorkflowSpec
 	diff.SpecChanges = changedFields(specFieldPaths(oldSpec, newSpec), SpecFieldValues(oldSpec), SpecFieldValues(newSpec))
 	diff.ChangedSchemas = schemaNamesOf(diff.SpecChanges)
 	return diff
-}
-
-// FieldValue is one compared field of a node or a spec: its contract path and its JSON text ("" when absent).
-type FieldValue struct {
-	Path string
-	Text string
 }
 
 // specOrEmpty returns spec, or an empty spec when it is nil.
@@ -202,7 +182,7 @@ func compareNodes(oldNode designmodels.SpecNode, newNode designmodels.SpecNode) 
 }
 
 // fieldPathsOf returns the paths of the values, in their order.
-func fieldPathsOf(values []FieldValue) []string {
+func fieldPathsOf(values []types.FieldValue) []string {
 	paths := []string{}
 	for _, value := range values {
 		paths = append(paths, value.Path)
@@ -211,7 +191,7 @@ func fieldPathsOf(values []FieldValue) []string {
 }
 
 // changedFields compares old and new values path by path, in the order of paths.
-func changedFields(paths []string, oldValues []FieldValue, newValues []FieldValue) []designmodels.FieldChange {
+func changedFields(paths []string, oldValues []types.FieldValue, newValues []types.FieldValue) []designmodels.FieldChange {
 	oldTexts := fieldTextsByPath(oldValues)
 	newTexts := fieldTextsByPath(newValues)
 	changes := []designmodels.FieldChange{}
@@ -225,7 +205,7 @@ func changedFields(paths []string, oldValues []FieldValue, newValues []FieldValu
 }
 
 // fieldTextsByPath turns a value list into a path → text lookup; a missing path reads as "" (absent).
-func fieldTextsByPath(values []FieldValue) map[string]string {
+func fieldTextsByPath(values []types.FieldValue) map[string]string {
 	textsByPath := map[string]string{}
 	for _, value := range values {
 		textsByPath[value.Path] = value.Text
@@ -235,12 +215,12 @@ func fieldTextsByPath(values []FieldValue) map[string]string {
 
 // NodeFieldValues returns the compared fields of a node in contract order (spec §4.3).
 // Set-like lists (tools, data_egress, covers) are sorted; rules and the lists inside retry and verify keep their order.
-func NodeFieldValues(node designmodels.SpecNode) []FieldValue {
+func NodeFieldValues(node designmodels.SpecNode) []types.FieldValue {
 	humanGate := designmodels.HumanGate{}
 	if node.Human != nil {
 		humanGate = *node.Human
 	}
-	return []FieldValue{
+	return []types.FieldValue{
 		{Path: nodeFieldKind, Text: textFieldText(node.Kind)},
 		{Path: nodeFieldUses, Text: textFieldText(node.Uses)},
 		{Path: nodeFieldEffects, Text: textFieldText(effectsOrNone(node.Effects))},
@@ -268,8 +248,8 @@ func NodeFieldValues(node designmodels.SpecNode) []FieldValue {
 
 // SpecFieldValues returns the compared spec-level fields in contract order, then one
 // "schemas.<Name>" value per schema in name order (schema required lists sorted, at any depth).
-func SpecFieldValues(spec *designmodels.WorkflowSpec) []FieldValue {
-	values := []FieldValue{
+func SpecFieldValues(spec *designmodels.WorkflowSpec) []types.FieldValue {
+	values := []types.FieldValue{
 		{Path: specFieldVersion, Text: numberFieldText(spec.Version)},
 		{Path: specFieldID, Text: textFieldText(spec.ID)},
 		{Path: specFieldIntent, Text: textFieldText(spec.Intent)},
@@ -282,7 +262,7 @@ func SpecFieldValues(spec *designmodels.WorkflowSpec) []FieldValue {
 	}
 	for _, schemaName := range shared.SortedSchemaNames(spec.Schemas) {
 		normalizedSchema := schemaWithSortedRequired(spec.Schemas[schemaName])
-		values = append(values, FieldValue{Path: schemaFieldPathPrefix + schemaName, Text: shared.JSONText(normalizedSchema)})
+		values = append(values, types.FieldValue{Path: schemaFieldPathPrefix + schemaName, Text: shared.JSONText(normalizedSchema)})
 	}
 	return values
 }
@@ -1089,20 +1069,20 @@ func (service *specDiffService) NextVersion(currentVersion string, bump string) 
 }
 
 // bumpedVersionParts applies one bump to the version parts by semver rules.
-func bumpedVersionParts(versionParts SemanticVersionParts, bump string) SemanticVersionParts {
+func bumpedVersionParts(versionParts types.SemanticVersionParts, bump string) types.SemanticVersionParts {
 	switch bump {
 	case designmodels.VersionBumpMajor:
-		return SemanticVersionParts{Major: versionParts.Major + 1}
+		return types.SemanticVersionParts{Major: versionParts.Major + 1}
 	case designmodels.VersionBumpMinor:
-		return SemanticVersionParts{Major: versionParts.Major, Minor: versionParts.Minor + 1}
+		return types.SemanticVersionParts{Major: versionParts.Major, Minor: versionParts.Minor + 1}
 	case designmodels.VersionBumpPatch:
-		return SemanticVersionParts{Major: versionParts.Major, Minor: versionParts.Minor, Patch: versionParts.Patch + 1}
+		return types.SemanticVersionParts{Major: versionParts.Major, Minor: versionParts.Minor, Patch: versionParts.Patch + 1}
 	default:
 		return versionParts
 	}
 }
 
 // formatVersionParts writes the parts back as "vMAJOR.MINOR.PATCH".
-func formatVersionParts(versionParts SemanticVersionParts) string {
+func formatVersionParts(versionParts types.SemanticVersionParts) string {
 	return versionPrefix + strconv.Itoa(versionParts.Major) + "." + strconv.Itoa(versionParts.Minor) + "." + strconv.Itoa(versionParts.Patch)
 }

@@ -7,6 +7,7 @@ import (
 	verifyerrors "harness_cli/internal/apperrors/verifyerrors"
 
 	"harness_cli/internal/apperrors/sharederrors"
+	"harness_cli/internal/types"
 )
 
 // Review F10 (spec S58 §4.9): every agent eval error keeps its exit code, error code and message.
@@ -55,7 +56,7 @@ func TestAgentEvalErrorsKeepTheirContract(t *testing.T) {
 			if sharederrors.ExitCodeFor(testCase.err) != testCase.expectedExitCode {
 				t.Errorf("expected exit code %d, got %d", testCase.expectedExitCode, sharederrors.ExitCodeFor(testCase.err))
 			}
-			var codedError sharederrors.ErrorCoder
+			var codedError types.ErrorCoder
 			if !errors.As(testCase.err, &codedError) || codedError.ErrorCode() != testCase.expectedErrorCode {
 				t.Errorf("expected error code %q, got %v", testCase.expectedErrorCode, codedError)
 			}

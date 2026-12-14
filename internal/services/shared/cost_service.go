@@ -10,13 +10,13 @@ import (
 	"strings"
 	"time"
 
-	"harness_cli/internal/adapters/eventadapters"
 	"harness_cli/internal/apperrors/sharederrors"
 	"harness_cli/internal/cron"
 	"harness_cli/internal/models/designmodels"
 	"harness_cli/internal/models/intakemodels"
 	"harness_cli/internal/models/sharedmodels"
 	"harness_cli/internal/services/lintrules"
+	"harness_cli/internal/types"
 )
 
 // projectionWindow is how far ahead runs are counted: 720 hours, the "month" of the projection.
@@ -25,14 +25,6 @@ const projectionWindow = 720 * time.Hour
 // costTokensPerPricedUnit is the number of tokens a price is quoted for (USD per million tokens).
 const costTokensPerPricedUnit = 1000000.0
 
-// CostService prices model usage and projects a workflow's monthly run cost. It does no I/O and no logging.
-type CostService interface {
-	// PriceUsage returns the USD cost of the tokens in one usage.
-	PriceUsage(usage eventadapters.Usage) (float64, error)
-	// ProjectMonthlyCost returns the expected monthly run cost of a spec.
-	ProjectMonthlyCost(spec *designmodels.WorkflowSpec, intent *intakemodels.IntentContract) (sharedmodels.CostProjection, error)
-}
-
 type costService struct {
 	priceTable sharedmodels.PriceTable
 	clock      func() time.Time
@@ -40,7 +32,7 @@ type costService struct {
 
 // NewCostService decodes and checks the price table once. Pass assets.ModelPricesJSON in production.
 // A nil clock means the real clock.
-func NewCostService(pricingJSON []byte, clock func() time.Time) (CostService, error) {
+func NewCostService(pricingJSON []byte, clock func() time.Time) (types.CostService, error) {
 	priceTable, err := decodePriceTable(pricingJSON)
 	if err != nil {
 		return nil, err
@@ -55,7 +47,7 @@ func NewCostService(pricingJSON []byte, clock func() time.Time) (CostService, er
 }
 
 // PriceUsage turns the tokens of one usage into USD. It ignores usage.CostUSD.
-func (service *costService) PriceUsage(usage eventadapters.Usage) (float64, error) {
+func (service *costService) PriceUsage(usage types.Usage) (float64, error) {
 	// 1. Check the usage itself.
 	if err := guardUsage(usage); err != nil {
 		return 0, err

@@ -5,7 +5,7 @@ import (
 	"strings"
 	"testing"
 
-	intake "harness_cli/internal/services/intake"
+	"harness_cli/internal/types"
 
 	"harness_cli/internal/models/intakemodels"
 	"harness_cli/internal/models/sharedmodels"
@@ -52,7 +52,7 @@ func slotEngineFieldRecipe() *intakemodels.Recipe {
 }
 
 // slotEngineApply applies an answer to the slot with the given id, found through OpenSlots.
-func slotEngineApply(t *testing.T, engine intake.SlotEngine, intent *intakemodels.IntentContract, recipe *intakemodels.Recipe, slotID string, answer sharedmodels.Answer) error {
+func slotEngineApply(t *testing.T, engine types.SlotEngine, intent *intakemodels.IntentContract, recipe *intakemodels.Recipe, slotID string, answer sharedmodels.Answer) error {
 	t.Helper()
 	states := engine.OpenSlots(intent, recipe)
 	return engine.ApplyAnswer(intent, slotEngineFindState(t, states, slotID).Slot, answer)
@@ -237,7 +237,7 @@ func TestOpenSlotsWithNilIntentLeavesEverySlotOpen(t *testing.T) {
 }
 
 // slotEngineStatesAfter returns fresh base states with one state changed.
-func slotEngineStatesAfter(t *testing.T, engine intake.SlotEngine, slotID string, change func(*intakemodels.SlotState)) []intakemodels.SlotState {
+func slotEngineStatesAfter(t *testing.T, engine types.SlotEngine, slotID string, change func(*intakemodels.SlotState)) []intakemodels.SlotState {
 	t.Helper()
 	states := engine.OpenSlots(slotEngineNewIntent(), nil)
 	for position := range states {

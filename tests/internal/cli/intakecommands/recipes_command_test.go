@@ -7,6 +7,7 @@ import (
 	"testing/fstest"
 
 	intakecommands "harness_cli/internal/cli/intakecommands"
+	"harness_cli/internal/types"
 
 	"harness_cli/internal/apperrors/sharederrors"
 	"harness_cli/internal/assets"
@@ -20,14 +21,14 @@ import (
 )
 
 // recipesCommandNewService builds a real recipe service over the embedded recipes and a memory project store.
-func recipesCommandNewService() intake.RecipeService {
+func recipesCommandNewService() types.RecipeService {
 	recipeRepository := intakerepositories.NewRecipeRepository(assets.RecipeFiles, assets.RecipeLibraryDirectory)
 	lockRepository := sharedrepositories.NewLockRepository(storage.NewMemoryFileStore())
 	return intake.NewRecipeService(recipeRepository, lockRepository, testutil.DiscardLogger())
 }
 
 // recipesCommandNewEmptyService builds a recipe service over a library with no recipes.
-func recipesCommandNewEmptyService() intake.RecipeService {
+func recipesCommandNewEmptyService() types.RecipeService {
 	emptyFiles := fstest.MapFS{"recipes/README.md": &fstest.MapFile{Data: []byte("nothing here")}}
 	recipeRepository := intakerepositories.NewRecipeRepository(emptyFiles, "recipes")
 	lockRepository := sharedrepositories.NewLockRepository(storage.NewMemoryFileStore())

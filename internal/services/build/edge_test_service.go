@@ -11,23 +11,9 @@ import (
 	"harness_cli/internal/models/designmodels"
 	"harness_cli/internal/models/sharedmodels"
 	"harness_cli/internal/models/verifymodels"
-	"harness_cli/internal/services/design"
 	"harness_cli/internal/services/shared"
-	"harness_cli/internal/storage"
+	"harness_cli/internal/types"
 )
-
-// EdgeTestService runs the L2 edge tests of the workflow (PRD §10.3).
-type EdgeTestService interface {
-	// RunEdgeTests checks every edge of the spec and returns the L2 layer.
-	// Errors: SpecService.GetSpec errors unchanged; ctx.Err() unchanged.
-	RunEdgeTests(ctx context.Context) (verifymodels.LayerResult, error)
-}
-
-// EdgeTestFileRunner runs one TypeScript test file. S42's *NodeTestFileRunner satisfies it.
-type EdgeTestFileRunner interface {
-	CheckVersion(ctx context.Context) (string, error)
-	RunTestFile(ctx context.Context, testFilePath string) (verifymodels.NodeResult, error)
-}
 
 // EdgeTestDirectory is where the edge tests are written, relative to the project root.
 const EdgeTestDirectory = "tests/edges"
@@ -49,15 +35,9 @@ const (
 	edgeRunAssertionText           = "edge test runs"
 )
 
-// EdgeTestSettings are the knobs of the edge tests. Zero values mean the defaults.
-type EdgeTestSettings struct {
-	SpecPath       string // "" = models.DefaultSpecPath
-	SamplesPerEdge int    // < 1 = DefaultEdgeSamples
-}
-
 // DefaultEdgeTestSettings returns the default settings.
-func DefaultEdgeTestSettings() EdgeTestSettings {
-	return EdgeTestSettings{SpecPath: designmodels.DefaultSpecPath, SamplesPerEdge: DefaultEdgeSamples}
+func DefaultEdgeTestSettings() types.EdgeTestSettings {
+	return types.EdgeTestSettings{SpecPath: designmodels.DefaultSpecPath, SamplesPerEdge: DefaultEdgeSamples}
 }
 
 // EdgeTestFilePath returns "tests/edges/<from>__<to>.test.ts".
@@ -67,21 +47,21 @@ func EdgeTestFilePath(from string, to string) string {
 
 // edgeTestService is the implementation of EdgeTestService.
 type edgeTestService struct {
-	specService      design.SpecService
-	testFileRunner   EdgeTestFileRunner
-	projectFileStore storage.FileStore
-	settings         EdgeTestSettings
+	specService      types.SpecService
+	testFileRunner   types.EdgeTestFileRunner
+	projectFileStore types.FileStore
+	settings         types.EdgeTestSettings
 	logger           *slog.Logger
 }
 
 // NewEdgeTestService builds the L2 edge test service.
 func NewEdgeTestService(
-	specService design.SpecService,
-	testFileRunner EdgeTestFileRunner,
-	projectFileStore storage.FileStore,
-	settings EdgeTestSettings,
+	specService types.SpecService,
+	testFileRunner types.EdgeTestFileRunner,
+	projectFileStore types.FileStore,
+	settings types.EdgeTestSettings,
 	logger *slog.Logger,
-) EdgeTestService {
+) types.EdgeTestService {
 	return &edgeTestService{
 		specService:      specService,
 		testFileRunner:   testFileRunner,
@@ -103,14 +83,14 @@ type edgeCase struct {
 
 // edgeCaseNode is one node of the edge case JSON.
 type edgeCaseNode struct {
-	Kind      string        `json:"kind"`
-	OutSchema string        `json:"out_schema,omitempty"`
-	Inputs    []EdgeBinding `json:"inputs"`
+	Kind      string              `json:"kind"`
+	OutSchema string              `json:"out_schema,omitempty"`
+	Inputs    []types.EdgeBinding `json:"inputs"`
 }
 
 // edgePlan is one edge on its way through the run: the static check, the result so far, and whether to test it.
 type edgePlan struct {
-	compatibility EdgeCompatibility
+	compatibility types.EdgeCompatibility
 	result        verifymodels.EdgeResult
 	testable      bool
 	ran           bool // the test file was run (the runner answered)
@@ -260,7 +240,7 @@ func (service *edgeTestService) writeAndRunOneEdge(ctx context.Context, spec *de
 }
 
 // buildEdgeTestFile puts the edge case JSON into the test template (the one marker is replaced once).
-func (service *edgeTestService) buildEdgeTestFile(spec *designmodels.WorkflowSpec, compatibility EdgeCompatibility) ([]byte, error) {
+func (service *edgeTestService) buildEdgeTestFile(spec *designmodels.WorkflowSpec, compatibility types.EdgeCompatibility) ([]byte, error) {
 	// This cannot fail in practice (the case holds only strings, numbers, lists and maps), but errors are never ignored.
 	caseJSON, err := json.MarshalIndent(service.buildEdgeCase(spec, compatibility), "", "  ")
 	if err != nil {
@@ -270,7 +250,7 @@ func (service *edgeTestService) buildEdgeTestFile(spec *designmodels.WorkflowSpe
 }
 
 // buildEdgeCase collects the producer, the consumer, the nodes their bindings name, and those nodes' schemas.
-func (service *edgeTestService) buildEdgeCase(spec *designmodels.WorkflowSpec, compatibility EdgeCompatibility) edgeCase {
+func (service *edgeTestService) buildEdgeCase(spec *designmodels.WorkflowSpec, compatibility types.EdgeCompatibility) edgeCase {
 	result := edgeCase{
 		SchemaVersion: CurrentEdgeCaseSchemaVersion,
 		From:          compatibility.From,

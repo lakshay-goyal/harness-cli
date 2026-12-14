@@ -7,23 +7,23 @@ import (
 	"testing"
 
 	benchcommands "harness_cli/internal/cli/benchcommands"
+	"harness_cli/internal/types"
 
 	"harness_cli/internal/apperrors/bencherrors"
 	"harness_cli/internal/apperrors/sharederrors"
 	"harness_cli/internal/cli/clitest"
 	"harness_cli/internal/models/benchmodels"
-	"harness_cli/internal/services/bench"
 )
 
 // benchScoreCommandFakeService is a BenchScorecardService that returns a fixed scorecard and remembers the requests.
 type benchScoreCommandFakeService struct {
 	scorecard *benchmodels.Scorecard
 	err       error
-	requests  []bench.ScoreRunRequest
+	requests  []types.ScoreRunRequest
 }
 
 // ScoreRun remembers the request and returns the fixed answer.
-func (service *benchScoreCommandFakeService) ScoreRun(ctx context.Context, request bench.ScoreRunRequest) (*benchmodels.Scorecard, error) {
+func (service *benchScoreCommandFakeService) ScoreRun(ctx context.Context, request types.ScoreRunRequest) (*benchmodels.Scorecard, error) {
 	service.requests = append(service.requests, request)
 	return service.scorecard, service.err
 }
@@ -108,7 +108,7 @@ func TestBenchScoreCommandPrintsScorecard(t *testing.T) {
 		if result.Stdout != benchScoreCommandExpectedExample {
 			t.Errorf("expected:\n%s\ngot:\n%s", benchScoreCommandExpectedExample, result.Stdout)
 		}
-		expectedRequest := bench.ScoreRunRequest{RunDirectory: ".forge-bench/runs/run-20261128T090000-ab12cd"}
+		expectedRequest := types.ScoreRunRequest{RunDirectory: ".forge-bench/runs/run-20261128T090000-ab12cd"}
 		if len(fakeService.requests) != 1 || !reflect.DeepEqual(fakeService.requests[0], expectedRequest) {
 			t.Errorf("expected one request %+v, got %+v", expectedRequest, fakeService.requests)
 		}
@@ -125,7 +125,7 @@ func TestBenchScoreCommandPrintsScorecard(t *testing.T) {
 		if result.ExitCode != 0 {
 			t.Fatalf("expected exit 0, got %d (%s)", result.ExitCode, result.Stderr)
 		}
-		expectedRequest := bench.ScoreRunRequest{RunDirectory: "my runs/r1", TasksDirectory: "my tasks", TaskIDs: []string{"a", "b"}, SkipCitationCheck: true}
+		expectedRequest := types.ScoreRunRequest{RunDirectory: "my runs/r1", TasksDirectory: "my tasks", TaskIDs: []string{"a", "b"}, SkipCitationCheck: true}
 		if len(fakeService.requests) != 1 || !reflect.DeepEqual(fakeService.requests[0], expectedRequest) {
 			t.Errorf("expected one request %+v, got %+v", expectedRequest, fakeService.requests)
 		}

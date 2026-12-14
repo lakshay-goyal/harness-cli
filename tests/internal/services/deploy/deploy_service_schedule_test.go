@@ -7,15 +7,15 @@ import (
 	"time"
 
 	deploy "harness_cli/internal/services/deploy"
+	"harness_cli/internal/types"
 
-	"harness_cli/internal/adapters/deployadapters"
 	"harness_cli/internal/cron"
 	"harness_cli/internal/models/deploymodels"
 	"harness_cli/internal/testutil"
 )
 
 // deployIntervalKey is one calendar interval as text, so a test can compare intervals as a set.
-func deployIntervalKey(interval deployadapters.CalendarInterval) string {
+func deployIntervalKey(interval types.CalendarInterval) string {
 	parts := ""
 	for _, field := range []*int{interval.Month, interval.Day, interval.Weekday, interval.Hour, interval.Minute} {
 		if field == nil {
@@ -38,7 +38,7 @@ func TestPlanScheduleChoosesCalendarOrMinuteTick(t *testing.T) {
 		machineZone         string
 		expectedMode        string
 		expectedIntervals   int
-		expectedIntervalSet []deployadapters.CalendarInterval // nil = only the count is checked
+		expectedIntervalSet []types.CalendarInterval // nil = only the count is checked
 	}{
 		{name: "zones differ (E10)", expression: "0 9 * * *", workflowZone: "Europe/Berlin", machineZone: "America/New_York", expectedMode: deploymodels.ScheduleModeMinuteTick},
 		{name: "both UTC (E11)", expression: "0 9,13,18 * * 1-5", workflowZone: "UTC", machineZone: "UTC", expectedMode: deploymodels.ScheduleModeCalendar, expectedIntervals: 15},
@@ -47,7 +47,7 @@ func TestPlanScheduleChoosesCalendarOrMinuteTick(t *testing.T) {
 		{
 			name: "both day fields restricted (E12)", expression: "0 9 1 * MON", workflowZone: "UTC", machineZone: "UTC",
 			expectedMode: deploymodels.ScheduleModeCalendar, expectedIntervals: 2,
-			expectedIntervalSet: []deployadapters.CalendarInterval{
+			expectedIntervalSet: []types.CalendarInterval{
 				{Day: deployIntPointer(1), Hour: deployIntPointer(9), Minute: deployIntPointer(0)},
 				{Weekday: deployIntPointer(1), Hour: deployIntPointer(9), Minute: deployIntPointer(0)},
 			},
@@ -86,7 +86,7 @@ func TestPlanScheduleChoosesCalendarOrMinuteTick(t *testing.T) {
 }
 
 // deployRequireIntervalSet fails the test unless the intervals hold exactly the expected ones (any order).
-func deployRequireIntervalSet(t *testing.T, intervals []deployadapters.CalendarInterval, expected []deployadapters.CalendarInterval) {
+func deployRequireIntervalSet(t *testing.T, intervals []types.CalendarInterval, expected []types.CalendarInterval) {
 	t.Helper()
 
 	if expected == nil {

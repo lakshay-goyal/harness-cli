@@ -8,6 +8,7 @@ import (
 	"unicode/utf8"
 
 	"harness_cli/internal/apperrors/sharederrors"
+	"harness_cli/internal/types"
 )
 
 // gitCommand is the program name, looked up on PATH.
@@ -41,21 +42,13 @@ const (
 // and git answers about the folder it was given.
 var gitLocalEnvironmentVariables = []string{"GIT_DIR", "GIT_WORK_TREE", "GIT_INDEX_FILE", "GIT_OBJECT_DIRECTORY", "GIT_COMMON_DIR"}
 
-// GitRunner runs the two git commands forge init needs. It holds no business rules (like NodeRunner).
-type GitRunner interface {
-	// IsInsideRepository runs `git rev-parse --is-inside-work-tree` in directory.
-	IsInsideRepository(ctx context.Context, directory string) (bool, error)
-	// InitRepository runs `git init` in directory; a non-zero exit is *sharederrors.ErrGitCommandFailed.
-	InitRepository(ctx context.Context, directory string) error
-}
-
 // processGitRunner is the GitRunner that uses a ProcessRunner.
 type processGitRunner struct {
-	processRunner ProcessRunner
+	processRunner types.ProcessRunner
 }
 
 // NewGitRunner returns a GitRunner that starts git through processRunner.
-func NewGitRunner(processRunner ProcessRunner) GitRunner {
+func NewGitRunner(processRunner types.ProcessRunner) types.GitRunner {
 	return &processGitRunner{processRunner: processRunner}
 }
 
@@ -99,8 +92,8 @@ func (runner *processGitRunner) InitRepository(ctx context.Context, directory st
 }
 
 // runGit starts git with the given arguments in directory, with the time limit and the git environment.
-func (runner *processGitRunner) runGit(ctx context.Context, directory string, arguments ...string) (ProcessResult, error) {
-	return runner.processRunner.Run(ctx, ProcessRequest{
+func (runner *processGitRunner) runGit(ctx context.Context, directory string, arguments ...string) (types.ProcessResult, error) {
+	return runner.processRunner.Run(ctx, types.ProcessRequest{
 		Command:          append([]string{gitCommand}, arguments...),
 		WorkingDirectory: directory,
 		Env:              gitEnvironment(),

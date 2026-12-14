@@ -7,6 +7,7 @@ import (
 	"testing"
 
 	agent "harness_cli/internal/services/agent"
+	"harness_cli/internal/types"
 
 	"harness_cli/internal/adapters/openrouteradapters"
 	"harness_cli/internal/assets"
@@ -17,20 +18,20 @@ import (
 )
 
 // newMemoryAgent builds the agent on a fake model with the fixture's memory and a small context window.
-func newMemoryAgent(t *testing.T, chatClient *testutil.FakeChatClient, fixture memoryFixture, contextWindowTokens int) agent.AgentService {
+func newMemoryAgent(t *testing.T, chatClient *testutil.FakeChatClient, fixture memoryFixture, contextWindowTokens int) types.AgentService {
 	t.Helper()
-	toolbox := agent.NewToolbox(agent.ToolboxDependencies{SavedAnswerService: newTestSavedAnswerService(), MemoryService: fixture.service, Logger: testutil.DiscardLogger()},
-		agent.ToolboxSettings{ProjectDirectory: t.TempDir()})
-	return agent.NewAgentService(agent.AgentDependencies{
+	toolbox := agent.NewToolbox(types.ToolboxDependencies{SavedAnswerService: newTestSavedAnswerService(), MemoryService: fixture.service, Logger: testutil.DiscardLogger()},
+		types.ToolboxSettings{ProjectDirectory: t.TempDir()})
+	return agent.NewAgentService(types.AgentDependencies{
 		ChatClient: chatClient, Tools: toolbox, Logger: testutil.DiscardLogger(), Memory: fixture.service,
 		ContextWindowTokens: contextWindowTokens, CurrentTime: testutil.FixedClock(),
 	})
 }
 
 // toolExchange is one assistant tool call and its result.
-func toolExchange(callID string, toolName string, result string) []openrouteradapters.ChatMessage {
+func toolExchange(callID string, toolName string, result string) []types.ChatMessage {
 	call := testutil.AssistantToolCall(callID, toolName, `{}`).Message
-	return []openrouteradapters.ChatMessage{call, {Role: openrouteradapters.ChatRoleTool, ToolCallID: callID, Content: result}}
+	return []types.ChatMessage{call, {Role: openrouteradapters.ChatRoleTool, ToolCallID: callID, Content: result}}
 }
 
 func TestNewSessionStartsWithTheSavedMemory(t *testing.T) {
@@ -97,7 +98,7 @@ func TestRunTurnSavesAnEpisodeAlsoWhenTheModelFails(t *testing.T) {
 
 func TestClearOldToolResultsKeepsTheNewestAndMemoryResults(t *testing.T) {
 	bigResult := strings.Repeat("x", agent.MinClearedToolResultLength)
-	session := &agent.Session{Messages: []openrouteradapters.ChatMessage{{Role: openrouteradapters.ChatRoleSystem, Content: "system"}}}
+	session := &types.Session{Messages: []types.ChatMessage{{Role: openrouteradapters.ChatRoleSystem, Content: "system"}}}
 	session.Messages = append(session.Messages, toolExchange("old_read", "read_project_file", bigResult)...)
 	session.Messages = append(session.Messages, toolExchange("old_memory", "remember", bigResult)...)
 	session.Messages = append(session.Messages, toolExchange("old_small", "show_spec", "small")...)
@@ -125,14 +126,14 @@ func TestManageContextSummarizesOlderMessagesWithoutSplittingAToolCall(t *testin
 	fixture := newMemoryFixture()
 	chatClient := &testutil.FakeChatClient{Script: []testutil.ScriptedChatCall{{Response: testutil.AssistantText("## Goal\nHN digest")}}}
 	service := newMemoryAgent(t, chatClient, fixture, 8000).(*agent.AgentServiceImpl)
-	session := &agent.Session{ID: "session-1", Model: "model", Messages: []openrouteradapters.ChatMessage{{Role: openrouteradapters.ChatRoleSystem, Content: "system"}}}
+	session := &types.Session{ID: "session-1", Model: "model", Messages: []types.ChatMessage{{Role: openrouteradapters.ChatRoleSystem, Content: "system"}}}
 	for index := 0; index < 12; index++ {
-		session.Messages = append(session.Messages, openrouteradapters.ChatMessage{Role: openrouteradapters.ChatRoleUser, Content: strings.Repeat("words ", 500)})
+		session.Messages = append(session.Messages, types.ChatMessage{Role: openrouteradapters.ChatRoleUser, Content: strings.Repeat("words ", 500)})
 		session.Messages = append(session.Messages, toolExchange("call_"+string(rune('a'+index)), "remember", "saved")...)
 	}
 	messagesBefore := len(session.Messages)
 
-	service.ManageContext(context.Background(), session, &agent.TurnRecord{})
+	service.ManageContext(context.Background(), session, &types.TurnRecord{})
 
 	if len(chatClient.Requests) != 1 || len(chatClient.Requests[0].Tools) != 0 || chatClient.Requests[0].Messages[0].Content != assets.AgentCompactionPrompt {
 		t.Fatalf("summary requests = %+v, want one call with the compaction prompt and no tools", chatClient.Requests)
@@ -155,12 +156,12 @@ func TestManageContextSummarizesOlderMessagesWithoutSplittingAToolCall(t *testin
 func TestManageContextKeepsTheConversationWhenTheSummaryFails(t *testing.T) {
 	chatClient := &testutil.FakeChatClient{Script: []testutil.ScriptedChatCall{{Err: errors.New("provider down")}}}
 	service := newMemoryAgent(t, chatClient, newMemoryFixture(), 8000).(*agent.AgentServiceImpl)
-	session := &agent.Session{Model: "model", Messages: []openrouteradapters.ChatMessage{{Role: openrouteradapters.ChatRoleSystem, Content: "system"}}}
+	session := &types.Session{Model: "model", Messages: []types.ChatMessage{{Role: openrouteradapters.ChatRoleSystem, Content: "system"}}}
 	for index := 0; index < 10; index++ {
-		session.Messages = append(session.Messages, openrouteradapters.ChatMessage{Role: openrouteradapters.ChatRoleUser, Content: strings.Repeat("words ", 500)})
+		session.Messages = append(session.Messages, types.ChatMessage{Role: openrouteradapters.ChatRoleUser, Content: strings.Repeat("words ", 500)})
 	}
 	messagesBefore := len(session.Messages)
-	record := &agent.TurnRecord{}
+	record := &types.TurnRecord{}
 
 	service.ManageContext(context.Background(), session, record)
 	service.ManageContext(context.Background(), session, record)
@@ -174,7 +175,7 @@ func TestManageContextKeepsTheConversationWhenTheSummaryFails(t *testing.T) {
 }
 
 func TestSummaryCutNeverFoldsTheCurrentRequestIntoTheSummary(t *testing.T) {
-	messages := []openrouteradapters.ChatMessage{
+	messages := []types.ChatMessage{
 		{Role: openrouteradapters.ChatRoleSystem, Content: "system"},
 		{Role: openrouteradapters.ChatRoleUser, Content: "earlier request"},
 		{Role: openrouteradapters.ChatRoleAssistant, Content: "earlier answer"},
@@ -208,10 +209,10 @@ func TestRecordEpisodeLeavesOutAPastedSecret(t *testing.T) {
 func TestManageContextDoesNothingWhileTheWindowIsMostlyEmpty(t *testing.T) {
 	chatClient := &testutil.FakeChatClient{}
 	service := newMemoryAgent(t, chatClient, newMemoryFixture(), 0).(*agent.AgentServiceImpl)
-	session := &agent.Session{Messages: append([]openrouteradapters.ChatMessage{{Role: openrouteradapters.ChatRoleSystem, Content: "system"}},
+	session := &types.Session{Messages: append([]types.ChatMessage{{Role: openrouteradapters.ChatRoleSystem, Content: "system"}},
 		toolExchange("call_1", "read_project_file", strings.Repeat("x", 5000))...)}
 
-	service.ManageContext(context.Background(), session, &agent.TurnRecord{})
+	service.ManageContext(context.Background(), session, &types.TurnRecord{})
 
 	if len(chatClient.Requests) != 0 || strings.HasPrefix(session.Messages[2].Content, agent.ClearedToolResultStart) {
 		t.Error("context was managed although the window is mostly empty")
@@ -219,7 +220,7 @@ func TestManageContextDoesNothingWhileTheWindowIsMostlyEmpty(t *testing.T) {
 }
 
 func TestEstimateContextTokensUsesTheProviderCountWhenItIsLarger(t *testing.T) {
-	session := &agent.Session{Messages: []openrouteradapters.ChatMessage{{Content: strings.Repeat("x", 400)}}}
+	session := &types.Session{Messages: []types.ChatMessage{{Content: strings.Repeat("x", 400)}}}
 	if agent.EstimateContextTokens(session) != 100 {
 		t.Errorf("estimate = %d, want 100", agent.EstimateContextTokens(session))
 	}
@@ -231,13 +232,13 @@ func TestEstimateContextTokensUsesTheProviderCountWhenItIsLarger(t *testing.T) {
 
 func TestMemoryToolsReportWhatChangedAndFailWithoutMemory(t *testing.T) {
 	fixture := newMemoryFixture()
-	toolbox := agent.NewToolbox(agent.ToolboxDependencies{MemoryService: fixture.service, Logger: testutil.DiscardLogger()}, agent.ToolboxSettings{ProjectDirectory: t.TempDir()})
+	toolbox := agent.NewToolbox(types.ToolboxDependencies{MemoryService: fixture.service, Logger: testutil.DiscardLogger()}, types.ToolboxSettings{ProjectDirectory: t.TempDir()})
 	arguments := `{"scope":"global","kind":"fact","name":"tone","description":"short answers"}`
 
-	saved := toolbox.Run(context.Background(), agent.ToolCall{Name: "remember", Arguments: arguments}, nil)
-	updated := toolbox.Run(context.Background(), agent.ToolCall{Name: "remember", Arguments: arguments}, nil)
-	forgotten := toolbox.Run(context.Background(), agent.ToolCall{Name: "forget_memory", Arguments: `{"scope":"global","kind":"fact","name":"tone"}`}, nil)
-	withoutMemory := agent.NewToolbox(agent.ToolboxDependencies{Logger: testutil.DiscardLogger()}, agent.ToolboxSettings{}).Run(context.Background(), agent.ToolCall{Name: "remember", Arguments: arguments}, nil)
+	saved := toolbox.Run(context.Background(), types.ToolCall{Name: "remember", Arguments: arguments}, nil)
+	updated := toolbox.Run(context.Background(), types.ToolCall{Name: "remember", Arguments: arguments}, nil)
+	forgotten := toolbox.Run(context.Background(), types.ToolCall{Name: "forget_memory", Arguments: `{"scope":"global","kind":"fact","name":"tone"}`}, nil)
+	withoutMemory := agent.NewToolbox(types.ToolboxDependencies{Logger: testutil.DiscardLogger()}, types.ToolboxSettings{}).Run(context.Background(), types.ToolCall{Name: "remember", Arguments: arguments}, nil)
 
 	if saved.IsError || !strings.HasPrefix(saved.Text, "saved") || updated.IsError || !strings.HasPrefix(updated.Text, "updated") {
 		t.Errorf("remember results = %+v, %+v", saved, updated)

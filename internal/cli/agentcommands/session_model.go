@@ -12,8 +12,7 @@ import (
 
 	"harness_cli/internal/apperrors/agenterrors"
 	"harness_cli/internal/apperrors/sharederrors"
-	"harness_cli/internal/services/agent"
-	"harness_cli/internal/services/shared"
+	"harness_cli/internal/types"
 )
 
 // Timings and sizes of the session screen.
@@ -26,32 +25,17 @@ const (
 	inputPlaceholder     = `Try "every morning, email me a digest of new Hacker News posts about Go"`
 )
 
-// SessionDependencies are what the session screen calls. newTurnContext gives each turn a context the user can
-// cancel with Esc, under the command's own context.
-type SessionDependencies struct {
-	AgentService   agent.AgentService
-	LoginService   shared.LoginService
-	Version        string
-	Folder         string
-	Model          string
-	NewTurnContext func() (context.Context, context.CancelFunc)
-	MemoryService  agent.MemoryService // nil: /memory says memory is off
-	ReflectOnExit  bool
-}
-
 // Messages the screen sends to itself.
 type (
 	spinnerTickMessage struct{}
-	// PrintDoneMessage tells the screen the queued output has been printed.
-	PrintDoneMessage struct{}
 )
 
 // SessionModel is the whole state of the session screen. Only Update changes it.
 type SessionModel struct {
-	Dependencies SessionDependencies
+	Dependencies types.SessionDependencies
 	styles       sessionStyles
 	Sender       *MessageSender
-	Session      *agent.Session
+	Session      *types.Session
 	Input        textarea.Model
 	width        int
 	LoggedIn     bool
@@ -62,9 +46,9 @@ type SessionModel struct {
 	spinnerFrame  int
 	reasoning     strings.Builder
 	streamedText  strings.Builder
-	runningTool   *agent.ToolCall
+	runningTool   *types.ToolCall
 	subEvents     []string
-	Usage         agent.SessionUsage
+	Usage         types.SessionUsage
 
 	Question   *questionPanel
 	LoginInput *textinput.Model
@@ -88,7 +72,7 @@ type SessionModel struct {
 }
 
 // NewSessionModel builds the screen and queues the welcome header.
-func NewSessionModel(dependencies SessionDependencies, sender *MessageSender) *SessionModel {
+func NewSessionModel(dependencies types.SessionDependencies, sender *MessageSender) *SessionModel {
 	model := &SessionModel{
 		Dependencies: dependencies,
 		styles:       newSessionStyles(),
@@ -149,16 +133,16 @@ func (model *SessionModel) Route(message tea.Msg) tea.Cmd {
 		return model.handleKey(typed)
 	case spinnerTickMessage:
 		return model.handleSpinnerTick()
-	case PrintDoneMessage:
+	case types.PrintDoneMessage:
 		model.printInFlight = false
 		return nil
-	case TurnFinishedMessage:
+	case types.TurnFinishedMessage:
 		return model.handleTurnFinished(typed.Err)
-	case LoginFinishedMessage:
+	case types.LoginFinishedMessage:
 		return model.handleLoginFinished(typed)
-	case ReflectionFinishedMessage:
+	case types.ReflectionFinishedMessage:
 		return model.handleReflectionFinished(typed)
-	case CompactionFinishedMessage:
+	case types.CompactionFinishedMessage:
 		return model.handleCompactionFinished(typed)
 	default:
 		return model.routeAgentMessage(message)
@@ -168,24 +152,24 @@ func (model *SessionModel) Route(message tea.Msg) tea.Cmd {
 // routeAgentMessage handles what the agent's goroutine reports while a turn runs.
 func (model *SessionModel) routeAgentMessage(message tea.Msg) tea.Cmd {
 	switch typed := message.(type) {
-	case ReasoningDeltaMessage:
+	case types.ReasoningDeltaMessage:
 		model.reasoning.WriteString(typed.Text)
 	case textDeltaMessage:
 		model.commitReasoning()
 		model.streamedText.WriteString(typed.Text)
-	case ModelCallFinishedMessage:
+	case types.ModelCallFinishedMessage:
 		model.commitStreams()
 		model.Usage = typed.Usage
-	case ToolStartedMessage:
+	case types.ToolStartedMessage:
 		model.commitStreams()
 		call := typed.Call
 		model.runningTool = &call
 		model.subEvents = nil
-	case ToolFinishedMessage:
+	case types.ToolFinishedMessage:
 		model.handleToolFinished(typed.Call, typed.Result)
-	case SubEventMessage:
+	case types.SubEventMessage:
 		model.addSubEvent(typed.Line)
-	case QuestionMessage:
+	case types.QuestionMessage:
 		model.commitStreams()
 		model.Question = newQuestionPanel(typed.Question, typed.Reply, model.width)
 	default:
@@ -216,7 +200,7 @@ func spinnerTick() tea.Cmd {
 }
 
 // handleToolFinished keeps the call and its result in the scrollback with a green or red bullet.
-func (model *SessionModel) handleToolFinished(call agent.ToolCall, result agent.ToolResult) {
+func (model *SessionModel) handleToolFinished(call types.ToolCall, result types.ToolResult) {
 	bullet := model.styles.bulletDone
 	if result.IsError {
 		bullet = model.styles.bulletError
@@ -278,7 +262,7 @@ func (model *SessionModel) closeQuestion() {
 	if model.Question == nil {
 		return
 	}
-	model.Question.reply <- QuestionReply{Err: sharederrors.NewErrPromptInputClosed(model.Question.question.ID)}
+	model.Question.reply <- types.QuestionReply{Err: sharederrors.NewErrPromptInputClosed(model.Question.question.ID)}
 	model.Question = nil
 }
 
@@ -317,5 +301,5 @@ func (model *SessionModel) flushOutput() tea.Cmd {
 	text := strings.Join(model.PendingOutput, "\n\n") + "\n"
 	model.PendingOutput = nil
 	model.printInFlight = true
-	return tea.Sequence(tea.Println(text), func() tea.Msg { return PrintDoneMessage{} })
+	return tea.Sequence(tea.Println(text), func() tea.Msg { return types.PrintDoneMessage{} })
 }

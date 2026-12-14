@@ -5,7 +5,7 @@ import (
 	"errors"
 	"strings"
 
-	"harness_cli/internal/adapters/processadapters"
+	"harness_cli/internal/types"
 )
 
 // CrontabBackupFile is where, inside the Forge folder, the crontab text before the last change is kept.
@@ -32,12 +32,12 @@ const (
 // crontabDeployer installs entries as a managed block in the user's crontab.
 type crontabDeployer struct {
 	crontabCommand string
-	processRunner  processadapters.ProcessRunner
+	processRunner  types.ProcessRunner
 	backupPath     string
 }
 
 // NewCrontabDeployer returns the crontab Deployer. backupPath is absolute; the backup is written with mode 0600.
-func NewCrontabDeployer(crontabCommand string, processRunner processadapters.ProcessRunner, backupPath string) Deployer {
+func NewCrontabDeployer(crontabCommand string, processRunner types.ProcessRunner, backupPath string) types.Deployer {
 	return &crontabDeployer{crontabCommand: crontabCommand, processRunner: processRunner, backupPath: backupPath}
 }
 
@@ -47,7 +47,7 @@ func (deployer *crontabDeployer) Name() string {
 }
 
 // Install reads the crontab, puts the entry's block in it, backs up the old text and writes the new text.
-func (deployer *crontabDeployer) Install(ctx context.Context, entry SchedulerEntry) error {
+func (deployer *crontabDeployer) Install(ctx context.Context, entry types.SchedulerEntry) error {
 	block, err := RenderCrontabBlock(entry)
 	if err != nil {
 		return err
@@ -91,7 +91,7 @@ func (deployer *crontabDeployer) readCrontab(ctx context.Context) (string, error
 }
 
 // isNoCrontabAnswer reports whether `crontab -l` said the user has no crontab yet.
-func isNoCrontabAnswer(result processadapters.ProcessResult) bool {
+func isNoCrontabAnswer(result types.ProcessResult) bool {
 	return result.ExitCode == crontabNoCrontabExitCode && strings.Contains(string(result.Stderr), crontabNoCrontabText)
 }
 
@@ -108,7 +108,7 @@ func (deployer *crontabDeployer) backUpAndWrite(ctx context.Context, currentCron
 
 // RenderCrontabBlock returns the managed block of an entry: the BEGIN marker, one crontab line and the END marker,
 // each ending with a newline. Every path and value is single-quoted with % escaped, so cron and the shell read it as is.
-func RenderCrontabBlock(entry SchedulerEntry) (string, error) {
+func RenderCrontabBlock(entry types.SchedulerEntry) (string, error) {
 	if err := CheckSchedulerEntry(entry); err != nil {
 		return "", err
 	}

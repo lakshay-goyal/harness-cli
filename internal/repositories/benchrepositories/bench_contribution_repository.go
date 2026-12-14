@@ -8,7 +8,7 @@ import (
 	"harness_cli/internal/models/benchmodels"
 	"harness_cli/internal/models/sharedmodels"
 	"harness_cli/internal/repositories/sharedrepositories"
-	"harness_cli/internal/storage"
+	"harness_cli/internal/types"
 )
 
 // BenchContributionsDirectory is the folder under FORGE_DIR that holds every draft contribution.
@@ -22,28 +22,12 @@ func BenchContributionFilePath(taskID string, fileName string) string {
 	return path.Join(BenchContributionsDirectory, taskID, fileName)
 }
 
-// BenchContributionRepository writes the draft files of one contribution. Load and save only, no logging.
-type BenchContributionRepository interface {
-	// ContributionRecordExists reports whether contribution.json of the draft is on disk.
-	ContributionRecordExists(taskID string) (bool, error)
-	// SaveTaskFile writes task.yaml (yaml.v3, indent 2) with one atomic write.
-	SaveTaskFile(task *benchmodels.BenchTask) error
-	// SavePersonaFile writes persona.yaml with one atomic write.
-	SavePersonaFile(taskID string, persona *sharedmodels.Persona) error
-	// SaveContributionRecord writes contribution.json as indented JSON with a trailing newline.
-	SaveContributionRecord(record *benchmodels.BenchContribution) error
-	// DeleteDraftFiles removes the three YAML files and the record; it tries all and returns the first error.
-	DeleteDraftFiles(taskID string) error
-	// ContributionFolder is the store root joined with the draft folder, for messages.
-	ContributionFolder(taskID string) string
-}
-
 type benchContributionRepository struct {
-	fileStore storage.FileStore
+	fileStore types.FileStore
 }
 
 // NewBenchContributionRepository creates a BenchContributionRepository on top of any FileStore.
-func NewBenchContributionRepository(fileStore storage.FileStore) BenchContributionRepository {
+func NewBenchContributionRepository(fileStore types.FileStore) types.BenchContributionRepository {
 	return &benchContributionRepository{fileStore: fileStore}
 }
 

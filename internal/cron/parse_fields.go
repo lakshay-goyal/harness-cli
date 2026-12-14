@@ -6,6 +6,7 @@ import (
 	"strings"
 
 	"harness_cli/internal/apperrors/sharederrors"
+	"harness_cli/internal/types"
 )
 
 // fieldBounds describes one of the five cron fields.
@@ -34,29 +35,29 @@ const maxDigitsInNumber = 2
 
 // parseCronFields reads the five fields of a classic cron expression.
 // The words slice must hold exactly five words.
-func parseCronFields(expression string, words []string) (Schedule, error) {
+func parseCronFields(expression string, words []string) (types.Schedule, error) {
 	minutes, err := parseField(expression, words[0], minuteBounds)
 	if err != nil {
-		return Schedule{}, err
+		return types.Schedule{}, err
 	}
 	hours, err := parseField(expression, words[1], hourBounds)
 	if err != nil {
-		return Schedule{}, err
+		return types.Schedule{}, err
 	}
 	daysOfMonth, err := parseField(expression, words[2], dayOfMonthBounds)
 	if err != nil {
-		return Schedule{}, err
+		return types.Schedule{}, err
 	}
 	months, err := parseField(expression, words[3], monthBounds)
 	if err != nil {
-		return Schedule{}, err
+		return types.Schedule{}, err
 	}
 	daysOfWeek, err := parseField(expression, words[4], dayOfWeekBounds)
 	if err != nil {
-		return Schedule{}, err
+		return types.Schedule{}, err
 	}
 
-	schedule := Schedule{
+	schedule := types.Schedule{
 		Expression:           expression,
 		Form:                 FormCron,
 		Canonical:            strings.ToUpper(strings.Join(words, " ")),
@@ -69,7 +70,7 @@ func parseCronFields(expression string, words []string) (Schedule, error) {
 		DayOfWeekRestricted:  !strings.HasPrefix(words[4], "*"),
 	}
 	if err := GuardScheduleCanFire(schedule); err != nil {
-		return Schedule{}, err
+		return types.Schedule{}, err
 	}
 	return schedule, nil
 }

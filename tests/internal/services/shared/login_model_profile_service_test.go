@@ -4,6 +4,7 @@ import (
 	"testing"
 
 	shared "harness_cli/internal/services/shared"
+	"harness_cli/internal/types"
 
 	"harness_cli/internal/assets"
 	"harness_cli/internal/models/sharedmodels"
@@ -13,7 +14,7 @@ import (
 )
 
 // newLoginModelTestService builds the wrap around the real embedded profiles, with credentials on their own store.
-func newLoginModelTestService(t *testing.T, savedCredentials *sharedmodels.Credentials) shared.ProfileService {
+func newLoginModelTestService(t *testing.T, savedCredentials *sharedmodels.Credentials) types.ProfileService {
 	t.Helper()
 
 	credentialsStore := storage.NewMemoryFileStore()

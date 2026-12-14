@@ -6,6 +6,7 @@ import (
 	"testing"
 
 	intake "harness_cli/internal/services/intake"
+	"harness_cli/internal/types"
 
 	"harness_cli/internal/apperrors/intakeerrors"
 	"harness_cli/internal/models/intakemodels"
@@ -15,7 +16,7 @@ import (
 )
 
 // newTestSavedAnswerService builds the service on the given store.
-func newTestSavedAnswerService(fileStore storage.FileStore) intake.SavedAnswerService {
+func newTestSavedAnswerService(fileStore types.FileStore) types.SavedAnswerService {
 	return intake.NewSavedAnswerService(intakerepositories.NewSavedAnswersRepository(fileStore), testutil.DiscardLogger(), testutil.FixedClock())
 }
 

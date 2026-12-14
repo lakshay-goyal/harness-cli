@@ -5,6 +5,7 @@ import (
 	"testing"
 
 	config "harness_cli/internal/config"
+	"harness_cli/internal/types"
 
 	"harness_cli/internal/apperrors/sharederrors"
 )
@@ -26,17 +27,17 @@ func TestLoadCoreConfigUsesDefaultsForUnsetOrEmptyValues(t *testing.T) {
 		scriptPath     string
 		builderModel   string
 		helperModel    string
-		expectedConfig config.CoreConfig
+		expectedConfig types.CoreConfig
 	}{
 		{
 			name:           "nothing set gives every default",
-			expectedConfig: config.CoreConfig{Core: "sidecar-ts", ScriptPath: "", BuilderModel: "claude-opus-5-5", HelperModel: "claude-haiku-5-5"},
+			expectedConfig: types.CoreConfig{Core: "sidecar-ts", ScriptPath: "", BuilderModel: "claude-opus-5-5", HelperModel: "claude-haiku-5-5"},
 		},
 		{
 			name:           "an empty builder model gives the default (E17)",
 			core:           "sidecar-py",
 			helperModel:    "claude-x-helper",
-			expectedConfig: config.CoreConfig{Core: "sidecar-py", ScriptPath: "", BuilderModel: config.DefaultBuilderModel, HelperModel: "claude-x-helper"},
+			expectedConfig: types.CoreConfig{Core: "sidecar-py", ScriptPath: "", BuilderModel: config.DefaultBuilderModel, HelperModel: "claude-x-helper"},
 		},
 		{
 			name:           "set values come back unchanged",
@@ -44,13 +45,13 @@ func TestLoadCoreConfigUsesDefaultsForUnsetOrEmptyValues(t *testing.T) {
 			scriptPath:     "testdata/my script.json",
 			builderModel:   "claude-x",
 			helperModel:    "claude-y",
-			expectedConfig: config.CoreConfig{Core: config.CoreScripted, ScriptPath: "testdata/my script.json", BuilderModel: "claude-x", HelperModel: "claude-y"},
+			expectedConfig: types.CoreConfig{Core: config.CoreScripted, ScriptPath: "testdata/my script.json", BuilderModel: "claude-x", HelperModel: "claude-y"},
 		},
 		{
 			name:           "models are not trimmed (E31)",
 			builderModel:   " claude-x ",
 			helperModel:    "claude-y ",
-			expectedConfig: config.CoreConfig{Core: config.DefaultCore, ScriptPath: "", BuilderModel: " claude-x ", HelperModel: "claude-y "},
+			expectedConfig: types.CoreConfig{Core: config.DefaultCore, ScriptPath: "", BuilderModel: " claude-x ", HelperModel: "claude-y "},
 		},
 	}
 

@@ -8,13 +8,14 @@ import (
 	"harness_cli/internal/services/design"
 	"harness_cli/internal/storage"
 	"harness_cli/internal/testutil"
+	"harness_cli/internal/types"
 )
 
 // Test helpers copied from the design package tests, because a test can only use helpers of its own package.
 
 // specDiagramFakeSpecService is a real SpecService whose SpecHash can be made to fail.
 type specDiagramFakeSpecService struct {
-	design.SpecService
+	types.SpecService
 	hashError error
 }
 
@@ -30,7 +31,7 @@ func (service *specDiagramFakeSpecService) SpecHash(spec *designmodels.WorkflowS
 const testSpecPath = "spec.yaml"
 
 // newTestSpecService builds a real spec service on top of any FileStore.
-func newTestSpecService(fileStore storage.FileStore) design.SpecService {
+func newTestSpecService(fileStore types.FileStore) types.SpecService {
 	specRepository := designrepositories.NewSpecRepository(fileStore)
 	return design.NewSpecService(specRepository, testutil.DiscardLogger())
 }

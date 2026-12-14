@@ -3,7 +3,7 @@ package testutil
 import (
 	"strings"
 
-	"harness_cli/internal/adapters/eventadapters"
+	"harness_cli/internal/types"
 )
 
 // Text the fake redactor writes in place of a secret, and the broken text it returns on request.
@@ -15,13 +15,13 @@ const (
 // RecordingEventSink keeps every event it is given. When FailOnCall > 0, that call (1-based)
 // returns ErrDiskFull and the event is not kept.
 type RecordingEventSink struct {
-	Events     []eventadapters.Event
+	Events     []types.Event
 	FailOnCall int
 	calls      int
 }
 
 // Emit keeps the event, or fails on the call named by FailOnCall.
-func (sink *RecordingEventSink) Emit(event eventadapters.Event) error {
+func (sink *RecordingEventSink) Emit(event types.Event) error {
 	sink.calls++
 	if sink.FailOnCall > 0 && sink.calls == sink.FailOnCall {
 		return ErrDiskFull

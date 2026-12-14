@@ -18,6 +18,7 @@ import (
 	"harness_cli/internal/cli/sharedcommands"
 	"harness_cli/internal/cli/simulatecommands"
 	"harness_cli/internal/cli/verifycommands"
+	"harness_cli/internal/types"
 )
 
 // NewRootCommand builds the `forge` command and registers every sub-command.
@@ -100,7 +101,7 @@ func NewRootCommand(application *app.App) *cobra.Command {
 	// help shows only `forge` and `forge login`.
 	hideEveryCommandExcept(rootCommand, "login")
 	rootCommand.CompletionOptions.DisableDefaultCmd = true
-	agentcommands.AttachSession(rootCommand, agentcommands.SessionServices{
+	agentcommands.AttachSession(rootCommand, types.SessionServices{
 		AgentService: application.AgentService, LoginService: application.LoginService,
 		EventObserver: application.EventObserver, Model: application.AgentModel,
 		ProjectDirectory: application.AbsoluteProjectDirectory,

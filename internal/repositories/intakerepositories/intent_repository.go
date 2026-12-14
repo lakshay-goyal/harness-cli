@@ -12,7 +12,7 @@ import (
 	"harness_cli/internal/apperrors/intakeerrors"
 	"harness_cli/internal/models/intakemodels"
 	"harness_cli/internal/repositories/sharedrepositories"
-	"harness_cli/internal/storage"
+	"harness_cli/internal/types"
 )
 
 // intentFileName is where the intent contract lives inside the forge folder.
@@ -24,16 +24,6 @@ const decodeReasonControlReplacement = "?"
 
 // judgeShorthandPattern matches the PRD §7.1 short form `judge(<rubric>)`; the outer parentheses hold the rubric.
 var judgeShorthandPattern = regexp.MustCompile(`^judge\((.*)\)$`)
-
-// IntentRepository saves and loads intent.yaml.
-type IntentRepository interface {
-	SaveIntent(intent *intakemodels.IntentContract) error
-	// FindIntent returns an fs.ErrNotExist error when there is no file, and an *IntentDecodeError when it is malformed.
-	FindIntent() (*intakemodels.IntentContract, error)
-	IntentExists() (bool, error)
-	// StorageLocation is the full location of intent.yaml (used in messages).
-	StorageLocation() string
-}
 
 // IntentDecodeError says intent.yaml is not a valid intent document. Err is the decoder's or converter's reason.
 type IntentDecodeError struct {
@@ -89,11 +79,11 @@ type intentFileDocument struct {
 }
 
 type intentRepository struct {
-	fileStore storage.FileStore
+	fileStore types.FileStore
 }
 
 // NewIntentRepository creates an IntentRepository on top of any FileStore.
-func NewIntentRepository(fileStore storage.FileStore) IntentRepository {
+func NewIntentRepository(fileStore types.FileStore) types.IntentRepository {
 	return &intentRepository{fileStore: fileStore}
 }
 

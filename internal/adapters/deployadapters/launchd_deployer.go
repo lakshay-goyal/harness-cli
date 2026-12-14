@@ -12,7 +12,7 @@ import (
 	"strconv"
 	"strings"
 
-	"harness_cli/internal/adapters/processadapters"
+	"harness_cli/internal/types"
 )
 
 // launchdPlistPermission lets launchd read the agent file; it is owned by the user (S51 D09).
@@ -44,13 +44,13 @@ const launchdPlistFooter = "</dict>\n</plist>\n"
 // launchdDeployer installs entries as launchd user agents.
 type launchdDeployer struct {
 	launchctlCommand      string
-	processRunner         processadapters.ProcessRunner
+	processRunner         types.ProcessRunner
 	launchAgentsDirectory string
 	userID                int
 }
 
 // NewLaunchdDeployer returns the launchd Deployer for the user's gui/<uid> domain.
-func NewLaunchdDeployer(launchctlCommand string, processRunner processadapters.ProcessRunner, launchAgentsDirectory string, userID int) Deployer {
+func NewLaunchdDeployer(launchctlCommand string, processRunner types.ProcessRunner, launchAgentsDirectory string, userID int) types.Deployer {
 	return &launchdDeployer{
 		launchctlCommand:      launchctlCommand,
 		processRunner:         processRunner,
@@ -65,7 +65,7 @@ func (deployer *launchdDeployer) Name() string {
 }
 
 // Install writes <LaunchAgents>/<id>.plist, unloads any old agent with that label and loads the new one.
-func (deployer *launchdDeployer) Install(ctx context.Context, entry SchedulerEntry) error {
+func (deployer *launchdDeployer) Install(ctx context.Context, entry types.SchedulerEntry) error {
 	plist, err := RenderLaunchdPlist(entry)
 	if err != nil {
 		return err
@@ -128,7 +128,7 @@ func (deployer *launchdDeployer) plistPath(entryID string) string {
 }
 
 // RenderLaunchdPlist returns the entry's launchd agent file (§4.2 key order, every string XML-escaped).
-func RenderLaunchdPlist(entry SchedulerEntry) ([]byte, error) {
+func RenderLaunchdPlist(entry types.SchedulerEntry) ([]byte, error) {
 	if err := CheckSchedulerEntry(entry); err != nil {
 		return nil, err
 	}
@@ -164,7 +164,7 @@ func plistEnvironment(environment []string) string {
 }
 
 // plistSchedule renders StartInterval 60 for minute_tick, else one StartCalendarInterval dict per interval.
-func plistSchedule(entry SchedulerEntry) string {
+func plistSchedule(entry types.SchedulerEntry) string {
 	if entry.ScheduleMode == minuteTickScheduleMode {
 		return "  <key>StartInterval</key><integer>" + strconv.Itoa(launchdMinuteTickSeconds) + "</integer>\n"
 	}
@@ -178,7 +178,7 @@ func plistSchedule(entry SchedulerEntry) string {
 }
 
 // plistCalendarInterval renders one interval with its keys in the order Month, Day, Weekday, Hour, Minute.
-func plistCalendarInterval(interval CalendarInterval) string {
+func plistCalendarInterval(interval types.CalendarInterval) string {
 	var dict strings.Builder
 	dict.WriteString("<dict>")
 	dict.WriteString(plistOptionalInteger("Month", interval.Month))

@@ -7,7 +7,7 @@ import (
 	"strings"
 
 	"harness_cli/internal/models/sharedmodels"
-	"harness_cli/internal/storage"
+	"harness_cli/internal/types"
 )
 
 const (
@@ -21,22 +21,6 @@ const profileFileExtension = ".yaml"
 
 // overrideSourcePrefix is how messages name the override folder: the forge folder is always called .forge there.
 const overrideSourcePrefix = ".forge/"
-
-// ProfileRepository loads agent profiles, their system prompts and the tool catalog.
-type ProfileRepository interface {
-	// FindProfile returns the override in .forge/profiles/ if there is one, else the embedded profile.
-	// When neither exists the error matches fs.ErrNotExist.
-	FindProfile(name string) (*sharedmodels.AgentProfile, error)
-	// ListProfiles returns the seven profiles in name order, each loaded like FindProfile.
-	ListProfiles() ([]sharedmodels.AgentProfile, error)
-	// ListOverrideFileNames returns the *.yaml file names directly inside .forge/profiles/, sorted.
-	ListOverrideFileNames() ([]string, error)
-	// FindSystemPrompt returns a profile's prompt text: an override profile's prompt is read from
-	// .forge/profiles/ first, then from the embedded files; an embedded profile's only from the embedded files.
-	FindSystemPrompt(profile sharedmodels.AgentProfile) (string, error)
-	// FindToolCatalog returns the embedded tool catalog (profiles/tools.yaml).
-	FindToolCatalog() (*sharedmodels.ToolCatalog, error)
-}
 
 // ProfileDecodeError means a profile or catalog file exists but is not valid YAML for its model.
 type ProfileDecodeError struct {
@@ -63,12 +47,12 @@ func ProfileSourceText(source string, name string) string {
 }
 
 type profileRepository struct {
-	forgeFileStore storage.FileStore
+	forgeFileStore types.FileStore
 	embeddedFiles  fs.FS
 }
 
 // NewProfileRepository reads overrides through forgeFileStore and defaults from embeddedFiles (assets.ProfileFiles).
-func NewProfileRepository(forgeFileStore storage.FileStore, embeddedFiles fs.FS) ProfileRepository {
+func NewProfileRepository(forgeFileStore types.FileStore, embeddedFiles fs.FS) types.ProfileRepository {
 	return &profileRepository{forgeFileStore: forgeFileStore, embeddedFiles: embeddedFiles}
 }
 

@@ -10,6 +10,7 @@ import (
 	"testing"
 
 	verifycommands "harness_cli/internal/cli/verifycommands"
+	"harness_cli/internal/types"
 
 	"harness_cli/internal/apperrors/sharederrors"
 	"harness_cli/internal/apperrors/verifyerrors"
@@ -26,9 +27,9 @@ const verifyFixCommandBlockedPath = "reports/blocked-2026-11-28T09-00.json"
 
 // verifyFixCommandFakeFixLoopService returns a fixed fix loop outcome and error and remembers every request.
 type verifyFixCommandFakeFixLoopService struct {
-	outcome          verify.FixLoopOutcome
+	outcome          types.FixLoopOutcome
 	err              error
-	receivedRequests []verify.FixLoopRequest
+	receivedRequests []types.FixLoopRequest
 	receivedMarks    []any
 	untilGreenCalls  int
 }
@@ -40,7 +41,7 @@ func (service *verifyFixCommandFakeFixLoopService) VerifyUntilGreen(ctx context.
 }
 
 // RunFixLoop remembers the request and the context mark and returns the fixed answer.
-func (service *verifyFixCommandFakeFixLoopService) RunFixLoop(ctx context.Context, request verify.FixLoopRequest) (verify.FixLoopOutcome, error) {
+func (service *verifyFixCommandFakeFixLoopService) RunFixLoop(ctx context.Context, request types.FixLoopRequest) (types.FixLoopOutcome, error) {
 	service.receivedRequests = append(service.receivedRequests, request)
 	var mark any
 	if ctx != nil {
@@ -51,8 +52,8 @@ func (service *verifyFixCommandFakeFixLoopService) RunFixLoop(ctx context.Contex
 }
 
 // verifyFixCommandRepairedOutcome is a passing last run after the given tries, out of 3 tries and 200000 tokens.
-func verifyFixCommandRepairedOutcome(triesUsed int, tokensUsed int) verify.FixLoopOutcome {
-	return verify.FixLoopOutcome{
+func verifyFixCommandRepairedOutcome(triesUsed int, tokensUsed int) types.FixLoopOutcome {
+	return types.FixLoopOutcome{
 		Verify:      verifyCommandOutcome(true),
 		TriesUsed:   triesUsed,
 		MaxTries:    3,
@@ -62,7 +63,7 @@ func verifyFixCommandRepairedOutcome(triesUsed int, tokensUsed int) verify.FixLo
 }
 
 // verifyFixCommandBlockedOutcome is a failing last run with a saved blocked report and its ErrFixBudgetExhausted.
-func verifyFixCommandBlockedOutcome(stopReason string, triesUsed int, tokensUsed int) (verify.FixLoopOutcome, error) {
+func verifyFixCommandBlockedOutcome(stopReason string, triesUsed int, tokensUsed int) (types.FixLoopOutcome, error) {
 	verifyOutcome := verifyCommandOutcome(false)
 	verifyOutcome.Report.Verdict = verifymodels.VerdictFail
 	blockedReport := &verifymodels.BlockedReport{
@@ -70,7 +71,7 @@ func verifyFixCommandBlockedOutcome(stopReason string, triesUsed int, tokensUsed
 		NodeID: "draft", Layer: verifymodels.LayerL1, Assertion: "out.text.length <= 280", TriesUsed: triesUsed, MaxTries: 3,
 		TokensUsed: tokensUsed, TokenBudget: 200000, LastVerifyReportPath: verifyOutcome.ReportPath,
 	}
-	outcome := verify.FixLoopOutcome{
+	outcome := types.FixLoopOutcome{
 		Verify: verifyOutcome, Blocked: blockedReport, BlockedReportPath: verifyFixCommandBlockedPath,
 		TriesUsed: triesUsed, MaxTries: 3, TokensUsed: tokensUsed, TokenBudget: 200000,
 	}
@@ -79,7 +80,7 @@ func verifyFixCommandBlockedOutcome(stopReason string, triesUsed int, tokensUsed
 }
 
 // verifyFixCommandS54Text is what S54's command prints for the outcome: the expected start of every text output.
-func verifyFixCommandS54Text(t *testing.T, verifyOutcome verify.VerifyOutcome, arguments ...string) string {
+func verifyFixCommandS54Text(t *testing.T, verifyOutcome types.VerifyOutcome, arguments ...string) string {
 	t.Helper()
 	verifyService := &verifyCommandFakeService{outcome: verifyOutcome}
 	return clitest.RunCommand(t, verifycommands.NewVerifyCommand(verifyService), "", arguments...).Stdout
@@ -87,7 +88,7 @@ func verifyFixCommandS54Text(t *testing.T, verifyOutcome verify.VerifyOutcome, a
 
 // verifyFixCommandExecute runs a fresh command and returns its stdout and the raw error, so a test can read the
 // typed error's field.
-func verifyFixCommandExecute(t *testing.T, verifyService verify.VerifyService, fixLoopService verify.FixLoopService, arguments ...string) (string, error) {
+func verifyFixCommandExecute(t *testing.T, verifyService types.VerifyService, fixLoopService types.FixLoopService, arguments ...string) (string, error) {
 	t.Helper()
 	command := verifycommands.NewVerifyCommandWithFixLoop(verifyService, fixLoopService)
 	var standardOutput, errorOutput bytes.Buffer
@@ -122,14 +123,14 @@ func TestVerifyCommandWithFixBudgetPrintsTheFixLine(t *testing.T) {
 		flagCases := []struct {
 			name            string
 			arguments       []string
-			expectedRequest verify.FixLoopRequest
+			expectedRequest types.FixLoopRequest
 		}{
-			{name: "flag not set", arguments: []string{}, expectedRequest: verify.FixLoopRequest{MaxTries: verify.UseConfiguredFixTries}},
-			{name: "fix budget 2", arguments: []string{"--fix-budget", "2"}, expectedRequest: verify.FixLoopRequest{MaxTries: 2}},
+			{name: "flag not set", arguments: []string{}, expectedRequest: types.FixLoopRequest{MaxTries: verify.UseConfiguredFixTries}},
+			{name: "fix budget 2", arguments: []string{"--fix-budget", "2"}, expectedRequest: types.FixLoopRequest{MaxTries: 2}},
 			{
 				name:            "with S54 flags",
 				arguments:       []string{"--layer", "L3", "--k", "5", "--full", "--fix-budget", "4"},
-				expectedRequest: verify.FixLoopRequest{Verify: requests.VerifyRequest{TopLayer: "L3", K: 5, Full: true}, MaxTries: 4},
+				expectedRequest: types.FixLoopRequest{Verify: requests.VerifyRequest{TopLayer: "L3", K: 5, Full: true}, MaxTries: 4},
 			},
 		}
 		for _, flagCase := range flagCases {
@@ -142,7 +143,7 @@ func TestVerifyCommandWithFixBudgetPrintsTheFixLine(t *testing.T) {
 				if result.ExitCode != sharederrors.ExitCodeSuccess {
 					t.Fatalf("expected success, got exit %d and %q", result.ExitCode, result.Stderr)
 				}
-				if !reflect.DeepEqual(fixLoopService.receivedRequests, []verify.FixLoopRequest{flagCase.expectedRequest}) {
+				if !reflect.DeepEqual(fixLoopService.receivedRequests, []types.FixLoopRequest{flagCase.expectedRequest}) {
 					t.Errorf("expected one request %+v, got %+v", flagCase.expectedRequest, fixLoopService.receivedRequests)
 				}
 				if len(verifyService.receivedRequests) != 0 || fixLoopService.untilGreenCalls != 0 {
@@ -239,7 +240,7 @@ func TestVerifyCommandReadsFixBudgetAsAWholeNumberInRange(t *testing.T) {
 			if err != nil {
 				t.Fatalf("expected %s accepted, got %v", edgeCase.value, err)
 			}
-			expected := []verify.FixLoopRequest{{MaxTries: edgeCase.expectedMaxTries}}
+			expected := []types.FixLoopRequest{{MaxTries: edgeCase.expectedMaxTries}}
 			if !reflect.DeepEqual(fixLoopService.receivedRequests, expected) {
 				t.Errorf("expected %+v, got %+v", expected, fixLoopService.receivedRequests)
 			}
@@ -353,7 +354,7 @@ func TestVerifyCommandWithFixLoopPrintsOnlyJSONOnStdout(t *testing.T) {
 	blockedOutcome, blockedError := verifyFixCommandBlockedOutcome(verifymodels.BlockedStopTriesExhausted, 3, 16540)
 	testCases := []struct {
 		name             string
-		outcome          verify.FixLoopOutcome
+		outcome          types.FixLoopOutcome
 		err              error
 		expectedExitCode int
 	}{

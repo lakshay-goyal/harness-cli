@@ -12,6 +12,7 @@ import (
 	"testing"
 
 	bench "harness_cli/internal/services/bench"
+	"harness_cli/internal/types"
 
 	"harness_cli/internal/apperrors/bencherrors"
 	"harness_cli/internal/apperrors/sharederrors"
@@ -84,8 +85,8 @@ func ablationNewABRunner() *ablationFakeAblatedBenchRunner {
 }
 
 // ablationNewABService builds the real A/B service on the world's fakes plus the ablated runner (nil = not wired).
-func ablationNewABService(world *benchABTestWorld, ablatedRunner bench.AblatedBenchRunnerService) bench.BenchABService {
-	return bench.NewBenchABService(bench.BenchABDependencies{
+func ablationNewABService(world *benchABTestWorld, ablatedRunner types.AblatedBenchRunnerService) types.BenchABService {
+	return bench.NewBenchABService(types.BenchABDependencies{
 		BenchRunner:        world.benchRunner,
 		AblatedBenchRunner: ablatedRunner,
 		ScorecardService:   world.scorecardService,
@@ -122,7 +123,7 @@ func TestRunABChecksTheAblationBeforePreflight(t *testing.T) {
 		t.Run(testCase.name, func(t *testing.T) {
 			world := newBenchABTestWorld("task-a", "task-b")
 			ablatedRunner := ablationNewABRunner()
-			var wiredRunner bench.AblatedBenchRunnerService
+			var wiredRunner types.AblatedBenchRunnerService
 			if testCase.wired {
 				wiredRunner = ablatedRunner
 			}

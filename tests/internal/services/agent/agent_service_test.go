@@ -11,6 +11,7 @@ import (
 	"testing"
 
 	agent "harness_cli/internal/services/agent"
+	"harness_cli/internal/types"
 
 	"harness_cli/internal/adapters/openrouteradapters"
 	"harness_cli/internal/apperrors/agenterrors"
@@ -32,15 +33,15 @@ func (observer *recordingObserver) TextDelta(text string) {
 	observer.events = append(observer.events, "text:"+text)
 }
 
-func (observer *recordingObserver) ModelCallFinished(*agent.Session) {
+func (observer *recordingObserver) ModelCallFinished(*types.Session) {
 	observer.events = append(observer.events, "model-call-finished")
 }
 
-func (observer *recordingObserver) ToolStarted(call agent.ToolCall) {
+func (observer *recordingObserver) ToolStarted(call types.ToolCall) {
 	observer.events = append(observer.events, "tool-started:"+call.Name)
 }
 
-func (observer *recordingObserver) ToolFinished(call agent.ToolCall, result agent.ToolResult) {
+func (observer *recordingObserver) ToolFinished(call types.ToolCall, result types.ToolResult) {
 	status := "ok"
 	if result.IsError {
 		status = "error"
@@ -50,9 +51,9 @@ func (observer *recordingObserver) ToolFinished(call agent.ToolCall, result agen
 
 // newTestAgent builds the agent on a fake model with a toolbox rooted in projectDirectory. Only the tools that
 // need no phase service (read_project_file, ask_user) are called in these tests.
-func newTestAgent(chatClient *testutil.FakeChatClient, projectDirectory string) agent.AgentService {
-	toolbox := agent.NewToolbox(agent.ToolboxDependencies{SavedAnswerService: newTestSavedAnswerService(), Logger: testutil.DiscardLogger()}, agent.ToolboxSettings{ProjectDirectory: projectDirectory})
-	return agent.NewAgentService(agent.AgentDependencies{ChatClient: chatClient, Tools: toolbox, Logger: testutil.DiscardLogger()})
+func newTestAgent(chatClient *testutil.FakeChatClient, projectDirectory string) types.AgentService {
+	toolbox := agent.NewToolbox(types.ToolboxDependencies{SavedAnswerService: newTestSavedAnswerService(), Logger: testutil.DiscardLogger()}, types.ToolboxSettings{ProjectDirectory: projectDirectory})
+	return agent.NewAgentService(types.AgentDependencies{ChatClient: chatClient, Tools: toolbox, Logger: testutil.DiscardLogger()})
 }
 
 func TestRunTurnRunsTheToolTheModelPicksAndFeedsTheResultBack(t *testing.T) {
@@ -62,11 +63,11 @@ func TestRunTurnRunsTheToolTheModelPicksAndFeedsTheResultBack(t *testing.T) {
 	}
 	chatClient := &testutil.FakeChatClient{Script: []testutil.ScriptedChatCall{
 		{
-			Deltas:   []openrouteradapters.ChatDelta{{ReasoningText: "read the notes"}},
+			Deltas:   []types.ChatDelta{{ReasoningText: "read the notes"}},
 			Response: testutil.AssistantToolCall("call_1", "read_project_file", `{"path":"notes.md"}`),
 		},
 		{
-			Deltas:   []openrouteradapters.ChatDelta{{ContentText: "The digest goes out at 7am."}},
+			Deltas:   []types.ChatDelta{{ContentText: "The digest goes out at 7am."}},
 			Response: testutil.AssistantText("The digest goes out at 7am."),
 		},
 	}}
@@ -113,9 +114,9 @@ func TestRunTurnSendsTheSystemPromptToolsAndReasoningEffort(t *testing.T) {
 
 func TestRunTurnAddsUpUsageAcrossModelCalls(t *testing.T) {
 	first := testutil.AssistantToolCall("call_1", "read_project_file", `{"path":"missing.md"}`)
-	first.Usage = openrouteradapters.ChatUsage{PromptTokens: 100, CompletionTokens: 10, CostUSD: 0.5}
+	first.Usage = types.ChatUsage{PromptTokens: 100, CompletionTokens: 10, CostUSD: 0.5}
 	second := testutil.AssistantText("ok")
-	second.Usage = openrouteradapters.ChatUsage{PromptTokens: 200, CompletionTokens: 20, CostUSD: 0.25}
+	second.Usage = types.ChatUsage{PromptTokens: 200, CompletionTokens: 20, CostUSD: 0.25}
 	chatClient := &testutil.FakeChatClient{Script: []testutil.ScriptedChatCall{{Response: first}, {Response: second}}}
 	AgentService := newTestAgent(chatClient, t.TempDir())
 	session := AgentService.NewSession("m")
@@ -243,10 +244,10 @@ func TestAskUserToolAsksThroughThePrompterAndReturnsTheAnswer(t *testing.T) {
 }
 
 // newTestAgentWithLogger builds the test agent with a logger that writes text lines to logOutput.
-func newTestAgentWithLogger(chatClient *testutil.FakeChatClient, projectDirectory string, logOutput *bytes.Buffer) agent.AgentService {
+func newTestAgentWithLogger(chatClient *testutil.FakeChatClient, projectDirectory string, logOutput *bytes.Buffer) types.AgentService {
 	logger := slog.New(slog.NewTextHandler(logOutput, nil))
-	toolbox := agent.NewToolbox(agent.ToolboxDependencies{SavedAnswerService: newTestSavedAnswerService(), Logger: logger}, agent.ToolboxSettings{ProjectDirectory: projectDirectory})
-	return agent.NewAgentService(agent.AgentDependencies{ChatClient: chatClient, Tools: toolbox, Logger: logger})
+	toolbox := agent.NewToolbox(types.ToolboxDependencies{SavedAnswerService: newTestSavedAnswerService(), Logger: logger}, types.ToolboxSettings{ProjectDirectory: projectDirectory})
+	return agent.NewAgentService(types.AgentDependencies{ChatClient: chatClient, Tools: toolbox, Logger: logger})
 }
 
 // toolCallAnswer is one scripted model answer that calls one tool.
@@ -255,7 +256,7 @@ func toolCallAnswer(callID string, toolName string, arguments string) testutil.S
 }
 
 // toolResultTexts lists the text of every tool message of the session, in order.
-func toolResultTexts(session *agent.Session) []string {
+func toolResultTexts(session *types.Session) []string {
 	texts := []string{}
 	for _, message := range session.Messages {
 		if message.Role == openrouteradapters.ChatRoleTool {

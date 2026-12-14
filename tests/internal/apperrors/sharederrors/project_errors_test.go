@@ -6,6 +6,7 @@ import (
 	"testing"
 
 	sharederrors "harness_cli/internal/apperrors/sharederrors"
+	"harness_cli/internal/types"
 )
 
 // T23 (R01): the cancelled-init error exits with 10, has its own code and keeps the context error.
@@ -34,7 +35,7 @@ func TestErrProjectInitCancelledExposesCodesAndMessage(t *testing.T) {
 			if actualExitCode := sharederrors.ExitCodeFor(err); actualExitCode != sharederrors.ExitCodeCancelled {
 				t.Errorf("expected exit code %d, got %d", sharederrors.ExitCodeCancelled, actualExitCode)
 			}
-			var errorCoder sharederrors.ErrorCoder
+			var errorCoder types.ErrorCoder
 			if !errors.As(err, &errorCoder) || errorCoder.ErrorCode() != "project_init_cancelled" {
 				t.Errorf("expected error code project_init_cancelled, got %v", errorCoder)
 			}

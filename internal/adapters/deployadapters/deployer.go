@@ -10,9 +10,9 @@ import (
 	"time"
 	"unicode/utf8"
 
-	"harness_cli/internal/adapters/processadapters"
 	"harness_cli/internal/apperrors/deployerrors"
 	"harness_cli/internal/apperrors/sharederrors"
+	"harness_cli/internal/types"
 )
 
 // schedulerCommandTimeout bounds every crontab and launchctl call; both answer at once on a healthy machine.
@@ -29,37 +29,6 @@ const schedulerControlCharacterReason = "must not contain a line break, carriage
 
 // schedulerFolderPermission is the mode of folders a deployer creates (the LaunchAgents and deploy folders).
 const schedulerFolderPermission = 0o755
-
-// SchedulerEntry is one thing the OS scheduler runs.
-type SchedulerEntry struct {
-	ID                string             `json:"id"`
-	Schedule          string             `json:"schedule"` // 5 crontab fields; "* * * * *" for minute_tick
-	ScheduleMode      string             `json:"schedule_mode"`
-	CalendarIntervals []CalendarInterval `json:"calendar_intervals"` // launchd, calendar mode only
-	Command           []string           `json:"command"`
-	Environment       []string           `json:"environment"` // KEY=VALUE, sorted
-	WorkingDirectory  string             `json:"working_directory"`
-	LogPath           string             `json:"log_path"`
-}
-
-// CalendarInterval is one launchd StartCalendarInterval dict; nil means any value.
-type CalendarInterval struct {
-	Month   *int `json:"month,omitempty"`
-	Day     *int `json:"day,omitempty"`
-	Weekday *int `json:"weekday,omitempty"`
-	Hour    *int `json:"hour,omitempty"`
-	Minute  *int `json:"minute,omitempty"`
-}
-
-// Deployer installs and removes scheduler entries. It holds no business rules.
-type Deployer interface {
-	// Name is the scheduler: crontab, launchd or fake.
-	Name() string
-	// Install adds the entry, replacing an entry with the same ID.
-	Install(ctx context.Context, entry SchedulerEntry) error
-	// Uninstall removes the entry; a missing entry is not an error.
-	Uninstall(ctx context.Context, entryID string) error
-}
 
 // ErrManagedBlockBroken means the crontab holds a forge block without its matching marker, or twice.
 var ErrManagedBlockBroken = deployerrors.ErrManagedBlockBroken
@@ -79,7 +48,7 @@ func (e *SchedulerProgramError) Error() string {
 }
 
 // CheckSchedulerEntry refuses a line break, carriage return or NUL in any path, command argument or environment value.
-func CheckSchedulerEntry(entry SchedulerEntry) error {
+func CheckSchedulerEntry(entry types.SchedulerEntry) error {
 	textsToCheck := []string{entry.ID, entry.Schedule, entry.WorkingDirectory, entry.LogPath}
 	textsToCheck = append(textsToCheck, entry.Command...)
 	textsToCheck = append(textsToCheck, entry.Environment...)
@@ -93,10 +62,10 @@ func CheckSchedulerEntry(entry SchedulerEntry) error {
 
 // runSchedulerProgram runs one scheduler program call with the scheduler timeout. A program that cannot start comes
 // back as the raw start error; a non-zero exit is a *SchedulerProgramError.
-func runSchedulerProgram(ctx context.Context, processRunner processadapters.ProcessRunner, command []string, stdin []byte) (processadapters.ProcessResult, error) {
-	result, err := processRunner.Run(ctx, processadapters.ProcessRequest{Command: command, Stdin: stdin, Timeout: schedulerCommandTimeout})
+func runSchedulerProgram(ctx context.Context, processRunner types.ProcessRunner, command []string, stdin []byte) (types.ProcessResult, error) {
+	result, err := processRunner.Run(ctx, types.ProcessRequest{Command: command, Stdin: stdin, Timeout: schedulerCommandTimeout})
 	if err != nil {
-		return processadapters.ProcessResult{}, err
+		return types.ProcessResult{}, err
 	}
 	if result.ExitCode != 0 {
 		return result, newSchedulerProgramError(command, result)
@@ -105,7 +74,7 @@ func runSchedulerProgram(ctx context.Context, processRunner processadapters.Proc
 }
 
 // newSchedulerProgramError builds the error of a program that exited non-zero, keeping at most 200 characters of stderr.
-func newSchedulerProgramError(command []string, result processadapters.ProcessResult) *SchedulerProgramError {
+func newSchedulerProgramError(command []string, result types.ProcessResult) *SchedulerProgramError {
 	stderrText := strings.TrimSpace(string(result.Stderr))
 	if utf8.RuneCountInString(stderrText) > schedulerStderrLimit {
 		stderrText = string([]rune(stderrText)[:schedulerStderrLimit])

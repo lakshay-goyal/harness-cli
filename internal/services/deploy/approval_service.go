@@ -10,29 +10,19 @@ import (
 
 	"harness_cli/internal/apperrors/deployerrors"
 	"harness_cli/internal/models/deploymodels"
-	"harness_cli/internal/repositories/deployrepositories"
 	"harness_cli/internal/services/shared"
+	"harness_cli/internal/types"
 )
 
-// ApprovalService lists the human approvals runs are waiting for and decides them (S27 §4.6, S51 R27–R30).
-type ApprovalService interface {
-	// ListPendingApprovals returns every pending entry of every run, oldest request first, payloads redacted.
-	ListPendingApprovals() ([]deploymodels.PendingApproval, error)
-	// DecideApproval changes one pending entry to approved or rejected. The caller holds the run lock.
-	DecideApproval(decision deploymodels.ApprovalDecision) (deploymodels.ApprovalEntry, error)
-	// PendingNodeIDs returns the nodes of the run whose approval is still pending (none when it asked for none).
-	PendingNodeIDs(runID string) ([]string, error)
-}
-
 type approvalService struct {
-	approvalRepository deployrepositories.ApprovalRepository
-	secretScanner      shared.SecretScanner
+	approvalRepository types.ApprovalRepository
+	secretScanner      types.SecretScanner
 	logger             *slog.Logger
 	currentTime        func() time.Time
 }
 
 // NewApprovalService is the factory for ApprovalService.
-func NewApprovalService(approvalRepository deployrepositories.ApprovalRepository, secretScanner shared.SecretScanner, logger *slog.Logger, currentTime func() time.Time) ApprovalService {
+func NewApprovalService(approvalRepository types.ApprovalRepository, secretScanner types.SecretScanner, logger *slog.Logger, currentTime func() time.Time) types.ApprovalService {
 	return &approvalService{
 		approvalRepository: approvalRepository,
 		secretScanner:      secretScanner,
@@ -194,7 +184,7 @@ func parseApprovalTime(text string) time.Time {
 // redactDeployJSONForDisplay hides literal secrets in a JSON value (an approval payload or a span output) before it is
 // shown. When redaction leaves text that is no longer JSON, the redacted text is shown as a JSON string instead.
 // The run query service uses it too.
-func redactDeployJSONForDisplay(value json.RawMessage, secretScanner shared.SecretScanner) json.RawMessage {
+func redactDeployJSONForDisplay(value json.RawMessage, secretScanner types.SecretScanner) json.RawMessage {
 	if len(value) == 0 {
 		return value
 	}

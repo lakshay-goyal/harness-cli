@@ -9,6 +9,7 @@ import (
 	"testing"
 
 	monitorcommands "harness_cli/internal/cli/monitorcommands"
+	"harness_cli/internal/types"
 
 	"harness_cli/internal/apperrors/monitorerrors"
 	"harness_cli/internal/apperrors/sharederrors"
@@ -17,8 +18,6 @@ import (
 	"harness_cli/internal/models/designmodels"
 	"harness_cli/internal/models/monitormodels"
 	"harness_cli/internal/models/sharedmodels"
-	"harness_cli/internal/services/monitor"
-	"harness_cli/internal/services/shared"
 )
 
 // updateCommandTestUpdateID is the update id of the spec §4.1 example.
@@ -43,7 +42,7 @@ var updateCommandAcceptQuestion = sharedmodels.Question{
 // updateCommandFakeService records every call and answers scripted results and errors.
 type updateCommandFakeService struct {
 	calls           []string
-	updateRequests  []monitor.UpdateRequest
+	updateRequests  []types.UpdateRequest
 	updateResult    monitormodels.UpdateResult
 	updateError     error
 	checkResult     monitormodels.UpdateResult
@@ -56,11 +55,11 @@ type updateCommandFakeService struct {
 	answers         []sharedmodels.Answer
 }
 
-func (service *updateCommandFakeService) Update(ctx context.Context, change string, prompter shared.Prompter) (monitormodels.UpdateResult, error) {
-	return service.UpdateWithRequest(ctx, monitor.UpdateRequest{Change: change}, prompter)
+func (service *updateCommandFakeService) Update(ctx context.Context, change string, prompter types.Prompter) (monitormodels.UpdateResult, error) {
+	return service.UpdateWithRequest(ctx, types.UpdateRequest{Change: change}, prompter)
 }
 
-func (service *updateCommandFakeService) UpdateWithRequest(ctx context.Context, request monitor.UpdateRequest, prompter shared.Prompter) (monitormodels.UpdateResult, error) {
+func (service *updateCommandFakeService) UpdateWithRequest(ctx context.Context, request types.UpdateRequest, prompter types.Prompter) (monitormodels.UpdateResult, error) {
 	service.calls = append(service.calls, "update")
 	service.updateRequests = append(service.updateRequests, request)
 	if service.askQuestion {

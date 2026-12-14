@@ -11,6 +11,7 @@ import (
 	"testing"
 
 	agent "harness_cli/internal/services/agent"
+	"harness_cli/internal/types"
 
 	"harness_cli/internal/apperrors/agenterrors"
 	"harness_cli/internal/testutil"
@@ -33,7 +34,7 @@ func newSearchToolbox(t *testing.T) (*agent.Toolbox, string) {
 		"image.bin":                 "digest\x00secret-value",
 		"deep/a/b/c/d/file.txt":     "digest deep down",
 	})
-	toolbox := agent.NewToolbox(agent.ToolboxDependencies{SavedAnswerService: newTestSavedAnswerService(), Logger: testutil.DiscardLogger()}, agent.ToolboxSettings{ProjectDirectory: projectDirectory})
+	toolbox := agent.NewToolbox(types.ToolboxDependencies{SavedAnswerService: newTestSavedAnswerService(), Logger: testutil.DiscardLogger()}, types.ToolboxSettings{ProjectDirectory: projectDirectory})
 	return toolbox, projectDirectory
 }
 
@@ -52,7 +53,7 @@ func writeProjectFiles(t *testing.T, projectDirectory string, files map[string]s
 }
 
 // callFileTool runs a tool handler with JSON arguments and returns its text output.
-func callFileTool(t *testing.T, handler agent.ToolHandler, arguments string) (string, error) {
+func callFileTool(t *testing.T, handler types.ToolHandler, arguments string) (string, error) {
 	t.Helper()
 	output, err := handler(context.Background(), json.RawMessage(arguments), nil)
 	if err != nil {
@@ -341,7 +342,7 @@ func TestGrepProjectStopsAfterTheFileCapAndSaysSo(t *testing.T) {
 		files[fmt.Sprintf("notes/file-%d.txt", index)] = "nothing here"
 	}
 	writeProjectFiles(t, projectDirectory, files)
-	toolbox := agent.NewToolbox(agent.ToolboxDependencies{Logger: testutil.DiscardLogger()}, agent.ToolboxSettings{ProjectDirectory: projectDirectory, MaxGrepFilesSearched: 3})
+	toolbox := agent.NewToolbox(types.ToolboxDependencies{Logger: testutil.DiscardLogger()}, types.ToolboxSettings{ProjectDirectory: projectDirectory, MaxGrepFilesSearched: 3})
 
 	output, err := callFileTool(t, toolbox.GrepProject, `{"pattern":"needle"}`)
 

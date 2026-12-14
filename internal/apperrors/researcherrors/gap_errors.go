@@ -6,6 +6,7 @@ import (
 	"strings"
 
 	"harness_cli/internal/apperrors/sharederrors"
+	"harness_cli/internal/types"
 )
 
 // ErrNoVerifiedClaims means research has no verified, fresh claim to build the reference workflow from.
@@ -66,7 +67,7 @@ func (e *ErrGapAnalysisFailed) Unwrap() error { return e.Err }
 // ExitCode returns the exit code of the wrapped error when it has one, else 1.
 // ExitCodeFor stops at the outermost error, so this error asks its cause itself.
 func (e *ErrGapAnalysisFailed) ExitCode() int {
-	var innerExitCoder sharederrors.ExitCoder
+	var innerExitCoder types.ExitCoder
 	if errors.As(e.Err, &innerExitCoder) {
 		return innerExitCoder.ExitCode()
 	}

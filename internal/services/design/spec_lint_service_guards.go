@@ -9,6 +9,7 @@ import (
 	"harness_cli/internal/apperrors/designerrors"
 	"harness_cli/internal/apperrors/sharederrors"
 	"harness_cli/internal/services/lintrules"
+	"harness_cli/internal/types"
 	"harness_cli/internal/validators"
 )
 
@@ -48,7 +49,7 @@ func GuardLintSpecPath(specPath string) (string, error) {
 
 // GuardLintRulesConfigured returns a copy of the rules sorted by id.
 // No rules, a missing (nil) rule, or two rules with the same id is a misconfiguration, never a pass.
-func GuardLintRulesConfigured(rules []lintrules.Rule) ([]lintrules.Rule, error) {
+func GuardLintRulesConfigured(rules []types.Rule) ([]types.Rule, error) {
 	if len(rules) == 0 {
 		return nil, designerrors.NewErrLintRulesMisconfigured("no rules were given")
 	}
@@ -58,7 +59,7 @@ func GuardLintRulesConfigured(rules []lintrules.Rule) ([]lintrules.Rule, error) 
 		}
 	}
 
-	sortedRules := append([]lintrules.Rule{}, rules...)
+	sortedRules := append([]types.Rule{}, rules...)
 	sort.SliceStable(sortedRules, func(first, second int) bool {
 		return sortedRules[first].ID() < sortedRules[second].ID()
 	})

@@ -5,6 +5,7 @@ import (
 
 	"harness_cli/internal/models/designmodels"
 	"harness_cli/internal/models/intakemodels"
+	"harness_cli/internal/types"
 )
 
 // TraceabilityRuleID is the id of the rule that checks every success criterion traces to a node and a test.
@@ -18,7 +19,7 @@ const traceabilityRuleTitle = "success-criteria-traceable"
 type traceabilityRule struct{}
 
 // NewTraceabilityRule builds the L0-07 rule.
-func NewTraceabilityRule() Rule {
+func NewTraceabilityRule() types.Rule {
 	return traceabilityRule{}
 }
 
@@ -30,7 +31,7 @@ func (rule traceabilityRule) Title() string { return traceabilityRuleTitle }
 
 // Check reports covers entries that name no criterion (in node order), then at most one problem per
 // criterion (in intent order). Without criteria it fails closed with one error (R14).
-func (rule traceabilityRule) Check(input LintInput) []designmodels.LintFinding {
+func (rule traceabilityRule) Check(input types.LintInput) []designmodels.LintFinding {
 	// 1. The success criteria must be known.
 	if input.Intent == nil {
 		message := "cannot check traceability: intent.yaml is missing, so the success criteria are unknown"

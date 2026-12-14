@@ -13,6 +13,7 @@ import (
 
 	"harness_cli/internal/adapters/deployadapters"
 	"harness_cli/internal/models/deploymodels"
+	"harness_cli/internal/types"
 )
 
 // deployerLaunchdUserID is the user id the launchd tests use in gui/<uid>.
@@ -35,10 +36,10 @@ const deployerPlistHead = `<?xml version="1.0" encoding="UTF-8"?>
 const deployerPlistTail = "</dict>\n</plist>\n"
 
 // deployerLaunchdCalendarEntry is the example entry with two calendar intervals (Mon and Tue at 09:00).
-func deployerLaunchdCalendarEntry() deployadapters.SchedulerEntry {
+func deployerLaunchdCalendarEntry() types.SchedulerEntry {
 	entry := deployerExampleEntry()
 	entry.Schedule = "0 9 * * 1-2"
-	entry.CalendarIntervals = []deployadapters.CalendarInterval{
+	entry.CalendarIntervals = []types.CalendarInterval{
 		{Weekday: deployerIntPointer(1), Hour: deployerIntPointer(9), Minute: deployerIntPointer(0)},
 		{Weekday: deployerIntPointer(2), Hour: deployerIntPointer(9), Minute: deployerIntPointer(0)},
 	}
@@ -54,7 +55,7 @@ func TestRenderLaunchdPlistMatchesTheContract(t *testing.T) {
 	minuteTickEntry.ScheduleMode = deploymodels.ScheduleModeMinuteTick
 	testCases := []struct {
 		name          string
-		entry         deployadapters.SchedulerEntry
+		entry         types.SchedulerEntry
 		expectedPlist string
 	}{
 		{

@@ -5,6 +5,7 @@ import (
 	"testing"
 
 	config "harness_cli/internal/config"
+	"harness_cli/internal/types"
 
 	"harness_cli/internal/apperrors/sharederrors"
 )
@@ -46,7 +47,7 @@ func TestLoadFixConfigReadsDefaultsAndRejectsBadValues(t *testing.T) {
 		if err != nil {
 			t.Fatalf("expected no error, got %v", err)
 		}
-		expectedConfig := config.FixConfig{MaxTries: 3, TokenBudget: 200000}
+		expectedConfig := types.FixConfig{MaxTries: 3, TokenBudget: 200000}
 		if fixConfig != expectedConfig {
 			t.Errorf("expected %+v, got %+v", expectedConfig, fixConfig)
 		}
@@ -63,7 +64,7 @@ func TestLoadFixConfigReadsDefaultsAndRejectsBadValues(t *testing.T) {
 		if err != nil {
 			t.Fatalf("expected no error, got %v", err)
 		}
-		if fixConfig != (config.FixConfig{MaxTries: 5, TokenBudget: 50000}) {
+		if fixConfig != (types.FixConfig{MaxTries: 5, TokenBudget: 50000}) {
 			t.Errorf("expected 5 tries and 50000 tokens, got %+v", fixConfig)
 		}
 	})
@@ -101,12 +102,12 @@ func TestLoadFixConfigAcceptsBoundariesAndReadsOnlyWholeNumbers(t *testing.T) {
 		name           string
 		maxTries       string
 		tokenBudget    string
-		expectedConfig config.FixConfig
+		expectedConfig types.FixConfig
 	}{
-		{name: "lowest values", maxTries: "0", tokenBudget: "1000", expectedConfig: config.FixConfig{MaxTries: 0, TokenBudget: 1000}},
-		{name: "highest values", maxTries: "10", tokenBudget: "10000000", expectedConfig: config.FixConfig{MaxTries: 10, TokenBudget: 10000000}},
-		{name: "a plus sign", maxTries: "+3", expectedConfig: config.FixConfig{MaxTries: 3, TokenBudget: 200000}},
-		{name: "a leading zero", maxTries: "03", expectedConfig: config.FixConfig{MaxTries: 3, TokenBudget: 200000}},
+		{name: "lowest values", maxTries: "0", tokenBudget: "1000", expectedConfig: types.FixConfig{MaxTries: 0, TokenBudget: 1000}},
+		{name: "highest values", maxTries: "10", tokenBudget: "10000000", expectedConfig: types.FixConfig{MaxTries: 10, TokenBudget: 10000000}},
+		{name: "a plus sign", maxTries: "+3", expectedConfig: types.FixConfig{MaxTries: 3, TokenBudget: 200000}},
+		{name: "a leading zero", maxTries: "03", expectedConfig: types.FixConfig{MaxTries: 3, TokenBudget: 200000}},
 	}
 	for _, testCase := range goodValues {
 		t.Run(testCase.name, func(t *testing.T) {

@@ -6,6 +6,7 @@ import (
 	"testing"
 
 	sharederrors "harness_cli/internal/apperrors/sharederrors"
+	"harness_cli/internal/types"
 )
 
 // T08 (R03): ExitCodeFor gives 9, ErrorCode is git_command_failed, the message has the command, the exit code and
@@ -33,7 +34,7 @@ func TestErrGitCommandFailedExposesCodesAndMessage(t *testing.T) {
 			if sharederrors.ExitCodeFor(err) != sharederrors.ExitCodeDependencyUnavailable || sharederrors.ExitCodeFor(err) != 9 {
 				t.Errorf("expected exit code 9, got %d", sharederrors.ExitCodeFor(err))
 			}
-			var errorCoder sharederrors.ErrorCoder
+			var errorCoder types.ErrorCoder
 			if !errors.As(err, &errorCoder) || errorCoder.ErrorCode() != "git_command_failed" {
 				t.Errorf("expected error code git_command_failed, got %v", errorCoder)
 			}

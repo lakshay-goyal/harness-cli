@@ -5,12 +5,13 @@ import (
 
 	"harness_cli/internal/adapters/openrouteradapters"
 	"harness_cli/internal/models/sharedmodels"
+	"harness_cli/internal/types"
 )
 
 // ScriptedChatCall is one answer of FakeChatClient: the streamed pieces, then the response or an error.
 type ScriptedChatCall struct {
-	Deltas   []openrouteradapters.ChatDelta
-	Response openrouteradapters.ChatResponse
+	Deltas   []types.ChatDelta
+	Response types.ChatResponse
 	Err      error
 }
 
@@ -19,13 +20,13 @@ type ScriptedChatCall struct {
 type FakeChatClient struct {
 	Script   []ScriptedChatCall
 	Fallback *ScriptedChatCall
-	Requests []openrouteradapters.ChatRequest
+	Requests []types.ChatRequest
 	// BeforeAnswer runs before each answer; a test uses it to cancel the context mid-turn.
 	BeforeAnswer func(callIndex int)
 }
 
 // StreamChat records the request and plays the next scripted answer.
-func (client *FakeChatClient) StreamChat(_ context.Context, request openrouteradapters.ChatRequest, onDelta func(openrouteradapters.ChatDelta)) (openrouteradapters.ChatResponse, error) {
+func (client *FakeChatClient) StreamChat(_ context.Context, request types.ChatRequest, onDelta func(types.ChatDelta)) (types.ChatResponse, error) {
 	callIndex := len(client.Requests)
 	client.Requests = append(client.Requests, copyChatRequest(request))
 	if client.BeforeAnswer != nil {
@@ -36,7 +37,7 @@ func (client *FakeChatClient) StreamChat(_ context.Context, request openrouterad
 		onDelta(delta)
 	}
 	if call.Err != nil {
-		return openrouteradapters.ChatResponse{}, call.Err
+		return types.ChatResponse{}, call.Err
 	}
 	return call.Response, nil
 }
@@ -49,31 +50,31 @@ func (client *FakeChatClient) nextCall(callIndex int) ScriptedChatCall {
 	if client.Fallback != nil {
 		return *client.Fallback
 	}
-	return ScriptedChatCall{Response: openrouteradapters.ChatResponse{Message: openrouteradapters.ChatMessage{Role: openrouteradapters.ChatRoleAssistant, Content: "done"}}}
+	return ScriptedChatCall{Response: types.ChatResponse{Message: types.ChatMessage{Role: openrouteradapters.ChatRoleAssistant, Content: "done"}}}
 }
 
 // copyChatRequest copies the message list, because the agent keeps appending to the same slice.
-func copyChatRequest(request openrouteradapters.ChatRequest) openrouteradapters.ChatRequest {
-	messages := make([]openrouteradapters.ChatMessage, len(request.Messages))
+func copyChatRequest(request types.ChatRequest) types.ChatRequest {
+	messages := make([]types.ChatMessage, len(request.Messages))
 	copy(messages, request.Messages)
 	request.Messages = messages
 	return request
 }
 
 // AssistantToolCall builds a model answer that calls one tool.
-func AssistantToolCall(callID string, toolName string, arguments string) openrouteradapters.ChatResponse {
-	return openrouteradapters.ChatResponse{Message: openrouteradapters.ChatMessage{
+func AssistantToolCall(callID string, toolName string, arguments string) types.ChatResponse {
+	return types.ChatResponse{Message: types.ChatMessage{
 		Role: openrouteradapters.ChatRoleAssistant,
-		ToolCalls: []openrouteradapters.ToolCall{{
+		ToolCalls: []types.ChatToolCall{{
 			ID: callID, Type: "function",
-			Function: openrouteradapters.ToolCallFunction{Name: toolName, Arguments: arguments},
+			Function: types.ToolCallFunction{Name: toolName, Arguments: arguments},
 		}},
 	}}
 }
 
 // AssistantText builds a model answer with text only, which ends the turn.
-func AssistantText(text string) openrouteradapters.ChatResponse {
-	return openrouteradapters.ChatResponse{Message: openrouteradapters.ChatMessage{Role: openrouteradapters.ChatRoleAssistant, Content: text}}
+func AssistantText(text string) types.ChatResponse {
+	return types.ChatResponse{Message: types.ChatMessage{Role: openrouteradapters.ChatRoleAssistant, Content: text}}
 }
 
 // FakeQuestionPrompter answers every question with the same values and records the questions.

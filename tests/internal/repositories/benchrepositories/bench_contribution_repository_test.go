@@ -11,6 +11,7 @@ import (
 	"testing/fstest"
 
 	benchrepositories "harness_cli/internal/repositories/benchrepositories"
+	"harness_cli/internal/types"
 
 	"harness_cli/internal/models/benchmodels"
 	"harness_cli/internal/models/designmodels"
@@ -100,7 +101,7 @@ func benchContributionRepositoryTestReferenceSpec(t *testing.T) *designmodels.Wo
 }
 
 // benchContributionRepositoryTestSaveDraft saves task, persona and reference spec of one draft on the store.
-func benchContributionRepositoryTestSaveDraft(t *testing.T, fileStore storage.FileStore, task *benchmodels.BenchTask, persona *sharedmodels.Persona) {
+func benchContributionRepositoryTestSaveDraft(t *testing.T, fileStore types.FileStore, task *benchmodels.BenchTask, persona *sharedmodels.Persona) {
 	t.Helper()
 	contributionRepository := benchrepositories.NewBenchContributionRepository(fileStore)
 	if err := contributionRepository.SaveTaskFile(task); err != nil {
@@ -116,7 +117,7 @@ func benchContributionRepositoryTestSaveDraft(t *testing.T, fileStore storage.Fi
 }
 
 // benchContributionRepositoryTestTaskFS copies the files of one draft folder into a MapFS rooted at contributions/bench.
-func benchContributionRepositoryTestTaskFS(t *testing.T, fileStore storage.FileStore, taskID string) fstest.MapFS {
+func benchContributionRepositoryTestTaskFS(t *testing.T, fileStore types.FileStore, taskID string) fstest.MapFS {
 	t.Helper()
 	folder := path.Join(benchrepositories.BenchContributionsDirectory, taskID)
 	filePaths, err := fileStore.ListFiles(folder)
