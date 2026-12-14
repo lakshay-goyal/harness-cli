@@ -35,6 +35,7 @@ shows its reasoning and every tool call, and stops when it needs you: a question
 
 ```
 cmd/forge/            main.go: the entry point
+compile-target/       compile targets: TypeScript, n8n, agent-sdk, python family + shared definitions
 internal/
   cli/                Cobra commands (thin)
   requests/           input structs + Validate()

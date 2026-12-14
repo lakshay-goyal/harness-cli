@@ -16,6 +16,7 @@ import (
 	"time"
 	"unicode"
 
+	compiletarget "harness_cli/compile-target"
 	"harness_cli/internal/adapters/processadapters"
 	"harness_cli/internal/apperrors/builderrors"
 	"harness_cli/internal/apperrors/simulateerrors"
@@ -236,7 +237,7 @@ func (service *simulationService) checkNodeIsReady(ctx context.Context) error {
 	nodeCommand := service.nodeCommandName()
 	versionText, err := service.nodeRunner.CheckVersion(ctx)
 	if err == nil {
-		return build.GuardNodeVersion(nodeCommand, versionText)
+		return compiletarget.GuardNodeVersion(nodeCommand, versionText)
 	}
 	service.logger.Error("checking the node version failed", "node_command", nodeCommand, "error", err)
 	if ctx.Err() != nil {
@@ -252,7 +253,7 @@ func (service *simulationService) checkNodeIsReady(ctx context.Context) error {
 // nodeCommandName is the node program named in error messages.
 func (service *simulationService) nodeCommandName() string {
 	if strings.TrimSpace(service.settings.NodeCommand) == "" {
-		return build.DefaultNodeProgramName
+		return compiletarget.DefaultNodeProgramName
 	}
 	return service.settings.NodeCommand
 }
@@ -437,7 +438,7 @@ func describeSimulationHarnessProblem(harnessResult processadapters.NodeRunResul
 
 // lastHarnessStderrLine is the last non-blank stderr line, at most 200 characters, with control characters as '?'.
 func lastHarnessStderrLine(stderr []byte) string {
-	line := build.LastNonBlankLine(string(stderr))
+	line := compiletarget.LastNonBlankLine(string(stderr))
 	if line == "" {
 		return emptyStderrDescription
 	}
@@ -447,7 +448,7 @@ func lastHarnessStderrLine(stderr []byte) string {
 // cleanSimulationNoteText cuts text from outside Forge to 200 characters and writes control characters as '?',
 // because the note is also printed in the single `Error:` line (R36).
 func cleanSimulationNoteText(text string) string {
-	return replaceSimulationControlCharacters(build.FirstCharactersOfCheckOutput(text))
+	return replaceSimulationControlCharacters(compiletarget.FirstCharactersOfCheckOutput(text))
 }
 
 // replaceSimulationControlCharacters writes every control character as '?', so a note cannot move the terminal.

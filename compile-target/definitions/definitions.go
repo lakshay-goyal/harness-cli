@@ -1,4 +1,4 @@
-package build
+package definitions
 
 import (
 	"fmt"
@@ -32,7 +32,8 @@ const (
 
 // Node and field names that unsupported errors use when no single node is at fault.
 const (
-	unsupportedEdgesName   = "edges"
+	// UnsupportedEdgesName is the field name used when an edge problem belongs to no single node.
+	UnsupportedEdgesName   = "edges"
 	unsupportedTriggerName = "trigger"
 )
 
@@ -80,9 +81,11 @@ var defaultRetryOn = []string{retryOnTooManyRequests, retryOnAnyServerError, ret
 
 // Patterns of the spec text the target parses.
 var (
-	typeScriptUsesPattern    = regexp.MustCompile(`^mcp:([a-z0-9][a-z0-9._-]*)/([A-Za-z0-9_.-]+)$`)
-	typeScriptBindingPattern = regexp.MustCompile(`^([a-z][a-z0-9_]*)\.out(?:\.([A-Za-z_][A-Za-z0-9_]*))?$`)
-	typeScriptNodeIDPattern  = regexp.MustCompile(`^[a-z][a-z0-9_]*$`)
+	typeScriptUsesPattern = regexp.MustCompile(`^mcp:([a-z0-9][a-z0-9._-]*)/([A-Za-z0-9_.-]+)$`)
+	// BindingPattern matches an input binding such as <node>.out or <node>.out.<field>.
+	BindingPattern = regexp.MustCompile(`^([a-z][a-z0-9_]*)\.out(?:\.([A-Za-z_][A-Za-z0-9_]*))?$`)
+	// NodeIDPattern matches a node id: lower-case letters, digits and underscores, starting with a letter.
+	NodeIDPattern = regexp.MustCompile(`^[a-z][a-z0-9_]*$`)
 )
 
 // typeScriptNodeDefinition is the canonical JSON of one node (S34 §4.6). The field order is the JSON key order.
@@ -150,14 +153,14 @@ type typeScriptTrigger struct {
 
 // buildNodeDefinition checks one node and returns its canonical definition JSON.
 func buildNodeDefinition(spec *designmodels.WorkflowSpec, node designmodels.SpecNode, runPositions map[string]int) (string, error) {
-	if !typeScriptNodeIDPattern.MatchString(node.ID) {
+	if !NodeIDPattern.MatchString(node.ID) {
 		return "", builderrors.NewErrCompileSpecUnsupported(node.ID, "id", unsupportedNodeIDReason)
 	}
 	definition := typeScriptNodeDefinition{
 		ID:           node.ID,
 		Kind:         node.Kind,
-		Effects:      textOrDefault(node.Effects, designmodels.NodeEffectNone),
-		Replay:       textOrDefault(node.Replay, designmodels.NodeReplayUnsafe),
+		Effects:      TextOrDefault(node.Effects, designmodels.NodeEffectNone),
+		Replay:       TextOrDefault(node.Replay, designmodels.NodeReplayUnsafe),
 		Model:        node.Model,
 		PromptFile:   promptFileFor(node),
 		OutputSchema: node.Out.Schema,
@@ -259,7 +262,7 @@ func parseUses(node designmodels.SpecNode) (string, string, error) {
 
 // parseInputBinding turns "<node>.out" or "<node>.out.<field>" into a binding to a node that runs earlier.
 func parseInputBinding(node designmodels.SpecNode, bindingText string, runPositions map[string]int) (typeScriptInputBinding, error) {
-	match := typeScriptBindingPattern.FindStringSubmatch(strings.TrimSpace(bindingText))
+	match := BindingPattern.FindStringSubmatch(strings.TrimSpace(bindingText))
 	if match == nil {
 		return typeScriptInputBinding{}, builderrors.NewErrCompileSpecUnsupported(node.ID, "in", unsupportedBindingFormReason)
 	}
@@ -305,7 +308,7 @@ func parseKeyPart(partText string, nodeID string, runPositions map[string]int) (
 	if partText == runIDKeyPart {
 		return typeScriptKeyPart{RunID: true}, true
 	}
-	match := typeScriptBindingPattern.FindStringSubmatch(partText)
+	match := BindingPattern.FindStringSubmatch(partText)
 	if len(match) == 0 || !runsBefore(match[1], nodeID, runPositions) {
 		return typeScriptKeyPart{}, false
 	}
@@ -336,7 +339,7 @@ func mapRetryPolicy(node designmodels.SpecNode) (typeScriptRetryPolicy, error) {
 		retryPolicy.RetryOn = node.Retry.On
 	}
 	retryPolicy.MaxRetries = node.Retry.Max
-	retryPolicy.Backoff = textOrDefault(node.Retry.Backoff, designmodels.RetryBackoffExponential)
+	retryPolicy.Backoff = TextOrDefault(node.Retry.Backoff, designmodels.RetryBackoffExponential)
 	retryPolicy.RespectRetryAfter = node.Retry.RespectRetryAfter
 	return retryPolicy, nil
 }
@@ -365,8 +368,8 @@ func durationMilliseconds(nodeID string, field string, durationText string, defa
 	return duration.Milliseconds(), nil
 }
 
-// orderNodes sorts the nodes over the edges with Kahn's method; ties go to the node that comes first in the spec.
-func orderNodes(spec *designmodels.WorkflowSpec) ([]designmodels.SpecNode, error) {
+// OrderNodes sorts the nodes over the edges with Kahn's method; ties go to the node that comes first in the spec.
+func OrderNodes(spec *designmodels.WorkflowSpec) ([]designmodels.SpecNode, error) {
 	if err := checkEdgeNodesExist(spec); err != nil {
 		return nil, err
 	}
@@ -379,7 +382,7 @@ func orderNodes(spec *designmodels.WorkflowSpec) ([]designmodels.SpecNode, error
 	for len(orderedNodes) < len(spec.Nodes) {
 		nextIndex := firstReadyNodeIndex(spec.Nodes, placed, incomingEdgeCount)
 		if nextIndex < 0 {
-			return nil, builderrors.NewErrCompileSpecUnsupported(unsupportedEdgesName, unsupportedEdgesName, fmt.Sprintf(unsupportedCycleReason, unplacedNodeList(spec.Nodes, placed)))
+			return nil, builderrors.NewErrCompileSpecUnsupported(UnsupportedEdgesName, UnsupportedEdgesName, fmt.Sprintf(unsupportedCycleReason, unplacedNodeList(spec.Nodes, placed)))
 		}
 		nextNode := spec.Nodes[nextIndex]
 		placed[nextNode.ID] = true
@@ -402,7 +405,7 @@ func checkEdgeNodesExist(spec *designmodels.WorkflowSpec) error {
 	for _, edge := range spec.Edges {
 		for _, edgeEnd := range edge {
 			if !knownNodes[edgeEnd] {
-				return builderrors.NewErrCompileSpecUnsupported(unsupportedEdgesName, unsupportedEdgesName, fmt.Sprintf(unsupportedUnknownEdgeNodeReason, edgeEnd))
+				return builderrors.NewErrCompileSpecUnsupported(UnsupportedEdgesName, UnsupportedEdgesName, fmt.Sprintf(unsupportedUnknownEdgeNodeReason, edgeEnd))
 			}
 		}
 	}
@@ -458,15 +461,15 @@ func isDirectSuccessor(spec *designmodels.WorkflowSpec, fromNodeID string, toNod
 // buildTriggerJSON returns the trigger as JSON. A schedule or poll trigger needs a time zone: trigger.tz,
 // else the intent's owner_timezone.
 func buildTriggerJSON(trigger designmodels.SpecTrigger, intent *intakemodels.IntentContract) (string, error) {
-	timeZone, err := triggerTimeZone(trigger, intent)
+	timeZone, err := TriggerTimeZone(trigger, intent)
 	if err != nil {
 		return "", err
 	}
 	return shared.JSONText(typeScriptTrigger{Type: trigger.Type, Cron: trigger.Cron, Every: trigger.Every, TimeZone: timeZone}), nil
 }
 
-// triggerTimeZone picks the time zone of a trigger (S34 R22).
-func triggerTimeZone(trigger designmodels.SpecTrigger, intent *intakemodels.IntentContract) (string, error) {
+// TriggerTimeZone picks the time zone of a trigger (S34 R22).
+func TriggerTimeZone(trigger designmodels.SpecTrigger, intent *intakemodels.IntentContract) (string, error) {
 	specTimeZone := strings.TrimSpace(trigger.Timezone)
 	if specTimeZone != "" {
 		return specTimeZone, nil
@@ -480,12 +483,17 @@ func triggerTimeZone(trigger designmodels.SpecTrigger, intent *intakemodels.Inte
 	return "", builderrors.NewErrCompileSpecUnsupported(unsupportedTriggerName, "tz", unsupportedTimeZoneReason)
 }
 
+// PromptFilePath returns prompts/<id>.md for a node.
+func PromptFilePath(nodeID string) string {
+	return llmPromptFolder + nodeID + LLMPromptFileSuffix
+}
+
 // promptFileFor returns prompts/<id>.md for an llm node, and "" for every other kind.
 func promptFileFor(node designmodels.SpecNode) string {
 	if node.Kind != designmodels.NodeKindLLM {
 		return ""
 	}
-	return llmPromptFolder + node.ID + LLMPromptFileSuffix
+	return PromptFilePath(node.ID)
 }
 
 // PromptStubText is the text of an llm node's prompt stub: the spec's prompt, unless it is blank or names a .md file.
@@ -497,8 +505,8 @@ func PromptStubText(node designmodels.SpecNode) string {
 	return node.Prompt
 }
 
-// nodeKindHasBody reports whether nodes of a kind have a body.ts the LLM writes.
-func nodeKindHasBody(kind string) bool {
+// NodeKindHasBody reports whether nodes of a kind have a body.ts the LLM writes.
+func NodeKindHasBody(kind string) bool {
 	switch kind {
 	case designmodels.NodeKindLLM, designmodels.NodeKindAgent, designmodels.NodeKindTransform, designmodels.NodeKindCheck, designmodels.NodeKindBranch:
 		return true
@@ -506,8 +514,8 @@ func nodeKindHasBody(kind string) bool {
 	return false
 }
 
-// textOrDefault returns the text, or the default when the text is blank.
-func textOrDefault(text string, defaultText string) string {
+// TextOrDefault returns the text, or the default when the text is blank.
+func TextOrDefault(text string, defaultText string) string {
 	if strings.TrimSpace(text) == "" {
 		return defaultText
 	}

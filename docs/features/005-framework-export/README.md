@@ -101,8 +101,8 @@ Export: crewai project in exports/crewai · 31 files · 2 bodies ported · load 
 | Part | Where |
 |---|---|
 | framework constants and `FrameworkOf` | `internal/models/intakemodels/intent_contract.go`, `internal/services/intake/framework_choice.go` |
-| python-family compile target | `internal/services/build/python_target.go`, assets in `internal/assets/python_assets.go` |
-| python load check | `internal/services/build/compile_service.go` (step 7b), `compile_service_guards.go` (`evaluatePythonCheck`) |
+| python-family compile target | `compile-target/python/target.go`, assets in `internal/assets/python_assets.go` |
+| python load check | `compile-target/compile_service.go` (step 7b), `compile-target/compile_service_guards.go` (`evaluatePythonCheck`) |
 | export step of `forge build` | `internal/services/build/framework_export_service.go` (+ `_guards.go`), called as step 9 of `Build` |
 | deploy and live runs | `internal/services/deploy/deploy_service.go` (`findRunnableProject`, `liveRunProgram`), `deploy_service_guards.go` |
 | Python runtime and its pytest suite | `internal/assets/python/project/**`, `internal/assets/python/tests` (`make test-runtime`) |

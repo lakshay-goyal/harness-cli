@@ -8,6 +8,7 @@ import (
 	"strings"
 	"time"
 
+	compiletarget "harness_cli/compile-target"
 	"harness_cli/internal/apperrors/deployerrors"
 	"harness_cli/internal/apperrors/sharederrors"
 	"harness_cli/internal/models/deploymodels"
@@ -15,7 +16,6 @@ import (
 	"harness_cli/internal/models/intakemodels"
 	"harness_cli/internal/models/sharedmodels"
 	"harness_cli/internal/models/verifymodels"
-	"harness_cli/internal/services/build"
 	"harness_cli/internal/services/intake"
 	"harness_cli/internal/services/shared"
 )
@@ -139,7 +139,7 @@ func (service *deployService) guardFrameworkExportExists(framework string) error
 	if entryFile == "" {
 		return nil
 	}
-	exportDirectory := build.ExportDirectoryOf(framework)
+	exportDirectory := compiletarget.ExportDirectoryOf(framework)
 	exists, err := service.projectFileStore.FileExists(exportDirectory + "/" + entryFile)
 	if err != nil {
 		return shared.LoadingDeployFilesError(service.logger, err)

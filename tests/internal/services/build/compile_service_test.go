@@ -15,8 +15,7 @@ import (
 	"time"
 	"unicode/utf8"
 
-	build "harness_cli/internal/services/build"
-
+	compiletarget "harness_cli/compile-target"
 	"harness_cli/internal/adapters/processadapters"
 	"harness_cli/internal/apperrors/builderrors"
 	"harness_cli/internal/apperrors/designerrors"
@@ -149,10 +148,10 @@ func (service *compileFakeIntentService) GetIntent() (*intakemodels.IntentContra
 type compileServiceFixture struct {
 	specService       *compileFakeSpecService
 	intentService     *compileFakeIntentService
-	targets           []build.CompileTarget
+	targets           []compiletarget.CompileTarget
 	typeScriptTarget  *compileFakeTarget
 	nodeRunner        *compileFakeNodeRunner
-	pythonCheck       build.PythonCheckSettings
+	pythonCheck       compiletarget.PythonCheckSettings
 	projectStore      *storage.MemoryFileStore
 	openedDirectories []string
 	outputStores      map[string]*storage.MemoryFileStore
@@ -166,7 +165,7 @@ func newCompileServiceFixture() *compileServiceFixture {
 	return &compileServiceFixture{
 		specService:      &compileFakeSpecService{spec: newXPostingCompileSpec()},
 		intentService:    &compileFakeIntentService{intent: testutil.NewJobSearchIntent()},
-		targets:          []build.CompileTarget{typeScriptTarget},
+		targets:          []compiletarget.CompileTarget{typeScriptTarget},
 		typeScriptTarget: typeScriptTarget,
 		nodeRunner: &compileFakeNodeRunner{
 			version:   "v22.18.0",
@@ -187,11 +186,11 @@ func (fixture *compileServiceFixture) openOutputStore(directory string) storage.
 }
 
 // build makes the compile service from the fixture, failing the test on a constructor error.
-func (fixture *compileServiceFixture) build(t *testing.T) build.CompileService {
+func (fixture *compileServiceFixture) build(t *testing.T) compiletarget.CompileService {
 	t.Helper()
 
 	logger := slog.New(slog.NewJSONHandler(fixture.logOutput, &slog.HandlerOptions{Level: slog.LevelDebug}))
-	compileService, err := build.NewCompileService(fixture.specService, fixture.intentService, fixture.targets, fixture.projectStore,
+	compileService, err := compiletarget.NewCompileService(fixture.specService, fixture.intentService, fixture.targets, fixture.projectStore,
 		fixture.openOutputStore, fixture.nodeRunner, fixture.pythonCheck, compileTestCheckTimeout, logger)
 	if err != nil {
 		t.Fatalf("could not build the compile service: %v", err)
@@ -245,16 +244,16 @@ func TestGuardNodeVersionAcceptsAndRejectsVersions(t *testing.T) {
 	}
 	for _, testCase := range testCases {
 		t.Run(testCase.versionText, func(t *testing.T) {
-			err := build.GuardNodeVersion("node", testCase.versionText)
+			err := compiletarget.GuardNodeVersion("node", testCase.versionText)
 
 			compileExpectVersionResult(t, err, testCase.versionText, testCase.expectedResult)
 		})
 	}
-	tooOldMessage := build.GuardNodeVersion("node", "v20.11.1")
+	tooOldMessage := compiletarget.GuardNodeVersion("node", "v20.11.1")
 	if tooOldMessage == nil || tooOldMessage.Error() != "node v20.11.1 is too old; Forge needs v22.18.0 or newer" {
 		t.Errorf("unexpected too-old message: %v", tooOldMessage)
 	}
-	unreadableMessage := build.GuardNodeVersion("node", "garbage")
+	unreadableMessage := compiletarget.GuardNodeVersion("node", "garbage")
 	if unreadableMessage == nil || unreadableMessage.Error() != `cannot read the node version from "garbage"` {
 		t.Errorf("unexpected unreadable message: %v", unreadableMessage)
 	}
@@ -603,7 +602,7 @@ func TestCompileCheckRunsMainWithCheckFlag(t *testing.T) {
 	compileService := fixture.build(t)
 	otherFixture := newCompileServiceFixture()
 	otherTarget := &compileFakeTarget{name: "agent_sdk"}
-	otherFixture.targets = []build.CompileTarget{otherFixture.typeScriptTarget, otherTarget}
+	otherFixture.targets = []compiletarget.CompileTarget{otherFixture.typeScriptTarget, otherTarget}
 	otherService := otherFixture.build(t)
 
 	result, err := compileService.Compile(context.Background(), "typescript", "")
@@ -735,7 +734,7 @@ func TestEvaluateCompileCheckReadsOnlyTheFirstStdoutLine(t *testing.T) {
 	}
 	for _, testCase := range testCases {
 		t.Run(testCase.name, func(t *testing.T) {
-			err := build.EvaluateCompileCheck(processadapters.NodeRunResult{ExitCode: 0, Stdout: []byte(testCase.stdout)}, 5, typeScriptTargetTestHash)
+			err := compiletarget.EvaluateCompileCheck(processadapters.NodeRunResult{ExitCode: 0, Stdout: []byte(testCase.stdout)}, 5, typeScriptTargetTestHash)
 
 			if testCase.expectOK {
 				if err != nil {
@@ -765,7 +764,7 @@ func TestEvaluateCompileCheckDetailIsTheLastStderrLineCutByRune(t *testing.T) {
 	}
 	for _, testCase := range testCases {
 		t.Run(testCase.name, func(t *testing.T) {
-			err := build.EvaluateCompileCheck(processadapters.NodeRunResult{ExitCode: 1, Stderr: []byte(testCase.stderr)}, 5, typeScriptTargetTestHash)
+			err := compiletarget.EvaluateCompileCheck(processadapters.NodeRunResult{ExitCode: 1, Stderr: []byte(testCase.stderr)}, 5, typeScriptTargetTestHash)
 
 			var checkFailedError *builderrors.ErrCompileCheckFailed
 			if !errors.As(err, &checkFailedError) {
@@ -776,7 +775,7 @@ func TestEvaluateCompileCheckDetailIsTheLastStderrLineCutByRune(t *testing.T) {
 			}
 		})
 	}
-	controlError := build.EvaluateCompileCheck(processadapters.NodeRunResult{ExitCode: 1, Stderr: []byte("bad\x1b[31mline\n")}, 5, typeScriptTargetTestHash)
+	controlError := compiletarget.EvaluateCompileCheck(processadapters.NodeRunResult{ExitCode: 1, Stderr: []byte("bad\x1b[31mline\n")}, 5, typeScriptTargetTestHash)
 	if controlError == nil || strings.Contains(controlError.Error(), "\x1b") || !strings.Contains(controlError.Error(), "bad?[31mline") {
 		t.Errorf("expected control characters printed as ?, got %q", controlError)
 	}
@@ -809,7 +808,7 @@ func TestEvaluateCompileCheckDetailIsNodesErrorLineNotItsVersionFooter(t *testin
 	}
 	for _, testCase := range testCases {
 		t.Run(testCase.name, func(t *testing.T) {
-			err := build.EvaluateCompileCheck(processadapters.NodeRunResult{ExitCode: 1, Stderr: []byte(testCase.stderr)}, 5, typeScriptTargetTestHash)
+			err := compiletarget.EvaluateCompileCheck(processadapters.NodeRunResult{ExitCode: 1, Stderr: []byte(testCase.stderr)}, 5, typeScriptTargetTestHash)
 
 			var checkFailedError *builderrors.ErrCompileCheckFailed
 			if !errors.As(err, &checkFailedError) {
@@ -926,18 +925,18 @@ func TestCompileReturnsTheTargetErrorUnchangedAndLogsItOnce(t *testing.T) {
 func TestNewCompileServiceRejectsDuplicateTargets(t *testing.T) {
 	testCases := []struct {
 		name           string
-		targets        []build.CompileTarget
+		targets        []compiletarget.CompileTarget
 		expectedReason string
 	}{
-		{name: "duplicate", targets: []build.CompileTarget{&compileFakeTarget{name: "typescript"}, &compileFakeTarget{name: "typescript"}}, expectedReason: "duplicate target typescript"},
-		{name: "blank name", targets: []build.CompileTarget{&compileFakeTarget{name: "typescript"}, &compileFakeTarget{name: "  "}}, expectedReason: "a target has a blank name"},
+		{name: "duplicate", targets: []compiletarget.CompileTarget{&compileFakeTarget{name: "typescript"}, &compileFakeTarget{name: "typescript"}}, expectedReason: "duplicate target typescript"},
+		{name: "blank name", targets: []compiletarget.CompileTarget{&compileFakeTarget{name: "typescript"}, &compileFakeTarget{name: "  "}}, expectedReason: "a target has a blank name"},
 	}
 	for _, testCase := range testCases {
 		t.Run(testCase.name, func(t *testing.T) {
 			fixture := newCompileServiceFixture()
 
-			_, err := build.NewCompileService(fixture.specService, fixture.intentService, testCase.targets, fixture.projectStore,
-				fixture.openOutputStore, fixture.nodeRunner, build.PythonCheckSettings{}, compileTestCheckTimeout, testutil.DiscardLogger())
+			_, err := compiletarget.NewCompileService(fixture.specService, fixture.intentService, testCase.targets, fixture.projectStore,
+				fixture.openOutputStore, fixture.nodeRunner, compiletarget.PythonCheckSettings{}, compileTestCheckTimeout, testutil.DiscardLogger())
 
 			var invalidInputError *sharederrors.ErrInvalidInput
 			if !errors.As(err, &invalidInputError) || invalidInputError.Field != "targets" || invalidInputError.Reason != testCase.expectedReason {

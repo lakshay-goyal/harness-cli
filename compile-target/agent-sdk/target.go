@@ -1,11 +1,13 @@
-package build
+package agentsdk
 
 import (
 	"encoding/json"
 	"io/fs"
-	"sort"
 	"strings"
 	"text/template"
+
+	compiletarget "harness_cli/compile-target"
+	"harness_cli/compile-target/definitions"
 
 	"harness_cli/internal/apperrors/builderrors"
 	"harness_cli/internal/assets"
@@ -73,18 +75,18 @@ type AgentTriggerDefinition struct {
 	TimeZone string `json:"time_zone,omitempty"`
 }
 
-// NewAgentSDKTarget builds the agent-sdk target. It parses every .tmpl file under
+// NewTarget builds the agent-sdk target. It parses every .tmpl file under
 // assets.AgentSDKProjectTemplateDirectory once; a parse error is ErrRenderingTemplate.
-func NewAgentSDKTarget(templateFiles fs.FS, hashSpec func(*designmodels.WorkflowSpec) (string, error)) (CompileTarget, error) {
-	target, err := NewAgentSDKTargetValue(templateFiles, hashSpec)
+func NewTarget(templateFiles fs.FS, hashSpec func(*designmodels.WorkflowSpec) (string, error)) (compiletarget.CompileTarget, error) {
+	target, err := NewTargetValue(templateFiles, hashSpec)
 	if err != nil {
 		return nil, err
 	}
 	return target, nil
 }
 
-// NewAgentSDKTargetValue builds the target as its concrete type, so the eval runner can share the parsed templates.
-func NewAgentSDKTargetValue(templateFiles fs.FS, hashSpec func(*designmodels.WorkflowSpec) (string, error)) (*AgentSDKTarget, error) {
+// NewTargetValue builds the target as its concrete type, so the eval runner can share the parsed templates.
+func NewTargetValue(templateFiles fs.FS, hashSpec func(*designmodels.WorkflowSpec) (string, error)) (*AgentSDKTarget, error) {
 	target := &AgentSDKTarget{templateFiles: templateFiles, templates: map[string]*template.Template{}, templatePaths: []string{}, hashSpec: hashSpec}
 	if err := target.discoverTemplates(); err != nil {
 		return nil, err
@@ -128,7 +130,7 @@ func (target *AgentSDKTarget) Compile(spec *designmodels.WorkflowSpec, intent *i
 		return buildmodels.CompileResult{}, err
 	}
 	// 6. Two sources for one output path is an error.
-	if err := GuardOneSourcePerOutputPath(renderedFiles); err != nil {
+	if err := compiletarget.GuardOneSourcePerOutputPath(renderedFiles); err != nil {
 		return buildmodels.CompileResult{}, err
 	}
 	// 7. Write the outputs in byte order; an existing LLM-owned prompt is kept.
@@ -137,7 +139,7 @@ func (target *AgentSDKTarget) Compile(spec *designmodels.WorkflowSpec, intent *i
 		return buildmodels.CompileResult{}, err
 	}
 	// 8. Say what was written.
-	return buildAgentSDKCompileResult(spec, specHash, renderedFiles, keptPaths, out.RootDirectory()), nil
+	return compiletarget.BuildCompileResult(AgentSDKTargetName, spec, specHash, renderedFiles, keptPaths, out.RootDirectory()), nil
 }
 
 // BuildAgentDefinition checks the whole spec and builds the agent definition (R02 to R11).
@@ -181,9 +183,9 @@ func BuildAgentNodeDefinition(spec *designmodels.WorkflowSpec, node designmodels
 		ID:               node.ID,
 		SpecID:           spec.ID,
 		SpecHash:         specHash,
-		Version:          specVersionFor(specHash),
+		Version:          definitions.SpecVersionFor(specHash),
 		Model:            node.Model,
-		PromptFile:       llmPromptFolder + node.ID + LLMPromptFileSuffix,
+		PromptFile:       definitions.PromptFilePath(node.ID),
 		BuiltinTools:     toolSet.BuiltinTools,
 		AllowedTools:     toolSet.AllowedTools,
 		SpecTools:        toolSet.SpecTools,
@@ -191,7 +193,7 @@ func BuildAgentNodeDefinition(spec *designmodels.WorkflowSpec, node designmodels
 		StepCap:          node.StepCap,
 		MaxTurns:         node.StepCap + agentSDKStepsPerTurnMargin,
 		TimeoutMS:        timeoutMilliseconds,
-		Effects:          textOrDefault(node.Effects, designmodels.NodeEffectNone),
+		Effects:          definitions.TextOrDefault(node.Effects, designmodels.NodeEffectNone),
 		OutputSchemaName: strings.TrimSpace(node.Out.Schema),
 		OutputSchema:     outputSchema,
 		Inputs:           map[string]AgentInputBinding{},
@@ -213,7 +215,7 @@ func AgentOutputSchema(spec *designmodels.WorkflowSpec, node designmodels.SpecNo
 		return nil, builderrors.NewErrCompileSpecUnsupported(node.ID, "out.schema", "agent output schema \""+schemaName+"\" must exist and be an object")
 	}
 	// Go sorts map keys when it writes JSON, so the schema comes out the same every time.
-	encoded, err := json.Marshal(schemaToJSONSchema(schema))
+	encoded, err := json.Marshal(definitions.SchemaToJSONSchema(schema))
 	if err != nil {
 		return nil, builderrors.NewErrRenderingTemplate("src/agent.ts", err)
 	}
@@ -226,7 +228,7 @@ func AgentOutputSchema(spec *designmodels.WorkflowSpec, node designmodels.SpecNo
 
 // AgentTrigger returns the spec trigger with its time zone (R11).
 func AgentTrigger(spec *designmodels.WorkflowSpec, intent *intakemodels.IntentContract) (AgentTriggerDefinition, error) {
-	timeZone, err := triggerTimeZone(spec.Trigger, intent)
+	timeZone, err := definitions.TriggerTimeZone(spec.Trigger, intent)
 	if err != nil {
 		return AgentTriggerDefinition{}, err
 	}
@@ -240,23 +242,9 @@ func BuildAgentSDKTemplateData(agentNode designmodels.SpecNode, definition Agent
 		SpecHashJSON:          shared.JSONText(definition.SpecHash),
 		VersionJSON:           shared.JSONText(definition.Version),
 		DefinitionJSON:        shared.JSONText(definition),
-		PromptStub:            PromptStubText(agentNode),
-		ConnectorsExampleJSON: buildAgentConnectorsExampleJSON(definition.MCPConnectors),
+		PromptStub:            definitions.PromptStubText(agentNode),
+		ConnectorsExampleJSON: definitions.BuildConnectorsExampleJSONForConnectors(definition.MCPConnectors),
 	}
-}
-
-// buildAgentConnectorsExampleJSON lists every connector the agent uses, each with an empty command.
-func buildAgentConnectorsExampleJSON(connectors []string) string {
-	example := typeScriptConnectorsExample{SchemaVersion: 1, Connectors: map[string]typeScriptConnectorStartEntry{}}
-	for _, connector := range connectors {
-		example.Connectors[connector] = typeScriptConnectorStartEntry{Command: "", Args: []string{}}
-	}
-	// A fixed struct of strings and lists always encodes, so the error cannot happen; the fallback keeps it handled.
-	encoded, err := json.MarshalIndent(example, "", "  ")
-	if err != nil {
-		return "{}"
-	}
-	return string(encoded)
 }
 
 // discoverTemplates walks the template folder, remembers every file except *.test.ts and parses every .tmpl (R12).
@@ -270,11 +258,11 @@ func (target *AgentSDKTarget) discoverTemplates() error {
 		if walkError != nil {
 			return builderrors.NewErrRenderingTemplate(templatePath, walkError)
 		}
-		if entry.IsDir() || strings.HasSuffix(entry.Name(), runtimeTestFileSuffix) {
+		if entry.IsDir() || strings.HasSuffix(entry.Name(), compiletarget.RuntimeTestFileSuffix) {
 			return nil
 		}
 		target.templatePaths = append(target.templatePaths, templatePath)
-		if !strings.HasSuffix(templatePath, templateFileSuffix) {
+		if !strings.HasSuffix(templatePath, compiletarget.TemplateFileSuffix) {
 			return nil
 		}
 		return target.parseTemplate(templatePath)
@@ -287,7 +275,7 @@ func (target *AgentSDKTarget) parseTemplate(templatePath string) error {
 	if err != nil {
 		return builderrors.NewErrRenderingTemplate(templatePath, err)
 	}
-	parsed, err := template.New(templatePath).Delims(templateLeftDelimiter, templateRightDelimiter).Option(templateMissingKeyOption).Parse(string(content))
+	parsed, err := template.New(templatePath).Delims(compiletarget.TemplateLeftDelimiter, compiletarget.TemplateRightDelimiter).Option(compiletarget.TemplateMissingKeyOption).Parse(string(content))
 	if err != nil {
 		return builderrors.NewErrRenderingTemplate(templatePath, err)
 	}
@@ -296,15 +284,15 @@ func (target *AgentSDKTarget) parseTemplate(templatePath string) error {
 }
 
 // RenderProject renders every template and copies every other file, in memory (R12, R14).
-func (target *AgentSDKTarget) RenderProject(data AgentSDKTemplateData, agentIdentifier string) ([]RenderedFile, error) {
-	renderedFiles := []RenderedFile{}
+func (target *AgentSDKTarget) RenderProject(data AgentSDKTemplateData, agentIdentifier string) ([]compiletarget.RenderedFile, error) {
+	renderedFiles := []compiletarget.RenderedFile{}
 	for _, templatePath := range target.templatePaths {
 		content, err := target.renderOneFile(templatePath, data)
 		if err != nil {
 			return nil, err
 		}
-		outputPath, llmOwned := OutputPathFor(templatePath, assets.AgentSDKProjectTemplateDirectory, agentIdentifier)
-		renderedFiles = append(renderedFiles, RenderedFile{Path: outputPath, Content: content, LLMOwned: llmOwned, Source: templatePath})
+		outputPath, llmOwned := compiletarget.OutputPathFor(templatePath, assets.AgentSDKProjectTemplateDirectory, agentIdentifier)
+		renderedFiles = append(renderedFiles, compiletarget.RenderedFile{Path: outputPath, Content: content, LLMOwned: llmOwned, Source: templatePath})
 	}
 	return renderedFiles, nil
 }
@@ -327,45 +315,15 @@ func (target *AgentSDKTarget) renderOneFile(templatePath string, data AgentSDKTe
 }
 
 // writeAgentSDKOutputs writes every output that is not kept, in byte order, and returns the kept LLM-owned paths (R13, R15).
-func writeAgentSDKOutputs(renderedFiles []RenderedFile, out storage.FileStore) (map[string]bool, error) {
-	keptPaths, err := findKeptFiles(renderedFiles, out)
+func writeAgentSDKOutputs(renderedFiles []compiletarget.RenderedFile, out storage.FileStore) (map[string]bool, error) {
+	keptPaths, err := compiletarget.FindKeptFiles(renderedFiles, out)
 	if err != nil {
 		return nil, err
 	}
-	if err := WriteRenderedFiles(renderedFiles, keptPaths, out); err != nil {
+	if err := compiletarget.WriteRenderedFiles(renderedFiles, keptPaths, out); err != nil {
 		return nil, err
 	}
 	return keptPaths, nil
-}
-
-// buildAgentSDKCompileResult lists every output and counts templated and LLM-owned files (R16).
-func buildAgentSDKCompileResult(spec *designmodels.WorkflowSpec, specHash string, renderedFiles []RenderedFile, keptPaths map[string]bool, outDirectory string) buildmodels.CompileResult {
-	result := buildmodels.CompileResult{
-		Target:        AgentSDKTargetName,
-		OutDirectory:  outDirectory,
-		Files:         []string{},
-		LLMOwnedFiles: []string{},
-		KeptFiles:     []string{},
-		SpecHash:      specHash,
-		SpecID:        spec.ID,
-		NodeCount:     len(spec.Nodes),
-	}
-	for _, file := range renderedFiles {
-		result.Files = append(result.Files, file.Path)
-		if !file.LLMOwned {
-			result.TemplatedFiles++
-			continue
-		}
-		result.LLMFiles++
-		result.LLMOwnedFiles = append(result.LLMOwnedFiles, file.Path)
-		if keptPaths[file.Path] {
-			result.KeptFiles = append(result.KeptFiles, file.Path)
-		}
-	}
-	sort.Strings(result.Files)
-	sort.Strings(result.LLMOwnedFiles)
-	sort.Strings(result.KeptFiles)
-	return result
 }
 
 // agentSDKLowerCaseList returns the texts in lower case, in the same order, never nil.

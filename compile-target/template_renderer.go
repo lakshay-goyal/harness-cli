@@ -1,4 +1,4 @@
-package build
+package compiletarget
 
 import (
 	"bytes"
@@ -8,13 +8,14 @@ import (
 	"strings"
 	"text/template"
 
+	"harness_cli/compile-target/definitions"
 	"harness_cli/internal/apperrors/builderrors"
 	"harness_cli/internal/assets"
 )
 
 // Template file endings: a .stub.tmpl file is LLM-owned, a .tmpl file is rendered, any other file is copied.
 const (
-	templateFileSuffix     = ".tmpl"
+	TemplateFileSuffix     = ".tmpl"
 	stubTemplateFileSuffix = ".stub.tmpl"
 )
 
@@ -23,18 +24,18 @@ const templateNodeIdentifierMarker = "NODE_ID"
 
 // Template delimiters: <% %> lets prompt stubs and TypeScript use {{ }} freely (S34 D05).
 const (
-	templateLeftDelimiter  = "<%"
-	templateRightDelimiter = "%>"
+	TemplateLeftDelimiter  = "<%"
+	TemplateRightDelimiter = "%>"
 )
 
-// templateMissingKeyOption makes a template fail on a map key it does not know.
-const templateMissingKeyOption = "missingkey=error"
+// TemplateMissingKeyOption makes a template fail on a map key it does not know.
+const TemplateMissingKeyOption = "missingkey=error"
 
 // runtimeOutputFolder is where runtime modules are copied in a compiled project.
 const runtimeOutputFolder = "src/runtime"
 
-// runtimeTestFileSuffix marks runtime test files, which are not copied (S34 D06).
-const runtimeTestFileSuffix = ".test.ts"
+// RuntimeTestFileSuffix marks runtime test files, which are not copied (S34 D06).
+const RuntimeTestFileSuffix = ".test.ts"
 
 // RenderedFile is one output file of a compile, still in memory.
 type RenderedFile struct {
@@ -53,19 +54,28 @@ type TemplateRenderer struct {
 
 // NewTemplateRenderer finds every file under the project and node template folders and parses every .tmpl.
 func NewTemplateRenderer(files fs.FS) (*TemplateRenderer, error) {
+	return NewTemplateRendererForFolders(files, assets.TypeScriptProjectTemplateDirectory, assets.TypeScriptNodeTemplateDirectory)
+}
+
+// NewTemplateRendererForFolders builds a renderer over the given template folders, parsing every .tmpl in them.
+func NewTemplateRendererForFolders(files fs.FS, templateFolders ...string) (*TemplateRenderer, error) {
 	renderer := &TemplateRenderer{files: files, templates: map[string]*template.Template{}, templatePaths: []string{}}
-	templateFolders := []string{assets.TypeScriptProjectTemplateDirectory, assets.TypeScriptNodeTemplateDirectory}
 	for _, templateFolder := range templateFolders {
-		if err := renderer.discoverFolder(templateFolder); err != nil {
+		if err := renderer.DiscoverFolder(templateFolder); err != nil {
 			return nil, err
 		}
 	}
 	return renderer, nil
 }
 
-// discoverFolder walks one template folder, remembers every file and parses every .tmpl.
+// TemplatePaths returns every template file found, in walk (byte) order.
+func (renderer *TemplateRenderer) TemplatePaths() []string {
+	return append([]string{}, renderer.templatePaths...)
+}
+
+// DiscoverFolder walks one template folder, remembers every file and parses every .tmpl.
 // A folder that does not exist holds no templates.
-func (renderer *TemplateRenderer) discoverFolder(templateFolder string) error {
+func (renderer *TemplateRenderer) DiscoverFolder(templateFolder string) error {
 	if _, err := fs.Stat(renderer.files, templateFolder); err != nil {
 		if errors.Is(err, fs.ErrNotExist) {
 			return nil
@@ -80,7 +90,7 @@ func (renderer *TemplateRenderer) discoverFolder(templateFolder string) error {
 			return nil
 		}
 		renderer.templatePaths = append(renderer.templatePaths, templatePath)
-		if !strings.HasSuffix(templatePath, templateFileSuffix) {
+		if !strings.HasSuffix(templatePath, TemplateFileSuffix) {
 			return nil
 		}
 		return renderer.parseTemplate(templatePath)
@@ -93,7 +103,7 @@ func (renderer *TemplateRenderer) parseTemplate(templatePath string) error {
 	if err != nil {
 		return builderrors.NewErrRenderingTemplate(templatePath, err)
 	}
-	parsed, err := template.New(templatePath).Delims(templateLeftDelimiter, templateRightDelimiter).Option(templateMissingKeyOption).Parse(string(content))
+	parsed, err := template.New(templatePath).Delims(TemplateLeftDelimiter, TemplateRightDelimiter).Option(TemplateMissingKeyOption).Parse(string(content))
 	if err != nil {
 		return builderrors.NewErrRenderingTemplate(templatePath, err)
 	}
@@ -102,17 +112,17 @@ func (renderer *TemplateRenderer) parseTemplate(templatePath string) error {
 }
 
 // RenderProject renders every file under the project template folder once.
-func (renderer *TemplateRenderer) RenderProject(data ProjectTemplateData) ([]RenderedFile, error) {
-	return renderer.renderFolder(assets.TypeScriptProjectTemplateDirectory, "", data)
+func (renderer *TemplateRenderer) RenderProject(data definitions.ProjectTemplateData) ([]RenderedFile, error) {
+	return renderer.RenderFolder(assets.TypeScriptProjectTemplateDirectory, "", data)
 }
 
 // RenderNode renders every file under the folder of one node kind for one node. A kind without a folder renders nothing.
-func (renderer *TemplateRenderer) RenderNode(kind string, data NodeTemplateData) ([]RenderedFile, error) {
-	return renderer.renderFolder(assets.TypeScriptNodeTemplateDirectory+"/"+kind, data.ID, data)
+func (renderer *TemplateRenderer) RenderNode(kind string, data definitions.NodeTemplateData) ([]RenderedFile, error) {
+	return renderer.RenderFolder(assets.TypeScriptNodeTemplateDirectory+"/"+kind, data.ID, data)
 }
 
-// renderFolder renders every discovered file under one template root with the given data.
-func (renderer *TemplateRenderer) renderFolder(templateRoot string, nodeIdentifier string, data any) ([]RenderedFile, error) {
+// RenderFolder renders every discovered file under one template root with the given data.
+func (renderer *TemplateRenderer) RenderFolder(templateRoot string, nodeIdentifier string, data any) ([]RenderedFile, error) {
 	renderedFiles := []RenderedFile{}
 	for _, templatePath := range renderer.templatePaths {
 		if !strings.HasPrefix(templatePath, templateRoot+"/") {
@@ -153,7 +163,7 @@ func CopyRuntimeFiles(runtimeFiles fs.FS, runtimeDirectory string) ([]RenderedFi
 		if err != nil {
 			return builderrors.NewErrRenderingTemplate(runtimePath, err)
 		}
-		if entry.IsDir() || strings.HasSuffix(entry.Name(), runtimeTestFileSuffix) {
+		if entry.IsDir() || strings.HasSuffix(entry.Name(), RuntimeTestFileSuffix) {
 			return nil
 		}
 		content, err := fs.ReadFile(runtimeFiles, runtimePath)
@@ -178,7 +188,7 @@ func OutputPathFor(templatePath string, templateRoot string, nodeIdentifier stri
 	if llmOwned {
 		relativePath = strings.TrimSuffix(relativePath, stubTemplateFileSuffix)
 	} else {
-		relativePath = strings.TrimSuffix(relativePath, templateFileSuffix)
+		relativePath = strings.TrimSuffix(relativePath, TemplateFileSuffix)
 	}
 	if nodeIdentifier == "" {
 		return relativePath, llmOwned

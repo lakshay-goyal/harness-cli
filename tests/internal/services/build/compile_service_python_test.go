@@ -7,8 +7,7 @@ import (
 	"reflect"
 	"testing"
 
-	build "harness_cli/internal/services/build"
-
+	compiletarget "harness_cli/compile-target"
 	"harness_cli/internal/adapters/processadapters"
 	"harness_cli/internal/apperrors/builderrors"
 	"harness_cli/internal/apperrors/sharederrors"
@@ -42,7 +41,7 @@ func compilePythonCheckLine(framework string) string {
 func newPythonCompileFixture(framework string, runner *compileFakeProcessRunner) *compileServiceFixture {
 	fixture := newCompileServiceFixture()
 	fixture.targets = append(fixture.targets, &compileFakeTarget{name: framework})
-	fixture.pythonCheck = build.PythonCheckSettings{ProcessRunner: runner, Command: "python3", Environment: []string{"PATH=/usr/bin", "PYTHONDONTWRITEBYTECODE=1"}}
+	fixture.pythonCheck = compiletarget.PythonCheckSettings{ProcessRunner: runner, Command: "python3", Environment: []string{"PATH=/usr/bin", "PYTHONDONTWRITEBYTECODE=1"}}
 	return fixture
 }
 

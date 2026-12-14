@@ -9,8 +9,7 @@ import (
 	"strings"
 	"testing"
 
-	build "harness_cli/internal/services/build"
-
+	n8n "harness_cli/compile-target/n8n"
 	"harness_cli/internal/models/buildmodels"
 	"harness_cli/internal/models/designmodels"
 	"harness_cli/internal/models/intakemodels"
@@ -403,7 +402,7 @@ func TestN8nReportCarriesNotCarriedGuaranteesAndSecrets(t *testing.T) {
 	if !reflect.DeepEqual(output.Report.Notes, expectedSpecNotes) {
 		t.Errorf("expected spec notes %q, got %q", expectedSpecNotes, output.Report.Notes)
 	}
-	for _, text := range []string{output.WorkflowText, n8nTestRead(t, output.Store, build.N8nMockWorkflowPath)} {
+	for _, text := range []string{output.WorkflowText, n8nTestRead(t, output.Store, n8n.N8nMockWorkflowPath)} {
 		if strings.Contains(text, "X_API_TOKEN") || strings.Contains(text, "GOOGLE_SHEETS_TOKEN") {
 			t.Error("a secret name appears in a workflow file")
 		}
@@ -480,7 +479,7 @@ func TestN8nRootsAndEmptySpecs(t *testing.T) {
 	if !strings.Contains(empty.WorkflowText, `"connections": {}`) {
 		t.Errorf("expected \"connections\": {}, got:\n%s", empty.WorkflowText)
 	}
-	rawReport := n8nTestRead(t, empty.Store, build.N8nReportPath)
+	rawReport := n8nTestRead(t, empty.Store, n8n.N8nReportPath)
 	for _, expected := range []string{`"credentials": []`, `"notes": [`} {
 		if !strings.Contains(rawReport, expected) {
 			t.Errorf("expected %s in the report, got:\n%s", expected, rawReport)
