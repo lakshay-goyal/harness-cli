@@ -6,8 +6,7 @@ import (
 	"strings"
 	"testing"
 
-	build "harness_cli/internal/services/build"
-
+	agentsdk "harness_cli/compile-target/agent-sdk"
 	"harness_cli/internal/models/designmodels"
 )
 
@@ -146,12 +145,12 @@ func TestMapAgentToolsMapsBuiltinAndMCPToolNames(t *testing.T) {
 		node := designmodels.SpecNode{ID: "find_jobs", Kind: designmodels.NodeKindAgent, Effects: designmodels.NodeEffectRead,
 			Tools: []string{"WebSearch", "mcp:job-feed/list_postings", "Read", "mcp:crm/get-1", "mcp:job-feed/other"}}
 
-		toolSet, err := build.MapAgentTools(node)
+		toolSet, err := agentsdk.MapAgentTools(node)
 
 		if err != nil {
 			t.Fatalf("expected no error, got %v", err)
 		}
-		expected := build.AgentToolSet{
+		expected := agentsdk.AgentToolSet{
 			BuiltinTools:  []string{"WebSearch", "Read"},
 			AllowedTools:  []string{"WebSearch", "mcp__job-feed__list_postings", "Read", "mcp__crm__get-1", "mcp__job-feed__other"},
 			SpecTools:     node.Tools,
@@ -164,7 +163,7 @@ func TestMapAgentToolsMapsBuiltinAndMCPToolNames(t *testing.T) {
 	t.Run("only mcp tools leave the built-in list empty", func(t *testing.T) {
 		node := designmodels.SpecNode{ID: "find_jobs", Kind: designmodels.NodeKindAgent, Effects: designmodels.NodeEffectRead, Tools: []string{"mcp:job-feed/list_postings"}}
 
-		toolSet, err := build.MapAgentTools(node)
+		toolSet, err := agentsdk.MapAgentTools(node)
 
 		if err != nil || toolSet.BuiltinTools == nil || len(toolSet.BuiltinTools) != 0 {
 			t.Errorf("expected an empty non-nil BuiltinTools, got %#v and %v", toolSet.BuiltinTools, err)
@@ -188,7 +187,7 @@ func TestMapAgentToolsMapsBuiltinAndMCPToolNames(t *testing.T) {
 		t.Run(refusal.tools[0], func(t *testing.T) {
 			node := designmodels.SpecNode{ID: "find_jobs", Kind: designmodels.NodeKindAgent, Effects: designmodels.NodeEffectRead, Tools: refusal.tools}
 
-			_, err := build.MapAgentTools(node)
+			_, err := agentsdk.MapAgentTools(node)
 
 			typeScriptTargetExpectUnsupported(t, err, "find_jobs", "tools", refusal.reason)
 		})
@@ -202,7 +201,7 @@ func TestAgentSDKTargetRequiresWriteEffectsForFileChangingTools(t *testing.T) {
 			t.Run(toolName+" with effects "+effects, func(t *testing.T) {
 				node := designmodels.SpecNode{ID: "find_jobs", Kind: designmodels.NodeKindAgent, Effects: effects, Tools: []string{"Read", toolName}}
 
-				_, err := build.MapAgentTools(node)
+				_, err := agentsdk.MapAgentTools(node)
 
 				if effects == designmodels.NodeEffectWrite || effects == designmodels.NodeEffectExternalWrite {
 					if err != nil {
@@ -229,7 +228,7 @@ func TestAgentDefinitionSetsMaxTurnsToStepCapPlusOne(t *testing.T) {
 	}
 	for _, testCase := range testCases {
 		t.Run(testCase.name, func(t *testing.T) {
-			definition, err := build.BuildAgentDefinition(testCase.spec, agentSDKJobSearchIntent(), typeScriptTargetTestHash)
+			definition, err := agentsdk.BuildAgentDefinition(testCase.spec, agentSDKJobSearchIntent(), typeScriptTargetTestHash)
 
 			if err != nil {
 				t.Fatalf("expected no error, got %v", err)
@@ -261,7 +260,7 @@ func TestAgentOutputSchemaIsStrictJSONSchemaOrRefused(t *testing.T) {
 	t.Run("nested objects and array items are strict", func(t *testing.T) {
 		spec := newAgentSDKJobSearchSpec()
 
-		schema, err := build.AgentOutputSchema(spec, spec.Nodes[1])
+		schema, err := agentsdk.AgentOutputSchema(spec, spec.Nodes[1])
 
 		if err != nil {
 			t.Fatalf("expected no error, got %v", err)
@@ -279,7 +278,7 @@ func TestAgentOutputSchemaIsStrictJSONSchemaOrRefused(t *testing.T) {
 	t.Run("a blank schema name gives no schema", func(t *testing.T) {
 		spec := newAgentSDKMinimalSpec()
 
-		schema, err := build.AgentOutputSchema(spec, spec.Nodes[0])
+		schema, err := agentsdk.AgentOutputSchema(spec, spec.Nodes[0])
 
 		if err != nil || schema != nil {
 			t.Errorf("expected no schema and no error, got %v and %v", schema, err)
@@ -289,7 +288,7 @@ func TestAgentOutputSchemaIsStrictJSONSchemaOrRefused(t *testing.T) {
 		spec := newAgentSDKJobSearchSpec()
 		spec.Schemas = nil
 
-		_, err := build.AgentOutputSchema(spec, spec.Nodes[1])
+		_, err := agentsdk.AgentOutputSchema(spec, spec.Nodes[1])
 
 		typeScriptTargetExpectUnsupported(t, err, "find_jobs", "out.schema", `agent output schema "JobShortlist" must exist and be an object`)
 	})
@@ -297,7 +296,7 @@ func TestAgentOutputSchemaIsStrictJSONSchemaOrRefused(t *testing.T) {
 		spec := newAgentSDKJobSearchSpec()
 		spec.Schemas["JobShortlist"] = designmodels.JSONSchemaSubset{Type: "array", Items: &designmodels.JSONSchemaSubset{Type: "string"}}
 
-		_, err := build.AgentOutputSchema(spec, spec.Nodes[1])
+		_, err := agentsdk.AgentOutputSchema(spec, spec.Nodes[1])
 
 		typeScriptTargetExpectUnsupported(t, err, "find_jobs", "out.schema", `agent output schema "JobShortlist" must exist and be an object`)
 	})
@@ -308,18 +307,18 @@ func TestMapAgentInputsAcceptsOnlyTriggerBindings(t *testing.T) {
 	const expectedReason = "an agent input must bind the trigger node as daily.out or daily.out.fired_at"
 	accepted := []struct {
 		binding  string
-		expected build.AgentInputBinding
+		expected agentsdk.AgentInputBinding
 	}{
-		{binding: "daily.out.fired_at", expected: build.AgentInputBinding{Node: "daily", Field: "fired_at"}},
-		{binding: "daily.out", expected: build.AgentInputBinding{Node: "daily"}},
+		{binding: "daily.out.fired_at", expected: agentsdk.AgentInputBinding{Node: "daily", Field: "fired_at"}},
+		{binding: "daily.out", expected: agentsdk.AgentInputBinding{Node: "daily"}},
 	}
 	for _, testCase := range accepted {
 		t.Run(testCase.binding, func(t *testing.T) {
 			node := designmodels.SpecNode{ID: "find_jobs", Kind: designmodels.NodeKindAgent, In: map[string]string{"when": testCase.binding}}
 
-			bindings, err := build.MapAgentInputs(node, "daily")
+			bindings, err := agentsdk.MapAgentInputs(node, "daily")
 
-			if err != nil || !reflect.DeepEqual(bindings, map[string]build.AgentInputBinding{"when": testCase.expected}) {
+			if err != nil || !reflect.DeepEqual(bindings, map[string]agentsdk.AgentInputBinding{"when": testCase.expected}) {
 				t.Errorf("expected %+v, got %+v and %v", testCase.expected, bindings, err)
 			}
 		})
@@ -328,7 +327,7 @@ func TestMapAgentInputsAcceptsOnlyTriggerBindings(t *testing.T) {
 		t.Run("refuses "+binding, func(t *testing.T) {
 			node := designmodels.SpecNode{ID: "find_jobs", Kind: designmodels.NodeKindAgent, In: map[string]string{"when": binding}}
 
-			_, err := build.MapAgentInputs(node, "daily")
+			_, err := agentsdk.MapAgentInputs(node, "daily")
 
 			typeScriptTargetExpectUnsupported(t, err, "find_jobs", "in", expectedReason)
 		})
@@ -339,13 +338,13 @@ func TestMapAgentInputsAcceptsOnlyTriggerBindings(t *testing.T) {
 func TestAgentDefinitionInputsAreSortedAndNeverNil(t *testing.T) {
 	spec := newAgentSDKJobSearchSpec()
 	spec.Nodes[1].In = map[string]string{"zeta": "daily.out", "alpha": "daily.out.fired_at", "mid": "daily.out"}
-	definition, err := build.BuildAgentDefinition(spec, agentSDKJobSearchIntent(), typeScriptTargetTestHash)
+	definition, err := agentsdk.BuildAgentDefinition(spec, agentSDKJobSearchIntent(), typeScriptTargetTestHash)
 	if err != nil {
 		t.Fatalf("expected no error, got %v", err)
 	}
 	encoded := requireMarshalJSON(t, definition)
 	emptySpec := newAgentSDKMinimalSpec()
-	emptyDefinition, emptyError := build.BuildAgentDefinition(emptySpec, agentSDKJobSearchIntent(), typeScriptTargetTestHash)
+	emptyDefinition, emptyError := agentsdk.BuildAgentDefinition(emptySpec, agentSDKJobSearchIntent(), typeScriptTargetTestHash)
 
 	expectedInputs := `"inputs":{"alpha":{"node":"daily","field":"fired_at"},"mid":{"node":"daily"},"zeta":{"node":"daily"}}`
 	if !strings.Contains(string(encoded), expectedInputs) {
@@ -369,7 +368,7 @@ func TestAgentTimeoutBecomesMillisecondsOrIsRefused(t *testing.T) {
 	}
 	for _, testCase := range accepted {
 		t.Run("accepts "+testCase.timeout, func(t *testing.T) {
-			milliseconds, err := build.AgentTimeoutMilliseconds(designmodels.SpecNode{ID: "find_jobs", Timeout: testCase.timeout})
+			milliseconds, err := agentsdk.AgentTimeoutMilliseconds(designmodels.SpecNode{ID: "find_jobs", Timeout: testCase.timeout})
 
 			if err != nil || milliseconds != testCase.expected {
 				t.Errorf("expected %d, got %d and %v", testCase.expected, milliseconds, err)
@@ -378,13 +377,13 @@ func TestAgentTimeoutBecomesMillisecondsOrIsRefused(t *testing.T) {
 	}
 	for _, timeout := range []string{"-5s", "soon", "0s", "0", "10"} {
 		t.Run("refuses "+timeout, func(t *testing.T) {
-			_, err := build.AgentTimeoutMilliseconds(designmodels.SpecNode{ID: "find_jobs", Timeout: timeout})
+			_, err := agentsdk.AgentTimeoutMilliseconds(designmodels.SpecNode{ID: "find_jobs", Timeout: timeout})
 
 			typeScriptTargetExpectUnsupported(t, err, "find_jobs", "timeout", "timeout must be a positive Go duration")
 		})
 	}
 	t.Run("a blank timeout leaves timeout_ms out of the JSON", func(t *testing.T) {
-		definition, err := build.BuildAgentDefinition(newAgentSDKMinimalSpec(), agentSDKJobSearchIntent(), typeScriptTargetTestHash)
+		definition, err := agentsdk.BuildAgentDefinition(newAgentSDKMinimalSpec(), agentSDKJobSearchIntent(), typeScriptTargetTestHash)
 		encoded := requireMarshalJSON(t, definition)
 
 		if err != nil || strings.Contains(string(encoded), "timeout_ms") {
@@ -401,14 +400,14 @@ func TestAgentTriggerTakesTheTimeZoneFromSpecOrIntent(t *testing.T) {
 		return spec
 	}
 	t.Run("the spec time zone wins", func(t *testing.T) {
-		trigger, err := build.AgentTrigger(scheduleSpec("America/New_York"), agentSDKJobSearchIntent())
+		trigger, err := agentsdk.AgentTrigger(scheduleSpec("America/New_York"), agentSDKJobSearchIntent())
 
 		if err != nil || trigger.TimeZone != "America/New_York" || trigger.Type != "schedule" || trigger.Cron != "0 7 * * 1-5" {
 			t.Errorf("expected the spec zone, got %+v and %v", trigger, err)
 		}
 	})
 	t.Run("the intent owner time zone fills a gap", func(t *testing.T) {
-		trigger, err := build.AgentTrigger(scheduleSpec(""), agentSDKJobSearchIntent())
+		trigger, err := agentsdk.AgentTrigger(scheduleSpec(""), agentSDKJobSearchIntent())
 
 		if err != nil || trigger.TimeZone != "Europe/London" {
 			t.Errorf("expected Europe/London, got %+v and %v", trigger, err)
@@ -418,7 +417,7 @@ func TestAgentTriggerTakesTheTimeZoneFromSpecOrIntent(t *testing.T) {
 		spec := scheduleSpec("")
 		spec.Trigger = designmodels.SpecTrigger{Type: designmodels.SpecTriggerPoll, Every: "15m"}
 
-		trigger, err := build.AgentTrigger(spec, agentSDKJobSearchIntent())
+		trigger, err := agentsdk.AgentTrigger(spec, agentSDKJobSearchIntent())
 
 		if err != nil || trigger.Every != "15m" || trigger.TimeZone != "Europe/London" {
 			t.Errorf("expected every 15m in Europe/London, got %+v and %v", trigger, err)
@@ -428,7 +427,7 @@ func TestAgentTriggerTakesTheTimeZoneFromSpecOrIntent(t *testing.T) {
 		intent := agentSDKJobSearchIntent()
 		intent.OwnerTimezone = ""
 
-		_, err := build.AgentTrigger(scheduleSpec(""), intent)
+		_, err := agentsdk.AgentTrigger(scheduleSpec(""), intent)
 
 		typeScriptTargetExpectUnsupported(t, err, "trigger", "tz", "a schedule or poll trigger needs tz or the intent's owner_timezone")
 	})
@@ -439,7 +438,7 @@ func TestAgentTriggerTakesTheTimeZoneFromSpecOrIntent(t *testing.T) {
 			intent := agentSDKJobSearchIntent()
 			intent.OwnerTimezone = ""
 
-			trigger, err := build.AgentTrigger(spec, intent)
+			trigger, err := agentsdk.AgentTrigger(spec, intent)
 
 			if err != nil || trigger.TimeZone != "" || trigger.Type != triggerType {
 				t.Errorf("expected no zone, got %+v and %v", trigger, err)
@@ -450,11 +449,11 @@ func TestAgentTriggerTakesTheTimeZoneFromSpecOrIntent(t *testing.T) {
 
 // T51 (R11, E14): a nil intent never panics; the spec zone is used, or the spec is refused.
 func TestAgentTriggerWorksWithoutAnIntent(t *testing.T) {
-	withZone, withZoneError := build.AgentTrigger(newAgentSDKJobSearchSpec(), nil)
+	withZone, withZoneError := agentsdk.AgentTrigger(newAgentSDKJobSearchSpec(), nil)
 	spec := newAgentSDKJobSearchSpec()
 	spec.Trigger.Timezone = ""
 
-	_, withoutZoneError := build.AgentTrigger(spec, nil)
+	_, withoutZoneError := agentsdk.AgentTrigger(spec, nil)
 
 	if withZoneError != nil || withZone.TimeZone != "Europe/London" {
 		t.Errorf("expected the spec zone, got %+v and %v", withZone, withZoneError)

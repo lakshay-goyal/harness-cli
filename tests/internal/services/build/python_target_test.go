@@ -9,8 +9,8 @@ import (
 	"testing"
 	"testing/fstest"
 
-	build "harness_cli/internal/services/build"
-
+	compiletarget "harness_cli/compile-target"
+	python "harness_cli/compile-target/python"
 	"harness_cli/internal/apperrors/builderrors"
 	"harness_cli/internal/assets"
 	"harness_cli/internal/storage"
@@ -38,10 +38,10 @@ func pythonTargetTestFiles() fstest.MapFS {
 }
 
 // newPythonTargetForTest builds one python-family target on the small tree and the fixed hash.
-func newPythonTargetForTest(t *testing.T, framework string) build.CompileTarget {
+func newPythonTargetForTest(t *testing.T, framework string) compiletarget.CompileTarget {
 	t.Helper()
 
-	target, err := build.NewPythonFamilyTarget(framework, pythonTargetTestFiles(), pythonTargetTestStub, typeScriptTargetFixedHash)
+	target, err := python.NewTarget(framework, pythonTargetTestFiles(), pythonTargetTestStub, typeScriptTargetFixedHash)
 	if err != nil {
 		t.Fatalf("could not build the %s target: %v", framework, err)
 	}
@@ -99,7 +99,7 @@ func TestPythonTargetWorkflowFileHoldsTheTypeScriptNodeDefinitionsInRunOrder(t *
 		Schemas       map[string]any    `json:"schemas"`
 		Nodes         []json.RawMessage `json:"nodes"`
 	}
-	if err := json.Unmarshal([]byte(typeScriptTargetReadFile(t, outputStore, build.PythonWorkflowFile)), &workflow); err != nil {
+	if err := json.Unmarshal([]byte(typeScriptTargetReadFile(t, outputStore, python.WorkflowFile)), &workflow); err != nil {
 		t.Fatalf("expected forge_workflow.json to be JSON, got %v", err)
 	}
 	if workflow.SchemaVersion != 1 || workflow.Framework != "python" || workflow.SpecID != "x-scheduled-posts" || workflow.SpecHash != typeScriptTargetTestHash {
@@ -183,7 +183,7 @@ func TestPythonTargetKeepsPortedBodiesAndSkipsCacheFiles(t *testing.T) {
 }
 
 func TestPythonTargetReturnsTheHashErrorAndWritesNothing(t *testing.T) {
-	target, err := build.NewPythonFamilyTarget("python", pythonTargetTestFiles(), pythonTargetTestStub, typeScriptTargetFailingHash)
+	target, err := python.NewTarget("python", pythonTargetTestFiles(), pythonTargetTestStub, typeScriptTargetFailingHash)
 	if err != nil {
 		t.Fatalf("could not build the target: %v", err)
 	}
@@ -210,7 +210,7 @@ func TestNewPythonFamilyTargetRefusesBadInput(t *testing.T) {
 	}
 	for _, testCase := range testCases {
 		t.Run(testCase.name, func(t *testing.T) {
-			_, err := build.NewPythonFamilyTarget(testCase.framework, pythonTargetTestFiles(), testCase.stub, typeScriptTargetFixedHash)
+			_, err := python.NewTarget(testCase.framework, pythonTargetTestFiles(), testCase.stub, typeScriptTargetFixedHash)
 
 			var renderingError *builderrors.ErrRenderingTemplate
 			if !errors.As(err, &renderingError) {
@@ -224,7 +224,7 @@ func TestEmbeddedPythonProjectBuildsEveryPythonFamilyTarget(t *testing.T) {
 	for _, framework := range []string{"python", "crewai", "langgraph"} {
 		t.Run(framework, func(t *testing.T) {
 			outputStore := storage.NewMemoryFileStore()
-			target, err := build.NewPythonFamilyTarget(framework, assets.PythonProjectFiles, assets.PythonNodeBodyStubTemplate, typeScriptTargetFixedHash)
+			target, err := python.NewTarget(framework, assets.PythonProjectFiles, assets.PythonNodeBodyStubTemplate, typeScriptTargetFixedHash)
 			if err != nil {
 				t.Fatalf("expected the embedded files to build the %s target, got %v", framework, err)
 			}
@@ -234,7 +234,7 @@ func TestEmbeddedPythonProjectBuildsEveryPythonFamilyTarget(t *testing.T) {
 			if compileError != nil {
 				t.Fatalf("expected no error, got %v", compileError)
 			}
-			for _, requiredFile := range []string{"main.py", "orchestrator.py", "requirements.txt", build.PythonWorkflowFile, "nodes/draft_body.py"} {
+			for _, requiredFile := range []string{"main.py", "orchestrator.py", "requirements.txt", python.WorkflowFile, "nodes/draft_body.py"} {
 				exists, err := outputStore.FileExists(requiredFile)
 				if err != nil || !exists {
 					t.Errorf("expected %s in the %s export", requiredFile, framework)

@@ -15,6 +15,8 @@ import (
 	"testing/fstest"
 	"time"
 
+	compiletarget "harness_cli/compile-target"
+	typescript "harness_cli/compile-target/typescript"
 	"harness_cli/internal/apperrors/builderrors"
 	"harness_cli/internal/apperrors/sharederrors"
 	"harness_cli/internal/assets"
@@ -270,10 +272,10 @@ func newAllKindsCompileSpec() *designmodels.WorkflowSpec {
 }
 
 // newRealTypeScriptTargetForTest builds the target on the embedded templates and runtime.
-func newRealTypeScriptTargetForTest(t *testing.T) build.CompileTarget {
+func newRealTypeScriptTargetForTest(t *testing.T) compiletarget.CompileTarget {
 	t.Helper()
 
-	target, err := build.NewTypeScriptTarget(assets.TypeScriptTemplateFiles, assets.TypeScriptRuntimeFiles, typeScriptTargetFixedHash)
+	target, err := typescript.NewTarget(assets.TypeScriptTemplateFiles, assets.TypeScriptRuntimeFiles, typeScriptTargetFixedHash)
 	if err != nil {
 		t.Fatalf("could not build the TypeScript target on the embedded templates: %v", err)
 	}

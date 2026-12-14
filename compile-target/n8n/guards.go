@@ -1,4 +1,4 @@
-package build
+package n8n
 
 import (
 	"encoding/json"

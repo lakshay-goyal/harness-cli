@@ -12,6 +12,7 @@ import (
 	"strings"
 	"time"
 
+	compiletarget "harness_cli/compile-target"
 	"harness_cli/internal/adapters/coreadapters"
 	"harness_cli/internal/adapters/eventadapters"
 	"harness_cli/internal/apperrors/designerrors"
@@ -24,7 +25,6 @@ import (
 	"harness_cli/internal/models/researchmodels"
 	"harness_cli/internal/models/sharedmodels"
 	"harness_cli/internal/repositories/researchrepositories"
-	"harness_cli/internal/services/build"
 	"harness_cli/internal/services/deploy"
 	"harness_cli/internal/services/design"
 	"harness_cli/internal/services/research"
@@ -209,7 +209,7 @@ func (service *claimRecheckService) recheckClaimsWithSpec(ctx context.Context, r
 
 // logRecheckFailure logs a failed re-check once, with the error code only (never claim text), and returns the error.
 func (service *claimRecheckService) logRecheckFailure(err error) error {
-	errorCode := build.UnknownErrorCode
+	errorCode := compiletarget.UnknownErrorCode
 	var errorCoder sharederrors.ErrorCoder
 	if errors.As(err, &errorCoder) {
 		errorCode = errorCoder.ErrorCode()

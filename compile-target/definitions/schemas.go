@@ -1,4 +1,4 @@
-package build
+package definitions
 
 import (
 	"encoding/json"
@@ -33,13 +33,13 @@ var (
 	typeScriptIdentifierPattern = regexp.MustCompile(`^[A-Za-z_$][A-Za-z0-9_$]*$`)
 )
 
-// typeScriptJSONSchema is one schema written as JSON Schema; every object is closed with additionalProperties false.
-type typeScriptJSONSchema struct {
+// TypeScriptJSONSchema is one schema written as JSON Schema; every object is closed with additionalProperties false.
+type TypeScriptJSONSchema struct {
 	Type                 string                          `json:"type"`
 	Description          string                          `json:"description,omitempty"`
-	Properties           map[string]typeScriptJSONSchema `json:"properties,omitempty"`
+	Properties           map[string]TypeScriptJSONSchema `json:"properties,omitempty"`
 	Required             []string                        `json:"required,omitempty"`
-	Items                *typeScriptJSONSchema           `json:"items,omitempty"`
+	Items                *TypeScriptJSONSchema           `json:"items,omitempty"`
 	Enum                 []string                        `json:"enum,omitempty"`
 	Format               string                          `json:"format,omitempty"`
 	MinLength            *int                            `json:"minLength,omitempty"`
@@ -55,9 +55,9 @@ func buildSchemaOutputs(spec *designmodels.WorkflowSpec) (string, string, error)
 			return "", "", builderrors.NewErrCompileSpecUnsupported(unsupportedSchemasName, schemaName, unsupportedSchemaNameReason)
 		}
 	}
-	jsonSchemas := map[string]typeScriptJSONSchema{}
+	jsonSchemas := map[string]TypeScriptJSONSchema{}
 	for _, schemaName := range schemaNames {
-		jsonSchemas[schemaName] = schemaToJSONSchema(spec.Schemas[schemaName])
+		jsonSchemas[schemaName] = SchemaToJSONSchema(spec.Schemas[schemaName])
 	}
 	schemasJSON, err := json.MarshalIndent(jsonSchemas, "", "  ")
 	if err != nil {
@@ -153,9 +153,9 @@ func typeScriptPropertyName(propertyName string) string {
 	return shared.JSONText(propertyName)
 }
 
-// schemaToJSONSchema copies a subset schema and closes every object with additionalProperties false.
-func schemaToJSONSchema(schema designmodels.JSONSchemaSubset) typeScriptJSONSchema {
-	jsonSchema := typeScriptJSONSchema{
+// SchemaToJSONSchema copies a subset schema and closes every object with additionalProperties false.
+func SchemaToJSONSchema(schema designmodels.JSONSchemaSubset) TypeScriptJSONSchema {
+	jsonSchema := TypeScriptJSONSchema{
 		Type:        schema.Type,
 		Description: schema.Description,
 		Required:    schema.Required,
@@ -165,13 +165,13 @@ func schemaToJSONSchema(schema designmodels.JSONSchemaSubset) typeScriptJSONSche
 		MaxLength:   schema.MaxLength,
 	}
 	if schema.Items != nil {
-		items := schemaToJSONSchema(*schema.Items)
+		items := SchemaToJSONSchema(*schema.Items)
 		jsonSchema.Items = &items
 	}
 	if len(schema.Properties) > 0 {
-		jsonSchema.Properties = map[string]typeScriptJSONSchema{}
+		jsonSchema.Properties = map[string]TypeScriptJSONSchema{}
 		for propertyName, property := range schema.Properties {
-			jsonSchema.Properties[propertyName] = schemaToJSONSchema(property)
+			jsonSchema.Properties[propertyName] = SchemaToJSONSchema(property)
 		}
 	}
 	if schema.Type == shared.SchemaTypeObject {

@@ -12,13 +12,15 @@ import (
 	"strings"
 	"time"
 
+	compiletarget "harness_cli/compile-target"
+	agentsdk "harness_cli/compile-target/agent-sdk"
+	"harness_cli/compile-target/definitions"
 	"harness_cli/internal/adapters/eventadapters"
 	"harness_cli/internal/adapters/processadapters"
 	"harness_cli/internal/apperrors/verifyerrors"
 	"harness_cli/internal/models/designmodels"
 	"harness_cli/internal/models/sharedmodels"
 	"harness_cli/internal/repositories/sharedrepositories"
-	"harness_cli/internal/services/build"
 	"harness_cli/internal/services/shared"
 	"harness_cli/internal/storage"
 )
@@ -63,7 +65,7 @@ type AgentSDKEvalRunnerDependencies struct {
 // AgentSDKEvalRunner runs one agent node on one eval case in a sandbox and records the run (D20).
 type AgentSDKEvalRunner struct {
 	dependencies AgentSDKEvalRunnerDependencies
-	target       *build.AgentSDKTarget // the parsed templates, shared with Compile
+	target       *agentsdk.AgentSDKTarget // the parsed templates, shared with Compile
 }
 
 // AgentEvalRunOutput is what one finished eval run left behind.
@@ -85,7 +87,7 @@ func NewAgentSDKEvalRunner(dependencies AgentSDKEvalRunnerDependencies) (*AgentS
 	if err := checkAgentEvalDependencies(dependencies); err != nil {
 		return nil, err
 	}
-	target, err := build.NewAgentSDKTargetValue(dependencies.TemplateFiles, dependencies.HashSpec)
+	target, err := agentsdk.NewTargetValue(dependencies.TemplateFiles, dependencies.HashSpec)
 	if err != nil {
 		return nil, err
 	}
@@ -133,12 +135,12 @@ func (runner *AgentSDKEvalRunner) RunAgentEval(ctx context.Context, spec *design
 }
 
 // buildAgentEvalDefinition builds the definition of one agent node run alone: manual trigger, no inputs (R33).
-func buildAgentEvalDefinition(spec *designmodels.WorkflowSpec, node designmodels.SpecNode, specHash string) (build.AgentDefinition, error) {
-	return build.BuildAgentNodeDefinition(spec, node, specHash)
+func buildAgentEvalDefinition(spec *designmodels.WorkflowSpec, node designmodels.SpecNode, specHash string) (agentsdk.AgentDefinition, error) {
+	return agentsdk.BuildAgentNodeDefinition(spec, node, specHash)
 }
 
 // evalTimeoutFor is the node timeout plus one minute, or 15 minutes when the node has none (R35).
-func evalTimeoutFor(definition build.AgentDefinition) time.Duration {
+func evalTimeoutFor(definition agentsdk.AgentDefinition) time.Duration {
 	if definition.TimeoutMS <= 0 {
 		return defaultAgentEvalTimeout
 	}
@@ -146,7 +148,7 @@ func evalTimeoutFor(definition build.AgentDefinition) time.Duration {
 }
 
 // prepareSandbox removes and re-creates the sandbox of the run and fills it. It returns the sandbox folder (R34).
-func (runner *AgentSDKEvalRunner) prepareSandbox(definition build.AgentDefinition, node designmodels.SpecNode, runID string, caseInput json.RawMessage, apiKey string) (string, error) {
+func (runner *AgentSDKEvalRunner) prepareSandbox(definition agentsdk.AgentDefinition, node designmodels.SpecNode, runID string, caseInput json.RawMessage, apiKey string) (string, error) {
 	sandboxDirectory := filepath.Join(runner.dependencies.SandboxDirectory, runID)
 	if err := os.RemoveAll(sandboxDirectory); err != nil {
 		return "", verifyerrors.NewErrAgentEvalRunFailed(runID, "could not clear the sandbox", err)
@@ -155,15 +157,15 @@ func (runner *AgentSDKEvalRunner) prepareSandbox(definition build.AgentDefinitio
 		return "", verifyerrors.NewErrAgentEvalRunFailed(runID, "could not create the sandbox", err)
 	}
 	sandboxStore := storage.NewLocalFileStore(sandboxDirectory)
-	templateData := build.BuildAgentSDKTemplateData(node, definition)
+	templateData := agentsdk.BuildAgentSDKTemplateData(node, definition)
 	renderedFiles, err := runner.target.RenderProject(templateData, node.ID)
 	if err != nil {
 		return "", verifyerrors.NewErrAgentEvalRunFailed(runID, "could not render the project", err)
 	}
-	if err := build.GuardOneSourcePerOutputPath(renderedFiles); err != nil {
+	if err := compiletarget.GuardOneSourcePerOutputPath(renderedFiles); err != nil {
 		return "", verifyerrors.NewErrAgentEvalRunFailed(runID, "could not render the project", err)
 	}
-	if err := build.WriteRenderedFiles(renderedFiles, map[string]bool{}, sandboxStore); err != nil {
+	if err := compiletarget.WriteRenderedFiles(renderedFiles, map[string]bool{}, sandboxStore); err != nil {
 		return "", verifyerrors.NewErrAgentEvalRunFailed(runID, "could not write the project", err)
 	}
 	if err := runner.writePromptAndCase(sandboxStore, definition, node, caseInput); err != nil {
@@ -186,7 +188,7 @@ func saveKeyInSandbox(sandboxDirectory string, apiKey string) error {
 }
 
 // writePromptAndCase writes prompts/<node id>.md and eval_case.json into the sandbox.
-func (runner *AgentSDKEvalRunner) writePromptAndCase(sandboxStore storage.FileStore, definition build.AgentDefinition, node designmodels.SpecNode, caseInput json.RawMessage) error {
+func (runner *AgentSDKEvalRunner) writePromptAndCase(sandboxStore storage.FileStore, definition agentsdk.AgentDefinition, node designmodels.SpecNode, caseInput json.RawMessage) error {
 	promptText, err := runner.promptTextOf(node)
 	if err != nil {
 		return err
@@ -206,10 +208,10 @@ func (runner *AgentSDKEvalRunner) writePromptAndCase(sandboxStore storage.FileSt
 // promptTextOf returns the project file when the prompt ends in .md, else the prompt text itself.
 func (runner *AgentSDKEvalRunner) promptTextOf(node designmodels.SpecNode) ([]byte, error) {
 	prompt := strings.TrimSpace(node.Prompt)
-	if strings.HasSuffix(prompt, build.LLMPromptFileSuffix) {
+	if strings.HasSuffix(prompt, definitions.LLMPromptFileSuffix) {
 		return runner.dependencies.ProjectFileStore.ReadFile(prompt)
 	}
-	return []byte(build.PromptStubText(node)), nil
+	return []byte(definitions.PromptStubText(node)), nil
 }
 
 // runEvalProcess runs node once in the sandbox and reads the summary, the events and the workspace (R35).
@@ -313,7 +315,7 @@ func countAgentEvalWorkspaceFiles(workspaceDirectory string) (int, error) {
 }
 
 // computeOutcomeChecks computes the checks from the final sandbox state, never from the agent's text (R36).
-func computeOutcomeChecks(definition build.AgentDefinition, output AgentEvalRunOutput) []eventadapters.OutcomeCheckPayload {
+func computeOutcomeChecks(definition agentsdk.AgentDefinition, output AgentEvalRunOutput) []eventadapters.OutcomeCheckPayload {
 	checks := []eventadapters.OutcomeCheckPayload{}
 	if definition.OutputSchema != nil {
 		check := eventadapters.OutcomeCheckPayload{Assertion: OutcomeAssertionOutputSchema, Passed: output.HasStructuredOutput}

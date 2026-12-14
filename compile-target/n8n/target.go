@@ -1,4 +1,4 @@
-package build
+package n8n
 
 import (
 	"crypto/sha256"
@@ -7,6 +7,8 @@ import (
 	"sort"
 	"strings"
 	"time"
+
+	compiletarget "harness_cli/compile-target"
 
 	"harness_cli/internal/apperrors/builderrors"
 	"harness_cli/internal/apperrors/sharederrors"
@@ -79,9 +81,9 @@ type n8nMappedNode struct {
 	report    buildmodels.N8nNodeReport
 }
 
-// NewN8nTarget builds the n8n compile target from the embedded node-type catalog.
+// NewTarget builds the n8n compile target from the embedded node-type catalog.
 // hashSpec is S05's SpecService.SpecHash.
-func NewN8nTarget(nodeTypesJSON []byte, hashSpec func(*designmodels.WorkflowSpec) (string, error)) (CompileTarget, error) {
+func NewTarget(nodeTypesJSON []byte, hashSpec func(*designmodels.WorkflowSpec) (string, error)) (compiletarget.CompileTarget, error) {
 	if hashSpec == nil {
 		return nil, sharederrors.NewErrInvalidInput("hashSpec", "the n8n target needs a function that hashes a spec")
 	}

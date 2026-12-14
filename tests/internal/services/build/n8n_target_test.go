@@ -8,8 +8,8 @@ import (
 	"strings"
 	"testing"
 
-	build "harness_cli/internal/services/build"
-
+	compiletarget "harness_cli/compile-target"
+	n8n "harness_cli/compile-target/n8n"
 	"harness_cli/internal/apperrors/builderrors"
 	"harness_cli/internal/apperrors/sharederrors"
 	"harness_cli/internal/assets"
@@ -37,10 +37,10 @@ func n8nTestFailingHashSpec(spec *designmodels.WorkflowSpec) (string, error) {
 }
 
 // n8nTestNewTarget builds the n8n target on the embedded catalog.
-func n8nTestNewTarget(t *testing.T) build.CompileTarget {
+func n8nTestNewTarget(t *testing.T) compiletarget.CompileTarget {
 	t.Helper()
 
-	target, err := build.NewN8nTarget(assets.N8nNodeTypesJSON, n8nTestHashSpec)
+	target, err := n8n.NewTarget(assets.N8nNodeTypesJSON, n8nTestHashSpec)
 	if err != nil {
 		t.Fatalf("could not build the n8n target on the embedded catalog: %v", err)
 	}
@@ -78,10 +78,10 @@ func n8nTestCompile(t *testing.T, spec *designmodels.WorkflowSpec, intent *intak
 		t.Fatalf("expected %s to compile to n8n, got %v", spec.ID, err)
 	}
 	output := n8nTestOutput{Result: result, Store: store}
-	output.WorkflowText = n8nTestRead(t, store, build.N8nWorkflowPath)
+	output.WorkflowText = n8nTestRead(t, store, n8n.N8nWorkflowPath)
 	n8nTestDecode(t, output.WorkflowText, &output.Workflow)
-	n8nTestDecode(t, n8nTestRead(t, store, build.N8nMockWorkflowPath), &output.Mock)
-	n8nTestDecode(t, n8nTestRead(t, store, build.N8nReportPath), &output.Report)
+	n8nTestDecode(t, n8nTestRead(t, store, n8n.N8nMockWorkflowPath), &output.Mock)
+	n8nTestDecode(t, n8nTestRead(t, store, n8n.N8nReportPath), &output.Report)
 	return output
 }
 
@@ -264,7 +264,7 @@ func TestNewN8nTargetRejectsBrokenCatalog(t *testing.T) {
 	}
 	for _, testCase := range testCases {
 		t.Run(testCase.name, func(t *testing.T) {
-			target, err := build.NewN8nTarget(testCase.catalog, n8nTestHashSpec)
+			target, err := n8n.NewTarget(testCase.catalog, n8nTestHashSpec)
 
 			var invalidError *builderrors.ErrN8nNodeTypesInvalid
 			if !errors.As(err, &invalidError) {
@@ -461,7 +461,7 @@ func TestN8nTargetRefusesNilHashFunctionAndNilSpec(t *testing.T) {
 		}
 	}()
 
-	if _, err := build.NewN8nTarget(assets.N8nNodeTypesJSON, nil); err == nil {
+	if _, err := n8n.NewTarget(assets.N8nNodeTypesJSON, nil); err == nil {
 		t.Error("expected an error for a nil hashSpec")
 	}
 	_, err := n8nTestNewTarget(t).Compile(nil, nil, storage.NewMemoryFileStore())
@@ -504,7 +504,7 @@ func TestN8nCompileWritesThreeFilesAndReturnsResult(t *testing.T) {
 // the files written before it stay.
 func TestN8nCompileReturnsHashAndWriteErrors(t *testing.T) {
 	t.Run("hash error", func(t *testing.T) {
-		target, err := build.NewN8nTarget(assets.N8nNodeTypesJSON, n8nTestFailingHashSpec)
+		target, err := n8n.NewTarget(assets.N8nNodeTypesJSON, n8nTestFailingHashSpec)
 		if err != nil {
 			t.Fatalf("could not build the target: %v", err)
 		}
@@ -592,7 +592,7 @@ func TestN8nCompileIsDeterministic(t *testing.T) {
 // T22 (E40, E41): CompileService runs no Node for n8n, leaves Checked false and passes the typed error through.
 func TestCompileServiceSkipsNodeForTheN8nTarget(t *testing.T) {
 	fixture := newCompileServiceFixture()
-	fixture.targets = []build.CompileTarget{n8nTestNewTarget(t)}
+	fixture.targets = []compiletarget.CompileTarget{n8nTestNewTarget(t)}
 	fixture.nodeRunner.versionError = errors.New("node must not be called for n8n")
 	compileService := fixture.build(t)
 
@@ -615,7 +615,7 @@ func TestCompileServiceSkipsNodeForTheN8nTarget(t *testing.T) {
 // T22 (E41): the unsupported-constructs error reaches the caller through CompileService with its code and exit 2.
 func TestCompileServicePassesTheN8nUnsupportedErrorThrough(t *testing.T) {
 	fixture := newCompileServiceFixture()
-	fixture.targets = []build.CompileTarget{n8nTestNewTarget(t)}
+	fixture.targets = []compiletarget.CompileTarget{n8nTestNewTarget(t)}
 	fixture.specService.spec = n8nTestSpec([]designmodels.SpecNode{{ID: "r", Kind: designmodels.NodeKindAgent}}, nil)
 	compileService := fixture.build(t)
 

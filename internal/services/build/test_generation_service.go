@@ -10,9 +10,10 @@ import (
 	"regexp"
 	"sort"
 	"strings"
-	"text/template"
 	"time"
 
+	compiletarget "harness_cli/compile-target"
+	"harness_cli/compile-target/definitions"
 	"harness_cli/internal/apperrors/builderrors"
 	"harness_cli/internal/assets"
 	"harness_cli/internal/cron"
@@ -143,7 +144,7 @@ type nodeTestTemplateData struct {
 
 // testGenerationService renders the node test templates with S34's template renderer.
 type testGenerationService struct {
-	renderer   *TemplateRenderer
+	renderer   *compiletarget.TemplateRenderer
 	generators []NodeTestGenerator
 	logger     *slog.Logger
 }
@@ -153,11 +154,11 @@ func NewTestGenerationService(templateFiles fs.FS, logger *slog.Logger) (TestGen
 	if err := guardTemplateFilesGiven(templateFiles); err != nil {
 		return nil, err
 	}
-	renderer := &TemplateRenderer{files: templateFiles, templates: map[string]*template.Template{}, templatePaths: []string{}}
-	if err := renderer.discoverFolder(assets.NodeTestTemplateDirectory); err != nil {
+	renderer, err := compiletarget.NewTemplateRendererForFolders(templateFiles, assets.NodeTestTemplateDirectory)
+	if err != nil {
 		return nil, err
 	}
-	if err := guardNodeTestTemplatesPresent(renderer.templatePaths); err != nil {
+	if err := guardNodeTestTemplatesPresent(renderer.TemplatePaths()); err != nil {
 		return nil, err
 	}
 	return &testGenerationService{renderer: renderer, generators: NewNodeTestGenerators(), logger: logger}, nil
@@ -205,7 +206,7 @@ func (service *testGenerationService) GenerateNodeTests(spec *designmodels.Workf
 		return nil, err
 	}
 	// 5. Two outputs on one path is an error; nothing has been written yet.
-	if err := GuardOneSourcePerOutputPath(renderedFiles); err != nil {
+	if err := compiletarget.GuardOneSourcePerOutputPath(renderedFiles); err != nil {
 		return nil, err
 	}
 	// 6. Fixture stubs that already exist are kept: the user fills them in.
@@ -258,7 +259,9 @@ func readCompiledTriggerZone(out storage.FileStore) (string, error) {
 	if match == nil {
 		return "", nil
 	}
-	var compiledTrigger typeScriptTrigger
+	var compiledTrigger struct {
+		TimeZone string `json:"time_zone"`
+	}
 	if err := json.Unmarshal(match[1], &compiledTrigger); err != nil {
 		return "", builderrors.NewErrWritingCompiledProject(CompiledWorkflowPath, err)
 	}
@@ -308,8 +311,8 @@ func uniqueStubs(stubs []FixtureStub) []FixtureStub {
 
 // renderNodeTestFiles renders each node plan with its kind's template, the workflow trigger template when needed,
 // and copies every support module (R03).
-func (service *testGenerationService) renderNodeTestFiles(nodePlans []NodeTestPlan, spec *designmodels.WorkflowSpec) ([]RenderedFile, error) {
-	renderedFiles := []RenderedFile{}
+func (service *testGenerationService) renderNodeTestFiles(nodePlans []NodeTestPlan, spec *designmodels.WorkflowSpec) ([]compiletarget.RenderedFile, error) {
+	renderedFiles := []compiletarget.RenderedFile{}
 	for _, plan := range nodePlans {
 		kindRoot := assets.NodeTestTemplateDirectory + "/" + nodeTestKindsFolder + "/" + plan.Kind
 		planFiles, err := service.renderPlan(kindRoot, plan.NodeID, plan)
@@ -335,22 +338,22 @@ func (service *testGenerationService) renderNodeTestFiles(nodePlans []NodeTestPl
 
 // renderPlan renders every template under one root with the plan as JSON. json.Marshal escapes <, > and &,
 // and U+2028/U+2029, so no spec text can break out of the inlined JSON (E34).
-func (service *testGenerationService) renderPlan(templateRoot string, nodeIdentifier string, plan NodeTestPlan) ([]RenderedFile, error) {
+func (service *testGenerationService) renderPlan(templateRoot string, nodeIdentifier string, plan NodeTestPlan) ([]compiletarget.RenderedFile, error) {
 	planJSON, err := json.Marshal(plan)
 	if err != nil {
 		return nil, builderrors.NewErrRenderingTemplate(templateRoot, err)
 	}
-	return service.renderer.renderFolder(templateRoot, nodeIdentifier, nodeTestTemplateData{NodeID: plan.NodeID, PlanJSON: string(planJSON)})
+	return service.renderer.RenderFolder(templateRoot, nodeIdentifier, nodeTestTemplateData{NodeID: plan.NodeID, PlanJSON: string(planJSON)})
 }
 
 // copySupportFiles copies every support module to its path, skipping any *.test.ts file (§4.3).
-func (service *testGenerationService) copySupportFiles() ([]RenderedFile, error) {
+func (service *testGenerationService) copySupportFiles() ([]compiletarget.RenderedFile, error) {
 	supportRoot := assets.NodeTestTemplateDirectory + "/" + nodeTestSupportFolder
-	supportFiles, err := service.renderer.renderFolder(supportRoot, "", nodeTestTemplateData{})
+	supportFiles, err := service.renderer.RenderFolder(supportRoot, "", nodeTestTemplateData{})
 	if err != nil {
 		return nil, err
 	}
-	copiedFiles := []RenderedFile{}
+	copiedFiles := []compiletarget.RenderedFile{}
 	for _, file := range supportFiles {
 		if strings.HasSuffix(file.Path, nodeTestSupportTestSuffix) {
 			continue
@@ -378,7 +381,7 @@ func findExistingStubs(stubs []FixtureStub, out storage.FileStore) (map[string]b
 
 // writeNodeTestFiles writes every rendered file and every stub that is not kept, in byte order of path.
 // Test and support files are always overwritten: they are generated, never edited by hand (R04).
-func writeNodeTestFiles(renderedFiles []RenderedFile, stubs []FixtureStub, keptStubPaths map[string]bool, out storage.FileStore) error {
+func writeNodeTestFiles(renderedFiles []compiletarget.RenderedFile, stubs []FixtureStub, keptStubPaths map[string]bool, out storage.FileStore) error {
 	contentByPath := map[string][]byte{}
 	for _, file := range renderedFiles {
 		contentByPath[file.Path] = file.Content
@@ -402,7 +405,7 @@ func writeNodeTestFiles(renderedFiles []RenderedFile, stubs []FixtureStub, keptS
 }
 
 // listNodeTestPaths returns every rendered and stub path once, sorted in byte order (R06).
-func listNodeTestPaths(renderedFiles []RenderedFile, stubs []FixtureStub) []string {
+func listNodeTestPaths(renderedFiles []compiletarget.RenderedFile, stubs []FixtureStub) []string {
 	paths := []string{}
 	for _, file := range renderedFiles {
 		paths = append(paths, file.Path)
@@ -585,7 +588,7 @@ func BoundInputSchemas(node designmodels.SpecNode, spec *designmodels.WorkflowSp
 // boundSchemaJSON returns the schema JSON of one binding, or JSON null.
 func boundSchemaJSON(bindingText string, spec *designmodels.WorkflowSpec) json.RawMessage {
 	unknownSchema := json.RawMessage("null")
-	match := typeScriptBindingPattern.FindStringSubmatch(strings.TrimSpace(bindingText))
+	match := definitions.BindingPattern.FindStringSubmatch(strings.TrimSpace(bindingText))
 	if match == nil {
 		return unknownSchema
 	}

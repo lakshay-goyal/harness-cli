@@ -12,9 +12,10 @@ import (
 	"testing"
 	"time"
 
+	compiletarget "harness_cli/compile-target"
+	typescript "harness_cli/compile-target/typescript"
 	"harness_cli/internal/assets"
 	"harness_cli/internal/models/designmodels"
-	"harness_cli/internal/services/build"
 )
 
 // Test helpers copied from the build package tests, because a test can only use helpers of its own package.
@@ -140,10 +141,10 @@ func newPublishCompileNode() designmodels.SpecNode {
 }
 
 // newRealTypeScriptTargetForTest builds the target on the embedded templates and runtime.
-func newRealTypeScriptTargetForTest(t *testing.T) build.CompileTarget {
+func newRealTypeScriptTargetForTest(t *testing.T) compiletarget.CompileTarget {
 	t.Helper()
 
-	target, err := build.NewTypeScriptTarget(assets.TypeScriptTemplateFiles, assets.TypeScriptRuntimeFiles, typeScriptTargetFixedHash)
+	target, err := typescript.NewTarget(assets.TypeScriptTemplateFiles, assets.TypeScriptRuntimeFiles, typeScriptTargetFixedHash)
 	if err != nil {
 		t.Fatalf("could not build the TypeScript target on the embedded templates: %v", err)
 	}

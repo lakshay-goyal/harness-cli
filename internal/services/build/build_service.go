@@ -8,6 +8,7 @@ import (
 	"log/slog"
 	"time"
 
+	compiletarget "harness_cli/compile-target"
 	"harness_cli/internal/adapters/coreadapters"
 	"harness_cli/internal/adapters/eventadapters"
 	"harness_cli/internal/apperrors/builderrors"
@@ -47,7 +48,7 @@ type BuildDependencies struct {
 	SpecService           design.SpecService
 	IntentService         intake.IntentService
 	ProfileService        shared.ProfileService
-	CompileService        CompileService
+	CompileService        compiletarget.CompileService
 	TestGenerationService TestGenerationService
 	L1RunnerService       L1RunnerService
 	CoreAdapter           coreadapters.CoreAdapter
@@ -69,7 +70,7 @@ type buildService struct {
 	specService           design.SpecService
 	intentService         intake.IntentService
 	profileService        shared.ProfileService
-	compileService        CompileService
+	compileService        compiletarget.CompileService
 	testGenerationService TestGenerationService
 	l1RunnerService       L1RunnerService
 	coreAdapter           coreadapters.CoreAdapter
@@ -519,7 +520,7 @@ func countTestedNodes(result buildmodels.BuildResult) int {
 // buildCancelledWhenContextEnded turns a compile error caused by Ctrl-C (the compile's node check returns the raw
 // context error) into ErrBuildCancelled, exit 10 (R17). Any other error comes back unchanged.
 func buildCancelledWhenContextEnded(ctx context.Context, err error) error {
-	if ctx.Err() != nil && isContextError(err) {
+	if ctx.Err() != nil && compiletarget.IsContextError(err) {
 		return builderrors.NewErrBuildCancelled(ctx.Err())
 	}
 	return err

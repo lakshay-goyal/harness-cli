@@ -11,6 +11,9 @@ import (
 	"strings"
 	"time"
 
+	compiletarget "harness_cli/compile-target"
+	"harness_cli/compile-target/definitions"
+	"harness_cli/compile-target/python"
 	"harness_cli/internal/adapters/coreadapters"
 	"harness_cli/internal/adapters/eventadapters"
 	"harness_cli/internal/apperrors/builderrors"
@@ -23,9 +26,6 @@ import (
 	"harness_cli/internal/services/shared"
 	"harness_cli/internal/storage"
 )
-
-// ExportsFolder is the project folder that holds one export per framework: exports/<framework>/.
-const ExportsFolder = "exports"
 
 // The port prompt's first line and rules. Bodies are ported only after the TypeScript build passed L1, so the
 // verified TypeScript is the source of truth and the Python must behave the same.
@@ -46,7 +46,7 @@ type FrameworkExportService interface {
 
 // FrameworkExportDependencies are what an export needs.
 type FrameworkExportDependencies struct {
-	CompileService   CompileService
+	CompileService   compiletarget.CompileService
 	ProfileService   shared.ProfileService
 	CoreAdapter      coreadapters.CoreAdapter
 	EventSink        eventadapters.EventSink
@@ -54,7 +54,7 @@ type FrameworkExportDependencies struct {
 }
 
 type frameworkExportService struct {
-	compileService   CompileService
+	compileService   compiletarget.CompileService
 	profileService   shared.ProfileService
 	coreAdapter      coreadapters.CoreAdapter
 	eventSink        eventadapters.EventSink
@@ -97,11 +97,11 @@ func (service *frameworkExportService) ExportFramework(ctx context.Context, spec
 	}
 	export := buildmodels.FrameworkExport{Framework: framework}
 	// 2. TypeScript is Forge's own build: nothing to export.
-	if !FrameworkNeedsExport(framework) {
+	if !compiletarget.FrameworkNeedsExport(framework) {
 		return export, nil
 	}
 	export.Exported = true
-	export.Directory = ExportDirectoryOf(framework)
+	export.Directory = compiletarget.ExportDirectoryOf(framework)
 	// 3. Compile the framework's project into exports/<framework>/ (stubs for bodies that are not ported yet).
 	compileResult, err := service.writeExportFiles(ctx, framework)
 	if err != nil {
@@ -133,7 +133,7 @@ func (service *frameworkExportService) CheckFrameworkCanExport(spec *designmodel
 		service.logger.Error("the picked framework is unknown", "framework", framework, "error", err)
 		return err
 	}
-	if !FrameworkNeedsExport(framework) {
+	if !compiletarget.FrameworkNeedsExport(framework) {
 		return nil
 	}
 	if err := service.compileService.CheckTargetCanCompile(framework, spec, intent); err != nil {
@@ -143,19 +143,9 @@ func (service *frameworkExportService) CheckFrameworkCanExport(spec *designmodel
 	return nil
 }
 
-// FrameworkNeedsExport says whether a framework gets its own export folder; only typescript does not.
-func FrameworkNeedsExport(framework string) bool {
-	return framework != intakemodels.FrameworkTypeScript
-}
-
-// ExportDirectoryOf is "exports/<framework>", relative to the project folder.
-func ExportDirectoryOf(framework string) string {
-	return ExportsFolder + "/" + framework
-}
-
 // compileExport compiles the framework's target into the absolute exports/<framework> folder.
 func (service *frameworkExportService) compileExport(ctx context.Context, framework string) (buildmodels.CompileResult, error) {
-	outDirectory := filepath.Join(service.settings.ProjectDirectory, filepath.FromSlash(ExportDirectoryOf(framework)))
+	outDirectory := filepath.Join(service.settings.ProjectDirectory, filepath.FromSlash(compiletarget.ExportDirectoryOf(framework)))
 	return service.compileService.Compile(ctx, framework, outDirectory)
 }
 
@@ -179,7 +169,7 @@ func (service *frameworkExportService) portEveryBody(ctx context.Context, spec *
 		return err
 	}
 	for _, node := range spec.Nodes {
-		if !nodeKindHasBody(node.Kind) {
+		if !definitions.NodeKindHasBody(node.Kind) {
 			continue
 		}
 		if err := service.copyVerifiedPrompt(run, node); err != nil {
@@ -205,7 +195,7 @@ func (service *frameworkExportService) loadPortRun(spec *designmodels.WorkflowSp
 		service.logger.Error("loading the builder system prompt for the export failed", "framework", framework, "error", err)
 		return nil, err
 	}
-	return &portRun{framework: framework, directory: ExportDirectoryOf(framework), spec: spec, profile: profile, systemPrompt: systemPrompt}, nil
+	return &portRun{framework: framework, directory: compiletarget.ExportDirectoryOf(framework), spec: spec, profile: profile, systemPrompt: systemPrompt}, nil
 }
 
 // copyVerifiedPrompt copies prompts/<id>.md of an llm node into the export, so both runtimes send the same prompt.
@@ -245,7 +235,7 @@ func (service *frameworkExportService) portOneBody(ctx context.Context, run *por
 		service.logger.Error("the builder's port is invalid twice", "node_id", node.ID, "reason", problem)
 		return builderrors.NewErrBuilderOutputInvalid(node.ID, problem)
 	}
-	bodyPath := run.directory + "/" + PythonNodeBodyPath(node.ID)
+	bodyPath := run.directory + "/" + python.NodeBodyPath(node.ID)
 	if err := service.projectFileStore.WriteFile(bodyPath, []byte(output.BodyPy)); err != nil {
 		service.logger.Error("writing a ported body failed", "node_id", node.ID, "error", err)
 		return builderrors.NewErrSavingNodeBody(bodyPath, err)
@@ -294,7 +284,7 @@ func (service *frameworkExportService) portRequest(run *portRun, runID string, p
 		Prompt:           prompt,
 		Model:            run.profile.Model,
 		AllowedTools:     ReadOnlyBuilderTools(run.profile.AllowedTools),
-		WriteAllowlist:   []string{run.directory + "/" + PythonNodeBodyPath(node.ID)},
+		WriteAllowlist:   []string{run.directory + "/" + python.NodeBodyPath(node.ID)},
 		MaxTurns:         run.profile.MaxTurns,
 		TokenBudget:      run.profile.TokenBudget,
 		OutputSchemaJSON: assets.PythonBodySchemaJSON,
@@ -310,7 +300,7 @@ func BuildPythonPortPrompt(framework string, node designmodels.SpecNode, spec *d
 	prompt.WriteString(pythonPortRulesLine)
 	writeForgeDataBlock(&prompt, "node", nodeDefinitionText(node))
 	writeForgeDataBlock(&prompt, "output_schema", outputSchemaText(node, spec))
-	writeForgeDataBlock(&prompt, "return_contract", PythonReturnContract(node.Kind))
+	writeForgeDataBlock(&prompt, "return_contract", python.ReturnContract(node.Kind))
 	writeForgeDataBlock(&prompt, "python_context_api", assets.PythonNodeContextAPI)
 	writeForgeDataBlock(&prompt, "verified_typescript_body", typeScriptBody)
 	if answerProblem != "" {

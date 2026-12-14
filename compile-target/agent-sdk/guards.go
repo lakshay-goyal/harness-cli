@@ -1,4 +1,4 @@
-package build
+package agentsdk
 
 import (
 	"fmt"
@@ -6,6 +6,8 @@ import (
 	"sort"
 	"strings"
 	"time"
+
+	"harness_cli/compile-target/definitions"
 
 	"harness_cli/internal/apperrors/builderrors"
 	"harness_cli/internal/models/designmodels"
@@ -92,12 +94,12 @@ func checkAgentEdges(spec *designmodels.WorkflowSpec, agentIdentifier string, tr
 		return nil
 	}
 	if triggerNodeIdentifier == "" {
-		return builderrors.NewErrCompileSpecUnsupported(unsupportedEdgesName, unsupportedEdgesName, agentUnsupportedNoEdgesReason)
+		return builderrors.NewErrCompileSpecUnsupported(definitions.UnsupportedEdgesName, definitions.UnsupportedEdgesName, agentUnsupportedNoEdgesReason)
 	}
 	if len(spec.Edges) == 1 && spec.Edges[0] == [2]string{triggerNodeIdentifier, agentIdentifier} {
 		return nil
 	}
-	return builderrors.NewErrCompileSpecUnsupported(unsupportedEdgesName, unsupportedEdgesName, fmt.Sprintf(agentUnsupportedOnlyEdgeReason, triggerNodeIdentifier, agentIdentifier))
+	return builderrors.NewErrCompileSpecUnsupported(definitions.UnsupportedEdgesName, definitions.UnsupportedEdgesName, fmt.Sprintf(agentUnsupportedOnlyEdgeReason, triggerNodeIdentifier, agentIdentifier))
 }
 
 // checkAgentUnmappableFields refuses the node fields the agent-sdk target cannot compile (R04).

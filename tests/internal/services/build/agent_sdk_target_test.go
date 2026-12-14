@@ -12,8 +12,8 @@ import (
 	"testing"
 	"testing/fstest"
 
-	build "harness_cli/internal/services/build"
-
+	compiletarget "harness_cli/compile-target"
+	agentsdk "harness_cli/compile-target/agent-sdk"
 	"harness_cli/internal/apperrors/builderrors"
 	"harness_cli/internal/assets"
 	"harness_cli/internal/models/buildmodels"
@@ -102,10 +102,10 @@ func agentSDKSmallTemplatesWith(templatePath string, content string) fstest.MapF
 }
 
 // newAgentSDKTargetForTest builds the agent-sdk target on given templates and the fixed hash.
-func newAgentSDKTargetForTest(t *testing.T, templateFiles fs.FS) build.CompileTarget {
+func newAgentSDKTargetForTest(t *testing.T, templateFiles fs.FS) compiletarget.CompileTarget {
 	t.Helper()
 
-	target, err := build.NewAgentSDKTarget(templateFiles, typeScriptTargetFixedHash)
+	target, err := agentsdk.NewTarget(templateFiles, typeScriptTargetFixedHash)
 	if err != nil {
 		t.Fatalf("could not build the agent-sdk target: %v", err)
 	}
@@ -113,10 +113,10 @@ func newAgentSDKTargetForTest(t *testing.T, templateFiles fs.FS) build.CompileTa
 }
 
 // newAgentSDKRealTargetForTest builds the agent-sdk target on the embedded templates.
-func newAgentSDKRealTargetForTest(t *testing.T) build.CompileTarget {
+func newAgentSDKRealTargetForTest(t *testing.T) compiletarget.CompileTarget {
 	t.Helper()
 
-	target, err := build.NewAgentSDKTarget(assets.AgentSDKTemplateFiles, typeScriptTargetFixedHash)
+	target, err := agentsdk.NewTarget(assets.AgentSDKTemplateFiles, typeScriptTargetFixedHash)
 	if err != nil {
 		t.Fatalf("could not build the agent-sdk target on the embedded templates: %v", err)
 	}
@@ -170,8 +170,8 @@ var agentSDKExpectedGoldenFiles = []string{
 func TestAgentSDKTargetIsNamedAgentSDK(t *testing.T) {
 	target := newAgentSDKTargetForTest(t, agentSDKSmallTemplates())
 
-	if target.Name() != "agent-sdk" || build.AgentSDKTargetName != "agent-sdk" {
-		t.Errorf("expected the name agent-sdk, got %q and %q", target.Name(), build.AgentSDKTargetName)
+	if target.Name() != "agent-sdk" || agentsdk.AgentSDKTargetName != "agent-sdk" {
+		t.Errorf("expected the name agent-sdk, got %q and %q", target.Name(), agentsdk.AgentSDKTargetName)
 	}
 }
 
@@ -179,7 +179,7 @@ func TestAgentSDKTargetIsNamedAgentSDK(t *testing.T) {
 func TestNewAgentSDKTargetRejectsATemplateThatDoesNotParse(t *testing.T) {
 	templateFiles := agentSDKSmallTemplatesWith("agentsdk/project/src/broken.ts.tmpl", "<% if %>")
 
-	_, err := build.NewAgentSDKTarget(templateFiles, typeScriptTargetFixedHash)
+	_, err := agentsdk.NewTarget(templateFiles, typeScriptTargetFixedHash)
 
 	var renderingError *builderrors.ErrRenderingTemplate
 	if !errors.As(err, &renderingError) {
@@ -224,7 +224,7 @@ func TestAgentSDKTargetKeepsAnEditedPromptOnRecompile(t *testing.T) {
 		t.Fatalf("could not edit the prompt: %v", err)
 	}
 	otherHash := func(spec *designmodels.WorkflowSpec) (string, error) { return strings.Repeat("ab", 32), nil }
-	secondTarget, err := build.NewAgentSDKTarget(assets.AgentSDKTemplateFiles, otherHash)
+	secondTarget, err := agentsdk.NewTarget(assets.AgentSDKTemplateFiles, otherHash)
 	if err != nil {
 		t.Fatalf("could not build the second target: %v", err)
 	}
@@ -276,7 +276,7 @@ func TestAgentSDKTargetRefusesTwoTemplatesForOnePath(t *testing.T) {
 
 // Review F12: a template set without agentsdk/project fails closed instead of compiling to zero files.
 func TestAgentSDKTargetRefusesATemplateSetWithoutTheProjectFolder(t *testing.T) {
-	_, err := build.NewAgentSDKTarget(fstest.MapFS{}, typeScriptTargetFixedHash)
+	_, err := agentsdk.NewTarget(fstest.MapFS{}, typeScriptTargetFixedHash)
 
 	var renderingError *builderrors.ErrRenderingTemplate
 	if !errors.As(err, &renderingError) {
@@ -308,7 +308,7 @@ func TestAgentSDKTargetReturnsWritingErrorWhenTheThirdWriteFails(t *testing.T) {
 
 // T19 (R16, E27): when the spec cannot be hashed, that error comes back unchanged and nothing is written.
 func TestAgentSDKTargetReturnsTheHashErrorAndWritesNothing(t *testing.T) {
-	target, err := build.NewAgentSDKTarget(agentSDKSmallTemplates(), typeScriptTargetFailingHash)
+	target, err := agentsdk.NewTarget(agentSDKSmallTemplates(), typeScriptTargetFailingHash)
 	if err != nil {
 		t.Fatalf("could not build the target: %v", err)
 	}
@@ -381,7 +381,7 @@ func TestAgentSDKTargetWritesSpecTextOnlyAsJSON(t *testing.T) {
 
 // T21b (R18, D19): the spec hash and version reach agent.ts and package.json only as JSON strings.
 func TestAgentSDKTargetEscapesTheSpecHashAndVersion(t *testing.T) {
-	target, err := build.NewAgentSDKTarget(assets.AgentSDKTemplateFiles, typeScriptTargetQuotingHash)
+	target, err := agentsdk.NewTarget(assets.AgentSDKTemplateFiles, typeScriptTargetQuotingHash)
 	if err != nil {
 		t.Fatalf("could not build the target: %v", err)
 	}
@@ -500,7 +500,7 @@ func TestMapAgentToolsRefusesBlankPaddedAndLookalikeNames(t *testing.T) {
 		t.Run(testCase.name, func(t *testing.T) {
 			node := designmodels.SpecNode{ID: "find_jobs", Kind: designmodels.NodeKindAgent, Effects: designmodels.NodeEffectRead, Tools: testCase.tools}
 
-			_, err := build.MapAgentTools(node)
+			_, err := agentsdk.MapAgentTools(node)
 
 			typeScriptTargetExpectUnsupported(t, err, "find_jobs", "tools", testCase.expectedReason)
 		})
@@ -512,7 +512,7 @@ func TestAgentSDKTargetCompilesAnAgentWithNoTools(t *testing.T) {
 	spec := newAgentSDKMinimalSpec()
 	spec.Nodes[0].Tools = nil
 
-	toolSet, err := build.MapAgentTools(spec.Nodes[0])
+	toolSet, err := agentsdk.MapAgentTools(spec.Nodes[0])
 	_, outputStore := agentSDKCompileOrFail(t, spec)
 
 	if err != nil || toolSet.BuiltinTools == nil || toolSet.AllowedTools == nil || toolSet.MCPConnectors == nil {

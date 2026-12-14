@@ -106,7 +106,7 @@ Each spec has a build note in [`built/`](built/) and a review in [`reviews/`](re
 | Intake | S24, S25, S29 | `intake_service.go`, `slot_engine.go`, `use_policy_service.go` |
 | Research | S30, S31, S37, S65 | `research_facet_service.go`, `quote_verifier_service.go`, `gap_service.go`, `claim_recheck_service.go` |
 | Design | S32, S33, S38, S52, S78, S80 | `design_service.go`, `design_scoring_service.go`, `spec_review_service.go`, `spec_diff_service.go`, `spec_diagram_service.go`, `data_handling_summary_service.go` |
-| Generated TypeScript and compile targets | S26, S27, S34, S35, S57, S58 | `compile_service.go`, `typescript_target.go`, `n8n_target.go`, `agent_sdk_target.go` |
+| Generated TypeScript and compile targets | S26, S27, S34, S35, S57, S58 | `compile-target/` (`compile_service.go`, `typescript/target.go`, `n8n/target.go`, `agent-sdk/target.go`, `python/target.go`) |
 | Build and verify | S21, S22, S39, S40, S41, S42, S43, S46, S47, S48, S50, S54, S62 | `build_service.go`, `verify_service.go`, `l1_runner_service.go`, `edge_test_service.go`, `traceability_service.go`, `holistic_judge_service.go`, `fix_loop_service.go`, `report_render_service.go` |
 | Simulate and accept | S44, S49, S79 | `simulation_service.go`, `acceptance_service.go`, `label_eval_case_service.go` |
 | Deploy and operate | S51, S55, S56, S63, S64, S77, S81 | `deploy_service.go`, `approval_service.go`, `monitor_service.go`, `version_service.go`, `update_service.go`, `adopt_service.go`, `live_probe_service.go`, `failure_notification_service.go` |

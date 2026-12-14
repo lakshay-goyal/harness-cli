@@ -13,8 +13,8 @@ import (
 	"testing"
 	"testing/fstest"
 
-	build "harness_cli/internal/services/build"
-
+	compiletarget "harness_cli/compile-target"
+	typescript "harness_cli/compile-target/typescript"
 	"harness_cli/internal/apperrors/builderrors"
 	"harness_cli/internal/apperrors/sharederrors"
 	"harness_cli/internal/assets"
@@ -165,10 +165,10 @@ func typeScriptTargetTestRuntime() fstest.MapFS {
 }
 
 // newTypeScriptTargetForTest builds the target on the given templates, the small runtime and the fixed hash.
-func newTypeScriptTargetForTest(t *testing.T, templateFiles fs.FS) build.CompileTarget {
+func newTypeScriptTargetForTest(t *testing.T, templateFiles fs.FS) compiletarget.CompileTarget {
 	t.Helper()
 
-	target, err := build.NewTypeScriptTarget(templateFiles, typeScriptTargetTestRuntime(), typeScriptTargetFixedHash)
+	target, err := typescript.NewTarget(templateFiles, typeScriptTargetTestRuntime(), typeScriptTargetFixedHash)
 	if err != nil {
 		t.Fatalf("could not build the TypeScript target: %v", err)
 	}
@@ -176,10 +176,10 @@ func newTypeScriptTargetForTest(t *testing.T, templateFiles fs.FS) build.Compile
 }
 
 // newRealTypeScriptTargetForTest builds the target on the embedded templates and runtime.
-func newRealTypeScriptTargetForTest(t *testing.T) build.CompileTarget {
+func newRealTypeScriptTargetForTest(t *testing.T) compiletarget.CompileTarget {
 	t.Helper()
 
-	target, err := build.NewTypeScriptTarget(assets.TypeScriptTemplateFiles, assets.TypeScriptRuntimeFiles, typeScriptTargetFixedHash)
+	target, err := typescript.NewTarget(assets.TypeScriptTemplateFiles, assets.TypeScriptRuntimeFiles, typeScriptTargetFixedHash)
 	if err != nil {
 		t.Fatalf("could not build the TypeScript target on the embedded templates: %v", err)
 	}
@@ -293,7 +293,7 @@ func typeScriptTargetFailingHash(spec *designmodels.WorkflowSpec) (string, error
 
 // F03 (R12, R13): when the spec cannot be hashed, the target returns that error unchanged and writes nothing.
 func TestTypeScriptTargetReturnsTheHashErrorAndWritesNothing(t *testing.T) {
-	target, err := build.NewTypeScriptTarget(typeScriptTargetTestTemplates(), typeScriptTargetTestRuntime(), typeScriptTargetFailingHash)
+	target, err := typescript.NewTarget(typeScriptTargetTestTemplates(), typeScriptTargetTestRuntime(), typeScriptTargetFailingHash)
 	if err != nil {
 		t.Fatalf("could not build the TypeScript target: %v", err)
 	}
@@ -318,7 +318,7 @@ func typeScriptTargetQuotingHash(spec *designmodels.WorkflowSpec) (string, error
 // F06 (R25, D19): the spec hash and version reach package.json and workflow.ts only as JSON strings, so a hash
 // holding a quote still gives valid JSON and TypeScript.
 func TestTypeScriptTargetEscapesTheSpecHashAndVersion(t *testing.T) {
-	target, err := build.NewTypeScriptTarget(assets.TypeScriptTemplateFiles, assets.TypeScriptRuntimeFiles, typeScriptTargetQuotingHash)
+	target, err := typescript.NewTarget(assets.TypeScriptTemplateFiles, assets.TypeScriptRuntimeFiles, typeScriptTargetQuotingHash)
 	if err != nil {
 		t.Fatalf("could not build the TypeScript target: %v", err)
 	}
