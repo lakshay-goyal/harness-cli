@@ -160,25 +160,36 @@ saved with `forge login` in `<FORGE_DIR>/credentials.json` ([ADR 0008](../decisi
 
 ## How a cost is worked out
 
-Every cost starts from tokens and a list price. There is one lookup and one pricer (feature 012, slice 1).
+OpenRouter names the real cost of a call in its answer. Forge uses that cost, and a list price only for the tokens no
+answer named a cost for. There is one lookup and one pricer (feature 012, slice 1).
 
 ```
-sidecar usage (session_models = totals of the whole session, per model)
+sidecar usage (session_models = totals of the whole session, per model; reported_cost = what the answers named)
   → SidecarCoreAdapter → RunUsagePricer: run tokens = session totals − totals saved with the resumed session
+  → run cost = reported cost + list price of the other tokens × (reported cost / its list price, same model)
   → ModelPriceService: OpenRouter list, then the Claude list inside Forge
   → Usage{cost_usd, session_cost_usd, cost_source} → run_finished event → build cost in state.json
 ```
 
 - **The SDK's `total_cost_usd` is not used.** It has Claude prices only and adds up over a resumed session.
-- **Unknown is not free.** Without a price, or without any token, `cost_source` is `unknown` and the cost is 0 in sums.
-  The tokens are kept apart (`unknown_cost_tokens`) and shown as "unknown (N tokens)". `forge monitor` turns the
-  monthly budget into a token limit (budget divided by the highest known price per token), and the ship rule refuses a
-  candidate whose cost is not known when the baseline's is.
+- **Real or estimate.** `openrouter_cost` is a run whose every token has a real cost. `openrouter_list_price` and
+  `claude_list_price` are estimates, for example when the SDK's page reading helper ran: its calls carry no cost. Every
+  sum with one estimate in it is shown with "(estimate)".
+- **An early end keeps its cost.** A run stopped by its budget, a time-out or an abort sends the tokens and the cost
+  counted so far. It is an estimate, because a call that was still running is missing.
+- **Unknown is not free.** Without a price, without any token, or when the saved record of a resumed session is missing,
+  `cost_source` is `unknown` and the cost is 0 in sums. The tokens are kept apart (`unknown_cost_tokens`) and shown as
+  "unknown (N tokens)", or "unknown" when none were counted. The ship rule refuses a candidate whose cost is not known
+  when the baseline's is.
 - **The price list** is OpenRouter's public `GET /api/v1/models`: no key and no project data are sent. It is saved in
   `<FORGE_HOME or ~/.forge>/cache/model_prices.json`, downloaded at `forge login`, and again on the first turn of a
   session when it is older than 7 days. A failed download is a warning and the old list stays.
 - **Old costs** (`legacy_sdk`) stay in their own field and on their own line.
-- **Generated workflows** have no price list: a span of a node that called a model has `cost_source: "unknown"` and `tokens`.
+- **Generated workflows** have no price list: a span of a node that called a model has `cost_source: "unknown"`, `tokens`
+  and `model_calls` (the tokens per model). Forge prices them when `forge monitor` and `forge logs` read the span, and
+  when `forge verify` reads the events of an Agent SDK product. `forge monitor` limits the tokens of a model without a
+  price to the budget divided by the price of the dearest model the workflow names, else of the login's model, else of
+  the whole list.
 
 ## Where the main PRD components live
 

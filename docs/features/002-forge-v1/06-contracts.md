@@ -444,7 +444,7 @@ Runtime modules (TypeScript, zero npm dependencies, runnable with `node --test` 
 | `idempotency_store.ts` | S27 | `IdempotencyStore` (file-backed): `begin(key)`, `commit(key, outcome)`, `lookup(key)` |
 | `effect_gate.ts` | S27 | `EffectGate` mode `live|simulate`; simulate → ledger, never calls the connector |
 | `ledger.ts` | S27 | `LedgerEntry{at, run_id, node_id, connector, operation, payload, idempotency_key}`; `appendLedger` |
-| `tracing.ts` | S27 | `Span{run_id, node_id, started_at, latency_ms, inputs_hash, output, cost_usd, version, status, cost_source?, tokens?}` (the last two only when the node called a model, feature 012) |
+| `tracing.ts` | S27 | `Span{run_id, node_id, started_at, latency_ms, inputs_hash, output, cost_usd, version, status, cost_source?, tokens?, model_calls?: [{model, input_tokens, output_tokens}]}` (the last three only when the node called a model, feature 012) |
 | `connector_client.ts` | S27 | `ConnectorClient` interface; fixture client; MCP client loaded lazily in live mode |
 | `approvals.ts` | S27 | human node queue under `.forge/approvals/` |
 | `sim/run_simulation.ts` | S35 | virtual-clock driver, fault plan (`429|timeout|kill`), writes `.forge/sim/<run-id>/…` |

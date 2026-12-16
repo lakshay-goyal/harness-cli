@@ -106,7 +106,8 @@ func formatScorecardTaskLine(taskDTO benchdtos.ScorecardTaskDTO, citationCheck s
 		"verified " + benchScoreYesNoText(taskDTO.Verified, "yes", "no"),
 		benchScoreOracleText(taskDTO),
 		"false pass " + benchScoreYesNoText(taskDTO.FalsePass, "YES", "no"),
-		sharedmappers.CostText(taskDTO.CostUSD, taskDTO.UnknownCostTokens),
+		sharedmappers.CostText(sharedmappers.CostParts{KnownUSD: taskDTO.CostUSD, UnknownTokens: taskDTO.UnknownCostTokens,
+			HasUnknown: taskDTO.HasUnknownCost, IsEstimate: taskDTO.CostIsEstimate}),
 		benchScoreWallTimeText(taskDTO),
 	}
 	return taskDTO.TaskID + ": " + strings.Join(parts, " · ")
@@ -180,9 +181,10 @@ func printScorecardHeadline(output io.Writer, headline benchdtos.ScorecardHeadli
 // printScorecardCost writes the cost line. With tokens of unknown price there is no mean cost per task, because the
 // total is not known. A cost recorded by an older Forge gets its own line.
 func printScorecardCost(output io.Writer, headline benchdtos.ScorecardHeadlineDTO) {
-	totalText := sharedmappers.CostText(headline.TotalCostUSD, headline.UnknownCostTokens)
-	meanText := fmt.Sprintf("$%.2f", headline.MeanCostUSD)
-	if headline.UnknownCostTokens > 0 {
+	totalText := sharedmappers.CostText(sharedmappers.CostParts{KnownUSD: headline.TotalCostUSD, UnknownTokens: headline.UnknownCostTokens,
+		HasUnknown: headline.HasUnknownCost, IsEstimate: headline.CostIsEstimate})
+	meanText := sharedmappers.CostText(sharedmappers.CostParts{KnownUSD: headline.MeanCostUSD, IsEstimate: headline.CostIsEstimate})
+	if headline.HasUnknownCost || headline.UnknownCostTokens > 0 {
 		meanText = "unknown"
 	}
 	fmt.Fprintf(output, "Cost: %s total, %s per task\n", totalText, meanText)

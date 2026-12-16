@@ -18,7 +18,9 @@ import (
 	"harness_cli/internal/apperrors/monitorerrors"
 	"harness_cli/internal/apperrors/verifyerrors"
 	"harness_cli/internal/assets"
+	"harness_cli/internal/mappers/sharedmappers"
 	"harness_cli/internal/models/deploymodels"
+	"harness_cli/internal/models/designmodels"
 	"harness_cli/internal/models/intakemodels"
 	"harness_cli/internal/models/monitormodels"
 	"harness_cli/internal/services/shared"
@@ -45,6 +47,13 @@ const (
 	monitorAlertsArtifact     = "alerts.jsonl"
 	monitorRunRecordFormat    = "runs/%s/run.json"
 	monitorRunTraceFormat     = "runs/%s/trace.jsonl"
+)
+
+// The words llm_cost uses for the model whose price limits tokens without one (D40).
+const (
+	monitorWorkflowModelNote = ", the dearest model of the workflow"
+	monitorLoginModelNote    = ", the model of your login"
+	monitorDearestModelText  = "the dearest known model"
 )
 
 // The reasons a judge_drift check is unknown before any judge call (R11, R12).
@@ -80,6 +89,8 @@ type monitorService struct {
 	judgeAdapter                types.JudgeAdapter
 	secretScanner               types.SecretScanner
 	clock                       func() time.Time
+	specRepository              types.SpecRepository
+	modelPrices                 types.ModelPriceLookup
 	logger                      *slog.Logger
 	settings                    types.MonitorSettings
 	thresholds                  types.MonitorThresholds
@@ -104,6 +115,8 @@ func NewMonitorService(dependencies types.MonitorDependencies, settings types.Mo
 		judgeAdapter:                dependencies.JudgeAdapter,
 		secretScanner:               dependencies.SecretScanner,
 		clock:                       dependencies.Clock,
+		specRepository:              dependencies.SpecRepository,
+		modelPrices:                 dependencies.ModelPrices,
 		logger:                      dependencies.Logger,
 		settings:                    settings,
 		thresholds:                  thresholds,
@@ -441,10 +454,13 @@ func (service *monitorService) checkLLMCost(runs []deploymodels.RunIndexEntry, i
 		return check
 	}
 	check := CheckLLMCost(monthCost.knownUSD, intent.Budget.LLMUSDPerMonth, now, service.thresholds)
+	if monthCost.isEstimate && check.Value != "" {
+		check.Value += sharedmappers.EstimateSuffix
+	}
 	if monthCost.unknownTokens == 0 && !monthCost.hasCallsWithoutTokens {
 		return check
 	}
-	return checkUnknownLLMCost(check, monthCost, intent.Budget.LLMUSDPerMonth, service.settings.HighestPricePerMillionUSD)
+	return checkUnknownLLMCost(check, monthCost, intent.Budget.LLMUSDPerMonth, service.limitPriceOfUnpricedTokens())
 }
 
 // monitorMonthCost is this month's LLM spend: the known dollars, and the model calls nobody knows the price of.
@@ -453,6 +469,53 @@ type monitorMonthCost struct {
 	unknownTokens int
 	// hasCallsWithoutTokens is set when a framework reported neither a price nor a token count.
 	hasCallsWithoutTokens bool
+	// isEstimate is set when a part of knownUSD comes from a price list.
+	isEstimate bool
+}
+
+// monitorLimitPrice is the price that limits tokens without a price of their own, and the words for its model.
+type monitorLimitPrice struct {
+	modelText     string
+	perMillionUSD float64
+}
+
+// limitPriceOfUnpricedTokens picks the price that limits tokens without one (D40): the dearest model the workflow
+// names, else the model of the login, else the dearest model of the whole list.
+func (service *monitorService) limitPriceOfUnpricedTokens() monitorLimitPrice {
+	dearest := monitorLimitPrice{}
+	for _, model := range service.workflowModels() {
+		price, isPriced := service.modelPrices.FindModelPrice(model)
+		if isPriced && shared.HighestPriceOf(price) > dearest.perMillionUSD {
+			dearest = monitorLimitPrice{modelText: model + monitorWorkflowModelNote, perMillionUSD: shared.HighestPriceOf(price)}
+		}
+	}
+	if dearest.perMillionUSD > 0 {
+		return dearest
+	}
+	loginPrice, isPriced := service.modelPrices.FindModelPrice(service.settings.LoginModel)
+	if isPriced && shared.HighestPriceOf(loginPrice) > 0 {
+		return monitorLimitPrice{modelText: service.settings.LoginModel + monitorLoginModelNote, perMillionUSD: shared.HighestPriceOf(loginPrice)}
+	}
+	return monitorLimitPrice{modelText: monitorDearestModelText, perMillionUSD: service.settings.HighestPricePerMillionUSD}
+}
+
+// workflowModels returns the models the nodes of the project's spec name. Without a readable spec there are none,
+// and the limit falls back to the model of the login.
+func (service *monitorService) workflowModels() []string {
+	spec, err := service.specRepository.FindSpec(designmodels.DefaultSpecPath)
+	if err != nil {
+		if !errors.Is(err, fs.ErrNotExist) {
+			service.logger.Warn("the spec cannot be read; the token limit uses the model of the login", "error", err)
+		}
+		return nil
+	}
+	models := []string{}
+	for _, node := range spec.Nodes {
+		if node.Model != "" {
+			models = append(models, node.Model)
+		}
+	}
+	return models
 }
 
 // monthToDateCost adds up the cost of every span of every run started in now's UTC month. The runs are already
@@ -470,21 +533,21 @@ func (service *monitorService) monthToDateCost(runs []deploymodels.RunIndexEntry
 			return monitorMonthCost{}, run.RunID, err
 		}
 		for _, span := range spans {
-			monthCost = addSpanCost(monthCost, span)
+			monthCost = addSpanCost(monthCost, shared.PriceSpan(span, service.modelPrices))
 		}
 	}
 	return monthCost, "", nil
 }
 
-// addSpanCost adds one span to the month's cost.
+// addSpanCost adds one priced span to the month's cost. A span with an unknown part can also have known dollars.
 func addSpanCost(monthCost monitorMonthCost, span deploymodels.TraceSpan) monitorMonthCost {
 	if span.CostSource == types.CostSourceUnknown {
 		monthCost.unknownTokens += max(0, span.Tokens)
 		monthCost.hasCallsWithoutTokens = monthCost.hasCallsWithoutTokens || span.Tokens <= 0
-		return monthCost
 	}
 	if span.CostUSD >= 0 && !math.IsInf(span.CostUSD, 1) {
 		monthCost.knownUSD += span.CostUSD
+		monthCost.isEstimate = monthCost.isEstimate || (len(span.ModelCalls) > 0 && span.CostUSD > 0)
 	}
 	return monthCost
 }

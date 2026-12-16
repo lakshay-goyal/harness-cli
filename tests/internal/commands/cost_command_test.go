@@ -18,3 +18,12 @@ func TestUsageSummaryShowsTokensWithoutAPrice(t *testing.T) {
 		t.Errorf("expected the known and the unknown cost at the end, got %q", summary)
 	}
 }
+
+// D51: a chat call that ended without any usage has an unknown cost, never $0.00.
+func TestUsageSummaryNeverShowsZeroForAnUnknownCost(t *testing.T) {
+	summary := commands.UsageSummary("qwen/qwen4-35b-a3b", types.SessionUsage{HasUnknownCost: true})
+
+	if !strings.HasSuffix(summary, " · unknown") {
+		t.Errorf("expected an unknown cost at the end, got %q", summary)
+	}
+}

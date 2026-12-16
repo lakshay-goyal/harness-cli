@@ -94,7 +94,8 @@ func (model *SessionModel) footerView() string {
 	if model.FooterNotice != "" {
 		left = "  " + model.FooterNotice
 	}
-	costText := sharedmappers.CostText(model.Usage.CostUSD, model.Usage.UnknownCostTokens)
+	costText := sharedmappers.CostText(sharedmappers.CostParts{
+		KnownUSD: model.Usage.CostUSD, UnknownTokens: model.Usage.UnknownCostTokens, HasUnknown: model.Usage.HasUnknownCost})
 	right := fmt.Sprintf("%s · ● %s · %s  ", model.Session.Model, effortLabel(model.Session.ReasoningEffort), costText)
 	gap := safeWidth(model.width) - lipgloss.Width(left) - lipgloss.Width(right)
 	if gap < 1 {

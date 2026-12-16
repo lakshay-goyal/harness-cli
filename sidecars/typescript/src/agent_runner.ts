@@ -34,6 +34,8 @@ export type RunDependencies = {
   emit: (event: ForgeEvent) => void;
   abortController: AbortController;
   gateTimeoutMilliseconds?: number;
+  // The host passes its own tracker, so agent.abort can answer with the tokens counted so far.
+  usageTracker?: UsageTracker;
 };
 
 // RunOutcome is the run's answer: send result when error is null, otherwise send error (with the result as data).
@@ -46,9 +48,9 @@ type RunProgress = { initSessionId: string; initModel: string; resultMessage: Sd
 export async function runAgent(request: AgentRunParams, dependencies: RunDependencies): Promise<RunOutcome> {
   const progress: RunProgress = { initSessionId: "", initModel: "", resultMessage: null, sdkFailure: null };
 
-  // 1. Build the gate that asks Forge before every tool call, and the token budget, if any.
+  // 1. Build the gate that asks Forge before every tool call, and the counter of the run's tokens.
   const gate = newToolGate(request, dependencies);
-  const usageTracker = request.token_budget === undefined ? null : new UsageTracker(request.token_budget);
+  const usageTracker = dependencies.usageTracker ?? new UsageTracker(request.token_budget);
 
   // 2. Map the request to SDK options. Only the gate can approve a tool (no allowedTools, permissionMode default).
   const options = toQueryOptions(request, gate, dependencies.abortController, dependencies.logger);
@@ -66,7 +68,7 @@ export async function runAgent(request: AgentRunParams, dependencies: RunDepende
   }
 
   // 4. Build the result: the abort reason wins, then the SDK result, else an upstream error.
-  const result = toAgentRunResult(progress.resultMessage, runStateOf(request, progress, dependencies.abortController.signal));
+  const result = toAgentRunResult(progress.resultMessage, runStateOf(request, progress, dependencies.abortController.signal, usageTracker));
 
   // 5. An SDK failure without any result is reported once as an error event before the answer (R16).
   const failureText = upstreamFailureText(progress);
@@ -88,7 +90,7 @@ function newToolGate(request: AgentRunParams, dependencies: RunDependencies): To
 }
 
 // handleSdkMessage remembers the init and result messages, streams events and checks the token budget.
-function handleSdkMessage(message: SdkMessage, request: AgentRunParams, dependencies: RunDependencies, progress: RunProgress, usageTracker: UsageTracker | null): void {
+function handleSdkMessage(message: SdkMessage, request: AgentRunParams, dependencies: RunDependencies, progress: RunProgress, usageTracker: UsageTracker): void {
   if (message.type === "system" && message.subtype === "init") {
     progress.initSessionId = typeof message.session_id === "string" ? message.session_id : "";
     progress.initModel = typeof message.model === "string" ? message.model : "";
@@ -96,15 +98,19 @@ function handleSdkMessage(message: SdkMessage, request: AgentRunParams, dependen
   if (message.type === "result") {
     keepFirstResult(message as SdkResultMessage, request, dependencies, progress);
   }
-  if (!["system", "assistant", "user", "result"].includes(String(message.type))) {
+  if (!["system", "assistant", "user", "result", "stream_event"].includes(String(message.type))) {
     dependencies.logger.debug("sdk message ignored", { run_id: request.run_id, type: String(message.type) });
   }
   for (const event of toForgeEvents(message, request.run_id, dependencies.clock)) {
     dependencies.emit(event);
   }
-  if (message.type === "assistant" && usageTracker !== null) {
-    abortWhenOverBudget(message as SdkAssistantMessage, usageTracker, dependencies.abortController);
+  if (message.type === "assistant") {
+    usageTracker.addAssistantMessage(message as SdkAssistantMessage);
   }
+  if (message.type === "stream_event") {
+    usageTracker.addStreamEvent(message);
+  }
+  abortWhenOverBudget(usageTracker, dependencies.abortController);
 }
 
 // keepFirstResult keeps the first result message; a later one is only logged (decision: the first result wins).
@@ -116,22 +122,22 @@ function keepFirstResult(message: SdkResultMessage, request: AgentRunParams, dep
   progress.resultMessage = message;
 }
 
-// abortWhenOverBudget counts the message and aborts the run with reason "budget" once the budget is passed.
-function abortWhenOverBudget(message: SdkAssistantMessage, usageTracker: UsageTracker, abortController: AbortController): void {
-  usageTracker.addAssistantMessage(message);
+// abortWhenOverBudget aborts the run with reason "budget" once the budget is passed.
+function abortWhenOverBudget(usageTracker: UsageTracker, abortController: AbortController): void {
   if (usageTracker.isOverBudget() && !abortController.signal.aborted) {
     abortController.abort(abortReasonBudget);
   }
 }
 
 // runStateOf collects what the result mapper needs besides the result message.
-function runStateOf(request: AgentRunParams, progress: RunProgress, abortSignal: AbortSignal): RunState {
+function runStateOf(request: AgentRunParams, progress: RunProgress, abortSignal: AbortSignal, usageTracker: UsageTracker): RunState {
   return {
     initSessionId: progress.initSessionId,
     initModel: progress.initModel,
     requestModel: request.model,
     resumeSessionId: request.resume_session_id ?? "",
     abortReason: abortReasonOf(abortSignal),
+    usageTracker,
   };
 }
 
@@ -145,7 +151,7 @@ function abortReasonOf(abortSignal: AbortSignal): string {
 }
 
 // errorForResult picks the JSON-RPC error for a stop reason (D12), or null when the run ended normally.
-function errorForResult(result: AgentRunResult, failureText: string, usageTracker: UsageTracker | null): RpcError | null {
+function errorForResult(result: AgentRunResult, failureText: string, usageTracker: UsageTracker): RpcError | null {
   if (result.stop_reason === "aborted") {
     return { code: errorCodeRunAborted, message: "run aborted", data: result };
   }
@@ -159,8 +165,8 @@ function errorForResult(result: AgentRunResult, failureText: string, usageTracke
 }
 
 // budgetMessage names the token counts when the host's own budget stopped the run, else the SDK's cost limit.
-function budgetMessage(usageTracker: UsageTracker | null): string {
-  if (usageTracker !== null && usageTracker.isOverBudget()) {
+function budgetMessage(usageTracker: UsageTracker): string {
+  if (usageTracker.isOverBudget()) {
     return `token budget exceeded: ${usageTracker.usedTokens()} > ${usageTracker.budget()}`;
   }
   return "budget exceeded: the SDK cost limit was reached";

@@ -23,7 +23,8 @@ func newCostCommand() Command {
 // UsageSummary describes what the session used.
 func UsageSummary(modelID string, usage types.SessionUsage) string {
 	return "Model " + modelID + " · ↑ " + CompactNumber(usage.PromptTokens) + " tokens in · ↓ " +
-		CompactNumber(usage.CompletionTokens) + " tokens out · " + sharedmappers.CostText(usage.CostUSD, usage.UnknownCostTokens)
+		CompactNumber(usage.CompletionTokens) + " tokens out · " + sharedmappers.CostText(sharedmappers.CostParts{
+		KnownUSD: usage.CostUSD, UnknownTokens: usage.UnknownCostTokens, HasUnknown: usage.HasUnknownCost})
 }
 
 // CompactNumber writes 1234 as 1.2k.

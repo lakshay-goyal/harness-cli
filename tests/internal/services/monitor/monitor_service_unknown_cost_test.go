@@ -63,6 +63,9 @@ func TestCheckMonitorsDoesNotTripWhenUnknownCostTokensAreUnderTheTokenLimit(t *t
 	if costCheck.Status != monitormodels.MonitorStatusOK || !strings.Contains(costCheck.Value, "unknown (100000 tokens)") {
 		t.Errorf("expected ok and unknown (100000 tokens), got %+v", costCheck)
 	}
+	if strings.Contains(costCheck.Value, "$0.00") {
+		t.Errorf("a spend that is not known must not be shown as $0.00, got %q", costCheck.Value)
+	}
 }
 
 // T7: unknown cost is never counted as free. Without any known price there is no token limit, so the check is unknown, not ok.

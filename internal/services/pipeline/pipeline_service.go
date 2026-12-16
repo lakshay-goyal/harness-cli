@@ -512,7 +512,7 @@ func (service *pipelineService) stopWhenCancelled(ctx context.Context, run *pipe
 		return nil
 	}
 	cancelledError := pipelineerrors.NewErrPipelineCancelled(string(phase))
-	total := pipelineCost{knownUSD: run.result.TotalCostUSD, unknownTokens: run.result.TotalUnknownCostTokens}
+	total := pipelineCost{knownUSD: run.result.TotalCostUSD, unknownTokens: run.result.TotalUnknownCostTokens, quality: run.result.CostQuality}
 	service.emitStepEvent(run, pipelineEndedStepData(phase, total, total, cancelledError))
 	return cancelledError
 }
@@ -549,11 +549,13 @@ func (service *pipelineService) emitPipelineFinished(run *pipelineRun, plan pipe
 		Status:                 string(plan.endStatus),
 		TotalCostUSD:           run.result.TotalCostUSD,
 		TotalUnknownCostTokens: run.result.TotalUnknownCostTokens,
+		CostQuality:            run.result.CostQuality,
 	}
 	if len(run.result.Steps) > 0 {
 		lastStep := run.result.Steps[len(run.result.Steps)-1]
 		data.PhaseCostUSD = lastStep.PhaseCostUSD
 		data.PhaseUnknownCostTokens = lastStep.PhaseUnknownCostTokens
+		data.PhaseHasUnknownCost = lastStep.PhaseHasUnknownCost
 	}
 	if plan.endStatus == pipelinemodels.PipelineStatusFinished {
 		data.Hint = pipelineFinishedHint
@@ -616,6 +618,8 @@ func pipelineStepData(phase sharedmodels.ProjectPhase, status pipelinemodels.Pip
 		TotalCostUSD:           costAfter.knownUSD,
 		PhaseUnknownCostTokens: max(0, costAfter.unknownTokens-costBefore.unknownTokens),
 		TotalUnknownCostTokens: costAfter.unknownTokens,
+		PhaseHasUnknownCost:    costAfter.quality.HasUnknownCost && !costBefore.quality.HasUnknownCost,
+		CostQuality:            costAfter.quality,
 	}
 }
 
@@ -645,12 +649,14 @@ func pipelineEndedStepData(phase sharedmodels.ProjectPhase, costBefore pipelineC
 type pipelineCost struct {
 	knownUSD      float64
 	unknownTokens int
+	quality       sharedmodels.CostQuality
 }
 
 // recordTotalCost keeps the project's cost so far in the run's result.
 func (run *pipelineRun) recordTotalCost(cost pipelineCost) {
 	run.result.TotalCostUSD = cost.knownUSD
 	run.result.TotalUnknownCostTokens = cost.unknownTokens
+	run.result.CostQuality = cost.quality
 }
 
 // pipelineTotalCost returns the project's build cost so far, nothing without a state (D07).
@@ -658,7 +664,7 @@ func pipelineTotalCost(state *sharedmodels.ProjectState) pipelineCost {
 	if state == nil {
 		return pipelineCost{}
 	}
-	return pipelineCost{knownUSD: state.BuildCostUSD, unknownTokens: state.UnknownCostTokens}
+	return pipelineCost{knownUSD: state.BuildCostUSD, unknownTokens: state.UnknownCostTokens, quality: state.CostQuality}
 }
 
 // pipelineSavedGoal returns the goal saved in state.json, "" without a state.

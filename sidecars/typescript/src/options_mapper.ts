@@ -21,6 +21,8 @@ export function toQueryOptions(request: AgentRunParams, gateCallbacks: GateCallb
     permissionMode: "default",
     settingSources: [],
     persistSession: true,
+    // Only the stream events have the final tokens of each call and the cost OpenRouter names.
+    includePartialMessages: true,
     // No matcher: the gate hook runs for every tool. A hook failure blocks the tool.
     hooks: { PreToolUse: [{ hooks: [gateCallbacks.preToolUseHook.bind(gateCallbacks)], timeout: gateHookTimeoutSeconds, onFailure: "block" }] },
     canUseTool: gateCallbacks.canUseTool.bind(gateCallbacks),

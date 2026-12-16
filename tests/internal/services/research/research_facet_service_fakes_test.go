@@ -247,7 +247,7 @@ func (phase *fakeResearchPhaseService) CompletePhase(sharedmodels.ProjectPhase) 
 func (phase *fakeResearchPhaseService) BlockPhase(sharedmodels.ProjectPhase, string) error {
 	return errors.New("research facets never block a phase")
 }
-func (phase *fakeResearchPhaseService) AddBuildCost(float64) error {
+func (phase *fakeResearchPhaseService) AddBuildCost(float64, bool) error {
 	return errors.New("research facets never add build cost (D04)")
 }
 

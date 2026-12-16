@@ -99,11 +99,9 @@ class WorkflowRun:
             output = run_node(definition, context, inputs, self.options.bodies.get(node_id), self.workflow.schemas)
             self._require_direct_successors(definition, output)
         except Exception as error:
-            cost_source = cost_source_of(counting_client)
-            append_span(self.options.trace_file, span.finish("error", None, error_code_of(error), cost_source, counting_client.tokens))
+            append_span(self.options.trace_file, span.finish("error", None, error_code_of(error), **model_cost_of(counting_client)))
             return False, error
-        finished_span = span.finish("ok", output, cost_source=cost_source_of(counting_client), tokens=counting_client.tokens)
-        append_span(self.options.trace_file, finished_span)
+        append_span(self.options.trace_file, span.finish("ok", output, **model_cost_of(counting_client)))
         return True, output
 
     def _inputs_for_span(self, definition):
@@ -180,11 +178,16 @@ class WorkflowRun:
             sys.stderr.write(f"could not send the failure notice of run {run_id} to {connector}: {error}\n")
 
 
-def cost_source_of(counting_client):
-    """"unknown" when the node called a model, because a product has no price list; None when it called none."""
+def model_cost_of(counting_client):
+    """The cost fields of a span: unknown, with the models and tokens, because a product has no price list; Forge
+    prices them later. A node that called no model has none."""
     if counting_client.calls == 0:
-        return None
-    return COST_SOURCE_UNKNOWN
+        return {}
+    return {
+        "cost_source": COST_SOURCE_UNKNOWN,
+        "tokens": counting_client.tokens,
+        "model_calls": counting_client.model_calls,
+    }
 
 
 def _is_notify_connector_name(connector):

@@ -65,11 +65,11 @@ class OpenSpan:
         self.started = clock.now()
         self.clock = clock
 
-    def finish(self, status, output, error_code=None, cost_source=None, tokens=0):
+    def finish(self, status, output, error_code=None, cost_source=None, tokens=0, model_calls=()):
         """Returns the finished span as the dict written to trace.jsonl.
 
         cost_source says where the cost of the node's model calls comes from; None means the node called no model.
-        tokens is what those calls used, so `forge monitor` can limit a cost nobody knows.
+        tokens is what those calls used, and model_calls the same tokens per model, so Forge can price them.
         """
         if status not in _SPAN_STATUSES:
             raise TraceError("status", "must be ok, error or skipped")
@@ -93,6 +93,7 @@ class OpenSpan:
         if cost_source is not None:
             span["cost_source"] = cost_source
             span["tokens"] = tokens
+            span["model_calls"] = list(model_calls)
         return span
 
 

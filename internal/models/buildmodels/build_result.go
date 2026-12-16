@@ -33,22 +33,24 @@ type BuildResult struct {
 	BuilderRuns       int               `json:"builder_runs"`
 	CostUSD           float64           `json:"cost_usd"`                      // the known costs only
 	UnknownCostTokens int               `json:"unknown_cost_tokens,omitempty"` // tokens without a known price
-	GateApproved      bool              `json:"gate_approved"`
-	Export            FrameworkExport   `json:"export"`  // the framework picked in intake (D1671)
-	Secrets           SecretEnvFiles    `json:"secrets"` // the .env files the user fills in (feature 006)
+	sharedmodels.CostQuality
+	GateApproved bool            `json:"gate_approved"`
+	Export       FrameworkExport `json:"export"`  // the framework picked in intake (D1671)
+	Secrets      SecretEnvFiles  `json:"secrets"` // the .env files the user fills in (feature 006)
 }
 
 // NodeBuildRecord is one node's line in the build result.
 type NodeBuildRecord struct {
-	NodeID            string                      `json:"node_id"`
-	Kind              string                      `json:"kind"`
-	Action            string                      `json:"action"`
-	BuilderRuns       int                         `json:"builder_runs"`
-	CostUSD           float64                     `json:"cost_usd"`
-	UnknownCostTokens int                         `json:"unknown_cost_tokens,omitempty"`
-	L1Status          sharedmodels.CheckStatus    `json:"l1_status,omitempty"`
-	Failures          []sharedmodels.CheckFailure `json:"failures,omitempty"`
-	Files             []string                    `json:"files,omitempty"` // paths written by the builder in this run
+	NodeID            string  `json:"node_id"`
+	Kind              string  `json:"kind"`
+	Action            string  `json:"action"`
+	BuilderRuns       int     `json:"builder_runs"`
+	CostUSD           float64 `json:"cost_usd"`
+	UnknownCostTokens int     `json:"unknown_cost_tokens,omitempty"`
+	sharedmodels.CostQuality
+	L1Status sharedmodels.CheckStatus    `json:"l1_status,omitempty"`
+	Failures []sharedmodels.CheckFailure `json:"failures,omitempty"`
+	Files    []string                    `json:"files,omitempty"` // paths written by the builder in this run
 }
 
 // NodeBodyOutput is the builder's strict JSON answer (internal/assets/schemas/node_body.schema.json).
@@ -71,6 +73,7 @@ type FrameworkExport struct {
 	BuilderRuns       int      `json:"builder_runs"`
 	CostUSD           float64  `json:"cost_usd"`
 	UnknownCostTokens int      `json:"unknown_cost_tokens,omitempty"`
+	sharedmodels.CostQuality
 }
 
 // PythonBodyOutput is the builder's strict JSON answer when it ports a body (internal/assets/schemas/python_body.schema.json).

@@ -126,6 +126,7 @@ func addCallToSessionUsage(session *types.Session, callUsage types.ChatUsage) {
 	session.Usage.CompletionTokens += callUsage.CompletionTokens
 	session.Usage.CostUSD += callUsage.CostUSD
 	session.Usage.UnknownCostTokens += callUsage.UnknownCostTokens
+	session.Usage.HasUnknownCost = session.Usage.HasUnknownCost || callUsage.CostIsUnknown
 }
 
 // configuredPrompter wraps the prompter so every stage question and answer is recorded in .forge/config.json.

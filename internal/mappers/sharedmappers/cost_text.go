@@ -2,25 +2,43 @@ package sharedmappers
 
 import "fmt"
 
-// CostText writes a cost for a person: the known sum in dollars and, when some tokens have no price, how many. Tokens
-// without a price are never shown as $0.00.
-//
-//	CostText(0.42, 0)    → "$0.42"
-//	CostText(0.42, 2000) → "$0.42 + unknown (2000 tokens)"
-//	CostText(0, 2000)    → "unknown (2000 tokens)"
-func CostText(knownCostUSD float64, unknownCostTokens int) string {
-	knownText := fmt.Sprintf("$%.2f", knownCostUSD)
-	if unknownCostTokens <= 0 {
-		return knownText
-	}
-	if knownCostUSD <= 0 {
-		return UnknownCostText(unknownCostTokens)
-	}
-	return knownText + " + " + UnknownCostText(unknownCostTokens)
+// EstimateSuffix marks a cost that comes from a price list.
+const EstimateSuffix = " (estimate)"
+
+// CostParts is everything a cost text says about a sum of costs.
+type CostParts struct {
+	KnownUSD      float64
+	UnknownTokens int  // tokens of runs whose cost is unknown
+	HasUnknown    bool // some run has an unknown cost, even when none of its tokens were counted
+	IsEstimate    bool // some part of KnownUSD comes from a price list
 }
 
-// UnknownCostText writes tokens without a price: "unknown (2000 tokens)".
+// CostText writes a cost for a person. An unknown cost is never shown as $0.00, and an estimate says so:
+//
+//	"$0.42"
+//	"$0.42 (estimate)"
+//	"$0.42 (estimate) + unknown (2000 tokens)"
+//	"unknown (2000 tokens)"
+//	"unknown"
+func CostText(parts CostParts) string {
+	knownText := fmt.Sprintf("$%.2f", parts.KnownUSD)
+	if parts.IsEstimate {
+		knownText += EstimateSuffix
+	}
+	if !parts.HasUnknown && parts.UnknownTokens <= 0 {
+		return knownText
+	}
+	if parts.KnownUSD <= 0 {
+		return UnknownCostText(parts.UnknownTokens)
+	}
+	return knownText + " + " + UnknownCostText(parts.UnknownTokens)
+}
+
+// UnknownCostText writes an unknown cost with its tokens, "unknown (2000 tokens)", or "unknown" when none were counted.
 func UnknownCostText(unknownCostTokens int) string {
+	if unknownCostTokens <= 0 {
+		return "unknown"
+	}
 	return fmt.Sprintf("unknown (%d tokens)", unknownCostTokens)
 }
 

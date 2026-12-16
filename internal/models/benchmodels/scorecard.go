@@ -1,6 +1,10 @@
 package benchmodels
 
-import "time"
+import (
+	"time"
+
+	"harness_cli/internal/models/sharedmodels"
+)
 
 // CurrentScorecardSchemaVersion is the version of a Scorecard.
 const CurrentScorecardSchemaVersion = 1
@@ -62,9 +66,10 @@ type ScorecardTask struct {
 	FalsePass               bool          `json:"false_pass"`
 	CostUSD                 float64       `json:"cost_usd"`                      // the known costs only
 	UnknownCostTokens       int           `json:"unknown_cost_tokens,omitempty"` // tokens without a known price
-	LegacyCostUSD           float64       `json:"legacy_cost_usd,omitempty"`     // recorded by an older Forge; not in CostUSD
-	WallSeconds             float64       `json:"wall_seconds"`
-	WithinLatencyTarget     bool          `json:"within_latency_target"`
+	sharedmodels.CostQuality
+	LegacyCostUSD       float64 `json:"legacy_cost_usd,omitempty"` // recorded by an older Forge; not in CostUSD
+	WallSeconds         float64 `json:"wall_seconds"`
+	WithinLatencyTarget bool    `json:"within_latency_target"`
 }
 
 // ScorecardHeadline is the aggregate over scored tasks (micro averages).
@@ -83,8 +88,9 @@ type ScorecardHeadline struct {
 	TotalCostUSD            float64       `json:"total_cost_usd"`
 	MeanCostUSD             float64       `json:"mean_cost_usd"`
 	UnknownCostTokens       int           `json:"unknown_cost_tokens,omitempty"` // sum over the scored tasks
-	LegacyCostUSD           float64       `json:"legacy_cost_usd,omitempty"`     // sum over the scored tasks; not in TotalCostUSD
-	MeanWallMinutes         float64       `json:"mean_wall_minutes"`
-	MaxWallMinutes          float64       `json:"max_wall_minutes"`
-	LatencyTargetMetRate    ScorecardRate `json:"latency_target_met_rate"` // easy tasks only
+	sharedmodels.CostQuality
+	LegacyCostUSD        float64       `json:"legacy_cost_usd,omitempty"` // sum over the scored tasks; not in TotalCostUSD
+	MeanWallMinutes      float64       `json:"mean_wall_minutes"`
+	MaxWallMinutes       float64       `json:"max_wall_minutes"`
+	LatencyTargetMetRate ScorecardRate `json:"latency_target_met_rate"` // easy tasks only
 }

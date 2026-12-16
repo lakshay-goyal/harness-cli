@@ -46,9 +46,17 @@ class AgentRun:
         self.services = services
         self.handle = handle
         self.run_id = params["run_id"]
-        self.run_state = RunState(model=params["model"], resume_session_id=params.get("resume_session_id", ""))
         self.usage_tracker = UsageTracker(params.get("token_budget"))
+        self.run_state = RunState(
+            model=params["model"], resume_session_id=params.get("resume_session_id", ""), usage_tracker=self.usage_tracker
+        )
+        # agent.abort answers with the tokens counted so far.
+        handle.usage_so_far = self.usage_so_far
         self.result_message: dict | None = None
+
+    def usage_so_far(self) -> dict | None:
+        """The usage counted so far, or None before the first call to the model."""
+        return self.usage_tracker.usage(self.params["model"]) if self.usage_tracker.has_calls() else None
 
     async def send_event(self, event_type: str, data: dict) -> None:
         """Sends one agent.event notification for this run."""
@@ -109,9 +117,10 @@ async def handle_sdk_message(run: AgentRun, message: dict) -> bool:
     remember_init_message(run.run_state, message)
     for event in to_forge_events(message, run.run_id, run.services.clock):
         await run.send_built_event(event)
-    if message_type != "assistant":
-        return False
-    run.usage_tracker.add_assistant_message(message)
+    if message_type == "assistant":
+        run.usage_tracker.add_assistant_message(message)
+    if message_type == "stream_event":
+        run.usage_tracker.add_stream_event(message)
     if not run.usage_tracker.is_over_budget():
         return False
     run.handle.abort_reason = ABORT_REASON_BUDGET

@@ -18,6 +18,7 @@ import (
 	"harness_cli/internal/models/sharedmodels"
 	"harness_cli/internal/models/verifymodels"
 	"harness_cli/internal/repositories/deployrepositories"
+	"harness_cli/internal/repositories/designrepositories"
 	"harness_cli/internal/repositories/intakerepositories"
 	"harness_cli/internal/repositories/monitorrepositories"
 	"harness_cli/internal/repositories/verifyrepositories"
@@ -293,6 +294,7 @@ type monitorTestHarness struct {
 	runRepository *monitorFakeRunRepository
 	judge         *monitorFakeJudge
 	clock         func() time.Time
+	modelPrices   testutil.FakeModelPrices
 }
 
 // newMonitorTestHarness builds the healthy fixture project with no runs yet.
@@ -304,6 +306,7 @@ func newMonitorTestHarness(t *testing.T) *monitorTestHarness {
 		runRepository: newMonitorFakeRunRepository(),
 		judge:         &monitorFakeJudge{observedStore: store, answerEveryPairWith: "pass"},
 		clock:         testutil.FixedClock(),
+		modelPrices:   testutil.FakeModelPrices{},
 	}
 	harness.saveDeployment(t, deploymodels.DeploymentStatusLive, monitorTestDeployedAt)
 	if err := intakerepositories.NewIntentRepository(store).SaveIntent(testutil.NewXPostingIntent()); err != nil {
@@ -397,6 +400,8 @@ func (harness *monitorTestHarness) dependencies() types.MonitorDependencies {
 		JudgeAdapter:                harness.judge,
 		SecretScanner:               shared.NewSecretScanner(),
 		Clock:                       harness.clock,
+		SpecRepository:              designrepositories.NewSpecRepository(harness.store),
+		ModelPrices:                 harness.modelPrices,
 		Logger:                      testutil.DiscardLogger(),
 	}
 }

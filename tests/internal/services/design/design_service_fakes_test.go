@@ -340,7 +340,7 @@ func (phase *designFakePhaseService) BlockPhase(projectPhase sharedmodels.Projec
 }
 
 // AddBuildCost is accepted and ignored.
-func (phase *designFakePhaseService) AddBuildCost(costUSD float64) error {
+func (phase *designFakePhaseService) AddBuildCost(costUSD float64, isEstimate bool) error {
 	return nil
 }
 

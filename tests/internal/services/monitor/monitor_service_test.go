@@ -1076,6 +1076,10 @@ func monitorDependenciesWithout(dependencies types.MonitorDependencies, dependen
 		dependencies.JudgeAdapter = nil
 	case "SecretScanner":
 		dependencies.SecretScanner = nil
+	case "SpecRepository":
+		dependencies.SpecRepository = nil
+	case "ModelPrices":
+		dependencies.ModelPrices = nil
 	case "Clock":
 		dependencies.Clock = nil
 	case "Logger":
@@ -1112,7 +1116,7 @@ func monitorThresholdsWith(settingName string, value float64) types.MonitorThres
 // is ErrMonitorMisconfigured naming it; range edges and zero settings are accepted; the defaults are the D04 values.
 func TestNewMonitorServiceRejectsMissingDependenciesAndBadThresholds(t *testing.T) {
 	dependencyNames := []string{"DeploymentRepository", "RunRepository", "IntentRepository", "ReportRepository", "AlertRepository",
-		"RegressionFixtureRepository", "JudgeAdapter", "SecretScanner", "Clock", "Logger"}
+		"RegressionFixtureRepository", "JudgeAdapter", "SecretScanner", "SpecRepository", "ModelPrices", "Clock", "Logger"}
 	for _, dependencyName := range dependencyNames {
 		t.Run("nil "+dependencyName, func(t *testing.T) {
 			dependencies := monitorDependenciesWithout(newMonitorTestHarness(t).dependencies(), dependencyName)
