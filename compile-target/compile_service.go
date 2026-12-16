@@ -58,7 +58,7 @@ type compileService struct {
 // NewCompileService builds the compile service. Every target must have a name no other target has.
 func NewCompileService(specService types.SpecService, intentService types.IntentService, targets []types.CompileTarget,
 	projectFileStore types.FileStore, openOutputStore func(directory string) types.FileStore,
-	nodeRunner types.NodeRunner, pythonCheck types.PythonCheckSettings, checkTimeout time.Duration, logger *slog.Logger) (types.CompileService, error) {
+	nodeRunner types.NodeRunner, pythonCheck types.PythonCheckSettings, checkTimeout time.Duration, logger *slog.Logger) (types.CheckingCompileService, error) {
 	targetsByName := map[string]types.CompileTarget{}
 	targetNames := []string{}
 	for _, target := range targets {
@@ -125,7 +125,7 @@ func (service *compileService) Compile(ctx context.Context, targetName string, o
 	// 6. Compile: the target writes every file of the project.
 	result, err := target.Compile(spec, intent, outputStore)
 	if err != nil {
-		return service.compileFailed(target.Name(), err)
+		return service.compileFailed(target.Name(), explainMissedRefusal(target, spec, intent, err))
 	}
 	// 7. The project must load: `node src/main.ts --check` for TypeScript, `python3 main.py --check` for the
 	//    python family; the other targets have no load check.
@@ -166,10 +166,61 @@ func (service *compileService) CheckTargetCanCompile(targetName string, spec *de
 		return err
 	}
 	if _, err := target.Compile(spec, intent, storage.NewMemoryFileStore()); err != nil {
-		_, err = service.compileFailed(target.Name(), err)
+		_, err = service.compileFailed(target.Name(), explainMissedRefusal(target, spec, intent, err))
 		return err
 	}
 	return nil
+}
+
+// CheckSpecForFramework lists every part of the spec a build for this framework would refuse. It only reads the
+// spec: no file is written and no program is started.
+func (service *compileService) CheckSpecForFramework(framework string, spec *designmodels.WorkflowSpec, intent *intakemodels.IntentContract) ([]designmodels.SpecValidationProblem, error) {
+	// 1. A framework without a target cannot be checked.
+	frameworkTarget, err := service.findTarget(framework)
+	if err != nil {
+		return nil, err
+	}
+	problems := frameworkTarget.CheckSpec(spec, intent)
+	if frameworkTarget.Name() == buildmodels.CompileTargetTypeScript {
+		return problems, nil
+	}
+	// 2. Forge always builds and tests the TypeScript project first and exports it afterwards, so a design for
+	//    another framework must pass the TypeScript check too.
+	typeScriptTarget, err := service.findTarget(buildmodels.CompileTargetTypeScript)
+	if err != nil {
+		return nil, err
+	}
+	return appendNewProblems(problems, typeScriptTarget.CheckSpec(spec, intent)), nil
+}
+
+// appendNewProblems adds the problems whose path is not in the list yet, so one wrong part is reported once.
+func appendNewProblems(problems []designmodels.SpecValidationProblem, moreProblems []designmodels.SpecValidationProblem) []designmodels.SpecValidationProblem {
+	reportedPaths := map[string]bool{}
+	for _, problem := range problems {
+		reportedPaths[problem.Path] = true
+	}
+	for _, problem := range moreProblems {
+		if !reportedPaths[problem.Path] {
+			problems = append(problems, problem)
+		}
+	}
+	return problems
+}
+
+// explainMissedRefusal marks a refusal the target's own CheckSpec did not report as a Forge bug, so nobody edits a
+// good design because of it. Every other error (a disk error, a broken template) comes back unchanged.
+func explainMissedRefusal(target types.CompileTarget, spec *designmodels.WorkflowSpec, intent *intakemodels.IntentContract, err error) error {
+	if !isSpecRefusal(err) || len(target.CheckSpec(spec, intent)) > 0 {
+		return err
+	}
+	return builderrors.NewErrBuildCheckMissedRefusal(target.Name(), err)
+}
+
+// isSpecRefusal says whether an error means "this target cannot build this design".
+func isSpecRefusal(err error) bool {
+	var unsupportedError *builderrors.ErrCompileSpecUnsupported
+	var n8nError *builderrors.ErrN8nConstructsUnsupported
+	return errors.As(err, &unsupportedError) || errors.As(err, &n8nError)
 }
 
 // compileFailed logs a failed compile once, with the target and the error code, and returns the error unchanged.

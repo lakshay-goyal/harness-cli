@@ -32,7 +32,7 @@ Every flag below comes from `forge <command> --help`. Exit codes follow the shar
 | `forge version` | Prints version, commit and build date | — |
 | `forge intent show` · `validate` · `sign` | Prints, checks or signs the Intent Contract (`intent.yaml`); `sign` re-runs the use policy and records `intent_signed` | `show --json` · `sign --signed-by` |
 | `forge spec show` · `validate` · `schema` | Prints, checks or describes the Workflow Spec (`spec.yaml`) | `show --file --json` · `validate --file` |
-| `forge lint` | Runs the nine L0 lint rules on the spec | `--file`, `--json` |
+| `forge lint` | Runs the ten L0 lint rules on the spec | `--file`, `--json` |
 | `forge recipes list` · `show <id>` · `promote` | Lists or shows the 10 built-in recipes; `promote` proposes recipe updates from claims that recur across projects | `--json` · `promote --answers --from --json --min-runs` |
 
 ### The pipeline, phase by phase
@@ -125,7 +125,7 @@ Each spec has a build note in [`built/`](built/) and a review in [`reviews/`](re
 | command | `internal/cli/` | one `<name>_command.go` per command (49 files), for example `verify_command.go`, `bench_ab_command.go`; the terminal prompter is `terminal_prompter.go` |
 | request | `internal/requests/` | `exec_request.go`, `bench_ab_request.go`, `probe_request.go`, `simulate_request.go`, `verify_request.go` … |
 | service | `internal/services/` | one `<domain>_service.go` + `<domain>_service_guards.go` per domain (see the table above) |
-| lint rules | `internal/services/lintrules/` | one L0 rule per file: `dag_rule.go` (L0-01), `bindings_rule.go` (L0-02), `external_write_rule.go` (L0-03), `autonomy_gate_rule.go` (L0-04), `secrets_rule.go` (L0-05), `rate_limit_claim_rule.go` (L0-06), `traceability_rule.go` (L0-07), `cost_budget_rule.go` (L0-08), `data_egress_rule.go` (L0-09) |
+| lint rules | `internal/services/lintrules/` | one L0 rule per file: `dag_rule.go` (L0-01), `bindings_rule.go` (L0-02), `external_write_rule.go` (L0-03), `autonomy_gate_rule.go` (L0-04), `secrets_rule.go` (L0-05), `rate_limit_claim_rule.go` (L0-06), `traceability_rule.go` (L0-07), `cost_budget_rule.go` (L0-08), `data_egress_rule.go` (L0-09), `can_be_built_rule.go` (L0-17, feature 012) |
 | repository | `internal/repositories/` | one repository per stored file family, for example `project_repository.go`, `research_repository.go`, `version_repository.go`, `run_repository.go`; `project_state_migrations.go` upgrades old `state.json` files |
 | adapter | `internal/adapters/` | `core_adapter.go` (+ `sidecar_core_adapter.go`, `scripted_core_adapter.go`), `judge_adapter.go` (+ codex, core, scripted), `deployer.go` (+ `crontab_deployer.go`, `launchd_deployer.go`, `fake_deployer.go`), `node_runner.go`, `web_fetcher.go`, `text_extractor.go`, `process_runner.go`, `persona_prompter.go`, `answer_file_prompter.go`, `jsonl_event_sink.go` |
 | sidecar client | `internal/sidecar/` | `client.go`: JSON-RPC 2.0 over stdio |

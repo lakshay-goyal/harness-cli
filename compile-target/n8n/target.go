@@ -97,15 +97,20 @@ func (target *n8nTarget) Name() string {
 	return buildmodels.CompileTargetN8n
 }
 
+// CheckSpec lists every part of the spec this target cannot build, in a fixed order.
+func (target *n8nTarget) CheckSpec(spec *designmodels.WorkflowSpec, _ *intakemodels.IntentContract) []designmodels.SpecValidationProblem {
+	return findN8nUnsupported(spec)
+}
+
 // Compile writes n8n/compile-report.json, n8n/workflow.json and n8n/workflow.mock.json into out.
 func (target *n8nTarget) Compile(spec *designmodels.WorkflowSpec, intent *intakemodels.IntentContract, out types.FileStore) (buildmodels.CompileResult, error) {
 	// 1. A missing spec is a bug in the caller.
 	if spec == nil {
 		return buildmodels.CompileResult{}, sharederrors.NewErrInvalidInput("spec", "there is no spec to compile")
 	}
-	// 2. Refuse constructs n8n cannot express, listing every reason; nothing is written.
+	// 2. Refuse what CheckSpec reports, listing every reason; nothing is written.
 	if problems := findN8nUnsupported(spec); len(problems) > 0 {
-		return buildmodels.CompileResult{}, builderrors.NewErrN8nConstructsUnsupported(problems)
+		return buildmodels.CompileResult{}, builderrors.NewErrN8nConstructsUnsupported(n8nProblemTexts(problems))
 	}
 	// 3. Hash the spec: the hash goes into the report and the result.
 	specHash, err := target.hashSpec(spec)
