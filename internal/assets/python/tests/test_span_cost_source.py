@@ -1,0 +1,54 @@
+"""T8: a span says where its cost came from. A model call with 0 tokens is "unknown", never free."""
+
+import pytest
+
+from conftest import RUN_ID, FakeClock, node, read_trace, write_project
+from forge_runtime.entrypoint import run_once
+from forge_runtime.errors import TraceError
+from forge_runtime.tracing import OpenSpan
+from test_frameworks import FakeCrewAi, load_orchestrator
+
+
+def open_span():
+    return OpenSpan(RUN_ID, "draft", "v1", {"topic": "week 49"}, FakeClock())
+
+
+def test_a_span_without_a_model_call_has_no_cost_source():
+    span = open_span().finish("ok", {"text": "x"})
+
+    assert "cost_source" not in span
+
+
+@pytest.mark.parametrize("cost_source", ["openrouter_list_price", "claude_list_price", "unknown"])
+def test_a_span_carries_the_cost_source_it_is_given(cost_source):
+    span = open_span().finish("ok", {"text": "x"}, cost_source=cost_source)
+
+    assert span["cost_source"] == cost_source
+
+
+@pytest.mark.parametrize("bad_source", ["", "free", "legacy_sdk", 7])
+def test_a_span_refuses_a_cost_source_that_is_not_in_the_list(bad_source):
+    with pytest.raises(TraceError) as raised:
+        open_span().finish("ok", {"text": "x"}, cost_source=bad_source)
+
+    assert raised.value.field == "cost_source"
+
+
+def test_a_crewai_model_call_with_0_tokens_is_unknown_in_the_trace(tmp_path, monkeypatch):
+    orchestrator = load_orchestrator("crewai")
+    crewai = FakeCrewAi(raw_output="Dear referrer")
+    monkeypatch.setattr(orchestrator, "framework_available", lambda: True)
+    monkeypatch.setattr(orchestrator, "_import_crewai", lambda: crewai)
+    stub = "def build_prompt(prompt_text, inputs):\n    return prompt_text\n"
+    nodes = [node("tick", "trigger"), node("write_mail", "llm", model="claude-haiku-5-5")]
+    project = write_project(tmp_path / "project", "crewai", nodes, [["tick", "write_mail"]], bodies={"write_mail": stub}, prompts={"write_mail": "Write it."})
+    state = tmp_path / "state"
+    state.mkdir()
+    (state / "credentials.json").write_text('{"schema_version": 1, "openrouter_api_key": "test-key"}')
+
+    summary = run_once(str(project), orchestrator, run_id=RUN_ID, environment={"FORGE_DIR": str(state)}, clock=FakeClock())
+
+    assert summary["status"] == "succeeded"
+    spans = {span["node_id"]: span for span in read_trace(state, RUN_ID)}
+    assert spans["write_mail"]["cost_source"] == "unknown"
+    assert "cost_source" not in spans["tick"]
