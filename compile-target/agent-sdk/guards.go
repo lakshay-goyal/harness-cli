@@ -73,7 +73,13 @@ func findUnsupportedParts(spec *designmodels.WorkflowSpec, intent *intakemodels.
 	_, timeoutError := AgentTimeoutMilliseconds(agentNode)
 	parts = definitions.AppendRefusal(parts, agentPath+".timeout", timeoutError)
 	parts = append(parts, findUnsupportedInputParts(agentNode, agentPath, triggerNodeIdentifier)...)
-	// 4. A schedule or poll trigger needs a time zone.
+	// 4. The trigger node: its on_fail must have a known form.
+	for nodeIndex, node := range spec.Nodes {
+		if node.Kind == designmodels.NodeKindTrigger {
+			parts = definitions.AppendRefusal(parts, definitions.NodePath(nodeIndex)+".on_fail", definitions.CheckOnFailForm(node))
+		}
+	}
+	// 5. A schedule or poll trigger needs a time zone.
 	_, triggerError := AgentTrigger(spec, intent)
 	return definitions.AppendRefusal(parts, definitions.UnsupportedTimeZonePath, triggerError)
 }
@@ -185,13 +191,13 @@ func findUnmappableFieldParts(node designmodels.SpecNode, nodePath string) []typ
 func findUnsupportedToolParts(node designmodels.SpecNode, nodePath string) []types.UnsupportedSpecPart {
 	parts := []types.UnsupportedSpecPart{}
 	seenTools := map[string]bool{}
-	for _, toolName := range node.Tools {
+	for toolIndex, toolName := range node.Tools {
 		_, _, toolError := mapOneAgentTool(node, toolName)
 		if toolError == nil && seenTools[toolName] {
 			toolError = builderrors.NewErrCompileSpecUnsupported(node.ID, "tools", fmt.Sprintf(agentUnsupportedToolTwiceReason, toolName))
 		}
 		seenTools[toolName] = true
-		parts = definitions.AppendRefusal(parts, nodePath+".tools", toolError)
+		parts = definitions.AppendRefusal(parts, fmt.Sprintf("%s.tools[%d]", nodePath, toolIndex), toolError)
 	}
 	return definitions.AppendRefusal(parts, nodePath+".effects", checkAgentFileToolsHaveWriteEffects(node))
 }

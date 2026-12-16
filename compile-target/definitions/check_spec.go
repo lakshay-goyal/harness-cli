@@ -12,14 +12,14 @@ import (
 )
 
 // FindUnsupportedParts lists every part of the spec the TypeScript and Python targets cannot map, in a fixed order:
-// edges, trigger, schemas by name, then nodes in spec order. It runs the same check functions the build runs,
-// so the two cannot disagree. A nil spec is checked as an empty one.
+// repeated node ids, edges, trigger, schemas by name, then nodes in spec order. It runs the same check functions the
+// build runs, so the two cannot disagree. A nil spec is checked as an empty one.
 func FindUnsupportedParts(spec *designmodels.WorkflowSpec, intent *intakemodels.IntentContract) []types.UnsupportedSpecPart {
 	if spec == nil {
 		spec = &designmodels.WorkflowSpec{}
 	}
-	// 1. The edges must give a run order; without one the run positions stay nil.
-	parts := findUnknownEdgeNodes(spec)
+	// 1. The node ids and the edges must give a run order; without one the run positions stay nil.
+	parts := append(findRepeatedNodeIDs(spec), findUnknownEdgeNodes(spec)...)
 	var runPositions map[string]int
 	orderedNodes, orderError := OrderNodes(spec)
 	if orderError == nil {
@@ -62,6 +62,9 @@ func findUnsupportedNodeParts(spec *designmodels.WorkflowSpec, node designmodels
 		_, humanTimeoutError := durationMilliseconds(node.ID, "human.timeout", node.Human.Timeout, defaultHumanTimeout)
 		parts = AppendRefusal(parts, nodePath+".human.timeout", humanTimeoutError)
 	}
+	if node.Kind != designmodels.NodeKindCheck { // the rule of a check node below is stricter
+		parts = AppendRefusal(parts, nodePath+"."+onFailField, CheckOnFailForm(node))
+	}
 	return AppendRefusal(parts, nodePath+"."+nodeKindRuleField(node), checkNodeKindRules(spec, node))
 }
 
@@ -71,8 +74,8 @@ func findUnsupportedRetryParts(node designmodels.SpecNode, nodePath string) []ty
 		return nil
 	}
 	parts := AppendRefusal(nil, nodePath+".retry.max", checkRetryMax(node))
-	for _, retryOn := range node.Retry.On {
-		parts = AppendRefusal(parts, nodePath+".retry.on", checkRetryOn(node, retryOn))
+	for eventIndex, retryOn := range node.Retry.On {
+		parts = AppendRefusal(parts, fmt.Sprintf("%s.retry.on[%d]", nodePath, eventIndex), checkRetryOn(node, retryOn))
 	}
 	return parts
 }
@@ -80,7 +83,7 @@ func findUnsupportedRetryParts(node designmodels.SpecNode, nodePath string) []ty
 // nodeKindRuleField is the field checkNodeKindRules looks at: on_fail for a check node, else the output schema.
 func nodeKindRuleField(node designmodels.SpecNode) string {
 	if node.Kind == designmodels.NodeKindCheck {
-		return "on_fail"
+		return onFailField
 	}
 	return "out.schema"
 }

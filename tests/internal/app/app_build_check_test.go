@@ -8,6 +8,7 @@ import (
 
 	"harness_cli/internal/models/designmodels"
 	"harness_cli/internal/models/intakemodels"
+	"harness_cli/internal/repositories/designrepositories"
 	"harness_cli/internal/repositories/intakerepositories"
 	"harness_cli/internal/storage"
 	"harness_cli/internal/testutil"
@@ -73,5 +74,109 @@ func TestTheWiredAppLintsWithTheRealBuildCheckOfTheChosenFramework(t *testing.T)
 				}
 			}
 		})
+	}
+}
+
+// buildCheckLint saves the x-posting design after one change, with the chosen framework, and returns the L0-17 findings.
+func buildCheckLint(t *testing.T, framework string, change func(spec *designmodels.WorkflowSpec)) []designmodels.LintFinding {
+	t.Helper()
+
+	forgeFileStore := storage.NewMemoryFileStore()
+	spec := buildCheckSpec(t, testutil.SpecTestdata(t, "x_posting_valid.yaml"))
+	change(spec)
+	buildCheckSaveSpec(t, forgeFileStore, spec)
+	buildCheckSaveIntent(t, forgeFileStore, framework)
+	return buildCheckFindings(t, buildCheckApp(t, forgeFileStore).SpecLintService)
+}
+
+// buildCheckSpec reads a spec from YAML text.
+func buildCheckSpec(t *testing.T, specText []byte) *designmodels.WorkflowSpec {
+	t.Helper()
+
+	forgeFileStore := storage.NewMemoryFileStore()
+	if err := forgeFileStore.WriteFile(designmodels.DefaultSpecPath, specText); err != nil {
+		t.Fatalf("could not save the spec text: %v", err)
+	}
+	spec, err := designrepositories.NewSpecRepository(forgeFileStore).FindSpec(designmodels.DefaultSpecPath)
+	if err != nil {
+		t.Fatalf("could not read the spec: %v", err)
+	}
+	return spec
+}
+
+// buildCheckSaveSpec writes the spec as spec.yaml, whatever it holds.
+func buildCheckSaveSpec(t *testing.T, forgeFileStore types.FileStore, spec *designmodels.WorkflowSpec) {
+	t.Helper()
+
+	if err := designrepositories.NewSpecRepository(forgeFileStore).SaveSpec(designmodels.DefaultSpecPath, spec); err != nil {
+		t.Fatalf("could not save the spec: %v", err)
+	}
+}
+
+// buildCheckSaveIntent saves the x-posting intent with the chosen framework and returns it.
+func buildCheckSaveIntent(t *testing.T, forgeFileStore types.FileStore, framework string) *intakemodels.IntentContract {
+	t.Helper()
+
+	intent := testutil.NewXPostingIntent()
+	intent.Assumptions = append(intent.Assumptions, intakemodels.Assumption{Slot: intakemodels.FrameworkSlot, Value: framework})
+	if err := intakerepositories.NewIntentRepository(forgeFileStore).SaveIntent(intent); err != nil {
+		t.Fatalf("could not save the intent: %v", err)
+	}
+	return intent
+}
+
+// buildCheckApp wires the real app on top of the store.
+func buildCheckApp(t *testing.T, forgeFileStore types.FileStore) *app.App {
+	t.Helper()
+
+	application, err := app.NewAppWithDependencies(types.Config{}, forgeFileStore, storage.NewMemoryFileStore(), testutil.DiscardLogger())
+	if err != nil {
+		t.Fatalf("could not build the app: %v", err)
+	}
+	return application
+}
+
+// 012 slice 8, round 2: the build also refuses a spec that breaks the spec rules, so L0-17 reports each of them once,
+// at its path and with a fix text.
+func TestLintReportsEverySpecRuleTheBuildRefusesWithAFix(t *testing.T) {
+	testCases := []struct {
+		name          string
+		change        func(spec *designmodels.WorkflowSpec)
+		expectedPath  string
+		expectedTexts []string
+	}{
+		{"version", func(spec *designmodels.WorkflowSpec) { spec.Version = 2 }, "version", []string{"version 2", "write version: 1"}},
+		{"negative retry", func(spec *designmodels.WorkflowSpec) {
+			spec.Nodes[0].Retry = &designmodels.RetryPolicy{On: []string{"429"}, Max: -1}
+		}, "nodes[0].retry.max", []string{"cannot be negative", "use 0 to 10"}},
+		{"unknown kind", func(spec *designmodels.WorkflowSpec) { spec.Nodes[0].Kind = "email" }, "nodes[0].kind", []string{"must be one of"}},
+		{"blank prompt", func(spec *designmodels.WorkflowSpec) { spec.Nodes[1].Prompt = "" }, "nodes[1].prompt", []string{"needs a prompt"}},
+		{"route to an unknown node", func(spec *designmodels.WorkflowSpec) { spec.Nodes[2].OnFail = "route(nobody)" }, "nodes[2].on_fail", []string{`"nobody"`, "route to a node of this design"}},
+		{"unknown edge", func(spec *designmodels.WorkflowSpec) {
+			spec.Edges = append(spec.Edges, [2]string{spec.Nodes[0].ID, "nobody"})
+		}, "edges[5][1]", []string{`"nobody"`, "remove the edge"}},
+		{"missing schema", func(spec *designmodels.WorkflowSpec) { spec.Nodes[1].Out.Schema = "Nothing" }, "nodes[1].out.schema", []string{`"Nothing"`, "add it to schemas"}},
+		{"node id used twice", func(spec *designmodels.WorkflowSpec) {
+			spec.Nodes = append(spec.Nodes, designmodels.SpecNode{ID: spec.Nodes[0].ID, Kind: designmodels.NodeKindTransform})
+		}, "nodes[6].id", []string{"used twice", "give every node its own id"}},
+		{"blank retry event", func(spec *designmodels.WorkflowSpec) {
+			spec.Nodes[0].Retry = &designmodels.RetryPolicy{On: []string{"429", ""}, Max: 1}
+		}, "nodes[0].retry.on[1]", []string{"is empty", "remove it"}},
+	}
+	for _, testCase := range testCases {
+		for _, framework := range []string{intakemodels.FrameworkTypeScript, intakemodels.FrameworkN8n} {
+			t.Run(testCase.name+"/"+framework, func(t *testing.T) {
+				findings := buildCheckLint(t, framework, testCase.change)
+
+				if len(findings) != 1 || findings[0].Path != testCase.expectedPath || findings[0].Severity != designmodels.LintSeverityError {
+					t.Fatalf("expected one L0-17 error at %s, got %+v", testCase.expectedPath, findings)
+				}
+				for _, expectedText := range testCase.expectedTexts {
+					if !strings.Contains(findings[0].Message, expectedText) {
+						t.Errorf("expected %q in the message, got %q", expectedText, findings[0].Message)
+					}
+				}
+			})
+		}
 	}
 }

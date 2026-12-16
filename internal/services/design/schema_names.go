@@ -70,7 +70,7 @@ func planSchemaRenames(schemas map[string]designmodels.JSONSchemaSubset) (map[st
 	problems := []designmodels.SpecValidationProblem{}
 	ownerOfNewName := map[string]string{}
 	for _, schemaName := range sortedKeysOfSchemas(schemas) {
-		newName := schemaTypeName(schemaName)
+		newName := SchemaTypeName(schemaName)
 		if owner, isTaken := ownerOfNewName[newName]; isTaken {
 			message := fmt.Sprintf("schema names %q and %q would both become %s; give one of them another name", owner, schemaName, newName)
 			problems = append(problems, specProblem("schemas."+schemaName, message))
@@ -84,9 +84,10 @@ func planSchemaRenames(schemas map[string]designmodels.JSONSchemaSubset) (map[st
 	return renames, problems
 }
 
-// schemaTypeName returns the type name of a schema: the name itself when it is already one, else its words joined
-// with a capital letter each. A name Forge cannot correct comes back unchanged.
-func schemaTypeName(schemaName string) string {
+// SchemaTypeName returns the type name of a schema: the name itself when it is already one, else its words joined
+// with a capital letter each (record becomes RecordData, because the generated code uses Record itself). A name Forge
+// cannot correct comes back unchanged.
+func SchemaTypeName(schemaName string) string {
 	if definitions.IsSchemaTypeName(schemaName) || !correctableSchemaNamePattern.MatchString(schemaName) {
 		return schemaName
 	}
@@ -94,7 +95,7 @@ func schemaTypeName(schemaName string) string {
 	for _, word := range strings.FieldsFunc(schemaName, isSchemaWordSeparator) {
 		typeName += strings.ToUpper(word[:1]) + word[1:]
 	}
-	return typeName
+	return definitions.AvoidReservedSchemaName(typeName)
 }
 
 // isSchemaWordSeparator reports whether the character separates two words of a schema name.

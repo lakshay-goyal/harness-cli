@@ -543,7 +543,7 @@ func TestCompilePassesSpecAndIntentErrorsThrough(t *testing.T) {
 			if !errors.As(err, &invalidError) || invalidError.ProblemCount != 3 || invalidError.FirstPath != "nodes[2].effects" || invalidError.FirstMessage != problems[0].Message {
 				t.Errorf("expected ErrCompileSpecInvalid with 3 problems and the first one, got %v", err)
 			}
-			expectedMessage := "spec.yaml has 3 problems; first: nodes[2].effects: must be one of none, read, write, external_write; run forge spec validate"
+			expectedMessage := "spec.yaml has 3 problems; first: nodes[2].effects: must be one of none, read, write, external_write; ask Forge in the chat to fix the design"
 			if err != nil && err.Error() != expectedMessage {
 				t.Errorf("expected %q, got %q", expectedMessage, err.Error())
 			}

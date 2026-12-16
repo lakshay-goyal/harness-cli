@@ -150,3 +150,17 @@ func TestDescribeSchemaRenamesGivesOneLine(t *testing.T) {
 		t.Errorf("expected no line when nothing changed, got %q", none)
 	}
 }
+
+// 012 slice 8, round 2: the generated TypeScript uses the type Record itself, so the correction picks another name.
+func TestNormalizeSchemaNamesAvoidsNamesOfTheGeneratedCode(t *testing.T) {
+	for _, reservedName := range []string{"record", "Record"} {
+		corrected, renames, problems := design.NormalizeSchemaNames(schemaNamesSpec(reservedName))
+
+		if len(problems) != 0 || renames[reservedName] != "RecordData" {
+			t.Errorf("%s: expected the new name RecordData, got %v and %+v", reservedName, renames, problems)
+		}
+		if _, found := corrected.Schemas["RecordData"]; !found || corrected.Nodes[1].Out.Schema != "RecordData" {
+			t.Errorf("%s: expected RecordData in the list and in the node, got %+v", reservedName, corrected.Schemas)
+		}
+	}
+}

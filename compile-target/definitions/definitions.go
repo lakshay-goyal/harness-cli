@@ -28,14 +28,21 @@ const (
 	unsupportedOnFailReason          = "on_fail must be stop or route(<direct successor>)"
 	unsupportedTimeZoneReason        = "a schedule or poll trigger needs tz or the intent's owner_timezone"
 	unsupportedNodeIDReason          = "node id must start with a-z and use only a-z, 0-9 and _"
+	unsupportedNodeIDLengthReason    = "node id must be at most %d characters, because files are named after it"
+	unsupportedRepeatedNodeIDReason  = "this node id is used twice; give every node its own id"
 	unsupportedTimeoutReason         = "timeout must be a positive duration such as 30s"
 )
+
+// MaxNodeIDLength is the most characters a node id may have. The longest generated file name holds two ids,
+// tests/edges/<from>__<to>.test.ts, and must stay below the 255 bytes a file system allows.
+const MaxNodeIDLength = 100
 
 // Node and field names that unsupported errors use when no single node is at fault.
 const (
 	// UnsupportedEdgesName is the field name used when an edge problem belongs to no single node.
 	UnsupportedEdgesName   = "edges"
 	unsupportedTriggerName = "trigger"
+	onFailField            = "on_fail"
 	// UnsupportedTimeZonePath is the spec path of a missing trigger time zone.
 	UnsupportedTimeZonePath = "trigger.tz"
 )
@@ -183,18 +190,24 @@ func buildNodeDefinition(spec *designmodels.WorkflowSpec, node designmodels.Spec
 	if err := fillRetryAndTimeouts(&definition, node); err != nil {
 		return "", err
 	}
+	if err := CheckOnFailForm(node); err != nil {
+		return "", err
+	}
 	if err := checkNodeKindRules(spec, node); err != nil {
 		return "", err
 	}
 	return shared.JSONText(definition), nil
 }
 
-// checkNodeID refuses an id that cannot be a folder name and a code name.
+// checkNodeID refuses an id that cannot be a folder name and a code name, or that is too long for a file name.
 func checkNodeID(node designmodels.SpecNode) error {
-	if NodeIDPattern.MatchString(node.ID) {
-		return nil
+	if !NodeIDPattern.MatchString(node.ID) {
+		return builderrors.NewErrCompileSpecUnsupported(node.ID, "id", unsupportedNodeIDReason)
 	}
-	return builderrors.NewErrCompileSpecUnsupported(node.ID, "id", unsupportedNodeIDReason)
+	if len(node.ID) > MaxNodeIDLength {
+		return builderrors.NewErrCompileSpecUnsupported(node.ID, "id", fmt.Sprintf(unsupportedNodeIDLengthReason, MaxNodeIDLength))
+	}
+	return nil
 }
 
 // fillConnector sets connector and operation from uses.
@@ -437,13 +450,27 @@ func findUnknownEdgeNodes(spec *designmodels.WorkflowSpec) []types.UnsupportedSp
 	}
 	parts := []types.UnsupportedSpecPart{}
 	for edgeIndex, edge := range spec.Edges {
-		for _, edgeEnd := range edge {
+		for endIndex, edgeEnd := range edge {
 			if knownNodes[edgeEnd] {
 				continue
 			}
 			refusal := builderrors.NewErrCompileSpecUnsupported(UnsupportedEdgesName, UnsupportedEdgesName, fmt.Sprintf(unsupportedUnknownEdgeNodeReason, edgeEnd))
-			parts = AppendRefusal(parts, fmt.Sprintf("%s[%d]", UnsupportedEdgesName, edgeIndex), refusal)
+			parts = AppendRefusal(parts, fmt.Sprintf("%s[%d][%d]", UnsupportedEdgesName, edgeIndex, endIndex), refusal)
 		}
+	}
+	return parts
+}
+
+// findRepeatedNodeIDs lists every node whose id an earlier node already has: such a design has no run order.
+func findRepeatedNodeIDs(spec *designmodels.WorkflowSpec) []types.UnsupportedSpecPart {
+	parts := []types.UnsupportedSpecPart{}
+	seenNodeIDs := map[string]bool{}
+	for nodeIndex, node := range spec.Nodes {
+		if seenNodeIDs[node.ID] {
+			refusal := builderrors.NewErrCompileSpecUnsupported(node.ID, "id", unsupportedRepeatedNodeIDReason)
+			parts = AppendRefusal(parts, NodePath(nodeIndex)+".id", refusal)
+		}
+		seenNodeIDs[node.ID] = true
 	}
 	return parts
 }
@@ -469,6 +496,16 @@ func unplacedNodeList(nodes []designmodels.SpecNode, placed map[string]bool) str
 	return strings.Join(unplaced, ", ")
 }
 
+// CheckOnFailForm refuses an on_fail text that is not blank, stop or route(<id>). No generated project can act on free
+// text, so without this check the instruction would be dropped and nobody would know.
+func CheckOnFailForm(node designmodels.SpecNode) error {
+	onFail := strings.TrimSpace(node.OnFail)
+	if _, isRoute := OnFailRouteTarget(onFail); onFail == "" || onFail == OnFailStop || isRoute {
+		return nil
+	}
+	return builderrors.NewErrCompileSpecUnsupported(node.ID, onFailField, unsupportedOnFailReason)
+}
+
 // checkOnFail accepts a blank on_fail, stop, or route(<id>) where <id> is a direct successor of the check.
 func checkOnFail(spec *designmodels.WorkflowSpec, node designmodels.SpecNode) error {
 	onFail := strings.TrimSpace(node.OnFail)
@@ -478,7 +515,7 @@ func checkOnFail(spec *designmodels.WorkflowSpec, node designmodels.SpecNode) er
 	if routeTarget, isRoute := OnFailRouteTarget(onFail); isRoute && isDirectSuccessor(spec, node.ID, routeTarget) {
 		return nil
 	}
-	return builderrors.NewErrCompileSpecUnsupported(node.ID, "on_fail", unsupportedOnFailReason)
+	return builderrors.NewErrCompileSpecUnsupported(node.ID, onFailField, unsupportedOnFailReason)
 }
 
 // OnFailRouteTarget returns the node id of an on_fail text route(<id>); false means the text is not a route.
