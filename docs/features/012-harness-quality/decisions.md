@@ -25,3 +25,6 @@ Everything here is **proposed**. Nothing is approved until the owner confirms it
 - D21 · 2026-12-17 · Proposed: one instruction in `FORGE.md`, prompts and errors. By hand, users edit only `framework` in `config.json` (D15) and `.env`. · source: setup audit point 4, S05 · by: spec revision
 - D22 · 2026-12-17 · Proposed: Node stays a requirement for Forge's helper. A Python-only or Go-only Forge is not a goal now. · source: setup audit point 5, S11 · by: spec revision
 - D23 · 2026-12-17 · Approved: the suggested answer to every open question in the README and in specs S01 to S11, and D01 to D22 as proposed (D08 replaces D01). · source: owner, goal prompt · by: coordinator
+- D24 · 2026-12-17 · `Usage.CostUSD` stays a number and gets `cost_source`; the event fields `run_cost_usd` and `session_cost_usd` are null when the price is unknown. A pointer would touch 13 production readers. · source: S08 section 1, fallback named there · by: coordinator
+- D25 · 2026-12-17 · Token counts come from the SDK field `modelUsage`, because `usage` covers the main loop only. This is the cause of the 2.4 to 3.4 times gap of research runs. · source: sdk.d.ts:6400 of claude-agent-sdk 0.3.332 · by: coordinator
+- D26 · 2026-12-17 · S08-010 (Codex calls on their own line) is built in slice 2, where the judge gets its event sink. · source: S08 section 2 · by: coordinator
