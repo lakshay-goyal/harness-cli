@@ -42,7 +42,10 @@ and runs tests, and handles framework exports; it calls the compile targets thro
 ## Adding a target
 
 1. Add a package under `compile-target/<target>/` with a constructor returning `compiletarget.CompileTarget`
-   and a `Compile` method.
+   and two methods. `CheckSpec` lists every part of a design the target cannot build; it writes nothing and starts
+   nothing. `Compile` calls the same checks first. Lint rule L0-17 calls `CheckSpec`, so a design that passes lint is
+   never refused by the build: a new refusal belongs in `CheckSpec`, never only in `Compile`. A build refusal that
+   `CheckSpec` did not report is shown as a Forge bug (`build_check_missed_refusal`, exit 1).
 2. Add its embedded assets under `internal/assets/` with a `//go:embed` file.
 3. Register the constructor in `newCompileTargets` in `internal/app/app.go`.
 4. Add the target name constant to `internal/models/buildmodels/compile.go` if it is a new name.

@@ -294,7 +294,8 @@ type SpecLintService interface { LintSpec(specPath string) (models.LintReport, e
 ```
 Rule ids: L0-01 dag-acyclic-and-reachable (S12) · L0-02 inputs-bound-and-types-match (S12) · L0-03 external-write-reliability (S23) ·
 L0-04 autonomy-human-gate (S23) · L0-05 no-literal-secrets (S23) · L0-06 rate-limit-bound-to-verified-claim (S23) ·
-L0-07 success-criteria-traceable (S23) · L0-08 projected-cost-within-budget (S22) · L0-09 data-egress-declared (S23).
+L0-07 success-criteria-traceable (S23) · L0-08 projected-cost-within-budget (S22) · L0-09 data-egress-declared (S23) ·
+L0-17 can-be-built (feature 012: everything the build for the chosen framework would refuse; the rule calls the target's own `CheckSpec`).
 
 ### S13 · secrets
 ```go

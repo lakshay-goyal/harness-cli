@@ -6,6 +6,7 @@ import (
 	"strings"
 	"unicode"
 
+	"harness_cli/compile-target/definitions"
 	"harness_cli/internal/apperrors/builderrors"
 	"harness_cli/internal/models/buildmodels"
 	"harness_cli/internal/models/designmodels"
@@ -93,48 +94,86 @@ func findN8nEntryProblem(label string, typeName string, typeVersion float64) str
 }
 
 // findN8nUnsupported lists every construct that cannot become an n8n workflow: trigger, nodes, then edges.
-func findN8nUnsupported(spec *designmodels.WorkflowSpec) []string {
+// A nil spec is checked as an empty one.
+func findN8nUnsupported(spec *designmodels.WorkflowSpec) []designmodels.SpecValidationProblem {
+	if spec == nil {
+		spec = &designmodels.WorkflowSpec{}
+	}
 	problems := findN8nTriggerProblems(spec.Trigger)
-	for _, node := range spec.Nodes {
-		problems = append(problems, findN8nNodeProblems(node)...)
+	for nodeIndex, node := range spec.Nodes {
+		nodePath := definitions.NodePath(nodeIndex)
+		problems = append(problems, findN8nNodeProblems(node, nodePath)...)
+		problems = append(problems, findN8nOnFailProblems(node, nodePath)...)
 	}
 	return append(problems, findN8nCycleProblems(spec)...)
 }
 
+// n8nProblemTexts returns the text of each problem, in order, for the error Compile returns.
+func n8nProblemTexts(problems []designmodels.SpecValidationProblem) []string {
+	texts := []string{}
+	for _, problem := range problems {
+		texts = append(texts, problem.Message)
+	}
+	return texts
+}
+
+// n8nProblem is one problem at a path of the spec.
+func n8nProblem(path string, message string) designmodels.SpecValidationProblem {
+	return designmodels.SpecValidationProblem{Path: path, Message: message}
+}
+
 // findN8nTriggerProblems lists the problems of the top-level trigger.
-func findN8nTriggerProblems(trigger designmodels.SpecTrigger) []string {
-	problems := []string{}
+func findN8nTriggerProblems(trigger designmodels.SpecTrigger) []designmodels.SpecValidationProblem {
+	problems := []designmodels.SpecValidationProblem{}
 	if trigger.Type == designmodels.SpecTriggerPoll {
-		problems = append(problems, n8nProblemPollTrigger)
+		problems = append(problems, n8nProblem("trigger.type", n8nProblemPollTrigger))
 	}
 	if trigger.Type == designmodels.SpecTriggerSchedule && strings.TrimSpace(trigger.Every) != "" {
-		problems = append(problems, n8nProblemEveryTrigger)
+		problems = append(problems, n8nProblem("trigger.every", n8nProblemEveryTrigger))
 	}
 	if startsWithN8nExpression(trigger.Cron) {
-		problems = append(problems, n8nProblemCronEquals)
+		problems = append(problems, n8nProblem("trigger.cron", n8nProblemCronEquals))
 	}
 	return problems
 }
 
-// findN8nNodeProblems lists the problems of one spec node.
-func findN8nNodeProblems(node designmodels.SpecNode) []string {
+// findN8nNodeProblems lists the problems of one spec node: a kind without an n8n form, or a field n8n cannot use.
+func findN8nNodeProblems(node designmodels.SpecNode, nodePath string) []designmodels.SpecValidationProblem {
+	nodeLabel := n8nNodeLabel(node)
 	switch node.Kind {
 	case designmodels.NodeKindAgent:
-		return []string{`node "` + node.ID + `" (agent): agent nodes compile with --target agent-sdk`}
+		return []designmodels.SpecValidationProblem{n8nProblem(nodePath+".kind", nodeLabel+"agent nodes compile with --target agent-sdk")}
 	case designmodels.NodeKindBranch:
-		return []string{`node "` + node.ID + `" (branch): branch conditions have no n8n form yet; use --target typescript`}
+		return []designmodels.SpecValidationProblem{n8nProblem(nodePath+".kind", nodeLabel+"branch conditions have no n8n form yet; use --target typescript")}
 	case designmodels.NodeKindMap:
-		return []string{`node "` + node.ID + `" (map): map nodes have no n8n form yet; use --target typescript`}
+		return []designmodels.SpecValidationProblem{n8nProblem(nodePath+".kind", nodeLabel+"map nodes have no n8n form yet; use --target typescript")}
 	case designmodels.NodeKindAction:
 		if _, _, isValid := splitN8nConnectorUses(node.Uses); !isValid {
-			return []string{`node "` + node.ID + `" (action): uses must look like mcp:<connector>/<operation>`}
+			return []designmodels.SpecValidationProblem{n8nProblem(nodePath+".uses", nodeLabel+"uses must look like mcp:<connector>/<operation>")}
 		}
 	case designmodels.NodeKindLLM:
 		if startsWithN8nExpression(node.Model) {
-			return []string{`node "` + node.ID + `" (llm): model must not start with "="; n8n would run it as an expression`}
+			return []designmodels.SpecValidationProblem{n8nProblem(nodePath+".model", nodeLabel+`model must not start with "="; n8n would run it as an expression`)}
 		}
 	}
 	return nil
+}
+
+// findN8nOnFailProblems refuses an on_fail text that is neither stop nor route(<node id>). n8n has no place for free
+// text, so without this check the instruction would be dropped and nobody would know.
+func findN8nOnFailProblems(node designmodels.SpecNode, nodePath string) []designmodels.SpecValidationProblem {
+	onFail := strings.TrimSpace(node.OnFail)
+	_, isRoute := definitions.OnFailRouteTarget(onFail)
+	if onFail == "" || onFail == definitions.OnFailStop || isRoute {
+		return nil
+	}
+	message := n8nNodeLabel(node) + "on_fail must be stop or route(<direct successor>); n8n would ignore any other text"
+	return []designmodels.SpecValidationProblem{n8nProblem(nodePath+".on_fail", message)}
+}
+
+// n8nNodeLabel starts a problem text with the node it is about, for example `node "guard" (check): `.
+func n8nNodeLabel(node designmodels.SpecNode) string {
+	return `node "` + node.ID + `" (` + node.Kind + "): "
 }
 
 // startsWithN8nExpression reports whether n8n would read this text as an expression.
@@ -163,7 +202,7 @@ func isN8nWord(text string) bool {
 }
 
 // findN8nCycleProblems returns one problem naming every node that sits on a cycle, in spec order.
-func findN8nCycleProblems(spec *designmodels.WorkflowSpec) []string {
+func findN8nCycleProblems(spec *designmodels.WorkflowSpec) []designmodels.SpecValidationProblem {
 	targetsByNode := map[string][]string{}
 	for _, edge := range spec.Edges {
 		targetsByNode[edge[0]] = append(targetsByNode[edge[0]], edge[1])
@@ -177,7 +216,8 @@ func findN8nCycleProblems(spec *designmodels.WorkflowSpec) []string {
 	if len(cycleMembers) == 0 {
 		return nil
 	}
-	return []string{"edges: the edges form a cycle through " + strings.Join(cycleMembers, ", ")}
+	message := "edges: the edges form a cycle through " + strings.Join(cycleMembers, ", ")
+	return []designmodels.SpecValidationProblem{n8nProblem(definitions.UnsupportedEdgesName, message)}
 }
 
 // canReachItself reports whether following edges from a node leads back to it.
