@@ -235,8 +235,8 @@ func (service *deployService) Deploy(ctx context.Context, target string) (*deplo
 		return nil, err
 	}
 
-	// 4. Find node (and python for a python-family export) and the project of the framework picked in intake.
-	project, err := service.findRunnableProject(intent)
+	// 4. Find node (and python for a python-family export) and the project of the framework the spec is for.
+	project, err := service.findRunnableProject(intent, spec)
 	if err != nil {
 		return nil, err
 	}
@@ -279,7 +279,19 @@ func (service *deployService) guardDeployCanStart(ctx context.Context, target st
 	if err := service.guardVerifyAndSimulationPassed(); err != nil {
 		return err
 	}
-	return service.checkFrameworkWithoutPerson(ctx)
+	if err := service.checkFrameworkWithoutPerson(ctx); err != nil {
+		return err
+	}
+	return service.checkSpecTarget()
+}
+
+// checkSpecTarget refuses a spec.yaml for another target than the signed one. Without the check service (the deploy
+// service of `forge update`, which must always bring the old version back) nothing is compared.
+func (service *deployService) checkSpecTarget() error {
+	if service.frameworkChangeService == nil {
+		return nil
+	}
+	return service.frameworkChangeService.CheckSpecTarget()
 }
 
 // loadDeployableSpec loads the spec and its schedule, then refuses a workflow with model calls while no OpenRouter
@@ -387,7 +399,7 @@ func (service *deployService) StartRun(ctx context.Context, scheduled bool) (dep
 	}
 
 	// 2. A scheduled tick that is not due stops here, and so does a run while config.json names another framework
-	//    than the signed contract: no lock is taken and no file is written.
+	//    than the signed contract: no lock is taken. A stopped scheduled run is recorded, so the user can see it.
 	mayStart, err := service.mayRunStart(ctx, deployment, scheduled)
 	if err != nil || !mayStart {
 		return deploymodels.RunOutcome{}, err
@@ -424,11 +436,45 @@ func (service *deployService) StartRun(ctx context.Context, scheduled bool) (dep
 
 // mayRunStart is false for a scheduled tick that is not due. A run that is due needs the signed framework.
 func (service *deployService) mayRunStart(ctx context.Context, deployment *deploymodels.Deployment, scheduled bool) (bool, error) {
-	isDue, err := service.isScheduledTickDue(deployment, scheduled)
-	if err != nil || !isDue {
+	if !scheduled {
+		return true, service.checkFrameworkWithoutPerson(ctx)
+	}
+	dueFireTimes, err := service.dueFireTimes(deployment)
+	if err != nil || len(dueFireTimes) == 0 {
 		return false, err
 	}
-	return true, service.checkFrameworkWithoutPerson(ctx)
+	checkError := service.checkFrameworkWithoutPerson(ctx)
+	if checkError == nil {
+		return true, nil
+	}
+	if err := service.recordStoppedFireTime(deployment, dueFireTimes[len(dueFireTimes)-1], checkError); err != nil {
+		return false, errors.Join(checkError, err)
+	}
+	return false, checkError
+}
+
+// recordStoppedFireTime writes one refused entry with the reason into the run index, because nobody reads the output of
+// a scheduled run. The scheduler tries a due fire time every minute; it is recorded only once.
+func (service *deployService) recordStoppedFireTime(deployment *deploymodels.Deployment, fireTime time.Time, cause error) error {
+	errorCode := ""
+	var codedError types.ErrorCoder
+	if errors.As(cause, &codedError) {
+		errorCode = codedError.ErrorCode()
+	}
+	entries, err := service.runRepository.ListRunIndexEntries()
+	if err != nil {
+		return shared.LoadingDeployFilesError(service.logger, err)
+	}
+	for _, entry := range entries {
+		if entry.Status == deploymodels.RunStatusRefused && entry.ErrorCode == errorCode && !entry.StartedAt.Before(fireTime) {
+			return nil
+		}
+	}
+	run, err := service.newLiveRun(deployment, true)
+	if err != nil {
+		return err
+	}
+	return service.appendRunEntry(run, liveRunResult{status: deploymodels.RunStatusRefused, errorCode: errorCode, reason: cause.Error()})
 }
 
 // checkFrameworkWithoutPerson compares the framework in config.json with the signed contract. A deploy or a run asks
@@ -438,18 +484,6 @@ func (service *deployService) checkFrameworkWithoutPerson(ctx context.Context) e
 		return nil
 	}
 	return service.frameworkChangeService.CheckFrameworkBeforeStage(ctx, nil)
-}
-
-// isScheduledTickDue is true for a manual run; a scheduled tick is due when at least one fire time is due.
-func (service *deployService) isScheduledTickDue(deployment *deploymodels.Deployment, scheduled bool) (bool, error) {
-	if !scheduled {
-		return true, nil
-	}
-	dueFireTimes, err := service.dueFireTimes(deployment)
-	if err != nil {
-		return false, err
-	}
-	return len(dueFireTimes) > 0, nil
 }
 
 // reloadAndClaimDeployment reads the active deployment again and, for a scheduled tick, claims the due fire time.
@@ -596,10 +630,20 @@ func deployScheduleOfSpec(spec *designmodels.WorkflowSpec, intent *intakemodels.
 	return schedule, workflowZone, nil
 }
 
+// productFramework is the framework of the built product: the one the spec is for. It is the contract's, except when
+// the user signed again for another one while an update ran and the old version comes back. A spec from before the
+// target existed names none; then the contract decides.
+func productFramework(intent *intakemodels.IntentContract, spec *designmodels.WorkflowSpec) (string, error) {
+	if spec.Target == nil {
+		return intake.FrameworkOf(intent)
+	}
+	return intake.FrameworkOf(&intakemodels.IntentContract{Target: spec.Target})
+}
+
 // findRunnableProject returns the absolute path of node (it goes into the scheduler entry), checks that the project
 // folder holds the compiled src/main.ts, and for a framework export also finds its program and entry file.
-func (service *deployService) findRunnableProject(intent *intakemodels.IntentContract) (types.RunnableProject, error) {
-	framework, err := intake.FrameworkOf(intent)
+func (service *deployService) findRunnableProject(intent *intakemodels.IntentContract, spec *designmodels.WorkflowSpec) (types.RunnableProject, error) {
+	framework, err := productFramework(intent, spec)
 	if err != nil {
 		service.logger.Error("the contract's framework is unknown", "error", err)
 		return types.RunnableProject{}, err

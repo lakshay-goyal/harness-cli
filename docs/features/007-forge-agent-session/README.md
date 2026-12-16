@@ -49,7 +49,7 @@ error (exit 2). The agent calls the phase services through its tools instead.
 
 | Tool | Calls | Was |
 |---|---|---|
-| `project_status` | `ProjectService.Status` | `forge status` |
+| `project_status` | `ProjectService.Status`, and the last run when it was stopped before it started | `forge status` |
 | `start_project` | init when missing, then `IntakeService.RunIntake` | `forge init`, `forge intake "<goal>"` |
 | `show_intent`, `sign_intent` | `IntentService` | `forge intent`, `forge intent sign` |
 | `run_research`, `decide_gaps` | facets, quote verifier, `GapService` | `forge research`, `forge gaps` |

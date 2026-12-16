@@ -91,7 +91,7 @@ func TestRunIntakeForgetAnswersStillAsksEvenWhenConfigHasTheAnswer(t *testing.T)
 	}
 }
 
-func TestRunIntakeFromAnAnswersFileIgnoresTheConfig(t *testing.T) {
+func TestRunIntakeFromAnAnswersFileTakesOnlyTheFrameworkFromTheConfig(t *testing.T) {
 	harness := newTestIntakeService(t, intakeTestOptions{withConfig: true})
 	requireNoError(t, harness.config.SetPreferences(map[string]string{"framework": "python"}), "saving framework")
 	request := intakeTestRequest()

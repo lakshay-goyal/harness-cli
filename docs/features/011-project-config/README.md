@@ -67,10 +67,25 @@ forge ask_user / stages      → reads config.json and answers.json; every asked
   with the signed target. `FrameworkChangeService` does the check; the `PhaseService` wrapper
   `framework_checked_phase_service.go` calls it, so no stage can start without it.
 - When they differ, the chat and `forge resume` ask whether to sign again for the new framework. With yes, the
-  contract is signed again and research, design and build run again; `exports/<old framework>/` stays. With no, and in
-  a scheduled run, where nobody can be asked, Forge stops with `framework_mismatch` (exit 6) and changes nothing.
+  contract is signed again and research, design and build run again; `exports/<old framework>/` stays. With no, and
+  where nobody can be asked, Forge stops with `framework_mismatch` (exit 6) and changes nothing. Only a person can say
+  yes: an answer for `framework_change` in an `--answers` file does not count, and neither does an ended input.
+- `gaps --refresh`, `gaps decide` and `design pick` start no stage, so they call the check themselves.
+- The check always compares the hash of the contract too. A contract edited after signing, for example one whose
+  `target` was deleted, is refused, also when every name agrees. This holds for a deployed workflow too: after any
+  hand edit of `intent.yaml`, its runs stop until the contract is signed again.
+- A `target` in `spec.yaml` that is not the signed one stops every stage after design with `framework_mismatch`
+  (exit 6). The message names the file.
+- When `config.json` is missing or names no framework, Forge goes on with the signed one, says so once when the stage
+  starts, and writes it back.
+- A scheduled run that is stopped changes nothing but the run index: one `refused` entry per fire time, with the
+  reason. `forge status`, `forge runs`, `forge monitor` and the agent's `project_status` show it.
+- `forge update` checks before it starts and once more right before it undeploys. It never asks. The version that ran
+  before always comes back without a check, also with `--abort`.
+- The agent's `change_answers` and `forget_answers` refuse another framework before anything is asked or saved.
 - Research for another framework is not used: the gaps and facets are made again, and design refuses them with
-  `research_for_other_framework` (exit 6).
+  `research_for_other_framework` (exit 6). Saved facets that name no framework are from before this change. They are
+  used only when they belong to exactly this contract.
 - A contract without a target is from before this change. It counts as its saved framework answer, or as TypeScript,
   and each stage says so when it starts.
 
@@ -103,5 +118,12 @@ forge ask_user / stages      → reads config.json and answers.json; every asked
   answers recorded in config decisions.
 - `tests/internal/services/intake/framework_change_test.go`, `framework_stage_start_test.go` — the check before a
   stage: yes, no, nobody to ask, unknown name, edited target, and the line every started stage shows.
+- `tests/internal/services/intake/framework_change_person_test.go`, `framework_spec_target_test.go` — only a person
+  signs again, a missing config is written back, and a spec for another target is refused.
+- `tests/internal/services/deploy/deploy_service_framework_check_test.go`,
+  `tests/internal/services/monitor/update_service_framework_test.go` — stopped runs are recorded once, and an update
+  never takes the live workflow down.
+- `tests/internal/app/app_framework_check_test.go`, `tests/e2e/framework_fixed_paths_e2e_test.go` — the same rules
+  with the real wiring and the real binary.
 - `tests/internal/services/agent/agent_config_test.go` — `ask_user` saves its answer and decision in config and
   reuses it from config; an unanswered prompter error records no decision.

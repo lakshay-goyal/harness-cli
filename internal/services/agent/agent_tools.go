@@ -13,6 +13,7 @@ import (
 	"harness_cli/internal/apperrors/agenterrors"
 	"harness_cli/internal/apperrors/researcherrors"
 	"harness_cli/internal/apperrors/sharederrors"
+	"harness_cli/internal/models/deploymodels"
 	"harness_cli/internal/models/designmodels"
 	"harness_cli/internal/models/intakemodels"
 	"harness_cli/internal/models/researchmodels"
@@ -59,7 +60,7 @@ const (
 
 // Tool descriptions: what the model reads to pick a tool.
 const (
-	projectStatusDescription     = "Show the project's phases (intake, research, design, build, verify, simulate) with their status (pending, running, passed, blocked, stale), the goal and the cost so far. Says when there is no project yet."
+	projectStatusDescription     = "Show the project's phases (intake, research, design, build, verify, simulate) with their status (pending, running, passed, blocked, stale), the goal and the cost so far. Says when there is no project yet. stopped_run is there when Forge stopped the last run of the deployed workflow before it started; tell the user its reason."
 	startProjectDescription      = "Create the project if there is none, then interview the user about the goal and write .forge/intent.yaml (phase 0, intake). The user answers the interview questions directly; you only pass the goal. Forge first reads .forge/config.json (framework and choices from login, every answer and decision) and then .forge/answers.json, so only questions without a saved answer are asked; the framework picked at login is never asked again. The framework is fixed: naming another one in the goal changes nothing, and forgetting or changing the slot framework fails with framework_is_fixed. Only the user can change it, by editing \"framework\" in .forge/config.json. When the user changes a requirement (in an interview answer or in chat) and says the new value, pass it in change_answers: it replaces the saved answer and is not asked again; also pass the goal reworded with the change so goal and answers agree. Use forget_answers only when the user wants to be asked a question again without saying the new value. Slot ids: autonomy, irreversible_actions, accounts, schedule, outputs, inputs, budget, owner_timezone, failure_notify, constraints, canary_runs, plus the recipe's own slots."
 	showIntentDescription        = "Show the intent contract (.forge/intent.yaml): goal, trigger, success criteria, autonomy, data, framework, and whether it is signed."
 	signIntentDescription        = "Ask the user to confirm the intent contract and sign it. Signing completes intake. The user is asked directly."
@@ -109,6 +110,7 @@ type projectStatusOutput struct {
 	CurrentPhase  sharedmodels.ProjectPhase                              `json:"current_phase,omitempty"`
 	Phases        map[sharedmodels.ProjectPhase]sharedmodels.PhaseRecord `json:"phases,omitempty"`
 	BuildCostUSD  float64                                                `json:"build_cost_usd"`
+	StoppedRun    *deploymodels.RunIndexEntry                            `json:"stopped_run,omitempty"`
 }
 
 // projectStatus reports the phases of the project, or that there is none yet.
@@ -121,7 +123,23 @@ func (toolbox *Toolbox) projectStatus(_ context.Context, _ json.RawMessage, _ ty
 	if err != nil {
 		return nil, err
 	}
-	return projectStatusOutput{ProjectExists: true, Goal: state.Goal, CurrentPhase: state.Phase, Phases: state.Phases, BuildCostUSD: state.BuildCostUSD}, nil
+	stoppedRun, err := toolbox.lastRunWhenStopped()
+	if err != nil {
+		return nil, err
+	}
+	return projectStatusOutput{ProjectExists: true, Goal: state.Goal, CurrentPhase: state.Phase, Phases: state.Phases, BuildCostUSD: state.BuildCostUSD, StoppedRun: stoppedRun}, nil
+}
+
+// lastRunWhenStopped returns the newest run of the deployed workflow when Forge stopped it before it started, else nil.
+func (toolbox *Toolbox) lastRunWhenStopped() (*deploymodels.RunIndexEntry, error) {
+	if toolbox.dependencies.RunQueryService == nil {
+		return nil, nil
+	}
+	newestRuns, err := toolbox.dependencies.RunQueryService.ListRuns(1)
+	if err != nil || len(newestRuns) == 0 || newestRuns[0].Status != deploymodels.RunStatusRefused {
+		return nil, err
+	}
+	return &newestRuns[0], nil
 }
 
 // startProjectArguments are the arguments of start_project.
@@ -137,8 +155,10 @@ func (toolbox *Toolbox) startProject(ctx context.Context, arguments json.RawMess
 	if err := decodeToolArguments("start_project", arguments, &input); err != nil {
 		return nil, err
 	}
-	intakeRequest := requests.IntakeRequest{Goal: input.Goal, ForgetAnswers: input.ForgetAnswers, ChangeAnswers: input.ChangeAnswers}
-	if err := intakeRequest.Validate(); err != nil {
+	// Check the whole request first, so a refused one does not even create the project.
+	intakeRequest, err := intake.PrepareIntakeRequest(toolbox.dependencies.ConfigService, requests.IntakeRequest{
+		Goal: input.Goal, ForgetAnswers: input.ForgetAnswers, ChangeAnswers: input.ChangeAnswers})
+	if err != nil {
 		return nil, err
 	}
 	if err := toolbox.createProjectWhenMissing(ctx, input.Goal); err != nil {
@@ -167,9 +187,25 @@ func (toolbox *Toolbox) showIntent(_ context.Context, _ json.RawMessage, _ types
 	return toolbox.dependencies.IntentService.DescribeIntent()
 }
 
-// signIntent asks the user to confirm the intent, then signs it.
+// signIntent asks the user to confirm the intent, then signs it. A contract that is signed already has nothing to
+// confirm: only a framework changed in config.json is asked about, with the question every stage asks.
 func (toolbox *Toolbox) signIntent(ctx context.Context, _ json.RawMessage, prompter types.Prompter) (any, error) {
-	frameworkLine, err := toolbox.signFrameworkLine()
+	intent, err := toolbox.dependencies.IntentService.GetIntent()
+	if err != nil {
+		return nil, err
+	}
+	isSignedAlready, err := toolbox.isSignedAndUnchanged(intent)
+	if err != nil {
+		return nil, err
+	}
+	signRequest := requests.SignIntentRequest{SignedBy: requests.DefaultSignerName}
+	if isSignedAlready {
+		if err := toolbox.checkFramework(ctx, prompter); err != nil {
+			return nil, err
+		}
+		return toolbox.dependencies.IntakeService.SignIntent(ctx, signRequest)
+	}
+	frameworkLine, err := toolbox.signFrameworkLine(intent)
 	if err != nil {
 		return nil, err
 	}
@@ -188,17 +224,22 @@ func (toolbox *Toolbox) signIntent(ctx context.Context, _ json.RawMessage, promp
 	if len(answer.Values) == 0 || answer.Values[0] != sharedmodels.ConfirmAnswerYes {
 		return "the user did not sign the intent; ask what they want to change", nil
 	}
-	return toolbox.dependencies.IntakeService.SignIntent(ctx, requests.SignIntentRequest{SignedBy: requests.DefaultSignerName})
+	return toolbox.dependencies.IntakeService.SignIntent(ctx, signRequest)
+}
+
+// isSignedAndUnchanged reports whether the contract carries a signature that still matches its content.
+func (toolbox *Toolbox) isSignedAndUnchanged(intent *intakemodels.IntentContract) (bool, error) {
+	if intent.Signature == nil {
+		return false, nil
+	}
+	description, err := toolbox.dependencies.IntentService.DescribeIntent()
+	return description.SignatureMatches, err
 }
 
 // signFrameworkLine is the framework the signature fixes, as the first line of the sign question's explanation.
-func (toolbox *Toolbox) signFrameworkLine() (string, error) {
+func (toolbox *Toolbox) signFrameworkLine(intent *intakemodels.IntentContract) (string, error) {
 	if toolbox.dependencies.FrameworkChangeService == nil {
 		return "", nil
-	}
-	intent, err := toolbox.dependencies.IntentService.GetIntent()
-	if err != nil {
-		return "", err
 	}
 	framework, err := toolbox.dependencies.FrameworkChangeService.FrameworkToSign(intent)
 	if err != nil {

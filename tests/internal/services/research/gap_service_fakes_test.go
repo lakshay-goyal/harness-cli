@@ -372,6 +372,8 @@ type gapTestOptions struct {
 	skipIntake  bool             // leave intake pending
 	clock       func() time.Time // default testutil.FixedClock()
 	callTimeout time.Duration
+	// frameworkChangeService checks the framework; nil skips the check.
+	frameworkChangeService types.FrameworkChangeService
 }
 
 // gapTestHarness is the gap service plus every fake and real dependency, for assertions.
@@ -417,12 +419,13 @@ func newGapTestHarness(t *testing.T, options gapTestOptions) *gapTestHarness {
 		harness.passPhase(t, sharedmodels.PhaseIntake, sharedmodels.GateIntentSigned)
 	}
 	harness.service = research.NewGapService(types.GapDependencies{
-		PhaseService:       harness.phaseService,
-		IntentService:      harness.intents,
-		ResearchRepository: harness.researchRepository,
-		ProfileService:     harness.profiles,
-		CoreAdapter:        harness.core,
-		EventSink:          harness.sink,
+		PhaseService:           harness.phaseService,
+		IntentService:          harness.intents,
+		ResearchRepository:     harness.researchRepository,
+		ProfileService:         harness.profiles,
+		CoreAdapter:            harness.core,
+		EventSink:              harness.sink,
+		FrameworkChangeService: options.frameworkChangeService,
 	}, types.GapSettings{WorkingDirectory: gapTestWorkingDirectory, CallTimeout: options.callTimeout},
 		slog.New(slog.NewTextHandler(logOutput, nil)), clock)
 	store.operations = nil

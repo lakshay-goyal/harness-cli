@@ -152,14 +152,23 @@ func (service *researchFacetService) loadOrStartFacetProgress(intent *intakemode
 	if err := guardFacetProgressShape(progress); err != nil {
 		return nil, err
 	}
-	if progress.Target != nil && !shared.IsMadeForTarget(progress.Target, intent.Target) {
-		service.logger.Warn("the saved research is for another framework and is not used", "saved", progress.Target.Framework)
+	if isProgressForOtherFramework(progress, intent) {
+		service.logger.Warn("the saved research is for another framework and is not used", "saved_intent_hash", progress.IntentHash)
 		return service.startAgainForOtherFramework(intent, now)
 	}
 	if progress.IntentHash != intentHash {
 		return nil, researcherrors.NewErrFacetProgressForOtherIntent(progress.IntentHash, intentHash)
 	}
 	return progress, nil
+}
+
+// isProgressForOtherFramework reports whether the saved progress was made before the user signed for another
+// framework. Progress from before the target existed names none: it belongs to this contract only when the hash agrees.
+func isProgressForOtherFramework(progress *researchmodels.FacetProgress, intent *intakemodels.IntentContract) bool {
+	if progress.Target == nil {
+		return intent.Target != nil && progress.IntentHash != intent.Signature.ContentHash
+	}
+	return !shared.IsMadeForTarget(progress.Target, intent.Target)
 }
 
 // startAgainForOtherFramework forgets the claims first and the progress last, so a crash in between is noticed and

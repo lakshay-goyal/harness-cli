@@ -83,6 +83,9 @@ func NewScreenPrompter(ctx context.Context, sender *MessageSender) ScreenPrompte
 	return ScreenPrompter{Sender: sender, turnEnded: ctx.Done()}
 }
 
+// AsksPerson says that the person at the screen answers.
+func (prompter ScreenPrompter) AsksPerson() bool { return true }
+
 // Ask shows the question and waits for the user's answer or for the turn to end.
 func (prompter ScreenPrompter) Ask(question sharedmodels.Question) (sharedmodels.Answer, error) {
 	reply := make(chan types.QuestionReply, 1)

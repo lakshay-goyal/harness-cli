@@ -8,8 +8,16 @@ type ProjectStatusDTO struct {
 	CreatedAt    string            `json:"created_at"` // "2006-01-02 15:04 MST"
 	UpdatedAt    string            `json:"updated_at"`
 	BuildCostUSD float64           `json:"build_cost_usd"`
-	Phases       []PhaseStatusDTO  `json:"phases"` // always 8, pipeline order
-	Gates        []GateDecisionDTO `json:"gates"`  // every record, oldest first; [] when none
+	Phases       []PhaseStatusDTO  `json:"phases"`                // always 8, pipeline order
+	Gates        []GateDecisionDTO `json:"gates"`                 // every record, oldest first; [] when none
+	StoppedRun   *StoppedRunDTO    `json:"stopped_run,omitempty"` // the last run, only when it was stopped before it started
+}
+
+// StoppedRunDTO is a run of the deployed workflow that Forge stopped before it started.
+type StoppedRunDTO struct {
+	RunID     string `json:"run_id"`
+	StartedAt string `json:"started_at"` // display format
+	Reason    string `json:"reason"`
 }
 
 // PhaseStatusDTO is one row of the phase table.

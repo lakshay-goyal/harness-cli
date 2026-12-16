@@ -71,6 +71,9 @@ type GapDependencies struct {
 	ProfileService     ProfileService     // S08
 	CoreAdapter        CoreAdapter        // S07
 	EventSink          EventSink          // S07 (EventLogService in production)
+	// FrameworkChangeService refuses a gap step when config.json names another framework than the signed contract;
+	// nil skips the check.
+	FrameworkChangeService FrameworkChangeService
 }
 
 // GapSettings are plain values from wiring.

@@ -33,6 +33,7 @@ type ToolboxDependencies struct {
 	SimulationService      SimulationService
 	AcceptanceService      AcceptanceService
 	ReportRenderService    ReportRenderService
+	RunQueryService        RunQueryService      // project_status shows a scheduled run that was stopped; nil shows none
 	SavedAnswerService     SavedAnswerService   // .forge/answers.json: ask_user reuses and saves answers
 	ConfigService          ProjectConfigService // .forge/config.json: answers and decisions checked and recorded
 	MemoryService          MemoryService        // remember and forget_memory; nil means memory is off

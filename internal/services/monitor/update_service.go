@@ -23,6 +23,7 @@ import (
 	"harness_cli/internal/services/build"
 	"harness_cli/internal/services/deploy"
 	"harness_cli/internal/services/design"
+	"harness_cli/internal/services/intake"
 	"harness_cli/internal/services/shared"
 	"harness_cli/internal/services/simulate"
 	"harness_cli/internal/types"
@@ -132,6 +133,7 @@ func firstMissingUpdateDependency(dependencies types.UpdateDependencies) string 
 		{shared.DependencyNameSpecService, dependencies.SpecService == nil},
 		{"DeploymentRepository", dependencies.DeploymentRepository == nil},
 		{"DeployService", dependencies.DeployService == nil},
+		{"FrameworkChangeService", dependencies.FrameworkChangeService == nil},
 		{"VersionService", dependencies.VersionService == nil},
 		{"VersionRepository", dependencies.VersionRepository == nil},
 		{"SpecDiffService", dependencies.SpecDiffService == nil},
@@ -202,9 +204,14 @@ func (service *UpdateServiceImpl) UpdateWithRequest(ctx context.Context, request
 		return monitormodels.UpdateResult{}, err
 	}
 
-	// 2. Check that an update may start: none running, a live deployment, one live spec everywhere (R04–R06).
+	// 2. Check that an update may start: none running, a live deployment, one live spec everywhere (R04–R06), and
+	//    config.json names the signed framework.
 	live, err := service.loadLiveForUpdate()
 	if err != nil {
+		return monitormodels.UpdateResult{}, err
+	}
+
+	if err := service.guardFrameworkIsSigned(ctx); err != nil {
 		return monitormodels.UpdateResult{}, err
 	}
 
@@ -344,6 +351,11 @@ func (service *UpdateServiceImpl) ReinstallLiveVersion(ctx context.Context) (mon
 	version := live.meta.Version
 	if live.meta.SpecHash == live.deployment.SpecHash {
 		return monitormodels.UpdateResult{Status: monitormodels.UpdateStatusUpToDate, LiveVersion: version, CandidateVersion: version}, nil
+	}
+
+	// The framework in config.json must be the signed one before anything starts.
+	if err := service.guardFrameworkIsSigned(ctx); err != nil {
+		return monitormodels.UpdateResult{}, err
 	}
 
 	// 3. Save the record, then run the stages before install, in this order (reinstallStages): prepare (copy live
@@ -1223,6 +1235,11 @@ func (service *UpdateServiceImpl) installCandidate(ctx context.Context, run *upd
 	if ctx.Err() != nil {
 		return nil, service.failUpdate(run.record, monitorerrors.NewErrUpdateCancelled(ctx.Err()))
 	}
+	// config.json may have been edited while the stages ran. This is the last moment to refuse: after the undeploy
+	// the new version, or the one that ran before, must always be deployed.
+	if err := service.guardFrameworkIsSigned(ctx); err != nil {
+		return nil, service.failUpdate(run.record, err)
+	}
 	installContext := context.WithoutCancel(ctx)
 	run.record.Status = monitormodels.UpdateStatusInstalling
 	if err := service.saveRecord(run.record); err != nil {
@@ -1246,6 +1263,12 @@ func (service *UpdateServiceImpl) installCandidate(ctx context.Context, run *upd
 		return nil, service.recoverLive(installContext, run, updateStepDeploy, err)
 	}
 	return deployment, nil
+}
+
+// guardFrameworkIsSigned refuses an update when config.json names another framework than the signed contract. Nobody
+// is asked: signing again makes the design stale, so an update of the old product could not go on anyway.
+func (service *UpdateServiceImpl) guardFrameworkIsSigned(ctx context.Context) error {
+	return intake.CheckFramework(ctx, service.Dependencies.FrameworkChangeService, nil)
 }
 
 // recordCandidateVersion stores the installed candidate as a new S56 version with the plan's bump and the trigger.

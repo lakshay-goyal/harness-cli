@@ -10,6 +10,7 @@ import (
 
 	"harness_cli/internal/dtos/shareddtos"
 	"harness_cli/internal/mappers/sharedmappers"
+	"harness_cli/internal/models/deploymodels"
 	"harness_cli/internal/types"
 )
 
@@ -47,8 +48,14 @@ const statusUnknownTime = "an unknown time"
 // statusPrintableCharacter replaces every control character in stored text.
 const statusPrintableCharacter = '?'
 
-// NewStatusCommand builds `forge status [--json]`.
+// NewStatusCommand builds `forge status [--json]` without the runs.
 func NewStatusCommand(projectService types.ProjectService) *cobra.Command {
+	return NewStatusCommandWithRuns(projectService, nil)
+}
+
+// NewStatusCommandWithRuns builds `forge status [--json]`; it also shows the last run when that run was stopped before
+// it started. A nil run query service shows none.
+func NewStatusCommandWithRuns(projectService types.ProjectService, runQueryService types.RunQueryService) *cobra.Command {
 	var printAsJSON bool
 
 	statusCommand := &cobra.Command{
@@ -62,8 +69,14 @@ func NewStatusCommand(projectService types.ProjectService) *cobra.Command {
 				return err
 			}
 
+			newestRuns, err := newestRunOrNone(runQueryService)
+			if err != nil {
+				return err
+			}
+
 			// 2. Map to a DTO and print it as JSON or as text.
 			statusDTO := sharedmappers.ToProjectStatusDTO(state)
+			statusDTO.StoppedRun = sharedmappers.ToStoppedRunDTO(newestRuns)
 			if printAsJSON {
 				return PrintIndentedJSON(command.OutOrStdout(), statusDTO)
 			}
@@ -89,7 +102,24 @@ func printStatusText(output io.Writer, statusDTO shareddtos.ProjectStatusDTO) er
 		return err
 	}
 	printBlockedAndRunningLines(output, statusDTO.Phases)
+	printStoppedRunLine(output, statusDTO.StoppedRun)
 	return nil
+}
+
+// newestRunOrNone asks for the newest run only. Without a run query service there is none.
+func newestRunOrNone(runQueryService types.RunQueryService) ([]deploymodels.RunIndexEntry, error) {
+	if runQueryService == nil {
+		return nil, nil
+	}
+	return runQueryService.ListRuns(1)
+}
+
+// printStoppedRunLine says that the last run did not start, and why. Nobody reads the output of a scheduled run.
+func printStoppedRunLine(output io.Writer, stoppedRun *shareddtos.StoppedRunDTO) {
+	if stoppedRun == nil {
+		return
+	}
+	fmt.Fprintf(output, "Stopped: %s at %s did not start: %s\n", StatusPrintableText(stoppedRun.RunID), stoppedRun.StartedAt, StatusPrintableText(stoppedRun.Reason))
 }
 
 // printPhaseTable prints one aligned row per phase, in pipeline order.
