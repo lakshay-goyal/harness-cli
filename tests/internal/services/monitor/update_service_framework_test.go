@@ -2,6 +2,7 @@ package monitor_test
 
 import (
 	"errors"
+	"reflect"
 	"testing"
 
 	"harness_cli/internal/apperrors/monitorerrors"
@@ -124,4 +125,48 @@ func TestTheRestoreIsNeverStoppedByTheFrameworkCheck(t *testing.T) {
 			t.Errorf("err = %v, want the update rolled back", err)
 		}
 	})
+}
+
+// Every way back deploys the framework saved in the deployment record of the version that ran before the update, never
+// the one of the contract that was signed since. A record without a framework means typescript.
+func TestTheRestoreDeploysTheFrameworkThatRanBefore(t *testing.T) {
+	for deployedFramework, wantFramework := range map[string]string{"langgraph": "langgraph", "": "typescript"} {
+		t.Run("--abort, deployed "+wantFramework, func(t *testing.T) {
+			kit := newUpdateTestKit(t)
+			updateTestSetDeployedFramework(t, kit, deployedFramework)
+			kit.runUpdateToCanary(t)
+			updateTestSetDeployedFramework(t, kit, "crewai") // the candidate was built for the new contract
+
+			_, err := kit.service(t).AbortUpdate(kit.ctx)
+
+			if err != nil || !reflect.DeepEqual(kit.deployService.restoredFrameworks, []string{wantFramework}) {
+				t.Errorf("restored %v, err = %v; want %s", kit.deployService.restoredFrameworks, err, wantFramework)
+			}
+		})
+	}
+
+	t.Run("after a failed install", func(t *testing.T) {
+		kit := newUpdateTestKit(t)
+		updateTestSetDeployedFramework(t, kit, "langgraph")
+		kit.deployService.deployErrors = []error{errors.New("crontab locked")}
+
+		_, err := kit.runUpdate(t, types.UpdateRequest{Change: "Post twice a day"})
+
+		if err == nil || !reflect.DeepEqual(kit.deployService.restoredFrameworks, []string{"langgraph"}) {
+			t.Errorf("restored %v, err = %v; want langgraph after the failed install", kit.deployService.restoredFrameworks, err)
+		}
+	})
+}
+
+// updateTestSetDeployedFramework writes the framework into deployment.json.
+func updateTestSetDeployedFramework(t *testing.T, kit *updateTestKit, framework string) {
+	t.Helper()
+	deployment, err := kit.dependencies.DeploymentRepository.FindDeployment()
+	if err != nil {
+		t.Fatalf("could not read the deployment: %v", err)
+	}
+	deployment.Framework = framework
+	if err := kit.dependencies.DeploymentRepository.SaveDeployment(deployment); err != nil {
+		t.Fatalf("could not save the deployment: %v", err)
+	}
 }

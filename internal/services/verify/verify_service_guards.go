@@ -18,7 +18,7 @@ type verifyDependencyCheck struct {
 }
 
 // guardVerifyDependencies returns ErrVerifyMisconfigured naming the first missing dependency.
-// Only HTMLWriter and AgentEvalRunner may be nil (R28, D15).
+// Only HTMLWriter, AgentEvalRunner and FrameworkChangeService may be nil (R28, D15).
 func guardVerifyDependencies(dependencies types.VerifyDependencies) error {
 	checks := []verifyDependencyCheck{
 		{name: shared.DependencyNamePhaseService, missing: dependencies.PhaseService == nil},

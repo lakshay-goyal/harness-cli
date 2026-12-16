@@ -101,7 +101,7 @@ type App struct {
 	// uncheckedPhaseService and updateDeployService never check the framework: `forge update` checks it once before it
 	// touches live, and the version that ran before must always come back (D38).
 	uncheckedPhaseService types.PhaseService
-	updateDeployService   types.DeployService
+	updateDeployService   types.RestoringDeployService
 	SecretScanner         types.SecretScanner       // S13
 	SpecLintService       types.SpecLintService     // S12
 	RecipeService         types.RecipeService       // S14
@@ -1061,7 +1061,7 @@ func addAcceptanceAndReport(application *App, builtRepositories RepositorySet, f
 	application.AcceptanceService = verify.NewAcceptanceService(application.PhaseService,
 		builtRepositories.forgeReportRepository, builtRepositories.simulationRepository,
 		builtRepositories.acceptanceRepository,
-		application.SecretScanner, application.Logger, application.CurrentTime)
+		application.SecretScanner, application.FrameworkChangeService, application.Logger, application.CurrentTime)
 	application.ReportRenderService = monitor.NewReportRenderServiceWithDiagram(builtRepositories.forgeReportRepository,
 		builtRepositories.projectReportRepository, forgeFileStore, application.ProjectFileStore,
 		application.SecretScanner, application.Logger, application.SpecService, application.SpecDiagramService)
@@ -1080,8 +1080,8 @@ func addDeployServices(application *App, builtRepositories RepositorySet, forgeF
 		application.SecretScanner, application.Logger)
 	deployConfig, err := config.LoadDeployConfig()
 	if err != nil {
-		application.DeployService = UnavailableDeployService{Reason: err} // fail on first use, not at start-up
-		application.updateDeployService = application.DeployService
+		unavailableService := UnavailableDeployService{Reason: err} // fail on first use, not at start-up
+		application.DeployService, application.updateDeployService = unavailableService, unavailableService
 		return nil //nolint:nilerr // a bad deploy setting must not stop start-up: the stand-in reports it on first use
 	}
 	dependencies := types.DeployDependencies{
@@ -1135,6 +1135,12 @@ type UnavailableDeployService struct {
 
 // Deploy returns the settings error.
 func (service UnavailableDeployService) Deploy(ctx context.Context, target string) (*deploymodels.Deployment, error) {
+	return nil, service.Reason
+}
+
+// RestoreDeployment returns the settings error.
+func (service UnavailableDeployService) RestoreDeployment(ctx context.Context, target string,
+	framework string) (*deploymodels.Deployment, error) {
 	return nil, service.Reason
 }
 
@@ -1218,10 +1224,11 @@ func newVerifyDependencies(application *App, builtRepositories RepositorySet,
 		EvalRepository: builtRepositories.evalRepository, EventRepository: builtRepositories.eventRepository,
 		EdgeTestService: application.EdgeTestService, SimulationService: application.SimulationService,
 		HolisticJudgeService: application.HolisticJudgeService, TraceabilityService: application.TraceabilityService,
-		ReportRepository: builtRepositories.forgeReportRepository,
-		HTMLWriter:       ReportPageWriter{RenderService: application.ReportRenderService},
-		AgentEvalRunner:  agentEvalRunner, // nil when the sidecar settings are bad
-		Clock:            application.CurrentTime, Logger: application.Logger,
+		ReportRepository:       builtRepositories.forgeReportRepository,
+		HTMLWriter:             ReportPageWriter{RenderService: application.ReportRenderService},
+		AgentEvalRunner:        agentEvalRunner, // nil when the sidecar settings are bad
+		FrameworkChangeService: application.FrameworkChangeService,
+		Clock:                  application.CurrentTime, Logger: application.Logger,
 	}
 }
 

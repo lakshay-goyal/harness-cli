@@ -150,6 +150,14 @@ type DeployService interface {
 	DecideRun(ctx context.Context, decision deploymodels.ApprovalDecision) (deploymodels.RunOutcome, error)
 }
 
+// RestoringDeployService can also put back the version that ran before an update.
+type RestoringDeployService interface {
+	DeployService
+	// RestoreDeployment deploys like Deploy, but always starts the given framework: the one saved in the deployment
+	// record of the version that ran before. A blank framework means the record is not known; then the spec decides.
+	RestoreDeployment(ctx context.Context, target string, framework string) (*deploymodels.Deployment, error)
+}
+
 // DeployDependencies are the services, repositories and adapters the deploy service uses.
 type DeployDependencies struct {
 	PhaseService         PhaseService

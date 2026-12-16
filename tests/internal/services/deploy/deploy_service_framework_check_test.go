@@ -13,6 +13,7 @@ import (
 
 	"harness_cli/internal/apperrors/sharederrors"
 	"harness_cli/internal/models/deploymodels"
+	"harness_cli/internal/models/designmodels"
 	"harness_cli/internal/models/intakemodels"
 	"harness_cli/internal/models/sharedmodels"
 	"harness_cli/internal/repositories/designrepositories"
@@ -205,4 +206,134 @@ func signTestIntentForLanggraph(t *testing.T, fixture *deployServiceFixture) {
 	}
 	intent.Signature = &intakemodels.IntentSignature{SignedBy: "user", ContentHash: contentHash}
 	fixture.specService.spec.Target = intent.Target
+}
+
+// D43: a run hands the framework of the deployment record to the check, so the three frameworks are compared.
+func TestARunIsCheckedWithTheDeployedFramework(t *testing.T) {
+	for _, scheduled := range []bool{true, false} {
+		fixture := deployDueFixture(t)
+		deployment := fixture.canaryDeployment(t)
+		deployment.Framework = "langgraph"
+		fixture.writeDeployment(t, deployment)
+		changeService := &testutil.FakeFrameworkChangeService{CheckError: sharederrors.NewErrFrameworkMismatch("n8n", "crewai")}
+		fixture.frameworkChangeService = changeService
+
+		_, err := fixture.build().StartRun(context.Background(), scheduled)
+
+		requireFrameworkMismatch(t, err, changeService)
+		if !reflect.DeepEqual(changeService.DeployedFrameworks, []string{"langgraph"}) {
+			t.Errorf("scheduled %v: checked %v, want langgraph once", scheduled, changeService.DeployedFrameworks)
+		}
+	}
+}
+
+// D43 with the real check: an edited failure_policy does not stop the due run; a deleted target stops it, with one
+// refused entry that says why.
+func TestAScheduledRunWithTheRealCheckAfterAHandEdit(t *testing.T) {
+	t.Run("another field", func(t *testing.T) {
+		fixture := deployedLanggraphFixture(t)
+		fixture.intentService.intent.FailurePolicy.On = []string{"budget_80pct"}
+
+		outcome, err := fixture.build().StartRun(context.Background(), true)
+
+		if err != nil || outcome.Status != deploymodels.RunStatusSucceeded {
+			t.Errorf("outcome = %+v, err = %v; want the run to succeed", outcome, err)
+		}
+	})
+
+	t.Run("deleted target", func(t *testing.T) {
+		fixture := deployedLanggraphFixture(t)
+		fixture.intentService.intent.Target = nil
+
+		_, err := fixture.build().StartRun(context.Background(), true)
+
+		deployRequireExitCode(t, err, sharederrors.ExitCodeCheckFailed)
+		requireOneRefusedRun(t, fixture, err)
+	})
+}
+
+// deployedLanggraphFixture is a due deployment of a signed langgraph project with the real framework check.
+func deployedLanggraphFixture(t *testing.T) *deployServiceFixture {
+	t.Helper()
+	fixture := deployDueFixture(t)
+	deployPickFramework(t, fixture, "langgraph", "main.py")
+	fixture.processRunner.paths["python3"] = deployTestPythonPath
+	signTestIntentForLanggraph(t, fixture)
+	specRepository := designrepositories.NewSpecRepository(fixture.forgeStore)
+	if err := specRepository.SaveSpec(designmodels.DefaultSpecPath, fixture.specService.spec); err != nil {
+		t.Fatalf("could not save spec.yaml: %v", err)
+	}
+	deployment := fixture.canaryDeployment(t)
+	deployment.Framework = "langgraph"
+	fixture.writeDeployment(t, deployment)
+	configService := shared.NewProjectConfigService(sharedrepositories.NewProjectConfigRepository(fixture.forgeStore), testutil.DiscardLogger(), fixture.clock.currentTime)
+	fixture.frameworkChangeService = intake.NewFrameworkChangeService(types.IntakeDependencies{
+		PhaseService: fixture.phaseService, IntentService: fixture.intentService, Config: configService,
+		EventSink: &testutil.RecordingEventSink{}, SpecRepository: specRepository,
+	}, testutil.DiscardLogger(), fixture.clock.currentTime)
+	return fixture
+}
+
+// An approval starts the waiting run again, so it is checked: the approval stays pending and the user can approve
+// later. A reject only stops something, so it always finishes.
+func TestApproveIsCheckedAndRejectAlwaysFinishes(t *testing.T) {
+	mismatch := sharederrors.NewErrFrameworkMismatch("n8n", "crewai")
+
+	t.Run("approve", func(t *testing.T) {
+		fixture := deployWaitingRunFixture(t)
+		changeService := &testutil.FakeFrameworkChangeService{CheckError: mismatch}
+		fixture.frameworkChangeService = changeService
+		runsBefore := len(fixture.indexEntries(t))
+
+		_, err := fixture.build().DecideRun(context.Background(), deployApproveDecision())
+
+		requireFrameworkMismatch(t, err, changeService)
+		if entry := fixture.approvalEntry(t, deployTestRunID, "approve"); entry.Status != deploymodels.ApprovalStatusPending {
+			t.Errorf("approval = %+v, want it still pending", entry)
+		}
+		if len(fixture.nodeRunner.requests) != 0 || len(fixture.indexEntries(t)) != runsBefore {
+			t.Error("the refused approval ran node or changed the run index")
+		}
+		deployRequireLockReleased(t, fixture)
+	})
+
+	t.Run("reject", func(t *testing.T) {
+		fixture := deployWaitingRunFixture(t)
+		fixture.frameworkChangeService = &testutil.FakeFrameworkChangeService{CheckError: mismatch}
+		fixture.nodeRunner.steps = []deployNodeStep{{exitCode: 1, stdout: deploySummaryLine(deploymodels.RunStatusFailed, "approve", "approval_rejected")}}
+		decision := deployApproveDecision()
+		decision.Decision = deploymodels.ApprovalStatusRejected
+		decision.Reason = "not the right post"
+
+		outcome, err := fixture.build().DecideRun(context.Background(), decision)
+
+		if err != nil || outcome.Status != deploymodels.RunStatusFailed {
+			t.Errorf("outcome = %+v, err = %v; want the rejected run finished", outcome, err)
+		}
+	})
+}
+
+// The version that ran before an update comes back with the framework it ran on, although its spec names none and the
+// contract was signed again for another framework.
+func TestRestoreDeploysTheFrameworkThatRanBefore(t *testing.T) {
+	testCases := map[string]struct{ framework, wantSaved string }{
+		"a framework export":  {"langgraph", "langgraph"},
+		"typescript":          {"typescript", ""},
+		"record from earlier": {"", "crewai"},
+	}
+	for name, testCase := range testCases {
+		t.Run(name, func(t *testing.T) {
+			fixture := newDeployServiceFixture(t)
+			deployPickFramework(t, fixture, "langgraph", "main.py")
+			deployPickFramework(t, fixture, "crewai", "main.py")
+			fixture.processRunner.paths["python3"] = deployTestPythonPath
+			fixture.intentService.intent.Target = &sharedmodels.ProductTarget{Framework: "crewai", Hosting: sharedmodels.HostingThisComputer}
+
+			deployment, err := fixture.build().RestoreDeployment(context.Background(), deploymodels.DeployTargetLocalCron, testCase.framework)
+
+			if err != nil || deployment.Framework != testCase.wantSaved || fixture.savedDeployment(t).Framework != testCase.wantSaved {
+				t.Errorf("deployment = %+v, err = %v; want framework %q", deployment, err, testCase.wantSaved)
+			}
+		})
+	}
 }

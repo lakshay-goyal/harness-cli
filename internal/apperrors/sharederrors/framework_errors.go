@@ -7,6 +7,9 @@ import (
 	"harness_cli/internal/models/sharedmodels"
 )
 
+// frameworkMismatchCode is the error code of every difference between the frameworks a project names.
+const frameworkMismatchCode = "framework_mismatch"
+
 // ErrUnknownFramework means the project config or intent.yaml names a framework Forge cannot build, usually after
 // a hand edit.
 type ErrUnknownFramework struct {
@@ -72,7 +75,47 @@ func (e *ErrFrameworkMismatch) Error() string {
 }
 
 func (e *ErrFrameworkMismatch) ExitCode() int     { return ExitCodeCheckFailed }
-func (e *ErrFrameworkMismatch) ErrorCode() string { return "framework_mismatch" }
+func (e *ErrFrameworkMismatch) ErrorCode() string { return frameworkMismatchCode }
+
+// ErrDeployedFrameworkMismatch means the deployed workflow runs on another framework than the signed intent.yaml names,
+// for example because the contract was signed again after the deploy.
+type ErrDeployedFrameworkMismatch struct {
+	DeployedFramework string
+	SignedFramework   string
+}
+
+// NewErrDeployedFrameworkMismatch creates an ErrDeployedFrameworkMismatch.
+func NewErrDeployedFrameworkMismatch(deployedFramework string, signedFramework string) error {
+	return &ErrDeployedFrameworkMismatch{DeployedFramework: deployedFramework, SignedFramework: signedFramework}
+}
+
+func (e *ErrDeployedFrameworkMismatch) Error() string {
+	return fmt.Sprintf("the deployed workflow runs on %s, but the signed contract is for %s; nothing was run. "+
+		"Build and deploy the workflow for %s, or run forge and sign again for %s",
+		e.DeployedFramework, e.SignedFramework, e.SignedFramework, e.DeployedFramework)
+}
+
+func (e *ErrDeployedFrameworkMismatch) ExitCode() int     { return ExitCodeCheckFailed }
+func (e *ErrDeployedFrameworkMismatch) ErrorCode() string { return frameworkMismatchCode }
+
+// ErrSignedTargetMissing means the target was deleted from intent.yaml after it was signed, so nobody can tell which
+// framework was signed.
+type ErrSignedTargetMissing struct {
+	DeployedFramework string
+}
+
+// NewErrSignedTargetMissing creates an ErrSignedTargetMissing.
+func NewErrSignedTargetMissing(deployedFramework string) error {
+	return &ErrSignedTargetMissing{DeployedFramework: deployedFramework}
+}
+
+func (e *ErrSignedTargetMissing) Error() string {
+	return fmt.Sprintf(".forge/intent.yaml was changed after it was signed and names no target; the deployed workflow is for %q; "+
+		"nothing was run. Put the target back in .forge/intent.yaml, or run forge and sign again", e.DeployedFramework)
+}
+
+func (e *ErrSignedTargetMissing) ExitCode() int     { return ExitCodeCheckFailed }
+func (e *ErrSignedTargetMissing) ErrorCode() string { return frameworkMismatchCode }
 
 // ErrSpecTargetMismatch means .forge/spec.yaml names another target than the signed intent.yaml, usually after a hand
 // edit. A nil target means the file names none.
@@ -87,13 +130,17 @@ func NewErrSpecTargetMismatch(specTarget *sharedmodels.ProductTarget, signedTarg
 }
 
 func (e *ErrSpecTargetMismatch) Error() string {
+	if e.SpecTarget == nil {
+		return fmt.Sprintf(".forge/spec.yaml names no framework, but the signed contract is for %s; nothing was changed. "+
+			"Run the design again", productTargetText(e.SignedTarget))
+	}
 	return fmt.Sprintf(".forge/spec.yaml is for %s, but the signed contract is for %s; nothing was changed. "+
 		"Set the target in .forge/spec.yaml back, or run the design again",
 		productTargetText(e.SpecTarget), productTargetText(e.SignedTarget))
 }
 
 func (e *ErrSpecTargetMismatch) ExitCode() int     { return ExitCodeCheckFailed }
-func (e *ErrSpecTargetMismatch) ErrorCode() string { return "framework_mismatch" }
+func (e *ErrSpecTargetMismatch) ErrorCode() string { return frameworkMismatchCode }
 
 // productTargetText is `framework "n8n", hosting "n8n_self_hosted"`. %q escapes control characters of a hand edit.
 func productTargetText(target *sharedmodels.ProductTarget) string {
