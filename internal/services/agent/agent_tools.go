@@ -19,6 +19,7 @@ import (
 	"harness_cli/internal/models/sharedmodels"
 	"harness_cli/internal/requests"
 	"harness_cli/internal/services/intake"
+	"harness_cli/internal/services/shared"
 	"harness_cli/internal/services/simulate"
 	"harness_cli/internal/types"
 )
@@ -59,7 +60,7 @@ const (
 // Tool descriptions: what the model reads to pick a tool.
 const (
 	projectStatusDescription     = "Show the project's phases (intake, research, design, build, verify, simulate) with their status (pending, running, passed, blocked, stale), the goal and the cost so far. Says when there is no project yet."
-	startProjectDescription      = "Create the project if there is none, then interview the user about the goal and write .forge/intent.yaml (phase 0, intake). The user answers the interview questions directly; you only pass the goal. Forge first reads .forge/config.json (framework and choices from login, every answer and decision) and then .forge/answers.json, so only questions without a saved answer are asked; the framework picked at login is never asked again. When the user changes a requirement (in an interview answer or in chat) and says the new value, pass it in change_answers: it replaces the saved answer and is not asked again; also pass the goal reworded with the change so goal and answers agree. Use forget_answers only when the user wants to be asked a question again without saying the new value. Slot ids: framework, autonomy, irreversible_actions, accounts, schedule, outputs, inputs, budget, owner_timezone, failure_notify, constraints, canary_runs, plus the recipe's own slots."
+	startProjectDescription      = "Create the project if there is none, then interview the user about the goal and write .forge/intent.yaml (phase 0, intake). The user answers the interview questions directly; you only pass the goal. Forge first reads .forge/config.json (framework and choices from login, every answer and decision) and then .forge/answers.json, so only questions without a saved answer are asked; the framework picked at login is never asked again. The framework is fixed: naming another one in the goal changes nothing, and forgetting or changing the slot framework fails with framework_is_fixed. Only the user can change it, by editing \"framework\" in .forge/config.json. When the user changes a requirement (in an interview answer or in chat) and says the new value, pass it in change_answers: it replaces the saved answer and is not asked again; also pass the goal reworded with the change so goal and answers agree. Use forget_answers only when the user wants to be asked a question again without saying the new value. Slot ids: autonomy, irreversible_actions, accounts, schedule, outputs, inputs, budget, owner_timezone, failure_notify, constraints, canary_runs, plus the recipe's own slots."
 	showIntentDescription        = "Show the intent contract (.forge/intent.yaml): goal, trigger, success criteria, autonomy, data, framework, and whether it is signed."
 	signIntentDescription        = "Ask the user to confirm the intent contract and sign it. Signing completes intake. The user is asked directly."
 	runResearchDescription       = "Run the research phase: research facets (services, APIs, limits, risks), quote checks of every claim, and the gap analysis against a reference workflow. Afterwards call decide_gaps."
@@ -168,11 +169,15 @@ func (toolbox *Toolbox) showIntent(_ context.Context, _ json.RawMessage, _ types
 
 // signIntent asks the user to confirm the intent, then signs it.
 func (toolbox *Toolbox) signIntent(ctx context.Context, _ json.RawMessage, prompter types.Prompter) (any, error) {
+	frameworkLine, err := toolbox.signFrameworkLine()
+	if err != nil {
+		return nil, err
+	}
 	question := sharedmodels.Question{
 		ID:          signIntentQuestionID,
 		Kind:        sharedmodels.QuestionKindConfirm,
 		Text:        "Sign the intent contract in .forge/intent.yaml and start research?",
-		Why:         "Signing fixes what Forge will build. Everything after this is checked against it.",
+		Why:         frameworkLine + "Signing fixes what Forge will build. Everything after this is checked against it.",
 		Default:     sharedmodels.ConfirmAnswerNo,
 		Recommended: sharedmodels.ConfirmAnswerYes,
 	}
@@ -184,6 +189,22 @@ func (toolbox *Toolbox) signIntent(ctx context.Context, _ json.RawMessage, promp
 		return "the user did not sign the intent; ask what they want to change", nil
 	}
 	return toolbox.dependencies.IntakeService.SignIntent(ctx, requests.SignIntentRequest{SignedBy: requests.DefaultSignerName})
+}
+
+// signFrameworkLine is the framework the signature fixes, as the first line of the sign question's explanation.
+func (toolbox *Toolbox) signFrameworkLine() (string, error) {
+	if toolbox.dependencies.FrameworkChangeService == nil {
+		return "", nil
+	}
+	intent, err := toolbox.dependencies.IntentService.GetIntent()
+	if err != nil {
+		return "", err
+	}
+	framework, err := toolbox.dependencies.FrameworkChangeService.FrameworkToSign(intent)
+	if err != nil {
+		return "", err
+	}
+	return shared.FrameworkLoginLine(framework) + ". ", nil
 }
 
 // runResearchArguments are the arguments of run_research.

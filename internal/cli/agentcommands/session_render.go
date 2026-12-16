@@ -197,6 +197,15 @@ func subEventLine(event types.Event) string {
 	}
 }
 
+// noticeOfEvent returns the text of a notice from Forge itself, or "" for every other event.
+func noticeOfEvent(event types.Event) string {
+	var data types.AssistantTextData
+	if event.Type != eventadapters.EventTypeAssistantText || json.Unmarshal(event.Data, &data) != nil || !data.Notice {
+		return ""
+	}
+	return data.Text
+}
+
 // compactJSON returns JSON on one line without spaces, or the raw text when it is not JSON.
 func compactJSON(data json.RawMessage) string {
 	var values map[string]any

@@ -253,12 +253,14 @@ func TestLoginWithAnUnknownFrameworkNeverCallsOpenRouter(t *testing.T) {
 
 func TestSavedFrameworkFallsBackToTypeScript(t *testing.T) {
 	testCases := []struct {
-		name        string
-		credentials *sharedmodels.Credentials
+		name              string
+		credentials       *sharedmodels.Credentials
+		expectedFramework string
 	}{
-		{name: "not logged in", credentials: nil},
-		{name: "file saved before the framework was asked", credentials: &sharedmodels.Credentials{SchemaVersion: 1, OpenRouterAPIKey: testutil.TestOpenRouterAPIKey}},
-		{name: "hand-edited unknown framework", credentials: &sharedmodels.Credentials{SchemaVersion: 1, OpenRouterAPIKey: testutil.TestOpenRouterAPIKey, Framework: "cobol"}},
+		{name: "not logged in", credentials: nil, expectedFramework: "typescript"},
+		{name: "file saved before the framework was asked", credentials: &sharedmodels.Credentials{SchemaVersion: 1, OpenRouterAPIKey: testutil.TestOpenRouterAPIKey}, expectedFramework: "typescript"},
+		// An unknown name is never replaced by a guess (S01): it is shown as it is, and login and every stage refuse it.
+		{name: "hand-edited unknown framework", credentials: &sharedmodels.Credentials{SchemaVersion: 1, OpenRouterAPIKey: testutil.TestOpenRouterAPIKey, Framework: "cobol"}, expectedFramework: "cobol"},
 	}
 	for _, testCase := range testCases {
 		t.Run(testCase.name, func(t *testing.T) {
@@ -272,8 +274,8 @@ func TestSavedFrameworkFallsBackToTypeScript(t *testing.T) {
 
 			framework := service.SavedFramework()
 
-			if framework != "typescript" {
-				t.Errorf("expected typescript, got %q", framework)
+			if framework != testCase.expectedFramework {
+				t.Errorf("expected %q, got %q", testCase.expectedFramework, framework)
 			}
 		})
 	}

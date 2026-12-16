@@ -174,20 +174,21 @@ type TimelineEntry struct {
 
 // SimulationRun is sim/<run-id>/result.json: what Forge concluded about one harness run.
 type SimulationRun struct {
-	SchemaVersion   int                     `json:"schema_version"`
-	RunID           string                  `json:"run_id"`
-	Window          string                  `json:"window"`
-	Start           time.Time               `json:"start"`
-	End             time.Time               `json:"end"`
-	TimeZone        string                  `json:"time_zone"`
-	Seed            int64                   `json:"seed"`
-	Faults          bool                    `json:"faults"`
-	FaultPlanPath   string                  `json:"fault_plan_path,omitempty"`
-	HarnessExitCode int                     `json:"harness_exit_code"`
-	Layer           LayerResult             `json:"layer"`
-	Assertions      []LedgerAssertionResult `json:"assertions"`
-	Timeline        []TimelineEntry         `json:"timeline"`
-	CreatedAt       time.Time               `json:"created_at"`
+	SchemaVersion   int                         `json:"schema_version"`
+	RunID           string                      `json:"run_id"`
+	Target          *sharedmodels.ProductTarget `json:"target,omitempty"` // copied from the signed intent
+	Window          string                      `json:"window"`
+	Start           time.Time                   `json:"start"`
+	End             time.Time                   `json:"end"`
+	TimeZone        string                      `json:"time_zone"`
+	Seed            int64                       `json:"seed"`
+	Faults          bool                        `json:"faults"`
+	FaultPlanPath   string                      `json:"fault_plan_path,omitempty"`
+	HarnessExitCode int                         `json:"harness_exit_code"`
+	Layer           LayerResult                 `json:"layer"`
+	Assertions      []LedgerAssertionResult     `json:"assertions"`
+	Timeline        []TimelineEntry             `json:"timeline"`
+	CreatedAt       time.Time                   `json:"created_at"`
 }
 
 // LatestSimulation is sim/latest.json: a pointer to the newest SimulationRun.

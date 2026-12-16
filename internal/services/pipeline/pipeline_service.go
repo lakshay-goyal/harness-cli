@@ -18,6 +18,7 @@ import (
 	"harness_cli/internal/models/sharedmodels"
 	"harness_cli/internal/requests"
 	"harness_cli/internal/services/deploy"
+	"harness_cli/internal/services/shared"
 	"harness_cli/internal/services/simulate"
 	"harness_cli/internal/types"
 )
@@ -100,34 +101,40 @@ func (service *pipelineService) RunPipeline(ctx context.Context, request pipelin
 		return pipelinemodels.PipelineResult{}, err
 	}
 
-	// 3. Read the project. Only forge new may start in a folder without one (forge resume exits 3).
+	// 3. When the user edited the framework after signing, ask before any phase works for the wrong one. A yes makes
+	//    the later phases stale, so this comes before the plan. forge new has no signed contract yet.
+	if err := service.checkFrameworkBeforeRun(ctx, run); err != nil {
+		return service.endPipelineRun(run, err)
+	}
+
+	// 4. Read the project. Only forge new may start in a folder without one (forge resume exits 3).
 	state, projectMissing, err := service.readStateAtStart(run)
 	if err != nil {
 		return service.endPipelineRun(run, err)
 	}
 
-	// 4. forge new refuses a project that already started (exit 4): the user wants forge resume.
+	// 5. forge new refuses a project that already started (exit 4): the user wants forge resume.
 	if err := guardPipelineNotStarted(run.request.Mode, state); err != nil {
 		return service.endPipelineRun(run, err)
 	}
 
-	// 5. Plan the phases to walk: from intake for forge new, from the first phase not passed for forge resume,
+	// 6. Plan the phases to walk: from intake for forge new, from the first phase not passed for forge resume,
 	// and only research for forge research.
 	plan := service.planPipelineRun(run, state, projectMissing)
 
-	// 6. forge new in an empty folder creates the project first (never after Ctrl-C).
+	// 7. forge new in an empty folder creates the project first (never after Ctrl-C).
 	if err := service.createProjectWhenMissing(ctx, run, plan); err != nil {
 		return service.endPipelineRun(run, err)
 	}
 
-	// 7. Run each phase in order. A step that fails, pauses or blocks ends the run with its error.
+	// 8. Run each phase in order. A step that fails, pauses or blocks ends the run with its error.
 	for _, phase := range plan.phases {
 		if err := service.runPipelineStep(ctx, run, phase); err != nil {
 			return service.endPipelineRun(run, err)
 		}
 	}
 
-	// 8. Report how the run ended and the next command to type: deploying is the user's choice.
+	// 9. Report how the run ended and the next command to type: deploying is the user's choice.
 	service.emitPipelineFinished(run, plan)
 	return run.result, nil
 }
@@ -143,6 +150,14 @@ func (service *pipelineService) startPipelineRun(request pipelinemodels.Pipeline
 	run := &pipelineRun{request: request, prompter: prompter, sink: sink, goal: request.Goal}
 	run.result = pipelinemodels.PipelineResult{RunID: runID, Mode: request.Mode, StartedAt: startedAt, Steps: []pipelinemodels.PipelineStepData{}}
 	return run, nil
+}
+
+// checkFrameworkBeforeRun compares the framework in config.json with the signed contract and asks the run's prompter.
+func (service *pipelineService) checkFrameworkBeforeRun(ctx context.Context, run *pipelineRun) error {
+	if service.dependencies.FrameworkChangeService == nil || run.request.Mode == pipelinemodels.PipelineModeNew {
+		return nil
+	}
+	return service.dependencies.FrameworkChangeService.CheckFrameworkBeforeStage(ctx, run.prompter)
 }
 
 // readStateAtStart loads state.json and reports whether the project is missing. Only forge new may start without
@@ -370,7 +385,15 @@ func (service *pipelineService) loadOrInterviewIntent(ctx context.Context, run *
 
 // askToSignIntent asks the sign question (default no) and reports whether the answer was exactly yes.
 func (service *pipelineService) askToSignIntent(intent *intakemodels.IntentContract, prompter types.Prompter) (bool, error) {
-	answer, err := prompter.Ask(pipelineSignQuestion(intent))
+	question := pipelineSignQuestion(intent)
+	if service.dependencies.FrameworkChangeService != nil {
+		framework, err := service.dependencies.FrameworkChangeService.FrameworkToSign(intent)
+		if err != nil {
+			return false, err
+		}
+		question.Why = shared.FrameworkLoginLine(framework) + " · " + question.Why
+	}
+	answer, err := prompter.Ask(question)
 	if err != nil {
 		return false, err
 	}

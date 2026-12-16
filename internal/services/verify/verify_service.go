@@ -693,6 +693,7 @@ func (service *verifyService) buildVerifyReport(run *verifyRun) *verifymodels.Ve
 	report := &verifymodels.VerifyReport{
 		SchemaVersion:   verifymodels.CurrentVerifyReportSchemaVersion,
 		Workflow:        run.spec.ID,
+		Target:          run.intent.Target,
 		SpecHash:        run.specHash,
 		MandatoryLayers: MandatoryVerifyLayers(run.topLayer, run.fastPath, run.dataEdges),
 		Layers:          run.layers,

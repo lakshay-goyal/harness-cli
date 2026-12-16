@@ -8,6 +8,7 @@ import (
 
 	intake "harness_cli/internal/services/intake"
 	"harness_cli/internal/services/shared"
+	"harness_cli/internal/types"
 
 	"harness_cli/internal/models/intakemodels"
 	"harness_cli/internal/models/sharedmodels"
@@ -33,8 +34,8 @@ func TestRunIntakeUsesTheFrameworkFromConfigAndNeverAsksIt(t *testing.T) {
 	if harness.prompter.askCount("framework") != 0 {
 		t.Fatalf("framework was asked %d times, want 0: it was chosen at login and saved in config.json", harness.prompter.askCount("framework"))
 	}
-	if intake.FrameworkOf(intent) != "python" {
-		t.Fatalf("framework = %q, want python", intake.FrameworkOf(intent))
+	if framework, frameworkErr := intake.FrameworkOf(intent); frameworkErr != nil || framework != "python" {
+		t.Fatalf("framework = %q, err = %v; want python", framework, frameworkErr)
 	}
 	config := configProjectOf(t, harness)
 	if config.Framework != "python" || config.Model != sharedmodels.DefaultAgentModel {
@@ -102,8 +103,45 @@ func TestRunIntakeFromAnAnswersFileIgnoresTheConfig(t *testing.T) {
 	intent, err := harness.runIntake(request)
 
 	requireNoError(t, err, "RunIntake")
-	if intake.FrameworkOf(intent) != "typescript" || harness.prompter.askCount("framework") != 1 {
-		t.Fatalf("framework = %q asked %d; want the answers file to decide", intake.FrameworkOf(intent), harness.prompter.askCount("framework"))
+	framework, frameworkErr := intake.FrameworkOf(intent)
+	if frameworkErr != nil || framework != "python" || harness.prompter.askCount("framework") != 0 {
+		t.Fatalf("framework = %q, err = %v, asked %d; want python from the login, never asked", framework, frameworkErr, harness.prompter.askCount("framework"))
+	}
+	if harness.prompter.askCount("schedule") != 1 {
+		t.Errorf("schedule asked %d times, want once: the file decides every other slot", harness.prompter.askCount("schedule"))
+	}
+	wantNotice := "Framework: python (from your login). A framework in the answers file is not used."
+	if !hasNotice(harness.sink.Events, wantNotice) {
+		t.Errorf("events = %+v, want the notice %q", harness.sink.Events, wantNotice)
+	}
+}
+
+// hasNotice reports whether Forge itself sent the line to the user.
+func hasNotice(events []types.Event, line string) bool {
+	for _, event := range events {
+		var data types.AssistantTextData
+		if event.Type == "assistant_text" && json.Unmarshal(event.Data, &data) == nil && data.Notice && data.Text == line {
+			return true
+		}
+	}
+	return false
+}
+
+func TestRunIntakeFromAnAnswersFileSavesItsFrameworkWhenNoneIsSavedYet(t *testing.T) {
+	harness := newTestIntakeService(t, intakeTestOptions{withConfig: true})
+	request := intakeTestRequest()
+	request.AnswersFlagGiven = true
+	request.AnswersPath = intakeTestAnswersPath
+	harness.prompter.answers["framework"] = []string{"langgraph"}
+
+	intent, err := harness.runIntake(request)
+
+	requireNoError(t, err, "RunIntake")
+	if intent.Target == nil || intent.Target.Framework != "langgraph" {
+		t.Errorf("target = %+v, want langgraph, the file's first choice", intent.Target)
+	}
+	if config := configProjectOf(t, harness); config.Framework != "langgraph" {
+		t.Errorf("config framework = %q, want the first choice saved", config.Framework)
 	}
 }
 

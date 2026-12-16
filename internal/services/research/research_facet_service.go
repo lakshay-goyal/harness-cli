@@ -157,7 +157,7 @@ func (service *researchFacetService) RunFacets(ctx context.Context, intent *inta
 	// 3. Load research/facets.json, or start a new one for this intent.
 	// 4. Finish an append of claims that a crash interrupted.
 	now := service.currentTime().UTC()
-	progress, err := service.loadProgressAndFinishAppend(intent.Signature.ContentHash, now)
+	progress, err := service.loadProgressAndFinishAppend(intent, now)
 	if err != nil {
 		return nil, service.logResearchFailure(err)
 	}
@@ -203,8 +203,8 @@ func (service *researchFacetService) loadSafeResearcherProfile() (types.Research
 
 // loadProgressAndFinishAppend loads research/facets.json (or starts a new one) and finishes an append of claims
 // that a crash interrupted.
-func (service *researchFacetService) loadProgressAndFinishAppend(contentHash string, now time.Time) (*researchmodels.FacetProgress, error) {
-	progress, err := service.loadOrStartFacetProgress(contentHash, now)
+func (service *researchFacetService) loadProgressAndFinishAppend(intent *intakemodels.IntentContract, now time.Time) (*researchmodels.FacetProgress, error) {
+	progress, err := service.loadOrStartFacetProgress(intent, now)
 	if err != nil {
 		return nil, err
 	}

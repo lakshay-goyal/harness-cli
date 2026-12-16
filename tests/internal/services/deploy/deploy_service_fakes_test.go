@@ -439,6 +439,8 @@ type deployServiceFixture struct {
 	loginService    *deployFakeLoginService
 	// secretEnvFileService reads .env for live runs (feature 006); nil keeps Forge's environment only.
 	secretEnvFileService types.SecretEnvFileService
+	// frameworkChangeService checks the framework before a deploy and a run; nil skips the check.
+	frameworkChangeService types.FrameworkChangeService
 }
 
 // deployFakeLoginService answers SavedOpenRouterAPIKey with a fixed key or error; Login is never used by deploy.
@@ -455,6 +457,10 @@ func (service *deployFakeLoginService) SavedAgentModel() string {
 
 func (service *deployFakeLoginService) SavedFramework() string {
 	return intakemodels.FrameworkTypeScript
+}
+
+func (service *deployFakeLoginService) FixedFramework() (string, bool) {
+	return "", false
 }
 
 func (service *deployFakeLoginService) SavedOpenRouterAPIKey() (string, error) {
@@ -521,24 +527,25 @@ func (fixture *deployServiceFixture) build() types.DeployService {
 	logger := slog.New(slog.NewJSONHandler(fixture.logOutput, &slog.HandlerOptions{Level: slog.LevelDebug}))
 	approvalService := deploy.NewApprovalService(deployrepositories.NewApprovalRepository(fixture.forgeStore), deployFakeSecretScanner{}, logger, fixture.clock.currentTime)
 	dependencies := types.DeployDependencies{
-		PhaseService:         fixture.phaseService,
-		IntentService:        fixture.intentService,
-		SpecService:          fixture.specService,
-		ApprovalService:      approvalService,
-		DeploymentRepository: deployrepositories.NewDeploymentRepository(deploymentStore),
-		RunRepository:        deployrepositories.NewRunRepository(runStore),
-		Deployer:             fixture.deployer,
-		NodeRunner:           fixture.nodeRunner,
-		PythonRunner:         fixture.pythonRunner,
-		ProcessRunner:        fixture.processRunner,
-		RunLock:              fixture.runLock,
-		ProjectFileStore:     fixture.projectStore,
-		SecretScanner:        deployFakeSecretScanner{},
-		LoginService:         fixture.loginService,
-		SecretEnvFileService: fixture.secretEnvFileService,
-		Logger:               logger,
-		CurrentTime:          fixture.clock.currentTime,
-		RandomSource:         fixture.randomSource,
+		PhaseService:           fixture.phaseService,
+		IntentService:          fixture.intentService,
+		SpecService:            fixture.specService,
+		ApprovalService:        approvalService,
+		DeploymentRepository:   deployrepositories.NewDeploymentRepository(deploymentStore),
+		RunRepository:          deployrepositories.NewRunRepository(runStore),
+		Deployer:               fixture.deployer,
+		NodeRunner:             fixture.nodeRunner,
+		PythonRunner:           fixture.pythonRunner,
+		ProcessRunner:          fixture.processRunner,
+		RunLock:                fixture.runLock,
+		ProjectFileStore:       fixture.projectStore,
+		SecretScanner:          deployFakeSecretScanner{},
+		LoginService:           fixture.loginService,
+		SecretEnvFileService:   fixture.secretEnvFileService,
+		FrameworkChangeService: fixture.frameworkChangeService,
+		Logger:                 logger,
+		CurrentTime:            fixture.clock.currentTime,
+		RandomSource:           fixture.randomSource,
 	}
 	return deploy.NewDeployService(dependencies, fixture.settings)
 }

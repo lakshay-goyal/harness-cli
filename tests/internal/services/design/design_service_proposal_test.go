@@ -398,6 +398,12 @@ func TestVariantProposalSchemaChecksTheWholeSpecLikeTheSpecSchema(t *testing.T) 
 	requireNoError(t, json.Unmarshal(assets.VariantProposalSchemaJSON, &proposalSchema), "unmarshal proposal schema")
 	requireNoError(t, json.Unmarshal(assets.WorkflowSpecSchemaJSON, &specSchema), "unmarshal spec schema")
 
+	// The target is the one part the architect may not write: Forge copies it from the signed intent.
+	if _, found := specSchema.Properties["target"]; !found {
+		t.Error("expected the spec schema to have a target")
+	}
+	delete(specSchema.Properties, "target")
+	delete(specSchema.Defs, "productTarget")
 	if len(proposalSchema.Defs) != len(specSchema.Defs) {
 		t.Errorf("expected the %d definitions of the spec schema, got %d", len(specSchema.Defs), len(proposalSchema.Defs))
 	}

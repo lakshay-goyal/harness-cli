@@ -76,6 +76,17 @@ type IntakeService interface {
 	SignIntent(ctx context.Context, request requests.SignIntentRequest) (*intakemodels.IntentContract, error)
 }
 
+// FrameworkChangeService notices when the user edited the framework in .forge/config.json after signing.
+type FrameworkChangeService interface {
+	// CheckFrameworkBeforeStage compares config.json with the signed contract. When they differ it asks the prompter
+	// whether to sign again; a nil prompter means no person, and then it stops with ErrFrameworkMismatch.
+	CheckFrameworkBeforeStage(ctx context.Context, prompter Prompter) error
+	// FrameworkToSign returns the framework that signing this draft fixes.
+	FrameworkToSign(intent *intakemodels.IntentContract) (string, error)
+	// AnnounceFramework shows which framework the stage that just started works for.
+	AnnounceFramework()
+}
+
 // IntakeDependencies groups the services and ports the intake uses (all required, none nil).
 type IntakeDependencies struct {
 	PhaseService     PhaseService         // S03

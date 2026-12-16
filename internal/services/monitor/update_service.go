@@ -728,6 +728,8 @@ func (service *UpdateServiceImpl) proposeCandidate(ctx context.Context, run *upd
 			return err
 		}
 	}
+	// The framework stays the live one: the architect never sets the target.
+	candidateSpec.Target = run.liveSpec.Target
 	if err := run.candidate.SpecRepository.SaveSpec(designmodels.DefaultSpecPath, candidateSpec); err != nil {
 		return err
 	}
@@ -753,7 +755,10 @@ func (service *UpdateServiceImpl) loadUpdateArchitect() (updateArchitect, error)
 // buildUpdateArchitectPrompt writes the §4.5 prompt. The change and the live spec go inside data blocks whose
 // closing tags cannot be forged from inside (D05).
 func buildUpdateArchitectPrompt(triggerKind string, change string, liveSpec *designmodels.WorkflowSpec) (string, error) {
-	liveSpecJSON, err := json.MarshalIndent(liveSpec, "", "  ")
+	// The architect may not write the target, so it does not see one it could copy into its answer.
+	specForArchitect := *liveSpec
+	specForArchitect.Target = nil
+	liveSpecJSON, err := json.MarshalIndent(specForArchitect, "", "  ")
 	if err != nil {
 		return "", err
 	}

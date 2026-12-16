@@ -364,6 +364,9 @@ func (service *DesignServiceImpl) LoadDesignInputs() (types.DesignInputs, error)
 	if err != nil && !errors.Is(err, fs.ErrNotExist) {
 		return types.DesignInputs{}, designInputLoadError(researchrepositories.ResearchGapsFile, err)
 	}
+	if err := guardResearchIsForTarget(gaps, intent); err != nil {
+		return types.DesignInputs{}, err
+	}
 	return types.DesignInputs{Intent: intent, Claims: claims, Reference: reference, Gaps: gaps}, nil
 }
 
@@ -509,7 +512,7 @@ func (service *DesignServiceImpl) proposeAndSaveVariant(ctx context.Context, run
 		return designmodels.DesignVariant{}, err
 	}
 	// 3. Save the spec as variants/<x>/spec.yaml, hash it and lint it.
-	linted, err := service.saveAndLintProposal(letter, accepted)
+	linted, err := service.saveAndLintProposal(run, letter, accepted)
 	if err != nil {
 		return designmodels.DesignVariant{}, err
 	}
@@ -541,8 +544,10 @@ func (service *DesignServiceImpl) proposeAndSaveVariant(ctx context.Context, run
 	return designmodels.DesignVariant{Record: record, Spec: spec, Lint: lint, Review: review, Score: score}, nil
 }
 
-// saveAndLintProposal saves an accepted proposal's spec, hashes it and lints it.
-func (service *DesignServiceImpl) saveAndLintProposal(letter string, accepted acceptedProposal) (lintedProposal, error) {
+// saveAndLintProposal saves an accepted proposal's spec, hashes it and lints it. The target is copied from the signed
+// intent over whatever the architect wrote: a model never sets it.
+func (service *DesignServiceImpl) saveAndLintProposal(run designRun, letter string, accepted acceptedProposal) (lintedProposal, error) {
+	accepted.proposal.Spec.Target = run.inputs.Intent.Target
 	specPath, specHash, err := service.saveVariantSpec(letter, accepted.proposal.Spec)
 	if err != nil {
 		return lintedProposal{}, err
@@ -578,7 +583,7 @@ func (service *DesignServiceImpl) repairLintErrors(ctx context.Context, run desi
 	}
 	repaired := acceptedProposal{proposal: proposal, sessionIdentifier: sessionToResume(result, request),
 		attempts: linted.accepted.attempts + 1, costUSD: linted.accepted.costUSD + result.Usage.CostUSD}
-	return service.saveAndLintProposal(letter, repaired)
+	return service.saveAndLintProposal(run, letter, repaired)
 }
 
 // lintErrorProblems turns each lint error finding into one "<rule id> <path>: <message>" line for the repair prompt.
