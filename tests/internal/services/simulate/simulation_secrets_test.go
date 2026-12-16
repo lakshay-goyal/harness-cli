@@ -2,6 +2,7 @@ package simulate_test
 
 import (
 	"context"
+	"encoding/json"
 	"errors"
 	"reflect"
 	"strings"
@@ -11,6 +12,8 @@ import (
 	"harness_cli/internal/types"
 
 	"harness_cli/internal/models/buildmodels"
+	"harness_cli/internal/models/sharedmodels"
+	"harness_cli/internal/models/verifymodels"
 )
 
 // simulationFakeSecretService returns a fixed environment or error.
@@ -102,5 +105,67 @@ func TestSimulateHidesSecretValuesInTheFirstProblem(t *testing.T) {
 
 	if err == nil || strings.Contains(err.Error(), "hunter22") || !strings.Contains(err.Error(), "http_401: bad key [REDACTED]") {
 		t.Errorf("expected the secret value hidden in the error, got %v", err)
+	}
+}
+
+// honestSecretText is a fake key that is also the value of a filled .env line in the tests below.
+const honestSecretText = "sk-live-0123456789abcdef"
+
+// secretsLeakingFixture is a run whose 24 planned runs fail and whose every failure text and ledger text holds the key.
+func secretsLeakingFixture(t *testing.T) *simulationServiceFixture {
+	t.Helper()
+
+	fixture := honestFailedFixture(t, honestSameCause)
+	fixture.secretService = &simulationFakeSecretService{environment: buildmodels.SecretEnvironment{
+		Variables: []string{"NEWS_KEY=" + honestSecretText}, SecretValues: []string{honestSecretText, "quote\"and\\slash"},
+	}}
+	outputs := fixture.nodeRunner.outputs
+	for index := range outputs.summary.Failures {
+		failure := &outputs.summary.Failures[index]
+		failure.Reason = "bad reason " + honestSecretText
+		failure.ErrorCode = "bad key " + honestSecretText
+		failure.NodeID = "fetch_" + honestSecretText
+		failure.Message = "no answer for " + honestSecretText
+	}
+	outputs.summary.Error = "0 of 24 runs worked: " + honestSecretText
+	entry := simulationNotifyEntry(outputs.summary.Failures[0].FireRunID, "slack")
+	// The key starts before the 120 character cut of the preview and ends after it.
+	entry.Payload = json.RawMessage(`{"text":"` + strings.Repeat("a", 95) + " " + honestSecretText + `"}`)
+	shortEntry := simulationNotifyEntry(outputs.summary.Failures[1].FireRunID, "slack")
+	shortEntry.Payload = json.RawMessage(`{"text":"bad key quote\"and\\slash"}`)
+	shortEntry.Operation = "send " + honestSecretText
+	shortEntry.IdempotencyKey = entry.IdempotencyKey + honestSecretText
+	repeatedEntry := shortEntry
+	outputs.ledger = []verifymodels.LedgerEntry{entry, shortEntry, repeatedEntry}
+	return fixture
+}
+
+// Feature 012: a .env value is hidden in every text of a failure, in the timeline and in every assertion, so it reaches
+// neither the output, nor the error (state.json and audit.jsonl), nor result.json.
+func TestSimulateHidesSecretValuesInEveryFailureAndTimelineText(t *testing.T) {
+	fixture := secretsLeakingFixture(t)
+
+	run, err := fixture.build().SimulatePhase(context.Background(), simulationDefaultRequest())
+
+	if err == nil || run == nil {
+		t.Fatalf("expected a failed phase with its run, got %v and %v", run, err)
+	}
+	savedBytes, readError := fixture.forgeStore.ReadFile("sim/" + run.RunID + "/result.json")
+	if readError != nil {
+		t.Fatalf("expected a saved run, got %v", readError)
+	}
+	if len(run.Timeline) != 3 {
+		t.Fatalf("expected three timeline lines, got %+v", run.Timeline)
+	}
+	texts := map[string]string{"the error": err.Error(), "the block reason": strings.Join(fixture.phaseService.blockReasons, " "), "result.json": string(savedBytes)}
+	for name, text := range texts {
+		for _, secretPart := range []string{"sk-live", "quote"} {
+			if strings.Contains(text, secretPart) {
+				t.Errorf("%s still holds %q: %s", name, secretPart, text)
+			}
+		}
+		if !strings.Contains(text, sharedmodels.SecretRedactionMarker) {
+			t.Errorf("expected the marker in %s, got %s", name, text)
+		}
 	}
 }

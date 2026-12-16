@@ -27,7 +27,7 @@ const maxRetryAfterSeconds = 3600;
 const maxTimeoutSeconds = 600;
 const maxPathKeyCharacters = 80;
 const rootKeys = ["schema_version", "seed", "faults", "approvals"];
-const ruleKeys = ["kind", "probability", "fire", "call", "connector", "operation", "retry_after_seconds", "timeout_seconds"];
+const ruleKeys = ["kind", "probability", "fire", "call", "from_fire", "connector", "operation", "retry_after_seconds", "timeout_seconds"];
 const faultKinds = ["429", "timeout", "kill"];
 const approvalDecisions = ["approved", "rejected", "timed_out"];
 
@@ -182,7 +182,8 @@ function readKind(value: unknown, path: string): FaultKind {
   return value as FaultKind;
 }
 
-// readTargeting sets exactly one of probability or the pair fire + call; a kill needs fire + call (P06).
+// readTargeting sets exactly one of probability or the pair fire + call; a kill needs fire + call (P06). The optional
+// from_fire keeps the fires before it free of the rule.
 function readTargeting(value: Record<string, unknown>, rule: FaultRule, path: string): void {
   const hasProbability = value.probability !== undefined;
   if (hasProbability) {
@@ -193,6 +194,9 @@ function readTargeting(value: Record<string, unknown>, rule: FaultRule, path: st
   }
   if (value.call !== undefined) {
     rule.call = readCounter(value.call, `${path}.call`);
+  }
+  if (value.from_fire !== undefined) {
+    rule.fromFire = readCounter(value.from_fire, `${path}.from_fire`);
   }
   if (hasProbability && rule.kind === "kill") {
     throw refusePlan(`${path}.probability`, "a kill rule needs fire and call, not probability");
@@ -216,7 +220,7 @@ function readProbability(value: unknown, path: string): number {
   return value;
 }
 
-// readCounter returns a fire or call number: a safe integer of at least 1.
+// readCounter returns a fire, from_fire or call number: a safe integer of at least 1.
 function readCounter(value: unknown, path: string): number {
   if (!isWholeNumber(value, 1, Number.MAX_SAFE_INTEGER)) {
     throw refusePlan(path, "must be an integer of at least 1");

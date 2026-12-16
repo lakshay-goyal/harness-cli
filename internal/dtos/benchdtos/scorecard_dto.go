@@ -21,7 +21,7 @@ type ScorecardRateDTO struct {
 
 // ScorecardTaskDTO is one printed task row.
 type ScorecardTaskDTO struct {
-	TaskID, Status, BlockedReason                                          string
+	TaskID, Status, BlockedReason, OracleReason                            string
 	Recall, GapRecall, GapPrecision, Citations, SpecValidity, OracleChecks ScorecardRateDTO
 	QuestionsAsked                                                         int
 	Verified, OracleSuccess, FalsePass, WithinLatencyTarget                bool

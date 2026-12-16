@@ -50,6 +50,7 @@ func toScorecardTaskDTO(task benchmodels.ScorecardTask) benchdtos.ScorecardTaskD
 		FalsePass:            task.FalsePass,
 		WithinLatencyTarget:  task.WithinLatencyTarget,
 		OracleFailedCheckIDs: task.OracleFailedCheckIDs,
+		OracleReason:         task.OracleReason,
 		CostUSD:              task.CostUSD,
 		WallMinutes:          task.WallSeconds / scorecardMapperSecondsPerMinute,
 	}
