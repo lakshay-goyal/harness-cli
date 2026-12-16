@@ -41,7 +41,7 @@ func (service *intakeService) applyConfigAnswers(intent *intakemodels.IntentCont
 // framework in the file is not used. With no saved framework the file's answer is the first choice.
 func (service *intakeService) applyConfigFramework(intent *intakemodels.IntentContract, progress *intakeProgress) error {
 	config, err := service.dependencies.Config.LoadConfig()
-	if err != nil || config.Framework == "" {
+	if err != nil || IsBlank(config.Framework) {
 		return err
 	}
 	upsertAssumption(intent, intakemodels.FrameworkSlot, config.Framework, false)

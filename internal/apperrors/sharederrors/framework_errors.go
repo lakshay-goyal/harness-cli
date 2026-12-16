@@ -3,6 +3,8 @@ package sharederrors
 import (
 	"fmt"
 	"strings"
+
+	"harness_cli/internal/models/sharedmodels"
 )
 
 // ErrUnknownFramework means the project config or intent.yaml names a framework Forge cannot build, usually after
@@ -71,3 +73,36 @@ func (e *ErrFrameworkMismatch) Error() string {
 
 func (e *ErrFrameworkMismatch) ExitCode() int     { return ExitCodeCheckFailed }
 func (e *ErrFrameworkMismatch) ErrorCode() string { return "framework_mismatch" }
+
+// ErrSpecTargetMismatch means .forge/spec.yaml names another target than the signed intent.yaml, usually after a hand
+// edit. A nil target means the file names none.
+type ErrSpecTargetMismatch struct {
+	SpecTarget   *sharedmodels.ProductTarget
+	SignedTarget *sharedmodels.ProductTarget
+}
+
+// NewErrSpecTargetMismatch creates an ErrSpecTargetMismatch.
+func NewErrSpecTargetMismatch(specTarget *sharedmodels.ProductTarget, signedTarget *sharedmodels.ProductTarget) error {
+	return &ErrSpecTargetMismatch{SpecTarget: specTarget, SignedTarget: signedTarget}
+}
+
+func (e *ErrSpecTargetMismatch) Error() string {
+	return fmt.Sprintf(".forge/spec.yaml is for %s, but the signed contract is for %s; nothing was changed. "+
+		"Set the target in .forge/spec.yaml back, or run the design again",
+		productTargetText(e.SpecTarget), productTargetText(e.SignedTarget))
+}
+
+func (e *ErrSpecTargetMismatch) ExitCode() int     { return ExitCodeCheckFailed }
+func (e *ErrSpecTargetMismatch) ErrorCode() string { return "framework_mismatch" }
+
+// productTargetText is `framework "n8n", hosting "n8n_self_hosted"`. %q escapes control characters of a hand edit.
+func productTargetText(target *sharedmodels.ProductTarget) string {
+	if target == nil {
+		return "an unknown framework"
+	}
+	text := fmt.Sprintf("framework %q, hosting %q", target.Framework, target.Hosting)
+	if target.Version != "" {
+		text += fmt.Sprintf(", version %q", target.Version)
+	}
+	return text
+}

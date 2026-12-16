@@ -19,6 +19,7 @@ import (
 	"harness_cli/internal/repositories/intakerepositories"
 	"harness_cli/internal/requests"
 	"harness_cli/internal/services/shared"
+	"harness_cli/internal/types"
 )
 
 // The reasons checkSlotValue gives (spec S29 §4.6).
@@ -43,49 +44,83 @@ var intakeNeverPrefilledSlots = []string{"framework", "autonomy", "irreversible_
 // intakeRubricPathPattern is the shape of a judge criterion's rubric path, such as rubrics/tone.md.
 var intakeRubricPathPattern = regexp.MustCompile(`^[a-z0-9][a-z0-9_./-]{0,199}$`)
 
-// guardIntakeRequest checks the shape of the request and that it keeps the framework fixed at login.
-func (service *intakeService) guardIntakeRequest(request requests.IntakeRequest) error {
+// PrepareIntakeRequest checks the request before anything is asked or saved. It reads slot ids and framework names
+// trimmed and lower-cased, and refuses a request that forgets or changes the framework fixed at login. A nil config
+// service means no framework is fixed.
+func PrepareIntakeRequest(config types.ProjectConfigService, request requests.IntakeRequest) (requests.IntakeRequest, error) {
 	if err := request.Validate(); err != nil {
-		return err
+		return requests.IntakeRequest{}, err
 	}
-	return service.guardFrameworkStaysFixed(request)
-}
-
-// guardFrameworkStaysFixed refuses a request that forgets or changes the framework saved at login, and a saved name
-// Forge cannot build. Asking for the framework the project already has is fine.
-func (service *intakeService) guardFrameworkStaysFixed(request requests.IntakeRequest) error {
-	if service.dependencies.Config == nil {
-		return nil
+	request, err := withCleanSlotNames(request)
+	if err != nil || config == nil {
+		return request, err
 	}
-	config, err := service.dependencies.Config.LoadConfig()
+	savedConfig, err := config.LoadConfig()
+	if err != nil || IsBlank(savedConfig.Framework) {
+		return request, err
+	}
+	fixedFramework, err := knownFramework(savedConfig.Framework)
 	if err != nil {
-		return err
-	}
-	if config.Framework == "" {
-		return nil
-	}
-	fixedFramework, err := knownFramework(config.Framework)
-	if err != nil {
-		return err
+		return requests.IntakeRequest{}, err
 	}
 	if requestReplacesFramework(request, fixedFramework) {
-		return sharederrors.NewErrFrameworkIsFixed(fixedFramework, KnownFrameworks())
+		return requests.IntakeRequest{}, sharederrors.NewErrFrameworkIsFixed(fixedFramework, KnownFrameworks())
 	}
-	return nil
+	// What is left names the framework the project already has: there is nothing to change or to ask.
+	request.ChangeAnswers = withoutFrameworkChanges(request.ChangeAnswers)
+	return request, nil
+}
+
+// withCleanSlotNames returns a copy of the request with every slot id, and the answer of a framework change, trimmed
+// and lower-cased. A framework Forge cannot build is refused.
+func withCleanSlotNames(request requests.IntakeRequest) (requests.IntakeRequest, error) {
+	forgetAnswers := []string{}
+	for _, slotID := range request.ForgetAnswers {
+		forgetAnswers = append(forgetAnswers, cleanSlotName(slotID))
+	}
+	changeAnswers := []requests.IntakeAnswerChange{}
+	for _, change := range request.ChangeAnswers {
+		change.Slot = cleanSlotName(change.Slot)
+		if change.Slot == intakemodels.FrameworkSlot {
+			framework, err := knownFramework(change.Answer)
+			if err != nil {
+				return requests.IntakeRequest{}, err
+			}
+			change.Answer = framework
+		}
+		changeAnswers = append(changeAnswers, change)
+	}
+	request.ForgetAnswers, request.ChangeAnswers = forgetAnswers, changeAnswers
+	return request, nil
+}
+
+// cleanSlotName is how Forge reads a slot id that was typed by hand or by a model.
+func cleanSlotName(slotID string) string {
+	return strings.ToLower(strings.TrimSpace(slotID))
 }
 
 // requestReplacesFramework reports whether the request forgets the framework or changes it to another one.
 func requestReplacesFramework(request requests.IntakeRequest, fixedFramework string) bool {
-	if isOneOfIgnoringCase(intakemodels.FrameworkSlot, request.ForgetAnswers) {
+	if shared.IsOneOf(intakemodels.FrameworkSlot, request.ForgetAnswers) {
 		return true
 	}
 	for _, change := range request.ChangeAnswers {
-		isFrameworkSlot := strings.EqualFold(strings.TrimSpace(change.Slot), intakemodels.FrameworkSlot)
-		if isFrameworkSlot && !strings.EqualFold(strings.TrimSpace(change.Answer), fixedFramework) {
+		if change.Slot == intakemodels.FrameworkSlot && change.Answer != fixedFramework {
 			return true
 		}
 	}
 	return false
+}
+
+// withoutFrameworkChanges returns the changes of every slot but the framework.
+func withoutFrameworkChanges(changes []requests.IntakeAnswerChange) []requests.IntakeAnswerChange {
+	kept := []requests.IntakeAnswerChange{}
+	for _, change := range changes {
+		if change.Slot != intakemodels.FrameworkSlot {
+			kept = append(kept, change)
+		}
+	}
+	return kept
 }
 
 // guardIntentNotSigned stops the intake when intent.yaml is already signed. A malformed file counts as

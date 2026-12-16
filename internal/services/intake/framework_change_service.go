@@ -11,6 +11,7 @@ import (
 	"harness_cli/internal/adapters/eventadapters"
 	"harness_cli/internal/apperrors/intakeerrors"
 	"harness_cli/internal/apperrors/sharederrors"
+	"harness_cli/internal/models/designmodels"
 	"harness_cli/internal/models/intakemodels"
 	"harness_cli/internal/models/sharedmodels"
 	"harness_cli/internal/services/shared"
@@ -20,10 +21,12 @@ import (
 // FrameworkChangeQuestionID is the question a manual change of the framework in config.json leads to.
 const FrameworkChangeQuestionID = "framework_change"
 
-// The question's text and explanation, and the notice for a contract from before the target existed.
+// The question's text and explanation, the notice for a framework that is saved again, and the notice for a contract
+// from before the target existed.
 const (
 	frameworkChangeQuestionFormat = "You changed the framework from %[1]s to %[2]s. The contract and the design are for %[1]s. Sign again for %[2]s?"
 	frameworkChangeQuestionWhy    = "With yes, research, design and build start again for the new framework and the old product folder is kept. With no, nothing changes and Forge stops."
+	frameworkWrittenBackFormat    = "The signed contract is for %s. No framework was saved in .forge/config.json, so Forge saved it there again."
 	oldContractNoticeFormat       = "This contract was made before the framework was saved in the contract; it counts as %s."
 )
 
@@ -41,8 +44,8 @@ func NewFrameworkChangeService(dependencies types.IntakeDependencies, logger *sl
 	}
 }
 
-// CheckFrameworkBeforeStage stops a stage when the user edited the framework in config.json after signing. With a
-// person (a prompter) it asks first and signs again on yes; without one, or on no, nothing is changed.
+// CheckFrameworkBeforeStage stops a stage when the user edited the framework in config.json after signing. It asks a
+// person first and signs again on yes; without a person, or on no, nothing is changed.
 func (service *frameworkChangeService) CheckFrameworkBeforeStage(ctx context.Context, prompter types.Prompter) error {
 	// 1. Load the signed contract. Without one there is nothing to compare: the stage itself says what is missing.
 	intent, err := service.findSignedIntent()
@@ -54,16 +57,19 @@ func (service *frameworkChangeService) CheckFrameworkBeforeStage(ctx context.Con
 	if err != nil {
 		return err
 	}
-	isSameFramework := configFramework == "" || configFramework == signedFramework
-	// 3. A contract that was edited after signing is refused first: signing again must not approve that edit.
-	if err := service.guardSignatureStillMatches(intent, isSameFramework); err != nil {
+	// 3. A contract that was edited after signing is refused, also when both names agree: the names may be the edit.
+	if err := service.guardSignatureStillMatches(intent); err != nil {
 		return err
 	}
-	if isSameFramework {
+	// 4. Nothing saved in config.json: go on with the signed framework and save it there again. The same name: go on.
+	if configFramework == "" {
+		return service.writeFrameworkBackToConfig(signedFramework)
+	}
+	if configFramework == signedFramework {
 		return nil
 	}
-	// 4. Ask the person. No person and a no both change nothing.
-	approved, err := askToSignForFramework(prompter, signedFramework, configFramework)
+	// 5. Ask the person. No person and a no both change nothing.
+	approved, err := askToSignForFramework(ctx, prompter, signedFramework, configFramework)
 	if err != nil {
 		return err
 	}
@@ -71,12 +77,57 @@ func (service *frameworkChangeService) CheckFrameworkBeforeStage(ctx context.Con
 		service.logger.Warn("the framework in config.json is not the signed one", "signed", signedFramework, "config", configFramework)
 		return sharederrors.NewErrFrameworkMismatch(signedFramework, configFramework)
 	}
-	// 5. Write the new target and sign again; every later phase becomes stale.
+	// 6. Write the new target and sign again; every later phase becomes stale.
 	return service.signForFramework(ctx, intent, configFramework)
 }
 
-// FrameworkToSign returns the framework that signing this draft fixes, so the sign question can show it.
+// CheckFramework runs the framework check for a step outside the stage starts. A nil service means no check; a nil
+// prompter means nobody can be asked.
+func CheckFramework(ctx context.Context, changeService types.FrameworkChangeService, prompter types.Prompter) error {
+	if changeService == nil {
+		return nil
+	}
+	return changeService.CheckFrameworkBeforeStage(ctx, prompter)
+}
+
+// CheckSpecTarget refuses a spec.yaml whose target is not the signed one. Design copies the signed target into the spec,
+// so a difference is a hand edit, or a spec from before the contract was signed again.
+func (service *frameworkChangeService) CheckSpecTarget() error {
+	if service.intake.dependencies.SpecRepository == nil {
+		return nil
+	}
+	intent, err := service.findSignedIntent()
+	if err != nil || intent == nil {
+		return err
+	}
+	spec, err := service.intake.dependencies.SpecRepository.FindSpec(designmodels.DefaultSpecPath)
+	if err != nil {
+		return nil //nolint:nilerr // a missing or broken spec is reported by the stage that needs it
+	}
+	if isSameTarget(spec.Target, intent.Target) {
+		return nil
+	}
+	return sharederrors.NewErrSpecTargetMismatch(spec.Target, intent.Target)
+}
+
+// isSameTarget reports whether both targets are the same, or both are missing (a project from before the target existed).
+func isSameTarget(first *sharedmodels.ProductTarget, second *sharedmodels.ProductTarget) bool {
+	if first == nil || second == nil {
+		return first == nil && second == nil
+	}
+	return *first == *second
+}
+
+// FrameworkToSign returns the framework that signing this contract fixes, so the sign question can show it. Signing a
+// contract that is signed already and was not edited changes nothing, so that is the signed framework.
 func (service *frameworkChangeService) FrameworkToSign(intent *intakemodels.IntentContract) (string, error) {
+	isSignedAlready, err := service.signatureStillMatches(intent)
+	if err != nil {
+		return "", err
+	}
+	if isSignedAlready {
+		return FrameworkOf(intent)
+	}
 	framework, _, err := service.intake.frameworkToSign(intent)
 	return framework, err
 }
@@ -131,23 +182,44 @@ func (service *frameworkChangeService) loadBothFrameworks(intent *intakemodels.I
 	return signedFramework, configFramework, err
 }
 
-// guardSignatureStillMatches refuses a contract whose content changed after it was signed, when that matters here:
-// it has a target, or its framework differs. An old contract with the same framework is left to the stage.
-func (service *frameworkChangeService) guardSignatureStillMatches(intent *intakemodels.IntentContract, isSameFramework bool) error {
-	if intent.Target == nil && isSameFramework {
-		return nil
-	}
-	contentHash, err := service.intake.dependencies.IntentService.IntentHash(intentWithoutSignature(intent))
-	if err != nil || contentHash == intent.Signature.ContentHash {
+// guardSignatureStillMatches refuses a contract whose content changed after it was signed.
+func (service *frameworkChangeService) guardSignatureStillMatches(intent *intakemodels.IntentContract) error {
+	stillMatches, err := service.signatureStillMatches(intent)
+	if err != nil || stillMatches {
 		return err
 	}
 	_, err = service.intake.dependencies.IntentService.ValidateIntent()
 	return err
 }
 
-// askToSignForFramework asks the one question; without a prompter the answer is no.
-func askToSignForFramework(prompter types.Prompter, signedFramework string, configFramework string) (bool, error) {
-	if prompter == nil {
+// signatureStillMatches reports whether the contract is signed and its content is still what was signed. A contract
+// from before the target existed has the same hash as on the day it was signed.
+func (service *frameworkChangeService) signatureStillMatches(intent *intakemodels.IntentContract) (bool, error) {
+	if intent.Signature == nil {
+		return false, nil
+	}
+	contentHash, err := service.intake.dependencies.IntentService.IntentHash(intentWithoutSignature(intent))
+	return err == nil && contentHash == intent.Signature.ContentHash, err
+}
+
+// writeFrameworkBackToConfig saves the signed framework as the fixed one and says so. The next check of the same
+// stage finds it saved, so the user reads the line once.
+func (service *frameworkChangeService) writeFrameworkBackToConfig(signedFramework string) error {
+	preferences := map[string]string{intakemodels.FrameworkSlot: signedFramework}
+	if err := service.intake.dependencies.Config.SetPreferences(preferences); err != nil {
+		return err
+	}
+	service.logger.Warn("config.json had no framework; the signed one was saved again", "framework", signedFramework)
+	if err := service.emitLine(fmt.Sprintf(frameworkWrittenBackFormat, signedFramework)); err != nil {
+		service.logger.Warn("could not send the framework line", "error", err)
+	}
+	return nil
+}
+
+// askToSignForFramework asks the one question. Only a person can agree to sign again: without one (no prompter, an
+// answers file, an input that is closed) the answer is no. A turn the person interrupts keeps its own error.
+func askToSignForFramework(ctx context.Context, prompter types.Prompter, signedFramework string, configFramework string) (bool, error) {
+	if !asksPerson(prompter) {
 		return false, nil
 	}
 	answer, err := prompter.Ask(sharedmodels.Question{
@@ -157,10 +229,20 @@ func askToSignForFramework(prompter types.Prompter, signedFramework string, conf
 		Why:     frameworkChangeQuestionWhy,
 		Default: sharedmodels.ConfirmAnswerNo,
 	})
+	var inputClosedError *sharederrors.ErrPromptInputClosed
+	if errors.As(err, &inputClosedError) && ctx.Err() == nil {
+		return false, nil
+	}
 	if err != nil {
 		return false, err
 	}
 	return len(answer.Values) == 1 && answer.Values[0] == sharedmodels.ConfirmAnswerYes, nil
+}
+
+// asksPerson reports whether a person reads the prompter's questions. A prompter that does not say so has none.
+func asksPerson(prompter types.Prompter) bool {
+	personPrompter, saysWhoAnswers := prompter.(types.PersonPrompter)
+	return saysWhoAnswers && personPrompter.AsksPerson()
 }
 
 // signForFramework starts intake again (this makes every later phase stale), then saves the contract with its new

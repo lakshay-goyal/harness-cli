@@ -98,12 +98,16 @@ type App struct {
 	ToolGateService      types.ToolGateService
 	// FrameworkChangeService notices a framework edited in config.json after signing (feature 012, S01).
 	FrameworkChangeService types.FrameworkChangeService
-	SecretScanner          types.SecretScanner       // S13
-	SpecLintService        types.SpecLintService     // S12
-	RecipeService          types.RecipeService       // S14
-	ProcessRunner          types.ProcessRunner       // S18
-	CoreAdapter            types.ClosableCoreAdapter // S17; never nil
-	JudgeAdapter           types.JudgeAdapter        // S18; never nil
+	// uncheckedPhaseService and updateDeployService never check the framework: `forge update` checks it once before it
+	// touches live, and the version that ran before must always come back (D38).
+	uncheckedPhaseService types.PhaseService
+	updateDeployService   types.DeployService
+	SecretScanner         types.SecretScanner       // S13
+	SpecLintService       types.SpecLintService     // S12
+	RecipeService         types.RecipeService       // S14
+	ProcessRunner         types.ProcessRunner       // S18
+	CoreAdapter           types.ClosableCoreAdapter // S17; never nil
+	JudgeAdapter          types.JudgeAdapter        // S18; never nil
 	// Wave 3.
 	CostService              types.CostService      // S22
 	SlotEngine               types.SlotEngine       // S25
@@ -285,6 +289,7 @@ func addForgeAgentService(application *App, builtRepositories RepositorySet, for
 		BuildService: application.BuildService, SecretEnvFileService: application.SecretEnvFileService,
 		FixLoopService: application.FixLoopService, SimulationService: application.SimulationService,
 		AcceptanceService: application.AcceptanceService, ReportRenderService: application.ReportRenderService,
+		RunQueryService:    application.RunQueryService,
 		SavedAnswerService: application.SavedAnswerService, ConfigService: application.ConfigService,
 		MemoryService: memoryService, Logger: application.Logger,
 		FrameworkChangeService: application.FrameworkChangeService,
@@ -542,8 +547,9 @@ func addFrameworkCheck(application *App, builtRepositories RepositorySet) {
 	application.FrameworkChangeService = intake.NewFrameworkChangeService(types.IntakeDependencies{
 		PhaseService: application.PhaseService, IntentService: application.IntentService,
 		IntentRepository: builtRepositories.intentRepository, EventSink: application.EventLogService,
-		Config: application.ConfigService,
+		Config: application.ConfigService, SpecRepository: builtRepositories.specRepository,
 	}, application.Logger, application.CurrentTime)
+	application.uncheckedPhaseService = application.PhaseService
 	application.PhaseService = intake.NewFrameworkCheckedPhaseService(application.PhaseService, application.FrameworkChangeService)
 }
 
@@ -947,6 +953,7 @@ func newGapDependencies(application *App, builtRepositories RepositorySet) types
 		PhaseService: application.PhaseService, IntentService: application.IntentService,
 		ResearchRepository: builtRepositories.researchRepository, ProfileService: application.ProfileService,
 		CoreAdapter: application.CoreAdapter, EventSink: application.EventLogService,
+		FrameworkChangeService: application.FrameworkChangeService,
 	}
 }
 
@@ -964,6 +971,7 @@ func newDesignDependencies(application *App, builtRepositories RepositorySet,
 		SpecReviewService: application.SpecReviewService, CostService: application.CostService,
 		DesignScoringService: application.DesignScoringService, WorkingDirectory: application.AbsoluteProjectDirectory,
 		Logger: application.Logger, Clock: application.CurrentTime, RandomSource: rand.Reader,
+		FrameworkChangeService: application.FrameworkChangeService,
 	}
 }
 
@@ -1073,9 +1081,10 @@ func addDeployServices(application *App, builtRepositories RepositorySet, forgeF
 	deployConfig, err := config.LoadDeployConfig()
 	if err != nil {
 		application.DeployService = UnavailableDeployService{Reason: err} // fail on first use, not at start-up
-		return nil                                                        //nolint:nilerr // a bad deploy setting must not stop start-up: the stand-in reports it on first use
+		application.updateDeployService = application.DeployService
+		return nil //nolint:nilerr // a bad deploy setting must not stop start-up: the stand-in reports it on first use
 	}
-	application.DeployService = deploy.NewDeployService(types.DeployDependencies{
+	dependencies := types.DeployDependencies{
 		PhaseService: application.PhaseService, IntentService: application.IntentService,
 		SpecService: application.SpecService, ApprovalService: application.ApprovalService,
 		DeploymentRepository: builtRepositories.deploymentRepository, RunRepository: builtRepositories.runRepository,
@@ -1088,7 +1097,11 @@ func addDeployServices(application *App, builtRepositories RepositorySet, forgeF
 		LoginService: application.LoginService, SecretEnvFileService: application.SecretEnvFileService,
 		FrameworkChangeService: application.FrameworkChangeService,
 		Logger:                 application.Logger, CurrentTime: application.CurrentTime, RandomSource: rand.Reader,
-	}, NewDeploySettings(deployConfig, application.NodeConfig, application.PythonConfig, forgeDirectory, projectDirectory))
+	}
+	settings := NewDeploySettings(deployConfig, application.NodeConfig, application.PythonConfig, forgeDirectory, projectDirectory)
+	application.DeployService = deploy.NewDeployService(dependencies, settings)
+	dependencies.PhaseService, dependencies.FrameworkChangeService = application.uncheckedPhaseService, nil
+	application.updateDeployService = deploy.NewDeployService(dependencies, settings)
 	return nil
 }
 
@@ -1504,8 +1517,9 @@ func NewUpdateDependencies(application *App, builtRepositories RepositorySet,
 	forgeFileStore types.FileStore) types.UpdateDependencies {
 	return types.UpdateDependencies{
 		PhaseService: application.PhaseService, SpecService: application.SpecService,
-		DeploymentRepository: builtRepositories.deploymentRepository, DeployService: application.DeployService,
-		VersionService: application.VersionService, VersionRepository: builtRepositories.versionRepository,
+		DeploymentRepository: builtRepositories.deploymentRepository, DeployService: application.updateDeployService,
+		FrameworkChangeService: application.FrameworkChangeService,
+		VersionService:         application.VersionService, VersionRepository: builtRepositories.versionRepository,
 		SpecDiffService: application.SpecDiffService, MonitorService: application.MonitorService,
 		RegressionFixtureRepository: builtRepositories.regressionFixtureRepository,
 		LockRepository:              builtRepositories.lockRepository,

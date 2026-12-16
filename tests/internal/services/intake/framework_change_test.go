@@ -25,6 +25,9 @@ func (prompter *frameworkChangePrompter) Ask(question sharedmodels.Question) (sh
 	return sharedmodels.Answer{QuestionID: question.ID, Values: []string{prompter.answer}}, nil
 }
 
+// AsksPerson says the scripted answers stand for a person at the screen.
+func (prompter *frameworkChangePrompter) AsksPerson() bool { return true }
+
 // newFrameworkChangeService builds the service that compares config.json with the signed target.
 func newFrameworkChangeService(harness *intakeTestHarness) types.FrameworkChangeService {
 	return intake.NewFrameworkChangeService(types.IntakeDependencies{

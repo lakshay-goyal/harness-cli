@@ -5,9 +5,18 @@ import (
 	"errors"
 	"reflect"
 	"testing"
+	"time"
+
+	intake "harness_cli/internal/services/intake"
+	shared "harness_cli/internal/services/shared"
+	"harness_cli/internal/types"
 
 	"harness_cli/internal/apperrors/sharederrors"
 	"harness_cli/internal/models/deploymodels"
+	"harness_cli/internal/models/intakemodels"
+	"harness_cli/internal/models/sharedmodels"
+	"harness_cli/internal/repositories/designrepositories"
+	"harness_cli/internal/repositories/sharedrepositories"
 	"harness_cli/internal/testutil"
 )
 
@@ -37,7 +46,8 @@ func TestDeployStopsWhenTheFrameworkDoesNotMatch(t *testing.T) {
 	}
 }
 
-// T6: a scheduled run has nobody to ask: it stops with exit 6 before it takes the lock or records anything.
+// T6 and m4: a scheduled run has nobody to ask: it stops with exit 6 before it takes the lock. It leaves one refused
+// entry with the reason in the run index, so status and monitor can show it, and changes no other file.
 func TestAScheduledRunStopsAndChangesNothingWhenTheFrameworkDoesNotMatch(t *testing.T) {
 	fixture := deployDueFixture(t)
 	changeService := &testutil.FakeFrameworkChangeService{CheckError: sharederrors.NewErrFrameworkMismatch("n8n", "crewai")}
@@ -47,13 +57,152 @@ func TestAScheduledRunStopsAndChangesNothingWhenTheFrameworkDoesNotMatch(t *test
 	_, err := fixture.build().StartRun(context.Background(), true)
 
 	requireFrameworkMismatch(t, err, changeService)
-	if entries := fixture.indexEntries(t); len(entries) != 0 {
-		t.Errorf("recorded runs %+v, want none", entries)
-	}
+	requireOneRefusedRun(t, fixture, err)
 	if fixture.runLock.releaseCalls != 0 {
 		t.Error("the run lock was taken")
 	}
 	if after := *fixture.savedDeployment(t); !reflect.DeepEqual(after, deploymentBefore) {
 		t.Errorf("deployment.json changed: %+v", after)
 	}
+}
+
+// requireOneRefusedRun checks that the run index holds exactly one run: refused, scheduled, with the error's code and text.
+func requireOneRefusedRun(t *testing.T, fixture *deployServiceFixture, cause error) {
+	t.Helper()
+	entries := fixture.indexEntries(t)
+	if len(entries) != 1 {
+		t.Fatalf("recorded %d runs (%+v), want 1", len(entries), entries)
+	}
+	entry := entries[0]
+	if entry.Status != deploymodels.RunStatusRefused || entry.Trigger != deploymodels.RunTriggerSchedule ||
+		entry.ErrorCode != "framework_mismatch" || entry.Reason != cause.Error() || entry.FinishedAt == nil {
+		t.Errorf("recorded %+v, want a refused scheduled run with the reason", entry)
+	}
+}
+
+// m4: the scheduler calls Forge every minute and a fire time stays due for five minutes. It is recorded once; the next
+// fire time is recorded again.
+func TestAStoppedFireTimeIsRecordedOnce(t *testing.T) {
+	fixture := deployDueFixture(t)
+	fixture.frameworkChangeService = &testutil.FakeFrameworkChangeService{CheckError: sharederrors.NewErrFrameworkMismatch("n8n", "crewai")}
+	deployService := fixture.build()
+
+	_, firstError := deployService.StartRun(context.Background(), true)
+	fixture.clock.now = fixture.clock.now.Add(time.Minute)
+	_, secondError := deployService.StartRun(context.Background(), true)
+
+	if firstError == nil || secondError == nil {
+		t.Fatalf("errors = %v and %v, want both ticks stopped", firstError, secondError)
+	}
+	requireOneRefusedRun(t, fixture, firstError)
+	fixture.clock.now = fixture.clock.now.AddDate(0, 0, 7)
+	if _, err := deployService.StartRun(context.Background(), true); err == nil || len(fixture.indexEntries(t)) != 2 {
+		t.Errorf("err = %v, recorded %d runs; want the next fire time recorded too", err, len(fixture.indexEntries(t)))
+	}
+}
+
+// A run the user starts shows its error on the screen, so it records nothing.
+func TestAStoppedManualRunRecordsNothing(t *testing.T) {
+	fixture := deployDueFixture(t)
+	changeService := &testutil.FakeFrameworkChangeService{CheckError: sharederrors.NewErrFrameworkMismatch("n8n", "crewai")}
+	fixture.frameworkChangeService = changeService
+
+	_, err := fixture.build().StartRun(context.Background(), false)
+
+	requireFrameworkMismatch(t, err, changeService)
+	if entries := fixture.indexEntries(t); len(entries) != 0 {
+		t.Errorf("recorded %+v, want nothing", entries)
+	}
+}
+
+// m7: deploy refuses a spec.yaml for another target before it looks for the product.
+func TestDeployRefusesASpecForAnotherTarget(t *testing.T) {
+	fixture := newDeployServiceFixture(t)
+	specError := sharederrors.NewErrSpecTargetMismatch(nil, nil)
+	fixture.frameworkChangeService = &testutil.FakeFrameworkChangeService{SpecError: specError}
+
+	_, err := fixture.build().Deploy(context.Background(), deploymodels.DeployTargetLocalCron)
+
+	if !errors.Is(err, specError) || fixture.deploymentFileExists(t) {
+		t.Errorf("err = %v, deployed = %v; want the spec error and nothing deployed", err, fixture.deploymentFileExists(t))
+	}
+}
+
+// M3: the deploy service of `forge update` has no check and deploys the product the spec is for, also when the
+// contract was signed again for another framework while the canary ran.
+func TestDeployWithoutACheckUsesTheFrameworkOfTheSpec(t *testing.T) {
+	fixture := newDeployServiceFixture(t)
+	deployPickFramework(t, fixture, "langgraph", "main.py")
+	fixture.processRunner.paths["python3"] = deployTestPythonPath
+	fixture.specService.spec.Target = &sharedmodels.ProductTarget{Framework: "langgraph", Hosting: sharedmodels.HostingThisComputer}
+	fixture.intentService.intent.Target = &sharedmodels.ProductTarget{Framework: "crewai", Hosting: sharedmodels.HostingThisComputer}
+
+	deployment, err := fixture.build().Deploy(context.Background(), deploymodels.DeployTargetLocalCron)
+
+	if err != nil || deployment.Framework != "langgraph" {
+		t.Errorf("deployment = %+v, err = %v; want the langgraph product", deployment, err)
+	}
+}
+
+// The other tests use a fake check. This one runs the real one on the same contract and config.json, so a deploy or a
+// run that stops calling it is noticed.
+func TestDeployAndRunWithTheRealFrameworkCheck(t *testing.T) {
+	fixture := deployDueFixture(t)
+	configRepository := sharedrepositories.NewProjectConfigRepository(fixture.forgeStore)
+	configService := shared.NewProjectConfigService(configRepository, testutil.DiscardLogger(), fixture.clock.currentTime)
+	deployPickFramework(t, fixture, "langgraph", "main.py")
+	fixture.processRunner.paths["python3"] = deployTestPythonPath
+	signTestIntentForLanggraph(t, fixture)
+	fixture.frameworkChangeService = intake.NewFrameworkChangeService(types.IntakeDependencies{
+		PhaseService: fixture.phaseService, IntentService: fixture.intentService, Config: configService,
+		EventSink: &testutil.RecordingEventSink{}, SpecRepository: designrepositories.NewSpecRepository(fixture.forgeStore),
+	}, testutil.DiscardLogger(), fixture.clock.currentTime)
+	if err := configService.SetPreferences(map[string]string{"framework": "crewai"}); err != nil {
+		t.Fatalf("could not edit config.json: %v", err)
+	}
+	deployService := fixture.build()
+
+	_, runError := deployService.StartRun(context.Background(), true)
+
+	var mismatchError *sharederrors.ErrFrameworkMismatch
+	if !errors.As(runError, &mismatchError) {
+		t.Fatalf("run: err = %v, want ErrFrameworkMismatch", runError)
+	}
+	requireOneRefusedRun(t, fixture, runError)
+
+	if _, err := deployService.Undeploy(context.Background()); err != nil {
+		t.Fatalf("could not undeploy: %v", err)
+	}
+	_, deployError := deployService.Deploy(context.Background(), deploymodels.DeployTargetLocalCron)
+	if !errors.As(deployError, &mismatchError) {
+		t.Errorf("deploy: err = %v, want ErrFrameworkMismatch", deployError)
+	}
+
+	// The same deploy passes the check as soon as config.json names the signed framework again.
+	config, err := configService.LoadConfig()
+	if err != nil {
+		t.Fatalf("could not load config.json: %v", err)
+	}
+	config.Framework = "langgraph"
+	if err := configRepository.SaveProjectConfig(config); err != nil {
+		t.Fatalf("could not set config.json back: %v", err)
+	}
+	deployment, err := deployService.Deploy(context.Background(), deploymodels.DeployTargetLocalCron)
+	if err != nil || deployment.Framework != "langgraph" {
+		t.Errorf("deploy with the signed framework: deployment = %+v, err = %v", deployment, err)
+	}
+}
+
+// signTestIntentForLanggraph gives the fixture's contract and spec a langgraph target and a signature over the content.
+func signTestIntentForLanggraph(t *testing.T, fixture *deployServiceFixture) {
+	t.Helper()
+	intent := fixture.intentService.intent
+	intent.Target = &sharedmodels.ProductTarget{Framework: "langgraph", Hosting: sharedmodels.HostingThisComputer}
+	intent.Signature = nil
+	contentHash, err := fixture.intentService.IntentHash(intent)
+	if err != nil {
+		t.Fatalf("could not hash the contract: %v", err)
+	}
+	intent.Signature = &intakemodels.IntentSignature{SignedBy: "user", ContentHash: contentHash}
+	fixture.specService.spec.Target = intent.Target
 }

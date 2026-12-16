@@ -77,7 +77,7 @@ func registerInternalCommands(rootCommand *cobra.Command, application *app.App) 
 	rootCommand.AddCommand(
 		sharedcommands.NewVersionCommand(),
 		sharedcommands.NewInitCommand(application.ProjectService),
-		sharedcommands.NewStatusCommand(application.ProjectService),
+		sharedcommands.NewStatusCommandWithRuns(application.ProjectService, application.RunQueryService),
 		intentCommand,
 		designcommands.NewSpecCommand(application.SpecService),
 		designcommands.NewLintCommand(application.SpecLintService),

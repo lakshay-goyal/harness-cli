@@ -20,14 +20,25 @@ func NewFrameworkCheckedPhaseService(inner types.PhaseService, frameworkChangeSe
 	return &frameworkCheckedPhaseService{PhaseService: inner, frameworkChangeService: frameworkChangeService}
 }
 
-// StartPhase checks the framework, starts the phase and says which framework it works for. Nobody is asked here:
-// a caller with a person asks before it starts the stage. Intake writes the contract, so it is not checked.
+// worksFromTheSpec reports whether the stage reads spec.yaml. Research and design run before the new spec exists.
+func worksFromTheSpec(phase sharedmodels.ProjectPhase) bool {
+	return phase != sharedmodels.PhaseResearch && phase != sharedmodels.PhaseDesign
+}
+
+// StartPhase checks the framework, and for a stage that works from the spec also the spec's target. Then it starts
+// the phase and says which framework it works for. Nobody is asked here: a caller with a person asks before it starts
+// the stage. Intake writes the contract, so it is not checked.
 func (service *frameworkCheckedPhaseService) StartPhase(phase sharedmodels.ProjectPhase) error {
 	if phase == sharedmodels.PhaseIntake {
 		return service.PhaseService.StartPhase(phase)
 	}
 	if err := service.frameworkChangeService.CheckFrameworkBeforeStage(context.Background(), nil); err != nil {
 		return err
+	}
+	if worksFromTheSpec(phase) {
+		if err := service.frameworkChangeService.CheckSpecTarget(); err != nil {
+			return err
+		}
 	}
 	if err := service.PhaseService.StartPhase(phase); err != nil {
 		return err
