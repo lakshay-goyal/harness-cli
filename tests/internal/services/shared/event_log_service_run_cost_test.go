@@ -1,0 +1,127 @@
+package shared_test
+
+import (
+	"encoding/json"
+	"testing"
+
+	shared "harness_cli/internal/services/shared"
+	"harness_cli/internal/storage"
+	"harness_cli/internal/testutil"
+	"harness_cli/internal/types"
+)
+
+func floatPointer(value float64) *float64 { return &value }
+
+// T1: a resumed run with a priced source adds its own run cost to the build total, not the difference of SDK totals.
+func TestRunFinishedWithACostSourceAddsTheRunCostAsItIs(t *testing.T) {
+	fileStore := storage.NewMemoryFileStore()
+	seedSessionRecord(t, fileStore, "a", 0.4703936)
+	recorder := &testutil.RecordingBuildCostRecorder{}
+	service := newTestEventLogService(fileStore, recorder, shared.NewPassThroughEventRedactor())
+	data := legalRunFinishedData()
+	data.SessionID = "a-lint-repair"
+	data.ResumedFromSessionID = "a"
+	data.RunCostUSD = floatPointer(0.629404)
+	data.SessionCostUSD = floatPointer(1.0997976)
+	data.Usage = types.Usage{
+		Model: "claude-opus-5-5", CostUSD: 0.629404, CostSource: "claude_list_price", SessionCostUSD: 1.0997976,
+		SessionModels: []types.SessionModelUsage{{Model: "claude-opus-5-5", InputTokens: 122014, OutputTokens: 29965, CacheReadTokens: 62208}},
+	}
+
+	err := service.Emit(runFinishedEvent(t, data))
+
+	if err != nil {
+		t.Fatalf("expected no error, got %v", err)
+	}
+	if !costsAreClose(recorder.AddedCostsUSD, []float64{0.629404}) {
+		t.Errorf("expected the run cost 0.629404 added, got %v", recorder.AddedCostsUSD)
+	}
+	savedRecord, err := service.FindSession("a-lint-repair")
+	if err != nil {
+		t.Fatalf("expected the session record, got %v", err)
+	}
+	requireCostClose(t, "saved session cost", 1.0997976, savedRecord.SessionCostUSD)
+	if len(savedRecord.SessionModels) != 1 || savedRecord.SessionModels[0].InputTokens != 122014 {
+		t.Errorf("expected the session models saved, got %+v", savedRecord.SessionModels)
+	}
+}
+
+// T2: an unknown cost adds nothing to the build cost in USD, adds its tokens to the unknown total,
+// and stores run_cost_usd and session_cost_usd as null in the event.
+func TestRunFinishedWithAnUnknownCostCountsTokensAndStoresNull(t *testing.T) {
+	fileStore := storage.NewMemoryFileStore()
+	recorder := &testutil.RecordingBuildCostRecorder{}
+	service := newTestEventLogService(fileStore, recorder, shared.NewPassThroughEventRedactor())
+	data := legalRunFinishedData()
+	data.Usage = types.Usage{Model: "mystery/model", InputTokens: 1200, OutputTokens: 300, CacheReadTokens: 500, CostSource: "unknown"}
+
+	err := service.Emit(runFinishedEvent(t, data))
+
+	if err != nil {
+		t.Fatalf("expected no error, got %v", err)
+	}
+	if len(recorder.AddedCostsUSD) != 0 {
+		t.Errorf("expected no USD added, got %v", recorder.AddedCostsUSD)
+	}
+	if len(recorder.UnknownCostTokens) != 1 || recorder.UnknownCostTokens[0] != 2000 {
+		t.Errorf("expected 2000 unknown tokens recorded once, got %v", recorder.UnknownCostTokens)
+	}
+	storedData := decodeDataObject(t, decodeEventLine(t, readEventLogLines(t, fileStore)[0]).Data)
+	for _, key := range []string{"run_cost_usd", "session_cost_usd"} {
+		value, present := storedData[key]
+		if !present || value != nil {
+			t.Errorf("expected %s stored as null, got %v (present %v)", key, value, present)
+		}
+	}
+}
+
+// T2: a failed record of unknown tokens is reported, like a failed record of USD.
+func TestRunFinishedReportsAFailureToRecordUnknownTokens(t *testing.T) {
+	recorder := &testutil.RecordingBuildCostRecorder{UnknownCostErr: testutil.ErrDiskFull}
+	service := newTestEventLogService(storage.NewMemoryFileStore(), recorder, shared.NewPassThroughEventRedactor())
+	data := legalRunFinishedData()
+	data.Usage = types.Usage{Model: "mystery/model", InputTokens: 10, CostSource: "unknown"}
+
+	err := service.Emit(runFinishedEvent(t, data))
+
+	if err == nil {
+		t.Fatal("expected an error when the unknown tokens cannot be recorded")
+	}
+}
+
+// T6: a usage with a blank source (an old event) keeps the old rule: cumulative totals are differenced,
+// and no unknown tokens are recorded.
+func TestRunFinishedWithABlankCostSourceKeepsTheOldRule(t *testing.T) {
+	fileStore := storage.NewMemoryFileStore()
+	seedSessionRecord(t, fileStore, "sess-p", 0.30)
+	recorder := &testutil.RecordingBuildCostRecorder{}
+	service := newTestEventLogService(fileStore, recorder, shared.NewPassThroughEventRedactor())
+	data := legalRunFinishedData()
+	data.SessionID = "sess-q"
+	data.ResumedFromSessionID = "sess-p"
+	data.Usage.CostUSD = 0.45
+
+	err := service.Emit(runFinishedEvent(t, data))
+
+	if err != nil {
+		t.Fatalf("expected no error, got %v", err)
+	}
+	if !costsAreClose(recorder.AddedCostsUSD, []float64{0.15}) || len(recorder.UnknownCostTokens) != 0 {
+		t.Errorf("expected 0.15 added and no unknown tokens, got %v and %v", recorder.AddedCostsUSD, recorder.UnknownCostTokens)
+	}
+}
+
+// T6: an old run_finished payload (no cost_source, no run_cost_usd) still decodes, with the new fields empty.
+func TestOldRunFinishedDataDecodesWithEmptyCostFields(t *testing.T) {
+	oldJSON := `{"profile_name":"researcher","session_id":"s","stop_reason":"completed","num_turns":3,"usage":{"model":"claude-opus-5-5","input_tokens":1,"output_tokens":2,"cache_read_tokens":0,"cache_write_tokens":0,"cost_usd":0.5}}`
+
+	var data types.RunFinishedData
+	err := json.Unmarshal([]byte(oldJSON), &data)
+
+	if err != nil {
+		t.Fatalf("expected the old payload to decode, got %v", err)
+	}
+	if data.Usage.CostSource != "" || data.RunCostUSD != nil || data.SessionCostUSD != nil || data.Usage.CostUSD != 0.5 {
+		t.Errorf("expected empty new fields and the old cost kept, got %+v", data)
+	}
+}
