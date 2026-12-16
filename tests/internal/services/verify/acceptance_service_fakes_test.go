@@ -189,6 +189,8 @@ type acceptanceSetup struct {
 	prompter    *acceptanceScriptedPrompter
 	logBuffer   *bytes.Buffer
 	service     types.AcceptanceService
+	// frameworkChangeService checks the framework of a resumed acceptance; nil skips the check.
+	frameworkChangeService types.FrameworkChangeService
 }
 
 // newAcceptanceSetup builds the service on a memory store holding the default run (acceptanceDefaultOutputs).
@@ -218,6 +220,7 @@ func (setup *acceptanceSetup) rebuildService() {
 		simulaterepositories.NewSimulationOutputReader(setup.readerStore),
 		verifyrepositories.NewAcceptanceRepository(setup.labelStore),
 		acceptanceFakeScanner{},
+		setup.frameworkChangeService,
 		logger,
 		testutil.FixedClock(),
 	)

@@ -81,6 +81,9 @@ type FrameworkChangeService interface {
 	// CheckFrameworkBeforeStage compares config.json with the signed contract. When they differ it asks the prompter
 	// whether to sign again; a nil prompter means no person, and then it stops with ErrFrameworkMismatch.
 	CheckFrameworkBeforeStage(ctx context.Context, prompter Prompter) error
+	// CheckFrameworkBeforeRun compares only the frameworks of a deployed workflow: config.json, the signed contract and
+	// the one saved in deployment.json ("" = typescript). Nobody is asked: a difference stops the run.
+	CheckFrameworkBeforeRun(deployedFramework string) error
 	// CheckSpecTarget refuses a spec.yaml whose target is not the target of the signed contract. A missing or broken
 	// spec is not its business: the stage that needs the spec says so.
 	CheckSpecTarget() error

@@ -16,6 +16,7 @@ import (
 	"harness_cli/internal/apperrors/monitorerrors"
 	"harness_cli/internal/models/deploymodels"
 	"harness_cli/internal/models/designmodels"
+	"harness_cli/internal/models/intakemodels"
 	"harness_cli/internal/models/monitormodels"
 	"harness_cli/internal/models/sharedmodels"
 	"harness_cli/internal/models/verifymodels"
@@ -544,6 +545,7 @@ func (service *UpdateServiceImpl) startUpdateRun(draft monitormodels.UpdateRecor
 	record.Status = monitormodels.UpdateStatusPreparing
 	record.LiveSpecHash = live.deployment.SpecHash
 	record.DeployTarget = live.deployment.Target
+	record.LiveFramework = liveFrameworkOf(live.deployment)
 	record.Baseline = newUpdateWorkspace(baselineWorkspaceName, baselineWorkspaceRoot)
 	record.Candidate = newUpdateWorkspace(candidateWorkspaceName, candidateWorkspaceRoot)
 	record.StartedAt = now
@@ -551,6 +553,14 @@ func (service *UpdateServiceImpl) startUpdateRun(draft monitormodels.UpdateRecor
 		return nil, err
 	}
 	return &updateRun{record: &record, prompter: prompter, liveSpec: live.liveSpec}, nil
+}
+
+// liveFrameworkOf is the framework the live version runs on; deployment.json saves typescript as a blank name.
+func liveFrameworkOf(deployment *deploymodels.Deployment) string {
+	if deployment.Framework == "" {
+		return intakemodels.FrameworkTypeScript
+	}
+	return deployment.Framework
 }
 
 // newUpdateID makes "upd-<UTC yyyymmddThhmmss>-<6 hex>" from the time and three random bytes (R07).
@@ -1296,12 +1306,12 @@ func (service *UpdateServiceImpl) recoverLive(ctx context.Context, run *updateRu
 }
 
 // restoreBaseline mirrors the baseline into the live folders (deleting the candidate's extra node folders) and
-// deploys it again. Any failure leaves the update recovery_failed (R29).
+// deploys it again with the framework it ran on. Any failure leaves the update recovery_failed (R29).
 func (service *UpdateServiceImpl) restoreBaseline(ctx context.Context, record *monitormodels.UpdateRecord, baselineNodeIDs []string, candidateNodeIDs []string) error {
 	if err := service.Dependencies.WorkspaceRepository.InstallIntoLive(record.Baseline, baselineNodeIDs, candidateNodeIDs, ""); err != nil {
 		return service.markRecoveryFailed(record, updateStepRestore, err)
 	}
-	if _, err := service.Dependencies.DeployService.Deploy(ctx, record.DeployTarget); err != nil {
+	if _, err := service.Dependencies.DeployService.RestoreDeployment(ctx, record.DeployTarget, record.LiveFramework); err != nil {
 		return service.markRecoveryFailed(record, updateStepRedeploy, err)
 	}
 	return nil

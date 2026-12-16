@@ -90,6 +90,68 @@ func CheckFramework(ctx context.Context, changeService types.FrameworkChangeServ
 	return changeService.CheckFrameworkBeforeStage(ctx, prompter)
 }
 
+// CheckFrameworkBeforeRun stops a run of the deployed workflow when config.json, the signed contract and the deployment
+// record do not name one framework. An edit of another field of the contract never stops a live workflow (D43).
+func (service *frameworkChangeService) CheckFrameworkBeforeRun(deployedFramework string) error {
+	// 1. Load the signed contract. Without one there is nothing to compare: the run itself says what is missing.
+	intent, err := service.findSignedIntent()
+	if err != nil || intent == nil {
+		return err
+	}
+	// 2. A target deleted from the contract hides which framework was signed.
+	if err := service.guardTargetWasNotDeleted(intent); err != nil {
+		return err
+	}
+	// 3. Compare the three frameworks; an unknown name stops here too.
+	signedFramework, configFramework, err := service.loadBothFrameworks(intent)
+	if err != nil {
+		return err
+	}
+	if configFramework != "" && configFramework != signedFramework {
+		return sharederrors.NewErrFrameworkMismatch(signedFramework, configFramework)
+	}
+	if deployedFramework == "" {
+		deployedFramework = intakemodels.FrameworkTypeScript
+	}
+	if deployedFramework != signedFramework {
+		return sharederrors.NewErrDeployedFrameworkMismatch(deployedFramework, signedFramework)
+	}
+	// 4. Nothing saved in config.json: go on with the signed framework and save it there again.
+	if configFramework == "" {
+		return service.writeFrameworkBackToConfig(signedFramework)
+	}
+	return nil
+}
+
+// guardTargetWasNotDeleted refuses a contract that was edited after signing and names no target, when the deployed spec
+// still names one. A project from before the target existed has none in its spec either; its edits are other fields.
+func (service *frameworkChangeService) guardTargetWasNotDeleted(intent *intakemodels.IntentContract) error {
+	if intent.Target != nil || service.intake.dependencies.SpecRepository == nil {
+		return nil
+	}
+	stillMatches, err := service.signatureStillMatches(intent)
+	if err != nil || stillMatches {
+		return err
+	}
+	spec, err := service.intake.dependencies.SpecRepository.FindSpec(designmodels.DefaultSpecPath)
+	if err != nil || spec.Target == nil {
+		return nil //nolint:nilerr // the run itself reports a missing or broken spec
+	}
+	return sharederrors.NewErrSignedTargetMissing(spec.Target.Framework)
+}
+
+// CheckFrameworkAndSpec runs the full check for a step that works from the spec but starts no phase. Nobody is asked. A
+// nil service means no check.
+func CheckFrameworkAndSpec(ctx context.Context, changeService types.FrameworkChangeService) error {
+	if changeService == nil {
+		return nil
+	}
+	if err := changeService.CheckFrameworkBeforeStage(ctx, nil); err != nil {
+		return err
+	}
+	return changeService.CheckSpecTarget()
+}
+
 // CheckSpecTarget refuses a spec.yaml whose target is not the signed one. Design copies the signed target into the spec,
 // so a difference is a hand edit, or a spec from before the contract was signed again.
 func (service *frameworkChangeService) CheckSpecTarget() error {

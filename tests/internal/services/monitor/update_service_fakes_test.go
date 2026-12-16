@@ -701,6 +701,7 @@ type updateFakeDeployService struct {
 	liveSpecAtUndeploy   []string
 	contextErrorsAtCall  []error
 	cancelOnUndeploy     context.CancelFunc
+	restoredFrameworks   []string // the framework of every RestoreDeployment call
 }
 
 // scriptedError returns the error of call number callNumber (1-based), or nil.
@@ -758,6 +759,11 @@ func (fakeDeploy *updateFakeDeployService) Deploy(ctx context.Context, target st
 	deployment := updateTestDeployment(deploymodels.DeploymentStatusCanary, specHash)
 	deployment.GoodCanaryRuns = 0
 	return deployment, fakeDeploy.deploymentRepository.SaveDeployment(deployment)
+}
+
+func (fakeDeploy *updateFakeDeployService) RestoreDeployment(ctx context.Context, target string, framework string) (*deploymodels.Deployment, error) {
+	fakeDeploy.restoredFrameworks = append(fakeDeploy.restoredFrameworks, framework)
+	return fakeDeploy.Deploy(ctx, target)
 }
 
 func (fakeDeploy *updateFakeDeployService) StartRun(ctx context.Context, scheduled bool) (deploymodels.RunOutcome, error) {
