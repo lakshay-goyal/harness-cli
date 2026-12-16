@@ -352,6 +352,8 @@ def test_an_llm_node_sends_the_built_prompt_with_its_schema_and_returns_the_json
     assert request.model is None
     assert request.output_schema == schema
     assert read_trace(state, RUN_ID)[-1]["output"] == {"subject": "Hi"}
+    # A product has no price list, so the cost is unknown and the tokens of the call are kept.
+    assert (read_trace(state, RUN_ID)[-1]["cost_source"], read_trace(state, RUN_ID)[-1]["tokens"]) == ("unknown", 2)
 
 
 def test_a_store_node_remembers_keys_across_runs(tmp_path, clock):

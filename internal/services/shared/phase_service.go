@@ -195,6 +195,22 @@ func (service *phaseService) AddBuildCost(costUSD float64) error {
 	return service.saveState(state, service.currentTime())
 }
 
+// AddUnknownCostTokens adds the tokens of a run whose price is unknown. The build cost in dollars stays as it is.
+func (service *phaseService) AddUnknownCostTokens(tokens int) error {
+	// 1. The count must be 0 or more.
+	if err := guardValidTokenCount(tokens); err != nil {
+		return err
+	}
+
+	// 2. Load the project and save the new total.
+	state, err := service.loadExistingState()
+	if err != nil {
+		return err
+	}
+	state.UnknownCostTokens += tokens
+	return service.saveState(state, service.currentTime())
+}
+
 // AppendAudit adds a decision made by another part of Forge (for example a gap override) to the audit log.
 func (service *phaseService) AppendAudit(entry sharedmodels.AuditEntry) error {
 	// 1. An entry needs a kind and an author.

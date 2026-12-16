@@ -8,6 +8,7 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
+	"reflect"
 	"strings"
 	"testing"
 	"time"
@@ -249,7 +250,7 @@ func TestCodexJudgeReturnsVerdictAndSummedUsage(t *testing.T) {
 		t.Errorf("unexpected result: %+v", result)
 	}
 	expectedUsage := types.Usage{Model: "codex-default", InputTokens: 2500, CacheReadTokens: 100, OutputTokens: 320, CostUSD: 0}
-	if result.Usage != expectedUsage {
+	if !reflect.DeepEqual(result.Usage, expectedUsage) {
 		t.Errorf("expected usage %+v, got %+v", expectedUsage, result.Usage)
 	}
 }

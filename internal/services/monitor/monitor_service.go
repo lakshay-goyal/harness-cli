@@ -431,7 +431,7 @@ func monitorFinishedRuns(runs []deploymodels.RunIndexEntry) []deploymodels.RunIn
 // read makes the check unknown, naming the run, and the other checks go on.
 func (service *monitorService) checkLLMCost(runs []deploymodels.RunIndexEntry, intent *intakemodels.IntentContract, now time.Time,
 	spansByRunID map[string][]deploymodels.TraceSpan) monitormodels.MonitorCheck {
-	monthToDateUSD, unreadableRunID, err := service.monthToDateCost(runs, now, spansByRunID)
+	monthCost, unreadableRunID, err := service.monthToDateCost(runs, now, spansByRunID)
 	if err != nil {
 		// Start from the budget check so the threshold text is the same, then say why there is no value.
 		check := CheckLLMCost(0, intent.Budget.LLMUSDPerMonth, now, service.thresholds)
@@ -440,29 +440,53 @@ func (service *monitorService) checkLLMCost(runs []deploymodels.RunIndexEntry, i
 		check.Message = fmt.Sprintf(monitorUnreadableTrace, unreadableRunID, err)
 		return check
 	}
-	return CheckLLMCost(monthToDateUSD, intent.Budget.LLMUSDPerMonth, now, service.thresholds)
+	check := CheckLLMCost(monthCost.knownUSD, intent.Budget.LLMUSDPerMonth, now, service.thresholds)
+	if monthCost.unknownTokens == 0 && !monthCost.hasCallsWithoutTokens {
+		return check
+	}
+	return checkUnknownLLMCost(check, monthCost, intent.Budget.LLMUSDPerMonth, service.settings.HighestPricePerMillionUSD)
 }
 
-// monthToDateCost sums cost_usd of every span of every run started in now's UTC month. The runs are already
-// the runs since the deployment. A cost that is negative, NaN or infinite is ignored (E14).
-func (service *monitorService) monthToDateCost(runs []deploymodels.RunIndexEntry, now time.Time, spansByRunID map[string][]deploymodels.TraceSpan) (float64, string, error) {
+// monitorMonthCost is this month's LLM spend: the known dollars, and the model calls nobody knows the price of.
+type monitorMonthCost struct {
+	knownUSD      float64
+	unknownTokens int
+	// hasCallsWithoutTokens is set when a framework reported neither a price nor a token count.
+	hasCallsWithoutTokens bool
+}
+
+// monthToDateCost adds up the cost of every span of every run started in now's UTC month. The runs are already
+// the runs since the deployment. A cost that is negative, NaN or infinite is ignored (E14). A span whose price is
+// unknown adds its tokens, never $0.
+func (service *monitorService) monthToDateCost(runs []deploymodels.RunIndexEntry, now time.Time, spansByRunID map[string][]deploymodels.TraceSpan) (monitorMonthCost, string, error) {
 	monthStart := time.Date(now.Year(), now.Month(), 1, 0, 0, 0, 0, time.UTC)
-	totalUSD := 0.0
+	monthCost := monitorMonthCost{}
 	for _, run := range runs {
 		if run.StartedAt.Before(monthStart) {
 			continue
 		}
 		spans, err := service.traceSpans(spansByRunID, run.RunID)
 		if err != nil {
-			return 0, run.RunID, err
+			return monitorMonthCost{}, run.RunID, err
 		}
 		for _, span := range spans {
-			if span.CostUSD >= 0 && !math.IsInf(span.CostUSD, 1) {
-				totalUSD += span.CostUSD
-			}
+			monthCost = addSpanCost(monthCost, span)
 		}
 	}
-	return totalUSD, "", nil
+	return monthCost, "", nil
+}
+
+// addSpanCost adds one span to the month's cost.
+func addSpanCost(monthCost monitorMonthCost, span deploymodels.TraceSpan) monitorMonthCost {
+	if span.CostSource == types.CostSourceUnknown {
+		monthCost.unknownTokens += max(0, span.Tokens)
+		monthCost.hasCallsWithoutTokens = monthCost.hasCallsWithoutTokens || span.Tokens <= 0
+		return monthCost
+	}
+	if span.CostUSD >= 0 && !math.IsInf(span.CostUSD, 1) {
+		monthCost.knownUSD += span.CostUSD
+	}
+	return monthCost
 }
 
 // monitorDriftSample is one sampled production output sent to the judge.

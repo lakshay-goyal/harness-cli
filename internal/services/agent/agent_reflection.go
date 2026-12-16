@@ -112,9 +112,7 @@ func (service *AgentServiceImpl) requestReflection(ctx context.Context, session 
 		service.dependencies.Logger.Error("the reflection call failed", "model", session.Model, "error", err)
 		return reflectionAnswer{}, agenterrors.NewErrReflectionFailed(err)
 	}
-	session.Usage.PromptTokens += response.Usage.PromptTokens
-	session.Usage.CompletionTokens += response.Usage.CompletionTokens
-	session.Usage.CostUSD += response.Usage.CostUSD
+	addCallToSessionUsage(session, response.Usage)
 	answer, err := decodeReflectionAnswer(response.Message.Content)
 	if err != nil {
 		service.dependencies.Logger.Error("the reflection answer could not be read", "error", err)

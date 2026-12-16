@@ -26,13 +26,20 @@ const projectionWindow = 720 * time.Hour
 const costTokensPerPricedUnit = 1000000.0
 
 type costService struct {
-	priceTable sharedmodels.PriceTable
-	clock      func() time.Time
+	priceTable  sharedmodels.PriceTable
+	modelPrices types.ModelPriceLookup // nil means only the embedded price table is used
+	clock       func() time.Time
 }
 
 // NewCostService decodes and checks the price table once. Pass assets.ModelPricesJSON in production.
 // A nil clock means the real clock.
 func NewCostService(pricingJSON []byte, clock func() time.Time) (types.CostService, error) {
+	return NewCostServiceWithModelPrices(pricingJSON, nil, clock)
+}
+
+// NewCostServiceWithModelPrices is NewCostService with the lookup that prices agent runs too, so a projection at design
+// time and the cost of a run use the same price. The table still gives the default model and the token estimates.
+func NewCostServiceWithModelPrices(pricingJSON []byte, modelPrices types.ModelPriceLookup, clock func() time.Time) (types.CostService, error) {
 	priceTable, err := decodePriceTable(pricingJSON)
 	if err != nil {
 		return nil, err
@@ -43,7 +50,7 @@ func NewCostService(pricingJSON []byte, clock func() time.Time) (types.CostServi
 	if clock == nil {
 		clock = time.Now
 	}
-	return &costService{priceTable: priceTable, clock: clock}, nil
+	return &costService{priceTable: priceTable, modelPrices: modelPrices, clock: clock}, nil
 }
 
 // PriceUsage turns the tokens of one usage into USD. It ignores usage.CostUSD.
@@ -53,7 +60,7 @@ func (service *costService) PriceUsage(usage types.Usage) (float64, error) {
 		return 0, err
 	}
 	// 2. Find the price of the model.
-	modelPrice, found := findModelPrice(service.priceTable, usage.Model)
+	modelPrice, found := service.findPrice(usage.Model)
 	if !found {
 		return 0, sharederrors.NewErrUnknownModelPrice(usage.Model, "", knownPriceNames(service.priceTable))
 	}
@@ -109,6 +116,18 @@ func (service *costService) ProjectMonthlyCost(spec *designmodels.WorkflowSpec, 
 	}, nil
 }
 
+// findPrice returns the list price of a model from the shared lookup, or from the embedded table without one.
+func (service *costService) findPrice(model string) (types.ModelListPrice, bool) {
+	if service.modelPrices != nil {
+		return service.modelPrices.FindModelPrice(model)
+	}
+	modelPrice, found := findModelPrice(service.priceTable, model)
+	if !found {
+		return types.ModelListPrice{}, false
+	}
+	return claudeListPrice(modelPrice), true
+}
+
 // decodePriceTable reads the JSON strictly: no unknown field and nothing after the value.
 func decodePriceTable(pricingJSON []byte) (sharedmodels.PriceTable, error) {
 	var priceTable sharedmodels.PriceTable
@@ -156,7 +175,7 @@ func knownPriceNames(priceTable sharedmodels.PriceTable) []string {
 }
 
 // priceTokens returns the USD cost of the four token classes at the model's prices.
-func priceTokens(price sharedmodels.ModelPrice, input, output, cacheRead, cacheWrite int) float64 {
+func priceTokens(price types.ModelListPrice, input, output, cacheRead, cacheWrite int) float64 {
 	totalUSD := float64(input)*price.InputPerMillionUSD +
 		float64(output)*price.OutputPerMillionUSD +
 		float64(cacheRead)*price.CacheReadPerMillionUSD +
@@ -266,9 +285,12 @@ func (service *costService) priceNodeForMonth(node designmodels.SpecNode, index 
 		model = service.priceTable.DefaultModel
 		assumptions = append(assumptions, fmt.Sprintf("node %s has no model; priced as %s", nodeName, model))
 	}
-	modelPrice, found := findModelPrice(service.priceTable, model)
+	modelPrice, found := service.findPrice(model)
 	if !found {
 		return 0, nil, sharederrors.NewErrUnknownModelPrice(model, nodeKey, knownPriceNames(service.priceTable))
+	}
+	if modelPrice.Source == types.CostSourceOpenRouterListPrice {
+		assumptions = append(assumptions, fmt.Sprintf("node %s: %s is priced from the OpenRouter price list", nodeName, model))
 	}
 
 	if node.Kind == designmodels.NodeKindLLM {

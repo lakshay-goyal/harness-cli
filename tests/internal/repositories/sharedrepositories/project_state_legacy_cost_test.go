@@ -53,5 +53,5 @@ func TestUpgradeProjectStateRejectsAVersionTwoFileWithABadBuildCost(t *testing.T
 
 	_, err := sharedrepositories.UpgradeProjectState(data)
 
-	requireProjectStateCorrupt(t, err)
+	_ = requireProjectStateCorrupt(t, err)
 }

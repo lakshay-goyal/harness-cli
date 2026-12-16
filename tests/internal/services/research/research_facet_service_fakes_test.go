@@ -250,6 +250,11 @@ func (phase *fakeResearchPhaseService) BlockPhase(sharedmodels.ProjectPhase, str
 func (phase *fakeResearchPhaseService) AddBuildCost(float64) error {
 	return errors.New("research facets never add build cost (D04)")
 }
+
+// AddUnknownCostTokens is the same for tokens without a known price.
+func (phase *fakeResearchPhaseService) AddUnknownCostTokens(int) error {
+	return errors.New("research facets never add unknown cost tokens (D04)")
+}
 func (phase *fakeResearchPhaseService) AppendAudit(sharedmodels.AuditEntry) error {
 	return errors.New("research facets never append audit entries")
 }

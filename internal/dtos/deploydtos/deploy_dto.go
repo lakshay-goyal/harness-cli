@@ -75,12 +75,14 @@ type RunLogDTO struct {
 
 // SpanDTO is one node of the run's trace. Output is redacted and only printed with --json.
 type SpanDTO struct {
-	NodeID    string          `json:"node_id"`
-	Status    string          `json:"status"`
-	ErrorCode string          `json:"error_code"`
-	LatencyMS int64           `json:"latency_ms"`
-	CostUSD   float64         `json:"cost_usd"`
-	Output    json.RawMessage `json:"output,omitempty"`
+	NodeID     string          `json:"node_id"`
+	Status     string          `json:"status"`
+	ErrorCode  string          `json:"error_code"`
+	LatencyMS  int64           `json:"latency_ms"`
+	CostUSD    float64         `json:"cost_usd"`
+	CostSource string          `json:"cost_source,omitempty"`
+	Tokens     int             `json:"tokens,omitempty"`
+	Output     json.RawMessage `json:"output,omitempty"`
 }
 
 // ApprovalListDTO is what `forge approvals` shows.

@@ -62,7 +62,10 @@ func TestConformanceCaseNineCarriesSessionModels(t *testing.T) {
 	}
 	requireTranscriptHeader(t, transcript)
 	resultStep := transcript.Steps[len(transcript.Steps)-1]
-	encoded, _ := json.Marshal(resultStep.Message)
+	encoded, err := json.Marshal(resultStep.Message)
+	if err != nil {
+		t.Fatalf("expected the last step as JSON, got %v", err)
+	}
 	var parsed struct {
 		Result struct {
 			Usage struct {

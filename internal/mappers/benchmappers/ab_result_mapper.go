@@ -111,6 +111,8 @@ func toABScorecardHeadlineDTO(headline benchmodels.ScorecardHeadline) benchdtos.
 		FalsePassRate:           toABScorecardRateDTO(headline.FalsePassRate),
 		TotalCostUSD:            headline.TotalCostUSD,
 		MeanCostUSD:             headline.MeanCostUSD,
+		UnknownCostTokens:       headline.UnknownCostTokens,
+		LegacyCostUSD:           headline.LegacyCostUSD,
 		MeanWallMinutes:         headline.MeanWallMinutes,
 		MaxWallMinutes:          headline.MaxWallMinutes,
 		LatencyTargetMetRate:    toABScorecardRateDTO(headline.LatencyTargetMetRate),

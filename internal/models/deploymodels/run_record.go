@@ -60,6 +60,8 @@ type TraceSpan struct {
 	LatencyMS     int64           `json:"latency_ms"`
 	Output        json.RawMessage `json:"output"`
 	CostUSD       float64         `json:"cost_usd"`
+	CostSource    string          `json:"cost_source,omitempty"` // blank when the node called no model, and in old spans
+	Tokens        int             `json:"tokens,omitempty"`      // what the node's model calls used
 	Version       string          `json:"version"`
 	Status        string          `json:"status"`
 	ErrorCode     string          `json:"error_code,omitempty"`

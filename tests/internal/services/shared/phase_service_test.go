@@ -1569,8 +1569,8 @@ func TestStateSaveFailureAfterAuditAppendLeavesStateUnchanged(t *testing.T) {
 	}
 }
 
-// T74 (R03, D04, edge case E39): the first save after loading a v1 file writes one version 2 file with all eight phases.
-func TestFirstSaveAfterLoadingAVersionOneFileWritesVersionTwo(t *testing.T) {
+// T74 (R03, D04, edge case E39): the first save after loading a v1 file writes one version 3 file with all eight phases.
+func TestFirstSaveAfterLoadingAVersionOneFileWritesVersionThree(t *testing.T) {
 	fileStore := storage.NewMemoryFileStore()
 	writeRawFile(t, fileStore, testStateFileName, `{"schema_version": 1, "name": "demo", "goal": "post to X", "phase": "design", "owner": "someone", "created_at": "2026-11-28T09:00:00Z", "updated_at": "2026-11-28T09:00:00Z"}`)
 	service := newTestPhaseService(fileStore, testutil.FixedClock())
@@ -1584,8 +1584,8 @@ func TestFirstSaveAfterLoadingAVersionOneFileWritesVersionTwo(t *testing.T) {
 		BuildCostUSD  float64                    `json:"build_cost_usd"`
 	}
 	requireNoError(t, json.Unmarshal(readStoredBytes(t, fileStore, testStateFileName), &storedDocument), "decoding the saved file")
-	if storedDocument.SchemaVersion != 2 || len(storedDocument.Phases) != 8 || storedDocument.BuildCostUSD != 0.5 {
-		t.Errorf("expected version 2 with 8 phases and cost 0.5, got %+v", storedDocument)
+	if storedDocument.SchemaVersion != 3 || len(storedDocument.Phases) != 8 || storedDocument.BuildCostUSD != 0.5 {
+		t.Errorf("expected version 3 with 8 phases and cost 0.5, got %+v", storedDocument)
 	}
 	storedState := loadStoredState(t, fileStore)
 	if storedState.Phases[sharedmodels.PhaseResearch].Status != sharedmodels.PhaseStatusPassed || storedState.Phases[sharedmodels.PhaseDesign].Status != sharedmodels.PhaseStatusPending {

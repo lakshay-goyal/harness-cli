@@ -19,6 +19,7 @@ import (
 
 	"harness_cli/internal/apperrors/verifyerrors"
 	"harness_cli/internal/assets"
+	"harness_cli/internal/mappers/sharedmappers"
 	"harness_cli/internal/models/designmodels"
 	"harness_cli/internal/models/intakemodels"
 	"harness_cli/internal/models/researchmodels"
@@ -132,12 +133,13 @@ type llmEvalInputs struct {
 
 // llmEvalRun is what every sample of one evaluation shares, plus the judge totals it collects.
 type llmEvalRun struct {
-	inputs        llmEvalInputs
-	sampleCount   int
-	criteria      []verifymodels.EvalCriterion
-	rubricText    string
-	judgeCostUSD  float64
-	judgeFellBack bool
+	inputs                 llmEvalInputs
+	sampleCount            int
+	criteria               []verifymodels.EvalCriterion
+	rubricText             string
+	judgeCostUSD           float64
+	judgeUnknownCostTokens int
+	judgeFellBack          bool
 }
 
 // llmEvalEarlyStop is a result decided before any sample ran: a status and the failure that explains it.
@@ -684,6 +686,7 @@ func (service *llmEvalService) judgeSample(ctx context.Context, run *llmEvalRun,
 			continue
 		}
 		run.judgeCostUSD += judgeResult.Usage.CostUSD
+		run.judgeUnknownCostTokens += shared.UnknownCostTokensOf(judgeResult.Usage)
 		run.judgeFellBack = run.judgeFellBack || judgeResult.FellBack
 		verdicts, problem := checkJudgeVerdict(judgeResult.VerdictJSON, run.criteria)
 		if problem == "" {
@@ -903,9 +906,14 @@ func buildEvalMetrics(run *llmEvalRun, rates map[string]llmEvalRate, caseResults
 	metrics[evalMetricCases] = strconv.Itoa(visibleCases)
 	metrics[evalMetricSamples] = strconv.Itoa(visibleSamples)
 	metrics[evalMetricInfraSamples] = strconv.Itoa(infraSamples)
-	metrics[evalMetricJudgeCostUSD] = strconv.FormatFloat(run.judgeCostUSD, 'f', 2, 64)
+	metrics[evalMetricJudgeCostUSD] = judgeCostMetric(run.judgeCostUSD, run.judgeUnknownCostTokens)
 	metrics[evalMetricJudgeFellBack] = strconv.FormatBool(run.judgeFellBack)
 	return metrics
+}
+
+// judgeCostMetric is the judge's known cost, "0.19", followed by the tokens without a known price when there are any.
+func judgeCostMetric(knownCostUSD float64, unknownCostTokens int) string {
+	return strings.TrimPrefix(sharedmappers.CostText(knownCostUSD, unknownCostTokens), "$")
 }
 
 // countInfraSamples counts the error_infra samples of a case.

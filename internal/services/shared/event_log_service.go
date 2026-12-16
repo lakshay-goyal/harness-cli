@@ -102,15 +102,18 @@ func (service *eventLogService) Emit(event types.Event) error {
 	}
 
 	// 6. Work out the new cost before the record is overwritten, then save the record.
-	costIncrement := computeCostIncrement(finishedRun.Usage.CostUSD, resumedRecord)
-	sessionRecord := service.updatedSessionRecord(ownRecord, event.RunID, finishedRun)
+	costIncrement := computeCostIncrement(finishedRun.Usage, resumedRecord)
+	sessionRecord := service.updatedSessionRecord(ownRecord, resumedRecord, event.RunID, finishedRun)
 	if err := service.sessionRepository.SaveSession(sessionRecord); err != nil {
 		service.logger.Error("saving a session record failed", "session_id", finishedRun.SessionID, "error", err)
 		return sharederrors.NewErrSavingSession(finishedRun.SessionID, err)
 	}
 
-	// 7. Add the run's new cost to the build cost (an estimate, never billing data).
-	return service.addBuildCost(costIncrement)
+	// 7. Add the run's new cost to the build cost (an estimate, never billing data), or its tokens when it has no price.
+	if err := service.addBuildCost(costIncrement); err != nil {
+		return err
+	}
+	return service.addUnknownCostTokens(UnknownCostTokensOf(finishedRun.Usage))
 }
 
 // ListEvents returns the events of one run in file order; a blank runID returns every event.
@@ -204,11 +207,16 @@ func (service *eventLogService) findSessionRecordIfSaved(sessionID string) (*typ
 	return record, nil
 }
 
-// computeCostIncrement returns the cost this run added. When the run resumed a session with a
+// computeCostIncrement returns the cost this run added. A usage with a cost source was priced by Forge and holds the
+// cost of this run alone. A usage without one holds the Agent SDK's own figure: when the run resumed a session with a
 // record, a report at least as large as that session's last report is a running total, so only
 // the difference is new; a smaller report started again from zero and is new as a whole.
-func computeCostIncrement(reportedCostUSD float64, resumedRecord *types.SessionRecord) float64 {
-	if resumedRecord == nil {
+func computeCostIncrement(usage types.Usage, resumedRecord *types.SessionRecord) float64 {
+	if usage.CostSource == types.CostSourceUnknown {
+		return 0
+	}
+	reportedCostUSD := usage.CostUSD
+	if usage.CostSource != "" || resumedRecord == nil {
 		return reportedCostUSD
 	}
 	previousCostUSD := resumedRecord.LastReportedCostUSD
@@ -220,7 +228,7 @@ func computeCostIncrement(reportedCostUSD float64, resumedRecord *types.SessionR
 
 // updatedSessionRecord returns the record to save for the finished run: a new record, or the
 // existing one with one more run.
-func (service *eventLogService) updatedSessionRecord(existingRecord *types.SessionRecord, runID string, finishedRun types.RunFinishedData) *types.SessionRecord {
+func (service *eventLogService) updatedSessionRecord(existingRecord *types.SessionRecord, resumedRecord *types.SessionRecord, runID string, finishedRun types.RunFinishedData) *types.SessionRecord {
 	now := service.currentTime()
 	record := &types.SessionRecord{
 		SchemaVersion: coreadapters.CurrentSessionRecordSchemaVersion,
@@ -239,8 +247,18 @@ func (service *eventLogService) updatedSessionRecord(existingRecord *types.Sessi
 	record.StopReason = finishedRun.StopReason
 	record.Usage = finishedRun.Usage
 	record.LastReportedCostUSD = finishedRun.Usage.CostUSD
+	record.SessionModels, record.SessionCostUSD = sessionTotalsAfterRun(finishedRun.Usage, resumedRecord)
 	record.UpdatedAt = now
 	return record
+}
+
+// sessionTotalsAfterRun returns the session's token totals and cost to save. A resumed run that reported no totals
+// (it was stopped early) keeps the totals saved before, so the next run does not count those tokens again.
+func sessionTotalsAfterRun(usage types.Usage, resumedRecord *types.SessionRecord) ([]types.SessionModelUsage, float64) {
+	if len(usage.SessionModels) == 0 && resumedRecord != nil && len(resumedRecord.SessionModels) > 0 {
+		return resumedRecord.SessionModels, resumedRecord.SessionCostUSD
+	}
+	return usage.SessionModels, usage.SessionCostUSD
 }
 
 // addBuildCost adds a cost to the build cost. A cost of 0 does not call the recorder.
@@ -250,6 +268,18 @@ func (service *eventLogService) addBuildCost(costUSD float64) error {
 	}
 	if err := service.buildCostRecorder.AddBuildCost(costUSD); err != nil {
 		service.logger.Error("adding the run cost to the build cost failed", "cost_usd", costUSD, "error", err)
+		return sharederrors.NewErrRecordingBuildCost(err)
+	}
+	return nil
+}
+
+// addUnknownCostTokens adds tokens without a price to the project. A count of 0 does not call the recorder.
+func (service *eventLogService) addUnknownCostTokens(tokens int) error {
+	if tokens == 0 {
+		return nil
+	}
+	if err := service.buildCostRecorder.AddUnknownCostTokens(tokens); err != nil {
+		service.logger.Error("adding the tokens without a price failed", "tokens", tokens, "error", err)
 		return sharederrors.NewErrRecordingBuildCost(err)
 	}
 	return nil

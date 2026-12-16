@@ -167,6 +167,9 @@ type ClaimRecheckService interface {
 type MonitorSettings struct {
 	RunTimeout time.Duration // S51 DeploySettings.RunTimeout; 0 or less makes latency unknown
 	JudgeModel string        // the model value S48 passes in JudgeRequest.Model
+	// HighestPricePerMillionUSD is the highest list price Forge knows. Tokens without a price are limited to the
+	// budget divided by it, so an unknown cost is never counted as free. 0 means no price is known.
+	HighestPricePerMillionUSD float64
 }
 
 // MonitorThresholds are the limits of D04.
@@ -273,6 +276,7 @@ type ReportPageView struct {
 	Ladder                                         []LadderRowView
 	LayerSections                                  []LayerSectionView
 	BuildCost, MonthlyCost                         string
+	LegacyBuildCost                                string              // "" when no older Forge recorded a cost
 	Diagram                                        *DiagramSectionView // nil means no "Workflow diagram" section
 }
 

@@ -37,8 +37,19 @@ class AgentRunParams(TypedDict):
     working_directory: NotRequired[str]
 
 
+class SessionModelUsage(TypedDict):
+    """What one model used in the whole session so far."""
+
+    model: str
+    input_tokens: int
+    output_tokens: int
+    thinking_tokens: int
+    cache_read_tokens: int
+    cache_write_tokens: int
+
+
 class RunUsage(TypedDict):
-    """Tokens and cost of one run."""
+    """Tokens and cost of one run. session_models is left out when the SDK reports no per-model totals."""
 
     model: str
     input_tokens: int
@@ -46,6 +57,7 @@ class RunUsage(TypedDict):
     cache_read_tokens: int
     cache_write_tokens: int
     cost_usd: float
+    session_models: NotRequired[list[SessionModelUsage]]
 
 
 class AgentRunResult(TypedDict):

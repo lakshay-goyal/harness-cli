@@ -2,18 +2,20 @@ package verifydtos
 
 // VerifyReportDTO is what forge verify prints.
 type VerifyReportDTO struct {
-	Workflow             string             `json:"workflow"`
-	SpecHash             string             `json:"spec_hash"`
-	Verdict              string             `json:"verdict"`
-	Layers               []VerifyLayerDTO   `json:"layers"`   // ladder order, only the layers in the report
-	Problems             []VerifyProblemDTO `json:"problems"` // at most 50, layer order
-	Notes                []string           `json:"notes"`    // every layer's notes, layer order
-	JudgeFellBack        bool               `json:"judge_fell_back"`
-	BuildUSD             float64            `json:"build_usd"`
-	ProjectedRunUSDMonth float64            `json:"projected_run_usd_month"`
-	ReportPath           string             `json:"report_path"`
-	HTMLReportPath       string             `json:"html_report_path,omitempty"`
-	GateRecorded         bool               `json:"gate_recorded"`
+	Workflow               string             `json:"workflow"`
+	SpecHash               string             `json:"spec_hash"`
+	Verdict                string             `json:"verdict"`
+	Layers                 []VerifyLayerDTO   `json:"layers"`   // ladder order, only the layers in the report
+	Problems               []VerifyProblemDTO `json:"problems"` // at most 50, layer order
+	Notes                  []string           `json:"notes"`    // every layer's notes, layer order
+	JudgeFellBack          bool               `json:"judge_fell_back"`
+	BuildUSD               float64            `json:"build_usd"`
+	BuildUnknownCostTokens int                `json:"build_unknown_cost_tokens,omitempty"`
+	LegacyBuildUSD         float64            `json:"legacy_build_usd,omitempty"`
+	ProjectedRunUSDMonth   float64            `json:"projected_run_usd_month"`
+	ReportPath             string             `json:"report_path"`
+	HTMLReportPath         string             `json:"html_report_path,omitempty"`
+	GateRecorded           bool               `json:"gate_recorded"`
 }
 
 // VerifyLayerDTO is one layer row of the verify output.

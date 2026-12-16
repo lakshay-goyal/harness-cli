@@ -51,6 +51,8 @@ func toScorecardTaskDTO(task benchmodels.ScorecardTask) benchdtos.ScorecardTaskD
 		WithinLatencyTarget:  task.WithinLatencyTarget,
 		OracleFailedCheckIDs: task.OracleFailedCheckIDs,
 		CostUSD:              task.CostUSD,
+		UnknownCostTokens:    task.UnknownCostTokens,
+		LegacyCostUSD:        task.LegacyCostUSD,
 		WallMinutes:          task.WallSeconds / scorecardMapperSecondsPerMinute,
 	}
 }
@@ -70,6 +72,8 @@ func toScorecardHeadlineDTO(headline benchmodels.ScorecardHeadline) benchdtos.Sc
 		LatencyTargetMetRate:    toScorecardRateDTO(headline.LatencyTargetMetRate),
 		TotalCostUSD:            headline.TotalCostUSD,
 		MeanCostUSD:             headline.MeanCostUSD,
+		UnknownCostTokens:       headline.UnknownCostTokens,
+		LegacyCostUSD:           headline.LegacyCostUSD,
 		MeanWallMinutes:         headline.MeanWallMinutes,
 		MaxWallMinutes:          headline.MaxWallMinutes,
 	}

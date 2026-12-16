@@ -116,6 +116,9 @@ func upgradeProjectStateOneStep(document map[string]any, fromVersion int) error 
 	if fromVersion == 1 {
 		return upgradeProjectStateFromV1ToV2(document)
 	}
+	if fromVersion == 2 {
+		return upgradeProjectStateFromV2ToV3(document)
+	}
 	return sharederrors.NewErrProjectStateCorrupt(fmt.Sprintf("no upgrade from schema_version %d", fromVersion))
 }
 
@@ -142,6 +145,23 @@ func upgradeProjectStateFromV1ToV2(document map[string]any) error {
 	document["gates"] = []any{}
 	document["build_cost_usd"] = 0
 	document[schemaVersionField] = 2
+	return nil
+}
+
+// upgradeProjectStateFromV2ToV3 moves the old build cost to its own field and starts the new one at zero. The old
+// amount came from the Agent SDK's own figure (cost source legacy_sdk), so it is never mixed with new costs.
+func upgradeProjectStateFromV2ToV3(document map[string]any) error {
+	switch oldBuildCost := document["build_cost_usd"].(type) {
+	case nil:
+		document["legacy_build_cost_usd"] = 0
+	case int, json.Number: // an int comes from the version 1 to 2 step
+		document["legacy_build_cost_usd"] = oldBuildCost
+	default:
+		return sharederrors.NewErrProjectStateCorrupt("build_cost_usd is not a number")
+	}
+	document["build_cost_usd"] = 0
+	document["unknown_cost_tokens"] = 0
+	document[schemaVersionField] = 3
 	return nil
 }
 

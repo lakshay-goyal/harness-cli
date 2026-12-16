@@ -18,6 +18,7 @@ import (
 	"harness_cli/internal/assets"
 	"harness_cli/internal/models/designmodels"
 	"harness_cli/internal/models/sharedmodels"
+	"harness_cli/internal/services/shared"
 	"harness_cli/internal/types"
 )
 
@@ -157,21 +158,22 @@ func (service *specReviewService) failUpstreamWithMessage(causeText string) erro
 func (service *specReviewService) buildReviewRecord(specPath string, specHash string, request types.JudgeRequest, judgeResult types.JudgeResult, findings []designmodels.SpecReviewFinding) designmodels.SpecReview {
 	rubricDigest := sha256.Sum256([]byte(request.RubricText))
 	return designmodels.SpecReview{
-		SchemaVersion: designmodels.SpecReviewSchemaVersion,
-		Tag:           designmodels.SpecReviewTag,
-		Reviewer:      sharedmodels.ProfileSpecReviewer,
-		SpecPath:      specPath,
-		SpecHash:      specHash,
-		Verdict:       decideSpecReviewVerdict(findings),
-		Findings:      findings,
-		RunID:         request.RunID,
-		ModelFamily:   judgeResult.ModelFamily,
-		FellBack:      judgeResult.FellBack,
-		RubricHash:    hex.EncodeToString(rubricDigest[:]),
-		InputTokens:   judgeResult.Usage.InputTokens,
-		OutputTokens:  judgeResult.Usage.OutputTokens,
-		CostUSD:       judgeResult.Usage.CostUSD,
-		ReviewedAt:    service.currentTime().UTC(),
+		SchemaVersion:     designmodels.SpecReviewSchemaVersion,
+		Tag:               designmodels.SpecReviewTag,
+		Reviewer:          sharedmodels.ProfileSpecReviewer,
+		SpecPath:          specPath,
+		SpecHash:          specHash,
+		Verdict:           decideSpecReviewVerdict(findings),
+		Findings:          findings,
+		RunID:             request.RunID,
+		ModelFamily:       judgeResult.ModelFamily,
+		FellBack:          judgeResult.FellBack,
+		RubricHash:        hex.EncodeToString(rubricDigest[:]),
+		InputTokens:       judgeResult.Usage.InputTokens,
+		OutputTokens:      judgeResult.Usage.OutputTokens,
+		CostUSD:           judgeResult.Usage.CostUSD,
+		UnknownCostTokens: shared.UnknownCostTokensOf(judgeResult.Usage),
+		ReviewedAt:        service.currentTime().UTC(),
 	}
 }
 

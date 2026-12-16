@@ -14,6 +14,7 @@ import (
 
 	"harness_cli/internal/apperrors/monitorerrors"
 	"harness_cli/internal/assets"
+	"harness_cli/internal/mappers/sharedmappers"
 	"harness_cli/internal/models/sharedmodels"
 	"harness_cli/internal/models/verifymodels"
 	"harness_cli/internal/services/shared"
@@ -237,8 +238,11 @@ func (builder reportViewBuilder) buildPageView(report *verifymodels.VerifyReport
 		JudgeFellBack:   report.JudgeFellBack,
 		Ladder:          builder.buildLadder(report),
 		LayerSections:   builder.buildLayerSections(report),
-		BuildCost:       fmt.Sprintf("$%.2f", report.Cost.BuildUSD),
+		BuildCost:       sharedmappers.CostText(report.Cost.BuildUSD, report.Cost.BuildUnknownCostTokens),
 		MonthlyCost:     fmt.Sprintf("$%.2f / month", report.Cost.ProjectedRunUSDMonth),
+	}
+	if report.Cost.LegacyBuildUSD > 0 {
+		view.LegacyBuildCost = sharedmappers.LegacyCostText(report.Cost.LegacyBuildUSD)
 	}
 	view.Attention = builder.buildAttention(report)
 	if len(view.Attention) == 0 && !verdictPasses {
