@@ -55,8 +55,10 @@ type LoginService interface {
 	SavedOpenRouterAPIKey() (string, error)
 	// SavedAgentModel returns the model `forge login` saved, or sharedmodels.DefaultAgentModel when none is saved.
 	SavedAgentModel() string
-	// SavedFramework returns the framework `forge login` saved, or typescript when none (or an unknown one) is saved.
+	// SavedFramework returns the framework the first login fixed, or typescript when none is saved yet.
 	SavedFramework() string
+	// FixedFramework returns the framework the first login fixed, and false when none is saved yet.
+	FixedFramework() (string, bool)
 }
 
 // ProjectConfigService reads and updates .forge/config.json. It is the first place Forge looks before asking the
@@ -69,6 +71,8 @@ type ProjectConfigService interface {
 	// EnsureConfig creates an empty config file when none exists yet.
 	EnsureConfig() error
 	// SetPreferences saves login and other persistent inputs (framework, model, ...), creating the file if needed.
+	// Another framework than the saved one is refused with ErrFrameworkIsFixed. RememberAnswer and ForgetAnswers
+	// refuse the framework slot in the same way.
 	SetPreferences(preferences map[string]string) error
 	// RememberAnswer saves one answer, replacing an earlier answer for the same slot or question text.
 	RememberAnswer(answer sharedmodels.ConfigAnswer) error

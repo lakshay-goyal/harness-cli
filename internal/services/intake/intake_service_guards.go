@@ -43,6 +43,51 @@ var intakeNeverPrefilledSlots = []string{"framework", "autonomy", "irreversible_
 // intakeRubricPathPattern is the shape of a judge criterion's rubric path, such as rubrics/tone.md.
 var intakeRubricPathPattern = regexp.MustCompile(`^[a-z0-9][a-z0-9_./-]{0,199}$`)
 
+// guardIntakeRequest checks the shape of the request and that it keeps the framework fixed at login.
+func (service *intakeService) guardIntakeRequest(request requests.IntakeRequest) error {
+	if err := request.Validate(); err != nil {
+		return err
+	}
+	return service.guardFrameworkStaysFixed(request)
+}
+
+// guardFrameworkStaysFixed refuses a request that forgets or changes the framework saved at login, and a saved name
+// Forge cannot build. Asking for the framework the project already has is fine.
+func (service *intakeService) guardFrameworkStaysFixed(request requests.IntakeRequest) error {
+	if service.dependencies.Config == nil {
+		return nil
+	}
+	config, err := service.dependencies.Config.LoadConfig()
+	if err != nil {
+		return err
+	}
+	if config.Framework == "" {
+		return nil
+	}
+	fixedFramework, err := knownFramework(config.Framework)
+	if err != nil {
+		return err
+	}
+	if requestReplacesFramework(request, fixedFramework) {
+		return sharederrors.NewErrFrameworkIsFixed(fixedFramework, KnownFrameworks())
+	}
+	return nil
+}
+
+// requestReplacesFramework reports whether the request forgets the framework or changes it to another one.
+func requestReplacesFramework(request requests.IntakeRequest, fixedFramework string) bool {
+	if isOneOfIgnoringCase(intakemodels.FrameworkSlot, request.ForgetAnswers) {
+		return true
+	}
+	for _, change := range request.ChangeAnswers {
+		isFrameworkSlot := strings.EqualFold(strings.TrimSpace(change.Slot), intakemodels.FrameworkSlot)
+		if isFrameworkSlot && !strings.EqualFold(strings.TrimSpace(change.Answer), fixedFramework) {
+			return true
+		}
+	}
+	return false
+}
+
 // guardIntentNotSigned stops the intake when intent.yaml is already signed. A malformed file counts as
 // unsigned and is replaced at the end; a file that cannot be read stops the intake (ErrLoadingIntent).
 func (service *intakeService) guardIntentNotSigned() error {

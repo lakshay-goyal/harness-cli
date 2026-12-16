@@ -1,6 +1,10 @@
 package researchmodels
 
-import "time"
+import (
+	"time"
+
+	"harness_cli/internal/models/sharedmodels"
+)
 
 // CurrentFacetProgressSchemaVersion is the version of research/facets.json and of each staged facet output.
 // Bump it and add an up-migration when the shape changes.
@@ -43,11 +47,12 @@ func FacetStatuses() []string {
 
 // FacetProgress is research/facets.json: how far each facet of one research run got.
 type FacetProgress struct {
-	SchemaVersion int           `json:"schema_version"`
-	IntentHash    string        `json:"intent_hash"`
-	CreatedAt     time.Time     `json:"created_at"`
-	UpdatedAt     time.Time     `json:"updated_at"`
-	Facets        []FacetRecord `json:"facets"` // always six, in ResearchFacetNames order
+	SchemaVersion int                         `json:"schema_version"`
+	IntentHash    string                      `json:"intent_hash"`
+	Target        *sharedmodels.ProductTarget `json:"target,omitempty"` // copied from the signed intent
+	CreatedAt     time.Time                   `json:"created_at"`
+	UpdatedAt     time.Time                   `json:"updated_at"`
+	Facets        []FacetRecord               `json:"facets"` // always six, in ResearchFacetNames order
 }
 
 // FacetRecord is the progress of one facet.

@@ -35,7 +35,7 @@ func TestLoginCommandSavesAnAcceptedKeyAndPrintsItMasked(t *testing.T) {
 	}
 	modelPrompt := fmt.Sprintf(sharedcommands.ModelPromptFormat, sharedmodels.DefaultAgentModel)
 	frameworkPrompt := fmt.Sprintf(sharedcommands.FrameworkPromptFormat, "typescript, python, n8n, crewai, langgraph, agent-sdk", "typescript")
-	expectedOutput := sharedcommands.LoginPrompt + modelPrompt + frameworkPrompt + "\nLogged in to OpenRouter with key sk-or-v1-…cdef. The forge agent uses " +
+	expectedOutput := sharedcommands.LoginPrompt + modelPrompt + "This is fixed for this project after you press Enter.\n" + frameworkPrompt + "\nLogged in to OpenRouter with key sk-or-v1-…cdef. The forge agent uses " +
 		sharedmodels.DefaultAgentModel + ". New workflows are built with typescript.\n"
 	if result.Stdout != expectedOutput {
 		t.Errorf("expected output %q, got %q", expectedOutput, result.Stdout)

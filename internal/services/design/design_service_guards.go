@@ -2,8 +2,12 @@ package design
 
 import (
 	"harness_cli/internal/apperrors/designerrors"
+	"harness_cli/internal/apperrors/researcherrors"
 	"harness_cli/internal/apperrors/sharederrors"
 	"harness_cli/internal/models/designmodels"
+	"harness_cli/internal/models/intakemodels"
+	"harness_cli/internal/models/researchmodels"
+	"harness_cli/internal/services/shared"
 )
 
 // guardVariantCount accepts only 2 or 3 variants (R01).
@@ -62,4 +66,17 @@ func (service *DesignServiceImpl) guardVariantUnchanged(variant designmodels.Des
 		return designerrors.NewErrVariantChanged(variant.Record.Letter, service.variantRepository.VariantSpecPath(variant.Record.Letter))
 	}
 	return nil
+}
+
+// guardResearchIsForTarget refuses research that was done for another framework than the signed intent names. Without
+// a gaps.json there is no research to check.
+func guardResearchIsForTarget(gaps *researchmodels.GapList, intent *intakemodels.IntentContract) error {
+	if gaps == nil || shared.IsMadeForTarget(gaps.Target, intent.Target) {
+		return nil
+	}
+	researchFramework := ""
+	if gaps.Target != nil {
+		researchFramework = gaps.Target.Framework
+	}
+	return researcherrors.NewErrResearchForOtherFramework(researchFramework, intent.Target.Framework)
 }

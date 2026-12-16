@@ -58,8 +58,13 @@ func (observer ScreenObserver) ToolFinished(call types.ToolCall, result types.To
 	observer.Sender.send(types.ToolFinishedMessage{Call: call, Result: result})
 }
 
-// forwardEvent turns an event of a phase service's own agent into a progress line on screen.
+// forwardEvent turns an event of a phase service's own agent into a progress line on screen. A notice from Forge
+// itself stays on screen.
 func (observer ScreenObserver) forwardEvent(event types.Event) {
+	if notice := noticeOfEvent(event); notice != "" {
+		observer.Sender.send(types.NoticeMessage{Text: notice})
+		return
+	}
 	line := subEventLine(event)
 	if line != "" {
 		observer.Sender.send(types.SubEventMessage{Line: line})

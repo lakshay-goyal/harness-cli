@@ -74,14 +74,18 @@ the price table only knows Forge's Claude ids, so cost projection fails (`ErrUnk
 {
   "schema_version": 1,
   "openrouter_api_key": "sk-or-v1-…",
-  "model": "deepseek/deepseek-v4.1-flash",
-  "framework": "typescript"
+  "model": "deepseek/deepseek-v4.1-flash"
 }
 ```
 
-`model` (D1695) and `framework` (D1696, feature 007) are optional: a file without them means the default model and
-`typescript`. `framework` is only the default answer of intake's framework question (see feature 005); each project
-still records its own pick in `intent.yaml`. The TypeScript and Python runtimes read only `openrouter_api_key`.
+`model` (D1695) is optional: a file without it means the default model. The framework is not saved here: its only
+home is `framework` in `.forge/config.json` (feature 012). A `framework` in an older credentials file fills a blank
+one in `config.json` once and is then ignored. The TypeScript and Python runtimes read only `openrouter_api_key`.
+
+The first login asks the framework, after the line "This is fixed for this project after you press Enter." A later
+`forge login` or `/login` does not ask it again: it keeps the framework, says how to change it, and still saves a new
+key and model. The key check goes to the address in `FORGE_AGENT_API_BASE_URL` when it is set (https, or http on this
+computer only), so login can be tested without OpenRouter.
 
 `.forge/.gitignore` gets the line `credentials.json` before the key is written; other lines are kept.
 

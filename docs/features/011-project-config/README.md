@@ -25,12 +25,10 @@ forge ask_user / stages      → reads config.json and answers.json; every asked
   "framework": "python",
   "model": "deepseek/deepseek-v4.1-flash",
   "preferences": {
-    "framework": "python",
     "model": "deepseek/deepseek-v4.1-flash"
   },
   "answers": [
-    {"slot": "schedule", "goal": "…", "question": "How often should it run? …", "values": ["every hour"], "answered_at": "2026-12-15T09:00:00Z"},
-    {"slot": "framework", "question": "Which tool should Forge build it with? …", "values": ["python"], "answered_at": "…"}
+    {"slot": "schedule", "goal": "…", "question": "How often should it run? …", "values": ["every hour"], "answered_at": "2026-12-15T09:00:00Z"}
   ],
   "decisions": [
     {"id": "design.pick", "slot": "design.pick", "question": "Pick one design variant", "values": ["A"], "answered_at": "…"},
@@ -41,7 +39,10 @@ forge ask_user / stages      → reads config.json and answers.json; every asked
 
 - `framework` and `model` are the non-secret login choices. The OpenRouter API key stays only in
   `.forge/credentials.json` (never copied to `config.json`).
-- `preferences` holds persistent login and user inputs (`framework`, `model`, and any slot value written there).
+- `framework` is fixed after the first login (feature 012). It is the only place that holds the choice. Copies that
+  older versions wrote to `preferences`, `answers` or `credentials.json` fill a blank `framework` once (in that
+  order) and are never written again. Only the user changes it, by editing this file; see "The fixed framework".
+- `preferences` holds persistent login and user inputs (`model`, and any slot value written there).
 - `answers` mirrors every intake and `ask_user` answer, keyed by slot or question text.
 - `decisions` records every question a stage asked through the agent prompter and the answer the user gave.
 
@@ -51,12 +52,27 @@ forge ask_user / stages      → reads config.json and answers.json; every asked
 |---|---|
 | Models / repository | `internal/models/sharedmodels/project_config.go`, `internal/repositories/sharedrepositories/config_repository.go` read/write `.forge/config.json` atomically and refuse a newer schema version. |
 | Config service | `internal/services/shared/config_service.go` loads/saves the config, keeps preferences, upserts answers, removes forgotten answers, moves answers to a new goal and records decisions. A missing file is an empty config; a broken file is `ErrLoadingConfig` (exit 1), never silently overwritten. A failed write is `ErrSavingConfig` (exit 1). |
-| `forge login` and `/login` | `LoginService.Login` saves the key in `credentials.json` and the model and framework in `config.json`. `SavedFramework` and `SavedAgentModel` read `config.json` first and fall back to `credentials.json`. |
+| `forge login` and `/login` | `LoginService.Login` saves the key in `credentials.json` and the model in `config.json`; the first login also saves the framework there, and a later one keeps it. `SavedAgentModel` reads `config.json` first and falls back to `credentials.json`. |
 | Project init | `forge init` creates `.forge/config.json` when missing, keeping login preferences written before init. |
-| Intake | `applyConfigAnswers` runs before saved answers and before the interview. It fills every open slot from `config.json` (including the framework from login, matched case-insensitively against slot options) through the same `acceptAnswer` checks as a typed answer. The framework or any other provided input is therefore not asked again, even for a new or reworded goal. `forget_answers` and `change_answers` still force a question; `--answers` file runs ignore the config so the file alone decides. Every new accepted answer is mirrored to `config.json`. |
+| Intake | `applyConfigAnswers` runs before saved answers and before the interview. It fills every open slot from `config.json` (including the framework from login, matched case-insensitively against slot options) through the same `acceptAnswer` checks as a typed answer. The framework or any other provided input is therefore not asked again, even for a new or reworded goal. `forget_answers` and `change_answers` still force a question; `--answers` file runs ignore the config so the file alone decides, except for the framework: the saved one wins and a notice says so. Every new accepted answer is mirrored to `config.json`. |
 | Saved answers / `ask_user` | `SavedAnswerService` reads and mirrors the config's answers, so answers written by hand in `config.json` are reused and every new answer lands in both files. |
 | Agent stages | `AgentService` wraps the prompter with `ConfigPrompter`: every answered question (signing, design pick, gap decisions, acceptance, updates, reflection, recipe promotion) is recorded in `config.decisions`. It returns the answer unchanged and never auto-answers a gate. |
 | Agent prompt and tool descriptions | Tell the agent to read `.forge/config.json` first (then `.forge/answers.json`), never ask the framework picked at login again, and save `ask_user` answers in both files. |
+
+## The fixed framework (feature 012, slice 4)
+
+- Signing copies `framework` into `target` in `intent.yaml` (framework, version, hosting). The target is part of the
+  signed hash. Design, build, simulation, verification and research copy it from the contract. No model writes it.
+- Before every stage (research, design, build, verify, simulate, deploy, and each run) Forge compares `config.json`
+  with the signed target. `FrameworkChangeService` does the check; the `PhaseService` wrapper
+  `framework_checked_phase_service.go` calls it, so no stage can start without it.
+- When they differ, the chat and `forge resume` ask whether to sign again for the new framework. With yes, the
+  contract is signed again and research, design and build run again; `exports/<old framework>/` stays. With no, and in
+  a scheduled run, where nobody can be asked, Forge stops with `framework_mismatch` (exit 6) and changes nothing.
+- Research for another framework is not used: the gaps and facets are made again, and design refuses them with
+  `research_for_other_framework` (exit 6).
+- A contract without a target is from before this change. It counts as its saved framework answer, or as TypeScript,
+  and each stage says so when it starts.
 
 ## Files
 
@@ -74,7 +90,8 @@ forge ask_user / stages      → reads config.json and answers.json; every asked
 - The API key is deliberately not written to `config.json`; it stays in `credentials.json`.
 - Changing a slot value in `config.json` by hand wins over `answers.json`; `forget_answers` asks that slot again.
 - Decisions are recorded for audit and continuity; safety gates are still asked by their own tool in each run.
-- An `--answers` file run ignores `config.json` answers so headless runs stay deterministic.
+- An `--answers` file run ignores `config.json` answers so headless runs stay deterministic. Only the framework is
+  taken from `config.json`; without one there, the file's framework becomes the first choice and is saved.
 
 ## Tests
 
@@ -82,7 +99,9 @@ forge ask_user / stages      → reads config.json and answers.json; every asked
   answer replacement/forget/move, question lookup ignoring case/spacing, decision replacement, existing-file
   preservation on ensure, broken/newer schema, config prompter recording, config never stores the API key.
 - `tests/internal/services/intake/config_answers_test.go` — framework from config never asked, config answers
-  applied before asking for a new goal, forget still asks, `--answers` file ignores config, asked questions and
+  applied before asking for a new goal, forget still asks, `--answers` file ignores config except the framework, asked questions and
   answers recorded in config decisions.
+- `tests/internal/services/intake/framework_change_test.go`, `framework_stage_start_test.go` — the check before a
+  stage: yes, no, nobody to ask, unknown name, edited target, and the line every started stage shows.
 - `tests/internal/services/agent/agent_config_test.go` — `ask_user` saves its answer and decision in config and
   reuses it from config; an unanswered prompter error records no decision.

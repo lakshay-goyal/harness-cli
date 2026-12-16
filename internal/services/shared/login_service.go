@@ -21,7 +21,8 @@ type loginService struct {
 	logger                *slog.Logger
 }
 
-// NewLoginService is the factory for LoginService.
+// NewLoginService is the factory for LoginService without a project config. Only then the framework is kept in
+// credentials.json, because there is no other file.
 func NewLoginService(
 	credentialsRepository types.CredentialsRepository,
 	keyChecker types.KeyChecker,
@@ -50,43 +51,80 @@ func NewLoginServiceWithConfig(
 	}
 }
 
-// Login is `forge login`: check the key's shape, ask OpenRouter whether it is valid, then save it.
+// Login is `forge login`: check the key's shape, ask OpenRouter whether it is valid, then save it. The first login
+// fixes the project's framework; every later one keeps it, whatever framework the request names.
 func (service *loginService) Login(ctx context.Context, request requests.LoginRequest) (sharedmodels.Credentials, error) {
 	// 1. Check the key's shape before sending it anywhere.
 	if err := request.Validate(); err != nil {
 		return sharedmodels.Credentials{}, err
 	}
 
-	// 2. Ask OpenRouter; a refused key or an unknown answer saves nothing.
+	// 2. Find the framework: the fixed one, or the request's choice on the first login. An unknown name stops here.
+	framework, err := service.chooseFramework(request.Framework)
+	if err != nil {
+		return sharedmodels.Credentials{}, err
+	}
+
+	// 3. Ask OpenRouter; a refused key or an unknown answer saves nothing.
 	if err := service.guardOpenRouterAcceptsKey(ctx, request.APIKey); err != nil {
 		return sharedmodels.Credentials{}, err
 	}
 
-	// 3. Save the key and the agent's model in the forge folder, readable by its owner only and ignored by git.
+	// 4. Save the key and the agent's model in the forge folder, readable by its owner only and ignored by git.
 	credentials := sharedmodels.Credentials{
 		SchemaVersion:    sharedmodels.CredentialsSchemaVersion,
 		OpenRouterAPIKey: request.APIKey,
 		Model:            modelOrDefault(request.Model),
-		Framework:        frameworkOrDefault(request.Framework),
+	}
+	if service.configService == nil {
+		credentials.Framework = framework
 	}
 	if err := service.credentialsRepository.SaveCredentials(credentials); err != nil {
 		service.logger.Error("saving the OpenRouter key failed", "error", err)
 		return sharedmodels.Credentials{}, sharederrors.NewErrSavingCredentials(err)
 	}
-	// 4. Save the non-secret choices in the project config too, so every later stage reads them before asking.
-	if service.configService != nil {
-		preferences := map[string]string{
-			intakemodels.FrameworkSlot: credentials.Framework,
-			"model":                    credentials.Model,
-		}
-		if err := service.configService.SetPreferences(preferences); err != nil {
-			service.logger.Error("saving the login preferences in the project config failed", "error", err)
-			return sharedmodels.Credentials{}, err
-		}
+
+	// 5. Save the model and the framework in the project config, which every later stage reads before asking.
+	credentials.Framework = framework
+	if err := service.saveLoginPreferences(credentials); err != nil {
+		return sharedmodels.Credentials{}, err
 	}
 
 	service.logger.Info("logged in to OpenRouter", "location", service.credentialsRepository.StorageLocation(), "model", credentials.Model, "framework", credentials.Framework)
 	return credentials, nil
+}
+
+// chooseFramework returns the framework this login works with: the project's fixed framework, or on the first login
+// the requested one (typescript when it is blank). It refuses a name Forge cannot build and lists the known ones.
+func (service *loginService) chooseFramework(requestedFramework string) (string, error) {
+	fixedFramework, err := service.findFixedFramework()
+	if err != nil {
+		return "", err
+	}
+	if fixedFramework != "" {
+		return fixedFramework, guardFrameworkIsKnown(fixedFramework)
+	}
+	framework := strings.ToLower(strings.TrimSpace(requestedFramework))
+	if framework == "" {
+		return intakemodels.FrameworkTypeScript, nil
+	}
+	return framework, guardFrameworkIsKnown(framework)
+}
+
+// saveLoginPreferences saves the model and the framework in the project config, when the service has one.
+func (service *loginService) saveLoginPreferences(credentials sharedmodels.Credentials) error {
+	if service.configService == nil {
+		return nil
+	}
+	preferences := map[string]string{
+		intakemodels.FrameworkSlot: credentials.Framework,
+		modelPreference:            credentials.Model,
+	}
+	if err := service.configService.SetPreferences(preferences); err != nil {
+		service.logger.Error("saving the login preferences in the project config failed", "error", err)
+		return err
+	}
+	return nil
 }
 
 // SavedOpenRouterAPIKey loads the key `forge login` saved.
@@ -121,29 +159,54 @@ func (service *loginService) SavedAgentModel() string {
 	return modelOrDefault(credentials.Model)
 }
 
-// SavedFramework returns the saved framework. Like the model it is not a secret, so a missing file, a file saved
-// before the framework was asked for, or a hand-edited unknown framework all mean typescript, never an error.
+// SavedFramework returns the fixed framework, or typescript when the project has none yet. A hand-edited unknown
+// name comes back as it is: the stages refuse it, they never build something else in its place.
 func (service *loginService) SavedFramework() string {
-	if service.configService != nil {
-		config, err := service.configService.LoadConfig()
-		if err == nil && strings.TrimSpace(config.Framework) != "" {
-			return frameworkOrDefault(config.Framework)
-		}
-	}
-	credentials, err := service.credentialsRepository.FindCredentials()
-	if err != nil {
+	framework, isFixed := service.FixedFramework()
+	if !isFixed {
 		return intakemodels.FrameworkTypeScript
 	}
-	return frameworkOrDefault(credentials.Framework)
+	return framework
 }
 
-// frameworkOrDefault returns the framework lower-cased, or typescript when it is blank or not one Forge builds.
-func frameworkOrDefault(framework string) string {
-	normalizedFramework := strings.ToLower(strings.TrimSpace(framework))
-	if !IsOneOf(normalizedFramework, intakemodels.FrameworkOptions()) {
-		return intakemodels.FrameworkTypeScript
+// FixedFramework returns the framework the first login saved, and false when none is saved yet. A config that
+// cannot be read counts as none here; the next Login reports that error.
+func (service *loginService) FixedFramework() (string, bool) {
+	framework, err := service.findFixedFramework()
+	if err != nil {
+		service.logger.Warn("the saved framework could not be read", "error", err)
+		return "", false
 	}
-	return normalizedFramework
+	return framework, framework != ""
+}
+
+// findFixedFramework reads the framework from the project config. A project from before the config had one takes
+// the old copy in credentials.json and saves it in the config, once.
+func (service *loginService) findFixedFramework() (string, error) {
+	if service.configService == nil {
+		return service.oldCredentialsFramework(), nil
+	}
+	config, err := service.configService.LoadConfig()
+	if err != nil {
+		return "", err
+	}
+	if config.Framework != "" {
+		return config.Framework, nil
+	}
+	framework := service.oldCredentialsFramework()
+	if framework == "" {
+		return "", nil
+	}
+	return framework, service.configService.SetPreferences(map[string]string{intakemodels.FrameworkSlot: framework})
+}
+
+// oldCredentialsFramework returns the framework copy of an old credentials.json, or "" when there is none.
+func (service *loginService) oldCredentialsFramework() string {
+	credentials, err := service.credentialsRepository.FindCredentials()
+	if err != nil {
+		return ""
+	}
+	return strings.ToLower(strings.TrimSpace(credentials.Framework))
 }
 
 // modelOrDefault returns the model, or the default when it is blank.

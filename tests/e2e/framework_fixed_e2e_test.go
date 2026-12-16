@@ -93,3 +93,37 @@ func TestLoginHelpDoesNotMentionChangingTheFrameworkWithStartProject(t *testing.
 		t.Errorf("help = %q, want no \"or with start_project\" and a word about the fixed framework", standardOutput)
 	}
 }
+
+// T6 (S01-038..046): after the user edits the framework in config.json of a signed project, the real binary stops the
+// next stage with exit 6, also without a person, and changes neither the contract nor the state.
+func TestAChangedFrameworkStopsTheNextStageWithTheRealBinary(t *testing.T) {
+	workingDirectory, environment := waveFourIntakeDraft(t)
+	_, signErrors, signExit := runForgeWithEnvironment(t, workingDirectory, environment, "intent", "sign")
+	if signExit != 0 {
+		t.Fatalf("sign exited %d: %s", signExit, signErrors)
+	}
+	configPath := filepath.Join(workingDirectory, ".forge", "config.json")
+	var config sharedmodels.ProjectConfig
+	if err := json.Unmarshal(readForgeFile(t, workingDirectory, "config.json"), &config); err != nil || config.Framework == "" {
+		t.Fatalf("config after signing = %+v (%v), want the framework saved", config, err)
+	}
+	config.Framework = "crewai"
+	configBytes, err := json.Marshal(config)
+	if err != nil {
+		t.Fatalf("could not write the config: %v", err)
+	}
+	if err := os.WriteFile(configPath, configBytes, 0o600); err != nil {
+		t.Fatalf("could not edit config.json: %v", err)
+	}
+	intentBefore := readForgeFile(t, workingDirectory, "intent.yaml")
+	stateBefore := readForgeFile(t, workingDirectory, "state.json")
+
+	_, errorOutput, exitCode := runForgeWithEnvironment(t, workingDirectory, environment, "design", "--variants", "2")
+
+	if exitCode != 6 || !strings.Contains(errorOutput, "crewai") {
+		t.Errorf("exit = %d, stderr = %q; want 6 and the new framework named", exitCode, errorOutput)
+	}
+	if !bytes.Equal(intentBefore, readForgeFile(t, workingDirectory, "intent.yaml")) || !bytes.Equal(stateBefore, readForgeFile(t, workingDirectory, "state.json")) {
+		t.Error("the stopped stage changed intent.yaml or state.json")
+	}
+}

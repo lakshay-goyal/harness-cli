@@ -32,11 +32,11 @@ func (e *ErrProjectNotFound) ErrorCode() string { return "project_not_found" }
 |---|---|---|---|
 | 0 | `ExitCodeSuccess` | success | — |
 | 1 | `ExitCodeInternalError` | bug, disk failure | `ErrSavingProject`, `ErrWritingForgeIndex` |
-| 2 | `ExitCodeInvalidInput` | bad input shape | `ErrInvalidInput`, `ErrOpenRouterKeyRejected` |
+| 2 | `ExitCodeInvalidInput` | bad input shape | `ErrInvalidInput`, `ErrOpenRouterKeyRejected`, `ErrUnknownFramework`, `ErrFrameworkIsFixed` |
 | 3 | `ExitCodeNotFound` | missing project/artifact | `ErrProjectNotFound`, `ErrIntentNotFound` |
 | 4 | `ExitCodeConflict` | already exists / already decided | `ErrProjectAlreadyInitialized` |
 | 5 | `ExitCodeGateNotPassed` | phase order or a required gate is not approved yet | `ErrGateNotApproved`, `ErrPhaseOutOfOrder` |
-| 6 | `ExitCodeCheckFailed` | a check ran and failed (lint, verify, monitor, A/B ship rule) | `ErrLintFailed`, `ErrVerificationFailed` |
+| 6 | `ExitCodeCheckFailed` | a check ran and failed (lint, verify, monitor, A/B ship rule) | `ErrLintFailed`, `ErrVerificationFailed`, `ErrFrameworkMismatch`, `ErrResearchForOtherFramework` |
 | 7 | `ExitCodeBlocked` | work stopped and needs a human (fix budget spent, rejected must gap, no OpenRouter key saved) | `ErrFixBudgetExhausted`, `ErrMustGapRejected`, `ErrNotLoggedIn` |
 | 8 | `ExitCodePolicyRefused` | the use policy refuses the request (§14) | `ErrRequestRefused` |
 | 9 | `ExitCodeDependencyUnavailable` | a needed tool is missing or broken (node, git, sidecar, codex, crontab, OpenRouter unreachable) | `ErrGitCommandFailed`, `ErrSidecarUnavailable`, `ErrNodeNotInstalled`, `ErrOpenRouterUnreachable` |

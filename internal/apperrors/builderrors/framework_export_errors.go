@@ -2,29 +2,9 @@ package builderrors
 
 import (
 	"fmt"
-	"strings"
 
 	"harness_cli/internal/apperrors/sharederrors"
 )
-
-// ErrUnknownFramework means intent.yaml names a framework Forge cannot build, usually after a hand edit.
-type ErrUnknownFramework struct {
-	Framework string
-	Known     []string
-}
-
-// NewErrUnknownFramework creates an ErrUnknownFramework.
-func NewErrUnknownFramework(framework string, known []string) error {
-	return &ErrUnknownFramework{Framework: framework, Known: known}
-}
-
-func (e *ErrUnknownFramework) Error() string {
-	return fmt.Sprintf("intent.yaml picks framework %q, which Forge cannot build; pick one of %s and run forge intake again",
-		printableCompileText(e.Framework), strings.Join(e.Known, ", "))
-}
-
-func (e *ErrUnknownFramework) ExitCode() int     { return sharederrors.ExitCodeInvalidInput }
-func (e *ErrUnknownFramework) ErrorCode() string { return "unknown_framework" }
 
 // ErrPythonNotInstalled means the program that runs exported Python projects cannot be found or started.
 type ErrPythonNotInstalled struct {
