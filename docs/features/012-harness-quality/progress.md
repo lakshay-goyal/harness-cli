@@ -9,3 +9,4 @@ Live spend running total: see the last line that says `live spend`.
 - 2026-12-17 · briefs · done · slices 1 to 8 written; red tests of slice 1 (6f40c73) and slice 3 (b17101f) committed
 - 2026-12-17 · slices 1, 3, 4 · validation failed, fixes running · slice 1: 4 majors, slice 3: 1 blocker and 2 majors, slice 4: 3 majors. live spend: 0.0011 USD
 - 2026-12-17 · coordinator · stopped · usage limit reached, nothing merged yet. State: slice 1 ac20584 fixed, needs a second validation (page-read estimate was 23 percent too low once, S08-076) and a review; slice 3 3620dce reviewed, open findings in reviews/slice-03-review.md; slice 8 e9010eb reviewed, open findings in reviews/slice-08-review.md; slice 4 65f0997 plus the D43 round, which its implementer is still testing in the worktree. Merge order 3, 8, 1, 4. live spend: about 0.0041 USD
+- 2026-12-17 · coordinator · continued · fixes of slices 3 and 8, second validation of slice 1, second fix round of slice 4
