@@ -593,8 +593,13 @@ func TestSimulateChecksEveryFailureWasNotified(t *testing.T) {
 			if err != nil {
 				t.Fatalf("expected no error, got %v", err)
 			}
-			if layer.Status != testCase.expectedStatus {
-				t.Errorf("expected the layer %s, got %s (notes %v)", testCase.expectedStatus, layer.Status, layer.Notes)
+			// Slice 3 (S06 Part 2): a run that failed without an injected fault fails the layer, notified or not.
+			expectedLayerStatus := testCase.expectedStatus
+			if testCase.failFire {
+				expectedLayerStatus = sharedmodels.CheckStatusFail
+			}
+			if layer.Status != expectedLayerStatus {
+				t.Errorf("expected the layer %s, got %s (notes %v)", expectedLayerStatus, layer.Status, layer.Notes)
 			}
 			assertion := simulationFindAssertion(t, fixture.savedRun(t, runID), verifymodels.AssertionFailuresNotified)
 			if assertion.Status != testCase.expectedStatus {

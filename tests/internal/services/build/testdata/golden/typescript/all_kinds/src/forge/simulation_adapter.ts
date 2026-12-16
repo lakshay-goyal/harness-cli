@@ -49,6 +49,7 @@ async function runSimulatedFire(workflow: WorkflowModule, projectDirectory: stri
     traceFile: context.runtime.traceFile,
     decideApproval: (question) => context.decideApproval(question),
     rethrowRuntimeErrors: true,
+    reportNodeFailure: (failure) => context.reportNodeFailure?.(failure),
   };
   const summary = await runWorkflowOnce(workflow, options);
   if (summary.status === "succeeded") {

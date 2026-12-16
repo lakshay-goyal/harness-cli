@@ -206,3 +206,36 @@ test("an approved approval is not counted as waiting", async () => {
   assert.equal(summary.status, "completed");
   assert.equal(summary.fires.waiting_approval, 0);
 });
+
+// T1 (S06-047): a step the workflow reports is named in summary.json with its code and own text, and in the printed line.
+test("a reported step failure gives the failure its step, code and text", async () => {
+  const project = honestNewProject();
+  const workflow = honestWorkflow(async (context) => {
+    context.reportNodeFailure?.({ nodeId: "fetch_news", errorCode: "missing_input", message: "node fetch_news needs a start time" });
+    return { status: "failed", message: "fetch_news: missing_input" };
+  });
+
+  const result = await honestRun(project, workflow);
+
+  const failure = honestReadSummary(project).failures[0];
+  assert.equal(failure.node_id, "fetch_news");
+  assert.equal(failure.error_code, "missing_input");
+  assert.equal(failure.message, "node fetch_news needs a start time");
+  assert.equal(result.summary.error, "0 of 24 runs worked. First problem: step `fetch_news`: missing_input: node fetch_news needs a start time");
+});
+
+// T1 (S06-047): a thrown error keeps its own name and text, and still gets the reported step.
+test("a thrown error keeps its message and gets the reported step", async () => {
+  const project = honestNewProject();
+  const workflow = honestWorkflow(async (context) => {
+    context.reportNodeFailure?.({ nodeId: "fetch_news", message: "boom" });
+    throw new TypeError("boom");
+  });
+
+  await honestRun(project, workflow);
+
+  const failure = honestReadSummary(project).failures[0];
+  assert.equal(failure.node_id, "fetch_news");
+  assert.equal("error_code" in failure, false);
+  assert.equal(failure.message, "TypeError: boom");
+});
