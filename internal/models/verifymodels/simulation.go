@@ -25,7 +25,7 @@ const (
 // Harness summary statuses (S35 §4.6) and fire outcomes (S35 §4.5).
 const (
 	SimulationStatusCompleted = "completed"
-	SimulationStatusFailed    = "failed" // a fire without an injected fault failed
+	SimulationStatusFailed    = "failed" // no fire worked, or one failed for a reason of its own
 	SimulationStatusAborted   = "aborted"
 	FireStatusSucceeded       = "succeeded"
 	FireStatusFailed          = "failed"
@@ -119,8 +119,8 @@ type SimulationLedgerStats struct {
 	DuplicateKeys     []string `json:"duplicate_keys"`
 }
 
-// SimulationFailure is one failed fire of a simulation. A project generated before FaultInjected existed leaves it
-// out, so its failures count as failures without a fault.
+// SimulationFailure is one failed fire of a simulation. A project generated before FaultInjected and Fault existed
+// leaves them out, so its failures count as failures without a fault.
 type SimulationFailure struct {
 	Fire          int       `json:"fire"`
 	FireRunID     string    `json:"fire_run_id"`
@@ -130,6 +130,17 @@ type SimulationFailure struct {
 	NodeID        string    `json:"node_id,omitempty"`    // the failed step, when the workflow reported it
 	ErrorCode     string    `json:"error_code,omitempty"` // the step's own error code, when it has one
 	FaultInjected bool      `json:"fault_injected,omitempty"`
+	// Fault is the injected fault that caused the failure; nil when the failure has a reason of its own.
+	Fault *SimulationFailureFault `json:"fault,omitempty"`
+}
+
+// SimulationFailureFault is the injected fault behind a failure: the step it hit, what it was, and its error's text.
+type SimulationFailureFault struct {
+	NodeID    string `json:"node_id,omitempty"`
+	Kind      string `json:"kind"`
+	Connector string `json:"connector"`
+	Operation string `json:"operation"`
+	Message   string `json:"message"`
 }
 
 // SimulationOutputs is everything the harness wrote for one run.
@@ -150,6 +161,7 @@ type FaultPlan struct {
 type FaultRule struct {
 	Kind              string  `json:"kind"`
 	Probability       float64 `json:"probability,omitempty"`
+	FromFire          int     `json:"from_fire,omitempty"` // the rule hits no fire before this one
 	Fire              int     `json:"fire,omitempty"`
 	Call              int     `json:"call,omitempty"`
 	Connector         string  `json:"connector,omitempty"`
@@ -191,6 +203,7 @@ type SimulationRun struct {
 	Seed            int64                   `json:"seed"`
 	Faults          bool                    `json:"faults"`
 	FaultPlanPath   string                  `json:"fault_plan_path,omitempty"`
+	UntriedFaults   []string                `json:"untried_faults,omitempty"` // fault kinds left out because the window has one fire
 	HarnessExitCode int                     `json:"harness_exit_code"`
 	Layer           LayerResult             `json:"layer"`
 	Assertions      []LedgerAssertionResult `json:"assertions"`

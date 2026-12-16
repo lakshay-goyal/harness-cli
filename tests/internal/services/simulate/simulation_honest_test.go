@@ -13,6 +13,7 @@ import (
 	"harness_cli/internal/apperrors/sharederrors"
 	"harness_cli/internal/models/sharedmodels"
 	"harness_cli/internal/models/verifymodels"
+	"harness_cli/internal/requests"
 )
 
 // honestHarnessExitRunsFailed is the exit code of a generated project that ran, but whose planned runs failed.
@@ -140,8 +141,23 @@ func TestSimulatePhaseExitFourIsANormalPhaseFailure(t *testing.T) {
 	}
 }
 
-// T4 (S06-048): a run whose failed planned runs all had an injected fault passes runs_succeed; a failed run without
-// a fault fails it, even when other failed runs had one.
+// honestFaultText is the text of the injected error in these tests.
+const honestFaultText = "news.rows.read failed with status 429"
+
+// honestExcuseFailure gives a failure the label, the step, the error and the fault details of an injected fault.
+func honestExcuseFailure(failure *verifymodels.SimulationFailure) {
+	failure.NodeID = "fetch_news"
+	failure.ErrorCode = "retry_exhausted"
+	failure.Message = "RetryExhaustedError: gave up after 4 attempts: " + honestFaultText
+	failure.FaultInjected = true
+	failure.Fault = &verifymodels.SimulationFailureFault{
+		NodeID: "fetch_news", Kind: verifymodels.FaultKindTooManyRequests, Connector: "news", Operation: "rows.read", Message: honestFaultText,
+	}
+}
+
+// T4 (S06-048): a run whose failed planned runs were all caused by an injected fault passes runs_succeed; a failed run
+// without a fault fails it, even when other failed runs had one. Go checks the details itself (D34 d): the label alone,
+// a fault in another step, or an error that is not the injected one does not excuse a failure.
 func TestSimulateRunsSucceedIgnoresRunsWithInjectedFaults(t *testing.T) {
 	testCases := []struct {
 		name           string
@@ -151,15 +167,39 @@ func TestSimulateRunsSucceedIgnoresRunsWithInjectedFaults(t *testing.T) {
 		{name: "every run worked", changeOutputs: func(*simulationHarnessOutputs) {}, expectedStatus: sharedmodels.CheckStatusPass},
 		{name: "the failed run had a fault", changeOutputs: func(outputs *simulationHarnessOutputs) {
 			simulationFailFire(outputs, 7, "retry_exhausted")
-			outputs.summary.Failures[0].FaultInjected = true
+			honestExcuseFailure(&outputs.summary.Failures[0])
 		}, expectedStatus: sharedmodels.CheckStatusPass},
+		{name: "the failed run has only the label", changeOutputs: func(outputs *simulationHarnessOutputs) {
+			simulationFailFire(outputs, 7, "retry_exhausted")
+			outputs.summary.Failures[0].FaultInjected = true
+		}, expectedStatus: sharedmodels.CheckStatusFail},
+		{name: "the fault hit another step", changeOutputs: func(outputs *simulationHarnessOutputs) {
+			simulationFailFire(outputs, 7, "retry_exhausted")
+			honestExcuseFailure(&outputs.summary.Failures[0])
+			outputs.summary.Failures[0].NodeID = "guard"
+		}, expectedStatus: sharedmodels.CheckStatusFail},
+		{name: "the error is not the injected one", changeOutputs: func(outputs *simulationHarnessOutputs) {
+			simulationFailFire(outputs, 7, "uncaught_error")
+			honestExcuseFailure(&outputs.summary.Failures[0])
+			outputs.summary.Failures[0].Message = "TypeError: rows is undefined"
+		}, expectedStatus: sharedmodels.CheckStatusFail},
+		{name: "the fault has no error text", changeOutputs: func(outputs *simulationHarnessOutputs) {
+			simulationFailFire(outputs, 7, "retry_exhausted")
+			honestExcuseFailure(&outputs.summary.Failures[0])
+			outputs.summary.Failures[0].Fault.Message = ""
+		}, expectedStatus: sharedmodels.CheckStatusFail},
+		{name: "the label says no fault", changeOutputs: func(outputs *simulationHarnessOutputs) {
+			simulationFailFire(outputs, 7, "retry_exhausted")
+			honestExcuseFailure(&outputs.summary.Failures[0])
+			outputs.summary.Failures[0].FaultInjected = false
+		}, expectedStatus: sharedmodels.CheckStatusFail},
 		{name: "the failed run had no fault", changeOutputs: func(outputs *simulationHarnessOutputs) {
 			simulationFailFire(outputs, 7, "workflow_failed")
 		}, expectedStatus: sharedmodels.CheckStatusFail},
 		{name: "one run with a fault and one without", changeOutputs: func(outputs *simulationHarnessOutputs) {
 			simulationFailFire(outputs, 7, "retry_exhausted")
 			simulationFailFire(outputs, 8, "workflow_failed")
-			outputs.summary.Failures[0].FaultInjected = true
+			honestExcuseFailure(&outputs.summary.Failures[0])
 		}, expectedStatus: sharedmodels.CheckStatusFail},
 	}
 	for _, testCase := range testCases {
@@ -321,5 +361,163 @@ func TestSimulatePhaseErrorNamesTheFirstProblem(t *testing.T) {
 	}
 	if len(fixture.phaseService.blockReasons) != 1 || !strings.Contains(fixture.phaseService.blockReasons[0], expectedText) {
 		t.Errorf("expected the block reason to contain %q, got %v", expectedText, fixture.phaseService.blockReasons)
+	}
+}
+
+// honestExcuseEveryFailure makes every failure one that an injected fault caused.
+func honestExcuseEveryFailure(outputs *simulationHarnessOutputs) {
+	for index := range outputs.summary.Failures {
+		honestExcuseFailure(&outputs.summary.Failures[index])
+	}
+}
+
+// D34 b, d: a run in which no planned run worked fails, whatever the faults, and also when the harness says completed.
+func TestSimulateWithoutOneWorkingRunFailsWhateverTheFaults(t *testing.T) {
+	testCases := []struct {
+		name     string
+		exitCode int
+		status   string
+	}{
+		{name: "the harness says failed", exitCode: honestHarnessExitRunsFailed, status: verifymodels.SimulationStatusFailed},
+		{name: "the harness says completed", exitCode: 0, status: verifymodels.SimulationStatusCompleted},
+	}
+	for _, testCase := range testCases {
+		t.Run(testCase.name, func(t *testing.T) {
+			fixture := honestFailedFixture(t, honestSameCause)
+			honestExcuseEveryFailure(fixture.nodeRunner.outputs)
+			fixture.nodeRunner.exitCode = testCase.exitCode
+			fixture.nodeRunner.outputs.summary.Status = testCase.status
+
+			layer, runID, err := fixture.build().Simulate(context.Background(), simulationDefaultRequest())
+
+			if err != nil {
+				t.Fatalf("expected no error, got %v", err)
+			}
+			if layer.Status != sharedmodels.CheckStatusFail {
+				t.Fatalf("expected the layer to fail, got %s (notes %v)", layer.Status, layer.Notes)
+			}
+			message := simulationFindAssertion(t, fixture.savedRun(t, runID), verifymodels.AssertionRunsSucceed).Message
+			expectedMessage := "Failed: 0 of 24 runs worked. First problem: step `fetch_news`: retry_exhausted: RetryExhaustedError: gave up after 4 attempts: " + honestFaultText + ". 24 runs failed for the same reason."
+			if message != expectedMessage {
+				t.Errorf("expected %q, got %q", expectedMessage, message)
+			}
+		})
+	}
+}
+
+// D34 b: a window without a planned run proves nothing, so "0 of 0 runs" fails.
+func TestSimulateWithoutAPlannedRunFails(t *testing.T) {
+	fixture := newSimulationServiceFixture(t)
+	fixture.nodeRunner.exitCode = honestHarnessExitRunsFailed
+	fixture.nodeRunner.outputs = simulationEmptyRunOutputs()
+	fixture.nodeRunner.outputs.summary.Status = verifymodels.SimulationStatusFailed
+
+	layer, runID, err := fixture.build().Simulate(context.Background(), simulationDefaultRequest())
+
+	if err != nil {
+		t.Fatalf("expected no error, got %v", err)
+	}
+	if layer.Status != sharedmodels.CheckStatusFail {
+		t.Fatalf("expected the layer to fail, got %s (notes %v)", layer.Status, layer.Notes)
+	}
+	message := simulationFindAssertion(t, fixture.savedRun(t, runID), verifymodels.AssertionRunsSucceed).Message
+	if message != "Failed: 0 of 0 runs worked. No run was planned in this time window, so nothing was tested." {
+		t.Errorf("unexpected message %q", message)
+	}
+}
+
+// The numbers in the message add up to the failed runs: the runs a fault made fail are counted on their own.
+func TestSimulateFailureCountsIncludeTheRunsWithAFault(t *testing.T) {
+	fixture := honestFailedFixture(t, honestSameCause)
+	outputs := fixture.nodeRunner.outputs
+	outputs.summary.Fires = verifymodels.SimulationFireCounts{Planned: 25, Succeeded: 1, Failed: 24}
+	for index := 0; index < 21; index++ {
+		honestExcuseFailure(&outputs.summary.Failures[index])
+	}
+
+	_, runID, err := fixture.build().Simulate(context.Background(), simulationDefaultRequest())
+
+	if err != nil {
+		t.Fatalf("expected no error, got %v", err)
+	}
+	message := simulationFindAssertion(t, fixture.savedRun(t, runID), verifymodels.AssertionRunsSucceed).Message
+	expectedMessage := "Failed: 1 of 25 runs worked. First problem: step `fetch_news`: http_500: the news source answered 500. 3 runs failed for the same reason. An injected fault made 21 more runs fail."
+	if message != expectedMessage {
+		t.Errorf("expected %q, got %q", expectedMessage, message)
+	}
+}
+
+// The runs_succeed result names the step of the first problem, in the saved run and in the layer the fix loop reads.
+func TestSimulateRunsSucceedNamesTheStepOfTheFirstProblem(t *testing.T) {
+	fixture := honestFailedFixture(t, honestTwoCauses)
+	honestExcuseFailure(&fixture.nodeRunner.outputs.summary.Failures[0])
+	fixture.nodeRunner.outputs.summary.Failures[0].NodeID = "other_step"
+	fixture.nodeRunner.outputs.summary.Failures[0].Fault.NodeID = "other_step"
+
+	layer, runID, err := fixture.build().Simulate(context.Background(), simulationDefaultRequest())
+
+	if err != nil {
+		t.Fatalf("expected no error, got %v", err)
+	}
+	assertion := simulationFindAssertion(t, fixture.savedRun(t, runID), verifymodels.AssertionRunsSucceed)
+	if assertion.NodeID != "fetch_news" {
+		t.Errorf("expected the step fetch_news, got %q", assertion.NodeID)
+	}
+	if len(layer.Simulation.Failures) == 0 || layer.Simulation.Failures[0].NodeID != "fetch_news" {
+		t.Errorf("expected the layer's first failure to name fetch_news, got %+v", layer.Simulation.Failures)
+	}
+}
+
+// D34 c: an already built project refuses the plan key it does not know; Forge says to build again instead.
+func TestSimulateWithAProjectThatDoesNotKnowThePlanSaysToBuildAgain(t *testing.T) {
+	fixture := newSimulationServiceFixture(t)
+	fixture.nodeRunner.exitCode = 2
+	fixture.nodeRunner.stderr = "simulation: invalid fault plan: faults[0].from_fire: unknown key\n"
+
+	layer, _, err := fixture.build().Simulate(context.Background(), requests.SimulateRequest{Window: "7d", Faults: true, Seed: 1})
+
+	if err != nil {
+		t.Fatalf("expected the problem in the layer, got %v", err)
+	}
+	expectedNote := `the built project is older than this version of Forge and does not know its fault plan; run "forge build" again, then simulate again`
+	if layer.Status != sharedmodels.CheckStatusUnknown || !simulationNotesContain(layer.Notes, expectedNote) {
+		t.Errorf("expected unknown with the note %q, got %s %v", expectedNote, layer.Status, layer.Notes)
+	}
+	if simulationNotesContain(layer.Notes, "unknown key") {
+		t.Errorf("expected no raw harness text, got %v", layer.Notes)
+	}
+}
+
+// D34 c: a window with one run tries only the kill, and the result says so. Any other window, and a run without faults,
+// has no such note.
+func TestSimulateSaysWhichFaultsAWindowWithOneRunDidNotTry(t *testing.T) {
+	expectedNote := "the faults 429 (too many requests) and timeout were not tried, because the time window has only one run; use a longer window to try them"
+	testCases := []struct {
+		name         string
+		cron         string
+		faults       bool
+		expectedNote bool
+	}{
+		{name: "weekly with faults", cron: "0 9 * * 1", faults: true, expectedNote: true},
+		{name: "weekly without faults", cron: "0 9 * * 1", faults: false, expectedNote: false},
+		{name: "daily with faults", cron: "0 9 * * *", faults: true, expectedNote: false},
+	}
+	for _, testCase := range testCases {
+		t.Run(testCase.name, func(t *testing.T) {
+			fixture := newSimulationServiceFixture(t)
+			fixture.specService.spec.Trigger.Cron = testCase.cron
+
+			layer, runID, err := fixture.build().Simulate(context.Background(), requests.SimulateRequest{Window: "7d", Faults: testCase.faults, Seed: 1})
+
+			if err != nil {
+				t.Fatalf("expected no error, got %v", err)
+			}
+			if simulationNotesContain(layer.Notes, expectedNote) != testCase.expectedNote {
+				t.Errorf("expected the note: %v, got %v", testCase.expectedNote, layer.Notes)
+			}
+			if savedNotes := fixture.savedRun(t, runID).Layer.Notes; simulationNotesContain(savedNotes, expectedNote) != testCase.expectedNote {
+				t.Errorf("expected the note in the saved run: %v, got %v", testCase.expectedNote, savedNotes)
+			}
+		})
 	}
 }

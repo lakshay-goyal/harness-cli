@@ -85,6 +85,7 @@ export async function runWorkflowOnce(workflow: WorkflowModule, options: NodeCon
       continue;
     }
     summary.nodes_run += 1;
+    options.reportNodeStart?.(nodeId);
     const outcome = await runOneNode(workflow, nodeId, options, outputs);
     if (outcome.ok) {
       outputs.set(nodeId, outcome.output);

@@ -381,32 +381,59 @@ func evaluateBuiltInAssertions(outputs *verifymodels.SimulationOutputs, notifyCo
 	}
 }
 
-// checkRunsSucceed fails when a planned run failed without an injected fault. It reads the failures, not the
-// summary's status, so a wrong "completed" does not pass.
+// checkRunsSucceed fails when no planned run worked, or when one failed for a reason of its own. It reads the counts
+// and the failures, not the summary's status, so a wrong "completed" does not pass. It names the first problem's step.
 func checkRunsSucceed(summary verifymodels.SimulationSummary) verifymodels.LedgerAssertionResult {
 	result := verifymodels.LedgerAssertionResult{
 		ID: verifymodels.AssertionRunsSucceed, Source: verifymodels.AssertionSourceBuiltIn, Status: sharedmodels.CheckStatusPass,
-		Text: "every planned run without an injected fault succeeded", Observed: fmt.Sprintf("%d of %d runs worked", summary.Fires.Succeeded, summary.Fires.Planned),
+		Text: "every planned run worked, except the runs an injected fault made fail", Observed: fmt.Sprintf("%d of %d runs worked", summary.Fires.Succeeded, summary.Fires.Planned),
 	}
-	if hasFailedRunWithoutFault(summary) {
+	if plannedRunsFailed(summary) {
 		result.Status = sharedmodels.CheckStatusFail
 		result.Message = describeFailedRuns(summary)
+		if problems := failuresToExplain(summary.Failures); len(problems) > 0 {
+			result.NodeID = problems[0].NodeID
+		}
 	}
 	return result
 }
 
-// hasFailedRunWithoutFault reports whether a run failed without an injected fault. A failed run that the summary
-// counts but does not list has no known fault, so it counts too.
-func hasFailedRunWithoutFault(summary verifymodels.SimulationSummary) bool {
-	if summary.Fires.Failed > len(summary.Failures) {
+// plannedRunsFailed reports whether the simulation failed: no planned run worked, or a run failed for a reason of its
+// own. A failed run that the summary counts but does not list has no known fault, so it counts too.
+func plannedRunsFailed(summary verifymodels.SimulationSummary) bool {
+	if summary.Fires.Succeeded == 0 || summary.Fires.Failed > len(summary.Failures) {
 		return true
 	}
-	for _, failure := range summary.Failures {
-		if !failure.FaultInjected {
-			return true
+	return len(failuresWithOwnReason(summary.Failures)) > 0
+}
+
+// failuresWithOwnReason keeps the failures that no injected fault caused.
+func failuresWithOwnReason(failures []verifymodels.SimulationFailure) []verifymodels.SimulationFailure {
+	ownFailures := []verifymodels.SimulationFailure{}
+	for _, failure := range failures {
+		if !isCausedByInjectedFault(failure) {
+			ownFailures = append(ownFailures, failure)
 		}
 	}
-	return false
+	return ownFailures
+}
+
+// isCausedByInjectedFault reports whether the injected fault itself caused the failure: the step that failed is the step
+// that got the fault, and its error is the injected one. The harness's label alone is not enough.
+func isCausedByInjectedFault(failure verifymodels.SimulationFailure) bool {
+	if !failure.FaultInjected || failure.Fault == nil || failure.Fault.Message == "" {
+		return false
+	}
+	return failure.Fault.NodeID == failure.NodeID && strings.Contains(failure.Message, failure.Fault.Message)
+}
+
+// failuresToExplain is the failures with a reason of their own; when a fault caused every failure it is all of them.
+func failuresToExplain(failures []verifymodels.SimulationFailure) []verifymodels.SimulationFailure {
+	ownFailures := failuresWithOwnReason(failures)
+	if len(ownFailures) == 0 {
+		return failures
+	}
+	return ownFailures
 }
 
 // simulationFailureGroup is the runs that failed at the same step with the same code and text.
@@ -418,10 +445,15 @@ type simulationFailureGroup struct {
 }
 
 // describeFailedRuns is "Failed: 0 of 24 runs worked. First problem: step `fetch`: timeout: no answer. 24 runs failed
-// for the same reason." Every other reason follows as "Next problem", at most three reasons in all.
+// for the same reason." Every other reason follows as "Next problem", at most three reasons in all. Runs that a fault
+// made fail are counted on their own, so the numbers add up.
 func describeFailedRuns(summary verifymodels.SimulationSummary) string {
 	sentences := []string{fmt.Sprintf("Failed: %d of %d runs worked.", summary.Fires.Succeeded, summary.Fires.Planned)}
-	groups := groupEqualFailures(summary.Failures)
+	if summary.Fires.Planned == 0 {
+		return sentences[0] + " No run was planned in this time window, so nothing was tested."
+	}
+	problems := failuresToExplain(summary.Failures)
+	groups := groupEqualFailures(problems)
 	for index, group := range groups {
 		if index == maxFailureGroupsInMessage {
 			sentences = append(sentences, fmt.Sprintf("%d more problems are in %s.", len(groups)-index, verifymodels.SimulationSummaryFileName))
@@ -433,19 +465,27 @@ func describeFailedRuns(summary verifymodels.SimulationSummary) string {
 		}
 		sentences = append(sentences, label+describeFailureGroup(group))
 	}
+	if faultedCount := len(summary.Failures) - len(problems); faultedCount > 0 {
+		sentences = append(sentences, describeFaultedRuns(faultedCount))
+	}
 	if summary.Fires.WaitingApproval > 0 {
 		sentences = append(sentences, fmt.Sprintf("Runs that waited for an approval nobody gave: %d.", summary.Fires.WaitingApproval))
 	}
 	return strings.Join(sentences, " ")
 }
 
-// groupEqualFailures groups the failures without an injected fault by step, code and text, in order of first use.
+// describeFaultedRuns is "An injected fault made 3 more runs fail."
+func describeFaultedRuns(runCount int) string {
+	if runCount == 1 {
+		return "An injected fault made 1 more run fail."
+	}
+	return fmt.Sprintf("An injected fault made %d more runs fail.", runCount)
+}
+
+// groupEqualFailures groups the failures by step, code and text, in order of first use.
 func groupEqualFailures(failures []verifymodels.SimulationFailure) []simulationFailureGroup {
 	groups := []simulationFailureGroup{}
 	for _, failure := range failures {
-		if failure.FaultInjected {
-			continue
-		}
 		groupIndex := findFailureGroup(groups, failure)
 		if groupIndex < 0 {
 			groups = append(groups, simulationFailureGroup{nodeID: failure.NodeID, errorCode: failureCode(failure), text: failure.Message, runCount: 1})
