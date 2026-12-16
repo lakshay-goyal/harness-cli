@@ -44,10 +44,11 @@ type VerifyReport struct {
 
 // ReportCost is what the build cost and what one month of runs is expected to cost, in US dollars.
 type ReportCost struct {
-	BuildUSD               float64 `json:"build_usd"`                           // the known costs only
-	BuildUnknownCostTokens int     `json:"build_unknown_cost_tokens,omitempty"` // tokens without a known price
-	LegacyBuildUSD         float64 `json:"legacy_build_usd,omitempty"`          // recorded by an older Forge; not in BuildUSD
-	ProjectedRunUSDMonth   float64 `json:"projected_run_usd_month"`
+	BuildUSD                 float64 `json:"build_usd"`                           // the known costs only
+	BuildUnknownCostTokens   int     `json:"build_unknown_cost_tokens,omitempty"` // tokens without a known price
+	sharedmodels.CostQuality         // of BuildUSD
+	LegacyBuildUSD           float64 `json:"legacy_build_usd,omitempty"` // recorded by an older Forge; not in BuildUSD
+	ProjectedRunUSDMonth     float64 `json:"projected_run_usd_month"`
 }
 
 // LayerResult is the result of one ladder layer. Only the fields the layer uses are set.

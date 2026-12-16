@@ -38,9 +38,9 @@ type PhaseService interface {
 	CompletePhase(phase sharedmodels.ProjectPhase) error
 	// BlockPhase stops a running phase with a reason.
 	BlockPhase(phase sharedmodels.ProjectPhase, reason string) error
-	// AddBuildCost adds an amount in US dollars to the project's build cost.
-	AddBuildCost(costUSD float64) error
-	// AddUnknownCostTokens adds tokens whose price is unknown, so status shows them instead of $0.
+	// AddBuildCost adds an amount in US dollars to the project's build cost. isEstimate marks a list price.
+	AddBuildCost(costUSD float64, isEstimate bool) error
+	// AddUnknownCostTokens adds the tokens (0 or more) of a run whose cost is unknown, so status shows them instead of $0.
 	AddUnknownCostTokens(tokens int) error
 	// AppendAudit adds one entry to .forge/audit.jsonl.
 	AppendAudit(entry sharedmodels.AuditEntry) error
@@ -148,6 +148,8 @@ type RunCostService interface {
 type RunUsagePricer interface {
 	// PriceReportedUsage returns the usage with its cost. resumedSessionID is "" for a new session.
 	PriceReportedUsage(usage Usage, resumedSessionID string) Usage
+	// RecordForkedSession notes that a forked session starts counting its tokens at zero.
+	RecordForkedSession(sourceSessionID string, forkedSessionID string)
 }
 
 // ProjectService creates a project and reads its status.
@@ -190,7 +192,7 @@ type ForgeIndexService interface {
 
 // BuildCostRecorder adds a run's cost to the project's build cost. S03's PhaseService satisfies it.
 type BuildCostRecorder interface {
-	AddBuildCost(costUSD float64) error
+	AddBuildCost(costUSD float64, isEstimate bool) error
 	// AddUnknownCostTokens records the tokens of a run whose price is unknown.
 	AddUnknownCostTokens(tokens int) error
 }

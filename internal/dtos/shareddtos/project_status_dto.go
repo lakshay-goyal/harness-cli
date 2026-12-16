@@ -10,6 +10,8 @@ type ProjectStatusDTO struct {
 	BuildCostUSD       float64           `json:"build_cost_usd"`        // the known costs only
 	LegacyBuildCostUSD float64           `json:"legacy_build_cost_usd"` // recorded by an older Forge; never part of build_cost_usd
 	UnknownCostTokens  int               `json:"unknown_cost_tokens"`   // tokens without a known price
+	HasUnknownCost     bool              `json:"has_unknown_cost"`      // some run has an unknown cost, even with 0 counted tokens
+	CostIsEstimate     bool              `json:"cost_is_estimate"`      // some part of build_cost_usd comes from a price list
 	Phases             []PhaseStatusDTO  `json:"phases"`                // always 8, pipeline order
 	Gates              []GateDecisionDTO `json:"gates"`                 // every record, oldest first; [] when none
 }

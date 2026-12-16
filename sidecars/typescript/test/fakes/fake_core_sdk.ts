@@ -1,8 +1,8 @@
 // fake_core_sdk.ts turns the language-neutral `fake_core` of an S09 conformance transcript
 // (sidecars/protocol/README.md §4) into a FakeAgentSdk script.
 
-import { FakeAgentSdk } from "./fake_sdk.ts";
-import type { FakeSdkStep } from "./fake_sdk.ts";
+import { FakeAgentSdk, modelCallMessages } from "./fake_sdk.ts";
+import type { FakeModelCall, FakeSdkStep } from "./fake_sdk.ts";
 
 // stopReasonSubtypes maps a wire stop_reason to the SDK result subtype that produces it (spec D11).
 const stopReasonSubtypes: Record<string, string> = {
@@ -17,12 +17,17 @@ export function fakeSdkFromCore(fakeCore: Record<string, unknown>): FakeAgentSdk
   return new FakeAgentSdk([scriptFromCore(fakeCore)]);
 }
 
-// scriptFromCore lists the steps in fake_core order: init, events, tool calls, then the end of the run.
+// scriptFromCore lists the steps in fake_core order: init, model calls, events, tool calls, then the end of the run.
 export function scriptFromCore(fakeCore: Record<string, unknown>): FakeSdkStep[] {
   const result = (fakeCore.result ?? {}) as Record<string, unknown>;
   const usage = (result.usage ?? {}) as Record<string, unknown>;
   const steps: FakeSdkStep[] = [];
   steps.push({ kind: "message", message: { type: "system", subtype: "init", session_id: String(result.session_id ?? ""), model: String(usage.model ?? "claude-opus-5-5"), tools: [] } });
+  for (const modelCall of (fakeCore.model_calls ?? []) as Record<string, unknown>[]) {
+    for (const message of modelCallMessages(fakeModelCallFrom(modelCall))) {
+      steps.push({ kind: "message", message });
+    }
+  }
   const events = (fakeCore.events ?? []) as Record<string, unknown>[];
   for (let index = 0; index < events.length; index += 1) {
     steps.push({ kind: "message", message: messageFromEvent(events[index], index) });
@@ -33,6 +38,18 @@ export function scriptFromCore(fakeCore: Record<string, unknown>): FakeSdkStep[]
   }
   steps.push(endOfRun(fakeCore));
   return steps;
+}
+
+// fakeModelCallFrom reads one entry of fake_core.model_calls.
+function fakeModelCallFrom(modelCall: Record<string, unknown>): FakeModelCall {
+  return {
+    id: String(modelCall.id),
+    inputTokens: Number(modelCall.input_tokens),
+    outputTokens: Number(modelCall.output_tokens),
+    cacheReadTokens: Number(modelCall.cache_read_tokens ?? 0),
+    cacheWriteTokens: Number(modelCall.cache_write_tokens ?? 0),
+    costUsd: modelCall.cost_usd as number | undefined,
+  };
 }
 
 function messageFromEvent(event: Record<string, unknown>, index: number): Record<string, unknown> {

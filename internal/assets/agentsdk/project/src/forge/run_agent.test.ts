@@ -38,6 +38,7 @@ const runTestInit = { type: "system", subtype: "init", session_id: "init-session
 const runTestSuccess = {
   type: "result", subtype: "success", is_error: false, result: "Found 3 jobs.", structured_output: { jobs: [] }, session_id: "5f0c",
   usage: { input_tokens: 4100, output_tokens: 900, cache_read_input_tokens: 0, cache_creation_input_tokens: 0 }, total_cost_usd: 0.03,
+  modelUsage: { "qwen/qwen4-35b-a3b": { inputTokens: 4100, outputTokens: 900, cacheReadInputTokens: 0, cacheCreationInputTokens: 0, costUSD: 0.03 } },
 };
 
 // runTestOptions builds RunAgentOptions with a temp state folder and a timer that is recorded, not started.
@@ -74,7 +75,9 @@ test("runAgentOnce sends the fenced prompt and returns a succeeded summary", asy
   assert.deepEqual(summary, {
     schema_version: 1, run_id: runTestRunId, status: "succeeded", stop_reason: "completed", session_id: "5f0c",
     tool_calls: 0, denied_tool_calls: 0, final_text: "Found 3 jobs.", structured_output: { jobs: [] },
-    usage: { input_tokens: 4100, output_tokens: 900, cache_read_tokens: 0, cache_write_tokens: 0, cost_usd: 0.03 },
+    // The SDK's dollars have Claude prices only, so they are never saved: Forge prices the tokens of each model.
+    usage: { model: "", input_tokens: 4100, output_tokens: 900, cache_read_tokens: 0, cache_write_tokens: 0, cost_source: "unknown",
+      session_models: [{ model: "qwen/qwen4-35b-a3b", input_tokens: 4100, output_tokens: 900, cache_read_tokens: 0, cache_write_tokens: 0 }] },
     spec_hash: "a".repeat(64), version: "spec-aaaaaaaaaaaa",
   });
 });
@@ -147,7 +150,7 @@ test("toRunSummary zeroes bad usage, falls back to the init session id and caps 
     usage: { input_tokens: Number.NaN, output_tokens: Infinity, cache_read_input_tokens: "7" }, total_cost_usd: Number.NaN }, state);
   const noSession = toRunSummary(undefined, { ...state, sessionId: "", thrown: new Error("x".repeat(900)) });
 
-  const zeroUsage = { input_tokens: 0, output_tokens: 0, cache_read_tokens: 0, cache_write_tokens: 0, cost_usd: 0 };
+  const zeroUsage = { model: "", input_tokens: 0, output_tokens: 0, cache_read_tokens: 0, cache_write_tokens: 0, cost_source: "unknown", session_models: [] };
   assert.deepEqual(noUsage.usage, zeroUsage);
   assert.deepEqual(badUsage.usage, zeroUsage);
   assert.equal(noUsage.session_id, "init-session");
@@ -248,4 +251,21 @@ test("runAgentOnce redacts the OpenRouter key from every record", async () => {
     const text = fs.readFileSync(path.join(runDirectory, fileName), "utf8");
     assert.ok(!text.includes(openRouterKey), `${fileName} holds the key`);
   }
+});
+
+// D40: the usage names the model of the definition, and every model of the SDK totals with finite token counts only.
+test("toRunSummary saves the model and the tokens per model, never the SDK's dollars", () => {
+  const state = { runId: runTestRunId, allowedCalls: 0, deniedCalls: 0, sessionId: "s", hasOutputSchema: false, specHash: "h", version: "v", model: "claude-opus-5-5" };
+
+  const summary = toRunSummary({ subtype: "success", is_error: false, result: "x", total_cost_usd: 1.5, usage: { input_tokens: 10, output_tokens: 2 },
+    modelUsage: { "claude-opus-5-5": { inputTokens: 10, outputTokens: 2, cacheReadInputTokens: 7, cacheCreationInputTokens: 3 }, helper: { inputTokens: Number.NaN }, broken: null } }, state);
+
+  assert.equal(summary.usage.model, "claude-opus-5-5");
+  assert.equal(summary.usage.cost_source, "unknown");
+  assert.equal("cost_usd" in summary.usage, false);
+  assert.deepEqual(summary.usage.session_models, [
+    { model: "claude-opus-5-5", input_tokens: 10, output_tokens: 2, cache_read_tokens: 7, cache_write_tokens: 3 },
+    { model: "helper", input_tokens: 0, output_tokens: 0, cache_read_tokens: 0, cache_write_tokens: 0 },
+    { model: "broken", input_tokens: 0, output_tokens: 0, cache_read_tokens: 0, cache_write_tokens: 0 },
+  ]);
 });

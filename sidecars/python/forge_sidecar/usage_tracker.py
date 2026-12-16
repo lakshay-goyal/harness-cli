@@ -1,42 +1,125 @@
-"""Counts a run's tokens for the host token budget (R19, D10, Q03)."""
+"""Counts a run's tokens while it is going (R19, D10, Q03): for the token budget, for the usage of a run that ends
+early, and with the cost the provider names in its answers (OpenRouter does)."""
+
+import math
+from dataclasses import dataclass
 
 
 def whole_token_count(value: object) -> int:
     """Returns value when it is a whole number of tokens (an int >= 0, never a bool), else 0."""
-    if isinstance(value, bool) or not isinstance(value, int):
-        return 0
-    if value < 0:
-        return 0
+    return count_or(value, 0)
+
+
+def count_or(value: object, known_count: int) -> int:
+    """Returns value when it is a whole number of tokens, else the count known so far."""
+    if isinstance(value, bool) or not isinstance(value, int) or value < 0:
+        return known_count
     return value
 
 
+def reported_call_cost(usage: dict) -> float | None:
+    """The cost in a usage, or None. With the user's own provider key (is_byok) it is only OpenRouter's fee, so None."""
+    cost = usage.get("cost")
+    if usage.get("is_byok") is True or isinstance(cost, bool) or not isinstance(cost, (int, float)):
+        return None
+    if not math.isfinite(cost) or cost < 0:
+        return None
+    return float(cost)
+
+
+@dataclass
+class CountedCall:
+    """What one call to the model used so far; cost_usd is None until the provider names a cost."""
+
+    input_tokens: int = 0
+    output_tokens: int = 0
+    cache_read_tokens: int = 0
+    cache_write_tokens: int = 0
+    cost_usd: float | None = None
+
+
 class UsageTracker:
-    """Adds up input + output tokens of each assistant message once; cache tokens are not counted."""
+    """Adds up the tokens and the reported cost of a run's calls to the model. Each message id is one call."""
 
     def __init__(self, token_budget: int | None) -> None:
         self.token_budget = token_budget
-        self.counted_message_ids: set[str] = set()
-        self.total_tokens = 0
+        self.calls: dict[str, CountedCall] = {}
+        self.streamed_call_id = ""
 
     def add_assistant_message(self, message: dict) -> None:
-        """Counts the message's tokens, unless a message with the same message_id was already counted."""
-        message_id = message.get("message_id")
-        if message_id is not None:
-            if message_id in self.counted_message_ids:
-                return
-            self.counted_message_ids.add(message_id)
-        usage = message.get("usage")
+        """Counts the message's tokens, unless its call was already counted. Without an id it is a call of its own."""
+        call_id = message.get("message_id") or self.call_id_without_message_id()
+        if call_id not in self.calls:
+            self.update_call(call_id, message.get("usage"))
+
+    def add_stream_event(self, message: dict) -> None:
+        """Reads the usage of a streamed answer.
+
+        message_start names the call and its first numbers; message_delta has the final tokens and, from OpenRouter,
+        the cost. An assistant message has only the first numbers.
+        """
+        event = message.get("event")
+        if not isinstance(event, dict):
+            return
+        if event.get("type") == "message_start" and isinstance(event.get("message"), dict):
+            self.streamed_call_id = event["message"].get("id") or self.call_id_without_message_id()
+            self.update_call(self.streamed_call_id, event["message"].get("usage"))
+        if event.get("type") == "message_delta":
+            self.update_call(self.streamed_call_id, event.get("usage"))
+
+    def call_id_without_message_id(self) -> str:
+        """A new id for a call the SDK gave no id."""
+        return f"call without an id {len(self.calls) + 1}"
+
+    def update_call(self, call_id: str, usage: object) -> None:
+        """Overwrites the numbers the usage has and keeps the others."""
+        call = self.calls.setdefault(call_id, CountedCall())
         if not isinstance(usage, dict):
             return
-        self.total_tokens += whole_token_count(usage.get("input_tokens"))
-        self.total_tokens += whole_token_count(usage.get("output_tokens"))
+        call.input_tokens = count_or(usage.get("input_tokens"), call.input_tokens)
+        call.output_tokens = count_or(usage.get("output_tokens"), call.output_tokens)
+        call.cache_read_tokens = count_or(usage.get("cache_read_input_tokens"), call.cache_read_tokens)
+        call.cache_write_tokens = count_or(usage.get("cache_creation_input_tokens"), call.cache_write_tokens)
+        cost_usd = reported_call_cost(usage)
+        if cost_usd is not None:
+            call.cost_usd = cost_usd
 
     def used_tokens(self) -> int:
-        """Returns the tokens counted so far."""
-        return self.total_tokens
+        """Returns the input + output tokens counted so far; cache tokens are left out."""
+        return sum(call.input_tokens + call.output_tokens for call in self.calls.values())
 
     def is_over_budget(self) -> bool:
         """Reports whether the run used more tokens than its budget (False when there is no budget)."""
         if self.token_budget is None:
             return False
-        return self.total_tokens > self.token_budget
+        return self.used_tokens() > self.token_budget
+
+    def has_calls(self) -> bool:
+        """Reports whether any call to the model was counted."""
+        return len(self.calls) > 0
+
+    def usage(self, model: str) -> dict:
+        """Everything counted so far. Helper calls of the SDK (such as page reading) are not in it."""
+        usage = {**token_sums(model, list(self.calls.values())), "cost_usd": 0.0}
+        reported_cost = self.reported_cost(model)
+        if reported_cost is not None:
+            usage["reported_cost"] = reported_cost
+        return usage
+
+    def reported_cost(self, model: str) -> dict | None:
+        """The calls whose cost the provider named, added up with their tokens, or None when there are none."""
+        priced_calls = [call for call in self.calls.values() if call.cost_usd is not None]
+        if not priced_calls:
+            return None
+        return {**token_sums(model, priced_calls), "cost_usd": sum(call.cost_usd for call in priced_calls)}
+
+
+def token_sums(model: str, calls: list[CountedCall]) -> dict:
+    """The tokens of the calls added up under one model."""
+    return {
+        "model": model,
+        "input_tokens": sum(call.input_tokens for call in calls),
+        "output_tokens": sum(call.output_tokens for call in calls),
+        "cache_read_tokens": sum(call.cache_read_tokens for call in calls),
+        "cache_write_tokens": sum(call.cache_write_tokens for call in calls),
+    }

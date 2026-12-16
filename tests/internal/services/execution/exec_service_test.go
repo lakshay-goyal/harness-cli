@@ -130,7 +130,7 @@ func (phase *execFakePhaseService) BlockPhase(projectPhase sharedmodels.ProjectP
 }
 
 // AddBuildCost is never used by forge exec.
-func (phase *execFakePhaseService) AddBuildCost(costUSD float64) error {
+func (phase *execFakePhaseService) AddBuildCost(costUSD float64, isEstimate bool) error {
 	return errExecTestNotUsedError
 }
 

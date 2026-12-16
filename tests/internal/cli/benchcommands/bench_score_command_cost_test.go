@@ -22,3 +22,17 @@ func TestBenchScoreCommandShowsUnknownAndLegacyCost(t *testing.T) {
 		t.Errorf("expected the unknown and the legacy cost, got\n%s", result.Stdout)
 	}
 }
+
+// D51: a scorecard with a list price in it marks the total and the mean as estimates.
+func TestBenchScoreCommandMarksAnEstimate(t *testing.T) {
+	scorecard := benchScoreCommandExampleScorecard()
+	scorecard.Headline.TotalCostUSD = 2.4
+	scorecard.Headline.MeanCostUSD = 1.2
+	scorecard.Headline.CostIsEstimate = true
+
+	result := clitest.RunCommand(t, benchcommands.NewBenchScoreCommand(&benchScoreCommandFakeService{scorecard: scorecard}), "", "runs/run-1")
+
+	if !strings.Contains(result.Stdout, "Cost: $2.40 (estimate) total, $1.20 (estimate) per task\n") {
+		t.Errorf("expected both costs marked as estimates, got\n%s", result.Stdout)
+	}
+}

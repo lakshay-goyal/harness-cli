@@ -96,8 +96,8 @@ func formatPipelineProgressLine(eventType string, data pipelinemodels.PipelineSt
 		return formatPipelineFinishedLine(data)
 	}
 	stepPrefix := fmt.Sprintf("[%d/%d] %s %s", data.Step, data.StepCount, data.Phase, data.Status)
-	totalText := "total " + sharedmappers.CostText(data.TotalCostUSD, data.TotalUnknownCostTokens)
-	costs := "phase " + sharedmappers.CostText(data.PhaseCostUSD, data.PhaseUnknownCostTokens) + " · " + totalText
+	totalText := "total " + pipelineTotalCostText(data)
+	costs := "phase " + pipelinePhaseCostText(data) + " · " + totalText
 	switch pipelinemodels.PipelineStepStatus(data.Status) {
 	case pipelinemodels.PipelineStepStatusStarted:
 		return stepPrefix + " · " + totalText
@@ -111,9 +111,21 @@ func formatPipelineProgressLine(eventType string, data pipelinemodels.PipelineSt
 	return ""
 }
 
+// pipelineTotalCostText writes the project's cost so far.
+func pipelineTotalCostText(data pipelinemodels.PipelineStepData) string {
+	return sharedmappers.CostText(sharedmappers.CostParts{KnownUSD: data.TotalCostUSD, UnknownTokens: data.TotalUnknownCostTokens,
+		HasUnknown: data.HasUnknownCost, IsEstimate: data.CostIsEstimate})
+}
+
+// pipelinePhaseCostText writes the cost of one phase. It is an estimate whenever the total is one.
+func pipelinePhaseCostText(data pipelinemodels.PipelineStepData) string {
+	return sharedmappers.CostText(sharedmappers.CostParts{KnownUSD: data.PhaseCostUSD, UnknownTokens: data.PhaseUnknownCostTokens,
+		HasUnknown: data.PhaseHasUnknownCost, IsEstimate: data.CostIsEstimate && data.PhaseCostUSD > 0})
+}
+
 // formatPipelineFinishedLine builds the last line of a run: done with the next command, or stopped after a phase.
 func formatPipelineFinishedLine(data pipelinemodels.PipelineStepData) string {
-	totalText := "total " + sharedmappers.CostText(data.TotalCostUSD, data.TotalUnknownCostTokens)
+	totalText := "total " + pipelineTotalCostText(data)
 	switch pipelinemodels.PipelineStatus(data.Status) {
 	case pipelinemodels.PipelineStatusFinished:
 		return fmt.Sprintf("Done: workflow verified and simulated · %s · next: %s", totalText, data.Hint)

@@ -98,7 +98,8 @@ type ChatUsage struct {
 	CompletionTokens int     `json:"completion_tokens"`
 	CostUSD          float64 `json:"cost"`
 	// UnknownCostTokens are the tokens of a call OpenRouter sent no cost for; 0 when the cost is known.
-	UnknownCostTokens int `json:"-"`
+	UnknownCostTokens int  `json:"-"`
+	CostIsUnknown     bool `json:"-"` // OpenRouter sent no cost for the call
 }
 
 // ChatResponse is the finished assistant message and why the model stopped.

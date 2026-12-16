@@ -48,8 +48,22 @@ class SessionModelUsage(TypedDict):
     cache_write_tokens: int
 
 
+class ReportedCost(TypedDict):
+    """The cost the provider named in its answers during this run, and the tokens of those answers."""
+
+    model: str
+    input_tokens: int
+    output_tokens: int
+    cache_read_tokens: int
+    cache_write_tokens: int
+    cost_usd: float
+
+
 class RunUsage(TypedDict):
-    """Tokens and cost of one run. session_models is left out when the SDK reports no per-model totals."""
+    """Tokens and cost of one run.
+
+    session_models is left out when the SDK reports no per-model totals, reported_cost when the provider names no cost.
+    """
 
     model: str
     input_tokens: int
@@ -58,6 +72,7 @@ class RunUsage(TypedDict):
     cache_write_tokens: int
     cost_usd: float
     session_models: NotRequired[list[SessionModelUsage]]
+    reported_cost: NotRequired[ReportedCost]
 
 
 class AgentRunResult(TypedDict):

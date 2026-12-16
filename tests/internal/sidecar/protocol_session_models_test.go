@@ -77,3 +77,44 @@ func TestConformanceCaseNineCarriesSessionModels(t *testing.T) {
 		t.Errorf("expected two session models in the last step, got %s (%v)", encoded, err)
 	}
 }
+
+// requireUsageCase reads a conformance case and returns the usage found under the given keys of its step.
+func requireUsageCase(t *testing.T, fileName string, stepIndexFromEnd int, keys ...string) map[string]any {
+	t.Helper()
+	transcript, err := readTranscriptFile(filepath.Join(protocolFolder, "conformance", fileName))
+	if err != nil {
+		t.Fatalf("expected a readable transcript, got %v", err)
+	}
+	requireTranscriptHeader(t, transcript)
+	encoded, err := json.Marshal(transcript.Steps[len(transcript.Steps)-stepIndexFromEnd].Message)
+	if err != nil {
+		t.Fatalf("expected the step as JSON, got %v", err)
+	}
+	found := map[string]any{}
+	if err := json.Unmarshal(encoded, &found); err != nil {
+		t.Fatalf("expected a JSON object, got %v", err)
+	}
+	for _, key := range keys {
+		inner, isObject := found[key].(map[string]any)
+		if !isObject {
+			t.Fatalf("expected %q in %s", key, encoded)
+		}
+		found = inner
+	}
+	return found
+}
+
+// D51: an early end and a normal end both carry the cost the provider named, and agent.abort answers with it.
+func TestConformanceCasesCarryReportedCost(t *testing.T) {
+	usages := map[string]map[string]any{
+		"abort answer":       requireUsageCase(t, "10_agent_abort_usage.json", 2, "result", "usage"),
+		"aborted run answer": requireUsageCase(t, "10_agent_abort_usage.json", 1, "error", "data", "usage"),
+		"completed run":      requireUsageCase(t, "11_agent_run_reported_cost.json", 1, "result", "usage"),
+	}
+	for name, usage := range usages {
+		reportedCost, isObject := usage["reported_cost"].(map[string]any)
+		if !isObject || reportedCost["cost_usd"] != 0.75 {
+			t.Errorf("%s: expected a reported cost of 0.75, got %v", name, usage["reported_cost"])
+		}
+	}
+}

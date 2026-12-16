@@ -9,6 +9,7 @@
     "final_text": {"type": "string"},
     "structured_output_json": {"description": "The structured output as raw JSON, never base64."},
     "usage": {
+      "description": "The tokens of the main loop of this run. A run that ended early has the tokens counted so far.",
       "type": "object",
       "required": ["model", "input_tokens", "output_tokens", "cache_read_tokens", "cache_write_tokens", "cost_usd"],
       "properties": {
@@ -34,6 +35,20 @@
             },
             "additionalProperties": false
           }
+        },
+        "reported_cost": {
+          "description": "The cost the provider named in its answers during this run, and the tokens of those answers. Absent when it names none.",
+          "type": "object",
+          "required": ["model", "input_tokens", "output_tokens", "cache_read_tokens", "cache_write_tokens", "cost_usd"],
+          "properties": {
+            "model": {"type": "string", "minLength": 1, "description": "The model of the run, with the same id as in session_models."},
+            "input_tokens": {"type": "integer", "minimum": 0},
+            "output_tokens": {"type": "integer", "minimum": 0},
+            "cache_read_tokens": {"type": "integer", "minimum": 0},
+            "cache_write_tokens": {"type": "integer", "minimum": 0},
+            "cost_usd": {"type": "number", "minimum": 0, "description": "US dollars as billed by the provider."}
+          },
+          "additionalProperties": false
         }
       },
       "additionalProperties": false

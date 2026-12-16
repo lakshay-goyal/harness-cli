@@ -49,9 +49,9 @@ Required fields are **bold**. Raw JSON fields (`output_schema_json`, `structured
 | method | direction | params | result |
 |---|---|---|---|
 | `sidecar.hello` | Forge → sidecar | **forge_version**, **protocol_version** | **protocol_version**, **language** (`typescript`\|`python`), **sdk_version**, **capabilities** (string array) |
-| `agent.run` | Forge → sidecar | **run_id**, **phase**, **profile_name**, system_prompt, **prompt**, **model**, allowed_tools, write_allowlist, max_turns, token_budget, output_schema_json, resume_session_id, working_directory | **session_id**, final_text, structured_output_json, **usage** {model, input_tokens, output_tokens, cache_read_tokens, cache_write_tokens, cost_usd, session_models?}, **stop_reason** (`completed`\|`max_turns`\|`budget`\|`aborted`\|`error`) |
+| `agent.run` | Forge → sidecar | **run_id**, **phase**, **profile_name**, system_prompt, **prompt**, **model**, allowed_tools, write_allowlist, max_turns, token_budget, output_schema_json, resume_session_id, working_directory | **session_id**, final_text, structured_output_json, **usage** {model, input_tokens, output_tokens, cache_read_tokens, cache_write_tokens, cost_usd, session_models?, reported_cost?}, **stop_reason** (`completed`\|`max_turns`\|`budget`\|`aborted`\|`error`) |
 | `agent.fork` | Forge → sidecar | **session_id**, working_directory | **session_id** |
-| `agent.abort` | Forge → sidecar | **run_id** | **aborted** (bool) |
+| `agent.abort` | Forge → sidecar | **run_id** | **aborted** (bool), usage (as in `agent.run`) |
 | `text.extract` | Forge → sidecar (Python) | **html**, **url** | **text**, title |
 | `sidecar.shutdown` | Forge → sidecar | (empty object) | (empty object) |
 | `agent.event` | sidecar → Forge, notification | **run_id**, **event** {**at** (RFC 3339 UTC), **run_id**, **type**, data (object)} | — |
@@ -64,6 +64,12 @@ the schema with a validator that knows no draft 2020-12 meta-schema, and fails t
 cache_write_tokens}: the totals of the whole session per model, from the SDK's `modelUsage` (TypeScript) or
 `model_usage` (Python). A host leaves the key out when the SDK gives none. Forge subtracts the totals it saved for the
 session before, and prices the rest itself; it never trusts `cost_usd` for that.
+`usage.reported_cost` is {model, input_tokens, output_tokens, cache_read_tokens, cache_write_tokens, cost_usd}: the cost
+OpenRouter names in the last stream event of each answer (`message_delta`, `usage.cost`), added up over this run, with
+the tokens of those answers. Helper calls of the SDK (page reading) are not streamed, so they are in `session_models`
+only. A host leaves the key out when no answer named a cost, and for calls made with the user's own provider key.
+A run that ends early (budget, abort, SDK failure) has no result message; its `usage` then holds the tokens the host
+counted so far. `agent.abort` answers with the same `usage`, because Forge may have stopped waiting for the run's answer.
 Result schemas say `"additionalProperties": false`; params schemas allow extra fields.
 
 Example `agent.event` line:
@@ -106,6 +112,8 @@ Example `agent.event` line:
 
 - `requires_capabilities`: a host skips (and reports by name) a transcript whose methods it does not announce.
 - `fake_core` is a language-neutral script each host turns into its stubbed SDK:
+  - `model_calls`: `{id, input_tokens, output_tokens, cache_read_tokens, cache_write_tokens, cost_usd}` items, streamed
+    before the events as the SDK's `message_start` and `message_delta`;
   - `events`: `{type, data}` items the run emits, in order, as `agent.event` notifications;
   - `tool_calls`: `{tool_use_id, tool_name, input}` items the run attempts, in order, after the events; each one goes
     through `gate.decide_tool_call` and emits one `gate_decision` event;
@@ -131,3 +139,6 @@ Example `agent.event` line:
 | `06_capability_not_supported.json` | `test.not_a_capability` → -32001 |
 | `07_malformed_line.json` | a raw line `{not json` → -32700 with `id: null`; the host keeps serving |
 | `08_shutdown.json` | `sidecar.shutdown` → `{}` and the host exits 0 |
+| `09_agent_run_session_models.json` | `usage` carries the session totals per model |
+| `10_agent_abort_usage.json` | `agent.abort` and the aborted run both answer with the tokens and the cost counted so far |
+| `11_agent_run_reported_cost.json` | `usage` carries the cost the provider named in its answers |

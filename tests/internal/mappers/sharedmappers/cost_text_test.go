@@ -10,19 +10,22 @@ import (
 // T6: a cost text shows the known sum and the tokens without a price, and never $0.00 for an unknown price.
 func TestCostTextShowsTheKnownSumAndTheUnknownTokens(t *testing.T) {
 	testCases := []struct {
-		name              string
-		knownCostUSD      float64
-		unknownCostTokens int
-		expected          string
+		name     string
+		parts    sharedmappers.CostParts
+		expected string
 	}{
-		{name: "all known", knownCostUSD: 0.42, expected: "$0.42"},
+		{name: "all known", parts: sharedmappers.CostParts{KnownUSD: 0.42}, expected: "$0.42"},
 		{name: "nothing used", expected: "$0.00"},
-		{name: "all unknown", unknownCostTokens: 2000, expected: "unknown (2000 tokens)"},
-		{name: "both", knownCostUSD: 0.42, unknownCostTokens: 2000, expected: "$0.42 + unknown (2000 tokens)"},
+		{name: "all unknown", parts: sharedmappers.CostParts{UnknownTokens: 2000}, expected: "unknown (2000 tokens)"},
+		{name: "both", parts: sharedmappers.CostParts{KnownUSD: 0.42, UnknownTokens: 2000}, expected: "$0.42 + unknown (2000 tokens)"},
+		{name: "unknown without a counted token", parts: sharedmappers.CostParts{HasUnknown: true}, expected: "unknown"},
+		{name: "known and unknown without a counted token", parts: sharedmappers.CostParts{KnownUSD: 0.42, HasUnknown: true}, expected: "$0.42 + unknown"},
+		{name: "estimate", parts: sharedmappers.CostParts{KnownUSD: 0.42, IsEstimate: true}, expected: "$0.42 (estimate)"},
+		{name: "estimate and unknown", parts: sharedmappers.CostParts{KnownUSD: 0.42, UnknownTokens: 2000, HasUnknown: true, IsEstimate: true}, expected: "$0.42 (estimate) + unknown (2000 tokens)"},
 	}
 	for _, testCase := range testCases {
 		t.Run(testCase.name, func(t *testing.T) {
-			if text := sharedmappers.CostText(testCase.knownCostUSD, testCase.unknownCostTokens); text != testCase.expected {
+			if text := sharedmappers.CostText(testCase.parts); text != testCase.expected {
 				t.Errorf("expected %q, got %q", testCase.expected, text)
 			}
 		})

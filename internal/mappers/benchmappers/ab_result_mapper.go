@@ -112,6 +112,8 @@ func toABScorecardHeadlineDTO(headline benchmodels.ScorecardHeadline) benchdtos.
 		TotalCostUSD:            headline.TotalCostUSD,
 		MeanCostUSD:             headline.MeanCostUSD,
 		UnknownCostTokens:       headline.UnknownCostTokens,
+		HasUnknownCost:          headline.HasUnknownCost,
+		CostIsEstimate:          headline.CostIsEstimate,
 		LegacyCostUSD:           headline.LegacyCostUSD,
 		MeanWallMinutes:         headline.MeanWallMinutes,
 		MaxWallMinutes:          headline.MaxWallMinutes,

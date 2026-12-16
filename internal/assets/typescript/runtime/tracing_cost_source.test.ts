@@ -41,3 +41,14 @@ test("a span refuses a cost_source that is not in the list", async (t) => {
     });
   }
 });
+
+// D40: the span names each model and its tokens, because Forge prices them; a span without a cost source has no list.
+test("a span carries the model calls it is given", () => {
+  const modelCalls = [{ model: "qwen/qwen4-35b-a3b", input_tokens: 100, output_tokens: 20 }];
+
+  const span = finishSpan(costSourceOpenSpan(), { status: "ok", output: null, cost_usd: 0, cost_source: "unknown", tokens: 120, model_calls: modelCalls }, costSourceNow);
+  const spanWithoutModel = finishSpan(costSourceOpenSpan(), { status: "ok", output: null, cost_usd: 0 }, costSourceNow);
+
+  assert.deepEqual(span.model_calls, modelCalls);
+  assert.equal("model_calls" in spanWithoutModel, false);
+});

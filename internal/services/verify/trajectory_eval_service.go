@@ -161,6 +161,7 @@ type trajectoryEvaluation struct {
 	WasteCalls             int
 	JudgeCostUSD           float64
 	JudgeUnknownCostTokens int
+	JudgeCostQuality       sharedmodels.CostQuality
 	JudgeFellBack          bool
 }
 
@@ -279,6 +280,7 @@ func (service *trajectoryEvalService) judgeSegmentWithRetry(ctx context.Context,
 		}
 		evaluation.JudgeCostUSD += result.Usage.CostUSD
 		evaluation.JudgeUnknownCostTokens += shared.UnknownCostTokensOf(result.Usage)
+		evaluation.JudgeCostQuality = shared.MergeCostQuality(evaluation.JudgeCostQuality, shared.CostQualityOf(result.Usage))
 		evaluation.JudgeFellBack = evaluation.JudgeFellBack || result.FellBack
 
 		answers, verdictError := guardVerdictMatchesSegment(result.VerdictJSON, segment, subgoals)
@@ -440,6 +442,7 @@ type trajectoryTotals struct {
 	WasteSteps             int
 	JudgeCostUSD           float64
 	JudgeUnknownCostTokens int
+	JudgeCostQuality       sharedmodels.CostQuality
 	JudgeFellBack          bool
 }
 
@@ -449,6 +452,7 @@ func countTrajectoryTotals(evaluations []trajectoryEvaluation) trajectoryTotals 
 	for _, evaluation := range evaluations {
 		totals.JudgeCostUSD += evaluation.JudgeCostUSD
 		totals.JudgeUnknownCostTokens += evaluation.JudgeUnknownCostTokens
+		totals.JudgeCostQuality = shared.MergeCostQuality(totals.JudgeCostQuality, evaluation.JudgeCostQuality)
 		totals.JudgeFellBack = totals.JudgeFellBack || evaluation.JudgeFellBack
 		if evaluation.Infra {
 			totals.Infra++
@@ -549,7 +553,7 @@ func buildTrajectoryMetrics(totals trajectoryTotals, rateCounts map[string]traje
 	metrics["infra_trajectories"] = fmt.Sprintf("%d", totals.Infra)
 	metrics["tool_calls"] = fmt.Sprintf("%d", totals.ToolCalls)
 	metrics["waste_steps"] = fmt.Sprintf("%d", totals.WasteSteps)
-	metrics["judge_cost_usd"] = judgeCostMetric(totals.JudgeCostUSD, totals.JudgeUnknownCostTokens)
+	metrics["judge_cost_usd"] = judgeCostMetric(totals.JudgeCostUSD, totals.JudgeUnknownCostTokens, totals.JudgeCostQuality)
 	metrics["judge_fell_back"] = fmt.Sprintf("%t", totals.JudgeFellBack)
 	return metrics
 }

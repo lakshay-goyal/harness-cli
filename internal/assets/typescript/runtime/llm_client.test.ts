@@ -449,3 +449,30 @@ test("the counting client counts calls and tokens, failed calls included", async
   assert.equal(countingClient.calls, 2);
   assert.equal(countingClient.tokens, 120);
 });
+
+// D40: the counting client also adds up the tokens per model, so Forge can price them. The model is the id that is asked
+// for, or the default model when the node names none; a failed call leaves its model with 0 tokens.
+test("the counting client adds up the tokens of each model", async () => {
+  const answer = (inputTokens: number, outputTokens: number) => ({ text: "a", json: null, model: "dated-id", stopReason: "end_turn", inputTokens, outputTokens }) as LlmResponse;
+  const answers = [answer(100, 20), answer(10, 5), answer(7, 3)];
+  const countingClient = createCountingLlmClient({
+    complete: async () => {
+      const next = answers.shift();
+      if (next === undefined) {
+        throw new Error("the model is down");
+      }
+      return next;
+    },
+  });
+
+  await countingClient.complete({ prompt: "x", maxTokens: 10, model: "qwen/qwen4-35b-a3b" });
+  await countingClient.complete({ prompt: "x", maxTokens: 10 });
+  await countingClient.complete({ prompt: "x", maxTokens: 10, model: "qwen/qwen4-35b-a3b" });
+  await assert.rejects(countingClient.complete({ prompt: "x", maxTokens: 10, model: "down/model" }));
+
+  assert.deepEqual(countingClient.modelCalls, [
+    { model: "qwen/qwen4-35b-a3b", input_tokens: 107, output_tokens: 23 },
+    { model: "claude-opus-5-5", input_tokens: 10, output_tokens: 5 },
+    { model: "down/model", input_tokens: 0, output_tokens: 0 },
+  ]);
+});

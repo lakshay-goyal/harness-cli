@@ -7,7 +7,7 @@ import { canonicalJson, isJsonObject } from "../runtime/ledger.ts";
 import { createCountingLlmClient } from "../runtime/llm_client.ts";
 import type { CountingLlmClient } from "../runtime/llm_client.ts";
 import { appendSpan, finishSpan, runRecordPath, startSpan, writeRunRecord } from "../runtime/tracing.ts";
-import type { RunRecord, SpanCostSource } from "../runtime/tracing.ts";
+import type { ModelCall, RunRecord, SpanCostSource } from "../runtime/tracing.ts";
 import { createNodeContext } from "./node_context.ts";
 import type { NodeContext, NodeContextOptions, NodeDefinition } from "./node_context.ts";
 import { checkRouteTarget, resolveInputs } from "./run_node.ts";
@@ -149,13 +149,13 @@ async function runOneNode(workflow: WorkflowModule, nodeId: string, options: Nod
   }
 }
 
-// modelCostOf says what a node's model calls cost: unknown, with their tokens, because a product has no price list.
-// A node that called no model has no cost source.
-function modelCostOf(countingClient: CountingLlmClient): { cost_source?: SpanCostSource; tokens?: number } {
+// modelCostOf says what a node's model calls cost: unknown, with their models and tokens, because a product has no
+// price list; Forge prices them later. A node that called no model has no cost source.
+function modelCostOf(countingClient: CountingLlmClient): { cost_source?: SpanCostSource; tokens?: number; model_calls?: ModelCall[] } {
   if (countingClient.calls === 0) {
     return {};
   }
-  return { cost_source: "unknown", tokens: countingClient.tokens };
+  return { cost_source: "unknown", tokens: countingClient.tokens, model_calls: countingClient.modelCalls };
 }
 
 // inputsForSpan returns the node's inputs for the span's hash, or {} when they cannot be resolved.

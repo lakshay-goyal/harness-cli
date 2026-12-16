@@ -80,7 +80,7 @@ func (service *phaseDecoratorTestPhaseService) BlockPhase(phase sharedmodels.Pro
 }
 
 // AddBuildCost records the call with its amount.
-func (service *phaseDecoratorTestPhaseService) AddBuildCost(costUSD float64) error {
+func (service *phaseDecoratorTestPhaseService) AddBuildCost(costUSD float64, isEstimate bool) error {
 	*service.callLog = append(*service.callLog, fmt.Sprintf("AddBuildCost(%v)", costUSD))
 	return service.addBuildCostError
 }
@@ -306,7 +306,7 @@ func TestForgeIndexingPhaseServicePassesOtherMethodsThrough(t *testing.T) {
 			return service.BlockPhase(sharedmodels.PhaseBuild, "out of money")
 		}},
 		{"AddBuildCost", "AddBuildCost(1.25)", errCost, func(_ *testing.T, service types.PhaseService) error {
-			return service.AddBuildCost(1.25)
+			return service.AddBuildCost(1.25, false)
 		}},
 		{"AppendAudit", "AppendAudit(phase_blocked)", errAppend, func(_ *testing.T, service types.PhaseService) error {
 			return service.AppendAudit(sharedmodels.AuditEntry{Kind: sharedmodels.AuditKindPhaseBlocked})

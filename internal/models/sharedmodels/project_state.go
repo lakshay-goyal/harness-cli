@@ -90,9 +90,10 @@ type ProjectState struct {
 	// for models that are not Claude. It is shown on its own line and never added to BuildCostUSD (schema version 3).
 	LegacyBuildCostUSD float64 `json:"legacy_build_cost_usd"`
 	// UnknownCostTokens are the tokens of runs whose price is unknown, so they are not in BuildCostUSD.
-	UnknownCostTokens int       `json:"unknown_cost_tokens"`
-	CreatedAt         time.Time `json:"created_at"`
-	UpdatedAt         time.Time `json:"updated_at"`
+	UnknownCostTokens int `json:"unknown_cost_tokens"`
+	CostQuality
+	CreatedAt time.Time `json:"created_at"`
+	UpdatedAt time.Time `json:"updated_at"`
 }
 
 // PhaseRecord is the status of one phase.

@@ -160,7 +160,7 @@ func partialResultProblem(wireResult agentRunWireResult) string {
 	return ""
 }
 
-// isValidUsage reports whether every token count is zero or more, every session model has a name, and the cost is a
+// isValidUsage reports whether every token count is zero or more, every session model has a name, and every cost is a
 // finite number, zero or more.
 func isValidUsage(usage types.Usage) bool {
 	if usage.InputTokens < 0 || usage.OutputTokens < 0 || usage.CacheReadTokens < 0 || usage.CacheWriteTokens < 0 {
@@ -171,7 +171,23 @@ func isValidUsage(usage types.Usage) bool {
 			return false
 		}
 	}
-	return usage.CostUSD >= 0 && !math.IsInf(usage.CostUSD, 0) && !math.IsNaN(usage.CostUSD)
+	return isValidCost(usage.CostUSD) && isValidReportedCost(usage.ReportedCost)
+}
+
+// isValidCost reports whether the cost is a finite number, zero or more.
+func isValidCost(costUSD float64) bool {
+	return costUSD >= 0 && !math.IsInf(costUSD, 0) && !math.IsNaN(costUSD)
+}
+
+// isValidReportedCost reports whether there is no reported cost, or one that names its model and has no negative or
+// non-finite number.
+func isValidReportedCost(reportedCost *types.ReportedCost) bool {
+	if reportedCost == nil {
+		return true
+	}
+	return strings.TrimSpace(reportedCost.Model) != "" && isValidCost(reportedCost.CostUSD) &&
+		reportedCost.InputTokens >= 0 && reportedCost.OutputTokens >= 0 &&
+		reportedCost.CacheReadTokens >= 0 && reportedCost.CacheWriteTokens >= 0
 }
 
 // isValidSessionModel reports whether the entry names its model and has no negative token count.

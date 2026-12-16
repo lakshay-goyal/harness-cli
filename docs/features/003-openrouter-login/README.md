@@ -25,7 +25,7 @@ else. Run it again to replace the key.
 
 | Who | How it gets the key |
 |---|---|
-| Forge's agent calls (sidecar core, TypeScript and Python) | when the sidecar first starts: `ANTHROPIC_BASE_URL=https://openrouter.ai/api`, `ANTHROPIC_AUTH_TOKEN=<key>`, and blank `ANTHROPIC_API_KEY`, `CLAUDE_CODE_USE_BEDROCK`, `CLAUDE_CODE_USE_VERTEX` |
+| Forge's agent calls (sidecar core, TypeScript and Python) | when the sidecar first starts: `ANTHROPIC_BASE_URL=https://openrouter.ai/api`, `ANTHROPIC_AUTH_TOKEN=<key>`, and blank `ANTHROPIC_API_KEY`, `CLAUDE_CODE_USE_BEDROCK`, `CLAUDE_CODE_USE_VERTEX`; `CLAUDE_CODE_DISABLE_TERMINAL_TITLE=1` (feature 012: no hidden title call) |
 | generated TypeScript workflows (`runtime/llm_client.ts`) | read `<FORGE_DIR>/credentials.json`; SDK client with `baseURL`, `authToken`, `apiKey: null` |
 | generated Agent SDK workflows (`src/forge/sdk_loader.ts`) | read `<FORGE_DIR>/credentials.json`; set the three variables on the process before the SDK starts |
 | `forge bench` tasks, verify agent-eval sandbox | a copy in the task's / sandbox's own forge folder |
