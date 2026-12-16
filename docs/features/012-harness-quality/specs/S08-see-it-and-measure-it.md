@@ -94,6 +94,16 @@ Until this spec is done, compare **tokens, calls and minutes**, not dollars.
    model that is not Claude. When there is no price, save `cost_usd: null` with `cost_source: "unknown"`, not 0.
 3. Compare Forge's token counts with OpenRouter's own record for a few test calls. Check which of these are missing:
    helper model calls inside the SDK, web page reading, first turns, output retries. Record the finding here.
+   Finding (2026-12-17): five live runs, Forge's cost against the change in OpenRouter's key usage (USD):
+   - plain answer 0.000189 / 0.000201 (-6%), page read 0.000189 / 0.000265 (-28%), resumed run 0.000050 / 0.000045 (+11%),
+     structured output with one retry and a page read 0.000358 / 0.000406 (-12%), `qwen/qwen4-35b-a3b` 0.000072 / 0.000180 (-60%).
+   - The 5 percent goal is not met in dollars. The tokens are right: all 11 calls whose OpenRouter record could be read
+     match exactly, and the session title call, the page reading call and the output retry are counted.
+   - The difference is the price. OpenRouter's list has one price per model, but each call goes to one of many providers
+     with their own price: for Qwen the list says $0.024 / $0.144 per million, the provider used charged $0.06 / $0.36.
+   - The old research gap fits this: the recorded tokens were the main loop only, the cost also had the title and page
+     reading calls (2.0 times the main loop in the page read run). It was not measured again on a full research run.
+   - Still missing: a run stopped by its token budget reports 0 tokens, although its calls were paid for.
 4. Save both numbers on each event: `run_cost_usd` (this run) and `session_cost_usd` (total of the session).
 5. Codex calls have no price. Count calls and tokens, and show them on their own line.
 
