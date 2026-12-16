@@ -1,0 +1,208 @@
+// Tests of the honest simulation result (feature 012, slice 3, S06 Part 2): a run whose planned runs failed ends with
+// status "failed" and exit code 4, never "completed" and 0. Runs with an injected fault may still fail.
+// This is a new file so the older driver tests in run_simulation.test.ts stay untouched.
+import { after, test } from "node:test";
+import assert from "node:assert/strict";
+import { mkdirSync, mkdtempSync, readFileSync, rmSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
+
+import type { Clock } from "../clock.ts";
+import { createFixtureConnectorClient } from "../connector_client.ts";
+import { EffectGate } from "../effect_gate.ts";
+import { IdempotencyStore } from "../idempotency_store.ts";
+import { createFixtureLlmClient } from "../llm_client.ts";
+import { emptyFaultPlan } from "./fault_plan.ts";
+import type { FaultPlan, FaultRule } from "./fault_plan.ts";
+import { runSimulation, runSimulationFromArguments } from "./run_simulation.ts";
+import type { SimulationIo } from "./run_simulation.ts";
+import type { FireOutcome, RuntimePaths, SimulationRunContext, SimulationRuntime, SimulationTrigger, SimulationWorkflow } from "./simulation_types.ts";
+
+const honestTemporaryRoot = mkdtempSync(join(tmpdir(), "forge-sim-honest-"));
+after(() => {
+  rmSync(honestTemporaryRoot, { recursive: true, force: true });
+});
+
+const honestRunId = "run-20261130T000000-a1b2c3";
+const honestStart = new Date("2026-11-30T00:00:00.000Z");
+const honestHourMilliseconds = 60 * 60 * 1000;
+// Every full hour: a 24 hour window has 24 planned runs.
+const honestHourlyTrigger: SimulationTrigger = { type: "schedule", schedule: "0 * * * *", timeZone: "Europe/London" };
+const honestApprovalNode = "approve_post";
+let honestProjectCount = 0;
+
+// honestNewProject makes a new empty project folder.
+function honestNewProject(): string {
+  honestProjectCount += 1;
+  const project = join(honestTemporaryRoot, `project_${honestProjectCount}`);
+  mkdirSync(project);
+  return project;
+}
+
+// honestWorkflow builds an hourly workflow from a runOnce function.
+function honestWorkflow(runOnce: (context: SimulationRunContext) => Promise<FireOutcome>): SimulationWorkflow {
+  return { name: "honest_check", version: "v0.0.1", trigger: honestHourlyTrigger, runOnce };
+}
+
+// honestCreateRuntime is a small fake runtime: the real effect gate and store, a fixture connector, no model answers needed.
+function honestCreateRuntime(paths: RuntimePaths, clock: Clock): SimulationRuntime {
+  const now = () => clock.now();
+  return {
+    effectGate: new EffectGate({ mode: "simulate", now, ledgerPath: paths.ledgerFile }),
+    idempotencyStore: new IdempotencyStore(paths.idempotencyFile, now),
+    connectorClient: createFixtureConnectorClient({ schema_version: 1, connector: "news", calls: [{ operation: "rows.read", result: { rows: [] }, repeat: true }] }),
+    llm: createFixtureLlmClient([]),
+    traceFile: paths.traceFile,
+  };
+}
+
+// honestRun runs the workflow for 24 hours and returns the result.
+async function honestRun(project: string, workflow: SimulationWorkflow, faultPlan: FaultPlan = emptyFaultPlan) {
+  return runSimulation({
+    workflow,
+    projectDirectory: project,
+    runId: honestRunId,
+    start: honestStart,
+    windowMilliseconds: 24 * honestHourMilliseconds,
+    windowText: "24h",
+    seed: 42,
+    faultPlan,
+    createRuntime: honestCreateRuntime,
+  });
+}
+
+// honestReadSummary reads summary.json of the project's run.
+function honestReadSummary(project: string): Record<string, any> {
+  return JSON.parse(readFileSync(join(project, ".forge", "sim", honestRunId, "summary.json"), "utf8"));
+}
+
+// honestFinishedEvent is the data of the simulation_finished transcript event.
+function honestFinishedEvent(project: string): Record<string, any> {
+  const lines = readFileSync(join(project, ".forge", "sim", honestRunId, "transcript.jsonl"), "utf8").split("\n").filter((line) => line !== "");
+  const events = lines.map((line) => JSON.parse(line));
+  return events.filter((event) => event.type === "simulation_finished")[0].data;
+}
+
+// honestSilentIo keeps what the program prints.
+function honestSilentIo(): { io: SimulationIo; printedLines: string[] } {
+  const printedLines: string[] = [];
+  const io: SimulationIo = {
+    stdout: (line: string) => {
+      printedLines.push(line.replace(/\n$/, ""));
+    },
+    stderr: (line: string) => {
+      printedLines.push(line.replace(/\n$/, ""));
+    },
+    now: () => new Date("2026-12-01T12:00:00.000Z"),
+    randomHex: () => "a1b2c3",
+  };
+  return { io, printedLines };
+}
+
+// T1 (S06-042, S06-043): a workflow whose steps always fail ends with exit 4, status "failed" in summary and event, and says "0 of 24".
+test("a workflow whose steps always fail exits 4 with status failed", async () => {
+  const project = honestNewProject();
+  const workflow = honestWorkflow(async () => ({ status: "failed", message: "fetch_news: news source unreachable" }));
+
+  const result = await honestRun(project, workflow);
+
+  assert.equal(result.exitCode, 4);
+  const summary = honestReadSummary(project);
+  assert.equal(summary.status, "failed");
+  assert.deepEqual(summary.fires, { planned: 24, succeeded: 0, failed: 24, waiting_approval: 0 });
+  assert.equal(honestFinishedEvent(project).status, "failed");
+});
+
+// T1 (S06-044): the line the generated project prints says "0 of 24", and the exit code is 4.
+test("the printed line of a failed simulation says 0 of 24 runs worked", async () => {
+  const project = honestNewProject();
+  const workflow = honestWorkflow(async () => ({ status: "failed", message: "fetch_news: news source unreachable" }));
+  const output = honestSilentIo();
+  const argumentsList = ["--simulate", "--window", "24h", "--start", "2026-11-30T00:00:00Z", "--run-id", honestRunId, "--seed", "42", "--project", project];
+
+  const exitCode = await runSimulationFromArguments(argumentsList, workflow, output.io);
+
+  assert.equal(exitCode, 4);
+  const printedText = output.printedLines.join("\n");
+  assert.ok(printedText.includes("0 of 24"), printedText);
+  assert.equal(printedText.includes("completed"), false, printedText);
+});
+
+// T1 (S06-043): one failing run among good ones is also exit 4, and the count is 23 of 24.
+test("one failed planned run among 24 still fails the simulation", async () => {
+  const project = honestNewProject();
+  const workflow = honestWorkflow(async (context) => (context.fire === 7 ? { status: "failed", message: "fetch_news: timed out" } : { status: "succeeded" }));
+
+  const result = await honestRun(project, workflow);
+
+  assert.equal(result.exitCode, 4);
+  const summary = honestReadSummary(project);
+  assert.equal(summary.status, "failed");
+  assert.deepEqual(summary.fires, { planned: 24, succeeded: 23, failed: 1, waiting_approval: 0 });
+});
+
+// T2 (S06-045): failures only in runs with an injected fault keep exit 0 and "completed", and each failure says a fault was injected.
+test("failures only in runs with injected faults still complete with exit 0", async () => {
+  const project = honestNewProject();
+  const faultRule: FaultRule = { kind: "429", probability: 1, connector: "news" };
+  const workflow = honestWorkflow(async (context) => {
+    await context.runtime.connectorClient.call("rows.read", {});
+    return { status: "succeeded" };
+  });
+
+  const result = await honestRun(project, workflow, { faults: [faultRule], approvals: {} });
+
+  assert.equal(result.exitCode, 0);
+  const summary = honestReadSummary(project);
+  assert.equal(summary.status, "completed");
+  assert.equal(summary.fires.failed, 24);
+  for (const failure of summary.failures as Array<Record<string, any>>) {
+    assert.equal(failure.fault_injected, true);
+  }
+});
+
+// T2 (S06-045): a failure without a fault is marked fault_injected false, so a mix of both still fails the simulation.
+test("a failure without an injected fault is marked fault_injected false and fails the run", async () => {
+  const project = honestNewProject();
+  const workflow = honestWorkflow(async (context) => (context.fire === 3 ? { status: "failed", message: "fetch_news: bad answer" } : { status: "succeeded" }));
+
+  const result = await honestRun(project, workflow);
+
+  assert.equal(result.exitCode, 4);
+  const failures = honestReadSummary(project).failures as Array<Record<string, any>>;
+  assert.equal(failures.length, 1);
+  assert.equal(failures[0].fault_injected, false);
+});
+
+// T3 (S06-046): an unanswered approval is counted apart from other failures and ends with exit 4.
+test("an unanswered approval is counted apart and the simulation exits 4", async () => {
+  const project = honestNewProject();
+  const workflow = honestWorkflow(async (context) => {
+    const decision = await context.decideApproval({ nodeId: honestApprovalNode, summary: "post the digest" });
+    return decision === "approved" ? { status: "succeeded" } : { status: "failed", message: `approval ${decision}` };
+  });
+
+  const result = await honestRun(project, workflow, { faults: [], approvals: { [honestApprovalNode]: "timed_out" } });
+
+  assert.equal(result.exitCode, 4);
+  const summary = honestReadSummary(project);
+  assert.equal(summary.status, "failed");
+  assert.equal(summary.fires.waiting_approval, 24);
+  assert.equal(summary.fires.failed, 24);
+});
+
+// T3 (S06-046): an approval that is granted is not counted as waiting, and the run completes.
+test("an approved approval is not counted as waiting", async () => {
+  const project = honestNewProject();
+  const workflow = honestWorkflow(async (context) => {
+    await context.decideApproval({ nodeId: honestApprovalNode, summary: "post the digest" });
+    return { status: "succeeded" };
+  });
+
+  const result = await honestRun(project, workflow);
+
+  assert.equal(result.exitCode, 0);
+  const summary = honestReadSummary(project);
+  assert.equal(summary.status, "completed");
+  assert.equal(summary.fires.waiting_approval, 0);
+});

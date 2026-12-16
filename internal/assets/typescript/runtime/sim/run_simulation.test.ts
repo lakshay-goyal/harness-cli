@@ -469,6 +469,8 @@ test("a 429 storm fails each fire and the simulation still completes", async () 
   assert.deepEqual(summary.fires, { planned: 5, succeeded: 0, failed: 5 });
   for (const failure of summary.failures as Array<Record<string, any>>) {
     assert.equal(failure.reason, "retry_exhausted");
+    // Slice 3 (S06 Part 2): these runs failed because of an injected fault, so the run still completes with exit 0.
+    assert.equal(failure.fault_injected, true);
   }
   assert.equal(summary.faults_injected["429"], 20);
   assert.equal(summary.ledger.entries, 0);
