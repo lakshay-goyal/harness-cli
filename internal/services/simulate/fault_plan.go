@@ -18,11 +18,13 @@ const (
 // BuildFaultPlan returns the default seeded fault plan for a run with plannedFires fires. It is pure:
 // the same seed and fire count always give the same plan. With two or more fires the first one gets no fault, so a
 // working workflow always has a run that works. The only fire of a window gets just the kill: a killed run is
-// resumed, while a 429 or a timeout is only retried when its step has a retry block. A run killed during a write with
-// replay "unsafe" does not recover, because the write may already have happened.
+// resumed, while a 429 or a timeout is only retried when its step has a retry block. That kill skips writes with
+// replay "unsafe": a run killed there stops on purpose, because the write may already have happened (D41).
 func BuildFaultPlan(seed int64, plannedFires int) verifymodels.FaultPlan {
 	if plannedFires == 1 {
-		return newFaultPlan(seed, []verifymodels.FaultRule{buildKillRule(seed, plannedFires)})
+		killRule := buildKillRule(seed, plannedFires)
+		killRule.SkipUnsafeWrites = true
+		return newFaultPlan(seed, []verifymodels.FaultRule{killRule})
 	}
 	faults := []verifymodels.FaultRule{
 		{Kind: verifymodels.FaultKindTooManyRequests, Probability: defaultTooManyRequestsProbability, RetryAfterSeconds: defaultRetryAfterSeconds},

@@ -11,6 +11,7 @@ import type { FaultPlan, FaultRule, TranscriptEventInput } from "./simulation_ty
 export interface CallSite {
   connector: string;
   operation: string;
+  unsafeWriteKey?: string; // the idempotency key, when the call is a write with replay "unsafe"
 }
 
 /** The hooks the faulting wrappers call around every call of one fire attempt. */
@@ -37,6 +38,7 @@ export interface InjectorSettings {
   clock: VirtualClock;
   record: (event: TranscriptEventInput) => void;
   onErrorInjected?: (injectedError: InjectedError) => void; // told about every injected 429 and timeout
+  onKilled?: (killError: SimulatedKillError, site: CallSite) => void; // told when a kill lands, and on which call
 }
 
 const millisecondsInSecond = 1000;
@@ -66,11 +68,20 @@ function findExactRule(plan: FaultPlan, fire: number, attempt: number, call: num
     return undefined;
   }
   for (const rule of plan.faults) {
-    if (rule.probability === undefined && ruleMatchesCall(rule, fire, site) && rule.fire === fire && rule.call === call) {
+    if (rule.fire === fire && ruleMatchesCall(rule, fire, site) && exactRuleHitsCall(rule, call, site)) {
       return rule;
     }
   }
   return undefined;
+}
+
+// exactRuleHitsCall reports whether this is the rule's call. A kill that skips unsafe writes takes the first call from
+// its number on that is not one; the kill ends the attempt, so it lands only once.
+function exactRuleHitsCall(rule: FaultRule, call: number, site: CallSite): boolean {
+  if (rule.skipUnsafeWrites === true && rule.call !== undefined) {
+    return call >= rule.call && site.unsafeWriteKey === undefined;
+  }
+  return rule.call === call;
 }
 
 // drawProbabilityRule draws every matching probability rule in plan order and returns the first whose draw is below it.
@@ -150,6 +161,7 @@ class SeededFaultInjector implements FaultInjector {
     }
     this.recordFault({ kind: "kill" }, site, finishedCall.call);
     this.killError = new SimulatedKillError(this.settings.fire, this.settings.attempt, finishedCall.call);
+    this.settings.onKilled?.(this.killError, site);
     throw this.killError;
   }
 

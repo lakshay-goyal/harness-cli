@@ -1027,7 +1027,8 @@ func addVerificationHelpers(application *App, builtRepositories RepositorySet) {
 		application.Logger)
 	humanLabelSource := verify.NewAcceptanceHumanLabelSource(builtRepositories.acceptanceRepository)
 	application.HolisticJudgeService = verify.NewHolisticJudgeService(application.IntentService,
-		builtRepositories.researchRepository, builtRepositories.simulationRepository,
+		builtRepositories.researchRepository,
+		simulate.NewSecretHidingReader(builtRepositories.simulationRepository, application.SecretEnvFileService),
 		builtRepositories.holisticJudgeRepository, humanLabelSource,
 		application.JudgeAdapter, application.Logger, application.CurrentTime)
 	application.SpecDiffService = design.NewSpecDiffService()
@@ -1036,7 +1037,8 @@ func addVerificationHelpers(application *App, builtRepositories RepositorySet) {
 // addAcceptanceAndReport builds acceptance sampling (S49) and the HTML report (S50).
 func addAcceptanceAndReport(application *App, builtRepositories RepositorySet, forgeFileStore types.FileStore) {
 	application.AcceptanceService = verify.NewAcceptanceService(application.PhaseService,
-		builtRepositories.forgeReportRepository, builtRepositories.simulationRepository,
+		builtRepositories.forgeReportRepository,
+		simulate.NewSecretHidingReader(builtRepositories.simulationRepository, application.SecretEnvFileService),
 		builtRepositories.acceptanceRepository,
 		application.SecretScanner, application.Logger, application.CurrentTime)
 	application.ReportRenderService = monitor.NewReportRenderServiceWithDiagram(builtRepositories.forgeReportRepository,

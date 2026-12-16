@@ -1,6 +1,8 @@
 package build
 
 import (
+	"bytes"
+	"encoding/json"
 	"sort"
 	"strings"
 
@@ -23,4 +25,21 @@ func RedactSecretValues(text string, secretValues []string) string {
 		text = strings.ReplaceAll(text, value, sharedmodels.SecretRedactionMarker)
 	}
 	return text
+}
+
+// SecretTextsInJSON returns the .env values plus the form each one has inside a JSON string (a quote is written as \"),
+// for hiding them in text that is JSON.
+func SecretTextsInJSON(secretValues []string) []string {
+	secretTexts := append([]string{}, secretValues...)
+	for _, secretValue := range secretValues {
+		var encodedValue bytes.Buffer
+		encoder := json.NewEncoder(&encodedValue)
+		encoder.SetEscapeHTML(false)
+		if err := encoder.Encode(secretValue); err != nil {
+			continue // a string always encodes; the plain value is in the list already
+		}
+		quotedValue := strings.TrimSuffix(encodedValue.String(), "\n")
+		secretTexts = append(secretTexts, quotedValue[1:len(quotedValue)-1])
+	}
+	return secretTexts
 }

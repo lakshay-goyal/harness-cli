@@ -27,7 +27,7 @@ const maxRetryAfterSeconds = 3600;
 const maxTimeoutSeconds = 600;
 const maxPathKeyCharacters = 80;
 const rootKeys = ["schema_version", "seed", "faults", "approvals"];
-const ruleKeys = ["kind", "probability", "fire", "call", "from_fire", "connector", "operation", "retry_after_seconds", "timeout_seconds"];
+const ruleKeys = ["kind", "probability", "fire", "call", "from_fire", "skip_unsafe_writes", "connector", "operation", "retry_after_seconds", "timeout_seconds"];
 const faultKinds = ["429", "timeout", "kill"];
 const approvalDecisions = ["approved", "rejected", "timed_out"];
 
@@ -246,8 +246,15 @@ function readFilterText(value: unknown, path: string): string {
   return value;
 }
 
-// readKindSettings sets retry_after_seconds (429 only, P08) and timeout_seconds (timeout only, default 30, P09).
+// readKindSettings sets retry_after_seconds (429 only, P08), timeout_seconds (timeout only, default 30, P09) and
+// skip_unsafe_writes (kill only).
 function readKindSettings(value: Record<string, unknown>, rule: FaultRule, path: string): void {
+  if (value.skip_unsafe_writes !== undefined) {
+    if (rule.kind !== "kill") {
+      throw refusePlan(`${path}.skip_unsafe_writes`, "is only allowed on a kill rule");
+    }
+    rule.skipUnsafeWrites = readBoolean(value.skip_unsafe_writes, `${path}.skip_unsafe_writes`);
+  }
   if (value.retry_after_seconds !== undefined) {
     if (rule.kind !== "429") {
       throw refusePlan(`${path}.retry_after_seconds`, "is only allowed on a 429 rule");
@@ -260,6 +267,14 @@ function readKindSettings(value: Record<string, unknown>, rule: FaultRule, path:
   if (rule.kind === "timeout") {
     rule.timeoutSeconds = value.timeout_seconds === undefined ? defaultTimeoutSeconds : readSeconds(value.timeout_seconds, 1, maxTimeoutSeconds, `${path}.timeout_seconds`);
   }
+}
+
+// readBoolean returns true or false.
+function readBoolean(value: unknown, path: string): boolean {
+  if (typeof value !== "boolean") {
+    throw refusePlan(path, "must be true or false");
+  }
+  return value;
 }
 
 // readSeconds returns a whole number of seconds from min to max.

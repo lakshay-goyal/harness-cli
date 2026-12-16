@@ -58,16 +58,22 @@ returns a run together with an error, the run is printed first and then the sing
   the exit code is `error_infra`.
 - `runs_succeed` fails when no run worked ("0 of 0" included) or when a run failed for a reason of its own (D34). Forge
   does not trust `fault_injected` alone: a failure is excused only when its `fault` names the failed step and the
-  failure's text contains the fault's text. Excused runs are counted in "An injected fault made 3 more runs fail." The
+  failure's text contains the fault's text. After a kill the rule is stricter (D41): the killed call was a write with
+  `replay: unsafe`, and the run stopped at that step with reason `unresolved` and an `IdempotencyError` that names the
+  same key. Excused runs are counted in "An injected fault made 3 more runs fail." The
   result carries the step of the first problem, so the fix loop knows what to fix.
 - `BuildFaultPlan` keeps the first of two or more runs free of faults (`from_fire: 2`; a kill aimed at run 1 moves to
   run 2). A window with exactly one run gets only the kill, because a 429 or a timeout is retried only when its step has
-  a `retry` block. A run killed during a write with `replay: unsafe` (the default) is resumed but then stops, because the
-  write may already have happened; that counts as a real failure. The output and `result.json` (`untried_faults`) then say that 429 and timeout were not tried.
-- A project built before this change refuses `from_fire`. The layer is then `unknown` and says to run `forge build` again.
+  a `retry` block. That kill has `skip_unsafe_writes`, because a run killed at a write with `replay: unsafe` (the
+  default) stops on purpose and no other run could show that the workflow works. The output and `result.json`
+  (`untried_faults`) say that 429 and timeout were not tried, and the kill too when no safe call was left for it.
+- A project built before this change refuses `from_fire` or, with one run, `skip_unsafe_writes`. The layer is then
+  `unknown`, and the note and the error line say to run `forge build` again.
 - `.env` values are hidden in every text of a failure, in the summary's error, in the timeline and in the assertions,
   before anything is printed or saved by Forge. The harness's own `summary.json`, `ledger.jsonl` and `transcript.jsonl`
-  are not changed.
+  are not changed and can hold a value; they are inside `.forge/sim/<run-id>/`, which Forge does not add to `.gitignore`.
+  The holistic judge and acceptance read them through `NewSecretHidingReader`, which hides the values in every text, and
+  the agent's `read_project_file` and `grep_project` hide them in every file under `.forge/`.
 - Harness problems are layer statuses, never errors: a runner error, exit 1, another non-zero code, a missing or
   unreadable output, a summary of another run or an aborted summary is `error_infra`; exit 2 is `unknown`. Then no
   assertion runs. Only a cancel by the caller (exit 10) skips saving.
