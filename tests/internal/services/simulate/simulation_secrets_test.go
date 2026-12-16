@@ -126,6 +126,10 @@ func secretsLeakingFixture(t *testing.T) *simulationServiceFixture {
 		failure.ErrorCode = "bad key " + honestSecretText
 		failure.NodeID = "fetch_" + honestSecretText
 		failure.Message = "no answer for " + honestSecretText
+		failure.Fault = &verifymodels.SimulationFailureFault{
+			Kind: verifymodels.FaultKindKill, Connector: "c_" + honestSecretText, Operation: "o_" + honestSecretText,
+			Message: honestSecretText, IdempotencyKey: "k:" + honestSecretText,
+		}
 	}
 	outputs.summary.Error = "0 of 24 runs worked: " + honestSecretText
 	entry := simulationNotifyEntry(outputs.summary.Failures[0].FireRunID, "slack")

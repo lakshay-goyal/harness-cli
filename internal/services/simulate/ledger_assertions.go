@@ -30,6 +30,12 @@ const (
 	LedgerRuleByLocalTime       = "by_local_time"
 )
 
+// How the harness reports a run that stopped at a write which may already have happened.
+const (
+	unresolvedWriteReason    = "unresolved"
+	unresolvedWriteErrorName = "IdempotencyError"
+)
+
 // Limits and fixed texts of the ledger grammar.
 const (
 	maxLedgerRuleCount  = 10000
@@ -421,10 +427,23 @@ func failuresWithOwnReason(failures []verifymodels.SimulationFailure) []verifymo
 // isCausedByInjectedFault reports whether the injected fault itself caused the failure: the step that failed is the step
 // that got the fault, and its error is the injected one. The harness's label alone is not enough.
 func isCausedByInjectedFault(failure verifymodels.SimulationFailure) bool {
-	if !failure.FaultInjected || failure.Fault == nil || failure.Fault.Message == "" {
+	if !failure.FaultInjected || failure.Fault == nil || failure.Fault.NodeID != failure.NodeID {
 		return false
 	}
-	return failure.Fault.NodeID == failure.NodeID && strings.Contains(failure.Message, failure.Fault.Message)
+	if failure.Fault.Kind == verifymodels.FaultKindKill {
+		return isStopAtKilledUnsafeWrite(failure)
+	}
+	return failure.Fault.Message != "" && strings.Contains(failure.Message, failure.Fault.Message)
+}
+
+// isStopAtKilledUnsafeWrite reports whether the run was killed at a write with replay "unsafe" and the resumed run
+// stopped on purpose at that same write, so that nothing is sent twice (D41).
+func isStopAtKilledUnsafeWrite(failure verifymodels.SimulationFailure) bool {
+	key := failure.Fault.IdempotencyKey
+	if failure.Fault.Replay != designmodels.NodeReplayUnsafe || key == "" || failure.Reason != unresolvedWriteReason {
+		return false
+	}
+	return strings.HasPrefix(failure.Message, unresolvedWriteErrorName) && strings.Contains(failure.Message, `"`+key+`"`)
 }
 
 // failuresToExplain is the failures with a reason of their own; when a fault caused every failure it is all of them.

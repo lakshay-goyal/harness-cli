@@ -538,14 +538,14 @@ test("an unsafe replay after a kill leaves one ledger entry and an unresolved fa
 
   const result = await runSimulation(options);
 
-  // Feature 012, D34: a killed run that does not recover is a real failure.
-  assert.equal(result.exitCode, 4);
+  // Feature 012, D41: the resumed run stops on purpose, so that nothing is sent twice. That stop is the kill's own failure.
+  assert.equal(result.exitCode, 0);
   const summary = runReadSummary(project);
   assert.deepEqual(summary.fires, { planned: 5, succeeded: 4, failed: 1, waiting_approval: 0 });
   const failure = (summary.failures as Array<Record<string, any>>)[0];
   assert.equal(failure.fire, 1);
   assert.equal(failure.reason, "unresolved");
-  assert.equal(failure.fault_injected, false);
+  assert.equal(failure.fault_injected, true);
   assert.ok(failure.message.startsWith("IdempotencyError:"), failure.message);
   assert.equal(runLedgerEntriesWithKey(project, `post-${runFireRunIdOf(1, "2026-11-30T09:00:00.000Z")}`), 1);
   assert.deepEqual(summary.ledger.duplicate_keys, []);

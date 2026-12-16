@@ -101,6 +101,14 @@ test("parseFaultPlan reads from_fire", () => {
   assert.equal("fromFire" in plan.faults[2], false);
 });
 
+// Feature 012, D41: skip_unsafe_writes is read on a kill rule; a rule without it has none.
+test("parseFaultPlan reads skip_unsafe_writes", () => {
+  const plan = parseFaultPlan(faultPlanWithRules([{ kind: "kill", fire: 1, call: 2, skip_unsafe_writes: true }, { kind: "kill", fire: 2, call: 1 }]));
+
+  assert.equal(plan.faults[0].skipUnsafeWrites, true);
+  assert.equal("skipUnsafeWrites" in plan.faults[1], false);
+});
+
 // T07 · R06 · E08: root and size problems name the JSON path.
 describe("parseFaultPlan refuses root and size problems with the JSON path", () => {
   const tooManyRules: unknown[] = [];
@@ -148,6 +156,8 @@ describe("parseFaultPlan refuses bad rules and approvals", () => {
     { name: "call 0", text: faultPlanWithRules([{ kind: "429", fire: 1, call: 0 }]), path: "faults[0].call" },
     { name: "from_fire 0", text: faultPlanWithRules([{ kind: "429", probability: 0.5, from_fire: 0 }]), path: "faults[0].from_fire" },
     { name: "from_fire not a number", text: faultPlanWithRules([{ kind: "429", probability: 0.5, from_fire: "2" }]), path: "faults[0].from_fire" },
+    { name: "skip_unsafe_writes on a 429 rule", text: faultPlanWithRules([{ kind: "429", fire: 1, call: 1, skip_unsafe_writes: true }]), path: "faults[0].skip_unsafe_writes" },
+    { name: "skip_unsafe_writes not a boolean", text: faultPlanWithRules([{ kind: "kill", fire: 1, call: 1, skip_unsafe_writes: "yes" }]), path: "faults[0].skip_unsafe_writes" },
     { name: "blank connector", text: faultPlanWithRules([{ kind: "429", probability: 0.5, connector: "" }]), path: "faults[0].connector" },
     { name: "white-space connector", text: faultPlanWithRules([{ kind: "429", probability: 0.5, connector: "   " }]), path: "faults[0].connector" },
     { name: "connector of 101 characters", text: faultPlanWithRules([{ kind: "429", probability: 0.5, connector: longText }]), path: "faults[0].connector" },

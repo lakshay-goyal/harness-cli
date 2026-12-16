@@ -11,10 +11,11 @@ import { basename, dirname, join, resolve, sep } from "node:path";
 import { VirtualClock } from "../clock.ts";
 import { RetryExhaustedError } from "../errors.ts";
 import { checkTimeZone, nextFireTimes, parseSchedule } from "../cron.ts";
+import { IdempotencyError } from "../idempotency_store.ts";
 import { isBlankText, isJsonObject, readLedger, runIdPattern } from "../ledger.ts";
 import { seedFromText } from "../retry.ts";
 import { createFaultInjector } from "./fault_injector.ts";
-import type { FaultInjector, InjectedError } from "./fault_injector.ts";
+import type { CallSite, FaultInjector, InjectedError } from "./fault_injector.ts";
 import { emptyFaultPlan, maxSeed, readFaultPlanFile } from "./fault_plan.ts";
 import { wrapRuntimeForFaults } from "./faulting_clients.ts";
 import { SimulatedKillError, SimulationError, messageOfFailure, quoteUserValue } from "./simulation_errors.ts";
@@ -398,6 +399,7 @@ interface FireAttempt {
   attempt: number;
   scheduledAt: Date;
   fireRunId: string;
+  killedWrite: FailureFault | undefined; // the unsafe write the last attempt was killed at
 }
 
 // FailureDetails is why a fire attempt failed; an attempt without one succeeded.
@@ -416,11 +418,12 @@ interface NotedFault {
   fault: FailureFault;
 }
 
-// AttemptNotes is what an attempt told the driver while it ran: the running step, the faults it got, the step that
-// failed, and an approval nobody answered.
+// AttemptNotes is what an attempt told the driver while it ran: the running step, the faults it got, the unsafe write it
+// was killed at, the step that failed, and an approval nobody answered.
 interface AttemptNotes {
   runningNodeId: string | undefined;
   faults: NotedFault[];
+  killedWrite: FailureFault | undefined;
   nodeFailure: NodeFailure | undefined;
   approvalTimedOut: boolean;
 }
@@ -428,6 +431,7 @@ interface AttemptNotes {
 // AttemptResult is how one attempt ended: killed, failed, or (neither) succeeded.
 interface AttemptResult {
   killError: SimulatedKillError | undefined;
+  killedWrite: FailureFault | undefined;
   failure: FailureDetails | undefined;
 }
 
@@ -593,8 +597,9 @@ function simulationStartedEvent(run: SimulationRun): TranscriptEventInput {
 // runFire runs a fire's attempts: a killed attempt is restarted with the same fire run id, at most three attempts.
 async function runFire(run: SimulationRun, fire: number, scheduledAt: Date): Promise<void> {
   const runIdOfFire = fireRunId(run.options.runId, fire, scheduledAt);
+  let killedWrite: FailureFault | undefined = undefined;
   for (let attempt = 1; attempt <= maxAttemptsPerFire; attempt += 1) {
-    const fireAttempt: FireAttempt = { fire, attempt, scheduledAt, fireRunId: runIdOfFire };
+    const fireAttempt: FireAttempt = { fire, attempt, scheduledAt, fireRunId: runIdOfFire, killedWrite };
     const result = await runFireAttempt(run, fireAttempt);
     if (result.killError === undefined) {
       finishFire(run, fireAttempt, result.failure);
@@ -606,6 +611,7 @@ async function runFire(run: SimulationRun, fire: number, scheduledAt: Date): Pro
       return;
     }
     // The next attempt is a new process: its runtime reads the idempotency store back from disk.
+    killedWrite = result.killedWrite;
     recordEvent(run, { type: "process_restarted", data: { fire, attempt: attempt + 1 } });
     run.restarts += 1;
   }
@@ -617,7 +623,7 @@ async function runFireAttempt(run: SimulationRun, fireAttempt: FireAttempt): Pro
   const lateByMilliseconds = moveClockToFire(run.clock, fireAttempt.scheduledAt);
   recordEvent(run, fireStartedEvent(fireAttempt, lateByMilliseconds));
   // 2. Give the attempt its own fault injector, then run the workflow once on a fresh wrapped runtime.
-  const notes: AttemptNotes = { runningNodeId: undefined, faults: [], nodeFailure: undefined, approvalTimedOut: false };
+  const notes: AttemptNotes = { runningNodeId: undefined, faults: [], killedWrite: undefined, nodeFailure: undefined, approvalTimedOut: false };
   const injector = createAttemptInjector(run, fireAttempt, notes);
   let failure: FailureDetails | undefined;
   let thrown: unknown = undefined;
@@ -635,16 +641,17 @@ async function runFireAttempt(run: SimulationRun, fireAttempt: FireAttempt): Pro
     throw run.outputError;
   }
   // 4. A killed attempt is restarted, whatever runOnce returned or threw.
-  return { killError: killErrorOf(injector, thrown), failure: addAttemptNotes(failure, notes, thrown) };
+  const fault = faultBehindFailure(notes, thrown) ?? killBehindFailure(fireAttempt.killedWrite, notes, thrown);
+  return { killError: killErrorOf(injector, thrown), killedWrite: notes.killedWrite, failure: addAttemptNotes(failure, notes, fault) };
 }
 
 // addAttemptNotes adds the failed step, the fault behind the failure and the unanswered approval. A workflow_failed
 // outcome only repeats the step and its code, so it takes the step's own message.
-function addAttemptNotes(failure: FailureDetails | undefined, notes: AttemptNotes, thrown: unknown): FailureDetails | undefined {
+function addAttemptNotes(failure: FailureDetails | undefined, notes: AttemptNotes, fault: FailureFault | undefined): FailureDetails | undefined {
   if (failure === undefined) {
     return undefined;
   }
-  const details: FailureDetails = { ...failure, waitedForApproval: notes.approvalTimedOut, fault: faultBehindFailure(notes, thrown) };
+  const details: FailureDetails = { ...failure, waitedForApproval: notes.approvalTimedOut, fault };
   if (notes.nodeFailure === undefined) {
     return details;
   }
@@ -665,6 +672,18 @@ function faultBehindFailure(notes: AttemptNotes, thrown: unknown): FailureFault 
     return undefined;
   }
   return notedFault.fault;
+}
+
+// killBehindFailure returns the kill that caused the failure: it hit a write with replay "unsafe", and the restarted fire
+// stopped at that same write on purpose, so that nothing is sent twice (D41). Any other failure after a kill has none.
+function killBehindFailure(killedWrite: FailureFault | undefined, notes: AttemptNotes, thrown: unknown): FailureFault | undefined {
+  if (killedWrite === undefined || !(thrown instanceof IdempotencyError) || thrown.reason !== "unresolved") {
+    return undefined;
+  }
+  if (thrown.key !== killedWrite.idempotency_key || killedWrite.node_id !== notes.nodeFailure?.nodeId) {
+    return undefined;
+  }
+  return killedWrite;
 }
 
 // sharedPartsOf builds the run's shared parts on the first attempt and returns the same ones on every later attempt,
@@ -730,8 +749,15 @@ function createAttemptInjector(run: SimulationRun, fireAttempt: FireAttempt, not
     clock: run.clock,
     record: (event: TranscriptEventInput) => recordEvent(run, event),
     onErrorInjected: (injected: InjectedError) => {
-      const fault: FailureFault = { node_id: notes.runningNodeId, kind: injected.kind, ...injected.site, message: injected.error.message };
+      const { connector, operation } = injected.site;
+      const fault: FailureFault = { node_id: notes.runningNodeId, kind: injected.kind, connector, operation, message: injected.error.message };
       notes.faults.push({ error: injected.error, fault });
+    },
+    onKilled: (killError: SimulatedKillError, site: CallSite) => {
+      if (site.unsafeWriteKey !== undefined) {
+        const { connector, operation, unsafeWriteKey } = site;
+        notes.killedWrite = { node_id: notes.runningNodeId, kind: "kill", connector, operation, message: killError.message, replay: "unsafe", idempotency_key: unsafeWriteKey };
+      }
     },
   });
 }

@@ -141,6 +141,9 @@ type SimulationFailureFault struct {
 	Connector string `json:"connector"`
 	Operation string `json:"operation"`
 	Message   string `json:"message"`
+	// Replay and IdempotencyKey are set only when a kill hit a write whose replay is unsafe (D41).
+	Replay         string `json:"replay,omitempty"`
+	IdempotencyKey string `json:"idempotency_key,omitempty"`
 }
 
 // SimulationOutputs is everything the harness wrote for one run.
@@ -164,6 +167,7 @@ type FaultRule struct {
 	FromFire          int     `json:"from_fire,omitempty"` // the rule hits no fire before this one
 	Fire              int     `json:"fire,omitempty"`
 	Call              int     `json:"call,omitempty"`
+	SkipUnsafeWrites  bool    `json:"skip_unsafe_writes,omitempty"` // a kill takes the next call that is no write with replay "unsafe"
 	Connector         string  `json:"connector,omitempty"`
 	Operation         string  `json:"operation,omitempty"`
 	RetryAfterSeconds int     `json:"retry_after_seconds,omitempty"`
@@ -203,7 +207,7 @@ type SimulationRun struct {
 	Seed            int64                   `json:"seed"`
 	Faults          bool                    `json:"faults"`
 	FaultPlanPath   string                  `json:"fault_plan_path,omitempty"`
-	UntriedFaults   []string                `json:"untried_faults,omitempty"` // fault kinds left out because the window has one fire
+	UntriedFaults   []string                `json:"untried_faults,omitempty"` // fault kinds not tried because the window has one fire
 	HarnessExitCode int                     `json:"harness_exit_code"`
 	Layer           LayerResult             `json:"layer"`
 	Assertions      []LedgerAssertionResult `json:"assertions"`

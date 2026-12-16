@@ -1,0 +1,106 @@
+package simulate_test
+
+import (
+	"encoding/json"
+	"errors"
+	"io/fs"
+	"strings"
+	"testing"
+
+	simulate "harness_cli/internal/services/simulate"
+	"harness_cli/internal/types"
+
+	"harness_cli/internal/models/buildmodels"
+	"harness_cli/internal/models/verifymodels"
+)
+
+// secretHidingFakeReader returns fixed outputs or an error.
+type secretHidingFakeReader struct {
+	types.SimulationOutputReader
+	outputs *verifymodels.SimulationOutputs
+	err     error
+}
+
+// FindOutputs returns the fixed outputs or error.
+func (reader *secretHidingFakeReader) FindOutputs(string) (*verifymodels.SimulationOutputs, error) {
+	return reader.outputs, reader.err
+}
+
+// secretHidingOutputs is a run whose summary, ledger and transcript hold .env values in every text.
+func secretHidingOutputs() *verifymodels.SimulationOutputs {
+	return &verifymodels.SimulationOutputs{
+		Summary: verifymodels.SimulationSummary{
+			RunID: "run-1", Error: "bad " + honestSecretText,
+			Ledger: verifymodels.SimulationLedgerStats{DuplicateKeys: []string{"key:" + honestSecretText}},
+			Failures: []verifymodels.SimulationFailure{{
+				NodeID: honestSecretText, Message: "no answer for " + honestSecretText,
+				Fault: &verifymodels.SimulationFailureFault{Connector: honestSecretText, Operation: honestSecretText, Message: honestSecretText, IdempotencyKey: honestSecretText},
+			}},
+		},
+		Ledger: []verifymodels.LedgerEntry{{
+			RunID: "run-1-f001", NodeID: honestSecretText, Connector: honestSecretText, Operation: honestSecretText, IdempotencyKey: honestSecretText,
+			Payload: json.RawMessage(`{"key":"` + honestSecretText + `","pin":482913,"note":"quote\"and\\slash"}`),
+		}},
+		Transcript: []verifymodels.TranscriptEvent{{Type: "fire_finished", Data: json.RawMessage(`{"error":"` + honestSecretText + `"}`)}},
+	}
+}
+
+// Feature 012 slice 3: the harness files keep .env values as the workflow wrote them, so the steps that copy their text
+// into a model prompt or a label read them through this reader.
+func TestSecretHidingReaderHidesEnvValuesInEveryText(t *testing.T) {
+	secretService := &simulationFakeSecretService{environment: buildmodels.SecretEnvironment{SecretValues: []string{honestSecretText, `quote"and\slash`, "482913"}}}
+	reader := simulate.NewSecretHidingReader(&secretHidingFakeReader{outputs: secretHidingOutputs()}, secretService)
+
+	outputs, err := reader.FindOutputs("run-1")
+
+	if err != nil {
+		t.Fatalf("expected the outputs, got %v", err)
+	}
+	outputsJSON, err := json.Marshal([]any{outputs.Summary, outputs.Ledger, outputs.Transcript}) // also fails when a raw JSON field is broken
+	if err != nil {
+		t.Fatalf("expected valid JSON after hiding, got %v", err)
+	}
+	for _, secretPart := range []string{"sk-live", "482913", "and\\\\slash"} {
+		if strings.Contains(string(outputsJSON), secretPart) {
+			t.Errorf("expected %q hidden, got %s", secretPart, outputsJSON)
+		}
+	}
+	if outputs.Ledger[0].RunID != "run-1-f001" || !strings.Contains(outputs.Summary.Failures[0].Message, "no answer for [REDACTED]") {
+		t.Errorf("expected the other text unchanged, got %s", outputsJSON)
+	}
+}
+
+func TestSecretHidingReaderLeavesOutputsWithoutSecretsAlone(t *testing.T) {
+	payload := `{"text": "hello",  "count": 2}`
+	outputs := &verifymodels.SimulationOutputs{Ledger: []verifymodels.LedgerEntry{{Payload: json.RawMessage(payload)}}}
+	reader := simulate.NewSecretHidingReader(&secretHidingFakeReader{outputs: outputs}, &simulationFakeSecretService{environment: buildmodels.SecretEnvironment{SecretValues: []string{honestSecretText}}})
+
+	found, err := reader.FindOutputs("run-1")
+
+	if err != nil || string(found.Ledger[0].Payload) != payload {
+		t.Errorf("expected the payload unchanged, got %+v (%v)", found, err)
+	}
+}
+
+// A run that cannot be read keeps its error; a .env that cannot be read gives no outputs, so nothing leaks.
+func TestSecretHidingReaderReturnsErrorsWithoutOutputs(t *testing.T) {
+	envError := errors.New("cannot read .env")
+	testCases := []struct {
+		name          string
+		reader        *secretHidingFakeReader
+		secretService *simulationFakeSecretService
+		expectedError error
+	}{
+		{name: "no run", reader: &secretHidingFakeReader{err: fs.ErrNotExist}, secretService: &simulationFakeSecretService{}, expectedError: fs.ErrNotExist},
+		{name: "no .env", reader: &secretHidingFakeReader{outputs: secretHidingOutputs()}, secretService: &simulationFakeSecretService{err: envError}, expectedError: envError},
+	}
+	for _, testCase := range testCases {
+		t.Run(testCase.name, func(t *testing.T) {
+			outputs, err := simulate.NewSecretHidingReader(testCase.reader, testCase.secretService).FindOutputs("run-1")
+
+			if !errors.Is(err, testCase.expectedError) || outputs != nil {
+				t.Errorf("expected %v and no outputs, got %v and %v", testCase.expectedError, err, outputs)
+			}
+		})
+	}
+}

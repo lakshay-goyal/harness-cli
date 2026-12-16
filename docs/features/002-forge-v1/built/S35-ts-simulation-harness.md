@@ -57,11 +57,15 @@ the stdout line with `failed` instead of `completed`, and its first problem as a
   is 4, when no fire succeeded (0 planned fires included) or when a fire failed for a reason of its own. Each entry of `failures` has `fault_injected`, plus `node_id` and
   `error_code` when the workflow reported the failed step (`context.reportNodeFailure`). `fires.waiting_approval` counts
   the failed fires whose approval timed out.
-- `fault_injected` is true only when the injected 429 or timeout itself ended the fire: the thrown error (or the last
+- `fault_injected` is true when the injected 429 or timeout itself ended the fire: the thrown error (or the last
   error of `RetryExhaustedError`) is the injected error object, and the failed step is the step that got the fault
   (`context.reportNodeStart` names the running step). Such an entry also has `fault` (`node_id`, `kind`, `connector`,
-  `operation`, `message`). A fault the step recovered from excuses nothing, and a kill never does: a killed fire that
-  does not recover is a real failure.
+  `operation`, `message`). A fault the step recovered from excuses nothing.
+- A kill excuses one thing only (D41): it hit a write with `replay: "unsafe"`, and the restarted fire stopped at that
+  same step and key with the `unresolved` `IdempotencyError`, so that nothing is sent twice. `fault` then also has
+  `replay` and `idempotency_key`. Any other failure after a kill is a real failure.
+- A kill rule may have `skip_unsafe_writes: true`. It then hits the first call from its `call` on that is not a write
+  with `replay: "unsafe"`; when there is none, no kill happens.
 - Any fault rule may have `from_fire` (whole number, 1 or more): the rule hits no fire before that one. A rule without it
   behaves as before.
 - A failed transcript write, a failed ledger read or a failed summary write aborts the run (exit 1) and tries once to

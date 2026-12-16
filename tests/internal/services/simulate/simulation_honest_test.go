@@ -6,11 +6,13 @@ package simulate_test
 
 import (
 	"context"
+	"reflect"
 	"strings"
 	"testing"
 	"time"
 
 	"harness_cli/internal/apperrors/sharederrors"
+	"harness_cli/internal/models/intakemodels"
 	"harness_cli/internal/models/sharedmodels"
 	"harness_cli/internal/models/verifymodels"
 	"harness_cli/internal/requests"
@@ -206,6 +208,73 @@ func TestSimulateRunsSucceedIgnoresRunsWithInjectedFaults(t *testing.T) {
 		t.Run(testCase.name, func(t *testing.T) {
 			fixture := newSimulationServiceFixture(t)
 			testCase.changeOutputs(fixture.nodeRunner.outputs)
+
+			_, runID, err := fixture.build().Simulate(context.Background(), simulationDefaultRequest())
+
+			if err != nil {
+				t.Fatalf("expected no error, got %v", err)
+			}
+			assertion := simulationFindAssertion(t, fixture.savedRun(t, runID), verifymodels.AssertionRunsSucceed)
+			if assertion.Status != testCase.expectedStatus {
+				t.Errorf("expected runs_succeed %s, got %s (%q)", testCase.expectedStatus, assertion.Status, assertion.Message)
+			}
+		})
+	}
+}
+
+// honestUnsafeWriteKey is the idempotency key of the write that was killed in the tests of D41.
+const honestUnsafeWriteKey = "newsletter:run-7:send_email:0"
+
+// honestExcuseKilledWrite makes a failure the stop after a kill: the write was killed, its replay is unsafe, and the
+// resumed run stopped at that same write.
+func honestExcuseKilledWrite(failure *verifymodels.SimulationFailure) {
+	failure.Reason = "unresolved"
+	failure.NodeID = "send_email"
+	failure.ErrorCode = "idempotency_error"
+	failure.Message = `IdempotencyError: effect for key "` + honestUnsafeWriteKey + `" in node send_email may already have happened; replay is unsafe`
+	failure.FaultInjected = true
+	failure.Fault = &verifymodels.SimulationFailureFault{
+		NodeID: "send_email", Kind: verifymodels.FaultKindKill, Connector: "smtp", Operation: "send",
+		Message: "simulated process kill at fire 7, attempt 1, call 2", Replay: "unsafe", IdempotencyKey: honestUnsafeWriteKey,
+	}
+}
+
+// Feature 012, D41: a run killed at a write with replay "unsafe" stops on purpose at that write, so that nothing is
+// sent twice. Only exactly that is excused; Go checks every detail itself, and any other failure after a kill counts.
+func TestSimulateExcusesOnlyTheStopAtTheKilledUnsafeWrite(t *testing.T) {
+	testCases := []struct {
+		name           string
+		changeFailure  func(failure *verifymodels.SimulationFailure)
+		expectedStatus sharedmodels.CheckStatus
+	}{
+		{name: "the stop at the killed write", changeFailure: func(*verifymodels.SimulationFailure) {}, expectedStatus: sharedmodels.CheckStatusPass},
+		{name: "another step failed", changeFailure: func(failure *verifymodels.SimulationFailure) { failure.NodeID = "guard" }, expectedStatus: sharedmodels.CheckStatusFail},
+		{name: "another error at the same step", changeFailure: func(failure *verifymodels.SimulationFailure) {
+			failure.Message = "TypeError: guard is broken"
+		}, expectedStatus: sharedmodels.CheckStatusFail},
+		{name: "another error that quotes the key", changeFailure: func(failure *verifymodels.SimulationFailure) {
+			failure.Message = `TypeError: cannot read "` + honestUnsafeWriteKey + `"`
+		}, expectedStatus: sharedmodels.CheckStatusFail},
+		{name: "another reason", changeFailure: func(failure *verifymodels.SimulationFailure) { failure.Reason = "workflow_failed" }, expectedStatus: sharedmodels.CheckStatusFail},
+		{name: "the error is about another write", changeFailure: func(failure *verifymodels.SimulationFailure) {
+			failure.Fault.IdempotencyKey = "newsletter:run-7:send_email:1"
+		}, expectedStatus: sharedmodels.CheckStatusFail},
+		{name: "no key", changeFailure: func(failure *verifymodels.SimulationFailure) { failure.Fault.IdempotencyKey = "" }, expectedStatus: sharedmodels.CheckStatusFail},
+		{name: "the write is safe to repeat", changeFailure: func(failure *verifymodels.SimulationFailure) { failure.Fault.Replay = "safe" }, expectedStatus: sharedmodels.CheckStatusFail},
+		{name: "the killed call was no write", changeFailure: func(failure *verifymodels.SimulationFailure) { failure.Fault.Replay = "" }, expectedStatus: sharedmodels.CheckStatusFail},
+		{name: "the label says no fault", changeFailure: func(failure *verifymodels.SimulationFailure) { failure.FaultInjected = false }, expectedStatus: sharedmodels.CheckStatusFail},
+		{name: "only the text of the kill", changeFailure: func(failure *verifymodels.SimulationFailure) {
+			failure.Reason = "retry_exhausted"
+			failure.Message = failure.Fault.Message
+		}, expectedStatus: sharedmodels.CheckStatusFail},
+	}
+	for _, testCase := range testCases {
+		t.Run(testCase.name, func(t *testing.T) {
+			fixture := newSimulationServiceFixture(t)
+			simulationFailFire(fixture.nodeRunner.outputs, 7, "unresolved")
+			failure := &fixture.nodeRunner.outputs.summary.Failures[0]
+			honestExcuseKilledWrite(failure)
+			testCase.changeFailure(failure)
 
 			_, runID, err := fixture.build().Simulate(context.Background(), simulationDefaultRequest())
 
@@ -470,21 +539,42 @@ func TestSimulateRunsSucceedNamesTheStepOfTheFirstProblem(t *testing.T) {
 
 // D34 c: an already built project refuses the plan key it does not know; Forge says to build again instead.
 func TestSimulateWithAProjectThatDoesNotKnowThePlanSaysToBuildAgain(t *testing.T) {
-	fixture := newSimulationServiceFixture(t)
-	fixture.nodeRunner.exitCode = 2
-	fixture.nodeRunner.stderr = "simulation: invalid fault plan: faults[0].from_fire: unknown key\n"
-
-	layer, _, err := fixture.build().Simulate(context.Background(), requests.SimulateRequest{Window: "7d", Faults: true, Seed: 1})
-
-	if err != nil {
-		t.Fatalf("expected the problem in the layer, got %v", err)
+	testCases := []struct {
+		name       string
+		cron       string
+		unknownKey string
+	}{
+		{name: "several runs", cron: "0 9 * * *", unknownKey: "from_fire"},
+		{name: "one run", cron: "0 9 * * 1", unknownKey: "skip_unsafe_writes"},
 	}
-	expectedNote := `the built project is older than this version of Forge and does not know its fault plan; run "forge build" again, then simulate again`
-	if layer.Status != sharedmodels.CheckStatusUnknown || !simulationNotesContain(layer.Notes, expectedNote) {
-		t.Errorf("expected unknown with the note %q, got %s %v", expectedNote, layer.Status, layer.Notes)
-	}
-	if simulationNotesContain(layer.Notes, "unknown key") {
-		t.Errorf("expected no raw harness text, got %v", layer.Notes)
+	for _, testCase := range testCases {
+		t.Run(testCase.name, func(t *testing.T) {
+			fixture := newSimulationServiceFixture(t)
+			fixture.specService.spec.Trigger.Cron = testCase.cron
+			fixture.nodeRunner.exitCode = 2
+			fixture.nodeRunner.stderr = "simulation: invalid fault plan: faults[0]." + testCase.unknownKey + ": unknown key\n"
+
+			run, err := fixture.build().SimulatePhase(context.Background(), requests.SimulateRequest{Window: "7d", Faults: true, Seed: 1})
+
+			if run == nil {
+				t.Fatalf("expected the run back, got %v", err)
+			}
+			layer, runID := run.Layer, run.RunID
+			expectedNote := `the built project is older than this version of Forge and does not know its fault plan; run "forge build" again, then simulate again`
+			if layer.Status != sharedmodels.CheckStatusUnknown || !simulationNotesContain(layer.Notes, expectedNote) {
+				t.Errorf("expected unknown with the note %q, got %s %v", expectedNote, layer.Status, layer.Notes)
+			}
+			if err == nil || !strings.Contains(err.Error(), expectedNote) || strings.Contains(err.Error(), "not tried") {
+				t.Errorf("expected the error line to say build again and nothing about faults, got %v", err)
+			}
+			if simulationNotesContain(layer.Notes, "unknown key") {
+				t.Errorf("expected no raw harness text, got %v", layer.Notes)
+			}
+			planBytes, err := fixture.forgeStore.ReadFile("sim/fault-plans/" + runID + ".json")
+			if err != nil || !strings.Contains(string(planBytes), `"`+testCase.unknownKey+`"`) {
+				t.Errorf("expected the plan to use the key %s, so an old project refuses it, got %s (%v)", testCase.unknownKey, planBytes, err)
+			}
+		})
 	}
 }
 
@@ -506,6 +596,7 @@ func TestSimulateSaysWhichFaultsAWindowWithOneRunDidNotTry(t *testing.T) {
 		t.Run(testCase.name, func(t *testing.T) {
 			fixture := newSimulationServiceFixture(t)
 			fixture.specService.spec.Trigger.Cron = testCase.cron
+			fixture.nodeRunner.outputs.summary.FaultsInjected = map[string]int{verifymodels.FaultKindKill: 1}
 
 			layer, runID, err := fixture.build().Simulate(context.Background(), requests.SimulateRequest{Window: "7d", Faults: testCase.faults, Seed: 1})
 
@@ -519,5 +610,62 @@ func TestSimulateSaysWhichFaultsAWindowWithOneRunDidNotTry(t *testing.T) {
 				t.Errorf("expected the note in the saved run: %v, got %v", testCase.expectedNote, savedNotes)
 			}
 		})
+	}
+}
+
+// Feature 012, D41: when the only run had no call at which a kill could be tried, the note and untried_faults say so.
+func TestSimulateSaysWhenTheKillOfTheOnlyRunWasNotTried(t *testing.T) {
+	testCases := []struct {
+		name             string
+		cron             string
+		faults           bool
+		kills            int
+		expectedUntried  []string
+		expectedKillInfo bool
+	}{
+		{name: "one run, no kill", cron: "0 9 * * 1", faults: true, expectedUntried: []string{"429", "timeout", "kill"}, expectedKillInfo: true},
+		{name: "one run with the kill", cron: "0 9 * * 1", faults: true, kills: 1, expectedUntried: []string{"429", "timeout"}},
+		{name: "one run without faults", cron: "0 9 * * 1"},
+		{name: "several runs, no kill", cron: "0 9 * * *", faults: true},
+	}
+	for _, testCase := range testCases {
+		t.Run(testCase.name, func(t *testing.T) {
+			fixture := newSimulationServiceFixture(t)
+			fixture.specService.spec.Trigger.Cron = testCase.cron
+			fixture.nodeRunner.outputs.summary.FaultsInjected = map[string]int{verifymodels.FaultKindKill: testCase.kills}
+
+			layer, runID, err := fixture.build().Simulate(context.Background(), requests.SimulateRequest{Window: "7d", Faults: testCase.faults, Seed: 1})
+
+			if err != nil {
+				t.Fatalf("expected no error, got %v", err)
+			}
+			if untried := fixture.savedRun(t, runID).UntriedFaults; !reflect.DeepEqual(untried, testCase.expectedUntried) {
+				t.Errorf("expected untried_faults %v, got %v", testCase.expectedUntried, untried)
+			}
+			expectedNote := "the faults 429 (too many requests), timeout and kill were not tried, because the time window has only one run and that run had no safe call left for the kill; use a longer window to try them"
+			if simulationNotesContain(layer.Notes, expectedNote) != testCase.expectedKillInfo {
+				t.Errorf("expected the note about the kill: %v, got %v", testCase.expectedKillInfo, layer.Notes)
+			}
+		})
+	}
+}
+
+// The error line gives the reason of an inconclusive result, also when the note about untried faults is there too.
+func TestSimulatePhaseOfOneRunNamesTheUnknownCheckAndNotTheUntriedFaults(t *testing.T) {
+	fixture := newSimulationServiceFixture(t)
+	fixture.specService.spec.Trigger.Cron = "0 9 * * 1"
+	fixture.nodeRunner.outputs.summary.FaultsInjected = map[string]int{verifymodels.FaultKindKill: 1}
+	fixture.intentService.intent.SuccessCriteria = []intakemodels.SuccessCriterion{{ID: "SC1", Text: "replies feel human", Check: intakemodels.CriterionCheckSimulatedClock}}
+
+	run, err := fixture.build().SimulatePhase(context.Background(), requests.SimulateRequest{Window: "7d", Faults: true, Seed: 1})
+
+	if run == nil || run.Layer.Status != sharedmodels.CheckStatusUnknown {
+		t.Fatalf("expected an inconclusive run, got %+v (%v)", run, err)
+	}
+	if err == nil || !strings.Contains(err.Error(), "SC1") || strings.Contains(err.Error(), "not tried") {
+		t.Errorf("expected the error line to name SC1, got %v", err)
+	}
+	if !simulationNotesContain(run.Layer.Notes, "were not tried") {
+		t.Errorf("expected the note about untried faults too, got %v", run.Layer.Notes)
 	}
 }

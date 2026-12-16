@@ -396,3 +396,154 @@ test("a rule with from_fire leaves the earlier runs free of faults", async () =>
   assert.deepEqual(summary.fires, { planned: 24, succeeded: 1, failed: 23, waiting_approval: 0 });
   assert.equal(summary.failures[0].fire, 2);
 });
+
+// honestWrite sends one write for the step, at most once, and reports the step like a generated project does.
+async function honestWrite(context: SimulationRunContext, nodeId: string, replay: "safe" | "unsafe"): Promise<void> {
+  const key = `${nodeId}-${context.runId}`;
+  const ids = { run_id: context.runId, node_id: nodeId };
+  context.reportNodeStart?.(nodeId);
+  try {
+    await context.runtime.idempotencyStore.performOnce({ ...ids, key, replay }, async () => {
+      const request = { ...ids, connector: "x", operation: "create_post", effects: "external_write" as const, payload: { text: "hello" }, idempotency_key: key };
+      return (await context.runtime.effectGate.perform(request)).result;
+    });
+  } catch (error) {
+    const failure = error as Error & { code?: string };
+    context.reportNodeFailure?.({ nodeId, errorCode: failure.code, message: failure.message });
+    throw error;
+  }
+}
+
+// honestReadThenPost reads the news, then publishes it with replay "unsafe": the write is call 2.
+async function honestReadThenPost(context: SimulationRunContext): Promise<FireOutcome> {
+  context.reportNodeStart?.("fetch_news");
+  await context.runtime.connectorClient.call("rows.read", {});
+  await honestWrite(context, "publish", "unsafe");
+  return { status: "succeeded" };
+}
+
+// honestOneRunTrigger has one planned run in 24 hours.
+const honestOneRunTrigger: SimulationTrigger = { type: "schedule", schedule: "0 9 * * *", timeZone: "Europe/London" };
+const honestKillOfRunThreeAtTheWrite: FaultPlan = { faults: [{ kind: "kill", fire: 3, call: 2 }], approvals: {} };
+
+// D41: a kill during an unsafe write makes the resumed run stop at that write on purpose, so the failure is excused and
+// says which write it was.
+test("the stop at an unsafe write after a kill is excused", async () => {
+  const project = honestNewProject();
+
+  const result = await honestRun(project, honestWorkflow(honestReadThenPost), honestKillOfRunThreeAtTheWrite);
+
+  assert.equal(result.exitCode, 0);
+  const summary = honestReadSummary(project);
+  assert.deepEqual(summary.fires, { planned: 24, succeeded: 23, failed: 1, waiting_approval: 0 });
+  const failure = summary.failures[0];
+  assert.equal(failure.reason, "unresolved");
+  assert.equal(failure.fault_injected, true);
+  const key = `publish-${failure.fire_run_id}`;
+  assert.deepEqual(failure.fault, {
+    node_id: "publish",
+    kind: "kill",
+    connector: "x",
+    operation: "create_post",
+    message: "simulated process kill at fire 3, attempt 1, call 2",
+    replay: "unsafe",
+    idempotency_key: key,
+  });
+});
+
+// D41: every other failure after a kill is real.
+test("any other failure after a kill is a real failure", async (suite) => {
+  const cases: Array<{ name: string; killCall: number; resumedRun: (context: SimulationRunContext) => Promise<FireOutcome> }> = [
+    {
+      name: "the resumed run fails at an earlier step",
+      killCall: 2,
+      resumedRun: async (context) => {
+        context.reportNodeStart?.("fetch_news");
+        context.reportNodeFailure?.({ nodeId: "fetch_news", message: "boom" });
+        throw new TypeError("boom");
+      },
+    },
+    {
+      name: "the killed step fails with another error",
+      killCall: 2,
+      resumedRun: async (context) => {
+        context.reportNodeStart?.("publish");
+        context.reportNodeFailure?.({ nodeId: "publish", message: "boom" });
+        throw new TypeError("boom");
+      },
+    },
+    {
+      name: "another step throws the refusal",
+      killCall: 2,
+      resumedRun: async (context) => {
+        try {
+          await honestWrite(context, "publish", "unsafe");
+        } catch (error) {
+          context.reportNodeStart?.("guard");
+          context.reportNodeFailure?.({ nodeId: "guard", message: (error as Error).message });
+          throw error;
+        }
+        return { status: "succeeded" };
+      },
+    },
+    {
+      name: "the kill hit the read before the write",
+      killCall: 1,
+      resumedRun: async (context) => {
+        const ids = { run_id: context.runId, node_id: "publish" };
+        context.runtime.idempotencyStore.begin(`publish-${context.runId}`, ids);
+        await honestWrite(context, "publish", "unsafe");
+        return { status: "succeeded" };
+      },
+    },
+  ];
+  for (const testCase of cases) {
+    await suite.test(testCase.name, async () => {
+      const project = honestNewProject();
+      const workflow = honestWorkflow(async (context) => (context.attempt === 1 ? honestReadThenPost(context) : testCase.resumedRun(context)));
+
+      const result = await honestRun(project, workflow, { faults: [{ kind: "kill", fire: 3, call: testCase.killCall }], approvals: {} });
+
+      assert.equal(result.exitCode, 4);
+      const summary = honestReadSummary(project);
+      assert.equal(summary.faults_injected.kill, 1);
+      assert.equal(summary.failures.length, 1);
+      assert.equal(summary.failures[0].fault_injected, false);
+      assert.equal("fault" in summary.failures[0], false);
+    });
+  }
+});
+
+// D41: with one planned run the kill passes over the unsafe write and lands on the next other call.
+test("a kill that skips unsafe writes lands on the next call and the run works", async () => {
+  const project = honestNewProject();
+  const workflow = honestWorkflow(async (context) => {
+    await honestReadThenPost(context);
+    await context.runtime.connectorClient.call("rows.read", {});
+    return { status: "succeeded" };
+  });
+  workflow.trigger = honestOneRunTrigger;
+
+  const result = await honestRun(project, workflow, { faults: [{ kind: "kill", fire: 1, call: 2, skipUnsafeWrites: true }], approvals: {} });
+
+  assert.equal(result.exitCode, 0);
+  const summary = honestReadSummary(project);
+  assert.deepEqual(summary.fires, { planned: 1, succeeded: 1, failed: 0, waiting_approval: 0 });
+  assert.equal(summary.faults_injected.kill, 1);
+  assert.equal(summary.restarts, 1);
+  assert.equal(summary.ledger.entries, 1);
+});
+
+// D41: when the unsafe write is the last call the kill is not tried, and the count says so.
+test("a kill that finds only an unsafe write is not tried", async () => {
+  const project = honestNewProject();
+  const workflow = honestWorkflow(honestReadThenPost);
+  workflow.trigger = honestOneRunTrigger;
+
+  const result = await honestRun(project, workflow, { faults: [{ kind: "kill", fire: 1, call: 2, skipUnsafeWrites: true }], approvals: {} });
+
+  assert.equal(result.exitCode, 0);
+  const summary = honestReadSummary(project);
+  assert.equal(summary.fires.succeeded, 1);
+  assert.equal(summary.faults_injected.kill, 0);
+});

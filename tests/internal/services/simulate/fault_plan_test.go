@@ -160,5 +160,19 @@ func TestBuildFaultPlanForOneRunHasOnlyTheKill(t *testing.T) {
 		if len(plan.Faults) != 1 || plan.Faults[0].Kind != verifymodels.FaultKindKill || plan.Faults[0].Fire != 1 {
 			t.Errorf("seed %d: expected only a kill of run 1, got %+v", seed, plan.Faults)
 		}
+		if !plan.Faults[0].SkipUnsafeWrites {
+			t.Errorf("seed %d: expected the kill to skip unsafe writes, because that run could not go on (D41), got %+v", seed, plan.Faults[0])
+		}
+	}
+}
+
+// Feature 012, D41: with several runs the kill may hit any call, because another run shows that the workflow works.
+func TestBuildFaultPlanForSeveralRunsDoesNotSkipUnsafeWrites(t *testing.T) {
+	for _, plannedFires := range []int{0, 2, 7, 24} {
+		for _, rule := range simulate.BuildFaultPlan(1, plannedFires).Faults {
+			if rule.SkipUnsafeWrites {
+				t.Errorf("%d runs: expected no rule to skip unsafe writes, got %+v", plannedFires, rule)
+			}
+		}
 	}
 }
