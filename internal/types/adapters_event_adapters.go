@@ -79,7 +79,8 @@ type ExecOverride struct {
 
 // AssistantTextData is the payload of an assistant_text event.
 type AssistantTextData struct {
-	Text string `json:"text"`
+	Text   string `json:"text"`
+	Notice bool   `json:"notice,omitempty"` // Forge itself says this to the user, not a model
 }
 
 // ExecOutputSchemaCheck is the result of --output-schema.

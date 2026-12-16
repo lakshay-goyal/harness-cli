@@ -20,7 +20,6 @@ import (
 
 	compiletarget "harness_cli/compile-target"
 	"harness_cli/internal/adapters/deployadapters"
-	"harness_cli/internal/apperrors/builderrors"
 	"harness_cli/internal/apperrors/deployerrors"
 	"harness_cli/internal/config"
 	"harness_cli/internal/cron"
@@ -124,25 +123,26 @@ var liveRunPythonArguments = []string{pythonExportEntryFile, "--run-once", "--ru
 const pythonExportEntryFile = "main.py"
 
 type deployService struct {
-	phaseService         types.PhaseService
-	intentService        types.IntentService
-	specService          types.SpecService
-	approvalService      types.ApprovalService
-	deploymentRepository types.DeploymentRepository
-	runRepository        types.RunRepository
-	deployer             types.Deployer
-	nodeRunner           types.NodeRunner
-	pythonRunner         types.NodeRunner
-	processRunner        types.ProcessRunner
-	runLock              types.RunLock
-	projectFileStore     types.FileStore
-	secretScanner        types.SecretScanner
-	loginService         types.LoginService
-	secretEnvFileService types.SecretEnvFileService
-	logger               *slog.Logger
-	currentTime          func() time.Time
-	randomSource         io.Reader
-	settings             types.DeploySettings
+	phaseService           types.PhaseService
+	intentService          types.IntentService
+	specService            types.SpecService
+	approvalService        types.ApprovalService
+	deploymentRepository   types.DeploymentRepository
+	runRepository          types.RunRepository
+	deployer               types.Deployer
+	nodeRunner             types.NodeRunner
+	pythonRunner           types.NodeRunner
+	processRunner          types.ProcessRunner
+	runLock                types.RunLock
+	projectFileStore       types.FileStore
+	secretScanner          types.SecretScanner
+	loginService           types.LoginService
+	secretEnvFileService   types.SecretEnvFileService
+	frameworkChangeService types.FrameworkChangeService
+	logger                 *slog.Logger
+	currentTime            func() time.Time
+	randomSource           io.Reader
+	settings               types.DeploySettings
 }
 
 // NewDeployService is the factory for DeployService.
@@ -151,25 +151,26 @@ func NewDeployService(dependencies types.DeployDependencies, settings types.Depl
 		settings.MachineZone = time.Local
 	}
 	return &deployService{
-		phaseService:         dependencies.PhaseService,
-		intentService:        dependencies.IntentService,
-		specService:          dependencies.SpecService,
-		approvalService:      dependencies.ApprovalService,
-		deploymentRepository: dependencies.DeploymentRepository,
-		runRepository:        dependencies.RunRepository,
-		deployer:             dependencies.Deployer,
-		nodeRunner:           dependencies.NodeRunner,
-		pythonRunner:         dependencies.PythonRunner,
-		processRunner:        dependencies.ProcessRunner,
-		runLock:              dependencies.RunLock,
-		projectFileStore:     dependencies.ProjectFileStore,
-		secretScanner:        dependencies.SecretScanner,
-		loginService:         dependencies.LoginService,
-		secretEnvFileService: dependencies.SecretEnvFileService,
-		logger:               dependencies.Logger,
-		currentTime:          dependencies.CurrentTime,
-		randomSource:         dependencies.RandomSource,
-		settings:             settings,
+		phaseService:           dependencies.PhaseService,
+		intentService:          dependencies.IntentService,
+		specService:            dependencies.SpecService,
+		approvalService:        dependencies.ApprovalService,
+		deploymentRepository:   dependencies.DeploymentRepository,
+		runRepository:          dependencies.RunRepository,
+		deployer:               dependencies.Deployer,
+		nodeRunner:             dependencies.NodeRunner,
+		pythonRunner:           dependencies.PythonRunner,
+		processRunner:          dependencies.ProcessRunner,
+		runLock:                dependencies.RunLock,
+		projectFileStore:       dependencies.ProjectFileStore,
+		secretScanner:          dependencies.SecretScanner,
+		loginService:           dependencies.LoginService,
+		secretEnvFileService:   dependencies.SecretEnvFileService,
+		frameworkChangeService: dependencies.FrameworkChangeService,
+		logger:                 dependencies.Logger,
+		currentTime:            dependencies.CurrentTime,
+		randomSource:           dependencies.RandomSource,
+		settings:               settings,
 	}
 }
 
@@ -216,8 +217,8 @@ type heldRunLock struct {
 // Deploy is `forge deploy`: it installs the workflow in the local scheduler as a canary deployment.
 func (service *deployService) Deploy(ctx context.Context, target string) (*deploymodels.Deployment, error) {
 	// 1. Check the target, that nothing is deployed yet (an undeployed deployment may be replaced), and that
-	//    verify and simulate passed with their gates approved.
-	if err := service.guardDeployCanStart(target); err != nil {
+	//    verify and simulate passed with their gates approved. The framework in config.json must be the signed one.
+	if err := service.guardDeployCanStart(ctx, target); err != nil {
 		return nil, err
 	}
 
@@ -268,14 +269,17 @@ func (service *deployService) Deploy(ctx context.Context, target string) (*deplo
 }
 
 // guardDeployCanStart checks the target, that nothing is deployed yet, and that verify and simulate passed.
-func (service *deployService) guardDeployCanStart(target string) error {
+func (service *deployService) guardDeployCanStart(ctx context.Context, target string) error {
 	if err := guardDeployTarget(target); err != nil {
 		return err
 	}
 	if err := service.guardNotDeployed(); err != nil {
 		return err
 	}
-	return service.guardVerifyAndSimulationPassed()
+	if err := service.guardVerifyAndSimulationPassed(); err != nil {
+		return err
+	}
+	return service.checkFrameworkWithoutPerson(ctx)
 }
 
 // loadDeployableSpec loads the spec and its schedule, then refuses a workflow with model calls while no OpenRouter
@@ -382,9 +386,10 @@ func (service *deployService) StartRun(ctx context.Context, scheduled bool) (dep
 		return deploymodels.RunOutcome{}, err
 	}
 
-	// 2. A scheduled tick that is not due stops here: no lock is taken and no file is written.
-	isDue, err := service.isScheduledTickDue(deployment, scheduled)
-	if err != nil || !isDue {
+	// 2. A scheduled tick that is not due stops here, and so does a run while config.json names another framework
+	//    than the signed contract: no lock is taken and no file is written.
+	mayStart, err := service.mayRunStart(ctx, deployment, scheduled)
+	if err != nil || !mayStart {
 		return deploymodels.RunOutcome{}, err
 	}
 
@@ -415,6 +420,24 @@ func (service *deployService) StartRun(ctx context.Context, scheduled bool) (dep
 
 	// 6. Run node, record the outcome, count the canary run and auto-approve after the canary.
 	return service.runAndRecord(ctx, deployment, run, heldLock)
+}
+
+// mayRunStart is false for a scheduled tick that is not due. A run that is due needs the signed framework.
+func (service *deployService) mayRunStart(ctx context.Context, deployment *deploymodels.Deployment, scheduled bool) (bool, error) {
+	isDue, err := service.isScheduledTickDue(deployment, scheduled)
+	if err != nil || !isDue {
+		return false, err
+	}
+	return true, service.checkFrameworkWithoutPerson(ctx)
+}
+
+// checkFrameworkWithoutPerson compares the framework in config.json with the signed contract. A deploy or a run asks
+// nobody, so a difference stops it.
+func (service *deployService) checkFrameworkWithoutPerson(ctx context.Context) error {
+	if service.frameworkChangeService == nil {
+		return nil
+	}
+	return service.frameworkChangeService.CheckFrameworkBeforeStage(ctx, nil)
 }
 
 // isScheduledTickDue is true for a manual run; a scheduled tick is due when at least one fire time is due.
@@ -576,11 +599,12 @@ func deployScheduleOfSpec(spec *designmodels.WorkflowSpec, intent *intakemodels.
 // findRunnableProject returns the absolute path of node (it goes into the scheduler entry), checks that the project
 // folder holds the compiled src/main.ts, and for a framework export also finds its program and entry file.
 func (service *deployService) findRunnableProject(intent *intakemodels.IntentContract) (types.RunnableProject, error) {
-	project := types.RunnableProject{Framework: intake.FrameworkOf(intent)}
-	if !intake.IsKnownFramework(project.Framework) {
-		service.logger.Error("the picked framework is unknown", "framework", project.Framework)
-		return types.RunnableProject{}, builderrors.NewErrUnknownFramework(project.Framework, intake.KnownFrameworks())
+	framework, err := intake.FrameworkOf(intent)
+	if err != nil {
+		service.logger.Error("the contract's framework is unknown", "error", err)
+		return types.RunnableProject{}, err
 	}
+	project := types.RunnableProject{Framework: framework}
 	nodePath, err := service.processRunner.LookPath(service.settings.NodeCommand)
 	if err != nil {
 		return types.RunnableProject{}, deployerrors.NewErrDeployDependencyUnavailable(deployNodeProgramName, deployNodeNotFoundReason, err)

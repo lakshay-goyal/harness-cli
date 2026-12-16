@@ -67,10 +67,10 @@ type portRun struct {
 
 // ExportFramework is the export step of `forge build`.
 func (service *frameworkExportService) ExportFramework(ctx context.Context, spec *designmodels.WorkflowSpec, intent *intakemodels.IntentContract) (buildmodels.FrameworkExport, error) {
-	// 1. Read the framework the user picked; an intent from before the question means typescript.
-	framework := intake.FrameworkOf(intent)
-	if err := guardFrameworkIsKnown(framework); err != nil {
-		service.logger.Error("the picked framework is unknown", "framework", framework, "error", err)
+	// 1. Read the framework the contract is for; an intent from before the question means typescript.
+	framework, err := intake.FrameworkOf(intent)
+	if err != nil {
+		service.logger.Error("the contract's framework is unknown", "error", err)
 		return buildmodels.FrameworkExport{Framework: framework}, err
 	}
 	export := buildmodels.FrameworkExport{Framework: framework}
@@ -106,9 +106,9 @@ func (service *frameworkExportService) ExportFramework(ctx context.Context, spec
 
 // CheckFrameworkCanExport is the early check `forge build` runs right after it loads the spec and the intent.
 func (service *frameworkExportService) CheckFrameworkCanExport(spec *designmodels.WorkflowSpec, intent *intakemodels.IntentContract) error {
-	framework := intake.FrameworkOf(intent)
-	if err := guardFrameworkIsKnown(framework); err != nil {
-		service.logger.Error("the picked framework is unknown", "framework", framework, "error", err)
+	framework, err := intake.FrameworkOf(intent)
+	if err != nil {
+		service.logger.Error("the contract's framework is unknown", "error", err)
 		return err
 	}
 	if !compiletarget.FrameworkNeedsExport(framework) {

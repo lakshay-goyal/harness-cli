@@ -27,6 +27,7 @@ import (
 	"harness_cli/internal/models/researchmodels"
 	"harness_cli/internal/models/sharedmodels"
 	"harness_cli/internal/repositories/researchrepositories"
+	"harness_cli/internal/services/shared"
 	"harness_cli/internal/types"
 )
 
@@ -107,8 +108,8 @@ func (service *gapService) LoadOrAnalyzeGaps(ctx context.Context, refresh bool) 
 	if refresh {
 		return service.runGapAnalysis(ctx)
 	}
-	// 2. Without a saved gaps.json nothing was analysed yet, so analyse now.
-	savedGaps, found, err := service.findSavedGaps()
+	// 2. Without a saved gaps.json for this framework nothing was analysed yet, so analyse now.
+	savedGaps, found, err := service.findGapsForSignedTarget()
 	if err != nil {
 		return types.GapAnalysis{}, err
 	}
@@ -170,6 +171,7 @@ func (service *gapService) runGapAnalysis(ctx context.Context) (types.GapAnalysi
 	}
 	// 7. Number the steps and gaps; every gap starts pending.
 	reference, gapList := toGapModels(filteredProposal)
+	reference.Target, gapList.Target = intent.Target, intent.Target
 	citedClaims := selectCitedGapClaims(verifiedClaims, reference, gapList)
 	// 8. Keep the saved analysis, then say so in the audit log first when a refresh throws decisions away.
 	previousAnalysis, err := service.loadPreviousAndAuditRefresh()
@@ -245,6 +247,24 @@ func (service *gapService) findSavedGaps() (*researchmodels.GapList, bool, error
 	}
 	if err != nil {
 		return nil, false, service.logGapFailure("loading gaps.json failed", researcherrors.NewErrLoadingResearch(researchrepositories.ResearchGapsFile, err))
+	}
+	return gapList, true, nil
+}
+
+// findGapsForSignedTarget loads gaps.json, like findSavedGaps, but a list made for another framework than the signed
+// intent names counts as not found, so it is never used.
+func (service *gapService) findGapsForSignedTarget() (*researchmodels.GapList, bool, error) {
+	gapList, found, err := service.findSavedGaps()
+	if err != nil || !found {
+		return nil, false, err
+	}
+	intent, err := service.dependencies.IntentService.GetIntent()
+	if err != nil {
+		return nil, false, service.logGapFailure("loading the intent for the saved gaps failed", err)
+	}
+	if !shared.IsMadeForTarget(gapList.Target, intent.Target) {
+		service.logger.Warn("the saved gaps are for another framework and are not used")
+		return nil, false, nil
 	}
 	return gapList, true, nil
 }
@@ -833,9 +853,9 @@ func (service *gapService) LoadSavedGaps() (*researchmodels.GapList, error) {
 	return service.loadGapsToDecide()
 }
 
-// loadGapsToDecide loads gaps.json; a missing file is ErrResearchArtifactNotFound.
+// loadGapsToDecide loads gaps.json; a missing file, or one for another framework, is ErrResearchArtifactNotFound.
 func (service *gapService) loadGapsToDecide() (*researchmodels.GapList, error) {
-	gapList, found, err := service.findSavedGaps()
+	gapList, found, err := service.findGapsForSignedTarget()
 	if err != nil {
 		return nil, err
 	}

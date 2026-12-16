@@ -21,6 +21,7 @@ import (
 	"harness_cli/internal/models/sharedmodels"
 	"harness_cli/internal/repositories/researchrepositories"
 	"harness_cli/internal/services/intake"
+	"harness_cli/internal/services/shared"
 	"harness_cli/internal/types"
 )
 
@@ -137,11 +138,13 @@ func ResearchListHas(values []string, wanted string) bool {
 }
 
 // loadOrStartFacetProgress loads research/facets.json, or starts a new one with six pending facets when it
-// does not exist. Progress of another intent is a conflict; a malformed facet list is corrupt.
-func (service *researchFacetService) loadOrStartFacetProgress(intentHash string, now time.Time) (*researchmodels.FacetProgress, error) {
+// does not exist. Progress of another intent is a conflict; a malformed facet list is corrupt. Progress for another
+// framework is forgotten with its claims: the user signed again for the new framework, so its answers are not used.
+func (service *researchFacetService) loadOrStartFacetProgress(intent *intakemodels.IntentContract, now time.Time) (*researchmodels.FacetProgress, error) {
+	intentHash := intent.Signature.ContentHash
 	progress, err := service.facetProgressRepository.FindFacetProgress()
 	if errors.Is(err, fs.ErrNotExist) {
-		return newFacetProgress(intentHash, now), nil
+		return newFacetProgress(intent, now), nil
 	}
 	if err != nil {
 		return nil, wrapFacetLoadError(researchrepositories.FacetProgressFile, err)
@@ -149,17 +152,34 @@ func (service *researchFacetService) loadOrStartFacetProgress(intentHash string,
 	if err := guardFacetProgressShape(progress); err != nil {
 		return nil, err
 	}
+	if progress.Target != nil && !shared.IsMadeForTarget(progress.Target, intent.Target) {
+		service.logger.Warn("the saved research is for another framework and is not used", "saved", progress.Target.Framework)
+		return service.startAgainForOtherFramework(intent, now)
+	}
 	if progress.IntentHash != intentHash {
 		return nil, researcherrors.NewErrFacetProgressForOtherIntent(progress.IntentHash, intentHash)
 	}
 	return progress, nil
 }
 
+// startAgainForOtherFramework forgets the claims first and the progress last, so a crash in between is noticed and
+// repeated by the next run.
+func (service *researchFacetService) startAgainForOtherFramework(intent *intakemodels.IntentContract, now time.Time) (*researchmodels.FacetProgress, error) {
+	if err := service.researchRepository.ReplaceClaims([]researchmodels.Claim{}); err != nil {
+		return nil, researcherrors.NewErrSavingResearch(researchrepositories.ResearchClaimsFile, err)
+	}
+	if err := service.ResetFacets(); err != nil {
+		return nil, err
+	}
+	return newFacetProgress(intent, now), nil
+}
+
 // newFacetProgress is a fresh progress for one signed intent: six pending facets in PRD order.
-func newFacetProgress(intentHash string, now time.Time) *researchmodels.FacetProgress {
+func newFacetProgress(intent *intakemodels.IntentContract, now time.Time) *researchmodels.FacetProgress {
 	progress := &researchmodels.FacetProgress{
 		SchemaVersion: researchmodels.CurrentFacetProgressSchemaVersion,
-		IntentHash:    intentHash,
+		IntentHash:    intent.Signature.ContentHash,
+		Target:        intent.Target,
 		CreatedAt:     now,
 		UpdatedAt:     now,
 		Facets:        []researchmodels.FacetRecord{},

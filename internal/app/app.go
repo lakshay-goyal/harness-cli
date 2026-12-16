@@ -96,12 +96,14 @@ type App struct {
 	LoginModel           string                        // the model `forge login` saved, or "" (read once, at start)
 	ProfileService       types.ProfileService
 	ToolGateService      types.ToolGateService
-	SecretScanner        types.SecretScanner       // S13
-	SpecLintService      types.SpecLintService     // S12
-	RecipeService        types.RecipeService       // S14
-	ProcessRunner        types.ProcessRunner       // S18
-	CoreAdapter          types.ClosableCoreAdapter // S17; never nil
-	JudgeAdapter         types.JudgeAdapter        // S18; never nil
+	// FrameworkChangeService notices a framework edited in config.json after signing (feature 012, S01).
+	FrameworkChangeService types.FrameworkChangeService
+	SecretScanner          types.SecretScanner       // S13
+	SpecLintService        types.SpecLintService     // S12
+	RecipeService          types.RecipeService       // S14
+	ProcessRunner          types.ProcessRunner       // S18
+	CoreAdapter            types.ClosableCoreAdapter // S17; never nil
+	JudgeAdapter           types.JudgeAdapter        // S18; never nil
 	// Wave 3.
 	CostService              types.CostService      // S22
 	SlotEngine               types.SlotEngine       // S25
@@ -223,6 +225,7 @@ func NewApplication(appConfig types.Config, forgeFileStore types.FileStore, proj
 	wrapPhaseServiceToGrowForgeIndex(application, sharedAdapters)
 	addContractServices(application, builtRepositories)
 	addEventLogService(application, builtRepositories)
+	addFrameworkCheck(application, builtRepositories)
 	err = addAgentServices(application, builtRepositories)
 	if err != nil {
 		return nil, err
@@ -284,6 +287,7 @@ func addForgeAgentService(application *App, builtRepositories RepositorySet, for
 		AcceptanceService: application.AcceptanceService, ReportRenderService: application.ReportRenderService,
 		SavedAnswerService: application.SavedAnswerService, ConfigService: application.ConfigService,
 		MemoryService: memoryService, Logger: application.Logger,
+		FrameworkChangeService: application.FrameworkChangeService,
 	}, types.ToolboxSettings{ProjectDirectory: application.AbsoluteProjectDirectory})
 	chatClient := openrouteradapters.NewChatClient(agentConfig.APIBaseURL, application.LoginService.SavedOpenRouterAPIKey)
 	application.AgentService = agent.NewAgentService(types.AgentDependencies{
@@ -471,7 +475,7 @@ func addProjectServices(application *App, builtRepositories RepositorySet) error
 	application.ProjectService = shared.NewProjectServiceWithConfig(builtRepositories.projectRepository,
 		application.ForgeIndexService, application.ConfigService, gitRunner, projectDirectory, application.Logger, application.CurrentTime)
 	application.LoginService = shared.NewLoginServiceWithConfig(builtRepositories.credentialsRepository,
-		openrouteradapters.NewKeyChecker(openrouteradapters.APIBaseURL), application.ConfigService, application.Logger)
+		openrouteradapters.NewKeyChecker(config.LoadAgentConfig().APIBaseURL), application.ConfigService, application.Logger)
 	application.PhaseService = shared.NewPhaseService(builtRepositories.projectRepository,
 		builtRepositories.auditRepository, application.Logger, application.CurrentTime)
 	return nil
@@ -530,6 +534,17 @@ func addEventLogService(application *App, builtRepositories RepositorySet) {
 	// Every later service writes through the observed log, so the agent's TUI can show their progress (ADR 0009).
 	application.EventObserver = shared.NewObservedEventLogService(eventLogService, scannerEventRedactor{scanner: application.SecretScanner})
 	application.EventLogService = application.EventObserver
+}
+
+// addFrameworkCheck makes every stage start compare the framework in config.json with the signed contract. It runs
+// before the stage services are built, so they all read the checked PhaseService.
+func addFrameworkCheck(application *App, builtRepositories RepositorySet) {
+	application.FrameworkChangeService = intake.NewFrameworkChangeService(types.IntakeDependencies{
+		PhaseService: application.PhaseService, IntentService: application.IntentService,
+		IntentRepository: builtRepositories.intentRepository, EventSink: application.EventLogService,
+		Config: application.ConfigService,
+	}, application.Logger, application.CurrentTime)
+	application.PhaseService = intake.NewFrameworkCheckedPhaseService(application.PhaseService, application.FrameworkChangeService)
 }
 
 // addAgentServices builds the profile service and the tool-call gate.
@@ -1071,7 +1086,8 @@ func addDeployServices(application *App, builtRepositories RepositorySet, forgeF
 		RunLock:          deployadapters.NewFileRunLock(filepath.Join(forgeDirectory, "deploy", "run.lock")),
 		ProjectFileStore: application.ProjectFileStore, SecretScanner: application.SecretScanner,
 		LoginService: application.LoginService, SecretEnvFileService: application.SecretEnvFileService,
-		Logger: application.Logger, CurrentTime: application.CurrentTime, RandomSource: rand.Reader,
+		FrameworkChangeService: application.FrameworkChangeService,
+		Logger:                 application.Logger, CurrentTime: application.CurrentTime, RandomSource: rand.Reader,
 	}, NewDeploySettings(deployConfig, application.NodeConfig, application.PythonConfig, forgeDirectory, projectDirectory))
 	return nil
 }
@@ -1590,8 +1606,9 @@ func newPipelineDependencies(application *App, builtRepositories RepositorySet) 
 		DesignService: application.DesignService, BuildService: application.BuildService,
 		FixLoopService: application.FixLoopService, SimulationService: application.SimulationService,
 		AcceptanceService: application.AcceptanceService, EventLog: application.EventLogService,
-		SecretEnvFileService: application.SecretEnvFileService,
-		Logger:               application.Logger, Clock: application.CurrentTime, RandomSource: rand.Reader,
+		SecretEnvFileService:   application.SecretEnvFileService,
+		FrameworkChangeService: application.FrameworkChangeService,
+		Logger:                 application.Logger, Clock: application.CurrentTime, RandomSource: rand.Reader,
 	}
 }
 
