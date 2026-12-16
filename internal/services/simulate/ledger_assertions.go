@@ -340,6 +340,7 @@ const (
 	unrecognisedLedgerAssertion  = "not a recognised ledger assertion"
 	maxAssertionMessageRunes     = 200
 	maxKeyRunesInMessage         = 16
+	maxFailureGroupsInMessage    = 3
 	constraintAssertionPrefix    = "constraint_"
 	nodeVerifyAssertionPrefix    = "node_"
 	simulationEllipsis           = "…"
@@ -356,6 +357,7 @@ type simulationAssertionInputs struct {
 	outputs         *verifymodels.SimulationOutputs
 	window          types.SimulationWindow
 	notifyConnector string // "" when there is none
+	secretValues    []string
 }
 
 // buildLedgerAssertions evaluates the built-in assertions, then every simulated-clock criterion, recognised
@@ -368,13 +370,125 @@ func buildLedgerAssertions(inputs simulationAssertionInputs) []verifymodels.Ledg
 	return assertions
 }
 
-// evaluateBuiltInAssertions runs the three checks every simulation has: no duplicates, no lost items, failures notified.
+// evaluateBuiltInAssertions runs the four checks every simulation has: runs succeed, no duplicates, no lost items,
+// failures notified.
 func evaluateBuiltInAssertions(outputs *verifymodels.SimulationOutputs, notifyConnector string) []verifymodels.LedgerAssertionResult {
 	return []verifymodels.LedgerAssertionResult{
+		checkRunsSucceed(outputs.Summary),
 		checkNoDuplicateEffects(outputs),
 		checkNoLostItems(outputs),
 		checkFailuresNotified(outputs, notifyConnector),
 	}
+}
+
+// checkRunsSucceed fails when a planned run failed without an injected fault. It reads the failures, not the
+// summary's status, so a wrong "completed" does not pass.
+func checkRunsSucceed(summary verifymodels.SimulationSummary) verifymodels.LedgerAssertionResult {
+	result := verifymodels.LedgerAssertionResult{
+		ID: verifymodels.AssertionRunsSucceed, Source: verifymodels.AssertionSourceBuiltIn, Status: sharedmodels.CheckStatusPass,
+		Text: "every planned run without an injected fault succeeded", Observed: fmt.Sprintf("%d of %d runs worked", summary.Fires.Succeeded, summary.Fires.Planned),
+	}
+	if hasFailedRunWithoutFault(summary) {
+		result.Status = sharedmodels.CheckStatusFail
+		result.Message = describeFailedRuns(summary)
+	}
+	return result
+}
+
+// hasFailedRunWithoutFault reports whether a run failed without an injected fault. A failed run that the summary
+// counts but does not list has no known fault, so it counts too.
+func hasFailedRunWithoutFault(summary verifymodels.SimulationSummary) bool {
+	if summary.Fires.Failed > len(summary.Failures) {
+		return true
+	}
+	for _, failure := range summary.Failures {
+		if !failure.FaultInjected {
+			return true
+		}
+	}
+	return false
+}
+
+// simulationFailureGroup is the runs that failed at the same step with the same code and text.
+type simulationFailureGroup struct {
+	nodeID    string
+	errorCode string
+	text      string
+	runCount  int
+}
+
+// describeFailedRuns is "Failed: 0 of 24 runs worked. First problem: step `fetch`: timeout: no answer. 24 runs failed
+// for the same reason." Every other reason follows as "Next problem", at most three reasons in all.
+func describeFailedRuns(summary verifymodels.SimulationSummary) string {
+	sentences := []string{fmt.Sprintf("Failed: %d of %d runs worked.", summary.Fires.Succeeded, summary.Fires.Planned)}
+	groups := groupEqualFailures(summary.Failures)
+	for index, group := range groups {
+		if index == maxFailureGroupsInMessage {
+			sentences = append(sentences, fmt.Sprintf("%d more problems are in %s.", len(groups)-index, verifymodels.SimulationSummaryFileName))
+			break
+		}
+		label := "Next problem: "
+		if index == 0 {
+			label = "First problem: "
+		}
+		sentences = append(sentences, label+describeFailureGroup(group))
+	}
+	if summary.Fires.WaitingApproval > 0 {
+		sentences = append(sentences, fmt.Sprintf("Runs that waited for an approval nobody gave: %d.", summary.Fires.WaitingApproval))
+	}
+	return strings.Join(sentences, " ")
+}
+
+// groupEqualFailures groups the failures without an injected fault by step, code and text, in order of first use.
+func groupEqualFailures(failures []verifymodels.SimulationFailure) []simulationFailureGroup {
+	groups := []simulationFailureGroup{}
+	for _, failure := range failures {
+		if failure.FaultInjected {
+			continue
+		}
+		groupIndex := findFailureGroup(groups, failure)
+		if groupIndex < 0 {
+			groups = append(groups, simulationFailureGroup{nodeID: failure.NodeID, errorCode: failureCode(failure), text: failure.Message, runCount: 1})
+			continue
+		}
+		groups[groupIndex].runCount++
+	}
+	return groups
+}
+
+// findFailureGroup returns the index of the group a failure belongs to, or -1.
+func findFailureGroup(groups []simulationFailureGroup, failure verifymodels.SimulationFailure) int {
+	for index, group := range groups {
+		if group.nodeID == failure.NodeID && group.errorCode == failureCode(failure) && group.text == failure.Message {
+			return index
+		}
+	}
+	return -1
+}
+
+// failureCode is the step's own error code, else the harness's reason for the failure.
+func failureCode(failure verifymodels.SimulationFailure) string {
+	if failure.ErrorCode != "" {
+		return failure.ErrorCode
+	}
+	return failure.Reason
+}
+
+// describeFailureGroup is "step `fetch`: timeout: no answer." and, for more than one run, how many failed that way.
+func describeFailureGroup(group simulationFailureGroup) string {
+	parts := []string{}
+	if group.nodeID != "" {
+		parts = append(parts, "step `"+group.nodeID+"`")
+	}
+	parts = append(parts, group.errorCode)
+	if strings.TrimSpace(group.text) != "" {
+		parts = append(parts, strings.TrimRight(group.text, ". "))
+	}
+	problem := cleanSimulationNoteText(strings.Join(parts, ": ")) + "."
+	if group.runCount == 1 {
+		return problem
+	}
+	return fmt.Sprintf("%s %d runs failed for the same reason.", problem, group.runCount)
 }
 
 // checkNoDuplicateEffects fails when a key is on two entries (D05: even a replay-safe repeat), or an entry has no key.

@@ -43,6 +43,7 @@ const (
 	maxPayloadPreviewRunes                = 120
 	HarnessExitAborted                    = 1
 	harnessExitRefused                    = 2
+	harnessExitRunsFailed                 = 4 // ran to the end, but runs without an injected fault failed
 	simulationStateFolderName             = ".forge"
 	emptyStderrDescription                = "the harness printed nothing on stderr"
 	simulationControlCharacterReplacement = '?'
@@ -161,7 +162,7 @@ func (service *simulationService) runSimulation(ctx context.Context, request req
 	harnessResult, runError := harness.result, harness.runError
 	// 7. Judge what the harness did and wrote: layer status, assertions and timeline.
 	run := service.newSimulationRun(request, runID, window, faultPlanPath)
-	assertionInputs := simulationAssertionInputs{spec: spec, intent: intent, window: window, notifyConnector: findNotifyConnector(spec, intent)}
+	assertionInputs := simulationAssertionInputs{spec: spec, intent: intent, window: window, notifyConnector: findNotifyConnector(spec, intent), secretValues: harness.secretValues}
 	service.judgeHarnessRun(run, harnessResult, runError, assertionInputs)
 	// 8. Save the run (result.json, then latest.json) and log how it went.
 	if err := service.saveSimulationRun(run); err != nil {
@@ -316,8 +317,9 @@ func (service *simulationService) harnessRunRequest(request requests.SimulateReq
 // simulationHarnessRun is one harness run: what it printed and wrote, and the error of the run itself, which is
 // judged rather than returned.
 type simulationHarnessRun struct {
-	result   types.NodeRunResult
-	runError error
+	result       types.NodeRunResult
+	runError     error
+	secretValues []string
 }
 
 // runHarnessWithSecrets runs the harness with the filled .env values and hides them in its stderr. It returns an
@@ -333,7 +335,7 @@ func (service *simulationService) runHarnessWithSecrets(ctx context.Context, req
 		service.logger.Info("simulation cancelled", "run_id", runID)
 		return simulationHarnessRun{}, simulateerrors.NewErrSimulationCancelled(ctx.Err())
 	}
-	return simulationHarnessRun{result: harnessResult, runError: runError}, nil
+	return simulationHarnessRun{result: harnessResult, runError: runError, secretValues: secretEnvironment.SecretValues}, nil
 }
 
 // loadSecretEnvironment returns no variables (Forge's own environment) and no values without the secret service,
@@ -378,22 +380,31 @@ func (service *simulationService) judgeHarnessRun(run *verifymodels.SimulationRu
 		return
 	}
 	run.Timeline = buildSimulationTimeline(outputs.Ledger, inputs.window)
-	if summaryNote := describeSummaryProblem(outputs.Summary); summaryNote != "" {
+	if summaryNote := describeSummaryProblem(outputs.Summary, harnessResult.ExitCode); summaryNote != "" {
 		run.Layer = buildSimulationProblemLayer(run, sharedmodels.CheckStatusErrorInfra, summaryNote)
 		return
 	}
+	hideSecretsInFailures(outputs.Summary.Failures, inputs.secretValues)
 	inputs.outputs = outputs
 	run.Assertions = buildLedgerAssertions(inputs)
 	run.Layer = buildAssertionLayer(run, outputs, inputs)
 }
 
-// describeSimulationHarnessProblem returns the layer status and note for a runner error or a non-zero exit, or "" for exit 0.
+// hideSecretsInFailures hides .env values in the failure texts, because the first one is printed and saved.
+func hideSecretsInFailures(failures []verifymodels.SimulationFailure, secretValues []string) {
+	for index := range failures {
+		failures[index].Message = build.RedactSecretValues(failures[index].Message, secretValues)
+	}
+}
+
+// describeSimulationHarnessProblem returns the layer status and note for a runner error or an exit that left no usable
+// result. It returns "" for exit 0 and for exit 4 (runs failed), because the assertions judge those.
 func describeSimulationHarnessProblem(harnessResult types.NodeRunResult, runError error) (sharedmodels.CheckStatus, string) {
 	if runError != nil {
 		return sharedmodels.CheckStatusErrorInfra, "the harness could not run: " + cleanSimulationNoteText(runError.Error())
 	}
 	switch harnessResult.ExitCode {
-	case 0:
+	case 0, harnessExitRunsFailed:
 		return sharedmodels.CheckStatusPass, ""
 	case HarnessExitAborted:
 		return sharedmodels.CheckStatusErrorInfra, "simulation aborted: " + lastHarnessStderrLine(harnessResult.Stderr)
@@ -447,13 +458,21 @@ func (service *simulationService) readHarnessOutputs(runID string) (*verifymodel
 	return outputs, ""
 }
 
-// describeSummaryProblem returns a note when the summary says the run did not complete, or "".
-func describeSummaryProblem(summary verifymodels.SimulationSummary) string {
+// describeSummaryProblem returns a note when the summary says the run did not reach its end, or when its status, its
+// failures and the exit code do not tell the same story; else "".
+func describeSummaryProblem(summary verifymodels.SimulationSummary, exitCode int) string {
 	if summary.Status == verifymodels.SimulationStatusAborted {
 		return "simulation aborted: " + cleanSimulationNoteText(summary.Error)
 	}
-	if summary.Status != verifymodels.SimulationStatusCompleted {
+	if summary.Status != verifymodels.SimulationStatusCompleted && summary.Status != verifymodels.SimulationStatusFailed {
 		return fmt.Sprintf("cannot read %s: unknown status %q", verifymodels.SimulationSummaryFileName, summary.Status)
+	}
+	saysFailed := summary.Status == verifymodels.SimulationStatusFailed
+	if saysFailed != (exitCode == harnessExitRunsFailed) {
+		return fmt.Sprintf("cannot trust %s: its status is %q but the harness exited with code %d", verifymodels.SimulationSummaryFileName, summary.Status, exitCode)
+	}
+	if saysFailed && !hasFailedRunWithoutFault(summary) {
+		return fmt.Sprintf("cannot trust %s: its status is %q but no run failed without an injected fault", verifymodels.SimulationSummaryFileName, summary.Status)
 	}
 	return ""
 }

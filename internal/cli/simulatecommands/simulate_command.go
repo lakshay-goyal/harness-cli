@@ -90,7 +90,7 @@ func printSimulationRun(output io.Writer, simulationDTO simulatedtos.SimulationD
 }
 
 // printSimulationText prints the §4.8 forecast: header, counts, at most 50 timeline lines, the assertions,
-// the extra notes, the L3 line and, for a passing run, the next step. The mapper already cleaned every text.
+// the extra notes, a non-zero exit code of the generated project, the L3 line and, for a passing run, the next step. The mapper already cleaned every text.
 func printSimulationText(output io.Writer, simulationDTO simulatedtos.SimulationDTO) {
 	fmt.Fprintf(output, "Simulation %s · window %s · zone %s · seed %d · faults %s\n",
 		simulationDTO.RunID, simulationDTO.Window, simulationDTO.TimeZone, simulationDTO.Seed, simulationFaultsText(simulationDTO.Faults))
@@ -99,6 +99,9 @@ func printSimulationText(output io.Writer, simulationDTO simulatedtos.Simulation
 	printSimulationAssertions(output, simulationDTO.Assertions)
 	for _, note := range simulationNotesAfterSettings(simulationDTO.Notes) {
 		fmt.Fprintf(output, "Note: %s\n", note)
+	}
+	if simulationDTO.ExitCode != 0 {
+		fmt.Fprintf(output, "The generated project ended with exit code %d\n", simulationDTO.ExitCode)
 	}
 	fmt.Fprintf(output, "L3 simulation: %s · files in %s\n", simulationDTO.Status, simulationDTO.Directory)
 	if simulationDTO.Status == string(sharedmodels.CheckStatusPass) || simulationDTO.Status == string(sharedmodels.CheckStatusWarn) {
