@@ -2,7 +2,8 @@
 // faults of a seeded plan, restarts a fire after a simulated kill, and writes transcript.jsonl, ledger.jsonl and
 // summary.json to <project>/.forge/sim/<run id>/. The same inputs always give byte-identical files (R29).
 //
-// Exit codes: 0 completed (fires may have failed; judging is S44's job), 1 aborted, 2 refused input.
+// Exit codes: 0 completed (only fires with an injected fault may have failed), 1 aborted, 2 refused input,
+// 4 ran to the end, but fires without an injected fault failed. main.ts uses 3 for "waiting for approval".
 import { closeSync, fsyncSync, mkdirSync, openSync, renameSync, rmSync, statSync, writeFileSync } from "node:fs";
 import { randomBytes } from "node:crypto";
 import { basename, dirname, join, resolve, sep } from "node:path";
@@ -26,6 +27,7 @@ import type {
   FireFailure,
   FireFailureReason,
   LedgerStats,
+  NodeFailure,
   OutputSchemas,
   RuntimePaths,
   SharedSimulationParts,
@@ -76,6 +78,9 @@ export const processIo: SimulationIo = {
   },
 };
 
+const completedExitCode = 0;
+const abortedExitCode = 1;
+const runsFailedExitCode = 4;
 const simulateFlag = "--simulate";
 const valueFlags = ["--window", "--start", "--run-id", "--faults", "--seed", "--project"];
 const windowPattern = /^([1-9][0-9]{0,3})(h|d)$/;
@@ -91,24 +96,25 @@ const windowHint = "use a number of hours or days such as 24h or 7d";
 // The entry point S34's main.ts calls
 // ---------------------------------------------------------------------------
 
-/** Reads the --simulate flags, runs the simulation, prints one line, and returns the exit code (0, 1 or 2). */
+/** Reads the --simulate flags, runs the simulation, prints the result, and returns the exit code (0, 1, 2 or 4). */
 export async function runSimulationFromArguments(argv: string[], workflow: SimulationWorkflow, io: SimulationIo = processIo): Promise<number> {
   try {
     // 1. Read and check every flag; nothing is written before this succeeds.
     const options = readSimulationOptions(argv, workflow, io);
     // 2. Run the simulation.
     const result = await runSimulation(options);
-    // 3. An aborted run prints its error; a completed run prints one result line.
-    if (result.exitCode !== 0) {
+    // 3. An aborted or failed run prints its error; a run that reached its end prints one result line.
+    if (result.exitCode !== completedExitCode) {
       io.stderr(`simulation: ${result.summary.error}\n`);
-      return result.exitCode;
     }
-    io.stdout(`${completedLine(result.summary)}\n`);
-    return 0;
+    if (result.exitCode !== abortedExitCode) {
+      io.stdout(`${resultLine(result.summary)}\n`);
+    }
+    return result.exitCode;
   } catch (error) {
     // 4. A refusal (exit 2) or an output failure before the run folder existed (exit 1).
     io.stderr(`simulation: ${messageOfFailure(error)}\n`);
-    return error instanceof SimulationError ? error.exitCode : 1;
+    return error instanceof SimulationError ? error.exitCode : abortedExitCode;
   }
 }
 
@@ -262,10 +268,19 @@ function readProjectDirectory(projectText: string | undefined): string {
   return projectDirectory;
 }
 
-// completedLine is the one stdout line of a completed run.
-function completedLine(summary: SimulationSummary): string {
+// resultLine is the one stdout line of a run that reached its end, completed or failed.
+function resultLine(summary: SimulationSummary): string {
   const fires = summary.fires;
-  return `simulation ${summary.run_id} completed: ${fires.planned} fires, ${fires.succeeded} succeeded, ${fires.failed} failed, ${summary.ledger.entries} ledger entries in .forge/sim/${summary.run_id}`;
+  return `simulation ${summary.run_id} ${summary.status}: ${fires.planned} fires, ${fires.succeeded} succeeded, ${fires.failed} failed, ${summary.ledger.entries} ledger entries in .forge/sim/${summary.run_id}`;
+}
+
+// failedRunsText is the summary error of a failed run: "0 of 24 runs worked. First problem: step `fetch`: timeout: …".
+function failedRunsText(run: SimulationRun, firstProblem: FireFailure): string {
+  const step = firstProblem.node_id === undefined ? "" : `step \`${firstProblem.node_id}\`: `;
+  const errorCode = firstProblem.error_code ?? firstProblem.reason;
+  // The text is printed as one line, so line breaks in the message become spaces.
+  const message = firstProblem.message.replace(/\s+/g, " ");
+  return `${run.firesSucceeded} of ${run.plannedFires} runs worked. First problem: ${step}${errorCode}: ${message}`;
 }
 
 // ---------------------------------------------------------------------------
@@ -363,6 +378,9 @@ interface SimulationRun {
   outputError: unknown;
   firesSucceeded: number;
   failures: FireFailure[];
+  // firesWaitingApproval counts the failed fires whose approval nobody answered; firesWithFault are the fires that got a fault.
+  firesWaitingApproval: number;
+  firesWithFault: Set<unknown>;
   restarts: number;
   faultsInjected: { "429": number; timeout: number; kill: number };
 }
@@ -379,6 +397,15 @@ interface FireAttempt {
 interface FailureDetails {
   reason: FireFailureReason;
   message: string;
+  nodeId?: string;
+  errorCode?: string;
+  waitedForApproval?: boolean;
+}
+
+// AttemptNotes is what an attempt told the driver while it ran: the step that failed, and an approval nobody answered.
+interface AttemptNotes {
+  nodeFailure: NodeFailure | undefined;
+  approvalTimedOut: boolean;
 }
 
 // AttemptResult is how one attempt ended: killed, failed, or (neither) succeeded.
@@ -405,14 +432,19 @@ export async function runSimulation(options: SimulationOptions): Promise<Simulat
     for (let index = 0; index < fireTimes.length; index += 1) {
       await runFire(run, index + 1, fireTimes[index]);
     }
-    // 5. Count the ledger, record the end, and write summary.json.
+    // 5. A fire that failed without an injected fault fails the whole simulation.
+    const firstProblem = run.failures.find((failure) => !failure.fault_injected);
+    const status = firstProblem === undefined ? "completed" : "failed";
+    const errorText = firstProblem === undefined ? "" : failedRunsText(run, firstProblem);
+    // 6. Count the ledger, record the end, and write summary.json.
     const ledgerStats = readLedgerStats(paths.ledgerFile);
-    recordEvent(run, simulationFinishedEvent(run));
-    const summary = buildSummary(run, "completed", ledgerStats, "");
+    recordEvent(run, simulationFinishedEvent(run, status));
+    const summary = buildSummary(run, status, ledgerStats, errorText);
     writeSummary(join(paths.runDirectory, "summary.json"), summary);
-    return { exitCode: 0, summary, runDirectory: paths.runDirectory };
+    const exitCode = status === "completed" ? completedExitCode : runsFailedExitCode;
+    return { exitCode, summary, runDirectory: paths.runDirectory };
   } catch (error) {
-    // 6. A failed write or ledger read stops the run: try once to leave an aborted summary behind.
+    // 7. A failed write or ledger read stops the run: try once to leave an aborted summary behind.
     return abortSimulation(run, error);
   }
 }
@@ -489,6 +521,8 @@ function startRun(options: SimulationOptions, paths: RuntimePaths, end: Date, pl
     outputError: undefined,
     firesSucceeded: 0,
     failures: [],
+    firesWaitingApproval: 0,
+    firesWithFault: new Set(),
     restarts: 0,
     faultsInjected: { "429": 0, timeout: 0, kill: 0 },
   };
@@ -507,6 +541,7 @@ function recordEvent(run: SimulationRun, event: TranscriptEventInput): void {
   }
   if (event.type === "fault_injected") {
     countFault(run, event.data.kind);
+    run.firesWithFault.add(event.data.fire);
   }
 }
 
@@ -551,6 +586,8 @@ async function runFire(run: SimulationRun, fire: number, scheduledAt: Date): Pro
       return;
     }
     recordEvent(run, { type: "process_killed", data: { fire, attempt, call: result.killError.call } });
+    // A kill is always an injected fault, so a fire that never recovers from it may fail.
+    run.firesWithFault.add(fire);
     if (attempt === maxAttemptsPerFire) {
       finishFire(run, fireAttempt, { reason: "restart_limit", message: `killed on all ${maxAttemptsPerFire} attempts` });
       return;
@@ -568,11 +605,12 @@ async function runFireAttempt(run: SimulationRun, fireAttempt: FireAttempt): Pro
   recordEvent(run, fireStartedEvent(fireAttempt, lateByMilliseconds));
   // 2. Give the attempt its own fault injector, then run the workflow once on a fresh wrapped runtime.
   const injector = createAttemptInjector(run, fireAttempt);
+  const notes: AttemptNotes = { nodeFailure: undefined, approvalTimedOut: false };
   let failure: FailureDetails | undefined;
   let thrown: unknown = undefined;
   try {
     const runtime = wrapRuntimeForFaults(run.createRuntime(run.paths, run.clock, sharedPartsOf(run)), injector);
-    const outcome = await run.options.workflow.runOnce(buildContext(run, fireAttempt, runtime, injector));
+    const outcome = await run.options.workflow.runOnce(buildContext(run, fireAttempt, runtime, injector, notes));
     failure = classifyResult(outcome);
   } catch (error) {
     thrown = error;
@@ -584,7 +622,25 @@ async function runFireAttempt(run: SimulationRun, fireAttempt: FireAttempt): Pro
     throw run.outputError;
   }
   // 4. A killed attempt is restarted, whatever runOnce returned or threw.
-  return { killError: killErrorOf(injector, thrown), failure };
+  return { killError: killErrorOf(injector, thrown), failure: addAttemptNotes(failure, notes) };
+}
+
+// addAttemptNotes adds the failed step and the unanswered approval to a failure. A workflow_failed outcome only
+// repeats the step and its code, so it takes the step's own message.
+function addAttemptNotes(failure: FailureDetails | undefined, notes: AttemptNotes): FailureDetails | undefined {
+  if (failure === undefined) {
+    return undefined;
+  }
+  const details: FailureDetails = { ...failure, waitedForApproval: notes.approvalTimedOut };
+  if (notes.nodeFailure === undefined) {
+    return details;
+  }
+  details.nodeId = notes.nodeFailure.nodeId;
+  details.errorCode = notes.nodeFailure.errorCode;
+  if (failure.reason === "workflow_failed") {
+    details.message = cutMessage(notes.nodeFailure.message);
+  }
+  return details;
 }
 
 // sharedPartsOf builds the run's shared parts on the first attempt and returns the same ones on every later attempt,
@@ -652,7 +708,7 @@ function createAttemptInjector(run: SimulationRun, fireAttempt: FireAttempt): Fa
 }
 
 // buildContext is what the workflow gets for one attempt (§4.2).
-function buildContext(run: SimulationRun, fireAttempt: FireAttempt, runtime: SimulationRuntime, injector: FaultInjector): SimulationRunContext {
+function buildContext(run: SimulationRun, fireAttempt: FireAttempt, runtime: SimulationRuntime, injector: FaultInjector, notes: AttemptNotes): SimulationRunContext {
   const clock = run.clock;
   return {
     mode: "simulate",
@@ -666,18 +722,24 @@ function buildContext(run: SimulationRun, fireAttempt: FireAttempt, runtime: Sim
     // One seed per fire, so retry jitter inside the workflow is the same on every rerun (R15).
     seed: seedFromText(`${run.options.seed}:${fireAttempt.fire}`),
     runtime,
-    decideApproval: (question: ApprovalQuestion) => decideApproval(run, fireAttempt, injector, question),
+    decideApproval: (question: ApprovalQuestion) => decideApproval(run, fireAttempt, injector, notes, question),
+    reportNodeFailure: (nodeFailure: NodeFailure) => {
+      notes.nodeFailure = nodeFailure;
+    },
   };
 }
 
 // decideApproval answers a human node from the plan's own approvals, else "approved", and records the decision.
-async function decideApproval(run: SimulationRun, fireAttempt: FireAttempt, injector: FaultInjector, question: ApprovalQuestion): Promise<ApprovalDecision> {
+async function decideApproval(run: SimulationRun, fireAttempt: FireAttempt, injector: FaultInjector, notes: AttemptNotes, question: ApprovalQuestion): Promise<ApprovalDecision> {
   injector.requireAlive();
   const approvals = run.options.faultPlan.approvals;
   // Only the plan's own keys count, so names such as "constructor" are not read from the object prototype.
   const decision: ApprovalDecision = Object.hasOwn(approvals, question.nodeId) ? approvals[question.nodeId] : "approved";
   const data = { fire: fireAttempt.fire, attempt: fireAttempt.attempt, node_id: question.nodeId, decision };
   recordEvent(run, { type: "approval_decided", data });
+  if (decision === "timed_out") {
+    notes.approvalTimedOut = true;
+  }
   return decision;
 }
 
@@ -755,12 +817,19 @@ function finishFire(run: SimulationRun, fireAttempt: FireAttempt, failure: Failu
   } else {
     data.reason = failure.reason;
     data.message = failure.message;
+    if (failure.waitedForApproval === true) {
+      run.firesWaitingApproval += 1;
+    }
     run.failures.push({
       fire: fireAttempt.fire,
       fire_run_id: fireAttempt.fireRunId,
       scheduled_at: fireAttempt.scheduledAt.toISOString(),
       reason: failure.reason,
       message: failure.message,
+      // JSON leaves an undefined field out, so a failure without a known step has no node_id.
+      node_id: failure.nodeId,
+      error_code: failure.errorCode,
+      fault_injected: run.firesWithFault.has(fireAttempt.fire),
     });
   }
   recordEvent(run, { type: "fire_finished", data });
@@ -790,13 +859,13 @@ function readLedgerStats(ledgerFile: string): LedgerStats {
 }
 
 // simulationFinishedEvent describes the end; its time is the later of the clock and the window end.
-function simulationFinishedEvent(run: SimulationRun): TranscriptEventInput {
+function simulationFinishedEvent(run: SimulationRun, status: SimulationSummary["status"]): TranscriptEventInput {
   if (run.clock.now().getTime() < run.end.getTime()) {
     run.clock.advanceTo(run.end);
   }
   return {
     type: "simulation_finished",
-    data: { status: "completed", fires_succeeded: run.firesSucceeded, fires_failed: run.failures.length },
+    data: { status, fires_succeeded: run.firesSucceeded, fires_failed: run.failures.length },
   };
 }
 
@@ -814,7 +883,7 @@ function buildSummary(run: SimulationRun, status: SimulationSummary["status"], l
     end: run.end.toISOString(),
     time_zone: options.workflow.trigger.timeZone,
     seed: options.seed,
-    fires: { planned: run.plannedFires, succeeded: run.firesSucceeded, failed: run.failures.length },
+    fires: { planned: run.plannedFires, succeeded: run.firesSucceeded, failed: run.failures.length, waiting_approval: run.firesWaitingApproval },
     restarts: run.restarts,
     faults_injected: { ...run.faultsInjected },
     ledger,
@@ -866,5 +935,5 @@ function abortSimulation(run: SimulationRun, error: unknown): SimulationResult {
   } catch (summaryError) {
     summary.error = `${message}; ${messageOfFailure(summaryError)}`;
   }
-  return { exitCode: 1, summary, runDirectory: run.paths.runDirectory };
+  return { exitCode: abortedExitCode, summary, runDirectory: run.paths.runDirectory };
 }

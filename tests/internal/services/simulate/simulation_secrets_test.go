@@ -88,3 +88,19 @@ func TestSimulateHidesSecretValuesTheHarnessPrinted(t *testing.T) {
 		}
 	}
 }
+
+// Feature 012 slice 3: the first failed run's text is printed and saved, so .env values in it are hidden too.
+func TestSimulateHidesSecretValuesInTheFirstProblem(t *testing.T) {
+	fixture := honestFailedFixture(t, func(int) honestFailureCause {
+		return honestFailureCause{step: "fetch_news", code: "http_401", text: "bad key hunter22"}
+	})
+	fixture.secretService = &simulationFakeSecretService{environment: buildmodels.SecretEnvironment{
+		Variables: []string{"NEWS_KEY=hunter22"}, SecretValues: []string{"hunter22"},
+	}}
+
+	_, err := fixture.build().SimulatePhase(context.Background(), simulationDefaultRequest())
+
+	if err == nil || strings.Contains(err.Error(), "hunter22") || !strings.Contains(err.Error(), "http_401: bad key [REDACTED]") {
+		t.Errorf("expected the secret value hidden in the error, got %v", err)
+	}
+}

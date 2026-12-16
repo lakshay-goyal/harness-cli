@@ -25,6 +25,7 @@ const (
 // Harness summary statuses (S35 §4.6) and fire outcomes (S35 §4.5).
 const (
 	SimulationStatusCompleted = "completed"
+	SimulationStatusFailed    = "failed" // a fire without an injected fault failed
 	SimulationStatusAborted   = "aborted"
 	FireStatusSucceeded       = "succeeded"
 	FireStatusFailed          = "failed"
@@ -46,6 +47,7 @@ const (
 	AssertionSourceCriterion    = "criterion"
 	AssertionSourceConstraint   = "constraint"
 	AssertionSourceNodeVerify   = "node_verify"
+	AssertionRunsSucceed        = "runs_succeed"
 	AssertionNoDuplicateEffects = "no_duplicate_effects"
 	AssertionNoLostItems        = "no_lost_items"
 	AssertionFailuresNotified   = "failures_notified"
@@ -101,11 +103,13 @@ type SimulationSummary struct {
 	Error           string                `json:"error"`
 }
 
-// SimulationFireCounts is how many fires the harness planned, and how many succeeded or failed.
+// SimulationFireCounts is how many fires the harness planned, and how many succeeded or failed. WaitingApproval is
+// the part of Failed whose approval nobody answered.
 type SimulationFireCounts struct {
-	Planned   int `json:"planned"`
-	Succeeded int `json:"succeeded"`
-	Failed    int `json:"failed"`
+	Planned         int `json:"planned"`
+	Succeeded       int `json:"succeeded"`
+	Failed          int `json:"failed"`
+	WaitingApproval int `json:"waiting_approval,omitempty"`
 }
 
 // SimulationLedgerStats is what the harness itself counted in the ledger.
@@ -115,13 +119,17 @@ type SimulationLedgerStats struct {
 	DuplicateKeys     []string `json:"duplicate_keys"`
 }
 
-// SimulationFailure is one failed fire of a simulation.
+// SimulationFailure is one failed fire of a simulation. A project generated before FaultInjected existed leaves it
+// out, so its failures count as failures without a fault.
 type SimulationFailure struct {
-	Fire        int       `json:"fire"`
-	FireRunID   string    `json:"fire_run_id"`
-	ScheduledAt time.Time `json:"scheduled_at"`
-	Reason      string    `json:"reason"` // workflow_failed retry_exhausted unresolved uncaught_error restart_limit
-	Message     string    `json:"message"`
+	Fire          int       `json:"fire"`
+	FireRunID     string    `json:"fire_run_id"`
+	ScheduledAt   time.Time `json:"scheduled_at"`
+	Reason        string    `json:"reason"` // workflow_failed retry_exhausted unresolved uncaught_error restart_limit
+	Message       string    `json:"message"`
+	NodeID        string    `json:"node_id,omitempty"`    // the failed step, when the workflow reported it
+	ErrorCode     string    `json:"error_code,omitempty"` // the step's own error code, when it has one
+	FaultInjected bool      `json:"fault_injected,omitempty"`
 }
 
 // SimulationOutputs is everything the harness wrote for one run.

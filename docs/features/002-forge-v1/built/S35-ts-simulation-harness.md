@@ -15,10 +15,11 @@ connector client or a `live` effect gate.
 ### The generated-project entry point
 | entry | flags | output | exit codes |
 |---|---|---|---|
-| `node src/main.ts --simulate` (S34 wires it) | `--window <n>h\|<n>d` (required, ≤ 90d), `--start <RFC 3339>`, `--run-id <id>`, `--faults <file>`, `--seed <0…4294967295>`, `--project <dir>` | one stdout line; files in `.forge/sim/<run-id>/` | 0 completed (fires may have failed) · 1 aborted · 2 refused input |
+| `node src/main.ts --simulate` (S34 wires it) | `--window <n>h\|<n>d` (required, ≤ 90d), `--start <RFC 3339>`, `--run-id <id>`, `--faults <file>`, `--seed <0…4294967295>`, `--project <dir>` | one stdout line; files in `.forge/sim/<run-id>/` | 0 completed (only fires with an injected fault may have failed) · 1 aborted · 2 refused input · 4 ran to the end, but fires without an injected fault failed (feature 012, slice 3) |
 
 stdout on success: `simulation run-20261130T000000-a1b2c3 completed: 5 fires, 5 succeeded, 0 failed, 5 ledger entries in .forge/sim/run-20261130T000000-a1b2c3`.
-Every refusal or abort prints one `simulation: <message>` line to stderr and nothing to stdout.
+Every refusal or abort prints one `simulation: <message>` line to stderr and nothing to stdout. A failed run (exit 4) prints
+the stdout line with `failed` instead of `completed`, and its first problem as a `simulation: …` line on stderr.
 
 ### Files, by layer
 | layer | file | what |
@@ -52,6 +53,10 @@ Every refusal or abort prints one `simulation: <message>` line to stderr and not
 - Fire outcomes: `succeeded`; `workflow_failed` (runOnce returned failed); `retry_exhausted` / `unresolved` (thrown
   error named `RetryExhaustedError` / `IdempotencyError`); `uncaught_error` (anything else, odd results and
   non-Error values included). Messages are `<name>: <message>` cut to 300 characters.
+- Since feature 012 (slice 3) a fire that failed without an injected fault makes `status` `failed` in `summary.json` and
+  in `simulation_finished`, and the exit code 4. Each entry of `failures` has `fault_injected`, plus `node_id` and
+  `error_code` when the workflow reported the failed step (`context.reportNodeFailure`). `fires.waiting_approval` counts
+  the failed fires whose approval timed out. A killed fire always counts as a fire with an injected fault.
 - A failed transcript write, a failed ledger read or a failed summary write aborts the run (exit 1) and tries once to
   write `summary.json` with `status: "aborted"`; no `.tmp` file is left behind. A failed transcript write the
   workflow catches still aborts the run (the driver keeps it as the run's output error). A failed S27 write to a file

@@ -31,6 +31,13 @@ export interface ApprovalQuestion {
   summary: string;
 }
 
+/** The workflow step that stopped a run, and why. */
+export interface NodeFailure {
+  nodeId: string;
+  errorCode?: string; // the error's own code, when it has one
+  message: string;
+}
+
 /** The runtime objects one fire attempt uses; every one reads time from the virtual clock. */
 export interface SimulationRuntime {
   effectGate: EffectGate; // S27, mode "simulate", ledger <run dir>/ledger.jsonl
@@ -66,6 +73,7 @@ export interface SimulationRunContext {
   seed: number; // per fire (R15)
   runtime: SimulationRuntime; // every object already wrapped for faults
   decideApproval(question: ApprovalQuestion): Promise<ApprovalDecision>;
+  reportNodeFailure?(failure: NodeFailure): void; // names the failed step in summary.json; the outcome itself only has a text
 }
 
 /** The kinds of fault a plan can inject. */
@@ -146,6 +154,9 @@ export interface FireFailure {
   scheduled_at: string;
   reason: FireFailureReason;
   message: string;
+  node_id?: string; // the failed step and its error code, when the workflow reported them
+  error_code?: string;
+  fault_injected: boolean; // true when any attempt of this fire got a fault, so the failure was allowed
 }
 
 /** The ledger numbers in summary.json. */
@@ -161,13 +172,13 @@ export interface SimulationSummary {
   run_id: string;
   workflow: string;
   workflow_version: string;
-  status: "completed" | "aborted";
+  status: "completed" | "failed" | "aborted"; // failed: a fire without an injected fault failed
   window: string;
   start: string;
   end: string;
   time_zone: string;
   seed: number;
-  fires: { planned: number; succeeded: number; failed: number };
+  fires: { planned: number; succeeded: number; failed: number; waiting_approval: number }; // waiting_approval is part of failed
   restarts: number;
   faults_injected: { "429": number; timeout: number; kill: number };
   ledger: LedgerStats;

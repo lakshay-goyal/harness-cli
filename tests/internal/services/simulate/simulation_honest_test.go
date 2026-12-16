@@ -191,6 +191,9 @@ func TestSimulateLabelAndExitCodeThatDisagreeAreAHarnessProblem(t *testing.T) {
 		{name: "failed summary with exit 0", exitCode: 0, changeOutputs: func(outputs *simulationHarnessOutputs) {
 			outputs.summary.Status = verifymodels.SimulationStatusFailed
 		}},
+		{name: "failed summary without a failed run behind it", exitCode: honestHarnessExitRunsFailed, changeOutputs: func(outputs *simulationHarnessOutputs) {
+			outputs.summary.Status = verifymodels.SimulationStatusFailed
+		}},
 		{name: "completed summary with exit 4", exitCode: honestHarnessExitRunsFailed, changeOutputs: func(*simulationHarnessOutputs) {}},
 	}
 	for _, testCase := range testCases {
@@ -262,5 +265,61 @@ func TestSimulateExitCodesOneTwoAndOthersKeepTheirMeaning(t *testing.T) {
 				t.Errorf("expected %s with a note containing %q, got %s %v", testCase.expectedStatus, testCase.expectedNotePart, layer.Status, layer.Notes)
 			}
 		})
+	}
+}
+
+// T5 (S06-089): a failed run that the summary counts but does not list has no known fault, so it fails runs_succeed.
+func TestSimulateFailedRunMissingFromTheFailureListFailsRunsSucceed(t *testing.T) {
+	fixture := newSimulationServiceFixture(t)
+	simulationFailFire(fixture.nodeRunner.outputs, 7, "workflow_failed")
+	fixture.nodeRunner.outputs.summary.Failures = []verifymodels.SimulationFailure{}
+
+	_, runID, err := fixture.build().Simulate(context.Background(), simulationDefaultRequest())
+
+	if err != nil {
+		t.Fatalf("expected no error, got %v", err)
+	}
+	assertion := simulationFindAssertion(t, fixture.savedRun(t, runID), verifymodels.AssertionRunsSucceed)
+	if assertion.Status != sharedmodels.CheckStatusFail || assertion.Message != "Failed: 14 of 15 runs worked." {
+		t.Errorf("expected runs_succeed to fail with the count only, got %s %q", assertion.Status, assertion.Message)
+	}
+}
+
+// T4 (S06-047): five reasons show three problems and point to summary.json for the rest; a failure without a step or
+// code shows the harness's reason; unanswered approvals are counted on their own; control characters are cleaned.
+func TestSimulateManyFailureReasonsAreCutAndApprovalsAreCounted(t *testing.T) {
+	fixture := honestFailedFixture(t, func(fire int) honestFailureCause {
+		return honestFailureCause{text: "bad\x1b answer " + strings.Repeat("x", fire%5)}
+	})
+	fixture.nodeRunner.outputs.summary.Fires.WaitingApproval = 2
+
+	_, runID, err := fixture.build().Simulate(context.Background(), simulationDefaultRequest())
+
+	if err != nil {
+		t.Fatalf("expected no error, got %v", err)
+	}
+	message := simulationFindAssertion(t, fixture.savedRun(t, runID), verifymodels.AssertionRunsSucceed).Message
+	for _, expectedPart := range []string{"First problem: workflow_failed: bad? answer x. 5 runs failed for the same reason.", "2 more problems are in summary.json.", "Runs that waited for an approval nobody gave: 2."} {
+		if !strings.Contains(message, expectedPart) {
+			t.Errorf("expected the message to contain %q, got %q", expectedPart, message)
+		}
+	}
+	if strings.Count(message, "Next problem: ") != 2 {
+		t.Errorf("expected three problems in all, got %q", message)
+	}
+}
+
+// T4 (S06-047): the phase error and the block reason both carry the first problem, so `forge new` and the agent show it.
+func TestSimulatePhaseErrorNamesTheFirstProblem(t *testing.T) {
+	fixture := honestFailedFixture(t, honestSameCause)
+
+	_, err := fixture.build().SimulatePhase(context.Background(), simulationDefaultRequest())
+
+	expectedText := "Failed: 0 of 24 runs worked. First problem: step `fetch_news`: http_500: the news source answered 500. 24 runs failed for the same reason."
+	if err == nil || !strings.Contains(err.Error(), expectedText) {
+		t.Errorf("expected the error to contain %q, got %v", expectedText, err)
+	}
+	if len(fixture.phaseService.blockReasons) != 1 || !strings.Contains(fixture.phaseService.blockReasons[0], expectedText) {
+		t.Errorf("expected the block reason to contain %q, got %v", expectedText, fixture.phaseService.blockReasons)
 	}
 }
