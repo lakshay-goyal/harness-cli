@@ -22,3 +22,27 @@ func TestLogsCommandShowsAnUnknownSpanCost(t *testing.T) {
 		t.Errorf("expected the unknown cost of the draft span, got\n%s", result.Stdout)
 	}
 }
+
+// D40: forge logs marks a list price as an estimate, and shows the known dollars next to the tokens without a price.
+func TestLogsCommandMarksAPricedSpanAsAnEstimate(t *testing.T) {
+	testCases := []struct {
+		name, costSource, expected string
+	}{
+		{name: "every model has a price", costSource: types.CostSourceOpenRouterListPrice, expected: "draft ok 1840ms $0.0400 (estimate)\n"},
+		{name: "one model has no price", costSource: types.CostSourceUnknown, expected: "draft ok 1840ms $0.0400 (estimate) + unknown (300 tokens)\n"},
+	}
+	for _, testCase := range testCases {
+		t.Run(testCase.name, func(t *testing.T) {
+			runLog := deployCommandRunLog()
+			runLog.Spans[0].CostUSD = 0.04
+			runLog.Spans[0].CostSource = testCase.costSource
+			runLog.Spans[0].Tokens = 300
+
+			result := clitest.RunCommand(t, monitorcommands.NewLogsCommand(&deployCommandFakeRunQueryService{runLog: runLog}), "", deployCommandRunID)
+
+			if !strings.Contains(result.Stdout, testCase.expected) {
+				t.Errorf("expected %q, got\n%s", testCase.expected, result.Stdout)
+			}
+		})
+	}
+}

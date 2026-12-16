@@ -81,6 +81,7 @@ export type QueryOptions = {
   permissionMode: "default";
   settingSources: string[];
   persistSession: boolean;
+  includePartialMessages: boolean;
   hooks: { PreToolUse: { hooks: PreToolUseHook[]; timeout: number; onFailure: "block" }[] };
   canUseTool: CanUseTool;
   stderr: (data: string) => void;

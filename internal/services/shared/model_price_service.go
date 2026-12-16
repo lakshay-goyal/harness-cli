@@ -116,10 +116,10 @@ func (service *modelPriceService) RefreshModelPricesIfStale(ctx context.Context)
 func (service *modelPriceService) HighestPricePerMillionUSD() float64 {
 	highestPrice := 0.0
 	for _, price := range service.openRouterList.Models {
-		highestPrice = max(highestPrice, highestPriceOf(price))
+		highestPrice = max(highestPrice, HighestPriceOf(price))
 	}
 	for _, claudePrice := range service.claudePrices.Models {
-		highestPrice = max(highestPrice, highestPriceOf(claudeListPrice(claudePrice)))
+		highestPrice = max(highestPrice, HighestPriceOf(claudeListPrice(claudePrice)))
 	}
 	return highestPrice
 }
@@ -149,7 +149,7 @@ func claudeListPrice(price sharedmodels.ModelPrice) types.ModelListPrice {
 	}
 }
 
-// highestPriceOf returns the highest of the four prices of one model.
-func highestPriceOf(price types.ModelListPrice) float64 {
+// HighestPriceOf returns the highest of the four prices of one model.
+func HighestPriceOf(price types.ModelListPrice) float64 {
 	return max(price.InputPerMillionUSD, price.OutputPerMillionUSD, price.CacheReadPerMillionUSD, price.CacheWritePerMillionUSD)
 }

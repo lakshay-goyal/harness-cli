@@ -29,6 +29,13 @@ export type SpanStatus = "ok" | "error" | "skipped";
 // SpanCostSource says where the cost of a span's model calls comes from.
 export type SpanCostSource = "openrouter_list_price" | "claude_list_price" | "unknown";
 
+// ModelCall is what one node used of one model. Forge prices it, because a product has no price list.
+export interface ModelCall {
+  model: string;
+  input_tokens: number;
+  output_tokens: number;
+}
+
 // Span is one line of runs/<run-id>/trace.jsonl.
 export interface Span {
   schema_version: 1;
@@ -42,9 +49,10 @@ export interface Span {
   version: string;
   status: SpanStatus;
   error_code?: string;
-  // cost_source and tokens are there only when the node called a model.
+  // cost_source, tokens and model_calls are there only when the node called a model.
   cost_source?: SpanCostSource;
   tokens?: number;
+  model_calls?: ModelCall[];
   // inputs lives in memory only; appendSpan never writes it to trace.jsonl (S79 R02).
   inputs?: unknown;
 }
@@ -91,6 +99,8 @@ export interface SpanFinishDetails {
   cost_source?: SpanCostSource;
   // tokens is what the model calls used, so `forge monitor` can limit a cost nobody knows.
   tokens?: number;
+  // model_calls is the same tokens per model, so Forge can price them.
+  model_calls?: ModelCall[];
 }
 
 // NodeInputStatus says whether a node's input could be recorded.
@@ -193,6 +203,7 @@ export function finishSpan(open: OpenSpan, result: SpanFinishDetails, now: () =>
   if (result.cost_source !== undefined) {
     span.cost_source = result.cost_source;
     span.tokens = result.tokens ?? 0;
+    span.model_calls = result.model_calls ?? [];
   }
   return span;
 }

@@ -99,7 +99,7 @@ func TestStatusPrintsPhaseTableGatesAndBuildCost(t *testing.T) {
 	if err := phaseService.CompletePhase(sharedmodels.PhaseIntake); err != nil {
 		t.Fatalf("complete failed: %v", err)
 	}
-	if err := phaseService.AddBuildCost(0.75); err != nil {
+	if err := phaseService.AddBuildCost(0.75, false); err != nil {
 		t.Fatalf("add cost failed: %v", err)
 	}
 

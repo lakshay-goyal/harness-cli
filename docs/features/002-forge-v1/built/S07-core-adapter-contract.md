@@ -33,7 +33,7 @@ below `Emit`, because the beginner-first rule keeps a feature's service code in 
 - Session ids must match `^[A-Za-z0-9][A-Za-z0-9._-]{0,127}$`, so an id can never point outside `sessions/`.
 - Resume cost rule: if the run resumed a session that has a record, and the new report is at least that session's last report, only the
   difference is added. Otherwise the whole report is added. A cost of 0 does not call the recorder.
-- **Build cost is an estimate.** Since feature 012 it is tokens times list prices, not the SDK's `total_cost_usd`. The resume rule above
+- **Build cost can be an estimate.** Since feature 012 it is the cost OpenRouter names, and tokens times list prices where it names none, not the SDK's `total_cost_usd`. The resume rule above
   applies only to usage without a `cost_source`. Never use it for billing.
 
 ## Data on disk

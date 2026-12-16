@@ -107,7 +107,7 @@ func (phase *adoptFakePhaseService) BlockPhase(projectPhase sharedmodels.Project
 }
 
 // AddBuildCost records the call.
-func (phase *adoptFakePhaseService) AddBuildCost(costUSD float64) error {
+func (phase *adoptFakePhaseService) AddBuildCost(costUSD float64, isEstimate bool) error {
 	phase.calls = append(phase.calls, "AddBuildCost")
 	return nil
 }

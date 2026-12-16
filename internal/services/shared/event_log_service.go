@@ -110,10 +110,10 @@ func (service *eventLogService) Emit(event types.Event) error {
 	}
 
 	// 7. Add the run's new cost to the build cost (an estimate, never billing data), or its tokens when it has no price.
-	if err := service.addBuildCost(costIncrement); err != nil {
-		return err
+	if finishedRun.Usage.CostSource == types.CostSourceUnknown {
+		return service.addUnknownCostTokens(UnknownCostTokensOf(finishedRun.Usage))
 	}
-	return service.addUnknownCostTokens(UnknownCostTokensOf(finishedRun.Usage))
+	return service.addBuildCost(costIncrement, CostQualityOf(finishedRun.Usage).CostIsEstimate)
 }
 
 // ListEvents returns the events of one run in file order; a blank runID returns every event.
@@ -252,32 +252,59 @@ func (service *eventLogService) updatedSessionRecord(existingRecord *types.Sessi
 	return record
 }
 
-// sessionTotalsAfterRun returns the session's token totals and cost to save. A resumed run that reported no totals
-// (it was stopped early) keeps the totals saved before, so the next run does not count those tokens again.
+// sessionTotalsAfterRun returns the session's token totals and cost to save. A run that was stopped early reported no
+// totals, but the Agent SDK does count its tokens in the session, so they are added to the totals saved before.
+// Otherwise the next run of the session would count them again.
 func sessionTotalsAfterRun(usage types.Usage, resumedRecord *types.SessionRecord) ([]types.SessionModelUsage, float64) {
-	if len(usage.SessionModels) == 0 && resumedRecord != nil && len(resumedRecord.SessionModels) > 0 {
-		return resumedRecord.SessionModels, resumedRecord.SessionCostUSD
+	if len(usage.SessionModels) > 0 || usage.CostSource == "" {
+		return usage.SessionModels, usage.SessionCostUSD
 	}
-	return usage.SessionModels, usage.SessionCostUSD
+	sessionCostUSD := usage.SessionCostUSD
+	if usage.CostSource == types.CostSourceUnknown && resumedRecord != nil {
+		sessionCostUSD = resumedRecord.SessionCostUSD
+	}
+	if UsageTokens(usage) == 0 {
+		return savedModelsOf(resumedRecord), sessionCostUSD
+	}
+	return addTokens(savedModelsOf(resumedRecord), countedModelOf(usage)), sessionCostUSD
+}
+
+// addTokens returns the totals with the tokens of one model added to them.
+func addTokens(totals []types.SessionModelUsage, addition types.SessionModelUsage) []types.SessionModelUsage {
+	newTotals := []types.SessionModelUsage{}
+	wasAdded := false
+	for _, total := range totals {
+		if isSameModel(total.Model, addition.Model) && !wasAdded {
+			total.InputTokens += addition.InputTokens
+			total.OutputTokens += addition.OutputTokens
+			total.ThinkingTokens += addition.ThinkingTokens
+			total.CacheReadTokens += addition.CacheReadTokens
+			total.CacheWriteTokens += addition.CacheWriteTokens
+			wasAdded = true
+		}
+		newTotals = append(newTotals, total)
+	}
+	if !wasAdded {
+		newTotals = append(newTotals, addition)
+	}
+	return newTotals
 }
 
 // addBuildCost adds a cost to the build cost. A cost of 0 does not call the recorder.
-func (service *eventLogService) addBuildCost(costUSD float64) error {
+func (service *eventLogService) addBuildCost(costUSD float64, isEstimate bool) error {
 	if costUSD == 0 {
 		return nil
 	}
-	if err := service.buildCostRecorder.AddBuildCost(costUSD); err != nil {
+	if err := service.buildCostRecorder.AddBuildCost(costUSD, isEstimate); err != nil {
 		service.logger.Error("adding the run cost to the build cost failed", "cost_usd", costUSD, "error", err)
 		return sharederrors.NewErrRecordingBuildCost(err)
 	}
 	return nil
 }
 
-// addUnknownCostTokens adds tokens without a price to the project. A count of 0 does not call the recorder.
+// addUnknownCostTokens adds the tokens of a run with an unknown cost to the project. A count of 0 is recorded too:
+// the run may have cost money before its first token was counted.
 func (service *eventLogService) addUnknownCostTokens(tokens int) error {
-	if tokens == 0 {
-		return nil
-	}
 	if err := service.buildCostRecorder.AddUnknownCostTokens(tokens); err != nil {
 		service.logger.Error("adding the tokens without a price failed", "tokens", tokens, "error", err)
 		return sharederrors.NewErrRecordingBuildCost(err)

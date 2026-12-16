@@ -94,6 +94,8 @@ def build_claude_agent_options(options: QueryOptions, sdk_module: ModuleType, ca
         "can_use_tool": callbacks.can_use_tool,
         "hooks": {"PreToolUse": [gate_hook]},
         "stderr": options.on_sdk_stderr,
+        # Only the stream events have the final tokens of each call and the cost OpenRouter names.
+        "include_partial_messages": True,
     }
     if options.system_prompt is not None:
         settings["system_prompt"] = options.system_prompt
@@ -204,6 +206,8 @@ def to_message_dict(message: object, sdk_module: ModuleType) -> dict | None:
         return {"type": "user", "content": [content_block_dict(block, sdk_module) for block in content]}
     if isinstance(message, sdk_module.ResultMessage):
         return result_message_dict(message)
+    if isinstance(message, sdk_module.StreamEvent):
+        return {"type": "stream_event", "event": message.event}
     return None
 
 

@@ -8,6 +8,7 @@ from fakes.fake_sdk import (
     WaitForCancelStep,
     assistant_message,
     init_message,
+    model_call_messages,
     text_block,
     tool_result_block,
     tool_use_block,
@@ -24,10 +25,14 @@ SUBTYPE_FOR_STOP_REASON = {
 
 
 def fake_agent_sdk_from_fake_core(fake_core: dict) -> FakeAgentSdk:
-    """Builds a FakeAgentSdk whose one session plays fake_core: events, then tool calls, then the end."""
+    """Builds a FakeAgentSdk whose one session plays fake_core: model calls, events, then tool calls, then the end."""
     script: list = []
     if "result" in fake_core:
         script.append(init_message(fake_core["result"]["session_id"], fake_core["result"]["usage"]["model"]))
+    for call in fake_core.get("model_calls", []):
+        script += model_call_messages(
+            call["id"], call["input_tokens"], call["output_tokens"], call["cache_read_tokens"], call["cost_usd"]
+        )
     for index, event in enumerate(fake_core.get("events", [])):
         script.append(message_for_event(event, index))
     for tool_call in fake_core.get("tool_calls", []):

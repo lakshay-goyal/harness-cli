@@ -3,7 +3,7 @@ import { agentRunDirectory, appendEvent, redactValue, secretValues, writeRunSumm
 import { buildQueryOptions } from "./agent_options.ts";
 import { openRouterKeyVariable } from "./sdk_loader.ts";
 import { RunRecordError } from "./agent_types.ts";
-import type { AbortReason, AgentDefinition, AgentRunSummary, AgentSdkModule, ForgeEvent, McpStdioServer, RunUsage, StopReason } from "./agent_types.ts";
+import type { AbortReason, AgentDefinition, AgentRunSummary, AgentSdkModule, ForgeEvent, McpStdioServer, ModelUsage, RunUsage, StopReason } from "./agent_types.ts";
 import { createToolGuard } from "./tool_guard.ts";
 
 export { agentSystemPrompt } from "./agent_options.ts";
@@ -42,6 +42,7 @@ export interface RunState {
   hasOutputSchema: boolean;
   specHash: string;
   version: string;
+  model?: string;
   timeoutMilliseconds?: number;
 }
 
@@ -110,7 +111,7 @@ export async function runAgentOnce(options: RunAgentOptions): Promise<AgentRunSu
   const summary = redactValue(toRunSummary(state.result, {
     runId: options.runId, abortReason: state.abortReason, thrown: state.thrown, allowedCalls: guard.allowedCalls(), deniedCalls: guard.deniedCalls(),
     sessionId: state.sessionId, hasOutputSchema: definition.output_schema !== undefined, specHash: definition.spec_hash, version: definition.version,
-    timeoutMilliseconds: definition.timeout_ms,
+    timeoutMilliseconds: definition.timeout_ms, model: definition.model,
   }), secrets);
   writeClosingEvents(summary, state, definition, writeEvent);
   try {
@@ -188,7 +189,7 @@ function writeClosingEvents(summary: AgentRunSummary, state: { result: Record<st
 export function toRunSummary(result: Record<string, unknown> | undefined, state: RunState): AgentRunSummary {
   const summary: AgentRunSummary = {
     schema_version: 1, run_id: state.runId, status: "failed", stop_reason: "error", session_id: sessionIdOf(result, state),
-    tool_calls: state.allowedCalls, denied_tool_calls: state.deniedCalls, usage: usageOf(result), spec_hash: state.specHash, version: state.version,
+    tool_calls: state.allowedCalls, denied_tool_calls: state.deniedCalls, usage: usageOf(result, state.model ?? ""), spec_hash: state.specHash, version: state.version,
   };
   if (state.abortReason !== undefined) {
     return withAbortReason(summary, state);
@@ -266,15 +267,33 @@ function sessionIdOf(result: Record<string, unknown> | undefined, state: RunStat
 }
 
 // usageOf reads the usage of a result; a missing value or one that is not a finite number is 0.
-function usageOf(result: Record<string, unknown> | undefined): RunUsage {
-  const usage = (typeof result?.usage === "object" && result.usage !== null ? result.usage : {}) as Record<string, unknown>;
+function usageOf(result: Record<string, unknown> | undefined, model: string): RunUsage {
+  const usage = recordOrEmpty(result?.usage);
   return {
+    model,
     input_tokens: finiteOrZero(usage.input_tokens),
     output_tokens: finiteOrZero(usage.output_tokens),
     cache_read_tokens: finiteOrZero(usage.cache_read_input_tokens),
     cache_write_tokens: finiteOrZero(usage.cache_creation_input_tokens),
-    cost_usd: finiteOrZero(result?.total_cost_usd),
+    cost_source: "unknown",
+    session_models: Object.entries(recordOrEmpty(result?.modelUsage)).map(([modelName, modelTotals]) => modelUsageOf(modelName, recordOrEmpty(modelTotals))),
   };
+}
+
+// modelUsageOf reads the SDK's token totals of one model, helper models included.
+function modelUsageOf(model: string, totals: Record<string, unknown>): ModelUsage {
+  return {
+    model,
+    input_tokens: finiteOrZero(totals.inputTokens),
+    output_tokens: finiteOrZero(totals.outputTokens),
+    cache_read_tokens: finiteOrZero(totals.cacheReadInputTokens),
+    cache_write_tokens: finiteOrZero(totals.cacheCreationInputTokens),
+  };
+}
+
+// recordOrEmpty returns the value when it is an object, else an empty one.
+function recordOrEmpty(value: unknown): Record<string, unknown> {
+  return typeof value === "object" && value !== null ? (value as Record<string, unknown>) : {};
 }
 
 // finiteOrZero returns the value when it is a finite number, else 0.

@@ -4,6 +4,7 @@ import (
 	"encoding/json"
 	"testing"
 
+	"harness_cli/internal/repositories/sharedrepositories"
 	shared "harness_cli/internal/services/shared"
 	"harness_cli/internal/storage"
 	"harness_cli/internal/testutil"
@@ -123,5 +124,84 @@ func TestOldRunFinishedDataDecodesWithEmptyCostFields(t *testing.T) {
 	}
 	if data.Usage.CostSource != "" || data.RunCostUSD != nil || data.SessionCostUSD != nil || data.Usage.CostUSD != 0.5 {
 		t.Errorf("expected empty new fields and the old cost kept, got %+v", data)
+	}
+}
+
+// Validation finding 1: a run whose cost is unknown is recorded even when not one token was counted, so no text shows $0.00.
+func TestRunFinishedWithAnUnknownCostAndNoTokensIsStillRecorded(t *testing.T) {
+	recorder := &testutil.RecordingBuildCostRecorder{}
+	service := newTestEventLogService(storage.NewMemoryFileStore(), recorder, shared.NewPassThroughEventRedactor())
+	data := legalRunFinishedData()
+	data.Usage = types.Usage{Model: "qwen/qwen4-35b-a3b", CostSource: "unknown"}
+
+	err := service.Emit(runFinishedEvent(t, data))
+
+	if err != nil || len(recorder.UnknownCostTokens) != 1 || recorder.UnknownCostTokens[0] != 0 {
+		t.Errorf("expected one unknown run with 0 tokens recorded, got %v (error %v)", recorder.UnknownCostTokens, err)
+	}
+}
+
+// D51: only a cost OpenRouter named itself is recorded as exact.
+func TestRunFinishedRecordsWhetherTheCostIsAnEstimate(t *testing.T) {
+	testCases := []struct {
+		costSource string
+		isEstimate bool
+	}{
+		{costSource: types.CostSourceOpenRouterCost, isEstimate: false},
+		{costSource: types.CostSourceOpenRouterListPrice, isEstimate: true},
+		{costSource: types.CostSourceClaudeListPrice, isEstimate: true},
+	}
+	for _, testCase := range testCases {
+		t.Run(testCase.costSource, func(t *testing.T) {
+			recorder := &testutil.RecordingBuildCostRecorder{}
+			service := newTestEventLogService(storage.NewMemoryFileStore(), recorder, shared.NewPassThroughEventRedactor())
+			data := legalRunFinishedData()
+			data.Usage = types.Usage{Model: "qwen/qwen4-35b-a3b", InputTokens: 10, CostUSD: 0.5, CostSource: testCase.costSource}
+
+			err := service.Emit(runFinishedEvent(t, data))
+
+			if err != nil || len(recorder.EstimateFlags) != 1 || recorder.EstimateFlags[0] != testCase.isEstimate {
+				t.Errorf("expected estimate %v recorded, got %v (error %v)", testCase.isEstimate, recorder.EstimateFlags, err)
+			}
+		})
+	}
+}
+
+// Validation finding 1: the Agent SDK keeps the tokens of a stopped run in the session, so they are added to the saved
+// totals; the next run of the session must not pay for them again.
+func TestStoppedRunAddsItsTokensToTheSavedSessionTotals(t *testing.T) {
+	testCases := []struct {
+		name           string
+		costSource     string
+		sessionCost    float64
+		expectedCost   float64
+		expectedTokens int
+	}{
+		{name: "known cost", costSource: types.CostSourceOpenRouterListPrice, sessionCost: 0.75, expectedCost: 0.75, expectedTokens: 1150},
+		{name: "unknown cost keeps the saved session cost", costSource: types.CostSourceUnknown, expectedCost: 0.5, expectedTokens: 1150},
+	}
+	for _, testCase := range testCases {
+		t.Run(testCase.name, func(t *testing.T) {
+			fileStore := storage.NewMemoryFileStore()
+			savedRecord := &types.SessionRecord{SessionID: "sess-1", SessionCostUSD: 0.5,
+				SessionModels: []types.SessionModelUsage{{Model: "anthropic/claude-opus-5.5", InputTokens: 1000}}}
+			if err := sharedrepositories.NewSessionRepository(fileStore).SaveSession(savedRecord); err != nil {
+				t.Fatalf("save the session: %v", err)
+			}
+			service := newTestEventLogService(fileStore, &testutil.RecordingBuildCostRecorder{}, shared.NewPassThroughEventRedactor())
+			data := legalRunFinishedData()
+			data.SessionID, data.ResumedFromSessionID = "sess-1", "sess-1"
+			data.Usage = types.Usage{Model: "claude-opus-5-5", InputTokens: 150, CostUSD: 0.25, CostSource: testCase.costSource, SessionCostUSD: testCase.sessionCost}
+
+			if err := service.Emit(runFinishedEvent(t, data)); err != nil {
+				t.Fatalf("emit: %v", err)
+			}
+
+			record, err := service.FindSession("sess-1")
+			if err != nil || len(record.SessionModels) != 1 || record.SessionModels[0].InputTokens != testCase.expectedTokens {
+				t.Fatalf("expected one model with %d tokens, got %+v (error %v)", testCase.expectedTokens, record, err)
+			}
+			requireCostClose(t, "saved session cost", testCase.expectedCost, record.SessionCostUSD)
+		})
 	}
 }

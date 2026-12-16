@@ -111,6 +111,7 @@ type projectStatusOutput struct {
 	// LegacyBuildCostUSD was recorded by an older Forge; UnknownCostTokens have no known price. Neither is in BuildCostUSD.
 	LegacyBuildCostUSD float64 `json:"legacy_build_cost_usd,omitempty"`
 	UnknownCostTokens  int     `json:"unknown_cost_tokens,omitempty"`
+	sharedmodels.CostQuality
 }
 
 // projectStatus reports the phases of the project, or that there is none yet.
@@ -124,7 +125,7 @@ func (toolbox *Toolbox) projectStatus(_ context.Context, _ json.RawMessage, _ ty
 		return nil, err
 	}
 	return projectStatusOutput{ProjectExists: true, Goal: state.Goal, CurrentPhase: state.Phase, Phases: state.Phases,
-		BuildCostUSD: state.BuildCostUSD, LegacyBuildCostUSD: state.LegacyBuildCostUSD, UnknownCostTokens: state.UnknownCostTokens}, nil
+		BuildCostUSD: state.BuildCostUSD, LegacyBuildCostUSD: state.LegacyBuildCostUSD, UnknownCostTokens: state.UnknownCostTokens, CostQuality: state.CostQuality}, nil
 }
 
 // startProjectArguments are the arguments of start_project.

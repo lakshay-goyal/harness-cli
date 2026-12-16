@@ -33,6 +33,7 @@ func (sink *RecordingEventSink) Emit(event types.Event) error {
 // RecordingBuildCostRecorder keeps every cost it is given and returns Err when Err is set.
 type RecordingBuildCostRecorder struct {
 	AddedCostsUSD     []float64
+	EstimateFlags     []bool // the isEstimate given with every cost
 	Err               error
 	UnknownCostTokens []int // every token count given to AddUnknownCostTokens
 	UnknownCostErr    error // returned by AddUnknownCostTokens when set
@@ -48,11 +49,12 @@ func (recorder *RecordingBuildCostRecorder) AddUnknownCostTokens(tokens int) err
 }
 
 // AddBuildCost keeps the cost, or returns Err without keeping it.
-func (recorder *RecordingBuildCostRecorder) AddBuildCost(costUSD float64) error {
+func (recorder *RecordingBuildCostRecorder) AddBuildCost(costUSD float64, isEstimate bool) error {
 	if recorder.Err != nil {
 		return recorder.Err
 	}
 	recorder.AddedCostsUSD = append(recorder.AddedCostsUSD, costUSD)
+	recorder.EstimateFlags = append(recorder.EstimateFlags, isEstimate)
 	return nil
 }
 

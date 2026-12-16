@@ -280,7 +280,7 @@ func (phase *updateFakePhaseService) BlockPhase(projectPhase sharedmodels.Projec
 	return nil
 }
 
-func (phase *updateFakePhaseService) AddBuildCost(costUSD float64) error {
+func (phase *updateFakePhaseService) AddBuildCost(costUSD float64, isEstimate bool) error {
 	return nil
 }
 

@@ -366,6 +366,7 @@ func (service *buildService) runBuilderOnce(ctx context.Context, run *buildRun, 
 	record.BuilderRuns++
 	record.CostUSD += runResult.Usage.CostUSD
 	record.UnknownCostTokens += shared.UnknownCostTokensOf(runResult.Usage)
+	record.CostQuality = shared.MergeCostQuality(record.CostQuality, shared.CostQualityOf(runResult.Usage))
 	if err := guardBuilderRunFinished(ctx, nodeID, runResult, runError); err != nil {
 		service.logger.Error("the builder run stopped", "node_id", nodeID, "run_id", runID, "stop_reason", runResult.StopReason, "error", err)
 		return buildmodels.NodeBodyOutput{}, "", err
@@ -499,10 +500,12 @@ func (service *buildService) finishBuild(result buildmodels.BuildResult, err err
 		result.BuilderRuns += record.BuilderRuns
 		result.CostUSD += record.CostUSD
 		result.UnknownCostTokens += record.UnknownCostTokens
+		result.CostQuality = shared.MergeCostQuality(result.CostQuality, record.CostQuality)
 	}
 	result.BuilderRuns += result.Export.BuilderRuns
 	result.CostUSD += result.Export.CostUSD
 	result.UnknownCostTokens += result.Export.UnknownCostTokens
+	result.CostQuality = shared.MergeCostQuality(result.CostQuality, result.Export.CostQuality)
 	result.Status = buildStatusFor(err)
 	service.logger.Info("build finished",
 		"workflow", result.Workflow,

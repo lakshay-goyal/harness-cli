@@ -40,7 +40,18 @@ export type SessionModelUsage = {
   cache_write_tokens: number;
 };
 
-// Usage is what one run cost. session_models is left out when the SDK reports no per-model totals.
+// ReportedCost is the cost the provider named in its answers during this run, and the tokens of those answers.
+export type ReportedCost = {
+  model: string;
+  input_tokens: number;
+  output_tokens: number;
+  cache_read_tokens: number;
+  cache_write_tokens: number;
+  cost_usd: number;
+};
+
+// Usage is what one run cost. session_models is left out when the SDK reports no per-model totals, reported_cost when
+// the provider names no cost.
 export type Usage = {
   model: string;
   input_tokens: number;
@@ -49,6 +60,7 @@ export type Usage = {
   cache_write_tokens: number;
   cost_usd: number;
   session_models?: SessionModelUsage[];
+  reported_cost?: ReportedCost;
 };
 
 // StopReason says why a run ended.

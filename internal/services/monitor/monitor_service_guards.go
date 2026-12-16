@@ -79,6 +79,8 @@ func guardMonitorDependencies(dependencies types.MonitorDependencies) error {
 		{"RegressionFixtureRepository", dependencies.RegressionFixtureRepository == nil},
 		{"JudgeAdapter", dependencies.JudgeAdapter == nil},
 		{"SecretScanner", dependencies.SecretScanner == nil},
+		{"SpecRepository", dependencies.SpecRepository == nil},
+		{"ModelPrices", dependencies.ModelPrices == nil},
 		{"Clock", dependencies.Clock == nil},
 		{shared.DependencyNameLogger, dependencies.Logger == nil},
 	}
@@ -278,26 +280,27 @@ func CheckLLMCost(monthToDateUSD float64, budgetUSD float64, now time.Time, thre
 }
 
 // checkUnknownLLMCost adds the tokens without a known price to the spend check. They are limited to the budget divided
-// by the highest known price per token, so a model without a price can never spend without a limit. A check that
+// by the limit price (D40), so a model without a price can never spend without a limit. A check that
 // already tripped stays tripped; without a budget, a price or a token count nothing can be promised, so the check
 // is unknown.
-func checkUnknownLLMCost(check monitormodels.MonitorCheck, monthCost monitorMonthCost, budgetUSD float64, highestPricePerMillionUSD float64) monitormodels.MonitorCheck {
+func checkUnknownLLMCost(check monitormodels.MonitorCheck, monthCost monitorMonthCost, budgetUSD float64, limitPrice monitorLimitPrice) monitormodels.MonitorCheck {
 	unknownText := sharedmappers.UnknownCostText(monthCost.unknownTokens)
-	if check.Value != "" {
-		check.Value += " + "
+	if check.Value == "" || monthCost.knownUSD <= 0 {
+		check.Value = unknownText // never "$0.00" for a spend nobody knows
+	} else {
+		check.Value += " + " + unknownText
 	}
-	check.Value += unknownText
 	if check.Status == monitormodels.MonitorStatusTripped || !(budgetUSD > 0) {
 		return check
 	}
 
 	tokenLimit := 0.0
-	if highestPricePerMillionUSD > 0 {
-		tokenLimit = budgetUSD / highestPricePerMillionUSD * monitorTokensPerPricedUnit
+	if limitPrice.perMillionUSD > 0 {
+		tokenLimit = budgetUSD / limitPrice.perMillionUSD * monitorTokensPerPricedUnit
 	}
 	if tokenLimit > 0 && float64(monthCost.unknownTokens) > tokenLimit {
 		check.Status = monitormodels.MonitorStatusTripped
-		check.Message = fmt.Sprintf("tokens without a known price are above %.0f, the budget at the highest known price ($%.2f per million)", tokenLimit, highestPricePerMillionUSD)
+		check.Message = fmt.Sprintf("tokens without a known price are above %.0f, the budget at the price of %s ($%.2f per million)", tokenLimit, limitPrice.modelText, limitPrice.perMillionUSD)
 		return check
 	}
 	if tokenLimit <= 0 || monthCost.hasCallsWithoutTokens {

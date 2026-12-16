@@ -224,6 +224,7 @@ type scorecardSums struct {
 	easyTasks, easyWithinTarget                                         int
 	totalCost, totalLegacyCost, totalWallMinutes, maxWallMinutes        float64
 	unknownCostTokens                                                   int
+	costQuality                                                         sharedmodels.CostQuality
 }
 
 // BuildScorecardHeadline sums scored tasks (blocked rows are ignored).
@@ -258,6 +259,7 @@ func scorecardAddTaskToSums(sums *scorecardSums, task benchmodels.ScorecardTask)
 	sums.totalCost += task.CostUSD
 	sums.totalLegacyCost += task.LegacyCostUSD
 	sums.unknownCostTokens += task.UnknownCostTokens
+	sums.costQuality = shared.MergeCostQuality(sums.costQuality, task.CostQuality)
 	wallMinutes := task.WallSeconds / scorecardSecondsPerMinute
 	sums.totalWallMinutes += wallMinutes
 	if wallMinutes > sums.maxWallMinutes {
@@ -306,6 +308,7 @@ func fillHeadlineFromSums(headline benchmodels.ScorecardHeadline, sums scorecard
 	headline.TotalCostUSD = sums.totalCost
 	headline.LegacyCostUSD = sums.totalLegacyCost
 	headline.UnknownCostTokens = sums.unknownCostTokens
+	headline.CostQuality = sums.costQuality
 	headline.MaxWallMinutes = sums.maxWallMinutes
 	if headline.TasksScored > 0 {
 		headline.MeanCostUSD = sums.totalCost / float64(headline.TasksScored)

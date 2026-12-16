@@ -67,7 +67,7 @@ func shipRuleNumberMetric(name string, value float64) types.ShipRuleMetric {
 // recorded by an older Forge: the known part alone would look cheaper than the run was.
 func shipRuleCostMetric(name string, value float64, headline benchmodels.ScorecardHeadline) types.ShipRuleMetric {
 	metric := shipRuleNumberMetric(name, value)
-	metric.Available = headline.UnknownCostTokens == 0 && headline.LegacyCostUSD == 0
+	metric.Available = headline.UnknownCostTokens == 0 && !headline.HasUnknownCost && headline.LegacyCostUSD == 0
 	return metric
 }
 

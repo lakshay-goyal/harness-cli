@@ -58,6 +58,7 @@ func chatUsageOf(usage chatStreamUsage) types.ChatUsage {
 	chatUsage := types.ChatUsage{PromptTokens: usage.PromptTokens, CompletionTokens: usage.CompletionTokens}
 	if usage.Cost == nil {
 		chatUsage.UnknownCostTokens = usage.PromptTokens + usage.CompletionTokens
+		chatUsage.CostIsUnknown = true
 		return chatUsage
 	}
 	chatUsage.CostUSD = *usage.Cost

@@ -27,6 +27,7 @@ type ScorecardTaskDTO struct {
 	Verified, OracleSuccess, FalsePass, WithinLatencyTarget                bool
 	OracleFailedCheckIDs                                                   []string
 	UnknownCostTokens                                                      int     // tokens without a known price; not in CostUSD
+	HasUnknownCost, CostIsEstimate                                         bool    // some run has an unknown cost; some cost comes from a price list
 	LegacyCostUSD                                                          float64 // recorded by an older Forge; not in CostUSD
 	CostUSD, WallMinutes                                                   float64 // WallMinutes = WallSeconds / 60
 }
@@ -36,6 +37,7 @@ type ScorecardHeadlineDTO struct {
 	HiddenRequirementRecall, QuestionEfficiency, GapRecall, GapPrecision, CitationSupportRate ScorecardRateDTO
 	SpecValidityRate, VerifiedRate, OracleSuccessRate, FalsePassRate, LatencyTargetMetRate    ScorecardRateDTO
 	UnknownCostTokens                                                                         int     // tokens without a known price; not in TotalCostUSD
+	HasUnknownCost, CostIsEstimate                                                            bool    // some run has an unknown cost; some cost comes from a price list
 	LegacyCostUSD                                                                             float64 // recorded by an older Forge; not in TotalCostUSD
 	TotalCostUSD, MeanCostUSD, MeanWallMinutes, MaxWallMinutes                                float64
 }

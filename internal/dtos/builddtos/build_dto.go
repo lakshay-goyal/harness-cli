@@ -13,7 +13,8 @@ type BuildDTO struct {
 	BuilderRuns       int            `json:"builder_runs"`
 	CostUSD           string         `json:"cost_usd"`            // "0.73", the known costs only
 	UnknownCostTokens int            `json:"unknown_cost_tokens"` // tokens without a known price
-	CostText          string         `json:"cost_text"`           // "$0.73 + unknown (2000 tokens)"
+	CostText          string         `json:"cost_text"`           // "$0.73 (estimate) + unknown (2000 tokens)"
+	CostIsEstimate    bool           `json:"cost_is_estimate"`    // some part comes from a price list
 	GateApproved      bool           `json:"gate_approved"`
 	Export            BuildExportDTO `json:"export"`
 	Secrets           BuildSecretDTO `json:"secrets"`
@@ -45,7 +46,8 @@ type BuildNodeDTO struct {
 	BuilderRuns       int      `json:"builder_runs"`
 	CostUSD           string   `json:"cost_usd"`
 	UnknownCostTokens int      `json:"unknown_cost_tokens"`
-	CostText          string   `json:"cost_text"`
+	CostText          string   `json:"cost_text"`        // "$0.73 (estimate) + unknown (2000 tokens)"
+	CostIsEstimate    bool     `json:"cost_is_estimate"` // some part comes from a price list
 	L1Status          string   `json:"l1_status"`
 	Failures          []string `json:"failures"` // "<assertion>: <message>"; never nil
 }

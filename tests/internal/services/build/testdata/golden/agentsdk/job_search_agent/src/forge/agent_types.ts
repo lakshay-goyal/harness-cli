@@ -21,8 +21,12 @@ export type StopReason = "completed" | "max_turns" | "budget" | "aborted" | "err
 // AbortReason says why Forge's own code stopped the run.
 export type AbortReason = "step_cap" | "timeout";
 
-// RunUsage is the token and cost totals of a run.
-export interface RunUsage { input_tokens: number; output_tokens: number; cache_read_tokens: number; cache_write_tokens: number; cost_usd: number }
+// ModelUsage is how many tokens one model used in a run.
+export interface ModelUsage { model: string; input_tokens: number; output_tokens: number; cache_read_tokens: number; cache_write_tokens: number }
+
+// RunUsage is the tokens of a run, in total and per model. Its cost is always unknown here: the SDK's own dollars have
+// Claude prices only, so Forge prices the tokens.
+export interface RunUsage extends ModelUsage { cost_source: "unknown"; session_models: ModelUsage[] }
 
 // AgentRunSummary is the one JSON line a run prints.
 export interface AgentRunSummary {

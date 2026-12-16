@@ -4,7 +4,7 @@ import math
 from dataclasses import dataclass
 
 from forge_sidecar.host_services import ABORT_REASON_BUDGET
-from forge_sidecar.usage_tracker import whole_token_count
+from forge_sidecar.usage_tracker import UsageTracker, whole_token_count
 
 STOP_REASON_COMPLETED = "completed"
 STOP_REASON_MAX_TURNS = "max_turns"
@@ -39,13 +39,14 @@ SESSION_MODEL_FIELDS = (
 
 @dataclass
 class RunState:
-    """What the run learned before its result: the model asked for, the init message and any abort reason."""
+    """What the run learned before its result: the model asked for, the init message, any abort reason, the tokens so far."""
 
     model: str
     init_model: str = ""
     init_session_id: str = ""
     resume_session_id: str = ""
     abort_reason: str = ""
+    usage_tracker: UsageTracker | None = None
 
 
 def to_agent_run_result(result_message: dict | None, run_state: RunState) -> dict:
@@ -83,17 +84,26 @@ def result_final_text(message: dict) -> str:
 
 
 def result_usage(message: dict, run_state: RunState) -> dict:
-    """Tokens and cost from the result message; anything missing or not a valid number counts as 0."""
+    """Tokens and cost from the result message; anything missing or not a valid number counts as 0.
+
+    Without a usage in the result (the run was stopped, or the SDK failed) it is what the host counted.
+    """
+    model = run_state.init_model or run_state.model
     sdk_usage = message.get("usage")
     if not isinstance(sdk_usage, dict):
+        if run_state.usage_tracker is not None:
+            return run_state.usage_tracker.usage(model)
         sdk_usage = {}
-    usage: dict = {"model": run_state.init_model or run_state.model}
+    usage: dict = {"model": model}
     for sdk_key, result_key in USAGE_FIELDS:
         usage[result_key] = whole_token_count(sdk_usage.get(sdk_key))
     usage["cost_usd"] = valid_cost(message.get("total_cost_usd"))
     session_models = result_session_models(message.get("model_usage"))
     if session_models:
         usage["session_models"] = session_models
+    reported_cost = run_state.usage_tracker.reported_cost(model) if run_state.usage_tracker is not None else None
+    if reported_cost is not None:
+        usage["reported_cost"] = reported_cost
     return usage
 
 

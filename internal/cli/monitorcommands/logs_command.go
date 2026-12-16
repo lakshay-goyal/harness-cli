@@ -64,16 +64,28 @@ func printRunLogText(output io.Writer, runLogDTO deploydtos.RunLogDTO) {
 	}
 }
 
-// runLogSpanText is "draft ok 1840ms $0.0123", with the error code at the end when set. A model call without a known
-// price shows "unknown (1200 tokens)" in the place of the dollars.
+// runLogSpanText is "draft ok 1840ms $0.0123", with the error code at the end when set.
 func runLogSpanText(span deploydtos.SpanDTO) string {
-	costText := fmt.Sprintf("$%.4f", span.CostUSD)
-	if span.CostSource == types.CostSourceUnknown {
-		costText = sharedmappers.UnknownCostText(span.Tokens)
-	}
-	text := fmt.Sprintf("%s %s %dms %s", span.NodeID, span.Status, span.LatencyMS, costText)
+	text := fmt.Sprintf("%s %s %dms %s", span.NodeID, span.Status, span.LatencyMS, runLogSpanCostText(span))
 	if span.ErrorCode != "" {
 		text += " " + span.ErrorCode
 	}
 	return sharedcommands.StatusPrintableText(text)
+}
+
+// runLogSpanCostText is the cost of one span. A price from a list is marked as an estimate, and a model call without a
+// known price shows "unknown (1200 tokens)", after the dollars of the calls that have one.
+func runLogSpanCostText(span deploydtos.SpanDTO) string {
+	dollarText := fmt.Sprintf("$%.4f", span.CostUSD)
+	if span.CostSource == "" {
+		return dollarText // no model call, or a span of an older Forge
+	}
+	if span.CostSource != types.CostSourceUnknown {
+		return dollarText + sharedmappers.EstimateSuffix
+	}
+	unknownText := sharedmappers.UnknownCostText(span.Tokens)
+	if span.CostUSD <= 0 {
+		return unknownText
+	}
+	return dollarText + sharedmappers.EstimateSuffix + " + " + unknownText
 }

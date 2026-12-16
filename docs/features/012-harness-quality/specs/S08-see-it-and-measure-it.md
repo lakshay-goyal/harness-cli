@@ -104,6 +104,15 @@ Until this spec is done, compare **tokens, calls and minutes**, not dollars.
    - The old research gap fits this: the recorded tokens were the main loop only, the cost also had the title and page
      reading calls (2.0 times the main loop in the page read run). It was not measured again on a full research run.
    - Still missing: a run stopped by its token budget reports 0 tokens, although its calls were paid for.
+   Second finding (2026-12-17, after the fixes): Forge takes the cost OpenRouter names in the last stream event of each
+   answer (`message_delta.usage.cost`). The same five runs, Forge / OpenRouter's key usage (USD):
+   - plain answer 0.000108150 / 0.000108150 (0%), page read 0.000139200 / 0.000141075 (-1.3%), resumed run 0.000042820 /
+     0.000042820 (0%), structured output with one retry and a page read 0.000239615 / 0.000241000 (-0.6%),
+     `qwen/qwen4-35b-a3b` 0.000396576 / 0.000396576 (0%). The 5 percent goal is met in all five.
+   - A run stopped by its token budget: 0.000135744 / 0.000135744 (0%), with its 3146 tokens.
+   - Limit: the calls of the SDK's page reading helper carry no cost, so Forge prices them like the other calls of the run.
+     When OpenRouter sends such a call to a dearer provider the estimate is too low: a repeat of the page read gave
+     0.000129872 / 0.000169006 (-23%). Such a run is always shown with "(estimate)". Runs without page reading are exact.
 4. Save both numbers on each event: `run_cost_usd` (this run) and `session_cost_usd` (total of the session).
 5. Codex calls have no price. Count calls and tokens, and show them on their own line.
 
@@ -111,7 +120,7 @@ Until this spec is done, compare **tokens, calls and minutes**, not dollars.
 type Usage struct {
 	// … existing token fields …
 	CostUSD    *float64 `json:"cost_usd"`
-	CostSource string   `json:"cost_source"` // openrouter_list_price | claude_list_price | unknown
+	CostSource string   `json:"cost_source"` // openrouter_cost | openrouter_list_price | claude_list_price | unknown
 }
 ```
 

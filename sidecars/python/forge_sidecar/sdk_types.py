@@ -31,6 +31,13 @@ class UserMessageDict(TypedDict):
     content: list[dict]
 
 
+class StreamEventDict(TypedDict):
+    """From StreamEvent: one raw event of a streamed answer; message_start and message_delta carry its usage."""
+
+    type: str  # "stream_event"
+    event: dict
+
+
 class ResultMessageDict(TypedDict):
     """From ResultMessage, or from a ResultError raised before any result (then only subtype, is_error, session_id)."""
 

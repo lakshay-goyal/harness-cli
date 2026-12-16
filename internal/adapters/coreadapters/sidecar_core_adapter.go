@@ -139,9 +139,11 @@ type agentAbortParams struct {
 	RunID string `json:"run_id"`
 }
 
-// agentAbortWireResult is the result of agent.abort. aborted false is not a failure.
+// agentAbortWireResult is the result of agent.abort. aborted false is not a failure. Usage is what the host counted
+// before it stopped the run, or nil when it counted nothing.
 type agentAbortWireResult struct {
-	Aborted bool `json:"aborted"`
+	Aborted bool         `json:"aborted"`
+	Usage   *types.Usage `json:"usage,omitempty"`
 }
 
 // agentEventParams are the params of an agent.event notification.
@@ -202,15 +204,17 @@ func (adapter *sidecarCoreAdapter) Run(ctx context.Context, request types.AgentR
 	// 7. Decide how the run ended (§4.5).
 	outcome := decideOutcome(ctx, request, wireResult, callError, handlerSinkError, adapter.starter.Language())
 
-	// 8. Work out what the run cost, from its tokens and the list prices.
-	if adapter.pricer != nil {
-		outcome.result.Usage = adapter.pricer.PriceReportedUsage(outcome.result.Usage, request.ResumeSessionID)
-	}
-
-	// 9. When Forge stopped the run, tell the host to stop it too.
+	// 8. When Forge stopped the run, tell the host to stop it too. Its answer holds the usage counted so far.
 	var abortError error
 	if outcome.sendAbort {
-		abortError = sendAbort(ctx, client, request.RunID)
+		var countedUsage *types.Usage
+		countedUsage, abortError = sendAbort(ctx, client, request.RunID)
+		outcome.result.Usage = usageOfStoppedRun(outcome.result.Usage, countedUsage, request.Model)
+	}
+
+	// 9. Work out what the run cost, from what OpenRouter charged and, for the rest, from the list prices.
+	if adapter.pricer != nil {
+		outcome.result.Usage = adapter.pricer.PriceReportedUsage(outcome.result.Usage, request.ResumeSessionID)
 	}
 
 	// 10. Emit the closing events, unless the sink already failed.
@@ -242,6 +246,10 @@ func (adapter *sidecarCoreAdapter) Fork(ctx context.Context, sessionID string) (
 	// 4. The new id must be valid and differ from the one we gave.
 	if err := guardForkedSessionIdentifier(adapter.starter.Language(), sessionID, forkResult.SessionID); err != nil {
 		return "", err
+	}
+	// 5. The new session counts its tokens from zero; the pricer must know that before its first run.
+	if adapter.pricer != nil {
+		adapter.pricer.RecordForkedSession(sessionID, forkResult.SessionID)
 	}
 	return forkResult.SessionID, nil
 }
@@ -516,13 +524,26 @@ func coreErrorFrom(callError error) error {
 }
 
 // sendAbort tells the host to stop the run. It uses a fresh context, because the caller's may be cancelled,
-// and waits at most abortCallTimeout. The host may ignore it (D08).
-func sendAbort(ctx context.Context, client types.Client, runID string) error {
+// and waits at most abortCallTimeout. The host may ignore it (D08). It returns the usage the host counted so far, or nil.
+func sendAbort(ctx context.Context, client types.Client, runID string) (*types.Usage, error) {
 	abortContext, cancel := context.WithTimeout(context.WithoutCancel(ctx), abortCallTimeout)
 	defer cancel()
 
 	var abortResult agentAbortWireResult
-	return client.Call(abortContext, methodAgentAbort, agentAbortParams{RunID: runID}, &abortResult)
+	if err := client.Call(abortContext, methodAgentAbort, agentAbortParams{RunID: runID}, &abortResult); err != nil {
+		return nil, err
+	}
+	return abortResult.Usage, nil
+}
+
+// usageOfStoppedRun returns the usage of a run Forge stopped: the one the run itself reported, else the one the host
+// counted until the abort. A counted usage that breaks the rules is ignored.
+func usageOfStoppedRun(reportedUsage types.Usage, countedUsage *types.Usage, requestModel string) types.Usage {
+	hasReportedTokens := reportedUsage.InputTokens+reportedUsage.OutputTokens+reportedUsage.CacheReadTokens+reportedUsage.CacheWriteTokens > 0
+	if hasReportedTokens || countedUsage == nil || !isValidUsage(*countedUsage) {
+		return reportedUsage
+	}
+	return eventadapters.UsageWithModel(usageWithForgeModel(*countedUsage, requestModel), requestModel)
 }
 
 // emitClosingEvents emits, in order: abort_failed (when the abort failed), the run's error, usage and

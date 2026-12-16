@@ -234,6 +234,7 @@ func (service *frameworkExportService) runPortOnce(ctx context.Context, run *por
 	export.BuilderRuns++
 	export.CostUSD += runResult.Usage.CostUSD
 	export.UnknownCostTokens += shared.UnknownCostTokensOf(runResult.Usage)
+	export.CostQuality = shared.MergeCostQuality(export.CostQuality, shared.CostQualityOf(runResult.Usage))
 	if err := guardBuilderRunFinished(ctx, node.ID, runResult, runError); err != nil {
 		service.logger.Error("the port run stopped", "node_id", node.ID, "run_id", runID, "stop_reason", runResult.StopReason, "error", err)
 		return buildmodels.PythonBodyOutput{}, "", err

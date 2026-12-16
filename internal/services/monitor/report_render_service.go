@@ -238,7 +238,7 @@ func (builder reportViewBuilder) buildPageView(report *verifymodels.VerifyReport
 		JudgeFellBack:   report.JudgeFellBack,
 		Ladder:          builder.buildLadder(report),
 		LayerSections:   builder.buildLayerSections(report),
-		BuildCost:       sharedmappers.CostText(report.Cost.BuildUSD, report.Cost.BuildUnknownCostTokens),
+		BuildCost:       reportBuildCostText(report.Cost),
 		MonthlyCost:     fmt.Sprintf("$%.2f / month", report.Cost.ProjectedRunUSDMonth),
 	}
 	if report.Cost.LegacyBuildUSD > 0 {
@@ -654,4 +654,10 @@ func (builder reportViewBuilder) failureMessage(failure sharedmodels.CheckFailur
 		return builder.failureText(failure)
 	}
 	return builder.cleanText(failure.Message)
+}
+
+// reportBuildCostText writes the build cost with its unknown part and its estimate mark.
+func reportBuildCostText(cost verifymodels.ReportCost) string {
+	return sharedmappers.CostText(sharedmappers.CostParts{KnownUSD: cost.BuildUSD, UnknownTokens: cost.BuildUnknownCostTokens,
+		HasUnknown: cost.HasUnknownCost, IsEstimate: cost.CostIsEstimate})
 }

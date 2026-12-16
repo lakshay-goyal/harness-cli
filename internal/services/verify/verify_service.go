@@ -722,6 +722,7 @@ func (service *verifyService) verifyCost(run *verifyRun) verifymodels.ReportCost
 		} else if state != nil {
 			cost.BuildUSD = state.BuildCostUSD
 			cost.BuildUnknownCostTokens = state.UnknownCostTokens
+			cost.CostQuality = state.CostQuality
 			cost.LegacyBuildUSD = state.LegacyBuildCostUSD
 		}
 	}

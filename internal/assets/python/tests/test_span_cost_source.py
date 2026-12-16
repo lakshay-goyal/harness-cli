@@ -5,7 +5,7 @@ import pytest
 from conftest import RUN_ID, FakeClock, FakeLlm, node, read_trace, write_project
 from forge_runtime.entrypoint import run_once
 from forge_runtime.errors import TraceError
-from forge_runtime.llm_client import CountingLlmClient
+from forge_runtime.llm_client import CountingLlmClient, LlmRequest
 from forge_runtime.tracing import OpenSpan
 from test_frameworks import FakeCrewAi, load_orchestrator
 
@@ -52,6 +52,8 @@ def test_a_crewai_model_call_with_0_tokens_is_unknown_in_the_trace(tmp_path, mon
     assert summary["status"] == "succeeded"
     spans = {span["node_id"]: span for span in read_trace(state, RUN_ID)}
     assert spans["write_mail"]["cost_source"] == "unknown"
+    assert spans["write_mail"]["model_calls"] == [{"model": "claude-haiku-5-5", "input_tokens": 0, "output_tokens": 0}]
+    assert "model_calls" not in spans["tick"]
     assert "cost_source" not in spans["tick"]
 
 
@@ -65,8 +67,8 @@ class FailingLlm:
 def test_the_counting_client_counts_calls_and_tokens():
     counting_client = CountingLlmClient(FakeLlm())
 
-    counting_client.complete(None)
-    counting_client.complete(None)
+    counting_client.complete(LlmRequest(prompt="x", max_tokens=10))
+    counting_client.complete(LlmRequest(prompt="x", max_tokens=10))
 
     assert (counting_client.calls, counting_client.tokens) == (2, 4)
 
@@ -75,6 +77,20 @@ def test_a_failed_model_call_still_counts_as_a_call():
     counting_client = CountingLlmClient(FailingLlm())
 
     with pytest.raises(RuntimeError):
-        counting_client.complete(None)
+        counting_client.complete(LlmRequest(prompt="x", max_tokens=10))
 
     assert (counting_client.calls, counting_client.tokens) == (1, 0)
+
+
+def test_the_counting_client_adds_up_the_tokens_of_each_model():
+    """D40: Forge prices the tokens per model. A node without a model uses the default one."""
+    counting_client = CountingLlmClient(FakeLlm())
+
+    counting_client.complete(LlmRequest(prompt="x", max_tokens=10, model="qwen/qwen4-35b-a3b"))
+    counting_client.complete(LlmRequest(prompt="x", max_tokens=10))
+    counting_client.complete(LlmRequest(prompt="x", max_tokens=10, model="qwen/qwen4-35b-a3b"))
+
+    assert counting_client.model_calls == [
+        {"model": "qwen/qwen4-35b-a3b", "input_tokens": 2, "output_tokens": 2},
+        {"model": "claude-opus-5-5", "input_tokens": 1, "output_tokens": 1},
+    ]

@@ -46,6 +46,7 @@ def test_sdk_bridge_builds_claude_agent_options():
     assert options.tools == ["Read"]
     assert options.permission_mode == "default"
     assert options.setting_sources == []
+    assert options.include_partial_messages is True
     assert options.max_turns == 5
     assert options.cwd == "/home/a/project"
     assert options.can_use_tool is not None
@@ -136,9 +137,16 @@ class SdkBridgeOtherBlock:
 
 @dataclass
 class SdkBridgeStreamEvent:
-    """A message type the bridge does not convert."""
+    """One event of a streamed answer."""
 
     event: dict
+
+
+@dataclass
+class SdkBridgeRateLimitEvent:
+    """A message type the bridge does not convert."""
+
+    rate_limit_info: dict
 
 
 class SdkBridgeResultError(Exception):
@@ -165,6 +173,7 @@ SDK_BRIDGE_STUB_MODULE = types.SimpleNamespace(
     AssistantMessage=SdkBridgeAssistantMessage,
     UserMessage=SdkBridgeUserMessage,
     ResultMessage=SdkBridgeResultMessage,
+    StreamEvent=SdkBridgeStreamEvent,
     TextBlock=SdkBridgeTextBlock,
     ToolUseBlock=SdkBridgeToolUseBlock,
     ToolResultBlock=SdkBridgeToolResultBlock,
@@ -260,7 +269,8 @@ def test_sdk_bridge_turns_sdk_messages_into_dicts_and_skips_other_types():
         sdk_bridge_assistant_message(),
         SdkBridgeUserMessage([SdkBridgeToolResultBlock("toolu_1", "body", None)]),
         SdkBridgeUserMessage("plain text from the user"),
-        SdkBridgeStreamEvent({"delta": "x"}),
+        SdkBridgeStreamEvent({"type": "message_delta"}),
+        SdkBridgeRateLimitEvent({}),
         SDK_BRIDGE_RESULT,
     ]
 
@@ -281,6 +291,7 @@ def test_sdk_bridge_turns_sdk_messages_into_dicts_and_skips_other_types():
         },
         {"type": "user", "content": [{"type": "tool_result", "tool_use_id": "toolu_1", "content": "body", "is_error": None}]},
         {"type": "user", "content": []},
+        {"type": "stream_event", "event": {"type": "message_delta"}},
         SDK_BRIDGE_RESULT_DICT,
     ]
     assert calls == ["connect", ("query", "Write it"), "disconnect"]

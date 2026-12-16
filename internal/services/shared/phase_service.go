@@ -173,8 +173,9 @@ func (service *phaseService) BlockPhase(phase sharedmodels.ProjectPhase, reason 
 	return service.saveState(state, now)
 }
 
-// AddBuildCost adds the cost of one model call (or other build work) to the project total.
-func (service *phaseService) AddBuildCost(costUSD float64) error {
+// AddBuildCost adds the cost of one model call (or other build work) to the project total. One estimate makes the total
+// an estimate.
+func (service *phaseService) AddBuildCost(costUSD float64, isEstimate bool) error {
 	// 1. The amount must be a finite number of 0 or more.
 	if err := guardValidBuildCost(costUSD); err != nil {
 		return err
@@ -192,10 +193,12 @@ func (service *phaseService) AddBuildCost(costUSD float64) error {
 
 	// 3. Save the new total.
 	state.BuildCostUSD = newTotalUSD
+	state.CostIsEstimate = state.CostIsEstimate || isEstimate
 	return service.saveState(state, service.currentTime())
 }
 
-// AddUnknownCostTokens adds the tokens of a run whose price is unknown. The build cost in dollars stays as it is.
+// AddUnknownCostTokens adds the tokens of a run whose cost is unknown. The build cost in dollars stays as it is. A run
+// without a counted token (0) is unknown too.
 func (service *phaseService) AddUnknownCostTokens(tokens int) error {
 	// 1. The count must be 0 or more.
 	if err := guardValidTokenCount(tokens); err != nil {
@@ -208,6 +211,7 @@ func (service *phaseService) AddUnknownCostTokens(tokens int) error {
 		return err
 	}
 	state.UnknownCostTokens += tokens
+	state.HasUnknownCost = true
 	return service.saveState(state, service.currentTime())
 }
 

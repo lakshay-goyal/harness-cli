@@ -160,3 +160,23 @@ export function errorResultMessage(sessionId: string, subtype: string): Record<s
     total_cost_usd: 0.0002, usage: { input_tokens: 3, output_tokens: 2, cache_read_input_tokens: 0, cache_creation_input_tokens: 0 },
   };
 }
+
+// FakeModelCall is one finished call to the model: its tokens and, when the provider names it, its cost.
+export type FakeModelCall = { id: string; inputTokens: number; outputTokens: number; cacheReadTokens?: number; cacheWriteTokens?: number; costUsd?: number };
+
+// modelCallMessages builds the two stream events that carry the usage of one call, as OpenRouter sends them: the
+// first has no numbers yet, the last has the final ones.
+export function modelCallMessages(call: FakeModelCall): Record<string, unknown>[] {
+  const finalUsage: Record<string, unknown> = {
+    input_tokens: call.inputTokens, output_tokens: call.outputTokens,
+    cache_read_input_tokens: call.cacheReadTokens ?? null, cache_creation_input_tokens: call.cacheWriteTokens ?? null,
+  };
+  if (call.costUsd !== undefined) {
+    finalUsage.cost = call.costUsd;
+    finalUsage.is_byok = false;
+  }
+  return [
+    { type: "stream_event", parent_tool_use_id: null, event: { type: "message_start", message: { id: call.id, usage: { input_tokens: 0, output_tokens: 0 } } } },
+    { type: "stream_event", parent_tool_use_id: null, event: { type: "message_delta", delta: { stop_reason: "end_turn" }, usage: finalUsage } },
+  ];
+}

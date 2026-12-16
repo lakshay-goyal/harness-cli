@@ -15,6 +15,12 @@ type sidecarCoreFakePricer struct {
 	costSource       string
 	reportedUsage    types.Usage
 	resumedSessionID string
+	forkedSessionIDs []string
+}
+
+// RecordForkedSession keeps the id of the new session.
+func (pricer *sidecarCoreFakePricer) RecordForkedSession(_ string, forkedSessionID string) {
+	pricer.forkedSessionIDs = append(pricer.forkedSessionIDs, forkedSessionID)
 }
 
 // PriceReportedUsage fills the fixed price into the usage.
@@ -77,5 +83,56 @@ func TestRunWithoutAPricerKeepsTheReportedCost(t *testing.T) {
 
 	if result.Usage.CostUSD != 0.25 || result.Usage.CostSource != "" {
 		t.Errorf("expected the reported cost 0.25 without a source, got %+v", result.Usage)
+	}
+}
+
+// Validation finding 1: a cancelled run takes the usage counted so far from the answer to agent.abort, because Forge no
+// longer waits for the run's own answer. An odd usage is ignored.
+func TestCancelledRunKeepsTheUsageOfTheAbortAnswer(t *testing.T) {
+	testCases := []struct {
+		name           string
+		abortResult    string
+		expectedTokens int
+	}{
+		{name: "usage counted so far", expectedTokens: 165000,
+			abortResult: `{"aborted":true,"usage":{"model":"qwen/qwen4","input_tokens":150000,"output_tokens":15000,"cache_read_tokens":0,"cache_write_tokens":0,"cost_usd":0,"reported_cost":{"model":"qwen/qwen4","input_tokens":150000,"output_tokens":15000,"cache_read_tokens":0,"cache_write_tokens":0,"cost_usd":0.75}}}`},
+		{name: "no usage", abortResult: `{"aborted":true}`},
+		{name: "negative tokens", abortResult: `{"aborted":true,"usage":{"model":"qwen/qwen4","input_tokens":-5,"output_tokens":0}}`},
+		{name: "negative reported cost", abortResult: `{"aborted":true,"usage":{"model":"qwen/qwen4","input_tokens":5,"output_tokens":0,"reported_cost":{"model":"qwen/qwen4","cost_usd":-1}}}`},
+	}
+	for _, testCase := range testCases {
+		t.Run(testCase.name, func(t *testing.T) {
+			fixture := newSidecarCoreFixture()
+			ctx, cancel := context.WithCancel(context.Background())
+			defer cancel()
+			fixture.client.defaultRunScript = sidecarCoreFakeRunScript{steps: []sidecarCoreFakeStep{{action: cancel}}, resultJSON: sidecarCoreDefaultResultJSON}
+			fixture.client.abortResultJSON = testCase.abortResult
+			pricer := &sidecarCoreFakePricer{costUSD: 0.75, costSource: types.CostSourceOpenRouterListPrice}
+			adapter := coreadapters.NewSidecarCoreAdapterWithPricer(fixture.starter, fixture.decider, pricer)
+
+			result, err := adapter.Run(ctx, sidecarCoreBuilderRequest(), &sidecarCoreRecordingSink{})
+
+			assertAborted(t, result, err)
+			if tokens := pricer.reportedUsage.InputTokens + pricer.reportedUsage.OutputTokens; tokens != testCase.expectedTokens {
+				t.Errorf("expected the pricer to get %d tokens, got %d", testCase.expectedTokens, tokens)
+			}
+			if hasCost := pricer.reportedUsage.ReportedCost != nil; hasCost != (testCase.expectedTokens > 0) {
+				t.Errorf("expected a reported cost only with usable usage, got %+v", pricer.reportedUsage.ReportedCost)
+			}
+		})
+	}
+}
+
+// A fork is recorded with the pricer, so the first run of the new session has a known cost.
+func TestForkRecordsTheNewSessionWithThePricer(t *testing.T) {
+	fixture := newSidecarCoreFixture()
+	fixture.client.forkResultJSON = `{"session_id":"sess-fork"}`
+	pricer := &sidecarCoreFakePricer{}
+	adapter := coreadapters.NewSidecarCoreAdapterWithPricer(fixture.starter, fixture.decider, pricer)
+
+	_, err := adapter.Fork(context.Background(), "sess-1")
+
+	if err != nil || len(pricer.forkedSessionIDs) != 1 || pricer.forkedSessionIDs[0] != "sess-fork" {
+		t.Errorf("expected the fork recorded once, got %v (error %v)", pricer.forkedSessionIDs, err)
 	}
 }
