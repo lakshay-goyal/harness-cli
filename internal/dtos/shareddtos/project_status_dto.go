@@ -2,14 +2,16 @@ package shareddtos
 
 // ProjectStatusDTO is what `forge init` and `forge status` show to the user.
 type ProjectStatusDTO struct {
-	Name         string            `json:"name"`
-	Goal         string            `json:"goal"`
-	Phase        string            `json:"phase"`
-	CreatedAt    string            `json:"created_at"` // "2006-01-02 15:04 MST"
-	UpdatedAt    string            `json:"updated_at"`
-	BuildCostUSD float64           `json:"build_cost_usd"`
-	Phases       []PhaseStatusDTO  `json:"phases"` // always 8, pipeline order
-	Gates        []GateDecisionDTO `json:"gates"`  // every record, oldest first; [] when none
+	Name               string            `json:"name"`
+	Goal               string            `json:"goal"`
+	Phase              string            `json:"phase"`
+	CreatedAt          string            `json:"created_at"` // "2006-01-02 15:04 MST"
+	UpdatedAt          string            `json:"updated_at"`
+	BuildCostUSD       float64           `json:"build_cost_usd"`        // the known costs only
+	LegacyBuildCostUSD float64           `json:"legacy_build_cost_usd"` // recorded by an older Forge; never part of build_cost_usd
+	UnknownCostTokens  int               `json:"unknown_cost_tokens"`   // tokens without a known price
+	Phases             []PhaseStatusDTO  `json:"phases"`                // always 8, pipeline order
+	Gates              []GateDecisionDTO `json:"gates"`                 // every record, oldest first; [] when none
 }
 
 // PhaseStatusDTO is one row of the phase table.

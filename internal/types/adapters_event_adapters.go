@@ -16,13 +16,14 @@ type ExecResult struct {
 	ErrorMessage           string                 `json:"error_message,omitempty"` // redacted, at most 2000 bytes
 	StopAfter              string                 `json:"stop_after,omitempty"`
 	LastPhase              string                 `json:"last_phase,omitempty"`
-	TotalCostUSD           float64                `json:"total_cost_usd"`
-	Phases                 []ExecPhaseStatus      `json:"phases"`                   // never nil
-	QuestionsAsked         int                    `json:"questions_asked"`          //
-	AnswersFromDefaults    int                    `json:"answers_from_defaults"`    //
-	Overrides              []ExecOverride         `json:"overrides"`                // never nil
-	RevealedRequirementIDs []string               `json:"revealed_requirement_ids"` // never nil; persona only
-	PersonaApprovedGates   []string               `json:"persona_approved_gates"`   // never nil; persona only
+	TotalCostUSD           float64                `json:"total_cost_usd"`                      // the known costs only
+	TotalUnknownCostTokens int                    `json:"total_unknown_cost_tokens,omitempty"` // tokens without a known price
+	Phases                 []ExecPhaseStatus      `json:"phases"`                              // never nil
+	QuestionsAsked         int                    `json:"questions_asked"`                     //
+	AnswersFromDefaults    int                    `json:"answers_from_defaults"`               //
+	Overrides              []ExecOverride         `json:"overrides"`                           // never nil
+	RevealedRequirementIDs []string               `json:"revealed_requirement_ids"`            // never nil; persona only
+	PersonaApprovedGates   []string               `json:"persona_approved_gates"`              // never nil; persona only
 	OutputSchema           *ExecOutputSchemaCheck `json:"output_schema,omitempty"`
 	StartedAt              time.Time              `json:"started_at"`
 	FinishedAt             time.Time              `json:"finished_at"`
@@ -123,6 +124,10 @@ type RunFinishedData struct {
 	StopReason           string `json:"stop_reason"`
 	NumTurns             int    `json:"num_turns"`
 	Usage                Usage  `json:"usage"`
+	// RunCostUSD is what this run cost on its own, and SessionCostUSD what its whole session cost so far.
+	// Both are null when the price is unknown, never 0.
+	RunCostUSD     *float64 `json:"run_cost_usd"`
+	SessionCostUSD *float64 `json:"session_cost_usd"`
 }
 
 // ErrorData is the payload of an error event.
@@ -162,12 +167,38 @@ type AblationAppliedData struct {
 	Description string `json:"description"`
 }
 
+// Where a cost in US dollars comes from (Usage.CostSource and the cost_source of a trace span).
+const (
+	CostSourceOpenRouterListPrice = "openrouter_list_price" // tokens times the price list of OpenRouter
+	CostSourceClaudeListPrice     = "claude_list_price"     // tokens times the Claude price list inside Forge
+	CostSourceUnknown             = "unknown"               // no price for the tokens; the cost is not known
+	CostSourceLegacySDK           = "legacy_sdk"            // saved by an older Forge from the Agent SDK's own figure
+)
+
 // Usage is the token count and estimated cost of one run (an estimate, not billing data).
 type Usage struct {
-	Model            string  `json:"model"`
-	InputTokens      int     `json:"input_tokens"`
-	OutputTokens     int     `json:"output_tokens"`
-	CacheReadTokens  int     `json:"cache_read_tokens"`
-	CacheWriteTokens int     `json:"cache_write_tokens"`
-	CostUSD          float64 `json:"cost_usd"`
+	Model            string `json:"model"`
+	InputTokens      int    `json:"input_tokens"`
+	OutputTokens     int    `json:"output_tokens"`
+	ThinkingTokens   int    `json:"thinking_tokens,omitempty"` // already part of OutputTokens
+	CacheReadTokens  int    `json:"cache_read_tokens"`
+	CacheWriteTokens int    `json:"cache_write_tokens"`
+	// CostUSD is what this run cost. It is 0 and means nothing when CostSource is "unknown".
+	CostUSD float64 `json:"cost_usd"`
+	// CostSource is one of the CostSource constants, or "" for a usage nobody priced (the rules of older versions apply).
+	CostSource string `json:"cost_source,omitempty"`
+	// SessionCostUSD is what the whole session cost so far, this run included.
+	SessionCostUSD float64 `json:"session_cost_usd,omitempty"`
+	// SessionModels are the token totals of the whole session per model, helper models included.
+	SessionModels []SessionModelUsage `json:"session_models,omitempty"`
+}
+
+// SessionModelUsage is how many tokens one model used in a whole session.
+type SessionModelUsage struct {
+	Model            string `json:"model"`
+	InputTokens      int    `json:"input_tokens"`
+	OutputTokens     int    `json:"output_tokens"`
+	ThinkingTokens   int    `json:"thinking_tokens"` // already part of OutputTokens
+	CacheReadTokens  int    `json:"cache_read_tokens"`
+	CacheWriteTokens int    `json:"cache_write_tokens"`
 }

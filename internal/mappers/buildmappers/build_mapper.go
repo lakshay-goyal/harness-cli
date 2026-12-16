@@ -5,6 +5,7 @@ import (
 
 	"harness_cli/internal/dtos/builddtos"
 	"harness_cli/internal/mappers/intakemappers"
+	"harness_cli/internal/mappers/sharedmappers"
 	"harness_cli/internal/models/buildmodels"
 )
 
@@ -20,19 +21,21 @@ func ToBuildDTO(result buildmodels.BuildResult) builddtos.BuildDTO {
 		nodeDTOs = append(nodeDTOs, toBuildNodeDTO(record))
 	}
 	return builddtos.BuildDTO{
-		Workflow:       buildPrintableText(result.Workflow),
-		SpecHash:       buildPrintableText(result.SpecHash),
-		Status:         result.Status,
-		Nodes:          nodeDTOs,
-		FailedNodeID:   buildPrintableText(result.FailedNodeID),
-		TemplatedFiles: result.TemplatedFiles,
-		LLMFiles:       result.LLMFiles,
-		TestFiles:      len(result.TestFiles),
-		BuilderRuns:    result.BuilderRuns,
-		CostUSD:        fmt.Sprintf(buildCostFormat, result.CostUSD),
-		GateApproved:   result.GateApproved,
-		Export:         toBuildExportDTO(result.Export),
-		Secrets:        toBuildSecretDTO(result.Secrets),
+		Workflow:          buildPrintableText(result.Workflow),
+		SpecHash:          buildPrintableText(result.SpecHash),
+		Status:            result.Status,
+		Nodes:             nodeDTOs,
+		FailedNodeID:      buildPrintableText(result.FailedNodeID),
+		TemplatedFiles:    result.TemplatedFiles,
+		LLMFiles:          result.LLMFiles,
+		TestFiles:         len(result.TestFiles),
+		BuilderRuns:       result.BuilderRuns,
+		CostUSD:           fmt.Sprintf(buildCostFormat, result.CostUSD),
+		UnknownCostTokens: result.UnknownCostTokens,
+		CostText:          sharedmappers.CostText(result.CostUSD, result.UnknownCostTokens),
+		GateApproved:      result.GateApproved,
+		Export:            toBuildExportDTO(result.Export),
+		Secrets:           toBuildSecretDTO(result.Secrets),
 	}
 }
 
@@ -78,13 +81,15 @@ func toBuildNodeDTO(record buildmodels.NodeBuildRecord) builddtos.BuildNodeDTO {
 		failureLines = append(failureLines, buildPrintableText(failure.Assertion+": "+failure.Message))
 	}
 	return builddtos.BuildNodeDTO{
-		NodeID:      buildPrintableText(record.NodeID),
-		Kind:        buildPrintableText(record.Kind),
-		Action:      record.Action,
-		BuilderRuns: record.BuilderRuns,
-		CostUSD:     fmt.Sprintf(buildCostFormat, record.CostUSD),
-		L1Status:    string(record.L1Status),
-		Failures:    failureLines,
+		NodeID:            buildPrintableText(record.NodeID),
+		Kind:              buildPrintableText(record.Kind),
+		Action:            record.Action,
+		BuilderRuns:       record.BuilderRuns,
+		CostUSD:           fmt.Sprintf(buildCostFormat, record.CostUSD),
+		UnknownCostTokens: record.UnknownCostTokens,
+		CostText:          sharedmappers.CostText(record.CostUSD, record.UnknownCostTokens),
+		L1Status:          string(record.L1Status),
+		Failures:          failureLines,
 	}
 }
 

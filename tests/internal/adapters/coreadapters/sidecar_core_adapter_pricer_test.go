@@ -1,0 +1,81 @@
+package coreadapters_test
+
+import (
+	"context"
+	"testing"
+
+	coreadapters "harness_cli/internal/adapters/coreadapters"
+	"harness_cli/internal/types"
+)
+
+// sidecarCoreFakePricer answers a fixed price and records what it was asked.
+type sidecarCoreFakePricer struct {
+	costUSD          float64
+	sessionCostUSD   float64
+	costSource       string
+	reportedUsage    types.Usage
+	resumedSessionID string
+}
+
+// PriceReportedUsage fills the fixed price into the usage.
+func (pricer *sidecarCoreFakePricer) PriceReportedUsage(usage types.Usage, resumedSessionID string) types.Usage {
+	pricer.reportedUsage = usage
+	pricer.resumedSessionID = resumedSessionID
+	usage.CostUSD = pricer.costUSD
+	usage.SessionCostUSD = pricer.sessionCostUSD
+	usage.CostSource = pricer.costSource
+	return usage
+}
+
+// runSidecarCoreWithPricer runs one resumed run on an adapter with the pricer and returns the result and its run_finished data.
+func runSidecarCoreWithPricer(t *testing.T, pricer types.RunUsagePricer) (types.AgentRunResult, types.RunFinishedData) {
+	t.Helper()
+	fixture := newSidecarCoreFixture()
+	fixture.client.defaultRunScript = sidecarCoreFakeRunScript{resultJSON: sidecarCoreSessionModelsResultJSON}
+	adapter := coreadapters.NewSidecarCoreAdapterWithPricer(fixture.starter, fixture.decider, pricer)
+	request := sidecarCoreBuilderRequest()
+	request.ResumeSessionID = "sess-1"
+	sink := &sidecarCoreRecordingSink{}
+
+	result, err := adapter.Run(context.Background(), request, sink)
+
+	if err != nil {
+		t.Fatalf("expected no error, got %v", err)
+	}
+	return result, sidecarCoreLastRunFinished(t, sink.recordedEvents())
+}
+
+// T4: with a pricer the result and run_finished carry the priced usage, not the SDK's own cost figure.
+func TestRunReturnsThePricedUsage(t *testing.T) {
+	pricer := &sidecarCoreFakePricer{costUSD: 0.5, sessionCostUSD: 2, costSource: types.CostSourceOpenRouterListPrice}
+
+	result, finished := runSidecarCoreWithPricer(t, pricer)
+
+	if result.Usage.CostUSD != 0.5 || result.Usage.CostSource != types.CostSourceOpenRouterListPrice {
+		t.Errorf("expected the priced usage, got %+v", result.Usage)
+	}
+	if pricer.resumedSessionID != "sess-1" || len(pricer.reportedUsage.SessionModels) != 2 {
+		t.Errorf("expected the pricer to get the session id and both models, got %q and %+v", pricer.resumedSessionID, pricer.reportedUsage)
+	}
+	if finished.RunCostUSD == nil || *finished.RunCostUSD != 0.5 || finished.SessionCostUSD == nil || *finished.SessionCostUSD != 2 {
+		t.Errorf("expected run cost 0.5 and session cost 2, got %v and %v", finished.RunCostUSD, finished.SessionCostUSD)
+	}
+}
+
+// T4: an unknown price is null in run_finished, never 0.
+func TestRunWritesNullForAnUnknownPrice(t *testing.T) {
+	_, finished := runSidecarCoreWithPricer(t, &sidecarCoreFakePricer{costSource: types.CostSourceUnknown})
+
+	if finished.RunCostUSD != nil || finished.SessionCostUSD != nil {
+		t.Errorf("expected no costs, got %v and %v", finished.RunCostUSD, finished.SessionCostUSD)
+	}
+}
+
+// T4: without a pricer the sidecar's own figure stays, as before.
+func TestRunWithoutAPricerKeepsTheReportedCost(t *testing.T) {
+	result, _ := runSidecarCoreWithPricer(t, nil)
+
+	if result.Usage.CostUSD != 0.25 || result.Usage.CostSource != "" {
+		t.Errorf("expected the reported cost 0.25 without a source, got %+v", result.Usage)
+	}
+}

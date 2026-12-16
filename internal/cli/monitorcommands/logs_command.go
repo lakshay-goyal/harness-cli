@@ -10,6 +10,7 @@ import (
 	"harness_cli/internal/cli/sharedcommands"
 	"harness_cli/internal/dtos/deploydtos"
 	"harness_cli/internal/mappers/deploymappers"
+	"harness_cli/internal/mappers/sharedmappers"
 	"harness_cli/internal/types"
 )
 
@@ -63,9 +64,14 @@ func printRunLogText(output io.Writer, runLogDTO deploydtos.RunLogDTO) {
 	}
 }
 
-// runLogSpanText is "draft ok 1840ms $0.0123", with the error code at the end when set.
+// runLogSpanText is "draft ok 1840ms $0.0123", with the error code at the end when set. A model call without a known
+// price shows "unknown (1200 tokens)" in the place of the dollars.
 func runLogSpanText(span deploydtos.SpanDTO) string {
-	text := fmt.Sprintf("%s %s %dms $%.4f", span.NodeID, span.Status, span.LatencyMS, span.CostUSD)
+	costText := fmt.Sprintf("$%.4f", span.CostUSD)
+	if span.CostSource == types.CostSourceUnknown {
+		costText = sharedmappers.UnknownCostText(span.Tokens)
+	}
+	text := fmt.Sprintf("%s %s %dms %s", span.NodeID, span.Status, span.LatencyMS, costText)
 	if span.ErrorCode != "" {
 		text += " " + span.ErrorCode
 	}

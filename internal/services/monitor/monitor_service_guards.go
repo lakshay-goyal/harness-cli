@@ -12,6 +12,7 @@ import (
 
 	"harness_cli/internal/apperrors/monitorerrors"
 	"harness_cli/internal/apperrors/verifyerrors"
+	"harness_cli/internal/mappers/sharedmappers"
 	"harness_cli/internal/models/deploymodels"
 	"harness_cli/internal/models/monitormodels"
 	"harness_cli/internal/models/sharedmodels"
@@ -25,6 +26,7 @@ import (
 const (
 	monitorProjectionMonthHours = 720  // the month length of the cost projection, as in S22's L0-08 rule
 	monitorMinimumElapsedHours  = 1.0  // the projection never divides by less than one hour
+	monitorTokensPerPricedUnit  = 1e6  // list prices are per million tokens
 	monitorFloatTolerance       = 1e-9 // keeps float noise (0.92 - 0.82) from tripping an exact limit
 	monitorNearestRankBase      = 1    // nearest-rank percentiles count ranks from 1
 )
@@ -271,6 +273,36 @@ func CheckLLMCost(monthToDateUSD float64, budgetUSD float64, now time.Time, thre
 	default:
 		check.Status = monitormodels.MonitorStatusOK
 		check.Message = "LLM spend is within the budget"
+	}
+	return check
+}
+
+// checkUnknownLLMCost adds the tokens without a known price to the spend check. They are limited to the budget divided
+// by the highest known price per token, so a model without a price can never spend without a limit. A check that
+// already tripped stays tripped; without a budget, a price or a token count nothing can be promised, so the check
+// is unknown.
+func checkUnknownLLMCost(check monitormodels.MonitorCheck, monthCost monitorMonthCost, budgetUSD float64, highestPricePerMillionUSD float64) monitormodels.MonitorCheck {
+	unknownText := sharedmappers.UnknownCostText(monthCost.unknownTokens)
+	if check.Value != "" {
+		check.Value += " + "
+	}
+	check.Value += unknownText
+	if check.Status == monitormodels.MonitorStatusTripped || !(budgetUSD > 0) {
+		return check
+	}
+
+	tokenLimit := 0.0
+	if highestPricePerMillionUSD > 0 {
+		tokenLimit = budgetUSD / highestPricePerMillionUSD * monitorTokensPerPricedUnit
+	}
+	if tokenLimit > 0 && float64(monthCost.unknownTokens) > tokenLimit {
+		check.Status = monitormodels.MonitorStatusTripped
+		check.Message = fmt.Sprintf("tokens without a known price are above %.0f, the budget at the highest known price ($%.2f per million)", tokenLimit, highestPricePerMillionUSD)
+		return check
+	}
+	if tokenLimit <= 0 || monthCost.hasCallsWithoutTokens {
+		check.Status = monitormodels.MonitorStatusUnknown
+		check.Message = "some model calls have no known price or no token count, so this month's LLM spend is not known"
 	}
 	return check
 }

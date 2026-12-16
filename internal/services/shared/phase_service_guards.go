@@ -109,3 +109,11 @@ func guardValidBuildCost(costUSD float64) error {
 	}
 	return nil
 }
+
+// guardValidTokenCount accepts a token count of 0 or more.
+func guardValidTokenCount(tokens int) error {
+	if tokens < 0 {
+		return sharederrors.NewErrInvalidInput("tokens", "must be 0 or more")
+	}
+	return nil
+}

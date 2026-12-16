@@ -721,6 +721,8 @@ func (service *verifyService) verifyCost(run *verifyRun) verifymodels.ReportCost
 			run.runNotes = append(run.runNotes, verifyBuildCostUnavailable+err.Error())
 		} else if state != nil {
 			cost.BuildUSD = state.BuildCostUSD
+			cost.BuildUnknownCostTokens = state.UnknownCostTokens
+			cost.LegacyBuildUSD = state.LegacyBuildCostUSD
 		}
 	}
 	projection, err := service.dependencies.CostService.ProjectMonthlyCost(run.spec, run.intent)

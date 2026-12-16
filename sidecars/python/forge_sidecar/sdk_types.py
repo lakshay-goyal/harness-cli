@@ -41,5 +41,6 @@ class ResultMessageDict(TypedDict):
     num_turns: NotRequired[int]
     total_cost_usd: NotRequired[float | None]
     usage: NotRequired[dict | None]
+    model_usage: NotRequired[dict | None]  # model id -> its totals over the whole session
     result: NotRequired[str | None]
     structured_output: NotRequired[object]

@@ -783,6 +783,7 @@ func (service *UpdateServiceImpl) runArchitect(ctx context.Context, run *updateR
 		return types.AgentRunResult{}, err
 	}
 	run.record.ArchitectCostUSD += result.Usage.CostUSD
+	run.record.ArchitectUnknownCostTokens += shared.UnknownCostTokensOf(result.Usage)
 	return result, nil
 }
 

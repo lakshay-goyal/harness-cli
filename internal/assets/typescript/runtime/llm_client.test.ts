@@ -12,7 +12,7 @@ import {
   RetryExhaustedError,
   TimeoutError,
 } from "./errors.ts";
-import { createAnthropicLlmClient, createFixtureLlmClient, defaultLlmModel } from "./llm_client.ts";
+import { createAnthropicLlmClient, createCountingLlmClient, createFixtureLlmClient, defaultLlmModel } from "./llm_client.ts";
 import type { AnthropicMessage, AnthropicSdkModule, AnthropicSdkOptions, LlmRequest, LlmResponse } from "./llm_client.ts";
 import { notLoggedInMessage } from "./openrouter.ts";
 import { defaultRetryPolicy, withRetry } from "./retry.ts";
@@ -430,4 +430,22 @@ test("complete sends the prompt untouched", async () => {
   const prompt = "héllo 😀 " + "long ".repeat(5000);
   await client.complete({ prompt, maxTokens: 10 });
   assert.deepEqual(fake.createParameters[0]!["messages"], [{ role: "user", content: prompt }]);
+});
+
+// 012 slice 1, T8: the counting client adds up calls and tokens, and a failed call still counts as a call.
+test("the counting client counts calls and tokens, failed calls included", async () => {
+  const replies: (() => LlmResponse)[] = [
+    () => ({ text: "a", json: null, model: "m", stopReason: "end_turn", inputTokens: 100, outputTokens: 20 }) as LlmResponse,
+    () => {
+      throw new Error("the model is down");
+    },
+  ];
+  const countingClient = createCountingLlmClient({ complete: async () => replies.shift()!() });
+
+  const response = await countingClient.complete({ prompt: "x", maxTokens: 10 });
+  await assert.rejects(countingClient.complete({ prompt: "x", maxTokens: 10 }), /the model is down/);
+
+  assert.equal(response.text, "a");
+  assert.equal(countingClient.calls, 2);
+  assert.equal(countingClient.tokens, 120);
 });

@@ -205,9 +205,7 @@ func (service *AgentServiceImpl) requestSummary(ctx context.Context, session *ty
 	if err != nil {
 		return "", err
 	}
-	session.Usage.PromptTokens += response.Usage.PromptTokens
-	session.Usage.CompletionTokens += response.Usage.CompletionTokens
-	session.Usage.CostUSD += response.Usage.CostUSD
+	addCallToSessionUsage(session, response.Usage)
 	summary := strings.TrimSpace(response.Message.Content)
 	if summary == "" {
 		return "", errEmptySummary

@@ -246,6 +246,27 @@ function malformedResponse(reason: string): MalformedResponseError {
   return new MalformedResponseError({ connector: anthropicConnectorName, operation: anthropicOperationName, reason });
 }
 
+/** A client that counts the model calls of one node and their tokens, so the node's span can report them. */
+export interface CountingLlmClient extends LlmClient {
+  calls: number;
+  tokens: number;
+}
+
+/** Passes every request on to the client and counts it. A call is counted before it runs: a failed call may cost money. */
+export function createCountingLlmClient(client: LlmClient): CountingLlmClient {
+  const countingClient: CountingLlmClient = {
+    calls: 0,
+    tokens: 0,
+    complete: async (request: LlmRequest): Promise<LlmResponse> => {
+      countingClient.calls += 1;
+      const response = await client.complete(request);
+      countingClient.tokens += response.inputTokens + response.outputTokens;
+      return response;
+    },
+  };
+  return countingClient;
+}
+
 /** A client that records every request. */
 export interface FixtureLlmClient extends LlmClient {
   readonly requests: LlmRequest[];

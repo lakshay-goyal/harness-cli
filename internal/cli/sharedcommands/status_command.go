@@ -82,7 +82,10 @@ func printStatusText(output io.Writer, statusDTO shareddtos.ProjectStatusDTO) er
 	fmt.Fprintf(output, "Goal:    %s\n", StatusPrintableText(statusDTO.Goal))
 	fmt.Fprintf(output, "Phase:   %s\n", StatusPrintableText(statusDTO.Phase))
 	fmt.Fprintf(output, "Created: %s\n", statusDTO.CreatedAt)
-	fmt.Fprintf(output, "Build cost: $%.2f\n", statusDTO.BuildCostUSD)
+	fmt.Fprintf(output, "Build cost: %s\n", sharedmappers.CostText(statusDTO.BuildCostUSD, statusDTO.UnknownCostTokens))
+	if statusDTO.LegacyBuildCostUSD > 0 {
+		fmt.Fprintf(output, "Legacy build cost: %s\n", sharedmappers.LegacyCostText(statusDTO.LegacyBuildCostUSD))
+	}
 	fmt.Fprintln(output)
 
 	if err := printPhaseTable(output, statusDTO.Phases); err != nil {

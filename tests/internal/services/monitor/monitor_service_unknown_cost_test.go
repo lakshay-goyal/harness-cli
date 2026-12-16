@@ -2,10 +2,12 @@ package monitor_test
 
 import (
 	"context"
+	"errors"
 	"strings"
 	"testing"
 	"time"
 
+	"harness_cli/internal/apperrors/monitorerrors"
 	"harness_cli/internal/models/deploymodels"
 	"harness_cli/internal/models/monitormodels"
 	monitor "harness_cli/internal/services/monitor"
@@ -37,8 +39,10 @@ func monitorUnknownCostCheck(t *testing.T, tokens int, highestPricePerMillionUSD
 
 	report, err := service.CheckMonitors(context.Background())
 
-	if err != nil {
-		t.Fatalf("expected no error, got %v", err)
+	// A tripped check comes back as the report together with ErrMonitorTripped (T16); any other error is a failure.
+	var trippedError *monitorerrors.ErrMonitorTripped
+	if err != nil && !errors.As(err, &trippedError) {
+		t.Fatalf("expected a report, got %v", err)
 	}
 	return monitorCheckByName(t, report, monitormodels.MonitorCheckLLMCost)
 }
@@ -86,7 +90,8 @@ func TestCheckMonitorsStillCountsOldSpansByTheirCost(t *testing.T) {
 	report, err := service.CheckMonitors(context.Background())
 
 	costCheck := monitorCheckByName(t, report, monitormodels.MonitorCheckLLMCost)
-	if err != nil || costCheck.Status != monitormodels.MonitorStatusTripped {
+	var trippedError *monitorerrors.ErrMonitorTripped
+	if !errors.As(err, &trippedError) || costCheck.Status != monitormodels.MonitorStatusTripped {
 		t.Errorf("expected tripped on $16 of $15, got %+v (%v)", costCheck, err)
 	}
 }
