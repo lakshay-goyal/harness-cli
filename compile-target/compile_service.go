@@ -16,6 +16,7 @@ import (
 	"harness_cli/internal/models/buildmodels"
 	"harness_cli/internal/models/designmodels"
 	"harness_cli/internal/models/intakemodels"
+	"harness_cli/internal/services/design"
 	"harness_cli/internal/services/intake"
 	"harness_cli/internal/storage"
 	"harness_cli/internal/types"
@@ -109,12 +110,12 @@ func (service *compileService) Compile(ctx context.Context, targetName string, o
 	if err != nil {
 		return service.compileFailed(target.Name(), err)
 	}
-	// 4. Load spec.yaml; S05's rules must all pass.
+	// 4. Load spec.yaml; the spec rules must all pass.
 	spec, err := service.specService.GetSpec(designmodels.DefaultSpecPath)
 	if err != nil {
 		return service.compileFailed(target.Name(), err)
 	}
-	if err := guardSpecHasNoProblems(service.specService.CheckSpec(spec)); err != nil {
+	if err := guardSpecHasNoProblems(service.findSpecRuleProblems(spec)); err != nil {
 		return service.compileFailed(target.Name(), err)
 	}
 	// 5. Load the intent (it gives the owner's time zone).
@@ -172,19 +173,26 @@ func (service *compileService) CheckTargetCanCompile(targetName string, spec *de
 	return nil
 }
 
-// CheckSpecForFramework lists every part of the spec a build for this framework would refuse. It only reads the
-// spec: no file is written and no program is started.
+// findSpecRuleProblems lists every broken spec rule, each with a fix text. Compile and CheckSpecForFramework both call
+// it, so lint and build say the same.
+func (service *compileService) findSpecRuleProblems(spec *designmodels.WorkflowSpec) []designmodels.SpecValidationProblem {
+	return design.WithFixTexts(service.specService.CheckSpec(spec))
+}
+
+// CheckSpecForFramework lists every part of the spec a build for this framework would refuse: broken spec rules
+// first, then what the targets refuse. It only reads the spec: no file is written and no program is started.
 func (service *compileService) CheckSpecForFramework(framework string, spec *designmodels.WorkflowSpec, intent *intakemodels.IntentContract) ([]designmodels.SpecValidationProblem, error) {
 	// 1. A framework without a target cannot be checked.
 	frameworkTarget, err := service.findTarget(framework)
 	if err != nil {
 		return nil, err
 	}
-	problems := frameworkTarget.CheckSpec(spec, intent)
+	// 2. The build checks the spec rules before any target runs.
+	problems := appendNewProblems(service.findSpecRuleProblems(spec), frameworkTarget.CheckSpec(spec, intent))
 	if frameworkTarget.Name() == buildmodels.CompileTargetTypeScript {
 		return problems, nil
 	}
-	// 2. Forge always builds and tests the TypeScript project first and exports it afterwards, so a design for
+	// 3. Forge always builds and tests the TypeScript project first and exports it afterwards, so a design for
 	//    another framework must pass the TypeScript check too.
 	typeScriptTarget, err := service.findTarget(buildmodels.CompileTargetTypeScript)
 	if err != nil {

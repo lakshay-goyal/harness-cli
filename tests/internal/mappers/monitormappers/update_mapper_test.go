@@ -2,6 +2,7 @@ package monitormappers_test
 
 import (
 	"encoding/json"
+	"strings"
 	"testing"
 	"time"
 
@@ -60,5 +61,16 @@ func TestToUpdateResultDTOKeepsTheJSONShape(t *testing.T) {
 				t.Errorf("expected\n%s\ngot\n%s", testCase.expectedJSON, encoded)
 			}
 		})
+	}
+}
+
+// 012 slice 8, round 2: --json holds the line about corrected schema names, and no empty key without one.
+func TestToUpdateResultDTOKeepsTheSchemaNote(t *testing.T) {
+	for schemaNote, isShown := range map[string]bool{"": false, "Schema names corrected: digest is now Digest.": true} {
+		jsonBytes, err := json.Marshal(monitormappers.ToUpdateResultDTO(monitormodels.UpdateResult{SchemaNote: schemaNote}))
+
+		if err != nil || strings.Contains(string(jsonBytes), `"schema_note":"`+schemaNote+`"`) != isShown {
+			t.Errorf("note %q: expected shown=%t, got %s and %v", schemaNote, isShown, jsonBytes, err)
+		}
 	}
 }

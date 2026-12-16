@@ -16,6 +16,7 @@ import (
 	// answer on every machine, even one without system time zone files.
 	_ "time/tzdata"
 
+	"harness_cli/compile-target/definitions"
 	"harness_cli/internal/apperrors/designerrors"
 	"harness_cli/internal/apperrors/sharederrors"
 	"harness_cli/internal/models/designmodels"
@@ -185,6 +186,8 @@ const (
 	ruleMessageBadThresholdName  = "threshold names must be ASCII identifiers"
 	ruleMessageBadThresholdValue = "threshold must be between 0 and 1"
 	ruleMessageEmptyEntry        = "entry is empty"
+	ruleMessageNegativeStepCap   = "step_cap cannot be negative"
+	ruleMessageNegativeVerifyK   = "verify.k cannot be negative"
 )
 
 // specProblem builds one validation problem.
@@ -400,10 +403,14 @@ func nodeIDSet(nodes []designmodels.SpecNode) map[string]bool {
 	return nodeIDs
 }
 
-// checkNodeID checks the id shape and that no earlier node used it (W14).
+// checkNodeID checks the id shape, its length (files are named after it) and that no earlier node used it (W14).
 func checkNodeID(nodePath string, nodeID string, seenNodeIDs map[string]bool) []designmodels.SpecValidationProblem {
 	if !NodeIDPattern.MatchString(nodeID) {
 		return []designmodels.SpecValidationProblem{specProblem(nodePath+".id", ruleMessageBadNodeID)}
+	}
+	if len(nodeID) > definitions.MaxNodeIDLength {
+		message := fmt.Sprintf("node id must be at most %d characters", definitions.MaxNodeIDLength)
+		return []designmodels.SpecValidationProblem{specProblem(nodePath+".id", message)}
 	}
 	if seenNodeIDs[nodeID] {
 		message := fmt.Sprintf("node id %q is used twice", nodeID)
@@ -601,10 +608,10 @@ func checkNodeOnFailRoute(nodePath string, onFail string, knownNodeIDs map[strin
 func checkNodeCounts(nodePath string, node designmodels.SpecNode) []designmodels.SpecValidationProblem {
 	problems := []designmodels.SpecValidationProblem{}
 	if node.StepCap < 0 {
-		problems = append(problems, specProblem(nodePath+".step_cap", "step_cap cannot be negative"))
+		problems = append(problems, specProblem(nodePath+".step_cap", ruleMessageNegativeStepCap))
 	}
 	if node.Verify.K < 0 {
-		problems = append(problems, specProblem(nodePath+".verify.k", "verify.k cannot be negative"))
+		problems = append(problems, specProblem(nodePath+".verify.k", ruleMessageNegativeVerifyK))
 	}
 	return problems
 }

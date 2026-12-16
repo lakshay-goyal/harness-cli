@@ -198,6 +198,7 @@ type CandidateServices struct {
 	PhaseService         PhaseService         // S03
 	SpecService          SpecService          // S05
 	SpecRepository       SpecRepository       // S05
+	SpecLintService      SpecLintService      // the lint rules, on the workspace spec
 	BuildService         BuildService         // S46
 	VerifyService        VerifyService        // S54
 	SimulationService    SimulationService    // S44

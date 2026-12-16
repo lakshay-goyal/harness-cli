@@ -388,3 +388,16 @@ func TestUpdateCommandReinstallPrintsResult(t *testing.T) {
 		}
 	})
 }
+
+// 012 slice 8, round 2: the user reads which schema names Forge corrected; without a correction nothing is printed.
+func TestUpdateCommandPrintsTheCorrectedSchemaNames(t *testing.T) {
+	result := updateCommandCanaryResult()
+	result.SchemaNote = "Schema names corrected: digest is now Digest."
+	updateService := &updateCommandFakeService{updateResult: result}
+
+	output := clitest.RunCommand(t, monitorcommands.NewUpdateCommand(updateService), "", "publish on LinkedIn too")
+
+	if output.ExitCode != sharederrors.ExitCodeSuccess || !strings.Contains(output.Stdout, "\nSchema names corrected: digest is now Digest.\nnext: forge update --check\n") {
+		t.Errorf("expected the line before the next step, got %+v", output)
+	}
+}

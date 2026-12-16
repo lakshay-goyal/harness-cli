@@ -3,6 +3,7 @@ package build_test
 import (
 	"context"
 	"errors"
+	"fmt"
 	"io/fs"
 	"os"
 	"path"
@@ -14,6 +15,7 @@ import (
 
 	compiletarget "harness_cli/compile-target"
 	agentsdk "harness_cli/compile-target/agent-sdk"
+	"harness_cli/compile-target/definitions"
 	"harness_cli/compile-target/n8n"
 	"harness_cli/compile-target/python"
 	typescript "harness_cli/compile-target/typescript"
@@ -23,6 +25,7 @@ import (
 	"harness_cli/internal/models/designmodels"
 	"harness_cli/internal/models/intakemodels"
 	"harness_cli/internal/repositories/designrepositories"
+	"harness_cli/internal/services/build"
 	"harness_cli/internal/services/design"
 	"harness_cli/internal/storage"
 	"harness_cli/internal/testutil"
@@ -321,7 +324,7 @@ func TestCheckSpecForFrameworkWritesNothingAndStartsNothing(t *testing.T) {
 		storesOpened++
 		return testutil.FailingFileStore{}
 	}
-	service, err := compiletarget.NewCompileService(nil, nil, targetList, testutil.FailingFileStore{}, openStore, nodeRunner,
+	service, err := compiletarget.NewCompileService(oneCheckSpecService(), nil, targetList, testutil.FailingFileStore{}, openStore, nodeRunner,
 		types.PythonCheckSettings{ProcessRunner: processRunner, Command: "python3"}, time.Second, testutil.DiscardLogger())
 	if err != nil {
 		t.Fatalf("could not build the compile service: %v", err)
@@ -348,7 +351,7 @@ func TestCheckSpecForFrameworkWritesNothingAndStartsNothing(t *testing.T) {
 
 // T6 (build side): a framework without a registered target gives an error, never an empty "passed" answer.
 func TestCheckSpecForFrameworkWithoutATargetReturnsAnError(t *testing.T) {
-	service, err := compiletarget.NewCompileService(nil, nil, []types.CompileTarget{}, storage.NewMemoryFileStore(),
+	service, err := compiletarget.NewCompileService(oneCheckSpecService(), nil, []types.CompileTarget{}, storage.NewMemoryFileStore(),
 		func(string) types.FileStore { return storage.NewMemoryFileStore() }, nil, types.PythonCheckSettings{}, time.Second, testutil.DiscardLogger())
 	if err != nil {
 		t.Fatalf("could not build the compile service: %v", err)
@@ -382,7 +385,7 @@ func (target *oneCheckFakeTarget) Compile(spec *designmodels.WorkflowSpec, inten
 func oneCheckServiceWith(t *testing.T, target types.CompileTarget) types.CompileService {
 	t.Helper()
 
-	service, err := compiletarget.NewCompileService(nil, nil, []types.CompileTarget{target}, storage.NewMemoryFileStore(),
+	service, err := compiletarget.NewCompileService(oneCheckSpecService(), nil, []types.CompileTarget{target}, storage.NewMemoryFileStore(),
 		func(string) types.FileStore { return storage.NewMemoryFileStore() }, nil, types.PythonCheckSettings{}, time.Second, testutil.DiscardLogger())
 	if err != nil {
 		t.Fatalf("could not build the compile service: %v", err)
@@ -506,5 +509,154 @@ func TestCompileCallsOnlyAMissedRefusalAForgeBug(t *testing.T) {
 				t.Errorf("expected the error to keep the refusal, got %v", err)
 			}
 		})
+	}
+}
+
+// 012 slice 8, round 2: an on_fail text with no known form is refused on every kind of node by every target, because
+// the generated project would ignore it without a word. Blank, stop and a route stay accepted where they were.
+func TestEveryTargetRefusesAnOnFailTextWithoutAKnownForm(t *testing.T) {
+	targets := oneCheckAllTargets(t)
+	for _, framework := range oneCheckAllFrameworks {
+		if framework == intakemodels.FrameworkAgentSDK {
+			continue // it compiles another shape of design; see the next test
+		}
+		for nodeIndex := range newXPostingCompileSpec().Nodes {
+			for _, onFail := range []string{"tell the owner", "route()", "Stop"} {
+				t.Run(fmt.Sprintf("%s/node %d/%s", framework, nodeIndex, onFail), func(t *testing.T) {
+					spec := newXPostingCompileSpec()
+					spec.Nodes[nodeIndex].OnFail = onFail
+
+					paths := oneCheckPaths(targets[framework].CheckSpec(spec, testutil.NewXPostingIntent()))
+
+					if !reflect.DeepEqual(paths, []string{definitions.NodePath(nodeIndex) + ".on_fail"}) {
+						t.Errorf("expected one problem at the on_fail of node %d, got %q", nodeIndex, paths)
+					}
+					if oneCheckCompiles(targets[framework], spec) == nil {
+						t.Error("expected Compile to refuse the spec too")
+					}
+				})
+			}
+			spec := newXPostingCompileSpec()
+			spec.Nodes[nodeIndex].OnFail = "stop"
+			if problems := targets[framework].CheckSpec(spec, testutil.NewXPostingIntent()); len(problems) != 0 {
+				t.Errorf("%s: stop must stay accepted on node %d, got %+v", framework, nodeIndex, problems)
+			}
+		}
+	}
+}
+
+// 012 slice 8, round 2: the agent-sdk target refuses the text on the trigger node too.
+func TestAgentSDKRefusesAnOnFailTextOnTheTrigger(t *testing.T) {
+	target := oneCheckAllTargets(t)[intakemodels.FrameworkAgentSDK]
+	for onFail, expectedPaths := range map[string][]string{"tell the owner": {"nodes[0].on_fail"}, "stop": {}, "": {}} {
+		spec := newAgentSDKJobSearchSpec()
+		spec.Nodes[0].OnFail = onFail
+
+		paths := oneCheckPaths(target.CheckSpec(spec, agentSDKJobSearchIntent()))
+
+		if !reflect.DeepEqual(paths, expectedPaths) {
+			t.Errorf("on_fail %q: expected problems at %q, got %q", onFail, expectedPaths, paths)
+		}
+		if compileError := oneCheckCompiles(target, spec); (compileError != nil) != (len(expectedPaths) > 0) {
+			t.Errorf("on_fail %q: Compile must agree with the check, got %v", onFail, compileError)
+		}
+	}
+}
+
+// 012 slice 8, round 2: node ids become file names. The longest accepted id keeps every generated name below the 255
+// bytes a file system allows, also the edge tests, whose name holds two ids; one letter more is refused.
+func TestNodeIDLengthKeepsGeneratedFileNamesSafe(t *testing.T) {
+	const longestFileName = 255
+	targets := oneCheckAllTargets(t)
+	longestID := strings.Repeat("a", definitions.MaxNodeIDLength)
+	if edgeTestName := path.Base(build.EdgeTestFilePath(longestID, longestID)); len(edgeTestName) > longestFileName {
+		t.Errorf("the edge test of two longest ids has a name of %d bytes", len(edgeTestName))
+	}
+	for _, framework := range oneCheckAllFrameworks {
+		if framework == intakemodels.FrameworkAgentSDK {
+			continue // no file of this target is named after a node
+		}
+		outputStore := storage.NewMemoryFileStore()
+
+		result, err := targets[framework].Compile(oneCheckSpecWithLastID(longestID), testutil.NewXPostingIntent(), outputStore)
+
+		if err != nil {
+			t.Errorf("%s: the longest id must be accepted, got %v", framework, err)
+		}
+		for _, filePath := range result.Files {
+			if len(path.Base(filePath)) > longestFileName {
+				t.Errorf("%s: the file name %q is too long", framework, filePath)
+			}
+		}
+	}
+	problems := oneCheckSpecService().CheckSpec(oneCheckSpecWithLastID(longestID + "a"))
+	if len(problems) != 1 || problems[0].Path != definitions.NodePath(len(newXPostingCompileSpec().Nodes)-1)+".id" || !strings.Contains(problems[0].Message, "at most 100 characters") {
+		t.Errorf("expected one problem about the length, got %+v", problems)
+	}
+	typeScriptProblems := targets[intakemodels.FrameworkTypeScript].CheckSpec(oneCheckSpecWithLastID(longestID+"a"), testutil.NewXPostingIntent())
+	if !reflect.DeepEqual(oneCheckPaths(typeScriptProblems), []string{definitions.NodePath(len(newXPostingCompileSpec().Nodes)-1) + ".id"}) {
+		t.Errorf("expected the target to refuse it as well, got %+v", typeScriptProblems)
+	}
+}
+
+// oneCheckSpecWithLastID is the x-posting spec with another id for its last node, in the edges too.
+func oneCheckSpecWithLastID(nodeID string) *designmodels.WorkflowSpec {
+	spec := newXPostingCompileSpec()
+	lastNode := &spec.Nodes[len(spec.Nodes)-1]
+	for edgeIndex := range spec.Edges {
+		if spec.Edges[edgeIndex][1] == lastNode.ID {
+			spec.Edges[edgeIndex][1] = nodeID
+		}
+	}
+	lastNode.ID = nodeID
+	return spec
+}
+
+// 012 slice 8, round 2: the generated TypeScript uses the type Record itself, so a schema may not have that name; the
+// text suggests another one and calls the place a schema name, not a node.
+func TestCheckSpecRefusesASchemaNameTheGeneratedCodeUses(t *testing.T) {
+	target := oneCheckAllTargets(t)[intakemodels.FrameworkTypeScript]
+	testCases := []struct {
+		schemaName      string
+		expectedMessage string
+	}{
+		{"Record", "cannot compile schema name Record: the generated TypeScript uses this name itself; use RecordData"},
+		{"digest", "cannot compile schema name digest: schema name must start with a capital letter and use only letters, digits and _"},
+	}
+	for _, testCase := range testCases {
+		spec := newXPostingCompileSpec()
+		spec.Schemas[testCase.schemaName] = designmodels.JSONSchemaSubset{Type: "object"}
+
+		problems := target.CheckSpec(spec, testutil.NewXPostingIntent())
+
+		expectedProblems := []designmodels.SpecValidationProblem{{Path: "schemas." + testCase.schemaName, Message: testCase.expectedMessage}}
+		if !reflect.DeepEqual(problems, expectedProblems) {
+			t.Errorf("expected %+v, got %+v", expectedProblems, problems)
+		}
+		if compileError := oneCheckCompiles(target, spec); compileError == nil || compileError.Error() != testCase.expectedMessage {
+			t.Errorf("expected Compile to refuse with the same text, got %v", compileError)
+		}
+	}
+}
+
+// 012 slice 8, round 2: the check lists the broken spec rules first, in file order, then what the targets refuse. A
+// part that both refuse is listed once.
+func TestCheckSpecForFrameworkListsSpecRulesBeforeTargetProblems(t *testing.T) {
+	targets := oneCheckAllTargets(t)
+	fixture := newCompileServiceFixture()
+	fixture.specService.realChecker = oneCheckSpecService()
+	fixture.targets = []types.CompileTarget{targets[intakemodels.FrameworkTypeScript], targets[intakemodels.FrameworkN8n]}
+	spec := newXPostingCompileSpec()
+	spec.Version = 2
+	spec.Nodes[0].Uses = "not a connector"
+	spec.Nodes[1].Out.Schema = "Nothing" // the spec rules and the TypeScript target both refuse it
+	spec.Nodes[2].Rules = nil
+	for _, framework := range []string{intakemodels.FrameworkTypeScript, intakemodels.FrameworkN8n} {
+		problems, err := fixture.build(t).(types.SpecBuildChecker).CheckSpecForFramework(framework, spec, testutil.NewXPostingIntent())
+
+		expectedPaths := []string{"version", "nodes[1].out.schema", "nodes[2].rules", "nodes[0].uses"}
+		if err != nil || !reflect.DeepEqual(oneCheckPaths(problems), expectedPaths) {
+			t.Errorf("%s: expected problems at %q, got %+v and %v", framework, expectedPaths, problems, err)
+		}
 	}
 }
