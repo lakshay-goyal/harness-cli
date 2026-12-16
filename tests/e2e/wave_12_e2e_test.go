@@ -27,7 +27,6 @@ import (
 	"harness_cli/internal/repositories/sharedrepositories"
 	"harness_cli/internal/repositories/verifyrepositories"
 	"harness_cli/internal/services/design"
-	"harness_cli/internal/services/intake"
 	"harness_cli/internal/storage"
 	"harness_cli/internal/testutil"
 	"harness_cli/internal/types"
@@ -424,7 +423,7 @@ func waveTwelveNotificationLines(t *testing.T, workingDirectory string) []string
 	return strings.Split(strings.TrimSpace(string(notificationBytes)), "\n")
 }
 
-// waveTwelveSetFailurePolicyEvents rewrites the on-list of the intent's failure_policy block and signs the contract again.
+// waveTwelveSetFailurePolicyEvents rewrites the on-list of the intent's failure_policy block.
 func waveTwelveSetFailurePolicyEvents(t *testing.T, workingDirectory string, eventNames ...string) {
 	t.Helper()
 
@@ -445,28 +444,6 @@ func waveTwelveSetFailurePolicyEvents(t *testing.T, workingDirectory string, eve
 	}
 	if err := os.WriteFile(intentPath, []byte(strings.Join(keptLines, "\n")), 0o644); err != nil {
 		t.Fatal(err)
-	}
-	waveTwelveSignIntentAgain(t, workingDirectory)
-}
-
-// waveTwelveSignIntentAgain signs the edited contract: a run refuses a contract that was edited after it was signed.
-func waveTwelveSignIntentAgain(t *testing.T, workingDirectory string) {
-	t.Helper()
-
-	intentRepository := intakerepositories.NewIntentRepository(storage.NewLocalFileStore(filepath.Join(workingDirectory, ".forge")))
-	intent, err := intentRepository.FindIntent()
-	if err != nil {
-		t.Fatalf("could not read the edited contract: %v", err)
-	}
-	signature := *intent.Signature
-	intent.Signature = nil
-	signature.ContentHash, err = intake.NewIntentService(intentRepository, testutil.DiscardLogger()).IntentHash(intent)
-	if err != nil {
-		t.Fatalf("could not hash the edited contract: %v", err)
-	}
-	intent.Signature = &signature
-	if err := intentRepository.SaveIntent(intent); err != nil {
-		t.Fatalf("could not sign the edited contract: %v", err)
 	}
 }
 

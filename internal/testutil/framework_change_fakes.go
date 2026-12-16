@@ -15,6 +15,8 @@ type FakeFrameworkChangeService struct {
 	SignFramework string
 	Prompters     []types.Prompter // the prompter of every check, in order; nil means nobody could be asked
 	Announcements int
+	// DeployedFrameworks are the frameworks given to CheckFrameworkBeforeRun, in order.
+	DeployedFrameworks []string
 }
 
 // CheckFrameworkBeforeStage records the prompter and returns the fixed error.
@@ -24,6 +26,12 @@ func (service *FakeFrameworkChangeService) CheckFrameworkBeforeStage(_ context.C
 		return nil
 	}
 	return service.CheckError
+}
+
+// CheckFrameworkBeforeRun records the deployed framework; it is a check without a person.
+func (service *FakeFrameworkChangeService) CheckFrameworkBeforeRun(deployedFramework string) error {
+	service.DeployedFrameworks = append(service.DeployedFrameworks, deployedFramework)
+	return service.CheckFrameworkBeforeStage(context.Background(), nil)
 }
 
 // CheckSpecTarget returns the fixed error.

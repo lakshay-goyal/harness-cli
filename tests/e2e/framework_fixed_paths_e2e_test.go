@@ -240,6 +240,95 @@ func TestADeployedWorkflowStaysLiveAfterAConfigChangeWithTheRealBinary(t *testin
 	}
 }
 
+// D43: an old project runs on typescript. While its update is in the canary, the user signs the contract again for
+// crewai. The abort must bring the typescript version back, although there is no crewai product; its runs then say why
+// they stop.
+func TestAbortAfterSigningAgainRestoresTheOldFrameworkWithTheRealBinary(t *testing.T) {
+	workingDirectory := t.TempDir()
+	environment := append(waveSevenAcceptedProject(t, workingDirectory), "FORGE_DEPLOYER=fake")
+	waveEightScriptUnchangedRecheck(t, workingDirectory)
+	waveFiveRunExpecting(t, workingDirectory, environment, 0, "deploy")
+	waveEightMarkDeploymentLive(t, workingDirectory)
+	frameworkScriptUpdate(t, workingDirectory)
+	waveFiveRunExpecting(t, workingDirectory, environment, 0, "update", "also post to LinkedIn")
+
+	frameworkWriteConfig(t, workingDirectory, "crewai")
+	_, resumeErrors, _ := runForgeWithInputAndEnvironment(t, workingDirectory, "yes\n", environment, "resume")
+	if intentText := string(readForgeFile(t, workingDirectory, "intent.yaml")); !strings.Contains(intentText, "framework: crewai") {
+		t.Fatalf("the contract was not signed again for crewai: %s\n%s", resumeErrors, intentText)
+	}
+	waveFiveRunExpecting(t, workingDirectory, environment, 0, "update", "--abort")
+
+	deploymentText := string(readForgeFile(t, workingDirectory, filepath.Join("deploy", "deployment.json")))
+	if strings.Contains(deploymentText, "crewai") || strings.Contains(deploymentText, "undeployed_at") {
+		t.Errorf("deployment.json = %s, want the typescript version deployed", deploymentText)
+	}
+	_, runErrors, runExit := runForgeWithEnvironment(t, workingDirectory, environment, "runs", "start")
+	if runExit != 6 || !strings.Contains(runErrors, "the deployed workflow runs on typescript") {
+		t.Errorf("run: exit = %d, stderr = %q; want 6 and the deployed framework named", runExit, runErrors)
+	}
+}
+
+// D43: after a config change an approval of a waiting run is refused and stays pending; a reject still finishes the run.
+func TestApproveStopsAndRejectFinishesAfterAConfigChangeWithTheRealBinary(t *testing.T) {
+	workingDirectory := t.TempDir()
+	environment := waveTwelveDeployedProject(t, workingDirectory)
+	runID := frameworkWaitingRun(t, workingDirectory, environment)
+	frameworkWriteConfig(t, workingDirectory, "crewai")
+	failingEnvironment := waveTwelveWithFakeNode(environment, waveTwelveNodeScript(t, workingDirectory, waveTwelveOtherFailureCode))
+
+	_, approveErrors, approveExit := runForgeWithEnvironment(t, workingDirectory, failingEnvironment, "approve", runID)
+	approvalText := string(readForgeFile(t, workingDirectory, filepath.Join("approvals", runID+".json")))
+	if approveExit != 6 || !strings.Contains(approveErrors, "crewai") || !strings.Contains(approvalText, "pending") {
+		t.Errorf("approve: exit = %d, stderr = %q, approval = %s; want 6 and still pending", approveExit, approveErrors, approvalText)
+	}
+
+	rejectOutput, rejectErrors, rejectExit := runForgeWithEnvironment(t, workingDirectory, failingEnvironment, "reject", runID, "--reason", "not the right post")
+	if rejectExit != 0 || !strings.Contains(rejectOutput, "run failed") {
+		t.Errorf("reject: exit = %d, stdout = %q, stderr = %q; want the run finished", rejectExit, rejectOutput, rejectErrors)
+	}
+}
+
+// frameworkWaitingRun starts a live run whose fake node asks for one approval; it returns the run id.
+func frameworkWaitingRun(t *testing.T, workingDirectory string, environment []string) string {
+	t.Helper()
+
+	approvalFolder := filepath.Join(workingDirectory, ".forge", "approvals")
+	entry := `{"node_id":"approve_post","status":"pending","channel":"email","summary":"post","payload":null,"requested_at":"2026-12-10T10:00:00Z","timeout_at":"2026-12-11T10:00:00Z"}`
+	scriptText := "#!/bin/sh\nfor lastArgument; do :; done\nmkdir -p '" + approvalFolder + "'\n" +
+		`printf '{"schema_version":1,"run_id":"%s","entries":[` + entry + `]}' "$lastArgument" > '` + approvalFolder + `'/"$lastArgument".json` + "\nexit 3\n"
+	scriptPath := filepath.Join(workingDirectory, "fake-node-waiting.sh")
+	if err := os.WriteFile(scriptPath, []byte(scriptText), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	output, errorOutput, _ := runForgeWithEnvironment(t, workingDirectory, waveTwelveWithFakeNode(environment, scriptPath), "runs", "start")
+	match := waveSixWaitingRunPattern.FindStringSubmatch(output)
+	if match == nil {
+		t.Fatalf("no waiting run: stdout = %s, stderr = %s", output, errorOutput)
+	}
+	return match[1]
+}
+
+// A partial verify and an acceptance in a simulate phase that is already running start no phase; they stop too.
+func TestPartialVerifyAndResumedAcceptanceStopAfterAConfigChangeWithTheRealBinary(t *testing.T) {
+	workingDirectory := t.TempDir()
+	environment, runID := waveSixSimulatedProject(t, workingDirectory)
+	answersPath := waveFiveWriteAnswers(t, workingDirectory, "accept_answers.json", waveSixAnswersText("yes"))
+	if status := waveSevenPhaseStatus(t, workingDirectory, environment, "simulate"); status != "running" {
+		t.Fatalf("simulate is %s, want running", status)
+	}
+	frameworkWriteConfig(t, workingDirectory, "crewai")
+
+	for _, arguments := range [][]string{{"verify", "--node", "publish"}, {"verify", "--layer", "L1"}, {"accept", "--run", runID, "--answers", answersPath}} {
+		_, errorOutput, exitCode := runForgeWithEnvironment(t, workingDirectory, environment, arguments...)
+
+		if exitCode != 6 || !strings.Contains(errorOutput, "crewai") {
+			t.Errorf("forge %s: exit = %d, stderr = %q; want 6 and the framework named", strings.Join(arguments, " "), exitCode, errorOutput)
+		}
+	}
+	waveFiveRequireNoFile(t, filepath.Join(workingDirectory, ".forge", "acceptance", "labels.jsonl"))
+}
+
 // frameworkScriptUpdate scripts the architect and the builder of one update.
 func frameworkScriptUpdate(t *testing.T, workingDirectory string) {
 	t.Helper()

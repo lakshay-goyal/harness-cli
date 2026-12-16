@@ -515,7 +515,7 @@ func newDeployServiceFixture(t *testing.T) *deployServiceFixture {
 }
 
 // build makes the deploy service from the fixture on real repositories.
-func (fixture *deployServiceFixture) build() types.DeployService {
+func (fixture *deployServiceFixture) build() types.RestoringDeployService {
 	deploymentStore := fixture.deploymentStore
 	if deploymentStore == nil {
 		deploymentStore = fixture.forgeStore

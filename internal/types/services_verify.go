@@ -193,8 +193,10 @@ type VerifyDependencies struct {
 	TraceabilityService   TraceabilityService   // S47
 	ReportRepository      ReportRepository      // S21
 	HTMLWriter            VerifyHTMLWriter      // S50; nil = no HTML page
-	Clock                 func() time.Time
-	Logger                *slog.Logger
+	// FrameworkChangeService checks the framework of a partial run, which starts no phase; nil = no check.
+	FrameworkChangeService FrameworkChangeService
+	Clock                  func() time.Time
+	Logger                 *slog.Logger
 }
 
 // FixLoopOutcome is how the loop ended.
