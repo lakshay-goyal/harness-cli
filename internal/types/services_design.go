@@ -217,6 +217,9 @@ type DesignServiceDependencies struct {
 	Logger               *slog.Logger
 	Clock                func() time.Time
 	RandomSource         io.Reader // crypto/rand.Reader in production
+	// FrameworkChangeService refuses a pick when config.json names another framework than the signed contract; nil
+	// skips the check.
+	FrameworkChangeService FrameworkChangeService
 }
 
 // DesignInputs are the files the architect reads. A nil reference or gap list means "none recorded".

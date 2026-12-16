@@ -81,6 +81,9 @@ type FrameworkChangeService interface {
 	// CheckFrameworkBeforeStage compares config.json with the signed contract. When they differ it asks the prompter
 	// whether to sign again; a nil prompter means no person, and then it stops with ErrFrameworkMismatch.
 	CheckFrameworkBeforeStage(ctx context.Context, prompter Prompter) error
+	// CheckSpecTarget refuses a spec.yaml whose target is not the target of the signed contract. A missing or broken
+	// spec is not its business: the stage that needs the spec says so.
+	CheckSpecTarget() error
 	// FrameworkToSign returns the framework that signing this draft fixes.
 	FrameworkToSign(intent *intakemodels.IntentContract) (string, error)
 	// AnnounceFramework shows which framework the stage that just started works for.
@@ -100,6 +103,7 @@ type IntakeDependencies struct {
 	EventSink        EventSink            // S07 (EventLogService in production)
 	SavedAnswers     SavedAnswerService   // .forge/answers.json: answers reused by later interviews
 	Config           ProjectConfigService // .forge/config.json: login choices and answers checked before asking
+	SpecRepository   SpecRepository       // S05: only the FrameworkChangeService reads spec.yaml; nil skips that check
 }
 
 // IntakeSettings are plain values from wiring.

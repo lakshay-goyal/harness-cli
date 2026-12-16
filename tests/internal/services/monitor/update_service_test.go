@@ -40,6 +40,7 @@ func TestNewUpdateServiceWithNilDependencyReturnsMisconfigured(t *testing.T) {
 		{field: "SpecService", clear: func(dependencies *types.UpdateDependencies) { dependencies.SpecService = nil }},
 		{field: "DeploymentRepository", clear: func(dependencies *types.UpdateDependencies) { dependencies.DeploymentRepository = nil }},
 		{field: "DeployService", clear: func(dependencies *types.UpdateDependencies) { dependencies.DeployService = nil }},
+		{field: "FrameworkChangeService", clear: func(dependencies *types.UpdateDependencies) { dependencies.FrameworkChangeService = nil }},
 		{field: "VersionService", clear: func(dependencies *types.UpdateDependencies) { dependencies.VersionService = nil }},
 		{field: "VersionRepository", clear: func(dependencies *types.UpdateDependencies) { dependencies.VersionRepository = nil }},
 		{field: "SpecDiffService", clear: func(dependencies *types.UpdateDependencies) { dependencies.SpecDiffService = nil }},

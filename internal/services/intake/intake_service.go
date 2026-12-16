@@ -109,7 +109,8 @@ type intakeProgress struct {
 // RunIntake interviews the user about the goal and saves .forge/intent.yaml as an unsigned draft.
 func (service *intakeService) RunIntake(ctx context.Context, request requests.IntakeRequest, prompter types.Prompter) (*intakemodels.IntentContract, error) {
 	// 1. Check the input; the goal is used trimmed everywhere. The framework fixed at login cannot be changed here.
-	if err := service.guardIntakeRequest(request); err != nil {
+	request, err := PrepareIntakeRequest(service.dependencies.Config, request)
+	if err != nil {
 		return nil, err
 	}
 	goal := strings.TrimSpace(request.Goal)
@@ -1256,7 +1257,7 @@ func (service *intakeService) frameworkToSign(intent *intakemodels.IntentContrac
 	if err != nil {
 		return "", false, err
 	}
-	if config.Framework != "" {
+	if !IsBlank(config.Framework) {
 		framework, err = knownFramework(config.Framework)
 		return framework, true, err
 	}

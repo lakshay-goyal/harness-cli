@@ -116,3 +116,57 @@ func TestTargetHostingIsSelfHostedForN8nOnly(t *testing.T) {
 		t.Errorf("target = %+v, want n8n on n8n_self_hosted", saved.Target)
 	}
 }
+
+// m5: slot ids and framework names are read trimmed and lower-cased, and a refused request asks and saves nothing.
+func TestStartProjectRefusesTheFixedFrameworkInAnySpelling(t *testing.T) {
+	testCases := []struct {
+		name    string
+		request requests.IntakeRequest
+	}{
+		{"forget with spaces", requests.IntakeRequest{Goal: intakeTestGoal, ForgetAnswers: []string{" framework "}}},
+		{"forget in capitals", requests.IntakeRequest{Goal: intakeTestGoal, ForgetAnswers: []string{"FRAMEWORK"}}},
+		{"change in capitals", requests.IntakeRequest{Goal: intakeTestGoal,
+			ChangeAnswers: []requests.IntakeAnswerChange{{Slot: " Framework ", Answer: " PYTHON "}}}},
+	}
+	for _, testCase := range testCases {
+		t.Run(testCase.name, func(t *testing.T) {
+			harness := newFixedFrameworkHarness(t, "crewai")
+			configBefore := string(harness.fileBytes(t, "config.json"))
+
+			_, err := harness.runIntake(testCase.request)
+
+			if errorCodeOf(err) != "framework_is_fixed" {
+				t.Fatalf("err = %v, want framework_is_fixed", err)
+			}
+			if harness.prompter.askCount("framework") != 0 {
+				t.Error("the framework was asked")
+			}
+			harness.requireNoIntentFile(t)
+			if configAfter := string(harness.fileBytes(t, "config.json")); configAfter != configBefore {
+				t.Errorf("config.json changed to %s", configAfter)
+			}
+		})
+	}
+}
+
+// m5: naming the framework the project already has, in any spelling, asks nothing and records no decision.
+func TestStartProjectWithTheSameFrameworkInCapitalsAsksNothing(t *testing.T) {
+	harness := newFixedFrameworkHarness(t, "python")
+	request := requests.IntakeRequest{Goal: intakeTestGoal,
+		ChangeAnswers: []requests.IntakeAnswerChange{{Slot: " FRAMEWORK ", Answer: "PYTHON"}}}
+
+	intent, err := harness.runIntake(request)
+
+	requireNoError(t, err, "RunIntake")
+	if framework, frameworkErr := intake.FrameworkOf(intent); frameworkErr != nil || framework != "python" {
+		t.Errorf("framework = %q, err = %v; want python", framework, frameworkErr)
+	}
+	if harness.prompter.askCount("framework") != 0 {
+		t.Errorf("framework was asked %d times, want 0", harness.prompter.askCount("framework"))
+	}
+	for _, decision := range configProjectOf(t, harness).Decisions {
+		if decision.Slot == "framework" || decision.ID == "framework" {
+			t.Errorf("a framework decision was recorded: %+v", decision)
+		}
+	}
+}

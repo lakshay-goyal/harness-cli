@@ -6,8 +6,11 @@ import (
 	"testing"
 
 	"harness_cli/internal/apperrors/researcherrors"
+	"harness_cli/internal/apperrors/sharederrors"
 	"harness_cli/internal/models/researchmodels"
 	"harness_cli/internal/models/sharedmodels"
+	"harness_cli/internal/testutil"
+	"harness_cli/internal/types"
 )
 
 // n8nTarget and crewAITarget are the target before and after the user changed the framework.
@@ -117,4 +120,75 @@ func TestRunFacetsStartsAgainForAnotherFramework(t *testing.T) {
 	if saved.Target == nil || saved.Target.Framework != "crewai" || saved.IntentHash != researchFacetTestHash {
 		t.Errorf("facets.json is for %+v (%s), want the new contract", saved.Target, saved.IntentHash)
 	}
+}
+
+// M2: progress from before the target existed names no framework. It is used while its contract is the signed one, and
+// forgotten when the user signed again for another framework, so research never gets stuck on it.
+func TestRunFacetsWithProgressThatNamesNoFramework(t *testing.T) {
+	typeScriptTarget := &sharedmodels.ProductTarget{Framework: "typescript", Hosting: sharedmodels.HostingThisComputer}
+	testCases := []struct {
+		name         string
+		progressHash string
+		signedTarget *sharedmodels.ProductTarget
+		expectedRuns int
+	}{
+		{"signed again for n8n", researchFacetTestOtherHash, n8nTarget(), len(researchFacetTestOrder())},
+		{"an old python answer signed again for typescript", researchFacetTestOtherHash, typeScriptTarget, len(researchFacetTestOrder())},
+		{"the same old contract", researchFacetTestHash, nil, 0},
+	}
+	for _, testCase := range testCases {
+		t.Run(testCase.name, func(t *testing.T) {
+			fixture := newResearchFacetTestFixture()
+			progress := researchFacetPendingProgress()
+			progress.IntentHash = testCase.progressHash
+			for index := range progress.Facets {
+				progress.Facets[index].Status = researchmodels.FacetStatusAppended
+			}
+			researchFacetSeedProgress(t, fixture.memoryStore, progress)
+			intent := researchFacetSignedIntent()
+			intent.Target = testCase.signedTarget
+
+			_, err := fixture.service().RunFacets(context.Background(), intent)
+
+			requireNoError(t, err, "RunFacets")
+			if fixture.core.totalCalls() != testCase.expectedRuns {
+				t.Errorf("ran %d facets, want %d", fixture.core.totalCalls(), testCase.expectedRuns)
+			}
+		})
+	}
+}
+
+// m1: refreshing and deciding the gaps check the framework first. The refresh has nobody to ask; the decision has its
+// own person. Nothing is asked, paid or saved when the framework does not match.
+func TestGapStepsCheckTheFrameworkFirst(t *testing.T) {
+	mismatch := sharederrors.NewErrFrameworkMismatch("n8n", "crewai")
+	t.Run("refresh while research is running", func(t *testing.T) {
+		changeService := &testutil.FakeFrameworkChangeService{CheckError: mismatch}
+		harness := newGapTestHarness(t, gapTestOptions{frameworkChangeService: changeService})
+		harness.seedVerifiedClaims(t, "C1", "C2")
+
+		_, err := harness.service.LoadOrAnalyzeGaps(context.Background(), true)
+
+		if !errors.Is(err, mismatch) || len(harness.core.requests) != 0 {
+			t.Errorf("err = %v, researcher calls = %d; want the mismatch and none", err, len(harness.core.requests))
+		}
+		if len(changeService.Prompters) != 1 || changeService.Prompters[0] != nil {
+			t.Errorf("checked with %v, want once without a person", changeService.Prompters)
+		}
+	})
+	t.Run("decide", func(t *testing.T) {
+		changeService := &testutil.FakeFrameworkChangeService{CheckError: mismatch}
+		harness := newGapTestHarness(t, gapTestOptions{frameworkChangeService: changeService})
+		harness.seedSavedAnalysis(t, []researchmodels.Gap{})
+		prompter := newScriptedGapPrompter(map[string]string{})
+
+		err := harness.service.DecideGaps(prompter)
+
+		if !errors.Is(err, mismatch) || len(prompter.asked) != 0 {
+			t.Errorf("err = %v, questions = %d; want the mismatch and none", err, len(prompter.asked))
+		}
+		if len(changeService.Prompters) != 1 || changeService.Prompters[0] != types.Prompter(prompter) {
+			t.Errorf("checked with %v, want once with the person who decides", changeService.Prompters)
+		}
+	})
 }

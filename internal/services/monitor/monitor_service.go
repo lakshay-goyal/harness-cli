@@ -33,6 +33,7 @@ const (
 	monitorDriftRunIDHexLength = 12
 	monitorAlertKeyDateLayout  = "2006-01-02"
 	monitorFixturePathFormat   = "regressions/%s.json" // the path RegressionFixtureRepository saves to
+	monitorRefusedRunsNote     = "runs refused before they started: %d; the last one is %s: %s"
 	monitorMoreFailuresNote    = "%d more failed runs will be captured on the next check"
 	monitorUnreadableTrace     = "could not read the trace of run %s: %v" // llm_cost (E15) and judge_drift
 )
@@ -172,10 +173,27 @@ func (service *monitorService) CheckMonitors(ctx context.Context) (monitormodels
 		Checks:                checks,
 		NewRegressionFixtures: capture.newFixturePaths,
 		AlertsWritten:         alertsWritten,
-		Notes:                 capture.notes,
+		Notes:                 append(capture.notes, refusedRunNotes(runs)...),
 	}
 	service.logReport(report)
 	return report, monitorTrippedError(checks)
+}
+
+// refusedRunNotes is one note when runs were refused before they started, with the reason of the last one. No check
+// counts them: the workflow itself did not fail.
+func refusedRunNotes(runs []deploymodels.RunIndexEntry) []string {
+	refusedCount := 0
+	lastRefused := deploymodels.RunIndexEntry{}
+	for _, run := range runs {
+		if run.Status == deploymodels.RunStatusRefused {
+			refusedCount++
+			lastRefused = run
+		}
+	}
+	if refusedCount == 0 {
+		return []string{}
+	}
+	return []string{fmt.Sprintf(monitorRefusedRunsNote, refusedCount, lastRefused.RunID, lastRefused.Reason)}
 }
 
 // loadDeployment loads deploy/deployment.json and allows only a canary or live deployment (R01).

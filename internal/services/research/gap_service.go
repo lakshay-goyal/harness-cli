@@ -27,6 +27,7 @@ import (
 	"harness_cli/internal/models/researchmodels"
 	"harness_cli/internal/models/sharedmodels"
 	"harness_cli/internal/repositories/researchrepositories"
+	"harness_cli/internal/services/intake"
 	"harness_cli/internal/services/shared"
 	"harness_cli/internal/types"
 )
@@ -134,8 +135,9 @@ func (service *gapService) LoadOrAnalyzeGaps(ctx context.Context, refresh bool) 
 
 // runGapAnalysis is the story of one gap analysis: from the verified claims to the three saved files.
 func (service *gapService) runGapAnalysis(ctx context.Context) (types.GapAnalysis, error) {
-	// 1. Start the research phase unless it is already running (the pipeline started it); intake must have passed.
-	if err := service.startResearchForGapAnalysis(); err != nil {
+	// 1. Check the framework and start the research phase unless it is already running (the pipeline started it);
+	//    intake must have passed.
+	if err := service.startResearchForGapAnalysis(ctx); err != nil {
 		return types.GapAnalysis{}, service.logGapFailure("starting research for the gap analysis failed", err)
 	}
 	// 2. Keep only the claims research verified and that are still fresh; with none, block research (naming the
@@ -774,7 +776,11 @@ func (service *gapService) logGapAnalysisSaved(runID string, reference *research
 }
 
 // startResearchForGapAnalysis reads the state and starts research unless it is already running.
-func (service *gapService) startResearchForGapAnalysis() error {
+func (service *gapService) startResearchForGapAnalysis(ctx context.Context) error {
+	// Nobody can be asked here: another framework in config.json stops the analysis.
+	if err := intake.CheckFramework(ctx, service.dependencies.FrameworkChangeService, nil); err != nil {
+		return err
+	}
 	state, err := service.dependencies.PhaseService.CurrentState()
 	if err != nil {
 		return err
@@ -812,6 +818,10 @@ func (service *gapService) logGapFailure(message string, err error) error {
 
 // DecideGaps asks the user about every open gap and records the gaps_acknowledged gate.
 func (service *gapService) DecideGaps(prompter types.Prompter) error {
+	// Another framework in config.json is asked about first: the gaps are for the signed one.
+	if err := intake.CheckFramework(context.Background(), service.dependencies.FrameworkChangeService, prompter); err != nil {
+		return err
+	}
 	// 1. Load the saved gaps; without gaps.json there is nothing to decide.
 	gapList, err := service.loadGapsToDecide()
 	if err != nil {

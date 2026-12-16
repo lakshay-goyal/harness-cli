@@ -3,8 +3,10 @@ package design_test
 import (
 	"context"
 	"encoding/json"
+	"errors"
 	"testing"
 
+	"harness_cli/internal/apperrors/sharederrors"
 	"harness_cli/internal/models/designmodels"
 	"harness_cli/internal/models/sharedmodels"
 	"harness_cli/internal/repositories/intakerepositories"
@@ -70,4 +72,23 @@ func TestDesignRefusesResearchForAnotherFramework(t *testing.T) {
 			}
 		})
 	}
+}
+
+// m1: picking a variant checks the framework first, without a person, and picks nothing when it does not match.
+func TestPickVariantChecksTheFrameworkFirst(t *testing.T) {
+	harness := newDesignTestHarness(t)
+	designSaveThreeVariants(t, harness)
+	mismatch := sharederrors.NewErrFrameworkMismatch("n8n", "crewai")
+	changeService := &testutil.FakeFrameworkChangeService{CheckError: mismatch}
+	harness.frameworkChangeService = changeService
+
+	err := harness.newService().PickVariant(designmodels.VariantLetterB)
+
+	if !errors.Is(err, mismatch) {
+		t.Errorf("err = %v, want the mismatch", err)
+	}
+	if len(changeService.Prompters) != 1 || changeService.Prompters[0] != nil {
+		t.Errorf("checked with %v, want once without a person", changeService.Prompters)
+	}
+	designRequireNothingPicked(t, harness)
 }

@@ -25,6 +25,7 @@ import (
 	"harness_cli/internal/models/intakemodels"
 	"harness_cli/internal/models/sharedmodels"
 	"harness_cli/internal/repositories/researchrepositories"
+	"harness_cli/internal/services/intake"
 	"harness_cli/internal/services/shared"
 	"harness_cli/internal/types"
 )
@@ -81,24 +82,25 @@ const (
 
 // DesignServiceImpl is the default DesignService implementation.
 type DesignServiceImpl struct {
-	phaseService         types.PhaseService
-	intentService        types.IntentService
-	researchRepository   types.ResearchRepository
-	specService          types.SpecService
-	specRepository       types.SpecRepository
-	variantRepository    types.VariantRepository
-	profileService       types.ProfileService
-	coreAdapter          types.CoreAdapter
-	eventSink            types.EventSink
-	specLintService      types.SpecLintService
-	lintRules            []types.Rule
-	specReviewService    types.SpecReviewService
-	costService          types.CostService
-	designScoringService types.DesignScoringService
-	workingDirectory     string
-	logger               *slog.Logger
-	clock                func() time.Time
-	randomSource         io.Reader
+	phaseService           types.PhaseService
+	intentService          types.IntentService
+	researchRepository     types.ResearchRepository
+	specService            types.SpecService
+	specRepository         types.SpecRepository
+	variantRepository      types.VariantRepository
+	profileService         types.ProfileService
+	coreAdapter            types.CoreAdapter
+	eventSink              types.EventSink
+	specLintService        types.SpecLintService
+	lintRules              []types.Rule
+	specReviewService      types.SpecReviewService
+	costService            types.CostService
+	designScoringService   types.DesignScoringService
+	workingDirectory       string
+	logger                 *slog.Logger
+	clock                  func() time.Time
+	randomSource           io.Reader
+	frameworkChangeService types.FrameworkChangeService // nil skips the framework check
 }
 
 // designRun is what every variant of one design run shares.
@@ -130,24 +132,25 @@ type lintedProposal struct {
 // NewDesignService builds the design service.
 func NewDesignService(dependencies types.DesignServiceDependencies) types.DesignService {
 	return &DesignServiceImpl{
-		phaseService:         dependencies.PhaseService,
-		intentService:        dependencies.IntentService,
-		researchRepository:   dependencies.ResearchRepository,
-		specService:          dependencies.SpecService,
-		specRepository:       dependencies.SpecRepository,
-		variantRepository:    dependencies.VariantRepository,
-		profileService:       dependencies.ProfileService,
-		coreAdapter:          dependencies.CoreAdapter,
-		eventSink:            dependencies.EventSink,
-		specLintService:      dependencies.SpecLintService,
-		lintRules:            dependencies.LintRules,
-		specReviewService:    dependencies.SpecReviewService,
-		costService:          dependencies.CostService,
-		designScoringService: dependencies.DesignScoringService,
-		workingDirectory:     dependencies.WorkingDirectory,
-		logger:               dependencies.Logger,
-		clock:                dependencies.Clock,
-		randomSource:         dependencies.RandomSource,
+		phaseService:           dependencies.PhaseService,
+		intentService:          dependencies.IntentService,
+		researchRepository:     dependencies.ResearchRepository,
+		specService:            dependencies.SpecService,
+		specRepository:         dependencies.SpecRepository,
+		variantRepository:      dependencies.VariantRepository,
+		profileService:         dependencies.ProfileService,
+		coreAdapter:            dependencies.CoreAdapter,
+		eventSink:              dependencies.EventSink,
+		specLintService:        dependencies.SpecLintService,
+		lintRules:              dependencies.LintRules,
+		specReviewService:      dependencies.SpecReviewService,
+		costService:            dependencies.CostService,
+		designScoringService:   dependencies.DesignScoringService,
+		workingDirectory:       dependencies.WorkingDirectory,
+		logger:                 dependencies.Logger,
+		clock:                  dependencies.Clock,
+		randomSource:           dependencies.RandomSource,
+		frameworkChangeService: dependencies.FrameworkChangeService,
 	}
 }
 
@@ -237,9 +240,9 @@ func (service *DesignServiceImpl) RunDesign(ctx context.Context, count int, prom
 	if err != nil {
 		return outcome, err
 	}
-	// 6. Pick the answered letter. PickVariant runs every pick check again.
+	// 6. Pick the answered letter. pickVariant runs every pick check again.
 	pickedLetter := firstAnswerValue(answer)
-	if err := service.PickVariant(pickedLetter); err != nil {
+	if err := service.pickVariant(ctx, pickedLetter); err != nil {
 		return outcome, err
 	}
 	outcome.Picked = pickedLetter
@@ -248,8 +251,17 @@ func (service *DesignServiceImpl) RunDesign(ctx context.Context, count int, prom
 
 // PickVariant makes one checked variant the project's spec.yaml and passes the design phase (forge design pick).
 func (service *DesignServiceImpl) PickVariant(letter string) error {
+	return service.pickVariant(context.Background(), letter)
+}
+
+// pickVariant is the pick itself, with every check; RunDesign uses it too.
+func (service *DesignServiceImpl) pickVariant(ctx context.Context, letter string) error {
 	// 1. Check the letter.
 	if err := guardVariantLetter(letter); err != nil {
+		return err
+	}
+	// Nobody can be asked here: another framework in config.json stops the pick.
+	if err := intake.CheckFramework(ctx, service.frameworkChangeService, nil); err != nil {
 		return err
 	}
 	// 2. Load the whole variant: its four JSON files and its spec.

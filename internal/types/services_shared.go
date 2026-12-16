@@ -16,6 +16,13 @@ type Prompter interface {
 	Ask(question sharedmodels.Question) (sharedmodels.Answer, error)
 }
 
+// PersonPrompter is a Prompter that says whether a person reads its questions. A prompter without this method (an
+// answers file, defaults only, a simulated persona) never counts as a person, so it cannot sign a contract again.
+type PersonPrompter interface {
+	Prompter
+	AsksPerson() bool
+}
+
 // ObservedEventLogService is the event log plus one listener that sees every event as it is written. The forge
 // agent's terminal UI listens, so the user sees the tool calls the phase services' own agents make (ADR 0009).
 type ObservedEventLogService interface {

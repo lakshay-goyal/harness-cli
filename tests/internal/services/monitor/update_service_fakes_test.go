@@ -908,6 +908,7 @@ type updateTestKit struct {
 	shadow          *updateFakeShadowRunService
 	specDiffService *updateFakeSpecDiffService
 	deployService   *updateFakeDeployService
+	frameworkChange *testutil.FakeFrameworkChangeService // agrees unless a test changes it
 	versionService  *updateFakeVersionService
 	monitorService  *updateFakeMonitorService
 	liveProbe       *liveProbeFakeService // S77: always passed unless a test changes it
@@ -981,6 +982,7 @@ func (kit *updateTestKit) wireFakes() {
 	kit.specDiffService = newUpdateFakeSpecDiffService()
 	deploymentRepository := deployrepositories.NewDeploymentRepository(kit.forgeStore)
 	kit.deployService = &updateFakeDeployService{callOrder: &kit.callOrder, forgeStore: kit.forgeStore, deploymentRepository: deploymentRepository, specService: kit.liveSpecService}
+	kit.frameworkChange = &testutil.FakeFrameworkChangeService{}
 	kit.versionService = &updateFakeVersionService{callOrder: &kit.callOrder, forgeStore: kit.forgeStore, promoteDecision: deploymodels.PromotionDecision{Allowed: true}}
 	kit.monitorService = &updateFakeMonitorService{callOrder: &kit.callOrder, report: updateTestMonitorReport(monitormodels.MonitorStatusOK)}
 	kit.liveProbe = &liveProbeFakeService{callOrder: &kit.callOrder, record: liveProbeTestPassedRecord()}
@@ -992,6 +994,7 @@ func (kit *updateTestKit) wireFakes() {
 		SpecService:                 kit.liveSpecService,
 		DeploymentRepository:        deploymentRepository,
 		DeployService:               kit.deployService,
+		FrameworkChangeService:      kit.frameworkChange,
 		VersionService:              kit.versionService,
 		VersionRepository:           updateRecordingVersionRepository{VersionRepository: deployrepositories.NewVersionRepository(kit.forgeStore, kit.projectStore), callOrder: &kit.callOrder, readFileError: map[string]error{}},
 		SpecDiffService:             kit.specDiffService,

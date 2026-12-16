@@ -60,6 +60,7 @@ type RunRowDTO struct {
 	FinishedAt string `json:"finished_at"` // RFC 3339 UTC; "" while running
 	ErrorCode  string `json:"error_code"`
 	Canary     bool   `json:"canary"`
+	Reason     string `json:"reason,omitempty"` // why a refused run did not start; "" for every other status
 }
 
 // RunLogDTO is what `forge logs <run-id>` shows.

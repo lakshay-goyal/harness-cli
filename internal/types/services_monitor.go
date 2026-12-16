@@ -240,7 +240,8 @@ type UpdateDependencies struct {
 	PhaseService                PhaseService                // S03, live
 	SpecService                 SpecService                 // S05, live
 	DeploymentRepository        DeploymentRepository        // S51
-	DeployService               DeployService               // S51
+	DeployService               DeployService               // S51; it never checks the framework, so a restore is never refused
+	FrameworkChangeService      FrameworkChangeService      // refuses an update before live is touched
 	VersionService              VersionService              // S56
 	VersionRepository           VersionRepository           // S56 (FindLivePointer, FindVersionMeta)
 	SpecDiffService             SpecDiffService             // S52

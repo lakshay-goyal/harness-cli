@@ -113,7 +113,15 @@ func (toolbox *Toolbox) Run(ctx context.Context, call types.ToolCall, prompter t
 // checkFrameworkBeforeStage asks the person before a stage works for another framework than the one config.json names
 // now. Tools that only read or talk are not checked.
 func (toolbox *Toolbox) checkFrameworkBeforeStage(ctx context.Context, toolName string, prompter types.Prompter) error {
-	if toolbox.dependencies.FrameworkChangeService == nil || !shared.IsOneOf(toolName, stageToolNames()) {
+	if !shared.IsOneOf(toolName, stageToolNames()) {
+		return nil
+	}
+	return toolbox.checkFramework(ctx, prompter)
+}
+
+// checkFramework asks the person when config.json names another framework than the signed contract.
+func (toolbox *Toolbox) checkFramework(ctx context.Context, prompter types.Prompter) error {
+	if toolbox.dependencies.FrameworkChangeService == nil {
 		return nil
 	}
 	return toolbox.dependencies.FrameworkChangeService.CheckFrameworkBeforeStage(ctx, prompter)
