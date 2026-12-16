@@ -11,6 +11,7 @@ import (
 	"harness_cli/internal/models/designmodels"
 	"harness_cli/internal/models/intakemodels"
 	"harness_cli/internal/services/shared"
+	"harness_cli/internal/types"
 )
 
 // The exact reasons of S34 §4.8, plus two for spec parts §4.8 does not cover (node id, timeout duration).
@@ -35,6 +36,8 @@ const (
 	// UnsupportedEdgesName is the field name used when an edge problem belongs to no single node.
 	UnsupportedEdgesName   = "edges"
 	unsupportedTriggerName = "trigger"
+	// UnsupportedTimeZonePath is the spec path of a missing trigger time zone.
+	UnsupportedTimeZonePath = "trigger.tz"
 )
 
 // Retry mapping of S34 R19: S26's RetryPolicy limits, the fixed delays every node gets and the retry.on values.
@@ -63,9 +66,10 @@ const (
 
 // Check on_fail values of S34 R21: stop or route(<direct successor>).
 const (
-	checkOnFailStop        = "stop"
-	checkOnFailRoutePrefix = "route("
-	checkOnFailRouteSuffix = ")"
+	// OnFailStop is the on_fail text that ends the run when the check fails.
+	OnFailStop        = "stop"
+	onFailRoutePrefix = "route("
+	onFailRouteSuffix = ")"
 )
 
 // LLM prompt files of S34 §4.6: prompts/<id>.md, with a placeholder line when the spec has no prompt text.
@@ -153,8 +157,8 @@ type typeScriptTrigger struct {
 
 // buildNodeDefinition checks one node and returns its canonical definition JSON.
 func buildNodeDefinition(spec *designmodels.WorkflowSpec, node designmodels.SpecNode, runPositions map[string]int) (string, error) {
-	if !NodeIDPattern.MatchString(node.ID) {
-		return "", builderrors.NewErrCompileSpecUnsupported(node.ID, "id", unsupportedNodeIDReason)
+	if err := checkNodeID(node); err != nil {
+		return "", err
 	}
 	definition := typeScriptNodeDefinition{
 		ID:           node.ID,
@@ -185,6 +189,14 @@ func buildNodeDefinition(spec *designmodels.WorkflowSpec, node designmodels.Spec
 	return shared.JSONText(definition), nil
 }
 
+// checkNodeID refuses an id that cannot be a folder name and a code name.
+func checkNodeID(node designmodels.SpecNode) error {
+	if NodeIDPattern.MatchString(node.ID) {
+		return nil
+	}
+	return builderrors.NewErrCompileSpecUnsupported(node.ID, "id", unsupportedNodeIDReason)
+}
+
 // fillConnector sets connector and operation from uses.
 func fillConnector(definition *typeScriptNodeDefinition, node designmodels.SpecNode) error {
 	if strings.TrimSpace(node.Uses) == "" {
@@ -202,8 +214,8 @@ func fillConnector(definition *typeScriptNodeDefinition, node designmodels.SpecN
 // fillInputsAndKey maps the input bindings and the idempotency key.
 func fillInputsAndKey(definition *typeScriptNodeDefinition, node designmodels.SpecNode, runPositions map[string]int) error {
 	definition.Inputs = map[string]typeScriptInputBinding{}
-	for inputName, bindingText := range node.In {
-		binding, err := parseInputBinding(node, bindingText, runPositions)
+	for _, inputName := range SortedInputNames(node) {
+		binding, err := parseInputBinding(node, node.In[inputName], runPositions)
 		if err != nil {
 			return err
 		}
@@ -273,7 +285,12 @@ func parseInputBinding(node designmodels.SpecNode, bindingText string, runPositi
 }
 
 // runsBefore reports whether the earlier node exists and comes before the later node in the run order.
+// Nil positions mean the edges are broken and there is no run order: the edge problem is reported on its own, so
+// nothing more is refused here.
 func runsBefore(earlierNodeID string, laterNodeID string, runPositions map[string]int) bool {
+	if runPositions == nil {
+		return true
+	}
 	earlierPosition, earlierExists := runPositions[earlierNodeID]
 	return earlierExists && earlierPosition < runPositions[laterNodeID]
 }
@@ -327,12 +344,12 @@ func mapRetryPolicy(node designmodels.SpecNode) (typeScriptRetryPolicy, error) {
 	if node.Retry == nil {
 		return retryPolicy, nil
 	}
-	if node.Retry.Max > maxNodeRetries {
-		return typeScriptRetryPolicy{}, builderrors.NewErrCompileSpecUnsupported(node.ID, "retry", unsupportedRetryMaxReason)
+	if err := checkRetryMax(node); err != nil {
+		return typeScriptRetryPolicy{}, err
 	}
 	for _, retryOn := range node.Retry.On {
-		if !isRetryableCondition(retryOn) {
-			return typeScriptRetryPolicy{}, builderrors.NewErrCompileSpecUnsupported(node.ID, "retry", fmt.Sprintf(unsupportedRetryOnReason, retryOn))
+		if err := checkRetryOn(node, retryOn); err != nil {
+			return typeScriptRetryPolicy{}, err
 		}
 	}
 	if len(node.Retry.On) > 0 {
@@ -342,6 +359,22 @@ func mapRetryPolicy(node designmodels.SpecNode) (typeScriptRetryPolicy, error) {
 	retryPolicy.Backoff = TextOrDefault(node.Retry.Backoff, designmodels.RetryBackoffExponential)
 	retryPolicy.RespectRetryAfter = node.Retry.RespectRetryAfter
 	return retryPolicy, nil
+}
+
+// checkRetryMax refuses more retries than the runtime allows.
+func checkRetryMax(node designmodels.SpecNode) error {
+	if node.Retry.Max > maxNodeRetries {
+		return builderrors.NewErrCompileSpecUnsupported(node.ID, "retry", unsupportedRetryMaxReason)
+	}
+	return nil
+}
+
+// checkRetryOn refuses a retry.on entry the runtime cannot recognise.
+func checkRetryOn(node designmodels.SpecNode, retryOn string) error {
+	if !isRetryableCondition(retryOn) {
+		return builderrors.NewErrCompileSpecUnsupported(node.ID, "retry", fmt.Sprintf(unsupportedRetryOnReason, retryOn))
+	}
+	return nil
 }
 
 // isRetryableCondition reports whether a retry.on entry is 429, 5xx, timeout or a status from 500 to 599.
@@ -370,7 +403,7 @@ func durationMilliseconds(nodeID string, field string, durationText string, defa
 
 // OrderNodes sorts the nodes over the edges with Kahn's method; ties go to the node that comes first in the spec.
 func OrderNodes(spec *designmodels.WorkflowSpec) ([]designmodels.SpecNode, error) {
-	if err := checkEdgeNodesExist(spec); err != nil {
+	if err := FirstRefusal(findUnknownEdgeNodes(spec)); err != nil {
 		return nil, err
 	}
 	incomingEdgeCount := map[string]int{}
@@ -396,20 +429,23 @@ func OrderNodes(spec *designmodels.WorkflowSpec) ([]designmodels.SpecNode, error
 	return orderedNodes, nil
 }
 
-// checkEdgeNodesExist returns the unsupported error of the first edge end that names no node.
-func checkEdgeNodesExist(spec *designmodels.WorkflowSpec) error {
+// findUnknownEdgeNodes lists every edge end that names no node.
+func findUnknownEdgeNodes(spec *designmodels.WorkflowSpec) []types.UnsupportedSpecPart {
 	knownNodes := map[string]bool{}
 	for _, node := range spec.Nodes {
 		knownNodes[node.ID] = true
 	}
-	for _, edge := range spec.Edges {
+	parts := []types.UnsupportedSpecPart{}
+	for edgeIndex, edge := range spec.Edges {
 		for _, edgeEnd := range edge {
-			if !knownNodes[edgeEnd] {
-				return builderrors.NewErrCompileSpecUnsupported(UnsupportedEdgesName, UnsupportedEdgesName, fmt.Sprintf(unsupportedUnknownEdgeNodeReason, edgeEnd))
+			if knownNodes[edgeEnd] {
+				continue
 			}
+			refusal := builderrors.NewErrCompileSpecUnsupported(UnsupportedEdgesName, UnsupportedEdgesName, fmt.Sprintf(unsupportedUnknownEdgeNodeReason, edgeEnd))
+			parts = AppendRefusal(parts, fmt.Sprintf("%s[%d]", UnsupportedEdgesName, edgeIndex), refusal)
 		}
 	}
-	return nil
+	return parts
 }
 
 // firstReadyNodeIndex returns the index of the first unplaced node with no incoming edge left, or -1.
@@ -436,16 +472,23 @@ func unplacedNodeList(nodes []designmodels.SpecNode, placed map[string]bool) str
 // checkOnFail accepts a blank on_fail, stop, or route(<id>) where <id> is a direct successor of the check.
 func checkOnFail(spec *designmodels.WorkflowSpec, node designmodels.SpecNode) error {
 	onFail := strings.TrimSpace(node.OnFail)
-	if onFail == "" || onFail == checkOnFailStop {
+	if onFail == "" || onFail == OnFailStop {
 		return nil
 	}
-	if strings.HasPrefix(onFail, checkOnFailRoutePrefix) && strings.HasSuffix(onFail, checkOnFailRouteSuffix) {
-		routeTarget := strings.TrimSuffix(strings.TrimPrefix(onFail, checkOnFailRoutePrefix), checkOnFailRouteSuffix)
-		if isDirectSuccessor(spec, node.ID, routeTarget) {
-			return nil
-		}
+	if routeTarget, isRoute := OnFailRouteTarget(onFail); isRoute && isDirectSuccessor(spec, node.ID, routeTarget) {
+		return nil
 	}
 	return builderrors.NewErrCompileSpecUnsupported(node.ID, "on_fail", unsupportedOnFailReason)
+}
+
+// OnFailRouteTarget returns the node id of an on_fail text route(<id>); false means the text is not a route.
+func OnFailRouteTarget(onFail string) (string, bool) {
+	trimmedText := strings.TrimSpace(onFail)
+	if !strings.HasPrefix(trimmedText, onFailRoutePrefix) || !strings.HasSuffix(trimmedText, onFailRouteSuffix) {
+		return "", false
+	}
+	routeTarget := strings.TrimSuffix(strings.TrimPrefix(trimmedText, onFailRoutePrefix), onFailRouteSuffix)
+	return routeTarget, strings.TrimSpace(routeTarget) != ""
 }
 
 // isDirectSuccessor reports whether an edge goes from one node straight to the other.

@@ -38,8 +38,8 @@ var (
 func buildSchemaOutputs(spec *designmodels.WorkflowSpec) (string, string, error) {
 	schemaNames := shared.SortedSchemaNames(spec.Schemas)
 	for _, schemaName := range schemaNames {
-		if !typeScriptSchemaNamePattern.MatchString(schemaName) {
-			return "", "", builderrors.NewErrCompileSpecUnsupported(unsupportedSchemasName, schemaName, unsupportedSchemaNameReason)
+		if err := checkSchemaName(schemaName); err != nil {
+			return "", "", err
 		}
 	}
 	jsonSchemas := map[string]types.TypeScriptJSONSchema{}
@@ -51,6 +51,19 @@ func buildSchemaOutputs(spec *designmodels.WorkflowSpec) (string, string, error)
 		return "", "", builderrors.NewErrRenderingTemplate("src/schemas.ts", err)
 	}
 	return renderSchemaTypes(spec.Schemas), string(schemasJSON), nil
+}
+
+// IsSchemaTypeName says whether a schema name can be a type name: a capital letter, then letters, digits and _.
+func IsSchemaTypeName(schemaName string) bool {
+	return typeScriptSchemaNamePattern.MatchString(schemaName)
+}
+
+// checkSchemaName stops a schema whose name is not a TypeScript type name.
+func checkSchemaName(schemaName string) error {
+	if IsSchemaTypeName(schemaName) {
+		return nil
+	}
+	return builderrors.NewErrCompileSpecUnsupported(unsupportedSchemasName, schemaName, unsupportedSchemaNameReason)
 }
 
 // checkLLMOutputSchema stops an llm node whose output schema is missing or not an object.

@@ -25,6 +25,7 @@ The `domain-model` skill keeps this file up to date.
 | **Autonomy level** | `L0` draft only · `L1` approve each send · `L2` approve the first N runs · `L3` automatic with monitors. Set in the Intent Contract. | Ladder layer; lint rule id |
 | **Ladder layer** | One of the verification layers `L0` spec lint · `L1` node contract tests and LLM-node evals · `L2` edge/integration · `L3` simulation · `L4` intent conformance · `L5` production canary. | Autonomy level |
 | **Lint rule** | One L0 check with id `L0-01…`, one file in `internal/services/lintrules/`. | Ladder layer L0 |
+| **Build check** | What a compile target says about a design before anything is built: `CheckSpec` lists every part it cannot build. Lint rule `L0-17` and the build both use it. | a build; the load check (`--check`) of a built project |
 | **Traceability matrix** | `traceability.json`: every success criterion mapped to nodes and tests. | a test manifest |
 | **Canary** | The first N production runs, at the contract's canary autonomy level, watched by monitors before the `canary_slo` gate. | Simulation |
 | **Simulation** | A full run on a virtual clock where every `external_write` goes to the ledger. | Canary |

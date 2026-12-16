@@ -55,6 +55,15 @@ type compileFakeTarget struct {
 // Name returns the target's name.
 func (target *compileFakeTarget) Name() string { return target.name }
 
+// CheckSpec reports the refusal Compile is going to return, as every real target does.
+func (target *compileFakeTarget) CheckSpec(spec *designmodels.WorkflowSpec, intent *intakemodels.IntentContract) []designmodels.SpecValidationProblem {
+	var unsupportedError *builderrors.ErrCompileSpecUnsupported
+	if errors.As(target.err, &unsupportedError) {
+		return []designmodels.SpecValidationProblem{{Path: unsupportedError.Field, Message: unsupportedError.Error()}}
+	}
+	return nil
+}
+
 // Compile records what it got, writes src/main.ts and returns a result for the x_posting spec.
 func (target *compileFakeTarget) Compile(spec *designmodels.WorkflowSpec, intent *intakemodels.IntentContract, out types.FileStore) (buildmodels.CompileResult, error) {
 	target.calls++

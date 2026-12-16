@@ -72,6 +72,26 @@ func (e *ErrCompileSpecUnsupported) Error() string {
 func (e *ErrCompileSpecUnsupported) ExitCode() int     { return sharederrors.ExitCodeInvalidInput }
 func (e *ErrCompileSpecUnsupported) ErrorCode() string { return "compile_spec_unsupported" }
 
+// ErrBuildCheckMissedRefusal means the build refused a design that the build check had accepted. The two must always
+// agree, so this is a mistake in Forge and not in the design.
+type ErrBuildCheckMissedRefusal struct {
+	Target string
+	Err    error
+}
+
+// NewErrBuildCheckMissedRefusal creates an ErrBuildCheckMissedRefusal.
+func NewErrBuildCheckMissedRefusal(target string, err error) error {
+	return &ErrBuildCheckMissedRefusal{Target: target, Err: err}
+}
+
+func (e *ErrBuildCheckMissedRefusal) Error() string {
+	return fmt.Sprintf("this is a Forge bug, do not edit the design: the build check (L0-17) accepted it for %s, but the build refused it: %v", e.Target, e.Err)
+}
+
+func (e *ErrBuildCheckMissedRefusal) Unwrap() error     { return e.Err }
+func (e *ErrBuildCheckMissedRefusal) ExitCode() int     { return sharederrors.ExitCodeInternalError }
+func (e *ErrBuildCheckMissedRefusal) ErrorCode() string { return "build_check_missed_refusal" }
+
 // ErrRenderingTemplate means a compile template could not be read, parsed or rendered,
 // or two templates would write the same output file.
 type ErrRenderingTemplate struct {

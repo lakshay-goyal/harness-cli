@@ -423,3 +423,88 @@ func TestBuildRefusalOfADesignThatFailedTheCheckIsNotAForgeBug(t *testing.T) {
 		t.Errorf("expected the plain refusal, got %v", checkError)
 	}
 }
+
+// 012 slice 8: an on_fail text with no known form is refused by n8n on every kind of node, because n8n would drop the
+// instruction without a word; the forms with a meaning stay accepted.
+func TestN8nCheckSpecRefusesAnOnFailTextItWouldDrop(t *testing.T) {
+	target := oneCheckAllTargets(t)[intakemodels.FrameworkN8n]
+	testCases := []struct {
+		onFail        string
+		expectedPaths []string
+	}{
+		{onFail: "", expectedPaths: []string{}},
+		{onFail: "stop", expectedPaths: []string{}},
+		{onFail: "route(approve)", expectedPaths: []string{}},
+		{onFail: "tell the owner", expectedPaths: []string{"nodes[1].on_fail", "nodes[2].on_fail"}},
+		{onFail: "route()", expectedPaths: []string{"nodes[1].on_fail", "nodes[2].on_fail"}},
+	}
+	for _, testCase := range testCases {
+		t.Run(testCase.onFail, func(t *testing.T) {
+			spec := newXPostingCompileSpec()
+			spec.Nodes[1].OnFail = testCase.onFail // the llm node
+			spec.Nodes[2].OnFail = testCase.onFail // the check node
+
+			paths := oneCheckPaths(target.CheckSpec(spec, testutil.NewXPostingIntent()))
+
+			if !reflect.DeepEqual(paths, testCase.expectedPaths) {
+				t.Errorf("expected problems at %q, got %q", testCase.expectedPaths, paths)
+			}
+		})
+	}
+}
+
+// 012 slice 8: forge build compiles TypeScript first for every framework, so the TypeScript problems are reported too,
+// and a part both targets refuse is reported once.
+func TestCheckSpecForFrameworkAddsTheTypeScriptProblemsOnce(t *testing.T) {
+	shared := designmodels.SpecValidationProblem{Path: "nodes[2].on_fail", Message: "n8n says no"}
+	fixture := newCompileServiceFixture()
+	fixture.targets = []types.CompileTarget{
+		&oneCheckFakeTarget{name: "n8n", problems: []designmodels.SpecValidationProblem{shared}},
+		&oneCheckFakeTarget{name: "typescript", problems: []designmodels.SpecValidationProblem{
+			{Path: "nodes[2].on_fail", Message: "typescript says no"}, {Path: "schemas.digest", Message: "bad name"},
+		}},
+	}
+	checker, isChecker := fixture.build(t).(types.SpecBuildChecker)
+	if !isChecker {
+		t.Fatal("expected the compile service to be the build check")
+	}
+
+	problems, err := checker.CheckSpecForFramework("n8n", newXPostingCompileSpec(), testutil.NewXPostingIntent())
+
+	expectedProblems := []designmodels.SpecValidationProblem{shared, {Path: "schemas.digest", Message: "bad name"}}
+	if err != nil || !reflect.DeepEqual(problems, expectedProblems) {
+		t.Errorf("expected %+v, got %+v and %v", expectedProblems, problems, err)
+	}
+}
+
+// 012 slice 8: the real build says "Forge bug" only for a refusal the check missed, never for a disk error or a
+// missing Node.
+func TestCompileCallsOnlyAMissedRefusalAForgeBug(t *testing.T) {
+	missedRefusal := builderrors.NewErrCompileSpecUnsupported("guard", "on_fail", "on_fail must be stop")
+	testCases := []struct {
+		name         string
+		compileError error
+		nodeError    error
+		isForgeBug   bool
+	}{
+		{name: "missed refusal", compileError: missedRefusal, isForgeBug: true},
+		{name: "disk error", compileError: errors.New("no space left on device")},
+		{name: "missing node", nodeError: errors.New("node: command not found")},
+	}
+	for _, testCase := range testCases {
+		t.Run(testCase.name, func(t *testing.T) {
+			fixture := newCompileServiceFixture()
+			fixture.targets = []types.CompileTarget{&oneCheckFakeTarget{name: "typescript", compileError: testCase.compileError}}
+			fixture.nodeRunner.versionError = testCase.nodeError
+
+			_, err := fixture.build(t).Compile(context.Background(), "typescript", "")
+
+			if err == nil || strings.Contains(err.Error(), "Forge bug") != testCase.isForgeBug {
+				t.Errorf("expected a Forge bug text: %v, got %v", testCase.isForgeBug, err)
+			}
+			if testCase.isForgeBug && !errors.Is(err, missedRefusal) {
+				t.Errorf("expected the error to keep the refusal, got %v", err)
+			}
+		})
+	}
+}
