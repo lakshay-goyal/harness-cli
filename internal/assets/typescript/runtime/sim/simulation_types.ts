@@ -87,6 +87,7 @@ export interface FaultRule {
   fire?: number;
   call?: number;
   fromFire?: number; // the rule hits no fire before this one
+  skipUnsafeWrites?: boolean; // kill only: take the first call from `call` on that is not a write with replay "unsafe"
   connector?: string;
   operation?: string;
   retryAfterSeconds?: number;
@@ -156,6 +157,8 @@ export interface FailureFault {
   connector: string;
   operation: string;
   message: string;
+  replay?: "unsafe"; // kill only: the write it hit, which the restarted fire refused to send again
+  idempotency_key?: string;
 }
 
 /** One failed fire in summary.json. */

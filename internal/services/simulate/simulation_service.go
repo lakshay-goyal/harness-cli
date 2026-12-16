@@ -11,6 +11,7 @@ import (
 	"io/fs"
 	"log/slog"
 	"path/filepath"
+	"slices"
 	"strconv"
 	"strings"
 	"time"
@@ -50,6 +51,7 @@ const (
 	simulationSpecPathForDefault          = ""
 	outdatedProjectNote                   = `the built project is older than this version of Forge and does not know its fault plan; run "forge build" again, then simulate again`
 	untriedFaultsNote                     = "the faults 429 (too many requests) and timeout were not tried, because the time window has only one run; use a longer window to try them"
+	untriedFaultsAndKillNote              = "the faults 429 (too many requests), timeout and kill were not tried, because the time window has only one run and that run had no safe call left for the kill; use a longer window to try them"
 )
 
 type simulationService struct {
@@ -164,9 +166,6 @@ func (service *simulationService) runSimulation(ctx context.Context, request req
 	harnessResult, runError := harness.result, harness.runError
 	// 7. Judge what the harness did and wrote: layer status, assertions and timeline.
 	run := service.newSimulationRun(request, runID, window, faultPlanPath)
-	if request.Faults {
-		run.UntriedFaults = UntriedFaultKinds(countSimulationPlannedFires(spec.Trigger, window))
-	}
 	assertionInputs := simulationAssertionInputs{spec: spec, intent: intent, window: window, notifyConnector: findNotifyConnector(spec, intent), secretValues: harness.secretValues}
 	service.judgeHarnessRun(run, harnessResult, runError, assertionInputs)
 	// 8. Save the run (result.json, then latest.json) and log how it went.
@@ -384,40 +383,41 @@ func (service *simulationService) judgeHarnessRun(run *verifymodels.SimulationRu
 		run.Layer = buildSimulationProblemLayer(run, sharedmodels.CheckStatusErrorInfra, outputsNote)
 		return
 	}
-	secretTexts := secretTextsInJSON(inputs.secretValues)
+	secretTexts := build.SecretTextsInJSON(inputs.secretValues)
 	hideSecretsInSummary(&outputs.Summary, secretTexts)
 	run.Timeline = buildSimulationTimeline(outputs.Ledger, inputs.window, secretTexts)
 	if summaryNote := describeSummaryProblem(outputs.Summary, harnessResult.ExitCode); summaryNote != "" {
 		run.Layer = buildSimulationProblemLayer(run, sharedmodels.CheckStatusErrorInfra, summaryNote)
 		return
 	}
+	run.UntriedFaults = findUntriedFaults(run, outputs.Summary, inputs)
 	inputs.outputs = outputs
 	run.Assertions = buildLedgerAssertions(inputs)
 	hideSecretsInAssertions(run.Assertions, secretTexts)
 	run.Layer = buildAssertionLayer(run, outputs, inputs)
 }
 
-// secretTextsInJSON returns the .env values plus the form each one has inside a JSON string (a quote is written as \"),
-// because ledger payloads are shown as JSON.
-func secretTextsInJSON(secretValues []string) []string {
-	secretTexts := append([]string{}, secretValues...)
-	for _, secretValue := range secretValues {
-		var encodedValue bytes.Buffer
-		encoder := json.NewEncoder(&encodedValue)
-		encoder.SetEscapeHTML(false)
-		if err := encoder.Encode(secretValue); err != nil {
-			continue // a string always encodes; the plain value is in the list already
-		}
-		quotedValue := strings.TrimSuffix(encodedValue.String(), "\n")
-		secretTexts = append(secretTexts, quotedValue[1:len(quotedValue)-1])
+// findUntriedFaults lists the fault kinds a finished run with faults did not try. The plan leaves some out when the
+// window has only one run. The kill is missing too when that run had no call at which it could be tried: every call
+// from the planned one on was a write with replay "unsafe", or there was none (D41).
+func findUntriedFaults(run *verifymodels.SimulationRun, summary verifymodels.SimulationSummary, inputs simulationAssertionInputs) []string {
+	if !run.Faults {
+		return nil
 	}
-	return secretTexts
+	untriedFaults := UntriedFaultKinds(countSimulationPlannedFires(inputs.spec.Trigger, inputs.window))
+	if len(untriedFaults) > 0 && summary.FaultsInjected[verifymodels.FaultKindKill] == 0 {
+		untriedFaults = append(untriedFaults, verifymodels.FaultKindKill)
+	}
+	return untriedFaults
 }
 
 // hideSecretsInSummary hides .env values in the summary's error and in every text of its failures, because they are
 // printed and saved in result.json, state.json and audit.jsonl.
 func hideSecretsInSummary(summary *verifymodels.SimulationSummary, secretTexts []string) {
 	summary.Error = build.RedactSecretValues(summary.Error, secretTexts)
+	for index, duplicateKey := range summary.Ledger.DuplicateKeys {
+		summary.Ledger.DuplicateKeys[index] = build.RedactSecretValues(duplicateKey, secretTexts)
+	}
 	for index := range summary.Failures {
 		failure := &summary.Failures[index]
 		failure.FireRunID = build.RedactSecretValues(failure.FireRunID, secretTexts)
@@ -427,6 +427,9 @@ func hideSecretsInSummary(summary *verifymodels.SimulationSummary, secretTexts [
 		failure.ErrorCode = build.RedactSecretValues(failure.ErrorCode, secretTexts)
 		if failure.Fault != nil {
 			failure.Fault.NodeID = build.RedactSecretValues(failure.Fault.NodeID, secretTexts)
+			failure.Fault.Connector = build.RedactSecretValues(failure.Fault.Connector, secretTexts)
+			failure.Fault.Operation = build.RedactSecretValues(failure.Fault.Operation, secretTexts)
+			failure.Fault.IdempotencyKey = build.RedactSecretValues(failure.Fault.IdempotencyKey, secretTexts)
 			failure.Fault.Message = build.RedactSecretValues(failure.Fault.Message, secretTexts)
 		}
 	}
@@ -535,7 +538,7 @@ func buildSimulationProblemLayer(run *verifymodels.SimulationRun, status sharedm
 	return verifymodels.LayerResult{
 		Status:     status,
 		Simulation: &verifymodels.SimulationResult{RunID: run.RunID, Window: run.Window},
-		Notes:      append(simulationRunNotes(run), note),
+		Notes:      []string{simulationSettingsNote(run), note},
 	}
 }
 
@@ -544,7 +547,7 @@ func buildAssertionLayer(run *verifymodels.SimulationRun, outputs *verifymodels.
 	statuses := []sharedmodels.CheckStatus{}
 	failures := []sharedmodels.CheckFailure{}
 	criteria := []verifymodels.CriterionResult{}
-	notes := simulationRunNotes(run)
+	notes := []string{simulationSettingsNote(run)}
 	for _, assertion := range run.Assertions {
 		statuses = append(statuses, assertion.Status)
 		if assertion.Status == sharedmodels.CheckStatusFail {
@@ -564,7 +567,7 @@ func buildAssertionLayer(run *verifymodels.SimulationRun, outputs *verifymodels.
 			Ledger: buildSimulationMetrics(outputs, inputs.notifyConnector, inputs.window),
 		},
 		Criteria: criteria,
-		Notes:    notes,
+		Notes:    append(notes, untriedFaultsNotes(run.UntriedFaults)...),
 	}
 }
 
@@ -576,13 +579,16 @@ func simulationCriterionNote(assertion verifymodels.LedgerAssertionResult) strin
 	return assertion.Observed
 }
 
-// simulationRunNotes is the settings note and, for a window with one fire, which faults were not tried.
-func simulationRunNotes(run *verifymodels.SimulationRun) []string {
-	notes := []string{simulationSettingsNote(run)}
-	if len(run.UntriedFaults) > 0 {
-		notes = append(notes, untriedFaultsNote)
+// untriedFaultsNotes is the note about the faults that were not tried, or nothing when all were. It comes last, because
+// the first note after the settings explains the status in the error line.
+func untriedFaultsNotes(untriedFaults []string) []string {
+	if len(untriedFaults) == 0 {
+		return nil
 	}
-	return notes
+	if slices.Contains(untriedFaults, verifymodels.FaultKindKill) {
+		return []string{untriedFaultsAndKillNote}
+	}
+	return []string{untriedFaultsNote}
 }
 
 // simulationSettingsNote is "zone <name> · seed <n> · faults on|off".
