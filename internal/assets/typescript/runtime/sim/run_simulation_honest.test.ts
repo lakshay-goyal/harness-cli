@@ -12,6 +12,8 @@ import { createFixtureConnectorClient } from "../connector_client.ts";
 import { EffectGate } from "../effect_gate.ts";
 import { IdempotencyStore } from "../idempotency_store.ts";
 import { createFixtureLlmClient } from "../llm_client.ts";
+import { withRetry } from "../retry.ts";
+import type { RetryPolicy } from "../retry.ts";
 import { emptyFaultPlan } from "./fault_plan.ts";
 import type { FaultPlan, FaultRule } from "./fault_plan.ts";
 import { runSimulation, runSimulationFromArguments } from "./run_simulation.ts";
@@ -141,12 +143,15 @@ test("one failed planned run among 24 still fails the simulation", async () => {
   assert.deepEqual(summary.fires, { planned: 24, succeeded: 23, failed: 1, waiting_approval: 0 });
 });
 
-// T2 (S06-045): failures only in runs with an injected fault keep exit 0 and "completed", and each failure says a fault was injected.
+// T2 (S06-045): failures only in runs with an injected fault keep exit 0 and "completed", and each failure says a fault
+// was injected. The first run makes no call, so it gets no fault and works: a simulation needs one run that works (D34).
 test("failures only in runs with injected faults still complete with exit 0", async () => {
   const project = honestNewProject();
   const faultRule: FaultRule = { kind: "429", probability: 1, connector: "news" };
   const workflow = honestWorkflow(async (context) => {
-    await context.runtime.connectorClient.call("rows.read", {});
+    if (context.fire > 1) {
+      await context.runtime.connectorClient.call("rows.read", {});
+    }
     return { status: "succeeded" };
   });
 
@@ -155,7 +160,7 @@ test("failures only in runs with injected faults still complete with exit 0", as
   assert.equal(result.exitCode, 0);
   const summary = honestReadSummary(project);
   assert.equal(summary.status, "completed");
-  assert.equal(summary.fires.failed, 24);
+  assert.equal(summary.fires.failed, 23);
   for (const failure of summary.failures as Array<Record<string, any>>) {
     assert.equal(failure.fault_injected, true);
   }
@@ -238,4 +243,156 @@ test("a thrown error keeps its message and gets the reported step", async () => 
   assert.equal(failure.node_id, "fetch_news");
   assert.equal("error_code" in failure, false);
   assert.equal(failure.message, "TypeError: boom");
+});
+
+// honestFaultOnRunThree hits the first call of run 3 with a 429.
+const honestFaultOnRunThree: FaultPlan = { faults: [{ kind: "429", fire: 3, call: 1, connector: "news" }], approvals: {} };
+const honestRetryPolicy: RetryPolicy = {
+  retryOn: ["429", "5xx", "timeout"],
+  maxRetries: 3,
+  backoff: "fixed",
+  respectRetryAfter: true,
+  baseDelayMilliseconds: 100,
+  maxDelayMilliseconds: 1000,
+  maxRetryAfterSeconds: 60,
+  seed: 1,
+};
+
+// D34 a: the injected fault was retried and is over; the guard step then fails by itself, which is a real failure.
+test("a failure after a recovered fault is a real failure", async () => {
+  const project = honestNewProject();
+  const workflow = honestWorkflow(async (context) => {
+    context.reportNodeStart?.("fetch_news");
+    await withRetry(() => context.runtime.connectorClient.call("rows.read", {}), honestRetryPolicy, context.clock);
+    context.reportNodeStart?.("guard");
+    if (context.fire !== 3) {
+      return { status: "succeeded" };
+    }
+    context.reportNodeFailure?.({ nodeId: "guard", message: "boom" });
+    throw new TypeError("boom");
+  });
+
+  const result = await honestRun(project, workflow, honestFaultOnRunThree);
+
+  assert.equal(result.exitCode, 4);
+  const summary = honestReadSummary(project);
+  assert.equal(summary.status, "failed");
+  assert.equal(summary.faults_injected["429"], 1);
+  assert.equal(summary.failures.length, 1);
+  assert.equal(summary.failures[0].fault_injected, false);
+  assert.equal("fault" in summary.failures[0], false);
+});
+
+// D34 a: the step that got the fault hides it and fails with an error of its own, so the failure is real.
+test("a step that fails with its own error after a fault is a real failure", async () => {
+  const project = honestNewProject();
+  const workflow = honestWorkflow(async (context) => {
+    context.reportNodeStart?.("fetch_news");
+    try {
+      await context.runtime.connectorClient.call("rows.read", {});
+    } catch {
+      context.reportNodeFailure?.({ nodeId: "fetch_news", message: "rows is undefined" });
+      throw new TypeError("rows is undefined");
+    }
+    return { status: "succeeded" };
+  });
+
+  const result = await honestRun(project, workflow, honestFaultOnRunThree);
+
+  assert.equal(result.exitCode, 4);
+  assert.equal(honestReadSummary(project).failures[0].fault_injected, false);
+});
+
+// D34 a: the injected error must come from the step that failed. Here a later step throws the error of an earlier one.
+test("an injected error thrown by another step is a real failure", async () => {
+  const project = honestNewProject();
+  const workflow = honestWorkflow(async (context) => {
+    let earlierError: unknown = undefined;
+    context.reportNodeStart?.("fetch_news");
+    try {
+      await context.runtime.connectorClient.call("rows.read", {});
+    } catch (error) {
+      earlierError = error;
+    }
+    context.reportNodeStart?.("guard");
+    if (earlierError !== undefined) {
+      context.reportNodeFailure?.({ nodeId: "guard", message: "late" });
+      throw earlierError;
+    }
+    return { status: "succeeded" };
+  });
+
+  const result = await honestRun(project, workflow, honestFaultOnRunThree);
+
+  assert.equal(result.exitCode, 4);
+  assert.equal(honestReadSummary(project).failures[0].fault_injected, false);
+});
+
+// D34 a, d: a failure the fault caused says which fault it was, so Forge can check it without trusting the label.
+test("an excused failure carries the fault that caused it", async () => {
+  const project = honestNewProject();
+  const workflow = honestWorkflow(async (context) => {
+    context.reportNodeStart?.("fetch_news");
+    try {
+      await withRetry(() => context.runtime.connectorClient.call("rows.read", {}), { ...honestRetryPolicy, maxRetries: 0 }, context.clock);
+    } catch (error) {
+      context.reportNodeFailure?.({ nodeId: "fetch_news", errorCode: "retry_exhausted", message: (error as Error).message });
+      throw error;
+    }
+    return { status: "succeeded" };
+  });
+
+  const result = await honestRun(project, workflow, honestFaultOnRunThree);
+
+  assert.equal(result.exitCode, 0);
+  const failure = honestReadSummary(project).failures[0];
+  assert.equal(failure.fault_injected, true);
+  assert.deepEqual(failure.fault, { node_id: "fetch_news", kind: "429", connector: "news", operation: "rows.read", message: "news.rows.read failed with status 429" });
+});
+
+// D34 b: when no run worked the simulation fails, also when an injected fault caused every failure.
+test("a simulation in which no run worked fails even when every failure had a fault", async () => {
+  const project = honestNewProject();
+  const workflow = honestWorkflow(async (context) => {
+    await context.runtime.connectorClient.call("rows.read", {});
+    return { status: "succeeded" };
+  });
+
+  const result = await honestRun(project, workflow, { faults: [{ kind: "429", probability: 1, connector: "news" }], approvals: {} });
+
+  assert.equal(result.exitCode, 4);
+  const summary = honestReadSummary(project);
+  assert.equal(summary.status, "failed");
+  assert.equal(summary.error, "0 of 24 runs worked. First problem: uncaught_error: ConnectorError: news.rows.read failed with status 429");
+  assert.equal(summary.failures[0].fault_injected, true);
+});
+
+// D34 b: a window without a planned run proves nothing, so "0 of 0 runs" fails.
+test("a simulation without a planned run fails", async () => {
+  const project = honestNewProject();
+  const workflow = honestWorkflow(async () => ({ status: "succeeded" }));
+  workflow.trigger = { type: "schedule", schedule: "0 9 1 1 *", timeZone: "Europe/London" };
+
+  const result = await honestRun(project, workflow);
+
+  assert.equal(result.exitCode, 4);
+  const summary = honestReadSummary(project);
+  assert.equal(summary.status, "failed");
+  assert.equal(summary.error, "0 of 0 runs worked. No run was planned in this time window, so nothing was tested");
+});
+
+// D34 c: from_fire keeps the runs before it free of faults; every later run still gets them.
+test("a rule with from_fire leaves the earlier runs free of faults", async () => {
+  const project = honestNewProject();
+  const workflow = honestWorkflow(async (context) => {
+    await context.runtime.connectorClient.call("rows.read", {});
+    return { status: "succeeded" };
+  });
+
+  const result = await honestRun(project, workflow, { faults: [{ kind: "429", probability: 1, fromFire: 2 }], approvals: {} });
+
+  assert.equal(result.exitCode, 0);
+  const summary = honestReadSummary(project);
+  assert.deepEqual(summary.fires, { planned: 24, succeeded: 1, failed: 23, waiting_approval: 0 });
+  assert.equal(summary.failures[0].fire, 2);
 });

@@ -53,10 +53,17 @@ the stdout line with `failed` instead of `completed`, and its first problem as a
 - Fire outcomes: `succeeded`; `workflow_failed` (runOnce returned failed); `retry_exhausted` / `unresolved` (thrown
   error named `RetryExhaustedError` / `IdempotencyError`); `uncaught_error` (anything else, odd results and
   non-Error values included). Messages are `<name>: <message>` cut to 300 characters.
-- Since feature 012 (slice 3) a fire that failed without an injected fault makes `status` `failed` in `summary.json` and
-  in `simulation_finished`, and the exit code 4. Each entry of `failures` has `fault_injected`, plus `node_id` and
+- Since feature 012 (slice 3, D34) `status` is `failed` in `summary.json` and in `simulation_finished`, and the exit code
+  is 4, when no fire succeeded (0 planned fires included) or when a fire failed for a reason of its own. Each entry of `failures` has `fault_injected`, plus `node_id` and
   `error_code` when the workflow reported the failed step (`context.reportNodeFailure`). `fires.waiting_approval` counts
-  the failed fires whose approval timed out. A killed fire always counts as a fire with an injected fault.
+  the failed fires whose approval timed out.
+- `fault_injected` is true only when the injected 429 or timeout itself ended the fire: the thrown error (or the last
+  error of `RetryExhaustedError`) is the injected error object, and the failed step is the step that got the fault
+  (`context.reportNodeStart` names the running step). Such an entry also has `fault` (`node_id`, `kind`, `connector`,
+  `operation`, `message`). A fault the step recovered from excuses nothing, and a kill never does: a killed fire that
+  does not recover is a real failure.
+- Any fault rule may have `from_fire` (whole number, 1 or more): the rule hits no fire before that one. A rule without it
+  behaves as before.
 - A failed transcript write, a failed ledger read or a failed summary write aborts the run (exit 1) and tries once to
   write `summary.json` with `status: "aborted"`; no `.tmp` file is left behind. A failed transcript write the
   workflow catches still aborts the run (the driver keeps it as the run's output error). A failed S27 write to a file

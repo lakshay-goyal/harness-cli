@@ -21,6 +21,13 @@ export interface FaultInjector {
   isKilled(): boolean;
 }
 
+/** An error the injector threw in place of a call, with the fault behind it. */
+export interface InjectedError {
+  error: Error;
+  kind: FaultRule["kind"];
+  site: CallSite;
+}
+
 /** What one fire attempt's injector needs. */
 export interface InjectorSettings {
   plan: FaultPlan;
@@ -29,6 +36,7 @@ export interface InjectorSettings {
   attempt: number;
   clock: VirtualClock;
   record: (event: TranscriptEventInput) => void;
+  onErrorInjected?: (injectedError: InjectedError) => void; // told about every injected 429 and timeout
 }
 
 const millisecondsInSecond = 1000;
@@ -58,7 +66,7 @@ function findExactRule(plan: FaultPlan, fire: number, attempt: number, call: num
     return undefined;
   }
   for (const rule of plan.faults) {
-    if (rule.probability === undefined && ruleMatchesSite(rule, site) && rule.fire === fire && rule.call === call) {
+    if (rule.probability === undefined && ruleMatchesCall(rule, fire, site) && rule.fire === fire && rule.call === call) {
       return rule;
     }
   }
@@ -69,7 +77,7 @@ function findExactRule(plan: FaultPlan, fire: number, attempt: number, call: num
 function drawProbabilityRule(plan: FaultPlan, seed: number, fire: number, attempt: number, call: number, site: CallSite): FaultRule | undefined {
   for (let ruleIndex = 0; ruleIndex < plan.faults.length; ruleIndex += 1) {
     const rule = plan.faults[ruleIndex];
-    if (rule.probability === undefined || !ruleMatchesSite(rule, site)) {
+    if (rule.probability === undefined || !ruleMatchesCall(rule, fire, site)) {
       continue;
     }
     const draw = createSeededRandom(seedFromText(`${seed}:${fire}:${attempt}:${call}:${ruleIndex}`))();
@@ -80,8 +88,11 @@ function drawProbabilityRule(plan: FaultPlan, seed: number, fire: number, attemp
   return undefined;
 }
 
-// ruleMatchesSite reports whether every filter the rule names equals the call's value.
-function ruleMatchesSite(rule: FaultRule, site: CallSite): boolean {
+// ruleMatchesCall reports whether the rule may hit this fire and every filter it names equals the call's value.
+function ruleMatchesCall(rule: FaultRule, fire: number, site: CallSite): boolean {
+  if (rule.fromFire !== undefined && fire < rule.fromFire) {
+    return false;
+  }
   if (rule.connector !== undefined && rule.connector !== site.connector) {
     return false;
   }
@@ -124,7 +135,7 @@ class SeededFaultInjector implements FaultInjector {
     }
     if (rule.kind === "429") {
       this.recordFault(rule, site, this.callCount);
-      throw new ConnectorError({ connector: site.connector, operation: site.operation, status: tooManyRequestsStatus, retryAfterSeconds: rule.retryAfterSeconds });
+      this.throwInjectedError(rule, site, new ConnectorError({ connector: site.connector, operation: site.operation, status: tooManyRequestsStatus, retryAfterSeconds: rule.retryAfterSeconds }));
     }
     this.injectTimeout(rule, site);
   }
@@ -170,7 +181,13 @@ class SeededFaultInjector implements FaultInjector {
     const timeoutMilliseconds = (rule.timeoutSeconds ?? defaultTimeoutSeconds) * millisecondsInSecond;
     this.recordFault(rule, site, this.callCount);
     this.settings.clock.advanceBy(timeoutMilliseconds);
-    throw new TimeoutError({ connector: site.connector, operation: site.operation, timeoutMilliseconds });
+    this.throwInjectedError(rule, site, new TimeoutError({ connector: site.connector, operation: site.operation, timeoutMilliseconds }));
+  }
+
+  // throwInjectedError tells the driver which error is the fault's, then throws it in place of the call's result.
+  private throwInjectedError(rule: FaultRule, site: CallSite, error: Error): never {
+    this.settings.onErrorInjected?.({ error, kind: rule.kind, site });
+    throw error;
   }
 
   // recordFault appends a fault_injected event; retry_after_seconds is only there when the rule has it.

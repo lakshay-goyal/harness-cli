@@ -18,11 +18,13 @@ const faultPlanExampleJSON = `{
     {
       "kind": "429",
       "probability": 0.2,
+      "from_fire": 2,
       "retry_after_seconds": 30
     },
     {
       "kind": "timeout",
       "probability": 0.05,
+      "from_fire": 2,
       "timeout_seconds": 20
     },
     {
@@ -45,7 +47,8 @@ func faultPlanKillRule(plan verifymodels.FaultPlan) (verifymodels.FaultRule, boo
 }
 
 // T05 (R12, R10; finder E14): the plan is pure and seeded: (1, 15) is the §4.2 example, the same input gives the
-// same plan, seed 16 kills fire 2 call 2, and boundary seeds keep fire and call in range.
+// same plan, seed 16 kills fire 2 call 2, and boundary seeds keep fire and call in range. With two or more fires a
+// kill aimed at fire 1 moves to fire 2, so the first run stays free of faults (feature 012, D34 c).
 func TestBuildFaultPlanIsSeededAndPure(t *testing.T) {
 	firstPlan := simulate.BuildFaultPlan(1, 15)
 	secondPlan := simulate.BuildFaultPlan(1, 15)
@@ -72,8 +75,8 @@ func TestBuildFaultPlanIsSeededAndPure(t *testing.T) {
 		expectedCall int
 	}{
 		{name: "seed 16 of 15", seed: 16, plannedFires: 15, expectedFire: 2, expectedCall: 2},
-		{name: "seed 0 of 15", seed: 0, plannedFires: 15, expectedFire: 1, expectedCall: 1},
-		{name: "seed 15 of 15", seed: 15, plannedFires: 15, expectedFire: 1, expectedCall: 2},
+		{name: "seed 0 of 15", seed: 0, plannedFires: 15, expectedFire: 2, expectedCall: 1},
+		{name: "seed 15 of 15", seed: 15, plannedFires: 15, expectedFire: 2, expectedCall: 2},
 		{name: "largest seed of 1", seed: 4294967295, plannedFires: 1, expectedFire: 1, expectedCall: 2},
 		{name: "largest seed of 2", seed: 4294967295, plannedFires: 2, expectedFire: 2, expectedCall: 2},
 		{name: "largest seed of 10000", seed: 4294967295, plannedFires: 10000, expectedFire: 7296, expectedCall: 1},
@@ -113,5 +116,49 @@ func TestBuildFaultPlanWithoutFiresHasNoKillRule(t *testing.T) {
 	}
 	if plan.Seed != 42 {
 		t.Errorf("expected seed 42, got %d", plan.Seed)
+	}
+}
+
+// faultPlanRuleCanHit reports whether a rule can hit a call of the given fire.
+func faultPlanRuleCanHit(rule verifymodels.FaultRule, fire int) bool {
+	if fire < rule.FromFire {
+		return false
+	}
+	return rule.Probability > 0 || rule.Fire == fire
+}
+
+// Feature 012, D34 c: with two or more runs no fault of any kind can hit run 1, and all three kinds can hit a later run.
+func TestBuildFaultPlanLeavesTheFirstOfSeveralRunsFreeOfFaults(t *testing.T) {
+	for _, plannedFires := range []int{2, 4, 5, 7, 15, 24} {
+		for seed := int64(0); seed <= 50; seed++ {
+			plan := simulate.BuildFaultPlan(seed, plannedFires)
+
+			kindsAfterRunOne := map[string]bool{}
+			for _, rule := range plan.Faults {
+				if faultPlanRuleCanHit(rule, 1) {
+					t.Errorf("seed %d of %d runs: expected no fault in run 1, got %+v", seed, plannedFires, rule)
+				}
+				for fire := 2; fire <= plannedFires; fire++ {
+					if faultPlanRuleCanHit(rule, fire) {
+						kindsAfterRunOne[rule.Kind] = true
+					}
+				}
+			}
+			if len(kindsAfterRunOne) != 3 {
+				t.Errorf("seed %d of %d runs: expected all three kinds after run 1, got %v", seed, plannedFires, kindsAfterRunOne)
+			}
+		}
+	}
+}
+
+// Feature 012, D34 c: the only run of a window gets the kill alone, because a kill is always resumed and a 429 or a
+// timeout is only retried when its step has a retry block.
+func TestBuildFaultPlanForOneRunHasOnlyTheKill(t *testing.T) {
+	for seed := int64(0); seed <= 50; seed++ {
+		plan := simulate.BuildFaultPlan(seed, 1)
+
+		if len(plan.Faults) != 1 || plan.Faults[0].Kind != verifymodels.FaultKindKill || plan.Faults[0].Fire != 1 {
+			t.Errorf("seed %d: expected only a kill of run 1, got %+v", seed, plan.Faults)
+		}
 	}
 }

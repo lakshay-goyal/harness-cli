@@ -499,6 +499,19 @@ test("toSimulationWorkflow reports the failed step with its code and text", asyn
   assert.notEqual(thrownFailure.message, "");
 });
 
+// Feature 012, D34 a: the adapter names every step before it runs, so an injected fault can be tied to its step.
+test("toSimulationWorkflow reports every step that starts", async () => {
+  const started: string[] = [];
+  const reportNodeStart = (nodeId: string): void => {
+    started.push(nodeId);
+  };
+  const simulation = runWorkflowSimulationContext(runWorkflowNewFolder(), runWorkflowSheets([{ operation: "read_rows", result: { row_id: "r1", text: "hello" } }]), "approved", 7);
+
+  await toSimulationWorkflow(runWorkflowSimulatedPosting(), "x-scheduled-posts", runWorkflowNewFolder()).runOnce({ ...simulation.context, reportNodeStart } as never);
+
+  assert.deepEqual(started, ["fetch", "approve", "publish"]);
+});
+
 // T45 (D20, S35 R15): the same seed gives the same retry delays on the virtual clock.
 test("toSimulationWorkflow seeds retries from the context seed", async () => {
   const elapsed: number[] = [];

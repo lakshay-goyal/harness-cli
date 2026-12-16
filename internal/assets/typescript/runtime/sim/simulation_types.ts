@@ -73,6 +73,7 @@ export interface SimulationRunContext {
   seed: number; // per fire (R15)
   runtime: SimulationRuntime; // every object already wrapped for faults
   decideApproval(question: ApprovalQuestion): Promise<ApprovalDecision>;
+  reportNodeStart?(nodeId: string): void; // names the step that runs now, so an injected fault can be tied to its step
   reportNodeFailure?(failure: NodeFailure): void; // names the failed step in summary.json; the outcome itself only has a text
 }
 
@@ -85,6 +86,7 @@ export interface FaultRule {
   probability?: number;
   fire?: number;
   call?: number;
+  fromFire?: number; // the rule hits no fire before this one
   connector?: string;
   operation?: string;
   retryAfterSeconds?: number;
@@ -147,6 +149,15 @@ export interface TranscriptEvent extends TranscriptEventInput {
 /** Why a fire failed. */
 export type FireFailureReason = "workflow_failed" | "retry_exhausted" | "unresolved" | "uncaught_error" | "restart_limit";
 
+/** The injected fault that caused a failure: the step it hit, what it was, and the text of its error. */
+export interface FailureFault {
+  node_id?: string; // left out when the workflow does not report its steps
+  kind: FaultKind;
+  connector: string;
+  operation: string;
+  message: string;
+}
+
 /** One failed fire in summary.json. */
 export interface FireFailure {
   fire: number;
@@ -156,7 +167,8 @@ export interface FireFailure {
   message: string;
   node_id?: string; // the failed step and its error code, when the workflow reported them
   error_code?: string;
-  fault_injected: boolean; // true when any attempt of this fire got a fault, so the failure was allowed
+  fault_injected: boolean; // true when the injected fault itself caused the failure, so it is allowed
+  fault?: FailureFault; // that fault; left out when fault_injected is false
 }
 
 /** The ledger numbers in summary.json. */
@@ -172,7 +184,7 @@ export interface SimulationSummary {
   run_id: string;
   workflow: string;
   workflow_version: string;
-  status: "completed" | "failed" | "aborted"; // failed: a fire without an injected fault failed
+  status: "completed" | "failed" | "aborted"; // failed: no fire worked, or one failed for a reason of its own
   window: string;
   start: string;
   end: string;

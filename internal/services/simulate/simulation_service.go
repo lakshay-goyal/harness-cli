@@ -43,11 +43,13 @@ const (
 	maxPayloadPreviewRunes                = 120
 	HarnessExitAborted                    = 1
 	harnessExitRefused                    = 2
-	harnessExitRunsFailed                 = 4 // ran to the end, but runs without an injected fault failed
+	harnessExitRunsFailed                 = 4 // ran to the end, but no run worked or one failed for a reason of its own
 	simulationStateFolderName             = ".forge"
 	emptyStderrDescription                = "the harness printed nothing on stderr"
 	simulationControlCharacterReplacement = '?'
 	simulationSpecPathForDefault          = ""
+	outdatedProjectNote                   = `the built project is older than this version of Forge and does not know its fault plan; run "forge build" again, then simulate again`
+	untriedFaultsNote                     = "the faults 429 (too many requests) and timeout were not tried, because the time window has only one run; use a longer window to try them"
 )
 
 type simulationService struct {
@@ -162,6 +164,9 @@ func (service *simulationService) runSimulation(ctx context.Context, request req
 	harnessResult, runError := harness.result, harness.runError
 	// 7. Judge what the harness did and wrote: layer status, assertions and timeline.
 	run := service.newSimulationRun(request, runID, window, faultPlanPath)
+	if request.Faults {
+		run.UntriedFaults = UntriedFaultKinds(countSimulationPlannedFires(spec.Trigger, window))
+	}
 	assertionInputs := simulationAssertionInputs{spec: spec, intent: intent, window: window, notifyConnector: findNotifyConnector(spec, intent), secretValues: harness.secretValues}
 	service.judgeHarnessRun(run, harnessResult, runError, assertionInputs)
 	// 8. Save the run (result.json, then latest.json) and log how it went.
@@ -379,21 +384,59 @@ func (service *simulationService) judgeHarnessRun(run *verifymodels.SimulationRu
 		run.Layer = buildSimulationProblemLayer(run, sharedmodels.CheckStatusErrorInfra, outputsNote)
 		return
 	}
-	run.Timeline = buildSimulationTimeline(outputs.Ledger, inputs.window)
+	secretTexts := secretTextsInJSON(inputs.secretValues)
+	hideSecretsInSummary(&outputs.Summary, secretTexts)
+	run.Timeline = buildSimulationTimeline(outputs.Ledger, inputs.window, secretTexts)
 	if summaryNote := describeSummaryProblem(outputs.Summary, harnessResult.ExitCode); summaryNote != "" {
 		run.Layer = buildSimulationProblemLayer(run, sharedmodels.CheckStatusErrorInfra, summaryNote)
 		return
 	}
-	hideSecretsInFailures(outputs.Summary.Failures, inputs.secretValues)
 	inputs.outputs = outputs
 	run.Assertions = buildLedgerAssertions(inputs)
+	hideSecretsInAssertions(run.Assertions, secretTexts)
 	run.Layer = buildAssertionLayer(run, outputs, inputs)
 }
 
-// hideSecretsInFailures hides .env values in the failure texts, because the first one is printed and saved.
-func hideSecretsInFailures(failures []verifymodels.SimulationFailure, secretValues []string) {
-	for index := range failures {
-		failures[index].Message = build.RedactSecretValues(failures[index].Message, secretValues)
+// secretTextsInJSON returns the .env values plus the form each one has inside a JSON string (a quote is written as \"),
+// because ledger payloads are shown as JSON.
+func secretTextsInJSON(secretValues []string) []string {
+	secretTexts := append([]string{}, secretValues...)
+	for _, secretValue := range secretValues {
+		var encodedValue bytes.Buffer
+		encoder := json.NewEncoder(&encodedValue)
+		encoder.SetEscapeHTML(false)
+		if err := encoder.Encode(secretValue); err != nil {
+			continue // a string always encodes; the plain value is in the list already
+		}
+		quotedValue := strings.TrimSuffix(encodedValue.String(), "\n")
+		secretTexts = append(secretTexts, quotedValue[1:len(quotedValue)-1])
+	}
+	return secretTexts
+}
+
+// hideSecretsInSummary hides .env values in the summary's error and in every text of its failures, because they are
+// printed and saved in result.json, state.json and audit.jsonl.
+func hideSecretsInSummary(summary *verifymodels.SimulationSummary, secretTexts []string) {
+	summary.Error = build.RedactSecretValues(summary.Error, secretTexts)
+	for index := range summary.Failures {
+		failure := &summary.Failures[index]
+		failure.FireRunID = build.RedactSecretValues(failure.FireRunID, secretTexts)
+		failure.Reason = build.RedactSecretValues(failure.Reason, secretTexts)
+		failure.Message = build.RedactSecretValues(failure.Message, secretTexts)
+		failure.NodeID = build.RedactSecretValues(failure.NodeID, secretTexts)
+		failure.ErrorCode = build.RedactSecretValues(failure.ErrorCode, secretTexts)
+		if failure.Fault != nil {
+			failure.Fault.NodeID = build.RedactSecretValues(failure.Fault.NodeID, secretTexts)
+			failure.Fault.Message = build.RedactSecretValues(failure.Fault.Message, secretTexts)
+		}
+	}
+}
+
+// hideSecretsInAssertions hides .env values in what the assertions say about the ledger, such as a duplicate key.
+func hideSecretsInAssertions(assertions []verifymodels.LedgerAssertionResult, secretTexts []string) {
+	for index := range assertions {
+		assertions[index].Observed = build.RedactSecretValues(assertions[index].Observed, secretTexts)
+		assertions[index].Message = build.RedactSecretValues(assertions[index].Message, secretTexts)
 	}
 }
 
@@ -409,9 +452,19 @@ func describeSimulationHarnessProblem(harnessResult types.NodeRunResult, runErro
 	case HarnessExitAborted:
 		return sharedmodels.CheckStatusErrorInfra, "simulation aborted: " + lastHarnessStderrLine(harnessResult.Stderr)
 	case harnessExitRefused:
+		if harnessDoesNotKnowFaultPlan(harnessResult.Stderr) {
+			return sharedmodels.CheckStatusUnknown, outdatedProjectNote
+		}
 		return sharedmodels.CheckStatusUnknown, "the harness refused the input: " + lastHarnessStderrLine(harnessResult.Stderr)
 	}
 	return sharedmodels.CheckStatusErrorInfra, fmt.Sprintf("the harness exited with code %d", harnessResult.ExitCode)
+}
+
+// harnessDoesNotKnowFaultPlan reports whether the harness refused a key of the fault plan. Forge wrote that plan, so the
+// project was built by an older Forge.
+func harnessDoesNotKnowFaultPlan(stderr []byte) bool {
+	line := compiletarget.LastNonBlankLine(string(stderr))
+	return strings.Contains(line, "invalid fault plan") && strings.HasSuffix(line, "unknown key")
 }
 
 // lastHarnessStderrLine is the last non-blank stderr line, at most 200 characters, with control characters as '?'.
@@ -471,8 +524,8 @@ func describeSummaryProblem(summary verifymodels.SimulationSummary, exitCode int
 	if saysFailed != (exitCode == harnessExitRunsFailed) {
 		return fmt.Sprintf("cannot trust %s: its status is %q but the harness exited with code %d", verifymodels.SimulationSummaryFileName, summary.Status, exitCode)
 	}
-	if saysFailed && !hasFailedRunWithoutFault(summary) {
-		return fmt.Sprintf("cannot trust %s: its status is %q but no run failed without an injected fault", verifymodels.SimulationSummaryFileName, summary.Status)
+	if saysFailed && !plannedRunsFailed(summary) {
+		return fmt.Sprintf("cannot trust %s: its status is %q but no run failed for a reason of its own", verifymodels.SimulationSummaryFileName, summary.Status)
 	}
 	return ""
 }
@@ -482,7 +535,7 @@ func buildSimulationProblemLayer(run *verifymodels.SimulationRun, status sharedm
 	return verifymodels.LayerResult{
 		Status:     status,
 		Simulation: &verifymodels.SimulationResult{RunID: run.RunID, Window: run.Window},
-		Notes:      []string{simulationSettingsNote(run), note},
+		Notes:      append(simulationRunNotes(run), note),
 	}
 }
 
@@ -491,7 +544,7 @@ func buildAssertionLayer(run *verifymodels.SimulationRun, outputs *verifymodels.
 	statuses := []sharedmodels.CheckStatus{}
 	failures := []sharedmodels.CheckFailure{}
 	criteria := []verifymodels.CriterionResult{}
-	notes := []string{simulationSettingsNote(run)}
+	notes := simulationRunNotes(run)
 	for _, assertion := range run.Assertions {
 		statuses = append(statuses, assertion.Status)
 		if assertion.Status == sharedmodels.CheckStatusFail {
@@ -523,6 +576,15 @@ func simulationCriterionNote(assertion verifymodels.LedgerAssertionResult) strin
 	return assertion.Observed
 }
 
+// simulationRunNotes is the settings note and, for a window with one fire, which faults were not tried.
+func simulationRunNotes(run *verifymodels.SimulationRun) []string {
+	notes := []string{simulationSettingsNote(run)}
+	if len(run.UntriedFaults) > 0 {
+		notes = append(notes, untriedFaultsNote)
+	}
+	return notes
+}
+
 // simulationSettingsNote is "zone <name> · seed <n> · faults on|off".
 func simulationSettingsNote(run *verifymodels.SimulationRun) string {
 	faultsState := "off"
@@ -532,30 +594,33 @@ func simulationSettingsNote(run *verifymodels.SimulationRun) string {
 	return fmt.Sprintf("zone %s · seed %d · faults %s", run.TimeZone, run.Seed, faultsState)
 }
 
-// buildSimulationTimeline makes one "it would …" entry per ledger entry, in file order, in the workflow's zone.
-func buildSimulationTimeline(entries []verifymodels.LedgerEntry, window types.SimulationWindow) []verifymodels.TimelineEntry {
+// buildSimulationTimeline makes one "it would …" entry per ledger entry, in file order, in the workflow's zone, with
+// the .env values hidden.
+func buildSimulationTimeline(entries []verifymodels.LedgerEntry, window types.SimulationWindow, secretTexts []string) []verifymodels.TimelineEntry {
 	timeline := []verifymodels.TimelineEntry{}
 	for _, entry := range entries {
 		timeline = append(timeline, verifymodels.TimelineEntry{
 			At:             entry.At,
 			LocalTime:      entry.At.In(simulationWindowLocation(window)).Format(simulationLocalTimeLayout),
-			NodeID:         entry.NodeID,
-			Connector:      entry.Connector,
-			Operation:      entry.Operation,
+			NodeID:         build.RedactSecretValues(entry.NodeID, secretTexts),
+			Connector:      build.RedactSecretValues(entry.Connector, secretTexts),
+			Operation:      build.RedactSecretValues(entry.Operation, secretTexts),
 			Effects:        entry.Effects,
-			PayloadPreview: previewLedgerPayload(entry.Payload),
+			PayloadPreview: previewLedgerPayload(entry.Payload, secretTexts),
 		})
 	}
 	return timeline
 }
 
-// previewLedgerPayload is the payload as compact JSON, cut after 120 characters with "…".
-func previewLedgerPayload(payload json.RawMessage) string {
+// previewLedgerPayload is the payload as compact JSON, cut after 120 characters with "…". The .env values are hidden
+// before the cut, so no part of one is left at the end.
+func previewLedgerPayload(payload json.RawMessage, secretTexts []string) string {
 	previewText := string(payload)
 	var compactPayload bytes.Buffer
 	if err := json.Compact(&compactPayload, payload); err == nil {
 		previewText = compactPayload.String()
 	}
+	previewText = build.RedactSecretValues(previewText, secretTexts)
 	previewRunes := []rune(previewText)
 	if len(previewRunes) <= maxPayloadPreviewRunes {
 		return previewText

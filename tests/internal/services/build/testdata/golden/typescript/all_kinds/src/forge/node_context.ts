@@ -87,6 +87,8 @@ export interface NodeContextOptions {
   // Set only by simulation_adapter.ts: a node error that is not a WorkflowError is thrown again after the
   // run record is written, so S35 can tell retry_exhausted and unresolved from workflow_failed.
   rethrowRuntimeErrors?: boolean;
+  // Set only by simulation_adapter.ts: told which node runs next, so a simulation can tie a fault to its step.
+  reportNodeStart?: (nodeId: string) => void;
   // Set only by simulation_adapter.ts: told which node failed and why, so a simulation can name the step.
   reportNodeFailure?: (failure: NodeFailure) => void;
 }
