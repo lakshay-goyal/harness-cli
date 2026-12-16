@@ -10,6 +10,7 @@ import (
 	"harness_cli/internal/models/buildmodels"
 	"harness_cli/internal/models/designmodels"
 	"harness_cli/internal/models/intakemodels"
+	"harness_cli/internal/services/design"
 	"harness_cli/internal/services/shared"
 )
 
@@ -524,7 +525,7 @@ func (state *n8nImportState) addRetryPolicy(kept n8nKeptNode, specNode *designmo
 // mapChainNode maps a chain node: prompt file, output schema and the linked Anthropic model.
 func (state *n8nImportState) mapChainNode(kept n8nKeptNode) designmodels.SpecNode {
 	promptPath := adoptPromptsFolder + "/" + kept.ID + ".md"
-	schemaName := kept.ID + "_output"
+	schemaName := design.SchemaTypeName(kept.ID + "_output")
 	specNode := designmodels.SpecNode{
 		ID: kept.ID, Kind: designmodels.NodeKindLLM, Prompt: promptPath, Out: designmodels.NodeOutput{Schema: schemaName},
 		Model: state.readLinkedModelName(kept),
@@ -533,9 +534,19 @@ func (state *n8nImportState) mapChainNode(kept n8nKeptNode) designmodels.SpecNod
 	if state.workflow.Spec.Schemas == nil {
 		state.workflow.Spec.Schemas = map[string]designmodels.JSONSchemaSubset{}
 	}
-	state.workflow.Spec.Schemas[schemaName] = designmodels.JSONSchemaSubset{Type: shared.SchemaTypeString}
+	state.workflow.Spec.Schemas[schemaName] = objectWithText(designmodels.JSONSchemaSubset{Type: shared.SchemaTypeString})
 	state.addAssumption("nodes."+kept.ID+".out.schema", schemaName)
 	return specNode
+}
+
+// objectWithText puts a text schema into an object with the one required field "text", because the build accepts only
+// an object as the answer of an llm node. An n8n chain answers in the same shape.
+func objectWithText(textSchema designmodels.JSONSchemaSubset) designmodels.JSONSchemaSubset {
+	return designmodels.JSONSchemaSubset{
+		Type:       shared.SchemaTypeObject,
+		Required:   []string{adoptAnswerTextField},
+		Properties: map[string]designmodels.JSONSchemaSubset{adoptAnswerTextField: textSchema},
+	}
 }
 
 // readChainPromptText returns the prompt to write: the node's text when promptType is define, else the placeholder.

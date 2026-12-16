@@ -107,6 +107,7 @@ type UpdateRecord struct {
 	Shadow                 *ShadowComparison          `json:"shadow,omitempty"`
 	CanaryRunsRequired     int                        `json:"canary_runs_required,omitempty"`
 	ArchitectCostUSD       float64                    `json:"architect_cost_usd"`
+	SchemaNote             string                     `json:"schema_note,omitempty"` // which schema names Forge corrected; "" for none
 	Baseline               UpdateWorkspace            `json:"baseline"`
 	Candidate              UpdateWorkspace            `json:"candidate"`
 	Cause                  string                     `json:"cause,omitempty"`
@@ -132,4 +133,5 @@ type UpdateResult struct {
 	GoodCanaryRuns     int
 	Cause              string
 	Reasons            []string
+	SchemaNote         string // which schema names Forge corrected; "" for none
 }

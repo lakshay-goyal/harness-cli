@@ -1535,12 +1535,22 @@ func (factory CandidateServicesFactory) OpenWorkspace(workspace monitormodels.Up
 		PhaseService:         candidateApplication.PhaseService,
 		SpecService:          candidateApplication.SpecService,
 		SpecRepository:       designrepositories.NewSpecRepository(candidateForgeStore),
+		SpecLintService:      newProposalLintService(candidateApplication, candidateForgeStore),
 		BuildService:         candidateApplication.BuildService,
 		VerifyService:        candidateApplication.VerifyService,
 		SimulationService:    candidateApplication.SimulationService,
 		SimulationRepository: simulaterepositories.NewSimulationRepository(candidateForgeStore, candidateProjectStore),
 		LockRepository:       sharedrepositories.NewLockRepository(candidateProjectStore),
 	}, nil
+}
+
+// newProposalLintService builds the lint of an update's proposal: the live rules without the test index. The copied
+// state says "build passed", but the copied tests belong to the old design, so they cannot prove anything about it.
+func newProposalLintService(candidateApplication *App, candidateForgeStore types.FileStore) types.SpecLintService {
+	lintRules := NewLintRules(candidateApplication.CostService, candidateApplication.SecretScanner, candidateApplication.SpecBuildChecker)
+	return design.NewSpecLintService(designrepositories.NewSpecRepository(candidateForgeStore),
+		intakerepositories.NewIntentRepository(candidateForgeStore), researchrepositories.NewResearchRepository(candidateForgeStore),
+		lintRules, candidateApplication.CurrentTime, candidateApplication.Logger)
 }
 
 // addWaveNineServices builds the pipeline (S69), the ablated pipelines (S75) and the A/B runner (S70).

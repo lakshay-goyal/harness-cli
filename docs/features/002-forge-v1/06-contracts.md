@@ -295,7 +295,8 @@ type SpecLintService interface { LintSpec(specPath string) (models.LintReport, e
 Rule ids: L0-01 dag-acyclic-and-reachable (S12) · L0-02 inputs-bound-and-types-match (S12) · L0-03 external-write-reliability (S23) ·
 L0-04 autonomy-human-gate (S23) · L0-05 no-literal-secrets (S23) · L0-06 rate-limit-bound-to-verified-claim (S23) ·
 L0-07 success-criteria-traceable (S23) · L0-08 projected-cost-within-budget (S22) · L0-09 data-egress-declared (S23) ·
-L0-17 can-be-built (feature 012: everything the build for the chosen framework would refuse; the rule calls the target's own `CheckSpec`).
+L0-17 can-be-built (feature 012: everything the build for the chosen framework would refuse; the rule lists the broken spec rules and then calls the target's own `CheckSpec`). `forge update` lints its proposal
+with the same rules before the build and sends the errors to its one repair.
 
 ### S13 · secrets
 ```go
@@ -451,7 +452,7 @@ Runtime modules (TypeScript, zero npm dependencies, runnable with `node --test` 
 | `sim/run_simulation.ts` | S35 | virtual-clock driver, fault plan (`429|timeout|kill`), writes `.forge/sim/<run-id>/…` |
 
 ## 8. Ids and enums used everywhere
-`SC1…` success criteria · `C1…` claims · `G1…` gaps · `L0-01…` lint rules · node ids `[a-z][a-z0-9_]*` ·
+`SC1…` success criteria · `C1…` claims · `G1…` gaps · `L0-01…` lint rules · node ids `[a-z][a-z0-9_]*`, at most 100 characters ·
 variants `a|b|c` · run ids `run-<UTC yyyymmddThhmmss>-<6 hex>` · versions semver `vMAJOR.MINOR.PATCH` · generated-code version string `spec-<12 hex>` (S34; never parse as semver) · hashes bare lowercase hex (never `sha256:`).
 
 ## 9. Bench files (outside `.forge/`)

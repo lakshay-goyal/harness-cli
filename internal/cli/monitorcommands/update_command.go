@@ -182,7 +182,8 @@ func printUpdateResult(output io.Writer, action string, result monitordtos.Updat
 	return nil
 }
 
-// printUpdateCanarySummary prints the six lines after an update reached its canary.
+// printUpdateCanarySummary prints the six lines after an update reached its canary, and one more when Forge corrected
+// schema names.
 func printUpdateCanarySummary(output io.Writer, result monitordtos.UpdateResultDTO) {
 	fmt.Fprintf(output, updateCanaryHeadlineFormat, sharedcommands.StatusPrintableText(result.UpdateID), sharedcommands.StatusPrintableText(result.CandidateVersion), sharedcommands.StatusPrintableText(result.Bump),
 		result.GoodCanaryRuns, result.CanaryRunsRequired, sharedcommands.StatusPrintableText(result.LiveVersion))
@@ -193,6 +194,9 @@ func printUpdateCanarySummary(output io.Writer, result monitordtos.UpdateResultD
 		fmt.Fprint(output, updateNoShadowLine)
 	} else {
 		fmt.Fprintf(output, updateShadowLineFormat, result.Shadow.ExpectedDifferences, result.Shadow.UnexpectedDifferences)
+	}
+	if result.SchemaNote != "" {
+		fmt.Fprintln(output, sharedcommands.StatusPrintableText(result.SchemaNote))
 	}
 	fmt.Fprint(output, updateNextLine)
 }

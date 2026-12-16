@@ -18,6 +18,7 @@ import (
 	"harness_cli/internal/models/designmodels"
 	"harness_cli/internal/models/intakemodels"
 	"harness_cli/internal/models/sharedmodels"
+	"harness_cli/internal/services/design"
 	"harness_cli/internal/services/shared"
 	"harness_cli/internal/types"
 )
@@ -243,6 +244,7 @@ func findProposalFieldProblems(proposal adoptScriptProposal) []string {
 		problems = append(problems, "spec is missing")
 	} else {
 		problems = append(problems, findProposalPromptProblems(proposal)...)
+		problems = append(problems, findProposalSchemaProblems(proposal.Spec)...)
 	}
 	if len(proposal.Assumptions) > maxAdoptProposedItems {
 		problems = append(problems, "too many assumptions (at most 100)")
@@ -251,6 +253,24 @@ func findProposalFieldProblems(proposal adoptScriptProposal) []string {
 		problems = append(problems, "too many unmapped parts (at most 100)")
 	}
 	return append(problems, findProposalAssumptionProblems(proposal.Assumptions)...)
+}
+
+// findProposalSchemaProblems reports the schemas the build refuses and Forge cannot correct by itself: two names that
+// would become equal, and an llm answer that is neither an object nor a text.
+func findProposalSchemaProblems(spec *designmodels.WorkflowSpec) []string {
+	problems := []string{}
+	_, _, nameProblems := design.NormalizeSchemaNames(spec)
+	for _, problem := range nameProblems {
+		problems = append(problems, problem.Path+": "+problem.Message)
+	}
+	for _, node := range spec.Nodes {
+		schema, isDefined := spec.Schemas[node.Out.Schema]
+		isUsable := schema.Type == shared.SchemaTypeObject || schema.Type == shared.SchemaTypeString
+		if node.Kind == designmodels.NodeKindLLM && isDefined && !isUsable {
+			problems = append(problems, fmt.Sprintf("the output schema %q of llm node %q must be an object", node.Out.Schema, node.ID))
+		}
+	}
+	return problems
 }
 
 // isOutsideRuneRange is true for blank text and for text longer than maxRunes characters.
@@ -321,10 +341,10 @@ func findProposalAssumptionProblems(assumptions []adoptProposedAssumption) []str
 
 // buildWorkflowFromProposal forces the id and intent, marks writes, and turns the proposal into files and findings (R16).
 func (service *AdoptServiceImpl) buildWorkflowFromProposal(proposal adoptScriptProposal, specID string) adoptmodels.AdoptedWorkflow {
-	spec := proposal.Spec
+	spec, schemaAssumptions := correctProposalSchemas(proposal.Spec)
 	spec.ID = specID
 	spec.Intent = adoptIntentPath
-	workflow := adoptmodels.AdoptedWorkflow{Spec: spec, Goal: service.redactText(strings.TrimSpace(proposal.Goal))}
+	workflow := adoptmodels.AdoptedWorkflow{Spec: spec, Goal: service.redactText(strings.TrimSpace(proposal.Goal)), Assumptions: schemaAssumptions}
 
 	for index := range spec.Nodes {
 		node := &spec.Nodes[index]
@@ -347,6 +367,24 @@ func (service *AdoptServiceImpl) buildWorkflowFromProposal(proposal adoptScriptP
 		workflow.NotImported = append(workflow.NotImported, adoptmodels.AdoptFinding{Part: service.redactText(unmapped.Part), Reason: service.redactText(unmapped.Reason)})
 	}
 	return workflow
+}
+
+// correctProposalSchemas gives every schema a name the build accepts and turns a text answer of an llm node into an
+// object. Each change is an assumption the user sees.
+func correctProposalSchemas(proposedSpec *designmodels.WorkflowSpec) (*designmodels.WorkflowSpec, []intakemodels.Assumption) {
+	assumptions := []intakemodels.Assumption{}
+	spec, renames, _ := design.NormalizeSchemaNames(proposedSpec) // checkScriptProposal already reported the problems
+	if renameLine := design.DescribeSchemaRenames(renames); renameLine != "" {
+		assumptions = append(assumptions, intakemodels.Assumption{Slot: "spec.schemas", Value: renameLine, Assumed: true})
+	}
+	for _, node := range spec.Nodes {
+		schema, isDefined := spec.Schemas[node.Out.Schema]
+		if node.Kind == designmodels.NodeKindLLM && isDefined && schema.Type == shared.SchemaTypeString {
+			spec.Schemas[node.Out.Schema] = objectWithText(schema)
+			assumptions = append(assumptions, intakemodels.Assumption{Slot: "spec.nodes." + node.ID + ".out.schema", Value: "an object with the field " + adoptAnswerTextField, Assumed: true})
+		}
+	}
+	return spec, assumptions
 }
 
 // pointNodeAtPrompt sets the prompt path of the node with the given id.

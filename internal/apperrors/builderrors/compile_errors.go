@@ -47,7 +47,7 @@ func (e *ErrCompileSpecInvalid) Error() string {
 	if e.ProblemCount == 1 {
 		problemWord = "problem"
 	}
-	return fmt.Sprintf("spec.yaml has %d %s; first: %s: %s; run forge spec validate", e.ProblemCount, problemWord, e.FirstPath, e.FirstMessage)
+	return fmt.Sprintf("spec.yaml has %d %s; first: %s: %s; ask Forge in the chat to fix the design", e.ProblemCount, problemWord, e.FirstPath, e.FirstMessage)
 }
 
 func (e *ErrCompileSpecInvalid) ExitCode() int     { return sharederrors.ExitCodeInvalidInput }
@@ -55,8 +55,8 @@ func (e *ErrCompileSpecInvalid) ErrorCode() string { return "compile_spec_invali
 
 // ErrCompileSpecUnsupported means a valid spec holds something the compile target cannot turn into code.
 type ErrCompileSpecUnsupported struct {
-	NodeID string // a node id, or "trigger" / "edges"
-	Field  string
+	NodeID string // a node id, or "trigger" / "edges"; "" when no node is at fault
+	Field  string // the node's field, or the whole place when NodeID is "", such as "schema name digest"
 	Reason string
 }
 
@@ -66,6 +66,9 @@ func NewErrCompileSpecUnsupported(nodeID string, field string, reason string) er
 }
 
 func (e *ErrCompileSpecUnsupported) Error() string {
+	if e.NodeID == "" {
+		return fmt.Sprintf("cannot compile %s: %s", e.Field, e.Reason)
+	}
 	return fmt.Sprintf("cannot compile node %q field %s: %s", e.NodeID, e.Field, e.Reason)
 }
 
