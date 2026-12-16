@@ -141,6 +141,12 @@ func (phase *buildServiceFakePhaseService) AddBuildCost(costUSD float64) error {
 	return nil
 }
 
+// AddUnknownCostTokens is the same for tokens without a known price.
+func (phase *buildServiceFakePhaseService) AddUnknownCostTokens(tokens int) error {
+	phase.callLog.add("AddUnknownCostTokens")
+	return nil
+}
+
 // buildServiceFakeSpecService returns a fixed spec or error.
 type buildServiceFakeSpecService struct {
 	types.SpecService

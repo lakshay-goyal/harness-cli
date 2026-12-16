@@ -284,6 +284,11 @@ func (phase *updateFakePhaseService) AddBuildCost(costUSD float64) error {
 	return nil
 }
 
+// AddUnknownCostTokens is the same for tokens without a known price.
+func (phase *updateFakePhaseService) AddUnknownCostTokens(tokens int) error {
+	return nil
+}
+
 func (phase *updateFakePhaseService) AppendAudit(entry sharedmodels.AuditEntry) error {
 	phase.record(phase.name + " AppendAudit " + entry.Kind)
 	phase.auditEntries = append(phase.auditEntries, entry)

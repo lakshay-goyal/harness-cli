@@ -49,7 +49,7 @@ Required fields are **bold**. Raw JSON fields (`output_schema_json`, `structured
 | method | direction | params | result |
 |---|---|---|---|
 | `sidecar.hello` | Forge → sidecar | **forge_version**, **protocol_version** | **protocol_version**, **language** (`typescript`\|`python`), **sdk_version**, **capabilities** (string array) |
-| `agent.run` | Forge → sidecar | **run_id**, **phase**, **profile_name**, system_prompt, **prompt**, **model**, allowed_tools, write_allowlist, max_turns, token_budget, output_schema_json, resume_session_id, working_directory | **session_id**, final_text, structured_output_json, **usage** {model, input_tokens, output_tokens, cache_read_tokens, cache_write_tokens, cost_usd}, **stop_reason** (`completed`\|`max_turns`\|`budget`\|`aborted`\|`error`) |
+| `agent.run` | Forge → sidecar | **run_id**, **phase**, **profile_name**, system_prompt, **prompt**, **model**, allowed_tools, write_allowlist, max_turns, token_budget, output_schema_json, resume_session_id, working_directory | **session_id**, final_text, structured_output_json, **usage** {model, input_tokens, output_tokens, cache_read_tokens, cache_write_tokens, cost_usd, session_models?}, **stop_reason** (`completed`\|`max_turns`\|`budget`\|`aborted`\|`error`) |
 | `agent.fork` | Forge → sidecar | **session_id**, working_directory | **session_id** |
 | `agent.abort` | Forge → sidecar | **run_id** | **aborted** (bool) |
 | `text.extract` | Forge → sidecar (Python) | **html**, **url** | **text**, title |
@@ -60,6 +60,10 @@ Required fields are **bold**. Raw JSON fields (`output_schema_json`, `structured
 `working_directory`, `max_turns` and `token_budget` may be left out; a host then uses its own default.
 A host drops the top-level `$schema` key of `output_schema_json` before handing it to the SDK: Claude Code checks
 the schema with a validator that knows no draft 2020-12 meta-schema, and fails the run when one is declared.
+`usage.session_models` is a list of {model, input_tokens, output_tokens, thinking_tokens, cache_read_tokens,
+cache_write_tokens}: the totals of the whole session per model, from the SDK's `modelUsage` (TypeScript) or
+`model_usage` (Python). A host leaves the key out when the SDK gives none. Forge subtracts the totals it saved for the
+session before, and prices the rest itself; it never trusts `cost_usd` for that.
 Result schemas say `"additionalProperties": false`; params schemas allow extra fields.
 
 Example `agent.event` line:

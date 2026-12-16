@@ -210,3 +210,19 @@ class LazyLlmClient:
         if self.client is None:
             self.client = self.build_client()
         return self.client.complete(request)
+
+
+class CountingLlmClient:
+    """Passes every request on and counts the model calls and their tokens, so one node's span can report them."""
+
+    def __init__(self, client):
+        self.client = client
+        self.calls = 0
+        self.tokens = 0
+
+    def complete(self, request):
+        # The call is counted before it runs: a call that fails may still have cost money.
+        self.calls += 1
+        response = self.client.complete(request)
+        self.tokens += response.input_tokens + response.output_tokens
+        return response

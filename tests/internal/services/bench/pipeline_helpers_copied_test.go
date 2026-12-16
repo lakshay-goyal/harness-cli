@@ -345,6 +345,12 @@ func (service *pipelineRecordingPhaseService) AddBuildCost(costUSD float64) erro
 	return service.fixture.realPhaseService.AddBuildCost(costUSD)
 }
 
+// AddUnknownCostTokens is the same for tokens without a known price.
+func (service *pipelineRecordingPhaseService) AddUnknownCostTokens(tokens int) error {
+	service.fixture.record("AddUnknownCostTokens")
+	return service.fixture.realPhaseService.AddUnknownCostTokens(tokens)
+}
+
 // AppendAudit passes through to the real service.
 func (service *pipelineRecordingPhaseService) AppendAudit(entry sharedmodels.AuditEntry) error {
 	return service.fixture.realPhaseService.AppendAudit(entry)

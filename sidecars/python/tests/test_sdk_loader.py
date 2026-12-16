@@ -286,6 +286,16 @@ def test_sdk_bridge_turns_sdk_messages_into_dicts_and_skips_other_types():
     assert calls == ["connect", ("query", "Write it"), "disconnect"]
 
 
+# 012 slice 1, T4: the per-model session totals reach the result mapper
+def test_sdk_bridge_keeps_the_model_usage_of_the_result():
+    result = SdkBridgeResultMessage("success", False, 2, "sess-1", 0.002, {"input_tokens": 3}, "Done", None)
+    result.model_usage = {"claude-opus-5-5": {"inputTokens": 3}}
+
+    messages, _ = asyncio.run(sdk_bridge_read_session([result]))
+
+    assert messages[0]["model_usage"] == {"claude-opus-5-5": {"inputTokens": 3}}
+
+
 # F02 (review): R15 in the bridge
 @pytest.mark.parametrize(
     "case_name, result_error, expected_result",

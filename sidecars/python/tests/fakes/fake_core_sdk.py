@@ -72,4 +72,20 @@ def result_message_for_result(result: dict) -> dict:
         "result": result.get("final_text", ""),
         "structured_output": result.get("structured_output_json"),
     }
+    if "session_models" in usage:
+        message["model_usage"] = model_usage_for_session_models(usage["session_models"])
     return message
+
+
+def model_usage_for_session_models(session_models: list[dict]) -> dict:
+    """Turns the wire's session_models back into the SDK's model_usage."""
+    model_usage = {}
+    for session_model in session_models:
+        model_usage[session_model["model"]] = {
+            "inputTokens": session_model["input_tokens"],
+            "outputTokens": session_model["output_tokens"],
+            "thinkingTokens": session_model["thinking_tokens"],
+            "cacheReadInputTokens": session_model["cache_read_tokens"],
+            "cacheCreationInputTokens": session_model["cache_write_tokens"],
+        }
+    return model_usage

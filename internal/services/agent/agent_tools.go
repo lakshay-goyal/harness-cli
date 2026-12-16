@@ -108,6 +108,9 @@ type projectStatusOutput struct {
 	CurrentPhase  sharedmodels.ProjectPhase                              `json:"current_phase,omitempty"`
 	Phases        map[sharedmodels.ProjectPhase]sharedmodels.PhaseRecord `json:"phases,omitempty"`
 	BuildCostUSD  float64                                                `json:"build_cost_usd"`
+	// LegacyBuildCostUSD was recorded by an older Forge; UnknownCostTokens have no known price. Neither is in BuildCostUSD.
+	LegacyBuildCostUSD float64 `json:"legacy_build_cost_usd,omitempty"`
+	UnknownCostTokens  int     `json:"unknown_cost_tokens,omitempty"`
 }
 
 // projectStatus reports the phases of the project, or that there is none yet.
@@ -120,7 +123,8 @@ func (toolbox *Toolbox) projectStatus(_ context.Context, _ json.RawMessage, _ ty
 	if err != nil {
 		return nil, err
 	}
-	return projectStatusOutput{ProjectExists: true, Goal: state.Goal, CurrentPhase: state.Phase, Phases: state.Phases, BuildCostUSD: state.BuildCostUSD}, nil
+	return projectStatusOutput{ProjectExists: true, Goal: state.Goal, CurrentPhase: state.Phase, Phases: state.Phases,
+		BuildCostUSD: state.BuildCostUSD, LegacyBuildCostUSD: state.LegacyBuildCostUSD, UnknownCostTokens: state.UnknownCostTokens}, nil
 }
 
 // startProjectArguments are the arguments of start_project.

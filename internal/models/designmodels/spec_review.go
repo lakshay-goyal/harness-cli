@@ -15,21 +15,22 @@ const (
 
 // SpecReview is the tagged record of one spec review. S38 saves it as variants/<x>/review.json.
 type SpecReview struct {
-	SchemaVersion int                 `json:"schema_version"`
-	Tag           string              `json:"tag"`
-	Reviewer      string              `json:"reviewer"`
-	SpecPath      string              `json:"spec_path"`
-	SpecHash      string              `json:"spec_hash"`
-	Verdict       string              `json:"verdict"`
-	Findings      []SpecReviewFinding `json:"findings"`
-	RunID         string              `json:"run_id"`
-	ModelFamily   string              `json:"model_family"`
-	FellBack      bool                `json:"fell_back"`
-	RubricHash    string              `json:"rubric_hash"`
-	InputTokens   int                 `json:"input_tokens"`
-	OutputTokens  int                 `json:"output_tokens"`
-	CostUSD       float64             `json:"cost_usd"`
-	ReviewedAt    time.Time           `json:"reviewed_at"`
+	SchemaVersion     int                 `json:"schema_version"`
+	Tag               string              `json:"tag"`
+	Reviewer          string              `json:"reviewer"`
+	SpecPath          string              `json:"spec_path"`
+	SpecHash          string              `json:"spec_hash"`
+	Verdict           string              `json:"verdict"`
+	Findings          []SpecReviewFinding `json:"findings"`
+	RunID             string              `json:"run_id"`
+	ModelFamily       string              `json:"model_family"`
+	FellBack          bool                `json:"fell_back"`
+	RubricHash        string              `json:"rubric_hash"`
+	InputTokens       int                 `json:"input_tokens"`
+	OutputTokens      int                 `json:"output_tokens"`
+	CostUSD           float64             `json:"cost_usd"`
+	UnknownCostTokens int                 `json:"unknown_cost_tokens,omitempty"` // tokens without a known price
+	ReviewedAt        time.Time           `json:"reviewed_at"`
 }
 
 // SpecReviewFinding is one problem the reviewer found.

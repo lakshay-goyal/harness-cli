@@ -38,21 +38,22 @@ type VariantProposal struct {
 
 // VariantRecord is variants/<x>/variant.json: what Forge knows about one saved variant.
 type VariantRecord struct {
-	SchemaVersion     int                          `json:"schema_version"`
-	Letter            string                       `json:"letter"`
-	Style             string                       `json:"style"`
-	Title             string                       `json:"title"`
-	Summary           string                       `json:"summary"`
-	Tradeoffs         []string                     `json:"tradeoffs"`
-	DesignRunID       string                       `json:"design_run_id"`
-	SessionID         string                       `json:"session_id"`        // the forked session (builder side only)
-	SpecPath          string                       `json:"spec_path"`         // "variants/b/spec.yaml"
-	SpecHash          string                       `json:"spec_hash"`         // S05 SpecHash, 64 lowercase hex
-	Attempts          int                          `json:"attempts"`          // 1, or 2 after a repair
-	ProposalCostUSD   float64                      `json:"proposal_cost_usd"` // the forked runs of this variant
-	CostProjection    *sharedmodels.CostProjection `json:"cost_projection"`   // null when unknown
-	CostUnknownReason string                       `json:"cost_unknown_reason"`
-	CreatedAt         time.Time                    `json:"created_at"`
+	SchemaVersion             int                          `json:"schema_version"`
+	Letter                    string                       `json:"letter"`
+	Style                     string                       `json:"style"`
+	Title                     string                       `json:"title"`
+	Summary                   string                       `json:"summary"`
+	Tradeoffs                 []string                     `json:"tradeoffs"`
+	DesignRunID               string                       `json:"design_run_id"`
+	SessionID                 string                       `json:"session_id"`                             // the forked session (builder side only)
+	SpecPath                  string                       `json:"spec_path"`                              // "variants/b/spec.yaml"
+	SpecHash                  string                       `json:"spec_hash"`                              // S05 SpecHash, 64 lowercase hex
+	Attempts                  int                          `json:"attempts"`                               // 1, or 2 after a repair
+	ProposalCostUSD           float64                      `json:"proposal_cost_usd"`                      // the forked runs of this variant
+	ProposalUnknownCostTokens int                          `json:"proposal_unknown_cost_tokens,omitempty"` // tokens without a known price
+	CostProjection            *sharedmodels.CostProjection `json:"cost_projection"`                        // null when unknown
+	CostUnknownReason         string                       `json:"cost_unknown_reason"`
+	CreatedAt                 time.Time                    `json:"created_at"`
 }
 
 // VariantLint is variants/<x>/lint.json.

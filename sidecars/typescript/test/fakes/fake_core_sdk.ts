@@ -80,8 +80,26 @@ function resultMessageFromCore(result: Record<string, unknown>): Record<string, 
       cache_creation_input_tokens: usage.cache_write_tokens,
     },
   };
+  if (Array.isArray(usage.session_models)) {
+    message.modelUsage = modelUsageFromSessionModels(usage.session_models as Record<string, unknown>[]);
+  }
   if (result.structured_output_json !== undefined) {
     message.structured_output = result.structured_output_json;
   }
   return message;
+}
+
+// modelUsageFromSessionModels turns the wire's session_models back into the SDK's modelUsage.
+function modelUsageFromSessionModels(sessionModels: Record<string, unknown>[]): Record<string, unknown> {
+  const modelUsage: Record<string, unknown> = {};
+  for (const sessionModel of sessionModels) {
+    modelUsage[String(sessionModel.model)] = {
+      inputTokens: sessionModel.input_tokens,
+      outputTokens: sessionModel.output_tokens,
+      thinkingTokens: sessionModel.thinking_tokens,
+      cacheReadInputTokens: sessionModel.cache_read_tokens,
+      cacheCreationInputTokens: sessionModel.cache_write_tokens,
+    };
+  }
+  return modelUsage;
 }

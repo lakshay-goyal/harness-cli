@@ -30,7 +30,17 @@ export type ForkParams = { session_id: string; working_directory?: string };
 // AbortParams are the validated params of agent.abort.
 export type AbortParams = { run_id: string };
 
-// Usage is what one run cost.
+// SessionModelUsage is what one model used in the whole session so far.
+export type SessionModelUsage = {
+  model: string;
+  input_tokens: number;
+  output_tokens: number;
+  thinking_tokens: number;
+  cache_read_tokens: number;
+  cache_write_tokens: number;
+};
+
+// Usage is what one run cost. session_models is left out when the SDK reports no per-model totals.
 export type Usage = {
   model: string;
   input_tokens: number;
@@ -38,6 +48,7 @@ export type Usage = {
   cache_read_tokens: number;
   cache_write_tokens: number;
   cost_usd: number;
+  session_models?: SessionModelUsage[];
 };
 
 // StopReason says why a run ended.

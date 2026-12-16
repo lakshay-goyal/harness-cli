@@ -160,12 +160,25 @@ func partialResultProblem(wireResult agentRunWireResult) string {
 	return ""
 }
 
-// isValidUsage reports whether every token count is zero or more and the cost is a finite number, zero or more.
+// isValidUsage reports whether every token count is zero or more, every session model has a name, and the cost is a
+// finite number, zero or more.
 func isValidUsage(usage types.Usage) bool {
 	if usage.InputTokens < 0 || usage.OutputTokens < 0 || usage.CacheReadTokens < 0 || usage.CacheWriteTokens < 0 {
 		return false
 	}
+	for _, sessionModel := range usage.SessionModels {
+		if !isValidSessionModel(sessionModel) {
+			return false
+		}
+	}
 	return usage.CostUSD >= 0 && !math.IsInf(usage.CostUSD, 0) && !math.IsNaN(usage.CostUSD)
+}
+
+// isValidSessionModel reports whether the entry names its model and has no negative token count.
+func isValidSessionModel(sessionModel types.SessionModelUsage) bool {
+	return strings.TrimSpace(sessionModel.Model) != "" &&
+		sessionModel.InputTokens >= 0 && sessionModel.OutputTokens >= 0 && sessionModel.ThinkingTokens >= 0 &&
+		sessionModel.CacheReadTokens >= 0 && sessionModel.CacheWriteTokens >= 0
 }
 
 // hostEventProblem says why a host event for this run must not be forwarded, or "" when it may be (R12).

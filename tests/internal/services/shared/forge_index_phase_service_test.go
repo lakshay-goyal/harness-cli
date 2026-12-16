@@ -85,6 +85,12 @@ func (service *phaseDecoratorTestPhaseService) AddBuildCost(costUSD float64) err
 	return service.addBuildCostError
 }
 
+// AddUnknownCostTokens is the same for tokens without a known price.
+func (service *phaseDecoratorTestPhaseService) AddUnknownCostTokens(tokens int) error {
+	*service.callLog = append(*service.callLog, fmt.Sprintf("AddUnknownCostTokens(%v)", tokens))
+	return service.addBuildCostError
+}
+
 // AppendAudit records the call with the kind of the entry.
 func (service *phaseDecoratorTestPhaseService) AppendAudit(entry sharedmodels.AuditEntry) error {
 	*service.callLog = append(*service.callLog, fmt.Sprintf("AppendAudit(%s)", entry.Kind))

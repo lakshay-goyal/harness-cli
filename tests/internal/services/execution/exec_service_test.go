@@ -134,6 +134,11 @@ func (phase *execFakePhaseService) AddBuildCost(costUSD float64) error {
 	return errExecTestNotUsedError
 }
 
+// AddUnknownCostTokens is the same for tokens without a known price.
+func (phase *execFakePhaseService) AddUnknownCostTokens(tokens int) error {
+	return errExecTestNotUsedError
+}
+
 // AppendAudit is never used by forge exec.
 func (phase *execFakePhaseService) AppendAudit(entry sharedmodels.AuditEntry) error {
 	return errExecTestNotUsedError

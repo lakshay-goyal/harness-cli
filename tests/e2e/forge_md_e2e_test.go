@@ -121,6 +121,8 @@ func wiredForgeIndexApplication(t *testing.T, projectDirectory string) *app.App 
 	t.Setenv("FORGE_CORE", "scripted")
 	t.Setenv("FORGE_CORE_SCRIPT", scriptPath)
 	t.Setenv("FORGE_JUDGE", "scripted")
+	t.Setenv(config.ModelPricesAPIBaseURLEnvName, config.ModelPricesOffValue)
+	t.Setenv(config.ForgeHomeEnvName, filepath.Join(projectDirectory, ".forge-home"))
 	appConfig, err := config.Load()
 	if err != nil {
 		t.Fatalf("could not load the config: %v", err)

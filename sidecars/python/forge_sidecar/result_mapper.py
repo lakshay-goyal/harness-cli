@@ -27,6 +27,15 @@ USAGE_FIELDS = (
     ("cache_creation_input_tokens", "cache_write_tokens"),
 )
 
+# SDK model_usage keys (session totals, camelCase) and the session_models keys they fill.
+SESSION_MODEL_FIELDS = (
+    ("inputTokens", "input_tokens"),
+    ("outputTokens", "output_tokens"),
+    ("thinkingTokens", "thinking_tokens"),
+    ("cacheReadInputTokens", "cache_read_tokens"),
+    ("cacheCreationInputTokens", "cache_write_tokens"),
+)
+
 
 @dataclass
 class RunState:
@@ -82,7 +91,25 @@ def result_usage(message: dict, run_state: RunState) -> dict:
     for sdk_key, result_key in USAGE_FIELDS:
         usage[result_key] = whole_token_count(sdk_usage.get(sdk_key))
     usage["cost_usd"] = valid_cost(message.get("total_cost_usd"))
+    session_models = result_session_models(message.get("model_usage"))
+    if session_models:
+        usage["session_models"] = session_models
     return usage
+
+
+def result_session_models(model_usage: object) -> list[dict]:
+    """The session totals of every model. Anything but a dict gives none; an entry without a model or a dict is skipped."""
+    if not isinstance(model_usage, dict):
+        return []
+    session_models = []
+    for model, totals in model_usage.items():
+        if not isinstance(model, str) or model.strip() == "" or not isinstance(totals, dict):
+            continue
+        session_model: dict = {"model": model}
+        for sdk_key, result_key in SESSION_MODEL_FIELDS:
+            session_model[result_key] = whole_token_count(totals.get(sdk_key))
+        session_models.append(session_model)
+    return session_models
 
 
 def valid_cost(value: object) -> float:

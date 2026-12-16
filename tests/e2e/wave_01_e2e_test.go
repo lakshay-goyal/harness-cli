@@ -24,7 +24,7 @@ const stateVersionOneJSON = `{"schema_version": 1, "name": "demo", "goal": "post
 const stateVersionNinetyNineJSON = `{"schema_version": 99, "name": "demo"}`
 
 // forgeEnvironment returns the parent environment without inherited FORGE_* variables,
-// plus FORGE_DIR=<workingDirectory>/.forge, plus extraVariables ("NAME=value").
+// plus FORGE_DIR=<workingDirectory>/.forge, plus offlinePriceEnvironment, plus extraVariables ("NAME=value").
 func forgeEnvironment(workingDirectory string, extraVariables ...string) []string {
 	environment := []string{}
 	for _, entry := range os.Environ() {
@@ -34,7 +34,17 @@ func forgeEnvironment(workingDirectory string, extraVariables ...string) []strin
 		environment = append(environment, entry)
 	}
 	environment = append(environment, "FORGE_DIR="+filepath.Join(workingDirectory, ".forge"))
+	environment = append(environment, offlinePriceEnvironment(workingDirectory)...)
 	return append(environment, extraVariables...)
+}
+
+// offlinePriceEnvironment keeps an e2e run away from the network and from the person's own files: no price list
+// download, and a global Forge folder inside workingDirectory.
+func offlinePriceEnvironment(workingDirectory string) []string {
+	return []string{
+		config.ModelPricesAPIBaseURLEnvName + "=" + config.ModelPricesOffValue,
+		config.ForgeHomeEnvName + "=" + filepath.Join(workingDirectory, ".forge-home"),
+	}
 }
 
 // withInternalCommands adds the harness-internal switch to an environment. Existing e2e tests exercise the

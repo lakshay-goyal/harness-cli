@@ -60,7 +60,9 @@ type ScorecardTask struct {
 	OracleFailedCheckIDs    []string      `json:"oracle_failed_check_ids"`
 	OracleSuccess           bool          `json:"oracle_success"`
 	FalsePass               bool          `json:"false_pass"`
-	CostUSD                 float64       `json:"cost_usd"`
+	CostUSD                 float64       `json:"cost_usd"`                      // the known costs only
+	UnknownCostTokens       int           `json:"unknown_cost_tokens,omitempty"` // tokens without a known price
+	LegacyCostUSD           float64       `json:"legacy_cost_usd,omitempty"`     // recorded by an older Forge; not in CostUSD
 	WallSeconds             float64       `json:"wall_seconds"`
 	WithinLatencyTarget     bool          `json:"within_latency_target"`
 }
@@ -80,6 +82,8 @@ type ScorecardHeadline struct {
 	FalsePassRate           ScorecardRate `json:"false_pass_rate"`
 	TotalCostUSD            float64       `json:"total_cost_usd"`
 	MeanCostUSD             float64       `json:"mean_cost_usd"`
+	UnknownCostTokens       int           `json:"unknown_cost_tokens,omitempty"` // sum over the scored tasks
+	LegacyCostUSD           float64       `json:"legacy_cost_usd,omitempty"`     // sum over the scored tasks; not in TotalCostUSD
 	MeanWallMinutes         float64       `json:"mean_wall_minutes"`
 	MaxWallMinutes          float64       `json:"max_wall_minutes"`
 	LatencyTargetMetRate    ScorecardRate `json:"latency_target_met_rate"` // easy tasks only

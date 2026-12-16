@@ -26,6 +26,9 @@ import {
 // SpanStatus is how a node ended.
 export type SpanStatus = "ok" | "error" | "skipped";
 
+// SpanCostSource says where the cost of a span's model calls comes from.
+export type SpanCostSource = "openrouter_list_price" | "claude_list_price" | "unknown";
+
 // Span is one line of runs/<run-id>/trace.jsonl.
 export interface Span {
   schema_version: 1;
@@ -39,6 +42,9 @@ export interface Span {
   version: string;
   status: SpanStatus;
   error_code?: string;
+  // cost_source and tokens are there only when the node called a model.
+  cost_source?: SpanCostSource;
+  tokens?: number;
   // inputs lives in memory only; appendSpan never writes it to trace.jsonl (S79 R02).
   inputs?: unknown;
 }
@@ -81,6 +87,10 @@ export interface SpanFinishDetails {
   output: unknown;
   cost_usd: number;
   error_code?: string;
+  // cost_source is absent when the node called no model.
+  cost_source?: SpanCostSource;
+  // tokens is what the model calls used, so `forge monitor` can limit a cost nobody knows.
+  tokens?: number;
 }
 
 // NodeInputStatus says whether a node's input could be recorded.
@@ -109,6 +119,7 @@ export const spanOutputMaxBytes = 65536;
 
 // spanStatuses and runStatuses list the allowed status values.
 const spanStatuses = ["ok", "error", "skipped"];
+const spanCostSources = ["openrouter_list_price", "claude_list_price", "unknown"];
 const runStatuses = ["running", "succeeded", "failed", "waiting_approval"];
 
 // TraceError is thrown when a span or run record field is not valid.
@@ -158,6 +169,7 @@ export function startSpan(details: SpanStartDetails, now: () => Date): OpenSpan 
 export function finishSpan(open: OpenSpan, result: SpanFinishDetails, now: () => Date): Span {
   requireSpanStatus(result.status);
   requireSpanCost(result.cost_usd);
+  requireSpanCostSource(result.cost_source);
   const finishedAt = readNow(now);
   // A clock that went backwards gives latency 0, never a negative number.
   const latencyMilliseconds = Math.max(0, finishedAt.getTime() - open.startedAtMilliseconds);
@@ -178,6 +190,10 @@ export function finishSpan(open: OpenSpan, result: SpanFinishDetails, now: () =>
   if (result.status === "error" && result.error_code !== undefined) {
     span.error_code = result.error_code;
   }
+  if (result.cost_source !== undefined) {
+    span.cost_source = result.cost_source;
+    span.tokens = result.tokens ?? 0;
+  }
   return span;
 }
 
@@ -192,6 +208,13 @@ function requireSpanStatus(status: unknown): void {
 function requireSpanCost(cost: unknown): void {
   if (typeof cost !== "number" || !Number.isFinite(cost) || cost < 0) {
     throw new TraceError("cost_usd", "must be a finite number of at least 0");
+  }
+}
+
+// requireSpanCostSource throws unless cost_source is absent or one of the known sources.
+function requireSpanCostSource(costSource: unknown): void {
+  if (costSource !== undefined && !spanCostSources.includes(costSource as string)) {
+    throw new TraceError("cost_source", "must be openrouter_list_price, claude_list_price or unknown");
   }
 }
 
@@ -223,6 +246,7 @@ export function appendSpan(path: string, span: Span): void {
   requireNodeId(span.node_id);
   requireSpanStatus(span.status);
   requireSpanCost(span.cost_usd);
+  requireSpanCostSource(span.cost_source);
   // 1. Write the trace line exactly as S27 does: without the inputs.
   appendJsonLine(path, { ...spanWithoutInputs(span), schema_version: runtimeSchemaVersion });
   // 2. A skipped node ran nothing, so it has no input worth recording.

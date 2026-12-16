@@ -153,9 +153,32 @@ Each is loaded by the owning spec's `internal/config/<domain>_config.go`.
 | `FORGE_FIX_MAX_TRIES` · `FORGE_FIX_TOKEN_BUDGET` | `3` · `200000` | S62 |
 | `FORGE_CRONTAB_COMMAND` · `FORGE_LAUNCHCTL_COMMAND` · `FORGE_LAUNCH_AGENTS_DIR` · `FORGE_DEPLOY_RUN_TIMEOUT` | `crontab` · `launchctl` · `~/Library/LaunchAgents` · per spec | S51 |
 | `FORGE_DEPLOYER` | `auto` (`crontab`, `launchd`, `fake`) | S51 |
+| `FORGE_MODEL_PRICES_API_BASE_URL` | OpenRouter's API | 012: where the model price list is downloaded from; `off` turns downloads off |
 
 There is no environment variable for a model API key. Every model call goes to OpenRouter with the key the user
 saved with `forge login` in `<FORGE_DIR>/credentials.json` ([ADR 0008](../decisions/0008-openrouter-with-per-user-keys.md)).
+
+## How a cost is worked out
+
+Every cost starts from tokens and a list price. There is one lookup and one pricer (feature 012, slice 1).
+
+```
+sidecar usage (session_models = totals of the whole session, per model)
+  → SidecarCoreAdapter → RunUsagePricer: run tokens = session totals − totals saved with the resumed session
+  → ModelPriceService: OpenRouter list, then the Claude list inside Forge
+  → Usage{cost_usd, session_cost_usd, cost_source} → run_finished event → build cost in state.json
+```
+
+- **The SDK's `total_cost_usd` is not used.** It has Claude prices only and adds up over a resumed session.
+- **Unknown is not free.** Without a price, or without any token, `cost_source` is `unknown` and the cost is 0 in sums.
+  The tokens are kept apart (`unknown_cost_tokens`) and shown as "unknown (N tokens)". `forge monitor` turns the
+  monthly budget into a token limit (budget divided by the highest known price per token), and the ship rule refuses a
+  candidate whose cost is not known when the baseline's is.
+- **The price list** is OpenRouter's public `GET /api/v1/models`: no key and no project data are sent. It is saved in
+  `<FORGE_HOME or ~/.forge>/cache/model_prices.json`, downloaded at `forge login`, and again on the first turn of a
+  session when it is older than 7 days. A failed download is a warning and the old list stays.
+- **Old costs** (`legacy_sdk`) stay in their own field and on their own line.
+- **Generated workflows** have no price list: a span of a node that called a model has `cost_source: "unknown"` and `tokens`.
 
 ## Where the main PRD components live
 

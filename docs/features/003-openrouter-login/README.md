@@ -33,8 +33,12 @@ else. Run it again to replace the key.
 | scheduled runs | nothing extra: the scheduler already sets `FORGE_DIR`, the runtime reads the file there |
 
 Model ids are translated only on the wire: `claude-opus-5-5` → `anthropic/claude-opus-5.5`. Ids with a `/`
-(for example `openai/gpt-5`) are sent as they are. Using a non-Anthropic model this way is not tested end to end, and
-the price table only knows Forge's Claude ids, so cost projection fails (`ErrUnknownModelPrice`) for any other id.
+(for example `openai/gpt-5`) are sent as they are. Using a non-Anthropic model this way is not tested end to end.
+
+**Prices (since feature 012).** After the key is saved, `forge login` downloads OpenRouter's public price list (no key is
+sent) to `~/.forge/cache/model_prices.json`. Every cost and the cost projection look there first, then in the Claude list
+inside Forge, so a model such as `qwen/…` has a price. A failed download is only a warning. Cost projection still fails
+(`ErrUnknownModelPrice`) for a model that is in neither list.
 
 ## Files, by layer
 

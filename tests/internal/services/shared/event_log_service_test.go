@@ -7,6 +7,7 @@ import (
 	"fmt"
 	"io/fs"
 	"math"
+	"reflect"
 	"strings"
 	"testing"
 	"time"
@@ -553,7 +554,7 @@ func TestRunFinishedSavesTheSessionAndAddsTheCost(t *testing.T) {
 		CreatedAt:           testutil.FixedTime,
 		UpdatedAt:           testutil.FixedTime,
 	}
-	if storedRecord != expectedRecord {
+	if !reflect.DeepEqual(storedRecord, expectedRecord) {
 		t.Errorf("expected record %+v, got %+v", expectedRecord, storedRecord)
 	}
 	if !costsAreClose(recorder.AddedCostsUSD, []float64{0.0315}) {

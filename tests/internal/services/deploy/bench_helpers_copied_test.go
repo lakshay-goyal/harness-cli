@@ -117,6 +117,15 @@ func (service *ablationRecordingPhaseService) AddBuildCost(costUSD float64) erro
 	return nil
 }
 
+// AddUnknownCostTokens is the same for tokens without a known price.
+func (service *ablationRecordingPhaseService) AddUnknownCostTokens(tokens int) error {
+	service.log.record("AddUnknownCostTokens")
+	if service.inner != nil {
+		return service.inner.AddUnknownCostTokens(tokens)
+	}
+	return nil
+}
+
 // AppendAudit records the call and the entry, then fails or passes it on.
 func (service *ablationRecordingPhaseService) AppendAudit(entry sharedmodels.AuditEntry) error {
 	service.log.record("AppendAudit(" + entry.Kind + ")")

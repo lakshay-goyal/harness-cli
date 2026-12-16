@@ -88,7 +88,7 @@ func printBuildText(output io.Writer, buildDTO builddtos.BuildDTO) {
 	fmt.Fprintf(output, "Files: %d templated, %d written by the builder · %d test files\n", buildDTO.TemplatedFiles, buildDTO.LLMFiles, buildDTO.TestFiles)
 	printBuildExportLine(output, buildDTO.Export)
 	printBuildSecretLine(output, buildDTO.Secrets)
-	fmt.Fprintf(output, "Builder cost this run: $%s · gate %s %s\n", buildDTO.CostUSD, sharedmodels.GateBuildCompiled, buildGateText(buildDTO.GateApproved))
+	fmt.Fprintf(output, "Builder cost this run: %s · gate %s %s\n", buildDTO.CostText, sharedmodels.GateBuildCompiled, buildGateText(buildDTO.GateApproved))
 	if buildDTO.GateApproved {
 		fmt.Fprintln(output, "Next: forge verify")
 	}
@@ -155,7 +155,7 @@ func buildRunsText(nodeDTO builddtos.BuildNodeDTO) string {
 	if nodeDTO.BuilderRuns == 1 {
 		runWord = "run"
 	}
-	return fmt.Sprintf("%d %s  $%s", nodeDTO.BuilderRuns, runWord, nodeDTO.CostUSD)
+	return fmt.Sprintf("%d %s  %s", nodeDTO.BuilderRuns, runWord, nodeDTO.CostText)
 }
 
 // buildGateText is "approved" or "not approved".

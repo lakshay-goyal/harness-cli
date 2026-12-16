@@ -216,8 +216,8 @@ def system_message_dict(message: object) -> dict | None:
 
 
 def result_message_dict(message: object) -> dict:
-    """The fields of a ResultMessage the result mapper reads."""
-    return {
+    """The fields of a ResultMessage the result mapper reads. An older SDK has no model_usage, so then the key is absent."""
+    message_fields = {
         "type": "result",
         "subtype": message.subtype,
         "is_error": message.is_error,
@@ -228,6 +228,9 @@ def result_message_dict(message: object) -> dict:
         "result": getattr(message, "result", None),
         "structured_output": getattr(message, "structured_output", None),
     }
+    if getattr(message, "model_usage", None) is not None:
+        message_fields["model_usage"] = message.model_usage
+    return message_fields
 
 
 def content_block_dict(block: object, sdk_module: ModuleType) -> dict:

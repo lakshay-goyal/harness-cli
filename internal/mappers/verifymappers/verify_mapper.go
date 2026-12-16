@@ -17,18 +17,20 @@ var verifyLayerOrder = []string{verifymodels.LayerL0, verifymodels.LayerL1, veri
 // ToVerifyReportDTO maps a saved report and its paths to the printed DTO.
 func ToVerifyReportDTO(report *verifymodels.VerifyReport, reportPath string, htmlReportPath string, gateRecorded bool) verifydtos.VerifyReportDTO {
 	reportDTO := verifydtos.VerifyReportDTO{
-		Workflow:             report.Workflow,
-		SpecHash:             report.SpecHash,
-		Verdict:              report.Verdict,
-		Layers:               []verifydtos.VerifyLayerDTO{},
-		Problems:             []verifydtos.VerifyProblemDTO{},
-		Notes:                []string{},
-		JudgeFellBack:        report.JudgeFellBack,
-		BuildUSD:             report.Cost.BuildUSD,
-		ProjectedRunUSDMonth: report.Cost.ProjectedRunUSDMonth,
-		ReportPath:           reportPath,
-		HTMLReportPath:       htmlReportPath,
-		GateRecorded:         gateRecorded,
+		Workflow:               report.Workflow,
+		SpecHash:               report.SpecHash,
+		Verdict:                report.Verdict,
+		Layers:                 []verifydtos.VerifyLayerDTO{},
+		Problems:               []verifydtos.VerifyProblemDTO{},
+		Notes:                  []string{},
+		JudgeFellBack:          report.JudgeFellBack,
+		BuildUSD:               report.Cost.BuildUSD,
+		BuildUnknownCostTokens: report.Cost.BuildUnknownCostTokens,
+		LegacyBuildUSD:         report.Cost.LegacyBuildUSD,
+		ProjectedRunUSDMonth:   report.Cost.ProjectedRunUSDMonth,
+		ReportPath:             reportPath,
+		HTMLReportPath:         htmlReportPath,
+		GateRecorded:           gateRecorded,
 	}
 	for _, layerName := range verifyLayerOrder {
 		layer, found := report.Layers[layerName]

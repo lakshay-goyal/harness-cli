@@ -275,7 +275,7 @@ func TestStatusExitCodesForMissingAndUnreadableState(t *testing.T) {
 			name:             "newer schema version",
 			stateFileContent: `{"schema_version": 99, "name": "demo"}`,
 			expectedExitCode: sharederrors.ExitCodeInternalError,
-			expectedStderr:   "Error: could not load the project: state.json has schema_version 99, but this forge reads versions up to 2; install a newer forge\n",
+			expectedStderr:   "Error: could not load the project: state.json has schema_version 99, but this forge reads versions up to 3; install a newer forge\n",
 		},
 	}
 

@@ -2,7 +2,7 @@
 // Usage comes from the SDK's result message only, never from summing steps (D13).
 
 import { abortReasonAborted, abortReasonBudget, abortReasonShutdown } from "./protocol_types.ts";
-import type { AgentRunResult, StopReason, Usage } from "./protocol_types.ts";
+import type { AgentRunResult, SessionModelUsage, StopReason, Usage } from "./protocol_types.ts";
 import type { SdkResultMessage } from "./sdk_types.ts";
 
 // RunState is what the run knows besides the result message: the init message, the request and the abort reason
@@ -71,7 +71,7 @@ function finalTextOf(resultMessage: SdkResultMessage | null): string {
 // usageOf reads the token counts and cost; a missing or odd number is 0.
 function usageOf(resultMessage: SdkResultMessage | null, runState: RunState): Usage {
   const tokens = resultMessage?.usage ?? {};
-  return {
+  const usage: Usage = {
     model: runState.initModel !== "" ? runState.initModel : runState.requestModel,
     input_tokens: finiteNumberOrZero(tokens.input_tokens),
     output_tokens: finiteNumberOrZero(tokens.output_tokens),
@@ -79,6 +79,42 @@ function usageOf(resultMessage: SdkResultMessage | null, runState: RunState): Us
     cache_write_tokens: finiteNumberOrZero(tokens.cache_creation_input_tokens),
     cost_usd: finiteNumberOrZero(resultMessage?.total_cost_usd),
   };
+  const sessionModels = sessionModelsOf(resultMessage?.modelUsage);
+  if (sessionModels.length > 0) {
+    usage.session_models = sessionModels;
+  }
+  return usage;
+}
+
+// sessionModelsOf lists the session totals of every model in the SDK's modelUsage. Anything that is not an object
+// gives an empty list, and an entry without a model id or without an object is skipped.
+function sessionModelsOf(modelUsage: unknown): SessionModelUsage[] {
+  if (typeof modelUsage !== "object" || modelUsage === null || Array.isArray(modelUsage)) {
+    return [];
+  }
+  const sessionModels: SessionModelUsage[] = [];
+  for (const [model, totals] of Object.entries(modelUsage)) {
+    if (model.trim() === "" || typeof totals !== "object" || totals === null) {
+      continue;
+    }
+    sessionModels.push({
+      model,
+      input_tokens: tokenCountOrZero(totals.inputTokens),
+      output_tokens: tokenCountOrZero(totals.outputTokens),
+      thinking_tokens: tokenCountOrZero(totals.thinkingTokens),
+      cache_read_tokens: tokenCountOrZero(totals.cacheReadInputTokens),
+      cache_write_tokens: tokenCountOrZero(totals.cacheCreationInputTokens),
+    });
+  }
+  return sessionModels;
+}
+
+// tokenCountOrZero returns the value when it is a whole number of at least 0, else 0.
+function tokenCountOrZero(value: unknown): number {
+  if (typeof value === "number" && Number.isInteger(value) && value >= 0) {
+    return value;
+  }
+  return 0;
 }
 
 // finiteNumberOrZero returns the value when it is a finite number, else 0.

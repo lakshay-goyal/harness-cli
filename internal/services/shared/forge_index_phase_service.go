@@ -63,6 +63,11 @@ func (service *forgeIndexingPhaseService) AddBuildCost(costUSD float64) error {
 	return service.inner.AddBuildCost(costUSD)
 }
 
+// AddUnknownCostTokens goes straight to the inner service.
+func (service *forgeIndexingPhaseService) AddUnknownCostTokens(tokens int) error {
+	return service.inner.AddUnknownCostTokens(tokens)
+}
+
 // AppendAudit goes straight to the inner service.
 func (service *forgeIndexingPhaseService) AppendAudit(entry sharedmodels.AuditEntry) error {
 	return service.inner.AppendAudit(entry)

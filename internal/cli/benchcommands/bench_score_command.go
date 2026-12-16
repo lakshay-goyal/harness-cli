@@ -11,6 +11,7 @@ import (
 	"harness_cli/internal/apperrors/sharederrors"
 	"harness_cli/internal/dtos/benchdtos"
 	"harness_cli/internal/mappers/benchmappers"
+	"harness_cli/internal/mappers/sharedmappers"
 	"harness_cli/internal/models/benchmodels"
 	"harness_cli/internal/types"
 )
@@ -105,7 +106,7 @@ func formatScorecardTaskLine(taskDTO benchdtos.ScorecardTaskDTO, citationCheck s
 		"verified " + benchScoreYesNoText(taskDTO.Verified, "yes", "no"),
 		benchScoreOracleText(taskDTO),
 		"false pass " + benchScoreYesNoText(taskDTO.FalsePass, "YES", "no"),
-		fmt.Sprintf("$%.2f", taskDTO.CostUSD),
+		sharedmappers.CostText(taskDTO.CostUSD, taskDTO.UnknownCostTokens),
 		benchScoreWallTimeText(taskDTO),
 	}
 	return taskDTO.TaskID + ": " + strings.Join(parts, " · ")
@@ -171,7 +172,21 @@ func printScorecardHeadline(output io.Writer, headline benchdtos.ScorecardHeadli
 	fmt.Fprintf(output, "Verified rate: %s\n", formatHeadlineRateText(headline.VerifiedRate))
 	fmt.Fprintf(output, "Oracle success: %s\n", formatHeadlineRateText(headline.OracleSuccessRate))
 	fmt.Fprintf(output, "False-pass rate: %s\n", formatHeadlineRateText(headline.FalsePassRate))
-	fmt.Fprintf(output, "Cost: $%.2f total, $%.2f per task\n", headline.TotalCostUSD, headline.MeanCostUSD)
+	printScorecardCost(output, headline)
 	fmt.Fprintf(output, "Wall time: %.1f min mean, %.1f min max\n", headline.MeanWallMinutes, headline.MaxWallMinutes)
 	fmt.Fprintf(output, "Under %s (easy tasks): %s\n", benchScoreLatencyTargetText, formatHeadlineRateText(headline.LatencyTargetMetRate))
+}
+
+// printScorecardCost writes the cost line. With tokens of unknown price there is no mean cost per task, because the
+// total is not known. A cost recorded by an older Forge gets its own line.
+func printScorecardCost(output io.Writer, headline benchdtos.ScorecardHeadlineDTO) {
+	totalText := sharedmappers.CostText(headline.TotalCostUSD, headline.UnknownCostTokens)
+	meanText := fmt.Sprintf("$%.2f", headline.MeanCostUSD)
+	if headline.UnknownCostTokens > 0 {
+		meanText = "unknown"
+	}
+	fmt.Fprintf(output, "Cost: %s total, %s per task\n", totalText, meanText)
+	if headline.LegacyCostUSD > 0 {
+		fmt.Fprintf(output, "Legacy cost: %s\n", sharedmappers.LegacyCostText(headline.LegacyCostUSD))
+	}
 }
