@@ -52,7 +52,7 @@ func TestIntentSchemaMatchesTheModel(t *testing.T) {
 		}{
 			{name: "trigger", pathToObject: []string{"trigger"}, expectedPropertyNames: []string{"cron", "every", "type"}},
 			{name: "irreversible action", pathToObject: []string{"irreversible_actions", "[]"}, expectedPropertyNames: []string{"action", "financial"}},
-			{name: "success criterion", pathToObject: []string{"success_criteria", "[]"}, expectedPropertyNames: []string{"check", "evidence", "id", "origin", "rubric", "text"}},
+			{name: "success criterion", pathToObject: []string{"success_criteria", "[]"}, expectedPropertyNames: []string{"check", "evidence", "id", "note", "origin", "rubric", "text"}},
 			{name: "budget", pathToObject: []string{"budget"}, expectedPropertyNames: []string{"llm_usd_per_month"}},
 			{name: "failure policy", pathToObject: []string{"failure_policy"}, expectedPropertyNames: []string{"notify", "on"}},
 			{name: "assumption", pathToObject: []string{"assumptions", "[]"}, expectedPropertyNames: []string{"assumed", "slot", "unresolved", "value"}},
