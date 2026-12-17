@@ -33,6 +33,7 @@ import (
 	"harness_cli/internal/logger"
 	"harness_cli/internal/models/benchmodels"
 	"harness_cli/internal/models/deploymodels"
+	"harness_cli/internal/models/designmodels"
 	"harness_cli/internal/models/intakemodels"
 	"harness_cli/internal/models/monitormodels"
 	"harness_cli/internal/models/sharedmodels"
@@ -151,10 +152,12 @@ type App struct {
 	HolisticJudgeService types.HolisticJudgeService // S48, for S54 via S61
 	AcceptanceService    types.AcceptanceService    // S49
 	ReportRenderService  types.ReportRenderService  // S50, S54 may call RenderHTML
-	ApprovalService      types.ApprovalService      // S51
-	RunQueryService      types.RunQueryService      // S51
-	DeployService        types.DeployService        // S51
-	SpecDiffService      types.SpecDiffService      // S52, for S54, S56, S63
+	// ReportCommandRenderService is the guarded report stage for `forge report`.
+	ReportCommandRenderService types.ReportRenderService
+	ApprovalService            types.ApprovalService // S51
+	RunQueryService            types.RunQueryService // S51
+	DeployService              types.DeployService   // S51
+	SpecDiffService            types.SpecDiffService // S52, for S54, S56, S63
 	// Wave 7.
 	VerifyService          types.VerifyService          // S54, for S62, S63, S64
 	MonitorService         types.MonitorService         // S55, for S63
@@ -632,16 +635,56 @@ func (application *App) eventRunID() string {
 	return application.EventRunID
 }
 
-// addFrameworkCheck makes every stage start compare the framework in config.json with the signed contract. It runs
-// before the stage services are built, so they all read the checked PhaseService.
+// addFrameworkCheck makes every stage compare config.json, the files of the stage and the product itself with the signed
+// contract, at its start and its end. It runs before the stage services are built, so they all read the checked
+// PhaseService.
 func addFrameworkCheck(application *App, builtRepositories RepositorySet) {
-	application.FrameworkChangeService = intake.NewFrameworkChangeService(types.IntakeDependencies{
+	evidenceSource := compiletarget.NewFrameworkEvidenceSource(newFrameworkEvidenceDependencies(application, builtRepositories))
+	application.FrameworkChangeService = intake.NewFrameworkChangeServiceWithEvidence(types.IntakeDependencies{
 		PhaseService: application.PhaseService, IntentService: application.IntentService,
 		IntentRepository: builtRepositories.intentRepository, EventSink: application.EventLogService,
 		Config: application.ConfigService, SpecRepository: builtRepositories.specRepository,
-	}, application.Logger, application.CurrentTime)
+		EventRepository: builtRepositories.eventRepository,
+	}, application.Logger, application.CurrentTime, evidenceSource)
 	application.uncheckedPhaseService = application.PhaseService
 	application.PhaseService = intake.NewFrameworkCheckedPhaseService(application.PhaseService, application.FrameworkChangeService)
+	intake.SetFrameworkCheckPhaseService(application.FrameworkChangeService, application.PhaseService)
+}
+
+// newFrameworkEvidenceDependencies says where the framework check reads its evidence. The compile and spec services are
+// built later, so the functions look them up when a stage is checked.
+func newFrameworkEvidenceDependencies(application *App, builtRepositories RepositorySet) compiletarget.FrameworkEvidenceDependencies {
+	return compiletarget.FrameworkEvidenceDependencies{
+		ProjectStore:            application.ProjectFileStore,
+		DeploymentRepository:    builtRepositories.deploymentRepository,
+		IntentRepository:        builtRepositories.intentRepository,
+		SpecRepository:          builtRepositories.specRepository,
+		ResearchRepository:      builtRepositories.researchRepository,
+		FacetProgressRepository: builtRepositories.facetProgressRepository,
+		SignedFramework: func() (string, error) {
+			intent, err := builtRepositories.intentRepository.FindIntent()
+			if err != nil {
+				return "", err
+			}
+			return intake.FrameworkOf(intent)
+		},
+		SpecHash: func() (string, error) {
+			spec, err := application.SpecService.GetSpec(designmodels.DefaultSpecPath)
+			if err != nil {
+				return "", err
+			}
+			return application.SpecService.SpecHash(spec)
+		},
+		CompileTargetNames: func() []string { return application.CompileService.TargetNames() },
+		SpecBuildChecker:   func() types.SpecBuildChecker { return application.SpecBuildChecker },
+		BuildHasPassed: func() (bool, error) {
+			state, err := application.uncheckedPhaseService.CurrentState()
+			if err != nil {
+				return false, err
+			}
+			return state.Phases[sharedmodels.PhaseBuild].Status == sharedmodels.PhaseStatusPassed, nil
+		},
+	}
 }
 
 // addAgentServices builds the event log that every agent writes to, the framework check of every stage, the profile
@@ -1110,7 +1153,7 @@ func addGapAndDesignServices(application *App, builtRepositories RepositorySet) 
 // newGapDependencies returns the parts of the gap service. The no-research gap service (S75) reuses them.
 func newGapDependencies(application *App, builtRepositories RepositorySet) types.GapDependencies {
 	return types.GapDependencies{
-		PhaseService: application.PhaseService, IntentService: application.IntentService,
+		PhaseService: application.uncheckedPhaseService, IntentService: application.IntentService,
 		ResearchRepository: builtRepositories.researchRepository, ProfileService: application.ProfileService,
 		CoreAdapter: application.CoreAdapter, EventSink: application.EventLogService,
 		FrameworkChangeService: application.FrameworkChangeService,
@@ -1122,7 +1165,7 @@ func newGapDependencies(application *App, builtRepositories RepositorySet) types
 func newDesignDependencies(application *App, builtRepositories RepositorySet,
 	specLintService types.SpecLintService) types.DesignServiceDependencies {
 	return types.DesignServiceDependencies{
-		PhaseService: application.PhaseService, IntentService: application.IntentService,
+		PhaseService: application.uncheckedPhaseService, IntentService: application.IntentService,
 		ResearchRepository: builtRepositories.researchRepository, SpecService: application.SpecService,
 		SpecRepository: builtRepositories.specRepository, VariantRepository: builtRepositories.variantRepository,
 		ProfileService: application.ProfileService, CoreAdapter: application.CoreAdapter,
@@ -1173,6 +1216,7 @@ func addSimulationService(application *App, builtRepositories RepositorySet, pro
 		IntentService: application.IntentService, SimulationRepository: builtRepositories.simulationRepository,
 		NodeRunner: application.NodeRunner, SecretEnvFileService: application.SecretEnvFileService,
 		EventSink: application.EventLogService, EventRunID: application.eventRunID,
+		FrameworkChangeService: application.FrameworkChangeService,
 	}, types.SimulationSettings{ProjectDirectory: projectDirectory, StateDirectory: forgeDirectory,
 		RandomSource: rand.Reader, NodeCommand: application.NodeConfig.Command}, application.Logger, application.CurrentTime)
 }
@@ -1230,6 +1274,7 @@ func addAcceptanceAndReport(application *App, builtRepositories RepositorySet, f
 	application.ReportRenderService = monitor.NewReportRenderServiceWithDiagram(builtRepositories.forgeReportRepository,
 		builtRepositories.projectReportRepository, forgeFileStore, application.ProjectFileStore,
 		application.SecretScanner, application.Logger, application.SpecService, application.SpecDiagramService)
+	application.ReportCommandRenderService = monitor.NewGuardedReportRenderService(application.ReportRenderService, application.FrameworkChangeService)
 }
 
 // addDeployServices builds approvals, run queries and the deploy service (S51).
@@ -1250,7 +1295,7 @@ func addDeployServices(application *App, builtRepositories RepositorySet, forgeF
 		return nil //nolint:nilerr // a bad deploy setting must not stop start-up: the stand-in reports it on first use
 	}
 	dependencies := types.DeployDependencies{
-		PhaseService: application.PhaseService, IntentService: application.IntentService,
+		PhaseService: application.uncheckedPhaseService, IntentService: application.IntentService,
 		SpecService: application.SpecService, ApprovalService: application.ApprovalService,
 		DeploymentRepository: builtRepositories.deploymentRepository, RunRepository: builtRepositories.runRepository,
 		Deployer:   NewDeployer(deployConfig, application.ProcessRunner, forgeFileStore, forgeDirectory),
