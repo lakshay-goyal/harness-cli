@@ -10,6 +10,7 @@ The `domain-model` skill keeps this file up to date.
 | **Intent Contract** | `intent.yaml`: what the user wants, signed off by the user. Every success criterion is testable. | the PRD of a Forge *feature* |
 | **Workflow Spec** | `spec.yaml`: a typed DAG of nodes, the source of truth for building a workflow. | a feature *spec* (`docs/features/*/specs/`) |
 | **Gate** | A point where work stops until a human approves or a check passes. Named gates: `intent_signed`, `gaps_acknowledged`, `variant_picked`, `build_compiled`, `verify_thresholds`, `simulation_accepted`, `canary_slo`. | Guard; Tool-call gate; Effect gate |
+| **Event** | One line of `.forge/events.jsonl`: one thing that happened, with its number (`seq`), phase and time. Only `EventLogService` writes it. | a log line on stderr; a line of `forge exec --json` |
 | **Guard** | A service method that enforces one business rule, such as `guardProjectDoesNotExist`. | input validation |
 | **Feature** | A unit of work on *this* repo, documented in `docs/features/<NNN>-<slug>/`. | a Forge workflow |
 | **Feature spec (Sxx)** | One buildable task of a feature, with requirements, contracts and a test plan. | Workflow Spec |

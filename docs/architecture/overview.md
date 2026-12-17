@@ -158,6 +158,40 @@ Each is loaded by the owning spec's `internal/config/<domain>_config.go`.
 There is no environment variable for a model API key. Every model call goes to OpenRouter with the key the user
 saved with `forge login` in `<FORGE_DIR>/credentials.json` ([ADR 0008](../decisions/0008-openrouter-with-per-user-keys.md)).
 
+## The event log
+
+`.forge/events.jsonl` is the record of what happened in a project: one JSON line per event, written while the work goes
+on. Every event goes through `EventLogService`, the only writer (feature 012, slice 2).
+
+| Field | Meaning |
+|---|---|
+| `at`, `run_id`, `type`, `data` | when, in which run, what, and its details |
+| `schema_version` | 2. Forge still reads version 1, which has none of the three fields below. |
+| `seq` | 1, 2, 3 … in the order of the lines. A log that began in version 1 starts at 1 with its first new event. |
+| `phase` | the phase that was running; left out outside a phase |
+| `elapsed_ms` | time since the first event of the same `run_id` |
+
+| Type | Sent by | Says |
+|---|---|---|
+| `phase_started`, `phase_finished` | `NewEventEmittingPhaseService`, around the phase service | the phase; at the end also the time and `passed`, `failed` or `cancelled` |
+| `progress` | research, after each topic | how many topics are done |
+| `model_call` | `NewEventEmittingJudgeAdapter`, around every judge, and `RunHelperModel` | role, provider, model, tokens, time, result and cost; `cost_usd` is null when nobody knows the cost |
+| `repair` | the fix loop, design and update | what is wrong and which repair this is |
+| `waiting_for_user` | `NewWaitingEventPrompter`, around the agent session's prompter | the question, when the wait starts and when it ends |
+| `framework_check`, `tool_limit` | nothing yet | reserved for later slices |
+
+- **A lost event.** A failed write of a `progress`, `phase_…`, `repair`, `model_call` or `waiting_for_user` event stops
+  nothing. A failed write of a run's own events, such as `run_finished` with its cost, still stops the phase.
+- **Codex has no price.** The event log counts the calls and tokens of Codex in `state.json`. `forge status` and `/cost`
+  show them on their own line.
+- **Thinking text is never in the log**, only the number of thinking tokens.
+
+### `forge exec --json`
+
+Each line of its output has its own `seq`: the number of the line in this output. The event inside such a line has no
+`seq`, `phase` or `elapsed_ms`, because the event log adds these when it writes `events.jsonl`. The two numbers count
+different things, so do not compare them.
+
 ## How a cost is worked out
 
 OpenRouter names the real cost of a call in its answer. Forge uses that cost, and a list price only for the tokens no
