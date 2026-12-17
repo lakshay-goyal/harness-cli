@@ -506,10 +506,17 @@ func (service *pipelineService) runBuildStep(ctx context.Context, run *pipelineR
 	if err := intake.CheckFramework(ctx, service.dependencies.FrameworkChangeService, nil); err != nil {
 		return err
 	}
+	state, err := service.dependencies.PhaseService.CurrentState()
+	if err != nil {
+		return err
+	}
+	if err := shared.GuardPhaseCanStart(state, sharedmodels.PhaseBuild); err != nil {
+		return err
+	}
 	if err := build.AskBeforeBuild(ctx, service.dependencies.ProductEnvironmentService, service.dependencies.IntentService, run.prompter); err != nil {
 		return err
 	}
-	_, err := service.dependencies.BuildService.Build(ctx)
+	_, err = service.dependencies.BuildService.Build(ctx)
 	return err
 }
 

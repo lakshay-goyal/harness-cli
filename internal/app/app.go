@@ -127,7 +127,6 @@ type App struct {
 	SpecBuildChecker     types.SpecBuildChecker     // the same compile service, for lint rule L0-17
 	NodeConfig           types.NodeConfig           // S34; shared with later waves
 	PythonConfig         types.PythonConfig         // framework exports (D1671): python, crewai, langgraph
-	PythonFinder         types.PythonFinder         // finds a Python that fits the picked framework
 	// ProductEnvironmentService installs a Python product's packages into exports/<framework>/.venv after one yes.
 	ProductEnvironmentService types.ProductEnvironmentService
 	NodeRunner                types.NodeRunner // S34; the one Node runner of the App
@@ -880,17 +879,19 @@ func addPythonServices(application *App, builtRepositories RepositorySet) error 
 		return err
 	}
 	projectStore := projectStoreWithFullPaths(application)
-	application.PythonFinder = build.NewPythonFinder(types.PythonFinderDependencies{
+	pythonFinder := build.NewPythonFinder(types.PythonFinderDependencies{
 		ProcessRunner: application.ProcessRunner, ProjectStore: projectStore,
 		ForcedCommand: pythonConfig.ForcedCommand, Environment: pythonConfig.InstallEnvironment,
 	})
 	application.ProductEnvironmentService = build.NewProductEnvironmentService(types.ProductEnvironmentDependencies{
-		PythonFinder: application.PythonFinder, ProcessRunner: application.ProcessRunner, ProjectStore: projectStore,
+		PythonFinder: pythonFinder, ProcessRunner: application.ProcessRunner, ProjectStore: projectStore,
 		Config: application.ConfigService, Environment: pythonConfig.InstallEnvironment,
-		SpecService: application.SpecService, IntentService: application.IntentService,
+		StartEnvironment: pythonConfig.StartEnvironment,
+		SpecService:      application.SpecService, IntentService: application.IntentService,
 		EventSink: installNoticeSink(application), CurrentTime: application.CurrentTime,
 		DeploymentRepository: builtRepositories.deploymentRepository, Logger: application.Logger,
 		InstallLock:      deployadapters.NewFileRunLock(filepath.Join(forgeDirectory, pythonInstallLockFile)),
+		InstallLockFile:  filepath.Join(forgeDirectory, pythonInstallLockFile),
 		IsProcessRunning: processadapters.IsProcessRunning,
 	})
 	return nil

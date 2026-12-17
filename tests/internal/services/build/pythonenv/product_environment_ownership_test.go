@@ -187,8 +187,8 @@ func TestTheQuestionNamesTheSize(t *testing.T) {
 				t.Fatal(err)
 			}
 
-			if len(prompter.Questions) != 1 || !strings.Contains(prompter.Questions[0].Text, testCase.wantSize) {
-				t.Errorf("questions = %+v, want %q in the text", prompter.Questions, testCase.wantSize)
+			if len(prompter.Questions) != 1 || !strings.Contains(prompter.Questions[0].Why, testCase.wantSize) {
+				t.Errorf("questions = %+v, want %q in Why", prompter.Questions, testCase.wantSize)
 			}
 		})
 	}

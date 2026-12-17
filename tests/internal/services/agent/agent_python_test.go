@@ -38,6 +38,32 @@ func (service *notRunBuildService) Build(context.Context) (buildmodels.BuildResu
 		builderrors.NewErrBuiltNotRun("crewai", "exports/crewai/.venv", "python_environment.crewai", "its packages are not installed")
 }
 
+// buildOrderPhaseService answers CurrentState with a project whose design phase is passed.
+type buildOrderPhaseService struct {
+	types.PhaseService
+	state *sharedmodels.ProjectState
+}
+
+func (service buildOrderPhaseService) CurrentState() (*sharedmodels.ProjectState, error) {
+	return service.state, nil
+}
+
+// designPassedState is a project whose design passed, so build may start.
+func designPassedState() *sharedmodels.ProjectState {
+	return &sharedmodels.ProjectState{
+		SchemaVersion: sharedmodels.CurrentProjectStateSchemaVersion,
+		Phases:        map[sharedmodels.ProjectPhase]sharedmodels.PhaseRecord{sharedmodels.PhaseDesign: {Status: sharedmodels.PhaseStatusPassed}},
+	}
+}
+
+// designNotPassedState is a project whose design is still pending.
+func designNotPassedState() *sharedmodels.ProjectState {
+	return &sharedmodels.ProjectState{
+		SchemaVersion: sharedmodels.CurrentProjectStateSchemaVersion,
+		Phases:        map[sharedmodels.ProjectPhase]sharedmodels.PhaseRecord{sharedmodels.PhaseDesign: {Status: sharedmodels.PhaseStatusPending}},
+	}
+}
+
 // Behaviour 7: the chat's run_research looks for the Python first. Without one, nothing is wiped, started or paid.
 func TestRunResearchToolWithoutAFittingPythonStartsNothing(t *testing.T) {
 	log := &researchCallLog{}
@@ -84,6 +110,7 @@ func TestRunResearchToolLooksForNoPythonForTypeScript(t *testing.T) {
 func TestRunBuildToolAsksInTheChatAndReportsBuiltNotRun(t *testing.T) {
 	environmentService := &testutil.FakeProductEnvironmentService{}
 	toolbox := agent.NewToolbox(types.ToolboxDependencies{
+		PhaseService:  buildOrderPhaseService{state: designPassedState()},
 		IntentService: frameworkIntentService{framework: "crewai"}, BuildService: &notRunBuildService{},
 		ProductEnvironmentService: environmentService, Logger: testutil.DiscardLogger(),
 		FrameworkChangeService: &testutil.FakeFrameworkChangeService{},
@@ -111,6 +138,7 @@ func TestRunBuildToolWithoutAFittingPythonBuildsNothing(t *testing.T) {
 	buildService := &notRunBuildService{}
 	missingError := sharederrors.NewErrFrameworkRuntimeMissing("crewai", "no Python was found", "uv python install 3.12")
 	toolbox := agent.NewToolbox(types.ToolboxDependencies{
+		PhaseService:  buildOrderPhaseService{state: designPassedState()},
 		IntentService: frameworkIntentService{framework: "crewai"}, BuildService: buildService,
 		ProductEnvironmentService: &testutil.FakeProductEnvironmentService{Error: missingError}, Logger: testutil.DiscardLogger(),
 		FrameworkChangeService: &testutil.FakeFrameworkChangeService{},
@@ -120,6 +148,28 @@ func TestRunBuildToolWithoutAFittingPythonBuildsNothing(t *testing.T) {
 
 	if !result.IsError || !strings.Contains(result.Text, "uv python install 3.12") || buildService.calls != 0 {
 		t.Errorf("result = %+v after %d builds, want the install command and no build", result, buildService.calls)
+	}
+}
+
+// F11 (D115): run_build before the design passed stops with the phase-out-of-order error before anybody is asked
+// or packages are installed.
+func TestRunBuildToolRefusesBeforeAskingWhenBuildCannotStart(t *testing.T) {
+	environmentService := &testutil.FakeProductEnvironmentService{}
+	buildService := &notRunBuildService{}
+	toolbox := agent.NewToolbox(types.ToolboxDependencies{
+		PhaseService:  buildOrderPhaseService{state: designNotPassedState()},
+		IntentService: frameworkIntentService{framework: "crewai"}, BuildService: buildService,
+		ProductEnvironmentService: environmentService, Logger: testutil.DiscardLogger(),
+		FrameworkChangeService: &testutil.FakeFrameworkChangeService{},
+	}, types.ToolboxSettings{ProjectDirectory: t.TempDir()})
+
+	result := toolbox.Run(context.Background(), types.ToolCall{ID: "call", Name: "run_build"}, &testutil.FakeQuestionPrompter{})
+
+	if !result.IsError || !strings.Contains(result.Text, "phase") || !strings.Contains(result.Text, "design") {
+		t.Errorf("result = %+v, want the phase-out-of-order error naming design", result)
+	}
+	if len(environmentService.Prompters) != 0 || buildService.calls != 0 {
+		t.Errorf("asked %d times and built %d times; want neither", len(environmentService.Prompters), buildService.calls)
 	}
 }
 
