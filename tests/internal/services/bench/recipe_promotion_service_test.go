@@ -206,7 +206,7 @@ func (harness *recipePromotionHarness) detect(request types.PromoteRecipesReques
 // recipePromotionClaim returns a verified, fresh claim with the given text and facet.
 func recipePromotionClaim(text string, facet string) researchmodels.Claim {
 	claim := testutil.NewTestClaim("C1", facet, researchmodels.ClaimLevelMust)
-	claim.Claim = text
+	claim.Fact = text
 	return claim
 }
 

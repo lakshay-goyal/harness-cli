@@ -35,7 +35,7 @@ func NewXPostingClaims() []researchmodels.Claim {
 		{
 			ID:    "C7",
 			Facet: researchmodels.ClaimFacetPlatform,
-			Claim: "The X API limits how many posts one user can create in each 15-minute window",
+			Fact:  "The X API limits how many posts one user can create in each 15-minute window",
 			Level: researchmodels.ClaimLevelMust,
 			Sources: []researchmodels.ClaimSource{
 				{
