@@ -81,7 +81,10 @@ Later parts of the same feature need packages too: the Agent SDK export, and the
   without `PYTHONPATH` and `VIRTUAL_ENV`. `deployment.json` saves its path.
 
 Of this decision the Python part is built now. The `npm ci` part is decided here, so that every install follows one
-rule; the parts of feature 012 that own the helper and the Agent SDK product build it.
+rule: the helper of the agent core and the Agent SDK export use `npm ci` with a lock file inside their own
+`node_modules`, pinned by `internal/assets/frameworks/versions.json`, and the Agent SDK export needs the fixed Node
+range of that entry (Node 22.18 or newer). Forge never installs global npm packages and never runs `npm install` in a
+folder it did not create. The parts of feature 012 that own the helper and the Agent SDK product build that step.
 
 ## Options considered
 | Option | Good | Bad |

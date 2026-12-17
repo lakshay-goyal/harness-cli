@@ -90,11 +90,18 @@ func (fake *exportFakeCoreAdapter) Fork(ctx context.Context, sessionID string) (
 	return "", nil
 }
 
-// exportPythonAnswer is a python_body answer for a node.
+// exportPythonAnswer is a python_body answer for a node without a prompt.
 func exportPythonAnswer(t *testing.T, nodeID string, body string) json.RawMessage {
 	t.Helper()
 
-	encoded, err := json.Marshal(map[string]string{"node_id": nodeID, "body_py": body, "notes": "ported"})
+	return exportPythonAnswerWithPrompt(t, nodeID, body, "")
+}
+
+// exportPythonAnswerWithPrompt is a python_body answer for an llm node with its prompt.
+func exportPythonAnswerWithPrompt(t *testing.T, nodeID string, body string, prompt string) json.RawMessage {
+	t.Helper()
+
+	encoded, err := json.Marshal(map[string]string{"node_id": nodeID, "body_py": body, "prompt_md": prompt, "notes": "ported"})
 	if err != nil {
 		t.Fatalf("could not encode the answer: %v", err)
 	}
@@ -146,7 +153,7 @@ func newExportServiceFixture(t *testing.T) *exportServiceFixture {
 	return &exportServiceFixture{
 		compileService: &exportFakeCompileService{errorsByCall: map[int]error{}},
 		coreAdapter: &exportFakeCoreAdapter{answersByNode: map[string][]json.RawMessage{
-			"draft": {exportPythonAnswer(t, "draft", "def build_prompt(prompt_text, inputs):\n    return prompt_text\n")},
+			"draft": {exportPythonAnswerWithPrompt(t, "draft", "def build_prompt(prompt_text, inputs):\n    return prompt_text\n", "Say it.\n")},
 			"guard": {exportPythonAnswer(t, "guard", "def body(inputs, context):\n    return {\"passed\": True, \"failures\": []}\n")},
 		}},
 		profileService: &buildServiceFakeProfileService{callLog: &buildServiceCallLog{}, profile: builderProfile},
@@ -458,28 +465,36 @@ func TestExportFrameworkPortsAgainWhenAnEarlierPortDoesNotLoad(t *testing.T) {
 
 func TestParsePythonBodyOutputChecksTheAnswer(t *testing.T) {
 	llmNode := designmodels.SpecNode{ID: "draft", Kind: designmodels.NodeKindLLM}
+	transformNode := designmodels.SpecNode{ID: "shape", Kind: designmodels.NodeKindTransform}
 	testCases := []struct {
 		name        string
+		node        designmodels.SpecNode
 		raw         string
 		wantProblem string
 	}{
-		{name: "valid llm port", raw: `{"node_id":"draft","body_py":"def build_prompt(p, i):\n  return p","notes":""}`},
-		{name: "not json", raw: `nope`, wantProblem: "the answer is not the python_body JSON object"},
-		{name: "extra field", raw: `{"node_id":"draft","body_py":"x","notes":"","more":1}`, wantProblem: "unknown field"},
-		{name: "missing notes", raw: `{"node_id":"draft","body_py":"def build_prompt("}`, wantProblem: "all required"},
-		{name: "wrong node", raw: `{"node_id":"guard","body_py":"def build_prompt(","notes":""}`, wantProblem: `node_id must be "draft"`},
-		{name: "empty body", raw: `{"node_id":"draft","body_py":"  ","notes":""}`, wantProblem: "body_py is empty"},
-		{name: "body instead of build_prompt", raw: `{"node_id":"draft","body_py":"def body(i, c): pass","notes":""}`, wantProblem: "must define def build_prompt("},
-		{name: "nul byte", raw: `{"node_id":"draft","body_py":"def build_prompt(\u0000","notes":""}`, wantProblem: "not valid text"},
-		{name: "trailing data", raw: `{"node_id":"draft","body_py":"def build_prompt(","notes":""} {}`, wantProblem: "more data"},
-		{name: "await kept from typescript", raw: `{"node_id":"draft","body_py":"def build_prompt(p, i):\n  return await x","notes":""}`, wantProblem: "synchronous"},
-		{name: "async def", raw: `{"node_id":"draft","body_py":"async def build_prompt(p, i):\n  return p","notes":""}`, wantProblem: "synchronous"},
-		{name: "camelCase context name", raw: `{"node_id":"draft","body_py":"def build_prompt(p, i):\n  return context.nodeId","notes":""}`, wantProblem: "context.nodeId"},
-		{name: "snake_case context name is fine", raw: `{"node_id":"draft","body_py":"def build_prompt(p, i):\n  return context.node_id + awaited","notes":""}`},
+		{name: "valid llm port", node: llmNode, raw: `{"node_id":"draft","body_py":"def build_prompt(p, i):\n  return p","prompt_md":"Say it.","notes":""}`},
+		{name: "not json", node: llmNode, raw: `nope`, wantProblem: "the answer is not the python_body JSON object"},
+		{name: "extra field", node: llmNode, raw: `{"node_id":"draft","body_py":"x","prompt_md":"p","notes":"","more":1}`, wantProblem: "unknown field"},
+		{name: "missing notes", node: llmNode, raw: `{"node_id":"draft","body_py":"def build_prompt(","prompt_md":"p"}`, wantProblem: "all required"},
+		{name: "wrong node", node: llmNode, raw: `{"node_id":"guard","body_py":"def build_prompt(","prompt_md":"p","notes":""}`, wantProblem: `node_id must be "draft"`},
+		{name: "empty body", node: llmNode, raw: `{"node_id":"draft","body_py":"  ","prompt_md":"p","notes":""}`, wantProblem: "body_py is empty"},
+		{name: "body instead of build_prompt", node: llmNode, raw: `{"node_id":"draft","body_py":"def body(i, c): pass","prompt_md":"p","notes":""}`, wantProblem: "must define def build_prompt("},
+		{name: "nul byte", node: llmNode, raw: `{"node_id":"draft","body_py":"def build_prompt(\u0000","prompt_md":"p","notes":""}`, wantProblem: "body_py is not valid text"},
+		{name: "nul in prompt", node: llmNode, raw: `{"node_id":"draft","body_py":"def build_prompt(p, i):\n  return p","prompt_md":"p\u0000q","notes":""}`, wantProblem: "prompt_md is not valid text"},
+		{name: "nul in notes", node: llmNode, raw: `{"node_id":"draft","body_py":"def build_prompt(p, i):\n  return p","prompt_md":"p","notes":"n\u0000"}`, wantProblem: "notes is not valid text"},
+		{name: "llm without prompt", node: llmNode, raw: `{"node_id":"draft","body_py":"def build_prompt(p, i):\n  return p","notes":""}`, wantProblem: "prompt_md is empty; llm nodes need a prompt"},
+		{name: "llm with whitespace prompt", node: llmNode, raw: `{"node_id":"draft","body_py":"def build_prompt(p, i):\n  return p","prompt_md":" \n ","notes":""}`, wantProblem: "prompt_md is empty; llm nodes need a prompt"},
+		{name: "prompt for a transform", node: transformNode, raw: `{"node_id":"shape","body_py":"def body(i, c): pass","prompt_md":"p","notes":""}`, wantProblem: "prompt_md must be empty for a transform node"},
+		{name: "notes over the limit", node: transformNode, raw: `{"node_id":"shape","body_py":"def body(i, c): pass","notes":"` + strings.Repeat("n", 2001) + `"}`, wantProblem: "notes is 2001 bytes; the limit is 2000"},
+		{name: "trailing data", node: llmNode, raw: `{"node_id":"draft","body_py":"def build_prompt(","prompt_md":"p","notes":""} {}`, wantProblem: "more data"},
+		{name: "await kept from typescript", node: llmNode, raw: `{"node_id":"draft","body_py":"def build_prompt(p, i):\n  return await x","prompt_md":"p","notes":""}`, wantProblem: "synchronous"},
+		{name: "async def", node: llmNode, raw: `{"node_id":"draft","body_py":"async def build_prompt(p, i):\n  return p","prompt_md":"p","notes":""}`, wantProblem: "synchronous"},
+		{name: "camelCase context name", node: llmNode, raw: `{"node_id":"draft","body_py":"def build_prompt(p, i):\n  return context.nodeId","prompt_md":"p","notes":""}`, wantProblem: "context.nodeId"},
+		{name: "snake_case context name is fine", node: llmNode, raw: `{"node_id":"draft","body_py":"def build_prompt(p, i):\n  return context.node_id + awaited","prompt_md":"p","notes":""}`},
 	}
 	for _, testCase := range testCases {
 		t.Run(testCase.name, func(t *testing.T) {
-			_, problem := build.ParsePythonBodyOutput(json.RawMessage(testCase.raw), llmNode)
+			_, problem := build.ParsePythonBodyOutput(json.RawMessage(testCase.raw), testCase.node)
 
 			if testCase.wantProblem == "" && problem != nil {
 				t.Errorf("expected no problem, got %v", problem)

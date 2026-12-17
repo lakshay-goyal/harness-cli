@@ -10,12 +10,14 @@ import (
 
 	compiletarget "harness_cli/compile-target"
 	"harness_cli/internal/apperrors/builderrors"
+	"harness_cli/internal/apperrors/sharederrors"
 	"harness_cli/internal/assets"
 	"harness_cli/internal/models/buildmodels"
 	"harness_cli/internal/models/designmodels"
 	"harness_cli/internal/models/intakemodels"
 	"harness_cli/internal/models/sharedmodels"
 	"harness_cli/internal/models/verifymodels"
+	"harness_cli/internal/services/intake"
 	"harness_cli/internal/services/shared"
 	"harness_cli/internal/types"
 )
@@ -48,6 +50,9 @@ type buildService struct {
 	environmentService    types.ProductEnvironmentService
 	exportService         types.FrameworkExportService
 	secretEnvFileService  types.SecretEnvFileService
+	pythonRunner          types.NodeRunner
+	nodeRunner            types.NodeRunner
+	strategies            map[string]types.BuildStrategy
 	settings              types.BuildSettings
 	logger                *slog.Logger
 	currentTime           func() time.Time
@@ -55,6 +60,23 @@ type buildService struct {
 
 // NewBuildService is the factory for BuildService.
 func NewBuildService(dependencies types.BuildDependencies, settings types.BuildSettings, logger *slog.Logger, currentTime func() time.Time) types.BuildService {
+	service := newBuildService(dependencies, settings, logger, currentTime)
+	if dependencies.BuildStrategies == nil {
+		service.strategies = strategyMapOf(defaultBuildStrategies(service))
+		return service
+	}
+	service.strategies = strategyMapOf(dependencies.BuildStrategies)
+	return service
+}
+
+// NewBuildStrategies builds the six built-in build strategies for the app factory to register.
+func NewBuildStrategies(dependencies types.BuildDependencies, settings types.BuildSettings, logger *slog.Logger, currentTime func() time.Time) []types.BuildStrategy {
+	service := newBuildService(dependencies, settings, logger, currentTime)
+	return defaultBuildStrategies(service)
+}
+
+// newBuildService constructs the concrete build service without a strategy registry.
+func newBuildService(dependencies types.BuildDependencies, settings types.BuildSettings, logger *slog.Logger, currentTime func() time.Time) *buildService {
 	return &buildService{
 		phaseService:          dependencies.PhaseService,
 		specService:           dependencies.SpecService,
@@ -71,20 +93,33 @@ func NewBuildService(dependencies types.BuildDependencies, settings types.BuildS
 		environmentService:    dependencies.ProductEnvironmentService,
 		exportService:         dependencies.ExportService,
 		secretEnvFileService:  dependencies.SecretEnvFileService,
+		pythonRunner:          dependencies.PythonRunner,
+		nodeRunner:            dependencies.NodeRunner,
 		settings:              settings,
 		logger:                logger,
 		currentTime:           currentTime,
 	}
 }
 
+// strategyMapOf turns a strategy list into the registry the build looks up by framework name. The last strategy of
+// a framework wins.
+func strategyMapOf(strategies []types.BuildStrategy) map[string]types.BuildStrategy {
+	strategiesByFramework := map[string]types.BuildStrategy{}
+	for _, strategy := range strategies {
+		strategiesByFramework[strategy.Framework()] = strategy
+	}
+	return strategiesByFramework
+}
+
 // buildRun is what every node of one build shares: the loaded inputs, the writer and the compiled spec hash.
 type buildRun struct {
-	spec         *designmodels.WorkflowSpec
-	intent       *intakemodels.IntentContract
-	profile      *sharedmodels.AgentProfile
-	systemPrompt string
-	writer       *NodeBodyWriter
-	specHash     string
+	spec                 *designmodels.WorkflowSpec
+	intent               *intakemodels.IntentContract
+	profile              *sharedmodels.AgentProfile
+	systemPrompt         string
+	writer               *NodeBodyWriter
+	specHash             string
+	productPythonProgram string // the prepared Python of a direct Python build; "" uses the runner's own
 }
 
 // Build is `forge build`: compile, generate tests, then for each node in spec order let the builder write the body
@@ -105,35 +140,24 @@ func (service *buildService) Build(ctx context.Context) (buildmodels.BuildResult
 	if err != nil {
 		return buildmodels.BuildResult{}, err
 	}
-	// 4. Refuse before any builder run when the allowlist misses a path the build must write, or when the
-	//    framework picked in intake cannot be exported from this spec or has no Python to run on. With a recorded
-	//    yes the framework's packages are installed here; without one the build goes on and says "built, not run".
-	if err := service.guardBuildRunCanPay(ctx, run); err != nil {
-		return buildmodels.BuildResult{}, buildCancelledWhenContextEnded(ctx, err)
-	}
-	// 5. Compile the project: templates, plus stubs for bodies and prompts that do not exist yet.
-	compileResult, err := service.compileService.Compile(ctx, buildCompileDefaultTarget, buildCompileDefaultFolder)
+	// 4. Pick the registered build strategy of the framework the signed contract names. Never fall back to another.
+	framework, err := intake.FrameworkOf(run.intent)
 	if err != nil {
-		return buildmodels.BuildResult{}, buildCancelledWhenContextEnded(ctx, err)
+		return buildmodels.BuildResult{}, err
 	}
-	run.specHash = compileResult.SpecHash
-	result := newBuildResult(run, compileResult)
-	// 6. Generate every node's L1 tests; a check node's model call waits until its earlier bodies exist.
-	testFiles, err := service.generateBuildNodeTests(run.spec)
+	strategy, isRegistered := service.strategies[framework]
+	if !isRegistered {
+		service.logger.Error("no build strategy is registered", "framework", framework)
+		return buildmodels.BuildResult{}, sharederrors.NewErrFrameworkHasNoStrategy(framework)
+	}
+	// 5. Let the strategy build the product in its own runtime family.
+	result, err := strategy.Build(ctx, &types.BuildRun{
+		Spec: run.spec, Intent: run.intent, Profile: run.profile, SystemPrompt: run.systemPrompt, Framework: framework,
+	})
 	if err != nil {
-		return service.finishBuild(result, err)
-	}
-	result.TestFiles = testFiles
-	// 7. Build and test each node in spec order; stop at the first node that does not pass.
-	if err := service.buildEveryNode(ctx, run, &result); err != nil {
-		return service.finishBuild(result, err)
-	}
-	// 8. Compile again, so the load check runs with the bodies the builder wrote, then export the verified build to
-	//    the framework the user picked in intake (nothing to do for typescript).
-	if err := service.compileAgainAndExport(ctx, run, &result); err != nil {
 		return service.finishBuild(result, buildCancelledWhenContextEnded(ctx, err))
 	}
-	// 9. List the secrets the workflow needs in .env.example and an .env the user fills in (Forge never asks for
+	// 6. List the secrets the workflow needs in .env.example and an .env the user fills in (Forge never asks for
 	//    them; the pipeline waits for them before verify, feature 006). Then stop when the product could not run,
 	//    else record the build_compiled gate and complete the phase.
 	if err := service.writeSecretsAndCompletePhase(run, &result); err != nil {
@@ -149,6 +173,53 @@ func (service *buildService) generateBuildNodeTests(spec *designmodels.WorkflowS
 		return preparer.GenerateBuildNodeTests(spec, service.projectFileStore)
 	}
 	return service.testGenerationService.GenerateNodeTests(spec, service.projectFileStore)
+}
+
+// buildTypeScript is today's TypeScript build moved into the Node strategy with its output unchanged.
+func (service *buildService) buildTypeScript(ctx context.Context, run *buildRun) (buildmodels.BuildResult, error) {
+	// 1. Refuse before any builder run when the allowlist misses a path the build must write, or when the
+	//    framework picked in intake cannot be built from this spec or has no Python to run on. With a recorded
+	//    yes the framework's packages are installed here; without one the build goes on and says "built, not run".
+	if err := service.guardBuildRunCanPay(ctx, run); err != nil {
+		return buildmodels.BuildResult{}, buildCancelledWhenContextEnded(ctx, err)
+	}
+	// 2. Compile the project: templates, plus stubs for bodies and prompts that do not exist yet.
+	compileResult, err := service.compileService.Compile(ctx, buildCompileDefaultTarget, buildCompileDefaultFolder)
+	if err != nil {
+		return buildmodels.BuildResult{}, buildCancelledWhenContextEnded(ctx, err)
+	}
+	run.specHash = compileResult.SpecHash
+	result := newBuildResult(run, compileResult)
+	// 3. Run the whole workflow once with sample data before the builder writes any body (S06 part 3).
+	if err := service.runWholeWorkflowSample(ctx, run, buildmodels.CompileTargetTypeScript, "preflight", true); err != nil {
+		return result, err
+	}
+	// 4. Generate every node's L1 tests; a check node's model call waits until its earlier bodies exist.
+	testFiles, err := service.generateBuildNodeTests(run.spec)
+	if err != nil {
+		return result, err
+	}
+	result.TestFiles = testFiles
+	// 5. Build and test each node in spec order; stop at the first node that does not pass.
+	if err := service.buildEveryNode(ctx, run, &result); err != nil {
+		return result, err
+	}
+	// 6. Run the whole workflow again with the real parts in place (S06 part 3).
+	if err := service.runWholeWorkflowSample(ctx, run, buildmodels.CompileTargetTypeScript, "after-build", false); err != nil {
+		return result, err
+	}
+	// 7. Compile again, so the load check runs with the bodies the builder wrote, then export the verified build to
+	//    the framework the user picked in intake (nothing to do for typescript).
+	if err := service.compileAgainAndExport(ctx, run, &result); err != nil {
+		return result, buildCancelledWhenContextEnded(ctx, err)
+	}
+	return result, nil
+}
+
+// buildRunOf turns the public run passed to a strategy into the internal build state.
+func (service *buildService) buildRunOf(run *types.BuildRun) *buildRun {
+	writer := NewNodeBodyWriter(service.projectFileStore, run.Profile.WriteAllowlist)
+	return &buildRun{spec: run.Spec, intent: run.Intent, profile: run.Profile, systemPrompt: run.SystemPrompt, writer: writer}
 }
 
 // guardBuildRunCanPay runs the checks that must pass before the first paid builder run: every body path is on the

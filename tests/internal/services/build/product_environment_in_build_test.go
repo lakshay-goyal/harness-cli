@@ -164,7 +164,7 @@ func TestExportFrameworkPortsEverythingAgainWhenTheSavedPortsDoNotLoad(t *testin
 		t.Fatalf("the first export failed: %v", err)
 	}
 	fixture.compileService.errorsByCall[3] = builderrors.NewErrPythonCheckFailed("crewai", 1, "nodes/guard_body.py cannot be loaded")
-	fixture.coreAdapter.answersByNode["draft"] = []json.RawMessage{exportPythonAnswer(t, "draft", "def build_prompt(prompt_text, inputs):\n    return prompt_text\n")}
+	fixture.coreAdapter.answersByNode["draft"] = []json.RawMessage{exportPythonAnswerWithPrompt(t, "draft", "def build_prompt(prompt_text, inputs):\n    return prompt_text\n", "Say it.\n")}
 	fixture.coreAdapter.answersByNode["guard"] = []json.RawMessage{exportPythonAnswer(t, "guard", "def body(inputs, context):\n    return {\"new\": True}\n")}
 
 	export, err := fixture.export("crewai")

@@ -182,6 +182,12 @@ def run_human_node(definition, context, inputs):
     summary = human.get("message") or f"approve what node {definition['id']} passes on"
     if not_known_yet:
         summary = f"{summary}; not known yet: {', '.join(not_known_yet)}"
+    decide_approval = getattr(context, "decide_approval", None)
+    if decide_approval is not None:
+        decision = decide_approval({"node_id": definition["id"], "summary": summary})
+        if decision != "approved":
+            raise WorkflowError("approval_rejected", definition["id"], f"node {definition['id']} was not approved ({decision})")
+        return inputs
     path = approval_file_path(context.state_directory, context.run_id)
     entry = check_approval(path, definition["id"], context.clock)
     if entry is None:
