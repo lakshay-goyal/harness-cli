@@ -25,6 +25,7 @@ import (
 	"harness_cli/internal/models/intakemodels"
 	"harness_cli/internal/models/sharedmodels"
 	"harness_cli/internal/repositories/researchrepositories"
+	"harness_cli/internal/services/intake"
 	"harness_cli/internal/services/shared"
 	"harness_cli/internal/types"
 )
@@ -81,24 +82,25 @@ const (
 
 // DesignServiceImpl is the default DesignService implementation.
 type DesignServiceImpl struct {
-	phaseService         types.PhaseService
-	intentService        types.IntentService
-	researchRepository   types.ResearchRepository
-	specService          types.SpecService
-	specRepository       types.SpecRepository
-	variantRepository    types.VariantRepository
-	profileService       types.ProfileService
-	coreAdapter          types.CoreAdapter
-	eventSink            types.EventSink
-	specLintService      types.SpecLintService
-	lintRules            []types.Rule
-	specReviewService    types.SpecReviewService
-	costService          types.CostService
-	designScoringService types.DesignScoringService
-	workingDirectory     string
-	logger               *slog.Logger
-	clock                func() time.Time
-	randomSource         io.Reader
+	phaseService           types.PhaseService
+	intentService          types.IntentService
+	researchRepository     types.ResearchRepository
+	specService            types.SpecService
+	specRepository         types.SpecRepository
+	variantRepository      types.VariantRepository
+	profileService         types.ProfileService
+	coreAdapter            types.CoreAdapter
+	eventSink              types.EventSink
+	specLintService        types.SpecLintService
+	lintRules              []types.Rule
+	specReviewService      types.SpecReviewService
+	costService            types.CostService
+	designScoringService   types.DesignScoringService
+	workingDirectory       string
+	logger                 *slog.Logger
+	clock                  func() time.Time
+	randomSource           io.Reader
+	frameworkChangeService types.FrameworkChangeService // required: nil makes every use an error
 }
 
 // designRun is what every variant of one design run shares.
@@ -132,24 +134,25 @@ type lintedProposal struct {
 // NewDesignService builds the design service.
 func NewDesignService(dependencies types.DesignServiceDependencies) types.DesignService {
 	return &DesignServiceImpl{
-		phaseService:         dependencies.PhaseService,
-		intentService:        dependencies.IntentService,
-		researchRepository:   dependencies.ResearchRepository,
-		specService:          dependencies.SpecService,
-		specRepository:       dependencies.SpecRepository,
-		variantRepository:    dependencies.VariantRepository,
-		profileService:       dependencies.ProfileService,
-		coreAdapter:          dependencies.CoreAdapter,
-		eventSink:            dependencies.EventSink,
-		specLintService:      dependencies.SpecLintService,
-		lintRules:            dependencies.LintRules,
-		specReviewService:    dependencies.SpecReviewService,
-		costService:          dependencies.CostService,
-		designScoringService: dependencies.DesignScoringService,
-		workingDirectory:     dependencies.WorkingDirectory,
-		logger:               dependencies.Logger,
-		clock:                dependencies.Clock,
-		randomSource:         dependencies.RandomSource,
+		phaseService:           dependencies.PhaseService,
+		intentService:          dependencies.IntentService,
+		researchRepository:     dependencies.ResearchRepository,
+		specService:            dependencies.SpecService,
+		specRepository:         dependencies.SpecRepository,
+		variantRepository:      dependencies.VariantRepository,
+		profileService:         dependencies.ProfileService,
+		coreAdapter:            dependencies.CoreAdapter,
+		eventSink:              dependencies.EventSink,
+		specLintService:        dependencies.SpecLintService,
+		lintRules:              dependencies.LintRules,
+		specReviewService:      dependencies.SpecReviewService,
+		costService:            dependencies.CostService,
+		designScoringService:   dependencies.DesignScoringService,
+		workingDirectory:       dependencies.WorkingDirectory,
+		logger:                 dependencies.Logger,
+		clock:                  dependencies.Clock,
+		randomSource:           dependencies.RandomSource,
+		frameworkChangeService: dependencies.FrameworkChangeService,
 	}
 }
 
@@ -239,9 +242,9 @@ func (service *DesignServiceImpl) RunDesign(ctx context.Context, count int, prom
 	if err != nil {
 		return outcome, err
 	}
-	// 6. Pick the answered letter. PickVariant runs every pick check again.
+	// 6. Pick the answered letter. pickVariant runs every pick check again.
 	pickedLetter := firstAnswerValue(answer)
-	if err := service.PickVariant(pickedLetter); err != nil {
+	if err := service.pickVariant(ctx, pickedLetter); err != nil {
 		return outcome, err
 	}
 	outcome.Picked = pickedLetter
@@ -250,8 +253,17 @@ func (service *DesignServiceImpl) RunDesign(ctx context.Context, count int, prom
 
 // PickVariant makes one checked variant the project's spec.yaml and passes the design phase (forge design pick).
 func (service *DesignServiceImpl) PickVariant(letter string) error {
+	return service.pickVariant(context.Background(), letter)
+}
+
+// pickVariant is the pick itself, with every check; RunDesign uses it too.
+func (service *DesignServiceImpl) pickVariant(ctx context.Context, letter string) error {
 	// 1. Check the letter.
 	if err := guardVariantLetter(letter); err != nil {
+		return err
+	}
+	// Nobody can be asked here: another framework in config.json stops the pick.
+	if err := intake.CheckFramework(ctx, service.frameworkChangeService, nil); err != nil {
 		return err
 	}
 	// 2. Load the whole variant: its four JSON files and its spec.
@@ -365,6 +377,9 @@ func (service *DesignServiceImpl) LoadDesignInputs() (types.DesignInputs, error)
 	gaps, err := service.researchRepository.FindGaps()
 	if err != nil && !errors.Is(err, fs.ErrNotExist) {
 		return types.DesignInputs{}, designInputLoadError(researchrepositories.ResearchGapsFile, err)
+	}
+	if err := guardResearchIsForTarget(gaps, intent); err != nil {
+		return types.DesignInputs{}, err
 	}
 	return types.DesignInputs{Intent: intent, Claims: claims, Reference: reference, Gaps: gaps}, nil
 }
@@ -511,7 +526,7 @@ func (service *DesignServiceImpl) proposeAndSaveVariant(ctx context.Context, run
 		return designmodels.DesignVariant{}, err
 	}
 	// 3. Save the spec as variants/<x>/spec.yaml, hash it and lint it.
-	linted, err := service.saveAndLintProposal(letter, accepted)
+	linted, err := service.saveAndLintProposal(run, letter, accepted)
 	if err != nil {
 		return designmodels.DesignVariant{}, err
 	}
@@ -543,8 +558,10 @@ func (service *DesignServiceImpl) proposeAndSaveVariant(ctx context.Context, run
 	return designmodels.DesignVariant{Record: record, Spec: spec, Lint: lint, Review: review, Score: score}, nil
 }
 
-// saveAndLintProposal saves an accepted proposal's spec, hashes it and lints it.
-func (service *DesignServiceImpl) saveAndLintProposal(letter string, accepted acceptedProposal) (lintedProposal, error) {
+// saveAndLintProposal saves an accepted proposal's spec, hashes it and lints it. The target is copied from the signed
+// intent over whatever the architect wrote: a model never sets it.
+func (service *DesignServiceImpl) saveAndLintProposal(run designRun, letter string, accepted acceptedProposal) (lintedProposal, error) {
+	accepted.proposal.Spec.Target = run.inputs.Intent.Target
 	specPath, specHash, err := service.saveVariantSpec(letter, accepted.proposal.Spec)
 	if err != nil {
 		return lintedProposal{}, err
@@ -582,7 +599,7 @@ func (service *DesignServiceImpl) repairLintErrors(ctx context.Context, run desi
 		attempts: linted.accepted.attempts + 1, costUSD: linted.accepted.costUSD + result.Usage.CostUSD,
 		unknownCostTokens: linted.accepted.unknownCostTokens + shared.UnknownCostTokensOf(result.Usage),
 		costQuality:       shared.MergeCostQuality(linted.accepted.costQuality, shared.CostQualityOf(result.Usage))}
-	return service.saveAndLintProposal(letter, repaired)
+	return service.saveAndLintProposal(run, letter, repaired)
 }
 
 // lintErrorProblems turns each lint error finding into one "<rule id> <path>: <message>" line for the repair prompt.
