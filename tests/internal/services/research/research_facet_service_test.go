@@ -842,7 +842,7 @@ func TestRunFacetsStagedSaveFailureCancelsSiblings(t *testing.T) {
 	_, err := fixture.runFacets()
 
 	researchFacetRequireSaving(t, err, researchFacetOutputPath(researchmodels.ClaimFacetLegal))
-	if !strings.HasPrefix(err.Error(), "could not save research/facet_outputs/legal.json: ") {
+	if !strings.HasPrefix(err.Error(), "could not save runs/current/work/research/facet_outputs/legal.json: ") {
 		t.Errorf("unexpected message %q", err.Error())
 	}
 	progress := researchFacetRequireProgress(t, fixture.memoryStore)
@@ -1117,7 +1117,7 @@ func TestResetFacetsReturnsStorageFailures(t *testing.T) {
 		if !errors.As(err, &savingError) || !errors.Is(err, testutil.ErrDiskFull) {
 			t.Fatalf("expected ErrSavingFacetProgress keeping the disk error, got %v", err)
 		}
-		expectedPrefix := "could not save research/facets.json and research/facet_outputs: "
+		expectedPrefix := "could not save runs/current/work/research/facets.json and runs/current/work/research/facet_outputs: "
 		if !strings.HasPrefix(err.Error(), expectedPrefix) {
 			t.Errorf("expected the message to name the staged output folder, got %q", err.Error())
 		}

@@ -450,3 +450,40 @@ type PolicyRuleMatch struct {
 	RuleID     string
 	Phrase     string
 }
+
+// RunSummaryService builds and saves runs/<run-id>/summary.json.
+type RunSummaryService interface {
+	// BuildRunSummary reads the run's events and project state into one summary.
+	BuildRunSummary(runID string, runError error) (*sharedmodels.RunSummary, error)
+	// WriteRunSummary builds and saves runs/<run-id>/summary.json.
+	WriteRunSummary(runID string, runError error) (*sharedmodels.RunSummary, error)
+}
+
+// RunSummaryDependencies groups what the summary service reads. Only SummaryRepository is required.
+type RunSummaryDependencies struct {
+	SummaryRepository  RunSummaryRepository
+	EventRepository    EventRepository
+	ProjectRepository  ProjectRepository
+	IntentRepository   IntentRepository
+	ResearchRepository ResearchRepository
+	SpecRepository     SpecRepository
+	ProofRepository    RunProofRepository
+	Redactor           EventRedactor
+}
+
+// RunCleanupResult says what a cleanup removed and kept.
+type RunCleanupResult struct {
+	RemovedWork  []string // runs/<run-id>/work paths removed
+	RemovedCache []string // cache/ paths removed
+	KeptRuns     []string // run ids kept with full logs
+	Protected    []string // deployed run ids never touched
+	Message      string   // one line for the user; empty when nothing was removed
+}
+
+// RunCleanupService keeps the last ten runs and clears the cache.
+type RunCleanupService interface {
+	// Clean removes work/ folders of runs older than the last ten, never a deployed run, and reports what it removed.
+	Clean() (RunCleanupResult, error)
+	// ClearCache removes cache/, which can be deleted at any time, and reports what it removed.
+	ClearCache() (RunCleanupResult, error)
+}

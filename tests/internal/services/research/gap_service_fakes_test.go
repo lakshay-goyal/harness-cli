@@ -351,7 +351,7 @@ func (store *gapRecordingStore) AppendFile(relativePath string, data []byte) err
 func (store *gapRecordingStore) researchWritePaths() []string {
 	paths := []string{}
 	for _, operation := range store.operations {
-		if operation.kind == "write" && strings.HasPrefix(operation.path, "research/") {
+		if operation.kind == "write" && strings.HasPrefix(operation.path, "runs/current/work/research/") || operation.path == "research.md" {
 			paths = append(paths, operation.path)
 		}
 	}

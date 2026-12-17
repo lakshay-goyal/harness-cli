@@ -21,7 +21,7 @@ import (
 
 // dataHandlingHarness holds one memory store and the real S05, S38 and S80 parts built on it.
 type dataHandlingHarness struct {
-	store                  *storage.MemoryFileStore
+	store                  *designPathStore
 	specRepository         types.SpecRepository
 	specService            types.SpecService
 	variantRepository      types.VariantRepository
@@ -35,7 +35,7 @@ type dataHandlingHarness struct {
 func newDataHandlingHarness(t *testing.T) *dataHandlingHarness {
 	t.Helper()
 
-	store := storage.NewMemoryFileStore()
+	store := &designPathStore{MemoryFileStore: storage.NewMemoryFileStore()}
 	harness := &dataHandlingHarness{
 		store:                  store,
 		specRepository:         designrepositories.NewSpecRepository(store),

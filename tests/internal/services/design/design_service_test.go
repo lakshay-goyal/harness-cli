@@ -157,7 +157,7 @@ func TestProposeVariantsPassesTypedLoadErrorsThroughAndBlocksThePhase(t *testing
 	}{
 		{name: "intent missing", path: "intent.yaml", deleteFile: true, exitCode: sharederrors.ExitCodeNotFound, errorCode: "intent_not_found"},
 		{name: "intent malformed", path: "intent.yaml", content: "goal: [unclosed\n", exitCode: sharederrors.ExitCodeInvalidInput, errorCode: "intent_malformed"},
-		{name: "claims corrupt", path: "research/claims.jsonl", content: "not json\n", exitCode: sharederrors.ExitCodeInternalError, errorCode: "research_file_corrupt"},
+		{name: "claims corrupt", path: "runs/current/work/research/claims.jsonl", content: "not json\n", exitCode: sharederrors.ExitCodeInternalError, errorCode: "research_file_corrupt"},
 	}
 
 	for _, testCase := range testCases {
@@ -737,11 +737,11 @@ func TestProposeVariantsReportsCorruptOrUnreadableResearchFiles(t *testing.T) {
 		errorCode    string
 		expectedFile string
 	}{
-		{name: "reference corrupt", path: "research/reference.json", corrupt: true, exitCode: sharederrors.ExitCodeInternalError, errorCode: "research_file_corrupt"},
-		{name: "gaps corrupt", path: "research/gaps.json", corrupt: true, exitCode: sharederrors.ExitCodeInternalError, errorCode: "research_file_corrupt"},
-		{name: "reference unreadable", path: "research/reference.json", exitCode: sharederrors.ExitCodeInternalError, errorCode: "design_input_load_failed", expectedFile: "research/reference.json"},
-		{name: "gaps unreadable", path: "research/gaps.json", exitCode: sharederrors.ExitCodeInternalError, errorCode: "design_input_load_failed", expectedFile: "research/gaps.json"},
-		{name: "claims unreadable", path: "research/claims.jsonl", exitCode: sharederrors.ExitCodeInternalError, errorCode: "design_input_load_failed", expectedFile: "research/claims.jsonl"},
+		{name: "reference corrupt", path: "runs/current/work/research/reference.json", corrupt: true, exitCode: sharederrors.ExitCodeInternalError, errorCode: "research_file_corrupt"},
+		{name: "gaps corrupt", path: "runs/current/work/research/gaps.json", corrupt: true, exitCode: sharederrors.ExitCodeInternalError, errorCode: "research_file_corrupt"},
+		{name: "reference unreadable", path: "runs/current/work/research/reference.json", exitCode: sharederrors.ExitCodeInternalError, errorCode: "design_input_load_failed", expectedFile: "runs/current/work/research/reference.json"},
+		{name: "gaps unreadable", path: "runs/current/work/research/gaps.json", exitCode: sharederrors.ExitCodeInternalError, errorCode: "design_input_load_failed", expectedFile: "runs/current/work/research/gaps.json"},
+		{name: "claims unreadable", path: "runs/current/work/research/claims.jsonl", exitCode: sharederrors.ExitCodeInternalError, errorCode: "design_input_load_failed", expectedFile: "runs/current/work/research/claims.jsonl"},
 	}
 
 	for _, testCase := range testCases {

@@ -508,9 +508,9 @@ func TestSaveSpecWritesStableBytesAndKeepsZeroLengths(t *testing.T) {
 	variantPath := "variants/a/spec.yaml"
 
 	firstError := repository.SaveSpec(variantPath, savedSpec)
-	firstBytes, firstReadError := os.ReadFile(filepath.Join(rootDirectory, "variants", "a", "spec.yaml"))
+	firstBytes, firstReadError := os.ReadFile(filepath.Join(rootDirectory, "runs", "current", "work", "variants", "a", "spec.yaml"))
 	secondError := repository.SaveSpec(variantPath, savedSpec)
-	secondBytes, secondReadError := os.ReadFile(filepath.Join(rootDirectory, "variants", "a", "spec.yaml"))
+	secondBytes, secondReadError := os.ReadFile(filepath.Join(rootDirectory, "runs", "current", "work", "variants", "a", "spec.yaml"))
 	reloadedSpec, findError := repository.FindSpec(variantPath)
 
 	if firstError != nil || secondError != nil || findError != nil {

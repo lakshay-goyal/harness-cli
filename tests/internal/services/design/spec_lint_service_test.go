@@ -25,7 +25,7 @@ import (
 )
 
 // lintClaimsFile is the claims file the lint service reads, relative to the .forge store.
-const lintClaimsFile = "research/claims.jsonl"
+const lintClaimsFile = "runs/current/work/research/claims.jsonl"
 
 // fakeLintRule is a lint rule that returns fixed findings and remembers every input it was given.
 type fakeLintRule struct {

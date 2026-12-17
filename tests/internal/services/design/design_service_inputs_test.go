@@ -16,8 +16,8 @@ import (
 // zero steps, a gap list with zero gaps and no claims file are valid inputs, never an error for being empty.
 func TestLoadDesignInputsAcceptsEmptyResearch(t *testing.T) {
 	harness := newDesignTestHarness(t)
-	harness.memoryStore = storage.NewMemoryFileStore()
-	harness.fileStore.MemoryFileStore = harness.memoryStore
+	harness.memoryStore = &designPathStore{MemoryFileStore: storage.NewMemoryFileStore()}
+	harness.fileStore.MemoryFileStore = harness.memoryStore.MemoryFileStore
 	requireNoError(t, intakerepositories.NewIntentRepository(harness.memoryStore).SaveIntent(testutil.NewXPostingIntent()), "saving the intent")
 	researchRepository := researchrepositories.NewResearchRepository(harness.memoryStore)
 	requireNoError(t, researchRepository.SaveReference(&researchmodels.ReferenceWorkflow{Steps: []researchmodels.ReferenceStep{}}), "saving the empty reference")

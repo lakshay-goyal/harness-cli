@@ -38,8 +38,8 @@ func TestAskUserSavesItsAnswerAndDecisionInConfigAndReusesItFromConfig(t *testin
 	if len(config.Answers) != 1 || config.Answers[0].Question != "How often should it run?" || config.Answers[0].Values[0] != "every hour" {
 		t.Fatalf("config answers = %+v, want the ask_user answer", config.Answers)
 	}
-	if len(config.Decisions) != 1 || config.Decisions[0].Question != "How often should it run?" || config.Decisions[0].Values[0] != "every hour" {
-		t.Fatalf("config decisions = %+v, want the ask_user question recorded", config.Decisions)
+	if len(config.Decisions) != 0 {
+		t.Fatalf("config decisions = %+v, want no duplicate decision for an answer", config.Decisions)
 	}
 
 	secondPrompter := &testutil.FakeQuestionPrompter{AnswerValues: []string{"never"}}

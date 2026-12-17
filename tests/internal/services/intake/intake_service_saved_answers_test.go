@@ -13,20 +13,28 @@ import (
 	"harness_cli/internal/apperrors/intakeerrors"
 	"harness_cli/internal/apperrors/sharederrors"
 	"harness_cli/internal/models/intakemodels"
+	"harness_cli/internal/models/sharedmodels"
 	"harness_cli/internal/requests"
 	"harness_cli/internal/storage"
 	"harness_cli/internal/testutil"
 )
 
 // intakeTestAnswersFileName is where the saved answers live in the forge folder.
-const intakeTestAnswersFileName = "answers.json"
+const intakeTestAnswersFileName = "config.json"
 
-// intakeSavedAnswersOf reads answers.json from the harness store.
+// intakeSavedAnswersOf reads the saved answers from config.json in the harness store.
 func (harness *intakeTestHarness) intakeSavedAnswersOf(t *testing.T) intakemodels.SavedAnswers {
 	t.Helper()
-	var saved intakemodels.SavedAnswers
-	if err := json.Unmarshal(harness.fileBytes(t, intakeTestAnswersFileName), &saved); err != nil {
-		t.Fatalf("answers.json is not JSON: %v", err)
+	var config sharedmodels.ProjectConfig
+	if err := json.Unmarshal(harness.fileBytes(t, intakeTestAnswersFileName), &config); err != nil {
+		t.Fatalf("config.json is not JSON: %v", err)
+	}
+	saved := intakemodels.SavedAnswers{SchemaVersion: intakemodels.CurrentSavedAnswersSchemaVersion, Answers: []intakemodels.SavedAnswer{}}
+	for _, answer := range config.Answers {
+		saved.Answers = append(saved.Answers, intakemodels.SavedAnswer{
+			Slot: answer.Slot, Goal: answer.Goal, Question: answer.Question, Values: answer.Values,
+			Assumed: answer.Assumed, AnsweredAt: answer.AnsweredAt,
+		})
 	}
 	return saved
 }
@@ -285,7 +293,7 @@ func TestRunIntakeStopsWhenForgettingAnAnswerCannotBeSaved(t *testing.T) {
 
 func TestRunIntakeRefusesAnswersWrittenByANewerForge(t *testing.T) {
 	harness := newTestIntakeService(t, intakeTestOptions{})
-	requireNoError(t, harness.memoryStore.WriteFile(intakeTestAnswersFileName, []byte(`{"schema_version":2,"answers":[]}`)), "writing a newer file")
+	requireNoError(t, harness.memoryStore.WriteFile("answers.json", []byte(`{"schema_version":2,"answers":[]}`)), "writing a newer file")
 
 	_, err := harness.runIntake(intakeTestRequest())
 

@@ -25,7 +25,7 @@ type dataHandlingPathReadFailingStore struct {
 
 // ReadFile fails for the chosen path and reads normally for every other path.
 func (store dataHandlingPathReadFailingStore) ReadFile(relativePath string) ([]byte, error) {
-	if relativePath == store.failingPath {
+	if designNormalizedPath(relativePath) == designNormalizedPath(store.failingPath) {
 		return nil, errors.New("input/output error")
 	}
 	return store.FileStore.ReadFile(relativePath)
