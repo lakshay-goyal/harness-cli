@@ -229,17 +229,18 @@ func (service *buildServiceFakeProfileService) GetSystemPrompt(profile sharedmod
 
 // buildServiceFakeCompileService writes S34-like stubs for body nodes when absent and returns a fixed result.
 type buildServiceFakeCompileService struct {
-	callLog        *buildServiceCallLog
-	spec           *designmodels.WorkflowSpec
-	memoryStore    *storage.MemoryFileStore
-	specHash       string
-	warnings       []string      // the warnings the fake compile result carries
-	builtNotRun    bool          // the fake compile result says the product was built but not run
-	notRunReason   string        // why the fake product was not run
-	errorsByCall   map[int]error // 1-based call number → error
-	calls          int
-	targetNames    []string
-	outDirectories []string
+	callLog           *buildServiceCallLog
+	spec              *designmodels.WorkflowSpec
+	memoryStore       *storage.MemoryFileStore
+	specHash          string
+	warnings          []string      // the warnings the fake compile result carries
+	builtNotRun       bool          // the fake compile result says the product was built but not run
+	notRunReason      string        // why the fake product was not run
+	errorsByCall      map[int]error // 1-based call number → error
+	calls             int
+	targetNames       []string
+	outDirectories    []string
+	builtNotRunByCall map[int]bool // 1-based compile call number -> BuiltNotRun on that call
 }
 
 // Compile records the arguments, writes missing stubs and returns the result or the canned error for this call.
@@ -257,12 +258,17 @@ func (service *buildServiceFakeCompileService) Compile(ctx context.Context, targ
 			service.writeStubWhenAbsent(build.NodePromptPath(node.ID), node, "prompt for "+node.ID+"\n")
 		}
 	}
-	return buildmodels.CompileResult{
+	result := buildmodels.CompileResult{
 		Target: buildmodels.CompileTargetTypeScript, OutDirectory: buildServiceTestProjectDirectory,
 		TemplatedFiles: 48, LLMFiles: 3, LLMOwnedFiles: []string{}, KeptFiles: []string{},
 		SpecHash: service.specHash, SpecID: service.spec.ID, NodeCount: len(service.spec.Nodes), Checked: true, Warnings: service.warnings,
 		BuiltNotRun: service.builtNotRun, NotRunReason: service.notRunReason,
-	}, nil
+	}
+	if service.builtNotRunByCall[service.calls] {
+		result.BuiltNotRun = true
+		result.NotRunReason = "its packages are not installed: exports/agent-sdk/node_modules is missing"
+	}
+	return result, nil
 }
 
 // writeStubWhenAbsent writes a stub for a body-kind node, like S34, only when the file is missing.
@@ -447,6 +453,10 @@ func buildServiceNodeIDOfRequest(request types.AgentRunRequest) string {
 			afterNodes := strings.SplitN(path, "/nodes/", 2)[1]
 			return strings.TrimSuffix(afterNodes, "_body.py")
 		}
+		if strings.HasPrefix(path, "exports/") && strings.Contains(path, "/src/nodes/") && strings.HasSuffix(path, "/body.ts") {
+			afterNodes := strings.SplitN(path, "/src/nodes/", 2)[1]
+			return strings.TrimSuffix(afterNodes, "/body.ts")
+		}
 	}
 	return "?"
 }
@@ -518,7 +528,7 @@ func newBuildServiceFixture(t *testing.T, spec *designmodels.WorkflowSpec) *buil
 	}
 	builderProfile := testutil.TestAgentProfile(sharedmodels.ProfileBuilder, sharedmodels.ProfileModeBuild,
 		[]string{"Read", "Glob", "Grep", "Write", "Edit"},
-		[]string{"src/nodes/*/body.ts", "prompts/**", "exports/*/nodes/*_body.py", "exports/*/prompts/*.md"}, []string{".forge/judge/**"})
+		[]string{"src/nodes/*/body.ts", "prompts/**", "exports/*/src/nodes/*/body.ts", "exports/*/nodes/*_body.py", "exports/*/prompts/*.md"}, []string{".forge/judge/**"})
 	builderProfile.MaxTurns = 60
 	builderProfile.TokenBudget = 300000
 	return &buildServiceFixture{

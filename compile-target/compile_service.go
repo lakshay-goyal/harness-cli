@@ -148,17 +148,54 @@ func (service *compileService) Compile(ctx context.Context, targetName string, o
 // checkProjectLoads runs the target's load check, if it has one, and marks the result checked.
 func (service *compileService) checkProjectLoads(ctx context.Context, target types.CompileTarget, outputStore types.FileStore, result buildmodels.CompileResult, nodeVersion string) (buildmodels.CompileResult, error) {
 	if targetNeedsNode(target) {
+		if target.Name() == FrameworkAgentSDK && !resultHasFile(result, "src/workflow.ts") {
+			// The old single-agent project keeps its simple shape and no node load check.
+			return result, nil
+		}
 		if err := service.checkCompiledProject(ctx, outputStore, result); err != nil {
 			return result, err
 		}
 		result.Checked = true
 		result.NodeVersion = nodeVersion
+		if target.Name() == FrameworkAgentSDK {
+			installed, reason := agentSDKPackageInstalled(outputStore)
+			if !installed {
+				result.BuiltNotRun = true
+				result.NotRunReason = reason
+			}
+		}
 		return result, nil
 	}
 	if intake.IsPythonFamilyFramework(target.Name()) {
 		return service.checkPythonProjectRuns(ctx, outputStore, result)
 	}
 	return result, nil
+}
+
+// FrameworkAgentSDK is the compile target name of the Claude Agent SDK engine project.
+const FrameworkAgentSDK = "agent-sdk"
+
+// agentSDKPackageInstalled reports whether the product's own node_modules holds the Agent SDK package.
+func agentSDKPackageInstalled(outputStore types.FileStore) (bool, string) {
+	packagePath := "node_modules/@anthropic-ai/claude-agent-sdk/package.json"
+	installed, err := outputStore.FileExists(packagePath)
+	if err != nil {
+		return false, "the Agent SDK package could not be checked: " + err.Error()
+	}
+	if !installed {
+		return false, "its packages are not installed: " + packagePath + " is missing; npm ci in exports/agent-sdk installs them after a recorded yes"
+	}
+	return true, ""
+}
+
+// resultHasFile reports whether a compile result lists a path.
+func resultHasFile(result buildmodels.CompileResult, wanted string) bool {
+	for _, filePath := range result.Files {
+		if filePath == wanted {
+			return true
+		}
+	}
+	return false
 }
 
 // checkPythonProjectRuns runs the load check with the product's own Python when the product is ready. Else it runs with
@@ -224,22 +261,20 @@ func (service *compileService) CheckSpecForFramework(framework string, spec *des
 	if err != nil {
 		return nil, err
 	}
-	// 2. The build checks the shared spec rules before any target runs. TypeScript, plain Python and CrewAI
-	//    targets are built directly; direct n8n gets the shared checks here without the TypeScript block/language
-	//    rules. The other frameworks still take the TypeScript-first path.
+	// 2. The build checks the shared spec rules before any target runs. Every framework is now built directly;
+	//    n8n gets the shared checks here without the TypeScript block/language rules.
 	sharedProblems := definitions.ProblemsOf(definitions.FindUnsupportedParts(spec, intent))
 	problems := appendNewProblems(service.findSpecRuleProblems(spec), sharedProblems)
 	problems = appendNewProblems(problems, frameworkTarget.CheckSpec(spec, intent))
 	if isBuiltDirectly(frameworkTarget.Name()) {
-		// TypeScript, plain Python, CrewAI and LangGraph are built directly, without a TypeScript intermediate.
+		// TypeScript, plain Python, CrewAI, LangGraph and Agent SDK are built directly, without a TypeScript intermediate.
 		return problems, nil
 	}
 	if frameworkTarget.Name() == intakemodels.FrameworkN8n {
 		// n8n is built directly too and has its own block rules; never add the TypeScript target's rules.
 		return problems, nil
 	}
-	// 3. Until slice 22 makes Agent SDK direct, it keeps today's TypeScript-first path, so a
-	//    design for it must pass the TypeScript check too.
+	// 3. A framework not named above keeps the TypeScript-first path, so a design for it must pass the TypeScript check too.
 	typeScriptTarget, err := service.findTarget(buildmodels.CompileTargetTypeScript)
 	if err != nil {
 		return nil, err
@@ -250,7 +285,8 @@ func (service *compileService) CheckSpecForFramework(framework string, spec *des
 // isBuiltDirectly reports whether a framework's build strategy no longer uses the TypeScript intermediate.
 func isBuiltDirectly(framework string) bool {
 	return framework == buildmodels.CompileTargetTypeScript || framework == intakemodels.FrameworkPython ||
-		framework == intakemodels.FrameworkCrewAI || framework == intakemodels.FrameworkLangGraph
+		framework == intakemodels.FrameworkCrewAI || framework == intakemodels.FrameworkLangGraph ||
+		framework == intakemodels.FrameworkAgentSDK
 }
 
 // appendNewProblems adds the problems whose path is not in the list yet, so one wrong part is reported once. A warning
@@ -351,9 +387,10 @@ func (service *compileService) findTarget(targetName string) (types.CompileTarge
 
 // outputStoreFor returns the project store for "", else a store rooted at the --out folder.
 func (service *compileService) outputStoreFor(target types.CompileTarget, outDirectory string) types.FileStore {
-	if outDirectory == "" && intake.IsPythonFamilyFramework(target.Name()) {
-		// A Python project has its own README.md and requirements.txt: written into the project root, they would
-		// replace the user's files. Without --out it goes where `forge build` exports it (review F06).
+	if outDirectory == "" && (intake.IsPythonFamilyFramework(target.Name()) || target.Name() == FrameworkAgentSDK) {
+		// A Python project has its own README.md and requirements.txt, and the Agent SDK product is an export:
+		// written into the project root, they would replace the user's files. Without --out it goes where
+		// `forge build` exports it.
 		exportDirectory := filepath.Join(service.projectFileStore.RootDirectory(), filepath.FromSlash(ExportDirectoryOf(target.Name())))
 		return service.openOutputStore(exportDirectory)
 	}

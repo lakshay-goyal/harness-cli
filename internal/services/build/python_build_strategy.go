@@ -70,7 +70,7 @@ func (strategy *pythonBuildStrategy) Build(ctx context.Context, publicRun *types
 	// 4. Generate every node's L1 tests, so verify has its test index, then let the builder write every remaining
 	//    part directly in Python. Each part is tested at once; after each finished step the whole workflow runs
 	//    again with that step real and the remaining steps stubbed.
-	testFiles, err := service.generateBuildNodeTests(run.spec)
+	testFiles, err := service.generateBuildNodeTests(run.spec, run.testFileStore)
 	if err != nil {
 		return result, err
 	}

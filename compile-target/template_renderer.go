@@ -78,7 +78,7 @@ func (renderer *TemplateRenderer) DiscoverFolder(templateFolder string) error {
 		if walkError != nil {
 			return builderrors.NewErrRenderingTemplate(templatePath, walkError)
 		}
-		if entry.IsDir() {
+		if entry.IsDir() || strings.HasSuffix(entry.Name(), RuntimeTestFileSuffix) {
 			return nil
 		}
 		renderer.templatePaths = append(renderer.templatePaths, templatePath)

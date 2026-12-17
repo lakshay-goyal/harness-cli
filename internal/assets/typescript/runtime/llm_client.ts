@@ -252,6 +252,8 @@ export interface CountingLlmClient extends LlmClient {
   calls: number;
   tokens: number;
   modelCalls: ModelCall[]; // the same tokens, one entry per model
+  // addModelCalls records model calls a framework ran outside complete(), such as Agent SDK agent steps.
+  addModelCalls: (calls: ModelCall[]) => void;
 }
 
 /** Passes every request on to the client and counts it. A call is counted before it runs: a failed call may cost money. */
@@ -268,6 +270,18 @@ export function createCountingLlmClient(client: LlmClient): CountingLlmClient {
       modelCall.input_tokens += response.inputTokens;
       modelCall.output_tokens += response.outputTokens;
       return response;
+    },
+    addModelCalls: (calls: ModelCall[]): void => {
+      if (calls.length === 0) {
+        return;
+      }
+      countingClient.calls += 1;
+      for (const call of calls) {
+        const modelCall = modelCallOf(countingClient.modelCalls, call.model === "" ? "agent-sdk" : call.model);
+        countingClient.tokens += call.input_tokens + call.output_tokens;
+        modelCall.input_tokens += call.input_tokens;
+        modelCall.output_tokens += call.output_tokens;
+      }
     },
   };
   return countingClient;

@@ -144,7 +144,7 @@ func buildSampleCase(spec *designmodels.WorkflowSpec, stage string, stubNodes []
 		sample := sampleOutputForNode(spec, node, catalogue, catalogueErr)
 		stubOutputs[node.ID] = sample
 		addConnectorSampleAnswer(connectors, node, sample)
-		if node.Kind == designmodels.NodeKindLLM {
+		if nodeUsesModelAnswer(node) {
 			text, err := json.Marshal(sample)
 			if err != nil {
 				return nil, err
@@ -161,6 +161,7 @@ func buildSampleCase(spec *designmodels.WorkflowSpec, stage string, stubNodes []
 	return map[string]any{
 		"schema_version": 1,
 		"id":             "build-sample-" + stage,
+		"nodes_total":    len(spec.Nodes),
 		"sample_stubs":   len(stubList) == len(spec.Nodes),
 		"stub_nodes":     stubList,
 		"stub_outputs":   stubOutputs,
@@ -175,6 +176,14 @@ func buildSampleCase(spec *designmodels.WorkflowSpec, stage string, stubNodes []
 		},
 		"expect": map[string]any{statusKey: "succeeded"},
 	}, nil
+}
+
+// nodeUsesModelAnswer reports whether a node asks the model directly: an llm node or a model block.
+func nodeUsesModelAnswer(node designmodels.SpecNode) bool {
+	if node.Kind == designmodels.NodeKindLLM {
+		return true
+	}
+	return node.Block == "text.write" || node.Block == "agent.task"
 }
 
 // addConnectorSampleAnswer records the sample return value for an action node's connector call.

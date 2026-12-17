@@ -188,21 +188,112 @@ func TestCheckSpecReportsEveryProblemOfTheTypeScriptTargetInAFixedOrder(t *testi
 	}
 }
 
-// T2: the same for the Agent SDK target.
-func TestCheckSpecReportsEveryProblemOfTheAgentSDKTargetInAFixedOrder(t *testing.T) {
+// T2: the same for the Agent SDK target: many problems come back in one fixed order.
+func TestCheckSpecReportsTheAgentSDKTargetProblemsInAFixedOrder(t *testing.T) {
 	spec := newAgentSDKJobSearchSpec()
-	spec.Nodes[1].Uses = "mcp:job-feed/list_postings"
-	spec.Nodes[1].Retry = &designmodels.RetryPolicy{On: []string{"timeout"}, Max: 2}
-	spec.Nodes[1].OnFail = "stop"
+	spec.Edges = [][2]string{{"daily", "ghost"}}
+	spec.Nodes[1].Uses = "not a connector"
+	spec.Nodes[1].Retry = &designmodels.RetryPolicy{On: []string{"not-an-event"}, Max: 2}
+	spec.Nodes[1].Timeout = "soon"
+	spec.Nodes[1].OnFail = "tell the owner"
 	target := oneCheckAllTargets(t)[intakemodels.FrameworkAgentSDK]
 
 	problems := target.CheckSpec(spec, agentSDKJobSearchIntent())
 
-	if !reflect.DeepEqual(oneCheckPaths(problems), []string{"nodes[1].uses", "nodes[1].retry", "nodes[1].on_fail"}) {
-		t.Fatalf("expected three problems in field order, got %+v", problems)
+	expectedPaths := []string{"edges[0][1]", "nodes[1].uses", "nodes[1].retry.on[0]", "nodes[1].timeout", "nodes[1].on_fail"}
+	if !reflect.DeepEqual(oneCheckPaths(problems), expectedPaths) {
+		t.Fatalf("expected problems %q in a fixed order, got %+v", expectedPaths, problems)
+	}
+	if !strings.Contains(problems[0].Message, "ghost") {
+		t.Errorf("expected the unknown edge problem to name ghost, got %+v", problems[0])
 	}
 	if !reflect.DeepEqual(problems, target.CheckSpec(spec, agentSDKJobSearchIntent())) {
 		t.Errorf("a second call must give the same problems in the same order")
+	}
+	if oneCheckCompiles(target, spec) == nil {
+		t.Error("expected Compile to refuse the same problems")
+	}
+}
+
+// T2 (slice 22): no send or write tool reaches an agent.task allowlist, under any common name or mcp spelling.
+func TestCheckSpecAndCompileRefuseSendAndWriteToolsInAgentTask(t *testing.T) {
+	target := oneCheckAllTargets(t)[intakemodels.FrameworkAgentSDK]
+	forbidden := []string{
+		"mcp__gmail__send_email", "mcp__filesystem__write_file", "mcp:gmail/send_email",
+		"SendEmail", "send_email", "slack_post_message", "gmail_send", "CreateIssue", "UpdateRow",
+		"DeleteFile", "WriteFile", "Bash", "Shell", "ExecuteCommand", "PostTweet", "PublishPage",
+	}
+	for _, toolName := range forbidden {
+		t.Run("refuses "+toolName, func(t *testing.T) {
+			spec := agentTaskToolSpec([]any{toolName})
+			problems := target.CheckSpec(spec, agentSDKJobSearchIntent())
+			if len(problems) != 1 || problems[0].Path != "nodes[1].settings.tools[0]" ||
+				!strings.Contains(problems[0].Message, "never gets a write or send tool") {
+				t.Errorf("expected one tool refusal at nodes[1].settings.tools[0], got %+v", problems)
+			}
+			if oneCheckCompiles(target, spec) == nil {
+				t.Errorf("expected Compile to refuse the forbidden tool %q", toolName)
+			}
+		})
+	}
+	accepted := agentTaskToolSpec([]any{"web_search", "mcp:job-feed/list_postings", "mcp__job-feed__list_postings"})
+	if problems := target.CheckSpec(accepted, agentSDKJobSearchIntent()); len(problems) != 0 {
+		t.Errorf("expected read tools to be accepted, got %+v", problems)
+	}
+	if err := oneCheckCompiles(target, accepted); err != nil {
+		t.Errorf("expected read tools to compile, got %v", err)
+	}
+}
+
+// Slice 22 re-review F4/F5: engine agent.task settings and engine node tools apply the shared tool-name grammar,
+// known-builtin, duplicate and forbidden rules, including concatenated lowercase send/write stems.
+func TestAgentSDKTargetRefusesBadToolNamesOnEngineSettingsAndNodeTools(t *testing.T) {
+	target := oneCheckAllTargets(t)[intakemodels.FrameworkAgentSDK]
+	engineNodeToolsSpec := func(tools []string) *designmodels.WorkflowSpec {
+		spec := newAgentSDKJobSearchSpec()
+		spec.Nodes[0].OnFail = "route(find_jobs)" // forces the Node engine path
+		spec.Nodes[1].Tools = tools
+		return spec
+	}
+	cases := []struct {
+		name   string
+		spec   *designmodels.WorkflowSpec
+		path   string
+		reason string
+	}{
+		{name: "unknown setting builtin", spec: agentTaskToolSpec([]any{"totally_unknown"}), path: "nodes[1].settings.tools[0]", reason: agentSDKNotAllowedReasonOf("totally_unknown")},
+		{name: "bad mcp grammar setting", spec: agentTaskToolSpec([]any{"mcp:Jobs/list"}), path: "nodes[1].settings.tools[0]", reason: agentSDKMCPGrammarReason},
+		{name: "duplicate setting tool", spec: agentTaskToolSpec([]any{"web_search", "web_search"}), path: "nodes[1].settings.tools[1]", reason: `tool "web_search" is listed twice`},
+		{name: "compound forbidden setting tool", spec: agentTaskToolSpec([]any{"mcp:gmail/sendmail"}), path: "nodes[1].settings.tools[0]", reason: agentSDKForbiddenReasonOf("mcp:gmail/sendmail")},
+		{name: "unknown node tool", spec: engineNodeToolsSpec([]string{"totally_unknown"}), path: "nodes[1].tools[0]", reason: agentSDKNotAllowedReasonOf("totally_unknown")},
+		{name: "bad mcp grammar node tool", spec: engineNodeToolsSpec([]string{"mcp:Jobs/list"}), path: "nodes[1].tools[0]", reason: agentSDKMCPGrammarReason},
+		{name: "duplicate node tool", spec: engineNodeToolsSpec([]string{"Read", "Read"}), path: "nodes[1].tools[1]", reason: `tool "Read" is listed twice`},
+		{name: "compound forbidden node tool", spec: engineNodeToolsSpec([]string{"mcp:filesystem/writefile"}), path: "nodes[1].tools[0]", reason: agentSDKForbiddenReasonOf("mcp:filesystem/writefile")},
+	}
+	for _, testCase := range cases {
+		t.Run(testCase.name, func(t *testing.T) {
+			problems := target.CheckSpec(testCase.spec, agentSDKJobSearchIntent())
+			if len(problems) != 1 || problems[0].Path != testCase.path || !strings.Contains(problems[0].Message, testCase.reason) {
+				t.Errorf("expected one problem at %s containing %q, got %+v", testCase.path, testCase.reason, problems)
+			}
+			if oneCheckCompiles(target, testCase.spec) == nil {
+				t.Errorf("expected Compile to refuse the bad tool")
+			}
+		})
+	}
+}
+
+// agentTaskToolSpec builds a one-agent-task workflow with the listed tool settings.
+func agentTaskToolSpec(tools []any) *designmodels.WorkflowSpec {
+	return &designmodels.WorkflowSpec{
+		Version: 1, ID: "agent-task", Intent: ".forge/intent.yaml",
+		Trigger: designmodels.SpecTrigger{Type: designmodels.SpecTriggerManual},
+		Nodes: []designmodels.SpecNode{
+			{ID: "start", Kind: designmodels.NodeKindTrigger},
+			{ID: "task", Kind: designmodels.NodeKindAgent, Block: "agent.task",
+				Settings: map[string]any{"prompt": "Do it.", "tools": tools}},
+		},
+		Edges: [][2]string{{"start", "task"}},
 	}
 }
 
@@ -263,8 +354,8 @@ func TestCheckSpecRefusesABadOnFailForEveryTargetThatRefusesIt(t *testing.T) {
 	}
 }
 
-// T4: the Agent SDK target refuses two agents and an approval step before a build.
-func TestCheckSpecRefusesTwoAgentsAndAnApprovalForTheAgentSDKTarget(t *testing.T) {
+// T4 (slice 22): the single-agent-only refusals are gone; two agents and an approval compile on the Node engine.
+func TestAgentSDKTargetAcceptsTwoAgentsAndAnApprovalOnTheNodeEngine(t *testing.T) {
 	twoAgents := newAgentSDKJobSearchSpec()
 	secondAgent := twoAgents.Nodes[1]
 	secondAgent.ID = "find_more_jobs"
@@ -276,13 +367,11 @@ func TestCheckSpecRefusesTwoAgentsAndAnApprovalForTheAgentSDKTarget(t *testing.T
 	target := oneCheckAllTargets(t)[intakemodels.FrameworkAgentSDK]
 
 	for name, spec := range map[string]*designmodels.WorkflowSpec{"two agents": twoAgents, "an approval": withApproval} {
-		problems := target.CheckSpec(spec, agentSDKJobSearchIntent())
-
-		if len(problems) == 0 {
-			t.Errorf("%s: expected CheckSpec to refuse the spec", name)
+		if problems := target.CheckSpec(spec, agentSDKJobSearchIntent()); len(problems) != 0 {
+			t.Errorf("%s: expected CheckSpec to accept the spec, got %+v", name, problems)
 		}
-		if oneCheckCompiles(target, spec) == nil {
-			t.Errorf("%s: expected Compile to refuse the spec too", name)
+		if err := oneCheckCompiles(target, spec); err != nil {
+			t.Errorf("%s: expected Compile to accept the spec, got %v", name, err)
 		}
 	}
 }
@@ -615,7 +704,7 @@ func TestEveryTargetRefusesAnOnFailTextWithoutAKnownForm(t *testing.T) {
 	}
 }
 
-// 012 slice 8, round 2: the agent-sdk target refuses the text on the trigger node too.
+// 012 slice 8, round 2: the agent-sdk target refuses free text on the trigger node too; stop stays accepted.
 func TestAgentSDKRefusesAnOnFailTextOnTheTrigger(t *testing.T) {
 	target := oneCheckAllTargets(t)[intakemodels.FrameworkAgentSDK]
 	for onFail, expectedPaths := range map[string][]string{"tell the owner": {"nodes[0].on_fail"}, "stop": {}, "": {}} {

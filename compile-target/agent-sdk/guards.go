@@ -23,10 +23,10 @@ const (
 	agentUnsupportedOnlyEdgeReason      = "the only edge allowed is [%s, %s]"
 	agentUnsupportedNoEdgesReason       = "the agent-sdk target allows no edges"
 	agentUnsupportedFieldReason         = "field %s cannot be compiled by the agent-sdk target"
-	agentUnsupportedToolNotAllowed      = `tool %q is not allowed; use Edit, Glob, Grep, NotebookEdit, Read, WebFetch, WebSearch, Write or mcp:<connector>/<operation>`
+	agentUnsupportedToolNotAllowed      = `tool %q is not allowed; use Glob, Grep, Read, WebFetch, WebSearch or mcp:<connector>/<operation>`
+	agentUnsupportedToolForbiddenReason = `tool %q writes files or sends messages; an agent never gets a write or send tool`
 	agentUnsupportedMCPGrammarReason    = `mcp tool must look like mcp:<connector>/<operation> with connector [a-z0-9][a-z0-9-]* and operation [A-Za-z0-9][A-Za-z0-9_-]*, without "__"`
 	agentUnsupportedToolTwiceReason     = "tool %q is listed twice"
-	agentUnsupportedToolChangesFiles    = "tool %q changes files, so effects must be write or external_write"
 	agentUnsupportedOutputSchemaReason  = "agent output schema %q must exist and be an object"
 	agentUnsupportedInputReason         = "an agent input must bind the trigger node as %s.out or %s.out.fired_at"
 	agentUnsupportedTimeoutReason       = "timeout must be a positive Go duration"
@@ -41,13 +41,52 @@ const (
 )
 
 // agentSDKAllowedBuiltinTools are the built-in tools a compiled agent may use (D09), in byte order.
-var agentSDKAllowedBuiltinTools = []string{"Edit", "Glob", "Grep", "NotebookEdit", "Read", "WebFetch", "WebSearch", "Write"}
-
-// agentSDKFileChangingTools need effects write or external_write (D10).
-var agentSDKFileChangingTools = []string{"Edit", "NotebookEdit", "Write"}
+// Write, Edit and NotebookEdit are never allowed: an agent returns data and the engine writes it.
+var agentSDKAllowedBuiltinTools = []string{"Glob", "Grep", "Read", "WebFetch", "WebSearch"}
 
 // agentSDKMCPToolPattern is the grammar of an mcp tool: mcp:<connector>/<operation>.
 var agentSDKMCPToolPattern = regexp.MustCompile(`^mcp:([a-z0-9][a-z0-9-]*)/([A-Za-z0-9][A-Za-z0-9_-]*)$`)
+
+// agentSDKStepMCPToolPattern is the grammar of the engine step's SDK spelling: mcp__<connector>__<operation>.
+var agentSDKStepMCPToolPattern = regexp.MustCompile(`^mcp__([a-z0-9][a-z0-9-]*)__([A-Za-z0-9][A-Za-z0-9_-]*)$`)
+
+// agentForbiddenCompoundAllowTokens are read-only names whose start or end happens to spell a forbidden word.
+var agentForbiddenCompoundAllowTokens = map[string]bool{"postings": true, "credit": true}
+
+// agentStepToolProblem checks one engine agent.task tool name against the shared grammar, builtin and forbidden rules.
+func agentStepToolProblem(toolName string) string {
+	if agentToolIsForbidden(toolName) {
+		return fmt.Sprintf(agentUnsupportedToolForbiddenReason, toolName)
+	}
+	if strings.HasPrefix(toolName, agentMCPToolPrefix) {
+		match := agentSDKMCPToolPattern.FindStringSubmatch(toolName)
+		if len(match) == 0 || strings.Contains(match[2], agentMCPSDKToolSeparator) {
+			return agentUnsupportedMCPGrammarReason
+		}
+		return ""
+	}
+	if strings.HasPrefix(toolName, agentMCPSDKToolPrefix) {
+		match := agentSDKStepMCPToolPattern.FindStringSubmatch(toolName)
+		if len(match) == 0 || strings.Contains(match[2], agentMCPSDKToolSeparator) {
+			return agentUnsupportedMCPGrammarReason
+		}
+		return ""
+	}
+	if agentStepBuiltinToolAllowed(toolName) {
+		return ""
+	}
+	return fmt.Sprintf(agentUnsupportedToolNotAllowed, toolName)
+}
+
+// agentStepBuiltinToolAllowed reports whether an engine agent.task builtin is one of the allowed read tools, in its
+// SDK name or friendly step spelling.
+func agentStepBuiltinToolAllowed(toolName string) bool {
+	if toolName == "" || strings.TrimSpace(toolName) != toolName {
+		return false
+	}
+	normalized := strings.NewReplacer("-", "", "_", "", " ", "").Replace(strings.ToLower(toolName))
+	return agentSDKListContains([]string{"read", "glob", "grep", "websearch", "webfetch"}, normalized)
+}
 
 // findUnsupportedParts lists every part of the spec the agent-sdk target cannot compile, in a fixed order: the node
 // kinds, the edges, the agent node, then the trigger. Compile refuses the first one. A nil spec is checked as an
@@ -73,26 +112,12 @@ func findUnsupportedParts(spec *designmodels.WorkflowSpec, intent *intakemodels.
 	_, timeoutError := AgentTimeoutMilliseconds(agentNode)
 	parts = definitions.AppendRefusal(parts, agentPath+".timeout", timeoutError)
 	parts = append(parts, findUnsupportedInputParts(agentNode, agentPath, triggerNodeIdentifier)...)
-	// 4. The trigger node: its on_fail must have a known form. A route on the trigger or agent step is a warning
-	// naming the step, because the Agent SDK engine does not wire routes yet (slice 14a, D45, D117).
+	// 4. The trigger node: its on_fail must have a known form. The Agent SDK engine wires stop and route on every
+	// step (slice 22), so a route is accepted here like on the shared Node engine.
 	for nodeIndex, node := range spec.Nodes {
 		if node.Kind == designmodels.NodeKindTrigger {
 			parts = definitions.AppendNewRefusal(parts, spec, definitions.NodePath(nodeIndex)+".on_fail", definitions.CheckOnFailForm(node))
-			if isRouteOnFail(node.OnFail) {
-				parts = append(parts, types.UnsupportedSpecPart{
-					Path:    definitions.NodePath(nodeIndex) + ".on_fail",
-					Refusal: builderrors.NewErrCompileSpecUnsupported(node.ID, "on_fail", agentRouteWarningText(node)),
-					Warning: true,
-				})
-			}
 		}
-	}
-	if _, isRoute := definitions.OnFailRouteTarget(strings.TrimSpace(agentNode.OnFail)); isRoute {
-		parts = append(parts, types.UnsupportedSpecPart{
-			Path:    agentPath + ".on_fail",
-			Refusal: builderrors.NewErrCompileSpecUnsupported(agentNode.ID, "on_fail", agentRouteWarningText(agentNode)),
-			Warning: true,
-		})
 	}
 	// 5. A schedule or poll trigger needs a time zone.
 	_, triggerError := AgentTrigger(spec, intent)
@@ -189,7 +214,7 @@ func findUnmappableFieldParts(node designmodels.SpecNode, nodePath string) []typ
 		{"replay", strings.TrimSpace(node.Replay) != ""},
 		{"human", node.Human != nil},
 		{"rules", len(node.Rules) > 0},
-		// A route on the agent step is only a warning (slice 14a, D117), so it is not an unmappable field here.
+		// on_fail is compiled on the shared Node engine, so route and stop are valid here (slice 22).
 		{"on_fail", strings.TrimSpace(node.OnFail) != "" && !isRouteOnFail(node.OnFail)},
 	}
 	parts := []types.UnsupportedSpecPart{}
@@ -208,13 +233,7 @@ func isRouteOnFail(onFail string) bool {
 	return isRoute
 }
 
-// agentRouteWarningText names the step whose route the Agent SDK engine does not wire yet.
-func agentRouteWarningText(node designmodels.SpecNode) string {
-	return `node "` + node.ID + `" (` + node.Kind + "): on_fail route is not wired in agent-sdk yet"
-}
-
-// findUnsupportedToolParts lists every tool with a wrong name or listed twice, then a file-changing tool without
-// write effects (R05, R06).
+// findUnsupportedToolParts lists every tool an agent may not use, with a wrong name or listed twice (R05, R06).
 func findUnsupportedToolParts(node designmodels.SpecNode, nodePath string) []types.UnsupportedSpecPart {
 	parts := []types.UnsupportedSpecPart{}
 	seenTools := map[string]bool{}
@@ -226,7 +245,7 @@ func findUnsupportedToolParts(node designmodels.SpecNode, nodePath string) []typ
 		seenTools[toolName] = true
 		parts = definitions.AppendRefusal(parts, fmt.Sprintf("%s.tools[%d]", nodePath, toolIndex), toolError)
 	}
-	return definitions.AppendRefusal(parts, nodePath+".effects", checkAgentFileToolsHaveWriteEffects(node))
+	return parts
 }
 
 // MapAgentTools maps the tool list to SDK names and checks the grammar, duplicates and effects (R05, R06).
@@ -257,6 +276,9 @@ func MapAgentTools(node designmodels.SpecNode) (types.AgentToolSet, error) {
 
 // mapOneAgentTool returns the SDK name of one tool and, for an mcp tool, its connector ("" for a built-in tool).
 func mapOneAgentTool(node designmodels.SpecNode, toolName string) (string, string, error) {
+	if agentToolIsForbidden(toolName) {
+		return "", "", builderrors.NewErrCompileSpecUnsupported(node.ID, "tools", fmt.Sprintf(agentUnsupportedToolForbiddenReason, toolName))
+	}
 	if strings.HasPrefix(toolName, agentMCPToolPrefix) {
 		match := agentSDKMCPToolPattern.FindStringSubmatch(toolName)
 		if len(match) == 0 || strings.Contains(match[2], agentMCPSDKToolSeparator) {
@@ -268,19 +290,6 @@ func mapOneAgentTool(node designmodels.SpecNode, toolName string) (string, strin
 		return "", "", builderrors.NewErrCompileSpecUnsupported(node.ID, "tools", fmt.Sprintf(agentUnsupportedToolNotAllowed, toolName))
 	}
 	return toolName, "", nil
-}
-
-// checkAgentFileToolsHaveWriteEffects refuses a file-changing tool when effects is not write or external_write (R06).
-func checkAgentFileToolsHaveWriteEffects(node designmodels.SpecNode) error {
-	if node.Effects == designmodels.NodeEffectWrite || node.Effects == designmodels.NodeEffectExternalWrite {
-		return nil
-	}
-	for _, toolName := range node.Tools {
-		if agentSDKListContains(agentSDKFileChangingTools, toolName) {
-			return builderrors.NewErrCompileSpecUnsupported(node.ID, "effects", fmt.Sprintf(agentUnsupportedToolChangesFiles, toolName))
-		}
-	}
-	return nil
 }
 
 // MapAgentInputs accepts only <trigger>.out and <trigger>.out.fired_at, as a map the JSON sorts by input name (R09).

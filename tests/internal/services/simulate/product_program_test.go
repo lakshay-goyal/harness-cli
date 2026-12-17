@@ -45,22 +45,25 @@ func TestSimulatePythonUsesTheProductProgramAndReportsTheTestedFolder(t *testing
 	}
 }
 
-// T5: an unfinished framework keeps today's TypeScript test product but says converted, not tested.
-func TestSimulateUnfinishedFrameworkReportsConvertedNotTested(t *testing.T) {
+// T5: the Agent SDK product is built directly in exports/agent-sdk since slice 22 and reports tested there.
+func TestSimulateAgentSDKUsesTheDirectProductProgram(t *testing.T) {
 	fixture := newSimulationServiceFixture(t)
 	fixture.intentService.intent.Target = &sharedmodels.ProductTarget{Framework: "agent-sdk", Hosting: sharedmodels.HostingThisComputer}
+	if err := fixture.projectStore.WriteFile("exports/agent-sdk/src/main.ts", []byte("// main\n")); err != nil {
+		t.Fatal(err)
+	}
 
 	_, runID, err := fixture.build().Simulate(context.Background(), simulationDefaultRequest())
 
 	if err != nil {
-		t.Fatalf("expected the legacy simulation to pass, got %v", err)
+		t.Fatalf("expected the Agent SDK simulation to pass, got %v", err)
 	}
 	run := fixture.savedRun(t, runID)
-	if run.TestStatus != shared.TestStatusConverted || run.TestedFolder != "src" {
-		t.Errorf("expected src (converted, not tested), got %q %q", run.TestedFolder, run.TestStatus)
+	if run.TestStatus != shared.TestStatusTested || run.TestedFolder != "exports/agent-sdk" {
+		t.Errorf("expected exports/agent-sdk (tested), got %q %q", run.TestedFolder, run.TestStatus)
 	}
 	request := fixture.nodeRunner.runRequests[0]
 	if !reflect.DeepEqual(request.Arguments[:2], []string{"src/main.ts", "--simulate"}) || request.Program != "" {
-		t.Errorf("expected today's TypeScript harness, got %q %v", request.Program, request.Arguments)
+		t.Errorf("expected the Agent SDK product harness, got %q %v", request.Program, request.Arguments)
 	}
 }

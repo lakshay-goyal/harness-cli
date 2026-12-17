@@ -139,7 +139,7 @@ export async function runEvalCase(nodeId: string, casePath: string, workflow: Wo
     return infraOutput(nodeId, caseId, `node ${nodeId} is not part of this workflow`);
   }
   // 3. Run the node on the case input, with its own seed.
-  const caseOptions: NodeContextOptions = { ...options, seedBase: `eval:${caseFile.caseId ?? fallbackCaseId}` };
+  const caseOptions: NodeContextOptions = { ...options, seedBase: `eval:${caseFile.caseId ?? fallbackCaseId}`, secrets: workflow.secrets ?? [] };
   const earlierOutputs = standInKeyOutputs(workflow.nodes[nodeId].definition, caseOptions.seedBase);
   try {
     const output = await workflow.nodes[nodeId].run(createNodeContext(caseOptions, nodeId, earlierOutputs), caseFile.inputs);
