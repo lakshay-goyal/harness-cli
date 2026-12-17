@@ -952,7 +952,7 @@ Count: `docs/features/012-harness-quality/ledger_count.sh`
 | S10-061 | S10 tests | Test: builder gets no refused calls in the demo request | 10 | DONE | test TestBuilderGetsNoRefusedCallsInDemoRequest in tests/internal/services/build/slice10_demo_builder_refused_test.go runs the fixed demo news-email spec through build fixture and checks every builder request has empty AllowedTools and no gate_decision deny for builder; test PASS |
 | S10-062 | S10 done when | Demo request uses at most 12 web actions; with a matching template at most 4 | 28 | TODO | |
 | S10-063 | S10 done when | At least 80 percent of kept facts are used in the design | 28 | TODO | |
-| S10-064 | S10 done when | Repeated and refused calls are 0 in the bench | 10 | TODO | |
+| S10-064 | S10 done when | Repeated and refused calls are 0 in the bench | 28 | TODO | |
 | S10-065 | S10 done when | Design pass rate not lower than with old research over 10 requests | 28 | TODO | |
 | S10-066 | S10 risk | Framework pages carry a version and check date; after 90 days Forge reads the official page once | 28 | TODO | |
 | S11-001 | S11 step 1 | Hello answer gets optional unavailable field with code sdk_not_installed or sdk_incomplete; codes not free text | 7 | DONE | tests/internal/services/shared TestSetupCheck*; e2e TestSetupCheck; validation fresh-clone README login/-p |
