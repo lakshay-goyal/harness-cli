@@ -69,11 +69,22 @@ func setFramework(intent *intakemodels.IntentContract, framework string) {
 	if framework == intakemodels.FrameworkN8n {
 		hosting = sharedmodels.HostingN8nSelfHosted
 	}
-	intent.Target = &sharedmodels.ProductTarget{Framework: framework, Hosting: hosting}
+	intent.Target = &sharedmodels.ProductTarget{Framework: framework, Version: pinnedVersionOf(framework), Hosting: hosting}
 	assumption, found := FindAssumption(intent, intakemodels.FrameworkSlot)
 	if !found || assumption.Value != framework {
 		upsertAssumption(intent, intakemodels.FrameworkSlot, framework, false)
 	}
+}
+
+// pinnedVersionOf returns the version Forge builds the framework for. It is empty for TypeScript and plain Python, which
+// have no framework package. It is also empty when the list inside Forge cannot be read: a contract without a version is
+// valid, and the build, which needs the list, reports that error.
+func pinnedVersionOf(framework string) string {
+	frameworkVersion, err := shared.FrameworkVersionOf(framework)
+	if err != nil {
+		return ""
+	}
+	return frameworkVersion.Version
 }
 
 // IsKnownFramework says whether the framework is one the framework slot offers.
