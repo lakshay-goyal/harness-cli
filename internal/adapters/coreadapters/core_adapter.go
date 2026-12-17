@@ -9,6 +9,9 @@ const (
 	StopReasonBudget    = "budget"
 	StopReasonAborted   = "aborted"
 	StopReasonError     = "error"
+	// StopReasonLength is a model answer cut at the output limit (finish_reason length). It is checked by the
+	// shared thinking helper as "thought too long" when the answer is empty, not as a format error.
+	StopReasonLength = "length"
 )
 
 // StopReasons lists every valid stop reason (used by checks).

@@ -110,7 +110,7 @@ func designTestValidProposalJSON(t *testing.T, letter string) string {
 }
 
 // designTestDefaultBlockPlan is the block plan the fake answers for the first design call.
-const designTestDefaultBlockPlan = `{"blocks":[{"id":"read_news","block":"feed.read"},{"id":"log_news","block":"log.write"}]}`
+const designTestDefaultBlockPlan = `{"blocks":[{"id":"read_news","block":"feed.read"},{"id":"log_news","block":"log.write"}],"plan":[{"step":"schedule","serves":["R1"],"because":"posts the content calendar as signed"},{"step":"draft","serves":["R1","R3"],"because":"drafts match the brand voice"},{"step":"dedupe","serves":["R2"],"because":"no row is posted twice"},{"step":"approve","serves":["R1"],"because":"a person approves before each external write"},{"step":"failure_log","serves":["R2"],"because":"logs a failed send to the failure log"}],"conflicts":[],"missing":[]}`
 
 // designCoreReply scripts one answer of the fake core.
 type designCoreReply struct {
@@ -984,12 +984,23 @@ func designLogRecords(t *testing.T, logBuffer *bytes.Buffer) []map[string]any {
 	return records
 }
 
-func (phase *designFakePhaseService) SetDifficulty(sharedmodels.ComplexityScore) error { return nil }
-func (phase *designFakePhaseService) SetThinkingFallback(string, string) error         { return nil }
+func (phase *designFakePhaseService) SetDifficulty(score sharedmodels.ComplexityScore) error {
+	phase.difficulty = &score
+	return nil
+}
+func (phase *designFakePhaseService) SetThinkingFallback(string, string) error { return nil }
 
 // SetUserDifficulty records the user's difficulty number for this fake.
 func (phase *designFakePhaseService) SetUserDifficulty(number int) (sharedmodels.ComplexityScore, error) {
 	score := sharedmodels.ComplexityScore{Number: number, SetBy: sharedmodels.ComplexitySetByUser}
+	if phase.difficulty != nil {
+		score = *phase.difficulty
+		score.Number = number
+		score.SetBy = sharedmodels.ComplexitySetByUser
+	}
+	if phase.state != nil {
+		phase.state.Difficulty = &score
+	}
 	return score, phase.SetDifficulty(score)
 }
 

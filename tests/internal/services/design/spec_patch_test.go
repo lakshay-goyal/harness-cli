@@ -385,7 +385,7 @@ func TestLintRepairPatchFailsClosedWithoutBuildChecker(t *testing.T) {
 	}
 }
 
-// F8: the second patch round uses its own run id and resumes the session the rejected round returned.
+// F8: the second patch round uses its own run id and starts fresh with only the failed points.
 func TestLintRepairSecondRoundUsesRoundRunIDAndReturnedSession(t *testing.T) {
 	harness := newDesignTestHarness(t)
 	harness.lintService.errorCountByPath["variants/a/spec.yaml"] = 1
@@ -410,11 +410,8 @@ func TestLintRepairSecondRoundUsesRoundRunIDAndReturnedSession(t *testing.T) {
 	if repairRequests[0].RunID != designTestRunID+"-a-lint-repair-1" || repairRequests[1].RunID != designTestRunID+"-a-lint-repair-2" {
 		t.Errorf("expected round-specific run ids, got %q and %q", repairRequests[0].RunID, repairRequests[1].RunID)
 	}
-	if repairRequests[0].ResumeSessionID != proposalRequests[0].ResumeSessionID {
-		t.Errorf("expected round 1 to resume the proposal session %q, got %q", proposalRequests[0].ResumeSessionID, repairRequests[0].ResumeSessionID)
-	}
-	if repairRequests[1].ResumeSessionID != "sess-repair-round-1" {
-		t.Errorf("expected round 2 to resume sess-repair-round-1, got %q", repairRequests[1].ResumeSessionID)
+	if repairRequests[0].ResumeSessionID != "" || repairRequests[1].ResumeSessionID != "" {
+		t.Errorf("expected both patch rounds fresh, got %q and %q", repairRequests[0].ResumeSessionID, repairRequests[1].ResumeSessionID)
 	}
 	record, err := harness.variantRepository().FindVariantRecord("a")
 	requireNoError(t, err, "FindVariantRecord")
