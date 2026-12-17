@@ -15,8 +15,15 @@ const telemetryNamePattern = /^((ANT_)?OTEL_.*|CLAUDE_CODE_ENABLE_TELEMETRY|CLAU
 const programSettings = ["policyHelper", "otelHeadersHelper"];
 // devicePolicyFile is the policy a company's device management puts on a Mac.
 const devicePolicyFile = "com.anthropic.claudecode.plist";
-// serverSettingsFiles are Claude Code's copies of settings that a server sent. The server can have newer ones.
-const serverSettingsFiles = ["remote-settings.json", join("state", "hybrid-settings.json")];
+// serverSettingsFile is Claude Code's copy of the settings that a server sent.
+const serverSettingsFile = "remote-settings.json";
+// hybridSettingsFiles are such copies in another form, which Forge does not read. The second one belongs to a custom
+// login address.
+const hybridSettingsFiles = ["hybrid-settings.json", "hybrid-settings-custom-oauth.json"];
+// forgeAddress is where Forge sends the calls of the SDK (the same address as APIBaseURL in key_checker.go).
+const forgeAddress = "https://openrouter.ai/api";
+// providerNamePattern finds the variables that decide where the child process sends its calls, and with which key.
+const providerNamePattern = /^(ANTHROPIC_(BASE_URL|AUTH_TOKEN|API_KEY|UNIX_SOCKET)|CLAUDE_CODE_USE_.*)$/i;
 // globalConfigFiles are the names of the user's global config. The second one belongs to a custom login address.
 const globalConfigFiles = [".claude.json", ".claude-custom-oauth.json"];
 
@@ -41,27 +48,47 @@ export function policyPlacesOfSystem(platform: string = process.platform, kernel
 // telemetryIsUnused is true when no place the child process reads has a telemetry setting, and every place could be read.
 export function telemetryIsUnused(environment: Environment, places: PolicyPlaces | null): boolean {
   // 1. The environment, which the child process gets too. A blank variable is not set.
-  const setNames = Object.keys(environment).filter((name) => (environment[name] ?? "") !== "");
-  if (hasTelemetryName(setNames)) {
+  if (hasTelemetryName(setNames(environment))) {
     return false;
   }
-  // 2. The policy of an administrator.
-  if (places === null || hasDevicePolicy(places.devicePolicyFolder) || !managedSettingsAllowIt(places.managedFolder)) {
+  // 2. The policies of an administrator that Forge cannot read.
+  const managedPaths = places === null ? null : managedSettingsPaths(places.managedFolder);
+  if (places === null || managedPaths === null || hasDevicePolicy(places.devicePolicyFolder)) {
     return false;
   }
-  // 3. The settings a server sent, and the user's global config.
   const home = environment.HOME || homedir();
   const configFolder = environment.CLAUDE_CONFIG_DIR || join(home, ".claude");
-  if (!isAbsolute(configFolder) || serverSettingsFiles.some((name) => mayExist(join(configFolder, name)))) {
+  if (!isAbsolute(configFolder) || hybridSettingsFiles.some((name) => mayExist(join(configFolder, "state", name)))) {
     return false;
   }
+  // 3. The managed settings and the user's global config.
   const globalConfigFolder = environment.CLAUDE_CONFIG_DIR || home;
-  const configPaths = [join(configFolder, ".config.json"), ...globalConfigFiles.map((name) => join(globalConfigFolder, name))];
-  return configPaths.every(fileAllowsIt);
+  const paths = [...managedPaths, join(configFolder, ".config.json"), ...globalConfigFiles.map((name) => join(globalConfigFolder, name))];
+  if (!paths.every(hasNoTelemetry)) {
+    return false;
+  }
+  // 4. The settings a server sent. The server can have newer ones, but they do not reach a child process that has Forge's
+  // address and key.
+  const serverPath = join(configFolder, serverSettingsFile);
+  return !mayExist(serverPath) || (hasNoTelemetry(serverPath) && usesForgeProvider(environment, paths));
+}
+
+// usesForgeProvider is true when the child process has Forge's address and key, and no settings file changes them.
+function usesForgeProvider(environment: Environment, settingsPaths: string[]): boolean {
+  const providerNames = setNames(environment).filter((name) => providerNamePattern.test(name)).sort();
+  if (providerNames.join() !== "ANTHROPIC_AUTH_TOKEN,ANTHROPIC_BASE_URL" || environment.ANTHROPIC_BASE_URL !== forgeAddress) {
+    return false;
+  }
+  return settingsPaths.every((path) => hasNone(path, providerNamePattern, ["apiKeyHelper"]));
+}
+
+// setNames gives the names of the variables that are not blank.
+function setNames(environment: Environment): string[] {
+  return Object.keys(environment).filter((name) => (environment[name] ?? "") !== "");
 }
 
 // hasTelemetryName is true when one of the names is a telemetry or proxy variable.
-function hasTelemetryName(names: string[]): boolean {
+export function hasTelemetryName(names: string[]): boolean {
   return names.some((name) => telemetryNamePattern.test(name));
 }
 
@@ -75,31 +102,37 @@ function hasDevicePolicy(devicePolicyFolder: string): boolean {
   return entryNames === null || entryNames.some((name) => name === devicePolicyFile || mayExist(join(devicePolicyFolder, name, devicePolicyFile)));
 }
 
-// managedSettingsAllowIt checks managed-settings.json and the drop-in files next to it. Claude Code skips hidden files and
-// other endings.
-function managedSettingsAllowIt(managedFolder: string): boolean {
+// managedSettingsPaths gives managed-settings.json and the drop-in files next to it, or null when the folder cannot be read.
+// Claude Code skips hidden files and other endings.
+function managedSettingsPaths(managedFolder: string): string[] | null {
   const dropInFolder = join(managedFolder, "managed-settings.d");
   const dropInNames = namesIn(dropInFolder);
-  if (dropInNames === null || !fileAllowsIt(join(managedFolder, "managed-settings.json"))) {
-    return false;
+  if (dropInNames === null) {
+    return null;
   }
-  return dropInNames.filter((name) => name.endsWith(".json") && !name.startsWith(".")).every((name) => fileAllowsIt(join(dropInFolder, name)));
+  const readNames = dropInNames.filter((name) => name.endsWith(".json") && !name.startsWith("."));
+  return [join(managedFolder, "managed-settings.json"), ...readNames.map((name) => join(dropInFolder, name))];
 }
 
-// fileAllowsIt is true when the file is missing, or is a settings file without a telemetry setting.
-function fileAllowsIt(path: string): boolean {
+// hasNoTelemetry is true when the file is missing, or is a settings file without a telemetry setting.
+function hasNoTelemetry(path: string): boolean {
+  return hasNone(path, telemetryNamePattern, programSettings);
+}
+
+// hasNone is true when the file is missing, or is a settings file that has none of the variables and none of the settings.
+function hasNone(path: string, variablePattern: RegExp, settingNames: string[]): boolean {
   let text: string;
   try {
     text = readFileSync(path, "utf8");
-  } catch (error) {
-    return isMissing(error);
+  } catch {
+    return !mayExist(path);
   }
   const settings = parsedSettings(text);
-  if (!isPlainObject(settings) || programSettings.some((name) => name in settings)) {
+  if (!isPlainObject(settings) || settingNames.some((name) => name in settings)) {
     return false;
   }
   const variables = settings.env ?? {};
-  return isPlainObject(variables) && !hasTelemetryName(Object.keys(variables));
+  return isPlainObject(variables) && !Object.keys(variables).some((name) => variablePattern.test(name));
 }
 
 // parsedSettings reads the JSON of a settings file, or gives null when it is broken. A file can start with a byte order

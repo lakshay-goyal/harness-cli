@@ -77,15 +77,16 @@ its OpenTelemetry log events there (only the log variables are set, and for the 
 everything else; an export above 4 MiB is refused. Forge then reads the cost of each id from OpenRouter.
 A host starts no receiver, and leaves `usage.helper_calls` out, when the user or an administrator has telemetry. Both
 hosts look in the same places (`telemetry_settings.ts`, `telemetry_settings.py`). These reach the SDK's child process
-although the hosts load no settings files (measured with Claude Code 2.1.332; the copies of a server's settings did not
-reach it with OpenRouter's address and key, but nobody can say what the server has now):
+although the hosts load no settings files (measured with Claude Code 2.1.332; the copy of a server's settings reaches it
+only without Forge's address and key):
 
 | Place | No receiver when |
 |---|---|
 | the environment | a telemetry variable (`OTEL_*`, `CLAUDE_CODE_ENABLE_TELEMETRY`, tracing) or a proxy is set |
 | `managed-settings.json` and `managed-settings.d/*.json` in `/Library/Application Support/ClaudeCode` (macOS) or `/etc/claude-code` (Linux) | `env` names such a variable, a program makes settings or headers (`policyHelper`, `otelHeadersHelper`), or the file is broken or cannot be read |
 | `com.anthropic.claudecode.plist` in `/Library/Managed Preferences`, or in a user's folder there | it exists |
-| `remote-settings.json` and `state/hybrid-settings.json` in `CLAUDE_CONFIG_DIR` or `~/.claude` (copies of a server's settings) | one exists |
+| `remote-settings.json` in `CLAUDE_CONFIG_DIR` or `~/.claude` (the copy of a server's settings) | as for managed settings, and also when the child process does not have Forge's own address and key: the environment must have `ANTHROPIC_BASE_URL=https://openrouter.ai/api`, a key in `ANTHROPIC_AUTH_TOKEN` and no other provider variable, and no file of this table may set one (`env`, `apiKeyHelper`) |
+| `state/hybrid-settings.json` in the same folder (such a copy in another form) | it exists |
 | `.claude.json` in `CLAUDE_CONFIG_DIR` or the home folder, and the older `.config.json` in `CLAUDE_CONFIG_DIR` or `~/.claude` | as for managed settings |
 | Windows and WSL | always, because a policy can be in the registry |
 

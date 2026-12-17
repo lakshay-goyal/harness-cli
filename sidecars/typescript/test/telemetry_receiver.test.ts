@@ -13,16 +13,14 @@ import type { FakeSdkStep } from "./fakes/fake_sdk.ts";
 import { postInChunks, postTelemetry, telemetryBody } from "./fakes/fake_telemetry.ts";
 import type { FakeApiRequest } from "./fakes/fake_telemetry.ts";
 import { fixedClock } from "./fakes/fake_clock.ts";
-import { newFakeSettings } from "./fakes/fake_settings.ts";
+import { newFakeSettings, useCleanEnvironment } from "./fakes/fake_settings.ts";
 
 const pageRead: FakeApiRequest = { requestId: "gen-2", model: "m/one", querySource: "web_fetch_apply" };
 const mainLoopCall: FakeApiRequest = { requestId: "gen-1", model: "m/one", querySource: "sdk" };
 
 // emptySettings are a home and policy folders without any settings, so the settings of this computer do not count.
-// Node runs every test file in its own process, so the changed environment stays in this file.
 const emptySettings = newFakeSettings();
-process.env.HOME = emptySettings.environment.HOME;
-delete process.env.CLAUDE_CONFIG_DIR;
+useCleanEnvironment(emptySettings.environment.HOME);
 after(() => emptySettings.remove());
 
 // startReceiver starts a receiver for a user who has the given variables and no settings.

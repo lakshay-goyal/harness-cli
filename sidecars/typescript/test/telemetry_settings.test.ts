@@ -27,8 +27,9 @@ test("settings of the user or an administrator keep Forge from listening", () =>
     ["a broken drop-in file", "managed/managed-settings.d/10-telemetry.json", "{"],
     ["a device policy", "device/com.anthropic.claudecode.plist", "binary"],
     ["a device policy for one user", "device/someone/com.anthropic.claudecode.plist", "binary"],
-    ["settings from a server", "home/.claude/remote-settings.json", "{}"],
+    ["settings from a server, without Forge's address and key", "home/.claude/remote-settings.json", "{}"],
     ["settings from a server, the other file", "home/.claude/state/hybrid-settings.json", "{}"],
+    ["settings from a server with a custom login", "home/.claude/state/hybrid-settings-custom-oauth.json", "{}"],
     ["the global config", "home/.claude.json", withTelemetry],
     ["the global config of a custom login", "home/.claude-custom-oauth.json", withTelemetry],
     ["the older global config", "home/.claude/.config.json", withTelemetry],
@@ -62,6 +63,75 @@ test("settings without telemetry let Forge listen", () => {
   }
 });
 
+// forgeProvider is what Forge gives a host (openrouteradapters.SidecarEnvironment): its own address and the user's key.
+const forgeProvider = { ANTHROPIC_BASE_URL: "https://openrouter.ai/api", ANTHROPIC_AUTH_TOKEN: "test-key", ANTHROPIC_API_KEY: "", CLAUDE_CODE_USE_BEDROCK: "", CLAUDE_CODE_USE_VERTEX: "" };
+// serverCopy is Claude Code's copy of the settings that a server sent.
+const serverCopy = "home/.claude/remote-settings.json";
+
+test("Forge reads the copy of a server's settings like a managed file", () => {
+  const cases: [string, string, boolean][] = [
+    ["empty", "{}", true],
+    ["about something else", `{"model":"opus","env":{"LANG":"C"}}`, true],
+    ["with an OTEL variable", withTelemetry, false],
+    ["with a proxy", `{"env":{"HTTPS_PROXY":"http://proxy.example"}}`, false],
+    ["with a program for telemetry headers", `{"otelHeadersHelper":"/bin/headers"}`, false],
+    ["made by a program", `{"policyHelper":{"path":"/bin/policy"}}`, false],
+    ["broken", `{"env":{},}`, false],
+    ["not an object", "[]", false],
+  ];
+  for (const [name, text, expected] of cases) {
+    const settings = newFakeSettings();
+    settings.write(serverCopy, text);
+    assert.equal(telemetryIsUnused({ ...settings.environment, ...forgeProvider }, settings.places), expected, name);
+    settings.remove();
+  }
+});
+
+test("a copy of a server's settings that is a link to nothing cannot be read", () => {
+  const settings = newFakeSettings();
+  mkdirSync(join(settings.root, "home/.claude"), { recursive: true });
+  symlinkSync(join(settings.root, "nothing.json"), join(settings.root, serverCopy));
+
+  assert.equal(telemetryIsUnused({ ...settings.environment, ...forgeProvider }, settings.places), false);
+  settings.remove();
+});
+
+test("next to a server's settings, the child process must have Forge's own address and key", () => {
+  const settings = newFakeSettings();
+  settings.write(serverCopy, "{}");
+  const changes: Record<string, string | undefined>[] = [
+    { ANTHROPIC_BASE_URL: undefined },
+    { ANTHROPIC_BASE_URL: "https://api.anthropic.com" },
+    { ANTHROPIC_AUTH_TOKEN: undefined },
+    { ANTHROPIC_AUTH_TOKEN: "" },
+    { ANTHROPIC_API_KEY: "another-key" },
+    { CLAUDE_CODE_USE_BEDROCK: "1" },
+  ];
+  for (const change of changes) {
+    assert.equal(telemetryIsUnused({ ...settings.environment, ...forgeProvider, ...change }, settings.places), false, JSON.stringify(change));
+  }
+  settings.remove();
+});
+
+test("next to a server's settings, no other file may change the address or the key", () => {
+  const cases: [string, string][] = [
+    ["home/.claude.json", `{"env":{"ANTHROPIC_BASE_URL":"https://api.anthropic.com"}}`],
+    ["home/.claude.json", `{"env":{"ANTHROPIC_API_KEY":"another-key"}}`],
+    ["managed/managed-settings.json", `{"env":{"CLAUDE_CODE_USE_VERTEX":"1"}}`],
+    ["managed/managed-settings.d/10-key.json", `{"apiKeyHelper":"/bin/key"}`],
+  ];
+  for (const [path, text] of cases) {
+    const settings = newFakeSettings();
+    const environment = { ...settings.environment, ...forgeProvider };
+    settings.write(path, text);
+    assert.equal(telemetryIsUnused(environment, settings.places), true, `${path} alone has no telemetry`);
+
+    settings.write(serverCopy, "{}");
+    assert.equal(telemetryIsUnused(environment, settings.places), false, `${path} ${text}`);
+    settings.remove();
+  }
+});
+
 test("CLAUDE_CONFIG_DIR moves the files of the user", () => {
   const settings = newFakeSettings();
   settings.write("other/.claude.json", withTelemetry);
@@ -74,16 +144,18 @@ test("CLAUDE_CONFIG_DIR moves the files of the user", () => {
 });
 
 test("a file or folder that cannot be read keeps Forge from listening", { skip: process.getuid?.() === 0 ? "root can read everything" : false }, () => {
-  for (const path of ["managed/managed-settings.json", "managed/managed-settings.d", "managed", "device", "home/.claude.json"]) {
+  for (const path of ["managed/managed-settings.json", "managed/managed-settings.d", "managed", "device", "home/.claude.json", serverCopy]) {
     const settings = newFakeSettings();
+    const environment = { ...settings.environment, ...forgeProvider };
+    settings.write(serverCopy, "{}");
     settings.write("managed/managed-settings.json", "{}");
     settings.write("home/.claude.json", "{}");
     mkdirSync(join(settings.root, "managed/managed-settings.d"));
     mkdirSync(join(settings.root, "device"));
-    assert.equal(telemetryIsUnused(settings.environment, settings.places), true, "everything can be read");
+    assert.equal(telemetryIsUnused(environment, settings.places), true, "everything can be read");
 
     chmodSync(join(settings.root, path), 0o000);
-    assert.equal(telemetryIsUnused(settings.environment, settings.places), false, path);
+    assert.equal(telemetryIsUnused(environment, settings.places), false, path);
     chmodSync(join(settings.root, path), 0o700);
     settings.remove();
   }

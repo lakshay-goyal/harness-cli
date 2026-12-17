@@ -193,8 +193,10 @@ sidecar usage (session_models = totals of the whole session, per model; reported
 - **Telemetry of the user or an administrator comes first** (D98). Forge starts no receiver when a telemetry variable or a
   proxy is set in one of the places the SDK's child process reads: the environment, managed settings (the file and the
   drop-in folder) and the user's global config (`~/.claude.json`). It also starts none when there are settings it cannot
-  read for sure: a device policy, settings from a server, a broken or unreadable file, Windows and WSL. So Forge never
-  switches such telemetry on, sends it elsewhere or takes it away. The exact list is in
+  read for sure: a device policy, a broken or unreadable file, Windows and WSL. The saved copy of settings from a server is
+  read in the same way (D100). Next to it Forge listens only when the child process has Forge's own address and key,
+  because then those settings do not reach it. So Forge never switches such telemetry on, sends it elsewhere or takes it
+  away. The exact list is in
   [`sidecars/protocol/README.md`](../../sidecars/protocol/README.md).
 - **A web search has a fee** on top of its tokens: the fee of the price list, or 0.007 USD for a model that uses
   OpenRouter's own search (D46). This fee is an estimate. A real cost contains the fee already.
