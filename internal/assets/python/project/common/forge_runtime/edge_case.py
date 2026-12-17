@@ -5,7 +5,6 @@ runs on seeded samples of its inputs, its output must match its schema, and the 
 """
 
 import datetime
-import hashlib
 import json
 import os
 import re
@@ -13,6 +12,7 @@ import tempfile
 
 from .eval_node import run_eval_case
 from .files import compact_json
+from .retry import SeededRandom, seed_from_text
 
 USAGE_TEXT = "usage: python3 main.py --edge-test <case-file>"
 SAMPLE_VARIANTS = ("typical", "minimal", "maximal")
@@ -21,7 +21,8 @@ MAX_QUOTED_VALUE_CHARACTERS = 200
 DATE_TIME_PATTERN = re.compile(
     r"^(\d{4})-(\d{2})-(\d{2})T(\d{2}):(\d{2}):(\d{2})(\.\d+)?(Z|[+-](\d{2}):(\d{2}))$"
 )
-URI_PATTERN = re.compile(r"^[A-Za-z][A-Za-z0-9+.-]*://[^\s]+$")
+URI_PATTERN = re.compile(r"^([A-Za-z][A-Za-z0-9+.-]*):([^\s]*)$")
+_SPECIAL_URI_SCHEMES = ("http", "https", "ws", "wss", "ftp")
 
 
 class EdgeInfraError(Exception):
@@ -32,28 +33,12 @@ class EdgeFailure(Exception):
     """A producer or consumer gave a wrong result."""
 
 
-class SeededRandom:
-    """A small platform-independent seeded random source: the same case gives the same samples."""
-
-    def __init__(self, seed):
-        self.value = (seed & 0xFFFFFFFF) or 1
-
-    def next(self):
-        self.value = (1664525 * self.value + 1013904223) & 0xFFFFFFFF
-        return self.value / 4294967296
-
-
-def seed_from_text(text):
-    digest = hashlib.sha256(text.encode("utf-8")).digest()
-    return int.from_bytes(digest[:4], "big")
-
-
 def sample_variant(index):
     return SAMPLE_VARIANTS[index % len(SAMPLE_VARIANTS)]
 
 
 def random_index(count, random_source):
-    return int(random_source.next() * count) % count
+    return int(random_source() * count) % count
 
 
 def random_letters(random_source, length):
@@ -69,7 +54,7 @@ def choose_string_length(schema, random_source, variant):
         return int(maximum) if maximum is not None else max(minimum, 64)
     low = min(max(minimum, 1), int(maximum) if maximum is not None else max(minimum, 1))
     high = max(low, min(int(maximum) if maximum is not None else 40, 40))
-    return low + int(random_source.next() * (high - low + 1))
+    return low + int(random_source() * (high - low + 1))
 
 
 def format_letters(schema, random_source, variant, fixed_length):
@@ -81,7 +66,7 @@ def format_letters(schema, random_source, variant, fixed_length):
 def generate_string(schema, random_source, variant):
     format_name = schema.get("format")
     if format_name == "date-time":
-        minutes = int(random_source.next() * 525600)
+        minutes = int(random_source() * 525600)
         moment = datetime.datetime(2026, 1, 1, tzinfo=datetime.timezone.utc) + datetime.timedelta(minutes=minutes)
         return moment.strftime("%Y-%m-%dT%H:%M:%S.000Z")
     if format_name == "uri":
@@ -103,11 +88,11 @@ def generate_sample(schema, random_source, variant):
     if schema_type == "string":
         return generate_string(schema, random_source, variant)
     if schema_type == "integer":
-        return int(random_source.next() * 1001)
+        return int(random_source() * 1001)
     if schema_type == "number":
-        return int(random_source.next() * 1001) / 10
+        return int(random_source() * 1001) / 10
     if schema_type == "boolean":
-        return random_source.next() < 0.5
+        return random_source() < 0.5
     if schema_type == "array":
         items = schema.get("items")
         if not isinstance(items, dict) or variant == "minimal":
@@ -149,11 +134,25 @@ def is_date_time(value):
     match = DATE_TIME_PATTERN.match(value)
     if match is None:
         return False
+    offset_hour = int(match.group(9)) if match.group(9) is not None else 0
+    offset_minute = int(match.group(10)) if match.group(10) is not None else 0
+    if offset_hour >= 24 or offset_minute >= 60:
+        return False
     try:
         year, month, day, hour, minute, second = [int(part) for part in match.groups()[:6]]
         datetime.datetime(year, month, day, hour, minute, second)
     except ValueError:
         return False
+    return True
+
+
+def is_uri(value):
+    match = URI_PATTERN.match(value)
+    if match is None:
+        return False
+    scheme, rest = match.group(1).lower(), match.group(2)
+    if scheme in _SPECIAL_URI_SCHEMES:
+        return rest.startswith("//") and len(rest) > 2
     return True
 
 
@@ -177,7 +176,7 @@ def validate_string(value, schema, path):
     format_name = schema.get("format")
     if format_name == "date-time" and not is_date_time(value):
         problems.append(f"{path} is not a date-time (RFC 3339), got {quote_value(value)}")
-    if format_name == "uri" and URI_PATTERN.match(value) is None:
+    if format_name == "uri" and not is_uri(value):
         problems.append(f"{path} is not a uri")
     if format_name == "email":
         parts = value.split("@")

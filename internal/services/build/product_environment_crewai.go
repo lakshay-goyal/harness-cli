@@ -257,6 +257,21 @@ func (service *productEnvironmentService) checkCrewAIDistributionTree(siteRoot s
 	return "", nil
 }
 
+// crewAIDistributionModules maps distribution names whose import name differs from the folder-derived name.
+var crewAIDistributionModules = map[string]string{
+	"beautifulsoup4":         "bs4",
+	"opencv-python":          "cv2",
+	"opencv-python-headless": "cv2",
+	"pillow":                 "PIL",
+	"protobuf":               "google",
+	"pymupdf":                "fitz",
+	"python-dateutil":        "dateutil",
+	"python-docx":            "docx",
+	"python-pptx":            "pptx",
+	"pyyaml":                 "yaml",
+	"scikit-learn":           "sklearn",
+}
+
 // distributionComplete checks the RECORD files of a required distribution, or its module folder when it has no RECORD.
 func (service *productEnvironmentService) distributionComplete(siteRoot string, installed installedCrewAIPackage) (bool, error) {
 	_, recordErr := service.dependencies.ProjectStore.ReadFile(siteRoot + "/" + installed.distDirectory + "/RECORD")
@@ -264,13 +279,54 @@ func (service *productEnvironmentService) distributionComplete(siteRoot string, 
 		return false, recordErr
 	}
 	if errors.Is(recordErr, fs.ErrNotExist) {
-		name, _, ok := splitDistributionFolder(installed.distDirectory)
-		if !ok {
-			return true, nil
-		}
-		return service.moduleExists(siteRoot, strings.ReplaceAll(name, "-", "_"))
+		return service.distributionModulesExist(siteRoot, installed.distDirectory)
 	}
 	return service.distributionFilesExist(siteRoot, installed.distDirectory)
+}
+
+// distributionModulesExist checks the modules named in top_level.txt, or the known real module name of the distribution.
+func (service *productEnvironmentService) distributionModulesExist(siteRoot string, distDirectory string) (bool, error) {
+	name, _, ok := splitDistributionFolder(distDirectory)
+	if !ok {
+		return true, nil
+	}
+	topLevel, err := service.readTopLevelModules(siteRoot, distDirectory)
+	if err != nil {
+		return false, err
+	}
+	if len(topLevel) > 0 {
+		for _, module := range topLevel {
+			exists, existsErr := service.moduleExists(siteRoot, module)
+			if existsErr != nil || !exists {
+				return false, existsErr
+			}
+		}
+		return true, nil
+	}
+	moduleName := crewAIDistributionModules[name]
+	if moduleName == "" {
+		moduleName = strings.ReplaceAll(name, "-", "_")
+	}
+	return service.moduleExists(siteRoot, moduleName)
+}
+
+// readTopLevelModules reads the top-level module names from a distribution's top_level.txt, when it has one.
+func (service *productEnvironmentService) readTopLevelModules(siteRoot string, distDirectory string) ([]string, error) {
+	content, err := service.dependencies.ProjectStore.ReadFile(siteRoot + "/" + distDirectory + "/top_level.txt")
+	if errors.Is(err, fs.ErrNotExist) {
+		return nil, nil
+	}
+	if err != nil {
+		return nil, err
+	}
+	modules := []string{}
+	for _, line := range strings.Split(string(content), "\n") {
+		module := strings.TrimSpace(line)
+		if module != "" {
+			modules = append(modules, module)
+		}
+	}
+	return modules, nil
 }
 
 // checkCrewAILatePackage checks a package an AI step loads only at run time: present, complete, and with its deps.
@@ -284,7 +340,7 @@ func (service *productEnvironmentService) checkCrewAILatePackage(siteRoot string
 	if !found {
 		return packageName + " is not installed, and an AI step needs it", nil
 	}
-	complete, err := service.distributionFilesExist(siteRoot, installed.distDirectory)
+	complete, err := service.distributionComplete(siteRoot, installed)
 	if err != nil {
 		return "", err
 	}

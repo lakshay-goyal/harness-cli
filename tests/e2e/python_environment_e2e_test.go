@@ -184,6 +184,7 @@ def LLM(**settings):
 		"mcp/client/__init__.py":            "",
 		"mcp/client/stdio.py":               "",
 		"openai-2.0.0.dist-info/METADATA":   "Metadata-Version: 2.1\nName: openai\nVersion: 2.0.0\n", // an AI step loads it late
+		"openai/__init__.py":                "",
 	} {
 		fullPath := filepath.Join(packages, path)
 		if err := os.MkdirAll(filepath.Dir(fullPath), 0o755); err != nil {

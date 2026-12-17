@@ -300,6 +300,64 @@ func TestCrewAIProofNeedsExpectedAgentsAndUsedTokens(t *testing.T) {
 	}
 }
 
+// M5: on a branched spec the full-run expected agents are only the AI steps on the branch that really ran.
+func TestCrewAIProofOnABranchedSpecExpectsOnlyAgentsThatRan(t *testing.T) {
+	spec := proofTestSpec()
+	spec.Nodes = append(spec.Nodes,
+		designmodels.SpecNode{ID: "route", Kind: designmodels.NodeKindBranch},
+		designmodels.SpecNode{ID: "write_yes", Kind: designmodels.NodeKindLLM, Block: "text.write", Role: "News editor"},
+		designmodels.SpecNode{ID: "write_no", Kind: designmodels.NodeKindLLM, Block: "text.write", Role: "Skipped editor"})
+	scenarios := []simulate.ProofScenario{}
+	for _, scenario := range simulate.ProofScenarios() {
+		if scenario.ID == "full_run" {
+			scenarios = append(scenarios, scenario)
+		}
+	}
+	for _, testCase := range []struct {
+		name       string
+		agents     []string
+		wantFail   bool
+		wantDetail string
+	}{
+		{"agent on the taken branch ran", []string{"News editor"}, false, ""},
+		{"agent on the taken branch did not run", []string{}, true, "expected agents did not run"},
+		{"only the skipped branch agent ran", []string{"Skipped editor"}, true, "expected agents did not run"},
+	} {
+		t.Run(testCase.name, func(t *testing.T) {
+			runner := proofFakeRunner{run: func(scenario simulate.ProofScenario) (simulate.ProofOutcome, error) {
+				outcome := proofPassingOutcome(scenario, "crewai")
+				outcome.FrameworkSteps = 1
+				outcome.Tokens = 42
+				outcome.Agents = testCase.agents
+				outcome.Runs[0].NodesRun = len(spec.Nodes) - 1
+				outcome.Runs[0].NodesSkipped = 1
+				outcome.Runs[0].Outputs = map[string]any{
+					"fetch_news": map[string]any{"title": simulate.ProofSampleNewsTitle},
+					"write_yes":  map[string]any{"text": "written"},
+				}
+				return outcome, nil
+			}}
+			sheet, err := simulate.RunProofScenarios(context.Background(), spec, proofTestIntent("crewai"), "crewai", runner, scenarios)
+			if err != nil {
+				t.Fatal(err)
+			}
+			var row verifymodels.ProofRow
+			for _, candidate := range sheet.Rows {
+				if candidate.ID == verifymodels.ProofRowFullRun {
+					row = candidate
+				}
+			}
+			if testCase.wantFail {
+				if row.Status != verifymodels.ProofStatusFailed || !strings.Contains(row.Detail, testCase.wantDetail) {
+					t.Errorf("row = %+v, want failed with %q", row, testCase.wantDetail)
+				}
+			} else if row.Status != verifymodels.ProofStatusPassed {
+				t.Errorf("row = %+v, want passed", row)
+			}
+		})
+	}
+}
+
 // F05: when the product runner cannot start (missing node/python or spawn error), every scenario row is not done
 // with the reason, never failed as a product failure and never passed.
 func TestProofRunnerInfrastructureErrorIsNotDone(t *testing.T) {

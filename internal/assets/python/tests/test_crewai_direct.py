@@ -438,3 +438,28 @@ def test_block_task_rejects_an_answer_that_is_not_the_blocks_json_schema(tmp_pat
     assert summary["status"] == "failed"
     assert summary["failed_node"] == "write"
     assert summary["error_code"] == "malformed_response"
+
+
+@pytest.mark.parametrize("block, kind", [("text.write", "llm"), ("agent.task", "agent")])
+def test_later_crew_block_task_validates_the_fixed_block_schema_with_a_user_output_schema(tmp_path, monkeypatch, block, kind):
+    orchestrator = load_orchestrator("crewai")
+    fake = FakeCrewAi(outputs=['{"text": "First draft"}', '{"wrong": "shape"}'], tokens=(7, 3))
+    monkeypatch.setattr(orchestrator, "framework_available", lambda: True)
+    monkeypatch.setattr(orchestrator, "_import_crewai", lambda: fake)
+    first_settings = {"prompt": "Write the first draft."}
+    second_settings = {"prompt": "Polish the draft."}
+    first = node("first", "llm", block="text.write", settings=first_settings, inputs={})
+    second = node("second", kind, block=block, settings=second_settings,
+                  inputs={"text": {"node": "first", "field": "text"}}, output_schema="Draft")
+    schemas = {"Draft": {"type": "object", "required": ["text"], "properties": {"text": {"type": "string"}}}}
+    bodies = {"first": block_body("text.write", first_settings), "second": block_body(block, second_settings)}
+    project = write_project(tmp_path / "project", "crewai", [node("start", "trigger"), first, second],
+                            [["start", "first"], ["first", "second"]], bodies=bodies, schemas=schemas)
+    state = tmp_path / "state"
+    state.mkdir(exist_ok=True)
+    (state / "credentials.json").write_text('{"schema_version": 1, "openrouter_api_key": "test-key"}')
+
+    summary = run_project(project, state, orchestrator)
+
+    assert summary["status"] == "failed"
+    assert summary["error_code"] == "malformed_response"

@@ -464,3 +464,69 @@ func TestACrewAIEnvironmentReportsItsPythonVersion(t *testing.T) {
 		t.Errorf("ran %q, want no Python started for the file-only check", fixture.runner.CommandLines())
 	}
 }
+
+// M4: a dependency without a RECORD is complete when its real module or top_level.txt module exists.
+func TestACrewAIDependencyWithoutRecordUsesItsRealModuleName(t *testing.T) {
+	prefix := "exports/crewai/.venv/packages"
+	writeFile := func(t *testing.T, fixture *environmentFixture, path, content string) {
+		t.Helper()
+		if err := fixture.projectStore.WriteFile(path, []byte(content)); err != nil {
+			t.Fatal(err)
+		}
+	}
+	writePackage := func(t *testing.T, fixture *environmentFixture, name, version, topLevel string, modulePaths ...string) {
+		t.Helper()
+		distDirectory := prefix + "/" + name + "-" + version + ".dist-info"
+		writeFile(t, fixture, distDirectory+"/METADATA", "Metadata-Version: 2.1\nName: "+name+"\nVersion: "+version+"\n")
+		if topLevel != "" {
+			writeFile(t, fixture, distDirectory+"/top_level.txt", topLevel)
+		}
+		for _, modulePath := range modulePaths {
+			writeFile(t, fixture, prefix+"/"+modulePath, "")
+		}
+	}
+	newFixture := func(t *testing.T) (*environmentFixture, types.ProductEnvironmentService) {
+		t.Helper()
+		fixture, service := newReadyFixture(t, readyProducts[0], readyInstalls[0], "yes", readyForcedPythons[2])
+		metadata := "Metadata-Version: 2.1\nName: crewai\nVersion: 1.15.52\n" +
+			"Requires-Dist: pydantic>=2.0\nRequires-Dist: pyyaml\nRequires-Dist: Pillow\n" +
+			"Requires-Dist: python-dateutil\nRequires-Dist: weird-pkg\n"
+		writeFile(t, fixture, prefix+"/crewai-1.15.52.dist-info/METADATA", metadata)
+		writePackage(t, fixture, "pyyaml", "6.0.2", "", "yaml/__init__.py")
+		writePackage(t, fixture, "Pillow", "11.0.0", "", "PIL/__init__.py")
+		writePackage(t, fixture, "python_dateutil", "2.9.0", "", "dateutil/__init__.py")
+		writePackage(t, fixture, "weird_pkg", "1.0.0", "weirdmod\n", "weirdmod/__init__.py")
+		return fixture, service
+	}
+
+	t.Run("known module names and top_level.txt", func(t *testing.T) {
+		fixture, service := newFixture(t)
+
+		environment, err := service.CheckProductEnvironment(context.Background(), types.ProductEnvironmentRequest{Framework: "crewai"})
+
+		if err != nil || environment.Status != types.ProductEnvironmentReady {
+			t.Fatalf("environment = %+v, err = %v; want ready", environment, err)
+		}
+		if len(fixture.runner.Requests) != 0 {
+			t.Errorf("ran %q, want no Python started for the file-only check", fixture.runner.CommandLines())
+		}
+	})
+
+	for _, testCase := range []struct{ name, missing, wantReason string }{
+		{"pyyaml module missing", "yaml/__init__.py", "pyyaml is not complete"},
+		{"Pillow module missing", "PIL/__init__.py", "pillow is not complete"},
+		{"python-dateutil module missing", "dateutil/__init__.py", "python-dateutil is not complete"},
+		{"top_level module missing", "weirdmod/__init__.py", "weird-pkg is not complete"},
+	} {
+		t.Run(testCase.name, func(t *testing.T) {
+			fixture, service := newFixture(t)
+			removePackageFile(t, fixture.projectStore, prefix+"/"+testCase.missing)
+
+			environment, err := service.CheckProductEnvironment(context.Background(), types.ProductEnvironmentRequest{Framework: "crewai"})
+
+			if err != nil || environment.Status != types.ProductEnvironmentNotReady || !strings.Contains(environment.Reason, testCase.wantReason) {
+				t.Errorf("environment = %+v, err = %v; want not ready with %q", environment, err, testCase.wantReason)
+			}
+		})
+	}
+}
