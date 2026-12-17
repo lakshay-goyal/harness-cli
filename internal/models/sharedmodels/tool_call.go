@@ -38,6 +38,12 @@ const (
 	RulePlanModeWriteOutsideForge = "plan_mode_write_outside_forge"
 	RuleWriteNotAllowlisted       = "write_not_allowlisted"
 	RuleStructuredOutput          = "structured_output" // the SDK tool that returns a run's output schema answer
+	RuleToolBudgetRepeat          = "tool_budget_repeat"
+	RuleToolBudgetFailedBefore    = "tool_budget_failed_before"
+	RuleToolBudgetSimilarSearch   = "tool_budget_similar_search"
+	RuleToolBudgetLimit           = "tool_budget_limit"
+	RuleToolBudgetRefusedTwice    = "tool_budget_refused_twice"
+	RuleToolBudgetNoUsefulText    = "tool_budget_no_new_useful_text"
 )
 
 // ToolCallRequest is one tool call an agent wants to make, sent by the sidecar (gate.decide_tool_call).

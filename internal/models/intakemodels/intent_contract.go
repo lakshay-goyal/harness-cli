@@ -76,7 +76,9 @@ type IntentContract struct {
 	Assumptions         []Assumption                `yaml:"assumptions,omitempty" json:"assumptions,omitempty"`
 	RegulatedDomain     string                      `yaml:"regulated_domain,omitempty" json:"regulated_domain,omitempty"`
 	RecipeID            string                      `yaml:"recipe_id,omitempty" json:"recipe_id,omitempty"`
-	Signature           *IntentSignature            `yaml:"signature,omitempty" json:"signature,omitempty"`
+	// DeepResearch is true only when a person's explicit goal says "deep research". Headless runs never set it.
+	DeepResearch bool             `yaml:"deep_research,omitempty" json:"deep_research,omitempty"`
+	Signature    *IntentSignature `yaml:"signature,omitempty" json:"signature,omitempty"`
 }
 
 // IntentTrigger says what starts a run: a schedule (every or cron), a webhook, polling (every) or the user.

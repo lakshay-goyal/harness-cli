@@ -289,8 +289,8 @@ func TestClassifyRequestCallsTheHelperModelWithNoTools(t *testing.T) {
 	if len(request.AllowedTools) != 0 || len(request.WriteAllowlist) != 0 {
 		t.Errorf("expected no tools and an empty allowlist, got %v and %v", request.AllowedTools, request.WriteAllowlist)
 	}
-	if request.MaxTurns != 1 || request.TokenBudget != 2000 {
-		t.Errorf("expected 1 turn and a 2000-token budget, got %d and %d", request.MaxTurns, request.TokenBudget)
+	if request.MaxTurns != 4 || request.TokenBudget != 2000 || request.ToolBudget == nil {
+		t.Errorf("expected 4 turns, a 2000-token budget and a tool budget, got %d %d %v", request.MaxTurns, request.TokenBudget, request.ToolBudget)
 	}
 	if !bytes.Equal(request.OutputSchemaJSON, assets.UsePolicyVerdictSchemaJSON) {
 		t.Errorf("expected the embedded verdict schema as the output schema, got %s", request.OutputSchemaJSON)

@@ -240,9 +240,10 @@ type FrameworkCheckData struct {
 
 // ToolLimitData is the payload of a tool_limit event: an agent reached the limit of one tool.
 type ToolLimitData struct {
-	Role  string `json:"role"`
-	Tool  string `json:"tool"`
-	Count int    `json:"count"`
+	Role   string `json:"role"`
+	Tool   string `json:"tool"`
+	Count  int    `json:"count"`
+	Reason string `json:"reason,omitempty"`
 }
 
 // RunTimeSplit divides the time of one run into waiting for the user and working.

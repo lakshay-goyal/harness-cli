@@ -719,3 +719,43 @@ func TestScriptedCoreIsSafeUnderConcurrentRuns(t *testing.T) {
 		t.Errorf("expected every entry to be used up, got %v", ninthError)
 	}
 }
+
+// M6 regression: a refused scripted call emits only gate_decision and tool_limit, never tool_call/tool_result.
+func TestScriptedRefusedToolCallHasNoToolCallOrResultEvent(t *testing.T) {
+	script := `{"schema_version":1,"core":[{"profile":"researcher","prompt_contains":"facet","tool_calls":[` +
+		`{"id":"t1","tool":"WebFetch","input":{"url":"https://example.com/a"},"result":"ok"},` +
+		`{"id":"t2","tool":"WebFetch","input":{"url":"https://example.com/b"},"result":"never"}` +
+		`],"result":{"session_id":"sess-1","final_text":"done","stop_reason":"completed","num_turns":1,` +
+		`"usage":{"model":"","input_tokens":10,"output_tokens":5,"cache_read_tokens":0,"cache_write_tokens":0,"cost_usd":0.01}}}]}`
+	core := loadCore(t, writeScriptFile(t, script))
+	sink := &testutil.RecordingEventSink{}
+	request := coreRequest("researcher", "facet")
+	request.AllowedTools = []string{"WebFetch"}
+	request.ToolBudget = shared.NewToolBudget(shared.ToolBudgetOptions{Role: "researcher", MaxWebCalls: 1})
+
+	_, err := core.Run(context.Background(), request, sink)
+	if err != nil {
+		t.Fatalf("expected no error, got %v", err)
+	}
+	toolCalls, toolResults, denied := 0, 0, 0
+	for _, event := range sink.Events {
+		switch event.Type {
+		case "tool_call":
+			toolCalls++
+		case "tool_result":
+			toolResults++
+		case "gate_decision":
+			var decision types.GateDecisionData
+			decodeEventData(t, event, &decision)
+			if decision.Decision == "deny" {
+				denied++
+			}
+		}
+	}
+	if denied != 1 {
+		t.Errorf("expected one denied gate decision, got %d", denied)
+	}
+	if toolCalls != 1 || toolResults != 1 {
+		t.Errorf("expected tool_call and tool_result only for the allowed call, got %d and %d", toolCalls, toolResults)
+	}
+}

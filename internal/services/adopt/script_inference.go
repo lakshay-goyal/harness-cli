@@ -156,19 +156,21 @@ func (service *AdoptServiceImpl) buildScriptPrompt(sourcePath string, sourceText
 
 // buildScriptRunRequest fills one architect request. The write allowlist is empty: the model writes no file.
 func (service *AdoptServiceImpl) buildScriptRunRequest(profile sharedmodels.AgentProfile, systemPrompt string, runName string, prompt string, resumeSessionID string) types.AgentRunRequest {
-	return types.AgentRunRequest{
+	request := types.AgentRunRequest{
 		RunID:            "adopt-" + runName,
 		ProfileName:      sharedmodels.ProfileArchitect,
 		SystemPrompt:     systemPrompt,
 		Prompt:           prompt,
 		Model:            profile.Model,
-		AllowedTools:     profile.AllowedTools,
 		WriteAllowlist:   []string{},
-		MaxTurns:         profile.MaxTurns,
 		TokenBudget:      profile.TokenBudget,
 		OutputSchemaJSON: json.RawMessage(AdoptScriptProposalSchemaJSON),
 		ResumeSessionID:  resumeSessionID,
 	}
+	shared.ApplyTaskPolicy(&request, shared.TaskPolicyOptions{
+		Task: shared.TaskDesign, Role: sharedmodels.ProfileArchitect, Profile: profile,
+	})
+	return request
 }
 
 // runScriptInference runs the core once. A cancel or a deadline becomes ErrAdoptCancelled (R23).

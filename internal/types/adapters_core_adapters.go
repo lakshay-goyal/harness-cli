@@ -50,6 +50,25 @@ type AgentRunRequest struct {
 	OutputSchemaJSON json.RawMessage `json:"output_schema,omitempty"`
 	ResumeSessionID  string          `json:"resume_session_id,omitempty"`
 	WorkingDirectory string          `json:"working_directory"`
+	// ToolBudget is the live counter of this run's tool calls. It is in-process only and never goes over the wire.
+	ToolBudget ToolCallBudget `json:"-"`
+}
+
+// ToolCallBudget is the live tool counter of one agent run. The service that starts the run makes it, the sidecar
+// asks it before every tool call starts, and its decisions cannot be changed by a model or a saved setting.
+type ToolCallBudget interface {
+	// CheckToolCall counts one call before it starts, or refuses it with a reason the model reads.
+	CheckToolCall(toolName string, inputJSON json.RawMessage) (sharedmodels.ToolCallDecision, []ToolLimitData)
+	// ObserveToolCall remembers which input a tool_use_id belongs to.
+	ObserveToolCall(toolUseID string, toolName string, inputJSON json.RawMessage)
+	// ObserveToolResult saves a successful result for repeats, or records a failed input.
+	ObserveToolResult(toolUseID string, isError bool, text string) []ToolLimitData
+	// RecordRefusal notes a gate refusal; a tool refused twice is removed for this task.
+	RecordRefusal(toolName string) []ToolLimitData
+	// LimitReached says the task reached a limit and needs one last answer turn without tools.
+	LimitReached() bool
+	// TakeLastTurn reports whether the one last answer turn may run now, and marks it taken.
+	TakeLastTurn() bool
 }
 
 // AgentRunResult is what a finished agent call returns.
