@@ -80,9 +80,13 @@ func failureNotifyTarget(spec *designmodels.WorkflowSpec, intent *intakemodels.I
 const notifyConnectorEnd = ":"
 
 // UsesConnectors reports whether the workflow starts an MCP server: a node uses a connector, or a failed run is
-// reported through one.
+// reported through a connector. The built-in "log:" target is not a connector.
 func UsesConnectors(spec *designmodels.WorkflowSpec, intent *intakemodels.IntentContract) bool {
-	return NodesUseConnectors(spec) || strings.Contains(failureNotifyTarget(spec, intent), notifyConnectorEnd)
+	target := failureNotifyTarget(spec, intent)
+	if strings.HasPrefix(target, "log:") {
+		target = ""
+	}
+	return NodesUseConnectors(spec) || strings.Contains(target, notifyConnectorEnd)
 }
 
 // NodesUseConnectors reports whether a node itself starts an MCP server. Without one a missing MCP client only stops

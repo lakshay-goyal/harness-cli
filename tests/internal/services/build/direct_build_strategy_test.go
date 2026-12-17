@@ -221,6 +221,12 @@ func TestPythonStrategyBuildsDirectlyWithTheBuilderAndTestsEachPart(t *testing.T
 			t.Errorf("expected %s written, got %v", path, err)
 		}
 	}
+	if len(result.TestFiles) != 0 {
+		t.Errorf("direct Python build must not generate TypeScript test files, got %v", result.TestFiles)
+	}
+	if exists, err := fixture.memoryStore.FileExists("tests/nodes/draft.test.ts"); err != nil || exists {
+		t.Errorf("direct Python build wrote a TypeScript test file in the project root (exists=%v err=%v)", exists, err)
+	}
 	guardBody, _ := fixture.memoryStore.ReadFile("exports/python/nodes/guard_body.py")
 	if strings.Contains(string(guardBody), "forge:port") || !strings.Contains(string(guardBody), "def body(") {
 		t.Errorf("expected a directly built Python body, got %q", guardBody)
