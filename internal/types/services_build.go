@@ -181,15 +181,14 @@ type NodeTestGenerator interface {
 // CheckExampleRunner runs one already compiled step on an input example and returns its output.
 // The build uses the product runtime when it is available, else Go samples the step's schema.
 type CheckExampleRunner interface {
-	RunExample(request ExampleRunRequest) (json.RawMessage, error)
+	RunExample(ctx context.Context, request ExampleRunRequest) (json.RawMessage, error)
 }
 
 // ExampleRunRequest is one step and input example for CheckExampleRunner.
 type ExampleRunRequest struct {
-	Context context.Context
-	Spec    *designmodels.WorkflowSpec
-	Node    designmodels.SpecNode
-	Inputs  json.RawMessage
+	Spec   *designmodels.WorkflowSpec
+	Node   designmodels.SpecNode
+	Inputs json.RawMessage
 }
 
 // CheckExampleSettings configures generated check examples: an optional small model call and runtime.

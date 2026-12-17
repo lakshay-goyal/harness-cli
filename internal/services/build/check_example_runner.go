@@ -35,8 +35,8 @@ func NewTypeScriptCheckExampleRunner(nodeRunner types.NodeRunner, projectDirecto
 }
 
 // RunExample runs one pure step body on the inputs and returns its JSON output.
-func (runner *typeScriptCheckExampleRunner) RunExample(request types.ExampleRunRequest) (json.RawMessage, error) {
-	ctx := exampleRunContext(request.Context)
+func (runner *typeScriptCheckExampleRunner) RunExample(ctx context.Context, request types.ExampleRunRequest) (json.RawMessage, error) {
+	ctx = exampleContext(ctx)
 	if err := ctx.Err(); err != nil {
 		return nil, err
 	}
@@ -59,14 +59,6 @@ func (runner *typeScriptCheckExampleRunner) RunExample(request types.ExampleRunR
 		return nil, builderrors.NewErrExampleRun(request.Node.ID, "the product runtime could not run the step", err)
 	}
 	return readExampleEvalResult(request.Node.ID, result)
-}
-
-// exampleRunContext returns ctx, or a background context when the request has none.
-func exampleRunContext(ctx context.Context) context.Context {
-	if ctx == nil {
-		return context.Background()
-	}
-	return ctx
 }
 
 // exampleRuntimeAllowsKind keeps the runtime to pure body steps that never need connectors or a model.
