@@ -714,7 +714,7 @@ func TestRefreshOverDecidedGapsAppendsAuditEntry(t *testing.T) {
 	}
 	refreshedEntries := harness.auditEntriesOfKind(t, "gaps_refreshed")
 	expectedEntry := sharedmodels.AuditEntry{SchemaVersion: sharedmodels.CurrentAuditEntrySchemaVersion, At: testutil.FixedTime, Kind: "gaps_refreshed",
-		Subject: "research/gaps.json", Detail: "refresh discarded 3 gap decisions", By: sharedmodels.GateDeciderUser}
+		Subject: "runs/current/work/research/gaps.json", Detail: "refresh discarded 3 gap decisions", By: sharedmodels.GateDeciderUser}
 	if len(refreshedEntries) != 1 || !sameAuditEntry(refreshedEntries[0], expectedEntry) {
 		t.Fatalf("expected one entry %+v, got %+v", expectedEntry, refreshedEntries)
 	}

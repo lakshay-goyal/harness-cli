@@ -88,6 +88,7 @@ type QuoteVerifierSettings struct {
 	HelperModel        string
 	CheckTimeout       time.Duration // wall-clock limit of the whole check step; 0 means 3 minutes
 	JudgePulseInterval time.Duration // interval of progress pulses while a judge call waits; 0 means 10 seconds
+	Redactor           EventRedactor // removes secrets from page text before it is cached; nil keeps text as is
 }
 
 // ClaimCheck is the detail of one checked claim (not stored).

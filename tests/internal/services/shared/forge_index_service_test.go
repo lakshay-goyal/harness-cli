@@ -214,14 +214,10 @@ func expectedForgeIndexTestPoints(forgeFolder string) map[sharedmodels.ProjectPh
 			{Path: path.Join(forgeFolder, "intent.yaml"), Description: "the signed Intent Contract: goal, limits, success criteria."},
 		},
 		sharedmodels.PhaseResearch: {
-			{Path: path.Join(forgeFolder, "research/brief.md"), Description: "research summary."},
-			{Path: path.Join(forgeFolder, "research/claims.jsonl"), Description: "cited facts."},
-			{Path: path.Join(forgeFolder, "research/gaps.json"), Description: "gaps between good practice and the request, with decisions."},
+			{Path: path.Join(forgeFolder, "research.md"), Description: "the facts that were used, with links."},
 		},
 		sharedmodels.PhaseDesign: {
 			{Path: path.Join(forgeFolder, "spec.yaml"), Description: "the Workflow Spec, source of truth for the build."},
-			{Path: path.Join(forgeFolder, "traceability.json"), Description: "success criteria → nodes and tests."},
-			{Path: path.Join(forgeFolder, "data_handling.json"), Description: "where the workflow sends data."},
 		},
 		sharedmodels.PhaseBuild: {
 			{Path: "src/nodes/<id>/body.ts", Description: "node code; node changes go here."},
@@ -380,8 +376,7 @@ func TestIndexPointsForPhaseListsTheFixedPoints(t *testing.T) {
 
 	t.Run("project root folder gives plain paths", func(t *testing.T) {
 		expectedPaths := []string{
-			"intent.yaml", "research/brief.md", "research/claims.jsonl", "research/gaps.json",
-			"spec.yaml", "traceability.json", "data_handling.json", "reports/", "sim/",
+			"intent.yaml", "research.md", "spec.yaml", "reports/", "sim/",
 			"deploy/deployment.json", "versions/live.json",
 		}
 		var actualPaths []string
@@ -400,9 +395,8 @@ func TestIndexPointsForPhaseListsTheFixedPoints(t *testing.T) {
 
 	t.Run("absolute folder keeps the absolute prefix", func(t *testing.T) {
 		expectedPaths := []string{
-			"/abs/forge/intent.yaml", "/abs/forge/research/brief.md", "/abs/forge/research/claims.jsonl",
-			"/abs/forge/research/gaps.json", "/abs/forge/spec.yaml", "/abs/forge/traceability.json",
-			"/abs/forge/data_handling.json", "/abs/forge/reports/", "/abs/forge/sim/",
+			"/abs/forge/intent.yaml", "/abs/forge/research.md", "/abs/forge/spec.yaml",
+			"/abs/forge/reports/", "/abs/forge/sim/",
 			"/abs/forge/deploy/deployment.json", "/abs/forge/versions/live.json",
 		}
 		var actualPaths []string
@@ -680,8 +674,8 @@ func TestAddIndexPointsForPhaseTwiceChangesNothing(t *testing.T) {
 		t.Errorf("expected zero writes by the second call, got %d", fileStore.writeCount-writesAfterFirstCall)
 	}
 	paths := forgeIndexTestPaths(findForgeIndexTestIndex(t, fileStore).Points)
-	if len(paths) != 4 {
-		t.Errorf("expected 4 points (one per path), got %v", paths)
+	if len(paths) != 2 {
+		t.Errorf("expected 2 points (one per path), got %v", paths)
 	}
 }
 
@@ -689,7 +683,7 @@ func TestAddIndexPointsForPhaseTwiceChangesNothing(t *testing.T) {
 func TestAddIndexPointsForPhaseReplacesAPointInPlace(t *testing.T) {
 	fileStore := newForgeIndexTestStore()
 	existingPointLines := "- `.forge/state.json`: phases and gates of this project.\n" +
-		"- `.forge/research/brief.md`: my own words\n" +
+		"- `.forge/research.md`: my own words\n" +
 		"- `notes/mine.md`: user point\n"
 	writeForgeIndexTestFile(t, fileStore, "# Mine\n\n"+forgeIndexTestBlock(existingPointLines))
 	service := newForgeIndexTestService(fileStore, ".forge")
@@ -704,8 +698,6 @@ func TestAddIndexPointsForPhaseReplacesAPointInPlace(t *testing.T) {
 		forgeIndexTestInitPoint(".forge"),
 		researchPoints[0],
 		{Path: "notes/mine.md", Description: "user point"},
-		researchPoints[1],
-		researchPoints[2],
 	}
 	actualIndex := findForgeIndexTestIndex(t, fileStore)
 	if !samePoints(actualIndex.Points, expectedPoints) {
@@ -905,12 +897,15 @@ func TestForgeBlockAfterEveryPhaseHasAtMostEighteenLines(t *testing.T) {
 	}
 
 	actualText := readForgeIndexTestFile(t, fileStore)
-	if lineCount := strings.Count(actualText, "\n"); lineCount != 29 {
-		t.Errorf("expected a file of 29 lines, got %d", lineCount)
+	if lineCount := strings.Count(actualText, "\n"); lineCount != 25 {
+		t.Errorf("expected a file of 25 lines, got %d", lineCount)
 	}
 	actualIndex := findForgeIndexTestIndex(t, fileStore)
-	if blockLineCount := 3 + len(actualIndex.Points); blockLineCount != 18 {
-		t.Errorf("expected a block of 18 lines, got %d", blockLineCount)
+	if blockLineCount := 3 + len(actualIndex.Points); blockLineCount != 14 {
+		t.Errorf("expected a block of 14 lines, got %d", blockLineCount)
+	}
+	if blockLineCount := 3 + len(actualIndex.Points); blockLineCount > 18 {
+		t.Errorf("expected a block of at most 18 lines, got %d", blockLineCount)
 	}
 	seenPaths := map[string]bool{}
 	for _, path := range forgeIndexTestPaths(actualIndex.Points) {

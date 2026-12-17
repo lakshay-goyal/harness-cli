@@ -28,16 +28,23 @@ const (
 
 // The copy lists of spec S63 §4.3. Paths are relative to the live Forge folder or the live project folder.
 var (
-	updateRequiredForgeFiles     = []string{"state.json", "intent.yaml", "spec.yaml"}
-	updateOptionalForgeFiles     = []string{"config.json", "traceability.json", "research/claims.jsonl", "research/reference.json", "research/gaps.json", "acceptance/labels.jsonl"}
-	updateForgeDirectories       = []string{"profiles", "judge", "regressions"}
-	updateOptionalProjectFiles   = []string{"package.json", "tsconfig.json", "forge.lock"}
-	updateProjectDirectories     = []string{"src", "src/forge", "src/runtime", "src/runtime/sim", "prompts", "tests/nodes", "tests/edges", "tests/evals", "tests/fixtures", "rubrics"}
-	updateInstalledForgeFiles    = []string{"spec.yaml", "state.json", "traceability.json"}
+	updateRequiredForgeFiles = []string{"state.json", "intent.yaml", "spec.yaml"}
+	updateOptionalForgeFiles = []string{"config.json", "research.md", "acceptance/labels.jsonl",
+		"runs/current/work/research/claims.jsonl", "runs/current/work/research/reference.json", "runs/current/work/research/gaps.json",
+		"runs/current/work/traceability.json", "runs/current/work/data_handling.json",
+		"traceability.json", "research/claims.jsonl", "research/reference.json", "research/gaps.json"}
+	updateForgeDirectories = []string{"profiles", "judge", "regressions",
+		"runs/current/work/research/facet_outputs", "runs/current/work/variants/a", "runs/current/work/variants/b", "runs/current/work/variants/c"}
+	updateOptionalProjectFiles = []string{"package.json", "tsconfig.json", "forge.lock"}
+	updateProjectDirectories   = []string{"src", "src/forge", "src/runtime", "src/runtime/sim", "prompts", "tests/nodes", "tests/edges", "tests/evals", "tests/fixtures", "rubrics"}
+	updateInstalledForgeFiles  = []string{"spec.yaml", "state.json", "traceability.json",
+		"runs/current/work/traceability.json", "runs/current/work/data_handling.json"}
 	updatePerNodeProjectPrefixes = []string{"src/nodes/", "evals/", "tests/fixtures/"}
 	// updateSweptForgeDirectories are the workspace Forge folders a sweep empties: the folder itself ("") and every
 	// folder CopyLive, the build and the verification write files directly into.
-	updateSweptForgeDirectories = []string{"", "research", "acceptance", "profiles", "judge", "judge/holistic", "regressions", "reports", "sessions"}
+	updateSweptForgeDirectories = []string{"", "research", "acceptance", "profiles", "judge", "judge/holistic", "regressions", "reports", "sessions",
+		"runs/current/work", "runs/current/work/research", "runs/current/work/research/facet_outputs",
+		"runs/current/work/variants/a", "runs/current/work/variants/b", "runs/current/work/variants/c"}
 )
 
 // The node fixture folders that sit one level below tests/fixtures/<node>.

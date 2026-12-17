@@ -10,6 +10,7 @@ import (
 
 	"harness_cli/internal/apperrors/simulateerrors"
 	"harness_cli/internal/models/verifymodels"
+	"harness_cli/internal/repositories/sharedrepositories"
 	"harness_cli/internal/types"
 )
 
@@ -108,6 +109,9 @@ func (repository *simulationRepository) SaveFaultPlan(runID string, plan verifym
 	if !isSafeSimulationRunFolder(runID) {
 		return "", unsafeSimulationRunError(runID)
 	}
+	if err := sharedrepositories.AddForgeGitignoreLine(repository.forgeFileStore, "sim/"); err != nil {
+		return "", err
+	}
 	planPath := path.Join(verifymodels.SimulationFaultPlanFolder, runID+".json")
 	if err := repository.writeIndentedJSON(planPath, plan); err != nil {
 		return "", err
@@ -122,6 +126,10 @@ func (repository *simulationRepository) SaveRun(run *verifymodels.SimulationRun)
 	}
 	if !isSafeSimulationRunFolder(run.RunID) {
 		return unsafeSimulationRunError(run.RunID)
+	}
+	// The raw simulation files can hold values from .env (D44), so .forge/sim is always kept out of git.
+	if err := sharedrepositories.AddForgeGitignoreLine(repository.forgeFileStore, "sim/"); err != nil {
+		return err
 	}
 	resultPath := path.Join(verifymodels.SimulationDirectory, run.RunID, verifymodels.SimulationResultFileName)
 	if err := repository.writeIndentedJSON(resultPath, run); err != nil {

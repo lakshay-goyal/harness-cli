@@ -75,6 +75,8 @@ type SimulationDependencies struct {
 	ProductEnvironmentChecker ProductEnvironmentChecker
 	// ProofService runs the S06 proof sheet after the harness run; nil skips the proof sheet.
 	ProofService ProofService
+	// RunProofRepository saves the proof sheet as runs/<run-id>/proof.json; nil skips saving it there.
+	RunProofRepository RunProofRepository
 }
 
 // LedgerRule is one recognised clause of a ledger assertion.

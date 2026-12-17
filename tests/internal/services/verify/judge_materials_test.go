@@ -121,7 +121,7 @@ func TestBuildJudgeMaterialsHoldsIntentAdoptedGapsAndSimulationOnly(t *testing.T
 	t.Run("a missing gaps.json gives no adopted gaps", func(t *testing.T) {
 		memoryStore := storage.NewMemoryFileStore()
 		holisticWritePRDProject(t, memoryStore, []string{holisticPRDLedgerLine}, "failed", holisticStandardTranscriptLines())
-		if err := memoryStore.DeleteFile("research/gaps.json"); err != nil {
+		if err := memoryStore.DeleteFile("runs/current/work/research/gaps.json"); err != nil {
 			t.Fatalf("could not delete gaps.json: %v", err)
 		}
 

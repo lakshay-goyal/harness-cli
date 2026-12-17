@@ -983,14 +983,17 @@ func (service *quoteVerifierService) fetchAndCachePage(ctx context.Context, run 
 	if finalURL == "" {
 		finalURL = pageURL
 	}
+	// Secrets are removed before anything reaches the cache (S08: secrets never in cache).
+	cleanedFinalURL := redactPageText(service.settings.Redactor, finalURL)
+	cleanedText := redactPageText(service.settings.Redactor, extracted.Text)
 	// The final URL is saved before the text, so a cached text always has its final URL.
-	if err := service.pageCacheRepository.SavePageFinalURL(pageURL, finalURL); err != nil {
+	if err := service.pageCacheRepository.SavePageFinalURL(pageURL, cleanedFinalURL); err != nil {
 		return quoteSourcePage{}, service.failRun(researcherrors.NewErrSavingPageCache(pageURL, err))
 	}
-	if err := service.pageCacheRepository.SavePageText(pageURL, extracted.Text); err != nil {
+	if err := service.pageCacheRepository.SavePageText(pageURL, cleanedText); err != nil {
 		return quoteSourcePage{}, service.failRun(researcherrors.NewErrSavingPageCache(pageURL, err))
 	}
-	return quoteSourcePage{normalizedText: NormalizeForMatching(extracted.Text), finalURL: finalURL, extractor: extracted.Extractor}, nil
+	return quoteSourcePage{normalizedText: NormalizeForMatching(cleanedText), finalURL: cleanedFinalURL, extractor: extracted.Extractor}, nil
 }
 
 // pageForFetchFailure turns a failed fetch into a source outcome. A cancelled run stops; a refusal only fails
@@ -1275,4 +1278,12 @@ func (service *quoteVerifierService) abortRun(reason string, err error) error {
 func (service *quoteVerifierService) cancelRun(err error) error {
 	service.logger.Warn("quote verification cancelled")
 	return researcherrors.NewErrQuoteVerificationCancelled(err)
+}
+
+// redactPageText removes secrets with the configured redactor; nil leaves the text unchanged.
+func redactPageText(redactor types.EventRedactor, text string) string {
+	if redactor == nil {
+		return text
+	}
+	return redactor.RedactText(text)
 }

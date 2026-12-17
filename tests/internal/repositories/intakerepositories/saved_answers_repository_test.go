@@ -30,9 +30,9 @@ func TestSavedAnswersRepositorySavesAndFindsTheAnswersAsPrettyJSON(t *testing.T)
 	if !reflect.DeepEqual(foundAnswers, savedAnswers) {
 		t.Fatalf("found %+v, want %+v", foundAnswers, savedAnswers)
 	}
-	storedData, err := fileStore.ReadFile("answers.json")
+	storedData, err := fileStore.ReadFile("config.json")
 	if err != nil || !strings.Contains(string(storedData), "\n  \"answers\"") {
-		t.Fatalf("answers.json = %q (%v), want pretty JSON", storedData, err)
+		t.Fatalf("config.json = %q (%v), want pretty JSON", storedData, err)
 	}
 }
 

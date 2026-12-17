@@ -24,11 +24,22 @@ const (
 
 type variantRepository struct {
 	fileStore types.FileStore
+	runID     string
 }
 
-// NewVariantRepository creates a VariantRepository on top of any FileStore.
-func NewVariantRepository(fileStore types.FileStore) types.VariantRepository {
-	return &variantRepository{fileStore: fileStore}
+// NewVariantRepository creates a VariantRepository on top of any FileStore. The optional run id names
+// runs/<run-id>/work; without one, runs/current/work is used.
+func NewVariantRepository(fileStore types.FileStore, runID ...string) types.VariantRepository {
+	normalized := sharedrepositories.NormalizeRunID("")
+	if len(runID) > 0 {
+		normalized = sharedrepositories.NormalizeRunID(runID[0])
+	}
+	return &variantRepository{fileStore: fileStore, runID: normalized}
+}
+
+// storagePath routes a logical variants/<letter>/<file> path to runs/<run-id>/work/variants/<letter>/<file>.
+func (repository *variantRepository) storagePath(logicalPath string) string {
+	return sharedrepositories.RunWorkPath(repository.runID, logicalPath)
 }
 
 // VariantSpecPath returns "variants/<x>/spec.yaml".
@@ -43,7 +54,8 @@ func (repository *variantRepository) VariantFilePath(letter string, fileName str
 
 // SaveVariantRecord writes variant.json as two-space-indented JSON with one atomic write.
 func (repository *variantRepository) SaveVariantRecord(record *designmodels.VariantRecord) error {
-	return repository.saveVariantFile(repository.VariantFilePath(record.Letter, variantRecordFileName), record)
+	logicalPath := repository.VariantFilePath(record.Letter, variantRecordFileName)
+	return repository.saveVariantFile(repository.storagePath(logicalPath), record)
 }
 
 // FindVariantRecord reads variant.json strictly.
@@ -61,7 +73,8 @@ func (repository *variantRepository) FindVariantRecord(letter string) (*designmo
 
 // SaveVariantLint writes lint.json as two-space-indented JSON with one atomic write.
 func (repository *variantRepository) SaveVariantLint(letter string, lint *designmodels.VariantLint) error {
-	return repository.saveVariantFile(repository.VariantFilePath(letter, variantLintFileName), lint)
+	logicalPath := repository.VariantFilePath(letter, variantLintFileName)
+	return repository.saveVariantFile(repository.storagePath(logicalPath), lint)
 }
 
 // FindVariantLint reads lint.json strictly.
@@ -79,7 +92,8 @@ func (repository *variantRepository) FindVariantLint(letter string) (*designmode
 
 // SaveVariantReview writes review.json as two-space-indented JSON with one atomic write.
 func (repository *variantRepository) SaveVariantReview(letter string, review *designmodels.SpecReview) error {
-	return repository.saveVariantFile(repository.VariantFilePath(letter, variantReviewFileName), review)
+	logicalPath := repository.VariantFilePath(letter, variantReviewFileName)
+	return repository.saveVariantFile(repository.storagePath(logicalPath), review)
 }
 
 // FindVariantReview reads review.json strictly.
@@ -97,7 +111,8 @@ func (repository *variantRepository) FindVariantReview(letter string) (*designmo
 
 // SaveVariantScore writes score.json as two-space-indented JSON with one atomic write.
 func (repository *variantRepository) SaveVariantScore(letter string, score *designmodels.DesignScore) error {
-	return repository.saveVariantFile(repository.VariantFilePath(letter, variantScoreFileName), score)
+	logicalPath := repository.VariantFilePath(letter, variantScoreFileName)
+	return repository.saveVariantFile(repository.storagePath(logicalPath), score)
 }
 
 // FindVariantScore reads score.json strictly.
@@ -117,25 +132,32 @@ func (repository *variantRepository) FindVariantScore(letter string) (*designmod
 func (repository *variantRepository) DeleteVariant(letter string) error {
 	fileNames := []string{variantSpecFileName, variantRecordFileName, variantLintFileName, variantReviewFileName, variantScoreFileName}
 	for _, fileName := range fileNames {
-		if err := repository.fileStore.DeleteFile(repository.VariantFilePath(letter, fileName)); err != nil {
+		logicalPath := repository.VariantFilePath(letter, fileName)
+		if err := repository.fileStore.DeleteFile(repository.storagePath(logicalPath)); err != nil {
+			return err
+		}
+		if err := repository.fileStore.DeleteFile(logicalPath); err != nil {
 			return err
 		}
 	}
 	return nil
 }
 
-// saveVariantFile encodes one value as pretty JSON and writes it with one atomic write.
-func (repository *variantRepository) saveVariantFile(path string, value any) error {
+// saveVariantFile encodes one value as pretty JSON and writes it with one atomic write to storagePath.
+func (repository *variantRepository) saveVariantFile(storagePath string, value any) error {
 	data, err := sharedrepositories.EncodePrettyJSON(value)
 	if err != nil {
 		return err
 	}
-	return repository.fileStore.WriteFile(path, data)
+	if err := sharedrepositories.RegisterRunID(repository.fileStore, repository.runID); err != nil {
+		return err
+	}
+	return repository.fileStore.WriteFile(storagePath, data)
 }
 
-// findVariantFile reads one file and decodes it strictly into target. A missing file keeps its fs.ErrNotExist error.
+// findVariantFile reads one file new-path-first (own run, newest earlier run, old variants/) and decodes it strictly.
 func (repository *variantRepository) findVariantFile(path string, target any) error {
-	data, err := repository.fileStore.ReadFile(path)
+	data, _, err := sharedrepositories.ReadRunWorkFile(repository.fileStore, repository.runID, path, path)
 	if err != nil {
 		return err
 	}
