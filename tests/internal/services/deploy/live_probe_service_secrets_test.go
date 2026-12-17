@@ -98,10 +98,11 @@ func TestProbeLiveKeepsConnectorNamesThatLookLikeTheStartOfAnEnvValue(t *testing
 	}{
 		{connector: "github", envText: "X_API_TOKEN=github_pat_abc123XYZ789\n"},
 		{connector: "postgres", envText: "X_API_TOKEN=postgres://user:pw@host/db\n"},
+		{connector: "google-sheets", envText: "X_API_TOKEN=google-sheets-key-Ab12\n"},
 		{connector: "google-sheets", envText: "X_API_TOKEN=" + liveProbeTestEnvFileValue + "\nGOOGLE_SHEETS_TOKEN=sheets-token-value\n"},
 	}
 	for _, testCase := range testCases {
-		t.Run(testCase.connector, func(t *testing.T) {
+		t.Run(testCase.connector+" "+strings.SplitN(testCase.envText, "\n", 2)[0], func(t *testing.T) {
 			fixture := newLiveProbeFixture(t)
 			fixture.runner.reportNodes = []deploymodels.LiveProbeNodeResult{liveProbeOKNode("next_post", testCase.connector, "read_rows")}
 			fixture.useEnvFile(t, liveProbeSheetsOnly, testCase.envText)

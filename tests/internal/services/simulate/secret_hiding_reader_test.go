@@ -173,3 +173,44 @@ func TestSecretHidingReaderHidesAKeyStartAtTheEndOfAWrappedFaultMessage(t *testi
 		t.Errorf("expected the key start hidden, got %+v (%v)", found.Summary.Failures, err)
 	}
 }
+
+// Review P01: names, codes and keys are complete texts, so only whole values go. Each line has its own case: the name
+// "google-sheets" looks like the start of the value and must stay where it is.
+func TestSecretHidingReaderKeepsEveryCompleteNameThatLooksLikeTheStartOfAValue(t *testing.T) {
+	const name = "google-sheets"
+	testCases := []struct {
+		field string
+		set   func(outputs *verifymodels.SimulationOutputs)
+		read  func(outputs *verifymodels.SimulationOutputs) string
+	}{
+		{"ledger node", func(o *verifymodels.SimulationOutputs) { o.Ledger[0].NodeID = name }, func(o *verifymodels.SimulationOutputs) string { return o.Ledger[0].NodeID }},
+		{"ledger connector", func(o *verifymodels.SimulationOutputs) { o.Ledger[0].Connector = name }, func(o *verifymodels.SimulationOutputs) string { return o.Ledger[0].Connector }},
+		{"ledger operation", func(o *verifymodels.SimulationOutputs) { o.Ledger[0].Operation = name }, func(o *verifymodels.SimulationOutputs) string { return o.Ledger[0].Operation }},
+		{"ledger key", func(o *verifymodels.SimulationOutputs) { o.Ledger[0].IdempotencyKey = name }, func(o *verifymodels.SimulationOutputs) string { return o.Ledger[0].IdempotencyKey }},
+		{"duplicate key", func(o *verifymodels.SimulationOutputs) { o.Summary.Ledger.DuplicateKeys = []string{name} }, func(o *verifymodels.SimulationOutputs) string { return o.Summary.Ledger.DuplicateKeys[0] }},
+		{"failure run id", func(o *verifymodels.SimulationOutputs) { o.Summary.Failures[0].FireRunID = name }, func(o *verifymodels.SimulationOutputs) string { return o.Summary.Failures[0].FireRunID }},
+		{"failure reason", func(o *verifymodels.SimulationOutputs) { o.Summary.Failures[0].Reason = name }, func(o *verifymodels.SimulationOutputs) string { return o.Summary.Failures[0].Reason }},
+		{"failure node", func(o *verifymodels.SimulationOutputs) { o.Summary.Failures[0].NodeID = name }, func(o *verifymodels.SimulationOutputs) string { return o.Summary.Failures[0].NodeID }},
+		{"failure error code", func(o *verifymodels.SimulationOutputs) { o.Summary.Failures[0].ErrorCode = name }, func(o *verifymodels.SimulationOutputs) string { return o.Summary.Failures[0].ErrorCode }},
+		{"fault node", func(o *verifymodels.SimulationOutputs) { o.Summary.Failures[0].Fault.NodeID = name }, func(o *verifymodels.SimulationOutputs) string { return o.Summary.Failures[0].Fault.NodeID }},
+		{"fault connector", func(o *verifymodels.SimulationOutputs) { o.Summary.Failures[0].Fault.Connector = name }, func(o *verifymodels.SimulationOutputs) string { return o.Summary.Failures[0].Fault.Connector }},
+		{"fault operation", func(o *verifymodels.SimulationOutputs) { o.Summary.Failures[0].Fault.Operation = name }, func(o *verifymodels.SimulationOutputs) string { return o.Summary.Failures[0].Fault.Operation }},
+		{"fault key", func(o *verifymodels.SimulationOutputs) { o.Summary.Failures[0].Fault.IdempotencyKey = name }, func(o *verifymodels.SimulationOutputs) string { return o.Summary.Failures[0].Fault.IdempotencyKey }},
+	}
+	for _, testCase := range testCases {
+		t.Run(testCase.field, func(t *testing.T) {
+			outputs := &verifymodels.SimulationOutputs{
+				Summary: verifymodels.SimulationSummary{Failures: []verifymodels.SimulationFailure{{Fault: &verifymodels.SimulationFailureFault{}}}},
+				Ledger:  []verifymodels.LedgerEntry{{}},
+			}
+			testCase.set(outputs)
+			secretService := &simulationFakeSecretService{environment: buildmodels.SecretEnvironment{SecretValues: []string{"google-sheets-key-Ab12"}}}
+
+			found, err := simulate.NewSecretHidingReader(&secretHidingFakeReader{outputs: outputs}, secretService).FindOutputs("run-1")
+
+			if err != nil || testCase.read(found) != name {
+				t.Errorf("expected %q to stay, got %q (%v)", name, testCase.read(found), err)
+			}
+		})
+	}
+}

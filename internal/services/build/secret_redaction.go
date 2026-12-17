@@ -95,7 +95,7 @@ func secretStartsLongestFirst(secretTexts []string) []string {
 	for _, secretText := range secretTexts {
 		characterCount := 0
 		for byteIndex := range secretText {
-			if characterCount >= minimumHiddenSecretStartLength && !strings.HasSuffix(secretText[:byteIndex], `\`) && !isOnlyLowerCaseLetters(secretText[:byteIndex]) {
+			if characterCount >= minimumHiddenSecretStartLength && !strings.HasSuffix(secretText[:byteIndex], `\`) && !isOrdinaryWord(secretText[:byteIndex]) {
 				secretStarts = append(secretStarts, secretText[:byteIndex])
 			}
 			characterCount++
@@ -107,9 +107,16 @@ func secretStartsLongestFirst(secretTexts []string) []string {
 	return secretStarts
 }
 
-// isOnlyLowerCaseLetters reports whether the text is nothing but lower-case letters, like "github" (D72): such a start
-// is an ordinary word, while a capital, a digit or a sign makes it look like a key.
-func isOnlyLowerCaseLetters(text string) bool {
+// maxOrdinaryWordLength is the longest start of lower-case letters that counts as an ordinary word (D79). A longer one
+// is hidden, because 13 letters in a row are far more likely a part of a password than a word.
+const maxOrdinaryWordLength = 12
+
+// isOrdinaryWord reports whether the text is nothing but lower-case letters and at most maxOrdinaryWordLength long, like
+// "github" (D72, D79): such a start is a word, while a capital, a digit, a sign or a long run makes it look like a key.
+func isOrdinaryWord(text string) bool {
+	if utf8.RuneCountInString(text) > maxOrdinaryWordLength {
+		return false
+	}
 	for _, character := range text {
 		if !unicode.IsLower(character) {
 			return false

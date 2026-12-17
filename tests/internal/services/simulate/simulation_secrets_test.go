@@ -230,3 +230,46 @@ func TestSimulateKeepsAStepNameThatLooksLikeTheStartOfASecretValue(t *testing.T)
 		t.Errorf("expected the fix loop to find step read_sheets, got %+v", run.Layer.Simulation)
 	}
 }
+
+// Review P02: a key that is a .env value is hidden whole first and shortened after, so no start of it is left in the
+// message of no_duplicate_effects.
+func TestSimulateHidesAKeyThatIsAnEnvValueBeforeShorteningIt(t *testing.T) {
+	fixture := newSimulationServiceFixture(t)
+	fixture.secretService = &simulationFakeSecretService{environment: buildmodels.SecretEnvironment{
+		Variables: []string{"NEWS_KEY=" + honestSecretText}, SecretValues: []string{honestSecretText},
+	}}
+	fixture.nodeRunner.outputs.ledger[1].IdempotencyKey = honestSecretText
+	fixture.nodeRunner.outputs.ledger[2].IdempotencyKey = honestSecretText
+
+	_, runID, err := fixture.build().Simulate(context.Background(), simulationDefaultRequest())
+
+	if err != nil {
+		t.Fatalf("expected no error, got %v", err)
+	}
+	assertion := simulationFindAssertion(t, fixture.savedRun(t, runID), verifymodels.AssertionNoDuplicateEffects)
+	if assertion.Status != sharedmodels.CheckStatusFail || strings.Contains(assertion.Message, "sk-live") || !strings.Contains(assertion.Message, sharedmodels.SecretRedactionMarker) {
+		t.Errorf("expected the duplicate key hidden whole, got %s %q", assertion.Status, assertion.Message)
+	}
+}
+
+// Review P01: the timeline names are complete texts too, so a name like the start of a value stays.
+func TestSimulateKeepsTimelineNamesThatLookLikeTheStartOfASecretValue(t *testing.T) {
+	fixture := newSimulationServiceFixture(t)
+	fixture.secretService = &simulationFakeSecretService{environment: buildmodels.SecretEnvironment{
+		Variables: []string{"SHEETS_KEY=google-sheets-key-Ab12"}, SecretValues: []string{"google-sheets-key-Ab12"},
+	}}
+	entry := &fixture.nodeRunner.outputs.ledger[0]
+	entry.NodeID, entry.Connector, entry.Operation = "google-sheets", "google-sheets", "google-sheets"
+
+	run, err := fixture.build().SimulatePhase(context.Background(), simulationDefaultRequest())
+
+	if run == nil || len(run.Timeline) == 0 {
+		t.Fatalf("expected a timeline, got %v (%v)", run, err)
+	}
+	line := run.Timeline[0]
+	for name, value := range map[string]string{"node": line.NodeID, "connector": line.Connector, "operation": line.Operation} {
+		if value != "google-sheets" {
+			t.Errorf("expected the timeline %s to stay google-sheets, got %q", name, value)
+		}
+	}
+}
