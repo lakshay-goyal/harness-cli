@@ -32,13 +32,18 @@ STOP_CHECK_SECONDS = 0.02
 
 
 class TelemetryReceiver(ThreadingTCPServer):
-    """A running receiver. environment holds the variables for the SDK's child process only."""
+    """A running receiver. environment holds the variables for the SDK's child process only.
+
+    has_unreadable_calls is true after a helper call, or an export that can hold one, that could not be read: its cost is
+    missing (D103).
+    """
 
     daemon_threads = True
 
     def __init__(self) -> None:
         super().__init__((LOCAL_ADDRESS, 0), LogsRequestHandler)
         self.helper_calls: list[dict] = []
+        self.has_unreadable_calls = False
         # A secret path, so an export of another run or another program is never counted here.
         self.logs_path = f"/{uuid.uuid4()}/v1/logs"
         # Only the log events are sent here. The options that log prompts or answers stay off.
@@ -50,10 +55,21 @@ class TelemetryReceiver(ThreadingTCPServer):
             "OTEL_LOGS_EXPORT_INTERVAL": "100",
         }
 
-    def keep_new_calls(self, new_calls: list[dict]) -> None:
-        """Adds the calls that are not in the list yet. The SDK sends an export again when it got no answer."""
-        for new_call in new_calls:
-            if all(call["generation_id"] != new_call["generation_id"] for call in self.helper_calls):
+    def keep_helper_calls(self, body: bytes) -> None:
+        """Adds the helper calls of an export that are not in the list yet, and notes one it cannot read.
+
+        The SDK sends an export again when it got no answer.
+        """
+        try:
+            logs_export = json.loads(body)
+        except (ValueError, RecursionError):
+            self.has_unreadable_calls = True
+            return
+        for log_record in filter(is_helper_call, log_records_of(logs_export)):
+            new_call = helper_call_of(log_record)
+            if new_call is None:
+                self.has_unreadable_calls = True
+            elif all(call["generation_id"] != new_call["generation_id"] for call in self.helper_calls):
                 self.helper_calls.append(new_call)
 
     def close(self) -> None:
@@ -95,8 +111,9 @@ class LogsRequestHandler(BaseHTTPRequestHandler):
             status = 404
         elif body is None:
             status = 413
+            self.server.has_unreadable_calls = True
         else:
-            self.server.keep_new_calls(helper_calls_in(body))
+            self.server.keep_helper_calls(body)
         self.send_response(status)
         self.send_header("Content-Type", "application/json")
         self.end_headers()
@@ -138,30 +155,22 @@ class LogsRequestHandler(BaseHTTPRequestHandler):
         """Stays quiet: the default writes every request to stderr."""
 
 
-def helper_calls_in(body: bytes) -> list[dict]:
-    """Reads the helper calls from an export. Odd text has none: a missing id only means an estimated cost."""
-    try:
-        return helper_calls_of(json.loads(body))
-    except ValueError:
-        return []
-
-
-def helper_calls_of(logs_export: object) -> list[dict]:
-    """Finds the helper calls in one export (OTLP: resourceLogs, scopeLogs, logRecords)."""
-    helper_calls = []
+def log_records_of(logs_export: object) -> list:
+    """Lists the log records of one export (OTLP: resourceLogs, scopeLogs, logRecords)."""
+    log_records = []
     for resource_log in list_in(logs_export, "resourceLogs"):
         for scope_log in list_in(resource_log, "scopeLogs"):
-            for log_record in list_in(scope_log, "logRecords"):
-                helper_call = helper_call_of(log_record)
-                if helper_call is not None:
-                    helper_calls.append(helper_call)
-    return helper_calls
+            log_records += list_in(scope_log, "logRecords")
+    return log_records
+
+
+def is_helper_call(log_record: object) -> bool:
+    """True for a call to a model that the SDK made on its own."""
+    return text_attribute(log_record, "event.name") == "api_request" and text_attribute(log_record, "query_source") != MAIN_LOOP_SOURCE
 
 
 def helper_call_of(log_record: object) -> dict | None:
-    """Reads one log record; None when it is not a helper call with an OpenRouter id."""
-    if text_attribute(log_record, "event.name") != "api_request" or text_attribute(log_record, "query_source") == MAIN_LOOP_SOURCE:
-        return None
+    """Reads the record of a helper call; None when it has no OpenRouter id or no model."""
     generation_id = text_attribute(log_record, "request_id")
     model = text_attribute(log_record, "model")
     if GENERATION_ID_PATTERN.fullmatch(generation_id) is None or model.strip() == "":

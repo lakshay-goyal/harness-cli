@@ -3,6 +3,7 @@ package coreadapters_test
 import (
 	"context"
 	"errors"
+	"strings"
 	"testing"
 
 	coreadapters "harness_cli/internal/adapters/coreadapters"
@@ -176,5 +177,21 @@ func TestRunPassesAnAbortToThePricer(t *testing.T) {
 
 	if !errors.Is(pricer.contextError, context.Canceled) {
 		t.Errorf("expected the pricer to see the abort, got %v", pricer.contextError)
+	}
+}
+
+// D103 (F05): the pricer hears that the sidecar could not read a helper call.
+func TestRunTellsThePricerAboutAHelperCallNobodyCouldRead(t *testing.T) {
+	pricer := &sidecarCoreFakePricer{costSource: types.CostSourceOpenRouterListPrice}
+	fixture := newSidecarCoreFixture()
+	fixture.client.defaultRunScript = sidecarCoreFakeRunScript{resultJSON: strings.Replace(sidecarCoreSessionModelsResultJSON, `"cost_usd":0.25,`, `"cost_usd":0.25,"has_unreadable_helper_calls":true,`, 1)}
+	adapter := coreadapters.NewSidecarCoreAdapterWithPricer(fixture.starter, fixture.decider, pricer)
+
+	if _, err := adapter.Run(context.Background(), sidecarCoreBuilderRequest(), &sidecarCoreRecordingSink{}); err != nil {
+		t.Fatalf("expected the finished run, got %v", err)
+	}
+
+	if !pricer.reportedUsage.HasUnreadableHelperCalls {
+		t.Errorf("expected the mark of the sidecar, got %+v", pricer.reportedUsage)
 	}
 }

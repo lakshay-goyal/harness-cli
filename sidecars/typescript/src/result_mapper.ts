@@ -93,15 +93,11 @@ function usageOf(resultMessage: SdkResultMessage | null, runState: RunState): Us
   if (reportedCost !== null) {
     usage.reported_cost = reportedCost;
   }
-  const helperCalls = runState.usageTracker?.helperCalls ?? [];
-  if (helperCalls.length > 0) {
-    usage.helper_calls = [...helperCalls];
-  }
   const overBudgetTokens = runState.usageTracker?.overBudgetTokens() ?? 0;
   if (overBudgetTokens > 0) {
     usage.over_budget_tokens = overBudgetTokens;
   }
-  return usage;
+  return { ...usage, ...runState.usageTracker?.helperCallUsage() };
 }
 
 // sessionModelsOf lists the session totals of every model in the SDK's modelUsage. Anything that is not an object

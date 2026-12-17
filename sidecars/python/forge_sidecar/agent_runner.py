@@ -80,7 +80,7 @@ async def run_agent(params: AgentRunParams, services: HostServices, handle: RunH
     telemetry_receiver = start_telemetry_receiver(os.environ, services.policy_places)
     if telemetry_receiver is not None:
         options = replace(options, environment=telemetry_receiver.environment)
-        run.usage_tracker.helper_calls = telemetry_receiver.helper_calls
+        run.usage_tracker.telemetry_receiver = telemetry_receiver
     # 3. Talk to the SDK until it gives a result, the budget runs out, the run is aborted or the SDK fails.
     sdk_failure: Exception | None = None
     try:

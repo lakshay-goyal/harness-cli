@@ -49,7 +49,7 @@ Required fields are **bold**. Raw JSON fields (`output_schema_json`, `structured
 | method | direction | params | result |
 |---|---|---|---|
 | `sidecar.hello` | Forge → sidecar | **forge_version**, **protocol_version** | **protocol_version**, **language** (`typescript`\|`python`), **sdk_version**, **capabilities** (string array) |
-| `agent.run` | Forge → sidecar | **run_id**, **phase**, **profile_name**, system_prompt, **prompt**, **model**, allowed_tools, write_allowlist, max_turns, token_budget, output_schema_json, resume_session_id, working_directory | **session_id**, final_text, structured_output_json, **usage** {model, input_tokens, output_tokens, cache_read_tokens, cache_write_tokens, cost_usd, session_models?, reported_cost?, helper_calls?, over_budget_tokens?}, **stop_reason** (`completed`\|`max_turns`\|`budget`\|`aborted`\|`error`) |
+| `agent.run` | Forge → sidecar | **run_id**, **phase**, **profile_name**, system_prompt, **prompt**, **model**, allowed_tools, write_allowlist, max_turns, token_budget, output_schema_json, resume_session_id, working_directory | **session_id**, final_text, structured_output_json, **usage** {model, input_tokens, output_tokens, cache_read_tokens, cache_write_tokens, cost_usd, session_models?, reported_cost?, helper_calls?, has_unreadable_helper_calls?, over_budget_tokens?}, **stop_reason** (`completed`\|`max_turns`\|`budget`\|`aborted`\|`error`) |
 | `agent.fork` | Forge → sidecar | **session_id**, working_directory | **session_id** |
 | `agent.abort` | Forge → sidecar | **run_id** | **aborted** (bool), usage (as in `agent.run`) |
 | `text.extract` | Forge → sidecar (Python) | **html**, **url** | **text**, title |
@@ -75,6 +75,9 @@ receiver on 127.0.0.1, with a free port and a secret path, that runs for one `ag
 its OpenTelemetry log events there (only the log variables are set, and for the child only). The host keeps the
 `request_id` and `model` of every `api_request` event whose `query_source` is not `sdk`, each id once, and drops
 everything else; an export above 4 MiB is refused. Forge then reads the cost of each id from OpenRouter.
+`usage.has_unreadable_helper_calls` is true when such an event has no id of OpenRouter (`gen-…`) or no model, and when an
+export is too large or not JSON, because it can hold such an event. The cost of that call is missing, so Forge calls the
+run an estimate. A host leaves the key out when it could read everything.
 A host starts no receiver, and leaves `usage.helper_calls` out, when the user or an administrator has telemetry. Both
 hosts look in the same places (`telemetry_settings.ts`, `telemetry_settings.py`). These reach the SDK's child process
 although the hosts load no settings files (measured with Claude Code 2.1.332; the copy of a server's settings reaches it

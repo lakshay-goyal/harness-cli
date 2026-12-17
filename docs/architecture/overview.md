@@ -185,11 +185,12 @@ sidecar usage (session_models = totals of the whole session, per model; reported
   free port and a secret path. It keeps the generation id and the model of each helper call, and drops everything else.
   Forge then asks `GET /v1/generation?id=…`, at the address of the chat calls, what each one cost.
 - **This waits at most 15 seconds**, and only after a run with helper calls: OpenRouter's record appears 6 to 11 seconds
-  late. Forge says once that it waits. It asks for all missing records in turn, so one that never comes does not take the
-  time of the others. After a lookup that ran out of time, the next ones wait at most 2 seconds, until one succeeds again.
+  late. Forge says once that it waits, and Ctrl-C ends the wait at once. It asks for all missing records in turn, so one
+  that never comes does not take the time of the others. After a lookup that ran out of time, the next ones wait at most
+  2 seconds, until one succeeds again.
 - **The run stays an estimate**, with its mark, when the cost of a helper call that was seen is not in the sum (no record
-  in time, OpenRouter refuses, the record does not fit the tokens), when Forge may not listen, and when the main answers
-  name no cost. Such an estimate was mostly up to 6 percent too low, once 39.5 percent (D49).
+  in time, OpenRouter refuses, the record does not fit the tokens, the sidecar could not read the call), when Forge may
+  not listen, and when the main answers name no cost. Such an estimate was mostly up to 6 percent too low, once 39.5 percent (D49).
 - **Telemetry of the user or an administrator comes first** (D98). Forge starts no receiver when a telemetry variable or a
   proxy is set in one of the places the SDK's child process reads: the environment, managed settings (the file and the
   drop-in folder) and the user's global config (`~/.claude.json`). It also starts none when there are settings it cannot

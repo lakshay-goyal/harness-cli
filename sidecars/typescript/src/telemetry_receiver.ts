@@ -20,8 +20,9 @@ const mainLoopSource = "sdk";
 // generationIdPattern is what OpenRouter's ids look like. Other providers have no cost record to ask for.
 const generationIdPattern = /^gen-[A-Za-z0-9-]+$/;
 
-// TelemetryReceiver is a running receiver. environment holds the variables for the SDK's child process only.
-export type TelemetryReceiver = { helperCalls: HelperCall[]; environment: Record<string, string>; close: () => void };
+// TelemetryReceiver is a running receiver. hasUnreadableCalls is true after a helper call, or an export that can hold one,
+// that could not be read: its cost is missing (D103). environment holds the variables for the SDK's child process only.
+export type TelemetryReceiver = { helperCalls: HelperCall[]; hasUnreadableCalls: boolean; environment: Record<string, string>; close: () => void };
 
 // startTelemetryReceiver starts a receiver on a free port, with a secret path, so an export of another run or another
 // program is never counted here. It gives null when the user or an administrator has telemetry or a proxy
@@ -30,18 +31,19 @@ export async function startTelemetryReceiver(userEnvironment: Record<string, str
   if (!telemetryIsUnused(userEnvironment, policyPlaces)) {
     return null;
   }
-  const helperCalls: HelperCall[] = [];
   const logsPath = `/${randomUUID()}/v1/logs`;
-  const server = createServer((request, response) => void answerExport(request, response, logsPath, helperCalls));
-  const isListening = await listenOnFreePort(server);
-  if (!isListening) {
-    return null;
-  }
+  const server = createServer((request, response) => void answerExport(request, response, logsPath, receiver));
   const close = (): void => {
     server.close();
     server.closeAllConnections();
   };
-  return { helperCalls, environment: telemetryEnvironment(`http://${localAddress}:${(server.address() as AddressInfo).port}${logsPath}`), close };
+  const receiver: TelemetryReceiver = { helperCalls: [], hasUnreadableCalls: false, environment: {}, close };
+  const isListening = await listenOnFreePort(server);
+  if (!isListening) {
+    return null;
+  }
+  receiver.environment = telemetryEnvironment(`http://${localAddress}:${(server.address() as AddressInfo).port}${logsPath}`);
+  return receiver;
 }
 
 // listenOnFreePort is true once the server listens on this computer's own address.
@@ -66,7 +68,7 @@ function telemetryEnvironment(logsAddress: string): Record<string, string> {
 }
 
 // answerExport reads one export of this run, keeps its helper calls and drops the rest.
-async function answerExport(request: IncomingMessage, response: ServerResponse, logsPath: string, helperCalls: HelperCall[]): Promise<void> {
+async function answerExport(request: IncomingMessage, response: ServerResponse, logsPath: string, receiver: TelemetryReceiver): Promise<void> {
   const body = await readBody(request);
   let status = 200;
   if (request.method !== "POST") {
@@ -75,8 +77,9 @@ async function answerExport(request: IncomingMessage, response: ServerResponse, 
     status = 404;
   } else if (body === null) {
     status = 413;
+    receiver.hasUnreadableCalls = true;
   } else {
-    keepNewCalls(helperCalls, helperCallsIn(body));
+    keepHelperCalls(receiver, body);
   }
   response.writeHead(status, { "Content-Type": "application/json" });
   response.end("{}");
@@ -99,46 +102,39 @@ async function readBody(request: IncomingMessage): Promise<string | null> {
   return byteCount <= maxExportBytes ? Buffer.concat(chunks).toString("utf8") : null;
 }
 
-// keepNewCalls adds the calls that are not in the list yet. The SDK sends an export again when it got no answer.
-function keepNewCalls(helperCalls: HelperCall[], newCalls: HelperCall[]): void {
-  for (const newCall of newCalls) {
-    if (!helperCalls.some((call) => call.generation_id === newCall.generation_id)) {
-      helperCalls.push(newCall);
-    }
-  }
-}
-
-// helperCallsIn reads the helper calls from the text of an export. Odd text has none: a missing id only means an
-// estimated cost.
-function helperCallsIn(body: string): HelperCall[] {
+// keepHelperCalls adds the helper calls of an export that are not in the list yet, and notes one it cannot read. The SDK
+// sends an export again when it got no answer.
+function keepHelperCalls(receiver: TelemetryReceiver, body: string): void {
+  let logsExport: unknown;
   try {
-    return helperCallsOf(JSON.parse(body));
+    logsExport = JSON.parse(body);
   } catch {
-    return [];
+    receiver.hasUnreadableCalls = true;
+    return;
   }
-}
-
-// helperCallsOf finds the helper calls in one export (OTLP: resourceLogs, scopeLogs, logRecords).
-function helperCallsOf(logsExport: unknown): HelperCall[] {
-  const helperCalls: HelperCall[] = [];
-  for (const resourceLog of listIn(logsExport, "resourceLogs")) {
-    for (const scopeLog of listIn(resourceLog, "scopeLogs")) {
-      for (const logRecord of listIn(scopeLog, "logRecords")) {
-        const helperCall = helperCallOf(logRecord);
-        if (helperCall !== null) {
-          helperCalls.push(helperCall);
-        }
-      }
+  for (const logRecord of logRecordsOf(logsExport).filter(isHelperCall)) {
+    const newCall = helperCallOf(logRecord);
+    if (newCall === null) {
+      receiver.hasUnreadableCalls = true;
+    } else if (!receiver.helperCalls.some((call) => call.generation_id === newCall.generation_id)) {
+      receiver.helperCalls.push(newCall);
     }
   }
-  return helperCalls;
 }
 
-// helperCallOf reads one log record, or gives null when it is not a helper call with an OpenRouter id.
+// logRecordsOf lists the log records of one export (OTLP: resourceLogs, scopeLogs, logRecords).
+function logRecordsOf(logsExport: unknown): unknown[] {
+  const scopeLogs = listIn(logsExport, "resourceLogs").flatMap((resourceLog) => listIn(resourceLog, "scopeLogs"));
+  return scopeLogs.flatMap((scopeLog) => listIn(scopeLog, "logRecords"));
+}
+
+// isHelperCall is true for a call to a model that the SDK made on its own.
+function isHelperCall(logRecord: unknown): boolean {
+  return textAttribute(logRecord, "event.name") === "api_request" && textAttribute(logRecord, "query_source") !== mainLoopSource;
+}
+
+// helperCallOf reads the record of a helper call, or gives null when it has no OpenRouter id or no model.
 function helperCallOf(logRecord: unknown): HelperCall | null {
-  if (textAttribute(logRecord, "event.name") !== "api_request" || textAttribute(logRecord, "query_source") === mainLoopSource) {
-    return null;
-  }
   const generationId = textAttribute(logRecord, "request_id");
   const model = textAttribute(logRecord, "model");
   if (!generationIdPattern.test(generationId) || model.trim() === "") {
