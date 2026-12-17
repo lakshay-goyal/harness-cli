@@ -5,6 +5,7 @@ import (
 	"errors"
 	"fmt"
 	"io/fs"
+	"reflect"
 	"regexp"
 	"strings"
 	"testing"
@@ -2879,5 +2880,24 @@ func TestUpdateKeepsTheLiveTarget(t *testing.T) {
 	}
 	if strings.Contains(kit.core.requests[0].Prompt, "this_computer") {
 		t.Error("the architect's prompt shows the target")
+	}
+}
+
+// 012 slice 8 review 2, R02: the user reads the text of every lint warning of the proposal in the result of the update.
+func TestUpdateResultCarriesTheLintWarningsOfTheProposal(t *testing.T) {
+	kit := newUpdateTestKit(t)
+	kit.core.replies = []updateCoreReply{{structuredOutput: updateTestProposalJSON(t, updateTestCandidateSpec(t))}}
+	kit.factory.candidateLint.findingsByCall = [][]designmodels.LintFinding{{
+		{RuleID: "L0-17", Severity: designmodels.LintSeverityWarning, Path: "nodes[1].on_fail", Message: "the generated project ignores this text"},
+	}}
+
+	result, err := kit.rawService(t).UpdateWithRequest(kit.ctx, types.UpdateRequest{Change: updateTestChange}, kit.prompter)
+
+	if err != nil {
+		t.Fatalf("expected the update to go on, got %v", err)
+	}
+	expectedWarnings := []string{"lint warning L0-17 nodes[1].on_fail: the generated project ignores this text"}
+	if !reflect.DeepEqual(result.Warnings, expectedWarnings) {
+		t.Errorf("expected %q, got %q", expectedWarnings, result.Warnings)
 	}
 }

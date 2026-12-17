@@ -74,3 +74,13 @@ func TestToUpdateResultDTOKeepsTheSchemaNote(t *testing.T) {
 		}
 	}
 }
+
+// 012 slice 8 review 2, R02: --json holds the warnings, and no empty key without any.
+func TestToUpdateResultDTOKeepsTheWarnings(t *testing.T) {
+	withWarning, err := json.Marshal(monitormappers.ToUpdateResultDTO(monitormodels.UpdateResult{Warnings: []string{"lint warning L0-17: text"}}))
+	without, otherErr := json.Marshal(monitormappers.ToUpdateResultDTO(monitormodels.UpdateResult{}))
+
+	if err != nil || otherErr != nil || !strings.Contains(string(withWarning), `"warnings":["lint warning L0-17: text"]`) || strings.Contains(string(without), `"warnings"`) {
+		t.Errorf("unexpected JSON %s and %s (%v, %v)", withWarning, without, err, otherErr)
+	}
+}

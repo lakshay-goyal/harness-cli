@@ -769,12 +769,13 @@ func takeProposal(run *updateRun, result types.AgentRunResult) ([]string, error)
 	if err := run.candidate.SpecRepository.SaveSpec(designmodels.DefaultSpecPath, candidateSpec); err != nil {
 		return nil, err
 	}
-	lintProblems, err := lintCandidateSpec(run.candidate.SpecLintService)
+	lintProblems, lintWarnings, err := lintCandidateSpec(run.candidate.SpecLintService)
 	if err != nil || len(lintProblems) > 0 {
 		return lintProblems, err
 	}
 	run.candidateSpec = candidateSpec
 	run.record.SchemaNote = schemaNote
+	run.record.Warnings = lintWarnings
 	return nil, nil
 }
 
@@ -1577,6 +1578,7 @@ func updateResultOf(record *monitormodels.UpdateRecord, goodCanaryRuns int, node
 		Cause:              record.Cause,
 		Reasons:            record.Reasons,
 		SchemaNote:         record.SchemaNote,
+		Warnings:           record.Warnings,
 	}
 	if record.Plan != nil {
 		result.Bump = record.Plan.Bump

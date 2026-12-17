@@ -164,7 +164,10 @@ type typeScriptTrigger struct {
 
 // buildNodeDefinition checks one node and returns its canonical definition JSON.
 func buildNodeDefinition(spec *designmodels.WorkflowSpec, node designmodels.SpecNode, runPositions map[string]int) (string, error) {
-	if err := checkNodeID(node); err != nil {
+	if err := checkNodeIDShape(node); err != nil {
+		return "", err
+	}
+	if err := checkNodeIDLength(node); err != nil && !IsOlderSpec(spec) {
 		return "", err
 	}
 	definition := typeScriptNodeDefinition{
@@ -199,11 +202,17 @@ func buildNodeDefinition(spec *designmodels.WorkflowSpec, node designmodels.Spec
 	return shared.JSONText(definition), nil
 }
 
-// checkNodeID refuses an id that cannot be a folder name and a code name, or that is too long for a file name.
-func checkNodeID(node designmodels.SpecNode) error {
+// checkNodeIDShape refuses an id that cannot be a folder name and a code name.
+func checkNodeIDShape(node designmodels.SpecNode) error {
 	if !NodeIDPattern.MatchString(node.ID) {
 		return builderrors.NewErrCompileSpecUnsupported(node.ID, "id", unsupportedNodeIDReason)
 	}
+	return nil
+}
+
+// checkNodeIDLength refuses an id that is too long for a file name. It is new in slice 8, so callers make it a warning
+// for a spec without a target.
+func checkNodeIDLength(node designmodels.SpecNode) error {
 	if len(node.ID) > MaxNodeIDLength {
 		return builderrors.NewErrCompileSpecUnsupported(node.ID, "id", fmt.Sprintf(unsupportedNodeIDLengthReason, MaxNodeIDLength))
 	}

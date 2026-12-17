@@ -5,6 +5,7 @@ import (
 	"encoding/json"
 	"errors"
 	"reflect"
+	"regexp"
 	"strings"
 	"testing"
 
@@ -403,4 +404,39 @@ func TestInferSpecFromScriptRepairsSchemasItCannotCorrect(t *testing.T) {
 			}
 		})
 	}
+}
+
+// 012 slice 8 review 2, R05: an adopted spec has a target, so the build refuses free text in on_fail. The schema the
+// architect answers with must not allow it either.
+func TestAdoptScriptProposalSchemaAllowsOnlyStopOrRouteInOnFail(t *testing.T) {
+	var schema map[string]any
+	if err := json.Unmarshal([]byte(adopt.AdoptScriptProposalSchemaJSON), &schema); err != nil {
+		t.Fatalf("the schema is not JSON: %v", err)
+	}
+	onFail := adoptTestSchemaPath(t, schema, "properties", "spec", "properties", "nodes", "items", "properties", "on_fail")
+	pattern, isText := onFail["pattern"].(string)
+	if !isText {
+		t.Fatalf("the on_fail of a node needs a pattern, got %v", onFail)
+	}
+	onFailPattern := regexp.MustCompile(pattern)
+	for onFailText, isAllowed := range map[string]bool{"stop": true, "route(approve)": true, "tell the owner": false, "route()": false, "Stop": false} {
+		if onFailPattern.MatchString(onFailText) != isAllowed {
+			t.Errorf("on_fail %q: expected allowed=%v by %s", onFailText, isAllowed, pattern)
+		}
+	}
+}
+
+// adoptTestSchemaPath follows the keys down a decoded JSON schema.
+func adoptTestSchemaPath(t *testing.T, schema map[string]any, keys ...string) map[string]any {
+	t.Helper()
+
+	current := schema
+	for _, key := range keys {
+		next, isObject := current[key].(map[string]any)
+		if !isObject {
+			t.Fatalf("the schema has no object at %q (path %v)", key, keys)
+		}
+		current = next
+	}
+	return current
 }

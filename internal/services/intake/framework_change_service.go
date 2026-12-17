@@ -453,7 +453,7 @@ func (service *frameworkChangeService) signForFramework(ctx context.Context, int
 		return err
 	}
 	signedBy := intent.Signature.SignedBy
-	setFramework(intent, framework)
+	SetFramework(intent, framework)
 	contentHash, err := service.intake.dependencies.IntentService.IntentHash(intentWithoutSignature(intent))
 	if err != nil {
 		return err

@@ -128,6 +128,7 @@ func (service *compileService) Compile(ctx context.Context, targetName string, o
 	if err != nil {
 		return service.compileFailed(target.Name(), explainMissedRefusal(target, spec, intent, err))
 	}
+	result.Warnings = service.warningTexts(spec, intent)
 	// 7. The project must load: `node src/main.ts --check` for TypeScript, `python3 main.py --check` for the
 	//    python family; the other targets have no load check.
 	result, err = service.checkProjectLoads(ctx, target, outputStore, result, nodeVersion)
@@ -225,10 +226,41 @@ func appendNewProblems(problems []designmodels.SpecValidationProblem, moreProble
 // explainMissedRefusal marks a refusal the target's own CheckSpec did not report as a Forge bug, so nobody edits a
 // good design because of it. Every other error (a disk error, a broken template) comes back unchanged.
 func explainMissedRefusal(target types.CompileTarget, spec *designmodels.WorkflowSpec, intent *intakemodels.IntentContract, err error) error {
-	if !isSpecRefusal(err) || len(target.CheckSpec(spec, intent)) > 0 {
+	if !isSpecRefusal(err) || countErrorProblems(target.CheckSpec(spec, intent)) > 0 {
 		return err
 	}
 	return builderrors.NewErrBuildCheckMissedRefusal(target.Name(), err)
+}
+
+// warningTexts returns "<path>: <message>" for every warning of the build check for the framework of the intent. It is the
+// same check lint runs, so build, lint, verify and update show the same warnings. An unreadable framework gives none.
+func (service *compileService) warningTexts(spec *designmodels.WorkflowSpec, intent *intakemodels.IntentContract) []string {
+	framework, err := intake.FrameworkOf(intent)
+	if err != nil {
+		return nil
+	}
+	problems, err := service.CheckSpecForFramework(framework, spec, intent)
+	if err != nil {
+		return nil
+	}
+	warnings := []string{}
+	for _, problem := range problems {
+		if problem.Warning {
+			warnings = append(warnings, problem.Path+": "+problem.Message)
+		}
+	}
+	return warnings
+}
+
+// countErrorProblems counts the problems that are not warnings: a warning is not a refusal the check reported.
+func countErrorProblems(problems []designmodels.SpecValidationProblem) int {
+	count := 0
+	for _, problem := range problems {
+		if !problem.Warning {
+			count++
+		}
+	}
+	return count
 }
 
 // isSpecRefusal says whether an error means "this target cannot build this design".

@@ -237,6 +237,9 @@ func lintLayerResult(lintReport designmodels.LintReport, lintFailed bool) verify
 	layer := verifymodels.LayerResult{Status: sharedmodels.CheckStatusPass, Rules: lintReport.RulesRun}
 	errorCount := 0
 	for _, finding := range lintReport.Findings {
+		if finding.Severity == designmodels.LintSeverityWarning {
+			layer.Notes = append(layer.Notes, shared.LintWarningLine(finding))
+		}
 		if finding.Severity == designmodels.LintSeverityWarning && layer.Status == sharedmodels.CheckStatusPass {
 			layer.Status = sharedmodels.CheckStatusWarn
 		}

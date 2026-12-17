@@ -45,6 +45,7 @@ func compileCheckLine(nodeCount int, specHash string) string {
 // compileFakeTarget is a CompileTarget that writes src/main.ts and returns a fixed result.
 type compileFakeTarget struct {
 	name           string
+	warnings       []designmodels.SpecValidationProblem // reported by CheckSpec, as a target does for an older spec
 	err            error
 	calls          int
 	receivedStore  types.FileStore
@@ -61,7 +62,7 @@ func (target *compileFakeTarget) CheckSpec(spec *designmodels.WorkflowSpec, inte
 	if errors.As(target.err, &unsupportedError) {
 		return []designmodels.SpecValidationProblem{{Path: unsupportedError.Field, Message: unsupportedError.Error()}}
 	}
-	return nil
+	return target.warnings
 }
 
 // Compile records what it got, writes src/main.ts and returns a result for the x_posting spec.
@@ -951,5 +952,21 @@ func TestNewCompileServiceRejectsDuplicateTargets(t *testing.T) {
 				t.Errorf("expected ErrInvalidInput targets %q, got %v", testCase.expectedReason, err)
 			}
 		})
+	}
+}
+
+// 012 slice 8 review 2, R02: Compile hands the warnings of the build check back in the result, one line each, and only
+// the warnings: a project that builds is not refused because of them.
+func TestCompileReturnsTheWarningsOfTheBuildCheck(t *testing.T) {
+	fixture := newCompileServiceFixture()
+	fixture.typeScriptTarget.warnings = []designmodels.SpecValidationProblem{{Path: "nodes[1].on_fail", Message: "on_fail will be ignored", Warning: true}}
+
+	result, err := fixture.build(t).Compile(context.Background(), "typescript", "")
+
+	if err != nil {
+		t.Fatalf("expected the compile to succeed, got %v", err)
+	}
+	if !reflect.DeepEqual(result.Warnings, []string{"nodes[1].on_fail: on_fail will be ignored"}) {
+		t.Errorf("expected the warning in the result, got %v", result.Warnings)
 	}
 }

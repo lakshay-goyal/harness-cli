@@ -401,3 +401,16 @@ func TestUpdateCommandPrintsTheCorrectedSchemaNames(t *testing.T) {
 		t.Errorf("expected the line before the next step, got %+v", output)
 	}
 }
+
+// 012 slice 8 review 2, R02: every warning of the proposal is printed on its own line before the next step.
+func TestUpdateCommandPrintsTheWarnings(t *testing.T) {
+	result := updateCommandCanaryResult()
+	result.Warnings = []string{"lint warning L0-17 nodes[1].on_fail: the generated project ignores this text"}
+	updateService := &updateCommandFakeService{updateResult: result}
+
+	output := clitest.RunCommand(t, monitorcommands.NewUpdateCommand(updateService), "", "publish on LinkedIn too")
+
+	if !strings.Contains(output.Stdout, "\nWarning: lint warning L0-17 nodes[1].on_fail: the generated project ignores this text\nnext: forge update --check\n") {
+		t.Errorf("expected the warning line before the next step, got %+v", output)
+	}
+}
