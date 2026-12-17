@@ -125,8 +125,9 @@ var (
 	// NodeIDPattern is the shape of a node ID. The one copy lives in definitions, so lint and build cannot differ.
 	NodeIDPattern          = definitions.NodeIDPattern
 	asciiIdentifierPattern = regexp.MustCompile(`^[A-Za-z_][A-Za-z0-9_]*$`)
-	// BindingPattern is the shape of a binding: a node ID, then ".out", then optional field names.
-	BindingPattern   = regexp.MustCompile(`^[a-z][a-z0-9_]*\.out(\.[A-Za-z_][A-Za-z0-9_]*)*$`)
+	// BindingPattern is the shape of a binding: a node ID, then ".out", then one or more field names, with a trailing
+	// "?" on the last field when a missing field gives null. It stays equal to lint's InputBindingPatternText.
+	BindingPattern   = regexp.MustCompile(`^[a-z][a-z0-9_]*\.out(?:\.[A-Za-z_][A-Za-z0-9_]*)+(?:\?)?$|^[a-z][a-z0-9_]*\.out$`)
 	rateLimitPattern = regexp.MustCompile(`^research://claims/C[1-9][0-9]*$`)
 	coversPattern    = regexp.MustCompile(`^SC[1-9][0-9]*$`)
 )
