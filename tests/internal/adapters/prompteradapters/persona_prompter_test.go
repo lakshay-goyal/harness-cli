@@ -513,8 +513,8 @@ func TestPersonaEmitsQuestionAndAnswerEvents(t *testing.T) {
 	}
 	for index, expectedType := range []string{eventadapters.EventTypeQuestion, eventadapters.EventTypeAnswer, eventadapters.EventTypeQuestion, eventadapters.EventTypeAnswer} {
 		event := sink.Events[index]
-		if event.Type != expectedType || event.RunID != personaTestRunID || event.SchemaVersion != 1 || !event.At.Equal(testutil.FixedTime) {
-			t.Errorf("event %d: expected %s with the run id, schema_version 1 and the fixed time, got %+v", index, expectedType, event)
+		if event.Type != expectedType || event.RunID != personaTestRunID || event.SchemaVersion != 2 || !event.At.Equal(testutil.FixedTime) {
+			t.Errorf("event %d: expected %s with the run id, schema_version 2 and the fixed time, got %+v", index, expectedType, event)
 		}
 	}
 	questionData := personaTestEventData(t, sink.Events[0])

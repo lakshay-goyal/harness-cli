@@ -614,7 +614,7 @@ func TestRunAgentEvalRunsNodeOnceWithTheEvalFlags(t *testing.T) {
 		{name: "exit code 3", script: agentEvalScript{exitCode: 3, events: agentEvalDefaultEvents()}},
 		{name: "no run_finished event", script: agentEvalScript{events: agentEvalDefaultEvents()[:3]}},
 		{name: "a line that is not JSON", script: agentEvalScript{rawEventsFile: "not json\n"}},
-		{name: "an event line with schema_version 2", script: agentEvalScript{rawEventsFile: `{"schema_version":2,"at":"2026-11-28T07:00:00Z","type":"run_finished","data":{}}` + "\n"}},
+		{name: "an event line with schema_version 3", script: agentEvalScript{rawEventsFile: `{"schema_version":3,"at":"2026-11-28T07:00:00Z","type":"run_finished","data":{}}` + "\n"}},
 		{name: "an event line whose data is not an object", script: agentEvalScript{rawEventsFile: `{"schema_version":1,"at":"2026-11-28T07:00:00Z","type":"run_finished","data":"text"}` + "\n"}},
 		{name: "a missing events file", script: agentEvalScript{skipEventsFile: true}},
 		{name: "the last stdout line is not a summary", script: agentEvalScript{events: agentEvalDefaultEvents(), stdout: "hello\n"}},
@@ -720,8 +720,8 @@ func TestRunAgentEvalAppendsEventsInTheProducerContractOrder(t *testing.T) {
 			t.Fatalf("expected %v, got %v and %v", expectedTypes, agentEvalEventTypes(events), err)
 		}
 		for _, event := range events {
-			if event.RunID != agentEvalTestRunID || event.SchemaVersion != 1 {
-				t.Errorf("expected run id and schema version 1 on %s, got %q %d", event.Type, event.RunID, event.SchemaVersion)
+			if event.RunID != agentEvalTestRunID || event.SchemaVersion != 2 {
+				t.Errorf("expected run id and schema version 2 on %s, got %q %d", event.Type, event.RunID, event.SchemaVersion)
 			}
 		}
 		payloads := agentEvalOutcomePayloads(t, events)
