@@ -16,7 +16,12 @@ import types
 
 TESTS_DIRECTORY = pathlib.Path(__file__).resolve().parent
 PROJECT_DIRECTORY = TESTS_DIRECTORY.parent / "project"
-sys.path.insert(0, str(PROJECT_DIRECTORY / "common"))
+_CASE_FRAMEWORK = sys.argv[1] if len(sys.argv) > 1 else ""
+RENDERED_PRODUCT = os.environ.get(f"FORGE_RENDERED_{_CASE_FRAMEWORK.upper()}_PRODUCT")
+if RENDERED_PRODUCT:
+    sys.path.insert(0, RENDERED_PRODUCT)
+else:
+    sys.path.insert(0, str(PROJECT_DIRECTORY / "common"))
 sys.path.insert(0, str(TESTS_DIRECTORY))
 
 import case_fake  # noqa: E402
@@ -69,7 +74,10 @@ class FakeStateGraph:
 
 
 def load_orchestrator(framework):
-    path = PROJECT_DIRECTORY / framework / "orchestrator.py"
+    if RENDERED_PRODUCT:
+        path = pathlib.Path(RENDERED_PRODUCT) / "orchestrator.py"
+    else:
+        path = PROJECT_DIRECTORY / framework / "orchestrator.py"
     specification = importlib.util.spec_from_file_location(f"case_orchestrator_{framework}", path)
     module = importlib.util.module_from_spec(specification)
     specification.loader.exec_module(module)

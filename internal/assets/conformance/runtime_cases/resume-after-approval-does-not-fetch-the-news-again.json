@@ -51,10 +51,6 @@
         "connector": "mail",
         "operation": "send",
         "inputs": {
-          "items": {
-            "node": "news",
-            "field": "items"
-          },
           "text": {
             "node": "approve",
             "field": "text"

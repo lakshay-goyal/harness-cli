@@ -129,14 +129,11 @@ function requireValidHash(nodeId: string, humanId: string, entry: ApprovalEntry)
 }
 
 // requireSameInputs compares each input of a write with the approved value. An input that was not known when the
-// person was asked is let through; whether a design may do that is for the approval rule of the linter.
+// person was asked is not in the approved payload, so it stops the send with approval_mismatch.
 function requireSameInputs(write: NodeDefinition, humanId: string, entry: ApprovalEntry, inputs: Record<string, unknown>): void {
   const approved = isJsonObject(entry.payload) ? entry.payload : {};
   for (const [inputName, value] of Object.entries(inputs)) {
     const longName = `${write.id}.${inputName}`;
-    if (entry.not_known_yet?.includes(longName)) {
-      continue;
-    }
     const approvedName = Object.hasOwn(approved, longName) ? longName : inputName;
     if (!Object.hasOwn(approved, approvedName) || canonicalJson(approved[approvedName]) !== canonicalJson(value)) {
       throw mismatchError(write.id, humanId, `input ${inputName} of node ${write.id} is not what was approved`);
