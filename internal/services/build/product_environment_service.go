@@ -24,13 +24,14 @@ import (
 
 // The one question before an install. Its answer is found again by its id.
 const (
-	pythonEnvironmentQuestionPrefix     = "python_environment."
-	pythonEnvironmentQuestionStart      = "Install the Python packages of "
-	pythonEnvironmentQuestionMiddle     = " into "
-	pythonEnvironmentQuestionEnd        = " of this project? If this computer has no Python that fits, uv downloads Python 3.12 into its own folder too, about 75 MB more. Your system Python is not changed."
-	pythonEnvironmentQuestionWhy        = "Without them Forge can build the product, but not run it. Packages: "
-	pythonEnvironmentQuestionNoPackages = "The product needs no packages, only a Python that fits, and this computer has none."
-	pythonFolderQuestionStart           = " is emptied first, with everything in it, and Forge did not make that folder. "
+	pythonEnvironmentQuestionPrefix       = "python_environment."
+	pythonEnvironmentFolderQuestionPrefix = "python_environment_folder."
+	pythonEnvironmentQuestionStart        = "Install the Python packages of "
+	pythonEnvironmentQuestionMiddle       = " into "
+	pythonEnvironmentQuestionEnd          = " of this project? If this computer has no Python that fits, uv downloads Python 3.12 into its own folder too, about 75 MB more. Your system Python is not changed."
+	pythonEnvironmentQuestionWhy          = "Without them Forge can build the product, but not run it. Packages: "
+	pythonEnvironmentQuestionNoPackages   = "The product needs no packages, only a Python that fits, and this computer has none."
+	pythonFolderQuestionStart             = " is emptied first, with everything in it, and Forge did not make that folder. "
 )
 
 // pythonOwnerMarkText is what a person reads in the owner mark.
@@ -155,24 +156,25 @@ func (service *productEnvironmentService) CheckProductEnvironment(ctx context.Co
 func (service *productEnvironmentService) PrepareProductEnvironment(ctx context.Context, framework string, prompter types.Prompter) (types.ProductEnvironment, error) {
 	// 1. A FORGE_PYTHON_COMMAND that does not fit stops the build, also when an environment is ready.
 	if err := service.dependencies.PythonFinder.CheckForcedPython(ctx, framework); err != nil {
-		return types.ProductEnvironment{}, err
+		return types.ProductEnvironment{}, buildCancelledWhenContextEnded(ctx, err)
 	}
 	// 2. Say what must be installed, and where. Without packages only a Python is needed.
 	run, err := service.newRunOfToday(framework)
 	if err != nil {
-		return types.ProductEnvironment{}, err
+		return types.ProductEnvironment{}, buildCancelledWhenContextEnded(ctx, err)
 	}
 	if len(run.packages) == 0 {
-		return service.preparePythonWithoutPackages(ctx, run, prompter)
+		environment, err := service.preparePythonWithoutPackages(ctx, run, prompter)
+		return environment, buildCancelledWhenContextEnded(ctx, err)
 	}
 	// 3. Keep an environment that an earlier build finished and that still works.
 	environment, err := service.checkEnvironment(ctx, run)
 	if err != nil || environment.Status == types.ProductEnvironmentReady {
-		return environment, err
+		return environment, buildCancelledWhenContextEnded(ctx, err)
 	}
 	// 4. A canary or live deployment runs from this environment, so it is not changed under it.
 	if err := service.guardNoActiveDeployment(); err != nil {
-		return types.ProductEnvironment{}, err
+		return types.ProductEnvironment{}, buildCancelledWhenContextEnded(ctx, err)
 	}
 	// 5. Find a Python, ask once, and make the environment new.
 	environment, err = service.askAndInstall(ctx, run, environment, prompter)
@@ -639,7 +641,22 @@ func (service *productEnvironmentService) askToInstall(run productEnvironmentRun
 	if err := service.guardInstallUsesNoLink(run, pythonInstallStartsReason); err != nil {
 		return false, err
 	}
-	return true, service.writeOwnerMark(run.framework) // the install may come later, when nobody is asked any more
+	if err := service.writeOwnerMark(run.framework); err != nil {
+		return false, err
+	}
+	// The yes covers this install and installs into the folder Forge now owns; a later install needs no second yes.
+	return true, service.recordInstallYes(run)
+}
+
+// recordInstallYes records the regular install yes after a person said yes to emptying a folder that Forge did not
+// make. The folder question keeps its own decision ID, so a no there never overwrites an earlier install yes.
+func (service *productEnvironmentService) recordInstallYes(run productEnvironmentRun) error {
+	question, err := pythonEnvironmentQuestion(run)
+	if err != nil {
+		return err
+	}
+	decision := sharedmodels.ConfigDecision{ID: question.ID, Question: question.Text, Values: []string{sharedmodels.ConfirmAnswerYes}}
+	return service.dependencies.Config.RecordDecision(decision)
 }
 
 // writeOwnerMark says that Forge may empty this environment folder.

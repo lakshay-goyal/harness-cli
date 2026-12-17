@@ -745,8 +745,10 @@ func (service *UpdateServiceImpl) failUpdate(record *monitormodels.UpdateRecord,
 	record.ErrorCode = updateErrorCodeOf(cause)
 	record.Reasons = []string{cause.Error()}
 	service.Dependencies.Logger.Warn("update failed", "update_id", record.UpdateID, "error_code", record.ErrorCode)
-	if archiveError, cleanupError := service.closeRecord(record); archiveError != nil || cleanupError != nil {
-		service.Dependencies.Logger.Error("could not clean up the failed update", "update_id", record.UpdateID, "error", errors.Join(archiveError, cleanupError))
+	closed := service.closeRecord(record)
+	if closed.archiveError != nil || closed.cleanupError != nil {
+		service.Dependencies.Logger.Error("could not clean up the failed update", "update_id", record.UpdateID,
+			"error", errors.Join(closed.archiveError, closed.cleanupError))
 	}
 	return cause
 }
@@ -760,29 +762,36 @@ func updateErrorCodeOf(err error) string {
 	return updateFallbackErrorCode
 }
 
-// closeRecord stamps finished_at, moves the record into updates/history/ and deletes both workspaces. It returns the
-// error that stopped the record being saved and, separately, the error of cleaning up the working files.
-func (service *UpdateServiceImpl) closeRecord(record *monitormodels.UpdateRecord) (error, error) {
+// updateCloseResult is the outcome of closing an update: the record could not be archived, or the working files
+// under updates/current could not be deleted. The two have different messages and exit codes.
+type updateCloseResult struct {
+	archiveError error // moving the record into updates/history/ or deleting updates/current/update.json failed
+	cleanupError error // deleting the baseline and candidate workspaces failed
+}
+
+// closeRecord stamps finished_at, moves the record into updates/history/ and deletes both workspaces.
+func (service *UpdateServiceImpl) closeRecord(record *monitormodels.UpdateRecord) updateCloseResult {
 	finishedAt := service.now()
 	record.FinishedAt = &finishedAt
 	record.UpdatedAt = finishedAt
 	archiveError := service.Dependencies.WorkspaceRepository.ArchiveCurrentUpdate(record)
 	baselineError := service.Dependencies.WorkspaceRepository.DeleteWorkspace(record.Baseline)
 	candidateError := service.Dependencies.WorkspaceRepository.DeleteWorkspace(record.Candidate)
-	return archiveError, errors.Join(baselineError, candidateError)
+	return updateCloseResult{archiveError: archiveError, cleanupError: errors.Join(baselineError, candidateError)}
 }
 
 // finishUpdate closes a finished update with its final status and appends the audit entry ("" = none).
 func (service *UpdateServiceImpl) finishUpdate(record *monitormodels.UpdateRecord, status string, auditKind string) error {
 	record.Status = status
-	archiveError, cleanupError := service.closeRecord(record)
-	if archiveError != nil {
-		service.Dependencies.Logger.Error("could not archive the update", "update_id", record.UpdateID, "error", errors.Join(archiveError, cleanupError))
-		return monitorerrors.NewErrSavingUpdate(errors.Join(archiveError, cleanupError))
+	closed := service.closeRecord(record)
+	if closed.archiveError != nil {
+		service.Dependencies.Logger.Error("could not archive the update", "update_id", record.UpdateID,
+			"error", errors.Join(closed.archiveError, closed.cleanupError))
+		return monitorerrors.NewErrSavingUpdate(errors.Join(closed.archiveError, closed.cleanupError))
 	}
-	if cleanupError != nil {
-		service.Dependencies.Logger.Error("could not delete the update work files", "update_id", record.UpdateID, "error", cleanupError)
-		return monitorerrors.NewErrUpdateFilesLeft(record.UpdateID, record.Status, cleanupError)
+	if closed.cleanupError != nil {
+		service.Dependencies.Logger.Error("could not delete the update work files", "update_id", record.UpdateID, "error", closed.cleanupError)
+		return monitorerrors.NewErrUpdateFilesLeft(record.UpdateID, record.Status, closed.cleanupError)
 	}
 	if auditKind == "" {
 		return nil

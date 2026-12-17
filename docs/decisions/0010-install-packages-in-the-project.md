@@ -19,12 +19,22 @@ Later parts of the same feature need packages too: the Agent SDK export, and the
   `exports/<framework>/.venv`. Node packages go into the `node_modules` of the folder that needs them, with `npm ci`
   and a lock file: the helper of the agent core and the Agent SDK export. Forge never writes to the system Python or to
   global npm packages, and never uses `sudo`, `--user` or `--break-system-packages`.
-- **One yes.** Nothing is installed or downloaded without a yes of the user, recorded in `.forge/config.json`. It is
-  asked once per framework and never again after a yes. Without a person to ask and without a recorded yes, nothing is
-  installed: the build stops with "built, not run" (exit 7), approves no gate, and its message holds the line to add to
-  `.forge/config.json`. The next build after the yes pays for nothing that is already built.
+- **One yes.** Nothing is installed or downloaded without a yes of the user, recorded in `.forge/config.json`. The
+  install question is asked once per framework for a folder Forge made, and that yes is reused. Forge writes
+  `.venv/forge-made.txt` into every environment folder it made or may empty; a folder without Forge's own mark (its
+  owner mark or its ready mark) is never emptied on an earlier yes: Forge asks again, says the folder is emptied first
+  with everything in it, and without a person refuses (`python_environment_not_made_by_forge`, exit 7). Without a
+  person to ask and without a recorded yes, nothing is installed: the build stops with "built, not run" (exit 7),
+  approves no gate, and its message holds the line to add to `.forge/config.json`. The next build after the yes pays
+  for nothing that is already built.
+- **A repair keeps a working environment.** When a deployed product runs but lacks a package (for example `mcp` only
+  for the notice of a failed run), a repair adds the missing packages without emptying the folder; only an
+  environment that is not ready is emptied. A repair that cannot add them leaves the product running as before
+  (`python_packages_not_added`, exit 9).
 - **Exact versions.** `internal/assets/frameworks/versions.json` pins one version per framework, with the Python or
-  Node range it works on. `requirements.txt` of an export is written from it with `==`.
+  Node range it works on. `requirements.txt` of an export is written from it with `==`. A package list line must be
+  `name==version`: any other line that names a version stops with `python_requirement_invalid` (exit 2), because it
+  would be read as an installer option.
 - **The right Python.** `FORGE_PYTHON_COMMAND` wins, and one that does not fit is an error, never replaced. Then the
   project's `.venv`, then `python3.12`, `python3.13`, `python3.11` and `python3` on PATH, then `uv python find`. With
   `uv` and the yes, Forge may run `uv python install 3.12`, which writes into uv's own folder of the user, not into the
@@ -38,7 +48,10 @@ Later parts of the same feature need packages too: the Agent SDK export, and the
   `exports` is a link, that folder is not ours: one that is ready is used as it is, one that would need an install is
   refused (`python_environment_is_link`, exit 7) before any question, and nothing in it changes.
 - **One install at a time.** An install takes `.forge/python-install.lock`, which names its process. A second one stops at
-  once (`python_install_running`, exit 4). The lock of a killed install does not count: its process is gone.
+  once (`python_install_running`, exit 4). The lock of a killed install does not count: its process is gone, and Forge
+  takes it over. If Forge itself is killed during that takeover, `.forge/python-install.lock.takeover` remains; the next
+  install names the process and that file, and says to delete it once no other Forge installs
+  (`python_install_lock_left`, exit 4).
 - **One answer to "can it run".** `ProductEnvironmentService.CheckProductEnvironment` starts the product's Python and
   imports the framework and the product's packages, without a network. It says ready, not ready with the reason, or not
   allowed yet. Build, load check, deploy, live runs, restores and repairs all ask it. Plain Python with packages follows
@@ -49,6 +62,14 @@ Later parts of the same feature need packages too: the Agent SDK export, and the
   missing, a deployed product runs with a warning that names the repair command. A new deploy still needs every package.
 - **The way back never installs.** A rollback, an abort or a failed update deploys the old version with the Python it
   had, also when that Python is broken now, and names `forge update --reinstall`, the one command that repairs it.
+  If changing that Python with `--reinstall` needed an undeploy and the restore fails, the product is not deployed
+  now: the error says so and names `forge deploy` (`reinstall_deploy_failed`). A restored version that cannot run
+  passes its warning on to the result. If a link under `.forge/updates` leaves the Forge folder, Forge deletes
+  through no link: the record is saved, the working files are left behind, and the error says so
+  (`update_files_left`).
+- **A reject is saved first.** `forge approve` checks the deployed Python before saving and refuses a broken one.
+  `forge reject` only stops a run, so it saves the answer first, starts nothing, and when the product cannot go on
+  ends the run failed with a warning naming the reason and `forge update --reinstall`.
 - **An update asks first.** `forge update` gets the yes before live is touched; without one it changes nothing (exit 7).
 - **An update keeps the live Python.** Before it installs anything it saves the Python the live product uses now in
   `deployment.json`, when an older Forge did not. A `.venv` without the ready mark is never chosen for a live product.

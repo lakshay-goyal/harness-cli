@@ -10,6 +10,9 @@ import (
 	"time"
 
 	"harness_cli/internal/apperrors/sharederrors"
+	"harness_cli/internal/models/intakemodels"
+	"harness_cli/internal/models/sharedmodels"
+	"harness_cli/internal/services/build"
 	"harness_cli/internal/testutil"
 	"harness_cli/internal/types"
 )
@@ -247,6 +250,63 @@ func TestAStopDuringTheInitialCheckOfARepairIsACancelledCommand(t *testing.T) {
 	}
 
 	_, err := service.RepairProductEnvironment(ctx, "crewai", nil)
+
+	if sharederrors.ExitCodeFor(err) != sharederrors.ExitCodeCancelled || !errors.Is(err, context.Canceled) {
+		t.Errorf("err = %v with exit %d, want a cancelled command with exit 10", err, sharederrors.ExitCodeFor(err))
+	}
+}
+
+// R2: a stop during the FORGE_PYTHON_COMMAND check in PrepareProductEnvironment is a cancelled command (exit 10).
+func TestAStopDuringPrepareForcedPythonIsACancelledCommand(t *testing.T) {
+	fixture := newEnvironmentFixture()
+	ctx, stop := context.WithCancel(context.Background())
+	stop()
+	fixture.finder.ForcedErr = context.Canceled
+
+	_, err := fixture.service().PrepareProductEnvironment(ctx, "crewai", yesPrompter())
+
+	if sharederrors.ExitCodeFor(err) != sharederrors.ExitCodeCancelled || !errors.Is(err, context.Canceled) {
+		t.Errorf("err = %v with exit %d, want a cancelled command with exit 10", err, sharederrors.ExitCodeFor(err))
+	}
+}
+
+// R2: a stop during PrepareProductEnvironment's initial short start is a cancelled command (exit 10).
+func TestAStopDuringPrepareInitialCheckIsACancelledCommand(t *testing.T) {
+	fixture, service := newReadyFixture(t, readyProducts[0], readyInstalls[0], "yes", readyForcedPythons[2])
+	ctx, stop := context.WithCancel(context.Background())
+	answer := fixture.runner.Handler
+	fixture.runner.Handler = func(request types.ProcessRequest) *testutil.FakeAnswer {
+		if isShortStart(request.Command) {
+			stop()
+		}
+		return answer(request)
+	}
+
+	_, err := service.PrepareProductEnvironment(ctx, "crewai", nil)
+
+	if sharederrors.ExitCodeFor(err) != sharederrors.ExitCodeCancelled || !errors.Is(err, context.Canceled) {
+		t.Errorf("err = %v with exit %d, want a cancelled command with exit 10", err, sharederrors.ExitCodeFor(err))
+	}
+}
+
+// buildIntentService returns a signed contract for one Python family framework.
+type buildIntentService struct {
+	types.IntentService
+	framework string
+}
+
+func (service buildIntentService) GetIntent() (*intakemodels.IntentContract, error) {
+	return &intakemodels.IntentContract{Target: &sharedmodels.ProductTarget{Framework: service.framework}}, nil
+}
+
+// R2: the same stop through AskBeforeBuild (agent and pipeline) is a cancelled command too.
+func TestAskBeforeBuildReturnsCancelledWhenTheForcedCheckStops(t *testing.T) {
+	fixture := newEnvironmentFixture()
+	ctx, stop := context.WithCancel(context.Background())
+	stop()
+	fixture.finder.ForcedErr = context.Canceled
+
+	err := build.AskBeforeBuild(ctx, fixture.service(), buildIntentService{framework: "crewai"}, yesPrompter())
 
 	if sharederrors.ExitCodeFor(err) != sharederrors.ExitCodeCancelled || !errors.Is(err, context.Canceled) {
 		t.Errorf("err = %v with exit %d, want a cancelled command with exit 10", err, sharederrors.ExitCodeFor(err))
