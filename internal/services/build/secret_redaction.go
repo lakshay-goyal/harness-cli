@@ -49,11 +49,21 @@ func SecretTextsInJSON(secretValues []string) []string {
 	return secretTexts
 }
 
-// RedactSecretStarts hides the start of a value when the text ends in it: a program that cut a text (a failure message
-// after 300 characters, a notification after 500) can leave only the first characters of a key. Only a start of at least
-// minimumHiddenSecretStartLength characters that is shorter than the value counts, and only at the very end of the text.
+// HideSecrets is the one way to hide .env values in a text before it reaches a file, the screen or a model: first the
+// start of a value that a cut left at the end of the text, then every whole value. Starts go first, so a short value
+// inside a long one cannot leave the rest of the long one visible. Known gaps (very rare): a text cut right after a
+// backslash, inside an emoji, or written in another Unicode form (for example "a" and a combining mark for "ä").
+func HideSecrets(text string, secretTexts []string) string {
+	return RedactSecretValues(RedactSecretStarts(text, secretTexts), secretTexts)
+}
+
+// RedactSecretStarts hides the start of a value when a text, a line or a JSON string ends in it: a program that cut a
+// text (a failure message after 300 characters, a notification after 500) can leave only the first characters of a
+// key. Only a start of at least minimumHiddenSecretStartLength characters that is shorter than the value counts.
 func RedactSecretStarts(text string, secretTexts []string) string {
+	text = RedactSecretStartsInJSON(text, secretTexts)
 	for _, secretStart := range secretStartsLongestFirst(secretTexts) {
+		text = strings.ReplaceAll(text, secretStart+"\n", sharedmodels.SecretRedactionMarker+"\n")
 		if strings.HasSuffix(text, secretStart) {
 			return strings.TrimSuffix(text, secretStart) + sharedmodels.SecretRedactionMarker
 		}

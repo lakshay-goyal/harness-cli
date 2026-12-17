@@ -176,6 +176,16 @@ func TestSimulateRunsSucceedIgnoresRunsWithInjectedFaults(t *testing.T) {
 			simulationFailFire(outputs, 7, "retry_exhausted")
 			honestExcuseFailure(&outputs.summary.Failures[0])
 		}, expectedStatus: sharedmodels.CheckStatusPass},
+		{name: "a wrapped error that carries the fault's text", changeOutputs: func(outputs *simulationHarnessOutputs) {
+			simulationFailFire(outputs, 7, "uncaught_error")
+			honestExcuseFailure(&outputs.summary.Failures[0])
+			outputs.summary.Failures[0].Message = "Error: could not read the news (caused by: " + honestFaultText + ")"
+		}, expectedStatus: sharedmodels.CheckStatusPass},
+		{name: "a wrapped error that lost the fault's text", changeOutputs: func(outputs *simulationHarnessOutputs) {
+			simulationFailFire(outputs, 7, "uncaught_error")
+			honestExcuseFailure(&outputs.summary.Failures[0])
+			outputs.summary.Failures[0].Message = "Error: could not read the news"
+		}, expectedStatus: sharedmodels.CheckStatusFail},
 		{name: "the failed run has only the label", changeOutputs: func(outputs *simulationHarnessOutputs) {
 			simulationFailFire(outputs, 7, "retry_exhausted")
 			outputs.summary.Failures[0].FaultInjected = true

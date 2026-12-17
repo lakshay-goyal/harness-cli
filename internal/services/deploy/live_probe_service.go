@@ -168,8 +168,8 @@ func (service *liveProbeService) probeRunRequest(runID string, plan liveProbePla
 
 // redactProbeResult hides the filled .env values in what node printed, before the report is read and saved.
 func redactProbeResult(result types.NodeRunResult, secretValues []string) types.NodeRunResult {
-	result.Stdout = []byte(build.RedactSecretValues(string(result.Stdout), secretValues))
-	result.Stderr = []byte(build.RedactSecretValues(string(result.Stderr), secretValues))
+	result.Stdout = []byte(build.HideSecrets(string(result.Stdout), secretValues))
+	result.Stderr = []byte(build.HideSecrets(string(result.Stderr), secretValues))
 	return result
 }
 

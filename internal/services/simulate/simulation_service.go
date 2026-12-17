@@ -401,7 +401,7 @@ func (service *simulationService) runHarnessWithSecrets(ctx context.Context, req
 		return simulationHarnessRun{}, err
 	}
 	harnessResult, runError := service.nodeRunner.Run(ctx, service.harnessRunRequest(request, runID, start, faultPlanPath, secretEnvironment.Variables))
-	harnessResult.Stderr = []byte(build.RedactSecretValues(string(harnessResult.Stderr), secretEnvironment.SecretValues))
+	harnessResult.Stderr = []byte(build.HideSecrets(string(harnessResult.Stderr), secretEnvironment.SecretValues))
 	if runError != nil && ctx.Err() != nil {
 		service.logger.Info("simulation cancelled", "run_id", runID)
 		return simulationHarnessRun{}, simulateerrors.NewErrSimulationCancelled(ctx.Err())
@@ -424,7 +424,6 @@ func (service *simulationService) newSimulationRun(request requests.SimulateRequ
 		SchemaVersion: verifymodels.CurrentSimulationSchemaVersion,
 		RunID:         runID,
 		Window:        simulationWindowText(request, window),
-		WindowMoved:   window.MovedToNextRun,
 		Start:         window.Start,
 		End:           window.End,
 		TimeZone:      window.Location.String(),
@@ -494,38 +493,32 @@ func findUntriedFaults(run *verifymodels.SimulationRun, summary verifymodels.Sim
 // hideSecretsInSummary hides .env values in the summary's error and in every text of its failures, because they are
 // printed and saved in result.json, state.json and audit.jsonl.
 func hideSecretsInSummary(summary *verifymodels.SimulationSummary, secretTexts []string) {
-	summary.Error = hideSecretsInCutText(summary.Error, secretTexts)
+	summary.Error = build.HideSecrets(summary.Error, secretTexts)
 	for index, duplicateKey := range summary.Ledger.DuplicateKeys {
-		summary.Ledger.DuplicateKeys[index] = build.RedactSecretValues(duplicateKey, secretTexts)
+		summary.Ledger.DuplicateKeys[index] = build.HideSecrets(duplicateKey, secretTexts)
 	}
 	for index := range summary.Failures {
 		failure := &summary.Failures[index]
-		failure.FireRunID = build.RedactSecretValues(failure.FireRunID, secretTexts)
-		failure.Reason = build.RedactSecretValues(failure.Reason, secretTexts)
-		failure.Message = hideSecretsInCutText(failure.Message, secretTexts)
-		failure.NodeID = build.RedactSecretValues(failure.NodeID, secretTexts)
-		failure.ErrorCode = build.RedactSecretValues(failure.ErrorCode, secretTexts)
+		failure.FireRunID = build.HideSecrets(failure.FireRunID, secretTexts)
+		failure.Reason = build.HideSecrets(failure.Reason, secretTexts)
+		failure.Message = build.HideSecrets(failure.Message, secretTexts)
+		failure.NodeID = build.HideSecrets(failure.NodeID, secretTexts)
+		failure.ErrorCode = build.HideSecrets(failure.ErrorCode, secretTexts)
 		if failure.Fault != nil {
-			failure.Fault.NodeID = build.RedactSecretValues(failure.Fault.NodeID, secretTexts)
-			failure.Fault.Connector = build.RedactSecretValues(failure.Fault.Connector, secretTexts)
-			failure.Fault.Operation = build.RedactSecretValues(failure.Fault.Operation, secretTexts)
-			failure.Fault.IdempotencyKey = build.RedactSecretValues(failure.Fault.IdempotencyKey, secretTexts)
-			failure.Fault.Message = hideSecretsInCutText(failure.Fault.Message, secretTexts)
+			failure.Fault.NodeID = build.HideSecrets(failure.Fault.NodeID, secretTexts)
+			failure.Fault.Connector = build.HideSecrets(failure.Fault.Connector, secretTexts)
+			failure.Fault.Operation = build.HideSecrets(failure.Fault.Operation, secretTexts)
+			failure.Fault.IdempotencyKey = build.HideSecrets(failure.Fault.IdempotencyKey, secretTexts)
+			failure.Fault.Message = build.HideSecrets(failure.Fault.Message, secretTexts)
 		}
 	}
-}
-
-// hideSecretsInCutText hides .env values in a text the harness may have cut, so also the start of a value that is all
-// that is left of it (a failure message is cut after 300 characters).
-func hideSecretsInCutText(text string, secretTexts []string) string {
-	return build.RedactSecretStarts(build.RedactSecretValues(text, secretTexts), secretTexts)
 }
 
 // hideSecretsInAssertions hides .env values in what the assertions say about the ledger, such as a duplicate key.
 func hideSecretsInAssertions(assertions []verifymodels.LedgerAssertionResult, secretTexts []string) {
 	for index := range assertions {
-		assertions[index].Observed = build.RedactSecretValues(assertions[index].Observed, secretTexts)
-		assertions[index].Message = build.RedactSecretValues(assertions[index].Message, secretTexts)
+		assertions[index].Observed = build.HideSecrets(assertions[index].Observed, secretTexts)
+		assertions[index].Message = build.HideSecrets(assertions[index].Message, secretTexts)
 	}
 }
 
@@ -694,9 +687,9 @@ func buildSimulationTimeline(entries []verifymodels.LedgerEntry, window types.Si
 		timeline = append(timeline, verifymodels.TimelineEntry{
 			At:             entry.At,
 			LocalTime:      entry.At.In(simulationWindowLocation(window)).Format(simulationLocalTimeLayout),
-			NodeID:         build.RedactSecretValues(entry.NodeID, secretTexts),
-			Connector:      build.RedactSecretValues(entry.Connector, secretTexts),
-			Operation:      build.RedactSecretValues(entry.Operation, secretTexts),
+			NodeID:         build.HideSecrets(entry.NodeID, secretTexts),
+			Connector:      build.HideSecrets(entry.Connector, secretTexts),
+			Operation:      build.HideSecrets(entry.Operation, secretTexts),
 			Effects:        entry.Effects,
 			PayloadPreview: previewLedgerPayload(entry.Payload, secretTexts),
 		})
@@ -712,7 +705,7 @@ func previewLedgerPayload(payload json.RawMessage, secretTexts []string) string 
 	if err := json.Compact(&compactPayload, payload); err == nil {
 		previewText = compactPayload.String()
 	}
-	previewText = build.RedactSecretStartsInJSON(build.RedactSecretValues(previewText, secretTexts), secretTexts)
+	previewText = build.HideSecrets(previewText, secretTexts)
 	previewRunes := []rune(previewText)
 	if len(previewRunes) <= maxPayloadPreviewRunes {
 		return previewText

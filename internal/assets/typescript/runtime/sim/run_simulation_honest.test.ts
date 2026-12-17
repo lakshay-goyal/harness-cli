@@ -10,7 +10,7 @@ import { join } from "node:path";
 import type { Clock } from "../clock.ts";
 import { createFixtureConnectorClient } from "../connector_client.ts";
 import { EffectGate } from "../effect_gate.ts";
-import { IdempotencyStore } from "../idempotency_store.ts";
+import { IdempotencyError, IdempotencyStore } from "../idempotency_store.ts";
 import { createFixtureLlmClient } from "../llm_client.ts";
 import { withRetry } from "../retry.ts";
 import type { RetryPolicy } from "../retry.ts";
@@ -671,6 +671,8 @@ test("an injected error wrapped with a cause is still the fault's own failure", 
   const failure = honestReadSummary(project).failures[0];
   assert.equal(failure.fault_injected, true);
   assert.equal(failure.fault.kind, "429");
+  // R03: Forge checks the text of the injected error in the message, so a wrapped error carries it.
+  assert.equal(failure.message.includes(failure.fault.message), true);
 });
 
 // honestDefaultFaultPlan is the plan Go's BuildFaultPlan gives for two or more planned runs: a 429 and a timeout from run 2
@@ -734,4 +736,95 @@ test("the default faults never fail a correct read then post workflow, for seeds
       });
     }
   }
+});
+
+// R05: after a timeout at an unsafe write, a stop at another write (another key) or another kind of idempotency error is
+// a real failure, and so is a stop that the step wrapped in another error.
+test("a stop that is not exactly the timed out write's own is a real failure", async (suite) => {
+  const afterTheTimedOutWrite: Array<{ name: string; plan: FaultPlan; then: (context: SimulationRunContext) => Promise<void> }> = [
+    {
+      name: "the stop is at another key of the same step",
+      plan: honestTimeoutOfRunThreeAtTheWrite,
+      then: async (context) => {
+        const ids = { run_id: context.runId, node_id: "publish" };
+        const otherKey = `other-${context.runId}`;
+        context.runtime.idempotencyStore.begin(otherKey, ids);
+        try {
+          await context.runtime.idempotencyStore.performOnce({ ...ids, key: otherKey, replay: "unsafe" }, async () => undefined);
+        } catch (error) {
+          context.reportNodeFailure?.({ nodeId: "publish", message: (error as Error).message });
+          throw error;
+        }
+      },
+    },
+    {
+      name: "the idempotency error is of another reason",
+      plan: honestTimeoutOfRunThreeAtTheWrite,
+      then: async (context) => {
+        const error = new IdempotencyError({ key: `publish-${context.runId}`, reason: "already_begun" });
+        context.reportNodeFailure?.({ nodeId: "publish", message: error.message });
+        throw error;
+      },
+    },
+    {
+      name: "the step wrapped the stop in another error",
+      plan: honestTimeoutOfRunThreeAtTheWrite,
+      then: async (context) => {
+        try {
+          await honestWrite(context, "publish", "unsafe");
+        } catch (error) {
+          context.reportNodeFailure?.({ nodeId: "publish", message: "could not publish" });
+          throw new Error("could not publish", { cause: error });
+        }
+      },
+    },
+  ];
+  for (const testCase of afterTheTimedOutWrite) {
+    await suite.test(testCase.name, async () => {
+      const project = honestNewProject();
+      const workflow = honestWorkflow(async (context) => {
+        context.reportNodeStart?.("fetch_news");
+        await context.runtime.connectorClient.call("rows.read", {});
+        if (context.fire !== 3) {
+          return { status: "succeeded" };
+        }
+        try {
+          await honestWrite(context, "publish", "unsafe");
+        } catch {
+          // The timeout: the write may have happened. What the step does next is the case.
+        }
+        await testCase.then(context);
+        return { status: "succeeded" };
+      });
+
+      const result = await honestRun(project, workflow, testCase.plan);
+
+      assert.equal(result.exitCode, 4);
+      const summary = honestReadSummary(project);
+      assert.equal(summary.failures.length, 1);
+      assert.equal(summary.failures[0].fault_injected, false);
+    });
+  }
+});
+
+// R05 (D41): a stop after a kill that the step wrapped in another error is a real failure, like after a timeout.
+test("a stop after a kill that the step wrapped in another error is a real failure", async () => {
+  const project = honestNewProject();
+  const workflow = honestWorkflow(async (context) => {
+    if (context.attempt === 1) {
+      return honestReadThenPost(context);
+    }
+    try {
+      await honestWrite(context, "publish", "unsafe");
+    } catch (error) {
+      context.reportNodeFailure?.({ nodeId: "publish", message: "could not publish" });
+      throw new Error("could not publish", { cause: error });
+    }
+    return { status: "succeeded" };
+  });
+
+  const result = await honestRun(project, workflow, honestKillOfRunThreeAtTheWrite);
+
+  assert.equal(result.exitCode, 4);
+  assert.equal(honestReadSummary(project).failures[0].fault_injected, false);
 });

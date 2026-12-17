@@ -12,7 +12,11 @@ import (
 	"harness_cli/internal/models/designmodels"
 	"harness_cli/internal/models/sharedmodels"
 	"harness_cli/internal/models/verifymodels"
+	"harness_cli/internal/repositories/simulaterepositories"
 	"harness_cli/internal/requests"
+	simulate "harness_cli/internal/services/simulate"
+	"harness_cli/internal/testutil"
+	"harness_cli/internal/types"
 )
 
 // windowRequest is a request with faults on for the default window.
@@ -39,6 +43,8 @@ func TestSimulateDefaultWindowStartsJustBeforeTheNextPlannedRun(t *testing.T) {
 		t.Run(testCase.name, func(t *testing.T) {
 			fixture := newSimulationServiceFixture(t)
 			fixture.specService.spec.Trigger = designmodels.SpecTrigger{Type: designmodels.SpecTriggerSchedule, Cron: testCase.cron, Timezone: testCase.timezone}
+			oneRunTime, _ := time.Parse(time.RFC3339, testCase.expectedStart)
+			fixture.nodeRunner.outputs = simulationOutputsForTimes([]time.Time{oneRunTime.Add(time.Minute)}) // the one run the schedule plans
 
 			layer, runID, err := fixture.build().Simulate(context.Background(), windowRequest())
 
@@ -62,6 +68,12 @@ func TestSimulateDefaultWindowStartsJustBeforeTheNextPlannedRun(t *testing.T) {
 			}
 			if !simulationHasNoteContaining(layer.Notes, "no run was planned in the first 7d") {
 				t.Errorf("expected a note that the window was moved, got %v", layer.Notes)
+			}
+			// R02: one run is planned in the moved window, so the counts agree and nothing fails.
+			for _, assertionID := range []string{verifymodels.AssertionRunsSucceed, verifymodels.AssertionNoLostItems} {
+				if assertion := simulationFindAssertion(t, run, assertionID); assertion.Status != sharedmodels.CheckStatusPass {
+					t.Errorf("expected %s to pass, got %s %q", assertionID, assertion.Status, assertion.Message)
+				}
 			}
 		})
 	}
@@ -130,5 +142,26 @@ func TestSimulateExplicitWindowWithoutARunStaysAndSaysToUseALongerOne(t *testing
 	assertion := simulationFindAssertion(t, fixture.savedRun(t, runID), verifymodels.AssertionRunsSucceed)
 	if assertion.Status != sharedmodels.CheckStatusFail || !strings.Contains(assertion.Message, "Use a longer window") {
 		t.Errorf("expected a failed check that says to use a longer window, got %s %q", assertion.Status, assertion.Message)
+	}
+}
+
+// R02: a monthly workflow also passes a shadow run: both sides simulate the default window, which moves to the run.
+func TestSimulateMonthlyWorkflowPassesAShadowRun(t *testing.T) {
+	sides := []types.ShadowSide{}
+	for range 2 {
+		fixture := newSimulationServiceFixture(t)
+		fixture.specService.spec.Trigger = designmodels.SpecTrigger{Type: designmodels.SpecTriggerSchedule, Cron: "0 9 15 * *", Timezone: "Europe/London"}
+		fixture.nodeRunner.outputs = simulationOutputsForTimes([]time.Time{time.Date(2026, 12, 15, 9, 0, 0, 0, time.UTC)})
+		fixture.intentService.intent.SuccessCriteria = nil // the x-posting criteria expect 15 weekday posts
+		sides = append(sides, types.ShadowSide{
+			SimulationService:    fixture.build(),
+			SimulationRepository: simulaterepositories.NewSimulationRepository(fixture.forgeStore, fixture.projectStore),
+		})
+	}
+
+	comparison, err := simulate.NewShadowRunService(testutil.DiscardLogger()).RunShadow(context.Background(), types.ShadowRunRequest{Baseline: sides[0], Candidate: sides[1]})
+
+	if err != nil || !comparison.Passed {
+		t.Errorf("expected the shadow run of a monthly workflow to pass, got %+v (%v)", comparison, err)
 	}
 }

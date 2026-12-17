@@ -502,24 +502,22 @@ func simulationSetPlannedFires(planned int) func(outputs *simulationHarnessOutpu
 func TestSimulateNoLostItemsHandlesRetriesAndEmptyRuns(t *testing.T) {
 	testCases := []struct {
 		name             string
+		request          requests.SimulateRequest
 		outputs          func() *simulationHarnessOutputs
 		expectedStatus   sharedmodels.CheckStatus
 		expectedObserved string
 		expectedMessage  string
 	}{
-		{name: "no planned fires", outputs: simulationEmptyRunOutputs, expectedStatus: sharedmodels.CheckStatusPass, expectedObserved: "0/0 fires finished"},
-		{name: "retried fire", outputs: simulationRetriedFireOutputs, expectedStatus: sharedmodels.CheckStatusPass, expectedObserved: "15/15 fires finished"},
-		{name: "unreadable fire_finished data", outputs: simulationUnreadableFireDataOutputs, expectedStatus: sharedmodels.CheckStatusFail, expectedMessage: "fire 3"},
+		{name: "no planned fires", request: requests.SimulateRequest{Window: "1h", ExplicitWindow: true, Seed: 1}, outputs: simulationEmptyRunOutputs, expectedStatus: sharedmodels.CheckStatusPass, expectedObserved: "0/0 fires finished"},
+		{name: "retried fire", request: simulationDefaultRequest(), outputs: simulationRetriedFireOutputs, expectedStatus: sharedmodels.CheckStatusPass, expectedObserved: "15/15 fires finished"},
+		{name: "unreadable fire_finished data", request: simulationDefaultRequest(), outputs: simulationUnreadableFireDataOutputs, expectedStatus: sharedmodels.CheckStatusFail, expectedMessage: "fire 3"},
 	}
 	for _, testCase := range testCases {
 		t.Run(testCase.name, func(t *testing.T) {
 			fixture := newSimulationServiceFixture(t)
 			fixture.nodeRunner.outputs = testCase.outputs()
-			if testCase.name == "no planned fires" {
-				fixture.specService.spec.Trigger = designmodels.SpecTrigger{Type: designmodels.SpecTriggerWebhook} // a trigger whose runs the schedule does not plan
-			}
 
-			_, runID, err := fixture.build().Simulate(context.Background(), simulationDefaultRequest())
+			_, runID, err := fixture.build().Simulate(context.Background(), testCase.request)
 
 			if err != nil {
 				t.Fatalf("expected no error, got %v", err)
