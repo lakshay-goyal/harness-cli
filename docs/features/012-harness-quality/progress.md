@@ -75,3 +75,4 @@ Live spend running total: see the last line that says `live spend`.
 - 2026-12-17 · coordinator · slice 1b · code review round 1: 0 blockers, 1 major (missing test), 6 minors; fixes started (D103); re-check of M1 still running
 - 2026-12-17 · coordinator · slice 1b · re-check at c0bcaad8: M1 and N1 to N6 closed, 3 new minors (R1 to R3) given to its agent
 - 2026-12-17 · coordinator · slice 5 · worktree cut from dea7c576 (D105); failing tests started
+- 2026-12-17 · coordinator · slice 8 · merged (d34849d8): make verify exit 0 at dea7c576 (e2e 1009 s, coverage 95.9 percent, 0 lint issues; 7 TypeScript sidecar cases NOT RUN without the SDK); the 31 tests named as evidence pass on the merged branch; all 20 rows of slice 8 DONE
