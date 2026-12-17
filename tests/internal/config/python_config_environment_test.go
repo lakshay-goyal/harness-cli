@@ -64,3 +64,29 @@ func TestLoadPythonConfigInstallEnvironmentHasNoKeysAndNoOtherTarget(t *testing.
 		t.Errorf("the installer needs the user's proxy, got %q", joined)
 	}
 }
+
+// F15: the short start loads every installed package and needs no network. It gets neither the proxy nor the package
+// index, which may hold a password, and it keeps its compiled files, so the next start is faster.
+func TestLoadPythonConfigStartEnvironmentHasNoNetworkSettings(t *testing.T) {
+	networkNames := []string{"HTTPS_PROXY", "https_proxy", "ALL_PROXY", "PIP_INDEX_URL", "UV_INDEX_URL", "UV_DEFAULT_INDEX", "SSL_CERT_FILE"}
+	for _, name := range append([]string{"OPENROUTER_API_KEY", "PYTHONPATH", "VIRTUAL_ENV"}, networkNames...) {
+		t.Setenv(name, "https://user:password@example")
+	}
+	t.Setenv("HOME", "/home/me")
+	t.Setenv("SYSTEMROOT", `C:\Windows`)
+
+	pythonConfig, err := config.LoadPythonConfig()
+
+	if err != nil {
+		t.Fatalf("expected no error, got %v", err)
+	}
+	joined := "\n" + strings.Join(pythonConfig.StartEnvironment, "\n") + "\n"
+	if strings.Contains(joined, "password") || strings.Contains(joined, "PYTHONDONTWRITEBYTECODE") {
+		t.Errorf("the short start gets %q, want no network setting and no key", joined)
+	}
+	for _, want := range []string{"HOME=/home/me", `SYSTEMROOT=C:\Windows`} {
+		if !strings.Contains(joined, "\n"+want+"\n") {
+			t.Errorf("the short start gets %q, want %s", joined, want)
+		}
+	}
+}

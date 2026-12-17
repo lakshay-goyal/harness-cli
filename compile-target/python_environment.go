@@ -15,6 +15,10 @@ const PythonEnvironmentFolder = ".venv"
 // failed, or Forge was stopped half way. It holds the packages that were installed.
 const pythonReadyMarkFile = "forge-ready.txt"
 
+// pythonOwnerMarkFile is written into every environment folder that Forge may empty: it made that folder, or a person
+// said yes to emptying it. It is there also while an install runs and after one that failed.
+const pythonOwnerMarkFile = "forge-made.txt"
+
 // CrewAIStorageFolder is the folder of a CrewAI export that CrewAI writes its own files into. Without it CrewAI
 // writes into the user's home folder (D87).
 const CrewAIStorageFolder = ".crewai"
@@ -69,6 +73,11 @@ func PythonEnvironmentProgramOf(framework string) string {
 // PythonReadyMarkOf is the ready mark of a framework's environment, relative to the project folder.
 func PythonReadyMarkOf(framework string) string {
 	return PythonEnvironmentDirectoryOf(framework) + "/" + pythonReadyMarkFile
+}
+
+// PythonOwnerMarkOf is the owner mark of a framework's environment, relative to the project folder.
+func PythonOwnerMarkOf(framework string) string {
+	return PythonEnvironmentDirectoryOf(framework) + "/" + pythonOwnerMarkFile
 }
 
 // WithoutForeignPythonVariables returns the environment without PYTHONPATH and VIRTUAL_ENV. It never returns nil,

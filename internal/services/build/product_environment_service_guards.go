@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"path"
+	"strconv"
 	"strings"
 
 	compiletarget "harness_cli/compile-target"
@@ -50,6 +51,45 @@ func (service *productEnvironmentService) guardLaterInstallUsesNoLink(ctx contex
 	return service.guardInstallUsesNoLink(run, environment.Reason)
 }
 
+// folderIsForges reports whether an install may empty the environment folder: it is not there, Forge made it, or a
+// person said yes to emptying it.
+func (service *productEnvironmentService) folderIsForges(framework string) (bool, error) {
+	ownMarks := []string{compiletarget.PythonOwnerMarkOf(framework), compiletarget.PythonReadyMarkOf(framework)}
+	hasMark, err := service.hasAnyPath(framework, ownMarks)
+	if err != nil || hasMark {
+		return hasMark, err
+	}
+	// A store in memory knows files and no folders, so the python counts too.
+	folderPaths := []string{compiletarget.PythonEnvironmentDirectoryOf(framework), compiletarget.PythonEnvironmentProgramOf(framework)}
+	isThere, err := service.hasAnyPath(framework, folderPaths)
+	return !isThere, err
+}
+
+// hasAnyPath reports whether one of the paths is in the project.
+func (service *productEnvironmentService) hasAnyPath(framework string, paths []string) (bool, error) {
+	for _, path := range paths {
+		isThere, err := service.dependencies.ProjectStore.FileExists(path)
+		if err != nil {
+			return false, builderrors.NewErrPythonEnvironmentFailed(framework, pythonEnvironmentLookupStep, err.Error(), err)
+		}
+		if isThere {
+			return true, nil
+		}
+	}
+	return false, nil
+}
+
+// guardFolderMayBeEmptied is the last look before an install empties the folder. The person may have made one while the
+// question was open.
+func (service *productEnvironmentService) guardFolderMayBeEmptied(framework string) error {
+	isForges, err := service.folderIsForges(framework)
+	if err != nil || isForges {
+		return err
+	}
+	service.dependencies.Logger.Warn("python environment not installed: Forge did not make its folder", "framework", framework)
+	return builderrors.NewErrPythonEnvironmentNotForges(framework, compiletarget.PythonEnvironmentDirectoryOf(framework))
+}
+
 // canDownloadPython reports whether the only problem is a missing Python that uv can download. A
 // FORGE_PYTHON_COMMAND that does not fit, or a computer without uv, needs the user.
 func canDownloadPython(err error) bool {
@@ -60,6 +100,16 @@ func canDownloadPython(err error) bool {
 // isConfirmYes reports whether an answer is exactly yes.
 func isConfirmYes(values []string) bool {
 	return len(values) == 1 && values[0] == sharedmodels.ConfirmAnswerYes
+}
+
+// packagesNotAddedError is the failed step of a repair that kept the folder. A stop comes back unchanged.
+func packagesNotAddedError(run productEnvironmentRun, err error) error {
+	var failedError *builderrors.ErrPythonEnvironmentFailed
+	if !errors.As(err, &failedError) {
+		return err
+	}
+	return builderrors.NewErrPythonPackagesNotAdded(run.framework, compiletarget.PythonEnvironmentDirectoryOf(run.framework),
+		failedError.Detail, failedError.Err)
 }
 
 // environmentStepError is nil when the program exited with 0. A cancelled build comes back as the context's error.
@@ -91,19 +141,34 @@ func endOfOutput(result types.ProcessResult) string {
 }
 
 // pythonEnvironmentQuestion is the one question before anything is installed. Its default is no.
-func pythonEnvironmentQuestion(run productEnvironmentRun) sharedmodels.Question {
+func pythonEnvironmentQuestion(run productEnvironmentRun) (sharedmodels.Question, error) {
+	megabytes, err := installSizeOf(run)
+	if err != nil {
+		return sharedmodels.Question{}, err
+	}
+	size := ""
+	if megabytes > 0 {
+		size = " (about " + strconv.Itoa(megabytes) + " MB)"
+	}
 	why := pythonEnvironmentQuestionWhy + strings.Join(run.packages, ", ")
 	if len(run.packages) == 0 {
 		why = pythonEnvironmentQuestionNoPackages
 	}
 	return sharedmodels.Question{
 		ID: pythonEnvironmentQuestionPrefix + run.framework,
-		Text: pythonEnvironmentQuestionStart + run.framework + pythonEnvironmentQuestionMiddle +
+		Text: pythonEnvironmentQuestionStart + run.framework + size + pythonEnvironmentQuestionMiddle +
 			compiletarget.PythonEnvironmentDirectoryOf(run.framework) + pythonEnvironmentQuestionEnd,
 		Kind:    sharedmodels.QuestionKindConfirm,
 		Default: sharedmodels.ConfirmAnswerNo,
 		Why:     why,
-	}
+	}, nil
+}
+
+// pythonFolderQuestion is the same question for a folder that Forge did not make. It says first what gets lost.
+func pythonFolderQuestion(run productEnvironmentRun) (sharedmodels.Question, error) {
+	question, err := pythonEnvironmentQuestion(run)
+	question.Text = compiletarget.PythonEnvironmentDirectoryOf(run.framework) + pythonFolderQuestionStart + question.Text
+	return question, err
 }
 
 // readyMarkText lists the installed packages, so new pins in a later Forge make the environment again.

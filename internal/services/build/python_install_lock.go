@@ -17,6 +17,9 @@ const installLockLimit = pythonEnvironmentCreateTimeout + 2*pythonEnvironmentIns
 
 const pythonEnvironmentLockStep = "lock the install"
 
+// installLockTakeoverSuffix names the file beside the lock that guards a takeover (RunLock.ReplaceStale).
+const installLockTakeoverSuffix = ".takeover"
+
 // installLockContent is what the lock file of an install holds.
 type installLockContent struct {
 	ProcessID int       `json:"process_id"`
@@ -56,7 +59,7 @@ func (service *productEnvironmentService) takeInstallLock(framework string) ([]b
 		return nil, installLockError(framework, err)
 	}
 	if !isTaken {
-		return nil, builderrors.NewErrPythonInstallRunning(framework, holderProcessID)
+		return nil, builderrors.NewErrPythonInstallLockLeft(framework, holderProcessID, service.dependencies.InstallLockFile+installLockTakeoverSuffix)
 	}
 	service.dependencies.Logger.Warn("took over the lock of an install that was killed", "framework", framework, "process_id", holderProcessID)
 	return content, nil

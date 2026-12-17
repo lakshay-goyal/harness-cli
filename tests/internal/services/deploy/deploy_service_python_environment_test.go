@@ -10,6 +10,7 @@ import (
 	"testing"
 
 	"harness_cli/internal/apperrors/deployerrors"
+	"harness_cli/internal/apperrors/sharederrors"
 	"harness_cli/internal/models/deploymodels"
 	"harness_cli/internal/testutil"
 	"harness_cli/internal/types"
@@ -444,5 +445,78 @@ func TestRunWhoseSavedPythonIsGoneNamesPython(t *testing.T) {
 	var dependencyError *deployerrors.ErrDeployDependencyUnavailable
 	if !errors.As(err, &dependencyError) || !strings.Contains(err.Error(), `"python" is unavailable: cannot be started`) {
 		t.Errorf("err = %v, want python cannot be started", err)
+	}
+}
+
+// newWaitingPythonRunFixture is a CrewAI product whose run waits for an answer, and whose Python broke meanwhile.
+func newWaitingPythonRunFixture(t *testing.T) *deployServiceFixture {
+	t.Helper()
+
+	fixture := deployWaitingRunFixture(t)
+	writeDeploymentWithPythonPath(t, fixture, "crewai", pythonEnvironmentPathOf("crewai"))
+	fixture.environmentChecker = &testutil.FakeProductEnvironmentService{Checked: types.ProductEnvironment{Status: types.ProductEnvironmentNotReady, Reason: "pydantic is not installed"}}
+	fixture.clock.now = deployTestMonday
+	return fixture
+}
+
+// F12: a reject needs no working Python. The answer is saved, and the person reads that the product cannot go on after
+// it and what repairs it.
+func TestARejectIsSavedWhenThePythonIsBroken(t *testing.T) {
+	fixture := newWaitingPythonRunFixture(t)
+	decision := deployApproveDecision()
+	decision.Decision = deploymodels.ApprovalStatusRejected
+	decision.Reason = "bad tone"
+
+	outcome, err := fixture.build().DecideRun(context.Background(), decision)
+
+	if err != nil || outcome.Status != deploymodels.RunStatusFailed {
+		t.Fatalf("outcome = %+v, err = %v; want the rejected run ended", outcome, err)
+	}
+	if entry := fixture.approvalEntry(t, deployTestRunID, "approve"); entry.Status != deploymodels.ApprovalStatusRejected || entry.Reason != "bad tone" {
+		t.Errorf("approval = %+v, want the saved reject with its reason", entry)
+	}
+	for _, want := range []string{"the reject is saved", "pydantic is not installed", "forge update --reinstall"} {
+		if !strings.Contains(outcome.Warning, want) {
+			t.Errorf("warning = %q, want %q in it", outcome.Warning, want)
+		}
+	}
+	if len(fixture.pythonRunner.requests) != 0 {
+		t.Errorf("started %+v, want nothing started", fixture.pythonRunner.requests)
+	}
+	if entries := fixture.indexEntries(t); entries[len(entries)-1].Status != deploymodels.RunStatusFailed {
+		t.Errorf("run index = %+v, want the run ended as failed", entries)
+	}
+	deployRequireLockReleased(t, fixture)
+}
+
+// F12: an approval starts the product, so it is still refused before it is saved.
+func TestAnApprovalIsRefusedWhenThePythonIsBroken(t *testing.T) {
+	fixture := newWaitingPythonRunFixture(t)
+
+	_, err := fixture.build().DecideRun(context.Background(), deployApproveDecision())
+
+	if sharederrors.ExitCodeFor(err) != sharederrors.ExitCodeDependencyUnavailable || !strings.Contains(err.Error(), "forge update --reinstall") {
+		t.Errorf("err = %v, want exit 9 and the repair", err)
+	}
+	if entry := fixture.approvalEntry(t, deployTestRunID, "approve"); entry.Status != deploymodels.ApprovalStatusPending {
+		t.Errorf("approval = %+v, want it still pending", entry)
+	}
+}
+
+// F16: a FORGE_PYTHON_COMMAND that is relative to the current folder is kept with its full path, because the scheduler
+// starts the product from another folder.
+func TestKeepDeployedPythonSavesAFullPath(t *testing.T) {
+	fixture := newDeployServiceFixture(t)
+	writeDeploymentWithPythonPath(t, fixture, "crewai", "")
+	fixture.processRunner.paths["python3"] = "./env/bin/python"
+	wantPath, err := filepath.Abs("env/bin/python")
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	keptPython, err := fixture.build().KeepDeployedPython(context.Background())
+
+	if err != nil || keptPython != wantPath {
+		t.Errorf("kept %q, err = %v; want %s", keptPython, err, wantPath)
 	}
 }
