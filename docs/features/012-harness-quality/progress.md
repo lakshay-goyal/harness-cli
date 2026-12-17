@@ -96,3 +96,4 @@ Live spend running total: see the last line that says `live spend`.
 - 2026-12-17 · coordinator · slice 1c · review findings closed at 08d38abb: 1C-1 needed no new code (D113), one Go test and one TypeScript test added, both red without the rule; make test-sidecars exit 0; goes into slice 2a
 - 2026-12-17 · coordinator · slice 6 · first code review started at 17c32e86, next to the third validation
 - 2026-12-17 · coordinator · slice 2a · second validation at ee52a965: 0 blockers, 0 majors, 4 minors; S08-015, S08-016 and S08-020 pass now; slice 1c merged in (b4da70df); the major and the minors of the review go to its agent (D112, D114). The validator could not delete its own scratch folders v2b-* (blocked by a hook); they stay for the owner
+- 2026-12-17 · coordinator · slice 6 · code review round 1 at 17c32e86: 1 blocker, 3 majors, 13 minors (D115); sent to its agent together with the third validation. No python link was left in ~/.local/bin of this machine
