@@ -67,11 +67,87 @@ export function buildAskedPayload(human: NodeDefinition, humanInputs: Record<str
         notKnownYet.push(`${write.id}.${inputName}`);
         continue;
       }
-      const isNameFree = !Object.hasOwn(payload, inputName) || canonicalJson(payload[inputName]) === canonicalJson(known.value);
-      payload[isNameFree ? inputName : `${write.id}.${inputName}`] = known.value;
+      addPayloadValue(payload, write.id, inputName, known.value);
+    }
+    if (write.block !== undefined && isJsonObject(write.settings)) {
+      for (const settingName of Object.keys(write.settings).sort()) {
+        const resolved = resolveBlockSetting(write.settings[settingName], outputs);
+        if (resolved === missingBlockSetting) {
+          notKnownYet.push(`${write.id}.${settingName}`);
+          continue;
+        }
+        addPayloadValue(payload, write.id, settingName, resolved);
+      }
     }
   }
   return { payload, notKnownYet };
+}
+
+const missingBlockSetting = Symbol("missingBlockSetting");
+
+// addPayloadValue stores one approved value under its own name when free, else under <write>.<name>.
+function addPayloadValue(payload: Record<string, unknown>, writeId: string, name: string, value: unknown): void {
+  const isNameFree = !Object.hasOwn(payload, name) || canonicalJson(payload[name]) === canonicalJson(value);
+  payload[isNameFree ? name : `${writeId}.${name}`] = value;
+}
+
+// resolveBlockSetting resolves one block setting runtime form against earlier outputs, or reports it missing.
+function resolveBlockSetting(value: unknown, outputs: Map<string, unknown>): unknown {
+  if (Array.isArray(value)) {
+    const resolvedParts: unknown[] = [];
+    for (const part of value) {
+      const resolved = resolveBlockSetting(part, outputs);
+      if (resolved === missingBlockSetting) {
+        return missingBlockSetting;
+      }
+      resolvedParts.push(resolved);
+    }
+    return resolvedParts;
+  }
+  if (isJsonObject(value)) {
+    const binding = value.$node_binding ?? value.$python_binding;
+    if (typeof binding === "string") {
+      return readBlockBinding(String(binding), outputs);
+    }
+    const template = value.$node_template ?? value.$python_template;
+    if (Array.isArray(template)) {
+      let text = "";
+      for (const part of template) {
+        const resolved = resolveBlockSetting(part, outputs);
+        if (resolved === missingBlockSetting) {
+          return missingBlockSetting;
+        }
+        text += typeof resolved === "string" ? resolved : canonicalJson(resolved);
+      }
+      return text;
+    }
+    const resolvedObject: Record<string, unknown> = {};
+    for (const [key, child] of Object.entries(value)) {
+      const resolved = resolveBlockSetting(child, outputs);
+      if (resolved === missingBlockSetting) {
+        return missingBlockSetting;
+      }
+      resolvedObject[key] = resolved;
+    }
+    return resolvedObject;
+  }
+  return value;
+}
+
+function readBlockBinding(binding: string, outputs: Map<string, unknown>): unknown {
+  const parts = binding.split(".");
+  const nodeId = parts[0];
+  if (!outputs.has(nodeId)) {
+    return missingBlockSetting;
+  }
+  let current: unknown = outputs.get(nodeId);
+  for (const field of parts.slice(2)) {
+    if (!isJsonObject(current) || !Object.hasOwn(current, field)) {
+      return missingBlockSetting;
+    }
+    current = current[field];
+  }
+  return current;
 }
 
 // readKnownBinding returns the value of an input, or undefined when the step that makes it has not run yet.

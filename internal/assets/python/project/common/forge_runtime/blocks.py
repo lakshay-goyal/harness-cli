@@ -10,11 +10,12 @@ import json
 import os
 import re
 import socket
+import threading
+import time
 import urllib.error
 import urllib.parse
 import urllib.request
 
-from .approvals import approval_file_path, check_approval, request_approval
 from .errors import WorkflowError
 from .files import format_time, parse_time
 from .llm_client import LlmRequest
@@ -44,7 +45,7 @@ def resolve_settings(value, context):
             return read_bound_value(binding, context)
         template = value.get("$python_template", value.get("$node_template"))
         if isinstance(template, list):
-            return "".join(_text(resolve_settings(part, context)) for part in template)
+            return "".join(_binding_template_text(resolve_settings(part, context)) for part in template)
         return {key: resolve_settings(child, context) for key, child in value.items()}
     return value
 
@@ -57,6 +58,12 @@ def _text(value):
     if isinstance(value, bool):
         return "True" if value else "False"
     return str(value)
+
+
+def _binding_template_text(value):
+    if isinstance(value, str):
+        return value
+    return _canonical_item(value)
 
 
 def read_bound_value(binding, context):
@@ -140,21 +147,30 @@ def _run_trigger_schedule(settings, context):
 # ---------------------------------------------------------------------------
 
 def _is_local_hostname(hostname):
-    host = (hostname or "").lower().strip("[]")
-    if host == "" or host == "localhost" or host.endswith(".localhost") or host.endswith(".local"):
+    host = (hostname or "").lower().strip("[]").rstrip(".")
+    if host == "" or host in ("localhost", "ip6-localhost", "ip6-loopback") or host.endswith(".localhost") or host.endswith(".local") or host.endswith(".localdomain"):
         return True
     try:
         address = ipaddress.ip_address(host)
     except ValueError:
+        if re.fullmatch(r"\d+(\.\d+){0,3}", host) or host.startswith("0x"):
+            return True
         return False
-    if address.is_loopback or address.is_private or address.is_link_local or address.is_unspecified or address.is_multicast:
-        return True
-    return isinstance(address, ipaddress.IPv6Address) and address.is_reserved
+    if isinstance(address, ipaddress.IPv6Address) and address.ipv4_mapped is not None:
+        return _is_local_hostname(str(address.ipv4_mapped))
+    return (
+        address.is_loopback
+        or address.is_private
+        or address.is_link_local
+        or address.is_unspecified
+        or address.is_multicast
+        or address.is_reserved
+    )
 
 
 def guard_safe_url(url_text, node_id):
     parsed = urllib.parse.urlsplit(url_text)
-    if parsed.scheme not in ("http", "https") or not parsed.hostname:
+    if parsed.scheme not in ("http", "https") or not parsed.hostname or parsed.username or parsed.password:
         raise _error("unsafe_url", node_id, "url must be an http or https URL")
     if _is_local_hostname(parsed.hostname):
         raise _error("unsafe_url", node_id, "url must not point to a local or private address")
@@ -168,45 +184,146 @@ def _response_headers(headers):
     return normalized
 
 
+class _NoRedirect(urllib.request.HTTPRedirectHandler):
+    def redirect_request(self, req, fp, code, msg, headers, newurl):
+        return None
+
+
+def _resolve_addresses(hostname, context):
+    host = hostname.strip("[]")
+    try:
+        ipaddress.ip_address(host)
+        return [host]
+    except ValueError:
+        pass
+    resolver = getattr(context, "resolve_host", None)
+    if resolver is not None:
+        return [str(address) for address in (resolver(host) or [])]
+    if getattr(context, "fetch_text", None) is not None:
+        return []
+    try:
+        return [info[4][0] for info in socket.getaddrinfo(host, None)]
+    except OSError as cause:
+        raise _error("fetch_failed", getattr(context, "node_id", DEFAULT_NODE_ID), f"could not resolve {host}: {cause}") from cause
+
+
+def _guard_resolved_url(url_text, context, node_id):
+    parsed = guard_safe_url(url_text, node_id)
+    for address in _resolve_addresses(parsed.hostname, context):
+        if _is_local_hostname(address):
+            raise _error("unsafe_url", node_id, "url resolves to a local or private address")
+
+
+def _call_with_timeout(operation, timeout_seconds, node_id):
+    outcome = {}
+
+    def worker():
+        try:
+            outcome["value"] = operation()
+        except BaseException as cause:  # noqa: BLE001 - passed to the caller
+            outcome["error"] = cause
+
+    thread = threading.Thread(target=worker, daemon=True)
+    thread.start()
+    thread.join(timeout_seconds)
+    if thread.is_alive():
+        raise _error("timeout", node_id, f"reading took longer than {timeout_seconds} seconds")
+    if "error" in outcome:
+        cause = outcome["error"]
+        if isinstance(cause, (TimeoutError, socket.timeout)):
+            raise _error("timeout", node_id, f"reading took longer than {timeout_seconds} seconds") from cause
+        raise cause
+    return outcome.get("value")
+
+
+def _redirect_location(headers):
+    for key, value in headers.items():
+        if str(key).lower() == "location":
+            return str(value)
+    return None
+
+
+def _fetch_one_hop(url_text, method, headers, body, timeout_seconds, max_bytes, context, node_id):
+    fetch_text = getattr(context, "fetch_text", None)
+    if fetch_text is not None:
+        try:
+            response = _call_with_timeout(
+                lambda: fetch_text(url_text, {"timeout_seconds": timeout_seconds, "max_bytes": max_bytes, "method": method, "headers": headers, "body": body}),
+                timeout_seconds,
+                node_id,
+            )
+        except Exception as cause:
+            if getattr(cause, "code", None) == "timeout":
+                raise
+            if isinstance(cause, (TimeoutError, socket.timeout)):
+                raise _error("timeout", node_id, f"reading took longer than {timeout_seconds} seconds") from cause
+            raise _error("fetch_failed", node_id, f"could not read {url_text}: {cause}") from cause
+        body_text = response.get("body") if isinstance(response, dict) else ""
+        if not isinstance(body_text, str):
+            body_text = str(body_text or "")
+        raw_headers = response.get("headers") if isinstance(response, dict) and isinstance(response.get("headers"), dict) else {}
+        return {
+            "status": int(response.get("status", 200)) if isinstance(response, dict) else 200,
+            "headers": _response_headers(raw_headers),
+            "body": body_text,
+        }
+    request = urllib.request.Request(url_text, data=(body.encode("utf-8") if body is not None else None), headers=headers, method=method)
+    opener = urllib.request.build_opener(_NoRedirect())
+    try:
+        with opener.open(request, timeout=timeout_seconds) as opened:
+            status = opened.status
+            raw_headers = dict(opened.headers.items())
+            data = opened.read(max_bytes + 1)
+    except urllib.error.HTTPError as cause:
+        status = cause.code
+        raw_headers = dict(cause.headers.items()) if cause.headers else {}
+        try:
+            data = cause.read(max_bytes + 1)
+        except Exception:
+            data = b""
+    except (TimeoutError, socket.timeout) as cause:
+        raise _error("timeout", node_id, f"reading took longer than {timeout_seconds} seconds") from cause
+    except urllib.error.URLError as cause:
+        if isinstance(cause.reason, (TimeoutError, socket.timeout)):
+            raise _error("timeout", node_id, f"reading took longer than {timeout_seconds} seconds") from cause
+        raise _error("fetch_failed", node_id, f"could not read {url_text}: {cause}") from cause
+    except Exception as cause:
+        raise _error("fetch_failed", node_id, f"could not read {url_text}: {cause}") from cause
+    if len(data) > max_bytes:
+        raise _error("response_too_large", node_id, f"response from {url_text} is larger than {max_bytes} bytes")
+    return {"status": status, "headers": _response_headers(raw_headers), "body": data.decode("utf-8", errors="replace")}
+
+
 def _safe_fetch(url_text, settings, context, node_id, method, headers, body):
     guard_safe_url(url_text, node_id)
     timeout_seconds = _number_setting(settings, "timeout_seconds", DEFAULT_TIMEOUT_SECONDS)
     max_bytes = int(_number_setting(settings, "max_bytes", DEFAULT_MAX_BYTES))
-    fetch_text = getattr(context, "fetch_text", None)
-    if fetch_text is not None:
-        try:
-            response = fetch_text(url_text, {"timeout_seconds": timeout_seconds, "max_bytes": max_bytes, "method": method, "headers": headers, "body": body})
-        except Exception as cause:
-            raise _error("fetch_failed", node_id, f"could not read {url_text}: {cause}") from cause
-    else:
-        request = urllib.request.Request(url_text, data=(body.encode("utf-8") if body is not None else None), headers=headers, method=method)
-        try:
-            with urllib.request.urlopen(request, timeout=timeout_seconds) as opened:
-                status = opened.status
-                raw_headers = dict(opened.headers.items())
-                data = opened.read(max_bytes + 1)
-        except urllib.error.HTTPError as cause:
-            status = cause.code
-            raw_headers = dict(cause.headers.items()) if cause.headers else {}
-            data = cause.read(max_bytes + 1)
-        except Exception as cause:
-            raise _error("fetch_failed", node_id, f"could not read {url_text}: {cause}") from cause
-        if len(data) > max_bytes:
-            raise _error("response_too_large", node_id, f"response from {url_text} is larger than {max_bytes} bytes")
-        response = {"status": status, "headers": raw_headers, "body": data.decode("utf-8", errors="replace")}
-    response_body = response.get("body") if isinstance(response, dict) else ""
-    if not isinstance(response_body, str):
-        response_body = str(response_body or "")
-    if len(response_body.encode("utf-8")) > max_bytes:
-        raise _error("response_too_large", node_id, f"response from {url_text} is larger than {max_bytes} bytes")
-    if re.search(r"<!doctype", response_body, re.IGNORECASE):
-        raise _error("doctype_refused", node_id, "XML with a DOCTYPE is not accepted")
-    response_headers_raw = response.get("headers") if isinstance(response, dict) and isinstance(response.get("headers"), dict) else {}
-    return {
-        "status": int(response.get("status", 200)) if isinstance(response, dict) else 200,
-        "headers": _response_headers(response_headers_raw),
-        "body": response_body,
-    }
+    current_url = url_text
+    current_method = method
+    current_body = body
+    for redirects in range(6):
+        _guard_resolved_url(current_url, context, node_id)
+        response = _fetch_one_hop(current_url, current_method, headers, current_body, timeout_seconds, max_bytes, context, node_id)
+        if response["status"] in (301, 302, 303, 307, 308):
+            location = _redirect_location(response["headers"])
+            if location:
+                if redirects == 5:
+                    raise _error("fetch_failed", node_id, "too many redirects")
+                current_url = urllib.parse.urljoin(current_url, location)
+                if response["status"] == 303 or (response["status"] in (301, 302) and current_method == "POST"):
+                    current_method = "GET"
+                    current_body = None
+                continue
+        if len(response["body"].encode("utf-8")) > max_bytes:
+            raise _error("response_too_large", node_id, f"response from {current_url} is larger than {max_bytes} bytes")
+        if re.search(r"<!doctype", response["body"], re.IGNORECASE):
+            raise _error("doctype_refused", node_id, "XML with a DOCTYPE is not accepted")
+        return {
+            "status": response["status"],
+            "headers": _response_headers(response["headers"]),
+            "body": response["body"],
+        }
+    raise _error("fetch_failed", node_id, "too many redirects")
 
 
 def _run_http_read(settings, context, node_id):
@@ -447,6 +564,11 @@ def _run_list_new_only(settings, inputs, context, node_id):
     return {"items": new_items, "seen_keys": keys}
 
 
+def commit_pending_seen(context):
+    """Commits pending new_only keys after a successful email send."""
+    _commit_pending_seen(context)
+
+
 def _commit_pending_seen(context):
     folder = _state_path(context)
     if not os.path.isdir(folder):
@@ -486,17 +608,10 @@ def _run_email_send(settings, context, node_id):
     to = str(settings.get("to", ""))
     subject = str(settings.get("subject", ""))
     body = str(settings.get("body", ""))
-    connectors = getattr(context, "connectors", None)
-    if connectors is None:
-        raise _error("connector_not_configured", node_id, "email.send needs the gmail connector")
-    try:
-        connector = connectors.get("gmail")
-    except Exception as cause:
-        raise _error("connector_not_configured", node_id, f"gmail connector failed: {cause}") from cause
-    try:
-        result = connector.call("send", {"to": to, "subject": subject, "body": body})
-    except Exception as cause:
-        raise _error("send_failed", node_id, f"gmail send failed: {cause}") from cause
+    write_email = getattr(context, "write_email", None)
+    if write_email is None:
+        raise _error("connector_not_configured", node_id, "email.send needs the engine write helper")
+    result = write_email({"to": to, "subject": subject, "body": body})
     _commit_pending_seen(context)
     output = {"sent": True, "to": to, "subject": subject}
     if isinstance(result, dict) and isinstance(result.get("message_id"), str):
@@ -505,43 +620,14 @@ def _run_email_send(settings, context, node_id):
 
 
 # ---------------------------------------------------------------------------
-# approval.ask
+# approval.ask: routed through the engine's human node helper
 # ---------------------------------------------------------------------------
 
-def _parse_duration_milliseconds(text):
-    if not isinstance(text, str) or _DURATION_PATTERN.match(text.strip()) is None:
-        return -1
-    total = 0.0
-    for amount, unit in _DURATION_PART.findall(text.strip()):
-        total += float(amount) * _UNIT_MILLISECONDS[unit]
-    return int(round(total))
-
-
 def _run_approval_ask(settings, inputs, context, node_id):
-    channel = str(settings.get("channel", ""))
-    message = settings.get("message")
-    summary = message if isinstance(message, str) and message.strip() else f"approve what node {node_id} passes on"
-    timeout_text = settings.get("timeout") if isinstance(settings.get("timeout"), str) and settings.get("timeout").strip() else "24h"
-    timeout_milliseconds = _parse_duration_milliseconds(timeout_text)
-    if timeout_milliseconds <= 0:
-        raise _error("invalid_settings", node_id, "approval timeout must be a duration such as 30m or 24h")
-    decide = getattr(context, "decide_approval", None)
-    if decide is not None:
-        decision = decide({"nodeId": node_id, "summary": summary}) if callable(decide) else decide
-        if decision == "approved":
-            return {"approved": True, "decided_by": "person"}
-        raise _error("approval_rejected", node_id, f"node {node_id} was not approved ({decision})")
-    run_id = getattr(context, "run_id", DEFAULT_RUN_ID) or DEFAULT_RUN_ID
-    clock = getattr(context, "clock", None)
-    path = approval_file_path(getattr(context, "state_directory", None) or ".forge", run_id)
-    entry = check_approval(path, node_id, clock)
-    if entry is None:
-        request_approval(path, run_id, node_id, channel, summary, inputs, timeout_milliseconds, clock)
-    if entry is None or entry["status"] == "pending":
-        raise _error("awaiting_approval", node_id, f"node {node_id} is waiting for approval")
-    if entry["status"] != "approved":
-        raise _error("approval_rejected", node_id, f"node {node_id} was not approved ({entry['status']})")
-    return {"approved": True, "decided_by": entry.get("decided_by") or "person"}
+    ask_approval = getattr(context, "ask_approval", None)
+    if ask_approval is None:
+        raise _error("approval_not_configured", node_id, "approval.ask needs the engine approval helper")
+    return ask_approval(settings, inputs)
 
 
 # ---------------------------------------------------------------------------

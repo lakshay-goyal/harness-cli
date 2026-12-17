@@ -2,9 +2,11 @@ package blocks_test
 
 import (
 	"bytes"
+	"encoding/json"
 	"errors"
 	"strings"
 	"testing"
+	"testing/fstest"
 
 	agentsdk "harness_cli/compile-target/agent-sdk"
 	"harness_cli/compile-target/blocks"
@@ -383,6 +385,305 @@ func TestEveryBlockHasAWriterOrAnExplicitNotYetForEachFramework(t *testing.T) {
 			output := blocks.NewProductOutput(runtimeName)
 			if err := writer.Write(step, output); err != nil {
 				t.Errorf("block %s for %s failed: %v", blockName, framework, err)
+			}
+		}
+	}
+}
+
+// M1: an unknown setting is refused when the block schema closes its object.
+func TestBlockSettingsRefuseUnknownSettings(t *testing.T) {
+	catalogue, err := definitions.DefaultBlockCatalogue()
+	if err != nil {
+		t.Fatal(err)
+	}
+	settings := map[string]any{"to": "news@example.com", "subject": "News", "body": "Hello", "extra": "nope"}
+	problems := catalogue.ValidateSettings("email.send", settings)
+	found := false
+	for _, problem := range problems {
+		if problem.Setting == "extra" && strings.Contains(problem.Reason, "not a setting") {
+			found = true
+		}
+	}
+	if !found {
+		t.Fatalf("expected unknown setting extra refused, got %+v", problems)
+	}
+}
+
+// M2: flow.condition declares and requires both branch targets, and every block's example_settings is valid.
+func TestFlowConditionSchemaAndAllExampleSettingsAreValid(t *testing.T) {
+	catalogue, err := definitions.DefaultBlockCatalogue()
+	if err != nil {
+		t.Fatal(err)
+	}
+	definition, found := catalogue.Definition("flow.condition")
+	if !found {
+		t.Fatal("missing flow.condition")
+	}
+	properties, _ := definition.Settings["properties"].(map[string]any)
+	for _, name := range []string{"true_node", "false_node"} {
+		if _, present := properties[name]; !present {
+			t.Errorf("flow.condition schema misses %s", name)
+		}
+	}
+	required, _ := definition.Settings["required"].([]any)
+	requiredNames := []string{}
+	for _, entry := range required {
+		requiredNames = append(requiredNames, entry.(string))
+	}
+	for _, name := range []string{"true_node", "false_node"} {
+		if !contains(requiredNames, name) {
+			t.Errorf("flow.condition schema does not require %s", name)
+		}
+	}
+}
+
+// M2: the catalogue loader validates every example_settings and refuses a bad one.
+func TestBlockCatalogueRefusesBadExampleSettings(t *testing.T) {
+	files := fstest.MapFS{
+		"blocks/demo/block.json": {Data: []byte(`{"block":"demo","kind":"transform","effects":"none","says":"Demo.","settings":{"type":"object","additionalProperties":false,"required":["needed"],"properties":{"needed":{"type":"string"}}},"out":{"type":"object"},"example_settings":{},"example_out":{},"writers":["node"]}`)},
+		"blocks/demo/node.ts":    {Data: []byte("// node")},
+		"blocks/demo/python.py":  {Data: []byte("# python")},
+		"blocks/demo/cases.json": {Data: []byte(`{"block":"demo","cases":[{"name":"x"}]}`)},
+	}
+	_, err := definitions.LoadBlockCatalogue(files)
+	var invalid *builderrors.ErrBlockCatalogueInvalid
+	if !errors.As(err, &invalid) || !strings.Contains(err.Error(), "example_settings") {
+		t.Fatalf("expected ErrBlockCatalogueInvalid naming example_settings, got %v", err)
+	}
+}
+
+// M4: safe-reading URLs are validated for every framework, including n8n, and n8n keeps explicit safe limits.
+func TestSafeReadingBlocksRefuseUnsafeURLsAndEmitLimitsForN8n(t *testing.T) {
+	catalogue, err := definitions.DefaultBlockCatalogue()
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, badURL := range []string{"http://127.0.0.1/rss", "https://localhost:8443/rss", "http://localhost./rss", "http://127.1/rss", "http://10.0.0.5/rss", "http://192.168.1.2/rss", "http://169.254.169.254/rss", "http://[::1]/rss", "http://[::ffff:127.0.0.1]/rss", "http://[::ffff:192.168.1.1]/rss", "ftp://example.com/rss"} {
+		for _, blockName := range []string{"feed.read", "http.read"} {
+			if problems := catalogue.ValidateSettings(blockName, map[string]any{"url": badURL}); len(problems) == 0 {
+				t.Errorf("%s accepted unsafe URL %s", blockName, badURL)
+			}
+		}
+	}
+	writer, err := blocks.NewWriter("n8n")
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, blockName := range []string{"feed.read", "http.read"} {
+		definition, _ := catalogue.Definition(blockName)
+		step := blocks.BlockStep{
+			Spec:      &designmodels.WorkflowSpec{Version: 1, ID: "demo"},
+			Node:      designmodels.SpecNode{ID: "read", Kind: definition.Kind, Block: blockName, Settings: map[string]any{"url": "https://example.com/rss"}},
+			Framework: "n8n",
+		}
+		output := blocks.NewProductOutput("n8n")
+		if err := writer.Write(step, output); err != nil {
+			t.Fatalf("n8n %s: %v", blockName, err)
+		}
+		options, ok := output.N8nNodes[0].Main.Parameters["options"].(map[string]any)
+		if !ok || options["timeout"] == nil || options["maxBytes"] == nil || options["refuseDoctype"] != true {
+			t.Errorf("%s n8n options missing safe limits: %+v", blockName, output.N8nNodes[0].Main.Parameters)
+		}
+		unsafe := step
+		unsafe.Node.Settings = map[string]any{"url": "http://127.0.0.1/rss"}
+		if err := writer.Write(unsafe, blocks.NewProductOutput("n8n")); err == nil {
+			t.Errorf("n8n writer accepted unsafe local URL for %s", blockName)
+		}
+	}
+}
+
+// M6/m3: n8n field and key expressions are JSON-encoded and validated; mixed conditions are refused, contains maps.
+func TestN8nConditionAndFieldKeyRules(t *testing.T) {
+	catalogue, err := definitions.DefaultBlockCatalogue()
+	if err != nil {
+		t.Fatal(err)
+	}
+	writer, err := blocks.NewWriter("n8n")
+	if err != nil {
+		t.Fatal(err)
+	}
+	flow, _ := catalogue.Definition("flow.condition")
+	spec := &designmodels.WorkflowSpec{Version: 1, ID: "demo"}
+	write := func(settings map[string]any) (blocks.N8nNodeOutput, error) {
+		output := blocks.NewProductOutput("n8n")
+		err := writer.Write(blocks.BlockStep{Spec: spec, Node: designmodels.SpecNode{ID: "cond", Kind: flow.Kind, Block: "flow.condition", Settings: settings}, Framework: "n8n"}, output)
+		if err != nil {
+			return blocks.N8nNodeOutput{}, err
+		}
+		return output.N8nNodes[0], nil
+	}
+	contains, err := write(map[string]any{"field": "title", "contains": "AI", "true_node": "send", "false_node": "skip"})
+	if err != nil {
+		t.Fatalf("contains condition: %v", err)
+	}
+	condition := contains.Main.Parameters["conditions"].(map[string]any)["conditions"].([]any)[0].(map[string]any)
+	if condition["operator"].(map[string]any)["operation"] != "contains" {
+		t.Errorf("contains condition mapped to %+v", condition)
+	}
+	if _, err := write(map[string]any{"field": "title", "equals": "x", "exists": true, "true_node": "send", "false_node": "skip"}); err == nil {
+		t.Error("mixed condition operators should be refused")
+	} else {
+		var invalid *builderrors.ErrBlockSettingsInvalid
+		if !errors.As(err, &invalid) {
+			t.Errorf("expected ErrBlockSettingsInvalid for mixed condition, got %v", err)
+		}
+	}
+	if _, err := write(map[string]any{"field": `bad"]}} injected`, "exists": true, "true_node": "send", "false_node": "skip"}); err == nil {
+		t.Error("unsafe field name should be refused")
+	}
+	newOnly, _ := catalogue.Definition("list.new_only")
+	output := blocks.NewProductOutput("n8n")
+	err = writer.Write(blocks.BlockStep{Spec: spec, Node: designmodels.SpecNode{ID: "fresh", Kind: newOnly.Kind, Block: "list.new_only", Settings: map[string]any{"key": `bad"]}}`}}, Framework: "n8n"}, output)
+	if err == nil {
+		t.Error("unsafe dedupe key should be refused")
+	} else {
+		var invalid *builderrors.ErrBlockSettingsInvalid
+		if !errors.As(err, &invalid) {
+			t.Errorf("expected ErrBlockSettingsInvalid for dedupe key, got %v", err)
+		}
+	}
+}
+
+// M5: n8n target propagates typed block writer errors instead of turning them into NeedsSetup stubs.
+func TestN8nTargetPropagatesBlockWriterErrors(t *testing.T) {
+	spec := &designmodels.WorkflowSpec{
+		Version: 1, ID: "bad-block", Intent: ".forge/intent.yaml",
+		Trigger: designmodels.SpecTrigger{Type: designmodels.SpecTriggerManual},
+		Nodes: []designmodels.SpecNode{
+			{ID: "send", Kind: designmodels.NodeKindAction, Block: "email.send", Effects: designmodels.NodeEffectExternalWrite,
+				Settings: map[string]any{"to": "news@example.com", "subject": "TODO", "body": "Hello"}},
+		},
+	}
+	target, err := n8n.NewTarget(assets.N8nNodeTypesJSON, blockTestHashSpec)
+	if err != nil {
+		t.Fatal(err)
+	}
+	_, compileErr := target.Compile(spec, intentForFramework("n8n"), storage.NewMemoryFileStore())
+	var invalid *builderrors.ErrBlockSettingsInvalid
+	if !errors.As(compileErr, &invalid) {
+		t.Fatalf("expected ErrBlockSettingsInvalid propagated from n8n writer, got %v", compileErr)
+	}
+}
+
+// m4: BlockProblems refuses instead of hiding a broken catalogue.
+func TestBlockProblemsRefusesABrokenCatalogue(t *testing.T) {
+	if problems := definitions.BlockProblemsWithCatalogue(newsEmailSpec(), "typescript", definitions.BlockCatalogue{}, errors.New("broken catalogue")); len(problems) == 0 {
+		t.Fatal("expected a refusal when the catalogue cannot load")
+	} else {
+		var invalid *builderrors.ErrBlockCatalogueInvalid
+		if !errors.As(problems[0].Refusal, &invalid) {
+			t.Fatalf("expected ErrBlockCatalogueInvalid, got %v", problems[0].Refusal)
+		}
+	}
+}
+
+// MAJOR code.custom: language must match the target runtime and writer.
+func TestCodeCustomLanguageMustMatchFramework(t *testing.T) {
+	source := "return inputs"
+	cases := []struct {
+		name      string
+		framework string
+		runtime   string
+		settings  map[string]any
+		shouldErr bool
+	}{
+		{"python source under typescript", "typescript", "node", map[string]any{"source": "def body(inputs, context):\n    return {}", "language": "python"}, true},
+		{"python source under agent-sdk", "agent-sdk", "node", map[string]any{"source": "def body(inputs, context):\n    return {}", "language": "python"}, true},
+		{"typescript source under python", "python", "python", map[string]any{"source": source, "language": "typescript"}, true},
+		{"python source under n8n", "n8n", "n8n", map[string]any{"source": "def body(inputs, context):\n    return {}", "language": "python"}, true},
+		{"typescript source under typescript", "typescript", "node", map[string]any{"source": "export async function body(inputs, context) { return inputs; }", "language": "typescript"}, false},
+		{"python source under python", "python", "python", map[string]any{"source": "def body(inputs, context):\n    return inputs\n", "language": "python"}, false},
+		{"javascript source under n8n", "n8n", "n8n", map[string]any{"source": "return items;", "language": "javascript"}, false},
+	}
+	for _, testCase := range cases {
+		t.Run(testCase.name, func(t *testing.T) {
+			writer, err := blocks.NewWriter(testCase.runtime)
+			if err != nil {
+				t.Fatal(err)
+			}
+			output := blocks.NewProductOutput(testCase.runtime)
+			step := blocks.BlockStep{
+				Spec:      &designmodels.WorkflowSpec{Version: 1, ID: "demo"},
+				Node:      designmodels.SpecNode{ID: "custom", Kind: designmodels.NodeKindTransform, Block: "code.custom", Settings: testCase.settings},
+				Framework: testCase.framework,
+			}
+			err = writer.Write(step, output)
+			if testCase.shouldErr {
+				var invalid *builderrors.ErrBlockSettingsInvalid
+				if !errors.As(err, &invalid) || invalid.Setting != "language" {
+					t.Fatalf("expected language settings error, got %v", err)
+				}
+				return
+			}
+			if err != nil {
+				t.Fatalf("unexpected error: %v", err)
+			}
+		})
+	}
+	spec := &designmodels.WorkflowSpec{Version: 1, ID: "demo", Nodes: []designmodels.SpecNode{
+		{ID: "custom", Kind: designmodels.NodeKindTransform, Block: "code.custom", Settings: map[string]any{"source": "def body(inputs, context):\n    return {}", "language": "python"}},
+	}}
+	problems := definitions.BlockProblems(spec, "typescript")
+	if len(problems) == 0 || !strings.Contains(problems[0].Refusal.Error(), "language") {
+		t.Fatalf("expected BlockProblems to refuse python code.custom for typescript, got %+v", problems)
+	}
+}
+
+// NIT: generated Node/Python writer output succeeds for every positive shared block case.
+func TestGeneratedBlockWriterOutputHandlesSharedCases(t *testing.T) {
+	catalogue, err := definitions.DefaultBlockCatalogue()
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, blockName := range catalogue.Names() {
+		definition, _ := catalogue.Definition(blockName)
+		rawCases, err := catalogue.File(blockName, "cases.json")
+		if err != nil {
+			t.Fatalf("%s cases.json: %v", blockName, err)
+		}
+		var document struct {
+			Cases []struct {
+				Name        string         `json:"name"`
+				Steps       []any          `json:"steps"`
+				Settings    map[string]any `json:"settings"`
+				Runtime     *bool          `json:"runtime"`
+				ExpectError string         `json:"expect_error"`
+			} `json:"cases"`
+		}
+		if err := json.Unmarshal(rawCases, &document); err != nil {
+			t.Fatalf("%s cases.json invalid: %v", blockName, err)
+		}
+		for _, framework := range []string{"typescript", "python"} {
+			if !catalogue.FrameworkSupports(framework, blockName) {
+				continue
+			}
+			writer, err := blocks.NewWriter(blocks.RuntimeForFramework(framework))
+			if err != nil {
+				t.Fatal(err)
+			}
+			for _, blockCase := range document.Cases {
+				if blockCase.ExpectError != "" || len(blockCase.Steps) > 0 || (blockCase.Runtime != nil && !*blockCase.Runtime) {
+					continue
+				}
+				settings := blockCase.Settings
+				if blockName == "code.custom" {
+					if framework == "typescript" {
+						settings = map[string]any{"source": "export async function body(inputs, context) { return inputs; }", "language": "typescript"}
+					} else {
+						settings = map[string]any{"source": "def body(inputs, context):\n    return inputs\n", "language": "python"}
+					}
+				}
+				step := blocks.BlockStep{
+					Spec:      &designmodels.WorkflowSpec{Version: 1, ID: "demo"},
+					Node:      designmodels.SpecNode{ID: "step", Kind: definition.Kind, Block: blockName, Settings: settings},
+					Framework: framework,
+				}
+				output := blocks.NewProductOutput(blocks.RuntimeForFramework(framework))
+				if err := writer.Write(step, output); err != nil {
+					t.Errorf("%s/%s case %q writer failed: %v", blockName, framework, blockCase.Name, err)
+				} else if len(output.FilePaths()) == 0 {
+					t.Errorf("%s/%s case %q wrote no file", blockName, framework, blockCase.Name)
+				}
 			}
 		}
 	}

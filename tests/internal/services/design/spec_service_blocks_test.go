@@ -5,6 +5,7 @@ import (
 	"testing"
 
 	"harness_cli/internal/models/designmodels"
+	"harness_cli/internal/models/sharedmodels"
 	"harness_cli/internal/storage"
 )
 
@@ -111,6 +112,22 @@ func TestCheckSpecKeepsOldSpecsWithoutBlocks(t *testing.T) {
 	spec.Nodes[0].Settings = map[string]any{"url": "https://example.com"}
 	if problems := newTestSpecService(storage.NewMemoryFileStore()).CheckSpec(spec); len(problems) == 0 {
 		t.Error("expected settings without a block to be refused")
+	}
+}
+
+// MAJOR code.custom: a saved spec with a target refuses a source language for another framework.
+func TestCheckSpecRefusesCodeCustomLanguageForTargetFramework(t *testing.T) {
+	spec := blockSpec("code.custom", designmodels.NodeKindTransform, map[string]any{"source": "def body(inputs, context):\n    return {}", "language": "python"})
+	spec.Target = &sharedmodels.ProductTarget{Framework: "typescript"}
+	problems := newTestSpecService(storage.NewMemoryFileStore()).CheckSpec(spec)
+	found := false
+	for _, problem := range problems {
+		if problem.Path == "nodes[3].settings.language" && strings.Contains(problem.Message, "language") {
+			found = true
+		}
+	}
+	if !found {
+		t.Fatalf("expected code.custom language problem, got %+v", problems)
 	}
 }
 

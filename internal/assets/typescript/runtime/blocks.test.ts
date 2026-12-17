@@ -6,7 +6,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { fileURLToPath } from "node:url";
 
-import { runBlock } from "./blocks.ts";
+import { BlockError, runBlock } from "./blocks.ts";
 
 const blocksRoot = fileURLToPath(new URL("../../blocks", import.meta.url));
 
@@ -30,6 +30,11 @@ function makeContext(stateDirectory: string, caseContext: any, shared: { outputs
     mkdirSync(folder, { recursive: true });
     writeFileSync(join(folder, `${nodeId}.seen.json`), `${JSON.stringify({ schema_version: 1, keys: caseContext.seen })}\n`, "utf8");
   }
+  if (caseContext.outputs !== undefined) {
+    for (const [key, value] of Object.entries(caseContext.outputs)) {
+      shared.outputs.set(key, value);
+    }
+  }
   const context: any = {
     runId: typeof caseContext.run_id === "string" ? caseContext.run_id : "run-20261217T070000-abcdef",
     nodeId,
@@ -48,29 +53,47 @@ function makeContext(stateDirectory: string, caseContext: any, shared: { outputs
       },
     };
   }
-  if (caseContext.connector !== undefined || caseContext.approval !== undefined) {
-    context.connectors = {
-      get: async (name: string) => ({
-        name,
-        call: async () => {
-          if (caseContext.connector?.error) {
-            throw new Error(caseContext.connector.error);
-          }
-          return caseContext.connector?.result ?? { message_id: "m-1" };
-        },
-      }),
+  if (caseContext.connector !== undefined) {
+    context.writeEmail = async () => {
+      if (caseContext.connector?.error) {
+        throw new BlockError("send_failed", nodeId, `gmail send failed: ${caseContext.connector.error}`);
+      }
+      return caseContext.connector?.result ?? { message_id: "m-1" };
     };
   }
+  context.askApproval = async () => {
+    if (caseContext.approval === "approved") {
+      return { approved: true, decided_by: "person" };
+    }
+    if (caseContext.approval === "rejected" || caseContext.approval === "timed_out") {
+      throw new BlockError("approval_rejected", nodeId, `node ${nodeId} was not approved (${caseContext.approval})`);
+    }
+    throw new BlockError("awaiting_approval", nodeId, `node ${nodeId} is waiting for approval`);
+  };
   if (typeof caseContext.approval === "string" && caseContext.approval !== "pending") {
     context.decideApproval = async () => caseContext.approval;
   }
-  if (caseContext.fetch !== undefined) {
+  if (Array.isArray(caseContext.fetch)) {
+    const responses = [...caseContext.fetch];
     context.fetchText = async () => {
+      if (responses.length === 0) {
+        throw new Error("no mocked response left");
+      }
+      return responses.shift();
+    };
+  } else if (caseContext.fetch !== undefined) {
+    context.fetchText = async () => {
+      if (caseContext.fetch.hang) {
+        return await new Promise(() => {});
+      }
       if (caseContext.fetch.error) {
         throw new Error(caseContext.fetch.error);
       }
       return caseContext.fetch;
     };
+  }
+  if (Array.isArray(caseContext.resolve)) {
+    context.resolveHost = async () => caseContext.resolve;
   }
   return context;
 }

@@ -7,7 +7,9 @@
     "type": "object",
     "additionalProperties": false,
     "required": [
-      "field"
+      "field",
+      "true_node",
+      "false_node"
     ],
     "properties": {
       "field": {
@@ -21,6 +23,14 @@
       },
       "exists": {
         "type": "boolean"
+      },
+      "true_node": {
+        "type": "string",
+        "minLength": 1
+      },
+      "false_node": {
+        "type": "string",
+        "minLength": 1
       }
     }
   },

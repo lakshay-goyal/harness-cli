@@ -7,7 +7,7 @@ import pathlib
 import pytest
 
 from forge_runtime.blocks import run_block
-from forge_runtime.errors import ForgeRuntimeError
+from forge_runtime.errors import ForgeRuntimeError, WorkflowError
 
 BLOCKS_DIRECTORY = pathlib.Path(__file__).resolve().parent.parent.parent / "blocks"
 
@@ -68,6 +68,18 @@ class BlockConnectors:
 
 
 class BlockContext:
+    def _write_email(self, config, payload):
+        if isinstance(config, dict) and config.get("error"):
+            raise WorkflowError("send_failed", self.node_id, f"gmail send failed: {config['error']}")
+        return (config or {}).get("result", {"message_id": "m-1"})
+
+    def _ask_approval(self, decision):
+        if decision == "approved":
+            return {"approved": True, "decided_by": "person"}
+        if decision in ("rejected", "timed_out"):
+            raise WorkflowError("approval_rejected", self.node_id, f"node {self.node_id} was not approved ({decision})")
+        raise WorkflowError("awaiting_approval", self.node_id, f"node {self.node_id} is waiting for approval")
+
     def __init__(self, state_directory, case_context, outputs, moment):
         self.state_directory = str(state_directory)
         self.run_id = case_context.get("run_id", "run-20261217T070000-abcdef")
@@ -78,19 +90,32 @@ class BlockContext:
         if "llm" in case_context:
             self.llm = BlockLlm(case_context["llm"])
         if "connector" in case_context:
-            self.connectors = BlockConnectors(case_context["connector"])
+            connector_config = case_context["connector"]
+            self.write_email = lambda payload: self._write_email(connector_config, payload)
+        self.ask_approval = lambda settings, inputs: self._ask_approval(case_context.get("approval"))
         decision = case_context.get("approval")
         if isinstance(decision, str) and decision != "pending":
             self.decide_approval = lambda question: decision
         if "fetch" in case_context:
             fetch = case_context["fetch"]
+            responses = list(fetch) if isinstance(fetch, list) else None
 
             def fetch_text(url, options):
+                if responses is not None:
+                    if not responses:
+                        raise RuntimeError("no mocked response left")
+                    return responses.pop(0)
+                if isinstance(fetch, dict) and fetch.get("hang"):
+                    import time
+                    time.sleep(30)
                 if isinstance(fetch, dict) and fetch.get("error"):
                     raise RuntimeError(fetch["error"])
                 return fetch
 
             self.fetch_text = fetch_text
+        if isinstance(case_context.get("resolve"), list):
+            addresses = list(case_context["resolve"])
+            self.resolve_host = lambda hostname: addresses
 
 
 def _seed_seen(state_directory, node_id, seen):
@@ -128,6 +153,8 @@ def test_shared_block_case(block_name, block_case, tmp_path):
         node_id = case_context.get("node_id", "block")
         if isinstance(case_context.get("seen"), list):
             _seed_seen(state_directory, node_id, case_context["seen"])
+        if isinstance(step.get("context", {}).get("outputs"), dict):
+            outputs.update(step["context"]["outputs"])
         moment_text = case_context.get("now", "2026-12-17T07:00:00.000Z")
         context = BlockContext(state_directory, case_context, outputs, _parse_moment(moment_text))
         step_block = step.get("block", block_name)

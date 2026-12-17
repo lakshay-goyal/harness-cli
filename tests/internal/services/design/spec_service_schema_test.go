@@ -213,3 +213,43 @@ func assertEveryObjectIsClosed(t *testing.T, location string, value any) {
 		}
 	}
 }
+
+// B2: every kind-specific condition of both published schemas skips a node that names a block.
+func TestBlockNodesAreExemptFromKindConditionsInBothSchemas(t *testing.T) {
+	for _, label := range []string{"workflow spec", "variant proposal"} {
+		raw := assets.WorkflowSpecSchemaJSON
+		if label == "variant proposal" {
+			raw = assets.VariantProposalSchemaJSON
+		}
+		var schemaDocument map[string]any
+		requireNoErrorInSchemaTest(t, json.Unmarshal(raw, &schemaDocument))
+		nodeDefinition := objectAt(t, objectAt(t, schemaDocument, "$defs"), "node")
+		conditions, ok := nodeDefinition["allOf"].([]any)
+		if !ok || len(conditions) == 0 {
+			t.Fatalf("%s: expected node allOf conditions", label)
+		}
+		for _, condition := range conditions {
+			conditionObject := condition.(map[string]any)
+			ifObject := conditionObject["if"].(map[string]any)
+			notObject, hasNot := ifObject["not"].(map[string]any)
+			requiresBlock := false
+			if hasNot {
+				if required, ok := notObject["required"].([]any); ok {
+					for _, item := range required {
+						if item == "block" {
+							requiresBlock = true
+						}
+					}
+				}
+			}
+			if !requiresBlock {
+				t.Errorf("%s: kind condition %v does not exempt block nodes in if.not.required", label, ifObject)
+			}
+			if thenObject, ok := conditionObject["then"].(map[string]any); ok {
+				if _, hasThenNot := thenObject["not"]; hasThenNot {
+					t.Errorf("%s: then must not carry not.required block: %v", label, thenObject)
+				}
+			}
+		}
+	}
+}

@@ -2,10 +2,11 @@
 // It mirrors internal/assets/python/project/common/forge_runtime/blocks.py; both pass every cases.json.
 
 import { createHash } from "node:crypto";
+import { lookup } from "node:dns/promises";
 import fs from "node:fs";
+import { isIP } from "node:net";
 import { dirname, join } from "node:path";
 
-import { approvalFilePath, checkApproval, requestApproval } from "./approvals.ts";
 import { formatInTimeZone, nextFireTimes, parseSchedule } from "./cron.ts";
 import type { Schedule } from "./cron.ts";
 
@@ -37,6 +38,9 @@ export interface BlockContext {
   decideApproval?: (question: { nodeId: string; summary: string }) => Promise<string> | string;
   surroundings?: { trigger?: any; firedAt?: Date };
   fetchText?: (url: string, options: { timeoutSeconds: number; maxBytes: number; method?: string; headers?: Record<string, string>; body?: string }) => Promise<any>;
+  resolveHost?: (hostname: string) => Promise<string[]> | string[];
+  writeEmail?: (payload: Record<string, unknown>) => Promise<unknown> | unknown;
+  askApproval?: (settings: Record<string, unknown>, inputs: Record<string, unknown>) => Promise<unknown> | unknown;
   environment?: Record<string, string | undefined>;
 }
 
@@ -61,10 +65,7 @@ export function resolveSettings(value: unknown, context: BlockContext): unknown 
     }
     if (Array.isArray(record.$node_template) || Array.isArray(record.$python_template)) {
       const parts = (record.$node_template ?? record.$python_template) as unknown[];
-      return parts.map((part) => {
-        const resolved = resolveSettings(part, context);
-        return typeof resolved === "string" ? resolved : String(resolved);
-      }).join("");
+      return parts.map((part) => bindingTemplateText(resolveSettings(part, context))).join("");
     }
     const resolved: Record<string, unknown> = {};
     for (const [key, child] of Object.entries(record)) {
@@ -203,20 +204,17 @@ function previousPlannedTime(expression: string, timeZone: string, firedAt: Date
 // Safe reading: feed.read and http.read
 // ---------------------------------------------------------------------------
 
-function isLocalHostname(hostname: string): boolean {
-  const host = hostname.toLowerCase().replace(/^\[|\]$/g, "");
-  if (host === "" || host === "localhost" || host.endsWith(".localhost") || host.endsWith(".local")) {
-    return true;
-  }
-  if (host === "::1" || host === "::" || host.startsWith("fe80:") || host.startsWith("fc") || host.startsWith("fd")) {
-    return true;
-  }
+function isLocalIPv4(host: string): boolean {
   const ipv4 = host.match(/^(\d{1,3})\.(\d{1,3})\.(\d{1,3})\.(\d{1,3})$/);
   if (ipv4 === null) {
-    return false;
+    return true;
   }
-  const first = Number(ipv4[1]);
-  const second = Number(ipv4[2]);
+  const parts = [Number(ipv4[1]), Number(ipv4[2]), Number(ipv4[3]), Number(ipv4[4])];
+  if (parts.some((part) => part > 255)) {
+    return true;
+  }
+  const first = parts[0];
+  const second = parts[1];
   if (first === 0 || first === 10 || first === 127) {
     return true;
   }
@@ -229,7 +227,45 @@ function isLocalHostname(hostname: string): boolean {
   if (first === 192 && second === 168) {
     return true;
   }
-  return first === 100 && second >= 64 && second <= 127;
+  if (first === 100 && second >= 64 && second <= 127) {
+    return true;
+  }
+  return first >= 224;
+}
+
+function mappedIPv4FromIPv6(host: string): string | undefined {
+  const dotted = host.match(/^::ffff:(\d+\.\d+\.\d+\.\d+)$/);
+  if (dotted !== null) {
+    return dotted[1];
+  }
+  const hex = host.match(/^::ffff:([0-9a-f]{1,4}):([0-9a-f]{1,4})$/);
+  if (hex !== null) {
+    const high = parseInt(hex[1], 16);
+    const low = parseInt(hex[2], 16);
+    return `${high >> 8}.${high & 255}.${low >> 8}.${low & 255}`;
+  }
+  return undefined;
+}
+
+export function isLocalHostname(hostname: string): boolean {
+  const host = hostname.toLowerCase().replace(/^\[|\]$/g, "").replace(/\.+$/, "");
+  if (host === "" || host === "localhost" || host === "ip6-localhost" || host === "ip6-loopback" || host.endsWith(".localhost") || host.endsWith(".local") || host.endsWith(".localdomain")) {
+    return true;
+  }
+  const mapped = mappedIPv4FromIPv6(host);
+  if (mapped !== undefined) {
+    return isLocalIPv4(mapped);
+  }
+  if (host === "::1" || host === "::" || host.startsWith("::ffff:") || host.startsWith("fe80:") || host.startsWith("fc") || host.startsWith("fd")) {
+    return true;
+  }
+  if (/^\d{1,3}(\.\d{1,3}){3}$/.test(host)) {
+    return isLocalIPv4(host);
+  }
+  if (/^\d+(\.\d+){0,3}$/.test(host) || host.startsWith("0x")) {
+    return true;
+  }
+  return false;
 }
 
 export function guardSafeURL(urlText: string, nodeId: string): URL {
@@ -248,58 +284,151 @@ export function guardSafeURL(urlText: string, nodeId: string): URL {
   return parsed;
 }
 
+async function resolveAddresses(hostname: string, context: BlockContext): Promise<string[]> {
+  const host = hostname.replace(/^\[|\]$/g, "");
+  if (isIP(host) !== 0) {
+    return [host];
+  }
+  if (context.resolveHost !== undefined) {
+    const addresses = await context.resolveHost(host);
+    return Array.isArray(addresses) ? addresses.map(String) : [];
+  }
+  if (context.fetchText !== undefined) {
+    return [];
+  }
+  try {
+    const records = await lookup(host, { all: true });
+    return records.map((record) => record.address);
+  } catch (error) {
+    throw new BlockError("fetch_failed", context.nodeId ?? defaultNodeId, `could not resolve ${host}: ${error instanceof Error ? error.message : String(error)}`);
+  }
+}
+
+async function guardResolvedURL(url: URL, context: BlockContext, nodeId: string): Promise<void> {
+  guardSafeURL(url.toString(), nodeId);
+  const addresses = await resolveAddresses(url.hostname, context);
+  for (const address of addresses) {
+    if (isLocalHostname(address)) {
+      throw new BlockError("unsafe_url", nodeId, "url resolves to a local or private address");
+    }
+  }
+}
+
+async function withTimeout<T>(operation: Promise<T>, timeoutSeconds: number, nodeId: string): Promise<T> {
+  let timer: ReturnType<typeof setTimeout> | undefined;
+  const timeout = new Promise<never>((_, reject) => {
+    timer = setTimeout(() => reject(new BlockError("timeout", nodeId, `reading took longer than ${timeoutSeconds} seconds`)), timeoutSeconds * 1000);
+  });
+  try {
+    return await Promise.race([operation, timeout]);
+  } finally {
+    if (timer !== undefined) {
+      clearTimeout(timer);
+    }
+  }
+}
+
+function responseHeader(headers: unknown, wanted: string): string | undefined {
+  if (!isObject(headers)) {
+    return undefined;
+  }
+  const lowered = wanted.toLowerCase();
+  for (const [key, value] of Object.entries(headers)) {
+    if (key.toLowerCase() === lowered) {
+      return String(value);
+    }
+  }
+  return undefined;
+}
+
+async function fetchOneHop(url: URL, method: string, headers: Record<string, string>, body: string | undefined, timeoutSeconds: number, maxBytes: number, context: BlockContext, nodeId: string): Promise<{ status: number; headers: Record<string, string>; body: string }> {
+  if (context.fetchText !== undefined) {
+    const operation = Promise.resolve().then(() => context.fetchText!(url.toString(), { timeoutSeconds, maxBytes, method, headers, body }));
+    const response = await withTimeout(operation, timeoutSeconds, nodeId);
+    const responseBody = typeof response?.body === "string" ? response.body : String(response?.body ?? "");
+    const rawHeaders = isObject(response?.headers) ? response.headers : {};
+    const normalized: Record<string, string> = {};
+    for (const key of Object.keys(rawHeaders).sort()) {
+      normalized[key.toLowerCase()] = String(rawHeaders[key]);
+    }
+    return { status: Number(response?.status ?? 200), headers: normalized, body: responseBody };
+  }
+  const controller = new AbortController();
+  const timer = setTimeout(() => controller.abort(), timeoutSeconds * 1000);
+  try {
+    const fetched = await fetch(url.toString(), { method, headers, body, redirect: "manual", signal: controller.signal });
+    const responseHeaders: Record<string, string> = {};
+    fetched.headers.forEach((value, key) => { responseHeaders[key.toLowerCase()] = value; });
+    const chunks: Uint8Array[] = [];
+    let total = 0;
+    if (fetched.body !== null) {
+      for await (const chunk of fetched.body as any) {
+        total += chunk.length;
+        if (total > maxBytes) {
+          throw new BlockError("response_too_large", nodeId, `response from ${url.toString()} is larger than ${maxBytes} bytes`);
+        }
+        chunks.push(chunk);
+      }
+    }
+    return { status: fetched.status, headers: responseHeaders, body: Buffer.concat(chunks).toString("utf8") };
+  } catch (error) {
+    if (error instanceof BlockError) {
+      throw error;
+    }
+    if (error instanceof Error && error.name === "AbortError") {
+      throw new BlockError("timeout", nodeId, `reading took longer than ${timeoutSeconds} seconds`);
+    }
+    throw new BlockError("fetch_failed", nodeId, `could not read ${url.toString()}: ${error instanceof Error ? error.message : String(error)}`);
+  } finally {
+    clearTimeout(timer);
+  }
+}
+
 async function safeFetch(urlText: string, settings: Record<string, unknown>, context: BlockContext, nodeId: string, method: string, headers: Record<string, string>, body: string | undefined): Promise<{ status: number; headers: Record<string, string>; body: string }> {
   guardSafeURL(urlText, nodeId);
   const timeoutSeconds = numberSetting(settings, "timeout_seconds", defaultTimeoutSeconds);
   const maxBytes = numberSetting(settings, "max_bytes", defaultMaxBytes);
-  let response: any;
-  if (context.fetchText !== undefined) {
+  let currentURL = new URL(urlText);
+  let currentMethod = method;
+  let currentBody = body;
+  for (let redirects = 0; redirects <= 5; redirects++) {
+    await guardResolvedURL(currentURL, context, nodeId);
+    let response: { status: number; headers: Record<string, string>; body: string };
     try {
-      response = await context.fetchText(urlText, { timeoutSeconds, maxBytes, method, headers, body });
-    } catch (error) {
-      throw new BlockError("fetch_failed", nodeId, `could not read ${urlText}: ${error instanceof Error ? error.message : String(error)}`);
-    }
-  } else {
-    const controller = new AbortController();
-    const timer = setTimeout(() => controller.abort(), timeoutSeconds * 1000);
-    try {
-      const fetched = await fetch(urlText, { method, headers, body, signal: controller.signal });
-      const chunks: Uint8Array[] = [];
-      let total = 0;
-      if (fetched.body !== null) {
-        for await (const chunk of fetched.body as any) {
-          total += chunk.length;
-          if (total > maxBytes) {
-            throw new BlockError("response_too_large", nodeId, `response from ${urlText} is larger than ${maxBytes} bytes`);
-          }
-          chunks.push(chunk);
-        }
-      }
-      const responseHeaders: Record<string, string> = {};
-      fetched.headers.forEach((value, key) => { responseHeaders[key.toLowerCase()] = value; });
-      response = { status: fetched.status, headers: responseHeaders, body: Buffer.concat(chunks).toString("utf8") };
+      response = await fetchOneHop(currentURL, currentMethod, headers, currentBody, timeoutSeconds, maxBytes, context, nodeId);
     } catch (error) {
       if (error instanceof BlockError) {
         throw error;
       }
-      throw new BlockError("fetch_failed", nodeId, `could not read ${urlText}: ${error instanceof Error ? error.message : String(error)}`);
-    } finally {
-      clearTimeout(timer);
+      throw new BlockError("fetch_failed", nodeId, `could not read ${currentURL.toString()}: ${error instanceof Error ? error.message : String(error)}`);
     }
+    if ([301, 302, 303, 307, 308].includes(response.status)) {
+      const location = responseHeader(response.headers, "location");
+      if (location !== undefined && location !== "") {
+        if (redirects === 5) {
+          throw new BlockError("fetch_failed", nodeId, "too many redirects");
+        }
+        currentURL = new URL(location, currentURL);
+        if (response.status === 303 || ((response.status === 301 || response.status === 302) && currentMethod === "POST")) {
+          currentMethod = "GET";
+          currentBody = undefined;
+        }
+        continue;
+      }
+    }
+    if (Buffer.byteLength(response.body, "utf8") > maxBytes) {
+      throw new BlockError("response_too_large", nodeId, `response from ${currentURL.toString()} is larger than ${maxBytes} bytes`);
+    }
+    if (/<!doctype/i.test(response.body)) {
+      throw new BlockError("doctype_refused", nodeId, "XML with a DOCTYPE is not accepted");
+    }
+    const normalizedHeaders: Record<string, string> = {};
+    for (const key of Object.keys(response.headers).sort()) {
+      normalizedHeaders[key.toLowerCase()] = response.headers[key];
+    }
+    return { status: response.status, headers: normalizedHeaders, body: response.body };
   }
-  const responseBody = typeof response?.body === "string" ? response.body : String(response?.body ?? "");
-  if (Buffer.byteLength(responseBody, "utf8") > maxBytes) {
-    throw new BlockError("response_too_large", nodeId, `response from ${urlText} is larger than ${maxBytes} bytes`);
-  }
-  if (/<!doctype/i.test(responseBody)) {
-    throw new BlockError("doctype_refused", nodeId, "XML with a DOCTYPE is not accepted");
-  }
-  const normalizedHeaders: Record<string, string> = {};
-  const rawHeaders = isObject(response?.headers) ? response.headers : {};
-  for (const key of Object.keys(rawHeaders).sort()) {
-    normalizedHeaders[key.toLowerCase()] = String(rawHeaders[key]);
-  }
-  return { status: Number(response?.status ?? 200), headers: normalizedHeaders, body: responseBody };
+  throw new BlockError("fetch_failed", nodeId, "too many redirects");
 }
 
 async function runHttpRead(settings: Record<string, unknown>, context: BlockContext, nodeId: string): Promise<unknown> {
@@ -409,6 +538,13 @@ function getField(item: unknown, field: string): unknown {
     current = (current as Record<string, unknown>)[part];
   }
   return current;
+}
+
+function bindingTemplateText(value: unknown): string {
+  if (typeof value === "string") {
+    return value;
+  }
+  return canonicalSorted(value);
 }
 
 function canonicalSorted(value: unknown): string {
@@ -617,21 +753,10 @@ async function runEmailSend(settings: Record<string, unknown>, context: BlockCon
   const to = String(settings.to ?? "");
   const subject = String(settings.subject ?? "");
   const body = String(settings.body ?? "");
-  if (context.connectors === undefined) {
-    throw new BlockError("connector_not_configured", nodeId, "email.send needs the gmail connector");
+  if (context.writeEmail === undefined) {
+    throw new BlockError("connector_not_configured", nodeId, "email.send needs the engine write helper");
   }
-  let connector: any;
-  try {
-    connector = await context.connectors.get("gmail");
-  } catch (error) {
-    throw new BlockError("connector_not_configured", nodeId, `gmail connector failed: ${error instanceof Error ? error.message : String(error)}`);
-  }
-  let result: any;
-  try {
-    result = await connector.call("send", { to, subject, body });
-  } catch (error) {
-    throw new BlockError("send_failed", nodeId, `gmail send failed: ${error instanceof Error ? error.message : String(error)}`);
-  }
+  const result: any = await context.writeEmail({ to, subject, body });
   commitPendingSeen(context);
   const messageId = isObject(result) && typeof result.message_id === "string" ? result.message_id : undefined;
   const output: Record<string, unknown> = { sent: true, to, subject };
@@ -642,60 +767,18 @@ async function runEmailSend(settings: Record<string, unknown>, context: BlockCon
 }
 
 // ---------------------------------------------------------------------------
-// approval.ask: existing approval file, waits until approved
+// approval.ask: routed through the engine's human node helper
 // ---------------------------------------------------------------------------
 
-function parseDurationMilliseconds(text: string): number {
-  const pattern = /^(?:[0-9]+(?:\.[0-9]+)?(?:ms|s|m|h))+$/;
-  if (!pattern.test(text.trim())) {
-    return -1;
-  }
-  const units: Record<string, number> = { ms: 1, s: 1000, m: 60_000, h: 3_600_000 };
-  let total = 0;
-  for (const match of text.trim().matchAll(/([0-9]+(?:\.[0-9]+)?)(ms|s|m|h)/g)) {
-    total += Number(match[1]) * units[match[2]];
-  }
-  return Math.round(total);
-}
-
 async function runApprovalAsk(settings: Record<string, unknown>, inputs: Record<string, unknown>, context: BlockContext, nodeId: string): Promise<unknown> {
-  const channel = String(settings.channel ?? "");
-  const summary = typeof settings.message === "string" && settings.message.trim() !== ""
-    ? settings.message
-    : `approve what node ${nodeId} passes on`;
-  const timeoutText = typeof settings.timeout === "string" && settings.timeout.trim() !== "" ? settings.timeout.trim() : "24h";
-  const timeoutMilliseconds = parseDurationMilliseconds(timeoutText);
-  if (timeoutMilliseconds <= 0) {
-    throw new BlockError("invalid_settings", nodeId, "approval timeout must be a duration such as 30m or 24h");
+  if (context.askApproval === undefined) {
+    throw new BlockError("approval_not_configured", nodeId, "approval.ask needs the engine approval helper");
   }
-  if (context.decideApproval !== undefined) {
-    const decision = await context.decideApproval({ nodeId, summary });
-    if (decision === "approved") {
-      return { approved: true, decided_by: "person" };
-    }
-    throw new BlockError("approval_rejected", nodeId, `node ${nodeId} was not approved (${decision})`);
+  const result: any = await context.askApproval(settings, inputs);
+  if (isObject(result) && typeof result.decidedBy === "string") {
+    return { approved: true, decided_by: result.decidedBy };
   }
-  const runId = context.runId ?? defaultRunId;
-  const clock = context.clock ?? { now: () => new Date() };
-  const path = approvalFilePath(context.stateDirectory ?? ".forge", runId);
-  const entry = checkApproval(path, nodeId, () => clock.now());
-  if (entry === undefined) {
-    requestApproval(path, {
-      run_id: runId,
-      node_id: nodeId,
-      channel,
-      summary,
-      payload: inputs,
-      timeoutMilliseconds,
-    }, () => clock.now());
-  }
-  if (entry === undefined || entry.status === "pending") {
-    throw new BlockError("awaiting_approval", nodeId, `node ${nodeId} is waiting for approval`);
-  }
-  if (entry.status !== "approved") {
-    throw new BlockError("approval_rejected", nodeId, `node ${nodeId} was not approved (${entry.status})`);
-  }
-  return { approved: true, decided_by: entry.decided_by ?? "person" };
+  return result;
 }
 
 // ---------------------------------------------------------------------------

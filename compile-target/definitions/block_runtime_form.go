@@ -3,6 +3,7 @@ package definitions
 import (
 	"bytes"
 	"encoding/json"
+	"errors"
 	"strings"
 
 	"harness_cli/internal/apperrors/builderrors"
@@ -182,12 +183,22 @@ func jsonText(value any) string {
 // BlockProblems lists every block problem of a spec for one framework: unknown blocks, blocks not supported by the
 // framework, invalid settings and bindings to unknown nodes.
 func BlockProblems(spec *designmodels.WorkflowSpec, framework string) []types.UnsupportedSpecPart {
+	catalogue, err := DefaultBlockCatalogue()
+	return BlockProblemsWithCatalogue(spec, framework, catalogue, err)
+}
+
+// BlockProblemsWithCatalogue lists block problems against an already-loaded catalogue. A broken catalogue is a
+// refusal, never an empty list.
+func BlockProblemsWithCatalogue(spec *designmodels.WorkflowSpec, framework string, catalogue BlockCatalogue, catalogueErr error) []types.UnsupportedSpecPart {
 	if spec == nil {
 		return nil
 	}
-	catalogue, err := DefaultBlockCatalogue()
-	if err != nil {
-		return nil
+	if catalogueErr != nil {
+		var invalid *builderrors.ErrBlockCatalogueInvalid
+		if !errors.As(catalogueErr, &invalid) {
+			catalogueErr = builderrors.NewErrBlockCatalogueInvalid("", catalogueErr.Error())
+		}
+		return AppendRefusal(nil, "blocks", catalogueErr)
 	}
 	knownNodes := map[string]bool{}
 	for _, node := range spec.Nodes {
@@ -207,6 +218,12 @@ func BlockProblems(spec *designmodels.WorkflowSpec, framework string) []types.Un
 			parts = AppendRefusal(parts, nodePath+".block", err)
 			continue
 		}
+		if node.Block == "code.custom" {
+			if languageErr := CodeCustomLanguageProblem(framework, node.Settings); languageErr != nil {
+				parts = AppendRefusal(parts, nodePath+".settings.language", languageErr)
+				continue
+			}
+		}
 		for _, problem := range catalogue.ValidateSettings(node.Block, node.Settings) {
 			settingPath := nodePath + ".settings"
 			if problem.Setting != "" {
@@ -223,4 +240,27 @@ func BlockProblems(spec *designmodels.WorkflowSpec, framework string) []types.Un
 		}
 	}
 	return parts
+}
+
+// CodeCustomLanguageProblem refuses a code.custom language that the framework's runtime cannot execute.
+func CodeCustomLanguageProblem(framework string, settings map[string]any) error {
+	language, _ := settings["language"].(string)
+	switch framework {
+	case "typescript", "agent-sdk":
+		if language == "" || language == "typescript" || language == "javascript" {
+			return nil
+		}
+		return builderrors.NewErrBlockSettingsInvalid("code.custom", "language", "must be typescript or javascript for the "+framework+" runtime")
+	case "python", "crewai", "langgraph":
+		if language == "" || language == "python" {
+			return nil
+		}
+		return builderrors.NewErrBlockSettingsInvalid("code.custom", "language", "must be python for the "+framework+" runtime")
+	case "n8n":
+		if language == "" || language == "javascript" {
+			return nil
+		}
+		return builderrors.NewErrBlockSettingsInvalid("code.custom", "language", "must be javascript for the n8n runtime")
+	}
+	return builderrors.NewErrBlockSettingsInvalid("code.custom", "language", "is not supported for the "+framework+" runtime")
 }

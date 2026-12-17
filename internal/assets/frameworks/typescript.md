@@ -14,7 +14,7 @@
 - `trigger.schedule`: schedule metadata on the run; cron is in the workflow trigger.
 - `action`: `runActionNode` calls the named connector; writes go through `performWrite`.
 - `llm` / `text.write`: `runLlmNode` reads `prompts/<id>.md` and calls OpenRouter.
-- `agent` / `code.custom`: a body in `src/nodes/<id>/body.ts`.
+- `agent`: a body in `src/nodes/<id>/body.ts`; `code.custom`: source in `src/nodes/<id>/node.ts`.
 - `check` / `branch` / `transform` / `map` / `wait` / `human` / `store`: the matching `run*Node` helper in `run_node.ts`.
 
 ## Correct example

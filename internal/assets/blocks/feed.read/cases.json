@@ -88,6 +88,68 @@
         }
       },
       "expect_error": "response_too_large"
+    },
+    {
+      "name": "refuses a hostname whose DNS resolves to localhost",
+      "settings": {
+        "url": "https://local.example/feed.xml"
+      },
+      "inputs": {},
+      "context": {
+        "resolve": [
+          "127.0.0.1"
+        ]
+      },
+      "expect_error": "unsafe_url"
+    },
+    {
+      "name": "refuses a redirect to a local address",
+      "settings": {
+        "url": "https://example.com/feed.xml"
+      },
+      "inputs": {},
+      "context": {
+        "fetch": [
+          {
+            "status": 302,
+            "headers": {
+              "location": "http://127.0.0.1/internal.xml"
+            },
+            "body": ""
+          }
+        ]
+      },
+      "expect_error": "unsafe_url"
+    },
+    {
+      "name": "refuses an IPv4-mapped IPv6 address",
+      "settings": {
+        "url": "http://[::ffff:127.0.0.1]/feed.xml"
+      },
+      "inputs": {},
+      "expect_error": "unsafe_url"
+    },
+    {
+      "name": "refuses a read that passes the time limit",
+      "settings": {
+        "url": "https://example.com/feed.xml",
+        "timeout_seconds": 1
+      },
+      "inputs": {},
+      "context": {
+        "fetch": {
+          "hang": true
+        }
+      },
+      "expect_error": "timeout"
+    },
+    {
+      "name": "refuses localhost with a trailing dot",
+      "settings": {
+        "url": "http://localhost./feed.xml"
+      },
+      "inputs": {},
+      "expect_error": "unsafe_url"
     }
   ]
 }
