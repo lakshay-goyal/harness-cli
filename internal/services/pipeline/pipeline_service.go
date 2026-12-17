@@ -180,7 +180,7 @@ func (service *pipelineService) readStateAtStart(run *pipelineRun) (*sharedmodel
 // planPipelineRun chooses the phases to walk from the state read at the start, and takes the cost so far (and,
 // for forge resume, the saved goal) from that state.
 func (service *pipelineService) planPipelineRun(run *pipelineRun, state *sharedmodels.ProjectState, projectMissing bool) pipelinePlan {
-	run.result.TotalCostUSD = pipelineTotalCost(state)
+	run.recordTotalCost(pipelineTotalCost(state))
 
 	// forge new starts at intake, so that is the default.
 	startPhase := sharedmodels.PhaseIntake
@@ -304,7 +304,7 @@ func (service *pipelineService) runPipelineStep(ctx context.Context, run *pipeli
 	if stateError == nil {
 		costAfter = pipelineTotalCost(stateAfter)
 	}
-	run.result.TotalCostUSD = costAfter
+	run.recordTotalCost(costAfter)
 	return service.endPipelineStep(run, phase, costBefore, costAfter, pipelineStepEndError(stepError, stateError, phase, stateAfter))
 }
 
@@ -353,8 +353,9 @@ func (service *pipelineService) runIntakeStep(ctx context.Context, run *pipeline
 	if err != nil {
 		return err
 	}
+	signRequest := requests.SignIntentRequest{SignedBy: requests.DefaultSignerName, Prompter: run.prompter}
 	if intent.Signature == nil {
-		approved, err := service.askToSignIntent(intent, run.prompter)
+		shownFramework, approved, err := service.askToSignIntent(intent, run.prompter)
 		if err != nil {
 			return err
 		}
@@ -362,8 +363,12 @@ func (service *pipelineService) runIntakeStep(ctx context.Context, run *pipeline
 			// Not signing leaves intake running; the post-step check turns that into a pause.
 			return nil
 		}
+		// The yes covers the framework the question named, but only a person's yes counts (D89, F1).
+		if intake.AsksPerson(run.prompter) {
+			signRequest.ConfirmedFramework = shownFramework
+		}
 	}
-	_, err = service.dependencies.IntakeService.SignIntent(ctx, requests.SignIntentRequest{SignedBy: requests.DefaultSignerName})
+	_, err = service.dependencies.IntakeService.SignIntent(ctx, signRequest)
 	return err
 }
 
@@ -386,19 +391,20 @@ func (service *pipelineService) loadOrInterviewIntent(ctx context.Context, run *
 	return service.dependencies.IntakeService.RunIntake(ctx, intakeRequest, run.prompter)
 }
 
-// askToSignIntent asks the sign question (default no) and reports whether the answer was exactly yes.
-func (service *pipelineService) askToSignIntent(intent *intakemodels.IntentContract, prompter types.Prompter) (bool, error) {
+// askToSignIntent asks the sign question (default no). It returns the framework the question named, and whether the
+// answer was exactly yes.
+func (service *pipelineService) askToSignIntent(intent *intakemodels.IntentContract, prompter types.Prompter) (string, bool, error) {
 	question := pipelineSignQuestion(intent)
-	framework, err := intake.FrameworkToSign(service.dependencies.FrameworkChangeService, intent)
+	framework, isFromLogin, err := intake.FrameworkToSign(service.dependencies.FrameworkChangeService, intent)
 	if err != nil {
-		return false, err
+		return "", false, err
 	}
-	question.Why = shared.FrameworkLoginLine(framework) + " · " + question.Why
+	question.Why = shared.FrameworkSignLine(framework, isFromLogin) + " · " + question.Why
 	answer, err := prompter.Ask(question)
 	if err != nil {
-		return false, err
+		return "", false, err
 	}
-	return pipelineSignAnswerIsYes(answer), nil
+	return framework, pipelineSignAnswerIsYes(answer), nil
 }
 
 // pipelineSignQuestion builds the one confirm question the pipeline asks itself (§4.5).
@@ -552,13 +558,13 @@ func (service *pipelineService) stopWhenCancelled(ctx context.Context, run *pipe
 		return nil
 	}
 	cancelledError := pipelineerrors.NewErrPipelineCancelled(string(phase))
-	total := run.result.TotalCostUSD
+	total := pipelineCost{knownUSD: run.result.TotalCostUSD, unknownTokens: run.result.TotalUnknownCostTokens, quality: run.result.CostQuality}
 	service.emitStepEvent(run, pipelineEndedStepData(phase, total, total, cancelledError))
 	return cancelledError
 }
 
 // endPipelineStep reports how one step ended: passed, paused (exit 5) or stopped with the error's own exit code.
-func (service *pipelineService) endPipelineStep(run *pipelineRun, phase sharedmodels.ProjectPhase, costBefore float64, costAfter float64, outcome error) error {
+func (service *pipelineService) endPipelineStep(run *pipelineRun, phase sharedmodels.ProjectPhase, costBefore pipelineCost, costAfter pipelineCost, outcome error) error {
 	service.emitStepEvent(run, pipelineEndedStepData(phase, costBefore, costAfter, outcome))
 	return outcome
 }
@@ -583,14 +589,19 @@ func (service *pipelineService) endPipelineRun(run *pipelineRun, err error) (pip
 // stopped_after when StopAfter or forge research ended it early.
 func (service *pipelineService) emitPipelineFinished(run *pipelineRun, plan pipelinePlan) {
 	data := pipelinemodels.PipelineStepData{
-		Step:         pipelineStepNumber(plan.lastPhase),
-		StepCount:    len(pipelinemodels.PipelineStepPhases()),
-		Phase:        string(plan.lastPhase),
-		Status:       string(plan.endStatus),
-		TotalCostUSD: run.result.TotalCostUSD,
+		Step:                   pipelineStepNumber(plan.lastPhase),
+		StepCount:              len(pipelinemodels.PipelineStepPhases()),
+		Phase:                  string(plan.lastPhase),
+		Status:                 string(plan.endStatus),
+		TotalCostUSD:           run.result.TotalCostUSD,
+		TotalUnknownCostTokens: run.result.TotalUnknownCostTokens,
+		CostQuality:            run.result.CostQuality,
 	}
 	if len(run.result.Steps) > 0 {
-		data.PhaseCostUSD = run.result.Steps[len(run.result.Steps)-1].PhaseCostUSD
+		lastStep := run.result.Steps[len(run.result.Steps)-1]
+		data.PhaseCostUSD = lastStep.PhaseCostUSD
+		data.PhaseUnknownCostTokens = lastStep.PhaseUnknownCostTokens
+		data.PhaseHasUnknownCost = lastStep.PhaseHasUnknownCost
 	}
 	if plan.endStatus == pipelinemodels.PipelineStatusFinished {
 		data.Hint = pipelineFinishedHint
@@ -643,24 +654,24 @@ func (service *pipelineService) emitPipelineEvent(run *pipelineRun, eventType st
 }
 
 // pipelineStepData builds the data of one pipeline_step event. The phase cost is never negative.
-func pipelineStepData(phase sharedmodels.ProjectPhase, status pipelinemodels.PipelineStepStatus, costBefore float64, costAfter float64) pipelinemodels.PipelineStepData {
-	phaseCost := costAfter - costBefore
-	if phaseCost < 0 {
-		phaseCost = 0
-	}
+func pipelineStepData(phase sharedmodels.ProjectPhase, status pipelinemodels.PipelineStepStatus, costBefore pipelineCost, costAfter pipelineCost) pipelinemodels.PipelineStepData {
 	return pipelinemodels.PipelineStepData{
-		Step:         pipelineStepNumber(phase),
-		StepCount:    len(pipelinemodels.PipelineStepPhases()),
-		Phase:        string(phase),
-		Status:       string(status),
-		PhaseCostUSD: phaseCost,
-		TotalCostUSD: costAfter,
+		Step:                   pipelineStepNumber(phase),
+		StepCount:              len(pipelinemodels.PipelineStepPhases()),
+		Phase:                  string(phase),
+		Status:                 string(status),
+		PhaseCostUSD:           max(0, costAfter.knownUSD-costBefore.knownUSD),
+		TotalCostUSD:           costAfter.knownUSD,
+		PhaseUnknownCostTokens: max(0, costAfter.unknownTokens-costBefore.unknownTokens),
+		TotalUnknownCostTokens: costAfter.unknownTokens,
+		PhaseHasUnknownCost:    costAfter.unknownRuns > costBefore.unknownRuns,
+		CostQuality:            costAfter.quality,
 	}
 }
 
 // pipelineEndedStepData builds the end event of a step: passed with no error, paused with the resume hint for
 // ErrPipelinePaused, otherwise stopped with the error's message, exit code and error code.
-func pipelineEndedStepData(phase sharedmodels.ProjectPhase, costBefore float64, costAfter float64, outcome error) pipelinemodels.PipelineStepData {
+func pipelineEndedStepData(phase sharedmodels.ProjectPhase, costBefore pipelineCost, costAfter pipelineCost, outcome error) pipelinemodels.PipelineStepData {
 	if outcome == nil {
 		return pipelineStepData(phase, pipelinemodels.PipelineStepStatusPassed, costBefore, costAfter)
 	}
@@ -680,12 +691,27 @@ func pipelineEndedStepData(phase sharedmodels.ProjectPhase, costBefore float64, 
 	return data
 }
 
-// pipelineTotalCost returns the project's build cost so far, 0 without a state (D07).
-func pipelineTotalCost(state *sharedmodels.ProjectState) float64 {
+// pipelineCost is a build cost: the known dollars, and the tokens whose price is unknown.
+type pipelineCost struct {
+	knownUSD      float64
+	unknownTokens int
+	unknownRuns   int
+	quality       sharedmodels.CostQuality
+}
+
+// recordTotalCost keeps the project's cost so far in the run's result.
+func (run *pipelineRun) recordTotalCost(cost pipelineCost) {
+	run.result.TotalCostUSD = cost.knownUSD
+	run.result.TotalUnknownCostTokens = cost.unknownTokens
+	run.result.CostQuality = cost.quality
+}
+
+// pipelineTotalCost returns the project's build cost so far, nothing without a state (D07).
+func pipelineTotalCost(state *sharedmodels.ProjectState) pipelineCost {
 	if state == nil {
-		return 0
+		return pipelineCost{}
 	}
-	return state.BuildCostUSD
+	return pipelineCost{knownUSD: state.BuildCostUSD, unknownTokens: state.UnknownCostTokens, unknownRuns: state.UnknownCostRuns, quality: state.CostQuality}
 }
 
 // pipelineSavedGoal returns the goal saved in state.json, "" without a state.

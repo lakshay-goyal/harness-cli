@@ -65,15 +65,21 @@ type AgentRunResult struct {
 // SessionRecord is what Forge keeps about one agent session in sessions/<session-id>.json.
 // Builders may read it; judges never do.
 type SessionRecord struct {
-	SchemaVersion        int       `json:"schema_version"`
-	SessionID            string    `json:"session_id"`
-	RunID                string    `json:"run_id"` // the latest run that used the session
-	ProfileName          string    `json:"profile_name"`
-	ResumedFromSessionID string    `json:"resumed_from_session_id,omitempty"`
-	StopReason           string    `json:"stop_reason"`
-	RunCount             int       `json:"run_count"`
-	LastReportedCostUSD  float64   `json:"last_reported_cost_usd"`
-	Usage                Usage     `json:"usage"`
-	CreatedAt            time.Time `json:"created_at"`
-	UpdatedAt            time.Time `json:"updated_at"`
+	SchemaVersion        int     `json:"schema_version"`
+	SessionID            string  `json:"session_id"`
+	RunID                string  `json:"run_id"` // the latest run that used the session
+	ProfileName          string  `json:"profile_name"`
+	ResumedFromSessionID string  `json:"resumed_from_session_id,omitempty"`
+	StopReason           string  `json:"stop_reason"`
+	RunCount             int     `json:"run_count"`
+	LastReportedCostUSD  float64 `json:"last_reported_cost_usd"`
+	Usage                Usage   `json:"usage"`
+	// SessionModels are the session's token totals per model after its latest run. The next run of the session
+	// subtracts them, because the Agent SDK reports totals of the whole session.
+	SessionModels  []SessionModelUsage `json:"session_models,omitempty"`
+	SessionCostUSD float64             `json:"session_cost_usd,omitempty"`
+	// SessionCostSource says where SessionCostUSD comes from; blank in the record of an older Forge.
+	SessionCostSource string    `json:"session_cost_source,omitempty"`
+	CreatedAt         time.Time `json:"created_at"`
+	UpdatedAt         time.Time `json:"updated_at"`
 }

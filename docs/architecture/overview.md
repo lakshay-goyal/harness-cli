@@ -153,9 +153,51 @@ Each is loaded by the owning spec's `internal/config/<domain>_config.go`.
 | `FORGE_FIX_MAX_TRIES` · `FORGE_FIX_TOKEN_BUDGET` | `3` · `200000` | S62 |
 | `FORGE_CRONTAB_COMMAND` · `FORGE_LAUNCHCTL_COMMAND` · `FORGE_LAUNCH_AGENTS_DIR` · `FORGE_DEPLOY_RUN_TIMEOUT` | `crontab` · `launchctl` · `~/Library/LaunchAgents` · per spec | S51 |
 | `FORGE_DEPLOYER` | `auto` (`crontab`, `launchd`, `fake`) | S51 |
+| `FORGE_MODEL_PRICES_API_BASE_URL` | OpenRouter's API | 012: where the model price list is downloaded from; `off` turns downloads off |
 
 There is no environment variable for a model API key. Every model call goes to OpenRouter with the key the user
 saved with `forge login` in `<FORGE_DIR>/credentials.json` ([ADR 0008](../decisions/0008-openrouter-with-per-user-keys.md)).
+
+## How a cost is worked out
+
+OpenRouter names the real cost of a call in its answer. Forge uses that cost, and a list price only for the tokens no
+answer named a cost for. There is one lookup and one pricer (feature 012, slice 1).
+
+```
+sidecar usage (session_models = totals of the whole session, per model; reported_cost = what the answers named)
+  → SidecarCoreAdapter → RunUsagePricer: run tokens = session totals − totals saved with the resumed session
+  → run cost = reported cost + list price of the other tokens × (reported cost / its list price, same model)
+               + one fee per web search of a model that has other tokens
+  → ModelPriceService: OpenRouter list, then the Claude list inside Forge
+  → Usage{cost_usd, cost_source, session_cost_usd, session_cost_source} → run_finished event → build cost in state.json
+```
+
+- **The SDK's `total_cost_usd` is not used.** It has Claude prices only and adds up over a resumed session.
+- **Real or estimate.** `openrouter_cost` is a run whose every token has a real cost. `openrouter_list_price` and
+  `claude_list_price` are estimates, for example when the SDK's page reading helper ran: its calls carry no cost. Every
+  sum with one estimate in it is shown with "(estimate)".
+- **A page read can be estimated too low**, mostly by up to about 6 percent, once by 39.5 percent: the helper call can
+  go to a dearer provider than the main loop, and nothing Forge reads today says so (D49, D52).
+- **A web search has a fee** on top of its tokens: the fee of the price list, or 0.007 USD for a model that uses
+  OpenRouter's own search (D46). It is an estimate.
+- **The session has its own source**, the weakest one of its runs. One unknown run makes the session total unknown; a
+  later run still has its own cost (D47).
+- **A cost of 0** is "not reported", unless the model's list price is 0.
+- **An early end keeps its cost.** A run stopped by its budget, a time-out or an abort sends the tokens and the cost
+  counted so far. It is an estimate, because a call that was still running is missing.
+- **Unknown is not free.** Without a price, without any token, or when the saved record of a resumed session is missing,
+  `cost_source` is `unknown` and the cost is 0 in sums. The tokens are kept apart (`unknown_cost_tokens`) and shown as
+  "unknown (N tokens)", or "unknown" when none were counted. The ship rule refuses a candidate whose cost is not known
+  when the baseline's is.
+- **The price list** is OpenRouter's public `GET /api/v1/models`: no key and no project data are sent. It is saved in
+  `<FORGE_HOME or ~/.forge>/cache/model_prices.json`, downloaded at `forge login`, and again on the first turn of a
+  session when it is older than 7 days. A failed download is a warning and the old list stays.
+- **Old costs** (`legacy_sdk`) stay in their own field and on their own line.
+- **Generated workflows** have no price list: a span of a node that called a model has `cost_source: "unknown"`, `tokens`
+  and `model_calls` (the tokens per model). Forge prices them when `forge monitor` and `forge logs` read the span, and
+  when `forge verify` reads the events of an Agent SDK product. `forge monitor` limits the tokens of a model without a
+  price to the budget divided by the price of the dearest model the workflow names, else of the login's model, else of
+  the whole list.
 
 ## Where the main PRD components live
 

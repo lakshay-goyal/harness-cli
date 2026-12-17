@@ -30,7 +30,30 @@ export type ForkParams = { session_id: string; working_directory?: string };
 // AbortParams are the validated params of agent.abort.
 export type AbortParams = { run_id: string };
 
-// Usage is what one run cost.
+// SessionModelUsage is what one model used in the whole session so far.
+export type SessionModelUsage = {
+  model: string;
+  input_tokens: number;
+  output_tokens: number;
+  thinking_tokens: number;
+  cache_read_tokens: number;
+  cache_write_tokens: number;
+  // Web searches have a fee of their own. Left out when the SDK counts none.
+  web_search_requests?: number;
+};
+
+// ReportedCost is the cost the provider named in its answers during this run, and the tokens of those answers.
+export type ReportedCost = {
+  model: string;
+  input_tokens: number;
+  output_tokens: number;
+  cache_read_tokens: number;
+  cache_write_tokens: number;
+  cost_usd: number;
+};
+
+// Usage is what one run cost. session_models is left out when the SDK reports no per-model totals, reported_cost when
+// the provider names no cost.
 export type Usage = {
   model: string;
   input_tokens: number;
@@ -38,6 +61,10 @@ export type Usage = {
   cache_read_tokens: number;
   cache_write_tokens: number;
   cost_usd: number;
+  session_models?: SessionModelUsage[];
+  reported_cost?: ReportedCost;
+  // How many tokens a finished run used above its token budget. Left out for a run within its budget.
+  over_budget_tokens?: number;
 };
 
 // StopReason says why a run ended.

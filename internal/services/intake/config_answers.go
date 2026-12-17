@@ -40,12 +40,12 @@ func (service *intakeService) applyConfigAnswers(intent *intakemodels.IntentCont
 // applyConfigFramework fills the framework slot of an --answers file run with the saved framework, and says so: a
 // framework in the file is not used. With no saved framework the file's answer is the first choice.
 func (service *intakeService) applyConfigFramework(intent *intakemodels.IntentContract, progress *intakeProgress) error {
-	config, err := service.dependencies.Config.LoadConfig()
-	if err != nil || IsBlank(config.Framework) {
+	finding, err := service.findFramework()
+	if err != nil || finding.Framework == "" {
 		return err
 	}
-	upsertAssumption(intent, intakemodels.FrameworkSlot, config.Framework, false)
-	notice := shared.FrameworkLoginLine(config.Framework) + answersFileFrameworkNotUsed
+	upsertAssumption(intent, intakemodels.FrameworkSlot, finding.Framework, false)
+	notice := shared.FrameworkLoginLine(finding.Framework) + answersFileFrameworkNotUsed
 	service.logger.Warn(notice)
 	return service.emitIntakeEvent(eventadapters.EventTypeAssistantText, types.AssistantTextData{Text: notice, Notice: true}, progress)
 }
@@ -81,6 +81,11 @@ func (service *intakeService) applyConfigAnswersOnce(intent *intakemodels.Intent
 		appliedCount++
 	}
 	return appliedCount, nil
+}
+
+// findFramework asks the finder for the framework: config.json, the signed contract, an old copy (D75).
+func (service *intakeService) findFramework() (types.FrameworkFinding, error) {
+	return NewFrameworkFinder(service.dependencies.Config, service.dependencies.IntentService, nil).FindFramework()
 }
 
 // normalizeConfigSlotValues matches option values without care for letter case, so a hand-edited "Python" fits

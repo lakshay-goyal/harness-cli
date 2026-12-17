@@ -103,3 +103,6 @@ func (service *FakeLoginService) FixedFramework() (string, bool) {
 func (service *FakeLoginService) SavedOpenRouterAPIKey() (string, error) {
 	return service.APIKey, service.Err
 }
+
+// FrameworkSettledAtSigning is false: this fake has no contract.
+func (service *FakeLoginService) FrameworkSettledAtSigning() bool { return false }

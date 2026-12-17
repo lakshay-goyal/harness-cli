@@ -140,6 +140,8 @@ type MonitorDependencies struct {
 	RegressionFixtureRepository RegressionFixtureRepository // S55
 	JudgeAdapter                JudgeAdapter                // S07/S18
 	SecretScanner               SecretScanner               // S13
+	SpecRepository              SpecRepository              // the models the workflow names (D40)
+	ModelPrices                 ModelPriceLookup            // prices the model calls of a span (D40)
 	Clock                       func() time.Time
 	Logger                      *slog.Logger
 }
@@ -167,6 +169,12 @@ type ClaimRecheckService interface {
 type MonitorSettings struct {
 	RunTimeout time.Duration // S51 DeploySettings.RunTimeout; 0 or less makes latency unknown
 	JudgeModel string        // the model value S48 passes in JudgeRequest.Model
+	// LoginModel is the model of `forge login`. Its price limits tokens without a price when the workflow names no
+	// model with a price (D40).
+	LoginModel string
+	// HighestPricePerMillionUSD is the highest list price Forge knows, the last fallback of that limit. Tokens
+	// without a price are never counted as free. 0 means no price is known.
+	HighestPricePerMillionUSD float64
 }
 
 // MonitorThresholds are the limits of D04.
@@ -276,6 +284,7 @@ type ReportPageView struct {
 	Ladder                                         []LadderRowView
 	LayerSections                                  []LayerSectionView
 	BuildCost, MonthlyCost                         string
+	LegacyBuildCost                                string              // "" when no older Forge recorded a cost
 	Diagram                                        *DiagramSectionView // nil means no "Workflow diagram" section
 }
 
