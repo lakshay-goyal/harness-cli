@@ -3,6 +3,8 @@ package sharederrors
 import (
 	"encoding/json"
 	"fmt"
+
+	"harness_cli/internal/program"
 )
 
 // ErrSidecarUnavailable means a sidecar could not be started or did not finish its handshake.
@@ -179,10 +181,13 @@ func (e *ErrSidecarMessageTooLarge) Error() string {
 func (e *ErrSidecarMessageTooLarge) ExitCode() int     { return ExitCodeInternalError }
 func (e *ErrSidecarMessageTooLarge) ErrorCode() string { return "sidecar_message_too_large" }
 
-// ErrCapabilityNotSupported means the sidecar does not offer the method that was called.
+// ErrCapabilityNotSupported means the sidecar does not offer the method that was called. The message gives the setup
+// fix; Capability keeps the technical method name for the log.
 type ErrCapabilityNotSupported struct {
 	Language   string
 	Capability string
+	// Fix is the command shown after "Run:". Empty uses the running program's login command.
+	Fix string
 }
 
 // NewErrCapabilityNotSupported creates an ErrCapabilityNotSupported.
@@ -191,7 +196,11 @@ func NewErrCapabilityNotSupported(language string, capability string) error {
 }
 
 func (e *ErrCapabilityNotSupported) Error() string {
-	return fmt.Sprintf("the %s sidecar does not support %s", e.Language, e.Capability)
+	fix := e.Fix
+	if fix == "" {
+		fix = program.Command("login")
+	}
+	return "Forge's AI helper is not installed completely. Run: " + fix
 }
 
 func (e *ErrCapabilityNotSupported) ExitCode() int     { return ExitCodeDependencyUnavailable }

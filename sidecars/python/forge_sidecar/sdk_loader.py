@@ -40,18 +40,22 @@ class AgentSdk(Protocol):
 
 @dataclass(frozen=True)
 class AgentSdkLoad:
-    """The outcome of loading the SDK: the SDK, or None and the reason it could not load."""
+    """The outcome of loading the SDK: the SDK, or None, the reason and the code it could not load."""
 
     agent_sdk: AgentSdk | None
     reason: str
+    code: str = ""
 
 
 def load_agent_sdk() -> AgentSdkLoad:
-    """Imports claude_agent_sdk; when that fails, returns no SDK and the reason (R25)."""
+    """Imports claude_agent_sdk; when that fails, returns no SDK, the reason and the code (R25)."""
     try:
         import claude_agent_sdk
+    except ModuleNotFoundError as error:
+        code = "sdk_not_installed" if error.name == "claude_agent_sdk" else "sdk_incomplete"
+        return AgentSdkLoad(None, f"{type(error).__name__}: {error}", code)
     except Exception as error:  # an SDK that fails to import for any reason means "no SDK"
-        return AgentSdkLoad(None, f"{type(error).__name__}: {error}")
+        return AgentSdkLoad(None, f"{type(error).__name__}: {error}", "sdk_incomplete")
     return AgentSdkLoad(ClaudeAgentSdk(claude_agent_sdk, installed_sdk_version()), "")
 
 

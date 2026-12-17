@@ -3,22 +3,53 @@
 Forge is a Go CLI (built with Cobra) that turns an automation idea into a researched, verified workflow.
 The product spec is [`docs/reference/architecture.html`](docs/reference/architecture.html), and the engineering guide is [`docs/reference/guide.html`](docs/reference/guide.html).
 
+## Requirements
+
+- **Go** 1.24 or newer, to build Forge.
+- **Node 26.8** (Node 22.18 or newer is needed) for Forge's AI helper, which is a small TypeScript program on Node.
+- **Python 3.11 or newer** for the `python`, `crewai` and `langgraph` frameworks. Python is the language of the
+  **finished workflow**; it does not make Forge a Python-only tool. Forge still needs Node for its helper.
+- **n8n 2.50.14** only to run an n8n workflow.
+
+A **Go-only installation is not possible today**: research, design and code writing run in Forge's AI helper. The
+helper runs on Node; the settings below can switch it to the Python version. The check at the start of Forge
+(called `Checking your setup`) lists every missing item with the exact command that fixes it.
+
 ## Quick start
 
 ```bash
 make build
+make setup                # npm ci in sidecars/typescript: installs Forge's AI helper and its pinned SDK
 mkdir hn-digest && cd hn-digest
 ../bin/forge login        # paste your OpenRouter API key, pick a model (Enter = deepseek/deepseek-v4.1-flash) and the
                           # framework workflows are built with (Enter = typescript; also python, n8n, crewai,
                           # langgraph, agent-sdk); the key is saved in .forge/credentials.json and the model and
-                          # framework in .forge/config.json; the framework is fixed after this first login
+                          # framework in .forge/config.json; the framework is fixed after this first login.
+                          # Login uses this key for Forge's own work and for the AI steps of your workflow.
 ../bin/forge              # opens the agent session: describe the automation you want
 ../bin/forge -p "every morning, email me new Hacker News posts about Go"   # one turn, no screen (scripts)
 make verify               # every check: format, vet, build, tests, e2e, coverage, lint
 ```
 
+Use the full path of the running program (as above), because another tool named `forge` may be installed.
+
 The only user-facing commands are `forge` and `forge login`. The agent runs intake, research, design, build,
-verify, simulate and report itself; there are no phase subcommands to type.
+verify, simulate and report itself; there are no phase subcommands to type. In the chat, `/setup` runs the setup
+check again after a repair, and `/login` and `/help` work while something is missing.
+
+### The Python helper (`FORGE_CORE=sidecar-py`)
+
+The default helper is `FORGE_CORE=sidecar-ts` (TypeScript on Node). To use the Python helper instead, set
+`FORGE_CORE=sidecar-py` and set up its own environment once:
+
+```bash
+cd sidecars/python
+python3 -m venv .venv
+.venv/bin/pip install -e '.[test]'      # installs claude-agent-sdk==0.2.189 and pytest (needs network)
+```
+
+The setup check then checks Python 3.11 or newer, that `sidecars/python/.venv` exists, and the helper's hello
+answer. For tests only, `FORGE_CORE=scripted` skips the helper items.
 
 The agent runs the pipeline (intake, research, design, lint, build, verify, simulate, acceptance, report) as tools,
 shows its reasoning and every tool call, and stops when it needs you: a question, or credentials to fill in `.env`

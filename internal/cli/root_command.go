@@ -40,7 +40,7 @@ func NewRootCommand(application *app.App) *cobra.Command {
 		SilenceUsage:  true,
 	}
 
-	rootCommand.AddCommand(sharedcommands.NewLoginCommand(application.LoginService)) // ADR 0008
+	rootCommand.AddCommand(sharedcommands.NewLoginCommand(application.LoginService, application.SetupCheckService)) // ADR 0008
 	if config.InternalCommandsEnabled() {
 		registerInternalCommands(rootCommand, application)
 	}
@@ -53,7 +53,8 @@ func NewRootCommand(application *app.App) *cobra.Command {
 	rootCommand.CompletionOptions.DisableDefaultCmd = true
 	agentcommands.AttachSession(rootCommand, types.SessionServices{
 		AgentService: application.AgentService, LoginService: application.LoginService,
-		EventObserver: application.EventObserver, Model: application.AgentModel,
+		SetupCheckService: application.SetupCheckService,
+		EventObserver:     application.EventObserver, Model: application.AgentModel,
 		ProjectDirectory: application.AbsoluteProjectDirectory,
 		MemoryService:    application.AgentMemoryService, ReflectOnExit: application.AgentReflectOnExit,
 	})

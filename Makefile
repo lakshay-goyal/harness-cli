@@ -18,13 +18,16 @@ E2E_TIMEOUT   := 30m
 GOLANGCI_LINT_VERSION := v2.16.0
 GOLANGCI_LINT         := $(BUILD_FOLDER)/golangci-lint
 
-.PHONY: help build run test test-e2e test-race test-sidecars test-runtime cover fmt fmt-check vet lint verify clean hooks
+.PHONY: help build setup run test test-e2e test-race test-sidecars test-runtime cover fmt fmt-check vet lint verify clean hooks
 
 help: ## Show this help
 	@grep -E '^[a-zA-Z_-]+:.*?## ' $(MAKEFILE_LIST) | awk 'BEGIN {FS = ":.*?## "}; {printf "  %-12s %s\n", $$1, $$2}'
 
 build: ## Build the forge binary into ./bin
 	go build -ldflags "$(LDFLAGS)" -o $(BUILD_FOLDER)/$(BINARY_NAME) ./cmd/forge
+
+setup: ## Install Forge's AI helper packages (npm ci in sidecars/typescript)
+	cd sidecars/typescript && npm ci
 
 run: ## Run forge without building, e.g. make run ARGS="status"
 	go run ./cmd/forge $(ARGS)

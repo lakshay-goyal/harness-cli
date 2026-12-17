@@ -16,8 +16,8 @@ function dispatchHostWithFakeSdk(sdk: FakeAgentSdk = new FakeAgentSdk([])): Host
 }
 
 // dispatchHostWithoutSdk builds a host whose SDK failed to load.
-function dispatchHostWithoutSdk(): HostHarness {
-  return new HostHarness({ sdkLoad: { sdk: null, reason: "Cannot find package '@anthropic-ai/claude-agent-sdk'" } });
+function dispatchHostWithoutSdk(code: "sdk_not_installed" | "sdk_incomplete" = "sdk_not_installed"): HostHarness {
+  return new HostHarness({ sdkLoad: { sdk: null, reason: "Cannot find package '@anthropic-ai/claude-agent-sdk'", code } });
 }
 
 // T06 · R06, R07 (E05, E06)
@@ -57,11 +57,19 @@ test("host without an SDK announces no agent capabilities and refuses agent meth
       harness.request(2 + index, methods[index], params[methods[index]]);
     }
 
-    assert.deepEqual(hello.result, { protocol_version: 1, language: "typescript", sdk_version: "", capabilities: [] });
+    assert.deepEqual(hello.result, { protocol_version: 1, language: "typescript", sdk_version: "", capabilities: [], unavailable: { code: "sdk_not_installed" } });
     assert.ok(harness.logLines.some((line) => line.startsWith("level=warn")), "the load failure is logged at warn");
     for (let index = 0; index < methods.length; index += 1) {
       assert.deepEqual(await harness.answerTo(2 + index), { jsonrpc: "2.0", id: 2 + index, error: { code: -32001, message: `capability not supported: ${methods[index]}` } });
     }
+  });
+
+  await t.test("an incomplete SDK also says why in hello", async () => {
+    const harness = dispatchHostWithoutSdk("sdk_incomplete");
+
+    const hello = await harness.hello();
+
+    assert.deepEqual(hello.result, { protocol_version: 1, language: "typescript", sdk_version: "", capabilities: [], unavailable: { code: "sdk_incomplete" } });
   });
 
   await t.test("loadAgentSdk on an empty folder returns no SDK and a reason", async () => {
@@ -72,6 +80,7 @@ test("host without an SDK announces no agent capabilities and refuses agent meth
       assert.equal(load.sdk, null);
       assert.equal(typeof (load as { reason: string }).reason, "string");
       assert.notEqual((load as { reason: string }).reason, "");
+      assert.equal((load as { code: string }).code, "sdk_not_installed");
     } finally {
       rmSync(emptyPackageRoot, { recursive: true, force: true });
     }

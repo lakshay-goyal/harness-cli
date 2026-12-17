@@ -112,6 +112,7 @@ def test_real_sidecar_answers_hello_and_shutdown_with_only_frames():
     assert rest_of_stdout == b""
     if not sdk_installed:
         assert hello_answer["result"]["sdk_version"] == ""
+        assert hello_answer["result"]["unavailable"] == {"code": "sdk_not_installed"}
         assert b"claude_agent_sdk" in standard_error
 
 

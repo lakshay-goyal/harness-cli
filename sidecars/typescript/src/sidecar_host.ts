@@ -60,6 +60,7 @@ export class SidecarHost {
   private dependencies: HostDependencies;
   private logger: Logger;
   private helloAnswered = false;
+  private unavailableCode: "sdk_not_installed" | "sdk_incomplete" | null;
   private runs = new Map<string, RunningRun>();
   private pendingForgeRequests = new Map<number, PendingForgeRequest>();
   private nextForgeRequestId = 1;
@@ -70,7 +71,10 @@ export class SidecarHost {
     this.dependencies = dependencies;
     this.logger = dependencies.logger;
     if (dependencies.sdkLoad.sdk === null) {
+      this.unavailableCode = dependencies.sdkLoad.code ?? "sdk_not_installed";
       this.logger.warn("agent SDK not loaded; no agent capabilities", { reason: dependencies.sdkLoad.reason });
+    } else {
+      this.unavailableCode = null;
     }
   }
 
@@ -175,6 +179,9 @@ export class SidecarHost {
     }
     const sdk = this.dependencies.sdkLoad.sdk;
     const hello: HelloResult = { protocol_version: 1, language: "typescript", sdk_version: sdk === null ? "" : sdk.version, capabilities: this.capabilities() };
+    if (this.unavailableCode !== null) {
+      hello.unavailable = { code: this.unavailableCode };
+    }
     this.sendAnswer(id, resultFrame(id, hello));
     this.helloAnswered = true;
   }

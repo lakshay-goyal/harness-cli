@@ -30,7 +30,7 @@ func TestSidecarErrorsHaveTheirExitAndErrorCodes(t *testing.T) {
 		{name: "call timed out", err: &sharederrors.ErrSidecarCallTimedOut{Method: "agent.run", Cause: cause}, expectedExitCode: 9, expectedErrorCode: "sidecar_call_timed_out", expectedInMessage: "agent.run"},
 		{name: "call cancelled", err: &sharederrors.ErrSidecarCallCancelled{Method: "agent.run", Cause: cause}, expectedExitCode: 10, expectedErrorCode: "sidecar_call_cancelled", expectedInMessage: "agent.run"},
 		{name: "message too large", err: &sharederrors.ErrSidecarMessageTooLarge{Method: "agent.run", Size: 9, Limit: 8}, expectedExitCode: 1, expectedErrorCode: "sidecar_message_too_large", expectedInMessage: "agent.run"},
-		{name: "capability not supported", err: &sharederrors.ErrCapabilityNotSupported{Language: "typescript", Capability: "text.extract"}, expectedExitCode: 9, expectedErrorCode: "capability_not_supported", expectedInMessage: "text.extract"},
+		{name: "capability not supported", err: &sharederrors.ErrCapabilityNotSupported{Language: "typescript", Capability: "text.extract"}, expectedExitCode: 9, expectedErrorCode: "capability_not_supported", expectedInMessage: "AI helper is not installed completely"},
 		{name: "run aborted", err: &sharederrors.ErrSidecarRunAborted{Method: "agent.run", Message: "aborted"}, expectedExitCode: 10, expectedErrorCode: "sidecar_run_aborted", expectedInMessage: "agent.run"},
 		{name: "upstream", err: &sharederrors.ErrSidecarUpstream{Method: "agent.run", Message: "sdk broke"}, expectedExitCode: 9, expectedErrorCode: "sidecar_upstream_error", expectedInMessage: "agent.run"},
 		{name: "budget exceeded", err: &sharederrors.ErrSidecarBudgetExceeded{Method: "agent.run", Message: "over budget"}, expectedExitCode: 10, expectedErrorCode: "sidecar_budget_exceeded", expectedInMessage: "agent.run"},
@@ -54,6 +54,7 @@ func TestSidecarErrorsHaveTheirExitAndErrorCodes(t *testing.T) {
 		})
 	}
 	t.Run("unavailable message reads as the spec example", requireUnavailableMessageNamesLanguageAndReason)
+	t.Run("capability error gives a fix and not the technical name", requireCapabilityErrorTextNamesNoTechnicalMethod)
 	t.Run("errors with a cause keep it", requireSidecarErrorsKeepTheirCause)
 	t.Run("remote errors return their data but never print it", requireRemoteErrorsReturnTheirDataButNeverPrintIt)
 }
@@ -67,6 +68,24 @@ func requireUnavailableMessageNamesLanguageAndReason(t *testing.T) {
 	expectedMessage := "the typescript sidecar is unavailable: it exited before answering sidecar.hello (exit status 1)"
 	if message != expectedMessage {
 		t.Errorf("expected %q, got %q", expectedMessage, message)
+	}
+}
+
+// requireCapabilityErrorTextNamesNoTechnicalMethod checks the S11 error text.
+func requireCapabilityErrorTextNamesNoTechnicalMethod(t *testing.T) {
+	err := sharederrors.NewErrCapabilityNotSupported("typescript", "agent.run")
+
+	message := err.Error()
+
+	if !strings.HasPrefix(message, "Forge's AI helper is not installed completely. Run: ") {
+		t.Errorf("message = %q, want the S11 setup text", message)
+	}
+	if strings.Contains(message, "does not support") || strings.Contains(message, "agent.run") {
+		t.Errorf("message = %q, must not show the technical method", message)
+	}
+	var capabilityError *sharederrors.ErrCapabilityNotSupported
+	if !errors.As(err, &capabilityError) || capabilityError.Capability != "agent.run" {
+		t.Errorf("expected the capability field to keep agent.run for the log")
 	}
 }
 
