@@ -1,0 +1,23 @@
+# Review of slices 2a and 1c (ee52a965)
+
+Slice 2a: 0 blockers, 1 major, 5 minor, 1 nit. Slice 1c: 0 blockers, 0 major, 2 minor.
+
+| id | severity | file:line | rule | failure scenario | fix | owner |
+|----|----------|-----------|------|------------------|-----|-------|
+| 2A-1 | major | internal/repositories/monitorrepositories/update_workspace_repository.go:33 (called from internal/services/monitor/update_service.go:1288 and :1336) | correctness; D102 point 6 | `forge update` copies state.json at prepare and writes that copy over the live one at install and at rollback, outside the lock. Everything counted in between is lost. Probe with CopyLive and InstallIntoLive, not a whole `forge update`: $1.00 and 2 Codex calls before the install, $0.50 and 1 call after it. The lost cost is older than 2a; new are the lost Codex calls and the sentence "lose no count and no cost" (docs/architecture/overview.md:204). events.jsonl keeps the events. | In the update service, under the lock, keep the live state's cost and Codex fields when the copy is installed; add a test for install and one for rollback. | fixer |
+| 2A-2 | minor | internal/storage/file_lock_unix.go:19, internal/services/shared/locked_phase_service.go | errors | Only ENOTSUP counts as "no locks here". ENOLCK, ENOSYS and, on macOS, EOPNOTSUPP (102, not 45) stop every phase start on such a disk, against the comment. The error is neither typed nor logged. Read in the code; only the numbers were run. | Treat these codes like ENOTSUP; turn the rest into a typed, logged error. | fixer |
+| 2A-3 | minor | docs/architecture/overview.md:197; internal/services/verify/verify_service.go:528, internal/services/verify/verify_ladder_trajectory_source.go:56, internal/services/bench/bench_scorecard_service.go:281, internal/services/shared/event_log_service.go:274 | correctness, docs | The doc says a half-written line costs only that line. These readers use the strict ListEvents and fail on it from then on ("events.jsonl line 3 is corrupt", run in a probe at repository and event log level). A verify that reads the log is then stuck. Older behaviour; the promise is new. | Use ListReadableEvents there, or correct the sentence. | fixer |
+| 2A-4 | minor | internal/services/shared/event_log_service.go:159 | simplicity, speed | When two processes write in turn, each event parses the whole log again. Probe on an in-memory store with 10,000 events: 29 ms per event, 3.5 ms when one process writes alone. | Read only the lines after the last known position. | human |
+| 2A-5 | minor | internal/services/adopt/adopt_service.go:82 | simplicity | CurrentTime is optional with a silent time.Now fallback; the other dependencies are required. Forgotten wiring is not noticed. | Require it like the others. | fixer |
+| 2A-6 | minor | internal/types/adapters_event_adapters.go:205 | docs | The comment lists codex, core and scripted; openrouter and unavailable are written too. | Name all five. | fixer |
+| 2A-7 | nit | internal/services/shared/event_emitting_phase_service.go:93; internal/services/verify/fix_loop_service.go:126 | simplicity | CancelPhase calls the inner BlockPhase, so the CancelPhase of the inner wrappers never runs in the program. Step comment "2b". | Call the inner CancelPhase; number the steps. | fixer |
+| 1C-1 | minor | sidecars/python/forge_sidecar/telemetry_receiver.py:78, sidecars/typescript/src/telemetry_receiver.ts:38 | correctness; D98 point 2, D103 | An export sent just before close() is neither kept nor noted, so the run is called exact while a helper cost is missing. Probe, close() right after the send: lost silently 251 to 260 of 300 (Python), 200 of 200 (TypeScript). It needs an SDK that ends without waiting for the answer, for example when it is killed; not seen with the real SDK. | Wait about 20 ms before close() counts open exports (Python probe: 300 of 300 kept or noted; not tried in TypeScript). Checking after shutdown() does not help: still 265 of 300. | fixer |
+| 1C-2 | minor | sidecars/typescript/test/telemetry_receiver.test.ts | tests | Python tests an export that is reset halfway; TypeScript does not. The code handles it, but nothing guards it. | Copy the Python test. | fixer |
+
+## Checks
+
+- `make verify`: not run (the task forbids full suites)
+- Go tests of storage, services/shared, sharedrepositories, services/research, services/verify, adapters: passed
+- Go tests in tests/internal/cli matching Parallel, Repeated or Framework: passed
+- Own probes (Go overlay and scratchpad scripts): run, results above
+- Python and TypeScript suites, race detector, lint, e2e, coverage: not run (the task forbids full suites)
