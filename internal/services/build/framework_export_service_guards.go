@@ -32,9 +32,10 @@ var (
 
 // pythonBodyAnswerFields is the answer as decoded. Pointers tell a missing field (or null) from an empty string.
 type pythonBodyAnswerFields struct {
-	NodeID *string `json:"node_id"`
-	BodyPy *string `json:"body_py"`
-	Notes  *string `json:"notes"`
+	NodeID   *string `json:"node_id"`
+	BodyPy   *string `json:"body_py"`
+	PromptMD *string `json:"prompt_md"`
+	Notes    *string `json:"notes"`
 }
 
 // ParsePythonBodyOutput decodes the builder's port answer and checks it. The error is the problem text the retry quotes.
@@ -52,6 +53,9 @@ func ParsePythonBodyOutput(raw json.RawMessage, node designmodels.SpecNode) (bui
 		return buildmodels.PythonBodyOutput{}, errors.New(pythonBodyDecodeProblemPrefix + "node_id, body_py and notes are all required")
 	}
 	output := buildmodels.PythonBodyOutput{NodeID: *fields.NodeID, BodyPy: *fields.BodyPy, Notes: *fields.Notes}
+	if fields.PromptMD != nil {
+		output.PromptMD = *fields.PromptMD
+	}
 	if problem := pythonBodyAnswerProblem(output, node); problem != "" {
 		return buildmodels.PythonBodyOutput{}, errors.New(problem)
 	}
@@ -71,6 +75,12 @@ func pythonBodyAnswerProblem(output buildmodels.PythonBodyOutput, node designmod
 	}
 	if len(output.Notes) > maxNodeNotesBytes {
 		return fmt.Sprintf("notes is %d bytes; the limit is %d", len(output.Notes), maxNodeNotesBytes)
+	}
+	if len(output.PromptMD) > maxNodePromptBytes {
+		return fmt.Sprintf("prompt_md is %d bytes; the limit is %d", len(output.PromptMD), maxNodePromptBytes)
+	}
+	if node.Kind != designmodels.NodeKindLLM && output.PromptMD != "" {
+		return fmt.Sprintf("prompt_md must be empty for a %s node", node.Kind)
 	}
 	if !utf8.ValidString(output.BodyPy) || strings.ContainsRune(output.BodyPy, 0) {
 		return "body_py is not valid text"

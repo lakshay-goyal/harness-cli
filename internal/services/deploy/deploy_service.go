@@ -862,10 +862,11 @@ func (service *deployService) findRunnableProject(ctx context.Context, intent *i
 		return types.RunnableProject{}, deployerrors.NewErrDeployDependencyUnavailable(deployNodeProgramName, deployNodeNotFoundReason, err)
 	}
 	project.NodePath = nodePath
-	if err := service.guardCompiledProjectExists(); err != nil {
+	program, err := shared.ProductProgramFor(&sharedmodels.ProductTarget{Framework: framework})
+	if err != nil {
 		return types.RunnableProject{}, err
 	}
-	if err := service.guardFrameworkExportExists(project.Framework); err != nil {
+	if err := service.guardProductProgramExists(program); err != nil {
 		return types.RunnableProject{}, err
 	}
 	if !intake.IsPythonFamilyFramework(project.Framework) {
@@ -1408,21 +1409,28 @@ func (service *deployService) liveRunProgram(deployment *deploymodels.Deployment
 	framework := deployment.Framework
 	runID := run.runID
 	request := types.NodeRunRequest{
-		Directory:   service.settings.ProjectDirectory,
-		Arguments:   append(append([]string{}, liveRunNodeArguments...), runID),
 		Environment: service.runEnvironment(run.secrets.Variables),
 		Timeout:     service.settings.RunTimeout,
 	}
-	if intake.IsPythonFamilyFramework(framework) {
-		request.Directory = filepath.Join(service.settings.ProjectDirectory, filepath.FromSlash(compiletarget.ExportDirectoryOf(framework)))
-		request.Arguments = append(append([]string{}, liveRunPythonArguments...), runID)
+	if framework == intakemodels.FrameworkN8n {
+		// Slice 19 makes an n8n deployment run inside n8n; until then today's verified project runs.
+		request.Directory = service.settings.ProjectDirectory
+		request.Arguments = append(append([]string{}, liveRunNodeArguments...), runID)
+		return service.nodeRunner, request
+	}
+	program, err := shared.ProductProgramFor(&sharedmodels.ProductTarget{Framework: framework})
+	if err != nil {
+		request.Directory = service.settings.ProjectDirectory
+		request.Arguments = append(append([]string{}, liveRunNodeArguments...), runID)
+		return service.nodeRunner, request
+	}
+	request.Directory = program.DirectoryIn(service.settings.ProjectDirectory)
+	request.Arguments = program.RunArguments(runID)
+	if program.Runtime == shared.RuntimePython {
 		request.Program = run.pythonPath
 		request.Environment = withProjectDirectory(compiletarget.WithoutForeignPythonVariables(request.Environment), service.settings.ProjectDirectory)
 		request.Environment = compiletarget.WithCrewAIStorage(request.Environment, filepath.Join(service.settings.ProjectDirectory, filepath.FromSlash(compiletarget.CrewAIStorageDirectory)))
 		return service.pythonRunner, request
-	}
-	if framework == intakemodels.FrameworkAgentSDK {
-		request.Directory = filepath.Join(service.settings.ProjectDirectory, filepath.FromSlash(compiletarget.ExportDirectoryOf(framework)))
 	}
 	return service.nodeRunner, request
 }

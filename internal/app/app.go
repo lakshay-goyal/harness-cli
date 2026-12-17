@@ -1159,7 +1159,8 @@ func addEvalServices(application *App, builtRepositories RepositorySet, projectD
 		builtRepositories.intentRepository, builtRepositories.researchRepository, builtRepositories.evalRepository,
 		evalSetGenerator, application.NodeRunner, application.JudgeAdapter,
 		types.LLMEvalSettings{ProjectDirectory: projectDirectory, ForgeDirectory: forgeDirectory,
-			CredentialsDirectory: application.CredentialsDirectory, GoldenCaseModel: BuilderModelName(application.LoginModel)},
+			CredentialsDirectory: application.CredentialsDirectory, GoldenCaseModel: BuilderModelName(application.LoginModel),
+			ProductEnvironmentChecker: application.ProductEnvironmentService},
 		application.Logger, application.CurrentTime)
 	application.TrajectoryEvalService = verify.NewTrajectoryEvalService(application.SpecService,
 		builtRepositories.intentRepository, verify.NewEventLogTrajectorySource(builtRepositories.eventRepository, application.SpecService),
@@ -1173,6 +1174,7 @@ func addSimulationService(application *App, builtRepositories RepositorySet, pro
 		IntentService: application.IntentService, SimulationRepository: builtRepositories.simulationRepository,
 		NodeRunner: application.NodeRunner, SecretEnvFileService: application.SecretEnvFileService,
 		EventSink: application.EventLogService, EventRunID: application.eventRunID,
+		ProductEnvironmentChecker: application.ProductEnvironmentService,
 	}, types.SimulationSettings{ProjectDirectory: projectDirectory, StateDirectory: forgeDirectory,
 		RandomSource: rand.Reader, NodeCommand: application.NodeConfig.Command}, application.Logger, application.CurrentTime)
 }
@@ -1194,7 +1196,8 @@ func addBuildService(application *App, builtRepositories RepositorySet, projectD
 		CoreAdapter: application.CoreAdapter, EventSink: application.EventLogService,
 		ProjectFileStore: application.ProjectFileStore,
 	}, buildSettings, application.Logger, application.CurrentTime)
-	application.BuildService = build.NewBuildService(types.BuildDependencies{
+	pythonRunner := processadapters.NewNodeRunner(application.PythonConfig.Command, application.ProcessRunner, application.CurrentTime)
+	buildDependencies := types.BuildDependencies{
 		PhaseService: application.PhaseService, SpecService: application.SpecService,
 		IntentService: application.IntentService, ProfileService: application.ProfileService,
 		CompileService: application.CompileService, TestGenerationService: application.TestGenerationService,
@@ -1203,7 +1206,10 @@ func addBuildService(application *App, builtRepositories RepositorySet, projectD
 		DeploymentRepository: builtRepositories.deploymentRepository, ExportService: exportService,
 		SecretEnvFileService:      application.SecretEnvFileService,
 		ProductEnvironmentService: application.ProductEnvironmentService,
-	}, buildSettings, application.Logger, application.CurrentTime)
+		PythonRunner:              pythonRunner,
+	}
+	buildDependencies.BuildStrategies = build.NewBuildStrategies(buildDependencies, buildSettings, application.Logger, application.CurrentTime)
+	application.BuildService = build.NewBuildService(buildDependencies, buildSettings, application.Logger, application.CurrentTime)
 }
 
 // addVerificationHelpers builds traceability (S47), the holistic judge (S48) and spec diff (S52).

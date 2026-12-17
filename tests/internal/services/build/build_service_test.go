@@ -418,6 +418,10 @@ func buildServiceNodeIDOfRequest(request types.AgentRunRequest) string {
 		if strings.HasPrefix(path, "src/nodes/") && strings.HasSuffix(path, "/body.ts") {
 			return strings.TrimSuffix(strings.TrimPrefix(path, "src/nodes/"), "/body.ts")
 		}
+		if strings.HasPrefix(path, "exports/") && strings.Contains(path, "/nodes/") && strings.HasSuffix(path, "_body.py") {
+			afterNodes := strings.SplitN(path, "/nodes/", 2)[1]
+			return strings.TrimSuffix(afterNodes, "_body.py")
+		}
 	}
 	return "?"
 }

@@ -1,0 +1,157 @@
+"""Runs the shared node case files (tests/fixtures/<node>/cases and mutants) against a Python product.
+
+The case JSON files are the same files the Node tests read (S39/S01 step 4): one file per case with inputs and
+optional expected output, and one file per mutant with inputs that a check must catch.
+"""
+
+import dataclasses
+import datetime
+import json
+import os
+
+from .files import compact_json
+from .node_context import NodeContext
+from .workflow import BODY_KINDS, _import_body_module, body_function_name, check_workflow, load_workflow, prompt_file_of
+
+TEST_RUN_ID = "run-20270104T090000-0a0b0c"
+TEST_START = datetime.datetime(2027, 1, 4, 9, 0, 0, tzinfo=datetime.timezone.utc)
+
+
+class _FixedClock:
+    def __init__(self):
+        self.moment = TEST_START
+
+    def now(self):
+        return self.moment
+
+    def sleep(self, milliseconds):
+        self.moment = self.moment + datetime.timedelta(milliseconds=milliseconds)
+
+
+class _RefusingLlm:
+    def complete(self, request):
+        raise RuntimeError("node tests never call the LLM")
+
+
+class _RefusingConnectors:
+    def get(self, name):
+        raise RuntimeError("node tests only hand out fixture clients")
+
+
+class _RefusingGate:
+    def perform(self, request):
+        raise RuntimeError("node tests never write")
+
+
+class _RefusingStore:
+    def perform_once(self, key, replay, run_id, node_id, action):
+        raise RuntimeError("node tests never write")
+
+
+@dataclasses.dataclass
+class CaseOutcome:
+    cases: int = 0
+    mutants: int = 0
+    failures: list = dataclasses.field(default_factory=list)
+
+
+def _fixture_files(project_directory, node_id, folder):
+    directory = os.path.join(project_directory, "tests", "fixtures", node_id, folder)
+    if not os.path.isdir(directory):
+        return []
+    return [os.path.join(directory, name) for name in sorted(os.listdir(directory)) if name.endswith(".json")]
+
+
+def _read_json(path):
+    with open(path, encoding="utf-8") as handle:
+        return json.load(handle)
+
+
+def _context_for(node_id, framework, project_directory, version):
+    return NodeContext(
+        run_id=TEST_RUN_ID, node_id=node_id, mode="simulate", framework=framework, clock=_FixedClock(),
+        state_directory=os.path.join(project_directory, ".forge-test"), project_directory=project_directory,
+        version=version, llm=_RefusingLlm(), connectors=_RefusingConnectors(), effect_gate=_RefusingGate(),
+        idempotency_store=_RefusingStore(), outputs={}, seed_base=TEST_RUN_ID,
+    )
+
+
+def _run_body(node_id, kind, definition, workflow, body, inputs, framework, project_directory):
+    if kind == "llm":
+        path = os.path.join(project_directory, prompt_file_of(definition))
+        prompt_text = ""
+        if os.path.isfile(path):
+            with open(path, encoding="utf-8") as handle:
+                prompt_text = handle.read()
+        return body(prompt_text, inputs)
+    return body(inputs, _context_for(node_id, framework, project_directory, workflow.version))
+
+
+def _is_caught(result, error):
+    if error is not None:
+        return getattr(error, "code", None) == "check_failed"
+    return isinstance(result, dict) and result.get("passed") is False
+
+
+def _run_one_node(workflow, orchestrator, project_directory, node_id, outcome):
+    definition = workflow.nodes[node_id]
+    kind = definition.get("kind")
+    body = None
+    if kind in BODY_KINDS:
+        module = _import_body_module(project_directory, node_id)
+        function = getattr(module, body_function_name(kind), None)
+        if not callable(function):
+            outcome.failures.append(f"node {node_id}: no {body_function_name(kind)} function")
+            return
+        body = function
+    for path in _fixture_files(project_directory, node_id, "cases"):
+        outcome.cases += 1
+        name = os.path.splitext(os.path.basename(path))[0]
+        data = _read_json(path)
+        inputs = data.get("inputs")
+        if not isinstance(inputs, dict):
+            outcome.failures.append(f"node {node_id} case {name}: inputs must be a JSON object")
+            continue
+        try:
+            result = _run_body(node_id, kind, definition, workflow, body, inputs, orchestrator.FRAMEWORK, project_directory)
+        except Exception as error:  # noqa: BLE001 - report any body failure as a case failure
+            outcome.failures.append(f"node {node_id} case {name}: {error}")
+            continue
+        if kind == "check" and isinstance(result, dict) and result.get("passed") is False:
+            outcome.failures.append(f"node {node_id} case {name}: known-good input was rejected: {result.get('failures')}")
+            continue
+        expected = data.get("expected")
+        if expected is not None and result != expected:
+            outcome.failures.append(f"node {node_id} case {name}: expected {compact_json(expected)}, got {compact_json(result)}")
+    for path in _fixture_files(project_directory, node_id, "mutants"):
+        outcome.mutants += 1
+        name = os.path.splitext(os.path.basename(path))[0]
+        data = _read_json(path)
+        inputs = data.get("inputs")
+        if not isinstance(inputs, dict):
+            outcome.failures.append(f"node {node_id} mutant {name}: inputs must be a JSON object")
+            continue
+        result, error = None, None
+        try:
+            result = _run_body(node_id, kind, definition, workflow, body, inputs, orchestrator.FRAMEWORK, project_directory)
+        except Exception as caught:  # noqa: BLE001 - a check failure is a caught mutant
+            error = caught
+        if not _is_caught(result, error):
+            outcome.failures.append(f"node {node_id} mutant {name}: known-bad input was not caught")
+
+
+def run_shared_cases(project_directory, orchestrator, node_ids=None):
+    """Runs the shared case files of the chosen nodes (or every node), returning a dict for one JSON output line."""
+    workflow = load_workflow(project_directory)
+    check_workflow(workflow, orchestrator.FRAMEWORK)
+    selected = node_ids or workflow.order
+    outcome = CaseOutcome()
+    for node_id in selected:
+        if node_id not in workflow.nodes:
+            outcome.failures.append(f"node {node_id}: not in the workflow")
+            continue
+        _run_one_node(workflow, orchestrator, project_directory, node_id, outcome)
+    line = {"test": "ok" if not outcome.failures else "failed", "cases": outcome.cases, "mutants": outcome.mutants}
+    if outcome.failures:
+        line["failure"] = outcome.failures[0]
+    return line, outcome.failures
