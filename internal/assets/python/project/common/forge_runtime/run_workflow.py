@@ -177,7 +177,11 @@ class WorkflowRun:
     def _run_one_node(self, node_id):
         definition = self.workflow.nodes[node_id]
         span = OpenSpan(self.options.run_id, node_id, self.workflow.version, self._inputs_for_span(definition), self.options.clock)
-        counting_client = CountingLlmClient(self.options.llm)
+        node_llm = self.options.llm
+        for_node = getattr(node_llm, "for_node", None)
+        if for_node is not None:
+            node_llm = for_node(node_id)
+        counting_client = CountingLlmClient(node_llm)
         try:
             inputs = resolve_inputs(definition, self.outputs)
             context = create_node_context(self.options, node_id, self.outputs, self._surroundings_for(definition))

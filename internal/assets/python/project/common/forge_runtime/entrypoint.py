@@ -94,7 +94,7 @@ def check_project(project_directory, orchestrator):
 
 def run_once(project_directory, orchestrator, run_id=None, environment=None, clock=None, connector_factory=None, llm_client=None,
              connectors_registry=None, effect_gate_factory=None, fetch_text=None, resolve_host=None, decide_approval=None,
-             sample_stubs=False, stub_nodes=None, stub_outputs=None):
+             sample_stubs=False, stub_nodes=None, stub_outputs=None, framework_metrics=None):
     """Runs the workflow once and returns the run summary. Tests and --proof pass a fake clock, connectors and LLM.
 
     connectors_registry replaces the ConnectorRegistry; effect_gate_factory(workflow, connectors, clock, state_directory)
@@ -143,6 +143,7 @@ def run_once(project_directory, orchestrator, run_id=None, environment=None, clo
         sample_stubs=sample_stubs,
         stub_nodes=stub_nodes,
         stub_outputs=stub_outputs,
+        framework_metrics=framework_metrics,
     )
     # 5. Let the orchestrator run the nodes, then stop every connector it started.
     try:

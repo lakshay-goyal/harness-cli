@@ -2,20 +2,24 @@
 
 ## Strengths
 - Named agents and tasks match natural-language AI steps.
+- Neighbouring AI steps share one crew with several tasks.
 - Uses the same Python export folder and `forge_runtime` package as plain Python.
 - One pinned version (`crewai==1.15.52`) runs on Python 3.11 to 3.13.
 
 ## Limits
-- Each model call starts a crew, so keep AI steps few and focused.
+- An approval, a check or a send ends the crew; the next AI step starts a new crew.
 - Delegation between agents is off by default (it adds cost and loops).
 - External writes stay in the workflow engine, never in an agent's tools.
+- The readiness check never calls a model; a missing package says "not done", never passed.
 
 ## Step mapping
-- `text.write`: a one-agent, one-task crew (role, goal, backstory from the step).
+- Each AI step becomes a named agent (role, goal, backstory from the step or the block default, such as "News editor") with one task, expected output and output schema.
+- `text.write`: an agent and task for one text answer.
 - `agent.task`: an agent with the listed tools and a capped step count.
 - `code.custom`: Python source in `nodes/<id>_body.py`.
+- `approval.ask`: the shared approval file stops the run and ends the crew.
 - Non-AI blocks use the shared Python runtime unchanged.
-- `approval.ask`: the shared approval file stops the run until a person decides.
+- Used tokens come from the CrewAI result (`token_usage`) and are saved on the node span.
 
 ## Correct example
 ```python
