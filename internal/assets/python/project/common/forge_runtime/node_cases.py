@@ -11,6 +11,7 @@ import os
 
 from .files import compact_json
 from .node_context import NodeContext
+from .run_node import run_node
 from .workflow import BODY_KINDS, _import_body_module, body_function_name, check_workflow, load_workflow, prompt_file_of
 
 TEST_RUN_ID = "run-20270104T090000-0a0b0c"
@@ -77,6 +78,11 @@ def _context_for(node_id, framework, project_directory, version):
 
 
 def _run_body(node_id, kind, definition, workflow, body, inputs, framework, project_directory):
+    if definition.get("block"):
+        context = _context_for(node_id, framework, project_directory, workflow.version)
+        if definition.get("block") == "approval.ask":
+            context.decide_approval = lambda _question: "approved"
+        return run_node(definition, context, inputs, body, workflow.schemas)
     if kind == "llm":
         path = os.path.join(project_directory, prompt_file_of(definition))
         prompt_text = ""

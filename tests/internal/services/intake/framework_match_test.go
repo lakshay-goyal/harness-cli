@@ -159,6 +159,19 @@ func TestAFrameworkRunProofNeedsTheNameAndForSomeFrameworksStepsAboveZero(t *tes
 	}
 }
 
+// F7: a non-full scenario of a workflow may rightly run no AI step, and the check can say so without changing its count.
+func TestAFrameworkRunProofCanAllowZeroStepsForANonFullScenario(t *testing.T) {
+	for _, framework := range []string{"crewai", "langgraph", "agent-sdk"} {
+		proof := intake.FrameworkRunProof{PrintedFramework: framework, FrameworkSteps: 0, AllowZeroSteps: true}
+		if err := intake.CheckFrameworkRunProof(matchIntent(framework), proof); err != nil {
+			t.Errorf("%s: err = %v, want zero steps allowed", framework, err)
+		}
+		if proof.FrameworkSteps != 0 {
+			t.Errorf("%s: proof steps = %d, want unchanged 0", framework, proof.FrameworkSteps)
+		}
+	}
+}
+
 // everyFrameworkName lists the six names.
 func everyFrameworkName() []string { return intakemodels.FrameworkOptions() }
 

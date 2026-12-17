@@ -81,7 +81,7 @@ def run_eval_case(project_directory, orchestrator, node_id, case_path):
     bodies = load_node_bodies(workflow, project_directory)
     definition = workflow.nodes[node_id]
     kind = definition.get("kind")
-    body = bodies.get(node_id) if kind in BODY_KINDS else None
+    body = bodies.get(node_id) if kind in BODY_KINDS or definition.get("block") else None
     options = build_eval_options(project_directory, workflow, node_id, case_id, orchestrator)
     outputs = stand_in_key_outputs(definition, f"eval:{case_id or FALLBACK_CASE_ID}")
     surroundings = {"trigger": workflow.trigger, "fired_at": options.clock.now()} if kind == "trigger" else {}
