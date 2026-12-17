@@ -90,3 +90,5 @@ Live spend running total: see the last line that says `live spend`.
 - 2026-12-17 · coordinator · slice 1b · merged (db6956c6): make verify exit 0 at 08284582 (e2e 1046 s, coverage 95.9 percent, 0 lint issues; 7 TypeScript sidecar cases NOT RUN without the SDK); its 6 evidence tests pass on the merged branch; S08-003, S08-007 and S08-076 DONE
 - 2026-12-17 · coordinator · slice 2a · slices 1b, 1c and 8 merged in (ee52a965): go test ./... and lint pass; second validation and code review started, the review includes slice 1c
 - 2026-12-17 · coordinator · slice 5 · merged code of slice 2a taken in (a3bbc231): 57 tests red, nothing else fails; framework_check comes from slice 2a, so point 2 of D109 is not needed; implementer started
+- 2026-12-17 · coordinator · slice 2a and 1c · code review round 1 at ee52a965: 2a 0 blockers, 1 major, 5 minor, 1 nit; 1c 0 blockers, 0 majors, 2 minor. 1c goes back now (D111), 2a together with the result of its validation (D112)
+- 2026-12-17 · coordinator · slice 6 · N1 to N5 fixed at dcf17d4a with real installs; slices 1b and 8 being merged in, then validation
