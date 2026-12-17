@@ -5,7 +5,9 @@ import (
 	"testing"
 
 	"harness_cli/internal/adapters/eventadapters"
+	"harness_cli/internal/services/shared"
 	"harness_cli/internal/storage"
+	"harness_cli/internal/testutil"
 	"harness_cli/internal/types"
 )
 
@@ -19,7 +21,7 @@ func TestTheEventLogSavesAFrameworkCheckEvent(t *testing.T) {
 		t.Errorf("EventTypes lists framework_check %d times, want once", count)
 	}
 	fileStore := storage.NewMemoryFileStore()
-	service := newTestEventLogService(fileStore, nil, nil)
+	service := newTestEventLogService(fileStore, &testutil.RecordingBuildCostRecorder{}, shared.NewPassThroughEventRedactor())
 	checked := types.FrameworkCheckData{Stage: "build", Moment: "end", Expected: "crewai", Found: "python", Source: "exports/crewai", Result: "mismatch"}
 	event, err := eventadapters.NewEvent(testRunID, eventadapters.EventTypeFrameworkCheck, checked)
 	if err != nil {
