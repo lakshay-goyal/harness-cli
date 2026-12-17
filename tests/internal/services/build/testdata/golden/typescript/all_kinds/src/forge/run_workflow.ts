@@ -316,19 +316,28 @@ function activateOutgoingEdges(workflow: WorkflowModule, nodeId: string, output:
 }
 
 // openedSuccessors returns the successors a finished node lets run: a branch opens the nodes it takes, a failed
-// check opens only its route(<id>) node, and on success the failure edge never opens.
+// check opens only its route(<id>) node, and on success the failure edge stays closed unless it is the only edge.
 function openedSuccessors(workflow: WorkflowModule, definition: NodeDefinition, output: unknown): string[] {
   const successors = successorsOf(workflow, definition.id);
+  const routeTarget = routeTargetOf(definition);
   if (definition.kind === "branch" && isJsonObject(output) && Array.isArray(output.take)) {
-    const routeTarget = routeTargetOf(definition);
-    return successors.filter((successor) => (output.take as unknown[]).includes(successor) && successor !== routeTarget);
+    const taken = successors.filter((successor) => (output.take as unknown[]).includes(successor));
+    return withoutFailureRoute(taken, routeTarget);
   }
   if (definition.kind === "check" && isJsonObject(output) && output.passed === false) {
-    const routeTarget = routeTargetOf(definition);
     return successors.filter((successor) => successor === routeTarget);
   }
-  const routeTarget = routeTargetOf(definition);
-  return successors.filter((successor) => successor !== routeTarget);
+  return withoutFailureRoute(successors, routeTarget);
+}
+
+// withoutFailureRoute removes the failure route target when another successor is opened, so a route that is the
+// only normal successor still runs on success (a step reachable by its normal edge always runs).
+function withoutFailureRoute(successors: string[], routeTarget: string | undefined): string[] {
+  if (routeTarget === undefined) {
+    return successors;
+  }
+  const withoutRoute = successors.filter((successor) => successor !== routeTarget);
+  return withoutRoute.length > 0 ? withoutRoute : successors;
 }
 
 // markStopped sets the summary of a run that stopped at a node: waiting for approval, or failed with its code.

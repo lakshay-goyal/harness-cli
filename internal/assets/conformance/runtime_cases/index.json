@@ -1,6 +1,6 @@
 {
   "schema_version": 1,
-  "count": 71,
+  "count": 72,
   "cases": [
     "approval-covers-two-sequential-writes.json",
     "approval-file-without-a-hash-is-not-accepted-for-a-send.json",
@@ -52,6 +52,7 @@
     "route-map-failure-runs-only-the-failure-step.json",
     "route-not-opened-by-a-budget-stop.json",
     "route-not-opened-by-a-cancel.json",
+    "route-only-successor-runs-on-success-and-failure.json",
     "route-retries-come-before-the-route.json",
     "route-step-reachable-by-both-edges-runs-once.json",
     "route-stop-on_fail-ends-the-run-without-a-route.json",

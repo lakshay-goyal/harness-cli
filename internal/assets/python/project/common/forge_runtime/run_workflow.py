@@ -218,10 +218,11 @@ class WorkflowRun:
         successors = self._successors_of(definition["id"])
         route_target = route_target_of(definition)
         if definition["kind"] == "branch" and isinstance(output, dict) and isinstance(output.get("take"), list):
-            return [successor for successor in successors if successor in output["take"] and successor != route_target]
+            taken = [successor for successor in successors if successor in output["take"]]
+            return _without_failure_route(taken, route_target)
         if definition["kind"] == "check" and isinstance(output, dict) and output.get("passed") is False:
             return [successor for successor in successors if successor == route_target]
-        return [successor for successor in successors if successor != route_target]
+        return _without_failure_route(successors, route_target)
 
     def _mark_stopped(self, node_id, error):
         if isinstance(error, WorkflowError) and error.code == "awaiting_approval":
@@ -281,6 +282,14 @@ class WorkflowRun:
             )
         except Exception as error:
             sys.stderr.write(f"could not send the failure notice of run {run_id} to {connector}: {error}\n")
+
+
+def _without_failure_route(successors, route_target):
+    """Remove the failure route target when another successor is opened; keep it when it is the only successor."""
+    if route_target is None:
+        return successors
+    without_route = [successor for successor in successors if successor != route_target]
+    return without_route if without_route else successors
 
 
 def _ensure_state_gitignore(state_directory):
