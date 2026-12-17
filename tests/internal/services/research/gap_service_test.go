@@ -1639,3 +1639,18 @@ func TestDecideGapsWithoutProjectReturnsTheStateError(t *testing.T) {
 		t.Errorf("expected no question, got %v", prompter.askedIDs())
 	}
 }
+
+// D102 point 2: deciding the gaps in a later process goes on with the research that still runs, so the events get their
+// phase_started again when the last command was cancelled.
+func TestDecideGapsContinuesTheRunningResearch(t *testing.T) {
+	harness := newGapTestHarness(t, gapTestOptions{})
+	harness.seedSavedAnalysis(t, []researchmodels.Gap{gapTestPendingGap("G1", researchmodels.GapSeverityMust)})
+	requireNoError(t, harness.phaseService.StartPhase(sharedmodels.PhaseResearch), "starting research")
+
+	err := harness.service.DecideGaps(newScriptedGapPrompter(map[string]string{"G1": "adopt"}))
+
+	requireNoError(t, err, "DecideGaps")
+	if continued := harness.phaseService.Continued; len(continued) != 1 || continued[0] != sharedmodels.PhaseResearch {
+		t.Errorf("expected research to be continued once, got %v", continued)
+	}
+}

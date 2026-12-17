@@ -47,12 +47,19 @@ type TextRedactor interface {
 }
 
 // Event is one thing that happened during a run: one line of events.jsonl.
+// The event log fills Seq, Phase and ElapsedMS. An event of version 1, or one that is not in the log yet, has none of them.
 type Event struct {
 	At            time.Time       `json:"at"`
 	RunID         string          `json:"run_id"`
 	Type          string          `json:"type"`
 	Data          json.RawMessage `json:"data"`
 	SchemaVersion int             `json:"schema_version"`
+	// Seq is the number of the event in its project file: 1, 2, 3 and so on.
+	Seq int64 `json:"seq,omitempty"`
+	// Phase is the phase that was running, or "" outside a phase.
+	Phase string `json:"phase,omitempty"`
+	// ElapsedMS is the time since the first event of the same run.
+	ElapsedMS int64 `json:"elapsed_ms,omitempty"`
 }
 
 // EventSink receives events while a run is going on.
@@ -126,8 +133,9 @@ type RunFinishedData struct {
 	SessionID            string `json:"session_id"`
 	ResumedFromSessionID string `json:"resumed_from_session_id,omitempty"`
 	StopReason           string `json:"stop_reason"`
-	NumTurns             int    `json:"num_turns"`
-	Usage                Usage  `json:"usage"`
+	// NumTurns is how many turns the agent took. It is left out when nobody knows (0).
+	NumTurns int   `json:"num_turns,omitempty"`
+	Usage    Usage `json:"usage"`
 	// RunCostUSD is what this run cost on its own, and SessionCostUSD what its whole session cost so far.
 	// Both are null when the price is unknown, never 0.
 	RunCostUSD     *float64 `json:"run_cost_usd"`
@@ -171,6 +179,79 @@ type AblationAppliedData struct {
 	Description string `json:"description"`
 }
 
+// PhaseStartedData is the payload of a phase_started event.
+type PhaseStartedData struct {
+	Phase string `json:"phase"`
+}
+
+// PhaseFinishedData is the payload of a phase_finished event. Result is passed, failed or cancelled.
+type PhaseFinishedData struct {
+	Phase      string `json:"phase"`
+	Result     string `json:"result"`
+	DurationMS int64  `json:"ms"`
+	Reason     string `json:"reason,omitempty"` // why the phase did not pass
+}
+
+// ProgressData is the payload of a progress event: how many parts of a longer step are done.
+type ProgressData struct {
+	Label string `json:"label"`
+	Done  int    `json:"done"`
+	Total int    `json:"total"`
+}
+
+// ModelCallData is the payload of a model_call event: one call of a judge or a helper model.
+type ModelCallData struct {
+	Role           string   `json:"role"`     // what the call was for, such as "quote_verifier"
+	Provider       string   `json:"provider"` // codex, core or scripted
+	Model          string   `json:"model"`
+	InputTokens    int      `json:"input_tokens"`
+	OutputTokens   int      `json:"output_tokens"`
+	ThinkingTokens int      `json:"thinking_tokens"` // already part of OutputTokens
+	DurationMS     int64    `json:"ms"`
+	Result         string   `json:"result"`                   // ok or error
+	CostUSD        *float64 `json:"cost_usd"`                 // null when the price is unknown, never 0
+	CostSource     string   `json:"cost_source"`              // one of the CostSource constants
+	ThinkingLevel  string   `json:"thinking_level,omitempty"` // blank until the thinking level is a setting
+}
+
+// RepairData is the payload of a repair event: Forge asks an agent to repair its own work.
+type RepairData struct {
+	Cause   string `json:"cause"`
+	Attempt int    `json:"attempt"` // 1 for the first repair
+}
+
+// WaitingForUserData is the payload of a waiting_for_user event. One event marks the start of the wait, one the end.
+type WaitingForUserData struct {
+	QuestionID string `json:"question_id"`
+	State      string `json:"state"`               // started or ended
+	Result     string `json:"result,omitempty"`    // answered or cancelled, when ended
+	WaitedMS   int64  `json:"waited_ms,omitempty"` // how long the user took, when ended
+}
+
+// FrameworkCheckData is the payload of a framework_check event: what the chosen framework should hold and holds.
+type FrameworkCheckData struct {
+	Stage    string `json:"stage"`
+	Moment   string `json:"moment,omitempty"` // start or end of the stage
+	Expected string `json:"expected"`
+	Found    string `json:"found"`
+	Source   string `json:"source"`
+	Result   string `json:"result"` // ok, warning, mismatch or not_proven
+}
+
+// ToolLimitData is the payload of a tool_limit event: an agent reached the limit of one tool.
+type ToolLimitData struct {
+	Role  string `json:"role"`
+	Tool  string `json:"tool"`
+	Count int    `json:"count"`
+}
+
+// RunTimeSplit divides the time of one run into waiting for the user and working.
+type RunTimeSplit struct {
+	TotalMS   int64
+	WaitingMS int64
+	WorkingMS int64
+}
+
 // Where a cost in US dollars comes from (Usage.CostSource and the cost_source of a trace span).
 const (
 	CostSourceOpenRouterCost      = "openrouter_cost"       // what OpenRouter charged, as it says in its answers
@@ -201,21 +282,36 @@ type Usage struct {
 	SessionModels []SessionModelUsage `json:"session_models,omitempty"`
 	// ReportedCost is the cost the provider named in its answers during this run, or nil when it named none.
 	ReportedCost *ReportedCost `json:"reported_cost,omitempty"`
+	// HelperCalls are the calls the SDK made on its own, as the sidecar found them. The pricer asks for their real cost
+	// and then removes the ids.
+	HelperCalls []HelperCall `json:"helper_calls,omitempty"`
+	// HasUnreadableHelperCalls is true when the sidecar saw a helper call, or a log that can hold one, that it could not
+	// read. The cost of that call is missing, so the run is an estimate. The pricer removes the mark too.
+	HasUnreadableHelperCalls bool `json:"has_unreadable_helper_calls,omitempty"`
+	// HelperCosts are the real costs the pricer found for HelperCalls. They are never read from or written to JSON.
+	HelperCosts []ReportedCost `json:"-"`
 	// UnknownCostTokens are the tokens of this run, helper calls included, when CostSource is "unknown".
 	UnknownCostTokens int `json:"unknown_cost_tokens,omitempty"`
 	// OverBudgetTokens is how many tokens a finished run used above its token budget.
 	OverBudgetTokens int `json:"over_budget_tokens,omitempty"`
 }
 
-// ReportedCost is what the provider charged for some calls of one run, and the tokens of those calls. Helper calls of
-// the Agent SDK (page reading) are never in it.
+// ReportedCost is what the provider charged for some calls of one run, and the tokens of those calls.
 type ReportedCost struct {
-	Model            string  `json:"model"`
-	InputTokens      int     `json:"input_tokens"`
-	OutputTokens     int     `json:"output_tokens"`
-	CacheReadTokens  int     `json:"cache_read_tokens"`
-	CacheWriteTokens int     `json:"cache_write_tokens"`
-	CostUSD          float64 `json:"cost_usd"`
+	Model            string `json:"model"`
+	InputTokens      int    `json:"input_tokens"`
+	OutputTokens     int    `json:"output_tokens"`
+	CacheReadTokens  int    `json:"cache_read_tokens"`
+	CacheWriteTokens int    `json:"cache_write_tokens"`
+	// WebSearchRequests are the searches whose fee is already in CostUSD.
+	WebSearchRequests int     `json:"web_search_requests,omitempty"`
+	CostUSD           float64 `json:"cost_usd"`
+}
+
+// HelperCall is one call the Agent SDK made on its own, for example to read a web page for the model.
+type HelperCall struct {
+	GenerationID string `json:"generation_id"` // OpenRouter's id of the call
+	Model        string `json:"model"`
 }
 
 // SessionModelUsage is how many tokens one model used in a whole session.

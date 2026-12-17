@@ -104,7 +104,7 @@ func (service *AgentServiceImpl) requestReflection(ctx context.Context, session 
 			{Role: openrouteradapters.ChatRoleUser, Content: service.ReflectionInput(session)},
 		},
 	}
-	response, err := service.dependencies.ChatClient.StreamChat(ctx, request, func(types.ChatDelta) {})
+	response, err := service.callHelperModel(ctx, session, request, types.ModelRoleChatReflection)
 	if err != nil {
 		if ctx.Err() != nil {
 			return reflectionAnswer{}, agenterrors.NewErrAgentTurnCancelled()
@@ -112,7 +112,6 @@ func (service *AgentServiceImpl) requestReflection(ctx context.Context, session 
 		service.dependencies.Logger.Error("the reflection call failed", "model", session.Model, "error", err)
 		return reflectionAnswer{}, agenterrors.NewErrReflectionFailed(err)
 	}
-	addCallToSessionUsage(session, response.Usage)
 	answer, err := decodeReflectionAnswer(response.Message.Content)
 	if err != nil {
 		service.dependencies.Logger.Error("the reflection answer could not be read", "error", err)

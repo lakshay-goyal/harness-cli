@@ -350,6 +350,20 @@ func (phase *designFakePhaseService) AddUnknownCostTokens(tokens int) error {
 	return nil
 }
 
+// AddCodexUsage is the same for one Codex call.
+func (phase *designFakePhaseService) AddCodexUsage(tokens int) error {
+	return nil
+}
+
+// ContinuePhase changes nothing, like the real one.
+func (*designFakePhaseService) ContinuePhase(sharedmodels.ProjectPhase) error { return nil }
+
+// CancelPhase records the call and then stops the phase like BlockPhase.
+func (phase *designFakePhaseService) CancelPhase(phaseToCancel sharedmodels.ProjectPhase, reason string) error {
+	phase.record("CancelPhase " + string(phaseToCancel))
+	return phase.BlockPhase(phaseToCancel, reason)
+}
+
 // AppendAudit records the entry unless it is scripted to fail.
 func (phase *designFakePhaseService) AppendAudit(entry sharedmodels.AuditEntry) error {
 	phase.record("AppendAudit " + entry.Kind)
@@ -503,6 +517,11 @@ type designFakeCostService struct {
 
 func newDesignFakeCostService() *designFakeCostService {
 	return &designFakeCostService{errorsBySpecID: map[string]error{}}
+}
+
+// FindModelPrice knows no price: the design tests price nothing.
+func (service *designFakeCostService) FindModelPrice(string) (types.ModelListPrice, bool) {
+	return types.ModelListPrice{}, false
 }
 
 func (service *designFakeCostService) PriceUsage(usage types.Usage) (float64, error) {

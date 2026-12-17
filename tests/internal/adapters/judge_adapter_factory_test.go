@@ -12,6 +12,7 @@ import (
 	"harness_cli/internal/adapters"
 	"harness_cli/internal/apperrors/sharederrors"
 	"harness_cli/internal/apperrors/verifyerrors"
+	"harness_cli/internal/testutil"
 	"harness_cli/internal/types"
 )
 
@@ -76,7 +77,7 @@ func TestNewJudgeAdapterFromConfigPicksTheJudge(t *testing.T) {
 		runner := codexJudgeOkRunner()
 		runner.LookPathResult = "/usr/bin/codex"
 
-		judge, err := adapters.NewJudgeAdapterFromConfig(codexJudgeConfigFor("codex", ""), runner, nil, codexJudgeProfile())
+		judge, err := adapters.NewJudgeAdapterFromConfig(codexJudgeConfigFor("codex", ""), runner, nil, codexJudgeProfile(), &testutil.RecordingEventSink{}, testutil.FixedClock())
 		if err != nil {
 			t.Fatalf("expected no error, got %v", err)
 		}
@@ -91,7 +92,7 @@ func TestNewJudgeAdapterFromConfigPicksTheJudge(t *testing.T) {
 		core := &codexJudgeFakeCoreAdapter{Result: codexJudgeCompletedResult(`{"score":2}`)}
 		runner := codexJudgeOkRunner()
 
-		judge, err := adapters.NewJudgeAdapterFromConfig(codexJudgeConfigFor("core", ""), runner, core, codexJudgeProfile())
+		judge, err := adapters.NewJudgeAdapterFromConfig(codexJudgeConfigFor("core", ""), runner, core, codexJudgeProfile(), &testutil.RecordingEventSink{}, testutil.FixedClock())
 		if err != nil {
 			t.Fatalf("expected no error, got %v", err)
 		}
@@ -103,7 +104,7 @@ func TestNewJudgeAdapterFromConfigPicksTheJudge(t *testing.T) {
 	})
 
 	t.Run("scripted reads the script file", func(t *testing.T) {
-		judge, err := adapters.NewJudgeAdapterFromConfig(codexJudgeConfigFor("scripted", fixturePath("judge_only.json")), codexJudgeOkRunner(), nil, codexJudgeProfile())
+		judge, err := adapters.NewJudgeAdapterFromConfig(codexJudgeConfigFor("scripted", fixturePath("judge_only.json")), codexJudgeOkRunner(), nil, codexJudgeProfile(), &testutil.RecordingEventSink{}, testutil.FixedClock())
 		if err != nil {
 			t.Fatalf("expected no error, got %v", err)
 		}
@@ -118,7 +119,7 @@ func TestNewJudgeAdapterFromConfigPicksTheJudge(t *testing.T) {
 	})
 
 	t.Run("scripted with a missing script file is an error, not a panic", func(t *testing.T) {
-		_, err := adapters.NewJudgeAdapterFromConfig(codexJudgeConfigFor("scripted", "no/such/script.json"), codexJudgeOkRunner(), nil, codexJudgeProfile())
+		_, err := adapters.NewJudgeAdapterFromConfig(codexJudgeConfigFor("scripted", "no/such/script.json"), codexJudgeOkRunner(), nil, codexJudgeProfile(), &testutil.RecordingEventSink{}, testutil.FixedClock())
 
 		if err == nil {
 			t.Errorf("expected an error")
@@ -126,7 +127,7 @@ func TestNewJudgeAdapterFromConfigPicksTheJudge(t *testing.T) {
 	})
 
 	t.Run("an unknown judge names FORGE_JUDGE", func(t *testing.T) {
-		_, err := adapters.NewJudgeAdapterFromConfig(codexJudgeConfigFor("gpt", ""), codexJudgeOkRunner(), nil, codexJudgeProfile())
+		_, err := adapters.NewJudgeAdapterFromConfig(codexJudgeConfigFor("gpt", ""), codexJudgeOkRunner(), nil, codexJudgeProfile(), &testutil.RecordingEventSink{}, testutil.FixedClock())
 
 		var invalidInput *sharederrors.ErrInvalidInput
 		if !errors.As(err, &invalidInput) || invalidInput.Field != "FORGE_JUDGE" {
@@ -135,7 +136,7 @@ func TestNewJudgeAdapterFromConfigPicksTheJudge(t *testing.T) {
 	})
 
 	t.Run("core with a nil core names core", func(t *testing.T) {
-		_, err := adapters.NewJudgeAdapterFromConfig(codexJudgeConfigFor("core", ""), codexJudgeOkRunner(), nil, codexJudgeProfile())
+		_, err := adapters.NewJudgeAdapterFromConfig(codexJudgeConfigFor("core", ""), codexJudgeOkRunner(), nil, codexJudgeProfile(), &testutil.RecordingEventSink{}, testutil.FixedClock())
 
 		var invalidInput *sharederrors.ErrInvalidInput
 		if !errors.As(err, &invalidInput) || invalidInput.Field != "core" {
@@ -144,7 +145,7 @@ func TestNewJudgeAdapterFromConfigPicksTheJudge(t *testing.T) {
 	})
 
 	t.Run("a script path is ignored when the judge is codex", func(t *testing.T) {
-		_, err := adapters.NewJudgeAdapterFromConfig(codexJudgeConfigFor("codex", "no/such/script.json"), codexJudgeOkRunner(), nil, codexJudgeProfile())
+		_, err := adapters.NewJudgeAdapterFromConfig(codexJudgeConfigFor("codex", "no/such/script.json"), codexJudgeOkRunner(), nil, codexJudgeProfile(), &testutil.RecordingEventSink{}, testutil.FixedClock())
 
 		if err != nil {
 			t.Errorf("expected the script path to be ignored, got %v", err)
@@ -157,7 +158,7 @@ func TestCodexJudgeFallsBackToCoreWhenCodexIsMissing(t *testing.T) {
 	t.Run("LookPath fails: the core answers", func(t *testing.T) {
 		runner := &codexJudgeFakeProcessRunner{LookPathError: codexJudgeNotFoundError()}
 		core := &codexJudgeFakeCoreAdapter{Result: codexJudgeCompletedResult(`{"score":2}`)}
-		judge, _ := adapters.NewJudgeAdapterFromConfig(codexJudgeConfigFor("codex", ""), runner, core, codexJudgeProfile())
+		judge, _ := adapters.NewJudgeAdapterFromConfig(codexJudgeConfigFor("codex", ""), runner, core, codexJudgeProfile(), &testutil.RecordingEventSink{}, testutil.FixedClock())
 
 		result, err := judge.Judge(context.Background(), codexJudgeValidRequest())
 
@@ -175,7 +176,7 @@ func TestCodexJudgeFallsBackToCoreWhenCodexIsMissing(t *testing.T) {
 	t.Run("LookPath finds it but the start fails with not found (race)", func(t *testing.T) {
 		runner := &codexJudgeFakeProcessRunner{LookPathResult: "/usr/bin/codex", RunError: codexJudgeNotFoundError()}
 		core := &codexJudgeFakeCoreAdapter{Result: codexJudgeCompletedResult(`{"score":2}`)}
-		judge, _ := adapters.NewJudgeAdapterFromConfig(codexJudgeConfigFor("codex", ""), runner, core, codexJudgeProfile())
+		judge, _ := adapters.NewJudgeAdapterFromConfig(codexJudgeConfigFor("codex", ""), runner, core, codexJudgeProfile(), &testutil.RecordingEventSink{}, testutil.FixedClock())
 
 		result, err := judge.Judge(context.Background(), codexJudgeValidRequest())
 
@@ -188,7 +189,7 @@ func TestCodexJudgeFallsBackToCoreWhenCodexIsMissing(t *testing.T) {
 		permissionError := &fs.PathError{Op: "fork/exec", Path: "/usr/bin/codex", Err: fs.ErrPermission}
 		runner := &codexJudgeFakeProcessRunner{LookPathResult: "/usr/bin/codex", RunError: permissionError}
 		core := &codexJudgeFakeCoreAdapter{Result: codexJudgeCompletedResult(`{"score":2}`)}
-		judge, _ := adapters.NewJudgeAdapterFromConfig(codexJudgeConfigFor("codex", ""), runner, core, codexJudgeProfile())
+		judge, _ := adapters.NewJudgeAdapterFromConfig(codexJudgeConfigFor("codex", ""), runner, core, codexJudgeProfile(), &testutil.RecordingEventSink{}, testutil.FixedClock())
 
 		_, err := judge.Judge(context.Background(), codexJudgeValidRequest())
 
@@ -206,7 +207,7 @@ func TestCodexJudgeFallsBackToCoreWhenCodexIsMissing(t *testing.T) {
 		core := &codexJudgeFakeCoreAdapter{Result: codexJudgeCompletedResult(`{"score":2}`)}
 		judgeConfig := codexJudgeConfigFor("codex", "")
 		judgeConfig.CodexCommand = "my-codex"
-		judge, _ := adapters.NewJudgeAdapterFromConfig(judgeConfig, runner, core, codexJudgeProfile())
+		judge, _ := adapters.NewJudgeAdapterFromConfig(judgeConfig, runner, core, codexJudgeProfile(), &testutil.RecordingEventSink{}, testutil.FixedClock())
 
 		_, _ = judge.Judge(context.Background(), codexJudgeValidRequest())
 		_, _ = judge.Judge(context.Background(), codexJudgeValidRequest())
@@ -220,7 +221,7 @@ func TestCodexJudgeFallsBackToCoreWhenCodexIsMissing(t *testing.T) {
 		runner := codexJudgeOkRunner()
 		runner.LookPathError = codexJudgeNotFoundError()
 		core := &codexJudgeFakeCoreAdapter{Result: codexJudgeCompletedResult(`{"score":2}`)}
-		judge, _ := adapters.NewJudgeAdapterFromConfig(codexJudgeConfigFor("codex", ""), runner, core, codexJudgeProfile())
+		judge, _ := adapters.NewJudgeAdapterFromConfig(codexJudgeConfigFor("codex", ""), runner, core, codexJudgeProfile(), &testutil.RecordingEventSink{}, testutil.FixedClock())
 		_, _ = judge.Judge(context.Background(), codexJudgeValidRequest())
 
 		runner.LookPathError = nil
@@ -251,7 +252,7 @@ func TestNoJudgeAvailableWhenCodexAndCoreAreMissing(t *testing.T) {
 	for _, testCase := range testCases {
 		t.Run(testCase.name, func(t *testing.T) {
 			runner := &codexJudgeFakeProcessRunner{LookPathError: codexJudgeNotFoundError()}
-			judge, _ := adapters.NewJudgeAdapterFromConfig(codexJudgeConfigFor("codex", ""), runner, testCase.core, codexJudgeProfile())
+			judge, _ := adapters.NewJudgeAdapterFromConfig(codexJudgeConfigFor("codex", ""), runner, testCase.core, codexJudgeProfile(), &testutil.RecordingEventSink{}, testutil.FixedClock())
 
 			result, err := judge.Judge(context.Background(), codexJudgeValidRequest())
 
@@ -277,7 +278,7 @@ func TestInstalledCodexThatFailsDoesNotFallBack(t *testing.T) {
 	runner := &codexJudgeFakeProcessRunner{LookPathResult: "/usr/bin/codex"}
 	runner.Result.ExitCode = 1
 	core := &codexJudgeFakeCoreAdapter{Result: codexJudgeCompletedResult(`{"score":2}`)}
-	judge, _ := adapters.NewJudgeAdapterFromConfig(codexJudgeConfigFor("codex", ""), runner, core, codexJudgeProfile())
+	judge, _ := adapters.NewJudgeAdapterFromConfig(codexJudgeConfigFor("codex", ""), runner, core, codexJudgeProfile(), &testutil.RecordingEventSink{}, testutil.FixedClock())
 
 	_, err := judge.Judge(context.Background(), codexJudgeValidRequest())
 
@@ -302,7 +303,7 @@ func TestCodexJudgeIsNeverGivenTheRequestedModel(t *testing.T) {
 	runner := codexJudgeOkRunner()
 	runner.LookPathResult = "/usr/bin/codex"
 	core := &codexJudgeFakeCoreAdapter{Result: codexJudgeCompletedResult(`{"score":2}`)}
-	judge, _ := adapters.NewJudgeAdapterFromConfig(codexJudgeConfigFor("codex", ""), runner, core, codexJudgeProfile())
+	judge, _ := adapters.NewJudgeAdapterFromConfig(codexJudgeConfigFor("codex", ""), runner, core, codexJudgeProfile(), &testutil.RecordingEventSink{}, testutil.FixedClock())
 
 	result, err := judge.Judge(context.Background(), judgeFactoryRequestWithModel(judgeFactoryForeignModel))
 
@@ -333,7 +334,7 @@ func TestCoreFallbackJudgeKeepsTheRequestedModel(t *testing.T) {
 	for _, testCase := range testCases {
 		t.Run(testCase.name, func(t *testing.T) {
 			core := &codexJudgeFakeCoreAdapter{Result: codexJudgeCompletedResult(`{"score":2}`)}
-			judge, _ := adapters.NewJudgeAdapterFromConfig(codexJudgeConfigFor("codex", ""), testCase.runner, core, codexJudgeProfile())
+			judge, _ := adapters.NewJudgeAdapterFromConfig(codexJudgeConfigFor("codex", ""), testCase.runner, core, codexJudgeProfile(), &testutil.RecordingEventSink{}, testutil.FixedClock())
 
 			result, err := judge.Judge(context.Background(), judgeFactoryRequestWithModel(judgeFactoryForeignModel))
 

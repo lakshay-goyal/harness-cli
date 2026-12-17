@@ -7,6 +7,7 @@ import logging
 from dataclasses import dataclass, field
 
 from fakes.fake_clock import fixed_clock
+from fakes.fake_settings import NO_POLICY
 from fakes.memory_streams import MemoryFrameWriter
 from forge_sidecar.host_services import GateRequestFailed, HostServices
 from forge_sidecar.sdk_loader import AgentSdkLoad
@@ -88,6 +89,7 @@ def build_test_host(
             running_runs={},
             gate_timeout_seconds=gate_timeout_seconds,
             shutdown_wait_seconds=shutdown_wait_seconds,
+            policy_places=NO_POLICY,
         )
         created_services.append(services)
         return services
@@ -140,6 +142,7 @@ def build_test_services(
         running_runs={},
         gate_timeout_seconds=gate_timeout_seconds,
         shutdown_wait_seconds=0.5,
+        policy_places=NO_POLICY,
     )
     return services, forge, log
 

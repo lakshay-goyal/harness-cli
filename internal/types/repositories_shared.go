@@ -40,6 +40,11 @@ type EventRepository interface {
 	// ListEvents returns every event in file order. A missing file gives an empty list;
 	// a bad line gives ErrEventLogCorrupt; a read failure is returned as it is.
 	ListEvents() ([]Event, error)
+	// ListReadableEvents returns the events like ListEvents but leaves out every bad line.
+	ListReadableEvents() ([]Event, error)
+	// FindLastSequence returns the highest seq of the log, or 0 when no event has one. It reads only the last line,
+	// unless that line has no seq (an older Forge wrote it) or is only half there.
+	FindLastSequence() (int64, error)
 }
 
 // CredentialsRepository saves and loads .forge/credentials.json.

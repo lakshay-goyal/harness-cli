@@ -36,7 +36,7 @@ func monitorEdgeCostCheck(t *testing.T, withAISpec bool, spans ...deploymodels.T
 	harness.addRun(monitorTestRun("run-nov-a", deploymodels.RunStatusSucceeded, time.Date(2026, 11, 2, 9, 0, 0, 0, time.UTC), monitorTestRunDuration, ""), spans...)
 	settings := monitorTestSettings()
 	settings.HighestPricePerMillionUSD = 20
-	service, err := monitor.NewMonitorService(harness.dependencies(), settings, monitor.DefaultMonitorThresholds())
+	service, err := monitor.NewMonitorService(harness.dependencies(t), settings, monitor.DefaultMonitorThresholds())
 	if err != nil {
 		t.Fatalf("expected the monitor service to build, got %v", err)
 	}

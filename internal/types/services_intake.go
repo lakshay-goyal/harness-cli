@@ -111,16 +111,6 @@ type FrameworkChangeService interface {
 	GuardFrameworkMatches(ctx context.Context, prompter Prompter, stage string, moment string) error
 }
 
-// FrameworkCheckData is the payload of a framework_check event (S08 event list, S01 step 2). STUB (slice 5 red tests).
-type FrameworkCheckData struct {
-	Stage    string `json:"stage"`
-	Moment   string `json:"moment"` // start | end
-	Expected string `json:"expected"`
-	Found    string `json:"found"`
-	Source   string `json:"source"`
-	Result   string `json:"result"` // ok | warning | mismatch | not_proven
-}
-
 // IntakeDependencies groups the services and ports the intake uses (all required, none nil).
 type IntakeDependencies struct {
 	PhaseService     PhaseService         // S03

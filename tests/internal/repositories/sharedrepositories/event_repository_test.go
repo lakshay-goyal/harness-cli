@@ -80,7 +80,7 @@ func TestEventRepositoryRejectsACorruptLineWithItsNumber(t *testing.T) {
 	}{
 		{name: "blank line 2", fileContent: validEventLine + "\n\n" + validEventLine + "\n", expectedLineNumber: 2},
 		{name: "truncated line 3", fileContent: validEventLine + "\n" + validEventLine + "\n" + `{"at":"2026-11-28T09:00:00Z","run_` + "\n", expectedLineNumber: 3},
-		{name: "schema_version 2 on line 1", fileContent: strings.Replace(validEventLine, `"schema_version":1`, `"schema_version":2`, 1) + "\n", expectedLineNumber: 1},
+		{name: "schema_version 3 on line 1", fileContent: strings.Replace(validEventLine, `"schema_version":1`, `"schema_version":3`, 1) + "\n", expectedLineNumber: 1},
 		{name: "line 1 is not an object", fileContent: `[1]` + "\n", expectedLineNumber: 1},
 		{name: "line 1 has no schema_version (E61)", fileContent: `{"run_id":"run-1","type":"usage","data":{}}` + "\n", expectedLineNumber: 1},
 		{name: "a file of only a newline is a blank line 1 (E59)", fileContent: "\n", expectedLineNumber: 1},

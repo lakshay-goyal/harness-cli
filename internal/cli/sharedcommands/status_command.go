@@ -98,7 +98,7 @@ func NewStatusCommandWithFramework(projectService types.ProjectService, runQuery
 	return statusCommand
 }
 
-// printStatusText prints the four project lines, the build cost, the phase table and a line
+// printStatusText prints the four project lines, the build cost, the Codex calls, the phase table and a line
 // for every blocked or running phase.
 func printStatusText(output io.Writer, statusDTO shareddtos.ProjectStatusDTO) error {
 	fmt.Fprintf(output, "Project: %s\n", StatusPrintableText(statusDTO.Name))
@@ -107,6 +107,9 @@ func printStatusText(output io.Writer, statusDTO shareddtos.ProjectStatusDTO) er
 	fmt.Fprintf(output, "Created: %s\n", statusDTO.CreatedAt)
 	fmt.Fprintf(output, "Build cost: %s\n", sharedmappers.CostText(sharedmappers.CostParts{KnownUSD: statusDTO.BuildCostUSD,
 		UnknownTokens: statusDTO.UnknownCostTokens, HasUnknown: statusDTO.HasUnknownCost, IsEstimate: statusDTO.CostIsEstimate}))
+	if statusDTO.CodexCalls > 0 {
+		fmt.Fprintln(output, sharedmappers.CodexUsageText(statusDTO.CodexCalls, statusDTO.CodexTokens))
+	}
 	if statusDTO.LegacyBuildCostUSD > 0 {
 		fmt.Fprintf(output, "Legacy build cost: %s\n", sharedmappers.LegacyCostText(statusDTO.LegacyBuildCostUSD))
 	}

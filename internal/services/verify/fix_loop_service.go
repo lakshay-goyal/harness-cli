@@ -8,6 +8,7 @@ import (
 	"strings"
 	"time"
 
+	"harness_cli/internal/adapters/eventadapters"
 	"harness_cli/internal/apperrors/builderrors"
 	"harness_cli/internal/apperrors/verifyerrors"
 	"harness_cli/internal/assets"
@@ -43,6 +44,7 @@ const (
 type fixLoopService struct {
 	verifyService           types.VerifyService
 	phaseService            types.PhaseService
+	phaseRuns               types.PhaseRunReporter // nil without events
 	specService             types.SpecService
 	intentService           types.IntentService
 	profileService          types.ProfileService
@@ -65,6 +67,7 @@ func NewFixLoopService(dependencies types.FixLoopDependencies, settings types.Fi
 	return &fixLoopService{
 		verifyService:           dependencies.VerifyService,
 		phaseService:            dependencies.PhaseService,
+		phaseRuns:               dependencies.PhaseRuns,
 		specService:             dependencies.SpecService,
 		intentService:           dependencies.IntentService,
 		profileService:          dependencies.ProfileService,
@@ -114,7 +117,13 @@ func (service *fixLoopService) RunFixLoop(ctx context.Context, request types.Fix
 	}
 	loop := service.newFixLoopRun(request)
 
-	// 2. Run verify once with the request unchanged; an infrastructure error re-runs without using a try.
+	// 2. The repairs belong to verify: in the events the phase stays open until the loop ends (D102).
+	if service.phaseRuns != nil {
+		service.phaseRuns.KeepPhaseOpen(sharedmodels.PhaseVerify)
+		defer service.phaseRuns.EndKeptPhase(ctx)
+	}
+
+	// 2b. Run verify once with the request unchanged; an infrastructure error re-runs without using a try.
 	verifyError := service.fixRunVerify(ctx, loop, loop.request)
 
 	// 3. A pass, a blocked verdict, any other error, zero tries or a fail without a report ends here unchanged.
@@ -334,10 +343,15 @@ func (service *fixLoopService) fixRunBuilder(ctx context.Context, loop *fixLoopR
 		Node: node, Spec: loop.spec, Intent: loop.intent, CurrentBody: currentBody, CurrentPrompt: currentPrompt,
 		EarlierFailures: append(FixEvidenceFor(target), FixAttemptNotes(loop.attempts)...), AnswerProblem: loop.answerProblem,
 	})
+	isFirstCall := true // a call that is sent again after a failure is the same repair
 	for {
 		runID, err := service.fixNewRunID(node.ID)
 		if err != nil {
 			return types.AgentRunResult{}, "", err
+		}
+		if isFirstCall {
+			eventadapters.EmitRepair(service.eventSink, runID, fixRepairCause(target), loop.usage.TriesUsed+1)
+			isFirstCall = false
 		}
 		runResult, runError := service.coreAdapter.Run(ctx, service.fixBuilderRequest(loop, runID, prompt, allowedPaths), service.eventSink)
 		loop.usage.TokensUsed += runResult.Usage.InputTokens + runResult.Usage.OutputTokens
@@ -354,6 +368,15 @@ func (service *fixLoopService) fixRunBuilder(ctx context.Context, loop *fixLoopR
 		}
 		loop.usage.InfraReruns++
 	}
+}
+
+// fixRepairCause names the failing layer and node, and the first failure when there is one.
+func fixRepairCause(target types.FixTarget) string {
+	cause := target.Layer + " failed for node " + target.NodeID
+	if len(target.Failures) == 0 {
+		return cause
+	}
+	return cause + ": " + target.Failures[0].Message
 }
 
 // fixNewRunID makes "run-<UTC yyyymmddThhmmss>-<6 hex>" from the clock and the random source (06-contracts §8).

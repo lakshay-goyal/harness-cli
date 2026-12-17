@@ -47,3 +47,37 @@ with `go test -race`. Production code stays limited to the table above. First us
 (`TestRedactingLoggerIsSafeForConcurrentUse`, S13). Reason: the redacting log handler is shared by every
 part of the process, and only real concurrent calls let the race detector prove it safe. Ratified by
 orchestrator decision 2026-12-09 (D44), S13 review F04.
+
+## Amendment 2026-12-17
+Two more mutexes are allowed (feature 012, slice 2). Neither adds a goroutine or a channel.
+
+- `EventLogService.emitMutex` in `internal/services/shared`. Parallel research workers now send their events at once
+  instead of keeping them until the end. One lock around "find the last number, write the line" keeps `seq` rising in
+  the order of the lines.
+- `finishedFacetCounter.mutex` in `internal/services/research`. The workers count the finished topics together, so
+  each progress event has its own number.
+
+The lock works inside one process. Two Forge processes that write in the same project at the very same moment can
+still give two events the same `seq`.
+
+One done-signal channel is allowed as well: `SessionModel.turnEnded` in `internal/cli/agentcommands` (ADR 0009 allows
+channels there). It is closed exactly once, when the goroutine of a turn ended. `forge` waits for it at most five seconds
+when the user quits during a turn, so that a cancelled phase still gets its `phase_finished` event.
+
+## Amendment 2026-12-17 (lock between processes)
+Parallel Forge processes in one project lost Codex calls in `state.json`, because each one read the file, changed it and
+wrote it (feature 012, decision D102). Every change of `state.json` now runs inside `LockingFileStore.WithLock`:
+
+- `LocalFileStore` holds a lock of the operating system (`flock`) on the `.forge` folder itself. It needs no lock file,
+  and the system gives it back when the process ends, also when it is killed. It exists on unix systems only; on other
+  systems the action runs without a lock.
+- `MemoryFileStore.changeMutex` is the same lock for tests. It is not the store's own mutex, because the action reads and
+  writes files itself.
+
+`NewLockedPhaseService` is the only user. The event log is not locked between processes, so a `seq` can still repeat.
+
+## Amendment 2026-12-17 (feature 012, D98)
+`shared.runUsagePricer` may own one `sync.Mutex`. It guards two flags of this process: whether the user was told about
+the wait for the real cost, and whether the last lookup ran out of time. Agent runs can end at the same time
+(`RunBounded`), so both are read and written by several goroutines. The pricer starts no goroutine and has no channel.
+No lock is held while waiting. Ratified by coordinator decision 2026-12-17 (D103), slice 1b review F06.

@@ -9,6 +9,7 @@ import (
 	"fmt"
 	"log/slog"
 	"strings"
+	"time"
 
 	"harness_cli/internal/adapters/coreadapters"
 	"harness_cli/internal/adapters/eventadapters"
@@ -17,6 +18,7 @@ import (
 	"harness_cli/internal/models/intakemodels"
 	"harness_cli/internal/models/researchmodels"
 	"harness_cli/internal/models/verifymodels"
+	"harness_cli/internal/services/shared"
 	"harness_cli/internal/types"
 )
 
@@ -73,11 +75,13 @@ const (
 type evalSetGenerator struct {
 	core   types.CoreAdapter
 	logger *slog.Logger
+	sink   types.EventSink
+	clock  func() time.Time
 }
 
-// NewEvalSetGenerator creates the EvalSetGenerator that asks the core for golden cases.
-func NewEvalSetGenerator(core types.CoreAdapter, logger *slog.Logger) types.EvalSetGenerator {
-	return &evalSetGenerator{core: core, logger: logger}
+// NewEvalSetGenerator creates the EvalSetGenerator that asks the core for golden cases. The events of the run go to sink.
+func NewEvalSetGenerator(core types.CoreAdapter, logger *slog.Logger, sink types.EventSink, clock func() time.Time) types.EvalSetGenerator {
+	return &evalSetGenerator{core: core, logger: logger, sink: sink, clock: clock}
 }
 
 // GenerateEvalSet asks the core for golden cases once, keeps the valid ones and adds the adversarial cases.
@@ -90,7 +94,7 @@ func (generator *evalSetGenerator) GenerateEvalSet(ctx context.Context, request 
 	if err != nil {
 		return nil, verifyerrors.NewErrGoldenCasesUnavailable(nodeID, "could not build the golden-case prompt: "+err.Error())
 	}
-	runResult, err := generator.core.Run(ctx, runRequest, discardingEventSink{})
+	runResult, err := shared.RunHelperModel(ctx, generator.core, runRequest, types.ModelRoleEvalSet, generator.sink, generator.clock)
 	if err != nil {
 		return nil, verifyerrors.NewErrGoldenCasesUnavailable(nodeID, err.Error())
 	}
@@ -129,14 +133,6 @@ func (generator *evalSetGenerator) GenerateEvalSet(ctx context.Context, request 
 	}
 	evalSet.Visible = append(evalSet.Visible, adversarialCases...)
 	return evalSet, nil
-}
-
-// discardingEventSink drops the golden run's events; only its AgentRunResult is used.
-type discardingEventSink struct{}
-
-// Emit accepts the event and keeps nothing.
-func (sink discardingEventSink) Emit(event types.Event) error {
-	return nil
 }
 
 // goldenCaseMaterials is the JSON inside the <data> block of the golden prompt.

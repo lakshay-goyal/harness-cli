@@ -117,6 +117,7 @@ type agentRunWireResult struct {
 	StructuredOutputJSON json.RawMessage `json:"structured_output_json,omitempty"`
 	Usage                types.Usage     `json:"usage"`
 	StopReason           string          `json:"stop_reason"`
+	NumTurns             int             `json:"num_turns"`
 }
 
 // errorWithData is the method S09's remote errors have, which returns the response's error.data.
@@ -224,7 +225,7 @@ func (adapter *sidecarCoreAdapter) abortAndPrice(ctx context.Context, client typ
 		outcome.result.Usage = usageOfStoppedRun(outcome.result.Usage, countedUsage, request.Model)
 	}
 	if adapter.pricer != nil {
-		outcome.result.Usage = adapter.pricer.PriceReportedUsage(outcome.result.Usage, request.ResumeSessionID)
+		outcome.result.Usage = adapter.pricer.PriceReportedUsage(ctx, outcome.result.Usage, request.ResumeSessionID)
 	}
 	return abortError
 }
@@ -435,6 +436,7 @@ func toAgentRunResult(wireResult agentRunWireResult, requestModel string) types.
 		StructuredOutputJSON: presentJSONOrNil(wireResult.StructuredOutputJSON),
 		Usage:                eventadapters.UsageWithModel(usageWithForgeModel(wireResult.Usage, requestModel), requestModel),
 		StopReason:           wireResult.StopReason,
+		NumTurns:             wireResult.NumTurns,
 	}
 }
 

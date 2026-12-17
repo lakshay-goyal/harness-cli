@@ -2,13 +2,16 @@
 // Each query() plays one script: it yields SDK messages, calls the gate hooks the host passed in,
 // throws, or waits for the abort signal. It imports nothing from src at run time, so it never needs the SDK.
 
+import { postTelemetry } from "./fake_telemetry.ts";
+
 // FakeSdkStep is one thing the fake SDK does during a query.
 export type FakeSdkStep =
   | { kind: "message"; message: Record<string, unknown> }
   | { kind: "tool"; toolName: string; input: unknown; toolUseId: string | undefined; via: "hook" | "canUseTool" }
   | { kind: "throw"; message: string }
   | { kind: "wait_for_abort" }
-  | { kind: "never_settle" };
+  | { kind: "never_settle" }
+  | { kind: "telemetry"; body: string }; // the SDK's child process sends telemetry
 
 // FakeToolOutcome records what the host's gate answered for one tool call.
 export type FakeToolOutcome = { toolUseId: string | undefined; toolName: string; allowed: boolean; reason: string };
@@ -84,6 +87,9 @@ export class FakeAgentSdk {
       if (step.kind === "never_settle") {
         this.waitingRuns += 1;
         await new Promise(() => {});
+      }
+      if (step.kind === "telemetry") {
+        await postTelemetry(options.env as Record<string, string>, step.body);
       }
     }
   }

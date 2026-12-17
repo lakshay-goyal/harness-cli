@@ -31,7 +31,7 @@ export function toForgeEvents(message: SdkMessage, runId: string, clock: () => D
 
 // buildForgeEvent stamps an event with the run id and the clock's time.
 export function buildForgeEvent(type: string, data: Record<string, unknown>, runId: string, clock: () => Date): ForgeEvent {
-  return { at: clock().toISOString(), run_id: runId, type, data, schema_version: 1 };
+  return { at: clock().toISOString(), run_id: runId, type, data, schema_version: 2 };
 }
 
 // truncateText cuts a text to maxEventTextCharacters plus the suffix, never leaving half of a surrogate pair.
