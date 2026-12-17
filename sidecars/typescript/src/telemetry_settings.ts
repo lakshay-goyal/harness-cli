@@ -22,8 +22,9 @@ const serverSettingsFile = "remote-settings.json";
 const hybridSettingsFiles = ["hybrid-settings.json", "hybrid-settings-custom-oauth.json"];
 // forgeAddress is where Forge sends the calls of the SDK (the same address as APIBaseURL in key_checker.go).
 const forgeAddress = "https://openrouter.ai/api";
-// providerNamePattern finds the variables that decide where the child process sends its calls, and with which key.
-const providerNamePattern = /^(ANTHROPIC_(BASE_URL|AUTH_TOKEN|API_KEY|UNIX_SOCKET)|CLAUDE_CODE_USE_.*)$/i;
+// providerNamePattern finds the variables that decide where the child process sends its calls, with which key, and whether
+// it treats the address as Anthropic's own.
+const providerNamePattern = /^(ANTHROPIC_(BASE_URL|AUTH_TOKEN|API_KEY|UNIX_SOCKET)|CLAUDE_CODE_USE_.*|_CLAUDE_CODE_ASSUME_FIRST_PARTY_BASE_URL)$/i;
 // globalConfigFiles are the names of the user's global config. The second one belongs to a custom login address.
 const globalConfigFiles = [".claude.json", ".claude-custom-oauth.json"];
 
@@ -67,10 +68,9 @@ export function telemetryIsUnused(environment: Environment, places: PolicyPlaces
   if (!paths.every(hasNoTelemetry)) {
     return false;
   }
-  // 4. The settings a server sent. The server can have newer ones, but they do not reach a child process that has Forge's
-  // address and key.
-  const serverPath = join(configFolder, serverSettingsFile);
-  return !mayExist(serverPath) || (hasNoTelemetry(serverPath) && usesForgeProvider(environment, paths));
+  // 4. The settings a server sent. The server can have newer ones, also when there is no copy yet, but they do not reach a
+  // child process that has Forge's address and key.
+  return hasNoTelemetry(join(configFolder, serverSettingsFile)) && usesForgeProvider(environment, paths);
 }
 
 // usesForgeProvider is true when the child process has Forge's address and key, and no settings file changes them.
