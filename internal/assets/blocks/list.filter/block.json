@@ -1,0 +1,56 @@
+{
+  "block": "list.filter",
+  "kind": "transform",
+  "effects": "none",
+  "says": "Keep the list items that match a field condition.",
+  "settings": {
+    "type": "object",
+    "additionalProperties": false,
+    "required": [
+      "field"
+    ],
+    "properties": {
+      "field": {
+        "type": "string",
+        "minLength": 1
+      },
+      "equals": {},
+      "not_equals": {},
+      "contains": {
+        "type": "string"
+      },
+      "exists": {
+        "type": "boolean"
+      }
+    }
+  },
+  "out": {
+    "type": "object",
+    "required": [
+      "items"
+    ],
+    "properties": {
+      "items": {
+        "type": "array"
+      }
+    }
+  },
+  "example_settings": {
+    "field": "published_at",
+    "exists": true
+  },
+  "example_out": {
+    "items": [
+      {
+        "title": "Example",
+        "link": "https://example.com/A",
+        "published_at": "2026-12-16"
+      }
+    ]
+  },
+  "writers": [
+    "node",
+    "python",
+    "n8n"
+  ]
+}

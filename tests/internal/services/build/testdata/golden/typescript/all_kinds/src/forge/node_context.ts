@@ -22,12 +22,14 @@ export interface InputBinding {
 }
 
 // KeyPart is one part of an idempotency key: an earlier node's output (or one field of it), or the run id.
-export type KeyPart = InputBinding | { run_id: true };
+export type KeyPart = InputBinding | { run_id: true } | { literal: string };
 
 // NodeDefinition is the canonical JSON Go writes into every node.ts.
 export interface NodeDefinition {
   id: string;
   kind: NodeKind;
+  block?: string;
+  settings?: unknown;
   effects: "none" | "read" | "write" | "external_write";
   connector?: string;
   operation?: string;
@@ -39,7 +41,7 @@ export interface NodeDefinition {
   model?: string;
   prompt_file?: string;
   output_schema?: string;
-  human?: { channel: string; timeout_ms: number; when?: string };
+  human?: { channel: string; timeout_ms: number; when?: string; message?: string };
   tools?: string[];
   step_cap?: number;
   on_fail?: string;

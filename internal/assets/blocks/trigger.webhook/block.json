@@ -1,0 +1,56 @@
+{
+  "block": "trigger.webhook",
+  "kind": "trigger",
+  "effects": "none",
+  "says": "Start the workflow when an HTTP webhook is called (n8n only for now).",
+  "settings": {
+    "type": "object",
+    "additionalProperties": false,
+    "required": [
+      "path"
+    ],
+    "properties": {
+      "path": {
+        "type": "string",
+        "minLength": 1
+      },
+      "method": {
+        "type": "string",
+        "enum": [
+          "POST",
+          "GET"
+        ]
+      }
+    }
+  },
+  "out": {
+    "type": "object",
+    "required": [
+      "body",
+      "headers"
+    ],
+    "properties": {
+      "body": {
+        "type": "object"
+      },
+      "headers": {
+        "type": "object"
+      }
+    }
+  },
+  "example_settings": {
+    "path": "news-incoming",
+    "method": "POST"
+  },
+  "example_out": {
+    "body": {
+      "topic": "AI agents"
+    },
+    "headers": {
+      "content-type": "application/json"
+    }
+  },
+  "writers": [
+    "n8n"
+  ]
+}

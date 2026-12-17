@@ -146,7 +146,7 @@
     },
     "duration": {
       "type": "string",
-      "pattern": "^([0-9]+(\\.[0-9]+)?(ns|us|µs|ms|s|m|h))+$"
+      "pattern": "^([0-9]+(\\.[0-9]+)?(ns|us|\u00b5s|ms|s|m|h))+$"
     },
     "trigger": {
       "type": "object",
@@ -379,6 +379,13 @@
             "store"
           ]
         },
+        "block": {
+          "type": "string",
+          "pattern": "^[a-z][a-z0-9_]*(\\.[a-z][a-z0-9_]*)+$"
+        },
+        "settings": {
+          "type": "object"
+        },
         "uses": {
           "type": "string"
         },
@@ -479,6 +486,11 @@
                   "external_write"
                 ]
               }
+            },
+            "not": {
+              "required": [
+                "block"
+              ]
             }
           },
           "then": {
@@ -493,6 +505,11 @@
               "kind": {
                 "const": "store"
               }
+            },
+            "not": {
+              "required": [
+                "block"
+              ]
             }
           },
           "then": {
@@ -507,6 +524,11 @@
               "kind": {
                 "const": "action"
               }
+            },
+            "not": {
+              "required": [
+                "block"
+              ]
             }
           },
           "then": {
@@ -528,6 +550,11 @@
               "kind": {
                 "const": "llm"
               }
+            },
+            "not": {
+              "required": [
+                "block"
+              ]
             }
           },
           "then": {
@@ -553,6 +580,11 @@
               "kind": {
                 "const": "agent"
               }
+            },
+            "not": {
+              "required": [
+                "block"
+              ]
             }
           },
           "then": {
@@ -577,6 +609,11 @@
               "kind": {
                 "const": "check"
               }
+            },
+            "not": {
+              "required": [
+                "block"
+              ]
             }
           },
           "then": {
@@ -596,6 +633,11 @@
               "kind": {
                 "const": "human"
               }
+            },
+            "not": {
+              "required": [
+                "block"
+              ]
             }
           },
           "then": {

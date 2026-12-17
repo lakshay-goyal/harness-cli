@@ -3,6 +3,7 @@ package.json
 prompts/draft.md
 src/eval_runner.ts
 src/forge/approval_payload.ts
+src/forge/blocks.ts
 src/forge/check_project.ts
 src/forge/connector_errors.ts
 src/forge/connectors.ts
@@ -26,6 +27,7 @@ src/nodes/next_post/node.ts
 src/nodes/publish/node.ts
 src/probe.ts
 src/runtime/approvals.ts
+src/runtime/blocks.ts
 src/runtime/clock.ts
 src/runtime/connector_client.ts
 src/runtime/cron.ts

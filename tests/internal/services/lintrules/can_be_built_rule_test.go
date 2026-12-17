@@ -127,7 +127,7 @@ func TestNewLintRulesIncludesTheCanBeBuiltRule(t *testing.T) {
 			found = true
 		}
 	}
-	if len(rules) != 11 || !found || rules[len(rules)-1].ID() != "L0-18" {
-		t.Errorf("expected eleven rules including L0-17 and ending with L0-18, got %d", len(rules))
+	if len(rules) != 12 || !found || rules[len(rules)-1].ID() != "L0-18" {
+		t.Errorf("expected twelve rules including L0-17 and ending with L0-18, got %d", len(rules))
 	}
 }

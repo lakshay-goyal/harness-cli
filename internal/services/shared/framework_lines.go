@@ -1,5 +1,7 @@
 package shared
 
+import "fmt"
+
 // FrameworkSignLine is the framework line of a sign question: the login line when config.json names the framework,
 // else a plain line, because then the contract's own answer is the source and no login chose it.
 func FrameworkSignLine(framework string, isFromLogin bool) string {
@@ -20,3 +22,31 @@ func FrameworkLoginLine(framework string) string {
 
 // FrameworkSettledAtSigningLine is shown at login when a contract exists: the framework is not asked then.
 const FrameworkSettledAtSigningLine = "The framework is settled when you sign the contract."
+
+// ProductLine tells every research, design, review and build prompt which framework the product is for, in one
+// exact line. It only helps the model: the validator and the build check never trust it.
+func ProductLine(framework string) string {
+	versionText := ""
+	environment := ""
+	if version, err := FrameworkVersionOf(framework); err == nil {
+		versionText = version.Version
+		if version.PythonMin != "" {
+			if versionText == "" {
+				versionText = version.PythonMin
+			}
+			environment = "Python " + version.PythonMin
+		} else if version.NodeMin != "" {
+			if versionText == "" {
+				versionText = version.NodeMin
+			}
+			environment = "Node " + version.NodeMin
+		}
+	}
+	if versionText == "" {
+		versionText = framework
+	}
+	if environment == "" {
+		environment = "Python"
+	}
+	return fmt.Sprintf("Framework: %s %s (%s). Build only for this framework. Do not propose another one.", framework, versionText, environment)
+}
