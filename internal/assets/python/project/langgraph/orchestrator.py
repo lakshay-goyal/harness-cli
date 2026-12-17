@@ -22,8 +22,6 @@ from forge_runtime.run_workflow import WorkflowRun
 
 FRAMEWORK = "langgraph"
 _GRAPH_MODULE = "langgraph.graph"
-_CONTINUE_ROUTE = "continue"
-_STOP_ROUTE = "stop"
 _END_ROUTE = "__end__"
 # LangGraph stops a graph after recursion_limit steps; a run takes one step per node, plus this margin.
 _RECURSION_MARGIN = 10
@@ -43,6 +41,21 @@ def _merge_routes(left, right):
 def _merge_stopped(left, right):
     """Keeps a stop decided by any graph node."""
     return bool(left) or bool(right)
+
+
+def _metrics_of(workflow_run):
+    """The proof metrics dict of one run, or None for a direct graph build."""
+    options = getattr(workflow_run, "options", None)
+    metrics = getattr(options, "framework_metrics", None) if options is not None else None
+    return metrics if isinstance(metrics, dict) else None
+
+
+def _is_branch_node(workflow, node_id):
+    """True when a workflow step is a branch step with a conditional route to record."""
+    node = workflow.nodes.get(node_id) if hasattr(workflow.nodes, "get") else None
+    if not isinstance(node, dict):
+        return False
+    return node.get("kind") == "branch" or node.get("block") == "flow.condition"
 
 
 class RunState(TypedDict, total=False):
@@ -95,24 +108,33 @@ def run(workflow, options, graph_module=None):
 
 def build_graph(graph_module, workflow, workflow_run, entry_nodes=None):
     """One graph node per workflow step; edges come from workflow.edges and conditional edges route each step."""
+    metrics = _metrics_of(workflow_run)
     graph = graph_module.StateGraph(RunState)
+    graph_nodes = []
     for node_id in workflow.order:
         graph.add_node(graph_node_name(node_id), NodeStep(workflow_run, node_id))
+        graph_nodes.append(node_id)
     roots = entry_nodes or start_nodes(workflow)
     for root_id in roots:
         graph.add_edge(graph_module.START, graph_node_name(root_id))
+    graph_edges = []
     for node_id in workflow.order:
         successors = successors_of(workflow, node_id)
         path_map = {successor: graph_node_name(successor) for successor in successors}
         path_map[_END_ROUTE] = graph_module.END
-        graph.add_conditional_edges(graph_node_name(node_id), route_after_node(node_id), path_map)
-    return graph.compile()
+        graph.add_conditional_edges(
+            graph_node_name(node_id), route_after_node(node_id, metrics, _is_branch_node(workflow, node_id)), path_map
+        )
+        graph_edges.extend([node_id, target] for target in path_map if target != _END_ROUTE)
+    compiled = graph.compile()
+    if isinstance(metrics, dict):
+        metrics["graph_nodes"] = graph_nodes
+        metrics["graph_edges"] = graph_edges
+    return compiled
 
 
-def start_nodes(workflow, entry_nodes=None):
-    """The graph nodes with no incoming design edge, or the saved entry nodes of an approved run."""
-    if entry_nodes:
-        return [node_id for node_id in entry_nodes if node_id in workflow.nodes]
+def start_nodes(workflow):
+    """The graph nodes with no incoming design edge."""
     incoming = {edge[1] for edge in workflow.edges if len(edge) == 2}
     roots = [node_id for node_id in workflow.order if node_id not in incoming]
     if roots:
@@ -178,11 +200,17 @@ class NodeStep:
             metrics["framework_steps"] = int(metrics.get("framework_steps", 0)) + 1
 
 
-def route_after_node(node_id):
+def route_after_node(node_id, metrics=None, record_branch=False):
     """Returns the routing function of one graph node: the opened edge, several parallel edges, or the end."""
     def route(state):
         routes = state.get("routes") if isinstance(state, dict) else None
         next_nodes = (routes or {}).get(node_id) or []
+        if isinstance(metrics, dict):
+            targets = [str(target) for target in next_nodes if target != _END_ROUTE]
+            conditional_routes = metrics.setdefault("conditional_routes", {})
+            conditional_routes[node_id] = targets
+            if record_branch:
+                metrics.setdefault("branches", {})[node_id] = list(targets)
         if not next_nodes:
             return _END_ROUTE
         if len(next_nodes) == 1:
@@ -192,10 +220,11 @@ def route_after_node(node_id):
 
 
 def _mark_settled_skipped(workflow, workflow_run):
-    """Marks a step skipped as soon as every predecessor finished and no incoming edge was opened."""
+    """Marks a step skipped as soon as every predecessor finished and no incoming edge was opened, up to a stop."""
     if not callable(getattr(workflow_run, "_is_skipped", None)):
         return
     visited = set(getattr(workflow_run, "graph_visited", []) or [])
+    terminal = set(getattr(workflow_run, "graph_terminal", set()) or set())
     outputs = getattr(workflow_run, "outputs", {}) or {}
     marked = getattr(workflow_run, "skipped_marked", None)
     if marked is None:
@@ -203,13 +232,18 @@ def _mark_settled_skipped(workflow, workflow_run):
         workflow_run.skipped_marked = marked
     edges = getattr(workflow, "edges", []) or []
     for node_id in getattr(workflow, "order", []) or []:
-        if node_id in outputs or node_id in visited or node_id in marked:
+        if node_id in visited:
+            if node_id in terminal:
+                return
+            continue
+        if node_id in outputs or node_id in marked:
             continue
         predecessors = [edge[0] for edge in edges if len(edge) == 2 and edge[1] == node_id]
         if not predecessors or not all(predecessor in outputs for predecessor in predecessors):
-            continue
-        if workflow_run._is_skipped(node_id):
-            _record_skipped_once(workflow_run, node_id)
+            return
+        if not workflow_run._is_skipped(node_id):
+            return
+        _record_skipped_once(workflow_run, node_id)
 
 
 def _mark_unreached_skipped(workflow, workflow_run):
@@ -259,17 +293,6 @@ def _load_checkpoint(options):
     if isinstance(stored, dict) and stored.get("status") == "waiting_approval":
         return stored
     return None
-
-
-def _entry_nodes(checkpoint, workflow):
-    """The saved entry nodes of a waiting checkpoint, or None to start at the graph roots."""
-    if not checkpoint:
-        return None
-    entries = checkpoint.get("entry_nodes")
-    if not isinstance(entries, list):
-        return None
-    valid = [node_id for node_id in entries if isinstance(node_id, str) and node_id in workflow.nodes]
-    return valid or None
 
 
 def _initial_state(checkpoint):
