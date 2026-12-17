@@ -36,7 +36,7 @@ func (service *intakeService) frameworkForIntake(intent *intakemodels.IntentCont
 func (service *intakeService) saveProvisionalComplexity() error {
 	facts := UnknownComplexityFacts()
 	facts.OwnLogic = ComplexityFact{Value: ComplexityFactUnknown}
-	facts.UnclearWishes = ComplexityFact{Value: "none"}
+	facts.UnclearWishes = ComplexityFact{Value: complexityValueNone}
 	score := CalculateComplexity(facts)
 	score.SetBy = sharedmodels.ComplexitySetByForge
 	if err := service.dependencies.PhaseService.SetDifficulty(score); err != nil {
@@ -63,7 +63,7 @@ func (service *intakeService) updateComplexity(ctx context.Context, intent *inta
 	if progress != nil && progress.askedAnyQuestion {
 		facts.UnclearWishes = ComplexityFact{Value: "one or more"}
 	} else {
-		facts.UnclearWishes = ComplexityFact{Value: "none"}
+		facts.UnclearWishes = ComplexityFact{Value: complexityValueNone}
 	}
 	score := CalculateComplexity(facts)
 	score.SetBy = sharedmodels.ComplexitySetByForge
@@ -161,7 +161,7 @@ func FormatComplexity(score *sharedmodels.ComplexityScore) string {
 	return builder.String()
 }
 
-// parseUseDifficulty reads a "use N" answer typed at the signing question (Go reads it, never a model).
+// ParseUseDifficulty reads a "use N" answer typed at the signing question (Go reads it, never a model).
 func ParseUseDifficulty(values []string) (int, bool) {
 	for _, value := range values {
 		fields := strings.Fields(strings.ToLower(strings.TrimSpace(value)))

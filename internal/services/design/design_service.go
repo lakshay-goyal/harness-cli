@@ -179,21 +179,13 @@ func NewDesignService(dependencies types.DesignServiceDependencies) types.Design
 
 // ProposeVariants proposes, checks and saves 1 to 3 spec variants (forge design, before the pick).
 func (service *DesignServiceImpl) ProposeVariants(ctx context.Context, count int) ([]designmodels.DesignVariant, error) {
-	// 1. Check the count before anything is touched.
-	if err := guardVariantCount(count); err != nil {
+	// 1-2. Check the count and framework, then start the design phase, or resume it.
+	if err := service.guardAndStartDesign(ctx, count); err != nil {
 		return nil, err
 	}
-	// 2. Check the framework, then start the design phase, or resume it. Its error comes back unchanged.
-	if err := service.startDesignPhase(ctx); err != nil {
-		return nil, err
-	}
-	// 3. Load the intent and the research. From here on, every failure blocks the design phase.
-	inputs, err := service.LoadDesignInputs()
-	if err != nil {
-		return nil, service.blockDesign("", err)
-	}
-	// 4. Load the architect profile and its system prompt.
-	profile, systemPrompt, err := service.loadArchitect()
+	// 3-4. Load the intent, research, architect profile and system prompt. From here on, every failure blocks
+	// the design phase.
+	inputs, profile, systemPrompt, err := service.loadVariantInputsAndArchitect()
 	if err != nil {
 		return nil, service.blockDesign("", err)
 	}
@@ -226,6 +218,27 @@ func (service *DesignServiceImpl) ProposeVariants(ctx context.Context, count int
 		return nil, service.blockDesign(runIdentifier, err)
 	}
 	return variants, nil
+}
+
+// guardAndStartDesign checks the variant count, then starts or resumes the design phase.
+func (service *DesignServiceImpl) guardAndStartDesign(ctx context.Context, count int) error {
+	if err := guardVariantCount(count); err != nil {
+		return err
+	}
+	return service.startDesignPhase(ctx)
+}
+
+// loadVariantInputsAndArchitect loads the design inputs, architect profile and system prompt.
+func (service *DesignServiceImpl) loadVariantInputsAndArchitect() (types.DesignInputs, sharedmodels.AgentProfile, string, error) {
+	inputs, err := service.LoadDesignInputs()
+	if err != nil {
+		return types.DesignInputs{}, sharedmodels.AgentProfile{}, "", err
+	}
+	profile, systemPrompt, err := service.loadArchitect()
+	if err != nil {
+		return types.DesignInputs{}, sharedmodels.AgentProfile{}, "", err
+	}
+	return inputs, profile, systemPrompt, nil
 }
 
 // proposeAllVariants proposes, checks and saves the first count variants, in letter order.

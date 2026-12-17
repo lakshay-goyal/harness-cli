@@ -6,12 +6,9 @@ import (
 	"testing"
 	"testing/fstest"
 
-	"harness_cli/compile-target/blocks"
 	"harness_cli/compile-target/definitions"
 	"harness_cli/internal/apperrors/builderrors"
 	"harness_cli/internal/assets"
-	"harness_cli/internal/models/designmodels"
-	"harness_cli/internal/testutil"
 )
 
 var newsBlocks = []string{
@@ -104,9 +101,4 @@ func contains(values []string, wanted string) bool {
 		}
 	}
 	return false
-}
-
-func newsStep(node designmodels.SpecNode, framework string) blocks.BlockStep {
-	spec := &designmodels.WorkflowSpec{Version: 1, ID: "news-email", Nodes: []designmodels.SpecNode{{ID: "compose", Kind: "transform"}, node}}
-	return blocks.BlockStep{Spec: spec, Node: node, Framework: framework, Intent: testutil.NewJobSearchIntent()}
 }

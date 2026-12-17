@@ -108,37 +108,35 @@ type intakeProgress struct {
 	askedAnyQuestion    bool                             // true once the interview asked any question (unclear wishes stay counted)
 }
 
+// intakeRunStart is what starting an intake interview prepares before the draft exists.
+type intakeRunStart struct {
+	request requests.IntakeRequest
+	goal    string
+	recipe  *intakemodels.Recipe
+	verdict sharedmodels.PolicyVerdict
+}
+
 // RunIntake interviews the user about the goal and saves .forge/intent.yaml as an unsigned draft.
 func (service *intakeService) RunIntake(ctx context.Context, request requests.IntakeRequest, prompter types.Prompter) (*intakemodels.IntentContract, error) {
-	// 1-2. Check the input, the goal is used trimmed everywhere, and the project and phase must be ready.
-	request, goal, err := service.prepareIntakeRequest(request)
-	if err != nil {
-		return nil, err
-	}
-	// 5. Ask the use policy before anything else; a refusal blocks the phase.
-	verdict, err := service.checkUsePolicy(ctx, goal)
-	if err != nil {
-		return nil, err
-	}
-	// 6. Find a recipe for the goal and pin its version in forge.lock.
-	recipe, err := service.matchAndPinRecipe(ctx, goal)
+	// 1-6. Check the input and use policy, then find a recipe for the goal and pin its version in forge.lock.
+	start, err := service.startIntakeRun(ctx, request)
 	if err != nil {
 		return nil, err
 	}
 	// 7. Start the draft with only the goal and the recipe, then fill in every answer the user already gave in an
 	//    earlier interview, so it is not asked again.
-	intent, progress, err := service.startDraftWithSavedAnswers(goal, recipe, request)
+	intent, progress, err := service.startDraftWithSavedAnswers(start.goal, start.recipe, start.request)
 	if err != nil {
 		return nil, err
 	}
-	intent.DeepResearch = shared.DeepResearchRequested(goal) && prompteradapters.AsksPerson(prompter)
+	intent.DeepResearch = shared.DeepResearchRequested(start.goal) && prompteradapters.AsksPerson(prompter)
 	// 8. Score the request right after the prompt with what Go knows, so intake already has a number.
 	if err := service.saveProvisionalComplexity(); err != nil {
 		return nil, err
 	}
 	// 9. Interview the user, round by round (with --use-defaults, every default is taken first), then take the
 	//    default of every slot the interview left open.
-	if err := service.interviewAndAssumeDefaults(ctx, intent, recipe, request.UseDefaults, prompter, progress); err != nil {
+	if err := service.interviewAndAssumeDefaults(ctx, intent, start.recipe, start.request.UseDefaults, prompter, progress); err != nil {
 		return nil, err
 	}
 	// 10. Score again after the last answer, because answers change the facts; the number is then fixed for the run.
@@ -148,7 +146,7 @@ func (service *intakeService) RunIntake(ctx context.Context, request requests.In
 	// 11. Turn the answers into the structured intent fields.
 	service.fillStructuredFields(intent)
 	// 11. A regulated goal never leaves intake with autonomy above L1.
-	if err := service.applyRegulatedVerdict(intent, verdict); err != nil {
+	if err := service.applyRegulatedVerdict(intent, start.verdict); err != nil {
 		return nil, err
 	}
 	// 12. Draft the success criteria, then rewrite the ones that cannot be tested.
@@ -160,7 +158,24 @@ func (service *intakeService) RunIntake(ctx context.Context, request requests.In
 		return nil, err
 	}
 	// 14. Report what still stops the draft from being signed.
-	return service.finishIntakeDraft(intent, recipe, progress)
+	return service.finishIntakeDraft(intent, start.recipe, progress)
+}
+
+// startIntakeRun prepares the request, checks the use policy and matches and pins the recipe.
+func (service *intakeService) startIntakeRun(ctx context.Context, request requests.IntakeRequest) (intakeRunStart, error) {
+	request, goal, err := service.prepareIntakeRequest(request)
+	if err != nil {
+		return intakeRunStart{}, err
+	}
+	verdict, err := service.checkUsePolicy(ctx, goal)
+	if err != nil {
+		return intakeRunStart{}, err
+	}
+	recipe, err := service.matchAndPinRecipe(ctx, goal)
+	if err != nil {
+		return intakeRunStart{}, err
+	}
+	return intakeRunStart{request: request, goal: goal, recipe: recipe, verdict: verdict}, nil
 }
 
 // prepareIntakeRequest validates the input, trims the goal and starts or resumes the intake phase.

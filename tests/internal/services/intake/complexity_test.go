@@ -1,6 +1,7 @@
 package intake_test
 
 import (
+	"bytes"
 	"context"
 	"errors"
 	"strings"
@@ -167,7 +168,7 @@ func TestSetUserDifficultyNeedsNoNewSignatureAndUserReadsUseNumber(t *testing.T)
 	}
 	after, err := harness.memoryStore.ReadFile("intent.yaml")
 	requireNoError(t, err, "reading intent after change")
-	if string(before) != string(after) {
+	if !bytes.Equal(before, after) {
 		t.Errorf("changing the number must not touch the intent contract")
 	}
 	state := loadStoredState(t, harness.memoryStore)

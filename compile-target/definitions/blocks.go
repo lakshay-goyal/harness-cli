@@ -103,11 +103,34 @@ func LoadBlockCatalogue(files fs.FS) (BlockCatalogue, error) {
 
 // readBlockDefinition decodes and checks one block folder.
 func readBlockDefinition(files fs.FS, name string) (BlockDefinition, error) {
+	if err := checkBlockRequiredFiles(files, name); err != nil {
+		return BlockDefinition{}, err
+	}
+	definition, err := readBlockDefinitionJSON(files, name)
+	if err != nil {
+		return BlockDefinition{}, err
+	}
+	if err := validateBlockExamples(name, definition); err != nil {
+		return BlockDefinition{}, err
+	}
+	if err := validateBlockCasesFile(files, name); err != nil {
+		return BlockDefinition{}, err
+	}
+	return definition, nil
+}
+
+// checkBlockRequiredFiles refuses a block folder that misses one of its four files.
+func checkBlockRequiredFiles(files fs.FS, name string) error {
 	for _, required := range []string{"block.json", "node.ts", "python.py", "cases.json"} {
 		if _, err := fs.Stat(files, path.Join("blocks", name, required)); err != nil {
-			return BlockDefinition{}, builderrors.NewErrBlockCatalogueInvalid(name, required+" is missing")
+			return builderrors.NewErrBlockCatalogueInvalid(name, required+" is missing")
 		}
 	}
+	return nil
+}
+
+// readBlockDefinitionJSON decodes and checks block.json.
+func readBlockDefinitionJSON(files fs.FS, name string) (BlockDefinition, error) {
 	content, err := fs.ReadFile(files, path.Join("blocks", name, "block.json"))
 	if err != nil {
 		return BlockDefinition{}, builderrors.NewErrBlockCatalogueInvalid(name, err.Error())
@@ -119,36 +142,50 @@ func readBlockDefinition(files fs.FS, name string) (BlockDefinition, error) {
 	if err := checkBlockDefinition(name, definition); err != nil {
 		return BlockDefinition{}, err
 	}
-	for _, problem := range validateBlockValue(definition.ExampleSettings, definition.Settings, "") {
-		return BlockDefinition{}, builderrors.NewErrBlockCatalogueInvalid(name, "example_settings."+problem.Setting+" "+problem.Reason)
-	}
-	for _, problem := range validateSettingSafety(definition.ExampleSettings, "") {
-		return BlockDefinition{}, builderrors.NewErrBlockCatalogueInvalid(name, "example_settings."+problem.Setting+" "+problem.Reason)
+	return definition, nil
+}
+
+// validateBlockExamples checks the default and per-framework example settings.
+func validateBlockExamples(name string, definition BlockDefinition) error {
+	if problem := blockExampleProblem(definition.ExampleSettings, definition); problem != nil {
+		return builderrors.NewErrBlockCatalogueInvalid(name, "example_settings."+problem.Setting+" "+problem.Reason)
 	}
 	for framework, exampleSettings := range definition.FrameworkExamples {
 		if !containsString(blockFrameworkOrder, framework) {
-			return BlockDefinition{}, builderrors.NewErrBlockCatalogueInvalid(name, "framework_examples names unknown framework "+framework)
+			return builderrors.NewErrBlockCatalogueInvalid(name, "framework_examples names unknown framework "+framework)
 		}
-		for _, problem := range validateBlockValue(exampleSettings, definition.Settings, "") {
-			return BlockDefinition{}, builderrors.NewErrBlockCatalogueInvalid(name, "framework_examples."+framework+"."+problem.Setting+" "+problem.Reason)
-		}
-		for _, problem := range validateSettingSafety(exampleSettings, "") {
-			return BlockDefinition{}, builderrors.NewErrBlockCatalogueInvalid(name, "framework_examples."+framework+"."+problem.Setting+" "+problem.Reason)
+		if problem := blockExampleProblem(exampleSettings, definition); problem != nil {
+			return builderrors.NewErrBlockCatalogueInvalid(name, "framework_examples."+framework+"."+problem.Setting+" "+problem.Reason)
 		}
 		if name == "code.custom" {
 			if err := CodeCustomLanguageProblem(framework, exampleSettings); err != nil {
-				return BlockDefinition{}, builderrors.NewErrBlockCatalogueInvalid(name, "framework_examples."+framework+": "+err.Error())
+				return builderrors.NewErrBlockCatalogueInvalid(name, "framework_examples."+framework+": "+err.Error())
 			}
 		}
 	}
+	return nil
+}
+
+// blockExampleProblem returns the first schema or safety problem of one example settings tree.
+func blockExampleProblem(exampleSettings map[string]any, definition BlockDefinition) *BlockSettingProblem {
+	for _, problem := range validateBlockValue(exampleSettings, definition.Settings, "") {
+		found := problem
+		return &found
+	}
+	for _, problem := range validateSettingSafety(exampleSettings, "") {
+		found := problem
+		return &found
+	}
+	return nil
+}
+
+// validateBlockCasesFile reads and checks cases.json.
+func validateBlockCasesFile(files fs.FS, name string) error {
 	casesContent, err := fs.ReadFile(files, path.Join("blocks", name, "cases.json"))
 	if err != nil {
-		return BlockDefinition{}, builderrors.NewErrBlockCatalogueInvalid(name, "cases.json is missing")
+		return builderrors.NewErrBlockCatalogueInvalid(name, "cases.json is missing")
 	}
-	if err := validateBlockCases(casesContent, name); err != nil {
-		return BlockDefinition{}, err
-	}
-	return definition, nil
+	return validateBlockCases(casesContent, name)
 }
 
 // checkBlockDefinition checks the fields every block.json must hold.
@@ -290,10 +327,19 @@ func (catalogue BlockCatalogue) ValidateSettings(blockName string, settings map[
 
 // validateBlockValue checks one value against a JSON Schema subset (the keywords block schemas use).
 func validateBlockValue(value any, schema map[string]any, settingPath string) []BlockSettingProblem {
-	problems := []BlockSettingProblem{}
 	if expectedType, hasType := schema["type"].(string); hasType && !valueMatchesType(value, expectedType) {
-		return append(problems, BlockSettingProblem{Setting: settingPath, Reason: "must be " + articleForType(expectedType)})
+		return []BlockSettingProblem{{Setting: settingPath, Reason: "must be " + articleForType(expectedType)}}
 	}
+	problems := validateBlockConstraints(value, schema, settingPath)
+	problems = append(problems, validateBlockObject(value, schema, settingPath)...)
+	problems = append(problems, validateBlockArray(value, schema, settingPath)...)
+	problems = append(problems, validateBlockStringLength(value, schema, settingPath)...)
+	return problems
+}
+
+// validateBlockConstraints checks enum, pattern and uri format keywords.
+func validateBlockConstraints(value any, schema map[string]any, settingPath string) []BlockSettingProblem {
+	problems := []BlockSettingProblem{}
 	if enumValues, hasEnum := schema["enum"].([]any); hasEnum && !containsValue(enumValues, value) {
 		problems = append(problems, BlockSettingProblem{Setting: settingPath, Reason: "must be one of the listed values"})
 	}
@@ -307,9 +353,6 @@ func validateBlockValue(value any, schema map[string]any, settingPath string) []
 			problems = append(problems, BlockSettingProblem{Setting: settingPath, Reason: "must be a public http or https URL (local and private addresses are not allowed)"})
 		}
 	}
-	problems = append(problems, validateBlockObject(value, schema, settingPath)...)
-	problems = append(problems, validateBlockArray(value, schema, settingPath)...)
-	problems = append(problems, validateBlockStringLength(value, schema, settingPath)...)
 	return problems
 }
 
@@ -392,14 +435,7 @@ func validateBlockStringLength(value any, schema map[string]any, settingPath str
 func validateSettingSafety(value any, settingPath string) []BlockSettingProblem {
 	switch typed := value.(type) {
 	case string:
-		if strings.HasPrefix(strings.TrimLeft(typed, " \t\r\n"), "=") {
-			return []BlockSettingProblem{{Setting: settingPath, Reason: "must not start with ="}}
-		}
-		if strings.Contains(typed, "{{") || strings.Contains(typed, "}}") {
-			if reason := bindingTextProblem(typed); reason != "" {
-				return []BlockSettingProblem{{Setting: settingPath, Reason: reason}}
-			}
-		}
+		return settingStringSafetyProblems(typed, settingPath)
 	case map[string]any:
 		keys := make([]string, 0, len(typed))
 		for key := range typed {
@@ -417,6 +453,19 @@ func validateSettingSafety(value any, settingPath string) []BlockSettingProblem 
 			problems = append(problems, validateSettingSafety(item, fmt.Sprintf("%s[%d]", settingPath, index))...)
 		}
 		return problems
+	}
+	return nil
+}
+
+// settingStringSafetyProblems checks one string setting for formulas and unsafe bindings.
+func settingStringSafetyProblems(typed string, settingPath string) []BlockSettingProblem {
+	if strings.HasPrefix(strings.TrimLeft(typed, " \t\r\n"), "=") {
+		return []BlockSettingProblem{{Setting: settingPath, Reason: "must not start with ="}}
+	}
+	if strings.Contains(typed, "{{") || strings.Contains(typed, "}}") {
+		if reason := bindingTextProblem(typed); reason != "" {
+			return []BlockSettingProblem{{Setting: settingPath, Reason: reason}}
+		}
 	}
 	return nil
 }
@@ -592,17 +641,26 @@ func isSafeHTTPURL(text string) bool {
 		return false
 	}
 	hostname := strings.ToLower(strings.TrimSuffix(parsed.Hostname(), "."))
-	if hostname == "" || hostname == "localhost" || hostname == "ip6-localhost" || hostname == "ip6-loopback" ||
-		strings.HasSuffix(hostname, ".localhost") || strings.HasSuffix(hostname, ".local") || strings.HasSuffix(hostname, ".localdomain") {
+	if isLocalHostname(hostname) {
 		return false
 	}
 	if ip := net.ParseIP(hostname); ip != nil {
 		return isPublicIP(ip)
 	}
-	if isNumericHostname(hostname) {
-		return false
+	return !isNumericHostname(hostname)
+}
+
+// isLocalHostname reports localhost and local-only host names.
+func isLocalHostname(hostname string) bool {
+	if hostname == "" || hostname == "localhost" || hostname == "ip6-localhost" || hostname == "ip6-loopback" {
+		return true
 	}
-	return true
+	for _, suffix := range []string{".localhost", ".local", ".localdomain"} {
+		if strings.HasSuffix(hostname, suffix) {
+			return true
+		}
+	}
+	return false
 }
 
 func isNumericHostname(hostname string) bool {
@@ -622,27 +680,42 @@ func isNumericHostname(hostname string) bool {
 
 func isPublicIP(ip net.IP) bool {
 	if ip4 := ip.To4(); ip4 != nil {
-		if ip4[0] == 0 || ip4[0] == 10 || ip4[0] == 127 || ip4[0] == 100 && ip4[1] >= 64 && ip4[1] <= 127 {
-			return false
-		}
-		if ip4[0] == 169 && ip4[1] == 254 {
-			return false
-		}
-		if ip4[0] == 172 && ip4[1] >= 16 && ip4[1] <= 31 {
-			return false
-		}
-		if ip4[0] == 192 && ip4[1] == 168 {
-			return false
-		}
-		if ip4[0] >= 224 {
-			return false
-		}
-		return true
+		return isPublicIPv4(ip4)
 	}
 	if ip.IsLoopback() || ip.IsUnspecified() || ip.IsLinkLocalUnicast() || ip.IsLinkLocalMulticast() || ip.IsPrivate() || ip.IsMulticast() {
 		return false
 	}
 	return true
+}
+
+// isPublicIPv4 reports whether an IPv4 address is outside every local, private and reserved range.
+func isPublicIPv4(ip4 net.IP) bool {
+	if ip4[0] >= 224 {
+		return false
+	}
+	return !isLocalIPv4(ip4)
+}
+
+// isLocalIPv4 reports loopback, links and carrier-grade NAT addresses and private ranges.
+func isLocalIPv4(ip4 net.IP) bool {
+	if ip4[0] == 0 || ip4[0] == 10 || ip4[0] == 127 {
+		return true
+	}
+	if ip4[0] == 100 && ip4[1] >= 64 && ip4[1] <= 127 {
+		return true
+	}
+	return isPrivateIPv4(ip4)
+}
+
+// isPrivateIPv4 reports link-local and RFC 1918 private IPv4 ranges.
+func isPrivateIPv4(ip4 net.IP) bool {
+	if ip4[0] == 169 && ip4[1] == 254 {
+		return true
+	}
+	if ip4[0] == 172 && ip4[1] >= 16 && ip4[1] <= 31 {
+		return true
+	}
+	return ip4[0] == 192 && ip4[1] == 168
 }
 
 // KnownNodeKindsPublic returns the node kinds from S05, for block.json kind checks.

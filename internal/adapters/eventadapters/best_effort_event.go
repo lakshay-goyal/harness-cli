@@ -115,7 +115,11 @@ func measuredAnswerTokens(usage types.Usage, thinkingTokens any, thinkingKnown b
 	if usage.OutputTokens == 0 && !usage.ThinkingTokensKnown && usage.ThinkingTokens == 0 {
 		return types.MeasuredUnknown
 	}
-	answerTokens := usage.OutputTokens - thinkingTokens.(int)
+	thinking, ok := thinkingTokens.(int)
+	if !ok {
+		return types.MeasuredUnknown
+	}
+	answerTokens := usage.OutputTokens - thinking
 	if answerTokens < 0 {
 		answerTokens = 0
 	}

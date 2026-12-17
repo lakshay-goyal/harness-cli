@@ -401,26 +401,48 @@ func (service *pipelineService) askToSignIntent(intent *intakemodels.IntentContr
 		return "", false, err
 	}
 	question.Why = shared.FrameworkSignLine(framework, isFromLogin) + " · " + question.Why
-	if service.dependencies.PhaseService != nil {
-		if state, stateError := service.dependencies.PhaseService.CurrentState(); stateError == nil && state != nil && state.Difficulty != nil {
-			question.Why += "\n" + intake.FormatComplexity(state.Difficulty)
-		}
-	}
+	addSignQuestionComplexity(&question, service.dependencies.PhaseService)
 	answer, err := prompter.Ask(question)
 	if err != nil {
 		return "", false, err
 	}
-	if prompteradapters.AsksPerson(prompter) {
-		if number, isChange := intake.ParseUseDifficulty(answer.Values); isChange {
-			if service.dependencies.PhaseService != nil {
-				if err := intake.SetUserDifficulty(service.dependencies.PhaseService, number); err != nil {
-					return "", false, err
-				}
-			}
-			return framework, true, nil
-		}
+	changed, err := service.applyPersonDifficultyAnswer(prompter, answer)
+	if err != nil {
+		return "", false, err
+	}
+	if changed {
+		return framework, true, nil
 	}
 	return framework, pipelineSignAnswerIsYes(answer), nil
+}
+
+// addSignQuestionComplexity adds the current difficulty explanation to the sign question.
+func addSignQuestionComplexity(question *sharedmodels.Question, phaseService types.PhaseService) {
+	if phaseService == nil {
+		return
+	}
+	state, stateError := phaseService.CurrentState()
+	if stateError != nil || state == nil || state.Difficulty == nil {
+		return
+	}
+	question.Why += "\n" + intake.FormatComplexity(state.Difficulty)
+}
+
+// applyPersonDifficultyAnswer saves a "use N" answer from a person and reports whether it signed the intent.
+func (service *pipelineService) applyPersonDifficultyAnswer(prompter types.Prompter, answer sharedmodels.Answer) (bool, error) {
+	if !prompteradapters.AsksPerson(prompter) {
+		return false, nil
+	}
+	number, isChange := intake.ParseUseDifficulty(answer.Values)
+	if !isChange {
+		return false, nil
+	}
+	if service.dependencies.PhaseService != nil {
+		if err := intake.SetUserDifficulty(service.dependencies.PhaseService, number); err != nil {
+			return false, err
+		}
+	}
+	return true, nil
 }
 
 // pipelineSignQuestion builds the one confirm question the pipeline asks itself (§4.5).

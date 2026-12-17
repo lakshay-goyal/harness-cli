@@ -17,10 +17,7 @@ func BuildBlockNodeDefinition(spec *designmodels.WorkflowSpec, node designmodels
 
 // BuildBlockNodeDefinitionForRuntime builds the node definition with settings in the runtime's form.
 func BuildBlockNodeDefinitionForRuntime(spec *designmodels.WorkflowSpec, node designmodels.SpecNode, runtime string) (string, error) {
-	if err := checkNodeIDShape(node); err != nil {
-		return "", err
-	}
-	if err := checkNodeIDLength(node); err != nil && !IsOlderSpec(spec) {
+	if err := checkBlockNodeIdentity(spec, node); err != nil {
 		return "", err
 	}
 	catalogue, err := DefaultBlockCatalogue()
@@ -31,7 +28,34 @@ func BuildBlockNodeDefinitionForRuntime(spec *designmodels.WorkflowSpec, node de
 	if !found {
 		return "", builderrors.NewErrBlockUnknown(node.Block, catalogue.Names())
 	}
-	definition := map[string]any{
+	definition := baseBlockDefinition(node, block, runtime)
+	if err := addBlockNodeBindings(definition, node, spec); err != nil {
+		return "", err
+	}
+	addBlockNodeOptionalFields(definition, node)
+	if err := addBlockNodeTimeout(definition, node); err != nil {
+		return "", err
+	}
+	if err := addBlockNodeKindFields(definition, node, block); err != nil {
+		return "", err
+	}
+	return shared.JSONText(definition), nil
+}
+
+// checkBlockNodeIdentity checks the node id's shape and, for a new spec, its length.
+func checkBlockNodeIdentity(spec *designmodels.WorkflowSpec, node designmodels.SpecNode) error {
+	if err := checkNodeIDShape(node); err != nil {
+		return err
+	}
+	if err := checkNodeIDLength(node); err != nil && !IsOlderSpec(spec) {
+		return err
+	}
+	return nil
+}
+
+// baseBlockDefinition holds the fields every block node definition starts with.
+func baseBlockDefinition(node designmodels.SpecNode, block BlockDefinition, runtime string) map[string]any {
+	return map[string]any{
 		"id":       node.ID,
 		"kind":     block.Kind,
 		"effects":  block.Effects,
@@ -40,16 +64,25 @@ func BuildBlockNodeDefinitionForRuntime(spec *designmodels.WorkflowSpec, node de
 		"inputs":   map[string]any{},
 		"settings": ConvertSettingsForRuntime(node.Settings, runtime),
 	}
+}
+
+// addBlockNodeBindings adds the retry policy and input bindings.
+func addBlockNodeBindings(definition map[string]any, node designmodels.SpecNode, spec *designmodels.WorkflowSpec) error {
 	retryPolicy, err := mapRetryPolicy(node)
 	if err != nil {
-		return "", err
+		return err
 	}
-	definition["retry"] = retryPolicy
 	inputs, err := blockInputs(node, spec)
 	if err != nil {
-		return "", err
+		return err
 	}
+	definition["retry"] = retryPolicy
 	definition["inputs"] = inputs
+	return nil
+}
+
+// addBlockNodeOptionalFields adds the fields that are only present when the node sets them.
+func addBlockNodeOptionalFields(definition map[string]any, node designmodels.SpecNode) {
 	if node.Model != "" {
 		definition["model"] = node.Model
 	}
@@ -65,13 +98,23 @@ func BuildBlockNodeDefinitionForRuntime(spec *designmodels.WorkflowSpec, node de
 	if len(node.Covers) > 0 {
 		definition["covers"] = node.Covers
 	}
-	if node.Timeout != "" {
-		timeoutMilliseconds, timeoutErr := durationMilliseconds(node.ID, "timeout", node.Timeout, 0)
-		if timeoutErr != nil {
-			return "", timeoutErr
-		}
-		definition["timeout_ms"] = timeoutMilliseconds
+}
+
+// addBlockNodeTimeout adds the timeout in milliseconds when the node sets one.
+func addBlockNodeTimeout(definition map[string]any, node designmodels.SpecNode) error {
+	if node.Timeout == "" {
+		return nil
 	}
+	timeoutMilliseconds, err := durationMilliseconds(node.ID, "timeout", node.Timeout, 0)
+	if err != nil {
+		return err
+	}
+	definition["timeout_ms"] = timeoutMilliseconds
+	return nil
+}
+
+// addBlockNodeKindFields adds the connector fields for email.send and the gate for human nodes.
+func addBlockNodeKindFields(definition map[string]any, node designmodels.SpecNode, block BlockDefinition) error {
 	if node.Block == "email.send" {
 		definition["connector"] = "gmail"
 		definition["operation"] = "send"
@@ -80,14 +123,15 @@ func BuildBlockNodeDefinitionForRuntime(spec *designmodels.WorkflowSpec, node de
 			map[string]any{"literal": node.ID},
 		}
 	}
-	if block.Kind == designmodels.NodeKindHuman {
-		human, humanErr := blockHumanGate(node)
-		if humanErr != nil {
-			return "", humanErr
-		}
-		definition["human"] = human
+	if block.Kind != designmodels.NodeKindHuman {
+		return nil
 	}
-	return shared.JSONText(definition), nil
+	human, err := blockHumanGate(node)
+	if err != nil {
+		return err
+	}
+	definition["human"] = human
+	return nil
 }
 
 // blockInputs maps declared input bindings; a block may have none.

@@ -573,12 +573,12 @@ func (phase *claimRecheckFakePhaseService) SetDifficulty(sharedmodels.Complexity
 func (phase *claimRecheckFakePhaseService) SetThinkingFallback(string, string) error { return nil }
 
 // SetUserDifficulty records the user's difficulty number for this fake.
-func (service *claimRecheckFakePhaseService) SetUserDifficulty(number int) (sharedmodels.ComplexityScore, error) {
+func (phase *claimRecheckFakePhaseService) SetUserDifficulty(number int) (sharedmodels.ComplexityScore, error) {
 	score := sharedmodels.ComplexityScore{Number: number, SetBy: sharedmodels.ComplexitySetByUser}
-	return score, service.SetDifficulty(score)
+	return score, phase.SetDifficulty(score)
 }
 
 // RecordThinkingFallback reports a changed fallback for this fake.
-func (service *claimRecheckFakePhaseService) RecordThinkingFallback(model string, level string) (bool, error) {
+func (phase *claimRecheckFakePhaseService) RecordThinkingFallback(model string, level string) (bool, error) {
 	return false, nil
 }

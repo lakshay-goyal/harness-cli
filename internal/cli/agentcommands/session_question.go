@@ -117,7 +117,7 @@ func (panel *questionPanel) handleConfirmKey(key tea.KeyMsg) (*types.QuestionRep
 	keyName := key.String()
 	if strings.TrimSpace(panel.FreeText.Value()) == "" {
 		switch keyName {
-		case "up", "k", "shift+tab", "down", "j", "tab":
+		case "up", "k", "shift+tab", keyDown, "j", "tab":
 			panel.moveOrTick(keyName)
 			return nil, nil
 		case " ":
@@ -138,7 +138,7 @@ func (panel *questionPanel) moveOrTick(keyName string) {
 	switch keyName {
 	case "up", "k", "shift+tab":
 		panel.cursor = (panel.cursor - 1 + len(panel.options)) % len(panel.options)
-	case "down", "j", "tab":
+	case keyDown, "j", "tab":
 		panel.cursor = (panel.cursor + 1) % len(panel.options)
 	case " ":
 		panel.checked[panel.cursor] = !panel.checked[panel.cursor]
