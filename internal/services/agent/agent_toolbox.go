@@ -26,7 +26,7 @@ type agentTool struct {
 
 // stageToolNames lists the tools that start or finish a stage after the contract was signed.
 func stageToolNames() []string {
-	return []string{"run_research", "decide_gaps", "run_design", "run_build", "run_verify", "run_simulation", "collect_acceptance"}
+	return []string{"run_research", "decide_gaps", "run_design", "repair_spec", "run_build", "run_verify", "run_simulation", "collect_acceptance"}
 }
 
 // Toolbox holds every tool of the agent, in the order the model sees them.
@@ -49,6 +49,7 @@ func NewToolbox(dependencies types.ToolboxDependencies, settings types.ToolboxSe
 		toolbox.newTool("run_design", runDesignDescription, runDesignSchema, toolbox.runDesign),
 		toolbox.newTool("show_spec", showSpecDescription, noArgumentsSchema, toolbox.showSpec),
 		toolbox.newTool("lint_spec", lintSpecDescription, noArgumentsSchema, toolbox.lintSpec),
+		toolbox.newTool("repair_spec", repairSpecDescription, repairSpecSchema, toolbox.repairSpec),
 		toolbox.newTool("show_diagram", showDiagramDescription, noArgumentsSchema, toolbox.showDiagram),
 		toolbox.newTool("run_build", runBuildDescription, noArgumentsSchema, toolbox.runBuild),
 		toolbox.newTool("check_secrets", checkSecretsDescription, noArgumentsSchema, toolbox.checkSecrets),

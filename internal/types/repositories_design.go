@@ -28,6 +28,8 @@ type SpecRepository interface {
 	SpecExists(path string) (bool, error)
 	// StorageLocation says where path is kept (used in error messages).
 	StorageLocation(path string) string
+	// ListSpecFiles lists the spec files directly inside relativeDirectory as root-relative paths.
+	ListSpecFiles(relativeDirectory string) ([]string, error)
 }
 
 // TraceabilityRepository saves the traceability matrix and finds it again.

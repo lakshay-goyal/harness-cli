@@ -412,8 +412,9 @@ func (service *buildService) buildOneNode(ctx context.Context, run *buildRun, no
 		record.Action = buildmodels.NodeBuildTemplated
 		return service.testNode(ctx, run, node, record)
 	}
-	// A body this spec's builder already wrote is reused while it still passes.
-	currentBody, marked, err := run.writer.CurrentBody(node.ID, run.specHash)
+	// A body this node's builder already wrote is reused while it still passes; repairs of other steps keep it.
+	nodeHash := NodeSpecHash(run.spec, node)
+	currentBody, marked, err := run.writer.CurrentBody(node.ID, nodeHash)
 	if err != nil {
 		service.logger.Error("reading a node body failed", "node_id", node.ID, "error", err)
 		return err
@@ -423,7 +424,7 @@ func (service *buildService) buildOneNode(ctx context.Context, run *buildRun, no
 		return err
 	}
 	// Ask the builder for the body (and prompt), and write its answer.
-	if err := service.writeBodyFromBuilder(ctx, run, node, currentBody, earlierFailures, record); err != nil {
+	if err := service.writeBodyFromBuilder(ctx, run, node, nodeHash, currentBody, earlierFailures, record); err != nil {
 		return err
 	}
 	record.Action = buildmodels.NodeBuildBuilt
@@ -460,7 +461,7 @@ func (service *buildService) reuseMarkedBody(ctx context.Context, run *buildRun,
 }
 
 // writeBodyFromBuilder asks the builder for the node's files and writes the valid answer (prompt first, then body).
-func (service *buildService) writeBodyFromBuilder(ctx context.Context, run *buildRun, node designmodels.SpecNode, currentBody string, earlierFailures []sharedmodels.CheckFailure, record *buildmodels.NodeBuildRecord) error {
+func (service *buildService) writeBodyFromBuilder(ctx context.Context, run *buildRun, node designmodels.SpecNode, nodeHash string, currentBody string, earlierFailures []sharedmodels.CheckFailure, record *buildmodels.NodeBuildRecord) error {
 	currentPrompt, err := CurrentPromptOf(run.writer, node)
 	if err != nil {
 		service.logger.Error("reading a node prompt failed", "node_id", node.ID, "error", err)
@@ -478,7 +479,7 @@ func (service *buildService) writeBodyFromBuilder(ctx context.Context, run *buil
 	if err != nil {
 		return err
 	}
-	writtenPaths, err := run.writer.WriteNodeBody(node, output, run.specHash)
+	writtenPaths, err := run.writer.WriteNodeBody(node, output, nodeHash)
 	if err != nil {
 		service.logger.Error("writing a node body failed", "node_id", node.ID, "error", err)
 		return err

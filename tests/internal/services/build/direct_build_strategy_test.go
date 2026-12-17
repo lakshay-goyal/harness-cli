@@ -816,11 +816,14 @@ func TestPythonStrategyRebuildsAMarkedBodyThatFailsSharedCases(t *testing.T) {
 	fixture.intentService.intent.Target = &sharedmodels.ProductTarget{Framework: "python", Hosting: sharedmodels.HostingThisComputer}
 	fixture.coreAdapter.answersByNode["guard"] = []buildServiceCoreAnswer{buildServiceAnswer(string(directBuildPythonAnswer(t,
 		"guard", "def body(inputs, context):\n    return {\"passed\": True, \"failures\": []}\n", "")), 0.3)}
-	if err := fixture.memoryStore.WriteFile("exports/python/nodes/draft_body.py", []byte("# forge:builder node=draft spec="+nodeBodyTestSpecHash+
+	spec := buildServiceXPostingSpec()
+	draftHash := build.NodeSpecHash(spec, spec.Nodes[1])
+	guardHash := build.NodeSpecHash(spec, spec.Nodes[2])
+	if err := fixture.memoryStore.WriteFile("exports/python/nodes/draft_body.py", []byte("# forge:builder node=draft spec="+draftHash+
 		"\ndef build_prompt(prompt_text, inputs):\n    return prompt_text\n")); err != nil {
 		t.Fatalf("could not mark draft: %v", err)
 	}
-	if err := fixture.memoryStore.WriteFile("exports/python/nodes/guard_body.py", []byte("# forge:builder node=guard spec="+nodeBodyTestSpecHash+
+	if err := fixture.memoryStore.WriteFile("exports/python/nodes/guard_body.py", []byte("# forge:builder node=guard spec="+guardHash+
 		"\ndef body(inputs, context):\n    return {\"passed\": False, \"failures\": [\"old\"]}\n")); err != nil {
 		t.Fatalf("could not mark guard: %v", err)
 	}

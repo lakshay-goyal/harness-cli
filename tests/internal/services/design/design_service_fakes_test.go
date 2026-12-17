@@ -109,6 +109,9 @@ func designTestValidProposalJSON(t *testing.T, letter string) string {
 	return designTestProposalJSON(t, designTestProposal(t, letter))
 }
 
+// designTestDefaultBlockPlan is the block plan the fake answers for the first design call.
+const designTestDefaultBlockPlan = `{"blocks":[{"id":"read_news","block":"feed.read"},{"id":"log_news","block":"log.write"}]}`
+
 // designCoreReply scripts one answer of the fake core.
 type designCoreReply struct {
 	structuredOutput string // used as is; "" means no structured output
@@ -168,6 +171,9 @@ func designCoreKeyOf(prompt string) string {
 			continue
 		}
 		letter := afterPrefix[:1]
+		if strings.Contains(firstLine, "· review repair") {
+			return letter + "-review-repair"
+		}
 		if strings.Contains(firstLine, "· "+designTestRepairWord) {
 			return letter + "-repair"
 		}
@@ -191,7 +197,7 @@ func (core *designFakeCoreAdapter) nextReply(key string) (designCoreReply, bool)
 // defaultReply answers a run that has no script: a completed base run, or a valid proposal.
 func (core *designFakeCoreAdapter) defaultReply(key string) designCoreReply {
 	if key == "context" {
-		return designCoreReply{}
+		return designCoreReply{structuredOutput: designTestDefaultBlockPlan}
 	}
 	letter, _, _ := strings.Cut(key, "-")
 	return designCoreReply{structuredOutput: core.defaultProposals[letter]}
@@ -228,6 +234,9 @@ func (core *designFakeCoreAdapter) Run(ctx context.Context, request types.AgentR
 	}
 	if reply.err != nil {
 		return types.AgentRunResult{}, reply.err
+	}
+	if key == "context" && reply.structuredOutput == "" && reply.stopReason == "" {
+		reply.structuredOutput = designTestDefaultBlockPlan
 	}
 	return designRunResult(request, reply), nil
 }
@@ -299,6 +308,7 @@ type designFakePhaseService struct {
 	appendAuditError error
 	designPassed     bool
 	designRunning    bool
+	state            *sharedmodels.ProjectState
 }
 
 func (phase *designFakePhaseService) record(call string) {
@@ -307,6 +317,9 @@ func (phase *designFakePhaseService) record(call string) {
 
 // CurrentState returns the saved design phase status when a test sets it, else an empty state.
 func (phase *designFakePhaseService) CurrentState() (*sharedmodels.ProjectState, error) {
+	if phase.state != nil {
+		return phase.state, nil
+	}
 	state := &sharedmodels.ProjectState{Difficulty: phase.difficulty}
 	if phase.designRunning {
 		state.Phases = map[sharedmodels.ProjectPhase]sharedmodels.PhaseRecord{
@@ -480,12 +493,13 @@ func (service *designFakeSpecLintService) LintSpec(specPath string) (designmodel
 type designFakeSpecReviewService struct {
 	specService  types.SpecService
 	errorsByPath map[string]error
+	queuedByPath map[string][]designmodels.SpecReview
 	hashOverride string
 	reviewedPath []string
 }
 
 func newDesignFakeSpecReviewService() *designFakeSpecReviewService {
-	return &designFakeSpecReviewService{errorsByPath: map[string]error{}}
+	return &designFakeSpecReviewService{errorsByPath: map[string]error{}, queuedByPath: map[string][]designmodels.SpecReview{}}
 }
 
 // ReviewSpec returns a passing review of the spec at specPath, or the scripted error.
@@ -504,6 +518,23 @@ func (service *designFakeSpecReviewService) ReviewSpec(ctx context.Context, spec
 	}
 	if service.hashOverride != "" {
 		hash = service.hashOverride
+	}
+	if queue := service.queuedByPath[specPath]; len(queue) > 0 {
+		review := queue[0]
+		if len(queue) > 1 {
+			service.queuedByPath[specPath] = queue[1:]
+		}
+		review.SpecPath = specPath
+		review.SpecHash = hash
+		if review.Verdict == "" {
+			review.Verdict = designmodels.SpecReviewVerdictPass
+			for _, finding := range review.Findings {
+				if finding.Severity == designmodels.SpecReviewSeverityBlock || finding.Severity == designmodels.SpecReviewSeverityMajor {
+					review.Verdict = designmodels.SpecReviewVerdictFix
+				}
+			}
+		}
+		return review, nil
 	}
 	return designTestReview(specPath, hash), nil
 }
@@ -716,6 +747,9 @@ type designTestHarness struct {
 	logBuffer        *bytes.Buffer
 	// frameworkChangeService checks the framework; nil skips the check.
 	frameworkChangeService types.FrameworkChangeService
+	deploymentRepository   types.DeploymentRepository
+	// specRepositoryOverride replaces the real spec repository when set.
+	specRepositoryOverride types.SpecRepository
 }
 
 // newDesignTestHarness saves the x-posting intent and claim C7 and builds every fake with its default answers.
@@ -758,7 +792,24 @@ func newDesignTestHarness(t *testing.T) *designTestHarness {
 
 // newService builds the real design service with real S04/S05/S06 services and this spec's repository on the store.
 func (harness *designTestHarness) newService() types.DesignService {
-	specRepository := designrepositories.NewSpecRepository(harness.fileStore)
+	specRepository := harness.specRepositoryOverride
+	if specRepository == nil {
+		specRepository = designrepositories.NewSpecRepository(harness.fileStore)
+	}
+	return harness.newServiceWith(harness.phaseService, specRepository)
+}
+
+// newServiceWithPhaseService builds the service with another phase service, for tests that use the real one.
+func (harness *designTestHarness) newServiceWithPhaseService(phaseService types.PhaseService) types.DesignService {
+	specRepository := harness.specRepositoryOverride
+	if specRepository == nil {
+		specRepository = designrepositories.NewSpecRepository(harness.fileStore)
+	}
+	return harness.newServiceWith(phaseService, specRepository)
+}
+
+// newServiceWith builds the design service with the given phase service and spec repository.
+func (harness *designTestHarness) newServiceWith(phaseService types.PhaseService, specRepository types.SpecRepository) types.DesignService {
 	specService := design.NewSpecService(specRepository, testutil.DiscardLogger())
 	harness.reviewService.specService = specService
 	logger := slog.New(slog.NewJSONHandler(harness.logBuffer, &slog.HandlerOptions{Level: slog.LevelDebug}))
@@ -766,7 +817,7 @@ func (harness *designTestHarness) newService() types.DesignService {
 		harness.frameworkChangeService = &testutil.FakeFrameworkChangeService{}
 	}
 	return design.NewDesignService(types.DesignServiceDependencies{
-		PhaseService:           harness.phaseService,
+		PhaseService:           phaseService,
 		IntentService:          intake.NewIntentService(intakerepositories.NewIntentRepository(harness.fileStore), testutil.DiscardLogger()),
 		ResearchRepository:     researchrepositories.NewResearchRepository(harness.fileStore),
 		SpecService:            specService,
@@ -786,6 +837,7 @@ func (harness *designTestHarness) newService() types.DesignService {
 		Clock:                  harness.clock,
 		RandomSource:           harness.randomSource,
 		FrameworkChangeService: harness.frameworkChangeService,
+		DeploymentRepository:   harness.deploymentRepository,
 	})
 }
 

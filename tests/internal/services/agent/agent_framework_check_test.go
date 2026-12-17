@@ -44,7 +44,7 @@ func (prompter *refusingPrompter) Ask(question sharedmodels.Question) (sharedmod
 
 // T6: every stage tool asks the person in the chat first, and does nothing when the framework does not match.
 func TestStageToolsCheckTheFrameworkWithThePersonFirst(t *testing.T) {
-	stageTools := []string{"run_research", "decide_gaps", "run_design", "run_build", "run_verify", "run_simulation", "collect_acceptance"}
+	stageTools := []string{"run_research", "decide_gaps", "run_design", "repair_spec", "run_build", "run_verify", "run_simulation", "collect_acceptance"}
 	for _, toolName := range stageTools {
 		t.Run(toolName, func(t *testing.T) {
 			changeService := &testutil.FakeFrameworkChangeService{CheckError: sharederrors.NewErrFrameworkMismatch("n8n", "crewai")}

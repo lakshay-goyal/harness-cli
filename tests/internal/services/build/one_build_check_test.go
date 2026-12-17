@@ -779,8 +779,8 @@ func TestCheckSpecRefusesASchemaNameTheGeneratedCodeUses(t *testing.T) {
 		schemaName      string
 		expectedMessage string
 	}{
-		{"Record", "cannot compile schema name Record: the generated TypeScript uses this name itself; use RecordData"},
-		{"digest", "cannot compile schema name digest: schema name must start with a capital letter and use only letters, digits and _"},
+		{"Record", "cannot compile schema name Record: the generated TypeScript uses this name itself; use RecordData; suggested value: RecordData; say \"fix it\" in the chat"},
+		{"digest", "cannot compile schema name digest: schema name must start with a capital letter and use only letters, digits and _; suggested value: Digest; say \"fix it\" in the chat"},
 	}
 	for _, testCase := range testCases {
 		spec := oldSpecWithTarget(newXPostingCompileSpec(), intakemodels.FrameworkTypeScript) // a spec with a target gets the new rules as errors

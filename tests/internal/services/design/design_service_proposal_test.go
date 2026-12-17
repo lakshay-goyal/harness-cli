@@ -230,7 +230,7 @@ func TestProposeVariantsRepairsABadProposalOnceInTheSameSession(t *testing.T) {
 	if !bytes.Equal(repairRequest.OutputSchemaJSON, assets.VariantProposalSchemaJSON) {
 		t.Errorf("expected the repair to use the proposal schema")
 	}
-	expectedStart := shared.ProductLine("typescript") + "\n" + assets.FrameworkPage("typescript") + "variant: b · repair\nYour proposal for variant b was rejected. The problems are listed as data below. Return a corrected proposal through the output schema.\n"
+	expectedStart := shared.ProductLine("typescript") + "\nvariant: b · repair\nYour proposal for variant b was rejected. The problems are listed as data below. Return a corrected proposal through the output schema.\n"
 	_, repairAfterCard, hasRepairCard := strings.Cut(repairRequest.Prompt, "\n\n")
 	if !hasRepairCard || !strings.HasPrefix(repairRequest.Prompt, "TASK: plan_design:") || !strings.HasPrefix(repairAfterCard, expectedStart) {
 		t.Errorf("expected the task card then repair prompt starting with %q, got %q", expectedStart, repairRequest.Prompt)

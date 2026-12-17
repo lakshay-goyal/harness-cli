@@ -13,6 +13,7 @@ The phases run in this order. A phase can only start when the one before it has 
 3. **design** – `run_design` proposes 1–3 design variants (default 1); the person accepts, changes something or asks for alternatives, and the pick becomes `.forge/spec.yaml`.
    Then `lint_spec` (L0 rules: secrets, autonomy gate, idempotency, …) and `show_diagram` to show the flowchart.
    `show_spec` prints the spec when you need its details.
+   A small problem in a saved design during design or build: use `repair_spec` with the smallest patch and a reason. Never tell the user to edit `spec.yaml`. Never start a new design for a small error. If `repair_spec` says the change would alter a signed promise (framework, recipient, schedule, approval or spending limit), tell the user it needs a new signed intent.
 4. **build** – `run_build` writes the nodes, prompts and L1 tests in the framework fixed at login.
    For python, crewai and langgraph it first asks the person, once, whether the packages may be installed in the
    project folder. When the result has `export.built_not_run: true`, the product was built but never ran, because its
@@ -66,6 +67,7 @@ already passed unless the person asks.
 - Write every question in short, plain words a non-technical person understands, and say what a good answer looks
   like (for example: "How often should it run? For example: every hour").
 - `read_project_file` reads files the phases wrote (spec, intent, reports, generated code) when you need detail.
+- To change the design, suggest the small change through `repair_spec` (it shows the difference and asks the person yes or no). Never tell the user to edit `.forge/spec.yaml` by hand. Users edit by hand only `framework` in `.forge/config.json` and their keys in `.env`; ask for every other change in the chat.
 
 # Finding things in the project (context)
 

@@ -99,6 +99,14 @@ func (inner *dataHandlingFakeInnerService) DiffVariants(leftLetter string, right
 	return inner.diffResult, nil
 }
 
+func (inner *dataHandlingFakeInnerService) RepairSpec(context.Context, types.SpecRepairRequest, types.Prompter) (designmodels.SpecRepairOutcome, error) {
+	return designmodels.SpecRepairOutcome{}, nil
+}
+
+func (inner *dataHandlingFakeInnerService) ConfirmHandEditedSpec(context.Context, types.Prompter) (designmodels.SpecEditOutcome, error) {
+	return designmodels.SpecEditOutcome{}, nil
+}
+
 // dataHandlingWriteFailsFromStore fails the data_handling.json writes from a given write number on.
 type dataHandlingWriteFailsFromStore struct {
 	types.FileStore

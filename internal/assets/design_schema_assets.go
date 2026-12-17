@@ -7,3 +7,8 @@ import _ "embed"
 //
 //go:embed schemas/variant_proposal.schema.json
 var VariantProposalSchemaJSON []byte
+
+// DesignBlocksSchemaJSON is the strict JSON Schema of the first design call: chosen blocks in order, no schemas.
+//
+//go:embed schemas/design_blocks.schema.json
+var DesignBlocksSchemaJSON []byte
