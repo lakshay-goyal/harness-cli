@@ -802,6 +802,11 @@ func (service *gapService) guardResearchStart(ctx context.Context, prompter type
 // checked when it started.
 func (service *gapService) guardResearchUnlessRunning(ctx context.Context, state *sharedmodels.ProjectState, prompter types.Prompter) error {
 	if state.Phases[sharedmodels.PhaseResearch].Status == sharedmodels.PhaseStatusRunning {
+		changeService := service.dependencies.FrameworkChangeService
+		if err := changeService.ContinueFrameworkStage(ctx, prompter, intake.FrameworkStageResearch); err != nil {
+			return err
+		}
+		changeService.AnnounceFramework()
 		return nil
 	}
 	return service.guardResearchStart(ctx, prompter)

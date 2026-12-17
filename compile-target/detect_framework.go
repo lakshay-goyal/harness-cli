@@ -38,6 +38,7 @@ const (
 var (
 	orchestratorFrameworkPattern = regexp.MustCompile(`(?m)^FRAMEWORK\s*=\s*["']([^"']*)["']`)
 	requirementNamePattern       = regexp.MustCompile(`^[A-Za-z0-9][A-Za-z0-9._-]*`)
+	blockCommentPattern          = regexp.MustCompile(`(?s)/\*.*?\*/`)
 )
 
 // FrameworkDetection is what DetectFramework found in one product folder.
@@ -150,7 +151,7 @@ func (product productFolder) failedTypeScriptConditions() []failedCondition {
 	return failed
 }
 
-// failedAgentSDKConditions: the label in package.json, the SDK dependency, and a step that calls the SDK.
+// failedAgentSDKConditions: the label in package.json, the SDK dependency, and a step file that holds code.
 func (product productFolder) failedAgentSDKConditions() []failedCondition {
 	failed := product.failedLabelConditions(product.packageLabel(), intakemodels.FrameworkAgentSDK)
 	if _, hasAgentSDK := product.packageDocument.Dependencies[agentSDKDependency]; !hasAgentSDK {
@@ -158,6 +159,8 @@ func (product productFolder) failedAgentSDKConditions() []failedCondition {
 	}
 	if !product.hasFile(agentSDKStepFile) {
 		failed = append(failed, failedCondition{reason: "no step uses the Agent SDK: " + agentSDKStepFile + " is missing"})
+	} else if !hasCodeLine(product.readText(agentSDKStepFile)) {
+		failed = append(failed, failedCondition{reason: "no step uses the Agent SDK: " + agentSDKStepFile + " has no step code"})
 	}
 	return failed
 }
@@ -173,7 +176,7 @@ func (product productFolder) failedPythonConditions(framework string) []failedCo
 	if framework == intakemodels.FrameworkCrewAI && !workflow.hasAIStep() {
 		failed = append(failed, failedCondition{reason: ForgeWorkflowFile + " has no AI step for CrewAI"})
 	}
-	if framework == intakemodels.FrameworkLangGraph && workflow.Edges == nil {
+	if framework == intakemodels.FrameworkLangGraph && !workflow.hasEdges() {
 		failed = append(failed, failedCondition{reason: ForgeWorkflowFile + " has no edges for the graph"})
 	}
 	return failed
@@ -181,7 +184,13 @@ func (product productFolder) failedPythonConditions(framework string) []failedCo
 
 // failedRequirementConditions: plain Python installs neither framework; CrewAI and LangGraph install their own.
 func (product productFolder) failedRequirementConditions(framework string) []failedCondition {
+	if !product.hasFile(pythonRequirements) {
+		return []failedCondition{{reason: pythonRequirements + " is missing"}}
+	}
 	required := namesInRequirements(product.readText(pythonRequirements))
+	if len(required) == 0 {
+		return []failedCondition{{reason: pythonRequirements + " names no packages"}}
+	}
 	if framework != intakemodels.FrameworkPython {
 		if required[framework] {
 			return nil
@@ -211,7 +220,7 @@ func (product productFolder) failedN8nConditions() []failedCondition {
 	if len(workflow.Nodes) == 0 {
 		failed = append(failed, failedCondition{reason: n8nWorkflowFile + " has no nodes"})
 	}
-	if workflow.Connections == nil {
+	if len(workflow.Connections) == 0 {
 		failed = append(failed, failedCondition{reason: n8nWorkflowFile + " has no connections"})
 	}
 	knownTypes := n8nCatalogTypes()
@@ -285,6 +294,31 @@ func (product productFolder) likelyFramework() string {
 		return label
 	}
 	return intakemodels.FrameworkTypeScript
+}
+
+// hasEdges reports whether forge_workflow.json holds at least one graph edge.
+func (document forgeWorkflowDocument) hasEdges() bool {
+	if document.Edges == nil {
+		return false
+	}
+	var edges []json.RawMessage
+	if err := json.Unmarshal(*document.Edges, &edges); err != nil {
+		return false
+	}
+	return len(edges) > 0
+}
+
+// hasCodeLine reports whether a source file has at least one line that is not blank or a comment.
+func hasCodeLine(text string) bool {
+	withoutBlocks := blockCommentPattern.ReplaceAllString(text, "")
+	for _, line := range strings.Split(withoutBlocks, "\n") {
+		trimmed := strings.TrimSpace(line)
+		if trimmed == "" || strings.HasPrefix(trimmed, "//") || strings.HasPrefix(trimmed, "#") {
+			continue
+		}
+		return true
+	}
+	return false
 }
 
 // hasAIStep reports whether a step of the workflow calls a model.

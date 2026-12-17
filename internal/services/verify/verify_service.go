@@ -112,7 +112,7 @@ func (service *verifyService) RunVerification(ctx context.Context, request reque
 	}
 
 	// 5. Move the phase only now, so it always points at a saved report: approve the gate or block the phase.
-	if err := service.recordVerifyGate(run, &outcome); err != nil {
+	if err := service.recordVerifyGate(ctx, run, &outcome); err != nil {
 		return outcome, err
 	}
 
@@ -776,13 +776,17 @@ func (service *verifyService) saveVerifyReport(report *verifymodels.VerifyReport
 
 // recordVerifyGate moves the verify phase after a full run (R20): a passing verdict approves verify_thresholds and
 // completes the phase; any other verdict blocks it. A partial run never touches the phase (D04).
-func (service *verifyService) recordVerifyGate(run *verifyRun, outcome *types.VerifyOutcome) error {
+func (service *verifyService) recordVerifyGate(ctx context.Context, run *verifyRun, outcome *types.VerifyOutcome) error {
+	changeService := service.dependencies.FrameworkChangeService
 	if !run.request.IsFullRun() {
-		return nil
+		return intake.GuardStage(ctx, changeService, nil, intake.FrameworkStageVerify, intake.FrameworkCheckEnd)
 	}
 	phaseService := service.dependencies.PhaseService
 	verdict := outcome.Report.Verdict
 	if verdict != verifymodels.VerdictPass && verdict != verifymodels.VerdictPassWithWarnings {
+		if err := intake.GuardStage(ctx, changeService, nil, intake.FrameworkStageVerify, intake.FrameworkCheckEnd); err != nil {
+			return err
+		}
 		err := phaseService.BlockPhase(sharedmodels.PhaseVerify, verdict+": see "+outcome.ReportPath)
 		service.logPhaseError("could not block the verify phase", err)
 		return err

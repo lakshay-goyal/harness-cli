@@ -110,6 +110,9 @@ type FrameworkChangeService interface {
 	// the spec and the product itself must name one framework. Each call saves one framework_check event; a check that
 	// cannot be saved is an error. A prompter is only asked about a changed config.json.
 	GuardFrameworkMatches(ctx context.Context, prompter Prompter, stage string, moment string) error
+	// ContinueFrameworkStage checks a stage that goes on without saving a second start event: a phase that is
+	// continued is the same stage start, already recorded. A failed check still stops and is saved.
+	ContinueFrameworkStage(ctx context.Context, prompter Prompter, stage string) error
 }
 
 // IntakeDependencies groups the services and ports the intake uses (all required, none nil).

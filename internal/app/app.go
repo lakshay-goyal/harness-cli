@@ -148,10 +148,12 @@ type App struct {
 	HolisticJudgeService types.HolisticJudgeService // S48, for S54 via S61
 	AcceptanceService    types.AcceptanceService    // S49
 	ReportRenderService  types.ReportRenderService  // S50, S54 may call RenderHTML
-	ApprovalService      types.ApprovalService      // S51
-	RunQueryService      types.RunQueryService      // S51
-	DeployService        types.DeployService        // S51
-	SpecDiffService      types.SpecDiffService      // S52, for S54, S56, S63
+	// ReportCommandRenderService is the guarded report stage for `forge report`.
+	ReportCommandRenderService types.ReportRenderService
+	ApprovalService            types.ApprovalService // S51
+	RunQueryService            types.RunQueryService // S51
+	DeployService              types.DeployService   // S51
+	SpecDiffService            types.SpecDiffService // S52, for S54, S56, S63
 	// Wave 7.
 	VerifyService          types.VerifyService          // S54, for S62, S63, S64
 	MonitorService         types.MonitorService         // S55, for S63
@@ -615,6 +617,7 @@ func addFrameworkCheck(application *App, builtRepositories RepositorySet) {
 	}, application.Logger, application.CurrentTime, evidenceSource)
 	application.uncheckedPhaseService = application.PhaseService
 	application.PhaseService = intake.NewFrameworkCheckedPhaseService(application.PhaseService, application.FrameworkChangeService)
+	intake.SetFrameworkCheckPhaseService(application.FrameworkChangeService, application.PhaseService)
 }
 
 // newFrameworkEvidenceDependencies says where the framework check reads its evidence. The compile and spec services are
@@ -1185,6 +1188,7 @@ func addAcceptanceAndReport(application *App, builtRepositories RepositorySet, f
 	application.ReportRenderService = monitor.NewReportRenderServiceWithDiagram(builtRepositories.forgeReportRepository,
 		builtRepositories.projectReportRepository, forgeFileStore, application.ProjectFileStore,
 		application.SecretScanner, application.Logger, application.SpecService, application.SpecDiagramService)
+	application.ReportCommandRenderService = monitor.NewGuardedReportRenderService(application.ReportRenderService, application.FrameworkChangeService)
 }
 
 // addDeployServices builds approvals, run queries and the deploy service (S51).

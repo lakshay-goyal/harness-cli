@@ -1140,19 +1140,26 @@ func (service *deployService) runAndRecord(ctx context.Context, deployment *depl
 	return outcome, err
 }
 
-// checkFinishedRun checks the framework at the end of a run that went well. A run that fails the check is recorded as
-// failed, so it never counts as a good canary run. A failed run is reported as failed already, and a waiting run is
+// checkFinishedRun checks the framework at the end of every finished run. A run that fails the check is recorded as
+// failed, so it never counts as a good canary run. A failed run is still checked at its end; only a waiting run is
 // checked when it ends.
 func (service *deployService) checkFinishedRun(ctx context.Context, result liveRunResult) (liveRunResult, error) {
-	if result.status != deploymodels.RunStatusSucceeded {
+	if result.status == deploymodels.RunStatusWaitingApproval {
 		return result, nil
 	}
 	err := service.guardFramework(ctx, intake.FrameworkStageRun, intake.FrameworkCheckEnd)
 	if err == nil {
 		return result, nil
 	}
-	result.status, result.errorCode, result.reason = deploymodels.RunStatusFailed, errorCodeOfCheck(err), err.Error()
-	return result, err
+	if result.status == deploymodels.RunStatusSucceeded {
+		result.status, result.errorCode, result.reason = deploymodels.RunStatusFailed, errorCodeOfCheck(err), err.Error()
+		return result, err
+	}
+	if errorCodeOfCheck(err) == "framework_check_not_saved" {
+		return result, err
+	}
+	service.logger.Warn("the framework check at the end of the failed run failed too", "error", err)
+	return result, nil
 }
 
 // errorCodeOfCheck is the code of a typed error, "" for any other.
