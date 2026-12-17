@@ -310,16 +310,29 @@ func (service *gapService) researchHasPassed() (bool, error) {
 	return state.Phases[sharedmodels.PhaseResearch].Status == sharedmodels.PhaseStatusPassed, nil
 }
 
-// selectVerifiedGapClaims keeps the verified, fresh claims, in claim-number order (D01).
+// selectVerifiedGapClaims keeps the fresh claims that are gap evidence, in claim-number order (D01, slice 13):
+// verified claims, and non-load-bearing quote_checked claims. A quote_checked claim is never verified or must-pass.
 func selectVerifiedGapClaims(claims []researchmodels.Claim) []researchmodels.Claim {
-	verifiedClaims := []researchmodels.Claim{}
+	evidenceClaims := []researchmodels.Claim{}
 	for _, claim := range claims {
-		if claim.Status == researchmodels.ClaimStatusVerified && !claim.Stale {
-			verifiedClaims = append(verifiedClaims, claim)
+		if !claimIsGapEvidence(claim) {
+			continue
 		}
+		evidenceClaims = append(evidenceClaims, claim)
 	}
-	sortGapClaimsByNumber(verifiedClaims)
-	return verifiedClaims
+	sortGapClaimsByNumber(evidenceClaims)
+	return evidenceClaims
+}
+
+// claimIsGapEvidence reports whether a claim may shape the reference workflow and gaps.
+func claimIsGapEvidence(claim researchmodels.Claim) bool {
+	if claim.Stale {
+		return false
+	}
+	if claim.Status == researchmodels.ClaimStatusVerified {
+		return true
+	}
+	return claim.Status == researchmodels.ClaimStatusQuoteChecked && !IsLoadBearingClaim(claim)
 }
 
 // selectCitedGapClaims keeps each claim the reference or a gap cites, once, in claim-number order.

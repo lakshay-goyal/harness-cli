@@ -6,10 +6,12 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"io"
 	"io/fs"
 	"log/slog"
 	"net/url"
 	"sort"
+	"strings"
 	"sync"
 	"time"
 	"unicode/utf8"
@@ -39,6 +41,7 @@ const (
 // Run limits and fixed values of the quote verifier (§4.2, R25; slice 13).
 const (
 	pageExcerptRadius                    = 800
+	maximumExcerptCharacters             = 4 * pageExcerptRadius
 	maximumConsecutiveJudgeFailures      = 3
 	MaximumNetworkFailuresWithoutSuccess = 5
 	QuotePageExtractorCache              = "cache" // the page text came from research/pages, not a fetch
@@ -49,13 +52,20 @@ const (
 	quoteNetworkAbortReason              = "5 page fetches failed with a network error and none succeeded"
 	quoteRunIDAbortReason                = "could not make a run id"
 
-	defaultQuoteCheckTimeout      = 3 * time.Minute
-	quoteCheckBatchSize           = 10
-	quoteCheckWorkerLimit         = 3
-	quoteCheckProgressLabel       = "quote checks"
-	quoteCheckLimitNoticeFormat   = "Quote check stopped after %s. %d claims are still unverified."
-	quoteCheckLimitLogMessage     = "quote check stopped at the time limit"
-	quoteCheckNoticeFailureReason = "could not send the quote check notice"
+	// DefaultQuoteCheckTimeout is the whole check step limit (3 minutes, S04 step 4).
+	DefaultQuoteCheckTimeout = 3 * time.Minute
+	// DefaultQuoteJudgePulseInterval is how often a progress event is sent while a judge call waits; it stays under 15 s.
+	DefaultQuoteJudgePulseInterval = 10 * time.Second
+	quoteCheckBatchSize            = 10
+	quoteCheckWorkerLimit          = 3
+	quoteCheckProgressLabel        = "quote checks"
+	quoteJudgeProgressLabel        = "quote judge"
+	quoteCheckLimitNoticeFormat    = "Quote check stopped after %s. %d claims are still unverified."
+	quoteCheckLimitLogMessage      = "quote check stopped at the time limit"
+	quoteCheckNoticeFailureReason  = "could not send the quote check notice"
+	maximumExcerptHalfCharacters   = (maximumExcerptCharacters - len(quoteExcerptGapMarker)) / 2
+	quoteExcerptGapMarker          = " ... "
+	excerptContextCharacters       = pageExcerptRadius / 2
 )
 
 type quoteVerifierService struct {
@@ -176,8 +186,9 @@ func NewQuoteVerifierService(
 }
 
 // VerifyClaims checks every claim's quotes against the cited pages in batches, saving claims as batches finish.
-// A judge failure only leaves its claim unverified (feature 009); the whole step stops after the 3-minute limit,
-// leaving unchecked claims unverified and telling the user how many (slice 13). A cancel stops cleanly.
+// A judge failure only leaves its claim unverified (feature 009); the whole step has a wall-clock limit (3 minutes
+// by default, CheckTimeout in tests), leaving unchecked claims unverified and telling the user how many (slice 13).
+// A cancel stops cleanly.
 func (service *quoteVerifierService) VerifyClaims(ctx context.Context, claims []researchmodels.Claim) ([]researchmodels.Claim, error) {
 	// 1. Nothing to check means nothing to fetch, judge or write.
 	if len(claims) == 0 {
@@ -204,7 +215,7 @@ func (service *quoteVerifierService) VerifyClaims(ctx context.Context, claims []
 	service.emitProgress(run, 0)
 	works, err := service.prepareClaimChecks(checkContext, run, claims)
 	if err != nil {
-		if service.checkTimedOut(ctx, checkContext) {
+		if service.checkTimedOut(ctx, checkContext) && errors.Is(err, context.DeadlineExceeded) {
 			return service.finishTimedOut(run, claims), nil
 		}
 		return nil, err
@@ -248,7 +259,15 @@ func (service *quoteVerifierService) checkTimeout() time.Duration {
 	if service.settings.CheckTimeout > 0 {
 		return service.settings.CheckTimeout
 	}
-	return defaultQuoteCheckTimeout
+	return DefaultQuoteCheckTimeout
+}
+
+// judgePulseInterval returns the configured judge pulse interval, or 10 seconds when none is set.
+func (service *quoteVerifierService) judgePulseInterval() time.Duration {
+	if service.settings.JudgePulseInterval > 0 {
+		return service.settings.JudgePulseInterval
+	}
+	return DefaultQuoteJudgePulseInterval
 }
 
 // checkTimedOut reports whether our own limit ended the check rather than the caller's context.
@@ -256,9 +275,12 @@ func (service *quoteVerifierService) checkTimedOut(callerContext context.Context
 	return callerContext.Err() == nil && checkContext.Err() == context.DeadlineExceeded
 }
 
-// uncheckedClaimResult returns the claim as it stays when it is not checked: unverified.
+// uncheckedClaimResult returns the claim as it stays when it is not checked: unverified with old check fields cleared.
 func uncheckedClaimResult(claim researchmodels.Claim) researchmodels.Claim {
 	claim.Status = researchmodels.ClaimStatusUnverified
+	claim.CheckedAt = nil
+	claim.UncheckedReason = ""
+	claim.Stale = false
 	return claim
 }
 
@@ -303,6 +325,15 @@ func (service *quoteVerifierService) emitProgress(run *quoteVerificationRun, don
 	}
 	eventadapters.EmitBestEffort(service.eventSink, run.runID, eventadapters.EventTypeProgress,
 		types.ProgressData{Label: quoteCheckProgressLabel, Done: done, Total: run.progressTotal})
+}
+
+// emitJudgeProgress sends one start or pulse progress event while a judge call is waiting.
+func (service *quoteVerifierService) emitJudgeProgress(run *quoteVerificationRun) {
+	if service.eventSink == nil {
+		return
+	}
+	eventadapters.EmitBestEffort(service.eventSink, run.runID, eventadapters.EventTypeProgress,
+		types.ProgressData{Label: quoteJudgeProgressLabel, Done: 0, Total: 1})
 }
 
 // prepareClaimChecks matches every source of every claim and builds the judge items. Claims without a judge
@@ -425,15 +456,28 @@ func (service *quoteVerifierService) runJudgeBatch(ctx context.Context, run *quo
 		}
 		return service.applyJudgeOutcomes(run, batch, outcomes)
 	}
-	outcomes = service.askJudgeBatchItems(ctx, run.runID, batch)
+	outcomes = service.askJudgeBatchItems(ctx, run, batch)
 	if ctx.Err() != nil {
 		// A cancel mid-way keeps the facts already checked and leaves the rest unchecked; no judge error is blamed.
+		for item, judged := range outcomes {
+			if outcomeIsContextInterruption(judged) {
+				delete(outcomes, item)
+			}
+		}
 		if len(outcomes) == 0 {
 			return nil
 		}
 		return service.applyJudgeOutcomes(run, batch, outcomes)
 	}
 	return service.applyJudgeOutcomes(run, batch, outcomes)
+}
+
+// outcomeIsContextInterruption reports whether a judge_error outcome is only the context ending the call.
+func outcomeIsContextInterruption(judged judgedQuoteSupport) bool {
+	if judged.outcome != SourceOutcomeJudgeError || judged.failure == nil {
+		return false
+	}
+	return errors.Is(judged.failure, context.Canceled) || errors.Is(judged.failure, context.DeadlineExceeded)
 }
 
 // judgeIsStopped reports whether three judge failures in a row stopped the judge for this run.
@@ -443,22 +487,25 @@ func (service *quoteVerifierService) judgeIsStopped(run *quoteVerificationRun) b
 	return run.consecutiveJudgeFailures >= maximumConsecutiveJudgeFailures
 }
 
-// askJudgeBatchItems asks the judge once for a whole batch, or one fact at a time when the batch answer is refused.
-func (service *quoteVerifierService) askJudgeBatchItems(ctx context.Context, runID string, batch []*judgeItem) map[*judgeItem]judgedQuoteSupport {
+// askJudgeBatchItems asks the judge once for a whole batch; a refused or failed batch is retried one fact at a time.
+func (service *quoteVerifierService) askJudgeBatchItems(ctx context.Context, run *quoteVerificationRun, batch []*judgeItem) map[*judgeItem]judgedQuoteSupport {
 	outcomes := map[*judgeItem]judgedQuoteSupport{}
 	if len(batch) == 1 {
-		outcomes[batch[0]] = service.askJudgeSingleItem(ctx, runID, batch[0])
+		item := batch[0]
+		judged := service.askJudgeSingleItem(ctx, run, item)
+		outcomes[item] = judged
+		if ctx.Err() == nil {
+			service.recordJudgeCall(run, judged.outcome == SourceOutcomeJudgeError, item.claimID, judged.failure)
+		}
 		return outcomes
 	}
-	result, callError := service.askJudgeBatchCall(ctx, runID, batch)
+	result, callError := service.askJudgeBatchCall(ctx, run, batch)
 	if callError != nil {
 		if ctx.Err() != nil {
 			return outcomes
 		}
-		for _, item := range batch {
-			outcomes[item] = judgedQuoteSupport{outcome: SourceOutcomeJudgeError, failure: callError}
-		}
-		return outcomes
+		service.recordJudgeCall(run, true, batch[0].claimID, callError)
+		return service.retryJudgeBatchItems(ctx, run, batch, outcomes)
 	}
 	if ctx.Err() != nil {
 		return outcomes
@@ -469,23 +516,57 @@ func (service *quoteVerifierService) askJudgeBatchItems(ctx context.Context, run
 	}
 	verdicts, valid := parseQuoteSupportBatchVerdict(result.VerdictJSON, expectedIDs)
 	if valid {
+		service.recordJudgeCall(run, false, "", nil)
 		for _, item := range batch {
 			outcomes[item] = judgedQuoteSupport{outcome: sourceOutcomeForVerdict(verdicts[item.id]), fellBack: result.FellBack}
 		}
 		return outcomes
 	}
-	// A batch answer with missing or extra ids is refused and retried one fact at a time.
-	for _, item := range batch {
-		outcomes[item] = service.askJudgeSingleItem(ctx, runID, item)
+	service.recordJudgeCall(run, true, batch[0].claimID, nil)
+	return service.retryJudgeBatchItems(ctx, run, batch, outcomes)
+}
+
+// retryJudgeBatchItems retries the facts of one refused or failed batch one by one until the judge is stopped.
+func (service *quoteVerifierService) retryJudgeBatchItems(ctx context.Context, run *quoteVerificationRun,
+	batch []*judgeItem, outcomes map[*judgeItem]judgedQuoteSupport) map[*judgeItem]judgedQuoteSupport {
+	for index, item := range batch {
 		if ctx.Err() != nil {
-			break
+			return outcomes
 		}
+		if service.judgeIsStopped(run) {
+			for _, remaining := range batch[index:] {
+				if _, alreadyDone := outcomes[remaining]; !alreadyDone {
+					outcomes[remaining] = judgedQuoteSupport{outcome: SourceOutcomeJudgeError}
+				}
+			}
+			return outcomes
+		}
+		judged := service.askJudgeSingleItem(ctx, run, item)
+		outcomes[item] = judged
+		if ctx.Err() != nil {
+			return outcomes
+		}
+		service.recordJudgeCall(run, judged.outcome == SourceOutcomeJudgeError, item.claimID, judged.failure)
 	}
 	return outcomes
 }
 
+// recordJudgeCall counts one actually made judge call, resets the run's consecutive failures on success and logs a failure.
+func (service *quoteVerifierService) recordJudgeCall(run *quoteVerificationRun, failed bool, claimID string, failure error) {
+	run.mutex.Lock()
+	if failed {
+		run.consecutiveJudgeFailures++
+	} else {
+		run.consecutiveJudgeFailures = 0
+	}
+	run.mutex.Unlock()
+	if failed {
+		service.logJudgeFailure(claimID, failure)
+	}
+}
+
 // askJudgeBatchCall makes one judge call with up to 10 facts.
-func (service *quoteVerifierService) askJudgeBatchCall(ctx context.Context, runID string, batch []*judgeItem) (types.JudgeResult, error) {
+func (service *quoteVerifierService) askJudgeBatchCall(ctx context.Context, run *quoteVerificationRun, batch []*judgeItem) (types.JudgeResult, error) {
 	facts := []quoteSupportBatchFact{}
 	for _, item := range batch {
 		facts = append(facts, quoteSupportBatchFact{
@@ -496,23 +577,23 @@ func (service *quoteVerifierService) askJudgeBatchCall(ctx context.Context, runI
 	if err != nil {
 		return types.JudgeResult{}, err
 	}
-	return service.judgeAdapter.Judge(ctx, types.JudgeRequest{
-		RunID: runID, RubricText: assets.QuoteSupportBatchRubric, MaterialsJSON: materialsJSON,
+	return service.callJudge(ctx, run, types.JudgeRequest{
+		RunID: run.runID, RubricText: assets.QuoteSupportBatchRubric, MaterialsJSON: materialsJSON,
 		OutputSchemaJSON: json.RawMessage(assets.QuoteSupportBatchVerdictSchemaJSON),
 		Model:            service.settings.HelperModel, Role: types.ModelRoleQuoteVerifier,
 	})
 }
 
 // askJudgeSingleItem makes one judge call for one fact with the single-fact rubric and schema.
-func (service *quoteVerifierService) askJudgeSingleItem(ctx context.Context, runID string, item *judgeItem) judgedQuoteSupport {
+func (service *quoteVerifierService) askJudgeSingleItem(ctx context.Context, run *quoteVerificationRun, item *judgeItem) judgedQuoteSupport {
 	materialsJSON, err := encodeQuoteSupportMaterials(quoteSupportMaterials{
 		Claim: item.claimText, Quote: item.quote, SourceURL: item.sourceURL, PageExcerpt: item.excerpt,
 	})
 	if err != nil {
 		return judgedQuoteSupport{outcome: SourceOutcomeJudgeError, failure: err}
 	}
-	result, err := service.judgeAdapter.Judge(ctx, types.JudgeRequest{
-		RunID: runID, RubricText: assets.QuoteSupportRubric, MaterialsJSON: materialsJSON,
+	result, err := service.callJudge(ctx, run, types.JudgeRequest{
+		RunID: run.runID, RubricText: assets.QuoteSupportRubric, MaterialsJSON: materialsJSON,
 		OutputSchemaJSON: json.RawMessage(assets.QuoteSupportVerdictSchemaJSON),
 		Model:            service.settings.HelperModel, Role: types.ModelRoleQuoteVerifier,
 	})
@@ -526,6 +607,38 @@ func (service *quoteVerifierService) askJudgeSingleItem(ctx context.Context, run
 	return judgedQuoteSupport{outcome: sourceOutcomeForVerdict(verdict), fellBack: result.FellBack}
 }
 
+// judgeCallResult is the result of one inner judge call sent back to its waiting worker.
+type judgeCallResult struct {
+	result types.JudgeResult
+	err    error
+}
+
+// callJudge runs one judge call in a bounded worker goroutine, emits a start event and pulses progress until the
+// call returns or the context ends, so a hanging judge cannot keep the run silent or block the check past its limit.
+func (service *quoteVerifierService) callJudge(ctx context.Context, run *quoteVerificationRun, request types.JudgeRequest) (types.JudgeResult, error) {
+	if ctx.Err() != nil {
+		return types.JudgeResult{}, ctx.Err()
+	}
+	service.emitJudgeProgress(run)
+	resultChannel := make(chan judgeCallResult, 1)
+	go func() {
+		result, err := service.judgeAdapter.Judge(ctx, request)
+		resultChannel <- judgeCallResult{result: result, err: err}
+	}()
+	ticker := time.NewTicker(service.judgePulseInterval())
+	defer ticker.Stop()
+	for {
+		select {
+		case callResult := <-resultChannel:
+			return callResult.result, callResult.err
+		case <-ticker.C:
+			service.emitJudgeProgress(run)
+		case <-ctx.Done():
+			return types.JudgeResult{}, ctx.Err()
+		}
+	}
+}
+
 // applyJudgeOutcomes writes judge results into their source checks, updates the failure counter and saves claims
 // whose judge items are all done.
 func (service *quoteVerifierService) applyJudgeOutcomes(run *quoteVerificationRun, batch []*judgeItem, outcomes map[*judgeItem]judgedQuoteSupport) error {
@@ -535,12 +648,6 @@ func (service *quoteVerifierService) applyJudgeOutcomes(run *quoteVerificationRu
 		judged, found := outcomes[item]
 		if !found {
 			continue
-		}
-		if judged.outcome == SourceOutcomeJudgeError {
-			run.consecutiveJudgeFailures++
-			service.logJudgeFailure(item.claimID, judged.failure)
-		} else {
-			run.consecutiveJudgeFailures = 0
 		}
 		for _, slot := range item.slots {
 			work := run.works[slot.claimIndex]
@@ -854,7 +961,7 @@ func (service *quoteVerifierService) judgeQuoteSupport(ctx context.Context, run 
 	if run.consecutiveJudgeFailures >= maximumConsecutiveJudgeFailures {
 		return judgedQuoteSupport{outcome: SourceOutcomeJudgeError}, nil
 	}
-	judged := service.askJudge(ctx, run.runID, claim.Fact, source, excerpt)
+	judged := service.askJudge(ctx, run, claim.Fact, source, excerpt)
 	if ctx.Err() != nil {
 		return judgedQuoteSupport{}, service.cancelRun(ctx.Err())
 	}
@@ -879,9 +986,120 @@ func (service *quoteVerifierService) logJudgeFailure(claimID string, failure err
 }
 
 // askJudge makes one single-fact judge call with the fixed rubric and the untrusted text only inside materials.
-func (service *quoteVerifierService) askJudge(ctx context.Context, runID string, claimText string, source researchmodels.ClaimSource, excerpt string) judgedQuoteSupport {
+func (service *quoteVerifierService) askJudge(ctx context.Context, run *quoteVerificationRun, claimText string, source researchmodels.ClaimSource, excerpt string) judgedQuoteSupport {
 	item := &judgeItem{claimText: claimText, quote: source.Quote, sourceURL: source.URL, excerpt: excerpt}
-	return service.askJudgeSingleItem(ctx, runID, item)
+	return service.askJudgeSingleItem(ctx, run, item)
+}
+
+// quoteSupportBatchMaterials is the untrusted input of one batch judge call, in the key order of its rubric.
+type quoteSupportBatchMaterials struct {
+	Facts []quoteSupportBatchFact `json:"facts"`
+}
+
+// quoteSupportBatchFact is one fact (claim and source quote) inside the batch materials.
+type quoteSupportBatchFact struct {
+	ID          string `json:"id"`
+	Claim       string `json:"claim"`
+	Quote       string `json:"quote"`
+	SourceURL   string `json:"source_url"`
+	PageExcerpt string `json:"page_excerpt"`
+}
+
+// quoteSupportBatchVerdict is the judge's answer to a batch call. Pointers tell a missing or null field apart
+// from an empty one.
+type quoteSupportBatchVerdict struct {
+	Verdicts *[]quoteSupportBatchItemVerdict `json:"verdicts"`
+}
+
+// quoteSupportBatchItemVerdict is one verdict of a batch answer.
+type quoteSupportBatchItemVerdict struct {
+	ID      *string `json:"id"`
+	Verdict *string `json:"verdict"`
+	Reason  *string `json:"reason"`
+}
+
+// encodeQuoteSupportBatchMaterials writes the batch materials as compact JSON without HTML escaping.
+func encodeQuoteSupportBatchMaterials(materials quoteSupportBatchMaterials) (json.RawMessage, error) {
+	var buffer bytes.Buffer
+	encoder := json.NewEncoder(&buffer)
+	encoder.SetEscapeHTML(false)
+	if err := encoder.Encode(materials); err != nil {
+		return nil, err
+	}
+	return json.RawMessage(bytes.TrimSpace(buffer.Bytes())), nil
+}
+
+// parseQuoteSupportBatchVerdict reads a batch answer strictly: exactly one JSON object, no other field, and one
+// verdict for every expected id, with no missing, extra or repeated id (slice 13). A refused answer is retried
+// one fact at a time by the caller.
+func parseQuoteSupportBatchVerdict(verdictJSON json.RawMessage, expectedIDs []string) (map[string]string, bool) {
+	items, ok := decodeQuoteSupportBatchVerdict(verdictJSON)
+	if !ok || len(items) != len(expectedIDs) {
+		return nil, false
+	}
+	verdicts, ok := quoteSupportVerdictsByID(items)
+	if !ok {
+		return nil, false
+	}
+	if !quoteSupportVerdictsMatchIDs(verdicts, expectedIDs) {
+		return nil, false
+	}
+	return verdicts, true
+}
+
+// decodeQuoteSupportBatchVerdict reads exactly one batch verdict object with no unknown field or trailing data.
+func decodeQuoteSupportBatchVerdict(verdictJSON json.RawMessage) ([]quoteSupportBatchItemVerdict, bool) {
+	decoder := json.NewDecoder(bytes.NewReader(verdictJSON))
+	decoder.DisallowUnknownFields()
+	var answer quoteSupportBatchVerdict
+	if err := decoder.Decode(&answer); err != nil {
+		return nil, false
+	}
+	if _, err := decoder.Token(); !errors.Is(err, io.EOF) {
+		return nil, false
+	}
+	if answer.Verdicts == nil {
+		return nil, false
+	}
+	return *answer.Verdicts, true
+}
+
+// quoteSupportVerdictsByID checks each item strictly and returns its verdict keyed by id.
+func quoteSupportVerdictsByID(items []quoteSupportBatchItemVerdict) (map[string]string, bool) {
+	verdicts := map[string]string{}
+	for _, item := range items {
+		identifier, verdict, ok := parseQuoteSupportBatchItem(item)
+		if !ok || verdicts[identifier] != "" {
+			return nil, false
+		}
+		verdicts[identifier] = verdict
+	}
+	return verdicts, true
+}
+
+// parseQuoteSupportBatchItem checks the id, verdict and reason of one batch verdict item.
+func parseQuoteSupportBatchItem(item quoteSupportBatchItemVerdict) (string, string, bool) {
+	if item.ID == nil || item.Verdict == nil || item.Reason == nil {
+		return "", "", false
+	}
+	identifier := strings.TrimSpace(*item.ID)
+	if identifier == "" || !isQuoteSupportVerdictValue(*item.Verdict) {
+		return "", "", false
+	}
+	if utf8.RuneCountInString(*item.Reason) > maximumVerdictReasonRunes {
+		return "", "", false
+	}
+	return identifier, *item.Verdict, true
+}
+
+// quoteSupportVerdictsMatchIDs reports whether every expected id has a verdict.
+func quoteSupportVerdictsMatchIDs(verdicts map[string]string, expectedIDs []string) bool {
+	for _, expectedID := range expectedIDs {
+		if _, found := verdicts[expectedID]; !found {
+			return false
+		}
+	}
+	return true
 }
 
 // encodeQuoteSupportMaterials writes the materials as compact JSON without HTML escaping, so "<" and "&"
@@ -896,19 +1114,38 @@ func encodeQuoteSupportMaterials(materials quoteSupportMaterials) (json.RawMessa
 	return json.RawMessage(bytes.TrimSpace(buffer.Bytes())), nil
 }
 
-// quotePageExcerpt returns the match with up to pageExcerptRadius characters on each side.
+// quotePageExcerpt returns the match with context, bounded in size even when out-of-order parts are far apart.
 func quotePageExcerpt(normalizedPage string, matchStart int, matchEnd int) string {
-	excerptStart := matchStart
-	for count := 0; count < pageExcerptRadius && excerptStart > 0; count++ {
-		_, size := utf8.DecodeLastRuneInString(normalizedPage[:excerptStart])
-		excerptStart -= size
+	if matchEnd-matchStart > maximumExcerptCharacters/2 {
+		headStart := extendExcerptStart(normalizedPage, matchStart, excerptContextCharacters)
+		headEnd := extendExcerptEnd(normalizedPage, matchStart, maximumExcerptHalfCharacters-excerptContextCharacters)
+		tailStart := extendExcerptStart(normalizedPage, matchEnd, maximumExcerptHalfCharacters-excerptContextCharacters)
+		tailEnd := extendExcerptEnd(normalizedPage, matchEnd, excerptContextCharacters)
+		return normalizedPage[headStart:headEnd] + quoteExcerptGapMarker + normalizedPage[tailStart:tailEnd]
 	}
-	excerptEnd := matchEnd
-	for count := 0; count < pageExcerptRadius && excerptEnd < len(normalizedPage); count++ {
-		_, size := utf8.DecodeRuneInString(normalizedPage[excerptEnd:])
-		excerptEnd += size
-	}
+	excerptStart := extendExcerptStart(normalizedPage, matchStart, pageExcerptRadius)
+	excerptEnd := extendExcerptEnd(normalizedPage, matchEnd, pageExcerptRadius)
 	return normalizedPage[excerptStart:excerptEnd]
+}
+
+// extendExcerptStart moves back up to maxRunes runes from position in normalizedPage.
+func extendExcerptStart(normalizedPage string, position int, maxRunes int) int {
+	start := position
+	for count := 0; count < maxRunes && start > 0; count++ {
+		_, size := utf8.DecodeLastRuneInString(normalizedPage[:start])
+		start -= size
+	}
+	return start
+}
+
+// extendExcerptEnd moves forward up to maxRunes runes from position in normalizedPage.
+func extendExcerptEnd(normalizedPage string, position int, maxRunes int) int {
+	end := position
+	for count := 0; count < maxRunes && end < len(normalizedPage); count++ {
+		_, size := utf8.DecodeRuneInString(normalizedPage[end:])
+		end += size
+	}
+	return end
 }
 
 // claimRecencyDates returns the published dates of the supported sources, or of every source when none is supported.

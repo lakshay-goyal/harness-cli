@@ -603,15 +603,14 @@ func TestSlice13TimeLimitEndsHangingJudgeAndTellsHowManyUnverified(t *testing.T)
 // T6: quote workers emit progress and the judge adapter keeps its model_call events, with distinct event times.
 func TestSlice13QuoteWorkersEmitProgressAndJudgeEventsWithDifferentTimes(t *testing.T) {
 	inner := &fastJudge{answer: func(ctx context.Context, request types.JudgeRequest, callIndex int) (types.JudgeResult, error) {
-		time.Sleep(5 * time.Millisecond)
+		time.Sleep(20 * time.Millisecond)
 		if ids := fastBatchIDs(request); ids != nil {
 			return fastBatchVerdict(ids, "supports"), nil
 		}
 		return fastSingleVerdict("supports"), nil
 	}}
 	store := storage.NewMemoryFileStore()
-	stepClock := &fastStepClock{start: testutil.FixedTime, step: time.Second}
-	clock := func() time.Time { return stepClock.next() }
+	clock := time.Now
 	eventRepository := sharedrepositories.NewEventRepository(store)
 	eventLog := shared.NewEventLogService(eventRepository, sharedrepositories.NewSessionRepository(store),
 		&testutil.RecordingBuildCostRecorder{}, shared.NewPassThroughEventRedactor(),
@@ -625,7 +624,7 @@ func TestSlice13QuoteWorkersEmitProgressAndJudgeEventsWithDifferentTimes(t *test
 		webadapters.NewTextExtractor(nil),
 		judge,
 		eventLog,
-		types.QuoteVerifierSettings{HelperModel: quoteVerifierHelperModel},
+		types.QuoteVerifierSettings{HelperModel: quoteVerifierHelperModel, JudgePulseInterval: 5 * time.Millisecond},
 		testutil.DiscardLogger(),
 		clock,
 	)
@@ -672,19 +671,4 @@ func TestSlice13QuoteWorkersEmitProgressAndJudgeEventsWithDifferentTimes(t *test
 		t.Errorf("expected events at different times, got %d distinct times", len(seenTimes))
 	}
 	_ = assets.QuoteSupportRubric
-}
-
-// fastStepClock returns a different time on every read.
-type fastStepClock struct {
-	mutex sync.Mutex
-	start time.Time
-	step  time.Duration
-	reads int
-}
-
-func (clock *fastStepClock) next() time.Time {
-	clock.mutex.Lock()
-	defer clock.mutex.Unlock()
-	clock.reads++
-	return clock.start.Add(time.Duration(clock.reads-1) * clock.step)
 }

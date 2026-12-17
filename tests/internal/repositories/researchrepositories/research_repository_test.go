@@ -4,6 +4,8 @@ import (
 	"encoding/json"
 	"errors"
 	"io/fs"
+	"os"
+	"path/filepath"
 	"strings"
 	"testing"
 	"time"
@@ -127,8 +129,24 @@ func requireUnsupportedError(t *testing.T, err error, fileName string, lineNumbe
 	}
 }
 
-// T03
-func TestPRDExampleClaimLineRoundTripsByteForByte(t *testing.T) {
+// F06: the version-1 claims fixture is migrated by the repository on load.
+func TestFindClaimsMigratesTheV1Fixture(t *testing.T) {
+	data, err := os.ReadFile(filepath.Join("..", "..", "..", "fixtures", "claims_v1.json"))
+	if err != nil {
+		t.Fatalf("reading the v1 claims fixture failed: %v", err)
+	}
+	store := storage.NewMemoryFileStore()
+	writeStoredText(t, store, researchrepositories.ResearchClaimsFile, string(data))
+
+	claims := newResearchTestClaims(t, researchrepositories.NewResearchRepository(store))
+
+	if len(claims) != 1 || claims[0].Fact == "" || claims[0].Meaning != "" || claims[0].SchemaVersion != researchmodels.CurrentClaimSchemaVersion {
+		t.Errorf("expected the v1 fixture migrated to fact and version %d, got %+v", researchmodels.CurrentClaimSchemaVersion, claims)
+	}
+}
+
+// T03: the version-2 fact and meaning line round-trips byte for byte.
+func TestClaimV2LineRoundTripsByteForByte(t *testing.T) {
 	factClaimLine := `{"id":"C14","facet":"platform","fact":"Bulk senders to Gmail must support one-click unsubscribe","meaning":"Tell senders to add the link","level":"must","sources":[{"url":"https://example.com/sender-guidelines?lang=en&section=unsubscribe","quote":"Bulk senders must support one-click unsubscribe","retrieved":"2026-11-27","published":"2023-10"}],"corroboration":2,"confidence":"high","applies_to":["draft","send"]}`
 	var claim researchmodels.Claim
 	if err := json.Unmarshal([]byte(factClaimLine), &claim); err != nil {
