@@ -22,6 +22,7 @@ import (
 
 // Fixed values of a build (S46 §4.4).
 const (
+	buildProgressLabel        = "build nodes"
 	BuildRunIDRandomByteCount = 3
 	BuildRunIDTimeLayout      = "20060102T150405"
 	buildSpecPathForDefault   = "" // GetSpec("") loads the project's spec.yaml
@@ -41,6 +42,7 @@ type buildService struct {
 	l1RunnerService       types.L1RunnerService
 	coreAdapter           types.CoreAdapter
 	eventSink             types.EventSink
+	eventRunID            func() string
 	projectFileStore      types.FileStore
 	deploymentRepository  types.DeploymentRepository
 	exportService         types.FrameworkExportService
@@ -62,6 +64,7 @@ func NewBuildService(dependencies types.BuildDependencies, settings types.BuildS
 		l1RunnerService:       dependencies.L1RunnerService,
 		coreAdapter:           dependencies.CoreAdapter,
 		eventSink:             dependencies.EventSink,
+		eventRunID:            dependencies.EventRunID,
 		projectFileStore:      dependencies.ProjectFileStore,
 		deploymentRepository:  dependencies.DeploymentRepository,
 		exportService:         dependencies.ExportService,
@@ -240,12 +243,23 @@ func (service *buildService) buildEveryNode(ctx context.Context, run *buildRun, 
 		if ctx.Err() != nil {
 			return builderrors.NewErrBuildCancelled(ctx.Err())
 		}
-		if err := service.buildOneNode(ctx, run, node, &result.Nodes[index]); err != nil {
+		nodeError := service.buildOneNode(ctx, run, node, &result.Nodes[index])
+		service.emitBuildProgress(index+1, len(run.spec.Nodes))
+		if nodeError != nil {
 			result.FailedNodeID = node.ID
-			return err
+			return nodeError
 		}
 	}
 	return nil
+}
+
+// emitBuildProgress reports how many nodes of the build are done.
+func (service *buildService) emitBuildProgress(done int, total int) {
+	runID := ""
+	if service.eventRunID != nil {
+		runID = service.eventRunID()
+	}
+	shared.EmitProgress(service.eventSink, runID, buildProgressLabel, done, total)
 }
 
 // buildOneNode is one node's step: reuse a marked body that still passes, else ask the builder, write and test.

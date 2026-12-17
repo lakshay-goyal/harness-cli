@@ -16,6 +16,7 @@ import (
 	"os"
 	"os/signal"
 	"path/filepath"
+	"strings"
 	"syscall"
 
 	"harness_cli/internal/app"
@@ -72,13 +73,24 @@ func RunAndClose(ctx context.Context, application *app.App, arguments []string, 
 // executeRootCommand builds the root command, wires the streams and runs it with the given context. A phase that the
 // command leaves open, for example after Ctrl-C, gets its end in the event log here, for every command.
 func executeRootCommand(ctx context.Context, application *app.App, arguments []string, standardOutput io.Writer, errorOutput io.Writer) error {
+	stopHeartbeat := startInternalCommandHeartbeat(ctx, application, arguments, errorOutput)
 	rootCommand := NewRootCommand(application)
 	rootCommand.SetArgs(arguments)
 	rootCommand.SetOut(standardOutput)
 	rootCommand.SetErr(errorOutput)
 	err := rootCommand.ExecuteContext(ctx)
+	stopHeartbeat()
 	application.PhaseRuns.EndRun(ctx, err)
 	return err
+}
+
+// startInternalCommandHeartbeat shows a heartbeat on stderr for a long internal command. The agent session and
+// help show their own; a command that prints only JSON or files never gets a heartbeat line on stdout.
+func startInternalCommandHeartbeat(ctx context.Context, application *app.App, arguments []string, errorOutput io.Writer) func() {
+	if len(arguments) == 0 || strings.HasPrefix(arguments[0], "-") {
+		return func() {}
+	}
+	return sharedcommands.StartCommandHeartbeat(ctx, application.CurrentTime, application.EventObserver, errorOutput)
 }
 
 // newApplicationFor builds the App. The interactive agent screen sends logs to a file instead of stderr, because a

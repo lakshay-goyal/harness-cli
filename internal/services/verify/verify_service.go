@@ -36,6 +36,8 @@ const (
 	verifyBuildCostUnavailable    = "build cost unavailable: "
 	verifyAssertionAgentEvalInfra = "agent_eval_infra"
 	verifyAssertionAgentEvalCases = "agent_eval_cases"
+	verifyProgressLabel           = "verify layers"
+	verifyProgressLayerTotal      = 5
 	verifyJudgeFellBackMetric     = "judge_fell_back"
 	verifyJudgeFellBackValue      = "true"
 )
@@ -200,8 +202,20 @@ func (service *verifyService) finishVerifyLayer(run *verifyRun, layerName string
 		layer.Notes = append(layer.Notes, fmt.Sprintf("%s%s is %s", VerifyNoteNotRun, layerName, shared.EffectiveLayerStatus(layer)))
 		run.stopped = true
 	}
+	_, alreadyFinished := run.layers[layerName]
 	run.layers[layerName] = layer
+	if !alreadyFinished {
+		service.emitVerifyProgress(len(run.layers))
+	}
 	service.logger.Info("verify layer done", "layer", layerName, "status", string(layer.Status))
+}
+
+// emitVerifyProgress reports how many layers of the ladder are done.
+func (service *verifyService) emitVerifyProgress(done int) {
+	if service.dependencies.EventRunID == nil {
+		return
+	}
+	shared.EmitProgress(service.dependencies.EventSink, service.dependencies.EventRunID(), verifyProgressLabel, done, verifyProgressLayerTotal)
 }
 
 // layerFromServiceError turns a layer service error into the layer result (R16). A cancellation comes back as

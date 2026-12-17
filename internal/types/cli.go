@@ -2,6 +2,7 @@ package types
 
 import (
 	"context"
+	"time"
 
 	"harness_cli/internal/models/sharedmodels"
 )
@@ -25,8 +26,10 @@ type SessionServices struct {
 	EventObserver    ObservedEventLogService
 	Model            string
 	ProjectDirectory string
-	MemoryService    MemoryService // /memory shows and changes it
-	ReflectOnExit    bool          // leaving and /clear run the end-of-session reflection first
+	MemoryService    MemoryService    // /memory shows and changes it
+	ReflectOnExit    bool             // leaving and /clear run the end-of-session reflection first
+	CurrentTime      func() time.Time // heartbeat and status line clock; nil uses time.Now
+	HeartbeatTicks   <-chan time.Time // tests send ticks here; nil uses a one-second ticker
 }
 
 // SessionDependencies are what the session screen calls. newTurnContext gives each turn a context the user can
@@ -40,6 +43,7 @@ type SessionDependencies struct {
 	NewTurnContext func() (context.Context, context.CancelFunc)
 	MemoryService  MemoryService // nil: /memory says memory is off
 	ReflectOnExit  bool
+	CurrentTime    func() time.Time // heartbeat and status line clock; nil uses time.Now
 }
 
 // ReflectionFinishedMessage is sent when the end-of-session reflection returns.
@@ -88,6 +92,12 @@ type QuestionMessage struct {
 
 // TurnFinishedMessage carries the error that ended a turn, if any.
 type TurnFinishedMessage struct{ Err error }
+
+// AgentEventMessage carries one event of a phase service to the screen, for its heartbeat and status line.
+type AgentEventMessage struct{ Event Event }
+
+// SessionTickMessage asks the screen to check its heartbeat and redraw the spinner.
+type SessionTickMessage struct{}
 
 // PrintDoneMessage tells the screen the queued output has been printed.
 type PrintDoneMessage struct{}
