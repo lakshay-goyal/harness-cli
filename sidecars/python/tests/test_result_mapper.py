@@ -20,7 +20,7 @@ def expected_result(**changes) -> dict:
         "cost_usd": 0.0001,
     }
     usage.update(usage_changes)
-    result = {"session_id": "sess-1", "final_text": "Done", "usage": usage, "stop_reason": "completed"}
+    result = {"session_id": "sess-1", "final_text": "Done", "usage": usage, "stop_reason": "completed", "num_turns": 1}
     result.update(changes)
     return result
 
