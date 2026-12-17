@@ -194,6 +194,7 @@ func TestDesignerPromptShowsOnlyBlocksReadyForChosenFrameworkAndThePage(t *testi
 		{"n8n", `"block":"trigger.webhook"`, `"block":"agent.task"`, "# n8n"},
 		{"typescript", `"block":"feed.read"`, `"block":"trigger.webhook"`, "# TypeScript"},
 		{"crewai", `"block":"agent.task"`, `"block":"trigger.webhook"`, "# CrewAI"},
+		{"langgraph", `"block":"agent.task"`, `"block":"trigger.webhook"`, "# LangGraph"},
 	}
 	for _, testCase := range cases {
 		t.Run(testCase.framework, func(t *testing.T) {

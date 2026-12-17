@@ -36,7 +36,7 @@ type pythonBuildStrategy struct {
 	framework string
 }
 
-// Framework returns "python" or "crewai".
+// Framework returns "python", "crewai" or "langgraph".
 func (strategy *pythonBuildStrategy) Framework() string {
 	return strategy.framework
 }

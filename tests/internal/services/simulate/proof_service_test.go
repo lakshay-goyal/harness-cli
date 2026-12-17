@@ -36,6 +36,7 @@ func proofTestSpec() *designmodels.WorkflowSpec {
 			{ID: "start", Kind: designmodels.NodeKindTrigger},
 			{ID: "fetch_news", Kind: designmodels.NodeKindAction, Block: "feed.read"},
 		},
+		Edges: [][2]string{{"start", "fetch_news"}},
 	}
 }
 
@@ -77,6 +78,11 @@ func proofPassingOutcome(scenario simulate.ProofScenario, framework string) simu
 		}
 		outcome.Runs = runs
 		outcome.ScheduleRuns = scenario.ScheduleRuns
+	}
+	if framework == "langgraph" {
+		outcome.GraphNodes = []string{"start", "fetch_news"}
+		outcome.GraphEdges = [][]string{{"start", "fetch_news"}}
+		outcome.ConditionalRoutes = map[string][]string{"start": {"fetch_news"}, "fetch_news": {}}
 	}
 	return outcome
 }
@@ -343,6 +349,187 @@ func TestCrewAIProofOnABranchedSpecExpectsOnlyAgentsThatRan(t *testing.T) {
 				return outcome, nil
 			}}
 			sheet, err := simulate.RunProofScenarios(context.Background(), spec, proofTestIntent("crewai"), "crewai", runner, scenarios)
+			if err != nil {
+				t.Fatal(err)
+			}
+			var row verifymodels.ProofRow
+			for _, candidate := range sheet.Rows {
+				if candidate.ID == verifymodels.ProofRowFullRun {
+					row = candidate
+				}
+			}
+			if testCase.wantFail {
+				if row.Status != verifymodels.ProofStatusFailed || !strings.Contains(row.Detail, testCase.wantDetail) {
+					t.Errorf("row = %+v, want failed with %q", row, testCase.wantDetail)
+				}
+			} else if row.Status != verifymodels.ProofStatusPassed {
+				t.Errorf("row = %+v, want passed", row)
+			}
+		})
+	}
+}
+
+// T4 (S06-072, S06-102): a LangGraph product proves its graph matches the design edges, took a branch, and
+// continued after approval without running finished steps again.
+func TestLangGraphProofNeedsDesignEdgesBranchAndApprovalResume(t *testing.T) {
+	spec := &designmodels.WorkflowSpec{
+		Version: 1, ID: "langgraph-proof",
+		Nodes: []designmodels.SpecNode{
+			{ID: "start", Kind: designmodels.NodeKindTrigger},
+			{ID: "has_news", Kind: designmodels.NodeKindBranch, Block: "flow.condition"},
+			{ID: "write_summary", Kind: designmodels.NodeKindLLM, Block: "text.write"},
+			{ID: "ask", Kind: designmodels.NodeKindHuman, Block: "approval.ask"},
+			{ID: "nothing_new", Kind: designmodels.NodeKindAction, Block: "log.write"},
+		},
+		Edges: [][2]string{{"start", "has_news"}, {"has_news", "write_summary"}, {"has_news", "nothing_new"}, {"write_summary", "ask"}},
+	}
+	scenarios := []simulate.ProofScenario{}
+	for _, scenario := range simulate.ProofScenarios() {
+		if scenario.ID == "full_run" {
+			scenarios = append(scenarios, scenario)
+		}
+	}
+	goodOutcome := simulate.ProofOutcome{
+		Status: "succeeded", Framework: "langgraph", FrameworkSteps: 3,
+		GraphNodes:           []string{"start", "has_news", "write_summary", "ask", "nothing_new"},
+		GraphEdges:           [][]string{{"start", "has_news"}, {"has_news", "write_summary"}, {"has_news", "nothing_new"}, {"write_summary", "ask"}},
+		Branches:             map[string][]string{"has_news": {"write_summary"}},
+		ConditionalRoutes:    map[string][]string{"start": {"has_news"}, "has_news": {"write_summary"}, "write_summary": {"ask"}, "ask": {}},
+		ResumedAfterApproval: true, RerunSteps: []string{},
+		Runs: []simulate.ProofRunOutcome{{Status: "succeeded", NodesRun: 4, NodesSkipped: 1, Outputs: map[string]any{"write_summary": map[string]any{"text": simulate.ProofSampleNewsTitle}}}},
+	}
+	testCases := []struct {
+		name       string
+		change     func(*simulate.ProofOutcome)
+		wantFail   bool
+		wantDetail string
+	}{
+		{"graph matches design, branch and resume", func(o *simulate.ProofOutcome) {}, false, ""},
+		{"no graph evidence at all", func(o *simulate.ProofOutcome) {
+			o.GraphNodes = nil
+			o.GraphEdges = nil
+			o.Branches = nil
+			o.ConditionalRoutes = nil
+			o.ResumedAfterApproval = false
+		}, true, "no graph evidence"},
+		{"edge missing from graph", func(o *simulate.ProofOutcome) {
+			o.GraphEdges = o.GraphEdges[:3]
+		}, true, "missing edge"},
+		{"node missing from graph", func(o *simulate.ProofOutcome) {
+			o.GraphNodes = []string{"start", "has_news", "write_summary", "ask"}
+		}, true, "nodes"},
+		{"no branch taken", func(o *simulate.ProofOutcome) { o.Branches = nil }, true, "took no branch"},
+		{"branch target not a direct successor", func(o *simulate.ProofOutcome) {
+			o.Branches = map[string][]string{"has_news": {"ask"}}
+		}, true, "not a direct successor"},
+		{"no conditional route evidence", func(o *simulate.ProofOutcome) { o.ConditionalRoutes = nil }, true, "no conditional route evidence"},
+		{"conditional route target not a direct successor", func(o *simulate.ProofOutcome) {
+			o.ConditionalRoutes = map[string][]string{"start": {"has_news"}, "has_news": {"write_summary"}, "write_summary": {"nothing_new"}, "ask": {}}
+		}, true, "conditional route"},
+		{"conditional route names unknown step", func(o *simulate.ProofOutcome) {
+			o.ConditionalRoutes = map[string][]string{"start": {"has_news"}, "has_news": {"write_summary"}, "write_summary": {"ask"}, "ghost": {}}
+		}, true, "not a design step"},
+		{"branch route evidence disagrees with branch taken", func(o *simulate.ProofOutcome) {
+			o.ConditionalRoutes = map[string][]string{"start": {"has_news"}, "has_news": {"nothing_new"}, "write_summary": {"ask"}, "ask": {}}
+		}, true, "conditional route"},
+		{"finished step ran again after approval", func(o *simulate.ProofOutcome) {
+			o.RerunSteps = []string{"write_summary"}
+		}, true, "ran again after approval"},
+		{"no continuation after approval", func(o *simulate.ProofOutcome) { o.ResumedAfterApproval = false }, true, "did not continue after approval"},
+		{"approval step on a branch not taken", func(o *simulate.ProofOutcome) {
+			o.Branches = map[string][]string{"has_news": {"nothing_new"}}
+			o.ConditionalRoutes = map[string][]string{"start": {"has_news"}, "has_news": {"nothing_new"}, "nothing_new": {}}
+			o.ResumedAfterApproval = false
+			o.Runs = []simulate.ProofRunOutcome{{
+				Status: "succeeded", NodesRun: 3, NodesSkipped: 2,
+				Outputs: map[string]any{"write_summary": map[string]any{"text": simulate.ProofSampleNewsTitle}},
+			}}
+		}, false, ""},
+	}
+	for _, testCase := range testCases {
+		t.Run(testCase.name, func(t *testing.T) {
+			outcome := goodOutcome
+			outcome.Branches = map[string][]string{"has_news": {"write_summary"}}
+			outcome.ConditionalRoutes = map[string][]string{"start": {"has_news"}, "has_news": {"write_summary"}, "write_summary": {"ask"}, "ask": {}}
+			testCase.change(&outcome)
+			runner := proofFakeRunner{run: func(simulate.ProofScenario) (simulate.ProofOutcome, error) { return outcome, nil }}
+			sheet, err := simulate.RunProofScenarios(context.Background(), spec, proofTestIntent("langgraph"), "langgraph", runner, scenarios)
+			if err != nil {
+				t.Fatal(err)
+			}
+			var row verifymodels.ProofRow
+			for _, candidate := range sheet.Rows {
+				if candidate.ID == verifymodels.ProofRowFullRun {
+					row = candidate
+				}
+			}
+			if testCase.wantFail {
+				if row.Status != verifymodels.ProofStatusFailed || !strings.Contains(row.Detail, testCase.wantDetail) {
+					t.Errorf("row = %+v, want failed with %q", row, testCase.wantDetail)
+				}
+			} else if row.Status != verifymodels.ProofStatusPassed {
+				t.Errorf("row = %+v, want passed", row)
+			}
+		})
+	}
+}
+
+// n1: a failed check's failure-route target is part of the LangGraph conditional route evidence and is judged.
+func TestLangGraphProofJudgesCheckFailureRouteEvidence(t *testing.T) {
+	spec := &designmodels.WorkflowSpec{
+		Version: 1, ID: "langgraph-check-route",
+		Nodes: []designmodels.SpecNode{
+			{ID: "start", Kind: designmodels.NodeKindTrigger},
+			{ID: "check", Kind: designmodels.NodeKindCheck, OnFail: "route(fix)"},
+			{ID: "good", Kind: designmodels.NodeKindTransform},
+			{ID: "fix", Kind: designmodels.NodeKindTransform},
+		},
+		Edges: [][2]string{{"start", "check"}, {"check", "good"}, {"check", "fix"}},
+	}
+	scenarios := []simulate.ProofScenario{}
+	for _, scenario := range simulate.ProofScenarios() {
+		if scenario.ID == "full_run" {
+			scenarios = append(scenarios, scenario)
+		}
+	}
+	goodOutcome := simulate.ProofOutcome{
+		Status: "succeeded", Framework: "langgraph", FrameworkSteps: 3,
+		GraphNodes:        []string{"start", "check", "good", "fix"},
+		GraphEdges:        [][]string{{"start", "check"}, {"check", "good"}, {"check", "fix"}},
+		ConditionalRoutes: map[string][]string{"start": {"check"}, "check": {"fix"}, "fix": {}},
+		Outputs: map[string]any{
+			"check": map[string]any{"passed": false, "failures": []any{"bad"}},
+			"fix":   map[string]any{"text": simulate.ProofSampleNewsTitle},
+		},
+		Runs: []simulate.ProofRunOutcome{{
+			Status: "succeeded", NodesRun: 4, NodesSkipped: 0,
+			Outputs: map[string]any{
+				"check": map[string]any{"passed": false, "failures": []any{"bad"}},
+				"fix":   map[string]any{"text": simulate.ProofSampleNewsTitle},
+			},
+		}},
+	}
+	testCases := []struct {
+		name       string
+		change     func(*simulate.ProofOutcome)
+		wantFail   bool
+		wantDetail string
+	}{
+		{"failed check routes to its failure step", func(o *simulate.ProofOutcome) {}, false, ""},
+		{"failed check route evidence missing", func(o *simulate.ProofOutcome) {
+			o.ConditionalRoutes = map[string][]string{"start": {"check"}, "fix": {}}
+		}, true, "failed check check"},
+		{"failed check routes to normal successor", func(o *simulate.ProofOutcome) {
+			o.ConditionalRoutes = map[string][]string{"start": {"check"}, "check": {"good"}, "fix": {}}
+		}, true, "failed check check"},
+	}
+	for _, testCase := range testCases {
+		t.Run(testCase.name, func(t *testing.T) {
+			outcome := goodOutcome
+			outcome.ConditionalRoutes = map[string][]string{"start": {"check"}, "check": {"fix"}, "fix": {}}
+			testCase.change(&outcome)
+			runner := proofFakeRunner{run: func(simulate.ProofScenario) (simulate.ProofOutcome, error) { return outcome, nil }}
+			sheet, err := simulate.RunProofScenarios(context.Background(), spec, proofTestIntent("langgraph"), "langgraph", runner, scenarios)
 			if err != nil {
 				t.Fatal(err)
 			}
