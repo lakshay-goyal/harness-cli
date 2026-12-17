@@ -206,7 +206,7 @@ func (toolbox *Toolbox) signIntent(ctx context.Context, _ json.RawMessage, promp
 	if err != nil {
 		return nil, err
 	}
-	signRequest := requests.SignIntentRequest{SignedBy: requests.DefaultSignerName}
+	signRequest := requests.SignIntentRequest{SignedBy: requests.DefaultSignerName, Prompter: prompter}
 	if isSignedAlready {
 		if err := toolbox.checkFramework(ctx, prompter); err != nil {
 			return nil, err
@@ -232,6 +232,8 @@ func (toolbox *Toolbox) signIntent(ctx context.Context, _ json.RawMessage, promp
 	if len(answer.Values) == 0 || answer.Values[0] != sharedmodels.ConfirmAnswerYes {
 		return "the user did not sign the intent; ask what they want to change", nil
 	}
+	// The question above named the framework signing fixes, so the yes covers it (D89).
+	signRequest.FrameworkConfirmed = true
 	return toolbox.dependencies.IntakeService.SignIntent(ctx, signRequest)
 }
 

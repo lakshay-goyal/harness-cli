@@ -760,3 +760,6 @@ func deployContains(values []string, wanted string) bool {
 	}
 	return false
 }
+
+// FrameworkSettledAtSigning is false: this fake has no contract.
+func (service *deployFakeLoginService) FrameworkSettledAtSigning() bool { return false }

@@ -325,7 +325,7 @@ func (model *SessionModel) advanceLogin(typedValue string) tea.Cmd {
 	if model.LoginStep == loginStepFramework {
 		return model.finishLoginInput(model.LoginKey, model.LoginModel, strings.ToLower(typedValue))
 	}
-	if _, isFrameworkFixed := model.Dependencies.LoginService.FixedFramework(); isFrameworkFixed {
+	if _, isFrameworkFixed := model.Dependencies.LoginService.FixedFramework(); isFrameworkFixed || model.Dependencies.LoginService.FrameworkSettledAtSigning() {
 		return model.finishLoginInput(model.LoginKey, typedValue, "")
 	}
 	model.openLoginFrameworkInput(typedValue)
@@ -384,8 +384,12 @@ func (model *SessionModel) handleLoginFinished(message types.LoginFinishedMessag
 	if message.Model != "" {
 		loggedInModel = message.Model
 	}
+	frameworkText := " · framework " + SanitizeScreenText(message.Framework)
+	if message.Framework == "" {
+		frameworkText = " · " + shared.FrameworkSettledAtSigningLine
+	}
 	model.Print(model.styles.bulletDone.Render(glyphBullet) + " Logged in to OpenRouter with key " + message.MaskedKey +
-		" · model " + SanitizeScreenText(loggedInModel) + " · framework " + SanitizeScreenText(message.Framework))
+		" · model " + SanitizeScreenText(loggedInModel) + frameworkText)
 	if message.WasFrameworkFixed {
 		fixedFramework, _ := model.Dependencies.LoginService.FixedFramework()
 		model.Print(renderNotice(model.styles, sharederrors.FrameworkFixedMessage(fixedFramework, intakemodels.FrameworkOptions())))

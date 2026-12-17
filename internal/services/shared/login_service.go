@@ -83,12 +83,15 @@ func (service *loginService) Login(ctx context.Context, request requests.LoginRe
 // chooseFramework returns the framework this login works with: the project's fixed framework, or on the first login
 // the requested one (typescript when it is blank). It refuses a name Forge cannot build and lists the known ones.
 func (service *loginService) chooseFramework(requestedFramework string) (string, error) {
-	fixedFramework, err := service.findFixedFramework()
+	finding, err := service.frameworkFinder.FindFramework()
 	if err != nil {
 		return "", err
 	}
-	if fixedFramework != "" {
-		return fixedFramework, guardFrameworkIsKnown(fixedFramework)
+	if finding.Framework != "" {
+		return finding.Framework, guardFrameworkIsKnown(finding.Framework)
+	}
+	if finding.ContractExists {
+		return "", nil // settled when the contract is signed (D89): login saves only the key and the model
 	}
 	framework := strings.ToLower(strings.TrimSpace(requestedFramework))
 	if framework == "" {
@@ -160,6 +163,12 @@ func (service *loginService) FixedFramework() (string, bool) {
 		return "", false
 	}
 	return framework, framework != ""
+}
+
+// FrameworkSettledAtSigning says that no framework is asked at login because a contract exists (D89).
+func (service *loginService) FrameworkSettledAtSigning() bool {
+	finding, err := service.frameworkFinder.FindFramework()
+	return err == nil && finding.Framework == "" && finding.ContractExists
 }
 
 // findFixedFramework asks the finder, which only reads (D75).

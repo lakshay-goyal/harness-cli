@@ -351,6 +351,7 @@ func (service *pipelineService) runIntakeStep(ctx context.Context, run *pipeline
 	if err != nil {
 		return err
 	}
+	signRequest := requests.SignIntentRequest{SignedBy: requests.DefaultSignerName, Prompter: run.prompter}
 	if intent.Signature == nil {
 		approved, err := service.askToSignIntent(intent, run.prompter)
 		if err != nil {
@@ -360,8 +361,10 @@ func (service *pipelineService) runIntakeStep(ctx context.Context, run *pipeline
 			// Not signing leaves intake running; the post-step check turns that into a pause.
 			return nil
 		}
+		// The question named the framework signing fixes, so the yes covers it (D89).
+		signRequest.FrameworkConfirmed = true
 	}
-	_, err = service.dependencies.IntakeService.SignIntent(ctx, requests.SignIntentRequest{SignedBy: requests.DefaultSignerName})
+	_, err = service.dependencies.IntakeService.SignIntent(ctx, signRequest)
 	return err
 }
 

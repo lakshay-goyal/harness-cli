@@ -7,11 +7,15 @@ import (
 	"testing"
 
 	intake "harness_cli/internal/services/intake"
+	"harness_cli/internal/services/shared"
 	"harness_cli/internal/types"
 
 	"harness_cli/internal/models/intakemodels"
 	"harness_cli/internal/models/sharedmodels"
 	"harness_cli/internal/repositories/designrepositories"
+	"harness_cli/internal/repositories/sharedrepositories"
+	"harness_cli/internal/requests"
+	"harness_cli/internal/storage"
 	"harness_cli/internal/testutil"
 )
 
@@ -126,9 +130,10 @@ func TestTheFrameworkNoticeSaysWhenConfigDisagrees(t *testing.T) {
 	}
 }
 
-// R03, D75: a target edited by hand in a signed contract is never signed without a question, also when config.json is
-// blank. Nothing is signed and intent.yaml stays as the user left it.
-func TestSigningRefusesATargetEditedByHand(t *testing.T) {
+// R03, D75, D89 (this test was TestSigningRefusesATargetEditedByHand and refused for good): a target edited by hand
+// in a signed contract is not signed without a question. Without a person signing stops with exit 6 and names both
+// frameworks; the contract stays as the user left it.
+func TestSigningAHandEditedTargetWithoutAPersonStopsNamingBothFrameworks(t *testing.T) {
 	for _, configText := range []string{"", `{"schema_version":1,"framework":"typescript","answers":[],"decisions":[]}`} {
 		harness := deployedN8nProject(t)
 		harness.memoryStore.DeleteFile("config.json") //nolint:errcheck // the file may not matter for the test
@@ -143,11 +148,117 @@ func TestSigningRefusesATargetEditedByHand(t *testing.T) {
 
 		_, err := harness.signIntent()
 
-		if errorCodeOf(err) != "framework_mismatch" || !strings.Contains(err.Error(), "crewai") {
-			t.Errorf("config %q: err = %v, want framework_mismatch naming the target", configText, err)
+		if errorCodeOf(err) != "framework_mismatch" || !strings.Contains(err.Error(), "the contract says crewai") || !strings.Contains(err.Error(), "your settings say") {
+			t.Errorf("config %q: err = %v, want framework_mismatch naming both frameworks", configText, err)
 		}
 		if !bytes.Equal(before, harness.fileBytes(t, "intent.yaml")) {
 			t.Errorf("config %q: the refused signing changed intent.yaml", configText)
 		}
+	}
+}
+
+// M1, D89: the user answered typescript in the interview, then changed config.json to crewai, then signs. A person is
+// asked once; yes signs crewai, no changes nothing, nobody gives exit 6 with both names; a yes already given in the
+// chat is not asked again.
+func TestSigningAfterTheConfigChangedAsksOnce(t *testing.T) {
+	prepare := func(t *testing.T) *intakeTestHarness {
+		t.Helper()
+		harness := newTestIntakeService(t, intakeTestOptions{withConfig: true})
+		draft := intakeSignableIntent()
+		draft.Assumptions[0].Value = "typescript"
+		harness.saveIntent(t, draft)
+		editFrameworkInConfig(t, harness, "crewai")
+		return harness
+	}
+	sign := func(harness *intakeTestHarness, request requests.SignIntentRequest) (*intakemodels.IntentContract, error) {
+		request.SignedBy = requests.DefaultSignerName
+		return harness.service.SignIntent(context.Background(), request)
+	}
+
+	t.Run("yes", func(t *testing.T) {
+		harness, person := prepare(t), &frameworkChangePrompter{answer: sharedmodels.ConfirmAnswerYes}
+		signed, err := sign(harness, requests.SignIntentRequest{Prompter: person})
+		requireNoError(t, err, "SignIntent")
+		if len(person.questions) != 1 || person.questions[0].Text != "The contract says typescript, your settings say crewai. Sign for crewai?" {
+			t.Errorf("questions = %+v, want the one signing question", person.questions)
+		}
+		if signed.Target == nil || signed.Target.Framework != "crewai" || configProjectOf(t, harness).Framework != "crewai" {
+			t.Errorf("target = %+v, want crewai", signed.Target)
+		}
+	})
+	t.Run("no", func(t *testing.T) {
+		harness, person := prepare(t), &frameworkChangePrompter{answer: sharedmodels.ConfirmAnswerNo}
+		before := harness.fileBytes(t, "intent.yaml")
+		_, err := sign(harness, requests.SignIntentRequest{Prompter: person})
+		if errorCodeOf(err) != "framework_mismatch" || len(person.questions) != 1 || !bytes.Equal(before, harness.fileBytes(t, "intent.yaml")) {
+			t.Errorf("err = %v, questions = %d; want a refusal after one question and no change", err, len(person.questions))
+		}
+	})
+	t.Run("nobody", func(t *testing.T) {
+		harness := prepare(t)
+		_, err := sign(harness, requests.SignIntentRequest{})
+		if errorCodeOf(err) != "framework_mismatch" || !strings.Contains(err.Error(), "typescript") || !strings.Contains(err.Error(), "crewai") {
+			t.Errorf("err = %v, want exit 6 naming typescript and crewai", err)
+		}
+		requireExitCode(t, err, 6)
+	})
+	t.Run("a yes in the chat counts", func(t *testing.T) {
+		harness, person := prepare(t), &frameworkChangePrompter{answer: sharedmodels.ConfirmAnswerNo}
+		signed, err := sign(harness, requests.SignIntentRequest{Prompter: person, FrameworkConfirmed: true})
+		requireNoError(t, err, "SignIntent")
+		if len(person.questions) != 0 || signed.Target.Framework != "crewai" {
+			t.Errorf("questions = %d, target = %+v; want no question and crewai", len(person.questions), signed.Target)
+		}
+	})
+}
+
+// M2, D89: deployed n8n, blank config, a contract edited after signing. Login with Enter asks no framework and
+// saves none, so the next run still works (it writes the signed n8n back).
+func TestLoginWithAnEditedContractAndABlankConfigLeavesTheRunWorking(t *testing.T) {
+	harness := deployedN8nProject(t)
+	harness.memoryStore.DeleteFile("config.json") //nolint:errcheck // a missing config is the case
+	editIntent(t, harness, func(intent *intakemodels.IntentContract) { intent.FailurePolicy.On = []string{"budget_80pct"} })
+	credentialsRepository := sharedrepositories.NewCredentialsRepository(storage.AsSecretFileStore(harness.memoryStore))
+	login := shared.NewLoginService(credentialsRepository, testutil.AcceptingKeyChecker(), harness.config,
+		intake.NewFrameworkFinder(harness.config, harness.intentService, credentialsRepository), testutil.DiscardLogger())
+
+	_, isFixed := login.FixedFramework()
+	_, err := login.Login(context.Background(), requests.LoginRequest{APIKey: testutil.TestOpenRouterAPIKey})
+
+	requireNoError(t, err, "Login")
+	if isFixed || !login.FrameworkSettledAtSigning() {
+		t.Errorf("fixed = %v, settled at signing = %v; want a contract that settles the framework at signing", isFixed, login.FrameworkSettledAtSigning())
+	}
+	if saved := configProjectOf(t, harness).Framework; saved != "" {
+		t.Errorf("login saved the framework %q, want none", saved)
+	}
+	requireNoError(t, newRunCheckService(harness).CheckFrameworkBeforeRun("n8n"), "the run after the login")
+	if saved := configProjectOf(t, harness).Framework; saved != "n8n" {
+		t.Errorf("config framework after the run = %q, want n8n written back", saved)
+	}
+}
+
+// M3, D75: no contract and an old preferences copy python. Saving another answer first keeps the copy, and an answers
+// file naming n8n behaves as it always did: python is used, and a notice says the file's framework is not.
+func TestAnAnswersFileFollowsTheOldCopyWithANoticeAfterSavingAnotherAnswer(t *testing.T) {
+	harness := newTestIntakeService(t, intakeTestOptions{withConfig: true})
+	requireNoError(t, harness.memoryStore.WriteFile("config.json", []byte(`{"schema_version":1,"preferences":{"framework":"python"},"answers":[],"decisions":[]}`)), "writing config.json")
+	requireNoError(t, harness.config.RememberAnswer(sharedmodels.ConfigAnswer{Slot: "budget", Values: []string{"5"}}), "saving another answer")
+	if copied := configProjectOf(t, harness).Preferences["framework"]; copied != "python" {
+		t.Fatalf("the old copy after saving another answer = %q, want python kept", copied)
+	}
+	request := intakeTestRequest()
+	request.AnswersFlagGiven = true
+	request.AnswersPath = intakeTestAnswersPath
+	harness.prompter.answers["framework"] = []string{"n8n"}
+
+	intent, err := harness.runIntake(request)
+
+	requireNoError(t, err, "RunIntake")
+	if answer, found := intake.FindAssumption(intent, "framework"); !found || answer.Value != "python" {
+		t.Errorf("framework answer = %+v, want python from the old copy", answer)
+	}
+	if !hasNotice(harness.sink.Events, shared.FrameworkLoginLine("python")+". A framework in the answers file is not used.") {
+		t.Error("no notice that the answers file's framework is not used")
 	}
 }
