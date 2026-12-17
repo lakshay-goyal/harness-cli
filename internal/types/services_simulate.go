@@ -40,6 +40,26 @@ type SimulationService interface {
 	FindLatestSimulation() (*verifymodels.SimulationRun, error)
 }
 
+// ProofService runs the S06 fixed proof scenarios against the built product and builds its proof sheet.
+type ProofService interface {
+	RunProof(ctx context.Context) (*verifymodels.ProofSheet, error)
+}
+
+// ProofDependencies are the services and adapter the proof service calls.
+type ProofDependencies struct {
+	SpecService               SpecService
+	IntentService             IntentService
+	NodeRunner                NodeRunner
+	ProductEnvironmentChecker ProductEnvironmentChecker
+}
+
+// ProofSettings are the folders and limit of a proof run.
+type ProofSettings struct {
+	ProjectDirectory string        // absolute FORGE_PROJECT_DIR
+	Timeout          time.Duration // <= 0 uses the default proof run timeout
+	PythonProgram    string        // overrides the product's own Python when set
+}
+
 // SimulationDependencies are the services, repository and adapter the simulation service calls.
 type SimulationDependencies struct {
 	PhaseService           PhaseService
@@ -53,6 +73,8 @@ type SimulationDependencies struct {
 	EventRunID             func() string          // run id of progress events; nil skips them
 	// ProductEnvironmentChecker says which Python runs a python-family product; nil uses its environment path.
 	ProductEnvironmentChecker ProductEnvironmentChecker
+	// ProofService runs the S06 proof sheet after the harness run; nil skips the proof sheet.
+	ProofService ProofService
 }
 
 // LedgerRule is one recognised clause of a ledger assertion.

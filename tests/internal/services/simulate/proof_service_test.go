@@ -1,0 +1,322 @@
+package simulate_test
+
+import (
+	"context"
+	"errors"
+	"reflect"
+	"strings"
+	"testing"
+
+	"harness_cli/internal/models/designmodels"
+	"harness_cli/internal/models/intakemodels"
+	"harness_cli/internal/models/sharedmodels"
+	"harness_cli/internal/models/verifymodels"
+	simulate "harness_cli/internal/services/simulate"
+	"harness_cli/internal/testutil"
+)
+
+func proofTestIntent(framework string) *intakemodels.IntentContract {
+	intent := testutil.NewXPostingIntent()
+	intent.Target = &sharedmodels.ProductTarget{Framework: framework, Hosting: sharedmodels.HostingThisComputer}
+	return intent
+}
+
+type proofFakeRunner struct {
+	run func(scenario simulate.ProofScenario) (simulate.ProofOutcome, error)
+}
+
+func (runner proofFakeRunner) RunOnce(_ context.Context, scenario simulate.ProofScenario) (simulate.ProofOutcome, error) {
+	return runner.run(scenario)
+}
+
+func proofTestSpec() *designmodels.WorkflowSpec {
+	return &designmodels.WorkflowSpec{
+		Version: 1, ID: "demo-proof", Trigger: designmodels.SpecTrigger{Type: designmodels.SpecTriggerSchedule, Cron: "0 * * * *", Timezone: "UTC"},
+		Nodes: []designmodels.SpecNode{
+			{ID: "start", Kind: designmodels.NodeKindTrigger},
+			{ID: "fetch_news", Kind: designmodels.NodeKindAction, Block: "feed.read"},
+		},
+	}
+}
+
+func proofPassingOutcome(scenario simulate.ProofScenario, framework string) simulate.ProofOutcome {
+	run := simulate.ProofRunOutcome{Status: "succeeded", NodesRun: 2, NodesSkipped: 0, Outputs: map[string]any{"fetch_news": map[string]any{"title": simulate.ProofSampleNewsTitle}}}
+	outcome := simulate.ProofOutcome{Status: "succeeded", Framework: framework, FrameworkSteps: 1}
+	switch scenario.ID {
+	case "full_run":
+		outcome.Runs = []simulate.ProofRunOutcome{run}
+	case "repeat_run":
+		first := run
+		first.Sends = []simulate.ProofSend{{NodeID: "send", Connector: "gmail", Payload: map[string]any{"body": "hello"}}}
+		second := run
+		outcome.Runs = []simulate.ProofRunOutcome{first, second}
+	case "empty_input":
+		outcome.Runs = []simulate.ProofRunOutcome{run}
+	case "source_fails":
+		failed := simulate.ProofRunOutcome{Status: "failed", NodesRun: 1, FailedNode: "fetch_news", ErrorCode: "fetch_failed"}
+		outcome.Status = "failed"
+		outcome.FailureLogs = 1
+		outcome.Runs = []simulate.ProofRunOutcome{failed}
+	case "output_refused":
+		refused := simulate.ProofRunOutcome{Status: "failed", NodesRun: 2, Sends: []simulate.ProofSend{{NodeID: "send", Connector: "gmail", Refused: true}}}
+		outcome.Status = "failed"
+		outcome.FailureLogs = 1
+		outcome.Runs = []simulate.ProofRunOutcome{refused}
+	case "approval_rejected", "approval_timed_out":
+		rejected := simulate.ProofRunOutcome{Status: "failed", NodesRun: 1, ErrorCode: "approval_rejected"}
+		outcome.Status = "failed"
+		outcome.Runs = []simulate.ProofRunOutcome{rejected}
+	case "hours_24":
+		runs := make([]simulate.ProofRunOutcome, 24)
+		for index := range runs {
+			runs[index] = run
+		}
+		outcome.Runs = runs
+	}
+	return outcome
+}
+
+// T3/T5/T6: the scenario table is shared, every scenario passes with its documented outcome, and the sheet
+// reports the framework steps and the fixed real-email not-done row.
+func TestProofScenariosShareOneTableAndJudgeEveryScenario(t *testing.T) {
+	scenarios := simulate.ProofScenarios()
+	ids := []string{}
+	for _, scenario := range scenarios {
+		ids = append(ids, scenario.ID)
+	}
+	expected := []string{"full_run", "repeat_run", "empty_input", "source_fails", "output_refused", "approval_rejected", "approval_timed_out", "hours_24"}
+	if !reflect.DeepEqual(ids, expected) {
+		t.Fatalf("expected the shared scenario list %v, got %v", expected, ids)
+	}
+	for _, framework := range []string{"typescript", "python", "crewai", "langgraph", "agent-sdk", "n8n"} {
+		runner := proofFakeRunner{run: func(scenario simulate.ProofScenario) (simulate.ProofOutcome, error) {
+			return proofPassingOutcome(scenario, framework), nil
+		}}
+		sheet, err := simulate.RunProofScenarios(context.Background(), proofTestSpec(), proofTestIntent(framework), framework, runner, scenarios)
+		if err != nil {
+			t.Fatalf("%s: %v", framework, err)
+		}
+		if sheet.FrameworkSteps != 1 || !strings.Contains(sheet.Header(), "framework_steps: 1") {
+			t.Errorf("%s: expected framework_steps reported, got %+v", framework, sheet)
+		}
+		for _, row := range sheet.Rows {
+			if row.ID == verifymodels.ProofRowRealEmail {
+				if row.Status != verifymodels.ProofStatusNotDone || !strings.Contains(row.Detail, "send one test") ||
+					!strings.Contains(row.Detail, "explicit yes") || !strings.Contains(row.Detail, "only to you") ||
+					!strings.Contains(row.Detail, "never headless") {
+					t.Errorf("%s: unexpected real-email row %+v", framework, row)
+				}
+				continue
+			}
+			if row.Status != verifymodels.ProofStatusPassed {
+				t.Errorf("%s: row %s should pass, got %+v", framework, row.ID, row)
+			}
+		}
+		if len(sheet.Notes) == 0 || !strings.Contains(strings.Join(sheet.Notes, " "), "does not test speed or heavy use") {
+			t.Errorf("%s: expected the speed/heavy note, got %v", framework, sheet.Notes)
+		}
+	}
+}
+
+// Each scenario row fails when its own rule is broken.
+func TestProofScenarioRowsFailWhenTheirRuleIsBroken(t *testing.T) {
+	testCases := []struct {
+		scenarioID string
+		breakIt    func(outcome *simulate.ProofOutcome)
+	}{
+		{"full_run", func(o *simulate.ProofOutcome) { o.Runs[0].NodesRun = 1 }},
+		{"full_run", func(o *simulate.ProofOutcome) {
+			o.Runs[0].Outputs = map[string]any{"fetch_news": map[string]any{"title": "other"}}
+		}},
+		{"repeat_run", func(o *simulate.ProofOutcome) {
+			o.Runs[1].Sends = []simulate.ProofSend{{NodeID: "send", Payload: map[string]any{"body": "again"}}}
+		}},
+		{"empty_input", func(o *simulate.ProofOutcome) {
+			o.Runs[0].Sends = []simulate.ProofSend{{NodeID: "send", Payload: map[string]any{"body": "news"}}}
+		}},
+		{"source_fails", func(o *simulate.ProofOutcome) { o.FailureLogs = 2 }},
+		{"source_fails", func(o *simulate.ProofOutcome) { o.Runs[0].Sends = []simulate.ProofSend{{NodeID: "send"}} }},
+		{"output_refused", func(o *simulate.ProofOutcome) {
+			o.Runs[0].Sends = append(o.Runs[0].Sends, simulate.ProofSend{NodeID: "send", Refused: true})
+		}},
+		{"output_refused", func(o *simulate.ProofOutcome) { o.FailureLogs = 0 }},
+		{"approval_rejected", func(o *simulate.ProofOutcome) { o.Runs[0].Sends = []simulate.ProofSend{{NodeID: "send"}} }},
+		{"hours_24", func(o *simulate.ProofOutcome) { o.Runs = o.Runs[:23] }},
+	}
+	for _, testCase := range testCases {
+		scenarios := []simulate.ProofScenario{}
+		base := simulate.ProofScenarios()
+		for _, scenario := range base {
+			if scenario.ID == testCase.scenarioID {
+				scenarios = append(scenarios, scenario)
+			}
+		}
+		outcome := proofPassingOutcome(scenarios[0], "typescript")
+		testCase.breakIt(&outcome)
+		runner := proofFakeRunner{run: func(simulate.ProofScenario) (simulate.ProofOutcome, error) { return outcome, nil }}
+		sheet, err := simulate.RunProofScenarios(context.Background(), proofTestSpec(), proofTestIntent("typescript"), "typescript", runner, scenarios)
+		if err != nil {
+			t.Fatal(err)
+		}
+		found := false
+		for _, row := range sheet.Rows {
+			if row.ID == scenarios[0].RowID {
+				found = true
+				if row.Status != verifymodels.ProofStatusFailed {
+					t.Errorf("%s: expected the row to fail when its rule is broken, got %+v", testCase.scenarioID, row)
+				}
+			}
+		}
+		if !found || !sheet.Failed() {
+			t.Errorf("%s: expected a failed sheet, got %+v", testCase.scenarioID, sheet)
+		}
+	}
+}
+
+// When the framework package is missing every scenario row says "not done: <framework> is not installed".
+func TestMissingFrameworkMakesProofRowsNotDone(t *testing.T) {
+	runner := proofFakeRunner{run: func(simulate.ProofScenario) (simulate.ProofOutcome, error) {
+		return simulate.ProofOutcome{Status: "not_done", NotInstalled: true, Reason: verifymodels.NotInstalledDetail("crewai")}, nil
+	}}
+	sheet, err := simulate.RunProofScenarios(context.Background(), proofTestSpec(), proofTestIntent("crewai"), "crewai", runner, simulate.ProofScenarios())
+	if err != nil {
+		t.Fatal(err)
+	}
+	if sheet.Framework != "crewai" || !strings.Contains(sheet.Header(), "CrewAI project") || !strings.Contains(sheet.Header(), "framework_steps: 0") {
+		t.Errorf("unexpected header %q", sheet.Header())
+	}
+	for _, row := range sheet.Rows {
+		if row.Status != verifymodels.ProofStatusNotDone {
+			t.Errorf("row %s must be not done, got %+v", row.ID, row)
+		}
+		if row.ID != verifymodels.ProofRowRealEmail && !strings.Contains(row.Detail, "not done: CrewAI is not installed") {
+			t.Errorf("row %s should say not done: CrewAI is not installed, got %+v", row.ID, row)
+		}
+	}
+	if sheet.Status() == "pass" || sheet.Status() == "" || !sheet.HasUnrun() {
+		t.Errorf("a missing framework sheet must never pass, got status %q", sheet.Status())
+	}
+}
+
+// F01: a product that prints another framework or no framework fails, and a framework that must run its steps
+// (CrewAI, LangGraph, Agent SDK) fails with framework_steps 0.
+func TestProofRejectsAWrongFrameworkOrZeroFrameworkSteps(t *testing.T) {
+	testCases := []struct {
+		name      string
+		framework string
+		printed   string
+		steps     int
+	}{
+		{"wrong printed framework", "typescript", "python", 1},
+		{"empty printed framework", "typescript", "", 1},
+		{"crewai uses no crewai step", "crewai", "crewai", 0},
+		{"langgraph uses no langgraph step", "langgraph", "langgraph", 0},
+		{"agent-sdk uses no sdk step", "agent-sdk", "agent-sdk", 0},
+	}
+	for _, testCase := range testCases {
+		t.Run(testCase.name, func(t *testing.T) {
+			runner := proofFakeRunner{run: func(scenario simulate.ProofScenario) (simulate.ProofOutcome, error) {
+				outcome := proofPassingOutcome(scenario, testCase.printed)
+				outcome.FrameworkSteps = testCase.steps
+				return outcome, nil
+			}}
+			sheet, err := simulate.RunProofScenarios(context.Background(), proofTestSpec(), proofTestIntent(testCase.framework), testCase.framework, runner, simulate.ProofScenarios())
+			if err != nil {
+				t.Fatal(err)
+			}
+			if !sheet.Failed() {
+				t.Fatalf("expected the proof sheet to fail, got %+v", sheet)
+			}
+			for _, row := range sheet.Rows {
+				if row.ID != verifymodels.ProofRowRealEmail && row.Status != verifymodels.ProofStatusFailed {
+					t.Errorf("row %s should fail, got %+v", row.ID, row)
+				}
+			}
+		})
+	}
+}
+
+// F05: when the product runner cannot start (missing node/python or spawn error), every scenario row is not done
+// with the reason, never failed as a product failure and never passed.
+func TestProofRunnerInfrastructureErrorIsNotDone(t *testing.T) {
+	runner := proofFakeRunner{run: func(simulate.ProofScenario) (simulate.ProofOutcome, error) {
+		return simulate.ProofOutcome{}, errors.New("node not found")
+	}}
+	sheet, err := simulate.RunProofScenarios(context.Background(), proofTestSpec(), proofTestIntent("typescript"), "typescript", runner, simulate.ProofScenarios())
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, row := range sheet.Rows {
+		if row.Status != verifymodels.ProofStatusNotDone {
+			t.Errorf("row %s must be not done, got %+v", row.ID, row)
+		}
+		if row.ID != verifymodels.ProofRowRealEmail && (!strings.Contains(row.Detail, "not done") || !strings.Contains(row.Detail, "node not found")) {
+			t.Errorf("row %s must carry the reason once, got %+v", row.ID, row)
+		}
+	}
+	if sheet.Failed() || !sheet.HasUnrun() || sheet.Status() == "pass" {
+		t.Errorf("an infra runner error must stay not done, got failed=%v unrun=%v status=%q", sheet.Failed(), sheet.HasUnrun(), sheet.Status())
+	}
+}
+
+// F11: the timeout scenario has its own label, different from the rejected approval scenario.
+func TestProofScenarioLabelsAreDistinct(t *testing.T) {
+	labels := map[string]string{}
+	for _, scenario := range simulate.ProofScenarios() {
+		labels[scenario.ID] = scenario.Label
+	}
+	if labels["approval_rejected"] == labels["approval_timed_out"] {
+		t.Errorf("approval_rejected and approval_timed_out share the label %q", labels["approval_rejected"])
+	}
+	if !strings.Contains(strings.ToLower(labels["approval_timed_out"]), "time") {
+		t.Errorf("expected the timed-out scenario label to name time, got %q", labels["approval_timed_out"])
+	}
+}
+
+// F11/headless: the real-email row is always a refusal (not done) and no proof scenario runs it; the n8n 24-hour
+// note wording is ready for slice 19.
+func TestProofSheetRefusesTheRealEmailTestAndKeepsTheN8n24HourNote(t *testing.T) {
+	for _, scenario := range simulate.ProofScenarios() {
+		if scenario.RowID == verifymodels.ProofRowRealEmail || scenario.ID == "real_email" {
+			t.Errorf("the shared scenarios must never run a real email test: %+v", scenario)
+		}
+	}
+	runner := proofFakeRunner{run: func(scenario simulate.ProofScenario) (simulate.ProofOutcome, error) {
+		return proofPassingOutcome(scenario, "typescript"), nil
+	}}
+	sheet, err := simulate.RunProofScenarios(context.Background(), proofTestSpec(), proofTestIntent("typescript"), "typescript", runner, simulate.ProofScenarios())
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, row := range sheet.Rows {
+		if row.ID == verifymodels.ProofRowRealEmail {
+			if row.Status != verifymodels.ProofStatusNotDone || !strings.Contains(row.Detail, "explicit yes") ||
+				!strings.Contains(row.Detail, "only to you") || !strings.Contains(row.Detail, "never headless") {
+				t.Errorf("real email must be refused as not done with its conditions, got %+v", row)
+			}
+		}
+	}
+	note := verifymodels.Proof24HourNote("n8n")
+	if !strings.Contains(note, "internal/cron") || !strings.Contains(note, "twice") || verifymodels.Proof24HourNote("typescript") != "" {
+		t.Errorf("unexpected 24-hour n8n note %q", note)
+	}
+}
+
+// F13: a runner error with no text still says "not done" without a trailing colon and space.
+func TestProofNotDoneWithAnEmptyErrorTextHasNoTrailingColon(t *testing.T) {
+	runner := proofFakeRunner{run: func(scenario simulate.ProofScenario) (simulate.ProofOutcome, error) {
+		return simulate.ProofOutcome{}, errors.New("")
+	}}
+	sheet, err := simulate.RunProofScenarios(context.Background(), proofTestSpec(), proofTestIntent("typescript"), "typescript", runner, simulate.ProofScenarios())
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, row := range sheet.Rows {
+		if row.ID == verifymodels.ProofRowRealEmail {
+			continue
+		}
+		if strings.HasSuffix(strings.TrimSpace(row.Detail), "not done:") || row.Detail == "not done: " {
+			t.Errorf("row %s has trailing punctuation in %q", row.ID, row.Detail)
+		}
+	}
+}
