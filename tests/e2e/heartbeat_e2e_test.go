@@ -32,7 +32,7 @@ func TestPrintModePrintsAHeartbeatAfterFifteenSilentSeconds(t *testing.T) {
 	defer httpServer.Close()
 
 	standardOutput, errorOutput, exitCode := runForgeWithEnvironment(t, workingDirectory,
-		forgeEnvironment(workingDirectory, "FORGE_AGENT_API_BASE_URL="+httpServer.URL+"/api"),
+		forgeEnvironment(workingDirectory, "FORGE_AGENT_API_BASE_URL="+httpServer.URL+"/api", "FORGE_CORE=scripted"),
 		"-p", "email me a daily digest")
 
 	if exitCode != 0 {
