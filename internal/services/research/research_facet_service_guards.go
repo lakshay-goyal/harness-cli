@@ -382,3 +382,34 @@ func facetRunStopFailure(stopReason string) (string, string) {
 	}
 	return failureCode, "stopped at " + stopReason
 }
+
+// GuardFrameworkPythonExists looks for a Python that fits the picked framework and returns the finder's error when
+// there is none. It calls no model. A framework that does not run on Python, or a nil finder, passes.
+func GuardFrameworkPythonExists(ctx context.Context, pythonFinder types.PythonFinder, intent *intakemodels.IntentContract) error {
+	if pythonFinder == nil {
+		return nil
+	}
+	framework, err := intake.FrameworkOf(intent)
+	if err != nil {
+		return err
+	}
+	if !intake.IsPythonFamilyFramework(framework) {
+		return nil
+	}
+	_, err = pythonFinder.FindPythonFor(ctx, framework)
+	return err
+}
+
+// GuardResearchCanStart is the same check for callers that start the phase themselves. They call it before StartPhase
+// and ResetFacets, so a missing Python never throws away research that was already paid for.
+func GuardResearchCanStart(ctx context.Context, pythonFinder types.PythonFinder, intentService types.IntentService) error {
+	if pythonFinder == nil {
+		return nil
+	}
+	intent, err := intentService.GetIntent()
+	if err != nil {
+		// Not lost: StartPhase, which comes next, says better why there is no intent yet, and the caller loads it again.
+		return nil //nolint:nilerr // the next steps report it
+	}
+	return GuardFrameworkPythonExists(ctx, pythonFinder, intent)
+}

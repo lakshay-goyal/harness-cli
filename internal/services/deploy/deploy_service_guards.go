@@ -1,6 +1,7 @@
 package deploy
 
 import (
+	"context"
 	"encoding/json"
 	"errors"
 	"fmt"
@@ -18,6 +19,7 @@ import (
 	"harness_cli/internal/models/verifymodels"
 	"harness_cli/internal/services/intake"
 	"harness_cli/internal/services/shared"
+	"harness_cli/internal/types"
 )
 
 // Reasons given when a deploy guard refuses.
@@ -25,6 +27,14 @@ const (
 	deployTargetReason            = "must be local-cron"
 	autonomyFinancialReasonFormat = "%q is an irreversible financial action"
 	autonomyUnansweredReason      = "the irreversible actions were assumed, not answered by the user"
+)
+
+// How deploy asks a python whether a framework's package is installed, and what the user does when it is not.
+const (
+	pythonPackageCheckCode       = "import importlib.metadata, sys; sys.exit(0 if any(True for _ in importlib.metadata.distributions(name=sys.argv[1])) else 3)"
+	pythonPackageMissingExitCode = 3
+	pythonPackageCheckTimeout    = 30 * time.Second
+	pythonPackagesInstallStep    = "the build again and say yes to installing its packages"
 )
 
 // guardDeployTarget allows only the local-cron target (exact spelling).
@@ -167,6 +177,31 @@ func (service *deployService) guardAgentSDKPackagesInstalled(framework string, e
 		return deployerrors.NewErrFrameworkExportNotInstalled(framework, packagePath, "npm install in "+exportDirectory)
 	}
 	return nil
+}
+
+// guardFrameworkPackageInstalled asks the python of a CrewAI or LangGraph export whether it has the framework's package:
+// without it every scheduled run fails at its first step. It only reads the package list. A python that cannot be
+// asked is let through with a warning, because the first canary run shows the real problem.
+func (service *deployService) guardFrameworkPackageInstalled(ctx context.Context, framework string, pythonPath string) error {
+	frameworkVersion, err := compiletarget.FrameworkVersionOf(framework)
+	if err != nil || frameworkVersion.Package == "" {
+		return err
+	}
+	result, err := service.processRunner.Run(ctx, types.ProcessRequest{
+		Command: []string{pythonPath, "-c", pythonPackageCheckCode, frameworkVersion.Package},
+		Env:     compiletarget.WithoutForeignPythonVariables(service.settings.BaseEnvironment),
+		Timeout: pythonPackageCheckTimeout,
+	})
+	if err != nil {
+		service.logger.Warn("could not check the framework package", "framework", framework, "python", pythonPath, "error", err)
+		return nil
+	}
+	if result.ExitCode != pythonPackageMissingExitCode {
+		return nil
+	}
+	service.logger.Error("the framework package is not installed", "framework", framework, "python", pythonPath)
+	missing := "package " + frameworkVersion.Package + " for " + pythonPath
+	return deployerrors.NewErrFrameworkExportNotInstalled(framework, missing, pythonPackagesInstallStep)
 }
 
 // deployedFramework is the framework saved in deployment.json; typescript is saved as "" so old files stay the same.

@@ -65,8 +65,9 @@ type FrameworkExport struct {
 	Exported    bool     `json:"exported"`            // false for typescript, which needs no export
 	Directory   string   `json:"directory,omitempty"` // relative to the project, e.g. exports/python
 	Files       int      `json:"files"`
-	Checked     bool     `json:"checked"`                // the export's own load check passed
-	PortedNodes []string `json:"ported_nodes,omitempty"` // bodies the builder ported from TypeScript, in spec order
+	Checked     bool     `json:"checked"`                 // the export's own load check passed
+	BuiltNotRun bool     `json:"built_not_run,omitempty"` // it loads, but its framework is not installed at the pinned version
+	PortedNodes []string `json:"ported_nodes,omitempty"`  // bodies the builder ported from TypeScript, in spec order
 	BuilderRuns int      `json:"builder_runs"`
 	CostUSD     float64  `json:"cost_usd"`
 }

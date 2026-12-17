@@ -61,10 +61,21 @@ func (fixture *environmentFixture) venvPython() string {
 	return filepath.Join(fixture.projectStore.RootDirectory(), filepath.FromSlash(environmentTestPythonRelativePath))
 }
 
+// createsEnvironment reports whether a command makes an environment: `python -m venv …` or `uv venv …`. It looks for
+// the word venv, because the path of the environment's own python also contains "venv".
+func createsEnvironment(command []string) bool {
+	for _, word := range command {
+		if word == "venv" {
+			return true
+		}
+	}
+	return false
+}
+
 // answer plays the three kinds of command the service may start.
 func (fixture *environmentFixture) answer(request types.ProcessRequest) *testutil.FakeAnswer {
 	line := strings.Join(request.Command, " ")
-	if strings.Contains(line, "venv") {
+	if createsEnvironment(request.Command) {
 		fixture.createdCounter++
 		_ = fixture.projectStore.WriteFile(environmentTestPythonRelativePath, []byte("#!python\n"))
 		return &testutil.FakeAnswer{}
@@ -127,8 +138,8 @@ func (fixture *environmentFixture) installCommands() []types.ProcessRequest {
 func (fixture *environmentFixture) requireNothingChanged(t *testing.T) {
 	t.Helper()
 
-	for _, line := range fixture.runner.CommandLines() {
-		if strings.Contains(line, "venv") || strings.Contains(line, "install") {
+	for _, request := range fixture.runner.Requests {
+		if line := strings.Join(request.Command, " "); createsEnvironment(request.Command) || strings.Contains(line, "install") {
 			t.Errorf("expected no environment change, but ran %q", line)
 		}
 	}
@@ -203,8 +214,8 @@ func TestPrepareProductEnvironmentTwiceAsksOnceAndReusesTheEnvironment(t *testin
 	if second.Status != types.ProductEnvironmentReady || !second.Reused {
 		t.Errorf("second = %+v, want a reused ready environment", second)
 	}
-	for _, line := range fixture.runner.CommandLines()[commandsBefore:] {
-		if strings.Contains(line, "venv") || strings.Contains(line, "install") {
+	for _, request := range fixture.runner.Requests[commandsBefore:] {
+		if line := strings.Join(request.Command, " "); createsEnvironment(request.Command) || strings.Contains(line, "install") {
 			t.Errorf("expected no create or install on the second build, ran %q", line)
 		}
 	}
@@ -291,7 +302,7 @@ func TestPrepareProductEnvironmentRebuildsABrokenEnvironment(t *testing.T) {
 	prompter := &testutil.FakeQuestionPrompter{AnswerValues: []string{sharedmodels.ConfirmAnswerYes}}
 	service := fixture.service()
 	fixture.runner.Handler = func(request types.ProcessRequest) *testutil.FakeAnswer {
-		if strings.Contains(strings.Join(request.Command, " "), "venv") {
+		if createsEnvironment(request.Command) {
 			fixture.brokenVersion = false // the rebuilt environment works
 		}
 		return fixture.answer(request)

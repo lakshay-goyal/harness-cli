@@ -4,6 +4,7 @@ import (
 	"context"
 	"encoding/json"
 	"io"
+	"log/slog"
 	"time"
 
 	"harness_cli/internal/models/buildmodels"
@@ -132,9 +133,11 @@ type BuildDependencies struct {
 	CoreAdapter           CoreAdapter
 	EventSink             EventSink // the S07 EventLogService; it adds each run's cost to the project
 	ProjectFileStore      FileStore
-	DeploymentRepository  DeploymentRepository   // S51; a canary or live deployment is never rebuilt in place
-	ExportService         FrameworkExportService // D1671; exports the verified build to the picked framework
-	SecretEnvFileService  SecretEnvFileService   // feature 006; writes .env and .env.example; nil skips
+	DeploymentRepository  DeploymentRepository // S51; a canary or live deployment is never rebuilt in place
+	// ProductEnvironmentService installs the product's Python packages when a yes is recorded; nil skips the step.
+	ProductEnvironmentService ProductEnvironmentService
+	ExportService             FrameworkExportService // D1671; exports the verified build to the picked framework
+	SecretEnvFileService      SecretEnvFileService   // feature 006; writes .env and .env.example; nil skips
 }
 
 // SecretEnvFileSettings are fixed for the process.
@@ -229,4 +232,68 @@ type PlanWindow struct {
 	Until         string   `json:"until"`
 	ExpectedCount int      `json:"expected_count"`
 	ExpectedFirst []string `json:"expected_first"`
+}
+
+// Places where FindPythonFor can find a Python, in the order it looks.
+const (
+	PythonSourceForcedCommand      = "forced_command"      // FORGE_PYTHON_COMMAND
+	PythonSourceProjectEnvironment = "project_environment" // exports/<framework>/.venv
+	PythonSourcePath               = "path"                // python3.12, python3.13, python3.11 or python3 on PATH
+	PythonSourceUv                 = "uv"                  // uv python find
+)
+
+// FoundPython is one Python that fits a framework.
+type FoundPython struct {
+	Path    string
+	Version string // for example "3.12.4"
+	Source  string // one of the PythonSource constants
+}
+
+// PythonFinder finds a Python whose version fits a framework.
+type PythonFinder interface {
+	// FindPythonFor returns the first fitting Python: the forced command, the project's own environment, PATH, then uv.
+	// Errors: *sharederrors.ErrFrameworkRuntimeMissing when none fits, with the command that installs one.
+	FindPythonFor(ctx context.Context, framework string) (FoundPython, error)
+}
+
+// PythonFinderDependencies are what PythonFinder calls.
+type PythonFinderDependencies struct {
+	ProcessRunner ProcessRunner
+	ProjectStore  FileStore
+	ForcedCommand string   // FORGE_PYTHON_COMMAND; "" when the user did not set it
+	Environment   []string // the whole environment of the started programs; never API keys
+}
+
+// Statuses of a product environment.
+const (
+	ProductEnvironmentReady        = "ready"         // the pinned packages are installed
+	ProductEnvironmentNotInstalled = "not_installed" // nobody said yes, so nothing was installed
+)
+
+// ProductEnvironment is exports/<framework>/.venv after PrepareProductEnvironment.
+type ProductEnvironment struct {
+	Status        string
+	PythonPath    string // the environment's python; "" when not installed
+	PythonVersion string
+	Reused        bool // true when the environment was ready before this call
+}
+
+// ProductEnvironmentService makes the Python environment of an exported product.
+type ProductEnvironmentService interface {
+	// PrepareProductEnvironment makes exports/<framework>/.venv with the pinned packages, after one recorded yes. A nil
+	// prompter asks nobody: only an earlier recorded yes installs. A no is the status not_installed, not an error.
+	// Errors: the finder's error when no Python fits; *builderrors.ErrPythonEnvironmentFailed when a step fails.
+	PrepareProductEnvironment(ctx context.Context, framework string, prompter Prompter) (ProductEnvironment, error)
+}
+
+// ProductEnvironmentDependencies are what ProductEnvironmentService calls.
+type ProductEnvironmentDependencies struct {
+	PythonFinder  PythonFinder
+	ProcessRunner ProcessRunner
+	ProjectStore  FileStore
+	Config        ProjectConfigService
+	Environment   []string // the whole environment of the started programs; never API keys
+	// DeploymentRepository stops a change while a deployment runs from the environment; nil skips the check.
+	DeploymentRepository DeploymentRepository
+	Logger               *slog.Logger // nil logs nothing
 }

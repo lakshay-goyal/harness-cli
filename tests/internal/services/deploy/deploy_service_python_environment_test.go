@@ -3,11 +3,13 @@ package deploy_test
 import (
 	"context"
 	"encoding/json"
+	"errors"
 	"path/filepath"
 	"reflect"
 	"strings"
 	"testing"
 
+	"harness_cli/internal/apperrors/deployerrors"
 	"harness_cli/internal/models/deploymodels"
 	"harness_cli/internal/types"
 )
@@ -164,5 +166,60 @@ func TestPythonRunGetsNeitherPythonPathNorVirtualEnv(t *testing.T) {
 		if strings.HasPrefix(entry, "PYTHONPATH=") || strings.HasPrefix(entry, "VIRTUAL_ENV=") {
 			t.Errorf("the run must not get %q", entry)
 		}
+	}
+}
+
+// Behaviour 5: a python3 without the framework's package cannot run the product, so deploy says what is missing
+// instead of installing a schedule whose every run fails.
+func TestDeployWithoutAnEnvironmentSaysThatTheFrameworkIsMissing(t *testing.T) {
+	fixture := newDeployServiceFixture(t)
+	deployPickFramework(t, fixture, "crewai", "main.py")
+	fixture.processRunner.paths["python3"] = deployTestPythonPath
+	fixture.processRunner.packageResult = &types.ProcessResult{ExitCode: 3}
+
+	_, err := fixture.build().Deploy(context.Background(), deploymodels.DeployTargetLocalCron)
+
+	var notInstalledError *deployerrors.ErrFrameworkExportNotInstalled
+	if !errors.As(err, &notInstalledError) || !strings.Contains(err.Error(), "package crewai for "+deployTestPythonPath) {
+		t.Errorf("err = %v, want it to name the missing package and the python", err)
+	}
+	if len(fixture.deployer.installedEntries) != 0 {
+		t.Errorf("expected no scheduler entry")
+	}
+}
+
+// A python3 that has the package, and plain python that needs none, keep deploying without an environment.
+func TestDeployWithoutAnEnvironmentStillWorksWhenPythonFits(t *testing.T) {
+	for framework, wantQuestions := range map[string]int{"crewai": 1, "python": 0} {
+		t.Run(framework, func(t *testing.T) {
+			fixture := newDeployServiceFixture(t)
+			deployPickFramework(t, fixture, framework, "main.py")
+			fixture.processRunner.paths["python3"] = deployTestPythonPath
+			fixture.processRunner.packageResult = &types.ProcessResult{}
+
+			deployment, err := fixture.build().Deploy(context.Background(), deploymodels.DeployTargetLocalCron)
+
+			if err != nil || deployment.PythonPath != deployTestPythonPath {
+				t.Errorf("deployment = %+v, err = %v; want python3 saved", deployment, err)
+			}
+			if len(fixture.processRunner.requests) != wantQuestions {
+				t.Errorf("asked python %d times, want %d", len(fixture.processRunner.requests), wantQuestions)
+			}
+		})
+	}
+}
+
+// A deleted environment fails the run with python, not node, in its error.
+func TestRunWhoseSavedPythonIsGoneNamesPython(t *testing.T) {
+	fixture := newDeployServiceFixture(t)
+	writeDeploymentWithPythonPath(t, fixture, "crewai", pythonEnvironmentPathOf("crewai"))
+	fixture.clock.now = deployTestMonday
+	fixture.pythonRunner.steps = []deployNodeStep{{err: errors.New("no such file or directory")}}
+
+	_, err := fixture.build().StartRun(context.Background(), true)
+
+	var dependencyError *deployerrors.ErrDeployDependencyUnavailable
+	if !errors.As(err, &dependencyError) || !strings.Contains(err.Error(), `"python" is unavailable: cannot be started`) {
+		t.Errorf("err = %v, want python cannot be started", err)
 	}
 }

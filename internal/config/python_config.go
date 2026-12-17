@@ -16,31 +16,50 @@ const PythonCommandEnvName = "FORGE_PYTHON_COMMAND"
 const DefaultPythonCommand = "python3"
 
 // pythonCheckPassedVariables are the only variables of Forge's environment the export's load check gets. The check
-// imports builder-ported Python that has not been tested yet, so it must not see API keys or other secrets.
-var pythonCheckPassedVariables = []string{"PATH", "HOME", "LANG", "TMPDIR", "VIRTUAL_ENV", "PYTHONPATH"}
+// imports builder-ported Python that has not been tested yet, so it must not see API keys or other secrets. PYTHONPATH
+// and VIRTUAL_ENV are left out too, because they can load packages from outside the export's own environment.
+var pythonCheckPassedVariables = []string{"PATH", "HOME", "LANG", "TMPDIR"}
 
 // pythonCheckFixedVariables are always set for the load check: no .pyc files land in the export.
 var pythonCheckFixedVariables = []string{"PYTHONDONTWRITEBYTECODE=1"}
 
-// LoadPythonConfig reads FORGE_PYTHON_COMMAND (blank → "python3").
+// pythonInstallPassedVariables are passed on top when Forge looks for a Python or installs packages: where the user's
+// proxy, certificates, package index and uv folders are. Installed packages can run code, so API keys stay out, and
+// so do settings such as PIP_USER and PIP_TARGET that would send the packages somewhere else.
+var pythonInstallPassedVariables = []string{
+	"HTTP_PROXY", "HTTPS_PROXY", "ALL_PROXY", "NO_PROXY", "http_proxy", "https_proxy", "all_proxy", "no_proxy",
+	"SSL_CERT_FILE", "SSL_CERT_DIR", "REQUESTS_CA_BUNDLE", "PIP_CERT", "PIP_INDEX_URL", "PIP_CONFIG_FILE",
+	"UV_DEFAULT_INDEX", "UV_INDEX_URL", "UV_CONFIG_FILE", "UV_CACHE_DIR", "UV_PYTHON_INSTALL_DIR", "UV_NATIVE_TLS",
+	"XDG_CONFIG_HOME", "XDG_CACHE_HOME", "XDG_DATA_HOME",
+	"SYSTEMROOT", "USERPROFILE", "APPDATA", "LOCALAPPDATA", "PATHEXT", "TEMP", "TMP",
+}
+
+// LoadPythonConfig reads FORGE_PYTHON_COMMAND (blank → "python3", and no forced command).
 func LoadPythonConfig() (types.PythonConfig, error) {
+	pythonConfig := types.PythonConfig{
+		Command:            DefaultPythonCommand,
+		CheckEnvironment:   append(passedPythonVariables(pythonCheckPassedVariables), pythonCheckFixedVariables...),
+		InstallEnvironment: append(passedPythonVariables(pythonCheckPassedVariables), passedPythonVariables(pythonInstallPassedVariables)...),
+	}
 	commandValue := os.Getenv(PythonCommandEnvName)
 	if strings.TrimSpace(commandValue) == "" {
-		return types.PythonConfig{Command: DefaultPythonCommand, CheckEnvironment: pythonCheckEnvironment()}, nil
+		return pythonConfig, nil
 	}
 	if strings.ContainsAny(commandValue, "\x00\r\n") {
 		return types.PythonConfig{}, sharederrors.NewErrInvalidInput(PythonCommandEnvName, nodeCommandLineBreakReason)
 	}
-	return types.PythonConfig{Command: commandValue, CheckEnvironment: pythonCheckEnvironment()}, nil
+	pythonConfig.Command = commandValue
+	pythonConfig.ForcedCommand = commandValue
+	return pythonConfig, nil
 }
 
-// pythonCheckEnvironment copies the passed variables that are set, then adds the fixed ones.
-func pythonCheckEnvironment() []string {
+// passedPythonVariables copies the named variables that are set in Forge's own environment.
+func passedPythonVariables(names []string) []string {
 	environment := []string{}
-	for _, name := range pythonCheckPassedVariables {
+	for _, name := range names {
 		if value, isSet := os.LookupEnv(name); isSet {
 			environment = append(environment, name+"="+value)
 		}
 	}
-	return append(environment, pythonCheckFixedVariables...)
+	return environment
 }

@@ -53,7 +53,9 @@ TypeScript live runtime with the same files on disk (approvals, idempotency, led
 last-line run summary and exit codes (0 succeeded, 3 waiting for approval, anything else failed), so `forge runs`,
 `forge approvals` and the canary work the same way. crewai and langgraph are imported only when a run needs them;
 when the package is missing the run fails with error code `framework_not_installed` and the check line says
-`"framework_available": false` (the export still loads).
+`"framework_available": false` (the export still loads). The crewai and langgraph check line also has
+`"framework_version"`. Only an installed framework at the pinned version counts as ready; anything else is
+`built_not_run`, printed as "built, not run" (feature 012).
 
 ## Output
 
@@ -63,22 +65,27 @@ when the package is missing the run fails with error code `framework_not_install
 Export: crewai project in exports/crewai · 31 files · 2 bodies ported · load check passed
 ```
 
-`--json` adds `export: {framework, exported, directory, files, checked, ported_nodes}`; `ported_nodes` is never null.
+When the framework is not installed the last part reads `built, not run: the crewai version it needs is not installed in
+exports/crewai/.venv`.
+
+`--json` adds `export: {framework, exported, directory, files, checked, built_not_run, ported_nodes}`; `ported_nodes` is never null.
 
 ## New settings, errors and files
 
 | Thing | Value |
 |---|---|
-| `FORGE_PYTHON_COMMAND` | the program that runs Python exports; blank means `python3`. Used as one word, never split. `forge deploy` writes its absolute path into the scheduler entry |
-| load check environment | `python3 main.py --check` gets only `PATH`, `HOME`, `LANG`, `TMPDIR`, `VIRTUAL_ENV`, `PYTHONPATH` (when set) and `PYTHONDONTWRITEBYTECODE=1`, never Forge's API keys: it imports builder-ported code no test has run yet |
+| `FORGE_PYTHON_COMMAND` | the program that runs Python exports; blank means `exports/<framework>/.venv` when it exists, else `python3`. When set, a new `.venv` is made from it and from no other, and it must fit the framework (exit 9 otherwise). Used as one word, never split. `forge deploy` writes the absolute path of the python it uses into the scheduler entry and into `deployment.json` (`python_path`) |
+| load check environment | `python3 main.py --check` gets only `PATH`, `HOME`, `LANG`, `TMPDIR` (when set) and `PYTHONDONTWRITEBYTECODE=1`, never `VIRTUAL_ENV`, `PYTHONPATH` or Forge's API keys: it imports builder-ported code no test has run yet |
 | `connectors.json` | a Python export reads its own `exports/<framework>/connectors.json`, else the project's (deployed runs get `FORGE_PROJECT_DIR`), so one file serves both runtimes |
 | `unknown_framework` (exit 2) | `config.json` or `intent.yaml` names a framework Forge does not know (hand edit); the message lists the six names |
 | `python_not_installed` (exit 9) | python cannot be found or started during the export's load check |
 | `python_check_failed` (exit 6) | `python3 main.py --check` failed, timed out or printed a wrong check line |
 | `framework_export_not_found` (exit 3) | `forge deploy` found no `exports/<framework>/main.py` (or `src/main.ts` for agent-sdk); run `forge build` |
-| `framework_export_not_installed` (exit 9) | `forge deploy` of agent-sdk found no `exports/agent-sdk/node_modules/@anthropic-ai/claude-agent-sdk`; run `npm install` there |
+| `framework_export_not_installed` (exit 9) | `forge deploy` of agent-sdk found no `exports/agent-sdk/node_modules/@anthropic-ai/claude-agent-sdk`; run `npm install` there. For crewai and langgraph: the python found has no such package; build again and say yes to installing it |
+| `framework_runtime_missing` (exit 9) | no Python on this computer fits the framework; research and build stop before any model call and name the install command |
+| `python_environment_failed` (exit 9) | making `exports/<framework>/.venv` failed; the next build makes it again |
 | `unknown_framework` on deploy (exit 2) | `forge deploy` refuses a framework Forge cannot run instead of silently running the TypeScript project |
-| `deploy/deployment.json` | new optional `framework` field; absent means typescript, so older files are unchanged |
+| `deploy/deployment.json` | new optional `framework` field; absent means typescript, so older files are unchanged. Since feature 012 also `python_path`, the python every run starts; absent means the configured python, as before |
 | `forge compile --target` | now also accepts `python`, `crewai` and `langgraph`. Without `--out` these three write into `exports/<target>/`, never the project root (their `README.md` and `requirements.txt` would replace the user's), and the summary says `check:  python loaded main.py (N nodes)` |
 
 ## Limits
@@ -88,9 +95,9 @@ Export: crewai project in exports/crewai · 31 files · 2 bodies ported · load 
   tests itself.
 - n8n is an export only: Forge deploys the verified TypeScript project for it, and importing the JSON into n8n is up
   to the user.
-- Python packages are the user's to install: `pip install -r exports/<framework>/requirements.txt`. Every export
-  lists `mcp` (any connector call needs it); crewai and langgraph add their framework. The load check passes
-  without them.
+- Python packages go into `exports/<framework>/.venv` after one recorded yes (feature 012, ADR 0010). Every export
+  lists `mcp` (any connector call needs it); crewai and langgraph add their framework, all at the exact versions of
+  `internal/assets/frameworks/versions.json`. Without the yes the export still loads and is reported as "built, not run".
 - agent-sdk: run `npm install` in `exports/agent-sdk` (deploy refuses until it is done) and put a `connectors.json`
   in `exports/agent-sdk` when the agent uses connectors; that runtime reads only its own folder.
 - Every `forge build` ports every body again (one builder run per body node), even when its TypeScript did not
