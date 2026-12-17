@@ -192,7 +192,14 @@ func TestLintAndBuildAgreeOnChangedDesigns(t *testing.T) {
 					t.Errorf("%s: lint found %+v, but the build says %+v and %q", name, findings, specProblems, refusals)
 				}
 				if !isOlderSpec && warningCount > 0 {
-					t.Errorf("%s: a design with a target must get errors only, got %+v", name, findings)
+					// 012 slice 14a (D117): n8n and agent-sdk do not wire route(x) yet, so their new specs may get
+					// exactly that one warning naming the step. Every other warning on a spec with a target is a bug.
+					for _, finding := range findings {
+						if finding.Severity == designmodels.LintSeverityWarning && !isD117UnwiredRouteWarning(framework, finding) {
+							t.Errorf("%s: a design with a target must get errors only, except the D117 unwired-route warning for n8n/agent-sdk, got %+v", name, findings)
+							break
+						}
+					}
 				}
 				if strings.Contains(strings.Join(refusals, "\n"), "Forge bug") {
 					t.Errorf("%s: the check missed a refusal: %q", name, refusals)
@@ -204,6 +211,21 @@ func TestLintAndBuildAgreeOnChangedDesigns(t *testing.T) {
 		t.Errorf("expected many accepted and many refused designs, got %v", caseCounts)
 	}
 	t.Logf("%d designs accepted and %d refused by lint and build alike", caseCounts[true], caseCounts[false])
+}
+
+// isD117UnwiredRouteWarning reports whether a finding is the exact D117 warning (slice 14a) for a framework whose
+// engine does not wire route(x) yet: only n8n and agent-sdk, only at an on_fail path, and only that warning text.
+func isD117UnwiredRouteWarning(framework string, finding designmodels.LintFinding) bool {
+	if finding.RuleID != "L0-17" || finding.Severity != designmodels.LintSeverityWarning || !strings.HasSuffix(finding.Path, ".on_fail") {
+		return false
+	}
+	if framework == intakemodels.FrameworkN8n {
+		return strings.Contains(finding.Message, "on_fail route is not wired in n8n yet")
+	}
+	if framework == intakemodels.FrameworkAgentSDK {
+		return strings.Contains(finding.Message, "on_fail route is not wired in agent-sdk yet")
+	}
+	return false
 }
 
 // countBuildCheckFindings counts the errors and the warnings among the findings.
