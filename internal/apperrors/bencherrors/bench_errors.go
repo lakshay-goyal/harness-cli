@@ -175,6 +175,26 @@ func (e *ErrUnsupportedBenchRunVersion) Error() string {
 func (e *ErrUnsupportedBenchRunVersion) ExitCode() int     { return sharederrors.ExitCodeInternalError }
 func (e *ErrUnsupportedBenchRunVersion) ErrorCode() string { return "bench_run_version_unsupported" }
 
+// ErrBenchRunFileInvalid means a run.json exists but cannot be read as a bench run, for example corrupt JSON.
+type ErrBenchRunFileInvalid struct {
+	Path   string
+	Reason string
+	Err    error
+}
+
+// NewErrBenchRunFileInvalid creates an ErrBenchRunFileInvalid. cause may be nil.
+func NewErrBenchRunFileInvalid(path string, reason string, cause error) error {
+	return &ErrBenchRunFileInvalid{Path: path, Reason: reason, Err: cause}
+}
+
+func (e *ErrBenchRunFileInvalid) Error() string {
+	return fmt.Sprintf("%s: %s", e.Path, e.Reason)
+}
+
+func (e *ErrBenchRunFileInvalid) Unwrap() error     { return e.Err }
+func (e *ErrBenchRunFileInvalid) ExitCode() int     { return sharederrors.ExitCodeInternalError }
+func (e *ErrBenchRunFileInvalid) ErrorCode() string { return "bench_run_file_invalid" }
+
 // ErrBenchTasksInfraFailed means at least one bench task hit an infrastructure error; the run was still saved.
 type ErrBenchTasksInfraFailed struct {
 	RunID       string

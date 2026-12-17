@@ -2,6 +2,7 @@ package benchrepositories
 
 import (
 	"encoding/json"
+	"fmt"
 	"path"
 	"strings"
 
@@ -75,7 +76,7 @@ func (repository *benchRunRepository) FindBenchRunInDirectory(runDirectory strin
 	}
 	var run benchmodels.BenchRun
 	if err := json.Unmarshal(data, &run); err != nil {
-		return nil, err
+		return nil, bencherrors.NewErrBenchRunFileInvalid(runFilePath, fmt.Sprintf("has invalid JSON: %v", err), err)
 	}
 	if run.SchemaVersion != benchmodels.CurrentBenchRunSchemaVersion {
 		return nil, bencherrors.NewErrUnsupportedBenchRunVersion(runFilePath, run.SchemaVersion, benchmodels.CurrentBenchRunSchemaVersion)

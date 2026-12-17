@@ -283,6 +283,10 @@ func (repository *benchTaskRepository) readInputFixture(taskPath string, folderP
 		return nil, benchTaskFieldError(taskPath, "input_fixture", fmt.Sprintf("references %s, which does not exist", fixturePath))
 	}
 	if err != nil {
+		var fileError *bencherrors.ErrBenchTaskFileInvalid
+		if errors.As(err, &fileError) {
+			return nil, benchTaskFieldError(taskPath, "input_fixture", fileError.Reason)
+		}
 		return nil, err
 	}
 	if len(fileBytes) > maxBenchFileBytes {
@@ -325,8 +329,12 @@ func checkBenchTaskSchemaVersion(taskPath string, schemaVersion int) error {
 	return bencherrors.NewErrBenchTaskFileInvalid(taskPath, fmt.Sprintf(benchReasonWrongVersion, schemaVersion, benchmodels.CurrentBenchTaskSchemaVersion), nil)
 }
 
-// checkBenchTaskShape checks the v2 task fields and the shared must-ask lists. Each reason names the key.
+// checkBenchTaskShape checks the input fixture and the shared must-ask lists for every version, and the v2 task fields.
+// Each reason names the key.
 func checkBenchTaskShape(taskPath string, task *benchmodels.BenchTask) error {
+	if err := checkBenchTaskInputFixture(taskPath, task.InputFixture); err != nil {
+		return err
+	}
 	if task.SchemaVersion == benchmodels.CurrentBenchTaskSchemaVersion {
 		if err := checkBenchTaskTargets(taskPath, task.Targets); err != nil {
 			return err
@@ -335,9 +343,6 @@ func checkBenchTaskShape(taskPath string, task *benchmodels.BenchTask) error {
 			return benchTaskFieldError(taskPath, "expected_complexity", "must be a number from 1 to 5")
 		}
 		if err := checkBenchTaskAnswers(taskPath, task.Answers); err != nil {
-			return err
-		}
-		if err := checkBenchTaskInputFixture(taskPath, task.InputFixture); err != nil {
 			return err
 		}
 		if task.ExpectedProofRows < 1 || task.ExpectedProofRows > 100 {
@@ -399,7 +404,7 @@ func checkBenchTaskInputFixture(taskPath string, inputFixture string) error {
 	if strings.TrimSpace(inputFixture) != inputFixture || len(inputFixture) > 256 || strings.ContainsAny(inputFixture, "\x00\r\n") {
 		return benchTaskFieldError(taskPath, "input_fixture", "must be a short plain name without control characters")
 	}
-	if path.IsAbs(inputFixture) || path.Clean(inputFixture) != inputFixture || inputFixture == ".." || strings.HasPrefix(inputFixture, "../") {
+	if path.IsAbs(inputFixture) || path.Clean(inputFixture) != inputFixture || inputFixture == "." || inputFixture == ".." || strings.HasPrefix(inputFixture, "../") {
 		return benchTaskFieldError(taskPath, "input_fixture", "must be a relative path inside the task folder")
 	}
 	return nil
