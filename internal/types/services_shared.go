@@ -474,7 +474,7 @@ type RunSummaryDependencies struct {
 
 // RunCleanupResult says what a cleanup removed and kept.
 type RunCleanupResult struct {
-	RemovedWork  []string // runs/<run-id>/work paths removed
+	RemovedWork  []string // runs/<run-id>/work and outputs paths removed
 	RemovedCache []string // cache/ paths removed
 	KeptRuns     []string // run ids kept with full logs
 	Protected    []string // deployed run ids never touched

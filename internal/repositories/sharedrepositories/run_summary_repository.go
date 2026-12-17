@@ -77,18 +77,36 @@ func RunProofPath(runID string) string {
 
 // DeleteRunWork removes runs/<run-id>/work completely. A missing folder is not an error.
 func DeleteRunWork(fileStore types.FileStore, runID string) error {
+	return deleteRunFolder(fileStore, runID, RunWorkDirectory(runID))
+}
+
+// ListRunWorkFiles returns every file under runs/<run-id>/work, for reporting what was removed.
+func ListRunWorkFiles(fileStore types.FileStore, runID string) ([]string, error) {
+	return listRunFolderFiles(fileStore, runID, RunWorkDirectory(runID))
+}
+
+// DeleteRunOutputs removes runs/<run-id>/outputs completely. A missing folder is not an error.
+func DeleteRunOutputs(fileStore types.FileStore, runID string) error {
+	return deleteRunFolder(fileStore, runID, RunOutputsDirectory(runID))
+}
+
+// ListRunOutputFiles returns every file under runs/<run-id>/outputs, for reporting what was removed.
+func ListRunOutputFiles(fileStore types.FileStore, runID string) ([]string, error) {
+	return listRunFolderFiles(fileStore, runID, RunOutputsDirectory(runID))
+}
+
+func deleteRunFolder(fileStore types.FileStore, runID string, folderPath string) error {
 	if !IsSafeRunID(runID) {
-		return &fs.PathError{Op: "delete run work", Path: runID, Err: fs.ErrInvalid}
+		return &fs.PathError{Op: "delete run folder", Path: runID, Err: fs.ErrInvalid}
 	}
-	workPath := RunWorkDirectory(runID)
 	if folderStore, canDeleteFolders := fileStore.(types.FolderDeletingStore); canDeleteFolders {
-		return folderStore.DeleteFolder(workPath)
+		return folderStore.DeleteFolder(folderPath)
 	}
 	lister, canList := fileStore.(recursiveFileLister)
 	if !canList {
 		return nil
 	}
-	files, err := lister.ListAllFiles(workPath)
+	files, err := lister.ListAllFiles(folderPath)
 	if err != nil {
 		return err
 	}
@@ -100,16 +118,15 @@ func DeleteRunWork(fileStore types.FileStore, runID string) error {
 	return nil
 }
 
-// ListRunWorkFiles returns every file under runs/<run-id>/work, for reporting what was removed.
-func ListRunWorkFiles(fileStore types.FileStore, runID string) ([]string, error) {
+func listRunFolderFiles(fileStore types.FileStore, runID string, folderPath string) ([]string, error) {
 	if !IsSafeRunID(runID) {
-		return nil, &fs.PathError{Op: "list run work", Path: runID, Err: fs.ErrInvalid}
+		return nil, &fs.PathError{Op: "list run folder", Path: runID, Err: fs.ErrInvalid}
 	}
 	lister, canList := fileStore.(recursiveFileLister)
 	if !canList {
 		return []string{}, nil
 	}
-	files, err := lister.ListAllFiles(RunWorkDirectory(runID))
+	files, err := lister.ListAllFiles(folderPath)
 	if err != nil {
 		return nil, err
 	}
