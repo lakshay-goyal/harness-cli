@@ -68,17 +68,17 @@ func (service *AgentServiceImpl) NewSession(model string) *types.Session {
 		systemPrompt += "\n\n" + memoryContext
 	}
 	systemMessage := types.ChatMessage{Role: openrouteradapters.ChatRoleSystem, Content: systemPrompt}
+	number := shared.ThinkingNumberForPhaseService(service.dependencies.PhaseService)
 	effort := DefaultReasoningEffort
-	if service.dependencies.PhaseService != nil {
-		if computed := shared.ChatEffortForNumber(shared.ThinkingNumberForPhaseService(service.dependencies.PhaseService)); computed != "" {
-			effort = computed
-		}
+	if computed := shared.ChatEffortForNumber(number); computed != "" {
+		effort = computed
 	}
 	return &types.Session{
-		ID:              service.dependencies.CurrentTime().UTC().Format(sessionIDTimeFormat),
-		Model:           model,
-		ReasoningEffort: effort,
-		Messages:        []types.ChatMessage{systemMessage},
+		ID:               service.dependencies.CurrentTime().UTC().Format(sessionIDTimeFormat),
+		Model:            model,
+		ReasoningEffort:  effort,
+		DifficultyNumber: number,
+		Messages:         []types.ChatMessage{systemMessage},
 	}
 }
 
@@ -302,8 +302,29 @@ func usageOfChatCall(chatUsage types.ChatUsage, callError error) types.Usage {
 	return usage
 }
 
+// syncSessionEffort updates the session effort when the saved difficulty number changed, unless /effort set it.
+func (service *AgentServiceImpl) syncSessionEffort(session *types.Session) {
+	if session == nil || service.dependencies.PhaseService == nil || session.ReasoningEffortSetByUser {
+		return
+	}
+	number := shared.ThinkingNumberForPhaseService(service.dependencies.PhaseService)
+	if session.DifficultyNumber == 0 {
+		session.DifficultyNumber = number
+		return
+	}
+	if number == session.DifficultyNumber {
+		return
+	}
+	if session.ReasoningEffort != shared.ChatEffortForNumber(session.DifficultyNumber) {
+		return
+	}
+	session.ReasoningEffort = shared.ChatEffortForNumber(number)
+	session.DifficultyNumber = number
+}
+
 // chatRequest builds one model call from the session.
 func (service *AgentServiceImpl) chatRequest(session *types.Session) types.ChatRequest {
+	service.syncSessionEffort(session)
 	return types.ChatRequest{
 		Model:           session.Model,
 		Messages:        session.Messages,

@@ -860,6 +860,8 @@ func (service *UpdateServiceImpl) repairProposal(ctx context.Context, run *updat
 		return monitorerrors.NewErrUpdateProposalInvalid(limitUpdateProblems(problems))
 	}
 	eventadapters.EmitRepair(service.Dependencies.EventSink, run.record.UpdateID, "update proposal: "+problems[0], 1)
+	// The repair resumes the architect's session, which already holds the live-spec block, so it lists only the problems.
+	// Its task card still names the fixed framework, while the target stays out of the architect's spec block.
 	repairPrompt := shared.PrependTaskCard(updateTaskCard(run.liveSpec, run.record.Change), buildUpdateRepairPrompt(problems))
 	repairResult, err := service.runArchitect(ctx, run, architect, repairPrompt, sessionID)
 	if err != nil {

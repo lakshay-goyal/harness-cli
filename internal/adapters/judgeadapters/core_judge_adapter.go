@@ -2,11 +2,14 @@ package judgeadapters
 
 import (
 	"context"
+	"log/slog"
+	"time"
 
 	"harness_cli/internal/adapters/coreadapters"
 	"harness_cli/internal/adapters/eventadapters"
 	"harness_cli/internal/apperrors/verifyerrors"
 	"harness_cli/internal/models/sharedmodels"
+	"harness_cli/internal/services/shared"
 	"harness_cli/internal/types"
 )
 
@@ -18,16 +21,44 @@ type coreJudgeAdapter struct {
 	core         types.CoreAdapter
 	judgeProfile sharedmodels.AgentProfile
 	sink         types.EventSink
+	phaseService types.PhaseService
+	logger       *slog.Logger
+	clock        func() time.Time
 }
 
 // NewCoreJudgeAdapter returns a judge that asks the agent core in a fresh context with no tools. The events of its
 // runs go to sink, so the log has them and the cost of the judge is counted.
 func NewCoreJudgeAdapter(core types.CoreAdapter, judgeProfile sharedmodels.AgentProfile, sink types.EventSink) types.JudgeAdapter {
-	return &coreJudgeAdapter{core: core, judgeProfile: judgeProfile, sink: sink}
+	return NewCoreJudgeAdapterWithThinking(core, judgeProfile, sink, nil, nil, time.Now)
 }
 
-// Judge asks the core for one verdict.
-func (adapter *coreJudgeAdapter) Judge(ctx context.Context, request types.JudgeRequest) (types.JudgeResult, error) {
+// NewCoreJudgeAdapterWithThinking is NewCoreJudgeAdapter with the phase service that saves a model's thinking
+// fallback, its logger and its clock.
+func NewCoreJudgeAdapterWithThinking(core types.CoreAdapter, judgeProfile sharedmodels.AgentProfile, sink types.EventSink,
+	phaseService types.PhaseService, logger *slog.Logger, clock func() time.Time) types.JudgeAdapter {
+	if clock == nil {
+		clock = time.Now
+	}
+	return &coreJudgeAdapter{core: core, judgeProfile: judgeProfile, sink: sink,
+		phaseService: phaseService, logger: logger, clock: clock}
+}
+
+// Judge asks the core for one verdict and reports the call as one model_call event.
+func (adapter *coreJudgeAdapter) Judge(ctx context.Context, request types.JudgeRequest) (result types.JudgeResult, judgeError error) {
+	startedAt := adapter.clock()
+	thinkingLevel := request.ThinkingLevel
+	defer func() {
+		eventadapters.EmitModelCall(adapter.sink, request.RunID, eventadapters.ModelCall{
+			Role:           request.Role,
+			Provider:       eventadapters.ModelProviderCore,
+			RequestedModel: request.Model,
+			Usage:          result.Usage,
+			Duration:       adapter.clock().Sub(startedAt),
+			Err:            judgeError,
+			ThinkingLevel:  thinkingLevel,
+		})
+	}()
+
 	// 1. Check the request before anything is created.
 	if err := guardJudgeRequest(request); err != nil {
 		return types.JudgeResult{}, err
@@ -44,8 +75,10 @@ func (adapter *coreJudgeAdapter) Judge(ctx context.Context, request types.JudgeR
 	}
 	defer removeJudgeFolder(folder)
 
-	// 3. Run the core once, with no tools and no resumed session.
-	runResult, err := adapter.core.Run(ctx, adapter.buildRunRequest(request, prompt, folder), adapter.sink)
+	// 3. Run the core once at the request's level, with no tools and no resumed session.
+	runResult, callRequest, err := shared.RunCoreCallWithFallback(ctx, adapter.core,
+		adapter.buildRunRequest(request, prompt, folder), adapter.sink, adapter.phaseService, adapter.logger)
+	thinkingLevel = callRequest.ThinkingLevel
 	if err != nil {
 		return types.JudgeResult{}, err
 	}
@@ -54,11 +87,12 @@ func (adapter *coreJudgeAdapter) Judge(ctx context.Context, request types.JudgeR
 	if err := guardCoreVerdict(runResult); err != nil {
 		return types.JudgeResult{}, err
 	}
-	return types.JudgeResult{
+	result = types.JudgeResult{
 		VerdictJSON: runResult.StructuredOutputJSON,
 		ModelFamily: ModelFamilyAnthropic,
 		Usage:       runResult.Usage,
-	}, nil
+	}
+	return result, nil
 }
 
 // buildRunRequest builds the core run request of spec section 4.4.

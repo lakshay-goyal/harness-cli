@@ -783,8 +783,8 @@ func newJudgeAdapter(application *App) (types.JudgeAdapter, error) {
 	if err != nil {
 		return nil, err
 	}
-	return adapters.NewJudgeAdapterFromConfig(judgeConfig, application.ProcessRunner, application.CoreAdapter,
-		*judgeProfile, application.EventLogService, application.CurrentTime)
+	return adapters.NewJudgeAdapterFromConfigWithThinking(judgeConfig, application.ProcessRunner, application.CoreAdapter,
+		*judgeProfile, application.EventLogService, application.CurrentTime, application.PhaseService, application.Logger)
 }
 
 // unavailableCoreAdapter stands in for a core whose settings are wrong; every call returns that error.
@@ -840,6 +840,7 @@ func addUsePolicyService(application *App) error {
 		VerdictSchemaJSON: assets.UsePolicyVerdictSchemaJSON,
 		HelperModel:       HelperModelName(application.LoginModel),
 		WorkingDirectory:  workingDirectory,
+		PhaseService:      application.PhaseService,
 	}
 	usePolicySettings.Framework = application.LoginService.SavedFramework()
 	application.UsePolicyService = shared.NewUsePolicyService(application.CoreAdapter,
