@@ -82,12 +82,15 @@ func (service *modelPriceService) FindModelPrice(model string) (types.ModelListP
 	for _, price := range service.openRouterList.Models {
 		if price.Model == openRouterModel {
 			price.Source = types.CostSourceOpenRouterListPrice
+			price.PricesAsOf = service.openRouterList.FetchedAt.UTC().Format(costPriceDateLayout)
 			return price, true
 		}
 	}
 	for _, claudePrice := range service.claudePrices.Models {
 		if openrouteradapters.ToOpenRouterModel(claudePrice.Model) == openRouterModel {
-			return claudeListPrice(claudePrice), true
+			price := claudeListPrice(claudePrice)
+			price.PricesAsOf = service.claudePrices.PricesAsOf
+			return price, true
 		}
 	}
 	return types.ModelListPrice{}, false
