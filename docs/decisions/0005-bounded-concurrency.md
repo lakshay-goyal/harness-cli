@@ -47,3 +47,15 @@ with `go test -race`. Production code stays limited to the table above. First us
 (`TestRedactingLoggerIsSafeForConcurrentUse`, S13). Reason: the redacting log handler is shared by every
 part of the process, and only real concurrent calls let the race detector prove it safe. Ratified by
 orchestrator decision 2026-12-09 (D44), S13 review F04.
+
+## Amendment 2026-12-17
+Two more mutexes are allowed (feature 012, slice 2). Neither adds a goroutine or a channel.
+
+- `EventLogService.emitMutex` in `internal/services/shared`. Parallel research workers now send their events at once
+  instead of keeping them until the end. One lock around "find the last number, write the line" keeps `seq` rising in
+  the order of the lines.
+- `finishedFacetCounter.mutex` in `internal/services/research`. The workers count the finished topics together, so
+  each progress event has its own number.
+
+The lock works inside one process. Two Forge processes that write in the same project at the very same moment can
+still give two events the same `seq`.
