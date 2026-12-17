@@ -18,6 +18,7 @@ import (
 	"harness_cli/internal/adapters/eventadapters"
 	"harness_cli/internal/adapters/prompteradapters"
 	"harness_cli/internal/apperrors/intakeerrors"
+	"harness_cli/internal/apperrors/sharederrors"
 	"harness_cli/internal/assets"
 	"harness_cli/internal/models/intakemodels"
 	"harness_cli/internal/models/sharedmodels"
@@ -1212,17 +1213,23 @@ func (service *intakeService) SignIntent(ctx context.Context, request requests.S
 	if err := service.guardDraftCanBeSigned(ctx, intent); err != nil {
 		return nil, err
 	}
-	// 7. Sign and save the intent first, so a crash after this point is repaired by the next sign.
-	intent.Signature = &intakemodels.IntentSignature{SignedBy: request.SignedBy, SignedAt: service.currentTime().UTC(), ContentHash: contentHash}
-	if err := service.saveIntent(intent); err != nil {
-		return nil, err
-	}
-	// 8. Record the approved gate and pass the intake phase.
-	if err := service.passIntentSignedGate(contentHash); err != nil {
+	// 7. Sign and save the intent first, so a crash after this point is repaired by the next sign; then record the
+	//    approved gate and pass the intake phase.
+	if err := service.signSaveAndPassGate(intent, request.SignedBy, contentHash); err != nil {
 		return nil, err
 	}
 	service.logger.Info("intent signed", "content_hash", contentHash)
 	return intent, nil
+}
+
+// signSaveAndPassGate signs the contract, saves it, records the approved gate and passes the intake phase. The one
+// place that does these three steps, for a first signing and for a signing again.
+func (service *intakeService) signSaveAndPassGate(intent *intakemodels.IntentContract, signedBy string, contentHash string) error {
+	intent.Signature = &intakemodels.IntentSignature{SignedBy: signedBy, SignedAt: service.currentTime().UTC(), ContentHash: contentHash}
+	if err := service.saveIntent(intent); err != nil {
+		return err
+	}
+	return service.passIntentSignedGate(contentHash)
 }
 
 // writeTargetAndHash copies the login framework into the contract and returns the hash of the result.
@@ -1243,11 +1250,27 @@ func (service *intakeService) writeTargetFromLogin(intent *intakemodels.IntentCo
 	if err != nil {
 		return err
 	}
+	if err := guardTargetIsNotEditedByHand(intent, framework); err != nil {
+		return err
+	}
 	setFramework(intent, framework)
 	if isSaved {
 		return nil
 	}
 	return service.dependencies.Config.SetPreferences(map[string]string{intakemodels.FrameworkSlot: framework})
+}
+
+// guardTargetIsNotEditedByHand refuses to sign over a target that names another framework than the one chosen. Forge
+// writes the target only when it signs, so such a target is a hand edit, and replacing it silently would hide that.
+func guardTargetIsNotEditedByHand(intent *intakemodels.IntentContract, chosenFramework string) error {
+	if intent.Target == nil {
+		return nil
+	}
+	target := strings.ToLower(strings.TrimSpace(intent.Target.Framework))
+	if target == chosenFramework {
+		return nil
+	}
+	return sharederrors.NewErrTargetEditedByHand(target, chosenFramework)
 }
 
 // frameworkToSign returns the framework saved at login (isSaved true), or else the contract's own slot answer. A

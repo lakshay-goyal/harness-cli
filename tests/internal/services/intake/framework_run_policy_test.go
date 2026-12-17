@@ -125,3 +125,29 @@ func TestTheFrameworkNoticeSaysWhenConfigDisagrees(t *testing.T) {
 		t.Errorf("nothing signed: notice = %q, want none", got)
 	}
 }
+
+// R03, D75: a target edited by hand in a signed contract is never signed without a question, also when config.json is
+// blank. Nothing is signed and intent.yaml stays as the user left it.
+func TestSigningRefusesATargetEditedByHand(t *testing.T) {
+	for _, configText := range []string{"", `{"schema_version":1,"framework":"typescript","answers":[],"decisions":[]}`} {
+		harness := deployedN8nProject(t)
+		harness.memoryStore.DeleteFile("config.json") //nolint:errcheck // the file may not matter for the test
+		if configText != "" {
+			requireNoError(t, harness.memoryStore.WriteFile("config.json", []byte(configText)), "writing config.json")
+		}
+		editIntent(t, harness, func(intent *intakemodels.IntentContract) {
+			intent.Target.Framework = "crewai"
+			intent.Assumptions[0].Value = "n8n"
+		})
+		before := harness.fileBytes(t, "intent.yaml")
+
+		_, err := harness.signIntent()
+
+		if errorCodeOf(err) != "framework_mismatch" || !strings.Contains(err.Error(), "crewai") {
+			t.Errorf("config %q: err = %v, want framework_mismatch naming the target", configText, err)
+		}
+		if !bytes.Equal(before, harness.fileBytes(t, "intent.yaml")) {
+			t.Errorf("config %q: the refused signing changed intent.yaml", configText)
+		}
+	}
+}

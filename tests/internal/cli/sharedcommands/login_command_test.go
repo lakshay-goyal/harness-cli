@@ -10,7 +10,9 @@ import (
 	"harness_cli/internal/types"
 
 	"harness_cli/internal/models/sharedmodels"
+	"harness_cli/internal/repositories/intakerepositories"
 	"harness_cli/internal/repositories/sharedrepositories"
+	"harness_cli/internal/services/intake"
 	"harness_cli/internal/services/shared"
 	"harness_cli/internal/storage"
 	"harness_cli/internal/testutil"
@@ -20,8 +22,25 @@ import (
 func runLogin(t *testing.T, fileStore types.SecretFileStore, keyChecker *testutil.FakeKeyChecker, standardInput string) commandTestResult {
 	t.Helper()
 
-	loginService := shared.NewLoginService(sharedrepositories.NewCredentialsRepository(fileStore), keyChecker, testutil.DiscardLogger())
-	return runCommandForTest(t, sharedcommands.NewLoginCommand(loginService), standardInput)
+	return runCommandForTest(t, sharedcommands.NewLoginCommand(newLoginServiceOnStore(fileStore, keyChecker)), standardInput)
+}
+
+// newLoginServiceOnStore builds the login service the way production does, on one store.
+func newLoginServiceOnStore(fileStore types.SecretFileStore, keyChecker types.KeyChecker) types.LoginService {
+	if failingStore, isFailing := fileStore.(testutil.FailingSecretFileStore); isFailing {
+		// Saving the key must fail, while config.json and the contract can still be read.
+		return newLoginServiceWithCredentialsStore(storage.NewMemoryFileStore(), failingStore, keyChecker)
+	}
+	return newLoginServiceWithCredentialsStore(fileStore, fileStore, keyChecker)
+}
+
+// newLoginServiceWithCredentialsStore keeps credentials.json on its own store, so a test can make saving the key fail.
+func newLoginServiceWithCredentialsStore(configStore types.FileStore, credentialsStore types.SecretFileStore, keyChecker types.KeyChecker) types.LoginService {
+	configService := shared.NewProjectConfigService(sharedrepositories.NewProjectConfigRepository(configStore), testutil.DiscardLogger(), testutil.FixedClock())
+	credentialsRepository := sharedrepositories.NewCredentialsRepository(credentialsStore)
+	intentService := intake.NewIntentService(intakerepositories.NewIntentRepository(configStore), testutil.DiscardLogger())
+	frameworkFinder := intake.NewFrameworkFinder(configService, intentService, credentialsRepository)
+	return shared.NewLoginService(credentialsRepository, keyChecker, configService, frameworkFinder, testutil.DiscardLogger())
 }
 
 func TestLoginCommandSavesAnAcceptedKeyAndPrintsItMasked(t *testing.T) {
@@ -70,9 +89,10 @@ func TestLoginCommandSavesTheFrameworkGivenOnTheThirdLine(t *testing.T) {
 
 	result := runLogin(t, fileStore, testutil.AcceptingKeyChecker(), testutil.TestOpenRouterAPIKey+"\n\n  CrewAI \n")
 
+	// The framework lives in config.json only; credentials.json never gets a copy (D75).
 	credentials, err := sharedrepositories.NewCredentialsRepository(fileStore).FindCredentials()
-	if result.ExitCode != 0 || err != nil || credentials.Framework != "crewai" {
-		t.Fatalf("exit = %d (%s), saved framework = %q, err = %v", result.ExitCode, result.Stderr, credentials.Framework, err)
+	if result.ExitCode != 0 || err != nil || credentials.Framework != "" || savedConfigOf(t, fileStore).Framework != "crewai" {
+		t.Fatalf("exit = %d (%s), credentials framework = %q, err = %v", result.ExitCode, result.Stderr, credentials.Framework, err)
 	}
 	if credentials.Model != sharedmodels.DefaultAgentModel {
 		t.Errorf("saved model = %q, want the default kept by the empty second line", credentials.Model)
@@ -88,8 +108,8 @@ func TestLoginCommandWithoutAThirdLineSavesTypeScript(t *testing.T) {
 	result := runLogin(t, fileStore, testutil.AcceptingKeyChecker(), testutil.TestOpenRouterAPIKey+"\ndeepseek/deepseek-r1\n")
 
 	credentials, err := sharedrepositories.NewCredentialsRepository(fileStore).FindCredentials()
-	if result.ExitCode != 0 || err != nil || credentials.Framework != "typescript" {
-		t.Fatalf("exit = %d (%s), saved framework = %q, err = %v", result.ExitCode, result.Stderr, credentials.Framework, err)
+	if result.ExitCode != 0 || err != nil || credentials.Framework != "" || savedConfigOf(t, fileStore).Framework != "typescript" {
+		t.Fatalf("exit = %d (%s), credentials framework = %q, err = %v", result.ExitCode, result.Stderr, credentials.Framework, err)
 	}
 }
 

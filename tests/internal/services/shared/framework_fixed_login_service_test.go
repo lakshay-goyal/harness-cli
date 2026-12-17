@@ -5,7 +5,6 @@ import (
 	"strings"
 	"testing"
 
-	shared "harness_cli/internal/services/shared"
 	"harness_cli/internal/types"
 
 	"harness_cli/internal/models/intakemodels"
@@ -17,8 +16,7 @@ import (
 
 // newLoginServiceWithConfig is the login service that also saves in .forge/config.json, on one store.
 func newLoginServiceWithConfig(fileStore *storage.MemoryFileStore) types.LoginService {
-	configService := newTestProjectConfigService(fileStore)
-	return shared.NewLoginServiceWithConfig(sharedrepositories.NewCredentialsRepository(fileStore), testutil.AcceptingKeyChecker(), configService, testutil.DiscardLogger())
+	return newLoginServiceOnStore(fileStore, testutil.AcceptingKeyChecker())
 }
 
 // T2 (S01-027, 028): the first login saves the framework in config.json; no copy goes to credentials.json.
@@ -88,39 +86,6 @@ func TestFixedFrameworkFallsBackToTheOldCredentialsCopyWithoutWritingTheConfig(t
 	}
 	if exists, _ := fileStore.FileExists(sharedrepositories.ConfigFileName); exists {
 		t.Error("reading the framework wrote config.json")
-	}
-}
-
-// fakeSignedFramework says the contract is signed for one framework.
-type fakeSignedFramework string
-
-func (source fakeSignedFramework) SignedFramework() (string, bool) {
-	return string(source), source != ""
-}
-
-// F01: with a blank config, the signed contract comes before the old credentials copy, for reading and for login.
-func TestSignedContractComesBeforeTheOldCredentialsCopy(t *testing.T) {
-	fileStore := storage.NewMemoryFileStore()
-	oldCredentials := `{"schema_version":1,"openrouter_api_key":"` + testutil.TestOpenRouterAPIKey + `","framework":"python"}`
-	if err := fileStore.WriteFile(sharedrepositories.CredentialsFileName, []byte(oldCredentials)); err != nil {
-		t.Fatal(err)
-	}
-	service := shared.NewLoginServiceWithSignedContract(sharedrepositories.NewCredentialsRepository(fileStore),
-		testutil.AcceptingKeyChecker(), newTestProjectConfigService(fileStore), fakeSignedFramework("typescript"), testutil.DiscardLogger())
-
-	framework, fixed := service.FixedFramework()
-	if !fixed || framework != "typescript" {
-		t.Fatalf("framework = %q fixed = %v; want the signed typescript", framework, fixed)
-	}
-	if exists, _ := fileStore.FileExists(sharedrepositories.ConfigFileName); exists {
-		t.Error("reading the framework wrote config.json")
-	}
-	credentials, err := service.Login(context.Background(), loginRequestFor("", ""))
-	if err != nil || credentials.Framework != "typescript" {
-		t.Fatalf("login framework = %q, err %v; want the signed typescript", credentials.Framework, err)
-	}
-	if config := readConfigFile(t, fileStore); config.Framework != "typescript" {
-		t.Errorf("config framework = %q, want typescript saved by the login", config.Framework)
 	}
 }
 
