@@ -92,3 +92,24 @@ func TestObservedEventLogGivesTheListenerRedactedData(t *testing.T) {
 		t.Fatalf("err = %v, listener data = %s; want the key redacted", err, heard.Data)
 	}
 }
+
+func TestAddListenerKeepsTheExistingListener(t *testing.T) {
+	inner := &recordingEventLog{}
+	observed := shared.NewObservedEventLogService(inner, shared.NewPassThroughEventRedactor())
+	first, second := 0, 0
+	observed.SetListener(func(types.Event) { first++ })
+	remove := observed.AddListener(func(types.Event) { second++ })
+	if err := observed.Emit(types.Event{Type: eventadapters.EventTypeRunStarted}); err != nil {
+		t.Fatal(err)
+	}
+	if first != 1 || second != 1 {
+		t.Fatalf("expected both listeners to run once, got %d and %d", first, second)
+	}
+	remove()
+	if err := observed.Emit(types.Event{Type: eventadapters.EventTypeRunStarted}); err != nil {
+		t.Fatal(err)
+	}
+	if first != 2 || second != 1 {
+		t.Fatalf("expected only the first listener after remove, got %d and %d", first, second)
+	}
+}

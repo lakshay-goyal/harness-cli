@@ -3,7 +3,6 @@ package agentcommands
 import (
 	"fmt"
 	"strings"
-	"time"
 
 	"github.com/charmbracelet/lipgloss"
 
@@ -19,7 +18,9 @@ func (model *SessionModel) View() string {
 		sections = append(sections, live)
 	}
 	if model.Busy && model.Question == nil {
-		sections = append(sections, renderSpinnerLine(model.styles, model.spinnerFrame, time.Since(model.turnStartedAt), model.Usage.CompletionTokens))
+		sections = append(sections,
+			renderSpinnerLine(model.styles, model.spinnerFrame, model.elapsedSinceTurnStart(), model.Usage.CompletionTokens),
+			model.styles.dim.Render(model.statusLineText()))
 	}
 	sections = append(sections, model.inputView())
 	return "\n" + strings.Join(sections, "\n\n")
@@ -94,8 +95,7 @@ func (model *SessionModel) footerView() string {
 	if model.FooterNotice != "" {
 		left = "  " + model.FooterNotice
 	}
-	costText := sharedmappers.CostText(sharedmappers.CostParts{
-		KnownUSD: model.Usage.CostUSD, UnknownTokens: model.Usage.UnknownCostTokens, HasUnknown: model.Usage.HasUnknownCost})
+	costText := sharedmappers.CostText(model.sessionCostParts())
 	right := fmt.Sprintf("%s · ● %s · %s  ", model.Session.Model, effortLabel(model.Session.ReasoningEffort), costText)
 	gap := safeWidth(model.width) - lipgloss.Width(left) - lipgloss.Width(right)
 	if gap < 1 {

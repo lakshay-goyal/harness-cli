@@ -31,12 +31,14 @@ type BuildSecretDTO struct {
 
 // BuildExportDTO says what the build exported for the framework picked in intake.
 type BuildExportDTO struct {
-	Framework   string   `json:"framework"`
-	Exported    bool     `json:"exported"`
-	Directory   string   `json:"directory,omitempty"`
-	Files       int      `json:"files"`
-	Checked     bool     `json:"checked"`
-	PortedNodes []string `json:"ported_nodes"`
+	Framework    string   `json:"framework"`
+	Exported     bool     `json:"exported"`
+	Directory    string   `json:"directory,omitempty"`
+	Files        int      `json:"files"`
+	Checked      bool     `json:"checked"`
+	BuiltNotRun  bool     `json:"built_not_run"`            // true: the product was never run, because its Python or a package is missing
+	NotRunReason string   `json:"not_run_reason,omitempty"` // what is missing
+	PortedNodes  []string `json:"ported_nodes"`
 }
 
 // BuildNodeDTO is one node's line in the build output.

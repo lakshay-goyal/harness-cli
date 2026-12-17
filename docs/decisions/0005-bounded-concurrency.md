@@ -81,8 +81,23 @@ The wait for this lock ends after 10 seconds (`storage.LockWaitLimit`, D114) wit
 sleeps 20 ms and tries again, so it needs no goroutine. `lockedPhaseService.waitingMutex` is one more allowed mutex: it
 guards the counts that wait, because research workers can count at the same time.
 
+`internal/services/build/install_progress.go` may wait on one `time.Ticker` and one context with `select`, next to a
+running install, so that an install of several minutes says every 15 seconds that it still runs. It starts no goroutine
+itself: the install and the watch are two tasks of `RunBounded`, and the watch ends when the install does. Reason: the
+process runner blocks until the program ends, so nothing else could print in between (feature 012, finding V10).
+
 ## Amendment 2026-12-17 (feature 012, D98)
 `shared.runUsagePricer` may own one `sync.Mutex`. It guards two flags of this process: whether the user was told about
 the wait for the real cost, and whether the last lookup ran out of time. Agent runs can end at the same time
 (`RunBounded`), so both are read and written by several goroutines. The pricer starts no goroutine and has no channel.
 No lock is held while waiting. Ratified by coordinator decision 2026-12-17 (D103), slice 1b review F06.
+
+## Amendment 2026-12-17 (feature 012, slice 2b: heartbeat)
+
+- `shared.heartbeat` owns one `sync.Mutex`. The event listener updates the label and silent time while the
+  ticker asks whether a beat is due, so the two calls cannot race.
+- `sharedcommands.WatchHeartbeat` runs one ticker goroutine per watched session or internal command, cancelled by
+  the command context or its stop function, with one stop channel and one done channel. `forge -p` and a long
+  internal command use it to print a heartbeat after 15 silent seconds.
+- `agentcommands.printObserver` owns one `sync.Mutex`, so a heartbeat printed by the ticker and a streamed line
+  printed by the turn are never written out of order.

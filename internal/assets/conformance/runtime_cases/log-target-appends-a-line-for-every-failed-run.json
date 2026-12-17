@@ -1,0 +1,100 @@
+{
+  "schema_version": 1,
+  "id": "log-target-appends-a-line-for-every-failed-run",
+  "about": "Two failed runs give two lines; a good run adds none.",
+  "workflow": {
+    "trigger": {
+      "type": "schedule",
+      "every": "1h",
+      "time_zone": "UTC"
+    },
+    "notify_target": "log:",
+    "nodes": [
+      {
+        "id": "trigger",
+        "kind": "trigger"
+      },
+      {
+        "id": "pull",
+        "kind": "transform"
+      }
+    ],
+    "edges": [
+      [
+        "trigger",
+        "pull"
+      ]
+    ]
+  },
+  "answers": {
+    "steps": {
+      "pull": [
+        {
+          "fails": {
+            "code": "upstream_failed",
+            "message": "no"
+          }
+        },
+        {
+          "fails": {
+            "code": "upstream_failed",
+            "message": "no"
+          }
+        },
+        {
+          "returns": {
+            "rows": 1
+          }
+        }
+      ]
+    }
+  },
+  "runs": [
+    {
+      "name": "first failure",
+      "run_id": "run-20261128T090000-3fa9c1",
+      "now": "2026-11-28T09:00:00.000Z",
+      "expect": {
+        "status": "failed",
+        "files": {
+          "logs/failures.log": {
+            "lines": 1,
+            "contains": [
+              "run-20261128T090000-3fa9c1"
+            ]
+          }
+        }
+      }
+    },
+    {
+      "name": "second failure",
+      "run_id": "run-20261128T100000-0b1c2d",
+      "now": "2026-11-28T09:00:00.000Z",
+      "expect": {
+        "status": "failed",
+        "files": {
+          "logs/failures.log": {
+            "lines": 2,
+            "contains": [
+              "run-20261128T090000-3fa9c1",
+              "run-20261128T100000-0b1c2d"
+            ]
+          }
+        }
+      }
+    },
+    {
+      "name": "good run",
+      "run_id": "run-20261128T110000-5d6e7f",
+      "now": "2026-11-28T09:00:00.000Z",
+      "expect": {
+        "status": "succeeded",
+        "files": {
+          "logs/failures.log": {
+            "lines": 2
+          }
+        }
+      }
+    }
+  ]
+}

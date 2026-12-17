@@ -3,24 +3,37 @@
 // the zone's offset changes and the month and year boundaries of 2027.
 
 import assert from "node:assert/strict";
+import { readFileSync } from "node:fs";
 import { test } from "node:test";
+import { fileURLToPath } from "node:url";
 
 import { VirtualClock } from "../../../src/runtime/clock.ts";
 import { nextFireTimes, parseSchedule } from "../../../src/runtime/cron.ts";
 import type { WorkflowTrigger } from "../../../src/forge/run_workflow.ts";
-import { createTestContext, testStartInstant } from "./node_test_kit.ts";
+import { createTestContext, testStartInstant, validateAgainstSchema } from "./node_test_kit.ts";
 import type { NodeModule, NodeTestPlan, PlanTrigger, PlanWindow } from "./node_test_kit.ts";
 
-// describeTriggerNode registers the schedule tests and the fired_at test of a trigger node.
+// triggerOutputSchema reads the published TriggerOutput schema copied into the compiled project's runtime.
+function triggerOutputSchema(): Record<string, unknown> {
+  const path = fileURLToPath(new URL("../../../src/runtime/trigger_output.schema.json", import.meta.url));
+  return JSON.parse(readFileSync(path, "utf8"));
+}
+
+// describeTriggerNode registers the schedule tests and the TriggerOutput schema test of a trigger node.
 export function describeTriggerNode(plan: NodeTestPlan, nodeModule: NodeModule, workflowTrigger: WorkflowTrigger): void {
   describeScheduleTests(plan, workflowTrigger);
-  test("trigger: run returns fired_at", async () => {
+  test("trigger: run matches the TriggerOutput schema", async () => {
     const clock = new VirtualClock(new Date(firstExpectedInstant(plan.trigger) ?? testStartInstant));
     const testContext = createTestContext(nodeModule.definition, { mode: "simulate", clock });
+    const schema = triggerOutputSchema();
 
     const output = await nodeModule.run(testContext.context, testContext.inputs);
 
-    assert.deepEqual(output, { fired_at: clock.now().toISOString() });
+    const problems = validateAgainstSchema(output, schema);
+    assert.deepEqual(problems, [], `trigger output does not match the published TriggerOutput schema: ${problems.join("; ")}`);
+    const schemaFields = Object.keys((schema.properties ?? {}) as Record<string, unknown>).sort();
+    assert.deepEqual(Object.keys(output as Record<string, unknown>).sort(), schemaFields);
+    assert.equal((output as Record<string, unknown>).fired_at, clock.now().toISOString());
   });
 }
 

@@ -56,6 +56,7 @@ func NewRootCommand(application *app.App) *cobra.Command {
 		EventObserver: application.EventObserver, Model: application.AgentModel,
 		ProjectDirectory: application.AbsoluteProjectDirectory,
 		MemoryService:    application.AgentMemoryService, ReflectOnExit: application.AgentReflectOnExit,
+		CurrentTime: application.CurrentTime,
 	})
 	return rootCommand
 }
@@ -63,6 +64,11 @@ func NewRootCommand(application *app.App) *cobra.Command {
 // registerInternalCommands adds the phase, pipeline and scripting commands for harness-started processes only.
 // The agent does not use these Cobra commands: its toolbox calls the same services directly.
 func registerInternalCommands(rootCommand *cobra.Command, application *app.App) {
+	// A long install says what it does on stderr, so stdout keeps only the result.
+	rootCommand.PersistentPreRun = func(command *cobra.Command, arguments []string) {
+		application.EventObserver.AddListener(agentcommands.NewNoticePrinter(command.ErrOrStderr()))
+	}
+
 	intentCommand := intakecommands.NewIntentCommand(application.IntentService)
 	intentCommand.AddCommand(intakecommands.NewIntentSignCommand(application.IntakeService))
 
