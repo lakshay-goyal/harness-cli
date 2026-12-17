@@ -1,0 +1,17 @@
+version: 1
+id: recorded-task
+intent: .forge/intent.yaml
+trigger: { type: schedule, cron: "0 9 * * 1-5" }
+nodes:
+  - id: start
+    kind: trigger
+  - id: approve
+    kind: human
+    human: { when: "intent.autonomy in [L1]" }
+  - id: send
+    kind: action
+    uses: mcp:email/send_email
+    effects: external_write
+edges:
+  - [start, approve]
+  - [approve, send]

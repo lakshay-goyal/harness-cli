@@ -1773,7 +1773,10 @@ func addBenchServices(application *App, builtRepositories RepositorySet, project
 		newBenchRunnerSettings(projectDirectory, forgeDirectory))
 	application.BenchScorecardService = bench.NewBenchScorecardService(types.BenchScorecardDependencies{
 		OpenBenchTasks: OpenBenchTaskRepository, OpenTaskArtifacts: OpenScorecardTaskArtifacts,
+		OpenWorkspaceStore:   func(workspaceDirectory string) types.FileStore { return storage.NewLocalFileStore(workspaceDirectory) },
 		QuoteVerifierService: application.QuoteVerifierService,
+		SaveModelTable:       builtRepositories.benchRunRepository.SaveModelTable,
+		ReadBenchRun:         builtRepositories.benchRunRepository.FindBenchRunInDirectory,
 	}, application.Logger, application.CurrentTime)
 }
 

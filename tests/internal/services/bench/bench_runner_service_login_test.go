@@ -21,13 +21,17 @@ func benchRunnerTaskForgeFolder(taskID string) string {
 // it; a key the child prints is scrubbed from the saved output.
 func TestRunBenchCopiesTheSavedKeyIntoEveryTaskAndScrubsIt(t *testing.T) {
 	fixture := newBenchRunnerFixture(t, benchRunnerTwoTasks()...)
+	fixture.loginService = testutil.LoggedInLoginService()
+	options := benchRunnerOptions()
+	maxCost := 5.0
+	options.MaxCostUSD = &maxCost
 	fixture.processRunner.steps["job-search-agent"] = benchRunnerStep{
 		exitCode: 0,
 		stdout:   "{\"type\":\"note\",\"text\":\"" + testutil.TestOpenRouterAPIKey + "\"}\n",
 		stderr:   "key " + testutil.TestOpenRouterAPIKey + "\n",
 	}
 
-	_, err := fixture.service().RunBench(fixture.runContext, benchRunnerOptions())
+	_, err := fixture.service().RunBench(fixture.runContext, options)
 
 	if err != nil {
 		t.Fatalf("expected no error, got %v", err)

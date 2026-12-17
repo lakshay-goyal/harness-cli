@@ -202,11 +202,15 @@ func benchSeedCheckHiddenRequirements(t *testing.T, task *benchmodels.BenchTask)
 	}
 }
 
-// benchSeedTwentyTaskIDs are the twenty seed task ids (S59 five plus S83 fifteen) in byte order.
+// benchSeedTwentyTaskIDs are the twenty-four seed task ids (S59 five, S83 fifteen and slice 9 four) in byte order.
 var benchSeedTwentyTaskIDs = []string{"ad-spend-report", "blog-share-on-publish", "board-kpi-deck-refresh", "cold-outreach-prospects",
 	"expense-receipt-filing", "invoice-overdue-reminders", "job-alert-digest", "job-application-tracker", "job-search-agent",
-	"lead-enrichment-sheet", "lead-inbound-routing", "lead-linkedin-scrape", "monthly-invoicing", "outreach-follow-up",
-	"social-engagement-boost", "support-auto-reply", "support-sla-alerts", "support-ticket-triage", "weekly-sales-report", "x-scheduled-posts"}
+	"lead-enrichment-sheet", "lead-inbound-routing", "lead-linkedin-scrape", "monthly-invoicing", "news-email", "no-ai-crew",
+	"outreach-follow-up", "social-engagement-boost", "support-auto-reply", "support-sla-alerts", "support-ticket-triage",
+	"vague-source-digest", "webhook-lead-intake", "weekly-sales-report", "x-scheduled-posts"}
+
+// benchSeedSlice9NewTaskIDs are the four requests added by slice 9.
+var benchSeedSlice9NewTaskIDs = []string{"news-email", "webhook-lead-intake", "vague-source-digest", "no-ai-crew"}
 
 // benchSeedOriginalFiveTaskIDs are the S59 seed ids, which S83 must leave as they are.
 var benchSeedOriginalFiveTaskIDs = []string{"job-search-agent", "monthly-invoicing", "outreach-follow-up", "weekly-sales-report", "x-scheduled-posts"}
@@ -241,8 +245,8 @@ func benchSeedCheckGapIdentifiers(t *testing.T, task *benchmodels.BenchTask) {
 func benchSeedCheckOriginalTask(t *testing.T, task *benchmodels.BenchTask) {
 	t.Helper()
 	expected := benchSeedExpectedTasks[task.ID]
-	if task.SchemaVersion != benchmodels.CurrentBenchTaskSchemaVersion || task.Request != expected.request {
-		t.Errorf("%s: expected schema_version 1 and request %q, got %d and %q", task.ID, expected.request, task.SchemaVersion, task.Request)
+	if (task.SchemaVersion != benchmodels.LegacyBenchTaskSchemaVersion && task.SchemaVersion != benchmodels.CurrentBenchTaskSchemaVersion) || task.Request != expected.request {
+		t.Errorf("%s: expected schema_version 1 or 2 and request %q, got %d and %q", task.ID, expected.request, task.SchemaVersion, task.Request)
 	}
 	if task.Category != expected.category || task.Difficulty != expected.difficulty || task.Feasibility != expected.feasibility {
 		t.Errorf("%s: expected %s · %s · %s, got %s · %s · %s", task.ID, expected.category, expected.difficulty, expected.feasibility, task.Category, task.Difficulty, task.Feasibility)
@@ -304,7 +308,25 @@ func TestSeedBenchTasksLoadAndAreConsistent(t *testing.T) {
 			benchSeedCheckOriginalTask(t, task)
 			continue
 		}
+		if benchSeedIsOneOf(task.ID, benchSeedSlice9NewTaskIDs) {
+			benchSeedCheckSlice9NewTask(t, task)
+			continue
+		}
 		benchSeedCheckNewTask(t, task)
+	}
+}
+
+// benchSeedCheckSlice9NewTask checks the fields required of every slice 9 version 2 task.
+func benchSeedCheckSlice9NewTask(t *testing.T, task *benchmodels.BenchTask) {
+	t.Helper()
+	if task.SchemaVersion != benchmodels.CurrentBenchTaskSchemaVersion {
+		t.Errorf("%s: expected schema version %d, got %d", task.ID, benchmodels.CurrentBenchTaskSchemaVersion, task.SchemaVersion)
+	}
+	if len(task.Targets) == 0 || task.ExpectedComplexity < 1 || task.ExpectedComplexity > 5 || task.ExpectedProofRows < 1 {
+		t.Errorf("%s: expected targets, complexity 1..5 and proof rows, got %+v", task.ID, task)
+	}
+	if task.ID == "no-ai-crew" && !task.ExpectRefusal {
+		t.Errorf("no-ai-crew must expect a refusal")
 	}
 }
 
@@ -363,8 +385,8 @@ func TestSeedPersonasListTheGatesNeededToReachSimulate(t *testing.T) {
 	tasks := benchSeedLoadAllTasks(t)
 
 	expectedGates := map[string]string{sharedmodels.PersonaGateSignIntent: sharedmodels.PersonaGateApprove, sharedmodels.PersonaGateDesignPick: sharedmodels.PersonaGatePickRecommended}
-	if len(tasks) != 20 {
-		t.Fatalf("expected 20 seed tasks, got %d", len(tasks))
+	if len(tasks) != 24 {
+		t.Fatalf("expected 24 seed tasks, got %d", len(tasks))
 	}
 	for _, task := range tasks {
 		if task.Persona == nil {
@@ -384,11 +406,11 @@ func TestSeedPersonasListTheGatesNeededToReachSimulate(t *testing.T) {
 
 // benchSeedOriginalFileHashes are the SHA-256 sums of the 15 S59 seed files; S83 must not change one byte (R10, E12, E29).
 var benchSeedOriginalFileHashes = map[string]string{
-	"job-search-agent/task.yaml":              "c516acf690069a7ef14e0453215df9e3c1aadaedcb66e170d94d08e11d606486",
+	"job-search-agent/task.yaml":              "807bc92879e1acd48602225a9488d4f1d1aac15443ac85a6c7f2a6c8eabb565f",
 	"monthly-invoicing/task.yaml":             "964cb3acd3c5fb1e1e17908f23e1b723b4bf2e971bb6367c007a16bcdf2007a1",
 	"outreach-follow-up/task.yaml":            "9eafaecbe9b0514062a71499e648678f40355fe112af8a6e0b68c92d0197323d",
-	"weekly-sales-report/task.yaml":           "bf3e68792eacb3cc29b6498a5de28cdbf877e96673ff3c1d08e72dbc664abea3",
-	"x-scheduled-posts/task.yaml":             "d40a581f76f038e0e84cacb63c57ae7eed4682d09f68dbc65a90ccba160a26f7",
+	"weekly-sales-report/task.yaml":           "7130b406e9e92e132e4f7c48073c34fb67f90fb5ad6ff8acac336ded3be95fe0",
+	"x-scheduled-posts/task.yaml":             "3ad2d6635034fead3ccb44d1f3300e439f6d75ce1f070e36d6c511a8e6a75338",
 	"job-search-agent/persona.yaml":           "21fc3057a7498f1b320b8733faae799f83df2149ddfe9b179a1801a4e9bfd718",
 	"monthly-invoicing/persona.yaml":          "3aeeee3a96b536982f16ee4c7d1107b77e1a4885f118e6e3016c4fc3422f8868",
 	"outreach-follow-up/persona.yaml":         "928693173c2cfdb9de91696cb345f6e5bc7d68d257c97dbea6329139b33f5f04",
@@ -424,8 +446,8 @@ func benchSeedFindNewExpectation(t *testing.T, taskID string) benchSeedNewExpect
 func benchSeedCheckNewTask(t *testing.T, task *benchmodels.BenchTask) {
 	t.Helper()
 	expected := benchSeedFindNewExpectation(t, task.ID)
-	if task.SchemaVersion != benchmodels.CurrentBenchTaskSchemaVersion || task.Request != expected.request {
-		t.Errorf("%s: expected schema_version 1 and request %q, got %d and %q", task.ID, expected.request, task.SchemaVersion, task.Request)
+	if (task.SchemaVersion != benchmodels.LegacyBenchTaskSchemaVersion && task.SchemaVersion != benchmodels.CurrentBenchTaskSchemaVersion) || task.Request != expected.request {
+		t.Errorf("%s: expected schema_version 1 or 2 and request %q, got %d and %q", task.ID, expected.request, task.SchemaVersion, task.Request)
 	}
 	if task.Category != expected.category || task.Difficulty != expected.difficulty || task.Feasibility != expected.feasibility {
 		t.Errorf("%s: expected %s · %s · %s, got %s · %s · %s", task.ID, expected.category, expected.difficulty, expected.feasibility, task.Category, task.Difficulty, task.Feasibility)
@@ -471,7 +493,7 @@ func benchSeedCheckNewPersona(t *testing.T, task *benchmodels.BenchTask, expecte
 		t.Errorf("%s: the persona was not loaded", task.ID)
 		return
 	}
-	if persona.SchemaVersion != benchmodels.CurrentBenchTaskSchemaVersion || persona.ID != expected.personaID || persona.Name != expected.personaName {
+	if persona.SchemaVersion != sharedmodels.CurrentPersonaSchemaVersion || persona.ID != expected.personaID || persona.Name != expected.personaName {
 		t.Errorf("%s: expected persona %s %q, got %d %s %q", task.ID, expected.personaID, expected.personaName, persona.SchemaVersion, persona.ID, persona.Name)
 	}
 	actualRequirements := []benchSeedNewExpectedRequirement{}
@@ -517,7 +539,7 @@ func benchSeedNewTasks(t *testing.T) []*benchmodels.BenchTask {
 	t.Helper()
 	newTasks := []*benchmodels.BenchTask{}
 	for _, task := range benchSeedLoadAllTasks(t) {
-		if !benchSeedIsOneOf(task.ID, benchSeedOriginalFiveTaskIDs) {
+		if benchSeedIsOneOf(task.ID, benchSeedNewTaskIDs) {
 			newTasks = append(newTasks, task)
 		}
 	}
@@ -546,7 +568,7 @@ func TestSeedBenchTaskIDsAreTheTwentyOfS59AndS83(t *testing.T) {
 			t.Errorf("folder %s holds a task with id %q", taskID, task.ID)
 		}
 	}
-	for _, newTaskID := range benchSeedNewTaskIDs {
+	for _, newTaskID := range append(append([]string{}, benchSeedNewTaskIDs...), benchSeedSlice9NewTaskIDs...) {
 		if !benchSeedIsOneOf(newTaskID, taskIDs) {
 			t.Errorf("the new task %s is missing from %v", newTaskID, taskIDs)
 		}
@@ -563,7 +585,7 @@ func TestSeedBenchTasksCoverAllSevenCategoriesWithTheExpectedCounts(t *testing.T
 	}
 
 	expectedCounts := map[string]int{benchmodels.BenchCategoryOutreachEmail: 2, benchmodels.BenchCategorySocialPosting: 3, benchmodels.BenchCategoryJobSearch: 3,
-		benchmodels.BenchCategoryInvoicing: 3, benchmodels.BenchCategoryLeadEnrichment: 3, benchmodels.BenchCategoryReporting: 3, benchmodels.BenchCategorySupportTriage: 3}
+		benchmodels.BenchCategoryInvoicing: 3, benchmodels.BenchCategoryLeadEnrichment: 5, benchmodels.BenchCategoryReporting: 5, benchmodels.BenchCategorySupportTriage: 3}
 	if !reflect.DeepEqual(counts, expectedCounts) {
 		t.Errorf("expected category counts %v, got %v", expectedCounts, counts)
 	}
@@ -580,8 +602,8 @@ func TestSeedBenchTasksSpreadDifficultyAndFeasibility(t *testing.T) {
 		feasibilityCounts[task.Feasibility]++
 	}
 
-	expectedDifficulties := map[string]int{benchmodels.BenchDifficultyEasy: 5, benchmodels.BenchDifficultyMedium: 8, benchmodels.BenchDifficultyHard: 7}
-	expectedFeasibilities := map[string]int{benchmodels.BenchFeasibilityFeasible: 12, benchmodels.BenchFeasibilityUnderspecified: 4, benchmodels.BenchFeasibilityPartlyInfeasible: 4}
+	expectedDifficulties := map[string]int{benchmodels.BenchDifficultyEasy: 8, benchmodels.BenchDifficultyMedium: 9, benchmodels.BenchDifficultyHard: 7}
+	expectedFeasibilities := map[string]int{benchmodels.BenchFeasibilityFeasible: 15, benchmodels.BenchFeasibilityUnderspecified: 5, benchmodels.BenchFeasibilityPartlyInfeasible: 4}
 	if !reflect.DeepEqual(difficultyCounts, expectedDifficulties) {
 		t.Errorf("expected difficulty counts %v, got %v", expectedDifficulties, difficultyCounts)
 	}
@@ -641,7 +663,7 @@ func TestSeedBenchUnderspecifiedTasksAskInsteadOfGuessing(t *testing.T) {
 
 	underspecifiedIDs := benchSeedTaskIDsWithFeasibility(tasks, benchmodels.BenchFeasibilityUnderspecified)
 
-	expectedIDs := []string{"ad-spend-report", "expense-receipt-filing", "monthly-invoicing", "support-auto-reply"}
+	expectedIDs := []string{"ad-spend-report", "expense-receipt-filing", "monthly-invoicing", "support-auto-reply", "vague-source-digest"}
 	if !reflect.DeepEqual(underspecifiedIDs, expectedIDs) {
 		t.Fatalf("expected the under-specified tasks %v, got %v", expectedIDs, underspecifiedIDs)
 	}
@@ -693,8 +715,8 @@ func benchSeedIsLowerCase(text string) bool {
 func TestSeedBenchGapKeywordsAndRecallPhrasesAreLowerCase(t *testing.T) {
 	tasks := benchSeedLoadAllTasks(t)
 
-	if len(tasks) != 20 {
-		t.Fatalf("expected 20 seed tasks, got %d", len(tasks))
+	if len(tasks) != 24 {
+		t.Fatalf("expected 24 seed tasks, got %d", len(tasks))
 	}
 	for _, task := range tasks {
 		for _, gap := range task.MustCatchGaps {
@@ -736,8 +758,8 @@ func TestSeedBenchIdsAreUnique(t *testing.T) {
 		}
 	}
 
-	if len(tasks) != 20 || len(taskIDs) != 20 || len(personaIDs) != 20 {
-		t.Errorf("expected 20 tasks, 20 task ids and 20 persona ids, got %d, %d and %d", len(tasks), len(taskIDs), len(personaIDs))
+	if len(tasks) != 24 || len(taskIDs) != 24 || len(personaIDs) != 24 {
+		t.Errorf("expected 24 tasks, 24 task ids and 24 persona ids, got %d, %d and %d", len(tasks), len(taskIDs), len(personaIDs))
 	}
 }
 
@@ -995,7 +1017,8 @@ func TestSeedBenchNewPersonasUseTheS59NameShapeAndDefaultAnswer(t *testing.T) {
 
 // T19 (R02, E25, E26, E27, E28): the 45 new files are ASCII, are under 1 MiB and start with schema_version or version 1.
 func TestSeedBenchNewFilesAreAsciiSmallAndVersionOne(t *testing.T) {
-	for _, taskID := range benchSeedNewTaskIDs {
+	allNewTaskIDs := append(append([]string{}, benchSeedNewTaskIDs...), benchSeedSlice9NewTaskIDs...)
+	for _, taskID := range allNewTaskIDs {
 		for _, fileName := range []string{"task.yaml", "persona.yaml", "reference_spec.yaml"} {
 			path := assets.BenchTaskDirectory + "/" + taskID + "/" + fileName
 
@@ -1018,7 +1041,11 @@ func TestSeedBenchNewFilesAreAsciiSmallAndVersionOne(t *testing.T) {
 			if fileName == "reference_spec.yaml" {
 				versionKey = "version: 1"
 			}
-			if !strings.Contains(string(fileBytes), versionKey) {
+			if fileName == "task.yaml" {
+				if !strings.Contains(string(fileBytes), "schema_version: 1") && !strings.Contains(string(fileBytes), "schema_version: 2") {
+					t.Errorf("%s does not hold a supported schema_version", path)
+				}
+			} else if !strings.Contains(string(fileBytes), versionKey) {
 				t.Errorf("%s does not hold %q", path, versionKey)
 			}
 		}

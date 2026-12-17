@@ -214,6 +214,63 @@ func (benchRunTestExistsFailingStore) FileExists(string) (bool, error) {
 	return false, testutil.ErrDiskFull
 }
 
+// Slice 9 F6: FindBenchRunInDirectory validates run.json exactly like FindBenchRun.
+func TestFindBenchRunInDirectoryReadsAndValidates(t *testing.T) {
+	fileStore := storage.NewMemoryFileStore()
+	repository := benchrepositories.NewBenchRunRepository(fileStore)
+	run := benchRunTestRun()
+	if err := repository.SaveBenchRun(benchRunTestOutputDirectory, run); err != nil {
+		t.Fatalf("could not save run: %v", err)
+	}
+	runDirectory := benchrepositories.BenchRunFolder(benchRunTestOutputDirectory, benchRunTestRunID)
+	found, err := repository.FindBenchRunInDirectory(runDirectory)
+	if err != nil || !reflect.DeepEqual(*found, run) {
+		t.Fatalf("expected the run back from its directory, got %+v (%v)", found, err)
+	}
+	_, missingErr := repository.FindBenchRunInDirectory(benchrepositories.BenchRunFolder(benchRunTestOutputDirectory, "run-missing"))
+	if !errors.Is(missingErr, fs.ErrNotExist) {
+		t.Errorf("expected a missing run directory to match fs.ErrNotExist, got %v", missingErr)
+	}
+	if err := fileStore.WriteFile(runDirectory+"/run.json", []byte(`{"schema_version": 9, "run_id": "x"}`)); err != nil {
+		t.Fatalf("could not write unsupported run: %v", err)
+	}
+	_, unsupportedErr := repository.FindBenchRunInDirectory(runDirectory)
+	var unsupported *bencherrors.ErrUnsupportedBenchRunVersion
+	if !errors.As(unsupportedErr, &unsupported) || unsupported.Version != 9 {
+		t.Errorf("expected ErrUnsupportedBenchRunVersion 9, got %v", unsupportedErr)
+	}
+}
+
+// Slice 9 N1: FindBenchRunInDirectory wraps a corrupt run.json in a typed bencherrors error, not raw json.SyntaxError.
+func TestFindBenchRunInDirectoryWrapsCorruptJSONInTypedError(t *testing.T) {
+	fileStore := storage.NewMemoryFileStore()
+	runDirectory := benchrepositories.BenchRunFolder(benchRunTestOutputDirectory, benchRunTestRunID)
+	runPath := runDirectory + "/run.json"
+	if err := fileStore.WriteFile(runPath, []byte(`{"schema_version": 1, "run_id": "run-`)); err != nil {
+		t.Fatalf("could not write corrupt run.json: %v", err)
+	}
+	repository := benchrepositories.NewBenchRunRepository(fileStore)
+
+	found, err := repository.FindBenchRunInDirectory(runDirectory)
+
+	if err == nil || found != nil {
+		t.Fatalf("expected an error and no run, got %+v (%v)", found, err)
+	}
+	var invalidError *bencherrors.ErrBenchRunFileInvalid
+	if !errors.As(err, &invalidError) {
+		t.Fatalf("expected ErrBenchRunFileInvalid, got %T: %v", err, err)
+	}
+	if invalidError.Path != runPath || !strings.Contains(invalidError.Reason, "invalid") {
+		t.Errorf("expected %q invalid JSON reason, got %+v", runPath, invalidError)
+	}
+	if invalidError.ErrorCode() != "bench_run_file_invalid" || sharederrors.ExitCodeFor(err) != sharederrors.ExitCodeInternalError {
+		t.Errorf("expected bench_run_file_invalid exit 1, got %q exit %d", invalidError.ErrorCode(), sharederrors.ExitCodeFor(err))
+	}
+	if errors.Is(err, fs.ErrNotExist) {
+		t.Errorf("a file that exists must not read as missing, got %v", err)
+	}
+}
+
 // T09 (R13): persona.yaml is written as YAML that S59's strict reader loads back equal.
 func TestSaveBenchPersonaWritesYAMLThatS59CanRead(t *testing.T) {
 	fileStore := storage.NewMemoryFileStore()
