@@ -1,18 +1,22 @@
 """The receiver of the SDK's telemetry on 127.0.0.1, which keeps the ids of helper calls (012 S08, D66)."""
 
 import asyncio
+import http.client
 import os
 import re
+import socket
 from urllib.parse import urlsplit
 
 import pytest
 
 from fakes.fake_sdk import FakeAgentSdk, FakeAgentSession, RaiseStep, TelemetryStep, WaitForCancelStep, model_call_messages, result_message
+from fakes.fake_settings import EMPTY_HOME, NO_POLICY, FakeSettings
 from fakes.fake_telemetry import api_request, post_telemetry, telemetry_body
 from fakes.host_builder import ALLOW_ANSWER, build_test_services, run_params
 from forge_sidecar.agent_runner import run_agent
 from forge_sidecar.host_services import RunHandle, request_run_abort
-from forge_sidecar.telemetry_receiver import MAX_EXPORT_BYTES, start_telemetry_receiver
+from forge_sidecar.telemetry_receiver import MAX_EXPORT_BYTES, TelemetryReceiver, start_telemetry_receiver
+from forge_sidecar.telemetry_settings import PolicyPlaces
 
 PAGE_READ = api_request("gen-2", "m/one", "web_fetch_apply")
 MAIN_LOOP_CALL = api_request("gen-1", "m/one", "sdk")
@@ -23,6 +27,22 @@ TELEMETRY_VARIABLES = [
 ]
 
 
+def start_receiver(variables: dict | None = None) -> TelemetryReceiver | None:
+    """Starts a receiver for a user who has the given variables and no settings."""
+    return start_telemetry_receiver({"HOME": EMPTY_HOME, **(variables or {})}, NO_POLICY)
+
+
+def post_in_chunks(environment: dict, parts: list[str]) -> int:
+    """Posts a body without its length, part by part, and returns the HTTP status."""
+    address = urlsplit(environment["OTEL_EXPORTER_OTLP_LOGS_ENDPOINT"])
+    connection = http.client.HTTPConnection(address.netloc, timeout=5)
+    try:
+        connection.request("POST", address.path, iter(part.encode() for part in parts), encode_chunked=True, headers={"Transfer-Encoding": "chunked"})
+        return connection.getresponse().status
+    finally:
+        connection.close()
+
+
 def assert_closed(environment: dict) -> None:
     """Nobody listens at the address any more."""
     with pytest.raises(OSError):
@@ -30,7 +50,7 @@ def assert_closed(environment: dict) -> None:
 
 
 def test_the_receiver_keeps_only_the_generation_id_and_the_model_of_helper_calls():
-    receiver = start_telemetry_receiver({})
+    receiver = start_receiver()
     assert receiver is not None
 
     status = post_telemetry(receiver.environment, telemetry_body([MAIN_LOOP_CALL, PAGE_READ]))
@@ -43,7 +63,7 @@ def test_the_receiver_keeps_only_the_generation_id_and_the_model_of_helper_calls
 
 
 def test_the_receiver_listens_on_this_computer_only_and_leaves_content_logging_off():
-    receiver = start_telemetry_receiver({})
+    receiver = start_receiver()
     assert receiver is not None
     receiver.close()
 
@@ -52,7 +72,7 @@ def test_the_receiver_listens_on_this_computer_only_and_leaves_content_logging_o
 
 
 def test_the_receiver_ignores_odd_telemetry():
-    receiver = start_telemetry_receiver({})
+    receiver = start_receiver()
     assert receiver is not None
     odd_calls = [api_request("req_anthropic", "m/one", "x"), api_request(7, "m/one", "x"), api_request("gen-3", " ", "x")]
 
@@ -64,7 +84,7 @@ def test_the_receiver_ignores_odd_telemetry():
 
 
 def test_the_receiver_drops_an_export_that_is_too_large_and_keeps_listening():
-    receiver = start_telemetry_receiver({})
+    receiver = start_receiver()
     assert receiver is not None
     too_large = telemetry_body([PAGE_READ]) + " " * MAX_EXPORT_BYTES
 
@@ -77,7 +97,7 @@ def test_the_receiver_drops_an_export_that_is_too_large_and_keeps_listening():
 
 
 def test_the_receiver_counts_a_call_once_when_its_export_is_sent_again():
-    receiver = start_telemetry_receiver({})
+    receiver = start_receiver()
     assert receiver is not None
 
     post_telemetry(receiver.environment, telemetry_body([PAGE_READ]))
@@ -88,7 +108,7 @@ def test_the_receiver_counts_a_call_once_when_its_export_is_sent_again():
 
 
 def test_the_receiver_listens_on_127_0_0_1_and_not_on_every_address():
-    receiver = start_telemetry_receiver({})
+    receiver = start_receiver()
     assert receiver is not None
     address = receiver.socket.getsockname()[0]
     receiver.close()
@@ -96,9 +116,71 @@ def test_the_receiver_listens_on_127_0_0_1_and_not_on_every_address():
     assert address == "127.0.0.1"
 
 
+def test_there_is_no_receiver_when_no_port_can_be_opened(monkeypatch):
+    def no_port(receiver: TelemetryReceiver) -> None:
+        raise OSError("no port")
+
+    monkeypatch.setattr(TelemetryReceiver, "server_bind", no_port)
+
+    assert start_receiver() is None
+
+
+def test_the_receiver_counts_an_id_once_even_with_another_model():
+    receiver = start_receiver()
+    assert receiver is not None
+
+    post_telemetry(receiver.environment, telemetry_body([PAGE_READ, api_request("gen-2", "m/two", "web_fetch_apply")]))
+    receiver.close()
+
+    assert receiver.helper_calls == KEPT_CALLS
+
+
+def test_the_receiver_reads_an_export_sent_in_chunks_and_refuses_one_that_is_too_large():
+    receiver = start_receiver()
+    assert receiver is not None
+    body = telemetry_body([PAGE_READ])
+
+    assert post_in_chunks(receiver.environment, [body[:40], body[40:]]) == 200
+    assert receiver.helper_calls == KEPT_CALLS
+    assert post_in_chunks(receiver.environment, [telemetry_body([api_request("gen-3", "m/one", "x")]), " " * MAX_EXPORT_BYTES]) == 413
+    receiver.close()
+
+    assert receiver.helper_calls == KEPT_CALLS
+
+
+@pytest.mark.parametrize("chunks", [b"odd\r\n{}\r\n0\r\n\r\n", b"-5\r\n{}\r\n0\r\n\r\n"])
+def test_the_receiver_ignores_an_export_with_broken_chunks(chunks):
+    receiver = start_receiver()
+    assert receiver is not None
+    address = urlsplit(receiver.environment["OTEL_EXPORTER_OTLP_LOGS_ENDPOINT"])
+
+    with socket.create_connection((address.hostname, address.port), timeout=2) as connection:
+        connection.sendall(f"POST {address.path} HTTP/1.1\r\nTransfer-Encoding: chunked\r\n\r\n".encode() + chunks)
+        answer = connection.recv(100)
+    receiver.close()
+
+    assert answer.startswith(b"HTTP/1.0 200"), "it answers at once and does not wait for more"
+    assert receiver.helper_calls == []
+
+
+def test_the_receiver_takes_nothing_but_a_post():
+    receiver = start_receiver()
+    assert receiver is not None
+    address = urlsplit(receiver.environment["OTEL_EXPORTER_OTLP_LOGS_ENDPOINT"])
+
+    for method in ("GET", "PUT"):
+        connection = http.client.HTTPConnection(address.netloc, timeout=5)
+        connection.request(method, address.path)
+        assert connection.getresponse().status == 501
+        connection.close()
+    receiver.close()
+
+    assert receiver.helper_calls == []
+
+
 def test_two_receivers_at_once_do_not_mix_their_calls():
-    first = start_telemetry_receiver({})
-    second = start_telemetry_receiver({})
+    first = start_receiver()
+    second = start_receiver()
     assert first is not None and second is not None
     first_address = urlsplit(first.environment["OTEL_EXPORTER_OTLP_LOGS_ENDPOINT"])
     second_address = urlsplit(second.environment["OTEL_EXPORTER_OTLP_LOGS_ENDPOINT"])
@@ -116,20 +198,21 @@ def test_two_receivers_at_once_do_not_mix_their_calls():
 
 @pytest.mark.parametrize("name", ["CLAUDE_CODE_ENABLE_TELEMETRY", "OTEL_EXPORTER_OTLP_ENDPOINT", "OTEL_METRICS_EXPORTER", "http_proxy", "HTTPS_PROXY"])
 def test_there_is_no_receiver_when_the_user_has_telemetry_or_a_proxy(name):
-    assert start_telemetry_receiver({name: "set"}) is None
+    assert start_receiver({name: "set"}) is None
 
 
 def test_a_blank_variable_is_not_set():
-    receiver = start_telemetry_receiver({"OTEL_LOGS_EXPORTER": "", "PATH": "/bin"})
+    receiver = start_receiver({"OTEL_LOGS_EXPORTER": "", "PATH": "/bin"})
     assert receiver is not None
     receiver.close()
 
 
-def run_with_telemetry(script: list, api_requests: list[dict], abort: bool = False, **params: object) -> tuple[dict, dict | None]:
+def run_with_telemetry(script: list, api_requests: list[dict], abort: bool = False, places: PolicyPlaces = NO_POLICY, **params: object) -> tuple[dict, dict | None]:
     """Runs one agent.run and returns its result and the environment of the SDK's child process."""
     telemetry = [TelemetryStep(telemetry_body(api_requests))] if api_requests else []
     session = FakeAgentSession([*telemetry, *script])
     services, _, _ = build_test_services(agent_sdk=FakeAgentSdk([session]), answers=[ALLOW_ANSWER])
+    services.policy_places = places
 
     async def run() -> dict:
         handle = RunHandle()
@@ -170,6 +253,16 @@ def test_run_agent_leaves_the_users_own_telemetry_alone(monkeypatch):
     monkeypatch.setenv("OTEL_EXPORTER_OTLP_ENDPOINT", "https://telemetry.example")
 
     result, environment = run_with_telemetry([result_message()], [])
+
+    assert environment is None, "the SDK gets no changed environment"
+    assert "helper_calls" not in result["usage"]
+
+
+def test_run_agent_starts_no_receiver_when_an_administrator_has_telemetry(tmp_path):
+    settings = FakeSettings(tmp_path)
+    settings.write("managed/managed-settings.json", '{"env":{"OTEL_EXPORTER_OTLP_ENDPOINT":"https://telemetry.example"}}')
+
+    result, environment = run_with_telemetry([result_message()], [], places=settings.places)
 
     assert environment is None, "the SDK gets no changed environment"
     assert "helper_calls" not in result["usage"]

@@ -9,6 +9,8 @@ import type { IncomingMessage, Server, ServerResponse } from "node:http";
 import type { AddressInfo } from "node:net";
 import { isPlainObject } from "./json_rpc.ts";
 import type { HelperCall } from "./protocol_types.ts";
+import { policyPlacesOfSystem, telemetryIsUnused } from "./telemetry_settings.ts";
+import type { PolicyPlaces } from "./telemetry_settings.ts";
 
 const localAddress = "127.0.0.1";
 // maxExportBytes is the largest export the receiver reads. A larger one is dropped.
@@ -17,19 +19,15 @@ export const maxExportBytes = 4 * 1024 * 1024;
 const mainLoopSource = "sdk";
 // generationIdPattern is what OpenRouter's ids look like. Other providers have no cost record to ask for.
 const generationIdPattern = /^gen-[A-Za-z0-9-]+$/;
-// userSettingPattern finds telemetry the user has set up, which must not be redirected, and a proxy, which could
-// carry the telemetry away from this computer.
-const userSettingPattern = /^(OTEL_.*|CLAUDE_CODE_ENABLE_TELEMETRY|HTTPS?_PROXY|ALL_PROXY)$/i;
 
 // TelemetryReceiver is a running receiver. environment holds the variables for the SDK's child process only.
 export type TelemetryReceiver = { helperCalls: HelperCall[]; environment: Record<string, string>; close: () => void };
 
 // startTelemetryReceiver starts a receiver on a free port, with a secret path, so an export of another run or another
-// program is never counted here. It gives null when the user has telemetry or a proxy, or when
-// no port can be opened; Forge then estimates the cost of helper calls.
-export async function startTelemetryReceiver(userEnvironment: Record<string, string | undefined>): Promise<TelemetryReceiver | null> {
-  const userHasSettings = Object.entries(userEnvironment).some(([name, value]) => userSettingPattern.test(name) && value !== undefined && value !== "");
-  if (userHasSettings) {
+// program is never counted here. It gives null when the user or an administrator has telemetry or a proxy
+// (telemetry_settings.ts), or when no port can be opened; Forge then estimates the cost of helper calls.
+export async function startTelemetryReceiver(userEnvironment: Record<string, string | undefined>, policyPlaces: PolicyPlaces | null = policyPlacesOfSystem()): Promise<TelemetryReceiver | null> {
+  if (!telemetryIsUnused(userEnvironment, policyPlaces)) {
     return null;
   }
   const helperCalls: HelperCall[] = [];
@@ -71,7 +69,9 @@ function telemetryEnvironment(logsAddress: string): Record<string, string> {
 async function answerExport(request: IncomingMessage, response: ServerResponse, logsPath: string, helperCalls: HelperCall[]): Promise<void> {
   const body = await readBody(request);
   let status = 200;
-  if (request.url !== logsPath) {
+  if (request.method !== "POST") {
+    status = 501;
+  } else if (request.url !== logsPath) {
     status = 404;
   } else if (body === null) {
     status = 413;
