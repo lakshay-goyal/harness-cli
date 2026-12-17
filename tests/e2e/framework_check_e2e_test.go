@@ -3,6 +3,7 @@
 package e2e
 
 import (
+	"bytes"
 	"encoding/json"
 	"os"
 	"path/filepath"
@@ -125,7 +126,7 @@ func TestAProductChangedBetweenTwoStagesStopsTheDeployWithTheRealBinary(t *testi
 	if !hasSavedCheck(savedFrameworkChecks(t, workingDirectory), "deploy", "start", "mismatch") && !hasSavedCheck(savedFrameworkChecks(t, workingDirectory), "deploy", "start", "not_proven") {
 		t.Errorf("no saved mismatch for the start of deploy: %+v", savedFrameworkChecks(t, workingDirectory))
 	}
-	if afterBytes, err := os.ReadFile(filepath.Join(workingDirectory, "package.json")); err != nil || string(afterBytes) != string(editedBytes) {
+	if afterBytes, err := os.ReadFile(filepath.Join(workingDirectory, "package.json")); err != nil || !bytes.Equal(afterBytes, editedBytes) {
 		t.Errorf("package.json changed after the refusal (%v)", err)
 	}
 

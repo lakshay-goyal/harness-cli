@@ -32,6 +32,7 @@ const (
 	reasonNothingDeployed    = "nothing is deployed"
 	reasonOtherDeployed      = "the deployed workflow runs on %s" // shown only when that is not the signed framework
 	reasonNoCompileTarget    = "Forge has no compile target for %s"
+	reasonRunBuild           = "run forge build to make the product again"
 	reasonResearchMissing    = "the file is missing; start the research again from scratch"
 	reasonResearchUnlabelled = "the file was saved before Forge recorded the framework; start the research again from scratch"
 	warningOlderProduct      = "%s was deployed before Forge recorded all proof (%s); deploy it again to get the full check"
@@ -251,7 +252,7 @@ func (source *frameworkEvidenceSource) compileTargetEvidence() (intake.Framework
 // ---------------------------------------------------------------------------------------------------
 
 // productEvidence detects the product of the signed framework and compares it with the current spec. Nothing may be
-// missing here.
+// missing here; the reason then also says how to make the product.
 func (source *frameworkEvidenceSource) productEvidence(stage string) (intake.FrameworkEvidenceBatch, error) {
 	framework, err := source.dependencies.SignedFramework()
 	if err != nil {
@@ -262,7 +263,11 @@ func (source *frameworkEvidenceSource) productEvidence(stage string) (intake.Fra
 		return intake.FrameworkEvidenceBatch{}, err
 	}
 	detection := DetectFramework(source.dependencies.ProjectStore, productFolderOf(framework), specHash)
-	return batchOf(evidenceOfProduct(stage, framework, detection)), nil
+	evidence := evidenceOfProduct(stage, framework, detection)
+	if evidence.Framework == "" {
+		evidence.Reason += evidenceReasonSeparator + reasonRunBuild
+	}
+	return batchOf(evidence), nil
 }
 
 // evidenceOfProduct turns what the detector found into evidence. A label that names another framework is named in the
