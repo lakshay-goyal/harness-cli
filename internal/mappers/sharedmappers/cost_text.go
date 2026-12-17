@@ -5,6 +5,9 @@ import "fmt"
 // EstimateSuffix marks a cost that comes from a price list.
 const EstimateSuffix = " (estimate)"
 
+// halfACentUSD is the smallest amount that does not round to $0.00.
+const halfACentUSD = 0.005
+
 // CostParts is everything a cost text says about a sum of costs.
 type CostParts struct {
 	KnownUSD      float64
@@ -16,12 +19,13 @@ type CostParts struct {
 // CostText writes a cost for a person. An unknown cost is never shown as $0.00, and an estimate says so:
 //
 //	"$0.42"
+//	"<$0.01"
 //	"$0.42 (estimate)"
 //	"$0.42 (estimate) + unknown (2000 tokens)"
 //	"unknown (2000 tokens)"
 //	"unknown"
 func CostText(parts CostParts) string {
-	knownText := fmt.Sprintf("$%.2f", parts.KnownUSD)
+	knownText := DollarText(parts.KnownUSD)
 	if parts.IsEstimate {
 		knownText += EstimateSuffix
 	}
@@ -34,6 +38,15 @@ func CostText(parts CostParts) string {
 	return knownText + " + " + UnknownCostText(parts.UnknownTokens)
 }
 
+// DollarText writes a known amount with two decimals. An amount that would round to $0.00 is "<$0.01", because only
+// nothing costs nothing.
+func DollarText(amountUSD float64) string {
+	if amountUSD > 0 && amountUSD < halfACentUSD {
+		return "<$0.01"
+	}
+	return fmt.Sprintf("$%.2f", amountUSD)
+}
+
 // UnknownCostText writes an unknown cost with its tokens, "unknown (2000 tokens)", or "unknown" when none were counted.
 func UnknownCostText(unknownCostTokens int) string {
 	if unknownCostTokens <= 0 {
@@ -44,5 +57,5 @@ func UnknownCostText(unknownCostTokens int) string {
 
 // LegacyCostText writes a cost an older Forge recorded. It belongs on its own line, never in a sum with new costs.
 func LegacyCostText(legacyCostUSD float64) string {
-	return fmt.Sprintf("$%.2f (recorded by an older Forge with Claude prices; not exact, not in the total)", legacyCostUSD)
+	return DollarText(legacyCostUSD) + " (recorded by an older Forge with Claude prices; not exact, not in the total)"
 }

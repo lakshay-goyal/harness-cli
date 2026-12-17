@@ -106,7 +106,7 @@ async def read_response(run: AgentRun, session: object) -> None:
 
 
 async def handle_sdk_message(run: AgentRun, message: dict) -> bool:
-    """Handles one SDK message; returns True when the run is now over its token budget."""
+    """Handles one SDK message; returns True when the run must stop for its token budget."""
     message_type = message.get("type")
     if run.result_message is not None:
         run.services.logger.debug("ignored a %s message after the result", message_type)
@@ -121,7 +121,7 @@ async def handle_sdk_message(run: AgentRun, message: dict) -> bool:
         run.usage_tracker.add_assistant_message(message)
     if message_type == "stream_event":
         run.usage_tracker.add_stream_event(message)
-    if not run.usage_tracker.is_over_budget():
+    if not run.usage_tracker.must_stop():
         return False
     run.handle.abort_reason = ABORT_REASON_BUDGET
     return True

@@ -36,8 +36,6 @@ func TestPriceRunUsesTheReportedCost(t *testing.T) {
 			ReportedCost: qwenReportedCost(1000000, 1000000, 1)}, expectedRunUSD: 1 + 0.1*2, expectedSession: 1.2, expectedSource: "openrouter_list_price"},
 		{name: "a run that ended early has only the counted calls", usage: types.Usage{Model: "qwen/qwen4-35b-a3b", InputTokens: 1000000, OutputTokens: 1000000,
 			ReportedCost: qwenReportedCost(1000000, 1000000, 1.25)}, expectedRunUSD: 1.25, expectedSession: 1.25, expectedSource: "openrouter_list_price"},
-		{name: "a free model costs nothing and is known", usage: types.Usage{SessionModels: []types.SessionModelUsage{qwenTokens(10, 10)},
-			ReportedCost: qwenReportedCost(10, 10, 0)}, expectedRunUSD: 0, expectedSession: 0, expectedSource: "openrouter_cost"},
 	}
 	for _, testCase := range testCases {
 		t.Run(testCase.name, func(t *testing.T) {

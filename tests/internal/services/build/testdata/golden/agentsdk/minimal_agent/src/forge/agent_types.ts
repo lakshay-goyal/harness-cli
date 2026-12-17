@@ -21,8 +21,12 @@ export type StopReason = "completed" | "max_turns" | "budget" | "aborted" | "err
 // AbortReason says why Forge's own code stopped the run.
 export type AbortReason = "step_cap" | "timeout";
 
-// ModelUsage is how many tokens one model used in a run.
-export interface ModelUsage { model: string; input_tokens: number; output_tokens: number; cache_read_tokens: number; cache_write_tokens: number }
+// ModelUsage is how many tokens one model used in a run. Its web searches have a fee of their own; without any the count
+// is left out.
+export interface ModelUsage {
+  model: string; input_tokens: number; output_tokens: number; cache_read_tokens: number; cache_write_tokens: number;
+  web_search_requests?: number;
+}
 
 // RunUsage is the tokens of a run, in total and per model. Its cost is always unknown here: the SDK's own dollars have
 // Claude prices only, so Forge prices the tokens.

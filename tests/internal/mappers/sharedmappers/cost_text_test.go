@@ -16,6 +16,9 @@ func TestCostTextShowsTheKnownSumAndTheUnknownTokens(t *testing.T) {
 	}{
 		{name: "all known", parts: sharedmappers.CostParts{KnownUSD: 0.42}, expected: "$0.42"},
 		{name: "nothing used", expected: "$0.00"},
+		{name: "under half a cent", parts: sharedmappers.CostParts{KnownUSD: 0.0049}, expected: "<$0.01"},
+		{name: "half a cent", parts: sharedmappers.CostParts{KnownUSD: 0.0051}, expected: "$0.01"},
+		{name: "estimate under half a cent", parts: sharedmappers.CostParts{KnownUSD: 0.0001, IsEstimate: true}, expected: "<$0.01 (estimate)"},
 		{name: "all unknown", parts: sharedmappers.CostParts{UnknownTokens: 2000}, expected: "unknown (2000 tokens)"},
 		{name: "both", parts: sharedmappers.CostParts{KnownUSD: 0.42, UnknownTokens: 2000}, expected: "$0.42 + unknown (2000 tokens)"},
 		{name: "unknown without a counted token", parts: sharedmappers.CostParts{HasUnknown: true}, expected: "unknown"},

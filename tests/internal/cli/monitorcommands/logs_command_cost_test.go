@@ -46,3 +46,16 @@ func TestLogsCommandMarksAPricedSpanAsAnEstimate(t *testing.T) {
 		})
 	}
 }
+
+// V03: a very small span is not shown as $0.0000.
+func TestLogsCommandNeverShowsASmallSpanAsZero(t *testing.T) {
+	runLog := deployCommandRunLog()
+	runLog.Spans[0].CostUSD = 0.00004
+	runLog.Spans[0].CostSource = types.CostSourceOpenRouterListPrice
+
+	result := clitest.RunCommand(t, monitorcommands.NewLogsCommand(&deployCommandFakeRunQueryService{runLog: runLog}), "", deployCommandRunID)
+
+	if !strings.Contains(result.Stdout, "draft ok 1840ms <$0.0001 (estimate)\n") {
+		t.Errorf("expected <$0.0001, got\n%s", result.Stdout)
+	}
+}

@@ -177,6 +177,6 @@ export function modelCallMessages(call: FakeModelCall): Record<string, unknown>[
   }
   return [
     { type: "stream_event", parent_tool_use_id: null, event: { type: "message_start", message: { id: call.id, usage: { input_tokens: 0, output_tokens: 0 } } } },
-    { type: "stream_event", parent_tool_use_id: null, event: { type: "message_delta", delta: { stop_reason: "end_turn" }, usage: finalUsage } },
+    { type: "stream_event", parent_tool_use_id: null, event: { type: "message_delta", delta: { stop_reason: "tool_use" }, usage: finalUsage } },
   ];
 }

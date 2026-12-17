@@ -114,6 +114,7 @@ function modelUsageFromSessionModels(sessionModels: Record<string, unknown>[]): 
       inputTokens: sessionModel.input_tokens,
       outputTokens: sessionModel.output_tokens,
       thinkingTokens: sessionModel.thinking_tokens,
+      webSearchRequests: sessionModel.web_search_requests,
       cacheReadInputTokens: sessionModel.cache_read_tokens,
       cacheCreationInputTokens: sessionModel.cache_write_tokens,
     };

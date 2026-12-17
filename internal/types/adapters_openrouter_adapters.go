@@ -40,7 +40,9 @@ type ModelListPrice struct {
 	OutputPerMillionUSD     float64 `json:"output_per_million_usd"`
 	CacheReadPerMillionUSD  float64 `json:"cache_read_per_million_usd"`
 	CacheWritePerMillionUSD float64 `json:"cache_write_per_million_usd"`
-	Source                  string  `json:"source"` // CostSourceOpenRouterListPrice or CostSourceClaudeListPrice
+	// WebSearchUSD is the fee of one web search with the model's own search, or 0 when the list names none.
+	WebSearchUSD float64 `json:"web_search_usd,omitempty"`
+	Source       string  `json:"source"` // CostSourceOpenRouterListPrice or CostSourceClaudeListPrice
 }
 
 // ChatMessage is one message of the conversation, in the chat API's shape.

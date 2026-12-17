@@ -261,7 +261,7 @@ func CheckLLMCost(monthToDateUSD float64, budgetUSD float64, now time.Time, thre
 	check.Threshold = fmt.Sprintf("<= $%.2f", budgetUSD)
 
 	projectedUSD := monthToDateUSD * monitorProjectionMonthHours / monitorHoursElapsedInMonth(now)
-	check.Value = fmt.Sprintf("$%.2f of $%.2f (projected $%.2f)", monthToDateUSD, budgetUSD, projectedUSD)
+	check.Value = fmt.Sprintf("%s of $%.2f (projected %s)", sharedmappers.DollarText(monthToDateUSD), budgetUSD, sharedmappers.DollarText(projectedUSD))
 	switch {
 	case monthToDateUSD > budgetUSD+monitorFloatTolerance:
 		check.Status = monitormodels.MonitorStatusTripped

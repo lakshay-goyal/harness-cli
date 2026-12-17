@@ -52,3 +52,16 @@ def test_odd_numbers_are_zero_and_odd_entries_are_skipped():
         {"model": "model-a", "input_tokens": 0, "output_tokens": 0, "thinking_tokens": 0,
          "cache_read_tokens": 0, "cache_write_tokens": 0},
     ]
+
+
+def test_the_web_searches_of_a_model_are_passed_on():
+    """V01: OpenRouter charges a fee for each search. A count that is missing, 0 or odd is left out."""
+    tokens = {"inputTokens": 5, "outputTokens": 1}
+    usage = usage_of({
+        "model-a": {**tokens, "webSearchRequests": 2},
+        "model-b": {**tokens, "webSearchRequests": 0},
+        "model-c": tokens,
+        "model-d": {**tokens, "webSearchRequests": "3"},
+    })
+
+    assert [session_model.get("web_search_requests") for session_model in usage["session_models"]] == [2, None, None, None]

@@ -78,6 +78,8 @@ type SessionRecord struct {
 	// subtracts them, because the Agent SDK reports totals of the whole session.
 	SessionModels  []SessionModelUsage `json:"session_models,omitempty"`
 	SessionCostUSD float64             `json:"session_cost_usd,omitempty"`
-	CreatedAt      time.Time           `json:"created_at"`
-	UpdatedAt      time.Time           `json:"updated_at"`
+	// SessionCostSource says where SessionCostUSD comes from; blank in the record of an older Forge.
+	SessionCostSource string    `json:"session_cost_source,omitempty"`
+	CreatedAt         time.Time `json:"created_at"`
+	UpdatedAt         time.Time `json:"updated_at"`
 }
