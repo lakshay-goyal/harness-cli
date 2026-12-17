@@ -137,9 +137,9 @@ func liveEventsCheckJudgeCalls(t *testing.T, events []types.Event) {
 			t.Errorf("event %d: an unknown cost must be null, got 0", event.Seq)
 		}
 	}
-	for _, role := range []string{types.ModelRoleQuoteVerifier, types.ModelRoleSpecReview} {
+	for _, role := range []string{types.ModelRoleQuoteVerifier, types.ModelRoleSpecReview, types.ModelRoleInterviewer, types.ModelRoleGapAnalysis} {
 		if !rolesSeen[role] {
-			t.Errorf("expected a model_call of the judge role %q, got roles %v", role, rolesSeen)
+			t.Errorf("expected a model_call of the role %q, got roles %v", role, rolesSeen)
 		}
 	}
 }

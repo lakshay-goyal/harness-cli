@@ -1450,6 +1450,7 @@ func addAdoptService(application *App, builtRepositories RepositorySet, forgeFil
 		EventSink: application.EventLogService, SecretScanner: application.SecretScanner,
 		ProjectFileStore: application.ProjectFileStore, ForgeFileStore: forgeFileStore,
 		N8nNodeTypesJSON: assets.N8nNodeTypesJSON, Logger: application.Logger,
+		CurrentTime: application.CurrentTime,
 	})
 	if err != nil {
 		return sharederrors.NewErrBuildingApplication(adoptPart, err)

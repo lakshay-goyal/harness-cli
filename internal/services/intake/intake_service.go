@@ -828,7 +828,8 @@ func (service *intakeService) runInterviewerCall(ctx context.Context, task strin
 	request := service.buildInterviewerRequest(profile, systemPrompt, prompt, schemaJSON, runIdentifier, tokensLeft)
 	callContext, cancelCall := context.WithTimeout(ctx, service.interviewerCallTimeout())
 	defer cancelCall()
-	result, runError := service.dependencies.CoreAdapter.Run(callContext, request, service.dependencies.EventSink)
+	result, runError := shared.RunHelperModel(callContext, service.dependencies.CoreAdapter, request, types.ModelRoleInterviewer,
+		service.dependencies.EventSink, service.currentTime)
 	progress.tokensUsed += result.Usage.InputTokens + result.Usage.OutputTokens
 	if err := isIntakeCancelled(ctx); err != nil {
 		return nil, false, err

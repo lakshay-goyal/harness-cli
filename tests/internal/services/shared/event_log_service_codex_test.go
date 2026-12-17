@@ -36,6 +36,38 @@ func TestEmitCountsTheTokensOfCodexCallsOnly(t *testing.T) {
 	}
 }
 
+// D97: a helper call of the core gives a run_finished and a model_call event. They describe the same call, so its cost
+// and its tokens are counted once, from run_finished.
+func TestEmitCountsAHelperCallOfTheCoreOnce(t *testing.T) {
+	testCases := []struct {
+		name              string
+		usage             string
+		modelCallCost     string
+		wantCosts         []float64
+		wantUnknownTokens []int
+	}{
+		{"known cost", `{"model":"m","input_tokens":10,"output_tokens":5,"cost_usd":0.5,"cost_source":"openrouter_cost"}`, `0.5`, []float64{0.5}, nil},
+		{"unknown cost", `{"model":"m","input_tokens":10,"output_tokens":5,"cost_usd":0,"cost_source":"unknown","unknown_cost_tokens":15}`, `null`, nil, []int{15}},
+	}
+	for _, testCase := range testCases {
+		t.Run(testCase.name, func(t *testing.T) {
+			recorder := &testutil.RecordingBuildCostRecorder{}
+			service := newEventLogServiceWithRecorder(storage.NewMemoryFileStore(), recorder)
+
+			emitOfType(t, service, testRunID, eventadapters.EventTypeRunFinished, `{"session_id":"s","stop_reason":"completed","usage":`+testCase.usage+`}`)
+			emitOfType(t, service, testRunID, eventadapters.EventTypeModelCall,
+				`{"role":"interviewer","provider":"core","input_tokens":10,"output_tokens":5,"cost_usd":`+testCase.modelCallCost+`}`)
+
+			if !slices.Equal(recorder.AddedCostsUSD, testCase.wantCosts) || !slices.Equal(recorder.UnknownCostTokens, testCase.wantUnknownTokens) {
+				t.Errorf("expected costs %v and unknown tokens %v once, got %v and %v", testCase.wantCosts, testCase.wantUnknownTokens, recorder.AddedCostsUSD, recorder.UnknownCostTokens)
+			}
+			if len(recorder.CodexTokens) != 0 {
+				t.Errorf("a core call is no Codex call, got %v", recorder.CodexTokens)
+			}
+		})
+	}
+}
+
 // Feature 012 slice 2: an event another program recorded gets the next number, but never a second cost.
 func TestAppendEventNumbersTheEventWithoutCountingItsCost(t *testing.T) {
 	fileStore := storage.NewMemoryFileStore()

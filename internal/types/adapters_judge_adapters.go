@@ -40,4 +40,10 @@ const (
 	ModelRoleTrajectoryEval = "trajectory_eval"
 	ModelRoleHolisticJudge  = "holistic_judge"
 	ModelRoleMonitor        = "monitor"
+	ModelRoleInterviewer    = "interviewer"
+	ModelRoleGapAnalysis    = "gap_analysis"
+	ModelRoleClaimRecheck   = "claim_recheck"
+	ModelRoleAdoptInference = "adopt_inference"
+	ModelRoleChatSummary    = "chat_summary"
+	ModelRoleChatReflection = "chat_reflection"
 )

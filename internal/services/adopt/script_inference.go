@@ -168,7 +168,7 @@ func (service *AdoptServiceImpl) buildScriptRunRequest(profile sharedmodels.Agen
 
 // runScriptInference runs the core once. A cancel or a deadline becomes ErrAdoptCancelled (R23).
 func (service *AdoptServiceImpl) runScriptInference(ctx context.Context, request types.AgentRunRequest) (types.AgentRunResult, error) {
-	result, err := service.coreAdapter.Run(ctx, request, service.eventSink)
+	result, err := shared.RunHelperModel(ctx, service.coreAdapter, request, types.ModelRoleAdoptInference, service.eventSink, service.currentTime)
 	if err == nil {
 		return result, nil
 	}
