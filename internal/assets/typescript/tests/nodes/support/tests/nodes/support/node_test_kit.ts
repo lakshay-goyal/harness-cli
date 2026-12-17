@@ -291,13 +291,20 @@ export function sampleFromSchema(schema: Record<string, unknown> | undefined): u
   return sample;
 }
 
-// sampleText is the first enum value, else "sample" padded with x up to minLength and cut to maxLength.
+// sampleText is the first enum value, else a valid sample of its format, else "sample" within minLength and maxLength.
 function sampleText(schema: Record<string, unknown>): string {
   if (Array.isArray(schema.enum) && schema.enum.length > 0) {
     return String(schema.enum[0]);
   }
+  const format = typeof schema.format === "string" ? schema.format : undefined;
+  if (format !== undefined) {
+    const formatted = sampleFormattedText(format, schema);
+    if (formatted !== undefined) {
+      return formatted;
+    }
+  }
   let text = "sample";
-  const minimumLength = typeof schema.minLength === "number" ? schema.minLength : 0;
+  const minimumLength = schemaMinimumLength(schema);
   while (text.length < minimumLength) {
     text = text + "x";
   }
@@ -305,6 +312,105 @@ function sampleText(schema: Record<string, unknown>): string {
     text = text.slice(0, schema.maxLength);
   }
   return text;
+}
+
+// schemaMinimumLength is the schema's minLength, or 0 when absent.
+function schemaMinimumLength(schema: Record<string, unknown>): number {
+  return typeof schema.minLength === "number" ? schema.minLength : 0;
+}
+
+// schemaMaximumLength is the schema's maxLength, or the fallback when absent.
+function schemaMaximumLength(schema: Record<string, unknown>, fallback: number): number {
+  return typeof schema.maxLength === "number" ? schema.maxLength : fallback;
+}
+
+// clampLength keeps a preferred string length inside minLength and maxLength.
+function clampLength(schema: Record<string, unknown>, preferred: number): number {
+  const maximum = schemaMaximumLength(schema, Number.POSITIVE_INFINITY);
+  return Math.min(Math.max(preferred, schemaMinimumLength(schema)), maximum);
+}
+
+// sampleFormattedText returns one fixed valid value for a format, or undefined for an unknown format.
+function sampleFormattedText(format: string, schema: Record<string, unknown>): string | undefined {
+  if (format === "date") {
+    return "2026-01-15";
+  }
+  if (format === "date-time") {
+    return dateTimeText("2026-01-15T09:30:00", schema, undefined);
+  }
+  if (format === "uri") {
+    return uriText(clampLength(schema, 28), undefined);
+  }
+  if (format === "email") {
+    return emailText(clampLength(schema, 16), undefined);
+  }
+  return undefined;
+}
+
+// dateTimeText builds an RFC 3339 date-time from prefix (YYYY-MM-DDTHH:MM:SS) with a length inside the bounds.
+function dateTimeText(prefix: string, schema: Record<string, unknown>, random: (() => number) | undefined): string {
+  let targetLength = random === undefined ? Math.max(20, schemaMinimumLength(schema)) : randomLengthWithinBounds(schema, random, 20);
+  if (targetLength === 21) {
+    targetLength = 22;
+  }
+  const maximum = schemaMaximumLength(schema, targetLength);
+  if (targetLength > maximum) {
+    targetLength = 20;
+  }
+  if (targetLength === 20) {
+    return `${prefix}Z`;
+  }
+  let fraction = "";
+  for (let index = 0; index < targetLength - 21; index += 1) {
+    fraction = fraction + (random === undefined ? "0" : String(randomWholeNumber(0, 9, random)));
+  }
+  return `${prefix}.${fraction}Z`;
+}
+
+// uriText builds a valid https URL of exactly length characters (or the shortest valid URL when length is too small).
+function uriText(length: number, random: (() => number) | undefined): string {
+  const scheme = "https://";
+  if (length <= scheme.length + 1) {
+    return `${scheme}a`;
+  }
+  const host = "example";
+  if (length <= scheme.length + host.length) {
+    return scheme + "a".repeat(length - scheme.length);
+  }
+  let text = `${scheme}${host}`;
+  let rest = length - text.length;
+  if (rest === 0) {
+    return text;
+  }
+  text = `${text}/`;
+  rest -= 1;
+  for (let index = 0; index < rest; index += 1) {
+    text = text + formatCharacter(random);
+  }
+  return text;
+}
+
+// emailText builds a valid email address of exactly length characters (or a@b.co when length is too small).
+function emailText(length: number, random: (() => number) | undefined): string {
+  const domain = length >= 13 ? "@example.com" : "@b.co";
+  const localLength = length - domain.length;
+  if (localLength < 1) {
+    return "a@b.co";
+  }
+  let local = "";
+  for (let index = 0; index < localLength; index += 1) {
+    local = local + formatCharacter(random);
+  }
+  return local + domain;
+}
+
+// formatCharacter returns a lowercase letter or digit for a formatted URI path or email local part.
+function formatCharacter(random: (() => number) | undefined): string {
+  if (random === undefined) {
+    return "a";
+  }
+  const characters = "abcdefghijklmnopqrstuvwxyz0123456789";
+  return characters[randomWholeNumber(0, characters.length - 1, random)];
 }
 
 // propertySchemas returns the properties of an object schema ({} when it has none).
@@ -353,20 +459,65 @@ function randomWholeNumber(lowest: number, highest: number, random: () => number
   return lowest + Math.floor(random() * (highest - lowest + 1));
 }
 
-// randomText picks an enum value, or builds 0–40 characters within minLength and maxLength.
+// randomText picks an enum value, a random valid format value, or 0–40 characters within minLength and maxLength.
 function randomText(schema: Record<string, unknown>, random: () => number): string {
   if (Array.isArray(schema.enum) && schema.enum.length > 0) {
     return String(schema.enum[randomWholeNumber(0, schema.enum.length - 1, random)]);
   }
-  const minimumLength = typeof schema.minLength === "number" ? schema.minLength : 0;
-  const maximumLength = typeof schema.maxLength === "number" ? schema.maxLength : randomTextMaximumLength;
-  const longestLength = Math.max(minimumLength, Math.min(maximumLength, randomTextMaximumLength));
-  const length = randomWholeNumber(minimumLength, longestLength, random);
+  const format = typeof schema.format === "string" ? schema.format : undefined;
+  if (format !== undefined) {
+    const formatted = randomFormattedText(format, schema, random);
+    if (formatted !== undefined) {
+      return formatted;
+    }
+  }
+  const length = randomLengthWithinBounds(schema, random, 0);
   let text = "";
   for (let index = 0; index < length; index += 1) {
     text = text + randomCharacters[randomWholeNumber(0, randomCharacters.length - 1, random)];
   }
   return text;
+}
+
+// randomFormattedText returns a random valid value for a format, or undefined for an unknown format.
+function randomFormattedText(format: string, schema: Record<string, unknown>, random: () => number): string | undefined {
+  if (format === "date") {
+    return randomDateText(random);
+  }
+  if (format === "date-time") {
+    const time = `${twoDigit(randomWholeNumber(0, 23, random))}:${twoDigit(randomWholeNumber(0, 59, random))}:${twoDigit(randomWholeNumber(0, 59, random))}`;
+    return dateTimeText(`${randomDateText(random)}T${time}`, schema, random);
+  }
+  if (format === "uri") {
+    return uriText(randomLengthWithinBounds(schema, random, 9), random);
+  }
+  if (format === "email") {
+    return emailText(randomLengthWithinBounds(schema, random, 6), random);
+  }
+  return undefined;
+}
+
+// randomDateText returns a random real calendar date in YYYY-MM-DD form.
+function randomDateText(random: () => number): string {
+  const year = randomWholeNumber(2020, 2029, random);
+  const month = randomWholeNumber(1, 12, random);
+  const day = randomWholeNumber(1, 28, random);
+  return `${year}-${twoDigit(month)}-${twoDigit(day)}`;
+}
+
+// twoDigit pads a number under 100 to two digits.
+function twoDigit(value: number): string {
+  return String(value).padStart(2, "0");
+}
+
+// randomLengthWithinBounds picks a random string length inside minLength and maxLength, at least shortest.
+function randomLengthWithinBounds(schema: Record<string, unknown>, random: () => number, shortest: number): number {
+  const minimum = Math.max(schemaMinimumLength(schema), shortest);
+  const maximum = schemaMaximumLength(schema, Math.max(minimum, randomTextMaximumLength));
+  if (maximum < minimum) {
+    return shortest;
+  }
+  return randomWholeNumber(minimum, maximum, random);
 }
 
 // randomArray returns 0–5 random items of the item schema.
