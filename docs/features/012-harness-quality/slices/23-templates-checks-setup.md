@@ -1,6 +1,6 @@
 # Slice 23: templates, three check levels, SETUP.md, other blocks
 
-Ledger: S01-115, 137, 140; S02-007, 008, 011, 012, 021, 023, 025, 030, 031, 032, 064 to 067, 069, 071, 072, 074, 075, 080 to 086, 091, 092, 094, 095, 101, 102, 103, 104, 106.
+Ledger: S01-115, 137, 140; S02-007, 008, 011, 012, 021, 023, 025, 030, 031, 032, 064 to 067, 069, 071, 072, 074, 075, 080 to 082, 084 to 086, 091, 092, 094, 095, 101, 102, 103, 104, 106.
 Spec: S02 steps 6 to 8 and rest of steps 2-3; S01 final coverage. Depends on slices 16 (blocks/writers), 17 (direct Node/Python), 18 (proof), 19-22 (four frameworks).
 
 ## Facts
