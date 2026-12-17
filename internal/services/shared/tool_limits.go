@@ -205,8 +205,14 @@ func NewTaskToolBudget(options TaskBudgetOptions) *ToolBudget {
 		Role: options.Role, Question: options.Question, MaxCallsByTool: maxCallsByTool,
 		MaxWebCalls: limits.MaxWebCalls, MaxRounds: limits.MaxRounds, MaxToolCalls: limits.MaxToolCalls,
 		SharedWeb: options.SharedWeb, WebCallsZero: isResearchTask(options.Task) && limits.MaxWebCalls == 0,
-		InitialState: options.InitialState,
+		ToolCallsZero: limits.MaxToolCalls == 0 && taskHasToolDefaults(options.Task),
+		InitialState:  options.InitialState,
 	})
+}
+
+// taskHasToolDefaults reports whether a task normally allows tool calls, so an explicit 0 closes them.
+func taskHasToolDefaults(task string) bool {
+	return isResearchTask(task) || task == TaskBuilderRepair
 }
 
 // TaskPolicyOptions applies the task tool list, the rounds + 2 max_turns and the tool budget to a request.

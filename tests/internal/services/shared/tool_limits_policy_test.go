@@ -212,6 +212,32 @@ func TestProfileExplicitZeroAndDeepResearchLowering(t *testing.T) {
 			t.Errorf("expected missing max_tool_calls to use default 4, got %+v", limits)
 		}
 	})
+	t.Run("explicit zero research tool calls refuses web", func(t *testing.T) {
+		zeroed := replaceProfileLine(validResearcherProfileYAML, "max_tool_calls", "max_tool_calls: 0")
+		zeroed = replaceProfileLine(zeroed, "max_web_calls", "max_web_calls: 3")
+		service := newTestProfileService(writeOverrideFilesForTest(t, map[string]string{"researcher.yaml": zeroed}))
+		profile, err := service.GetProfile(sharedmodels.ProfileResearcher)
+		if err != nil {
+			t.Fatalf("expected explicit zero tool calls profile to load, got %v", err)
+		}
+		limits := shared.EffectiveTaskLimits(shared.TaskResearchWithoutOfficialLink, *profile, false)
+		if limits.MaxToolCalls != 0 || limits.MaxWebCalls != 3 {
+			t.Errorf("expected explicit max_tool_calls 0 with web 3, got %+v", limits)
+		}
+		budget := shared.NewTaskToolBudget(shared.TaskBudgetOptions{Task: shared.TaskResearchWithoutOfficialLink, Role: sharedmodels.ProfileResearcher,
+			Profile: *profile, SharedWeb: shared.NewResearchWebLimiter(6, false)})
+		for _, call := range []struct {
+			tool  string
+			input string
+		}{{"WebSearch", `{"query":"crewai tokens"}`}, {"WebFetch", `{"url":"https://example.com/a"}`}} {
+			if decision, _ := budget.CheckCall(call.tool, json.RawMessage(call.input)); decision.Allow {
+				t.Errorf("expected explicit max_tool_calls 0 to refuse %s, got %+v", call.tool, decision)
+			}
+		}
+		if stats := budget.Stats(); stats.TotalToolCalls != 0 || stats.Used != 0 || stats.WebCalls != 0 {
+			t.Errorf("expected no tool call consumed with explicit max_tool_calls 0, got %+v", stats)
+		}
+	})
 	t.Run("explicit web zero lowers research", func(t *testing.T) {
 		zeroed := replaceProfileLine(validResearcherProfileYAML, "max_web_calls", "max_web_calls: 0")
 		service := newTestProfileService(writeOverrideFilesForTest(t, map[string]string{"researcher.yaml": zeroed}))
