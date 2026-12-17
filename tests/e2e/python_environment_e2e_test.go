@@ -122,7 +122,8 @@ func pythonBuildScript(t *testing.T) string {
 }
 
 // pythonHoldInstallFile in exports/<framework> keeps a fake install busy, so a test can look at the product meanwhile.
-const pythonHoldInstallFile = "hold-install"
+// It sits inside .crewai, which update workspaces do not copy, so only the live install waits on it.
+const pythonHoldInstallFile = ".crewai/hold-install"
 
 // pythonFakeInstaller puts a python3.12 on a new PATH folder that makes a "virtual environment" without a network: its
 // `pip install` copies empty packages with the pinned versions into .venv/packages, where a test can break them. It waits
@@ -141,13 +142,49 @@ func pythonFakeInstaller(t *testing.T) string {
 	}
 	packages := t.TempDir()
 	for path, content := range map[string]string{
-		"crewai/__init__.py":                "",
+		"crewai/__init__.py": `import types
+
+class BaseLLM:
+    def __init__(self, **settings):
+        self.settings = settings
+        self.usage = {"prompt_tokens": 0, "completion_tokens": 0, "total_tokens": 0}
+    def _track_token_usage_internal(self, usage):
+        for name in self.usage:
+            self.usage[name] += int(usage.get(name, 0) or 0)
+    def get_token_usage_summary(self):
+        return types.SimpleNamespace(**self.usage)
+    def call(self, messages, tools=None, callbacks=None, available_functions=None, from_task=None, from_agent=None, response_model=None):
+        self._track_token_usage_internal({"prompt_tokens": 1, "completion_tokens": 1, "total_tokens": 2})
+        return "fake model answer"
+
+class Agent:
+    def __init__(self, **settings):
+        self.__dict__.update(settings)
+
+class Task:
+    def __init__(self, **settings):
+        self.__dict__.update(settings)
+
+class Crew:
+    def __init__(self, **settings):
+        self.tasks = settings.get("tasks", [])
+    def kickoff(self):
+        raws = []
+        for task in self.tasks:
+            raws.append(str(task.agent.llm.call(messages=[{"role": "user", "content": task.description}])))
+        usage = types.SimpleNamespace(prompt_tokens=1, completion_tokens=1, total_tokens=2)
+        return types.SimpleNamespace(raw=raws[-1] if raws else "", tasks_output=[types.SimpleNamespace(raw=raw) for raw in raws], token_usage=usage)
+
+def LLM(**settings):
+    return BaseLLM(**settings)
+`,
 		"crewai-1.15.52.dist-info/METADATA": "Metadata-Version: 2.1\nName: crewai\nVersion: 1.15.52\n",
 		"mcp-1.30.0.dist-info/METADATA":     "Metadata-Version: 2.1\nName: mcp\nVersion: 1.30.0\n",
 		"mcp/__init__.py":                   "",
 		"mcp/client/__init__.py":            "",
 		"mcp/client/stdio.py":               "",
 		"openai-2.0.0.dist-info/METADATA":   "Metadata-Version: 2.1\nName: openai\nVersion: 2.0.0\n", // an AI step loads it late
+		"openai/__init__.py":                "",
 	} {
 		fullPath := filepath.Join(packages, path)
 		if err := os.MkdirAll(filepath.Dir(fullPath), 0o755); err != nil {
@@ -172,7 +209,7 @@ esac`)
 	pythonFakeProgram(t, fakeBin, "python3.12", `if [ "$1" = "--version" ]; then echo "Python 3.12.4"; exit 0; fi
 if [ "$1" = "-m" ] && [ "$2" = "venv" ]; then
 for last in "$@"; do :; done
-/bin/rm -rf "$last"; /bin/mkdir -p "$last/bin" && /bin/cp "`+environmentPython+`" "$last/bin/python"; exit 0
+/bin/rm -rf "$last"; /bin/mkdir -p "$last/bin" && /bin/cp "`+environmentPython+`" "$last/bin/python" && printf 'home = /usr/bin\nversion = 3.12.4\n' > "$last/pyvenv.cfg"; exit 0
 fi
 exit 1`)
 	for name, target := range map[string]string{"python3": realPython, "node": nodeProgram} {

@@ -224,13 +224,14 @@ func (service *compileService) CheckSpecForFramework(framework string, spec *des
 	if err != nil {
 		return nil, err
 	}
-	// 2. The build checks the shared spec rules before any target runs. TypeScript and plain Python targets also
-	//    include these shared checks; direct n8n gets them here without the TypeScript block/language rules.
+	// 2. The build checks the shared spec rules before any target runs. TypeScript, plain Python and CrewAI
+	//    targets are built directly; direct n8n gets the shared checks here without the TypeScript block/language
+	//    rules. The other frameworks still take the TypeScript-first path.
 	sharedProblems := definitions.ProblemsOf(definitions.FindUnsupportedParts(spec, intent))
 	problems := appendNewProblems(service.findSpecRuleProblems(spec), sharedProblems)
 	problems = appendNewProblems(problems, frameworkTarget.CheckSpec(spec, intent))
-	if frameworkTarget.Name() == buildmodels.CompileTargetTypeScript || frameworkTarget.Name() == intakemodels.FrameworkPython {
-		// TypeScript and plain Python are built directly, without a TypeScript intermediate.
+	if isBuiltDirectly(frameworkTarget.Name()) {
+		// TypeScript, plain Python and CrewAI are built directly, without a TypeScript intermediate.
 		return problems, nil
 	}
 	if frameworkTarget.Name() == intakemodels.FrameworkN8n {
@@ -244,6 +245,12 @@ func (service *compileService) CheckSpecForFramework(framework string, spec *des
 		return nil, err
 	}
 	return appendNewProblems(problems, typeScriptTarget.CheckSpec(spec, intent)), nil
+}
+
+// isBuiltDirectly reports whether a framework's build strategy no longer uses the TypeScript intermediate.
+func isBuiltDirectly(framework string) bool {
+	return framework == buildmodels.CompileTargetTypeScript || framework == intakemodels.FrameworkPython ||
+		framework == intakemodels.FrameworkCrewAI
 }
 
 // appendNewProblems adds the problems whose path is not in the list yet, so one wrong part is reported once. A warning

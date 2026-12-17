@@ -377,7 +377,7 @@ func (core *buildServiceFakeCoreAdapter) Run(ctx context.Context, request types.
 	if ctx.Err() != nil {
 		return types.AgentRunResult{}, ctx.Err()
 	}
-	answer := core.nextAnswer(nodeID)
+	answer := core.nextAnswer(nodeID, request)
 	if answer.cancelFirst && core.cancel != nil {
 		core.cancel()
 	}
@@ -391,19 +391,41 @@ func (core *buildServiceFakeCoreAdapter) Run(ctx context.Context, request types.
 	return result, answer.err
 }
 
-// nextAnswer pops the node's next scripted answer, or returns a valid one.
-func (core *buildServiceFakeCoreAdapter) nextAnswer(nodeID string) buildServiceCoreAnswer {
+// nextAnswer pops the node's next scripted answer, or returns a valid one in the language the request asks for.
+func (core *buildServiceFakeCoreAdapter) nextAnswer(nodeID string, request types.AgentRunRequest) buildServiceCoreAnswer {
 	queue := core.answersByNode[nodeID]
 	if len(queue) > 0 {
 		core.answersByNode[nodeID] = queue[1:]
 		return queue[0]
 	}
+	answer := buildServiceValidAnswer(core.t, nodeID, core.kindsByNode[nodeID])
+	if string(request.OutputSchemaJSON) == string(assets.PythonBodySchemaJSON) {
+		answer = buildServiceValidPythonAnswer(core.t, nodeID, core.kindsByNode[nodeID])
+	}
 	return buildServiceCoreAnswer{
-		structuredOutput: buildServiceValidAnswer(core.t, nodeID, core.kindsByNode[nodeID]),
+		structuredOutput: answer,
 		stopReason:       coreadapters.StopReasonCompleted,
 		costUSD:          core.defaultCosts[nodeID],
 		costSource:       core.costSource,
 	}
+}
+
+// buildServiceValidPythonAnswer is a valid python_body answer for a node of the given kind.
+func buildServiceValidPythonAnswer(t *testing.T, nodeID string, kind string) json.RawMessage {
+	t.Helper()
+	body := "def body(inputs, context):\n    return inputs\n"
+	if kind == designmodels.NodeKindLLM {
+		body = "def build_prompt(prompt_text, inputs):\n    return prompt_text\n"
+	}
+	promptText := ""
+	if kind == designmodels.NodeKindLLM {
+		promptText = buildServiceValidPrompt
+	}
+	encoded, err := json.Marshal(map[string]string{"node_id": nodeID, "body_py": body, "prompt_md": promptText, "notes": ""})
+	if err != nil {
+		t.Fatalf("could not encode the python answer: %v", err)
+	}
+	return encoded
 }
 
 // Fork is not used by the build.

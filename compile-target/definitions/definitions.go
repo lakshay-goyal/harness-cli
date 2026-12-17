@@ -112,6 +112,9 @@ type typeScriptNodeDefinition struct {
 	Retry               typeScriptRetryPolicy             `json:"retry"`
 	TimeoutMilliseconds int64                             `json:"timeout_ms,omitempty"`
 	Model               string                            `json:"model,omitempty"`
+	Role                string                            `json:"role,omitempty"`
+	Goal                string                            `json:"goal,omitempty"`
+	Backstory           string                            `json:"backstory,omitempty"`
 	PromptFile          string                            `json:"prompt_file,omitempty"`
 	OutputSchema        string                            `json:"output_schema,omitempty"`
 	Human               *typeScriptHumanGate              `json:"human,omitempty"`
@@ -178,6 +181,9 @@ func buildNodeDefinition(spec *designmodels.WorkflowSpec, node designmodels.Spec
 		Effects:      TextOrDefault(node.Effects, designmodels.NodeEffectNone),
 		Replay:       TextOrDefault(node.Replay, designmodels.NodeReplayUnsafe),
 		Model:        node.Model,
+		Role:         node.Role,
+		Goal:         node.Goal,
+		Backstory:    node.Backstory,
 		PromptFile:   promptFileFor(node),
 		OutputSchema: node.Out.Schema,
 		Tools:        node.Tools,

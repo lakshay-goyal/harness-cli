@@ -44,7 +44,7 @@ func (service *buildService) runWholeWorkflowSample(ctx context.Context, run *bu
 	}
 	if program.Runtime == shared.RuntimePython {
 		request.Program = run.productPythonProgram
-		request.Environment = service.pythonBuildEnvironment()
+		request.Environment = service.pythonBuildEnvironment(productFramework)
 	}
 	return sampleRunResult(ctx, runner, request, stage)
 }

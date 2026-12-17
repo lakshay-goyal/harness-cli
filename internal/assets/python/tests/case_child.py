@@ -73,6 +73,61 @@ class FakeStateGraph:
         raise RuntimeError("recursion limit")
 
 
+class FakeUsage:
+    def __init__(self):
+        self.prompt_tokens = 1
+        self.completion_tokens = 1
+        self.total_tokens = 2
+
+
+class FakeCrewAiBaseLLM:
+    def __init__(self, **settings):
+        self.settings = settings
+
+    def _track_token_usage_internal(self, usage):
+        self.usage = usage
+
+
+class FakeCrewAiAgent:
+    def __init__(self, **settings):
+        self.__dict__.update(settings)
+
+
+class FakeCrewAiTask:
+    def __init__(self, **settings):
+        self.__dict__.update(settings)
+        self.agent = settings.get("agent")
+        self.name = settings.get("name")
+        self.description = settings.get("description", "")
+
+
+class FakeCrewAiCrew:
+    def __init__(self, **settings):
+        self.agents = settings.get("agents", [])
+        self.tasks = settings.get("tasks", [])
+
+    def kickoff(self):
+        raws = []
+        for task in self.tasks:
+            text = task.agent.llm.call(messages=[{"role": "user", "content": task.description}])
+            raws.append(str(text))
+        return types.SimpleNamespace(
+            raw=raws[-1] if raws else "",
+            tasks_output=[types.SimpleNamespace(raw=raw) for raw in raws],
+            token_usage=FakeUsage(),
+        )
+
+
+def fake_crewai_module():
+    return types.SimpleNamespace(
+        BaseLLM=FakeCrewAiBaseLLM,
+        LLM=lambda **settings: types.SimpleNamespace(settings=settings),
+        Agent=FakeCrewAiAgent,
+        Task=FakeCrewAiTask,
+        Crew=FakeCrewAiCrew,
+    )
+
+
 def load_orchestrator(framework):
     if RENDERED_PRODUCT:
         path = pathlib.Path(RENDERED_PRODUCT) / "orchestrator.py"
@@ -83,6 +138,8 @@ def load_orchestrator(framework):
     specification.loader.exec_module(module)
     if framework != "python":
         module.framework_available = lambda: True
+    if framework == "crewai":
+        module._import_crewai = fake_crewai_module
     if framework == "langgraph":
         module._import_graph_module = lambda: types.SimpleNamespace(StateGraph=FakeStateGraph, START="__start__", END="__end__")
     return module

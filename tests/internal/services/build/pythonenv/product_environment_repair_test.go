@@ -24,18 +24,16 @@ func newNoticeOnlyFixture(t *testing.T, hasUv bool) (*environmentFixture, types.
 	if hasUv {
 		fixture.runner.Paths["uv"] = "/usr/bin/uv"
 	}
-	isMissing := true
+	removePackageFile(t, fixture.projectStore, "exports/crewai/.venv/packages/mcp-1.30.0.dist-info/METADATA")
+	removePackageFile(t, fixture.projectStore, "exports/crewai/.venv/packages/mcp/__init__.py")
+	removePackageFile(t, fixture.projectStore, "exports/crewai/.venv/packages/mcp/client/__init__.py")
+	removePackageFile(t, fixture.projectStore, "exports/crewai/.venv/packages/mcp/client/stdio.py")
+	answer := fixture.runner.Handler
 	fixture.runner.Handler = func(request types.ProcessRequest) *testutil.FakeAnswer {
 		if installsPackages(request.Command) && !fixture.failInstall {
-			isMissing = false
+			writeInstalledPackageFiles(fixture.projectStore, "exports/crewai/.venv/packages", packageLinesOfCommand(request.Command))
 		}
-		if !isMissing || !isShortStart(request.Command) {
-			return fixture.answer(request)
-		}
-		if strings.Contains(strings.Join(request.Command, " "), " --notice=mcp") {
-			return &testutil.FakeAnswer{Result: types.ProcessResult{Stdout: []byte("Python 3.12.4\nnotice: mcp is not installed\n")}}
-		}
-		return &testutil.FakeAnswer{Result: types.ProcessResult{ExitCode: 3, Stdout: []byte("Python 3.12.4\n"), Stderr: []byte("mcp is not installed\n")}}
+		return answer(request)
 	}
 	return fixture, service
 }
@@ -112,6 +110,9 @@ func TestARepairedProductOfAnOlderForgeKeepsItsPackages(t *testing.T) {
 					t.Fatal(err)
 				}
 			}
+			if name == "the mark counts" {
+				writeInstalledPackageFiles(fixture.projectStore, "exports/crewai/.venv/packages", packageLinesOf(testCase.mark))
+			}
 			live := types.ProductEnvironmentRequest{Framework: "crewai", DeployedPython: fixture.venvPython()}
 
 			environment, err := service.CheckProductEnvironment(context.Background(), live)
@@ -120,6 +121,7 @@ func TestARepairedProductOfAnOlderForgeKeepsItsPackages(t *testing.T) {
 				t.Errorf("environment = %+v, err = %v", environment, err)
 			}
 			fixture.startProblem = "mcp is not installed"
+			removePackageFile(t, fixture.projectStore, "exports/crewai/.venv/packages/mcp/__init__.py")
 			_, _ = service.RepairProductEnvironment(context.Background(), "crewai", nil)
 			if line := strings.Join(fixture.installCommands()[0].Command, " "); !strings.HasSuffix(line, " "+testCase.wantPackages) {
 				t.Errorf("repaired with %q, want %s", line, testCase.wantPackages)

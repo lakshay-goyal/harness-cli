@@ -16,7 +16,7 @@ import urllib.error
 import urllib.parse
 import urllib.request
 
-from .errors import WorkflowError
+from .errors import MalformedResponseError, WorkflowError
 from .files import format_time, parse_time
 from .llm_client import LlmRequest
 from .trigger_window import build_trigger_output
@@ -670,8 +670,13 @@ def _run_text_write(settings, inputs, context, node_id):
         request.system = settings["system"]
     try:
         response = llm.complete(request)
+    except MalformedResponseError:
+        raise
     except Exception as cause:
         raise _error("llm_failed", node_id, f"model call failed: {cause}") from cause
+    parsed = getattr(response, "json", None) if not isinstance(response, str) else None
+    if isinstance(parsed, dict) and isinstance(parsed.get("text"), str):
+        return {"text": parsed["text"]}
     if isinstance(response, str):
         text = response
     else:

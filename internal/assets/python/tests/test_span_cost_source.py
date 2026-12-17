@@ -1,5 +1,7 @@
 """T8: a span says where its cost came from. A model call with 0 tokens is "unknown", never free."""
 
+import types
+
 import pytest
 
 from conftest import RUN_ID, FakeClock, FakeLlm, node, read_trace, write_project
@@ -55,6 +57,30 @@ def test_a_crewai_model_call_with_0_tokens_is_unknown_in_the_trace(tmp_path, mon
     assert spans["write_mail"]["model_calls"] == [{"model": "claude-haiku-5-5", "input_tokens": 0, "output_tokens": 0}]
     assert "model_calls" not in spans["tick"]
     assert "cost_source" not in spans["tick"]
+
+
+# Slice 20 decision: CrewAI results carry token_usage (prompt_tokens, completion_tokens, total_tokens). The orchestrator
+# reads it and the span records those tokens with cost_source "unknown" (D31); a result without usage stays 0/unknown.
+def test_a_crewai_model_call_reads_used_tokens_into_the_span(tmp_path, monkeypatch):
+    orchestrator = load_orchestrator("crewai")
+    usage = types.SimpleNamespace(prompt_tokens=7, completion_tokens=3, total_tokens=10)
+    crewai = FakeCrewAi(raw_output="Dear referrer", token_usage=usage)
+    monkeypatch.setattr(orchestrator, "framework_available", lambda: True)
+    monkeypatch.setattr(orchestrator, "_import_crewai", lambda: crewai)
+    stub = "def build_prompt(prompt_text, inputs):\n    return prompt_text\n"
+    nodes = [node("tick", "trigger"), node("write_mail", "llm", model="claude-haiku-5-5")]
+    project = write_project(tmp_path / "project", "crewai", nodes, [["tick", "write_mail"]], bodies={"write_mail": stub}, prompts={"write_mail": "Write it."})
+    state = tmp_path / "state"
+    state.mkdir()
+    (state / "credentials.json").write_text('{"schema_version": 1, "openrouter_api_key": "test-key"}')
+
+    summary = run_once(str(project), orchestrator, run_id=RUN_ID, environment={"FORGE_DIR": str(state)}, clock=FakeClock())
+
+    assert summary["status"] == "succeeded"
+    spans = {span["node_id"]: span for span in read_trace(state, RUN_ID)}
+    assert spans["write_mail"]["cost_source"] == "unknown"
+    assert spans["write_mail"]["tokens"] == 10
+    assert spans["write_mail"]["model_calls"] == [{"model": "claude-haiku-5-5", "input_tokens": 7, "output_tokens": 3}]
 
 
 class FailingLlm:

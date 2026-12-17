@@ -291,6 +291,39 @@ func (store *LocalFileStore) ListFiles(relativeDirectory string) ([]string, erro
 	return files, nil
 }
 
+// ListDirectories returns the folders directly inside a folder as root-relative paths, sorted.
+// Files and temporary files are skipped. A missing folder gives an empty list.
+func (store *LocalFileStore) ListDirectories(relativeDirectory string) ([]string, error) {
+	cleanDirectory := path.Clean(relativeDirectory)
+	fullDirectory := store.fullPath(cleanDirectory)
+
+	folderInfo, err := os.Stat(fullDirectory)
+	if errors.Is(err, fs.ErrNotExist) {
+		return []string{}, nil
+	}
+	if err != nil {
+		return nil, err
+	}
+	if !folderInfo.IsDir() {
+		return nil, ErrNotDirectory
+	}
+
+	entries, err := os.ReadDir(fullDirectory)
+	if err != nil {
+		return nil, err
+	}
+
+	directories := []string{}
+	for _, entry := range entries {
+		if !entry.IsDir() || IsTemporaryFileName(entry.Name()) {
+			continue
+		}
+		directories = append(directories, path.Join(cleanDirectory, entry.Name()))
+	}
+	sort.Strings(directories)
+	return directories, nil
+}
+
 // DeleteFile removes one file. A missing file is not an error; a folder is refused.
 // A symlink is removed itself, never its target, so it counts as a file here just as in ListFiles.
 func (store *LocalFileStore) DeleteFile(relativePath string) error {

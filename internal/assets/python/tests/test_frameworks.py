@@ -143,9 +143,10 @@ def test_a_missing_framework_fails_the_run_with_framework_not_installed(tmp_path
 class FakeCrewAi:
     """Enough of the crewai package to see what the orchestrator builds."""
 
-    def __init__(self, raw_output="", error=None):
+    def __init__(self, raw_output="", error=None, token_usage=None):
         self.raw_output = raw_output
         self.error = error
+        self.token_usage = token_usage
         self.built = {}
 
     def LLM(self, **settings):
@@ -167,7 +168,7 @@ class FakeCrewAi:
     def kickoff(self):
         if self.error is not None:
             raise self.error
-        return types.SimpleNamespace(raw=self.raw_output)
+        return types.SimpleNamespace(raw=self.raw_output, token_usage=self.token_usage)
 
 
 def test_crewai_runs_a_model_call_as_a_one_agent_crew_on_openrouter():
@@ -225,12 +226,13 @@ def test_crewai_llm_nodes_use_the_crew_client_built_from_the_saved_key(tmp_path,
 
 
 def test_crewai_keeps_its_own_files_inside_the_export(monkeypatch):
+    """D87: every run Forge starts puts CrewAI's own files inside the project, even when an old variable is set."""
     orchestrator = load_orchestrator("crewai")
     monkeypatch.setattr(orchestrator.importlib, "import_module", lambda name: types.ModuleType(name))
     monkeypatch.setenv("CREWAI_STORAGE_DIR", "/somewhere/else")
 
     orchestrator._import_crewai()
-    assert os.environ["CREWAI_STORAGE_DIR"] == "/somewhere/else"  # a folder the user picked stays
+    assert Path(os.environ["CREWAI_STORAGE_DIR"]) == Path(orchestrator.__file__).resolve().parent / ".crewai"
 
     monkeypatch.delenv("CREWAI_STORAGE_DIR")
     orchestrator._import_crewai()

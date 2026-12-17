@@ -41,6 +41,7 @@ class RunOptions:
     stub_outputs: object = None
     fetch_text: object = None
     resolve_host: object = None
+    framework_metrics: dict = None
 
 
 @dataclasses.dataclass
