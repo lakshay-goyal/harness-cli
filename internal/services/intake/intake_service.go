@@ -290,7 +290,7 @@ func (service *intakeService) saveAnswerChange(slot intakemodels.RecipeSlot, val
 		offerSavedAnswerAsDefault(slot, intakemodels.SavedAnswer{Values: values}, progress)
 		return service.dependencies.SavedAnswers.ForgetSlotAnswers([]string{slot.ID})
 	}
-	changed := intakemodels.SavedAnswer{Slot: slot.ID, Goal: goal, Question: slot.Question, Values: values}
+	changed := intakemodels.SavedAnswer{Slot: slot.ID, Goal: goal, Question: slot.Question, Values: normalizeScheduleValues(slot, values)}
 	return service.dependencies.SavedAnswers.RememberAnswer(changed)
 }
 
@@ -599,6 +599,7 @@ func intakeSlotsByID(states []intakemodels.SlotState) map[string]intakemodels.Re
 func (service *intakeService) askWithRetries(ctx context.Context, intent *intakemodels.IntentContract, slot intakemodels.RecipeSlot, question sharedmodels.Question, prompter types.Prompter, progress *intakeProgress) error {
 	progress.questionsAsked++
 	progress.askedAnyQuestion = true
+	question.Default = normalizeScheduleSlotValue(slot, question.Default)
 	slot.Default = question.Default
 	rejectionReason := ""
 	for attempt := 1; attempt <= maxAnswerAttempts; attempt++ {
@@ -608,6 +609,9 @@ func (service *intakeService) askWithRetries(ctx context.Context, intent *intake
 		answer, err := service.askOnce(question, prompter, progress)
 		if err != nil {
 			return err
+		}
+		if !answer.UsedDefault {
+			answer.Values = normalizeScheduleValues(slot, answer.Values)
 		}
 		if rejectionReason = service.checkSlotValue(slot.ID, intakeAnswerValues(question, answer)); rejectionReason != "" {
 			continue
@@ -647,8 +651,10 @@ func (service *intakeService) askSpecificityFollowUp(ctx context.Context, intent
 	if err != nil {
 		return err
 	}
-	values := intakeAnswerValues(followUp, answer)
+	values := normalizeScheduleValues(slot, intakeAnswerValues(followUp, answer))
 	answer.QuestionID = slot.ID
+	answer.UsedDefault = false
+	answer.Values = append([]string{}, values...)
 	if IsSpecificValue(slot.Specific, firstAnswerText(values)) {
 		if rejectionReason := service.applyAcceptedAnswer(intent, slot, answer); rejectionReason == "" {
 			return service.rememberSlotAnswer(intent, slot.ID, followUp, answer, progress)
@@ -721,6 +727,9 @@ func (service *intakeService) askOnce(question sharedmodels.Question, prompter t
 
 // acceptAnswer checks the value and writes it into the intent. It returns "" when accepted, else the reason.
 func (service *intakeService) acceptAnswer(intent *intakemodels.IntentContract, slot intakemodels.RecipeSlot, question sharedmodels.Question, answer sharedmodels.Answer) string {
+	if !answer.UsedDefault {
+		answer.Values = normalizeScheduleValues(slot, answer.Values)
+	}
 	values := intakeAnswerValues(question, answer)
 	if reason := service.checkSlotValue(slot.ID, values); reason != "" {
 		return reason
@@ -899,7 +908,7 @@ func (service *intakeService) applyPrefills(intent *intakemodels.IntentContract,
 			!service.isPrefillAllowed(slot.ID, prefill.Evidence, normalizedGoal, progress) {
 			continue
 		}
-		value := sanitizeIntakeModelText(prefill.Value)
+		value := normalizeScheduleSlotValue(slot, sanitizeIntakeModelText(prefill.Value))
 		if !service.isModelTextAcceptable(value) || service.checkSlotValue(slot.ID, []string{value}) != "" {
 			continue
 		}
@@ -1718,6 +1727,9 @@ func (service *intakeService) applyAnswersFileValues(intent *intakemodels.Intent
 		replayQuestion := sharedmodels.Question{ID: slot.ID, Slot: slot.ID, Default: slot.Default}
 		answer := sharedmodels.Answer{QuestionID: slot.ID, Values: values}
 		if rejection := service.acceptAnswer(intent, slot, replayQuestion, answer); rejection != "" {
+			if slot.Ask == SlotAskNever {
+				return intakeerrors.NewErrIntakeAnswerRejected(slot.ID, maxAnswerAttempts, rejection)
+			}
 			service.logger.Info("an answers file value no longer fits its slot; asking again", "slot", slot.ID)
 		}
 	}
