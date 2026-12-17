@@ -23,6 +23,8 @@ const (
 	packageFile          = "package.json"
 	typeScriptMainFile   = "src/main.ts"
 	agentSDKStepFile     = "src/agent.ts"
+	agentSDKMainFile     = "src/main.ts"
+	agentSDKLoaderFile   = "src/forge/sdk_loader.ts"
 	pythonOrchestrator   = "orchestrator.py"
 	pythonRequirements   = "requirements.txt"
 	n8nWorkflowFile      = "workflow.json"
@@ -39,6 +41,7 @@ var (
 	orchestratorFrameworkPattern = regexp.MustCompile(`(?m)^FRAMEWORK\s*=\s*["']([^"']*)["']`)
 	requirementNamePattern       = regexp.MustCompile(`^[A-Za-z0-9][A-Za-z0-9._-]*`)
 	blockCommentPattern          = regexp.MustCompile(`(?s)/\*.*?\*/`)
+	agentDefinitionPattern       = regexp.MustCompile(`(?m)^\s*export\s+const\s+definition\s*:\s*AgentDefinition\s*=`)
 )
 
 // FrameworkDetection is what DetectFramework found in one product folder.
@@ -157,10 +160,19 @@ func (product productFolder) failedAgentSDKConditions() []failedCondition {
 	if _, hasAgentSDK := product.packageDocument.Dependencies[agentSDKDependency]; !hasAgentSDK {
 		failed = append(failed, failedCondition{reason: packageFile + " has no dependency " + agentSDKDependency})
 	}
-	if !product.hasFile(agentSDKStepFile) {
+	switch {
+	case !product.hasFile(agentSDKStepFile):
 		failed = append(failed, failedCondition{reason: "no step uses the Agent SDK: " + agentSDKStepFile + " is missing"})
-	} else if !hasCodeLine(product.readText(agentSDKStepFile)) {
+	case !hasCodeLine(product.readText(agentSDKStepFile)):
 		failed = append(failed, failedCondition{reason: "no step uses the Agent SDK: " + agentSDKStepFile + " has no step code"})
+	case !agentDefinitionPattern.MatchString(blockCommentPattern.ReplaceAllString(product.readText(agentSDKStepFile), "")):
+		failed = append(failed, failedCondition{reason: "no step uses the Agent SDK: " + agentSDKStepFile + " has no agent definition"})
+	}
+	if !strings.Contains(product.readText(agentSDKMainFile), "runAgentOnce(") {
+		failed = append(failed, failedCondition{reason: "no step uses the Agent SDK: " + agentSDKMainFile + " does not run the agent"})
+	}
+	if !strings.Contains(product.readText(agentSDKLoaderFile), agentSDKDependency) {
+		failed = append(failed, failedCondition{reason: "no step uses the Agent SDK: " + agentSDKLoaderFile + " does not load " + agentSDKDependency})
 	}
 	return failed
 }

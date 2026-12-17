@@ -1132,6 +1132,7 @@ func addSimulationService(application *App, builtRepositories RepositorySet, pro
 		PhaseService: application.PhaseService, SpecService: application.SpecService,
 		IntentService: application.IntentService, SimulationRepository: builtRepositories.simulationRepository,
 		NodeRunner: application.NodeRunner, SecretEnvFileService: application.SecretEnvFileService,
+		FrameworkChangeService: application.FrameworkChangeService,
 	}, types.SimulationSettings{ProjectDirectory: projectDirectory, StateDirectory: forgeDirectory,
 		RandomSource: rand.Reader, NodeCommand: application.NodeConfig.Command}, application.Logger, application.CurrentTime)
 }

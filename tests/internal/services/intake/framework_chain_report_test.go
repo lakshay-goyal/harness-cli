@@ -4,7 +4,10 @@ import (
 	"strings"
 	"testing"
 
+	"harness_cli/internal/repositories/designrepositories"
+	"harness_cli/internal/repositories/sharedrepositories"
 	intake "harness_cli/internal/services/intake"
+	"harness_cli/internal/testutil"
 	"harness_cli/internal/types"
 )
 
@@ -137,5 +140,29 @@ func TestTheStatusLineShowsTheSignedAndTheSavedFramework(t *testing.T) {
 	unsignedSource := newFrameworkChangeService(unsigned).(types.FrameworkStatusLineSource)
 	if line := unsignedSource.FrameworkStatusLine(); line != "" {
 		t.Errorf("without a contract: line = %q, want none", line)
+	}
+}
+
+// T6, T8: a chain with no saved sign-check shows the sign as missing and is not done, even when the signature fits.
+func TestAChainWithoutASavedSignCheckIsNotDone(t *testing.T) {
+	harness, _ := signedN8nProject(t)
+	changeService := intake.NewFrameworkChangeService(types.IntakeDependencies{
+		PhaseService: harness.phaseService, IntentService: harness.intentService,
+		IntentRepository: harness.intentRepository, EventSink: harness.sink, Config: harness.config,
+		SpecRepository:  designrepositories.NewSpecRepository(harness.memoryStore),
+		EventRepository: sharedrepositories.NewEventRepository(harness.memoryStore),
+	}, testutil.DiscardLogger(), testutil.FixedClock())
+	source, isSource := changeService.(intake.FrameworkChainSource)
+	if !isSource {
+		t.Fatal("the framework change service has no FrameworkChain")
+	}
+
+	report, err := source.FrameworkChain()
+
+	if err != nil {
+		t.Fatalf("FrameworkChain failed: %v", err)
+	}
+	if report.IsDone || !strings.Contains(lineOf(report.Text, "intent.yaml"), "missing") {
+		t.Errorf("done = %v, text =\n%s; want the sign line missing and not done", report.IsDone, report.Text)
 	}
 }

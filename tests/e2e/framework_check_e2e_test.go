@@ -274,3 +274,47 @@ func TestAFailedRunSavesItsRunEndCheckWithTheRealBinary(t *testing.T) {
 	}
 	t.Errorf("no saved run end check after the failed run: %+v", checks)
 }
+
+// S01-061, S01-138: proposing variants and then picking in a later process saves one design start check and one end.
+func TestDesignProposeThenPickSavesOneStartCheckWithTheRealBinary(t *testing.T) {
+	workingDirectory := t.TempDir()
+	environment := waveFiveSeedGapsAndDecide(t, workingDirectory, false)
+
+	waveFiveRunExpecting(t, workingDirectory, environment, 0, "design", "--no-pick")
+	waveFiveRunExpecting(t, workingDirectory, environment, 0, "design", "pick", "b")
+
+	checks := savedFrameworkChecks(t, workingDirectory)
+	for _, moment := range []string{"start", "end"} {
+		count := 0
+		for _, check := range checks {
+			if check.Stage == "design" && check.Moment == moment && check.Result == "ok" {
+				count++
+			}
+		}
+		if count != 1 {
+			t.Errorf("saved %d design %s checks, want exactly one: %+v", count, moment, checks)
+		}
+	}
+}
+
+// S01-138, S01-139: rejecting a simulation checks acceptance end and simulate end before blocking.
+func TestARejectedAcceptanceSavesItsEndChecksWithTheRealBinary(t *testing.T) {
+	workingDirectory := t.TempDir()
+	environment, runID := waveSixSimulatedProject(t, workingDirectory)
+	answersPath := waveFiveWriteAnswers(t, workingDirectory, "reject_answers.json", waveSixAnswersText("no"))
+
+	waveFiveRunExpecting(t, workingDirectory, environment, 7, "accept", "--run", runID, "--answers", answersPath)
+
+	checks := savedFrameworkChecks(t, workingDirectory)
+	for _, want := range []struct{ stage, moment string }{{"acceptance", "end"}, {"simulate", "end"}} {
+		found := false
+		for _, check := range checks {
+			if check.Stage == want.stage && check.Moment == want.moment && check.Result == "ok" {
+				found = true
+			}
+		}
+		if !found {
+			t.Errorf("no saved %s %s check after the rejection: %+v", want.stage, want.moment, checks)
+		}
+	}
+}

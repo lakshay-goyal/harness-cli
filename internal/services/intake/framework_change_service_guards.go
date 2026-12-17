@@ -197,7 +197,8 @@ func (service *frameworkChangeService) findIntentOfStage(stage string) (*intakem
 func (service *frameworkChangeService) guardStageWithoutContract(check types.FrameworkCheckData) error {
 	if check.Moment == FrameworkCheckStart || check.Stage == FrameworkStageRun || check.Stage == FrameworkStageSign ||
 		check.Stage == FrameworkStageReport {
-		return nil
+		check.Expected, check.Found, check.Result, check.Source = "", "", frameworkResultNotProven, frameworkSourceIntent
+		return service.saveCheck(check)
 	}
 	return service.stopStage(check, sharederrors.NewErrFrameworkNotProven([]sharederrors.FrameworkProblem{
 		{Stage: check.Stage, Expected: "a signed framework", Source: frameworkSourceIntent, Reason: frameworkNoContractReason},

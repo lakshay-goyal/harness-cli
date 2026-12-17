@@ -255,20 +255,23 @@ func (service *DesignServiceImpl) RunDesign(ctx context.Context, count int, prom
 
 // PickVariant makes one checked variant the project's spec.yaml and passes the design phase (forge design pick).
 func (service *DesignServiceImpl) PickVariant(letter string) error {
-	return service.pickVariant(context.Background(), letter, true)
+	state, err := service.phaseService.CurrentState()
+	if err != nil {
+		return err
+	}
+	running := state.Phases[sharedmodels.PhaseDesign].Status == sharedmodels.PhaseStatusRunning
+	return service.pickVariant(context.Background(), letter, !running)
 }
 
-// pickVariant is the pick itself, with every check; RunDesign uses it too. guardStart is false when this run
-// already checked the start of design, so one run saves one start check.
+// pickVariant is the pick itself, with every check; RunDesign uses it too. guardStart is false when the design phase
+// is already running, so a pick after propose saves no second start check.
 func (service *DesignServiceImpl) pickVariant(ctx context.Context, letter string, guardStart bool) error {
 	// 1. Check the letter and the framework.
 	if err := guardVariantLetter(letter); err != nil {
 		return err
 	}
-	if guardStart {
-		if err := service.guardDesignFramework(ctx, intake.FrameworkCheckStart); err != nil {
-			return err
-		}
+	if err := service.guardPickStart(ctx, guardStart); err != nil {
+		return err
 	}
 	// 2. Load the whole variant: its four JSON files and its spec.
 	variant, err := service.loadVariant(letter)

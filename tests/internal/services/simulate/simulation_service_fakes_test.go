@@ -352,16 +352,17 @@ func simulationXPostingIntent() *intakemodels.IntentContract {
 
 // simulationServiceFixture holds every fake one simulation service test needs.
 type simulationServiceFixture struct {
-	phaseService  *simulationFakePhaseService
-	specService   *simulationFakeSpecService
-	intentService *simulationFakeIntentService
-	nodeRunner    *fakeSimulationNodeRunner
-	secretService types.SecretEnvFileService // nil by default: the harness gets Forge's own environment
-	forgeStore    types.FileStore
-	projectStore  types.FileStore
-	settings      types.SimulationSettings
-	clock         func() time.Time
-	logOutput     *bytes.Buffer
+	phaseService           *simulationFakePhaseService
+	specService            *simulationFakeSpecService
+	intentService          *simulationFakeIntentService
+	nodeRunner             *fakeSimulationNodeRunner
+	secretService          types.SecretEnvFileService // nil by default: the harness gets Forge's own environment
+	forgeStore             types.FileStore
+	projectStore           types.FileStore
+	settings               types.SimulationSettings
+	clock                  func() time.Time
+	logOutput              *bytes.Buffer
+	frameworkChangeService *testutil.FakeFrameworkChangeService
 }
 
 // newSimulationServiceFixture returns fakes for a passing x-posting week: built project, node v22.18.0.
@@ -385,8 +386,9 @@ func newSimulationServiceFixture(t *testing.T) *simulationServiceFixture {
 			RandomSource:     bytes.NewReader(simulationTestRandomBytes),
 			NodeCommand:      "node",
 		},
-		clock:     testutil.FixedClock(),
-		logOutput: &bytes.Buffer{},
+		clock:                  testutil.FixedClock(),
+		logOutput:              &bytes.Buffer{},
+		frameworkChangeService: &testutil.FakeFrameworkChangeService{},
 	}
 }
 
@@ -396,12 +398,13 @@ func (fixture *simulationServiceFixture) build() types.SimulationService {
 	simulationRepository := simulaterepositories.NewSimulationRepository(fixture.forgeStore, fixture.projectStore)
 	logger := slog.New(slog.NewJSONHandler(fixture.logOutput, &slog.HandlerOptions{Level: slog.LevelDebug}))
 	dependencies := types.SimulationDependencies{
-		PhaseService:         fixture.phaseService,
-		SpecService:          fixture.specService,
-		IntentService:        fixture.intentService,
-		SimulationRepository: simulationRepository,
-		NodeRunner:           fixture.nodeRunner,
-		SecretEnvFileService: fixture.secretService,
+		FrameworkChangeService: fixture.frameworkChangeService,
+		PhaseService:           fixture.phaseService,
+		SpecService:            fixture.specService,
+		IntentService:          fixture.intentService,
+		SimulationRepository:   simulationRepository,
+		NodeRunner:             fixture.nodeRunner,
+		SecretEnvFileService:   fixture.secretService,
 	}
 	return simulate.NewSimulationService(dependencies, fixture.settings, logger, fixture.clock)
 }

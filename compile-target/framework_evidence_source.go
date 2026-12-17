@@ -117,7 +117,7 @@ type savedResearch struct {
 func (source *frameworkEvidenceSource) researchEvidence(stage string) (intake.FrameworkEvidenceBatch, error) {
 	batch := intake.FrameworkEvidenceBatch{}
 	if source.dependencies.IntentRepository == nil {
-		return batch, nil // not wired: no evidence, so the stage has no proof
+		return batchOf(intake.FrameworkEvidence{Stage: stage, Source: "research", Framework: "", Reason: "the intent repository is not wired"}), nil
 	}
 	intent, err := source.dependencies.IntentRepository.FindIntent()
 	if err != nil {
@@ -191,7 +191,8 @@ func (source *frameworkEvidenceSource) loadGaps() savedResearch {
 // L0-17 asks the same question while the design is drawn; here it is asked again about the spec that was saved.
 func (source *frameworkEvidenceSource) designEvidence() (intake.FrameworkEvidenceBatch, error) {
 	if source.dependencies.SpecBuildChecker == nil {
-		return intake.FrameworkEvidenceBatch{}, nil // not wired: no evidence, so the stage has no proof
+		return batchOf(intake.FrameworkEvidence{Stage: intake.FrameworkStageDesign, Source: evidenceBuildCheck, Framework: "",
+			Reason: "the build check is not wired"}), nil
 	}
 	framework, err := source.dependencies.SignedFramework()
 	if err != nil {
@@ -374,6 +375,10 @@ func (source *frameworkEvidenceSource) reportEvidence() (intake.FrameworkEvidenc
 		return batch, err
 	}
 	batch.Evidence = withoutMissingFiles(batch.Evidence)
+	batch, err = source.withDesignAndBuildEvidence(batch)
+	if err != nil {
+		return batch, err
+	}
 	hasProduct, err := source.hasBuiltProduct()
 	if err != nil || !hasProduct {
 		return batch, err
@@ -392,6 +397,21 @@ func (source *frameworkEvidenceSource) reportEvidence() (intake.FrameworkEvidenc
 		batch.Evidence = append(batch.Evidence, recordEvidence)
 	}
 	return batch, err
+}
+
+// withDesignAndBuildEvidence adds the saved design's build check and the compile target name to a report's evidence.
+func (source *frameworkEvidenceSource) withDesignAndBuildEvidence(batch intake.FrameworkEvidenceBatch) (intake.FrameworkEvidenceBatch, error) {
+	designBatch, err := source.designEvidence()
+	if err != nil {
+		return batch, err
+	}
+	batch.Evidence = append(batch.Evidence, designBatch.Evidence...)
+	buildBatch, err := source.compileTargetEvidence()
+	if err != nil {
+		return batch, err
+	}
+	batch.Evidence = append(batch.Evidence, buildBatch.Evidence...)
+	return batch, nil
 }
 
 // hasBuiltProduct reports whether the build has passed. Without a way to know, a product is expected.

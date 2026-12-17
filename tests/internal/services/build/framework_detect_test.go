@@ -183,6 +183,22 @@ func TestEachDetectorFailsAndNamesTheConditionThatIsChanged(t *testing.T) {
 				t.Fatal(err)
 			}
 		}, []string{"src"}},
+		{"agent-sdk: code without an agent definition", "agent-sdk", func(t *testing.T, p *frameworkProduct) {
+			t.Helper()
+			if err := p.store.WriteFile(p.filePath("src/agent.ts"), []byte("export const helper = 1;\n")); err != nil {
+				t.Fatal(err)
+			}
+		}, []string{"step", "agent.ts", "definition"}},
+		{"agent-sdk: main no longer runs the agent", "agent-sdk", func(t *testing.T, p *frameworkProduct) {
+			t.Helper()
+			p.replaceInFile(t, p.filePath("src/main.ts"), "const summary = await runAgentOnce(options);", "const summary = options;")
+		}, []string{"step", "main.ts"}},
+		{"agent-sdk: loader no longer loads the SDK", "agent-sdk", func(t *testing.T, p *frameworkProduct) {
+			t.Helper()
+			if err := p.store.WriteFile(p.filePath("src/forge/sdk_loader.ts"), []byte("export const helper = 1;\n")); err != nil {
+				t.Fatal(err)
+			}
+		}, []string{"step", "sdk_loader.ts"}},
 		{"agent-sdk: another forge.target", "agent-sdk", func(t *testing.T, p *frameworkProduct) {
 			t.Helper()
 			p.editJSON(t, p.filePath("package.json"), func(d map[string]any) { d["forge"].(map[string]any)["target"] = "typescript" })
