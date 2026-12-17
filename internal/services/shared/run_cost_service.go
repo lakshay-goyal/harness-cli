@@ -85,6 +85,9 @@ func (service *runCostService) earlierSessionCost(usage types.Usage, runModels [
 	if savedRecord != nil && savedRecord.SessionCostSource != "" {
 		return savedRecord.SessionCostUSD, savedRecord.SessionCostSource
 	}
+	if recordMissesEarlierRuns(savedRecord) {
+		return 0, types.CostSourceUnknown
+	}
 	earlierModels := earlierModelsOf(usage, runModels, savedRecord)
 	if len(earlierModels) == 0 {
 		return 0, ""
@@ -93,6 +96,15 @@ func (service *runCostService) earlierSessionCost(usage types.Usage, runModels [
 		return savedRecord.SessionCostUSD, types.CostSourceOpenRouterListPrice // an older record: take it as an estimate
 	}
 	return service.priceRunModels(earlierModels, nil)
+}
+
+// recordMissesEarlierRuns reports whether the record is one of an older Forge after several runs. It holds the usage of
+// its latest run only, so the earlier runs cannot be told apart and the session cost is unknown.
+func recordMissesEarlierRuns(savedRecord *types.SessionRecord) bool {
+	if savedRecord == nil || len(savedRecord.SessionModels) > 0 || savedRecord.SessionCostUSD > 0 {
+		return false
+	}
+	return savedRecord.RunCount > 1
 }
 
 // usableReportedCost returns the reported cost, or nil when it is 0 for a model that is not free: then the provider
