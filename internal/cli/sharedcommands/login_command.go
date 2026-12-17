@@ -64,9 +64,8 @@ func NewLoginCommand(loginService types.LoginService) *cobra.Command {
 			}
 			request := requests.LoginRequest{APIKey: apiKey, Model: model}
 			_, isFrameworkFixed := loginService.FixedFramework()
-			if !isFrameworkFixed {
-				request.Framework, err = askLoginFramework(command.OutOrStdout(), lineReader)
-			}
+			isSettledAtSigning := loginService.FrameworkSettledAtSigning()
+			request.Framework, err = askLoginFrameworkIfOpen(command.OutOrStdout(), lineReader, isFrameworkFixed || isSettledAtSigning)
 			if err != nil {
 				return err
 			}
@@ -84,6 +83,11 @@ func NewLoginCommand(loginService types.LoginService) *cobra.Command {
 
 			// 4. Map to a DTO and print.
 			loginDTO := sharedmappers.ToLoginDTO(credentials)
+			if isSettledAtSigning {
+				fmt.Fprintf(command.OutOrStdout(), "\nLogged in to %s with key %s. The forge agent uses %s. %s\n",
+					loginDTO.Provider, loginDTO.MaskedKey, loginDTO.Model, shared.FrameworkSettledAtSigningLine)
+				return nil
+			}
 			fmt.Fprintf(command.OutOrStdout(), "\nLogged in to %s with key %s. The forge agent uses %s. New workflows are built with %s.\n",
 				loginDTO.Provider, loginDTO.MaskedKey, loginDTO.Model, loginDTO.Framework)
 			if isFrameworkFixed {
@@ -92,6 +96,15 @@ func NewLoginCommand(loginService types.LoginService) *cobra.Command {
 			return nil
 		},
 	}
+}
+
+// askLoginFrameworkIfOpen asks the framework question only when the project has no framework and no contract that
+// settles it at signing (D89); otherwise it asks nothing and returns "".
+func askLoginFrameworkIfOpen(output io.Writer, lineReader *bufio.Reader, isSettled bool) (string, error) {
+	if isSettled {
+		return "", nil
+	}
+	return askLoginFramework(output, lineReader)
 }
 
 // refuseLoginArguments rejects any argument without repeating it: a user who typed their key as an argument must

@@ -49,7 +49,9 @@ func (service *projectConfigService) SaveConfig(config *sharedmodels.ProjectConf
 		config = emptyProjectConfig()
 	}
 	normalizeProjectConfig(config)
-	removeFrameworkCopies(config)
+	if config.Framework != "" {
+		removeFrameworkCopies(config) // a copy is deleted only once the framework itself is saved
+	}
 	config.SchemaVersion = sharedmodels.CurrentProjectConfigSchemaVersion
 	if err := service.repository.SaveProjectConfig(config); err != nil {
 		service.logger.Error("saving the project config failed", "error", err)
@@ -98,12 +100,16 @@ func setPreference(config *sharedmodels.ProjectConfig, key string, value string)
 	return nil
 }
 
-// RememberAnswer saves one answer, replacing the earlier answer for the same slot or question text. The framework
-// is saved only as the top-level framework, and only when none is saved yet.
+// RememberAnswer saves one answer, replacing the earlier answer for the same slot or question text. The framework is
+// never saved here: only login, signing and the check before a stage write it (D75). A different framework than the
+// saved one is still refused.
 func (service *projectConfigService) RememberAnswer(answer sharedmodels.ConfigAnswer) error {
 	return service.updateConfig(func(config *sharedmodels.ProjectConfig) error {
 		remembered := normalizeConfigAnswer(answer)
 		if remembered.Slot == intakemodels.FrameworkSlot {
+			if config.Framework == "" {
+				return nil
+			}
 			return fixFramework(config, firstConfigAnswerValue(remembered))
 		}
 		if remembered.AnsweredAt == "" {

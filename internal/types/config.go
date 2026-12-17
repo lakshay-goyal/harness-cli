@@ -21,6 +21,12 @@ type AgentConfig struct {
 	APIBaseURL string
 }
 
+// ModelPriceConfig says where the public model price list is downloaded from.
+type ModelPriceConfig struct {
+	// APIBaseURL is OpenRouter, or a local test server; "" turns downloads off.
+	APIBaseURL string
+}
+
 // FixConfig is the fix loop budget read from the environment.
 type FixConfig struct {
 	// MaxTries is how many times the builder may try to repair a failing node (0–10).

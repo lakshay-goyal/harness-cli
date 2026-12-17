@@ -417,9 +417,10 @@ test("fire outcomes are classified from the result or the error name", async () 
 
   const result = await runSimulation(runOptions(project, workflow, runFakeRuntimes()));
 
-  assert.equal(result.exitCode, 0);
+  // Slice 3 (S06 Part 2, D34): a planned run failed for a reason the injected fault did not cause, so the simulation exits 4.
+  assert.equal(result.exitCode, 4);
   const summary = runReadSummary(project);
-  assert.deepEqual(summary.fires, { planned: 7, succeeded: 2, failed: 5 });
+  assert.deepEqual(summary.fires, { planned: 7, succeeded: 2, failed: 5, waiting_approval: 0 });
   const failures = summary.failures as Array<Record<string, any>>;
   assert.deepEqual(
     failures.map((failure) => [failure.fire, failure.reason]),
@@ -439,6 +440,7 @@ test("fire outcomes are classified from the result or the error name", async () 
     scheduled_at: "2026-12-01T09:00:00.000Z",
     reason: "workflow_failed",
     message: "sheet empty",
+    fault_injected: false,
   });
   assert.equal(failures[2].message, "RetryExhaustedError: gave up after 4 attempts: x.posts.create failed with status 429");
   assert.equal(failures[3].message, "IdempotencyError: may already have happened");
@@ -454,8 +456,9 @@ test("fire outcomes are classified from the result or the error name", async () 
   assert.equal("reason" in finished[6].data, false);
 });
 
-// T27 · R16, R25 · E18: a 429 on every x call makes every fire give up; the run still completes with exit code 0.
-test("a 429 storm fails each fire and the simulation still completes", async () => {
+// T27 · R16, R25 · E18: a 429 on every x call makes every fire give up. Each failure is the fault's own, but no run
+// worked, so the simulation fails with exit 4 (feature 012, D34).
+test("a 429 storm fails each fire and so the whole simulation", async () => {
   const project = runNewProject();
   const options = runOptions(project, runSampleWorkflow({ replay: "safe" }), runFakeRuntimes(), {
     faultPlan: runPlan([{ kind: "429", probability: 1, connector: "x" }]),
@@ -463,12 +466,14 @@ test("a 429 storm fails each fire and the simulation still completes", async () 
 
   const result = await runSimulation(options);
 
-  assert.equal(result.exitCode, 0);
+  assert.equal(result.exitCode, 4);
   const summary = runReadSummary(project);
-  assert.equal(summary.status, "completed");
-  assert.deepEqual(summary.fires, { planned: 5, succeeded: 0, failed: 5 });
+  assert.equal(summary.status, "failed");
+  assert.deepEqual(summary.fires, { planned: 5, succeeded: 0, failed: 5, waiting_approval: 0 });
   for (const failure of summary.failures as Array<Record<string, any>>) {
     assert.equal(failure.reason, "retry_exhausted");
+    // The label still says that the injected fault caused the failure.
+    assert.equal(failure.fault_injected, true);
   }
   assert.equal(summary.faults_injected["429"], 20);
   assert.equal(summary.ledger.entries, 0);
@@ -518,7 +523,7 @@ test("a kill after the effect restarts the fire from the idempotency file", asyn
   assert.equal(runLedgerEntriesWithKey(project, fireOneKey), 2);
   assert.equal(runLedgerEntriesWithKey(project, fireTwoKey), 1);
   const summary = runReadSummary(project);
-  assert.deepEqual(summary.fires, { planned: 5, succeeded: 5, failed: 0 });
+  assert.deepEqual(summary.fires, { planned: 5, succeeded: 5, failed: 0, waiting_approval: 0 });
   assert.equal(summary.restarts, 2);
   assert.equal(summary.faults_injected.kill, 2);
   assert.deepEqual(summary.ledger.duplicate_keys, [fireOneKey]);
@@ -533,12 +538,14 @@ test("an unsafe replay after a kill leaves one ledger entry and an unresolved fa
 
   const result = await runSimulation(options);
 
+  // Feature 012, D41: the resumed run stops on purpose, so that nothing is sent twice. That stop is the kill's own failure.
   assert.equal(result.exitCode, 0);
   const summary = runReadSummary(project);
-  assert.deepEqual(summary.fires, { planned: 5, succeeded: 4, failed: 1 });
+  assert.deepEqual(summary.fires, { planned: 5, succeeded: 4, failed: 1, waiting_approval: 0 });
   const failure = (summary.failures as Array<Record<string, any>>)[0];
   assert.equal(failure.fire, 1);
   assert.equal(failure.reason, "unresolved");
+  assert.equal(failure.fault_injected, true);
   assert.ok(failure.message.startsWith("IdempotencyError:"), failure.message);
   assert.equal(runLedgerEntriesWithKey(project, `post-${runFireRunIdOf(1, "2026-11-30T09:00:00.000Z")}`), 1);
   assert.deepEqual(summary.ledger.duplicate_keys, []);
@@ -615,7 +622,8 @@ describe("a workflow that ignores the kill is still restarted and stops at three
 
     const result = await runSimulation(runOptions(project, workflow, runFakeRuntimes()));
 
-    assert.equal(result.exitCode, 0);
+    // Feature 012, D34: a killed run that does not recover is a real failure.
+    assert.equal(result.exitCode, 4);
     assert.equal(maxAttemptsPerFire, 3);
     assert.deepEqual(attemptsSeen, [1, 2, 3]);
     const events = runReadTranscript(project);
@@ -629,6 +637,7 @@ describe("a workflow that ignores the kill is still restarted and stops at three
     const summary = runReadSummary(project);
     assert.equal(summary.restarts, 2);
     assert.equal(summary.failures[0].reason, "restart_limit");
+    assert.equal(summary.failures[0].fault_injected, false);
   });
 });
 
@@ -716,7 +725,7 @@ describe("transcript and summary match the documented formats", () => {
       end: "2026-12-07T00:00:00.000Z",
       time_zone: "Europe/London",
       seed: 42,
-      fires: { planned: 5, succeeded: 5, failed: 0 },
+      fires: { planned: 5, succeeded: 5, failed: 0, waiting_approval: 0 },
       restarts: 0,
       faults_injected: { "429": 0, timeout: 0, kill: 0 },
       ledger: { entries: 5, entries_without_key: 0, duplicate_keys: [] },
@@ -801,9 +810,10 @@ describe("the real S27 binding writes effects to the sim ledger and never goes l
 
     const exitCode = await runSimulationFromArguments(runArgumentsFor(project, "2d"), workflow, output.io);
 
-    assert.equal(exitCode, 0, JSON.stringify(output.stderrLines));
+    // Slice 3 (S06 Part 2, D34): a planned run failed for a reason the injected fault did not cause, so the simulation exits 4.
+    assert.equal(exitCode, 4, JSON.stringify(output.stderrLines));
     const summary = runReadSummary(project);
-    assert.deepEqual(summary.fires, { planned: 2, succeeded: 0, failed: 2 });
+    assert.deepEqual(summary.fires, { planned: 2, succeeded: 0, failed: 2, waiting_approval: 0 });
     for (const failure of summary.failures as Array<Record<string, any>>) {
       assert.equal(failure.reason, "uncaught_error");
       assert.ok(failure.message.startsWith("LlmOutputError:"), failure.message);
@@ -894,7 +904,7 @@ test("the sample workflow's LLM call goes through the fault wrapper", async () =
     faults.map((event) => event.data),
     [{ fire: 1, attempt: 1, call: 2, kind: "429", connector: "anthropic", operation: "messages.create" }],
   );
-  assert.deepEqual(runReadSummary(project).fires, { planned: 5, succeeded: 5, failed: 0 });
+  assert.deepEqual(runReadSummary(project).fires, { planned: 5, succeeded: 5, failed: 0, waiting_approval: 0 });
 });
 
 // T53 · R24, R25 · E22, E23: odd results and thrown non-errors fail the fire as uncaught_error; the run goes on.
@@ -921,9 +931,10 @@ test("odd runOnce results and thrown non-errors become uncaught_error", async ()
 
   const result = await runSimulation(runOptions(project, workflow, runFakeRuntimes()));
 
-  assert.equal(result.exitCode, 0);
+  // Slice 3 (S06 Part 2, D34): a planned run failed for a reason the injected fault did not cause, so the simulation exits 4.
+  assert.equal(result.exitCode, 4);
   const summary = runReadSummary(project);
-  assert.deepEqual(summary.fires, { planned: 6, succeeded: 1, failed: 5 });
+  assert.deepEqual(summary.fires, { planned: 6, succeeded: 1, failed: 5, waiting_approval: 0 });
   for (const failure of summary.failures as Array<Record<string, any>>) {
     assert.equal(failure.reason, "uncaught_error");
     assert.equal(typeof failure.message, "string");
@@ -1071,9 +1082,10 @@ describe("a corrupt llm_responses.json is refused with the file name", () => {
 
     const exitCode = await runSimulationFromArguments(runArgumentsFor(project, "2d"), runGateOnlyWorkflow(runDailyTrigger), output.io);
 
-    assert.equal(exitCode, 0, JSON.stringify(output.stderrLines));
+    // Slice 3 (S06 Part 2, D34): a planned run failed for a reason the injected fault did not cause, so the simulation exits 4.
+    assert.equal(exitCode, 4, JSON.stringify(output.stderrLines));
     const summary = runReadSummary(project);
-    assert.deepEqual(summary.fires, { planned: 2, succeeded: 0, failed: 2 });
+    assert.deepEqual(summary.fires, { planned: 2, succeeded: 0, failed: 2, waiting_approval: 0 });
     for (const failure of summary.failures as Array<Record<string, any>>) {
       assert.equal(failure.reason, "uncaught_error");
       assert.ok(failure.message.includes("llm_responses.json"), failure.message);
@@ -1093,10 +1105,11 @@ describe("connector fixture errors fail the fire and the run goes on", () => {
 
       const result = await runSimulation(runOptions(project, runSampleWorkflow({ replay: "safe" }), runFakeRuntimes(testCase.calls)));
 
-      assert.equal(result.exitCode, 0);
+      // Slice 3 (S06 Part 2, D34): a planned run failed for a reason the injected fault did not cause, so the simulation exits 4.
+      assert.equal(result.exitCode, 4);
       assert.equal(runEventsOfType(runReadTranscript(project), "fire_finished").length, 5);
       const summary = runReadSummary(project);
-      assert.deepEqual(summary.fires, { planned: 5, succeeded: 0, failed: 5 });
+      assert.deepEqual(summary.fires, { planned: 5, succeeded: 0, failed: 5, waiting_approval: 0 });
       for (const failure of summary.failures as Array<Record<string, any>>) {
         assert.equal(failure.reason, "uncaught_error");
         assert.ok(failure.message.startsWith("ConnectorFixtureError:"), failure.message);

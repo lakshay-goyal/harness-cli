@@ -29,6 +29,9 @@ type SimulateRequest struct {
 	Window string // "7d", "36h"
 	Faults bool
 	Seed   int64
+	// ExplicitWindow is true when the user chose Window. Otherwise Window is the default and may move to the next
+	// planned run, so that a schedule without a run in it is still simulated once (D58).
+	ExplicitWindow bool
 }
 
 // Validate checks that the window is <n>h or <n>d between 1 hour and 90 days and the seed is 0…4294967295.

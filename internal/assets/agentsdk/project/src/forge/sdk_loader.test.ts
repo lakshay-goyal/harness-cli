@@ -44,6 +44,7 @@ test("pointSdkAtOpenRouter sets the OpenRouter variables and blanks ANTHROPIC_AP
     ANTHROPIC_API_KEY: "",
     ANTHROPIC_AUTH_TOKEN: openRouterTestKey,
     ANTHROPIC_BASE_URL: "https://openrouter.ai/api",
+    CLAUDE_CODE_DISABLE_TERMINAL_TITLE: "1",
     CLAUDE_CODE_USE_BEDROCK: "",
     CLAUDE_CODE_USE_VERTEX: "",
     PATH: "/usr/bin",
