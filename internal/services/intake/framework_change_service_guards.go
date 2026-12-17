@@ -32,6 +32,17 @@ const frameworkStatusFormat = "Framework   %s = %s, %s"
 // GuardFrameworkMatches is the framework check of one stage, at its start or at its end. A mismatch stops the stage;
 // nothing is repaired and no product file is changed. No setting can switch it off.
 func (service *frameworkChangeService) GuardFrameworkMatches(ctx context.Context, prompter types.Prompter, stage string, moment string) error {
+	return service.guardFrameworkMatches(ctx, prompter, stage, moment, true)
+}
+
+// ContinueFrameworkStage checks a stage that goes on. Its start event was already saved, so a passing check saves no
+// event; a failed check still stops the stage and is saved.
+func (service *frameworkChangeService) ContinueFrameworkStage(ctx context.Context, prompter types.Prompter, stage string) error {
+	return service.guardFrameworkMatches(ctx, prompter, stage, FrameworkCheckStart, false)
+}
+
+// guardFrameworkMatches is the one framework check. persistPassed is false for a continuation of the same stage.
+func (service *frameworkChangeService) guardFrameworkMatches(ctx context.Context, prompter types.Prompter, stage string, moment string, persistPassed bool) error {
 	check := types.FrameworkCheckData{Stage: stage, Moment: moment}
 	// 1. The contract must be the one that was signed, and config.json must agree. A person is asked once when it does
 	//    not, and a yes signs the contract again.
@@ -43,19 +54,34 @@ func (service *frameworkChangeService) GuardFrameworkMatches(ctx context.Context
 		return service.stopStage(check, err)
 	}
 	if intent == nil {
-		return service.guardStageWithoutContract(check)
+		return service.guardStageWithoutSignedContract(check, persistPassed)
 	}
+	return service.guardSignedStage(check, intent, moment, persistPassed)
+}
+
+// guardStageWithoutSignedContract handles a stage with no readable contract: live runs go on with what the product
+// says, other stages stop when they end.
+func (service *frameworkChangeService) guardStageWithoutSignedContract(check types.FrameworkCheckData, persistPassed bool) error {
+	if check.Stage == FrameworkStageRun {
+		return service.guardRunWithoutContract(check, persistPassed)
+	}
+	return service.guardStageWithoutContract(check)
+}
+
+// guardSignedStage compares every proof of a stage with its signed contract and saves the passing result.
+func (service *frameworkChangeService) guardSignedStage(check types.FrameworkCheckData, intent *intakemodels.IntentContract, moment string, persistPassed bool) error {
+	var err error
 	if check.Expected, err = FrameworkOf(intent); err != nil {
 		return service.stopStage(check, err)
 	}
 	// 2. A stage that works from the spec needs the spec of this contract.
-	if stageReadsSpec(stage, moment) {
+	if stageReadsSpec(check.Stage, moment) {
 		if err := service.CheckSpecTarget(); err != nil {
 			return service.stopStage(check, err)
 		}
 	}
 	// 3. Collect what the files and the product itself name.
-	batch, err := service.collectEvidence(intent, stage, moment)
+	batch, err := service.collectEvidence(intent, check.Stage, moment)
 	if err != nil {
 		return service.stopStage(check, err)
 	}
@@ -63,8 +89,72 @@ func (service *frameworkChangeService) GuardFrameworkMatches(ctx context.Context
 	if err := CheckFrameworkMatch(intent, batch.Evidence); err != nil {
 		return service.stopStage(check, err)
 	}
-	// 5. Save the result. A stage whose check is not saved does not go on.
-	return service.savePassedCheck(check, batch)
+	// 5. Save the result. A stage whose check is not saved does not go on. A continuation saves no second start.
+	if !persistPassed {
+		return nil
+	}
+	if err := service.savePassedCheck(check, batch); err != nil {
+		return err
+	}
+	if moment == FrameworkCheckStart {
+		service.AnnounceFramework()
+	}
+	return nil
+}
+
+// guardRunWithoutContract checks a live run whose signed contract is missing or cannot be read (D63, D75). The run
+// goes on with a warning when the deployment and its product agree; evidence that names another framework still
+// stops it (D104). The result is saved as one check, and a check that cannot be saved fails the stage.
+func (service *frameworkChangeService) guardRunWithoutContract(check types.FrameworkCheckData, persistPassed bool) error {
+	if service.evidenceSource == nil {
+		return service.saveRunWarning(check, []FrameworkEvidence{{Stage: check.Stage, Source: frameworkSourceIntent}}, nil, persistPassed)
+	}
+	batch, err := service.evidenceSource.CollectFrameworkEvidence(check.Stage, check.Moment)
+	if err != nil {
+		return service.stopStage(check, err)
+	}
+	expected := ""
+	problems := []sharederrors.FrameworkProblem{}
+	for _, evidence := range batch.Evidence {
+		if evidence.Framework == "" {
+			continue
+		}
+		if expected == "" {
+			expected = evidence.Framework
+			continue
+		}
+		if evidence.Framework != expected {
+			problems = append(problems, sharederrors.FrameworkProblem{
+				Stage: check.Stage, Expected: expected, Found: evidence.Framework, Source: evidence.Source,
+			})
+		}
+	}
+	if len(problems) > 0 {
+		return service.stopStage(check, sharederrors.NewErrFrameworkEvidenceMismatch(problems))
+	}
+	check.Expected = expected
+	return service.saveRunWarning(check, batch.Evidence, batch.Warnings, persistPassed)
+}
+
+// saveRunWarning saves the warning result of a live run without a readable contract. It is no proof of the signed
+// framework, but the live workflow keeps running (D63, D75).
+func (service *frameworkChangeService) saveRunWarning(check types.FrameworkCheckData, evidence []FrameworkEvidence, warnings []string, persistPassed bool) error {
+	if !persistPassed {
+		return nil
+	}
+	check.Found, check.Result = check.Expected, frameworkResultWarning
+	sources := []string{}
+	for _, piece := range evidence {
+		sources = append(sources, piece.Source)
+	}
+	check.Source = strings.Join(sources, ", ")
+	if check.Source == "" {
+		check.Source = frameworkSourceIntent
+	}
+	for _, warning := range warnings {
+		service.logger.Warn("the framework check found no full proof; the stage goes on", "stage", check.Stage, "warning", warning)
+	}
+	return service.saveCheck(check)
 }
 
 // checkContractAndConfig runs the check of slice 4 for the stage: a run of the deployed workflow has its own, milder
@@ -105,7 +195,8 @@ func (service *frameworkChangeService) findIntentOfStage(stage string) (*intakem
 // saves no check here, and the report then shows the signing as missing. No other stage can end without a contract:
 // nothing would show what it worked for.
 func (service *frameworkChangeService) guardStageWithoutContract(check types.FrameworkCheckData) error {
-	if check.Moment == FrameworkCheckStart || check.Stage == FrameworkStageRun || check.Stage == FrameworkStageSign {
+	if check.Moment == FrameworkCheckStart || check.Stage == FrameworkStageRun || check.Stage == FrameworkStageSign ||
+		check.Stage == FrameworkStageReport {
 		return nil
 	}
 	return service.stopStage(check, sharederrors.NewErrFrameworkNotProven([]sharederrors.FrameworkProblem{
@@ -180,8 +271,8 @@ func (service *frameworkChangeService) specEvidence(intent *intakemodels.IntentC
 	return []FrameworkEvidence{evidence}
 }
 
-// stopStage saves the failed check and returns its error with the name of the stage. The stage stops in any case, so a
-// failure to save the event is only logged here.
+// stopStage saves the failed check and returns its error with the name of the stage. A failed check whose event
+// cannot be saved fails with the save error: the stage must never go on without its saved result.
 func (service *frameworkChangeService) stopStage(check types.FrameworkCheckData, cause error) error {
 	cause = nameStageInError(cause, check.Stage)
 	check = describeFailedCheck(check, cause)
@@ -189,6 +280,7 @@ func (service *frameworkChangeService) stopStage(check types.FrameworkCheckData,
 		"expected", check.Expected, "found", check.Found, "source", check.Source)
 	if err := service.saveCheck(check); err != nil {
 		service.logger.Error("the failed framework check was not saved", "stage", check.Stage, "error", err)
+		return err
 	}
 	return cause
 }

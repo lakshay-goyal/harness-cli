@@ -30,18 +30,14 @@ func (service *frameworkCheckedPhaseService) StartPhase(phase sharedmodels.Proje
 	if err := service.guardPhase(phase, FrameworkCheckStart); err != nil {
 		return err
 	}
-	if err := service.PhaseService.StartPhase(phase); err != nil {
-		return err
-	}
-	service.frameworkChangeService.AnnounceFramework()
-	return nil
+	return service.PhaseService.StartPhase(phase)
 }
 
-// ContinuePhase checks the framework like a start: a phase that goes on after a cancel, or in a later Forge process,
-// may find other files than the ones it started with.
+// ContinuePhase checks the framework like a start, without saving a second start event: a phase that goes on after a
+// cancel, or in a later Forge process, may find other files than the ones it started with.
 func (service *frameworkCheckedPhaseService) ContinuePhase(phase sharedmodels.ProjectPhase) error {
 	if phase != sharedmodels.PhaseIntake {
-		if err := service.guardPhase(phase, FrameworkCheckStart); err != nil {
+		if err := service.frameworkChangeService.ContinueFrameworkStage(context.Background(), nil, FrameworkStageOfPhase(phase)); err != nil {
 			return err
 		}
 	}

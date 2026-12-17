@@ -151,6 +151,32 @@ func TestEachDetectorFailsAndNamesTheConditionThatIsChanged(t *testing.T) {
 				d["nodes"].([]any)[0].(map[string]any)["type"] = "n8n-nodes-base.doesNotExist"
 			})
 		}, []string{"catalog", "n8n-nodes-base.doesNotExist"}},
+		{"langgraph: empty edges list", "langgraph", func(t *testing.T, p *frameworkProduct) {
+			t.Helper()
+			p.editJSON(t, p.filePath("forge_workflow.json"), func(d map[string]any) { d["edges"] = []any{} })
+		}, []string{"edges"}},
+		{"n8n: empty connections object", "n8n", func(t *testing.T, p *frameworkProduct) {
+			t.Helper()
+			p.editJSON(t, p.n8nWorkflowFile(t), func(d map[string]any) { d["connections"] = map[string]any{} })
+		}, []string{"connections"}},
+		{"agent-sdk: comment-only step file", "agent-sdk", func(t *testing.T, p *frameworkProduct) {
+			t.Helper()
+			if err := p.store.WriteFile(p.filePath("src/agent.ts"), []byte("// only a comment\n")); err != nil {
+				t.Fatal(err)
+			}
+		}, []string{"step", "agent.ts"}},
+		{"python: missing requirements", "python", func(t *testing.T, p *frameworkProduct) {
+			t.Helper()
+			if err := p.store.DeleteFile(p.filePath("requirements.txt")); err != nil {
+				t.Fatal(err)
+			}
+		}, []string{"requirements", "missing"}},
+		{"python: comment-only requirements", "python", func(t *testing.T, p *frameworkProduct) {
+			t.Helper()
+			if err := p.store.WriteFile(p.filePath("requirements.txt"), []byte("# mcp\n")); err != nil {
+				t.Fatal(err)
+			}
+		}, []string{"requirements", "names no packages"}},
 		{"n8n: a src folder", "n8n", func(t *testing.T, p *frameworkProduct) {
 			t.Helper()
 			if err := p.store.WriteFile("exports/n8n/src/main.ts", []byte("console.log(1)\n")); err != nil {
