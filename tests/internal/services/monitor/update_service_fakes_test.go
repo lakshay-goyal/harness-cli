@@ -344,6 +344,7 @@ type updateCoreReply struct {
 	stopReason       string // "" means completed
 	sessionID        string // "" means updateTestSessionID; use updateNoSessionID for a run without one
 	costUSD          float64
+	costSource       string // "" means a usage without a source, as before
 	err              error
 	cancel           context.CancelFunc // when set, cancel and return the context's error
 }
@@ -390,7 +391,7 @@ func updateRunResult(reply updateCoreReply) types.AgentRunResult {
 		SessionID:  sessionID,
 		StopReason: stopReason,
 		NumTurns:   2,
-		Usage:      types.Usage{Model: "claude-opus-5-5", CostUSD: reply.costUSD},
+		Usage:      types.Usage{Model: "claude-opus-5-5", CostUSD: reply.costUSD, CostSource: reply.costSource},
 	}
 	if reply.structuredOutput != "" {
 		result.StructuredOutputJSON = json.RawMessage(reply.structuredOutput)

@@ -118,6 +118,7 @@ type acceptedProposal struct {
 	attempts          int
 	costUSD           float64
 	unknownCostTokens int // tokens without a known price
+	costQuality       sharedmodels.CostQuality
 }
 
 // lintedProposal is an accepted proposal after its spec was saved as variants/<x>/spec.yaml and linted.
@@ -579,7 +580,8 @@ func (service *DesignServiceImpl) repairLintErrors(ctx context.Context, run desi
 	}
 	repaired := acceptedProposal{proposal: proposal, sessionIdentifier: sessionToResume(result, request),
 		attempts: linted.accepted.attempts + 1, costUSD: linted.accepted.costUSD + result.Usage.CostUSD,
-		unknownCostTokens: linted.accepted.unknownCostTokens + shared.UnknownCostTokensOf(result.Usage)}
+		unknownCostTokens: linted.accepted.unknownCostTokens + shared.UnknownCostTokensOf(result.Usage),
+		costQuality:       shared.MergeCostQuality(linted.accepted.costQuality, shared.CostQualityOf(result.Usage))}
 	return service.saveAndLintProposal(letter, repaired)
 }
 
@@ -637,6 +639,7 @@ func (service *DesignServiceImpl) proposeVariant(ctx context.Context, run design
 	request := service.buildAgentRequest(run, run.runIdentifier+"-"+letter, buildVariantPrompt(letter, style), forkSessionIdentifier, assets.VariantProposalSchemaJSON)
 	totalCostUSD := 0.0
 	unknownCostTokens := 0
+	costQuality := sharedmodels.CostQuality{}
 	problems := []string{}
 	for attempt := 1; attempt <= proposalAttempts; attempt++ {
 		result, err := service.coreAdapter.Run(ctx, request, service.eventSink)
@@ -645,12 +648,13 @@ func (service *DesignServiceImpl) proposeVariant(ctx context.Context, run design
 		}
 		totalCostUSD += result.Usage.CostUSD
 		unknownCostTokens += shared.UnknownCostTokensOf(result.Usage)
+		costQuality = shared.MergeCostQuality(costQuality, shared.CostQualityOf(result.Usage))
 		attemptSession := sessionToResume(result, request)
 		var proposal designmodels.VariantProposal
 		proposal, problems = service.checkProposal(result, letter, style)
 		if len(problems) == 0 {
 			return acceptedProposal{proposal: proposal, sessionIdentifier: attemptSession, attempts: attempt,
-				costUSD: totalCostUSD, unknownCostTokens: unknownCostTokens}, nil
+				costUSD: totalCostUSD, unknownCostTokens: unknownCostTokens, costQuality: costQuality}, nil
 		}
 		service.logger.Warn("design proposal rejected", "run_id", run.runIdentifier, "letter", letter, "attempt", attempt, "problems", len(problems))
 		repairPrompt, err := buildRepairPrompt(letter, problems)
@@ -933,6 +937,7 @@ func buildVariantRecord(run designRun, letter string, specPath string, specHash 
 		Attempts:                  accepted.attempts,
 		ProposalCostUSD:           accepted.costUSD,
 		ProposalUnknownCostTokens: accepted.unknownCostTokens,
+		CostQuality:               accepted.costQuality,
 		CostProjection:            costProjection,
 		CostUnknownReason:         costUnknownReason,
 		CreatedAt:                 run.startedAt,
