@@ -115,7 +115,7 @@ func TestSimulateCommandPrintsForecastAndAssertions(t *testing.T) {
 	if result.ExitCode != sharederrors.ExitCodeSuccess || flagResult.ExitCode != sharederrors.ExitCodeSuccess {
 		t.Fatalf("expected success, got exit %d (%q) and %d (%q)", result.ExitCode, result.Stderr, flagResult.ExitCode, flagResult.Stderr)
 	}
-	expectedRequests := []requests.SimulateRequest{{Window: "7d", Faults: false, Seed: 1}, {Window: "36h", Faults: true, Seed: 42}}
+	expectedRequests := []requests.SimulateRequest{{Window: "7d", Faults: false, Seed: 1}, {Window: "36h", Faults: true, Seed: 42, ExplicitWindow: true}}
 	if !reflect.DeepEqual(simulationService.receivedRequests, expectedRequests) {
 		t.Errorf("expected requests %+v, got %+v", expectedRequests, simulationService.receivedRequests)
 	}

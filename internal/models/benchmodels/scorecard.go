@@ -62,6 +62,7 @@ type ScorecardTask struct {
 	VerifiedBasis           string        `json:"verified_basis,omitempty"` // full_ladder | ablated_mandatory_layers; "" when not verified (S75)
 	OracleChecks            ScorecardRate `json:"oracle_checks"`            // passed / checks
 	OracleFailedCheckIDs    []string      `json:"oracle_failed_check_ids"`
+	OracleReason            string        `json:"oracle_reason,omitempty"` // why no check is met, when the simulation did not pass
 	OracleSuccess           bool          `json:"oracle_success"`
 	FalsePass               bool          `json:"false_pass"`
 	CostUSD                 float64       `json:"cost_usd"`                      // the known costs only

@@ -7,7 +7,7 @@ import type { EffectGate } from "../runtime/effect_gate.ts";
 import type { IdempotencyStore, ReplayPolicy } from "../runtime/idempotency_store.ts";
 import type { LlmClient, RuntimeMode } from "../runtime/llm_client.ts";
 import type { RetryPolicy } from "../runtime/retry.ts";
-import type { ApprovalDecision, ApprovalQuestion } from "../runtime/sim/simulation_types.ts";
+import type { ApprovalDecision, ApprovalQuestion, NodeFailure } from "../runtime/sim/simulation_types.ts";
 
 // NodeKind is one of the 11 node kinds of a workflow spec.
 export type NodeKind = "trigger" | "action" | "llm" | "agent" | "transform" | "check" | "branch" | "map" | "wait" | "human" | "store";
@@ -87,6 +87,10 @@ export interface NodeContextOptions {
   // Set only by simulation_adapter.ts: a node error that is not a WorkflowError is thrown again after the
   // run record is written, so S35 can tell retry_exhausted and unresolved from workflow_failed.
   rethrowRuntimeErrors?: boolean;
+  // Set only by simulation_adapter.ts: told which node runs next, so a simulation can tie a fault to its step.
+  reportNodeStart?: (nodeId: string) => void;
+  // Set only by simulation_adapter.ts: told which node failed and why, so a simulation can name the step.
+  reportNodeFailure?: (failure: NodeFailure) => void;
 }
 
 // createNodeContext builds the context of one node from the run's options.
