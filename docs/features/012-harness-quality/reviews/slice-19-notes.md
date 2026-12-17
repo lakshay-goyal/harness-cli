@@ -96,3 +96,19 @@
   last one, tolerating trailing log lines, multiple objects and nested objects. (m3) the glossary, product comments
   and these notes match the actual test copy: chat-model sub-nodes removed, failure-log stand-in, source-failure and
   refused-send routing, and the offline httpRequest stand-in for shared block cases.
+
+- Real pinned n8n 2.50.14 verification (S02-107 resolved): `n8n execute --file` is removed in 2.50.14 and
+  `--rawData` is now `--rawOutput`; `execute --id=<id> --rawOutput` starts only an Execute Workflow Trigger or a
+  manual trigger, and the serialized workflow needs a top-level id. The container runner now writes a temporary
+  runnable copy with `id: forge-check-workflow`, imports it with `import:workflow`, and runs
+  `execute --id=forge-check-workflow --rawOutput`; it parses the real `data.resultData.runData` node outputs and
+  treats a non-success `status`, missing JSON, missing run output or a missing `Execute Workflow Trigger` as a
+  failed run (n8n 2.50.14 exits 0 after `execute` errors). The test copy adds the documented Execute Workflow
+  Trigger stand-in `Forge Test Copy Trigger` (one workflow input `sample`, linked like the product trigger);
+  the delivered `workflow.json` and `workflow.mock.json` stay unchanged. Empty/unreadable output makes check
+  level 3/shared cases fail and proof rows `not_done: not checked: ...`, never passed. The real pinned image
+  runs use `--network none`, host uid/gid, `HOME=/home/node`, no image pull, temporary folders removed after the
+  call, and disable optional n8n diagnostics/templates/runners startup for the offline CLI. Real results:
+  `TestN8nPinnedContainerImportCheck` passed (import + level 3 + all shared positive block cases) and
+  `TestN8nPinnedContainerProofSheetIsNotCheckedWhenUnavailable` passed every row except the real-email row
+  (repeat-run sent nothing; source-fails, refused-send and approval-rejected rows passed their behavior checks).
