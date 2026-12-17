@@ -17,6 +17,6 @@ function logRecord(eventName: string, attributes: Record<string, unknown>): Reco
 
 // postTelemetry posts a body to the receiver and returns the HTTP status.
 export async function postTelemetry(environment: Record<string, string | undefined>, body: string): Promise<number> {
-  const response = await fetch(`${environment.OTEL_EXPORTER_OTLP_ENDPOINT}/v1/logs`, { method: "POST", headers: { "Content-Type": "application/json" }, body });
+  const response = await fetch(String(environment.OTEL_EXPORTER_OTLP_LOGS_ENDPOINT), { method: "POST", headers: { "Content-Type": "application/json" }, body });
   return response.status;
 }

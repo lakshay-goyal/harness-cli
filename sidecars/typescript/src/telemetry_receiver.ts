@@ -3,6 +3,7 @@
 // this is a small server on this computer. It keeps the generation id and the model of those helper calls and nothing
 // else, so Forge can ask OpenRouter what they cost.
 
+import { randomUUID } from "node:crypto";
 import { createServer } from "node:http";
 import type { IncomingMessage, Server, ServerResponse } from "node:http";
 import type { AddressInfo } from "node:net";
@@ -10,6 +11,8 @@ import { isPlainObject } from "./json_rpc.ts";
 import type { HelperCall } from "./protocol_types.ts";
 
 const localAddress = "127.0.0.1";
+// maxExportBytes is the largest export the receiver reads. A larger one is dropped.
+export const maxExportBytes = 4 * 1024 * 1024;
 // mainLoopSource marks the calls the host already sees in the SDK's messages.
 const mainLoopSource = "sdk";
 // generationIdPattern is what OpenRouter's ids look like. Other providers have no cost record to ask for.
@@ -21,7 +24,8 @@ const userSettingPattern = /^(OTEL_.*|CLAUDE_CODE_ENABLE_TELEMETRY|HTTPS?_PROXY|
 // TelemetryReceiver is a running receiver. environment holds the variables for the SDK's child process only.
 export type TelemetryReceiver = { helperCalls: HelperCall[]; environment: Record<string, string>; close: () => void };
 
-// startTelemetryReceiver starts a receiver on a free port. It gives null when the user has telemetry or a proxy, or when
+// startTelemetryReceiver starts a receiver on a free port, with a secret path, so an export of another run or another
+// program is never counted here. It gives null when the user has telemetry or a proxy, or when
 // no port can be opened; Forge then estimates the cost of helper calls.
 export async function startTelemetryReceiver(userEnvironment: Record<string, string | undefined>): Promise<TelemetryReceiver | null> {
   const userHasSettings = Object.entries(userEnvironment).some(([name, value]) => userSettingPattern.test(name) && value !== undefined && value !== "");
@@ -29,7 +33,8 @@ export async function startTelemetryReceiver(userEnvironment: Record<string, str
     return null;
   }
   const helperCalls: HelperCall[] = [];
-  const server = createServer((request, response) => void receiveLogs(request, response, helperCalls));
+  const logsPath = `/${randomUUID()}/v1/logs`;
+  const server = createServer((request, response) => void answerExport(request, response, logsPath, helperCalls));
   const isListening = await listenOnFreePort(server);
   if (!isListening) {
     return null;
@@ -38,7 +43,7 @@ export async function startTelemetryReceiver(userEnvironment: Record<string, str
     server.close();
     server.closeAllConnections();
   };
-  return { helperCalls, environment: telemetryEnvironment((server.address() as AddressInfo).port), close };
+  return { helperCalls, environment: telemetryEnvironment(`http://${localAddress}:${(server.address() as AddressInfo).port}${logsPath}`), close };
 }
 
 // listenOnFreePort is true once the server listens on this computer's own address.
@@ -50,30 +55,67 @@ function listenOnFreePort(server: Server): Promise<boolean> {
   });
 }
 
-// telemetryEnvironment sends the SDK's log events to the receiver. The options that log prompts or answers stay off.
-function telemetryEnvironment(port: number): Record<string, string> {
+// telemetryEnvironment sends the SDK's log events, and nothing but these, to the receiver. The options that log prompts or
+// answers stay off.
+function telemetryEnvironment(logsAddress: string): Record<string, string> {
   return {
     CLAUDE_CODE_ENABLE_TELEMETRY: "1",
     OTEL_LOGS_EXPORTER: "otlp",
-    OTEL_EXPORTER_OTLP_PROTOCOL: "http/json",
-    OTEL_EXPORTER_OTLP_ENDPOINT: `http://${localAddress}:${port}`,
+    OTEL_EXPORTER_OTLP_LOGS_PROTOCOL: "http/json",
+    OTEL_EXPORTER_OTLP_LOGS_ENDPOINT: logsAddress,
     OTEL_LOGS_EXPORT_INTERVAL: "100",
   };
 }
 
-// receiveLogs reads one export, keeps its helper calls and drops the rest.
-async function receiveLogs(request: IncomingMessage, response: ServerResponse, helperCalls: HelperCall[]): Promise<void> {
-  try {
-    const chunks: Buffer[] = [];
-    for await (const chunk of request) {
-      chunks.push(chunk as Buffer);
-    }
-    helperCalls.push(...helperCallsOf(JSON.parse(Buffer.concat(chunks).toString("utf8"))));
-  } catch {
-    // Odd telemetry is dropped: a missing id only means an estimated cost.
+// answerExport reads one export of this run, keeps its helper calls and drops the rest.
+async function answerExport(request: IncomingMessage, response: ServerResponse, logsPath: string, helperCalls: HelperCall[]): Promise<void> {
+  const body = await readBody(request);
+  let status = 200;
+  if (request.url !== logsPath) {
+    status = 404;
+  } else if (body === null) {
+    status = 413;
+  } else {
+    keepNewCalls(helperCalls, helperCallsIn(body));
   }
-  response.writeHead(200, { "Content-Type": "application/json" });
+  response.writeHead(status, { "Content-Type": "application/json" });
   response.end("{}");
+}
+
+// readBody reads the whole request, or gives null when it is too large. A broken connection gives "".
+async function readBody(request: IncomingMessage): Promise<string | null> {
+  const chunks: Buffer[] = [];
+  let byteCount = 0;
+  try {
+    for await (const chunk of request) {
+      byteCount += (chunk as Buffer).length;
+      if (byteCount <= maxExportBytes) {
+        chunks.push(chunk as Buffer);
+      }
+    }
+  } catch {
+    return "";
+  }
+  return byteCount <= maxExportBytes ? Buffer.concat(chunks).toString("utf8") : null;
+}
+
+// keepNewCalls adds the calls that are not in the list yet. The SDK sends an export again when it got no answer.
+function keepNewCalls(helperCalls: HelperCall[], newCalls: HelperCall[]): void {
+  for (const newCall of newCalls) {
+    if (!helperCalls.some((call) => call.generation_id === newCall.generation_id)) {
+      helperCalls.push(newCall);
+    }
+  }
+}
+
+// helperCallsIn reads the helper calls from the text of an export. Odd text has none: a missing id only means an
+// estimated cost.
+function helperCallsIn(body: string): HelperCall[] {
+  try {
+    return helperCallsOf(JSON.parse(body));
+  } catch {
+    return [];
+  }
 }
 
 // helperCallsOf finds the helper calls in one export (OTLP: resourceLogs, scopeLogs, logRecords).

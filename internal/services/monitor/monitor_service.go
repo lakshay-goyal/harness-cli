@@ -99,7 +99,7 @@ type monitorService struct {
 	secretScanner               types.SecretScanner
 	clock                       func() time.Time
 	specRepository              types.SpecRepository
-	modelPrices                 types.ModelPriceLookup
+	costService                 types.CostService
 	logger                      *slog.Logger
 	settings                    types.MonitorSettings
 	thresholds                  types.MonitorThresholds
@@ -125,7 +125,7 @@ func NewMonitorService(dependencies types.MonitorDependencies, settings types.Mo
 		secretScanner:               dependencies.SecretScanner,
 		clock:                       dependencies.Clock,
 		specRepository:              dependencies.SpecRepository,
-		modelPrices:                 dependencies.ModelPrices,
+		costService:                 dependencies.CostService,
 		logger:                      dependencies.Logger,
 		settings:                    settings,
 		thresholds:                  thresholds,
@@ -507,7 +507,7 @@ type monitorLimitPrice struct {
 func (service *monitorService) limitPriceOfUnpricedTokens() monitorLimitPrice {
 	dearest := monitorLimitPrice{}
 	for _, model := range service.workflowModels() {
-		price, isPriced := service.modelPrices.FindModelPrice(model)
+		price, isPriced := service.costService.FindModelPrice(model)
 		if isPriced && shared.HighestPriceOf(price) > dearest.perMillionUSD {
 			dearest = monitorLimitPrice{modelText: model + monitorWorkflowModelNote, perMillionUSD: shared.HighestPriceOf(price)}
 		}
@@ -515,7 +515,7 @@ func (service *monitorService) limitPriceOfUnpricedTokens() monitorLimitPrice {
 	if dearest.perMillionUSD > 0 {
 		return dearest
 	}
-	loginPrice, isPriced := service.modelPrices.FindModelPrice(service.settings.LoginModel)
+	loginPrice, isPriced := service.costService.FindModelPrice(service.settings.LoginModel)
 	if isPriced && shared.HighestPriceOf(loginPrice) > 0 {
 		return monitorLimitPrice{modelText: service.settings.LoginModel + monitorLoginModelNote, perMillionUSD: shared.HighestPriceOf(loginPrice)}
 	}
@@ -558,7 +558,7 @@ func (service *monitorService) monthToDateCost(runs []deploymodels.RunIndexEntry
 		}
 		pricedSpans := []deploymodels.TraceSpan{}
 		for _, span := range spans {
-			pricedSpan := shared.PriceSpan(span, service.modelPrices)
+			pricedSpan := shared.PriceSpan(span, service.costService)
 			pricedSpans = append(pricedSpans, pricedSpan)
 			monthCost = addSpanCost(monthCost, pricedSpan)
 		}

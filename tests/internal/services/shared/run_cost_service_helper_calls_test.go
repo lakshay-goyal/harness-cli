@@ -32,10 +32,11 @@ func helperCost(inputTokens int, webSearches int, costUSD float64) types.Reporte
 }
 
 // priceWithHelperCosts prices a usage whose two helper calls have the given records.
-func priceWithHelperCosts(usage types.Usage, costs []types.ReportedCost) types.Usage {
+func priceWithHelperCosts(t *testing.T, usage types.Usage, costs []types.ReportedCost) types.Usage {
+	t.Helper()
 	usage.HelperCalls = []types.HelperCall{{GenerationID: "gen-1", Model: "qwen/qwen4-35b-a3b"}, {GenerationID: "gen-2", Model: "qwen/qwen4-35b-a3b"}}
 	sessionRepository := sharedrepositories.NewSessionRepository(storage.NewMemoryFileStore())
-	pricer := shared.NewRunUsagePricer(newTestRunCostService(qwenListPrice()), sessionRepository, &fakeGenerationCostReader{costs: costs}, testutil.DiscardLogger(), time.Now)
+	pricer := shared.NewRunUsagePricer(newTestRunCostService(t, qwenListPrice()), sessionRepository, &fakeGenerationCostReader{costs: costs}, testutil.DiscardLogger(), time.Now)
 	return pricer.PriceReportedUsage(context.Background(), usage, "")
 }
 
@@ -65,7 +66,7 @@ func TestPriceReportedUsageUsesTheRecordedCostOfHelperCalls(t *testing.T) {
 		t.Run(testCase.name, func(t *testing.T) {
 			usage := types.Usage{SessionModels: []types.SessionModelUsage{qwenSearchTokens(3000000, 0, 1)}, ReportedCost: qwenReportedCost(1000000, 0, 0.2)}
 
-			priced := priceWithHelperCosts(usage, testCase.costs)
+			priced := priceWithHelperCosts(t, usage, testCase.costs)
 
 			requireCostClose(t, "run cost", testCase.expectedRunUSD, priced.CostUSD)
 			if priced.CostSource != testCase.expectedSource || len(priced.HelperCalls) != 0 {
@@ -79,7 +80,7 @@ func TestPriceReportedUsageUsesTheRecordedCostOfHelperCalls(t *testing.T) {
 func TestPriceReportedUsageAddsTheHelperCallsOfAnEarlyEnd(t *testing.T) {
 	usage := types.Usage{Model: "qwen/qwen4-35b-a3b", InputTokens: 1000, ReportedCost: qwenReportedCost(1000, 0, 0.2)}
 
-	priced := priceWithHelperCosts(usage, []types.ReportedCost{helperCost(500, 0, 0.05)})
+	priced := priceWithHelperCosts(t, usage, []types.ReportedCost{helperCost(500, 0, 0.05)})
 
 	requireCostClose(t, "run cost", 0.25, priced.CostUSD)
 	if priced.InputTokens != 1500 || priced.CostSource != types.CostSourceOpenRouterListPrice {
@@ -91,7 +92,7 @@ func TestPriceReportedUsageAddsTheHelperCallsOfAnEarlyEnd(t *testing.T) {
 func TestPriceReportedUsageAsksOnlyForHelperCalls(t *testing.T) {
 	sessionRepository := sharedrepositories.NewSessionRepository(storage.NewMemoryFileStore())
 	reader := &fakeGenerationCostReader{}
-	pricer := shared.NewRunUsagePricer(newTestRunCostService(qwenListPrice()), sessionRepository, reader, testutil.DiscardLogger(), time.Now)
+	pricer := shared.NewRunUsagePricer(newTestRunCostService(t, qwenListPrice()), sessionRepository, reader, testutil.DiscardLogger(), time.Now)
 
 	pricer.PriceReportedUsage(context.Background(), types.Usage{SessionModels: []types.SessionModelUsage{qwenTokens(10, 0)}}, "")
 

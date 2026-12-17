@@ -30,8 +30,8 @@ type generationCostReader struct {
 	retryInterval time.Duration
 }
 
-// NewGenerationCostReader builds a reader of OpenRouter's cost records. Production passes APIBaseURL and the two
-// constants above; tests pass a local test server and short times. The key is sent in a header to apiBaseURL only.
+// NewGenerationCostReader builds a reader of OpenRouter's cost records. Production passes the address
+// of the chat calls and the two constants above; tests pass a local test server and short times. The key is sent in a header to apiBaseURL only.
 func NewGenerationCostReader(apiBaseURL string, apiKey types.OpenRouterAPIKeySource, waitLimit time.Duration, retryInterval time.Duration) types.GenerationCostReader {
 	return &generationCostReader{
 		apiBaseURL:    apiBaseURL,

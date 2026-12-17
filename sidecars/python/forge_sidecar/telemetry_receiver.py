@@ -10,11 +10,15 @@ from __future__ import annotations
 import json
 import re
 import threading
+import uuid
 from collections.abc import Mapping
 from http.server import BaseHTTPRequestHandler
 from socketserver import ThreadingTCPServer
 
 LOCAL_ADDRESS = "127.0.0.1"
+# The largest export the receiver reads. A larger one is dropped.
+MAX_EXPORT_BYTES = 4 * 1024 * 1024
+READ_BLOCK_BYTES = 64 * 1024
 # Marks the calls the host already sees in the SDK's messages.
 MAIN_LOOP_SOURCE = "sdk"
 # What OpenRouter's ids look like. Other providers have no cost record to ask for.
@@ -33,14 +37,22 @@ class TelemetryReceiver(ThreadingTCPServer):
     def __init__(self) -> None:
         super().__init__((LOCAL_ADDRESS, 0), LogsRequestHandler)
         self.helper_calls: list[dict] = []
-        # The options that log prompts or answers stay off.
+        # A secret path, so an export of another run or another program is never counted here.
+        self.logs_path = f"/{uuid.uuid4()}/v1/logs"
+        # Only the log events are sent here. The options that log prompts or answers stay off.
         self.environment = {
             "CLAUDE_CODE_ENABLE_TELEMETRY": "1",
             "OTEL_LOGS_EXPORTER": "otlp",
-            "OTEL_EXPORTER_OTLP_PROTOCOL": "http/json",
-            "OTEL_EXPORTER_OTLP_ENDPOINT": f"http://{LOCAL_ADDRESS}:{self.server_address[1]}",
+            "OTEL_EXPORTER_OTLP_LOGS_PROTOCOL": "http/json",
+            "OTEL_EXPORTER_OTLP_LOGS_ENDPOINT": f"http://{LOCAL_ADDRESS}:{self.server_address[1]}{self.logs_path}",
             "OTEL_LOGS_EXPORT_INTERVAL": "100",
         }
+
+    def keep_new_calls(self, new_calls: list[dict]) -> None:
+        """Adds the calls that are not in the list yet. The SDK sends an export again when it got no answer."""
+        for new_call in new_calls:
+            if new_call not in self.helper_calls:
+                self.helper_calls.append(new_call)
 
     def close(self) -> None:
         """Stops the server and frees its port."""
@@ -68,24 +80,46 @@ def start_telemetry_receiver(user_environment: Mapping[str, str]) -> TelemetryRe
 
 
 class LogsRequestHandler(BaseHTTPRequestHandler):
-    """Reads one export, keeps its helper calls and drops the rest."""
+    """Reads one export of this run, keeps its helper calls and drops the rest."""
 
     server: TelemetryReceiver
+    timeout = 5  # seconds to wait for the rest of a request
 
     def do_POST(self) -> None:
-        """Answers 200 to everything: odd telemetry is dropped, a missing id only means an estimated cost."""
-        try:
-            body = self.rfile.read(int(self.headers.get("Content-Length", 0)))
-            self.server.helper_calls.extend(helper_calls_of(json.loads(body)))
-        except ValueError:
-            pass
-        self.send_response(200)
+        """Answers one export."""
+        body = self.read_body()
+        status = 200
+        if self.path != self.server.logs_path:
+            status = 404
+        elif body is None:
+            status = 413
+        else:
+            self.server.keep_new_calls(helper_calls_in(body))
+        self.send_response(status)
         self.send_header("Content-Type", "application/json")
         self.end_headers()
         self.wfile.write(b"{}")
 
+    def read_body(self) -> bytes | None:
+        """Reads the whole request, or returns None when it is too large."""
+        length = self.headers.get("Content-Length", "")
+        byte_count = int(length) if length.isdecimal() else 0
+        if byte_count <= MAX_EXPORT_BYTES:
+            return self.rfile.read(byte_count)
+        while byte_count > 0 and self.rfile.read(min(byte_count, READ_BLOCK_BYTES)):
+            byte_count -= READ_BLOCK_BYTES
+        return None
+
     def log_message(self, format: str, *args: object) -> None:
         """Stays quiet: the default writes every request to stderr."""
+
+
+def helper_calls_in(body: bytes) -> list[dict]:
+    """Reads the helper calls from an export. Odd text has none: a missing id only means an estimated cost."""
+    try:
+        return helper_calls_of(json.loads(body))
+    except ValueError:
+        return []
 
 
 def helper_calls_of(logs_export: object) -> list[dict]:

@@ -25,7 +25,7 @@ func TestPriceReportedUsageSubtractsTheSavedSession(t *testing.T) {
 	if err := sessionRepository.SaveSession(savedRecord); err != nil {
 		t.Fatalf("save the session: %v", err)
 	}
-	pricer := shared.NewRunUsagePricer(newTestRunCostService(opusListPrice()), sessionRepository, &fakeGenerationCostReader{}, testutil.DiscardLogger(), time.Now)
+	pricer := shared.NewRunUsagePricer(newTestRunCostService(t, opusListPrice()), sessionRepository, &fakeGenerationCostReader{}, testutil.DiscardLogger(), time.Now)
 
 	resumed := pricer.PriceReportedUsage(context.Background(), opusSessionUsage(1_500_000), "sess-1")
 	newSession := pricer.PriceReportedUsage(context.Background(), opusSessionUsage(1_500_000), "")
@@ -38,7 +38,7 @@ func TestPriceReportedUsageSubtractsTheSavedSession(t *testing.T) {
 // Validation finding 4: the saved record of a resumed session is missing, so nobody knows what was counted before.
 func TestPriceReportedUsageIsUnknownWhenTheResumedSessionHasNoRecord(t *testing.T) {
 	sessionRepository := sharedrepositories.NewSessionRepository(storage.NewMemoryFileStore())
-	pricer := shared.NewRunUsagePricer(newTestRunCostService(opusListPrice()), sessionRepository, &fakeGenerationCostReader{}, testutil.DiscardLogger(), time.Now)
+	pricer := shared.NewRunUsagePricer(newTestRunCostService(t, opusListPrice()), sessionRepository, &fakeGenerationCostReader{}, testutil.DiscardLogger(), time.Now)
 
 	priced := pricer.PriceReportedUsage(context.Background(), opusSessionUsage(1_500_000), "sess-2")
 
@@ -50,7 +50,7 @@ func TestPriceReportedUsageIsUnknownWhenTheResumedSessionHasNoRecord(t *testing.
 // A forked session starts counting at zero, so its first run is priced whole and is known.
 func TestPriceReportedUsageOfAForkedSessionIsKnown(t *testing.T) {
 	sessionRepository := sharedrepositories.NewSessionRepository(storage.NewMemoryFileStore())
-	pricer := shared.NewRunUsagePricer(newTestRunCostService(opusListPrice()), sessionRepository, &fakeGenerationCostReader{}, testutil.DiscardLogger(), time.Now)
+	pricer := shared.NewRunUsagePricer(newTestRunCostService(t, opusListPrice()), sessionRepository, &fakeGenerationCostReader{}, testutil.DiscardLogger(), time.Now)
 
 	pricer.RecordForkedSession("sess-1", "sess-fork")
 	priced := pricer.PriceReportedUsage(context.Background(), opusSessionUsage(1_000_000), "sess-fork")
@@ -65,7 +65,7 @@ func TestPriceReportedUsageOfAForkedSessionIsKnown(t *testing.T) {
 // T3: when the saved session cannot be read, nobody knows which tokens were counted before, so the cost is unknown.
 func TestPriceReportedUsageIsUnknownWhenTheSessionCannotBeRead(t *testing.T) {
 	sessionRepository := sharedrepositories.NewSessionRepository(testutil.FailingFileStore{})
-	pricer := shared.NewRunUsagePricer(newTestRunCostService(opusListPrice()), sessionRepository, &fakeGenerationCostReader{}, testutil.DiscardLogger(), time.Now)
+	pricer := shared.NewRunUsagePricer(newTestRunCostService(t, opusListPrice()), sessionRepository, &fakeGenerationCostReader{}, testutil.DiscardLogger(), time.Now)
 
 	priced := pricer.PriceReportedUsage(context.Background(), opusSessionUsage(1000), "sess-1")
 

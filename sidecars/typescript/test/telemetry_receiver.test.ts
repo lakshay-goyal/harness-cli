@@ -1,11 +1,12 @@
 import { spawnSync } from "node:child_process";
+import { Server } from "node:net";
 import { test } from "node:test";
 import assert from "node:assert/strict";
 
 import { runAgent } from "../src/agent_runner.ts";
 import { createLogger } from "../src/logger.ts";
 import type { AgentRunResult } from "../src/protocol_types.ts";
-import { startTelemetryReceiver } from "../src/telemetry_receiver.ts";
+import { maxExportBytes, startTelemetryReceiver } from "../src/telemetry_receiver.ts";
 import { UsageTracker } from "../src/usage_tracker.ts";
 import { FakeAgentSdk, modelCallMessages, successResultMessage } from "./fakes/fake_sdk.ts";
 import type { FakeSdkStep } from "./fakes/fake_sdk.ts";
@@ -39,10 +40,10 @@ test("the receiver listens on this computer only and leaves content logging off"
   assert.ok(receiver !== null);
   receiver.close();
 
-  assert.match(receiver.environment.OTEL_EXPORTER_OTLP_ENDPOINT, /^http:\/\/127\.0\.0\.1:\d+$/);
+  assert.match(receiver.environment.OTEL_EXPORTER_OTLP_LOGS_ENDPOINT, /^http:\/\/127\.0\.0\.1:\d+\/[0-9a-f-]{36}\/v1\/logs$/);
   assert.deepEqual(Object.keys(receiver.environment).sort(), [
-    "CLAUDE_CODE_ENABLE_TELEMETRY", "OTEL_EXPORTER_OTLP_ENDPOINT", "OTEL_EXPORTER_OTLP_PROTOCOL", "OTEL_LOGS_EXPORTER", "OTEL_LOGS_EXPORT_INTERVAL",
-  ], "no OTEL_LOG_USER_PROMPTS or another option that logs content");
+    "CLAUDE_CODE_ENABLE_TELEMETRY", "OTEL_EXPORTER_OTLP_LOGS_ENDPOINT", "OTEL_EXPORTER_OTLP_LOGS_PROTOCOL", "OTEL_LOGS_EXPORTER", "OTEL_LOGS_EXPORT_INTERVAL",
+  ], "only the logs are sent here, and no option logs content");
 });
 
 test("a forgotten receiver does not keep the host running", () => {
@@ -62,6 +63,57 @@ test("the receiver ignores odd telemetry", async () => {
   receiver.close();
 
   assert.deepEqual(receiver.helperCalls, []);
+});
+
+test("the receiver drops an export that is too large and keeps listening", async () => {
+  const receiver = await startTelemetryReceiver({});
+  assert.ok(receiver !== null);
+  const tooLarge = telemetryBody([pageRead]) + " ".repeat(maxExportBytes);
+
+  assert.equal(await postTelemetry(receiver.environment, tooLarge), 413);
+  assert.deepEqual(receiver.helperCalls, []);
+  assert.equal(await postTelemetry(receiver.environment, telemetryBody([pageRead])), 200);
+  receiver.close();
+
+  assert.equal(receiver.helperCalls.length, 1);
+});
+
+test("the receiver counts a call once when its export is sent again", async () => {
+  const receiver = await startTelemetryReceiver({});
+  assert.ok(receiver !== null);
+
+  await postTelemetry(receiver.environment, telemetryBody([pageRead]));
+  await postTelemetry(receiver.environment, telemetryBody([pageRead, { ...pageRead, requestId: "gen-3" }]));
+  receiver.close();
+
+  assert.deepEqual(receiver.helperCalls.map((call) => call.generation_id), ["gen-2", "gen-3"]);
+});
+
+test("the receiver asks the system for a port on 127.0.0.1, not on every address", async (context) => {
+  const listen = context.mock.method(Server.prototype, "listen");
+
+  const receiver = await startTelemetryReceiver({});
+  receiver?.close();
+
+  assert.deepEqual(listen.mock.calls[0].arguments.slice(0, 2), [0, "127.0.0.1"]);
+});
+
+test("two receivers at once do not mix their calls", async () => {
+  const first = await startTelemetryReceiver({});
+  const second = await startTelemetryReceiver({});
+  assert.ok(first !== null && second !== null);
+  const firstAddress = new URL(first.environment.OTEL_EXPORTER_OTLP_LOGS_ENDPOINT);
+  const secondAddress = new URL(second.environment.OTEL_EXPORTER_OTLP_LOGS_ENDPOINT);
+
+  // The path of the second run on the port of the first: what a late export to a port used again looks like.
+  const wrongAddress = { OTEL_EXPORTER_OTLP_LOGS_ENDPOINT: `${firstAddress.origin}${secondAddress.pathname}` };
+  assert.equal(await postTelemetry(wrongAddress, telemetryBody([pageRead])), 404);
+  await postTelemetry(second.environment, telemetryBody([pageRead]));
+  first.close();
+  second.close();
+
+  assert.deepEqual(first.helperCalls, []);
+  assert.equal(second.helperCalls.length, 1);
 });
 
 test("there is no receiver when the user has telemetry or a proxy", async () => {
