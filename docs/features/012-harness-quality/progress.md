@@ -27,3 +27,4 @@ Live spend running total: see the last line that says `live spend`.
 - 2026-12-17 · coordinator · slice 6 · a0f69b43: not-run builds are blocked (exit 7), tests repaired; make verify exit 2 there only because of the red slice 4 test R01; validation started
 - 2026-12-17 · coordinator · slice 1 · review findings fixed up to 7050f073, integration branch merged in; second review and make verify started
 - 2026-12-17 · coordinator · slice 3 · re-check of 835a90b6: behaviour right, tests for it missing (P01), 3 small fixes; gate stopped and repeated afterwards
+- 2026-12-17 · coordinator · slice 10 · brief written (slices/10-tool-limits.md), decision D80; starts after slice 2
