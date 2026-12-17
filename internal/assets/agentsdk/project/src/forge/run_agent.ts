@@ -1,6 +1,7 @@
 // run_agent.ts — runs the compiled agent once and records the run (spec S58 R25 to R30), and is the step runner
 // the Node engine calls for the text.write and agent.task blocks (feature 012 slice 22).
 import { existsSync, readFileSync } from "node:fs";
+import { createServer } from "node:http";
 import { join } from "node:path";
 
 import { agentRunDirectory, appendEvent, redactValue, secretValues, writeRunSummary } from "./agent_records.ts";
@@ -33,6 +34,7 @@ export interface RunAgentOptions {
   setTimer: (milliseconds: number, callback: () => void) => () => void; // returns a cancel function
   workspaceDirectory?: string;
   evalInputs?: Record<string, unknown>;
+  onToolDecision?: (decision: { toolName: string; allowed: boolean; reason: string }) => void;
 }
 
 // RunState is what toRunSummary needs to know besides the SDK result.
@@ -92,7 +94,10 @@ export async function runAgentOnce(options: RunAgentOptions): Promise<AgentRunSu
   };
   const guard = createToolGuard(
     definition,
-    (toolName, decision) => writeEvent("gate_decision", { tool_name: toolName, decision: decision.allow ? "allow" : "deny", reason: decision.reason }),
+    (toolName, decision) => {
+      writeEvent("gate_decision", { tool_name: toolName, decision: decision.allow ? "allow" : "deny", reason: decision.reason });
+      options.onToolDecision?.({ toolName, allowed: decision.allow, reason: decision.reason });
+    },
     () => stopRun("step_cap"),
     options.workspaceDirectory,
   );
@@ -337,6 +342,7 @@ export interface AgentStepOptions {
   mcpServers?: Record<string, McpStdioServer>;
   setTimer?: (milliseconds: number, callback: () => void) => () => void;
   workspaceDirectory?: string;
+  onToolDecision?: (decision: { toolName: string; allowed: boolean; reason: string }) => void;
 }
 
 // AgentStepResult is what the engine gets back from one agent step: the output and the run summary (for spans).
@@ -348,9 +354,32 @@ export interface AgentStepResult {
 // defaultAgentStepCap is the step cap when neither the block nor the node sets one.
 const defaultAgentStepCap = 8;
 
-// forbiddenAgentTools are tools an agent step may never receive: file writes and shell bypass the engine's
-// checks, approvals and send-once rule.
-const forbiddenAgentTools = ["write", "edit", "notebookedit", "bash", "agent"];
+// forbiddenAgentToolWords names what an agent step may never do itself: file writes, shell commands and sending
+// messages bypass the engine's checks, approvals and send-once rule.
+const forbiddenAgentToolWords = new Set([
+  "write", "edit", "notebookedit", "bash", "shell", "agent", "send", "post", "create", "update", "delete",
+  "publish", "submit", "execute", "exec", "upload", "append", "remove", "save", "insert", "modify", "replace",
+  "comment", "tweet", "notify",
+]);
+
+// toolNameWords splits a tool name on camel-case and punctuation into lower-case words.
+function toolNameWords(toolName: string): string[] {
+  let spaced = "";
+  for (let index = 0; index < toolName.length; index += 1) {
+    const character = toolName[index]!;
+    const previous = index > 0 ? toolName[index - 1]! : "";
+    if (index > 0 && /[A-Z]/.test(character) && /[a-z0-9]/.test(previous)) {
+      spaced += " ";
+    }
+    spaced += /[A-Za-z0-9]/.test(character) ? character : " ";
+  }
+  return spaced.toLowerCase().split(/\s+/).filter((word) => word !== "");
+}
+
+// agentStepToolIsForbidden reports whether a tool name is a file write, shell or send tool an agent step may not use.
+export function agentStepToolIsForbidden(toolName: string): boolean {
+  return toolNameWords(toolName).some((word) => forbiddenAgentToolWords.has(word));
+}
 
 // toolAliases maps friendly block setting tool names to the SDK tool names.
 const toolAliases: Record<string, string> = {
@@ -370,21 +399,22 @@ export function normalizeAgentStepTool(toolName: string): string {
     if (slash <= 0 || slash === body.length - 1) {
       return "";
     }
-    const operation = body.slice(slash + 1).toLowerCase();
-    for (const word of ["send", "write", "post", "create", "update", "delete", "publish", "submit"]) {
-      if (operation.includes(word)) {
-        return "";
-      }
+    if (agentStepToolIsForbidden(trimmed)) {
+      return "";
     }
     return `mcp__${body.slice(0, slash)}__${body.slice(slash + 1)}`;
   }
   if (trimmed.startsWith("mcp__")) {
+    const parts = trimmed.slice("mcp__".length).split("__");
+    if (parts.length !== 2 || parts[0] === "" || parts[1] === "" || agentStepToolIsForbidden(trimmed)) {
+      return "";
+    }
     return trimmed;
   }
-  const lower = trimmed.toLowerCase().replace(/[-_\s]/g, "");
-  if (forbiddenAgentTools.includes(lower)) {
+  if (agentStepToolIsForbidden(trimmed)) {
     return "";
   }
+  const lower = trimmed.toLowerCase().replace(/[-_\s]/g, "");
   return toolAliases[lower] ?? trimmed;
 }
 
@@ -494,6 +524,7 @@ export async function runAgentStep(options: AgentStepOptions): Promise<AgentStep
     setTimer,
     workspaceDirectory: options.workspaceDirectory,
     evalInputs: options.inputs,
+    onToolDecision: options.onToolDecision,
   });
   if (summary.status !== "succeeded") {
     const error = new Error(summary.error ?? `agent step ${options.nodeId} stopped: ${summary.stop_reason}`) as Error & { code: string; summary: AgentRunSummary };
@@ -502,4 +533,266 @@ export async function runAgentStep(options: AgentStepOptions): Promise<AgentStep
     throw error;
   }
   return { output: stepOutputOf(summary), summary };
+}
+
+// ---------------------------------------------------------------------------
+// Proof model server: the real Agent SDK runs, and this local server answers its model requests with the proof
+// case's recorded answers, so no network and no model bill is needed (S06 part 5).
+// ---------------------------------------------------------------------------
+
+export interface ProofModelAnswer {
+  returns?: { text?: unknown; json?: unknown };
+  fails?: { code?: unknown; message?: unknown };
+}
+
+export interface ProofModelServer {
+  url: string;
+  requests(): number;
+  close(): Promise<void>;
+}
+
+// proofModelAnswersFromModels flattens answers.models in sorted key order, the order proof runs use.
+export function proofModelAnswersFromModels(models: unknown): ProofModelAnswer[] {
+  const flattened: ProofModelAnswer[] = [];
+  if (models === null || typeof models !== "object") {
+    return flattened;
+  }
+  for (const key of Object.keys(models as Record<string, unknown>).sort()) {
+    const group = (models as Record<string, unknown>)[key];
+    if (Array.isArray(group)) {
+      flattened.push(...(group as ProofModelAnswer[]));
+    }
+  }
+  return flattened;
+}
+
+function proofAnswerText(answer: ProofModelAnswer | undefined): string {
+  const returns = answer?.returns ?? {};
+  if (typeof returns.text === "string") {
+    return returns.text;
+  }
+  if (returns.json !== undefined && returns.json !== null) {
+    return JSON.stringify(returns.json);
+  }
+  return "";
+}
+
+function proofStructuredInput(answer: ProofModelAnswer | undefined): Record<string, unknown> {
+  const json = answer?.returns?.json;
+  if (typeof json === "object" && json !== null && !Array.isArray(json)) {
+    return json as Record<string, unknown>;
+  }
+  return { text: proofAnswerText(answer) };
+}
+
+function proofMessageContent(mode: "answer" | "guard_probe", requestNumber: number, parsed: Record<string, any>, answer: ProofModelAnswer | undefined): { content: Record<string, unknown>; stopReason: string } {
+  if (mode === "guard_probe") {
+    return {
+      content: { type: "tool_use", id: `toolu_proof_${requestNumber}`, name: "Read", input: { file_path: "package.json" } },
+      stopReason: "tool_use",
+    };
+  }
+  const tools = Array.isArray(parsed.tools) ? parsed.tools : [];
+  const structured = tools.some((tool: any) => tool !== null && typeof tool === "object" && tool.name === "StructuredOutput");
+  if (structured) {
+    return {
+      content: { type: "tool_use", id: `toolu_proof_${requestNumber}`, name: "StructuredOutput", input: proofStructuredInput(answer) },
+      stopReason: "tool_use",
+    };
+  }
+  return {
+    content: { type: "text", text: proofAnswerText(answer) },
+    stopReason: "end_turn",
+  };
+}
+
+function proofSseEvents(model: string, content: Record<string, unknown>, stopReason: string, requestNumber: number): Array<[string, Record<string, unknown>]> {
+  const messageStart: Record<string, unknown> = {
+    type: "message_start",
+    message: { id: `msg_proof_${requestNumber}`, type: "message", role: "assistant", content: [], model, stop_reason: null, stop_sequence: null, usage: { input_tokens: 10, output_tokens: 0 } },
+  };
+  const events: Array<[string, Record<string, unknown>]> = [["message_start", messageStart]];
+  if (content.type === "text") {
+    const text = String(content.text ?? "");
+    events.push(["content_block_start", { type: "content_block_start", index: 0, content_block: { type: "text", text: "" } }]);
+    events.push(["content_block_delta", { type: "content_block_delta", index: 0, delta: { type: "text_delta", text } }]);
+  } else {
+    const toolUse = content as { id?: string; name?: string; input?: unknown };
+    events.push(["content_block_start", { type: "content_block_start", index: 0, content_block: { type: "tool_use", id: toolUse.id ?? "toolu_proof", name: toolUse.name ?? "", input: {} } }]);
+    events.push(["content_block_delta", { type: "content_block_delta", index: 0, delta: { type: "input_json_delta", partial_json: JSON.stringify(toolUse.input ?? {}) } }]);
+  }
+  events.push(["content_block_stop", { type: "content_block_stop", index: 0 }]);
+  events.push(["message_delta", { type: "message_delta", delta: { stop_reason: stopReason, stop_sequence: null }, usage: { output_tokens: 10 } }]);
+  events.push(["message_stop", { type: "message_stop" }]);
+  return events;
+}
+
+// startProofModelServer listens on 127.0.0.1 and answers the Anthropic Messages API for one recorded proof answer,
+// or gives the guard probe a Read tool use on every turn.
+export async function startProofModelServer(answer: ProofModelAnswer | undefined, mode: "answer" | "guard_probe" = "answer"): Promise<ProofModelServer> {
+  let requestCount = 0;
+  const server = createServer((request, response) => {
+    let body = "";
+    request.on("data", (chunk) => {
+      body += String(chunk);
+    });
+    request.on("end", () => {
+      try {
+        const requestUrl = request.url ?? "";
+        let parsed: Record<string, any> = {};
+        try {
+          parsed = body === "" ? {} : JSON.parse(body) as Record<string, any>;
+        } catch {
+          parsed = {};
+        }
+        if (requestUrl.includes("count_tokens")) {
+          response.writeHead(200, { "content-type": "application/json" });
+          response.end(JSON.stringify({ input_tokens: 1 }));
+          return;
+        }
+        if (!requestUrl.includes("/messages")) {
+          response.writeHead(404, { "content-type": "application/json" });
+          response.end(JSON.stringify({ type: "error", error: { type: "not_found_error", message: "not found" } }));
+          return;
+        }
+        requestCount += 1;
+        if (mode === "answer" && answer?.fails !== undefined) {
+          response.writeHead(400, { "content-type": "application/json" });
+          response.end(JSON.stringify({ type: "error", error: { type: "invalid_request_error", message: String(answer.fails.message ?? "proof model failed") } }));
+          return;
+        }
+        const model = typeof parsed.model === "string" && parsed.model !== "" ? parsed.model : "claude-sonnet-5-5";
+        const { content, stopReason } = proofMessageContent(mode, requestCount, parsed, answer);
+        if (parsed.stream !== true) {
+          response.writeHead(200, { "content-type": "application/json" });
+          response.end(JSON.stringify({
+            id: `msg_proof_${requestCount}`, type: "message", role: "assistant", model, content: [content], stop_reason: stopReason, stop_sequence: null,
+            usage: { input_tokens: 10, output_tokens: 10 },
+          }));
+          return;
+        }
+        response.writeHead(200, { "content-type": "text/event-stream", "cache-control": "no-cache", "connection": "keep-alive" });
+        for (const [event, data] of proofSseEvents(model, content, stopReason, requestCount)) {
+          response.write(`event: ${event}\ndata: ${JSON.stringify(data)}\n\n`);
+        }
+        response.end();
+      } catch (error) {
+        response.writeHead(500, { "content-type": "application/json" });
+        response.end(JSON.stringify({ type: "error", error: { type: "api_error", message: error instanceof Error ? error.message : String(error) } }));
+      }
+    });
+  });
+  await new Promise<void>((resolve, reject) => {
+    server.once("error", reject);
+    server.listen(0, "127.0.0.1", resolve);
+  });
+  const address = server.address();
+  const port = typeof address === "object" && address !== null ? address.port : 0;
+  return {
+    url: `http://127.0.0.1:${port}`,
+    requests: () => requestCount,
+    close: () => new Promise<void>((resolve) => server.close(() => resolve())),
+  };
+}
+
+// ProofLocalEnvKeys are the SDK environment variables proof mode sets and then restores.
+const proofLocalEnvironmentKeys = [
+  "ANTHROPIC_BASE_URL", "ANTHROPIC_AUTH_TOKEN", "ANTHROPIC_API_KEY",
+  "CLAUDE_CODE_USE_BEDROCK", "CLAUDE_CODE_USE_VERTEX", "CLAUDE_CODE_DISABLE_TERMINAL_TITLE",
+  "CLAUDE_CODE_DISABLE_NONESSENTIAL_TRAFFIC", "DISABLE_TELEMETRY",
+];
+
+// pointSdkAtLocalProof sends the SDK to the local proof model server and returns a function that restores the
+// previous values.
+export function pointSdkAtLocalProof(environment: Record<string, string | undefined>, url: string): () => void {
+  const saved = new Map<string, string | undefined>();
+  for (const key of proofLocalEnvironmentKeys) {
+    saved.set(key, environment[key]);
+  }
+  environment.ANTHROPIC_BASE_URL = url;
+  environment.ANTHROPIC_AUTH_TOKEN = "proof-key";
+  environment.ANTHROPIC_API_KEY = "";
+  environment.CLAUDE_CODE_USE_BEDROCK = "";
+  environment.CLAUDE_CODE_USE_VERTEX = "";
+  environment.CLAUDE_CODE_DISABLE_TERMINAL_TITLE = "1";
+  environment.CLAUDE_CODE_DISABLE_NONESSENTIAL_TRAFFIC = "1";
+  environment.DISABLE_TELEMETRY = "1";
+  return () => {
+    for (const [key, value] of saved.entries()) {
+      if (value === undefined) {
+        delete environment[key];
+      } else {
+        environment[key] = value;
+      }
+    }
+  };
+}
+
+// ProofGuardProbeOptions is what the proof guard probe needs to run the real SDK once with a one-step cap.
+export interface ProofGuardProbeOptions {
+  projectDirectory: string;
+  stateDirectory: string;
+  now: () => Date;
+  loadSdk: () => Promise<AgentSdkModule>;
+  runId?: string;
+}
+
+// ProofGuardProbeResult is the probe run summary and how many tool decisions fell outside the allowlist.
+export interface ProofGuardProbeResult {
+  summary: AgentRunSummary;
+  outsideAllowlistDenials: number;
+  probeRequests: number;
+}
+
+// proofGuardProbePrompt starts the probe run; the scheduled name is only used by the prompt text.
+const proofGuardProbePrompt = "Use the read tool twice.";
+
+// runProofGuardProbe runs the real SDK once with a one-step cap and a safe Read tool; the local model server asks
+// for the tool on every turn, so the first call is allowed, the second is denied at the step cap and the SDK stops.
+export async function runProofGuardProbe(options: ProofGuardProbeOptions): Promise<ProofGuardProbeResult> {
+  const server = await startProofModelServer(undefined, "guard_probe");
+  const restore = pointSdkAtLocalProof(process.env, server.url);
+  let outsideAllowlistDenials = 0;
+  try {
+    const runId = options.runId ?? "proof-guard-probe";
+    const stepOptions: AgentStepOptions = {
+      nodeId: "proof_guard",
+      runId,
+      projectDirectory: options.projectDirectory,
+      stateDirectory: options.stateDirectory,
+      prompt: proofGuardProbePrompt,
+      tools: ["read"],
+      stepCap: 1,
+      inputs: {},
+      environment: process.env,
+      now: options.now,
+      loadSdk: options.loadSdk,
+    };
+    const definition = buildAgentStepDefinition(stepOptions);
+    const summary = await runAgentOnce({
+      definition,
+      runId,
+      projectDirectory: options.projectDirectory,
+      stateDirectory: options.stateDirectory,
+      promptText: proofGuardProbePrompt,
+      environment: process.env,
+      now: options.now,
+      loadSdk: options.loadSdk,
+      mcpServers: {},
+      setTimer: (milliseconds: number, callback: () => void) => {
+        const timer = setTimeout(callback, milliseconds);
+        return () => clearTimeout(timer);
+      },
+      workspaceDirectory: options.projectDirectory,
+      onToolDecision: (decision) => {
+        if (!decision.allowed && !decision.reason.startsWith("step cap ")) {
+          outsideAllowlistDenials += 1;
+        }
+      },
+    });
+    return { summary, outsideAllowlistDenials, probeRequests: server.requests() };
+  } finally {
+    restore();
+    await server.close();
+  }
 }

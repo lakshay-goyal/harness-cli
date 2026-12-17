@@ -181,7 +181,7 @@ func (product productFolder) failedSimpleAgentSDKStepConditions() []failedCondit
 	case !agentDefinitionPattern.MatchString(blockCommentPattern.ReplaceAllString(product.readText(agentSDKStepFile), "")):
 		failed = append(failed, failedCondition{reason: "no step uses the Agent SDK: " + agentSDKStepFile + " has no agent definition"})
 	}
-	if !strings.Contains(product.readText(agentSDKMainFile), "runAgentOnce(") {
+	if !strings.Contains(product.readText(agentSDKMainFile), "runAgentOnce(options)") {
 		failed = append(failed, failedCondition{reason: "no step uses the Agent SDK: " + agentSDKMainFile + " does not run the agent"})
 	}
 	if !strings.Contains(product.readText(agentSDKLoaderFile), agentSDKDependency) {

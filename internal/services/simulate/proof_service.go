@@ -653,6 +653,7 @@ func proofScenarioCase(spec *designmodels.WorkflowSpec, scenario ProofScenario) 
 	caseDocument := map[string]any{
 		"schema_version": proofJSONSchemaVersion,
 		"id":             proofScenarioIDPrefix + scenario.ID,
+		"nodes_total":    len(spec.Nodes),
 		"answers":        answers,
 	}
 	switch scenario.ID {
