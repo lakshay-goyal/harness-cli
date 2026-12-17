@@ -5,6 +5,7 @@ import (
 	"testing"
 
 	"harness_cli/internal/models/researchmodels"
+	"harness_cli/internal/models/sharedmodels"
 )
 
 // T4: research gaps are shown as one numbered list with their effect; looks right adopts all, and refusing one
@@ -50,4 +51,36 @@ func TestDecideGapsLooksRightAdoptsAllGaps(t *testing.T) {
 	}
 	requireGapDecision(t, harness, "G1", researchmodels.GapDecisionAdopted, "", false)
 	requireGapDecision(t, harness, "G2", researchmodels.GapDecisionAdopted, "", false)
+}
+
+// m7: refusing a must gap by number on the multi-gap screen asks why and whether to override, so one run can pass.
+func TestDecideGapsScreenRefusedMustGapAsksReasonAndOverride(t *testing.T) {
+	harness := newGapTestHarness(t, gapTestOptions{})
+	harness.seedSavedAnalysis(t, []researchmodels.Gap{
+		gapTestPendingGap("G1", researchmodels.GapSeverityMust),
+		gapTestPendingGap("G2", researchmodels.GapSeverityShould),
+		gapTestPendingGap("G3", researchmodels.GapSeverityCould),
+	})
+	prompter := newScriptedGapPrompter(map[string]string{
+		"adopt_all": "refuse 1", "G1_reason": "internal list only", "G1_override": "yes",
+	})
+
+	err := harness.service.DecideGaps(prompter)
+
+	requireNoError(t, err, "refusing a must gap with an override")
+	if prompter.askedQuestion(t, "G1_reason").Kind != sharedmodels.QuestionKindFreeText {
+		t.Errorf("expected G1_reason to be a free-text question")
+	}
+	if overrideQuestion := prompter.askedQuestion(t, "G1_override"); overrideQuestion.Kind != sharedmodels.QuestionKindConfirm {
+		t.Errorf("expected G1_override to be a confirm question, got %+v", overrideQuestion)
+	}
+	requireGapDecision(t, harness, "G1", researchmodels.GapDecisionRejected, "internal list only", true)
+	requireGapDecision(t, harness, "G2", researchmodels.GapDecisionAdopted, "", false)
+	requireGapDecision(t, harness, "G3", researchmodels.GapDecisionAdopted, "", false)
+	if entries := harness.auditEntriesOfKind(t, "gap_override"); len(entries) != 1 {
+		t.Errorf("expected one gap_override audit entry, got %+v", entries)
+	}
+	if harness.phaseStatus(t, sharedmodels.PhaseResearch) != sharedmodels.PhaseStatusPassed {
+		t.Errorf("research status = %q, want passed in the same decide run", harness.phaseStatus(t, sharedmodels.PhaseResearch))
+	}
 }

@@ -402,14 +402,11 @@ func numberDerivesFromSchedule(number string, criterionText string, trigger inta
 // criterionHasScheduleContext says whether the criterion talks about time or frequency, so a number from the schedule
 // expression can prove it.
 func criterionHasScheduleContext(criterionText string) bool {
-	lower := strings.ToLower(criterionText)
-	if strings.Contains(lower, ":") {
+	if strings.Contains(criterionText, ":") {
 		return true
 	}
-	if _, hasPeriod := criterionSchedulePeriod(criterionText); hasPeriod {
-		return true
-	}
-	return shared.HasAnyText(lower, []string{"every ", "per ", "each ", "within ", "by "})
+	_, hasPeriod := criterionSchedulePeriod(criterionText)
+	return hasPeriod
 }
 
 // criterionSchedulePeriod reads an explicit period from the criterion text; without one, a fire count proves nothing.
@@ -428,6 +425,17 @@ func criterionSchedulePeriod(criterionText string) (time.Duration, bool) {
 	return 0, false
 }
 
+// isForgeCriterionNote reports whether the criterion with the id is a Forge note. Forge notes, kept as notes in
+// an --answers run, never block signing.
+func isForgeCriterionNote(criteria []intakemodels.SuccessCriterion, id string) bool {
+	for _, criterion := range criteria {
+		if criterion.ID == id {
+			return criterion.Origin == intakemodels.CriterionOriginForge
+		}
+	}
+	return false
+}
+
 // collectSigningProblems lists everything that stops the intent from being signed (spec S29 §4.4):
 // the S04 rules, the untestable criteria, then the required slots that are still open.
 func (service *intakeService) collectSigningProblems(intent *intakemodels.IntentContract, recipe *intakemodels.Recipe) []string {
@@ -437,6 +445,9 @@ func (service *intakeService) collectSigningProblems(intent *intakemodels.Intent
 		problems = append(problems, problem.Path+": "+problem.Message)
 	}
 	for _, untestable := range service.dependencies.SlotEngine.FindUntestableCriteria(unsigned) {
+		if isForgeCriterionNote(unsigned.SuccessCriteria, untestable.ID) {
+			continue
+		}
 		problem := "success_criteria " + untestable.ID + ": " + untestable.Reason
 		if !shared.IsOneOf(problem, problems) {
 			problems = append(problems, problem)

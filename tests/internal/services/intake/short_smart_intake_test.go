@@ -1196,3 +1196,113 @@ func TestSpecificitySourceRejectsGenericFillerAnswers(t *testing.T) {
 		})
 	}
 }
+
+// m1: the rewrite rule only asks for fields the rewrite schema accepts; Go keeps origin from the original.
+func TestCriteriaRewritePromptKeepsOnlySchemaFieldsAndGoKeepsOrigin(t *testing.T) {
+	harness := newTestIntakeService(t, intakeTestOptions{})
+	harness.core.script(intakeTestTaskDraft, intakeReply(intakeCriteriaJSON(
+		intakeTestCriterion{ID: "SC1", Text: "posts are engaging", Check: "deterministic", Evidence: "Post my content calendar"},
+	)))
+	harness.core.script(intakeTestTaskRewrite, intakeReply(intakeCriteriaJSON(
+		intakeTestCriterion{ID: "SC1", Text: "Each post is published to X", Check: "deterministic", Evidence: "Post my content calendar"},
+	)))
+
+	_, err := harness.runIntake(intakeTestRequest())
+	if err != nil && !errors.As(err, new(*intakeerrors.ErrIntakeDraftIncomplete)) {
+		t.Fatalf("expected draft, got %v", err)
+	}
+	rewriteCalls := harness.core.callsFor(intakeTestTaskRewrite)
+	if len(rewriteCalls) == 0 {
+		t.Fatal("expected a rewrite call")
+	}
+	prompt := rewriteCalls[0].Prompt
+	if strings.Contains(prompt, "and its origin") {
+		t.Errorf("rewrite rule must not ask the model for origin, which the schema rejects: %q", prompt)
+	}
+	if !strings.Contains(prompt, "Keep its id, its intent and its evidence") {
+		t.Errorf("rewrite rule must ask for the schema fields only: %q", prompt)
+	}
+	saved := harness.savedIntent(t)
+	if len(saved.SuccessCriteria) != 1 || saved.SuccessCriteria[0].Text != "Each post is published to X" ||
+		saved.SuccessCriteria[0].Origin != intakemodels.CriterionOriginUser {
+		t.Errorf("rewritten criterion = %+v, want the rewrite kept with Go's user origin", saved.SuccessCriteria)
+	}
+}
+
+// m2: an --answers file answer that opens another slot (autonomy L2 opens canary_runs) still applies in that run.
+func TestAnswersFileAppliesCanaryRunsOpenedByAutonomy(t *testing.T) {
+	harness := newTestIntakeService(t, intakeTestOptions{})
+	answers := intakeCompleteAnswers()
+	answers["autonomy"] = []string{"L2"}
+	answers["canary_runs"] = []string{"5"}
+	harness.prompter.answers = answers
+	request := requests.IntakeRequest{
+		Goal: intakeTestGoal, AnswersFlagGiven: true, AnswersPath: intakeTestAnswersPath,
+	}
+
+	intent, err := harness.runIntake(request)
+
+	requireNoError(t, err, "RunIntake from answers")
+	if harness.prompter.askCount("canary_runs") != 0 {
+		t.Errorf("canary_runs was asked %d times, want 0: its file answer applies after autonomy opens the slot",
+			harness.prompter.askCount("canary_runs"))
+	}
+	if intent.Autonomy != intakemodels.AutonomyApproveFirstRuns || intent.CanaryRuns != 5 {
+		t.Errorf("autonomy = %q, canary_runs = %d; want L2 and 5 from the file", intent.Autonomy, intent.CanaryRuns)
+	}
+}
+
+// m4: loose words like each, within and by do not prove a number from the schedule expression.
+func TestCriterionLooseClauseDoesNotDeriveNumberFromSchedule(t *testing.T) {
+	for _, criterionText := range []string{
+		"At most 2 actions each run",
+		"At most 2 actions within a minute",
+		"At most 2 actions by hand",
+	} {
+		t.Run(criterionText, func(t *testing.T) {
+			harness := newTestIntakeService(t, intakeTestOptions{})
+			harness.prompter.answers["schedule"] = []string{"every 2 hours"}
+			harness.prompter.answers["forge_criteria"] = []string{"accept all"}
+			harness.core.script(intakeTestTaskDraft, intakeReply(intakeCriteriaJSON(
+				intakeTestCriterion{ID: "SC1", Text: criterionText, Check: "deterministic", Evidence: "send me a digest"},
+			)))
+
+			_, err := harness.runIntake(requests.IntakeRequest{Goal: "send me a digest"})
+			if err != nil && !errors.As(err, new(*intakeerrors.ErrIntakeDraftIncomplete)) {
+				t.Fatalf("expected draft, got %v", err)
+			}
+			saved := harness.savedIntent(t)
+			if len(saved.SuccessCriteria) != 1 || saved.SuccessCriteria[0].Origin != intakemodels.CriterionOriginForge {
+				t.Errorf("criterion = %+v, want forge: the number 2 is not proved by a loose clause", saved.SuccessCriteria)
+			}
+		})
+	}
+}
+
+// m6: an untestable forge note in an --answers run never blocks signing.
+func TestAnswersRunUntestableForgeNoteDoesNotBlockSigning(t *testing.T) {
+	harness := newTestIntakeService(t, intakeTestOptions{})
+	harness.prompter.answers = intakeCompleteAnswers()
+	harness.core.script(intakeTestTaskDraft, intakeReply(intakeCriteriaJSON(
+		intakeTestCriterion{ID: "SC1", Text: "posts are engaging", Check: "deterministic", Evidence: "not in the request"},
+	)))
+	request := requests.IntakeRequest{
+		Goal: intakeTestGoal, AnswersFlagGiven: true, AnswersPath: intakeTestAnswersPath,
+	}
+
+	intent, err := harness.runIntake(request)
+
+	requireNoError(t, err, "RunIntake from answers")
+	if _, signErr := harness.signIntent(); signErr != nil {
+		t.Fatalf("SignIntent after answers run = %v, want nil: forge notes never block", signErr)
+	}
+	foundNote := false
+	for _, criterion := range intent.SuccessCriteria {
+		if criterion.Origin == intakemodels.CriterionOriginForge && criterion.Text == "posts are engaging" {
+			foundNote = true
+		}
+	}
+	if !foundNote {
+		t.Errorf("forge note was not kept in the answers run: %+v", intent.SuccessCriteria)
+	}
+}
