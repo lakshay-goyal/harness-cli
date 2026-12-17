@@ -410,3 +410,128 @@ def test_test_node_routes_approval_ask_block_cases_through_the_engine(tmp_path):
     assert result.returncode == 0, result.stderr
     line = json.loads(result.stdout.strip().splitlines()[-1])
     assert line == {"test": "ok", "cases": 1, "mutants": 0}
+
+
+def test_test_node_routes_feed_text_and_email_block_cases_through_the_engine(tmp_path):
+    cases = [
+        (
+            "feed", "action", "feed.read", {"url": "https://example.com/feed.xml"},
+            {"fetch": {"status": 200, "headers": {},
+                       "body": "<rss><channel><item><title>Fresh</title><link>https://example.com/a</link></item></channel></rss>"}},
+            {"items": [{"title": "Fresh", "link": "https://example.com/a"}]},
+        ),
+        (
+            "write", "llm", "text.write", {"prompt": "Say hi"},
+            {"llm": {"text": "Hi"}},
+            {"text": "Hi"},
+        ),
+        (
+            "send", "action", "email.send",
+            {"to": "news@example.com", "subject": "News", "body": "Summary"},
+            {"connector": {"result": {"message_id": "m-1"}}},
+            {"sent": True, "to": "news@example.com", "subject": "News", "message_id": "m-1"},
+        ),
+    ]
+    for node_id, kind, block, settings, context, expected in cases:
+        project = tmp_path / node_id
+        copy_runnable_project(project, "python")
+        extra_fields = {"connector": "gmail"} if block == "email.send" else {}
+        definition = node(node_id, kind, block=block, settings=settings, inputs={}, **extra_fields)
+        write_project(project, "python", [definition], [], bodies={node_id: block_body(block, settings)})
+        fixtures = project / "tests" / "fixtures" / node_id / "cases"
+        fixtures.mkdir(parents=True)
+        (fixtures / "case.json").write_text(json.dumps({
+            "inputs": {}, "context": context, "expected": expected,
+        }), encoding="utf-8")
+
+        result = run_main(project, "--test-node", node_id)
+
+        assert result.returncode == 0, (block, result.stderr)
+        line = json.loads(result.stdout.strip().splitlines()[-1])
+        assert line == {"test": "ok", "cases": 1, "mutants": 0}, (block, line)
+
+
+EDGE_VECTOR_SCHEMA = {
+    "type": "object",
+    "required": ["a", "f"],
+    "properties": {
+        "a": {"type": "string", "minLength": 2, "maxLength": 10},
+        "b": {"type": "integer"},
+        "c": {"type": "boolean"},
+        "d": {"type": "array", "items": {"type": "string", "minLength": 1, "maxLength": 4}},
+        "e": {"type": "string", "enum": ["alpha", "beta", "gamma"]},
+        "f": {"type": "string", "format": "date-time"},
+        "g": {"type": "string", "format": "uri", "maxLength": 30},
+        "h": {"type": "string", "format": "email", "minLength": 30},
+        "i": {"type": "number"},
+        "j": {"type": "string"},
+        "k": {"type": "string", "maxLength": 0},
+    },
+}
+
+EDGE_VECTOR = [
+    {
+        "sample": 0, "seed": 614065355, "variant": "typical",
+        "value": {
+            "a": "sxcpjesi", "b": 1, "c": True, "d": ["trpg"], "e": "beta",
+            "f": "2026-11-06T19:47:00.000Z", "g": "https://example.com/y",
+            "h": "vezzbvjvgxyfinlpzltuata@example.com", "i": 91.1,
+            "j": "tqsxrbkfggkwdptlbuyixeuctoexygfttr", "k": "",
+        },
+    },
+    {
+        "sample": 1, "seed": 597287736, "variant": "minimal",
+        "value": {"a": "ff", "f": "2026-08-04T11:21:00.000Z"},
+    },
+    {
+        "sample": 2, "seed": 647620593, "variant": "maximal",
+        "value": {
+            "a": "cbmlrahipw", "b": 688, "c": True, "d": ["oddh", "xihh", "kfbb"], "e": "alpha",
+            "f": "2026-06-14T19:30:00.000Z", "g": "https://example.com/qlakrrblmg",
+            "h": "wrfnezyjrqgftvucgyvurdbrlbmhmewbewddwjqvkrrebqlpwswe@example.com", "i": 98.2,
+            "j": "kgwulacflxibettxzzsopfgmnffkyexvfukrhdecqaeexqjrnumoxgjiqgltbabk", "k": "",
+        },
+    },
+]
+
+
+def test_python_edge_samples_match_the_typescript_runtime_vector():
+    from forge_runtime import edge_case, retry
+
+    assert edge_case.SeededRandom is retry.SeededRandom
+    assert edge_case.seed_from_text is retry.seed_from_text
+    edge_case_data = {
+        "schema_version": 1, "from": "draft", "to": "publish", "samples": 3,
+        "nodes": {
+            "source": {"kind": "action", "out_schema": "Shape", "inputs": []},
+            "draft": {"kind": "llm", "out_schema": "Shape",
+                      "inputs": [{"input": "row", "producer": "source", "path": []}]},
+        },
+        "schemas": {"Shape": EDGE_VECTOR_SCHEMA},
+    }
+    for vector in EDGE_VECTOR:
+        seed = edge_case.seed_from_text(f"draft__publish:{vector['sample']}")
+        assert seed == vector["seed"]
+        random_source = edge_case.SeededRandom(seed)
+        assert edge_case.sample_variant(vector["sample"]) == vector["variant"]
+        assert edge_case.generate_sample(EDGE_VECTOR_SCHEMA, random_source, vector["variant"]) == vector["value"]
+        input_source = edge_case.SeededRandom(seed)
+        assert edge_case.build_inputs(edge_case_data["nodes"]["draft"], edge_case_data, {}, input_source, vector["variant"]) == {
+            "row": vector["value"],
+        }
+
+
+def test_edge_validation_matches_the_typescript_rules_for_offsets_and_uris():
+    from forge_runtime.edge_case import validate_value
+
+    date_time = {"type": "string", "format": "date-time"}
+    uri = {"type": "string", "format": "uri"}
+    for good in ["2026-01-01T00:00:00Z", "2026-01-01T00:00:00+23:59", "2026-01-01T00:00:00.123-05:30"]:
+        assert validate_value(good, date_time, "$") == [], good
+    for bad in ["2026-01-01T00:00:00+24:00", "2026-01-01T00:00:00+99:99", "2026-01-01T00:00:00-00:60",
+                "2026-12-31T23:59:60Z", "2026-13-01T00:00:00Z", "2026-01-01"]:
+        assert validate_value(bad, date_time, "$") != [], bad
+    for good in ["https://example.com/a?b=1", "mailto:a@b.co", "urn:isbn:123", "file:///tmp/x"]:
+        assert validate_value(good, uri, "$") == [], good
+    for bad in ["example.com/a", "http://", "a b", "/relative"]:
+        assert validate_value(bad, uri, "$") != [], bad

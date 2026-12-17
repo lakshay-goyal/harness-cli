@@ -294,7 +294,7 @@ func judgeCrewAIProof(spec *designmodels.WorkflowSpec, scenario ProofScenario, o
 	if scenario.ID != "full_run" {
 		return true, ""
 	}
-	expectedRoles := definitions.CrewAIAgentRoles(spec)
+	expectedRoles := expectedCrewAIRoles(spec, proofRunsOf(outcome))
 	if len(expectedRoles) == 0 {
 		return true, ""
 	}
@@ -318,6 +318,28 @@ func judgeCrewAIProof(spec *designmodels.WorkflowSpec, scenario ProofScenario, o
 		return false, "the framework reported no used tokens"
 	}
 	return true, ""
+}
+
+// expectedCrewAIRoles lists the AI step roles that should run. On a branched spec the full run skips untaken
+// branches, so only AI nodes with a captured output ran and are expected.
+func expectedCrewAIRoles(spec *designmodels.WorkflowSpec, runs []ProofRunOutcome) []string {
+	if spec == nil {
+		return nil
+	}
+	roles := []string{}
+	branchedRun := proofSpecHasBranch(spec) && len(runs) > 0 && len(runs[0].Outputs) > 0
+	for _, node := range spec.Nodes {
+		if !definitions.IsCrewAIStep(node) {
+			continue
+		}
+		if branchedRun {
+			if _, ran := runs[0].Outputs[node.ID]; !ran {
+				continue
+			}
+		}
+		roles = append(roles, definitions.CrewAIAgentRole(node))
+	}
+	return roles
 }
 
 // proofNotDoneText makes sure a not-done detail starts with the fixed wording, once.

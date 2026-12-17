@@ -371,8 +371,6 @@ def agent_profile(node):
         defaults = (_AGENT_TASK_ROLE, _AGENT_TASK_GOAL, _AGENT_TASK_BACKSTORY)
     elif kind == "llm" and not block:
         defaults = (_AGENT_ROLE, _AGENT_GOAL, _AGENT_BACKSTORY)
-    elif kind == "agent" and not block:
-        defaults = (_AGENT_KIND_ROLE, _AGENT_GOAL, _AGENT_BACKSTORY)
     elif kind == "agent":
         defaults = (_AGENT_KIND_ROLE, _AGENT_GOAL, _AGENT_BACKSTORY)
     else:
@@ -491,16 +489,19 @@ def _responses_of(steps, output, models, before):
     for index, step in enumerate(steps):
         text = _task_text(task_outputs, index, len(steps), raw_text)
         parsed = None
-        if step.request.output_schema is not None:
+        fixed_block_schema = block_output_schema(step.node)
+        if step.request.output_schema is not None or fixed_block_schema is not None:
             parsed = parse_json_object(_without_code_fence(text), _CREWAI_CONNECTOR_NAME, _CREWAI_OPERATION_NAME)
-        elif step.output_schema is not None:
-            parsed = parse_json_object(_without_code_fence(text), _CREWAI_CONNECTOR_NAME, _CREWAI_OPERATION_NAME)
-            problems = find_shape_problems(parsed, step.output_schema)
-            if problems:
-                raise MalformedResponseError(
-                    _CREWAI_CONNECTOR_NAME, _CREWAI_OPERATION_NAME,
-                    "output does not match the block JSON Schema: " + "; ".join(problems[:5]),
-                )
+            schema_to_check = fixed_block_schema if fixed_block_schema is not None else (
+                step.output_schema if step.request.output_schema is None else None
+            )
+            if schema_to_check is not None:
+                problems = find_shape_problems(parsed, schema_to_check)
+                if problems:
+                    raise MalformedResponseError(
+                        _CREWAI_CONNECTOR_NAME, _CREWAI_OPERATION_NAME,
+                        "output does not match the block JSON Schema: " + "; ".join(problems[:5]),
+                    )
         prompt_tokens, completion_tokens, _step_total = usage[index]
         total_tokens += prompt_tokens + completion_tokens
         model = to_openrouter_model(step.request.model or DEFAULT_LLM_MODEL)
