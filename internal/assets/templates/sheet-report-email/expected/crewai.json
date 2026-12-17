@@ -1,0 +1,43 @@
+{
+  "framework": "crewai",
+  "folder": "exports/crewai",
+  "start_command": "main.py --run-once",
+  "entry_file": "main.py",
+  "switch_on": "schedule",
+  "accounts": [
+    "Gmail",
+    "OpenRouter"
+  ],
+  "steps": [
+    {
+      "id": "start",
+      "kind": "trigger",
+      "block": "trigger.schedule"
+    },
+    {
+      "id": "read_sheet",
+      "kind": "action",
+      "block": "http.read"
+    },
+    {
+      "id": "set_label",
+      "kind": "transform",
+      "block": "fields.set"
+    },
+    {
+      "id": "write_report",
+      "kind": "llm",
+      "block": "text.write"
+    },
+    {
+      "id": "approve",
+      "kind": "human",
+      "block": "approval.ask"
+    },
+    {
+      "id": "send_email",
+      "kind": "action",
+      "block": "email.send"
+    }
+  ]
+}

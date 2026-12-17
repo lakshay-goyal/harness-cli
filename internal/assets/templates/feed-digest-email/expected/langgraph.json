@@ -1,0 +1,53 @@
+{
+  "framework": "langgraph",
+  "folder": "exports/langgraph",
+  "start_command": "main.py --run-once",
+  "entry_file": "main.py",
+  "switch_on": "schedule",
+  "accounts": [
+    "Gmail",
+    "OpenRouter"
+  ],
+  "steps": [
+    {
+      "id": "start",
+      "kind": "trigger",
+      "block": "trigger.schedule"
+    },
+    {
+      "id": "read_feed",
+      "kind": "action",
+      "block": "feed.read"
+    },
+    {
+      "id": "new_items",
+      "kind": "transform",
+      "block": "list.new_only"
+    },
+    {
+      "id": "has_news",
+      "kind": "branch",
+      "block": "flow.condition"
+    },
+    {
+      "id": "write_digest",
+      "kind": "llm",
+      "block": "text.write"
+    },
+    {
+      "id": "approve",
+      "kind": "human",
+      "block": "approval.ask"
+    },
+    {
+      "id": "send_email",
+      "kind": "action",
+      "block": "email.send"
+    },
+    {
+      "id": "log_nothing",
+      "kind": "action",
+      "block": "log.write"
+    }
+  ]
+}

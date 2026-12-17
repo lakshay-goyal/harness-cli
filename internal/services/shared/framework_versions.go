@@ -2,6 +2,7 @@ package shared
 
 import (
 	"encoding/json"
+	"strings"
 
 	"harness_cli/internal/apperrors/sharederrors"
 	"harness_cli/internal/assets"
@@ -29,4 +30,27 @@ func ReadFrameworkVersions() (types.FrameworkVersions, error) {
 		return types.FrameworkVersions{}, sharederrors.NewErrFrameworkVersionMissing("", err)
 	}
 	return versions, nil
+}
+
+// GuardFrameworkVersionUpdate checks a framework pin change. Forge pins one exact version and changes it only when
+// every shared block case passes (S02 decisions).
+func GuardFrameworkVersionUpdate(framework string, newVersion string, sharedCasesPassed bool) error {
+	allowed := false
+	for _, name := range []string{"crewai", "langgraph", "mcp", "agent-sdk", "agent-sdk-python", "n8n"} {
+		if name == framework {
+			allowed = true
+			break
+		}
+	}
+	if !allowed {
+		return sharederrors.NewErrInvalidInput("framework", framework+" has no pinned framework version to update")
+	}
+	trimmed := strings.TrimSpace(newVersion)
+	if trimmed == "" || strings.ContainsAny(trimmed, "<>=~^* ") {
+		return sharederrors.NewErrInvalidInput("version", "a framework pin must be one exact version such as "+newVersion)
+	}
+	if !sharedCasesPassed {
+		return sharederrors.NewErrInvalidInput("shared_cases", "update a framework pin only after all shared block cases pass")
+	}
+	return nil
 }

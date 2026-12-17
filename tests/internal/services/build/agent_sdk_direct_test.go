@@ -94,8 +94,8 @@ func TestAgentSDKCompileLoadCheckIsBuiltNotRunWhilePackageMissing(t *testing.T) 
 	if err != nil {
 		t.Fatalf("compile service: %v", err)
 	}
-	if !result.Checked || !result.BuiltNotRun || !strings.Contains(result.NotRunReason, "claude-agent-sdk") {
-		t.Errorf("expected checked built-not-run while package missing, got %+v", result)
+	if result.Checked || !result.BuiltNotRun || !strings.Contains(result.NotRunReason, "claude-agent-sdk") || !strings.HasPrefix(result.NotRunReason, "not checked: ") {
+		t.Errorf("expected not checked built-not-run while package missing, got %+v", result)
 	}
 	if err := outputStore.WriteFile("node_modules/@anthropic-ai/claude-agent-sdk/package.json", []byte(`{"version":"0.3.332"}`)); err != nil {
 		t.Fatal(err)

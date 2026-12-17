@@ -129,6 +129,7 @@ const pythonCheckOK = "ok"
 const (
 	environmentNotCheckedReason  = "nobody checked its Python environment"
 	pinnedFrameworkNotSeenReason = "main.py --check did not find the pinned framework version"
+	notCheckedReasonPrefix       = "not checked: "
 )
 
 // evaluatePythonCheck accepts exit 0 with a first line that names this framework, node count and spec hash. It returns

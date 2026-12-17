@@ -1,3 +1,4 @@
+SETUP.md
 connectors.example.json
 package.json
 prompts/write_text.md

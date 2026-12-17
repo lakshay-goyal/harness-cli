@@ -55,12 +55,14 @@ func (strategy *agentSDKBuildStrategy) Build(ctx context.Context, publicRun *typ
 		}
 		if environment.Status == types.ProductEnvironmentReady {
 			// The compile load check ran before node_modules existed; a ready environment clears built-not-run.
+			compileResult.Checked = true
 			compileResult.BuiltNotRun = false
 			compileResult.NotRunReason = ""
 		} else {
+			compileResult.Checked = false
 			compileResult.BuiltNotRun = true
 			if compileResult.NotRunReason == "" {
-				compileResult.NotRunReason = environment.Reason
+				compileResult.NotRunReason = "not checked: " + environment.Reason
 			}
 		}
 	}
