@@ -349,6 +349,28 @@ func TestRunVerificationTurnsLintErrorsIntoL0Failures(t *testing.T) {
 	})
 }
 
+// 012 slice 8 review 2, R02: the text of every lint warning is a note of the L0 layer, so the verify report shows it.
+func TestRunVerificationShowsTheTextOfEveryLintWarning(t *testing.T) {
+	fixture := newVerifyLadderServiceFixture(t)
+	fixture.lintService.report = verifyLadderLintReport(0, 0)
+	fixture.lintService.report.Findings = []designmodels.LintFinding{
+		{RuleID: "L0-17", Severity: designmodels.LintSeverityWarning, Path: "nodes[1].on_fail", Message: "the generated project ignores this text"},
+		{RuleID: "L0-09", Severity: designmodels.LintSeverityWarning, Message: "second warning"},
+	}
+
+	outcome, err := fixture.runWithReport(t, requests.VerifyRequest{})
+
+	if err != nil {
+		t.Fatalf("expected no error, got %v", err)
+	}
+	lintNotes := outcome.Report.Layers[verifymodels.LayerL0].Notes
+	for _, expectedNote := range []string{"lint warning L0-17 nodes[1].on_fail: the generated project ignores this text", "lint warning L0-09: second warning"} {
+		if !verifyLadderHasNote(lintNotes, expectedNote) {
+			t.Errorf("expected the note %q, got %v", expectedNote, lintNotes)
+		}
+	}
+}
+
 // T14 (R08, R09, D07; spec E10, E11, E12): a read-only, low-blast spec takes the L0-only fast path on a full run.
 func TestRunVerificationTakesTheFastPathForReadOnlyLowBlastSpecs(t *testing.T) {
 	t.Run("E10 fast path", func(t *testing.T) {

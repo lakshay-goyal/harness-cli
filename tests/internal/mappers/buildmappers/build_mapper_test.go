@@ -95,3 +95,18 @@ func TestBuildMapperMapsSecretNames(t *testing.T) {
 		t.Errorf("expected an empty missing list and the env path, got %+v", buildDTO.Secrets)
 	}
 }
+
+// 012 slice 8 review 2, R02: the warnings of the build reach the DTO, cleaned like every text, and the list is never nil.
+func TestBuildMapperCarriesTheWarnings(t *testing.T) {
+	result := buildMapperResult()
+	result.Warnings = []string{"nodes[1].on_fail: on_fail is ignored\x1b"}
+
+	buildDTO := buildmappers.ToBuildDTO(result)
+
+	if len(buildDTO.Warnings) != 1 || buildDTO.Warnings[0] != "nodes[1].on_fail: on_fail is ignored?" {
+		t.Errorf("expected one cleaned warning, got %q", buildDTO.Warnings)
+	}
+	if buildmappers.ToBuildDTO(buildMapperResult()).Warnings == nil {
+		t.Error("the warnings list must never be nil")
+	}
+}

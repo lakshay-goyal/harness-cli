@@ -22,6 +22,7 @@ type VariantSummaryDTO struct {
 	ReviewText     string   `json:"review_text"`
 	Pickable       bool     `json:"pickable"`
 	NodeCount      int      `json:"node_count"`
+	SchemaNote     string   `json:"schema_note,omitempty"` // "Schema names corrected: digest is now Digest."
 }
 
 // PickResultDTO is what `forge design pick` prints.
