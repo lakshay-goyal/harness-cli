@@ -76,6 +76,7 @@ func proofPassingOutcome(scenario simulate.ProofScenario, framework string) simu
 			runs[index] = run
 		}
 		outcome.Runs = runs
+		outcome.ScheduleRuns = scenario.ScheduleRuns
 	}
 	return outcome
 }
@@ -323,4 +324,58 @@ func TestProofNotDoneWithAnEmptyErrorTextHasNoTrailingColon(t *testing.T) {
 			t.Errorf("row %s has trailing punctuation in %q", row.ID, row.Detail)
 		}
 	}
+}
+
+// F6 (slice 19 review): only n8n gets the schedule wording; TypeScript/Python with two fires in 24h keep the plain detail.
+func TestProof24HoursUsesN8nWordingOnlyForN8n(t *testing.T) {
+	spec := proofTestSpec()
+	spec.Trigger.Cron = "0 0,12 * * *"
+	for _, framework := range []string{"typescript", "python"} {
+		t.Run(framework, func(t *testing.T) {
+			runner := proofFakeRunner{run: func(scenario simulate.ProofScenario) (simulate.ProofOutcome, error) {
+				outcome := proofPassingOutcome(scenario, framework)
+				if scenario.ID == "hours_24" {
+					outcome.Runs = outcome.Runs[:2]
+				}
+				return outcome, nil
+			}}
+			sheet, err := simulate.RunProofScenarios(context.Background(), spec, proofTestIntent(framework), framework, runner, simulate.ProofScenarios())
+			if err != nil {
+				t.Fatal(err)
+			}
+			var detail string
+			for _, row := range sheet.Rows {
+				if row.ID == verifymodels.ProofRowHours24 {
+					detail = row.Detail
+				}
+			}
+			if strings.Contains(detail, "internal/cron") || strings.Contains(detail, "twice") {
+				t.Errorf("%s 24h row must not use n8n schedule wording, got %q", framework, detail)
+			}
+			if !strings.Contains(detail, "2 of 2") {
+				t.Errorf("%s 24h row should report 2 of 2, got %q", framework, detail)
+			}
+		})
+	}
+	t.Run("n8n", func(t *testing.T) {
+		runner := proofFakeRunner{run: func(scenario simulate.ProofScenario) (simulate.ProofOutcome, error) {
+			outcome := proofPassingOutcome(scenario, "n8n")
+			if scenario.ID == "hours_24" {
+				outcome.ScheduleRuns = 2
+			}
+			return outcome, nil
+		}}
+		sheet, err := simulate.RunProofScenarios(context.Background(), spec, proofTestIntent("n8n"), "n8n", runner, simulate.ProofScenarios())
+		if err != nil {
+			t.Fatal(err)
+		}
+		for _, row := range sheet.Rows {
+			if row.ID != verifymodels.ProofRowHours24 {
+				continue
+			}
+			if !strings.Contains(row.Detail, "internal/cron") || !strings.Contains(row.Detail, "ran twice") {
+				t.Errorf("n8n 24h row must keep its schedule wording, got %q", row.Detail)
+			}
+		}
+	})
 }

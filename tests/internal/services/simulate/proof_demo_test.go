@@ -139,6 +139,10 @@ type proofSpecFake struct {
 
 func (fake *proofSpecFake) GetSpec(string) (*designmodels.WorkflowSpec, error) { return fake.spec, nil }
 
+func (fake *proofSpecFake) SpecHash(*designmodels.WorkflowSpec) (string, error) {
+	return strings.Repeat("a", 64), nil
+}
+
 type proofIntentFake struct {
 	types.IntentService
 	intent *intakemodels.IntentContract

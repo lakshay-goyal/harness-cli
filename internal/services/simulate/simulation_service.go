@@ -222,8 +222,12 @@ func (service *simulationService) runSimulation(ctx context.Context, request req
 // A passing check is the only passing layer; unavailable docker or the pinned image is unknown (not checked).
 func (service *simulationService) runN8nSimulation(ctx context.Context, request requests.SimulateRequest, spec *designmodels.WorkflowSpec,
 	intent *intakemodels.IntentContract, program shared.ProductProgram, runID string, window types.SimulationWindow) (*verifymodels.SimulationRun, error) {
+	specHash, hashErr := service.specService.SpecHash(spec)
+	if hashErr != nil {
+		return nil, hashErr
+	}
 	service.emitSimulationProgress(0, 1)
-	report, checkErr := CheckN8nProduct(ctx, service.projectFileStore, program.TestedFolder, service.n8nContainer)
+	report, checkErr := CheckN8nProduct(ctx, service.projectFileStore, program.TestedFolder, service.n8nContainer, specHash)
 	if ctx.Err() != nil {
 		return nil, simulateerrors.NewErrSimulationCancelled(ctx.Err())
 	}

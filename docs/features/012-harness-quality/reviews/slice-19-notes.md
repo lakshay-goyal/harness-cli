@@ -49,3 +49,17 @@
 - Skipped/not checked: `TestN8nPinnedContainerImportCheck` uses the real pinned image `n8nio/n8n:2.50.14`; on this
   machine it skipped with `not checked: the pinned n8n image n8nio/n8n:2.50.14 is not available locally` (docker is
   installed, the image is not). No real email or network was used.
+
+- Re-review fixes: (F1) CheckSpecForFramework("n8n") adds only the shared spec checks and the n8n target check,
+  never the TypeScript target's block/language rules, so JavaScript code.custom passes L0-17 and compiles; (F2)
+  simulate and proof pass the current spec hash into CheckN8nProduct/n8nProofRunner, which require label hash ==
+  compile-report hash == current spec hash, so stale exports fail level 1/proof; (F3) verify and the L1/L2 runners
+  skip Node test-file runs for n8n (zero Node requests), report L1/L2 as not checked (unknown), and let the n8n
+  simulation/proof layer cover the product; (F4) list-level `items` conditions read the n8n item stream
+  (`$input.all()`) instead of `$json["items"]`, and the feed test copy returns real rssFeedRead item shape (sample
+  item at top level, `return []` for empty). (F5) adopt treats output 2 of an if node with onError
+  continueErrorOutput as its error output and restores on_fail; (F6) the 24-hour schedule wording is gated to n8n
+  and requires schedule runs; (F7) a FileExists error while cleaning old n8n files returns
+  ErrWritingCompiledProject; (F8) placeholder matching uses precise TODO markers and known Forge text, so a real
+  TODO-list prompt/URL passes; (F9) level 1 validates workflow/mock block settings and expression bindings and scans
+  all product files for secret-like values before passing.

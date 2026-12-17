@@ -15,6 +15,7 @@ import (
 type n8nProofRunner struct {
 	store     types.FileStore
 	container types.N8nContainerRunner
+	specHash  string
 }
 
 // RunOnce proves an n8n product: the rules pass (import file, no empty setting, no needs_setup), the pinned
@@ -29,7 +30,7 @@ func (runner *n8nProofRunner) RunOnce(ctx context.Context, scenario ProofScenari
 	if err != nil {
 		return ProofOutcome{Status: "failed", Framework: "n8n", FailedNode: "rules", ErrorCode: "n8n_import_failed", Reason: err.Error()}, nil
 	}
-	rulesLevel := checkN8nRulesLevel(runner.store, folder, product)
+	rulesLevel := checkN8nRulesLevel(runner.store, folder, product, runner.specHash)
 	if rulesLevel.Status != N8nCheckPassed {
 		return ProofOutcome{Status: "failed", Framework: "n8n", FailedNode: "rules", ErrorCode: "n8n_import_failed", Reason: rulesLevel.Detail}, nil
 	}
