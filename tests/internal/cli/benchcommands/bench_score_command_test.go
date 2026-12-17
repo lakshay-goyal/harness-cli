@@ -113,6 +113,19 @@ func TestBenchScoreCommandPrintsScorecard(t *testing.T) {
 			t.Errorf("expected one request %+v, got %+v", expectedRequest, fakeService.requests)
 		}
 	})
+	t.Run("says why no oracle check is met", func(t *testing.T) {
+		scorecard := benchScoreCommandExampleScorecard()
+		scorecard.Tasks[1].OracleFailedCheckIDs = []string{"O1", "O2"}
+		scorecard.Tasks[1].OracleChecks = benchScoreCommandRate(0, 2)
+		scorecard.Tasks[1].OracleReason = "the simulation layer did not pass (fail)"
+		fakeService := &benchScoreCommandFakeService{scorecard: scorecard}
+
+		result := clitest.RunCommand(t, benchcommands.NewBenchScoreCommand(fakeService), "", "runs/r1")
+
+		if !strings.Contains(result.Stdout, "oracle 0/2 fail (O1, O2: the simulation layer did not pass (fail)) · false pass YES") {
+			t.Errorf("expected the reason next to the failed checks, got:\n%s", result.Stdout)
+		}
+	})
 	t.Run("flags reach the request and a skipped check is printed as such", func(t *testing.T) {
 		scorecard := benchScoreCommandExampleScorecard()
 		scorecard.CitationCheck = benchmodels.ScorecardCitationCheckSkipped

@@ -37,7 +37,7 @@ func newLoginServiceWithCredentialsStore(configStore types.FileStore, credential
 	configService := shared.NewProjectConfigService(sharedrepositories.NewProjectConfigRepository(configStore), testutil.DiscardLogger(), testutil.FixedClock())
 	credentialsRepository := sharedrepositories.NewCredentialsRepository(credentialsStore)
 	frameworkFinder := testutil.ConfigAndCredentialsFinder{Config: configService, Credentials: credentialsRepository}
-	return shared.NewLoginService(credentialsRepository, keyChecker, configService, frameworkFinder, testutil.DiscardLogger())
+	return shared.NewLoginService(credentialsRepository, keyChecker, configService, frameworkFinder, nil, testutil.DiscardLogger())
 }
 
 func TestLoginWithAnAcceptedKeySavesItAndReturnsTheCredentials(t *testing.T) {

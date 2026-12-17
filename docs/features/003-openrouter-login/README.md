@@ -25,7 +25,7 @@ else. Run it again to replace the key.
 
 | Who | How it gets the key |
 |---|---|
-| Forge's agent calls (sidecar core, TypeScript and Python) | when the sidecar first starts: `ANTHROPIC_BASE_URL=https://openrouter.ai/api`, `ANTHROPIC_AUTH_TOKEN=<key>`, and blank `ANTHROPIC_API_KEY`, `CLAUDE_CODE_USE_BEDROCK`, `CLAUDE_CODE_USE_VERTEX` |
+| Forge's agent calls (sidecar core, TypeScript and Python) | when the sidecar first starts: `ANTHROPIC_BASE_URL=https://openrouter.ai/api`, `ANTHROPIC_AUTH_TOKEN=<key>`, and blank `ANTHROPIC_API_KEY`, `CLAUDE_CODE_USE_BEDROCK`, `CLAUDE_CODE_USE_VERTEX`; `CLAUDE_CODE_DISABLE_TERMINAL_TITLE=1` (feature 012: no hidden title call) |
 | generated TypeScript workflows (`runtime/llm_client.ts`) | read `<FORGE_DIR>/credentials.json`; SDK client with `baseURL`, `authToken`, `apiKey: null` |
 | generated Agent SDK workflows (`src/forge/sdk_loader.ts`) | read `<FORGE_DIR>/credentials.json`; set the three variables on the process before the SDK starts |
 | `forge bench` tasks, verify agent-eval sandbox | a copy in the task's / sandbox's own forge folder |
@@ -33,8 +33,14 @@ else. Run it again to replace the key.
 | scheduled runs | nothing extra: the scheduler already sets `FORGE_DIR`, the runtime reads the file there |
 
 Model ids are translated only on the wire: `claude-opus-5-5` → `anthropic/claude-opus-5.5`. Ids with a `/`
-(for example `openai/gpt-5`) are sent as they are. Using a non-Anthropic model this way is not tested end to end, and
-the price table only knows Forge's Claude ids, so cost projection fails (`ErrUnknownModelPrice`) for any other id.
+(for example `openai/gpt-5`) are sent as they are. Using a non-Anthropic model this way is not tested end to end.
+
+**Prices (since feature 012).** After the key is saved, `forge login` downloads OpenRouter's public price list (no key is
+sent) to `~/.forge/cache/model_prices.json`. Every cost and the cost projection look there first, then in the Claude list
+inside Forge, so a model such as `qwen/…` has a price. A failed download is only a warning (its error is `ErrRefreshingModelPrices`, code `model_prices_not_refreshed`, exit 1; the
+old list stays in use). A download is refused, and the saved list kept, when the answer is empty, has less than half
+of the saved models, or redirects to another address; a saved list dated in the future counts as old. Cost projection still fails
+(`ErrUnknownModelPrice`) for a model that is in neither list.
 
 ## Files, by layer
 
@@ -65,6 +71,7 @@ the price table only knows Forge's Claude ids, so cost projection fails (`ErrUnk
 | deploying a workflow with llm/agent nodes needs a saved key | `guardLoggedInWhenSpecCallsAModel` | `ErrNotLoggedIn` | 7 |
 | a corrupt or newer `credentials.json` | `SavedOpenRouterAPIKey` | `ErrLoadingCredentials` | 1 |
 | disk failure while saving | `Login` | `ErrSavingCredentials` | 1 |
+| the price list cannot be downloaded or saved (login still succeeds) | `RefreshModelPrices` | `ErrRefreshingModelPrices` (`model_prices_not_refreshed`) | 1 |
 
 ## Data
 

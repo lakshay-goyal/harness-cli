@@ -366,6 +366,8 @@ func (service *buildService) runBuilderOnce(ctx context.Context, run *buildRun, 
 	// Every run counts, even a failed one. The event sink already adds its cost to the project (D07).
 	record.BuilderRuns++
 	record.CostUSD += runResult.Usage.CostUSD
+	record.UnknownCostTokens += shared.UnknownCostTokensOf(runResult.Usage)
+	record.CostQuality = shared.MergeCostQuality(record.CostQuality, shared.CostQualityOf(runResult.Usage))
 	if err := guardBuilderRunFinished(ctx, nodeID, runResult, runError); err != nil {
 		service.logger.Error("the builder run stopped", "node_id", nodeID, "run_id", runID, "stop_reason", runResult.StopReason, "error", err)
 		return buildmodels.NodeBodyOutput{}, "", err
@@ -498,9 +500,13 @@ func (service *buildService) finishBuild(result buildmodels.BuildResult, err err
 	for _, record := range result.Nodes {
 		result.BuilderRuns += record.BuilderRuns
 		result.CostUSD += record.CostUSD
+		result.UnknownCostTokens += record.UnknownCostTokens
+		result.CostQuality = shared.MergeCostQuality(result.CostQuality, record.CostQuality)
 	}
 	result.BuilderRuns += result.Export.BuilderRuns
 	result.CostUSD += result.Export.CostUSD
+	result.UnknownCostTokens += result.Export.UnknownCostTokens
+	result.CostQuality = shared.MergeCostQuality(result.CostQuality, result.Export.CostQuality)
 	result.Status = buildStatusFor(err)
 	service.logger.Info("build finished",
 		"workflow", result.Workflow,
@@ -510,6 +516,9 @@ func (service *buildService) finishBuild(result buildmodels.BuildResult, err err
 		"reused", countNodeActions(result, buildmodels.NodeBuildReused),
 		"builder_runs", result.BuilderRuns,
 		"cost_usd", result.CostUSD,
+		"unknown_cost_tokens", result.UnknownCostTokens,
+		"has_unknown_cost", result.HasUnknownCost,
+		"cost_is_estimate", result.CostIsEstimate,
 	)
 	return result, err
 }

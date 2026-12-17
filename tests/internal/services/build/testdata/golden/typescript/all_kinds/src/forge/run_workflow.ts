@@ -4,8 +4,10 @@
 import { createHash } from "node:crypto";
 
 import { canonicalJson, isJsonObject } from "../runtime/ledger.ts";
+import { createCountingLlmClient } from "../runtime/llm_client.ts";
+import type { CountingLlmClient } from "../runtime/llm_client.ts";
 import { appendSpan, finishSpan, runRecordPath, startSpan, writeRunRecord } from "../runtime/tracing.ts";
-import type { RunRecord } from "../runtime/tracing.ts";
+import type { ModelCall, RunRecord, SpanCostSource } from "../runtime/tracing.ts";
 import { createNodeContext } from "./node_context.ts";
 import type { NodeContext, NodeContextOptions, NodeDefinition } from "./node_context.ts";
 import { checkRouteTarget, resolveInputs } from "./run_node.ts";
@@ -85,6 +87,7 @@ export async function runWorkflowOnce(workflow: WorkflowModule, options: NodeCon
       continue;
     }
     summary.nodes_run += 1;
+    options.reportNodeStart?.(nodeId);
     const outcome = await runOneNode(workflow, nodeId, options, outputs);
     if (outcome.ok) {
       outputs.set(nodeId, outcome.output);
@@ -94,6 +97,7 @@ export async function runWorkflowOnce(workflow: WorkflowModule, options: NodeCon
     // 3. A node that waits for approval pauses the run; any other error fails it at this node (R35).
     failure = outcome.error;
     markStopped(summary, nodeId, outcome.error);
+    options.reportNodeFailure?.({ nodeId, errorCode: errorCodeOf(outcome.error), message: messageOf(outcome.error) });
     break;
   }
   // 4. Write the final run record, report a failed run to the notify target, then hand runtime errors back to a
@@ -134,16 +138,26 @@ async function runOneNode(workflow: WorkflowModule, nodeId: string, options: Nod
   const now = (): Date => options.clock.now();
   const node = workflow.nodes[nodeId];
   const open = startSpan({ run_id: options.runId, node_id: nodeId, version: workflow.version, inputs: inputsForSpan(node.definition, outputs) }, now);
+  const countingClient = createCountingLlmClient(options.llm);
   try {
     const inputs = resolveInputs(node.definition, outputs);
-    const output = await node.run(createNodeContext(options, nodeId, outputs), inputs);
+    const output = await node.run(createNodeContext({ ...options, llm: countingClient }, nodeId, outputs), inputs);
     requireDirectSuccessors(workflow, node.definition, output);
-    appendSpan(options.traceFile, finishSpan(open, { status: "ok", output, cost_usd: 0 }, now));
+    appendSpan(options.traceFile, finishSpan(open, { status: "ok", output, cost_usd: 0, ...modelCostOf(countingClient) }, now));
     return { ok: true, output };
   } catch (error) {
-    appendSpan(options.traceFile, finishSpan(open, { status: "error", output: null, cost_usd: 0, error_code: errorCodeOf(error) }, now));
+    appendSpan(options.traceFile, finishSpan(open, { status: "error", output: null, cost_usd: 0, error_code: errorCodeOf(error), ...modelCostOf(countingClient) }, now));
     return { ok: false, error };
   }
+}
+
+// modelCostOf says what a node's model calls cost: unknown, with their models and tokens, because a product has no
+// price list; Forge prices them later. A node that called no model has no cost source.
+function modelCostOf(countingClient: CountingLlmClient): { cost_source?: SpanCostSource; tokens?: number; model_calls?: ModelCall[] } {
+  if (countingClient.calls === 0) {
+    return {};
+  }
+  return { cost_source: "unknown", tokens: countingClient.tokens, model_calls: countingClient.modelCalls };
 }
 
 // inputsForSpan returns the node's inputs for the span's hash, or {} when they cannot be resolved.

@@ -9,6 +9,7 @@ import (
 
 	"harness_cli/internal/adapters/prompteradapters"
 	"harness_cli/internal/cli/sharedcommands"
+	"harness_cli/internal/mappers/sharedmappers"
 	"harness_cli/internal/models/pipelinemodels"
 	"harness_cli/internal/types"
 )
@@ -95,10 +96,11 @@ func formatPipelineProgressLine(eventType string, data pipelinemodels.PipelineSt
 		return formatPipelineFinishedLine(data)
 	}
 	stepPrefix := fmt.Sprintf("[%d/%d] %s %s", data.Step, data.StepCount, data.Phase, data.Status)
-	costs := fmt.Sprintf("phase $%.2f · total $%.2f", data.PhaseCostUSD, data.TotalCostUSD)
+	totalText := "total " + pipelineTotalCostText(data)
+	costs := "phase " + pipelinePhaseCostText(data) + " · " + totalText
 	switch pipelinemodels.PipelineStepStatus(data.Status) {
 	case pipelinemodels.PipelineStepStatusStarted:
-		return fmt.Sprintf("%s · total $%.2f", stepPrefix, data.TotalCostUSD)
+		return stepPrefix + " · " + totalText
 	case pipelinemodels.PipelineStepStatusPassed:
 		return stepPrefix + " · " + costs
 	case pipelinemodels.PipelineStepStatusPaused:
@@ -109,13 +111,26 @@ func formatPipelineProgressLine(eventType string, data pipelinemodels.PipelineSt
 	return ""
 }
 
+// pipelineTotalCostText writes the project's cost so far.
+func pipelineTotalCostText(data pipelinemodels.PipelineStepData) string {
+	return sharedmappers.CostText(sharedmappers.CostParts{KnownUSD: data.TotalCostUSD, UnknownTokens: data.TotalUnknownCostTokens,
+		HasUnknown: data.HasUnknownCost, IsEstimate: data.CostIsEstimate})
+}
+
+// pipelinePhaseCostText writes the cost of one phase. It is an estimate whenever the total is one.
+func pipelinePhaseCostText(data pipelinemodels.PipelineStepData) string {
+	return sharedmappers.CostText(sharedmappers.CostParts{KnownUSD: data.PhaseCostUSD, UnknownTokens: data.PhaseUnknownCostTokens,
+		HasUnknown: data.PhaseHasUnknownCost, IsEstimate: data.CostIsEstimate && data.PhaseCostUSD > 0})
+}
+
 // formatPipelineFinishedLine builds the last line of a run: done with the next command, or stopped after a phase.
 func formatPipelineFinishedLine(data pipelinemodels.PipelineStepData) string {
+	totalText := "total " + pipelineTotalCostText(data)
 	switch pipelinemodels.PipelineStatus(data.Status) {
 	case pipelinemodels.PipelineStatusFinished:
-		return fmt.Sprintf("Done: workflow verified and simulated · total $%.2f · next: %s", data.TotalCostUSD, data.Hint)
+		return fmt.Sprintf("Done: workflow verified and simulated · %s · next: %s", totalText, data.Hint)
 	case pipelinemodels.PipelineStatusStoppedAfter:
-		return fmt.Sprintf("Stopped after %s · total $%.2f", data.Phase, data.TotalCostUSD)
+		return fmt.Sprintf("Stopped after %s · %s", data.Phase, totalText)
 	case pipelinemodels.PipelineStatusPaused, pipelinemodels.PipelineStatusStopped:
 		return ""
 	}

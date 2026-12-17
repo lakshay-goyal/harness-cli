@@ -60,7 +60,7 @@ error (exit 2). The agent calls the phase services through its tools instead.
 | `run_simulation` | `SimulationService` (default window 7d, faults on) | `forge simulate --window 2d --faults` |
 | `collect_acceptance` | `AcceptanceService` | `forge accept` |
 | `render_report` | `ReportRenderService` | `forge report` |
-| `read_project_file` | reads one file in the project; never `.env`, `.env.*` (except `.env.example`), `credentials.json`, paths outside the project or links to them | — |
+| `read_project_file` | reads one file in the project; never `.env`, `.env.*` (except `.env.example`), `credentials.json`, paths outside the project or links to them. Filled `.env` values in files under `.forge/` are shown as `[REDACTED]` (`grep_project` too) | — |
 | `ask_user` | the question panel | — |
 
 ### Keys and slash commands

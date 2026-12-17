@@ -120,10 +120,19 @@ func (service *ablationRecordingPhaseService) BlockPhase(phase sharedmodels.Proj
 }
 
 // AddBuildCost records the call and passes it on.
-func (service *ablationRecordingPhaseService) AddBuildCost(costUSD float64) error {
+func (service *ablationRecordingPhaseService) AddBuildCost(costUSD float64, isEstimate bool) error {
 	service.log.record("AddBuildCost")
 	if service.inner != nil {
-		return service.inner.AddBuildCost(costUSD)
+		return service.inner.AddBuildCost(costUSD, isEstimate)
+	}
+	return nil
+}
+
+// AddUnknownCostTokens is the same for tokens without a known price.
+func (service *ablationRecordingPhaseService) AddUnknownCostTokens(tokens int) error {
+	service.log.record("AddUnknownCostTokens")
+	if service.inner != nil {
+		return service.inner.AddUnknownCostTokens(tokens)
 	}
 	return nil
 }

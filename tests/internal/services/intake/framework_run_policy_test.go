@@ -220,7 +220,7 @@ func TestLoginWithAnEditedContractAndABlankConfigLeavesTheRunWorking(t *testing.
 	editIntent(t, harness, func(intent *intakemodels.IntentContract) { intent.FailurePolicy.On = []string{"budget_80pct"} })
 	credentialsRepository := sharedrepositories.NewCredentialsRepository(storage.AsSecretFileStore(harness.memoryStore))
 	login := shared.NewLoginService(credentialsRepository, testutil.AcceptingKeyChecker(), harness.config,
-		intake.NewFrameworkFinder(harness.config, harness.intentService, credentialsRepository), testutil.DiscardLogger())
+		intake.NewFrameworkFinder(harness.config, harness.intentService, credentialsRepository), nil, testutil.DiscardLogger())
 
 	_, isFixed := login.FixedFramework()
 	_, err := login.Login(context.Background(), requests.LoginRequest{APIKey: testutil.TestOpenRouterAPIKey})

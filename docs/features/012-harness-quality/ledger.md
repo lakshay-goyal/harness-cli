@@ -541,7 +541,7 @@ Count: `docs/features/012-harness-quality/ledger_count.sh`
 | S06-012 | S06 part A proof sheet | Proof sheet row: 24 hours passed with 24 of 24 | 18 | TODO | |
 | S06-013 | S06 part A proof sheet | Proof sheet row: one real email to the user shows not done yet and says send one test | 18 | TODO | |
 | S06-014 | S06 part A proof sheet | A test that did not run says not done and is never shown as passed | 18 | TODO | |
-| S06-015 | S06 part A what you will see | A failed simulation says Failed 0 of 24 runs worked and names the first problem step and cause | 3 | TODO | |
+| S06-015 | S06 part A what you will see | A failed simulation says Failed 0 of 24 runs worked and names the first problem step and cause | 3 | DONE | tests/internal/cli/simulatecommands/simulate_command_honest_test.go TestSimulateCommandShowsZeroOfTwentyFourAndTheHarnessExitCode; tests/internal/services/simulate/simulation_honest_test.go TestSimulatePhaseErrorNamesTheFirstProblem |
 | S06-016 | S06 part A what you will see | An approved email is exactly the email that is sent | 14 | TODO | |
 | S06-017 | S06 part A unchanged | A real email needs the user's clear yes and goes only to the user | 18 | TODO | |
 | S06-018 | S06 part A unchanged | Forge does not test speed or heavy use | 18 | TODO | |
@@ -568,13 +568,13 @@ Count: `docs/features/012-harness-quality/ledger_count.sh`
 | S06-039 | S06 part B part 1 step 7 | Save the approval payload with a SHA-256 hash | 14 | TODO | |
 | S06-040 | S06 part B part 1 step 7 | The sending step must use the same payload; if the hash differs stop with approval_mismatch | 14 | TODO | |
 | S06-041 | S06 part B part 1 | Update runtime/, project/src/forge/, the Python runtime, their tests and golden files together; make test-runtime covers them | 14 | TODO | |
-| S06-042 | S06 part B part 2 | Add fourth built-in check runs_succeed: every planned run without an injected fault must succeed | 3 | TODO | |
-| S06-043 | S06 part B part 2 | A run waiting for approval is counted separately; in simulation decideApproval answers so waiting is also a failure | 3 | TODO | |
-| S06-044 | S06 part B part 2 | Write status failed when runs_succeed fails | 3 | TODO | |
-| S06-045 | S06 part B part 2 | Generated project returns new exit code 4 for ran but runs failed | 3 | TODO | |
-| S06-046 | S06 part B part 2 | Map exit code 4 to a normal failure in describeSimulationHarnessProblem while exit 1 stays aborted; update both sides in one change | 3 | TODO | |
-| S06-047 | S06 part B part 2 | Put the first failure in the message: step, error code and text | 3 | TODO | |
-| S06-048 | S06 part B part 2 | Group equal failures such as 24 runs failed for the same reason | 3 | TODO | |
+| S06-042 | S06 part B part 2 | Add fourth built-in check runs_succeed: every planned run without an injected fault must succeed | 3 | DONE | internal/assets/typescript/runtime/sim/run_simulation_honest.test.ts 'one failed planned run among 24 still fails the simulation', 'failures only in runs with injected faults still complete with exit 0'; tests/internal/services/simulate/simulation_honest_test.go TestSimulateCompletedLabelWithAFailedPlannedRunStillFailsRunsSucceed |
+| S06-043 | S06 part B part 2 | A run waiting for approval is counted separately; in simulation decideApproval answers so waiting is also a failure | 3 | DONE | internal/assets/typescript/runtime/sim/run_simulation_honest.test.ts 'an unanswered approval is counted apart and the simulation exits 4', 'an approved approval is not counted as waiting'; tests/internal/services/simulate/simulation_honest_test.go TestSimulateManyFailureReasonsAreCutAndApprovalsAreCounted |
+| S06-044 | S06 part B part 2 | Write status failed when runs_succeed fails | 3 | DONE | internal/assets/typescript/runtime/sim/run_simulation_honest.test.ts 'a workflow whose steps always fail exits 4 with status failed' |
+| S06-045 | S06 part B part 2 | Generated project returns new exit code 4 for ran but runs failed | 3 | DONE | internal/assets/typescript/runtime/sim/run_simulation_honest.test.ts 'a workflow whose steps always fail exits 4 with status failed' |
+| S06-046 | S06 part B part 2 | Map exit code 4 to a normal failure in describeSimulationHarnessProblem while exit 1 stays aborted; update both sides in one change | 3 | DONE | tests/internal/services/simulate/simulation_honest_test.go TestSimulatePhaseExitFourIsANormalPhaseFailure, TestSimulateExitCodesOneTwoAndOthersKeepTheirMeaning |
+| S06-047 | S06 part B part 2 | Put the first failure in the message: step, error code and text | 3 | DONE | internal/assets/typescript/runtime/sim/run_simulation_honest.test.ts 'a reported step failure gives the failure its step, code and text'; tests/internal/services/simulate/simulation_honest_test.go TestSimulateExitFourWithMatchingSummaryFailsRunsSucceedAndNamesTheFirstProblem |
+| S06-048 | S06 part B part 2 | Group equal failures such as 24 runs failed for the same reason | 3 | DONE | tests/internal/services/simulate/simulation_honest_test.go TestSimulateTwoFailureReasonsGiveTwoGroups |
 | S06-049 | S06 part B part 3 | After compiling and before the builder writes anything create example data for each step from its schema | 18 | TODO | |
 | S06-050 | S06 part B part 3 | For known blocks use the example shipped with the block | 18 | TODO | |
 | S06-051 | S06 part B part 3 | Run the workflow once with stub steps returning the examples, testing only bindings, edges, routes and approval, at no token cost | 18 | TODO | |
@@ -615,7 +615,7 @@ Count: `docs/features/012-harness-quality/ledger_count.sh`
 | S06-086 | S06 part B risk | Saved step outputs stay in .forge outside git and follow the S08 cleanup rule | 14 | TODO | |
 | S06-087 | S06 part B open question | Decide: if nothing new in an hour send no email; suggested answer yes send nothing | 18 | TODO | |
 | S06-088 | S06 tests | The demo spec fails in Part 3 with fetch_news named and zero builder calls | 18 | TODO | |
-| S06-089 | S06 tests | A workflow whose steps always fail gives exit 4, 0 of 24 and a failed phase | 3 | TODO | |
+| S06-089 | S06 tests | A workflow whose steps always fail gives exit 4, 0 of 24 and a failed phase | 3 | DONE | internal/assets/typescript/runtime/sim/run_simulation_honest.test.ts 'a workflow whose steps always fail exits 4 with status failed', 'the printed line of a failed simulation says 0 of 24 runs worked'; tests/internal/services/simulate/simulation_honest_test.go TestSimulatePhaseExitFourIsANormalPhaseFailure |
 | S06-090 | S06 tests | Every scenario gives the same result in the Node and the Python runner | 18 | TODO | |
 | S06-091 | S06 tests | A CrewAI product whose AI step does not call CrewAI fails the proof | 20 | TODO | |
 | S06-092 | S06 tests | Approve, change the saved payload, resume gives approval_mismatch | 14 | TODO | |
@@ -630,7 +630,7 @@ Count: `docs/features/012-harness-quality/ledger_count.sh`
 | S06-101 | S06 done when crewai | Demo workflow passes every proof sheet row except the real email in CrewAI | 20 | TODO | |
 | S06-102 | S06 done when langgraph | Demo workflow passes every proof sheet row except the real email in LangGraph | 21 | TODO | |
 | S06-103 | S06 done when agent-sdk | Demo workflow passes every proof sheet row except the real email in Agent SDK | 22 | TODO | |
-| S06-104 | S06 done when | No phase reports success when a planned run failed | 3 | TODO | |
+| S06-104 | S06 done when | No phase reports success when a planned run failed | 3 | DONE | tests/internal/services/simulate/simulation_honest_test.go TestSimulateCompletedLabelWithAFailedPlannedRunStillFailsRunsSucceed; internal/assets/typescript/runtime/sim/run_simulation_honest.test.ts 'a simulation in which no run worked fails even when every failure had a fault' |
 | S06-105 | S06 done when | A new check step needs no hand-written file | 15 | TODO | |
 | S07-001 | S07 part A how it works 1 | The model gets one small task, a sample input, a sample output and the tests | 30 | TODO | |
 | S07-002 | S07 part A how it works 2 | The model writes in the framework's language: Python for Python, CrewAI and LangGraph; TypeScript for TypeScript and Agent SDK | 30 | TODO | |
@@ -728,19 +728,19 @@ Count: `docs/features/012-harness-quality/ledger_count.sh`
 | S07-094 | S07 done when | The demo build has 0 denied tool calls | 30 | TODO | |
 | S07-095 | S07 done when | At least 80 percent of failed steps in the bench are repaired without a person | 30 | TODO | |
 | S07-096 | S07 done when | No prompt is over its size limit | 30 | TODO | |
-| S08-001 | S08 section 1 step 1 | Fetch model prices from OpenRouter public list at login, refresh weekly, save id/input/output/cache prices with date in ~/.forge/cache/model_prices.json | 1 | TODO | |
-| S08-002 | S08 section 1 step 1 | The price request sends no project data | 1 | TODO | |
+| S08-001 | S08 section 1 step 1 | Fetch model prices from OpenRouter public list at login, refresh weekly, save id/input/output/cache prices with date in ~/.forge/cache/model_prices.json | 1 | DONE | tests/internal/services/shared/model_price_service_test.go TestRefreshModelPricesSavesTheListAndTheLookupFindsIt; tests/internal/services/shared/login_service_model_prices_test.go TestLoginRefreshesTheModelPricesAfterAnAcceptedKey; tests/internal/adapters/openrouteradapters/model_price_fetcher_test.go TestFetchModelPricesReadsPerMillionPricesAndSkipsUnusableEntries |
+| S08-002 | S08 section 1 step 1 | The price request sends no project data | 1 | DONE | tests/internal/adapters/openrouteradapters/model_price_fetcher_test.go TestFetchModelPricesSendsNoKeyAndNoProjectData |
 | S08-003 | S08 section 1 step 2 | Replace cost_usd in Go adapter: PriceUsage with the real model's price | 1 | TODO | |
-| S08-004 | S08 section 1 step 2 | Never use the SDK total_cost_usd figure for a non-Claude model | 1 | TODO | |
-| S08-005 | S08 section 1 step 2 | With no price save cost_usd null and cost_source unknown, never 0 | 1 | TODO | |
-| S08-006 | S08 section 1 step 3 | Compare Forge token counts with OpenRouter's record for test calls; check helper calls, web page reading, first turns, output retries; record finding in spec | 1 | TODO | |
+| S08-004 | S08 section 1 step 2 | Never use the SDK total_cost_usd figure for a non-Claude model | 1 | DONE | tests/internal/services/shared/run_cost_service_test.go TestPriceRunOfANonClaudeModelUsesItsOwnListPrice; tests/internal/adapters/coreadapters/sidecar_core_adapter_pricer_test.go TestRunReturnsThePricedUsage |
+| S08-005 | S08 section 1 step 2 | With no price save cost_usd null and cost_source unknown, never 0 | 1 | DONE | tests/internal/adapters/coreadapters/sidecar_core_adapter_pricer_test.go TestRunWritesNullForAnUnknownPrice; tests/internal/services/shared TestRunFinishedWithAnUnknownCostCountsTokensAndStoresNull |
+| S08-006 | S08 section 1 step 3 | Compare Forge token counts with OpenRouter's record for test calls; check helper calls, web page reading, first turns, output retries; record finding in spec | 1 | DONE | live comparison of 2026-12-17, written in specs/S08 section 1 step 3 (tokens of all 11 readable calls equal; title call, page read and output retry counted); tests/internal/services/shared/run_cost_service_test.go TestPriceRunCountsHelperModelsAndSubtractsSavedTotals |
 | S08-007 | S08 section 1 step 3 | Find why research runs show 2.4 to 3.4 times more cost than their recorded tokens explain | 1 | TODO | |
-| S08-008 | S08 section 1 step 4 | Save run_cost_usd (this run) and session_cost_usd (session total) on each event | 1 | TODO | |
-| S08-009 | S08 section 1 step 4 | Resumed run reports own cost and session total correctly (build total subtracts earlier part, event must too) | 1 | TODO | |
+| S08-008 | S08 section 1 step 4 | Save run_cost_usd (this run) and session_cost_usd (session total) on each event | 1 | DONE | tests/internal/services/shared TestPriceRunOfTheDemoResumedSessionSplitsRunAndSessionCost, TestRunFinishedSavesTheSourceOfTheSessionCost |
+| S08-009 | S08 section 1 step 4 | Resumed run reports own cost and session total correctly (build total subtracts earlier part, event must too) | 1 | DONE | tests/internal/services/shared TestPriceRunOfTheDemoResumedSessionSplitsRunAndSessionCost, TestStoppedRunAddsItsTokensToTheSavedSessionTotals, TestPriceReportedUsageSubtractsTheSavedSession |
 | S08-010 | S08 section 1 step 5 | Codex calls have no price: count calls and tokens and show on their own line | 2 | TODO | |
-| S08-011 | S08 section 1 usage type | Usage gets CostUSD pointer and CostSource (openrouter_list_price, claude_list_price, unknown); fallback allowed: keep number and use unknown as signal | 1 | TODO | |
-| S08-012 | S08 section 1 legacy | Mark old event files cost_source legacy_sdk and do not mix them with new totals | 1 | TODO | |
-| S08-013 | S08 section 1 limits | Spending limits must not treat unknown price as free; use a token limit when price unknown | 1 | TODO | |
+| S08-011 | S08 section 1 usage type | Usage gets CostUSD pointer and CostSource (openrouter_list_price, claude_list_price, unknown); fallback allowed: keep number and use unknown as signal | 1 | DONE | tests/internal/adapters/coreadapters/sidecar_core_adapter_pricer_test.go TestRunReturnsThePricedUsage, TestRunWritesNullForAnUnknownPrice; tests/internal/services/shared TestPriceRunUsesTheReportedCost |
+| S08-012 | S08 section 1 legacy | Mark old event files cost_source legacy_sdk and do not mix them with new totals | 1 | DONE | tests/internal/repositories/sharedrepositories TestEventRepositoryReadsAnOldRunCostAsLegacy, TestUpgradeProjectStateMovesTheOldBuildCostToTheLegacyField; tests/internal/cli/sharedcommands TestStatusShowsUnknownAndLegacyBuildCostApart |
+| S08-013 | S08 section 1 limits | Spending limits must not treat unknown price as free; use a token limit when price unknown | 1 | DONE | tests/internal/services/monitor TestCheckMonitorsTripsWhenUnknownCostTokensPassTheTokenLimit, TestCheckMonitorsAddsTheKnownShareAndTheUnpricedTokenShare; tests/internal/services/deploy TestEvaluateShipRuleDoesNotTakeAnUnknownCostAsFree |
 | S08-014 | S08 section 2 bullet 1 | Send events when they happen; parallel workers share one sink with one writer | 2 | TODO | |
 | S08-015 | S08 section 2 bullet 2 | Every event gets seq, phase and elapsed_ms; keep old fields; raise event schema version | 2 | TODO | |
 | S08-016 | S08 section 2 event types | New event types phase_started and phase_finished (result, time) | 2 | TODO | |
@@ -795,9 +795,9 @@ Count: `docs/features/012-harness-quality/ledger_count.sh`
 | S08-065 | S08 section 4 bullet 9 | Run for two or three cheap models and one strong one; output a table of which model works for which job (S07 uses it) | 9 | TODO | |
 | S08-066 | S08 section 4 bullet 10 | Bench never runs in make verify; make verify uses recorded answers and checks the scoring | 9 | TODO | |
 | S08-067 | S08 section 4 baseline | Run a baseline of the 10 requests before building the other specs | 9 | TODO | |
-| S08-068 | S08 tests | Test: finished CrewAI step with 0 tokens stored as unknown, not free | 1 | TODO | |
-| S08-069 | S08 tests | Test: Qwen tokens with known price give that price not Opus; unknown model gives unknown | 1 | TODO | |
-| S08-070 | S08 tests | Test: resumed run shows own cost and session total using demo a and a-lint-repair numbers | 1 | TODO | |
+| S08-068 | S08 tests | Test: finished CrewAI step with 0 tokens stored as unknown, not free | 1 | DONE | internal/assets/python/tests/test_span_cost_source.py test_a_crewai_model_call_with_0_tokens_is_unknown_in_the_trace; tests/internal/services/shared/span_cost_test.go TestPriceSpanNeverMakesACallFree |
+| S08-069 | S08 tests | Test: Qwen tokens with known price give that price not Opus; unknown model gives unknown | 1 | DONE | tests/internal/services/shared TestPriceRunOfANonClaudeModelUsesItsOwnListPrice, TestProjectMonthlyCostPricesAQwenModelFromTheOpenRouterList |
+| S08-070 | S08 tests | Test: resumed run shows own cost and session total using demo a and a-lint-repair numbers | 1 | DONE | tests/internal/services/shared/run_cost_service_test.go TestPriceRunOfTheDemoResumedSessionSplitsRunAndSessionCost |
 | S08-071 | S08 tests | Test: two parallel workers produce ordered seq values and different times | 2 | TODO | |
 | S08-072 | S08 tests | Test: a 30-second silent call produces at least one heartbeat | 2 | TODO | |
 | S08-073 | S08 tests | Test: an old .forge folder loads and next write uses the new layout | 31 | TODO | |
@@ -1008,7 +1008,7 @@ Count: `docs/features/012-harness-quality/ledger_count.sh`
 | S06-107 | S06 part B correction | Examples given by name are no longer created with inputs null (caseFixtureStub, mutantFixtureStub) | 15 | TODO | |
 | S06-108 | S06 part B correction | Examples given by path are now created | 15 | TODO | |
 | S06-109 | S06 part B correction | A check step that lists no bad examples no longer fails its first build | 15 | TODO | |
-| S06-110 | S06 part B part 2 | Exit 1 from the generated project still means aborted (infrastructure error) | 3 | TODO | |
+| S06-110 | S06 part B part 2 | Exit 1 from the generated project still means aborted (infrastructure error) | 3 | DONE | tests/internal/services/simulate/simulation_honest_test.go TestSimulateExitCodesOneTwoAndOthersKeepTheirMeaning |
 | S06-111 | S06 part B part 5 | ProofOutcome reports what the product tried to do (sends, failure logs), so each scenario can be judged | 18 | TODO | |
 | S06-112 | S06 part B part 5 | The one real test never runs in headless mode | 18 | TODO | |
 | S07-097 | S07 part B facts | Python step code is written directly in Python and run against Python tests, not ported from TypeScript (portOneBody) | 30 | TODO | |
@@ -1018,7 +1018,7 @@ Count: `docs/features/012-harness-quality/ledger_count.sh`
 | S07-101 | S07 part B step 6 | A headless run uses the stronger model only with an explicit setting | 30 | TODO | |
 | S07-102 | S07 part B step 3 | An environment cause never changes code (own test) | 30 | TODO | |
 | S07-103 | S07 part B step 3 | Environment retry-once is limited to process start, timeout and network; a missing package or version stops at once | 30 | TODO | |
-| S08-079 | S08 part A how it works 2 | When the price is unknown the cost shown to the user says unknown, not $0 | 1 | TODO | |
+| S08-079 | S08 part A how it works 2 | When the price is unknown the cost shown to the user says unknown, not $0 | 1 | DONE | tests/internal/commands/cost_command_test.go TestUsageSummaryNeverShowsZeroForAnUnknownCost; TestStatusMarksAnEstimateAndAnUnknownCostWithoutTokens, TestBuildCommandShowsAnUnknownCost, TestNewCommandShowsAnUnknownCost, TestLogsCommandShowsAnUnknownSpanCost, TestBenchScoreCommandShowsUnknownAndLegacyCost in tests/internal/cli |
 | S08-080 | S08 part A example | The live status line shows phase, label, elapsed seconds and running total cost | 2 | TODO | |
 | S08-081 | S08 part A example | The status shows the framework line, for example crewai = crewai, ok | 5 | TODO | |
 | S08-082 | S08 part A example | Bench compare prints a before and after score table (right framework, whole workflow works, web actions average) | 9 | TODO | |
@@ -1026,8 +1026,8 @@ Count: `docs/features/012-harness-quality/ledger_count.sh`
 | S08-084 | S08 part B order | Build order: section 1, section 2, section 4 baseline, section 3 | 9 | TODO | |
 | S08-085 | S08 part B risk | Both old and new .forge paths are read for two releases | 31 | TODO | |
 | S08-086 | S08 part B open question | Keep full logs of the last 10 runs (approved: yes) | 31 | TODO | |
-| S08-087 | S08 tests | An unknown model gives unknown (split from S08-069) | 1 | TODO | |
-| S08-088 | S08 section 1 step 1 | Prices are refreshed weekly (split from S08-001) | 1 | TODO | |
+| S08-087 | S08 tests | An unknown model gives unknown (split from S08-069) | 1 | DONE | tests/internal/services/shared/run_cost_service_test.go TestPriceRunWithoutAPriceOrTokensIsUnknown |
+| S08-088 | S08 section 1 step 1 | Prices are refreshed weekly (split from S08-001) | 1 | DONE | tests/internal/services/shared/model_price_service_test.go TestRefreshModelPricesIfStaleFetchesOnlyAfterSevenDays; tests/internal/services/agent/agent_model_prices_test.go TestRunTurnRefreshesOldModelPricesOnTheFirstTurnOnly |
 | S08-089 | S08 section 2 | The event schema version is raised and old event fields stay (split from S08-015) | 2 | TODO | |
 | S08-090 | S08 section 4 | New bench request: news email in all six frameworks | 9 | TODO | |
 | S08-091 | S08 section 4 | New bench request: one webhook | 9 | TODO | |

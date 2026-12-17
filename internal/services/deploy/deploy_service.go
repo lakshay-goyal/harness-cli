@@ -1264,8 +1264,10 @@ func isLiveRunSummaryStatus(status string) bool {
 // values and every literal secret S13 finds redacted.
 func (service *deployService) saveRunOutput(run liveRun, trigger string, attemptStartedAt time.Time, nodeResult types.NodeRunResult) error {
 	header := fmt.Sprintf(outputHeaderFormat, trigger, attemptStartedAt.UTC().Format(time.RFC3339), nodeResult.ExitCode)
-	text := header + deployOutputWithTrailingNewline(string(nodeResult.Stdout)) + deployOutputWithTrailingNewline(string(nodeResult.Stderr))
-	text = build.RedactSecretValues(text, run.secrets.SecretValues)
+	// Each stream is hidden on its own, so the start of a value that ends a cut stream is found.
+	stdout := build.HideSecrets(string(nodeResult.Stdout), run.secrets.SecretValues)
+	stderr := build.HideSecrets(string(nodeResult.Stderr), run.secrets.SecretValues)
+	text := header + deployOutputWithTrailingNewline(stdout) + deployOutputWithTrailingNewline(stderr)
 	if err := service.runRepository.AppendRunOutput(run.runID, shared.RedactText(text, service.secretScanner)); err != nil {
 		return savingDeployFilesError(service.logger, err)
 	}

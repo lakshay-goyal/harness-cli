@@ -58,6 +58,7 @@ type pipelineStepOutcome struct {
 	finalStatus   sharedmodels.PhaseStatus
 	blockedReason string
 	costUSD       float64
+	hasUnknownRun bool // the step ran a model call with an unknown cost and no counted token
 	afterStep     func()
 }
 
@@ -257,6 +258,11 @@ func (fixture *pipelineTestFixture) finishStep(phase sharedmodels.ProjectPhase) 
 	fixture.t.Helper()
 	outcome := fixture.outcomes[phase]
 	fixture.addCost(outcome.costUSD)
+	if outcome.hasUnknownRun {
+		if err := fixture.realPhaseService.AddUnknownCostTokens(0); err != nil {
+			fixture.t.Fatalf("could not add the unknown cost: %v", err)
+		}
+	}
 	if outcome.finalStatus != sharedmodels.PhaseStatusPending {
 		fixture.startPhase(phase)
 	}
@@ -280,7 +286,7 @@ func (fixture *pipelineTestFixture) addCost(costUSD float64) {
 	if costUSD == 0 {
 		return
 	}
-	if err := fixture.realPhaseService.AddBuildCost(costUSD); err != nil {
+	if err := fixture.realPhaseService.AddBuildCost(costUSD, false); err != nil {
 		fixture.t.Fatalf("could not add the build cost: %v", err)
 	}
 }
@@ -421,9 +427,15 @@ func (service *pipelineRecordingPhaseService) BlockPhase(phase sharedmodels.Proj
 }
 
 // AddBuildCost records the call; the pipeline keeps no cost bookkeeping of its own (D07).
-func (service *pipelineRecordingPhaseService) AddBuildCost(costUSD float64) error {
+func (service *pipelineRecordingPhaseService) AddBuildCost(costUSD float64, isEstimate bool) error {
 	service.fixture.record("AddBuildCost")
-	return service.fixture.realPhaseService.AddBuildCost(costUSD)
+	return service.fixture.realPhaseService.AddBuildCost(costUSD, isEstimate)
+}
+
+// AddUnknownCostTokens is the same for tokens without a known price.
+func (service *pipelineRecordingPhaseService) AddUnknownCostTokens(tokens int) error {
+	service.fixture.record("AddUnknownCostTokens")
+	return service.fixture.realPhaseService.AddUnknownCostTokens(tokens)
 }
 
 // AppendAudit passes through to the real service.

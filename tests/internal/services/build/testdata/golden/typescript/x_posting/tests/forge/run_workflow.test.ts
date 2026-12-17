@@ -476,6 +476,42 @@ test("toSimulationWorkflow reports a rejected approval as failed", async () => {
   assert.equal(readLedger(join(runDirectory, "ledger.jsonl")).length, 0);
 });
 
+// Feature 012 slice 3: the adapter reports which step failed, its code and its own text, for a WorkflowError and for a
+// runtime error it throws again, so summary.json can name the first problem.
+test("toSimulationWorkflow reports the failed step with its code and text", async () => {
+  const reported: unknown[] = [];
+  const reportNodeFailure = (failure: unknown): void => {
+    reported.push(failure);
+  };
+  const rejecting = runWorkflowSimulationContext(runWorkflowNewFolder(), runWorkflowSheets([{ operation: "read_rows", result: { row_id: "r1", text: "hello" } }]), "rejected", 7);
+  const failingClient = runWorkflowSheets([{ operation: "read_rows", failure: { status: 503 }, repeat: true }]);
+  const failing = runWorkflowSimulationContext(runWorkflowNewFolder(), failingClient, "approved", 7);
+  const failingWorkflow = fixtureWorkflow([runWorkflowRead("fetch", { retryOn: ["5xx"], maxRetries: 1 })], []);
+
+  await toSimulationWorkflow(runWorkflowSimulatedPosting(), "x-scheduled-posts", runWorkflowNewFolder()).runOnce({ ...rejecting.context, reportNodeFailure } as never);
+  await assert.rejects(toSimulationWorkflow(failingWorkflow, "x-scheduled-posts", runWorkflowNewFolder()).runOnce({ ...failing.context, reportNodeFailure } as never));
+
+  assert.equal(reported.length, 2);
+  assert.deepEqual(reported[0], { nodeId: "approve", errorCode: "approval_rejected", message: "node approve was not approved (rejected)" });
+  const thrownFailure = reported[1] as { nodeId: string; errorCode?: string; message: string };
+  assert.equal(thrownFailure.nodeId, "fetch");
+  assert.equal(thrownFailure.errorCode, "retry_exhausted");
+  assert.notEqual(thrownFailure.message, "");
+});
+
+// Feature 012, D34 a: the adapter names every step before it runs, so an injected fault can be tied to its step.
+test("toSimulationWorkflow reports every step that starts", async () => {
+  const started: string[] = [];
+  const reportNodeStart = (nodeId: string): void => {
+    started.push(nodeId);
+  };
+  const simulation = runWorkflowSimulationContext(runWorkflowNewFolder(), runWorkflowSheets([{ operation: "read_rows", result: { row_id: "r1", text: "hello" } }]), "approved", 7);
+
+  await toSimulationWorkflow(runWorkflowSimulatedPosting(), "x-scheduled-posts", runWorkflowNewFolder()).runOnce({ ...simulation.context, reportNodeStart } as never);
+
+  assert.deepEqual(started, ["fetch", "approve", "publish"]);
+});
+
 // T45 (D20, S35 R15): the same seed gives the same retry delays on the virtual clock.
 test("toSimulationWorkflow seeds retries from the context seed", async () => {
   const elapsed: number[] = [];
