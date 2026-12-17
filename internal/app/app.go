@@ -1274,6 +1274,10 @@ func addEvalServices(application *App, builtRepositories RepositorySet, projectD
 
 // addSimulationService builds the L3 simulation service (S44).
 func addSimulationService(application *App, builtRepositories RepositorySet, projectDirectory string, forgeDirectory string) {
+	proofService := simulate.NewProofService(types.ProofDependencies{
+		SpecService: application.SpecService, IntentService: application.IntentService,
+		NodeRunner: application.NodeRunner, ProductEnvironmentChecker: application.ProductEnvironmentService,
+	}, types.ProofSettings{ProjectDirectory: projectDirectory}, application.Logger, application.CurrentTime)
 	application.SimulationService = simulate.NewSimulationService(types.SimulationDependencies{
 		PhaseService: application.PhaseService, SpecService: application.SpecService,
 		IntentService: application.IntentService, SimulationRepository: builtRepositories.simulationRepository,
@@ -1281,6 +1285,7 @@ func addSimulationService(application *App, builtRepositories RepositorySet, pro
 		EventSink: application.EventLogService, EventRunID: application.eventRunID,
 		FrameworkChangeService:    application.FrameworkChangeService,
 		ProductEnvironmentChecker: application.ProductEnvironmentService,
+		ProofService:              proofService,
 	}, types.SimulationSettings{ProjectDirectory: projectDirectory, StateDirectory: forgeDirectory,
 		RandomSource: rand.Reader, NodeCommand: application.NodeConfig.Command}, application.Logger, application.CurrentTime)
 }

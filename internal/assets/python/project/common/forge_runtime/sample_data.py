@@ -46,13 +46,22 @@ def _field_sample(schema, moment, key):
     return None
 
 
-def stub_output_for(definition, workflow, moment):
+def stub_output_for(definition, workflow, moment, stub_outputs=None):
     """The output a preflight stub step returns, by kind, without running a body or a model."""
+    node_id = definition.get("id", "")
+    if isinstance(stub_outputs, dict) and node_id in stub_outputs:
+        value = stub_outputs[node_id]
+        if definition.get("kind") == "branch" and isinstance(value, dict):
+            successors = [edge[1] for edge in workflow.edges if edge[0] == node_id]
+            take = value.get("take")
+            if not isinstance(take, list) or not take or any(name not in successors for name in take):
+                return dict(value, take=successors)
+        return value
     kind = definition.get("kind")
     if kind == "check":
         return {"passed": True, "failures": []}
     if kind == "branch":
-        return {"take": [edge[1] for edge in workflow.edges if edge[0] == definition["id"]]}
+        return {"take": [edge[1] for edge in workflow.edges if edge[0] == node_id]}
     if kind == "store":
         return {"key": "sample", "seen": False}
     if kind == "map":

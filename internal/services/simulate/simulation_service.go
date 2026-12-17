@@ -72,6 +72,7 @@ type simulationService struct {
 	eventSink              types.EventSink
 	eventRunID             func() string
 	environmentChecker     types.ProductEnvironmentChecker
+	proofService           types.ProofService
 	settings               types.SimulationSettings
 	logger                 *slog.Logger
 	currentTime            func() time.Time
@@ -90,6 +91,7 @@ func NewSimulationService(dependencies types.SimulationDependencies, settings ty
 		eventSink:              dependencies.EventSink,
 		eventRunID:             dependencies.EventRunID,
 		environmentChecker:     dependencies.ProductEnvironmentChecker,
+		proofService:           dependencies.ProofService,
 		settings:               settings,
 		logger:                 logger,
 		currentTime:            currentTime,
@@ -194,6 +196,10 @@ func (service *simulationService) runSimulation(ctx context.Context, request req
 	run.TestedFolder, run.TestStatus = executionProgram.TestedFolder, executionProgram.Status
 	assertionInputs := simulationAssertionInputs{spec: spec, intent: intent, window: window, notifyConnector: findNotifyConnector(spec, intent), secretValues: harness.secretValues, explicitWindow: request.ExplicitWindow, plannedFires: expectedPlannedFires(spec.Trigger, window)}
 	service.judgeHarnessRun(run, harnessResult, runError, assertionInputs)
+	// 7b. Run the fixed S06 proof scenarios when a proof service is wired. A failed proof row fails the layer.
+	if err := service.runProofSheet(ctx, run, spec); err != nil {
+		return nil, err
+	}
 	// The simulated project is the TypeScript one: the result of an export says that the export was not tested. It is
 	// the last note, because the first one after the settings explains the status in the error line.
 	run.Layer.Notes = append(run.Layer.Notes, intake.FrameworkTestNotes(intent)...)
@@ -202,6 +208,87 @@ func (service *simulationService) runSimulation(ctx context.Context, request req
 		return nil, err
 	}
 	return run, nil
+}
+
+// runProofSheet runs the S06 proof service when it is wired, attaches the sheet to the run and layer, and fails
+// the layer when any proof row failed.
+func (service *simulationService) runProofSheet(ctx context.Context, run *verifymodels.SimulationRun, spec *designmodels.WorkflowSpec) error {
+	if service.proofService == nil || !specUsesBlocks(spec) {
+		return nil
+	}
+	sheet, err := service.proofService.RunProof(ctx)
+	if err != nil {
+		if ctx.Err() != nil {
+			return simulateerrors.NewErrSimulationCancelled(ctx.Err())
+		}
+		service.logger.Error("running the proof sheet failed", "run_id", run.RunID, "error", err)
+		run.Layer.Status = sharedmodels.CheckStatusErrorInfra
+		insertSimulationNoteAfterSettings(run, "proof sheet could not run: "+err.Error())
+		return nil
+	}
+	run.Proof = sheet
+	if run.Layer.Simulation != nil {
+		run.Layer.Simulation.Proof = sheet
+		if run.Layer.Simulation.Ledger == nil {
+			run.Layer.Simulation.Ledger = map[string]string{}
+		}
+		passed, failed, notDone := sheet.Counts()
+		run.Layer.Simulation.Ledger["proof_passed"] = fmt.Sprint(passed)
+		run.Layer.Simulation.Ledger["proof_failed"] = fmt.Sprint(failed)
+		run.Layer.Simulation.Ledger["proof_not_done"] = fmt.Sprint(notDone)
+	}
+	if sheet.Failed() {
+		run.Layer.Status = sharedmodels.CheckStatusFail
+		if run.Layer.Simulation != nil {
+			run.Layer.Simulation.Failures = append(run.Layer.Simulation.Failures, sharedmodels.CheckFailure{
+				Assertion: "proof_sheet", Message: sheet.FirstFailure(),
+			})
+		}
+		insertSimulationNoteAfterSettings(run, "proof sheet failed: "+sheet.FirstFailure())
+	} else if sheet.HasUnrun() {
+		if run.Layer.Status == sharedmodels.CheckStatusPass || run.Layer.Status == "" {
+			run.Layer.Status = sharedmodels.CheckStatusUnknown
+		}
+		insertSimulationNoteAfterSettings(run, "proof sheet is not done: "+firstUnrunProofDetail(sheet))
+	}
+	return nil
+}
+
+// firstUnrunProofDetail is the reason of the first scenario row that did not run.
+func firstUnrunProofDetail(sheet *verifymodels.ProofSheet) string {
+	for _, row := range sheet.Rows {
+		if row.ID != verifymodels.ProofRowRealEmail && row.Status != verifymodels.ProofStatusPassed && row.Status != verifymodels.ProofStatusFailed {
+			if row.Detail != "" {
+				return row.Detail
+			}
+			return row.Label + " not done"
+		}
+	}
+	return "a proof check did not run"
+}
+
+// specUsesBlocks reports whether a workflow is built from ready-made blocks, which is the case the fixed S06
+// news-email proof scenarios can run.
+func specUsesBlocks(spec *designmodels.WorkflowSpec) bool {
+	for _, node := range spec.Nodes {
+		if node.Block != "" {
+			return true
+		}
+	}
+	return false
+}
+
+// insertSimulationNoteAfterSettings puts note right after the settings line so the error line names the cause.
+func insertSimulationNoteAfterSettings(run *verifymodels.SimulationRun, note string) {
+	notes := run.Layer.Notes
+	if len(notes) <= 1 {
+		run.Layer.Notes = append(notes, note)
+		return
+	}
+	updated := append([]string{}, notes[:1]...)
+	updated = append(updated, note)
+	updated = append(updated, notes[1:]...)
+	run.Layer.Notes = updated
 }
 
 // simulationExecutionProgram returns the program whose product a simulation runs: the framework's own program
