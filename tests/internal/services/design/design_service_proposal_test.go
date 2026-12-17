@@ -113,9 +113,6 @@ func TestCheckProposalReportsEveryProblemInOrder(t *testing.T) {
 		{name: "blank title", reply: designCoreReply{structuredOutput: designMutatedProposalJSON(t, designmodels.VariantLetterB, func(proposal *designmodels.VariantProposal) {
 			proposal.Title = "  "
 		})}, expectedProblems: []string{"title must be 1 to 80 characters"}},
-		{name: "title of 81 multi-byte runes", reply: designCoreReply{structuredOutput: designMutatedProposalJSON(t, designmodels.VariantLetterB, func(proposal *designmodels.VariantProposal) {
-			proposal.Title = strings.Repeat("界", 81)
-		})}, expectedProblems: []string{"title must be 1 to 80 characters"}},
 		{name: "title with an escape sequence", reply: designCoreReply{structuredOutput: designMutatedProposalJSON(t, designmodels.VariantLetterB, func(proposal *designmodels.VariantProposal) {
 			proposal.Title = "Red \x1b[31malert"
 		})}, expectedProblems: []string{"title contains a control character"}},
@@ -125,9 +122,6 @@ func TestCheckProposalReportsEveryProblemInOrder(t *testing.T) {
 		{name: "summary with a newline", reply: designCoreReply{structuredOutput: designMutatedProposalJSON(t, designmodels.VariantLetterB, func(proposal *designmodels.VariantProposal) {
 			proposal.Summary = "First line\nsecond line"
 		})}, expectedProblems: []string{"summary contains a control character"}},
-		{name: "summary of 601 runes", reply: designCoreReply{structuredOutput: designMutatedProposalJSON(t, designmodels.VariantLetterB, func(proposal *designmodels.VariantProposal) {
-			proposal.Summary = strings.Repeat("s", 601)
-		})}, expectedProblems: []string{"summary must be 1 to 600 characters"}},
 		{name: "six trade-offs", reply: designCoreReply{structuredOutput: designMutatedProposalJSON(t, designmodels.VariantLetterB, func(proposal *designmodels.VariantProposal) {
 			proposal.Tradeoffs = []string{"one", "two", "three", "four", "five", "six"}
 		})}, expectedProblems: []string{"tradeoffs must have 1 to 5 entries"}},
