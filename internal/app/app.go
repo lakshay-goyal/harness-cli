@@ -90,6 +90,7 @@ type App struct {
 	EventLogService      types.EventLogService
 	EventObserver        types.ObservedEventLogService // ADR 0009: the agent's TUI watches every event
 	AgentService         types.AgentService            // ADR 0009: the interactive agent `forge` runs
+	AgentToolbox         types.AgentToolbox            // ADR 0009: the tools the agent calls (tests call them too)
 	AgentModel           string                        // ADR 0009: the model the agent starts with
 	AgentMemoryService   types.MemoryService           // feature 010: the agent's global and project memory
 	AgentReflectOnExit   bool                          // feature 010: reflect on the session when it ends
@@ -294,6 +295,7 @@ func addForgeAgentService(application *App, builtRepositories RepositorySet, for
 		MemoryService: memoryService, Logger: application.Logger,
 		FrameworkChangeService: application.FrameworkChangeService,
 	}, types.ToolboxSettings{ProjectDirectory: application.AbsoluteProjectDirectory})
+	application.AgentToolbox = toolbox
 	chatClient := openrouteradapters.NewChatClient(agentConfig.APIBaseURL, application.LoginService.SavedOpenRouterAPIKey)
 	application.AgentService = agent.NewAgentService(types.AgentDependencies{
 		ChatClient: chatClient, Tools: toolbox, Logger: application.Logger, Memory: memoryService,
@@ -479,8 +481,9 @@ func addProjectServices(application *App, builtRepositories RepositorySet) error
 		application.Logger, application.CurrentTime)
 	application.ProjectService = shared.NewProjectServiceWithConfig(builtRepositories.projectRepository,
 		application.ForgeIndexService, application.ConfigService, gitRunner, projectDirectory, application.Logger, application.CurrentTime)
-	application.LoginService = shared.NewLoginServiceWithConfig(builtRepositories.credentialsRepository,
-		openrouteradapters.NewKeyChecker(config.LoadAgentConfig().APIBaseURL), application.ConfigService, application.Logger)
+	application.LoginService = shared.NewLoginServiceWithSignedContract(builtRepositories.credentialsRepository,
+		openrouteradapters.NewKeyChecker(config.LoadAgentConfig().APIBaseURL), application.ConfigService,
+		intake.NewSignedFrameworkSource(builtRepositories.intentRepository), application.Logger)
 	application.PhaseService = shared.NewPhaseService(builtRepositories.projectRepository,
 		builtRepositories.auditRepository, application.Logger, application.CurrentTime)
 	return nil
@@ -1100,7 +1103,8 @@ func addDeployServices(application *App, builtRepositories RepositorySet, forgeF
 	}
 	settings := NewDeploySettings(deployConfig, application.NodeConfig, application.PythonConfig, forgeDirectory, projectDirectory)
 	application.DeployService = deploy.NewDeployService(dependencies, settings)
-	dependencies.PhaseService, dependencies.FrameworkChangeService = application.uncheckedPhaseService, nil
+	dependencies.PhaseService = application.uncheckedPhaseService
+	dependencies.FrameworkChangeService = intake.NewUncheckedFrameworkService()
 	application.updateDeployService = deploy.NewDeployService(dependencies, settings)
 	return nil
 }

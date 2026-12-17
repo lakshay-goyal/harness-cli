@@ -40,8 +40,11 @@ forge ask_user / stages      → reads config.json and answers.json; every asked
 - `framework` and `model` are the non-secret login choices. The OpenRouter API key stays only in
   `.forge/credentials.json` (never copied to `config.json`).
 - `framework` is fixed after the first login (feature 012). It is the only place that holds the choice. Copies that
-  older versions wrote to `preferences`, `answers` or `credentials.json` fill a blank `framework` once (in that
-  order) and are never written again. Only the user changes it, by editing this file; see "The fixed framework".
+  older versions wrote to `preferences` or `answers` fill a blank `framework` when the config is loaded and are never
+  written again. A copy in `credentials.json` is only read, and only when the project has no signed contract: with
+  a blank `framework` the signed contract's framework comes first. No command that only reads (`forge version`,
+  `forge status`, starting the chat) writes `config.json` because of that copy; the next stage check or the next login
+  saves the framework. Only the user changes it, by editing this file; see "The fixed framework".
 - `preferences` holds persistent login and user inputs (`model`, and any slot value written there).
 - `answers` mirrors every intake and `ask_user` answer, keyed by slot or question text.
 - `decisions` records every question a stage asked through the agent prompter and the answer the user gave.
@@ -78,6 +81,17 @@ forge ask_user / stages      → reads config.json and answers.json; every asked
   `deploy/deployment.json`. A hand edit of another field of `intent.yaml` does not stop it. A `target` deleted after
   signing stops it, when the deployed spec still names one. An old project, whose spec names no target either, goes on.
   This also covers `forge approve`. `forge reject` is never checked, because it only stops something.
+  Stage check and run check share one comparison (`compareFrameworks` in `framework_change_service.go`, with the
+  table of every case in its comment). The run differs from the stage check in three ways: a contract without a
+  `target` (made before feature 012) is compared with the deployment only, and a different framework in `config.json`
+  is only logged (D62); a `config.json` that cannot be read or written is logged and the run goes on (D63); a
+  `config.json` that names a different framework, with a signed `target`, stops the run with `framework_mismatch`.
+  A stage still refuses a broken `config.json`.
+- A service that is built without the check service reports `framework_check_missing` (exit 1) when it is used. It
+  never means "no check". The deploy that restores the version before an update uses the explicit
+  `NewUncheckedFrameworkService`, because that restore is never blocked.
+- `forge status` and `project_status` show the project even when the run index (`deploy/runs.jsonl`) cannot be read:
+  they add `Runs: could not be read: <reason>` (`runs_error` in JSON).
 - After signing again for another framework, the runs of the workflow deployed before stop until the new one is
   deployed.
 - A `target` in `spec.yaml` that is not the signed one stops every stage after design with `framework_mismatch`
@@ -92,7 +106,9 @@ forge ask_user / stages      → reads config.json and answers.json; every asked
 - The agent's `change_answers` and `forget_answers` refuse another framework before anything is asked or saved.
 - Research for another framework is not used: the gaps and facets are made again, and design refuses them with
   `research_for_other_framework` (exit 6). Saved facets that name no framework are from before this change. They are
-  used only when they belong to exactly this contract.
+  used only when they belong to exactly this contract. When saved research is forgotten, a notice says so (it was only
+  a log line before). Saved facets that name no framework are still forgotten after any edit that is signed again,
+  because the old framework cannot be told from the file.
 - A contract without a target is from before this change. It counts as its saved framework answer, or as TypeScript,
   and each stage says so when it starts.
 

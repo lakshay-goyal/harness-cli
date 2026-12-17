@@ -100,7 +100,7 @@ type DesignServiceImpl struct {
 	logger                 *slog.Logger
 	clock                  func() time.Time
 	randomSource           io.Reader
-	frameworkChangeService types.FrameworkChangeService // nil skips the framework check
+	frameworkChangeService types.FrameworkChangeService // required: nil makes every use an error
 }
 
 // designRun is what every variant of one design run shares.

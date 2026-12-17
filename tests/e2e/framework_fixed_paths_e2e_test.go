@@ -16,7 +16,9 @@ import (
 	"harness_cli/internal/models/sharedmodels"
 	"harness_cli/internal/repositories/designrepositories"
 	"harness_cli/internal/repositories/intakerepositories"
+	"harness_cli/internal/services/intake"
 	"harness_cli/internal/storage"
+	"harness_cli/internal/testutil"
 )
 
 // frameworkWriteConfig edits the framework in .forge/config.json like the user does with an editor.
@@ -226,7 +228,10 @@ func TestADeployedWorkflowStaysLiveAfterAConfigChangeWithTheRealBinary(t *testin
 		t.Errorf("deployment after --abort = %s, want it deployed", status)
 	}
 
-	// 3. A scheduled run that is due is refused, and status, runs and monitor say why.
+	// 3. A scheduled run that is due is refused, and status, runs and monitor say why. The test project's contract is
+	// from before the target existed, and D62 lets such a run go on (see the test below); a signed target makes this
+	// the contract every project signed by Forge has.
+	frameworkGiveContractATarget(t, workingDirectory)
 	frameworkMakeARunDue(t, workingDirectory)
 	_, runErrors, runExit := runForgeWithEnvironment(t, workingDirectory, environment, "runs", "start", "--scheduled")
 	if runExit != 6 {
@@ -361,4 +366,46 @@ func frameworkMakeARunDue(t *testing.T, workingDirectory string) {
 		t.Fatal(err)
 	}
 	waveSixWriteForgeSubfolderFile(t, workingDirectory, filepath.Join("deploy", "deployment.json"), string(content))
+}
+
+// frameworkGiveContractATarget makes the signed contract name typescript as its target, and signs it again with the
+// same hash rule, like a project signed by this Forge. The deployed spec and deployment record stay as they were.
+func frameworkGiveContractATarget(t *testing.T, workingDirectory string) {
+	t.Helper()
+
+	intentRepository := intakerepositories.NewIntentRepository(storage.NewLocalFileStore(filepath.Join(workingDirectory, ".forge")))
+	intent, err := intentRepository.FindIntent()
+	if err != nil {
+		t.Fatalf("could not load the contract: %v", err)
+	}
+	intent.Target = &sharedmodels.ProductTarget{Framework: "typescript", Hosting: sharedmodels.HostingThisComputer}
+	signature := intent.Signature
+	intent.Signature = nil
+	signature.ContentHash, err = intake.NewIntentService(intentRepository, testutil.DiscardLogger()).IntentHash(intent)
+	if err != nil {
+		t.Fatalf("could not hash the contract: %v", err)
+	}
+	intent.Signature = signature
+	if err := intentRepository.SaveIntent(intent); err != nil {
+		t.Fatalf("could not save the contract: %v", err)
+	}
+}
+
+// F02, D62: a deployed project whose contract has no target (made before the target existed) goes on running after a
+// later login of an old Forge changed the framework in config.json. The run does not write config.json.
+func TestAnOldContractWithoutATargetKeepsRunningAfterAConfigChangeWithTheRealBinary(t *testing.T) {
+	workingDirectory := t.TempDir()
+	environment := waveTwelveDeployedProject(t, workingDirectory)
+	environment = waveTwelveWithFakeNode(environment, waveTwelveNodeScript(t, workingDirectory, waveTwelveOtherFailureCode))
+	frameworkWriteConfig(t, workingDirectory, "python")
+	configBefore := readForgeFile(t, workingDirectory, "config.json")
+
+	_, errorOutput, exitCode := runForgeWithEnvironment(t, workingDirectory, environment, "runs", "start")
+
+	if exitCode == 6 {
+		t.Errorf("runs start: exit = 6, stderr = %q; want the run to go on", errorOutput)
+	}
+	if !bytes.Equal(configBefore, readForgeFile(t, workingDirectory, "config.json")) {
+		t.Error("the run changed config.json")
+	}
 }

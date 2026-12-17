@@ -72,8 +72,8 @@ func TestLaterLoginKeepsTheFrameworkAndStillSavesKeyAndModel(t *testing.T) {
 	}
 }
 
-// T4 (S01-127): a project whose only copy is in credentials.json fills the blank framework once from it.
-func TestFixedFrameworkFallsBackToTheOldCredentialsCopyOnce(t *testing.T) {
+// T4 (S01-127): a project whose only copy is in credentials.json uses it, and reading never writes config.json (F01).
+func TestFixedFrameworkFallsBackToTheOldCredentialsCopyWithoutWritingTheConfig(t *testing.T) {
 	fileStore := storage.NewMemoryFileStore()
 	oldCredentials := `{"schema_version":1,"openrouter_api_key":"` + testutil.TestOpenRouterAPIKey + `","framework":"langgraph"}`
 	if err := fileStore.WriteFile(sharedrepositories.CredentialsFileName, []byte(oldCredentials)); err != nil {
@@ -86,8 +86,41 @@ func TestFixedFrameworkFallsBackToTheOldCredentialsCopyOnce(t *testing.T) {
 	if !fixed || framework != "langgraph" {
 		t.Fatalf("framework = %q fixed = %v; want langgraph from the old copy", framework, fixed)
 	}
-	if config := readConfigFile(t, fileStore); config.Framework != "langgraph" {
-		t.Errorf("config framework = %q, want the copy saved once", config.Framework)
+	if exists, _ := fileStore.FileExists(sharedrepositories.ConfigFileName); exists {
+		t.Error("reading the framework wrote config.json")
+	}
+}
+
+// fakeSignedFramework says the contract is signed for one framework.
+type fakeSignedFramework string
+
+func (source fakeSignedFramework) SignedFramework() (string, bool) {
+	return string(source), source != ""
+}
+
+// F01: with a blank config, the signed contract comes before the old credentials copy, for reading and for login.
+func TestSignedContractComesBeforeTheOldCredentialsCopy(t *testing.T) {
+	fileStore := storage.NewMemoryFileStore()
+	oldCredentials := `{"schema_version":1,"openrouter_api_key":"` + testutil.TestOpenRouterAPIKey + `","framework":"python"}`
+	if err := fileStore.WriteFile(sharedrepositories.CredentialsFileName, []byte(oldCredentials)); err != nil {
+		t.Fatal(err)
+	}
+	service := shared.NewLoginServiceWithSignedContract(sharedrepositories.NewCredentialsRepository(fileStore),
+		testutil.AcceptingKeyChecker(), newTestProjectConfigService(fileStore), fakeSignedFramework("typescript"), testutil.DiscardLogger())
+
+	framework, fixed := service.FixedFramework()
+	if !fixed || framework != "typescript" {
+		t.Fatalf("framework = %q fixed = %v; want the signed typescript", framework, fixed)
+	}
+	if exists, _ := fileStore.FileExists(sharedrepositories.ConfigFileName); exists {
+		t.Error("reading the framework wrote config.json")
+	}
+	credentials, err := service.Login(context.Background(), loginRequestFor("", ""))
+	if err != nil || credentials.Framework != "typescript" {
+		t.Fatalf("login framework = %q, err %v; want the signed typescript", credentials.Framework, err)
+	}
+	if config := readConfigFile(t, fileStore); config.Framework != "typescript" {
+		t.Errorf("config framework = %q, want typescript saved by the login", config.Framework)
 	}
 }
 

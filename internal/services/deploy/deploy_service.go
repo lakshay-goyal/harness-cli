@@ -485,12 +485,9 @@ func (service *deployService) recordStoppedFireTime(deployment *deploymodels.Dep
 }
 
 // checkDeployedFramework compares the framework this deployment runs on with config.json and the signed contract. A run
-// asks nobody, so a difference stops it. Without the check service nothing is compared.
+// asks nobody, so a difference stops it.
 func (service *deployService) checkDeployedFramework(deployment *deploymodels.Deployment) error {
-	if service.frameworkChangeService == nil {
-		return nil
-	}
-	return service.frameworkChangeService.CheckFrameworkBeforeRun(deployment.Framework)
+	return intake.CheckFrameworkBeforeRun(service.frameworkChangeService, deployment.Framework)
 }
 
 // checkFrameworkBeforeApproval checks an approval, because it starts the waiting run again. A reject only stops
