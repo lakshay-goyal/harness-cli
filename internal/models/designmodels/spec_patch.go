@@ -1,6 +1,9 @@
 package designmodels
 
-import "encoding/json"
+import (
+	"bytes"
+	"encoding/json"
+)
 
 // The supported patch operations of a small design repair (S05 step 5).
 const (
@@ -42,7 +45,9 @@ func (change *PatchChange) UnmarshalJSON(data []byte) error {
 		From  string          `json:"from"`
 		To    string          `json:"to"`
 	}
-	if err := json.Unmarshal(data, &raw); err != nil {
+	decoder := json.NewDecoder(bytes.NewReader(data))
+	decoder.DisallowUnknownFields()
+	if err := decoder.Decode(&raw); err != nil {
 		return err
 	}
 	change.Op = raw.Op
