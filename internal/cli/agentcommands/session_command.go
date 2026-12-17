@@ -100,7 +100,7 @@ func runInteractiveSession(ctx context.Context, command *cobra.Command, services
 // terminal; piped answers work too.
 func runPrintSession(ctx context.Context, command *cobra.Command, services types.SessionServices, model string, prompt string) error {
 	session := services.AgentService.NewSession(model)
-	prompter := sharedcommands.NewTerminalPrompter(command.InOrStdin(), command.OutOrStdout())
+	prompter := sharedcommands.NewTerminalPrompterWithContext(command.Context(), command.InOrStdin(), command.OutOrStdout())
 	clock := services.CurrentTime
 	if clock == nil {
 		clock = time.Now

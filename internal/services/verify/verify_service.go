@@ -287,6 +287,7 @@ func (service *verifyService) decideVerifyFastPath(run *verifyRun) {
 	fastPathNote := VerifyNoteFastPath + strings.Join(decision.Reasons, "; ")
 	for _, layerName := range []string{verifymodels.LayerL1, verifymodels.LayerL2, verifymodels.LayerL3, verifymodels.LayerL4} {
 		run.layers[layerName] = verifymodels.LayerResult{Status: sharedmodels.CheckStatusSkipped, Notes: []string{fastPathNote}}
+		service.emitVerifyProgress(len(run.layers))
 	}
 	run.runNotes = append(run.runNotes, fastPathNote)
 	run.fastPath = true
