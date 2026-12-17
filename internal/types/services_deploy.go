@@ -190,7 +190,7 @@ type DeploySettings struct {
 	ForgeDirectory, ProjectDirectory string // absolute
 	ForgeExecutable                  string // absolute
 	NodeCommand                      string // S34 NodeConfig value, resolved with LookPath at deploy
-	PythonCommand                    string // FORGE_PYTHON_COMMAND, resolved with LookPath at deploy of a python-family export
+	PythonCommand                    string // FORGE_PYTHON_COMMAND, resolved with LookPath at deploy of a python-family export without its own .venv
 	RunTimeout                       time.Duration
 	MachineZone                      *time.Location // time.Local in production
 	BaseEnvironment                  []string       // os.Environ() from config

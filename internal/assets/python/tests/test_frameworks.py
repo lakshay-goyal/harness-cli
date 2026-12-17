@@ -1,5 +1,6 @@
 """The crewai and langgraph orchestrators, with small fakes of each framework, and their missing-framework failure."""
 
+import importlib.metadata
 import sys
 import types
 
@@ -219,3 +220,16 @@ def test_crewai_llm_nodes_use_the_crew_client_built_from_the_saved_key(tmp_path,
     assert summary["status"] == "succeeded"
     assert crewai.built["llm"]["model"] == "openrouter/anthropic/claude-haiku-5.5"
     assert crewai.built["task"]["description"] == "Write it."
+
+
+@pytest.mark.parametrize("framework", ["crewai", "langgraph"])
+def test_framework_version_is_the_installed_version_or_empty(monkeypatch, framework):
+    orchestrator = load_orchestrator(framework)
+    monkeypatch.setattr(importlib.metadata, "version", lambda package: "9.9.9" if package == framework else "")
+    assert orchestrator.framework_version() == "9.9.9"
+
+    def not_installed(package):
+        raise importlib.metadata.PackageNotFoundError(package)
+
+    monkeypatch.setattr(importlib.metadata, "version", not_installed)
+    assert orchestrator.framework_version() == ""

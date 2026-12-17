@@ -24,3 +24,16 @@ func TestBuildCommandPrintsBuiltNotRunForAnExportWithoutItsFramework(t *testing.
 		t.Errorf("expected \"built, not run\" and no \"load check passed\", got %q", result.Stdout)
 	}
 }
+
+// The compile command says the same about a product whose framework is not installed.
+func TestCompileCommandPrintsBuiltNotRun(t *testing.T) {
+	notRunResult := compileCommandSuccessResult()
+	notRunResult.Target = "crewai"
+	notRunResult.BuiltNotRun = true
+
+	result := clitest.RunCommand(t, buildcommands.NewCompileCommand(&compileCommandFakeService{result: notRunResult}), "")
+
+	if !strings.Contains(result.Stdout, "check:  built, not run") {
+		t.Errorf("expected \"built, not run\", got %q", result.Stdout)
+	}
+}

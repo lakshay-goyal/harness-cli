@@ -3,7 +3,6 @@ package build_test
 import (
 	"context"
 	"encoding/json"
-	"io"
 	"log/slog"
 	"path/filepath"
 	"reflect"
@@ -35,7 +34,7 @@ func compileWithOutputStore(t *testing.T, runner *compileFakeProcessRunner, outp
 	}
 	compileService, err := compiletarget.NewCompileService(fixture.specService, fixture.intentService, fixture.targets, fixture.projectStore,
 		func(directory string) types.FileStore { return outputStore }, fixture.nodeRunner, fixture.pythonCheck, compileTestCheckTimeout,
-		slog.New(slog.NewTextHandler(io.Discard, nil)))
+		slog.New(slog.DiscardHandler))
 	if err != nil {
 		t.Fatalf("could not build the compile service: %v", err)
 	}

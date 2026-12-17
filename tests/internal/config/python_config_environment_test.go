@@ -26,3 +26,41 @@ func TestLoadPythonConfigNeverPassesPythonPathOrVirtualEnv(t *testing.T) {
 		}
 	}
 }
+
+// FORGE_PYTHON_COMMAND is a forced choice only when it is set: the default python3 must not stop the search for a
+// Python that fits.
+func TestLoadPythonConfigForcesOnlyASetCommand(t *testing.T) {
+	for value, wantForced := range map[string]string{"": "", "  ": "", "/opt/python3.12": "/opt/python3.12"} {
+		t.Setenv(config.PythonCommandEnvName, value)
+
+		pythonConfig, err := config.LoadPythonConfig()
+
+		if err != nil || pythonConfig.ForcedCommand != wantForced {
+			t.Errorf("value %q: forced %q, err %v; want %q", value, pythonConfig.ForcedCommand, err, wantForced)
+		}
+	}
+}
+
+// Installed packages can run code and pip settings can move them out of the project, so neither keys nor those
+// settings reach the installer.
+func TestLoadPythonConfigInstallEnvironmentHasNoKeysAndNoOtherTarget(t *testing.T) {
+	for _, name := range []string{"OPENROUTER_API_KEY", "PIP_USER", "PIP_TARGET", "PYTHONPATH", "VIRTUAL_ENV"} {
+		t.Setenv(name, "x")
+	}
+	t.Setenv("HTTPS_PROXY", "http://proxy:8080")
+
+	pythonConfig, err := config.LoadPythonConfig()
+
+	if err != nil {
+		t.Fatalf("expected no error, got %v", err)
+	}
+	joined := "\n" + strings.Join(pythonConfig.InstallEnvironment, "\n") + "\n"
+	for _, name := range []string{"OPENROUTER_API_KEY", "PIP_USER", "PIP_TARGET", "PYTHONPATH", "VIRTUAL_ENV"} {
+		if strings.Contains(joined, "\n"+name+"=") {
+			t.Errorf("the installer must not get %s", name)
+		}
+	}
+	if !strings.Contains(joined, "\nHTTPS_PROXY=http://proxy:8080\n") {
+		t.Errorf("the installer needs the user's proxy, got %q", joined)
+	}
+}

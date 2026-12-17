@@ -93,6 +93,7 @@ const (
 	liveRunErrorTimeout              = "timeout"
 	liveRunErrorCancelled            = "cancelled"
 	liveRunErrorNodeUnavailable      = "node_unavailable"
+	liveRunErrorPythonUnavailable    = "python_unavailable"
 	LiveRunErrorSecretMissing        = "secret_missing"
 	LiveRunErrorSecretEnvUnreadable  = "secret_env_unreadable"
 	liveRunExitErrorPrefix           = "runtime_exit_"
@@ -109,6 +110,7 @@ const (
 	agentSDKPackageManifest       = "node_modules/@anthropic-ai/claude-agent-sdk/package.json"
 	deploySchedulerNotFoundReason = "not found on PATH"
 	deployNodeCannotStartReason   = "cannot be started"
+	deployPythonCannotStartReason = "cannot be started; undeploy, build again so its .venv is made again, then deploy"
 	liveRunRandomSourceProgram    = "random source"
 	liveRunRandomSourceReason     = "cannot read random bytes for a run id"
 )
@@ -254,7 +256,7 @@ func (service *deployService) deployProduct(ctx context.Context, framework strin
 	}
 
 	// 3. Find node (and python for a python-family export) and the project of the framework.
-	project, err := service.findRunnableProject(intent, spec, framework)
+	project, err := service.findRunnableProject(ctx, intent, spec, framework)
 	if err != nil {
 		return nil, err
 	}
@@ -338,6 +340,7 @@ func (service *deployService) buildEntryAndDeployment(intent *intakemodels.Inten
 		return types.SchedulerEntry{}, nil, err
 	}
 	deployment.Framework = deployedFramework(project.Framework)
+	deployment.PythonPath = project.PythonPath
 	return entry, deployment, nil
 }
 
@@ -666,7 +669,7 @@ func productFramework(intent *intakemodels.IntentContract, spec *designmodels.Wo
 // findRunnableProject returns the absolute path of node (it goes into the scheduler entry), checks that the project
 // folder holds the compiled src/main.ts, and for a framework export also finds its program and entry file. A blank
 // framework means the one the spec is for.
-func (service *deployService) findRunnableProject(intent *intakemodels.IntentContract, spec *designmodels.WorkflowSpec, framework string) (types.RunnableProject, error) {
+func (service *deployService) findRunnableProject(ctx context.Context, intent *intakemodels.IntentContract, spec *designmodels.WorkflowSpec, framework string) (types.RunnableProject, error) {
 	framework, err := productFramework(intent, spec, framework)
 	if err != nil {
 		service.logger.Error("the contract's framework is unknown", "error", err)
@@ -687,12 +690,26 @@ func (service *deployService) findRunnableProject(intent *intakemodels.IntentCon
 	if !intake.IsPythonFamilyFramework(project.Framework) {
 		return project, nil
 	}
-	pythonPath, err := service.processRunner.LookPath(service.settings.PythonCommand)
+	project.PythonPath, err = service.findExportPython(ctx, project.Framework)
+	return project, err
+}
+
+// findExportPython returns the python of exports/<framework>/.venv when it exists. An export without an environment
+// keeps running on FORGE_PYTHON_COMMAND, when that python has the framework's package.
+func (service *deployService) findExportPython(ctx context.Context, framework string) (string, error) {
+	environmentProgram := compiletarget.PythonEnvironmentProgramOf(framework)
+	hasEnvironment, err := service.projectFileStore.FileExists(environmentProgram)
 	if err != nil {
-		return types.RunnableProject{}, deployerrors.NewErrDeployDependencyUnavailable(deployPythonProgramName, deployPythonNotFoundReason, err)
+		return "", shared.LoadingDeployFilesError(service.logger, err)
 	}
-	project.PythonPath = pythonPath
-	return project, nil
+	pythonPath := filepath.Join(service.settings.ProjectDirectory, filepath.FromSlash(environmentProgram))
+	if !hasEnvironment {
+		pythonPath, err = service.processRunner.LookPath(service.settings.PythonCommand)
+		if err != nil {
+			return "", deployerrors.NewErrDeployDependencyUnavailable(deployPythonProgramName, deployPythonNotFoundReason, err)
+		}
+	}
+	return pythonPath, service.guardFrameworkPackageInstalled(ctx, framework, pythonPath)
 }
 
 // buildSchedulerEntry builds the entry: absolute paths, a minimal PATH, the log file and no secret value (R08, D07).
@@ -1121,7 +1138,7 @@ func (service *deployService) runAndRecord(ctx context.Context, deployment *depl
 // runNodeWithAutoApproval runs node; while the run waits for approval and the autonomy level allows it, it refreshes
 // the run lock, approves the pending entries and runs the same run id again, at most 10 rounds (R26).
 func (service *deployService) runNodeWithAutoApproval(ctx context.Context, deployment *deploymodels.Deployment, run liveRun, heldLock *heldRunLock) (liveRunResult, error) {
-	result, err := service.runNodeOnce(ctx, run, run.trigger, deployment.Framework)
+	result, err := service.runNodeOnce(ctx, run, run.trigger, deployment)
 	autoApproved := 0
 	rounds := 0
 	for err == nil && shouldAutoApproveAgain(result, deployment, rounds) {
@@ -1137,7 +1154,7 @@ func (service *deployService) runNodeWithAutoApproval(ctx context.Context, deplo
 		}
 		rounds++
 		autoApproved += decided
-		result, err = service.runNodeOnce(ctx, run, deploymodels.RunTriggerResume, deployment.Framework)
+		result, err = service.runNodeOnce(ctx, run, deploymodels.RunTriggerResume, deployment)
 	}
 	if rounds == maxAutoApprovalRounds && result.status == deploymodels.RunStatusWaitingApproval {
 		service.logger.Warn("the run still waits for approval after the last auto-approval round", "run_id", run.runID, "rounds", rounds)
@@ -1147,12 +1164,12 @@ func (service *deployService) runNodeWithAutoApproval(ctx context.Context, deplo
 }
 
 // runNodeOnce runs `node src/main.ts --run-once --run-id <id>`, saves its redacted output and reads its result.
-func (service *deployService) runNodeOnce(ctx context.Context, run liveRun, trigger string, framework string) (liveRunResult, error) {
+func (service *deployService) runNodeOnce(ctx context.Context, run liveRun, trigger string, deployment *deploymodels.Deployment) (liveRunResult, error) {
 	attemptStartedAt := service.currentTime()
-	runner, request := service.liveRunProgram(framework, run)
+	runner, request := service.liveRunProgram(deployment, run)
 	nodeResult, err := runner.Run(ctx, request)
 	if err != nil {
-		return liveRunNodeStartFailure(ctx, err)
+		return liveRunStartFailure(ctx, deployment, err)
 	}
 	result := liveRunResultOfNode(run.runID, nodeResult)
 	if err := service.saveRunOutput(run, trigger, attemptStartedAt, nodeResult); err != nil {
@@ -1164,8 +1181,10 @@ func (service *deployService) runNodeOnce(ctx context.Context, run liveRun, trig
 // liveRunProgram picks what one live run starts (D1671): `python3 main.py --run-once --run-id <id>` in
 // exports/<framework> for python, crewai and langgraph; `node src/main.ts --run-once --run-id <id>` in
 // exports/agent-sdk for the Agent SDK; and the verified TypeScript project for typescript and n8n (an n8n export
-// runs inside n8n, not under Forge's scheduler).
-func (service *deployService) liveRunProgram(framework string, run liveRun) (types.NodeRunner, types.NodeRunRequest) {
+// runs inside n8n, not under Forge's scheduler). A Python export starts the python saved at deploy; a deployment
+// saved before that path existed starts the runner's own python.
+func (service *deployService) liveRunProgram(deployment *deploymodels.Deployment, run liveRun) (types.NodeRunner, types.NodeRunRequest) {
+	framework := deployment.Framework
 	runID := run.runID
 	request := types.NodeRunRequest{
 		Directory:   service.settings.ProjectDirectory,
@@ -1176,7 +1195,8 @@ func (service *deployService) liveRunProgram(framework string, run liveRun) (typ
 	if intake.IsPythonFamilyFramework(framework) {
 		request.Directory = filepath.Join(service.settings.ProjectDirectory, filepath.FromSlash(compiletarget.ExportDirectoryOf(framework)))
 		request.Arguments = append(append([]string{}, liveRunPythonArguments...), runID)
-		request.Environment = withProjectDirectory(request.Environment, service.settings.ProjectDirectory)
+		request.Program = deployment.PythonPath
+		request.Environment = withProjectDirectory(compiletarget.WithoutForeignPythonVariables(request.Environment), service.settings.ProjectDirectory)
 		return service.pythonRunner, request
 	}
 	if framework == intakemodels.FrameworkAgentSDK {
@@ -1209,14 +1229,18 @@ func (service *deployService) runEnvironment(secretVariables []string) []string 
 	return append(environment, deployForgeDirectoryEnvironmentName+"="+service.settings.ForgeDirectory)
 }
 
-// liveRunNodeStartFailure turns a NodeRunner error into the run's result: the caller cancelled, the run timed out, or node
-// could not start.
-func liveRunNodeStartFailure(ctx context.Context, err error) (liveRunResult, error) {
+// liveRunStartFailure turns a NodeRunner error into the run's result: the caller cancelled, the run timed out, or the
+// program (node, or the saved python when its environment was deleted) could not start.
+func liveRunStartFailure(ctx context.Context, deployment *deploymodels.Deployment, err error) (liveRunResult, error) {
 	if ctx.Err() != nil {
 		return liveRunResult{status: deploymodels.RunStatusFailed, errorCode: liveRunErrorCancelled}, ctx.Err()
 	}
 	if errors.Is(err, context.DeadlineExceeded) {
 		return liveRunResult{status: deploymodels.RunStatusFailed, errorCode: liveRunErrorTimeout}, nil
+	}
+	if intake.IsPythonFamilyFramework(deployment.Framework) {
+		dependencyError := deployerrors.NewErrDeployDependencyUnavailable(deployPythonProgramName, deployPythonCannotStartReason, err)
+		return liveRunResult{status: deploymodels.RunStatusFailed, errorCode: liveRunErrorPythonUnavailable}, dependencyError
 	}
 	dependencyError := deployerrors.NewErrDeployDependencyUnavailable(deployNodeProgramName, deployNodeCannotStartReason, err)
 	return liveRunResult{status: deploymodels.RunStatusFailed, errorCode: liveRunErrorNodeUnavailable}, dependencyError

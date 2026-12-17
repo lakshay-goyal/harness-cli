@@ -3,7 +3,8 @@ package assets
 import "embed"
 
 // Folders inside PythonProjectFiles. Every python-family export copies the common folder, then its own folder
-// (python, crewai or langgraph), which holds that framework's orchestrator.py and requirements.txt.
+// (python, crewai or langgraph), which holds that framework's orchestrator.py. requirements.txt is generated from
+// FrameworkVersionsJSON.
 const (
 	PythonProjectDirectory       = "python/project"
 	PythonCommonProjectDirectory = "python/project/common"

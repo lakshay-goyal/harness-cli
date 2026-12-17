@@ -123,7 +123,10 @@ type App struct {
 	CompileService       types.CompileService       // S34
 	NodeConfig           types.NodeConfig           // S34; shared with later waves
 	PythonConfig         types.PythonConfig         // framework exports (D1671): python, crewai, langgraph
-	NodeRunner           types.NodeRunner           // S34; the one Node runner of the App
+	PythonFinder         types.PythonFinder         // finds a Python that fits the picked framework
+	// ProductEnvironmentService installs a Python product's packages into exports/<framework>/.venv after one yes.
+	ProductEnvironmentService types.ProductEnvironmentService
+	NodeRunner                types.NodeRunner // S34; the one Node runner of the App
 	// Wave 5.
 	GapService            types.GapService            // S37
 	DesignService         types.DesignService         // S38
@@ -293,6 +296,7 @@ func addForgeAgentService(application *App, builtRepositories RepositorySet, for
 		SavedAnswerService: application.SavedAnswerService, ConfigService: application.ConfigService,
 		MemoryService: memoryService, Logger: application.Logger,
 		FrameworkChangeService: application.FrameworkChangeService,
+		PythonFinder:           application.PythonFinder, ProductEnvironmentService: application.ProductEnvironmentService,
 	}, types.ToolboxSettings{ProjectDirectory: application.AbsoluteProjectDirectory})
 	chatClient := openrouteradapters.NewChatClient(agentConfig.APIBaseURL, application.LoginService.SavedOpenRouterAPIKey)
 	application.AgentService = agent.NewAgentService(types.AgentDependencies{
@@ -779,6 +783,9 @@ const (
 func addWaveFourServices(application *App, builtRepositories RepositorySet) error {
 	projectDirectory := application.AbsoluteProjectDirectory // S28 D11: already absolute
 	addIntakeInterviewer(application, builtRepositories, projectDirectory)
+	if err := addPythonServices(application, builtRepositories); err != nil {
+		return err
+	}
 	addResearchHelpers(application, builtRepositories, projectDirectory)
 	err := addDesignHelpers(application)
 	if err != nil {
@@ -801,6 +808,36 @@ func addIntakeInterviewer(application *App, builtRepositories RepositorySet, pro
 	}, types.IntakeSettings{WorkingDirectory: projectDirectory}, application.Logger, application.CurrentTime)
 }
 
+// addPythonServices loads the Python settings and builds the finder and the installer of a product's Python. It runs
+// before research, which refuses to start when the chosen framework has no Python.
+func addPythonServices(application *App, builtRepositories RepositorySet) error {
+	pythonConfig, err := config.LoadPythonConfig()
+	if err != nil {
+		return sharederrors.NewErrBuildingApplication(config.PythonCommandEnvName, err)
+	}
+	application.PythonConfig = pythonConfig
+	projectStore := projectStoreWithFullPaths(application)
+	application.PythonFinder = build.NewPythonFinder(types.PythonFinderDependencies{
+		ProcessRunner: application.ProcessRunner, ProjectStore: projectStore,
+		ForcedCommand: pythonConfig.ForcedCommand, Environment: pythonConfig.InstallEnvironment,
+	})
+	application.ProductEnvironmentService = build.NewProductEnvironmentService(types.ProductEnvironmentDependencies{
+		PythonFinder: application.PythonFinder, ProcessRunner: application.ProcessRunner, ProjectStore: projectStore,
+		Config: application.ConfigService, Environment: pythonConfig.InstallEnvironment,
+		DeploymentRepository: builtRepositories.deploymentRepository, Logger: application.Logger,
+	})
+	return nil
+}
+
+// projectStoreWithFullPaths is the project store with an absolute root, because an environment's python is started by
+// its path. Config.ProjectDirectory is "." by default. A store from a test is returned as it is.
+func projectStoreWithFullPaths(application *App) types.FileStore {
+	if application.ProjectFileStore.RootDirectory() != application.Config.ProjectDirectory {
+		return application.ProjectFileStore
+	}
+	return openLocalFileStore(application.AbsoluteProjectDirectory)
+}
+
 // addResearchHelpers builds the facet researcher (S30) and the quote verifier (S31). No command uses them yet.
 func addResearchHelpers(application *App, builtRepositories RepositorySet, projectDirectory string) {
 	application.ResearchFacetService = research.NewResearchFacetService(types.ResearchFacetDependencies{
@@ -808,6 +845,7 @@ func addResearchHelpers(application *App, builtRepositories RepositorySet, proje
 		ProfileService: application.ProfileService, CoreAdapter: application.CoreAdapter,
 		EventSink: application.EventLogService, ResearchRepository: builtRepositories.researchRepository,
 		FacetProgressRepository: builtRepositories.facetProgressRepository,
+		PythonFinder:            application.PythonFinder,
 	}, types.ResearchFacetSettings{WorkingDirectory: projectDirectory}, application.Logger, application.CurrentTime)
 	webFetcher := webadapters.NewWebFetcher(webadapters.DefaultWebFetcherSettings(version.Version))
 	textExtractor := webadapters.NewTextExtractor(nil) // D05: Go extractor until S69 wires the Python sidecar
@@ -836,11 +874,7 @@ func addCompileService(application *App) error {
 	}
 	application.NodeConfig = nodeConfig
 	application.NodeRunner = processadapters.NewNodeRunner(nodeConfig.Command, application.ProcessRunner, application.CurrentTime)
-	pythonConfig, err := config.LoadPythonConfig()
-	if err != nil {
-		return sharederrors.NewErrBuildingApplication(config.PythonCommandEnvName, err)
-	}
-	application.PythonConfig = pythonConfig
+	pythonConfig := application.PythonConfig // loaded in addPythonServices
 	compileTargets, err := newCompileTargets(application)
 	if err != nil {
 		return err
@@ -1039,7 +1073,8 @@ func addBuildService(application *App, builtRepositories RepositorySet, projectD
 		L1RunnerService: application.L1RunnerService, CoreAdapter: application.CoreAdapter,
 		EventSink: application.EventLogService, ProjectFileStore: application.ProjectFileStore,
 		DeploymentRepository: builtRepositories.deploymentRepository, ExportService: exportService,
-		SecretEnvFileService: application.SecretEnvFileService,
+		SecretEnvFileService:      application.SecretEnvFileService,
+		ProductEnvironmentService: application.ProductEnvironmentService,
 	}, buildSettings, application.Logger, application.CurrentTime)
 }
 
@@ -1629,7 +1664,8 @@ func newPipelineDependencies(application *App, builtRepositories RepositorySet) 
 		AcceptanceService: application.AcceptanceService, EventLog: application.EventLogService,
 		SecretEnvFileService:   application.SecretEnvFileService,
 		FrameworkChangeService: application.FrameworkChangeService,
-		Logger:                 application.Logger, Clock: application.CurrentTime, RandomSource: rand.Reader,
+		PythonFinder:           application.PythonFinder, ProductEnvironmentService: application.ProductEnvironmentService,
+		Logger: application.Logger, Clock: application.CurrentTime, RandomSource: rand.Reader,
 	}
 }
 

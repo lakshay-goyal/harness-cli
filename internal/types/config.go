@@ -51,8 +51,14 @@ type JudgeConfig struct {
 type PythonConfig struct {
 	// Command is the program name or path, used as one word (never split on spaces).
 	Command string
+	// ForcedCommand is FORGE_PYTHON_COMMAND as the user set it, or "" when it is blank. A forced command is never
+	// replaced by another Python.
+	ForcedCommand string
 	// CheckEnvironment is the environment of `python3 main.py --check`: a few harmless variables, no secrets.
 	CheckEnvironment []string
+	// InstallEnvironment is the environment of the programs that look for Python and install packages: CheckEnvironment
+	// plus proxy, certificate and package index settings, still no API keys.
+	InstallEnvironment []string
 }
 
 // CoreConfig is the agent-core settings.

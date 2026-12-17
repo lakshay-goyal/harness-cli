@@ -110,16 +110,20 @@ func printBuildExportLine(output io.Writer, exportDTO builddtos.BuildExportDTO) 
 	if !exportDTO.Exported || exportDTO.Files == 0 {
 		return
 	}
-	fmt.Fprintf(output, "Export: %s project in %s · %d files · %d bodies ported · load check %s\n", exportDTO.Framework,
-		exportDTO.Directory, exportDTO.Files, len(exportDTO.PortedNodes), buildExportCheckText(exportDTO.Checked))
+	fmt.Fprintf(output, "Export: %s project in %s · %d files · %d bodies ported · %s\n", exportDTO.Framework,
+		exportDTO.Directory, exportDTO.Files, len(exportDTO.PortedNodes), buildExportCheckText(exportDTO))
 }
 
-// buildExportCheckText is "passed" for a checked export and "not run" for one without a load check (n8n JSON).
-func buildExportCheckText(checked bool) string {
-	if checked {
-		return "passed"
+// buildExportCheckText says what is known about the export: it loads and can run, it was only built, or it has no load
+// check (n8n JSON).
+func buildExportCheckText(exportDTO builddtos.BuildExportDTO) string {
+	if exportDTO.BuiltNotRun {
+		return "built, not run: the " + exportDTO.Framework + " version it needs is not installed in " + exportDTO.Directory + "/.venv"
 	}
-	return "not run"
+	if exportDTO.Checked {
+		return "load check passed"
+	}
+	return "load check not run"
 }
 
 // shortBuildSpecHash is the first 12 characters of the spec hash, or the whole hash when it is shorter.

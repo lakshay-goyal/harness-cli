@@ -31,10 +31,17 @@ const (
 	pythonBodyStubTemplateName = "python/node_body_stub.py.tmpl"
 	pythonWorkflowSource       = "generated:" + WorkflowFile
 	pythonConnectorsSource     = "generated:" + pythonConnectorsExample
+	pythonRequirementsFile     = "requirements.txt"
+	pythonRequirementsSource   = "generated:" + pythonRequirementsFile
+	pythonGitignoreFile        = ".gitignore"
+	pythonGitignoreSource      = "generated:" + pythonGitignoreFile
+	// pythonGitignoreContent keeps the product's own environment and Python's cache out of git.
+	pythonGitignoreContent = compiletarget.PythonEnvironmentFolder + "/\n__pycache__/\n"
 )
 
-// Folders and files of the embedded python project that are never copied: test and cache leftovers.
-var pythonSkippedNames = []string{"__pycache__", ".pytest_cache"}
+// Folders and files of the embedded python project that are never copied: test and cache leftovers, and a
+// requirements.txt, which is always generated from the pinned versions.
+var pythonSkippedNames = []string{"__pycache__", ".pytest_cache", pythonRequirementsFile}
 
 // pythonReturnContracts says, per body kind, what the Python body must return. The stub and the port prompt show it.
 var pythonReturnContracts = map[string]string{
@@ -116,7 +123,8 @@ func (target *pythonFamilyTarget) Compile(spec *designmodels.WorkflowSpec, inten
 	if err != nil {
 		return buildmodels.CompileResult{}, err
 	}
-	// 3. Render forge_workflow.json, the connectors example, the prompt and body stubs, then the static files.
+	// 3. Render forge_workflow.json, the connectors example, requirements.txt, .gitignore, the prompt and body
+	//    stubs, then the static files.
 	renderedFiles, err := target.renderEveryFile(spec, projectData, nodeDataByID)
 	if err != nil {
 		return buildmodels.CompileResult{}, err
@@ -142,9 +150,15 @@ func (target *pythonFamilyTarget) renderEveryFile(spec *designmodels.WorkflowSpe
 	if err != nil {
 		return nil, err
 	}
+	pinnedPackages, err := compiletarget.PinnedPythonPackages(target.framework)
+	if err != nil {
+		return nil, err
+	}
 	renderedFiles := []types.RenderedFile{
 		workflowFile,
 		{Path: pythonConnectorsExample, Content: []byte(projectData.ConnectorsExampleJSON + "\n"), Source: pythonConnectorsSource},
+		{Path: pythonRequirementsFile, Content: []byte(strings.Join(pinnedPackages, "\n") + "\n"), Source: pythonRequirementsSource},
+		{Path: pythonGitignoreFile, Content: []byte(pythonGitignoreContent), Source: pythonGitignoreSource},
 	}
 	for _, node := range spec.Nodes {
 		nodeFiles, err := target.renderNodeFiles(nodeDataByID[node.ID])

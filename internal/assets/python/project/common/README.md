@@ -8,10 +8,11 @@ picked python, crewai or langgraph.
 ## Run it
 
 ```bash
-python3 -m pip install -r requirements.txt     # Python 3.11 or newer
+python3.12 -m venv .venv                       # Python 3.11 to 3.13; skip both lines when Forge made .venv
+.venv/bin/python -m pip install -r requirements.txt
 cp connectors.example.json connectors.json     # then fill in how to start each MCP server
-python3 main.py --check                        # loads everything; prints one JSON line
-FORGE_DIR=/path/to/project/.forge python3 main.py --run-once
+.venv/bin/python main.py --check               # loads everything; prints one JSON line
+FORGE_DIR=/path/to/project/.forge .venv/bin/python main.py --run-once
 ```
 
 `--run-once` prints the run summary as its last line:
@@ -24,6 +25,8 @@ Exit codes: 0 succeeded, 3 waiting for an approval (`forge approve`, then run ag
 | Path | What it is |
 |---|---|
 | `main.py` | the entry point (`--check`, `--run-once`) |
+| `requirements.txt` | the packages this project needs, at the versions Forge tested |
+| `.venv/` | this project's own Python and packages; stays on this computer (`.gitignore`) |
 | `orchestrator.py` | how this framework runs the nodes (plain loop, CrewAI or a LangGraph StateGraph) |
 | `forge_workflow.json` | the compiled workflow: run order, edges, node definitions, schemas |
 | `nodes/<id>_body.py` | the body of each llm, agent, transform, check and branch node |

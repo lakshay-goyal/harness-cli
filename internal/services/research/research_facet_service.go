@@ -77,6 +77,7 @@ type researchFacetService struct {
 	eventSink               types.EventSink
 	researchRepository      types.ResearchRepository
 	facetProgressRepository types.FacetProgressRepository
+	pythonFinder            types.PythonFinder
 	settings                types.ResearchFacetSettings
 	logger                  *slog.Logger
 	currentTime             func() time.Time
@@ -136,6 +137,7 @@ func NewResearchFacetService(dependencies types.ResearchFacetDependencies, setti
 		eventSink:               dependencies.EventSink,
 		researchRepository:      dependencies.ResearchRepository,
 		facetProgressRepository: dependencies.FacetProgressRepository,
+		pythonFinder:            dependencies.PythonFinder,
 		settings:                settings,
 		logger:                  logger,
 		currentTime:             currentTime,
@@ -149,41 +151,45 @@ func (service *researchFacetService) RunFacets(ctx context.Context, intent *inta
 	if err := service.guardResearchIntentSigned(intent); err != nil {
 		return nil, service.logResearchFailure(err)
 	}
-	// 2. Load the researcher profile and make sure it can only search, fetch and write inside research/.
+	// 2. Make sure the picked framework has a Python to run on, so no money is spent on a product that cannot run.
+	if err := GuardFrameworkPythonExists(ctx, service.pythonFinder, intent); err != nil {
+		return nil, service.logResearchFailure(err)
+	}
+	// 3. Load the researcher profile and make sure it can only search, fetch and write inside research/.
 	researcher, err := service.loadSafeResearcherProfile()
 	if err != nil {
 		return nil, service.logResearchFailure(err)
 	}
-	// 3. Load research/facets.json, or start a new one for this intent.
-	// 4. Finish an append of claims that a crash interrupted.
+	// 4. Load research/facets.json, or start a new one for this intent.
+	// 5. Finish an append of claims that a crash interrupted.
 	now := service.currentTime().UTC()
 	progress, err := service.loadProgressAndFinishAppend(intent, now)
 	if err != nil {
 		return nil, service.logResearchFailure(err)
 	}
-	// 5. Every facet is done already: return this research run's claims without calling the agent.
+	// 6. Every facet is done already: return this research run's claims without calling the agent.
 	if allFacetsAppended(progress) {
 		return service.findClaimsOfThisRun(progress)
 	}
-	// 6. Reuse the staged outputs that a crash left behind.
-	// 7. Plan one run per unfinished facet and save them as running before anything starts.
+	// 7. Reuse the staged outputs that a crash left behind.
+	// 8. Plan one run per unfinished facet and save them as running before anything starts.
 	runs, err := service.planUnfinishedFacetRuns(progress, researcher, intent, now)
 	if err != nil {
 		return nil, service.logResearchFailure(err)
 	}
-	// 8. Run the facets in parallel; each worker keeps its result to itself.
+	// 9. Run the facets in parallel; each worker keeps its result to itself.
 	service.runFacetWorkers(ctx, runs)
-	// 9. Save what every facet did.
-	// 10. Hand the buffered events to the event log, one facet after the other.
+	// 10. Save what every facet did.
+	// 11. Hand the buffered events to the event log, one facet after the other.
 	if err := service.recordAndForwardFacetResults(progress, runs); err != nil {
 		return nil, service.logResearchFailure(err)
 	}
-	// 11. Stop when research was cancelled, a staged output could not be saved, or a facet failed.
-	// 12. Once all six facets are staged, give the staged claims their ids and append them to claims.jsonl.
+	// 12. Stop when research was cancelled, a staged output could not be saved, or a facet failed.
+	// 13. Once all six facets are staged, give the staged claims their ids and append them to claims.jsonl.
 	if err := service.guardAndAppendStagedClaims(ctx, progress, runs); err != nil {
 		return nil, service.logResearchFailure(err)
 	}
-	// 13. Log one line per facet and return this research run's claims.
+	// 14. Log one line per facet and return this research run's claims.
 	service.logFacetResults(progress)
 	return service.findClaimsOfThisRun(progress)
 }

@@ -1,0 +1,112 @@
+package agent_test
+
+import (
+	"context"
+	"strings"
+	"testing"
+
+	agent "harness_cli/internal/services/agent"
+	"harness_cli/internal/types"
+
+	"harness_cli/internal/apperrors/sharederrors"
+	"harness_cli/internal/assets"
+	"harness_cli/internal/models/buildmodels"
+	"harness_cli/internal/models/intakemodels"
+	"harness_cli/internal/models/sharedmodels"
+	"harness_cli/internal/repositories/researchrepositories"
+	"harness_cli/internal/storage"
+	"harness_cli/internal/testutil"
+)
+
+// frameworkIntentService returns a contract for one framework.
+type frameworkIntentService struct {
+	types.IntentService
+	framework string
+}
+
+func (service frameworkIntentService) GetIntent() (*intakemodels.IntentContract, error) {
+	return &intakemodels.IntentContract{Target: &sharedmodels.ProductTarget{Framework: service.framework, Hosting: sharedmodels.HostingThisComputer}}, nil
+}
+
+// notRunBuildService builds a product that could not run.
+type notRunBuildService struct{ calls int }
+
+func (service *notRunBuildService) Build(context.Context) (buildmodels.BuildResult, error) {
+	service.calls++
+	return buildmodels.BuildResult{Export: buildmodels.FrameworkExport{Framework: "crewai", Exported: true, BuiltNotRun: true}}, nil
+}
+
+// Behaviour 7: the chat's run_research looks for the Python first. Without one, nothing is wiped, started or paid.
+func TestRunResearchToolWithoutAFittingPythonStartsNothing(t *testing.T) {
+	log := &researchCallLog{}
+	finder := &testutil.FakePythonFinder{Error: sharederrors.NewErrFrameworkRuntimeMissing("langgraph", "no Python was found", "uv python install 3.12")}
+	toolbox := agent.NewToolbox(types.ToolboxDependencies{
+		PhaseService: &fakeResearchPhaseService{log: log}, ResearchFacetService: &fakeResearchFacetService{log: log},
+		IntentService: frameworkIntentService{framework: "langgraph"}, PythonFinder: finder,
+		ResearchRepository: researchrepositories.NewResearchRepository(storage.NewMemoryFileStore()), Logger: testutil.DiscardLogger(),
+	}, types.ToolboxSettings{ProjectDirectory: t.TempDir()})
+	prompter := &testutil.FakeQuestionPrompter{AnswerValues: []string{sharedmodels.ConfirmAnswerYes}}
+
+	result := runResearchTool(toolbox, `{"from_scratch":true}`, prompter)
+
+	if !result.IsError || !strings.Contains(result.Text, "uv python install 3.12") {
+		t.Errorf("result = %+v, want the install command", result)
+	}
+	if len(log.calls) != 0 {
+		t.Errorf("calls = %v, want none", log.calls)
+	}
+}
+
+// A framework that does not run on Python needs no finder answer.
+func TestRunResearchToolLooksForNoPythonForTypeScript(t *testing.T) {
+	log := &researchCallLog{}
+	finder := &testutil.FakePythonFinder{Error: sharederrors.NewErrFrameworkRuntimeMissing("typescript", "not asked", "nothing")}
+	toolbox := agent.NewToolbox(types.ToolboxDependencies{
+		PhaseService:  &fakeResearchPhaseService{log: log, startError: sharederrors.NewErrInvalidInput("phase", "stop here")},
+		IntentService: frameworkIntentService{framework: "typescript"}, PythonFinder: finder, Logger: testutil.DiscardLogger(),
+	}, types.ToolboxSettings{ProjectDirectory: t.TempDir()})
+
+	runResearchTool(toolbox, `{}`, &testutil.FakeQuestionPrompter{})
+
+	if len(finder.Asked) != 0 || len(log.calls) != 1 {
+		t.Errorf("asked = %v, calls = %v; want no lookup and the phase started", finder.Asked, log.calls)
+	}
+}
+
+// Behaviours 3 and 6: run_build asks the person in the chat, and its result tells the model the product never ran.
+func TestRunBuildToolAsksInTheChatAndReportsBuiltNotRun(t *testing.T) {
+	environmentService := &testutil.FakeProductEnvironmentService{}
+	toolbox := agent.NewToolbox(types.ToolboxDependencies{
+		IntentService: frameworkIntentService{framework: "crewai"}, BuildService: &notRunBuildService{},
+		ProductEnvironmentService: environmentService, Logger: testutil.DiscardLogger(),
+	}, types.ToolboxSettings{ProjectDirectory: t.TempDir()})
+	prompter := &testutil.FakeQuestionPrompter{}
+
+	result := toolbox.Run(context.Background(), types.ToolCall{ID: "call", Name: "run_build"}, prompter)
+
+	if result.IsError || !strings.Contains(result.Text, `"built_not_run"`) {
+		t.Errorf("result = %+v, want built_not_run in it", result)
+	}
+	if len(environmentService.Prompters) != 1 || environmentService.Prompters[0] != types.Prompter(prompter) {
+		t.Errorf("asked with %v, want the chat's prompter once", environmentService.Prompters)
+	}
+	if !strings.Contains(assets.AgentSystemPrompt, `say "built, not run", never "done"`) {
+		t.Errorf("the system prompt must tell the model what built_not_run means")
+	}
+}
+
+// Without a Python the paid build is not started from the chat.
+func TestRunBuildToolWithoutAFittingPythonBuildsNothing(t *testing.T) {
+	buildService := &notRunBuildService{}
+	missingError := sharederrors.NewErrFrameworkRuntimeMissing("crewai", "no Python was found", "uv python install 3.12")
+	toolbox := agent.NewToolbox(types.ToolboxDependencies{
+		IntentService: frameworkIntentService{framework: "crewai"}, BuildService: buildService,
+		ProductEnvironmentService: &testutil.FakeProductEnvironmentService{Error: missingError}, Logger: testutil.DiscardLogger(),
+	}, types.ToolboxSettings{ProjectDirectory: t.TempDir()})
+
+	result := toolbox.Run(context.Background(), types.ToolCall{ID: "call", Name: "run_build"}, &testutil.FakeQuestionPrompter{})
+
+	if !result.IsError || buildService.calls != 0 {
+		t.Errorf("result = %+v after %d builds, want the error and no build", result, buildService.calls)
+	}
+}

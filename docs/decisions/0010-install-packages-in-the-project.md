@@ -1,0 +1,60 @@
+# 0010 · Forge installs packages, but only inside the project folder and after one yes
+
+- **Status:** accepted
+- **Date:** 2026-12-17
+- **Sources:** `docs/features/012-harness-quality/specs/` (S01, Part A "The right Python version", Part B step 5) ·
+  requirement rows S01-094 to S01-107 · owner approval of installs in the project folder
+
+## Context
+Until now Forge installed nothing. A CrewAI or LangGraph product ran on whatever `python3` the user had, and the
+packages were the user's to install. Many default Pythons do not fit: CrewAI needs a Python below 3.14, LangGraph one
+from 3.11 on, and the packages are missing on almost every computer. The load check then said
+`"framework_available": false`, Forge still said "done", and the product had never run. The user had already paid for
+research, design and a build by then.
+
+Later parts of the same feature need packages too: the Agent SDK export, and the helper that runs the agent core.
+
+## Decision
+- **One place.** Forge installs only inside the project folder. A Python product gets its own environment in
+  `exports/<framework>/.venv`. Node packages go into the `node_modules` of the folder that needs them, with `npm ci`
+  and a lock file: the helper of the agent core and the Agent SDK export. Forge never writes to the system Python or to
+  global npm packages, and never uses `sudo`, `--user` or `--break-system-packages`.
+- **One yes.** Nothing is installed or downloaded without a yes of the user, recorded in `.forge/config.json`. It is
+  asked once per framework and never again after a yes. Without a person to ask and without a recorded yes, nothing is
+  installed, and the build reports "built, not run".
+- **Exact versions.** `internal/assets/frameworks/versions.json` pins one version per framework, with the Python or
+  Node range it works on. `requirements.txt` of an export is written from it with `==`.
+- **The right Python.** `FORGE_PYTHON_COMMAND` wins, and one that does not fit is an error, never replaced. Then the
+  project's `.venv`, then `python3.12`, `python3.13`, `python3.11` and `python3` on PATH, then `uv python find`. With
+  `uv` and the yes, Forge may run `uv python install 3.12`, which writes into uv's own folder of the user, not into the
+  system. Without `uv` Forge says exactly what to install.
+- **`uv` when it is there, `pip` when it is not.** `uv` is never required.
+- **Checked before money is spent.** A missing Python stops research and build with `framework_runtime_missing`
+  (exit 9) before the first model call.
+- **The ready mark is written last.** `.venv/forge-ready.txt` lists the installed pins. It is removed before an
+  install starts, so a failed or interrupted install is made again by the next build.
+- **What runs uses that environment.** The load check, live runs and scheduled runs start the environment's python
+  without `PYTHONPATH` and `VIRTUAL_ENV`. `deployment.json` saves its path.
+
+Of this decision the Python part is built now. The `npm ci` part is decided here, so that every install follows one
+rule; the parts of feature 012 that own the helper and the Agent SDK product build it.
+
+## Options considered
+| Option | Good | Bad |
+|---|---|---|
+| **Install into the project folder after one yes (picked)** | the product really runs; nothing outside the project changes except uv's own cache and Pythons; deleting the folder undoes it | a CrewAI environment takes several hundred MB per project |
+| Keep telling the user to install | no new risk | most products never run, and Forge finds out after the money is spent |
+| Install into the user's Python | no extra disk space | breaks other programs; many systems refuse it |
+| One shared environment for all projects | less disk space | two frameworks in one environment cannot both keep their pins; one project can break another |
+| Require `uv` | one code path, fast | one more program every user must install first |
+| Docker | the same everywhere | too heavy for a local schedule; many users do not have it |
+
+## Consequences
+- A product that says "load check passed" has its pinned framework installed. Anything else says "built, not run".
+- Packages run code while they install. The installer therefore gets an allowlisted environment without API keys.
+  It does reach the network, through the user's own proxy and index settings.
+- The `.venv` belongs to one computer. It is in the export's `.gitignore` and outside every file list, hash and cleanup.
+- An environment is not changed while a canary or live deployment runs from it. Undeploy first.
+- `mcp` is pinned at 1.30.0, not at the newest 2.x, because CrewAI 1.15.52 needs `mcp<2`. New pins must be checked
+  together: every framework with `mcp`, on Python 3.12.
+- When the pins change, the next build makes an existing environment again.
