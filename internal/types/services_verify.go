@@ -133,6 +133,7 @@ type AgentSDKEvalRunnerDependencies struct {
 	FixturesDirectory   string                                           // absolute, <project>/tests/fixtures (S35 Q06)
 	SDKModulesDirectory string                                           // absolute node_modules holding the D12 pins (Q09)
 	LoginService        LoginService                                     // ADR 0008: the user's key, copied into the sandbox
+	RunCostService      RunCostService                                   // prices the tokens the product saved (D40)
 }
 
 // LLMEvalSettings are paths and limits the wiring passes in. Both directories are absolute.

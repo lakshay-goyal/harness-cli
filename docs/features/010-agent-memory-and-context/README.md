@@ -73,7 +73,7 @@ end-of-session reflection writes a `"kind":"session_end"` episode with what was 
 
 | Variable | Default | Meaning |
 |---|---|---|
-| `FORGE_HOME` | `~/.forge` | Folder of global memory (`<FORGE_HOME>/memory`). If the home folder is unknown, global memory is off. |
+| `FORGE_HOME` | `~/.forge` | Folder of global memory (`<FORGE_HOME>/memory`) and of the model price list (`<FORGE_HOME>/cache/model_prices.json`, feature 012). If the home folder is unknown, global memory is off. |
 | `FORGE_AGENT_CONTEXT_TOKENS` | `128000` | The agent model's context window. A value below 8000, or one that is not a number, falls back to the default. |
 | `FORGE_AGENT_REFLECTION` | `ask` | `ask`: the reflection runs when the session ends or `/clear` runs, and the person approves its changes. `auto`: it saves them without asking. Only use `auto` on projects you trust: the reflection reads tool results (project files, grep output), so text planted in a project could end up in memory that every later session loads. `off`: it does not run (`/memory reflect` still works, and asks). Any other value means `ask`. |
 

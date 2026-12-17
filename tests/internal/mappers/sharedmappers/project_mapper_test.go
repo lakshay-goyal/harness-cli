@@ -20,8 +20,8 @@ func TestToNewProjectStateStartsInTheIntakePhase(t *testing.T) {
 	if state.Phase != sharedmodels.PhaseIntake {
 		t.Errorf("expected phase %q, got %q", sharedmodels.PhaseIntake, state.Phase)
 	}
-	if state.SchemaVersion != 2 {
-		t.Errorf("expected schema version 2, got %d", state.SchemaVersion)
+	if state.SchemaVersion != 3 {
+		t.Errorf("expected schema version 3, got %d", state.SchemaVersion)
 	}
 	if !state.CreatedAt.Equal(createdAt) || !state.UpdatedAt.Equal(createdAt) {
 		t.Error("expected created and updated time to be the given time")

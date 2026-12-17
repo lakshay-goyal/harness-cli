@@ -38,6 +38,7 @@ func checkAgentEvalDependencies(dependencies types.AgentSDKEvalRunnerDependencie
 		{"FixturesDirectory", !isAbsoluteDirectory(dependencies.FixturesDirectory)},
 		{"SDKModulesDirectory", !isAbsoluteDirectory(dependencies.SDKModulesDirectory)},
 		{"LoginService", dependencies.LoginService == nil},
+		{"RunCostService", dependencies.RunCostService == nil},
 	}
 	for _, check := range checks {
 		if check.isMissing {

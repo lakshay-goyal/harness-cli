@@ -81,6 +81,7 @@ type App struct {
 	ForgeIndexService types.ForgeIndexService
 	ConfigService     types.ProjectConfigService // .forge/config.json: inputs, answers and stage decisions
 	LoginService      types.LoginService         // ADR 0008: the user's own OpenRouter key
+	ModelPriceCatalog types.ModelPriceCatalog    // feature 012: the one price list of every cost
 	// CredentialsDirectory is the absolute folder that holds credentials.json: the live forge folder, also for an
 	// update candidate (ADR 0008).
 	CredentialsDirectory string
@@ -233,7 +234,7 @@ func NewApplication(appConfig types.Config, forgeFileStore types.FileStore, proj
 	}
 	addLintService(application, builtRepositories)
 	addRecipeService(application, builtRepositories)
-	addAgentAdapters(application, sharedAdapters)
+	addAgentAdapters(application, builtRepositories, sharedAdapters)
 	err = addSlotEngine(application)
 	if err != nil {
 		return nil, err
@@ -293,6 +294,7 @@ func addForgeAgentService(application *App, builtRepositories RepositorySet, for
 		ContextRepository:           agentrepositories.NewContextRepository(forgeFileStore),
 		SecretScanner:               application.SecretScanner,
 		ConfigService:               application.ConfigService,
+		ModelPrices:                 application.ModelPriceCatalog,
 	})
 }
 
@@ -470,10 +472,37 @@ func addProjectServices(application *App, builtRepositories RepositorySet) error
 		application.Logger, application.CurrentTime)
 	application.ProjectService = shared.NewProjectServiceWithConfig(builtRepositories.projectRepository,
 		application.ForgeIndexService, application.ConfigService, gitRunner, projectDirectory, application.Logger, application.CurrentTime)
-	application.LoginService = shared.NewLoginServiceWithConfig(builtRepositories.credentialsRepository,
-		openrouteradapters.NewKeyChecker(openrouteradapters.APIBaseURL), application.ConfigService, application.Logger)
+	err = addModelPriceCatalog(application)
+	if err != nil {
+		return err
+	}
+	application.LoginService = shared.NewLoginServiceWithConfigAndModelPrices(builtRepositories.credentialsRepository,
+		openrouteradapters.NewKeyChecker(openrouteradapters.APIBaseURL), application.ConfigService,
+		application.ModelPriceCatalog, application.Logger)
 	application.PhaseService = shared.NewPhaseService(builtRepositories.projectRepository,
 		builtRepositories.auditRepository, application.Logger, application.CurrentTime)
+	return nil
+}
+
+// addModelPriceCatalog builds the price list every cost comes from. It is saved in the person's global Forge folder,
+// because prices are the same for every project. Without a home folder it is kept in memory only.
+func addModelPriceCatalog(application *App) error {
+	var globalFileStore types.FileStore = storage.NewMemoryFileStore()
+	globalForgeDirectory := config.LoadMemoryConfig().GlobalForgeDirectory
+	if globalForgeDirectory != "" {
+		globalFileStore = storage.NewLocalFileStore(globalForgeDirectory)
+	}
+	var priceFetcher types.ModelPriceFetcher // nil turns downloads off
+	priceConfig := config.LoadModelPriceConfig()
+	if priceConfig.APIBaseURL != "" {
+		priceFetcher = openrouteradapters.NewModelPriceFetcher(priceConfig.APIBaseURL)
+	}
+	modelPriceCatalog, err := shared.NewModelPriceService(priceFetcher, sharedrepositories.NewModelPriceRepository(globalFileStore),
+		assets.ModelPricesJSON, application.CurrentTime, application.Logger)
+	if err != nil {
+		return sharederrors.NewErrBuildingApplication(modelPricesPart, err)
+	}
+	application.ModelPriceCatalog = modelPriceCatalog
 	return nil
 }
 
@@ -590,9 +619,9 @@ func newTestIndexedLintService(application *App, builtRepositories RepositorySet
 		builtRepositories.evalRepository, trajectorySource)
 }
 
-// addCostService builds the cost service from the embedded price table (S22).
+// addCostService builds the cost service on the model price catalog and the embedded estimates (S22).
 func addCostService(application *App) error {
-	costService, err := shared.NewCostService(assets.ModelPricesJSON, application.CurrentTime)
+	costService, err := shared.NewCostServiceWithModelPrices(assets.ModelPricesJSON, application.ModelPriceCatalog, application.CurrentTime)
 	if err != nil {
 		return sharederrors.NewErrBuildingApplication(modelPricesPart, err)
 	}
@@ -624,7 +653,7 @@ func addRecipeService(application *App, builtRepositories RepositorySet) {
 // addAgentAdapters copies the shared adapters when given (candidate App), else builds the process runner, the
 // core and the judge. It needs ToolGateService and ProfileService, so it runs after addAgentServices.
 // A bad setting becomes a stand-in adapter (D03).
-func addAgentAdapters(application *App, sharedAdapters *types.AgentAdapters) {
+func addAgentAdapters(application *App, builtRepositories RepositorySet, sharedAdapters *types.AgentAdapters) {
 	if sharedAdapters != nil {
 		application.ProcessRunner = sharedAdapters.ProcessRunner
 		application.CoreAdapter = sharedAdapters.CoreAdapter
@@ -632,7 +661,7 @@ func addAgentAdapters(application *App, sharedAdapters *types.AgentAdapters) {
 		return
 	}
 	application.ProcessRunner = processadapters.NewProcessRunner()
-	coreAdapter, err := newCoreAdapter(application)
+	coreAdapter, err := newCoreAdapter(application, builtRepositories)
 	if err != nil {
 		coreAdapter = unavailableCoreAdapter{reason: err}
 	}
@@ -644,8 +673,9 @@ func addAgentAdapters(application *App, sharedAdapters *types.AgentAdapters) {
 	application.JudgeAdapter = judgeAdapter
 }
 
-// newCoreAdapter reads the core settings and builds the core named by FORGE_CORE.
-func newCoreAdapter(application *App) (types.ClosableCoreAdapter, error) {
+// newCoreAdapter reads the core settings and builds the core named by FORGE_CORE. Every run of a sidecar core is priced
+// from its tokens and the model price catalog.
+func newCoreAdapter(application *App, builtRepositories RepositorySet) (types.ClosableCoreAdapter, error) {
 	coreConfig, err := config.LoadCoreConfig()
 	if err != nil {
 		return nil, err
@@ -654,8 +684,10 @@ func newCoreAdapter(application *App) (types.ClosableCoreAdapter, error) {
 	if err != nil {
 		return nil, err
 	}
-	return adapters.NewCoreAdapterFromConfig(coreConfig, sidecarConfig, application.ToolGateService,
-		application.LoginService.SavedOpenRouterAPIKey, application.Logger)
+	runUsagePricer := shared.NewRunUsagePricer(shared.NewRunCostService(application.ModelPriceCatalog),
+		builtRepositories.sessionRepository, application.Logger, application.CurrentTime)
+	return adapters.NewPricedCoreAdapterFromConfig(coreConfig, sidecarConfig, application.ToolGateService,
+		application.LoginService.SavedOpenRouterAPIKey, runUsagePricer, application.Logger)
 }
 
 // newJudgeAdapter reads the judge settings and builds the judge named by FORGE_JUDGE.
@@ -1056,7 +1088,7 @@ func addDeployServices(application *App, builtRepositories RepositorySet, forgeF
 	application.ApprovalService = deploy.NewApprovalService(builtRepositories.approvalRepository,
 		application.SecretScanner, application.Logger, application.CurrentTime)
 	application.RunQueryService = deploy.NewRunQueryService(builtRepositories.runRepository,
-		application.SecretScanner, application.Logger)
+		application.SecretScanner, application.ModelPriceCatalog, application.Logger)
 	deployConfig, err := config.LoadDeployConfig()
 	if err != nil {
 		application.DeployService = UnavailableDeployService{Reason: err} // fail on first use, not at start-up
@@ -1213,6 +1245,7 @@ func newAgentEvalRunner(application *App, builtRepositories RepositorySet, proje
 		FixturesDirectory:   filepath.Join(projectDirectory, "tests", "fixtures"),
 		SDKModulesDirectory: filepath.Join(sidecarConfig.Home, "typescript", "node_modules"),
 		LoginService:        application.LoginService,
+		RunCostService:      shared.NewRunCostService(application.ModelPriceCatalog),
 	})
 	if err != nil {
 		return nil, sharederrors.NewErrBuildingApplication(agentEvalRunnerPart, err)
@@ -1230,8 +1263,10 @@ func addMonitorService(application *App, builtRepositories RepositorySet) error 
 		AlertRepository:             builtRepositories.alertRepository,
 		RegressionFixtureRepository: builtRepositories.regressionFixtureRepository,
 		JudgeAdapter:                application.JudgeAdapter, SecretScanner: application.SecretScanner,
+		SpecRepository: builtRepositories.specRepository, ModelPrices: application.ModelPriceCatalog,
 		Clock: application.CurrentTime, Logger: application.Logger,
-	}, types.MonitorSettings{RunTimeout: monitorRunTimeout(), JudgeModel: ""}, monitor.DefaultMonitorThresholds())
+	}, types.MonitorSettings{RunTimeout: monitorRunTimeout(), JudgeModel: "", LoginModel: application.LoginService.SavedAgentModel(),
+		HighestPricePerMillionUSD: application.ModelPriceCatalog.HighestPricePerMillionUSD()}, monitor.DefaultMonitorThresholds())
 	if err != nil {
 		return sharederrors.NewErrBuildingApplication(monitorsPart, err)
 	}

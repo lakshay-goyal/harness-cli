@@ -384,6 +384,9 @@ func (service *benchScorecardService) scoreTask(ctx context.Context, request typ
 	taskRow := newScorecardRow(task, benchmodels.ScorecardTaskScored, "")
 	taskRow.QuestionsAsked = CountQuestionEvents(evidence.events)
 	taskRow.CostUSD = evidence.state.BuildCostUSD
+	taskRow.UnknownCostTokens = evidence.state.UnknownCostTokens
+	taskRow.CostQuality = evidence.state.CostQuality
+	taskRow.LegacyCostUSD = evidence.state.LegacyBuildCostUSD
 	// 2. What the persona hoped for, and what Forge's gaps caught.
 	scoreRecall(&taskRow, task, evidence)
 	scoreGaps(&taskRow, task, evidence)

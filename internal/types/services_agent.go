@@ -154,7 +154,10 @@ type MemoryNote struct {
 type SessionUsage struct {
 	PromptTokens     int
 	CompletionTokens int
-	CostUSD          float64
+	CostUSD          float64 // the sum of the known costs
+	// UnknownCostTokens are the tokens of calls whose cost OpenRouter did not send.
+	UnknownCostTokens int
+	HasUnknownCost    bool // OpenRouter sent no cost for some call, even when it sent no tokens either
 }
 
 // ToolCall is one tool call the agent makes, as the observer sees it.
@@ -217,6 +220,8 @@ type AgentDependencies struct {
 	SecretScanner SecretScanner
 	// ConfigService records every stage question and answer in .forge/config.json; nil records nothing.
 	ConfigService ProjectConfigService
+	// ModelPrices refreshes the price list before the first turn when it is old; nil refreshes nothing.
+	ModelPrices ModelPriceService
 }
 
 // TurnRecord collects what one turn did, for its episode.

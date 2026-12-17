@@ -29,7 +29,7 @@ func TestWithOpenRouterEnvironmentAddsTheOpenRouterVariables(t *testing.T) {
 
 			spec := adapters.WithOpenRouterEnvironment(plainSpec, testutil.TestOpenRouterAPIKey)
 
-			expectedEnvironment := "ANTHROPIC_BASE_URL=https://openrouter.ai/api|ANTHROPIC_AUTH_TOKEN=" + testutil.TestOpenRouterAPIKey + "|ANTHROPIC_API_KEY=|CLAUDE_CODE_USE_BEDROCK=|CLAUDE_CODE_USE_VERTEX="
+			expectedEnvironment := "ANTHROPIC_BASE_URL=https://openrouter.ai/api|ANTHROPIC_AUTH_TOKEN=" + testutil.TestOpenRouterAPIKey + "|ANTHROPIC_API_KEY=|CLAUDE_CODE_USE_BEDROCK=|CLAUDE_CODE_USE_VERTEX=|CLAUDE_CODE_DISABLE_TERMINAL_TITLE=1"
 			if strings.Join(spec.Env, "|") != expectedEnvironment {
 				t.Errorf("expected Env %q, got %q", expectedEnvironment, spec.Env)
 			}
@@ -104,7 +104,7 @@ func TestOpenRouterSidecarStarterStartsTheProcessWithTheOpenRouterEnvironment(t 
 		t.Fatalf("expected one recorded start, got %d and %v", len(startedSpecs), err)
 	}
 	expectedEnvironment := "ANTHROPIC_BASE_URL=https://openrouter.ai/api|ANTHROPIC_AUTH_TOKEN=" + testutil.TestOpenRouterAPIKey +
-		"|ANTHROPIC_API_KEY=|CLAUDE_CODE_USE_BEDROCK=|CLAUDE_CODE_USE_VERTEX="
+		"|ANTHROPIC_API_KEY=|CLAUDE_CODE_USE_BEDROCK=|CLAUDE_CODE_USE_VERTEX=|CLAUDE_CODE_DISABLE_TERMINAL_TITLE=1"
 	if strings.Join(startedSpecs[0].Env, "|") != expectedEnvironment {
 		t.Errorf("expected the process environment %q, got %q", expectedEnvironment, startedSpecs[0].Env)
 	}

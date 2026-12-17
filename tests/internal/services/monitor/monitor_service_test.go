@@ -24,8 +24,10 @@ import (
 	"harness_cli/internal/apperrors/sharederrors"
 	"harness_cli/internal/assets"
 	"harness_cli/internal/models/deploymodels"
+	"harness_cli/internal/models/designmodels"
 	"harness_cli/internal/models/monitormodels"
 	"harness_cli/internal/models/verifymodels"
+	"harness_cli/internal/repositories/designrepositories"
 	"harness_cli/internal/repositories/intakerepositories"
 	"harness_cli/internal/repositories/monitorrepositories"
 	"harness_cli/internal/repositories/verifyrepositories"
@@ -196,6 +198,11 @@ func TestCheckMonitorsReturnsLoadingErrorWhenTheRunIndexFails(t *testing.T) {
 func TestCheckMonitorsReadsRunsSinceDeployAndReportsChecksInOrder(t *testing.T) {
 	t.Run("runs since deploy and check order", func(t *testing.T) {
 		harness := newMonitorTestHarness(t)
+		// The product has no AI step, so its cost is a real $0. A project without a spec has an unknown cost (D73).
+		noAISpec := &designmodels.WorkflowSpec{ID: "x-posting", Nodes: []designmodels.SpecNode{{ID: "publish", Kind: designmodels.NodeKindAction}}}
+		if err := designrepositories.NewSpecRepository(harness.store).SaveSpec(designmodels.DefaultSpecPath, noAISpec); err != nil {
+			t.Fatalf("arrange the spec: %v", err)
+		}
 		harness.addRun(monitorTestRun("run-000", deploymodels.RunStatusFailed, monitorTestDeployedAt.Add(-time.Hour), monitorTestRunDuration, monitorTestFailureCode))
 		harness.addRun(monitorTestRun(monitorTestRunID(1), deploymodels.RunStatusRunning, monitorTestStartTime(1), 0, ""))
 		harness.addRun(monitorTestRun(monitorTestRunID(1), deploymodels.RunStatusWaitingApproval, monitorTestStartTime(1), 0, ""))
@@ -1076,6 +1083,10 @@ func monitorDependenciesWithout(dependencies types.MonitorDependencies, dependen
 		dependencies.JudgeAdapter = nil
 	case "SecretScanner":
 		dependencies.SecretScanner = nil
+	case "SpecRepository":
+		dependencies.SpecRepository = nil
+	case "ModelPrices":
+		dependencies.ModelPrices = nil
 	case "Clock":
 		dependencies.Clock = nil
 	case "Logger":
@@ -1112,7 +1123,7 @@ func monitorThresholdsWith(settingName string, value float64) types.MonitorThres
 // is ErrMonitorMisconfigured naming it; range edges and zero settings are accepted; the defaults are the D04 values.
 func TestNewMonitorServiceRejectsMissingDependenciesAndBadThresholds(t *testing.T) {
 	dependencyNames := []string{"DeploymentRepository", "RunRepository", "IntentRepository", "ReportRepository", "AlertRepository",
-		"RegressionFixtureRepository", "JudgeAdapter", "SecretScanner", "Clock", "Logger"}
+		"RegressionFixtureRepository", "JudgeAdapter", "SecretScanner", "SpecRepository", "ModelPrices", "Clock", "Logger"}
 	for _, dependencyName := range dependencyNames {
 		t.Run("nil "+dependencyName, func(t *testing.T) {
 			dependencies := monitorDependenciesWithout(newMonitorTestHarness(t).dependencies(), dependencyName)
