@@ -52,6 +52,15 @@ class WorkflowRun:
         self.output_hashes = dict((existing_record or {}).get("output_hashes") or {})
         self.saved_outputs = load_step_outputs(options.state_directory, options.run_id, self.output_hashes)
         self.fired_at = parse_time(existing_record["fired_at"]) if existing_record and existing_record.get("fired_at") else None
+        self.failures = list((existing_record or {}).get("failures") or [])
+        self.failure_nodes = {failure.get("failed_node") for failure in self.failures}
+        if self.failures:
+            first_failure = self.failures[0]
+            self.failure = first_failure.get("message", "")
+            self.summary["status"] = "failed"
+            self.summary["failed_node"] = first_failure.get("failed_node")
+            if first_failure.get("error_code") is not None:
+                self.summary["error_code"] = first_failure.get("error_code")
 
     def start(self):
         """Writes run.json with status running and loads the edges of finished steps."""
@@ -70,12 +79,19 @@ class WorkflowRun:
             "fired_at": format_time(self.fired_at),
             "output_hashes": self.output_hashes,
         }
+        if self.failures:
+            self.record["failures"] = self.failures
         write_run_record(self.record_path, self.record)
         for node_id in self.workflow.order:
             saved = self.saved_outputs.get(node_id)
             if saved is None:
                 continue
             self.outputs[node_id] = saved["output"]
+            if node_id in self.failure_nodes:
+                route_target = route_target_of(self.workflow.nodes[node_id])
+                if route_target is not None:
+                    self.active_edges.add((node_id, route_target))
+                continue
             self._activate_outgoing_edges(node_id, saved["output"])
 
     def step(self, node_id):
@@ -112,6 +128,9 @@ class WorkflowRun:
             saved = save_step_output(self.options.state_directory, self.options.run_id, node_id, error_output)
             self.output_hashes[node_id] = saved["hash"]
             self.outputs[node_id] = saved["output"]
+            self.failures.append({"failed_node": node_id, "error_code": error_code, "message": str(result)})
+            self.failure_nodes.add(node_id)
+            self.record["failures"] = self.failures
             write_json_file_atomically(self.record_path, dict(self.record, schema_version=1))
             self.active_edges.add((node_id, route_target))
             return True

@@ -9,6 +9,7 @@ import os
 import re
 from zoneinfo import ZoneInfo
 
+from .errors import ZoneError
 from .files import RUN_ID_PATTERN, format_time, is_iso_time, parse_time, read_json_file
 
 DEFAULT_TIME_ZONE = "UTC"
@@ -48,10 +49,16 @@ def build_trigger_output(trigger, fired_at, run_id, state_directory=None):
 
 
 def _zone(time_zone):
+    if not isinstance(time_zone, str) or time_zone.strip() == "":
+        raise ZoneError(time_zone, "time zone is blank")
+    if time_zone == "Local":
+        raise ZoneError(time_zone, '"Local" depends on the host; name an IANA zone')
+    if time_zone.startswith("+") or time_zone.startswith("-"):
+        raise ZoneError(time_zone, "offset time zones are not supported; name an IANA zone")
     try:
         return ZoneInfo(time_zone)
-    except Exception:
-        return datetime.timezone.utc
+    except Exception as cause:
+        raise ZoneError(time_zone, "unknown time zone") from cause
 
 
 def _local_date(moment, time_zone):
