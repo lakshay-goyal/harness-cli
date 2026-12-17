@@ -1,0 +1,138 @@
+{
+  "schema_version": 1,
+  "id": "approval-rejected-still-stops-the-run",
+  "about": "A rejection works as before: the run ends failed with approval_rejected and nothing is sent.",
+  "workflow": {
+    "trigger": {
+      "type": "schedule",
+      "every": "1h",
+      "time_zone": "UTC"
+    },
+    "nodes": [
+      {
+        "id": "trigger",
+        "kind": "trigger"
+      },
+      {
+        "id": "draft",
+        "kind": "transform"
+      },
+      {
+        "id": "approve",
+        "kind": "human",
+        "inputs": {
+          "mail": {
+            "node": "draft",
+            "field": "mail"
+          }
+        },
+        "human": {
+          "channel": "cli",
+          "timeout_ms": 3600000
+        }
+      },
+      {
+        "id": "send",
+        "kind": "action",
+        "effects": "external_write",
+        "connector": "mail",
+        "operation": "send",
+        "inputs": {
+          "mail": {
+            "node": "approve",
+            "field": "mail"
+          },
+          "fired": {
+            "node": "trigger",
+            "field": "fired_at"
+          }
+        },
+        "idempotency_key": [
+          {
+            "run_id": true
+          }
+        ]
+      }
+    ],
+    "edges": [
+      [
+        "trigger",
+        "draft"
+      ],
+      [
+        "draft",
+        "approve"
+      ],
+      [
+        "approve",
+        "send"
+      ]
+    ]
+  },
+  "answers": {
+    "connectors": {
+      "mail.send": [
+        {
+          "returns": {
+            "id": "m-1"
+          }
+        }
+      ],
+      "chat.notify": [
+        {
+          "returns": {
+            "ok": true
+          }
+        }
+      ]
+    },
+    "steps": {
+      "draft": [
+        {
+          "returns": {
+            "mail": {
+              "to": "ann@example.com",
+              "subject": "Hello",
+              "body": "Hi Ann"
+            }
+          }
+        },
+        {
+          "returns": {
+            "mail": {
+              "to": "ann@example.com",
+              "subject": "Hello",
+              "body": "Hi Bob"
+            }
+          }
+        }
+      ]
+    }
+  },
+  "runs": [
+    {
+      "name": "asks",
+      "run_id": "run-20261128T090000-3fa9c1",
+      "now": "2026-11-28T09:00:00.000Z",
+      "expect": {
+        "status": "waiting_approval"
+      }
+    },
+    {
+      "name": "rejected",
+      "run_id": "run-20261128T090000-3fa9c1",
+      "now": "2026-11-28T09:00:00.000Z",
+      "before": [
+        {
+          "op": "reject",
+          "node": "approve"
+        }
+      ],
+      "expect": {
+        "status": "failed",
+        "failed_node": "approve",
+        "error_code": "approval_rejected"
+      }
+    }
+  ]
+}

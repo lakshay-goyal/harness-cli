@@ -1,0 +1,192 @@
+{
+  "schema_version": 1,
+  "id": "resume-after-a-kill-at-every-step-calls-nothing-twice",
+  "about": "The process is killed when each of the three steps starts and is resumed each time: a finished step is never called again.",
+  "workflow": {
+    "trigger": {
+      "type": "schedule",
+      "every": "1h",
+      "time_zone": "UTC"
+    },
+    "nodes": [
+      {
+        "id": "trigger",
+        "kind": "trigger"
+      },
+      {
+        "id": "fetch",
+        "kind": "action",
+        "effects": "read",
+        "connector": "news",
+        "operation": "list"
+      },
+      {
+        "id": "summarise",
+        "kind": "transform",
+        "inputs": {
+          "items": {
+            "node": "fetch",
+            "field": "items"
+          }
+        }
+      },
+      {
+        "id": "send",
+        "kind": "action",
+        "effects": "external_write",
+        "connector": "mail",
+        "operation": "send",
+        "inputs": {
+          "text": {
+            "node": "summarise",
+            "field": "text"
+          }
+        },
+        "idempotency_key": [
+          {
+            "run_id": true
+          }
+        ]
+      }
+    ],
+    "edges": [
+      [
+        "trigger",
+        "fetch"
+      ],
+      [
+        "fetch",
+        "summarise"
+      ],
+      [
+        "summarise",
+        "send"
+      ]
+    ]
+  },
+  "answers": {
+    "connectors": {
+      "news.list": [
+        {
+          "kill": true
+        },
+        {
+          "returns": {
+            "items": [
+              "a",
+              "b"
+            ]
+          }
+        }
+      ],
+      "mail.send": [
+        {
+          "kill": true
+        },
+        {
+          "returns": {
+            "id": "m-1"
+          }
+        }
+      ]
+    },
+    "steps": {
+      "summarise": [
+        {
+          "kill": true
+        },
+        {
+          "returns": {
+            "text": "a and b"
+          }
+        }
+      ]
+    }
+  },
+  "runs": [
+    {
+      "name": "killed when fetch starts",
+      "run_id": "run-20261128T090000-3fa9c1",
+      "now": "2026-11-28T09:00:00.000Z",
+      "expect": {
+        "status": "killed",
+        "ran": [
+          "trigger"
+        ],
+        "calls": [
+          {
+            "target": "news.list"
+          }
+        ]
+      }
+    },
+    {
+      "name": "resumed, killed when summarise starts",
+      "run_id": "run-20261128T090000-3fa9c1",
+      "now": "2026-11-28T09:00:00.000Z",
+      "expect": {
+        "status": "killed",
+        "ran": [
+          "fetch"
+        ],
+        "calls": [
+          {
+            "target": "news.list"
+          },
+          {
+            "target": "step:summarise"
+          }
+        ]
+      }
+    },
+    {
+      "name": "resumed, killed when send starts",
+      "run_id": "run-20261128T090000-3fa9c1",
+      "now": "2026-11-28T09:00:00.000Z",
+      "expect": {
+        "status": "killed",
+        "ran": [
+          "summarise"
+        ],
+        "calls": [
+          {
+            "target": "step:summarise"
+          },
+          {
+            "target": "mail.send"
+          }
+        ]
+      }
+    },
+    {
+      "name": "resumed to the end",
+      "run_id": "run-20261128T090000-3fa9c1",
+      "now": "2026-11-28T09:00:00.000Z",
+      "expect": {
+        "status": "succeeded",
+        "ran": [
+          "send"
+        ],
+        "calls": [
+          {
+            "target": "mail.send"
+          }
+        ],
+        "outputs": {
+          "fetch": {
+            "items": [
+              "a",
+              "b"
+            ]
+          },
+          "summarise": {
+            "text": "a and b"
+          },
+          "send": {
+            "id": "m-1"
+          }
+        }
+      }
+    }
+  ]
+}
