@@ -98,3 +98,4 @@ Live spend running total: see the last line that says `live spend`.
 - 2026-12-17 · coordinator · slice 2a · second validation at ee52a965: 0 blockers, 0 majors, 4 minors; S08-015, S08-016 and S08-020 pass now; slice 1c merged in (b4da70df); the major and the minors of the review go to its agent (D112, D114). The validator could not delete its own scratch folders v2b-* (blocked by a hook); they stay for the owner
 - 2026-12-17 · coordinator · slice 6 · code review round 1 at 17c32e86: 1 blocker, 3 majors, 13 minors (D115); sent to its agent together with the third validation. No python link was left in ~/.local/bin of this machine
 - 2026-12-17 · coordinator · slice 11 · brief written (D116), in three parts; starts after slice 2a is merged
+- 2026-12-17 · coordinator · slice 14 · brief written, started as 14a in parallel (D117): red tests first
