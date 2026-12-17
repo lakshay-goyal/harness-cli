@@ -225,7 +225,7 @@ func (adapter *sidecarCoreAdapter) abortAndPrice(ctx context.Context, client typ
 		outcome.result.Usage = usageOfStoppedRun(outcome.result.Usage, countedUsage, request.Model)
 	}
 	if adapter.pricer != nil {
-		outcome.result.Usage = adapter.pricer.PriceReportedUsage(outcome.result.Usage, request.ResumeSessionID)
+		outcome.result.Usage = adapter.pricer.PriceReportedUsage(ctx, outcome.result.Usage, request.ResumeSessionID)
 	}
 	return abortError
 }

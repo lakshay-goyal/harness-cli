@@ -107,6 +107,8 @@ def build_claude_agent_options(options: QueryOptions, sdk_module: ModuleType, ca
         settings["resume"] = options.resume
     if options.cwd is not None:
         settings["cwd"] = options.cwd
+    if options.environment is not None:
+        settings["env"] = options.environment
     return sdk_module.ClaudeAgentOptions(**settings)
 
 

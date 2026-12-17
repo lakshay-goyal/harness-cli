@@ -17,7 +17,7 @@ type AgentConfig struct {
 	// Model is FORGE_AGENT_MODEL, or "" when it is not set: the agent then starts with the model `forge login` saved
 	// (sharedmodels.DefaultAgentModel when none is saved). /model changes it for one session.
 	Model string
-	// APIBaseURL is where the chat calls go: OpenRouter, or a local test server.
+	// APIBaseURL is where the chat calls and the questions for a call's cost go: OpenRouter, or a local test server.
 	APIBaseURL string
 }
 

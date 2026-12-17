@@ -32,7 +32,7 @@ func monitorUnknownCostCheck(t *testing.T, tokens int, highestPricePerMillionUSD
 		monitorUnknownCostSpan("run-nov-a", tokens))
 	settings := monitorTestSettings()
 	settings.HighestPricePerMillionUSD = highestPricePerMillionUSD
-	service, err := monitor.NewMonitorService(harness.dependencies(), settings, monitor.DefaultMonitorThresholds())
+	service, err := monitor.NewMonitorService(harness.dependencies(t), settings, monitor.DefaultMonitorThresholds())
 	if err != nil {
 		t.Fatalf("expected the monitor service to build, got %v", err)
 	}
@@ -85,7 +85,7 @@ func TestCheckMonitorsStillCountsOldSpansByTheirCost(t *testing.T) {
 		monitorTestSpan("run-nov-a", "draft", "null", 16))
 	settings := monitorTestSettings()
 	settings.HighestPricePerMillionUSD = 20
-	service, err := monitor.NewMonitorService(harness.dependencies(), settings, monitor.DefaultMonitorThresholds())
+	service, err := monitor.NewMonitorService(harness.dependencies(t), settings, monitor.DefaultMonitorThresholds())
 	if err != nil {
 		t.Fatalf("expected the monitor service to build, got %v", err)
 	}

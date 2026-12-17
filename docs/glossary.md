@@ -28,6 +28,7 @@ The `domain-model` skill keeps this file up to date.
 | **Autonomy level** | `L0` draft only · `L1` approve each send · `L2` approve the first N runs · `L3` automatic with monitors. Set in the Intent Contract. | Ladder layer; lint rule id |
 | **Ladder layer** | One of the verification layers `L0` spec lint · `L1` node contract tests and LLM-node evals · `L2` edge/integration · `L3` simulation · `L4` intent conformance · `L5` production canary. | Autonomy level |
 | **Lint rule** | One L0 check with id `L0-01…`, one file in `internal/services/lintrules/`. | Ladder layer L0 |
+| **Build check** | What a compile target says about a design before anything is built: `CheckSpec` lists every part it cannot build. Lint rule `L0-17` and the build both use it. | a build; the load check (`--check`) of a built project |
 | **Traceability matrix** | `traceability.json`: every success criterion mapped to nodes and tests. | a test manifest |
 | **Canary** | The first N production runs, at the contract's canary autonomy level, watched by monitors before the `canary_slo` gate. | Simulation |
 | **Simulation** | A full run on a virtual clock where every `external_write` goes to the ledger. | Canary |
@@ -79,10 +80,11 @@ The `domain-model` skill keeps this file up to date.
 | **Fail-soft quote check** | A judge failure leaves only that claim unchecked and the quote check goes on; after 3 judge failures in a row the judge is not asked again in that run. Each checked claim is saved at once. Only a cancel or a network that is down (5 failed fetches, none succeeded) still stop the run. | Fail closed (a judge error is never a pass) |
 | **Start research over (`from_scratch`)** | Wipe every finished facet and every claim, then research again. The agent may ask for it only with the person's "yes" in the terminal; `forge research` does it on purpose. | a retry of `run_research`, which keeps finished facets and checks only unchecked claims |
 | **Repeated tool failure stop** | When the same agent tool has failed twice in a row in one turn, Forge does not run a third call of it in that turn; the agent is told to stop and tell the person. The count starts over with the person's next message. | the step limit (80 model calls per turn) |
-| **Run cost** | What one agent run cost on its own: the cost OpenRouter names in its answers, plus the list price of the tokens no answer named a cost for and the search fees. Forge works it out itself (`RunCostService`); it never uses the Agent SDK's own figure. | Session cost |
+| **Run cost** | What one agent run cost on its own: the cost OpenRouter names in its answers and in its records of the helper calls, plus the list price of the tokens without such a cost and the search fees. Forge works it out itself (`RunCostService`); it never uses the Agent SDK's own figure. | Session cost |
+| **Helper call** | A call to a model that the Agent SDK makes on its own, such as reading a web page or searching the web. Forge reads its real cost from OpenRouter's record. | a call of the main loop |
 | **Session cost** | What all runs of one agent session cost so far. A resumed run adds to it. | Run cost |
 | **Cost source** | Where a cost comes from: `openrouter_cost` (the real cost, named by OpenRouter), `openrouter_list_price`, `claude_list_price`, `unknown`, or `legacy_sdk`. | the judge source |
-| **Search fee** | What OpenRouter charges for one web search, on top of the tokens: the price list's fee, or 0.007 USD for its own search. Always an estimate. | the price of tokens |
+| **Search fee** | What OpenRouter charges for one web search, on top of the tokens: the price list's fee, or 0.007 USD for its own search. An estimate, except in the record of a helper call, which contains it. | the price of tokens |
 | **Estimate (cost)** | A cost with a list price in it. The real price depends on the provider that served the call. Shown with "(estimate)". | a cost from `openrouter_cost` |
 | **Unknown price** | No price list has the model, or the run reported no tokens. The cost counts as 0 in sums, is shown as "unknown (N tokens)" or "unknown", and never counts as free in a limit. | a free model, whose known price is 0 |
 | **Legacy cost** | A cost an older Forge recorded from the SDK's figure (`legacy_sdk`). Shown on its own line, never added to new totals. | Run cost |

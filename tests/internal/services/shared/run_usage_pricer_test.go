@@ -1,6 +1,7 @@
 package shared_test
 
 import (
+	"context"
 	"testing"
 	"time"
 
@@ -24,10 +25,10 @@ func TestPriceReportedUsageSubtractsTheSavedSession(t *testing.T) {
 	if err := sessionRepository.SaveSession(savedRecord); err != nil {
 		t.Fatalf("save the session: %v", err)
 	}
-	pricer := shared.NewRunUsagePricer(newTestRunCostService(opusListPrice()), sessionRepository, testutil.DiscardLogger(), time.Now)
+	pricer := shared.NewRunUsagePricer(newTestRunCostService(t, opusListPrice()), sessionRepository, &fakeGenerationCostReader{}, &testutil.RecordingEventSink{}, testutil.DiscardLogger(), time.Now)
 
-	resumed := pricer.PriceReportedUsage(opusSessionUsage(1_500_000), "sess-1")
-	newSession := pricer.PriceReportedUsage(opusSessionUsage(1_500_000), "")
+	resumed := pricer.PriceReportedUsage(context.Background(), opusSessionUsage(1_500_000), "sess-1")
+	newSession := pricer.PriceReportedUsage(context.Background(), opusSessionUsage(1_500_000), "")
 
 	requireCostClose(t, "resumed run cost", 2, resumed.CostUSD)
 	requireCostClose(t, "resumed session cost", 6, resumed.SessionCostUSD)
@@ -37,9 +38,9 @@ func TestPriceReportedUsageSubtractsTheSavedSession(t *testing.T) {
 // Validation finding 4: the saved record of a resumed session is missing, so nobody knows what was counted before.
 func TestPriceReportedUsageIsUnknownWhenTheResumedSessionHasNoRecord(t *testing.T) {
 	sessionRepository := sharedrepositories.NewSessionRepository(storage.NewMemoryFileStore())
-	pricer := shared.NewRunUsagePricer(newTestRunCostService(opusListPrice()), sessionRepository, testutil.DiscardLogger(), time.Now)
+	pricer := shared.NewRunUsagePricer(newTestRunCostService(t, opusListPrice()), sessionRepository, &fakeGenerationCostReader{}, &testutil.RecordingEventSink{}, testutil.DiscardLogger(), time.Now)
 
-	priced := pricer.PriceReportedUsage(opusSessionUsage(1_500_000), "sess-2")
+	priced := pricer.PriceReportedUsage(context.Background(), opusSessionUsage(1_500_000), "sess-2")
 
 	if priced.CostSource != types.CostSourceUnknown || priced.CostUSD != 0 || priced.UnknownCostTokens != 1_500_000 {
 		t.Errorf("expected an unknown cost for 1500000 tokens, got %+v", priced)
@@ -49,10 +50,10 @@ func TestPriceReportedUsageIsUnknownWhenTheResumedSessionHasNoRecord(t *testing.
 // A forked session starts counting at zero, so its first run is priced whole and is known.
 func TestPriceReportedUsageOfAForkedSessionIsKnown(t *testing.T) {
 	sessionRepository := sharedrepositories.NewSessionRepository(storage.NewMemoryFileStore())
-	pricer := shared.NewRunUsagePricer(newTestRunCostService(opusListPrice()), sessionRepository, testutil.DiscardLogger(), time.Now)
+	pricer := shared.NewRunUsagePricer(newTestRunCostService(t, opusListPrice()), sessionRepository, &fakeGenerationCostReader{}, &testutil.RecordingEventSink{}, testutil.DiscardLogger(), time.Now)
 
 	pricer.RecordForkedSession("sess-1", "sess-fork")
-	priced := pricer.PriceReportedUsage(opusSessionUsage(1_000_000), "sess-fork")
+	priced := pricer.PriceReportedUsage(context.Background(), opusSessionUsage(1_000_000), "sess-fork")
 
 	requireCostClose(t, "first run of the fork", 4, priced.CostUSD)
 	requireCostClose(t, "session cost of the fork", 4, priced.SessionCostUSD)
@@ -64,9 +65,9 @@ func TestPriceReportedUsageOfAForkedSessionIsKnown(t *testing.T) {
 // T3: when the saved session cannot be read, nobody knows which tokens were counted before, so the cost is unknown.
 func TestPriceReportedUsageIsUnknownWhenTheSessionCannotBeRead(t *testing.T) {
 	sessionRepository := sharedrepositories.NewSessionRepository(testutil.FailingFileStore{})
-	pricer := shared.NewRunUsagePricer(newTestRunCostService(opusListPrice()), sessionRepository, testutil.DiscardLogger(), time.Now)
+	pricer := shared.NewRunUsagePricer(newTestRunCostService(t, opusListPrice()), sessionRepository, &fakeGenerationCostReader{}, &testutil.RecordingEventSink{}, testutil.DiscardLogger(), time.Now)
 
-	priced := pricer.PriceReportedUsage(opusSessionUsage(1000), "sess-1")
+	priced := pricer.PriceReportedUsage(context.Background(), opusSessionUsage(1000), "sess-1")
 
 	if priced.CostSource != types.CostSourceUnknown || priced.CostUSD != 0 {
 		t.Errorf("expected an unknown cost of 0, got %+v", priced)

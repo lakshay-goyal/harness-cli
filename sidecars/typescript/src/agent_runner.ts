@@ -12,6 +12,8 @@ import { buildForgeEvent, toForgeEvents } from "./event_mapper.ts";
 import { toAgentRunResult } from "./result_mapper.ts";
 import type { RunState } from "./result_mapper.ts";
 import { toQueryOptions } from "./options_mapper.ts";
+import { startTelemetryReceiver } from "./telemetry_receiver.ts";
+import type { PolicyPlaces } from "./telemetry_settings.ts";
 import { ToolGate } from "./tool_gate.ts";
 import type { AskForge } from "./tool_gate.ts";
 import { UsageTracker } from "./usage_tracker.ts";
@@ -25,7 +27,8 @@ const upstreamSdkErrorCode = "upstream_sdk_error";
 // noResultMessage explains a run whose SDK iteration ended without a result message.
 const noResultMessage = "SDK ended without a result";
 
-// RunDependencies is everything a run needs from the host. gateTimeoutMilliseconds is for tests.
+// RunDependencies is everything a run needs from the host. gateTimeoutMilliseconds and
+// policyPlaces are for tests.
 export type RunDependencies = {
   sdk: AgentSdk;
   clock: () => Date;
@@ -36,6 +39,7 @@ export type RunDependencies = {
   gateTimeoutMilliseconds?: number;
   // The host passes its own tracker, so agent.abort can answer with the tokens counted so far.
   usageTracker?: UsageTracker;
+  policyPlaces?: PolicyPlaces;
 };
 
 // RunOutcome is the run's answer: send result when error is null, otherwise send error (with the result as data).
@@ -55,7 +59,14 @@ export async function runAgent(request: AgentRunParams, dependencies: RunDepende
   // 2. Map the request to SDK options. Only the gate can approve a tool (no allowedTools, permissionMode default).
   const options = toQueryOptions(request, gate, dependencies.abortController, dependencies.logger);
 
-  // 3. Read every SDK message: stream its events, keep the first result, enforce the token budget.
+  // 3. Listen for the calls the SDK makes on its own, so Forge can ask what they cost.
+  const telemetryReceiver = await startTelemetryReceiver(process.env, dependencies.policyPlaces);
+  if (telemetryReceiver !== null) {
+    options.env = { ...process.env, ...telemetryReceiver.environment };
+    usageTracker.telemetryReceiver = telemetryReceiver;
+  }
+
+  // 4. Read every SDK message: stream its events, keep the first result, enforce the token budget.
   try {
     const messages = dependencies.sdk.query({ prompt: request.prompt, options });
     for await (const message of messages) {
@@ -65,18 +76,20 @@ export async function runAgent(request: AgentRunParams, dependencies: RunDepende
     progress.sdkFailure = error;
     // The SDK's text is not logged: it may quote the prompt or tool data (R26). Forge gets it in the answer.
     dependencies.logger.debug("sdk threw", { run_id: request.run_id, kept_result: progress.resultMessage === null ? 0 : 1 });
+  } finally {
+    telemetryReceiver?.close();
   }
 
-  // 4. Build the result: the abort reason wins, then the SDK result, else an upstream error.
+  // 5. Build the result: the abort reason wins, then the SDK result, else an upstream error.
   const result = toAgentRunResult(progress.resultMessage, runStateOf(request, progress, dependencies.abortController.signal, usageTracker));
 
-  // 5. An SDK failure without any result is reported once as an error event before the answer (R16).
+  // 6. An SDK failure without any result is reported once as an error event before the answer (R16).
   const failureText = upstreamFailureText(progress);
   if (progress.resultMessage === null && result.stop_reason === "error") {
     emitEvent(dependencies, request.run_id, "error", { message: upstreamSdkMessage(failureText), code: upstreamSdkErrorCode });
   }
 
-  // 6. Answer: a result for completed and max_turns, an error with the result as data otherwise.
+  // 7. Answer: a result for completed and max_turns, an error with the result as data otherwise.
   return { result, error: errorForResult(result, failureText, usageTracker) };
 }
 
