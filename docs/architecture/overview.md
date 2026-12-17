@@ -175,15 +175,23 @@ on. Every event goes through `EventLogService`, the only writer (feature 012, sl
 |---|---|---|
 | `phase_started`, `phase_finished` | `NewEventEmittingPhaseService`, around the phase service | the phase; at the end also the time and `passed`, `failed` or `cancelled` |
 | `progress` | research, after each topic | how many topics are done |
-| `model_call` | `NewEventEmittingJudgeAdapter`, around every judge, and `RunHelperModel` | role, provider, model, tokens, time, result and cost; `cost_usd` is null when nobody knows the cost |
+| `model_call` | `NewEventEmittingJudgeAdapter`, around every judge; `RunHelperModel`, for every helper call of the core; `callHelperModel`, for the chat's own helper calls | role, provider, model, tokens, time, result and cost; `cost_usd` is null when nobody knows the cost |
 | `repair` | the fix loop, design and update | what is wrong and which repair this is |
 | `waiting_for_user` | `NewWaitingEventPrompter`, around the agent session's prompter | the question, when the wait starts and when it ends |
 | `framework_check`, `tool_limit` | nothing yet | reserved for later slices |
 
 - **A lost event.** A failed write of a `progress`, `phase_…`, `repair`, `model_call` or `waiting_for_user` event stops
   nothing. A failed write of a run's own events, such as `run_finished` with its cost, still stops the phase.
+- **Every phase ends.** A phase that a command or a tool call of the chat leaves open gets its `phase_finished` when that
+  call ends (`PhaseRunReporter.EndRun`): `cancelled` after Ctrl-C or Esc, `failed` after another error. Only the event is
+  added; `state.json` still says "running", so `forge resume` goes on with the phase. A phase that waits for the user at a
+  gate is not over. It gets its `phase_finished` when it goes on and ends, also in a later process.
+- **A helper call is counted once.** A helper call of the core has a `run_finished` and a `model_call` event. Only
+  `run_finished` adds to the cost.
 - **Codex has no price.** The event log counts the calls and tokens of Codex in `state.json`. `forge status` and `/cost`
-  show them on their own line.
+  show them on their own line, and the phase lines of `forge new` next to the dollars, never as "$0.00". A scripted judge
+  is free, so it adds nothing.
+- **A `seq` can repeat** when two Forge processes write at the same moment. No reader sorts or filters by it.
 - **Thinking text is never in the log**, only the number of thinking tokens.
 
 ### `forge exec --json`
