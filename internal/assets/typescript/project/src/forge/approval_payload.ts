@@ -21,7 +21,7 @@ export interface AskedPayload {
 const approveAgainText = "nothing was sent; start a new run and approve again";
 
 // nextWritesOf returns the external writes a human step lets run: every one that is reached after it without passing
-// another human step or another external write. A failure step does not count, because an approval never leads to it.
+// another human step. A failure step does not count, because an approval never leads to it.
 export function nextWritesOf(workflow: WorkflowModule, humanId: string): NodeDefinition[] {
   const writes: NodeDefinition[] = [];
   const visited = new Set<string>();
@@ -35,9 +35,8 @@ export function nextWritesOf(workflow: WorkflowModule, humanId: string): NodeDef
     visited.add(nodeId);
     if (definition.effects === "external_write") {
       writes.push(definition);
-    } else {
-      waiting.push(...normalSuccessorsOf(workflow, nodeId));
     }
+    waiting.push(...normalSuccessorsOf(workflow, nodeId));
   }
   return writes;
 }

@@ -1,4 +1,11 @@
-"""Checks what a step gives against the JSON Schema its design names (output_schema)."""
+"""Checks what a step gives against the JSON Schema its design names (output_schema).
+
+Fields the schema does not name are allowed unless the schema sets additionalProperties false. Pattern and
+date/date-time formats are checked.
+"""
+
+import datetime
+import re
 
 from .errors import WorkflowError
 
@@ -32,7 +39,7 @@ def _find_shape_problems(path, value, schema):
     if isinstance(allowed, list) and not any(value == item for item in allowed):
         return [f"{path} must be one of {', '.join(str(item) for item in allowed)}"]
     if isinstance(value, str):
-        return _find_length_problems(path, value, schema)
+        return _find_string_problems(path, value, schema)
     if isinstance(value, list):
         return _find_item_problems(path, value, schema)
     if isinstance(value, dict):
@@ -58,15 +65,48 @@ def _matches_type(value, type_name):
     return False
 
 
-def _find_length_problems(path, text, schema):
+def _find_string_problems(path, text, schema):
+    problems = []
     length = len(text)
     minimum = schema.get("minLength")
     maximum = schema.get("maxLength")
     if isinstance(minimum, int) and length < minimum:
-        return [f"{path} must have at least {minimum} characters"]
+        problems.append(f"{path} must have at least {minimum} characters")
     if isinstance(maximum, int) and length > maximum:
-        return [f"{path} must have at most {maximum} characters"]
-    return []
+        problems.append(f"{path} must have at most {maximum} characters")
+    pattern = schema.get("pattern")
+    if isinstance(pattern, str):
+        try:
+            if re.search(pattern, text) is None:
+                problems.append(f"{path} must match pattern {pattern!r}")
+        except re.error:
+            pass
+    format_name = schema.get("format")
+    if format_name == "date" and not _is_date_text(text):
+        problems.append(f"{path} must be a date")
+    if format_name == "date-time" and not _is_date_time_text(text):
+        problems.append(f"{path} must be a date-time")
+    return problems
+
+
+def _is_date_text(text):
+    if re.match(r"^\d{4}-\d{2}-\d{2}$", text) is None:
+        return False
+    try:
+        datetime.date.fromisoformat(text)
+    except ValueError:
+        return False
+    return True
+
+
+def _is_date_time_text(text):
+    if re.match(r"^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}(?:\.\d+)?(?:Z|[+-]\d{2}:\d{2})$", text) is None:
+        return False
+    try:
+        datetime.datetime.fromisoformat(text.replace("Z", "+00:00"))
+    except ValueError:
+        return False
+    return True
 
 
 def _find_item_problems(path, items, schema):
@@ -89,4 +129,8 @@ def _find_field_problems(path, value, schema):
     for name, field_schema in properties.items():
         if name in value and isinstance(field_schema, dict):
             problems.extend(_find_shape_problems(f"{path}.{name}", value[name], field_schema))
+    if schema.get("additionalProperties") is False:
+        for name in value:
+            if name not in properties:
+                problems.append(f"{path}.{name} is not allowed")
     return problems

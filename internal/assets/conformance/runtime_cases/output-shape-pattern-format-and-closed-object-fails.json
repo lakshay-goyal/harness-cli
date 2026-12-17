@@ -1,0 +1,144 @@
+{
+  "schema_version": 1,
+  "id": "output-shape-pattern-format-and-closed-object-fails",
+  "about": "Pattern, date/date-time format and additionalProperties false are enforced on a step output and name the bad fields.",
+  "workflow": {
+    "trigger": {
+      "type": "schedule",
+      "every": "1h",
+      "time_zone": "UTC"
+    },
+    "notify_target": "chat:#ops",
+    "schemas": {
+      "Badge": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": [
+          "id",
+          "day",
+          "at"
+        ],
+        "properties": {
+          "id": {
+            "type": "string",
+            "pattern": "^[a-z]+$"
+          },
+          "day": {
+            "type": "string",
+            "format": "date"
+          },
+          "at": {
+            "type": "string",
+            "format": "date-time"
+          }
+        }
+      }
+    },
+    "nodes": [
+      {
+        "id": "trigger",
+        "kind": "trigger"
+      },
+      {
+        "id": "seed",
+        "kind": "transform",
+        "inputs": {}
+      },
+      {
+        "id": "under_test",
+        "kind": "transform",
+        "output_schema": "Badge",
+        "inputs": {
+          "word": {
+            "node": "seed",
+            "field": "word"
+          }
+        }
+      },
+      {
+        "id": "after",
+        "kind": "transform"
+      }
+    ],
+    "edges": [
+      [
+        "trigger",
+        "seed"
+      ],
+      [
+        "seed",
+        "under_test"
+      ],
+      [
+        "under_test",
+        "after"
+      ]
+    ]
+  },
+  "answers": {
+    "steps": {
+      "seed": [
+        {
+          "returns": {
+            "word": "w"
+          }
+        }
+      ],
+      "under_test": [
+        {
+          "returns": {
+            "id": "ABC",
+            "day": "2026-02-30",
+            "at": "not-a-date",
+            "extra": 1
+          }
+        }
+      ],
+      "after": [
+        {
+          "returns": {
+            "ok": true
+          }
+        }
+      ]
+    },
+    "connectors": {
+      "chat.notify": [
+        {
+          "returns": {
+            "ok": true
+          }
+        }
+      ]
+    }
+  },
+  "runs": [
+    {
+      "name": "invalid fields",
+      "run_id": "run-20261128T090000-3fa9c1",
+      "now": "2026-11-28T09:00:00.000Z",
+      "expect": {
+        "status": "failed",
+        "failed_node": "under_test",
+        "error_code": "bad_output_shape",
+        "calls": [
+          {
+            "target": "step:seed"
+          },
+          {
+            "target": "step:under_test"
+          },
+          {
+            "target": "chat.notify",
+            "input_contains": [
+              "id",
+              "day",
+              "at",
+              "extra"
+            ]
+          }
+        ]
+      }
+    }
+  ]
+}

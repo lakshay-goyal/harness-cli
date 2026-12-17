@@ -151,3 +151,40 @@ func asStringList(value any) []string {
 	}
 	return items
 }
+
+// TestGeneratedTriggerTestRefusesADriftedTriggerValue proves the generated trigger test checks pattern and format
+// rules of the published schema, not just field names.
+func TestGeneratedTriggerTestRefusesADriftedTriggerValue(t *testing.T) {
+	nodeCommand := typeScriptNodeCommandOrSkip(t)
+	projectFolder := t.TempDir()
+	store := storage.NewLocalFileStore(projectFolder)
+	spec := oldSpecWithTarget(newAllKindsCompileSpec(), intakemodels.FrameworkTypeScript)
+	if _, err := newRealTypeScriptTargetForTest(t).Compile(spec, testutil.NewJobSearchIntent(), store); err != nil {
+		t.Fatalf("could not render the trigger project: %v", err)
+	}
+	if _, err := newTestGenerationServiceForTest(t).GenerateNodeTests(spec, store); err != nil {
+		t.Fatalf("could not generate the trigger test: %v", err)
+	}
+	nodePath := filepath.Join(projectFolder, "src", "nodes", "start", "node.ts")
+	nodeText, readError := os.ReadFile(nodePath)
+	if readError != nil {
+		t.Fatal(readError)
+	}
+	mutated := strings.Replace(string(nodeText),
+		"return runTriggerNode(definition, context, inputs);",
+		"const value = (await runTriggerNode(definition, context, inputs)) as Record<string, unknown>;\n  return { ...value, run_id: \"not-a-run-id\", run_date: \"2026-02-30\" };", 1)
+	if mutated == string(nodeText) {
+		t.Fatal("could not find the trigger node run line to mutate")
+	}
+	if err := os.WriteFile(nodePath, []byte(mutated), 0o644); err != nil {
+		t.Fatal(err)
+	}
+
+	output, stderr, exitCode := typeScriptNodeRun(t, nodeCommand, projectFolder, "--test", "tests/nodes/start.test.ts")
+	if exitCode == 0 {
+		t.Fatalf("expected the generated trigger test to catch malformed run_id and run_date, got exit 0:\n%s", output)
+	}
+	if !strings.Contains(output+stderr, "run_id") || !strings.Contains(output+stderr, "run_date") {
+		t.Fatalf("expected the failure to name run_id and run_date, got:\n%s\n%s", output, stderr)
+	}
+}

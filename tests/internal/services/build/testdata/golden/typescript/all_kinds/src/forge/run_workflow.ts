@@ -6,7 +6,7 @@ import { createHash } from "node:crypto";
 import fs from "node:fs";
 import { join } from "node:path";
 
-import { canonicalJson, isJsonObject } from "../runtime/ledger.ts";
+import { canonicalJson, isJsonObject, writeTextFileAtomically } from "../runtime/ledger.ts";
 import { createCountingLlmClient } from "../runtime/llm_client.ts";
 import type { CountingLlmClient } from "../runtime/llm_client.ts";
 import { appendSpan, finishSpan, readRunRecord, runRecordPath, startSpan, writeRunRecord } from "../runtime/tracing.ts";
@@ -86,9 +86,8 @@ function ensureStateIgnored(stateDirectory: string): void {
   if (missing.length === 0) {
     return;
   }
-  fs.mkdirSync(stateDirectory, { recursive: true });
   const prefix = text !== "" && !text.endsWith("\n") ? `${text}\n` : text;
-  fs.writeFileSync(path, `${prefix}${missing.join("\n")}\n`);
+  writeTextFileAtomically(path, `${prefix}${missing.join("\n")}\n`);
 }
 
 // runWorkflowOnce runs the workflow once and returns its summary.
@@ -358,10 +357,19 @@ function errorCodeOf(error: unknown): string | undefined {
 // to a connector through the effect gate. The key comes from the run id, so a replayed run never notifies twice.
 async function notifyFailure(workflow: WorkflowModule, options: NodeContextOptions, summary: RunSummary, failure: unknown): Promise<void> {
   const target = workflow.notifyTarget ?? "";
+  const key = createHash("sha256").update(canonicalJson([notifyKeyPrefix, options.runId]), "utf8").digest("hex");
   if (target.trim().startsWith("log:")) {
     const safeMessage = hideSecrets(messageOf(failure), secretValuesOf(workflow.secrets ?? [], process.env, options.stateDirectory));
     const failureRecord: RunFailure = { failed_node: summary.failed_node ?? "-", error_code: summary.error_code, message: safeMessage };
-    appendFailureLine(failureLogPath(options.stateDirectory), options.clock.now(), options.runId, failureRecord);
+    const appendLine = async (): Promise<unknown> => {
+      appendFailureLine(failureLogPath(options.stateDirectory), options.clock.now(), options.runId, failureRecord);
+      return null;
+    };
+    try {
+      await options.idempotencyStore.performOnce({ run_id: options.runId, node_id: notifyNodeId, key, replay: "unsafe" }, appendLine);
+    } catch (error) {
+      process.stderr.write(`could not write the failure log of run ${options.runId}: ${messageOf(error)}\n`);
+    }
     return;
   }
   const separatorIndex = target.indexOf(":");
@@ -369,7 +377,6 @@ async function notifyFailure(workflow: WorkflowModule, options: NodeContextOptio
   if (separatorIndex < 0 || !notifyConnectorPattern.test(connector)) {
     return;
   }
-  const key = createHash("sha256").update(canonicalJson([notifyKeyPrefix, options.runId]), "utf8").digest("hex");
   const payload = {
     run_id: options.runId,
     failed_node: summary.failed_node ?? null,
