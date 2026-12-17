@@ -8,7 +8,7 @@ Count: `docs/features/012-harness-quality/ledger_count.sh`
 |---|---|---|---|---|---|
 | S01-001 | S01 Part A / fix | Build directly in the picked framework; no TypeScript project built first and converted at the end | 17 | TODO | |
 | S01-002 | S01 Part A / fix | Framework is checked at every stage by fixed non-AI code that gives the same answer every time | 5 | TODO | |
-| S01-003 | S01 Part A / how the check works | Login choice is chosen once in forge login and always wins, also when the request names another framework | 4 | TODO | |
+| S01-003 | S01 Part A / how the check works | Login choice is chosen once in forge login and always wins, also when the request names another framework | 4 | DONE | tests/e2e/framework_fixed_e2e_test.go TestLoginTwiceKeepsTheFirstFrameworkWithTheRealBinary; tests/internal/services/intake TestRequestNamingAnotherFrameworkIsIgnoredAndTheTargetIsTheLoginFramework |
 | S01-004 | S01 Part A / how the check works | Forge copies the framework into intent.yaml, user signs it, and each stage start and end compares it with what is really built | 4 | TODO | |
 | S01-005 | S01 Part A / how the check works | Start stage compares the login choice in .forge/config.json with intent.yaml | 5 | TODO | |
 | S01-006 | S01 Part A / how the check works | Research stage compares the framework the questions are about with intent.yaml | 5 | TODO | |
@@ -26,29 +26,29 @@ Count: `docs/features/012-harness-quality/ledger_count.sh`
 | S01-018 | S01 Part A / each framework | Agent SDK runs agents inside a full workflow, with approval | 22 | TODO | |
 | S01-019 | S01 Part A / what you will see | Line "Framework: CrewAI (from your login)" is shown at every stage | 5 | TODO | |
 | S01-020 | S01 Part A / what you will see | If the framework cannot do something, the user hears it during design, not at the end | 5 | TODO | |
-| S01-021 | S01 Part A / what you will see | forge login prints that the framework choice is fixed, names the file .forge/config.json to edit, and lists the six names | 4 | TODO | |
+| S01-021 | S01 Part A / what you will see | forge login prints that the framework choice is fixed, names the file .forge/config.json to edit, and lists the six names | 4 | DONE | tests/internal/cli/sharedcommands TestFirstLoginTellsThatTheFrameworkIsFixedBeforeAskingIt; tests/e2e TestLoginTwiceKeepsTheFirstFrameworkWithTheRealBinary |
 | S01-022 | S01 Part A / what you will see | After a manual edit of config.json Forge notices, asks to sign again, then makes a new design and a new build | 4 | TODO | |
 | S01-023 | S01 Part A / right Python | Forge no longer takes the normal python3; it finds a version that fits the framework and uses it only inside the project folder | 6 | TODO | |
 | S01-024 | S01 Part A / right Python | Forge asks before setting up the fitting Python in the project folder, then reports Python and package versions ready | 6 | TODO | |
 | S01-025 | S01 Part A / right Python | If no fitting Python exists, Forge can download one after the user says yes | 6 | TODO | |
 | S01-026 | S01 Part A / right Python | The Python check runs before research so no money is spent on work that cannot run | 6 | TODO | |
-| S01-027 | S01 Part A / what does not change | One project has one framework; Agent SDK means the Claude Agent SDK for TypeScript | 4 | TODO | |
-| S01-028 | S01 step 1 / ProductTarget | Add internal/models/sharedmodels/product_target.go with ProductTarget struct fields Framework, Version, Hosting and their yaml/json tags | 4 | TODO | |
-| S01-029 | S01 step 1 / ProductTarget | Add target to IntentContract, WorkflowSpec, saved research, BuildResult, simulation result, verify report and deployment.json with omitempty so old files keep hash and signature | 4 | TODO | |
+| S01-027 | S01 Part A / what does not change | One project has one framework; Agent SDK means the Claude Agent SDK for TypeScript | 4 | DONE | tests/internal TestTopLevelFrameworkWinsOverDifferentCopies, TestAgentSDKTargetIsNamedAgentSDK |
+| S01-028 | S01 step 1 / ProductTarget | Add internal/models/sharedmodels/product_target.go with ProductTarget struct fields Framework, Version, Hosting and their yaml/json tags | 4 | DONE | tests/internal/models/sharedmodels/product_target_test.go TestEveryModelThatCarriesTheTargetOmitsItWhenEmpty, TestIntentFileWritesTheTargetOnlyWhenItIsSet |
+| S01-029 | S01 step 1 / ProductTarget | Add target to IntentContract, WorkflowSpec, saved research, BuildResult, simulation result, verify report and deployment.json with omitempty so old files keep hash and signature | 4 | DONE | TestEveryModelThatCarriesTheTargetOmitsItWhenEmpty, TestSpecHashKeepsOldHashWithoutTargetAndChangesWithIt, TestAnalyzeGapsCopiesTheSignedTarget, TestBuildCopiesTheSignedTargetIntoItsResult, TestSimulateCopiesTheSignedTarget, TestVerifyCopiesTheSignedTargetIntoTheReport in tests/internal (deployment.json keeps its framework field, D37) |
 | S01-030 | S01 step 1 / source of truth | Login choice saved once as framework in .forge/config.json is the source of truth; Go copies it to target in intent.yaml which the user signs; later stages compare with signed value | 4 | TODO | |
-| S01-031 | S01 step 1 / source of truth | A model never writes either the config framework or the intent target | 4 | TODO | |
-| S01-032 | S01 step 1 / FrameworkOf | FrameworkOf returns an error for a missing or unknown value in new projects; only an old intent without target may mean TypeScript and Forge says so | 4 | TODO | |
-| S01-033 | S01 step 1 / frameworkOrDefault | frameworkOrDefault refuses an unknown name instead of replacing it and lists the allowed names | 4 | TODO | |
-| S01-034 | S01 step 1 / fixed after first login | First forge login and first /login ask for the framework and say it is fixed for this project after Enter | 4 | TODO | |
-| S01-035 | S01 step 1 / fixed after first login | Later forge login and /login do not ask; keep saved framework and print the fixed message; key and model can still change | 4 | TODO | |
-| S01-036 | S01 step 1 / fixed after first login | Three lines piped in with another framework save key and model, keep framework, print the same message, exit 0 | 4 | TODO | |
-| S01-037 | S01 step 1 / fixed after first login | SetPreferences and RememberAnswer refuse to replace a saved framework with another one | 4 | TODO | |
-| S01-038 | S01 step 1 / fixed after first login | start_project with slot framework in forget_answers or change_answers is refused with the same message; update tool text and internal/assets/agent/system_prompt.md | 4 | TODO | |
-| S01-039 | S01 step 1 / fixed after first login | forge login --help drops the words "or with start_project" | 4 | TODO | |
-| S01-040 | S01 step 1 / fixed after first login | Request text naming another framework is ignored for the choice, nothing is asked, and the line "Framework: crewai (from your login)" is always visible | 4 | TODO | |
-| S01-041 | S01 step 1 / one place only | For the framework read only the top-level framework key; ignore copies in preferences, answers and credentials.json and stop writing them | 4 | TODO | |
-| S01-042 | S01 step 1 / one place only | Old files: if framework is blank take the first existing copy and save it once; if both exist and differ, framework wins | 4 | TODO | |
-| S01-043 | S01 step 1 / after manual change | Unknown name in config.json stops Forge and lists the six names | 4 | TODO | |
+| S01-031 | S01 step 1 / source of truth | A model never writes either the config framework or the intent target | 4 | DONE | tests/internal/services/design TestProposeVariantsSavesTheSignedTargetOverTheArchitectsOne; tests/internal/services/shared TestSetPreferencesRefusesToReplaceTheSavedFramework, TestRememberAndForgetAnswersCannotChangeTheSavedFramework |
+| S01-032 | S01 step 1 / FrameworkOf | FrameworkOf returns an error for a missing or unknown value in new projects; only an old intent without target may mean TypeScript and Forge says so | 4 | DONE | tests/internal/services/intake/framework_of_test.go TestFrameworkOfReadsTheTargetFirstAndRefusesUnknownNames, TestFrameworkOfMeansTypeScriptOnlyForAnOldIntentWithoutTarget; TestAnOldContractIsAnnouncedAsTypeScriptAtTheStageStart |
+| S01-033 | S01 step 1 / frameworkOrDefault | frameworkOrDefault refuses an unknown name instead of replacing it and lists the allowed names | 4 | DONE | tests/internal/services/shared TestFirstLoginRefusesAnUnknownFramework; tests/internal/services/intake TestFrameworkOfListsTheSixNamesWhenTheTargetIsUnknown |
+| S01-034 | S01 step 1 / fixed after first login | First forge login and first /login ask for the framework and say it is fixed for this project after Enter | 4 | DONE | tests/internal/cli/sharedcommands TestFirstLoginTellsThatTheFrameworkIsFixedBeforeAskingIt; tests/internal/cli/agentcommands TestFirstLoginBoxSaysTheFrameworkIsFixedBeforeAskingIt |
+| S01-035 | S01 step 1 / fixed after first login | Later forge login and /login do not ask; keep saved framework and print the fixed message; key and model can still change | 4 | DONE | tests/internal/services/shared TestLaterLoginKeepsTheFrameworkAndStillSavesKeyAndModel; tests/internal/cli/agentcommands TestLaterLoginBoxDoesNotAskTheFrameworkAndPrintsTheMessage |
+| S01-036 | S01 step 1 / fixed after first login | Three lines piped in with another framework save key and model, keep framework, print the same message, exit 0 | 4 | DONE | tests/internal/cli/sharedcommands TestSecondLoginWithAnotherFrameworkKeepsItSavesModelAndExitsZero; tests/e2e TestLoginTwiceKeepsTheFirstFrameworkWithTheRealBinary |
+| S01-037 | S01 step 1 / fixed after first login | SetPreferences and RememberAnswer refuse to replace a saved framework with another one | 4 | DONE | tests/internal/services/shared TestSetPreferencesRefusesToReplaceTheSavedFramework, TestRememberAndForgetAnswersCannotChangeTheSavedFramework |
+| S01-038 | S01 step 1 / fixed after first login | start_project with slot framework in forget_answers or change_answers is refused with the same message; update tool text and internal/assets/agent/system_prompt.md | 4 | DONE | tests/internal/services/intake TestStartProjectRefusesToForgetOrChangeTheFixedFramework; tests/internal/services/agent TestStartProjectTextAndSystemPromptSayTheFrameworkIsFixed |
+| S01-039 | S01 step 1 / fixed after first login | forge login --help drops the words "or with start_project" | 4 | DONE | tests/e2e TestLoginHelpDoesNotMentionChangingTheFrameworkWithStartProject; tests/internal/cli/sharedcommands TestLoginHelpDoesNotOfferChangingTheFrameworkWithStartProject |
+| S01-040 | S01 step 1 / fixed after first login | Request text naming another framework is ignored for the choice, nothing is asked, and the line "Framework: crewai (from your login)" is always visible | 4 | DONE | tests/internal/services/intake TestRequestNamingAnotherFrameworkIsIgnoredAndTheTargetIsTheLoginFramework, TestAStartedStageAnnouncesTheFramework; tests/internal/cli/agentcommands TestANoticeStaysOnScreen |
+| S01-041 | S01 step 1 / one place only | For the framework read only the top-level framework key; ignore copies in preferences, answers and credentials.json and stop writing them | 4 | DONE | tests/internal/services/shared TestNothingWritesCopiesOfTheFramework, TestTopLevelFrameworkWinsOverDifferentCopies, TestFirstLoginSavesTheFrameworkOnlyInTheConfig |
+| S01-042 | S01 step 1 / one place only | Old files: if framework is blank take the first existing copy and save it once; if both exist and differ, framework wins | 4 | DONE | tests/internal/services/intake TestTheFrameworkFinderAppliesOneRule, TestTheFrameworkMatrixOfConfigContractAndOldCopies, TestRunIntakeFromAnAnswersFileSavesItsFrameworkWhenNoneIsSavedYet; tests/internal/app TestTheLiveLoginFindsAnOldCredentialsCopyWithoutAContract |
+| S01-043 | S01 step 1 / after manual change | Unknown name in config.json stops Forge and lists the six names | 4 | DONE | tests/internal/services/intake TestFrameworkChangeServiceStopsOnAnUnknownNameAndListsTheSix; tests/internal/services/shared TestLoginRefusesAnUnknownFrameworkEditedIntoTheConfig |
 | S01-044 | S01 step 1 / after manual change | Known but different name asks "You changed the framework from X to Y... Sign again for Y?" | 4 | TODO | |
 | S01-045 | S01 step 1 / after manual change | After yes Go writes the new target, user signs, design and build restart; old research answers unused; old product folder kept | 4 | TODO | |
 | S01-046 | S01 step 1 / after manual change | After no, or headless, Forge stops and changes nothing | 4 | TODO | |
@@ -125,23 +125,23 @@ Count: `docs/features/012-harness-quality/ledger_count.sh`
 | S01-117 | S01 errors | framework_not_proven exit 6: no evidence, or framework_steps is 0 | 5 | TODO | |
 | S01-118 | S01 errors | framework_has_no_strategy internal: a part is not registered | 17 | TODO | |
 | S01-119 | S01 errors | framework_runtime_missing exit 9: no fitting Python, Node, package or n8n; says what to install | 6 | TODO | |
-| S01-120 | S01 errors | framework_is_fixed exit 2: chat or a command tries to change the saved framework; says which file to edit | 4 | TODO | |
-| S01-121 | S01 errors | unknown_framework exit 2 exists already and keeps working | 4 | TODO | |
+| S01-120 | S01 errors | framework_is_fixed exit 2: chat or a command tries to change the saved framework; says which file to edit | 4 | DONE | tests/internal/services/intake TestStartProjectRefusesToForgetOrChangeTheFixedFramework; tests/internal/services/agent TestStartProjectRefusesAnotherFrameworkBeforeItCreatesTheProject |
+| S01-121 | S01 errors | unknown_framework exit 2 exists already and keeps working | 4 | DONE | tests/internal/services/shared TestFirstLoginRefusesAnUnknownFramework; tests/internal/services/intake TestFrameworkOfReadsTheTargetFirstAndRefusesUnknownNames |
 | S01-122 | S01 tests | All pairs: 6 frameworks times 6 products through the validator; exactly 6 of 36 pairs pass | 5 | TODO | |
 | S01-123 | S01 tests | Same input 100 calls gives same answer; a model stub that fails when called proves no model is used | 5 | TODO | |
 | S01-124 | S01 tests | A CrewAI folder with all crewai lines removed from requirements fails | 5 | TODO | |
 | S01-125 | S01 tests | An old export with another spec hash fails | 5 | TODO | |
-| S01-126 | S01 tests | "Build it in n8n" with login choice python asks nothing and builds Python; shown line says "from your login" | 4 | TODO | |
-| S01-127 | S01 tests | Second forge login with Enter keeps the saved framework | 4 | TODO | |
-| S01-128 | S01 tests | Three piped lines with another framework keep it and print the message | 4 | TODO | |
-| S01-129 | S01 tests | Repeat the Enter and piped-line keep tests for /login | 4 | TODO | |
-| S01-130 | S01 tests | A manual change in config.json works even when answers holds an older framework | 4 | TODO | |
-| S01-131 | S01 tests | After a manual change the old signature is not accepted, and design and build run again | 4 | TODO | |
+| S01-126 | S01 tests | "Build it in n8n" with login choice python asks nothing and builds Python; shown line says "from your login" | 4 | DONE | tests/internal/services/intake TestRequestNamingAnotherFrameworkIsIgnoredAndTheTargetIsTheLoginFramework, TestAStartedStageAnnouncesTheFramework |
+| S01-127 | S01 tests | Second forge login with Enter keeps the saved framework | 4 | DONE | tests/internal/cli/sharedcommands TestSecondLoginWithEnterDoesNotAskAndKeepsTheFramework |
+| S01-128 | S01 tests | Three piped lines with another framework keep it and print the message | 4 | DONE | tests/internal/cli/sharedcommands TestSecondLoginWithAnotherFrameworkKeepsItSavesModelAndExitsZero |
+| S01-129 | S01 tests | Repeat the Enter and piped-line keep tests for /login | 4 | DONE | tests/internal/cli/agentcommands TestLaterLoginBoxDoesNotAskTheFrameworkAndPrintsTheMessage |
+| S01-130 | S01 tests | A manual change in config.json works even when answers holds an older framework | 4 | DONE | tests/internal/services/shared TestTopLevelFrameworkWinsOverDifferentCopies; tests/internal/services/intake TestTheFrameworkMatrixOfConfigContractAndOldCopies |
+| S01-131 | S01 tests | After a manual change the old signature is not accepted, and design and build run again | 4 | DONE | tests/internal/services/intake TestEveryStageRefusesToStartWhenTheFrameworkWasChanged, TestFrameworkChangeServiceYesWritesTheNewTargetAndSignsAgain; tests/e2e TestResumeStartsResearchAgainAfterAYesWithTheRealBinary |
 | S01-132 | S01 tests | With only Python 3.15 and no uv, CrewAI stops before research; with uv and 3.12 it is found and used | 6 | TODO | |
 | S01-133 | S01 tests | FORGE_PYTHON_COMMAND pointing to 3.15 gives an error for CrewAI and works for plain Python | 6 | TODO | |
-| S01-134 | S01 tests | Editing framework in a signed intent.yaml fails the existing signature check first | 4 | TODO | |
+| S01-134 | S01 tests | Editing framework in a signed intent.yaml fails the existing signature check first | 4 | DONE | tests/internal/services/intake TestEditingTheTargetOfASignedIntentFailsTheSignatureCheckFirst, TestAnEditedTargetFailsTheSignatureCheckFirst |
 | S01-135 | S01 tests | Each strategy builds the demo design without calling another strategy | 17 | TODO | |
-| S01-136 | S01 tests | An old intent without target still loads with the same hash | 4 | TODO | |
+| S01-136 | S01 tests | An old intent without target still loads with the same hash | 4 | DONE | tests/internal/services/intake TestIntentWithoutTargetKeepsItsHashAndItsSignature |
 | S01-137 | S01 done when | The news email request gives a working product in all six frameworks | 23 | TODO | |
 | S01-138 | S01 done when | No stage can finish without a saved framework_check result | 5 | TODO | |
 | S01-139 | S01 done when | A forced mismatch at each stage in the table stops the run | 5 | TODO | |
@@ -1071,8 +1071,8 @@ Count: `docs/features/012-harness-quality/ledger_count.sh`
 | S11-060 | S11 tests | Node missing gives one item | 7 | TODO | |
 | S11-061 | S11 tests | Node 20 gives one wrong_version item | 7 | TODO | |
 | S11-062 | S11 tests | Helper folder missing gives one item | 7 | TODO | |
-| S01-143 | S01 step 1 | After re-signing for a changed framework, the old product folder is kept | 4 | TODO | |
-| S01-144 | S01 step 1 | After re-signing, research answers about the old framework are not used | 4 | TODO | |
+| S01-143 | S01 step 1 | After re-signing for a changed framework, the old product folder is kept | 4 | DONE | tests/internal/services/intake TestFrameworkChangeServiceYesWritesTheNewTargetAndSignsAgain |
+| S01-144 | S01 step 1 | After re-signing, research answers about the old framework are not used | 4 | DONE | tests/internal/services/research TestLoadOrAnalyzeGapsReusesOnlyGapsOfTheSignedFramework, TestRunFacetsStartsAgainForAnotherFramework |
 | S01-145 | S01 step 1 | ProductTarget.Version holds the pinned version; Hosting is this_computer, n8n_self_hosted or n8n_cloud | 4 | TODO | |
 | S01-146 | S01 step 5 CrewAI | CrewAI reports used tokens from the result (today always 0) | 20 | TODO | |
 | S01-147 | S01 step 5 Python | main.py gets a test mode next to --check and --run-once | 17 | TODO | |
