@@ -183,12 +183,12 @@ func otherThan(framework string) string {
 	return "python"
 }
 
-// Since slices 17, 19 and 20 TypeScript, Python, n8n and CrewAI are built directly and tested; the other two
-// frameworks still test the TypeScript project and their text is "converted, not tested", never "tested".
-func TestOnlyTypeScriptPythonN8nAndCrewAICountAsTestedUntilTheDirectBuilds(t *testing.T) {
+// Since slices 17, 19, 20 and 21 TypeScript, Python, n8n, CrewAI and LangGraph are built directly and tested;
+// Agent SDK still tests the TypeScript project and its text is "converted, not tested", never "tested".
+func TestOnlyTypeScriptPythonN8nCrewAIAndLangGraphCountAsTestedUntilTheDirectBuilds(t *testing.T) {
 	for _, framework := range everyFrameworkName() {
 		want := "converted, not tested"
-		if framework == "typescript" || framework == "python" || framework == "n8n" || framework == "crewai" {
+		if framework == "typescript" || framework == "python" || framework == "n8n" || framework == "crewai" || framework == "langgraph" {
 			want = "tested"
 		}
 		if got := intake.FrameworkTestStatus(framework); got != want {

@@ -15,7 +15,7 @@ func TestTheVerifyResultTheUserReadsSaysConvertedNotTested(t *testing.T) {
 	for name, request := range map[string]requests.VerifyRequest{"full": {}, "partial": {NodeID: "fetch"}} {
 		t.Run(name, func(t *testing.T) {
 			fixture := newVerifyLadderServiceFixture(t)
-			fixture.intent.Target = &sharedmodels.ProductTarget{Framework: "langgraph", Hosting: sharedmodels.HostingThisComputer}
+			fixture.intent.Target = &sharedmodels.ProductTarget{Framework: "agent-sdk", Hosting: sharedmodels.HostingThisComputer}
 
 			outcome, _ := fixture.run(t, request)
 
@@ -23,7 +23,7 @@ func TestTheVerifyResultTheUserReadsSaysConvertedNotTested(t *testing.T) {
 				t.Fatal("verify saved no report")
 			}
 			notes := verifymappers.ToVerifyReportDTO(outcome.Report, outcome.ReportPath, outcome.HTMLReportPath, outcome.GateRecorded).Notes
-			if !slices.Contains(notes, "langgraph: converted, not tested") {
+			if !slices.Contains(notes, "agent-sdk: converted, not tested") {
 				t.Errorf("notes = %q, want the text in the printed result", notes)
 			}
 		})

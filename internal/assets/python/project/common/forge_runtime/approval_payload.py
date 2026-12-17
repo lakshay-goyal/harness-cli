@@ -16,12 +16,29 @@ _APPROVE_AGAIN_TEXT = "nothing was sent; start a new run and approve again"
 _MISSING = object()
 
 
-def asked_payload_of(human_definition, human_inputs, context):
+def approval_ask_output(entry=None):
+    """The output an approval.ask step returns: approved, with a decision-independent decider marker.
+
+    This output is part of the asked payload before the approval is decided, when the decider is not known yet.
+    Keeping it decision-independent means the previewed payload and the resumed step output always match, whichever
+    tool (cli, proof, autonomy) decides the entry.
+    """
+    return {"approved": True, "decided_by": "person"}
+
+
+def human_output_of(definition, human_inputs, approval_entry=None):
+    """The output a human step returns: its inputs for kind human, the approval result for approval.ask."""
+    if definition.get("block") == "approval.ask":
+        return approval_ask_output(approval_entry)
+    return human_inputs
+
+
+def asked_payload_of(human_definition, human_inputs, context, approval_entry=None):
     """Returns {"payload": ..., "not_known_yet": [...]} for a human step."""
     payload = dict(human_inputs)
     not_known_yet = []
     outputs = dict(context.outputs)
-    outputs[human_definition["id"]] = human_inputs
+    outputs[human_definition["id"]] = human_output_of(human_definition, human_inputs, approval_entry)
     for write in context.next_writes or []:
         for input_name, binding in (write.get("inputs") or {}).items():
             known = _read_known_binding(write["id"], binding, outputs)
