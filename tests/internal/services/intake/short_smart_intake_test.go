@@ -467,7 +467,7 @@ func TestCriteriaDraftingSplitsIntoTwoCallsWithGoodAndBadExamples(t *testing.T) 
 	if len(quotesCalls) != 1 || len(draftCalls) != 1 {
 		t.Fatalf("expected one quotes call and one draft call, got %d and %d (tasks %v)", len(quotesCalls), len(draftCalls), harness.core.tasks)
 	}
-	if quotesCalls[0].Prompt >= draftCalls[0].Prompt && len(draftCalls[0].Prompt) == 0 {
+	if quotesCalls[0].Prompt >= draftCalls[0].Prompt && draftCalls[0].Prompt == "" {
 		t.Errorf("expected two prompts")
 	}
 	for _, call := range []types.AgentRunRequest{quotesCalls[0], draftCalls[0]} {
