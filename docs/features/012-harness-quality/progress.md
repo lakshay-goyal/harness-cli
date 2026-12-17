@@ -71,3 +71,7 @@ Live spend running total: see the last line that says `live spend`.
 - 2026-12-17 · coordinator · slice 8 · R01 to R05 and the adopt target fixed at ef82863e, diff read; a dropped error in the warning check is returned now; make verify started
 - 2026-12-17 · coordinator · slice 6 · second validation: V01 to V12 closed with real installs; 3 new majors and 2 minors (D101), back to its agent
 - 2026-12-17 · coordinator · slice 1b · D100 built at c0bcaad8; re-check of M1 and the first code review started
+- 2026-12-17 · coordinator · slice 2a · validation at d5dec5fa: 1 blocker (the chat no longer asks about a changed framework, from the merge with slice 4), 2 majors, 7 minors; back to its agent (D102)
+- 2026-12-17 · coordinator · slice 1b · code review round 1: 0 blockers, 1 major (missing test), 6 minors; fixes started (D103); re-check of M1 still running
+- 2026-12-17 · coordinator · slice 1b · re-check at c0bcaad8: M1 and N1 to N6 closed, 3 new minors (R1 to R3) given to its agent
+- 2026-12-17 · coordinator · slice 5 · worktree cut from dea7c576 (D105); failing tests started
