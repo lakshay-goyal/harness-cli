@@ -103,3 +103,4 @@ Live spend running total: see the last line that says `live spend`.
 - 2026-12-17 · coordinator · slice 6 · third validation at 17c32e86: N1 to N5 closed, 0 blockers, 0 majors, 5 minors; 26 ledger ids pass, S01-104, 106 and 119 belong to later slices; fixes of D115 and D119 sent to its agent. The validators could not delete their scratch folders validate-06 (4.2 GB) and validate-06c (7.8 GB): blocked by a hook, left for the owner
 - 2026-12-17 · coordinator · slice 2a · review findings fixed at df4ca0e7, integration merged in (48f5b70a, only docs); second review round and make verify started
 - 2026-12-17 · coordinator · slice 5 · implementation done at be68e279; 8 older tests and 31 lint findings in test files left for a decision, settled in D120; its agent finishes them
+- 2026-12-17 · coordinator · slice 2a · second review at 48f5b70a: 0 blockers, 0 majors, 3 minors, moved to slice 2b (D121); make verify still running. Slice 2b started on top of it
