@@ -103,7 +103,8 @@ func pythonBuildScript(t *testing.T) string {
 
 // pythonFakeInstaller puts a python3.12 on a new PATH folder that makes a "virtual environment" without a network: its
 // `pip install` copies empty crewai and mcp packages with the pinned versions into .venv/packages, where a test can break
-// them. Its python runs on the computer's real python3 and says that it is 3.12.4.
+// them. Its python runs on the computer's real python3 and says that it is 3.12.4; its start check does not see the
+// packages of that real python3.
 func pythonFakeInstaller(t *testing.T) string {
 	t.Helper()
 
@@ -137,8 +138,8 @@ func pythonFakeInstaller(t *testing.T) string {
 export PYTHONDONTWRITEBYTECODE=1 PYTHONPATH="$packages"
 case "$1" in
 "--version") echo "Python 3.12.4" ;;
-"-m") /bin/cp -R "`+packages+`" "$packages" ;;
-"-I") shift; "`+realPython+`" "$@" >/dev/null; exitCode=$?; echo "Python 3.12.4"; exit $exitCode ;;
+"-m") /bin/rm -rf "$packages"; /bin/cp -R "`+packages+`" "$packages" ;;
+"-I") shift; "`+realPython+`" -S "$@" >/dev/null; exitCode=$?; echo "Python 3.12.4"; exit $exitCode ;;
 *) exec "`+realPython+`" "$@" ;;
 esac`)
 	pythonFakeProgram(t, fakeBin, "python3.12", `if [ "$1" = "--version" ]; then echo "Python 3.12.4"; exit 0; fi
@@ -278,8 +279,9 @@ func pythonRequireHonestRebuilds(t *testing.T, workingDirectory string, environm
 		if exitCode != 7 || !strings.Contains(errorOutput, broken.wantReason) || strings.Contains(output, "load check passed") {
 			t.Errorf("without %s: exit = %d, stdout = %s, stderr = %s; want 7 and %q", broken.path, exitCode, output, errorOutput, broken.wantReason)
 		}
-		if waveSixGateIsApproved(t, workingDirectory, environment, "build_compiled") {
-			t.Errorf("without %s: the gate must be open", broken.path)
+		// The approval of the finished build stays in the history, but the phase is open again: verify may not start.
+		if _, errorOutput, exitCode := runForgeWithEnvironment(t, workingDirectory, environment, "verify"); exitCode != 5 {
+			t.Errorf("without %s: verify exit = %d, stderr = %s; want 5, build has not passed", broken.path, exitCode, errorOutput)
 		}
 	}
 
