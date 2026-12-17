@@ -4,6 +4,7 @@ early, and with the cost the provider names in its answers (OpenRouter does)."""
 import math
 from dataclasses import dataclass
 
+from forge_sidecar.telemetry_receiver import TelemetryReceiver
 
 # The tool the SDK uses for the answer of a run with an output schema.
 STRUCTURED_OUTPUT_TOOL_NAME = "StructuredOutput"
@@ -48,6 +49,8 @@ class UsageTracker:
     def __init__(self, token_budget: int | None) -> None:
         self.token_budget = token_budget
         self.calls: dict[str, CountedCall] = {}
+        # The receiver that finds the calls the SDK makes on its own, or None when the run has none.
+        self.telemetry_receiver: TelemetryReceiver | None = None
         self.streamed_call_id = ""
         # What the answer being streamed did so far.
         self.streamed_tool_names: list[str] = []
@@ -131,11 +134,20 @@ class UsageTracker:
         return len(self.calls) > 0
 
     def usage(self, model: str) -> dict:
-        """Everything counted so far. Helper calls of the SDK (such as page reading) are not in it."""
+        """Everything counted so far. The tokens of helper calls (such as page reading) are not in it, only their ids."""
         usage = {**token_sums(model, list(self.calls.values())), "cost_usd": 0.0}
         reported_cost = self.reported_cost(model)
         if reported_cost is not None:
             usage["reported_cost"] = reported_cost
+        return {**usage, **self.helper_call_usage()}
+
+    def helper_call_usage(self) -> dict:
+        """What the receiver knows about the SDK's own calls, without the keys that have nothing to say."""
+        usage = {}
+        if self.telemetry_receiver is not None and self.telemetry_receiver.helper_calls:
+            usage["helper_calls"] = list(self.telemetry_receiver.helper_calls)
+        if self.telemetry_receiver is not None and self.telemetry_receiver.has_unreadable_calls:
+            usage["has_unreadable_helper_calls"] = True
         return usage
 
     def reported_cost(self, model: str) -> dict | None:

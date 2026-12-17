@@ -71,7 +71,7 @@ func (service *costService) ProjectMonthlyCost(spec *designmodels.WorkflowSpec, 
 		if node.Kind != designmodels.NodeKindLLM && node.Kind != designmodels.NodeKindAgent {
 			continue
 		}
-		nodeUSD, nodeAssumptions, err := service.priceNodeForMonth(node, index, runsPerMonth)
+		nodeUSD, nodeAssumptions, err := PriceNodeForMonth(node, perNodeKey(node, index), runsPerMonth, service.priceTable, service)
 		if err != nil {
 			return sharedmodels.CostProjection{}, err
 		}
@@ -98,8 +98,8 @@ func (service *costService) ProjectMonthlyCost(spec *designmodels.WorkflowSpec, 
 	}, nil
 }
 
-// findPrice returns the list price of a model from the shared lookup, or from the embedded table without one.
-func (service *costService) findPrice(model string) (types.ModelListPrice, bool) {
+// FindModelPrice returns the list price of a model from the shared lookup, or from the embedded table without one.
+func (service *costService) FindModelPrice(model string) (types.ModelListPrice, bool) {
 	if service.modelPrices != nil {
 		return service.modelPrices.FindModelPrice(model)
 	}
@@ -184,7 +184,7 @@ func (service *costService) oldestPriceDateAndSource(spec *designmodels.Workflow
 		if strings.TrimSpace(model) == "" {
 			model = service.priceTable.DefaultModel
 		}
-		modelPrice, found := service.findPrice(model)
+		modelPrice, found := service.FindModelPrice(model)
 		if !found {
 			continue
 		}
@@ -289,39 +289,39 @@ func mapNodeAssumptions(spec *designmodels.WorkflowSpec) []string {
 	return assumptions
 }
 
-// priceNodeForMonth returns what one llm or agent node costs in a month, and the assumptions it needed.
-func (service *costService) priceNodeForMonth(node designmodels.SpecNode, index int, runsPerMonth int) (float64, []string, error) {
-	nodeKey := perNodeKey(node, index)
+// PriceNodeForMonth returns what one llm or agent node costs in a month, and the assumptions it needed. The table gives
+// the default model and the token estimates; every price comes from costService.PriceUsage.
+func PriceNodeForMonth(node designmodels.SpecNode, nodeKey string, runsPerMonth int, priceTable sharedmodels.PriceTable, costService types.CostService) (float64, []string, error) {
 	nodeName := DisplayName(nodeKey)
 	assumptions := []string{}
 
 	model := node.Model
 	if strings.TrimSpace(model) == "" {
-		model = service.priceTable.DefaultModel
+		model = priceTable.DefaultModel
 		assumptions = append(assumptions, fmt.Sprintf("node %s has no model; priced as %s", nodeName, model))
 	}
-	modelPrice, found := service.findPrice(model)
+	modelPrice, found := costService.FindModelPrice(model)
 	if !found {
-		return 0, nil, sharederrors.NewErrUnknownModelPrice(model, nodeKey, knownPriceNames(service.priceTable))
+		return 0, nil, sharederrors.NewErrUnknownModelPrice(model, nodeKey, knownPriceNames(priceTable))
 	}
 	if modelPrice.Source == types.CostSourceOpenRouterListPrice {
 		assumptions = append(assumptions, fmt.Sprintf("node %s: %s is priced from the OpenRouter price list", nodeName, model))
 	}
 
 	if node.Kind == designmodels.NodeKindLLM {
-		estimate := service.priceTable.Estimates.LLMCall
-		costPerRun := priceTokens(modelPrice, estimate.InputTokens, estimate.OutputTokens, 0, 0)
-		return float64(runsPerMonth) * costPerRun, assumptions, nil
+		estimate := priceTable.Estimates.LLMCall
+		costPerRun, err := costService.PriceUsage(types.Usage{Model: model, InputTokens: estimate.InputTokens, OutputTokens: estimate.OutputTokens})
+		return float64(runsPerMonth) * costPerRun, assumptions, err
 	}
 
 	steps := node.StepCap
 	if steps <= 0 {
-		steps = service.priceTable.Estimates.DefaultAgentSteps
+		steps = priceTable.Estimates.DefaultAgentSteps
 		assumptions = append(assumptions, fmt.Sprintf("agent node %s has no step_cap; counted as %d steps", nodeName, steps))
 	}
-	estimate := service.priceTable.Estimates.AgentStep
-	costPerStep := priceTokens(modelPrice, estimate.InputTokens, estimate.OutputTokens, 0, 0)
-	return float64(runsPerMonth) * float64(steps) * costPerStep, assumptions, nil
+	estimate := priceTable.Estimates.AgentStep
+	costPerStep, err := costService.PriceUsage(types.Usage{Model: model, InputTokens: estimate.InputTokens, OutputTokens: estimate.OutputTokens})
+	return float64(runsPerMonth) * float64(steps) * costPerStep, assumptions, err
 }
 
 // perNodeKey is the node's id, or "nodes[i]" when the id is blank.
