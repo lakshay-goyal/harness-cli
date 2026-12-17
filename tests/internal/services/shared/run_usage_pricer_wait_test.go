@@ -4,6 +4,7 @@ import (
 	"bytes"
 	"context"
 	"encoding/json"
+	"errors"
 	"reflect"
 	"strings"
 	"sync"
@@ -72,6 +73,42 @@ func TestPriceReportedUsageTellsTheUserOnceThatItWaits(t *testing.T) {
 	}
 	if !notice.Notice || !strings.Contains(notice.Text, "waiting") || !strings.Contains(notice.Text, "real cost") || eventSink.Events[0].RunID == "" {
 		t.Errorf("expected a message of Forge itself about the wait, got %+v", eventSink.Events[0])
+	}
+}
+
+// D103 (F01): Ctrl-C while Forge waits for the costs reaches the lookup, so the wait ends at once.
+func TestPriceReportedUsagePassesAnAbortToTheLookup(t *testing.T) {
+	ctx, cancel := context.WithCancel(context.Background())
+	defer cancel()
+	reader := &fakeGenerationCostReader{duringLookup: cancel}
+
+	newWaitingPricer(t, reader, &testutil.RecordingEventSink{}).PriceReportedUsage(ctx, usageWithHelperCall(), "")
+
+	if !errors.Is(reader.contextError, context.Canceled) {
+		t.Errorf("expected the lookup to see the abort, got %v", reader.contextError)
+	}
+}
+
+// D103 (F02): a run that the user stopped does not wait, so Forge does not say that it waits. The run is an estimate, and
+// the message still comes before the first real wait.
+func TestPriceReportedUsageDoesNotWaitAfterAnAbort(t *testing.T) {
+	reader := &fakeGenerationCostReader{}
+	eventSink := &testutil.RecordingEventSink{}
+	pricer := newWaitingPricer(t, reader, eventSink)
+	stoppedContext, cancel := context.WithCancel(context.Background())
+	cancel()
+
+	priced := pricer.PriceReportedUsage(stoppedContext, usageWithHelperCall(), "")
+
+	if len(eventSink.Events) != 0 || len(reader.askedCalls) != 0 {
+		t.Errorf("expected no message and no lookup, got %+v and %+v", eventSink.Events, reader.askedCalls)
+	}
+	if priced.CostSource != types.CostSourceOpenRouterListPrice {
+		t.Errorf("expected an estimate, got %q", priced.CostSource)
+	}
+	pricer.PriceReportedUsage(context.Background(), usageWithHelperCall(), "")
+	if len(eventSink.Events) != 1 {
+		t.Errorf("expected the message before the first wait, got %+v", eventSink.Events)
 	}
 }
 

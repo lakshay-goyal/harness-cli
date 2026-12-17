@@ -204,6 +204,9 @@ type Usage struct {
 	// HelperCalls are the calls the SDK made on its own, as the sidecar found them. The pricer asks for their real cost
 	// and then removes the ids.
 	HelperCalls []HelperCall `json:"helper_calls,omitempty"`
+	// HasUnreadableHelperCalls is true when the sidecar saw a helper call, or a log that can hold one, that it could not
+	// read. The cost of that call is missing, so the run is an estimate. The pricer removes the mark too.
+	HasUnreadableHelperCalls bool `json:"has_unreadable_helper_calls,omitempty"`
 	// HelperCosts are the real costs the pricer found for HelperCalls. They are never read from or written to JSON.
 	HelperCosts []ReportedCost `json:"-"`
 	// UnknownCostTokens are the tokens of this run, helper calls included, when CostSource is "unknown".

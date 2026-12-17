@@ -473,13 +473,7 @@ func (service *frameworkChangeService) emitLine(line string) error {
 	if err != nil {
 		return err
 	}
-	return EmitNotice(service.intake.dependencies.EventSink, runID, service.intake.currentTime(), line)
-}
-
-// EmitNotice sends one line that Forge itself says to the person (not a model) to the event sink. Every notice of the
-// framework check and of research uses it.
-func EmitNotice(sink types.EventSink, runID string, at time.Time, text string) error {
-	return shared.EmitNotice(sink, runID, at, text)
+	return shared.EmitNotice(service.intake.dependencies.EventSink, runID, service.intake.currentTime(), line)
 }
 
 // uncheckedFrameworkService is the explicit "no framework check": every check passes. Only a deploy that restores the

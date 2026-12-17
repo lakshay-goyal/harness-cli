@@ -103,7 +103,8 @@ func (reader *generationCostReader) askOnce(ctx context.Context, apiKey string, 
 	return costs, missingCalls
 }
 
-// readRecord sends one request and returns the record and the HTTP status. The status is 0 when nothing came back.
+// readRecord sends one request and returns the record and the HTTP status. The status is 0 when no answer,
+// or only a part of it, came back.
 func (reader *generationCostReader) readRecord(ctx context.Context, apiKey string, generationID string) (generationAnswer, int) {
 	request, err := http.NewRequestWithContext(ctx, http.MethodGet, reader.apiBaseURL+generationPath+url.QueryEscape(generationID), http.NoBody)
 	if err != nil {
@@ -115,11 +116,18 @@ func (reader *generationCostReader) readRecord(ctx context.Context, apiKey strin
 		return generationAnswer{}, 0
 	}
 	defer response.Body.Close()
+	if response.StatusCode != http.StatusOK {
+		return generationAnswer{}, response.StatusCode
+	}
+	body, err := io.ReadAll(io.LimitReader(response.Body, generationMaxBodyBytes))
+	if err != nil {
+		return generationAnswer{}, 0
+	}
 	var answer generationAnswer
-	if response.StatusCode == http.StatusOK && json.NewDecoder(io.LimitReader(response.Body, generationMaxBodyBytes)).Decode(&answer) != nil {
+	if json.Unmarshal(body, &answer) != nil {
 		return generationAnswer{}, http.StatusUnprocessableEntity // asking again does not help
 	}
-	return answer, response.StatusCode
+	return answer, http.StatusOK
 }
 
 // isWorthAskingAgain reports whether a record can still come: it does not exist yet, or OpenRouter could not answer.

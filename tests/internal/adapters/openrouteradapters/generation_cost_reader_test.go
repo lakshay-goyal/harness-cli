@@ -226,3 +226,50 @@ func TestReadGenerationCostsAsksTwiceInAShortWait(t *testing.T) {
 		t.Errorf("expected the cost from the second question, got %+v", lookup)
 	}
 }
+
+// breakGenerationAnswer sends the first half of a record and then closes the connection.
+func breakGenerationAnswer(writer http.ResponseWriter, _ *http.Request) {
+	_, _ = writer.Write([]byte(searchRecordBody[:len(searchRecordBody)/2]))
+	_ = http.NewResponseController(writer).Flush()
+	panic(http.ErrAbortHandler)
+}
+
+// stallGenerationAnswer sends the first half of a record and then nothing more.
+func stallGenerationAnswer(writer http.ResponseWriter, request *http.Request) {
+	_, _ = writer.Write([]byte(searchRecordBody[:len(searchRecordBody)/2]))
+	_ = http.NewResponseController(writer).Flush()
+	<-request.Context().Done()
+}
+
+// D103 (F03 and the limit of one request): the first answer does not come, or only a part of it. One request may use half
+// of the wait at most, although the reader allows 10 seconds for it, so the second question still gets the cost.
+func TestReadGenerationCostsAsksAgainAfterAnAnswerThatDidNotCome(t *testing.T) {
+	testCases := []struct {
+		name        string
+		answerFirst http.HandlerFunc
+	}{
+		{name: "no answer", answerFirst: func(_ http.ResponseWriter, request *http.Request) { <-request.Context().Done() }},
+		{name: "the answer stops in the middle", answerFirst: stallGenerationAnswer},
+		{name: "the connection breaks in the middle", answerFirst: breakGenerationAnswer},
+	}
+	for _, testCase := range testCases {
+		t.Run(testCase.name, func(t *testing.T) {
+			server := &generationServer{}
+			testServer := httptest.NewServer(http.HandlerFunc(func(writer http.ResponseWriter, request *http.Request) {
+				if server.keepRequest(request) == 0 {
+					testCase.answerFirst(writer, request)
+					return
+				}
+				_, _ = writer.Write([]byte(searchRecordBody))
+			}))
+			defer testServer.Close()
+			reader := openrouteradapters.NewGenerationCostReader(testServer.URL, savedGenerationTestKey, 10*time.Millisecond, 10*time.Second)
+
+			lookup := reader.ReadGenerationCosts(context.Background(), oneHelperCall, 2*time.Second)
+
+			if len(lookup.Costs) != 1 || lookup.RanOutOfTime || len(server.requestsSoFar()) != 2 {
+				t.Errorf("expected the cost from the second question, got %+v after %d requests", lookup, len(server.requestsSoFar()))
+			}
+		})
+	}
+}
