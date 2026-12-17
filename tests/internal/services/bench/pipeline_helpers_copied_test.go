@@ -141,6 +141,8 @@ func (fixture *pipelineTestFixture) dependencies() types.PipelineDependencies {
 		Logger:               slog.New(slog.NewTextHandler(fixture.logOutput, nil)),
 		Clock:                testutil.FixedClock(),
 		RandomSource:         fixture.randomSource,
+		// A fake that agrees: the check service is never nil.
+		FrameworkChangeService: &testutil.FakeFrameworkChangeService{SignFramework: "typescript"},
 	}
 }
 

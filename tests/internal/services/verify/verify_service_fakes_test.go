@@ -386,7 +386,7 @@ type verifyLadderServiceFixture struct {
 	traceabilityService     *verifyLadderFakeTraceabilityService
 	htmlWriter              *verifyLadderFakeHTMLWriter      // nil means no HTML writer
 	agentEvalRunner         *verifyLadderFakeAgentEvalRunner // nil means no runner
-	frameworkChangeService  types.FrameworkChangeService     // nil means no framework check
+	frameworkChangeService  types.FrameworkChangeService     // nil means a fake that always passes
 	clock                   func() time.Time
 	logOutput               *bytes.Buffer
 }
@@ -498,8 +498,9 @@ func (fixture *verifyLadderServiceFixture) dependencies() types.VerifyDependenci
 	if fixture.htmlWriter != nil {
 		dependencies.HTMLWriter = fixture.htmlWriter
 	}
-	if fixture.frameworkChangeService != nil {
-		dependencies.FrameworkChangeService = fixture.frameworkChangeService
+	dependencies.FrameworkChangeService = fixture.frameworkChangeService
+	if dependencies.FrameworkChangeService == nil {
+		dependencies.FrameworkChangeService = &testutil.FakeFrameworkChangeService{}
 	}
 	if fixture.agentEvalRunner != nil {
 		dependencies.AgentEvalRunner = fixture.agentEvalRunner

@@ -3,6 +3,7 @@ package research_test
 import (
 	"context"
 	"errors"
+	"strings"
 	"testing"
 
 	"harness_cli/internal/apperrors/researcherrors"
@@ -191,4 +192,28 @@ func TestGapStepsCheckTheFrameworkFirst(t *testing.T) {
 			t.Errorf("checked with %v, want once with the person who decides", changeService.Prompters)
 		}
 	})
+}
+
+// F07: forgetting the saved research is shown to the person as a notice, not only written to the log.
+func TestForgettingTheSavedResearchSendsANotice(t *testing.T) {
+	fixture := newResearchFacetTestFixture()
+	progress := researchFacetPendingProgress()
+	progress.IntentHash = researchFacetTestOtherHash
+	progress.Target = n8nTarget()
+	researchFacetSeedProgress(t, fixture.memoryStore, progress)
+	intent := researchFacetSignedIntent()
+	intent.Target = crewAITarget()
+
+	_, err := fixture.service().RunFacets(context.Background(), intent)
+
+	requireNoError(t, err, "RunFacets")
+	foundNotice := false
+	for _, event := range fixture.sink.events {
+		if event.Type == "assistant_text" && strings.Contains(string(event.Data), "research") && strings.Contains(string(event.Data), `"notice":true`) {
+			foundNotice = true
+		}
+	}
+	if !foundNotice {
+		t.Errorf("events = %+v, want a notice that the saved research is not used", fixture.sink.events)
+	}
 }
