@@ -62,14 +62,18 @@ func (strategy *n8nBuildStrategy) Build(ctx context.Context, publicRun *types.Bu
 	if err := service.moveN8nProductFiles(exportDirectory); err != nil {
 		return result, err
 	}
-	// 4. Say what was built and tested.
+	// 4. Say what was built. The import check has not run, so no tested status or folder is claimed yet.
+	testStatus, testedFolder := "", ""
+	if compileResult.Checked {
+		testStatus, testedFolder = shared.TestStatusTested, exportDirectory
+	}
 	result.Export = buildmodels.FrameworkExport{
 		Framework: framework, Exported: true, Directory: exportDirectory, Files: len(n8nProductFiles),
 		Checked: compileResult.Checked, BuiltNotRun: false,
-		TestedFolder: exportDirectory, TestStatus: shared.TestStatusTested,
+		TestedFolder: testedFolder, TestStatus: testStatus,
 	}
-	result.TestedFolder = exportDirectory
-	result.TestStatus = shared.TestStatusTested
+	result.TestedFolder = testedFolder
+	result.TestStatus = testStatus
 	return result, nil
 }
 

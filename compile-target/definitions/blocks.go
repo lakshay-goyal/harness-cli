@@ -363,6 +363,9 @@ func validateBlockObject(value any, schema map[string]any, settingPath string) [
 		return nil
 	}
 	problems := []BlockSettingProblem{}
+	if minimum, hasMinimum := schema["minProperties"].(float64); hasMinimum && float64(len(object)) < minimum {
+		problems = append(problems, BlockSettingProblem{Setting: settingPath, Reason: fmt.Sprintf("needs at least %d properties", int(minimum))})
+	}
 	required, _ := schema["required"].([]any)
 	for _, requiredName := range required {
 		name, _ := requiredName.(string)

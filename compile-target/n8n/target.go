@@ -63,7 +63,7 @@ const (
 const (
 	n8nNoteWebhookActive = "n8n serves this path only while the workflow is active"
 	n8nNoteNoTimezone    = "no time zone in the spec or intent; n8n will use its instance time zone"
-	n8nNoteNotVerified   = "Forge verification (L1-L4) covers the TypeScript target only; this n8n workflow is not verified by Forge"
+	n8nNoteNotVerified   = "Forge builds this n8n workflow directly; forge simulate checks its import and test copy in the pinned n8n container; Node L1-L4 verification does not run on n8n"
 	n8nNoteWaitSetup     = "set how long to wait in n8n"
 	n8nNoteChooseModel   = "choose a model in the model node"
 	n8nNoteStoreSetup    = "choose the data table and the operation in n8n"

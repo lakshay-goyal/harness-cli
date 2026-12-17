@@ -48,6 +48,7 @@ const (
 	n8nNoteDataTableSetup     = "create the data table forge_failures_log with columns message and level in n8n"
 	n8nNoteOpenRouterSetup    = "connect OpenRouter in n8n with the openRouterApi credential"
 	n8nNoteCodePython         = "the n8n code node runs JavaScript; port the Python source"
+	n8nDefaultApprovalMessage = "Please approve this step."
 	n8nParamConditions        = "conditions"
 	n8nParamOperation         = "operation"
 	n8nConditionTypeString    = "string"
@@ -147,15 +148,18 @@ func buildN8nListBlockNode(step BlockStep, definition definitions.BlockDefinitio
 	switch step.Node.Block {
 	case "list.limit":
 		keep := "firstItems"
-		if fromEnd, ok := step.Node.Settings["from_end"].(bool); ok && fromEnd {
+		if fromEnd, ok := settings["from_end"].(bool); ok && fromEnd {
 			keep = "lastItems"
 		}
-		params := map[string]any{"maxItems": step.Node.Settings["max"], "keep": keep}
+		params := map[string]any{"maxItems": settings["max"], "keep": keep}
 		return blockN8nNode(step, definition, n8nTypeLimit, 1, params, nil, buildmodels.N8nNodeStatusMapped, nil), nil
 	case "list.combine":
 		return blockN8nNode(step, definition, n8nTypeAggregate, 1, map[string]any{"aggregate": "aggregateAllItemData"}, nil, buildmodels.N8nNodeStatusMapped, nil), nil
 	case "fields.set":
 		fields, _ := settings["fields"].(map[string]any)
+		if len(fields) == 0 {
+			return N8nNodeOutput{}, builderrors.NewErrBlockSettingsInvalid("fields.set", "fields", "n8n needs at least one field to set")
+		}
 		return blockN8nNode(step, definition, n8nTypeSet, 3.4, n8nSetParameters(fields), nil, buildmodels.N8nNodeStatusMapped, nil), nil
 	case "list.new_only":
 		key, err := n8nFieldName(step.Node.Block, settings, "key")
@@ -179,7 +183,15 @@ func buildN8nActionBlockNode(step BlockStep, definition definitions.BlockDefinit
 		if !ok {
 			return N8nNodeOutput{}, builderrors.NewErrBlockSettingsInvalid(step.Node.Block, "channel", "n8n sends the approval email through Gmail; use an email address such as email:owner@example.com, not "+n8nJSONString(n8nSettingText(settings, "channel")))
 		}
-		params := map[string]any{n8nParamOperation: "sendAndWait", "sendTo": recipient, "subject": "Approval needed", "message": n8nSettingText(settings, "message"), "responseType": "approval", "options": map[string]any{"limitWaitTime": true}}
+		message := n8nSettingText(settings, "message")
+		if _, hasMessage := settings["message"]; hasMessage {
+			if strings.TrimSpace(message) == "" {
+				return N8nNodeOutput{}, builderrors.NewErrBlockSettingsInvalid("approval.ask", "message", "n8n needs a message for the approval email")
+			}
+		} else {
+			message = n8nDefaultApprovalMessage
+		}
+		params := map[string]any{n8nParamOperation: "sendAndWait", "sendTo": recipient, "subject": "Approval needed", "message": message, "responseType": "approval", "options": map[string]any{"limitWaitTime": true}}
 		notes := []string{n8nNoteGmailSetup, n8nNoteApprovalDifference}
 		return blockN8nNode(step, definition, n8nTypeGmail, 2.2, params, map[string]string{n8nGmailCredentialType: "forge gmail"}, buildmodels.N8nNodeStatusMapped, notes), nil
 	case "log.write":

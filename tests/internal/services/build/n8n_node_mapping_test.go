@@ -392,7 +392,7 @@ func TestN8nReportCarriesNotCarriedGuaranteesAndSecrets(t *testing.T) {
 		}
 	}
 	expectedSpecNotes := []string{
-		"Forge verification (L1-L4) covers the TypeScript target only; this n8n workflow is not verified by Forge",
+		"Forge builds this n8n workflow directly; forge simulate checks its import and test copy in the pinned n8n container; Node L1-L4 verification does not run on n8n",
 		"secret X_API_TOKEN: create an n8n credential for it; Forge writes no secret values",
 		"secret GOOGLE_SHEETS_TOKEN: create an n8n credential for it; Forge writes no secret values",
 		"no time zone in the spec or intent; n8n will use its instance time zone",
