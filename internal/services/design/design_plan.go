@@ -173,10 +173,8 @@ func checkPlanCoversRequest(plan designmodels.DesignPlan, intent *intakemodels.I
 		cleaned = append(cleaned, step)
 	}
 	result.Plan.Plan = cleaned
-	if requireApproval {
-		if problem, _ := approvalPlanProblem(cleaned, intent, requirements); problem != "" {
-			result.FailedPoints = append(result.FailedPoints, problem)
-		}
+	if problem, _ := approvalPlanProblem(cleaned, intent, requirements, requireApproval); problem != "" {
+		result.FailedPoints = append(result.FailedPoints, problem)
 	}
 	missingProblem := ""
 	missingID, missingText := "", ""
@@ -683,7 +681,7 @@ func stepIsAutomaticSending(step designmodels.DesignPlanStep) bool {
 
 // approvalPlanProblem checks approval wording against the signed autonomy level on the cleaned plan.
 func approvalPlanProblem(steps []designmodels.DesignPlanStep, intent *intakemodels.IntentContract,
-	requirements []shared.TaskCardRequirement) (string, string) {
+	requirements []shared.TaskCardRequirement, requireApproval bool) (string, string) {
 	if intent == nil || intent.Autonomy == "" {
 		return "", ""
 	}
@@ -720,7 +718,7 @@ func approvalPlanProblem(steps []designmodels.DesignPlanStep, intent *intakemode
 	if sawNegation {
 		return approvalID + ": the plan says without approval but the signed level needs a person", approvalID
 	}
-	if !sawApproval {
+	if requireApproval && !sawApproval {
 		return approvalID + ": missing approval", approvalID
 	}
 	return "", ""

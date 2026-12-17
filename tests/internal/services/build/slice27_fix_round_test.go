@@ -7,6 +7,7 @@ import (
 	"testing"
 
 	"harness_cli/internal/apperrors/builderrors"
+	"harness_cli/internal/apperrors/designerrors"
 	"harness_cli/internal/assets"
 	"harness_cli/internal/models/designmodels"
 	"harness_cli/internal/models/intakemodels"
@@ -140,5 +141,11 @@ func TestSlice27FinalCodePlanKeepsRealAutonomyForFixedValues(t *testing.T) {
 	badRaw := json.RawMessage(`{"node_id":"draft","body_ts":"export function run(i){return i}\n","prompt_md":"prompt","notes":"ok","plan":` + badSchedule + `}`)
 	if _, err := build.ParseNodeBodyOutputWithIntent(badRaw, node, intent); err == nil {
 		t.Errorf("expected wrong schedule fixed value refused for code plan")
+	}
+	if _, err := build.ParseNodeBodyOutputWithIntent(raw, node, nil); err == nil || !strings.Contains(err.Error(), "plan_missing_intent") && !strings.Contains(err.Error(), "without the signed intent") {
+		var missing *designerrors.ErrPlanMissingIntent
+		if !errors.As(err, &missing) {
+			t.Errorf("expected typed ErrPlanMissingIntent through build parser, got %v", err)
+		}
 	}
 }
