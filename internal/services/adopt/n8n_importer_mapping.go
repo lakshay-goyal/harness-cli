@@ -712,12 +712,26 @@ func (state *n8nImportState) mapMainArrow(arrow n8nImportConnection, outputCount
 		state.dropArrow(arrow, "the target node is unknown, disabled or skipped")
 		return
 	}
-	isErrorOutput := source.Node.OnError == n8nImportContinueOnError && state.roleOf(source.Node.Type) != n8nRoleBranch && outputCount >= 2 && arrow.Output == outputCount-1
+	isBranch := state.roleOf(source.Node.Type) == n8nRoleBranch
+	isErrorOutput := source.Node.OnError == n8nImportContinueOnError && isBranchErrorOutputOutput(source.Node.OnError, isBranch, outputCount, arrow.Output)
 	if isErrorOutput {
 		state.routeErrorOutput(source.ID, target.ID, arrow)
 		return
 	}
 	state.workflow.Spec.Edges = append(state.workflow.Spec.Edges, [2]string{source.ID, target.ID})
+}
+
+// isBranchErrorOutputOutput reports whether a main arrow is the node's error output. A non-branch node with
+// onError continueErrorOutput has its normal output first and the error output last (outputCount >= 2). An if node
+// (branch) has two normal outputs (true at 0, false at 1), so its error output is the fixed index 2.
+func isBranchErrorOutputOutput(onError string, isBranch bool, outputCount int, output int) bool {
+	if onError != n8nImportContinueOnError {
+		return false
+	}
+	if isBranch {
+		return outputCount >= 3 && output == 2
+	}
+	return outputCount >= 2 && output == outputCount-1
 }
 
 // routeErrorOutput sets on_fail to route(<target>) on the source node. Only the first target of the output is used.

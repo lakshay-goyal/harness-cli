@@ -371,3 +371,36 @@ func TestN8nDemoDesignCheckSpecCompilesAndDocsUpdated(t *testing.T) {
 		}
 	}
 }
+
+// n8nLegacyExistsFailingStore fails FileExists for the old one-level-deeper n8n product paths.
+type n8nLegacyExistsFailingStore struct {
+	types.FileStore
+}
+
+func (store n8nLegacyExistsFailingStore) FileExists(relativePath string) (bool, error) {
+	if strings.HasPrefix(relativePath, "exports/n8n/n8n/") {
+		return false, testutil.ErrDiskFull
+	}
+	return store.FileStore.FileExists(relativePath)
+}
+
+// F7 (slice 19 review): a FileExists error while cleaning old n8n files is a typed writing error, never swallowed.
+func TestN8nDirectBuildReturnsTypedErrorWhenLegacyFileCheckFails(t *testing.T) {
+	spec := n8nSlice19Spec()
+	fixture := newBuildServiceFixture(t, spec)
+	fixture.intentService.intent = n8nSlice19Intent("n8n")
+	fixture.projectStore = n8nLegacyExistsFailingStore{FileStore: fixture.projectStore}
+	realCompile := &n8nRealCompileService{t: t, store: fixture.projectStore, spec: spec, intent: fixture.intentService.intent, hash: nodeBodyTestSpecHash}
+	dependencies := directBuildDependencies(fixture, buildNewStrategiesWithCompile(fixture, realCompile), nil)
+	dependencies.CompileService = realCompile
+
+	_, err := directBuildRun(fixture, dependencies)
+
+	var writingError *builderrors.ErrWritingCompiledProject
+	if !errors.As(err, &writingError) {
+		t.Fatalf("expected ErrWritingCompiledProject when FileExists fails, got %v", err)
+	}
+	if !strings.Contains(err.Error(), "exports/n8n/n8n/") {
+		t.Errorf("expected the error to name the legacy path, got %v", err)
+	}
+}

@@ -999,3 +999,28 @@ func TestRunEdgeTestsFailsAnEdgeWhoseConsumerIdIsNotSafeForAFilePath(t *testing.
 	}
 	edgeAssertNoFiles(t, projectStore)
 }
+
+// F3 (slice 19 review): an n8n spec has no Node edge test files; the L2 runner never starts Node and says not checked.
+func TestRunEdgeTestsForN8nSkipsNodeAndSaysNotChecked(t *testing.T) {
+	specText := "target: {framework: n8n}\n" + edgeServiceSpecYAML("[next_post, draft]", "[draft, publish]")
+	runner := newEdgeFakeRunner()
+
+	layer, projectStore, err := edgeRunWithDefaults(t, specText, runner)
+
+	if err != nil {
+		t.Fatalf("unexpected error: %v", err)
+	}
+	if runner.CheckVersionCalls != 0 || len(runner.RunPaths) != 0 {
+		t.Errorf("n8n L2 must not check Node version or run Node edge tests: version %d runs %v", runner.CheckVersionCalls, runner.RunPaths)
+	}
+	if layer.Status == sharedmodels.CheckStatusPass {
+		t.Errorf("n8n L2 must never pass when not checked: %+v", layer)
+	}
+	notes := strings.Join(layer.Notes, " | ")
+	if !strings.Contains(notes, "not checked") || !strings.Contains(notes, "n8n") {
+		t.Errorf("n8n L2 must say not checked with a reason, got notes %v", layer.Notes)
+	}
+	if files, _ := projectStore.ListFiles("tests/edges"); len(files) != 0 {
+		t.Errorf("n8n L2 must not write Node edge test files, got %v", files)
+	}
+}

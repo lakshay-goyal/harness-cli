@@ -114,3 +114,61 @@ func TestAdoptAcceptsOlderGmailVersion(t *testing.T) {
 }
 
 var _ = intakemodels.IntentContract{}
+
+// F5 (slice 19 review): a flow.condition (if) node with on_fail route(x) writes its error target on the third main
+// output; ImportN8nWorkflow reads output index 2 of a branch node as the error route and keeps on_fail.
+func TestImportN8nWorkflowRoundtripKeepsBranchErrorRoute(t *testing.T) {
+	spec := &designmodels.WorkflowSpec{
+		Version: 1, ID: "news-email", Intent: ".forge/intent.yaml",
+		Trigger: designmodels.SpecTrigger{Type: designmodels.SpecTriggerSchedule, Cron: "0 7 * * *", Timezone: "Europe/London"},
+		Nodes: []designmodels.SpecNode{
+			{ID: "start", Kind: designmodels.NodeKindTrigger, Block: "trigger.schedule", Settings: map[string]any{"cron": "0 7 * * *", "tz": "Europe/London"}},
+			{ID: "read", Kind: designmodels.NodeKindAction, Block: "feed.read", Effects: designmodels.NodeEffectRead, Settings: map[string]any{"url": "https://news.example.com/rss"}},
+			{ID: "has_news", Kind: designmodels.NodeKindBranch, Block: "flow.condition", OnFail: "route(nothing)",
+				Settings: map[string]any{"field": "title", "exists": true, "true_node": "summarize", "false_node": "nothing"}},
+			{ID: "summarize", Kind: designmodels.NodeKindLLM, Block: "text.write", Settings: map[string]any{"prompt": "Summarise the news items.", "model": "tier:fast"}},
+			{ID: "nothing", Kind: designmodels.NodeKindAction, Block: "log.write", Effects: designmodels.NodeEffectWrite,
+				Settings: map[string]any{"message": "nothing new", "level": "info"}},
+		},
+		Edges: [][2]string{{"start", "read"}, {"read", "has_news"}, {"has_news", "summarize"}, {"has_news", "nothing"}},
+	}
+	intent := testutil.NewJobSearchIntent()
+	intent.Target = &sharedmodels.ProductTarget{Framework: "n8n", Hosting: sharedmodels.HostingN8nSelfHosted}
+	store := storage.NewMemoryFileStore()
+	target, err := n8ntarget.NewTarget(assets.N8nNodeTypesJSON, func(*designmodels.WorkflowSpec) (string, error) { return strings.Repeat("c", 64), nil })
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := target.Compile(spec, intent, store); err != nil {
+		t.Fatalf("n8n compile: %v", err)
+	}
+	workflowJSON, err := store.ReadFile("n8n/workflow.json")
+	if err != nil {
+		t.Fatal(err)
+	}
+	var catalog buildmodels.N8nNodeTypeCatalog
+	if err := json.Unmarshal(assets.N8nNodeTypesJSON, &catalog); err != nil {
+		t.Fatal(err)
+	}
+	imported, err := adopt.ImportN8nWorkflow(workflowJSON, "news-email", catalog, func(text string) string { return text })
+	if err != nil {
+		t.Fatalf("ImportN8nWorkflow: %v", err)
+	}
+	found := false
+	for _, node := range imported.Spec.Nodes {
+		if node.ID == "has_news" {
+			found = true
+			if node.OnFail != "route(nothing)" {
+				t.Errorf("branch error route was not imported as on_fail: %+v", node)
+			}
+		}
+	}
+	if !found {
+		t.Fatalf("branch node missing from imported spec: %+v", imported.Spec.Nodes)
+	}
+	for _, finding := range imported.NotImported {
+		if strings.Contains(finding.Reason, "only one error route") {
+			t.Errorf("branch error route was treated as a second error route: %+v", finding)
+		}
+	}
+}
