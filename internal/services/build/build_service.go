@@ -243,12 +243,11 @@ func (service *buildService) buildEveryNode(ctx context.Context, run *buildRun, 
 		if ctx.Err() != nil {
 			return builderrors.NewErrBuildCancelled(ctx.Err())
 		}
-		nodeError := service.buildOneNode(ctx, run, node, &result.Nodes[index])
-		service.emitBuildProgress(index+1, len(run.spec.Nodes))
-		if nodeError != nil {
+		if nodeError := service.buildOneNode(ctx, run, node, &result.Nodes[index]); nodeError != nil {
 			result.FailedNodeID = node.ID
 			return nodeError
 		}
+		service.emitBuildProgress(index+1, len(run.spec.Nodes))
 	}
 	return nil
 }

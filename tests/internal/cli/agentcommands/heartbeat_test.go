@@ -97,12 +97,20 @@ func TestChatScreenShowsTheStatusLine(t *testing.T) {
 	typeText(model, "go")
 	model.Route(types.AgentEventMessage{Event: heartbeatEvent(t, eventadapters.EventTypePhaseStarted, types.PhaseStartedData{Phase: "design"})})
 	model.Route(types.AgentEventMessage{Event: heartbeatEvent(t, eventadapters.EventTypeProgress, types.ProgressData{Label: "planning", Done: 1, Total: 1})})
-	model.Route(types.ModelCallFinishedMessage{Usage: types.SessionUsage{CostUSD: 0.11}})
 	clock.advance(12 * time.Second)
+
+	beforeUsage := model.View()
+	if !strings.Contains(beforeUsage, "total unknown") || strings.Contains(beforeUsage, "$0.00") {
+		t.Errorf("expected total unknown before the first usage, got %q", beforeUsage)
+	}
+	model.Route(types.ModelCallFinishedMessage{Usage: types.SessionUsage{CostUSD: 0.11}})
 
 	view := model.View()
 	if !strings.Contains(view, "Design      planning (12 s)      total $0.11") {
 		t.Errorf("expected the status line in the view, got %q", view)
+	}
+	if !strings.Contains(view, "(12s") {
+		t.Errorf("expected the spinner to use the injected clock at 12 s, got %q", view)
 	}
 
 	model.Route(types.ModelCallFinishedMessage{Usage: types.SessionUsage{HasUnknownCost: true}})

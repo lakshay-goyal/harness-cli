@@ -226,7 +226,8 @@ on. Every event goes through `EventLogService`, the only writer (feature 012, sl
   before the hash is taken, so it is in neither the event nor the file.
 - **Heartbeat and status line.** After 15 silent seconds the chat screen, `forge -p` and a long internal command show
   the current label and elapsed time, then every 15 seconds. No heartbeat is shown while a question waits for the
-  user. The status line shows the phase, label, elapsed seconds and total cost (`Design      planning (12 s)      total
+  user: a terminal prompt pauses the command heartbeat until the answer, and `forge login` prints no heartbeat. The
+  status line shows the phase, label, elapsed seconds and total cost (`Design      planning (12 s)      total
   $0.11`); an unknown cost says `unknown`, never `$0.00`.
 
 ### `forge exec --json`

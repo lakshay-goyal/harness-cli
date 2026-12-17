@@ -97,6 +97,8 @@ type Heartbeat interface {
 	NoteEvent(event Event)
 	// Stop ends the heartbeat; Start begins again later.
 	Stop()
+	// SetWaiting pauses the heartbeat while Forge waits for the user, and resumes the silent time afterwards.
+	SetWaiting(waiting bool)
 	// Due returns a beat when 15 silent seconds passed, and false otherwise.
 	Due() (HeartbeatBeat, bool)
 }

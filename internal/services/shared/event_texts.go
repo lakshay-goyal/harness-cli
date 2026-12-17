@@ -91,16 +91,52 @@ func (service *eventLogService) prepareLongTextData(event types.Event) (json.Raw
 	return encodedData, true
 }
 
-// deleteUntrustedTextKeys removes text_hash and text_too_long fields a sidecar must not set on its own.
+// deleteUntrustedTextKeys removes a sidecar-supplied text_hash and malformed full_text/text_too_long fields. The
+// boolean text_too_long: true marker is trusted, because a sidecar sends it when a full text was above the limit.
 func deleteUntrustedTextKeys(fields map[string]json.RawMessage) bool {
 	removed := false
-	for _, key := range []string{"text_hash", "text_too_long", "full_text"} {
+	for _, key := range []string{"text_hash", "full_text"} {
 		if _, found := fields[key]; found {
 			delete(fields, key)
 			removed = true
 		}
 	}
+	if rawTooLong, found := fields["text_too_long"]; found && strings.TrimSpace(string(rawTooLong)) != "true" {
+		delete(fields, "text_too_long")
+		removed = true
+	}
 	return removed
+}
+
+// eventTextForRedaction returns event data whose sidecar cut text is replaced by the cut of the cleaned full text.
+// It changes nothing when the event has no full_text field.
+func eventTextForRedaction(redactor types.EventRedactor, event types.Event) []byte {
+	if event.Type != eventadapters.EventTypeAssistantText && event.Type != eventadapters.EventTypeToolResult {
+		return removeNonSavedText(event.Data)
+	}
+	var fields map[string]json.RawMessage
+	if json.Unmarshal(event.Data, &fields) != nil {
+		return removeNonSavedText(event.Data)
+	}
+	rawFullText, hasFullText := fields["full_text"]
+	if !hasFullText {
+		return removeNonSavedText(event.Data)
+	}
+	delete(fields, "full_text")
+	delete(fields, "text_hash")
+	if rawTooLong, found := fields["text_too_long"]; found && strings.TrimSpace(string(rawTooLong)) != "true" {
+		delete(fields, "text_too_long")
+	}
+	var fullText string
+	if json.Unmarshal(rawFullText, &fullText) == nil {
+		cutText, _ := json.Marshal(cutEventText(redactor.RedactText(fullText)))
+		fields["text"] = cutText
+	}
+	encoded, err := json.Marshal(fields)
+	if err != nil {
+		return removeNonSavedText(event.Data)
+	}
+	return removeNonSavedText(encoded)
 }
 
 // removeNonSavedText drops thinking text and the raw full_text field from event data before it is stored or shown.
