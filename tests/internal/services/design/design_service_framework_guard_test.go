@@ -118,3 +118,21 @@ func TestADesignWithoutAnAIStepIsFineForTheOtherFrameworks(t *testing.T) {
 		})
 	}
 }
+
+// D91, D102: a pick of a design phase that is already running is a continuation, so it saves no second start check.
+func TestPickVariantOnARunningDesignSavesNoSecondStartCheck(t *testing.T) {
+	harness := newDesignTestHarness(t)
+	designSaveThreeVariants(t, harness)
+	harness.phaseService.designRunning = true
+	changeService := &testutil.FakeFrameworkChangeService{}
+	harness.frameworkChangeService = changeService
+
+	requireNoError(t, harness.newService().PickVariant(designmodels.VariantLetterB), "PickVariant")
+
+	if want := []string{"design end"}; !reflect.DeepEqual(changeService.GuardCalls, want) {
+		t.Errorf("guard calls = %v, want %v", changeService.GuardCalls, want)
+	}
+	if want := []string{"design"}; !reflect.DeepEqual(changeService.ContinueCalls, want) {
+		t.Errorf("continue calls = %v, want %v", changeService.ContinueCalls, want)
+	}
+}

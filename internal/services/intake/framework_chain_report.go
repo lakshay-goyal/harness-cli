@@ -47,20 +47,17 @@ func (service *frameworkChangeService) FrameworkChain() (FrameworkChainReport, e
 	if err != nil {
 		return FrameworkChainReport{}, err
 	}
-	framework, err := FrameworkOf(intent)
-	if err != nil {
-		return FrameworkChainReport{}, err
-	}
-	// 2. The saved events say how every stage ended.
+	// 2. The saved events say how every stage ended. Without a signed contract every stage is missing.
 	checks, err := service.loadSavedChecks()
 	if err != nil {
 		return FrameworkChainReport{}, err
 	}
-	// 3. A contract that a person signed again for another framework has no check of its own signing. Every stage
-	//    compares the signature, so the contract is proven here as well.
-	if !hasSavedCheck(checks, FrameworkStageSign, framework) && service.guardSignatureStillMatches(intent) == nil {
-		checks = append(checks, types.FrameworkCheckData{Stage: FrameworkStageSign, Moment: FrameworkCheckEnd, Expected: framework,
-			Found: framework, Source: frameworkSourceIntent, Result: frameworkResultOK})
+	if intent == nil {
+		return BuildFrameworkChain("", nil, checks), nil
+	}
+	framework, err := FrameworkOf(intent)
+	if err != nil {
+		return FrameworkChainReport{}, err
 	}
 	return BuildFrameworkChain(framework, chainStagesOf(checks, framework), checks), nil
 }

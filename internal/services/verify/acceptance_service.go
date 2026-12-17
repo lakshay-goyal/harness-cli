@@ -295,11 +295,9 @@ func (service *acceptanceService) guardAcceptance(ctx context.Context, moment st
 	return intake.GuardStage(ctx, service.frameworkChangeService, nil, intake.FrameworkStageAcceptance, moment)
 }
 
-// guardAcceptanceEnd checks the framework when the user accepted the outputs. A "no" completes nothing.
-func (service *acceptanceService) guardAcceptanceEnd(ctx context.Context, decision string) error {
-	if decision != sharedmodels.ConfirmAnswerYes {
-		return nil
-	}
+// guardAcceptanceEnd checks the framework at the end of the acceptance for both decisions: a rejection is also a
+// finished stage and must not mark or block anything for another product.
+func (service *acceptanceService) guardAcceptanceEnd(ctx context.Context) error {
 	return service.guardAcceptance(ctx, intake.FrameworkCheckEnd)
 }
 
@@ -443,8 +441,13 @@ func (service *acceptanceService) saveLabels(runID string, session int, labels [
 
 // recordDecision records the gate, then completes the simulate phase (yes) or blocks it (no).
 func (service *acceptanceService) recordDecision(ctx context.Context, result verifymodels.AcceptanceResult, decision string) (verifymodels.AcceptanceResult, error) {
-	if err := service.guardAcceptanceEnd(ctx, decision); err != nil {
+	if err := service.guardAcceptanceEnd(ctx); err != nil {
 		return verifymodels.AcceptanceResult{}, err
+	}
+	if decision != sharedmodels.ConfirmAnswerYes {
+		if err := intake.GuardStage(ctx, service.frameworkChangeService, nil, intake.FrameworkStageSimulate, intake.FrameworkCheckEnd); err != nil {
+			return verifymodels.AcceptanceResult{}, err
+		}
 	}
 	totalCount := result.PassedCount + result.FailedCount
 	gateDecision := sharedmodels.GateDecisionRejected

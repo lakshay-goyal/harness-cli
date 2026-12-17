@@ -152,3 +152,31 @@ func TestAFullVerifyThatFailsStillSavesItsEndCheck(t *testing.T) {
 		t.Errorf("guard calls = %v, want a verify end check", changeService.GuardCalls)
 	}
 }
+
+// S01-139: a rejected acceptance is a finished stage too: it checks acceptance end and simulate end before blocking.
+func TestARejectedAcceptanceIsCheckedAtItsEnd(t *testing.T) {
+	setup := newAcceptanceSetup(t)
+	setup.prompter.answers = map[string]string{"acceptance.decision": "no"}
+	setup.frameworkChangeService = &testutil.FakeFrameworkChangeService{GuardErrors: map[string]error{"acceptance end": guardMismatch}}
+	setup.rebuildService()
+
+	_, err := setup.collect(acceptanceTestRunID)
+
+	if !errors.Is(err, guardMismatch) || len(setup.phase.gates) != 0 || len(setup.phase.blockReasons) != 0 {
+		t.Errorf("err = %v, gates = %+v, blocks = %v; want the mismatch before the gate and block", err, setup.phase.gates, setup.phase.blockReasons)
+	}
+}
+
+// S01-139: a rejected acceptance checks the simulate end before it blocks the phase.
+func TestARejectedAcceptanceChecksSimulateEndBeforeBlocking(t *testing.T) {
+	setup := newAcceptanceSetup(t)
+	setup.prompter.answers = map[string]string{"acceptance.decision": "no"}
+	setup.frameworkChangeService = &testutil.FakeFrameworkChangeService{GuardErrors: map[string]error{"simulate end": guardMismatch}}
+	setup.rebuildService()
+
+	_, err := setup.collect(acceptanceTestRunID)
+
+	if !errors.Is(err, guardMismatch) || len(setup.phase.blockReasons) != 0 {
+		t.Errorf("err = %v, blocks = %v; want the mismatch before BlockPhase", err, setup.phase.blockReasons)
+	}
+}

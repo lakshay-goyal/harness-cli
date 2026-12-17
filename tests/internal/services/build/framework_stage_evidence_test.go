@@ -243,3 +243,60 @@ func TestARunOfADeploymentWithoutASpecHashContinuesWithAWarning(t *testing.T) {
 		t.Errorf("warnings = %v, want one for the missing hash", batch.Warnings)
 	}
 }
+
+// m3: a missing required evidence dependency is a not-proven problem, never a silent pass.
+func TestMissingEvidenceDependenciesAreNotProof(t *testing.T) {
+	store := storage.NewMemoryFileStore()
+	source := compiletarget.NewFrameworkEvidenceSource(compiletarget.FrameworkEvidenceDependencies{
+		ProjectStore:         store,
+		SignedFramework:      func() (string, error) { return "crewai", nil },
+		SpecHash:             func() (string, error) { return typeScriptTargetTestHash, nil },
+		DeploymentRepository: &fakeDeploymentRepository{},
+	})
+	for _, testCase := range []struct{ stage, moment string }{
+		{"research", intake.FrameworkCheckEnd},
+		{"design", intake.FrameworkCheckEnd},
+	} {
+		t.Run(testCase.stage, func(t *testing.T) {
+			batch := collect(t, source, testCase.stage, testCase.moment)
+			if len(batch.Evidence) == 0 {
+				t.Fatal("no evidence for the missing dependency")
+			}
+			requireErrorNaming(t, intake.CheckFrameworkMatch(signedIntentFor("crewai"), batch.Evidence), "framework_not_proven", "not wired")
+		})
+	}
+}
+
+// m4: report evidence includes the design build check and the build compile target.
+func TestTheReportEvidenceIncludesTheDesignCheckAndTheCompileTarget(t *testing.T) {
+	project := newStageEvidence(t)
+	target := signedTarget("crewai")
+	project.saveResearch(t, target, target, target)
+	product := compileFrameworkProduct(t, "crewai")
+	source := compiletarget.NewFrameworkEvidenceSource(compiletarget.FrameworkEvidenceDependencies{
+		ProjectStore:            product.store,
+		SignedFramework:         func() (string, error) { return "crewai", nil },
+		SpecHash:                func() (string, error) { return typeScriptTargetTestHash, nil },
+		DeploymentRepository:    &fakeDeploymentRepository{},
+		IntentRepository:        intakerepositories.NewIntentRepository(project.store),
+		SpecRepository:          designrepositories.NewSpecRepository(project.store),
+		ResearchRepository:      researchrepositories.NewResearchRepository(project.store),
+		FacetProgressRepository: researchrepositories.NewFacetProgressRepository(project.store),
+		CompileTargetNames:      func() []string { return project.compileTargets },
+		SpecBuildChecker:        func() types.SpecBuildChecker { return project },
+	})
+
+	batch := collect(t, source, "report", intake.FrameworkCheckStart)
+
+	requireEvidenceNames(t, batch, "crewai")
+	sources := []string{}
+	for _, evidence := range batch.Evidence {
+		sources = append(sources, evidence.Source)
+	}
+	joined := strings.Join(sources, "\n")
+	for _, want := range []string{"the build check of spec.yaml", "the compile target"} {
+		if !strings.Contains(joined, want) {
+			t.Errorf("sources = %q, want %q", joined, want)
+		}
+	}
+}

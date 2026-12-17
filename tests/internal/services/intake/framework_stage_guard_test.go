@@ -591,3 +591,18 @@ func TestARunWithoutAReadableContractStopsWhenTheProductDisagreesWithTheDeployme
 		t.Errorf("err = %v, want framework_mismatch", err)
 	}
 }
+
+// S01-138, D120: a report start without a signed contract is not proven and still saves its event (one per call).
+func TestReportStartWithoutASignedContractSavesANotProvenEvent(t *testing.T) {
+	harness := newTestIntakeService(t, intakeTestOptions{withConfig: true})
+	changeService, _ := newGuardedChangeService(harness, &forcedEvidenceSource{}, harness.sink)
+
+	err := changeService.GuardFrameworkMatches(context.Background(), nil, "report", intake.FrameworkCheckStart)
+
+	requireNoError(t, err, "report start without a signed contract")
+	checks := frameworkChecks(t, harness.sink.Events)
+	if len(checks) != 1 || checks[0].Stage != "report" || checks[0].Moment != intake.FrameworkCheckStart ||
+		checks[0].Result != "not_proven" || checks[0].Source != "intent.yaml" {
+		t.Errorf("events = %+v, want one not_proven report start event from intent.yaml", checks)
+	}
+}

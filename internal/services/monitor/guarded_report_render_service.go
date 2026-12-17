@@ -42,9 +42,10 @@ func (service *guardedReportRenderService) RenderReportFile(options types.Report
 		return rendered, nil
 	}
 	chain, err := chainSource.FrameworkChain()
-	if err == nil {
-		rendered.FrameworkChain = chain.Text
-		rendered.FrameworkProven = chain.IsDone
+	if err != nil {
+		return types.RenderedReportFile{}, err
 	}
+	rendered.FrameworkChain = chain.Text
+	rendered.FrameworkProven = chain.IsDone
 	return rendered, nil
 }

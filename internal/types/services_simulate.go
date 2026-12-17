@@ -42,12 +42,13 @@ type SimulationService interface {
 
 // SimulationDependencies are the services, repository and adapter the simulation service calls.
 type SimulationDependencies struct {
-	PhaseService         PhaseService
-	SpecService          SpecService
-	IntentService        IntentService
-	SimulationRepository SimulationRepository
-	NodeRunner           NodeRunner
-	SecretEnvFileService SecretEnvFileService // feature 006; the harness gets the filled .env values; nil skips
+	PhaseService           PhaseService
+	SpecService            SpecService
+	IntentService          IntentService
+	SimulationRepository   SimulationRepository
+	NodeRunner             NodeRunner
+	SecretEnvFileService   SecretEnvFileService
+	FrameworkChangeService FrameworkChangeService // required: nil makes every check an error
 }
 
 // LedgerRule is one recognised clause of a ledger assertion.
