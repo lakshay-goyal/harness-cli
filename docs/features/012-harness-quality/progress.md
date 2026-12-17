@@ -100,3 +100,4 @@ Live spend running total: see the last line that says `live spend`.
 - 2026-12-17 · coordinator · slice 11 · brief written (D116), in three parts; starts after slice 2a is merged
 - 2026-12-17 · coordinator · slice 14 · brief written, started as 14a in parallel (D117): red tests first
 - 2026-12-17 · coordinator · slice 14a · red tests at 88bfb006: 59 shared cases for both runtimes (50 fail in each, 9 guard cases pass), 12 Go tests; three old expectations changed as the brief demands; open points settled (D118); implementation started
+- 2026-12-17 · coordinator · slice 6 · third validation at 17c32e86: N1 to N5 closed, 0 blockers, 0 majors, 5 minors; 26 ledger ids pass, S01-104, 106 and 119 belong to later slices; fixes of D115 and D119 sent to its agent. The validators could not delete their scratch folders validate-06 (4.2 GB) and validate-06c (7.8 GB): blocked by a hook, left for the owner
