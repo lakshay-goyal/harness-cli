@@ -464,15 +464,28 @@ func findUnknownEdgeNodes(spec *designmodels.WorkflowSpec) []types.UnsupportedSp
 // findRepeatedNodeIDs lists every node whose id an earlier node already has: such a design has no run order.
 func findRepeatedNodeIDs(spec *designmodels.WorkflowSpec) []types.UnsupportedSpecPart {
 	parts := []types.UnsupportedSpecPart{}
-	seenNodeIDs := map[string]bool{}
+	repeatedIndexes := RepeatedNodeIndexes(spec.Nodes)
 	for nodeIndex, node := range spec.Nodes {
-		if seenNodeIDs[node.ID] {
+		if repeatedIndexes[nodeIndex] {
 			refusal := builderrors.NewErrCompileSpecUnsupported(node.ID, "id", unsupportedRepeatedNodeIDReason)
 			parts = AppendRefusal(parts, NodePath(nodeIndex)+".id", refusal)
 		}
-		seenNodeIDs[node.ID] = true
 	}
 	return parts
+}
+
+// RepeatedNodeIndexes returns the index of every node whose id an earlier node already has. It is the one copy of this
+// rule: the targets and the design rules both call it.
+func RepeatedNodeIndexes(nodes []designmodels.SpecNode) map[int]bool {
+	repeatedIndexes := map[int]bool{}
+	seenNodeIDs := map[string]bool{}
+	for nodeIndex, node := range nodes {
+		if seenNodeIDs[node.ID] {
+			repeatedIndexes[nodeIndex] = true
+		}
+		seenNodeIDs[node.ID] = true
+	}
+	return repeatedIndexes
 }
 
 // firstReadyNodeIndex returns the index of the first unplaced node with no incoming edge left, or -1.
@@ -499,11 +512,18 @@ func unplacedNodeList(nodes []designmodels.SpecNode, placed map[string]bool) str
 // CheckOnFailForm refuses an on_fail text that is not blank, stop or route(<id>). No generated project can act on free
 // text, so without this check the instruction would be dropped and nobody would know.
 func CheckOnFailForm(node designmodels.SpecNode) error {
-	onFail := strings.TrimSpace(node.OnFail)
-	if _, isRoute := OnFailRouteTarget(onFail); onFail == "" || onFail == OnFailStop || isRoute {
+	if HasKnownOnFailForm(node.OnFail) {
 		return nil
 	}
 	return builderrors.NewErrCompileSpecUnsupported(node.ID, onFailField, unsupportedOnFailReason)
+}
+
+// HasKnownOnFailForm reports whether an on_fail text is blank, stop or route(<id>) after trimming. It is the one copy of
+// this rule: the targets and the design rules both call it.
+func HasKnownOnFailForm(onFail string) bool {
+	trimmedText := strings.TrimSpace(onFail)
+	_, isRoute := OnFailRouteTarget(trimmedText)
+	return trimmedText == "" || trimmedText == OnFailStop || isRoute
 }
 
 // checkOnFail accepts a blank on_fail, stop, or route(<id>) where <id> is a direct successor of the check.
@@ -520,12 +540,18 @@ func checkOnFail(spec *designmodels.WorkflowSpec, node designmodels.SpecNode) er
 
 // OnFailRouteTarget returns the node id of an on_fail text route(<id>); false means the text is not a route.
 func OnFailRouteTarget(onFail string) (string, bool) {
+	routeTarget, hasRouteShape := OnFailRouteText(onFail)
+	return routeTarget, hasRouteShape && strings.TrimSpace(routeTarget) != ""
+}
+
+// OnFailRouteText returns what stands between the brackets of an on_fail text route(<...>), after trimming the text.
+// It is true for route() too, so a caller can tell "a route with no target" from "not a route".
+func OnFailRouteText(onFail string) (string, bool) {
 	trimmedText := strings.TrimSpace(onFail)
 	if !strings.HasPrefix(trimmedText, onFailRoutePrefix) || !strings.HasSuffix(trimmedText, onFailRouteSuffix) {
 		return "", false
 	}
-	routeTarget := strings.TrimSuffix(strings.TrimPrefix(trimmedText, onFailRoutePrefix), onFailRouteSuffix)
-	return routeTarget, strings.TrimSpace(routeTarget) != ""
+	return strings.TrimSuffix(strings.TrimPrefix(trimmedText, onFailRoutePrefix), onFailRouteSuffix), true
 }
 
 // isDirectSuccessor reports whether an edge goes from one node straight to the other.

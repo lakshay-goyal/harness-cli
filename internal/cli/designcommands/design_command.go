@@ -159,6 +159,9 @@ func printDesignResultText(output io.Writer, resultDTO designdtos.DesignResultDT
 	fmt.Fprintf(output, "design · %d variants · run %s\n", len(resultDTO.Variants), resultDTO.DesignRunID)
 	for _, summary := range resultDTO.Variants {
 		fmt.Fprintf(output, "  %s %-12s %s\n", summary.Letter, summary.Style, designmappers.ToVariantLineText(summary))
+		if summary.SchemaNote != "" {
+			fmt.Fprintf(output, "    %s\n", summary.SchemaNote)
+		}
 	}
 	if resultDTO.Recommended != "" {
 		fmt.Fprintf(output, "recommended: %s\n", resultDTO.Recommended)

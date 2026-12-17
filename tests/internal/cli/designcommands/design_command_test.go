@@ -181,6 +181,24 @@ func TestDesignCommandPrintsTheVariantTableAndThePick(t *testing.T) {
 	}
 }
 
+// 012 slice 8 review F07: the schema rename line is printed once, on its own line under the variant it belongs to.
+func TestDesignCommandPrintsTheSchemaRenameLineOnceOnItsOwnLine(t *testing.T) {
+	outcome := designCommandPickedOutcome()
+	outcome.Variants[1].SchemaNote = "Schema names corrected: digest is now Digest."
+	designService := &designCommandFakeService{outcome: outcome}
+
+	result := clitest.RunCommand(t, designcommands.NewDesignCommand(designService), "")
+
+	renameLine := "Schema names corrected: digest is now Digest."
+	if strings.Count(result.Stdout, renameLine) != 1 {
+		t.Fatalf("expected the rename line once, got:\n%s", result.Stdout)
+	}
+	expectedRow := "review fix (1 major)\n    " + renameLine + "\n  c autonomous"
+	if !strings.Contains(result.Stdout, expectedRow) {
+		t.Errorf("expected the rename line on its own line under variant b, got:\n%s", result.Stdout)
+	}
+}
+
 // T41 (R24, §4.9, E42, edge case E-55): --no-pick gives no prompter, --answers the answer file one, otherwise the terminal one.
 func TestDesignCommandChoosesThePrompterFromFlags(t *testing.T) {
 	t.Run("no pick", func(t *testing.T) {
