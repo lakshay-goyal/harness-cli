@@ -117,6 +117,22 @@ func (e *ErrSignedTargetMissing) Error() string {
 func (e *ErrSignedTargetMissing) ExitCode() int     { return ExitCodeCheckFailed }
 func (e *ErrSignedTargetMissing) ErrorCode() string { return frameworkMismatchCode }
 
+// ErrFrameworkCheckMissing means a service was built without the framework check, so nothing would notice a changed
+// framework. It is a wiring bug.
+type ErrFrameworkCheckMissing struct{}
+
+// NewErrFrameworkCheckMissing creates an ErrFrameworkCheckMissing.
+func NewErrFrameworkCheckMissing() error {
+	return &ErrFrameworkCheckMissing{}
+}
+
+func (e *ErrFrameworkCheckMissing) Error() string {
+	return "the framework check is not wired into this service, so nothing was done; this is a bug in Forge"
+}
+
+func (e *ErrFrameworkCheckMissing) ExitCode() int     { return ExitCodeInternalError }
+func (e *ErrFrameworkCheckMissing) ErrorCode() string { return "framework_check_missing" }
+
 // ErrSpecTargetMismatch means .forge/spec.yaml names another target than the signed intent.yaml, usually after a hand
 // edit. A nil target means the file names none.
 type ErrSpecTargetMismatch struct {

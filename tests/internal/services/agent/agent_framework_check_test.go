@@ -2,6 +2,7 @@ package agent_test
 
 import (
 	"context"
+	"errors"
 	"strings"
 	"testing"
 
@@ -227,5 +228,42 @@ func TestProjectStatusShowsAStoppedScheduledRun(t *testing.T) {
 	}
 	if strings.Contains(succeeded, "stopped_run") {
 		t.Errorf("status = %s, want no stopped run", succeeded)
+	}
+}
+
+// brokenRunQueryService cannot read the run index.
+type brokenRunQueryService struct{ types.RunQueryService }
+
+func (brokenRunQueryService) ListRuns(int) ([]deploymodels.RunIndexEntry, error) {
+	return nil, errors.New("deploy/runs.jsonl line 7 is cut off")
+}
+
+// F03: one torn line of the run index never hides the project's status from the agent; the status says the runs
+// could not be read.
+func TestProjectStatusSaysThatTheRunsCannotBeRead(t *testing.T) {
+	toolbox := agent.NewToolbox(types.ToolboxDependencies{PhaseService: runningPhaseService{}, RunQueryService: brokenRunQueryService{}, Logger: testutil.DiscardLogger()},
+		types.ToolboxSettings{ProjectDirectory: t.TempDir()})
+
+	result := toolbox.Run(context.Background(), types.ToolCall{ID: "call", Name: "project_status"}, nil)
+
+	if result.IsError || !strings.Contains(result.Text, "post to X") || !strings.Contains(result.Text, "runs_error") || !strings.Contains(result.Text, "line 7 is cut off") {
+		t.Errorf("result = %+v, want the status and runs_error", result)
+	}
+}
+
+// D62, D63: project_status carries the framework notice when config.json disagrees, and nothing when it agrees.
+func TestProjectStatusCarriesTheFrameworkNoticeOnlyWhenConfigDisagrees(t *testing.T) {
+	statusOf := func(notice string) string {
+		changeService := &testutil.FakeFrameworkChangeService{Notice: notice}
+		toolbox := agent.NewToolbox(types.ToolboxDependencies{PhaseService: runningPhaseService{}, FrameworkChangeService: changeService, Logger: testutil.DiscardLogger()},
+			types.ToolboxSettings{ProjectDirectory: t.TempDir()})
+		return toolbox.Run(context.Background(), types.ToolCall{ID: "call", Name: "project_status"}, nil).Text
+	}
+
+	if disagreeing := statusOf("Framework  typescript (signed) · config.json says python"); !strings.Contains(disagreeing, "framework_notice") || !strings.Contains(disagreeing, "config.json says python") {
+		t.Errorf("status = %s, want framework_notice", disagreeing)
+	}
+	if agreeing := statusOf(""); strings.Contains(agreeing, "framework_notice") {
+		t.Errorf("status = %s, want no framework_notice", agreeing)
 	}
 }
