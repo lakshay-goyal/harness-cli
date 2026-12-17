@@ -440,3 +440,21 @@ func deployHashPrefix(hash string) string {
 	}
 	return hash[:deployHashPrefixLength]
 }
+
+// ErrN8nRunsInN8n means an n8n workflow is not deployed to the local scheduler: the user imports workflow.json
+// into n8n and activates it there.
+type ErrN8nRunsInN8n struct {
+	Entry string
+}
+
+// NewErrN8nRunsInN8n creates an ErrN8nRunsInN8n.
+func NewErrN8nRunsInN8n() error {
+	return &ErrN8nRunsInN8n{Entry: "exports/n8n/workflow.json"}
+}
+
+func (e *ErrN8nRunsInN8n) Error() string {
+	return "n8n workflows run inside n8n, not on this computer's scheduler; import " + e.Entry + " into n8n and activate it there"
+}
+
+func (e *ErrN8nRunsInN8n) ExitCode() int     { return sharederrors.ExitCodeInvalidInput }
+func (e *ErrN8nRunsInN8n) ErrorCode() string { return "n8n_runs_in_n8n" }

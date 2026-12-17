@@ -214,10 +214,10 @@ func TestCheckSpecReportsEveryProblemOfTheN8nTargetInAFixedOrder(t *testing.T) {
 
 	problems := target.CheckSpec(spec, testutil.NewXPostingIntent())
 
-	// 012 slice 14a (D45, D117): the map node keeps a route on_fail, and n8n now warns about a route on a step that
-	// is not a check. The warning comes right after that node's kind problem.
-	if !reflect.DeepEqual(oneCheckPaths(problems), []string{"trigger.type", "nodes[2].kind", "nodes[2].on_fail", "nodes[3].kind"}) {
-		t.Fatalf("expected four problems, trigger first and then nodes in order, got %+v", problems)
+	// 012 slice 19: n8n wires route(x) through the node error output, so the map node's on_fail route is not a
+	// problem any more; the three real problems stay in fixed order.
+	if !reflect.DeepEqual(oneCheckPaths(problems), []string{"trigger.type", "nodes[2].kind", "nodes[3].kind"}) {
+		t.Fatalf("expected three problems, trigger first and then nodes in order, got %+v", problems)
 	}
 	if !reflect.DeepEqual(problems, target.CheckSpec(spec, testutil.NewXPostingIntent())) {
 		t.Errorf("a second call must give the same problems in the same order")
@@ -453,9 +453,8 @@ func TestN8nCheckSpecRefusesAnOnFailTextItWouldDrop(t *testing.T) {
 	}{
 		{onFail: "", expectedPaths: []string{}},
 		{onFail: "stop", expectedPaths: []string{}},
-		// 012 slice 14a (D45, D117): n8n does not wire a route yet, so a route on the llm step (nodes[1]) is now a
-		// warning that names the step. Before: no problem at all. The route of the check (nodes[2]) stays silent.
-		{onFail: "route(approve)", expectedPaths: []string{"nodes[1].on_fail"}},
+		// 012 slice 19: n8n wires route(x) on every step through the error output, so routes stay silent.
+		{onFail: "route(approve)", expectedPaths: []string{}},
 		{onFail: "tell the owner", expectedPaths: []string{"nodes[1].on_fail", "nodes[2].on_fail"}},
 		{onFail: "route()", expectedPaths: []string{"nodes[1].on_fail", "nodes[2].on_fail"}},
 	}

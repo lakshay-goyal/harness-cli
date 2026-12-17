@@ -131,7 +131,6 @@ func TestStartRunStartsThePickedFrameworksProject(t *testing.T) {
 		wantArguments []string
 	}{
 		{name: "typescript", framework: "", wantDirectory: deployTestProjectDirectory, wantArguments: []string{"src/main.ts", "--run-once", "--run-id", deployMondayRunID}},
-		{name: "n8n runs the verified project", framework: "n8n", wantDirectory: deployTestProjectDirectory, wantArguments: []string{"src/main.ts", "--run-once", "--run-id", deployMondayRunID}},
 		{name: "agent sdk", framework: "agent-sdk", wantDirectory: deployTestProjectDirectory + "/exports/agent-sdk", wantArguments: []string{"src/main.ts", "--run-once", "--run-id", deployMondayRunID}},
 		{name: "python", framework: "python", wantPython: true, wantDirectory: deployTestProjectDirectory + "/exports/python", wantArguments: []string{"main.py", "--run-once", "--run-id", deployMondayRunID}},
 		{name: "crewai", framework: "crewai", wantPython: true, wantDirectory: deployTestProjectDirectory + "/exports/crewai", wantArguments: []string{"main.py", "--run-once", "--run-id", deployMondayRunID}},
@@ -235,8 +234,9 @@ func TestStartRunRefusesAnUnknownFrameworkWithoutFallingBackToTypeScript(t *test
 	}
 }
 
-// F7: legacy n8n live runs start node src/main.ts, so deploy requires that file until slice 19.
-func TestDeployRefusesLegacyN8nWithoutCompiledProject(t *testing.T) {
+// Slice 19 (S01-113): deploying n8n no longer starts the TypeScript project: n8n runs inside n8n after the user
+// activates it, so local deploy refuses with its typed error and installs nothing.
+func TestDeployOfN8nRefusesLocalSchedulerAndNeedsNoTypeScriptProject(t *testing.T) {
 	fixture := newDeployServiceFixture(t)
 	deployPickFramework(t, fixture, "n8n", "workflow.json")
 	if err := fixture.projectStore.DeleteFile(verifymodels.CompiledEntryFile); err != nil {
@@ -246,10 +246,30 @@ func TestDeployRefusesLegacyN8nWithoutCompiledProject(t *testing.T) {
 
 	_, err := deployService.Deploy(context.Background(), deploymodels.DeployTargetLocalCron)
 
-	var compiledError *deployerrors.ErrCompiledWorkflowNotFound
-	if !errors.As(err, &compiledError) {
-		t.Fatalf("expected ErrCompiledWorkflowNotFound for legacy n8n, got %v", err)
+	var n8nError *deployerrors.ErrN8nRunsInN8n
+	if !errors.As(err, &n8nError) {
+		t.Fatalf("expected ErrN8nRunsInN8n, got %v", err)
 	}
-	deployRequireExitCode(t, err, sharederrors.ExitCodeNotFound)
+	deployRequireExitCode(t, err, sharederrors.ExitCodeInvalidInput)
 	deployRequireNothingInstalled(t, fixture)
+}
+
+// Slice 19: an old n8n deployment does not start node src/main.ts either.
+func TestStartRunOfN8nRefusesToStartTypeScript(t *testing.T) {
+	fixture := newDeployServiceFixture(t)
+	deployment := fixture.canaryDeployment(t)
+	deployment.Framework = "n8n"
+	fixture.writeDeployment(t, deployment)
+	fixture.clock.now = deployTestMonday
+	deployService := fixture.build()
+
+	_, err := deployService.StartRun(context.Background(), true)
+
+	var n8nError *deployerrors.ErrN8nRunsInN8n
+	if !errors.As(err, &n8nError) {
+		t.Fatalf("expected ErrN8nRunsInN8n, got %v", err)
+	}
+	if len(fixture.nodeRunner.requests) != 0 || len(fixture.pythonRunner.requests) != 0 {
+		t.Errorf("expected no program started for n8n, got %d node and %d python requests", len(fixture.nodeRunner.requests), len(fixture.pythonRunner.requests))
+	}
 }

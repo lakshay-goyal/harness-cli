@@ -1,0 +1,285 @@
+package n8n
+
+import (
+	"encoding/json"
+	"fmt"
+	"sort"
+	"strings"
+
+	"harness_cli/internal/apperrors/builderrors"
+	"harness_cli/internal/models/buildmodels"
+)
+
+// N8nTestCopyOptions are the only values a test copy replaces in workflow.mock.json (S02 step 7): the feed
+// address, the AI answer, the approval and the send. Every other node, connection and setting stays unchanged.
+type N8nTestCopyOptions struct {
+	FeedURL        string
+	AIAnswer       string
+	Approval       string // approved | rejected | timed_out
+	SendRefused    bool
+	FailureMessage string
+}
+
+// Test copy defaults.
+const (
+	N8nTestCopyDefaultFeedURL = "https://example.com/feed.xml"
+	N8nTestCopyApproved       = "approved"
+	N8nTestCopyRejected       = "rejected"
+	N8nTestCopyTimedOut       = "timed_out"
+)
+
+// FindEmptySettings lists every node parameter that is empty (an empty string, nil or an empty list) as
+// `node <name> parameter <path> is empty`. A finished n8n product must have none.
+func FindEmptySettings(workflow buildmodels.N8nWorkflow) []string {
+	problems := []string{}
+	for _, node := range workflow.Nodes {
+		for _, path := range findEmptyPaths(node.Parameters, "") {
+			problems = append(problems, fmt.Sprintf("node %q parameter %s is empty", node.Name, path))
+		}
+	}
+	return problems
+}
+
+// findEmptyPaths walks one parameters tree in sorted key order and returns the paths of empty values.
+func findEmptyPaths(value any, path string) []string {
+	switch typed := value.(type) {
+	case string:
+		if strings.TrimSpace(typed) == "" {
+			return []string{path}
+		}
+		return nil
+	case nil:
+		if path != "" {
+			return []string{path}
+		}
+		return nil
+	case []any:
+		problems := []string{}
+		for index, item := range typed {
+			problems = append(problems, findEmptyPaths(item, fmt.Sprintf("%s[%d]", path, index))...)
+		}
+		return problems
+	case map[string]any:
+		keys := make([]string, 0, len(typed))
+		for key := range typed {
+			keys = append(keys, key)
+		}
+		sort.Strings(keys)
+		problems := []string{}
+		for _, key := range keys {
+			childPath := key
+			if path != "" {
+				childPath = path + "." + key
+			}
+			problems = append(problems, findEmptyPaths(typed[key], childPath)...)
+		}
+		return problems
+	}
+	return nil
+}
+
+// FindNeedsSetup returns the node ids whose compile report entry still says needs_setup. A finished product has none.
+func FindNeedsSetup(report buildmodels.N8nCompileReport) []string {
+	ids := []string{}
+	for _, node := range report.Nodes {
+		if node.Status == buildmodels.N8nNodeStatusNeedsSetup {
+			ids = append(ids, node.NodeID)
+		}
+	}
+	return ids
+}
+
+// FindPlaceholders lists nodes whose parameters still hold Forge placeholder text (for example an unwritten prompt).
+func FindPlaceholders(workflow buildmodels.N8nWorkflow) []string {
+	problems := []string{}
+	for _, node := range workflow.Nodes {
+		for _, path := range findPlaceholderPaths(node.Parameters, "") {
+			problems = append(problems, fmt.Sprintf("node %q parameter %s holds a placeholder", node.Name, path))
+		}
+	}
+	return problems
+}
+
+// findPlaceholderPaths walks one parameters tree for placeholder text.
+func findPlaceholderPaths(value any, path string) []string {
+	switch typed := value.(type) {
+	case string:
+		lowered := strings.ToLower(typed)
+		if strings.Contains(lowered, "placeholder") || strings.Contains(typed, "Use the Forge prompt ") ||
+			strings.Contains(lowered, "todo") || strings.Contains(lowered, "changeme") {
+			return []string{path}
+		}
+		return nil
+	case map[string]any:
+		keys := make([]string, 0, len(typed))
+		for key := range typed {
+			keys = append(keys, key)
+		}
+		sort.Strings(keys)
+		problems := []string{}
+		for _, key := range keys {
+			childPath := key
+			if path != "" {
+				childPath = path + "." + key
+			}
+			problems = append(problems, findPlaceholderPaths(typed[key], childPath)...)
+		}
+		return problems
+	case []any:
+		problems := []string{}
+		for index, item := range typed {
+			problems = append(problems, findPlaceholderPaths(item, fmt.Sprintf("%s[%d]", path, index))...)
+		}
+		return problems
+	}
+	return nil
+}
+
+// BuildTestCopy starts from workflow.mock.json and replaces only the feed address, the AI answer, the approval and
+// the send with local stand-ins. Every other node, connection and setting is kept.
+func BuildTestCopy(mock buildmodels.N8nWorkflow, options N8nTestCopyOptions) (buildmodels.N8nWorkflow, error) {
+	if options.FeedURL == "" {
+		options.FeedURL = N8nTestCopyDefaultFeedURL
+	}
+	if options.Approval == "" {
+		options.Approval = N8nTestCopyApproved
+	}
+	if options.AIAnswer == "" {
+		options.AIAnswer = "Test answer"
+	}
+	if options.FailureMessage == "" {
+		options.FailureMessage = "test failure"
+	}
+	encoded, err := json.Marshal(mock)
+	if err != nil {
+		return buildmodels.N8nWorkflow{}, builderrors.NewErrN8nImportFailed("the mock workflow cannot be copied: " + err.Error())
+	}
+	var copyWorkflow buildmodels.N8nWorkflow
+	if err := json.Unmarshal(encoded, &copyWorkflow); err != nil {
+		return buildmodels.N8nWorkflow{}, builderrors.NewErrN8nImportFailed("the mock workflow cannot be copied: " + err.Error())
+	}
+	removed := map[string]bool{}
+	kept := make([]buildmodels.N8nNode, 0, len(copyWorkflow.Nodes))
+	for _, node := range copyWorkflow.Nodes {
+		if isN8nChatModelNode(node.Type) {
+			removed[node.Name] = true
+			continue
+		}
+		switch {
+		case node.Type == n8nTypeRssFeedRead:
+			node.Parameters = withParameter(node.Parameters, "url", options.FeedURL)
+			node = withoutCredentials(node)
+		case node.Type == "@n8n/n8n-nodes-langchain.chainLlm":
+			node = n8nReplacedByCode(node, "return [{json: {text: "+jsonStringLiteral(options.AIAnswer)+"}}];")
+		case node.Type == n8nTypeGmail && parameterText(node.Parameters, "operation") == "sendAndWait":
+			node = n8nReplacedByCode(node, n8nApprovalTestCode(options.Approval))
+		case node.Type == n8nTypeGmail && parameterText(node.Parameters, "operation") == "send":
+			node = n8nReplacedByCode(node, n8nSendTestCode(options.SendRefused, options.FailureMessage))
+		}
+		kept = append(kept, node)
+	}
+	copyWorkflow.Nodes = kept
+	for name := range removed {
+		delete(copyWorkflow.Connections, name)
+	}
+	for sourceName, connection := range copyWorkflow.Connections {
+		if modelOutputs, hasModel := connection[buildmodels.N8nConnectionLanguageModel]; hasModel {
+			keptOutputs := [][]buildmodels.N8nConnection{}
+			for _, output := range modelOutputs {
+				targets := []buildmodels.N8nConnection{}
+				for _, target := range output {
+					if !removed[target.Node] {
+						targets = append(targets, target)
+					}
+				}
+				keptOutputs = append(keptOutputs, targets)
+			}
+			if len(keptOutputs) == 0 {
+				delete(connection, buildmodels.N8nConnectionLanguageModel)
+			} else {
+				connection[buildmodels.N8nConnectionLanguageModel] = keptOutputs
+			}
+			copyWorkflow.Connections[sourceName] = connection
+		}
+	}
+	return copyWorkflow, nil
+}
+
+// n8nTypeRssFeedRead is the RSS node type, repeated here so product.go stays readable on its own.
+const (
+	n8nTypeRssFeedRead = "n8n-nodes-base.rssFeedRead"
+	n8nTypeGmail       = "n8n-nodes-base.gmail"
+	n8nTypeDataTable   = "n8n-nodes-base.dataTable"
+)
+
+// isN8nChatModelNode reports whether the node is a language-model sub-node replaced by the local stand-in.
+func isN8nChatModelNode(nodeType string) bool {
+	return strings.HasPrefix(nodeType, "@n8n/n8n-nodes-langchain.lmChat")
+}
+
+// n8nReplacedByCode turns one node into a Code node that returns the stand-in output, keeping its identity.
+func n8nReplacedByCode(node buildmodels.N8nNode, jsCode string) buildmodels.N8nNode {
+	node.Type = "n8n-nodes-base.code"
+	node.TypeVersion = 2
+	node.Parameters = map[string]any{"jsCode": jsCode}
+	return withoutCredentials(node)
+}
+
+// withoutCredentials removes credentials from a test copy node.
+func withoutCredentials(node buildmodels.N8nNode) buildmodels.N8nNode {
+	node.Credentials = nil
+	return node
+}
+
+// n8nApprovalTestCode returns the Code node body that stands in for the Gmail approval email.
+func n8nApprovalTestCode(approval string) string {
+	approved := "true"
+	if approval != N8nTestCopyApproved {
+		approved = "false"
+	}
+	return "return [{json: {approved: " + approved + ", forge_approval: " + jsonStringLiteral(approval) + "}}];"
+}
+
+// n8nSendTestCode returns the Code node body that stands in for the Gmail send.
+func n8nSendTestCode(refused bool, failureMessage string) string {
+	if refused {
+		return "return [{json: {sent: false, forge_send: true, forge_send_refused: true, message: " + jsonStringLiteral(failureMessage) + "}}];"
+	}
+	return "return [{json: {sent: true, forge_send: true, forge_send_refused: false}}];"
+}
+
+// withParameter returns a copied parameters map with one value set.
+func withParameter(parameters map[string]any, key string, value any) map[string]any {
+	copied := map[string]any{}
+	for name, current := range parameters {
+		copied[name] = current
+	}
+	copied[key] = value
+	return copied
+}
+
+// parameterText returns a string parameter, or "".
+func parameterText(parameters map[string]any, key string) string {
+	text, _ := parameters[key].(string)
+	return text
+}
+
+// jsonStringLiteral encodes text as a JSON string literal.
+func jsonStringLiteral(text string) string {
+	encoded, err := json.Marshal(text)
+	if err != nil {
+		return `""`
+	}
+	return string(encoded)
+}
+
+// ReplaceFailureLogCodeForTestCopy is used by the proof runner when a scenario needs the failure log stand-in to
+// record one line; it is a no-op on workflows without a dataTable node.
+func ReplaceFailureLogCodeForTestCopy(workflow *buildmodels.N8nWorkflow) {
+	for index, node := range workflow.Nodes {
+		if node.Type != n8nTypeDataTable {
+			continue
+		}
+		workflow.Nodes[index] = n8nReplacedByCode(node, "return [{json: {logged: true, forge_failure_log: true}}];")
+	}
+}

@@ -7,10 +7,10 @@
 
 ## Limits
 - Not every block has an n8n writer yet (agent.task is not yet available).
-- Safe-reading blocks (`feed.read`, `http.read`) are marked `needs_setup`: n8n cannot enforce http/https-only, private or DNS-resolved local address blocking, response size, time limit or XML DOCTYPE refusal. Put the host behind an egress proxy or verify those rules in n8n before enabling the node.
+- Safe-reading blocks (`feed.read`, `http.read`) have their real settings and a note: n8n cannot enforce http/https-only, private or DNS-resolved local address blocking, response size, time limit or XML DOCTYPE refusal. Put the host behind an egress proxy or verify those rules before enabling the node. A finished product has no `needs_setup` step.
 - `removeDuplicates` marks items seen when it runs, before the email send; retry the send and log titles/links on failure.
 - Retry policies, idempotency keys and data egress lists are reported as notes, not enforced by n8n.
-- Approval uses Gmail `sendAndWait`; set the wait limit in the node.
+- Approval uses Gmail `sendAndWait`; approving every email means two emails each run (approval and final). Forge can send directly instead only if the user agrees.
 
 ## Step mapping
 - `trigger.schedule` -> `scheduleTrigger`; `trigger.webhook` -> `webhook`.
@@ -18,7 +18,8 @@
 - `list.filter` -> `filter`; `list.limit` -> `limit`; `list.combine` -> `aggregate`; `fields.set` -> `set`.
 - `list.new_only` -> `removeDuplicates`; `flow.condition` -> `if`.
 - `email.send` -> `gmail` send; `approval.ask` -> `gmail` sendAndWait.
-- `log.write` -> `dataTable`; `text.write` -> `chainLlm` + `lmChatOpenRouter`; `code.custom` -> `code`.
+- `log.write` -> `dataTable` (`forge_failures_log`, columns message and level; create it in n8n); `text.write` -> `chainLlm` + `lmChatOpenRouter`; `code.custom` -> `code`.
+- A failure route uses the node error output (`onError: continueErrorOutput`); retries set `retryOnFail`/`maxTries`.
 
 ## Correct example
 ```json

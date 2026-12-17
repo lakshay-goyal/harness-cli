@@ -57,23 +57,20 @@ func TestRouteToADirectSuccessorOnAStepThatIsNotACheckIsAccepted(t *testing.T) {
 	}
 }
 
-// T10 (D45, D117): n8n does not wire a route yet. A route on a step that is not a check is a warning that names the
-// step, not a refusal, and the spec still compiles.
-func TestN8nWarnsAboutARouteOnAStepThatIsNotACheck(t *testing.T) {
+// T10/T6 (D45, D117): slice 19 wires route(x) on n8n through the node's error output, so a route on a step that
+// is not a check is accepted with no warning and still compiles.
+func TestN8nWiresARouteOnAStepThatIsNotACheckWithNoWarning(t *testing.T) {
 	target := oneCheckAllTargets(t)[intakemodels.FrameworkN8n]
 	spec := oldSpecWithTarget(newXPostingCompileSpec(), intakemodels.FrameworkN8n)
 	spec.Nodes[1].OnFail = "route(guard)"
 
 	problems := target.CheckSpec(spec, testutil.NewXPostingIntent())
 
-	if len(problems) != 1 {
-		t.Fatalf("expected one warning, got %+v", problems)
-	}
-	if !problems[0].Warning || problems[0].Path != "nodes[1].on_fail" || !strings.Contains(problems[0].Message, `"draft"`) {
-		t.Errorf("expected a warning at nodes[1].on_fail that names the step draft, got %+v", problems[0])
+	if len(problems) != 0 {
+		t.Fatalf("expected no problem or warning for a wired n8n route, got %+v", problems)
 	}
 	if compileError := oneCheckCompiles(target, spec); compileError != nil {
-		t.Errorf("a warning must not stop the build, got %v", compileError)
+		t.Errorf("a wired n8n route must compile, got %v", compileError)
 	}
 }
 

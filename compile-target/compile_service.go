@@ -229,6 +229,15 @@ func (service *compileService) CheckSpecForFramework(framework string, spec *des
 		// TypeScript and plain Python are built directly, without a TypeScript intermediate.
 		return problems, nil
 	}
+	if frameworkTarget.Name() == intakemodels.FrameworkN8n {
+		// n8n is built directly too; the shared spec rules (ids, bindings, schemas, retry, routes) still come from the
+		// TypeScript target's check, which is the one list every framework's build check reads.
+		typeScriptTarget, err := service.findTarget(buildmodels.CompileTargetTypeScript)
+		if err != nil {
+			return nil, err
+		}
+		return appendNewProblems(problems, typeScriptTarget.CheckSpec(spec, intent)), nil
+	}
 	// 3. Until slices 19 to 22 make the other frameworks direct, they keep today's TypeScript-first path, so a
 	//    design for one of them must pass the TypeScript check too.
 	typeScriptTarget, err := service.findTarget(buildmodels.CompileTargetTypeScript)
