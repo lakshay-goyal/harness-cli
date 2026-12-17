@@ -15,11 +15,20 @@ import (
 // Reasons for schemas the TypeScript target cannot map (S34 §4.8).
 const (
 	unsupportedSchemaNameReason = "schema name must start with a capital letter and use only letters, digits and _"
+	reservedSchemaNameReason    = "the generated TypeScript uses this name itself; use %s"
 	unsupportedLLMSchemaReason  = "llm output schema %q must exist and be an object"
 )
 
-// unsupportedSchemasName is the node name of a schema-name problem, which belongs to no node.
+// unsupportedSchemasName starts the spec path of a schema-name problem.
 const unsupportedSchemasName = "schemas"
+
+// reservedSchemaName is the one type name the generated src/schemas.ts uses itself (Record<string, unknown>): a schema
+// with this name would replace it and the project would not pass tsc. No other global type name causes a problem,
+// and the Python projects keep schemas as JSON, so their schema names never become code.
+const reservedSchemaName = "Record"
+
+// reservedSchemaNameSuffix makes a free name out of the reserved one: RecordData.
+const reservedSchemaNameSuffix = "Data"
 
 // TypeScript text the schema mapping writes.
 const (
@@ -38,8 +47,11 @@ var (
 func buildSchemaOutputs(spec *designmodels.WorkflowSpec) (string, string, error) {
 	schemaNames := shared.SortedSchemaNames(spec.Schemas)
 	for _, schemaName := range schemaNames {
-		if !typeScriptSchemaNamePattern.MatchString(schemaName) {
-			return "", "", builderrors.NewErrCompileSpecUnsupported(unsupportedSchemasName, schemaName, unsupportedSchemaNameReason)
+		if err := checkSchemaNameShape(schemaName); err != nil {
+			return "", "", err
+		}
+		if err := checkSchemaNameNotReserved(schemaName); err != nil && !IsOlderSpec(spec) {
+			return "", "", err
 		}
 	}
 	jsonSchemas := map[string]types.TypeScriptJSONSchema{}
@@ -51,6 +63,38 @@ func buildSchemaOutputs(spec *designmodels.WorkflowSpec) (string, string, error)
 		return "", "", builderrors.NewErrRenderingTemplate("src/schemas.ts", err)
 	}
 	return renderSchemaTypes(spec.Schemas), string(schemasJSON), nil
+}
+
+// IsSchemaTypeName says whether a schema name can be a type name: a capital letter, then letters, digits and _, and
+// not the name the generated code uses itself.
+func IsSchemaTypeName(schemaName string) bool {
+	return typeScriptSchemaNamePattern.MatchString(schemaName) && schemaName != reservedSchemaName
+}
+
+// AvoidReservedSchemaName returns the name itself, or a free name when the generated code uses it (RecordData).
+func AvoidReservedSchemaName(schemaName string) string {
+	if schemaName == reservedSchemaName {
+		return schemaName + reservedSchemaNameSuffix
+	}
+	return schemaName
+}
+
+// checkSchemaNameShape stops a schema whose name is not a TypeScript type name. It is the rule from before slice 8.
+func checkSchemaNameShape(schemaName string) error {
+	if typeScriptSchemaNamePattern.MatchString(schemaName) {
+		return nil
+	}
+	return builderrors.NewErrCompileSpecUnsupported("", "schema name "+schemaName, unsupportedSchemaNameReason)
+}
+
+// checkSchemaNameNotReserved stops a schema named like a type the generated code uses itself. It is new in slice 8, so
+// callers make it a warning for a spec without a target.
+func checkSchemaNameNotReserved(schemaName string) error {
+	if schemaName != reservedSchemaName {
+		return nil
+	}
+	reason := fmt.Sprintf(reservedSchemaNameReason, AvoidReservedSchemaName(schemaName))
+	return builderrors.NewErrCompileSpecUnsupported("", "schema name "+schemaName, reason)
 }
 
 // checkLLMOutputSchema stops an llm node whose output schema is missing or not an object.

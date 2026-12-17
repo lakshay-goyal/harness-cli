@@ -743,22 +743,40 @@ func (service *UpdateServiceImpl) proposeCandidate(ctx context.Context, run *upd
 	if err != nil {
 		return err
 	}
-	candidateSpec, problems := checkUpdateProposal(firstResult, run.liveSpec.ID, run.candidate.SpecService)
+	problems, err := takeProposal(run, firstResult)
+	if err != nil {
+		return err
+	}
 	if len(problems) > 0 {
-		candidateSpec, err = service.repairProposal(ctx, run, architect, firstResult.SessionID, problems)
-		if err != nil {
+		if err := service.repairProposal(ctx, run, architect, firstResult.SessionID, problems); err != nil {
 			return err
 		}
+	}
+	addCandidateNodeIDs(run)
+	run.record.CandidateSpecHash, err = run.candidate.SpecService.SpecHash(run.candidateSpec)
+	return err
+}
+
+// takeProposal checks one proposal, saves its spec as the candidate's spec.yaml and lints it there, like a design. It
+// returns the problems the repair must fix; with none, run.candidateSpec is the accepted spec.
+func takeProposal(run *updateRun, result types.AgentRunResult) ([]string, error) {
+	candidateSpec, schemaNote, problems := checkUpdateProposal(result, run.liveSpec.ID, run.candidate.SpecService)
+	if len(problems) > 0 {
+		return problems, nil
 	}
 	// The framework stays the live one: the architect never sets the target.
 	candidateSpec.Target = run.liveSpec.Target
 	if err := run.candidate.SpecRepository.SaveSpec(designmodels.DefaultSpecPath, candidateSpec); err != nil {
-		return err
+		return nil, err
+	}
+	lintProblems, lintWarnings, err := lintCandidateSpec(run.candidate.SpecLintService)
+	if err != nil || len(lintProblems) > 0 {
+		return lintProblems, err
 	}
 	run.candidateSpec = candidateSpec
-	addCandidateNodeIDs(run)
-	run.record.CandidateSpecHash, err = run.candidate.SpecService.SpecHash(candidateSpec)
-	return err
+	run.record.SchemaNote = schemaNote
+	run.record.Warnings = lintWarnings
+	return nil, nil
 }
 
 // loadUpdateArchitect loads the architect profile and its system prompt (S08); their errors come back unchanged.
@@ -817,19 +835,22 @@ func (service *UpdateServiceImpl) runArchitect(ctx context.Context, run *updateR
 
 // repairProposal runs the one repair in the same session; a first run without a session id cannot be repaired,
 // and a repair that still has problems is ErrUpdateProposalInvalid with at most 20 of them (R12).
-func (service *UpdateServiceImpl) repairProposal(ctx context.Context, run *updateRun, architect updateArchitect, sessionID string, problems []string) (*designmodels.WorkflowSpec, error) {
+func (service *UpdateServiceImpl) repairProposal(ctx context.Context, run *updateRun, architect updateArchitect, sessionID string, problems []string) error {
 	if sessionID == "" {
-		return nil, monitorerrors.NewErrUpdateProposalInvalid(limitUpdateProblems(problems))
+		return monitorerrors.NewErrUpdateProposalInvalid(limitUpdateProblems(problems))
 	}
 	repairResult, err := service.runArchitect(ctx, run, architect, buildUpdateRepairPrompt(problems), sessionID)
 	if err != nil {
-		return nil, err
+		return err
 	}
-	candidateSpec, repairProblems := checkUpdateProposal(repairResult, run.liveSpec.ID, run.candidate.SpecService)
+	repairProblems, err := takeProposal(run, repairResult)
+	if err != nil {
+		return err
+	}
 	if len(repairProblems) > 0 {
-		return nil, monitorerrors.NewErrUpdateProposalInvalid(limitUpdateProblems(repairProblems))
+		return monitorerrors.NewErrUpdateProposalInvalid(limitUpdateProblems(repairProblems))
 	}
-	return candidateSpec, nil
+	return nil
 }
 
 // buildUpdateRepairPrompt lists the problems of the first proposal, one "- <problem>" line each.
@@ -1556,6 +1577,8 @@ func updateResultOf(record *monitormodels.UpdateRecord, goodCanaryRuns int, node
 		GoodCanaryRuns:     goodCanaryRuns,
 		Cause:              record.Cause,
 		Reasons:            record.Reasons,
+		SchemaNote:         record.SchemaNote,
+		Warnings:           record.Warnings,
 	}
 	if record.Plan != nil {
 		result.Bump = record.Plan.Bump

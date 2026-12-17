@@ -38,6 +38,7 @@ func ToBuildDTO(result buildmodels.BuildResult) builddtos.BuildDTO {
 		GateApproved:      result.GateApproved,
 		Export:            toBuildExportDTO(result.Export),
 		Secrets:           toBuildSecretDTO(result.Secrets),
+		Warnings:          buildPrintableTexts(result.Warnings),
 	}
 }
 

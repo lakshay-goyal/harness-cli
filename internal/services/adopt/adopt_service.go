@@ -11,9 +11,11 @@ import (
 	"harness_cli/internal/apperrors/adopterrors"
 	"harness_cli/internal/models/adoptmodels"
 	"harness_cli/internal/models/buildmodels"
+	"harness_cli/internal/models/designmodels"
 	"harness_cli/internal/models/intakemodels"
 	"harness_cli/internal/models/sharedmodels"
 	"harness_cli/internal/requests"
+	"harness_cli/internal/services/intake"
 	"harness_cli/internal/services/shared"
 	"harness_cli/internal/types"
 )
@@ -49,20 +51,21 @@ const (
 
 // AdoptServiceImpl is the default AdoptService implementation.
 type AdoptServiceImpl struct {
-	phaseService     types.PhaseService
-	specService      types.SpecService
-	specRepository   types.SpecRepository
-	intentService    types.IntentService
-	intentRepository types.IntentRepository
-	verifyService    types.VerifyService
-	profileService   types.ProfileService
-	coreAdapter      types.CoreAdapter
-	eventSink        types.EventSink
-	secretScanner    types.SecretScanner
-	projectFileStore types.FileStore
-	forgeFileStore   types.FileStore
-	catalog          buildmodels.N8nNodeTypeCatalog
-	logger           *slog.Logger
+	phaseService           types.PhaseService
+	specService            types.SpecService
+	specRepository         types.SpecRepository
+	intentService          types.IntentService
+	intentRepository       types.IntentRepository
+	frameworkChangeService types.FrameworkChangeService
+	verifyService          types.VerifyService
+	profileService         types.ProfileService
+	coreAdapter            types.CoreAdapter
+	eventSink              types.EventSink
+	secretScanner          types.SecretScanner
+	projectFileStore       types.FileStore
+	forgeFileStore         types.FileStore
+	catalog                buildmodels.N8nNodeTypeCatalog
+	logger                 *slog.Logger
 }
 
 // NewAdoptService is the factory for AdoptService. A nil dependency returns ErrAdoptMisconfigured naming it.
@@ -75,20 +78,21 @@ func NewAdoptService(dependencies types.AdoptDependencies) (types.AdoptService, 
 		return nil, err
 	}
 	return &AdoptServiceImpl{
-		phaseService:     dependencies.PhaseService,
-		specService:      dependencies.SpecService,
-		specRepository:   dependencies.SpecRepository,
-		intentService:    dependencies.IntentService,
-		intentRepository: dependencies.IntentRepository,
-		verifyService:    dependencies.VerifyService,
-		profileService:   dependencies.ProfileService,
-		coreAdapter:      dependencies.CoreAdapter,
-		eventSink:        dependencies.EventSink,
-		secretScanner:    dependencies.SecretScanner,
-		projectFileStore: dependencies.ProjectFileStore,
-		forgeFileStore:   dependencies.ForgeFileStore,
-		catalog:          catalog,
-		logger:           dependencies.Logger,
+		phaseService:           dependencies.PhaseService,
+		specService:            dependencies.SpecService,
+		specRepository:         dependencies.SpecRepository,
+		intentService:          dependencies.IntentService,
+		intentRepository:       dependencies.IntentRepository,
+		frameworkChangeService: dependencies.FrameworkChangeService,
+		verifyService:          dependencies.VerifyService,
+		profileService:         dependencies.ProfileService,
+		coreAdapter:            dependencies.CoreAdapter,
+		eventSink:              dependencies.EventSink,
+		secretScanner:          dependencies.SecretScanner,
+		projectFileStore:       dependencies.ProjectFileStore,
+		forgeFileStore:         dependencies.ForgeFileStore,
+		catalog:                catalog,
+		logger:                 dependencies.Logger,
 	}, nil
 }
 
@@ -121,8 +125,8 @@ func (service *AdoptServiceImpl) Adopt(ctx context.Context, request types.AdoptR
 	if err := service.guardAdoptedSpecIsValid(workflow.Spec); err != nil {
 		return adoptmodels.AdoptOutcome{}, err
 	}
-	intent := buildAdoptedIntent(workflow, kind)
-	if err := service.guardAdoptedIntentIsValid(intent); err != nil {
+	intent, err := service.buildCheckedAdoptedIntent(workflow, kind)
+	if err != nil {
 		return adoptmodels.AdoptOutcome{}, err
 	}
 
@@ -157,6 +161,7 @@ func findMissingAdoptDependency(dependencies types.AdoptDependencies) string {
 		{"SpecRepository", dependencies.SpecRepository == nil},
 		{"IntentService", dependencies.IntentService == nil},
 		{"IntentRepository", dependencies.IntentRepository == nil},
+		{"FrameworkChangeService", dependencies.FrameworkChangeService == nil},
 		{"VerifyService", dependencies.VerifyService == nil},
 		{"ProfileService", dependencies.ProfileService == nil},
 		{"CoreAdapter", dependencies.CoreAdapter == nil},
@@ -206,6 +211,34 @@ func putPathIntoInvalidSource(err error, sourcePath string) error {
 		return err
 	}
 	return adopterrors.NewErrAdoptSourceInvalid(sourcePath, invalidSource.Reason)
+}
+
+// buildCheckedAdoptedIntent builds the intent, gives it and the spec the target that signing will fix, and checks it.
+func (service *AdoptServiceImpl) buildCheckedAdoptedIntent(workflow adoptmodels.AdoptedWorkflow, kind string) (*intakemodels.IntentContract, error) {
+	intent := buildAdoptedIntent(workflow, kind)
+	if err := service.giveContractAndSpecTheSigningTarget(intent, workflow.Spec); err != nil {
+		return nil, err
+	}
+	return intent, service.guardAdoptedIntentIsValid(intent)
+}
+
+// giveContractAndSpecTheSigningTarget gives the contract the target that signing will fix and the spec the same one, so
+// the first stage after signing does not refuse the spec (CheckSpecTarget). The spec then gets the rules of a new design.
+func (service *AdoptServiceImpl) giveContractAndSpecTheSigningTarget(intent *intakemodels.IntentContract, spec *designmodels.WorkflowSpec) error {
+	framework, _, err := service.frameworkChangeService.FrameworkToSign(intent)
+	if err != nil {
+		return err
+	}
+	intake.SetFramework(intent, framework)
+	// Forge picked the framework, not the user, so the contract lists it as assumed like every other adopted guess.
+	for index := range intent.Assumptions {
+		if intent.Assumptions[index].Slot == intakemodels.FrameworkSlot {
+			intent.Assumptions[index].Assumed = true
+		}
+	}
+	specTarget := *intent.Target
+	spec.Target = &specTarget
+	return nil
 }
 
 // buildAdoptedIntent builds the unsigned intent of §4.5. Every guessed field is listed as assumed.
