@@ -148,29 +148,48 @@ func (service *simulationService) FindLatestSimulation() (*verifymodels.Simulati
 }
 
 // runSimulation is the story of one simulation, from the request to the saved run.
-func (service *simulationService) runSimulation(ctx context.Context, request requests.SimulateRequest) (*verifymodels.SimulationRun, error) {
+// simulationPreparation is everything runSimulation needs before it chooses a run identity and a window.
+type simulationPreparation struct {
+	spec     *designmodels.WorkflowSpec
+	intent   *intakemodels.IntentContract
+	program  shared.ProductProgram
+	location *time.Location
+}
+
+// prepareSimulation checks the input, loads the spec and intent, and makes sure the product program is ready.
+func (service *simulationService) prepareSimulation(ctx context.Context, request requests.SimulateRequest) (simulationPreparation, error) {
 	// 1. Check the input and the settings.
 	if err := service.guardSimulationInput(request); err != nil {
-		return nil, err
+		return simulationPreparation{}, err
 	}
 	// 2. Load the spec and the intent; their errors pass through unchanged.
 	spec, intent, err := service.loadSpecAndIntent()
 	if err != nil {
-		return nil, err
+		return simulationPreparation{}, err
 	}
 	// 3. Make sure the product program was built and node is new enough.
-	executionProgram, err := simulationExecutionProgram(intent)
+	program, err := simulationExecutionProgram(intent)
 	if err != nil {
-		return nil, err
+		return simulationPreparation{}, err
 	}
-	if err := service.guardProjectAndNodeAreReady(ctx, executionProgram); err != nil {
-		return nil, err
+	if err := service.guardProjectAndNodeAreReady(ctx, program); err != nil {
+		return simulationPreparation{}, err
 	}
-	// 4. Choose the time zone, the run id and the simulated window.
+	// 4. Choose the time zone.
 	location, err := chooseSimulationZone(spec, intent)
 	if err != nil {
+		return simulationPreparation{}, err
+	}
+	return simulationPreparation{spec: spec, intent: intent, program: program, location: location}, nil
+}
+
+// runSimulation is the story of one simulation, from the request to the saved run.
+func (service *simulationService) runSimulation(ctx context.Context, request requests.SimulateRequest) (*verifymodels.SimulationRun, error) {
+	prepared, err := service.prepareSimulation(ctx, request)
+	if err != nil {
 		return nil, err
 	}
+	spec, intent, executionProgram, location := prepared.spec, prepared.intent, prepared.program, prepared.location
 	runID, start, err := service.makeRunIdentity()
 	if err != nil {
 		return nil, err
@@ -218,45 +237,67 @@ func (service *simulationService) runProofSheet(ctx context.Context, run *verify
 	}
 	sheet, err := service.proofService.RunProof(ctx)
 	if err != nil {
-		if ctx.Err() != nil {
-			return simulateerrors.NewErrSimulationCancelled(ctx.Err())
-		}
-		service.logger.Error("running the proof sheet failed", "run_id", run.RunID, "error", err)
-		run.Layer.Status = sharedmodels.CheckStatusErrorInfra
-		insertSimulationNoteAfterSettings(run, "proof sheet could not run: "+err.Error())
-		return nil
+		return service.recordProofRunFailure(ctx, run, err)
 	}
 	run.Proof = sheet
-	if run.Layer.Simulation != nil {
-		run.Layer.Simulation.Proof = sheet
-		if run.Layer.Simulation.Ledger == nil {
-			run.Layer.Simulation.Ledger = map[string]string{}
-		}
-		passed, failed, notDone := sheet.Counts()
-		run.Layer.Simulation.Ledger["proof_passed"] = fmt.Sprint(passed)
-		run.Layer.Simulation.Ledger["proof_failed"] = fmt.Sprint(failed)
-		run.Layer.Simulation.Ledger["proof_not_done"] = fmt.Sprint(notDone)
-	}
-	if sheet.Failed() {
-		failure := sheet.FirstFailure()
-		run.Layer.Status = sharedmodels.CheckStatusFail
-		run.Assertions = append(run.Assertions, verifymodels.LedgerAssertionResult{
-			ID: "proof_sheet", Source: verifymodels.AssertionSourceBuiltIn, Text: "S06 proof sheet",
-			Status: sharedmodels.CheckStatusFail, Observed: proofCountsText(sheet), Message: failure,
-		})
-		if run.Layer.Simulation != nil {
-			run.Layer.Simulation.Failures = append(run.Layer.Simulation.Failures, sharedmodels.CheckFailure{
-				Assertion: "proof_sheet", Message: failure,
-			})
-		}
-		insertSimulationNoteAfterSettings(run, "proof sheet failed: "+failure)
-	} else if sheet.HasUnrun() {
-		if run.Layer.Status == sharedmodels.CheckStatusPass || run.Layer.Status == sharedmodels.CheckStatusWarn || run.Layer.Status == "" {
-			run.Layer.Status = sharedmodels.CheckStatusUnknown
-		}
-		insertSimulationNoteAfterSettings(run, "proof sheet is not done: "+firstUnrunProofDetail(sheet))
+	attachProofSheetToSimulation(run, sheet)
+	switch {
+	case sheet.Failed():
+		applyProofSheetFailure(run, sheet)
+	case sheet.HasUnrun():
+		applyProofSheetUnrun(run, sheet)
 	}
 	return nil
+}
+
+// recordProofRunFailure turns a proof service error into a cancelled run error or an error_infra layer.
+func (service *simulationService) recordProofRunFailure(ctx context.Context, run *verifymodels.SimulationRun, proofErr error) error {
+	if ctx.Err() != nil {
+		return simulateerrors.NewErrSimulationCancelled(ctx.Err())
+	}
+	service.logger.Error("running the proof sheet failed", "run_id", run.RunID, "error", proofErr)
+	run.Layer.Status = sharedmodels.CheckStatusErrorInfra
+	insertSimulationNoteAfterSettings(run, "proof sheet could not run: "+proofErr.Error())
+	return nil
+}
+
+// attachProofSheetToSimulation records the sheet and its counts on the simulation result.
+func attachProofSheetToSimulation(run *verifymodels.SimulationRun, sheet *verifymodels.ProofSheet) {
+	if run.Layer.Simulation == nil {
+		return
+	}
+	run.Layer.Simulation.Proof = sheet
+	if run.Layer.Simulation.Ledger == nil {
+		run.Layer.Simulation.Ledger = map[string]string{}
+	}
+	passed, failed, notDone := sheet.Counts()
+	run.Layer.Simulation.Ledger["proof_passed"] = fmt.Sprint(passed)
+	run.Layer.Simulation.Ledger["proof_failed"] = fmt.Sprint(failed)
+	run.Layer.Simulation.Ledger["proof_not_done"] = fmt.Sprint(notDone)
+}
+
+// applyProofSheetFailure marks the layer failed and records the first failing proof row.
+func applyProofSheetFailure(run *verifymodels.SimulationRun, sheet *verifymodels.ProofSheet) {
+	failure := sheet.FirstFailure()
+	run.Layer.Status = sharedmodels.CheckStatusFail
+	run.Assertions = append(run.Assertions, verifymodels.LedgerAssertionResult{
+		ID: "proof_sheet", Source: verifymodels.AssertionSourceBuiltIn, Text: "S06 proof sheet",
+		Status: sharedmodels.CheckStatusFail, Observed: proofCountsText(sheet), Message: failure,
+	})
+	if run.Layer.Simulation != nil {
+		run.Layer.Simulation.Failures = append(run.Layer.Simulation.Failures, sharedmodels.CheckFailure{
+			Assertion: "proof_sheet", Message: failure,
+		})
+	}
+	insertSimulationNoteAfterSettings(run, "proof sheet failed: "+failure)
+}
+
+// applyProofSheetUnrun marks a passing layer unknown when some proof rows did not run.
+func applyProofSheetUnrun(run *verifymodels.SimulationRun, sheet *verifymodels.ProofSheet) {
+	if run.Layer.Status == sharedmodels.CheckStatusPass || run.Layer.Status == sharedmodels.CheckStatusWarn || run.Layer.Status == "" {
+		run.Layer.Status = sharedmodels.CheckStatusUnknown
+	}
+	insertSimulationNoteAfterSettings(run, "proof sheet is not done: "+firstUnrunProofDetail(sheet))
 }
 
 // proofCountsText is "6 passed, 1 failed, 1 not done" of a proof sheet's rows.
@@ -293,7 +334,7 @@ func specUsesBlocks(spec *designmodels.WorkflowSpec) bool {
 func insertSimulationNoteAfterSettings(run *verifymodels.SimulationRun, note string) {
 	notes := run.Layer.Notes
 	if len(notes) <= 1 {
-		run.Layer.Notes = append(notes, note)
+		run.Layer.Notes = append(run.Layer.Notes, note)
 		return
 	}
 	updated := append([]string{}, notes[:1]...)
