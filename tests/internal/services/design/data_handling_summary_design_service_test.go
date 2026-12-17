@@ -23,7 +23,7 @@ import (
 const dataHandlingBaseDescription = "score 0.88  $2.10/mo  ~15 approvals/wk  lint pass  review pass"
 
 // dataHandlingRecordFile is the file the decorator writes.
-const dataHandlingRecordFile = "data_handling.json"
+const dataHandlingRecordFile = "runs/current/work/data_handling.json"
 
 // dataHandlingFakePrompter answers every question with a scripted answer and remembers the questions.
 type dataHandlingFakePrompter struct {
@@ -108,7 +108,7 @@ type dataHandlingWriteFailsFromStore struct {
 
 // WriteFile counts data_handling.json writes and fails from the chosen one on.
 func (store *dataHandlingWriteFailsFromStore) WriteFile(relativePath string, data []byte) error {
-	if relativePath != dataHandlingRecordFile {
+	if designNormalizedPath(relativePath) != designNormalizedPath(dataHandlingRecordFile) {
 		return store.FileStore.WriteFile(relativePath, data)
 	}
 	store.writeCount++

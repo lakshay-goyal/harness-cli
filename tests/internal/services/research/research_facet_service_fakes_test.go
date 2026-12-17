@@ -39,9 +39,9 @@ const (
 	researchFacetTestTokenBudget      = 200000
 	researchFacetTestToday            = "2026-11-28"
 	researchFacetTestAllowlistEntry   = ".forge/research/**"
-	researchFacetProgressPath         = "research/facets.json"
-	researchFacetOutputDirectory      = "research/facet_outputs"
-	researchFacetClaimsPath           = "research/claims.jsonl"
+	researchFacetProgressPath         = "runs/current/work/research/facets.json"
+	researchFacetOutputDirectory      = "runs/current/work/research/facet_outputs"
+	researchFacetClaimsPath           = "runs/current/work/research/claims.jsonl"
 	researchFacetClaimTextMarker      = "CLAIMTEXTMARKER"
 	researchFacetQuoteMarker          = "QUOTEMARKER"
 	researchFacetPromptPrefix         = "Research facet: "

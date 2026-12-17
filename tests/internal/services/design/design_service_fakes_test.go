@@ -645,6 +645,84 @@ func (designFailingRandomSource) Read(buffer []byte) (int, error) {
 // or always when the count is negative), ReadFile for others, and every DeleteFile when deleteError is set.
 // It also fails FileExists for the paths in existsErrors.
 // It also counts every write, append and delete, and records writes of spec.yaml in the shared call order.
+// designPathStore maps old logical work paths to the new runs/current/work paths, so tests written for the
+// old layout still exercise the same files in the new layout.
+type designPathStore struct {
+	*storage.MemoryFileStore
+}
+
+// designLogicalWorkPath maps a logical work path to its new runs/current/work path.
+func designLogicalWorkPath(relativePath string) string {
+	switch {
+	case strings.HasPrefix(relativePath, "variants/"):
+		return "runs/current/work/" + relativePath
+	case relativePath == "data_handling.json":
+		return "runs/current/work/data_handling.json"
+	case relativePath == "traceability.json":
+		return "runs/current/work/traceability.json"
+	case strings.HasPrefix(relativePath, "research/claims.jsonl"), strings.HasPrefix(relativePath, "research/gaps.json"),
+		strings.HasPrefix(relativePath, "research/reference.json"), strings.HasPrefix(relativePath, "research/facets.json"),
+		strings.HasPrefix(relativePath, "research/facet_outputs"):
+		return "runs/current/work/" + relativePath
+	case relativePath == "research/brief.md":
+		return "research.md"
+	}
+	return relativePath
+}
+
+// designNormalizedPath maps a new storage path back to its logical old form for failure maps.
+func designNormalizedPath(relativePath string) string {
+	return strings.TrimPrefix(relativePath, "runs/current/work/")
+}
+
+func (store *designPathStore) ReadFile(relativePath string) ([]byte, error) {
+	return store.MemoryFileStore.ReadFile(designLogicalWorkPath(relativePath))
+}
+
+func (store *designPathStore) WriteFile(relativePath string, data []byte) error {
+	return store.MemoryFileStore.WriteFile(designLogicalWorkPath(relativePath), data)
+}
+
+func (store *designPathStore) FileExists(relativePath string) (bool, error) {
+	return store.MemoryFileStore.FileExists(designLogicalWorkPath(relativePath))
+}
+
+func (store *designPathStore) DeleteFile(relativePath string) error {
+	return store.MemoryFileStore.DeleteFile(designLogicalWorkPath(relativePath))
+}
+
+func (store *designPathStore) ListFiles(relativeDirectory string) ([]string, error) {
+	return store.MemoryFileStore.ListFiles(designLogicalWorkPath(relativeDirectory))
+}
+
+func (store *designPathStore) AppendFile(relativePath string, data []byte) error {
+	return store.MemoryFileStore.AppendFile(designLogicalWorkPath(relativePath), data)
+}
+
+// designLookupFailure finds a configured failure by the path as given or by its logical old path.
+func designLookupFailure(failures map[string]int, relativePath string) (string, bool, int) {
+	if value, found := failures[relativePath]; found {
+		return relativePath, true, value
+	}
+	logical := designNormalizedPath(relativePath)
+	if value, found := failures[logical]; found {
+		return logical, true, value
+	}
+	return "", false, 0
+}
+
+// designLookupErrorFailure finds a configured error failure by the path or its logical old path.
+func designLookupErrorFailure(failures map[string]error, relativePath string) (string, bool, error) {
+	if value, found := failures[relativePath]; found {
+		return relativePath, true, value
+	}
+	logical := designNormalizedPath(relativePath)
+	if value, found := failures[logical]; found {
+		return logical, true, value
+	}
+	return "", false, nil
+}
+
 type designFailingStore struct {
 	*storage.MemoryFileStore
 	writeFailures map[string]int
@@ -660,9 +738,9 @@ func (store designFailingStore) WriteFile(relativePath string, data []byte) erro
 	if relativePath == "spec.yaml" {
 		*store.callOrder = append(*store.callOrder, "WriteFile spec.yaml")
 	}
-	failuresLeft, found := store.writeFailures[relativePath]
+	failureKey, found, failuresLeft := designLookupFailure(store.writeFailures, relativePath)
 	if found && failuresLeft != 0 {
-		store.writeFailures[relativePath] = failuresLeft - 1
+		store.writeFailures[failureKey] = failuresLeft - 1
 		return testutil.ErrDiskFull
 	}
 	return store.MemoryFileStore.WriteFile(relativePath, data)
@@ -682,14 +760,14 @@ func (store designFailingStore) DeleteFile(relativePath string) error {
 }
 
 func (store designFailingStore) ReadFile(relativePath string) ([]byte, error) {
-	if err, found := store.readErrors[relativePath]; found {
+	if _, found, err := designLookupErrorFailure(store.readErrors, relativePath); found {
 		return nil, err
 	}
 	return store.MemoryFileStore.ReadFile(relativePath)
 }
 
 func (store designFailingStore) FileExists(relativePath string) (bool, error) {
-	if err, found := store.existsErrors[relativePath]; found {
+	if _, found, err := designLookupErrorFailure(store.existsErrors, relativePath); found {
 		return false, err
 	}
 	return store.MemoryFileStore.FileExists(relativePath)
@@ -697,7 +775,7 @@ func (store designFailingStore) FileExists(relativePath string) (bool, error) {
 
 // designTestHarness holds the real repositories' store and every fake the design service is built with.
 type designTestHarness struct {
-	memoryStore      *storage.MemoryFileStore
+	memoryStore      *designPathStore
 	fileStore        designFailingStore
 	touches          int
 	callOrder        []string
@@ -722,7 +800,7 @@ type designTestHarness struct {
 func newDesignTestHarness(t *testing.T) *designTestHarness {
 	t.Helper()
 
-	memoryStore := storage.NewMemoryFileStore()
+	memoryStore := &designPathStore{MemoryFileStore: storage.NewMemoryFileStore()}
 	if err := intakerepositories.NewIntentRepository(memoryStore).SaveIntent(testutil.NewXPostingIntent()); err != nil {
 		t.Fatalf("arrange intent: %v", err)
 	}
@@ -746,7 +824,7 @@ func newDesignTestHarness(t *testing.T) *designTestHarness {
 	}
 	harness.phaseService = &designFakePhaseService{callOrder: &harness.callOrder}
 	harness.fileStore = designFailingStore{
-		MemoryFileStore: memoryStore,
+		MemoryFileStore: memoryStore.MemoryFileStore,
 		writeFailures:   map[string]int{},
 		readErrors:      map[string]error{},
 		existsErrors:    map[string]error{},

@@ -7,11 +7,16 @@ import (
 	"net/url"
 	"strings"
 
+	"harness_cli/internal/repositories/sharedrepositories"
 	"harness_cli/internal/types"
 )
 
 // PageCacheDirectory is where extracted page text is cached, relative to the forge folder (spec S31 §4.11).
-const PageCacheDirectory = "research/pages"
+// It sits under cache/, which can be deleted at any time.
+const PageCacheDirectory = "cache/pages"
+
+// legacyPageCacheDirectory is the old research/pages path, still read for two releases.
+const legacyPageCacheDirectory = "research/pages"
 
 // pageCacheFileExtension is the extension of one cached page.
 const pageCacheFileExtension = ".txt"
@@ -37,7 +42,8 @@ func NewPageCacheRepository(forgeFileStore types.FileStore) types.PageCacheRepos
 
 // FindPageText reads the cached text of a page.
 func (repository *pageCacheRepository) FindPageText(pageURL string) (string, error) {
-	data, err := repository.fileStore.ReadFile(PageCacheFileName(pageURL))
+	data, _, err := sharedrepositories.ReadFileNewThenOld(repository.fileStore,
+		PageCacheFileName(pageURL), legacyPageCacheFileName(pageURL, pageCacheFileExtension))
 	if err != nil {
 		return "", err
 	}
@@ -46,12 +52,16 @@ func (repository *pageCacheRepository) FindPageText(pageURL string) (string, err
 
 // SavePageText writes exactly the text, atomically through the FileStore.
 func (repository *pageCacheRepository) SavePageText(pageURL string, text string) error {
+	if err := sharedrepositories.AddForgeGitignoreLine(repository.fileStore, "cache/"); err != nil {
+		return err
+	}
 	return repository.fileStore.WriteFile(PageCacheFileName(pageURL), []byte(text))
 }
 
 // FindPageFinalURL reads the final URL saved beside a cached page.
 func (repository *pageCacheRepository) FindPageFinalURL(pageURL string) (string, error) {
-	data, err := repository.fileStore.ReadFile(PageCacheFinalURLFileName(pageURL))
+	data, _, err := sharedrepositories.ReadFileNewThenOld(repository.fileStore,
+		PageCacheFinalURLFileName(pageURL), legacyPageCacheFileName(pageURL, pageCacheFinalURLExtension))
 	if err != nil {
 		return "", err
 	}
@@ -60,24 +70,37 @@ func (repository *pageCacheRepository) FindPageFinalURL(pageURL string) (string,
 
 // SavePageFinalURL writes exactly the final URL, atomically through the FileStore.
 func (repository *pageCacheRepository) SavePageFinalURL(pageURL string, finalURL string) error {
+	if err := sharedrepositories.AddForgeGitignoreLine(repository.fileStore, "cache/"); err != nil {
+		return err
+	}
 	return repository.fileStore.WriteFile(PageCacheFinalURLFileName(pageURL), []byte(finalURL))
 }
 
-// PageCacheFileName returns "research/pages/<64 lowercase hex>.txt" for the normalised URL.
+// PageCacheFileName returns "cache/pages/<64 lowercase hex>.txt" for the normalised URL.
 func PageCacheFileName(pageURL string) string {
 	return pageCacheBaseName(pageURL) + pageCacheFileExtension
 }
 
-// PageCacheFinalURLFileName returns "research/pages/<64 lowercase hex>.url" for the normalised URL: the file
+// PageCacheFinalURLFileName returns "cache/pages/<64 lowercase hex>.url" for the normalised URL: the file
 // beside the page text that holds the URL the page was finally fetched from.
 func PageCacheFinalURLFileName(pageURL string) string {
 	return pageCacheBaseName(pageURL) + pageCacheFinalURLExtension
 }
 
-// pageCacheBaseName returns "research/pages/<sha256 of the normalised URL>", without an extension.
+// pageCacheBaseName returns "cache/pages/<sha256 of the normalised URL>", without an extension.
 func pageCacheBaseName(pageURL string) string {
+	return pageCacheDirectoryBaseName(PageCacheDirectory, pageURL)
+}
+
+// legacyPageCacheFileName returns the old research/pages path of one page file.
+func legacyPageCacheFileName(pageURL string, extension string) string {
+	return pageCacheDirectoryBaseName(legacyPageCacheDirectory, pageURL) + extension
+}
+
+// pageCacheDirectoryBaseName hashes the normalised URL under directory.
+func pageCacheDirectoryBaseName(directory string, pageURL string) string {
 	digest := sha256.Sum256([]byte(normalizePageCacheURL(pageURL)))
-	return PageCacheDirectory + "/" + hex.EncodeToString(digest[:])
+	return directory + "/" + hex.EncodeToString(digest[:])
 }
 
 // normalizePageCacheURL lower-cases the scheme and host and drops the fragment and a default port; the path

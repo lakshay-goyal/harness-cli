@@ -54,9 +54,12 @@ func TestEventRepositoryAppendsAndListsLinesInOrder(t *testing.T) {
 	if fileStore.appendCalls != 2 {
 		t.Errorf("expected one AppendFile call per event, got %d calls", fileStore.appendCalls)
 	}
-	storedData, err := fileStore.ReadFile(eventLogTestPath)
+	storedData, err := fileStore.ReadFile("runs/run-1/events.jsonl")
 	if err != nil {
-		t.Fatalf("expected events.jsonl, got %v", err)
+		t.Fatalf("expected runs/run-1/events.jsonl, got %v", err)
+	}
+	if _, oldErr := fileStore.ReadFile(eventLogTestPath); oldErr == nil {
+		t.Fatal("expected the old top-level events.jsonl not to be written")
 	}
 	expectedContent := `{"at":"2026-11-28T09:00:00Z","run_id":"run-1","type":"assistant_text","data":{"text":"<b>Tom & Jerry</b>"},"schema_version":1}` + "\n" +
 		`{"at":"2026-11-28T09:00:01Z","run_id":"run-1","type":"usage","data":{"usage":{"cost_usd":0.01}},"schema_version":1}` + "\n"

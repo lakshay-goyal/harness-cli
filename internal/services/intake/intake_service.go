@@ -1553,11 +1553,31 @@ func (service *intakeService) saveIntakeDraft(ctx context.Context, intent *intak
 	return service.saveIntent(intent)
 }
 
-// saveIntent writes intent.yaml and logs a failure.
+// saveIntent creates a rubric for every accepted judge criterion, then writes intent.yaml.
 func (service *intakeService) saveIntent(intent *intakemodels.IntentContract) error {
+	if err := service.ensureCriterionRubrics(intent); err != nil {
+		return err
+	}
 	if err := service.dependencies.IntentRepository.SaveIntent(intent); err != nil {
 		service.logger.Error("saving intent failed", "error", err)
 		return intakeerrors.NewErrSavingIntent(err)
+	}
+	return nil
+}
+
+// ensureCriterionRubrics creates the rubric file of every accepted judge criterion, so no criterion names a missing file.
+func (service *intakeService) ensureCriterionRubrics(intent *intakemodels.IntentContract) error {
+	if service.dependencies.RubricRepository == nil {
+		return nil
+	}
+	for _, criterion := range intent.SuccessCriteria {
+		if criterion.Check != intakemodels.CriterionCheckJudge || strings.TrimSpace(criterion.Rubric) == "" {
+			continue
+		}
+		if err := service.dependencies.RubricRepository.SaveDefaultRubric(criterion.Rubric, criterion.Text); err != nil {
+			service.logger.Error("creating the rubric file failed", "rubric", criterion.Rubric, "error", err)
+			return intakeerrors.NewErrSavingIntent(err)
+		}
 	}
 	return nil
 }

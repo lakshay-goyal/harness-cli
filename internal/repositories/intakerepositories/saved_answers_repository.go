@@ -2,13 +2,19 @@ package intakerepositories
 
 import (
 	"encoding/json"
+	"errors"
+	"io/fs"
 
 	"harness_cli/internal/models/intakemodels"
+	"harness_cli/internal/models/sharedmodels"
 	"harness_cli/internal/types"
 )
 
-// savedAnswersFileName is where the user's answers live inside the forge folder.
+// savedAnswersFileName is the old answers.json path, still read for two releases.
 const savedAnswersFileName = "answers.json"
+
+// configFileName is the new home of saved answers: .forge/config.json.
+const configFileName = "config.json"
 
 type savedAnswersRepository struct {
 	fileStore types.FileStore
@@ -19,25 +25,109 @@ func NewSavedAnswersRepository(fileStore types.FileStore) types.SavedAnswersRepo
 	return &savedAnswersRepository{fileStore: fileStore}
 }
 
-// SaveSavedAnswers writes the answers as pretty JSON to answers.json.
+// SaveSavedAnswers writes the answers into the answers list of config.json, keeping every other config field.
+// The old answers.json is never written again.
 func (repository *savedAnswersRepository) SaveSavedAnswers(answers *intakemodels.SavedAnswers) error {
-	data, err := json.MarshalIndent(answers, "", "  ")
+	config, err := repository.readOrEmptyConfig()
 	if err != nil {
 		return err
 	}
-	return repository.fileStore.WriteFile(savedAnswersFileName, data)
+	config.Answers = make([]sharedmodels.ConfigAnswer, 0, len(answers.Answers))
+	for _, answer := range answers.Answers {
+		config.Answers = append(config.Answers, sharedmodels.ConfigAnswer{
+			Slot: answer.Slot, Goal: answer.Goal, Question: answer.Question,
+			Values: append([]string{}, answer.Values...), Assumed: answer.Assumed, AnsweredAt: answer.AnsweredAt,
+		})
+	}
+	data, err := json.MarshalIndent(config, "", "  ")
+	if err != nil {
+		return err
+	}
+	return repository.fileStore.WriteFile(configFileName, append(data, '\n'))
 }
 
-// FindSavedAnswers reads and decodes answers.json.
+// FindSavedAnswers reads config.json first, then the old answers.json, and returns every answer once.
 func (repository *savedAnswersRepository) FindSavedAnswers() (*intakemodels.SavedAnswers, error) {
-	data, err := repository.fileStore.ReadFile(savedAnswersFileName)
+	answers := &intakemodels.SavedAnswers{SchemaVersion: intakemodels.CurrentSavedAnswersSchemaVersion, Answers: []intakemodels.SavedAnswer{}}
+	foundAny := false
+	oldData, oldErr := repository.fileStore.ReadFile(savedAnswersFileName)
+	if oldErr == nil {
+		var oldAnswers intakemodels.SavedAnswers
+		if err := json.Unmarshal(oldData, &oldAnswers); err != nil {
+			return nil, err
+		}
+		answers = &oldAnswers
+		if answers.Answers == nil {
+			answers.Answers = []intakemodels.SavedAnswer{}
+		}
+		foundAny = true
+	} else if !errors.Is(oldErr, fs.ErrNotExist) {
+		return nil, oldErr
+	}
+	config, configErr := repository.readConfig()
+	if configErr == nil {
+		foundAny = true
+		for _, answer := range config.Answers {
+			replacement := intakemodels.SavedAnswer{
+				Slot: answer.Slot, Goal: answer.Goal, Question: answer.Question,
+				Values: append([]string{}, answer.Values...), Assumed: answer.Assumed, AnsweredAt: answer.AnsweredAt,
+			}
+			answers.Answers = withoutMatchingSavedAnswer(answers.Answers, replacement)
+			answers.Answers = append(answers.Answers, replacement)
+		}
+	} else if !errors.Is(configErr, fs.ErrNotExist) {
+		return nil, configErr
+	}
+	if !foundAny {
+		return nil, fs.ErrNotExist
+	}
+	return answers, nil
+}
+
+// readConfig reads and decodes config.json.
+func (repository *savedAnswersRepository) readConfig() (*sharedmodels.ProjectConfig, error) {
+	data, err := repository.fileStore.ReadFile(configFileName)
 	if err != nil {
 		return nil, err
 	}
-
-	var answers intakemodels.SavedAnswers
-	if err := json.Unmarshal(data, &answers); err != nil {
+	var config sharedmodels.ProjectConfig
+	if err := json.Unmarshal(data, &config); err != nil {
 		return nil, err
 	}
-	return &answers, nil
+	return &config, nil
+}
+
+// readOrEmptyConfig reads config.json, or returns a fresh version-1 config when it does not exist yet.
+func (repository *savedAnswersRepository) readOrEmptyConfig() (*sharedmodels.ProjectConfig, error) {
+	config, err := repository.readConfig()
+	if errors.Is(err, fs.ErrNotExist) {
+		return &sharedmodels.ProjectConfig{
+			SchemaVersion: sharedmodels.CurrentProjectConfigSchemaVersion,
+			Preferences:   map[string]string{}, Answers: []sharedmodels.ConfigAnswer{}, Decisions: []sharedmodels.ConfigDecision{},
+		}, nil
+	}
+	if err != nil {
+		return nil, err
+	}
+	if config.Preferences == nil {
+		config.Preferences = map[string]string{}
+	}
+	if config.Decisions == nil {
+		config.Decisions = []sharedmodels.ConfigDecision{}
+	}
+	return config, nil
+}
+
+// withoutMatchingSavedAnswer drops an earlier answer to the same slot or question text.
+func withoutMatchingSavedAnswer(answers []intakemodels.SavedAnswer, replacement intakemodels.SavedAnswer) []intakemodels.SavedAnswer {
+	kept := []intakemodels.SavedAnswer{}
+	for _, answer := range answers {
+		sameSlot := replacement.Slot != "" && answer.Slot == replacement.Slot
+		sameQuestion := replacement.Slot == "" && answer.Slot == "" && answer.Question == replacement.Question
+		if sameSlot || sameQuestion {
+			continue
+		}
+		kept = append(kept, answer)
+	}
+	return kept
 }

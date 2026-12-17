@@ -583,8 +583,8 @@ func holisticLineHasAll(line string, parts []string) bool {
 // empty, and only the intent, the gaps and sim/<id>/ files are read.
 func TestJudgeSimulationReadsOutputsOnlyThroughTheSimulationOutputReader(t *testing.T) {
 	allowedReadPaths := map[string]bool{
-		"intent.yaml":        true,
-		"research/gaps.json": true,
+		"intent.yaml":                          true,
+		"runs/current/work/research/gaps.json": true,
 		holisticTestSimulationFolder + verifymodels.SimulationSummaryFileName:    true,
 		holisticTestSimulationFolder + verifymodels.SimulationLedgerFileName:     true,
 		holisticTestSimulationFolder + verifymodels.SimulationTranscriptFileName: true,
@@ -1682,7 +1682,7 @@ func TestJudgeSimulationPassesIntentAndGapErrorsThrough(t *testing.T) {
 			prepare: func(t *testing.T, memoryStore *storage.MemoryFileStore) types.FileStore {
 				t.Helper()
 
-				holisticWriteTestFile(t, memoryStore, "research/gaps.json", "{not json")
+				holisticWriteTestFile(t, memoryStore, "runs/current/work/research/gaps.json", "{not json")
 				return memoryStore
 			},
 			expectedExitCode: sharederrors.ExitCodeInternalError,
@@ -1700,10 +1700,10 @@ func TestJudgeSimulationPassesIntentAndGapErrorsThrough(t *testing.T) {
 			prepare: func(t *testing.T, memoryStore *storage.MemoryFileStore) types.FileStore {
 				t.Helper()
 
-				holisticWriteTestFile(t, memoryStore, "research/gaps.json", `{"schema_version":9,"gaps":[]}`)
+				holisticWriteTestFile(t, memoryStore, "runs/current/work/research/gaps.json", `{"schema_version":9,"gaps":[]}`)
 				return memoryStore
 			},
-			expectedExitCode: sharederrors.ExitCodeFor(researcherrors.NewErrUnsupportedResearchVersion("research/gaps.json", 0, 9, 1)),
+			expectedExitCode: sharederrors.ExitCodeFor(researcherrors.NewErrUnsupportedResearchVersion("runs/current/work/research/gaps.json", 0, 9, 1)),
 			checkError: func(t *testing.T, err error) {
 				t.Helper()
 
@@ -1718,7 +1718,7 @@ func TestJudgeSimulationPassesIntentAndGapErrorsThrough(t *testing.T) {
 			prepare: func(t *testing.T, memoryStore *storage.MemoryFileStore) types.FileStore {
 				t.Helper()
 
-				return holisticReadFailingStore{FileStore: memoryStore, failingPath: "research/gaps.json", failure: fs.ErrPermission}
+				return holisticReadFailingStore{FileStore: memoryStore, failingPath: "runs/current/work/research/gaps.json", failure: fs.ErrPermission}
 			},
 			expectedExitCode: sharederrors.ExitCodeInternalError,
 			checkError: func(t *testing.T, err error) {

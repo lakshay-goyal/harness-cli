@@ -122,7 +122,8 @@ Use the `new-service` skill. It creates these files, in this order:
 Forge writes to two places. `FORGE_DIR` (default `.forge`) is Forge's own state folder, reached through
 `FileStore`. `FORGE_PROJECT_DIR` (default `.`) is the folder of the generated workflow project, reached
 through `ProjectFileStore`. Logs and events are added with `AppendFile`, one JSON object per line (JSONL),
-so a crash never rewrites old lines.
+so a crash never rewrites old lines. Events live in `runs/<run-id>/events.jsonl`; the last ten runs keep their
+`work/` folder, and `cache/` can be deleted at any time (feature 012, slice 31).
 FORGE.md (through `ForgeIndexRepository`) and the git repository also live in `FORGE_PROJECT_DIR`, and `git init` runs in its absolute path.
 
 ## Safety rules
