@@ -767,7 +767,7 @@ func waveSevenNoNodeEnvironment(t *testing.T, workingDirectory string) []string 
 	return append(environment, "PATH="+t.TempDir())
 }
 
-// S61 T16 (R05, R11; S57 T18; E02): compile --target n8n writes three importable files with no node on PATH.
+// S61 T16 (R05, R11; S57 T18; E02; 012 D109): compile --target n8n writes the importable files and the side file with no node on PATH.
 func TestCompileToN8nWritesImportableFiles(t *testing.T) {
 	workingDirectory := t.TempDir()
 	environment := waveSevenNoNodeEnvironment(t, workingDirectory)
@@ -778,8 +778,8 @@ func TestCompileToN8nWritesImportableFiles(t *testing.T) {
 		t.Fatalf("expected exit 0, got %d\nstdout: %s\nstderr: %s", exitCode, standardOutput, errorOutput)
 	}
 	entries, err := os.ReadDir(filepath.Join(workingDirectory, "n8n-out", "n8n"))
-	if err != nil || len(entries) != 3 {
-		t.Fatalf("expected three files in n8n-out/n8n, got %d (error %v)", len(entries), err)
+	if err != nil || len(entries) != 4 {
+		t.Fatalf("expected four files in n8n-out/n8n, got %d (error %v)", len(entries), err)
 	}
 	var workflow struct {
 		Nodes       []any          `json:"nodes"`

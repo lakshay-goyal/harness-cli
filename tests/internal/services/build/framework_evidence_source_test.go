@@ -202,14 +202,17 @@ func TestVerifyAndSimulateReportTheTestedFolderAsEvidence(t *testing.T) {
 func TestARunSeesAProductFolderThatWasChangedAfterTheTests(t *testing.T) {
 	changes := map[string]func(t *testing.T, product *frameworkProduct){
 		"another label": func(t *testing.T, product *frameworkProduct) {
+			t.Helper()
 			product.editJSON(t, "package.json", func(d map[string]any) { d["forge"].(map[string]any)["target"] = "python" })
 		},
 		"no entry file": func(t *testing.T, product *frameworkProduct) {
+			t.Helper()
 			if err := product.store.DeleteFile("src/main.ts"); err != nil {
 				t.Fatal(err)
 			}
 		},
 		"another hash": func(t *testing.T, product *frameworkProduct) {
+			t.Helper()
 			product.editJSON(t, "package.json", func(d map[string]any) { d["forge"].(map[string]any)["spec_hash"] = otherSpecHash })
 		},
 	}
@@ -236,12 +239,15 @@ func TestARunOfAnOldDeployedProductContinuesWithAWarning(t *testing.T) {
 		remove    func(t *testing.T, product *frameworkProduct)
 	}{
 		"python without a hash": {"python", func(t *testing.T, p *frameworkProduct) {
+			t.Helper()
 			p.editJSON(t, p.filePath("forge_workflow.json"), func(d map[string]any) { delete(d, "spec_hash") })
 		}},
 		"crewai without a label": {"crewai", func(t *testing.T, p *frameworkProduct) {
+			t.Helper()
 			p.editJSON(t, p.filePath("forge_workflow.json"), func(d map[string]any) { delete(d, "framework") })
 		}},
 		"typescript without a hash": {"typescript", func(t *testing.T, p *frameworkProduct) {
+			t.Helper()
 			p.editJSON(t, "package.json", func(d map[string]any) { delete(d["forge"].(map[string]any), "spec_hash") })
 		}},
 		"n8n as Forge wrote it before slice 5": {"n8n", removeN8nEvidence},
