@@ -462,6 +462,8 @@ type buildServiceFixture struct {
 	l1Runner              *buildServiceFakeL1Runner
 	coreAdapter           *buildServiceFakeCoreAdapter
 	exportService         *buildServiceFakeExportService
+	nodeRunner            *buildServiceFakeSampleRunner
+	pythonRunner          types.NodeRunner
 	environmentService    types.ProductEnvironmentService // nil by default: nothing is prepared
 	secretEnvFileService  types.SecretEnvFileService      // nil by default: the build writes no secret files
 	eventSink             *testutil.RecordingEventSink
@@ -510,6 +512,7 @@ func newBuildServiceFixture(t *testing.T, spec *designmodels.WorkflowSpec) *buil
 			defaultCosts: map[string]float64{"draft": 0.42, "guard": 0.31}, kindsByNode: kindsByNode, cancel: cancel,
 		},
 		exportService:  &buildServiceFakeExportService{callLog: callLog, export: buildmodels.FrameworkExport{Framework: "typescript"}},
+		nodeRunner:     &buildServiceFakeSampleRunner{callLog: callLog},
 		eventSink:      &testutil.RecordingEventSink{},
 		memoryStore:    memoryStore,
 		recordingStore: recordingStore,
@@ -541,6 +544,8 @@ func (fixture *buildServiceFixture) run() (buildmodels.BuildResult, error) {
 		ExportService:             fixture.exportService,
 		SecretEnvFileService:      fixture.secretEnvFileService,
 		ProductEnvironmentService: fixture.environmentService,
+		NodeRunner:                fixture.nodeRunner,
+		PythonRunner:              fixture.pythonRunner,
 	}
 	service := build.NewBuildService(dependencies, fixture.settings, logger.NewWithWriter(fixture.logOutput, "debug"), fixture.clock)
 	return service.Build(fixture.ctx)

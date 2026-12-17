@@ -1207,6 +1207,7 @@ func addBuildService(application *App, builtRepositories RepositorySet, projectD
 		SecretEnvFileService:      application.SecretEnvFileService,
 		ProductEnvironmentService: application.ProductEnvironmentService,
 		PythonRunner:              pythonRunner,
+		NodeRunner:                application.NodeRunner,
 	}
 	buildDependencies.BuildStrategies = build.NewBuildStrategies(buildDependencies, buildSettings, application.Logger, application.CurrentTime)
 	application.BuildService = build.NewBuildService(buildDependencies, buildSettings, application.Logger, application.CurrentTime)

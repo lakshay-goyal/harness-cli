@@ -12,3 +12,23 @@
   `node_modules`, `.crewai` and caches, so the canary runs new product code while the live environment stays (D88).
 - Out of scope by the slice brief and absent on this base: framework detectors/pages/block writers (slices 5, 16) and
   the framework bench request list (slice 9); the checklist test covers the parts this branch owns.
+
+## Validation fix round (9a64e9c9)
+
+- Python `main.py` now has `--eval-node <id> --case <file>` and `--simulate --window ...`: verify and simulation use the
+  productProgram contract on plain Python (S01-109 to S01-111); the runtime supports simulate mode with auto-approval.
+- Node `src/main.ts` accepts `--proof <case>` (basic shared case driver, including `sample_stubs` for the preflight run).
+  The TypeScript golden `src/main.ts` copies were updated for this intentional output change.
+- Both build strategies now follow the S01-082 order: framework check, compile blocks, whole-workflow sample run,
+  builder writes each part, tests each part, whole-workflow run with the real parts, final compile/export check.
+- Python `--test-node` prompt entries were added to the e2e builder script next to the legacy port entries; the guard
+  body catches the three mutants so direct Python node tests pass.
+- deploy: n8n keeps an explicit legacy branch until slice 19; an unknown ProductProgram now returns its typed error
+  instead of falling back to the fixed TypeScript entry.
+- Test expectations changed intentionally: the Python unknown-mode test now uses `--unknown-mode` because `--simulate`
+  is a real mode; the TypeScript golden `src/main.ts` now includes `--proof`.
+
+- Added `TestUpdateCanaryRunsTheNewExportedCode` (e2e): a real-binary update installs the candidate's exports/ code
+  into live and the canary's `runs start` loads the new guard body and writes its marker in the live project folder.
+- Python `main.py --simulate` uses the product folder for the workflow and `--project` for the Forge `.forge/sim`
+  output folder, so the real plain-Python simulate e2e (`TestSimulatePlainPythonProductRunsThroughMainPy`) passes.

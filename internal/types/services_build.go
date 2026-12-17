@@ -161,6 +161,8 @@ type BuildDependencies struct {
 	BuildStrategies []BuildStrategy
 	// PythonRunner runs the Python product's shared case tests during a direct Python build; nil skips the run.
 	PythonRunner NodeRunner
+	// NodeRunner runs the TypeScript product's whole-workflow sample runs; nil skips them.
+	NodeRunner NodeRunner
 }
 
 // SecretEnvFileSettings are fixed for the process.

@@ -20,7 +20,9 @@ make verify               # every check: format, vet, build, tests, e2e, coverag
 The only user-facing commands are `forge` and `forge login`. The agent runs intake, research, design, build,
 verify, simulate and report itself; there are no phase subcommands to type.
 
-Forge builds the framework you picked directly — TypeScript or Python (with CrewAI and LangGraph), n8n and Agent SDK — with three runtimes and shared test cases, never a TypeScript project translated at the end (see [ADR 0011](docs/decisions/0011-build-directly-for-each-framework.md)).
+Forge builds TypeScript and plain Python directly, with three runtime families and shared test cases (see
+[ADR 0011](docs/decisions/0011-build-directly-for-each-framework.md)). CrewAI, LangGraph, n8n and Agent SDK keep the
+earlier TypeScript-first path until slices 19 to 22 land, and their results say "converted, not tested".
 
 The agent runs the pipeline (intake, research, design, lint, build, verify, simulate, acceptance, report) as tools,
 shows its reasoning and every tool call, and stops when it needs you: a question, or credentials to fill in `.env`

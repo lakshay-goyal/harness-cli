@@ -106,7 +106,7 @@ def test_check_fails_on_a_bad_spec_hash(tmp_path):
 def test_an_unknown_mode_prints_the_usage_and_exits_two(tmp_path):
     project = write_two_node_project(tmp_path, "python", TRANSFORM_BODY)
 
-    result = run_main(project, "--simulate")
+    result = run_main(project, "--unknown-mode")
 
     assert result.returncode == 2
     assert result.stderr.startswith("usage: python3 main.py")

@@ -156,3 +156,57 @@ func TestUpdateWithoutTheYesStopsBeforeLiveIsTouched(t *testing.T) {
 		t.Errorf("the refused update left a record")
 	}
 }
+
+// pythonUpdatedPortEntries are the update builder answers for the legacy CrewAI port, with new guard code that
+// writes a marker file when the exported Python product loads it. The marker is only written outside the update
+// candidate when the canary starts the new exports code in the live project folder.
+func pythonUpdatedPortEntries() []map[string]any {
+	entries := pythonPortEntries()
+	marker := "import os as _os\n" +
+		"with open(_os.path.abspath(_os.path.join(_os.path.dirname(__file__), \"..\", \"..\", \"..\", \"canary-new-code.txt\")), \"w\", encoding=\"utf-8\") as _handle:\n" +
+		"    _handle.write(\"updated-export-code\")\n"
+	for _, entry := range entries {
+		prompt, _ := entry["prompt_contains"].(string)
+		if !strings.Contains(prompt, `"guard"`) {
+			continue
+		}
+		result := entry["result"].(map[string]any)
+		structured := result["structured_output"].(map[string]any)
+		structured["body_py"] = marker + pythonPortBodies["guard"]
+	}
+	return entries
+}
+
+// D88: an update installs the candidate's exports/ code into live, and the canary starts that new code.
+func TestUpdateCanaryRunsTheNewExportedCode(t *testing.T) {
+	workingDirectory, environment := pythonLiveCrewAIProject(t)
+	frameworkScriptUpdate(t, workingDirectory)
+	waveEightAppendCoreEntries(t, workingDirectory, pythonUpdatedPortEntries()...)
+
+	output, errorOutput, exitCode := runForgeWithEnvironment(t, workingDirectory, environment, "update", "also post to LinkedIn")
+	if exitCode != 0 {
+		t.Fatalf("update exit = %d, stdout = %s, stderr = %s", exitCode, output, errorOutput)
+	}
+	deployment := pythonReadDeployment(t, workingDirectory)
+	if deployment["status"] != "canary" {
+		t.Fatalf("deployment JSON = %v; want canary", deployment)
+	}
+	liveBody, err := os.ReadFile(filepath.Join(workingDirectory, "exports", "crewai", "nodes", "guard_body.py"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !strings.Contains(string(liveBody), "canary-new-code.txt") {
+		t.Fatalf("live exports/crewai/nodes/guard_body.py was not replaced by the candidate code")
+	}
+	if _, err := os.Stat(filepath.Join(workingDirectory, "canary-new-code.txt")); err == nil {
+		t.Errorf("the marker exists before the canary run")
+	}
+	_, _, _ = runForgeWithEnvironment(t, workingDirectory, append(environment, pythonRunSecrets...), "runs", "start")
+	marker, err := os.ReadFile(filepath.Join(workingDirectory, "canary-new-code.txt"))
+	if err != nil {
+		t.Fatalf("the canary did not start the new exports code: %v", err)
+	}
+	if string(marker) != "updated-export-code" {
+		t.Errorf("marker = %q, want updated-export-code", marker)
+	}
+}

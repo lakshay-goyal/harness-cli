@@ -34,7 +34,9 @@ the untested Python translation. This decision replaces both.
   scheduler); n8n runs through n8n after activation (slice 19).
 - **Unfinished frameworks stay honest.** Until slices 19 to 22 finish the direct CrewAI, LangGraph, n8n and Agent SDK
   strategies, those frameworks keep today's path and their build, verify and simulate results say
-  `converted, not tested` and name the tested folder. They never say `tested` or `done` for that framework.
+  `converted, not tested` and name the tested folder. They never say `tested` or `done` for that framework. Deploy has
+  one explicit legacy branch for n8n until slice 19; an unknown framework returns its typed error and never falls back
+  to the TypeScript entry.
 - **Adding a framework** means: a name in `FrameworkOptions`, a build strategy, a detector, block writers, a framework
   page, a pinned version, a product program, and one bench request.
 

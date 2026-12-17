@@ -51,6 +51,7 @@ type buildService struct {
 	exportService         types.FrameworkExportService
 	secretEnvFileService  types.SecretEnvFileService
 	pythonRunner          types.NodeRunner
+	nodeRunner            types.NodeRunner
 	strategies            map[string]types.BuildStrategy
 	settings              types.BuildSettings
 	logger                *slog.Logger
@@ -93,6 +94,7 @@ func newBuildService(dependencies types.BuildDependencies, settings types.BuildS
 		exportService:         dependencies.ExportService,
 		secretEnvFileService:  dependencies.SecretEnvFileService,
 		pythonRunner:          dependencies.PythonRunner,
+		nodeRunner:            dependencies.NodeRunner,
 		settings:              settings,
 		logger:                logger,
 		currentTime:           currentTime,
@@ -179,17 +181,25 @@ func (service *buildService) buildTypeScript(ctx context.Context, run *buildRun)
 	}
 	run.specHash = compileResult.SpecHash
 	result := newBuildResult(run, compileResult)
-	// 3. Generate every node's L1 tests.
+	// 3. Run the whole workflow once with sample data before the builder writes any body (S06 part 3).
+	if err := service.runWholeWorkflowSample(ctx, run, buildmodels.CompileTargetTypeScript, "preflight", true); err != nil {
+		return result, err
+	}
+	// 4. Generate every node's L1 tests.
 	testFiles, err := service.testGenerationService.GenerateNodeTests(run.spec, service.projectFileStore)
 	if err != nil {
 		return result, err
 	}
 	result.TestFiles = testFiles
-	// 4. Build and test each node in spec order; stop at the first node that does not pass.
+	// 5. Build and test each node in spec order; stop at the first node that does not pass.
 	if err := service.buildEveryNode(ctx, run, &result); err != nil {
 		return result, err
 	}
-	// 5. Compile again, so the load check runs with the bodies the builder wrote, then export the verified build to
+	// 6. Run the whole workflow again with the real parts in place (S06 part 3).
+	if err := service.runWholeWorkflowSample(ctx, run, buildmodels.CompileTargetTypeScript, "after-build", false); err != nil {
+		return result, err
+	}
+	// 7. Compile again, so the load check runs with the bodies the builder wrote, then export the verified build to
 	//    the framework the user picked in intake (nothing to do for typescript).
 	if err := service.compileAgainAndExport(ctx, run, &result); err != nil {
 		return result, buildCancelledWhenContextEnded(ctx, err)
