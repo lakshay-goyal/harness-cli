@@ -4,6 +4,7 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
+	"reflect"
 	"strings"
 	"sync"
 	"testing"
@@ -277,7 +278,7 @@ func TestRunSendsWireParamsAndReturnsMappedResult(t *testing.T) {
 		t.Errorf("expected params\n%s\ngot\n%v", sidecarCoreExpectedRunParams, runCalls)
 	}
 	expectedUsage := types.Usage{Model: testModel, InputTokens: 100, OutputTokens: 40, CacheReadTokens: 3, CacheWriteTokens: 2, CostUSD: 0.25}
-	if result.SessionID != "sess-1" || result.FinalText != "done" || result.StopReason != coreadapters.StopReasonCompleted || result.Usage != expectedUsage || result.NumTurns != 0 {
+	if result.SessionID != "sess-1" || result.FinalText != "done" || result.StopReason != coreadapters.StopReasonCompleted || !reflect.DeepEqual(result.Usage, expectedUsage) || result.NumTurns != 0 {
 		t.Errorf("unexpected result: %+v", result)
 	}
 	if compactJSON(t, result.StructuredOutputJSON) != `{"ok":true}` {
@@ -299,11 +300,11 @@ func TestRunSendsWireParamsAndReturnsMappedResult(t *testing.T) {
 	if runStarted != (types.RunStartedData{ProfileName: "builder", Model: testModel}) {
 		t.Errorf("unexpected run_started data: %+v", runStarted)
 	}
-	if sidecarCoreUsageEvent(t, events) != expectedUsage {
+	if !reflect.DeepEqual(sidecarCoreUsageEvent(t, events), expectedUsage) {
 		t.Errorf("unexpected usage event: %+v", sidecarCoreUsageEvent(t, events))
 	}
 	runFinished := sidecarCoreLastRunFinished(t, events)
-	if runFinished.ProfileName != "builder" || runFinished.SessionID != "sess-1" || runFinished.StopReason != coreadapters.StopReasonCompleted || runFinished.Usage != expectedUsage {
+	if runFinished.ProfileName != "builder" || runFinished.SessionID != "sess-1" || runFinished.StopReason != coreadapters.StopReasonCompleted || !reflect.DeepEqual(runFinished.Usage, expectedUsage) {
 		t.Errorf("unexpected run_finished data: %+v", runFinished)
 	}
 }

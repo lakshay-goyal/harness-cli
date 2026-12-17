@@ -23,7 +23,7 @@ function recordsTestEvent(type: string, data: Record<string, unknown>): ForgeEve
 function recordsTestSummary(overrides: Partial<AgentRunSummary> = {}): AgentRunSummary {
   return {
     schema_version: 1, run_id: recordsTestRunId, status: "succeeded", stop_reason: "completed", session_id: "s", tool_calls: 0,
-    denied_tool_calls: 0, usage: { input_tokens: 0, output_tokens: 0, cache_read_tokens: 0, cache_write_tokens: 0, cost_usd: 0 },
+    denied_tool_calls: 0, usage: { model: "", input_tokens: 0, output_tokens: 0, cache_read_tokens: 0, cache_write_tokens: 0, cost_source: "unknown", session_models: [] },
     spec_hash: "h", version: "v", ...overrides,
   };
 }

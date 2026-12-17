@@ -60,7 +60,8 @@ const (
 type sidecarCoreAdapter struct {
 	starter    types.SidecarStarter
 	decider    types.ToolCallDecider
-	startMutex sync.Mutex // guards client and closed
+	pricer     types.RunUsagePricer // nil leaves the cost figure of the sidecar as it is
+	startMutex sync.Mutex           // guards client and closed
 	client     types.Client
 	closed     bool
 	stateMutex sync.Mutex // guards activeRuns and every handler-side sink call
@@ -80,7 +81,13 @@ type activeRun struct {
 
 // NewSidecarCoreAdapter returns a core that runs agents in a sidecar host. The sidecar starts on first use.
 func NewSidecarCoreAdapter(starter types.SidecarStarter, decider types.ToolCallDecider) types.ClosableCoreAdapter {
-	return &sidecarCoreAdapter{starter: starter, decider: decider, activeRuns: map[string]*activeRun{}}
+	return NewSidecarCoreAdapterWithPricer(starter, decider, nil)
+}
+
+// NewSidecarCoreAdapterWithPricer is NewSidecarCoreAdapter with the pricer that works out what every run cost. The
+// sidecar's own cost figure has Claude prices only, so production always passes one.
+func NewSidecarCoreAdapterWithPricer(starter types.SidecarStarter, decider types.ToolCallDecider, pricer types.RunUsagePricer) types.ClosableCoreAdapter {
+	return &sidecarCoreAdapter{starter: starter, decider: decider, pricer: pricer, activeRuns: map[string]*activeRun{}}
 }
 
 // The JSON shapes the sidecar core adapter sends and accepts (S09 §4.2). They use the wire's snake_case names,
@@ -132,9 +139,11 @@ type agentAbortParams struct {
 	RunID string `json:"run_id"`
 }
 
-// agentAbortWireResult is the result of agent.abort. aborted false is not a failure.
+// agentAbortWireResult is the result of agent.abort. aborted false is not a failure. Usage is what the host counted
+// before it stopped the run, or nil when it counted nothing.
 type agentAbortWireResult struct {
-	Aborted bool `json:"aborted"`
+	Aborted bool         `json:"aborted"`
+	Usage   *types.Usage `json:"usage,omitempty"`
 }
 
 // agentEventParams are the params of an agent.event notification.
@@ -195,17 +204,29 @@ func (adapter *sidecarCoreAdapter) Run(ctx context.Context, request types.AgentR
 	// 7. Decide how the run ended (§4.5).
 	outcome := decideOutcome(ctx, request, wireResult, callError, handlerSinkError, adapter.starter.Language())
 
-	// 8. When Forge stopped the run, tell the host to stop it too.
-	var abortError error
-	if outcome.sendAbort {
-		abortError = sendAbort(ctx, client, request.RunID)
-	}
+	// 8. When Forge stopped the run, tell the host to stop it too. Then work out what the run cost.
+	abortError := adapter.abortAndPrice(ctx, client, request, &outcome)
 
 	// 9. Emit the closing events, unless the sink already failed.
 	if err := emitClosingEvents(sink, request, outcome, abortError); err != nil {
 		return outcome.result, err
 	}
 	return outcome.result, outcome.err
+}
+
+// abortAndPrice tells the host to stop a run that Forge stopped, takes the usage it counted so far, and prices the usage
+// from what OpenRouter charged and, for the rest, from the list prices. It returns the error of the abort, if any.
+func (adapter *sidecarCoreAdapter) abortAndPrice(ctx context.Context, client types.Client, request types.AgentRunRequest, outcome *runOutcome) error {
+	var abortError error
+	if outcome.sendAbort {
+		var countedUsage *types.Usage
+		countedUsage, abortError = sendAbort(ctx, client, request.RunID)
+		outcome.result.Usage = usageOfStoppedRun(outcome.result.Usage, countedUsage, request.Model)
+	}
+	if adapter.pricer != nil {
+		outcome.result.Usage = adapter.pricer.PriceReportedUsage(outcome.result.Usage, request.ResumeSessionID)
+	}
+	return abortError
 }
 
 // Fork asks the host for a new session that starts from an existing one, and returns the new session id.
@@ -230,6 +251,10 @@ func (adapter *sidecarCoreAdapter) Fork(ctx context.Context, sessionID string) (
 	// 4. The new id must be valid and differ from the one we gave.
 	if err := guardForkedSessionIdentifier(adapter.starter.Language(), sessionID, forkResult.SessionID); err != nil {
 		return "", err
+	}
+	// 5. The new session counts its tokens from zero; the pricer must know that before its first run.
+	if adapter.pricer != nil {
+		adapter.pricer.RecordForkedSession(sessionID, forkResult.SessionID)
 	}
 	return forkResult.SessionID, nil
 }
@@ -504,13 +529,26 @@ func coreErrorFrom(callError error) error {
 }
 
 // sendAbort tells the host to stop the run. It uses a fresh context, because the caller's may be cancelled,
-// and waits at most abortCallTimeout. The host may ignore it (D08).
-func sendAbort(ctx context.Context, client types.Client, runID string) error {
+// and waits at most abortCallTimeout. The host may ignore it (D08). It returns the usage the host counted so far, or nil.
+func sendAbort(ctx context.Context, client types.Client, runID string) (*types.Usage, error) {
 	abortContext, cancel := context.WithTimeout(context.WithoutCancel(ctx), abortCallTimeout)
 	defer cancel()
 
 	var abortResult agentAbortWireResult
-	return client.Call(abortContext, methodAgentAbort, agentAbortParams{RunID: runID}, &abortResult)
+	if err := client.Call(abortContext, methodAgentAbort, agentAbortParams{RunID: runID}, &abortResult); err != nil {
+		return nil, err
+	}
+	return abortResult.Usage, nil
+}
+
+// usageOfStoppedRun returns the usage of a run Forge stopped: the one the run itself reported, else the one the host
+// counted until the abort. A counted usage that breaks the rules is ignored.
+func usageOfStoppedRun(reportedUsage types.Usage, countedUsage *types.Usage, requestModel string) types.Usage {
+	hasReportedTokens := reportedUsage.InputTokens+reportedUsage.OutputTokens+reportedUsage.CacheReadTokens+reportedUsage.CacheWriteTokens > 0
+	if hasReportedTokens || countedUsage == nil || !isValidUsage(*countedUsage) {
+		return reportedUsage
+	}
+	return eventadapters.UsageWithModel(usageWithForgeModel(*countedUsage, requestModel), requestModel)
 }
 
 // emitClosingEvents emits, in order: abort_failed (when the abort failed), the run's error, usage and
@@ -547,9 +585,19 @@ func closingEvents(request types.AgentRunRequest, outcome runOutcome, abortError
 		eventPayload{eventType: eventadapters.EventTypeRunFinished, payload: types.RunFinishedData{
 			ProfileName: request.ProfileName, SessionID: outcome.recordedSessionID, ResumedFromSessionID: request.ResumeSessionID,
 			StopReason: outcome.result.StopReason, NumTurns: outcome.result.NumTurns, Usage: outcome.result.Usage,
+			RunCostUSD:     knownCostOrNil(outcome.result.Usage.CostUSD, outcome.result.Usage.CostSource),
+			SessionCostUSD: knownCostOrNil(outcome.result.Usage.SessionCostUSD, outcome.result.Usage.SessionCostSource),
 		}},
 	)
 	return eventsOf(request.RunID, payloads)
+}
+
+// knownCostOrNil returns the cost Forge worked out, or nil (null in the event) when nobody knows it.
+func knownCostOrNil(costUSD float64, costSource string) *float64 {
+	if costSource == "" || costSource == types.CostSourceUnknown {
+		return nil
+	}
+	return &costUSD
 }
 
 // eventPayload is one event still to be encoded: its type and its payload.

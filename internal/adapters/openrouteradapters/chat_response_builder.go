@@ -45,12 +45,24 @@ func (builder *chatResponseBuilder) addChunk(payload string, onDelta func(types.
 		return &ChatStreamError{Message: chunk.Error.Message}
 	}
 	if chunk.Usage != nil {
-		builder.usage = *chunk.Usage
+		builder.usage = chatUsageOf(*chunk.Usage)
 	}
 	for _, choice := range chunk.Choices {
 		builder.addChoice(choice, onDelta)
 	}
 	return nil
+}
+
+// chatUsageOf turns the streamed usage into a ChatUsage. Without a cost every token of the call has an unknown price.
+func chatUsageOf(usage chatStreamUsage) types.ChatUsage {
+	chatUsage := types.ChatUsage{PromptTokens: usage.PromptTokens, CompletionTokens: usage.CompletionTokens}
+	if usage.Cost == nil {
+		chatUsage.UnknownCostTokens = usage.PromptTokens + usage.CompletionTokens
+		chatUsage.CostIsUnknown = true
+		return chatUsage
+	}
+	chatUsage.CostUSD = *usage.Cost
+	return chatUsage
 }
 
 // addChoice adds the text, reasoning and tool-call pieces of one choice and tells the caller about new text.

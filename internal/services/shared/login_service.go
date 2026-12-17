@@ -19,16 +19,19 @@ type loginService struct {
 	keyChecker            types.KeyChecker
 	configService         types.ProjectConfigService
 	frameworkFinder       types.FrameworkFinder
+	modelPrices           types.ModelPriceService // nil: login downloads no price list
 	logger                *slog.Logger
 }
 
 // NewLoginService is the factory for LoginService. The chosen model and framework are saved in .forge/config.json, so
-// intake reads them first and never asks the framework question again; the finder says which framework a project has.
+// intake reads them first and never asks the framework question again; the finder says which framework a project has,
+// and a login downloads the price list.
 func NewLoginService(
 	credentialsRepository types.CredentialsRepository,
 	keyChecker types.KeyChecker,
 	configService types.ProjectConfigService,
 	frameworkFinder types.FrameworkFinder,
+	modelPrices types.ModelPriceService,
 	logger *slog.Logger,
 ) types.LoginService {
 	return &loginService{
@@ -36,6 +39,7 @@ func NewLoginService(
 		keyChecker:            keyChecker,
 		configService:         configService,
 		frameworkFinder:       frameworkFinder,
+		modelPrices:           modelPrices,
 		logger:                logger,
 	}
 }
@@ -76,6 +80,9 @@ func (service *loginService) Login(ctx context.Context, request requests.LoginRe
 		return sharedmodels.Credentials{}, err
 	}
 
+	// 6. Download the price list, so the cost of every run can be worked out. A failure never fails the login.
+	service.refreshModelPrices(ctx)
+
 	service.logger.Info("logged in to OpenRouter", "location", service.credentialsRepository.StorageLocation(), "model", credentials.Model, "framework", credentials.Framework)
 	return credentials, nil
 }
@@ -112,6 +119,16 @@ func (service *loginService) saveLoginPreferences(credentials sharedmodels.Crede
 		return err
 	}
 	return nil
+}
+
+// refreshModelPrices downloads the model price list; a failure is a warning, and the old list stays in use.
+func (service *loginService) refreshModelPrices(ctx context.Context) {
+	if service.modelPrices == nil {
+		return
+	}
+	if err := service.modelPrices.RefreshModelPrices(ctx); err != nil {
+		service.logger.Warn("refreshing the model price list failed; the old list stays in use", "error", err)
+	}
 }
 
 // SavedOpenRouterAPIKey loads the key `forge login` saved.

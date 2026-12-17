@@ -9,6 +9,7 @@
     "final_text": {"type": "string"},
     "structured_output_json": {"description": "The structured output as raw JSON, never base64."},
     "usage": {
+      "description": "The tokens of the main loop of this run. A run that ended early has the tokens counted so far.",
       "type": "object",
       "required": ["model", "input_tokens", "output_tokens", "cache_read_tokens", "cache_write_tokens", "cost_usd"],
       "properties": {
@@ -17,7 +18,40 @@
         "output_tokens": {"type": "integer", "minimum": 0},
         "cache_read_tokens": {"type": "integer", "minimum": 0},
         "cache_write_tokens": {"type": "integer", "minimum": 0},
-        "cost_usd": {"type": "number", "minimum": 0}
+        "cost_usd": {"type": "number", "minimum": 0, "description": "The SDK's own figure: Claude prices only, and a running total for a resumed session. Forge works out the real cost from the tokens."},
+        "session_models": {
+          "description": "The tokens of the whole session so far, per model. Absent when the SDK reports none.",
+          "type": "array",
+          "items": {
+            "type": "object",
+            "required": ["model", "input_tokens", "output_tokens", "thinking_tokens", "cache_read_tokens", "cache_write_tokens"],
+            "properties": {
+              "model": {"type": "string", "minLength": 1, "description": "The model id as the SDK reports it."},
+              "input_tokens": {"type": "integer", "minimum": 0, "description": "Input tokens that were not read from or written to the cache."},
+              "output_tokens": {"type": "integer", "minimum": 0, "description": "Output tokens, thinking tokens included."},
+              "thinking_tokens": {"type": "integer", "minimum": 0, "description": "The part of the output tokens spent on thinking; 0 when the SDK does not say."},
+              "cache_read_tokens": {"type": "integer", "minimum": 0, "description": "Input tokens read from the prompt cache."},
+              "cache_write_tokens": {"type": "integer", "minimum": 0, "description": "Input tokens written to the prompt cache."},
+              "web_search_requests": {"type": "integer", "minimum": 1, "description": "Web searches, which have a fee of their own. Absent when the SDK counts none."}
+            },
+            "additionalProperties": false
+          }
+        },
+        "reported_cost": {
+          "description": "The cost the provider named in its answers during this run, and the tokens of those answers. Absent when it names none.",
+          "type": "object",
+          "required": ["model", "input_tokens", "output_tokens", "cache_read_tokens", "cache_write_tokens", "cost_usd"],
+          "properties": {
+            "model": {"type": "string", "minLength": 1, "description": "The model of the run, with the same id as in session_models."},
+            "input_tokens": {"type": "integer", "minimum": 0},
+            "output_tokens": {"type": "integer", "minimum": 0},
+            "cache_read_tokens": {"type": "integer", "minimum": 0},
+            "cache_write_tokens": {"type": "integer", "minimum": 0},
+            "cost_usd": {"type": "number", "minimum": 0, "description": "US dollars as billed by the provider."}
+          },
+          "additionalProperties": false
+        },
+        "over_budget_tokens": {"type": "integer", "minimum": 1, "description": "How many tokens a finished run used above its token budget. Absent within the budget."}
       },
       "additionalProperties": false
     },

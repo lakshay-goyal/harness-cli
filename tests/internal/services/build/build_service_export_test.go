@@ -129,3 +129,23 @@ func TestBuildCopiesTheSignedTargetIntoItsResult(t *testing.T) {
 		t.Errorf("target = %+v, want the signed crewai target", result.Target)
 	}
 }
+
+// F04: the cost marks of the framework export reach the total of the build, next to the unknown tokens.
+func TestBuildAddsTheCostMarksOfTheExportToTheTotals(t *testing.T) {
+	fixture := newBuildServiceFixture(t, buildServiceXPostingSpec())
+	fixture.exportService.export = buildmodels.FrameworkExport{
+		Framework: "python", Exported: true, Directory: "exports/python", Files: 14, Checked: true,
+		PortedNodes: []string{"draft", "guard"}, BuilderRuns: 2, UnknownCostTokens: 900,
+	}
+	fixture.exportService.export.HasUnknownCost = true
+	fixture.exportService.export.CostIsEstimate = true
+
+	result, err := fixture.run()
+
+	if err != nil {
+		t.Fatalf("expected a passing build, got %v", err)
+	}
+	if !result.HasUnknownCost || !result.CostIsEstimate || result.UnknownCostTokens != 900 {
+		t.Errorf("expected both marks and 900 unknown tokens from the export, got %+v %d", result.CostQuality, result.UnknownCostTokens)
+	}
+}
