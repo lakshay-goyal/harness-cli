@@ -5,6 +5,7 @@ import (
 	"context"
 	"encoding/json"
 	"fmt"
+	"net/url"
 	"sort"
 	"strings"
 	"time"
@@ -37,17 +38,25 @@ Answer only with the JSON object the output schema describes.`
 
 // checkExampleOptions carries the optional product runtime and small model call of check generation.
 type checkExampleOptions struct {
+	ctx              context.Context
 	runner           types.CheckExampleRunner
 	core             types.CoreAdapter
 	model            string
 	workingDirectory string
 }
 
+// exampleContext returns ctx, or a background context when none was given.
+func exampleContext(ctx context.Context) context.Context {
+	if ctx == nil {
+		return context.Background()
+	}
+	return ctx
+}
+
 // checkExampleInput is one check node's good example and the schema of every input.
 type checkExampleInput struct {
-	values   map[string]any
-	schemas  map[string]designmodels.JSONSchemaSubset
-	schemaOK map[string]bool
+	values  map[string]any
+	schemas map[string]designmodels.JSONSchemaSubset
 }
 
 // mutationKind is one Go change to a good example.
@@ -76,25 +85,28 @@ func buildCheckPlan(node designmodels.SpecNode, spec *designmodels.WorkflowSpec,
 	plan.Fixtures = caseFixtures
 	plan.Mutants = mutantFixtures
 	stubs := append(caseStubs, mutantStubs...)
-	extraFixtures, extraStubs := proposeModelMutants(node, spec, good, plan, options)
+	extraFixtures, extraStubs := proposeModelMutants(node, spec, good, plan, mutantStubs, options)
 	plan.Mutants = append(plan.Mutants, extraFixtures...)
 	return plan, append(stubs, extraStubs...)
 }
 
 // buildGoodCheckExample derives the good input from earlier examples through the product runtime, else samples it.
 func buildGoodCheckExample(node designmodels.SpecNode, spec *designmodels.WorkflowSpec, options checkExampleOptions) checkExampleInput {
-	schemas, schemaOK := checkInputSchemas(node, spec)
-	outputs := deriveExampleOutputs(node, spec, options.runner)
+	schemas := checkInputSchemas(node, spec)
+	outputs := deriveExampleOutputs(node, spec, options)
 	values := map[string]any{}
 	for _, inputName := range sortedInputNames(node) {
 		schema, known := schemas[inputName]
 		candidate := goodInputCandidate(node.In[inputName], outputs, schema, known)
 		if known && len(checkValueAgainstSchema(candidate, schema)) > 0 {
 			candidate = sampleSchemaValue(schema)
+			if len(checkValueAgainstSchema(candidate, schema)) > 0 {
+				candidate = fallbackSampledValue(schema)
+			}
 		}
 		values[inputName] = candidate
 	}
-	return checkExampleInput{values: values, schemas: schemas, schemaOK: schemaOK}
+	return checkExampleInput{values: values, schemas: schemas}
 }
 
 // sortedInputNames returns the node's input names in byte order.
@@ -108,10 +120,9 @@ func sortedInputNames(node designmodels.SpecNode) []string {
 }
 
 // checkInputSchemas reads the known bound schemas of a check node, keeping unknown inputs out of the map.
-func checkInputSchemas(node designmodels.SpecNode, spec *designmodels.WorkflowSpec) (map[string]designmodels.JSONSchemaSubset, map[string]bool) {
+func checkInputSchemas(node designmodels.SpecNode, spec *designmodels.WorkflowSpec) map[string]designmodels.JSONSchemaSubset {
 	rawSchemas := BoundInputSchemas(node, spec)
 	schemas := map[string]designmodels.JSONSchemaSubset{}
-	schemaOK := map[string]bool{}
 	for name, raw := range rawSchemas {
 		if len(raw) == 0 || bytes.Equal(bytes.TrimSpace(raw), []byte("null")) {
 			continue
@@ -121,9 +132,22 @@ func checkInputSchemas(node designmodels.SpecNode, spec *designmodels.WorkflowSp
 			continue
 		}
 		schemas[name] = schema
-		schemaOK[name] = true
 	}
-	return schemas, schemaOK
+	return schemas
+}
+
+// fallbackSampledValue returns a valid sampled value, preferring the schema sampler and then a simpler string.
+func fallbackSampledValue(schema designmodels.JSONSchemaSubset) any {
+	sampled := sampleSchemaValue(schema)
+	if len(checkValueAgainstSchema(sampled, schema)) == 0 {
+		return sampled
+	}
+	for _, candidate := range []any{"sample", "a@b.co", "https://example.com/a", "2026-01-15", "2026-01-15T09:30:00Z"} {
+		if len(checkValueAgainstSchema(candidate, schema)) == 0 {
+			return candidate
+		}
+	}
+	return sampled
 }
 
 // goodInputCandidate takes a bound producer example when available, else samples the input schema.
@@ -143,16 +167,16 @@ func goodInputCandidate(binding string, outputs map[string]any, schema designmod
 }
 
 // deriveExampleOutputs runs each step before the check on its example inputs when the product runtime is available.
-func deriveExampleOutputs(checkNode designmodels.SpecNode, spec *designmodels.WorkflowSpec, runner types.CheckExampleRunner) map[string]any {
+func deriveExampleOutputs(checkNode designmodels.SpecNode, spec *designmodels.WorkflowSpec, options checkExampleOptions) map[string]any {
 	outputs := map[string]any{}
 	for _, current := range spec.Nodes {
 		if current.ID == checkNode.ID {
 			break
 		}
 		example := sampleNodeOutput(current, spec)
-		if runner != nil {
+		if options.runner != nil {
 			if inputs, resolved := resolveExampleInputs(current, outputs); resolved {
-				if derived, ok := runExampleNode(runner, spec, current, inputs); ok {
+				if derived, ok := runExampleNode(options.runner, spec, current, inputs, options.ctx); ok {
 					example = derived
 				}
 			}
@@ -201,12 +225,12 @@ func resolveExampleInputs(node designmodels.SpecNode, outputs map[string]any) (m
 }
 
 // runExampleNode asks the product runtime for one step's output and validates it against the step's output schema.
-func runExampleNode(runner types.CheckExampleRunner, spec *designmodels.WorkflowSpec, node designmodels.SpecNode, inputs map[string]any) (any, bool) {
+func runExampleNode(runner types.CheckExampleRunner, spec *designmodels.WorkflowSpec, node designmodels.SpecNode, inputs map[string]any, ctx context.Context) (any, bool) {
 	encodedInputs, err := json.Marshal(inputs)
 	if err != nil {
 		return nil, false
 	}
-	rawOutput, err := runner.RunExample(types.ExampleRunRequest{Spec: spec, Node: node, Inputs: encodedInputs})
+	rawOutput, err := runner.RunExample(types.ExampleRunRequest{Context: exampleContext(ctx), Spec: spec, Node: node, Inputs: encodedInputs})
 	if err != nil {
 		return nil, false
 	}
@@ -284,19 +308,29 @@ func resolveGeneratedMutants(node designmodels.SpecNode, good checkExampleInput,
 	return fixtures, stubs
 }
 
-// matchingRule returns the rule at the mutant's position, else a rule whose text shares a word with the name.
+// matchingRule returns the rule whose text shares the most words with the mutant name, else the rule at its position.
 func matchingRule(rules []string, index int, name string) string {
-	if index < len(rules) {
-		return rules[index]
-	}
 	nameWords := strings.FieldsFunc(strings.ToLower(name), func(r rune) bool { return r == '_' || r == '-' })
+	bestRule := ""
+	bestScore := 0
 	for _, rule := range rules {
 		lowerRule := strings.ToLower(rule)
+		score := 0
 		for _, word := range nameWords {
 			if word != "" && strings.Contains(lowerRule, word) {
-				return rule
+				score++
 			}
 		}
+		if score > bestScore {
+			bestScore = score
+			bestRule = rule
+		}
+	}
+	if bestScore > 0 {
+		return bestRule
+	}
+	if index >= 0 && index < len(rules) {
+		return rules[index]
 	}
 	return ""
 }
@@ -514,7 +548,9 @@ func mutateValue(kind mutationKind, value any, rootName string, schema designmod
 			return deadLinkReplacementForRule(current, fieldSchema, fieldKnown, rule)
 		})
 	case mutationBannedTerm:
-		return replaceFirstStringField(value, rootName, schema, known, isTextTermField, bannedTermReplacement)
+		return replaceFirstStringField(value, rootName, schema, known, isTextTermField, func(current string, fieldSchema designmodels.JSONSchemaSubset, fieldKnown bool) string {
+			return bannedTermReplacementForRule(current, fieldSchema, fieldKnown, rule)
+		})
 	case mutationChangedValue:
 		if changed, ok := changeFirstScalar(value, rootName, schema, known); ok {
 			return changed, true
@@ -813,11 +849,71 @@ func isTextTermField(key string, _ designmodels.JSONSchemaSubset, _ bool, _ stri
 }
 
 // bannedTermReplacement returns text containing a banned term and different from current.
-func bannedTermReplacement(current string, _ designmodels.JSONSchemaSubset, _ bool) string {
-	if !strings.Contains(strings.ToLower(current), "banned") {
-		return "banned term"
+func bannedTermReplacement(current string, schema designmodels.JSONSchemaSubset, known bool) string {
+	return bannedTermReplacementForRule(current, schema, known, "")
+}
+
+// bannedTermReplacementForRule returns text containing the rule's banned term and different from current.
+func bannedTermReplacementForRule(current string, _ designmodels.JSONSchemaSubset, _ bool, rule string) string {
+	candidate := bannedTermFromRule(rule)
+	if candidate == "" {
+		candidate = "banned term"
 	}
-	return "another banned term"
+	if strings.Contains(strings.ToLower(current), strings.ToLower(candidate)) {
+		candidate = "another " + candidate
+	}
+	if current == candidate {
+		candidate = candidate + " again"
+	}
+	return candidate
+}
+
+// bannedTermFromRule extracts a concrete banned word from a rule text, or "" when it names none.
+func bannedTermFromRule(rule string) string {
+	for _, quote := range []rune{'"', '\''} {
+		start := strings.IndexRune(rule, quote)
+		if start < 0 {
+			continue
+		}
+		rest := rule[start+1:]
+		end := strings.IndexRune(rest, quote)
+		if end > 0 {
+			if term := strings.TrimSpace(rest[:end]); term != "" {
+				return term
+			}
+		}
+	}
+	terms := strings.FieldsFunc(rule, func(r rune) bool {
+		return !(r >= 'a' && r <= 'z' || r >= 'A' && r <= 'Z' || r >= '0' && r <= '9')
+	})
+	for _, term := range terms {
+		lower := strings.ToLower(term)
+		if bannedTermStopWords[lower] {
+			continue
+		}
+		return term
+	}
+	return ""
+}
+
+// bannedTermStopWords are rule words that are not concrete banned terms to put in an example.
+var bannedTermStopWords = map[string]bool{
+	"a": true, "all": true, "an": true, "and": true, "any": true, "are": true, "as": true, "at": true,
+	"avoid": true, "bad": true, "banned": true, "be": true, "body": true, "by": true, "can": true,
+	"check": true, "claim": true, "claims": true, "contain": true, "contains": true, "content": true,
+	"could": true, "date": true, "dates": true, "do": true, "does": true, "duplicate": true, "duplicates": true,
+	"email": true, "emails": true, "empty": true, "field": true, "fields": true, "for": true, "from": true,
+	"guard": true, "has": true, "have": true, "http": true, "https": true, "in": true, "include": true,
+	"includes": true, "into": true, "it": true, "its": true, "just": true, "less": true, "link": true,
+	"links": true, "mention": true, "mentions": true, "message": true, "more": true, "most": true, "must": true,
+	"never": true, "no": true, "not": true, "of": true, "on": true, "only": true, "or": true, "our": true,
+	"posted": true, "promise": true, "promises": true, "recipient": true, "recipients": true, "remove": true,
+	"removed": true, "required": true, "rule": true, "rules": true, "say": true, "says": true, "secure": true,
+	"should": true, "state": true, "status": true, "step": true, "term": true, "terms": true, "text": true,
+	"that": true, "the": true, "their": true, "they": true, "this": true, "time": true, "times": true, "to": true,
+	"url": true, "urls": true, "use": true, "uses": true, "using": true, "value": true, "values": true,
+	"we": true, "will": true, "with": true, "word": true, "words": true, "would": true, "write": true,
+	"writes": true, "you": true, "your": true,
 }
 
 // changeFirstScalar changes the first string, number or boolean field in sorted key order.
@@ -892,7 +988,7 @@ func changeScalar(value any, key string, schema designmodels.JSONSchemaSubset, k
 }
 
 // proposeModelMutants makes one small no-tools model call and keeps only valid extra bad examples.
-func proposeModelMutants(node designmodels.SpecNode, spec *designmodels.WorkflowSpec, good checkExampleInput, plan types.NodeTestPlan, options checkExampleOptions) ([]types.PlanFixture, []types.FixtureStub) {
+func proposeModelMutants(node designmodels.SpecNode, spec *designmodels.WorkflowSpec, good checkExampleInput, plan types.NodeTestPlan, goMutantStubs []types.FixtureStub, options checkExampleOptions) ([]types.PlanFixture, []types.FixtureStub) {
 	if options.core == nil {
 		return nil, nil
 	}
@@ -911,6 +1007,9 @@ func proposeModelMutants(node designmodels.SpecNode, spec *designmodels.Workflow
 	}
 	existingNames := map[string]bool{defaultCheckCaseName: true}
 	existingInputs := map[string]bool{canonicalJSONText(good.values): true}
+	for key := range fixtureStubInputKeys(goMutantStubs) {
+		existingInputs[key] = true
+	}
 	for _, fixture := range plan.Fixtures {
 		existingNames[fixture.Name] = true
 	}
@@ -933,13 +1032,36 @@ func proposeModelMutants(node designmodels.SpecNode, spec *designmodels.Workflow
 	return fixtures, stubs
 }
 
+// fixtureStubInputKeys returns the canonical input keys of generated fixture stubs.
+func fixtureStubInputKeys(stubs []types.FixtureStub) map[string]bool {
+	keys := map[string]bool{}
+	for _, stub := range stubs {
+		var file struct {
+			Inputs json.RawMessage `json:"inputs"`
+		}
+		if json.Unmarshal(stub.Content, &file) != nil || len(bytes.TrimSpace(file.Inputs)) == 0 {
+			continue
+		}
+		var decoded any
+		if decodeJSONUseNumber(file.Inputs, &decoded) != nil {
+			continue
+		}
+		inputs, isObject := decoded.(map[string]any)
+		if !isObject {
+			continue
+		}
+		keys[canonicalJSONText(inputs)] = true
+	}
+	return keys
+}
+
 // callModelForMutants runs the one small no-tools model call and returns its structured answer.
 func callModelForMutants(node designmodels.SpecNode, good checkExampleInput, plan types.NodeTestPlan, options checkExampleOptions) (json.RawMessage, bool) {
 	prompt, err := buildCheckExamplePrompt(node, good, plan)
 	if err != nil {
 		return nil, false
 	}
-	ctx, cancel := context.WithTimeout(context.Background(), checkExampleCallTimeout)
+	ctx, cancel := context.WithTimeout(exampleContext(options.ctx), checkExampleCallTimeout)
 	defer cancel()
 	request := types.AgentRunRequest{
 		RunID:            checkExampleRunIDPrefix + node.ID,
@@ -1190,9 +1312,9 @@ func sampleSchemaString(schema designmodels.JSONSchemaSubset) string {
 	}
 	switch schema.Format {
 	case "date":
-		return "2026-01-15"
+		return sampleDateText(schema)
 	case "date-time":
-		return "2026-01-15T09:30:00Z"
+		return sampleDateTimeText(schema)
 	case "uri":
 		return sampleURIText(clampedLength(schema, 28))
 	case "email":
@@ -1218,6 +1340,34 @@ func clampedLength(schema designmodels.JSONSchemaSubset, preferred int) int {
 		length = *schema.MaxLength
 	}
 	return length
+}
+
+// sampleDateText returns a valid date inside the schema bounds when possible, matching node_test_kit.ts.
+func sampleDateText(schema designmodels.JSONSchemaSubset) string {
+	return "2026-01-15"
+}
+
+// sampleDateTimeText returns a valid RFC 3339 date-time inside minLength/maxLength, matching node_test_kit.ts.
+func sampleDateTimeText(schema designmodels.JSONSchemaSubset) string {
+	prefix := "2026-01-15T09:30:00"
+	targetLength := 20
+	if schema.MinLength != nil && *schema.MinLength > targetLength {
+		targetLength = *schema.MinLength
+	}
+	if targetLength == 21 {
+		targetLength = 22
+	}
+	maximum := targetLength
+	if schema.MaxLength != nil {
+		maximum = *schema.MaxLength
+	}
+	if targetLength > maximum {
+		targetLength = 20
+	}
+	if targetLength <= 20 {
+		return prefix + "Z"
+	}
+	return prefix + "." + strings.Repeat("0", targetLength-21) + "Z"
 }
 
 // sampleURIText builds a valid https URL of exactly length characters, matching node_test_kit.ts.
@@ -1246,7 +1396,7 @@ func sampleURIText(length int) string {
 // sampleEmailText builds a valid email of exactly length characters, matching node_test_kit.ts.
 func sampleEmailText(length int) string {
 	domain := "@b.co"
-	if length >= len("@example.com") {
+	if length >= 13 {
 		domain = "@example.com"
 	}
 	localLength := length - len(domain)
@@ -1303,6 +1453,33 @@ func collectCheckStringProblems(text string, schema designmodels.JSONSchemaSubse
 	if schema.Format == "date-time" && !isValidDateTimeText(text) {
 		*problems = append(*problems, where+" must be a date-time")
 	}
+	if schema.Format == "email" && !isValidEmailText(text) {
+		*problems = append(*problems, where+" must be an email")
+	}
+	if schema.Format == "uri" && !isValidURIText(text) {
+		*problems = append(*problems, where+" must be a uri")
+	}
+}
+
+// isValidEmailText reports whether text has one @ with non-empty sides.
+func isValidEmailText(text string) bool {
+	parts := strings.Split(text, "@")
+	return len(parts) == 2 && parts[0] != "" && parts[1] != ""
+}
+
+// isValidURIText reports whether text is an absolute URI with a scheme and a host for http(s).
+func isValidURIText(text string) bool {
+	if text == "" || strings.ContainsAny(text, " \t\r\n") {
+		return false
+	}
+	parsed, err := url.Parse(text)
+	if err != nil || parsed.Scheme == "" {
+		return false
+	}
+	if (parsed.Scheme == "http" || parsed.Scheme == "https") && parsed.Host == "" {
+		return false
+	}
+	return true
 }
 
 // collectCheckObjectProblems checks required fields and every known property; extra properties are allowed.
