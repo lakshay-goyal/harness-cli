@@ -12,6 +12,7 @@ import (
 
 	"harness_cli/internal/apperrors/agenterrors"
 	"harness_cli/internal/apperrors/sharederrors"
+	"harness_cli/internal/cli/sharedcommands"
 	"harness_cli/internal/services/shared"
 	"harness_cli/internal/types"
 )
@@ -40,6 +41,9 @@ type SessionModel struct {
 	Input        textarea.Model
 	width        int
 	LoggedIn     bool
+	// SetupReady is false while a required setup item is missing. SetupItems is the last check result.
+	SetupReady bool
+	SetupItems []types.SetupCheckItem
 
 	Busy          bool
 	turnStartedAt time.Time
@@ -81,6 +85,7 @@ func NewSessionModel(dependencies types.SessionDependencies, sender *MessageSend
 		Session:      dependencies.AgentService.NewSession(dependencies.Model),
 		Input:        newPromptInput(),
 		width:        80,
+		SetupReady:   true,
 	}
 	_, keyError := dependencies.LoginService.SavedOpenRouterAPIKey()
 	model.LoggedIn = keyError == nil
@@ -88,7 +93,43 @@ func NewSessionModel(dependencies types.SessionDependencies, sender *MessageSend
 	if framework, isFrameworkFixed := dependencies.LoginService.FixedFramework(); isFrameworkFixed {
 		model.Print(renderNotice(model.styles, SanitizeScreenText(shared.FrameworkLoginLine(framework))))
 	}
+	if dependencies.SetupCheckService != nil {
+		items := model.refreshSetupCheck()
+		if model.SetupReady {
+			model.Print(renderNotice(model.styles, sharedcommands.SetupCheckReadyLine(items)))
+		} else {
+			model.Print(renderNotice(model.styles, sharedcommands.FormatSetupCheck(items)))
+		}
+	}
 	return model
+}
+
+// refreshSetupCheck runs the setup check now and remembers whether everything is ready.
+func (model *SessionModel) refreshSetupCheck() []types.SetupCheckItem {
+	if model.Dependencies.SetupCheckService == nil {
+		model.SetupReady = true
+		return nil
+	}
+	ctx := context.Background()
+	cancel := func() {}
+	if model.Dependencies.NewTurnContext != nil {
+		ctx, cancel = model.Dependencies.NewTurnContext()
+	}
+	defer cancel()
+	items := model.Dependencies.SetupCheckService.Check(ctx)
+	model.SetupItems = items
+	model.SetupReady = shared.SetupCheckIsReady(items)
+	return items
+}
+
+// RunSetupCheck reruns the setup check without a restart and prints the answer.
+func (model *SessionModel) RunSetupCheck() {
+	items := model.refreshSetupCheck()
+	if model.SetupReady {
+		model.Print(renderNotice(model.styles, sharedcommands.SetupCheckReadyLine(items)))
+		return
+	}
+	model.Print(renderNotice(model.styles, sharedcommands.FormatSetupCheck(items)))
 }
 
 // newPromptInput builds the prompt box: "❯ " on the first line, Enter sends, Ctrl-J or Alt-Enter adds a line.

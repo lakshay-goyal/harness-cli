@@ -23,7 +23,7 @@ func runLoginWithConfig(t *testing.T, fileStore *storage.MemoryFileStore, standa
 	t.Helper()
 
 	loginService := newLoginServiceOnStore(fileStore, testutil.AcceptingKeyChecker())
-	return runCommandForTest(t, sharedcommands.NewLoginCommand(loginService), standardInput)
+	return runCommandForTest(t, sharedcommands.NewLoginCommand(loginService, &fakeSetupCheckService{items: readySetupItems()}), standardInput)
 }
 
 // savedConfigOf reads config.json back.
@@ -107,7 +107,7 @@ func TestLoginHelpDoesNotOfferChangingTheFrameworkWithStartProject(t *testing.T)
 	fileStore := storage.NewMemoryFileStore()
 	loginService := newLoginServiceOnStore(fileStore, testutil.AcceptingKeyChecker())
 
-	command := sharedcommands.NewLoginCommand(loginService)
+	command := sharedcommands.NewLoginCommand(loginService, &fakeSetupCheckService{items: readySetupItems()})
 
 	if strings.Contains(command.Long, "start_project") || !strings.Contains(command.Long, "fixed") {
 		t.Errorf("help = %q, want no start_project and a word about the fixed framework", command.Long)

@@ -4,6 +4,7 @@ package agentcommands
 
 import (
 	"context"
+	"fmt"
 	"io"
 	"os"
 	"path/filepath"
@@ -15,6 +16,7 @@ import (
 
 	"harness_cli/internal/apperrors/sharederrors"
 	"harness_cli/internal/cli/sharedcommands"
+	"harness_cli/internal/services/shared"
 	"harness_cli/internal/types"
 	"harness_cli/internal/version"
 )
@@ -65,14 +67,15 @@ func runInteractiveSession(ctx context.Context, command *cobra.Command, services
 	lipgloss.SetHasDarkBackground(lipgloss.HasDarkBackground())
 	sender := &MessageSender{}
 	dependencies := types.SessionDependencies{
-		AgentService:   services.AgentService,
-		LoginService:   services.LoginService,
-		Version:        version.Version,
-		Folder:         displayFolder(services.ProjectDirectory),
-		Model:          model,
-		NewTurnContext: newTurnContextFrom(ctx),
-		MemoryService:  services.MemoryService,
-		ReflectOnExit:  services.ReflectOnExit,
+		AgentService:      services.AgentService,
+		LoginService:      services.LoginService,
+		SetupCheckService: services.SetupCheckService,
+		Version:           version.Version,
+		Folder:            displayFolder(services.ProjectDirectory),
+		Model:             model,
+		NewTurnContext:    newTurnContextFrom(ctx),
+		MemoryService:     services.MemoryService,
+		ReflectOnExit:     services.ReflectOnExit,
 	}
 	program := tea.NewProgram(NewSessionModel(dependencies, sender),
 		tea.WithInput(command.InOrStdin()), tea.WithOutput(command.OutOrStdout()), tea.WithContext(ctx))
@@ -88,8 +91,15 @@ func runInteractiveSession(ctx context.Context, command *cobra.Command, services
 }
 
 // runPrintSession runs one prompt and prints what the agent does as plain lines. Questions are asked on the
-// terminal; piped answers work too.
+// terminal; piped answers work too. The setup check runs first and never repairs anything with -p.
 func runPrintSession(ctx context.Context, command *cobra.Command, services types.SessionServices, model string, prompt string) error {
+	if services.SetupCheckService != nil {
+		items := services.SetupCheckService.Check(ctx)
+		if !shared.SetupCheckIsReady(items) {
+			fmt.Fprintln(command.OutOrStdout(), sharedcommands.FormatSetupCheck(items))
+			return sharederrors.NewErrSetupIncomplete(setupMissingProblems(items))
+		}
+	}
 	session := services.AgentService.NewSession(model)
 	prompter := sharedcommands.NewTerminalPrompter(command.InOrStdin(), command.OutOrStdout())
 	observer := newPrintObserver(command.OutOrStdout())
@@ -98,6 +108,15 @@ func runPrintSession(ctx context.Context, command *cobra.Command, services types
 	err := services.AgentService.RunTurn(ctx, session, prompt, prompter, observer)
 	observer.endLine()
 	return err
+}
+
+// setupMissingProblems turns missing setup items into the setup_incomplete error entries.
+func setupMissingProblems(items []types.SetupCheckItem) []sharederrors.SetupMissingItem {
+	problems := []sharederrors.SetupMissingItem{}
+	for _, item := range shared.SetupCheckMissingItems(items) {
+		problems = append(problems, sharederrors.SetupMissingItem{Name: item.Name, Status: item.Status, Found: item.Found, Fix: item.Fix})
+	}
+	return problems
 }
 
 // isTerminal reports whether the stream is a terminal (a character device).
