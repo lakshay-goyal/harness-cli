@@ -50,7 +50,7 @@ func (adapter *coreJudgeAdapter) Judge(ctx context.Context, request types.JudgeR
 	defer removeJudgeFolder(folder)
 
 	// 3. Run the core once at the request's level, with no tools and no resumed session.
-	runResult, err := adapter.core.Run(ctx, adapter.buildRunRequest(request, prompt, folder), adapter.sink)
+	runResult, err := adapter.core.Run(ctx, adapter.buildRunRequest(request, prompt, folder), shared.WrapSinkForAssistantText(ctx, adapter.sink))
 	if err != nil {
 		if request.ThinkingLevel == "off" && openrouteradapters.IsThinkingLevelRefusal(err) {
 			return types.JudgeResult{}, verifyerrors.NewErrThinkingLevelRefused(coreJudgeName, err)

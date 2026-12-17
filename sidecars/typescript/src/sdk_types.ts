@@ -75,7 +75,6 @@ export type QueryOptions = {
   model: string;
   tools: string[];
   maxTurns?: number;
-  maxTokens?: number;
   outputFormat?: { type: "json_schema"; schema: Record<string, unknown> };
   resume?: string;
   cwd?: string;

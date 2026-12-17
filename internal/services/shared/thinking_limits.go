@@ -103,8 +103,27 @@ func WithThinkingTimeLimitOverride(ctx context.Context, limit time.Duration) con
 	return context.WithValue(ctx, thinkingTimeLimitKey{}, limit)
 }
 
-// effectiveThinkingTimeLimit reads the limit override or the fixed table.
+// thinkingTimeLimitByLevelKey lets tests give a different short limit per level without global state.
+type thinkingTimeLimitByLevelKey struct{}
+
+// WithThinkingTimeLimitOverrideForLevel returns a context with a short time limit for one level.
+func WithThinkingTimeLimitOverrideForLevel(ctx context.Context, level ThinkingLevel, limit time.Duration) context.Context {
+	existing, _ := ctx.Value(thinkingTimeLimitByLevelKey{}).(map[ThinkingLevel]time.Duration)
+	next := map[ThinkingLevel]time.Duration{}
+	for key, value := range existing {
+		next[key] = value
+	}
+	next[level] = limit
+	return context.WithValue(ctx, thinkingTimeLimitByLevelKey{}, next)
+}
+
+// effectiveThinkingTimeLimit reads the per-level or single limit override, or the fixed table.
 func effectiveThinkingTimeLimit(ctx context.Context, number int, level ThinkingLevel) time.Duration {
+	if limits, found := ctx.Value(thinkingTimeLimitByLevelKey{}).(map[ThinkingLevel]time.Duration); found {
+		if limit := limits[level]; limit > 0 {
+			return limit
+		}
+	}
 	if limit, found := ctx.Value(thinkingTimeLimitKey{}).(time.Duration); found && limit > 0 {
 		return limit
 	}
@@ -277,6 +296,52 @@ func (watchdog *thinkingWatchdog) stop() bool {
 	return watchdog.timedOut
 }
 
+// assistantTextObserverKey carries the callback that resets a judge watchdog when answer text arrives.
+type assistantTextObserverKey struct{}
+
+// WithAssistantTextObserver returns a context that calls observer when answer text arrives.
+func WithAssistantTextObserver(ctx context.Context, observer func()) context.Context {
+	return context.WithValue(ctx, assistantTextObserverKey{}, observer)
+}
+
+// NotifyAssistantText calls the answer-text observer of ctx, when present.
+func NotifyAssistantText(ctx context.Context) {
+	if observer, ok := ctx.Value(assistantTextObserverKey{}).(func()); ok && observer != nil {
+		observer()
+	}
+}
+
+// assistantTextObserverSink notifies the context observer on assistant text and forwards every event.
+type assistantTextObserverSink struct {
+	ctx   context.Context
+	inner types.EventSink
+}
+
+// Emit forwards one event and notifies answer text.
+func (sink assistantTextObserverSink) Emit(event types.Event) error {
+	if event.Type == eventadapters.EventTypeAssistantText {
+		var text types.AssistantTextData
+		if json.Unmarshal(event.Data, &text) == nil && strings.TrimSpace(text.Text) != "" {
+			NotifyAssistantText(sink.ctx)
+		}
+	}
+	if sink.inner == nil {
+		return nil
+	}
+	return sink.inner.Emit(event)
+}
+
+// WrapSinkForAssistantText wraps a sink so assistant_text events notify the context observer.
+func WrapSinkForAssistantText(ctx context.Context, sink types.EventSink) types.EventSink {
+	if ctx == nil {
+		return sink
+	}
+	if _, ok := ctx.Value(assistantTextObserverKey{}).(func()); !ok {
+		return sink
+	}
+	return assistantTextObserverSink{ctx: ctx, inner: sink}
+}
+
 // thinkingWatchdogSink resets the watchdog when assistant text arrives and forwards every event.
 type thinkingWatchdogSink struct {
 	inner    types.EventSink
@@ -324,25 +389,45 @@ func runCoreAttemptWithLimit(ctx context.Context, coreAdapter types.CoreAdapter,
 	return result, runError
 }
 
-// runCoreCallWithLimitAndFallback is RunCoreCallWithFallback with a thinking time limit per call.
+// timeLimitForLevel returns the thinking time limit for a task, number and level.
+func timeLimitForLevel(ctx context.Context, task string, number int, level ThinkingLevel) time.Duration {
+	if task == "" {
+		return 0
+	}
+	return effectiveThinkingTimeLimit(ctx, number, level)
+}
+
+// levelOf reads a request level, with blank as off.
+func levelOf(level string) ThinkingLevel {
+	normalized := NormalizeThinkingLevel(level)
+	if normalized == "" {
+		return ThinkingLevelOff
+	}
+	return normalized
+}
+
+// runCoreCallWithLimitAndFallback is RunCoreCallWithFallback with the thinking time limit recomputed whenever
+// the level changes (saved fallback or off refusal retry to low).
 func runCoreCallWithLimitAndFallback(ctx context.Context, coreAdapter types.CoreAdapter, request types.AgentRunRequest,
-	sink types.EventSink, task string, limit time.Duration, phaseService types.PhaseService, logger *slog.Logger) (types.AgentRunResult, types.AgentRunRequest, error) {
+	sink types.EventSink, task string, phaseService types.PhaseService, logger *slog.Logger) (types.AgentRunResult, types.AgentRunRequest, error) {
 	callRequest := request
+	number := thinkingNumberOrDefault(phaseService)
 	if callRequest.ThinkingLevel == string(ThinkingLevelOff) && phaseService != nil {
 		if savedLevel := savedThinkingFallback(phaseService, request.Model); savedLevel != "" {
 			callRequest.ThinkingLevel = savedLevel
 		}
 	}
-	number := thinkingNumberOrDefault(phaseService)
-	if savedLevel := NormalizeThinkingLevel(callRequest.ThinkingLevel); savedLevel != ThinkingLevelOff && savedLevel != "" {
-		callRequest.ThinkingTokenLimit = ThinkingTokenLimitFor(number, savedLevel)
+	if callRequest.ThinkingLevel != "" {
+		callRequest.ThinkingTokenLimit = ThinkingTokenLimitFor(number, levelOf(callRequest.ThinkingLevel))
 	}
-	result, runError := runCoreAttemptWithLimit(ctx, coreAdapter, callRequest, sink, task, limit)
+	result, runError := runCoreAttemptWithLimit(ctx, coreAdapter, callRequest, sink, task,
+		timeLimitForLevel(ctx, task, number, levelOf(callRequest.ThinkingLevel)))
 	if runError != nil && callRequest.ThinkingLevel == string(ThinkingLevelOff) && isThinkingLevelRefusal(runError) {
 		retryLevel := string(ThinkingLevelLow)
 		callRequest.ThinkingLevel = retryLevel
 		callRequest.ThinkingTokenLimit = ThinkingTokenLimitFor(number, ThinkingLevelLow)
-		result, runError = runCoreAttemptWithLimit(ctx, coreAdapter, callRequest, sink, task, limit)
+		result, runError = runCoreAttemptWithLimit(ctx, coreAdapter, callRequest, sink, task,
+			timeLimitForLevel(ctx, task, number, ThinkingLevelLow))
 		if runError == nil && phaseService != nil {
 			saveThinkingFallback(phaseService, logger, request.Model, retryLevel)
 		}

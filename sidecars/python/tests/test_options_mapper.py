@@ -112,8 +112,7 @@ def test_thinking_token_limit_reaches_sdk_budget_with_answer_room():
     logger, _ = memory_logger()
     for limit in (1000, 4000, 8000, 16000):
         options = to_query_options(run_params(thinking_level="high", thinking_token_limit=limit), gate, logger)
-        assert options.thinking == {"type": "enabled", "budgetTokens": limit}
-        assert options.max_tokens == limit + 1024
+        assert options.thinking == {"type": "enabled", "budget_tokens": limit}
+        assert not hasattr(options, "max_tokens")
     off = to_query_options(run_params(thinking_level="off", thinking_token_limit=1000), gate, logger)
     assert off.thinking == {"type": "disabled"}
-    assert off.max_tokens is None

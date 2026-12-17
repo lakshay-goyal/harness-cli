@@ -5,6 +5,7 @@ import (
 	"encoding/json"
 	"errors"
 	"strings"
+	"sync"
 	"testing"
 	"time"
 
@@ -218,9 +219,18 @@ func TestSlice27FixDecodeDesignPlanJSONIsStrict(t *testing.T) {
 func TestSlice27FixPlanningIndicatorUpdatesElapsedAndAskErrorSurfaces(t *testing.T) {
 	harness := newDesignTestHarness(t)
 	startTime := harness.clock()
+	var clockMutex sync.Mutex
 	now := startTime
-	harness.clock = func() time.Time { return now }
-	harness.coreAdapter.replies["context"] = []designCoreReply{{structuredOutput: designTestDefaultBlockPlan, delay: 40 * time.Millisecond, duringRun: func() { now = startTime.Add(12 * time.Second) }}}
+	harness.clock = func() time.Time {
+		clockMutex.Lock()
+		defer clockMutex.Unlock()
+		return now
+	}
+	harness.coreAdapter.replies["context"] = []designCoreReply{{structuredOutput: designTestDefaultBlockPlan, delay: 40 * time.Millisecond, duringRun: func() {
+		clockMutex.Lock()
+		now = startTime.Add(12 * time.Second)
+		clockMutex.Unlock()
+	}}}
 	ctx := shared.WithThinkingProgressInterval(context.Background(), 5*time.Millisecond)
 	_, err := harness.newService().ProposeVariants(ctx, 1)
 	requireNoError(t, err, "ProposeVariants")
@@ -239,5 +249,88 @@ func TestSlice27FixPlanningIndicatorUpdatesElapsedAndAskErrorSurfaces(t *testing
 	_, err = harness2.newService().RunDesign(context.Background(), 1, prompter)
 	if err == nil || !strings.Contains(err.Error(), "prompt input closed") {
 		t.Errorf("expected the Ask error to surface, got %v", err)
+	}
+}
+
+// m2: a retry after a closed-list block error sends the failed point back, and trailing garbage is refused.
+func TestSlice27FixClosedListRetryCarriesFailedPointAndStrictTrailing(t *testing.T) {
+	badBlock := `{"blocks":[{"id":"bad","block":"magic.read"}],"plan":[{"step":"schedule","serves":["R1"],"because":"runs the content calendar"},{"step":"draft","serves":["R1","R3"],"because":"drafts match the brand voice"},{"step":"dedupe","serves":["R2"],"because":"no row is posted twice"},{"step":"approve","serves":["R1"],"because":"a person approves before each external write"}],"conflicts":[],"missing":[]}`
+	harness := newDesignTestHarness(t)
+	harness.coreAdapter.replies["context"] = []designCoreReply{{structuredOutput: badBlock}, {structuredOutput: designTestDefaultBlockPlan}}
+	_, err := harness.newService().ProposeVariants(context.Background(), 1)
+	requireNoError(t, err, "ProposeVariants")
+	calls := harness.coreAdapter.requestsWithKey("context")
+	if len(calls) != 2 {
+		t.Fatalf("expected a retry after the closed-list error, got %d calls", len(calls))
+	}
+	if !strings.Contains(calls[1].Prompt, `<data name="failed_points">`) || !strings.Contains(calls[1].Prompt, "magic.read") {
+		t.Errorf("expected the failed point magic.read in the retry prompt, got %q", calls[1].Prompt)
+	}
+	if _, problems := design.DecodeDesignPlanJSON(json.RawMessage(`{"plan":[],"conflicts":[],"missing":[]} garbage`)); len(problems) == 0 {
+		t.Errorf("expected trailing syntax garbage refused by strict decode")
+	}
+}
+
+// m1: any negated approval step or a conflicting approval step is refused.
+func TestSlice27FixApprovalConflictRejectsAnyNegation(t *testing.T) {
+	conflict := slice27GoodPlan()
+	conflict.Plan = append(conflict.Plan, designmodels.DesignPlanStep{Step: "email.send", Serves: []string{"R3"}, Because: "sends email without approval"})
+	if _, err := design.CheckPlanCoversRequest(conflict, slice27ApprovalIntent(intakemodels.AutonomyApproveEach)); err == nil {
+		t.Errorf("expected conflicting approval step refused")
+	}
+	withoutHuman := slice27GoodPlan()
+	withoutHuman.Plan[3].Because = "sends without human approval"
+	if _, err := design.CheckPlanCoversRequest(withoutHuman, slice27ApprovalIntent(intakemodels.AutonomyApproveEach)); err == nil {
+		t.Errorf("expected 'without human approval' refused")
+	}
+}
+
+// m4: compact cadences and missing recipient/source values are checked.
+func TestSlice27FixCompactCadenceAndMissingFixedValues(t *testing.T) {
+	intent := &intakemodels.IntentContract{
+		SchemaVersion: intakemodels.CurrentIntentSchemaVersion,
+		Goal:          "Email me AI news every hour from https://good.example.com/feed to me@example.com and ask approval.",
+		Target:        &sharedmodels.ProductTarget{Framework: intakemodels.FrameworkTypeScript},
+		Trigger:       intakemodels.IntentTrigger{Type: intakemodels.IntentTriggerSchedule, Every: "1h"},
+		Autonomy:      intakemodels.AutonomyApproveEach,
+		Inputs:        []intakemodels.NamedSource{{Name: "feed", Value: "https://good.example.com/feed"}},
+		Outputs:       []intakemodels.NamedSource{{Name: "email", Value: "me@example.com"}},
+		SuccessCriteria: []intakemodels.SuccessCriterion{
+			{ID: "SC1", Text: "AI news", Check: intakemodels.CriterionCheckDeterministic},
+			{ID: "SC2", Text: "every hour", Check: intakemodels.CriterionCheckSimulatedClock},
+			{ID: "SC3", Text: "send to me@example.com", Check: intakemodels.CriterionCheckDeterministic},
+			{ID: "SC4", Text: "I approve each email", Check: intakemodels.CriterionCheckDeterministic},
+		},
+	}
+	cadence := designmodels.DesignPlan{
+		Plan: []designmodels.DesignPlanStep{
+			{Step: "trigger.schedule", Serves: []string{"R1", "R2"}, Because: "runs 2h"},
+			{Step: "feed.read", Serves: []string{"R1"}, Because: "reads the source"},
+			{Step: "email.send", Serves: []string{"R3"}, Because: "sends to the recipient"},
+			{Step: "approval.ask", Serves: []string{"R4"}, Because: "a person approves each email"},
+		},
+		Conflicts: []designmodels.DesignPlanConflict{},
+		Missing:   []string{},
+	}
+	result, err := design.CheckPlanCoversRequest(cadence, intent)
+	if err == nil {
+		t.Fatalf("expected compact cadence 2h and missing source/recipient refused")
+	}
+	joined := strings.Join(result.FailedPoints, "\n")
+	for _, want := range []string{"R2: the plan says 2h", "does not say the source https://good.example.com/feed", "does not say the recipient me@example.com"} {
+		if !strings.Contains(joined, want) {
+			t.Errorf("expected failed point %q, got %v", want, result.FailedPoints)
+		}
+	}
+}
+
+// m4/legal unknown: a plan with only unknown and a real reason is shape-valid.
+func TestSlice27FixPlanUnknownOnlyIsShapeValid(t *testing.T) {
+	plan, problems := design.DecodeDesignPlanJSON(json.RawMessage(`{"plan":[],"conflicts":[],"missing":[],"unknown":"the user did not say when"}`))
+	if len(problems) != 0 {
+		t.Errorf("expected legal unknown reason shape-valid, got %v", problems)
+	}
+	if plan.Unknown != "the user did not say when" {
+		t.Errorf("unknown = %q", plan.Unknown)
 	}
 }

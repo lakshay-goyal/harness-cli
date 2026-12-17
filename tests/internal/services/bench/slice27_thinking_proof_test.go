@@ -100,7 +100,7 @@ func TestSlice27TenOfTenBenchDesignsCoverEveryRequirementOffline(t *testing.T) {
 		if task.ReferenceSpec == nil {
 			t.Fatalf("bench task %s has no reference design", taskID)
 		}
-		intent, plan := slice27IntentAndPlanFromBenchTask(task)
+		intent, plan, uncovered := slice27IntentAndPlanFromBenchTask(task)
 		result, checkErr := design.CheckPlanCoversRequest(plan, intent)
 		if checkErr != nil {
 			t.Errorf("bench task %s: expected every requirement served, got %v (%v)", taskID, checkErr, result.FailedPoints)
@@ -118,6 +118,15 @@ func TestSlice27TenOfTenBenchDesignsCoverEveryRequirementOffline(t *testing.T) {
 		if extraErr != nil || len(extraResult.NotAskedFor) != 1 {
 			t.Errorf("bench task %s: expected extra marketing step flagged not asked for, got %v %v", taskID, extraErr, extraResult.NotAskedFor)
 		}
+		// Every uncovered non-safety reference node (serves left empty) must be flagged as not asked for.
+		for _, uncoveredStep := range uncovered {
+			extra := plan
+			extra.Plan = append(append([]designmodels.DesignPlanStep{}, plan.Plan...), uncoveredStep)
+			flagged, flagErr := design.CheckPlanCoversRequest(extra, intent)
+			if flagErr != nil || !containsNotAskedFor(flagged.NotAskedFor, uncoveredStep.Step) {
+				t.Errorf("bench task %s: uncovered node %q must be flagged not asked for, got err %v notAsked %v", task.ID, uncoveredStep.Step, flagErr, flagged.NotAskedFor)
+			}
+		}
 		seenTasks[task.ID] = true
 	}
 	if len(seenTasks) != 10 {
@@ -125,8 +134,20 @@ func TestSlice27TenOfTenBenchDesignsCoverEveryRequirementOffline(t *testing.T) {
 	}
 }
 
+// containsNotAskedFor reports whether the not-asked-for list names a step.
+func containsNotAskedFor(steps []string, step string) bool {
+	for _, entry := range steps {
+		if strings.Contains(entry, step) {
+			return true
+		}
+	}
+	return false
+}
+
 // slice27IntentAndPlanFromBenchTask turns one real bench task and its reference spec into an intent and plan.
-func slice27IntentAndPlanFromBenchTask(task *benchmodels.BenchTask) (*intakemodels.IntentContract, designmodels.DesignPlan) {
+// Steps with no requirement are left with empty serves: a named safety step stays in the green plan, any other
+// uncovered node is returned separately and must be flagged as not asked for.
+func slice27IntentAndPlanFromBenchTask(task *benchmodels.BenchTask) (*intakemodels.IntentContract, designmodels.DesignPlan, []designmodels.DesignPlanStep) {
 	reference := task.ReferenceSpec
 	autonomy := intakemodels.AutonomyAutomatic
 	hasHuman := false
@@ -187,6 +208,19 @@ func slice27IntentAndPlanFromBenchTask(task *benchmodels.BenchTask) (*intakemode
 		SuccessCriteria: criteria,
 	}
 	steps := []designmodels.DesignPlanStep{}
+	uncovered := []designmodels.DesignPlanStep{}
+	assignedByOrder := map[string][]string{}
+	if len(coverOrder) == 1 && coverOrder[0] == "SC1" && !hasAnyCover(reference) {
+		// Real tasks without covers: assign the first real non-human nodes one-to-one to the requirements.
+		requirementIndex := 0
+		for _, node := range reference.Nodes {
+			if node.Kind == designmodels.NodeKindHuman || requirementIndex >= len(criteria) {
+				continue
+			}
+			assignedByOrder[node.ID] = []string{fmt.Sprintf("R%d", requirementIndex+1)}
+			requirementIndex++
+		}
+	}
 	for _, node := range reference.Nodes {
 		if node.Kind == designmodels.NodeKindHuman {
 			steps = append(steps, designmodels.DesignPlanStep{Step: node.ID, Serves: []string{approvalR}, Because: "a person approves before the external write"})
@@ -199,11 +233,29 @@ func slice27IntentAndPlanFromBenchTask(task *benchmodels.BenchTask) (*intakemode
 			}
 		}
 		if len(serves) == 0 {
-			serves = []string{coverToR[coverOrder[0]]}
+			serves = assignedByOrder[node.ID]
 		}
-		steps = append(steps, designmodels.DesignPlanStep{Step: node.ID, Serves: serves, Because: "step " + node.ID + " serves the request"})
+		if len(serves) > 0 {
+			steps = append(steps, designmodels.DesignPlanStep{Step: node.ID, Serves: serves, Because: "step " + node.ID + " serves the request"})
+			continue
+		}
+		if node.ID == "log" || node.ID == "log_failure" || node.ID == "failure_log" {
+			steps = append(steps, designmodels.DesignPlanStep{Step: "failure_log", Serves: []string{}, Because: "writes a failed send to the failure log"})
+			continue
+		}
+		uncovered = append(uncovered, designmodels.DesignPlanStep{Step: node.ID, Serves: []string{}, Because: "reference node " + node.ID})
 	}
-	return intent, designmodels.DesignPlan{Plan: steps, Conflicts: []designmodels.DesignPlanConflict{}, Missing: []string{}}
+	return intent, designmodels.DesignPlan{Plan: steps, Conflicts: []designmodels.DesignPlanConflict{}, Missing: []string{}}, uncovered
+}
+
+// hasAnyCover reports whether any reference node names a requirement cover.
+func hasAnyCover(reference *designmodels.WorkflowSpec) bool {
+	for _, node := range reference.Nodes {
+		if len(node.Covers) > 0 {
+			return true
+		}
+	}
+	return false
 }
 
 // T6: baseline phases are checked too, and an earlier failure reason is kept when another check fails.
@@ -223,5 +275,22 @@ func TestSlice27FixThinkingProofChecksBaselinePhasesAndKeepsReasons(t *testing.T
 	})
 	if both.Status != bench.ThinkingProofFailed || !strings.Contains(both.Reason, "thinking tokens") || !strings.Contains(both.Reason, "pass rate") {
 		t.Errorf("expected all failure reasons kept, got %+v", both)
+	}
+}
+
+// m3: the scorecard production measures include the thinking proof NOT_RUN with its action.
+func TestSlice27FixBenchMeasuresSurfaceThinkingProofNotRun(t *testing.T) {
+	measures := bench.EvaluateMeasures(bench.ScoreMeasureInput{})
+	found := false
+	for _, measure := range measures {
+		if measure.Name == bench.MeasureThinkingProof {
+			found = true
+			if measure.Outcome != benchmodels.MeasureOutcomeNotMeasured || !strings.Contains(measure.Reason, "forge bench") {
+				t.Errorf("expected NOT_RUN thinking proof measure with action, got %+v", measure)
+			}
+		}
+	}
+	if !found {
+		t.Errorf("expected the thinking proof measure in the bench measures, got %+v", measures)
 	}
 }

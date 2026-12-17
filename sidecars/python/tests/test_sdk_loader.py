@@ -430,3 +430,27 @@ def test_sdk_bridge_gate_callbacks_answer_with_the_gate_decision(decision, expec
     assert with_id == expected_result
     assert without_id == expected_result
     assert gate.calls == [("hook", "Write", "toolu_1"), ("can_use_tool", "Write", "toolu_2"), ("can_use_tool", "Write", "")]
+
+
+def test_thinking_token_limit_uses_real_sdk_fields_and_cli_keys():
+    """The pinned SDK accepts only declared options, and its CLI reads budget_tokens."""
+    pytest.importorskip("claude_agent_sdk")
+    import dataclasses
+    import claude_agent_sdk
+    from claude_agent_sdk.types import ClaudeAgentOptions
+    from claude_agent_sdk._internal.transport.subprocess_cli import SubprocessCLITransport
+
+    services, _, _ = build_test_services(answers=[])
+    gate = ToolGate(services, run_params()["run_id"], "build", "builder", ignore_event)
+    logger, _ = memory_logger()
+    options = to_query_options(run_params(thinking_level="high", thinking_token_limit=4000), gate, logger)
+    callbacks = GateCallbacks(options, claude_agent_sdk)
+    built = build_claude_agent_options(options, claude_agent_sdk, callbacks)
+    declared = {field.name for field in dataclasses.fields(ClaudeAgentOptions)}
+    assert set(built.__dict__) <= declared
+    assert "max_tokens" not in built.__dict__
+    assert built.thinking == {"type": "enabled", "budget_tokens": 4000}
+    transport = SubprocessCLITransport(prompt="hi", options=replace(built, cli_path="/bin/true"))
+    command = transport._build_command()
+    assert "--max-thinking-tokens" in command and "4000" in command
+    assert "--max-tokens" not in command

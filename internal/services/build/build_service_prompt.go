@@ -32,16 +32,23 @@ func BuildNodePrompt(input types.NodePromptInput) string {
 	if input.Spec != nil && input.Spec.Target != nil {
 		fallbackFramework = input.Spec.Target.Framework
 	}
-	card := shared.BuildTaskCardForIntent("small_function: write one function with a sample input and output for node "+input.Node.ID,
-		shared.FrameworkForTaskCard(input.Intent, fallbackFramework), input.Intent,
-		"other nodes, new requirements and files outside this node", "a missing input value",
-		"JSON with the node_body object that matches the schema")
+	requirements := shared.RequestRequirementsForIntent(input.Intent)
+	card := shared.BuildTaskCard(shared.TaskCardInput{
+		Task:              "small_function: write one function with a sample input and output for node " + input.Node.ID,
+		Framework:         shared.FrameworkForTaskCard(input.Intent, fallbackFramework),
+		Requirements:      requirements,
+		Request:           taskCardRequestFallback(input.Intent),
+		NotPartOfThisTask: "other nodes, new requirements and files outside this node",
+		Open:              "a missing input value",
+		Return:            "JSON with the node_body object that matches the schema",
+	})
 	var prompt strings.Builder
 	framework := inputFramework(input.Intent)
 	prompt.WriteString(shared.ProductLine(framework) + "\n")
 	prompt.WriteString(assets.FrameworkPage(framework))
 	fmt.Fprintf(&prompt, "Write one function with a sample input and output for workflow node %q (kind %s). Return only the node_body JSON object.\n", input.Node.ID, input.Node.Kind)
 	prompt.WriteString(builderPromptRulesLine)
+	writeBuildClosedValues(&prompt, framework, input)
 	writeForgeDataBlock(&prompt, "node", nodeDefinitionText(input.Node))
 	writeForgeDataBlock(&prompt, "output_schema", outputSchemaText(input.Node, input.Spec))
 	writeForgeDataBlock(&prompt, "criteria", coveredCriteriaText(input.Node, input.Intent))
@@ -57,6 +64,41 @@ func BuildNodePrompt(input types.NodePromptInput) string {
 		writeForgeDataBlock(&prompt, "answer_problem", input.AnswerProblem)
 	}
 	return shared.PrependTaskCard(card, prompt.String())
+}
+
+// taskCardRequestFallback is the request shown when an intent has no requirements yet.
+func taskCardRequestFallback(intent *intakemodels.IntentContract) string {
+	if intent == nil {
+		return ""
+	}
+	return intent.Goal
+}
+
+// writeBuildClosedValues lists the block names, framework and models the builder may name.
+func writeBuildClosedValues(prompt *strings.Builder, framework string, input types.NodePromptInput) {
+	blockNames := []string{}
+	modelNames := []string{}
+	seenBlocks := map[string]bool{}
+	seenModels := map[string]bool{}
+	if input.Spec != nil {
+		for _, node := range input.Spec.Nodes {
+			if node.Block != "" && !seenBlocks[node.Block] {
+				seenBlocks[node.Block] = true
+				blockNames = append(blockNames, node.Block)
+			}
+			if node.Model != "" && !seenModels[node.Model] {
+				seenModels[node.Model] = true
+				modelNames = append(modelNames, node.Model)
+			}
+		}
+	}
+	if len(blockNames) > 0 {
+		prompt.WriteString(shared.ClosedValuesPromptLine("block", blockNames) + "\n")
+	}
+	prompt.WriteString(shared.ClosedValuesPromptLine("framework", []string{framework}) + "\n")
+	if len(modelNames) > 0 {
+		prompt.WriteString(shared.ClosedValuesPromptLine("model", modelNames) + "\n")
+	}
 }
 
 // inputFramework returns the framework of the contract, or typescript when there is no contract in a test.

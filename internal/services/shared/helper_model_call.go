@@ -43,20 +43,16 @@ func RunModelCall(ctx context.Context, coreAdapter types.CoreAdapter, request ty
 		callRequest.ThinkingTokenLimit = ThinkingTokenLimitFor(number, level)
 	}
 
-	// 2. Make the call with the shared fallback rule and the time limit without answer text.
+	// 2. Make the call with the shared fallback rule and the per-level time limit.
 	startedAt := clock()
-	timeLimit := time.Duration(0)
-	if task != "" {
-		timeLimit = effectiveThinkingTimeLimit(ctx, number, level)
-	}
-	result, callRequest, runError := runCoreCallWithLimitAndFallback(ctx, coreAdapter, callRequest, sink, task, timeLimit, phaseService, logger)
+	result, callRequest, runError := runCoreCallWithLimitAndFallback(ctx, coreAdapter, callRequest, sink, task, phaseService, logger)
 
 	// 3. At the time limit, cancel the call, do not repeat it, and try once with a smaller task at the same level.
 	var limitError *sharederrors.ErrThinkingLimitReached
 	if errors.As(runError, &limitError) && !limitError.ThoughtTooLong {
 		smallerRequest := smallerTaskRequest(callRequest)
-		smallerRequest.ThinkingTokenLimit = ThinkingTokenLimitFor(number, level)
-		result, callRequest, runError = runCoreCallWithLimitAndFallback(ctx, coreAdapter, smallerRequest, sink, task, timeLimit, phaseService, logger)
+		smallerRequest.ThinkingTokenLimit = ThinkingTokenLimitFor(number, levelOf(callRequest.ThinkingLevel))
+		result, callRequest, runError = runCoreCallWithLimitAndFallback(ctx, coreAdapter, smallerRequest, sink, task, phaseService, logger)
 		if errors.As(runError, &limitError) && !limitError.ThoughtTooLong {
 			runError = limitError
 		}
@@ -85,7 +81,7 @@ func RunModelCall(ctx context.Context, coreAdapter types.CoreAdapter, request ty
 // the request as sent and the call error.
 func RunCoreCallWithFallback(ctx context.Context, coreAdapter types.CoreAdapter, request types.AgentRunRequest,
 	sink types.EventSink, phaseService types.PhaseService, logger *slog.Logger) (types.AgentRunResult, types.AgentRunRequest, error) {
-	return runCoreCallWithLimitAndFallback(ctx, coreAdapter, request, sink, "", 0, phaseService, logger)
+	return runCoreCallWithLimitAndFallback(ctx, coreAdapter, request, sink, "", phaseService, logger)
 }
 
 // savedThinkingFallback reads the model's saved lowest accepted level from state.json, or "".

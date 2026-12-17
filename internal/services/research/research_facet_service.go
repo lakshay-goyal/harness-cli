@@ -70,7 +70,7 @@ const (
 	facetPromptFactMeaningLine = "Put the page's fact, close to its words, in fact; only fact is checked against the quotes. Put advice for this project in meaning; it is never checked."
 	facetPromptAnswerLine      = "Answer only with JSON that matches the given schema."
 	facetPromptOneQuestionLine = "Answer one question from one page: read one page, and answer only the question this facet asks from that page."
-	facetPromptClosedLine      = "Use only these facet names: best_practice, platform, legal, failure_modes, prior_art, benchmarks. If a value cannot be known, return \"unknown\": \"reason\"."
+	facetPromptClosedLine      = "Use only these facet names: best_practice, platform, legal, failure_modes, prior_art, benchmarks. Use only these claim levels: must, should, could, info. If a value cannot be known, return \"unknown\": \"reason\"."
 	researchIntentDataOpenTag  = "<intent_data>"
 	researchIntentDataCloseTag = "</intent_data>"
 )

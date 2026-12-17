@@ -4,6 +4,7 @@ import (
 	"bytes"
 	"encoding/json"
 	"fmt"
+	"io"
 	"regexp"
 	"strconv"
 	"strings"
@@ -32,6 +33,9 @@ var planURLPattern = regexp.MustCompile(`https?://[^\s"']+`)
 
 // planEveryPattern finds an explicit "every N unit" cadence in a plan step.
 var planEveryPattern = regexp.MustCompile(`every\s+([0-9]+)\s+(minute|minutes|hour|hours|day|days|week|weeks)`)
+
+// planCompactCadencePattern finds compact cadences such as "2h", "30m" or "2 hours" in a plan step.
+var planCompactCadencePattern = regexp.MustCompile(`\b([0-9]+)\s*(min|mins|minutes|m|hr|hrs|hours|h|days|d|weeks|w)\b`)
 
 // PlanCheckResult is the checked plan of S09 step 6: coverage, failed points, removed extra steps and questions.
 type PlanCheckResult struct {
@@ -123,7 +127,6 @@ func CheckPlanCoversRequest(plan designmodels.DesignPlan, intent *intakemodels.I
 		requirementText[requirement.ID] = requirement.Text
 	}
 	validServes := map[string]bool{}
-	fixedFailedRequirements := map[string]bool{}
 	cleaned := []designmodels.DesignPlanStep{}
 	requirementCatalog := map[string]bool{}
 	for id := range requirementText {
@@ -156,9 +159,6 @@ func CheckPlanCoversRequest(plan designmodels.DesignPlan, intent *intakemodels.I
 		problems := planFixedValueProblems(step, knownRequirements, intent, requirements)
 		if len(problems) > 0 {
 			result.FailedPoints = append(result.FailedPoints, problems...)
-			for _, problem := range problems {
-				fixedFailedRequirements[strings.SplitN(problem, ":", 2)[0]] = true
-			}
 		} else {
 			for _, id := range knownRequirements {
 				validServes[id] = true
@@ -167,9 +167,8 @@ func CheckPlanCoversRequest(plan designmodels.DesignPlan, intent *intakemodels.I
 		cleaned = append(cleaned, step)
 	}
 	result.Plan.Plan = cleaned
-	if problem, approvalID := approvalPlanProblem(cleaned, intent, requirements); problem != "" {
+	if problem, _ := approvalPlanProblem(cleaned, intent, requirements); problem != "" {
 		result.FailedPoints = append(result.FailedPoints, problem)
-		fixedFailedRequirements[approvalID] = true
 	}
 	missingProblem := ""
 	missingID, missingText := "", ""
@@ -308,11 +307,15 @@ func planFixedValueProblems(step designmodels.DesignPlanStep, servedIDs []string
 	if frameworkProblem := frameworkMismatchProblem(text, intent); frameworkProblem != "" {
 		problems = append(problems, servedIDs[0]+": the plan names framework "+frameworkProblem)
 	}
-	if recipientProblem := recipientMismatchProblem(step.Step+" "+step.Because, intent); recipientProblem != "" {
-		problems = append(problems, recipientRequirementID(servedIDs, requirements)+": the plan sends to "+recipientProblem)
-	}
-	if sourceProblem := sourceMismatchProblem(step.Step+" "+step.Because, intent); sourceProblem != "" {
-		problems = append(problems, servedIDs[0]+": the plan reads "+sourceProblem)
+	if !stepSaysApproval(step) {
+		recipientID := recipientRequirementID(servedIDs, requirements)
+		if recipientProblem := recipientMismatchProblem(step.Step+" "+step.Because, intent, servedIDs, requirements); recipientProblem != "" {
+			problems = append(problems, recipientID+": "+recipientProblem)
+		}
+		sourceID := sourceRequirementID(servedIDs, requirements)
+		if sourceProblem := sourceMismatchProblem(step.Step+" "+step.Because, intent, servedIDs, requirements); sourceProblem != "" {
+			problems = append(problems, sourceID+": "+sourceProblem)
+		}
 	}
 	return problems
 }
@@ -334,7 +337,18 @@ func scheduleRequirementID(servedIDs []string, requirements []shared.TaskCardReq
 func recipientRequirementID(servedIDs []string, requirements []shared.TaskCardRequirement) string {
 	for _, served := range servedIDs {
 		lower := strings.ToLower(requirementTextOf(served, requirements))
-		if strings.Contains(lower, "send") || strings.Contains(lower, "email") || strings.Contains(lower, "recipient") || strings.Contains(lower, "to me") {
+		if strings.Contains(lower, "send to") || strings.Contains(lower, "email me") || strings.Contains(lower, "recipient") || strings.Contains(lower, "to me") || strings.Contains(lower, "deliver") {
+			return served
+		}
+	}
+	return servedIDs[0]
+}
+
+// sourceRequirementID finds a requirement about the source, else the first served requirement.
+func sourceRequirementID(servedIDs []string, requirements []shared.TaskCardRequirement) string {
+	for _, served := range servedIDs {
+		lower := strings.ToLower(requirementTextOf(served, requirements))
+		if strings.Contains(lower, "source") || strings.Contains(lower, "read") || strings.Contains(lower, "feed") || strings.Contains(lower, "news") {
 			return served
 		}
 	}
@@ -463,6 +477,22 @@ func planCadenceMinutes(planText string) (string, int, bool) {
 			return "every " + match[1] + " " + unit, number * minutes, true
 		}
 	}
+	compact := planCompactCadencePattern.FindStringSubmatch(planText)
+	if len(compact) == 3 {
+		number, err := strconv.Atoi(compact[1])
+		if err == nil && number > 0 {
+			unit := compact[2]
+			minutes := 1
+			if strings.HasPrefix(unit, "h") {
+				minutes = 60
+			} else if strings.HasPrefix(unit, "d") {
+				minutes = 1440
+			} else if strings.HasPrefix(unit, "w") {
+				minutes = 10080
+			}
+			return compact[0], number * minutes, true
+		}
+	}
 	return "", 0, false
 }
 
@@ -506,35 +536,93 @@ func frameworkMismatchProblem(planText string, intent *intakemodels.IntentContra
 	return ""
 }
 
-// recipientMismatchProblem returns an email in the plan that is not in the intent or its criteria, or "".
-func recipientMismatchProblem(planText string, intent *intakemodels.IntentContract) string {
-	emails := planEmailPattern.FindAllString(planText, -1)
-	if len(emails) == 0 {
+// expectedEmails lists the emails named in the intent and its criteria.
+func expectedEmails(intent *intakemodels.IntentContract) []string {
+	return planEmailPattern.FindAllString(intentFixedText(intent), -1)
+}
+
+// expectedURLs lists the http(s) URLs named in the intent and its criteria.
+func expectedURLs(intent *intakemodels.IntentContract) []string {
+	return planURLPattern.FindAllString(intentFixedText(intent), -1)
+}
+
+// recipientMismatchProblem checks recipient values on a step that sends or owns a recipient requirement.
+func recipientMismatchProblem(planText string, intent *intakemodels.IntentContract, servedIDs []string,
+	requirements []shared.TaskCardRequirement) string {
+	expected := expectedEmails(intent)
+	intentText := strings.ToLower(intentFixedText(intent))
+	planEmails := planEmailPattern.FindAllString(planText, -1)
+	if len(planEmails) > 0 {
+		for _, email := range planEmails {
+			if !containsFold(expected, email) && !strings.Contains(intentText, strings.ToLower(email)) {
+				if len(expected) > 0 {
+					return "the plan sends to " + email + " instead of " + strings.Join(expected, ", ")
+				}
+				return "the plan sends to " + email + ", which the request does not name"
+			}
+		}
 		return ""
 	}
-	intentText := strings.ToLower(intentFixedText(intent))
-	for _, email := range emails {
-		if !strings.Contains(intentText, strings.ToLower(email)) {
-			return email
+	if len(expected) == 0 {
+		return ""
+	}
+	lowerPlan := strings.ToLower(planText)
+	sends := strings.Contains(lowerPlan, "send") || strings.Contains(lowerPlan, "recipient") || strings.Contains(lowerPlan, "notify") || strings.Contains(lowerPlan, "email")
+	for _, served := range servedIDs {
+		lowerReq := strings.ToLower(requirementTextOf(served, requirements))
+		if strings.Contains(lowerReq, "send to") || strings.Contains(lowerReq, "email me") || strings.Contains(lowerReq, "recipient") {
+			sends = true
 		}
+	}
+	if sends {
+		return "the plan does not say the recipient " + strings.Join(expected, ", ")
 	}
 	return ""
 }
 
-// sourceMismatchProblem returns a URL in the plan that is not in the intent or its criteria, or "".
-func sourceMismatchProblem(planText string, intent *intakemodels.IntentContract) string {
-	urls := planURLPattern.FindAllString(planText, -1)
-	if len(urls) == 0 {
+// sourceMismatchProblem checks source URLs on a step that reads or owns a source requirement.
+func sourceMismatchProblem(planText string, intent *intakemodels.IntentContract, servedIDs []string,
+	requirements []shared.TaskCardRequirement) string {
+	expected := expectedURLs(intent)
+	intentText := strings.ToLower(intentFixedText(intent))
+	planURLs := planURLPattern.FindAllString(planText, -1)
+	if len(planURLs) > 0 {
+		for _, url := range planURLs {
+			trimmed := strings.TrimRight(url, ".,;")
+			if !containsFold(expected, trimmed) && !strings.Contains(intentText, strings.ToLower(trimmed)) {
+				if len(expected) > 0 {
+					return "the plan reads " + trimmed + " instead of " + strings.Join(expected, ", ")
+				}
+				return "the plan reads " + trimmed + ", which the request does not name"
+			}
+		}
 		return ""
 	}
-	intentText := strings.ToLower(intentFixedText(intent))
-	for _, url := range urls {
-		trimmed := strings.TrimRight(url, ".,;")
-		if !strings.Contains(intentText, strings.ToLower(trimmed)) {
-			return trimmed
+	if len(expected) == 0 {
+		return ""
+	}
+	lowerPlan := strings.ToLower(planText)
+	reads := strings.Contains(lowerPlan, "read") || strings.Contains(lowerPlan, "fetch") || strings.Contains(lowerPlan, "feed") || strings.Contains(lowerPlan, "source") || strings.Contains(lowerPlan, "http")
+	for _, served := range servedIDs {
+		lowerReq := strings.ToLower(requirementTextOf(served, requirements))
+		if strings.Contains(lowerReq, "source") || strings.Contains(lowerReq, "read") || strings.Contains(lowerReq, "feed") {
+			reads = true
 		}
 	}
+	if reads {
+		return "the plan does not say the source " + strings.Join(expected, ", ")
+	}
 	return ""
+}
+
+// containsFold reports whether values holds text, ignoring case.
+func containsFold(values []string, text string) bool {
+	for _, value := range values {
+		if strings.EqualFold(strings.TrimSpace(value), strings.TrimSpace(text)) {
+			return true
+		}
+	}
+	return false
 }
 
 // intentFixedText joins the intent fields and success criteria that can carry a fixed value.
@@ -557,8 +645,9 @@ func intentFixedText(intent *intakemodels.IntentContract) string {
 
 // approvalNegationPhrases are wording that refuses approval on a step.
 var approvalNegationPhrases = []string{
-	"without approval", "no approval", "no person approves", "does not approve", "no human",
-	"auto-approve", "auto approve", "without asking", "unattended", "automatically sends",
+	"without approval", "without human approval", "without a person", "no approval", "no human approval",
+	"no person approves", "does not approve", "no human", "auto-approve", "auto approve",
+	"without asking", "unattended", "automatically sends",
 }
 
 // stepSaysApproval reports whether a step promises a person approves, not negated.
@@ -620,8 +709,8 @@ func approvalPlanProblem(steps []designmodels.DesignPlanStep, intent *intakemode
 		}
 		return "", ""
 	}
-	if sawNegation && !sawApproval {
-		return approvalID + ": missing approval (the plan says without approval but the signed level needs a person)", approvalID
+	if sawNegation {
+		return approvalID + ": the plan says without approval but the signed level needs a person", approvalID
 	}
 	if !sawApproval {
 		return approvalID + ": missing approval", approvalID
@@ -675,7 +764,7 @@ func DecodeDesignPlanJSON(raw json.RawMessage) (designmodels.DesignPlan, []strin
 		return designmodels.DesignPlan{}, []string{"the plan does not match its format: " + err.Error()}
 	}
 	var trailing json.RawMessage
-	if err := decoder.Decode(&trailing); err == nil {
+	if err := decoder.Decode(&trailing); err != io.EOF {
 		return designmodels.DesignPlan{}, []string{"there is data after the plan"}
 	}
 	problems := ValidateDesignPlan(plan)
@@ -703,4 +792,24 @@ func CheckBlockPlanClosedList(plan designmodels.DesignBlockPlan, framework strin
 		}
 	}
 	return problems
+}
+
+// CheckCodePlan checks the short plan of a custom-code task against the signed intent without requiring an
+// approval step (the build task writes one function, not the workflow gate). Extra steps are refused.
+func CheckCodePlan(plan designmodels.DesignPlan, intent *intakemodels.IntentContract) (PlanCheckResult, error) {
+	if intent == nil {
+		problems := ValidateDesignPlan(plan)
+		return PlanCheckResult{Plan: plan, FailedPoints: problems}, designerrors.NewErrPlanInvalid(problems)
+	}
+	clone := *intent
+	clone.Autonomy = intakemodels.AutonomyAutomatic
+	result, err := CheckPlanCoversRequest(plan, &clone)
+	if err != nil {
+		return result, err
+	}
+	if len(result.NotAskedFor) > 0 {
+		problems := append([]string{}, result.FailedPoints...)
+		return result, designerrors.NewErrPlanInvalid(problems)
+	}
+	return result, nil
 }
