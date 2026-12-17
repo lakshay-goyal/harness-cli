@@ -176,6 +176,19 @@ def test_closing_the_receiver_notes_an_export_that_is_still_open():
     assert noted
 
 
+def test_an_export_stays_open_until_its_helper_calls_are_kept(monkeypatch):
+    """close() between reading an export and keeping its calls must still see it as open (F08)."""
+    receiver = start_receiver()
+    assert receiver is not None
+    open_counts = []
+    monkeypatch.setattr(receiver, "keep_helper_calls", lambda body: open_counts.append(receiver.open_export_count))
+
+    post_telemetry(receiver.environment, telemetry_body([PAGE_READ]))
+    receiver.close()
+
+    assert open_counts == [1]
+
+
 def test_closing_the_receiver_after_a_finished_export_notes_nothing():
     receiver = start_receiver()
     assert receiver is not None
