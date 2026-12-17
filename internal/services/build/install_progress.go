@@ -18,18 +18,32 @@ const (
 	installStillText  = "Still installing the Python packages of "
 	downloadStartText = "Downloading Python 3.12 with uv into uv's own folder. Your system Python is not changed."
 	downloadStillText = "Still downloading Python 3.12"
+	addStartText      = "Adding the missing Python packages to "
+	addStartEnd       = ". The folder is not emptied, so the deployed product goes on."
 )
 
-// installStartText is the line before an install: what goes where, and how big it gets.
-func installStartText(run productEnvironmentRun) (string, error) {
+// installSizeOf is about how many megabytes the packages of a product take; 0 when nobody knows.
+func installSizeOf(run productEnvironmentRun) (int, error) {
 	megabytes := 0
 	for _, packageLine := range run.packages {
 		packageVersion, err := compiletarget.VersionOfPackage(packageLine)
 		if err != nil {
-			return "", err
+			return 0, err
 		}
 		// The sizes are of whole environments, which share most of their packages: the biggest one counts.
 		megabytes = max(megabytes, packageVersion.InstallMegabytes)
+	}
+	return megabytes, nil
+}
+
+// installStartText is the line before an install: what goes where, and how big it gets.
+func installStartText(run productEnvironmentRun) (string, error) {
+	if run.worksAlready {
+		return addStartText + compiletarget.PythonEnvironmentDirectoryOf(run.framework) + addStartEnd, nil
+	}
+	megabytes, err := installSizeOf(run)
+	if err != nil {
+		return "", err
 	}
 	return "Installing the Python packages of " + run.framework + " into " + compiletarget.PythonEnvironmentDirectoryOf(run.framework) +
 		": about " + strconv.Itoa(megabytes) + " MB. This can take a few minutes. Your system Python is not changed.", nil

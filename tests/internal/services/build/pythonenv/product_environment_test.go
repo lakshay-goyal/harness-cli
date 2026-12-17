@@ -53,6 +53,10 @@ type environmentFixture struct {
 	isProcessRunning func(processID int) bool
 	progressInterval time.Duration // 0 = the real one
 	createdCounter   int
+
+	installLockFile  string
+	environment      []string // of the installers
+	startEnvironment []string // of the short start
 }
 
 const environmentTestPythonRelativePath = "exports/crewai/.venv/bin/python"
@@ -144,7 +148,10 @@ func (fixture *environmentFixture) service() types.ProductEnvironmentService {
 
 		InstallLock:      fixture.installLock,
 		IsProcessRunning: fixture.isProcessRunning,
+		InstallLockFile:  fixture.installLockFile,
 		ProgressInterval: fixture.progressInterval,
+		Environment:      fixture.environment,
+		StartEnvironment: fixture.startEnvironment,
 	})
 }
 

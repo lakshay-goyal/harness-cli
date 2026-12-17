@@ -1,8 +1,10 @@
 package compiletarget
 
 import (
+	"regexp"
 	"strings"
 
+	"harness_cli/internal/apperrors/builderrors"
 	"harness_cli/internal/services/shared"
 	"harness_cli/internal/types"
 )
@@ -12,6 +14,10 @@ const mcpPackageEntry = "mcp"
 
 // pinnedVersionSeparator joins a Python package and its one exact version: crewai==1.15.52.
 const pinnedVersionSeparator = "=="
+
+// pinnedPackagePattern is a whole line such as "crewai==1.15.52". It never starts with "-", so an installer cannot read
+// such a line as one of its options.
+var pinnedPackagePattern = regexp.MustCompile(`^[A-Za-z0-9][A-Za-z0-9._-]*==[A-Za-z0-9][A-Za-z0-9._-]*$`)
 
 // requirementsCommentStart starts a comment line in a requirements.txt.
 const requirementsCommentStart = "#"
@@ -43,9 +49,10 @@ func VersionOfPackage(packageLine string) (types.FrameworkVersion, error) {
 	return types.FrameworkVersion{}, nil
 }
 
-// ReadPinnedPackages reads a requirements.txt that Forge wrote. It returns false when a line names no exact version:
-// an older Forge wrote that file, and nobody can say what it installed.
-func ReadPinnedPackages(requirements string) ([]string, bool) {
+// ReadPinnedPackages reads the package list of a requirements.txt or a ready mark that Forge wrote. It returns false
+// when a line names no exact version: an older Forge wrote that file, and nobody can say what it installed. A line that
+// names a version in any other form than name==version is an error, because the lines go to an installer.
+func ReadPinnedPackages(filePath string, requirements string) ([]string, bool, error) {
 	packages := []string{}
 	for _, line := range strings.Split(requirements, "\n") {
 		line = strings.TrimSpace(line)
@@ -53,11 +60,14 @@ func ReadPinnedPackages(requirements string) ([]string, bool) {
 			continue
 		}
 		if !strings.Contains(line, pinnedVersionSeparator) {
-			return nil, false
+			return nil, false, nil
+		}
+		if !pinnedPackagePattern.MatchString(line) {
+			return nil, false, builderrors.NewErrPythonRequirementInvalid(filePath, line)
 		}
 		packages = append(packages, line)
 	}
-	return packages, true
+	return packages, true, nil
 }
 
 // PythonRequirementsFile lists the packages of a Python export, one pinned package per line.

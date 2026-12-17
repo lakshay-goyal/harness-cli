@@ -343,15 +343,20 @@ type ProductEnvironmentDependencies struct {
 	Config        ProjectConfigService
 	SpecService   SpecService   // says whether plain Python needs the connector package
 	IntentService IntentService // a failure notice can need a connector too
-	Environment   []string      // the whole environment of the started programs; never API keys
-	EventSink     EventSink     // shows the install's progress to the person; nil shows nothing
-	CurrentTime   func() time.Time
+	Environment   []string      // the whole environment of the installers; never API keys
+	// StartEnvironment is the whole environment of the short start, which needs no network: no proxy, no certificates
+	// and no package index. nil means Environment.
+	StartEnvironment []string
+	EventSink        EventSink // shows the install's progress to the person; nil shows nothing
+	CurrentTime      func() time.Time
 	// ProgressInterval is how often an install says that it still runs; 0 means every 15 seconds.
 	ProgressInterval time.Duration
 	// DeploymentRepository stops a change while a deployment runs from the environment; nil skips the check.
 	DeploymentRepository DeploymentRepository
 	// InstallLock lets one Forge at a time install into this project; nil takes no lock.
 	InstallLock RunLock
+	// InstallLockFile is where that lock is, for the message about a file that a killed Forge left beside it.
+	InstallLockFile string
 	// IsProcessRunning tells the lock of a running install from one that a killed Forge left behind.
 	IsProcessRunning func(processID int) bool
 	Logger           *slog.Logger // nil logs nothing

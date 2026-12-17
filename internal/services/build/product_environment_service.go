@@ -22,15 +22,19 @@ import (
 	"harness_cli/internal/types"
 )
 
-// The one question before an install. Its text is the same on every build, so the answer is found again.
+// The one question before an install. Its answer is found again by its id.
 const (
 	pythonEnvironmentQuestionPrefix     = "python_environment."
 	pythonEnvironmentQuestionStart      = "Install the Python packages of "
 	pythonEnvironmentQuestionMiddle     = " into "
-	pythonEnvironmentQuestionEnd        = " of this project? If this computer has no Python that fits, uv downloads Python 3.12 into its own folder too. Your system Python is not changed."
+	pythonEnvironmentQuestionEnd        = " of this project? If this computer has no Python that fits, uv downloads Python 3.12 into its own folder too, about 75 MB more. Your system Python is not changed."
 	pythonEnvironmentQuestionWhy        = "Without them Forge can build the product, but not run it. Packages: "
 	pythonEnvironmentQuestionNoPackages = "The product needs no packages, only a Python that fits, and this computer has none."
+	pythonFolderQuestionStart           = " is emptied first, with everything in it, and Forge did not make that folder. "
 )
+
+// pythonOwnerMarkText is what a person reads in the owner mark.
+const pythonOwnerMarkText = "Forge made this folder and empties it when packages must be installed again. Keep no files of your own here.\n"
 
 // Steps of making an environment, as ErrPythonEnvironmentFailed names them.
 const (
@@ -38,6 +42,7 @@ const (
 	pythonEnvironmentDownload    = "download Python 3.12"
 	pythonEnvironmentCreateStep  = "create the Python environment"
 	pythonEnvironmentInstallStep = "install the Python packages"
+	pythonEnvironmentAddStep     = "add the missing Python packages"
 	pythonEnvironmentStartStep   = "start the new Python environment"
 	pythonEnvironmentMarkStep    = "mark the Python environment ready"
 	pythonInstallStartsReason    = "the install starts now"
@@ -50,6 +55,10 @@ const (
 	pythonEnvironmentInstallTimeout = 20 * time.Minute
 	pythonEnvironmentStartTimeout   = 2 * time.Minute
 )
+
+// uvKeepsToItself stops uv from linking a downloaded Python into ~/.local/bin and, on Windows, from writing it into the
+// registry: both are outside uv's own folder. An older uv that does not know a variable ignores it.
+var uvKeepsToItself = []string{"UV_PYTHON_INSTALL_BIN=0", "UV_PYTHON_INSTALL_REGISTRY=0"}
 
 // The short start runs the embedded script without the current folder and without the user's own packages (-I), and
 // ends with this exit code when a package does not work.
@@ -75,6 +84,9 @@ func NewProductEnvironmentService(dependencies types.ProductEnvironmentDependenc
 	if dependencies.Logger == nil {
 		dependencies.Logger = slog.New(slog.DiscardHandler)
 	}
+	if dependencies.StartEnvironment == nil {
+		dependencies.StartEnvironment = dependencies.Environment
+	}
 	if dependencies.CurrentTime == nil {
 		dependencies.CurrentTime = time.Now
 	}
@@ -92,6 +104,7 @@ type productEnvironmentRun struct {
 	packages      []string // for example crewai==1.15.52; empty for plain Python without connectors
 	needs         productNeeds
 	isDeployed    bool // the product runs already: what only its failure notice needs cannot stop it
+	worksAlready  bool // a repair adds what is missing and does not empty the folder
 	usesUv        bool
 }
 
@@ -162,27 +175,33 @@ func (service *productEnvironmentService) PrepareProductEnvironment(ctx context.
 		return types.ProductEnvironment{}, err
 	}
 	// 5. Find a Python, ask once, and make the environment new.
-	return service.askAndInstall(ctx, run, environment, prompter)
+	environment, err = service.askAndInstall(ctx, run, environment, prompter)
+	return environment, buildCancelledWhenContextEnded(ctx, err)
 }
 
 // RepairProductEnvironment makes the environment of the built product again, with the packages that product was built
-// for. A deployment may run from it: it cannot run without it anyway.
+// for. A deployment may run from it: either it cannot run without the repair, or the repair only adds to it.
 func (service *productEnvironmentService) RepairProductEnvironment(ctx context.Context, framework string, prompter types.Prompter) (types.ProductEnvironment, error) {
 	// 1. Nothing happens when the product is ready.
 	environment, err := service.CheckProductEnvironment(ctx, types.ProductEnvironmentRequest{Framework: framework})
 	if err != nil || environment.Status == types.ProductEnvironmentReady {
 		return environment, err
 	}
-	// 2. Ask when nobody did yet, and install the same packages again.
 	run, err := service.newRunOfProduct(framework)
 	if err != nil {
 		return types.ProductEnvironment{}, err
 	}
+	// 2. A deployed product that works is not taken apart: it only gets the package that its failure notice lacks.
+	run.worksAlready, err = service.worksAsDeployed(ctx, run)
+	if err != nil {
+		return types.ProductEnvironment{}, buildCancelledWhenContextEnded(ctx, err)
+	}
+	// 3. Ask when nobody did yet, and install the same packages again.
 	environment, err = service.askAndInstall(ctx, run, environment, prompter)
 	if err != nil {
-		return types.ProductEnvironment{}, err
+		return types.ProductEnvironment{}, buildCancelledWhenContextEnded(ctx, err)
 	}
-	// 3. Without a yes nothing was repaired, and the caller must say so.
+	// 4. Without a yes nothing was repaired, and the caller must say so.
 	if environment.Status != types.ProductEnvironmentReady {
 		return types.ProductEnvironment{}, notAllowedError(run)
 	}
@@ -202,7 +221,7 @@ func (service *productEnvironmentService) AllowInstall(ctx context.Context, fram
 	if err := service.guardLaterInstallUsesNoLink(ctx, framework); err != nil {
 		return err
 	}
-	isAllowed, err := service.askOnce(run, prompter)
+	isAllowed, err := service.askToInstall(run, prompter)
 	if err != nil {
 		return err
 	}
@@ -308,6 +327,14 @@ func (service *productEnvironmentService) checkEnvironment(ctx context.Context, 
 	return readyEnvironment(run.programPath, start), nil
 }
 
+// worksAsDeployed reports whether a deployed product runs from its environment as it is. What only the notice of a failed
+// run needs may be missing.
+func (service *productEnvironmentService) worksAsDeployed(ctx context.Context, run productEnvironmentRun) (bool, error) {
+	run.isDeployed = true
+	environment, err := service.checkEnvironment(ctx, run)
+	return environment.Status == types.ProductEnvironmentReady, err
+}
+
 // notReady is the answer "no, because": not_ready when an install is allowed, else not_allowed.
 func (service *productEnvironmentService) notReady(run productEnvironmentRun, reason string) (types.ProductEnvironment, error) {
 	isAllowed, err := service.hasRecordedYes(pythonEnvironmentQuestionPrefix + run.framework)
@@ -373,7 +400,7 @@ func (service *productEnvironmentService) findPythonAndAsk(ctx context.Context, 
 	if missingPythonError != nil {
 		foundPython = types.FoundPython{}
 	}
-	isAllowed, err := service.askOnce(run, prompter)
+	isAllowed, err := service.askToInstall(run, prompter)
 	if err != nil {
 		return types.FoundPython{}, false, err
 	}
@@ -401,18 +428,41 @@ func (service *productEnvironmentService) newRunOfToday(framework string) (produ
 }
 
 // newRunOfProduct is the environment of the product that was built, also when this Forge pins newer versions by now:
-// the packages of its own requirements.txt. A product of an older Forge names no exact versions there, so it gets
-// today's.
+// the packages of its own requirements.txt. A product of an older Forge names no exact versions there.
 func (service *productEnvironmentService) newRunOfProduct(framework string) (productEnvironmentRun, error) {
-	requirements, err := service.dependencies.ProjectStore.ReadFile(compiletarget.ExportDirectoryOf(framework) + "/" + compiletarget.PythonRequirementsFile)
+	requirementsPath := compiletarget.ExportDirectoryOf(framework) + "/" + compiletarget.PythonRequirementsFile
+	requirements, err := service.dependencies.ProjectStore.ReadFile(requirementsPath)
 	if errors.Is(err, fs.ErrNotExist) {
 		return service.newRunOfToday(framework)
 	}
 	if err != nil {
 		return productEnvironmentRun{}, builderrors.NewErrPythonEnvironmentFailed(framework, pythonEnvironmentLookupStep, err.Error(), err)
 	}
-	packages, arePinned := compiletarget.ReadPinnedPackages(string(requirements))
+	packages, arePinned, err := compiletarget.ReadPinnedPackages(requirementsPath, string(requirements))
+	if err != nil {
+		return productEnvironmentRun{}, err
+	}
 	if !arePinned {
+		return service.newRunOfOlderForge(framework)
+	}
+	return service.newRun(framework, packages), nil
+}
+
+// newRunOfOlderForge is the environment of a product whose requirements name no exact versions. When a later Forge
+// installed its packages once, the ready mark names them, so new pins never stop a product that runs. Else it gets
+// today's.
+func (service *productEnvironmentService) newRunOfOlderForge(framework string) (productEnvironmentRun, error) {
+	markPath := compiletarget.PythonReadyMarkOf(framework)
+	mark, err := service.dependencies.ProjectStore.ReadFile(markPath)
+	if errors.Is(err, fs.ErrNotExist) {
+		return service.newRunOfToday(framework)
+	}
+	if err != nil {
+		return productEnvironmentRun{}, builderrors.NewErrPythonEnvironmentFailed(framework, pythonEnvironmentLookupStep, err.Error(), err)
+	}
+	packages, arePinned, err := compiletarget.ReadPinnedPackages(markPath, string(mark))
+	isPackageList := err == nil && arePinned && len(packages) > 0
+	if !isPackageList {
 		return service.newRunOfToday(framework)
 	}
 	return service.newRun(framework, packages), nil
@@ -454,7 +504,8 @@ func (service *productEnvironmentService) readProductNeeds() productNeeds {
 	}
 }
 
-// fullPathOf turns a program name such as "python3.12" into its full path, because a deployment saves it.
+// fullPathOf turns a program name such as "python3.12", or a path that is relative to the current folder, into a full
+// path: a deployment saves it, and a scheduler starts it from another folder.
 func (service *productEnvironmentService) fullPathOf(run productEnvironmentRun, program string) (string, error) {
 	if filepath.IsAbs(program) {
 		return program, nil
@@ -463,7 +514,11 @@ func (service *productEnvironmentService) fullPathOf(run productEnvironmentRun, 
 	if err != nil {
 		return "", builderrors.NewErrPythonEnvironmentFailed(run.framework, pythonEnvironmentLookupStep, err.Error(), err)
 	}
-	return programPath, nil
+	fullPath, err := filepath.Abs(programPath)
+	if err != nil {
+		return "", builderrors.NewErrPythonEnvironmentFailed(run.framework, pythonEnvironmentLookupStep, err.Error(), err)
+	}
+	return fullPath, nil
 }
 
 // whyInstallIsNotFinished is "" when the environment has its python and its mark lists exactly the packages of the
@@ -516,7 +571,7 @@ func (service *productEnvironmentService) startOnce(ctx context.Context, run pro
 	storageDirectory := filepath.Join(service.dependencies.ProjectStore.RootDirectory(), filepath.FromSlash(compiletarget.CrewAIStorageDirectory))
 	result, err := service.dependencies.ProcessRunner.Run(ctx, types.ProcessRequest{
 		Command: append([]string{programPath, pythonIsolatedFlag, pythonCodeFlag, assets.PythonEnvironmentStart}, packageArguments...),
-		Env:     compiletarget.QuietPythonEnvironment(service.dependencies.Environment, storageDirectory),
+		Env:     compiletarget.QuietPythonEnvironment(service.dependencies.StartEnvironment, storageDirectory),
 		Timeout: pythonEnvironmentStartTimeout,
 	})
 	if ctx.Err() != nil {
@@ -551,13 +606,54 @@ func startArgumentsOf(run productEnvironmentRun) ([]string, error) {
 	return append(packageArguments, lateArguments...), nil
 }
 
-// askOnce returns the recorded yes, else asks. Every answer is recorded; a no is asked again on the next build.
+// askToInstall gets the yes for an install. A folder that Forge did not make is only emptied after a person read that it
+// will be: an earlier recorded yes does not count, and without a new one the install is refused.
+func (service *productEnvironmentService) askToInstall(run productEnvironmentRun, prompter types.Prompter) (bool, error) {
+	isForges, err := service.folderIsForges(run.framework)
+	if err != nil {
+		return false, err
+	}
+	if isForges {
+		return service.askOnce(run, prompter)
+	}
+	question, err := pythonFolderQuestion(run)
+	if err != nil {
+		return false, err
+	}
+	isYes, err := service.ask(question, prompter)
+	if err != nil {
+		return false, err
+	}
+	if !isYes {
+		return false, service.guardFolderMayBeEmptied(run.framework)
+	}
+	return true, service.writeOwnerMark(run.framework) // the install may come later, when nobody is asked any more
+}
+
+// writeOwnerMark says that Forge may empty this environment folder.
+func (service *productEnvironmentService) writeOwnerMark(framework string) error {
+	err := service.dependencies.ProjectStore.WriteFile(compiletarget.PythonOwnerMarkOf(framework), []byte(pythonOwnerMarkText))
+	if err != nil {
+		return builderrors.NewErrPythonEnvironmentFailed(framework, pythonEnvironmentMarkStep, err.Error(), err)
+	}
+	return nil
+}
+
+// askOnce returns the recorded yes, else asks.
 func (service *productEnvironmentService) askOnce(run productEnvironmentRun, prompter types.Prompter) (bool, error) {
-	question := pythonEnvironmentQuestion(run)
+	question, err := pythonEnvironmentQuestion(run)
+	if err != nil {
+		return false, err
+	}
 	isRecorded, err := service.hasRecordedYes(question.ID)
 	if err != nil || isRecorded {
 		return isRecorded, err
 	}
+	return service.ask(question, prompter)
+}
+
+// ask asks the person. Every answer is recorded; a no is asked again on the next build. Nobody to ask is a no.
+func (service *productEnvironmentService) ask(question sharedmodels.Question, prompter types.Prompter) (bool, error) {
 	if prompter == nil {
 		return false, nil
 	}
@@ -617,7 +713,11 @@ func (service *productEnvironmentService) installWithProgress(ctx context.Contex
 	version := pythonVersion{}
 	err = service.runWithProgress(ctx, startText, installStillText+run.framework, func(installContext context.Context) error {
 		var makeError error
-		version, makeError = service.makeEnvironment(installContext, run, foundPython)
+		if run.worksAlready {
+			version, makeError = service.addMissingPackages(installContext, run)
+		} else {
+			version, makeError = service.makeEnvironment(installContext, run, foundPython)
+		}
 		return makeError
 	})
 	return version, err
@@ -626,14 +726,7 @@ func (service *productEnvironmentService) installWithProgress(ctx context.Contex
 // makeEnvironment removes the ready mark first and writes it last, so a step that fails or is interrupted leaves an
 // environment that the next build makes again.
 func (service *productEnvironmentService) makeEnvironment(ctx context.Context, run productEnvironmentRun, foundPython types.FoundPython) (pythonVersion, error) {
-	// A folder can have become a link while the person thought about the question.
-	if err := service.guardInstallUsesNoLink(run, pythonInstallStartsReason); err != nil {
-		return pythonVersion{}, err
-	}
-	if err := service.dependencies.ProjectStore.DeleteFile(compiletarget.PythonReadyMarkOf(run.framework)); err != nil {
-		return pythonVersion{}, builderrors.NewErrPythonEnvironmentFailed(run.framework, pythonEnvironmentCreateStep, err.Error(), err)
-	}
-	if err := service.runStep(ctx, run, pythonEnvironmentCreateStep, createEnvironmentCommand(run, foundPython), pythonEnvironmentCreateTimeout); err != nil {
+	if err := service.createEmptyEnvironment(ctx, run, foundPython); err != nil {
 		return pythonVersion{}, err
 	}
 	if err := service.runStep(ctx, run, pythonEnvironmentInstallStep, installPackagesCommand(run), pythonEnvironmentInstallTimeout); err != nil {
@@ -652,6 +745,52 @@ func (service *productEnvironmentService) makeEnvironment(ctx context.Context, r
 	return start.version, nil
 }
 
+// createEmptyEnvironment empties the folder and puts only the Python into it.
+func (service *productEnvironmentService) createEmptyEnvironment(ctx context.Context, run productEnvironmentRun, foundPython types.FoundPython) error {
+	// The folder can have become a link, or somebody else's, while the person thought about the question.
+	if err := service.guardInstallUsesNoLink(run, pythonInstallStartsReason); err != nil {
+		return err
+	}
+	if err := service.guardFolderMayBeEmptied(run.framework); err != nil {
+		return err
+	}
+	if err := service.dependencies.ProjectStore.DeleteFile(compiletarget.PythonReadyMarkOf(run.framework)); err != nil {
+		return builderrors.NewErrPythonEnvironmentFailed(run.framework, pythonEnvironmentCreateStep, err.Error(), err)
+	}
+	createError := service.runStep(ctx, run, pythonEnvironmentCreateStep, createEnvironmentCommand(run, foundPython), pythonEnvironmentCreateTimeout)
+	// The folder is Forge's also when this step failed or was stopped, so the next install may empty it without a question.
+	markError := service.writeOwnerMark(run.framework)
+	if createError != nil {
+		return createError
+	}
+	return markError
+}
+
+// addMissingPackages repairs an environment that a deployed product runs from. It empties nothing and keeps the ready
+// mark, so a failure leaves the product as it was.
+func (service *productEnvironmentService) addMissingPackages(ctx context.Context, run productEnvironmentRun) (pythonVersion, error) {
+	if err := service.guardInstallUsesNoLink(run, pythonInstallStartsReason); err != nil {
+		return pythonVersion{}, err
+	}
+	commands, err := addPackagesCommands(run)
+	if err != nil {
+		return pythonVersion{}, err
+	}
+	for _, command := range commands {
+		if err := service.runStep(ctx, run, pythonEnvironmentAddStep, command, pythonEnvironmentInstallTimeout); err != nil {
+			return pythonVersion{}, packagesNotAddedError(run, err)
+		}
+	}
+	start, err := service.startEnvironment(ctx, run)
+	if err != nil {
+		return pythonVersion{}, err
+	}
+	if start.reason != "" {
+		return pythonVersion{}, builderrors.NewErrPythonPackagesNotAdded(run.framework, compiletarget.PythonEnvironmentDirectoryOf(run.framework), start.reason, nil)
+	}
+	return start.version, nil
+}
+
 // runStep runs one program of a step and turns a failure into ErrPythonEnvironmentFailed with what it printed.
 func (service *productEnvironmentService) runStep(ctx context.Context, run productEnvironmentRun, step string, command []string, timeout time.Duration) error {
 	result, err := service.runProgram(ctx, command, timeout)
@@ -662,7 +801,7 @@ func (service *productEnvironmentService) runStep(ctx context.Context, run produ
 func (service *productEnvironmentService) runProgram(ctx context.Context, command []string, timeout time.Duration) (types.ProcessResult, error) {
 	return service.dependencies.ProcessRunner.Run(ctx, types.ProcessRequest{
 		Command: command,
-		Env:     compiletarget.WithoutForeignPythonVariables(service.dependencies.Environment),
+		Env:     append(compiletarget.WithoutForeignPythonVariables(service.dependencies.Environment), uvKeepsToItself...),
 		Timeout: timeout,
 	})
 }
@@ -681,6 +820,33 @@ func installPackagesCommand(run productEnvironmentRun) []string {
 		return append([]string{uvProgramName, pipName, "install", "--python", run.programPath}, run.packages...)
 	}
 	return append([]string{run.programPath, "-m", pipName, "install", "--disable-pip-version-check", "--no-input"}, run.packages...)
+}
+
+// addPackagesCommands install what is missing beside the packages that work. The package of the connectors is installed
+// again also when the installer believes that it is there: only its files may be gone. pip needs a command of its own for
+// that, because its --force-reinstall counts for every package of a command.
+func addPackagesCommands(run productEnvironmentRun) ([][]string, error) {
+	connectorPackages, connectorOptions := []string{}, []string{}
+	for _, packageLine := range run.packages {
+		packageVersion, err := compiletarget.VersionOfPackage(packageLine)
+		if err != nil {
+			return nil, err
+		}
+		if compiletarget.IsConnectorPackage(packageVersion) {
+			connectorPackages = append(connectorPackages, packageLine)
+			connectorOptions = append(connectorOptions, "--reinstall-package", packageVersion.Package)
+		}
+	}
+	if run.usesUv {
+		command := append([]string{uvProgramName, pipName, "install", "--python", run.programPath}, connectorOptions...)
+		return [][]string{append(command, run.packages...)}, nil
+	}
+	if len(connectorPackages) == 0 {
+		return [][]string{installPackagesCommand(run)}, nil
+	}
+	pip := []string{run.programPath, "-m", pipName, "install", "--disable-pip-version-check", "--no-input"}
+	reinstall := append(append([]string{}, pip...), "--force-reinstall", "--no-deps")
+	return [][]string{append(reinstall, connectorPackages...), installPackagesCommand(run)}, nil
 }
 
 // PrepareEnvironmentOfIntent prepares the environment of the framework a contract names. Without the service, or for a

@@ -121,3 +121,33 @@ func TestAnInstallThatFinishedDuringTheQuestionIsKept(t *testing.T) {
 	}
 	fixture.requireNothingChanged(t)
 }
+
+// F07, V3: a Forge that was killed during the takeover leaves a second file behind, which stops every install. The text
+// names the process and the file that may be deleted then, and deleting it helps.
+func TestALeftTakeoverFileIsNamed(t *testing.T) {
+	fixture, lockPath := newLockedFixture(t, `{"process_id":4242,"started_at":"`+testutil.FixedClock()().UTC().Format(time.RFC3339)+`"}`)
+	fixture.isProcessRunning = func(int) bool { return false }
+	fixture.installLockFile = ".forge/python-install.lock"
+	if err := os.WriteFile(lockPath+".takeover", nil, 0o600); err != nil {
+		t.Fatal(err)
+	}
+
+	_, err := fixture.service().PrepareProductEnvironment(context.Background(), "crewai", yesPrompter())
+
+	var leftError *builderrors.ErrPythonInstallLockLeft
+	if !errors.As(err, &leftError) || sharederrors.ExitCodeFor(err) != sharederrors.ExitCodeConflict {
+		t.Fatalf("err = %v, want ErrPythonInstallLockLeft with exit 4", err)
+	}
+	for _, want := range []string{"process 4242", "delete .forge/python-install.lock.takeover", "gone"} {
+		if !strings.Contains(err.Error(), want) {
+			t.Errorf("text = %q, want %q in it", err, want)
+		}
+	}
+	fixture.requireNothingChanged(t)
+	if err := os.Remove(lockPath + ".takeover"); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := fixture.service().PrepareProductEnvironment(context.Background(), "crewai", yesPrompter()); err != nil {
+		t.Errorf("err = %v, want the install to work without the file", err)
+	}
+}

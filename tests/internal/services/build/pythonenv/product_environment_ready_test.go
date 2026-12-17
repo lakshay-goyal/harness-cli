@@ -77,6 +77,9 @@ func newReadyFixture(t *testing.T, product readyProduct, install readyInstall, r
 	if install.hasMark {
 		files[exportDirectory+".venv/forge-ready.txt"] = product.packages
 	}
+	if product.packages != "" {
+		files[exportDirectory+".venv/forge-made.txt"] = "made by Forge\n" // an install leaves it, also one that was killed
+	}
 	for path, content := range files {
 		if err := fixture.projectStore.WriteFile(path, []byte(content)); err != nil {
 			t.Fatal(err)
