@@ -21,8 +21,8 @@ func NewRunCleanupService(forgeFileStore types.FileStore) types.RunCleanupServic
 	return &runCleanupService{fileStore: forgeFileStore}
 }
 
-// Clean removes work/ of runs older than the last ten runs, keeping their summary.json and never touching a
-// deployed run. It reports what it removed.
+// Clean removes work/ and saved step outputs/ of runs older than the last ten runs, keeping their summary.json
+// and never touching a deployed run. It reports what it removed.
 func (service *runCleanupService) Clean() (types.RunCleanupResult, error) {
 	result := types.RunCleanupResult{RemovedWork: []string{}, KeptRuns: []string{}, Protected: []string{}}
 	runIDs, err := sharedrepositories.ListProjectRunIDs(service.fileStore)
@@ -48,17 +48,25 @@ func (service *runCleanupService) Clean() (types.RunCleanupResult, error) {
 		if protectedSet[runID] {
 			continue
 		}
-		removedFiles, listErr := sharedrepositories.ListRunWorkFiles(service.fileStore, runID)
+		removedWork, listErr := sharedrepositories.ListRunWorkFiles(service.fileStore, runID)
 		if listErr != nil {
 			return result, listErr
 		}
-		if len(removedFiles) == 0 {
+		removedOutputs, listErr := sharedrepositories.ListRunOutputFiles(service.fileStore, runID)
+		if listErr != nil {
+			return result, listErr
+		}
+		if len(removedWork) == 0 && len(removedOutputs) == 0 {
 			continue
 		}
 		if err := sharedrepositories.DeleteRunWork(service.fileStore, runID); err != nil {
 			return result, err
 		}
-		result.RemovedWork = append(result.RemovedWork, removedFiles...)
+		if err := sharedrepositories.DeleteRunOutputs(service.fileStore, runID); err != nil {
+			return result, err
+		}
+		result.RemovedWork = append(result.RemovedWork, removedWork...)
+		result.RemovedWork = append(result.RemovedWork, removedOutputs...)
 	}
 	result.Message = cleanupMessage(result.RemovedWork, result.KeptRuns, result.Protected)
 	return result, nil

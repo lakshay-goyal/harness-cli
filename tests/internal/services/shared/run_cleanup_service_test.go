@@ -22,7 +22,7 @@ func TestCleanupKeepsLastTenRunsAndNeverDeletesDeployedRun(t *testing.T) {
 		if err := summaryRepository.SaveRunSummary(&sharedmodels.RunSummary{SchemaVersion: 1, RunID: runID, Target: "typescript", Result: sharedmodels.RunResultReady, Tokens: sharedmodels.RunTokenCounts{}, Proof: sharedmodels.RunProofCounts{}}); err != nil {
 			t.Fatalf("summary %s: %v", runID, err)
 		}
-		for _, file := range []string{"work/file.txt", "events.jsonl", "proof.json"} {
+		for _, file := range []string{"work/file.txt", "outputs/step.json", "events.jsonl", "proof.json"} {
 			if err := store.WriteFile("runs/"+runID+"/"+file, []byte("data")); err != nil {
 				t.Fatal(err)
 			}
@@ -55,14 +55,19 @@ func TestCleanupKeepsLastTenRunsAndNeverDeletesDeployedRun(t *testing.T) {
 	if exists, _ := store.FileExists("runs/run-02/work/file.txt"); exists {
 		t.Error("expected runs/run-02/work to be removed")
 	}
-	// Deployed run-01 keeps its work even though it is older than the last 10.
-	if exists, _ := store.FileExists("runs/run-01/work/file.txt"); !exists {
-		t.Error("expected the deployed run-01 work to stay")
+	if exists, _ := store.FileExists("runs/run-02/outputs/step.json"); exists {
+		t.Error("expected runs/run-02/outputs to be removed with its work")
+	}
+	// Deployed run-01 keeps its work and saved step outputs even though it is older than the last 10.
+	for _, file := range []string{"work/file.txt", "outputs/step.json"} {
+		if exists, _ := store.FileExists("runs/run-01/" + file); !exists {
+			t.Errorf("expected the deployed run-01 %s to stay", file)
+		}
 	}
 	// The last 10 runs keep everything.
 	for number := 3; number <= 12; number++ {
 		runID := fmt.Sprintf("run-%02d", number)
-		for _, file := range []string{"summary.json", "events.jsonl", "proof.json", "work/file.txt"} {
+		for _, file := range []string{"summary.json", "events.jsonl", "proof.json", "work/file.txt", "outputs/step.json"} {
 			if exists, _ := store.FileExists("runs/" + runID + "/" + file); !exists {
 				t.Errorf("expected runs/%s/%s to keep its full logs and work", runID, file)
 			}
