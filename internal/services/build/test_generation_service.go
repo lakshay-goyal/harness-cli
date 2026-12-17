@@ -149,7 +149,7 @@ func (service *testGenerationService) generateNodeTests(spec *designmodels.Workf
 		return nil, service.logWriteFailure(err)
 	}
 	// 3. Build one plan per node that has a generator, the workflow trigger plan, and the fixture stubs.
-	nodePlans, stubs := service.buildNodePlans(spec, allowCheckModel)
+	nodePlans, stubs := service.buildNodePlans(spec, allowCheckModel, context.Background())
 	// 4. Render every test file and copy the support modules, all in memory.
 	renderedFiles, err := service.renderNodeTestFiles(nodePlans, spec)
 	if err != nil {
@@ -190,8 +190,7 @@ func (service *testGenerationService) RefreshCheckExamples(ctx context.Context, 
 			continue
 		}
 		options := service.checkExampleOptions()
-		options.ctx = ctx
-		plan, stubs := buildCheckPlan(node, spec, options)
+		plan, stubs := buildCheckPlan(node, spec, options, ctx)
 		if ctx != nil && ctx.Err() != nil {
 			return builderrors.NewErrBuildCancelled(ctx.Err())
 		}
@@ -268,7 +267,7 @@ func readCompiledTriggerZone(out types.FileStore) (string, error) {
 
 // buildNodePlans runs the generator of every node kind that has one, in spec node order, and collects the stubs.
 // Nodes without a generator (llm, agent, branch, unknown kinds) get nothing (R02, §8).
-func (service *testGenerationService) buildNodePlans(spec *designmodels.WorkflowSpec, allowCheckModel bool) ([]types.NodeTestPlan, []types.FixtureStub) {
+func (service *testGenerationService) buildNodePlans(spec *designmodels.WorkflowSpec, allowCheckModel bool, ctx context.Context) ([]types.NodeTestPlan, []types.FixtureStub) {
 	plans := []types.NodeTestPlan{}
 	stubs := []types.FixtureStub{}
 	for _, node := range spec.Nodes {
@@ -277,7 +276,7 @@ func (service *testGenerationService) buildNodePlans(spec *designmodels.Workflow
 			if !allowCheckModel {
 				options.core = nil
 			}
-			plan, nodeStubs := buildCheckPlan(node, spec, options)
+			plan, nodeStubs := buildCheckPlan(node, spec, options, ctx)
 			plans = append(plans, plan)
 			stubs = append(stubs, nodeStubs...)
 			continue
@@ -742,7 +741,7 @@ func (generator checkTestGenerator) Kind() string { return designmodels.NodeKind
 
 // BuildPlan resolves cases and mutants and fills their generated examples from the Go sampler.
 func (generator checkTestGenerator) BuildPlan(node designmodels.SpecNode, spec *designmodels.WorkflowSpec) (types.NodeTestPlan, []types.FixtureStub) {
-	return buildCheckPlan(node, spec, checkExampleOptions{})
+	return buildCheckPlan(node, spec, checkExampleOptions{}, context.Background())
 }
 
 // humanTestGenerator plans the payload, reject, timeout and approve test; the timeout check runs in TypeScript (R17).

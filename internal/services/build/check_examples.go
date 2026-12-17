@@ -38,7 +38,6 @@ Answer only with the JSON object the output schema describes.`
 
 // checkExampleOptions carries the optional product runtime and small model call of check generation.
 type checkExampleOptions struct {
-	ctx              context.Context
 	runner           types.CheckExampleRunner
 	core             types.CoreAdapter
 	model            string
@@ -75,25 +74,25 @@ const (
 )
 
 // buildCheckPlan builds one check node's plan and example files, using the Go sampler, optional runtime and model.
-func buildCheckPlan(node designmodels.SpecNode, spec *designmodels.WorkflowSpec, options checkExampleOptions) (types.NodeTestPlan, []types.FixtureStub) {
+func buildCheckPlan(node designmodels.SpecNode, spec *designmodels.WorkflowSpec, options checkExampleOptions, ctx context.Context) (types.NodeTestPlan, []types.FixtureStub) {
 	plan := newNodeTestPlan(node)
 	plan.Asserts = buildPlanAsserts(node.Verify.Assert)
-	good := buildGoodCheckExample(node, spec, options)
+	good := buildGoodCheckExample(node, spec, options, ctx)
 
 	caseFixtures, caseStubs := resolveGeneratedCases(node, good.values)
 	mutantFixtures, mutantStubs := resolveGeneratedMutants(node, good, options)
 	plan.Fixtures = caseFixtures
 	plan.Mutants = mutantFixtures
 	stubs := append(caseStubs, mutantStubs...)
-	extraFixtures, extraStubs := proposeModelMutants(node, spec, good, plan, mutantStubs, options)
+	extraFixtures, extraStubs := proposeModelMutants(node, spec, good, plan, mutantStubs, options, ctx)
 	plan.Mutants = append(plan.Mutants, extraFixtures...)
 	return plan, append(stubs, extraStubs...)
 }
 
 // buildGoodCheckExample derives the good input from earlier examples through the product runtime, else samples it.
-func buildGoodCheckExample(node designmodels.SpecNode, spec *designmodels.WorkflowSpec, options checkExampleOptions) checkExampleInput {
+func buildGoodCheckExample(node designmodels.SpecNode, spec *designmodels.WorkflowSpec, options checkExampleOptions, ctx context.Context) checkExampleInput {
 	schemas := checkInputSchemas(node, spec)
-	outputs := deriveExampleOutputs(node, spec, options)
+	outputs := deriveExampleOutputs(node, spec, options.runner, ctx)
 	values := map[string]any{}
 	for _, inputName := range sortedInputNames(node) {
 		schema, known := schemas[inputName]
@@ -167,16 +166,16 @@ func goodInputCandidate(binding string, outputs map[string]any, schema designmod
 }
 
 // deriveExampleOutputs runs each step before the check on its example inputs when the product runtime is available.
-func deriveExampleOutputs(checkNode designmodels.SpecNode, spec *designmodels.WorkflowSpec, options checkExampleOptions) map[string]any {
+func deriveExampleOutputs(checkNode designmodels.SpecNode, spec *designmodels.WorkflowSpec, runner types.CheckExampleRunner, ctx context.Context) map[string]any {
 	outputs := map[string]any{}
 	for _, current := range spec.Nodes {
 		if current.ID == checkNode.ID {
 			break
 		}
 		example := sampleNodeOutput(current, spec)
-		if options.runner != nil {
+		if runner != nil {
 			if inputs, resolved := resolveExampleInputs(current, outputs); resolved {
-				if derived, ok := runExampleNode(options.runner, spec, current, inputs, options.ctx); ok {
+				if derived, ok := runExampleNode(runner, spec, current, inputs, ctx); ok {
 					example = derived
 				}
 			}
@@ -230,7 +229,7 @@ func runExampleNode(runner types.CheckExampleRunner, spec *designmodels.Workflow
 	if err != nil {
 		return nil, false
 	}
-	rawOutput, err := runner.RunExample(types.ExampleRunRequest{Context: exampleContext(ctx), Spec: spec, Node: node, Inputs: encodedInputs})
+	rawOutput, err := runner.RunExample(exampleContext(ctx), types.ExampleRunRequest{Spec: spec, Node: node, Inputs: encodedInputs})
 	if err != nil {
 		return nil, false
 	}
@@ -815,11 +814,6 @@ func isLinkField(key string, schema designmodels.JSONSchemaSubset, known bool, _
 	return known && schema.Format == "uri"
 }
 
-// deadLinkReplacement returns a different URI that clearly does not resolve.
-func deadLinkReplacement(current string, schema designmodels.JSONSchemaSubset, known bool) string {
-	return deadLinkReplacementForRule(current, schema, known, "")
-}
-
 // deadLinkReplacementForRule picks a link that breaks the rule: an https rule gets an http link.
 func deadLinkReplacementForRule(current string, _ designmodels.JSONSchemaSubset, _ bool, rule string) string {
 	candidate := "https://dead.invalid/post"
@@ -846,11 +840,6 @@ func isTextTermField(key string, _ designmodels.JSONSchemaSubset, _ bool, _ stri
 		return true
 	}
 	return false
-}
-
-// bannedTermReplacement returns text containing a banned term and different from current.
-func bannedTermReplacement(current string, schema designmodels.JSONSchemaSubset, known bool) string {
-	return bannedTermReplacementForRule(current, schema, known, "")
 }
 
 // bannedTermReplacementForRule returns text containing the rule's banned term and different from current.
@@ -988,11 +977,11 @@ func changeScalar(value any, key string, schema designmodels.JSONSchemaSubset, k
 }
 
 // proposeModelMutants makes one small no-tools model call and keeps only valid extra bad examples.
-func proposeModelMutants(node designmodels.SpecNode, spec *designmodels.WorkflowSpec, good checkExampleInput, plan types.NodeTestPlan, goMutantStubs []types.FixtureStub, options checkExampleOptions) ([]types.PlanFixture, []types.FixtureStub) {
+func proposeModelMutants(node designmodels.SpecNode, spec *designmodels.WorkflowSpec, good checkExampleInput, plan types.NodeTestPlan, goMutantStubs []types.FixtureStub, options checkExampleOptions, ctx context.Context) ([]types.PlanFixture, []types.FixtureStub) {
 	if options.core == nil {
 		return nil, nil
 	}
-	rawAnswer, ok := callModelForMutants(node, good, plan, options)
+	rawAnswer, ok := callModelForMutants(node, good, plan, options, ctx)
 	if !ok {
 		return nil, nil
 	}
@@ -1056,12 +1045,12 @@ func fixtureStubInputKeys(stubs []types.FixtureStub) map[string]bool {
 }
 
 // callModelForMutants runs the one small no-tools model call and returns its structured answer.
-func callModelForMutants(node designmodels.SpecNode, good checkExampleInput, plan types.NodeTestPlan, options checkExampleOptions) (json.RawMessage, bool) {
+func callModelForMutants(node designmodels.SpecNode, good checkExampleInput, plan types.NodeTestPlan, options checkExampleOptions, ctx context.Context) (json.RawMessage, bool) {
 	prompt, err := buildCheckExamplePrompt(node, good, plan)
 	if err != nil {
 		return nil, false
 	}
-	ctx, cancel := context.WithTimeout(exampleContext(options.ctx), checkExampleCallTimeout)
+	ctx, cancel := context.WithTimeout(exampleContext(ctx), checkExampleCallTimeout)
 	defer cancel()
 	request := types.AgentRunRequest{
 		RunID:            checkExampleRunIDPrefix + node.ID,
@@ -1312,7 +1301,7 @@ func sampleSchemaString(schema designmodels.JSONSchemaSubset) string {
 	}
 	switch schema.Format {
 	case "date":
-		return sampleDateText(schema)
+		return sampleDateText()
 	case "date-time":
 		return sampleDateTimeText(schema)
 	case "uri":
@@ -1342,8 +1331,8 @@ func clampedLength(schema designmodels.JSONSchemaSubset, preferred int) int {
 	return length
 }
 
-// sampleDateText returns a valid date inside the schema bounds when possible, matching node_test_kit.ts.
-func sampleDateText(schema designmodels.JSONSchemaSubset) string {
+// sampleDateText returns a valid date matching node_test_kit.ts.
+func sampleDateText() string {
 	return "2026-01-15"
 }
 
