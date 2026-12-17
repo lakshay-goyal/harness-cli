@@ -258,13 +258,13 @@ test("toRunSummary saves the model and the tokens per model, never the SDK's dol
   const state = { runId: runTestRunId, allowedCalls: 0, deniedCalls: 0, sessionId: "s", hasOutputSchema: false, specHash: "h", version: "v", model: "claude-opus-5-5" };
 
   const summary = toRunSummary({ subtype: "success", is_error: false, result: "x", total_cost_usd: 1.5, usage: { input_tokens: 10, output_tokens: 2 },
-    modelUsage: { "claude-opus-5-5": { inputTokens: 10, outputTokens: 2, cacheReadInputTokens: 7, cacheCreationInputTokens: 3 }, helper: { inputTokens: Number.NaN }, broken: null } }, state);
+    modelUsage: { "claude-opus-5-5": { inputTokens: 10, outputTokens: 2, cacheReadInputTokens: 7, cacheCreationInputTokens: 3, webSearchRequests: 2 }, helper: { inputTokens: Number.NaN }, broken: null } }, state);
 
   assert.equal(summary.usage.model, "claude-opus-5-5");
   assert.equal(summary.usage.cost_source, "unknown");
   assert.equal("cost_usd" in summary.usage, false);
   assert.deepEqual(summary.usage.session_models, [
-    { model: "claude-opus-5-5", input_tokens: 10, output_tokens: 2, cache_read_tokens: 7, cache_write_tokens: 3 },
+    { model: "claude-opus-5-5", input_tokens: 10, output_tokens: 2, cache_read_tokens: 7, cache_write_tokens: 3, web_search_requests: 2 },
     { model: "helper", input_tokens: 0, output_tokens: 0, cache_read_tokens: 0, cache_write_tokens: 0 },
     { model: "broken", input_tokens: 0, output_tokens: 0, cache_read_tokens: 0, cache_write_tokens: 0 },
   ]);

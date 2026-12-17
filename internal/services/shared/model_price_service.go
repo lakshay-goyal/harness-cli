@@ -16,6 +16,10 @@ import (
 // modelPricesMaxAge is how old the downloaded price list may be before a session downloads it again.
 const modelPricesMaxAge = 7 * 24 * time.Hour
 
+// claudeWebSearchUSD is the fee of one search with Claude's own web search: $10 per 1,000 searches, the same as in
+// OpenRouter's price list (checked on 2026-12-17).
+const claudeWebSearchUSD = 0.01
+
 // errEmptyModelPriceList is the cause when the download returned no prices at all.
 var errEmptyModelPriceList = errors.New("the downloaded price list is empty")
 
@@ -145,6 +149,7 @@ func claudeListPrice(price sharedmodels.ModelPrice) types.ModelListPrice {
 		OutputPerMillionUSD:     price.OutputPerMillionUSD,
 		CacheReadPerMillionUSD:  price.CacheReadPerMillionUSD,
 		CacheWritePerMillionUSD: price.CacheWritePerMillionUSD,
+		WebSearchUSD:            claudeWebSearchUSD,
 		Source:                  types.CostSourceClaudeListPrice,
 	}
 }

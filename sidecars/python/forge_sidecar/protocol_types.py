@@ -46,6 +46,7 @@ class SessionModelUsage(TypedDict):
     thinking_tokens: int
     cache_read_tokens: int
     cache_write_tokens: int
+    web_search_requests: NotRequired[int]
 
 
 class ReportedCost(TypedDict):
@@ -62,7 +63,8 @@ class ReportedCost(TypedDict):
 class RunUsage(TypedDict):
     """Tokens and cost of one run.
 
-    session_models is left out when the SDK reports no per-model totals, reported_cost when the provider names no cost.
+    session_models is left out when the SDK reports no per-model totals, reported_cost when the provider names no cost,
+    over_budget_tokens when the run stayed within its token budget.
     """
 
     model: str
@@ -73,6 +75,7 @@ class RunUsage(TypedDict):
     cost_usd: float
     session_models: NotRequired[list[SessionModelUsage]]
     reported_cost: NotRequired[ReportedCost]
+    over_budget_tokens: NotRequired[int]
 
 
 class AgentRunResult(TypedDict):

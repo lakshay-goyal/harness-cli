@@ -163,7 +163,7 @@ func partialResultProblem(wireResult agentRunWireResult) string {
 // isValidUsage reports whether every token count is zero or more, every session model has a name, and every cost is a
 // finite number, zero or more.
 func isValidUsage(usage types.Usage) bool {
-	if usage.InputTokens < 0 || usage.OutputTokens < 0 || usage.CacheReadTokens < 0 || usage.CacheWriteTokens < 0 {
+	if usage.InputTokens < 0 || usage.OutputTokens < 0 || usage.CacheReadTokens < 0 || usage.CacheWriteTokens < 0 || usage.OverBudgetTokens < 0 {
 		return false
 	}
 	for _, sessionModel := range usage.SessionModels {

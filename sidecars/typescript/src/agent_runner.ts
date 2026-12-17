@@ -122,9 +122,9 @@ function keepFirstResult(message: SdkResultMessage, request: AgentRunParams, dep
   progress.resultMessage = message;
 }
 
-// abortWhenOverBudget aborts the run with reason "budget" once the budget is passed.
+// abortWhenOverBudget aborts the run with reason "budget" once the budget is passed, but keeps a finished answer.
 function abortWhenOverBudget(usageTracker: UsageTracker, abortController: AbortController): void {
-  if (usageTracker.isOverBudget() && !abortController.signal.aborted) {
+  if (usageTracker.mustStop() && !abortController.signal.aborted) {
     abortController.abort(abortReasonBudget);
   }
 }

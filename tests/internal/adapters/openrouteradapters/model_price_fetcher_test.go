@@ -13,7 +13,7 @@ import (
 // modelListBody is a trimmed answer of GET /v1/models. Prices are USD per token, as text.
 const modelListBody = `{"data":[
  {"id":"qwen/qwen4-35b-a3b","pricing":{"prompt":"0.0000001","completion":"0.0000004","input_cache_read":"0.00000001"}},
- {"id":"anthropic/claude-opus-5.5","pricing":{"prompt":"0.000004","completion":"0.00002","input_cache_read":"0.0000002","input_cache_write":"0.000005"}},
+ {"id":"anthropic/claude-opus-5.5","pricing":{"prompt":"0.000004","completion":"0.00002","input_cache_read":"0.0000002","input_cache_write":"0.000005","web_search":"0.01"}},
  {"id":"openrouter/auto","pricing":{"prompt":"-1","completion":"-1"}},
  {"id":"broken/model","pricing":{"prompt":"free","completion":"0.1"}},
  {"id":"no/pricing"}
@@ -76,6 +76,9 @@ func TestFetchModelPricesReadsPerMillionPricesAndSkipsUnusableEntries(t *testing
 	}
 	if math.Abs(prices[1].CacheWritePerMillionUSD-5) > 1e-9 {
 		t.Errorf("expected cache write 5 per million, got %+v", prices[1])
+	}
+	if qwen.WebSearchUSD != 0 || prices[1].WebSearchUSD != 0.01 {
+		t.Errorf("expected a search fee of $0.01 for the second model only, got %v and %v", qwen.WebSearchUSD, prices[1].WebSearchUSD)
 	}
 }
 

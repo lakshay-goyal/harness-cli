@@ -193,12 +193,17 @@ type Usage struct {
 	CostSource string `json:"cost_source,omitempty"`
 	// SessionCostUSD is what the whole session cost so far, this run included.
 	SessionCostUSD float64 `json:"session_cost_usd,omitempty"`
+	// SessionCostSource is the weakest CostSource of all runs of the session. "unknown" means that SessionCostUSD is 0
+	// and means nothing, although CostUSD of this run can be known.
+	SessionCostSource string `json:"session_cost_source,omitempty"`
 	// SessionModels are the token totals of the whole session per model, helper models included.
 	SessionModels []SessionModelUsage `json:"session_models,omitempty"`
 	// ReportedCost is the cost the provider named in its answers during this run, or nil when it named none.
 	ReportedCost *ReportedCost `json:"reported_cost,omitempty"`
 	// UnknownCostTokens are the tokens of this run, helper calls included, when CostSource is "unknown".
 	UnknownCostTokens int `json:"unknown_cost_tokens,omitempty"`
+	// OverBudgetTokens is how many tokens a finished run used above its token budget.
+	OverBudgetTokens int `json:"over_budget_tokens,omitempty"`
 }
 
 // ReportedCost is what the provider charged for some calls of one run, and the tokens of those calls. Helper calls of
@@ -220,4 +225,6 @@ type SessionModelUsage struct {
 	ThinkingTokens   int    `json:"thinking_tokens"` // already part of OutputTokens
 	CacheReadTokens  int    `json:"cache_read_tokens"`
 	CacheWriteTokens int    `json:"cache_write_tokens"`
+	// WebSearchRequests are the model's web searches. Each one has a fee on top of its tokens.
+	WebSearchRequests int `json:"web_search_requests,omitempty"`
 }

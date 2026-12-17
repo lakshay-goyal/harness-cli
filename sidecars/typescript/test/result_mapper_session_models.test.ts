@@ -52,3 +52,12 @@ test("toAgentRunResult maps modelUsage to usage.session_models", async (t) => {
     ]);
   });
 });
+
+// V01: the number of web searches goes to Forge, because OpenRouter charges a fee for each one.
+test("toAgentRunResult passes on the web searches of a model", () => {
+  const tokens = { inputTokens: 5, outputTokens: 1 };
+  const usage = usageOf({ "model-a": { ...tokens, webSearchRequests: 2 }, "model-b": { ...tokens, webSearchRequests: 0 }, "model-c": tokens, "model-d": { ...tokens, webSearchRequests: "3" } });
+
+  const searches = (usage.session_models as Record<string, unknown>[]).map((sessionModel) => sessionModel.web_search_requests);
+  assert.deepEqual(searches, [2, undefined, undefined, undefined], "a count that is missing, 0 or odd is left out");
+});

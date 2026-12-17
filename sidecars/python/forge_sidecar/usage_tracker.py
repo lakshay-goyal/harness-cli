@@ -5,8 +5,12 @@ import math
 from dataclasses import dataclass
 
 
+# The tool the SDK uses for the answer of a run with an output schema.
+STRUCTURED_OUTPUT_TOOL_NAME = "StructuredOutput"
+
+
 def whole_token_count(value: object) -> int:
-    """Returns value when it is a whole number of tokens (an int >= 0, never a bool), else 0."""
+    """Returns value when it is a whole number of tokens (or web searches) (an int >= 0, never a bool), else 0."""
     return count_or(value, 0)
 
 
@@ -45,6 +49,9 @@ class UsageTracker:
         self.token_budget = token_budget
         self.calls: dict[str, CountedCall] = {}
         self.streamed_call_id = ""
+        # What the answer being streamed did so far.
+        self.streamed_tool_names: list[str] = []
+        self.streamed_answer_is_finished = False
 
     def add_assistant_message(self, message: dict) -> None:
         """Counts the message's tokens, unless its call was already counted. Without an id it is a call of its own."""
@@ -62,10 +69,22 @@ class UsageTracker:
         if not isinstance(event, dict):
             return
         if event.get("type") == "message_start" and isinstance(event.get("message"), dict):
+            self.streamed_tool_names = []
+            self.streamed_answer_is_finished = False
             self.streamed_call_id = event["message"].get("id") or self.call_id_without_message_id()
             self.update_call(self.streamed_call_id, event["message"].get("usage"))
+        content_block = event.get("content_block")
+        if event.get("type") == "content_block_start" and isinstance(content_block, dict) and content_block.get("type") == "tool_use":
+            self.streamed_tool_names.append(str(content_block.get("name")))
         if event.get("type") == "message_delta":
             self.update_call(self.streamed_call_id, event.get("usage"))
+            delta = event.get("delta")
+            self.streamed_answer_is_finished = isinstance(delta, dict) and self.is_final_stop_reason(delta.get("stop_reason"))
+
+    def is_final_stop_reason(self, stop_reason: object) -> bool:
+        """True when the model has nothing left to do: it ended its text, or it gave its structured output."""
+        gave_structured_output = set(self.streamed_tool_names) == {STRUCTURED_OUTPUT_TOOL_NAME}
+        return stop_reason == "end_turn" or (stop_reason == "tool_use" and gave_structured_output)
 
     def call_id_without_message_id(self) -> str:
         """A new id for a call the SDK gave no id."""
@@ -94,6 +113,19 @@ class UsageTracker:
             return False
         return self.used_tokens() > self.token_budget
 
+    def must_stop(self) -> bool:
+        """Reports whether the run is over its budget and wants to do more.
+
+        An answer that passed the budget only with its last numbers is finished and paid, so it is kept.
+        """
+        return self.is_over_budget() and not self.streamed_answer_is_finished
+
+    def over_budget_tokens(self) -> int:
+        """How many tokens the run used above its budget, 0 within the budget."""
+        if self.token_budget is None:
+            return 0
+        return max(0, self.used_tokens() - self.token_budget)
+
     def has_calls(self) -> bool:
         """Reports whether any call to the model was counted."""
         return len(self.calls) > 0
@@ -107,8 +139,12 @@ class UsageTracker:
         return usage
 
     def reported_cost(self, model: str) -> dict | None:
-        """The calls whose cost the provider named, added up with their tokens, or None when there are none."""
-        priced_calls = [call for call in self.calls.values() if call.cost_usd is not None]
+        """The calls whose cost the provider named, added up with their tokens, or None when there are none.
+
+        A cost of 0 next to calls that cost money is a missing number, so Forge prices that call itself.
+        """
+        named_calls = [call for call in self.calls.values() if call.cost_usd is not None]
+        priced_calls = [call for call in named_calls if call.cost_usd != 0] or named_calls
         if not priced_calls:
             return None
         return {**token_sums(model, priced_calls), "cost_usd": sum(call.cost_usd for call in priced_calls)}

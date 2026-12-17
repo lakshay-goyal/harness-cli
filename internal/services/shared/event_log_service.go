@@ -95,6 +95,10 @@ func (service *eventLogService) Emit(event types.Event) error {
 		return nil
 	}
 
+	if finishedRun.Usage.OverBudgetTokens > 0 {
+		service.logger.Warn("a finished run used more tokens than its budget", "run_id", event.RunID, "over_budget_tokens", finishedRun.Usage.OverBudgetTokens)
+	}
+
 	// 5. Load the session's own record and the record of the session it resumed (if any).
 	ownRecord, resumedRecord, err := service.findFinishedRunRecords(finishedRun)
 	if err != nil {
@@ -248,6 +252,7 @@ func (service *eventLogService) updatedSessionRecord(existingRecord *types.Sessi
 	record.Usage = finishedRun.Usage
 	record.LastReportedCostUSD = finishedRun.Usage.CostUSD
 	record.SessionModels, record.SessionCostUSD = sessionTotalsAfterRun(finishedRun.Usage, resumedRecord)
+	record.SessionCostSource = finishedRun.Usage.SessionCostSource
 	record.UpdatedAt = now
 	return record
 }
@@ -280,6 +285,7 @@ func addTokens(totals []types.SessionModelUsage, addition types.SessionModelUsag
 			total.ThinkingTokens += addition.ThinkingTokens
 			total.CacheReadTokens += addition.CacheReadTokens
 			total.CacheWriteTokens += addition.CacheWriteTokens
+			total.WebSearchRequests += addition.WebSearchRequests
 			wasAdded = true
 		}
 		newTotals = append(newTotals, total)
