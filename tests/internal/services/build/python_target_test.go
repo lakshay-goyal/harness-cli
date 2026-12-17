@@ -244,6 +244,31 @@ func TestEmbeddedPythonProjectBuildsEveryPythonFamilyTarget(t *testing.T) {
 	}
 }
 
+// T6 (S07-050): the python export carries the same value_rules.json file as the TypeScript test kit and the helper.
+func TestPythonTargetCopiesTheSharedValueRulesAndTestHelper(t *testing.T) {
+	outputStore := storage.NewMemoryFileStore()
+	target, err := python.NewTarget("python", assets.PythonProjectFiles, assets.PythonNodeBodyStubTemplate, typeScriptTargetFixedHash)
+	if err != nil {
+		t.Fatalf("could not build the python target: %v", err)
+	}
+
+	if _, compileError := target.Compile(newXPostingCompileSpec(), testutil.NewJobSearchIntent(), outputStore); compileError != nil {
+		t.Fatalf("expected no compile error, got %v", compileError)
+	}
+
+	sharedRules := typeScriptTargetReadFile(t, outputStore, "tests/nodes/support/value_rules.json")
+	embeddedRules, err := assets.NodeTestTemplateFiles.ReadFile("typescript/tests/nodes/support/tests/nodes/support/value_rules.json")
+	if err != nil {
+		t.Fatalf("could not read the embedded value rules: %v", err)
+	}
+	if sharedRules != string(embeddedRules) {
+		t.Errorf("expected the python export to copy the shared value rules byte for byte")
+	}
+	if helper := typeScriptTargetReadFile(t, outputStore, "tests/nodes/support/node_test_kit.py"); !strings.Contains(helper, "value_rules.json") {
+		t.Errorf("expected the python test helper to read value_rules.json, got %q", helper)
+	}
+}
+
 // sortedTexts returns the texts in byte order without changing the input.
 func sortedTexts(texts []string) []string {
 	sorted := append([]string{}, texts...)

@@ -28,9 +28,9 @@ func designTestIndiaClock() time.Time {
 	return testutil.FixedTime.In(time.FixedZone("IST", 5*3600+30*60))
 }
 
-// T05 (R01, E01, E-01): a count other than 2 or 3 is ErrInvalidInput "variants" before the phase is touched.
-func TestProposeVariantsRejectsCountsOtherThanTwoOrThree(t *testing.T) {
-	for _, count := range []int{0, 1, 4, -1} {
+// T05, T1 (R01, E01, E-01): a count other than 1 to 3 is ErrInvalidInput "variants" before the phase is touched.
+func TestProposeVariantsRejectsCountsOutsideOneToThree(t *testing.T) {
+	for _, count := range []int{0, 4, -1} {
 		t.Run("ProposeVariants", func(t *testing.T) {
 			harness := newDesignTestHarness(t)
 

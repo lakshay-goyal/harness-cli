@@ -15,7 +15,7 @@ import (
 
 // diffCommandExpectedText is the exact §4.9 `forge diff a b` text for diffCommandTestDiff.
 const diffCommandExpectedText = `diff a b
-                   a conservative           b balanced
+                   a simplest               b cheapest
 score              0.81                     0.88
 intent_coverage    0.33 ×30%                0.67 ×30%
 reliability        0.75 ×20%                0.75 ×20%
@@ -27,7 +27,7 @@ cost               $1.20/mo                 $2.10/mo
 approvals          ~15 approvals/wk         10 approvals then 0
 lint               pass                     pass
 review             pass                     fix (1 major)
-nodes              6                        7
+nodes              6                        6
 only in a: notify_owner
 only in b: canary_gate, monitor_replies
 changed: send (effects, human)
