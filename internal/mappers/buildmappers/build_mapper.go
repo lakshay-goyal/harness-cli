@@ -68,12 +68,14 @@ func toBuildExportDTO(export buildmodels.FrameworkExport) builddtos.BuildExportD
 		portedNodes = append(portedNodes, buildPrintableText(nodeID))
 	}
 	return builddtos.BuildExportDTO{
-		Framework:   buildPrintableText(export.Framework),
-		Exported:    export.Exported,
-		Directory:   buildPrintableText(export.Directory),
-		Files:       export.Files,
-		Checked:     export.Checked,
-		PortedNodes: portedNodes,
+		Framework:    buildPrintableText(export.Framework),
+		Exported:     export.Exported,
+		Directory:    buildPrintableText(export.Directory),
+		Files:        export.Files,
+		Checked:      export.Checked,
+		BuiltNotRun:  export.BuiltNotRun,
+		NotRunReason: buildPrintableText(export.NotRunReason),
+		PortedNodes:  portedNodes,
 	}
 }
 

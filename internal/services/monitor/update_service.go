@@ -152,6 +152,7 @@ func firstMissingUpdateDependency(dependencies types.UpdateDependencies) string 
 		{"StateLock", dependencies.StateLock == nil},
 		{"CandidateFactory", dependencies.CandidateFactory == nil},
 		{"ShadowRunService", dependencies.ShadowRunService == nil},
+		{"ProductEnvironmentService", dependencies.ProductEnvironmentService == nil},
 		{shared.DependencyNameLogger, dependencies.Logger == nil},
 		{"CurrentTime", dependencies.CurrentTime == nil},
 		{"RandomSource", dependencies.RandomSource == nil},
@@ -218,6 +219,12 @@ func (service *UpdateServiceImpl) UpdateWithRequest(ctx context.Context, request
 	}
 
 	if err := service.guardFrameworkIsSigned(ctx); err != nil {
+		return monitormodels.UpdateResult{}, err
+	}
+
+	// The new version gets its own Python packages. Ask for that now, before live is touched or the architect is paid, and
+	// keep the Python of the version that runs meanwhile.
+	if err := service.prepareForPythonInstall(ctx, live.deployment, prompter); err != nil {
 		return monitormodels.UpdateResult{}, err
 	}
 
@@ -336,31 +343,40 @@ func (service *UpdateServiceImpl) AbortUpdate(ctx context.Context) (monitormodel
 		return service.rollBackCanary(ctx, record, monitormodels.UpdateCauseUser, nil)
 	}
 
-	// 3. Any other status never touched live: archive the record and delete the workspaces.
+	// 3. Any other status never touched live: archive the record and delete the workspaces. The install of the Python
+	//    packages may have been stopped half way, so say when the live version cannot run.
 	if err := service.finishUpdate(record, monitormodels.UpdateStatusAborted, ""); err != nil {
 		return monitormodels.UpdateResult{}, err
 	}
-	return updateResultOf(record, 0, nil), nil
+	result := updateResultOf(record, 0, nil)
+	result.Warning = service.Dependencies.DeployService.DeployedProductWarning(ctx)
+	return result, nil
 }
 
 // ReinstallLiveVersion is `forge update --reinstall`: after `forge rollback` moved the live pointer, it rebuilds,
 // fully verifies and deploys the stored files of that version, without the architect, a plan, a shadow or a new
-// version (R44–R47, D17).
-func (service *UpdateServiceImpl) ReinstallLiveVersion(ctx context.Context) (monitormodels.UpdateResult, error) {
+// version (R44–R47, D17). When the deployed version only misses its Python packages, it installs just those.
+func (service *UpdateServiceImpl) ReinstallLiveVersion(ctx context.Context, prompter types.Prompter) (monitormodels.UpdateResult, error) {
 	// 1. Load the live state; no update may run, the deployment must be live or canary, spec.yaml as deployed (R44).
 	live, err := service.loadLiveState([]string{deploymodels.DeploymentStatusLive, deploymodels.DeploymentStatusCanary})
+	if isFirstCanary(err) {
+		return service.repairFirstVersion(ctx, prompter, err)
+	}
 	if err != nil {
 		return monitormodels.UpdateResult{}, err
 	}
 
-	// 2. When the deployment already runs the live version there is nothing to do (R45).
+	// 2. When the deployment already runs the live version, only its Python packages can be missing (R45).
 	version := live.meta.Version
 	if live.meta.SpecHash == live.deployment.SpecHash {
-		return monitormodels.UpdateResult{Status: monitormodels.UpdateStatusUpToDate, LiveVersion: version, CandidateVersion: version}, nil
+		return service.repairLiveVersion(ctx, live, prompter)
 	}
 
-	// The framework in config.json must be the signed one before anything starts.
+	// The framework in config.json must be the signed one, and the install allowed, before anything starts.
 	if err := service.guardFrameworkIsSigned(ctx); err != nil {
+		return monitormodels.UpdateResult{}, err
+	}
+	if err := service.prepareForPythonInstall(ctx, live.deployment, prompter); err != nil {
 		return monitormodels.UpdateResult{}, err
 	}
 
@@ -402,7 +418,102 @@ func (service *UpdateServiceImpl) reinstallStages() []updateStage {
 	}
 }
 
+// repairLiveVersion is --reinstall when the live version is the deployed one: it says repaired, or up to date when
+// nothing was missing.
+func (service *UpdateServiceImpl) repairLiveVersion(ctx context.Context, live updateLiveState, prompter types.Prompter) (monitormodels.UpdateResult, error) {
+	isRepaired, warning, err := service.repairDeployedProduct(ctx, live.deployment, prompter)
+	if err != nil {
+		return monitormodels.UpdateResult{}, err
+	}
+	status := monitormodels.UpdateStatusUpToDate
+	if isRepaired {
+		status = monitormodels.UpdateStatusRepaired
+	}
+	return monitormodels.UpdateResult{Status: status, LiveVersion: live.meta.Version, CandidateVersion: live.meta.Version, Warning: warning}, nil
+}
+
+// repairFirstVersion is --reinstall while the very first version is in its canary: no version is live yet, so only its
+// Python packages can be installed again. noLiveVersion comes back when nothing is missing.
+func (service *UpdateServiceImpl) repairFirstVersion(ctx context.Context, prompter types.Prompter, noLiveVersion error) (monitormodels.UpdateResult, error) {
+	deployment, err := service.loadDeployment()
+	if err != nil {
+		return monitormodels.UpdateResult{}, err
+	}
+	isRepaired, warning, err := service.repairDeployedProduct(ctx, deployment, prompter)
+	if err != nil {
+		return monitormodels.UpdateResult{}, err
+	}
+	if !isRepaired {
+		return monitormodels.UpdateResult{}, noLiveVersion
+	}
+	return monitormodels.UpdateResult{Status: monitormodels.UpdateStatusRepaired, Warning: warning}, nil
+}
+
+// repairDeployedProduct installs the Python packages of the deployed version again when it is not ready, and deploys it
+// again when its Python is another one now. It returns false when nothing was missing.
+func (service *UpdateServiceImpl) repairDeployedProduct(ctx context.Context, deployment *deploymodels.Deployment, prompter types.Prompter) (bool, string, error) {
+	framework := liveFrameworkOf(deployment)
+	if !intake.IsPythonFamilyFramework(framework) {
+		return false, "", nil
+	}
+	// 1. Nothing happens when everything of the product works with the deployed Python, also the notice of a failed run.
+	if err := service.keepLivePython(ctx, deployment); err != nil {
+		return false, "", err
+	}
+	environmentService := service.Dependencies.ProductEnvironmentService
+	environment, err := environmentService.CheckProductEnvironment(ctx, types.ProductEnvironmentRequest{Framework: framework, DeployedPython: deployment.PythonPath})
+	if err != nil || (environment.Status == types.ProductEnvironmentReady && environment.Warning == "") {
+		return false, "", err
+	}
+	// 2. Ask when needed, and install the packages again.
+	repaired, err := environmentService.RepairProductEnvironment(ctx, framework, prompter)
+	if err != nil {
+		return false, "", err
+	}
+	// 3. The scheduler holds the path of the Python, so another path needs a new entry.
+	if repaired.PythonPath == deployment.PythonPath {
+		return true, "", nil
+	}
+	redeployContext := context.WithoutCancel(ctx)
+	if _, err := service.Dependencies.DeployService.Undeploy(redeployContext); err != nil {
+		return false, "", err
+	}
+	restored, err := service.Dependencies.DeployService.RestoreDeployment(redeployContext, types.RestoreDeploymentRequest{
+		Target: deployment.Target, Framework: framework, PythonPath: repaired.PythonPath})
+	if err != nil {
+		return false, "", monitorerrors.NewErrReinstallDeployFailed(err)
+	}
+	return true, restored.Warning, nil
+}
+
 // --- Start checks, in the order the feature functions call them ---
+
+// prepareForPythonInstall makes sure the person said yes to installing the Python packages of the new version, then saves
+// the Python of the live one. Only a Python product has any.
+func (service *UpdateServiceImpl) prepareForPythonInstall(ctx context.Context, deployment *deploymodels.Deployment, prompter types.Prompter) error {
+	framework := liveFrameworkOf(deployment)
+	if !intake.IsPythonFamilyFramework(framework) {
+		return nil
+	}
+	if err := service.Dependencies.ProductEnvironmentService.AllowInstall(ctx, framework, prompter); err != nil {
+		return err
+	}
+	return service.keepLivePython(ctx, deployment)
+}
+
+// keepLivePython saves the Python the live product uses now, before anything is installed. A deployment from before
+// Forge saved it would else look for one in the folder the new packages go into.
+func (service *UpdateServiceImpl) keepLivePython(ctx context.Context, deployment *deploymodels.Deployment) error {
+	if !intake.IsPythonFamilyFramework(liveFrameworkOf(deployment)) {
+		return nil
+	}
+	pythonPath, err := service.Dependencies.DeployService.KeepDeployedPython(ctx)
+	if err != nil {
+		return err
+	}
+	deployment.PythonPath = pythonPath
+	return nil
+}
 
 // loadLiveForUpdate loads the live state for a change: the deployment must be live and the live version's meta.json
 // must name the deployed spec (R05, R06).
@@ -551,6 +662,7 @@ func (service *UpdateServiceImpl) startUpdateRun(draft monitormodels.UpdateRecor
 	record.LiveSpecHash = live.deployment.SpecHash
 	record.DeployTarget = live.deployment.Target
 	record.LiveFramework = liveFrameworkOf(live.deployment)
+	record.LivePythonPath = live.deployment.PythonPath
 	record.Baseline = newUpdateWorkspace(baselineWorkspaceName, baselineWorkspaceRoot)
 	record.Candidate = newUpdateWorkspace(candidateWorkspaceName, candidateWorkspaceRoot)
 	record.StartedAt = now
@@ -558,6 +670,12 @@ func (service *UpdateServiceImpl) startUpdateRun(draft monitormodels.UpdateRecor
 		return nil, err
 	}
 	return &updateRun{record: &record, prompter: prompter, liveSpec: live.liveSpec}, nil
+}
+
+// isFirstCanary reports whether the error only says that no version is live yet.
+func isFirstCanary(err error) bool {
+	var noLiveVersion *deployerrors.ErrNoLiveVersion
+	return errors.As(err, &noLiveVersion)
 }
 
 // liveFrameworkOf is the framework the live version runs on; deployment.json saves typescript as a blank name.
@@ -632,8 +750,10 @@ func (service *UpdateServiceImpl) failUpdate(record *monitormodels.UpdateRecord,
 	record.ErrorCode = updateErrorCodeOf(cause)
 	record.Reasons = []string{cause.Error()}
 	service.Dependencies.Logger.Warn("update failed", "update_id", record.UpdateID, "error_code", record.ErrorCode)
-	if err := service.closeRecord(record); err != nil {
-		service.Dependencies.Logger.Error("could not clean up the failed update", "update_id", record.UpdateID, "error", err)
+	closed := service.closeRecord(record)
+	if closed.archiveError != nil || closed.cleanupError != nil {
+		service.Dependencies.Logger.Error("could not clean up the failed update", "update_id", record.UpdateID,
+			"error", errors.Join(closed.archiveError, closed.cleanupError))
 	}
 	return cause
 }
@@ -647,23 +767,36 @@ func updateErrorCodeOf(err error) string {
 	return updateFallbackErrorCode
 }
 
+// updateCloseResult is the outcome of closing an update: the record could not be archived, or the working files
+// under updates/current could not be deleted. The two have different messages and exit codes.
+type updateCloseResult struct {
+	archiveError error // moving the record into updates/history/ or deleting updates/current/update.json failed
+	cleanupError error // deleting the baseline and candidate workspaces failed
+}
+
 // closeRecord stamps finished_at, moves the record into updates/history/ and deletes both workspaces.
-func (service *UpdateServiceImpl) closeRecord(record *monitormodels.UpdateRecord) error {
+func (service *UpdateServiceImpl) closeRecord(record *monitormodels.UpdateRecord) updateCloseResult {
 	finishedAt := service.now()
 	record.FinishedAt = &finishedAt
 	record.UpdatedAt = finishedAt
 	archiveError := service.Dependencies.WorkspaceRepository.ArchiveCurrentUpdate(record)
 	baselineError := service.Dependencies.WorkspaceRepository.DeleteWorkspace(record.Baseline)
 	candidateError := service.Dependencies.WorkspaceRepository.DeleteWorkspace(record.Candidate)
-	return errors.Join(archiveError, baselineError, candidateError)
+	return updateCloseResult{archiveError: archiveError, cleanupError: errors.Join(baselineError, candidateError)}
 }
 
 // finishUpdate closes a finished update with its final status and appends the audit entry ("" = none).
 func (service *UpdateServiceImpl) finishUpdate(record *monitormodels.UpdateRecord, status string, auditKind string) error {
 	record.Status = status
-	if err := service.closeRecord(record); err != nil {
-		service.Dependencies.Logger.Error("could not archive the update", "update_id", record.UpdateID, "error", err)
-		return monitorerrors.NewErrSavingUpdate(err)
+	closed := service.closeRecord(record)
+	if closed.archiveError != nil {
+		service.Dependencies.Logger.Error("could not archive the update", "update_id", record.UpdateID,
+			"error", errors.Join(closed.archiveError, closed.cleanupError))
+		return monitorerrors.NewErrSavingUpdate(errors.Join(closed.archiveError, closed.cleanupError))
+	}
+	if closed.cleanupError != nil {
+		service.Dependencies.Logger.Error("could not delete the update work files", "update_id", record.UpdateID, "error", closed.cleanupError)
+		return monitorerrors.NewErrUpdateFilesLeft(record.UpdateID, record.Status, closed.cleanupError)
 	}
 	if auditKind == "" {
 		return nil
@@ -1279,6 +1412,10 @@ func (service *UpdateServiceImpl) installCandidate(ctx context.Context, run *upd
 	if err := service.guardFrameworkIsSigned(ctx); err != nil {
 		return nil, service.failUpdate(run.record, err)
 	}
+	// The new version starts from the live folder's Python environment. Repair it now, while the old version still runs.
+	if err := service.repairLiveEnvironment(ctx, run); err != nil {
+		return nil, service.failUpdate(run.record, err)
+	}
 	installContext := context.WithoutCancel(ctx)
 	run.record.Status = monitormodels.UpdateStatusInstalling
 	if err := service.saveRecord(run.record); err != nil {
@@ -1342,6 +1479,16 @@ func (service *UpdateServiceImpl) takeLiveCosts(workspace monitormodels.UpdateWo
 	return service.Dependencies.WorkspaceRepository.SaveState(workspace.ForgeDirectory, &stateToInstall)
 }
 
+// repairLiveEnvironment makes the Python environment of the live folder ready, because the deploy refuses a product that
+// cannot run. The yes was recorded before the update started, so nobody is asked here.
+func (service *UpdateServiceImpl) repairLiveEnvironment(ctx context.Context, run *updateRun) error {
+	if !intake.IsPythonFamilyFramework(run.record.LiveFramework) {
+		return nil
+	}
+	_, err := service.Dependencies.ProductEnvironmentService.RepairProductEnvironment(ctx, run.record.LiveFramework, nil)
+	return err
+}
+
 // guardFrameworkIsSigned refuses an update when config.json names another framework than the signed contract. Nobody
 // is asked: signing again makes the design stale, so an update of the old product could not go on anyway.
 func (service *UpdateServiceImpl) guardFrameworkIsSigned(ctx context.Context) error {
@@ -1366,22 +1513,29 @@ func (service *UpdateServiceImpl) recordCandidateVersion(run *updateRun) error {
 // recoverLive puts the baseline back after a failed install step and ends the update as failed with
 // ErrUpdateInstallFailed naming the step (R28). A failing restore is R29.
 func (service *UpdateServiceImpl) recoverLive(ctx context.Context, run *updateRun, step string, cause error) error {
-	if err := service.restoreBaseline(ctx, run.record, specNodeIDs(run.liveSpec), specNodeIDs(run.candidateSpec)); err != nil {
+	warning, err := service.restoreBaseline(ctx, run.record, specNodeIDs(run.liveSpec), specNodeIDs(run.candidateSpec))
+	if err != nil {
 		return err
+	}
+	if warning != "" {
+		cause = errors.Join(cause, monitorerrors.NewErrRestoredVersionNotReady(warning))
 	}
 	return service.failUpdate(run.record, monitorerrors.NewErrUpdateInstallFailed(step, cause))
 }
 
 // restoreBaseline mirrors the baseline into the live folders (deleting the candidate's extra node folders) and
-// deploys it again with the framework it ran on. Any failure leaves the update recovery_failed (R29).
-func (service *UpdateServiceImpl) restoreBaseline(ctx context.Context, record *monitormodels.UpdateRecord, baselineNodeIDs []string, candidateNodeIDs []string) error {
+// deploys it again with the framework and the Python it ran with. It returns the warning of a version that cannot run
+// yet. Any failure leaves the update recovery_failed (R29).
+func (service *UpdateServiceImpl) restoreBaseline(ctx context.Context, record *monitormodels.UpdateRecord, baselineNodeIDs []string, candidateNodeIDs []string) (string, error) {
 	if err := service.installWorkspace(record.Baseline, baselineNodeIDs, candidateNodeIDs, ""); err != nil {
-		return service.markRecoveryFailed(record, updateStepRestore, err)
+		return "", service.markRecoveryFailed(record, updateStepRestore, err)
 	}
-	if _, err := service.Dependencies.DeployService.RestoreDeployment(ctx, record.DeployTarget, record.LiveFramework); err != nil {
-		return service.markRecoveryFailed(record, updateStepRedeploy, err)
+	restored, err := service.Dependencies.DeployService.RestoreDeployment(ctx, types.RestoreDeploymentRequest{
+		Target: record.DeployTarget, Framework: record.LiveFramework, PythonPath: record.LivePythonPath})
+	if err != nil {
+		return "", service.markRecoveryFailed(record, updateStepRedeploy, err)
 	}
-	return nil
+	return restored.Warning, nil
 }
 
 // markRecoveryFailed saves status recovery_failed, keeps both workspaces for --abort, logs at Error and returns
@@ -1470,7 +1624,8 @@ func (service *UpdateServiceImpl) rollBackCanary(ctx context.Context, record *mo
 	if err := service.undeployIfDeployed(rollbackContext); err != nil {
 		return monitormodels.UpdateResult{}, service.markRecoveryFailed(record, updateStepUndeploy, err)
 	}
-	if err := service.restoreBaseline(rollbackContext, record, baselineNodeIDs, candidateNodeIDs); err != nil {
+	warning, err := service.restoreBaseline(rollbackContext, record, baselineNodeIDs, candidateNodeIDs)
+	if err != nil {
 		return monitormodels.UpdateResult{}, err
 	}
 	record.Cause = cause
@@ -1483,6 +1638,7 @@ func (service *UpdateServiceImpl) rollBackCanary(ctx context.Context, record *mo
 		return monitormodels.UpdateResult{}, err
 	}
 	result := updateResultOf(record, 0, nil)
+	result.Warning = warning
 	if cause == monitormodels.UpdateCauseUser {
 		return result, nil
 	}

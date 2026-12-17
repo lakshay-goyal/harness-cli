@@ -174,3 +174,20 @@ func folderPrefix(directory string) string {
 	}
 	return directory + "/"
 }
+
+// DeleteFolder removes every saved file below a folder.
+func (store *MemoryFileStore) DeleteFolder(relativeDirectory string) error {
+	if !isFolderBelowRoot(relativeDirectory) {
+		return ErrNotInsideStore
+	}
+	store.mutex.Lock()
+	defer store.mutex.Unlock()
+
+	folderPrefix := path.Clean(relativeDirectory) + "/"
+	for filePath := range store.files {
+		if strings.HasPrefix(filePath, folderPrefix) {
+			delete(store.files, filePath)
+		}
+	}
+	return nil
+}

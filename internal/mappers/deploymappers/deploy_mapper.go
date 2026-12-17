@@ -42,6 +42,7 @@ func ToRunOutcomeDTO(outcome deploymodels.RunOutcome) deploydtos.RunOutcomeDTO {
 		AutoApproved:       outcome.AutoApproved,
 		GoodCanaryRuns:     outcome.GoodCanaryRuns,
 		CanaryRunsRequired: outcome.CanaryRunsRequired,
+		Warning:            outcome.Warning,
 	}
 }
 

@@ -45,6 +45,7 @@ type buildService struct {
 	eventRunID            func() string
 	projectFileStore      types.FileStore
 	deploymentRepository  types.DeploymentRepository
+	environmentService    types.ProductEnvironmentService
 	exportService         types.FrameworkExportService
 	secretEnvFileService  types.SecretEnvFileService
 	settings              types.BuildSettings
@@ -67,6 +68,7 @@ func NewBuildService(dependencies types.BuildDependencies, settings types.BuildS
 		eventRunID:            dependencies.EventRunID,
 		projectFileStore:      dependencies.ProjectFileStore,
 		deploymentRepository:  dependencies.DeploymentRepository,
+		environmentService:    dependencies.ProductEnvironmentService,
 		exportService:         dependencies.ExportService,
 		secretEnvFileService:  dependencies.SecretEnvFileService,
 		settings:              settings,
@@ -104,9 +106,10 @@ func (service *buildService) Build(ctx context.Context) (buildmodels.BuildResult
 		return buildmodels.BuildResult{}, err
 	}
 	// 4. Refuse before any builder run when the allowlist misses a path the build must write, or when the
-	//    framework picked in intake cannot be exported from this spec.
-	if err := service.guardBuildRunCanPay(run); err != nil {
-		return buildmodels.BuildResult{}, err
+	//    framework picked in intake cannot be exported from this spec or has no Python to run on. With a recorded
+	//    yes the framework's packages are installed here; without one the build goes on and says "built, not run".
+	if err := service.guardBuildRunCanPay(ctx, run); err != nil {
+		return buildmodels.BuildResult{}, buildCancelledWhenContextEnded(ctx, err)
 	}
 	// 5. Compile the project: templates, plus stubs for bodies and prompts that do not exist yet.
 	compileResult, err := service.compileService.Compile(ctx, buildCompileDefaultTarget, buildCompileDefaultFolder)
@@ -131,8 +134,8 @@ func (service *buildService) Build(ctx context.Context) (buildmodels.BuildResult
 		return service.finishBuild(result, buildCancelledWhenContextEnded(ctx, err))
 	}
 	// 9. List the secrets the workflow needs in .env.example and an .env the user fills in (Forge never asks for
-	//    them; the pipeline waits for them before verify, feature 006), then record the build_compiled gate and
-	//    complete the phase.
+	//    them; the pipeline waits for them before verify, feature 006). Then stop when the product could not run,
+	//    else record the build_compiled gate and complete the phase.
 	if err := service.writeSecretsAndCompletePhase(run, &result); err != nil {
 		return service.finishBuild(result, err)
 	}
@@ -141,12 +144,16 @@ func (service *buildService) Build(ctx context.Context) (buildmodels.BuildResult
 }
 
 // guardBuildRunCanPay runs the checks that must pass before the first paid builder run: every body path is on the
-// builder's allowlist, and the framework picked in intake can be exported from this spec.
-func (service *buildService) guardBuildRunCanPay(run *buildRun) error {
+// builder's allowlist, the framework picked in intake can be exported from this spec, and its Python environment is
+// ready or may stay uninstalled. Build asks nobody: a caller with a prompter asks before it calls Build.
+func (service *buildService) guardBuildRunCanPay(ctx context.Context, run *buildRun) error {
 	if err := guardBuilderMayWriteEveryBody(run.writer, run.spec); err != nil {
 		return err
 	}
-	return service.exportService.CheckFrameworkCanExport(run.spec, run.intent)
+	if err := service.exportService.CheckFrameworkCanExport(run.spec, run.intent); err != nil {
+		return err
+	}
+	return PrepareEnvironmentOfIntent(ctx, service.environmentService, run.intent, nil)
 }
 
 // compileAgainAndExport recompiles the TypeScript project (load check with the written bodies) and then exports
@@ -161,12 +168,27 @@ func (service *buildService) compileAgainAndExport(ctx context.Context, run *bui
 }
 
 // writeSecretsAndCompletePhase writes the secret files, then records the gate and completes the phase. A failed
-// write stops before the gate, so a build is never passed without the .env names to fill in.
+// write stops before the gate, so a build is never passed without the .env names to fill in. A product that was built
+// but not run stops there too (D71).
 func (service *buildService) writeSecretsAndCompletePhase(run *buildRun, result *buildmodels.BuildResult) error {
 	if err := service.writeSecretEnvFiles(run, result); err != nil {
 		return err
 	}
+	if result.Export.BuiltNotRun {
+		return service.blockBuildThatWasNotRun(result.Export)
+	}
 	return service.recordGateAndCompletePhase(*result)
+}
+
+// blockBuildThatWasNotRun blocks the build phase, so `forge status` says what is missing, and returns the same reason.
+func (service *buildService) blockBuildThatWasNotRun(export buildmodels.FrameworkExport) error {
+	notRunError := builderrors.NewErrBuiltNotRun(export.Framework, compiletarget.PythonEnvironmentDirectoryOf(export.Framework),
+		pythonEnvironmentQuestionPrefix+export.Framework, export.NotRunReason)
+	service.logger.Warn("the product was built but not run", "framework", export.Framework, "reason", export.NotRunReason)
+	if err := service.phaseService.BlockPhase(sharedmodels.PhaseBuild, notRunError.Error()); err != nil {
+		return err
+	}
+	return notRunError
 }
 
 // writeSecretEnvFiles writes the secret files and keeps what it wrote in the result. Without the service it does

@@ -32,6 +32,7 @@ const (
 	updateAbortedFormat         = "Aborted update %s; %s serves.\n"
 	updateReinstalledFormat     = "Reinstalled %s: it is deployed again (canary of %d runs); report: %s.\n"
 	updateUpToDateFormat        = "Nothing to reinstall: %s is already deployed.\n"
+	updateRepairedLine          = "Installed the Python packages of the deployed version again; its next run can start.\n"
 	updateEmptyListText         = "none"
 	updateNoShadowLine          = "shadow: not run\n"
 	updateArgumentsField        = "arguments"
@@ -102,7 +103,7 @@ func NewUpdateCommand(updateService types.UpdateService) *cobra.Command {
 	updateCommand.Flags().StringVar(&options.claims, updateClaimsFlagName, "", "research claims that changed, for example C7,C12")
 	updateCommand.Flags().BoolVar(&options.check, updateCheckFlagName, false, "check the running canary: wait, promote or roll back")
 	updateCommand.Flags().BoolVar(&options.abort, updateAbortFlagName, false, "stop the running update and put the previous version back")
-	updateCommand.Flags().BoolVar(&options.reinstall, updateReinstallFlagName, false, "deploy the version forge rollback made live")
+	updateCommand.Flags().BoolVar(&options.reinstall, updateReinstallFlagName, false, "deploy the version forge rollback made live, or install the deployed version's Python packages again")
 	updateCommand.Flags().BoolVar(&options.json, "json", false, "print the result as one JSON object")
 	// Flag errors are ErrInvalidInput (exit 2), shared with forge deploy.
 	updateCommand.SetFlagErrorFunc(sharedcommands.CommandFlagError)
@@ -157,7 +158,7 @@ func runUpdateAction(command *cobra.Command, updateService types.UpdateService, 
 	case updateActionAbort:
 		return updateService.AbortUpdate(command.Context())
 	case updateActionReinstall:
-		return updateService.ReinstallLiveVersion(command.Context())
+		return updateService.ReinstallLiveVersion(command.Context(), prompter)
 	}
 	request := types.UpdateRequest{Change: arguments[0], TriggerKind: options.triggerKind, TriggerDetail: options.triggerDetail}
 	if command.Flags().Changed(updateClaimsFlagName) {
@@ -179,6 +180,7 @@ func printUpdateResult(output io.Writer, action string, result monitordtos.Updat
 	default:
 		fmt.Fprint(output, updateStatusLine(result))
 	}
+	sharedcommands.PrintWarning(output, result.Warning)
 	return nil
 }
 
@@ -223,6 +225,8 @@ func updateStatusLine(result monitordtos.UpdateResultDTO) string {
 		return fmt.Sprintf(updateAbortedFormat, sharedcommands.StatusPrintableText(result.UpdateID), liveVersion)
 	case monitormodels.UpdateStatusReinstalled:
 		return fmt.Sprintf(updateReinstalledFormat, candidateVersion, result.CanaryRunsRequired, sharedcommands.StatusPrintableText(result.ReportPath))
+	case monitormodels.UpdateStatusRepaired:
+		return updateRepairedLine
 	case monitormodels.UpdateStatusUpToDate:
 		return fmt.Sprintf(updateUpToDateFormat, candidateVersion)
 	}

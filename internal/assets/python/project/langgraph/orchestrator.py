@@ -8,6 +8,7 @@ LangGraph is imported only when the workflow runs, so `python3 main.py --check` 
 """
 
 import importlib
+import importlib.metadata
 import importlib.util
 from typing import TypedDict
 
@@ -34,6 +35,14 @@ class RunState(TypedDict):
 def framework_available():
     """True when the langgraph package is installed."""
     return importlib.util.find_spec(FRAMEWORK) is not None
+
+
+def framework_version():
+    """The version of the installed langgraph package, or "" when it is not installed."""
+    try:
+        return importlib.metadata.version(FRAMEWORK)
+    except importlib.metadata.PackageNotFoundError:
+        return ""
 
 
 def run(workflow, options, graph_module=None):

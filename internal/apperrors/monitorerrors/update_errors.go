@@ -293,6 +293,63 @@ func (e *ErrUpdateInstallFailed) Unwrap() error     { return e.Err }
 func (e *ErrUpdateInstallFailed) ExitCode() int     { return sharederrors.ExitCodeInternalError }
 func (e *ErrUpdateInstallFailed) ErrorCode() string { return "update_install_failed" }
 
+// ErrRestoredVersionNotReady means the previous version is deployed again, but its Python environment is not ready. It
+// only adds that to the error of the failed update.
+type ErrRestoredVersionNotReady struct{ Warning string }
+
+// NewErrRestoredVersionNotReady creates an ErrRestoredVersionNotReady.
+func NewErrRestoredVersionNotReady(warning string) error {
+	return &ErrRestoredVersionNotReady{Warning: warning}
+}
+
+func (e *ErrRestoredVersionNotReady) Error() string { return e.Warning }
+func (e *ErrRestoredVersionNotReady) ExitCode() int {
+	return sharederrors.ExitCodeDependencyUnavailable
+}
+func (e *ErrRestoredVersionNotReady) ErrorCode() string { return "restored_version_not_ready" }
+
+// ErrReinstallDeployFailed means --reinstall undeployed the deployed version to change its Python path and could not
+// deploy it again. The workflow is not deployed now and only forge deploy brings it back.
+type ErrReinstallDeployFailed struct {
+	Err error
+}
+
+// NewErrReinstallDeployFailed creates an ErrReinstallDeployFailed.
+func NewErrReinstallDeployFailed(err error) error {
+	return &ErrReinstallDeployFailed{Err: err}
+}
+
+func (e *ErrReinstallDeployFailed) Error() string {
+	return fmt.Sprintf("could not deploy the version again after changing its Python: %v; the workflow is not deployed now, run forge deploy", e.Err)
+}
+
+func (e *ErrReinstallDeployFailed) Unwrap() error     { return e.Err }
+func (e *ErrReinstallDeployFailed) ExitCode() int     { return sharederrors.ExitCodeFor(e.Err) }
+func (e *ErrReinstallDeployFailed) ErrorCode() string { return "reinstall_deploy_failed" }
+
+// ErrUpdateFilesLeft means the update record was saved, but its working files under .forge/updates/current could not be
+// deleted and stay there. A link that leaves the Forge folder is never followed, so Forge deletes nothing through it.
+type ErrUpdateFilesLeft struct {
+	UpdateID string
+	Status   string
+	Err      error
+}
+
+// NewErrUpdateFilesLeft creates an ErrUpdateFilesLeft.
+func NewErrUpdateFilesLeft(updateID string, status string, err error) error {
+	return &ErrUpdateFilesLeft{UpdateID: updateID, Status: status, Err: err}
+}
+
+func (e *ErrUpdateFilesLeft) Error() string {
+	return fmt.Sprintf("the update %s is recorded as %s, but its working files under .forge/updates/current were left behind and were not deleted "+
+		"(if .forge/updates is a link that leaves the Forge folder, Forge never deletes through it; remove them yourself once no update runs): %v",
+		e.UpdateID, e.Status, e.Err)
+}
+
+func (e *ErrUpdateFilesLeft) Unwrap() error     { return e.Err }
+func (e *ErrUpdateFilesLeft) ExitCode() int     { return sharederrors.ExitCodeInternalError }
+func (e *ErrUpdateFilesLeft) ErrorCode() string { return "update_files_left" }
+
 // ErrUpdateRecoveryFailed means putting the previous version back failed, so nothing may be deployed.
 type ErrUpdateRecoveryFailed struct {
 	Step string

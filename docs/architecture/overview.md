@@ -148,7 +148,7 @@ Each is loaded by the owning spec's `internal/config/<domain>_config.go`.
 | `FORGE_CODEX_COMMAND` | `codex` | S18 |
 | `FORGE_JUDGE_FALLBACK_MODEL` | `claude-sonnet-5-5` | S18 |
 | `FORGE_NODE_COMMAND` | `node` | S34 |
-| `FORGE_PYTHON_COMMAND` | `python3` | 005 (D1674): runs python, crewai and langgraph exports |
+| `FORGE_PYTHON_COMMAND` | `python3` | 005 (D1674), 012: runs python, crewai and langgraph exports. An export with its own `.venv` runs on that one. When the variable is set, Forge makes a new `.venv` from this Python and no other, and it must fit the framework (ADR 0010) |
 | `FORGE_EVAL_LLM_FIXTURE` | — (test/e2e only: replay LLM outputs in eval runs) | S40 |
 | `FORGE_FIX_MAX_TRIES` · `FORGE_FIX_TOKEN_BUDGET` | `3` · `200000` | S62 |
 | `FORGE_CRONTAB_COMMAND` · `FORGE_LAUNCHCTL_COMMAND` · `FORGE_LAUNCH_AGENTS_DIR` · `FORGE_DEPLOY_RUN_TIMEOUT` | `crontab` · `launchctl` · `~/Library/LaunchAgents` · per spec | S51 |

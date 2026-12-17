@@ -28,7 +28,7 @@ class FrameworkNotInstalledError(ForgeRuntimeError):
 
     def __init__(self, framework):
         super().__init__(
-            f"this project runs on {framework}, which is not installed; run pip install -r requirements.txt"
+            f"this project runs on {framework}, which is not installed; run .venv/bin/python -m pip install -r requirements.txt"
         )
         self.framework = framework
 

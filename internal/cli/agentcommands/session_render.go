@@ -3,6 +3,7 @@ package agentcommands
 import (
 	"encoding/json"
 	"fmt"
+	"io"
 	"sort"
 	"strings"
 	"time"
@@ -204,6 +205,16 @@ func noticeOfEvent(event types.Event) string {
 		return ""
 	}
 	return data.Text
+}
+
+// NewNoticePrinter returns a listener that prints every notice from Forge itself, for example that an install still runs,
+// as one line. Commands that the harness starts use it, because they have no session screen.
+func NewNoticePrinter(output io.Writer) func(event types.Event) {
+	return func(event types.Event) {
+		if notice := noticeOfEvent(event); notice != "" {
+			writeText(output, SanitizeScreenText(notice)+"\n")
+		}
+	}
 }
 
 // compactJSON returns JSON on one line without spaces, or the raw text when it is not JSON.
