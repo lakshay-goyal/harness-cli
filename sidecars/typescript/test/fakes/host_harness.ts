@@ -8,14 +8,13 @@ import type { AgentSdkLoad } from "../../src/sdk_loader.ts";
 import type { PolicyPlaces } from "../../src/telemetry_settings.ts";
 import { MemoryStdout } from "./memory_streams.ts";
 import { fixedClock } from "./fake_clock.ts";
+import { useCleanEnvironment } from "./fake_settings.ts";
 
 // hostWaitLimitMilliseconds bounds every wait, so a missing frame fails the test instead of hanging it.
 const hostWaitLimitMilliseconds = 2000;
 
 // A home and policy folders that do not exist, so the settings of this computer never change a host test.
-// Node runs every test file in its own process, so the changed environment stays in that file.
-process.env.HOME = "/no-such-folder/home";
-delete process.env.CLAUDE_CONFIG_DIR;
+useCleanEnvironment("/no-such-folder/home");
 const noPolicy: PolicyPlaces = { managedFolder: "/no-such-folder/managed", devicePolicyFolder: "/no-such-folder/device" };
 
 // HostHarnessOptions are the knobs a host test may set.

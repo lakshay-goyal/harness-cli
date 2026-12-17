@@ -70,3 +70,4 @@ Live spend running total: see the last line that says `live spend`.
 - 2026-12-17 · coordinator · slice 8 · second review: 0 blockers, 0 majors, 5 minors; F01 and F07 closed; the minors and the adopt question go back once (D99), then the gate
 - 2026-12-17 · slice 1b agent · slice 1b · fix round for M1 and N1 to N6 (D98): no receiver next to telemetry of the user or an administrator, both hosts with the same list of places; a run without a seen helper cost is never exact; one message and a 2 second wait after a slow lookup
 - 2026-12-17 · coordinator · slice 1b · M1 and N1 to N6 fixed at bc127a3f, per its agent; one change goes back (D100, the saved copy of server-delivered settings), then the re-check and the code review
+- 2026-12-17 · slice 1b agent · slice 1b · D100: the saved copy of server-delivered settings is read like a managed file; Forge listens next to it only with its own address and key; the sidecar tests run in a clean environment
