@@ -114,6 +114,7 @@ type facetRunResult struct {
 type facetEventSink struct {
 	eventSink types.EventSink
 	result    *facetRunResult
+	finished  *finishedFacetCounter
 }
 
 // finishedFacetCounter counts the facets that are done and reports each one. Workers finish at the same time, so a
@@ -124,6 +125,7 @@ type finishedFacetCounter struct {
 	total         int
 	eventSink     types.EventSink
 	progressError error // the first progress event that could not be saved
+	reported      map[string]bool
 }
 
 // researchIntentData is the part of the intent a researcher sees, inside the <intent_data> block.
@@ -615,7 +617,7 @@ func (run *FacetRun) run(workerContext context.Context) error {
 	defer cancelFacet()
 
 	agentResult, runError := run.service.coreAdapter.Run(facetContext, run.request,
-		facetEventSink{eventSink: run.service.eventSink, result: &run.Result})
+		facetEventSink{eventSink: run.service.eventSink, result: &run.Result, finished: run.finished})
 	run.Result.agentResult = agentResult
 	output, failureCode, failureReason := checkFacetAnswer(run.Facet, agentResult, runError)
 	if failureCode != "" {
@@ -632,6 +634,9 @@ func (run *FacetRun) run(workerContext context.Context) error {
 // Emit sends the event to the event log and keeps the first error for RunFacets. The agent does not hear about it: its
 // claims cost money, so it finishes and they are staged before RunFacets stops with the error.
 func (sink facetEventSink) Emit(event types.Event) error {
+	if event.Type == eventadapters.EventTypeRunFinished && sink.finished != nil {
+		sink.finished.reportOneMore(event.RunID)
+	}
 	err := sink.eventSink.Emit(event)
 	if err != nil && sink.result.eventError == nil {
 		sink.result.eventError = err
@@ -644,6 +649,13 @@ func (sink facetEventSink) Emit(event types.Event) error {
 func (counter *finishedFacetCounter) reportOneMore(runID string) {
 	counter.mutex.Lock()
 	defer counter.mutex.Unlock()
+	if counter.reported == nil {
+		counter.reported = map[string]bool{}
+	}
+	if counter.reported[runID] {
+		return
+	}
+	counter.reported[runID] = true
 	counter.done++
 	err := eventadapters.EmitPayload(counter.eventSink, runID, eventadapters.EventTypeProgress,
 		types.ProgressData{Label: researchProgressLabel, Done: counter.done, Total: counter.total})

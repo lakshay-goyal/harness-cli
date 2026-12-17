@@ -31,6 +31,9 @@ type ObservedEventLogService interface {
 	// SetListener replaces the listener; nil stops listening. The listener must be safe to call from any
 	// goroutine, because research facets emit from RunBounded's goroutines.
 	SetListener(listener func(event Event))
+	// AddListener adds a listener next to the others and returns a function that removes it again. The listener
+	// must be safe to call from any goroutine.
+	AddListener(listener func(event Event)) func()
 }
 
 // PhaseService moves the project through its phases. It is used by one goroutine at a time (D23):

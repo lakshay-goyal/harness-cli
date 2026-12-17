@@ -87,13 +87,13 @@ func StartCommandHeartbeat(ctx context.Context, clock func() time.Time, observer
 	heartbeat := shared.NewHeartbeat(clock)
 	heartbeat.Start("working")
 	heartbeatContext := WithCommandHeartbeat(ctx, heartbeat)
-	observer.SetListener(func(event types.Event) { heartbeat.NoteEvent(event) })
+	removeListener := observer.AddListener(func(event types.Event) { heartbeat.NoteEvent(event) })
 	printer := &HeartbeatPrinter{Heartbeat: heartbeat, Output: output}
 	stopWatching := WatchHeartbeat(ctx, heartbeat, nil, printer.Print)
 	return heartbeatContext, func() {
 		stopWatching()
 		heartbeat.Stop()
-		observer.SetListener(nil)
+		removeListener()
 	}
 }
 
