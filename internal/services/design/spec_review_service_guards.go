@@ -111,23 +111,14 @@ func parseSpecReviewFinding(rawFinding json.RawMessage, position int, nodeIdenti
 		return designmodels.SpecReviewFinding{}, designerrors.NewErrSpecReviewVerdictInvalid(fmt.Sprintf("%s.%s is not allowed", label, shortenSpecReviewFieldName(extraNames[0])))
 	}
 	texts := map[string]string{}
-	for _, fieldName := range []string{"severity", "node", "problem", "fix"} {
+	for _, fieldName := range []string{"severity", "node", "problem", "fix", "evidence"} {
 		text, err := readSpecReviewText(fields, label, fieldName)
 		if err != nil {
 			return designmodels.SpecReviewFinding{}, err
 		}
 		texts[fieldName] = text
 	}
-	evidence := ""
-	if rawEvidence, hasEvidence := fields["evidence"]; hasEvidence {
-		if !specReviewStartsWith(rawEvidence, '"') || json.Unmarshal(rawEvidence, &evidence) != nil {
-			return designmodels.SpecReviewFinding{}, designerrors.NewErrSpecReviewVerdictInvalid(label + ".evidence must be a string")
-		}
-		if err := checkSpecReviewTextLength(label+".evidence", evidence); err != nil {
-			return designmodels.SpecReviewFinding{}, err
-		}
-	}
-	finding := designmodels.SpecReviewFinding{Severity: texts["severity"], Node: texts["node"], Problem: texts["problem"], Fix: texts["fix"], Evidence: evidence}
+	finding := designmodels.SpecReviewFinding{Severity: texts["severity"], Node: texts["node"], Problem: texts["problem"], Fix: texts["fix"], Evidence: texts["evidence"]}
 	if err := checkSpecReviewFindingRules(finding, label, nodeIdentifiers); err != nil {
 		return designmodels.SpecReviewFinding{}, err
 	}
@@ -185,6 +176,9 @@ func checkSpecReviewFindingRules(finding designmodels.SpecReviewFinding, label s
 		return err
 	}
 	if err := checkSpecReviewTextLength(label+".fix", finding.Fix); err != nil {
+		return err
+	}
+	if err := checkSpecReviewTextLength(label+".evidence", finding.Evidence); err != nil {
 		return err
 	}
 	if finding.Node == "" {

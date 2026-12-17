@@ -13,6 +13,7 @@ import (
 	"harness_cli/internal/repositories/intakerepositories"
 	"harness_cli/internal/services/design"
 	"harness_cli/internal/testutil"
+	"harness_cli/internal/types"
 )
 
 func specTextOf(t *testing.T, spec *designmodels.WorkflowSpec) string {
@@ -107,6 +108,52 @@ func TestParseSpecPatch(t *testing.T) {
 	}
 	if _, err := design.ParseSpecPatch([]byte(`not json`)); err == nil {
 		t.Errorf("expected a parse error")
+	}
+}
+
+// F5/F6: patch decoding keeps the node string-or-object forms and refuses trailing data after the object.
+func TestParseSpecPatchRefusesTrailingData(t *testing.T) {
+	valid := `{"changes":[{"op":"remove_node","node":"draft"}]}`
+	if _, err := design.ParseSpecPatch([]byte(valid + "   \n")); err != nil {
+		t.Errorf("trailing whitespace must be accepted, got %v", err)
+	}
+	for _, trailing := range []string{
+		valid + " thanks",
+		valid + `{"changes":[{"op":"remove_node","node":"draft"}]}`,
+		valid + `{}`,
+	} {
+		if _, err := design.ParseSpecPatch([]byte(trailing)); err == nil {
+			t.Errorf("expected trailing data to be rejected: %s", trailing)
+		}
+	}
+}
+
+// F5: node as id string and node as object for add_node both work with strict unknown-field rejection.
+func TestParseSpecPatchAcceptsNodeAsStringOrObject(t *testing.T) {
+	setPatch, err := design.ParseSpecPatch([]byte(`{"changes":[{"op":"set","node":"draft","field":"out.schema","value":"Row"}]}`))
+	if err != nil || len(setPatch.Changes) != 1 || setPatch.Changes[0].Node != "draft" {
+		t.Fatalf("expected a string node to parse, got %+v err %v", setPatch, err)
+	}
+	objectPatch, err := design.ParseSpecPatch([]byte(`{"changes":[{"op":"add_node","node":{"id":"extra","kind":"transform"}}]}`))
+	if err != nil || len(objectPatch.Changes) != 1 || objectPatch.Changes[0].Node != "extra" {
+		t.Fatalf("expected an object node to parse with its id, got %+v err %v", objectPatch, err)
+	}
+	value, isMap := objectPatch.Changes[0].Value.(map[string]any)
+	if !isMap || value["id"] != "extra" || value["kind"] != "transform" {
+		t.Errorf("expected the node object as the value, got %#v", objectPatch.Changes[0].Value)
+	}
+	patched, err := design.ApplySpecPatch(testutil.LintLinearSpec(), objectPatch)
+	if err != nil {
+		t.Fatalf("ApplySpecPatch: %v", err)
+	}
+	foundExtra := false
+	for _, node := range patched.Nodes {
+		if node.ID == "extra" {
+			foundExtra = true
+		}
+	}
+	if !foundExtra {
+		t.Errorf("expected add_node with an object node to add the node")
 	}
 }
 
@@ -279,6 +326,129 @@ func TestLintRepairPatchRunsL017BuildCheck(t *testing.T) {
 	}
 	if record.Attempts != 1 {
 		t.Errorf("expected the L0-17 refusing patch to be rejected, got attempts %d", record.Attempts)
+	}
+}
+
+// F4: a patch run that did not complete is rejected before its patch is parsed, so the old spec stays.
+func TestLintRepairRejectsStoppedPatchRunAndKeepsOldSpec(t *testing.T) {
+	harness := newDesignTestHarness(t)
+	harness.lintService.errorCountByPath["variants/a/spec.yaml"] = 1
+	harness.lintService.passesOnRelint = true
+	harness.coreAdapter.replies["a-repair"] = []designCoreReply{{
+		structuredOutput: `{"changes":[{"op":"set","node":"draft","field":"prompt","value":"CHANGED PROMPT"}]}`,
+		stopReason:       "max_turns",
+	}}
+
+	_, err := harness.newService().ProposeVariants(t.Context(), 1)
+	requireNoError(t, err, "ProposeVariants")
+
+	if len(harness.coreAdapter.requestsWithKey("a-repair")) != 2 {
+		t.Errorf("expected two patch rounds, got %d", len(harness.coreAdapter.requestsWithKey("a-repair")))
+	}
+	record, err := harness.variantRepository().FindVariantRecord("a")
+	requireNoError(t, err, "FindVariantRecord")
+	if record.Attempts != 1 {
+		t.Errorf("expected a stopped patch not to count as an attempt, got %d", record.Attempts)
+	}
+	saved, err := designrepositories.NewSpecRepository(harness.memoryStore).FindSpec(record.SpecPath)
+	requireNoError(t, err, "FindSpec")
+	if saved.Nodes[1].Prompt == "CHANGED PROMPT" {
+		t.Errorf("a stopped patch run must leave the old spec unchanged")
+	}
+}
+
+// F7: patch recheck fails closed when no build checker is wired and the rule list has no L0-17.
+func TestLintRepairPatchFailsClosedWithoutBuildChecker(t *testing.T) {
+	harness := newDesignTestHarness(t)
+	harness.specBuildChecker = nil
+	harness.lintService.errorCountByPath["variants/a/spec.yaml"] = 1
+	harness.lintService.passesOnRelint = true
+	harness.coreAdapter.replies["a-repair"] = []designCoreReply{{
+		structuredOutput: `{"changes":[{"op":"set","node":"draft","field":"prompt","value":"CHANGED PROMPT"}]}`,
+	}}
+
+	_, err := harness.newService().ProposeVariants(t.Context(), 1)
+	requireNoError(t, err, "ProposeVariants")
+
+	if len(harness.coreAdapter.requestsWithKey("a-repair")) != 2 {
+		t.Errorf("expected two patch rounds, got %d", len(harness.coreAdapter.requestsWithKey("a-repair")))
+	}
+	record, err := harness.variantRepository().FindVariantRecord("a")
+	requireNoError(t, err, "FindVariantRecord")
+	if record.Attempts != 1 {
+		t.Errorf("expected a patch without a build check to be refused, got attempts %d", record.Attempts)
+	}
+	saved, err := designrepositories.NewSpecRepository(harness.memoryStore).FindSpec(record.SpecPath)
+	requireNoError(t, err, "FindSpec")
+	if saved.Nodes[1].Prompt == "CHANGED PROMPT" {
+		t.Errorf("a patch without a build check must leave the old spec unchanged")
+	}
+}
+
+// F8: the second patch round uses its own run id and resumes the session the rejected round returned.
+func TestLintRepairSecondRoundUsesRoundRunIDAndReturnedSession(t *testing.T) {
+	harness := newDesignTestHarness(t)
+	harness.lintService.errorCountByPath["variants/a/spec.yaml"] = 1
+	harness.lintService.passesOnRelint = true
+	harness.coreAdapter.replies["a"] = []designCoreReply{{
+		structuredOutput: designTestValidProposalJSON(t, designmodels.VariantLetterA),
+		costUSD:          1.0,
+	}}
+	harness.coreAdapter.replies["a-repair"] = []designCoreReply{
+		{structuredOutput: `{"changes":[{"op":"remove_node","node":"missing"}]}`, sessionID: "sess-repair-round-1", costUSD: 0.25, costSource: types.CostSourceUnknown},
+		{structuredOutput: `{"changes":[{"op":"set","node":"draft","field":"prompt","value":"CHANGED PROMPT"}]}`, sessionID: "sess-repair-round-2", costUSD: 0.5, costSource: types.CostSourceOpenRouterListPrice},
+	}
+
+	_, err := harness.newService().ProposeVariants(t.Context(), 1)
+	requireNoError(t, err, "ProposeVariants")
+
+	proposalRequests := harness.coreAdapter.requestsWithKey("a")
+	repairRequests := harness.coreAdapter.requestsWithKey("a-repair")
+	if len(proposalRequests) != 1 || len(repairRequests) != 2 {
+		t.Fatalf("expected one proposal and two patch rounds, got %d and %d", len(proposalRequests), len(repairRequests))
+	}
+	if repairRequests[0].RunID != designTestRunID+"-a-lint-repair-1" || repairRequests[1].RunID != designTestRunID+"-a-lint-repair-2" {
+		t.Errorf("expected round-specific run ids, got %q and %q", repairRequests[0].RunID, repairRequests[1].RunID)
+	}
+	if repairRequests[0].ResumeSessionID != proposalRequests[0].ResumeSessionID {
+		t.Errorf("expected round 1 to resume the proposal session %q, got %q", proposalRequests[0].ResumeSessionID, repairRequests[0].ResumeSessionID)
+	}
+	if repairRequests[1].ResumeSessionID != "sess-repair-round-1" {
+		t.Errorf("expected round 2 to resume sess-repair-round-1, got %q", repairRequests[1].ResumeSessionID)
+	}
+	record, err := harness.variantRepository().FindVariantRecord("a")
+	requireNoError(t, err, "FindVariantRecord")
+	if record.Attempts != 2 || record.SessionID != "sess-repair-round-2" {
+		t.Errorf("expected the accepted round to be recorded, got attempts %d session %q", record.Attempts, record.SessionID)
+	}
+	if record.ProposalCostUSD != 1.75 || !record.HasUnknownCost || !record.CostIsEstimate {
+		t.Errorf("expected all proposal and repair costs with their quality marks, got %.4f %+v", record.ProposalCostUSD, record.CostQuality)
+	}
+}
+
+// F8: when both patch rounds are rejected, their repair cost still belongs to the variant record.
+func TestRejectedLintRepairRoundsKeepTheirCostInTheVariantRecord(t *testing.T) {
+	harness := newDesignTestHarness(t)
+	harness.lintService.errorCountByPath["variants/a/spec.yaml"] = 1
+	harness.coreAdapter.replies["a"] = []designCoreReply{{
+		structuredOutput: designTestValidProposalJSON(t, designmodels.VariantLetterA),
+		costUSD:          1.0,
+	}}
+	harness.coreAdapter.replies["a-repair"] = []designCoreReply{
+		{structuredOutput: `{"changes":[{"op":"remove_node","node":"missing"}]}`, costUSD: 0.25, costSource: types.CostSourceUnknown},
+		{structuredOutput: `{"changes":[{"op":"set","node":"draft","field":"out.schema","value":"NoSuchSchema"}]}`, costUSD: 0.5, costSource: types.CostSourceOpenRouterListPrice},
+	}
+
+	_, err := harness.newService().ProposeVariants(t.Context(), 1)
+	requireNoError(t, err, "ProposeVariants")
+
+	record, err := harness.variantRepository().FindVariantRecord("a")
+	requireNoError(t, err, "FindVariantRecord")
+	if record.Attempts != 1 {
+		t.Errorf("expected rejected patches not to count as attempts, got %d", record.Attempts)
+	}
+	if record.ProposalCostUSD != 1.75 || !record.HasUnknownCost || !record.CostIsEstimate {
+		t.Errorf("expected rejected repair costs in the record, got %.4f %+v", record.ProposalCostUSD, record.CostQuality)
 	}
 }
 
