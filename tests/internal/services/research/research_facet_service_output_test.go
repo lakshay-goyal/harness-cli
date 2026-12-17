@@ -117,8 +117,10 @@ func TestFacetPromptKeepsIntentTextInsideDataBlock(t *testing.T) {
 			"",
 			"Use WebSearch to find sources and WebFetch to read them.",
 			"Prefer primary sources such as official API documentation or the text of the law. Copy each quote exactly as it appears on the page.",
+			"Answer one question from one page: read one page, and answer only the question this facet asks from that page.",
 			"Put the page's fact, close to its words, in fact; only fact is checked against the quotes. Put advice for this project in meaning; it is never checked.",
 			"Return at most 20 claims. Today is " + researchFacetTestToday + ".",
+			"Use only these facet names: best_practice, platform, legal, failure_modes, prior_art, benchmarks. Use only these claim levels: must, should, could, info. If a value cannot be known, return \"unknown\": \"reason\".",
 			"Answer only with JSON that matches the given schema.",
 		}
 		if len(lines) != len(expectedLines) {

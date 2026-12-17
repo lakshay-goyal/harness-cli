@@ -86,6 +86,35 @@ func taskCardRequirements(request string, answers []string) []TaskCardRequiremen
 	return requirements
 }
 
+// RequestRequirementsForIntent lists the request's requirements as R1, R2, ... from the signed success criteria
+// (the user's own asks when present), or the goal and answers when there are no criteria yet.
+func RequestRequirementsForIntent(intent *intakemodels.IntentContract) []TaskCardRequirement {
+	if intent == nil {
+		return []TaskCardRequirement{}
+	}
+	requirements := []TaskCardRequirement{}
+	if len(intent.SuccessCriteria) > 0 {
+		for index, criterion := range intent.SuccessCriteria {
+			text := strings.TrimSpace(criterion.Text)
+			if text == "" {
+				text = strings.TrimSpace(criterion.Evidence)
+			}
+			requirements = append(requirements, TaskCardRequirement{ID: fmt.Sprintf("R%d", index+1), Text: text})
+		}
+		return requirements
+	}
+	if strings.TrimSpace(intent.Goal) != "" {
+		requirements = append(requirements, TaskCardRequirement{ID: "R1", Text: intent.Goal})
+	}
+	for _, assumption := range intent.Assumptions {
+		if strings.TrimSpace(assumption.Value) == "" {
+			continue
+		}
+		requirements = append(requirements, TaskCardRequirement{ID: fmt.Sprintf("R%d", len(requirements)+1), Text: assumption.Value})
+	}
+	return requirements
+}
+
 // BuildTaskCardForIntent builds a card from a signed or drafted intent: R1 is its goal, every answer in it is another R.
 func BuildTaskCardForIntent(task string, framework string, intent *intakemodels.IntentContract, notPart string, open string, returnText string) string {
 	input := TaskCardInput{

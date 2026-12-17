@@ -13,6 +13,7 @@ from forge_sidecar.protocol_types import AgentRunParams
 from forge_sidecar.tool_gate import GateDecision, ToolGate
 
 
+
 @dataclass(frozen=True)
 class QueryOptions:
     """Everything one SDK session needs; None means "not set"."""
@@ -47,16 +48,19 @@ def to_query_options(params: AgentRunParams, gate: ToolGate, logger: logging.Log
         pre_tool_use_hook=gate.decide_for_hook,
         can_use_tool=gate.decide,
         on_sdk_stderr=functools.partial(log_sdk_stderr, logger),
-        **thinking_options(params.get("thinking_level")),
+        **thinking_options(params.get("thinking_level"), params.get("thinking_token_limit")),
     )
 
 
-def thinking_options(level: str | None) -> dict:
-    """Maps the fixed thinking level to the same SDK options as the TypeScript host; absent leaves them unset."""
+def thinking_options(level: str | None, token_limit: int | None = None) -> dict:
+    """Maps the fixed thinking level and limit to the same SDK options as the TypeScript host; absent leaves them unset."""
     if level is None:
         return {}
     if level == "off":
         return {"thinking": {"type": "disabled"}}
+    if token_limit is not None and token_limit > 0:
+        # The pinned SDK has no output-token option; cap thinking with its declared budget only.
+        return {"thinking": {"type": "enabled", "budget_tokens": token_limit}}
     return {"thinking": {"type": "adaptive"}, "effort": level}
 
 

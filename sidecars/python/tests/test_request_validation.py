@@ -188,3 +188,11 @@ def test_validate_agent_run_params_accepts_thinking_levels_and_refuses_others():
         assert validate_agent_run_params(changed_run_params(thinking_level=level)) is None
     error = validate_agent_run_params(changed_run_params(thinking_level="max"))
     assert error is not None and error.code == -32602 and "thinking_level" in error.message
+
+
+def test_validate_agent_run_params_checks_thinking_token_limit():
+    for limit in (1000, 4000, 8000, 16000):
+        assert validate_agent_run_params(changed_run_params(thinking_level="high", thinking_token_limit=limit)) is None
+    for bad_limit in (0, -1, 1.5, "1000"):
+        error = validate_agent_run_params(changed_run_params(thinking_token_limit=bad_limit))
+        assert error is not None and error.code == -32602 and "thinking_token_limit" in error.message

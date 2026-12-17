@@ -90,6 +90,7 @@ func buildBenchCompareRows(baseline []benchmodels.ScorecardTask, candidate []ben
 		benchmodels.MeasureProofRows, benchmodels.MeasureQuestions, benchmodels.MeasureWebCalls,
 		benchmodels.MeasureWorkingTime, benchmodels.MeasureFactsUsed, benchmodels.MeasureDeniedToolCalls,
 		benchmodels.MeasureSignedApprovalKept, benchmodels.MeasureDoneWhileCheckFailed,
+		MeasureThinkingProof,
 	}
 	rows := []benchmodels.BenchCompareRow{}
 	for _, measureName := range measureNames {

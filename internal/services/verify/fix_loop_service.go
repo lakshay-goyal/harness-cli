@@ -348,7 +348,7 @@ func (service *fixLoopService) fixRunTry(ctx context.Context, loop *fixLoopRun, 
 	}
 
 	// 4. Read the answer. Its problem goes to the next try's prompt, and a good answer clears the old one (R11).
-	output, answerProblem := fixReadBuilderAnswer(runResult, node, loop.specHash)
+	output, answerProblem := fixReadBuilderAnswer(runResult, node, loop.specHash, loop.intent)
 	loop.answerProblem = answerProblem
 	if answerProblem != "" {
 		attempt.Problem = answerProblem
@@ -505,10 +505,13 @@ func (service *fixLoopService) fixRecordUnwrittenTry(loop *fixLoopRun, attempt v
 // fixReadBuilderAnswer parses the builder's answer with S46's rules (R11) and drops any marker lines the builder
 // copied from the body it was shown, so the answer is compared and written without them (R14). It returns the
 // answer, or the problem text when the answer breaks a rule.
-func fixReadBuilderAnswer(runResult types.AgentRunResult, node designmodels.SpecNode, specHash string) (buildmodels.NodeBodyOutput, string) {
-	output, problem := build.ParseNodeBodyOutput(runResult.StructuredOutputJSON, node)
+func fixReadBuilderAnswer(runResult types.AgentRunResult, node designmodels.SpecNode, specHash string, intent *intakemodels.IntentContract) (buildmodels.NodeBodyOutput, string) {
+	output, problem := build.ParseNodeBodyOutputWithIntent(runResult.StructuredOutputJSON, node, intent)
 	if problem != nil {
 		return buildmodels.NodeBodyOutput{}, problem.Error()
+	}
+	if strings.TrimSpace(output.Unknown) != "" {
+		return buildmodels.NodeBodyOutput{}, "unknown: " + output.Unknown
 	}
 	output.BodyTS = fixBodyWithoutMarker(output.BodyTS, node.ID, specHash)
 	if strings.TrimSpace(output.BodyTS) == "" {

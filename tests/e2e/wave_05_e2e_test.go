@@ -147,6 +147,14 @@ func waveFiveBuildDesignScript(t *testing.T, variantCBreaksLint bool) string {
 		}),
 		waveFiveCoreEntry("architect", "design context · run", "context read", "sess-design-base", map[string]any{
 			"blocks": []any{map[string]any{"id": "read_news", "block": "feed.read"}, map[string]any{"id": "log_news", "block": "log.write"}},
+			"plan": []any{
+				map[string]any{"step": "schedule", "serves": []string{"R1"}, "because": "posts the content calendar"},
+				map[string]any{"step": "draft", "serves": []string{"R1", "R3"}, "because": "drafts match the brand voice"},
+				map[string]any{"step": "dedupe", "serves": []string{"R2"}, "because": "no row is posted twice"},
+				map[string]any{"step": "approve", "serves": []string{"R1"}, "because": "a person approves before each write"},
+				map[string]any{"step": "failure_log", "serves": []string{"R2"}, "because": "logs a failed send"},
+			},
+			"conflicts": []any{}, "missing": []any{},
 		}),
 		waveFiveVariantEntry(t, "a", "simplest", "Approve every post", false),
 		waveFiveVariantEntry(t, "b", "cheapest", "Approve every post", false),

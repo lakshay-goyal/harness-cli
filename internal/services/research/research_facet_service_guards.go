@@ -47,8 +47,9 @@ var researchPublishedDatePattern = regexp.MustCompile(`^[0-9]{4}-[0-9]{2}(-[0-9]
 
 // facetClaimsOutput is the model's structured answer for one facet (internal/assets/schemas/facet_claims.schema.json).
 type facetClaimsOutput struct {
-	Facet  string                   `json:"facet"`
-	Claims []types.FacetClaimOutput `json:"claims"`
+	Facet   string                   `json:"facet"`
+	Claims  []types.FacetClaimOutput `json:"claims"`
+	Unknown *string                  `json:"unknown,omitempty"`
 }
 
 // guardResearchIntentSigned allows research only for a signed intent that did not change since, with the
@@ -303,6 +304,15 @@ func decodeFacetClaimsOutput(structuredOutput []byte) (facetClaimsOutput, string
 
 // checkFacetClaimsOutput returns the first broken §4.5 rule as "<path>: <problem>", or "" when every rule holds.
 func checkFacetClaimsOutput(output facetClaimsOutput, askedFacet string) string {
+	if output.Unknown != nil {
+		if strings.TrimSpace(*output.Unknown) == "" {
+			return "unknown: needs a reason"
+		}
+		if output.Facet != "" && output.Facet != askedFacet {
+			return fmt.Sprintf("facet: expected %s, got %s", askedFacet, output.Facet)
+		}
+		return ""
+	}
 	if output.Facet != askedFacet {
 		return fmt.Sprintf("facet: expected %s, got %s", askedFacet, output.Facet)
 	}
@@ -328,7 +338,7 @@ func CheckFacetClaim(claim types.FacetClaimOutput, path string) string {
 	if !researchRuneCountWithin(claim.Meaning, maxFacetClaimRunes) {
 		return fmt.Sprintf("%s.meaning: must be 1 to %d characters", path, maxFacetClaimRunes)
 	}
-	if !ResearchListHas([]string{researchmodels.ClaimLevelMust, researchmodels.ClaimLevelShould, researchmodels.ClaimLevelCould, researchmodels.ClaimLevelInfo}, claim.Level) {
+	if _, problems := shared.CheckClosedAnswerNames(map[string]string{"level": claim.Level}, map[string][]string{"level": {researchmodels.ClaimLevelMust, researchmodels.ClaimLevelShould, researchmodels.ClaimLevelCould, researchmodels.ClaimLevelInfo}}); len(problems) > 0 {
 		return fmt.Sprintf("%s.level: %q is not must, should, could or info", path, claim.Level)
 	}
 	if len(claim.Sources) < 1 || len(claim.Sources) > maxFacetSourcesPerClaim {
