@@ -175,6 +175,8 @@ func assertXPostingNodes(t *testing.T, spec *designmodels.WorkflowSpec) {
 		When:    "intent.autonomy in [L1] || (intent.autonomy == L2 && run_index < 10)",
 		Channel: "email",
 		Timeout: "4h",
+		Policy:  "every_run",
+		Shows:   []string{"draft.out.text", "draft.out.link"},
 	}
 	if !reflect.DeepEqual(spec.Nodes[3].Human, expectedHuman) {
 		t.Errorf("expected approve human %+v, got %+v", expectedHuman, spec.Nodes[3].Human)

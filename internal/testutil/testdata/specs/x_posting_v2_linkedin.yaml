@@ -62,7 +62,7 @@ nodes:
 - id: approve
   kind: human
   in: {draft: draft.out}
-  human: {when: 'intent.autonomy in [L1] || (intent.autonomy == L2 && run_index < 10)', channel: email, timeout: 4h}
+  human: {when: 'intent.autonomy in [L1] || (intent.autonomy == L2 && run_index < 10)', channel: email, timeout: 4h, policy: every_run, shows: [draft.out.text, draft.out.link]}
 - id: publish
   kind: action
   uses: mcp:x/create_post
