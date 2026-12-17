@@ -186,6 +186,29 @@ func (e *ErrBuildCancelled) Unwrap() error     { return e.Err }
 func (e *ErrBuildCancelled) ExitCode() int     { return sharederrors.ExitCodeCancelled }
 func (e *ErrBuildCancelled) ErrorCode() string { return "build_cancelled" }
 
+// ErrExampleRun means one check example step could not run through the product runtime.
+type ErrExampleRun struct {
+	NodeID string
+	Reason string
+	Err    error
+}
+
+// NewErrExampleRun creates an ErrExampleRun.
+func NewErrExampleRun(nodeID string, reason string, err error) error {
+	return &ErrExampleRun{NodeID: nodeID, Reason: reason, Err: err}
+}
+
+func (e *ErrExampleRun) Error() string {
+	if e.Err != nil {
+		return fmt.Sprintf("could not derive a check example on node %q: %s: %v", e.NodeID, e.Reason, e.Err)
+	}
+	return fmt.Sprintf("could not derive a check example on node %q: %s", e.NodeID, e.Reason)
+}
+
+func (e *ErrExampleRun) Unwrap() error     { return e.Err }
+func (e *ErrExampleRun) ExitCode() int     { return sharederrors.ExitCodeInternalError }
+func (e *ErrExampleRun) ErrorCode() string { return "check_example_run_failed" }
+
 // ErrBuildNodeFailed means a node's L1 tests failed, so the build stopped at that node.
 type ErrBuildNodeFailed struct {
 	NodeID    string

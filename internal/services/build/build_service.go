@@ -118,8 +118,13 @@ func (service *buildService) Build(ctx context.Context) (buildmodels.BuildResult
 	}
 	run.specHash = compileResult.SpecHash
 	result := newBuildResult(run, compileResult)
-	// 6. Generate every node's L1 tests.
-	testFiles, err := service.testGenerationService.GenerateNodeTests(run.spec, service.projectFileStore)
+	// 6. Generate every node's L1 tests; a check node's model call waits until its earlier bodies exist.
+	var testFiles []string
+	if preparer, ok := service.testGenerationService.(buildNodeTestPreparer); ok {
+		testFiles, err = preparer.GenerateBuildNodeTests(run.spec, service.projectFileStore)
+	} else {
+		testFiles, err = service.testGenerationService.GenerateNodeTests(run.spec, service.projectFileStore)
+	}
 	if err != nil {
 		return service.finishBuild(result, err)
 	}
@@ -258,6 +263,16 @@ func newBuildResult(run *buildRun, compileResult buildmodels.CompileResult) buil
 	}
 }
 
+// buildNodeTestPreparer writes the first build's tests without the check model call.
+type buildNodeTestPreparer interface {
+	GenerateBuildNodeTests(spec *designmodels.WorkflowSpec, out types.FileStore) ([]string, error)
+}
+
+// checkExampleRefresher regenerates one check node's generated examples once the earlier step bodies exist.
+type checkExampleRefresher interface {
+	RefreshCheckExamples(ctx context.Context, spec *designmodels.WorkflowSpec, out types.FileStore, nodeID string) error
+}
+
 // buildEveryNode builds the nodes in spec order and stops at the first one that does not pass.
 func (service *buildService) buildEveryNode(ctx context.Context, run *buildRun, result *buildmodels.BuildResult) error {
 	for index, node := range run.spec.Nodes {
@@ -285,6 +300,15 @@ func (service *buildService) emitBuildProgress(done int, total int) {
 
 // buildOneNode is one node's step: reuse a marked body that still passes, else ask the builder, write and test.
 func (service *buildService) buildOneNode(ctx context.Context, run *buildRun, node designmodels.SpecNode, record *buildmodels.NodeBuildRecord) error {
+	// A check node's examples come from the earlier step bodies, which are built by now.
+	if node.Kind == designmodels.NodeKindCheck {
+		if refresher, ok := service.testGenerationService.(checkExampleRefresher); ok {
+			if err := refresher.RefreshCheckExamples(ctx, run.spec, service.projectFileStore, node.ID); err != nil {
+				service.logger.Error("refreshing check examples failed", "node_id", node.ID, "error", err)
+				return err
+			}
+		}
+	}
 	// Templated nodes have no body: only their L1 tests run.
 	if !NodeKindHasBody(node.Kind) {
 		record.Action = buildmodels.NodeBuildTemplated
