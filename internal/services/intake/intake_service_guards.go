@@ -550,7 +550,8 @@ var genericSourcePhrases = []string{
 	"news feed", "feed", "the internet", "internet", "my data", "data", "the web", "web", "online",
 	"news", "my news", "updates", "my updates", "information", "my information", "content", "my content",
 	"email", "my email", "emails", "my emails", "the news", "stuff", "things", "search", "query",
-	"google news", "news updates", "email updates",
+	"google news", "news updates", "email updates", "rss feed", "atom feed", "my feed", "the feed",
+	"search the internet", "internet search", "search online", "online search",
 }
 
 // placeholderSourceMarkers are offered choice texts that ask for a value instead of giving one.
@@ -567,6 +568,11 @@ var genericSourceWords = map[string]bool{
 	"information": true, "some": true, "all": true, "daily": true, "hourly": true, "latest": true,
 	"google": true, "search": true, "query": true, "look": true, "up": true, "topic": true, "address": true,
 	"suggest": true, "three": true, "give": true, "value": true, "mean": true, "checked": true, "yet": true,
+	"rss": true, "atom": true, "please": true, "pls": true, "plz": true, "thanks": true, "thank": true,
+	"asap": true, "kindly": true, "now": true, "today": true, "soon": true, "help": true, "want": true,
+	"need": true, "would": true, "like": true, "can": true, "could": true, "you": true, "your": true,
+	"i": true, "we": true, "just": true, "only": true, "maybe": true, "perhaps": true, "anything": true,
+	"something": true, "whatever": true, "think": true, "sure": true, "idea": true,
 }
 
 // namedSourceSystems are systems a request can read from when it also says what to read there.
