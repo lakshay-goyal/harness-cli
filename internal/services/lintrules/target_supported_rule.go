@@ -69,6 +69,13 @@ func (rule targetSupportedRule) Check(input types.LintInput) []designmodels.Lint
 		if err := catalogue.SupportProblem(framework, node.Block); err != nil {
 			findings = append(findings, newLintFinding(TargetSupportedRuleID, designmodels.LintSeverityError, node.ID,
 				nodePath(index)+".block", printableText(err.Error())))
+			continue
+		}
+		if node.Block == "code.custom" {
+			if err := definitions.CodeCustomLanguageProblem(framework, node.Settings); err != nil {
+				findings = append(findings, newLintFinding(TargetSupportedRuleID, designmodels.LintSeverityError, node.ID,
+					nodePath(index)+".settings.language", printableText(err.Error())))
+			}
 		}
 	}
 	return findings

@@ -4,6 +4,7 @@ import (
 	"encoding/json"
 	"fmt"
 	"io/fs"
+	"net"
 	"net/url"
 	"path"
 	"regexp"
@@ -116,6 +117,12 @@ func readBlockDefinition(files fs.FS, name string) (BlockDefinition, error) {
 	}
 	if err := checkBlockDefinition(name, definition); err != nil {
 		return BlockDefinition{}, err
+	}
+	for _, problem := range validateBlockValue(definition.ExampleSettings, definition.Settings, "") {
+		return BlockDefinition{}, builderrors.NewErrBlockCatalogueInvalid(name, "example_settings."+problem.Setting+" "+problem.Reason)
+	}
+	for _, problem := range validateSettingSafety(definition.ExampleSettings, "") {
+		return BlockDefinition{}, builderrors.NewErrBlockCatalogueInvalid(name, "example_settings."+problem.Setting+" "+problem.Reason)
 	}
 	casesContent, err := fs.ReadFile(files, path.Join("blocks", name, "cases.json"))
 	if err != nil {
@@ -259,8 +266,8 @@ func validateBlockValue(value any, schema map[string]any, settingPath string) []
 		}
 	}
 	if formatText, hasFormat := schema["format"].(string); hasFormat && formatText == "uri" {
-		if text, isText := value.(string); isText && !isHTTPURL(text) {
-			problems = append(problems, BlockSettingProblem{Setting: settingPath, Reason: "must be an http or https URL"})
+		if text, isText := value.(string); isText && !isSafeHTTPURL(text) {
+			problems = append(problems, BlockSettingProblem{Setting: settingPath, Reason: "must be a public http or https URL (local and private addresses are not allowed)"})
 		}
 	}
 	problems = append(problems, validateBlockObject(value, schema, settingPath)...)
@@ -284,14 +291,18 @@ func validateBlockObject(value any, schema map[string]any, settingPath string) [
 		}
 	}
 	properties, _ := schema["properties"].(map[string]any)
-	additionalFalse, _ := schema["additionalProperties"].(bool)
+	additionalAllowedRaw := schema["additionalProperties"]
+	additionalClosed := false
+	if additionalBool, isBool := additionalAllowedRaw.(bool); isBool {
+		additionalClosed = !additionalBool
+	}
 	for name, child := range object {
 		childPath := joinSettingPath(settingPath, name)
 		childSchema, hasSchema := properties[name].(map[string]any)
 		if !hasSchema {
-			if additionalAllowed, _ := schema["additionalProperties"].(map[string]any); additionalAllowed != nil {
+			if additionalAllowed, _ := additionalAllowedRaw.(map[string]any); additionalAllowed != nil {
 				childSchema = additionalAllowed
-			} else if additionalFalse {
+			} else if additionalClosed {
 				problems = append(problems, BlockSettingProblem{Setting: childPath, Reason: "is not a setting of this block"})
 				continue
 			} else {
@@ -535,12 +546,66 @@ func joinSettingPath(parent string, child string) string {
 	return parent + "." + child
 }
 
-func isHTTPURL(text string) bool {
+func isSafeHTTPURL(text string) bool {
 	parsed, err := url.Parse(text)
-	if err != nil || parsed.Host == "" {
+	if err != nil || parsed.Host == "" || parsed.User != nil {
 		return false
 	}
-	return parsed.Scheme == "http" || parsed.Scheme == "https"
+	if parsed.Scheme != "http" && parsed.Scheme != "https" {
+		return false
+	}
+	hostname := strings.ToLower(strings.TrimSuffix(parsed.Hostname(), "."))
+	if hostname == "" || hostname == "localhost" || hostname == "ip6-localhost" || hostname == "ip6-loopback" ||
+		strings.HasSuffix(hostname, ".localhost") || strings.HasSuffix(hostname, ".local") || strings.HasSuffix(hostname, ".localdomain") {
+		return false
+	}
+	if ip := net.ParseIP(hostname); ip != nil {
+		return isPublicIP(ip)
+	}
+	if isNumericHostname(hostname) {
+		return false
+	}
+	return true
+}
+
+func isNumericHostname(hostname string) bool {
+	if hostname == "" {
+		return false
+	}
+	if strings.HasPrefix(hostname, "0x") {
+		return true
+	}
+	for _, character := range hostname {
+		if (character < '0' || character > '9') && character != '.' {
+			return false
+		}
+	}
+	return true
+}
+
+func isPublicIP(ip net.IP) bool {
+	if ip4 := ip.To4(); ip4 != nil {
+		if ip4[0] == 0 || ip4[0] == 10 || ip4[0] == 127 || ip4[0] == 100 && ip4[1] >= 64 && ip4[1] <= 127 {
+			return false
+		}
+		if ip4[0] == 169 && ip4[1] == 254 {
+			return false
+		}
+		if ip4[0] == 172 && ip4[1] >= 16 && ip4[1] <= 31 {
+			return false
+		}
+		if ip4[0] == 192 && ip4[1] == 168 {
+			return false
+		}
+		if ip4[0] >= 224 {
+			return false
+		}
+		return true
+	}
+	if ip.IsLoopback() || ip.IsUnspecified() || ip.IsLinkLocalUnicast() || ip.IsLinkLocalMulticast() || ip.IsPrivate() || ip.IsMulticast() {
+		return false
+	}
+	return true
 }
 
 // KnownNodeKindsPublic returns the node kinds from S05, for block.json kind checks.

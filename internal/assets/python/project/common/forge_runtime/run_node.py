@@ -37,6 +37,8 @@ def idempotency_key_for(definition, context):
     for part in definition.get("idempotency_key") or []:
         if part.get("run_id"):
             values.append(context.run_id)
+        elif "literal" in part:
+            values.append(part["literal"])
         else:
             values.append(read_binding(definition["id"], part, context.outputs))
     return sha256_hex(canonical_json(values))
@@ -176,13 +178,13 @@ def run_human_node(definition, context, inputs):
     """Asks for approval once, stops the run while it is pending, and passes the inputs on once approved."""
     asked = asked_payload_of(definition, inputs, context)
     not_known_yet = asked["not_known_yet"]
-    summary = f"approve what node {definition['id']} passes on"
+    human = definition.get("human") or {"channel": "", "timeout_ms": 0}
+    summary = human.get("message") or f"approve what node {definition['id']} passes on"
     if not_known_yet:
         summary = f"{summary}; not known yet: {', '.join(not_known_yet)}"
     path = approval_file_path(context.state_directory, context.run_id)
     entry = check_approval(path, definition["id"], context.clock)
     if entry is None:
-        human = definition.get("human") or {"channel": "", "timeout_ms": 0}
         request_approval(
             path, context.run_id, definition["id"], human["channel"], summary, asked["payload"],
             human["timeout_ms"], context.clock, not_known_yet=not_known_yet,
@@ -205,12 +207,33 @@ def run_store_node(definition, context, inputs):
     return {"key": key, "seen": seen}
 
 
+def _run_block_node(definition, context, inputs, body):
+    from .blocks import commit_pending_seen, resolve_settings
+
+    block = definition.get("block")
+    if block == "email.send":
+        settings = resolve_settings(definition.get("settings") or {}, context)
+        payload = {"to": str(settings.get("to", "")), "subject": str(settings.get("subject", "")), "body": str(settings.get("body", ""))}
+        result = perform_write(definition, context, payload)
+        commit_pending_seen(context)
+        output = {"sent": True, "to": payload["to"], "subject": payload["subject"]}
+        if isinstance(result, dict) and isinstance(result.get("message_id"), str):
+            output["message_id"] = result["message_id"]
+        return output
+    if block == "approval.ask":
+        run_human_node(definition, context, inputs)
+        entry = check_approval(approval_file_path(context.state_directory, context.run_id), definition["id"], context.clock)
+        decided_by = (entry or {}).get("decided_by") or "person"
+        return {"approved": True, "decided_by": decided_by}
+    if body is None:
+        raise WorkflowError("not_built", definition["id"], f"node {definition['id']} has no block body")
+    return body(inputs, context)
+
+
 def run_node(definition, context, inputs, body, schemas):
-    """Runs one node by its kind. A block node runs its generated body function."""
+    """Runs one node by its kind. A block node runs its generated body function through the engine helpers."""
     if definition.get("block"):
-        if body is None:
-            raise WorkflowError("not_built", definition["id"], f"node {definition['id']} has no block body")
-        return body(inputs, context)
+        return _run_block_node(definition, context, inputs, body)
     kind = definition["kind"]
     if kind == "trigger":
         return run_trigger_node(definition, context, inputs)

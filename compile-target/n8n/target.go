@@ -120,7 +120,10 @@ func (target *n8nTarget) Compile(spec *designmodels.WorkflowSpec, intent *intake
 	}
 	// 4. Map every spec node to its n8n node, then connect and place them.
 	triggerNode := findN8nTriggerNode(spec)
-	mappedNodes := target.mapEveryNode(spec, triggerNode)
+	mappedNodes, err := target.mapEveryNode(spec, triggerNode)
+	if err != nil {
+		return buildmodels.CompileResult{}, err
+	}
 	workflow := target.assembleWorkflow(spec, intent, triggerNode.ID, mappedNodes)
 	// 5. Build the three files in memory: report, import file, mock file with pinned data.
 	report := target.buildReport(spec, intent, specHash, mappedNodes, workflow)
@@ -144,24 +147,29 @@ func findN8nTriggerNode(spec *designmodels.WorkflowSpec) designmodels.SpecNode {
 }
 
 // mapEveryNode maps the trigger first, then every other spec node in spec order.
-func (target *n8nTarget) mapEveryNode(spec *designmodels.WorkflowSpec, triggerNode designmodels.SpecNode) []n8nMappedNode {
-	mappedNodes := []n8nMappedNode{target.mapN8nTrigger(spec, triggerNode)}
+func (target *n8nTarget) mapEveryNode(spec *designmodels.WorkflowSpec, triggerNode designmodels.SpecNode) ([]n8nMappedNode, error) {
+	triggerMapped, err := target.mapN8nTrigger(spec, triggerNode)
+	if err != nil {
+		return nil, err
+	}
+	mappedNodes := []n8nMappedNode{triggerMapped}
 	for _, node := range spec.Nodes {
 		if node.Kind == designmodels.NodeKindTrigger {
 			continue
 		}
-		mappedNodes = append(mappedNodes, target.mapN8nSpecNode(spec, node))
+		mapped, err := target.mapN8nSpecNode(spec, node)
+		if err != nil {
+			return nil, err
+		}
+		mappedNodes = append(mappedNodes, mapped)
 	}
-	return mappedNodes
+	return mappedNodes, nil
 }
 
 // mapN8nTrigger maps the top-level trigger (rows 1 to 3 of the mapping table).
-func (target *n8nTarget) mapN8nTrigger(spec *designmodels.WorkflowSpec, triggerNode designmodels.SpecNode) n8nMappedNode {
+func (target *n8nTarget) mapN8nTrigger(spec *designmodels.WorkflowSpec, triggerNode designmodels.SpecNode) (n8nMappedNode, error) {
 	if triggerNode.Block != "" {
-		mapped, err := target.mapN8nBlockNode(spec, triggerNode, "Trigger")
-		if err == nil {
-			return mapped
-		}
+		return target.mapN8nBlockNode(spec, triggerNode, "Trigger")
 	}
 	entry := target.catalog.Nodes[N8nCatalogKeyManualTrigger]
 	parameters := map[string]any{}
@@ -182,34 +190,30 @@ func (target *n8nTarget) mapN8nTrigger(spec *designmodels.WorkflowSpec, triggerN
 	node := newN8nNode(spec.ID, triggerNode.ID, entry, parameters)
 	node.WebhookID = webhookID
 	reportKind := designmodels.NodeKindTrigger
-	return finishN8nNode(n8nMappedNode{mainNode: node}, triggerNode, reportKind, buildmodels.N8nNodeStatusMapped, notes)
+	return finishN8nNode(n8nMappedNode{mainNode: node}, triggerNode, reportKind, buildmodels.N8nNodeStatusMapped, notes), nil
 }
 
 // mapN8nSpecNode maps one non-trigger spec node by its kind (rows 4 to 10 of the mapping table).
-func (target *n8nTarget) mapN8nSpecNode(spec *designmodels.WorkflowSpec, node designmodels.SpecNode) n8nMappedNode {
+func (target *n8nTarget) mapN8nSpecNode(spec *designmodels.WorkflowSpec, node designmodels.SpecNode) (n8nMappedNode, error) {
 	if node.Block != "" {
-		mapped, err := target.mapN8nBlockNode(spec, node, node.ID)
-		if err == nil {
-			return mapped
-		}
-		return target.mapN8nCodeStubWithError(spec, node, err)
+		return target.mapN8nBlockNode(spec, node, node.ID)
 	}
 	switch node.Kind {
 	case designmodels.NodeKindAction:
-		return target.mapN8nAction(spec, node)
+		return target.mapN8nAction(spec, node), nil
 	case designmodels.NodeKindLLM:
-		return target.mapN8nLLM(spec, node)
+		return target.mapN8nLLM(spec, node), nil
 	case designmodels.NodeKindWait:
-		return target.mapN8nWait(spec, node)
+		return target.mapN8nWait(spec, node), nil
 	case designmodels.NodeKindHuman:
-		return target.mapN8nHuman(spec, node)
+		return target.mapN8nHuman(spec, node), nil
 	case designmodels.NodeKindStore:
-		return target.mapN8nStore(spec, node)
+		return target.mapN8nStore(spec, node), nil
 	case designmodels.NodeKindCheck, designmodels.NodeKindTransform:
-		return target.mapN8nCodeStub(spec, node)
+		return target.mapN8nCodeStub(spec, node), nil
 	}
 	// S05 already rejects unknown kinds (D02), so this is only a safe fallback.
-	return target.mapN8nCodeStub(spec, node)
+	return target.mapN8nCodeStub(spec, node), nil
 }
 
 // mapN8nAction maps an action to the connector's own n8n node, or to an HTTP Request node.
@@ -350,13 +354,6 @@ func reportNodeName(reportNodeID string, nodeID string, producedName string) str
 		return nodeID
 	}
 	return producedName
-}
-
-// mapN8nCodeStubWithError maps a block the writer refused to a note carrying the refusal.
-func (target *n8nTarget) mapN8nCodeStubWithError(spec *designmodels.WorkflowSpec, node designmodels.SpecNode, cause error) n8nMappedNode {
-	stub := "// Forge: block " + node.Block + " could not be mapped: " + cause.Error()
-	codeNode := newN8nNode(spec.ID, node.ID, target.catalog.Nodes[N8nCatalogKeyCode], map[string]any{"jsCode": stub})
-	return finishN8nNode(n8nMappedNode{mainNode: codeNode}, node, node.Kind, buildmodels.N8nNodeStatusNeedsSetup, []string{cause.Error()})
 }
 
 // newN8nNode builds an n8n node with a stable id; the position is set later.

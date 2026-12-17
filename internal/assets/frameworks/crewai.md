@@ -20,8 +20,8 @@
 ## Correct example
 ```python
 # nodes/summary_body.py
-from forge_runtime.blocks import run_text_write
+from forge_runtime.blocks import run_block
 
 def body(inputs, context):
-    return run_text_write({"prompt": "Summarise the news items.", "model": "tier:fast"}, inputs, context)
+    return run_block("text.write", {"prompt": "Summarise the news items.", "model": "tier:fast"}, inputs, context)
 ```
