@@ -252,3 +252,59 @@ func TestALinkMadeDuringTheCreateStepGetsNoOwnerMarkOutside(t *testing.T) {
 		}
 	}
 }
+
+// R3: a no to emptying a user-made folder is recorded under the folder question's own id, so it never overwrites a
+// previously recorded yes to installing the packages.
+func TestANoToEmptyingAUserFolderKeepsTheRecordedInstallYes(t *testing.T) {
+	fixture := newOwnFolderFixture(t, "yes")
+	prompter := &testutil.FakeQuestionPrompter{AnswerValues: []string{sharedmodels.ConfirmAnswerNo}}
+
+	_, err := fixture.service().PrepareProductEnvironment(context.Background(), "crewai", prompter)
+
+	var notForgesError *builderrors.ErrPythonEnvironmentNotForges
+	if !errors.As(err, &notForgesError) {
+		t.Fatalf("err = %v, want ErrPythonEnvironmentNotForges", err)
+	}
+	if len(prompter.Questions) != 1 {
+		t.Fatalf("questions = %+v, want one", prompter.Questions)
+	}
+	folderQuestionID := prompter.Questions[0].ID
+	if folderQuestionID == "python_environment.crewai" {
+		t.Fatalf("folder question id = %q, want its own id", folderQuestionID)
+	}
+	config, err := shared.NewProjectConfigService(sharedrepositories.NewProjectConfigRepository(fixture.forgeStore),
+		testutil.DiscardLogger(), testutil.FixedClock()).LoadConfig()
+	if err != nil {
+		t.Fatal(err)
+	}
+	packageYes, folderNo := false, false
+	for _, decision := range config.Decisions {
+		if len(decision.Values) != 1 {
+			continue
+		}
+		if decision.ID == "python_environment.crewai" && decision.Values[0] == sharedmodels.ConfirmAnswerYes {
+			packageYes = true
+		}
+		if decision.ID == folderQuestionID && decision.Values[0] == sharedmodels.ConfirmAnswerNo {
+			folderNo = true
+		}
+	}
+	if !packageYes || !folderNo {
+		t.Errorf("packageYes = %v, folderNo = %v in %+v; want the install yes kept and the folder no under its own id",
+			packageYes, folderNo, config.Decisions)
+	}
+}
+
+// R3: a yes to emptying a user-made folder also lets the pending headless install go on, as one install question.
+func TestAYesToEmptyingAUserFolderAllowsTheLaterHeadlessInstall(t *testing.T) {
+	fixture := newOwnFolderFixture(t, "")
+
+	if err := fixture.service().AllowInstall(context.Background(), "crewai", yesPrompter()); err != nil {
+		t.Fatalf("err = %v, want the update to start after the yes", err)
+	}
+	environment, err := fixture.service().PrepareProductEnvironment(context.Background(), "crewai", nil)
+
+	if err != nil || environment.Status != types.ProductEnvironmentReady || fixture.createdCounter != 1 {
+		t.Errorf("environment = %+v, err = %v, created %d; want one headless install after the folder yes", environment, err, fixture.createdCounter)
+	}
+}
