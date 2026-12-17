@@ -32,7 +32,6 @@ const (
 	pipelineDefaultProjectName   = "workflow"
 	maxPipelineProjectNameLength = 60
 	pipelineFinishedHint         = "forge deploy --target local-cron"
-	pipelineBuiltNotRunHint      = "the product is built, not run: build again and say yes to installing its packages, then forge deploy --target local-cron"
 	// PipelineSignQuestionID is the id of the one question the pipeline asks itself: sign the intent.
 	PipelineSignQuestionID = "pipeline.sign_intent"
 )
@@ -60,8 +59,6 @@ type pipelineRun struct {
 	sink     types.EventSink
 	goal     string // the interview goal: the request's for forge new, the saved one for resume
 	result   pipelinemodels.PipelineResult
-	// builtNotRun is true when this run's build could not run the product, because its framework is not installed.
-	builtNotRun bool
 }
 
 // pipelinePlan is which phases one run walks and how it ends when they all pass.
@@ -419,7 +416,11 @@ func pipelineSignQuestion(intent *intakemodels.IntentContract) sharedmodels.Ques
 // runResearchStep runs the research phase: facets, quote checks, gap analysis and the gap decisions (R10).
 // forge research first forgets the old facets and re-analyses the gaps (R11).
 func (service *pipelineService) runResearchStep(ctx context.Context, run *pipelineRun) error {
-	// 1. Make sure the picked framework has a Python to run on, before anything is spent, forgotten or marked stale.
+	// 1. Compare the framework again (config.json may have changed during the run), then make sure it has a Python to
+	//    run on, before anything is spent, forgotten or marked stale.
+	if err := intake.CheckFramework(ctx, service.dependencies.FrameworkChangeService, nil); err != nil {
+		return err
+	}
 	if err := research.GuardResearchCanStart(ctx, service.dependencies.PythonFinder, service.dependencies.IntentService); err != nil {
 		return err
 	}
@@ -493,13 +494,16 @@ func (service *pipelineService) runDesignStep(ctx context.Context, run *pipeline
 }
 
 // runBuildStep builds the workflow from the picked spec. It first asks, once per project, whether the packages of a
-// Python product may be installed; after a no the product is built but not run.
+// Python product may be installed; after a no the build stops with "built, not run". The framework is
+// compared again first, so a config.json edited during the run never installs packages for the wrong framework.
 func (service *pipelineService) runBuildStep(ctx context.Context, run *pipelineRun) error {
+	if err := intake.CheckFramework(ctx, service.dependencies.FrameworkChangeService, nil); err != nil {
+		return err
+	}
 	if err := build.AskBeforeBuild(ctx, service.dependencies.ProductEnvironmentService, service.dependencies.IntentService, run.prompter); err != nil {
 		return err
 	}
-	buildResult, err := service.dependencies.BuildService.Build(ctx)
-	run.builtNotRun = buildResult.Export.BuiltNotRun
+	_, err := service.dependencies.BuildService.Build(ctx)
 	return err
 }
 
@@ -590,9 +594,6 @@ func (service *pipelineService) emitPipelineFinished(run *pipelineRun, plan pipe
 	}
 	if plan.endStatus == pipelinemodels.PipelineStatusFinished {
 		data.Hint = pipelineFinishedHint
-	}
-	if plan.endStatus == pipelinemodels.PipelineStatusFinished && run.builtNotRun {
-		data.Hint = pipelineBuiltNotRunHint
 	}
 	run.result.Status = plan.endStatus
 	run.result.LastPhase = plan.lastPhase

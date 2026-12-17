@@ -37,7 +37,7 @@ func (e *ErrProjectNotFound) ErrorCode() string { return "project_not_found" }
 | 4 | `ExitCodeConflict` | already exists / already decided | `ErrProjectAlreadyInitialized` |
 | 5 | `ExitCodeGateNotPassed` | phase order or a required gate is not approved yet | `ErrGateNotApproved`, `ErrPhaseOutOfOrder` |
 | 6 | `ExitCodeCheckFailed` | a check ran and failed (lint, verify, monitor, A/B ship rule) | `ErrLintFailed`, `ErrVerificationFailed`, `ErrFrameworkMismatch`, `ErrDeployedFrameworkMismatch`, `ErrSignedTargetMissing`, `ErrSpecTargetMismatch`, `ErrResearchForOtherFramework` |
-| 7 | `ExitCodeBlocked` | work stopped and needs a human (fix budget spent, rejected must gap, no OpenRouter key saved) | `ErrFixBudgetExhausted`, `ErrMustGapRejected`, `ErrNotLoggedIn` |
+| 7 | `ExitCodeBlocked` | work stopped and needs a human (fix budget spent, rejected must gap, no OpenRouter key saved, a product built but not run because nobody allowed its packages) | `ErrFixBudgetExhausted`, `ErrMustGapRejected`, `ErrNotLoggedIn`, `ErrBuiltNotRun` |
 | 8 | `ExitCodePolicyRefused` | the use policy refuses the request (§14) | `ErrRequestRefused` |
 | 9 | `ExitCodeDependencyUnavailable` | a needed tool is missing or broken (node, git, a Python that fits the framework, sidecar, codex, crontab, OpenRouter unreachable) | `ErrGitCommandFailed`, `ErrSidecarUnavailable`, `ErrNodeNotInstalled`, `ErrOpenRouterUnreachable`, `ErrFrameworkRuntimeMissing`, `ErrPythonEnvironmentFailed` |
 | 10 | `ExitCodeCancelled` | the user or a budget aborted the run | `ErrProjectInitCancelled`, `ErrPipelineCancelled`, `ErrVerificationCancelled` |

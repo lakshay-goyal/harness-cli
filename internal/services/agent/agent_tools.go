@@ -11,8 +11,10 @@ import (
 	"strings"
 
 	"harness_cli/internal/apperrors/agenterrors"
+	"harness_cli/internal/apperrors/builderrors"
 	"harness_cli/internal/apperrors/researcherrors"
 	"harness_cli/internal/apperrors/sharederrors"
+	"harness_cli/internal/models/buildmodels"
 	"harness_cli/internal/models/deploymodels"
 	"harness_cli/internal/models/designmodels"
 	"harness_cli/internal/models/intakemodels"
@@ -72,7 +74,7 @@ const (
 	showSpecDescription          = "Show a summary of the picked workflow spec (.forge/spec.yaml): nodes, connections, trigger and hash."
 	lintSpecDescription          = "Run the L0 lint rules on the spec: secrets, autonomy gate, idempotency, data egress, rate limits, cost budget, DAG shape and traceability. Returns every finding."
 	showDiagramDescription       = "Draw the spec as a Mermaid flowchart and return the Mermaid text."
-	runBuildDescription          = "Run the build phase: write every node and prompt in the framework picked in intake, generate L1 tests and run them. Also writes .env and .env.example with the secrets the workflow needs. For python, crewai and langgraph it first asks the user once whether the packages may be installed in the project folder. When export.built_not_run is true, the product was built but never run: say \"built, not run\", never \"done\"."
+	runBuildDescription          = "Run the build phase: write every node and prompt in the framework picked in intake, generate L1 tests and run them. Also writes .env and .env.example with the secrets the workflow needs. For python, crewai and langgraph it first asks the user once whether the packages may be installed in the project folder. When export.built_not_run is true, the product was built but never run and the build phase stays open: say \"built, not run\", never \"done\", tell the user what not_finished says, and do not go on to verify."
 	checkSecretsDescription      = "List the secrets (API keys, tokens) the workflow needs, which are still empty, and the .env file to fill. Call before run_verify and run_simulation. If anything is missing, stop and ask the user to fill the file."
 	runVerifyDescription         = "Run the verification ladder L0–L4 on the build and repair failures within the fix-loop budget. Returns the verdict of every layer."
 	runSimulationDescription     = "Simulate the workflow on a virtual clock with fault injection. Every outside send is stubbed, so nothing real is sent. Returns every assertion and the timeline."
@@ -465,7 +467,19 @@ func (toolbox *Toolbox) runBuild(ctx context.Context, _ json.RawMessage, prompte
 	if err := build.AskBeforeBuild(ctx, toolbox.dependencies.ProductEnvironmentService, toolbox.dependencies.IntentService, prompter); err != nil {
 		return nil, err
 	}
-	return toolbox.dependencies.BuildService.Build(ctx)
+	result, err := toolbox.dependencies.BuildService.Build(ctx)
+	var notRunError *builderrors.ErrBuiltNotRun
+	if errors.As(err, &notRunError) {
+		return runBuildOutput{BuildResult: result, NotFinished: notRunError.Error()}, nil
+	}
+	return runBuildOutput{BuildResult: result}, err
+}
+
+// runBuildOutput is what run_build returns: the build, and for a product that never ran what is missing and how the
+// person allows the install.
+type runBuildOutput struct {
+	buildmodels.BuildResult
+	NotFinished string `json:"not_finished,omitempty"`
 }
 
 // checkSecrets writes .env and .env.example when they are missing and lists the empty secrets.

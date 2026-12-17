@@ -6,7 +6,7 @@ import "harness_cli/internal/models/sharedmodels"
 const (
 	BuildStatusBuilt     = "built"     // every node passed, gate approved
 	BuildStatusFailed    = "failed"    // a node failed L1, or the final load check failed (exit 6)
-	BuildStatusBlocked   = "blocked"   // unknown L1 result or a builder stop that needs a human (exit 7)
+	BuildStatusBlocked   = "blocked"   // unknown L1 result, a builder stop that needs a human, or built but not run (exit 7)
 	BuildStatusError     = "error"     // infra or dependency problem; retry
 	BuildStatusCancelled = "cancelled" // Ctrl-C, an aborted run or a spent budget (exit 10)
 )
@@ -67,7 +67,7 @@ type FrameworkExport struct {
 	Files       int      `json:"files"`
 	Checked     bool     `json:"checked"`                 // the export's own load check passed
 	BuiltNotRun bool     `json:"built_not_run,omitempty"` // it loads, but its framework is not installed at the pinned version
-	PortedNodes []string `json:"ported_nodes,omitempty"`  // bodies the builder ported from TypeScript, in spec order
+	PortedNodes []string `json:"ported_nodes,omitempty"`  // bodies ported from TypeScript, in this build or an earlier one, in spec order
 	BuilderRuns int      `json:"builder_runs"`
 	CostUSD     float64  `json:"cost_usd"`
 }

@@ -606,14 +606,16 @@ func (service *pipelineFakeDesignService) RunDesign(ctx context.Context, count i
 // pipelineFakeBuildService ends the build phase as scripted.
 type pipelineFakeBuildService struct {
 	fixture     *pipelineTestFixture
-	builtNotRun bool
+	notRunError error // what a build that was not run returns
 }
 
 // Build records the call and ends the build phase as scripted.
 func (service *pipelineFakeBuildService) Build(ctx context.Context) (buildmodels.BuildResult, error) {
 	service.fixture.record("Build")
-	result := buildmodels.BuildResult{Export: buildmodels.FrameworkExport{BuiltNotRun: service.builtNotRun}}
-	return result, service.fixture.finishStep(sharedmodels.PhaseBuild)
+	if service.notRunError != nil {
+		return buildmodels.BuildResult{Export: buildmodels.FrameworkExport{BuiltNotRun: true}}, service.notRunError
+	}
+	return buildmodels.BuildResult{}, service.fixture.finishStep(sharedmodels.PhaseBuild)
 }
 
 // pipelineFakeFixLoopService ends the verify phase as scripted.
