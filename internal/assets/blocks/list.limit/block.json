@@ -1,0 +1,50 @@
+{
+  "block": "list.limit",
+  "kind": "transform",
+  "effects": "none",
+  "says": "Keep at most a given number of list items.",
+  "settings": {
+    "type": "object",
+    "additionalProperties": false,
+    "required": [
+      "max"
+    ],
+    "properties": {
+      "max": {
+        "type": "integer",
+        "minimum": 1,
+        "maximum": 500
+      },
+      "from_end": {
+        "type": "boolean"
+      }
+    }
+  },
+  "out": {
+    "type": "object",
+    "required": [
+      "items"
+    ],
+    "properties": {
+      "items": {
+        "type": "array"
+      }
+    }
+  },
+  "example_settings": {
+    "max": 10
+  },
+  "example_out": {
+    "items": [
+      {
+        "title": "Example",
+        "link": "https://example.com/A"
+      }
+    ]
+  },
+  "writers": [
+    "node",
+    "python",
+    "n8n"
+  ]
+}

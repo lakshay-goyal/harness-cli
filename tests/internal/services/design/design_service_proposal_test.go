@@ -16,6 +16,7 @@ import (
 	"harness_cli/internal/apperrors/sharederrors"
 	"harness_cli/internal/assets"
 	"harness_cli/internal/models/designmodels"
+	"harness_cli/internal/services/shared"
 	"harness_cli/internal/storage"
 )
 
@@ -235,7 +236,7 @@ func TestProposeVariantsRepairsABadProposalOnceInTheSameSession(t *testing.T) {
 	if !bytes.Equal(repairRequest.OutputSchemaJSON, assets.VariantProposalSchemaJSON) {
 		t.Errorf("expected the repair to use the proposal schema")
 	}
-	expectedStart := "variant: b · repair\nYour proposal for variant b was rejected. The problems are listed as data below. Return a corrected proposal through the output schema.\n"
+	expectedStart := shared.ProductLine("typescript") + "\n" + assets.FrameworkPage("typescript") + "variant: b · repair\nYour proposal for variant b was rejected. The problems are listed as data below. Return a corrected proposal through the output schema.\n"
 	if !strings.HasPrefix(repairRequest.Prompt, expectedStart) {
 		t.Errorf("expected the repair prompt to start with %q, got %q", expectedStart, repairRequest.Prompt)
 	}

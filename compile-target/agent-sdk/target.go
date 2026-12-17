@@ -9,6 +9,7 @@ import (
 	compiletarget "harness_cli/compile-target"
 	"harness_cli/compile-target/definitions"
 
+	"harness_cli/compile-target/typescript"
 	"harness_cli/internal/apperrors/builderrors"
 	"harness_cli/internal/assets"
 	"harness_cli/internal/models/buildmodels"
@@ -58,11 +59,35 @@ func (target *AgentSDKTarget) Name() string {
 
 // CheckSpec lists every part of the spec this target cannot build, in a fixed order.
 func (target *AgentSDKTarget) CheckSpec(spec *designmodels.WorkflowSpec, intent *intakemodels.IntentContract) []designmodels.SpecValidationProblem {
+	if hasBlockNodes(spec) {
+		parts := append(definitions.FindUnsupportedParts(spec, intent), definitions.BlockProblems(spec, AgentSDKTargetName)...)
+		return definitions.ProblemsOf(parts)
+	}
 	return definitions.ProblemsOf(findUnsupportedParts(spec, intent))
+}
+
+// hasBlockNodes reports whether the spec uses at least one block; block designs run on the shared Node engine.
+func hasBlockNodes(spec *designmodels.WorkflowSpec) bool {
+	if spec == nil {
+		return false
+	}
+	for _, node := range spec.Nodes {
+		if node.Block != "" {
+			return true
+		}
+	}
+	return false
 }
 
 // Compile writes the Agent SDK project of a spec into out and says what it wrote.
 func (target *AgentSDKTarget) Compile(spec *designmodels.WorkflowSpec, intent *intakemodels.IntentContract, out types.FileStore) (buildmodels.CompileResult, error) {
+	if hasBlockNodes(spec) {
+		blockTarget, err := typescript.NewTargetForFramework(AgentSDKTargetName, assets.TypeScriptTemplateFiles, assets.TypeScriptRuntimeFiles, target.hashSpec)
+		if err != nil {
+			return buildmodels.CompileResult{}, err
+		}
+		return blockTarget.Compile(spec, intent, out)
+	}
 	// 1. Refuse what CheckSpec reports, before any write.
 	if err := definitions.FirstRefusal(findUnsupportedParts(spec, intent)); err != nil {
 		return buildmodels.CompileResult{}, err

@@ -94,6 +94,7 @@ type CompileService interface {
 // AgentSDKTemplateData is what every agent-sdk template may use.
 type AgentSDKTemplateData struct {
 	SpecIDJSON            string
+	TargetJSON            string // the compile target name as a JSON string
 	SpecHashJSON          string
 	VersionJSON           string
 	DefinitionJSON        string
@@ -152,6 +153,7 @@ type AgentTriggerDefinition struct {
 type ProjectTemplateData struct {
 	SpecID                string
 	SpecIDJSON            string
+	TargetJSON            string // the compile target name as a JSON string
 	SpecHash              string
 	SpecHashJSON          string // SpecHash as a JSON string, so templates never paste raw text into code (D19)
 	Version               string // "spec-" + the first 12 hex of the spec hash

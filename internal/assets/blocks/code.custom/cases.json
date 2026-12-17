@@ -1,0 +1,17 @@
+{
+  "block": "code.custom",
+  "cases": [
+    {
+      "name": "keeps its fixed source",
+      "runtime": false,
+      "settings": {
+        "source": "def body(inputs, context):\n    return {\"ok\": True}\n",
+        "language": "python"
+      },
+      "inputs": {},
+      "expect": {
+        "language": "python"
+      }
+    }
+  ]
+}
