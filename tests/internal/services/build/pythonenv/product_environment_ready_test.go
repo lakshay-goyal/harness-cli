@@ -176,7 +176,7 @@ func TestCheckProductEnvironmentChecksTheDeployedPython(t *testing.T) {
 		t.Fatalf("ran %q, want only the short start", fixture.runner.CommandLines())
 	}
 	command := fixture.runner.Requests[0].Command
-	if packages := strings.Join(command[4:], " "); command[0] != "/home/me/own/bin/python" || packages != "crewai:crewai mcp:mcp.client.stdio" {
+	if packages := strings.Join(command[4:], " "); command[0] != "/home/me/own/bin/python" || packages != "crewai:crewai mcp:mcp.client.stdio --late=openai" {
 		t.Errorf("started %s with %q, want the packages without a version", command[0], packages)
 	}
 }
@@ -200,8 +200,8 @@ func TestCheckProductEnvironmentStartsThePythonQuietly(t *testing.T) {
 	if !strings.Contains(environment, "CREWAI_DISABLE_TELEMETRY=true") || !strings.Contains(environment, "exports/crewai/.crewai") || strings.Contains(environment, "PYTHONPATH") {
 		t.Errorf("environment = %q, want no telemetry, storage in the project and no PYTHONPATH", environment)
 	}
-	if strings.Join(start.Command[4:], " ") != "crewai==1.15.52:crewai mcp==1.30.0:mcp.client.stdio" {
-		t.Errorf("packages = %q, want each pinned version and its module", start.Command[4:])
+	if strings.Join(start.Command[4:], " ") != "crewai==1.15.52:crewai mcp==1.30.0:mcp.client.stdio --late=openai" {
+		t.Errorf("packages = %q, want each pinned version and its module, and what the AI step loads late", start.Command[4:])
 	}
 }
 

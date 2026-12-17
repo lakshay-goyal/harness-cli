@@ -257,12 +257,41 @@ func (store *LocalFileStore) fullPath(relativePath string) string {
 	return filepath.Join(store.rootDirectory, relativePath)
 }
 
-// DeleteFolder removes a folder with everything in it. os.RemoveAll removes a link and never follows it.
+// DeleteFolder removes a folder with everything in it. os.RemoveAll removes a link and never follows it. A folder that
+// lies outside the store because one above it is a link is never touched.
 func (store *LocalFileStore) DeleteFolder(relativeDirectory string) error {
 	if !isFolderBelowRoot(relativeDirectory) {
 		return ErrNotInsideStore
 	}
-	return os.RemoveAll(store.fullPath(relativeDirectory))
+	folderPath := store.fullPath(relativeDirectory)
+	isInside, err := store.isReallyInside(filepath.Dir(folderPath))
+	if errors.Is(err, fs.ErrNotExist) {
+		return nil // nothing to delete
+	}
+	if err != nil {
+		return err
+	}
+	if !isInside {
+		return ErrNotInsideStore
+	}
+	return os.RemoveAll(folderPath)
+}
+
+// isReallyInside reports whether a folder is still the root folder or below it when every link is followed.
+func (store *LocalFileStore) isReallyInside(directory string) (bool, error) {
+	realRoot, err := filepath.EvalSymlinks(store.rootDirectory)
+	if err != nil {
+		return false, err
+	}
+	realDirectory, err := filepath.EvalSymlinks(directory)
+	if err != nil {
+		return false, err
+	}
+	pathFromRoot, err := filepath.Rel(realRoot, realDirectory)
+	if err != nil {
+		return false, err
+	}
+	return filepath.IsLocal(pathFromRoot), nil
 }
 
 // isFolderBelowRoot is false for the root folder itself and for a path that leaves it.

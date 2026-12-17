@@ -53,6 +53,52 @@ func (e *ErrPythonInstallNotAllowed) Error() string {
 func (e *ErrPythonInstallNotAllowed) ExitCode() int     { return sharederrors.ExitCodeBlocked }
 func (e *ErrPythonInstallNotAllowed) ErrorCode() string { return "python_install_not_allowed" }
 
+// ErrPythonEnvironmentIsLink means the packages must be installed, and a folder on the way to them is a link. An install
+// empties its folder first, so Forge would delete files it does not own. Nothing was asked or changed.
+type ErrPythonEnvironmentIsLink struct {
+	Framework            string
+	EnvironmentDirectory string // for example exports/crewai/.venv
+	LinkPath             string // the folder that is a link: the environment or a folder above it
+	Reason               string // why an install is needed, for example "the install never finished"
+}
+
+// NewErrPythonEnvironmentIsLink creates an ErrPythonEnvironmentIsLink.
+func NewErrPythonEnvironmentIsLink(framework string, environmentDirectory string, linkPath string, reason string) error {
+	return &ErrPythonEnvironmentIsLink{Framework: framework, EnvironmentDirectory: environmentDirectory, LinkPath: linkPath, Reason: reason}
+}
+
+func (e *ErrPythonEnvironmentIsLink) Error() string {
+	return fmt.Sprintf("the Python packages of %s must be installed into %s (%s), but %s is a link, and Forge never empties or writes "+
+		"a folder through a link, so nothing was changed. Remove the link, not the folder it points to, or put a real folder in its place, "+
+		"then start the same command again", e.Framework, e.EnvironmentDirectory, printableCompileText(e.Reason), e.LinkPath)
+}
+
+func (e *ErrPythonEnvironmentIsLink) ExitCode() int     { return sharederrors.ExitCodeBlocked }
+func (e *ErrPythonEnvironmentIsLink) ErrorCode() string { return "python_environment_is_link" }
+
+// ErrPythonInstallRunning means another Forge installs Python packages into this project now.
+type ErrPythonInstallRunning struct {
+	Framework string
+	ProcessID int // the Forge that installs; 0 when it is not known
+}
+
+// NewErrPythonInstallRunning creates an ErrPythonInstallRunning.
+func NewErrPythonInstallRunning(framework string, processID int) error {
+	return &ErrPythonInstallRunning{Framework: framework, ProcessID: processID}
+}
+
+func (e *ErrPythonInstallRunning) Error() string {
+	holder := ""
+	if e.ProcessID > 0 {
+		holder = fmt.Sprintf(" (process %d)", e.ProcessID)
+	}
+	return fmt.Sprintf("Forge already installs Python packages into this project%s, so the install for %s did not start; try again when it ends",
+		holder, e.Framework)
+}
+
+func (e *ErrPythonInstallRunning) ExitCode() int     { return sharederrors.ExitCodeConflict }
+func (e *ErrPythonInstallRunning) ErrorCode() string { return "python_install_running" }
+
 // RecordedYesText is the exact way to record a yes to one question without a person to ask.
 func RecordedYesText(questionID string) string {
 	return fmt.Sprintf(`{"id":%q,"values":["yes"]} to "decisions" in .forge/config.json`, questionID)

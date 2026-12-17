@@ -34,13 +34,25 @@ Later parts of the same feature need packages too: the Agent SDK export, and the
   (exit 9) before the first model call. When `uv` can download one, research asks for the yes and goes on.
 - **The ready mark is written last.** `.venv/forge-ready.txt` lists the installed pins. It is removed before an
   install starts, so a failed or interrupted install is made again by the next build.
+- **Never through a link.** An install empties the environment folder first. When `.venv`, the framework folder or
+  `exports` is a link, that folder is not ours: one that is ready is used as it is, one that would need an install is
+  refused (`python_environment_is_link`, exit 7) before any question, and nothing in it changes.
+- **One install at a time.** An install takes `.forge/python-install.lock`, which names its process. A second one stops at
+  once (`python_install_running`, exit 4). The lock of a killed install does not count: its process is gone.
 - **One answer to "can it run".** `ProductEnvironmentService.CheckProductEnvironment` starts the product's Python and
   imports the framework and the product's packages, without a network. It says ready, not ready with the reason, or not
   allowed yet. Build, load check, deploy, live runs, restores and repairs all ask it. Plain Python with packages follows
-  the same rule; plain Python without packages needs no environment and no question.
+  the same rule; plain Python without packages needs no environment and no question. With an AI step it also looks for
+  the packages that step imports only when it runs (`late_packages` in `versions.json`), and for everything they
+  require: it finds their files and does not import them, which would double the time.
+- **What only a notice needs never stops a live product.** When `mcp` serves only the notice of a failed run and is
+  missing, a deployed product runs with a warning that names the repair command. A new deploy still needs every package.
 - **The way back never installs.** A rollback, an abort or a failed update deploys the old version with the Python it
   had, also when that Python is broken now, and names `forge update --reinstall`, the one command that repairs it.
 - **An update asks first.** `forge update` gets the yes before live is touched; without one it changes nothing (exit 7).
+- **An update keeps the live Python.** Before it installs anything it saves the Python the live product uses now in
+  `deployment.json`, when an older Forge did not. A `.venv` without the ready mark is never chosen for a live product.
+  `forge update --abort` warns when the live version cannot run.
 - **What runs uses that environment.** The load check, live runs and scheduled runs start the environment's python
   without `PYTHONPATH` and `VIRTUAL_ENV`. `deployment.json` saves its path.
 
@@ -58,7 +70,8 @@ rule; the parts of feature 012 that own the helper and the Agent SDK product bui
 | Docker | the same everywhere | too heavy for a local schedule; many users do not have it |
 
 ## Consequences
-- Every live run starts Python once more for the check, about 2 to 3 seconds for CrewAI.
+- Every live run starts Python once more for the check, about 2 to 3 seconds for CrewAI. Finding the packages of an AI
+  step is about 0.1 to 0.2 seconds of it.
 - A product that says "load check passed" has its pinned framework installed and imported. Anything else says "built, not run".
 - Packages run code while they install. The installer therefore gets an allowlisted environment without API keys.
   It does reach the network, through the user's own proxy and index settings.
@@ -66,4 +79,6 @@ rule; the parts of feature 012 that own the helper and the Agent SDK product bui
 - An environment is not changed while a canary or live deployment runs from it. Undeploy first.
 - `mcp` is pinned at 1.30.0, not at the newest 2.x, because CrewAI 1.15.52 needs `mcp<2`. New pins must be checked
   together: every framework with `mcp`, on Python 3.12.
+- When the CrewAI pin changes, check again what its AI step imports late: take each package away in turn and start one.
+  LangGraph 1.3.4 imports nothing late.
 - When the pins change, the next build makes an existing environment again.

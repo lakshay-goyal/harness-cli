@@ -113,6 +113,9 @@ const (
 	deployRepairPythonStep        = "run forge update --reinstall, which installs its Python packages again"
 	deployPythonNotCheckedReason  = "nobody checked its Python environment"
 	deployRestoredWarningFormat   = "the version that ran before is deployed again, but its Python environment is not ready (%s), so its runs fail. To repair it, " + deployRepairPythonStep
+	deployLiveWarningFormat       = "the live version cannot run now (%s), so its runs fail. To repair it, " + deployRepairPythonStep
+	deployNoticeWarningFormat     = "%s. To repair it, " + deployRepairPythonStep
+	deployKeepPythonLockID        = "saving-the-live-python" // holds the run lock for the moment the path is saved
 	liveRunRandomSourceProgram    = "random source"
 	liveRunRandomSourceReason     = "cannot read random bytes for a run id"
 )
@@ -190,6 +193,8 @@ type liveRun struct {
 	secrets buildmodels.SecretEnvironment
 	// pythonPath is the python this run starts, checked right before the run; "" for a product that runs on node.
 	pythonPath string
+	// warning says what does not work although the run can start: the notice of a failed run.
+	warning string
 }
 
 // liveRunResult is how a run (or one node attempt) ended, as written into the index.
@@ -249,24 +254,86 @@ func (service *deployService) RestoreDeployment(ctx context.Context, request typ
 	}
 
 	// 3. Say when that Python cannot run it, and how to repair it.
-	return types.RestoredDeployment{Deployment: deployment, Warning: service.restoreWarning(ctx, deployment)}, nil
+	warning := service.pythonWarning(ctx, deployment.Framework, deployment.PythonPath, deployRestoredWarningFormat)
+	return types.RestoredDeployment{Deployment: deployment, Warning: warning}, nil
 }
 
-// restoreWarning is "" when the restored version can run. Else it says why not and which one command repairs it.
-func (service *deployService) restoreWarning(ctx context.Context, deployment *deploymodels.Deployment) string {
-	if !intake.IsPythonFamilyFramework(deployment.Framework) {
+// KeepDeployedPython finds the Python the deployed product uses now and saves it, so nothing that is installed later can
+// change it.
+func (service *deployService) KeepDeployedPython(ctx context.Context) (string, error) {
+	// 1. A product that runs on node has no Python, and a deployment of today has it saved.
+	deployment, err := service.loadActiveDeployment()
+	if err != nil {
+		return "", err
+	}
+	if deployment.PythonPath != "" || !intake.IsPythonFamilyFramework(deployment.Framework) {
+		return deployment.PythonPath, nil
+	}
+
+	// 2. Only a Python that can run the product is worth keeping.
+	pythonPath := service.pythonOfDeployment(deployment.Framework, "")
+	environment, err := service.checkProductEnvironment(ctx, types.ProductEnvironmentRequest{Framework: deployment.Framework, DeployedPython: pythonPath})
+	if ctx.Err() != nil {
+		return "", ctx.Err()
+	}
+	if err != nil || environment.Status != types.ProductEnvironmentReady {
+		service.logger.Warn("the deployed product has no Python that works, so none was saved", "framework", deployment.Framework, "reason", environment.Reason, "error", err)
+		return "", nil
+	}
+
+	// 3. Save it. A run that holds the lock saves the deployment itself when it ends, so then the caller keeps the path.
+	heldLock, busyReason, err := service.takeRunLock(liveRun{runID: deployKeepPythonLockID}, true)
+	if err != nil {
+		return "", err
+	}
+	if busyReason != "" {
+		service.logger.Info("a run is going on, so the live Python was not saved in the deployment", "python", pythonPath)
+		return pythonPath, nil
+	}
+	defer service.releaseRunLock(heldLock)
+	deployment, err = service.loadActiveDeployment()
+	if err != nil {
+		return "", err
+	}
+	deployment.PythonPath = pythonPath
+	return pythonPath, service.saveDeployment(deployment)
+}
+
+// DeployedProductWarning is "" when the deployed product can run. Nothing deployed needs no warning.
+func (service *deployService) DeployedProductWarning(ctx context.Context) string {
+	deployment, err := service.loadActiveDeployment()
+	if err != nil {
+		service.logger.Warn("could not check the deployed product", "error", err)
 		return ""
 	}
-	environment, err := service.checkProductEnvironment(ctx, types.ProductEnvironmentRequest{Framework: deployment.Framework, DeployedPython: deployment.PythonPath})
+	pythonPath := service.pythonOfDeployment(deployment.Framework, deployment.PythonPath)
+	return service.pythonWarning(ctx, deployment.Framework, pythonPath, deployLiveWarningFormat)
+}
+
+// pythonWarning is "" when the product works with that Python. Else it says why not, in the given sentence, and which one
+// command repairs it.
+func (service *deployService) pythonWarning(ctx context.Context, framework string, pythonPath string, format string) string {
+	if !intake.IsPythonFamilyFramework(framework) {
+		return ""
+	}
+	environment, err := service.checkProductEnvironment(ctx, types.ProductEnvironmentRequest{Framework: framework, DeployedPython: pythonPath})
+	if err == nil && environment.Status == types.ProductEnvironmentReady {
+		return noticeWarning(environment)
+	}
 	reason := environment.Reason
 	if err != nil {
 		reason = err.Error()
 	}
-	if err == nil && environment.Status == types.ProductEnvironmentReady {
+	service.logger.Warn("the deployed version cannot run", "framework", framework, "python", pythonPath, "reason", reason)
+	return fmt.Sprintf(format, reason)
+}
+
+// noticeWarning is what does not work of a product that can run, with the one command that repairs it.
+func noticeWarning(environment types.ProductEnvironment) string {
+	if environment.Warning == "" {
 		return ""
 	}
-	service.logger.Warn("the restored version cannot run", "framework", deployment.Framework, "python", deployment.PythonPath, "reason", reason)
-	return fmt.Sprintf(deployRestoredWarningFormat, reason)
+	return fmt.Sprintf(deployNoticeWarningFormat, environment.Warning)
 }
 
 // deployProduct installs a product in the local scheduler: the one the spec is for, or the version to restore.
@@ -574,7 +641,10 @@ func (service *deployService) refusePythonThatIsNotReady(ctx context.Context, de
 		return ctx.Err()
 	}
 	if err == nil && environment.Status == types.ProductEnvironmentReady {
-		run.pythonPath = environment.PythonPath
+		run.pythonPath, run.warning = environment.PythonPath, noticeWarning(environment)
+		if run.warning != "" {
+			service.logger.Warn("the run starts, but not everything of it works", "run_id", run.runID, "reason", environment.Warning)
+		}
 		return nil
 	}
 	reason := environment.Reason
@@ -782,13 +852,14 @@ func (service *deployService) checkProductEnvironment(ctx context.Context, reque
 }
 
 // pythonOfDeployment is the python a deployed version runs with: the saved one. A record from before it was saved uses
-// the product's own environment when there is one, else FORGE_PYTHON_COMMAND, else it stays "".
+// the product's own environment when its install finished, else FORGE_PYTHON_COMMAND, else it stays "". An update installs
+// into that environment while the old version runs, so one that is not finished never counts.
 func (service *deployService) pythonOfDeployment(framework string, savedPython string) string {
 	if savedPython != "" {
 		return savedPython
 	}
 	environmentProgram := compiletarget.PythonEnvironmentProgramOf(framework)
-	hasEnvironment, err := service.projectFileStore.FileExists(environmentProgram)
+	hasEnvironment, err := service.projectFileStore.FileExists(compiletarget.PythonReadyMarkOf(framework))
 	if err != nil {
 		service.logger.Warn("could not look for the product's Python environment", "framework", framework, "error", err)
 	}
@@ -1523,6 +1594,7 @@ func liveRunOutcomeOf(deployment *deploymodels.Deployment, run liveRun, result l
 		DeploymentStatus:   deployment.Status,
 		GoodCanaryRuns:     deployment.GoodCanaryRuns,
 		CanaryRunsRequired: deployment.CanaryRunsRequired,
+		Warning:            run.warning,
 	}
 }
 

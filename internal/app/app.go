@@ -859,6 +859,9 @@ func addIntakeInterviewer(application *App, builtRepositories RepositorySet, pro
 	}, types.IntakeSettings{WorkingDirectory: projectDirectory}, application.Logger, application.CurrentTime)
 }
 
+// pythonInstallLockFile is the lock of an install, in the Forge folder. It is not inside .venv, which an install empties.
+const pythonInstallLockFile = "python-install.lock"
+
 // addPythonServices loads the Python settings and builds the finder and the installer of a product's Python. It runs
 // before research, which refuses to start when the chosen framework has no Python.
 func addPythonServices(application *App, builtRepositories RepositorySet) error {
@@ -867,6 +870,10 @@ func addPythonServices(application *App, builtRepositories RepositorySet) error 
 		return sharederrors.NewErrBuildingApplication(config.PythonCommandEnvName, err)
 	}
 	application.PythonConfig = pythonConfig
+	forgeDirectory, err := absoluteForgeDirectory(application.Config)
+	if err != nil {
+		return err
+	}
 	projectStore := projectStoreWithFullPaths(application)
 	application.PythonFinder = build.NewPythonFinder(types.PythonFinderDependencies{
 		ProcessRunner: application.ProcessRunner, ProjectStore: projectStore,
@@ -878,6 +885,8 @@ func addPythonServices(application *App, builtRepositories RepositorySet) error 
 		SpecService: application.SpecService, IntentService: application.IntentService,
 		EventSink: installNoticeSink(application), CurrentTime: application.CurrentTime,
 		DeploymentRepository: builtRepositories.deploymentRepository, Logger: application.Logger,
+		InstallLock:      deployadapters.NewFileRunLock(filepath.Join(forgeDirectory, pythonInstallLockFile)),
+		IsProcessRunning: processadapters.IsProcessRunning,
 	})
 	return nil
 }
@@ -1243,6 +1252,16 @@ func (service UnavailableDeployService) Deploy(ctx context.Context, target strin
 func (service UnavailableDeployService) RestoreDeployment(ctx context.Context,
 	request types.RestoreDeploymentRequest) (types.RestoredDeployment, error) {
 	return types.RestoredDeployment{}, service.Reason
+}
+
+// KeepDeployedPython returns the settings error.
+func (service UnavailableDeployService) KeepDeployedPython(ctx context.Context) (string, error) {
+	return "", service.Reason
+}
+
+// DeployedProductWarning says that the settings are wrong.
+func (service UnavailableDeployService) DeployedProductWarning(ctx context.Context) string {
+	return service.Reason.Error()
 }
 
 // Undeploy returns the settings error.

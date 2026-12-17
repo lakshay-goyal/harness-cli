@@ -175,3 +175,65 @@ func TestReinstallDuringTheFirstCanaryWithAReadyPythonSaysNoLiveVersion(t *testi
 		t.Errorf("err = %v after %d repairs, want ErrNoLiveVersion", err, len(kit.environment.RepairPrompters))
 	}
 }
+
+// N2: the Python the live version uses now is saved before anything is installed, and the way back uses it.
+func TestUpdateKeepsTheLivePythonBeforeTheInstall(t *testing.T) {
+	kit := newUpdateTestKit(t)
+	updateTestSetDeployedPython(t, kit, "crewai", "")
+	kit.deployService.keptPython = "/outside/python"
+	callsBeforeInstall := []string{}
+	kit.environment.OnRepair = func() { callsBeforeInstall = append(callsBeforeInstall, kit.callOrder...) }
+	kit.runUpdateToCanary(t)
+
+	if len(callsBeforeInstall) == 0 || callsBeforeInstall[0] != "KeepDeployedPython" {
+		t.Errorf("calls before the install = %v, want the Python kept first", callsBeforeInstall)
+	}
+	if _, err := kit.service(t).AbortUpdate(kit.ctx); err != nil {
+		t.Fatal(err)
+	}
+	if len(kit.deployService.restoreRequests) != 1 || kit.deployService.restoreRequests[0].PythonPath != "/outside/python" {
+		t.Errorf("restored %+v, want the kept Python", kit.deployService.restoreRequests)
+	}
+}
+
+// N2: without the saved Python the update does not start.
+func TestUpdateStopsWhenTheLivePythonCannotBeSaved(t *testing.T) {
+	kit := newPythonUpdateTestKit(t)
+	kit.deployService.keepError = errors.New("disk is gone")
+
+	_, err := kit.runUpdate(t, types.UpdateRequest{Change: "Post twice a day"})
+
+	if !errors.Is(err, kit.deployService.keepError) || len(kit.environment.RepairPrompters) != 0 || len(kit.core.requests) != 0 {
+		t.Errorf("err = %v after %d installs, want the update stopped first", err, len(kit.environment.RepairPrompters))
+	}
+	kit.assertNothingWritten(t)
+}
+
+// N2: an update that was stopped before it touched live leaves the old version deployed. --abort says when it cannot run.
+func TestAbortBeforeTheCanaryWarnsWhenLiveCannotRun(t *testing.T) {
+	kit := newPythonUpdateTestKit(t)
+	kit.seedRecordWithWorkspaces(t, monitormodels.UpdateStatusPreparing)
+	kit.deployService.liveWarning = "the live version cannot run now"
+
+	result, err := kit.service(t).AbortUpdate(kit.ctx)
+
+	if err != nil || result.Status != monitormodels.UpdateStatusAborted || result.Warning != "the live version cannot run now" {
+		t.Errorf("result = %+v, err = %v; want it aborted with the warning", result, err)
+	}
+	if len(kit.deployService.restoreRequests) != 0 {
+		t.Errorf("restored %+v, want live left alone", kit.deployService.restoreRequests)
+	}
+}
+
+// N3: --reinstall also repairs a Python that runs the product but cannot send the notice of a failed run.
+func TestReinstallRepairsAPythonThatCannotSendTheNotice(t *testing.T) {
+	kit := newPythonUpdateTestKit(t)
+	kit.environment.Checked = types.ProductEnvironment{Status: types.ProductEnvironmentReady, Warning: "mcp is not installed"}
+	kit.environment.Repaired = types.ProductEnvironment{Status: types.ProductEnvironmentReady, PythonPath: updateTestPythonPath}
+
+	result, err := kit.service(t).ReinstallLiveVersion(kit.ctx, kit.prompter)
+
+	if err != nil || result.Status != monitormodels.UpdateStatusRepaired || len(kit.environment.RepairPrompters) != 1 {
+		t.Errorf("result = %+v, err = %v; want repaired", result, err)
+	}
+}

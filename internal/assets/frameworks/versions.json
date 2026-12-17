@@ -2,7 +2,7 @@
   "schema_version": 1,
   "frameworks": {
     "python":    { "package": "", "version": "", "python_min": "3.11", "python_below": "" },
-    "crewai":    { "package": "crewai", "module": "crewai", "install_megabytes": 570, "version": "1.15.52", "python_min": "3.11", "python_below": "3.14" },
+    "crewai":    { "package": "crewai", "module": "crewai", "late_packages": ["openai"], "install_megabytes": 570, "version": "1.15.52", "python_min": "3.11", "python_below": "3.14" },
     "langgraph": { "package": "langgraph", "module": "langgraph.graph", "install_megabytes": 55, "version": "1.3.4", "python_min": "3.11", "python_below": "3.14" },
     "mcp":       { "package": "mcp", "module": "mcp.client.stdio", "install_megabytes": 40, "version": "1.30.0", "python_min": "3.11", "python_below": "" },
     "agent-sdk": { "package": "@anthropic-ai/claude-agent-sdk", "version": "0.3.332", "node_min": "22.18.0" },

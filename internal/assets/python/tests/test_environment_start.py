@@ -1,5 +1,6 @@
 """The short real start: it says yes only when every package has its version and imports, and it never opens the network."""
 
+import shutil
 import subprocess
 import venv
 from pathlib import Path
@@ -16,12 +17,14 @@ def environment(tmp_path):
     venv.create(directory, with_pip=False, symlinks=True)
     site_packages = next(directory.glob("lib/python*/site-packages"), directory / "Lib" / "site-packages")
 
-    def add_package(name, version, code):
+    def add_package(name, version, code, requires=()):
         (site_packages / name).mkdir()
         (site_packages / name / "__init__.py").write_text(code, encoding="utf-8")
         information = site_packages / f"{name}-{version}.dist-info"
         information.mkdir()
-        (information / "METADATA").write_text(f"Metadata-Version: 2.1\nName: {name}\nVersion: {version}\n", encoding="utf-8")
+        requirements = "".join(f"Requires-Dist: {requirement}\n" for requirement in requires)
+        (information / "METADATA").write_text(f"Metadata-Version: 2.1\nName: {name}\nVersion: {version}\n{requirements}", encoding="utf-8")
+        (information / "RECORD").write_text(f"{name}/__init__.py,,\n", encoding="utf-8")
 
     program = next(path for path in (directory / "bin" / "python", directory / "Scripts" / "python.exe") if path.exists())
     return program, add_package
@@ -71,3 +74,37 @@ def test_a_thread_of_a_package_does_not_keep_the_start_running(environment):
     add_package("demo", "1.2.3", "import threading, time\nthreading.Thread(target=time.sleep, args=(600,)).start()\n")
 
     assert start(program, "demo==1.2.3:demo")[0] == 0
+
+
+def test_a_late_package_is_looked_up_with_everything_it_requires_and_never_imported(environment):
+    program, add_package = environment
+    add_package("client", "2.0", "raise RuntimeError('imported')", requires=["wire<2,>=1", "extra-part>=1; extra == 'more'", "old-python; python_version < '3'"])
+    add_package("wire", "1.5", "")
+
+    assert start(program, "--late=client")[0] == 0
+
+    for folder in program.parent.parent.glob("**/site-packages/wire-1.5.dist-info"):
+        shutil.rmtree(folder)
+    exit_code, _, errors = start(program, "--late=client")
+    assert (exit_code, errors[-1]) == (3, "wire is not installed, and an AI step needs it")
+
+
+def test_a_late_package_without_its_files_is_not_ready(environment):
+    program, add_package = environment
+    add_package("client", "2.0", "")
+    for module in program.parent.parent.glob("**/site-packages/client/__init__.py"):
+        module.unlink()
+
+    exit_code, _, errors = start(program, "--late=client")
+
+    assert (exit_code, errors[-1]) == (3, "client is not complete, and an AI step needs it")
+
+
+def test_a_package_that_only_a_notice_needs_is_said_and_does_not_fail(environment):
+    program, add_package = environment
+    add_package("demo", "1.2.3", "")
+
+    exit_code, output, errors = start(program, "demo:demo", "--notice=mcp:mcp.client.stdio", "--notice=demo:demo")
+
+    assert (exit_code, errors) == (0, [])
+    assert output.splitlines()[1:] == ["notice: mcp is not installed"]

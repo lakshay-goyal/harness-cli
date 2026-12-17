@@ -42,13 +42,15 @@ func (finder *fakePythonFinder) FindPythonFor(ctx context.Context, framework str
 type environmentFixture struct {
 	runner        *testutil.FakeProcessRunner
 	finder        *fakePythonFinder
-	projectStore  *storage.MemoryFileStore
+	projectStore  types.FileStore
 	forgeStore    *storage.MemoryFileStore
 	failInstall   bool
 	brokenVersion bool   // the environment's python exists but does not start
 	startProblem  string // what the short start says about a package; "" = every package loads
 	noticeSink    types.EventSink
 
+	installLock      types.RunLock
+	isProcessRunning func(processID int) bool
 	progressInterval time.Duration // 0 = the real one
 	createdCounter   int
 }
@@ -140,6 +142,8 @@ func (fixture *environmentFixture) service() types.ProductEnvironmentService {
 		EventSink:     fixture.noticeSink,
 		CurrentTime:   testutil.FixedClock(),
 
+		InstallLock:      fixture.installLock,
+		IsProcessRunning: fixture.isProcessRunning,
 		ProgressInterval: fixture.progressInterval,
 	})
 }
