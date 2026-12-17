@@ -187,20 +187,22 @@ func TestCheckSpecReportsEveryProblemOfTheTypeScriptTargetInAFixedOrder(t *testi
 }
 
 // T2: the same for the Agent SDK target.
-func TestCheckSpecReportsEveryProblemOfTheAgentSDKTargetInAFixedOrder(t *testing.T) {
+func TestCheckSpecReportsTheAgentSDKTargetProblemsInAFixedOrder(t *testing.T) {
 	spec := newAgentSDKJobSearchSpec()
-	spec.Nodes[1].Uses = "mcp:job-feed/list_postings"
-	spec.Nodes[1].Retry = &designmodels.RetryPolicy{On: []string{"timeout"}, Max: 2}
-	spec.Nodes[1].OnFail = "stop"
+	spec.Edges = [][2]string{{"daily", "ghost"}}
+	spec.Nodes[1].In = map[string]string{"fired_at": "ghost.out"}
 	target := oneCheckAllTargets(t)[intakemodels.FrameworkAgentSDK]
 
 	problems := target.CheckSpec(spec, agentSDKJobSearchIntent())
 
-	if !reflect.DeepEqual(oneCheckPaths(problems), []string{"nodes[1].uses", "nodes[1].retry", "nodes[1].on_fail"}) {
-		t.Fatalf("expected three problems in field order, got %+v", problems)
+	if len(problems) == 0 || problems[0].Path != "edges[0][1]" || !strings.Contains(problems[0].Message, "ghost") {
+		t.Fatalf("expected the unknown edge problem, got %+v", problems)
 	}
 	if !reflect.DeepEqual(problems, target.CheckSpec(spec, agentSDKJobSearchIntent())) {
 		t.Errorf("a second call must give the same problems in the same order")
+	}
+	if oneCheckCompiles(target, spec) == nil {
+		t.Error("expected Compile to refuse the same problems")
 	}
 }
 
@@ -261,8 +263,8 @@ func TestCheckSpecRefusesABadOnFailForEveryTargetThatRefusesIt(t *testing.T) {
 	}
 }
 
-// T4: the Agent SDK target refuses two agents and an approval step before a build.
-func TestCheckSpecRefusesTwoAgentsAndAnApprovalForTheAgentSDKTarget(t *testing.T) {
+// T4 (slice 22): the single-agent-only refusals are gone; two agents and an approval compile on the Node engine.
+func TestAgentSDKTargetAcceptsTwoAgentsAndAnApprovalOnTheNodeEngine(t *testing.T) {
 	twoAgents := newAgentSDKJobSearchSpec()
 	secondAgent := twoAgents.Nodes[1]
 	secondAgent.ID = "find_more_jobs"
@@ -274,13 +276,11 @@ func TestCheckSpecRefusesTwoAgentsAndAnApprovalForTheAgentSDKTarget(t *testing.T
 	target := oneCheckAllTargets(t)[intakemodels.FrameworkAgentSDK]
 
 	for name, spec := range map[string]*designmodels.WorkflowSpec{"two agents": twoAgents, "an approval": withApproval} {
-		problems := target.CheckSpec(spec, agentSDKJobSearchIntent())
-
-		if len(problems) == 0 {
-			t.Errorf("%s: expected CheckSpec to refuse the spec", name)
+		if problems := target.CheckSpec(spec, agentSDKJobSearchIntent()); len(problems) != 0 {
+			t.Errorf("%s: expected CheckSpec to accept the spec, got %+v", name, problems)
 		}
-		if oneCheckCompiles(target, spec) == nil {
-			t.Errorf("%s: expected Compile to refuse the spec too", name)
+		if err := oneCheckCompiles(target, spec); err != nil {
+			t.Errorf("%s: expected Compile to accept the spec, got %v", name, err)
 		}
 	}
 }
@@ -563,7 +563,7 @@ func TestEveryTargetRefusesAnOnFailTextWithoutAKnownForm(t *testing.T) {
 	}
 }
 
-// 012 slice 8, round 2: the agent-sdk target refuses the text on the trigger node too.
+// 012 slice 8, round 2: the agent-sdk target refuses free text on the trigger node too; stop stays accepted.
 func TestAgentSDKRefusesAnOnFailTextOnTheTrigger(t *testing.T) {
 	target := oneCheckAllTargets(t)[intakemodels.FrameworkAgentSDK]
 	for onFail, expectedPaths := range map[string][]string{"tell the owner": {"nodes[0].on_fail"}, "stop": {}, "": {}} {

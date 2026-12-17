@@ -73,26 +73,12 @@ func findUnsupportedParts(spec *designmodels.WorkflowSpec, intent *intakemodels.
 	_, timeoutError := AgentTimeoutMilliseconds(agentNode)
 	parts = definitions.AppendRefusal(parts, agentPath+".timeout", timeoutError)
 	parts = append(parts, findUnsupportedInputParts(agentNode, agentPath, triggerNodeIdentifier)...)
-	// 4. The trigger node: its on_fail must have a known form. A route on the trigger or agent step is a warning
-	// naming the step, because the Agent SDK engine does not wire routes yet (slice 14a, D45, D117).
+	// 4. The trigger node: its on_fail must have a known form. The Agent SDK engine wires stop and route on every
+	// step (slice 22), so a route is accepted here like on the shared Node engine.
 	for nodeIndex, node := range spec.Nodes {
 		if node.Kind == designmodels.NodeKindTrigger {
 			parts = definitions.AppendNewRefusal(parts, spec, definitions.NodePath(nodeIndex)+".on_fail", definitions.CheckOnFailForm(node))
-			if isRouteOnFail(node.OnFail) {
-				parts = append(parts, types.UnsupportedSpecPart{
-					Path:    definitions.NodePath(nodeIndex) + ".on_fail",
-					Refusal: builderrors.NewErrCompileSpecUnsupported(node.ID, "on_fail", agentRouteWarningText(node)),
-					Warning: true,
-				})
-			}
 		}
-	}
-	if _, isRoute := definitions.OnFailRouteTarget(strings.TrimSpace(agentNode.OnFail)); isRoute {
-		parts = append(parts, types.UnsupportedSpecPart{
-			Path:    agentPath + ".on_fail",
-			Refusal: builderrors.NewErrCompileSpecUnsupported(agentNode.ID, "on_fail", agentRouteWarningText(agentNode)),
-			Warning: true,
-		})
 	}
 	// 5. A schedule or poll trigger needs a time zone.
 	_, triggerError := AgentTrigger(spec, intent)
@@ -189,7 +175,7 @@ func findUnmappableFieldParts(node designmodels.SpecNode, nodePath string) []typ
 		{"replay", strings.TrimSpace(node.Replay) != ""},
 		{"human", node.Human != nil},
 		{"rules", len(node.Rules) > 0},
-		// A route on the agent step is only a warning (slice 14a, D117), so it is not an unmappable field here.
+		// on_fail is compiled on the shared Node engine, so route and stop are valid here (slice 22).
 		{"on_fail", strings.TrimSpace(node.OnFail) != "" && !isRouteOnFail(node.OnFail)},
 	}
 	parts := []types.UnsupportedSpecPart{}
@@ -206,11 +192,6 @@ func findUnmappableFieldParts(node designmodels.SpecNode, nodePath string) []typ
 func isRouteOnFail(onFail string) bool {
 	_, isRoute := definitions.OnFailRouteTarget(strings.TrimSpace(onFail))
 	return isRoute
-}
-
-// agentRouteWarningText names the step whose route the Agent SDK engine does not wire yet.
-func agentRouteWarningText(node designmodels.SpecNode) string {
-	return `node "` + node.ID + `" (` + node.Kind + "): on_fail route is not wired in agent-sdk yet"
 }
 
 // findUnsupportedToolParts lists every tool with a wrong name or listed twice, then a file-changing tool without

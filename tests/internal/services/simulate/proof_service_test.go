@@ -42,6 +42,11 @@ func proofTestSpec() *designmodels.WorkflowSpec {
 func proofPassingOutcome(scenario simulate.ProofScenario, framework string) simulate.ProofOutcome {
 	run := simulate.ProofRunOutcome{Status: "succeeded", NodesRun: 2, NodesSkipped: 0, Outputs: map[string]any{"fetch_news": map[string]any{"title": simulate.ProofSampleNewsTitle}}}
 	outcome := simulate.ProofOutcome{Status: "succeeded", Framework: framework, FrameworkSteps: 1}
+	if framework == "agent-sdk" {
+		outcome.AgentProofChecked = true
+		outcome.AgentToolsOnlyAllowed = true
+		outcome.AgentStoppedAtLimit = true
+	}
 	switch scenario.ID {
 	case "full_run":
 		outcome.Runs = []simulate.ProofRunOutcome{run}
@@ -228,7 +233,7 @@ func TestProofRejectsAWrongFrameworkOrZeroFrameworkSteps(t *testing.T) {
 				t.Fatalf("expected the proof sheet to fail, got %+v", sheet)
 			}
 			for _, row := range sheet.Rows {
-				if row.ID != verifymodels.ProofRowRealEmail && row.Status != verifymodels.ProofStatusFailed {
+				if row.ID != verifymodels.ProofRowRealEmail && row.ID != verifymodels.ProofRowAgentSDKTools && row.Status != verifymodels.ProofStatusFailed {
 					t.Errorf("row %s should fail, got %+v", row.ID, row)
 				}
 			}
@@ -250,7 +255,7 @@ func TestProofRunnerInfrastructureErrorIsNotDone(t *testing.T) {
 		if row.Status != verifymodels.ProofStatusNotDone {
 			t.Errorf("row %s must be not done, got %+v", row.ID, row)
 		}
-		if row.ID != verifymodels.ProofRowRealEmail && (!strings.Contains(row.Detail, "not done") || !strings.Contains(row.Detail, "node not found")) {
+		if row.ID != verifymodels.ProofRowRealEmail && row.ID != verifymodels.ProofRowAgentSDKTools && (!strings.Contains(row.Detail, "not done") || !strings.Contains(row.Detail, "node not found")) {
 			t.Errorf("row %s must carry the reason once, got %+v", row.ID, row)
 		}
 	}

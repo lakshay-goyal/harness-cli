@@ -27,6 +27,11 @@ func TestASimulationSaysConvertedNotTestedForEveryExportFramework(t *testing.T) 
 					t.Fatalf("could not write exports/python/main.py: %v", err)
 				}
 			}
+			if framework == intakemodels.FrameworkAgentSDK {
+				if err := fixture.projectStore.WriteFile("exports/agent-sdk/src/main.ts", []byte("// main\n")); err != nil {
+					t.Fatalf("could not write exports/agent-sdk/src/main.ts: %v", err)
+				}
+			}
 
 			_, runID, err := fixture.build().Simulate(context.Background(), simulationDefaultRequest())
 
@@ -35,7 +40,7 @@ func TestASimulationSaysConvertedNotTestedForEveryExportFramework(t *testing.T) 
 			}
 			notes := simulatemappers.ToSimulationDTO(fixture.savedRun(t, runID)).Notes
 			want := framework + ": converted, not tested"
-			if framework == intakemodels.FrameworkTypeScript || framework == intakemodels.FrameworkPython {
+			if framework == intakemodels.FrameworkTypeScript || framework == intakemodels.FrameworkPython || framework == intakemodels.FrameworkAgentSDK {
 				if strings.Contains(strings.Join(notes, "\n"), "converted, not tested") {
 					t.Errorf("notes = %q; %s is tested", notes, framework)
 				}

@@ -47,6 +47,7 @@ export interface NodeDefinition {
   on_fail?: string;
   rules?: string[];
   covers?: string[];
+  data_egress?: string[];
 }
 
 // ConnectorRegistry hands out connector clients by name. A missing one is WorkflowError connector_not_configured.

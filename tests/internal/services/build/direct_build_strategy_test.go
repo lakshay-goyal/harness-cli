@@ -274,7 +274,7 @@ func TestPythonStrategyStopsWhenAPartFailsItsSharedCases(t *testing.T) {
 
 // T4: unfinished frameworks keep today's path and say "converted, not tested", never "tested".
 func TestUnfinishedFrameworksAreLabelledConvertedNotTested(t *testing.T) {
-	for _, framework := range []string{"crewai", "langgraph", "n8n", "agent-sdk"} {
+	for _, framework := range []string{"crewai", "langgraph", "n8n"} {
 		t.Run(framework, func(t *testing.T) {
 			fixture := newBuildServiceFixture(t, buildServiceXPostingSpec())
 			fixture.intentService.intent.Target = &sharedmodels.ProductTarget{Framework: framework, Hosting: sharedmodels.HostingThisComputer}
