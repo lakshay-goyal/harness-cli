@@ -220,3 +220,85 @@ func TestResearchResumeContinuesTheSavedToolCount(t *testing.T) {
 		t.Errorf("expected the resumed facet to run")
 	}
 }
+
+// MINOR regression: a deep research resume seeds the shared web limiter from the saved progress, so five facets of
+// 8 web actions already used all 40 and the resumed facet gets none.
+func TestResearchDeepResumeSeedsTheSharedWebCap(t *testing.T) {
+	fixture := newResearchFacetTestFixture()
+	fake := &searchingFacetCore{failLastTurns: map[string]bool{}}
+	fixture.coreOverride = shared.NewToolLimitCoreAdapter(fake)
+	progress := researchFacetPendingProgress()
+	for index := range progress.Facets {
+		facet := progress.Facets[index].Facet
+		if facet == researchmodels.ClaimFacetPlatform {
+			progress.Facets[index].Status = researchmodels.FacetStatusRunning
+			progress.Facets[index].Attempts = 1
+			progress.Facets[index].RunID = "run-20261128T090000-ffffff"
+			continue
+		}
+		progress.Facets[index].Status = researchmodels.FacetStatusAppended
+		progress.Facets[index].RunID = "run-20261128T090000-00000" + string(rune('1'+index))
+		progress.Facets[index].WebCallsUsed = 8
+		progress.Facets[index].ToolCallsUsed = 8
+	}
+	researchFacetSeedProgress(t, fixture.memoryStore, progress)
+	intent := researchFacetSignedIntent()
+	intent.DeepResearch = true
+
+	claims, err := fixture.service().RunFacets(context.Background(), intent)
+
+	if err != nil {
+		t.Fatalf("expected the deep resume to succeed, got %v", err)
+	}
+	if fake.allowedWeb != 0 {
+		t.Errorf("expected no web actions allowed after 5 facets used the shared 40 cap, got %d", fake.allowedWeb)
+	}
+	if len(claims) != 1 {
+		t.Errorf("expected the resumed facet's last-turn answer saved, got %d claims", len(claims))
+	}
+}
+
+// MINOR regression: a resumed facet seeds every saved budget counter, including per-tool counts.
+func TestResearchResumeSeedsAllSavedBudgetCounters(t *testing.T) {
+	fixture := newResearchFacetTestFixture()
+	fake := &searchingFacetCore{failLastTurns: map[string]bool{}}
+	fixture.coreOverride = shared.NewToolLimitCoreAdapter(fake)
+	progress := researchFacetPendingProgress()
+	for index := range progress.Facets {
+		if progress.Facets[index].Facet == researchmodels.ClaimFacetPlatform {
+			progress.Facets[index].Status = researchmodels.FacetStatusRunning
+			progress.Facets[index].Attempts = 1
+			progress.Facets[index].RunID = "run-20261128T090000-ffffff"
+			progress.Facets[index].WebCallsUsed = 1
+			progress.Facets[index].ToolCallsUsed = 2
+			progress.Facets[index].ToolCallsRefused = 1
+			progress.Facets[index].ToolCallsRepeated = 1
+			progress.Facets[index].ToolCallsByTool = map[string]int{"WebFetch": 1, "WebSearch": 1}
+			continue
+		}
+		progress.Facets[index].Status = researchmodels.FacetStatusRunning
+	}
+	researchFacetSeedProgress(t, fixture.memoryStore, progress)
+
+	_, err := fixture.runFacets()
+	if err != nil {
+		t.Fatalf("expected the resume to succeed, got %v", err)
+	}
+	var resumedBudget *shared.ToolBudget
+	for _, request := range fake.requests {
+		if len(request.AllowedTools) == 0 || !strings.Contains(request.Prompt, "Research facet: "+researchmodels.ClaimFacetPlatform) {
+			continue
+		}
+		resumedBudget, _ = request.ToolBudget.(*shared.ToolBudget)
+	}
+	if resumedBudget == nil {
+		t.Fatalf("expected the resumed facet budget")
+	}
+	stats := resumedBudget.Stats()
+	if stats.Used < 3 || stats.TotalToolCalls < 3 || stats.WebCalls < 2 || stats.Repeated != 1 || stats.Refused < 2 {
+		t.Errorf("expected all saved counters restored and continued, got %+v", stats)
+	}
+	if stats.CallsByTool["WebFetch"] != 1 || stats.CallsByTool["WebSearch"] != 2 {
+		t.Errorf("expected the saved per-tool counts and the new search, got %+v", stats.CallsByTool)
+	}
+}

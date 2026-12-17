@@ -107,8 +107,8 @@ type facetRunResult struct {
 	FailureReason   string
 	stagedSaveError error
 	eventError      error // the first event of this facet's agent that could not be saved
-	webCallsUsed    int
-	toolCallsUsed   int
+	budgetState     shared.ToolBudgetState
+	hasBudgetState  bool
 }
 
 // facetEventSink hands every event of one facet's agent to the event log at once. It remembers the first failure,
@@ -429,7 +429,7 @@ func (service *researchFacetService) planFacetRuns(progress *researchmodels.Face
 	today := now.Format(ResearchDateLayout)
 	runs := []*FacetRun{}
 	finished := &finishedFacetCounter{total: len(progress.Facets), eventSink: service.eventSink}
-	sharedWeb := shared.NewResearchWebLimiter(len(progress.Facets), intent.DeepResearch)
+	sharedWeb := service.restoredSharedWebLimiter(progress, intent.DeepResearch)
 	for index := range progress.Facets {
 		record := &progress.Facets[index]
 		if !facetNeedsRun(record.Status) {
@@ -529,12 +529,16 @@ func facetObjective(facet string) string {
 	}
 }
 
-// restoredToolBudgetState reads the counts saved with a crashed attempt and any allowed tool calls already in the
-// event log, so a resumed facet does not start at zero.
+// restoredToolBudgetState reads every saved counter with a crashed attempt, and merges allowed tool calls that
+// are already in the event log, so a resumed facet continues its budget exactly where it stopped.
 func (service *researchFacetService) restoredToolBudgetState(record researchmodels.FacetRecord) shared.ToolBudgetState {
 	state := shared.ToolBudgetState{
-		Used: record.ToolCallsUsed, WebCalls: record.WebCallsUsed, TotalToolCalls: record.ToolCallsUsed,
-		CallsByTool: map[string]int{},
+		Used: record.ToolCallsUsed, Repeated: record.ToolCallsRepeated, Refused: record.ToolCallsRefused,
+		WebCalls: record.WebCallsUsed, TotalToolCalls: record.ToolCallsUsed,
+		CallsByTool: copyCountMap(record.ToolCallsByTool), LimitReached: record.ToolLimitReached,
+	}
+	if state.CallsByTool == nil {
+		state.CallsByTool = map[string]int{}
 	}
 	lister, canList := service.eventSink.(interface {
 		ListEvents(runID string) ([]types.Event, error)
@@ -546,17 +550,50 @@ func (service *researchFacetService) restoredToolBudgetState(record researchmode
 	if err != nil {
 		return state
 	}
+	mergeEventToolCounts(&state, events)
+	return state
+}
+
+// mergeEventToolCounts raises the restored counters to the allowed tool calls in the event log.
+func mergeEventToolCounts(state *shared.ToolBudgetState, events []types.Event) {
 	counts, webCalls, total := countAllowedToolCalls(events)
-	if total <= state.TotalToolCalls {
-		return state
+	for toolName, count := range counts {
+		if count > state.CallsByTool[toolName] {
+			state.CallsByTool[toolName] = count
+		}
+	}
+	if total > state.TotalToolCalls {
+		state.TotalToolCalls = total
+	}
+	if total > state.Used {
+		state.Used = total
 	}
 	if webCalls > state.WebCalls {
 		state.WebCalls = webCalls
 	}
-	state.Used = total
-	state.TotalToolCalls = total
-	state.CallsByTool = counts
-	return state
+}
+
+// restoredSharedWebLimiter saves the shared cap of this run with the web actions already used by every facet.
+func (service *researchFacetService) restoredSharedWebLimiter(progress *researchmodels.FacetProgress, deepResearch bool) *shared.WebCallLimiter {
+	limiter := shared.NewResearchWebLimiter(len(progress.Facets), deepResearch)
+	used := 0
+	for _, record := range progress.Facets {
+		used += service.restoredToolBudgetState(record).WebCalls
+	}
+	limiter.RestoreUsed(used)
+	return limiter
+}
+
+// copyCountMap copies a tool counter map, returning nil for nil.
+func copyCountMap(counts map[string]int) map[string]int {
+	if counts == nil {
+		return nil
+	}
+	copied := map[string]int{}
+	for toolName, count := range counts {
+		copied[toolName] = count
+	}
+	return copied
 }
 
 // countAllowedToolCalls counts the gate_decision allow events of tools, for restoring a resumed budget.
@@ -676,9 +713,8 @@ func (run *FacetRun) run(workerContext context.Context) error {
 		facetEventSink{eventSink: run.service.eventSink, result: &run.Result})
 	run.Result.agentResult = agentResult
 	if run.budget != nil {
-		stats := run.budget.Stats()
-		run.Result.webCallsUsed = stats.WebCalls
-		run.Result.toolCallsUsed = stats.TotalToolCalls
+		run.Result.budgetState = run.budget.Snapshot()
+		run.Result.hasBudgetState = true
 	}
 	output, failureCode, failureReason := checkFacetAnswer(run.Facet, agentResult, runError)
 	if failureCode != "" && workerContext.Err() == nil && run.budget != nil && (run.budget.LimitReached() || run.budget.LastTurnTaken()) {
@@ -839,9 +875,13 @@ func recordFacetRunResult(record *researchmodels.FacetRecord, result facetRunRes
 	record.CostUSD = result.agentResult.Usage.CostUSD
 	record.UnknownCostTokens = shared.UnknownCostTokensOf(result.agentResult.Usage)
 	record.CostQuality = shared.CostQualityOf(result.agentResult.Usage)
-	if result.webCallsUsed > 0 || result.toolCallsUsed > 0 {
-		record.WebCallsUsed = result.webCallsUsed
-		record.ToolCallsUsed = result.toolCallsUsed
+	if result.hasBudgetState {
+		record.WebCallsUsed = result.budgetState.WebCalls
+		record.ToolCallsUsed = result.budgetState.TotalToolCalls
+		record.ToolCallsRefused = result.budgetState.Refused
+		record.ToolCallsRepeated = result.budgetState.Repeated
+		record.ToolLimitReached = result.budgetState.LimitReached
+		record.ToolCallsByTool = copyCountMap(result.budgetState.CallsByTool)
 	}
 	if result.output != nil {
 		markFacetStaged(record, len(result.output.Claims))
