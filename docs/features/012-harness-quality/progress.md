@@ -48,3 +48,4 @@ Live spend running total: see the last line that says `live spend`.
 - 2026-12-17 · coordinator · slice 2a · red tests 2f255f44, decision D91, implementation started
 - 2026-12-17 · coordinator · slice 3 · merged (9d222068): make verify exit 0 at 739da9a7 (e2e 698 s, coverage 95.9 percent, 0 lint issues; 4 TypeScript sidecar cases NOT RUN without the SDK, as in the baseline); 11 ledger rows DONE, S06-085 stays TODO until the other parts of S06 are built
 - 2026-12-17 · coordinator · slice 1b · started again on slice 1's final commit 248da60f (S08-076, D66, D69, D78); live limit for this slice 0.05 USD
+- 2026-12-17 · coordinator · slice 1 · merged (85a32ca1): make verify exit 0 at 248da60f (e2e 706 s, coverage 95.9 percent, 0 lint issues; 7 TypeScript sidecar cases NOT RUN without the SDK, the same cases run with it); 126 new Go tests pass on the integration branch; 16 ledger rows DONE, S08-003, S08-007 and S08-076 wait for slice 1b

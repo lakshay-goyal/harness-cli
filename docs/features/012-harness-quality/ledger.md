@@ -728,19 +728,19 @@ Count: `docs/features/012-harness-quality/ledger_count.sh`
 | S07-094 | S07 done when | The demo build has 0 denied tool calls | 30 | TODO | |
 | S07-095 | S07 done when | At least 80 percent of failed steps in the bench are repaired without a person | 30 | TODO | |
 | S07-096 | S07 done when | No prompt is over its size limit | 30 | TODO | |
-| S08-001 | S08 section 1 step 1 | Fetch model prices from OpenRouter public list at login, refresh weekly, save id/input/output/cache prices with date in ~/.forge/cache/model_prices.json | 1 | TODO | |
-| S08-002 | S08 section 1 step 1 | The price request sends no project data | 1 | TODO | |
+| S08-001 | S08 section 1 step 1 | Fetch model prices from OpenRouter public list at login, refresh weekly, save id/input/output/cache prices with date in ~/.forge/cache/model_prices.json | 1 | DONE | tests/internal/services/shared/model_price_service_test.go TestRefreshModelPricesSavesTheListAndTheLookupFindsIt; tests/internal/services/shared/login_service_model_prices_test.go TestLoginRefreshesTheModelPricesAfterAnAcceptedKey; tests/internal/adapters/openrouteradapters/model_price_fetcher_test.go TestFetchModelPricesReadsPerMillionPricesAndSkipsUnusableEntries |
+| S08-002 | S08 section 1 step 1 | The price request sends no project data | 1 | DONE | tests/internal/adapters/openrouteradapters/model_price_fetcher_test.go TestFetchModelPricesSendsNoKeyAndNoProjectData |
 | S08-003 | S08 section 1 step 2 | Replace cost_usd in Go adapter: PriceUsage with the real model's price | 1 | TODO | |
-| S08-004 | S08 section 1 step 2 | Never use the SDK total_cost_usd figure for a non-Claude model | 1 | TODO | |
-| S08-005 | S08 section 1 step 2 | With no price save cost_usd null and cost_source unknown, never 0 | 1 | TODO | |
-| S08-006 | S08 section 1 step 3 | Compare Forge token counts with OpenRouter's record for test calls; check helper calls, web page reading, first turns, output retries; record finding in spec | 1 | TODO | |
+| S08-004 | S08 section 1 step 2 | Never use the SDK total_cost_usd figure for a non-Claude model | 1 | DONE | tests/internal/services/shared/run_cost_service_test.go TestPriceRunOfANonClaudeModelUsesItsOwnListPrice; tests/internal/adapters/coreadapters/sidecar_core_adapter_pricer_test.go TestRunReturnsThePricedUsage |
+| S08-005 | S08 section 1 step 2 | With no price save cost_usd null and cost_source unknown, never 0 | 1 | DONE | tests/internal/adapters/coreadapters/sidecar_core_adapter_pricer_test.go TestRunWritesNullForAnUnknownPrice; tests/internal/services/shared TestRunFinishedWithAnUnknownCostCountsTokensAndStoresNull |
+| S08-006 | S08 section 1 step 3 | Compare Forge token counts with OpenRouter's record for test calls; check helper calls, web page reading, first turns, output retries; record finding in spec | 1 | DONE | live comparison of 2026-12-17, written in specs/S08 section 1 step 3 (tokens of all 11 readable calls equal; title call, page read and output retry counted); tests/internal/services/shared/run_cost_service_test.go TestPriceRunCountsHelperModelsAndSubtractsSavedTotals |
 | S08-007 | S08 section 1 step 3 | Find why research runs show 2.4 to 3.4 times more cost than their recorded tokens explain | 1 | TODO | |
-| S08-008 | S08 section 1 step 4 | Save run_cost_usd (this run) and session_cost_usd (session total) on each event | 1 | TODO | |
-| S08-009 | S08 section 1 step 4 | Resumed run reports own cost and session total correctly (build total subtracts earlier part, event must too) | 1 | TODO | |
+| S08-008 | S08 section 1 step 4 | Save run_cost_usd (this run) and session_cost_usd (session total) on each event | 1 | DONE | tests/internal/services/shared TestPriceRunOfTheDemoResumedSessionSplitsRunAndSessionCost, TestRunFinishedSavesTheSourceOfTheSessionCost |
+| S08-009 | S08 section 1 step 4 | Resumed run reports own cost and session total correctly (build total subtracts earlier part, event must too) | 1 | DONE | tests/internal/services/shared TestPriceRunOfTheDemoResumedSessionSplitsRunAndSessionCost, TestStoppedRunAddsItsTokensToTheSavedSessionTotals, TestPriceReportedUsageSubtractsTheSavedSession |
 | S08-010 | S08 section 1 step 5 | Codex calls have no price: count calls and tokens and show on their own line | 2 | TODO | |
-| S08-011 | S08 section 1 usage type | Usage gets CostUSD pointer and CostSource (openrouter_list_price, claude_list_price, unknown); fallback allowed: keep number and use unknown as signal | 1 | TODO | |
-| S08-012 | S08 section 1 legacy | Mark old event files cost_source legacy_sdk and do not mix them with new totals | 1 | TODO | |
-| S08-013 | S08 section 1 limits | Spending limits must not treat unknown price as free; use a token limit when price unknown | 1 | TODO | |
+| S08-011 | S08 section 1 usage type | Usage gets CostUSD pointer and CostSource (openrouter_list_price, claude_list_price, unknown); fallback allowed: keep number and use unknown as signal | 1 | DONE | tests/internal/adapters/coreadapters/sidecar_core_adapter_pricer_test.go TestRunReturnsThePricedUsage, TestRunWritesNullForAnUnknownPrice; tests/internal/services/shared TestPriceRunUsesTheReportedCost |
+| S08-012 | S08 section 1 legacy | Mark old event files cost_source legacy_sdk and do not mix them with new totals | 1 | DONE | tests/internal/repositories/sharedrepositories TestEventRepositoryReadsAnOldRunCostAsLegacy, TestUpgradeProjectStateMovesTheOldBuildCostToTheLegacyField; tests/internal/cli/sharedcommands TestStatusShowsUnknownAndLegacyBuildCostApart |
+| S08-013 | S08 section 1 limits | Spending limits must not treat unknown price as free; use a token limit when price unknown | 1 | DONE | tests/internal/services/monitor TestCheckMonitorsTripsWhenUnknownCostTokensPassTheTokenLimit, TestCheckMonitorsAddsTheKnownShareAndTheUnpricedTokenShare; tests/internal/services/deploy TestEvaluateShipRuleDoesNotTakeAnUnknownCostAsFree |
 | S08-014 | S08 section 2 bullet 1 | Send events when they happen; parallel workers share one sink with one writer | 2 | TODO | |
 | S08-015 | S08 section 2 bullet 2 | Every event gets seq, phase and elapsed_ms; keep old fields; raise event schema version | 2 | TODO | |
 | S08-016 | S08 section 2 event types | New event types phase_started and phase_finished (result, time) | 2 | TODO | |
@@ -795,9 +795,9 @@ Count: `docs/features/012-harness-quality/ledger_count.sh`
 | S08-065 | S08 section 4 bullet 9 | Run for two or three cheap models and one strong one; output a table of which model works for which job (S07 uses it) | 9 | TODO | |
 | S08-066 | S08 section 4 bullet 10 | Bench never runs in make verify; make verify uses recorded answers and checks the scoring | 9 | TODO | |
 | S08-067 | S08 section 4 baseline | Run a baseline of the 10 requests before building the other specs | 9 | TODO | |
-| S08-068 | S08 tests | Test: finished CrewAI step with 0 tokens stored as unknown, not free | 1 | TODO | |
-| S08-069 | S08 tests | Test: Qwen tokens with known price give that price not Opus; unknown model gives unknown | 1 | TODO | |
-| S08-070 | S08 tests | Test: resumed run shows own cost and session total using demo a and a-lint-repair numbers | 1 | TODO | |
+| S08-068 | S08 tests | Test: finished CrewAI step with 0 tokens stored as unknown, not free | 1 | DONE | internal/assets/python/tests/test_span_cost_source.py test_a_crewai_model_call_with_0_tokens_is_unknown_in_the_trace; tests/internal/services/shared/span_cost_test.go TestPriceSpanNeverMakesACallFree |
+| S08-069 | S08 tests | Test: Qwen tokens with known price give that price not Opus; unknown model gives unknown | 1 | DONE | tests/internal/services/shared TestPriceRunOfANonClaudeModelUsesItsOwnListPrice, TestProjectMonthlyCostPricesAQwenModelFromTheOpenRouterList |
+| S08-070 | S08 tests | Test: resumed run shows own cost and session total using demo a and a-lint-repair numbers | 1 | DONE | tests/internal/services/shared/run_cost_service_test.go TestPriceRunOfTheDemoResumedSessionSplitsRunAndSessionCost |
 | S08-071 | S08 tests | Test: two parallel workers produce ordered seq values and different times | 2 | TODO | |
 | S08-072 | S08 tests | Test: a 30-second silent call produces at least one heartbeat | 2 | TODO | |
 | S08-073 | S08 tests | Test: an old .forge folder loads and next write uses the new layout | 31 | TODO | |
@@ -1018,7 +1018,7 @@ Count: `docs/features/012-harness-quality/ledger_count.sh`
 | S07-101 | S07 part B step 6 | A headless run uses the stronger model only with an explicit setting | 30 | TODO | |
 | S07-102 | S07 part B step 3 | An environment cause never changes code (own test) | 30 | TODO | |
 | S07-103 | S07 part B step 3 | Environment retry-once is limited to process start, timeout and network; a missing package or version stops at once | 30 | TODO | |
-| S08-079 | S08 part A how it works 2 | When the price is unknown the cost shown to the user says unknown, not $0 | 1 | TODO | |
+| S08-079 | S08 part A how it works 2 | When the price is unknown the cost shown to the user says unknown, not $0 | 1 | DONE | tests/internal/commands/cost_command_test.go TestUsageSummaryNeverShowsZeroForAnUnknownCost; TestStatusMarksAnEstimateAndAnUnknownCostWithoutTokens, TestBuildCommandShowsAnUnknownCost, TestNewCommandShowsAnUnknownCost, TestLogsCommandShowsAnUnknownSpanCost, TestBenchScoreCommandShowsUnknownAndLegacyCost in tests/internal/cli |
 | S08-080 | S08 part A example | The live status line shows phase, label, elapsed seconds and running total cost | 2 | TODO | |
 | S08-081 | S08 part A example | The status shows the framework line, for example crewai = crewai, ok | 5 | TODO | |
 | S08-082 | S08 part A example | Bench compare prints a before and after score table (right framework, whole workflow works, web actions average) | 9 | TODO | |
@@ -1026,8 +1026,8 @@ Count: `docs/features/012-harness-quality/ledger_count.sh`
 | S08-084 | S08 part B order | Build order: section 1, section 2, section 4 baseline, section 3 | 9 | TODO | |
 | S08-085 | S08 part B risk | Both old and new .forge paths are read for two releases | 31 | TODO | |
 | S08-086 | S08 part B open question | Keep full logs of the last 10 runs (approved: yes) | 31 | TODO | |
-| S08-087 | S08 tests | An unknown model gives unknown (split from S08-069) | 1 | TODO | |
-| S08-088 | S08 section 1 step 1 | Prices are refreshed weekly (split from S08-001) | 1 | TODO | |
+| S08-087 | S08 tests | An unknown model gives unknown (split from S08-069) | 1 | DONE | tests/internal/services/shared/run_cost_service_test.go TestPriceRunWithoutAPriceOrTokensIsUnknown |
+| S08-088 | S08 section 1 step 1 | Prices are refreshed weekly (split from S08-001) | 1 | DONE | tests/internal/services/shared/model_price_service_test.go TestRefreshModelPricesIfStaleFetchesOnlyAfterSevenDays; tests/internal/services/agent/agent_model_prices_test.go TestRunTurnRefreshesOldModelPricesOnTheFirstTurnOnly |
 | S08-089 | S08 section 2 | The event schema version is raised and old event fields stay (split from S08-015) | 2 | TODO | |
 | S08-090 | S08 section 4 | New bench request: news email in all six frameworks | 9 | TODO | |
 | S08-091 | S08 section 4 | New bench request: one webhook | 9 | TODO | |
