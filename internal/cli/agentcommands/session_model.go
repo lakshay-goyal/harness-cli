@@ -54,6 +54,7 @@ type SessionModel struct {
 	Usage         types.SessionUsage
 	codexCalls    int // Codex calls of the phases this conversation ran
 	codexTokens   int
+	usageKnown    bool // a model call reported usage; before that the total cost is unknown
 
 	Question   *questionPanel
 	LoginInput *textinput.Model
@@ -180,6 +181,7 @@ func (model *SessionModel) routeAgentMessage(message tea.Msg) tea.Cmd {
 	case types.ModelCallFinishedMessage:
 		model.commitStreams()
 		model.Usage = typed.Usage
+		model.usageKnown = true
 	case types.ToolStartedMessage:
 		model.commitStreams()
 		call := typed.Call
@@ -262,10 +264,24 @@ func (model *SessionModel) endWork() {
 
 // statusLineText is the live line of the running work: phase, label, seconds and total cost.
 func (model *SessionModel) statusLineText() string {
-	cost := sharedmappers.CostParts{
-		KnownUSD: model.Usage.CostUSD, UnknownTokens: model.Usage.UnknownCostTokens, HasUnknown: model.Usage.HasUnknownCost,
+	return shared.StatusLine(model.phase, model.label, shared.ElapsedSeconds(model.turnStartedAt, model.clock()), model.sessionCostParts())
+}
+
+// sessionCostParts is the session's total cost, unknown until a model call reported usage.
+func (model *SessionModel) sessionCostParts() sharedmappers.CostParts {
+	return sharedmappers.CostParts{
+		KnownUSD: model.Usage.CostUSD, UnknownTokens: model.Usage.UnknownCostTokens,
+		HasUnknown: model.Usage.HasUnknownCost || !model.usageKnown,
 	}
-	return shared.StatusLine(model.phase, model.label, shared.ElapsedSeconds(model.turnStartedAt, model.clock()), cost)
+}
+
+// elapsedSinceTurnStart is the turn's duration on the injected clock, never below zero.
+func (model *SessionModel) elapsedSinceTurnStart() time.Duration {
+	elapsed := model.clock().Sub(model.turnStartedAt)
+	if elapsed < 0 {
+		return 0
+	}
+	return elapsed
 }
 
 // handleToolFinished keeps the call and its result in the scrollback with a green or red bullet.

@@ -13,6 +13,9 @@ import (
 // heartbeatPollInterval is how often a heartbeat asks whether 15 silent seconds passed.
 const heartbeatPollInterval = time.Second
 
+// commandHeartbeatKey is the context key that lets a command's TerminalPrompter pause its command heartbeat.
+type commandHeartbeatKey struct{}
+
 // HeartbeatPrinter prints heartbeat lines to one output, one at a time.
 type HeartbeatPrinter struct {
 	Heartbeat types.Heartbeat
@@ -78,16 +81,26 @@ func watchTicks(ctx context.Context, heartbeat types.Heartbeat, ticks <-chan tim
 }
 
 // StartCommandHeartbeat watches the event log for a long internal command and prints a heartbeat to output after
-// 15 silent seconds. The returned stop function ends the watch.
-func StartCommandHeartbeat(ctx context.Context, clock func() time.Time, observer types.ObservedEventLogService, output io.Writer) func() {
+// 15 silent seconds. It returns a context carrying the heartbeat, so a TerminalPrompter can pause it while waiting
+// for the user, and the stop function ends the watch.
+func StartCommandHeartbeat(ctx context.Context, clock func() time.Time, observer types.ObservedEventLogService, output io.Writer) (context.Context, func()) {
 	heartbeat := shared.NewHeartbeat(clock)
 	heartbeat.Start("working")
+	heartbeatContext := context.WithValue(ctx, commandHeartbeatKey{}, heartbeat)
 	observer.SetListener(func(event types.Event) { heartbeat.NoteEvent(event) })
 	printer := &HeartbeatPrinter{Heartbeat: heartbeat, Output: output}
 	stopWatching := WatchHeartbeat(ctx, heartbeat, nil, printer.Print)
-	return func() {
+	return heartbeatContext, func() {
 		stopWatching()
 		heartbeat.Stop()
 		observer.SetListener(nil)
+	}
+}
+
+// markCommandWaiting pauses or resumes the command heartbeat carried by ctx.
+func markCommandWaiting(ctx context.Context, waiting bool) {
+	heartbeat, found := ctx.Value(commandHeartbeatKey{}).(types.Heartbeat)
+	if found {
+		heartbeat.SetWaiting(waiting)
 	}
 }

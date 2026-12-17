@@ -53,7 +53,7 @@ func NewNewCommand(pipelineService types.PipelineService) *cobra.Command {
 // path), else the terminal prompter.
 func choosePipelinePrompter(command *cobra.Command, answersPath string) (types.Prompter, error) {
 	if !command.Flags().Changed(pipelineAnswersFlag) {
-		return sharedcommands.NewTerminalPrompter(command.InOrStdin(), command.OutOrStdout()), nil
+		return sharedcommands.NewTerminalPrompterWithContext(command.Context(), command.InOrStdin(), command.OutOrStdout()), nil
 	}
 	answerFilePrompter, err := prompteradapters.NewAnswerFilePrompter(answersPath)
 	if err != nil {

@@ -367,7 +367,7 @@ func capEventData(data json.RawMessage) json.RawMessage {
 // order half a secret could stay, because a half one is not recognized any more. Data that is no JSON object after that
 // is replaced by a marker: the raw text may still hold the secret.
 func redactedEventData(redactor types.EventRedactor, event types.Event) json.RawMessage {
-	withoutText := removeNonSavedText(event.Data)
+	withoutText := eventTextForRedaction(redactor, event)
 	redactedData := []byte(redactor.RedactText(string(withoutText)))
 	if !eventadapters.IsJSONObject(redactedData) {
 		return json.RawMessage(redactionFailedEventData)

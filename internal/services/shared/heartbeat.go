@@ -99,6 +99,26 @@ func (heartbeat *heartbeat) Stop() {
 	heartbeat.waiting = false
 }
 
+// SetWaiting pauses the heartbeat while Forge waits for the user. When the wait ends, the silent time starts again.
+func (heartbeat *heartbeat) SetWaiting(waiting bool) {
+	heartbeat.mutex.Lock()
+	defer heartbeat.mutex.Unlock()
+	if !heartbeat.active {
+		return
+	}
+	if waiting {
+		heartbeat.waiting = true
+		return
+	}
+	if !heartbeat.waiting {
+		return
+	}
+	heartbeat.waiting = false
+	now := heartbeat.now()
+	heartbeat.lastActivity = now
+	heartbeat.lastBeatAt = now
+}
+
 // Due returns a beat when the heartbeat is active, not waiting and at least 15 seconds passed since the last event.
 func (heartbeat *heartbeat) Due() (types.HeartbeatBeat, bool) {
 	heartbeat.mutex.Lock()
