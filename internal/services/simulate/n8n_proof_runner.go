@@ -77,7 +77,31 @@ func (runner *n8nProofRunner) RunOnce(ctx context.Context, scenario ProofScenari
 		}
 		return n8nNotDoneOutcome(reason), nil
 	}
+	if reason := n8nExecutionFailureReason(execution, runs); reason != "" {
+		return n8nNotDoneOutcome(reason), nil
+	}
 	return buildN8nProofOutcome(scenario, product, execution), nil
+}
+
+// n8nExecutionFailureReason describes why a container execution result cannot be judged as a proof scenario run.
+// A failed execute, a shorter run list or exit 0 with no readable output is not checked, never passed.
+func n8nExecutionFailureReason(execution types.N8nContainerRun, expectedRuns int) string {
+	for _, exitCode := range execution.RunExitCodes {
+		if exitCode != 0 {
+			detail := strings.TrimSpace(string(execution.Stderr) + string(execution.Stdout))
+			if detail == "" {
+				detail = fmt.Sprintf("exit code %d", exitCode)
+			}
+			return "the n8n container execution failed: " + detail
+		}
+	}
+	if len(execution.RunExitCodes) < expectedRuns {
+		return "the n8n container did not report every test-copy run"
+	}
+	if n8nRunOutputMissing(execution, expectedRuns) {
+		return "the n8n container produced no readable execution output"
+	}
+	return ""
 }
 
 // n8nNotDoneOutcome is the honest "not checked" outcome of an unavailable n8n check.
@@ -153,6 +177,11 @@ func buildN8nProofOutcome(scenario ProofScenario, product n8nProduct, execution 
 			run.Status = "failed"
 			run.FailedNode = "n8n"
 			run.ErrorCode = fmt.Sprintf("runtime_exit_%d", exitCode)
+		}
+		if len(outputs) == 0 {
+			run.Status = "failed"
+			run.FailedNode = "run"
+			run.ErrorCode = "no_output"
 		}
 		if markers.approval == n8ntarget.N8nTestCopyRejected || markers.approval == n8ntarget.N8nTestCopyTimedOut {
 			run.Status = "failed"

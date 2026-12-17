@@ -7,6 +7,7 @@ import (
 	"fmt"
 	"os"
 	"path/filepath"
+	"strings"
 	"time"
 
 	"harness_cli/internal/types"
@@ -14,6 +15,10 @@ import (
 
 // n8nContainerTimeout bounds one docker call of the optional n8n check.
 const n8nContainerTimeout = 5 * time.Minute
+
+// n8nCheckWorkflowID is the temporary top-level workflow id used to import and execute a test copy in the
+// pinned n8n 2.50.14 image, because `n8n execute` requires --id after the workflow is imported.
+const n8nCheckWorkflowID = "forge-check-workflow"
 
 // dockerN8nContainerRunner runs the pinned n8n image as an optional check tool. It never pulls an image, never
 // uses the network (--network none) and uses a temporary folder that is removed after the call.
@@ -60,17 +65,43 @@ func (runner *dockerN8nContainerRunner) ExecuteWorkflow(ctx context.Context, wor
 		return types.N8nContainerRun{}, err
 	}
 	defer cleanup()
+	workflowFile, workflowID, err := runner.writeRunnableWorkflow(directory, workflowJSON)
+	if err != nil {
+		return types.N8nContainerRun{}, err
+	}
+	importResult, err := runner.runDocker(ctx, directory, "import:workflow", "--input=/work/"+workflowFile)
+	if err != nil {
+		return types.N8nContainerRun{}, err
+	}
 	output := types.N8nContainerRun{Available: true}
+	if importResult.ExitCode != 0 {
+		output.RunExitCodes = []int{importResult.ExitCode}
+		output.ExitCode = importResult.ExitCode
+		output.Stdout = append(output.Stdout, importResult.Stdout...)
+		output.Stderr = append(output.Stderr, importResult.Stderr...)
+		return output, nil
+	}
 	for index := 0; index < runs; index++ {
-		result, err := runner.runDocker(ctx, directory, "execute", "--file=/work/workflow.json", "--rawData")
+		result, err := runner.runDocker(ctx, directory, "execute", "--id="+workflowID, "--rawOutput")
 		if err != nil {
 			return types.N8nContainerRun{}, err
 		}
-		output.RunExitCodes = append(output.RunExitCodes, result.ExitCode)
+		outputs, succeeded := parseN8nExecutionOutput(result.Stdout)
+		exitCode := result.ExitCode
+		if exitCode == 0 && !succeeded {
+			// n8n 2.50.14 catches execute errors and exits 0; an error status, missing JSON or missing run
+			// output is a failed run, never a pass.
+			exitCode = 1
+		}
+		output.RunExitCodes = append(output.RunExitCodes, exitCode)
 		output.Stdout = append(output.Stdout, result.Stdout...)
 		output.Stderr = append(output.Stderr, result.Stderr...)
-		output.Runs = append(output.Runs, parseN8nJSONOutput(result.Stdout))
-		if result.ExitCode != 0 {
+		if succeeded {
+			output.Runs = append(output.Runs, outputs)
+		} else {
+			output.Runs = append(output.Runs, nil)
+		}
+		if exitCode != 0 {
 			break
 		}
 	}
@@ -78,6 +109,27 @@ func (runner *dockerN8nContainerRunner) ExecuteWorkflow(ctx context.Context, wor
 		output.ExitCode = output.RunExitCodes[len(output.RunExitCodes)-1]
 	}
 	return output, nil
+}
+
+// writeRunnableWorkflow returns the workflow file to import and its workflow id. A workflow without a top-level
+// id gets a separate copy with the temporary id so the test-copy JSON written by the service stays unchanged.
+func (runner *dockerN8nContainerRunner) writeRunnableWorkflow(directory string, workflowJSON []byte) (string, string, error) {
+	var document map[string]any
+	if err := json.Unmarshal(workflowJSON, &document); err != nil {
+		return "", "", err
+	}
+	if id, _ := document["id"].(string); strings.TrimSpace(id) != "" {
+		return "workflow.json", id, nil
+	}
+	document["id"] = n8nCheckWorkflowID
+	runnable, err := json.Marshal(document)
+	if err != nil {
+		return "", "", err
+	}
+	if err := os.WriteFile(filepath.Join(directory, "workflow.run.json"), runnable, 0o600); err != nil {
+		return "", "", err
+	}
+	return "workflow.run.json", n8nCheckWorkflowID, nil
 }
 
 // available checks docker and the image without pulling anything.
@@ -128,6 +180,11 @@ func (runner *dockerN8nContainerRunner) runDocker(ctx context.Context, directory
 		docker, "run", "--rm", "--network", "none",
 		"--user", fmt.Sprintf("%d:%d", os.Getuid(), os.Getgid()),
 		"-e", "HOME=/home/node",
+		// Turn off optional startup services of the n8n CLI so a --network none check does not try them and
+		// starts faster; Code nodes still execute in the pinned image.
+		"-e", "N8N_DIAGNOSTICS_ENABLED=false",
+		"-e", "N8N_TEMPLATES_ENABLED=false",
+		"-e", "N8N_RUNNERS_ENABLED=false",
 		"-v", directory + ":/work",
 		"-v", filepath.Join(directory, "n8n-data") + ":/home/node/.n8n",
 		"-w", "/work", runner.image,
@@ -138,10 +195,63 @@ func (runner *dockerN8nContainerRunner) runDocker(ctx context.Context, directory
 	return runner.processRunner.Run(runCtx, types.ProcessRequest{Command: command, WorkingDirectory: directory, Timeout: n8nContainerTimeout})
 }
 
+// parseN8nExecutionOutput reads the n8n 2.50.14 execute --rawOutput JSON envelope. It returns the map of node
+// names to their output items and true only for a finished execution whose status is "success". Log lines before
+// the JSON envelope are tolerated; missing JSON or a non-success execution returns false.
+func parseN8nExecutionOutput(stdout []byte) (map[string]any, bool) {
+	execution := parseN8nJSONOutput(stdout)
+	if execution == nil {
+		return nil, false
+	}
+	data, _ := execution["data"].(map[string]any)
+	resultData, _ := data["resultData"].(map[string]any)
+	runData, hasRunData := resultData["runData"].(map[string]any)
+	if !hasRunData {
+		return nil, false
+	}
+	outputs := extractN8nRunOutputs(runData)
+	status, _ := execution["status"].(string)
+	if status != "success" {
+		return outputs, false
+	}
+	if finished, hasFinished := execution["finished"].(bool); hasFinished && !finished {
+		return outputs, false
+	}
+	return outputs, true
+}
+
+// extractN8nRunOutputs turns n8n's runData map into node name -> output item JSON, matching what the test
+// container stand-in returns. A node with one item is a map, a node with several items is a list.
+func extractN8nRunOutputs(runData map[string]any) map[string]any {
+	outputs := map[string]any{}
+	for nodeName, rawRuns := range runData {
+		runs, _ := rawRuns.([]any)
+		items := []any{}
+		for _, rawRun := range runs {
+			run, _ := rawRun.(map[string]any)
+			data, _ := run["data"].(map[string]any)
+			mainOutputs, _ := data["main"].([]any)
+			for _, rawOutput := range mainOutputs {
+				outputItems, _ := rawOutput.([]any)
+				for _, rawItem := range outputItems {
+					item, _ := rawItem.(map[string]any)
+					if jsonItem, hasJSON := item["json"]; hasJSON {
+						items = append(items, jsonItem)
+					}
+				}
+			}
+		}
+		if len(items) == 1 {
+			outputs[nodeName] = items[0]
+		} else if len(items) > 1 {
+			outputs[nodeName] = items
+		}
+	}
+	return outputs
+}
+
 // parseN8nJSONOutput reads the last JSON object of stdout, or returns nil when there is none. It accepts one
-// object across several lines, log lines before, between and after objects, and nested objects. The exact format of
-// the real n8n image's execute --rawData output has not been verified here while the pinned image is unavailable
-// (S02-107).
+// object across several lines, log lines before, between and after objects, and nested objects.
 func parseN8nJSONOutput(stdout []byte) map[string]any {
 	trimmed := bytes.TrimSpace(stdout)
 	if len(trimmed) == 0 {

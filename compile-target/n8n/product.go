@@ -14,7 +14,8 @@ import (
 // N8nTestCopyOptions are the only values a test copy changes in workflow.mock.json (S02 step 7): the feed
 // stand-in data, the AI answer, the approval, the send, the failure-log stand-in and, for shared block cases,
 // httpRequest. A test copy removes chat-model sub-nodes, routes a source failure and a refused send to the
-// failure-log stand-in, and keeps every other node, connection and setting unchanged.
+// failure-log stand-in, adds the documented Execute Workflow Trigger stand-in so the pinned n8n CLI can start
+// the copy, and keeps every other node, connection and setting unchanged.
 type N8nTestCopyOptions struct {
 	SampleTitle    string // one sample news item the feed stand-in returns
 	SampleLink     string
@@ -151,8 +152,9 @@ func findPlaceholderPaths(value any, path string) []string {
 
 // BuildTestCopy starts from workflow.mock.json and replaces the feed, the AI answer, the approval, the send and the
 // dataTable failure log with local stand-ins; when OfflineHTTP is set it also replaces httpRequest with a local
-// Code stand-in for shared block cases. It removes chat-model sub-nodes and routes a source failure or a refused
-// send to the failure-log stand-in; every other node, connection and setting is kept.
+// Code stand-in for shared block cases. It removes chat-model sub-nodes, routes a source failure or a refused
+// send to the failure-log stand-in and adds the documented Execute Workflow Trigger stand-in; every other node,
+// connection and setting is kept.
 func BuildTestCopy(mock buildmodels.N8nWorkflow, options N8nTestCopyOptions) (buildmodels.N8nWorkflow, error) {
 	if options.SampleTitle == "" {
 		options.SampleTitle = N8nTestCopyDefaultSampleTitle
@@ -244,7 +246,87 @@ func BuildTestCopy(mock buildmodels.N8nWorkflow, options N8nTestCopyOptions) (bu
 			}
 		}
 	}
+	copyWorkflow = addN8nTestCopyTrigger(copyWorkflow)
 	return copyWorkflow, nil
+}
+
+// Test-copy values for the Execute Workflow Trigger stand-in. n8n 2.50.14 `execute --id` only starts an Execute
+// Workflow Trigger or a manual trigger, so the test copy adds this stand-in and connects it to the same next node
+// as the product trigger. The delivered workflow.json and workflow.mock.json keep their real schedule, webhook or
+// manual trigger unchanged.
+const (
+	n8nTypeExecuteWorkflowTrigger = "n8n-nodes-base.executeWorkflowTrigger"
+	n8nTestTriggerName            = "Forge Test Copy Trigger"
+	n8nTestTriggerID              = "forge-test-copy-trigger"
+	n8nTestTriggerInputName       = "sample"
+)
+
+// addN8nTestCopyTrigger adds the Execute Workflow Trigger stand-in when the workflow has no Execute Workflow
+// Trigger yet. It copies the first product trigger's main connections so the CLI run starts the same steps.
+func addN8nTestCopyTrigger(workflow buildmodels.N8nWorkflow) buildmodels.N8nWorkflow {
+	for _, node := range workflow.Nodes {
+		if node.Type == n8nTypeExecuteWorkflowTrigger {
+			return workflow
+		}
+	}
+	triggerName := n8nTestTriggerName
+	for nodeNameExists(workflow.Nodes, triggerName) {
+		triggerName += " (test copy)"
+	}
+	trigger := buildmodels.N8nNode{
+		ID: n8nTestTriggerID, Name: triggerName, Type: n8nTypeExecuteWorkflowTrigger, TypeVersion: 1.1,
+		Position: [2]int{50, 300},
+		Parameters: map[string]any{
+			"workflowInputs": map[string]any{
+				"values": []any{map[string]any{"name": n8nTestTriggerInputName, "type": "string"}},
+			},
+		},
+	}
+	workflow.Nodes = append(workflow.Nodes, trigger)
+	for _, node := range workflow.Nodes {
+		if node.Name == triggerName || !isN8nTestCopyTriggerSource(node.Type) {
+			continue
+		}
+		connection, hasConnection := workflow.Connections[node.Name]
+		if !hasConnection {
+			continue
+		}
+		if workflow.Connections == nil {
+			workflow.Connections = map[string]buildmodels.N8nNodeConnections{}
+		}
+		workflow.Connections[triggerName] = cloneN8nNodeConnections(connection)
+		break
+	}
+	return workflow
+}
+
+// nodeNameExists reports whether a node with that name is already in the workflow.
+func nodeNameExists(nodes []buildmodels.N8nNode, name string) bool {
+	for _, node := range nodes {
+		if node.Name == name {
+			return true
+		}
+	}
+	return false
+}
+
+// isN8nTestCopyTriggerSource reports whether a node type is a product trigger whose outgoing connections the
+// test-copy Execute Workflow Trigger should copy.
+func isN8nTestCopyTriggerSource(nodeType string) bool {
+	return strings.Contains(nodeType, "Trigger") || strings.HasSuffix(nodeType, ".webhook")
+}
+
+// cloneN8nNodeConnections copies connections so the test trigger's routing stays independent of the product trigger.
+func cloneN8nNodeConnections(connection buildmodels.N8nNodeConnections) buildmodels.N8nNodeConnections {
+	cloned := buildmodels.N8nNodeConnections{}
+	for kind, outputs := range connection {
+		clonedOutputs := make([][]buildmodels.N8nConnection, len(outputs))
+		for index, targets := range outputs {
+			clonedOutputs[index] = append([]buildmodels.N8nConnection{}, targets...)
+		}
+		cloned[kind] = clonedOutputs
+	}
+	return cloned
 }
 
 // findN8nFailureLogNodeName returns the name of the first failure-log (dataTable) node of a workflow, or "".
