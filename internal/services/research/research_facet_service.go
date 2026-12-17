@@ -444,6 +444,7 @@ func markFacetRunning(record *researchmodels.FacetRecord, runID string, now time
 	record.PlannedClaimIDs = nil
 	record.CostUSD = 0
 	record.UnknownCostTokens = 0
+	record.CostQuality = sharedmodels.CostQuality{}
 	record.FailureCode = ""
 	record.FailureReason = ""
 }
@@ -719,6 +720,7 @@ func recordFacetRunResult(record *researchmodels.FacetRecord, result facetRunRes
 	record.SessionID = result.agentResult.SessionID
 	record.CostUSD = result.agentResult.Usage.CostUSD
 	record.UnknownCostTokens = shared.UnknownCostTokensOf(result.agentResult.Usage)
+	record.CostQuality = shared.CostQualityOf(result.agentResult.Usage)
 	if result.output != nil {
 		markFacetStaged(record, len(result.output.Claims))
 		record.FinishedAt = &finishedAt
@@ -840,14 +842,18 @@ func researchClaimNumber(identifier string) (int, bool) {
 func (service *researchFacetService) logFacetResults(progress *researchmodels.FacetProgress) {
 	totalClaims := 0
 	totalCostUSD := 0.0
+	totalQuality := sharedmodels.CostQuality{}
 	for _, record := range progress.Facets {
 		service.logger.Info("research facet",
 			"facet", record.Facet, "run_id", record.RunID, "status", record.Status,
-			"claims", record.ClaimCount, "cost_usd", record.CostUSD, "unknown_cost_tokens", record.UnknownCostTokens)
+			"claims", record.ClaimCount, "cost_usd", record.CostUSD, "unknown_cost_tokens", record.UnknownCostTokens,
+			"has_unknown_cost", record.HasUnknownCost, "cost_is_estimate", record.CostIsEstimate)
 		totalClaims += record.ClaimCount
 		totalCostUSD += record.CostUSD
+		totalQuality = shared.MergeCostQuality(totalQuality, record.CostQuality)
 	}
-	service.logger.Info("research facets finished", "facet_count", len(progress.Facets), "claims", totalClaims, "cost_usd", totalCostUSD)
+	service.logger.Info("research facets finished", "facet_count", len(progress.Facets), "claims", totalClaims, "cost_usd", totalCostUSD,
+		"has_unknown_cost", totalQuality.HasUnknownCost, "cost_is_estimate", totalQuality.CostIsEstimate)
 }
 
 // anyFacetHasStatus reports whether at least one facet has the status.

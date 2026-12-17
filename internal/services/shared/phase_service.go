@@ -211,6 +211,7 @@ func (service *phaseService) AddUnknownCostTokens(tokens int) error {
 		return err
 	}
 	state.UnknownCostTokens += tokens
+	state.UnknownCostRuns++
 	state.HasUnknownCost = true
 	return service.saveState(state, service.currentTime())
 }

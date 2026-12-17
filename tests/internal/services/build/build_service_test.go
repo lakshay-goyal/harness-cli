@@ -333,6 +333,7 @@ type buildServiceCoreAnswer struct {
 	stopReason       string
 	err              error
 	costUSD          float64
+	costSource       string
 	cancelFirst      bool // cancel the build context before answering
 }
 
@@ -343,6 +344,7 @@ type buildServiceFakeCoreAdapter struct {
 	callLog        *buildServiceCallLog
 	answersByNode  map[string][]buildServiceCoreAnswer
 	defaultCosts   map[string]float64
+	costSource     string // the cost source of every default answer; "" is a usage without a source
 	kindsByNode    map[string]string
 	cancel         context.CancelFunc
 	requests       []types.AgentRunRequest
@@ -367,7 +369,7 @@ func (core *buildServiceFakeCoreAdapter) Run(ctx context.Context, request types.
 	result := types.AgentRunResult{
 		SessionID:            "session-" + nodeID,
 		StructuredOutputJSON: answer.structuredOutput,
-		Usage:                types.Usage{Model: "claude-opus-5-5", CostUSD: answer.costUSD},
+		Usage:                types.Usage{Model: "claude-opus-5-5", CostUSD: answer.costUSD, CostSource: answer.costSource},
 		StopReason:           answer.stopReason,
 		NumTurns:             3,
 	}
@@ -385,6 +387,7 @@ func (core *buildServiceFakeCoreAdapter) nextAnswer(nodeID string) buildServiceC
 		structuredOutput: buildServiceValidAnswer(core.t, nodeID, core.kindsByNode[nodeID]),
 		stopReason:       coreadapters.StopReasonCompleted,
 		costUSD:          core.defaultCosts[nodeID],
+		costSource:       core.costSource,
 	}
 }
 

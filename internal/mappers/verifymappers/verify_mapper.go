@@ -27,6 +27,8 @@ func ToVerifyReportDTO(report *verifymodels.VerifyReport, reportPath string, htm
 		BuildUSD:               report.Cost.BuildUSD,
 		BuildUnknownCostTokens: report.Cost.BuildUnknownCostTokens,
 		LegacyBuildUSD:         report.Cost.LegacyBuildUSD,
+		HasUnknownCost:         report.Cost.HasUnknownCost,
+		CostIsEstimate:         report.Cost.CostIsEstimate,
 		ProjectedRunUSDMonth:   report.Cost.ProjectedRunUSDMonth,
 		ReportPath:             reportPath,
 		HTMLReportPath:         htmlReportPath,

@@ -37,7 +37,9 @@ Model ids are translated only on the wire: `claude-opus-5-5` → `anthropic/clau
 
 **Prices (since feature 012).** After the key is saved, `forge login` downloads OpenRouter's public price list (no key is
 sent) to `~/.forge/cache/model_prices.json`. Every cost and the cost projection look there first, then in the Claude list
-inside Forge, so a model such as `qwen/…` has a price. A failed download is only a warning. Cost projection still fails
+inside Forge, so a model such as `qwen/…` has a price. A failed download is only a warning (its error is `ErrRefreshingModelPrices`, code `model_prices_not_refreshed`, exit 1; the
+old list stays in use). A download is refused, and the saved list kept, when the answer is empty, has less than half
+of the saved models, or redirects to another address; a saved list dated in the future counts as old. Cost projection still fails
 (`ErrUnknownModelPrice`) for a model that is in neither list.
 
 ## Files, by layer
@@ -69,6 +71,7 @@ inside Forge, so a model such as `qwen/…` has a price. A failed download is on
 | deploying a workflow with llm/agent nodes needs a saved key | `guardLoggedInWhenSpecCallsAModel` | `ErrNotLoggedIn` | 7 |
 | a corrupt or newer `credentials.json` | `SavedOpenRouterAPIKey` | `ErrLoadingCredentials` | 1 |
 | disk failure while saving | `Login` | `ErrSavingCredentials` | 1 |
+| the price list cannot be downloaded or saved (login still succeeds) | `RefreshModelPrices` | `ErrRefreshingModelPrices` (`model_prices_not_refreshed`) | 1 |
 
 ## Data
 

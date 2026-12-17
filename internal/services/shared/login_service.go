@@ -22,17 +22,13 @@ type loginService struct {
 	logger                *slog.Logger
 }
 
-// NewLoginService is the factory for LoginService.
+// NewLoginService is the factory for LoginService without a project config and without a price list.
 func NewLoginService(
 	credentialsRepository types.CredentialsRepository,
 	keyChecker types.KeyChecker,
 	logger *slog.Logger,
 ) types.LoginService {
-	return &loginService{
-		credentialsRepository: credentialsRepository,
-		keyChecker:            keyChecker,
-		logger:                logger,
-	}
+	return NewLoginServiceWithConfigAndModelPrices(credentialsRepository, keyChecker, nil, nil, logger)
 }
 
 // NewLoginServiceWithConfig is the factory for LoginService when the chosen model and framework are also saved
@@ -43,26 +39,11 @@ func NewLoginServiceWithConfig(
 	configService types.ProjectConfigService,
 	logger *slog.Logger,
 ) types.LoginService {
-	return &loginService{
-		credentialsRepository: credentialsRepository,
-		keyChecker:            keyChecker,
-		configService:         configService,
-		logger:                logger,
-	}
+	return NewLoginServiceWithConfigAndModelPrices(credentialsRepository, keyChecker, configService, nil, logger)
 }
 
-// NewLoginServiceWithModelPrices is the factory for LoginService when a login also downloads the model price list.
-func NewLoginServiceWithModelPrices(
-	credentialsRepository types.CredentialsRepository,
-	keyChecker types.KeyChecker,
-	modelPrices types.ModelPriceService,
-	logger *slog.Logger,
-) types.LoginService {
-	return NewLoginServiceWithConfigAndModelPrices(credentialsRepository, keyChecker, nil, modelPrices, logger)
-}
-
-// NewLoginServiceWithConfigAndModelPrices is the factory for LoginService with the project config and the price list,
-// as the app uses it.
+// NewLoginServiceWithConfigAndModelPrices is the factory for LoginService with the project config and the price list
+// (a login downloads it), as the app uses it. Either of the two can be nil.
 func NewLoginServiceWithConfigAndModelPrices(
 	credentialsRepository types.CredentialsRepository,
 	keyChecker types.KeyChecker,

@@ -91,6 +91,9 @@ type ProjectState struct {
 	LegacyBuildCostUSD float64 `json:"legacy_build_cost_usd"`
 	// UnknownCostTokens are the tokens of runs whose price is unknown, so they are not in BuildCostUSD.
 	UnknownCostTokens int `json:"unknown_cost_tokens"`
+	// UnknownCostRuns counts the runs whose cost is unknown, also those without a counted token. A pipeline phase
+	// compares it before and after the phase. Absent in a state saved by an older Forge (0).
+	UnknownCostRuns int `json:"unknown_cost_runs,omitempty"`
 	CostQuality
 	CreatedAt time.Time `json:"created_at"`
 	UpdatedAt time.Time `json:"updated_at"`

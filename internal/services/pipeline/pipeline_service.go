@@ -618,7 +618,7 @@ func pipelineStepData(phase sharedmodels.ProjectPhase, status pipelinemodels.Pip
 		TotalCostUSD:           costAfter.knownUSD,
 		PhaseUnknownCostTokens: max(0, costAfter.unknownTokens-costBefore.unknownTokens),
 		TotalUnknownCostTokens: costAfter.unknownTokens,
-		PhaseHasUnknownCost:    costAfter.quality.HasUnknownCost && !costBefore.quality.HasUnknownCost,
+		PhaseHasUnknownCost:    costAfter.unknownRuns > costBefore.unknownRuns,
 		CostQuality:            costAfter.quality,
 	}
 }
@@ -649,6 +649,7 @@ func pipelineEndedStepData(phase sharedmodels.ProjectPhase, costBefore pipelineC
 type pipelineCost struct {
 	knownUSD      float64
 	unknownTokens int
+	unknownRuns   int
 	quality       sharedmodels.CostQuality
 }
 
@@ -664,7 +665,7 @@ func pipelineTotalCost(state *sharedmodels.ProjectState) pipelineCost {
 	if state == nil {
 		return pipelineCost{}
 	}
-	return pipelineCost{knownUSD: state.BuildCostUSD, unknownTokens: state.UnknownCostTokens, quality: state.CostQuality}
+	return pipelineCost{knownUSD: state.BuildCostUSD, unknownTokens: state.UnknownCostTokens, unknownRuns: state.UnknownCostRuns, quality: state.CostQuality}
 }
 
 // pipelineSavedGoal returns the goal saved in state.json, "" without a state.

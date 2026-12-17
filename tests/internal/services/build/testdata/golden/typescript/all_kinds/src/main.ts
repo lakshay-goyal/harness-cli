@@ -1,7 +1,7 @@
 // src/main.ts — the entry point of a generated project (spec S34 §4.9, R30).
 //   --check                          load every module and print the check line
 //   --run-once [--run-id <id>]       run the workflow once, live
-//   --simulate --window <n>h|<n>d …  simulate it (S35's runtime/sim/run_simulation.ts)
+//   --simulate --window <n>h|<n>d …  simulate it (S35's runtime/sim/run_simulation.ts; exit 4 = runs failed)
 //   --eval-node <id> --case <file>   evaluate one node (S40's eval_runner.ts)
 import { existsSync } from "node:fs";
 import { resolve } from "node:path";

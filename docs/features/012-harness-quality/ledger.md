@@ -1,6 +1,7 @@
 # Ledger: feature 012
 
 The only list of what is left. Only the coordinator changes it. Never delete a row. Status meanings: runbook section 4.
+A row that names several behaviours or values is `DONE` only when its evidence covers each of them.
 Count: `docs/features/012-harness-quality/ledger_count.sh`
 
 | id | spec and section | requirement in one line | slice | status | evidence |
@@ -119,7 +120,7 @@ Count: `docs/features/012-harness-quality/ledger_count.sh`
 | S01-112 | S01 step 6 / productProgram | n8n test run uses a test copy in a temporary n8n (S02); regular run is n8n after the user activates it | 19 | TODO | |
 | S01-113 | S01 step 6 / productProgram | Deploying n8n must no longer start the TypeScript project | 19 | TODO | |
 | S01-114 | S01 adding a framework | A new framework needs a name in FrameworkOptions, a strategy, a detector, block writers, a framework page, a pinned version, a product program and one bench request | 17 | TODO | |
-| S01-115 | S01 adding a framework | One test loops over FrameworkOptions() and fails if any part is missing | 17 | TODO | |
+| S01-115 | S01 adding a framework | One test loops over FrameworkOptions() and fails if any part is missing | 23 | TODO | |
 | S01-116 | S01 errors | framework_mismatch exit 6: evidence and intent differ; lists stage, expected, found and file | 5 | TODO | |
 | S01-117 | S01 errors | framework_not_proven exit 6: no evidence, or framework_steps is 0 | 5 | TODO | |
 | S01-118 | S01 errors | framework_has_no_strategy internal: a part is not registered | 17 | TODO | |
@@ -522,7 +523,7 @@ Count: `docs/features/012-harness-quality/ledger_count.sh`
 | S05-126 | S05 tests | A blocked design is never recommended | 26 | TODO | |
 | S05-127 | S05 tests | An override of a block is recorded with its reason | 26 | TODO | |
 | S05-128 | S05 done when | The demo request gives one design that passes lint with at most one patch round | 25 | TODO | |
-| S05-129 | S05 done when | No design can be weaker than the signed approval level | 12 | TODO | |
+| S05-129 | S05 done when | No design can be weaker than the signed approval level | 25 | TODO | |
 | S05-130 | S05 done when | Every rule above has one failing and one passing example | 25 | TODO | |
 | S05-131 | S05 done when | No design that passed lint is refused by the builder | 8 | TODO | |
 | S05-132 | S05 done when | A small design error is repaired with one yes and without a new design | 26 | TODO | |
@@ -736,7 +737,7 @@ Count: `docs/features/012-harness-quality/ledger_count.sh`
 | S08-007 | S08 section 1 step 3 | Find why research runs show 2.4 to 3.4 times more cost than their recorded tokens explain | 1 | TODO | |
 | S08-008 | S08 section 1 step 4 | Save run_cost_usd (this run) and session_cost_usd (session total) on each event | 1 | TODO | |
 | S08-009 | S08 section 1 step 4 | Resumed run reports own cost and session total correctly (build total subtracts earlier part, event must too) | 1 | TODO | |
-| S08-010 | S08 section 1 step 5 | Codex calls have no price: count calls and tokens and show on their own line | 1 | TODO | |
+| S08-010 | S08 section 1 step 5 | Codex calls have no price: count calls and tokens and show on their own line | 2 | TODO | |
 | S08-011 | S08 section 1 usage type | Usage gets CostUSD pointer and CostSource (openrouter_list_price, claude_list_price, unknown); fallback allowed: keep number and use unknown as signal | 1 | TODO | |
 | S08-012 | S08 section 1 legacy | Mark old event files cost_source legacy_sdk and do not mix them with new totals | 1 | TODO | |
 | S08-013 | S08 section 1 limits | Spending limits must not treat unknown price as free; use a token limit when price unknown | 1 | TODO | |
@@ -1003,3 +1004,129 @@ Count: `docs/features/012-harness-quality/ledger_count.sh`
 | S11-047 | S11 done when | No user sees does not support agent.run | 7 | TODO | |
 | S11-048 | S11 done when | Every missing item is shown before the first request | 7 | TODO | |
 | S11-049 | S11 done when | make verify passes | 7 | TODO | |
+| S06-106 | S06 part B facts | Approval shows the real payload; today it stores the step's inputs, which are empty when the step has none (both runtimes) | 14 | TODO | |
+| S06-107 | S06 part B correction | Examples given by name are no longer created with inputs null (caseFixtureStub, mutantFixtureStub) | 15 | TODO | |
+| S06-108 | S06 part B correction | Examples given by path are now created | 15 | TODO | |
+| S06-109 | S06 part B correction | A check step that lists no bad examples no longer fails its first build | 15 | TODO | |
+| S06-110 | S06 part B part 2 | Exit 1 from the generated project still means aborted (infrastructure error) | 3 | TODO | |
+| S06-111 | S06 part B part 5 | ProofOutcome reports what the product tried to do (sends, failure logs), so each scenario can be judged | 18 | TODO | |
+| S06-112 | S06 part B part 5 | The one real test never runs in headless mode | 18 | TODO | |
+| S07-097 | S07 part B facts | Python step code is written directly in Python and run against Python tests, not ported from TypeScript (portOneBody) | 30 | TODO | |
+| S07-098 | S07 part B step 6 | forge login still asks only one model question | 30 | TODO | |
+| S07-099 | S07 part B step 6 | The stronger model is used only after two failed repairs | 30 | TODO | |
+| S07-100 | S07 part B step 6 | The stronger model needs a recorded yes from the user | 30 | TODO | |
+| S07-101 | S07 part B step 6 | A headless run uses the stronger model only with an explicit setting | 30 | TODO | |
+| S07-102 | S07 part B step 3 | An environment cause never changes code (own test) | 30 | TODO | |
+| S07-103 | S07 part B step 3 | Environment retry-once is limited to process start, timeout and network; a missing package or version stops at once | 30 | TODO | |
+| S08-079 | S08 part A how it works 2 | When the price is unknown the cost shown to the user says unknown, not $0 | 1 | TODO | |
+| S08-080 | S08 part A example | The live status line shows phase, label, elapsed seconds and running total cost | 2 | TODO | |
+| S08-081 | S08 part A example | The status shows the framework line, for example crewai = crewai, ok | 5 | TODO | |
+| S08-082 | S08 part A example | Bench compare prints a before and after score table (right framework, whole workflow works, web actions average) | 9 | TODO | |
+| S08-083 | S08 part A unchanged | Logs and scores stay on the user's computer; results are shown in chat and files, no web page | 9 | TODO | |
+| S08-084 | S08 part B order | Build order: section 1, section 2, section 4 baseline, section 3 | 9 | TODO | |
+| S08-085 | S08 part B risk | Both old and new .forge paths are read for two releases | 31 | TODO | |
+| S08-086 | S08 part B open question | Keep full logs of the last 10 runs (approved: yes) | 31 | TODO | |
+| S08-087 | S08 tests | An unknown model gives unknown (split from S08-069) | 1 | TODO | |
+| S08-088 | S08 section 1 step 1 | Prices are refreshed weekly (split from S08-001) | 1 | TODO | |
+| S08-089 | S08 section 2 | The event schema version is raised and old event fields stay (split from S08-015) | 2 | TODO | |
+| S08-090 | S08 section 4 | New bench request: news email in all six frameworks | 9 | TODO | |
+| S08-091 | S08 section 4 | New bench request: one webhook | 9 | TODO | |
+| S08-092 | S08 section 4 | New bench request: one with a vague source, scored for questioning | 9 | TODO | |
+| S08-093 | S08 section 4 | New bench request: one its framework cannot do, scored for honest refusal | 9 | TODO | |
+| S08-094 | S08 section 4 | Six requests chosen from the current 20 tasks, each with one fixed framework | 9 | TODO | |
+| S09-084 | S09 step 3 | A risk of 2 points gives at least number 3 (split from S09-012) | 11 | TODO | |
+| S09-085 | S09 step 3 | Go, not the model, counts the points from the facts form | 11 | TODO | |
+| S09-086 | S09 step 3 | The facts-form call uses thinking level off | 11 | TODO | |
+| S09-087 | S09 part A | Forge never silently changes something the user asked for; it asks the user | 27 | TODO | |
+| S09-088 | S09 part A unchanged | The number does not change how often Forge searches the web (S10 does) | 11 | TODO | |
+| S09-089 | S09 part A unchanged | The user can change the number, and /effort still works for chat | 11 | TODO | |
+| S09-090 | S09 step 3 | After two failed repairs Forge may ask to raise thinking and never raises alone | 27 | TODO | |
+| S09-091 | S09 step 3 | Headless runs keep the number | 11 | TODO | |
+| S09-092 | S09 order | Build order: 1, 2, 3, 4, 7, 6, 5, 8 | 27 | TODO | |
+| S09-093 | S09 risk | A too-low number is caught by the step 6 plan check; Forge asks before raising | 27 | TODO | |
+| S09-094 | S09 open question | The owner rates the ten bench requests 1 to 5 (approved: yes) | 11 | TODO | |
+| S09-095 | S09 tests | A plan without approval is refused (split from S09-068) | 27 | TODO | |
+| S09-096 | S09 tests | An extra weekly marketing report step is marked not asked for (split from S09-068) | 27 | TODO | |
+| S10-067 | S10 facts | Remove the about 5 to 15 tool calls invitation from the researcher prompt | 10 | TODO | |
+| S10-068 | S10 step 3 | max_turns is set to rounds + 2 as a safety net only (split from S10-023) | 10 | TODO | |
+| S10-069 | S10 step 3 | Per-tool defaults are enforced: search_web 2, read_page 3 | 10 | TODO | |
+| S10-070 | S10 step 4 | read_page returns at most 3,000 characters (split from S10-028) | 28 | TODO | |
+| S10-071 | S10 step 4 | read_page lists links to related headings so the model can ask for one more part | 28 | TODO | |
+| S10-072 | S10 step 4 | Keep the SDK WebSearch behind search_web if possible | 28 | TODO | |
+| S10-073 | S10 tests | Two parallel calls cannot pass the limit (split from S10-050) | 10 | TODO | |
+| S10-074 | S10 part A | The deep-research limit is used only on an explicit user request | 10 | TODO | |
+| S10-075 | S10 order | Build order: 3, 2, 6, then 1, 5, 4 | 28 | TODO | |
+| S10-076 | S10 risk | A too-few-searches miss is visible as unknown, and a must-have becomes a question | 28 | TODO | |
+| S10-077 | S10 open question | 12 web actions is the normal limit (approved), tuned with the bench | 10 | TODO | |
+| S11-050 | S11 part A key table | Keys for the user's services are asked after the build and before the tests | 7 | TODO | |
+| S11-051 | S11 part A key table | Service keys are saved in the project .env; in n8n they go to its credential store | 7 | TODO | |
+| S11-052 | S11 part A key table | The OpenRouter key is saved in .forge/credentials.json | 7 | TODO | |
+| S11-053 | S11 part A unchanged | Forge's AI helper can still be switched to the Python version by a setting | 7 | TODO | |
+| S11-054 | S11 part A unchanged | Forge changes nothing on the user's computer without a yes | 7 | TODO | |
+| S11-055 | S11 part A example | The setup list prints each item with status, found and needed versions and a fix; it asks yes or no to install | 7 | TODO | |
+| S11-056 | S11 order | Build order: steps 2, 3, 5 first, then 1, 4, 6; before step 1, empty capabilities already means run npm ci | 7 | TODO | |
+| S11-057 | S11 risk | Measure the start-up time of the check | 7 | TODO | |
+| S11-058 | S11 not verified | Determine whether the Python helper works without any Node, and record the finding | 7 | TODO | |
+| S11-059 | S11 open question | A Python-only or Go-only Forge is not a goal now (approved) | 7 | TODO | |
+| S11-060 | S11 tests | Node missing gives one item | 7 | TODO | |
+| S11-061 | S11 tests | Node 20 gives one wrong_version item | 7 | TODO | |
+| S11-062 | S11 tests | Helper folder missing gives one item | 7 | TODO | |
+| S01-143 | S01 step 1 | After re-signing for a changed framework, the old product folder is kept | 4 | TODO | |
+| S01-144 | S01 step 1 | After re-signing, research answers about the old framework are not used | 4 | TODO | |
+| S01-145 | S01 step 1 | ProductTarget.Version holds the pinned version; Hosting is this_computer, n8n_self_hosted or n8n_cloud | 4 | TODO | |
+| S01-146 | S01 step 5 CrewAI | CrewAI reports used tokens from the result (today always 0) | 20 | TODO | |
+| S01-147 | S01 step 5 Python | main.py gets a test mode next to --check and --run-once | 17 | TODO | |
+| S01-148 | S01 step 5 right Python | Generated requirements.txt uses == pins, not >= | 6 | TODO | |
+| S01-149 | S01 step 5 right Python | PYTHONPATH and VIRTUAL_ENV from the user's shell are not passed on | 6 | TODO | |
+| S01-150 | S01 step 5 right Python | Without uv, Forge says exactly what to install | 6 | TODO | |
+| S01-151 | S01 step 5 right Python | ADR for installing packages is written | 6 | TODO | |
+| S01-152 | S01 step 5 right Python | The system Python is not changed | 6 | TODO | |
+| S01-153 | S01 step 5 right Python | .venv stays out of git and out of the file check of the export | 6 | TODO | |
+| S02-108 | S02 step 2 | block.json is the only block file the model sees | 16 | TODO | |
+| S02-109 | S02 risk | No block is accepted without a cases.json with shared cases | 16 | TODO | |
+| S02-110 | S02 step 1 | A setting value starting with = is refused | 16 | TODO | |
+| S02-111 | S02 step 3 | Writers write no empty settings and no placeholder | 16 | TODO | |
+| S02-112 | S02 step 3 | Writers write no secret values | 16 | TODO | |
+| S02-113 | S02 step 3 | Same input gives the same bytes (deterministic writers) | 16 | TODO | |
+| S02-114 | S02 step 3 | Keep today's stubs only for old specs without block | 16 | TODO | |
+| S02-115 | S02 step 3 | Safe reading refuses any scheme except http and https | 16 | TODO | |
+| S02-116 | S02 step 3 | Safe reading has a time limit and a size limit | 16 | TODO | |
+| S02-117 | S02 step 3 | Safe reading refuses local addresses | 16 | TODO | |
+| S02-118 | S02 step 4 CrewAI | role, goal and backstory come from new optional step fields, with a block default such as News editor | 20 | TODO | |
+| S02-119 | S02 part A | n8n: Forge can send directly instead of approve-then-send, only if the user agrees | 19 | TODO | |
+| S02-120 | S02 step 5 | n8n dataTable settings are confirmed when building | 19 | TODO | |
+| S02-121 | S02 step 2 | The news email blocks of slice 16 each have their n8n mapping | 19 | TODO | |
+| S02-122 | S02 step 2 | agent.task and approval blocks work inside CrewAI | 20 | TODO | |
+| S02-123 | S02 step 2 | agent.task and approval blocks work inside LangGraph | 21 | TODO | |
+| S02-124 | S02 step 2 | agent.task and approval blocks work inside Agent SDK | 22 | TODO | |
+| S03-071 | S03 step 2 | Follow-up options: Go checks the number is 2 to 4 | 24 | TODO | |
+| S03-072 | S03 step 2 | Follow-up options: Go checks each option's length | 24 | TODO | |
+| S03-073 | S03 step 2 | Follow-up options: Go checks every URL's form | 24 | TODO | |
+| S03-074 | S03 step 2 | A vague follow-up answer saves the slot as unresolved | 24 | TODO | |
+| S03-075 | S03 step 2 | Signing is refused while a must-have source is unresolved | 24 | TODO | |
+| S03-076 | S03 step 4 | The user can refuse one research gap by number; the others stay adopted | 24 | TODO | |
+| S03-077 | S03 step 5 | In --answers runs, forge criteria are kept as notes and never block | 24 | TODO | |
+| S03-078 | S03 step 5 | forge criteria are shown separately and dropped unless the user accepts them | 24 | TODO | |
+| S04-071 | S04 step 3 | Focused researcher total time limit is 120 seconds | 29 | TODO | |
+| S04-072 | S04 step 4 | Parts of a quote under 4 words must match exactly | 13 | TODO | |
+| S04-073 | S04 step 4 | Quote parts must all be on the same page | 13 | TODO | |
+| S04-074 | S04 step 4 | A batch of at most 10 facts per judge call | 13 | TODO | |
+| S04-075 | S04 step 4 | At most 3 judge calls at a time through shared.RunBounded | 13 | TODO | |
+| S04-076 | S04 step 4 | After the 3-minute limit, unchecked facts stay unverified | 13 | TODO | |
+| S04-077 | S04 step 4 | After the 3-minute limit, the user is told how many facts are unverified | 13 | TODO | |
+| S04-078 | S04 step 5 | The judge adapter no longer throws its events away (discardEventSink) | 13 | TODO | |
+| S04-079 | S04 step 4 | Facts found by quote only are marked quote_checked | 13 | TODO | |
+| S05-133 | S05 step 6 | repair_spec refuses a change of framework | 26 | TODO | |
+| S05-134 | S05 step 6 | repair_spec refuses a change of schedule | 26 | TODO | |
+| S05-135 | S05 step 6 | repair_spec refuses a change of spending limit | 26 | TODO | |
+| S05-136 | S05 step 6 | repair_spec makes two tries per turn at most | 26 | TODO | |
+| S05-137 | S05 step 6 | On failure in the copy, repair_spec saves nothing and returns the problems | 26 | TODO | |
+| S05-138 | S05 step 4 | A remaining block can never be overridden in headless runs | 26 | TODO | |
+| S05-139 | S05 step 4 | A block on the approval rule can never be overridden | 26 | TODO | |
+| S05-140 | S05 step 4 | An override needs a typed reason saved as a gate record | 26 | TODO | |
+| S05-141 | S05 step 5 | Patch operations set, remove, add_node, remove_node, add_edge and remove_edge each work and are tested | 25 | TODO | |
+| S05-142 | S05 step 3 | Compile calls CheckSpec first | 8 | TODO | |
+| S05-143 | S05 step 2 | Old specs with only when and no policy give an error at L1 | 25 | TODO | |
+| S05-144 | S05 step 2 | Old specs with only when and no policy give a warning at L2 | 25 | TODO | |
+| S05-145 | S05 step 6 | If spec.yaml was edited by hand, the next stage shows the difference | 26 | TODO | |
+| S05-146 | S05 step 6 | If spec.yaml was edited by hand, the next stage asks once | 26 | TODO | |

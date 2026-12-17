@@ -784,6 +784,7 @@ func (service *UpdateServiceImpl) runArchitect(ctx context.Context, run *updateR
 	}
 	run.record.ArchitectCostUSD += result.Usage.CostUSD
 	run.record.ArchitectUnknownCostTokens += shared.UnknownCostTokensOf(result.Usage)
+	run.record.CostQuality = shared.MergeCostQuality(run.record.CostQuality, shared.CostQualityOf(result.Usage))
 	return result, nil
 }
 
