@@ -61,4 +61,12 @@ Live spend running total: see the last line that says `live spend`.
 - 2026-12-17 · coordinator · slice 4b · review of 1d48e645: 0 blockers, 0 majors, 3 minors, 1 nit; all four are fixed before the gate, because N1 lets a yes count for another framework
 - 2026-12-17 · coordinator · slice 1b · validation of 909efd2c: S08-003, S08-007 and S08-076 pass, 0 blockers, 1 major (existing telemetry can change or be redirected), 6 minor, 0 USD spent; goes back to its agent (D98) in the next free slot
 - 2026-12-17 · coordinator · slice 8 · F01 (D59) and F07 (D64) started on 36093044
+- 2026-12-17 · coordinator · slice 4b · N1 to N3 and the nit fixed in 8e65b8e4, diff read, no new finding; make verify started
+- 2026-12-17 · coordinator · slice 1b · fixes for M1 and N1 to N6 started (D98)
+- 2026-12-17 · coordinator · slice 6 · V01 to V12 fixed at ffb6e096 and target.version filled at signing (D96), per its agent with real installs; slices 1, 3, 4 and 4b merged in (22eaf086): 2 conflicts, go test ./... and lint pass; second validation started
+- 2026-12-17 · coordinator · slice 8 · F01 and F07 fixed at d42ce73c (D59, D64); slice 4b merged in (13fbded7), go test ./... and lint pass; second review started
+- 2026-12-17 · coordinator · slice 2a · three gaps of D97 closed at 106b9acb; slices 1, 3, 4 and 4b merged in (d5dec5fa): 7 conflicts, the framework check wraps the phase events, one test got the required framework check; go test ./... and lint pass; validation started
+- 2026-12-17 · coordinator · slice 4b · merged (f690b60c): make verify exit 0 at 346b16e0 (e2e 1027 s, 0 lint issues; 7 TypeScript sidecar cases NOT RUN without the SDK); the 12 tests named as evidence pass on the merged branch; S01-030, 044, 045, 046 DONE; S01-004 waits for the check at the end of each stage (slice 5), S01-022 for a full new design and build after a change (checkpoint A)
+- 2026-12-17 · coordinator · slice 8 · second review: 0 blockers, 0 majors, 5 minors; F01 and F07 closed; the minors and the adopt question go back once (D99), then the gate
 - 2026-12-17 · slice 1b agent · slice 1b · fix round for M1 and N1 to N6 (D98): no receiver next to telemetry of the user or an administrator, both hosts with the same list of places; a run without a seen helper cost is never exact; one message and a 2 second wait after a slow lookup
+- 2026-12-17 · coordinator · slice 1b · M1 and N1 to N6 fixed at bc127a3f, per its agent; one change goes back (D100, the saved copy of server-delivered settings), then the re-check and the code review

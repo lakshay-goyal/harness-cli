@@ -108,10 +108,12 @@ func (service *signedContractService) DescribeIntent() (intakemodels.IntentDescr
 type signRecordingIntakeService struct {
 	types.IntakeService
 	signCount int
+	requests  []requests.SignIntentRequest
 }
 
-func (service *signRecordingIntakeService) SignIntent(context.Context, requests.SignIntentRequest) (*intakemodels.IntentContract, error) {
+func (service *signRecordingIntakeService) SignIntent(_ context.Context, request requests.SignIntentRequest) (*intakemodels.IntentContract, error) {
 	service.signCount++
+	service.requests = append(service.requests, request)
 	return testutil.NewXPostingIntent(), nil
 }
 
@@ -265,5 +267,80 @@ func TestProjectStatusCarriesTheFrameworkNoticeOnlyWhenConfigDisagrees(t *testin
 	}
 	if agreeing := statusOf(""); strings.Contains(agreeing, "framework_notice") {
 		t.Errorf("status = %s, want no framework_notice", agreeing)
+	}
+}
+
+// confirmingPrompter says yes (or the answer it is given) and keeps the questions.
+type confirmingPrompter struct {
+	answer    string
+	questions []sharedmodels.Question
+}
+
+func (prompter *confirmingPrompter) Ask(question sharedmodels.Question) (sharedmodels.Answer, error) {
+	prompter.questions = append(prompter.questions, question)
+	return sharedmodels.Answer{QuestionID: question.ID, Values: []string{prompter.answer}}, nil
+}
+
+// newUnsignedSignToolbox builds a toolbox whose contract is a draft, with a recording intake service.
+func newUnsignedSignToolbox(t *testing.T, changeService types.FrameworkChangeService) (*agent.Toolbox, *signRecordingIntakeService) {
+	t.Helper()
+	intakeService := &signRecordingIntakeService{}
+	toolbox := agent.NewToolbox(types.ToolboxDependencies{
+		FrameworkChangeService: changeService,
+		IntentService:          &frameworkSignIntentService{},
+		IntakeService:          intakeService,
+		Logger:                 testutil.DiscardLogger(),
+	}, types.ToolboxSettings{ProjectDirectory: t.TempDir()})
+	return toolbox, intakeService
+}
+
+// F1, F2: a yes in the chat confirms the framework the sign question showed, and signing gets the chat's prompter.
+func TestSignIntentAfterAYesConfirmsTheFrameworkThatWasShown(t *testing.T) {
+	toolbox, intakeService := newUnsignedSignToolbox(t, &testutil.FakeFrameworkChangeService{SignFramework: "python"})
+	prompter := &confirmingPrompter{answer: sharedmodels.ConfirmAnswerYes}
+
+	result := toolbox.Run(context.Background(), types.ToolCall{ID: "call", Name: "sign_intent"}, prompter)
+
+	if result.IsError || len(intakeService.requests) != 1 {
+		t.Fatalf("result = %+v, sign requests = %d; want one signature", result, len(intakeService.requests))
+	}
+	if request := intakeService.requests[0]; request.ConfirmedFramework != "python" || request.Prompter != requests.SignQuestioner(prompter) {
+		t.Errorf("sign request = %+v, want the confirmed framework python and the chat's prompter", request)
+	}
+}
+
+// F2: a no in the chat signs nothing.
+func TestSignIntentAfterANoSignsNothing(t *testing.T) {
+	toolbox, intakeService := newUnsignedSignToolbox(t, &testutil.FakeFrameworkChangeService{SignFramework: "python"})
+
+	toolbox.Run(context.Background(), types.ToolCall{ID: "call", Name: "sign_intent"}, &confirmingPrompter{answer: sharedmodels.ConfirmAnswerNo})
+
+	if intakeService.signCount != 0 {
+		t.Errorf("sign calls = %d, want none after a no", intakeService.signCount)
+	}
+}
+
+// F2: a contract that is signed already was not asked about, so no framework is confirmed, and signing still gets the
+// prompter to ask about a changed config.
+func TestSignIntentOnASignedContractConfirmsNoFramework(t *testing.T) {
+	toolbox, intakeService := newSignToolbox(t, &testutil.FakeFrameworkChangeService{SignFramework: "python"}, false)
+	prompter := &refusingPrompter{}
+
+	toolbox.Run(context.Background(), types.ToolCall{ID: "call", Name: "sign_intent"}, prompter)
+
+	if len(intakeService.requests) != 1 || intakeService.requests[0].ConfirmedFramework != "" || intakeService.requests[0].Prompter != requests.SignQuestioner(prompter) {
+		t.Errorf("sign requests = %+v, want no confirmed framework and the chat's prompter", intakeService.requests)
+	}
+}
+
+// N2: with no framework in config.json the chat's sign question makes no claim about the login.
+func TestSignIntentMakesNoLoginClaimWithoutAConfigFramework(t *testing.T) {
+	toolbox := newFrameworkCheckToolbox(t, &testutil.FakeFrameworkChangeService{SignFramework: "python", SignNotFromLogin: true})
+	prompter := &refusingPrompter{}
+
+	toolbox.Run(context.Background(), types.ToolCall{ID: "call", Name: "sign_intent"}, prompter)
+
+	if len(prompter.questions) != 1 || strings.Contains(prompter.questions[0].Why, "from your login") || !strings.Contains(prompter.questions[0].Why, "Framework: python") {
+		t.Errorf("questions = %+v, want a framework line without the login claim", prompter.questions)
 	}
 }
