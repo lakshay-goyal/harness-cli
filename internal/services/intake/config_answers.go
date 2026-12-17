@@ -88,17 +88,10 @@ func (service *intakeService) findFramework() (types.FrameworkFinding, error) {
 	return NewFrameworkFinder(service.dependencies.Config, service.dependencies.IntentService, nil).FindFramework()
 }
 
-// findConfigAnswer finds the saved answer of one slot. The framework comes from the finder, but never from an old
-// copy: an interview asks the person instead of signing a forgotten copy silently (an answers file run does use it).
+// findConfigAnswer finds the saved answer of one slot. The framework is the one in config.json, never an old copy:
+// an interview asks the person instead of signing a forgotten copy silently (an answers file run does use it).
 func (service *intakeService) findConfigAnswer(slotID string) (sharedmodels.ConfigAnswer, bool, error) {
-	if slotID != intakemodels.FrameworkSlot {
-		return service.dependencies.Config.FindAnswerForSlot(slotID)
-	}
-	finding, err := service.findFramework()
-	if err != nil || finding.Framework == "" || finding.Source == types.FrameworkSourceOldCopy {
-		return sharedmodels.ConfigAnswer{}, false, err
-	}
-	return sharedmodels.ConfigAnswer{Slot: slotID, Values: []string{finding.Framework}}, true, nil
+	return service.dependencies.Config.FindAnswerForSlot(slotID)
 }
 
 // normalizeConfigSlotValues matches option values without care for letter case, so a hand-edited "Python" fits

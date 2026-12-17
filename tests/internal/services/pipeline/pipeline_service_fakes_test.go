@@ -678,6 +678,14 @@ type pipelineScriptedPrompter struct {
 	questions       []sharedmodels.Question
 }
 
+// AsksPerson says the scripted answers stand for a person at the terminal.
+func (prompter *pipelineScriptedPrompter) AsksPerson() bool { return true }
+
+// pipelineAnswersFilePrompter hides who answers, like an answers file: its yes is no person's yes.
+type pipelineAnswersFilePrompter struct {
+	types.Prompter
+}
+
 // Ask records the question and returns the scripted sign answer.
 func (prompter *pipelineScriptedPrompter) Ask(question sharedmodels.Question) (sharedmodels.Answer, error) {
 	prompter.fixture.record("Ask(" + question.ID + ")")

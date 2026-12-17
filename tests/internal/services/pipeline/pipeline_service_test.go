@@ -269,8 +269,8 @@ func TestRunNewRunsEveryPhaseInOrderAndNeverDeploys(t *testing.T) {
 	if len(fixture.intakeService.intakeRequests) != 1 || !reflect.DeepEqual(fixture.intakeService.intakeRequests[0], expectedIntakeRequest) {
 		t.Errorf("expected intake request %+v, got %+v", expectedIntakeRequest, fixture.intakeService.intakeRequests)
 	}
-	// The person said yes to a question that named the framework, so signing does not ask again (D89).
-	expectedSignRequest := requests.SignIntentRequest{SignedBy: requests.DefaultSignerName, Prompter: fixture.prompter, FrameworkConfirmed: true}
+	// The person said yes to a question that named typescript, so signing for typescript does not ask again (D89, F1).
+	expectedSignRequest := requests.SignIntentRequest{SignedBy: requests.DefaultSignerName, Prompter: fixture.prompter, ConfirmedFramework: "typescript"}
 	if len(fixture.intakeService.signRequests) != 1 || fixture.intakeService.signRequests[0] != expectedSignRequest {
 		t.Errorf("expected sign request %+v, got %+v", expectedSignRequest, fixture.intakeService.signRequests)
 	}

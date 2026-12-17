@@ -414,3 +414,21 @@ func TestAnOldContractWithoutATargetKeepsRunningAfterAConfigChangeWithTheRealBin
 		t.Error("the run changed config.json")
 	}
 }
+
+// F1 (a), D89: the contract is a draft for typescript, config.json now says crewai, and resume runs with an answers
+// file that says yes to the sign question. An answers file is not a person, so nothing is signed: exit 6.
+func TestResumeWithAnAnswersFileDoesNotSignAnotherFrameworkWithTheRealBinary(t *testing.T) {
+	workingDirectory, environment := waveFourIntakeDraft(t)
+	frameworkWriteConfig(t, workingDirectory, "crewai")
+	answersPath := waveFourWriteAnswers(t, workingDirectory, `{"schema_version":1,"answers":{"pipeline.sign_intent":"yes"}}`)
+	intentBefore := readForgeFile(t, workingDirectory, "intent.yaml")
+
+	_, errorOutput, exitCode := runForgeWithEnvironment(t, workingDirectory, environment, "resume", "--answers", answersPath)
+
+	if exitCode != 6 || !strings.Contains(errorOutput, "typescript") || !strings.Contains(errorOutput, "crewai") {
+		t.Errorf("exit = %d, stderr = %q; want 6 naming typescript and crewai", exitCode, errorOutput)
+	}
+	if !bytes.Equal(intentBefore, readForgeFile(t, workingDirectory, "intent.yaml")) {
+		t.Error("the refused signing changed intent.yaml")
+	}
+}

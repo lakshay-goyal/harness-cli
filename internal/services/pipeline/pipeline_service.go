@@ -353,7 +353,7 @@ func (service *pipelineService) runIntakeStep(ctx context.Context, run *pipeline
 	}
 	signRequest := requests.SignIntentRequest{SignedBy: requests.DefaultSignerName, Prompter: run.prompter}
 	if intent.Signature == nil {
-		approved, err := service.askToSignIntent(intent, run.prompter)
+		shownFramework, approved, err := service.askToSignIntent(intent, run.prompter)
 		if err != nil {
 			return err
 		}
@@ -361,8 +361,10 @@ func (service *pipelineService) runIntakeStep(ctx context.Context, run *pipeline
 			// Not signing leaves intake running; the post-step check turns that into a pause.
 			return nil
 		}
-		// The question named the framework signing fixes, so the yes covers it (D89).
-		signRequest.FrameworkConfirmed = true
+		// The yes covers the framework the question named, but only a person's yes counts (D89, F1).
+		if intake.AsksPerson(run.prompter) {
+			signRequest.ConfirmedFramework = shownFramework
+		}
 	}
 	_, err = service.dependencies.IntakeService.SignIntent(ctx, signRequest)
 	return err
@@ -387,19 +389,20 @@ func (service *pipelineService) loadOrInterviewIntent(ctx context.Context, run *
 	return service.dependencies.IntakeService.RunIntake(ctx, intakeRequest, run.prompter)
 }
 
-// askToSignIntent asks the sign question (default no) and reports whether the answer was exactly yes.
-func (service *pipelineService) askToSignIntent(intent *intakemodels.IntentContract, prompter types.Prompter) (bool, error) {
+// askToSignIntent asks the sign question (default no). It returns the framework the question named, and whether the
+// answer was exactly yes.
+func (service *pipelineService) askToSignIntent(intent *intakemodels.IntentContract, prompter types.Prompter) (string, bool, error) {
 	question := pipelineSignQuestion(intent)
 	framework, err := intake.FrameworkToSign(service.dependencies.FrameworkChangeService, intent)
 	if err != nil {
-		return false, err
+		return "", false, err
 	}
 	question.Why = shared.FrameworkLoginLine(framework) + " · " + question.Why
 	answer, err := prompter.Ask(question)
 	if err != nil {
-		return false, err
+		return "", false, err
 	}
-	return pipelineSignAnswerIsYes(answer), nil
+	return framework, pipelineSignAnswerIsYes(answer), nil
 }
 
 // pipelineSignQuestion builds the one confirm question the pipeline asks itself (§4.5).
