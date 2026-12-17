@@ -491,3 +491,128 @@ def test_real_langgraph_package_proof_takes_branch_and_resumes_after_approval(tm
     assert empty_line["branches"] == {"has_news": ["nothing_new"]}
     assert empty_line["resumed_after_approval"] is False
     assert empty_line["sends"] == []
+
+
+# M1: the compiled graph records its nodes, edges and actual conditional routes in framework_metrics.
+def test_build_graph_records_compiled_nodes_edges_and_taken_routes_in_metrics(tmp_path, monkeypatch):
+    orchestrator = load_orchestrator("langgraph")
+    use_fake_graph(monkeypatch, orchestrator)
+    choose_body = 'def body(inputs, context):\n    return {"take": ["yes"]}\n'
+    nodes = [node("start", "trigger"), node("choose", "branch", inputs={}),
+             node("yes", "transform"), node("no", "transform")]
+    bodies = {"choose": choose_body, "yes": 'def body(inputs, context):\n    return {"chosen": "yes"}\n',
+              "no": 'def body(inputs, context):\n    return {"chosen": "no"}\n'}
+    project = write_project(tmp_path / "project", "langgraph", nodes,
+                            [["start", "choose"], ["choose", "yes"], ["choose", "no"]], bodies=bodies)
+    state = tmp_path / "state"
+    metrics = {"framework_steps": 0}
+
+    summary = run_project(project, state, orchestrator, framework_metrics=metrics)
+
+    assert summary["status"] == "succeeded"
+    assert metrics["graph_nodes"] == ["start", "choose", "yes", "no"]
+    assert metrics["graph_edges"] == [["start", "choose"], ["choose", "yes"], ["choose", "no"]]
+    assert metrics["conditional_routes"]["choose"] == ["yes"]
+    assert metrics["branches"] == {"choose": ["yes"]}
+
+
+# M1: proof emits graph nodes/edges/branches from the orchestrator's recorded metrics, never from workflow metadata.
+def test_proof_reports_no_graph_evidence_when_the_orchestrator_records_none(tmp_path, monkeypatch):
+    orchestrator = load_orchestrator("langgraph")
+    use_fake_graph(monkeypatch, orchestrator)
+    original_build_graph = orchestrator.build_graph
+    original_route_after_node = orchestrator.route_after_node
+
+    def route_without_recording(node_id, metrics=None, record_branch=False):
+        return original_route_after_node(node_id)
+
+    def build_graph_without_metrics(graph_module, workflow, workflow_run, entry_nodes=None):
+        graph = original_build_graph(graph_module, workflow, workflow_run, entry_nodes)
+        metrics = getattr(getattr(workflow_run, "options", None), "framework_metrics", None)
+        if isinstance(metrics, dict):
+            for key in ("graph_nodes", "graph_edges", "branches", "conditional_routes"):
+                metrics.pop(key, None)
+        return graph
+
+    monkeypatch.setattr(orchestrator, "route_after_node", route_without_recording)
+    monkeypatch.setattr(orchestrator, "build_graph", build_graph_without_metrics)
+    choose_body = 'def body(inputs, context):\n    return {"take": ["yes"]}\n'
+    nodes = [node("start", "trigger"), node("choose", "branch", inputs={}),
+             node("yes", "transform"), node("no", "transform")]
+    bodies = {"choose": choose_body, "yes": 'def body(inputs, context):\n    return {"chosen": "yes"}\n',
+              "no": 'def body(inputs, context):\n    return {"chosen": "no"}\n'}
+    project = write_project(tmp_path / "project", "langgraph", nodes,
+                            [["start", "choose"], ["choose", "yes"], ["choose", "no"]], bodies=bodies)
+    case_path = tmp_path / "case.json"
+    case_path.write_text(json.dumps({
+        "schema_version": 1, "id": "full", "run_id": "run-20270104T090000-000001",
+        "now": "2027-01-04T09:00:00Z", "answers": {},
+    }), encoding="utf-8")
+
+    line, exit_code = run_proof(str(project), orchestrator, str(case_path))
+
+    assert exit_code == 0 and line["status"] == "succeeded"
+    assert line["graph_nodes"] == []
+    assert line["graph_edges"] == []
+    assert line["branches"] == {}
+
+
+# m1: skipped steps after a waiting-approval terminal node are not counted, matching the sequential runtime.
+def test_langgraph_does_not_mark_steps_after_a_terminal_approval_as_skipped(tmp_path, monkeypatch):
+    choose_body = 'def body(inputs, context):\n    return {"take": ["ask"]}\n'
+    later_body = 'def body(inputs, context):\n    return {"later": True}\n'
+    nodes = [
+        node("start", "trigger"),
+        node("choose", "branch", inputs={}),
+        node("ask", "human", human={"channel": "cli", "timeout_ms": 60000, "message": "Send?"}),
+        node("later", "transform"),
+    ]
+    edges = [["start", "choose"], ["choose", "ask"], ["choose", "later"]]
+    bodies = {"choose": choose_body, "later": later_body}
+    langgraph_orchestrator = load_orchestrator("langgraph")
+    use_fake_graph(monkeypatch, langgraph_orchestrator)
+    langgraph_project = write_project(tmp_path / "langgraph-project", "langgraph", nodes, edges, bodies=bodies)
+    python_project = write_project(tmp_path / "python-project", "python", nodes, edges, bodies=bodies)
+
+    langgraph_summary = run_project(langgraph_project, tmp_path / "langgraph-state", langgraph_orchestrator)
+    python_orchestrator = load_orchestrator("python")
+    python_summary = run_once(
+        str(python_project), python_orchestrator, run_id=RUN_ID,
+        environment={"FORGE_DIR": str(tmp_path / "python-state")}, clock=FakeClock(),
+    )
+
+    assert langgraph_summary["status"] == "waiting_approval"
+    assert langgraph_summary == python_summary
+    assert langgraph_summary["nodes_skipped"] == 0
+
+
+# M3: agent.task refuses a send/write tool in its settings and a model-chosen write operation at runtime.
+def test_agent_task_refuses_write_tools_and_operations(tmp_path, monkeypatch):
+    orchestrator = load_orchestrator("langgraph")
+    use_fake_graph(monkeypatch, orchestrator)
+    settings = {"prompt": "Send the news.", "tools": ["gmail.send"], "step_cap": 3}
+    nodes = [node("start", "trigger"),
+             node("research", "agent", block="agent.task", settings=settings, inputs={})]
+    project = write_project(tmp_path / "write-project", "langgraph", nodes, [["start", "research"]],
+                            bodies={"research": block_body("agent.task", settings)}, connectors=["gmail"])
+    gmail = FakeConnector("gmail", [{"message_id": "m-1"}])
+
+    summary = run_project(project, tmp_path / "write-state", orchestrator, llm_client=ScriptedLlm(["unused"]),
+                          connectors_registry=FakeToolRegistry(gmail))
+
+    assert summary["status"] == "failed" and summary["error_code"] == "tool_not_allowed"
+    assert gmail.calls == []
+
+    read_settings = {"prompt": "Read the news.", "tools": ["gmail"], "step_cap": 3}
+    read_nodes = [node("start", "trigger"),
+                  node("research", "agent", block="agent.task", settings=read_settings, inputs={})]
+    read_project = write_project(tmp_path / "operation-project", "langgraph", read_nodes, [["start", "research"]],
+                                 bodies={"research": block_body("agent.task", read_settings)}, connectors=["gmail"])
+    read_gmail = FakeConnector("gmail", [{"messages": []}])
+    llm = ScriptedLlm(['{"tool": "gmail", "input": {"operation": "send", "to": "x@example.com"}}'])
+
+    read_summary = run_project(read_project, tmp_path / "operation-state", orchestrator, llm_client=llm,
+                               connectors_registry=FakeToolRegistry(read_gmail))
+
+    assert read_summary["status"] == "failed" and read_summary["error_code"] == "tool_not_allowed"
+    assert read_gmail.calls == []

@@ -237,18 +237,6 @@ def _approve_pending_entries(state_directory, run_id, clock):
     return approved
 
 
-def _branches_of(workflow, outputs):
-    branches = {}
-    for node_id in workflow.order:
-        definition = workflow.nodes[node_id]
-        if definition.get("kind") != "branch" and definition.get("block") != "flow.condition":
-            continue
-        output = outputs.get(node_id)
-        if isinstance(output, dict) and isinstance(output.get("take"), list):
-            branches[node_id] = [str(item) for item in output["take"]]
-    return branches
-
-
 def _unique_span_nodes(spans):
     ran, skipped = [], []
     for span in spans:
@@ -309,6 +297,8 @@ def run_proof(project_directory, orchestrator, case_path):
     last_rerun_steps = []
     try:
         for spec in _run_specs(case):
+            for key in ("graph_nodes", "graph_edges", "branches", "conditional_routes"):
+                framework_metrics.pop(key, None)
             moment = _parse_now(spec.get("now") or case.get("now"))
             clock = _ProofClock(moment)
             run_id = spec.get("run_id") or case.get("run_id") or new_run_id(moment)
@@ -372,7 +362,10 @@ def run_proof(project_directory, orchestrator, case_path):
             if summary.get("error_code") is not None:
                 run_line["error_code"] = summary.get("error_code")
             if framework == "langgraph":
-                last_branches = _branches_of(workflow, outputs)
+                last_branches = {
+                    node_id: list(targets)
+                    for node_id, targets in (framework_metrics.get("branches") or {}).items()
+                }
                 any_resumed = any_resumed or resumed_after_approval
                 last_rerun_steps = rerun_steps
                 run_line["branches"] = last_branches
@@ -393,8 +386,8 @@ def run_proof(project_directory, orchestrator, case_path):
         "outputs": last.get("outputs", {}),
     }
     if framework == "langgraph":
-        line["graph_nodes"] = list(workflow.order)
-        line["graph_edges"] = [list(edge) for edge in workflow.edges]
+        line["graph_nodes"] = [str(node_id) for node_id in framework_metrics.get("graph_nodes", [])]
+        line["graph_edges"] = [list(edge) for edge in framework_metrics.get("graph_edges", [])]
         line["branches"] = last_branches
         line["resumed_after_approval"] = any_resumed
         line["rerun_steps"] = last_rerun_steps
