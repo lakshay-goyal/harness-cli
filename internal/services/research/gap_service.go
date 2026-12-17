@@ -776,27 +776,47 @@ func (service *gapService) logGapAnalysisSaved(runID string, reference *research
 		"must", mustCount, "should", shouldCount, "could", couldCount)
 }
 
-// startResearchForGapAnalysis reads the state and starts research unless it is already running.
+// startResearchForGapAnalysis reads the state and starts research unless it is already running. A phase that was
+// already started was checked when it started, so only a fresh start saves a new start check.
 func (service *gapService) startResearchForGapAnalysis(ctx context.Context) error {
-	// Nobody can be asked here: another framework in config.json stops the analysis.
-	if err := service.guardResearchStart(ctx, nil); err != nil {
-		return err
-	}
 	state, err := service.dependencies.PhaseService.CurrentState()
 	if err != nil {
+		// Another framework in config.json stops the analysis before the missing state is reported.
+		if guardErr := service.guardResearchStart(ctx, nil); guardErr != nil {
+			return guardErr
+		}
+		return err
+	}
+	if err := service.guardResearchUnlessRunning(ctx, state, nil); err != nil {
 		return err
 	}
 	return startResearchUnlessRunning(service.dependencies.PhaseService, state)
 }
 
-// guardResearchStart checks the framework before a gap step. The first check saves its result; the second one is the
-// question about config.json, which is settled by then.
+// guardResearchStart checks the framework before a gap step and saves one check.
 func (service *gapService) guardResearchStart(ctx context.Context, prompter types.Prompter) error {
-	changeService := service.dependencies.FrameworkChangeService
-	if err := intake.GuardStage(ctx, changeService, prompter, intake.FrameworkStageResearch, intake.FrameworkCheckStart); err != nil {
-		return err
+	return intake.GuardStage(ctx, service.dependencies.FrameworkChangeService, prompter, intake.FrameworkStageResearch, intake.FrameworkCheckStart)
+}
+
+// guardResearchUnlessRunning checks the framework when a gap step starts research; a phase that goes on was already
+// checked when it started.
+func (service *gapService) guardResearchUnlessRunning(ctx context.Context, state *sharedmodels.ProjectState, prompter types.Prompter) error {
+	if state.Phases[sharedmodels.PhaseResearch].Status == sharedmodels.PhaseStatusRunning {
+		return nil
 	}
-	return intake.CheckFramework(ctx, changeService, prompter)
+	return service.guardResearchStart(ctx, prompter)
+}
+
+// stateForGapDecision reads the project state, letting another framework in config.json stop the step first.
+func (service *gapService) stateForGapDecision(ctx context.Context, prompter types.Prompter) (*sharedmodels.ProjectState, error) {
+	state, err := service.dependencies.PhaseService.CurrentState()
+	if err != nil {
+		if guardErr := service.guardResearchStart(ctx, prompter); guardErr != nil {
+			return nil, guardErr
+		}
+		return nil, service.logGapFailure("reading the project state failed", err)
+	}
+	return state, nil
 }
 
 // startResearchUnlessRunning starts research, or leaves it alone when it is already running. One `forge new` or
@@ -829,24 +849,23 @@ func (service *gapService) logGapFailure(message string, err error) error {
 
 // DecideGaps asks the user about every open gap and records the gaps_acknowledged gate.
 func (service *gapService) DecideGaps(prompter types.Prompter) error {
-	// Another framework in config.json is asked about first: the gaps are for the signed one.
-	if err := service.guardResearchStart(context.Background(), prompter); err != nil {
+	// 1. Read the state, check the framework, then load the saved gaps; without gaps.json there is nothing to decide.
+	state, err := service.stateForGapDecision(context.Background(), prompter)
+	if err != nil {
 		return err
 	}
-	// 1. Load the saved gaps; without gaps.json there is nothing to decide.
+	if err := service.guardResearchUnlessRunning(context.Background(), state, prompter); err != nil {
+		return err
+	}
 	gapList, err := service.loadGapsToDecide()
 	if err != nil {
 		return err
 	}
 	// 2. Refuse, changing nothing, when research has passed and nothing is left to ask.
-	state, err := service.dependencies.PhaseService.CurrentState()
-	if err != nil {
-		return service.logGapFailure("reading the project state failed", err)
-	}
 	if err := guardGapsLeftToDecide(state, gapList); err != nil {
 		return service.logGapFailure("every gap is already decided", err)
 	}
-	// 3. Start research unless it is already running (restarting a passed research marks later phases stale).
+	// 3. Start research when it is not running.
 	if err := startResearchUnlessRunning(service.dependencies.PhaseService, state); err != nil {
 		return service.logGapFailure("starting research for the gap decisions failed", err)
 	}
@@ -1088,6 +1107,10 @@ func (service *gapService) finishGapDecisions(gapList *researchmodels.GapList) e
 	blockingGapIDs := mustGapsRejectedWithoutOverride(gapList)
 	if len(blockingGapIDs) > 0 {
 		return service.blockResearchForRejectedMustGaps(blockingGapIDs)
+	}
+	if err := intake.GuardStage(context.Background(), service.dependencies.FrameworkChangeService, nil,
+		intake.FrameworkStageResearch, intake.FrameworkCheckEnd); err != nil {
+		return service.logGapFailure("the framework check at the end of research stopped the stage", err)
 	}
 	counts := countGapDecisions(gapList)
 	gate := sharedmodels.GateRecord{

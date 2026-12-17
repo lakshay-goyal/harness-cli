@@ -164,8 +164,8 @@ func (service *DesignServiceImpl) ProposeVariants(ctx context.Context, count int
 	if err := guardVariantCount(count); err != nil {
 		return nil, err
 	}
-	// 2. Start the design phase, or resume it. Its error comes back unchanged and nothing else runs.
-	if err := service.phaseService.StartPhase(sharedmodels.PhaseDesign); err != nil {
+	// 2. Check the framework, then start the design phase, or resume it. Its error comes back unchanged.
+	if err := service.startDesignPhase(ctx); err != nil {
 		return nil, err
 	}
 	// 3. Load the intent and the research. From here on, every failure blocks the design phase.
@@ -246,7 +246,7 @@ func (service *DesignServiceImpl) RunDesign(ctx context.Context, count int, prom
 	}
 	// 6. Pick the answered letter. pickVariant runs every pick check again.
 	pickedLetter := firstAnswerValue(answer)
-	if err := service.pickVariant(ctx, pickedLetter); err != nil {
+	if err := service.pickVariant(ctx, pickedLetter, false); err != nil {
 		return outcome, err
 	}
 	outcome.Picked = pickedLetter
@@ -255,17 +255,20 @@ func (service *DesignServiceImpl) RunDesign(ctx context.Context, count int, prom
 
 // PickVariant makes one checked variant the project's spec.yaml and passes the design phase (forge design pick).
 func (service *DesignServiceImpl) PickVariant(letter string) error {
-	return service.pickVariant(context.Background(), letter)
+	return service.pickVariant(context.Background(), letter, true)
 }
 
-// pickVariant is the pick itself, with every check; RunDesign uses it too.
-func (service *DesignServiceImpl) pickVariant(ctx context.Context, letter string) error {
+// pickVariant is the pick itself, with every check; RunDesign uses it too. guardStart is false when this run
+// already checked the start of design, so one run saves one start check.
+func (service *DesignServiceImpl) pickVariant(ctx context.Context, letter string, guardStart bool) error {
 	// 1. Check the letter and the framework.
 	if err := guardVariantLetter(letter); err != nil {
 		return err
 	}
-	if err := service.guardPickMayStart(ctx); err != nil {
-		return err
+	if guardStart {
+		if err := service.guardDesignFramework(ctx, intake.FrameworkCheckStart); err != nil {
+			return err
+		}
 	}
 	// 2. Load the whole variant: its four JSON files and its spec.
 	variant, err := service.loadVariant(letter)

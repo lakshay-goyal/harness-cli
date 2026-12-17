@@ -304,10 +304,7 @@ func (service *deployService) guardDeployCanStart(ctx context.Context, target st
 	}
 	// The deploy service of `forge update` gets the explicit unchecked service (intake.NewUncheckedFrameworkService):
 	// it must always bring the old version back.
-	if err := service.guardFramework(ctx, intake.FrameworkStageDeploy, intake.FrameworkCheckStart); err != nil {
-		return err
-	}
-	return intake.CheckFrameworkAndSpec(ctx, service.frameworkChangeService)
+	return service.guardFramework(ctx, intake.FrameworkStageDeploy, intake.FrameworkCheckStart)
 }
 
 // guardFramework checks the framework of a deploy or a run, at its start or its end, and saves the result.
@@ -468,13 +465,13 @@ func (service *deployService) StartRun(ctx context.Context, scheduled bool) (dep
 // mayRunStart is false for a scheduled tick that is not due. A run that is due needs the deployed framework everywhere.
 func (service *deployService) mayRunStart(ctx context.Context, deployment *deploymodels.Deployment, scheduled bool) (bool, error) {
 	if !scheduled {
-		return true, service.checkDeployedFramework(ctx, deployment)
+		return true, service.checkDeployedFramework(ctx)
 	}
 	dueFireTimes, err := service.dueFireTimes(deployment)
 	if err != nil || len(dueFireTimes) == 0 {
 		return false, err
 	}
-	checkError := service.checkDeployedFramework(ctx, deployment)
+	checkError := service.checkDeployedFramework(ctx)
 	if checkError == nil {
 		return true, nil
 	}
@@ -504,23 +501,19 @@ func (service *deployService) recordStoppedFireTime(deployment *deploymodels.Dep
 	return service.appendRunEntry(run, liveRunResult{status: deploymodels.RunStatusRefused, errorCode: errorCode, reason: cause.Error()})
 }
 
-// checkDeployedFramework compares the deployed product with config.json and the signed contract. A run asks nobody, so a
-// difference stops it. The first check reads the product and saves the result; the second one compares the name in
-// deployment.json by the same rules and then puts the signed framework back into a config.json that lost it.
-func (service *deployService) checkDeployedFramework(ctx context.Context, deployment *deploymodels.Deployment) error {
-	if err := service.guardFramework(ctx, intake.FrameworkStageRun, intake.FrameworkCheckStart); err != nil {
-		return err
-	}
-	return intake.CheckFrameworkBeforeRun(service.frameworkChangeService, deployment.Framework)
+// checkDeployedFramework compares the deployed product with config.json and the signed contract. A run asks nobody, so
+// a difference stops it; the check reads the product and deployment.json and saves the result once.
+func (service *deployService) checkDeployedFramework(ctx context.Context) error {
+	return service.guardFramework(ctx, intake.FrameworkStageRun, intake.FrameworkCheckStart)
 }
 
 // checkFrameworkBeforeApproval checks an approval, because it starts the waiting run again. A reject only stops
 // something, so it may always finish.
-func (service *deployService) checkFrameworkBeforeApproval(ctx context.Context, deployment *deploymodels.Deployment, decision deploymodels.ApprovalDecision) error {
+func (service *deployService) checkFrameworkBeforeApproval(ctx context.Context, decision deploymodels.ApprovalDecision) error {
 	if decision.Decision == deploymodels.ApprovalStatusRejected {
 		return nil
 	}
-	return service.checkDeployedFramework(ctx, deployment)
+	return service.checkDeployedFramework(ctx)
 }
 
 // reloadAndClaimDeployment reads the active deployment again and, for a scheduled tick, claims the due fire time.
@@ -582,7 +575,7 @@ func (service *deployService) DecideRun(ctx context.Context, decision deploymode
 	if err := service.refuseUnrunnableDeployment(deployment, &run); err != nil {
 		return deploymodels.RunOutcome{}, err
 	}
-	if err := service.checkFrameworkBeforeApproval(ctx, deployment, decision); err != nil {
+	if err := service.checkFrameworkBeforeApproval(ctx, decision); err != nil {
 		return deploymodels.RunOutcome{}, err
 	}
 

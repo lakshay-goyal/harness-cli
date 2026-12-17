@@ -93,8 +93,14 @@ func TestEveryStageOfARealBuildSavesItsFrameworkChecksWithTheRealBinary(t *testi
 
 	for _, stage := range []string{"research", "design", "build"} {
 		for _, moment := range []string{"start", "end"} {
-			if !hasSavedCheck(checks, stage, moment, "ok") {
-				t.Errorf("no saved framework_check %s %s with the result ok; saved: %+v", stage, moment, checks)
+			count := 0
+			for _, check := range checks {
+				if check.Stage == stage && check.Moment == moment && check.Result == "ok" {
+					count++
+				}
+			}
+			if count != 1 {
+				t.Errorf("saved %d framework_check events for %s %s, want exactly one; saved: %+v", count, stage, moment, checks)
 			}
 		}
 	}

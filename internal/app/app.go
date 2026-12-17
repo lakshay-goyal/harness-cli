@@ -1067,7 +1067,7 @@ func addGapAndDesignServices(application *App, builtRepositories RepositorySet) 
 // newGapDependencies returns the parts of the gap service. The no-research gap service (S75) reuses them.
 func newGapDependencies(application *App, builtRepositories RepositorySet) types.GapDependencies {
 	return types.GapDependencies{
-		PhaseService: application.PhaseService, IntentService: application.IntentService,
+		PhaseService: application.uncheckedPhaseService, IntentService: application.IntentService,
 		ResearchRepository: builtRepositories.researchRepository, ProfileService: application.ProfileService,
 		CoreAdapter: application.CoreAdapter, EventSink: application.EventLogService,
 		FrameworkChangeService: application.FrameworkChangeService,
@@ -1079,7 +1079,7 @@ func newGapDependencies(application *App, builtRepositories RepositorySet) types
 func newDesignDependencies(application *App, builtRepositories RepositorySet,
 	specLintService types.SpecLintService) types.DesignServiceDependencies {
 	return types.DesignServiceDependencies{
-		PhaseService: application.PhaseService, IntentService: application.IntentService,
+		PhaseService: application.uncheckedPhaseService, IntentService: application.IntentService,
 		ResearchRepository: builtRepositories.researchRepository, SpecService: application.SpecService,
 		SpecRepository: builtRepositories.specRepository, VariantRepository: builtRepositories.variantRepository,
 		ProfileService: application.ProfileService, CoreAdapter: application.CoreAdapter,
@@ -1205,7 +1205,7 @@ func addDeployServices(application *App, builtRepositories RepositorySet, forgeF
 		return nil //nolint:nilerr // a bad deploy setting must not stop start-up: the stand-in reports it on first use
 	}
 	dependencies := types.DeployDependencies{
-		PhaseService: application.PhaseService, IntentService: application.IntentService,
+		PhaseService: application.uncheckedPhaseService, IntentService: application.IntentService,
 		SpecService: application.SpecService, ApprovalService: application.ApprovalService,
 		DeploymentRepository: builtRepositories.deploymentRepository, RunRepository: builtRepositories.runRepository,
 		Deployer:   NewDeployer(deployConfig, application.ProcessRunner, forgeFileStore, forgeDirectory),
