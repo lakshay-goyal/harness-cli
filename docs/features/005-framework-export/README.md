@@ -55,7 +55,8 @@ last-line run summary and exit codes (0 succeeded, 3 waiting for approval, anyth
 `forge approvals` and the canary work the same way. crewai and langgraph are imported only when a run needs them;
 when the package is missing the run fails with error code `framework_not_installed` and the check line says
 `"framework_available": false` (the export still loads). The crewai and langgraph check line also has
-`"framework_version"`. Only an installed framework at the pinned version counts as ready; anything else is
+`"framework_version"`. A Python product is ready when its Python starts and imports the framework and the product's
+packages at their pinned versions; plain Python with a connector needs `mcp` and follows the same rule. Anything else is
 `built_not_run`, printed as "built, not run" (feature 012). Such a build exits with 7 (`built_not_run`), leaves the build
 phase blocked, approves no `build_compiled` gate and does not point to `forge verify`. To allow the install, answer yes
 at the next build, or, without a person to ask, add
@@ -69,10 +70,14 @@ at the next build, or, without a person to ask, add
 Export: crewai project in exports/crewai · 31 files · 2 bodies ported · load check passed
 ```
 
-When the framework is not installed the last part reads `built, not run: the crewai version it needs is not installed in
-exports/crewai/.venv`.
+When the product cannot run yet the last part says why, for example `built, not run: the install into
+exports/crewai/.venv never finished`.
 
-`--json` adds `export: {framework, exported, directory, files, checked, built_not_run, ported_nodes}`; `ported_nodes` is never null.
+`--json` adds `export: {framework, exported, directory, files, checked, built_not_run, not_run_reason, ported_nodes}`;
+`ported_nodes` is never null, `not_run_reason` is there only when `built_not_run` is true.
+
+An install says its size first and then every 15 seconds that it still runs: in the session, and on stderr for a command
+that the harness starts.
 
 ## New settings, errors and files
 
@@ -85,9 +90,11 @@ exports/crewai/.venv`.
 | `python_not_installed` (exit 9) | python cannot be found or started during the export's load check |
 | `python_check_failed` (exit 6) | `python3 main.py --check` failed, timed out or printed a wrong check line |
 | `framework_export_not_found` (exit 3) | `forge deploy` found no `exports/<framework>/main.py` (or `src/main.ts` for agent-sdk); run `forge build` |
-| `framework_export_not_installed` (exit 9) | `forge deploy` of agent-sdk found no `exports/agent-sdk/node_modules/@anthropic-ai/claude-agent-sdk`; run `npm install` there. For crewai and langgraph: the python found has no such package; build again and say yes to installing it |
+| `framework_export_not_installed` (exit 9) | `forge deploy` of agent-sdk found no `exports/agent-sdk/node_modules/@anthropic-ai/claude-agent-sdk`; run `npm install` there. For a Python product: its environment is not ready, with the reason; build again and say yes to the install |
 | `framework_runtime_missing` (exit 9) | no Python on this computer fits the framework; research and build stop before any model call and name the install command |
-| `built_not_run` (exit 7) | the product was built but its framework is not installed, because nobody said yes; the message holds the line to add to `.forge/config.json` |
+| `built_not_run` (exit 7) | the product was built but cannot run yet, and nobody said yes to the install; the message says what is missing and holds the line to add to `.forge/config.json` |
+| `python_install_not_allowed` (exit 7) | `forge update` needs to install Python packages and nobody said yes; nothing was changed and live stays up. The message holds the same line |
+| `restored_version_not_ready` (exit 9) | joined to the error of a failed update: the old version is deployed again, but its Python environment is broken; `forge update --reinstall` repairs it |
 | `python_environment_failed` (exit 9) | making `exports/<framework>/.venv` failed; the next build makes it again |
 | `unknown_framework` on deploy (exit 2) | `forge deploy` refuses a framework Forge cannot run instead of silently running the TypeScript project |
 | `deploy/deployment.json` | new optional `framework` field; absent means typescript, so older files are unchanged. Since feature 012 also `python_path`, the python every run starts; absent means the configured python, as before |
@@ -101,9 +108,12 @@ exports/crewai/.venv`.
 - n8n is an export only: Forge deploys the verified TypeScript project for it, and importing the JSON into n8n is up
   to the user.
 - Python packages go into `exports/<framework>/.venv` after one recorded yes (feature 012, ADR 0010). Every export
-  lists `mcp` (any connector call needs it); crewai and langgraph add their framework, all at the exact versions of
-  `internal/assets/frameworks/versions.json`. Without the yes the export still loads, but the build stops as "built, not run" (exit 7). An update
-  or a rollback builds in its own workspace and makes its own environment there, with the same recorded yes.
+  with a framework, and every plain Python export that uses a connector, lists `mcp`; crewai and langgraph add their
+  framework, all at the exact versions of `internal/assets/frameworks/versions.json`. Without the yes the export still loads, but the build stops as "built, not run" (exit 7). An update
+  builds in its own workspace and makes its own environment there, after a yes that it asks for before anything else.
+- A rollback, an abort and a failed install never install, search for a Python or ask. They deploy the old version with
+  the Python saved in the update record, and warn when that Python cannot run it.
+- CrewAI keeps its own files in `exports/crewai/.crewai`, not in the user's home folder.
 - agent-sdk: run `npm install` in `exports/agent-sdk` (deploy refuses until it is done) and put a `connectors.json`
   in `exports/agent-sdk` when the agent uses connectors; that runtime reads only its own folder.
 

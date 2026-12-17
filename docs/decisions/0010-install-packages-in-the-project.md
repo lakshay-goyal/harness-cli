@@ -31,9 +31,16 @@ Later parts of the same feature need packages too: the Agent SDK export, and the
   system. Without `uv` Forge says exactly what to install.
 - **`uv` when it is there, `pip` when it is not.** `uv` is never required.
 - **Checked before money is spent.** A missing Python stops research and build with `framework_runtime_missing`
-  (exit 9) before the first model call.
+  (exit 9) before the first model call. When `uv` can download one, research asks for the yes and goes on.
 - **The ready mark is written last.** `.venv/forge-ready.txt` lists the installed pins. It is removed before an
   install starts, so a failed or interrupted install is made again by the next build.
+- **One answer to "can it run".** `ProductEnvironmentService.CheckProductEnvironment` starts the product's Python and
+  imports the framework and the product's packages, without a network. It says ready, not ready with the reason, or not
+  allowed yet. Build, load check, deploy, live runs, restores and repairs all ask it. Plain Python with packages follows
+  the same rule; plain Python without packages needs no environment and no question.
+- **The way back never installs.** A rollback, an abort or a failed update deploys the old version with the Python it
+  had, also when that Python is broken now, and names `forge update --reinstall`, the one command that repairs it.
+- **An update asks first.** `forge update` gets the yes before live is touched; without one it changes nothing (exit 7).
 - **What runs uses that environment.** The load check, live runs and scheduled runs start the environment's python
   without `PYTHONPATH` and `VIRTUAL_ENV`. `deployment.json` saves its path.
 
@@ -51,7 +58,8 @@ rule; the parts of feature 012 that own the helper and the Agent SDK product bui
 | Docker | the same everywhere | too heavy for a local schedule; many users do not have it |
 
 ## Consequences
-- A product that says "load check passed" has its pinned framework installed. Anything else says "built, not run".
+- Every live run starts Python once more for the check, about 2 to 3 seconds for CrewAI.
+- A product that says "load check passed" has its pinned framework installed and imported. Anything else says "built, not run".
 - Packages run code while they install. The installer therefore gets an allowlisted environment without API keys.
   It does reach the network, through the user's own proxy and index settings.
 - The `.venv` belongs to one computer. It is in the export's `.gitignore` and outside every file list, hash and cleanup.
