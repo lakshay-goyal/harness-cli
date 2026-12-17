@@ -63,8 +63,8 @@ func knownFramework(name string) (string, error) {
 	return framework, nil
 }
 
-// setFramework writes the framework into the contract: the target, and the slot answer the interview shows.
-func setFramework(intent *intakemodels.IntentContract, framework string) {
+// SetFramework writes the framework into the contract: the target, and the slot answer the interview shows.
+func SetFramework(intent *intakemodels.IntentContract, framework string) {
 	hosting := sharedmodels.HostingThisComputer
 	if framework == intakemodels.FrameworkN8n {
 		hosting = sharedmodels.HostingN8nSelfHosted

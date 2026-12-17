@@ -387,3 +387,20 @@ func TestBuildCommandPrintsNoSecretLineWhenEnvIsComplete(t *testing.T) {
 		t.Errorf("expected no secret line, got:\n%s", result.Stdout)
 	}
 }
+
+// 012 slice 8 review 2, R02: a build with warnings prints each one on its own line, and the JSON carries them.
+func TestBuildCommandPrintsTheWarnings(t *testing.T) {
+	buildResult := buildCommandSuccessResult()
+	buildResult.Warnings = []string{"nodes[1].on_fail: on_fail is ignored"}
+	buildService := &buildCommandFakeService{result: buildResult}
+
+	textResult := clitest.RunCommand(t, buildcommands.NewBuildCommand(buildService), "")
+	jsonResult := clitest.RunCommand(t, buildcommands.NewBuildCommand(buildService), "", "--json")
+
+	if !strings.Contains(textResult.Stdout, "Warning: nodes[1].on_fail: on_fail is ignored\n") {
+		t.Errorf("expected the warning line, got:\n%s", textResult.Stdout)
+	}
+	if buildDTO := buildCommandDecodeOneDTO(t, jsonResult.Stdout); len(buildDTO.Warnings) != 1 {
+		t.Errorf("expected the warning in the JSON, got %+v", buildDTO.Warnings)
+	}
+}

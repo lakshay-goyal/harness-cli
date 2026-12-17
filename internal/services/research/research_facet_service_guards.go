@@ -170,7 +170,7 @@ func (service *researchFacetService) loadOrStartFacetProgress(intent *intakemode
 func (service *researchFacetService) sendNotice(text string, now time.Time) {
 	runID, err := NewResearchRunID(now)
 	if err == nil {
-		err = intake.EmitNotice(service.eventSink, runID, now, text)
+		err = shared.EmitNotice(service.eventSink, runID, now, text)
 	}
 	if err != nil {
 		service.logger.Warn("could not send a notice", "error", err)

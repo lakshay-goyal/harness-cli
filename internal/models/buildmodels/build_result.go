@@ -36,8 +36,9 @@ type BuildResult struct {
 	UnknownCostTokens int                         `json:"unknown_cost_tokens,omitempty"` // tokens without a known price
 	sharedmodels.CostQuality
 	GateApproved bool            `json:"gate_approved"`
-	Export       FrameworkExport `json:"export"`  // the framework picked in intake (D1671)
-	Secrets      SecretEnvFiles  `json:"secrets"` // the .env files the user fills in (feature 006)
+	Export       FrameworkExport `json:"export"`             // the framework picked in intake (D1671)
+	Secrets      SecretEnvFiles  `json:"secrets"`            // the .env files the user fills in (feature 006)
+	Warnings     []string        `json:"warnings,omitempty"` // build check warnings the user must read; the build went on
 }
 
 // NodeBuildRecord is one node's line in the build result.

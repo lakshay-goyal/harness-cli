@@ -19,4 +19,5 @@ type CompileResult struct {
 	BuiltNotRun    bool     `json:"built_not_run,omitempty"`  // it loads, but it cannot run yet
 	NotRunReason   string   `json:"not_run_reason,omitempty"` // why, for example "pydantic is not installed"
 	NodeVersion    string   `json:"node_version,omitempty"`   // "v22.18.0"
+	Warnings       []string `json:"warnings,omitempty"`       // "<path>: <message>" of every build check warning; the build went on
 }

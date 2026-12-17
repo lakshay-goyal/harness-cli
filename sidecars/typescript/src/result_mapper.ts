@@ -97,7 +97,7 @@ function usageOf(resultMessage: SdkResultMessage | null, runState: RunState): Us
   if (overBudgetTokens > 0) {
     usage.over_budget_tokens = overBudgetTokens;
   }
-  return usage;
+  return { ...usage, ...runState.usageTracker?.helperCallUsage() };
 }
 
 // sessionModelsOf lists the session totals of every model in the SDK's modelUsage. Anything that is not an object

@@ -40,6 +40,10 @@ export async function runSidecar(): Promise<void> {
   process.stdin.on("end", () => lineReader.end());
   process.on("SIGTERM", () => endHost(host, logger));
   process.on("SIGINT", () => endHost(host, logger));
+
+  // 6. Leave with process.exit when nothing is left to do. When Node ends by itself, it first removes the two handlers
+  // above, and a signal between that moment and the end would kill the process with another exit code than 0.
+  process.once("beforeExit", () => process.exit());
   logger.debug("sidecar started", { sdk_version: sdkLoad.sdk === null ? "" : sdkLoad.sdk.version });
 }
 

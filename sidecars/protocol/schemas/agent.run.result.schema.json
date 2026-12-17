@@ -51,6 +51,20 @@
           },
           "additionalProperties": false
         },
+        "helper_calls": {
+          "description": "The calls the SDK made on its own, such as reading a web page. Absent when the host saw none.",
+          "type": "array",
+          "items": {
+            "type": "object",
+            "required": ["generation_id", "model"],
+            "properties": {
+              "generation_id": {"type": "string", "pattern": "^gen-[A-Za-z0-9-]+$", "description": "OpenRouter's id of the call; Forge asks for its cost."},
+              "model": {"type": "string", "minLength": 1, "description": "The model id as in session_models."}
+            },
+            "additionalProperties": false
+          }
+        },
+        "has_unreadable_helper_calls": {"type": "boolean", "description": "True when the host saw a helper call, or an export that can hold one, that it could not read. The run is then an estimate. Absent otherwise."},
         "over_budget_tokens": {"type": "integer", "minimum": 1, "description": "How many tokens a finished run used above its token budget. Absent within the budget."}
       },
       "additionalProperties": false

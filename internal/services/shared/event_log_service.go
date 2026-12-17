@@ -278,18 +278,24 @@ func sessionTotalsAfterRun(usage types.Usage, resumedRecord *types.SessionRecord
 	return addTokens(savedModelsOf(resumedRecord), countedModelOf(usage)), sessionCostUSD
 }
 
+// sumTokens returns the model with the tokens and searches of the addition.
+func sumTokens(model types.SessionModelUsage, addition types.SessionModelUsage) types.SessionModelUsage {
+	model.InputTokens += addition.InputTokens
+	model.OutputTokens += addition.OutputTokens
+	model.ThinkingTokens += addition.ThinkingTokens
+	model.CacheReadTokens += addition.CacheReadTokens
+	model.CacheWriteTokens += addition.CacheWriteTokens
+	model.WebSearchRequests += addition.WebSearchRequests
+	return model
+}
+
 // addTokens returns the totals with the tokens of one model added to them.
 func addTokens(totals []types.SessionModelUsage, addition types.SessionModelUsage) []types.SessionModelUsage {
 	newTotals := []types.SessionModelUsage{}
 	wasAdded := false
 	for _, total := range totals {
 		if isSameModel(total.Model, addition.Model) && !wasAdded {
-			total.InputTokens += addition.InputTokens
-			total.OutputTokens += addition.OutputTokens
-			total.ThinkingTokens += addition.ThinkingTokens
-			total.CacheReadTokens += addition.CacheReadTokens
-			total.CacheWriteTokens += addition.CacheWriteTokens
-			total.WebSearchRequests += addition.WebSearchRequests
+			total = sumTokens(total, addition)
 			wasAdded = true
 		}
 		newTotals = append(newTotals, total)

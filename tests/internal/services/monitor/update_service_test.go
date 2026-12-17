@@ -5,6 +5,7 @@ import (
 	"errors"
 	"fmt"
 	"io/fs"
+	"reflect"
 	"regexp"
 	"strings"
 	"testing"
@@ -2761,6 +2762,103 @@ func TestUpdateWithoutPrompterNeedsNoQuestionToProceed(t *testing.T) {
 	})
 }
 
+// updateTestProposalWithSchemaName is the valid proposal with the schema DraftPost called by another name everywhere.
+func updateTestProposalWithSchemaName(t *testing.T, schemaName string) string {
+	t.Helper()
+
+	return strings.ReplaceAll(updateTestProposalJSON(t, updateTestCandidateSpec(t)), `"DraftPost"`, `"`+schemaName+`"`)
+}
+
+// 012 slice 8, round 2: an update that arrives with the schema name "digest" is corrected like a design: before lint,
+// before it is saved and without another model call; the result tells the user.
+func TestUpdateCorrectsSchemaNamesWithoutAnotherModelCall(t *testing.T) {
+	kit := newUpdateTestKit(t)
+	kit.core.replies = []updateCoreReply{{structuredOutput: updateTestProposalWithSchemaName(t, "digest")}}
+
+	result, err := kit.rawService(t).UpdateWithRequest(kit.ctx, types.UpdateRequest{Change: updateTestChange}, kit.prompter)
+
+	if err != nil || len(kit.core.requests) != 1 {
+		t.Fatalf("expected the update to pass with one model call, got %d calls and %v", len(kit.core.requests), err)
+	}
+	if len(kit.factory.candidateLint.lintedSpecs) != 1 {
+		t.Fatalf("expected the candidate to be linted once, got %d", len(kit.factory.candidateLint.lintedSpecs))
+	}
+	lintedSpec := kit.factory.candidateLint.lintedSpecs[0]
+	if _, hasNewName := lintedSpec.Schemas["Digest"]; !hasNewName || lintedSpec.Schemas["digest"].Type != "" {
+		t.Errorf("expected the linted spec to hold Digest and no digest, got %v", lintedSpec.Schemas)
+	}
+	savedText := kit.read(t, "updates/current/candidate/project/.forge/spec.yaml")
+	if strings.Contains(savedText, "digest") || !strings.Contains(savedText, "schema: Digest") {
+		t.Errorf("expected Digest everywhere in the saved spec, got %s", savedText)
+	}
+	if result.SchemaNote != "Schema names corrected: digest is now Digest." {
+		t.Errorf("expected the line for the user, got %q", result.SchemaNote)
+	}
+}
+
+// 012 slice 8, round 2: a proposal the build would refuse goes to the one repair with the lint errors, before any
+// build; a repair that still fails lint ends the update, and no build was started.
+func TestUpdateLintsTheProposalBeforeTheBuild(t *testing.T) {
+	validProposal := updateTestProposalJSON(t, updateTestCandidateSpec(t))
+	lintError := designmodels.LintFinding{RuleID: "L0-17", Severity: designmodels.LintSeverityError, Path: "nodes[2].on_fail", Message: "on_fail must be stop"}
+	lintWarning := designmodels.LintFinding{RuleID: "L0-05", Severity: designmodels.LintSeverityWarning, Path: "nodes[0]", Message: "only a warning"}
+	problemLine := "- lint: L0-17 nodes[2].on_fail: on_fail must be stop"
+	testCases := []struct {
+		name     string
+		findings [][]designmodels.LintFinding
+		replies  []updateCoreReply
+		wantRuns int
+		wantPass bool
+	}{
+		{"a warning passes", [][]designmodels.LintFinding{{lintWarning}}, []updateCoreReply{{structuredOutput: validProposal}}, 1, true},
+		{"repaired", [][]designmodels.LintFinding{{lintError, lintWarning}}, []updateCoreReply{{structuredOutput: validProposal}, {structuredOutput: validProposal}}, 2, true},
+		{"still wrong", [][]designmodels.LintFinding{{lintError}, {lintError}}, []updateCoreReply{{structuredOutput: validProposal}, {structuredOutput: validProposal}}, 2, false},
+	}
+	for _, testCase := range testCases {
+		t.Run(testCase.name, func(t *testing.T) {
+			kit := newUpdateTestKit(t)
+			kit.core.replies = testCase.replies
+			kit.factory.candidateLint.findingsByCall = testCase.findings
+			before := kit.liveSnapshot(t)
+
+			_, err := kit.rawService(t).UpdateWithRequest(kit.ctx, types.UpdateRequest{Change: updateTestChange}, kit.prompter)
+
+			if len(kit.core.requests) != testCase.wantRuns {
+				t.Fatalf("expected %d architect runs, got %d (%v)", testCase.wantRuns, len(kit.core.requests), err)
+			}
+			if testCase.wantRuns == 2 {
+				updateTestAssertRepairRequest(t, kit.core.requests[1], problemLine)
+				if strings.Contains(kit.core.requests[1].Prompt, "only a warning") {
+					t.Error("a warning must not go to the repair")
+				}
+			}
+			if testCase.wantPass {
+				updateTestAssertCandidateSaved(t, kit, err)
+				return
+			}
+			updateTestAssertProposalInvalid(t, err, "lint: L0-17 nodes[2].on_fail: on_fail must be stop", 1)
+			if kit.factory.buildServices["candidate"].calls != 0 {
+				t.Error("expected no build of a proposal that failed lint")
+			}
+			kit.assertFailedHistory(t, "update_proposal_invalid")
+			kit.assertLiveUnchanged(t, before)
+		})
+	}
+}
+
+// 012 slice 8, round 2: a lint that cannot run stops the update with its own error and asks for no repair.
+func TestUpdateStopsWhenTheLintCannotRun(t *testing.T) {
+	kit := newUpdateTestKit(t)
+	kit.core.replies = []updateCoreReply{{structuredOutput: updateTestProposalJSON(t, updateTestCandidateSpec(t))}}
+	kit.factory.candidateLint.err = errors.New("intent.yaml cannot be read")
+
+	_, err := kit.rawService(t).UpdateWithRequest(kit.ctx, types.UpdateRequest{Change: updateTestChange}, kit.prompter)
+
+	if !errors.Is(err, kit.factory.candidateLint.err) || len(kit.core.requests) != 1 {
+		t.Errorf("expected the lint error after one model call, got %v after %d", err, len(kit.core.requests))
+	}
+}
+
 // An update keeps the live framework: the architect does not see the target and cannot change it.
 func TestUpdateKeepsTheLiveTarget(t *testing.T) {
 	kit := newUpdateTestKit(t)
@@ -2782,5 +2880,24 @@ func TestUpdateKeepsTheLiveTarget(t *testing.T) {
 	}
 	if strings.Contains(kit.core.requests[0].Prompt, "this_computer") {
 		t.Error("the architect's prompt shows the target")
+	}
+}
+
+// 012 slice 8 review 2, R02: the user reads the text of every lint warning of the proposal in the result of the update.
+func TestUpdateResultCarriesTheLintWarningsOfTheProposal(t *testing.T) {
+	kit := newUpdateTestKit(t)
+	kit.core.replies = []updateCoreReply{{structuredOutput: updateTestProposalJSON(t, updateTestCandidateSpec(t))}}
+	kit.factory.candidateLint.findingsByCall = [][]designmodels.LintFinding{{
+		{RuleID: "L0-17", Severity: designmodels.LintSeverityWarning, Path: "nodes[1].on_fail", Message: "the generated project ignores this text"},
+	}}
+
+	result, err := kit.rawService(t).UpdateWithRequest(kit.ctx, types.UpdateRequest{Change: updateTestChange}, kit.prompter)
+
+	if err != nil {
+		t.Fatalf("expected the update to go on, got %v", err)
+	}
+	expectedWarnings := []string{"lint warning L0-17 nodes[1].on_fail: the generated project ignores this text"}
+	if !reflect.DeepEqual(result.Warnings, expectedWarnings) {
+		t.Errorf("expected %q, got %q", expectedWarnings, result.Warnings)
 	}
 }

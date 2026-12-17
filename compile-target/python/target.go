@@ -106,9 +106,19 @@ func (target *pythonFamilyTarget) Name() string {
 	return target.framework
 }
 
+// CheckSpec lists every part of the spec this target cannot build, in a fixed order. They are the TypeScript
+// target's checks, because both runtimes read the same node definitions.
+func (target *pythonFamilyTarget) CheckSpec(spec *designmodels.WorkflowSpec, intent *intakemodels.IntentContract) []designmodels.SpecValidationProblem {
+	return definitions.ProblemsOf(definitions.FindUnsupportedParts(spec, intent))
+}
+
 // Compile writes the Python project of a spec into out and says what it wrote.
 func (target *pythonFamilyTarget) Compile(spec *designmodels.WorkflowSpec, intent *intakemodels.IntentContract, out types.FileStore) (buildmodels.CompileResult, error) {
-	// 1. Hash the spec and put the nodes in run order, exactly as the TypeScript target does.
+	// 1. Refuse what CheckSpec reports, before any write.
+	if err := definitions.FirstRefusal(definitions.FindUnsupportedParts(spec, intent)); err != nil {
+		return buildmodels.CompileResult{}, err
+	}
+	// 2. Hash the spec and put the nodes in run order, exactly as the TypeScript target does.
 	specHash, err := target.hashSpec(spec)
 	if err != nil {
 		return buildmodels.CompileResult{}, err
@@ -117,12 +127,12 @@ func (target *pythonFamilyTarget) Compile(spec *designmodels.WorkflowSpec, inten
 	if err != nil {
 		return buildmodels.CompileResult{}, err
 	}
-	// 2. Build the node definitions with the TypeScript target's checks; anything it cannot map stops here.
+	// 3. Build the node definitions with the TypeScript target's helpers.
 	projectData, nodeDataByID, err := definitions.BuildProjectTemplateData(spec, intent, specHash, orderedNodes)
 	if err != nil {
 		return buildmodels.CompileResult{}, err
 	}
-	// 3. Render forge_workflow.json, the connectors example, requirements.txt, .gitignore, the prompt and body
+	// 4. Render forge_workflow.json, the connectors example, requirements.txt, .gitignore, the prompt and body
 	//    stubs, then the static files.
 	renderedFiles, err := target.renderEveryFile(spec, intent, projectData, nodeDataByID)
 	if err != nil {
@@ -131,7 +141,7 @@ func (target *pythonFamilyTarget) Compile(spec *designmodels.WorkflowSpec, inten
 	if err := compiletarget.GuardOneSourcePerOutputPath(renderedFiles); err != nil {
 		return buildmodels.CompileResult{}, err
 	}
-	// 4. Keep LLM-owned files that exist (ported bodies, real prompts), write the rest.
+	// 5. Keep LLM-owned files that exist (ported bodies, real prompts), write the rest.
 	keptPaths, err := compiletarget.FindKeptFiles(renderedFiles, out)
 	if err != nil {
 		return buildmodels.CompileResult{}, err
@@ -139,7 +149,7 @@ func (target *pythonFamilyTarget) Compile(spec *designmodels.WorkflowSpec, inten
 	if err := compiletarget.WriteRenderedFiles(renderedFiles, keptPaths, out); err != nil {
 		return buildmodels.CompileResult{}, err
 	}
-	// 5. Say what was written, under this framework's name.
+	// 6. Say what was written, under this framework's name.
 	return compiletarget.BuildCompileResult(target.framework, spec, specHash, renderedFiles, keptPaths, out.RootDirectory()), nil
 }
 

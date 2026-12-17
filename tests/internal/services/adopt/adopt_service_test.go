@@ -9,6 +9,7 @@ import (
 	"io/fs"
 	"log/slog"
 	"os"
+	"reflect"
 	"regexp"
 	"strings"
 	"testing"
@@ -32,6 +33,7 @@ import (
 	"harness_cli/internal/requests"
 	"harness_cli/internal/services/design"
 	"harness_cli/internal/services/intake"
+	"harness_cli/internal/services/shared"
 	"harness_cli/internal/storage"
 	"harness_cli/internal/testutil"
 )
@@ -367,20 +369,21 @@ func (harness *adoptTestHarness) useStores(projectStore types.FileStore, forgeSt
 	specRepository := designrepositories.NewSpecRepository(forgeStore)
 	intentRepository := intakerepositories.NewIntentRepository(forgeStore)
 	harness.dependencies = types.AdoptDependencies{
-		PhaseService:     harness.phase,
-		SpecService:      design.NewSpecService(specRepository, testutil.DiscardLogger()),
-		SpecRepository:   specRepository,
-		IntentService:    intake.NewIntentService(intentRepository, testutil.DiscardLogger()),
-		IntentRepository: intentRepository,
-		VerifyService:    harness.verify,
-		ProfileService:   harness.profile,
-		CoreAdapter:      harness.core,
-		EventSink:        harness.sink,
-		SecretScanner:    adoptFakeSecretScanner{},
-		ProjectFileStore: projectStore,
-		ForgeFileStore:   forgeStore,
-		N8nNodeTypesJSON: assets.N8nNodeTypesJSON,
-		Logger:           logger,
+		PhaseService:           harness.phase,
+		SpecService:            design.NewSpecService(specRepository, testutil.DiscardLogger()),
+		SpecRepository:         specRepository,
+		IntentService:          intake.NewIntentService(intentRepository, testutil.DiscardLogger()),
+		IntentRepository:       intentRepository,
+		FrameworkChangeService: &testutil.FakeFrameworkChangeService{SignFramework: "typescript"},
+		VerifyService:          harness.verify,
+		ProfileService:         harness.profile,
+		CoreAdapter:            harness.core,
+		EventSink:              harness.sink,
+		SecretScanner:          adoptFakeSecretScanner{},
+		ProjectFileStore:       projectStore,
+		ForgeFileStore:         forgeStore,
+		N8nNodeTypesJSON:       assets.N8nNodeTypesJSON,
+		Logger:                 logger,
 	}
 }
 
@@ -1405,6 +1408,39 @@ func TestAdoptReturnsCheckingTargetErrorWhenAnExistenceCheckFails(t *testing.T) 
 			var checkError *adopterrors.ErrCheckingAdoptTarget
 			if !errors.As(err, &checkError) || !errors.Is(err, testutil.ErrDiskFull) {
 				t.Errorf("expected ErrCheckingAdoptTarget wrapping the disk error, got %T: %v", err, err)
+			}
+		})
+	}
+}
+
+// 012 slice 8 review 2, R05: an adopted project is signed later, and signing gives the contract a target. The spec must
+// already carry the same target, or the first stage that works from the spec would refuse it (CheckSpecTarget).
+func TestAdoptGivesTheContractAndTheSpecTheSameTarget(t *testing.T) {
+	n8nVersion, err := shared.FrameworkVersionOf("n8n")
+	if err != nil || n8nVersion == "" {
+		t.Fatalf("expected a pinned n8n version, got %q, %v", n8nVersion, err)
+	}
+	frameworks := map[string]*sharedmodels.ProductTarget{
+		"typescript": {Framework: "typescript", Hosting: sharedmodels.HostingThisComputer},
+		"n8n":        {Framework: "n8n", Version: n8nVersion, Hosting: sharedmodels.HostingN8nSelfHosted},
+	}
+	for framework, expectedTarget := range frameworks {
+		t.Run(framework, func(t *testing.T) {
+			harness := newAdoptTestHarness(t)
+			harness.dependencies.FrameworkChangeService = &testutil.FakeFrameworkChangeService{SignFramework: framework}
+			harness.putFixture(t, "lead_reply.n8n.json", "flows/lead_reply.n8n.json")
+
+			if _, err := harness.adopt(t, types.AdoptRequest{SourcePath: "flows/lead_reply.n8n.json"}); err != nil {
+				t.Fatalf("expected the adoption to succeed, got %v", err)
+			}
+
+			intent, intentError := intakerepositories.NewIntentRepository(harness.forgeStore).FindIntent()
+			spec, specError := designrepositories.NewSpecRepository(harness.forgeStore).FindSpec("spec.yaml")
+			if intentError != nil || specError != nil {
+				t.Fatalf("could not read the adopted files: %v, %v", intentError, specError)
+			}
+			if !reflect.DeepEqual(intent.Target, expectedTarget) || !reflect.DeepEqual(spec.Target, expectedTarget) {
+				t.Errorf("expected both to name %+v, got contract %+v and spec %+v", expectedTarget, intent.Target, spec.Target)
 			}
 		})
 	}

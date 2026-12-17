@@ -78,7 +78,7 @@ func answerCheck(t *testing.T, testCase answerCase) monitormodels.MonitorCheck {
 	}
 	settings := monitorTestSettings()
 	settings.HighestPricePerMillionUSD = 20
-	service, err := monitor.NewMonitorService(harness.dependencies(), settings, monitor.DefaultMonitorThresholds())
+	service, err := monitor.NewMonitorService(harness.dependencies(t), settings, monitor.DefaultMonitorThresholds())
 	if err != nil {
 		t.Fatalf("expected the monitor service to build, got %v", err)
 	}
