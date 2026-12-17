@@ -51,6 +51,7 @@ const (
 const (
 	ModelProviderCodex       = "codex"       // the Codex command; it has a subscription, so its calls have no price
 	ModelProviderCore        = "core"        // the agent core Forge uses for everything else
+	ModelProviderOpenRouter  = "openrouter"  // the chat model, for the helper calls of a chat session
 	ModelProviderScripted    = "scripted"    // the fixed answers of the tests
 	ModelProviderUnavailable = "unavailable" // the judge settings are wrong, so every call fails
 )

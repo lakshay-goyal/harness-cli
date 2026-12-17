@@ -27,6 +27,7 @@ import (
 	"harness_cli/internal/models/researchmodels"
 	"harness_cli/internal/models/sharedmodels"
 	"harness_cli/internal/repositories/researchrepositories"
+	"harness_cli/internal/services/shared"
 	"harness_cli/internal/types"
 )
 
@@ -437,7 +438,8 @@ func newGapRunID(now time.Time) (string, error) {
 func (service *gapService) runGapAnalysisCall(ctx context.Context, request types.AgentRunRequest) (json.RawMessage, error) {
 	callContext, cancelCall := context.WithTimeout(ctx, service.gapCallTimeout())
 	defer cancelCall()
-	result, err := service.dependencies.CoreAdapter.Run(callContext, request, service.dependencies.EventSink)
+	result, err := shared.RunHelperModel(callContext, service.dependencies.CoreAdapter, request, types.ModelRoleGapAnalysis,
+		service.dependencies.EventSink, service.currentTime)
 	if err != nil {
 		return nil, service.logGapFailure("the gap analysis call failed", researcherrors.NewErrGapAnalysisFailed("", err))
 	}

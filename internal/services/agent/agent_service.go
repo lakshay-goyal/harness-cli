@@ -9,6 +9,7 @@ import (
 	"fmt"
 	"time"
 
+	"harness_cli/internal/adapters/eventadapters"
 	"harness_cli/internal/adapters/openrouteradapters"
 	"harness_cli/internal/adapters/prompteradapters"
 	"harness_cli/internal/apperrors/agenterrors"
@@ -210,6 +211,35 @@ func (service *AgentServiceImpl) callModel(ctx context.Context, session *types.S
 	session.LastPromptTokens = response.Usage.PromptTokens
 	observer.ModelCallFinished(session)
 	return response, nil
+}
+
+// callHelperModel asks the chat model for one helper text, such as a summary, adds its usage to the session and reports
+// the call as one model_call event with the given role.
+func (service *AgentServiceImpl) callHelperModel(ctx context.Context, session *types.Session, request types.ChatRequest, role string) (types.ChatResponse, error) {
+	startedAt := service.dependencies.CurrentTime()
+	response, err := service.dependencies.ChatClient.StreamChat(ctx, request, func(types.ChatDelta) {})
+	if err == nil {
+		addCallToSessionUsage(session, response.Usage)
+	}
+	if service.dependencies.EventSink != nil {
+		eventadapters.EmitModelCall(service.dependencies.EventSink, service.dependencies.EventRunID(), eventadapters.ModelCall{
+			Role: role, Provider: eventadapters.ModelProviderOpenRouter, RequestedModel: request.Model,
+			Usage:    usageOfChatCall(response.Usage, err),
+			Duration: service.dependencies.CurrentTime().Sub(startedAt), Err: err,
+		})
+	}
+	return response, err
+}
+
+// usageOfChatCall turns the usage of one chat call into the usage of an event. The cost of a failed call is unknown.
+func usageOfChatCall(chatUsage types.ChatUsage, callError error) types.Usage {
+	usage := types.Usage{InputTokens: chatUsage.PromptTokens, OutputTokens: chatUsage.CompletionTokens,
+		CostUSD: chatUsage.CostUSD, CostSource: types.CostSourceOpenRouterCost}
+	if callError != nil || chatUsage.CostIsUnknown {
+		usage.CostUSD = 0
+		usage.CostSource = types.CostSourceUnknown
+	}
+	return usage
 }
 
 // chatRequest builds one model call from the session.
