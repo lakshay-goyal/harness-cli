@@ -35,9 +35,9 @@ const (
 	EventTypeModelCall       = "model_call"
 	EventTypeRepair          = "repair"
 	EventTypeWaitingForUser  = "waiting_for_user"
-	// Nothing writes the next two types yet: the framework checks and the tool limits come later in feature 012.
-	EventTypeFrameworkCheck = "framework_check"
-	EventTypeToolLimit      = "tool_limit"
+	EventTypeFrameworkCheck  = "framework_check"
+	// Nothing writes the next type yet: the tool limits come later in feature 012.
+	EventTypeToolLimit = "tool_limit"
 )
 
 // The results of a phase_finished event.
