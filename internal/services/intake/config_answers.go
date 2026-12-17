@@ -58,7 +58,7 @@ func (service *intakeService) applyConfigAnswersOnce(intent *intakemodels.Intent
 		if progress.plainSlots[slotID] {
 			continue
 		}
-		configAnswer, found, err := service.findConfigAnswer(slotID)
+		configAnswer, found, err := service.dependencies.Config.FindAnswerForSlot(slotID)
 		if err != nil {
 			return appliedCount, err
 		}
@@ -86,12 +86,6 @@ func (service *intakeService) applyConfigAnswersOnce(intent *intakemodels.Intent
 // findFramework asks the finder for the framework: config.json, the signed contract, an old copy (D75).
 func (service *intakeService) findFramework() (types.FrameworkFinding, error) {
 	return NewFrameworkFinder(service.dependencies.Config, service.dependencies.IntentService, nil).FindFramework()
-}
-
-// findConfigAnswer finds the saved answer of one slot. The framework is the one in config.json, never an old copy:
-// an interview asks the person instead of signing a forgotten copy silently (an answers file run does use it).
-func (service *intakeService) findConfigAnswer(slotID string) (sharedmodels.ConfigAnswer, bool, error) {
-	return service.dependencies.Config.FindAnswerForSlot(slotID)
 }
 
 // normalizeConfigSlotValues matches option values without care for letter case, so a hand-edited "Python" fits
