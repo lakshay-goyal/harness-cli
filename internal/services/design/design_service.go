@@ -1291,15 +1291,28 @@ func checkProposalHeader(proposal designmodels.VariantProposal, letter string, s
 }
 
 // checkProposalText checks the title, the summary and the trade-offs, which are printed to the terminal (D17).
-// A summary over the limit is cut at a sentence end in Go and its full text is kept on the proposal.
+// Any text over its limit is cut at a sentence end in Go and its full text is kept on the proposal; never resent.
 func checkProposalText(proposal *designmodels.VariantProposal) []string {
 	problems := checkTextField("title", proposal.Title, maximumVariantTitleRunes)
+	if textOverLimit(proposal.Title, maximumVariantTitleRunes) {
+		proposal.TitleFull = proposal.Title
+		proposal.Title = ShortenTextAtSentence(proposal.Title, maximumVariantTitleRunes)
+	}
 	problems = append(problems, checkSummaryText(proposal)...)
 	if len(proposal.Tradeoffs) < 1 || len(proposal.Tradeoffs) > maximumTradeoffs {
 		problems = append(problems, fmt.Sprintf("tradeoffs must have 1 to %d entries", maximumTradeoffs))
 	}
+	originalTradeoffs := append([]string{}, proposal.Tradeoffs...)
+	cutTradeoff := false
 	for index, tradeoff := range proposal.Tradeoffs {
 		problems = append(problems, checkTextField(fmt.Sprintf("tradeoffs[%d]", index), tradeoff, maximumTradeoffRunes)...)
+		if textOverLimit(tradeoff, maximumTradeoffRunes) {
+			proposal.Tradeoffs[index] = ShortenTextAtSentence(tradeoff, maximumTradeoffRunes)
+			cutTradeoff = true
+		}
+	}
+	if cutTradeoff {
+		proposal.TradeoffsFull = originalTradeoffs
 	}
 	return problems
 }
@@ -1307,25 +1320,24 @@ func checkProposalText(proposal *designmodels.VariantProposal) []string {
 // checkSummaryText checks the summary is not blank or control text, then cuts it at a sentence end when it is too
 // long, keeping the original in SummaryFull so the variant file can keep the full text.
 func checkSummaryText(proposal *designmodels.VariantProposal) []string {
-	problems := []string{}
-	if utf8.RuneCountInString(strings.TrimSpace(proposal.Summary)) < 1 {
-		problems = append(problems, fmt.Sprintf("summary must be 1 to %d characters", maximumVariantSummaryRunes))
-	}
-	if containsControlCharacter(proposal.Summary) {
-		problems = append(problems, "summary contains a control character")
-	}
-	if len([]rune(strings.TrimSpace(proposal.Summary))) > maximumVariantSummaryRunes && !containsControlCharacter(proposal.Summary) {
+	problems := checkTextField("summary", proposal.Summary, maximumVariantSummaryRunes)
+	if textOverLimit(proposal.Summary, maximumVariantSummaryRunes) {
 		proposal.SummaryFull = proposal.Summary
 		proposal.Summary = ShortenTextAtSentence(proposal.Summary, maximumVariantSummaryRunes)
 	}
 	return problems
 }
 
-// checkTextField checks a length of 1 to maximumRunes runes after trimming, and that no control character is in it.
+// textOverLimit reports whether text is over maximumRunes after trimming and safe to cut (no control character).
+func textOverLimit(text string, maximumRunes int) bool {
+	return len([]rune(strings.TrimSpace(text))) > maximumRunes && !containsControlCharacter(text)
+}
+
+// checkTextField checks a text is not blank and holds no control character. Over-limit text is shortened instead of
+// being reported as a problem, so the length in the message is only the minimum of 1 to maximumRunes runes.
 func checkTextField(fieldName string, value string, maximumRunes int) []string {
 	problems := []string{}
-	runeCount := utf8.RuneCountInString(strings.TrimSpace(value))
-	if runeCount < 1 || runeCount > maximumRunes {
+	if utf8.RuneCountInString(strings.TrimSpace(value)) < 1 {
 		problems = append(problems, fmt.Sprintf("%s must be 1 to %d characters", fieldName, maximumRunes))
 	}
 	if containsControlCharacter(value) {
@@ -1494,9 +1506,11 @@ func buildVariantRecord(run designRun, letter string, specPath string, specHash 
 		Letter:                    letter,
 		Style:                     variantStyleForLetter(letter),
 		Title:                     accepted.proposal.Title,
+		TitleFull:                 accepted.proposal.TitleFull,
 		Summary:                   accepted.proposal.Summary,
 		SummaryFull:               accepted.proposal.SummaryFull,
 		Tradeoffs:                 accepted.proposal.Tradeoffs,
+		TradeoffsFull:             accepted.proposal.TradeoffsFull,
 		DesignRunID:               run.runIdentifier,
 		SessionID:                 accepted.sessionIdentifier,
 		SpecPath:                  specPath,
