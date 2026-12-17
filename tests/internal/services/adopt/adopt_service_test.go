@@ -1417,12 +1417,12 @@ func TestAdoptReturnsCheckingTargetErrorWhenAnExistenceCheckFails(t *testing.T) 
 // already carry the same target, or the first stage that works from the spec would refuse it (CheckSpecTarget).
 func TestAdoptGivesTheContractAndTheSpecTheSameTarget(t *testing.T) {
 	n8nVersion, err := shared.FrameworkVersionOf("n8n")
-	if err != nil || n8nVersion == "" {
-		t.Fatalf("expected a pinned n8n version, got %q, %v", n8nVersion, err)
+	if err != nil || n8nVersion.Version == "" {
+		t.Fatalf("expected a pinned n8n version, got %+v, %v", n8nVersion, err)
 	}
 	frameworks := map[string]*sharedmodels.ProductTarget{
 		"typescript": {Framework: "typescript", Hosting: sharedmodels.HostingThisComputer},
-		"n8n":        {Framework: "n8n", Version: n8nVersion, Hosting: sharedmodels.HostingN8nSelfHosted},
+		"n8n":        {Framework: "n8n", Version: n8nVersion.Version, Hosting: sharedmodels.HostingN8nSelfHosted},
 	}
 	for framework, expectedTarget := range frameworks {
 		t.Run(framework, func(t *testing.T) {
