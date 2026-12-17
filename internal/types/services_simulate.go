@@ -51,6 +51,8 @@ type ProofDependencies struct {
 	IntentService             IntentService
 	NodeRunner                NodeRunner
 	ProductEnvironmentChecker ProductEnvironmentChecker
+	ProjectFileStore          FileStore          // reads the built n8n product for its proof runner
+	N8nContainer              N8nContainerRunner // optional temporary n8n import/test-copy check runner
 }
 
 // ProofSettings are the folders and limit of a proof run.
@@ -75,6 +77,10 @@ type SimulationDependencies struct {
 	ProductEnvironmentChecker ProductEnvironmentChecker
 	// ProofService runs the S06 proof sheet after the harness run; nil skips the proof sheet.
 	ProofService ProofService
+	// ProjectFileStore reads the built n8n product for the S02 import/test-copy check; nil makes n8n not checked.
+	ProjectFileStore FileStore
+	// N8nContainer is the optional pinned temporary n8n container runner used by the S02 check; nil is not checked.
+	N8nContainer N8nContainerRunner
 }
 
 // LedgerRule is one recognised clause of a ledger assertion.

@@ -1,0 +1,14 @@
+#!/bin/sh
+set -eu
+arg=${1:-${N8N_NODES_JSON:-}}
+if [ -z "$arg" ]; then
+  echo "usage: scripts/check_n8n_catalogue <path to n8n nodes.json>" >&2
+  exit 2
+fi
+case "$arg" in
+  /*) ;;
+  *) arg="$(pwd)/$arg" ;;
+esac
+root=$(CDPATH= cd -- "$(dirname -- "$0")/.." && pwd)
+cd "$root"
+exec go run ./scripts/check_n8n_catalogue.go "$arg"

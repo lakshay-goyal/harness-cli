@@ -1663,3 +1663,33 @@ func TestEvaluateNodePythonUsesTheProductProgramAndArguments(t *testing.T) {
 		t.Errorf("expected arguments %q, got %q", expectedArguments, request.Arguments)
 	}
 }
+
+// BLOCKER: n8n LLM node eval never runs node on workflow.json; it reports the check not done (unknown), not a pass.
+func TestLLMEvalN8nProductDoesNotRunNode(t *testing.T) {
+	rig := newLLMEvalTestRig(t)
+	intent := llmEvalIntent()
+	intent.Target = &sharedmodels.ProductTarget{Framework: "n8n", Hosting: sharedmodels.HostingN8nSelfHosted}
+	if err := intakerepositories.NewIntentRepository(rig.forgeFiles).SaveIntent(intent); err != nil {
+		t.Fatalf("could not save n8n intent: %v", err)
+	}
+
+	result, err := rig.evaluate(1)
+	if err != nil {
+		t.Fatalf("n8n eval should return a result, got %v", err)
+	}
+	if len(rig.runner.requests) != 0 || rig.runner.versionCalls != 0 {
+		t.Errorf("n8n eval must not run node or check node version, got %d requests and %d version checks", len(rig.runner.requests), rig.runner.versionCalls)
+	}
+	if result.Status != sharedmodels.CheckStatusUnknown {
+		t.Errorf("expected unknown (not checked) for n8n eval, got %s failures %+v", result.Status, result.Failures)
+	}
+	foundReason := false
+	for _, failure := range result.Failures {
+		if failure.Assertion == "node_unavailable" && strings.Contains(failure.Message, "n8n") && strings.Contains(failure.Message, "not checked") {
+			foundReason = true
+		}
+	}
+	if !foundReason {
+		t.Errorf("expected a node_unavailable failure saying n8n is not checked, got %+v", result.Failures)
+	}
+}

@@ -1237,7 +1237,7 @@ func frameworkN8nWarnings(framework string, lookPath func(string) (string, error
 	if _, err := lookup("n8n"); err == nil {
 		return nil
 	}
-	return []string{"n8n was not found on this computer; install n8n before the build."}
+	return []string{"n8n was not found on this computer; Forge builds workflow.json without it, and forge simulate checks the import in Docker with the pinned n8n image."}
 }
 
 // defaultLookPath is the real command lookup used when no lookup is injected.

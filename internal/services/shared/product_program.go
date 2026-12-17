@@ -59,7 +59,7 @@ func ProductProgramFor(target *sharedmodels.ProductTarget) (ProductProgram, erro
 	case intakemodels.FrameworkLangGraph:
 		return ProductProgram{Framework: framework, Runtime: RuntimePython, Directory: "exports/langgraph", Entry: "main.py", TestedFolder: "exports/langgraph", Status: TestStatusConverted, Scheduler: SchedulerLocal}, nil
 	case intakemodels.FrameworkN8n:
-		return ProductProgram{Framework: framework, Runtime: RuntimeN8n, Directory: "exports/n8n", Entry: "workflow.json", TestedFolder: "exports/n8n", Status: TestStatusConverted, Scheduler: SchedulerN8n}, nil
+		return ProductProgram{Framework: framework, Runtime: RuntimeN8n, Directory: "exports/n8n", Entry: "workflow.json", TestedFolder: "exports/n8n", Status: TestStatusTested, Scheduler: SchedulerN8n}, nil
 	}
 	return ProductProgram{}, sharederrors.NewErrUnknownFramework(framework, intakemodels.FrameworkOptions())
 }
