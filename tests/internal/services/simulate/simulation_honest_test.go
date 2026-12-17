@@ -179,7 +179,7 @@ func TestSimulateRunsSucceedIgnoresRunsWithInjectedFaults(t *testing.T) {
 		{name: "a wrapped error that carries the fault's text", changeOutputs: func(outputs *simulationHarnessOutputs) {
 			simulationFailFire(outputs, 7, "uncaught_error")
 			honestExcuseFailure(&outputs.summary.Failures[0])
-			outputs.summary.Failures[0].Message = "Error: could not read the news (caused by: " + honestFaultText + ")"
+			outputs.summary.Failures[0].Message = honestFaultText + "; wrapped by: Error: could not read the news"
 		}, expectedStatus: sharedmodels.CheckStatusPass},
 		{name: "a wrapped error that lost the fault's text", changeOutputs: func(outputs *simulationHarnessOutputs) {
 			simulationFailFire(outputs, 7, "uncaught_error")

@@ -828,3 +828,24 @@ test("a stop after a kill that the step wrapped in another error is a real failu
   assert.equal(result.exitCode, 4);
   assert.equal(honestReadSummary(project).failures[0].fault_injected, false);
 });
+
+// N02: the fault's text comes first and the step's cut message last, so a key start at the cut is still at the end.
+test("a wrapped injected error keeps the cut message at the end of the failure message", async () => {
+  const project = honestNewProject();
+  const workflow = honestWorkflow(async (context) => {
+    context.reportNodeStart?.("fetch_news");
+    try {
+      await context.runtime.connectorClient.call("rows.read", {});
+    } catch (error) {
+      context.reportNodeFailure?.({ nodeId: "fetch_news", message: "bad key sk-live-0" });
+      throw new Error("bad key sk-live-0", { cause: error });
+    }
+    return { status: "succeeded" };
+  });
+
+  await honestRun(project, workflow, honestFaultOnRunThree);
+
+  const failure = honestReadSummary(project).failures[0];
+  assert.equal(failure.message.startsWith(failure.fault.message), true);
+  assert.equal(failure.message.endsWith("; wrapped by: Error: bad key sk-live-0"), true);
+});

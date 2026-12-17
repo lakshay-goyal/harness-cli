@@ -491,24 +491,25 @@ func findUntriedFaults(run *verifymodels.SimulationRun, summary verifymodels.Sim
 }
 
 // hideSecretsInSummary hides .env values in the summary's error and in every text of its failures, because they are
-// printed and saved in result.json, state.json and audit.jsonl.
+// printed and saved in result.json, state.json and audit.jsonl. Messages and errors can have been cut, so starts go
+// too (build.HideSecrets); names, codes and keys are complete, so only whole values go (build.RedactSecretValues).
 func hideSecretsInSummary(summary *verifymodels.SimulationSummary, secretTexts []string) {
 	summary.Error = build.HideSecrets(summary.Error, secretTexts)
 	for index, duplicateKey := range summary.Ledger.DuplicateKeys {
-		summary.Ledger.DuplicateKeys[index] = build.HideSecrets(duplicateKey, secretTexts)
+		summary.Ledger.DuplicateKeys[index] = build.RedactSecretValues(duplicateKey, secretTexts)
 	}
 	for index := range summary.Failures {
 		failure := &summary.Failures[index]
-		failure.FireRunID = build.HideSecrets(failure.FireRunID, secretTexts)
-		failure.Reason = build.HideSecrets(failure.Reason, secretTexts)
+		failure.FireRunID = build.RedactSecretValues(failure.FireRunID, secretTexts)
+		failure.Reason = build.RedactSecretValues(failure.Reason, secretTexts)
 		failure.Message = build.HideSecrets(failure.Message, secretTexts)
-		failure.NodeID = build.HideSecrets(failure.NodeID, secretTexts)
-		failure.ErrorCode = build.HideSecrets(failure.ErrorCode, secretTexts)
+		failure.NodeID = build.RedactSecretValues(failure.NodeID, secretTexts)
+		failure.ErrorCode = build.RedactSecretValues(failure.ErrorCode, secretTexts)
 		if failure.Fault != nil {
-			failure.Fault.NodeID = build.HideSecrets(failure.Fault.NodeID, secretTexts)
-			failure.Fault.Connector = build.HideSecrets(failure.Fault.Connector, secretTexts)
-			failure.Fault.Operation = build.HideSecrets(failure.Fault.Operation, secretTexts)
-			failure.Fault.IdempotencyKey = build.HideSecrets(failure.Fault.IdempotencyKey, secretTexts)
+			failure.Fault.NodeID = build.RedactSecretValues(failure.Fault.NodeID, secretTexts)
+			failure.Fault.Connector = build.RedactSecretValues(failure.Fault.Connector, secretTexts)
+			failure.Fault.Operation = build.RedactSecretValues(failure.Fault.Operation, secretTexts)
+			failure.Fault.IdempotencyKey = build.RedactSecretValues(failure.Fault.IdempotencyKey, secretTexts)
 			failure.Fault.Message = build.HideSecrets(failure.Fault.Message, secretTexts)
 		}
 	}
@@ -687,9 +688,9 @@ func buildSimulationTimeline(entries []verifymodels.LedgerEntry, window types.Si
 		timeline = append(timeline, verifymodels.TimelineEntry{
 			At:             entry.At,
 			LocalTime:      entry.At.In(simulationWindowLocation(window)).Format(simulationLocalTimeLayout),
-			NodeID:         build.HideSecrets(entry.NodeID, secretTexts),
-			Connector:      build.HideSecrets(entry.Connector, secretTexts),
-			Operation:      build.HideSecrets(entry.Operation, secretTexts),
+			NodeID:         build.RedactSecretValues(entry.NodeID, secretTexts),
+			Connector:      build.RedactSecretValues(entry.Connector, secretTexts),
+			Operation:      build.RedactSecretValues(entry.Operation, secretTexts),
 			Effects:        entry.Effects,
 			PayloadPreview: previewLedgerPayload(entry.Payload, secretTexts),
 		})

@@ -113,3 +113,30 @@ func TestRedactSecretStartsLeavesAStartThatEndsInABackslash(t *testing.T) {
 		t.Errorf("expected the text unchanged, got %q", output)
 	}
 }
+
+// D72: a start made of lower-case letters only is an ordinary word and stays; with a capital, a digit or a sign it is
+// hidden. A whole value is always hidden, whatever it looks like.
+func TestHideSecretsKeepsAStartOfLowerCaseLettersOnly(t *testing.T) {
+	testCases := []struct {
+		name           string
+		text           string
+		secretValue    string
+		expectedOutput string
+	}{
+		{name: "lower-case word stays", text: "connector github", secretValue: "github_pat_abc123XYZ789", expectedOutput: "connector github"},
+		{name: "a sign makes it a key", text: "key github_pat", secretValue: "github_pat_abc123XYZ789", expectedOutput: "key [REDACTED]"},
+		{name: "a capital makes it a key", text: "key sk-live-51H", secretValue: "sk-live-51Habcdef", expectedOutput: "key [REDACTED]"},
+		{name: "a digit makes it a key", text: "key abcdef1", secretValue: "abcdef12345678", expectedOutput: "key [REDACTED]"},
+		{name: "a whole lower-case value is hidden", text: "connector github", secretValue: "github", expectedOutput: "connector [REDACTED]"},
+		{name: "postgres stays, the url start goes", text: "db postgres and postgres://us", secretValue: "postgres://user:pw@host/db", expectedOutput: "db postgres and [REDACTED]"},
+	}
+	for _, testCase := range testCases {
+		t.Run(testCase.name, func(t *testing.T) {
+			output := build.HideSecrets(testCase.text, build.SecretTextsInJSON([]string{testCase.secretValue}))
+
+			if output != testCase.expectedOutput {
+				t.Errorf("expected %q, got %q", testCase.expectedOutput, output)
+			}
+		})
+	}
+}
