@@ -92,6 +92,7 @@ def run_once(project_directory, orchestrator, run_id=None, environment=None, clo
         trace_file=run_trace_path(state_directory, run_id),
         framework=orchestrator.FRAMEWORK,
         bodies=load_node_bodies(workflow, project_directory),
+        environment=environment,
     )
     # 5. Let the orchestrator run the nodes, then stop every connector it started.
     try:

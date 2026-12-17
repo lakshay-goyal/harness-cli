@@ -37,6 +37,7 @@ class Workflow:
     edges: list
     schemas: dict
     notify_target: str
+    secrets: list
     nodes: dict
 
 
@@ -60,6 +61,7 @@ def load_workflow(project_directory):
         edges=[list(edge) for edge in stored.get("edges") or []],
         schemas=stored.get("schemas") or {},
         notify_target=str(stored.get("notify_target") or ""),
+        secrets=list(stored.get("secrets") or []),
         nodes=_nodes_by_id(stored.get("nodes") or []),
     )
 

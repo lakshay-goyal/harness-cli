@@ -1,0 +1,124 @@
+"""Makes an approval cover exactly what is sent.
+
+A person sees the human step's own inputs plus every input of the external writes right after it that is already
+known. Before such a write is sent, each value must still be the one the person approved.
+"""
+
+from .approvals import approval_file_path, approval_payload_hash, check_approval
+from .errors import WorkflowError
+from .files import canonical_json
+from .failure_route import route_target_of
+from .input_bindings import read_binding
+
+_APPROVE_AGAIN_TEXT = "nothing was sent; start a new run and approve again"
+
+
+_MISSING = object()
+
+
+def asked_payload_of(human_definition, human_inputs, context):
+    """Returns {"payload": ..., "not_known_yet": [...]} for a human step."""
+    payload = dict(human_inputs)
+    not_known_yet = []
+    outputs = dict(context.outputs)
+    outputs[human_definition["id"]] = human_inputs
+    for write in context.next_writes or []:
+        for input_name, binding in (write.get("inputs") or {}).items():
+            known = _read_known_binding(write["id"], binding, outputs)
+            if known is _MISSING:
+                not_known_yet.append(f"{write['id']}.{input_name}")
+                continue
+            same_value = input_name in payload and canonical_json(payload[input_name]) == canonical_json(known)
+            payload[f"{write['id']}.{input_name}" if input_name in payload and not same_value else input_name] = known
+    return {"payload": payload, "not_known_yet": not_known_yet}
+
+
+def _read_known_binding(node_id, binding, outputs):
+    try:
+        return read_binding(node_id, binding, outputs)
+    except Exception:
+        return _MISSING
+
+
+def require_approval_covers(human_definition, entry, asked, context):
+    """Checks an approved entry against what the person would be asked now."""
+    has_next_write = len(context.next_writes or []) > 0
+    if "payload_sha256" not in entry and not has_next_write:
+        return
+    _require_valid_hash(human_definition["id"], human_definition["id"], entry)
+    if canonical_json(entry.get("payload")) != canonical_json(asked["payload"]):
+        raise _mismatch_error(human_definition["id"], human_definition["id"], "what would be sent is not what was approved")
+
+
+def require_approved_inputs(write_definition, context, inputs):
+    """The last check before an external write: every covering human step said yes to these inputs."""
+    for human in context.approvers or []:
+        if human["id"] not in context.outputs:
+            continue
+        path = approval_file_path(context.state_directory, context.run_id)
+        entry = check_approval(path, human["id"], context.clock)
+        if entry is None or entry.get("status") != "approved":
+            raise WorkflowError(
+                "approval_rejected", write_definition["id"],
+                f"node {write_definition['id']} was not approved by node {human['id']}; nothing was sent",
+            )
+        _require_valid_hash(write_definition["id"], human["id"], entry)
+        _require_same_inputs(write_definition, human["id"], entry, inputs)
+
+
+def _require_valid_hash(node_id, human_id, entry):
+    if entry.get("payload_sha256") is None:
+        raise WorkflowError(
+            "approval_hash_missing", node_id,
+            f"the approval of node {human_id} does not say what was approved; {_APPROVE_AGAIN_TEXT}",
+        )
+    if entry.get("payload_sha256") != approval_payload_hash(entry.get("payload")):
+        raise _mismatch_error(node_id, human_id, "the saved payload was changed after it was shown")
+
+
+def _require_same_inputs(write_definition, human_id, entry, inputs):
+    approved = entry.get("payload") if isinstance(entry.get("payload"), dict) else {}
+    for input_name, value in inputs.items():
+        long_name = f"{write_definition['id']}.{input_name}"
+        if long_name in (entry.get("not_known_yet") or []):
+            continue
+        approved_name = long_name if long_name in approved else input_name
+        if approved_name not in approved or canonical_json(approved[approved_name]) != canonical_json(value):
+            raise _mismatch_error(write_definition["id"], human_id, f"input {input_name} of node {write_definition['id']} is not what was approved")
+
+
+def _mismatch_error(node_id, human_id, problem):
+    return WorkflowError(
+        "approval_mismatch", node_id,
+        f"the approval of node {human_id} does not match: {problem}; {_APPROVE_AGAIN_TEXT}",
+    )
+
+
+def normal_successors_of(workflow, node_id):
+    """The steps after a step, without its failure step."""
+    failure_step = route_target_of(workflow.nodes[node_id])
+    return [edge[1] for edge in workflow.edges if edge[0] == node_id and edge[1] != failure_step]
+
+
+def next_writes_of(workflow, human_id):
+    """External writes reached after a human step without passing another human step or another write."""
+    writes = []
+    visited = set()
+    waiting = list(normal_successors_of(workflow, human_id))
+    while waiting:
+        node_id = waiting.pop(0)
+        definition = workflow.nodes[node_id]
+        if node_id in visited or definition.get("kind") == "human":
+            continue
+        visited.add(node_id)
+        if definition.get("effects") == "external_write":
+            writes.append(definition)
+        else:
+            waiting.extend(normal_successors_of(workflow, node_id))
+    return writes
+
+
+def approvers_of(workflow, write_id):
+    """The human steps whose approval covers an external write."""
+    humans = [workflow.nodes[node_id] for node_id in workflow.order if workflow.nodes[node_id].get("kind") == "human"]
+    return [human for human in humans if any(write.get("id") == write_id for write in next_writes_of(workflow, human["id"]))]
