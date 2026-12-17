@@ -128,7 +128,7 @@ type pythonStart struct {
 // the load check, deploy, update and every live run ask this one function (D85).
 func (service *productEnvironmentService) CheckProductEnvironment(ctx context.Context, request types.ProductEnvironmentRequest) (types.ProductEnvironment, error) {
 	if request.Framework == agentSDKFrameworkName {
-		return service.checkAgentSDKEnvironment()
+		return service.checkAgentSDKEnvironment(ctx)
 	}
 	// 1. A build or deploy of today uses FORGE_PYTHON_COMMAND when it is set, so it must fit. A deployed product keeps
 	//    the Python it was deployed with.
@@ -222,6 +222,9 @@ func (service *productEnvironmentService) RepairProductEnvironment(ctx context.C
 // anything else happens.
 func (service *productEnvironmentService) AllowInstall(ctx context.Context, framework string, prompter types.Prompter) error {
 	if framework == agentSDKFrameworkName {
+		if err := service.guardFolderInstallUsesNoLink(agentSDKFrameworkName, agentSDKInstallDirectory, ""); err != nil {
+			return err
+		}
 		question := service.agentSDKInstallQuestion()
 		if isAllowed, err := service.hasRecordedYes(question.ID); err != nil || isAllowed {
 			return err

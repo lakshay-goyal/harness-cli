@@ -17,7 +17,11 @@ export type WorkflowErrorCode =
   | "approval_mismatch"
   | "approval_hash_missing"
   | "send_failed"
-  | "fetch_failed";
+  | "fetch_failed"
+  | "llm_failed"
+  | "step_cap"
+  | "timeout"
+  | "retry_exhausted";
 
 // WorkflowError is thrown by the harness when a node cannot go on. Its code becomes the span's error_code.
 export class WorkflowError extends Error {

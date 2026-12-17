@@ -291,6 +291,7 @@ test("normalizeAgentStepTool refuses send and write names and keeps safe read to
     "mcp__gmail__send_email", "mcp__filesystem__write_file", "mcp:gmail/send_email", "SendEmail", "send_email",
     "slack_post_message", "gmail_send", "CreateIssue", "UpdateRow", "DeleteFile", "WriteFile", "Bash", "Shell",
     "ExecuteCommand", "PostTweet", "PublishPage",
+    "WRITE", "EDIT", "NOTEBOOKEDIT", "BASH", "SEND", "mcp:gmail/SEND_EMAIL", "mcp:gmail/SEND",
   ];
   for (const toolName of forbidden) {
     assert.equal(normalizeAgentStepTool(toolName), "", `${toolName} must be refused`);

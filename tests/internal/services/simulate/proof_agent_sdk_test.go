@@ -177,3 +177,70 @@ func realAgentSDKNodeModulesOrSkip(t *testing.T) string {
 	}
 	return modules
 }
+
+// simpleAgentSDKSpec is the old single-agent shape: one agent node and no blocks.
+func simpleAgentSDKSpec() *designmodels.WorkflowSpec {
+	return &designmodels.WorkflowSpec{
+		Version: 1, ID: "notes-agent", Intent: ".forge/intent.yaml",
+		Trigger: designmodels.SpecTrigger{Type: designmodels.SpecTriggerManual},
+		Nodes: []designmodels.SpecNode{
+			{ID: "read_notes", Kind: designmodels.NodeKindAgent, Prompt: "prompts/read_notes.md", Effects: designmodels.NodeEffectRead,
+				Tools: []string{}, StepCap: 1},
+		},
+	}
+}
+
+// Slice 22 m2: the simple single-agent product answers the full run honestly and marks every other proof scenario
+// not done, never passing rows it did not run.
+func TestSimpleAgentSDKProofSheetMarksNonFullRunRowsNotDone(t *testing.T) {
+	nodeCommand := proofNodeCommandOrSkip(t)
+	project := t.TempDir()
+	intent := proofDemoIntent("agent-sdk")
+	productDir := filepath.Join(project, "exports", "agent-sdk")
+	hash := func(*designmodels.WorkflowSpec) (string, error) { return strings.Repeat("a", 64), nil }
+	target, err := agentsdk.NewTarget(assets.AgentSDKTemplateFiles, hash)
+	if err != nil {
+		t.Fatal(err)
+	}
+	spec := simpleAgentSDKSpec()
+	if _, err := target.Compile(spec, intent, storage.NewLocalFileStore(productDir)); err != nil {
+		t.Fatalf("compile simple agent-sdk project: %v", err)
+	}
+	testAgentSDKPackage(t, productDir)
+	service := simulate.NewProofService(types.ProofDependencies{
+		SpecService:   &proofSpecFake{spec: spec},
+		IntentService: &proofIntentFake{intent: intent},
+		NodeRunner:    execNodeRunner{nodeCommand: nodeCommand},
+	}, types.ProofSettings{ProjectDirectory: project}, testutil.DiscardLogger(), testutil.FixedClock())
+
+	sheet, err := service.RunProof(context.Background())
+	if err != nil {
+		t.Fatalf("proof service: %v", err)
+	}
+
+	if sheet.Framework != "agent-sdk" || sheet.FrameworkSteps == 0 {
+		t.Fatalf("expected agent-sdk sheet with framework steps, got %+v", sheet)
+	}
+	rowsByID := map[string]verifymodels.ProofRow{}
+	for _, row := range sheet.Rows {
+		rowsByID[row.ID] = row
+	}
+	if full := rowsByID[verifymodels.ProofRowFullRun]; full.Status != verifymodels.ProofStatusPassed {
+		t.Errorf("full run row should pass, got %+v", full)
+	}
+	if tools := rowsByID[verifymodels.ProofRowAgentSDKTools]; tools.Status != verifymodels.ProofStatusPassed {
+		t.Errorf("agent sdk tools row should pass, got %+v", tools)
+	}
+	for _, rowID := range []string{
+		verifymodels.ProofRowRepeatRun, verifymodels.ProofRowEmptyInput, verifymodels.ProofRowSourceFails,
+		verifymodels.ProofRowOutputRefused, verifymodels.ProofRowApproval, verifymodels.ProofRowHours24,
+	} {
+		row := rowsByID[rowID]
+		if row.Status != verifymodels.ProofStatusNotDone || !strings.Contains(row.Detail, "not done") || !strings.Contains(row.Detail, "simple single-agent") {
+			t.Errorf("row %s should be not done with the unsupported reason, got %+v", rowID, row)
+		}
+	}
+	if sheet.Failed() || !sheet.HasUnrun() {
+		t.Errorf("expected an unrun sheet that did not fail, got status %q failed=%v unrun=%v", sheet.Status(), sheet.Failed(), sheet.HasUnrun())
+	}
+}
