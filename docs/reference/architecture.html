@@ -729,7 +729,7 @@ on_error: { notify: intent.failure_policy }</code></pre>
         <text x="845" y="148" text-anchor="middle" class="ta">should 2</text>
         <text x="845" y="168" text-anchor="middle" class="tm">◆ decide</text>
       </svg>
-      <div class="cap">Six subagents run in parallel, one per facet. Only verified claims can shape the reference workflow, and the difference between the reference and your request becomes the gap list you decide on.</div>
+      <div class="cap">Six subagents run in parallel, one per facet. Verified claims, and non-load-bearing quote-checked claims as weaker evidence, can shape the reference workflow, and the difference between the reference and your request becomes the gap list you decide on.</div>
     </div>
     <div class="vs">
       <div class="today"><span class="h">General harness today</span>The model searches the web only if it decides to, and the findings come back as uncited prose in the transcript. Nothing compares the request against how experts actually do the job.</div>
@@ -1189,12 +1189,14 @@ on_error: { notify: intent.failure_policy }</code></pre>
   </div>
   <h3>9.2 Claim discipline</h3>
   <p>Research produces <b>claims</b>, not prose. Each line in <code>claims.jsonl</code> looks like this:</p>
-<pre><code>{"id":"C14","facet":"platform","claim":"Bulk senders to Gmail must support one-click unsubscribe",
+<pre><code>{"id":"C14","facet":"platform",
+ "fact":"Bulk senders to Gmail must support one-click unsubscribe",
+ "meaning":"Add a one-click unsubscribe link to every marketing message",
  "level":"must","sources":[{"url":"…","quote":"…","retrieved":"2026-11-27","published":"2023-10"}],
  "corroboration":2,"confidence":"high","applies_to":["draft","send"]}</code></pre>
   <ul>
     <li><b>Load-bearing claims</b> (anything that becomes a <code>must</code> or sets a rate limit) need at least 2 independent sources, or 1 primary source such as official API docs or the statute itself.</li>
-    <li><b>Quote check:</b> a separate verifier confirms that each quote appears on the cited page and supports the claim. Unsupported claims are downgraded to <code>unverified</code> and can't drive design.</li>
+    <li><b>Quote check:</b> only <code>fact</code> is checked; <code>meaning</code> is advice and is never checked. A separate verifier confirms that each quote appears on the cited page. Only <code>must</code> facts and facts with numbers go to the judge; other found quotes are marked <code>quote_checked</code> (weaker proof that never satisfies a must rule). Unsupported claims are downgraded to <code>unverified</code> and can't drive design.</li>
     <li><b>Recency:</b> platform and pricing claims older than 12 months are flagged for re-check. API limits change often.</li>
     <li><b>Binding:</b> spec fields like <code>rate_limit: research://claims/…</code> point at claims, so a stale claim visibly invalidates the nodes that depend on it.</li>
   </ul>

@@ -6,9 +6,13 @@ import (
 	"harness_cli/internal/models/sharedmodels"
 )
 
-// CurrentFacetProgressSchemaVersion is the version of research/facets.json and of each staged facet output.
+// CurrentFacetProgressSchemaVersion is the version of research/facets.json.
 // Bump it and add an up-migration when the shape changes.
 const CurrentFacetProgressSchemaVersion = 1
+
+// CurrentFacetOutputSchemaVersion is the version of a staged facet output (research/facet_outputs/<facet>.json).
+// Version 2 uses the fact/meaning claim shape (slice 13).
+const CurrentFacetOutputSchemaVersion = 2
 
 // Facet run states in research/facets.json.
 const (
