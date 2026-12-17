@@ -24,6 +24,10 @@ type ScoreRunRequest struct {
 	SkipCitationCheck bool              // true = do not re-check citations
 	InfraBlockedTasks map[string]string // task id → reason from the runner (S70 fills it from S67's records); nil from the command
 	Ablation          string            // the ablation the runner applied; "" = read it from events only (forge bench score)
+	TaskFolderName    string            // optional folder under RunDirectory; "" = the task id
+	Framework         string            // optional combination framework
+	Model             string            // optional model id
+	Repetition        int               // optional repetition number
 }
 
 // RecipePromotionService finds recurring verified claims and runs the human review of recipe proposals.
@@ -119,7 +123,10 @@ type RecipePromotionSettings struct {
 type BenchScorecardDependencies struct {
 	OpenBenchTasks       func(tasksDirectory string) BenchTaskRepository // S59 repository; "" → embedded
 	OpenTaskArtifacts    func(forgeDirectory string) ScorecardTaskArtifacts
-	QuoteVerifierService QuoteVerifierService // S31
+	OpenWorkspaceStore   func(workspaceDirectory string) FileStore                          // nil: product measures are not measured
+	QuoteVerifierService QuoteVerifierService                                               // S31
+	SaveModelTable       func(runDirectory string, table benchmodels.BenchModelTable) error // nil: not saved
+	ReadBenchRun         func(runDirectory string) (*benchmodels.BenchRun, error)           // nil: score task ids directly
 }
 
 // BenchContributionDependencies are everything the service may touch (R21). No adapter, model or network.

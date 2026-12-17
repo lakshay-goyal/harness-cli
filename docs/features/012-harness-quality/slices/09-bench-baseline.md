@@ -64,3 +64,20 @@ Build Forge of `main` (c70692c) in the scratchpad. One combination once, then re
 
 ## Out of scope
 Complexity as rated by a person: values are suggestions, marked as such, and the owner confirms them (handover).
+
+## Implemented (slice 9)
+
+- Task model v2 (version 1 still loads): `targets`, `expected_complexity`, `answers`, `input_fixture`, `must_ask`, `must_not_ask`,
+  `expected_proof_rows`, `expect_refusal`, with shape checks naming the file and key in `bench_task_repository.go`.
+- Set `ten` (`--filter ten`): 10 requests, 15 combinations, every framework at least twice; four new embedded tasks under
+  `internal/assets/bench/tasks/` (`news-email`, `webhook-lead-intake`, `vague-source-digest`, `no-ai-crew`).
+- Runner: combination folders `<task>--<framework>`, framework/model config in new top-level and old preference/answer copies,
+  `--repetitions` 1-5 (default 1), `--models a,b`, required `--max-cost` with paid models and a fixed unknown-cost allowance;
+  stopped runs are `not_run` and never counted passed/failed.
+- Scoring: one function per measure of S08 section 4; `every_requirement_served` stays `not_measured` until slice 11 and
+  `proof_rows` until slice 18; right framework uses `DetectFramework` and `CheckFrameworkMatch` (old products included).
+  Results per request, framework, model and total keep repetition pass rate and spread.
+- Comparison: `CompareBenchScorecards` (used by the A/B service when measure rows exist) checks every always row and at
+  most one request of ten total and per framework, names a `not_measured` side, and `forge bench ab` prints the table.
+- Model table saved as `<run-directory>/model_table.json`; saved recordings for offline scoring live in
+  `tests/testdata/bench_recordings/` and contain no key, email address or personal text.

@@ -11,6 +11,7 @@ import (
 	"harness_cli/internal/cli/sharedcommands"
 	"harness_cli/internal/dtos/benchdtos"
 	"harness_cli/internal/mappers/benchmappers"
+	"harness_cli/internal/models/benchmodels"
 	"harness_cli/internal/requests"
 	"harness_cli/internal/services/bench"
 	"harness_cli/internal/services/shared"
@@ -103,6 +104,9 @@ func printBenchABSummary(output io.Writer, resultDTO benchdtos.ABResultDTO) {
 	}
 
 	printBenchABPairTable(output, resultDTO.Pairs)
+	if resultDTO.TenComparison != nil {
+		printBenchCompareTable(output, *resultDTO.TenComparison)
+	}
 	if resultDTO.Headline != nil {
 		printBenchABMetricTable(output, resultDTO.Headline.Comparisons)
 	}
@@ -173,4 +177,16 @@ func benchABMetricValueText(available bool, value float64) string {
 		return benchABUnavailableValue
 	}
 	return strconv.FormatFloat(value, 'f', 4, 64)
+}
+
+// printBenchCompareTable prints the ten-request before/after score table.
+func printBenchCompareTable(output io.Writer, comparison benchdtos.BenchCompareDTO) {
+	fmt.Fprintf(output, "Before/after: pass rate %.2f -> %.2f\n", comparison.BaselinePassRate, comparison.CandidatePassRate)
+	printBenchABMetricLine(output, "measure", "before", "after", "status")
+	for _, row := range comparison.Rows {
+		printBenchABMetricLine(output, row.Name, row.Before, row.After, row.Status)
+		if row.Reason != "" && row.Status == benchmodels.ABComparisonNotCompared {
+			fmt.Fprintf(output, "  %s: %s\n", row.Name, row.Reason)
+		}
+	}
 }

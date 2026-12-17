@@ -1,0 +1,27 @@
+schema_version: 1
+id: digest-reader
+name: "Nora, a team lead who wants a short digest"
+background: "Busy, answers briefly, and only says what is asked."
+default_free_text_answer: "No preference; use your best judgement."
+gates:
+  sign_intent: approve
+  design_pick: recommended
+hidden_requirements:
+  - id: H1
+    text: "My updates are in the project board I use, not an invented source."
+    slots: ["inputs"]
+    keywords: ["source"]
+    answer: "Read the updates from my project board."
+    recall: { fields: ["inputs"], contains_any: ['project board'] }
+  - id: H2
+    text: "A short digest each weekday at 09:00 my time."
+    slots: ["schedule"]
+    keywords: ["weekday"]
+    answer: "Each weekday at 09:00 my time."
+    recall: { fields: ["trigger"], contains_any: ['09:00'] }
+  - id: H3
+    text: "Only items changed since the previous digest."
+    slots: ["constraints"]
+    keywords: ["new"]
+    answer: "Only items changed since the previous digest."
+    recall: { fields: ["outputs"], contains_any: ['changed'] }
