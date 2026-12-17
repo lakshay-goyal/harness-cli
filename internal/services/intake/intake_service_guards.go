@@ -300,20 +300,20 @@ func (service *intakeService) acceptCriterion(proposed intakeProposedCriterion, 
 	if criterion.Evidence == "" && inherited != nil {
 		criterion.Evidence = inherited.Evidence
 	}
-	criterion.Origin = intakeCriterionOrigin(criterion, intent, inherited)
+	criterion.Origin = service.intakeCriterionOrigin(criterion, intent, inherited)
 	return criterion, true
 }
 
 // intakeCriterionOrigin marks a criterion user when its evidence occurs in the request/answers and every number
 // is in the evidence or derivable from the schedule; else forge.
-func intakeCriterionOrigin(criterion intakemodels.SuccessCriterion, intent *intakemodels.IntentContract, inherited *intakemodels.SuccessCriterion) string {
+func (service *intakeService) intakeCriterionOrigin(criterion intakemodels.SuccessCriterion, intent *intakemodels.IntentContract, inherited *intakemodels.SuccessCriterion) string {
 	if inherited != nil && inherited.Origin == intakemodels.CriterionOriginForge && criterion.Evidence == inherited.Evidence {
 		return intakemodels.CriterionOriginForge
 	}
 	if criterion.Evidence == "" || !criterionEvidenceOccurs(criterion.Evidence, intent) {
 		return intakemodels.CriterionOriginForge
 	}
-	if !criterionNumbersAreProved(criterion.Text, criterion.Evidence, intent.Trigger) {
+	if !criterionNumbersAreProved(criterion.Text, criterion.Evidence, intent.Trigger, service.currentTime()) {
 		return intakemodels.CriterionOriginForge
 	}
 	return intakemodels.CriterionOriginUser
@@ -326,6 +326,9 @@ func intakeSourceTexts(intent *intakemodels.IntentContract) []string {
 	}
 	texts := []string{intent.Goal}
 	for _, assumption := range intent.Assumptions {
+		if assumption.Assumed {
+			continue
+		}
 		texts = append(texts, assumption.Value)
 	}
 	return texts
@@ -349,13 +352,13 @@ var criterionNumberPattern = regexp.MustCompile(`[0-9]+(?:\.[0-9]+)?`)
 
 // criterionNumbersAreProved checks the number rule: each number in the criterion occurs in the evidence or derives
 // from the schedule (for example "1 per day" with a daily schedule).
-func criterionNumbersAreProved(criterionText string, evidence string, trigger intakemodels.IntentTrigger) bool {
+func criterionNumbersAreProved(criterionText string, evidence string, trigger intakemodels.IntentTrigger, now time.Time) bool {
 	evidenceNumbers := criterionNumberPattern.FindAllString(normalizeIntakeEvidence(evidence), -1)
 	for _, number := range criterionNumberPattern.FindAllString(criterionText, -1) {
 		if shared.IsOneOf(number, evidenceNumbers) {
 			continue
 		}
-		if numberDerivesFromSchedule(number, criterionText, trigger) {
+		if numberDerivesFromSchedule(number, criterionText, trigger, now) {
 			continue
 		}
 		return false
@@ -364,7 +367,7 @@ func criterionNumbersAreProved(criterionText string, evidence string, trigger in
 }
 
 // numberDerivesFromSchedule says whether the number comes from the schedule expression or its fire count.
-func numberDerivesFromSchedule(number string, criterionText string, trigger intakemodels.IntentTrigger) bool {
+func numberDerivesFromSchedule(number string, criterionText string, trigger intakemodels.IntentTrigger, now time.Time) bool {
 	expression := strings.TrimSpace(trigger.Every)
 	if expression == "" {
 		expression = strings.TrimSpace(trigger.Cron)
@@ -372,8 +375,13 @@ func numberDerivesFromSchedule(number string, criterionText string, trigger inta
 	if expression == "" {
 		return false
 	}
-	if shared.IsOneOf(number, criterionNumberPattern.FindAllString(normalizeIntakeEvidence(expression), -1)) {
+	period, hasPeriod := criterionSchedulePeriod(criterionText)
+	if criterionHasScheduleContext(criterionText) &&
+		shared.IsOneOf(number, criterionNumberPattern.FindAllString(normalizeIntakeEvidence(expression), -1)) {
 		return true
+	}
+	if !hasPeriod {
+		return false
 	}
 	schedule, err := cron.Parse(normalizeScheduleText(expression))
 	if err != nil {
@@ -386,23 +394,38 @@ func numberDerivesFromSchedule(number string, criterionText string, trigger inta
 	if parseErr != nil {
 		return false
 	}
-	from := time.Now().UTC()
-	until := from.Add(criterionSchedulePeriod(criterionText))
+	from := now.UTC()
+	until := from.Add(period)
 	return cron.CountFireTimes(schedule, time.UTC, from, until) == value
 }
 
-// criterionSchedulePeriod picks the period named in the criterion text (hour, day, week or month).
-func criterionSchedulePeriod(criterionText string) time.Duration {
+// criterionHasScheduleContext says whether the criterion talks about time or frequency, so a number from the schedule
+// expression can prove it.
+func criterionHasScheduleContext(criterionText string) bool {
+	lower := strings.ToLower(criterionText)
+	if strings.Contains(lower, ":") {
+		return true
+	}
+	if _, hasPeriod := criterionSchedulePeriod(criterionText); hasPeriod {
+		return true
+	}
+	return shared.HasAnyText(lower, []string{"every ", "per ", "each ", "within ", "by "})
+}
+
+// criterionSchedulePeriod reads an explicit period from the criterion text; without one, a fire count proves nothing.
+func criterionSchedulePeriod(criterionText string) (time.Duration, bool) {
 	lower := strings.ToLower(criterionText)
 	switch {
-	case strings.Contains(lower, "hour"):
-		return time.Hour
-	case strings.Contains(lower, "week"):
-		return 7 * 24 * time.Hour
-	case strings.Contains(lower, "month"):
-		return 30 * 24 * time.Hour
+	case shared.HasAnyText(lower, []string{"per hour", "an hour", "each hour", "hourly", "every hour"}):
+		return time.Hour, true
+	case shared.HasAnyText(lower, []string{"per week", "a week", "each week", "weekly", "every week"}):
+		return 7 * 24 * time.Hour, true
+	case shared.HasAnyText(lower, []string{"per month", "a month", "each month", "monthly", "every month"}):
+		return 30 * 24 * time.Hour, true
+	case shared.HasAnyText(lower, []string{"per day", "a day", "each day", "daily", "every day"}):
+		return 24 * time.Hour, true
 	}
-	return 24 * time.Hour
+	return 0, false
 }
 
 // collectSigningProblems lists everything that stops the intent from being signed (spec S29 §4.4):
@@ -526,7 +549,14 @@ var intakeURLPattern = regexp.MustCompile(`https?://[^\s)]+`)
 var genericSourcePhrases = []string{
 	"news feed", "feed", "the internet", "internet", "my data", "data", "the web", "web", "online",
 	"news", "my news", "updates", "my updates", "information", "my information", "content", "my content",
-	"email", "my email", "emails", "my emails", "the news", "stuff", "things",
+	"email", "my email", "emails", "my emails", "the news", "stuff", "things", "search", "query",
+	"google news", "news updates", "email updates",
+}
+
+// placeholderSourceMarkers are offered choice texts that ask for a value instead of giving one.
+var placeholderSourceMarkers = []string{
+	"the topic", "you give me", "you name", "a feed address", "suggest three", "give a specific",
+	"type the value", "the account owner", "the value you mean",
 }
 
 // genericSourceWords are words that add no specificity to a source answer.
@@ -535,6 +565,8 @@ var genericSourceWords = map[string]bool{
 	"news": true, "feed": true, "feeds": true, "data": true, "internet": true, "web": true, "online": true,
 	"new": true, "stuff": true, "things": true, "updates": true, "update": true, "content": true,
 	"information": true, "some": true, "all": true, "daily": true, "hourly": true, "latest": true,
+	"google": true, "search": true, "query": true, "look": true, "up": true, "topic": true, "address": true,
+	"suggest": true, "three": true, "give": true, "value": true, "mean": true, "checked": true, "yet": true,
 }
 
 // namedSourceSystems are systems a request can read from when it also says what to read there.
@@ -570,15 +602,20 @@ func isSpecificSource(value string) bool {
 	if shared.IsOneOf(cleaned, genericSourcePhrases) {
 		return false
 	}
-	if intakeURLPattern.MatchString(value) {
-		return true
+	for _, marker := range placeholderSourceMarkers {
+		if strings.Contains(cleaned, marker) {
+			return false
+		}
 	}
-	if strings.ContainsAny(value, `"“”`) && len(meaningfulSourceWords(value)) > 0 {
+	if intakeURLPattern.MatchString(value) {
 		return true
 	}
 	words := meaningfulSourceWords(value)
 	if len(words) == 0 {
 		return false
+	}
+	if strings.ContainsAny(value, `"“”`) {
+		return true
 	}
 	for _, keyword := range []string{"search", "query", "look up", "google news", "bing news"} {
 		if strings.Contains(text, keyword) {
@@ -589,12 +626,15 @@ func isSpecificSource(value string) bool {
 		(strings.Contains(text, "label") || strings.Contains(text, "folder") || strings.Contains(text, "inbox")) {
 		return true
 	}
+	if shared.HasAnyText(text, []string{"feed", "rss", "atom"}) {
+		return true
+	}
 	for _, system := range namedSourceSystems {
 		if strings.Contains(text, system) && len(words) > 1 {
 			return true
 		}
 	}
-	return len(words) >= 2
+	return false
 }
 
 // meaningfulSourceWords lists the source words that are not generic filler.
@@ -614,6 +654,11 @@ func isSpecificRecipient(value string) bool {
 	text := strings.TrimSpace(strings.ToLower(value))
 	if text == "" || shared.IsOneOf(text, []string{"someone", "somebody", "anyone", "everyone", "people", "them", "others"}) {
 		return false
+	}
+	for _, marker := range []string{"you give me", "you name", "the account owner", "a channel you", "an email address"} {
+		if strings.Contains(text, marker) {
+			return false
+		}
 	}
 	if intakeEmailPattern.MatchString(value) {
 		return true
@@ -664,36 +709,50 @@ func normalizeScheduleText(text string) string {
 	case "weekly", "every week":
 		return "weekday 09:00"
 	}
-	cleaned := strings.ReplaceAll(lower, " at ", " ")
-	cleaned = strings.TrimPrefix(cleaned, "every day ")
-	cleaned = strings.TrimPrefix(cleaned, "every weekday ")
-	if strings.HasPrefix(lower, "every weekday ") {
-		cleaned = "weekday " + strings.TrimPrefix(lower, "every weekday ")
-	} else if strings.HasPrefix(lower, "every day ") {
-		cleaned = "daily " + strings.TrimPrefix(lower, "every day ")
-	} else if strings.HasPrefix(lower, "weekdays ") {
-		cleaned = "weekday " + strings.TrimPrefix(lower, "weekdays ")
+	cleaned := strings.Join(strings.Fields(strings.ReplaceAll(lower, " at ", " ")), " ")
+	switch {
+	case strings.HasPrefix(cleaned, "every weekday "):
+		cleaned = "weekday " + strings.TrimPrefix(cleaned, "every weekday ")
+	case strings.HasPrefix(cleaned, "every day "):
+		cleaned = "daily " + strings.TrimPrefix(cleaned, "every day ")
+	case strings.HasPrefix(cleaned, "weekdays "):
+		cleaned = "weekday " + strings.TrimPrefix(cleaned, "weekdays ")
 	}
 	cleaned = strings.ReplaceAll(cleaned, "am", "")
 	cleaned = strings.ReplaceAll(cleaned, "pm", "")
 	cleaned = strings.Join(strings.Fields(cleaned), " ")
-	if cleaned != lower {
-		return cleaned
+	cleaned = addMissingTimeMinutes(cleaned)
+	return cleaned
+}
+
+// addMissingTimeMinutes turns "daily 9" into "daily 09:00" after am/pm words are removed.
+func addMissingTimeMinutes(schedule string) string {
+	for _, prefix := range []string{"daily ", "weekday "} {
+		if !strings.HasPrefix(schedule, prefix) {
+			continue
+		}
+		timeText := strings.TrimSpace(strings.TrimPrefix(schedule, prefix))
+		if len(timeText) == 1 || len(timeText) == 2 {
+			hour, err := strconv.Atoi(timeText)
+			if err == nil && hour >= 0 && hour <= 23 {
+				return prefix + fmt.Sprintf("%02d:00", hour)
+			}
+		}
 	}
-	return lower
+	return schedule
 }
 
 // FollowUpDefaultOptions are the choices a follow-up always offers when the model gave none or bad ones.
 func FollowUpDefaultOptions(slotID string) []string {
 	switch slotID {
 	case "inputs":
-		return []string{`Google News search for the topic`, `a feed address you give me`, `suggest three feeds (not checked yet)`}
+		return []string{`Google News search for "AI news"`, `my Gmail inbox`, `https://news.google.com/rss/search?q=%22AI+agents%22`}
 	case "outputs":
-		return []string{`me (the account owner)`, `an email address you give me`, `a channel you name`}
+		return []string{`me`, `#alerts`, `me@example.com`}
 	case "schedule":
 		return []string{`daily 09:00`, `every 1 hours`, `weekday 08:00`}
 	}
-	return []string{`give a specific answer`, `type the value you mean`}
+	return []string{`yes`, `no`}
 }
 
 // ValidateFollowUpOptions checks 2 to 4 clean options, each at most 120 runes, with valid http/https URLs only

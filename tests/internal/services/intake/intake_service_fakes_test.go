@@ -45,7 +45,7 @@ const (
 	intakeTestRunIDPattern     = `^run-20261128T090000-[0-9a-f]{6}$`
 	intakeTestBlockedReason    = "the use policy refused the request (spam)"
 	intakeTestSkippedCallLog   = "interviewer call skipped"
-	intakeTestRoundOneLimit    = 9
+	intakeTestRoundOneLimit    = 5
 )
 
 // errIntakeTestNoScriptedReply is what the fake core returns for a task it has no reply for.

@@ -2,6 +2,8 @@ package bench_test
 
 import (
 	"context"
+	"encoding/json"
+	"reflect"
 	"testing"
 	"time"
 
@@ -482,5 +484,23 @@ func TestBuildScorecardHeadlineCarriesTheCommonAblation(t *testing.T) {
 				t.Errorf("expected %q, got CommonAblation %q and headline %q", testCase.expected, common, headline.Ablation)
 			}
 		})
+	}
+}
+
+// NIT: must_ask and must_not_ask are read from the question events so scoring reports missed and unwanted questions.
+func TestMustAskFindingsReadsQuestionEvents(t *testing.T) {
+	events := []types.Event{
+		{Type: eventadapters.EventTypeQuestion, Data: json.RawMessage(`{"question_id":"inputs","text":"Source?"}`)},
+		{Type: eventadapters.EventTypeQuestion, Data: json.RawMessage(`{"question_id":"accounts","text":"Accounts?"}`)},
+	}
+	task := &benchmodels.BenchTask{MustAsk: []string{"inputs", "schedule"}, MustNotAsk: []string{"owner_timezone", "accounts"}}
+
+	missed, askedNot := bench.MustAskFindings(task, events)
+
+	if !reflect.DeepEqual(missed, []string{"schedule"}) || !reflect.DeepEqual(askedNot, []string{"accounts"}) {
+		t.Errorf("missed = %v askedNot = %v, want [schedule] and [accounts]", missed, askedNot)
+	}
+	if ids := bench.QuestionIDs(events); !reflect.DeepEqual(ids, []string{"inputs", "accounts"}) {
+		t.Errorf("question ids = %v", ids)
 	}
 }

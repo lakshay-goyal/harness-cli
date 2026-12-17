@@ -260,8 +260,8 @@ func TestRunIntakeFromAnAnswersFileNeitherReadsNorWritesSavedAnswers(t *testing.
 	intent, err := harness.runIntake(request)
 
 	requireNoError(t, err, "RunIntake")
-	if intent.Trigger.Every != "daily 09:00" || harness.prompter.askCount("schedule") != 1 {
-		t.Fatalf("trigger = %+v, want the file's answer, not the saved one", intent.Trigger)
+	if intent.Trigger.Every != "daily 09:00" || harness.prompter.askCount("schedule") != 0 {
+		t.Fatalf("trigger = %+v, want the file's answer applied before interview, not the saved one", intent.Trigger)
 	}
 	if after := harness.fileBytes(t, intakeTestAnswersFileName); !bytes.Equal(after, before) {
 		t.Fatalf("answers.json changed:\n%s", after)
