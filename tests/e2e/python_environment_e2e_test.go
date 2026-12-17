@@ -101,9 +101,12 @@ func pythonBuildScript(t *testing.T) string {
 	return string(encoded)
 }
 
+// pythonHoldInstallFile in exports/<framework> keeps a fake install busy, so a test can look at the product meanwhile.
+const pythonHoldInstallFile = "hold-install"
+
 // pythonFakeInstaller puts a python3.12 on a new PATH folder that makes a "virtual environment" without a network: its
-// `pip install` copies empty crewai and mcp packages with the pinned versions into .venv/packages, where a test can break
-// them. Its python runs on the computer's real python3 and says that it is 3.12.4; its start check does not see the
+// `pip install` copies empty packages with the pinned versions into .venv/packages, where a test can break them. It waits
+// as long as the export folder holds pythonHoldInstallFile, and gives up when that file is taken away. Its python runs on the computer's real python3 and says that it is 3.12.4; its start check does not see the
 // packages of that real python3.
 func pythonFakeInstaller(t *testing.T) string {
 	t.Helper()
@@ -124,6 +127,7 @@ func pythonFakeInstaller(t *testing.T) string {
 		"mcp/__init__.py":                   "",
 		"mcp/client/__init__.py":            "",
 		"mcp/client/stdio.py":               "",
+		"openai-2.0.0.dist-info/METADATA":   "Metadata-Version: 2.1\nName: openai\nVersion: 2.0.0\n", // an AI step loads it late
 	} {
 		fullPath := filepath.Join(packages, path)
 		if err := os.MkdirAll(filepath.Dir(fullPath), 0o755); err != nil {
@@ -138,7 +142,9 @@ func pythonFakeInstaller(t *testing.T) string {
 export PYTHONDONTWRITEBYTECODE=1 PYTHONPATH="$packages"
 case "$1" in
 "--version") echo "Python 3.12.4" ;;
-"-m") /bin/rm -rf "$packages"; /bin/cp -R "`+packages+`" "$packages" ;;
+"-m") hold="${0%/*}/../../`+pythonHoldInstallFile+`"
+if [ -f "$hold" ]; then while [ -f "$hold" ]; do /bin/sleep 0.05; done; exit 1; fi
+/bin/rm -rf "$packages"; /bin/cp -R "`+packages+`" "$packages" ;;
 "-I") shift; "`+realPython+`" -S "$@" >/dev/null; exitCode=$?; echo "Python 3.12.4"; exit $exitCode ;;
 *) exec "`+realPython+`" "$@" ;;
 esac`)

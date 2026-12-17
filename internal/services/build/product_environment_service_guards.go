@@ -3,14 +3,52 @@ package build
 import (
 	"context"
 	"errors"
+	"path"
 	"strings"
 
 	compiletarget "harness_cli/compile-target"
 	"harness_cli/internal/apperrors/builderrors"
 	"harness_cli/internal/apperrors/sharederrors"
 	"harness_cli/internal/models/sharedmodels"
+	"harness_cli/internal/storage"
 	"harness_cli/internal/types"
 )
+
+// guardInstallUsesNoLink refuses to install when the environment or a folder above it in the project is a link: an
+// install empties its folder first, and those files would not be ours. Without a link between them the environment is
+// inside the real project folder. An environment that is ready may be a link, because using it changes nothing.
+func (service *productEnvironmentService) guardInstallUsesNoLink(run productEnvironmentRun, reason string) error {
+	environmentDirectory := compiletarget.PythonEnvironmentDirectoryOf(run.framework)
+	projectStore := storage.AsLinkCheckingFileStore(service.dependencies.ProjectStore)
+	for folder := environmentDirectory; folder != "."; folder = path.Dir(folder) {
+		isLink, err := projectStore.IsSymbolicLink(folder)
+		if err != nil {
+			return builderrors.NewErrPythonEnvironmentFailed(run.framework, pythonEnvironmentLookupStep, err.Error(), err)
+		}
+		if isLink {
+			service.dependencies.Logger.Warn("python environment not installed: a folder is a link", "framework", run.framework, "link", folder)
+			return builderrors.NewErrPythonEnvironmentIsLink(run.framework, environmentDirectory, folder, reason)
+		}
+	}
+	return nil
+}
+
+// guardLaterInstallUsesNoLink refuses an update early when a folder is a link and its environment is not ready: the
+// update would have to install into it, after everything else was paid for.
+func (service *productEnvironmentService) guardLaterInstallUsesNoLink(ctx context.Context, framework string) error {
+	run, err := service.newRunOfProduct(framework)
+	if err != nil {
+		return err
+	}
+	if service.guardInstallUsesNoLink(run, "") == nil {
+		return nil
+	}
+	environment, err := service.checkEnvironment(ctx, run)
+	if err != nil || environment.Status == types.ProductEnvironmentReady {
+		return err
+	}
+	return service.guardInstallUsesNoLink(run, environment.Reason)
+}
 
 // canDownloadPython reports whether the only problem is a missing Python that uv can download. A
 // FORGE_PYTHON_COMMAND that does not fit, or a computer without uv, needs the user.
@@ -68,11 +106,6 @@ func pythonEnvironmentQuestion(run productEnvironmentRun) sharedmodels.Question 
 	}
 }
 
-// readyMarkPathOf is the ready mark of a framework's environment, relative to the project folder.
-func readyMarkPathOf(framework string) string {
-	return compiletarget.PythonEnvironmentDirectoryOf(framework) + "/" + pythonReadyMarkFile
-}
-
 // readyMarkText lists the installed packages, so new pins in a later Forge make the environment again.
 func readyMarkText(run productEnvironmentRun) string {
 	return strings.Join(run.packages, "\n") + "\n"
@@ -94,6 +127,15 @@ func whyStartFailed(programPath string, version pythonVersion, result types.Proc
 		return lastLine
 	}
 	return "its packages do not load: " + strings.Join(strings.Fields(endOfOutput(result)), " ")
+}
+
+// whyNoticeFails is "" when the notice of a failed run can be sent, or when nothing of the product sends one.
+func whyNoticeFails(result types.ProcessResult) string {
+	problem, isNotice := strings.CutPrefix(compiletarget.LastNonBlankLine(string(result.Stdout)), pythonStartNoticeLine)
+	if !isNotice {
+		return ""
+	}
+	return problem + pythonNoticeFailsEnd
 }
 
 // notAllowedError says that the install needs a yes and how to give it.

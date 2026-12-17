@@ -205,6 +205,14 @@ func StatusPrintableText(text string) string {
 	return cleaned.String()
 }
 
+// PrintWarning prints what does not work although the command succeeded, and nothing for "".
+func PrintWarning(output io.Writer, warning string) {
+	if warning == "" {
+		return
+	}
+	fmt.Fprintf(output, "Warning: %s.\n", StatusPrintableText(warning))
+}
+
 // isControlCharacter reports whether a character is a C0 or C1 control character or DEL.
 func isControlCharacter(character rune) bool {
 	return character < 0x20 || character == 0x7f || (character >= 0x80 && character <= 0x9f)

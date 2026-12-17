@@ -33,7 +33,6 @@ const (
 	updateReinstalledFormat     = "Reinstalled %s: it is deployed again (canary of %d runs); report: %s.\n"
 	updateUpToDateFormat        = "Nothing to reinstall: %s is already deployed.\n"
 	updateRepairedLine          = "Installed the Python packages of the deployed version again; its next run can start.\n"
-	updateWarningFormat         = "Warning: %s.\n"
 	updateEmptyListText         = "none"
 	updateNoShadowLine          = "shadow: not run\n"
 	updateArgumentsField        = "arguments"
@@ -181,9 +180,7 @@ func printUpdateResult(output io.Writer, action string, result monitordtos.Updat
 	default:
 		fmt.Fprint(output, updateStatusLine(result))
 	}
-	if result.Warning != "" {
-		fmt.Fprintf(output, updateWarningFormat, sharedcommands.StatusPrintableText(result.Warning))
-	}
+	sharedcommands.PrintWarning(output, result.Warning)
 	return nil
 }
 
