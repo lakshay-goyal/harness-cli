@@ -120,6 +120,9 @@ func TestCheckMonitorsAnswersOncePerRunWhetherItsCostIsKnown(t *testing.T) {
 			runs: []answerRun{{succeeded, []deploymodels.TraceSpan{answerSpan("publish", "ok", 0, "")}}}, expected: ok},
 		{name: "spec missing", spec: specMissing, runs: []answerRun{{succeeded, []deploymodels.TraceSpan{answerSpan("draft", "ok", 0, "")}}}, expected: unknown},
 		{name: "spec unreadable", spec: specUnreadable, runs: []answerRun{{succeeded, []deploymodels.TraceSpan{answerSpan("draft", "ok", 0, "")}}}, expected: unknown},
+		{name: "running run without any span", spec: specReadable, nodes: []designmodels.SpecNode{llmNode}, runs: []answerRun{{running, nil}}, expected: ok},
+		{name: "failed run without any span", spec: specReadable, nodes: []designmodels.SpecNode{llmNode}, runs: []answerRun{{failed, nil}}, expected: unknown},
+		{name: "product without AI steps and without a trace", spec: specReadable, nodes: []designmodels.SpecNode{actionNode}, runs: []answerRun{{succeeded, nil}}, expected: ok},
 		{name: "month of priced, skipped and in-progress runs", spec: specReadable, nodes: []designmodels.SpecNode{branchNode, llmNode}, runs: []answerRun{
 			pricedRun,
 			{succeeded, []deploymodels.TraceSpan{answerSpan("pick", "ok", 0, ""), answerSpan("draft", "skipped", 0, "")}},
