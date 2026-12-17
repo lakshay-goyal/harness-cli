@@ -70,9 +70,26 @@ func shouldVerifyLayerRun(run *verifyRun, layerName string) bool {
 }
 
 // isMandatoryVerifyLayer reports whether a layer is mandatory before the fast-path decision: every layer up to the
-// top one, except L2 when the spec has no data edge (D05).
+// top one, except L2 when the spec has no data edge (D05), and except L1/L2 for n8n (checked by the n8n container).
 func isMandatoryVerifyLayer(run *verifyRun, layerName string) bool {
-	return shared.ContainsLayerName(MandatoryVerifyLayers(run.topLayer, run.fastPath, run.dataEdges), layerName)
+	return shared.ContainsLayerName(mandatoryVerifyLayersForRun(run), layerName)
+}
+
+// mandatoryVerifyLayersForRun returns the mandatory layers of one run. For n8n the Node test-file layers L1 and L2
+// are not checked here; the n8n container check and proof in L3 cover the product instead.
+func mandatoryVerifyLayersForRun(run *verifyRun) []string {
+	layers := MandatoryVerifyLayers(run.topLayer, run.fastPath, run.dataEdges)
+	if run.runtime != shared.RuntimeN8n {
+		return layers
+	}
+	filtered := []string{}
+	for _, layerName := range layers {
+		if layerName == verifymodels.LayerL1 || layerName == verifymodels.LayerL2 {
+			continue
+		}
+		filtered = append(filtered, layerName)
+	}
+	return filtered
 }
 
 // shouldStopVerifyLadder reports whether a just-finished layer stops the ladder (R06): it is mandatory, it did not

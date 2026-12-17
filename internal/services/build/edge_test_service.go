@@ -33,6 +33,7 @@ const (
 	edgeNodeAvailableAssertionText = "node is available"
 	edgeFileWriteAssertionText     = "edge test file is written"
 	edgeRunAssertionText           = "edge test runs"
+	edgeN8nNotCheckedNote          = "not checked: n8n products run in n8n, not with node; L2 edge tests are not checked here (covered by the n8n container check/proof)"
 )
 
 // DefaultEdgeTestSettings returns the default settings.
@@ -106,6 +107,11 @@ func (service *edgeTestService) RunEdgeTests(ctx context.Context) (verifymodels.
 	spec, err := service.specService.GetSpec(service.specPath())
 	if err != nil {
 		return verifymodels.LayerResult{}, err
+	}
+	if specTargetsN8n(spec) {
+		layer := verifymodels.LayerResult{Status: sharedmodels.CheckStatusUnknown, Notes: []string{edgeN8nNotCheckedNote}}
+		service.logFinished(layer)
+		return layer, nil
 	}
 	// 3. A spec without edges has nothing to test.
 	if len(spec.Edges) == 0 {

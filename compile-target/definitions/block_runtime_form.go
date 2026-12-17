@@ -225,7 +225,7 @@ func BlockProblemsWithCatalogue(spec *designmodels.WorkflowSpec, framework strin
 		if node.Block == "" {
 			continue
 		}
-		parts = appendBlockNodeProblems(parts, index, node, framework, catalogue, knownNodes)
+		parts = appendBlockNodeProblems(parts, spec, index, node, framework, catalogue, knownNodes)
 	}
 	return parts
 }
@@ -240,7 +240,7 @@ func catalogueErrorRefusal(catalogueErr error) []types.UnsupportedSpecPart {
 }
 
 // appendBlockNodeProblems adds every problem of one block node to parts.
-func appendBlockNodeProblems(parts []types.UnsupportedSpecPart, index int, node designmodels.SpecNode, framework string,
+func appendBlockNodeProblems(parts []types.UnsupportedSpecPart, spec *designmodels.WorkflowSpec, index int, node designmodels.SpecNode, framework string,
 	catalogue BlockCatalogue, knownNodes map[string]bool) []types.UnsupportedSpecPart {
 	nodePath := NodePath(index)
 	if _, found := catalogue.Definition(node.Block); !found {
@@ -254,7 +254,21 @@ func appendBlockNodeProblems(parts []types.UnsupportedSpecPart, index int, node 
 			return AppendRefusal(parts, nodePath+".settings.language", languageErr)
 		}
 	}
+	parts = appendBlockOnFailProblems(parts, spec, nodePath, node, knownNodes)
 	return appendBlockSettingProblems(parts, nodePath, node, catalogue, knownNodes)
+}
+
+// appendBlockOnFailProblems checks a block node's on_fail form and that route(<id>) names an existing direct successor.
+func appendBlockOnFailProblems(parts []types.UnsupportedSpecPart, spec *designmodels.WorkflowSpec, nodePath string,
+	node designmodels.SpecNode, knownNodes map[string]bool) []types.UnsupportedSpecPart {
+	parts = AppendNewRefusal(parts, spec, nodePath+"."+onFailField, CheckOnFailForm(node))
+	if routeTarget, isRoute := OnFailRouteTarget(strings.TrimSpace(node.OnFail)); isRoute {
+		if !knownNodes[routeTarget] || !isDirectSuccessor(spec, node.ID, routeTarget) {
+			refusal := builderrors.NewErrCompileSpecUnsupported(node.ID, onFailField, unsupportedOnFailReason)
+			parts = AppendNewRefusal(parts, spec, nodePath+"."+onFailField, refusal)
+		}
+	}
+	return parts
 }
 
 // appendBlockSettingProblems adds the schema and binding problems of one node's settings.

@@ -7,6 +7,7 @@ import (
 	"strings"
 
 	"harness_cli/internal/models/designmodels"
+	"harness_cli/internal/models/intakemodels"
 	"harness_cli/internal/models/sharedmodels"
 	"harness_cli/internal/models/verifymodels"
 	"harness_cli/internal/services/shared"
@@ -27,6 +28,9 @@ const nodeUnavailableAssertion = "node is available"
 
 // noNodesNote is the layer note of a spec without nodes.
 const noNodesNote = "spec has no nodes"
+
+// l1N8nNotCheckedNote is the honest not-checked reason for an n8n product (n8n runs in the n8n container check).
+const l1N8nNotCheckedNote = "not checked: n8n products run in n8n, not with node; L1 node tests are not checked here (covered by the n8n container check/proof)"
 
 // DefaultL1RunnerSettings returns the default L1 settings.
 func DefaultL1RunnerSettings() types.L1RunnerSettings {
@@ -82,6 +86,9 @@ func (service *L1RunnerServiceImpl) RunNodeTests(ctx context.Context, nodeIDs []
 	if len(selectedNodes) == 0 {
 		return service.buildLayerWithoutNodes(), nil
 	}
+	if specTargetsN8n(spec) {
+		return service.buildLayerNotCheckedForN8n(selectedNodes), nil
+	}
 
 	// 4. Ask node for its version once. When node is missing, every node is error_infra.
 	nodeVersion, versionError := service.TestFileRunner.CheckVersion(ctx)
@@ -99,6 +106,22 @@ func (service *L1RunnerServiceImpl) RunNodeTests(ctx context.Context, nodeIDs []
 	layer := buildL1Layer(nodeResults, nodeVersion)
 	service.logLayerFinished(layer)
 	return layer, nil
+}
+
+// specTargetsN8n reports whether the spec's signed target is n8n.
+func specTargetsN8n(spec *designmodels.WorkflowSpec) bool {
+	return spec != nil && spec.Target != nil && spec.Target.Framework == intakemodels.FrameworkN8n
+}
+
+// buildLayerNotCheckedForN8n returns the not-checked (unknown) L1 layer of an n8n product without starting Node.
+func (service *L1RunnerServiceImpl) buildLayerNotCheckedForN8n(nodes []designmodels.SpecNode) verifymodels.LayerResult {
+	layer := verifymodels.LayerResult{Status: sharedmodels.CheckStatusUnknown, Notes: []string{l1N8nNotCheckedNote}}
+	for _, node := range nodes {
+		result := nodeResultWithFailure(sharedmodels.CheckStatusUnknown, "not_checked", l1N8nNotCheckedNote)
+		layer.Nodes = append(layer.Nodes, attachNodeIdentity(result, node))
+	}
+	service.logLayerFinished(layer)
+	return layer
 }
 
 // buildLayerWithoutNodes returns the unknown layer of a spec without nodes and logs it.
