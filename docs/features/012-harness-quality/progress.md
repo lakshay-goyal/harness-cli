@@ -20,3 +20,4 @@ Live spend running total: see the last line that says `live spend`.
 - 2026-12-17 · coordinator · slice 3 · make verify exit 0 at 5ec3a72 (4 TypeScript sidecar cases NOT RUN, as in the baseline); second review: 2 majors (reviews/slice-03-review-2.md), being fixed before the merge
 - 2026-12-17 · coordinator · slice 4 · 29fece1f adds the status line and stops one more silent config write; second review started
 - 2026-12-17 · coordinator · slice 1 · third round: search fees and V03 to V08 committed (fd9079b, 427162a), review started; exact helper cost moved to slice 1b (D69). live spend: about 0.0677 USD
+- 2026-12-17 · coordinator · slice 6 · 61fa1c26 implemented (its agent reports make verify exit 0), slice 4 merged in, validation started
