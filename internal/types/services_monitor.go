@@ -141,7 +141,7 @@ type MonitorDependencies struct {
 	JudgeAdapter                JudgeAdapter                // S07/S18
 	SecretScanner               SecretScanner               // S13
 	SpecRepository              SpecRepository              // the models the workflow names (D40)
-	ModelPrices                 ModelPriceLookup            // prices the model calls of a span (D40)
+	CostService                 CostService                 // prices the model calls of a span (D40)
 	Clock                       func() time.Time
 	Logger                      *slog.Logger
 }

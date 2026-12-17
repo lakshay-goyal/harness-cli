@@ -74,7 +74,7 @@ class SidecarHost:
         self.next_request_id = 1
         self.waiting_answers: dict[int, asyncio.Future] = {}
         self.request_tasks: set[asyncio.Task] = set()
-        # Called once when stdout is gone, so main() stops waiting for stdin (R23); main sets it.
+        # Called when stdout is gone or a signal comes, so main() stops waiting for stdin (R23); main sets it.
         self.on_stop: Callable[[], None] | None = None
         self.services = services_factory(self)
 
