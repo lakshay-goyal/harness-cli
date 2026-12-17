@@ -276,6 +276,9 @@ func runOneProofScenario(ctx context.Context, sheet *verifymodels.ProofSheet, in
 // proofNotDoneText makes sure a not-done detail starts with the fixed wording, once.
 func proofNotDoneText(detail string) string {
 	trimmed := strings.TrimSpace(detail)
+	if trimmed == "" {
+		return verifymodels.ProofNotDonePrefix
+	}
 	if strings.HasPrefix(strings.ToLower(trimmed), verifymodels.ProofNotDonePrefix) {
 		return trimmed
 	}
