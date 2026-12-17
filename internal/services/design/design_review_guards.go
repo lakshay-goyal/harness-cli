@@ -76,22 +76,9 @@ func formatBlockFinding(finding designmodels.SpecReviewFinding) string {
 }
 
 // isApprovalBlockFinding reports whether a finding is about the signed approval rule, which can never be overridden.
-func isApprovalBlockFinding(finding designmodels.SpecReviewFinding, spec *designmodels.WorkflowSpec) bool {
-	lowerProblem := strings.ToLower(finding.Problem + " " + finding.Fix + " " + finding.Evidence)
-	for _, word := range []string{"approval", "human gate", "human node", "autonomy", "approve every", "approval.ask"} {
-		if strings.Contains(lowerProblem, word) {
-			return true
-		}
-	}
-	if spec == nil || finding.Node == "" {
-		return false
-	}
-	for _, node := range spec.Nodes {
-		if node.ID == finding.Node && (node.Kind == designmodels.NodeKindHuman || node.Human != nil || node.Block == "approval.ask") {
-			return true
-		}
-	}
-	return false
+// The reviewer's typed category decides it, never the wording of the finding.
+func isApprovalBlockFinding(finding designmodels.SpecReviewFinding) bool {
+	return finding.Category == designmodels.SpecReviewCategoryApprovalRule
 }
 
 // confirmBlockedVariants stops on a remaining block, or asks a person for a typed reason saved as a gate record.
@@ -104,7 +91,7 @@ func (service *DesignServiceImpl) confirmBlockedVariants(variants []designmodels
 		}
 		blocks := blockFindings(variant.Review)
 		for _, finding := range blocks {
-			if isApprovalBlockFinding(finding, variant.Spec) {
+			if isApprovalBlockFinding(finding) {
 				return updated, designerrors.NewErrDesignBlockedByReview(variant.Record.Letter, blockApprovalSummary+": "+formatBlockFinding(finding))
 			}
 		}

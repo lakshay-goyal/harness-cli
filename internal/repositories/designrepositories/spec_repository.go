@@ -86,7 +86,7 @@ func (repository *specRepository) StorageLocation(path string) string {
 	return repository.fileStore.RootDirectory() + "/" + path
 }
 
-// FileStore exposes the store for listing saved design snapshots.
-func (repository *specRepository) FileStore() types.FileStore {
-	return repository.fileStore
+// ListSpecFiles lists the spec files directly inside relativeDirectory as root-relative paths.
+func (repository *specRepository) ListSpecFiles(relativeDirectory string) ([]string, error) {
+	return repository.fileStore.ListFiles(relativeDirectory)
 }

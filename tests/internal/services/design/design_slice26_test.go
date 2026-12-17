@@ -142,7 +142,7 @@ func TestSlice26RemainingBlockStopsHeadlessAndOverrideNeedsTypedReason(t *testin
 // T1: a block on the approval rule can never be overridden, and a blocked variant cannot be picked without an override.
 func TestSlice26ApprovalBlockCannotBeOverriddenAndBlockedPickRefused(t *testing.T) {
 	harness := newDesignTestHarness(t)
-	finding := designmodels.SpecReviewFinding{ID: "F1", Severity: "block", Node: "approve", Problem: "approval rule drops the person's gate", Fix: "add it back", Evidence: "id: approve"}
+	finding := designmodels.SpecReviewFinding{ID: "F1", Severity: "block", Category: designmodels.SpecReviewCategoryApprovalRule, Node: "approve", Problem: "approval rule drops the person's gate", Fix: "add it back", Evidence: "id: approve"}
 	harness.reviewService.queuedByPath["variants/a/spec.yaml"] = []designmodels.SpecReview{
 		slice26BlockReview("variants/a/spec.yaml", []designmodels.SpecReviewFinding{finding}),
 		slice26BlockReview("variants/a/spec.yaml", []designmodels.SpecReviewFinding{finding}),

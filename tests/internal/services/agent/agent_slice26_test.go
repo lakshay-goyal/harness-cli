@@ -98,6 +98,29 @@ func TestSlice26RepairSpecToolSchemaHasNoPathAndStrictOperations(t *testing.T) {
 	}
 }
 
+// M07: repair_spec arguments and changes with trailing garbage are refused.
+func TestSlice26RepairSpecRefusesTrailingGarbage(t *testing.T) {
+	testCases := []struct {
+		name      string
+		arguments string
+	}{
+		{"trailing text after arguments", `{"reason":"fix","changes":[{"op":"set","node":"a","field":"prompt","value":"x"}]} trailing`},
+		{"second object after arguments", `{"reason":"fix","changes":[{"op":"set","node":"a","field":"prompt","value":"x"}]}{"reason":"again"}`},
+	}
+	for _, testCase := range testCases {
+		t.Run(testCase.name, func(t *testing.T) {
+			fake := &slice26RepairFakeService{}
+			toolbox := agent.NewToolbox(types.ToolboxDependencies{DesignService: fake, FrameworkChangeService: &testutil.FakeFrameworkChangeService{}, Logger: testutil.DiscardLogger()}, types.ToolboxSettings{ProjectDirectory: t.TempDir()})
+
+			result := toolbox.Run(context.Background(), types.ToolCall{ID: "call", Name: "repair_spec", Arguments: testCase.arguments}, &testutil.FakeQuestionPrompter{})
+
+			if !result.IsError || fake.calls != 0 {
+				t.Errorf("expected trailing garbage to be refused before the service call, got %+v calls=%d", result, fake.calls)
+			}
+		})
+	}
+}
+
 // T2: repair_spec is a stage tool, so the framework check asks the person first.
 func TestSlice26RepairSpecRunsTheFrameworkCheckFirst(t *testing.T) {
 	changeService := &testutil.FakeFrameworkChangeService{CheckError: errors.New("framework mismatch")}
@@ -128,8 +151,6 @@ func TestSlice26RepairSpecAtMostTwoTriesPerTurn(t *testing.T) {
 	if fake.calls != 2 {
 		t.Errorf("expected exactly two repair_spec tries in one turn, got %d", fake.calls)
 	}
-	texts := toolResultTexts(service.NewSession("m"))
-	_ = texts
 	lastTool := chatClient.Requests[len(chatClient.Requests)-1].Messages
 	foundRefusal := false
 	for _, message := range lastTool {

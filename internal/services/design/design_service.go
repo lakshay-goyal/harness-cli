@@ -97,6 +97,10 @@ const (
 	approvalApproveEachLine    = "A person approves every external write, every run. Never auto-approve."
 	approvalApproveFirstFormat = "A person approves the first %d runs. Later runs are automatic and watched."
 	approvalAutomaticLine      = "External writes are automatic, with checks and an off switch."
+	designerHintCrewAI         = "Each AI step needs a role and a goal. Join AI steps only when no check or approval lies between them"
+	designerHintLangGraph      = "Show each branch and each failure route as an edge"
+	designerHintN8n            = "Use a native block before custom code"
+	designerHintAgentSDK       = "Agents read and write text. The fixed flow sends and asks for approval"
 )
 
 // DesignServiceImpl is the default DesignService implementation.
@@ -279,14 +283,9 @@ func (service *DesignServiceImpl) RunDesign(ctx context.Context, count int, prom
 		return outcome, err
 	}
 	// 4. A remaining reviewer block stops headless runs; a person may continue with a typed reason.
-	variants, overrideError := service.confirmBlockedVariants(variants, prompter)
-	outcome.Variants = variants
-	outcome.Recommended = recommendedLetter(variants)
+	outcome, overrideError := service.confirmOutcomeBlocks(outcome, variants, prompter)
 	if overrideError != nil {
 		return outcome, overrideError
-	}
-	if err := guardSomeVariantPickable(variants); err != nil {
-		return outcome, err
 	}
 	// 5. Without a prompter the user decides later with forge design pick.
 	if prompter == nil {
@@ -378,7 +377,7 @@ func (service *DesignServiceImpl) runSingleVariantChoice(ctx context.Context, ou
 	}
 }
 
-// showAlternatives adds two more variants and asks the pick question.
+// showAlternatives adds two more variants, runs the reviewer block flow and asks the pick question.
 func (service *DesignServiceImpl) showAlternatives(ctx context.Context, outcome designmodels.DesignOutcome, prompter types.Prompter) (designmodels.DesignOutcome, error) {
 	variants, err := service.extendVariants(ctx, outcome.Variants)
 	if err != nil {
@@ -386,13 +385,17 @@ func (service *DesignServiceImpl) showAlternatives(ctx context.Context, outcome 
 	}
 	outcome.Variants = variants
 	outcome.Recommended = recommendedLetter(variants)
-	if err := guardSomeVariantPickable(variants); err != nil {
+	if err := guardSomeVariantPassesLint(variants); err != nil {
+		return outcome, err
+	}
+	outcome, err = service.confirmOutcomeBlocks(outcome, variants, prompter)
+	if err != nil {
 		return outcome, err
 	}
 	return service.askAndPickVariant(ctx, outcome, prompter)
 }
 
-// changeSingleVariant asks what to change once and re-runs the one design with that change.
+// changeSingleVariant asks what to change once, re-runs the one design with that change and runs the block flow.
 func (service *DesignServiceImpl) changeSingleVariant(ctx context.Context, outcome designmodels.DesignOutcome, prompter types.Prompter) (designmodels.DesignOutcome, error) {
 	answer, err := prompter.Ask(buildChangeQuestion())
 	if err != nil {
@@ -410,10 +413,24 @@ func (service *DesignServiceImpl) changeSingleVariant(ctx context.Context, outco
 	if err != nil {
 		return outcome, err
 	}
-	if err := guardSomeVariantPickable(variants); err != nil {
+	if err := guardSomeVariantPassesLint(variants); err != nil {
 		return changedOutcome, err
 	}
-	return changedOutcome, nil
+	return service.confirmOutcomeBlocks(changedOutcome, variants, prompter)
+}
+
+// confirmOutcomeBlocks runs the remaining-block flow, updates the outcome and refuses when nothing is pickable.
+func (service *DesignServiceImpl) confirmOutcomeBlocks(outcome designmodels.DesignOutcome, variants []designmodels.DesignVariant, prompter types.Prompter) (designmodels.DesignOutcome, error) {
+	confirmed, err := service.confirmBlockedVariants(variants, prompter)
+	outcome.Variants = confirmed
+	outcome.Recommended = recommendedLetter(confirmed)
+	if err != nil {
+		return outcome, err
+	}
+	if err := guardSomeVariantPickable(confirmed); err != nil {
+		return outcome, err
+	}
+	return outcome, nil
 }
 
 // PickVariant makes one checked variant the project's spec.yaml and passes the design phase (forge design pick).
@@ -659,6 +676,9 @@ func (service *DesignServiceImpl) buildDesignContextPrompt(run designRun) (strin
 	prompt.WriteString(contextPromptChooseLine + "\n")
 	if strings.TrimSpace(run.changeNote) != "" {
 		prompt.WriteString(contextPromptChangeLine + "\n")
+	}
+	if hint := frameworkDesignerHint(run.framework); hint != "" {
+		prompt.WriteString(hint + "\n")
 	}
 	blocks, err := shortDesignBlocks(run.framework)
 	if err != nil {
@@ -1303,6 +1323,21 @@ func variantStyleLine(style string) string {
 	return carefulStyleLine
 }
 
+// frameworkDesignerHint returns the short designer hint for a framework, or "" when it needs none.
+func frameworkDesignerHint(framework string) string {
+	switch strings.TrimSpace(framework) {
+	case intakemodels.FrameworkCrewAI:
+		return designerHintCrewAI
+	case intakemodels.FrameworkLangGraph:
+		return designerHintLangGraph
+	case intakemodels.FrameworkN8n:
+		return designerHintN8n
+	case intakemodels.FrameworkAgentSDK:
+		return designerHintAgentSDK
+	}
+	return ""
+}
+
 // approvalPromptLine returns the exact approval line of the signed level.
 func approvalPromptLine(intent *intakemodels.IntentContract) string {
 	if intent == nil {
@@ -1331,6 +1366,9 @@ func (service *DesignServiceImpl) buildVariantPrompt(run designRun, letter strin
 	prompt.WriteString(approvalLine + "\n")
 	prompt.WriteString(fmt.Sprintf(variantPromptReturnLine, letter, style) + "\n")
 	prompt.WriteString(variantPromptFillLine + "\n")
+	if hint := frameworkDesignerHint(run.framework); hint != "" {
+		prompt.WriteString(hint + "\n")
+	}
 	prompt.WriteString(contextPromptCitationLine + "\n")
 	claims := claimsForNodes(run.inputs.Claims, skeletonNodeIDs(run.skeleton))
 	gaps := adoptedGaps(run.inputs.Gaps)
@@ -1718,14 +1756,25 @@ func allVariantLetters() []string {
 	return []string{designmodels.VariantLetterA, designmodels.VariantLetterB, designmodels.VariantLetterC}
 }
 
-// recommendedLetter skips blocked variants, takes the highest total, and within 0.02 prefers fewer major findings;
-// an earlier letter wins a tie (R18, S05 step 4).
+// recommendedLetter skips blocked variants, takes the highest total, and among variants within 0.02 of that highest
+// total prefers fewer major findings; an earlier letter wins a tie (R18, S05 step 4).
 func recommendedLetter(variants []designmodels.DesignVariant) string {
+	pickable := []designmodels.DesignVariant{}
+	maxTotal := 0.0
+	for _, variant := range variants {
+		if !variantPickable(variant) {
+			continue
+		}
+		if len(pickable) == 0 || variant.Score.Total > maxTotal {
+			maxTotal = variant.Score.Total
+		}
+		pickable = append(pickable, variant)
+	}
 	recommended := ""
 	bestTotal := 0.0
 	bestMajors := 0
-	for _, variant := range variants {
-		if !variantPickable(variant) {
+	for _, variant := range pickable {
+		if maxTotal-variant.Score.Total > scoreWithinTolerance {
 			continue
 		}
 		majors := countSpecReviewFindings(variant.Review.Findings, designmodels.SpecReviewSeverityMajor)
@@ -1733,11 +1782,7 @@ func recommendedLetter(variants []designmodels.DesignVariant) string {
 			recommended, bestTotal, bestMajors = variant.Record.Letter, variant.Score.Total, majors
 			continue
 		}
-		if variant.Score.Total > bestTotal+scoreWithinTolerance {
-			recommended, bestTotal, bestMajors = variant.Record.Letter, variant.Score.Total, majors
-			continue
-		}
-		if variant.Score.Total >= bestTotal-scoreWithinTolerance && (majors < bestMajors || (majors == bestMajors && variant.Score.Total > bestTotal)) {
+		if majors < bestMajors || (majors == bestMajors && variant.Score.Total > bestTotal) {
 			recommended, bestTotal, bestMajors = variant.Record.Letter, variant.Score.Total, majors
 		}
 	}

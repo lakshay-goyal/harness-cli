@@ -63,12 +63,7 @@ type ErrCompileSpecUnsupported struct {
 
 // NewErrCompileSpecUnsupported creates an ErrCompileSpecUnsupported with the suggested value derived from the field.
 func NewErrCompileSpecUnsupported(nodeID string, field string, reason string) error {
-	return NewErrCompileSpecUnsupportedWithSuggestion(nodeID, field, reason, suggestedValueFor(field, reason))
-}
-
-// NewErrCompileSpecUnsupportedWithSuggestion creates an ErrCompileSpecUnsupported with an explicit suggested value.
-func NewErrCompileSpecUnsupportedWithSuggestion(nodeID string, field string, reason string, suggestedValue string) error {
-	return &ErrCompileSpecUnsupported{NodeID: nodeID, Field: field, Reason: reason, SuggestedValue: suggestedValue}
+	return &ErrCompileSpecUnsupported{NodeID: nodeID, Field: field, Reason: reason, SuggestedValue: suggestedValueFor(field, reason)}
 }
 
 // suggestedValueFor gives the value a person can copy or ask Forge to apply for a refused field.
