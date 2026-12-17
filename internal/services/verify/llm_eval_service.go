@@ -169,6 +169,11 @@ func (service *llmEvalService) EvaluateNode(ctx context.Context, nodeID string, 
 		return verifymodels.NodeResult{}, err
 	}
 	inputs := run.inputs
+	// 2b. n8n runs in its own engine and has no node eval mode: the check is not run, never a fake node pass.
+	if product, productErr := shared.ProductProgramFor(inputs.intent.Target); productErr == nil && product.Runtime == shared.RuntimeN8n {
+		return service.finishWithoutSamples(run, newEarlyStop(sharedmodels.CheckStatusUnknown, evalAssertionNodeUnavailable,
+			"n8n products run in n8n, not with node; the LLM node eval is not checked here (use the n8n proof/test copy)"))
+	}
 	// 3. Use the saved eval set, or generate one. A generation that cannot run, and an eval set without cases,
 	//    are reported as a saved result, not returned.
 	evalSet, earlyStop, err := service.findEvalSetOrEarlyStop(ctx, inputs)
@@ -583,6 +588,9 @@ func (service *llmEvalService) runNodeWithRetry(ctx context.Context, run *llmEva
 	program, err := shared.ProductProgramFor(run.inputs.intent.Target)
 	if err != nil {
 		return evalNodeOutputLine{}, "", err
+	}
+	if program.Runtime == shared.RuntimeN8n {
+		return evalNodeOutputLine{}, "n8n products are not run with node", nil
 	}
 	if program.Status == shared.TestStatusConverted {
 		// Until slices 19 to 22 finish these frameworks, verify tests today's TypeScript product.

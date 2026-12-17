@@ -879,7 +879,6 @@ func (service *proofService) productRunnerFor(framework string, program shared.P
 	case shared.RuntimeN8n:
 		return &n8nProofRunner{
 			store: service.dependencies.ProjectFileStore, container: service.dependencies.N8nContainer,
-			timeout: service.settings.Timeout,
 		}
 	}
 	return unavailableProofRunner{framework: framework}

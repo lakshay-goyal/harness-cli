@@ -2,15 +2,18 @@ package blocks_test
 
 import (
 	"encoding/json"
+	"errors"
 	"os"
 	"os/exec"
 	"path/filepath"
+	"sort"
 	"strings"
 	"testing"
 
 	"harness_cli/compile-target/blocks"
 	"harness_cli/compile-target/definitions"
 	n8ntarget "harness_cli/compile-target/n8n"
+	"harness_cli/internal/apperrors/builderrors"
 	"harness_cli/internal/assets"
 	"harness_cli/internal/models/buildmodels"
 	"harness_cli/internal/models/designmodels"
@@ -155,13 +158,33 @@ func TestN8nCatalogueScriptAndLicenceHandling(t *testing.T) {
 	if err := json.Unmarshal(assets.N8nNodeTypesJSON, &catalogue); err != nil {
 		t.Fatal(err)
 	}
-	// Build a minimal developer-provided n8n nodes file from our own catalogue (only the test fixture).
+	// Build a minimal developer-provided n8n nodes file deterministically from our own catalogue (test fixture).
+	// Choose explicit nodes: one with required settings to empty, one to give an unknown version.
+	nodeKeys := make([]string, 0, len(catalogue.Nodes))
+	for name := range catalogue.Nodes {
+		nodeKeys = append(nodeKeys, name)
+	}
+	sort.Strings(nodeKeys)
 	nodes := []map[string]any{}
-	for _, entry := range catalogue.Nodes {
+	requiredIndex := -1
+	for _, name := range nodeKeys {
+		entry := catalogue.Nodes[name]
+		if requiredIndex < 0 && len(entry.RequiredSettings) > 0 {
+			requiredIndex = len(nodes)
+		}
 		nodes = append(nodes, n8nFixtureNode(entry.Type, entry.TypeVersion, entry.RequiredSettings))
 	}
-	for _, entry := range catalogue.Connectors {
+	connectorKeys := make([]string, 0, len(catalogue.Connectors))
+	for name := range catalogue.Connectors {
+		connectorKeys = append(connectorKeys, name)
+	}
+	sort.Strings(connectorKeys)
+	for _, name := range connectorKeys {
+		entry := catalogue.Connectors[name]
 		nodes = append(nodes, n8nFixtureNode(entry.Type, entry.TypeVersion, entry.RequiredSettings))
+	}
+	if requiredIndex < 0 {
+		t.Fatal("the n8n catalogue has no node with required settings")
 	}
 	fixturePath := filepath.Join(t.TempDir(), "nodes.json")
 	writeJSONFile(t, fixturePath, nodes)
@@ -173,9 +196,13 @@ func TestN8nCatalogueScriptAndLicenceHandling(t *testing.T) {
 		t.Errorf("expected ok output, got %s", output)
 	}
 
-	// Break one node's required setting and one version; the script must report both and fail.
-	nodes[0]["properties"] = []any{}
-	nodes[1]["version"] = 99.9
+	// Break the chosen node's required settings and a node's version; the script must report both and fail.
+	nodes[requiredIndex]["properties"] = []any{}
+	versionIndex := 0
+	if versionIndex == requiredIndex && len(nodes) > 1 {
+		versionIndex = 1
+	}
+	nodes[versionIndex]["version"] = 99.9
 	brokenPath := filepath.Join(t.TempDir(), "broken.json")
 	writeJSONFile(t, brokenPath, nodes)
 	brokenOutput, err := exec.Command("sh", script, brokenPath).CombinedOutput()
@@ -256,4 +283,56 @@ func blocksStep(blockName string, kind string, settings map[string]any) blocks.B
 
 func newN8nOutput() *blocks.ProductOutput {
 	return blocks.NewProductOutput("n8n")
+}
+
+// Minor: FindEmptySettings detects an empty list parameter (not only empty strings and nil).
+func TestN8nFindEmptySettingsDetectsEmptyLists(t *testing.T) {
+	workflow := buildmodels.N8nWorkflow{Nodes: []buildmodels.N8nNode{{
+		Name: "fetch", Type: "n8n-nodes-base.code",
+		Parameters: map[string]any{"items": []any{}, "nested": map[string]any{"values": []any{}}, "ok": []any{"one"}},
+	}}}
+	problems := n8ntarget.FindEmptySettings(workflow)
+	joined := strings.Join(problems, " | ")
+	if !strings.Contains(joined, "node \"fetch\" parameter items is empty") || !strings.Contains(joined, "nested.values is empty") {
+		t.Errorf("expected empty list parameters reported, got %v", problems)
+	}
+	if strings.Contains(joined, "ok") {
+		t.Errorf("non-empty list must not be reported, got %v", problems)
+	}
+}
+
+// Minor: n8n approval.ask refuses a non-email channel such as cli instead of writing sendTo: "cli".
+func TestN8nApprovalAskRefusesNonEmailChannel(t *testing.T) {
+	writer, err := newWriter("n8n")
+	if err != nil {
+		t.Fatal(err)
+	}
+	definition, found := mustCatalogue(t).Definition("approval.ask")
+	if !found {
+		t.Fatal("missing approval.ask definition")
+	}
+	bad := blocksStep("approval.ask", definition.Kind, map[string]any{"channel": "cli", "message": "Send?"})
+	err = writer.Write(bad, newN8nOutput())
+	var invalid *builderrors.ErrBlockSettingsInvalid
+	if !errors.As(err, &invalid) || invalid.Setting != "channel" || !strings.Contains(err.Error(), "email") {
+		t.Errorf("expected ErrBlockSettingsInvalid naming channel and email, got %v", err)
+	}
+	good := blocksStep("approval.ask", definition.Kind, map[string]any{"channel": "email:news@example.com", "message": "Send?"})
+	output := newN8nOutput()
+	if err := writer.Write(good, output); err != nil {
+		t.Fatalf("email channel should write: %v", err)
+	}
+	if sendTo := output.N8nNodes[0].Main.Parameters["sendTo"]; sendTo != "news@example.com" {
+		t.Errorf("sendTo = %v, want news@example.com", sendTo)
+	}
+}
+
+// mustCatalogue loads the embedded block catalogue or fails the test.
+func mustCatalogue(t *testing.T) definitions.BlockCatalogue {
+	t.Helper()
+	catalogue, err := loadCatalogue(t)
+	if err != nil {
+		t.Fatal(err)
+	}
+	return catalogue
 }

@@ -175,7 +175,11 @@ func buildN8nActionBlockNode(step BlockStep, definition definitions.BlockDefinit
 		params := map[string]any{n8nParamOperation: "send", "sendTo": n8nSettingText(settings, "to"), "subject": n8nSettingText(settings, "subject"), "emailType": "text", "message": n8nSettingText(settings, "body")}
 		return blockN8nNode(step, definition, n8nTypeGmail, 2.2, params, map[string]string{n8nGmailCredentialType: "forge gmail"}, buildmodels.N8nNodeStatusMapped, []string{n8nNoteGmailSetup}), nil
 	case "approval.ask":
-		params := map[string]any{n8nParamOperation: "sendAndWait", "sendTo": n8nApprovalRecipient(n8nSettingText(settings, "channel")), "subject": "Approval needed", "message": n8nSettingText(settings, "message"), "responseType": "approval", "options": map[string]any{"limitWaitTime": true}}
+		recipient, ok := n8nApprovalRecipient(n8nSettingText(settings, "channel"))
+		if !ok {
+			return N8nNodeOutput{}, builderrors.NewErrBlockSettingsInvalid(step.Node.Block, "channel", "n8n sends the approval email through Gmail; use an email address such as email:owner@example.com, not "+n8nJSONString(n8nSettingText(settings, "channel")))
+		}
+		params := map[string]any{n8nParamOperation: "sendAndWait", "sendTo": recipient, "subject": "Approval needed", "message": n8nSettingText(settings, "message"), "responseType": "approval", "options": map[string]any{"limitWaitTime": true}}
 		notes := []string{n8nNoteGmailSetup, n8nNoteApprovalDifference}
 		return blockN8nNode(step, definition, n8nTypeGmail, 2.2, params, map[string]string{n8nGmailCredentialType: "forge gmail"}, buildmodels.N8nNodeStatusMapped, notes), nil
 	case "log.write":
@@ -276,12 +280,17 @@ func n8nNumberSetting(settings map[string]any, key string) (float64, bool) {
 }
 
 // n8nApprovalRecipient turns the approval channel into the email address n8n sends the approval email to.
-func n8nApprovalRecipient(channel string) string {
+// Only an email address (prefixed "email:" or a plain address) is safe for the Gmail node; any other channel is
+// refused with ErrBlockSettingsInvalid instead of sending to a value such as "cli".
+func n8nApprovalRecipient(channel string) (string, bool) {
 	trimmed := strings.TrimSpace(channel)
 	if strings.HasPrefix(strings.ToLower(trimmed), "email:") {
-		return strings.TrimSpace(trimmed[len("email:"):])
+		trimmed = strings.TrimSpace(trimmed[len("email:"):])
 	}
-	return trimmed
+	if trimmed == "" || !strings.Contains(trimmed, "@") || strings.ContainsAny(trimmed, " \t\r\n") {
+		return "", false
+	}
+	return trimmed, true
 }
 
 // n8nSetParameters builds the n8n Set node v3.4 manual assignment parameters in deterministic field order.
@@ -353,14 +362,11 @@ func n8nCondition(blockName string, settings map[string]any) (map[string]any, er
 	}
 	switch operators[0] {
 	case "equals":
-		condition["operator"] = map[string]any{n8nParamType: n8nConditionTypeString, n8nParamOperation: "equals"}
-		condition["rightValue"] = settings["equals"]
+		n8nConditionSetRightValue(condition, field, settings["equals"], "equals")
 	case "not_equals":
-		condition["operator"] = map[string]any{n8nParamType: n8nConditionTypeString, n8nParamOperation: "notEquals"}
-		condition["rightValue"] = settings["not_equals"]
+		n8nConditionSetRightValue(condition, field, settings["not_equals"], "notEquals")
 	case "contains":
-		condition["operator"] = map[string]any{n8nParamType: n8nConditionTypeString, n8nParamOperation: "contains"}
-		condition["rightValue"] = settings["contains"]
+		n8nConditionSetRightValue(condition, field, settings["contains"], "contains")
 	case "exists":
 		exists, _ := settings["exists"].(bool)
 		operation := "exists"
@@ -370,4 +376,23 @@ func n8nCondition(blockName string, settings map[string]any) (map[string]any, er
 		condition["operator"] = map[string]any{n8nParamType: n8nConditionTypeString, n8nParamOperation: operation, "singleValue": true}
 	}
 	return condition, nil
+}
+
+// n8nConditionSetRightValue writes a string condition operator and its right value. A list or object value is
+// compared as its JSON text (with the left value stringified too), so an empty list is "[]" rather than an empty
+// n8n parameter.
+func n8nConditionSetRightValue(condition map[string]any, field string, value any, operation string) {
+	condition["operator"] = map[string]any{n8nParamType: n8nConditionTypeString, n8nParamOperation: operation}
+	switch value.(type) {
+	case []any, map[string]any:
+		condition["leftValue"] = "={{ JSON.stringify($json[" + n8nJSONString(field) + "]) }}"
+		encoded, err := json.Marshal(value)
+		if err != nil {
+			condition["rightValue"] = ""
+			return
+		}
+		condition["rightValue"] = string(encoded)
+	default:
+		condition["rightValue"] = value
+	}
 }

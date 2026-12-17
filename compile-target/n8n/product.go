@@ -11,9 +11,12 @@ import (
 )
 
 // N8nTestCopyOptions are the only values a test copy replaces in workflow.mock.json (S02 step 7): the feed
-// address, the AI answer, the approval and the send. Every other node, connection and setting stays unchanged.
+// stand-in data, the AI answer, the approval and the send. Every other node, connection and setting stays unchanged.
 type N8nTestCopyOptions struct {
-	FeedURL        string
+	SampleTitle    string // one sample news item the feed stand-in returns
+	SampleLink     string
+	FeedEmpty      bool // feed returns no items for the empty-input scenario
+	SourceFails    bool // feed reports a source failure for the source-fails scenario
 	AIAnswer       string
 	Approval       string // approved | rejected | timed_out
 	SendRefused    bool
@@ -22,10 +25,11 @@ type N8nTestCopyOptions struct {
 
 // Test copy defaults.
 const (
-	N8nTestCopyDefaultFeedURL = "https://example.com/feed.xml"
-	N8nTestCopyApproved       = "approved"
-	N8nTestCopyRejected       = "rejected"
-	N8nTestCopyTimedOut       = "timed_out"
+	N8nTestCopyDefaultSampleTitle = "Sample news"
+	N8nTestCopyDefaultSampleLink  = "https://example.com/news/1"
+	N8nTestCopyApproved           = "approved"
+	N8nTestCopyRejected           = "rejected"
+	N8nTestCopyTimedOut           = "timed_out"
 )
 
 // FindEmptySettings lists every node parameter that is empty (an empty string, nil or an empty list) as
@@ -54,6 +58,9 @@ func findEmptyPaths(value any, path string) []string {
 		}
 		return nil
 	case []any:
+		if len(typed) == 0 && path != "" {
+			return []string{path}
+		}
 		problems := []string{}
 		for index, item := range typed {
 			problems = append(problems, findEmptyPaths(item, fmt.Sprintf("%s[%d]", path, index))...)
@@ -126,6 +133,9 @@ func findPlaceholderPaths(value any, path string) []string {
 		}
 		return problems
 	case []any:
+		if len(typed) == 0 && path != "" {
+			return []string{path}
+		}
 		problems := []string{}
 		for index, item := range typed {
 			problems = append(problems, findPlaceholderPaths(item, fmt.Sprintf("%s[%d]", path, index))...)
@@ -135,11 +145,14 @@ func findPlaceholderPaths(value any, path string) []string {
 	return nil
 }
 
-// BuildTestCopy starts from workflow.mock.json and replaces only the feed address, the AI answer, the approval and
-// the send with local stand-ins. Every other node, connection and setting is kept.
+// BuildTestCopy starts from workflow.mock.json and replaces only the feed, the AI answer, the approval and the
+// send with local stand-ins. Every other node, connection and setting is kept.
 func BuildTestCopy(mock buildmodels.N8nWorkflow, options N8nTestCopyOptions) (buildmodels.N8nWorkflow, error) {
-	if options.FeedURL == "" {
-		options.FeedURL = N8nTestCopyDefaultFeedURL
+	if options.SampleTitle == "" {
+		options.SampleTitle = N8nTestCopyDefaultSampleTitle
+	}
+	if options.SampleLink == "" {
+		options.SampleLink = N8nTestCopyDefaultSampleLink
 	}
 	if options.Approval == "" {
 		options.Approval = N8nTestCopyApproved
@@ -167,8 +180,7 @@ func BuildTestCopy(mock buildmodels.N8nWorkflow, options N8nTestCopyOptions) (bu
 		}
 		switch {
 		case node.Type == n8nTypeRssFeedRead:
-			node.Parameters = withParameter(node.Parameters, "url", options.FeedURL)
-			node = withoutCredentials(node)
+			node = n8nReplacedByCode(node, n8nFeedTestCode(options))
 		case node.Type == "@n8n/n8n-nodes-langchain.chainLlm":
 			node = n8nReplacedByCode(node, "return [{json: {text: "+jsonStringLiteral(options.AIAnswer)+"}}];")
 		case node.Type == n8nTypeGmail && parameterText(node.Parameters, "operation") == "sendAndWait":
@@ -231,6 +243,19 @@ func withoutCredentials(node buildmodels.N8nNode) buildmodels.N8nNode {
 	return node
 }
 
+// n8nFeedTestCode returns the Code node body that stands in for the RSS feed: one local item, no items for an
+// empty input, or a source-failure marker with no items. The downstream if node sees the items list.
+func n8nFeedTestCode(options N8nTestCopyOptions) string {
+	if options.SourceFails {
+		return "return [{json: {items: [], forge_source_failed: true}}];"
+	}
+	if options.FeedEmpty {
+		return "return [{json: {items: []}}];"
+	}
+	item := "{title: " + jsonStringLiteral(options.SampleTitle) + ", link: " + jsonStringLiteral(options.SampleLink) + "}"
+	return "const item = " + item + "; return [{json: {title: item.title, link: item.link, items: [item]}}];"
+}
+
 // n8nApprovalTestCode returns the Code node body that stands in for the Gmail approval email.
 func n8nApprovalTestCode(approval string) string {
 	approved := "true"
@@ -242,20 +267,11 @@ func n8nApprovalTestCode(approval string) string {
 
 // n8nSendTestCode returns the Code node body that stands in for the Gmail send.
 func n8nSendTestCode(refused bool, failureMessage string) string {
+	blocked := "const approval = $input.first().json; if (approval.forge_approval === \"rejected\" || approval.forge_approval === \"timed_out\") { return [{json: {sent: false, approval_blocked: true}}]; } "
 	if refused {
-		return "return [{json: {sent: false, forge_send: true, forge_send_refused: true, message: " + jsonStringLiteral(failureMessage) + "}}];"
+		return blocked + "return [{json: {sent: false, forge_send: true, forge_send_refused: true, forge_failure_log: true, message: " + jsonStringLiteral(failureMessage) + "}}];"
 	}
-	return "return [{json: {sent: true, forge_send: true, forge_send_refused: false}}];"
-}
-
-// withParameter returns a copied parameters map with one value set.
-func withParameter(parameters map[string]any, key string, value any) map[string]any {
-	copied := map[string]any{}
-	for name, current := range parameters {
-		copied[name] = current
-	}
-	copied[key] = value
-	return copied
+	return blocked + "return [{json: {sent: true, forge_send: true, forge_send_refused: false}}];"
 }
 
 // parameterText returns a string parameter, or "".
@@ -273,8 +289,8 @@ func jsonStringLiteral(text string) string {
 	return string(encoded)
 }
 
-// ReplaceFailureLogCodeForTestCopy is used by the proof runner when a scenario needs the failure log stand-in to
-// record one line; it is a no-op on workflows without a dataTable node.
+// ReplaceFailureLogCodeForTestCopy turns the dataTable failure log into a Code node that reports one logged line,
+// because the optional test container has no data table set up. It is a no-op without a dataTable node.
 func ReplaceFailureLogCodeForTestCopy(workflow *buildmodels.N8nWorkflow) {
 	for index, node := range workflow.Nodes {
 		if node.Type != n8nTypeDataTable {

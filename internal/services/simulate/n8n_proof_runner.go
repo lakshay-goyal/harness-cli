@@ -5,9 +5,9 @@ import (
 	"encoding/json"
 	"fmt"
 	"strings"
-	"time"
 
 	n8ntarget "harness_cli/compile-target/n8n"
+	"harness_cli/internal/models/buildmodels"
 	"harness_cli/internal/types"
 )
 
@@ -15,7 +15,6 @@ import (
 type n8nProofRunner struct {
 	store     types.FileStore
 	container types.N8nContainerRunner
-	timeout   time.Duration
 }
 
 // RunOnce proves an n8n product: the rules pass (import file, no empty setting, no needs_setup), the pinned
@@ -54,7 +53,7 @@ func (runner *n8nProofRunner) RunOnce(ctx context.Context, scenario ProofScenari
 			Reason: "n8n import failed: " + strings.TrimSpace(string(importRun.Stderr)+string(importRun.Stdout)),
 		}, nil
 	}
-	testCopy, err := n8ntarget.BuildTestCopy(product.mock, n8nTestCopyOptionsForScenario(scenario))
+	testCopy, err := buildN8nTestCopy(product.mock, n8nTestCopyOptionsForScenario(scenario))
 	if err != nil {
 		return ProofOutcome{Status: "failed", Framework: "n8n", FailedNode: "test_copy", ErrorCode: "n8n_import_failed", Reason: err.Error()}, nil
 	}
@@ -88,15 +87,16 @@ func n8nNotDoneOutcome(reason string) ProofOutcome {
 // n8nTestCopyOptionsForScenario keeps the test copy replacements to feed address, AI answer, approval and send.
 func n8nTestCopyOptionsForScenario(scenario ProofScenario) n8ntarget.N8nTestCopyOptions {
 	options := n8ntarget.N8nTestCopyOptions{
-		FeedURL:  n8ntarget.N8nTestCopyDefaultFeedURL,
-		AIAnswer: "Summary of " + ProofSampleNewsTitle,
-		Approval: n8ntarget.N8nTestCopyApproved,
+		SampleTitle: ProofSampleNewsTitle,
+		SampleLink:  ProofSampleNewsLink,
+		AIAnswer:    "Summary of " + ProofSampleNewsTitle,
+		Approval:    n8ntarget.N8nTestCopyApproved,
 	}
 	switch scenario.ID {
 	case "empty_input":
-		options.FeedURL += "#empty_input"
+		options.FeedEmpty = true
 	case "source_fails":
-		options.FeedURL += "#source_fails"
+		options.SourceFails = true
 	case "output_refused":
 		options.SendRefused = true
 	case "approval_rejected":
@@ -107,12 +107,24 @@ func n8nTestCopyOptionsForScenario(scenario ProofScenario) n8ntarget.N8nTestCopy
 	return options
 }
 
+// buildN8nTestCopy makes the test copy and replaces the dataTable failure log with a Code stand-in, because the
+// temporary container has no data table.
+func buildN8nTestCopy(mock buildmodels.N8nWorkflow, options n8ntarget.N8nTestCopyOptions) (buildmodels.N8nWorkflow, error) {
+	testCopy, err := n8ntarget.BuildTestCopy(mock, options)
+	if err != nil {
+		return buildmodels.N8nWorkflow{}, err
+	}
+	n8ntarget.ReplaceFailureLogCodeForTestCopy(&testCopy)
+	return testCopy, nil
+}
+
 // n8nMarkers are the proof-relevant markers found in one run's output.
 type n8nMarkers struct {
-	sends       []ProofSend
-	failureLogs int
-	approval    string
-	output      map[string]any
+	sends        []ProofSend
+	failureLogs  int
+	approval     string
+	sourceFailed bool
+	output       map[string]any
 }
 
 // buildN8nProofOutcome turns the test copy executions into the shared ProofOutcome shape.
@@ -150,6 +162,11 @@ func buildN8nProofOutcome(scenario ProofScenario, product n8nProduct, execution 
 			run.Status = "failed"
 			run.FailedNode = "approval"
 			run.ErrorCode = "approval_" + markers.approval
+		}
+		if markers.sourceFailed {
+			run.Status = "failed"
+			run.FailedNode = "source"
+			run.ErrorCode = "source_failed"
 		}
 		if anyRefusedSend(markers.sends) {
 			run.Status = "failed"
@@ -203,6 +220,9 @@ func collectN8nMarkers(value any, markers *n8nMarkers) {
 		}
 		if approval, isApproval := typed["forge_approval"].(string); isApproval {
 			markers.approval = approval
+		}
+		if failed, isSource := typed["forge_source_failed"].(bool); isSource && failed {
+			markers.sourceFailed = true
 		}
 		for _, child := range typed {
 			collectN8nMarkers(child, markers)

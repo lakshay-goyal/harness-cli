@@ -306,14 +306,17 @@ func TestBuildCommandPrintsTheFrameworkExport(t *testing.T) {
 		Framework: "crewai", Exported: true, Directory: "exports/crewai", Files: 31, Checked: true, PortedNodes: []string{"draft", "guard"},
 	}
 	n8nResult := buildCommandSuccessResult()
-	n8nResult.Export = buildmodels.FrameworkExport{Framework: "n8n", Exported: true, Directory: "exports/n8n", Files: 1}
+	n8nResult.Export = buildmodels.FrameworkExport{Framework: "n8n", Exported: true, Directory: "exports/n8n", Files: 1, TestStatus: "tested"}
+	n8nChecked := buildCommandSuccessResult()
+	n8nChecked.Export = buildmodels.FrameworkExport{Framework: "n8n", Exported: true, Directory: "exports/n8n", Files: 1, Checked: true, TestStatus: "tested"}
 	testCases := []struct {
 		name     string
 		result   buildmodels.BuildResult
 		wantLine string
 	}{
 		{name: "crewai", result: successResult, wantLine: "Export: crewai project in exports/crewai · 31 files · 2 bodies ported · load check passed"},
-		{name: "n8n", result: n8nResult, wantLine: "Export: n8n project in exports/n8n · 1 files · 0 bodies ported · load check not run"},
+		{name: "n8n", result: n8nResult, wantLine: "Export: n8n project in exports/n8n · 1 files · 0 bodies ported · import check not run: import workflow.json in n8n or run forge simulate"},
+		{name: "n8n import passed", result: n8nChecked, wantLine: "Export: n8n project in exports/n8n · 1 files · 0 bodies ported · import check passed · tested"},
 		{name: "typescript prints no export line", result: buildCommandSuccessResult(), wantLine: ""},
 	}
 	for _, testCase := range testCases {

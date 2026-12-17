@@ -37,6 +37,8 @@ type N8nCheckLevel struct {
 type N8nCheckReport struct {
 	Levels                 []N8nCheckLevel
 	RemoveDuplicatesMemory string
+	// SharedBlockCases says whether the shared block cases ran in the optional n8n check; writer-only today.
+	SharedBlockCases string
 }
 
 // Passed reports whether every check level passed.
@@ -152,7 +154,11 @@ func checkN8nRulesLevel(store types.FileStore, folder string, product n8nProduct
 // CheckN8nProduct runs the three levels of the n8n product check. A missing docker or pinned image makes level 2
 // and level 3 "not checked: <reason>", never passed. A real failure returns ErrN8nImportFailed.
 func CheckN8nProduct(ctx context.Context, store types.FileStore, folder string, container types.N8nContainerRunner) (N8nCheckReport, error) {
-	report := N8nCheckReport{Levels: []N8nCheckLevel{}, RemoveDuplicatesMemory: N8nCheckNotCheckedStart + "the run check did not run"}
+	report := N8nCheckReport{Levels: []N8nCheckLevel{}, RemoveDuplicatesMemory: N8nCheckNotCheckedStart + "the run check did not run", SharedBlockCases: N8nCheckNotCheckedStart + "the shared block cases are checked by the writer only; the optional n8n container check runs the product test copy"}
+	if store == nil {
+		report.Levels = append(report.Levels, N8nCheckLevel{Level: 1, Name: N8nCheckLevelRulesName, Status: N8nCheckNotChecked, Detail: N8nCheckNotCheckedStart + "no project file store is available"})
+		return report, nil
+	}
 	product, err := readN8nProduct(store, folder)
 	if err != nil {
 		report.Levels = append(report.Levels, N8nCheckLevel{Level: 1, Name: N8nCheckLevelRulesName, Status: N8nCheckFailed, Detail: err.Error()})
@@ -229,7 +235,7 @@ func checkN8nRunLevel(ctx context.Context, product n8nProduct, container types.N
 		level.Detail = N8nCheckNotCheckedStart + "no n8n container runner is available"
 		return level, level.Detail
 	}
-	testCopy, err := n8ntarget.BuildTestCopy(product.mock, n8ntarget.N8nTestCopyOptions{})
+	testCopy, err := buildN8nTestCopy(product.mock, n8ntarget.N8nTestCopyOptions{})
 	if err != nil {
 		level.Status = N8nCheckFailed
 		level.Detail = err.Error()

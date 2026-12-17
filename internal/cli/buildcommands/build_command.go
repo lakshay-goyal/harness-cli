@@ -115,17 +115,23 @@ func printBuildExportLine(output io.Writer, exportDTO builddtos.BuildExportDTO) 
 	}
 	line := fmt.Sprintf("Export: %s project in %s · %d files · %d bodies ported · %s", exportDTO.Framework,
 		exportDTO.Directory, exportDTO.Files, len(exportDTO.PortedNodes), buildExportCheckText(exportDTO))
-	if exportDTO.TestStatus != "" {
+	if exportDTO.TestStatus != "" && (exportDTO.Framework != "n8n" || exportDTO.Checked) {
 		line += " · " + exportDTO.TestStatus
 	}
 	fmt.Fprintln(output, line)
 }
 
-// buildExportCheckText says what is known about the export: it loads and can run, it was only built, or it has no load
-// check (n8n JSON).
+// buildExportCheckText says what is known about the export: it loads and can run, it was only built, or for n8n
+// the import check has not run (n8n imports workflow.json in the user's n8n; forge simulate runs the pinned check).
 func buildExportCheckText(exportDTO builddtos.BuildExportDTO) string {
 	if exportDTO.BuiltNotRun {
 		return "built, not run: " + exportDTO.NotRunReason
+	}
+	if exportDTO.Framework == "n8n" {
+		if exportDTO.Checked {
+			return "import check passed"
+		}
+		return "import check not run: import workflow.json in n8n or run forge simulate"
 	}
 	if exportDTO.Checked {
 		return "load check passed"
