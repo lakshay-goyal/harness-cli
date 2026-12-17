@@ -2,6 +2,7 @@ package benchrepositories_test
 
 import (
 	"errors"
+	"io/fs"
 	"strings"
 	"testing"
 	"testing/fstest"
@@ -164,4 +165,61 @@ func TestBenchTaskRefusesUnknownSchemaVersion(t *testing.T) {
 	if !errors.As(err, &fileError) || !strings.Contains(fileError.Reason, "schema_version is 3, expected 2") {
 		t.Fatalf("expected schema version refusal, got %v", err)
 	}
+}
+
+// Slice 9 N2: input_fixture is validated for version 1 as well, so it cannot climb out or name ".".
+func TestBenchTaskV1RefusesUnsafeInputFixture(t *testing.T) {
+	for _, fixture := range []string{"../sample.json", "."} {
+		t.Run(fixture, func(t *testing.T) {
+			files := benchTaskTestFiles(t)
+			files[benchTaskTestPath("task.yaml")] = &fstest.MapFile{Data: []byte(benchTaskTestTaskText + "input_fixture: \"" + fixture + "\"\n")}
+			files["tasks/sample.json"] = &fstest.MapFile{Data: []byte(`{"inputs": "outside"}`)}
+			repository := benchrepositories.NewBenchTaskRepository(files, benchTaskTestRoot)
+
+			_, err := repository.FindTask(benchTaskTestID)
+
+			var fileError *bencherrors.ErrBenchTaskFileInvalid
+			if !errors.As(err, &fileError) {
+				t.Fatalf("expected ErrBenchTaskFileInvalid, got %T: %v", err, err)
+			}
+			if fileError.Path != benchTaskTestPath("task.yaml") || !strings.Contains(fileError.Reason, "input_fixture") {
+				t.Errorf("expected task.yaml input_fixture refusal, got %+v", fileError)
+			}
+		})
+	}
+}
+
+// Slice 9 N2: input_fixture must be a file, never "." or a folder, and the refusal names the key.
+func TestBenchTaskRefusesDotAndFolderInputFixture(t *testing.T) {
+	t.Run("version 2 dot", func(t *testing.T) {
+		files := benchTaskV2Files(t, strings.Replace(benchTaskV2Text, `input_fixture: "sample.json"`, `input_fixture: "."`, 1))
+		repository := benchrepositories.NewBenchTaskRepository(files, benchTaskTestRoot)
+		_, err := repository.FindTask(benchTaskTestID)
+		var fileError *bencherrors.ErrBenchTaskFileInvalid
+		if !errors.As(err, &fileError) || fileError.Path != benchTaskTestPath("task.yaml") || !strings.Contains(fileError.Reason, "input_fixture") {
+			t.Fatalf("expected task.yaml input_fixture refusal for dot, got %T: %v", err, err)
+		}
+	})
+	t.Run("version 2 folder", func(t *testing.T) {
+		files := benchTaskV2Files(t, benchTaskV2Text)
+		delete(files, benchTaskTestPath("sample.json"))
+		files[benchTaskTestPath("sample.json")] = &fstest.MapFile{Mode: fs.ModeDir}
+		repository := benchrepositories.NewBenchTaskRepository(files, benchTaskTestRoot)
+		_, err := repository.FindTask(benchTaskTestID)
+		var fileError *bencherrors.ErrBenchTaskFileInvalid
+		if !errors.As(err, &fileError) || fileError.Path != benchTaskTestPath("task.yaml") || !strings.Contains(fileError.Reason, "input_fixture") {
+			t.Fatalf("expected task.yaml input_fixture refusal for folder, got %T: %v", err, err)
+		}
+	})
+	t.Run("version 1 folder", func(t *testing.T) {
+		files := benchTaskTestFiles(t)
+		files[benchTaskTestPath("task.yaml")] = &fstest.MapFile{Data: []byte(benchTaskTestTaskText + "input_fixture: \"inputs\"\n")}
+		files[benchTaskTestPath("inputs")] = &fstest.MapFile{Mode: fs.ModeDir}
+		repository := benchrepositories.NewBenchTaskRepository(files, benchTaskTestRoot)
+		_, err := repository.FindTask(benchTaskTestID)
+		var fileError *bencherrors.ErrBenchTaskFileInvalid
+		if !errors.As(err, &fileError) || fileError.Path != benchTaskTestPath("task.yaml") || !strings.Contains(fileError.Reason, "input_fixture") {
+			t.Fatalf("expected task.yaml input_fixture refusal for folder, got %T: %v", err, err)
+		}
+	})
 }

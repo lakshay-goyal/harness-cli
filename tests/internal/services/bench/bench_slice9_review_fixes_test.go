@@ -428,6 +428,53 @@ func TestSlice9ReviewHonestRefusalIsDetectedFromStructuredEvent(t *testing.T) {
 	}
 }
 
+// N3: a generic "cannot build" build misconfiguration failure on an expect_refusal task is not an honest refusal.
+func TestSlice9ReviewBuildMisconfigurationIsNotHonestRefusal(t *testing.T) {
+	for _, message := range []string{
+		"cannot build: framework setting has an invalid value",
+		"can't build: workflow is misconfigured",
+	} {
+		t.Run(message, func(t *testing.T) {
+			embedded := benchrepositories.NewBenchTaskRepository(assets.BenchTaskFiles, assets.BenchTaskDirectory)
+			noAI, err := embedded.FindTask("no-ai-crew")
+			if err != nil {
+				t.Fatalf("expected no-ai-crew to load, got %v", err)
+			}
+			world := newScorecardTestWorld()
+			world.addTask(noAI)
+			store := world.taskStore("no-ai-crew")
+			scorecardTestSeedState(t, store, 0, "")
+			scorecardTestSeedIntent(t, store)
+			data, _ := json.Marshal(map[string]any{
+				"phase": "build", "status": "stopped", "exit_code": 1, "error_code": "invalid_build_setting",
+				"message": message,
+			})
+			events := []types.Event{
+				scorecardTestEvent(testutil.FixedTime, eventadapters.EventTypeRunStarted),
+				{At: testutil.FixedTime, RunID: "run-1", Type: "pipeline_step", Data: data, SchemaVersion: eventadapters.CurrentEventSchemaVersion},
+			}
+			scorecardTestSeedEvents(t, store, events)
+			scorecardTestSeedClaims(t, store, []researchmodels.Claim{})
+			scorecardTestSeedGaps(t, store, []researchmodels.Gap{})
+			scorecardTestSeedVariant(t, store, "a", 1, scorecardTestLintPassed)
+			scorecardTestSeedVariant(t, store, "b", 1, scorecardTestLintPassed)
+			scorecardTestSeedVariant(t, store, "c", 1, scorecardTestLintPassed)
+
+			scorecard, err := world.newService().ScoreRun(context.Background(), types.ScoreRunRequest{
+				RunDirectory: world.runDirectory, TaskIDs: []string{"no-ai-crew"}, SkipCitationCheck: true,
+			})
+			if err != nil {
+				t.Fatalf("expected scoring to work, got %v", err)
+			}
+			row := scorecardTestFindRow(t, scorecard, "no-ai-crew")
+			measure := slice9ReviewFindMeasure(t, row.Measures, benchmodels.MeasureProductLoads)
+			if measure.Outcome != benchmodels.MeasureOutcomeFailed {
+				t.Errorf("expected unrelated build failure not classified as refusal, got %+v", measure)
+			}
+		})
+	}
+}
+
 // F8: cost uses one final result, ORs event unknown cost and does not double count result lines.
 func TestSlice9ReviewRunnerCostUsesFinalResultAndEventUnknown(t *testing.T) {
 	t.Run("multiple result lines use the last one", func(t *testing.T) {
