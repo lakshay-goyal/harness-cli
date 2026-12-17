@@ -163,6 +163,7 @@ export PYTHONDONTWRITEBYTECODE=1 PYTHONPATH="$packages"
 case "$1" in
 "--version") echo "Python 3.12.4" ;;
 "-m") hold="${0%/*}/../../`+pythonHoldInstallFile+`"
+case "$0" in *"/.forge/updates/"*) hold=/nonexistent ;; esac
 if [ -f "$hold" ]; then while [ -f "$hold" ]; do /bin/sleep 0.05; done; exit 1; fi
 /bin/rm -rf "$packages"; /bin/cp -R "`+packages+`" "$packages" ;;
 "-I") shift; "`+realPython+`" -S "$@" >/dev/null; exitCode=$?; echo "Python 3.12.4"; exit $exitCode ;;
