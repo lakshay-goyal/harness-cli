@@ -25,8 +25,12 @@ const FrameworkChangeQuestionID = "framework_change"
 const FrameworkSigningQuestionID = "framework_sign"
 
 const (
-	frameworkSigningQuestionFormat = "The contract says %[1]s, your settings say %[2]s. Sign for %[2]s?"
-	frameworkSigningQuestionWhy    = "With yes, the contract is signed for the framework in your settings. With no, nothing is signed."
+	frameworkSigningQuestionFormat = "%[4]s %[1]s, %[3]s %[2]s. Sign for %[2]s?"
+	signingSubjectContract         = "The contract says"
+	signingSubjectShown            = "The question showed"
+	signingSourceSettings          = "your settings say"
+	signingSourceContractAnswer    = "its own framework answer says"
+	frameworkSigningQuestionWhy    = "With yes, the contract is signed for %s. With no, nothing is signed."
 )
 
 // The question's text and explanation, the notice for a framework that is saved again, and the notice for a contract
@@ -148,9 +152,9 @@ func CheckFrameworkBeforeRun(changeService types.FrameworkChangeService, deploye
 }
 
 // FrameworkToSign returns the framework that signing the contract fixes, to show it in the sign question.
-func FrameworkToSign(changeService types.FrameworkChangeService, intent *intakemodels.IntentContract) (string, error) {
+func FrameworkToSign(changeService types.FrameworkChangeService, intent *intakemodels.IntentContract) (string, bool, error) {
 	if err := requireFrameworkCheck(changeService); err != nil {
-		return "", err
+		return "", false, err
 	}
 	return changeService.FrameworkToSign(intent)
 }
@@ -276,16 +280,25 @@ func isSameTarget(first *sharedmodels.ProductTarget, second *sharedmodels.Produc
 
 // FrameworkToSign returns the framework that signing this contract fixes, so the sign question can show it. Signing a
 // contract that is signed already and was not edited changes nothing, so that is the signed framework.
-func (service *frameworkChangeService) FrameworkToSign(intent *intakemodels.IntentContract) (string, error) {
+func (service *frameworkChangeService) FrameworkToSign(intent *intakemodels.IntentContract) (string, bool, error) {
 	isSignedAlready, err := contractSignatureFits(service.intake.dependencies.IntentService, intent)
 	if err != nil {
-		return "", err
+		return "", false, err
 	}
-	if isSignedAlready {
-		return FrameworkOf(intent)
+	if !isSignedAlready {
+		return service.intake.frameworkToSign(intent)
 	}
-	framework, _, err := service.intake.frameworkToSign(intent)
-	return framework, err
+	framework, err := FrameworkOf(intent)
+	return framework, service.configNamesFramework(), err
+}
+
+// configNamesFramework reports whether config.json holds a framework; an unreadable config counts as none.
+func (service *frameworkChangeService) configNamesFramework() bool {
+	if service.intake.dependencies.Config == nil {
+		return false
+	}
+	config, err := service.intake.dependencies.Config.LoadConfig()
+	return err == nil && !IsBlank(config.Framework)
 }
 
 // AnnounceFramework tells the user which framework the stage that just started works for. A failed event is only
@@ -413,7 +426,7 @@ func askToSignForFramework(ctx context.Context, prompter types.Prompter, signedF
 
 // askPersonToConfirm asks a yes/no question that only a person can answer yes: without one the answer is no.
 func askPersonToConfirm(ctx context.Context, prompter types.Prompter, question sharedmodels.Question) (bool, error) {
-	if !asksPerson(prompter) {
+	if !AsksPerson(prompter) {
 		return false, nil
 	}
 	answer, err := prompter.Ask(question)
@@ -427,8 +440,8 @@ func askPersonToConfirm(ctx context.Context, prompter types.Prompter, question s
 	return len(answer.Values) == 1 && answer.Values[0] == sharedmodels.ConfirmAnswerYes, nil
 }
 
-// asksPerson reports whether a person reads the prompter's questions. A prompter that does not say so has none.
-func asksPerson(prompter types.Prompter) bool {
+// AsksPerson reports whether a person reads the prompter's questions. A prompter that does not say so has none.
+func AsksPerson(prompter types.Prompter) bool {
 	personPrompter, saysWhoAnswers := prompter.(types.PersonPrompter)
 	return saysWhoAnswers && personPrompter.AsksPerson()
 }
@@ -490,8 +503,9 @@ func (uncheckedFrameworkService) CheckFrameworkBeforeStage(context.Context, type
 }
 func (uncheckedFrameworkService) CheckFrameworkBeforeRun(string) error { return nil }
 func (uncheckedFrameworkService) CheckSpecTarget() error               { return nil }
-func (uncheckedFrameworkService) FrameworkToSign(intent *intakemodels.IntentContract) (string, error) {
-	return FrameworkOf(intent)
+func (uncheckedFrameworkService) FrameworkToSign(intent *intakemodels.IntentContract) (string, bool, error) {
+	framework, err := FrameworkOf(intent)
+	return framework, true, err
 }
 func (uncheckedFrameworkService) AnnounceFramework()      {}
 func (uncheckedFrameworkService) FrameworkNotice() string { return "" }
