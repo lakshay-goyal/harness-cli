@@ -401,7 +401,7 @@ Count: `docs/features/012-harness-quality/ledger_count.sh`
 | S05-004 | S05 part A how it works 4 | Forge repairs only the wrong part and does not write the whole design again | 25 | TODO | |
 | S05-005 | S05 part A how it works 5 | User sees a short story of the workflow and accepts it or changes it | 12 | TODO | |
 | S05-006 | S05 part A example | Output shows the flow story, the framework note and a line like checks 17 of 17 passed with the approval rule kept | 12 | TODO | |
-| S05-007 | S05 part A problems table | Approve every email becoming first 3 is refused | 12 | TODO | |
+| S05-007 | S05 part A problems table | Approve every email becoming first 3 is refused | 25 | TODO | |
 | S05-008 | S05 part A problems table | A news step without an address is refused | 25 | TODO | |
 | S05-009 | S05 part A problems table | An approval screen with nothing to read is refused | 25 | TODO | |
 | S05-010 | S05 part A problems table | Two serious review problems are repaired or shown to the user instead of ignored | 26 | TODO | |
@@ -413,7 +413,7 @@ Count: `docs/features/012-harness-quality/ledger_count.sh`
 | S05-016 | S05 part A later change | The chat can change only the design this way, never any file; it can never remove the approval or change the recipient | 26 | TODO | |
 | S05-017 | S05 part A unchanged | Saying show me alternatives still gives more designs | 12 | TODO | |
 | S05-018 | S05 part A unchanged | The final decision is the user's | 12 | TODO | |
-| S05-019 | S05 part B step 1 | Give the designer only blocks ready for the chosen framework plus the S01 framework page | 12 | TODO | |
+| S05-019 | S05 part B step 1 | Give the designer only blocks ready for the chosen framework plus the S01 framework page | 16 | TODO | |
 | S05-020 | S05 part B step 1 | Run the framework validator before and after the design phase | 12 | TODO | |
 | S05-021 | S05 part B step 1 | Allow 1 to 3 variants with 1 as default in the pipeline, the agent tool and the internal forge design command | 12 | TODO | |
 | S05-022 | S05 part B step 1 | Replace fixed per-letter approval styles; every variant gets the approval line of the signed level | 12 | TODO | |
