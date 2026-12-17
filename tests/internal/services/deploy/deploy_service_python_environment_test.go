@@ -1,0 +1,168 @@
+package deploy_test
+
+import (
+	"context"
+	"encoding/json"
+	"path/filepath"
+	"reflect"
+	"strings"
+	"testing"
+
+	"harness_cli/internal/models/deploymodels"
+	"harness_cli/internal/types"
+)
+
+// pythonEnvironmentPathOf is the python of an export's own environment, as a deploy of that export finds it.
+func pythonEnvironmentPathOf(framework string) string {
+	return filepath.Join(deployTestProjectDirectory, "exports", framework, ".venv", "bin", "python")
+}
+
+// deployProgramOf reads the Program field of a run request by name, so a request without that field fails the
+// assertion that uses this helper instead of breaking the whole package at compile time. "" when there is none.
+func deployProgramOf(request types.NodeRunRequest) string {
+	field := reflect.ValueOf(request).FieldByName("Program")
+	if !field.IsValid() {
+		return ""
+	}
+	return field.String()
+}
+
+// deploymentFileFields reads deploy/deployment.json as plain fields.
+func deploymentFileFields(t *testing.T, fixture *deployServiceFixture) map[string]any {
+	t.Helper()
+
+	content, err := fixture.forgeMemory.ReadFile("deploy/deployment.json")
+	if err != nil {
+		t.Fatalf("could not read deployment.json: %v", err)
+	}
+	fields := map[string]any{}
+	if err := json.Unmarshal(content, &fields); err != nil {
+		t.Fatalf("deployment.json is not JSON: %v", err)
+	}
+	return fields
+}
+
+// writeDeploymentWithPythonPath saves a canary deployment of a framework, with python_path in the file when
+// pythonPath is not blank. The file is written as JSON fields, so an older file without python_path can be tested.
+func writeDeploymentWithPythonPath(t *testing.T, fixture *deployServiceFixture, framework string, pythonPath string) {
+	t.Helper()
+
+	deployment := fixture.canaryDeployment(t)
+	deployment.Framework = framework
+	fixture.writeDeployment(t, deployment)
+	fields := deploymentFileFields(t, fixture)
+	delete(fields, "python_path")
+	if pythonPath != "" {
+		fields["python_path"] = pythonPath
+	}
+	content, err := json.Marshal(fields)
+	if err != nil {
+		t.Fatalf("could not encode the deployment: %v", err)
+	}
+	if err := fixture.forgeMemory.WriteFile("deploy/deployment.json", content); err != nil {
+		t.Fatalf("could not write the deployment: %v", err)
+	}
+}
+
+// T5 (S01-104, S01-105): a deploy of a CrewAI export hands the environment's python to the scheduler and saves the
+// same path in deployment.json. The system python3 is not looked up at all.
+func TestDeployOfAPythonExportUsesAndSavesTheEnvironmentPython(t *testing.T) {
+	fixture := newDeployServiceFixture(t)
+	deployPickFramework(t, fixture, "crewai", "main.py")
+	environmentPython := pythonEnvironmentPathOf("crewai")
+	fixture.processRunner.paths[environmentPython] = environmentPython
+	if err := fixture.projectStore.WriteFile("exports/crewai/.venv/bin/python", []byte("#!python\n")); err != nil {
+		t.Fatal(err)
+	}
+
+	_, err := fixture.build().Deploy(context.Background(), deploymodels.DeployTargetLocalCron)
+
+	if err != nil {
+		t.Fatalf("expected the deploy to use the environment python, got %v", err)
+	}
+	environment := fixture.deployer.installedEntries[0].Environment
+	if !deployContains(environment, "FORGE_PYTHON_COMMAND="+environmentPython) {
+		t.Errorf("expected FORGE_PYTHON_COMMAND=%s in %q", environmentPython, environment)
+	}
+	if savedPath := deploymentFileFields(t, fixture)["python_path"]; savedPath != environmentPython {
+		t.Errorf("python_path in deployment.json = %v, want %s", savedPath, environmentPython)
+	}
+	for _, program := range fixture.processRunner.lookPathed {
+		if program == "python3" {
+			t.Errorf("the system python3 must not be looked up for a python export")
+		}
+	}
+}
+
+// T5 (S01-105): a live run starts the python saved in deployment.json, not the current default.
+func TestLiveRunStartsTheSavedPythonNotTheDefault(t *testing.T) {
+	fixture := newDeployServiceFixture(t)
+	savedPython := pythonEnvironmentPathOf("crewai")
+	writeDeploymentWithPythonPath(t, fixture, "crewai", savedPython)
+	fixture.clock.now = deployTestMonday
+	fixture.pythonRunner.steps = []deployNodeStep{{exitCode: 0, stdout: deploySummaryLine(deploymodels.RunStatusSucceeded, "", "")}}
+
+	outcome, err := fixture.build().StartRun(context.Background(), true)
+
+	if err != nil || outcome.Status != deploymodels.RunStatusSucceeded {
+		t.Fatalf("expected a succeeded run, got %+v %v", outcome, err)
+	}
+	if len(fixture.pythonRunner.requests) != 1 || deployProgramOf(fixture.pythonRunner.requests[0]) != savedPython {
+		t.Errorf("expected the run to start %s, got requests %+v", savedPython, fixture.pythonRunner.requests)
+	}
+}
+
+// T5 (S01-105): the scheduled tick of the same deployment starts the saved python too.
+func TestScheduledRunStartsTheSavedPython(t *testing.T) {
+	fixture := newDeployServiceFixture(t)
+	savedPython := pythonEnvironmentPathOf("langgraph")
+	writeDeploymentWithPythonPath(t, fixture, "langgraph", savedPython)
+	fixture.clock.now = deployTestMonday
+	fixture.pythonRunner.steps = []deployNodeStep{{exitCode: 0, stdout: deploySummaryLine(deploymodels.RunStatusSucceeded, "", "")}}
+
+	_, err := fixture.build().StartRun(context.Background(), false)
+
+	if err != nil {
+		t.Fatalf("expected the scheduled run to finish, got %v", err)
+	}
+	if len(fixture.pythonRunner.requests) == 0 || deployProgramOf(fixture.pythonRunner.requests[0]) != savedPython {
+		t.Errorf("expected the scheduled run to start %s, got %+v", savedPython, fixture.pythonRunner.requests)
+	}
+}
+
+// T5 (S01-105): a deployment.json from before the path was saved still runs, with the runner's own program.
+func TestRunOfADeploymentWithoutASavedPythonStillRuns(t *testing.T) {
+	fixture := newDeployServiceFixture(t)
+	writeDeploymentWithPythonPath(t, fixture, "crewai", "")
+	fixture.clock.now = deployTestMonday
+	fixture.pythonRunner.steps = []deployNodeStep{{exitCode: 0, stdout: deploySummaryLine(deploymodels.RunStatusSucceeded, "", "")}}
+
+	outcome, err := fixture.build().StartRun(context.Background(), true)
+
+	if err != nil || outcome.Status != deploymodels.RunStatusSucceeded {
+		t.Fatalf("expected an older deployment to run, got %+v %v", outcome, err)
+	}
+	if len(fixture.pythonRunner.requests) != 1 || deployProgramOf(fixture.pythonRunner.requests[0]) != "" {
+		t.Errorf("expected the runner's own program, got %+v", fixture.pythonRunner.requests)
+	}
+}
+
+// T5 (S01-103, S01-149): the run's child process gets neither PYTHONPATH nor VIRTUAL_ENV from the user's shell.
+func TestPythonRunGetsNeitherPythonPathNorVirtualEnv(t *testing.T) {
+	fixture := newDeployServiceFixture(t)
+	writeDeploymentWithPythonPath(t, fixture, "crewai", pythonEnvironmentPathOf("crewai"))
+	fixture.clock.now = deployTestMonday
+	fixture.pythonRunner.steps = []deployNodeStep{{exitCode: 0, stdout: deploySummaryLine(deploymodels.RunStatusSucceeded, "", "")}}
+	fixture.settings.BaseEnvironment = []string{"PATH=/usr/bin", "PYTHONPATH=/users/stuff", "VIRTUAL_ENV=/users/venv", "X_API_TOKEN=token"}
+
+	_, err := fixture.build().StartRun(context.Background(), true)
+
+	if err != nil {
+		t.Fatalf("expected the run to finish, got %v", err)
+	}
+	for _, entry := range fixture.pythonRunner.requests[0].Environment {
+		if strings.HasPrefix(entry, "PYTHONPATH=") || strings.HasPrefix(entry, "VIRTUAL_ENV=") {
+			t.Errorf("the run must not get %q", entry)
+		}
+	}
+}
