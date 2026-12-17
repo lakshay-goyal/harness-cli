@@ -24,3 +24,4 @@ Live spend running total: see the last line that says `live spend`.
 - 2026-12-17 · coordinator · slice 3 · re-check of c7f95ceb: R01 and R02 closed, new major N01 (names masked), being fixed; running gate stopped because the code changes
 - 2026-12-17 · coordinator · slice 1 · 427162a reviewed: 1 blocker (a damaged hash in package-lock.json), 3 majors, 10 minors, being fixed
 - 2026-12-17 · coordinator · slice 4 · second review of 29fece1f: 2 blockers, 2 majors, 4 minors (reviews/slice-04-review-2.md); third attempt with one rule in one place (D75)
+- 2026-12-17 · coordinator · slice 6 · a0f69b43: not-run builds are blocked (exit 7), tests repaired; make verify exit 2 there only because of the red slice 4 test R01; validation started
