@@ -157,17 +157,9 @@ func (service *simulationService) runSimulation(ctx context.Context, request req
 		return nil, err
 	}
 	// 3. Make sure the product program was built and node is new enough.
-	program, err := shared.ProductProgramFor(intent.Target)
+	executionProgram, err := simulationExecutionProgram(intent)
 	if err != nil {
 		return nil, err
-	}
-	executionProgram := program
-	if program.Status == shared.TestStatusConverted {
-		// Until slices 19 to 22 finish these frameworks, simulate keeps today's TypeScript test product.
-		executionProgram, _ = shared.ProductProgramFor(nil)
-		executionProgram.Framework = program.Framework
-		executionProgram.Status = shared.TestStatusConverted
-		executionProgram.TestedFolder = "src"
 	}
 	if err := service.guardProjectAndNodeAreReady(ctx, executionProgram); err != nil {
 		return nil, err
@@ -210,6 +202,23 @@ func (service *simulationService) runSimulation(ctx context.Context, request req
 		return nil, err
 	}
 	return run, nil
+}
+
+// simulationExecutionProgram returns the program whose product a simulation runs: the framework's own program
+// when it is tested, or today's TypeScript test product for frameworks not yet built directly.
+func simulationExecutionProgram(intent *intakemodels.IntentContract) (shared.ProductProgram, error) {
+	program, err := shared.ProductProgramFor(intent.Target)
+	if err != nil {
+		return shared.ProductProgram{}, err
+	}
+	if program.Status != shared.TestStatusConverted {
+		return program, nil
+	}
+	executionProgram, _ := shared.ProductProgramFor(nil)
+	executionProgram.Framework = program.Framework
+	executionProgram.Status = shared.TestStatusConverted
+	executionProgram.TestedFolder = "src"
+	return executionProgram, nil
 }
 
 // emitSimulationProgress reports how much of the one harness run is done.

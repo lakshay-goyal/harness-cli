@@ -42,15 +42,15 @@ type SimulationService interface {
 
 // SimulationDependencies are the services, repository and adapter the simulation service calls.
 type SimulationDependencies struct {
-	PhaseService              PhaseService
-	SpecService               SpecService
-	IntentService             IntentService
-	SimulationRepository      SimulationRepository
-	NodeRunner                NodeRunner
-	SecretEnvFileService      SecretEnvFileService   // feature 006; the harness gets the filled .env values; nil skips
-	FrameworkChangeService    FrameworkChangeService // required: nil makes every check an error
-	EventSink                 EventSink              // S07 EventLogService; progress events (feature 012)
-	EventRunID                func() string          // run id of progress events; nil skips them
+	PhaseService           PhaseService
+	SpecService            SpecService
+	IntentService          IntentService
+	SimulationRepository   SimulationRepository
+	NodeRunner             NodeRunner
+	SecretEnvFileService   SecretEnvFileService   // feature 006; the harness gets the filled .env values; nil skips
+	FrameworkChangeService FrameworkChangeService // required: nil makes every check an error
+	EventSink              EventSink              // S07 EventLogService; progress events (feature 012)
+	EventRunID             func() string          // run id of progress events; nil skips them
 	// ProductEnvironmentChecker says which Python runs a python-family product; nil uses its environment path.
 	ProductEnvironmentChecker ProductEnvironmentChecker
 }

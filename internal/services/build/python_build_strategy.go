@@ -47,19 +47,9 @@ func (strategy *pythonBuildStrategy) Build(ctx context.Context, publicRun *types
 	run := service.buildRunOf(publicRun)
 	framework := publicRun.Framework
 	// 1. Check the framework, that the profile allows every Python body path, and that a Python fits before spending.
-	if err := service.exportService.CheckFrameworkCanExport(run.spec, run.intent); err != nil {
-		return buildmodels.BuildResult{}, err
-	}
-	writer := newPythonBodyWriter(service.projectFileStore, run.profile.WriteAllowlist, framework)
-	if err := guardBuilderMayWriteEveryBody(writer, run.spec); err != nil {
-		return buildmodels.BuildResult{}, err
-	}
-	if err := PrepareEnvironmentOfIntent(ctx, service.environmentService, run.intent, nil); err != nil {
-		return buildmodels.BuildResult{}, buildCancelledWhenContextEnded(ctx, err)
-	}
-	pythonProgram, err := service.pythonProgramFor(ctx, framework)
+	writer, pythonProgram, err := service.preparePythonBuild(ctx, run, framework)
 	if err != nil {
-		return buildmodels.BuildResult{}, buildCancelledWhenContextEnded(ctx, err)
+		return buildmodels.BuildResult{}, err
 	}
 	run.productPythonProgram = pythonProgram
 	// 2. Compile blocks directly for Python into exports/python (templates, runtime and body/prompt stubs).
@@ -98,6 +88,25 @@ func (strategy *pythonBuildStrategy) Build(ctx context.Context, publicRun *types
 	result.TestedFolder = compiletarget.ExportDirectoryOf(framework)
 	result.TestStatus = shared.TestStatusTested
 	return result, nil
+}
+
+// preparePythonBuild checks the framework, allowlist and Python environment before the build compiles anything.
+func (service *buildService) preparePythonBuild(ctx context.Context, run *buildRun, framework string) (*pythonBodyWriter, string, error) {
+	if err := service.exportService.CheckFrameworkCanExport(run.spec, run.intent); err != nil {
+		return nil, "", err
+	}
+	writer := newPythonBodyWriter(service.projectFileStore, run.profile.WriteAllowlist, framework)
+	if err := guardBuilderMayWriteEveryBody(writer, run.spec); err != nil {
+		return nil, "", err
+	}
+	if err := PrepareEnvironmentOfIntent(ctx, service.environmentService, run.intent, nil); err != nil {
+		return nil, "", buildCancelledWhenContextEnded(ctx, err)
+	}
+	pythonProgram, err := service.pythonProgramFor(ctx, framework)
+	if err != nil {
+		return nil, "", buildCancelledWhenContextEnded(ctx, err)
+	}
+	return writer, pythonProgram, nil
 }
 
 // buildEveryPythonNode builds and tests each body node in spec order and stops at the first failure.
@@ -291,10 +300,10 @@ func (service *buildService) pythonBuildEnvironment() []string {
 func (service *buildService) writePythonSharedCases(run *buildRun, framework string) error {
 	productPrefix := compiletarget.ExportDirectoryOf(framework) + "/"
 	for _, node := range run.spec.Nodes {
-		if err := service.writePythonCasesForNode(run, node, "cases", node.Verify.Fixtures, productPrefix); err != nil {
+		if err := service.writePythonCasesForNode(node, "cases", node.Verify.Fixtures, productPrefix); err != nil {
 			return err
 		}
-		if err := service.writePythonCasesForNode(run, node, "mutants", node.Verify.Mutants, productPrefix); err != nil {
+		if err := service.writePythonCasesForNode(node, "mutants", node.Verify.Mutants, productPrefix); err != nil {
 			return err
 		}
 	}
@@ -302,7 +311,7 @@ func (service *buildService) writePythonSharedCases(run *buildRun, framework str
 }
 
 // writePythonCasesForNode copies each case file or writes its stub in the Python product.
-func (service *buildService) writePythonCasesForNode(run *buildRun, node designmodels.SpecNode, folder string, entries []string, productPrefix string) error {
+func (service *buildService) writePythonCasesForNode(node designmodels.SpecNode, folder string, entries []string, productPrefix string) error {
 	for _, entry := range entries {
 		fixture := ResolveFixtureEntry(node.ID, folder, entry)
 		if fixture.Problem != "" || fixture.Path == "" {
