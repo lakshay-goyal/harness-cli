@@ -86,7 +86,7 @@ Count: `docs/features/012-harness-quality/ledger_count.sh`
 | S01-078 | S01 step 3 / framework pages | The framework page goes into the design and build prompts | 16 | TODO | |
 | S01-079 | S01 step 3 / validator independence | The validator does not trust the prompt line | 16 | TODO | |
 | S01-080 | S01 step 4 / BuildStrategy | Add BuildStrategy interface with Framework() and Build(ctx, run *BuildRun) returning buildmodels.BuildResult | 17 | TODO | |
-| S01-081 | S01 step 4 / runtimes | Three runtime families: Node for typescript and agent-sdk, Python for python, crewai and langgraph, n8n alone | 17 | TODO | |
+| S01-081 | S01 step 4 / runtimes | Three runtime families: Node for typescript and agent-sdk (shared run engine, approvals, retries, stores, tests; differs in who runs AI); Python for python, crewai and langgraph (shared parts in Python; differs CrewAI step runner vs LangGraph graph walk); n8n own engine alone | 17 | TODO | |
 | S01-082 | S01 step 4 / order | Every strategy follows the same order: check framework, compile blocks, run whole workflow with sample data, builder writes remaining parts, test each part, run whole workflow again, check framework | 17 | TODO | |
 | S01-083 | S01 step 4 / builder language | Builder writes Python for the Python family and TypeScript for the Node family | 17 | TODO | |
 | S01-084 | S01 step 4 / remove translation | Remove the translation step portEveryBody (one model call per step, untested) | 17 | TODO | |
@@ -201,8 +201,8 @@ Count: `docs/features/012-harness-quality/ledger_count.sh`
 | S02-051 | S02 step 4 / Agent SDK | Keep the tool guard, step limit and time limit of today's target for each agent step | 22 | TODO | |
 | S02-052 | S02 step 4 / Agent SDK | An agent never gets a send or write tool; it returns data and the engine sends after checks and approval | 22 | TODO | |
 | S02-053 | S02 step 4 / Agent SDK | Test once per model with the bench (S08) that a cheap model supports tools for agent.task, and say so during design if not | 22 | TODO | |
-| S02-054 | S02 step 5 / n8n versions | Use verified node versions: scheduleTrigger 1-1.4, rssFeedRead 1-1.2, httpRequest up to 4.5, filter and if 2-2.4, removeDuplicates 2, limit and aggregate 1 | 19 | TODO | |
-| S02-055 | S02 step 5 / n8n versions | Use chainLlm up to 1.9, lmChatOpenRouter 1 with credential openRouterApi, gmail 2-2.2, dataTable 1-1.1 (confirm settings when building) | 19 | TODO | |
+| S02-054 | S02 step 5 / n8n versions | Use verified node versions: scheduleTrigger 1-1.4 with cron rule, rssFeedRead 1-1.2, httpRequest up to 4.5, filter and if 2-2.4, removeDuplicates 2, limit and aggregate 1 | 19 | TODO | |
+| S02-055 | S02 step 5 / n8n versions | Use chainLlm up to 1.9 with prompt; model, lmChatOpenRouter 1 with credential openRouterApi, gmail 2-2.2, dataTable 1-1.1 (confirm settings when building) | 19 | TODO | |
 | S02-056 | S02 step 5 / n8n settings | Set required settings: rssFeedRead url; httpRequest method and url; filter and if conditions with if having two outputs | 19 | TODO | |
 | S02-057 | S02 step 5 / n8n settings | removeDuplicates operation removeItemsSeenInPreviousExecutions, logic removeItemsWithAlreadySeenKeyValues, dedupeValue; limit maxItems and keep; aggregate aggregateAllItemData | 19 | TODO | |
 | S02-058 | S02 step 5 / n8n settings | gmail send: sendTo, subject, emailType, message; sendAndWait: responseType approval, options.limitWaitTime | 19 | TODO | |
@@ -413,7 +413,7 @@ Count: `docs/features/012-harness-quality/ledger_count.sh`
 | S05-016 | S05 part A later change | The chat can change only the design this way, never any file; it can never remove the approval or change the recipient | 26 | TODO | |
 | S05-017 | S05 part A unchanged | Saying show me alternatives still gives more designs | 12 | TODO | |
 | S05-018 | S05 part A unchanged | The final decision is the user's | 12 | TODO | |
-| S05-019 | S05 part B step 1 | Give the designer only blocks ready for the chosen framework plus the S01 framework page | 16 | TODO | |
+| S05-019 | S05 part B step 1 | Give the designer only blocks ready for the chosen framework plus the S01 framework page; it cannot choose a block it does not see | 16 | TODO | |
 | S05-020 | S05 part B step 1 | Run the framework validator before and after the design phase | 12 | TODO | |
 | S05-021 | S05 part B step 1 | Allow 1 to 3 variants with 1 as default in the pipeline, the agent tool and the internal forge design command | 12 | TODO | |
 | S05-022 | S05 part B step 1 | Replace fixed per-letter approval styles; every variant gets the approval line of the signed level | 12 | TODO | |
@@ -612,7 +612,7 @@ Count: `docs/features/012-harness-quality/ledger_count.sh`
 | S06-083 | S06 part B part 5 n8n | n8n 24-hour case checks the schedule with internal/cron and runs the workflow twice not 24 times; the proof sheet says so | 19 | TODO | |
 | S06-084 | S06 part B part 5 | The one real test: ask first, name recipient and account, send once, record the result; never in headless mode | 18 | TODO | |
 | S06-085 | S06 part B order | Build order: Part 2, Part 1, Part 4, Part 3, Part 5 | 3 | TODO | |
-| S06-086 | S06 part B risk | Saved step outputs stay in .forge outside git and follow the S08 cleanup rule | 14 | DONE | shared case state-gitignore-keeps-runs-and-logs-out-of-git.json; TS/Python run_workflow ensureStateIgnored atomic; .gitignore includes runs/ and logs/ |
+| S06-086 | S06 part B risk | Saved step outputs stay in .forge outside git and follow the S08 cleanup rule | 14 | TODO | |
 | S06-087 | S06 part B open question | Decide: if nothing new in an hour send no email; suggested answer yes send nothing | 18 | TODO | |
 | S06-088 | S06 tests | The demo spec fails in Part 3 with fetch_news named and zero builder calls | 18 | TODO | |
 | S06-089 | S06 tests | A workflow whose steps always fail gives exit 4, 0 of 24 and a failed phase | 3 | DONE | internal/assets/typescript/runtime/sim/run_simulation_honest.test.ts 'a workflow whose steps always fail exits 4 with status failed', 'the printed line of a failed simulation says 0 of 24 runs worked'; tests/internal/services/simulate/simulation_honest_test.go TestSimulatePhaseExitFourIsANormalPhaseFailure |
@@ -764,7 +764,7 @@ Count: `docs/features/012-harness-quality/ledger_count.sh`
 | S08-034 | S08 section 3 bullet 3 | config.json saves each answer once; decisions keeps only non-answer choices; old files read with both | 31 | TODO | |
 | S08-035 | S08 section 3 bullet 4 | Remove references to never-made files (traceability.json, rubrics/roundup_content.md): create rubric when criterion accepted or refuse the criterion | 31 | TODO | |
 | S08-036 | S08 section 3 bullet 5 | Keep last 10 runs; delete older work/ folders only, keep summary.json, never delete the deployed run; say what was removed | 31 | TODO | |
-| S08-037 | S08 section 3 summary.json | Each run writes summary.json with schema_version, run_id, target, complexity, framework_checks, result, minutes working and waiting, cost, tokens, questions, web_calls, facts, denied_calls, repairs, proof counts | 31 | TODO | |
+| S08-037 | S08 section 3 summary.json | Each run writes summary.json with schema_version, run_id, target, complexity, framework_checks, result, minutes working and waiting, cost_usd, cost_source, tokens input/output/cached, questions, web_calls, facts_used, facts_kept, denied_calls, repairs, proof passed/failed/not_run | 31 | TODO | |
 | S08-038 | S08 section 3 summary.json | summary.json gains calls by tool, repeats avoided, refused calls, answers by place (from S10) | 28 | TODO | |
 | S08-039 | S08 section 4 bullet 1 | Extend the existing bench, do not build a second one | 9 | TODO | |
 | S08-040 | S08 section 4 bullet 2 | Choose 10 requests: 6 from the current 20 tasks plus 4 new: news email, webhook, vague source, request its framework cannot do | 9 | TODO | |
@@ -815,7 +815,7 @@ Count: `docs/features/012-harness-quality/ledger_count.sh`
 | S09-007 | S09 step 2 | Task and requirements first, data after, task repeated in one line at the end | 11 | TODO | |
 | S09-008 | S09 step 2 | Send only what the task needs | 11 | TODO | |
 | S09-009 | S09 step 3 | Model fills a facts form in one short call without thinking, each value with a quote or answer; Go calculates the number | 11 | TODO | |
-| S09-010 | S09 step 3 | Scoring table: steps, outside services, decisions, AI work, own logic, risk, unclear wishes give 0 to 2 points each | 11 | TODO | |
+| S09-010 | S09 step 3 | Scoring table: steps, outside services, decisions, AI work, own logic, risk and unclear wishes give 0, 1 or 2 points each with the exact thresholds | 11 | TODO | |
 | S09-011 | S09 step 3 | Points map to number: 0-1 is 1, 2-3 is 2, 4-6 is 3, 7-9 is 4, 10-13 is 5 | 11 | TODO | |
 | S09-012 | S09 step 3 | Unknown counts 1 point; risk of 2 points gives at least number 3 | 11 | TODO | |
 | S09-013 | S09 step 3 | Go counts own logic from block list (S02) and unclear wishes from intake (S03) | 11 | TODO | |
@@ -827,12 +827,12 @@ Count: `docs/features/012-harness-quality/ledger_count.sh`
 | S09-019 | S09 step 3 | Only the user can change the number (for example use 4); after two failed repairs Forge may ask to raise but never raises alone; headless keeps the number | 11 | TODO | |
 | S09-020 | S09 step 3 | Add CalculateComplexity to internal/services/intake as a pure function | 11 | TODO | |
 | S09-021 | S09 step 3 | Show the number and reasons before signing (Part A what you will see) | 11 | TODO | |
-| S09-022 | S09 step 4 | Thinking level table fixed in Go by number and task: plan the design | 11 | TODO | |
-| S09-023 | S09 step 4 | Thinking level table: review the design | 11 | TODO | |
-| S09-024 | S09 step 4 | Thinking level table: write small custom function, also in repair | 11 | TODO | |
-| S09-025 | S09 step 4 | Thinking level table: answer a research question from one page | 11 | TODO | |
-| S09-026 | S09 step 4 | Thinking level table: fill form, write question, sort, summarise always off | 11 | TODO | |
-| S09-027 | S09 step 4 | Thinking level table: chat agent unless user set /effort | 11 | TODO | |
+| S09-022 | S09 step 4 | Thinking level table fixed in Go by number and task: plan the design off/low/medium/high/high | 11 | TODO | |
+| S09-023 | S09 step 4 | Thinking level table: review the design off/low/low/medium/high | 11 | TODO | |
+| S09-024 | S09 step 4 | Thinking level table: write small custom function, also in repair off/low/low/medium/high | 11 | TODO | |
+| S09-025 | S09 step 4 | Thinking level table: answer a research question from one page off/off/low/low/medium | 11 | TODO | |
+| S09-026 | S09 step 4 | Thinking level table: fill form, write question, sort, summarise always off/off/off/off/off | 11 | TODO | |
+| S09-027 | S09 step 4 | Thinking level table: chat agent unless user set /effort low/low/medium/medium/medium | 11 | TODO | |
 | S09-028 | S09 step 4 | Nothing else changes the level: no prompt, role or model | 11 | TODO | |
 | S09-029 | S09 step 4 | Number is the same for all six frameworks; framework changes only the block list | 11 | TODO | |
 | S09-030 | S09 step 4 how to send 1 | Extend sidecar message with thinking_level in agent.run.params schema and both sidecars | 11 | TODO | |
@@ -908,7 +908,7 @@ Count: `docs/features/012-harness-quality/ledger_count.sh`
 | S10-017 | S10 step 3 | Same tool and input again: give saved result, say you already have this, count it | 10 | TODO | |
 | S10-018 | S10 step 3 | Same input failed before: refuse with message | 10 | TODO | |
 | S10-019 | S10 step 3 | Very similar search (same words other order): refuse and show earlier results | 10 | TODO | |
-| S10-020 | S10 step 3 | Two web actions in a row with no new useful text: stop searching; useful means page part contains question words | 10 | TODO | |
+| S10-020 | S10 step 3 | Two web actions in a row with no new useful text: stop searching; useful means page part contains question words; this only stops a search and never marks a fact as true | 10 | TODO | |
 | S10-021 | S10 step 3 | A tool refused twice is removed for this task | 10 | TODO | |
 | S10-022 | S10 step 3 | With 2 actions left add a prefer-to-answer-now note | 10 | TODO | |
 | S10-023 | S10 step 3 | Limit reached: one last turn without tools to answer or unknown; max_turns set to rounds plus 2 as safety net | 10 | TODO | |
@@ -924,8 +924,8 @@ Count: `docs/features/012-harness-quality/ledger_count.sh`
 | S10-033 | S10 step 4 | Page text stays untrusted data and cannot change question, tools or limit | 28 | TODO | |
 | S10-034 | S10 step 5 | Answer questions one after another or at most 2 at once, sharing one list of pages read | 28 | TODO | |
 | S10-035 | S10 step 5 | Each question gets a fresh small context: question, decision it helps, page parts | 28 | TODO | |
-| S10-036 | S10 step 5 | Save each answer immediately (question_id, status answered or unknown, answer at most 40 words, paragraph, url, decides) | 28 | TODO | |
-| S10-037 | S10 step 5 | Show "Question 2 of 4 answered from official page, web actions 3 of 12" and a final summary of answers by place | 28 | TODO | |
+| S10-036 | S10 step 5 | Save each answer immediately (question_id, status answered or unknown, answer at most 40 words, paragraph, url, decides); stopping never loses finished answers | 28 | TODO | |
+| S10-037 | S10 step 5 | Show "Question 2 of 4 answered from official page, web actions 3 of 12" and a final summary of answers by place and which questions were unanswered | 28 | TODO | |
 | S10-038 | S10 step 6 | Round limits in profiles and code default: interviewer 2, tools 0 | 10 | TODO | |
 | S10-039 | S10 step 6 | Round limits: researcher per question 5 rounds, 3 web calls | 10 | TODO | |
 | S10-040 | S10 step 6 | Round limits: architect 3, reviewer 2, tools 0 | 10 | TODO | |
@@ -958,7 +958,7 @@ Count: `docs/features/012-harness-quality/ledger_count.sh`
 | S11-001 | S11 step 1 | Hello answer gets optional unavailable field with code sdk_not_installed or sdk_incomplete; codes not free text | 7 | TODO | |
 | S11-002 | S11 step 1 | Update hello schema, Go client, both sidecars and conformance cases together | 7 | TODO | |
 | S11-003 | S11 step 1 | Missing unavailable field means reason unknown; older helper still works | 7 | TODO | |
-| S11-004 | S11 step 2 | SetupCheckService in internal/services/shared/setup_check_service.go returns a list and never stops at first problem; SetupCheckItem type (name, status, found, needed, fix) | 7 | TODO | |
+| S11-004 | S11 step 2 | SetupCheckService in internal/services/shared/setup_check_service.go returns a list and never stops at first problem; SetupCheckItem type (name openrouter_key/helper_folder/node/helper_sdk/product_runtime, status ok/missing/wrong_version/not_needed/unknown, found, needed, fix) | 7 | TODO | |
 | S11-005 | S11 step 2 | Item openrouter_key: saved key exists | 7 | TODO | |
 | S11-006 | S11 step 2 | Item helper_folder: SidecarEntryPathFor exists | 7 | TODO | |
 | S11-007 | S11 step 2 | Item node: node --version with GuardNodeVersion | 7 | TODO | |
@@ -1060,7 +1060,7 @@ Count: `docs/features/012-harness-quality/ledger_count.sh`
 | S10-077 | S10 open question | 12 web actions is the normal limit (approved), tuned with the bench | 10 | TODO | |
 | S11-050 | S11 part A key table | Keys for the user's services are asked after the build and before the tests | 7 | TODO | |
 | S11-051 | S11 part A key table | Service keys are saved in the project .env; in n8n they go to its credential store | 7 | TODO | |
-| S11-052 | S11 part A key table | The OpenRouter key is saved in .forge/credentials.json | 7 | TODO | |
+| S11-052 | S11 part A key table | The OpenRouter key is saved in .forge/credentials.json and stored in n8n own credential store; asked at forge login | 7 | TODO | |
 | S11-053 | S11 part A unchanged | Forge's AI helper can still be switched to the Python version by a setting | 7 | TODO | |
 | S11-054 | S11 part A unchanged | Forge changes nothing on the user's computer without a yes | 7 | TODO | |
 | S11-055 | S11 part A example | The setup list prints each item with status, found and needed versions and a fix; it asks yes or no to install | 7 | TODO | |
@@ -1130,3 +1130,6 @@ Count: `docs/features/012-harness-quality/ledger_count.sh`
 | S05-144 | S05 step 2 | Old specs with only when and no policy give a warning at L2 | 25 | TODO | |
 | S05-145 | S05 step 6 | If spec.yaml was edited by hand, the next stage shows the difference | 26 | TODO | |
 | S05-146 | S05 step 6 | If spec.yaml was edited by hand, the next stage asks once | 26 | TODO | |
+| S03-079 | S03 step 3 | Check framework fit against the S02 block catalogue during intake, before research is paid for | 24 | TODO | |
+| S07-104 | S07 part A what does not change | Not every model will work; S08 measures which do, S09 covers thinking and S10 covers tools | 30 | TODO | |
+| S10-078 | S10 step 6 | Rounds without tools are for a wrong answer format | 10 | TODO | |

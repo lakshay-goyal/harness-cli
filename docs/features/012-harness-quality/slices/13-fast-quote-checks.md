@@ -1,6 +1,6 @@
 # Slice 13: fast quote checks, progress
 
-Ledger: S04-006, 014, 039 to 051, 057, 059, 064 to 069, 072 to 079.
+Ledger: S04-006, 014, 039 to 048, 050, 051, 057, 059, 064 to 066, 069, 072 to 079 (S04-049 moved to slice 28 by D127; 067/068 stay slice 29).
 Spec: S04 Part B steps 4 and 5 ("Check quotes fast", "Show progress as it happens"), tests. Decisions: suggested answer "facts found by quote only may not support a must rule" = no; D124: the S08 events from slices 2a/2b (progress, model_call, live research sink) satisfy S04-050/051/066/078; verify no silence >15s. Depends on slice 2a/2b events.
 
 ## Facts (base: integration after slice 2; check lines again)

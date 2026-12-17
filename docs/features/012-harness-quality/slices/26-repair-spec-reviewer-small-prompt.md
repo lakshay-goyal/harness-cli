@@ -1,6 +1,6 @@
 # Slice 26: chat repair, reviewer, smaller prompt
 
-Ledger: S05-003, 010, 014 to 016, 052 to 058, 069 to 096, 109, 120 to 127, 132 to 140, 145, 146.
+Ledger: S05-003, 010, 014 to 016, 052 to 058, 069 to 094, 096, 109, 120 to 127, 132 to 140, 145, 146.
 Spec: S05 Part B steps 6 (safe repair from chat), 4 (reviewer can block, must be right), 7 (smaller prompt for smaller models); one instruction everywhere. Depends on slices 16 (blocks/framework pages/catalogue), 25 (patch operations/approval policy/lint rules), 5 (framework check), 2a (events).
 
 ## Facts
