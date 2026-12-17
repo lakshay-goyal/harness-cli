@@ -7,14 +7,22 @@ from forge_sidecar.telemetry_settings import PolicyPlaces
 # A home and a policy folder that do not exist, so the settings of this computer do not count.
 EMPTY_HOME = "/no-such-folder/home"
 NO_POLICY = PolicyPlaces(managed_folder=Path("/no-such-folder/managed"), device_policy_folder=None)
+# What Forge gives a host (openrouteradapters.SidecarEnvironment): its own address and the user's key.
+FORGE_PROVIDER = {
+    "ANTHROPIC_BASE_URL": "https://openrouter.ai/api", "ANTHROPIC_AUTH_TOKEN": "test-key", "ANTHROPIC_API_KEY": "",
+    "CLAUDE_CODE_USE_BEDROCK": "", "CLAUDE_CODE_USE_VERTEX": "",
+}
 
 
 class FakeSettings:
-    """The places of one test: an empty home, and no managed settings. Every path is inside root."""
+    """The places of one test: an empty home, no managed settings, and the environment of a host that Forge started.
+
+    Every path is inside root.
+    """
 
     def __init__(self, root: Path) -> None:
         self.root = root
-        self.environment = {"HOME": str(root / "home")}
+        self.environment = {**FORGE_PROVIDER, "HOME": str(root / "home")}
         self.places = PolicyPlaces(managed_folder=root / "managed", device_policy_folder=root / "device")
 
     def write(self, path: str, text: str) -> None:

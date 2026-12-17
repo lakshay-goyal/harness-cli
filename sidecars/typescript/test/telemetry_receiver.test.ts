@@ -1,5 +1,8 @@
 import { spawnSync } from "node:child_process";
+import fs from "node:fs";
+import { syncBuiltinESMExports } from "node:module";
 import { Server } from "node:net";
+import { join } from "node:path";
 import { after, test } from "node:test";
 import assert from "node:assert/strict";
 
@@ -7,6 +10,7 @@ import { runAgent } from "../src/agent_runner.ts";
 import { createLogger } from "../src/logger.ts";
 import type { AgentRunResult } from "../src/protocol_types.ts";
 import { maxExportBytes, startTelemetryReceiver } from "../src/telemetry_receiver.ts";
+import { policyPlacesOfSystem } from "../src/telemetry_settings.ts";
 import { UsageTracker } from "../src/usage_tracker.ts";
 import { FakeAgentSdk, modelCallMessages, successResultMessage } from "./fakes/fake_sdk.ts";
 import type { FakeSdkStep } from "./fakes/fake_sdk.ts";
@@ -208,6 +212,30 @@ test("there is no receiver when the user has telemetry or a proxy", async () => 
   const receiver = await startReceiver({ OTEL_LOGS_EXPORTER: "", PATH: "/bin" });
   assert.ok(receiver !== null, "a blank variable is not set");
   receiver.close();
+});
+
+// R3: the file functions are replaced, so the test sees which paths are asked for and nothing reads these folders.
+test("the receiver looks at the real policy places when nobody names others", { skip: policyPlacesOfSystem() === null ? "this system has no policy places" : false }, async (context) => {
+  const askedPaths: string[] = [];
+  for (const name of ["readdirSync", "readFileSync", "lstatSync"] as const) {
+    context.mock.method(fs, name, (path: string) => {
+      askedPaths.push(path);
+      throw Object.assign(new Error("not there"), { code: "ENOENT" });
+    });
+  }
+  syncBuiltinESMExports(); // the named imports of the code under test follow
+  try {
+    (await startTelemetryReceiver(emptySettings.environment))?.close();
+  } finally {
+    context.mock.restoreAll();
+    syncBuiltinESMExports();
+  }
+
+  const managedFolder = process.platform === "darwin" ? "/Library/Application Support/ClaudeCode" : "/etc/claude-code";
+  const devicePolicyFolders = process.platform === "darwin" ? ["/Library/Managed Preferences"] : [];
+  for (const path of [join(managedFolder, "managed-settings.json"), join(managedFolder, "managed-settings.d"), ...devicePolicyFolders]) {
+    assert.ok(askedPaths.includes(path), `${path} is not in ${askedPaths.join(", ")}`);
+  }
 });
 
 // runWithTelemetry runs one agent.run and returns its result and the environment of the SDK's child process.

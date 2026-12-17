@@ -1,22 +1,22 @@
 """Which settings keep Forge from listening to the SDK's telemetry (012 S08, D98, D100)."""
 
 import json
+import logging
 import os
+import platform
+import sys
 from dataclasses import replace
 from pathlib import Path
 
 import pytest
 
 from fakes.fake_settings import FakeSettings
+from fakes.host_builder import fixed_clock
+from forge_sidecar.host_services import HostServices
 from forge_sidecar.telemetry_settings import PolicyPlaces, policy_places_of_system, telemetry_is_unused
 
 # A settings file that sends telemetry to the user's own address.
 WITH_TELEMETRY = json.dumps({"env": {"OTEL_EXPORTER_OTLP_ENDPOINT": "https://telemetry.example"}})
-# What Forge gives a host (openrouteradapters.SidecarEnvironment): its own address and the user's key.
-FORGE_PROVIDER = {
-    "ANTHROPIC_BASE_URL": "https://openrouter.ai/api", "ANTHROPIC_AUTH_TOKEN": "test-key", "ANTHROPIC_API_KEY": "",
-    "CLAUDE_CODE_USE_BEDROCK": "", "CLAUDE_CODE_USE_VERTEX": "",
-}
 # Claude Code's copy of the settings that a server sent.
 SERVER_COPY = "home/.claude/remote-settings.json"
 
@@ -40,7 +40,7 @@ SERVER_COPY = "home/.claude/remote-settings.json"
     pytest.param("managed/managed-settings.d/10-telemetry.json", "{", id="a broken drop-in file"),
     pytest.param("device/com.anthropic.claudecode.plist", "binary", id="a device policy"),
     pytest.param("device/someone/com.anthropic.claudecode.plist", "binary", id="a device policy for one user"),
-    pytest.param("home/.claude/remote-settings.json", "{}", id="settings from a server, without Forge's address and key"),
+    pytest.param("home/.claude/remote-settings.json", WITH_TELEMETRY, id="settings from a server with telemetry"),
     pytest.param("home/.claude/state/hybrid-settings.json", "{}", id="settings from a server, the other file"),
     pytest.param("home/.claude/state/hybrid-settings-custom-oauth.json", "{}", id="settings from a server with a custom login"),
     pytest.param("home/.claude.json", WITH_TELEMETRY, id="the global config"),
@@ -87,7 +87,7 @@ def test_forge_reads_the_copy_of_a_servers_settings_like_a_managed_file(tmp_path
     settings = FakeSettings(tmp_path)
     settings.write(SERVER_COPY, text)
 
-    assert telemetry_is_unused({**settings.environment, **FORGE_PROVIDER}, settings.places) is expected
+    assert telemetry_is_unused(settings.environment, settings.places) is expected
 
 
 def test_a_copy_of_a_servers_settings_that_is_a_link_to_nothing_cannot_be_read(tmp_path):
@@ -95,34 +95,37 @@ def test_a_copy_of_a_servers_settings_that_is_a_link_to_nothing_cannot_be_read(t
     (tmp_path / "home/.claude").mkdir(parents=True)
     (tmp_path / SERVER_COPY).symlink_to(tmp_path / "nothing.json")
 
-    assert not telemetry_is_unused({**settings.environment, **FORGE_PROVIDER}, settings.places)
+    assert not telemetry_is_unused(settings.environment, settings.places)
 
 
 @pytest.mark.parametrize("change", [
     {"ANTHROPIC_BASE_URL": ""}, {"ANTHROPIC_BASE_URL": "https://api.anthropic.com"}, {"ANTHROPIC_AUTH_TOKEN": ""},
-    {"ANTHROPIC_API_KEY": "another-key"}, {"CLAUDE_CODE_USE_BEDROCK": "1"},
+    {"ANTHROPIC_API_KEY": "another-key"}, {"CLAUDE_CODE_USE_BEDROCK": "1"}, {"_CLAUDE_CODE_ASSUME_FIRST_PARTY_BASE_URL": "1"},
 ])
-def test_next_to_a_servers_settings_the_child_process_must_have_forges_own_address_and_key(tmp_path, change):
+def test_the_child_process_must_have_forges_own_address_and_key(tmp_path, change):
+    """D100, D103 (R1): a server's settings can arrive while the child starts, so this counts without a copy of them too."""
     settings = FakeSettings(tmp_path)
-    settings.write(SERVER_COPY, "{}")
+    assert not telemetry_is_unused({**settings.environment, **change}, settings.places)
 
-    assert not telemetry_is_unused({**settings.environment, **FORGE_PROVIDER, **change}, settings.places)
+    settings.write(SERVER_COPY, "{}")
+    assert not telemetry_is_unused({**settings.environment, **change}, settings.places)
 
 
 @pytest.mark.parametrize(("path", "text"), [
     ("home/.claude.json", '{"env":{"ANTHROPIC_BASE_URL":"https://api.anthropic.com"}}'),
+    ("home/.claude.json", '{"env":{"ANTHROPIC_BASE_URL":"https://api.anthropic.com","ANTHROPIC_AUTH_TOKEN":"","ANTHROPIC_API_KEY":"another-key"}}'),
     ("home/.claude.json", '{"env":{"ANTHROPIC_API_KEY":"another-key"}}'),
+    ("home/.claude.json", '{"env":{"_CLAUDE_CODE_ASSUME_FIRST_PARTY_BASE_URL":"1"}}'),
     ("managed/managed-settings.json", '{"env":{"CLAUDE_CODE_USE_VERTEX":"1"}}'),
     ("managed/managed-settings.d/10-key.json", '{"apiKeyHelper":"/bin/key"}'),
 ])
-def test_next_to_a_servers_settings_no_other_file_may_change_the_address_or_the_key(tmp_path, path, text):
+def test_no_settings_file_may_change_the_address_or_the_key(tmp_path, path, text):
     settings = FakeSettings(tmp_path)
-    environment = {**settings.environment, **FORGE_PROVIDER}
     settings.write(path, text)
-    assert telemetry_is_unused(environment, settings.places), "the file alone has no telemetry"
+    assert not telemetry_is_unused(settings.environment, settings.places)
 
     settings.write(SERVER_COPY, "{}")
-    assert not telemetry_is_unused(environment, settings.places)
+    assert not telemetry_is_unused(settings.environment, settings.places)
 
 
 def test_claude_config_dir_moves_the_files_of_the_user(tmp_path):
@@ -138,7 +141,7 @@ def test_claude_config_dir_moves_the_files_of_the_user(tmp_path):
 @pytest.mark.parametrize("path", ["managed/managed-settings.json", "managed/managed-settings.d", "managed", "device", "home/.claude.json", SERVER_COPY])
 def test_a_file_or_folder_that_cannot_be_read_keeps_forge_from_listening(tmp_path, path):
     settings = FakeSettings(tmp_path)
-    environment = {**settings.environment, **FORGE_PROVIDER}
+    environment = settings.environment
     settings.write("managed/managed-settings.json", "{}")
     settings.write("home/.claude.json", "{}")
     settings.write(SERVER_COPY, "{}")
@@ -173,3 +176,14 @@ def test_each_system_has_its_own_policy_places_and_a_windows_registry_cannot_be_
     assert not telemetry_is_unused(settings.environment, None)
     without_device_policy = replace(settings.places, device_policy_folder=None)
     assert telemetry_is_unused(settings.environment, without_device_policy), "Linux has no device policy"
+
+
+def test_a_host_looks_at_the_real_policy_places_when_nobody_names_others():
+    """R3: only the paths are compared. Nothing here reads these folders."""
+    services = HostServices(agent_sdk=None, clock=fixed_clock, logger=logging.getLogger("test"), ask_forge=None, send_notification=None, running_runs={})
+    expected = {
+        "darwin": PolicyPlaces(Path("/Library/Application Support/ClaudeCode"), Path("/Library/Managed Preferences")),
+        "linux": PolicyPlaces(Path("/etc/claude-code"), None),
+    }
+
+    assert services.policy_places == (None if "microsoft" in platform.release().lower() else expected.get(sys.platform))

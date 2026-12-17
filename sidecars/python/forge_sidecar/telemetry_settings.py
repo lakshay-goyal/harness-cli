@@ -32,8 +32,12 @@ SERVER_SETTINGS_FILE = "remote-settings.json"
 HYBRID_SETTINGS_FILES = ("state/hybrid-settings.json", "state/hybrid-settings-custom-oauth.json")
 # Where Forge sends the calls of the SDK (the same address as APIBaseURL in key_checker.go).
 FORGE_ADDRESS = "https://openrouter.ai/api"
-# The variables that decide where the child process sends its calls, and with which key.
-PROVIDER_NAME_PATTERN = re.compile(r"ANTHROPIC_(BASE_URL|AUTH_TOKEN|API_KEY|UNIX_SOCKET)|CLAUDE_CODE_USE_.*", re.IGNORECASE)
+# The variables that decide where the child process sends its calls, with which key, and whether it treats the address as
+# Anthropic's own.
+PROVIDER_NAME_PATTERN = re.compile(
+    r"ANTHROPIC_(BASE_URL|AUTH_TOKEN|API_KEY|UNIX_SOCKET)|CLAUDE_CODE_USE_.*|_CLAUDE_CODE_ASSUME_FIRST_PARTY_BASE_URL",
+    re.IGNORECASE,
+)
 # The names of the user's global config. The second one belongs to a custom login address.
 GLOBAL_CONFIG_FILES = (".claude.json", ".claude-custom-oauth.json")
 
@@ -78,10 +82,9 @@ def telemetry_is_unused(environment: Mapping[str, str], places: PolicyPlaces | N
     paths = [*managed_paths, config_folder / ".config.json", *(global_config_folder / name for name in GLOBAL_CONFIG_FILES)]
     if not all(has_no_telemetry(path) for path in paths):
         return False
-    # 4. The settings a server sent. The server can have newer ones, but they do not reach a child process that has Forge's
-    # address and key.
-    server_path = config_folder / SERVER_SETTINGS_FILE
-    return not may_exist(server_path) or (has_no_telemetry(server_path) and uses_forge_provider(environment, paths))
+    # 4. The settings a server sent. The server can have newer ones, also when there is no copy yet, but they do not reach a
+    # child process that has Forge's address and key.
+    return has_no_telemetry(config_folder / SERVER_SETTINGS_FILE) and uses_forge_provider(environment, paths)
 
 
 def uses_forge_provider(environment: Mapping[str, str], settings_paths: list[Path]) -> bool:

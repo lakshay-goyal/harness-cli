@@ -88,7 +88,8 @@ only without Forge's address and key):
 | the environment | a telemetry variable (`OTEL_*`, `CLAUDE_CODE_ENABLE_TELEMETRY`, tracing) or a proxy is set |
 | `managed-settings.json` and `managed-settings.d/*.json` in `/Library/Application Support/ClaudeCode` (macOS) or `/etc/claude-code` (Linux) | `env` names such a variable, a program makes settings or headers (`policyHelper`, `otelHeadersHelper`), or the file is broken or cannot be read |
 | `com.anthropic.claudecode.plist` in `/Library/Managed Preferences`, or in a user's folder there | it exists |
-| `remote-settings.json` in `CLAUDE_CONFIG_DIR` or `~/.claude` (the copy of a server's settings) | as for managed settings, and also when the child process does not have Forge's own address and key: the environment must have `ANTHROPIC_BASE_URL=https://openrouter.ai/api`, a key in `ANTHROPIC_AUTH_TOKEN` and no other provider variable, and no file of this table may set one (`env`, `apiKeyHelper`) |
+| `remote-settings.json` in `CLAUDE_CONFIG_DIR` or `~/.claude` (the copy of a server's settings) | as for managed settings |
+| the address and the key, also without such a copy, because a server's settings can arrive while the child process starts | the child process does not have Forge's own: the environment must have `ANTHROPIC_BASE_URL=https://openrouter.ai/api`, a key in `ANTHROPIC_AUTH_TOKEN` and no other provider variable (`ANTHROPIC_API_KEY`, `ANTHROPIC_UNIX_SOCKET`, `CLAUDE_CODE_USE_*`, `_CLAUDE_CODE_ASSUME_FIRST_PARTY_BASE_URL`), and no managed settings or global config may set one (`env`, `apiKeyHelper`) |
 | `state/hybrid-settings.json` in the same folder (such a copy in another form) | it exists |
 | `.claude.json` in `CLAUDE_CONFIG_DIR` or the home folder, and the older `.config.json` in `CLAUDE_CONFIG_DIR` or `~/.claude` | as for managed settings |
 | Windows and WSL | always, because a policy can be in the registry |
