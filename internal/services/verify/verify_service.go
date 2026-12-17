@@ -178,11 +178,7 @@ func (service *verifyService) startVerifyPhase(ctx context.Context, run *verifyR
 	service.logger.Info("verify started", "top_layer", run.topLayer, "scoped_count", len(run.request.ScopedNodeIDs), "full", run.request.Full)
 	if !run.request.IsFullRun() {
 		run.runNotes = append(run.runNotes, verifyPartialRunNote(run.request))
-		changeService := service.dependencies.FrameworkChangeService
-		if err := intake.GuardStage(ctx, changeService, nil, intake.FrameworkStageVerify, intake.FrameworkCheckStart); err != nil {
-			return err
-		}
-		return intake.CheckFrameworkAndSpec(ctx, changeService)
+		return intake.GuardStage(ctx, service.dependencies.FrameworkChangeService, nil, intake.FrameworkStageVerify, intake.FrameworkCheckStart)
 	}
 	if err := service.dependencies.PhaseService.StartPhase(sharedmodels.PhaseVerify); err != nil {
 		service.logger.Error("could not start the verify phase", "error", err)

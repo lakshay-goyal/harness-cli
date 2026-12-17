@@ -57,10 +57,16 @@ func (service *FakeFrameworkChangeService) AnnounceFramework() {
 // FrameworkNotice returns the fixed notice.
 func (service *FakeFrameworkChangeService) FrameworkNotice() string { return service.Notice }
 
-// GuardFrameworkMatches records "<stage> <moment>" and returns the error set for that key, else nil. It does not
-// count as a prompter check: the existing tests count only CheckFrameworkBeforeStage.
-func (service *FakeFrameworkChangeService) GuardFrameworkMatches(_ context.Context, _ types.Prompter, stage string, moment string) error {
+// GuardFrameworkMatches records "<stage> <moment>", returns the error set for that key, and otherwise runs the same
+// checks the real guard runs inside it: the old contract/config check and the spec target check.
+func (service *FakeFrameworkChangeService) GuardFrameworkMatches(ctx context.Context, prompter types.Prompter, stage string, moment string) error {
 	key := stage + " " + moment
 	service.GuardCalls = append(service.GuardCalls, key)
-	return service.GuardErrors[key]
+	if err := service.GuardErrors[key]; err != nil {
+		return err
+	}
+	if err := service.CheckFrameworkBeforeStage(ctx, prompter); err != nil {
+		return err
+	}
+	return service.CheckSpecTarget()
 }
