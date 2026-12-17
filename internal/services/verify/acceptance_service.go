@@ -37,7 +37,7 @@ type acceptanceService struct {
 	simulationOutputReader types.SimulationOutputReader
 	acceptanceRepository   types.AcceptanceRepository
 	secretScanner          types.SecretScanner
-	frameworkChangeService types.FrameworkChangeService // nil = no check
+	frameworkChangeService types.FrameworkChangeService // required: nil makes every use an error
 	logger                 *slog.Logger
 	currentTime            func() time.Time
 }

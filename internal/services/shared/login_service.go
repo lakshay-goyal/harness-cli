@@ -18,6 +18,7 @@ type loginService struct {
 	credentialsRepository types.CredentialsRepository
 	keyChecker            types.KeyChecker
 	configService         types.ProjectConfigService
+	signedFramework       types.SignedFrameworkSource // nil: no contract is read
 	logger                *slog.Logger
 }
 
@@ -47,6 +48,24 @@ func NewLoginServiceWithConfig(
 		credentialsRepository: credentialsRepository,
 		keyChecker:            keyChecker,
 		configService:         configService,
+		logger:                logger,
+	}
+}
+
+// NewLoginServiceWithSignedContract is NewLoginServiceWithConfig for a project that may have a signed contract: when
+// config.json has no framework, the signed contract's framework is used before any old copy.
+func NewLoginServiceWithSignedContract(
+	credentialsRepository types.CredentialsRepository,
+	keyChecker types.KeyChecker,
+	configService types.ProjectConfigService,
+	signedFramework types.SignedFrameworkSource,
+	logger *slog.Logger,
+) types.LoginService {
+	return &loginService{
+		credentialsRepository: credentialsRepository,
+		keyChecker:            keyChecker,
+		configService:         configService,
+		signedFramework:       signedFramework,
 		logger:                logger,
 	}
 }
@@ -180,8 +199,9 @@ func (service *loginService) FixedFramework() (string, bool) {
 	return framework, framework != ""
 }
 
-// findFixedFramework reads the framework from the project config. A project from before the config had one takes
-// the old copy in credentials.json and saves it in the config, once.
+// findFixedFramework only reads. The project config comes first. With a blank framework there, the signed contract
+// is next (what the stages will compare with), and an old copy in credentials.json only when nothing is signed. The
+// config is never written here: the next stage check or the next login saves the framework.
 func (service *loginService) findFixedFramework() (string, error) {
 	if service.configService == nil {
 		return service.oldCredentialsFramework(), nil
@@ -193,11 +213,12 @@ func (service *loginService) findFixedFramework() (string, error) {
 	if config.Framework != "" {
 		return config.Framework, nil
 	}
-	framework := service.oldCredentialsFramework()
-	if framework == "" {
-		return "", nil
+	if service.signedFramework != nil {
+		if framework, isSigned := service.signedFramework.SignedFramework(); isSigned {
+			return framework, nil
+		}
 	}
-	return framework, service.configService.SetPreferences(map[string]string{intakemodels.FrameworkSlot: framework})
+	return service.oldCredentialsFramework(), nil
 }
 
 // oldCredentialsFramework returns the framework copy of an old credentials.json, or "" when there is none.

@@ -15,6 +15,7 @@ import (
 	"unicode/utf8"
 
 	"harness_cli/internal/adapters/coreadapters"
+	"harness_cli/internal/adapters/eventadapters"
 	"harness_cli/internal/apperrors/researcherrors"
 	"harness_cli/internal/models/intakemodels"
 	"harness_cli/internal/models/researchmodels"
@@ -24,6 +25,9 @@ import (
 	"harness_cli/internal/services/shared"
 	"harness_cli/internal/types"
 )
+
+// researchForgottenNotice is what the person reads when saved research is not used any more.
+const researchForgottenNotice = "The saved research was made for another contract or framework and is not used. Forge researches again from the start."
 
 // Limits of one facet answer (spec S30 §4.5).
 const (
@@ -154,12 +158,31 @@ func (service *researchFacetService) loadOrStartFacetProgress(intent *intakemode
 	}
 	if isProgressForOtherFramework(progress, intent) {
 		service.logger.Warn("the saved research is for another framework and is not used", "saved_intent_hash", progress.IntentHash)
+		service.sendNotice(researchForgottenNotice, now)
 		return service.startAgainForOtherFramework(intent, now)
 	}
 	if progress.IntentHash != intentHash {
 		return nil, researcherrors.NewErrFacetProgressForOtherIntent(progress.IntentHash, intentHash)
 	}
 	return progress, nil
+}
+
+// sendNotice tells the person something Forge did on its own. A failed event is only logged: the research goes on.
+func (service *researchFacetService) sendNotice(text string, now time.Time) {
+	runID, err := NewResearchRunID(now)
+	if err != nil {
+		service.logger.Warn("could not make a run id for a notice", "error", err)
+		return
+	}
+	event, err := eventadapters.NewEvent(runID, eventadapters.EventTypeAssistantText, types.AssistantTextData{Text: text, Notice: true})
+	if err == nil {
+		event.At = now
+		event.SchemaVersion = eventadapters.CurrentEventSchemaVersion
+		err = service.eventSink.Emit(event)
+	}
+	if err != nil {
+		service.logger.Warn("could not send a notice", "error", err)
+	}
 }
 
 // isProgressForOtherFramework reports whether the saved progress was made before the user signed for another

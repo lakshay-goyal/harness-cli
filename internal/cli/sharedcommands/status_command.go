@@ -69,14 +69,15 @@ func NewStatusCommandWithRuns(projectService types.ProjectService, runQueryServi
 				return err
 			}
 
-			newestRuns, err := newestRunOrNone(runQueryService)
-			if err != nil {
-				return err
-			}
+			// The runs are extra: runs that cannot be read are reported, they never hide the project's status.
+			newestRuns, runsError := newestRunOrNone(runQueryService)
 
 			// 2. Map to a DTO and print it as JSON or as text.
 			statusDTO := sharedmappers.ToProjectStatusDTO(state)
 			statusDTO.StoppedRun = sharedmappers.ToStoppedRunDTO(newestRuns)
+			if runsError != nil {
+				statusDTO.RunsError = runsError.Error()
+			}
 			if printAsJSON {
 				return PrintIndentedJSON(command.OutOrStdout(), statusDTO)
 			}
@@ -103,6 +104,9 @@ func printStatusText(output io.Writer, statusDTO shareddtos.ProjectStatusDTO) er
 	}
 	printBlockedAndRunningLines(output, statusDTO.Phases)
 	printStoppedRunLine(output, statusDTO.StoppedRun)
+	if statusDTO.RunsError != "" {
+		fmt.Fprintf(output, "Runs:    could not be read: %s\n", StatusPrintableText(statusDTO.RunsError))
+	}
 	return nil
 }
 

@@ -2,6 +2,7 @@ package agent_test
 
 import (
 	"context"
+	"errors"
 	"strings"
 	"testing"
 
@@ -227,5 +228,25 @@ func TestProjectStatusShowsAStoppedScheduledRun(t *testing.T) {
 	}
 	if strings.Contains(succeeded, "stopped_run") {
 		t.Errorf("status = %s, want no stopped run", succeeded)
+	}
+}
+
+// brokenRunQueryService cannot read the run index.
+type brokenRunQueryService struct{ types.RunQueryService }
+
+func (brokenRunQueryService) ListRuns(int) ([]deploymodels.RunIndexEntry, error) {
+	return nil, errors.New("deploy/runs.jsonl line 7 is cut off")
+}
+
+// F03: one torn line of the run index never hides the project's status from the agent; the status says the runs
+// could not be read.
+func TestProjectStatusSaysThatTheRunsCannotBeRead(t *testing.T) {
+	toolbox := agent.NewToolbox(types.ToolboxDependencies{PhaseService: runningPhaseService{}, RunQueryService: brokenRunQueryService{}, Logger: testutil.DiscardLogger()},
+		types.ToolboxSettings{ProjectDirectory: t.TempDir()})
+
+	result := toolbox.Run(context.Background(), types.ToolCall{ID: "call", Name: "project_status"}, nil)
+
+	if result.IsError || !strings.Contains(result.Text, "post to X") || !strings.Contains(result.Text, "runs_error") || !strings.Contains(result.Text, "line 7 is cut off") {
+		t.Errorf("result = %+v, want the status and runs_error", result)
 	}
 }
