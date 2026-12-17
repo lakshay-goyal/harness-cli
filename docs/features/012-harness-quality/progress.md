@@ -29,3 +29,5 @@ Live spend running total: see the last line that says `live spend`.
 - 2026-12-17 · coordinator · slice 3 · re-check of 835a90b6: behaviour right, tests for it missing (P01), 3 small fixes; gate stopped and repeated afterwards
 - 2026-12-17 · coordinator · slice 10 · brief written (slices/10-tool-limits.md), decision D80; starts after slice 2
 - 2026-12-17 · coordinator · slice 1 · second review: 0 blockers, 2 majors (cost unknown for healthy products, AI steps without a model name), 6 minors (reviews/slice-01-review-2.md); gate at a323a1c7 stopped during e2e because the code changes, counts as not run
+- 2026-12-17 · coordinator · slice 3 · 57d0225f closes P01 to P03 and P05 (17 of 17 mutations caught, report of its agent); make verify started at 739da9a7
+- 2026-12-17 · coordinator · slice 2a · started (red), stacked on slice 1 (D83)
