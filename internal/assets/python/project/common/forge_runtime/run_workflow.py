@@ -20,7 +20,15 @@ from .approval_payload import approvers_of, next_writes_of
 from .errors import WorkflowError, error_code_of
 from .failure_log import append_failure_line, failure_log_path, hide_secrets, secret_values_of
 from .failure_route import failure_route_of, route_target_of
-from .files import canonical_json, format_time, parse_time, read_json_file, sha256_hex, write_json_file_atomically
+from .files import (
+    canonical_json,
+    format_time,
+    parse_time,
+    read_json_file,
+    sha256_hex,
+    write_json_file_atomically,
+    write_text_file_atomically,
+)
 from .input_bindings import resolve_inputs
 from .llm_client import CountingLlmClient
 from .node_context import create_node_context
@@ -229,21 +237,29 @@ class WorkflowRun:
         """Reports a failed run to the built-in log target or to a connector through the effect gate, once per run."""
         target = self.workflow.notify_target
         run_id = self.options.run_id
+        key = sha256_hex(canonical_json([_NOTIFY_KEY_PREFIX, run_id]))
         if target.strip().startswith("log:"):
             message = str(self.failure)
             safe_message = hide_secrets(
                 message, secret_values_of(self.workflow.secrets, self.options.environment, self.options.state_directory)
             )
-            append_failure_line(
-                failure_log_path(self.options.state_directory), self.options.clock.now(), run_id,
-                self.summary.get("failed_node") or "-", self.summary.get("error_code"), safe_message,
-            )
+
+            def append_line():
+                append_failure_line(
+                    failure_log_path(self.options.state_directory), self.options.clock.now(), run_id,
+                    self.summary.get("failed_node") or "-", self.summary.get("error_code"), safe_message,
+                )
+                return None
+
+            try:
+                self.options.idempotency_store.perform_once(key, "unsafe", run_id, _NOTIFY_NODE_ID, append_line)
+            except Exception as error:
+                sys.stderr.write(f"could not write the failure log of run {run_id}: {error}\n")
             return
         separator_index = target.find(":")
         connector = target[:separator_index].strip()
         if separator_index < 0 or not _is_notify_connector_name(connector):
             return
-        key = sha256_hex(canonical_json([_NOTIFY_KEY_PREFIX, run_id]))
         request = {
             "run_id": run_id,
             "node_id": _NOTIFY_NODE_ID,
@@ -278,10 +294,8 @@ def _ensure_state_gitignore(state_directory):
     missing = [line for line in ("runs/", "logs/") if line not in lines]
     if not missing:
         return
-    os.makedirs(state_directory, exist_ok=True)
     prefix = existing if existing == "" or existing.endswith("\n") else existing + "\n"
-    with open(path, "w", encoding="utf-8") as handle:
-        handle.write(prefix + "\n".join(missing) + "\n")
+    write_text_file_atomically(path, prefix + "\n".join(missing) + "\n")
 
 
 def model_cost_of(counting_client):

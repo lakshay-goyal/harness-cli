@@ -73,11 +73,18 @@ func findUnsupportedParts(spec *designmodels.WorkflowSpec, intent *intakemodels.
 	_, timeoutError := AgentTimeoutMilliseconds(agentNode)
 	parts = definitions.AppendRefusal(parts, agentPath+".timeout", timeoutError)
 	parts = append(parts, findUnsupportedInputParts(agentNode, agentPath, triggerNodeIdentifier)...)
-	// 4. The trigger node: its on_fail must have a known form. A route on the agent step is a warning naming the
-	// step, because the Agent SDK engine does not wire routes yet (slice 14a, D45, D117).
+	// 4. The trigger node: its on_fail must have a known form. A route on the trigger or agent step is a warning
+	// naming the step, because the Agent SDK engine does not wire routes yet (slice 14a, D45, D117).
 	for nodeIndex, node := range spec.Nodes {
 		if node.Kind == designmodels.NodeKindTrigger {
 			parts = definitions.AppendNewRefusal(parts, spec, definitions.NodePath(nodeIndex)+".on_fail", definitions.CheckOnFailForm(node))
+			if isRouteOnFail(node.OnFail) {
+				parts = append(parts, types.UnsupportedSpecPart{
+					Path:    definitions.NodePath(nodeIndex) + ".on_fail",
+					Refusal: builderrors.NewErrCompileSpecUnsupported(node.ID, "on_fail", agentRouteWarningText(node)),
+					Warning: true,
+				})
+			}
 		}
 	}
 	if _, isRoute := definitions.OnFailRouteTarget(strings.TrimSpace(agentNode.OnFail)); isRoute {
