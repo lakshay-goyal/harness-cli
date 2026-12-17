@@ -109,7 +109,8 @@ type EventLogService interface {
 
 // CostService prices model usage and projects a workflow's monthly run cost. It does no I/O and no logging.
 type CostService interface {
-	// PriceUsage returns the USD cost of the tokens in one usage.
+	ModelPriceLookup
+	// PriceUsage returns the USD cost of the tokens in one usage. Every price of a model's tokens comes from here.
 	PriceUsage(usage Usage) (float64, error)
 	// ProjectMonthlyCost returns the expected monthly run cost of a spec.
 	ProjectMonthlyCost(spec *designmodels.WorkflowSpec, intent *intakemodels.IntentContract) (sharedmodels.CostProjection, error)
