@@ -261,17 +261,25 @@ func (service *deployService) RestoreDeployment(ctx context.Context, request typ
 // KeepDeployedPython finds the Python the deployed product uses now and saves it, so nothing that is installed later can
 // change it.
 func (service *deployService) KeepDeployedPython(ctx context.Context) (string, error) {
-	// 1. A product that runs on node has no Python, and a deployment of today has it saved.
 	deployment, err := service.loadActiveDeployment()
 	if err != nil {
 		return "", err
 	}
-	if !intake.IsPythonFamilyFramework(deployment.Framework) || deployment.PythonPath != "" {
+	return service.keepPythonOfDeployment(ctx, deployment)
+}
+
+// keepPythonOfDeployment checks that the product code still exists and returns the Python it uses now.
+func (service *deployService) keepPythonOfDeployment(ctx context.Context, deployment *deploymodels.Deployment) (string, error) {
+	// 1. A product that runs on node has no Python, and a deployment of today has it saved.
+	if !intake.IsPythonFamilyFramework(deployment.Framework) {
 		return deployment.PythonPath, nil
 	}
 	// The product's code must still be there: a removed link above exports/<framework> may have taken it with it.
 	if err := service.guardFrameworkExportExists(deployment.Framework); err != nil {
 		return "", err
+	}
+	if deployment.PythonPath != "" {
+		return deployment.PythonPath, nil
 	}
 	// 2. Only a Python that can run the product is worth keeping.
 	pythonPath := service.pythonOfDeployment(deployment.Framework, "")
