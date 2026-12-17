@@ -166,3 +166,23 @@ edges:
 		t.Fatalf("expected no problems from the YAML block spec, got %+v", problems)
 	}
 }
+
+// Final validation: code.custom requires an explicit language in spec validation too.
+func TestCheckSpecRefusesCodeCustomMissingLanguage(t *testing.T) {
+	for _, settings := range []map[string]any{
+		{"source": "async function body(inputs, context) { return { ok: true }; }"},
+		{"source": "async function body(inputs, context) { return { ok: true }; }", "language": ""},
+	} {
+		spec := blockSpec("code.custom", designmodels.NodeKindTransform, settings)
+		problems := newTestSpecService(storage.NewMemoryFileStore()).CheckSpec(spec)
+		found := false
+		for _, problem := range problems {
+			if problem.Path == "nodes[3].settings.language" {
+				found = true
+			}
+		}
+		if !found {
+			t.Errorf("expected missing/empty code.custom language refused, got %+v", problems)
+		}
+	}
+}
