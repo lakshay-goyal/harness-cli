@@ -101,6 +101,9 @@ const (
 	designerHintLangGraph      = "Show each branch and each failure route as an edge"
 	designerHintN8n            = "Use a native block before custom code"
 	designerHintAgentSDK       = "Agents read and write text. The fixed flow sends and asks for approval"
+	designTaskReturnBlockPlan  = "JSON with the design block plan"
+	designTaskReturnProposal   = "JSON with the workflow spec proposal"
+	designTaskReturnSpecPatch  = "JSON with the design patch"
 )
 
 // DesignServiceImpl is the default DesignService implementation.
@@ -696,15 +699,15 @@ func (service *DesignServiceImpl) buildDesignContextPrompt(run designRun) (strin
 			return "", designerrors.NewErrDesignInternal("prompt", err)
 		}
 	}
-	card := service.designTaskCard(run, "plan_design: choose blocks and order for the design")
+	card := service.designTaskCard(run, "plan_design: choose blocks and order for the design", designTaskReturnBlockPlan)
 	return shared.PrependTaskCard(card, prompt.String()), nil
 }
 
 // designTaskCard builds the task card of one design call from the draft intent.
-func (service *DesignServiceImpl) designTaskCard(run designRun, task string) string {
+func (service *DesignServiceImpl) designTaskCard(run designRun, task string, returnText string) string {
 	return shared.BuildTaskCardForIntent(task, shared.FrameworkForTaskCard(run.inputs.Intent, ""), run.inputs.Intent,
 		"advice, other frameworks and features the user did not ask for", "a value the request leaves open",
-		"JSON with the workflow spec proposal")
+		returnText)
 }
 
 // extendVariants proposes the letters a one-variant run is missing, keeping the saved variant.
@@ -1032,7 +1035,7 @@ func (service *DesignServiceImpl) runLintRepairCall(ctx context.Context, run des
 	if err != nil {
 		return types.AgentRunResult{}, types.AgentRunRequest{}, err
 	}
-	lintRepairCard := service.designTaskCard(run, "plan_design: repair the lint errors of variant "+letter)
+	lintRepairCard := service.designTaskCard(run, "plan_design: repair the lint errors of variant "+letter, designTaskReturnSpecPatch)
 	repairRunIdentifier := fmt.Sprintf("%s-%s-lint-repair-%d", run.runIdentifier, letter, round)
 	request := service.buildAgentRequest(run, repairRunIdentifier, shared.PrependTaskCard(lintRepairCard, repairPrompt), repairSessionIdentifier, assets.SpecPatchSchemaJSON)
 	eventadapters.EmitRepair(service.eventSink, request.RunID, repairCause(letter, roundProblems), attempt)
@@ -1252,7 +1255,7 @@ func (service *DesignServiceImpl) forkBaseSession(ctx context.Context, run desig
 func (service *DesignServiceImpl) proposeVariant(ctx context.Context, run designRun, letter string, forkSessionIdentifier string) (acceptedProposal, error) {
 	style := variantStyleForLetter(letter)
 	approvalLine := approvalPromptLine(run.inputs.Intent)
-	card := service.designTaskCard(run, "plan_design: write variant "+letter+" of the workflow spec in style "+style)
+	card := service.designTaskCard(run, "plan_design: write variant "+letter+" of the workflow spec in style "+style, designTaskReturnProposal)
 	variantPrompt, promptErr := service.buildVariantPrompt(run, letter, style, approvalLine)
 	if promptErr != nil {
 		return acceptedProposal{}, promptErr
@@ -1287,7 +1290,7 @@ func (service *DesignServiceImpl) proposeVariant(ctx context.Context, run design
 		if err != nil {
 			return acceptedProposal{}, err
 		}
-		repairCard := service.designTaskCard(run, "plan_design: repair variant "+letter+" and fix only the listed problems")
+		repairCard := service.designTaskCard(run, "plan_design: repair variant "+letter+" and fix only the listed problems", designTaskReturnProposal)
 		request = service.buildAgentRequest(run, run.runIdentifier+"-"+letter+"-repair", shared.PrependTaskCard(repairCard, repairPrompt), attemptSession, assets.VariantProposalSchemaJSON)
 	}
 	return acceptedProposal{}, designerrors.NewErrVariantProposalInvalid(letter, style, problems)

@@ -152,7 +152,7 @@ func (service *DesignServiceImpl) repairBlockFinding(ctx context.Context, run de
 	if err != nil {
 		return linted, review, err
 	}
-	card := service.designTaskCard(run, "plan_design: repair the reviewer block in variant "+letter)
+	card := service.designTaskCard(run, "plan_design: repair the reviewer block in variant "+letter, designTaskReturnSpecPatch)
 	request := service.buildAgentRequest(run, run.runIdentifier+"-"+letter+"-review-repair",
 		shared.PrependTaskCard(card, prompt), linted.accepted.sessionIdentifier, assets.SpecPatchSchemaJSON)
 	eventadapters.EmitRepair(service.eventSink, request.RunID, "variant "+letter+": "+blocks[0].Problem, 1)
