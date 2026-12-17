@@ -6,6 +6,7 @@ import (
 	"sort"
 	"strings"
 
+	"harness_cli/compile-target/definitions"
 	"harness_cli/internal/apperrors/builderrors"
 	"harness_cli/internal/models/buildmodels"
 )
@@ -111,9 +112,7 @@ func FindPlaceholders(workflow buildmodels.N8nWorkflow) []string {
 func findPlaceholderPaths(value any, path string) []string {
 	switch typed := value.(type) {
 	case string:
-		lowered := strings.ToLower(typed)
-		if strings.Contains(lowered, "placeholder") || strings.Contains(typed, "Use the Forge prompt ") ||
-			strings.Contains(lowered, "todo") || strings.Contains(lowered, "changeme") {
+		if definitions.IsPlaceholderText(typed) {
 			return []string{path}
 		}
 		return nil
@@ -243,17 +242,17 @@ func withoutCredentials(node buildmodels.N8nNode) buildmodels.N8nNode {
 	return node
 }
 
-// n8nFeedTestCode returns the Code node body that stands in for the RSS feed: one local item, no items for an
-// empty input, or a source-failure marker with no items. The downstream if node sees the items list.
+// n8nFeedTestCode returns the Code node body that stands in for the RSS feed with the real rssFeedRead item
+// shape: one item per feed entry (title and link at the top level, no items field), no items for an empty feed,
+// or one marker item for a source failure.
 func n8nFeedTestCode(options N8nTestCopyOptions) string {
 	if options.SourceFails {
-		return "return [{json: {items: [], forge_source_failed: true}}];"
+		return "return [{json: {forge_source_failed: true}}];"
 	}
 	if options.FeedEmpty {
-		return "return [{json: {items: []}}];"
+		return "return [];"
 	}
-	item := "{title: " + jsonStringLiteral(options.SampleTitle) + ", link: " + jsonStringLiteral(options.SampleLink) + "}"
-	return "const item = " + item + "; return [{json: {title: item.title, link: item.link, items: [item]}}];"
+	return "return [{json: {title: " + jsonStringLiteral(options.SampleTitle) + ", link: " + jsonStringLiteral(options.SampleLink) + "}}];"
 }
 
 // n8nApprovalTestCode returns the Code node body that stands in for the Gmail approval email.

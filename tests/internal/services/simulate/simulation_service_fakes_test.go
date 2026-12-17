@@ -155,6 +155,11 @@ func (service *simulationFakeSpecService) GetSpec(path string) (*designmodels.Wo
 	return service.spec, service.getError
 }
 
+// SpecHash returns the fixed test hash used by the n8n fixture product.
+func (service *simulationFakeSpecService) SpecHash(*designmodels.WorkflowSpec) (string, error) {
+	return strings.Repeat("a", 64), nil
+}
+
 // simulationFakeIntentService returns a fixed intent or error.
 type simulationFakeIntentService struct {
 	types.IntentService

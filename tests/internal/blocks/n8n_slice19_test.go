@@ -336,3 +336,66 @@ func mustCatalogue(t *testing.T) definitions.BlockCatalogue {
 	}
 	return catalogue
 }
+
+// F4 (slice 19 review): list-level conditions are mapped to the n8n item stream, not to a missing $json["items"]
+// field that real rssFeedRead/removeDuplicates items never have; item-level filters keep using $json.
+func TestN8nConditionMapsListLevelItemsToTheItemStream(t *testing.T) {
+	writer, err := newWriter("n8n")
+	if err != nil {
+		t.Fatal(err)
+	}
+	conditionStep := blocksStep("flow.condition", designmodels.NodeKindBranch, map[string]any{
+		"field": "items", "not_equals": []any{}, "true_node": "summarize", "false_node": "nothing",
+	})
+	output := newN8nOutput()
+	if err := writer.Write(conditionStep, output); err != nil {
+		t.Fatalf("flow.condition write: %v", err)
+	}
+	condition := output.N8nNodes[0].Main.Parameters["conditions"].(map[string]any)["conditions"].([]any)[0].(map[string]any)
+	leftValue, _ := condition["leftValue"].(string)
+	if strings.Contains(leftValue, `$json["items"]`) {
+		t.Errorf("list-level condition must not read the missing per-item items field: %s", leftValue)
+	}
+	if !strings.Contains(leftValue, "$input.all()") {
+		t.Errorf("expected the list-level condition to read the n8n item stream, got %s", leftValue)
+	}
+	if condition["rightValue"] != "[]" {
+		t.Errorf("expected the empty-list right value [], got %v", condition["rightValue"])
+	}
+
+	filterStep := blocksStep("list.filter", designmodels.NodeKindTransform, map[string]any{"field": "title", "contains": "AI"})
+	filterOutput := newN8nOutput()
+	if err := writer.Write(filterStep, filterOutput); err != nil {
+		t.Fatalf("list.filter write: %v", err)
+	}
+	filterCondition := filterOutput.N8nNodes[0].Main.Parameters["conditions"].(map[string]any)["conditions"].([]any)[0].(map[string]any)
+	if filterCondition["leftValue"] != `={{ $json["title"] }}` {
+		t.Errorf("item-level filter should read the item field, got %v", filterCondition["leftValue"])
+	}
+}
+
+// F8 (slice 19 review): valid text with TODO inside it is not a placeholder; a TODO marker still is.
+func TestN8nWriterAcceptsTodoTextButRefusesPlaceholderMarkers(t *testing.T) {
+	catalogue, err := loadCatalogue(t)
+	if err != nil {
+		t.Fatal(err)
+	}
+	writer, err := newWriter("n8n")
+	if err != nil {
+		t.Fatal(err)
+	}
+	textDef, _ := catalogue.Definition("text.write")
+	valid := blocksStep("text.write", textDef.Kind, map[string]any{"prompt": "Summarize my TODO list"})
+	if err := writer.Write(valid, newN8nOutput()); err != nil {
+		t.Errorf("a real prompt mentioning a TODO list must be accepted, got %v", err)
+	}
+	feedDef, _ := catalogue.Definition("feed.read")
+	validURL := blocksStep("feed.read", feedDef.Kind, map[string]any{"url": "https://example.com/todo"})
+	if err := writer.Write(validURL, newN8nOutput()); err != nil {
+		t.Errorf("a URL containing todo must be accepted, got %v", err)
+	}
+	bad := blocksStep("text.write", textDef.Kind, map[string]any{"prompt": "TODO: write the prompt"})
+	if err := writer.Write(bad, newN8nOutput()); err == nil {
+		t.Error("a TODO: placeholder marker must still be refused")
+	}
+}

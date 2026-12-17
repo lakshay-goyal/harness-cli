@@ -2022,3 +2022,37 @@ func TestVerifyReportsTheTestedFolderAndTheConvertedStatus(t *testing.T) {
 		})
 	}
 }
+
+// F3 (slice 19 review): an n8n product has no Node test files; verify skips the Node L1/L2 test-file runners,
+// reports both layers as not checked (unknown) and still reaches the n8n simulation/proof layer.
+func TestRunVerificationN8nSkipsNodeAndEdgeTestRunnersAndReportsNotChecked(t *testing.T) {
+	fixture := newVerifyLadderServiceFixture(t)
+	fixture.intent.Target = &sharedmodels.ProductTarget{Framework: "n8n", Hosting: sharedmodels.HostingN8nSelfHosted}
+
+	outcome, _ := fixture.runWithReport(t, requests.VerifyRequest{})
+
+	if len(fixture.nodeTestService.calls) != 0 || fixture.log.count("RunNodeTests") != 0 {
+		t.Errorf("n8n verify must not call the Node L1 test-file runner, calls %v log %v", fixture.nodeTestService.calls, fixture.log.entries)
+	}
+	if fixture.log.count("RunEdgeTests") != 0 {
+		t.Errorf("n8n verify must not call the Node L2 edge test runner, log %v", fixture.log.entries)
+	}
+	if len(fixture.llmEvalService.calls) != 0 {
+		t.Errorf("n8n verify must not run Node LLM evals, calls %v", fixture.llmEvalService.calls)
+	}
+	for _, layerName := range []string{verifymodels.LayerL1, verifymodels.LayerL2} {
+		layer := outcome.Report.Layers[layerName]
+		if layer.Status == sharedmodels.CheckStatusPass {
+			t.Errorf("n8n %s must never pass when Node test files are not checked: %+v", layerName, layer)
+		}
+		if !verifyLadderHasNote(layer.Notes, "not checked") {
+			t.Errorf("n8n %s must say not checked with a reason, got notes %v", layerName, layer.Notes)
+		}
+		if !verifyLadderHasNote(layer.Notes, "n8n") {
+			t.Errorf("n8n %s not-checked reason should name n8n, got %v", layerName, layer.Notes)
+		}
+	}
+	if fixture.log.count("Simulate") != 1 {
+		t.Errorf("expected n8n verify to reach the n8n simulation/proof check, log %v", fixture.log.entries)
+	}
+}

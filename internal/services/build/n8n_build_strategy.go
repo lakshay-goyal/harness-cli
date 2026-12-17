@@ -93,7 +93,11 @@ func (service *buildService) moveN8nProductFiles(exportDirectory string) error {
 	// Remove the old one-level-deeper copies from a build before slice 19, so the detector cannot prefer them.
 	for _, name := range []string{"workflow.json", "workflow.mock.json", "compile-report.json", "forge_workflow.json"} {
 		legacyPath := exportDirectory + "/n8n/" + name
-		if exists, existsErr := service.projectFileStore.FileExists(legacyPath); existsErr == nil && exists {
+		exists, existsErr := service.projectFileStore.FileExists(legacyPath)
+		if existsErr != nil {
+			return builderrors.NewErrWritingCompiledProject(legacyPath, existsErr)
+		}
+		if exists {
 			if deleteErr := service.projectFileStore.DeleteFile(legacyPath); deleteErr != nil {
 				return builderrors.NewErrWritingCompiledProject(legacyPath, deleteErr)
 			}

@@ -114,7 +114,7 @@ func demoN8nProofContainer() *fakeN8nContainer {
 				sourceFails = true
 				continue
 			}
-			if strings.Contains(code, "items: []") {
+			if strings.TrimSpace(code) == "return [];" {
 				emptyInput = true
 				continue
 			}
@@ -203,8 +203,8 @@ func TestN8nDemoProofSheetPassesEveryRowExceptRealEmail(t *testing.T) {
 			t.Errorf("scenario %s must not rely on a URL fragment: %s", scenario.ID, scenarioExecutions[scenario.ID])
 		}
 	}
-	if !strings.Contains(scenarioExecutions["empty_input"], "items: []") {
-		t.Errorf("empty_input must execute a feed stand-in returning no items, got %s", scenarioExecutions["empty_input"])
+	if !strings.Contains(scenarioExecutions["empty_input"], "return [];") || strings.Contains(scenarioExecutions["empty_input"], "items:") {
+		t.Errorf("empty_input must execute a feed stand-in returning real rssFeedRead shape (no items wrapper), got %s", scenarioExecutions["empty_input"])
 	}
 	if !strings.Contains(scenarioExecutions["source_fails"], "forge_source_failed: true") {
 		t.Errorf("source_fails must execute a source-failure stand-in, got %s", scenarioExecutions["source_fails"])
@@ -467,7 +467,7 @@ func TestN8nTestCopyScenariosChangeRealNodeSettings(t *testing.T) {
 				feedCode, _ = node.Parameters["jsCode"].(string)
 			}
 		}
-		if !strings.Contains(feedCode, "return [{json:") && !strings.Contains(feedCode, "const item") {
+		if !strings.Contains(feedCode, "return [{json:") && !strings.Contains(feedCode, "return [];") {
 			t.Errorf("%s feed stand-in has no executable code: %q", name, feedCode)
 		}
 		raw, _ := json.Marshal(copied)
@@ -479,7 +479,7 @@ func TestN8nTestCopyScenariosChangeRealNodeSettings(t *testing.T) {
 	if strings.Contains(encoded["empty_input"], "#empty_input") || strings.Contains(encoded["source_fails"], "#source_fails") {
 		t.Errorf("test copies must carry real stand-in code, not URL fragments")
 	}
-	if !strings.Contains(encoded["source_fails"], "forge_source_failed") || !strings.Contains(encoded["empty_input"], "items: []") {
+	if !strings.Contains(encoded["source_fails"], "forge_source_failed") || !strings.Contains(encoded["empty_input"], "return [];") {
 		t.Errorf("test copies must carry distinct failure/empty stand-ins")
 	}
 }
@@ -632,5 +632,148 @@ func TestN8nSimulateFailedImportFailsTheLayer(t *testing.T) {
 	}
 	if len(fixture.nodeRunner.runRequests) != 0 {
 		t.Errorf("n8n simulate must not run node, got %d runs", len(fixture.nodeRunner.runRequests))
+	}
+}
+
+// F2 (slice 19 review): level 1 and the proof runner require label hash == compile-report hash == current spec hash.
+func TestN8nProductCheckRejectsStaleSpecHashesInLabelAndReport(t *testing.T) {
+	// Label edited to another hash: label and compile-report disagree.
+	labelMismatch := compileN8nSlice19Product(t)
+	labelText, _ := labelMismatch.ReadFile("exports/n8n/forge_workflow.json")
+	labelText = []byte(strings.Replace(string(labelText), n8nSlice19TestHash, strings.Repeat("b", 64), 1))
+	_ = labelMismatch.WriteFile("exports/n8n/forge_workflow.json", labelText)
+	var importError *builderrors.ErrN8nImportFailed
+	report, err := simulate.CheckN8nProduct(context.Background(), labelMismatch, "exports/n8n", &fakeN8nContainer{available: true}, n8nSlice19TestHash)
+	if err == nil || !errors.As(err, &importError) {
+		t.Fatalf("expected ErrN8nImportFailed when label and report hashes differ, got %v", err)
+	}
+	if report.Levels[0].Status != simulate.N8nCheckFailed || !strings.Contains(report.Levels[0].Detail, "spec hash") {
+		t.Errorf("expected level 1 to name the spec hash mismatch, got %+v", report.Levels[0])
+	}
+
+	// Old product: label and report both hold another build's hash, not the current spec hash.
+	stale := compileN8nSlice19Product(t)
+	for _, name := range []string{"forge_workflow.json", "compile-report.json"} {
+		content, _ := stale.ReadFile("exports/n8n/" + name)
+		content = []byte(strings.Replace(string(content), n8nSlice19TestHash, strings.Repeat("b", 64), 1))
+		_ = stale.WriteFile("exports/n8n/"+name, content)
+	}
+	report, err = simulate.CheckN8nProduct(context.Background(), stale, "exports/n8n", &fakeN8nContainer{available: true}, n8nSlice19TestHash)
+	if err == nil || !errors.As(err, &importError) {
+		t.Fatalf("expected ErrN8nImportFailed for a stale product, got %v", err)
+	}
+	if report.Levels[0].Status != simulate.N8nCheckFailed || !strings.Contains(strings.ToLower(report.Levels[0].Detail), "spec hash") {
+		t.Errorf("expected level 1 to reject the stale spec hash, got %+v", report.Levels[0])
+	}
+
+	// The proof runner uses the current spec hash too: a stale folder fails every row before any import.
+	container := demoN8nProofContainer()
+	service := simulate.NewProofService(types.ProofDependencies{
+		SpecService: &proofSpecFake{spec: proofDemoSpec()}, IntentService: &proofIntentFake{intent: proofDemoIntent("n8n")},
+		ProjectFileStore: stale, N8nContainer: container,
+	}, types.ProofSettings{ProjectDirectory: "/project"}, testutil.DiscardLogger(), testutil.FixedClock())
+	sheet, err := service.RunProof(context.Background())
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !sheet.Failed() {
+		t.Fatalf("expected a stale n8n product to fail the proof sheet, got %+v", sheet)
+	}
+	for _, row := range sheet.Rows {
+		if row.ID != verifymodels.ProofRowRealEmail && row.Status != verifymodels.ProofStatusFailed {
+			t.Errorf("row %s should fail for a stale product, got %+v", row.ID, row)
+		}
+	}
+	if len(container.imported) != 0 {
+		t.Errorf("a stale product must fail rules before import, got %d imports", len(container.imported))
+	}
+}
+
+// F9 (slice 19 review): level 1 validates block settings/bindings and refuses secret-like values in product files.
+func TestN8nRulesLevelRefusesInvalidBlockSettingsAndSecretValues(t *testing.T) {
+	base := compileN8nSlice19Product(t)
+	workflowText, _ := base.ReadFile("exports/n8n/workflow.json")
+	cases := []struct {
+		name        string
+		from        string
+		to          string
+		wantContain string
+	}{
+		{name: "invalid block setting", from: `"operation": "removeItemsSeenInPreviousExecutions"`, to: `"operation": "wrongOperation"`, wantContain: "operation"},
+		{name: "secret-like value", from: `"subject": "Daily news"`, to: `"subject": "sk-live-secret-value"`, wantContain: "secret"},
+	}
+	for _, testCase := range cases {
+		t.Run(testCase.name, func(t *testing.T) {
+			if !strings.Contains(string(workflowText), testCase.from) {
+				t.Fatalf("demo workflow does not contain %s:\n%s", testCase.from, workflowText)
+			}
+			store := storage.NewMemoryFileStore()
+			for _, name := range []string{"workflow.mock.json", "compile-report.json", "forge_workflow.json"} {
+				content, _ := base.ReadFile("exports/n8n/" + name)
+				_ = store.WriteFile("exports/n8n/"+name, content)
+			}
+			_ = store.WriteFile("exports/n8n/workflow.json", []byte(strings.Replace(string(workflowText), testCase.from, testCase.to, 1)))
+			report, err := simulate.CheckN8nProduct(context.Background(), store, "exports/n8n", &fakeN8nContainer{available: true}, n8nSlice19TestHash)
+			var importError *builderrors.ErrN8nImportFailed
+			if err == nil || !errors.As(err, &importError) {
+				t.Fatalf("expected level 1 to fail, got %v", err)
+			}
+			if report.Levels[0].Status != simulate.N8nCheckFailed || !strings.Contains(strings.ToLower(report.Levels[0].Detail), testCase.wantContain) {
+				t.Errorf("expected level 1 detail to contain %q, got %+v", testCase.wantContain, report.Levels[0])
+			}
+		})
+	}
+}
+
+// F4 (slice 19 review): the feed stand-in returns the real rssFeedRead item shape, not a wrapper object with items.
+func TestN8nTestCopyFeedStandInReturnsRealRssFeedItemShape(t *testing.T) {
+	mockText, _ := compileN8nSlice19Product(t).ReadFile("exports/n8n/workflow.mock.json")
+	var mock buildmodels.N8nWorkflow
+	if err := json.Unmarshal(mockText, &mock); err != nil {
+		t.Fatal(err)
+	}
+	feedCode := func(options n8ntarget.N8nTestCopyOptions) string {
+		t.Helper()
+		copied, err := n8ntarget.BuildTestCopy(mock, options)
+		if err != nil {
+			t.Fatal(err)
+		}
+		for _, node := range copied.Nodes {
+			if node.Name == "fetch_news" {
+				code, _ := node.Parameters["jsCode"].(string)
+				return code
+			}
+		}
+		t.Fatal("fetch_news node missing from test copy")
+		return ""
+	}
+	sample := feedCode(n8ntarget.N8nTestCopyOptions{SampleTitle: "Hello", SampleLink: "https://example.com/hello"})
+	if strings.Contains(sample, "items:") || !strings.Contains(sample, `title: "Hello"`) || !strings.Contains(sample, `link: "https://example.com/hello"`) {
+		t.Errorf("sample feed stand-in must return one top-level rssFeedRead item, got %q", sample)
+	}
+	empty := feedCode(n8ntarget.N8nTestCopyOptions{FeedEmpty: true})
+	if strings.Contains(empty, "items:") || !strings.Contains(empty, "return [];") {
+		t.Errorf("empty feed stand-in must return no items like rssFeedRead, got %q", empty)
+	}
+	failed := feedCode(n8ntarget.N8nTestCopyOptions{SourceFails: true})
+	if strings.Contains(failed, "items:") || !strings.Contains(failed, "forge_source_failed: true") {
+		t.Errorf("source-failure stand-in must carry its marker without an items wrapper, got %q", failed)
+	}
+}
+
+// F8 (slice 19 review): TODO inside real prompt or URL text is not a placeholder; a TODO marker is.
+func TestN8nFindPlaceholdersAcceptsTodoTextButFlagsPlaceholderMarkers(t *testing.T) {
+	workflow := buildmodels.N8nWorkflow{Nodes: []buildmodels.N8nNode{{
+		Name: "write", Type: "n8n-nodes-base.code",
+		Parameters: map[string]any{"text": "Summarize my TODO list", "url": "https://example.com/todo"},
+	}}}
+	if problems := n8ntarget.FindPlaceholders(workflow); len(problems) != 0 {
+		t.Errorf("valid TODO text/url must not be a placeholder, got %v", problems)
+	}
+	for _, marker := range []string{"TODO", "TODO: write the prompt", "placeholder text", "Use the Forge prompt prompts/draft.md here."} {
+		bad := buildmodels.N8nWorkflow{Nodes: []buildmodels.N8nNode{{Name: "write", Parameters: map[string]any{"text": marker}}}}
+		if problems := n8ntarget.FindPlaceholders(bad); len(problems) == 0 {
+			t.Errorf("placeholder marker %q must be refused", marker)
+		}
 	}
 }

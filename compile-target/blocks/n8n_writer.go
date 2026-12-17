@@ -357,16 +357,17 @@ func n8nCondition(blockName string, settings map[string]any) (map[string]any, er
 	if len(operators) != 1 {
 		return nil, builderrors.NewErrBlockSettingsInvalid(blockName, "field", "n8n supports exactly one of equals, not_equals, contains or exists per condition")
 	}
+	leftExpression := n8nConditionExpression(field)
 	condition := map[string]any{
-		"leftValue": "={{ $json[" + n8nJSONString(field) + "] }}",
+		"leftValue": "={{ " + leftExpression + " }}",
 	}
 	switch operators[0] {
 	case "equals":
-		n8nConditionSetRightValue(condition, field, settings["equals"], "equals")
+		n8nConditionSetRightValue(condition, leftExpression, settings["equals"], "equals")
 	case "not_equals":
-		n8nConditionSetRightValue(condition, field, settings["not_equals"], "notEquals")
+		n8nConditionSetRightValue(condition, leftExpression, settings["not_equals"], "notEquals")
 	case "contains":
-		n8nConditionSetRightValue(condition, field, settings["contains"], "contains")
+		n8nConditionSetRightValue(condition, leftExpression, settings["contains"], "contains")
 	case "exists":
 		exists, _ := settings["exists"].(bool)
 		operation := "exists"
@@ -378,14 +379,24 @@ func n8nCondition(blockName string, settings map[string]any) (map[string]any, er
 	return condition, nil
 }
 
+// n8nConditionExpression reads the field to compare. Ordinary fields live on each n8n item ($json). The design's
+// list-level "items" field is the whole n8n item stream, because rssFeedRead and removeDuplicates emit one item per
+// list entry and no item has an items field.
+func n8nConditionExpression(field string) string {
+	if field == "items" {
+		return "$input.all().map(item => item.json)"
+	}
+	return "$json[" + n8nJSONString(field) + "]"
+}
+
 // n8nConditionSetRightValue writes a string condition operator and its right value. A list or object value is
 // compared as its JSON text (with the left value stringified too), so an empty list is "[]" rather than an empty
 // n8n parameter.
-func n8nConditionSetRightValue(condition map[string]any, field string, value any, operation string) {
+func n8nConditionSetRightValue(condition map[string]any, leftExpression string, value any, operation string) {
 	condition["operator"] = map[string]any{n8nParamType: n8nConditionTypeString, n8nParamOperation: operation}
 	switch value.(type) {
 	case []any, map[string]any:
-		condition["leftValue"] = "={{ JSON.stringify($json[" + n8nJSONString(field) + "]) }}"
+		condition["leftValue"] = "={{ JSON.stringify(" + leftExpression + ") }}"
 		encoded, err := json.Marshal(value)
 		if err != nil {
 			condition["rightValue"] = ""
