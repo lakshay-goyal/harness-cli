@@ -50,6 +50,7 @@ func TestIntakeSchemaAssetsAreDraft07WithClosedObjects(t *testing.T) {
 	schemas := map[string][]byte{
 		"intake_questions":  assets.IntakeQuestionsSchemaJSON,
 		"criterion_rewrite": assets.CriterionRewriteSchemaJSON,
+		"criterion_quotes":  assets.CriterionQuotesSchemaJSON,
 	}
 
 	for name, schemaBytes := range schemas {
@@ -461,9 +462,9 @@ func TestRunIntakeTwiceReplacesTheUnsignedDraft(t *testing.T) {
 // T70 (§4.10, E-49): no goal, answer or criterion text reaches the logs.
 func TestRunIntakeLogsNoGoalAnswerOrCriterionText(t *testing.T) {
 	harness := newTestIntakeService(t, intakeTestOptions{})
-	secretGoal := "Post my zebracorn diary to X every day at 9am"
+	secretGoal := "Post my zebracorn diary to X every day at 9am, at most 3 posts per day"
 	harness.prompter.answers["accounts"] = []string{"account-quokkaflux"}
-	harness.core.script(intakeTestTaskDraft, intakeReply(intakeCriteriaJSON(intakeTestCriterion{"SC1", "At most 3 platypusmint posts per day", "deterministic", ""})))
+	harness.core.script(intakeTestTaskDraft, intakeReply(intakeCriteriaJSON(intakeTestCriterion{ID: "SC1", Text: "At most 3 platypusmint posts per day", Check: "deterministic", Evidence: "at most 3 posts per day"})))
 
 	_, err := harness.runIntake(requests.IntakeRequest{Goal: secretGoal})
 

@@ -38,7 +38,8 @@ mode: build
 allowed_tools: [Read, Glob, Grep, Write, Edit]
 write_allowlist: [src/nodes/*/body.ts, prompts/**]
 read_denylist: [.forge/judge/**]
-max_turns: 60
+max_turns: 6
+max_tool_calls: 4
 token_budget: 300000
 external_writes: capture
 `
@@ -66,7 +67,9 @@ mode: plan
 allowed_tools: [WebSearch, Read, Write]
 write_allowlist: [.forge/research/**]
 read_denylist: [.forge/judge/**]
-max_turns: 40
+max_turns: 5
+max_tool_calls: 3
+max_web_calls: 3
 token_budget: 200000
 external_writes: deny
 `
@@ -189,17 +192,19 @@ func TestEmbeddedProfilesHaveTheDocumentedPermissions(t *testing.T) {
 		writeAllowlist  []string
 		readDenylist    []string
 		maxTurns        int
+		maxToolCalls    int
+		maxWebCalls     int
 		tokenBudget     int
 		externalWrites  string
 		systemPromptKey string
 	}{
-		{name: "interviewer", model: "claude-opus-5-5", mode: "readonly", allowedTools: nil, writeAllowlist: nil, readDenylist: standardDenylist, maxTurns: 20, tokenBudget: 100000, externalWrites: "deny"},
-		{name: "researcher", model: "claude-opus-5-5", mode: "plan", allowedTools: []string{"WebSearch", "WebFetch", "Read", "Glob", "Grep", "Write", "Edit"}, writeAllowlist: []string{".forge/research/**"}, readDenylist: standardDenylist, maxTurns: 40, tokenBudget: 200000, externalWrites: "deny"},
-		{name: "architect", model: "claude-opus-5-5", mode: "plan", allowedTools: []string{"Read", "Glob", "Grep", "Write", "Edit"}, writeAllowlist: []string{".forge/spec.yaml", ".forge/variants/**"}, readDenylist: standardDenylist, maxTurns: 40, tokenBudget: 200000, externalWrites: "deny"},
-		{name: "builder", model: "claude-opus-5-5", mode: "build", allowedTools: []string{"Read", "Glob", "Grep", "Write", "Edit"}, writeAllowlist: []string{"src/nodes/*/body.ts", "prompts/**"}, readDenylist: []string{".forge/judge/**", ".forge/acceptance/**", ".forge/sessions/**", "evals/**"}, maxTurns: 60, tokenBudget: 300000, externalWrites: "capture"},
-		{name: "verifier", model: "claude-sonnet-5-5", mode: "readonly", allowedTools: []string{"Read", "Glob", "Grep"}, writeAllowlist: nil, readDenylist: standardDenylist, maxTurns: 30, tokenBudget: 100000, externalWrites: "deny"},
-		{name: "judge", model: "claude-sonnet-5-5", mode: "readonly", allowedTools: []string{"Read", "Glob", "Grep"}, writeAllowlist: nil, readDenylist: []string{".forge/sessions/**"}, maxTurns: 20, tokenBudget: 100000, externalWrites: "deny"},
-		{name: "spec_reviewer", model: "claude-sonnet-5-5", mode: "readonly", allowedTools: []string{"Read"}, writeAllowlist: nil, readDenylist: standardDenylist, maxTurns: 10, tokenBudget: 50000, externalWrites: "deny"},
+		{name: "interviewer", model: "claude-opus-5-5", mode: "readonly", allowedTools: nil, writeAllowlist: nil, readDenylist: standardDenylist, maxTurns: 2, maxToolCalls: 0, maxWebCalls: 0, tokenBudget: 100000, externalWrites: "deny"},
+		{name: "researcher", model: "claude-opus-5-5", mode: "plan", allowedTools: []string{"WebSearch", "WebFetch", "Read", "Glob", "Grep", "Write", "Edit"}, writeAllowlist: []string{".forge/research/**"}, readDenylist: standardDenylist, maxTurns: 5, maxToolCalls: 3, maxWebCalls: 3, tokenBudget: 200000, externalWrites: "deny"},
+		{name: "architect", model: "claude-opus-5-5", mode: "plan", allowedTools: []string{"Read", "Glob", "Grep", "Write", "Edit"}, writeAllowlist: []string{".forge/spec.yaml", ".forge/variants/**"}, readDenylist: standardDenylist, maxTurns: 3, maxToolCalls: 0, maxWebCalls: 0, tokenBudget: 200000, externalWrites: "deny"},
+		{name: "builder", model: "claude-opus-5-5", mode: "build", allowedTools: []string{"Read", "Glob", "Grep", "Write", "Edit"}, writeAllowlist: []string{"src/nodes/*/body.ts", "prompts/**", "exports/*/nodes/*_body.py", "exports/*/prompts/*.md"}, readDenylist: []string{".forge/judge/**", ".forge/acceptance/**", ".forge/sessions/**", "evals/**"}, maxTurns: 6, maxToolCalls: 4, maxWebCalls: 0, tokenBudget: 300000, externalWrites: "capture"},
+		{name: "verifier", model: "claude-sonnet-5-5", mode: "readonly", allowedTools: []string{"Read", "Glob", "Grep"}, writeAllowlist: nil, readDenylist: standardDenylist, maxTurns: 30, maxToolCalls: 0, maxWebCalls: 0, tokenBudget: 100000, externalWrites: "deny"},
+		{name: "judge", model: "claude-sonnet-5-5", mode: "readonly", allowedTools: []string{"Read", "Glob", "Grep"}, writeAllowlist: nil, readDenylist: []string{".forge/sessions/**"}, maxTurns: 20, maxToolCalls: 0, maxWebCalls: 0, tokenBudget: 100000, externalWrites: "deny"},
+		{name: "spec_reviewer", model: "claude-sonnet-5-5", mode: "readonly", allowedTools: []string{"Read"}, writeAllowlist: nil, readDenylist: standardDenylist, maxTurns: 2, maxToolCalls: 0, maxWebCalls: 0, tokenBudget: 50000, externalWrites: "deny"},
 	}
 	service := newTestProfileService(storage.NewMemoryFileStore())
 
@@ -213,8 +218,9 @@ func TestEmbeddedProfilesHaveTheDocumentedPermissions(t *testing.T) {
 			if profile.Model != testCase.model || profile.Mode != testCase.mode || profile.ExternalWrites != testCase.externalWrites {
 				t.Errorf("expected model %s mode %s external %s, got %+v", testCase.model, testCase.mode, testCase.externalWrites, profile)
 			}
-			if profile.MaxTurns != testCase.maxTurns || profile.TokenBudget != testCase.tokenBudget {
-				t.Errorf("expected budgets %d/%d, got %d/%d", testCase.maxTurns, testCase.tokenBudget, profile.MaxTurns, profile.TokenBudget)
+			if profile.MaxTurns != testCase.maxTurns || profile.MaxToolCalls != testCase.maxToolCalls || profile.MaxWebCalls != testCase.maxWebCalls || profile.TokenBudget != testCase.tokenBudget {
+				t.Errorf("expected budgets %d/%d/%d/%d, got %d/%d/%d/%d", testCase.maxTurns, testCase.maxToolCalls, testCase.maxWebCalls, testCase.tokenBudget,
+					profile.MaxTurns, profile.MaxToolCalls, profile.MaxWebCalls, profile.TokenBudget)
 			}
 			if profile.SystemPromptFile != testCase.name+".md" {
 				t.Errorf("expected system_prompt_file %s.md, got %q", testCase.name, profile.SystemPromptFile)
@@ -588,7 +594,7 @@ func TestListProfilesRejectsOverrideFileNameVariants(t *testing.T) {
 // T29 (R04; finder E10): a null, empty or missing list is a valid empty list.
 func TestGetProfileTreatsNullEmptyAndMissingListsTheSame(t *testing.T) {
 	interviewerHeader := "schema_version: 1\nname: interviewer\nmodel: claude-opus-5-5\nsystem_prompt_file: interviewer.md\n" +
-		"mode: readonly\nread_denylist: [.forge/judge/**]\nmax_turns: 20\ntoken_budget: 100000\nexternal_writes: deny\n"
+		"mode: readonly\nread_denylist: [.forge/judge/**]\nmax_turns: 2\ntoken_budget: 100000\nexternal_writes: deny\n"
 	testCases := []struct {
 		name      string
 		listLines string

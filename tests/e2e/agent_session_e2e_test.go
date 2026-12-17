@@ -58,7 +58,7 @@ func TestForgePrintModeRunsOneAgentTurnAgainstOpenRouter(t *testing.T) {
 	defer httpServer.Close()
 
 	standardOutput, errorOutput, exitCode := runForgeWithEnvironment(t, workingDirectory,
-		forgeEnvironment(workingDirectory, "FORGE_AGENT_API_BASE_URL="+httpServer.URL+"/api"),
+		forgeEnvironment(workingDirectory, "FORGE_CORE=scripted", "FORGE_AGENT_API_BASE_URL="+httpServer.URL+"/api"),
 		"-p", "email me a daily digest")
 
 	if exitCode != 0 {
@@ -99,7 +99,7 @@ func TestForgePrintModeUsesTheModelSavedByLogin(t *testing.T) {
 			fakeServer := &fakeOpenRouterChat{}
 			httpServer := httptest.NewServer(fakeServer)
 			defer httpServer.Close()
-			environment := append([]string{"FORGE_AGENT_API_BASE_URL=" + httpServer.URL + "/api"}, testCase.environment...)
+			environment := append([]string{"FORGE_CORE=scripted", "FORGE_AGENT_API_BASE_URL=" + httpServer.URL + "/api"}, testCase.environment...)
 
 			_, errorOutput, exitCode := runForgeWithEnvironment(t, workingDirectory,
 				forgeEnvironment(workingDirectory, environment...), "-p", "email me a daily digest")

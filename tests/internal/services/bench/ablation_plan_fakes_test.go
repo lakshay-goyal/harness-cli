@@ -250,3 +250,19 @@ func ablationLineHasAll(line string, parts []string) bool {
 func ablationPassedReport(verdict string, mandatoryLayers ...string) *verifymodels.VerifyReport {
 	return &verifymodels.VerifyReport{SchemaVersion: 1, Workflow: "job-search-agent", Verdict: verdict, MandatoryLayers: mandatoryLayers}
 }
+
+func (service *ablationRecordingPhaseService) SetDifficulty(sharedmodels.ComplexityScore) error {
+	return nil
+}
+func (service *ablationRecordingPhaseService) SetThinkingFallback(string, string) error { return nil }
+
+// SetUserDifficulty records the user's difficulty number for this fake.
+func (service *ablationRecordingPhaseService) SetUserDifficulty(number int) (sharedmodels.ComplexityScore, error) {
+	score := sharedmodels.ComplexityScore{Number: number, SetBy: sharedmodels.ComplexitySetByUser}
+	return score, service.SetDifficulty(score)
+}
+
+// RecordThinkingFallback reports a changed fallback for this fake.
+func (service *ablationRecordingPhaseService) RecordThinkingFallback(model string, level string) (bool, error) {
+	return false, nil
+}

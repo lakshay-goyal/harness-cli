@@ -244,5 +244,22 @@ func pythonUseConnectorsOnlyForTheNotice(t *testing.T, workingDirectory string) 
 	if err := specRepository.SaveSpec(designmodels.DefaultSpecPath, spec); err != nil {
 		t.Fatal(err)
 	}
+	productLabelPath := filepath.Join(workingDirectory, "exports", "crewai", "forge_workflow.json")
+	productLabel, err := os.ReadFile(productLabelPath)
+	if err != nil {
+		t.Fatal(err)
+	}
+	var label map[string]any
+	if err := json.Unmarshal(productLabel, &label); err != nil {
+		t.Fatal(err)
+	}
+	label["spec_hash"] = specHash
+	updatedLabel, err := json.Marshal(label)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(productLabelPath, updatedLabel, 0o600); err != nil {
+		t.Fatal(err)
+	}
 	pythonEditDeployment(t, workingDirectory, map[string]any{"spec_hash": specHash})
 }

@@ -1,0 +1,53 @@
+{
+  "block": "approval.ask",
+  "kind": "human",
+  "effects": "none",
+  "says": "Ask a person to approve before the next step.",
+  "settings": {
+    "type": "object",
+    "additionalProperties": false,
+    "required": [
+      "channel"
+    ],
+    "properties": {
+      "channel": {
+        "type": "string",
+        "minLength": 1
+      },
+      "message": {
+        "type": "string"
+      },
+      "timeout": {
+        "type": "string",
+        "minLength": 1
+      }
+    }
+  },
+  "out": {
+    "type": "object",
+    "required": [
+      "approved"
+    ],
+    "properties": {
+      "approved": {
+        "type": "boolean"
+      },
+      "decided_by": {
+        "type": "string"
+      }
+    }
+  },
+  "example_settings": {
+    "channel": "email:news@example.com",
+    "message": "Approve the news email"
+  },
+  "example_out": {
+    "approved": true,
+    "decided_by": "person"
+  },
+  "writers": [
+    "node",
+    "python",
+    "n8n"
+  ]
+}

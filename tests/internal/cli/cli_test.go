@@ -38,6 +38,7 @@ import (
 	"harness_cli/internal/repositories/sharedrepositories"
 	"harness_cli/internal/repositories/verifyrepositories"
 	"harness_cli/internal/requests"
+	"harness_cli/internal/services/design"
 	"harness_cli/internal/services/intake"
 	"harness_cli/internal/services/shared"
 	"harness_cli/internal/storage"
@@ -741,13 +742,13 @@ func TestAppBuildsWithBadCoreSettingsAndTheDefaultHelperModel(t *testing.T) {
 	}
 }
 
-// S28 T03 (R02, E03, E04): lint through the App runs all ten rules and L0-08 fails an over-budget project.
+// S28 T03 (R02, E03, E04): lint through the App runs all eighteen rules and L0-08 fails an over-budget project.
 func TestLintThroughTheAppRunsAllTenRules(t *testing.T) {
 	passing := runForge(waveThreeNewAppWithXPostingProject(t, 15), "lint")
 	failing := runForge(waveThreeNewAppWithXPostingProject(t, 0.01), "lint")
 
-	if passing.exitCode != sharederrors.ExitCodeSuccess || !strings.Contains(passing.standardOutput, "10 rules") {
-		t.Errorf("expected exit 0 and 10 rules, got %d:\n%s%s", passing.exitCode, passing.standardOutput, passing.errorOutput)
+	if passing.exitCode != sharederrors.ExitCodeSuccess || !strings.Contains(passing.standardOutput, "18 rules") {
+		t.Errorf("expected exit 0 and 18 rules, got %d:\n%s%s", passing.exitCode, passing.standardOutput, passing.errorOutput)
 	}
 	if failing.exitCode != sharederrors.ExitCodeCheckFailed || !strings.Contains(failing.standardOutput, "error L0-08") {
 		t.Errorf("expected exit 6 and error L0-08, got %d:\n%s%s", failing.exitCode, failing.standardOutput, failing.errorOutput)
@@ -1092,6 +1093,7 @@ func waveSevenNewAppWithBuiltReadOnlyProject(t *testing.T) (*app.App, types.File
 	if err := forgeFileStore.WriteFile("spec.yaml", []byte(waveSevenReadOnlySpecYAML)); err != nil {
 		t.Fatalf("could not write the spec: %v", err)
 	}
+	waveSevenWriteTypeScriptProduct(t, forgeFileStore, projectFileStore)
 	intentRepository := intakerepositories.NewIntentRepository(forgeFileStore)
 	intent := testutil.NewXPostingIntent()
 	intent.IrreversibleActions = nil
@@ -1128,6 +1130,27 @@ func waveSevenNewAppWithBuiltReadOnlyProject(t *testing.T) (*app.App, types.File
 		t.Fatalf("could not build the test app: %v", err)
 	}
 	return application, forgeFileStore, projectFileStore
+}
+
+// waveSevenWriteTypeScriptProduct writes a valid TypeScript product whose label and spec hash match the spec.
+func waveSevenWriteTypeScriptProduct(t *testing.T, forgeFileStore types.FileStore, projectFileStore types.FileStore) {
+	t.Helper()
+
+	specRepository := designrepositories.NewSpecRepository(forgeFileStore)
+	spec, err := specRepository.FindSpec(designmodels.DefaultSpecPath)
+	if err != nil {
+		t.Fatalf("could not load the spec for the product: %v", err)
+	}
+	specHash, err := design.NewSpecService(specRepository, testutil.DiscardLogger()).SpecHash(spec)
+	if err != nil {
+		t.Fatalf("could not hash the spec for the product: %v", err)
+	}
+	packageJSON := `{"name":"demo","forge":{"target":"typescript","spec_hash":"` + specHash + `"}}`
+	for path, content := range map[string]string{"package.json": packageJSON, "src/main.ts": "// main\n"} {
+		if err := projectFileStore.WriteFile(path, []byte(content)); err != nil {
+			t.Fatalf("could not write the product file %s: %v", path, err)
+		}
+	}
 }
 
 // waveSevenPassPhase starts a phase, approves its gate as the user and completes it.
@@ -1989,7 +2012,7 @@ func TestLintBeforeBuildIsUnchangedAndNoResearchLintWarnsOnlyOnRuleL006(t *testi
 		t.Errorf("expected the same number of findings, live %d, no-research %d", len(liveReport.Findings), len(ablatedReport.Findings))
 	}
 	before := runForge(waveThreeNewAppWithXPostingProject(t, 15), "lint")
-	if before.exitCode != 0 || !strings.Contains(before.standardOutput, "10 rules") {
+	if before.exitCode != 0 || !strings.Contains(before.standardOutput, "18 rules") {
 		t.Errorf("expected forge lint before a build to print what S12 printed, got %d:\n%s", before.exitCode, before.standardOutput)
 	}
 }

@@ -37,7 +37,7 @@ func waveNineFacetEntry(facet string, quotes []string, maxUses int) map[string]a
 	claims := []any{}
 	for quoteIndex, quote := range quotes {
 		claims = append(claims, map[string]any{
-			"claim": waveNineClaimText + " " + facet + " " + string(rune('a'+quoteIndex)), "level": "should", "applies_to": []string{"publish"},
+			"fact": waveNineClaimText + " " + facet + " " + string(rune('a'+quoteIndex)), "meaning": "Stay inside this limit", "level": "should", "applies_to": []string{"publish"},
 			"sources": []any{map[string]any{"url": waveEightQuoteURL, "quote": quote,
 				"published": time.Now().UTC().Format("2006-01"), "primary": true}},
 		})
@@ -115,11 +115,39 @@ func waveNineUseXPostingCriteria(coreEntries []any) {
 		}
 		structuredOutput := entry["result"].(map[string]any)["structured_output"].(map[string]any)
 		structuredOutput["criteria"] = []any{
-			map[string]any{"id": "SC1", "text": "every queued row that is due is posted", "check": "deterministic"},
-			map[string]any{"id": "SC2", "text": "no row is posted twice", "check": "deterministic"},
-			map[string]any{"id": "SC3", "text": "drafts match the brand voice", "check": "judge", "rubric": "rubrics/voice.md"},
+			map[string]any{"id": "SC1", "text": "every queued row that is due is posted", "check": "deterministic", "evidence": "Every weekday morning"},
+			map[string]any{"id": "SC2", "text": "no row is posted twice", "check": "deterministic", "evidence": "find new remote Go jobs"},
+			map[string]any{"id": "SC3", "text": "drafts match the brand voice", "check": "judge", "rubric": "rubrics/voice.md", "evidence": "save a shortlist"},
 		}
 	}
+}
+
+// waveNineBenchPipelineScript is waveNinePipelineScript with criterion evidence that occurs in every bench request
+// used by the A/B tests ("Email...", "Send follow-up emails...", "Build me...": all contain "il"), so the new
+// evidence rule in slice 24 keeps the scripted criteria as user criteria.
+func waveNineBenchPipelineScript(t *testing.T) string {
+	t.Helper()
+
+	script := map[string]any{}
+	if err := json.Unmarshal([]byte(waveNinePipelineScript()), &script); err != nil {
+		t.Fatal(err)
+	}
+	for _, rawEntry := range script["core"].([]any) {
+		entry := rawEntry.(map[string]any)
+		if entry["prompt_contains"] != "Task: draft_criteria." {
+			continue
+		}
+		result := entry["result"].(map[string]any)
+		structuredOutput := result["structured_output"].(map[string]any)
+		for _, rawCriterion := range structuredOutput["criteria"].([]any) {
+			rawCriterion.(map[string]any)["evidence"] = "il"
+		}
+	}
+	encoded, err := json.Marshal(script)
+	if err != nil {
+		t.Fatal(err)
+	}
+	return string(encoded)
 }
 
 // waveNineMergedScript puts the design, builder and verify entries of waves 5 to 7 behind the pipeline entries.
@@ -197,7 +225,7 @@ func waveNineWriteAnswers(t *testing.T, directory string, pickVariant bool) stri
 		"job_feeds": "rss feeds", "hard_preferences": "remote Go roles", "resume_source": "resume.pdf", "daily_top_n": "5", "G1": "adopt",
 	}
 	if pickVariant {
-		answers["design.pick_variant"] = "a"
+		answers["design.single_variant"] = "accept"
 	}
 	for sampleNumber := 1; sampleNumber <= 9; sampleNumber++ {
 		sampleID := "S0" + string(rune('0'+sampleNumber))

@@ -181,7 +181,7 @@ type TraceabilityOutcome struct {
 
 // DesignService runs the design phase: propose variants, let the user pick one, compare two.
 type DesignService interface {
-	// ProposeVariants proposes, checks and saves 2 or 3 spec variants. The design phase stays running.
+	// ProposeVariants proposes, checks and saves 1 to 3 spec variants. The design phase stays running.
 	ProposeVariants(ctx context.Context, count int) ([]designmodels.DesignVariant, error)
 	// RunDesign proposes the variants and, when prompter is not nil, asks which one to pick and picks it.
 	RunDesign(ctx context.Context, count int, prompter Prompter) (designmodels.DesignOutcome, error)
@@ -209,7 +209,8 @@ type DesignServiceDependencies struct {
 	CoreAdapter          CoreAdapter
 	EventSink            EventSink
 	SpecLintService      SpecLintService
-	LintRules            []Rule // the same rules the lint service runs; used for the prompt list
+	LintRules            []Rule           // the same rules the lint service runs; used for the prompt list
+	SpecBuildChecker     SpecBuildChecker // L0-17 check used when a patch is rechecked
 	SpecReviewService    SpecReviewService
 	CostService          CostService
 	DesignScoringService DesignScoringService

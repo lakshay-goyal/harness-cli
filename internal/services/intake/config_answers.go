@@ -69,6 +69,7 @@ func (service *intakeService) applyConfigAnswersOnce(intent *intakemodels.Intent
 		if !ok {
 			continue
 		}
+		values = normalizeScheduleValues(slot, values)
 		replayQuestion := sharedmodels.Question{ID: slot.ID, Slot: slot.ID, Default: slot.Default}
 		answer := sharedmodels.Answer{QuestionID: slot.ID, Values: values}
 		if rejection := service.acceptAnswer(intent, slot, replayQuestion, answer); rejection != "" {

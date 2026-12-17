@@ -398,7 +398,7 @@ var benchSeedOriginalFileHashes = map[string]string{
 	"monthly-invoicing/reference_spec.yaml":   "c8f3663d6ce272d5dc9593f27237309ec3c86363654497451705fbc4af03f711",
 	"outreach-follow-up/reference_spec.yaml":  "8398629f676ea3a245b088ef7e7a504afa38dd9216169960d2358926cd6c004b",
 	"weekly-sales-report/reference_spec.yaml": "9c3aeb122e8ca6cba4aaad8e78a3802ba9736b5aeaa2f43da1cf0d8e63a946ec",
-	"x-scheduled-posts/reference_spec.yaml":   "975d1803fe213625a56a2a7e43fbe6c3c5d40240a6b3d3614323a5d9323a06b2",
+	"x-scheduled-posts/reference_spec.yaml":   "9ac20bdd78df76566084c7ee59b2b6b0b404bd16c2d4033068c1c1ac9fb1a72a",
 }
 
 // Fixed texts and limits of the S83 content rules.

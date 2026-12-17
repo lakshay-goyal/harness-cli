@@ -7,6 +7,7 @@ import (
 	"harness_cli/internal/apperrors/simulateerrors"
 	"harness_cli/internal/models/sharedmodels"
 	"harness_cli/internal/models/verifymodels"
+	"harness_cli/internal/services/shared"
 )
 
 // guardSimulationSettings refuses settings that would make the harness write or read the wrong folder (D10).
@@ -28,15 +29,27 @@ func (service *simulationService) guardSimulationSettings() error {
 	return nil
 }
 
-// guardProjectIsBuilt stops when there is no src/main.ts: simulating template stubs would prove nothing (D09).
-func (service *simulationService) guardProjectIsBuilt() error {
-	exists, err := service.simulationRepository.CompiledEntryExists()
+// productEntryExists reports whether the product's entry file exists. The repository may implement the optional
+// ProductEntryExists(path) method; older fakes only know src/main.ts through CompiledEntryExists.
+type productEntryExistsRepository interface {
+	ProductEntryExists(relativePath string) (bool, error)
+}
+
+// guardProjectIsBuilt stops when the product's entry file is missing: simulating template stubs would prove nothing.
+func (service *simulationService) guardProjectIsBuilt(program shared.ProductProgram) error {
+	var exists bool
+	var err error
+	if checker, canCheck := service.simulationRepository.(productEntryExistsRepository); canCheck {
+		exists, err = checker.ProductEntryExists(program.EntryPath())
+	} else if program.EntryPath() == verifymodels.CompiledEntryFile {
+		exists, err = service.simulationRepository.CompiledEntryExists()
+	}
 	if err != nil {
 		service.logger.Error("checking for the compiled project failed", "error", err)
 		return simulateerrors.NewErrPreparingSimulation(err)
 	}
 	if !exists {
-		return simulateerrors.NewErrSimulationNotBuilt(filepath.Join(service.settings.ProjectDirectory, verifymodels.CompiledEntryFile))
+		return simulateerrors.NewErrSimulationNotBuilt(filepath.Join(service.settings.ProjectDirectory, filepath.FromSlash(program.EntryPath())))
 	}
 	return nil
 }
@@ -54,6 +67,9 @@ func simulationPhaseOutcome(run *verifymodels.SimulationRun) (string, error) {
 		blockReason := fmt.Sprintf("L3 simulation failed: %d assertion(s)", failedCount)
 		if failedRunsMessage := findFailedRunsMessage(run.Assertions); failedRunsMessage != "" {
 			return blockReason + ". " + failedRunsMessage, simulateerrors.NewErrSimulationRunsFailed(run.RunID, failedCount, failedRunsMessage)
+		}
+		if proofMessage := findProofSheetFailure(run.Assertions); proofMessage != "" {
+			return blockReason + ". proof sheet: " + proofMessage, simulateerrors.NewErrSimulationRunsFailed(run.RunID, failedCount, "proof sheet: "+proofMessage)
 		}
 		return blockReason, simulateerrors.NewErrSimulationFailed(run.RunID, failedCount)
 	case sharedmodels.CheckStatusErrorInfra:
@@ -75,6 +91,16 @@ func firstSimulationExplainingNote(notes []string) string {
 func findFailedRunsMessage(assertions []verifymodels.LedgerAssertionResult) string {
 	for _, assertion := range assertions {
 		if assertion.ID == verifymodels.AssertionRunsSucceed && assertion.Status == sharedmodels.CheckStatusFail {
+			return assertion.Message
+		}
+	}
+	return ""
+}
+
+// findProofSheetFailure is the message of a failed proof_sheet assertion, or "" when none failed.
+func findProofSheetFailure(assertions []verifymodels.LedgerAssertionResult) string {
+	for _, assertion := range assertions {
+		if assertion.ID == "proof_sheet" && assertion.Status == sharedmodels.CheckStatusFail {
 			return assertion.Message
 		}
 	}

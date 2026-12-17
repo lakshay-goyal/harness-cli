@@ -61,7 +61,7 @@ func TestRunIntakeAppliesSavedConfigAnswersBeforeAskingAndStillMirrorsAnswers(t 
 			t.Errorf("slot %q was asked %d times, want 0: its value is in config.json", slotID, harness.prompter.askCount(slotID))
 		}
 	}
-	if intent.Trigger.Every != "every hour" || intent.Autonomy != intakemodels.AutonomyDraftOnly || intent.Budget.LLMUSDPerMonth != 15 {
+	if intent.Trigger.Every != "every 1 hours" || intent.Autonomy != intakemodels.AutonomyDraftOnly || intent.Budget.LLMUSDPerMonth != 15 {
 		t.Fatalf("intent = trigger %+v autonomy %q budget %v; want the config values", intent.Trigger, intent.Autonomy, intent.Budget.LLMUSDPerMonth)
 	}
 	config := configProjectOf(t, harness)
@@ -107,8 +107,11 @@ func TestRunIntakeFromAnAnswersFileTakesOnlyTheFrameworkFromTheConfig(t *testing
 	if frameworkErr != nil || framework != "python" || harness.prompter.askCount("framework") != 0 {
 		t.Fatalf("framework = %q, err = %v, asked %d; want python from the login, never asked", framework, frameworkErr, harness.prompter.askCount("framework"))
 	}
-	if harness.prompter.askCount("schedule") != 1 {
-		t.Errorf("schedule asked %d times, want once: the file decides every other slot", harness.prompter.askCount("schedule"))
+	if intent.Trigger.Every != "daily 09:00" {
+		t.Errorf("trigger = %+v, want daily 09:00 from the answers file", intent.Trigger)
+	}
+	if harness.prompter.askCount("schedule") != 0 {
+		t.Errorf("schedule asked %d times, want 0: the answers file applies before interview", harness.prompter.askCount("schedule"))
 	}
 	wantNotice := "Framework: python (from your login). A framework in the answers file is not used."
 	if !hasNotice(harness.sink.Events, wantNotice) {
@@ -173,5 +176,41 @@ func TestRunIntakeWritesEveryAskedQuestionAndDecisionToConfig(t *testing.T) {
 	}
 	if !foundSchedule {
 		t.Fatalf("decisions = %+v, want the schedule answer recorded", config.Decisions)
+	}
+}
+
+// m3: a bad framework in an --answers file is refused even when config already saved a framework.
+func TestAnswersFileUnknownFrameworkIsRefusedEvenWhenConfigHasAFramework(t *testing.T) {
+	harness := newFixedFrameworkHarness(t, "python")
+	harness.prompter.answers = intakeCompleteAnswers()
+	harness.prompter.answers["framework"] = []string{"bogus"}
+	request := requests.IntakeRequest{
+		Goal: intakeTestGoal, AnswersFlagGiven: true, AnswersPath: intakeTestAnswersPath,
+	}
+
+	_, err := harness.runIntake(request)
+
+	if errorCodeOf(err) != "unknown_framework" {
+		t.Fatalf("err = %v, want unknown_framework even with a saved config framework", err)
+	}
+	harness.requireNoIntentFile(t)
+}
+
+// m5: a config answer marked assumed uses the same normalized value as the intent trigger.
+func TestRunIntakeAssumedConfigScheduleAssumptionMatchesNormalizedTrigger(t *testing.T) {
+	harness := newTestIntakeService(t, intakeTestOptions{withConfig: true})
+	requireNoError(t, harness.config.RememberAnswer(sharedmodels.ConfigAnswer{
+		Slot: "schedule", Question: "How often?", Values: []string{"every hour"}, Assumed: true,
+	}), "saving assumed schedule")
+
+	intent, err := harness.runIntake(intakeTestRequest())
+
+	requireNoError(t, err, "RunIntake")
+	if intent.Trigger.Every != "every 1 hours" {
+		t.Fatalf("trigger = %+v, want the normalized every 1 hours", intent.Trigger)
+	}
+	schedule := intakeFindAssumption(t, intent, "schedule")
+	if schedule.Value != "every 1 hours" || !schedule.Assumed {
+		t.Errorf("schedule assumption = %+v, want normalized every 1 hours and assumed", schedule)
 	}
 }

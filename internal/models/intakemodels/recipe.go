@@ -36,4 +36,7 @@ type RecipeSlot struct {
 	Leverage    int      `json:"leverage" yaml:"leverage"` // higher asked first; 0-89 in recipes
 	Required    bool     `json:"required" yaml:"required"`
 	IntentField string   `json:"intent_field" yaml:"intent_field"` // "" = kept as an assumption only
+	Ask         string   `json:"-" yaml:"-"`                       // always | when_unclear | never (base slots only)
+	Derive      string   `json:"-" yaml:"-"`                       // named Go derive function (base slots only)
+	Specific    string   `json:"-" yaml:"-"`                       // named specificity check (base slots only)
 }

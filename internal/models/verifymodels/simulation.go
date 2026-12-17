@@ -214,6 +214,11 @@ type SimulationRun struct {
 	Assertions      []LedgerAssertionResult     `json:"assertions"`
 	Timeline        []TimelineEntry             `json:"timeline"`
 	CreatedAt       time.Time                   `json:"created_at"`
+	// TestedFolder and TestStatus say which product was simulated: "tested" or "converted, not tested".
+	TestedFolder string `json:"tested_folder,omitempty"`
+	TestStatus   string `json:"test_status,omitempty"`
+	// Proof is the S06 proof sheet of this run, when proof runs were configured.
+	Proof *ProofSheet `json:"proof,omitempty"`
 }
 
 // LatestSimulation is sim/latest.json: a pointer to the newest SimulationRun.

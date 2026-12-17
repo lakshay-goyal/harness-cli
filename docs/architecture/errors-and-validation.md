@@ -31,15 +31,15 @@ func (e *ErrProjectNotFound) ErrorCode() string { return "project_not_found" }
 | Code | Constant | Meaning | Example error |
 |---|---|---|---|
 | 0 | `ExitCodeSuccess` | success | — |
-| 1 | `ExitCodeInternalError` | bug, disk failure | `ErrSavingProject`, `ErrWritingForgeIndex`, `ErrLockingProject` |
+| 1 | `ExitCodeInternalError` | bug, disk failure | `ErrSavingProject`, `ErrWritingForgeIndex`, `ErrLockingProject`, `ErrSavingFrameworkCheck` |
 | 2 | `ExitCodeInvalidInput` | bad input shape | `ErrInvalidInput`, `ErrOpenRouterKeyRejected`, `ErrUnknownFramework`, `ErrFrameworkIsFixed` |
 | 3 | `ExitCodeNotFound` | missing project/artifact | `ErrProjectNotFound`, `ErrIntentNotFound` |
 | 4 | `ExitCodeConflict` | already exists / already decided / already running / another process holds the project | `ErrProjectAlreadyInitialized`, `ErrPythonInstallRunning`, `ErrProjectBusy` |
 | 5 | `ExitCodeGateNotPassed` | phase order or a required gate is not approved yet | `ErrGateNotApproved`, `ErrPhaseOutOfOrder` |
-| 6 | `ExitCodeCheckFailed` | a check ran and failed (lint, verify, monitor, A/B ship rule) | `ErrLintFailed`, `ErrVerificationFailed`, `ErrFrameworkMismatch`, `ErrDeployedFrameworkMismatch`, `ErrSignedTargetMissing`, `ErrSpecTargetMismatch`, `ErrResearchForOtherFramework` |
+| 6 | `ExitCodeCheckFailed` | a check ran and failed (lint, verify, monitor, A/B ship rule) | `ErrLintFailed`, `ErrVerificationFailed`, `ErrFrameworkMismatch`, `ErrDeployedFrameworkMismatch`, `ErrSignedTargetMissing`, `ErrSpecTargetMismatch`, `ErrResearchForOtherFramework`, `ErrFrameworkEvidenceMismatch`, `ErrFrameworkNotProven`, `ErrDesignWithoutAIStep` |
 | 7 | `ExitCodeBlocked` | work stopped and needs a human (fix budget spent, rejected must gap, no OpenRouter key saved, a product built but not run because nobody allowed its packages) | `ErrFixBudgetExhausted`, `ErrMustGapRejected`, `ErrNotLoggedIn`, `ErrBuiltNotRun`, `ErrPythonEnvironmentIsLink` |
 | 8 | `ExitCodePolicyRefused` | the use policy refuses the request (§14) | `ErrRequestRefused` |
-| 9 | `ExitCodeDependencyUnavailable` | a needed tool is missing or broken (node, git, a Python that fits the framework, sidecar, codex, crontab, OpenRouter unreachable) | `ErrGitCommandFailed`, `ErrSidecarUnavailable`, `ErrNodeNotInstalled`, `ErrOpenRouterUnreachable`, `ErrFrameworkRuntimeMissing`, `ErrPythonEnvironmentFailed` |
+| 9 | `ExitCodeDependencyUnavailable` | a needed tool is missing or broken (node, git, a Python that fits the framework, sidecar, codex, crontab, OpenRouter unreachable, setup incomplete, helper repair failed) | `ErrGitCommandFailed`, `ErrSidecarUnavailable`, `ErrNodeNotInstalled`, `ErrOpenRouterUnreachable`, `ErrFrameworkRuntimeMissing`, `ErrPythonEnvironmentFailed`, `ErrSetupIncomplete`, `ErrHelperRepairFailed` |
 | 10 | `ExitCodeCancelled` | the user or a budget aborted the run | `ErrProjectInitCancelled`, `ErrPipelineCancelled`, `ErrVerificationCancelled` |
 
 Codes 0–10 were all added in wave 0 of 002 (ADR 0006). A spec that needs a new code records an open question.

@@ -8,6 +8,9 @@ import (
 // intentFileName is the file UnreadableIntentFileStore pretends to have.
 const intentFileName = "intent.yaml"
 
+// secondCriterionID is the fixture id of the second success criterion.
+const secondCriterionID = "SC2"
+
 // JobSearchIntentYAML is the PRD §7.1 job-search Intent Contract in its read form (spec S04 §4.2), byte for byte.
 const JobSearchIntentYAML = `schema_version: 1
 goal: "Apply to remote senior backend roles that fit me, with tailored materials"
@@ -61,7 +64,7 @@ func NewJobSearchIntent() *intakemodels.IntentContract {
 		},
 		SuccessCriteria: []intakemodels.SuccessCriterion{
 			{ID: fixtureCriterionOneID, Text: "≥80% of surfaced jobs match all hard preferences", Check: intakemodels.CriterionCheckDeterministic},
-			{ID: "SC2", Text: "no job is surfaced twice", Check: intakemodels.CriterionCheckDeterministic},
+			{ID: secondCriterionID, Text: "no job is surfaced twice", Check: intakemodels.CriterionCheckDeterministic},
 			{ID: fixtureCriterionThreeID, Text: "cover letters cite 2+ specifics from the posting", Check: intakemodels.CriterionCheckJudge, Rubric: "rubric/cover-letter.md"},
 			{ID: "SC4", Text: "daily digest arrives by 08:30 local", Check: intakemodels.CriterionCheckSimulatedClock},
 		},

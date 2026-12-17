@@ -39,6 +39,8 @@ type BuildExportDTO struct {
 	BuiltNotRun  bool     `json:"built_not_run"`            // true: the product was never run, because its Python or a package is missing
 	NotRunReason string   `json:"not_run_reason,omitempty"` // what is missing
 	PortedNodes  []string `json:"ported_nodes"`
+	TestedFolder string   `json:"tested_folder,omitempty"`
+	TestStatus   string   `json:"test_status,omitempty"`
 }
 
 // BuildNodeDTO is one node's line in the build output.

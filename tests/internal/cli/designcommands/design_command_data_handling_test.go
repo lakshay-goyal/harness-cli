@@ -21,7 +21,7 @@ import (
 const dataHandlingCommandHash = "3f1c0d4e9a1b5c6d7e8f90a1b2c3d4e5f60718293a4b5c6d7e8f9012a3b4c5d6"
 
 // dataHandlingCommandSectionB is the §4.7 section of variant b.
-const dataHandlingCommandSectionB = "  b balanced: 2 nodes send data out\n" +
+const dataHandlingCommandSectionB = "  b cheapest: 2 nodes send data out\n" +
 	"    draft (llm, model provider) -> api.anthropic.com · fields: research.out.claims\n" +
 	"    post (action, target via x-api) -> api.x.com · fields: draft.out.text\n"
 
@@ -84,9 +84,9 @@ func dataHandlingCommandDisclosedOutcome(outcome designmodels.DesignOutcome) des
 	return designmodels.DisclosedDesignOutcome{
 		DesignOutcome: outcome,
 		DataHandling: []designmodels.VariantDataHandling{
-			{Letter: "a", Style: "conservative", Summary: designmodels.DataHandlingSummary{StaysLocal: true, Flows: []designmodels.DataFlow{}, UndeclaredNodeIDs: []string{}, Hosts: []string{}}},
-			{Letter: "b", Style: "balanced", Summary: dataHandlingCommandSummaryB()},
-			{Letter: "c", Style: "autonomous", Summary: designmodels.DataHandlingSummary{
+			{Letter: "a", Style: "simplest", Summary: designmodels.DataHandlingSummary{StaysLocal: true, Flows: []designmodels.DataFlow{}, UndeclaredNodeIDs: []string{}, Hosts: []string{}}},
+			{Letter: "b", Style: "cheapest", Summary: dataHandlingCommandSummaryB()},
+			{Letter: "c", Style: "careful", Summary: designmodels.DataHandlingSummary{
 				Flows:             []designmodels.DataFlow{{NodeID: "notify", NodeKind: "action", Category: designmodels.DataDestinationConnector, Reason: "it calls a connector", Uses: "mailer", Fields: []string{}, Hosts: []string{}}},
 				UndeclaredNodeIDs: []string{"notify"}, Hosts: []string{},
 			}},
@@ -97,16 +97,16 @@ func dataHandlingCommandDisclosedOutcome(outcome designmodels.DesignOutcome) des
 // dataHandlingCommandRecordB is the §4.7 recorded variant b.
 func dataHandlingCommandRecordB() designmodels.DataHandlingRecord {
 	return designmodels.DataHandlingRecord{
-		SchemaVersion: designmodels.CurrentDataHandlingSchemaVersion, Variant: "b", Style: "balanced", SpecHash: dataHandlingCommandHash,
+		SchemaVersion: designmodels.CurrentDataHandlingSchemaVersion, Variant: "b", Style: "cheapest", SpecHash: dataHandlingCommandHash,
 		RecordedAt: time.Date(2026, 12, 9, 9, 0, 0, 0, time.UTC), Summary: dataHandlingCommandSummaryB(),
 	}
 }
 
 // dataHandlingCommandExpectedBlock is the whole §4.7 data handling block of forge design.
 const dataHandlingCommandExpectedBlock = "data handling\n" +
-	"  a conservative: no data leaves this machine\n" +
+	"  a simplest: no data leaves this machine\n" +
 	dataHandlingCommandSectionB +
-	"  c autonomous: 1 node sends data out · UNDECLARED: notify\n" +
+	"  c careful: 1 node sends data out · UNDECLARED: notify\n" +
 	"    notify (action, connector mailer) -> UNDECLARED · fields: none bound\n"
 
 // T32 (R21): the S38 text comes first, then the exact data handling block; one RunDesignDisclosed call.
@@ -122,8 +122,8 @@ func TestDisclosedDesignCommandPrintsTheDataHandlingBlockAfterTheS38Text(t *test
 	if result.Stdout != expected {
 		t.Errorf("unexpected output:\n%s\nwant:\n%s", result.Stdout, expected)
 	}
-	if len(service.disclosedCounts) != 1 || service.disclosedCounts[0] != 3 || service.totalCalls() != 1 {
-		t.Errorf("expected exactly one RunDesignDisclosed call with count 3, got %v and %d calls", service.disclosedCounts, service.totalCalls())
+	if len(service.disclosedCounts) != 1 || service.disclosedCounts[0] != 1 || service.totalCalls() != 1 {
+		t.Errorf("expected exactly one RunDesignDisclosed call with count 1, got %v and %d calls", service.disclosedCounts, service.totalCalls())
 	}
 }
 
@@ -148,14 +148,14 @@ func TestDisclosedDesignCommandJsonAddsDataHandlingAndPrintsPartialResultOnError
 		}
 	})
 	t.Run("no variants prints nothing but the error", func(t *testing.T) {
-		proposeError := sharederrors.NewErrInvalidInput("count", "must be 2 or 3")
+		proposeError := sharederrors.NewErrInvalidInput("count", "must be 1 to 3")
 		service := &dataHandlingCommandFakeService{disclosedError: proposeError}
 
 		textResult := clitest.RunCommand(t, designcommands.NewDisclosedDesignCommand(service), "", "--no-pick")
 		jsonResult := clitest.RunCommand(t, designcommands.NewDisclosedDesignCommand(service), "", "--json", "--no-pick")
 
 		for _, result := range []types.CommandResult{textResult, jsonResult} {
-			if result.Stdout != "" || result.ExitCode != sharederrors.ExitCodeInvalidInput || !strings.Contains(result.Stderr, "must be 2 or 3") {
+			if result.Stdout != "" || result.ExitCode != sharederrors.ExitCodeInvalidInput || !strings.Contains(result.Stderr, "must be 1 to 3") {
 				t.Errorf("expected empty stdout and the unchanged error, got %d %q %q", result.ExitCode, result.Stdout, result.Stderr)
 			}
 		}
@@ -228,7 +228,7 @@ func TestDesignDataHandlingCommandPrintsTheRecordedSection(t *testing.T) {
 
 		result := clitest.RunCommand(t, designcommands.NewDisclosedDesignCommand(service), "", "data-handling")
 
-		expected := "data handling · variant b (balanced) · spec 3f1c0d4e9a1b · recorded 2026-12-09T09:00:00Z\n" + dataHandlingCommandSectionB
+		expected := "data handling · variant b (cheapest) · spec 3f1c0d4e9a1b · recorded 2026-12-09T09:00:00Z\n" + dataHandlingCommandSectionB
 		if result.ExitCode != sharederrors.ExitCodeSuccess || result.Stdout != expected {
 			t.Errorf("unexpected output exit=%d:\n%s\nwant:\n%s", result.ExitCode, result.Stdout, expected)
 		}

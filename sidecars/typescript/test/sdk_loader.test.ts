@@ -59,6 +59,31 @@ test("loadAgentSdk resolves the SDK from the package root and checks what it exp
 
       assert.equal(load.sdk, null);
       assert.notEqual((load as { reason: string }).reason, "");
+      assert.equal((load as { code: string }).code, "sdk_incomplete");
+    } finally {
+      rmSync(packageRoot, { recursive: true, force: true });
+    }
+  });
+
+  await t.test("a missing SDK package reports sdk_not_installed", async () => {
+    const emptyPackageRoot = mkdtempSync(join(tmpdir(), "forge-sidecar-no-sdk-"));
+    try {
+      const load = await loadAgentSdk(emptyPackageRoot);
+
+      assert.equal(load.sdk, null);
+      assert.equal((load as { code: string }).code, "sdk_not_installed");
+    } finally {
+      rmSync(emptyPackageRoot, { recursive: true, force: true });
+    }
+  });
+
+  await t.test("a missing transitive dependency after resolve reports sdk_incomplete", async () => {
+    const packageRoot = sdkLoaderFakePackage({ version: "9.9.9" }, 'import "./missing-transitive.mjs";\nexport function query() {}\nexport function forkSession() {}\n');
+    try {
+      const load = await loadAgentSdk(packageRoot);
+
+      assert.equal(load.sdk, null);
+      assert.equal((load as { code: string }).code, "sdk_incomplete");
     } finally {
       rmSync(packageRoot, { recursive: true, force: true });
     }

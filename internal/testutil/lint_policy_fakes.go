@@ -20,7 +20,7 @@ func NewXPostingIntent() *intakemodels.IntentContract {
 		},
 		SuccessCriteria: []intakemodels.SuccessCriterion{
 			{ID: fixtureCriterionOneID, Text: "every queued row that is due is posted", Check: intakemodels.CriterionCheckDeterministic},
-			{ID: "SC2", Text: "no row is posted twice", Check: intakemodels.CriterionCheckDeterministic},
+			{ID: secondCriterionID, Text: "no row is posted twice", Check: intakemodels.CriterionCheckDeterministic},
 			{ID: fixtureCriterionThreeID, Text: "drafts match the brand voice", Check: intakemodels.CriterionCheckJudge, Rubric: "rubrics/voice.md"},
 		},
 		Budget:        intakemodels.IntentBudget{LLMUSDPerMonth: 15},
@@ -35,7 +35,7 @@ func NewXPostingClaims() []researchmodels.Claim {
 		{
 			ID:    "C7",
 			Facet: researchmodels.ClaimFacetPlatform,
-			Claim: "The X API limits how many posts one user can create in each 15-minute window",
+			Fact:  "The X API limits how many posts one user can create in each 15-minute window",
 			Level: researchmodels.ClaimLevelMust,
 			Sources: []researchmodels.ClaimSource{
 				{

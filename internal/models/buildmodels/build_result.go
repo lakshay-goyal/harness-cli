@@ -39,6 +39,9 @@ type BuildResult struct {
 	Export       FrameworkExport `json:"export"`             // the framework picked in intake (D1671)
 	Secrets      SecretEnvFiles  `json:"secrets"`            // the .env files the user fills in (feature 006)
 	Warnings     []string        `json:"warnings,omitempty"` // build check warnings the user must read; the build went on
+	// TestedFolder and TestStatus say which product was tested and whether it was "tested" or "converted, not tested".
+	TestedFolder string `json:"tested_folder,omitempty"`
+	TestStatus   string `json:"test_status,omitempty"`
 }
 
 // NodeBuildRecord is one node's line in the build result.
@@ -74,15 +77,19 @@ type FrameworkExport struct {
 	BuiltNotRun       bool     `json:"built_not_run,omitempty"`  // it loads, but it cannot run yet
 	NotRunReason      string   `json:"not_run_reason,omitempty"` // why, for example "pydantic is not installed"
 	PortedNodes       []string `json:"ported_nodes,omitempty"`   // bodies ported from TypeScript, in this build or an earlier one, in spec order
+	TestedFolder      string   `json:"tested_folder,omitempty"`  // folder whose product was tested
+	TestStatus        string   `json:"test_status,omitempty"`    // "tested" or "converted, not tested"
 	BuilderRuns       int      `json:"builder_runs"`
 	CostUSD           float64  `json:"cost_usd"`
 	UnknownCostTokens int      `json:"unknown_cost_tokens,omitempty"`
 	sharedmodels.CostQuality
 }
 
-// PythonBodyOutput is the builder's strict JSON answer when it ports a body (internal/assets/schemas/python_body.schema.json).
+// PythonBodyOutput is the builder's strict JSON answer when it writes a Python body
+// (internal/assets/schemas/python_body.schema.json).
 type PythonBodyOutput struct {
-	NodeID string `json:"node_id"`
-	BodyPy string `json:"body_py"`
-	Notes  string `json:"notes"`
+	NodeID   string `json:"node_id"`
+	BodyPy   string `json:"body_py"`
+	PromptMD string `json:"prompt_md,omitempty"`
+	Notes    string `json:"notes"`
 }

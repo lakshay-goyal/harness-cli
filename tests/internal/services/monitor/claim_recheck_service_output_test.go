@@ -14,13 +14,13 @@ import (
 )
 
 // claimRecheckOutputBase is one valid answer for a platform claim; table rows change one part of it.
-const claimRecheckOutputBase = `{"facet":"platform","claims":[{"claim":"X API Basic tier allows 50 posts per 24 hours per user","level":"must","sources":[{"url":"https://example.com/docs","quote":"50 posts per 24 hours","published":"2026-10","primary":true}],"applies_to":["publish"]}]}`
+const claimRecheckOutputBase = `{"facet":"platform","claims":[{"fact":"X API Basic tier allows 50 posts per 24 hours per user","meaning":"advice","level":"must","sources":[{"url":"https://example.com/docs","quote":"50 posts per 24 hours","published":"2026-10","primary":true}],"applies_to":["publish"]}]}`
 
 // T03 (R08, §4.5; E18): every broken rule gives its path, an empty list gives no claim and no path.
 func TestDecodeClaimRecheckOutputRejectsBrokenAnswers(t *testing.T) {
 	tooManySources := `{"url":"https://example.com/a","quote":"q","published":"2026-10"}`
 	sixSources := strings.TrimSuffix(strings.Repeat(tooManySources+",", 6), ",")
-	oneClaim := `{"claim":"A claim","level":"must","sources":[{"url":"https://example.com/a","quote":"q"}],"applies_to":[]}`
+	oneClaim := `{"fact":"A claim","meaning":"advice","level":"must","sources":[{"url":"https://example.com/a","quote":"q"}],"applies_to":[]}`
 	testCases := []struct {
 		name     string
 		output   string
@@ -35,10 +35,10 @@ func TestDecodeClaimRecheckOutputRejectsBrokenAnswers(t *testing.T) {
 		{"unknown field", `{"facet":"platform","claims":[],"extra":1}`, "output"},
 		{"wrong facet", strings.Replace(claimRecheckOutputBase, `"facet":"platform"`, `"facet":"legal"`, 1), "facet"},
 		{"two claims", `{"facet":"platform","claims":[` + oneClaim + `,` + oneClaim + `]}`, "claims"},
-		{"blank claim", strings.Replace(claimRecheckOutputBase, "X API Basic tier allows 50 posts per 24 hours per user", "   ", 1), "claims[0].claim"},
+		{"blank claim", strings.Replace(claimRecheckOutputBase, "X API Basic tier allows 50 posts per 24 hours per user", "   ", 1), "claims[0].fact"},
 		{"bad level", strings.Replace(claimRecheckOutputBase, `"level":"must"`, `"level":"always"`, 1), "claims[0].level"},
-		{"zero sources", `{"facet":"platform","claims":[{"claim":"A","level":"must","sources":[],"applies_to":[]}]}`, "claims[0].sources"},
-		{"six sources", `{"facet":"platform","claims":[{"claim":"A","level":"must","sources":[` + sixSources + `],"applies_to":[]}]}`, "claims[0].sources"},
+		{"zero sources", `{"facet":"platform","claims":[{"fact":"A","meaning":"advice","level":"must","sources":[],"applies_to":[]}]}`, "claims[0].sources"},
+		{"six sources", `{"facet":"platform","claims":[{"fact":"A","meaning":"advice","level":"must","sources":[` + sixSources + `],"applies_to":[]}]}`, "claims[0].sources"},
 		{"ftp url", strings.Replace(claimRecheckOutputBase, "https://example.com/docs", "ftp://example.com/docs", 1), "claims[0].sources[0].url"},
 		{"blank quote", strings.Replace(claimRecheckOutputBase, "50 posts per 24 hours\"", " \"", 1), "claims[0].sources[0].quote"},
 		{"bad published", strings.Replace(claimRecheckOutputBase, `"published":"2026-10"`, `"published":"last year"`, 1), "claims[0].sources[0].published"},
@@ -55,7 +55,7 @@ func TestDecodeClaimRecheckOutputRejectsBrokenAnswers(t *testing.T) {
 	}
 
 	t.Run("second source path carries its index", func(t *testing.T) {
-		output := `{"facet":"platform","claims":[{"claim":"A","level":"must","sources":[{"url":"https://example.com/a","quote":"q"},{"url":"ftp://x.com","quote":"q"}],"applies_to":[]}]}`
+		output := `{"facet":"platform","claims":[{"fact":"A","meaning":"advice","level":"must","sources":[{"url":"https://example.com/a","quote":"q"},{"url":"ftp://x.com","quote":"q"}],"applies_to":[]}]}`
 		_, brokenPath := monitor.DecodeClaimRecheckOutput([]byte(output), researchmodels.ClaimFacetPlatform)
 		if brokenPath != "claims[0].sources[1].url" {
 			t.Errorf("expected claims[0].sources[1].url, got %q", brokenPath)
@@ -85,7 +85,7 @@ func TestClaimRecheckCandidateKeepsIdentityAndResetsVerification(t *testing.T) {
 	oldClaim.SchemaVersion = researchmodels.CurrentClaimSchemaVersion
 	oldClaim.AppliesTo = []string{"publish", "draft"}
 	answer := types.ClaimRecheckOutputClaim{
-		Claim: "  New text  ",
+		Fact: "  New text  ", Meaning: "advice",
 		Level: researchmodels.ClaimLevelMust,
 		Sources: []types.ClaimRecheckOutputSource{
 			{URL: "https://example.com/a", Quote: "quote a", Published: "2026-10", Primary: true},
@@ -99,7 +99,7 @@ func TestClaimRecheckCandidateKeepsIdentityAndResetsVerification(t *testing.T) {
 	if candidate.ID != "C7" || candidate.Facet != researchmodels.ClaimFacetPlatform || candidate.SchemaVersion != researchmodels.CurrentClaimSchemaVersion {
 		t.Errorf("identity not kept: %+v", candidate)
 	}
-	if candidate.Claim != "New text" || candidate.Level != researchmodels.ClaimLevelMust || !reflect.DeepEqual(candidate.AppliesTo, []string{"archive"}) {
+	if candidate.Fact != "New text" || candidate.Level != researchmodels.ClaimLevelMust || !reflect.DeepEqual(candidate.AppliesTo, []string{"archive"}) {
 		t.Errorf("answer fields not used: %+v", candidate)
 	}
 	if candidate.Status != researchmodels.ClaimStatusUnverified || candidate.Corroboration != 0 || candidate.Confidence != researchmodels.ClaimConfidenceLow {
@@ -127,7 +127,7 @@ func TestClaimRecheckCandidateKeepsIdentityAndResetsVerification(t *testing.T) {
 // T26 (E14): a clock in another zone still stamps today's UTC date.
 func TestClaimRecheckCandidateUsesTheUTCDate(t *testing.T) {
 	lateEvening := testutil.FixedTime.Add(15 * time.Hour) // 2026-11-29 00:00 UTC
-	answer := types.ClaimRecheckOutputClaim{Claim: "A", Level: "must", Sources: []types.ClaimRecheckOutputSource{{URL: "https://example.com/a", Quote: "q"}}}
+	answer := types.ClaimRecheckOutputClaim{Fact: "A", Meaning: "advice", Level: "must", Sources: []types.ClaimRecheckOutputSource{{URL: "https://example.com/a", Quote: "q"}}}
 	zones := []*time.Location{time.FixedZone("minus12", -12*3600), time.FixedZone("plus14", 14*3600)}
 	for _, zone := range zones {
 		candidate := monitor.NewClaimRecheckCandidate(testutil.NewTestClaim("C1", researchmodels.ClaimFacetPlatform, "must"), answer, lateEvening.In(zone))
@@ -158,8 +158,8 @@ func TestClaimValueChangedIgnoresCaseSpaceAndTrailingPeriod(t *testing.T) {
 	}
 	for _, testCase := range testCases {
 		t.Run(testCase.name, func(t *testing.T) {
-			oldClaim := researchmodels.Claim{Claim: testCase.oldText, Level: testCase.oldLevel}
-			newClaim := researchmodels.Claim{Claim: testCase.newText, Level: testCase.newLevel}
+			oldClaim := researchmodels.Claim{Fact: testCase.oldText, Level: testCase.oldLevel}
+			newClaim := researchmodels.Claim{Fact: testCase.newText, Level: testCase.newLevel}
 
 			if got := monitor.ClaimValueChanged(oldClaim, newClaim); got != testCase.wantChange {
 				t.Errorf("expected changed=%v, got %v", testCase.wantChange, got)

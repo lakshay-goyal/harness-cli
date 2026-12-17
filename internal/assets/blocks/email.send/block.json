@@ -1,0 +1,67 @@
+{
+  "block": "email.send",
+  "kind": "action",
+  "effects": "external_write",
+  "says": "Send an email through the Gmail connector.",
+  "settings": {
+    "type": "object",
+    "additionalProperties": false,
+    "required": [
+      "to",
+      "subject",
+      "body"
+    ],
+    "properties": {
+      "to": {
+        "type": "string",
+        "minLength": 1
+      },
+      "subject": {
+        "type": "string",
+        "minLength": 1
+      },
+      "body": {
+        "type": "string",
+        "minLength": 1
+      }
+    }
+  },
+  "out": {
+    "type": "object",
+    "required": [
+      "sent",
+      "to",
+      "subject"
+    ],
+    "properties": {
+      "sent": {
+        "type": "boolean"
+      },
+      "to": {
+        "type": "string"
+      },
+      "subject": {
+        "type": "string"
+      },
+      "message_id": {
+        "type": "string"
+      }
+    }
+  },
+  "example_settings": {
+    "to": "news@example.com",
+    "subject": "Daily AI news",
+    "body": "The summary."
+  },
+  "example_out": {
+    "sent": true,
+    "to": "news@example.com",
+    "subject": "Daily AI news",
+    "message_id": "m-1"
+  },
+  "writers": [
+    "node",
+    "python",
+    "n8n"
+  ]
+}

@@ -74,6 +74,8 @@ type IntakeService interface {
 	RunIntake(ctx context.Context, request requests.IntakeRequest, prompter Prompter) (*intakemodels.IntentContract, error)
 	// SignIntent checks the draft, re-runs the use policy, signs it and passes the intent_signed gate.
 	SignIntent(ctx context.Context, request requests.SignIntentRequest) (*intakemodels.IntentContract, error)
+	// DifficultySummary returns the saved difficulty with its reasons for the intake command, or "" when none is saved.
+	DifficultySummary() (string, error)
 }
 
 // FrameworkNoticeSource says whether config.json agrees with the signed framework, for `forge status` and project_status.
@@ -81,6 +83,12 @@ type FrameworkNoticeSource interface {
 	// FrameworkNotice returns one line when config.json names another framework than the signed contract, or cannot be
 	// read; it returns "" when they agree, when config.json names none, or when nothing is signed.
 	FrameworkNotice() string
+}
+
+// FrameworkStatusLineSource gives the status line "Framework   crewai = crewai, ok": the signed framework and the one
+// in config.json. It is "" when nothing is signed. `forge status` prints it.
+type FrameworkStatusLineSource interface {
+	FrameworkStatusLine() string
 }
 
 // FrameworkChangeService notices when the user edited the framework in .forge/config.json after signing.
@@ -100,22 +108,32 @@ type FrameworkChangeService interface {
 	FrameworkToSign(intent *intakemodels.IntentContract) (framework string, isFromLogin bool, err error)
 	// AnnounceFramework shows which framework the stage that just started works for.
 	AnnounceFramework()
+	// GuardFrameworkMatches is the framework check of a stage, at its start or end: the settings, the signed contract,
+	// the spec and the product itself must name one framework. Each call saves one framework_check event; a check that
+	// cannot be saved is an error. A prompter is only asked about a changed config.json.
+	GuardFrameworkMatches(ctx context.Context, prompter Prompter, stage string, moment string) error
+	// ContinueFrameworkStage checks a stage that goes on without saving a second start event: a phase that is
+	// continued is the same stage start, already recorded. A failed check still stops and is saved.
+	ContinueFrameworkStage(ctx context.Context, prompter Prompter, stage string) error
 }
 
 // IntakeDependencies groups the services and ports the intake uses (all required, none nil).
 type IntakeDependencies struct {
-	PhaseService     PhaseService         // S03
-	UsePolicyService UsePolicyService     // S24
-	RecipeService    RecipeService        // S14
-	SlotEngine       SlotEngine           // S25
-	IntentService    IntentService        // S04: GetIntent, CheckIntent, IntentHash
-	IntentRepository IntentRepository     // S04: SaveIntent
-	ProfileService   ProfileService       // S08
-	CoreAdapter      CoreAdapter          // S07
-	EventSink        EventSink            // S07 (EventLogService in production)
-	SavedAnswers     SavedAnswerService   // .forge/answers.json: answers reused by later interviews
-	Config           ProjectConfigService // .forge/config.json: login choices and answers checked before asking
-	SpecRepository   SpecRepository       // S05: only the FrameworkChangeService reads spec.yaml; nil skips that check
+	PhaseService     PhaseService                 // S03
+	UsePolicyService UsePolicyService             // S24
+	RecipeService    RecipeService                // S14
+	SlotEngine       SlotEngine                   // S25
+	IntentService    IntentService                // S04: GetIntent, CheckIntent, IntentHash
+	IntentRepository IntentRepository             // S04: SaveIntent
+	ProfileService   ProfileService               // S08
+	CoreAdapter      CoreAdapter                  // S07
+	EventSink        EventSink                    // S07 (EventLogService in production)
+	SavedAnswers     SavedAnswerService           // .forge/answers.json: answers reused by later interviews
+	Config           ProjectConfigService         // .forge/config.json: login choices and answers checked before asking
+	SpecRepository   SpecRepository               // S05: only the FrameworkChangeService reads spec.yaml; nil skips that check
+	EventRepository  EventRepository              // S07: only the FrameworkChangeService reads the saved checks, for the report
+	PythonFinder     PythonFinder                 // optional: framework fit check for CrewAI/LangGraph during intake
+	LookPath         func(string) (string, error) // optional: checks whether n8n is installed during intake
 }
 
 // IntakeSettings are plain values from wiring.

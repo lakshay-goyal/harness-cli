@@ -39,7 +39,7 @@ func (service *fakeSpecLintService) LintSpec(specPath string) (designmodels.Lint
 // lintCommandLinkWarning is the x-posting warning of spec §4: DraftPost requires only text.
 var lintCommandLinkWarning = designmodels.LintFinding{
 	RuleID: "L0-02", Severity: designmodels.LintSeverityWarning, NodeID: "publish", Path: "nodes[4].in.link",
-	Message: "input link of publish binds draft.out.link, which DraftPost does not require; publish may receive no value",
+	Message: "input link of publish binds draft.out.link, which DraftPost does not require and has no default; publish may receive no value; mark the binding optional with a trailing ? (for example draft.out.link?) or add a default",
 }
 
 // lintCommandPassingReport is a passing report with one warning and two rules.
@@ -67,7 +67,7 @@ func lintCommandFailedError() error {
 func TestLintCommandPrintsAPassingReportAndExitsZero(t *testing.T) {
 	lintService := &fakeSpecLintService{report: lintCommandPassingReport()}
 	expectedText := "Lint spec.yaml: PASS · 0 errors · 1 warning · 2 rules\n" +
-		"warning L0-02 nodes[4].in.link: input link of publish binds draft.out.link, which DraftPost does not require; publish may receive no value\n"
+		"warning L0-02 nodes[4].in.link: input link of publish binds draft.out.link, which DraftPost does not require and has no default; publish may receive no value; mark the binding optional with a trailing ? (for example draft.out.link?) or add a default\n"
 
 	firstResult := clitest.RunCommand(t, designcommands.NewLintCommand(lintService), "")
 	secondResult := clitest.RunCommand(t, designcommands.NewLintCommand(lintService), "")
@@ -92,7 +92,7 @@ func TestLintCommandWithErrorFindingsPrintsReportAndExitsSix(t *testing.T) {
 	expectedText := "Lint spec.yaml: FAIL · 2 errors · 1 warning · 2 rules\n" +
 		"error L0-01 nodes[6]: archive has no edges, so it is not connected to the workflow\n" +
 		"error L0-02 nodes[6].in.row: input row of archive binds next_post, but next_post is not upstream of archive (no edge path)\n" +
-		"warning L0-02 nodes[4].in.link: input link of publish binds draft.out.link, which DraftPost does not require; publish may receive no value\n"
+		"warning L0-02 nodes[4].in.link: input link of publish binds draft.out.link, which DraftPost does not require and has no default; publish may receive no value; mark the binding optional with a trailing ? (for example draft.out.link?) or add a default\n"
 
 	result := clitest.RunCommand(t, designcommands.NewLintCommand(lintService), "")
 
@@ -122,7 +122,7 @@ func TestLintCommandOnTheRealServicePrintsTheUnreachableReportAndExitsSix(t *tes
 	expectedText := "Lint spec.yaml: FAIL · 2 errors · 1 warning · 2 rules\n" +
 		"error L0-01 nodes[6]: archive has no edges, so it is not connected to the workflow\n" +
 		"error L0-02 nodes[6].in.row: input row of archive binds next_post, but next_post is not upstream of archive (no edge path)\n" +
-		"warning L0-02 nodes[4].in.link: input link of publish binds draft.out.link, which DraftPost does not require; publish may receive no value\n"
+		"warning L0-02 nodes[4].in.link: input link of publish binds draft.out.link, which DraftPost does not require and has no default; publish may receive no value; mark the binding optional with a trailing ? (for example draft.out.link?) or add a default\n"
 
 	result := clitest.RunCommand(t, designcommands.NewLintCommand(lintService), "")
 

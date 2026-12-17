@@ -1,0 +1,12 @@
+{
+  "schema_version": 1,
+  "name": "hello_sdk_not_installed",
+  "description": "a helper without its SDK package answers hello with unavailable code sdk_not_installed and no agent capabilities",
+  "requires_capabilities": [],
+  "sdk_unavailable": "sdk_not_installed",
+  "fake_core": {"events": [], "tool_calls": []},
+  "steps": [
+    {"from": "forge", "message": {"jsonrpc": "2.0", "id": 1, "method": "sidecar.hello", "params": {"forge_version": "dev", "protocol_version": 1}}},
+    {"from": "sidecar", "message": {"jsonrpc": "2.0", "id": 1, "result": {"protocol_version": 1, "language": "$any_string", "sdk_version": "$any_string", "capabilities": "$any_array", "unavailable": {"code": "sdk_not_installed"}}}}
+  ]
+}

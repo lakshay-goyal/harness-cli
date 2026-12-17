@@ -1,0 +1,55 @@
+{
+  "block": "list.combine",
+  "cases": [
+    {
+      "name": "combines and keeps unique links with capital letters",
+      "settings": {
+        "unique": true,
+        "key": "link"
+      },
+      "inputs": {
+        "first": [
+          {
+            "title": "A",
+            "link": "https://example.com/A"
+          }
+        ],
+        "second": [
+          {
+            "title": "A again",
+            "link": "https://example.com/A"
+          },
+          {
+            "title": "a",
+            "link": "https://example.com/a"
+          }
+        ]
+      },
+      "expect": {
+        "items": [
+          {
+            "title": "A",
+            "link": "https://example.com/A"
+          },
+          {
+            "title": "a",
+            "link": "https://example.com/a"
+          }
+        ]
+      }
+    },
+    {
+      "name": "combines empty lists",
+      "settings": {
+        "unique": false
+      },
+      "inputs": {
+        "first": [],
+        "second": []
+      },
+      "expect": {
+        "items": []
+      }
+    }
+  ]
+}

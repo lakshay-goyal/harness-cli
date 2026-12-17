@@ -31,7 +31,7 @@ func TestNextQuestionsAsksRequiredSlotsFirstByLeverage(t *testing.T) {
 
 	questions := engine.NextQuestions(engine.OpenSlots(slotEngineNewIntent(), nil), 20)
 
-	want := []string{"framework", "autonomy", "irreversible_actions", "accounts", "goal", "schedule", "outputs", "budget", "owner_timezone"}
+	want := []string{"autonomy", "accounts", "goal", "schedule", "outputs"}
 	if !reflect.DeepEqual(slotEngineQuestionIDs(questions), want) {
 		t.Errorf("ids = %v, want %v", slotEngineQuestionIDs(questions), want)
 	}
@@ -43,7 +43,7 @@ func TestNextQuestionsAsksRequiredSlotsFirstByLeverage(t *testing.T) {
 		slotEngineHandBuiltState("c_top", 6, true),
 	}
 	tieOrder := slotEngineQuestionIDs(engine.NextQuestions(handBuilt, 20))
-	wantTies := []string{"c_top", "a_tie", "b_tie", "optional_high"}
+	wantTies := []string{"c_top", "a_tie", "b_tie"}
 	if !reflect.DeepEqual(tieOrder, wantTies) {
 		t.Errorf("tie order = %v, want %v", tieOrder, wantTies)
 	}
@@ -63,7 +63,7 @@ func TestNextQuestionsNeverReturnsMoreThanTheBudget(t *testing.T) {
 		{"negative", states, -1, 0},
 		{"one", states, 1, 1},
 		{"three", states, 3, 3},
-		{"twenty with 12 open", states, 20, 9},
+		{"twenty with 12 open", states, 20, 5},
 		{"nil states", nil, 5, 0},
 		{"empty states", []intakemodels.SlotState{}, 5, 0},
 	}
@@ -74,8 +74,8 @@ func TestNextQuestionsNeverReturnsMoreThanTheBudget(t *testing.T) {
 			}
 		})
 	}
-	if intake.RoundOneQuestionBudget != 9 {
-		t.Errorf("RoundOneQuestionBudget = %d, want 9", intake.RoundOneQuestionBudget)
+	if intake.RoundOneQuestionBudget != 5 {
+		t.Errorf("RoundOneQuestionBudget = %d, want 5", intake.RoundOneQuestionBudget)
 	}
 }
 
@@ -115,23 +115,15 @@ func TestNextQuestionsBuildsTypedQuestionsFromSlots(t *testing.T) {
 		Options: []sharedmodels.QuestionOption{{Value: "L0", Label: "L0"}, {Value: "L1", Label: "L1"}, {Value: "L2", Label: "L2"}, {Value: "L3", Label: "L3"}},
 		Default: "L1", Recommended: "L1", Why: "Forge needs this before it can design the workflow.",
 	}
-	wantFramework := sharedmodels.Question{
-		ID: "framework", Slot: "framework", Text: slotEngineFindState(t, states, "framework").Slot.Question, Kind: "single_choice",
-		Options: []sharedmodels.QuestionOption{{Value: "typescript", Label: "typescript"}, {Value: "python", Label: "python"}, {Value: "n8n", Label: "n8n"},
-			{Value: "crewai", Label: "crewai"}, {Value: "langgraph", Label: "langgraph"}, {Value: "agent-sdk", Label: "agent-sdk"}},
-		Default: "typescript", Recommended: "typescript", Why: "Forge needs this before it can design the workflow.",
+	if !reflect.DeepEqual(questions[0], wantAutonomy) {
+		t.Errorf("autonomy question = %+v\nwant %+v", questions[0], wantAutonomy)
 	}
-	if !reflect.DeepEqual(questions[0], wantFramework) {
-		t.Errorf("framework question = %+v\nwant %+v", questions[0], wantFramework)
-	}
-	if !reflect.DeepEqual(questions[1], wantAutonomy) {
-		t.Errorf("autonomy question = %+v\nwant %+v", questions[1], wantAutonomy)
-	}
-	accounts := questions[3]
+	accounts := questions[1]
 	if accounts.ID != "accounts" || accounts.Kind != "free_text" || len(accounts.Options) != 0 || accounts.Default != "" {
 		t.Errorf("accounts question = %+v", accounts)
 	}
-	optionalQuestions := engine.NextQuestions([]intakemodels.SlotState{slotEngineFindState(t, states, "inputs")}, 5)
+	optionalState := intakemodels.SlotState{Slot: intakemodels.RecipeSlot{ID: "option_note", Question: "Note?", Default: "none"}, Confidence: intakemodels.SlotConfidenceLow}
+	optionalQuestions := engine.NextQuestions([]intakemodels.SlotState{optionalState}, 5)
 	if optionalQuestions[0].Why != "Optional. Choose the default to skip it." || optionalQuestions[0].Recommended != "none" {
 		t.Errorf("optional question = %+v", optionalQuestions[0])
 	}

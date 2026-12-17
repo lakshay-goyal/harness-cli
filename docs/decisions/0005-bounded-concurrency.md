@@ -101,3 +101,12 @@ No lock is held while waiting. Ratified by coordinator decision 2026-12-17 (D103
   internal command use it to print a heartbeat after 15 silent seconds.
 - `agentcommands.printObserver` owns one `sync.Mutex`, so a heartbeat printed by the ticker and a streamed line
   printed by the turn are never written out of order.
+
+## Amendment 2026-12-17 (feature 012, slice 13: judge calls pulse while waiting)
+
+`quoteVerifierService.callJudge` may start one goroutine per active judge call, with one buffered result channel.
+The number of active calls is bounded to 3 by `shared.RunBounded` (`quoteCheckWorkerLimit`). The waiting worker
+(itself a `RunBounded` task) selects on the result channel, the context, and a ticker that sends a progress event
+every 10 seconds (under the 15-second silence limit). The goroutine is cancelled through the context. A judge
+that ignores its context can leave at most three goroutines waiting until the process ends; the check still ends
+at the context limit. No other goroutines or channels are added.
