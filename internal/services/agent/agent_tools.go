@@ -10,6 +10,7 @@ import (
 	"path/filepath"
 	"strings"
 
+	"harness_cli/internal/adapters/prompteradapters"
 	"harness_cli/internal/apperrors/agenterrors"
 	"harness_cli/internal/apperrors/researcherrors"
 	"harness_cli/internal/apperrors/sharederrors"
@@ -241,13 +242,19 @@ func (toolbox *Toolbox) signIntent(ctx context.Context, _ json.RawMessage, promp
 	if err != nil {
 		return nil, err
 	}
-	if number, isChange := intake.ParseUseDifficulty(answer.Values); isChange {
-		if toolbox.dependencies.PhaseService != nil {
-			if err := intake.SetUserDifficulty(toolbox.dependencies.PhaseService, number); err != nil {
-				return nil, err
+	if prompteradapters.AsksPerson(prompter) {
+		if number, isChange := intake.ParseUseDifficulty(answer.Values); isChange {
+			if toolbox.dependencies.PhaseService != nil {
+				if err := intake.SetUserDifficulty(toolbox.dependencies.PhaseService, number); err != nil {
+					return nil, err
+				}
 			}
+			// The yes covers the framework the question named, and only that one (D89, F1).
+			signRequest.ConfirmedFramework = shownFramework
+			return toolbox.dependencies.IntakeService.SignIntent(ctx, signRequest)
 		}
-	} else if len(answer.Values) == 0 || answer.Values[0] != sharedmodels.ConfirmAnswerYes {
+	}
+	if len(answer.Values) == 0 || answer.Values[0] != sharedmodels.ConfirmAnswerYes {
 		return "the user did not sign the intent; ask what they want to change", nil
 	}
 	// The yes covers the framework the question named, and only that one (D89, F1).

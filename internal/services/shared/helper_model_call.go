@@ -9,6 +9,7 @@ import (
 
 	"harness_cli/internal/adapters/coreadapters"
 	"harness_cli/internal/adapters/eventadapters"
+	"harness_cli/internal/adapters/openrouteradapters"
 	"harness_cli/internal/types"
 )
 
@@ -80,37 +81,23 @@ func savedThinkingFallback(phaseService types.PhaseService, model string) string
 	return strings.TrimSpace(state.ThinkingFallbacks[model])
 }
 
-// saveThinkingFallback saves the model's fallback under the state lock and logs it once, when it is new.
+// saveThinkingFallback saves the model's fallback in one checked change and logs it once, when it changed.
 func saveThinkingFallback(phaseService types.PhaseService, logger *slog.Logger, model string, level string) {
-	alreadySaved := savedThinkingFallback(phaseService, model) == level
-	if err := phaseService.SetThinkingFallback(model, level); err != nil {
+	changed, err := phaseService.RecordThinkingFallback(model, level)
+	if err != nil {
 		if logger != nil {
 			logger.Warn("saving the thinking fallback failed", "model", model, "error", err)
 		}
 		return
 	}
-	if !alreadySaved && logger != nil {
+	if changed && logger != nil {
 		logger.Info("thinking level fallback saved", "model", model, "level", level)
 	}
 }
 
 // isThinkingLevelRefusal reports whether a model error is a refusal of the thinking option rather than a network failure.
 func isThinkingLevelRefusal(err error) bool {
-	if err == nil {
-		return false
-	}
-	lower := strings.ToLower(err.Error())
-	for _, word := range []string{"thinking", "reasoning", "effort"} {
-		if !strings.Contains(lower, word) {
-			continue
-		}
-		for _, marker := range []string{"not support", "unsupported", "invalid", "refus", "400", "none", "disabled", "off"} {
-			if strings.Contains(lower, marker) {
-				return true
-			}
-		}
-	}
-	return false
+	return openrouteradapters.IsThinkingLevelRefusal(err)
 }
 
 // helperCallProblem returns why a helper call did not work, or nil when it did.

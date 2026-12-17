@@ -75,9 +75,31 @@ func (service *lockedPhaseService) SetDifficulty(score sharedmodels.ComplexitySc
 	return service.change(func() error { return service.PhaseService.SetDifficulty(score) })
 }
 
+// SetUserDifficulty reads the saved reasons and writes the user's number in one locked change.
+func (service *lockedPhaseService) SetUserDifficulty(number int) (sharedmodels.ComplexityScore, error) {
+	var score sharedmodels.ComplexityScore
+	err := service.change(func() error {
+		var changeError error
+		score, changeError = service.PhaseService.SetUserDifficulty(number)
+		return changeError
+	})
+	return score, err
+}
+
 // SetThinkingFallback saves the per-model fallback under the lock.
 func (service *lockedPhaseService) SetThinkingFallback(model string, level string) error {
 	return service.change(func() error { return service.PhaseService.SetThinkingFallback(model, level) })
+}
+
+// RecordThinkingFallback checks and saves the per-model fallback in one locked change.
+func (service *lockedPhaseService) RecordThinkingFallback(model string, level string) (bool, error) {
+	changed := false
+	err := service.change(func() error {
+		var changeError error
+		changed, changeError = service.PhaseService.RecordThinkingFallback(model, level)
+		return changeError
+	})
+	return changed, err
 }
 
 // change saves the waiting counts and then runs the change, both under the lock.

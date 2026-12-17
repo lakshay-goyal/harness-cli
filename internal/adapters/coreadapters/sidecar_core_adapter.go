@@ -435,11 +435,18 @@ func toAgentRunResult(wireResult agentRunWireResult, requestModel string, resume
 	usage := eventadapters.UsageWithModel(usageWithForgeModel(wireResult.Usage, requestModel), requestModel)
 	if resumeSessionID == "" && len(usage.SessionModels) > 0 {
 		thinkingTokens := 0
+		allKnown := true
 		for _, sessionModel := range usage.SessionModels {
+			if !sessionModel.ThinkingTokensKnown {
+				allKnown = false
+				break
+			}
 			thinkingTokens += sessionModel.ThinkingTokens
 		}
-		usage.ThinkingTokens = thinkingTokens
-		usage.ThinkingTokensKnown = true
+		if allKnown {
+			usage.ThinkingTokens = thinkingTokens
+			usage.ThinkingTokensKnown = true
+		}
 	}
 	return types.AgentRunResult{
 		SessionID:            wireResult.SessionID,

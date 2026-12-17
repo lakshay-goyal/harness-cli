@@ -14,7 +14,7 @@ import (
 )
 
 // intakeTaskCard builds the task card of one intake model call from the draft and its answers.
-func (service *intakeService) intakeTaskCard(intent *intakemodels.IntentContract, task string, notPart string, open string, returnText string, progress *intakeProgress) string {
+func (service *intakeService) intakeTaskCard(intent *intakemodels.IntentContract, task string, notPart string, open string, returnText string) string {
 	return shared.BuildTaskCardForIntent(task, service.frameworkForIntake(intent), intent, notPart, open, returnText)
 }
 
@@ -33,7 +33,7 @@ func (service *intakeService) frameworkForIntake(intent *intakemodels.IntentCont
 }
 
 // saveProvisionalComplexity saves a Go-only score after the prompt, before any answers exist. It makes no model call.
-func (service *intakeService) saveProvisionalComplexity(intent *intakemodels.IntentContract, progress *intakeProgress) error {
+func (service *intakeService) saveProvisionalComplexity() error {
 	facts := UnknownComplexityFacts()
 	facts.OwnLogic = ComplexityFact{Value: ComplexityFactUnknown}
 	facts.UnclearWishes = ComplexityFact{Value: "none"}
@@ -54,7 +54,10 @@ func (service *intakeService) updateComplexity(ctx context.Context, intent *inta
 		requestText = intent.Goal
 	}
 	answers := complexityAnswerTexts(intent)
-	facts := service.fillComplexityFacts(ctx, intent, requestText, answers, progress)
+	facts, err := service.fillComplexityFacts(ctx, intent, requestText, answers, progress)
+	if err != nil {
+		return err
+	}
 	// Go, not the model, counts own logic (unknown until slice 16 brings the block list) and unclear wishes.
 	facts.OwnLogic = ComplexityFact{Value: ComplexityFactUnknown}
 	if progress != nil && progress.askedAnyQuestion {
@@ -86,52 +89,21 @@ func complexityAnswerTexts(intent *intakemodels.IntentContract) []string {
 	return answers
 }
 
-// fillComplexityFacts asks the interviewer model once for the facts form with thinking level off. Any failure
-// returns every fact unknown.
-func (service *intakeService) fillComplexityFacts(ctx context.Context, intent *intakemodels.IntentContract, requestText string, answers []string, progress *intakeProgress) ComplexityFacts {
+// fillComplexityFacts asks the interviewer model once for the facts form with thinking level off, through the
+// shared interviewer call path. Cancellation is returned; any other failed call returns every fact unknown.
+func (service *intakeService) fillComplexityFacts(ctx context.Context, intent *intakemodels.IntentContract, requestText string, answers []string, progress *intakeProgress) (ComplexityFacts, error) {
 	unknown := UnknownComplexityFacts()
-	profile, err := service.dependencies.ProfileService.GetProfile(sharedmodels.ProfileInterviewer)
-	if err != nil {
-		service.warnInterviewerCallSkipped("complexity_facts", intakeSkipCoreError)
-		return unknown
-	}
-	if profile.TokenBudget <= 0 {
-		service.warnInterviewerCallSkipped("complexity_facts", intakeSkipTokenBudgetSpent)
-		return unknown
-	}
-	systemPrompt, err := service.dependencies.ProfileService.GetSystemPrompt(*profile)
-	if err != nil {
-		service.warnInterviewerCallSkipped("complexity_facts", intakeSkipCoreError)
-		return unknown
-	}
-	runIdentifier, err := NewIntakeRunID(service.currentTime())
-	if err != nil {
-		return unknown
-	}
-	card := service.intakeTaskCard(intent, "complexity_facts: fill the facts form from the request and answers", "guessing a difficulty number or inventing facts", "a fact whose quote is not in the request or an answer", "JSON with the facts form", progress)
+	card := service.intakeTaskCard(intent, "complexity_facts: fill the facts form from the request and answers", "guessing a difficulty number or inventing facts", "a fact whose quote is not in the request or an answer", "JSON with the facts form")
 	prompt := buildComplexityPrompt(card, requestText, answers)
-	request := types.AgentRunRequest{
-		RunID:            runIdentifier,
-		ProfileName:      sharedmodels.ProfileInterviewer,
-		SystemPrompt:     systemPrompt,
-		Prompt:           prompt,
-		Model:            profile.Model,
-		AllowedTools:     []string{},
-		WriteAllowlist:   []string{},
-		MaxTurns:         profile.MaxTurns,
-		TokenBudget:      profile.TokenBudget,
-		OutputSchemaJSON: json.RawMessage(ComplexityFormSchemaJSON),
-		WorkingDirectory: service.settings.WorkingDirectory,
+	output, isUsable, err := service.runInterviewerModelCall(ctx, "complexity_facts", prompt,
+		[]byte(ComplexityFormSchemaJSON), types.ModelRoleComplexity, false, progress)
+	if err != nil {
+		return unknown, err
 	}
-	callContext, cancelCall := context.WithTimeout(ctx, service.interviewerCallTimeout())
-	defer cancelCall()
-	result, runError := shared.RunModelCall(callContext, service.dependencies.CoreAdapter, request, types.ModelRoleComplexity,
-		shared.ThinkingTaskForm, service.dependencies.EventSink, service.currentTime, service.dependencies.PhaseService, service.logger)
-	if runError != nil || result.StopReason != "completed" || len(result.StructuredOutputJSON) == 0 {
-		service.warnInterviewerCallSkipped("complexity_facts", intakeCallFailureReason(result, runError))
-		return unknown
+	if !isUsable {
+		return unknown, nil
 	}
-	return ParseComplexityForm(result.StructuredOutputJSON, requestText, answers)
+	return ParseComplexityForm(output, requestText, answers), nil
 }
 
 // buildComplexityPrompt writes the facts form prompt: card, instructions, the request and answers as data, the table.
@@ -155,34 +127,13 @@ func buildComplexityPrompt(card string, requestText string, answers []string) st
 	return shared.PrependTaskCard(card, builder.String())
 }
 
-// userDifficultyScore returns the saved score with the user's number, keeping the reasons when there are any.
-func userDifficultyScore(existing *sharedmodels.ComplexityScore, number int) sharedmodels.ComplexityScore {
-	if number < 1 || number > 5 {
-		number = 3
-	}
-	if existing != nil {
-		score := *existing
-		score.Number = number
-		score.SetBy = sharedmodels.ComplexitySetByUser
-		return score
-	}
-	return sharedmodels.ComplexityScore{Number: number, Points: 0, Reasons: []sharedmodels.ComplexityReason{}, SetBy: sharedmodels.ComplexitySetByUser}
-}
-
 // SetUserDifficulty saves a number the user chose, for /difficulty or "use 4" at the signing question.
 func SetUserDifficulty(phaseService types.PhaseService, number int) error {
 	if number < 1 || number > 5 {
 		return sharederrors.NewErrInvalidInput("difficulty", "must be from 1 to 5")
 	}
-	state, err := phaseService.CurrentState()
-	if err != nil {
-		return err
-	}
-	var existing *sharedmodels.ComplexityScore
-	if state != nil {
-		existing = state.Difficulty
-	}
-	return phaseService.SetDifficulty(userDifficultyScore(existing, number))
+	_, err := phaseService.SetUserDifficulty(number)
+	return err
 }
 
 // FormatComplexity shows the number, its reasons and which thinking level it gives, before signing.

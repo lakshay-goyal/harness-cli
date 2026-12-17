@@ -408,13 +408,15 @@ func (service *pipelineService) askToSignIntent(intent *intakemodels.IntentContr
 	if err != nil {
 		return "", false, err
 	}
-	if number, isChange := intake.ParseUseDifficulty(answer.Values); isChange {
-		if service.dependencies.PhaseService != nil {
-			if err := intake.SetUserDifficulty(service.dependencies.PhaseService, number); err != nil {
-				return "", false, err
+	if prompteradapters.AsksPerson(prompter) {
+		if number, isChange := intake.ParseUseDifficulty(answer.Values); isChange {
+			if service.dependencies.PhaseService != nil {
+				if err := intake.SetUserDifficulty(service.dependencies.PhaseService, number); err != nil {
+					return "", false, err
+				}
 			}
+			return framework, true, nil
 		}
-		return framework, true, nil
 	}
 	return framework, pipelineSignAnswerIsYes(answer), nil
 }

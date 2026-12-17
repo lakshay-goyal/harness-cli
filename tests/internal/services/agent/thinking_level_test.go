@@ -7,6 +7,7 @@ import (
 	"path/filepath"
 	"strings"
 	"testing"
+	"time"
 
 	"harness_cli/internal/adapters/openrouteradapters"
 	"harness_cli/internal/models/sharedmodels"
@@ -173,5 +174,48 @@ func TestExplicitEffortOverrideSurvivesDifficultyChange(t *testing.T) {
 
 	if len(chatClient.Requests) != 1 || chatClient.Requests[0].ReasoningEffort != "high" || session.ReasoningEffort != "high" {
 		t.Errorf("request/session effort = %+v/%q, want the /effort override high", chatClient.Requests, session.ReasoningEffort)
+	}
+}
+
+// S09 T1: whenever reasoning streamed, thinking_ms is measured, including a measured 0, and stops at the first answer delta.
+func TestChatModelCallRecordsThinkingDurationIncludingZero(t *testing.T) {
+	incrementingClock := func() func() time.Time {
+		current := testutil.FixedTime
+		return func() time.Time {
+			value := current
+			current = current.Add(100 * time.Millisecond)
+			return value
+		}
+	}
+	testCases := []struct {
+		name   string
+		deltas []types.ChatDelta
+		clock  func() time.Time
+		wantMS any
+	}{
+		{"one reasoning delta ends at the call end", []types.ChatDelta{{ReasoningText: "plan"}}, incrementingClock(), float64(100)},
+		{"content delta ends reasoning", []types.ChatDelta{{ReasoningText: "plan"}, {ContentText: "answer"}}, incrementingClock(), float64(100)},
+		{"same timestamp is a measured zero", []types.ChatDelta{{ReasoningText: "plan"}}, testutil.FixedClock(), float64(0)},
+	}
+	for _, testCase := range testCases {
+		t.Run(testCase.name, func(t *testing.T) {
+			chatClient := &testutil.FakeChatClient{Script: []testutil.ScriptedChatCall{{
+				Deltas: testCase.deltas, Response: testutil.AssistantText("ok"),
+			}}}
+			sink := &testutil.RecordingEventSink{}
+			toolbox := agent.NewToolbox(types.ToolboxDependencies{Logger: testutil.DiscardLogger()}, types.ToolboxSettings{ProjectDirectory: t.TempDir()})
+			service := agent.NewAgentService(types.AgentDependencies{
+				ChatClient: chatClient, Tools: toolbox, Logger: testutil.DiscardLogger(), CurrentTime: testCase.clock,
+				EventSink: sink, EventRunID: func() string { return "run-chat" },
+			})
+			session := service.NewSession("m")
+			if err := service.RunTurn(context.Background(), session, "hi", &testutil.FakeQuestionPrompter{}, &recordingObserver{}); err != nil {
+				t.Fatalf("RunTurn: %v", err)
+			}
+			calls, _ := testutil.SplitModelCalls(t, sink.Events)
+			if len(calls) != 1 || calls[0].ThinkingMS != testCase.wantMS {
+				t.Fatalf("model calls = %+v, want thinking_ms %v", calls, testCase.wantMS)
+			}
+		})
 	}
 }

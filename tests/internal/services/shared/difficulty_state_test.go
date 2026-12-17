@@ -2,6 +2,7 @@ package shared_test
 
 import (
 	"encoding/json"
+	"sync"
 	"testing"
 
 	"harness_cli/internal/models/sharedmodels"
@@ -70,5 +71,36 @@ func TestTwoProcessHandlesKeepTheDifficulty(t *testing.T) {
 	raw, _ := json.Marshal(state.Difficulty)
 	if string(raw) == "" {
 		t.Errorf("difficulty must marshal")
+	}
+}
+
+// F7: the user's difficulty read-and-write is one locked change, preserving reasons under parallel callers.
+func TestSetUserDifficultyKeepsReasonsInOneLockedChange(t *testing.T) {
+	phaseService, _ := newSharedTestPhaseService(t)
+	reasons := []sharedmodels.ComplexityReason{{Fact: "steps", Value: "10 or more", Points: 2, Quote: "three"}}
+	if err := phaseService.SetDifficulty(sharedmodels.ComplexityScore{Number: 2, Points: 5, Reasons: reasons, SetBy: sharedmodels.ComplexitySetByForge}); err != nil {
+		t.Fatalf("SetDifficulty: %v", err)
+	}
+	var workers sync.WaitGroup
+	for index := 0; index < 20; index++ {
+		workers.Add(1)
+		go func(number int) {
+			defer workers.Done()
+			if _, err := phaseService.SetUserDifficulty(number); err != nil {
+				t.Errorf("SetUserDifficulty(%d): %v", number, err)
+			}
+		}(index%5 + 1)
+	}
+	workers.Wait()
+	state, err := phaseService.CurrentState()
+	if err != nil || state == nil || state.Difficulty == nil {
+		t.Fatalf("CurrentState: %+v, %v", state, err)
+	}
+	if state.Difficulty.SetBy != sharedmodels.ComplexitySetByUser || state.Difficulty.Points != 5 ||
+		len(state.Difficulty.Reasons) != 1 || state.Difficulty.Reasons[0] != reasons[0] {
+		t.Errorf("difficulty reasons were lost: %+v", state.Difficulty)
+	}
+	if state.Difficulty.Number < 1 || state.Difficulty.Number > 5 {
+		t.Errorf("difficulty number = %d, want 1..5", state.Difficulty.Number)
 	}
 }

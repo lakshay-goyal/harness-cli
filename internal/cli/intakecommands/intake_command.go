@@ -53,10 +53,12 @@ func NewIntakeCommand(intakeService types.IntakeService) *cobra.Command {
 
 			// 5. Map to a DTO and print, then the difficulty number with its reasons before signing.
 			printIntakeResult(command.OutOrStdout(), intakemappers.ToIntakeResultDTO(intent))
-			if describer, ok := intakeService.(interface{ DifficultySummary() (string, error) }); ok {
-				if summary, summaryError := describer.DifficultySummary(); summaryError == nil && summary != "" {
-					fmt.Fprintln(command.OutOrStdout(), summary)
-				}
+			summary, err := intakeService.DifficultySummary()
+			if err != nil {
+				return err
+			}
+			if summaryDTO := intakemappers.ToDifficultySummaryDTO(summary); summaryDTO.Summary != "" {
+				fmt.Fprintln(command.OutOrStdout(), summaryDTO.Summary)
 			}
 			return nil
 		},
