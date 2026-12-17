@@ -133,12 +133,12 @@ func TestPhaseStartsAgainAfterACancelledRun(t *testing.T) {
 	_ = decorated.StartPhase(sharedmodels.PhaseBuild)
 	_ = decorated.CompletePhase(sharedmodels.PhaseBuild)
 
-	types := []string{}
+	eventTypes := []string{}
 	for _, event := range sink.Events {
-		types = append(types, event.Type)
+		eventTypes = append(eventTypes, event.Type)
 	}
-	if len(types) != 4 || types[2] != eventadapters.EventTypePhaseStarted || phaseFinishedOf(t, sink.Events[3]).Result != eventadapters.PhaseResultPassed {
-		t.Errorf("expected started, cancelled, started, passed, got %v", types)
+	if len(eventTypes) != 4 || eventTypes[2] != eventadapters.EventTypePhaseStarted || phaseFinishedOf(t, sink.Events[3]).Result != eventadapters.PhaseResultPassed {
+		t.Errorf("expected started, cancelled, started, passed, got %v", eventTypes)
 	}
 }
 
