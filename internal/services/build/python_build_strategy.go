@@ -7,6 +7,7 @@ import (
 	"io/fs"
 	"path/filepath"
 	"strings"
+	"time"
 
 	compiletarget "harness_cli/compile-target"
 	"harness_cli/compile-target/definitions"
@@ -26,6 +27,7 @@ const (
 	pythonTestNodeFlag     = "--test-node"
 	pythonTestRunnerStep   = "run the Python node tests"
 	pythonTestFailedAssert = "python shared cases"
+	pythonBuildRunTimeout  = 5 * time.Minute
 )
 
 // pythonBuildStrategy builds plain Python directly with the Python target and the builder.
@@ -44,13 +46,22 @@ func (strategy *pythonBuildStrategy) Build(ctx context.Context, publicRun *types
 	service := strategy.service
 	run := service.buildRunOf(publicRun)
 	framework := publicRun.Framework
-	// 1. Check the framework and that a Python fits before spending anything.
+	// 1. Check the framework, that the profile allows every Python body path, and that a Python fits before spending.
 	if err := service.exportService.CheckFrameworkCanExport(run.spec, run.intent); err != nil {
+		return buildmodels.BuildResult{}, err
+	}
+	writer := newPythonBodyWriter(service.projectFileStore, run.profile.WriteAllowlist, framework)
+	if err := guardBuilderMayWriteEveryBody(writer, run.spec); err != nil {
 		return buildmodels.BuildResult{}, err
 	}
 	if err := PrepareEnvironmentOfIntent(ctx, service.environmentService, run.intent, nil); err != nil {
 		return buildmodels.BuildResult{}, buildCancelledWhenContextEnded(ctx, err)
 	}
+	pythonProgram, err := service.pythonProgramFor(ctx, framework)
+	if err != nil {
+		return buildmodels.BuildResult{}, buildCancelledWhenContextEnded(ctx, err)
+	}
+	run.productPythonProgram = pythonProgram
 	// 2. Compile blocks directly for Python into exports/python (templates, runtime and body/prompt stubs).
 	compileResult, err := service.compileService.Compile(ctx, framework, buildCompileDefaultFolder)
 	if err != nil {
@@ -66,7 +77,7 @@ func (strategy *pythonBuildStrategy) Build(ctx context.Context, publicRun *types
 		return result, err
 	}
 	// 4. The builder writes every remaining part directly in Python, and each part is tested at once.
-	if err := service.buildEveryPythonNode(ctx, run, &result, framework); err != nil {
+	if err := service.buildEveryPythonNode(ctx, run, &result, framework, writer); err != nil {
 		return result, err
 	}
 	// 5. Run the whole workflow again with the real parts in place, then compile again for the load check.
@@ -90,8 +101,7 @@ func (strategy *pythonBuildStrategy) Build(ctx context.Context, publicRun *types
 }
 
 // buildEveryPythonNode builds and tests each body node in spec order and stops at the first failure.
-func (service *buildService) buildEveryPythonNode(ctx context.Context, run *buildRun, result *buildmodels.BuildResult, framework string) error {
-	writer := newPythonBodyWriter(service.projectFileStore, run.profile.WriteAllowlist, framework)
+func (service *buildService) buildEveryPythonNode(ctx context.Context, run *buildRun, result *buildmodels.BuildResult, framework string, writer *pythonBodyWriter) error {
 	for index, node := range run.spec.Nodes {
 		if ctx.Err() != nil {
 			return builderrors.NewErrBuildCancelled(ctx.Err())
@@ -109,25 +119,37 @@ func (service *buildService) buildEveryPythonNode(ctx context.Context, run *buil
 	return nil
 }
 
-// buildOnePythonNode builds or reuses one Python body, then runs its shared cases.
+// buildOnePythonNode builds or reuses one Python body, then runs its shared cases. A marked body whose shared
+// cases fail is rebuilt with those failures quoted in the builder prompt.
 func (service *buildService) buildOnePythonNode(ctx context.Context, run *buildRun, writer *pythonBodyWriter, framework string, node designmodels.SpecNode, record *buildmodels.NodeBuildRecord) error {
 	currentBody, marked, err := writer.CurrentBody(node.ID, run.specHash)
 	if err != nil {
 		return err
 	}
 	if marked {
-		record.Action = buildmodels.NodeBuildReused
-	} else {
-		if err := service.writePythonBodyFromBuilder(ctx, run, writer, framework, node, currentBody, record); err != nil {
+		failures, testError := service.runPythonNodeCases(ctx, framework, run.productPythonProgram, node, record)
+		if testError != nil {
+			return testError
+		}
+		if len(failures) == 0 {
+			record.Action = buildmodels.NodeBuildReused
+			return nil
+		}
+		if err := service.writePythonBodyFromBuilder(ctx, run, writer, framework, node, currentBody, failures, record); err != nil {
 			return err
 		}
-		record.Action = buildmodels.NodeBuildBuilt
+		record.Action = buildmodels.NodeBuildRebuilt
+		return service.testPythonNode(ctx, framework, run.productPythonProgram, node, record)
 	}
-	return service.testPythonNode(ctx, framework, node, record)
+	if err := service.writePythonBodyFromBuilder(ctx, run, writer, framework, node, currentBody, nil, record); err != nil {
+		return err
+	}
+	record.Action = buildmodels.NodeBuildBuilt
+	return service.testPythonNode(ctx, framework, run.productPythonProgram, node, record)
 }
 
 // writePythonBodyFromBuilder asks the builder for one Python body and retries once with the answer problem.
-func (service *buildService) writePythonBodyFromBuilder(ctx context.Context, run *buildRun, writer *pythonBodyWriter, framework string, node designmodels.SpecNode, currentBody string, record *buildmodels.NodeBuildRecord) error {
+func (service *buildService) writePythonBodyFromBuilder(ctx context.Context, run *buildRun, writer *pythonBodyWriter, framework string, node designmodels.SpecNode, currentBody string, earlierFailures []sharedmodels.CheckFailure, record *buildmodels.NodeBuildRecord) error {
 	currentPrompt, err := writer.CurrentPrompt(node.ID)
 	if err != nil {
 		return err
@@ -136,7 +158,7 @@ func (service *buildService) writePythonBodyFromBuilder(ctx context.Context, run
 	if err != nil {
 		return err
 	}
-	promptInput := types.NodePromptInput{Node: node, Spec: run.spec, Intent: run.intent, CurrentBody: currentBody, CurrentPrompt: currentPrompt}
+	promptInput := types.NodePromptInput{Node: node, Spec: run.spec, Intent: run.intent, CurrentBody: currentBody, CurrentPrompt: currentPrompt, EarlierFailures: earlierFailures}
 	output, problem, err := service.runPythonBuilderOnce(ctx, run, framework, promptInput, allowedPaths, record)
 	if err == nil && problem != "" {
 		promptInput.AnswerProblem = problem
@@ -194,22 +216,35 @@ func pythonBuilderSystemPrompt(systemPrompt string) string {
 }
 
 // testPythonNode runs the node's shared cases through the Python product's main.py --test-node.
-func (service *buildService) testPythonNode(ctx context.Context, framework string, node designmodels.SpecNode, record *buildmodels.NodeBuildRecord) error {
+func (service *buildService) testPythonNode(ctx context.Context, framework string, pythonProgram string, node designmodels.SpecNode, record *buildmodels.NodeBuildRecord) error {
+	failures, err := service.runPythonNodeCases(ctx, framework, pythonProgram, node, record)
+	if err != nil || len(failures) == 0 {
+		return err
+	}
+	return builderrors.NewErrBuildNodeFailed(node.ID, failures[0].Assertion, failures[0].Message)
+}
+
+// runPythonNodeCases runs one node's shared cases and returns its failures; error is only infra or cancel.
+func (service *buildService) runPythonNodeCases(ctx context.Context, framework string, pythonProgram string, node designmodels.SpecNode, record *buildmodels.NodeBuildRecord) ([]sharedmodels.CheckFailure, error) {
 	if service.pythonRunner == nil {
 		record.L1Status = sharedmodels.CheckStatusPass
-		return nil
+		record.Failures = nil
+		return nil, nil
 	}
 	productDirectory := filepath.Join(service.settings.ProjectDirectory, filepath.FromSlash(compiletarget.ExportDirectoryOf(framework)))
 	result, err := service.pythonRunner.Run(ctx, types.NodeRunRequest{
-		Directory: productDirectory,
-		Arguments: []string{pythonEntryFile, pythonTestNodeFlag, node.ID},
+		Program:     pythonProgram,
+		Directory:   productDirectory,
+		Arguments:   []string{pythonEntryFile, pythonTestNodeFlag, node.ID},
+		Environment: service.pythonBuildEnvironment(),
+		Timeout:     pythonBuildRunTimeout,
 	})
 	if err != nil {
 		if ctx.Err() != nil {
-			return builderrors.NewErrBuildCancelled(ctx.Err())
+			return nil, builderrors.NewErrBuildCancelled(ctx.Err())
 		}
 		record.L1Status = sharedmodels.CheckStatusErrorInfra
-		return builderrors.NewErrBuildInfrastructure(node.ID, "python did not start: "+err.Error())
+		return nil, builderrors.NewErrBuildInfrastructure(node.ID, "python did not start: "+err.Error())
 	}
 	if result.ExitCode != 0 {
 		record.L1Status = sharedmodels.CheckStatusFail
@@ -218,10 +253,37 @@ func (service *buildService) testPythonNode(ctx context.Context, framework strin
 			message = "python exited with code " + fmt.Sprint(result.ExitCode)
 		}
 		record.Failures = []sharedmodels.CheckFailure{{Assertion: pythonTestFailedAssert, Message: message, NodeID: node.ID}}
-		return builderrors.NewErrBuildNodeFailed(node.ID, pythonTestFailedAssert, message)
+		return record.Failures, nil
 	}
 	record.L1Status = sharedmodels.CheckStatusPass
-	return nil
+	record.Failures = nil
+	return nil, nil
+}
+
+// pythonProgramFor resolves the ready product Python through the one environment check; "" keeps the configured one.
+func (service *buildService) pythonProgramFor(ctx context.Context, framework string) (string, error) {
+	if service.environmentService == nil {
+		return "", nil
+	}
+	environment, err := service.environmentService.CheckProductEnvironment(ctx, types.ProductEnvironmentRequest{Framework: framework})
+	if err != nil {
+		return "", err
+	}
+	if environment.Status == types.ProductEnvironmentReady && environment.PythonPath != "" {
+		return environment.PythonPath, nil
+	}
+	return "", nil
+}
+
+// pythonBuildEnvironment is the scrubbed environment of a Python product run: no secrets, no PYTHONPATH and no .pyc.
+func (service *buildService) pythonBuildEnvironment() []string {
+	environment := compiletarget.WithoutForeignPythonVariables(service.settings.PythonCheckEnvironment)
+	for _, entry := range environment {
+		if strings.HasPrefix(entry, "PYTHONDONTWRITEBYTECODE=") {
+			return environment
+		}
+	}
+	return append(environment, "PYTHONDONTWRITEBYTECODE=1")
 }
 
 // writePythonSharedCases copies the shared node case files into the Python product under tests/fixtures, creating the

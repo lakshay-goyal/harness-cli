@@ -156,3 +156,17 @@ def test_simulate_runs_approval_and_a_simulated_write_into_the_ledger(tmp_path):
     assert summary["status"] == "completed" and summary["fires"]["succeeded"] == 1
     ledger = [json.loads(line) for line in (run_dir / "ledger.jsonl").read_text(encoding="utf-8").splitlines() if line]
     assert len(ledger) == 1 and ledger[0]["node_id"] == "send" and ledger[0]["effects"] == "external_write"
+
+
+def test_proof_cleans_its_state_folder_from_the_product(tmp_path):
+    project = tmp_path / "project"
+    copy_runnable_project(project, "python")
+    nodes = [node("start", "trigger"), node("shape", "transform", inputs={})]
+    write_project(project, "python", nodes, [["start", "shape"]], bodies={"shape": TRANSFORM_BODY})
+    case_path = tmp_path / "case.json"
+    case_path.write_text(json.dumps({"schema_version": 1, "id": "one", "expect": {"status": "succeeded"}}), encoding="utf-8")
+
+    result = run_main(project, "--proof", str(case_path))
+
+    assert result.returncode == 0, result.stderr
+    assert not (project / ".forge-proof").exists()

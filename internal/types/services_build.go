@@ -189,6 +189,9 @@ type FrameworkExportDependencies struct {
 type BuildSettings struct {
 	ProjectDirectory string    // absolute FORGE_PROJECT_DIR (builder working directory)
 	RandomSource     io.Reader // run id suffixes; crypto/rand.Reader in wiring
+	// PythonCheckEnvironment is the scrubbed environment of the Python product runs of a build: a few harmless
+	// variables and PYTHONDONTWRITEBYTECODE=1, never Forge's secrets or PYTHONPATH.
+	PythonCheckEnvironment []string
 }
 
 // TestGenerationService writes the L1 node tests of a workflow spec into a compiled project (PRD §10.2).

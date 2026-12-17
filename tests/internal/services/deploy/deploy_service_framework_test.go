@@ -12,6 +12,7 @@ import (
 	"harness_cli/internal/apperrors/sharederrors"
 	"harness_cli/internal/models/deploymodels"
 	"harness_cli/internal/models/intakemodels"
+	"harness_cli/internal/models/verifymodels"
 	"harness_cli/internal/testutil"
 	"harness_cli/internal/types"
 )
@@ -232,4 +233,23 @@ func TestStartRunRefusesAnUnknownFrameworkWithoutFallingBackToTypeScript(t *test
 	if len(fixture.nodeRunner.requests) != 0 || len(fixture.pythonRunner.requests) != 0 {
 		t.Errorf("expected no program started on an unknown framework, got %d node and %d python requests", len(fixture.nodeRunner.requests), len(fixture.pythonRunner.requests))
 	}
+}
+
+// F7: legacy n8n live runs start node src/main.ts, so deploy requires that file until slice 19.
+func TestDeployRefusesLegacyN8nWithoutCompiledProject(t *testing.T) {
+	fixture := newDeployServiceFixture(t)
+	deployPickFramework(t, fixture, "n8n", "workflow.json")
+	if err := fixture.projectStore.DeleteFile(verifymodels.CompiledEntryFile); err != nil {
+		t.Fatalf("could not delete src/main.ts: %v", err)
+	}
+	deployService := fixture.build()
+
+	_, err := deployService.Deploy(context.Background(), deploymodels.DeployTargetLocalCron)
+
+	var compiledError *deployerrors.ErrCompiledWorkflowNotFound
+	if !errors.As(err, &compiledError) {
+		t.Fatalf("expected ErrCompiledWorkflowNotFound for legacy n8n, got %v", err)
+	}
+	deployRequireExitCode(t, err, sharederrors.ExitCodeNotFound)
+	deployRequireNothingInstalled(t, fixture)
 }
