@@ -174,7 +174,7 @@ on. Every event goes through `EventLogService`, the only writer (feature 012, sl
 | Type | Sent by | Says |
 |---|---|---|
 | `phase_started`, `phase_finished` | `NewEventEmittingPhaseService`, around the phase service | the phase; at the end also the time and `passed`, `failed` or `cancelled` |
-| `progress` | research, after each topic | how many topics are done |
+| `progress` | research after each topic; build after each node; verify after each layer; simulation before and after its harness | how many parts are done |
 | `model_call` | `NewEventEmittingJudgeAdapter`, around every judge; `RunHelperModel`, for every helper call of the core; `callHelperModel`, for the chat's own helper calls | role, provider, model, tokens, time, result and cost; `cost_usd` is null when nobody knows the cost |
 | `repair` | the fix loop, design, update and adopt | what is wrong, at most 200 characters, and which repair this is |
 | `waiting_for_user` | `NewWaitingEventPrompter`, around the agent session's prompter | the question, when the wait starts and when it ends |
@@ -198,7 +198,7 @@ on. Every event goes through `EventLogService`, the only writer (feature 012, sl
   own line, and the numbers go on from the last readable event. The search for the open phases proves nothing, so
   it skips such a line and logs how many lines it skipped (`ListReadableEvents`). Readers that prove something are strict
   (`ListEvents`): the agent evals of verify and the bench scorecard. They stop with an error that names the line, because
-  the lost event could be the one that fails the check. To go on, remove that line from `events.jsonl`.
+  the lost event could be the one that fails the check. The error itself says to remove that line from `events.jsonl` and run the command again.
 - **Two processes in one phase.** When two processes run the same phase and one of them is cancelled, the log ends the
   phase for both; `state.json` stays right.
 - **A helper call is counted once.** A helper call of the core has a `run_finished` and a `model_call` event. Only
@@ -216,7 +216,19 @@ on. Every event goes through `EventLogService`, the only writer (feature 012, sl
   of the installed version. A model call of the candidate counts in the live project at once (`NewCandidateCostRecorder`),
   so an update that fails or is aborted still shows what it cost.
 - **A `seq` can repeat** when two Forge processes write at the same moment. No reader sorts or filters by it.
-- **Thinking text is never in the log**, only the number of thinking tokens.
+- **Thinking text is never in the log**, only the number of thinking tokens. A text field named `thinking`,
+  `thinking_text` or `reasoning` is removed before an event is stored or shown.
+- **A long text is saved once.** An `assistant_text` or `tool_result` event keeps its cut `text` (8 192 characters plus
+  `…[truncated]`) and a `text_hash`; the cleaned full text is saved at `.forge/runs/<run-id>/texts/<hash>.txt` by the
+  event text repository. The sidecar sends the full text once as `full_text` when it was cut, up to 256 KiB; above
+  that limit it sends `text_too_long: true` and no `full_text`. A text above the limit is not saved, and a failed
+  save never stops the run. The hash is always the one Forge computed. A secret is removed before the text is cut and
+  before the hash is taken, so it is in neither the event nor the file.
+- **Heartbeat and status line.** After 15 silent seconds the chat screen, `forge -p` and a long internal command show
+  the current label and elapsed time, then every 15 seconds. No heartbeat is shown while a question waits for the
+  user: a terminal prompt pauses the command heartbeat until the answer, and `forge login` prints no heartbeat. The
+  status line shows the phase, label, elapsed seconds and total cost (`Design      planning (12 s)      total
+  $0.11`); an unknown cost says `unknown`, never `$0.00`.
 
 ### `forge exec --json`
 

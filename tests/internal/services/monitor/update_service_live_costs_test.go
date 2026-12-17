@@ -60,16 +60,33 @@ func TestUpdateKeepsTheCostsCountedInBetween(t *testing.T) {
 
 // D38, D112: a live state.json that is missing or broken has no costs to keep, and must not stop the way back.
 func TestAbortUpdateRestoresABrokenLiveState(t *testing.T) {
-	kit := newUpdateTestKit(t)
-	kit.runUpdateToCanary(t)
-	updateTestWrite(t, kit.forgeStore, "state.json", `{"schema_version":3,`)
-
-	if _, err := kit.service(t).AbortUpdate(kit.ctx); err != nil {
-		t.Fatal(err)
+	testCases := []struct {
+		name   string
+		damage func(t *testing.T, kit *updateTestKit)
+	}{
+		{name: "broken", damage: func(t *testing.T, kit *updateTestKit) {
+			updateTestWrite(t, kit.forgeStore, "state.json", `{"schema_version":3,`)
+		}},
+		{name: "missing", damage: func(t *testing.T, kit *updateTestKit) {
+			if err := kit.forgeStore.DeleteFile("state.json"); err != nil {
+				t.Fatal(err)
+			}
+		}},
 	}
+	for _, testCase := range testCases {
+		t.Run(testCase.name, func(t *testing.T) {
+			kit := newUpdateTestKit(t)
+			kit.runUpdateToCanary(t)
+			testCase.damage(t, kit)
 
-	if _, err := sharedrepositories.NewProjectRepository(kit.forgeStore).FindProjectState(); err != nil {
-		t.Errorf("expected the state.json from before the update, got %v", err)
+			if _, err := kit.service(t).AbortUpdate(kit.ctx); err != nil {
+				t.Fatal(err)
+			}
+
+			if _, err := sharedrepositories.NewProjectRepository(kit.forgeStore).FindProjectState(); err != nil {
+				t.Errorf("expected the state.json from before the update, got %v", err)
+			}
+		})
 	}
 }
 
@@ -175,5 +192,20 @@ func expectCountedState(t *testing.T, kit *updateTestKit, countedRuns int, gates
 	}
 	if len(state.Gates) != gates {
 		t.Errorf("expected the %d gates of the installed version, got %+v", gates, state.Gates)
+	}
+}
+
+// D121 R2-1: a busy state lock stops an update before Undeploy, so the live workflow is never left undeployed.
+func TestUpdateDoesNotUndeployWhenTheLockIsBusy(t *testing.T) {
+	kit := newUpdateTestKit(t)
+	kit.dependencies.StateLock = busyStore{kit.forgeStore}
+
+	_, err := kit.runUpdate(t, types.UpdateRequest{Change: updateTestChange})
+
+	if err == nil {
+		t.Fatal("expected the busy lock to stop the update")
+	}
+	if kit.deployService.undeployCalls != 0 {
+		t.Errorf("expected Undeploy not to be called, got %d calls", kit.deployService.undeployCalls)
 	}
 }

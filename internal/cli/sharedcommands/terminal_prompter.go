@@ -2,6 +2,7 @@ package sharedcommands
 
 import (
 	"bufio"
+	"context"
 	"errors"
 	"io"
 	"os"
@@ -26,18 +27,21 @@ const terminalPrompterLineEndingBytes = 2
 type TerminalPrompter struct {
 	lineScanner *bufio.Scanner // made once; buffer max = adapters.MaxAnswerTextBytes plus the line ending
 	output      io.Writer
-	EchoAnswers bool // true when the input is not an interactive terminal
+	EchoAnswers bool               // true when the input is not an interactive terminal
+	markWaiting func(waiting bool) // pauses the command heartbeat while an answer is read; nil for no heartbeat
 }
 
-// NewTerminalPrompter makes a prompter that reads lines from input and writes questions to output.
-// Commands pass command.InOrStdin() and command.OutOrStdout().
-func NewTerminalPrompter(input io.Reader, output io.Writer) *TerminalPrompter {
+// NewTerminalPrompter makes a prompter that reads lines from input and writes questions to output. While it waits
+// for an answer it pauses the command heartbeat carried by ctx.
+// Commands pass command.Context(), command.InOrStdin() and command.OutOrStdout().
+func NewTerminalPrompter(ctx context.Context, input io.Reader, output io.Writer) *TerminalPrompter {
 	lineScanner := bufio.NewScanner(input)
 	lineScanner.Buffer(make([]byte, 0, terminalPrompterInitialBufferBytes), prompteradapters.MaxAnswerTextBytes+terminalPrompterLineEndingBytes)
 	return &TerminalPrompter{
 		lineScanner: lineScanner,
 		output:      output,
 		EchoAnswers: !IsInteractiveInput(input),
+		markWaiting: func(waiting bool) { markCommandWaiting(ctx, waiting) },
 	}
 }
 
@@ -50,7 +54,11 @@ func (prompter *TerminalPrompter) Ask(question sharedmodels.Question) (sharedmod
 	if err := prompteradapters.CheckQuestion(question); err != nil {
 		return sharedmodels.Answer{}, err
 	}
-	// 2. Show the question once.
+	// 2. Show the question once, pausing the command heartbeat while the answer is read.
+	if prompter.markWaiting != nil {
+		prompter.markWaiting(true)
+		defer prompter.markWaiting(false)
+	}
 	if err := prompter.writeText(renderQuestionBlock(question)); err != nil {
 		return sharedmodels.Answer{}, err
 	}

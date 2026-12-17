@@ -50,7 +50,7 @@ func (clock *steppingClock) advance(duration time.Duration) {
 func newClockedEventLogService(fileStore types.FileStore, clock func() time.Time) types.EventLogService {
 	eventRepository := sharedrepositories.NewEventRepository(fileStore)
 	sessionRepository := sharedrepositories.NewSessionRepository(fileStore)
-	return shared.NewEventLogService(eventRepository, sessionRepository, &testutil.RecordingBuildCostRecorder{}, shared.NewPassThroughEventRedactor(), testutil.DiscardLogger(), clock)
+	return shared.NewEventLogService(eventRepository, sessionRepository, &testutil.RecordingBuildCostRecorder{}, shared.NewPassThroughEventRedactor(), sharedrepositories.NewEventTextRepository(fileStore), testutil.DiscardLogger(), clock)
 }
 
 // emitOfType emits one event of a run with the given type and data, failing the test on an error.

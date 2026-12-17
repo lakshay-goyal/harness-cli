@@ -530,6 +530,7 @@ func (fixture *buildServiceFixture) run() (buildmodels.BuildResult, error) {
 		L1RunnerService:       fixture.l1Runner,
 		CoreAdapter:           fixture.coreAdapter,
 		EventSink:             fixture.eventSink,
+		EventRunID:            func() string { return "run-build-progress" },
 		ProjectFileStore:      fixture.projectStore,
 		DeploymentRepository:  deployrepositories.NewDeploymentRepository(fixture.deployStore),
 		ExportService:         fixture.exportService,
