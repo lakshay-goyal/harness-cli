@@ -55,7 +55,7 @@ func hideSecretsInLedgerEntry(entry *verifymodels.LedgerEntry, secretTexts []str
 // hideSecretsInRawJSON hides .env values in JSON text. A value that stood there as a number leaves text that is no JSON
 // any more; that text is then kept as one JSON string.
 func hideSecretsInRawJSON(rawJSON json.RawMessage, secretTexts []string) json.RawMessage {
-	hiddenText := build.RedactSecretValues(string(rawJSON), secretTexts)
+	hiddenText := build.RedactSecretStartsInJSON(build.RedactSecretValues(string(rawJSON), secretTexts), secretTexts)
 	if hiddenText == string(rawJSON) || json.Valid([]byte(hiddenText)) {
 		return json.RawMessage(hiddenText)
 	}

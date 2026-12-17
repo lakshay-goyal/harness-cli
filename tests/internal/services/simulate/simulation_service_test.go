@@ -515,6 +515,9 @@ func TestSimulateNoLostItemsHandlesRetriesAndEmptyRuns(t *testing.T) {
 		t.Run(testCase.name, func(t *testing.T) {
 			fixture := newSimulationServiceFixture(t)
 			fixture.nodeRunner.outputs = testCase.outputs()
+			if testCase.name == "no planned fires" {
+				fixture.specService.spec.Trigger = designmodels.SpecTrigger{Type: designmodels.SpecTriggerWebhook} // a trigger whose runs the schedule does not plan
+			}
 
 			_, runID, err := fixture.build().Simulate(context.Background(), simulationDefaultRequest())
 

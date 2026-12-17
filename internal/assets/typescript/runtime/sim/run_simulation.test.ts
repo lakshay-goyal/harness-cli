@@ -417,7 +417,7 @@ test("fire outcomes are classified from the result or the error name", async () 
 
   const result = await runSimulation(runOptions(project, workflow, runFakeRuntimes()));
 
-  // Slice 3 (S06 Part 2): planned runs failed without an injected fault, so the simulation exits 4.
+  // Slice 3 (S06 Part 2, D34): a planned run failed for a reason the injected fault did not cause, so the simulation exits 4.
   assert.equal(result.exitCode, 4);
   const summary = runReadSummary(project);
   assert.deepEqual(summary.fires, { planned: 7, succeeded: 2, failed: 5, waiting_approval: 0 });
@@ -810,7 +810,7 @@ describe("the real S27 binding writes effects to the sim ledger and never goes l
 
     const exitCode = await runSimulationFromArguments(runArgumentsFor(project, "2d"), workflow, output.io);
 
-    // Slice 3 (S06 Part 2): planned runs failed without an injected fault, so the simulation exits 4.
+    // Slice 3 (S06 Part 2, D34): a planned run failed for a reason the injected fault did not cause, so the simulation exits 4.
     assert.equal(exitCode, 4, JSON.stringify(output.stderrLines));
     const summary = runReadSummary(project);
     assert.deepEqual(summary.fires, { planned: 2, succeeded: 0, failed: 2, waiting_approval: 0 });
@@ -931,7 +931,7 @@ test("odd runOnce results and thrown non-errors become uncaught_error", async ()
 
   const result = await runSimulation(runOptions(project, workflow, runFakeRuntimes()));
 
-  // Slice 3 (S06 Part 2): planned runs failed without an injected fault, so the simulation exits 4.
+  // Slice 3 (S06 Part 2, D34): a planned run failed for a reason the injected fault did not cause, so the simulation exits 4.
   assert.equal(result.exitCode, 4);
   const summary = runReadSummary(project);
   assert.deepEqual(summary.fires, { planned: 6, succeeded: 1, failed: 5, waiting_approval: 0 });
@@ -1082,7 +1082,7 @@ describe("a corrupt llm_responses.json is refused with the file name", () => {
 
     const exitCode = await runSimulationFromArguments(runArgumentsFor(project, "2d"), runGateOnlyWorkflow(runDailyTrigger), output.io);
 
-    // Slice 3 (S06 Part 2): planned runs failed without an injected fault, so the simulation exits 4.
+    // Slice 3 (S06 Part 2, D34): a planned run failed for a reason the injected fault did not cause, so the simulation exits 4.
     assert.equal(exitCode, 4, JSON.stringify(output.stderrLines));
     const summary = runReadSummary(project);
     assert.deepEqual(summary.fires, { planned: 2, succeeded: 0, failed: 2, waiting_approval: 0 });
@@ -1105,7 +1105,7 @@ describe("connector fixture errors fail the fire and the run goes on", () => {
 
       const result = await runSimulation(runOptions(project, runSampleWorkflow({ replay: "safe" }), runFakeRuntimes(testCase.calls)));
 
-      // Slice 3 (S06 Part 2): planned runs failed without an injected fault, so the simulation exits 4.
+      // Slice 3 (S06 Part 2, D34): a planned run failed for a reason the injected fault did not cause, so the simulation exits 4.
       assert.equal(result.exitCode, 4);
       assert.equal(runEventsOfType(runReadTranscript(project), "fire_finished").length, 5);
       const summary = runReadSummary(project);
