@@ -231,11 +231,22 @@ func (toolbox *Toolbox) signIntent(ctx context.Context, _ json.RawMessage, promp
 		Default:     sharedmodels.ConfirmAnswerNo,
 		Recommended: sharedmodels.ConfirmAnswerYes,
 	}
+	if toolbox.dependencies.PhaseService != nil {
+		if state, stateError := toolbox.dependencies.PhaseService.CurrentState(); stateError == nil && state != nil && state.Difficulty != nil {
+			question.Why += "\n" + intake.FormatComplexity(state.Difficulty)
+		}
+	}
 	answer, err := prompter.Ask(question)
 	if err != nil {
 		return nil, err
 	}
-	if len(answer.Values) == 0 || answer.Values[0] != sharedmodels.ConfirmAnswerYes {
+	if number, isChange := intake.ParseUseDifficulty(answer.Values); isChange {
+		if toolbox.dependencies.PhaseService != nil {
+			if err := intake.SetUserDifficulty(toolbox.dependencies.PhaseService, number); err != nil {
+				return nil, err
+			}
+		}
+	} else if len(answer.Values) == 0 || answer.Values[0] != sharedmodels.ConfirmAnswerYes {
 		return "the user did not sign the intent; ask what they want to change", nil
 	}
 	// The yes covers the framework the question named, and only that one (D89, F1).

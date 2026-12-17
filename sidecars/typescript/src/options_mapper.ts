@@ -50,6 +50,21 @@ function addOptionalOptions(options: QueryOptions, request: AgentRunParams): voi
   if (request.working_directory !== undefined && request.working_directory !== "") {
     options.cwd = request.working_directory;
   }
+  addThinkingOptions(options, request);
+}
+
+// addThinkingOptions sends the fixed thinking level: off disables thinking; low, medium and high use adaptive thinking
+// with that effort. Without thinking_level the options stay exactly as they are today.
+function addThinkingOptions(options: QueryOptions, request: AgentRunParams): void {
+  if (request.thinking_level === undefined) {
+    return;
+  }
+  if (request.thinking_level === "off") {
+    options.thinking = { type: "disabled" };
+    return;
+  }
+  options.thinking = { type: "adaptive" };
+  options.effort = request.thinking_level;
 }
 
 // withoutSchemaDialect returns a copy of the schema without its top-level "$schema" key. Claude Code checks

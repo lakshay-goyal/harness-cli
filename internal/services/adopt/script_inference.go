@@ -130,7 +130,8 @@ func (service *AdoptServiceImpl) InferSpecFromScript(ctx context.Context, source
 	// 3. Repair once in the same session when the proposal has problems.
 	if len(problems) > 0 {
 		eventadapters.EmitRepair(service.eventSink, runRequest.RunID, "script proposal: "+problems[0], 1)
-		repairRequest := service.buildScriptRunRequest(*profile, systemPrompt, specID+"-repair", buildScriptRepairPrompt(problems), result.SessionID)
+		repairPrompt := shared.PrependTaskCard(service.adoptTaskCard(sourcePath), buildScriptRepairPrompt(problems))
+		repairRequest := service.buildScriptRunRequest(*profile, systemPrompt, specID+"-repair", repairPrompt, result.SessionID)
 		result, err = service.runScriptInference(ctx, repairRequest)
 		if err != nil {
 			return adoptmodels.AdoptedWorkflow{}, err
@@ -151,7 +152,32 @@ func (service *AdoptServiceImpl) buildScriptPrompt(sourcePath string, sourceText
 	safeText := strings.ReplaceAll(redacted, adoptScriptCloseTag, adoptScriptCloseTagSafe)
 	safePath := strings.NewReplacer(`"`, "_", "<", "_", ">", "_", "\n", "_", "\r", "_").Replace(shared.RedactText(sourcePath, service.secretScanner))
 	language := ScriptLanguage(path.Ext(sourcePath))
-	return fmt.Sprintf("%s<script_source language=%q file=%q>\n%s\n</script_source>\n", adoptScriptPromptHeader, language, safePath, safeText)
+	prompt := fmt.Sprintf("%s<script_source language=%q file=%q>\n%s\n</script_source>\n", adoptScriptPromptHeader, language, safePath, safeText)
+	return shared.PrependTaskCard(service.adoptTaskCard(sourcePath), prompt)
+}
+
+// adoptTaskCard builds the card of an adoption prompt: the signed goal when one exists, else the script path.
+func (service *AdoptServiceImpl) adoptTaskCard(sourcePath string) string {
+	var intent *intakemodels.IntentContract
+	if service.intentService != nil {
+		intent, _ = service.intentService.GetIntent()
+	}
+	framework := shared.FrameworkForTaskCard(intent, "")
+	if framework == intakemodels.FrameworkTypeScript && service.frameworkChangeService != nil {
+		if signedFramework, _, err := service.frameworkChangeService.FrameworkToSign(&intakemodels.IntentContract{Goal: "adopt " + sourcePath}); err == nil && signedFramework != "" {
+			framework = signedFramework
+		}
+	}
+	if intent != nil && intent.Goal != "" {
+		return shared.BuildTaskCardForIntent("plan_design: adopt the automation from "+sourcePath+" as a Forge workflow spec",
+			framework, intent, "other files, new requirements and changing the script",
+			"a part of the script that cannot be expressed as a spec", "JSON with the workflow spec, prompts, assumptions and unmapped parts")
+	}
+	return shared.BuildTaskCard(shared.TaskCardInput{
+		Task: "plan_design: adopt the automation from " + sourcePath + " as a Forge workflow spec", Framework: framework,
+		Request: "adopt " + sourcePath, NotPartOfThisTask: "other files, new requirements and changing the script",
+		Open: "a part of the script that cannot be expressed as a spec", Return: "JSON with the workflow spec, prompts, assumptions and unmapped parts",
+	})
 }
 
 // buildScriptRunRequest fills one architect request. The write allowlist is empty: the model writes no file.
@@ -173,7 +199,8 @@ func (service *AdoptServiceImpl) buildScriptRunRequest(profile sharedmodels.Agen
 
 // runScriptInference runs the core once. A cancel or a deadline becomes ErrAdoptCancelled (R23).
 func (service *AdoptServiceImpl) runScriptInference(ctx context.Context, request types.AgentRunRequest) (types.AgentRunResult, error) {
-	result, err := shared.RunHelperModel(ctx, service.coreAdapter, request, types.ModelRoleAdoptInference, service.eventSink, service.currentTime)
+	result, err := shared.RunModelCall(ctx, service.coreAdapter, request, types.ModelRoleAdoptInference,
+		shared.ThinkingTaskPlanDesign, service.eventSink, service.currentTime, service.phaseService, service.logger)
 	if err == nil {
 		return result, nil
 	}

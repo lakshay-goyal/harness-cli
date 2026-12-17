@@ -205,6 +205,11 @@ type fixLoopFakePhaseService struct {
 	blockCalls   int
 }
 
+// CurrentState returns a minimal running state for the difficulty number.
+func (service *fixLoopFakePhaseService) CurrentState() (*sharedmodels.ProjectState, error) {
+	return &sharedmodels.ProjectState{SchemaVersion: sharedmodels.CurrentProjectStateSchemaVersion, Name: "demo", Phase: sharedmodels.PhaseVerify}, nil
+}
+
 // AppendAudit records the entry and returns the canned error.
 func (service *fixLoopFakePhaseService) AppendAudit(entry sharedmodels.AuditEntry) error {
 	service.auditEntries = append(service.auditEntries, entry)

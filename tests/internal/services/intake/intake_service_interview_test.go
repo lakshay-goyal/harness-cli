@@ -154,7 +154,11 @@ func TestRunIntakeProposalCallUsesInterviewerProfileAndDataBlock(t *testing.T) {
 	if !harness.core.hadDeadline[0] || harness.core.timeLeft[0] > 120*time.Second || harness.core.timeLeft[0] < 100*time.Second {
 		t.Errorf("expected a deadline of about 120 s, got %v (set %v)", harness.core.timeLeft[0], harness.core.hadDeadline[0])
 	}
-	promptLines := strings.Split(strings.TrimRight(request.Prompt, "\n"), "\n")
+	card, restPrompt, hasCard := strings.Cut(request.Prompt, "\n\n")
+	if !hasCard || !strings.HasPrefix(card, "TASK: propose_questions:") || !strings.Contains(card, "FRAMEWORK: ") || !strings.Contains(card, "THE USER ASKED FOR:") {
+		t.Errorf("expected the task card first, got %q", request.Prompt[:min(len(request.Prompt), 200)])
+	}
+	promptLines := strings.Split(strings.TrimRight(restPrompt, "\n"), "\n")
 	if promptLines[0] != "Task: propose_questions." || promptLines[1] != intakeTestPromptDataWarning {
 		t.Errorf("unexpected first prompt lines: %q", promptLines[:2])
 	}
@@ -398,10 +402,10 @@ func TestRunIntakeEmitsQuestionAndAnswerEvents(t *testing.T) {
 	if len(asked) == 0 {
 		t.Fatalf("expected questions to be asked")
 	}
-	// The two interviewer calls (propose questions, draft criteria) send one model_call each (S08-018, D94).
+	// The two interviewer calls and the one complexity facts call send one model_call each (S08-018, D94; S09).
 	modelCalls, questionEvents := testutil.SplitModelCalls(t, harness.sink.Events)
-	if len(modelCalls) != 2 {
-		t.Fatalf("expected 2 model_call events, got %+v", modelCalls)
+	if len(modelCalls) != 3 {
+		t.Fatalf("expected 3 model_call events, got %+v", modelCalls)
 	}
 	if len(questionEvents) != 2*len(asked) {
 		t.Fatalf("expected %d events, got %d", 2*len(asked), len(questionEvents))

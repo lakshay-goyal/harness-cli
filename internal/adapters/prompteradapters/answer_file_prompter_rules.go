@@ -3,6 +3,7 @@ package prompteradapters
 import (
 	"errors"
 	"fmt"
+	"strconv"
 	"strings"
 
 	"harness_cli/internal/apperrors/sharederrors"
@@ -262,11 +263,17 @@ func resolveConfirmTexts(question sharedmodels.Question, texts []string) ([]stri
 	if len(texts) == 0 || strings.TrimSpace(texts[0]) == "" {
 		return nil, sharederrors.NewErrInvalidAnswer(question.ID, "", reasonNeedsAnAnswer)
 	}
-	switch strings.ToLower(strings.TrimSpace(texts[0])) {
+	lowerText := strings.ToLower(strings.TrimSpace(texts[0]))
+	switch lowerText {
 	case "y", "yes":
 		return []string{sharedmodels.ConfirmAnswerYes}, nil
 	case "n", "no":
 		return []string{sharedmodels.ConfirmAnswerNo}, nil
+	}
+	if fields := strings.Fields(lowerText); len(fields) == 2 && fields[0] == "use" {
+		if number, err := strconv.Atoi(fields[1]); err == nil && number >= 1 && number <= 5 {
+			return []string{"use " + strconv.Itoa(number)}, nil
+		}
 	}
 	return nil, sharederrors.NewErrInvalidAnswer(question.ID, texts[0], reasonAnswerYesOrNo)
 }

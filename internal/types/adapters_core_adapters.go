@@ -50,6 +50,8 @@ type AgentRunRequest struct {
 	OutputSchemaJSON json.RawMessage `json:"output_schema,omitempty"`
 	ResumeSessionID  string          `json:"resume_session_id,omitempty"`
 	WorkingDirectory string          `json:"working_directory"`
+	// ThinkingLevel is off, low, medium or high, chosen by ThinkingLevelFor. Blank sends no thinking option.
+	ThinkingLevel string `json:"thinking_level,omitempty"`
 }
 
 // AgentRunResult is what a finished agent call returns.

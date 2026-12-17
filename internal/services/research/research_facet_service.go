@@ -437,7 +437,11 @@ func (service *researchFacetService) planFacetRuns(progress *researchmodels.Face
 			return nil, researcherrors.NewErrResearchInternal("run_id", err)
 		}
 		markFacetRunning(record, runID, now)
-		prompt := buildFacetPrompt(record.Facet, intentDataBlock, today)
+		card := shared.BuildTaskCardForIntent("research_question: answer one research question about "+record.Facet,
+			shared.FrameworkForTaskCard(intent, ""), intent,
+			"other facets, new requirements and writing files", "a page that supports no claim (return no claim)",
+			"JSON claims that match the schema")
+		prompt := buildFacetPrompt(record.Facet, intentDataBlock, today, card)
 		request := service.buildFacetRequest(runID, prompt, researcher)
 		runs = append(runs, &FacetRun{service: service, Facet: record.Facet, recordIndex: index, request: request, retrievedDate: today, finished: finished})
 	}
@@ -491,7 +495,7 @@ func buildIntentDataBlock(intent *intakemodels.IntentContract) (string, error) {
 }
 
 // buildFacetPrompt writes the task prompt of one facet (spec S30 §4.6), one instruction per line.
-func buildFacetPrompt(facet string, intentDataBlock string, today string) string {
+func buildFacetPrompt(facet string, intentDataBlock string, today string, card string) string {
 	lines := []string{
 		"Research facet: " + facet + ". Objective: " + facetObjective(facet),
 		facetPromptBoundaryLine,
@@ -502,7 +506,7 @@ func buildFacetPrompt(facet string, intentDataBlock string, today string) string
 		fmt.Sprintf("Return at most %d claims. Today is %s.", maxClaimsPerFacet, today),
 		facetPromptAnswerLine,
 	}
-	return strings.Join(lines, "\n") + "\n"
+	return shared.PrependTaskCard(card, strings.Join(lines, "\n")+"\n")
 }
 
 // facetObjective returns what one facet researches.
@@ -607,8 +611,10 @@ func (run *FacetRun) run(workerContext context.Context) error {
 	facetContext, cancelFacet := context.WithTimeout(workerContext, callTimeout)
 	defer cancelFacet()
 
-	agentResult, runError := run.service.coreAdapter.Run(facetContext, run.request,
-		facetEventSink{eventSink: run.service.eventSink, result: &run.Result})
+	agentResult, runError := shared.RunModelCall(facetContext, run.service.coreAdapter, run.request,
+		types.ModelRoleResearchFacet, shared.ThinkingTaskResearchQuestion,
+		facetEventSink{eventSink: run.service.eventSink, result: &run.Result},
+		run.service.currentTime, run.service.phaseService, run.service.logger)
 	run.Result.agentResult = agentResult
 	output, failureCode, failureReason := checkFacetAnswer(run.Facet, agentResult, runError)
 	if failureCode != "" {

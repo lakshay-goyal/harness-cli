@@ -73,15 +73,20 @@ const (
 )
 
 type evalSetGenerator struct {
-	core   types.CoreAdapter
-	logger *slog.Logger
-	sink   types.EventSink
-	clock  func() time.Time
+	core         types.CoreAdapter
+	logger       *slog.Logger
+	sink         types.EventSink
+	clock        func() time.Time
+	phaseService types.PhaseService
 }
 
 // NewEvalSetGenerator creates the EvalSetGenerator that asks the core for golden cases. The events of the run go to sink.
-func NewEvalSetGenerator(core types.CoreAdapter, logger *slog.Logger, sink types.EventSink, clock func() time.Time) types.EvalSetGenerator {
-	return &evalSetGenerator{core: core, logger: logger, sink: sink, clock: clock}
+func NewEvalSetGenerator(core types.CoreAdapter, logger *slog.Logger, sink types.EventSink, clock func() time.Time, phaseServices ...types.PhaseService) types.EvalSetGenerator {
+	var phaseService types.PhaseService
+	if len(phaseServices) > 0 {
+		phaseService = phaseServices[0]
+	}
+	return &evalSetGenerator{core: core, logger: logger, sink: sink, clock: clock, phaseService: phaseService}
 }
 
 // GenerateEvalSet asks the core for golden cases once, keeps the valid ones and adds the adversarial cases.
@@ -94,7 +99,8 @@ func (generator *evalSetGenerator) GenerateEvalSet(ctx context.Context, request 
 	if err != nil {
 		return nil, verifyerrors.NewErrGoldenCasesUnavailable(nodeID, "could not build the golden-case prompt: "+err.Error())
 	}
-	runResult, err := shared.RunHelperModel(ctx, generator.core, runRequest, types.ModelRoleEvalSet, generator.sink, generator.clock)
+	runResult, err := shared.RunModelCall(ctx, generator.core, runRequest, types.ModelRoleEvalSet,
+		shared.ThinkingTaskSmallFunction, generator.sink, generator.clock, generator.phaseService, generator.logger)
 	if err != nil {
 		return nil, verifyerrors.NewErrGoldenCasesUnavailable(nodeID, err.Error())
 	}
@@ -171,11 +177,18 @@ func buildGoldenCaseRunRequest(request types.EvalGenerationRequest, inputSchemas
 	if err != nil {
 		return types.AgentRunRequest{}, err
 	}
+	framework := ""
+	if request.Spec != nil && request.Spec.Target != nil {
+		framework = request.Spec.Target.Framework
+	}
+	card := shared.BuildTaskCardForIntent("small_function: write golden eval cases for one llm node", shared.FrameworkForTaskCard(request.Intent, framework),
+		request.Intent, "other nodes, new requirements and extra cases", "an input the node schema cannot describe",
+		"JSON with the cases array that matches the schema")
 	return types.AgentRunRequest{
 		RunID:            goldenCaseRunIDPrefix + request.Node.ID,
 		ProfileName:      goldenCaseProfileName,
 		SystemPrompt:     fmt.Sprintf(goldenCaseSystemPromptTemplate, GoldenCaseCount),
-		Prompt:           goldenCasePromptIntroduction + "<data>\n" + string(materialsJSON) + "\n</data>\n",
+		Prompt:           shared.PrependTaskCard(card, goldenCasePromptIntroduction+"<data>\n"+string(materialsJSON)+"\n</data>\n"),
 		Model:            request.Model,
 		AllowedTools:     []string{},
 		WriteAllowlist:   []string{},

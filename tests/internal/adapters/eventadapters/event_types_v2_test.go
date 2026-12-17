@@ -60,8 +60,8 @@ func TestNewEventPayloadsHaveTheDocumentedKeys(t *testing.T) {
 		{"phase_started", types.PhaseStartedData{Phase: "design"}, []string{"phase"}},
 		{"phase_finished", types.PhaseFinishedData{Phase: "design", Result: "passed", DurationMS: 5}, []string{"phase", "result", "ms"}},
 		{"progress", types.ProgressData{Label: "facets", Done: 1, Total: 6}, []string{"label", "done", "total"}},
-		{"model_call", types.ModelCallData{Role: "judge", Provider: "codex", Model: "m", InputTokens: 1, OutputTokens: 2, ThinkingTokens: 3, DurationMS: 4, Result: "ok", CostUSD: &cost, CostSource: "openrouter_cost"},
-			[]string{"role", "provider", "model", "input_tokens", "output_tokens", "thinking_tokens", "ms", "result", "cost_usd", "cost_source"}},
+		{"model_call", types.ModelCallData{Role: "judge", Provider: "codex", Model: "m", InputTokens: 1, OutputTokens: 2, ThinkingTokens: 3, ThinkingMS: 5, AnswerTokens: 4, DurationMS: 4, Result: "ok", CostUSD: &cost, CostSource: "openrouter_cost", ThinkingLevel: "high"},
+			[]string{"role", "provider", "model", "input_tokens", "output_tokens", "thinking_tokens", "thinking_ms", "answer_tokens", "ms", "result", "cost_usd", "cost_source", "thinking_level"}},
 		{"repair", types.RepairData{Cause: "c", Attempt: 2}, []string{"cause", "attempt"}},
 		{"waiting_for_user", types.WaitingForUserData{QuestionID: "q1", State: "started"}, []string{"question_id", "state"}},
 		{"framework_check", types.FrameworkCheckData{Stage: "build", Expected: "a", Found: "b", Source: "s", Result: "ok"}, []string{"stage", "expected", "found", "source", "result"}},
@@ -120,7 +120,7 @@ func TestModelCallKeepsThinkingTokensAndLevelButNoThinkingText(t *testing.T) {
 		t.Errorf("expected thinking tokens and level, got %s", encoded)
 	}
 	for key := range fields {
-		if strings.Contains(key, "thinking") && key != "thinking_tokens" && key != "thinking_level" {
+		if strings.Contains(key, "thinking") && key != "thinking_tokens" && key != "thinking_level" && key != "thinking_ms" {
 			t.Errorf("a field %q could hold thinking text", key)
 		}
 	}

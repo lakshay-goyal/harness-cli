@@ -77,7 +77,7 @@ func TestRecheckClaimsConfirmsAnUnchangedClaim(t *testing.T) {
 	if fixture.repository.replaceCalls != 1 || len(fixture.phase.audit) != 0 {
 		t.Errorf("expected one ReplaceClaims and no audit, got %d and %d", fixture.repository.replaceCalls, len(fixture.phase.audit))
 	}
-	if (*fixture.events)[0] != "current_state" || !reflect.DeepEqual(fixture.specs.getSpecPaths, []string{"spec.yaml"}) {
+	if len(*fixture.events) == 0 || (*fixture.events)[0] != "current_state" || !reflect.DeepEqual(fixture.specs.getSpecPaths, []string{"spec.yaml"}) {
 		t.Errorf("expected CurrentState first and GetSpec(spec.yaml), got %v and %v", *fixture.events, fixture.specs.getSpecPaths)
 	}
 	if len(fixture.phase.forbiddenCalls) != 0 {

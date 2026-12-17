@@ -1193,3 +1193,6 @@ func TestExecWhenTheEventLogFailsLogsAndKeepsRunning(t *testing.T) {
 		})
 	}
 }
+
+func (phase *execFakePhaseService) SetDifficulty(sharedmodels.ComplexityScore) error { return nil }
+func (phase *execFakePhaseService) SetThinkingFallback(string, string) error         { return nil }

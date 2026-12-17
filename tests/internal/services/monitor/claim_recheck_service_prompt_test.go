@@ -13,6 +13,7 @@ import (
 	"harness_cli/internal/assets"
 	"harness_cli/internal/models/researchmodels"
 	"harness_cli/internal/models/sharedmodels"
+	"harness_cli/internal/services/shared"
 )
 
 // claimRecheckRunIDPattern is the run id contract for the fixed clock: run-<UTC yyyymmddThhmmss>-<6 hex>.
@@ -56,7 +57,12 @@ func claimRecheckExpectedPrompt(t *testing.T, claim researchmodels.Claim) string
 		"Return at most 1 claim, with facet \"" + claim.Facet + "\". Copy each quote exactly as it appears on the page. Today is 2026-11-28.",
 		"Answer only with JSON that matches the given schema.",
 	}
-	return strings.Join(lines, "\n")
+	card := shared.BuildTaskCard(shared.TaskCardInput{
+		Task: "research_question: re-check one research claim with current primary sources", Framework: "typescript",
+		Request: claim.Claim, NotPartOfThisTask: "changing the request, other claims or other facets",
+		Open: "no current source that supports the claim", Return: "JSON with at most one claim",
+	})
+	return shared.PrependTaskCard(card, strings.Join(lines, "\n"))
 }
 
 // T06 (R07, §4.4): the request carries the researcher profile, safe tools, the schema, a run id and the exact prompt.

@@ -80,6 +80,7 @@ func (adapter *coreJudgeAdapter) buildRunRequest(request types.JudgeRequest, pro
 		OutputSchemaJSON: request.OutputSchemaJSON,
 		ResumeSessionID:  "",
 		WorkingDirectory: folder,
+		ThinkingLevel:    request.ThinkingLevel,
 	}
 }
 

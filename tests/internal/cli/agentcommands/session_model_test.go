@@ -520,7 +520,7 @@ func TestFooterShowsModelEffortAndCost(t *testing.T) {
 
 	view := model.View()
 
-	for _, want := range []string{"claude-opus-5-5", "high", "$0.13", agentcommands.GlyphPrompt} {
+	for _, want := range []string{"claude-opus-5-5", agent.DefaultReasoningEffort, "$0.13", agentcommands.GlyphPrompt} {
 		if !strings.Contains(view, want) {
 			t.Fatalf("view = %q, want %q in it", view, want)
 		}

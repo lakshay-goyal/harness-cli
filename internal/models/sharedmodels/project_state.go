@@ -99,8 +99,12 @@ type ProjectState struct {
 	CodexCalls  int `json:"codex_calls,omitempty"`
 	CodexTokens int `json:"codex_tokens,omitempty"`
 	CostQuality
-	CreatedAt time.Time `json:"created_at"`
-	UpdatedAt time.Time `json:"updated_at"`
+	// Difficulty is the request's number from 1 to 5 and why Forge chose it. Absent in a state saved before the number existed (uses 3).
+	Difficulty *ComplexityScore `json:"difficulty,omitempty"`
+	// ThinkingFallbacks remembers the lowest thinking level a model accepted when it refused off, per model id.
+	ThinkingFallbacks map[string]string `json:"thinking_fallbacks,omitempty"`
+	CreatedAt         time.Time         `json:"created_at"`
+	UpdatedAt         time.Time         `json:"updated_at"`
 }
 
 // PhaseRecord is the status of one phase.
@@ -121,3 +125,25 @@ type GateRecord struct {
 	DecidedAt time.Time `json:"decided_at"`
 	Note      string    `json:"note,omitempty"`
 }
+
+// ComplexityScore is the request's difficulty number from 1 to 5, the points counted by Go and the reasons shown to the user.
+type ComplexityScore struct {
+	Number  int                `json:"number"`
+	Points  int                `json:"points"`
+	Reasons []ComplexityReason `json:"reasons"`
+	SetBy   string             `json:"set_by"` // forge or user
+}
+
+// ComplexityReason is one counted fact behind the difficulty number.
+type ComplexityReason struct {
+	Fact   string `json:"fact"`
+	Value  string `json:"value"`
+	Points int    `json:"points"`
+	Quote  string `json:"quote,omitempty"`
+}
+
+// The two values of ComplexityScore.SetBy.
+const (
+	ComplexitySetByForge = "forge"
+	ComplexitySetByUser  = "user"
+)
