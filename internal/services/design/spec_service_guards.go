@@ -384,6 +384,7 @@ func checkSpecNodes(spec *designmodels.WorkflowSpec) []designmodels.SpecValidati
 		problems = append(problems, checkNodeID(nodePath, node.ID, repeatedNodeIndexes[index], definitions.IsOlderSpec(spec))...)
 		problems = append(problems, checkNodeKindFields(nodePath, node)...)
 		problems = append(problems, checkNodeBlock(nodePath, node, knownNodeIDs)...)
+		problems = append(problems, checkNodeBlockFramework(nodePath, node, spec)...)
 		problems = append(problems, checkNodeBindings(nodePath, node.In, knownNodeIDs)...)
 		problems = append(problems, checkNodeOutputSchema(nodePath, node.Out, spec.Schemas)...)
 		problems = append(problems, checkNodeReliability(nodePath, node, knownNodeIDs)...)
@@ -431,6 +432,17 @@ func checkNodeKindFields(nodePath string, node designmodels.SpecNode) []designmo
 		return problems
 	}
 	return append(problems, checkNodeRequiredFields(nodePath, node)...)
+}
+
+// checkNodeBlockFramework checks a block setting that depends on the signed target framework.
+func checkNodeBlockFramework(nodePath string, node designmodels.SpecNode, spec *designmodels.WorkflowSpec) []designmodels.SpecValidationProblem {
+	if node.Block != "code.custom" || spec.Target == nil || isBlankSpecText(spec.Target.Framework) {
+		return nil
+	}
+	if err := definitions.CodeCustomLanguageProblem(spec.Target.Framework, node.Settings); err != nil {
+		return []designmodels.SpecValidationProblem{specProblem(nodePath+".settings.language", err.Error())}
+	}
+	return nil
 }
 
 // checkNodeBlock checks a node's block name, its block kind/effects and every setting against block.json.

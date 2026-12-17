@@ -1,6 +1,8 @@
 package blocks
 
 import (
+	"encoding/json"
+	"regexp"
 	"strings"
 
 	"harness_cli/compile-target/definitions"
@@ -38,6 +40,9 @@ const (
 	n8nNoteApprovalWaitLimit = "approval: set options.limitWaitTime and connect Gmail"
 )
 
+// n8nFieldNamePattern allows only a simple or dotted identifier in field and key expressions.
+var n8nFieldNamePattern = regexp.MustCompile(`^[A-Za-z_][A-Za-z0-9_]*(?:\.[A-Za-z_][A-Za-z0-9_]*)*$`)
+
 // Write maps one block node into n8n node output.
 func (n8nWriter) Write(step BlockStep, output *ProductOutput) error {
 	definition, _, err := guardStep(step, definitions.BlockRuntimeN8n)
@@ -68,15 +73,21 @@ func buildN8nBlockNode(step BlockStep, definition definitions.BlockDefinition, s
 		result.Main.WebhookID = deterministicN8nID(step.Spec.ID+"-webhook", step.Node.ID)
 		return result, nil
 	case "feed.read":
-		return blockN8nNode(step, definition, n8nTypeRssFeedRead, 1.2, map[string]any{"url": n8nSettingText(settings, "url")}, nil, "", buildmodels.N8nNodeStatusMapped, []string{"safe reading (http/https only, time limit, size limit, no local addresses) is enforced by the Node and Python writers; configure it in n8n"}), nil
+		params := map[string]any{"url": n8nSettingText(settings, "url"), "options": n8nSafeReadingOptions(step.Node.Settings)}
+		return blockN8nNode(step, definition, n8nTypeRssFeedRead, 1.2, params, nil, "", buildmodels.N8nNodeStatusMapped, nil), nil
 	case "http.read":
 		method := n8nSettingText(settings, "method")
 		if method == "" {
 			method = "GET"
 		}
-		return blockN8nNode(step, definition, n8nTypeHTTPRequest, 4.2, map[string]any{"method": method, "url": n8nSettingText(settings, "url")}, nil, "", buildmodels.N8nNodeStatusMapped, []string{"safe reading (http/https only, time limit, size limit, no local addresses) is enforced by the Node and Python writers; configure it in n8n"}), nil
+		params := map[string]any{"method": method, "url": n8nSettingText(settings, "url"), "options": n8nSafeReadingOptions(step.Node.Settings)}
+		return blockN8nNode(step, definition, n8nTypeHTTPRequest, 4.2, params, nil, "", buildmodels.N8nNodeStatusMapped, nil), nil
 	case "list.filter":
-		params := map[string]any{"conditions": map[string]any{"conditions": []any{n8nCondition(settings)}}}
+		condition, err := n8nCondition(step.Node.Block, settings)
+		if err != nil {
+			return N8nNodeOutput{}, err
+		}
+		params := map[string]any{"conditions": map[string]any{"conditions": []any{condition}}}
 		return blockN8nNode(step, definition, n8nTypeFilter, 2.2, params, nil, "", buildmodels.N8nNodeStatusMapped, nil), nil
 	case "list.limit":
 		params := map[string]any{"maxItems": step.Node.Settings["max"]}
@@ -89,10 +100,18 @@ func buildN8nBlockNode(step BlockStep, definition definitions.BlockDefinition, s
 	case "fields.set":
 		return blockN8nNode(step, definition, n8nTypeSet, 3.4, map[string]any{"fields": settings["fields"]}, nil, "", buildmodels.N8nNodeStatusMapped, nil), nil
 	case "list.new_only":
-		params := map[string]any{"operation": "removeItemsSeenInPreviousExecutions", "logic": "removeItemsWithAlreadySeenKeyValues", "dedupeValue": "={{ $json[\"" + step.Node.Settings["key"].(string) + "\"] }}"}
+		key, err := n8nFieldName(step.Node.Block, settings, "key")
+		if err != nil {
+			return N8nNodeOutput{}, err
+		}
+		params := map[string]any{"operation": "removeItemsSeenInPreviousExecutions", "logic": "removeItemsWithAlreadySeenKeyValues", "dedupeValue": "={{ $json[" + n8nJSONString(key) + "] }}"}
 		return blockN8nNode(step, definition, n8nTypeRemoveDuplicates, 2, params, nil, "", buildmodels.N8nNodeStatusNeedsSetup, []string{n8nNoteNewOnlyDifference}), nil
 	case "flow.condition":
-		params := map[string]any{"conditions": map[string]any{"conditions": []any{n8nCondition(settings)}}}
+		condition, err := n8nCondition(step.Node.Block, settings)
+		if err != nil {
+			return N8nNodeOutput{}, err
+		}
+		params := map[string]any{"conditions": map[string]any{"conditions": []any{condition}}}
 		return blockN8nNode(step, definition, n8nTypeIf, 2.2, params, nil, "", buildmodels.N8nNodeStatusMapped, nil), nil
 	case "email.send":
 		params := map[string]any{"operation": "send", "sendTo": n8nSettingText(settings, "to"), "subject": n8nSettingText(settings, "subject"), "emailType": "text", "message": n8nSettingText(settings, "body")}
@@ -173,23 +192,84 @@ func n8nSettingText(settings map[string]any, key string) string {
 	return value
 }
 
-// n8nCondition builds one simple n8n condition from filter/if settings.
-func n8nCondition(settings map[string]any) map[string]any {
-	condition := map[string]any{
-		"leftValue":  "={{ $json[\"" + n8nSettingText(settings, "field") + "\"] }}",
-		"operator":   map[string]any{"type": "string", "operation": "equals"},
-		"rightValue": settings["equals"],
+// n8nSafeReadingOptions writes explicit safe-reading limits for n8n read blocks.
+func n8nSafeReadingOptions(settings map[string]any) map[string]any {
+	timeoutSeconds := 10.0
+	if value, ok := n8nNumberSetting(settings, "timeout_seconds"); ok {
+		timeoutSeconds = value
 	}
-	if right, hasRight := settings["not_equals"]; hasRight {
-		condition["rightValue"] = right
-		condition["operator"] = map[string]any{"type": "string", "operation": "notEquals"}
+	maxBytes := 500000.0
+	if value, ok := n8nNumberSetting(settings, "max_bytes"); ok {
+		maxBytes = value
 	}
-	if exists, isBool := settings["exists"].(bool); isBool {
-		if exists {
-			condition["operator"] = map[string]any{"type": "string", "operation": "exists", "singleValue": true}
-		} else {
-			condition["operator"] = map[string]any{"type": "string", "operation": "notExists", "singleValue": true}
+	return map[string]any{"timeout": timeoutSeconds, "maxBytes": maxBytes, "refuseDoctype": true}
+}
+
+func n8nNumberSetting(settings map[string]any, key string) (float64, bool) {
+	switch value := settings[key].(type) {
+	case float64:
+		return value, true
+	case int:
+		return float64(value), true
+	case int64:
+		return float64(value), true
+	}
+	return 0, false
+}
+
+// n8nFieldName returns a literal field or key name that is safe inside an n8n expression.
+func n8nFieldName(blockName string, settings map[string]any, key string) (string, error) {
+	value, _ := settings[key].(string)
+	if !n8nFieldNamePattern.MatchString(value) {
+		return "", builderrors.NewErrBlockSettingsInvalid(blockName, key, "must be a plain field name (letters, digits, underscores and dots) for n8n")
+	}
+	return value, nil
+}
+
+// n8nJSONString encodes one string as a JSON string literal for an n8n expression.
+func n8nJSONString(text string) string {
+	encoded, err := json.Marshal(text)
+	if err != nil {
+		return `""`
+	}
+	return string(encoded)
+}
+
+// n8nCondition builds one n8n condition from filter/if settings, refusing mixed operators.
+func n8nCondition(blockName string, settings map[string]any) (map[string]any, error) {
+	field, err := n8nFieldName(blockName, settings, "field")
+	if err != nil {
+		return nil, err
+	}
+	operators := []string{}
+	for _, name := range []string{"equals", "not_equals", "contains", "exists"} {
+		if _, present := settings[name]; present {
+			operators = append(operators, name)
 		}
 	}
-	return condition
+	if len(operators) != 1 {
+		return nil, builderrors.NewErrBlockSettingsInvalid(blockName, "field", "n8n supports exactly one of equals, not_equals, contains or exists per condition")
+	}
+	condition := map[string]any{
+		"leftValue": "={{ $json[" + n8nJSONString(field) + "] }}",
+	}
+	switch operators[0] {
+	case "equals":
+		condition["operator"] = map[string]any{"type": "string", "operation": "equals"}
+		condition["rightValue"] = settings["equals"]
+	case "not_equals":
+		condition["operator"] = map[string]any{"type": "string", "operation": "notEquals"}
+		condition["rightValue"] = settings["not_equals"]
+	case "contains":
+		condition["operator"] = map[string]any{"type": "string", "operation": "contains"}
+		condition["rightValue"] = settings["contains"]
+	case "exists":
+		exists, _ := settings["exists"].(bool)
+		operation := "exists"
+		if !exists {
+			operation = "notExists"
+		}
+		condition["operator"] = map[string]any{"type": "string", "operation": operation, "singleValue": true}
+	}
+	return condition, nil
 }

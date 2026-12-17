@@ -28,5 +28,12 @@ func TestEveryFrameworkHasAShortPage(t *testing.T) {
 		if !strings.Contains(page, "```") {
 			t.Errorf("%s page has no example block", framework)
 		}
+		if strings.Contains(page, "run_text_write") {
+			t.Errorf("%s page uses a runtime function that does not exist", framework)
+		}
+	}
+	typescriptPage := assets.FrameworkPage("typescript")
+	if strings.Contains(typescriptPage, "`code.custom`: a body in `src/nodes/<id>/body.ts`") {
+		t.Errorf("typescript page must point code.custom to node.ts")
 	}
 }

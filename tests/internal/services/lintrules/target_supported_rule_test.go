@@ -52,5 +52,11 @@ func TestTargetSupportedRuleRefusesABlockNotYetAvailableForTheFramework(t *testi
 	if findings := rule.Check(LintInputWithBlockFor("n8n", "trigger.webhook")); len(findings) != 0 {
 		t.Errorf("expected no L0-11 findings for trigger.webhook on n8n, got %+v", findings)
 	}
+	customInput := LintInputWithBlockFor("typescript", "code.custom")
+	customInput.Spec.Nodes[1].Settings = map[string]any{"source": "def body(inputs, context):\n    return {}", "language": "python"}
+	customFindings := rule.Check(customInput)
+	if len(customFindings) != 1 || !strings.Contains(customFindings[0].Message, "language") {
+		t.Errorf("expected L0-11 to refuse python code.custom under typescript, got %+v", customFindings)
+	}
 	_ = intake.FrameworkOf
 }

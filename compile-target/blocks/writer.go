@@ -115,6 +115,11 @@ func guardStep(step BlockStep, runtime string) (definitions.BlockDefinition, def
 	if setting, reason := findUnsafeWriterSetting(step.Node.Settings, ""); reason != "" {
 		return definitions.BlockDefinition{}, definitions.BlockCatalogue{}, builderrors.NewErrBlockSettingsInvalid(step.Node.Block, setting, reason)
 	}
+	if step.Node.Block == "code.custom" {
+		if languageErr := definitions.CodeCustomLanguageProblem(step.Framework, step.Node.Settings); languageErr != nil {
+			return definitions.BlockDefinition{}, definitions.BlockCatalogue{}, languageErr
+		}
+	}
 	return definition, catalogue, nil
 }
 

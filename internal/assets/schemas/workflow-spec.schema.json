@@ -467,17 +467,17 @@
                   "external_write"
                 ]
               }
-            }
-          },
-          "then": {
-            "required": [
-              "idempotency_key"
-            ],
+            },
             "not": {
               "required": [
                 "block"
               ]
             }
+          },
+          "then": {
+            "required": [
+              "idempotency_key"
+            ]
           }
         },
         {
@@ -486,17 +486,17 @@
               "kind": {
                 "const": "store"
               }
-            }
-          },
-          "then": {
-            "required": [
-              "idempotency_key"
-            ],
+            },
             "not": {
               "required": [
                 "block"
               ]
             }
+          },
+          "then": {
+            "required": [
+              "idempotency_key"
+            ]
           }
         },
         {
@@ -505,6 +505,11 @@
               "kind": {
                 "const": "action"
               }
+            },
+            "not": {
+              "required": [
+                "block"
+              ]
             }
           },
           "then": {
@@ -517,11 +522,6 @@
                 "type": "string",
                 "pattern": "^mcp:[a-z0-9][a-z0-9-]*/[A-Za-z0-9][A-Za-z0-9_-]*$"
               }
-            },
-            "not": {
-              "required": [
-                "block"
-              ]
             }
           }
         },
@@ -531,6 +531,11 @@
               "kind": {
                 "const": "llm"
               }
+            },
+            "not": {
+              "required": [
+                "block"
+              ]
             }
           },
           "then": {
@@ -547,11 +552,6 @@
                   "schema"
                 ]
               }
-            },
-            "not": {
-              "required": [
-                "block"
-              ]
             }
           }
         },
@@ -561,6 +561,11 @@
               "kind": {
                 "const": "agent"
               }
+            },
+            "not": {
+              "required": [
+                "block"
+              ]
             }
           },
           "then": {
@@ -576,11 +581,6 @@
               "step_cap": {
                 "minimum": 1
               }
-            },
-            "not": {
-              "required": [
-                "block"
-              ]
             }
           }
         },
@@ -590,6 +590,11 @@
               "kind": {
                 "const": "check"
               }
+            },
+            "not": {
+              "required": [
+                "block"
+              ]
             }
           },
           "then": {
@@ -600,11 +605,6 @@
               "rules": {
                 "minItems": 1
               }
-            },
-            "not": {
-              "required": [
-                "block"
-              ]
             }
           }
         },
@@ -614,6 +614,11 @@
               "kind": {
                 "const": "human"
               }
+            },
+            "not": {
+              "required": [
+                "block"
+              ]
             }
           },
           "then": {
@@ -631,11 +636,6 @@
                   }
                 }
               }
-            },
-            "not": {
-              "required": [
-                "block"
-              ]
             }
           }
         }

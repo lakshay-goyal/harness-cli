@@ -72,6 +72,14 @@ func BuildBlockNodeDefinitionForRuntime(spec *designmodels.WorkflowSpec, node de
 		}
 		definition["timeout_ms"] = timeoutMilliseconds
 	}
+	if node.Block == "email.send" {
+		definition["connector"] = "gmail"
+		definition["operation"] = "send"
+		definition["idempotency_key"] = []any{
+			map[string]any{"run_id": true},
+			map[string]any{"literal": node.ID},
+		}
+	}
 	if block.Kind == designmodels.NodeKindHuman {
 		human, humanErr := blockHumanGate(node)
 		if humanErr != nil {

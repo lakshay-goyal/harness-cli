@@ -78,6 +78,76 @@
         }
       },
       "expect_error": "response_too_large"
+    },
+    {
+      "name": "refuses a hostname whose DNS resolves to a private address",
+      "settings": {
+        "url": "https://local.example/a"
+      },
+      "inputs": {},
+      "context": {
+        "resolve": [
+          "10.0.0.8"
+        ]
+      },
+      "expect_error": "unsafe_url"
+    },
+    {
+      "name": "refuses a redirect to a metadata address",
+      "settings": {
+        "url": "https://example.com/a"
+      },
+      "inputs": {},
+      "context": {
+        "fetch": [
+          {
+            "status": 307,
+            "headers": {
+              "location": "http://169.254.169.254/latest/meta-data"
+            },
+            "body": ""
+          }
+        ]
+      },
+      "expect_error": "unsafe_url"
+    },
+    {
+      "name": "refuses an IPv4-mapped IPv6 address",
+      "settings": {
+        "url": "http://[::ffff:127.0.0.1]/a"
+      },
+      "inputs": {},
+      "expect_error": "unsafe_url"
+    },
+    {
+      "name": "refuses a read that passes the time limit",
+      "settings": {
+        "url": "https://example.com/a",
+        "timeout_seconds": 1
+      },
+      "inputs": {},
+      "context": {
+        "fetch": {
+          "hang": true
+        }
+      },
+      "expect_error": "timeout"
+    },
+    {
+      "name": "refuses localhost with a trailing dot",
+      "settings": {
+        "url": "http://localhost./a"
+      },
+      "inputs": {},
+      "expect_error": "unsafe_url"
+    },
+    {
+      "name": "refuses shorthand IPv4 loopback",
+      "settings": {
+        "url": "http://127.1/a"
+      },
+      "inputs": {},
+      "expect_error": "unsafe_url"
     }
   ]
 }

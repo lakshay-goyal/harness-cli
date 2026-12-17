@@ -28,8 +28,7 @@
     "type": "object"
   },
   "example_settings": {
-    "source": "def body(inputs, context):\n    return {\"ok\": True}",
-    "language": "python"
+    "source": "def body(inputs, context):\n    return {\"ok\": True}"
   },
   "example_out": {
     "ok": true
