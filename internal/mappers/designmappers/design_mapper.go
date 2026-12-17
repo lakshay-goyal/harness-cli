@@ -60,15 +60,11 @@ func ToVariantSummaryDTO(variant designmodels.DesignVariant) designdtos.VariantS
 }
 
 // ToVariantLineText is the §4.8 variant line after the letter and style: score, cost, approvals, lint and review.
-// The design table and the pick question both use it, so the two always match. When Forge corrected schema names, the
-// line ends with the note that says so.
+// The design table and the pick question both use it, so the two always match. The schema note is not part of it: the
+// table prints it once on its own line.
 func ToVariantLineText(summary designdtos.VariantSummaryDTO) string {
-	lineText := fmt.Sprintf("score %.2f  %s  %s  lint %s  review %s",
+	return fmt.Sprintf("score %.2f  %s  %s  lint %s  review %s",
 		summary.Score, summary.CostText, summary.ApprovalsText, summary.LintText, summary.ReviewText)
-	if summary.SchemaNote == "" {
-		return lineText
-	}
-	return lineText + "  " + summary.SchemaNote
 }
 
 // ToVariantDiffDTO maps a comparison of two variants. Criteria follow the left variant's order.

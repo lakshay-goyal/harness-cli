@@ -162,9 +162,7 @@ func findN8nNodeProblems(node designmodels.SpecNode, nodePath string) []designmo
 // findN8nOnFailProblems refuses an on_fail text that is neither stop nor route(<node id>). n8n has no place for free
 // text, so without this check the instruction would be dropped and nobody would know.
 func findN8nOnFailProblems(node designmodels.SpecNode, nodePath string) []designmodels.SpecValidationProblem {
-	onFail := strings.TrimSpace(node.OnFail)
-	_, isRoute := definitions.OnFailRouteTarget(onFail)
-	if onFail == "" || onFail == definitions.OnFailStop || isRoute {
+	if definitions.HasKnownOnFailForm(node.OnFail) {
 		return nil
 	}
 	message := n8nNodeLabel(node) + "on_fail must be stop or route(<direct successor>); n8n would ignore any other text"

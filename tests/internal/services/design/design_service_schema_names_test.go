@@ -60,8 +60,8 @@ func TestRunDesignCorrectsSchemaNamesWithoutAnotherModelCall(t *testing.T) {
 	if outcome.Variants[0].SchemaNote != "" || outcome.Variants[1].SchemaNote != designDigestRenameLine {
 		t.Errorf("expected only variant b to carry the line, got %q and %q", outcome.Variants[0].SchemaNote, outcome.Variants[1].SchemaNote)
 	}
-	if description := prompter.questions[0].Options[1].Description; !strings.Contains(description, designDigestRenameLine) {
-		t.Errorf("expected the pick question to show the line, got %q", description)
+	if description := prompter.questions[0].Options[1].Description; strings.Contains(description, designDigestRenameLine) {
+		t.Errorf("expected the pick question not to repeat the line, which the table shows once, got %q", description)
 	}
 }
 

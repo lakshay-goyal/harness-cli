@@ -377,14 +377,42 @@ func correctProposalSchemas(proposedSpec *designmodels.WorkflowSpec) (*designmod
 	if renameLine := design.DescribeSchemaRenames(renames); renameLine != "" {
 		assumptions = append(assumptions, intakemodels.Assumption{Slot: "spec.schemas", Value: renameLine, Assumed: true})
 	}
-	for _, node := range spec.Nodes {
+	for nodeIndex := range spec.Nodes {
+		node := &spec.Nodes[nodeIndex]
 		schema, isDefined := spec.Schemas[node.Out.Schema]
-		if node.Kind == designmodels.NodeKindLLM && isDefined && schema.Type == shared.SchemaTypeString {
-			spec.Schemas[node.Out.Schema] = objectWithText(schema)
-			assumptions = append(assumptions, intakemodels.Assumption{Slot: "spec.nodes." + node.ID + ".out.schema", Value: "an object with the field " + adoptAnswerTextField, Assumed: true})
+		if node.Kind != designmodels.NodeKindLLM || !isDefined || schema.Type != shared.SchemaTypeString {
+			continue
 		}
+		// Another node may share this text schema and must keep it, so a shared schema is copied for this node.
+		if countSchemaUsers(spec, node.Out.Schema) > 1 {
+			node.Out.Schema = freeSchemaName(spec, node.Out.Schema+"Answer")
+		}
+		spec.Schemas[node.Out.Schema] = objectWithText(schema)
+		assumptions = append(assumptions, intakemodels.Assumption{Slot: "spec.nodes." + node.ID + ".out.schema", Value: "an object with the field " + adoptAnswerTextField, Assumed: true})
 	}
 	return spec, assumptions
+}
+
+// countSchemaUsers returns how many nodes name the schema as their output.
+func countSchemaUsers(spec *designmodels.WorkflowSpec, schemaName string) int {
+	users := 0
+	for _, node := range spec.Nodes {
+		if node.Out.Schema == schemaName {
+			users++
+		}
+	}
+	return users
+}
+
+// freeSchemaName returns the wanted name, or the name with a number added when a schema already has it.
+func freeSchemaName(spec *designmodels.WorkflowSpec, wantedName string) string {
+	candidate := wantedName
+	for number := 2; ; number++ {
+		if _, isTaken := spec.Schemas[candidate]; !isTaken {
+			return candidate
+		}
+		candidate = fmt.Sprintf("%s%d", wantedName, number)
+	}
 }
 
 // pointNodeAtPrompt sets the prompt path of the node with the given id.
