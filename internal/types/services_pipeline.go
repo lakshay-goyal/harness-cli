@@ -28,7 +28,7 @@ type PipelineDependencies struct {
 	PhaseService   PhaseService
 	IntentService  IntentService
 	IntakeService  IntakeService
-	// FrameworkChangeService asks before a run when the framework in config.json was edited; nil skips the check.
+	// FrameworkChangeService asks before a run when the framework in config.json was edited; required: nil makes every use an error.
 	FrameworkChangeService FrameworkChangeService
 	ResearchFacetService   ResearchFacetService
 	ResearchRepository     ResearchRepository

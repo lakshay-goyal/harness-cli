@@ -707,6 +707,9 @@ func (harness *designTestHarness) newService() types.DesignService {
 	specService := design.NewSpecService(specRepository, testutil.DiscardLogger())
 	harness.reviewService.specService = specService
 	logger := slog.New(slog.NewJSONHandler(harness.logBuffer, &slog.HandlerOptions{Level: slog.LevelDebug}))
+	if harness.frameworkChangeService == nil {
+		harness.frameworkChangeService = &testutil.FakeFrameworkChangeService{}
+	}
 	return design.NewDesignService(types.DesignServiceDependencies{
 		PhaseService:           harness.phaseService,
 		IntentService:          intake.NewIntentService(intakerepositories.NewIntentRepository(harness.fileStore), testutil.DiscardLogger()),

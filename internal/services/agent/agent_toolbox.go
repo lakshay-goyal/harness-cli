@@ -6,6 +6,7 @@ import (
 
 	"harness_cli/internal/adapters/openrouteradapters"
 	"harness_cli/internal/apperrors/agenterrors"
+	"harness_cli/internal/services/intake"
 	"harness_cli/internal/services/shared"
 	"harness_cli/internal/types"
 )
@@ -121,10 +122,7 @@ func (toolbox *Toolbox) checkFrameworkBeforeStage(ctx context.Context, toolName 
 
 // checkFramework asks the person when config.json names another framework than the signed contract.
 func (toolbox *Toolbox) checkFramework(ctx context.Context, prompter types.Prompter) error {
-	if toolbox.dependencies.FrameworkChangeService == nil {
-		return nil
-	}
-	return toolbox.dependencies.FrameworkChangeService.CheckFrameworkBeforeStage(ctx, prompter)
+	return intake.CheckFramework(ctx, toolbox.dependencies.FrameworkChangeService, prompter)
 }
 
 // findTool returns the tool with this name.

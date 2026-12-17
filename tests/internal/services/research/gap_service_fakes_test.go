@@ -418,6 +418,9 @@ func newGapTestHarness(t *testing.T, options gapTestOptions) *gapTestHarness {
 	if !options.skipInit && !options.skipIntake {
 		harness.passPhase(t, sharedmodels.PhaseIntake, sharedmodels.GateIntentSigned)
 	}
+	if options.frameworkChangeService == nil {
+		options.frameworkChangeService = &testutil.FakeFrameworkChangeService{}
+	}
 	harness.service = research.NewGapService(types.GapDependencies{
 		PhaseService:           harness.phaseService,
 		IntentService:          harness.intents,

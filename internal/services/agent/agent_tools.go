@@ -107,12 +107,14 @@ var secretFileExtensions = []string{".pem", ".key", ".p12", ".pfx", ".jks", ".ke
 
 // projectStatusOutput is what project_status returns.
 type projectStatusOutput struct {
-	ProjectExists bool                                                   `json:"project_exists"`
-	Goal          string                                                 `json:"goal,omitempty"`
-	CurrentPhase  sharedmodels.ProjectPhase                              `json:"current_phase,omitempty"`
-	Phases        map[sharedmodels.ProjectPhase]sharedmodels.PhaseRecord `json:"phases,omitempty"`
-	BuildCostUSD  float64                                                `json:"build_cost_usd"`
-	StoppedRun    *deploymodels.RunIndexEntry                            `json:"stopped_run,omitempty"`
+	ProjectExists   bool                                                   `json:"project_exists"`
+	Goal            string                                                 `json:"goal,omitempty"`
+	CurrentPhase    sharedmodels.ProjectPhase                              `json:"current_phase,omitempty"`
+	Phases          map[sharedmodels.ProjectPhase]sharedmodels.PhaseRecord `json:"phases,omitempty"`
+	BuildCostUSD    float64                                                `json:"build_cost_usd"`
+	StoppedRun      *deploymodels.RunIndexEntry                            `json:"stopped_run,omitempty"`
+	FrameworkNotice string                                                 `json:"framework_notice,omitempty"` // config.json disagrees with the signed framework
+	RunsError       string                                                 `json:"runs_error,omitempty"`       // why the runs could not be read
 }
 
 // projectStatus reports the phases of the project, or that there is none yet.
@@ -125,11 +127,17 @@ func (toolbox *Toolbox) projectStatus(_ context.Context, _ json.RawMessage, _ ty
 	if err != nil {
 		return nil, err
 	}
-	stoppedRun, err := toolbox.lastRunWhenStopped()
-	if err != nil {
-		return nil, err
+	// The runs are extra: runs that cannot be read are reported, they never hide the project's status.
+	stoppedRun, runsError := toolbox.lastRunWhenStopped()
+	output := projectStatusOutput{ProjectExists: true, Goal: state.Goal, CurrentPhase: state.Phase, Phases: state.Phases, BuildCostUSD: state.BuildCostUSD, StoppedRun: stoppedRun}
+	if toolbox.dependencies.FrameworkChangeService != nil {
+		output.FrameworkNotice = toolbox.dependencies.FrameworkChangeService.FrameworkNotice()
 	}
-	return projectStatusOutput{ProjectExists: true, Goal: state.Goal, CurrentPhase: state.Phase, Phases: state.Phases, BuildCostUSD: state.BuildCostUSD, StoppedRun: stoppedRun}, nil
+	if runsError != nil {
+		toolbox.dependencies.Logger.Warn("the runs could not be read for project_status", "error", runsError)
+		output.RunsError = runsError.Error()
+	}
+	return output, nil
 }
 
 // lastRunWhenStopped returns the newest run of the deployed workflow when Forge stopped it before it started, else nil.
@@ -240,10 +248,7 @@ func (toolbox *Toolbox) isSignedAndUnchanged(intent *intakemodels.IntentContract
 
 // signFrameworkLine is the framework the signature fixes, as the first line of the sign question's explanation.
 func (toolbox *Toolbox) signFrameworkLine(intent *intakemodels.IntentContract) (string, error) {
-	if toolbox.dependencies.FrameworkChangeService == nil {
-		return "", nil
-	}
-	framework, err := toolbox.dependencies.FrameworkChangeService.FrameworkToSign(intent)
+	framework, err := intake.FrameworkToSign(toolbox.dependencies.FrameworkChangeService, intent)
 	if err != nil {
 		return "", err
 	}

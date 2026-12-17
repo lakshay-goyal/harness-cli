@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"path/filepath"
+	"strings"
 	"testing"
 	"time"
 
@@ -64,5 +65,36 @@ func TestTheLiveAppChecksTheFrameworkInEveryStep(t *testing.T) {
 				t.Errorf("err = %v, want the framework mismatch", stepError)
 			}
 		})
+	}
+}
+
+// chatPerson is a person at the chat: it says so and answers every question with no, and keeps the questions.
+type chatPerson struct{ questions []sharedmodels.Question }
+
+func (person *chatPerson) AsksPerson() bool { return true }
+
+func (person *chatPerson) Ask(question sharedmodels.Question) (sharedmodels.Answer, error) {
+	person.questions = append(person.questions, question)
+	return sharedmodels.Answer{QuestionID: question.ID, Values: []string{sharedmodels.ConfirmAnswerNo}}, nil
+}
+
+// F04: the chat's stage tools are wired to the same check, and a person at the chat is asked. A toolbox built without
+// the check would give framework_check_missing here.
+func TestTheLiveChatToolsAskThePersonAboutAChangedFramework(t *testing.T) {
+	forgeStore := storage.NewMemoryFileStore()
+	saveContractForN8n(t, forgeStore, "crewai")
+	application, err := app.NewApplication(types.Config{ForgeDirectory: filepath.Join(t.TempDir(), ".forge")}, forgeStore, storage.NewMemoryFileStore(), testutil.DiscardLogger(), nil, testutil.FixedClock())
+	if err != nil {
+		t.Fatalf("could not build the application: %v", err)
+	}
+	person := &chatPerson{}
+
+	result := application.AgentToolbox.Run(context.Background(), types.ToolCall{ID: "call", Name: "run_research"}, person)
+
+	if !result.IsError || !strings.Contains(result.Text, sharederrors.NewErrFrameworkMismatch("n8n", "crewai").Error()) {
+		t.Errorf("result = %+v, want the framework mismatch", result)
+	}
+	if len(person.questions) != 1 || person.questions[0].ID != intake.FrameworkChangeQuestionID {
+		t.Errorf("questions = %+v, want the one framework question", person.questions)
 	}
 }

@@ -19,6 +19,7 @@ import (
 	"harness_cli/internal/requests"
 	"harness_cli/internal/services/build"
 	"harness_cli/internal/services/deploy"
+	"harness_cli/internal/services/intake"
 	"harness_cli/internal/services/research"
 	"harness_cli/internal/services/shared"
 	"harness_cli/internal/services/simulate"
@@ -159,10 +160,10 @@ func (service *pipelineService) startPipelineRun(request pipelinemodels.Pipeline
 
 // checkFrameworkBeforeRun compares the framework in config.json with the signed contract and asks the run's prompter.
 func (service *pipelineService) checkFrameworkBeforeRun(ctx context.Context, run *pipelineRun) error {
-	if service.dependencies.FrameworkChangeService == nil || run.request.Mode == pipelinemodels.PipelineModeNew {
+	if run.request.Mode == pipelinemodels.PipelineModeNew {
 		return nil
 	}
-	return service.dependencies.FrameworkChangeService.CheckFrameworkBeforeStage(ctx, run.prompter)
+	return intake.CheckFramework(ctx, service.dependencies.FrameworkChangeService, run.prompter)
 }
 
 // readStateAtStart loads state.json and reports whether the project is missing. Only forge new may start without
@@ -391,13 +392,11 @@ func (service *pipelineService) loadOrInterviewIntent(ctx context.Context, run *
 // askToSignIntent asks the sign question (default no) and reports whether the answer was exactly yes.
 func (service *pipelineService) askToSignIntent(intent *intakemodels.IntentContract, prompter types.Prompter) (bool, error) {
 	question := pipelineSignQuestion(intent)
-	if service.dependencies.FrameworkChangeService != nil {
-		framework, err := service.dependencies.FrameworkChangeService.FrameworkToSign(intent)
-		if err != nil {
-			return false, err
-		}
-		question.Why = shared.FrameworkLoginLine(framework) + " · " + question.Why
+	framework, err := intake.FrameworkToSign(service.dependencies.FrameworkChangeService, intent)
+	if err != nil {
+		return false, err
 	}
+	question.Why = shared.FrameworkLoginLine(framework) + " · " + question.Why
 	answer, err := prompter.Ask(question)
 	if err != nil {
 		return false, err

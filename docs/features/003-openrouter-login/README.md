@@ -85,7 +85,9 @@ one in `config.json` once and is then ignored. The TypeScript and Python runtime
 The first login asks the framework, after the line "This is fixed for this project after you press Enter." A later
 `forge login` or `/login` does not ask it again: it keeps the framework, says how to change it, and still saves a new
 key and model. The key check goes to the address in `FORGE_AGENT_API_BASE_URL` when it is set (https, or http on this
-computer only), so login can be tested without OpenRouter.
+computer only), so login can be tested without OpenRouter. The check calls `<that address>/v1/key`. A proxy set in
+`FORGE_AGENT_API_BASE_URL` that does not serve `/v1/key` therefore refuses every key at login, although the chat would
+work through it. Leave the variable unset at login, or let the proxy answer `GET /v1/key` with 200 for a good key.
 
 `.forge/.gitignore` gets the line `credentials.json` before the key is written; other lines are kept.
 

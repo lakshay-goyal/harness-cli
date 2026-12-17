@@ -72,7 +72,7 @@ type GapDependencies struct {
 	CoreAdapter        CoreAdapter        // S07
 	EventSink          EventSink          // S07 (EventLogService in production)
 	// FrameworkChangeService refuses a gap step when config.json names another framework than the signed contract;
-	// nil skips the check.
+	// required: nil makes every use an error.
 	FrameworkChangeService FrameworkChangeService
 }
 

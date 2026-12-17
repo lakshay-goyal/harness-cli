@@ -1274,8 +1274,10 @@ func TestRunNewSignQuestionIsAConfirmWithDefaultNo(t *testing.T) {
 			if question.Text != pipelineSignQuestionText {
 				t.Errorf("expected text %q, got %q", pipelineSignQuestionText, question.Text)
 			}
-			if !strings.HasPrefix(question.Why, testCase.expectedWhyPrefix) {
-				t.Errorf("expected why to start with %q, got %q", testCase.expectedWhyPrefix, question.Why)
+			// The fixture's check service names typescript; every sign question starts with that line.
+			expectedWhyStart := "Framework: typescript (from your login) · " + testCase.expectedWhyPrefix
+			if !strings.HasPrefix(question.Why, expectedWhyStart) {
+				t.Errorf("expected why to start with %q, got %q", expectedWhyStart, question.Why)
 			}
 		})
 	}

@@ -178,7 +178,7 @@ type DeployDependencies struct {
 	// Forge's own environment only.
 	SecretEnvFileService SecretEnvFileService
 	// FrameworkChangeService refuses a deploy or a run when config.json names another framework than the signed
-	// contract; nil skips the check.
+	// contract; required: nil makes every use an error.
 	FrameworkChangeService FrameworkChangeService
 	Logger                 *slog.Logger
 	CurrentTime            func() time.Time
