@@ -2,6 +2,7 @@ package definitions
 
 import (
 	"encoding/json"
+	"fmt"
 	"io/fs"
 	"path"
 	"sort"
@@ -221,8 +222,44 @@ func validateTemplateSpec(name string, spec *designmodels.WorkflowSpec, blockCat
 		if node.Uses != "" || node.Prompt != "" || node.Human != nil || node.Role != "" || node.Goal != "" || node.Backstory != "" || node.Verify.Evals != "" {
 			return builderrors.NewErrTemplateInvalid(name, "node "+node.ID+" carries framework or body parts; templates are blocks only")
 		}
+		if settingPath := templatePlaceholderSetting(node.Settings, ""); settingPath != "" {
+			return builderrors.NewErrTemplateInvalid(name, "node "+node.ID+" setting "+settingPath+" is a placeholder")
+		}
 	}
 	return nil
+}
+
+// templatePlaceholderSetting returns the first settings path whose text is a placeholder, or "".
+func templatePlaceholderSetting(value any, settingPath string) string {
+	switch typed := value.(type) {
+	case string:
+		if IsPlaceholderText(typed) {
+			if settingPath == "" {
+				return "settings"
+			}
+			return settingPath
+		}
+	case map[string]any:
+		keys := make([]string, 0, len(typed))
+		for key := range typed {
+			keys = append(keys, key)
+		}
+		sort.Strings(keys)
+		for _, key := range keys {
+			childPath := joinSettingPath(settingPath, key)
+			if found := templatePlaceholderSetting(typed[key], childPath); found != "" {
+				return found
+			}
+		}
+	case []any:
+		for index, item := range typed {
+			childPath := fmt.Sprintf("%s[%d]", settingPath, index)
+			if found := templatePlaceholderSetting(item, childPath); found != "" {
+				return found
+			}
+		}
+	}
+	return ""
 }
 
 // validateTemplateTags checks tags.yaml.

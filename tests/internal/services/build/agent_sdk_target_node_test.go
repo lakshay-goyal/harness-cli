@@ -35,7 +35,7 @@ func TestCompiledAgentProjectPassesItsCheckWithRealNode(t *testing.T) {
 
 	checkOutput, checkErrors, checkExitCode := typeScriptNodeRun(t, nodeCommand, projectFolder, "src/main.ts", "--check")
 
-	expectedLine := `{"ok":true,"nodes":1,"spec_hash":"` + typeScriptTargetTestHash + `"}`
+	expectedLine := `{"ok":true,"nodes":1,"spec_hash":"` + typeScriptTargetTestHash + `","framework":"agent-sdk","framework_available":true}`
 	firstLine, _, _ := strings.Cut(checkOutput, "\n")
 	if checkExitCode != 0 || strings.TrimSuffix(firstLine, "\r") != expectedLine {
 		t.Errorf("expected exit 0 and %s, got exit %d\nstdout:\n%s\nstderr:\n%s", expectedLine, checkExitCode, checkOutput, checkErrors)

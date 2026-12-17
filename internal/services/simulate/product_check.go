@@ -34,18 +34,14 @@ const (
 )
 
 // ProductCheckLevelResult is the result of one product check level.
-type ProductCheckLevelResult struct {
-	Level  int
-	Name   string
-	Status string // ProductCheckPassed, ProductCheckFailed or ProductCheckNotChecked
-	Detail string
-}
+type ProductCheckLevelResult = verifymodels.ProductCheckLevelResult
 
 // ProductCheckReport is the three check levels of one product plus the proof sheet of level 3 when it ran.
 type ProductCheckReport struct {
-	Framework string
-	Levels    []ProductCheckLevelResult
-	Proof     *verifymodels.ProofSheet
+	Framework        string
+	Levels           []ProductCheckLevelResult
+	Proof            *verifymodels.ProofSheet
+	SharedBlockCases string
 }
 
 // Passed reports whether all three levels passed. A not-checked level never passes.
@@ -57,6 +53,9 @@ func (report ProductCheckReport) Passed() bool {
 		if level.Status != ProductCheckPassed {
 			return false
 		}
+	}
+	if report.SharedBlockCases != "" && !strings.HasPrefix(report.SharedBlockCases, ProductCheckPassed+":") {
+		return false
 	}
 	return true
 }
@@ -78,7 +77,18 @@ func (report ProductCheckReport) UnavailableError() error {
 			return builderrors.NewErrProductCheckUnavailableForLevel(level.Level, level.Detail)
 		}
 	}
+	if report.SharedBlockCases != "" && !strings.HasPrefix(report.SharedBlockCases, ProductCheckPassed+":") {
+		if strings.HasPrefix(strings.ToLower(report.SharedBlockCases), "not checked") {
+			return builderrors.NewErrProductCheckUnavailableForLevel(3, report.SharedBlockCases)
+		}
+	}
 	return nil
+}
+
+// Summary returns the compact product check record attached to a proof sheet.
+func (report ProductCheckReport) Summary() *verifymodels.ProductCheckSummary {
+	levels := append([]ProductCheckLevelResult{}, report.Levels...)
+	return &verifymodels.ProductCheckSummary{Framework: report.Framework, Levels: levels, SharedBlockCases: report.SharedBlockCases}
 }
 
 // ProductCheckRequest is everything CheckProduct needs to check one built product.
@@ -95,6 +105,8 @@ type ProductCheckRequest struct {
 	Timeout          time.Duration
 	N8nContainer     types.N8nContainerRunner
 	ProofRunner      ProductRunner // optional test runner; nil uses the real product --proof runner
+	// SkipProof stops after levels 1 and 2; the pipeline already runs the S06 proof sheet as level 3.
+	SkipProof bool
 }
 
 // CheckProduct runs the three check levels of S02 step 7 for one framework. A level that cannot run says
@@ -113,10 +125,16 @@ func CheckProduct(ctx context.Context, request ProductCheckRequest) (ProductChec
 	loads := checkProductLoadsLevel(ctx, request, framework)
 	report.Levels = append(report.Levels, loads)
 	if loads.Status != ProductCheckPassed {
+		if request.SkipProof {
+			return report, nil
+		}
 		report.Levels = append(report.Levels, ProductCheckLevelResult{
 			Level: 3, Name: ProductCheckLevel3Name, Status: ProductCheckNotChecked,
 			Detail: ProductCheckNotCheckedAt + "level 2 did not pass",
 		})
+		return report, nil
+	}
+	if request.SkipProof {
 		return report, nil
 	}
 	runs, proof, err := checkProductRunsLevel(ctx, request, framework)
@@ -145,7 +163,7 @@ func checkN8nProductAtThreeLevels(ctx context.Context, request ProductCheckReque
 		folder = "exports/n8n"
 	}
 	n8nReport, err := CheckN8nProduct(ctx, request.Store, folder, request.N8nContainer, request.SpecHash)
-	report := ProductCheckReport{Framework: "n8n", Levels: []ProductCheckLevelResult{}}
+	report := ProductCheckReport{Framework: "n8n", Levels: []ProductCheckLevelResult{}, SharedBlockCases: n8nReport.SharedBlockCases}
 	for _, level := range n8nReport.Levels {
 		status := ProductCheckNotChecked
 		switch level.Status {
@@ -249,6 +267,7 @@ func productFileProblems(store types.FileStore, folder string, framework string)
 		}
 		content, readErr := store.ReadFile(filePath)
 		if readErr != nil {
+			problems = append(problems, filePath+": cannot read: "+readErr.Error())
 			continue
 		}
 		text := string(content)
@@ -428,24 +447,9 @@ func checkProductLoadsLevel(ctx context.Context, request ProductCheckRequest, fr
 		level.Detail = parseErr.Error()
 		return level
 	}
-	if line.Check != "" && line.Check != "ok" {
+	if problem := productCheckLineProblem(request, framework, line); problem != "" {
 		level.Status = ProductCheckFailed
-		level.Detail = "the check line did not say ok"
-		return level
-	}
-	if line.Check == "" && !line.OK {
-		level.Status = ProductCheckFailed
-		level.Detail = "the check line did not say ok"
-		return level
-	}
-	if line.Framework != "" && line.Framework != framework {
-		level.Status = ProductCheckFailed
-		level.Detail = "the check line names framework " + line.Framework + ", not " + framework
-		return level
-	}
-	if line.SpecHash != "" && request.SpecHash != "" && line.SpecHash != request.SpecHash {
-		level.Status = ProductCheckFailed
-		level.Detail = "the check line names another spec hash"
+		level.Detail = problem
 		return level
 	}
 	if status, detail := productFrameworkAvailability(request, framework, line); status != "" {
@@ -502,6 +506,39 @@ func parseProductCheckLine(stdout []byte) (productCheckLine, error) {
 		return parsed, nil
 	}
 	return productCheckLine{}, errors.New("the check printed no line")
+}
+
+// productCheckLineProblem validates the complete --check line contract. Node frameworks print {ok,nodes,spec_hash}
+// and report package availability here through the Agent SDK package check; the Python family also prints
+// framework and framework_available, which are required exactly.
+func productCheckLineProblem(request ProductCheckRequest, framework string, line productCheckLine) string {
+	expectedNodes := 0
+	if request.Spec != nil {
+		expectedNodes = len(request.Spec.Nodes)
+	}
+	if strings.TrimSpace(request.SpecHash) == "" {
+		return "there is no current spec hash to compare the check line with"
+	}
+	if intake.IsPythonFamilyFramework(framework) {
+		if line.Check != "ok" {
+			return "the check line did not say check ok"
+		}
+	} else if !line.OK {
+		return "the check line did not say ok"
+	}
+	if strings.TrimSpace(line.Framework) == "" || line.Framework != framework {
+		return "the check line must name framework " + framework
+	}
+	if line.Nodes <= 0 || (expectedNodes > 0 && line.Nodes != expectedNodes) {
+		return fmt.Sprintf("the check line reports %d nodes, expected %d", line.Nodes, expectedNodes)
+	}
+	if strings.TrimSpace(line.SpecHash) == "" || line.SpecHash != request.SpecHash {
+		return "the check line must name the current spec hash"
+	}
+	if line.FrameworkAvailable == nil {
+		return "the check line must report framework_available"
+	}
+	return ""
 }
 
 // productFrameworkAvailability checks the framework package and returns a not-checked status when it cannot run.
@@ -596,7 +633,11 @@ func checkProductRunsLevel(ctx context.Context, request ProductCheckRequest, fra
 	case shared.RuntimeNode:
 		runner = &productProofRunner{nodeRunner: request.NodeRunner, program: program, projectDirectory: projectDirectory, timeout: request.Timeout}
 	case shared.RuntimePython:
-		runner = &productProofRunner{nodeRunner: request.NodeRunner, program: program, projectDirectory: projectDirectory, pythonProgram: request.PythonProgram, timeout: request.Timeout}
+		pythonProgram := strings.TrimSpace(request.PythonProgram)
+		if pythonProgram == "" {
+			pythonProgram = "python3"
+		}
+		runner = &productProofRunner{nodeRunner: request.NodeRunner, program: program, projectDirectory: projectDirectory, pythonProgram: pythonProgram, timeout: request.Timeout}
 	}
 	sheet, err := RunProofScenariosWithSpec(ctx, request.Spec, request.Intent, framework, runner)
 	if err != nil {

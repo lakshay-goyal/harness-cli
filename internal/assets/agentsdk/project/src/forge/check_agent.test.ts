@@ -19,7 +19,7 @@ function checkTestDefinition(overrides: Partial<AgentDefinition> = {}): AgentDef
 
 // T29 (R24): the golden definition is accepted and the result is the --check line object.
 test("checkAgentDefinition accepts the golden definition", () => {
-  assert.deepEqual(checkAgentDefinition(checkTestDefinition(), checkTestHash), { ok: true, nodes: 1, spec_hash: checkTestHash });
+  assert.deepEqual(checkAgentDefinition(checkTestDefinition(), checkTestHash), { ok: true, nodes: 1, spec_hash: checkTestHash, framework: "agent-sdk", framework_available: true });
 });
 
 // T29 (R24): each inconsistency throws.

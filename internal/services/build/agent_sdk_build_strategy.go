@@ -2,6 +2,7 @@ package build
 
 import (
 	"context"
+	"strings"
 
 	compiletarget "harness_cli/compile-target"
 	"harness_cli/internal/apperrors/builderrors"
@@ -61,7 +62,7 @@ func (strategy *agentSDKBuildStrategy) Build(ctx context.Context, publicRun *typ
 		} else {
 			compileResult.Checked = false
 			compileResult.BuiltNotRun = true
-			if compileResult.NotRunReason == "" {
+			if !strings.HasPrefix(compileResult.NotRunReason, "not checked: ") {
 				compileResult.NotRunReason = "not checked: " + environment.Reason
 			}
 		}
@@ -100,8 +101,9 @@ func (strategy *agentSDKBuildStrategy) Build(ctx context.Context, publicRun *typ
 			return result, buildCancelledWhenContextEnded(ctx, environmentError)
 		}
 		if environment.Status != types.ProductEnvironmentReady {
+			finalCompile.Checked = false
 			finalCompile.BuiltNotRun = true
-			finalCompile.NotRunReason = environment.Reason
+			finalCompile.NotRunReason = "not checked: " + environment.Reason
 		}
 	}
 	result.Export = buildmodels.FrameworkExport{

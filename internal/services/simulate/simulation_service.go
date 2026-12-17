@@ -336,6 +336,7 @@ func (service *simulationService) runProofSheet(ctx context.Context, run *verify
 	}
 	run.Proof = sheet
 	attachProofSheetToSimulation(run, sheet)
+	service.recordProductCheckAssertion(run, sheet)
 	switch {
 	case sheet.Failed():
 		applyProofSheetFailure(run, sheet)
@@ -371,6 +372,36 @@ func attachProofSheetToSimulation(run *verifymodels.SimulationRun, sheet *verify
 	run.Layer.Simulation.Ledger["proof_not_done"] = fmt.Sprint(notDone)
 }
 
+// recordProductCheckAssertion records the S02 product check levels 1 and 2 on the run and simulation ledger.
+func (service *simulationService) recordProductCheckAssertion(run *verifymodels.SimulationRun, sheet *verifymodels.ProofSheet) {
+	if sheet.ProductCheck == nil {
+		return
+	}
+	status := sharedmodels.CheckStatusPass
+	observed := "product check levels passed"
+	ledgerValue := "passed"
+	switch {
+	case sheet.ProductCheck.Failed():
+		status = sharedmodels.CheckStatusFail
+		observed = sheet.ProductCheck.FirstFailure()
+		ledgerValue = "failed"
+	case sheet.ProductCheck.NotCheckedDetail() != "":
+		status = sharedmodels.CheckStatusUnknown
+		observed = sheet.ProductCheck.NotCheckedDetail()
+		ledgerValue = "not checked"
+	}
+	if run.Layer.Simulation != nil {
+		if run.Layer.Simulation.Ledger == nil {
+			run.Layer.Simulation.Ledger = map[string]string{}
+		}
+		run.Layer.Simulation.Ledger["product_check"] = ledgerValue
+	}
+	run.Assertions = append(run.Assertions, verifymodels.LedgerAssertionResult{
+		ID: "product_check", Source: verifymodels.AssertionSourceBuiltIn,
+		Text: "S02 product check (rules and loads)", Status: status, Observed: observed, Message: observed,
+	})
+}
+
 // applyProofSheetFailure marks the layer failed and records the first failing proof row.
 func applyProofSheetFailure(run *verifymodels.SimulationRun, sheet *verifymodels.ProofSheet) {
 	failure := sheet.FirstFailure()
@@ -403,6 +434,9 @@ func proofCountsText(sheet *verifymodels.ProofSheet) string {
 
 // firstUnrunProofDetail is the reason of the first scenario row that did not run.
 func firstUnrunProofDetail(sheet *verifymodels.ProofSheet) string {
+	if sheet.ProductCheck != nil && sheet.ProductCheck.NotCheckedDetail() != "" {
+		return sheet.ProductCheck.NotCheckedDetail()
+	}
 	for _, row := range sheet.Rows {
 		if row.ID != verifymodels.ProofRowRealEmail && row.Status != verifymodels.ProofStatusPassed && row.Status != verifymodels.ProofStatusFailed {
 			if row.Detail != "" {

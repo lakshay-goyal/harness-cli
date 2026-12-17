@@ -59,6 +59,8 @@ type ProofSheet struct {
 	FrameworkSteps int        `json:"framework_steps"`
 	Rows           []ProofRow `json:"rows"`
 	Notes          []string   `json:"notes,omitempty"`
+	// ProductCheck carries the S02 product check levels 1 and 2 for a block product; level 3 is this proof sheet.
+	ProductCheck *ProductCheckSummary `json:"product_check,omitempty"`
 }
 
 // Header names the product tested and the framework steps that ran.
@@ -82,15 +84,21 @@ func (sheet ProofSheet) Counts() (int, int, int) {
 	return passed, failed, notDone
 }
 
-// Failed reports whether any proof row failed.
+// Failed reports whether any proof row or product check level failed.
 func (sheet ProofSheet) Failed() bool {
 	_, failed, _ := sheet.Counts()
-	return failed > 0
+	if failed > 0 {
+		return true
+	}
+	return sheet.ProductCheck != nil && sheet.ProductCheck.Failed()
 }
 
-// HasUnrun reports whether a scenario row did not run. The one real-email row is a known user action, not a
-// missing check, so it does not count.
+// HasUnrun reports whether a scenario row or a product check level did not run. The one real-email row is a known
+// user action, not a missing check, so it does not count.
 func (sheet ProofSheet) HasUnrun() bool {
+	if sheet.ProductCheck != nil && sheet.ProductCheck.NotCheckedDetail() != "" {
+		return true
+	}
 	for _, row := range sheet.Rows {
 		if row.ID != ProofRowRealEmail && row.Status != ProofStatusPassed && row.Status != ProofStatusFailed {
 			return true
@@ -111,8 +119,11 @@ func (sheet ProofSheet) Status() sharedmodels.CheckStatus {
 	return sharedmodels.CheckStatusPass
 }
 
-// FirstFailure returns "label: detail" of the first failed row, or "".
+// FirstFailure returns "label: detail" of the first failed row or product check level, or "".
 func (sheet ProofSheet) FirstFailure() string {
+	if sheet.ProductCheck != nil && sheet.ProductCheck.Failed() {
+		return sheet.ProductCheck.FirstFailure()
+	}
 	for _, row := range sheet.Rows {
 		if row.Status == ProofStatusFailed {
 			if row.Detail != "" {
