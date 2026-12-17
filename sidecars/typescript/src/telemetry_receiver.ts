@@ -72,36 +72,37 @@ function telemetryEnvironment(logsAddress: string): Record<string, string> {
   };
 }
 
-// answerExport reads one export of this run, keeps its helper calls and drops the rest.
+// answerExport answers one request. An export of this run counts as open until its helper calls are kept, so close() never
+// misses a call that is read but not kept yet.
 async function answerExport(request: IncomingMessage, response: ServerResponse, logsPath: string, receiver: TelemetryReceiver): Promise<void> {
-  const isExport = request.method === "POST" && request.url === logsPath;
-  const body = await readCountedBody(request, receiver, isExport);
-  let status = 200;
-  if (request.method !== "POST") {
-    status = 501;
-  } else if (request.url !== logsPath) {
-    status = 404;
-  } else if (body === null) {
-    status = 413;
-    receiver.hasUnreadableCalls = true;
-  } else {
-    keepHelperCalls(receiver, body);
-  }
-  response.writeHead(status, { "Content-Type": "application/json" });
-  response.end("{}");
-}
-
-// readCountedBody reads the body and, for an export of this run, counts it as open until it is read.
-async function readCountedBody(request: IncomingMessage, receiver: TelemetryReceiver, isExport: boolean): Promise<string | null> {
-  if (!isExport) {
-    return readBody(request);
+  if (request.method !== "POST" || request.url !== logsPath) {
+    await readBody(request);
+    answer(response, request.method !== "POST" ? 501 : 404);
+    return;
   }
   receiver.openExportCount += 1;
   try {
-    return await readBody(request);
+    answer(response, await keepExport(request, receiver));
   } finally {
     receiver.openExportCount -= 1;
   }
+}
+
+// keepExport reads an export of this run, keeps its helper calls and gives the status of the answer.
+async function keepExport(request: IncomingMessage, receiver: TelemetryReceiver): Promise<number> {
+  const body = await readBody(request);
+  if (body === null) {
+    receiver.hasUnreadableCalls = true;
+    return 413;
+  }
+  keepHelperCalls(receiver, body);
+  return 200;
+}
+
+// answer sends an empty answer.
+function answer(response: ServerResponse, status: number): void {
+  response.writeHead(status, { "Content-Type": "application/json" });
+  response.end("{}");
 }
 
 // readBody reads the whole request, or gives null when it is too large. A broken connection gives "".

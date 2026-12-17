@@ -111,26 +111,32 @@ class LogsRequestHandler(BaseHTTPRequestHandler):
 
     def do_POST(self) -> None:
         """Answers one export."""
-        is_export = self.path == self.server.logs_path
-        if is_export:
-            self.change_open_export_count(1)
+        if self.path != self.server.logs_path:
+            self.read_body()
+            self.answer(404)
+            return
+        self.change_open_export_count(1)
+        try:
+            status = self.keep_export()
+        finally:
+            self.change_open_export_count(-1)  # only now: close() must not miss a call that is read but not kept yet
+        self.answer(status)
+
+    def keep_export(self) -> int:
+        """Reads an export of this run, keeps its helper calls and returns the status of the answer."""
         try:
             body = self.read_body()
         except OSError:  # a reset or a stall (TimeoutError is an OSError): the export may hold a helper call
-            if is_export:
-                self.server.has_unreadable_calls = True
-            raise
-        finally:
-            if is_export:
-                self.change_open_export_count(-1)
-        status = 200
-        if self.path != self.server.logs_path:
-            status = 404
-        elif body is None:
-            status = 413
             self.server.has_unreadable_calls = True
-        else:
-            self.server.keep_helper_calls(body)
+            raise
+        if body is None:
+            self.server.has_unreadable_calls = True
+            return 413
+        self.server.keep_helper_calls(body)
+        return 200
+
+    def answer(self, status: int) -> None:
+        """Sends an empty answer."""
         self.send_response(status)
         self.send_header("Content-Type", "application/json")
         self.end_headers()
