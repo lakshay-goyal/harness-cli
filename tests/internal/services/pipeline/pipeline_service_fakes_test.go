@@ -58,6 +58,7 @@ type pipelineStepOutcome struct {
 	finalStatus   sharedmodels.PhaseStatus
 	blockedReason string
 	costUSD       float64
+	hasUnknownRun bool // the step ran a model call with an unknown cost and no counted token
 	afterStep     func()
 }
 
@@ -255,6 +256,11 @@ func (fixture *pipelineTestFixture) finishStep(phase sharedmodels.ProjectPhase) 
 	fixture.t.Helper()
 	outcome := fixture.outcomes[phase]
 	fixture.addCost(outcome.costUSD)
+	if outcome.hasUnknownRun {
+		if err := fixture.realPhaseService.AddUnknownCostTokens(0); err != nil {
+			fixture.t.Fatalf("could not add the unknown cost: %v", err)
+		}
+	}
 	if outcome.finalStatus != sharedmodels.PhaseStatusPending {
 		fixture.startPhase(phase)
 	}
