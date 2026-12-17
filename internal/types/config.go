@@ -65,8 +65,8 @@ type PythonConfig struct {
 	// InstallEnvironment is the environment of the programs that look for Python and install packages: CheckEnvironment
 	// plus proxy, certificate and package index settings, still no API keys.
 	InstallEnvironment []string
-	// StartEnvironment is the environment of the short start that loads a product's packages: CheckEnvironment plus the
-	// system folders of Windows, without any network setting.
+	// StartEnvironment is the environment of the short start that loads a product's packages: the harmless check
+	// variables plus the system folders of Windows, without PYTHONDONTWRITEBYTECODE and without any network setting.
 	StartEnvironment []string
 }
 

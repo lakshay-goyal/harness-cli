@@ -266,7 +266,14 @@ func (service *deployService) KeepDeployedPython(ctx context.Context) (string, e
 	if err != nil {
 		return "", err
 	}
-	if deployment.PythonPath != "" || !intake.IsPythonFamilyFramework(deployment.Framework) {
+	if !intake.IsPythonFamilyFramework(deployment.Framework) {
+		return deployment.PythonPath, nil
+	}
+	// The product's code must still be there: a removed link above exports/<framework> may have taken it with it.
+	if err := service.guardFrameworkExportExists(deployment.Framework); err != nil {
+		return "", err
+	}
+	if deployment.PythonPath != "" {
 		return deployment.PythonPath, nil
 	}
 
@@ -682,14 +689,23 @@ func (service *deployService) DecideRun(ctx context.Context, decision deploymode
 	}
 	defer service.releaseRunLock(heldLock)
 
-	// 4. Under the lock, read the deployment again; refuse a changed spec, a missing secret, a Python that is not
-	//    ready and, for an approval, another framework before deciding.
+	// 4. Under the lock, read the deployment again; refuse a changed spec, a missing secret and, for an approval,
+	//    a Python that is not ready and another framework before deciding. A reject only stops something, so it
+	//    saves the answer first and needs no working Python.
 	deployment, err := service.loadActiveDeployment()
 	if err != nil {
 		return deploymodels.RunOutcome{}, err
 	}
-	if err := service.refuseUnrunnableDeployment(ctx, deployment, &run); err != nil {
+	if err := service.refuseChangedSpec(deployment, run); err != nil {
 		return deploymodels.RunOutcome{}, err
+	}
+	if err := service.refuseMissingSecrets(deployment, &run); err != nil {
+		return deploymodels.RunOutcome{}, err
+	}
+	if decision.Decision != deploymodels.ApprovalStatusRejected {
+		if err := service.refusePythonThatIsNotReady(ctx, deployment, &run); err != nil {
+			return deploymodels.RunOutcome{}, err
+		}
 	}
 	if err := service.checkFrameworkBeforeApproval(deployment, decision); err != nil {
 		return deploymodels.RunOutcome{}, err
@@ -699,9 +715,43 @@ func (service *deployService) DecideRun(ctx context.Context, decision deploymode
 	if _, err := service.approvalService.DecideApproval(decision); err != nil {
 		return deploymodels.RunOutcome{}, err
 	}
+	// A reject is saved already. If the product cannot go on, the run ends failed and says why and how to repair it.
+	if decision.Decision == deploymodels.ApprovalStatusRejected {
+		if outcome, stopped, err := service.stopRejectedRunWhenPythonIsBroken(ctx, deployment, &run); stopped || err != nil {
+			return outcome, err
+		}
+	}
 
 	// 6. Run the same run id again and record the outcome.
 	return service.runAndRecord(ctx, deployment, run, heldLock)
+}
+
+// stopRejectedRunWhenPythonIsBroken ends a rejected run failed when its Python cannot start, saying that the reject
+// is saved and how to repair the Python. It starts nothing and returns stopped false when the run may go on.
+func (service *deployService) stopRejectedRunWhenPythonIsBroken(ctx context.Context, deployment *deploymodels.Deployment, run *liveRun) (deploymodels.RunOutcome, bool, error) {
+	if !intake.IsPythonFamilyFramework(deployment.Framework) {
+		return deploymodels.RunOutcome{}, false, nil
+	}
+	pythonPath := service.pythonOfDeployment(deployment.Framework, deployment.PythonPath)
+	environment, err := service.checkProductEnvironment(ctx, types.ProductEnvironmentRequest{Framework: deployment.Framework, DeployedPython: pythonPath})
+	if ctx.Err() != nil {
+		return deploymodels.RunOutcome{}, false, ctx.Err()
+	}
+	if err == nil && environment.Status == types.ProductEnvironmentReady {
+		run.pythonPath, run.warning = environment.PythonPath, noticeWarning(environment)
+		return deploymodels.RunOutcome{}, false, nil
+	}
+	reason := environment.Reason
+	if err != nil {
+		reason = err.Error()
+	}
+	result := liveRunResult{status: deploymodels.RunStatusFailed, errorCode: liveRunErrorPythonUnavailable, reason: reason}
+	outcome, finishError := service.finishRun(deployment, *run, result)
+	if finishError != nil {
+		return deploymodels.RunOutcome{}, false, finishError
+	}
+	outcome.Warning = "the reject is saved, but the run cannot go on: " + reason + "; " + deployRepairPythonStep
+	return outcome, true, nil
 }
 
 // NewLiveRunID makes "run-<UTC yyyymmddThhmmss>-<6 hex>" from the time and 3 random bytes.
@@ -871,7 +921,12 @@ func (service *deployService) pythonOfDeployment(framework string, savedPython s
 		service.logger.Warn("no python found for a deployment that saved none", "framework", framework, "error", err)
 		return ""
 	}
-	return pythonPath
+	fullPath, err := filepath.Abs(pythonPath)
+	if err != nil {
+		service.logger.Warn("could not make the python path absolute", "framework", framework, "python", pythonPath, "error", err)
+		return ""
+	}
+	return fullPath
 }
 
 // buildSchedulerEntry builds the entry: absolute paths, a minimal PATH, the log file and no secret value (R08, D07).

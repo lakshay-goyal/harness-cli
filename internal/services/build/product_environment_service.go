@@ -262,7 +262,7 @@ func (service *productEnvironmentService) checkOtherPython(ctx context.Context, 
 	if start.reason != "" {
 		return service.notReady(run, start.reason)
 	}
-	return readyEnvironment(programPath, start), nil
+	return service.logReusedEnvironment(run.framework, readyEnvironment(programPath, start)), nil
 }
 
 // packageNamesOf names the packages without their versions: the person installed them, so any version counts.
@@ -272,6 +272,14 @@ func packageNamesOf(packages []string) []string {
 		packageNames = append(packageNames, compiletarget.NameOfPackage(packageLine))
 	}
 	return packageNames
+}
+
+// logReusedEnvironment logs a ready environment that was already there, and returns it.
+func (service *productEnvironmentService) logReusedEnvironment(framework string, environment types.ProductEnvironment) types.ProductEnvironment {
+	if environment.Reused {
+		service.dependencies.Logger.Info("reusing the ready Python environment", "framework", framework, "python", environment.PythonPath)
+	}
+	return environment
 }
 
 // readyEnvironment is the answer "yes" for an environment that was there already.
@@ -290,7 +298,7 @@ func (service *productEnvironmentService) findPythonWithoutPackages(ctx context.
 	if err != nil {
 		return types.ProductEnvironment{}, err
 	}
-	return types.ProductEnvironment{Status: types.ProductEnvironmentReady, PythonPath: programPath, PythonVersion: foundPython.Version, Reused: true}, nil
+	return service.logReusedEnvironment(run.framework, types.ProductEnvironment{Status: types.ProductEnvironmentReady, PythonPath: programPath, PythonVersion: foundPython.Version, Reused: true}), nil
 }
 
 // preparePythonWithoutPackages finds the Python of a product without packages. Only a missing Python needs a yes.
@@ -324,7 +332,7 @@ func (service *productEnvironmentService) checkEnvironment(ctx context.Context, 
 	if start.reason != "" {
 		return service.notReady(run, start.reason)
 	}
-	return readyEnvironment(run.programPath, start), nil
+	return service.logReusedEnvironment(run.framework, readyEnvironment(run.programPath, start)), nil
 }
 
 // worksAsDeployed reports whether a deployed product runs from its environment as it is. What only the notice of a failed

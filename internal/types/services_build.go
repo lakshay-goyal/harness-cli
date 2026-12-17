@@ -234,19 +234,10 @@ type PlanWindow struct {
 	ExpectedFirst []string `json:"expected_first"`
 }
 
-// Places where FindPythonFor can find a Python, in the order it looks.
-const (
-	PythonSourceForcedCommand      = "forced_command"      // FORGE_PYTHON_COMMAND
-	PythonSourceProjectEnvironment = "project_environment" // exports/<framework>/.venv
-	PythonSourcePath               = "path"                // python3.12, python3.13, python3.11 or python3 on PATH
-	PythonSourceUv                 = "uv"                  // uv python find
-)
-
 // FoundPython is one Python that fits a framework.
 type FoundPython struct {
 	Path    string
 	Version string // for example "3.12.4"
-	Source  string // one of the PythonSource constants
 }
 
 // PythonFinder finds a Python whose version fits a framework.

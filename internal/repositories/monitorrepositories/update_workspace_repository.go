@@ -7,6 +7,7 @@ import (
 	"path"
 	"sort"
 	"strings"
+	"syscall"
 
 	"harness_cli/internal/apperrors/monitorerrors"
 	"harness_cli/internal/models/deploymodels"
@@ -392,7 +393,11 @@ func (repository *updateWorkspaceRepository) deleteExports(workspace monitormode
 	if !canDeleteFolders {
 		return nil
 	}
-	return folderStore.DeleteFolder(exportsDirectory)
+	err := folderStore.DeleteFolder(exportsDirectory)
+	if errors.Is(err, syscall.ENOTEMPTY) {
+		return nil // a killed installer still writes there; the files are left behind and are harmless
+	}
+	return err
 }
 
 // checkInsideUpdateWorkspaces refuses any path that is not written in clean form under updates/current/.

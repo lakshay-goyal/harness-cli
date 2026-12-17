@@ -416,7 +416,7 @@ func (service *UpdateServiceImpl) reinstallStages() []updateStage {
 // repairLiveVersion is --reinstall when the live version is the deployed one: it says repaired, or up to date when
 // nothing was missing.
 func (service *UpdateServiceImpl) repairLiveVersion(ctx context.Context, live updateLiveState, prompter types.Prompter) (monitormodels.UpdateResult, error) {
-	isRepaired, err := service.repairDeployedProduct(ctx, live.deployment, prompter)
+	isRepaired, warning, err := service.repairDeployedProduct(ctx, live.deployment, prompter)
 	if err != nil {
 		return monitormodels.UpdateResult{}, err
 	}
@@ -424,7 +424,7 @@ func (service *UpdateServiceImpl) repairLiveVersion(ctx context.Context, live up
 	if isRepaired {
 		status = monitormodels.UpdateStatusRepaired
 	}
-	return monitormodels.UpdateResult{Status: status, LiveVersion: live.meta.Version, CandidateVersion: live.meta.Version}, nil
+	return monitormodels.UpdateResult{Status: status, LiveVersion: live.meta.Version, CandidateVersion: live.meta.Version, Warning: warning}, nil
 }
 
 // repairFirstVersion is --reinstall while the very first version is in its canary: no version is live yet, so only its
@@ -434,48 +434,51 @@ func (service *UpdateServiceImpl) repairFirstVersion(ctx context.Context, prompt
 	if err != nil {
 		return monitormodels.UpdateResult{}, err
 	}
-	isRepaired, err := service.repairDeployedProduct(ctx, deployment, prompter)
+	isRepaired, warning, err := service.repairDeployedProduct(ctx, deployment, prompter)
 	if err != nil {
 		return monitormodels.UpdateResult{}, err
 	}
 	if !isRepaired {
 		return monitormodels.UpdateResult{}, noLiveVersion
 	}
-	return monitormodels.UpdateResult{Status: monitormodels.UpdateStatusRepaired}, nil
+	return monitormodels.UpdateResult{Status: monitormodels.UpdateStatusRepaired, Warning: warning}, nil
 }
 
 // repairDeployedProduct installs the Python packages of the deployed version again when it is not ready, and deploys it
 // again when its Python is another one now. It returns false when nothing was missing.
-func (service *UpdateServiceImpl) repairDeployedProduct(ctx context.Context, deployment *deploymodels.Deployment, prompter types.Prompter) (bool, error) {
+func (service *UpdateServiceImpl) repairDeployedProduct(ctx context.Context, deployment *deploymodels.Deployment, prompter types.Prompter) (bool, string, error) {
 	framework := liveFrameworkOf(deployment)
 	if !intake.IsPythonFamilyFramework(framework) {
-		return false, nil
+		return false, "", nil
 	}
 	// 1. Nothing happens when everything of the product works with the deployed Python, also the notice of a failed run.
 	if err := service.keepLivePython(ctx, deployment); err != nil {
-		return false, err
+		return false, "", err
 	}
 	environmentService := service.Dependencies.ProductEnvironmentService
 	environment, err := environmentService.CheckProductEnvironment(ctx, types.ProductEnvironmentRequest{Framework: framework, DeployedPython: deployment.PythonPath})
 	if err != nil || (environment.Status == types.ProductEnvironmentReady && environment.Warning == "") {
-		return false, err
+		return false, "", err
 	}
 	// 2. Ask when needed, and install the packages again.
 	repaired, err := environmentService.RepairProductEnvironment(ctx, framework, prompter)
 	if err != nil {
-		return false, err
+		return false, "", err
 	}
 	// 3. The scheduler holds the path of the Python, so another path needs a new entry.
 	if repaired.PythonPath == deployment.PythonPath {
-		return true, nil
+		return true, "", nil
 	}
 	redeployContext := context.WithoutCancel(ctx)
 	if _, err := service.Dependencies.DeployService.Undeploy(redeployContext); err != nil {
-		return false, err
+		return false, "", err
 	}
-	_, err = service.Dependencies.DeployService.RestoreDeployment(redeployContext, types.RestoreDeploymentRequest{
+	restored, err := service.Dependencies.DeployService.RestoreDeployment(redeployContext, types.RestoreDeploymentRequest{
 		Target: deployment.Target, Framework: framework, PythonPath: repaired.PythonPath})
-	return err == nil, err
+	if err != nil {
+		return false, "", monitorerrors.NewErrReinstallDeployFailed(err)
+	}
+	return true, restored.Warning, nil
 }
 
 // --- Start checks, in the order the feature functions call them ---
@@ -742,8 +745,8 @@ func (service *UpdateServiceImpl) failUpdate(record *monitormodels.UpdateRecord,
 	record.ErrorCode = updateErrorCodeOf(cause)
 	record.Reasons = []string{cause.Error()}
 	service.Dependencies.Logger.Warn("update failed", "update_id", record.UpdateID, "error_code", record.ErrorCode)
-	if err := service.closeRecord(record); err != nil {
-		service.Dependencies.Logger.Error("could not clean up the failed update", "update_id", record.UpdateID, "error", err)
+	if archiveError, cleanupError := service.closeRecord(record); archiveError != nil || cleanupError != nil {
+		service.Dependencies.Logger.Error("could not clean up the failed update", "update_id", record.UpdateID, "error", errors.Join(archiveError, cleanupError))
 	}
 	return cause
 }
@@ -757,23 +760,29 @@ func updateErrorCodeOf(err error) string {
 	return updateFallbackErrorCode
 }
 
-// closeRecord stamps finished_at, moves the record into updates/history/ and deletes both workspaces.
-func (service *UpdateServiceImpl) closeRecord(record *monitormodels.UpdateRecord) error {
+// closeRecord stamps finished_at, moves the record into updates/history/ and deletes both workspaces. It returns the
+// error that stopped the record being saved and, separately, the error of cleaning up the working files.
+func (service *UpdateServiceImpl) closeRecord(record *monitormodels.UpdateRecord) (error, error) {
 	finishedAt := service.now()
 	record.FinishedAt = &finishedAt
 	record.UpdatedAt = finishedAt
 	archiveError := service.Dependencies.WorkspaceRepository.ArchiveCurrentUpdate(record)
 	baselineError := service.Dependencies.WorkspaceRepository.DeleteWorkspace(record.Baseline)
 	candidateError := service.Dependencies.WorkspaceRepository.DeleteWorkspace(record.Candidate)
-	return errors.Join(archiveError, baselineError, candidateError)
+	return archiveError, errors.Join(baselineError, candidateError)
 }
 
 // finishUpdate closes a finished update with its final status and appends the audit entry ("" = none).
 func (service *UpdateServiceImpl) finishUpdate(record *monitormodels.UpdateRecord, status string, auditKind string) error {
 	record.Status = status
-	if err := service.closeRecord(record); err != nil {
-		service.Dependencies.Logger.Error("could not archive the update", "update_id", record.UpdateID, "error", err)
-		return monitorerrors.NewErrSavingUpdate(err)
+	archiveError, cleanupError := service.closeRecord(record)
+	if archiveError != nil {
+		service.Dependencies.Logger.Error("could not archive the update", "update_id", record.UpdateID, "error", errors.Join(archiveError, cleanupError))
+		return monitorerrors.NewErrSavingUpdate(errors.Join(archiveError, cleanupError))
+	}
+	if cleanupError != nil {
+		service.Dependencies.Logger.Error("could not delete the update work files", "update_id", record.UpdateID, "error", cleanupError)
+		return monitorerrors.NewErrUpdateFilesLeft(record.UpdateID, record.Status, cleanupError)
 	}
 	if auditKind == "" {
 		return nil

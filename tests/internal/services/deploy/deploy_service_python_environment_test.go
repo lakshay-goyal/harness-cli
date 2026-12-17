@@ -21,6 +21,15 @@ func pythonEnvironmentPathOf(framework string) string {
 	return filepath.Join(deployTestProjectDirectory, "exports", framework, ".venv", "bin", "python")
 }
 
+// writePythonExportEntry writes exports/<framework>/main.py, so the product's code is there for a live run.
+func writePythonExportEntry(t *testing.T, fixture *deployServiceFixture, framework string) {
+	t.Helper()
+
+	if err := fixture.projectStore.WriteFile("exports/"+framework+"/main.py", []byte("# python entry\n")); err != nil {
+		t.Fatal(err)
+	}
+}
+
 // deployProgramOf reads the Program field of a run request by name, so a request without that field fails the
 // assertion that uses this helper instead of breaking the whole package at compile time. "" when there is none.
 func deployProgramOf(request types.NodeRunRequest) string {
@@ -186,6 +195,7 @@ func TestRunOfADeploymentWithoutASavedPythonFindsItsPython(t *testing.T) {
 func TestKeepDeployedPythonSavesWhatTheProductUsesNow(t *testing.T) {
 	fixture := newDeployServiceFixture(t)
 	writeDeploymentWithPythonPath(t, fixture, "crewai", "")
+	writePythonExportEntry(t, fixture, "crewai")
 	fixture.processRunner.paths["python3"] = deployTestPythonPath
 
 	keptPython, err := fixture.build().KeepDeployedPython(context.Background())
@@ -222,6 +232,9 @@ func TestKeepDeployedPythonChangesNothingWithoutNeed(t *testing.T) {
 		t.Run(testCase.name, func(t *testing.T) {
 			fixture := newDeployServiceFixture(t)
 			writeDeploymentWithPythonPath(t, fixture, testCase.framework, testCase.savedPython)
+			if testCase.framework != "typescript" {
+				writePythonExportEntry(t, fixture, testCase.framework)
+			}
 			fixture.processRunner.paths["python3"] = deployTestPythonPath
 			if testCase.isRunning {
 				fixture.runLock.holder = deployLockHolder("run-1", fixture.clock.currentTime())
@@ -508,6 +521,7 @@ func TestAnApprovalIsRefusedWhenThePythonIsBroken(t *testing.T) {
 func TestKeepDeployedPythonSavesAFullPath(t *testing.T) {
 	fixture := newDeployServiceFixture(t)
 	writeDeploymentWithPythonPath(t, fixture, "crewai", "")
+	writePythonExportEntry(t, fixture, "crewai")
 	fixture.processRunner.paths["python3"] = "./env/bin/python"
 	wantPath, err := filepath.Abs("env/bin/python")
 	if err != nil {
@@ -518,5 +532,19 @@ func TestKeepDeployedPythonSavesAFullPath(t *testing.T) {
 
 	if err != nil || keptPython != wantPath {
 		t.Errorf("kept %q, err = %v; want %s", keptPython, err, wantPath)
+	}
+}
+
+// V1: a link above exports/<framework> may have taken the product's code with it. Keeping the Python refuses when
+// main.py is gone, so --reinstall cannot say the next run can start.
+func TestKeepDeployedPythonRefusesWhenTheProductCodeIsGone(t *testing.T) {
+	fixture := newDeployServiceFixture(t)
+	writeDeploymentWithPythonPath(t, fixture, "crewai", "/saved/python")
+
+	_, err := fixture.build().KeepDeployedPython(context.Background())
+
+	var notFound *deployerrors.ErrFrameworkExportNotFound
+	if !errors.As(err, &notFound) || !strings.Contains(err.Error(), "exports/crewai/main.py") || !strings.Contains(err.Error(), "forge build") {
+		t.Errorf("err = %v, want ErrFrameworkExportNotFound naming main.py and forge build", err)
 	}
 }
