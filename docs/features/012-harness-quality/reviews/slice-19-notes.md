@@ -20,8 +20,10 @@
   before release.** ADR 0012 records the pinned temporary container decision.
 - Check levels (`simulate.CheckN8nProduct`): level 1 rules incl. no empty setting, no placeholder, framework detector
   and no `needs_setup`; level 2 pinned temporary container imports the file (`--network none`, temporary folder);
-  level 3 test copy from `workflow.mock.json` runs twice replacing only feed address, AI answer, approval and send,
-  with an early Remove Duplicates memory finding. Unavailable docker/image says `not checked: <reason>`, never
+  level 3 test copy from `workflow.mock.json` runs twice: it removes chat-model sub-nodes, replaces feed, AI answer,
+  approval, send and the dataTable failure log (and httpRequest for offline shared block cases) with local Code
+  stand-ins, and routes source-failure and refused-send outputs to the failure-log stand-in, with an early Remove
+  Duplicates memory finding. Unavailable docker/image says `not checked: <reason>`, never
   passed; a real failure returns `ErrN8nImportFailed`. ADR 0012.
 - Proof runner (`n8nProofRunner`): proves import and no empty setting, uses the S02 test copy/import, reports
   `framework n8n` and `framework_steps`, checks the 24h schedule with `internal/cron` and runs the workflow twice
@@ -87,3 +89,10 @@
   turns unavailable (the earlier failures return `ErrN8nImportFailed` first); the simulate note for passed levels
   with shared block cases not checked reports the `SharedBlockCases` reason instead of "did not pass"; the
   list.limit writer test asserts `keep == "lastItems"` for the shared `from_end` case and `"firstItems"` otherwise.
+
+- Re-review fixes (slice 19 n8n): (M1) simulate and verify claim `exports/n8n` / `tested` and add the tested-folder
+  note only when the n8n container check actually passed; unavailable/unknown and failed checks leave the tested
+  folder and status empty. (m2) the execute output parser decodes each JSON object with `json.Decoder` and keeps the
+  last one, tolerating trailing log lines, multiple objects and nested objects. (m3) the glossary, product comments
+  and these notes match the actual test copy: chat-model sub-nodes removed, failure-log stand-in, source-failure and
+  refused-send routing, and the offline httpRequest stand-in for shared block cases.

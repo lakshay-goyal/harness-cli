@@ -11,8 +11,10 @@ import (
 	"harness_cli/internal/models/buildmodels"
 )
 
-// N8nTestCopyOptions are the only values a test copy replaces in workflow.mock.json (S02 step 7): the feed
-// stand-in data, the AI answer, the approval and the send. Every other node, connection and setting stays unchanged.
+// N8nTestCopyOptions are the only values a test copy changes in workflow.mock.json (S02 step 7): the feed
+// stand-in data, the AI answer, the approval, the send, the failure-log stand-in and, for shared block cases,
+// httpRequest. A test copy removes chat-model sub-nodes, routes a source failure and a refused send to the
+// failure-log stand-in, and keeps every other node, connection and setting unchanged.
 type N8nTestCopyOptions struct {
 	SampleTitle    string // one sample news item the feed stand-in returns
 	SampleLink     string
@@ -147,9 +149,10 @@ func findPlaceholderPaths(value any, path string) []string {
 	return nil
 }
 
-// BuildTestCopy starts from workflow.mock.json and replaces only the feed, the AI answer, the approval and the
-// send with local stand-ins; when OfflineHTTP is set it also replaces httpRequest with a local Code stand-in for
-// shared block cases. Every other node, connection and setting is kept.
+// BuildTestCopy starts from workflow.mock.json and replaces the feed, the AI answer, the approval, the send and the
+// dataTable failure log with local stand-ins; when OfflineHTTP is set it also replaces httpRequest with a local
+// Code stand-in for shared block cases. It removes chat-model sub-nodes and routes a source failure or a refused
+// send to the failure-log stand-in; every other node, connection and setting is kept.
 func BuildTestCopy(mock buildmodels.N8nWorkflow, options N8nTestCopyOptions) (buildmodels.N8nWorkflow, error) {
 	if options.SampleTitle == "" {
 		options.SampleTitle = N8nTestCopyDefaultSampleTitle

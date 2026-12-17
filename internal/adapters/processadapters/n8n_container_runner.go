@@ -138,28 +138,33 @@ func (runner *dockerN8nContainerRunner) runDocker(ctx context.Context, directory
 }
 
 // parseN8nJSONOutput reads the last JSON object of stdout, or returns nil when there is none. It accepts one
-// object across several lines and log lines before it. The exact format of the real n8n image's execute --rawData
-// output has not been verified here while the pinned image is unavailable (S02-107).
+// object across several lines, log lines before, between and after objects, and nested objects. The exact format of
+// the real n8n image's execute --rawData output has not been verified here while the pinned image is unavailable
+// (S02-107).
 func parseN8nJSONOutput(stdout []byte) map[string]any {
 	trimmed := bytes.TrimSpace(stdout)
 	if len(trimmed) == 0 {
 		return nil
 	}
-	var whole map[string]any
-	if json.Unmarshal(trimmed, &whole) == nil {
-		return whole
-	}
-	for index := len(trimmed) - 1; index >= 0; index-- {
+	var last map[string]any
+	found := false
+	for index := 0; index < len(trimmed); index++ {
 		if trimmed[index] != '{' {
 			continue
 		}
-		candidate := bytes.TrimSpace(trimmed[index:])
+		decoder := json.NewDecoder(bytes.NewReader(trimmed[index:]))
 		var parsed map[string]any
-		if json.Unmarshal(candidate, &parsed) == nil {
-			return parsed
+		if err := decoder.Decode(&parsed); err != nil {
+			continue
 		}
+		last, found = parsed, true
+		// Skip the whole decoded object so nested braces are not read as separate objects.
+		index += int(decoder.InputOffset()) - 1
 	}
-	return nil
+	if !found {
+		return nil
+	}
+	return last
 }
 
 // DescribeN8nImage returns the docker image name for the pinned n8n version.

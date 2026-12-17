@@ -42,6 +42,7 @@ const (
 	verifyN8nL1NotChecked         = "not checked: n8n products run in n8n, not with node; L1 node tests are not checked here (covered by the n8n container check/proof)"
 	verifyN8nL2NotChecked         = "not checked: n8n products run in n8n, not with node; L2 edge tests are not checked here (covered by the n8n container check/proof)"
 	verifyNotCheckedAssertion     = "not_checked"
+	verifyN8nCheckLedgerKey       = "n8n_check"
 )
 
 // verifyService is the implementation of VerifyService. It keeps the dependencies exactly as they were given.
@@ -767,13 +768,11 @@ func (service *verifyService) buildVerifyReport(run *verifyRun) *verifymodels.Ve
 		JudgeFellBack:   run.judgeFellBack || anyNodeJudgeFellBack(run.layers[verifymodels.LayerL1]),
 	}
 	if program, productError := shared.ProductProgramFor(run.intent.Target); productError == nil {
-		testedFolder := program.TestedFolder
-		if program.Status == shared.TestStatusConverted {
-			// Until slices 19 to 22 finish these frameworks, verify keeps testing today's TypeScript product.
-			testedFolder = "src"
+		testedFolder, testStatus := verifyTestedProduct(run, program)
+		report.TestedFolder, report.TestStatus = testedFolder, testStatus
+		if testedFolder != "" {
+			run.runNotes = append(run.runNotes, "tested folder: "+testedFolder+" ("+testStatus+")")
 		}
-		report.TestedFolder, report.TestStatus = testedFolder, program.Status
-		run.runNotes = append(run.runNotes, "tested folder: "+testedFolder+" ("+program.Status+")")
 	}
 	if service.dependencies.HTMLWriter == nil {
 		run.runNotes = append(run.runNotes, verifyNoHTMLWriterNote)
@@ -783,6 +782,27 @@ func (service *verifyService) buildVerifyReport(run *verifyRun) *verifymodels.Ve
 	report.Layers[verifymodels.LayerL0] = lintLayer
 	report.Verdict = shared.AggregateVerdict(report.Layers, report.MandatoryLayers)
 	return report
+}
+
+// verifyTestedProduct returns the tested folder and status for the report. For n8n the product counts as tested only
+// when the L3 n8n container check passed; unknown (container unavailable) or failed checks leave both empty.
+func verifyTestedProduct(run *verifyRun, program shared.ProductProgram) (string, string) {
+	if program.Status == shared.TestStatusConverted {
+		// Until slices 19 to 22 finish these frameworks, verify keeps testing today's TypeScript product.
+		return "src", program.Status
+	}
+	if program.Runtime == shared.RuntimeN8n && !n8nContainerCheckPassed(run.layers[verifymodels.LayerL3]) {
+		return "", ""
+	}
+	return program.TestedFolder, program.Status
+}
+
+// n8nContainerCheckPassed reports whether the L3 n8n container check ledger row says passed.
+func n8nContainerCheckPassed(layer verifymodels.LayerResult) bool {
+	if layer.Simulation == nil {
+		return false
+	}
+	return layer.Simulation.Ledger[verifyN8nCheckLedgerKey] == simulate.N8nCheckPassed
 }
 
 // verifyCost reads the build cost (full runs only) and projects the monthly run cost. A cost that cannot be read
