@@ -3,7 +3,10 @@
 package e2e
 
 import (
+	"encoding/json"
+	"fmt"
 	"os"
+	"os/exec"
 	"path/filepath"
 	"strings"
 	"testing"
@@ -33,9 +36,16 @@ func pythonFakeProgram(t *testing.T, directory string, name string, body string)
 func pythonSignedCrewAIProject(t *testing.T) (string, []string) {
 	t.Helper()
 
+	return pythonSignedCrewAIProjectWithScript(t, `{"schema_version":1,"core":[],"judge":[]}`)
+}
+
+// pythonSignedCrewAIProjectWithScript is pythonSignedCrewAIProject with its own scripted model answers.
+func pythonSignedCrewAIProjectWithScript(t *testing.T, scriptJSON string) (string, []string) {
+	t.Helper()
+
 	workingDirectory := t.TempDir()
 	waveFiveSeedSignedXPostingProject(t, workingDirectory)
-	environment := waveFiveWriteScript(t, workingDirectory, `{"schema_version":1,"core":[],"judge":[]}`)
+	environment := waveFiveWriteScript(t, workingDirectory, scriptJSON)
 	forgeFileStore := storage.NewLocalFileStore(filepath.Join(workingDirectory, ".forge"))
 	intentRepository := intakerepositories.NewIntentRepository(forgeFileStore)
 	intentService := intake.NewIntentService(intentRepository, testutil.DiscardLogger())
@@ -52,6 +62,84 @@ func pythonSignedCrewAIProject(t *testing.T) (string, []string) {
 	}
 	frameworkWriteConfig(t, workingDirectory, "crewai")
 	return workingDirectory, environment
+}
+
+// pythonPortBodies are the Python ports the scripted builder answers with, one per body node of the x-posting spec.
+var pythonPortBodies = map[string]string{
+	"draft": "def build_prompt(prompt_text, inputs):\n    return prompt_text\n",
+	"guard": "def body(inputs, context):\n    return {\"passed\": True, \"failures\": []}\n",
+}
+
+// pythonBuildScript is the wave 6 script plus one port per body node. Every builder entry can be used once, so a build
+// that pays twice for one body has no answer and fails.
+func pythonBuildScript(t *testing.T) string {
+	t.Helper()
+
+	var script map[string]any
+	if err := json.Unmarshal([]byte(waveSixBuildScript(t)), &script); err != nil {
+		t.Fatalf("could not decode the script: %v", err)
+	}
+	coreEntries := script["core"].([]any)
+	for _, node := range waveSixBodyNodes {
+		entry := waveFiveCoreEntry("builder", fmt.Sprintf("Port the verified TypeScript body of workflow node %q", node.id), "ported",
+			"sess-port-"+node.id, map[string]any{"node_id": node.id, "body_py": pythonPortBodies[node.id], "notes": "e2e fixture"})
+		entry["max_uses"] = 1
+		coreEntries = append(coreEntries, entry)
+	}
+	script["core"] = coreEntries
+	encoded, err := json.Marshal(script)
+	if err != nil {
+		t.Fatalf("could not encode the script: %v", err)
+	}
+	return string(encoded)
+}
+
+// pythonFakeInstaller puts a python3.12 on a new PATH folder that makes a "virtual environment" without a network:
+// its python sees an empty crewai package with the pinned version. It runs on the computer's real python3, but answers
+// the pip commands itself: the real python3 may have no pip, and no test may install into it.
+func pythonFakeInstaller(t *testing.T) string {
+	t.Helper()
+
+	realPython, err := exec.LookPath("python3")
+	if err != nil {
+		t.Skip("python3 not available")
+	}
+	nodeProgram, err := exec.LookPath("node")
+	if err != nil {
+		t.Skip("node not available")
+	}
+	packages := t.TempDir()
+	for path, content := range map[string]string{
+		"crewai/__init__.py":                "",
+		"crewai-1.15.52.dist-info/METADATA": "Metadata-Version: 2.1\nName: crewai\nVersion: 1.15.52\n",
+		"mcp-1.30.0.dist-info/METADATA":     "Metadata-Version: 2.1\nName: mcp\nVersion: 1.30.0\n",
+	} {
+		fullPath := filepath.Join(packages, path)
+		if err := os.MkdirAll(filepath.Dir(fullPath), 0o755); err != nil {
+			t.Fatal(err)
+		}
+		if err := os.WriteFile(fullPath, []byte(content), 0o644); err != nil {
+			t.Fatal(err)
+		}
+	}
+	fakeBin := t.TempDir()
+	environmentPython := pythonFakeProgram(t, t.TempDir(), "environment-python", `case "$1 $2" in
+"--version "*) echo "Python 3.12.4" ;;
+"-m pip") if [ "$3" = "freeze" ]; then echo "crewai==1.15.52"; echo "mcp==1.30.0"; fi ;;
+*) PYTHONDONTWRITEBYTECODE=1 PYTHONPATH="`+packages+`" exec "`+realPython+`" "$@" ;;
+esac`)
+	pythonFakeProgram(t, fakeBin, "python3.12", `if [ "$1" = "--version" ]; then echo "Python 3.12.4"; exit 0; fi
+if [ "$1" = "-m" ] && [ "$2" = "venv" ]; then
+for last in "$@"; do :; done
+/bin/mkdir -p "$last/bin" && /bin/cp "`+environmentPython+`" "$last/bin/python"; exit 0
+fi
+exit 1`)
+	for name, target := range map[string]string{"python3": realPython, "node": nodeProgram} {
+		if err := os.Symlink(target, filepath.Join(fakeBin, name)); err != nil {
+			t.Fatal(err)
+		}
+	}
+	return fakeBin
 }
 
 // pythonRequireNoEnvironment fails the test when Forge made an environment or an export folder.
@@ -114,5 +202,43 @@ exit 1`)
 
 	if exitCode == 9 || strings.Contains(errorOutput, "framework_runtime_missing") {
 		t.Errorf("exit = %d, stderr = %q; want the Python check to pass", exitCode, errorOutput)
+	}
+}
+
+// D71: without a recorded yes the build of a CrewAI product stops with exit 7, approves nothing and says how to allow
+// the install. After the yes is written into config.json, a second build installs, finishes and pays nothing again.
+func TestBuildForCrewAIWithoutTheYesStaysOpenAndTheSecondBuildPaysNothing(t *testing.T) {
+	waveSixRequireNode(t)
+	fakeBin := pythonFakeInstaller(t)
+	workingDirectory, environment := pythonSignedCrewAIProjectWithScript(t, pythonBuildScript(t))
+	waveFiveRunExpecting(t, workingDirectory, environment, 0, "gaps")
+	gapsAnswers := waveFiveWriteAnswers(t, workingDirectory, "gaps_answers.json", waveFiveGapsAdoptAnswers)
+	waveFiveRunExpecting(t, workingDirectory, environment, 0, "gaps", "decide", "--answers", gapsAnswers)
+	designAnswers := waveFiveWriteAnswers(t, workingDirectory, "design_answers.json", waveFiveDesignPickBAnswers)
+	waveFiveRunExpecting(t, workingDirectory, environment, 0, "design", "--answers", designAnswers)
+	waveSixWriteFixtures(t, workingDirectory)
+	environment = append(environment, "PATH="+fakeBin)
+
+	output, errorOutput, exitCode := runForgeWithEnvironment(t, workingDirectory, environment, "build")
+
+	if exitCode != 7 || !strings.Contains(errorOutput, "built, not run") || !strings.Contains(errorOutput, `{"id":"python_environment.crewai","values":["yes"]}`) {
+		t.Fatalf("exit = %d, stderr = %q; want 7 and how to allow the install", exitCode, errorOutput)
+	}
+	if strings.Contains(output, "forge verify") || waveSixGateIsApproved(t, workingDirectory, environment, "build_compiled") {
+		t.Errorf("the gate must stay open and nothing may point to verify:\n%s", output)
+	}
+	pythonRequireNoEnvironment(t, workingDirectory)
+
+	config := `{"schema_version":1,"framework":"crewai","answers":[],"decisions":[{"id":"python_environment.crewai","values":["yes"]}]}`
+	if err := os.WriteFile(filepath.Join(workingDirectory, ".forge", "config.json"), []byte(config), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	output, errorOutput, exitCode = runForgeWithEnvironment(t, workingDirectory, environment, "build")
+
+	if exitCode != 0 || !strings.Contains(output, "load check passed") || !strings.Contains(output, "Builder cost this run: $0.00") || !strings.Contains(output, "Next: forge verify") {
+		t.Fatalf("exit = %d, stdout = %s, stderr = %s; want a finished build for $0.00", exitCode, output, errorOutput)
+	}
+	if !waveSixGateIsApproved(t, workingDirectory, environment, "build_compiled") {
+		t.Errorf("want build_compiled approved after the second build")
 	}
 }

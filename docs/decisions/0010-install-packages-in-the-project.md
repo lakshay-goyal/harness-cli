@@ -21,7 +21,8 @@ Later parts of the same feature need packages too: the Agent SDK export, and the
   global npm packages, and never uses `sudo`, `--user` or `--break-system-packages`.
 - **One yes.** Nothing is installed or downloaded without a yes of the user, recorded in `.forge/config.json`. It is
   asked once per framework and never again after a yes. Without a person to ask and without a recorded yes, nothing is
-  installed, and the build reports "built, not run".
+  installed: the build stops with "built, not run" (exit 7), approves no gate, and its message holds the line to add to
+  `.forge/config.json`. The next build after the yes pays for nothing that is already built.
 - **Exact versions.** `internal/assets/frameworks/versions.json` pins one version per framework, with the Python or
   Node range it works on. `requirements.txt` of an export is written from it with `==`.
 - **The right Python.** `FORGE_PYTHON_COMMAND` wins, and one that does not fit is an error, never replaced. Then the

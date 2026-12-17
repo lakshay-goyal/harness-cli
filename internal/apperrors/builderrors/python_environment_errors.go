@@ -30,3 +30,26 @@ func (e *ErrPythonEnvironmentFailed) ExitCode() int {
 	return sharederrors.ExitCodeDependencyUnavailable
 }
 func (e *ErrPythonEnvironmentFailed) ErrorCode() string { return "python_environment_failed" }
+
+// ErrBuiltNotRun means everything was written and loads, but the product never ran, because nobody allowed Forge to
+// install its framework. The build stays open: no gate is approved until a later build finds the framework.
+type ErrBuiltNotRun struct {
+	Framework            string
+	EnvironmentDirectory string // for example exports/crewai/.venv
+	QuestionID           string // the install question, as config.json records it
+}
+
+// NewErrBuiltNotRun creates an ErrBuiltNotRun.
+func NewErrBuiltNotRun(framework string, environmentDirectory string, questionID string) error {
+	return &ErrBuiltNotRun{Framework: framework, EnvironmentDirectory: environmentDirectory, QuestionID: questionID}
+}
+
+func (e *ErrBuiltNotRun) Error() string {
+	return fmt.Sprintf("built, not run: the %s version it needs is not installed in %s, so the build is not finished. "+
+		"To allow the install, build again and answer yes, or without a person to ask add "+
+		`{"id":"%s","values":["yes"]} to "decisions" in .forge/config.json and build again; finished parts are not paid for twice`,
+		e.Framework, e.EnvironmentDirectory, e.QuestionID)
+}
+
+func (e *ErrBuiltNotRun) ExitCode() int     { return sharederrors.ExitCodeBlocked }
+func (e *ErrBuiltNotRun) ErrorCode() string { return "built_not_run" }

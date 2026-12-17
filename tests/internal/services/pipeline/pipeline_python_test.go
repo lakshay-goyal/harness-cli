@@ -9,6 +9,7 @@ import (
 	pipeline "harness_cli/internal/services/pipeline"
 	"harness_cli/internal/types"
 
+	"harness_cli/internal/apperrors/builderrors"
 	"harness_cli/internal/apperrors/sharederrors"
 	"harness_cli/internal/models/pipelinemodels"
 	"harness_cli/internal/models/sharedmodels"
@@ -27,7 +28,14 @@ func newPythonPipelineFixture(t *testing.T, lastPassed sharedmodels.ProjectPhase
 
 // runWithPython runs the pipeline with the given finder and environment service.
 func (fixture *pipelineTestFixture) runWithPython(mode pipelinemodels.PipelineMode, finder types.PythonFinder, environmentService types.ProductEnvironmentService) error {
+	return fixture.runWithPythonAndFramework(mode, finder, environmentService, &testutil.FakeFrameworkChangeService{SignFramework: "crewai"})
+}
+
+// runWithPythonAndFramework is runWithPython with its own framework check.
+func (fixture *pipelineTestFixture) runWithPythonAndFramework(mode pipelinemodels.PipelineMode, finder types.PythonFinder,
+	environmentService types.ProductEnvironmentService, changeService types.FrameworkChangeService) error {
 	dependencies := fixture.dependencies()
+	dependencies.FrameworkChangeService = changeService
 	dependencies.PythonFinder = finder
 	dependencies.ProductEnvironmentService = environmentService
 	service := pipeline.NewPipelineService(dependencies, types.PipelineSettings{ProjectDirectory: pipelineTestProjectDirectory})
@@ -55,17 +63,17 @@ func TestPipelineResearchWithoutAFittingPythonChangesNothing(t *testing.T) {
 	}
 }
 
-// Behaviour 3: the pipeline asks its own person before the build. Behaviour 6: the last line never calls an unrun
-// product finished without saying so.
-func TestPipelineAsksBeforeTheBuildAndSaysBuiltNotRun(t *testing.T) {
+// Behaviour 3: the pipeline asks its own person before the build. D71: a product that was built but not run ends the
+// pipeline at the build; verify and simulate do not start and nothing says finished.
+func TestPipelineAsksBeforeTheBuildAndStopsWhenBuiltNotRun(t *testing.T) {
 	fixture := newPythonPipelineFixture(t, sharedmodels.PhaseDesign)
-	fixture.buildService.builtNotRun = true
+	fixture.buildService.notRunError = builderrors.NewErrBuiltNotRun("crewai", "exports/crewai/.venv", "python_environment.crewai")
 	environmentService := &testutil.FakeProductEnvironmentService{OnPrepare: func() { fixture.record("PrepareProductEnvironment") }}
 
 	err := fixture.runWithPython(pipelinemodels.PipelineModeResume, nil, environmentService)
 
-	if err != nil {
-		t.Fatalf("expected the pipeline to go on, got %v", err)
+	if !errors.Is(err, fixture.buildService.notRunError) || !strings.Contains(err.Error(), "built, not run") {
+		t.Fatalf("err = %v, want built, not run", err)
 	}
 	prepareIndex, buildIndex := pipelineCallIndex(fixture.calls, "PrepareProductEnvironment"), pipelineCallIndex(fixture.calls, "Build")
 	if prepareIndex < 0 || prepareIndex > buildIndex {
@@ -74,9 +82,28 @@ func TestPipelineAsksBeforeTheBuildAndSaysBuiltNotRun(t *testing.T) {
 	if len(environmentService.Prompters) != 1 || environmentService.Prompters[0] != types.Prompter(fixture.prompter) {
 		t.Errorf("asked with %v, want the run's prompter once", environmentService.Prompters)
 	}
-	finishedEvents := pipelineFinishedEvents(t, fixture.sink.Events)
-	if len(finishedEvents) != 1 || !strings.Contains(finishedEvents[0].Hint, "built, not run") {
-		t.Errorf("finished events = %+v, want the hint to say built, not run", finishedEvents)
+	if buildIndex != len(fixture.calls)-1 || len(pipelineFinishedEvents(t, fixture.sink.Events)) != 0 {
+		t.Errorf("calls = %v, want nothing after the build and no finished event", fixture.calls)
+	}
+}
+
+// The framework check comes before the Python check, also when config.json changes while the pipeline is already
+// running: no Python is looked up and no package is installed for the wrong framework.
+func TestPipelineStepsCheckTheFrameworkBeforeThePython(t *testing.T) {
+	for _, testCase := range []struct {
+		lastPassed sharedmodels.ProjectPhase
+		mode       pipelinemodels.PipelineMode
+	}{{sharedmodels.PhaseIntake, pipelinemodels.PipelineModeResearch}, {sharedmodels.PhaseDesign, pipelinemodels.PipelineModeResume}} {
+		fixture := newPythonPipelineFixture(t, testCase.lastPassed)
+		mismatch := sharederrors.NewErrFrameworkMismatch("langgraph", "crewai")
+		finder, environmentService := &testutil.FakePythonFinder{}, &testutil.FakeProductEnvironmentService{}
+		changeService := &testutil.FakeFrameworkChangeService{PassingChecks: 1, CheckError: mismatch}
+
+		err := fixture.runWithPythonAndFramework(testCase.mode, finder, environmentService, changeService)
+
+		if !errors.Is(err, mismatch) || len(finder.Asked) != 0 || len(environmentService.Frameworks) != 0 {
+			t.Errorf("after %s: err = %v, finder %v, environment %v; want only the mismatch", testCase.lastPassed, err, finder.Asked, environmentService.Frameworks)
+		}
 	}
 }
 

@@ -8,6 +8,7 @@ import (
 	agent "harness_cli/internal/services/agent"
 	"harness_cli/internal/types"
 
+	"harness_cli/internal/apperrors/builderrors"
 	"harness_cli/internal/apperrors/sharederrors"
 	"harness_cli/internal/assets"
 	"harness_cli/internal/models/buildmodels"
@@ -28,12 +29,13 @@ func (service frameworkIntentService) GetIntent() (*intakemodels.IntentContract,
 	return &intakemodels.IntentContract{Target: &sharedmodels.ProductTarget{Framework: service.framework, Hosting: sharedmodels.HostingThisComputer}}, nil
 }
 
-// notRunBuildService builds a product that could not run.
+// notRunBuildService builds a product that could not run, and says so with the real build's error.
 type notRunBuildService struct{ calls int }
 
 func (service *notRunBuildService) Build(context.Context) (buildmodels.BuildResult, error) {
 	service.calls++
-	return buildmodels.BuildResult{Export: buildmodels.FrameworkExport{Framework: "crewai", Exported: true, BuiltNotRun: true}}, nil
+	return buildmodels.BuildResult{Export: buildmodels.FrameworkExport{Framework: "crewai", Exported: true, BuiltNotRun: true}},
+		builderrors.NewErrBuiltNotRun("crewai", "exports/crewai/.venv", "python_environment.crewai")
 }
 
 // Behaviour 7: the chat's run_research looks for the Python first. Without one, nothing is wiped, started or paid.
@@ -43,7 +45,8 @@ func TestRunResearchToolWithoutAFittingPythonStartsNothing(t *testing.T) {
 	toolbox := agent.NewToolbox(types.ToolboxDependencies{
 		PhaseService: &fakeResearchPhaseService{log: log}, ResearchFacetService: &fakeResearchFacetService{log: log},
 		IntentService: frameworkIntentService{framework: "langgraph"}, PythonFinder: finder,
-		ResearchRepository: researchrepositories.NewResearchRepository(storage.NewMemoryFileStore()), Logger: testutil.DiscardLogger(),
+		FrameworkChangeService: &testutil.FakeFrameworkChangeService{},
+		ResearchRepository:     researchrepositories.NewResearchRepository(storage.NewMemoryFileStore()), Logger: testutil.DiscardLogger(),
 	}, types.ToolboxSettings{ProjectDirectory: t.TempDir()})
 	prompter := &testutil.FakeQuestionPrompter{AnswerValues: []string{sharedmodels.ConfirmAnswerYes}}
 
@@ -64,6 +67,7 @@ func TestRunResearchToolLooksForNoPythonForTypeScript(t *testing.T) {
 	toolbox := agent.NewToolbox(types.ToolboxDependencies{
 		PhaseService:  &fakeResearchPhaseService{log: log, startError: sharederrors.NewErrInvalidInput("phase", "stop here")},
 		IntentService: frameworkIntentService{framework: "typescript"}, PythonFinder: finder, Logger: testutil.DiscardLogger(),
+		FrameworkChangeService: &testutil.FakeFrameworkChangeService{},
 	}, types.ToolboxSettings{ProjectDirectory: t.TempDir()})
 
 	runResearchTool(toolbox, `{}`, &testutil.FakeQuestionPrompter{})
@@ -79,6 +83,7 @@ func TestRunBuildToolAsksInTheChatAndReportsBuiltNotRun(t *testing.T) {
 	toolbox := agent.NewToolbox(types.ToolboxDependencies{
 		IntentService: frameworkIntentService{framework: "crewai"}, BuildService: &notRunBuildService{},
 		ProductEnvironmentService: environmentService, Logger: testutil.DiscardLogger(),
+		FrameworkChangeService: &testutil.FakeFrameworkChangeService{},
 	}, types.ToolboxSettings{ProjectDirectory: t.TempDir()})
 	prompter := &testutil.FakeQuestionPrompter{}
 
@@ -86,6 +91,9 @@ func TestRunBuildToolAsksInTheChatAndReportsBuiltNotRun(t *testing.T) {
 
 	if result.IsError || !strings.Contains(result.Text, `"built_not_run"`) {
 		t.Errorf("result = %+v, want built_not_run in it", result)
+	}
+	if !strings.Contains(result.Text, "python_environment.crewai") {
+		t.Errorf("result = %q, want how to allow the install", result.Text)
 	}
 	if len(environmentService.Prompters) != 1 || environmentService.Prompters[0] != types.Prompter(prompter) {
 		t.Errorf("asked with %v, want the chat's prompter once", environmentService.Prompters)
@@ -102,11 +110,36 @@ func TestRunBuildToolWithoutAFittingPythonBuildsNothing(t *testing.T) {
 	toolbox := agent.NewToolbox(types.ToolboxDependencies{
 		IntentService: frameworkIntentService{framework: "crewai"}, BuildService: buildService,
 		ProductEnvironmentService: &testutil.FakeProductEnvironmentService{Error: missingError}, Logger: testutil.DiscardLogger(),
+		FrameworkChangeService: &testutil.FakeFrameworkChangeService{},
 	}, types.ToolboxSettings{ProjectDirectory: t.TempDir()})
 
 	result := toolbox.Run(context.Background(), types.ToolCall{ID: "call", Name: "run_build"}, &testutil.FakeQuestionPrompter{})
 
-	if !result.IsError || buildService.calls != 0 {
-		t.Errorf("result = %+v after %d builds, want the error and no build", result, buildService.calls)
+	if !result.IsError || !strings.Contains(result.Text, "uv python install 3.12") || buildService.calls != 0 {
+		t.Errorf("result = %+v after %d builds, want the install command and no build", result, buildService.calls)
+	}
+}
+
+// The framework check comes first in the chat: a config.json that names another framework stops before the Python is
+// looked up, before anybody is asked to install packages, and before research or a build starts.
+func TestStageToolsCheckTheFrameworkBeforeThePython(t *testing.T) {
+	for _, toolName := range []string{"run_research", "run_build"} {
+		log := &researchCallLog{}
+		finder := &testutil.FakePythonFinder{}
+		environmentService := &testutil.FakeProductEnvironmentService{}
+		buildService := &notRunBuildService{}
+		toolbox := agent.NewToolbox(types.ToolboxDependencies{
+			PhaseService: &fakeResearchPhaseService{log: log}, ResearchFacetService: &fakeResearchFacetService{log: log},
+			IntentService: frameworkIntentService{framework: "crewai"}, PythonFinder: finder, BuildService: buildService,
+			ProductEnvironmentService: environmentService, Logger: testutil.DiscardLogger(),
+			FrameworkChangeService: &testutil.FakeFrameworkChangeService{CheckError: sharederrors.NewErrFrameworkMismatch("langgraph", "crewai")},
+		}, types.ToolboxSettings{ProjectDirectory: t.TempDir()})
+
+		result := toolbox.Run(context.Background(), types.ToolCall{ID: "call", Name: toolName}, &testutil.FakeQuestionPrompter{})
+
+		if !result.IsError || len(finder.Asked) != 0 || len(environmentService.Frameworks) != 0 || len(log.calls) != 0 || buildService.calls != 0 {
+			t.Errorf("%s: result = %+v, finder %v, environment %v, research %v, builds %d; want only the mismatch",
+				toolName, result, finder.Asked, environmentService.Frameworks, log.calls, buildService.calls)
+		}
 	}
 }

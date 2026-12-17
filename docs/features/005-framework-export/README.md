@@ -37,9 +37,10 @@ answer to `exports/<framework>/nodes/<id>_body.py` and copies the verified `prom
 carries the Python body API (`internal/assets/python/node_context_api.txt`: imports, `context.node_id`, synchronous
 `context.llm.complete(LlmRequest(...))`), and an answer that keeps `await`, `async def` or a camelCase
 `context.` name from the TypeScript is refused as a problem and retried, because it would still load but fail on
-every live run. Every export ports every body again, so a body an earlier export ported that no longer loads (a
-syntax error, a node whose kind changed) is replaced; the first compile's load check failing on it is expected. Ported bodies and
-prompts are LLM-owned: a recompile keeps them. Port runs count in the build's builder runs and cost.
+every live run. The first line of a ported body is a marker (`# forge:port node=… source=… body=…`): a later build keeps the port
+and pays nothing while its source and its text are unchanged (feature 012). When the saved ports do not load (a
+syntax error, a node whose kind changed), every body is ported again; the first compile's load check failing on it is
+expected. Ported bodies and prompts are LLM-owned: a recompile keeps them. Port runs count in the build's builder runs and cost.
 
 | Kind | The Python file must define |
 |---|---|
@@ -55,7 +56,10 @@ last-line run summary and exit codes (0 succeeded, 3 waiting for approval, anyth
 when the package is missing the run fails with error code `framework_not_installed` and the check line says
 `"framework_available": false` (the export still loads). The crewai and langgraph check line also has
 `"framework_version"`. Only an installed framework at the pinned version counts as ready; anything else is
-`built_not_run`, printed as "built, not run" (feature 012).
+`built_not_run`, printed as "built, not run" (feature 012). Such a build exits with 7 (`built_not_run`), leaves the build
+phase blocked, approves no `build_compiled` gate and does not point to `forge verify`. To allow the install, answer yes
+at the next build, or, without a person to ask, add
+`{"id":"python_environment.<framework>","values":["yes"]}` to `decisions` in `.forge/config.json` and build again.
 
 ## Output
 
@@ -83,6 +87,7 @@ exports/crewai/.venv`.
 | `framework_export_not_found` (exit 3) | `forge deploy` found no `exports/<framework>/main.py` (or `src/main.ts` for agent-sdk); run `forge build` |
 | `framework_export_not_installed` (exit 9) | `forge deploy` of agent-sdk found no `exports/agent-sdk/node_modules/@anthropic-ai/claude-agent-sdk`; run `npm install` there. For crewai and langgraph: the python found has no such package; build again and say yes to installing it |
 | `framework_runtime_missing` (exit 9) | no Python on this computer fits the framework; research and build stop before any model call and name the install command |
+| `built_not_run` (exit 7) | the product was built but its framework is not installed, because nobody said yes; the message holds the line to add to `.forge/config.json` |
 | `python_environment_failed` (exit 9) | making `exports/<framework>/.venv` failed; the next build makes it again |
 | `unknown_framework` on deploy (exit 2) | `forge deploy` refuses a framework Forge cannot run instead of silently running the TypeScript project |
 | `deploy/deployment.json` | new optional `framework` field; absent means typescript, so older files are unchanged. Since feature 012 also `python_path`, the python every run starts; absent means the configured python, as before |
@@ -97,11 +102,10 @@ exports/crewai/.venv`.
   to the user.
 - Python packages go into `exports/<framework>/.venv` after one recorded yes (feature 012, ADR 0010). Every export
   lists `mcp` (any connector call needs it); crewai and langgraph add their framework, all at the exact versions of
-  `internal/assets/frameworks/versions.json`. Without the yes the export still loads and is reported as "built, not run".
+  `internal/assets/frameworks/versions.json`. Without the yes the export still loads, but the build stops as "built, not run" (exit 7). An update
+  or a rollback builds in its own workspace and makes its own environment there, with the same recorded yes.
 - agent-sdk: run `npm install` in `exports/agent-sdk` (deploy refuses until it is done) and put a `connectors.json`
   in `exports/agent-sdk` when the agent uses connectors; that runtime reads only its own folder.
-- Every `forge build` ports every body again (one builder run per body node), even when its TypeScript did not
-  change. Skipping unchanged bodies is a possible later saving.
 
 ## Code map
 

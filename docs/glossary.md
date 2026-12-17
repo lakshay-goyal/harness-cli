@@ -11,7 +11,7 @@ The `domain-model` skill keeps this file up to date.
 | **Fixed framework** | `framework` in `.forge/config.json`: the framework picked at the first login. Login and chat cannot change it; the user edits the file. | the product target, which is the signed copy |
 | **Product target** | `target` in `intent.yaml`: what Forge hands over (framework, version, hosting). Forge writes it when the contract is signed; every later file copies it. | Compile target (code in `compile-target/`); the target of `forge deploy` |
 | **Product environment** | `exports/<framework>/.venv`: the Python and the pinned packages a python, crewai or langgraph product runs on. Forge makes it after one recorded yes (ADR 0010). | the user's own Python; the `.env` file with secrets |
-| **Built, not run** | `built_not_run`: the product was built and loads, but its framework is not installed at the pinned version, so it never ran. It is never reported as done. | a failed build |
+| **Built, not run** | `built_not_run`: the product was built and loads, but its framework is not installed at the pinned version, so it never ran. The build exits with 7 and stays open: no `build_compiled` gate. It is never reported as done. | a failed build |
 | **Workflow Spec** | `spec.yaml`: a typed DAG of nodes, the source of truth for building a workflow. | a feature *spec* (`docs/features/*/specs/`) |
 | **Gate** | A point where work stops until a human approves or a check passes. Named gates: `intent_signed`, `gaps_acknowledged`, `variant_picked`, `build_compiled`, `verify_thresholds`, `simulation_accepted`, `canary_slo`. | Guard; Tool-call gate; Effect gate |
 | **Guard** | A service method that enforces one business rule, such as `guardProjectDoesNotExist`. | input validation |

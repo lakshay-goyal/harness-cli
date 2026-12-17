@@ -131,8 +131,8 @@ func (service *buildService) Build(ctx context.Context) (buildmodels.BuildResult
 		return service.finishBuild(result, buildCancelledWhenContextEnded(ctx, err))
 	}
 	// 9. List the secrets the workflow needs in .env.example and an .env the user fills in (Forge never asks for
-	//    them; the pipeline waits for them before verify, feature 006), then record the build_compiled gate and
-	//    complete the phase.
+	//    them; the pipeline waits for them before verify, feature 006). Then stop when the product could not run,
+	//    else record the build_compiled gate and complete the phase.
 	if err := service.writeSecretsAndCompletePhase(run, &result); err != nil {
 		return service.finishBuild(result, err)
 	}
@@ -165,12 +165,26 @@ func (service *buildService) compileAgainAndExport(ctx context.Context, run *bui
 }
 
 // writeSecretsAndCompletePhase writes the secret files, then records the gate and completes the phase. A failed
-// write stops before the gate, so a build is never passed without the .env names to fill in.
+// write stops before the gate, so a build is never passed without the .env names to fill in. A product that was built
+// but not run stops there too (D71).
 func (service *buildService) writeSecretsAndCompletePhase(run *buildRun, result *buildmodels.BuildResult) error {
 	if err := service.writeSecretEnvFiles(run, result); err != nil {
 		return err
 	}
+	if result.Export.BuiltNotRun {
+		return service.blockBuildThatWasNotRun(result.Export.Framework)
+	}
 	return service.recordGateAndCompletePhase(*result)
+}
+
+// blockBuildThatWasNotRun blocks the build phase, so `forge status` says what is missing, and returns the same reason.
+func (service *buildService) blockBuildThatWasNotRun(framework string) error {
+	notRunError := builderrors.NewErrBuiltNotRun(framework, compiletarget.PythonEnvironmentDirectoryOf(framework), pythonEnvironmentQuestionPrefix+framework)
+	service.logger.Warn("the product was built but not run", "framework", framework)
+	if err := service.phaseService.BlockPhase(sharedmodels.PhaseBuild, notRunError.Error()); err != nil {
+		return err
+	}
+	return notRunError
 }
 
 // writeSecretEnvFiles writes the secret files and keeps what it wrote in the result. Without the service it does
