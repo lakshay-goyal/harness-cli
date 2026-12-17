@@ -90,3 +90,9 @@ func TestLaterLoginBoxDoesNotAskTheFrameworkAndPrintsTheMessage(t *testing.T) {
 		}
 	}
 }
+
+// FrameworkSettledAtSigning is false: this fake has no contract.
+func (service *fakeLoginService) FrameworkSettledAtSigning() bool { return false }
+
+// FrameworkSettledAtSigning is false: this fake has no contract.
+func (service *fixedFrameworkLoginService) FrameworkSettledAtSigning() bool { return false }

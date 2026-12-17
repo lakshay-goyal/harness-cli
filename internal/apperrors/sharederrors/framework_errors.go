@@ -133,26 +133,25 @@ func (e *ErrFrameworkCheckMissing) Error() string {
 func (e *ErrFrameworkCheckMissing) ExitCode() int     { return ExitCodeInternalError }
 func (e *ErrFrameworkCheckMissing) ErrorCode() string { return "framework_check_missing" }
 
-// ErrTargetEditedByHand means the contract names a target that is not the framework chosen for this project. Signing
-// would replace it without asking, so Forge stops and nothing is signed or changed (D75).
-type ErrTargetEditedByHand struct {
-	Target string
-	Chosen string
+// ErrSigningFrameworkDiffers means the contract names another framework than the one chosen for this project, and
+// nobody said yes to signing for the chosen one (D89). Nothing is signed or changed.
+type ErrSigningFrameworkDiffers struct {
+	Contract string
+	Settings string
 }
 
-// NewErrTargetEditedByHand creates an ErrTargetEditedByHand.
-func NewErrTargetEditedByHand(target string, chosen string) error {
-	return &ErrTargetEditedByHand{Target: target, Chosen: chosen}
+// NewErrSigningFrameworkDiffers creates an ErrSigningFrameworkDiffers.
+func NewErrSigningFrameworkDiffers(contract string, settings string) error {
+	return &ErrSigningFrameworkDiffers{Contract: contract, Settings: settings}
 }
 
-func (e *ErrTargetEditedByHand) Error() string {
-	return fmt.Sprintf(".forge/intent.yaml names the target %q, but this project's framework is %q; nothing was signed. "+
-		"Take the target line out of .forge/intent.yaml to sign for %s, or set \"framework\" in .forge/config.json to %s first",
-		e.Target, e.Chosen, e.Chosen, e.Target)
+func (e *ErrSigningFrameworkDiffers) Error() string {
+	return fmt.Sprintf("the contract says %s, your settings say %s; nothing was signed. Run forge in a terminal or chat and say yes to sign for %s, "+
+		"or set \"framework\" in .forge/config.json to %s", e.Contract, e.Settings, e.Settings, e.Contract)
 }
 
-func (e *ErrTargetEditedByHand) ExitCode() int     { return ExitCodeCheckFailed }
-func (e *ErrTargetEditedByHand) ErrorCode() string { return frameworkMismatchCode }
+func (e *ErrSigningFrameworkDiffers) ExitCode() int     { return ExitCodeCheckFailed }
+func (e *ErrSigningFrameworkDiffers) ErrorCode() string { return frameworkMismatchCode }
 
 // ErrSpecTargetMismatch means .forge/spec.yaml names another target than the signed intent.yaml, usually after a hand
 // edit. A nil target means the file names none.

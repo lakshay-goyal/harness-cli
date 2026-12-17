@@ -21,6 +21,14 @@ import (
 // FrameworkChangeQuestionID is the question a manual change of the framework in config.json leads to.
 const FrameworkChangeQuestionID = "framework_change"
 
+// FrameworkSigningQuestionID is the question signing asks when the contract and config.json name different frameworks.
+const FrameworkSigningQuestionID = "framework_sign"
+
+const (
+	frameworkSigningQuestionFormat = "The contract says %[1]s, your settings say %[2]s. Sign for %[2]s?"
+	frameworkSigningQuestionWhy    = "With yes, the contract is signed for the framework in your settings. With no, nothing is signed."
+)
+
 // The question's text and explanation, the notice for a framework that is saved again, and the notice for a contract
 // from before the target existed.
 const (
@@ -219,7 +227,7 @@ func (service *frameworkChangeService) guardTargetWasNotDeleted(intent *intakemo
 	if intent.Target != nil || service.intake.dependencies.SpecRepository == nil {
 		return nil
 	}
-	stillMatches, err := service.signatureStillMatches(intent)
+	stillMatches, err := contractSignatureFits(service.intake.dependencies.IntentService, intent)
 	if err != nil || stillMatches {
 		return err
 	}
@@ -269,7 +277,7 @@ func isSameTarget(first *sharedmodels.ProductTarget, second *sharedmodels.Produc
 // FrameworkToSign returns the framework that signing this contract fixes, so the sign question can show it. Signing a
 // contract that is signed already and was not edited changes nothing, so that is the signed framework.
 func (service *frameworkChangeService) FrameworkToSign(intent *intakemodels.IntentContract) (string, error) {
-	isSignedAlready, err := service.signatureStillMatches(intent)
+	isSignedAlready, err := contractSignatureFits(service.intake.dependencies.IntentService, intent)
 	if err != nil {
 		return "", err
 	}
@@ -369,21 +377,12 @@ func optionalKnownFramework(name string) (string, error) {
 
 // guardSignatureStillMatches refuses a contract whose content changed after it was signed.
 func (service *frameworkChangeService) guardSignatureStillMatches(intent *intakemodels.IntentContract) error {
-	stillMatches, err := service.signatureStillMatches(intent)
+	stillMatches, err := contractSignatureFits(service.intake.dependencies.IntentService, intent)
 	if err != nil || stillMatches {
 		return err
 	}
 	_, err = service.intake.dependencies.IntentService.ValidateIntent()
 	return err
-}
-
-// signatureStillMatches reports whether the contract is signed and its content is still what was signed.
-func (service *frameworkChangeService) signatureStillMatches(intent *intakemodels.IntentContract) (bool, error) {
-	if intent.Signature == nil {
-		return false, nil
-	}
-	contentHash, err := service.intake.dependencies.IntentService.IntentHash(intentWithoutSignature(intent))
-	return err == nil && contentHash == intent.Signature.ContentHash, err
 }
 
 // writeFrameworkBackToConfig saves the signed framework as the fixed one and says so. The next check of the same
@@ -403,16 +402,21 @@ func (service *frameworkChangeService) writeFrameworkBackToConfig(signedFramewor
 // askToSignForFramework asks the one question. Only a person can agree to sign again: without one (no prompter, an
 // answers file, an input that is closed) the answer is no. A turn the person interrupts keeps its own error.
 func askToSignForFramework(ctx context.Context, prompter types.Prompter, signedFramework string, configFramework string) (bool, error) {
-	if !asksPerson(prompter) {
-		return false, nil
-	}
-	answer, err := prompter.Ask(sharedmodels.Question{
+	return askPersonToConfirm(ctx, prompter, sharedmodels.Question{
 		ID:      FrameworkChangeQuestionID,
 		Kind:    sharedmodels.QuestionKindConfirm,
 		Text:    fmt.Sprintf(frameworkChangeQuestionFormat, signedFramework, configFramework),
 		Why:     frameworkChangeQuestionWhy,
 		Default: sharedmodels.ConfirmAnswerNo,
 	})
+}
+
+// askPersonToConfirm asks a yes/no question that only a person can answer yes: without one the answer is no.
+func askPersonToConfirm(ctx context.Context, prompter types.Prompter, question sharedmodels.Question) (bool, error) {
+	if !asksPerson(prompter) {
+		return false, nil
+	}
+	answer, err := prompter.Ask(question)
 	var inputClosedError *sharederrors.ErrPromptInputClosed
 	if errors.As(err, &inputClosedError) && ctx.Err() == nil {
 		return false, nil

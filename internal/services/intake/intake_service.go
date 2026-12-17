@@ -1145,13 +1145,10 @@ func (service *intakeService) requestCriteria(ctx context.Context, task string, 
 	return proposal, true, nil
 }
 
-// saveIntakeDraft writes intent.yaml atomically with the login framework as its target, unless the intake was
-// cancelled first.
+// saveIntakeDraft writes intent.yaml atomically, unless the intake was cancelled first. The draft holds no target:
+// signing writes it (D89).
 func (service *intakeService) saveIntakeDraft(ctx context.Context, intent *intakemodels.IntentContract) error {
 	if err := isIntakeCancelled(ctx); err != nil {
-		return err
-	}
-	if err := service.writeTargetFromLogin(intent); err != nil {
 		return err
 	}
 	return service.saveIntent(intent)
@@ -1204,7 +1201,7 @@ func (service *intakeService) SignIntent(ctx context.Context, request requests.S
 		return service.repairIntentSignedGate(intent, contentHash)
 	}
 	// 5. Copy the login framework into the target: this is what the user signs. The target is part of the hash.
-	contentHash, err = service.writeTargetAndHash(intent)
+	contentHash, err = service.writeTargetAndHash(ctx, intent, request)
 	if err != nil {
 		return nil, err
 	}
@@ -1232,17 +1229,18 @@ func (service *intakeService) signSaveAndPassGate(intent *intakemodels.IntentCon
 	return service.passIntentSignedGate(contentHash)
 }
 
-// writeTargetAndHash copies the login framework into the contract and returns the hash of the result.
-func (service *intakeService) writeTargetAndHash(intent *intakemodels.IntentContract) (string, error) {
-	if err := service.writeTargetFromLogin(intent); err != nil {
+// writeTargetAndHash copies the chosen framework into the contract and returns the hash of the result.
+func (service *intakeService) writeTargetAndHash(ctx context.Context, intent *intakemodels.IntentContract, request requests.SignIntentRequest) (string, error) {
+	if err := service.writeTargetFromLogin(ctx, intent, request); err != nil {
 		return "", err
 	}
 	return service.dependencies.IntentService.IntentHash(intentWithoutSignature(intent))
 }
 
 // writeTargetFromLogin copies the framework saved at login into the contract's target. In a project with no saved
-// framework the contract's own answer is the first choice, and it is saved, so it is fixed from then on.
-func (service *intakeService) writeTargetFromLogin(intent *intakemodels.IntentContract) error {
+// framework the contract's own answer is the first choice, and it is saved, so it is fixed from then on (one of the
+// three places that write the framework). When the contract names another framework, a person is asked once.
+func (service *intakeService) writeTargetFromLogin(ctx context.Context, intent *intakemodels.IntentContract, request requests.SignIntentRequest) error {
 	if service.dependencies.Config == nil {
 		return nil
 	}
@@ -1250,7 +1248,7 @@ func (service *intakeService) writeTargetFromLogin(intent *intakemodels.IntentCo
 	if err != nil {
 		return err
 	}
-	if err := guardTargetIsNotEditedByHand(intent, framework); err != nil {
+	if err := service.confirmFrameworkAtSigning(ctx, intent, framework, request); err != nil {
 		return err
 	}
 	setFramework(intent, framework)
@@ -1260,17 +1258,43 @@ func (service *intakeService) writeTargetFromLogin(intent *intakemodels.IntentCo
 	return service.dependencies.Config.SetPreferences(map[string]string{intakemodels.FrameworkSlot: framework})
 }
 
-// guardTargetIsNotEditedByHand refuses to sign over a target that names another framework than the one chosen. Forge
-// writes the target only when it signs, so such a target is a hand edit, and replacing it silently would hide that.
-func guardTargetIsNotEditedByHand(intent *intakemodels.IntentContract, chosenFramework string) error {
-	if intent.Target == nil {
+// confirmFrameworkAtSigning handles a contract that names another framework than the one chosen (D89): a yes the
+// person just gave counts, else the person is asked once; without a person signing is refused, naming both.
+func (service *intakeService) confirmFrameworkAtSigning(ctx context.Context, intent *intakemodels.IntentContract, chosenFramework string, request requests.SignIntentRequest) error {
+	contractFramework := contractOwnFramework(intent)
+	if contractFramework == "" || contractFramework == chosenFramework || request.FrameworkConfirmed {
 		return nil
 	}
-	target := strings.ToLower(strings.TrimSpace(intent.Target.Framework))
-	if target == chosenFramework {
-		return nil
+	var prompter types.Prompter
+	if request.Prompter != nil {
+		prompter = request.Prompter
 	}
-	return sharederrors.NewErrTargetEditedByHand(target, chosenFramework)
+	approved, err := askPersonToConfirm(ctx, prompter, sharedmodels.Question{
+		ID:      FrameworkSigningQuestionID,
+		Kind:    sharedmodels.QuestionKindConfirm,
+		Text:    fmt.Sprintf(frameworkSigningQuestionFormat, contractFramework, chosenFramework),
+		Why:     frameworkSigningQuestionWhy,
+		Default: sharedmodels.ConfirmAnswerNo,
+	})
+	if err != nil {
+		return err
+	}
+	if !approved {
+		return sharederrors.NewErrSigningFrameworkDiffers(contractFramework, chosenFramework)
+	}
+	return nil
+}
+
+// contractOwnFramework is the framework the contract itself names: its target, else an explicit slot answer, else "".
+func contractOwnFramework(intent *intakemodels.IntentContract) string {
+	if intent.Target != nil {
+		return strings.ToLower(strings.TrimSpace(intent.Target.Framework))
+	}
+	assumption, found := FindAssumption(intent, intakemodels.FrameworkSlot)
+	if !found {
+		return ""
+	}
+	return strings.ToLower(strings.TrimSpace(assumption.Value))
 }
 
 // frameworkToSign returns the framework saved at login (isSaved true), or else the contract's own slot answer. A
