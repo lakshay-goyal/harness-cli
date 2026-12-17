@@ -34,3 +34,4 @@ Live spend running total: see the last line that says `live spend`.
 - 2026-12-17 · coordinator · slice 1 · 41374a03 fixes R01, R02 and the minors; last re-check started
 - 2026-12-17 · coordinator · slice 4 · third attempt 5db92bf1: one finder for the framework (D75); its agent reports the full e2e package passed (199 passed, 1 skipped) and a 140-cell matrix; last re-check started
 - 2026-12-17 · coordinator · slice 1 · re-check of 41374a03: code right, three test rows and one printed line missing, being added; then the gate
+- 2026-12-17 · coordinator · slice 1 · 39edba6a adds the missing test rows (T01) and the printed dollars (T02); make verify started at 0423b232
