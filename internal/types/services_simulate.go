@@ -81,6 +81,8 @@ type SimulationDependencies struct {
 	ProjectFileStore FileStore
 	// N8nContainer is the optional pinned temporary n8n container runner used by the S02 check; nil is not checked.
 	N8nContainer N8nContainerRunner
+	// RunProofRepository saves the proof sheet as runs/<run-id>/proof.json; nil skips saving it there.
+	RunProofRepository RunProofRepository
 }
 
 // LedgerRule is one recognised clause of a ledger assertion.

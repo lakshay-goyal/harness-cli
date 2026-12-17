@@ -143,7 +143,7 @@ func TestSimulationRepositorySavesFaultPlanAndRunAtomically(t *testing.T) {
 	if err != nil || string(planBytes) != simulationRepositoryPlanJSON {
 		t.Errorf("expected the §4.2 plan bytes, got %q (%v)", planBytes, err)
 	}
-	expectedOrder := []string{planPath, "sim/" + simulationRepositoryRunID + "/result.json", "sim/latest.json"}
+	expectedOrder := []string{".gitignore", planPath, "sim/" + simulationRepositoryRunID + "/result.json", "sim/latest.json"}
 	if !reflect.DeepEqual(forgeStore.writtenPaths, expectedOrder) {
 		t.Errorf("expected writes %v, got %v", expectedOrder, forgeStore.writtenPaths)
 	}

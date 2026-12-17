@@ -343,9 +343,9 @@ func TestGapsWritesFilesAndDecideAdoptPassesResearch(t *testing.T) {
 
 	waveFiveRunExpecting(t, workingDirectory, environment, 0, "gaps")
 
-	for _, fileName := range []string{"reference.json", "gaps.json", "brief.md"} {
-		if _, err := os.Stat(filepath.Join(workingDirectory, ".forge", "research", fileName)); err != nil {
-			t.Errorf("missing research/%s: %v", fileName, err)
+	for _, fileName := range []string{"research/reference.json", "research/gaps.json", "research/brief.md"} {
+		if !forgeFileExists(workingDirectory, fileName) {
+			t.Errorf("missing %s", fileName)
 		}
 	}
 	answersPath := waveFiveWriteAnswers(t, workingDirectory, "gaps_answers.json", waveFiveGapsAdoptAnswers)
@@ -397,8 +397,8 @@ func TestDesignProposesThreeVariantsAndPicksB(t *testing.T) {
 
 	for _, letter := range []string{"a", "b", "c"} {
 		for _, fileName := range []string{"spec.yaml", "score.json", "review.json", "lint.json", "variant.json"} {
-			if _, err := os.Stat(filepath.Join(workingDirectory, ".forge", "variants", letter, fileName)); err != nil {
-				t.Errorf("missing variants/%s/%s: %v", letter, fileName, err)
+			if !forgeFileExists(workingDirectory, filepath.Join("variants", letter, fileName)) {
+				t.Errorf("missing variants/%s/%s", letter, fileName)
 			}
 		}
 		reviewText := string(readForgeFile(t, workingDirectory, filepath.Join("variants", letter, "review.json")))
@@ -506,8 +506,8 @@ func TestDesignPickRefusesAVariantThatFailedLint(t *testing.T) {
 
 	waveFiveRunExpecting(t, workingDirectory, environment, 0, "design", "--variants", "3", "--no-pick")
 
-	if _, err := os.Stat(filepath.Join(workingDirectory, ".forge", "variants", "c", "lint.json")); err != nil {
-		t.Errorf("missing variants/c/lint.json: %v", err)
+	if !forgeFileExists(workingDirectory, filepath.Join("variants", "c", "lint.json")) {
+		t.Errorf("missing variants/c/lint.json")
 	}
 	waveFiveRunExpecting(t, workingDirectory, environment, 6, "design", "pick", "c")
 	waveFiveRequireNoFile(t, filepath.Join(workingDirectory, ".forge", "spec.yaml"))

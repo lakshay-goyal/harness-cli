@@ -18,7 +18,7 @@ func TestAnEscapedThinkingKeyIsRemoved(t *testing.T) {
 	emit(t, service, types.Event{RunID: runID, Type: eventadapters.EventTypeAssistantText,
 		Data: json.RawMessage(`{"text":"answer","think\u0069ng":"PRIVATE-THOUGHT"}`)})
 
-	eventLine, err := fileStore.ReadFile("events.jsonl")
+	eventLine, err := fileStore.ReadFile("runs/" + runID + "/events.jsonl")
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -54,7 +54,7 @@ func TestAnOrdinaryTextMentioningReasoningIsNotMarshalledAgain(t *testing.T) {
 
 func storedEventsRawData(t *testing.T, fileStore types.FileStore) []json.RawMessage {
 	t.Helper()
-	content, err := fileStore.ReadFile("events.jsonl")
+	content, err := fileStore.ReadFile("runs/" + runID + "/events.jsonl")
 	if err != nil {
 		t.Fatal(err)
 	}

@@ -350,12 +350,12 @@ func TestScoreRunBlocksTasksWithUnreadableArtifacts(t *testing.T) {
 		{"variant.json", func(t *testing.T, store *storage.MemoryFileStore) {
 			t.Helper()
 
-			scorecardTestStopOnError(t, "variant", store.WriteFile("variants/a/variant.json", []byte("{")))
+			scorecardTestStopOnError(t, "variant", store.WriteFile(sharedrepositories.RunWorkPath("current", "variants/a/variant.json"), []byte("{")))
 		}, "unreadable:variants/a"},
 		{"lint.json", func(t *testing.T, store *storage.MemoryFileStore) {
 			t.Helper()
 
-			scorecardTestStopOnError(t, "lint", store.WriteFile("variants/b/lint.json", []byte("{")))
+			scorecardTestStopOnError(t, "lint", store.WriteFile(sharedrepositories.RunWorkPath("current", "variants/b/lint.json"), []byte("{")))
 		}, "unreadable:variants/b"},
 		{"latest simulation run", func(t *testing.T, store *storage.MemoryFileStore) {
 			t.Helper()

@@ -183,6 +183,10 @@ func (service *intakeService) finishIntakeRun(ctx context.Context, intent *intak
 	if err := service.saveIntakeDraft(ctx, intent); err != nil {
 		return nil, err
 	}
+	// 13. The accepted criteria now have their rubric files.
+	if err := service.ensureCriterionRubrics(intent); err != nil {
+		return nil, err
+	}
 	// 14. Report what still stops the draft from being signed.
 	return service.finishIntakeDraft(intent, start.recipe, progress)
 }
@@ -1562,6 +1566,23 @@ func (service *intakeService) saveIntent(intent *intakemodels.IntentContract) er
 	return nil
 }
 
+// ensureCriterionRubrics creates the rubric file of every accepted judge criterion, so no criterion names a missing file.
+func (service *intakeService) ensureCriterionRubrics(intent *intakemodels.IntentContract) error {
+	if service.dependencies.RubricRepository == nil {
+		return nil
+	}
+	for _, criterion := range intent.SuccessCriteria {
+		if criterion.Check != intakemodels.CriterionCheckJudge || strings.TrimSpace(criterion.Rubric) == "" {
+			continue
+		}
+		if err := service.dependencies.RubricRepository.SaveDefaultRubric(criterion.Rubric, criterion.Text); err != nil {
+			service.logger.Error("creating the rubric file failed", "rubric", criterion.Rubric, "error", err)
+			return intakeerrors.NewErrSavingIntent(err)
+		}
+	}
+	return nil
+}
+
 // finishIntakeDraft returns the saved draft, together with ErrIntakeDraftIncomplete when it cannot be signed yet.
 func (service *intakeService) finishIntakeDraft(intent *intakemodels.IntentContract, recipe *intakemodels.Recipe, progress *intakeProgress) (*intakemodels.IntentContract, error) {
 	problems := service.collectSigningProblems(intent, recipe)
@@ -1622,6 +1643,9 @@ func (service *intakeService) SignIntent(ctx context.Context, request requests.S
 // place that does these three steps, for a first signing and for a signing again.
 func (service *intakeService) signSaveAndPassGate(intent *intakemodels.IntentContract, signedBy string, contentHash string) error {
 	intent.Signature = &intakemodels.IntentSignature{SignedBy: signedBy, SignedAt: service.currentTime().UTC(), ContentHash: contentHash}
+	if err := service.ensureCriterionRubrics(intent); err != nil {
+		return err
+	}
 	if err := service.saveIntent(intent); err != nil {
 		return err
 	}

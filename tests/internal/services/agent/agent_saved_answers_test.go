@@ -56,7 +56,7 @@ func TestAskUserAnswersARepeatedQuestionFromTheAnswersFileWithoutAsking(t *testi
 	if len(prompter.Questions) != 0 {
 		t.Fatalf("questions = %+v, want none: the answer is saved", prompter.Questions)
 	}
-	if result.IsError || !strings.HasPrefix(result.Text, "every hour") || !strings.Contains(result.Text, "answers.json") {
+	if result.IsError || !strings.HasPrefix(result.Text, "every hour") || !strings.Contains(result.Text, "config.json") {
 		t.Fatalf("result = %+v, want the saved answer and where it came from", result)
 	}
 }

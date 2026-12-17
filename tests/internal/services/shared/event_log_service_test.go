@@ -8,6 +8,7 @@ import (
 	"io/fs"
 	"math"
 	"reflect"
+	"sort"
 	"strings"
 	"testing"
 	"time"
@@ -60,21 +61,47 @@ func newTestEventLogService(fileStore types.FileStore, buildCostRecorder types.B
 	return shared.NewEventLogService(eventRepository, sessionRepository, buildCostRecorder, redactor, sharedrepositories.NewEventTextRepository(fileStore), testutil.DiscardLogger(), testutil.FixedClock())
 }
 
-// readEventLogLines returns the stored lines without their newlines (none when the file is missing).
+// readEventLogLines returns every stored event line without its newline, in seq order.
 func readEventLogLines(t *testing.T, fileStore types.FileStore) []string {
 	t.Helper()
-	storedData, err := fileStore.ReadFile(eventLogPath)
-	if errors.Is(err, fs.ErrNotExist) {
-		return []string{}
+	lines := []string{}
+	readOne := func(fileName string) {
+		storedData, err := fileStore.ReadFile(fileName)
+		if errors.Is(err, fs.ErrNotExist) {
+			return
+		}
+		if err != nil {
+			t.Fatalf("could not read %s: %v", fileName, err)
+		}
+		if !strings.HasSuffix(string(storedData), "\n") {
+			t.Fatalf("expected %s to end with a newline, got %q", fileName, storedData)
+		}
+		parts := strings.Split(string(storedData), "\n")
+		lines = append(lines, parts[:len(parts)-1]...)
 	}
+	legacyLines := []string{}
+	storedData, readErr := fileStore.ReadFile(eventLogPath)
+	if readErr == nil {
+		parts := strings.Split(string(storedData), "\n")
+		legacyLines = append(legacyLines, parts[:len(parts)-1]...)
+	}
+	runIDs, err := sharedrepositories.ListRunIDs(fileStore)
 	if err != nil {
-		t.Fatalf("could not read the event log: %v", err)
+		t.Fatalf("could not list runs: %v", err)
 	}
-	if !strings.HasSuffix(string(storedData), "\n") {
-		t.Fatalf("expected the event log to end with a newline, got %q", storedData)
+	for index := len(runIDs) - 1; index >= 0; index-- {
+		readOne("runs/" + runIDs[index] + "/events.jsonl")
 	}
-	lines := strings.Split(string(storedData), "\n")
-	return lines[:len(lines)-1]
+	sort.SliceStable(lines, func(first int, second int) bool {
+		var firstEvent, secondEvent types.Event
+		_ = json.Unmarshal([]byte(lines[first]), &firstEvent)
+		_ = json.Unmarshal([]byte(lines[second]), &secondEvent)
+		if firstEvent.Seq == secondEvent.Seq {
+			return firstEvent.At.Before(secondEvent.At)
+		}
+		return firstEvent.Seq < secondEvent.Seq
+	})
+	return append(legacyLines, lines...)
 }
 
 // decodeEventLine decodes one stored line.
@@ -940,6 +967,36 @@ func TestListEventsReturnsLoadingErrorForCorruptOrUnreadableLog(t *testing.T) {
 			t.Error("expected the storage error to be kept")
 		}
 	})
+}
+
+// M2: ListEvents of the invocation run folder is strict: a corrupt line is ErrLoadingEvents naming its line.
+func TestListEventsOfInvocationRunFolderRejectsACorruptLineWithItsNumber(t *testing.T) {
+	const invocationRunID = "run-20261128T090000-invoc"
+	fileStore := storage.NewMemoryFileStore()
+	service := shared.NewEventLogService(
+		sharedrepositories.NewEventRepository(fileStore, invocationRunID),
+		sharedrepositories.NewSessionRepository(fileStore),
+		&testutil.RecordingBuildCostRecorder{},
+		shared.NewPassThroughEventRedactor(),
+		sharedrepositories.NewEventTextRepository(fileStore),
+		testutil.DiscardLogger(), testutil.FixedClock(), invocationRunID)
+	if err := service.Emit(types.Event{RunID: "run-child", Type: eventadapters.EventTypeQuestion, Data: json.RawMessage(`{"question_id":"q1","text":"q"}`)}); err != nil {
+		t.Fatalf("Emit: %v", err)
+	}
+	if err := fileStore.AppendFile("runs/"+invocationRunID+"/events.jsonl", []byte("\n")); err != nil {
+		t.Fatalf("AppendFile: %v", err)
+	}
+
+	_, err := service.ListEvents(invocationRunID)
+
+	var loadingError *sharederrors.ErrLoadingEvents
+	if !errors.As(err, &loadingError) {
+		t.Fatalf("expected ErrLoadingEvents, got %v", err)
+	}
+	var corruptError *sharederrors.ErrEventLogCorrupt
+	if !errors.As(err, &corruptError) || corruptError.LineNumber != 2 {
+		t.Fatalf("expected ErrEventLogCorrupt naming line 2, got %v", err)
+	}
 }
 
 // T31 (R25, edge cases E36, E64): FindSession returns the record, or the right error for unsafe, missing, unreadable or corrupt.

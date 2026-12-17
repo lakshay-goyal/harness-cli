@@ -760,9 +760,9 @@ func TestScoreMatrixWithoutCriteriaIsUnknownNeverPass(t *testing.T) {
 	service := newTraceabilityTestService(t, fileStore)
 
 	builtMatrix, buildError := service.BuildMatrix(context.Background())
-	builtData, _ := fileStore.ReadFile(designrepositories.TraceabilityFile)
+	builtData, _ := fileStore.ReadFile("runs/current/work/traceability.json")
 	outcome, scoreError := service.ScoreMatrix(context.Background(), traceabilityPassingEvidence())
-	scoredData, _ := fileStore.ReadFile(designrepositories.TraceabilityFile)
+	scoredData, _ := fileStore.ReadFile("runs/current/work/traceability.json")
 
 	if buildError != nil || scoreError != nil {
 		t.Fatalf("expected no errors, got build %v and score %v", buildError, scoreError)
@@ -847,7 +847,7 @@ func TestBuildAndScoreMatrixReturnIntentAndSpecErrorsUnchanged(t *testing.T) {
 			if sharederrors.ExitCodeFor(err) != sharederrors.ExitCodeNotFound {
 				t.Errorf("expected exit code 3, got %d", sharederrors.ExitCodeFor(err))
 			}
-			if exists, _ := fileStore.FileExists(designrepositories.TraceabilityFile); exists {
+			if exists, _ := fileStore.FileExists("runs/current/work/traceability.json"); exists {
 				t.Error("expected traceability.json not to be written")
 			}
 			if saved := traceabilityRecordsWithMessage(traceabilityLogRecords(t, logOutput), traceabilitySavedLogMessage); len(saved) != 0 {
@@ -864,7 +864,7 @@ func TestScoreMatrixReturnsSavingErrorAndKeepsThePreviousFile(t *testing.T) {
 	traceabilitySaveInputs(t, memoryStore, newTraceabilityTestIntent(), newTraceabilityTestSpec())
 	traceabilitySaveGaps(t, memoryStore, []researchmodels.Gap{})
 	previousData := []byte("{\n  \"schema_version\": 1,\n  \"criteria\": []\n}\n")
-	if err := memoryStore.WriteFile(designrepositories.TraceabilityFile, previousData); err != nil {
+	if err := memoryStore.WriteFile("runs/current/work/traceability.json", previousData); err != nil {
 		t.Fatalf("could not write the previous file: %v", err)
 	}
 	logger, logOutput := newTraceabilityTestLogger()
@@ -885,7 +885,7 @@ func TestScoreMatrixReturnsSavingErrorAndKeepsThePreviousFile(t *testing.T) {
 			t.Errorf("expected exit code 1, got %d", sharederrors.ExitCodeFor(err))
 		}
 	}
-	storedData, _ := memoryStore.ReadFile(designrepositories.TraceabilityFile)
+	storedData, _ := memoryStore.ReadFile("runs/current/work/traceability.json")
 	if !bytes.Equal(storedData, previousData) {
 		t.Errorf("expected the previous file unchanged, got %s", storedData)
 	}
@@ -939,9 +939,9 @@ func TestScoreMatrixIsRepeatableAndSavesWhatItReturns(t *testing.T) {
 	service := newTraceabilityTestServiceWithLogger(fileStore, logger)
 
 	firstOutcome, firstError := service.ScoreMatrix(context.Background(), traceabilityPassingEvidence())
-	firstData, _ := fileStore.ReadFile(designrepositories.TraceabilityFile)
+	firstData, _ := fileStore.ReadFile("runs/current/work/traceability.json")
 	secondOutcome, secondError := service.ScoreMatrix(context.Background(), traceabilityPassingEvidence())
-	secondData, _ := fileStore.ReadFile(designrepositories.TraceabilityFile)
+	secondData, _ := fileStore.ReadFile("runs/current/work/traceability.json")
 
 	if firstError != nil || secondError != nil {
 		t.Fatalf("expected no errors, got %v and %v", firstError, secondError)

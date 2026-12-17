@@ -380,7 +380,7 @@ func TestRunFacetsWithCorruptProgressFileStopsWithoutOverwriting(t *testing.T) {
 				}
 			} else {
 				researchFacetRequireCorrupt(t, err, researchFacetProgressPath)
-				if !strings.HasPrefix(err.Error(), "research/facets.json is corrupt: ") {
+				if !strings.HasPrefix(err.Error(), "runs/current/work/research/facets.json is corrupt: ") {
 					t.Errorf("unexpected message %q", err.Error())
 				}
 			}

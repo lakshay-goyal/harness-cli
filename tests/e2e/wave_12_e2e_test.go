@@ -234,29 +234,29 @@ func TestExecNoResearchRunsToSimulate(t *testing.T) {
 	if simulateStatus := waveSevenPhaseStatus(t, workingDirectory, environment, "simulate"); simulateStatus != "passed" {
 		t.Errorf("expected simulate passed, got %q", simulateStatus)
 	}
-	waveTwelveRequireEmptyResearch(t, filepath.Join(workingDirectory, ".forge", "research"))
+	waveTwelveRequireEmptyResearch(t, workingDirectory)
 }
 
 // waveTwelveRequireEmptyResearch checks the no-research gap service's files: they exist, hold no steps and no gaps,
 // and no facet run left a page behind (S75 T40).
-func waveTwelveRequireEmptyResearch(t *testing.T, researchDirectory string) {
+func waveTwelveRequireEmptyResearch(t *testing.T, workingDirectory string) {
 	t.Helper()
 
 	var reference researchmodels.ReferenceWorkflow
-	if err := json.Unmarshal(waveTwelveReadFileOrFail(t, filepath.Join(researchDirectory, "reference.json")), &reference); err != nil {
+	if err := json.Unmarshal(readForgeFile(t, workingDirectory, "research/reference.json"), &reference); err != nil {
 		t.Fatalf("reference.json is not a reference workflow: %v", err)
 	}
 	if len(reference.Steps) != 0 {
 		t.Errorf("expected no reference steps, got %v", reference.Steps)
 	}
 	var gapList researchmodels.GapList
-	if err := json.Unmarshal(waveTwelveReadFileOrFail(t, filepath.Join(researchDirectory, "gaps.json")), &gapList); err != nil {
+	if err := json.Unmarshal(readForgeFile(t, workingDirectory, "research/gaps.json"), &gapList); err != nil {
 		t.Fatalf("gaps.json is not a gap list: %v", err)
 	}
 	if len(gapList.Gaps) != 0 {
 		t.Errorf("expected no gaps, got %v", gapList.Gaps)
 	}
-	if brief := string(waveTwelveReadFileOrFail(t, filepath.Join(researchDirectory, "brief.md"))); !strings.Contains(brief, "Research was skipped") {
+	if brief := string(readForgeFile(t, workingDirectory, "research/brief.md")); !strings.Contains(brief, "Research was skipped") {
 		t.Errorf("expected the empty brief, got %q", brief)
 	}
 }
@@ -826,14 +826,14 @@ func TestDesignPickRefusesAVariantWhoseLlmNodeDeclaresNoEgress(t *testing.T) {
 	waveFiveRunExpecting(t, workingDirectory, environment, 0, "gaps", "decide", "--answers", gapsAnswers)
 	pickBAnswers := waveFiveWriteAnswers(t, workingDirectory, "design_answers.json", waveFiveDesignPickBAnswers)
 	waveFiveRunExpecting(t, workingDirectory, environment, 0, "design", "--variants", "3", "--answers", pickBAnswers)
-	recordBefore, _ := os.ReadFile(filepath.Join(workingDirectory, ".forge", "data_handling.json"))
+	recordBefore := readForgeFile(t, workingDirectory, "data_handling.json")
 
 	_, errorOutput, exitCode := runForgeWithEnvironment(t, workingDirectory, environment, "design", "pick", "c")
 
 	if exitCode != 6 {
 		t.Errorf("expected exit 6 for an undeclared egress, got %d: %s", exitCode, errorOutput)
 	}
-	recordAfter, _ := os.ReadFile(filepath.Join(workingDirectory, ".forge", "data_handling.json"))
+	recordAfter := readForgeFile(t, workingDirectory, "data_handling.json")
 	if !bytes.Equal(recordAfter, recordBefore) {
 		t.Error("expected the refused pick to leave the data handling record unchanged")
 	}
