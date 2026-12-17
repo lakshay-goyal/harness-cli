@@ -269,13 +269,15 @@ func resolveGeneratedMutants(node designmodels.SpecNode, good checkExampleInput,
 	fixtures := []types.PlanFixture{}
 	stubs := []types.FixtureStub{}
 	usedInputs := map[string]bool{}
-	for index, entry := range node.Verify.Mutants {
+	safeIndex := 0
+	for _, entry := range node.Verify.Mutants {
 		fixture := ResolveFixtureEntry(node.ID, fixtureMutantsFolder, entry)
 		fixtures = append(fixtures, fixture)
 		if fixture.Problem != "" || fixture.Path == "" {
 			continue
 		}
-		rule := matchingRule(node.Rules, index, fixture.Name)
+		rule := matchingRule(node.Rules, safeIndex, fixture.Name)
+		safeIndex++
 		bad := chooseCheckMutation(fixture.Name, rule, good, usedInputs)
 		stubs = append(stubs, generatedMutantStub(node.ID, fixture.Name, fixture.Path, bad))
 	}
@@ -320,7 +322,7 @@ func defaultGeneratedMutants(node designmodels.SpecNode, good checkExampleInput)
 		name := uniqueMutationName(string(mutationChangedValue), usedNames)
 		fixture := ResolveFixtureEntry(node.ID, fixtureMutantsFolder, name)
 		fixtures = append(fixtures, fixture)
-		stubs = append(stubs, generatedMutantStub(node.ID, fixture.Name, fixture.Path, cloneObject(good.values)))
+		stubs = append(stubs, generatedMutantStub(node.ID, fixture.Name, fixture.Path, fallbackCheckMutation(good)))
 	}
 	return fixtures, stubs
 }
@@ -364,7 +366,23 @@ func chooseCheckMutation(label string, rule string, good checkExampleInput, used
 	if ok {
 		return bad
 	}
-	return cloneObject(good.values)
+	return fallbackCheckMutation(good)
+}
+
+// fallbackCheckMutation changes the good example so the mutant always differs from it.
+func fallbackCheckMutation(good checkExampleInput) map[string]any {
+	changed := cloneObject(good.values)
+	for _, inputName := range sortedStringKeys(good.values) {
+		schema, known := good.schemas[inputName]
+		mutated, ok := fallbackMutationValue(good.values[inputName], schema, known)
+		if !ok {
+			continue
+		}
+		changed[inputName] = mutated
+		return changed
+	}
+	changed["unexpected_input"] = true
+	return changed
 }
 
 // applyNamedMutation tries keywords from label and rule, then the standard Go mutation rules.
@@ -381,7 +399,7 @@ func applyNamedMutation(label string, rule string, good checkExampleInput, usedI
 		}
 	}
 	for _, kind := range kindList {
-		bad, ok := applyCheckMutation(kind, good)
+		bad, ok := applyCheckMutation(kind, good, rule)
 		if !ok {
 			continue
 		}
@@ -417,7 +435,7 @@ func mutationKindsForLabel(text string) []mutationKind {
 	if strings.Contains(lower, "duplicate") || strings.Contains(lower, "posted") || strings.Contains(lower, "status") || strings.Contains(lower, "state") {
 		kinds = append(kinds, mutationWrongStatus)
 	}
-	if strings.Contains(lower, "dead") || strings.Contains(lower, "link") || strings.Contains(lower, "url") || strings.Contains(lower, "uri") || strings.Contains(lower, "resolve") {
+	if strings.Contains(lower, "dead") || strings.Contains(lower, "link") || strings.Contains(lower, "url") || strings.Contains(lower, "uri") || strings.Contains(lower, "resolve") || strings.Contains(lower, "http") {
 		kinds = append(kinds, mutationDeadLink)
 	}
 	if strings.Contains(lower, "banned") || strings.Contains(lower, "term") || strings.Contains(lower, "word") {
@@ -452,11 +470,11 @@ func containsMutationKind(kinds []mutationKind, kind mutationKind) bool {
 }
 
 // applyCheckMutation applies one mutation to the first input where it applies.
-func applyCheckMutation(kind mutationKind, good checkExampleInput) (map[string]any, bool) {
+func applyCheckMutation(kind mutationKind, good checkExampleInput, rule string) (map[string]any, bool) {
 	result := cloneObject(good.values)
 	for _, inputName := range sortedStringKeys(good.values) {
 		schema, known := good.schemas[inputName]
-		changed, ok := mutateValue(kind, good.values[inputName], inputName, schema, known)
+		changed, ok := mutateValue(kind, good.values[inputName], inputName, schema, known, rule)
 		if !ok {
 			continue
 		}
@@ -465,11 +483,18 @@ func applyCheckMutation(kind mutationKind, good checkExampleInput) (map[string]a
 			return result, true
 		}
 	}
+	if kind == mutationChangedValue {
+		changed := cloneObject(good.values)
+		changed["unexpected_input"] = true
+		if canonicalJSONText(changed) != canonicalJSONText(good.values) {
+			return changed, true
+		}
+	}
 	return nil, false
 }
 
 // mutateValue changes one thing inside one input value, following the input's schema when known.
-func mutateValue(kind mutationKind, value any, rootName string, schema designmodels.JSONSchemaSubset, known bool) (any, bool) {
+func mutateValue(kind mutationKind, value any, rootName string, schema designmodels.JSONSchemaSubset, known bool, rule string) (any, bool) {
 	switch kind {
 	case mutationMissingRequired:
 		if !known {
@@ -485,13 +510,50 @@ func mutateValue(kind mutationKind, value any, rootName string, schema designmod
 	case mutationWrongStatus:
 		return replaceFirstStatusField(value, rootName, schema, known)
 	case mutationDeadLink:
-		return replaceFirstStringField(value, rootName, schema, known, isLinkField, deadLinkReplacement)
+		return replaceFirstStringField(value, rootName, schema, known, isLinkField, func(current string, fieldSchema designmodels.JSONSchemaSubset, fieldKnown bool) string {
+			return deadLinkReplacementForRule(current, fieldSchema, fieldKnown, rule)
+		})
 	case mutationBannedTerm:
 		return replaceFirstStringField(value, rootName, schema, known, isTextTermField, bannedTermReplacement)
 	case mutationChangedValue:
-		return changeFirstScalar(value, rootName, schema, known)
+		if changed, ok := changeFirstScalar(value, rootName, schema, known); ok {
+			return changed, true
+		}
+		return fallbackMutationValue(value, schema, known)
 	}
 	return nil, false
+}
+
+// fallbackMutationValue changes the type of a value so a schema with no mutable fields still gets a mutant.
+func fallbackMutationValue(value any, schema designmodels.JSONSchemaSubset, known bool) (any, bool) {
+	var candidate any
+	set := false
+	if known {
+		switch schema.Type {
+		case "object":
+			candidate, set = []any{}, true
+		case "null":
+			candidate, set = "wrong", true
+		case "array":
+			candidate, set = map[string]any{}, true
+		case "string", "number", "integer", "boolean":
+			candidate, set = "wrong", true
+		}
+	}
+	if !set {
+		switch value.(type) {
+		case map[string]any, []any, nil:
+			candidate = "wrong"
+		case string:
+			candidate = 1
+		default:
+			candidate = "wrong"
+		}
+	}
+	if canonicalJSONText(candidate) == canonicalJSONText(value) {
+		return nil, false
+	}
+	return cloneJSONValue(candidate), true
 }
 
 // removeRequiredField removes the first required property from an object, recursively.
@@ -718,12 +780,26 @@ func isLinkField(key string, schema designmodels.JSONSchemaSubset, known bool, _
 }
 
 // deadLinkReplacement returns a different URI that clearly does not resolve.
-func deadLinkReplacement(current string, _ designmodels.JSONSchemaSubset, _ bool) string {
+func deadLinkReplacement(current string, schema designmodels.JSONSchemaSubset, known bool) string {
+	return deadLinkReplacementForRule(current, schema, known, "")
+}
+
+// deadLinkReplacementForRule picks a link that breaks the rule: an https rule gets an http link.
+func deadLinkReplacementForRule(current string, _ designmodels.JSONSchemaSubset, _ bool, rule string) string {
 	candidate := "https://dead.invalid/post"
+	if ruleRequiresHTTPS(rule) {
+		candidate = "http://dead.invalid/post"
+	}
 	if current == candidate {
-		return "https://dead.invalid/other"
+		candidate = strings.Replace(candidate, "/post", "/other", 1)
 	}
 	return candidate
+}
+
+// ruleRequiresHTTPS reports whether a rule text demands https links.
+func ruleRequiresHTTPS(rule string) bool {
+	lower := strings.ToLower(rule)
+	return strings.Contains(lower, "https") || strings.Contains(lower, "secure")
 }
 
 // isTextTermField reports whether a key names a text field likely to hold a banned term.
@@ -1229,7 +1305,7 @@ func collectCheckStringProblems(text string, schema designmodels.JSONSchemaSubse
 	}
 }
 
-// collectCheckObjectProblems checks required fields, known properties and closed objects.
+// collectCheckObjectProblems checks required fields and every known property; extra properties are allowed.
 func collectCheckObjectProblems(object map[string]any, schema designmodels.JSONSchemaSubset, where string, problems *[]string) {
 	for _, requiredName := range schema.Required {
 		if _, found := object[requiredName]; !found {
@@ -1239,7 +1315,6 @@ func collectCheckObjectProblems(object map[string]any, schema designmodels.JSONS
 	for _, name := range sortedStringKeys(object) {
 		propertySchema, known := schema.Properties[name]
 		if !known {
-			*problems = append(*problems, where+"."+name+" is not allowed")
 			continue
 		}
 		collectCheckSchemaProblems(object[name], propertySchema, where+"."+name, problems)

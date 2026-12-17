@@ -1,6 +1,7 @@
 package build
 
 import (
+	"bytes"
 	"encoding/json"
 	"errors"
 	"fmt"
@@ -148,18 +149,60 @@ func (service *testGenerationService) GenerateNodeTests(spec *designmodels.Workf
 		return nil, err
 	}
 	// 6. An existing person-edited fixture is kept; a generated check example may be refreshed when its input changed.
-	fixtureWrites, keptStubPaths, keptEdited, err := prepareFixtureWrites(stubs, out)
+	fixturePlan, err := prepareFixtureWrites(stubs, out)
 	if err != nil {
 		return nil, service.logWriteFailure(err)
 	}
 	// 7. Write every test file, support file and chosen fixture, in byte order of path.
-	if err := writeNodeTestFiles(renderedFiles, fixtureWrites, out); err != nil {
+	if err := writeNodeTestFiles(renderedFiles, fixturePlan.writes, out); err != nil {
 		return nil, service.logWriteFailure(err)
 	}
-	// 8. List every path the suite uses and log only the counts.
+	// 8. List every path the suite uses and log the counts and kept paths.
 	paths := listNodeTestPaths(renderedFiles, stubs)
-	service.logger.Info("node tests generated", "nodes", len(nodePlans), "files", len(paths), "kept", len(keptStubPaths), "kept_person_edited", keptEdited)
+	service.logger.Info("node tests generated", "nodes", len(nodePlans), "files", len(paths),
+		"kept", len(fixturePlan.keptPaths), "kept_paths", sortedStrings(fixturePlan.keptPaths),
+		"kept_person_edited", len(fixturePlan.personEditedPaths), "kept_person_edited_paths", sortedStrings(fixturePlan.personEditedPaths),
+		"kept_old_stubs", len(fixturePlan.oldStubPaths), "kept_old_stub_paths", sortedStrings(fixturePlan.oldStubPaths))
 	return paths, nil
+}
+
+// RefreshCheckExamples regenerates one check node's test file and examples after earlier step bodies exist.
+func (service *testGenerationService) RefreshCheckExamples(spec *designmodels.WorkflowSpec, out types.FileStore, nodeID string) error {
+	if err := guardNodeTestInput(spec, out); err != nil {
+		return err
+	}
+	for _, node := range spec.Nodes {
+		if node.ID != nodeID || node.Kind != designmodels.NodeKindCheck {
+			continue
+		}
+		options := service.checkExampleOptions()
+		options.core = nil
+		plan, stubs := buildCheckPlan(node, spec, options)
+		templateRoot := assets.NodeTestTemplateDirectory + "/" + nodeTestKindsFolder + "/" + plan.Kind
+		renderedFiles, err := service.renderPlan(templateRoot, plan.NodeID, plan)
+		if err != nil {
+			return err
+		}
+		if err := compiletarget.GuardOneSourcePerOutputPath(renderedFiles); err != nil {
+			return err
+		}
+		fixturePlan, err := prepareFixtureWrites(stubs, out)
+		if err != nil {
+			return service.logWriteFailure(err)
+		}
+		if err := writeNodeTestFiles(renderedFiles, fixturePlan.writes, out); err != nil {
+			return service.logWriteFailure(err)
+		}
+		return nil
+	}
+	return nil
+}
+
+// sortedStrings returns a sorted copy of texts.
+func sortedStrings(texts []string) []string {
+	copied := append([]string{}, texts...)
+	sort.Strings(copied)
+	return copied
 }
 
 // specWithCompiledTriggerZone returns the spec with the time zone S34 compiled for a schedule or poll trigger that has
@@ -317,36 +360,62 @@ func (service *testGenerationService) copySupportFiles() ([]types.RenderedFile, 
 	return copiedFiles, nil
 }
 
-// prepareFixtureWrites decides which fixture files to write, which existing paths to keep, and how many kept
-// files a person edited. When the store cannot say, generation stops (R05, R23).
-func prepareFixtureWrites(stubs []types.FixtureStub, out types.FileStore) (map[string][]byte, map[string]bool, int, error) {
-	writes := map[string][]byte{}
-	keptPaths := map[string]bool{}
-	keptEdited := 0
+// fixtureWritePlan is what prepareFixtureWrites decided: fixture writes and kept paths by kind.
+type fixtureWritePlan struct {
+	writes            map[string][]byte
+	keptPaths         []string
+	personEditedPaths []string
+	oldStubPaths      []string
+}
+
+// prepareFixtureWrites decides which fixture files to write, which existing paths to keep, and which kept files
+// a person edited or are old non-example stubs. When the store cannot say, generation stops (R05, R23).
+func prepareFixtureWrites(stubs []types.FixtureStub, out types.FileStore) (fixtureWritePlan, error) {
+	plan := fixtureWritePlan{writes: map[string][]byte{}}
+	seenKept := map[string]bool{}
 	for _, stub := range stubs {
 		exists, err := out.FileExists(stub.Path)
 		if err != nil {
-			return nil, nil, 0, builderrors.NewErrWritingCompiledProject(stub.Path, err)
+			return fixtureWritePlan{}, builderrors.NewErrWritingCompiledProject(stub.Path, err)
 		}
 		if !exists {
-			writes[stub.Path] = stub.Content
+			plan.writes[stub.Path] = stub.Content
 			continue
 		}
 		existing, err := out.ReadFile(stub.Path)
 		if err != nil {
-			return nil, nil, 0, builderrors.NewErrWritingCompiledProject(stub.Path, err)
+			return fixtureWritePlan{}, builderrors.NewErrWritingCompiledProject(stub.Path, err)
 		}
-		keptPaths[stub.Path] = true
 		if shouldRegenerateFixture(stub, existing) {
-			writes[stub.Path] = stub.Content
-			delete(keptPaths, stub.Path)
+			plan.writes[stub.Path] = stub.Content
+			continue
+		}
+		if !seenKept[stub.Path] {
+			seenKept[stub.Path] = true
+			plan.keptPaths = append(plan.keptPaths, stub.Path)
+		}
+		if !stub.Generated || isLegacyFixtureStub(existing) {
+			plan.oldStubPaths = append(plan.oldStubPaths, stub.Path)
 			continue
 		}
 		if !isGeneratedFixture(existing) {
-			keptEdited++
+			plan.personEditedPaths = append(plan.personEditedPaths, stub.Path)
 		}
 	}
-	return writes, keptPaths, keptEdited, nil
+	return plan, nil
+}
+
+// isLegacyFixtureStub reports whether existing bytes are an old stub with null inputs and no origin.
+func isLegacyFixtureStub(content []byte) bool {
+	var file struct {
+		Origin string          `json:"origin"`
+		Inputs json.RawMessage `json:"inputs"`
+	}
+	if json.Unmarshal(content, &file) != nil || file.Origin != "" {
+		return false
+	}
+	inputs := bytes.TrimSpace(file.Inputs)
+	return len(inputs) == 0 || bytes.Equal(inputs, []byte("null"))
 }
 
 // shouldRegenerateFixture reports whether an existing generated check example has a different generated input.
