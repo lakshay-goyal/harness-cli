@@ -68,3 +68,6 @@ Live spend running total: see the last line that says `live spend`.
 - 2026-12-17 · coordinator · slice 4b · merged (f690b60c): make verify exit 0 at 346b16e0 (e2e 1027 s, 0 lint issues; 7 TypeScript sidecar cases NOT RUN without the SDK); the 12 tests named as evidence pass on the merged branch; S01-030, 044, 045, 046 DONE; S01-004 waits for the check at the end of each stage (slice 5), S01-022 for a full new design and build after a change (checkpoint A)
 - 2026-12-17 · coordinator · slice 8 · second review: 0 blockers, 0 majors, 5 minors; F01 and F07 closed; the minors and the adopt question go back once (D99), then the gate
 - 2026-12-17 · coordinator · slice 1b · M1 and N1 to N6 fixed at bc127a3f, per its agent; one change goes back (D100, the saved copy of server-delivered settings), then the re-check and the code review
+- 2026-12-17 · coordinator · slice 8 · R01 to R05 and the adopt target fixed at ef82863e, diff read; a dropped error in the warning check is returned now; make verify started
+- 2026-12-17 · coordinator · slice 6 · second validation: V01 to V12 closed with real installs; 3 new majors and 2 minors (D101), back to its agent
+- 2026-12-17 · coordinator · slice 1b · D100 built at c0bcaad8; re-check of M1 and the first code review started
