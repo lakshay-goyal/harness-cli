@@ -19,8 +19,8 @@ func IsThinkingLevelRefusal(err error) bool {
 	if err == nil {
 		return false
 	}
-	status := 0
-	body := ""
+	var status int
+	var body string
 	var statusError *ChatStatusError
 	var upstreamError *sharederrors.ErrCoreUpstream
 	switch {

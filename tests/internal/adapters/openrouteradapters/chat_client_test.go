@@ -198,10 +198,10 @@ func TestStreamChatKeepsAMissingCostApartFromAFreeCall(t *testing.T) {
 // NIT: provider reasoning tokens, top-level or nested, are mapped to thinking_tokens; absent stays unknown.
 func TestStreamChatMapsReportedReasoningTokens(t *testing.T) {
 	for _, testCase := range []struct {
-		name     string
-		usage    string
-		want     int
-		known    bool
+		name  string
+		usage string
+		want  int
+		known bool
 	}{
 		{"nested completion_tokens_details", `{"prompt_tokens":10,"completion_tokens":20,"cost":0.01,"completion_tokens_details":{"reasoning_tokens":7}}`, 7, true},
 		{"top-level reasoning_tokens", `{"prompt_tokens":10,"completion_tokens":20,"cost":0.01,"reasoning_tokens":9}`, 9, true},

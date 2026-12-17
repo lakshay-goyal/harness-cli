@@ -68,8 +68,11 @@ func TestTwoProcessHandlesKeepTheDifficulty(t *testing.T) {
 	if state.BuildCostUSD != 0.25 {
 		t.Errorf("expected build cost 0.25 to stay, got %v", state.BuildCostUSD)
 	}
-	raw, _ := json.Marshal(state.Difficulty)
-	if string(raw) == "" {
+	raw, err := json.Marshal(state.Difficulty)
+	if err != nil {
+		t.Fatalf("marshal difficulty: %v", err)
+	}
+	if len(raw) == 0 {
 		t.Errorf("difficulty must marshal")
 	}
 }

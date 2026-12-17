@@ -63,7 +63,7 @@ func BuildTaskCard(input TaskCardInput) string {
 		if strings.TrimSpace(requirement.ID) == "" {
 			continue
 		}
-		lines = append(lines, fmt.Sprintf("  %s \"%s\"", EscapePromptText(strings.TrimSpace(requirement.ID)), EscapePromptText(requirement.Text)))
+		lines = append(lines, "  "+EscapePromptText(strings.TrimSpace(requirement.ID))+" \""+EscapePromptText(requirement.Text)+"\"")
 	}
 	lines = append(lines,
 		"NOT PART OF THIS TASK: "+EscapePromptText(strings.TrimSpace(input.NotPartOfThisTask)),

@@ -20,6 +20,11 @@ const (
 	ComplexityFactUnclearWishes   = "unclear_wishes"
 )
 
+const (
+	complexityValueNone   = "none"
+	complexityValueMedium = "medium"
+)
+
 // ComplexityFactUnknown is the value of a fact whose quote was missing or not found in the request or an answer.
 const ComplexityFactUnknown = "unknown"
 
@@ -47,14 +52,6 @@ func UnknownComplexityFacts() ComplexityFacts {
 		Steps: unknown, OutsideServices: unknown, Decisions: unknown,
 		AIWork: unknown, OwnLogic: unknown, Risk: unknown, UnclearWishes: unknown,
 	}
-}
-
-// complexityReason is one row of the score's reasons before it gets its JSON tags.
-type complexityReason struct {
-	fact   string
-	value  string
-	points int
-	quote  string
 }
 
 // CalculateComplexity turns the facts into the request's difficulty number from 1 to 5. It is pure: no model and
@@ -155,96 +152,121 @@ func parseNonNegativeCount(text string) int {
 
 var bareCountPattern = regexp.MustCompile(`^\d+$`)
 
+// pointRule is one ordered phrase rule of a complexity fact.
+type pointRule struct {
+	phrases []string
+	points  int
+	label   string
+}
+
+// firstPhrasePoints returns the first rule with a phrase found in text.
+func firstPhrasePoints(text string, rules []pointRule) (int, string, bool) {
+	for _, rule := range rules {
+		for _, phrase := range rule.phrases {
+			if strings.Contains(text, phrase) {
+				return rule.points, rule.label, true
+			}
+		}
+	}
+	return 0, "", false
+}
+
+// hasAnyPhrase reports whether text contains any of the phrases.
+func hasAnyPhrase(text string, phrases ...string) bool {
+	for _, phrase := range phrases {
+		if strings.Contains(text, phrase) {
+			return true
+		}
+	}
+	return false
+}
+
 func stepsPoints(text string) (int, string) {
-	if strings.Contains(text, "10 or more") || strings.Contains(text, "10+") || strings.Contains(text, "more than 9") {
-		return 2, "10 or more"
-	}
-	if strings.Contains(text, "5 to 9") || strings.Contains(text, "5-9") || strings.Contains(text, "5 and 9") {
-		return 1, "5 to 9"
-	}
-	if strings.Contains(text, "up to 4") || strings.Contains(text, "4 or fewer") || strings.Contains(text, "fewer than 5") {
-		return 0, "up to 4"
+	if points, label, matched := firstPhrasePoints(text, []pointRule{
+		{phrases: []string{"10 or more", "10+", "more than 9"}, points: 2, label: "10 or more"},
+		{phrases: []string{"5 to 9", "5-9", "5 and 9"}, points: 1, label: "5 to 9"},
+		{phrases: []string{"up to 4", "4 or fewer", "fewer than 5"}, points: 0, label: "up to 4"},
+	}); matched {
+		return points, label
 	}
 	if count := parseNonNegativeCount(text); count >= 0 {
-		switch {
-		case count >= 10:
+		if count >= 10 {
 			return 2, "10 or more"
-		case count >= 5:
-			return 1, "5 to 9"
-		default:
-			return 0, "up to 4"
 		}
+		if count >= 5 {
+			return 1, "5 to 9"
+		}
+		return 0, "up to 4"
 	}
 	return directPointText(text)
 }
 
 func outsideServicesPoints(text string) (int, string) {
-	if strings.Contains(text, "5 or more") || strings.Contains(text, "5+") || strings.Contains(text, "more than 4") {
-		return 2, "5 or more"
-	}
-	if strings.Contains(text, "3 or 4") || strings.Contains(text, "3-4") || strings.Contains(text, "three or four") {
-		return 1, "3 or 4"
-	}
-	if strings.Contains(text, "up to 2") || strings.Contains(text, "2 or fewer") || strings.Contains(text, "fewer than 3") {
-		return 0, "up to 2"
+	if points, label, matched := firstPhrasePoints(text, []pointRule{
+		{phrases: []string{"5 or more", "5+", "more than 4"}, points: 2, label: "5 or more"},
+		{phrases: []string{"3 or 4", "3-4", "three or four"}, points: 1, label: "3 or 4"},
+		{phrases: []string{"up to 2", "2 or fewer", "fewer than 3"}, points: 0, label: "up to 2"},
+	}); matched {
+		return points, label
 	}
 	if count := parseNonNegativeCount(text); count >= 0 {
-		switch {
-		case count >= 5:
+		if count >= 5 {
 			return 2, "5 or more"
-		case count >= 3:
-			return 1, "3 or 4"
-		default:
-			return 0, "up to 2"
 		}
+		if count >= 3 {
+			return 1, "3 or 4"
+		}
+		return 0, "up to 2"
 	}
 	return directPointText(text)
 }
 
 func decisionsPoints(text string) (int, string) {
-	if strings.Contains(text, "none") || strings.Contains(text, "no decision") {
-		return 0, "none"
+	if hasAnyPhrase(text, complexityValueNone, "no decision") {
+		return 0, complexityValueNone
 	}
-	if strings.Contains(text, "approval") || strings.Contains(text, "retries") || strings.Contains(text, "retry") || strings.Contains(text, "logging") {
-		if !strings.ContainsAny(text, "123") && !strings.Contains(text, "few") && !strings.Contains(text, "several") {
-			return 0, "none"
-		}
+	if hasAnyPhrase(text, "approval", "retries", "retry", "logging") && !mentionsDecisionCount(text) {
+		return 0, complexityValueNone
 	}
-	if strings.Contains(text, "3 or more") || strings.Contains(text, "3+") || strings.Contains(text, "several") || strings.Contains(text, "many") {
-		return 2, "3 or more"
-	}
-	if strings.Contains(text, "1 or 2") || strings.Contains(text, "1-2") || strings.Contains(text, "one or two") || strings.Contains(text, "few") {
-		return 1, "1 or 2"
+	if points, label, matched := firstPhrasePoints(text, []pointRule{
+		{phrases: []string{"3 or more", "3+", "several", "many"}, points: 2, label: "3 or more"},
+		{phrases: []string{"1 or 2", "1-2", "one or two", "few"}, points: 1, label: "1 or 2"},
+	}); matched {
+		return points, label
 	}
 	if count := parseNonNegativeCount(text); count >= 0 {
-		switch {
-		case count >= 3:
+		if count >= 3 {
 			return 2, "3 or more"
-		case count >= 1:
-			return 1, "1 or 2"
-		default:
-			return 0, "none"
 		}
+		if count >= 1 {
+			return 1, "1 or 2"
+		}
+		return 0, complexityValueNone
 	}
 	return directPointText(text)
 }
 
+// mentionsDecisionCount reports whether text names how many decisions there are.
+func mentionsDecisionCount(text string) bool {
+	return strings.ContainsAny(text, "123") || strings.Contains(text, "few") || strings.Contains(text, "several")
+}
+
 func aiWorkPoints(text string) (int, string) {
-	if strings.Contains(text, "together") || strings.Contains(text, "several agents") || strings.Contains(text, "multi-agent") || strings.Contains(text, "agents") && strings.Contains(text, "work") {
+	if hasAnyPhrase(text, "together", "several agents", "multi-agent") || (strings.Contains(text, "agents") && strings.Contains(text, "work")) {
 		return 2, "agents that work together"
 	}
-	if strings.Contains(text, "none") || strings.Contains(text, "no ai") || strings.Contains(text, "one text") || strings.Contains(text, "a single text") || strings.Contains(text, "one answer") {
-		return 0, "none or one text"
-	}
-	if strings.Contains(text, "several") || strings.Contains(text, "agent with tools") || strings.Contains(text, "one agent") || strings.Contains(text, "tools") {
-		return 1, "several AI steps or one agent with tools"
+	if points, label, matched := firstPhrasePoints(text, []pointRule{
+		{phrases: []string{complexityValueNone, "no ai", "one text", "a single text", "one answer"}, points: 0, label: "none or one text"},
+		{phrases: []string{"several", "agent with tools", "one agent", "tools"}, points: 1, label: "several AI steps or one agent with tools"},
+	}); matched {
+		return points, label
 	}
 	return directPointText(text)
 }
 
 func ownLogicPoints(text string) (int, string) {
-	if strings.Contains(text, "none") || strings.Contains(text, "no own") {
-		return 0, "none"
+	if strings.Contains(text, complexityValueNone) || strings.Contains(text, "no own") {
+		return 0, complexityValueNone
 	}
 	if strings.Contains(text, "several") || strings.Contains(text, "multiple") || strings.Contains(text, "many") {
 		return 2, "several parts"
@@ -256,23 +278,21 @@ func ownLogicPoints(text string) (int, string) {
 }
 
 func riskPoints(text string) (int, string) {
-	if strings.Contains(text, "money") || strings.Contains(text, "payment") || strings.Contains(text, "pay") || strings.Contains(text, "delete") || strings.Contains(text, "deleting") || strings.Contains(text, "regulated") || strings.Contains(text, "financial") {
-		return 2, "money, deleting or regulated data"
-	}
-	if strings.Contains(text, "others") || strings.Contains(text, "changes data") || strings.Contains(text, "change data") || strings.Contains(text, "writes") || strings.Contains(text, "sends to") {
-		return 1, "sends to others or changes data"
-	}
-	if strings.Contains(text, "only to the user") || strings.Contains(text, "only me") || strings.Contains(text, "only you") || strings.Contains(text, "none") {
-		return 0, "sends only to the user"
+	if points, label, matched := firstPhrasePoints(text, []pointRule{
+		{phrases: []string{"money", "payment", "pay", "delete", "deleting", "regulated", "financial"}, points: 2, label: "money, deleting or regulated data"},
+		{phrases: []string{"others", "changes data", "change data", "writes", "sends to"}, points: 1, label: "sends to others or changes data"},
+		{phrases: []string{"only to the user", "only me", "only you", complexityValueNone}, points: 0, label: "sends only to the user"},
+	}); matched {
+		return points, label
 	}
 	return directPointText(text)
 }
 
 func unclearWishesPoints(text string) (int, string) {
-	if strings.Contains(text, "none") || text == "0" || strings.Contains(text, "no unclear") {
-		return 0, "none"
+	if text == "0" || hasAnyPhrase(text, complexityValueNone, "no unclear") {
+		return 0, complexityValueNone
 	}
-	if strings.Contains(text, "one") || strings.Contains(text, "more") || text == "1" || text == "2" || strings.Contains(text, "yes") || strings.Contains(text, "conflict") || strings.Contains(text, "unclear") {
+	if text == "1" || text == "2" || hasAnyPhrase(text, "one", "more", "yes", "conflict", "unclear") {
 		return 1, "one or more"
 	}
 	return directPointText(text)
@@ -374,28 +394,28 @@ func ComplexityLabel(number int) string {
 	case 2:
 		return "easy"
 	case 3:
-		return "medium"
+		return complexityValueMedium
 	case 4:
 		return "hard"
 	case 5:
 		return "very hard"
 	}
-	return "medium"
+	return complexityValueMedium
 }
 
 // ComplexityThinkingLabel is the plain word for how much thinking a number allows.
 func ComplexityThinkingLabel(number int) string {
 	switch number {
 	case 1:
-		return "none"
+		return complexityValueNone
 	case 2:
 		return "short"
 	case 3:
-		return "medium"
+		return complexityValueMedium
 	case 4:
 		return "long"
 	case 5:
 		return "longest, but still limited"
 	}
-	return "medium"
+	return complexityValueMedium
 }

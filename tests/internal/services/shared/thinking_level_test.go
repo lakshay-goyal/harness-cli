@@ -92,7 +92,10 @@ func TestRunModelCallSendsTheTaskLevelAndEmitsOneModelCallWithUnknownFields(t *t
 	if len(calls) != 1 || calls[0].ThinkingLevel != "medium" {
 		t.Fatalf("model_calls = %+v, want one with level medium", calls)
 	}
-	raw, _ := json.Marshal(calls[0])
+	raw, err := json.Marshal(calls[0])
+	if err != nil {
+		t.Fatalf("marshal model call: %v", err)
+	}
 	text := string(raw)
 	for _, want := range []string{`"thinking_tokens":"unknown"`, `"thinking_ms":"unknown"`, `"answer_tokens":"unknown"`} {
 		if !strings.Contains(text, want) {

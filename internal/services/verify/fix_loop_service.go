@@ -209,7 +209,7 @@ func (service *fixLoopService) fixRunRound(ctx context.Context, loop *fixLoopRun
 // fixAskToRaiseThinking asks the person once after two failed repairs whether to raise thinking one level.
 // Only a person's explicit yes raises; no answer, no person or a no keeps the saved number.
 func (service *fixLoopService) fixAskToRaiseThinking(loop *fixLoopRun) error {
-	if loop.raiseAsked || loop.prompter == nil || !prompteradapters.AsksPerson(loop.prompter) {
+	if !shouldAskToRaiseThinking(loop) {
 		return nil
 	}
 	loop.raiseAsked = true
@@ -235,7 +235,7 @@ func (service *fixLoopService) fixAskToRaiseThinking(loop *fixLoopRun) error {
 	if err != nil {
 		return err
 	}
-	if len(answer.Values) != 1 || answer.Values[0] != sharedmodels.ConfirmAnswerYes {
+	if !isConfirmRaiseThinkingAnswer(answer) {
 		return nil
 	}
 	if err := intake.SetUserDifficulty(service.phaseService, number+1); err != nil {
@@ -243,6 +243,16 @@ func (service *fixLoopService) fixAskToRaiseThinking(loop *fixLoopRun) error {
 	}
 	service.logger.Info("thinking raised after two failed repairs", "from", number, "to", number+1)
 	return nil
+}
+
+// shouldAskToRaiseThinking reports whether this repair loop can ask a person about raising thinking.
+func shouldAskToRaiseThinking(loop *fixLoopRun) bool {
+	return !loop.raiseAsked && loop.prompter != nil && prompteradapters.AsksPerson(loop.prompter)
+}
+
+// isConfirmRaiseThinkingAnswer reports whether the answer is exactly yes.
+func isConfirmRaiseThinkingAnswer(answer sharedmodels.Answer) bool {
+	return len(answer.Values) == 1 && answer.Values[0] == sharedmodels.ConfirmAnswerYes
 }
 
 // newFixLoopRun starts the loop state with the tries of the request (or the settings) and the token budget.

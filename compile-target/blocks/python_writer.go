@@ -49,46 +49,75 @@ func (pythonWriter) Write(step BlockStep, output *ProductOutput) error {
 	return nil
 }
 
+// jsonStringLiteral encodes one string as a JSON string literal. A string always encodes, so the error cannot happen.
+func jsonStringLiteral(text string) string {
+	encoded, err := json.Marshal(text)
+	if err != nil {
+		return strconv.Quote(text)
+	}
+	return string(encoded)
+}
+
 // pythonLiteral writes a deterministic Python literal for a converted settings tree.
 func pythonLiteral(value any) string {
+	if literal, ok := pythonScalarLiteral(value); ok {
+		return literal
+	}
 	switch typed := value.(type) {
-	case nil:
-		return "None"
-	case bool:
-		if typed {
-			return "True"
-		}
-		return "False"
-	case string:
-		encoded, _ := json.Marshal(typed)
-		return string(encoded)
-	case float64:
-		return strconv.FormatFloat(typed, 'g', -1, 64)
-	case int:
-		return strconv.Itoa(typed)
-	case int64:
-		return strconv.FormatInt(typed, 10)
-	case json.Number:
-		return typed.String()
 	case []any:
-		parts := make([]string, 0, len(typed))
-		for _, item := range typed {
-			parts = append(parts, pythonLiteral(item))
-		}
-		return "[" + strings.Join(parts, ", ") + "]"
+		return pythonListLiteral(typed)
 	case map[string]any:
-		keys := make([]string, 0, len(typed))
-		for key := range typed {
-			keys = append(keys, key)
-		}
-		sort.Strings(keys)
-		parts := make([]string, 0, len(keys))
-		for _, key := range keys {
-			encodedKey, _ := json.Marshal(key)
-			parts = append(parts, fmt.Sprintf("%s: %s", encodedKey, pythonLiteral(typed[key])))
-		}
-		return "{" + strings.Join(parts, ", ") + "}"
+		return pythonMapLiteral(typed)
 	default:
 		return pythonLiteral(fmt.Sprintf("%v", typed))
 	}
+}
+
+// pythonScalarLiteral writes nil, bool, string and number values, reporting whether value was one of them.
+func pythonScalarLiteral(value any) (string, bool) {
+	switch typed := value.(type) {
+	case nil:
+		return "None", true
+	case bool:
+		return pythonBoolLiteral(typed), true
+	case string:
+		return jsonStringLiteral(typed), true
+	case float64:
+		return strconv.FormatFloat(typed, 'g', -1, 64), true
+	case int:
+		return strconv.Itoa(typed), true
+	case int64:
+		return strconv.FormatInt(typed, 10), true
+	case json.Number:
+		return typed.String(), true
+	}
+	return "", false
+}
+
+func pythonBoolLiteral(value bool) string {
+	if value {
+		return "True"
+	}
+	return "False"
+}
+
+func pythonListLiteral(values []any) string {
+	parts := make([]string, 0, len(values))
+	for _, item := range values {
+		parts = append(parts, pythonLiteral(item))
+	}
+	return "[" + strings.Join(parts, ", ") + "]"
+}
+
+func pythonMapLiteral(values map[string]any) string {
+	keys := make([]string, 0, len(values))
+	for key := range values {
+		keys = append(keys, key)
+	}
+	sort.Strings(keys)
+	parts := make([]string, 0, len(keys))
+	for _, key := range keys {
+		parts = append(parts, fmt.Sprintf("%s: %s", jsonStringLiteral(key), pythonLiteral(values[key])))
+	}
+	return "{" + strings.Join(parts, ", ") + "}"
 }

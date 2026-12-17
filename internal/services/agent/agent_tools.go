@@ -233,6 +233,24 @@ func (toolbox *Toolbox) signIntent(ctx context.Context, _ json.RawMessage, promp
 	if err != nil {
 		return nil, err
 	}
+	question := signIntentConfirmQuestion(shownFramework, isFromLogin, toolbox.dependencies.PhaseService)
+	answer, err := prompter.Ask(question)
+	if err != nil {
+		return nil, err
+	}
+	if number, isChange := prompterDifficultyChange(prompter, answer); isChange {
+		return toolbox.signIntentWithDifficulty(ctx, signRequest, shownFramework, number)
+	}
+	if !isSignIntentConfirmed(answer) {
+		return "the user did not sign the intent; ask what they want to change", nil
+	}
+	// The yes covers the framework the question named, and only that one (D89, F1).
+	signRequest.ConfirmedFramework = shownFramework
+	return toolbox.dependencies.IntakeService.SignIntent(ctx, signRequest)
+}
+
+// signIntentConfirmQuestion builds the sign confirmation question with the framework and difficulty lines.
+func signIntentConfirmQuestion(shownFramework string, isFromLogin bool, phaseService types.PhaseService) sharedmodels.Question {
 	question := sharedmodels.Question{
 		ID:          signIntentQuestionID,
 		Kind:        sharedmodels.QuestionKindConfirm,
@@ -241,29 +259,33 @@ func (toolbox *Toolbox) signIntent(ctx context.Context, _ json.RawMessage, promp
 		Default:     sharedmodels.ConfirmAnswerNo,
 		Recommended: sharedmodels.ConfirmAnswerYes,
 	}
-	if toolbox.dependencies.PhaseService != nil {
-		if state, stateError := toolbox.dependencies.PhaseService.CurrentState(); stateError == nil && state != nil && state.Difficulty != nil {
+	if phaseService != nil {
+		if state, stateError := phaseService.CurrentState(); stateError == nil && state != nil && state.Difficulty != nil {
 			question.Why += "\n" + intake.FormatComplexity(state.Difficulty)
 		}
 	}
-	answer, err := prompter.Ask(question)
-	if err != nil {
-		return nil, err
+	return question
+}
+
+// prompterDifficultyChange returns the "use N" number when a person typed it, never from a scripted prompter.
+func prompterDifficultyChange(prompter types.Prompter, answer sharedmodels.Answer) (int, bool) {
+	if !prompteradapters.AsksPerson(prompter) {
+		return 0, false
 	}
-	if prompteradapters.AsksPerson(prompter) {
-		if number, isChange := intake.ParseUseDifficulty(answer.Values); isChange {
-			if toolbox.dependencies.PhaseService != nil {
-				if err := intake.SetUserDifficulty(toolbox.dependencies.PhaseService, number); err != nil {
-					return nil, err
-				}
-			}
-			// The yes covers the framework the question named, and only that one (D89, F1).
-			signRequest.ConfirmedFramework = shownFramework
-			return toolbox.dependencies.IntakeService.SignIntent(ctx, signRequest)
+	return intake.ParseUseDifficulty(answer.Values)
+}
+
+// isSignIntentConfirmed reports whether the answer is exactly yes.
+func isSignIntentConfirmed(answer sharedmodels.Answer) bool {
+	return len(answer.Values) > 0 && answer.Values[0] == sharedmodels.ConfirmAnswerYes
+}
+
+// signIntentWithDifficulty saves the user's new difficulty number, then signs for the framework the question named.
+func (toolbox *Toolbox) signIntentWithDifficulty(ctx context.Context, signRequest requests.SignIntentRequest, shownFramework string, number int) (any, error) {
+	if toolbox.dependencies.PhaseService != nil {
+		if err := intake.SetUserDifficulty(toolbox.dependencies.PhaseService, number); err != nil {
+			return nil, err
 		}
-	}
-	if len(answer.Values) == 0 || answer.Values[0] != sharedmodels.ConfirmAnswerYes {
-		return "the user did not sign the intent; ask what they want to change", nil
 	}
 	// The yes covers the framework the question named, and only that one (D89, F1).
 	signRequest.ConfirmedFramework = shownFramework

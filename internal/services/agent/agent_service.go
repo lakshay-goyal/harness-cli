@@ -257,12 +257,12 @@ func (service *AgentServiceImpl) callModel(ctx context.Context, session *types.S
 			observer.TextDelta(delta.ContentText)
 		}
 	}
-	response, err := service.streamChatWithEvent(ctx, session, service.chatRequest(session), onDelta)
+	response, err := service.streamChatWithEvent(ctx, service.chatRequest(session), onDelta)
 	if err != nil && isReasoningRefusal(err) && session.ReasoningEffort != "" {
 		service.dependencies.Logger.Warn("model refused the reasoning blocks; retrying without reasoning", "error", err)
 		dropReasoningDetails(session)
 		session.ReasoningEffort = ""
-		response, err = service.streamChatWithEvent(ctx, session, service.chatRequest(session), onDelta)
+		response, err = service.streamChatWithEvent(ctx, service.chatRequest(session), onDelta)
 	}
 	if err != nil {
 		return types.ChatResponse{}, service.modelCallError(ctx, session.Model, err)
@@ -275,38 +275,13 @@ func (service *AgentServiceImpl) callModel(ctx context.Context, session *types.S
 
 // streamChatWithEvent makes one StreamChat call, measures how long reasoning streamed, and reports the call as
 // exactly one model_call event with its level and measured or unknown values. The call's events go to the run sink.
-func (service *AgentServiceImpl) streamChatWithEvent(ctx context.Context, session *types.Session, request types.ChatRequest,
+func (service *AgentServiceImpl) streamChatWithEvent(ctx context.Context, request types.ChatRequest,
 	onDelta func(types.ChatDelta)) (types.ChatResponse, error) {
 	startedAt := service.dependencies.CurrentTime()
-	reasoningStart := time.Time{}
-	reasoningEnd := time.Time{}
-	wrappedDelta := func(delta types.ChatDelta) {
-		now := service.dependencies.CurrentTime()
-		if delta.ReasoningText != "" {
-			if reasoningStart.IsZero() {
-				reasoningStart = now
-			}
-			if delta.ContentText != "" && reasoningEnd.IsZero() {
-				reasoningEnd = now
-			}
-		} else if !reasoningStart.IsZero() && reasoningEnd.IsZero() && delta.ContentText != "" {
-			reasoningEnd = now
-		}
-		onDelta(delta)
-	}
-	response, err := service.dependencies.ChatClient.StreamChat(ctx, request, wrappedDelta)
+	timing := reasoningTiming{currentTime: service.dependencies.CurrentTime}
+	response, err := service.dependencies.ChatClient.StreamChat(ctx, request, timing.wrap(onDelta))
 	usage := usageOfChatCall(response.Usage, err)
-	if !reasoningStart.IsZero() {
-		if reasoningEnd.IsZero() {
-			reasoningEnd = service.dependencies.CurrentTime()
-		}
-		elapsed := reasoningEnd.Sub(reasoningStart)
-		if elapsed < 0 {
-			elapsed = 0
-		}
-		usage.ThinkingMS = elapsed.Milliseconds()
-		usage.ThinkingMSKnown = true
-	}
+	usage = timing.apply(usage)
 	usage.ThinkingTokensKnown = response.Usage.ThinkingTokensKnown
 	usage.ThinkingTokens = response.Usage.ThinkingTokens
 	if service.dependencies.EventSink != nil {
@@ -320,6 +295,49 @@ func (service *AgentServiceImpl) streamChatWithEvent(ctx context.Context, sessio
 		})
 	}
 	return response, err
+}
+
+// reasoningTiming records when reasoning text streamed during one model call.
+type reasoningTiming struct {
+	currentTime func() time.Time
+	start       time.Time
+	end         time.Time
+}
+
+// wrap returns the delta callback that records reasoning timing before passing the delta on.
+func (timing *reasoningTiming) wrap(onDelta func(types.ChatDelta)) func(types.ChatDelta) {
+	return func(delta types.ChatDelta) {
+		now := timing.currentTime()
+		if delta.ReasoningText != "" {
+			if timing.start.IsZero() {
+				timing.start = now
+			}
+			if delta.ContentText != "" && timing.end.IsZero() {
+				timing.end = now
+			}
+		} else if !timing.start.IsZero() && timing.end.IsZero() && delta.ContentText != "" {
+			timing.end = now
+		}
+		onDelta(delta)
+	}
+}
+
+// apply writes the measured reasoning duration into the usage when reasoning streamed.
+func (timing *reasoningTiming) apply(usage types.Usage) types.Usage {
+	if timing.start.IsZero() {
+		return usage
+	}
+	end := timing.end
+	if end.IsZero() {
+		end = timing.currentTime()
+	}
+	elapsed := end.Sub(timing.start)
+	if elapsed < 0 {
+		elapsed = 0
+	}
+	usage.ThinkingMS = elapsed.Milliseconds()
+	usage.ThinkingMSKnown = true
+	return usage
 }
 
 // callHelperModel asks the chat model for one helper text, such as a summary, adds its usage to the session and reports

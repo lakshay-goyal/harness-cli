@@ -461,6 +461,12 @@ func checkNodeBlock(nodePath string, node designmodels.SpecNode, knownNodeIDs ma
 	if !found {
 		return []designmodels.SpecValidationProblem{specProblem(nodePath+".block", fmt.Sprintf("unknown block %q", node.Block))}
 	}
+	problems := checkNodeBlockKindProblems(nodePath, node, block)
+	return append(problems, checkNodeBlockSettingsProblems(nodePath, node, catalogue, knownNodeIDs)...)
+}
+
+// checkNodeBlockKindProblems checks that the node's kind and effects match its block.
+func checkNodeBlockKindProblems(nodePath string, node designmodels.SpecNode, block definitions.BlockDefinition) []designmodels.SpecValidationProblem {
 	problems := []designmodels.SpecValidationProblem{}
 	if node.Kind != block.Kind {
 		problems = append(problems, specProblem(nodePath+".kind", fmt.Sprintf("block %s needs kind %s", node.Block, block.Kind)))
@@ -468,6 +474,12 @@ func checkNodeBlock(nodePath string, node designmodels.SpecNode, knownNodeIDs ma
 	if node.Effects != "" && node.Effects != block.Effects {
 		problems = append(problems, specProblem(nodePath+".effects", fmt.Sprintf("block %s needs effects %s", node.Block, block.Effects)))
 	}
+	return problems
+}
+
+// checkNodeBlockSettingsProblems checks schema and binding problems of the node's settings.
+func checkNodeBlockSettingsProblems(nodePath string, node designmodels.SpecNode, catalogue definitions.BlockCatalogue, knownNodeIDs map[string]bool) []designmodels.SpecValidationProblem {
+	problems := []designmodels.SpecValidationProblem{}
 	for _, settingProblem := range catalogue.ValidateSettings(node.Block, node.Settings) {
 		settingPath := nodePath + ".settings"
 		if settingProblem.Setting != "" {
