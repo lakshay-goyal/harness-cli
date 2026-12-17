@@ -58,6 +58,7 @@ type ToolBudget struct {
 	Question       string
 	SharedWeb      *WebCallLimiter // shared by the whole research run, if any
 	webCallsZero   bool            // the profile explicitly lowered the research web limit to 0
+	toolCallsZero  bool            // the profile explicitly lowered the total tool call limit to 0
 
 	mutex             sync.Mutex
 	callsByTool       map[string]int
@@ -117,6 +118,7 @@ type ToolBudgetOptions struct {
 	MaxToolCalls   int
 	SharedWeb      *WebCallLimiter
 	WebCallsZero   bool
+	ToolCallsZero  bool
 	InitialState   ToolBudgetState
 }
 
@@ -216,6 +218,7 @@ func NewToolBudget(options ToolBudgetOptions) *ToolBudget {
 		Role: options.Role, Question: options.Question, MaxCallsByTool: options.MaxCallsByTool,
 		MaxWebCalls: options.MaxWebCalls, MaxRounds: options.MaxRounds,
 		MaxToolCalls: options.MaxToolCalls, SharedWeb: options.SharedWeb, webCallsZero: options.WebCallsZero,
+		toolCallsZero: options.ToolCallsZero,
 	}
 	budget.mutex.Lock()
 	defer budget.mutex.Unlock()
@@ -365,7 +368,7 @@ func (budget *ToolBudget) allowOrLimitLocked(toolName string, key string) (share
 	if !budget.perToolHasRoomLocked(toolName) {
 		return budget.refusePerToolLimitLocked(toolName)
 	}
-	allowed, notices, remainingNote := budget.consumeLocked(toolName, true)
+	allowed, notices, remainingNote := budget.consumeLocked(toolName)
 	if !allowed {
 		return denyBudget(sharedmodels.RuleToolBudgetLimit, ToolBudgetLastTurnPrompt), notices
 	}
@@ -414,8 +417,8 @@ func (budget *ToolBudget) perToolCap(toolName string) (int, bool) {
 	return 0, false
 }
 
-// consumeLocked checks every limit and then takes one call place. countUsed is false for a repeat answer.
-func (budget *ToolBudget) consumeLocked(toolName string, countUsed bool) (bool, []types.ToolLimitData, string) {
+// consumeLocked checks every limit and then takes one call place.
+func (budget *ToolBudget) consumeLocked(toolName string) (bool, []types.ToolLimitData, string) {
 	remainingNote := ""
 	if isWebTool(toolName) {
 		if budget.webCallsZero {
@@ -434,6 +437,9 @@ func (budget *ToolBudget) consumeLocked(toolName string, countUsed bool) (bool, 
 			return false, budget.limitOnRefusalLocked(toolName, ToolLimitReasonWebAction, budget.SharedWeb.Used()), ""
 		}
 	}
+	if budget.toolCallsZero {
+		return false, budget.limitOnRefusalLocked(toolName, ToolLimitReasonToolCall, 0), ""
+	}
 	if budget.MaxToolCalls > 0 && budget.totalToolCalls >= budget.MaxToolCalls {
 		return false, budget.limitOnRefusalLocked(toolName, ToolLimitReasonToolCall, budget.totalToolCalls), ""
 	}
@@ -446,11 +452,7 @@ func (budget *ToolBudget) consumeLocked(toolName string, countUsed bool) (bool, 
 	if isWebTool(toolName) {
 		budget.webCalls++
 	}
-	if countUsed {
-		budget.used++
-	} else {
-		budget.repeated++
-	}
+	budget.used++
 	return true, nil, remainingNote
 }
 
