@@ -148,13 +148,13 @@ func (service *DesignServiceImpl) repairBlockFinding(ctx context.Context, run de
 	if len(blocks) == 0 {
 		return linted, review, nil
 	}
-	prompt, err := buildReviewRepairPrompt(letter, run.framework, blocks)
+	prompt, err := buildReviewRepairPrompt(letter, run.framework, blocks, linted.accepted.proposal.Spec)
 	if err != nil {
 		return linted, review, err
 	}
 	card := service.designTaskCard(run, "plan_design: repair the reviewer block in variant "+letter, designTaskReturnSpecPatch)
 	request := service.buildAgentRequest(run, run.runIdentifier+"-"+letter+"-review-repair",
-		shared.PrependTaskCard(card, prompt), linted.accepted.sessionIdentifier, assets.SpecPatchSchemaJSON)
+		shared.PrependTaskCard(card, prompt), "", assets.SpecPatchSchemaJSON)
 	eventadapters.EmitRepair(service.eventSink, request.RunID, "variant "+letter+": "+blocks[0].Problem, 1)
 	result, err := shared.RunModelCall(ctx, service.coreAdapter, request, types.ModelRoleDesignRepair,
 		shared.ThinkingTaskPlanDesign, service.eventSink, service.clock, service.phaseService, service.logger)
@@ -190,11 +190,14 @@ func (service *DesignServiceImpl) repairBlockFinding(ctx context.Context, run de
 }
 
 // buildReviewRepairPrompt writes the small repair prompt: only the failed block findings, no whole design.
-func buildReviewRepairPrompt(letter string, framework string, findings []designmodels.SpecReviewFinding) (string, error) {
+func buildReviewRepairPrompt(letter string, framework string, findings []designmodels.SpecReviewFinding, currentSpec *designmodels.WorkflowSpec) (string, error) {
 	var prompt strings.Builder
 	prompt.WriteString(shared.ProductLine(framework) + "\n")
 	prompt.WriteString("variant: " + letter + " · review repair\n")
 	prompt.WriteString("Fix only these reviewer block findings and return a small patch {\"changes\":[...]} through the output schema.\n")
+	if err := writeDataBlock(&prompt, "current_spec", currentSpec); err != nil {
+		return "", designerrors.NewErrDesignInternal("prompt", err)
+	}
 	if err := writeDataBlock(&prompt, "findings", findings); err != nil {
 		return "", designerrors.NewErrDesignInternal("prompt", err)
 	}

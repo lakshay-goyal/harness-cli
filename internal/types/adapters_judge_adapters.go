@@ -24,6 +24,8 @@ type JudgeRequest struct {
 	TaskCard string `json:"-"`
 	// ThinkingLevel is the level sent to a core judge; blank sends no thinking option.
 	ThinkingLevel string `json:"-"`
+	// ThinkingTokenLimit is the thinking token limit sent to a core judge (0 for off).
+	ThinkingTokenLimit int `json:"-"`
 }
 
 // JudgePromptContext gives judge-using services the signed intent, fixed framework and difficulty they need for the

@@ -11,6 +11,7 @@ const stopReasonSubtypes: Record<string, string> = {
   max_turns: "error_max_turns",
   budget: "error_max_budget_usd",
   error: "error_during_execution",
+  length: "error_max_tokens",
 };
 
 // fakeSdkFromCore builds a FakeAgentSdk whose every query plays the transcript's fake_core.

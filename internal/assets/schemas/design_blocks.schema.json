@@ -3,8 +3,38 @@
   "$id": "urn:forge:schema:design-blocks:1",
   "type": "object",
   "additionalProperties": false,
-  "required": ["blocks"],
+  "required": ["blocks", "plan", "conflicts", "missing"],
   "properties": {
+    "plan": {
+      "type": "array",
+      "minItems": 1,
+      "maxItems": 50,
+      "items": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": ["step", "serves", "because"],
+        "properties": {
+          "step": {"type": "string", "minLength": 1, "maxLength": 100},
+          "serves": {"type": "array", "maxItems": 8, "items": {"type": "string", "pattern": "^R[1-9][0-9]*$"}},
+          "because": {"type": "string", "minLength": 1, "maxLength": 150}
+        }
+      }
+    },
+    "conflicts": {
+      "type": "array",
+      "maxItems": 20,
+      "items": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": ["requirement", "note"],
+        "properties": {
+          "requirement": {"type": "string", "pattern": "^R[1-9][0-9]*$"},
+          "note": {"type": "string", "minLength": 1, "maxLength": 300}
+        }
+      }
+    },
+    "missing": {"type": "array", "maxItems": 20, "items": {"type": "string", "maxLength": 200}},
+    "unknown": {"type": "string", "maxLength": 300},
     "blocks": {
       "type": "array",
       "minItems": 1,

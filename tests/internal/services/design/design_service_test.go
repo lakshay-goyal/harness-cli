@@ -328,15 +328,15 @@ func TestProposeVariantsStopsWhenTheBaseRunDoesNotComplete(t *testing.T) {
 	}
 }
 
-// T13 (R06, R07, R08, E-61): one base run without a schema, then per letter a fork of the base and a proposal run in it.
-func TestProposeVariantsForksTheBaseSessionOncePerVariantInLetterOrder(t *testing.T) {
+// T13 (R06, R07, R08, E-61): one fresh base run, then per letter a fresh proposal run passing only the saved result.
+func TestProposeVariantsStartsFreshPerVariantInLetterOrder(t *testing.T) {
 	harness := newDesignTestHarness(t)
 	profile := harness.profileService.profile
 
 	_, err := harness.newService().ProposeVariants(context.Background(), 3)
 
 	requireNoError(t, err, "ProposeVariants")
-	expectedOrder := []string{"run context", "fork", "run a", "fork", "run b", "fork", "run c"}
+	expectedOrder := []string{"run context", "run a", "run b", "run c"}
 	if strings.Join(harness.coreAdapter.callOrder, "|") != strings.Join(expectedOrder, "|") {
 		t.Fatalf("expected call order %q, got %q", expectedOrder, harness.coreAdapter.callOrder)
 	}
@@ -344,14 +344,16 @@ func TestProposeVariantsForksTheBaseSessionOncePerVariantInLetterOrder(t *testin
 	if baseRequest.RunID != designTestRunID || !bytes.Equal(baseRequest.OutputSchemaJSON, assets.DesignBlocksSchemaJSON) || baseRequest.ResumeSessionID != "" {
 		t.Errorf("unexpected base request: run id %q, schema %d bytes, resume %q", baseRequest.RunID, len(baseRequest.OutputSchemaJSON), baseRequest.ResumeSessionID)
 	}
-	if strings.Join(harness.coreAdapter.forkedFrom, ",") != "sess-1,sess-1,sess-1" {
-		t.Errorf("expected three forks of sess-1, got %v", harness.coreAdapter.forkedFrom)
+	if len(harness.coreAdapter.forkedFrom) != 0 {
+		t.Errorf("expected fresh sessions and no fork, got %v", harness.coreAdapter.forkedFrom)
 	}
 	for index, letter := range []string{"a", "b", "c"} {
 		request := harness.coreAdapter.requests[index+1]
-		expectedSession := "sess-1-fork-" + string(rune('1'+index))
-		if request.RunID != designTestRunID+"-"+letter || request.ResumeSessionID != expectedSession {
-			t.Errorf("variant %s: expected run id %s-%s and session %s, got %q and %q", letter, designTestRunID, letter, expectedSession, request.RunID, request.ResumeSessionID)
+		if request.RunID != designTestRunID+"-"+letter || request.ResumeSessionID != "" {
+			t.Errorf("variant %s: expected fresh run id %s-%s, got %q and %q", letter, designTestRunID, letter, request.RunID, request.ResumeSessionID)
+		}
+		if !strings.Contains(request.Prompt, `<data name="spec_skeleton">`) {
+			t.Errorf("variant %s: expected the saved skeleton passed to the fresh session", letter)
 		}
 		if !bytes.Equal(request.OutputSchemaJSON, assets.VariantProposalSchemaJSON) {
 			t.Errorf("variant %s: expected the proposal schema asset as output schema", letter)
@@ -384,20 +386,20 @@ func TestProposeVariantsForksTheBaseSessionOncePerVariantInLetterOrder(t *testin
 	}
 }
 
-// T14 (R07, E10): a Fork error comes back unchanged and blocks the phase; no proposal runs.
-func TestProposeVariantsReturnsForkErrorsUnchanged(t *testing.T) {
+// T14 (R07, E10): a proposal core error comes back unchanged and blocks the phase; no later variant runs.
+func TestProposeVariantsReturnsCoreErrorsUnchanged(t *testing.T) {
 	harness := newDesignTestHarness(t)
-	forkError := sharederrors.NewErrCoreUpstream("fork refused")
-	harness.coreAdapter.forkErrors[1] = forkError
+	coreError := sharederrors.NewErrCoreUpstream("model refused")
+	harness.coreAdapter.replies[designmodels.VariantLetterA] = []designCoreReply{{err: coreError}}
 
 	_, err := harness.newService().ProposeVariants(context.Background(), 3)
 
-	if !errors.Is(err, forkError) {
-		t.Fatalf("expected the fork error unchanged, got %v", err)
+	if !errors.Is(err, coreError) {
+		t.Fatalf("expected the core error unchanged, got %v", err)
 	}
 	requireExitCode(t, err, sharederrors.ExitCodeDependencyUnavailable)
-	if len(harness.coreAdapter.requestsWithKey("a")) != 0 {
-		t.Errorf("expected no proposal run")
+	if len(harness.coreAdapter.requestsWithKey("b")) != 0 {
+		t.Errorf("expected no proposal run for b")
 	}
 	designRequireBlockedWithCode(t, harness.phaseService, "core_upstream_error")
 }
@@ -428,7 +430,7 @@ func TestProposeVariantsSavesEveryFileOfEachVariant(t *testing.T) {
 		if record.DesignRunID != designTestRunID || record.SpecPath != specPath || record.SpecHash != expectedHash || len(record.SpecHash) != 64 {
 			t.Errorf("unexpected record run, path or hash %+v (want hash %s)", record, expectedHash)
 		}
-		if record.SessionID != "sess-1-fork-"+string(rune('1'+index)) || record.Attempts != 1 {
+		if record.SessionID != designTestBaseSessionID || record.Attempts != 1 {
 			t.Errorf("unexpected session or attempts %q %d", record.SessionID, record.Attempts)
 		}
 		if !strings.Contains(record.Title, designTestTitleMarker) || len(record.Tradeoffs) != 1 {
@@ -651,14 +653,14 @@ func TestProposeVariantsMapsSaveFailuresToSavingVariant(t *testing.T) {
 func TestProposeVariantsReturnsTheOriginalErrorWhenBlockPhaseFails(t *testing.T) {
 	t.Run("block phase fails", func(t *testing.T) {
 		harness := newDesignTestHarness(t)
-		forkError := sharederrors.NewErrCoreUpstream("fork refused")
-		harness.coreAdapter.forkErrors[1] = forkError
+		coreError := sharederrors.NewErrCoreUpstream("model refused")
+		harness.coreAdapter.replies[designmodels.VariantLetterA] = []designCoreReply{{err: coreError}}
 		harness.phaseService.blockError = testutil.ErrDiskFull
 
 		_, err := harness.newService().ProposeVariants(context.Background(), 3)
 
-		if !errors.Is(err, forkError) || errors.Is(err, testutil.ErrDiskFull) {
-			t.Fatalf("expected only the original fork error, got %v", err)
+		if !errors.Is(err, coreError) || errors.Is(err, testutil.ErrDiskFull) {
+			t.Fatalf("expected only the original core error, got %v", err)
 		}
 		foundBlockLog := false
 		for _, record := range designLogRecords(t, harness.logBuffer) {
@@ -841,18 +843,24 @@ func TestProposeVariantsMapsADeleteFailureToSavingVariant(t *testing.T) {
 	designRequireBlockedWithCode(t, harness.phaseService, "variant_save_failed")
 }
 
-// T56 (R07, edge case E-18): a fork with a blank session id stops the run before the proposal (exit 9).
-func TestProposeVariantsStopsWhenAForkReturnsABlankSession(t *testing.T) {
+// T56 (R07, S09 step 5): every design call starts fresh, never resumes a whole earlier conversation.
+func TestProposeVariantsStartsEveryDesignCallFresh(t *testing.T) {
 	harness := newDesignTestHarness(t)
-	harness.coreAdapter.blankForkOnCall = 1
 
 	_, err := harness.newService().ProposeVariants(context.Background(), 3)
 
-	assertExitCodeAndErrorCode(t, err, sharederrors.ExitCodeDependencyUnavailable, "design_agent_stopped")
-	if len(harness.coreAdapter.requestsWithKey("a")) != 0 {
-		t.Errorf("expected no proposal run without a forked session")
+	requireNoError(t, err, "ProposeVariants")
+	if len(harness.coreAdapter.requests) != 4 {
+		t.Fatalf("expected one plan call and three variant calls, got %d", len(harness.coreAdapter.requests))
 	}
-	designRequireBlockedWithCode(t, harness.phaseService, "design_agent_stopped")
+	for _, request := range harness.coreAdapter.requests {
+		if request.ResumeSessionID != "" {
+			t.Errorf("expected a fresh session, got resume %q for %s", request.ResumeSessionID, request.RunID)
+		}
+	}
+	if len(harness.coreAdapter.forkedFrom) != 0 {
+		t.Errorf("expected no fork, got %v", harness.coreAdapter.forkedFrom)
+	}
 }
 
 // T58 (R14, edge case E-35): any other cost error comes back unchanged and blocks the phase with "internal".

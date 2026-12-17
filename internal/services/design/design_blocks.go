@@ -41,23 +41,23 @@ func shortDesignBlocks(framework string) ([]shortDesignBlock, error) {
 func parseDesignBlockPlan(raw json.RawMessage) (designmodels.DesignBlockPlan, error) {
 	trimmed := bytes.TrimSpace(raw)
 	if len(trimmed) == 0 || string(trimmed) == "null" {
-		return designmodels.DesignBlockPlan{}, designerrors.NewErrDesignInternal("block plan", fmt.Errorf("structured output is missing"))
+		return designmodels.DesignBlockPlan{}, designerrors.NewErrPlanInvalid([]string{"the block plan structured output is missing"})
 	}
 	decoder := json.NewDecoder(bytes.NewReader(trimmed))
 	decoder.DisallowUnknownFields()
 	var plan designmodels.DesignBlockPlan
 	if err := decoder.Decode(&plan); err != nil {
-		return designmodels.DesignBlockPlan{}, designerrors.NewErrDesignInternal("block plan", fmt.Errorf("the block plan does not match its format: %w", err))
+		return designmodels.DesignBlockPlan{}, designerrors.NewErrPlanInvalid([]string{"the block plan does not match its format: " + err.Error()})
 	}
 	var trailing json.RawMessage
 	if err := decoder.Decode(&trailing); err != io.EOF {
-		return designmodels.DesignBlockPlan{}, designerrors.NewErrDesignInternal("block plan", fmt.Errorf("there is data after the block plan"))
+		return designmodels.DesignBlockPlan{}, designerrors.NewErrPlanInvalid([]string{"there is data after the block plan"})
 	}
 	if len(plan.Blocks) == 0 {
-		return designmodels.DesignBlockPlan{}, designerrors.NewErrDesignInternal("block plan", fmt.Errorf("blocks must have at least one entry"))
+		return designmodels.DesignBlockPlan{}, designerrors.NewErrPlanInvalid([]string{"blocks must have at least one entry"})
 	}
 	if len(plan.Blocks) > 50 {
-		return designmodels.DesignBlockPlan{}, designerrors.NewErrDesignInternal("block plan", fmt.Errorf("blocks must have at most 50 entries"))
+		return designmodels.DesignBlockPlan{}, designerrors.NewErrPlanInvalid([]string{"blocks must have at most 50 entries"})
 	}
 	return plan, nil
 }

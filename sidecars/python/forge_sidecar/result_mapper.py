@@ -11,6 +11,7 @@ STOP_REASON_MAX_TURNS = "max_turns"
 STOP_REASON_BUDGET = "budget"
 STOP_REASON_ABORTED = "aborted"
 STOP_REASON_ERROR = "error"
+STOP_REASON_LENGTH = "length"
 
 # SDK result subtypes with their own stop reason; every other subtype is an error (D09).
 STOP_REASON_BY_SUBTYPE = {
@@ -145,6 +146,14 @@ def valid_cost(value: object) -> float:
     return float(value)
 
 
+def is_length_finish(result_message: dict) -> bool:
+    """Reports whether the result was cut at the output limit."""
+    subtype = result_message.get("subtype")
+    finish_reason = result_message.get("finish_reason")
+    stop_reason = result_message.get("stop_reason")
+    return subtype in ("error_max_tokens", "max_tokens", "length") or finish_reason in ("length", "max_tokens") or stop_reason in ("length", "max_tokens")
+
+
 def result_stop_reason(result_message: dict | None, run_state: RunState) -> str:
     """Why the run stopped: an abort reason wins, then the result subtype (D09); no result at all is an error."""
     if run_state.abort_reason == ABORT_REASON_BUDGET:
@@ -153,6 +162,8 @@ def result_stop_reason(result_message: dict | None, run_state: RunState) -> str:
         return STOP_REASON_ABORTED
     if result_message is None:
         return STOP_REASON_ERROR
+    if is_length_finish(result_message):
+        return STOP_REASON_LENGTH
     stop_reason = STOP_REASON_BY_SUBTYPE.get(result_message.get("subtype"), STOP_REASON_ERROR)
     # A "success" flagged as an error fails closed (Q02).
     if stop_reason == STOP_REASON_COMPLETED and result_message.get("is_error") is True:

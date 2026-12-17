@@ -13,8 +13,11 @@ import (
 
 	"harness_cli/compile-target/definitions"
 	"harness_cli/internal/apperrors/builderrors"
+	"harness_cli/internal/apperrors/designerrors"
 	"harness_cli/internal/models/buildmodels"
 	"harness_cli/internal/models/designmodels"
+	"harness_cli/internal/models/intakemodels"
+	"harness_cli/internal/services/design"
 	"harness_cli/internal/types"
 )
 
@@ -71,22 +74,61 @@ func BuilderMarkerLine(nodeID string, specHash string) string {
 
 // ParseNodeBodyOutput decodes and checks a builder answer (R11). The error text is the rule that broke.
 func ParseNodeBodyOutput(raw json.RawMessage, node designmodels.SpecNode) (buildmodels.NodeBodyOutput, error) {
+	output, _, err := parseNodeBodyOutput(raw, node)
+	return output, err
+}
+
+// parseNodeBodyOutput decodes the answer once and returns it with its decoded plan (zero for unknown).
+func parseNodeBodyOutput(raw json.RawMessage, node designmodels.SpecNode) (buildmodels.NodeBodyOutput, designmodels.DesignPlan, error) {
 	output, err := decodeNodeBodyAnswer(raw)
 	if err != nil {
-		return buildmodels.NodeBodyOutput{}, errors.New(nodeBodyDecodeProblemPrefix + err.Error())
+		return buildmodels.NodeBodyOutput{}, designmodels.DesignPlan{}, errors.New(nodeBodyDecodeProblemPrefix + err.Error())
 	}
 	if problem := nodeBodyAnswerProblem(output, node); problem != "" {
-		return buildmodels.NodeBodyOutput{}, errors.New(problem)
+		return buildmodels.NodeBodyOutput{}, designmodels.DesignPlan{}, errors.New(problem)
+	}
+	if strings.TrimSpace(output.Unknown) != "" {
+		return output, designmodels.DesignPlan{}, nil
+	}
+	if len(bytes.TrimSpace(output.PlanJSON)) == 0 {
+		return buildmodels.NodeBodyOutput{}, designmodels.DesignPlan{}, errors.New("plan is required")
+	}
+	plan, problems := design.DecodeDesignPlanJSON(output.PlanJSON)
+	if len(problems) > 0 {
+		return buildmodels.NodeBodyOutput{}, designmodels.DesignPlan{}, errors.New(problems[0])
+	}
+	return output, plan, nil
+}
+
+// ParseNodeBodyOutputWithIntent parses a builder answer and checks its short plan against the signed intent:
+// every requirement served, fixed values agree, sources known and no extra step.
+func ParseNodeBodyOutputWithIntent(raw json.RawMessage, node designmodels.SpecNode, intent *intakemodels.IntentContract) (buildmodels.NodeBodyOutput, error) {
+	output, plan, err := parseNodeBodyOutput(raw, node)
+	if err != nil || strings.TrimSpace(output.Unknown) != "" {
+		return output, err
+	}
+	result, planErr := design.CheckCodePlan(plan, intent)
+	if planErr != nil {
+		var missingIntent *designerrors.ErrPlanMissingIntent
+		if errors.As(planErr, &missingIntent) {
+			return buildmodels.NodeBodyOutput{}, planErr
+		}
+		if len(result.FailedPoints) > 0 {
+			return buildmodels.NodeBodyOutput{}, errors.New(strings.Join(result.FailedPoints, "; "))
+		}
+		return buildmodels.NodeBodyOutput{}, planErr
 	}
 	return output, nil
 }
 
 // nodeBodyAnswerFields is the answer as decoded. Pointers tell a missing field (or null) from an empty string.
 type nodeBodyAnswerFields struct {
-	NodeID   *string `json:"node_id"`
-	BodyTS   *string `json:"body_ts"`
-	PromptMD *string `json:"prompt_md"`
-	Notes    *string `json:"notes"`
+	NodeID   *string         `json:"node_id"`
+	BodyTS   *string         `json:"body_ts"`
+	PromptMD *string         `json:"prompt_md"`
+	Notes    *string         `json:"notes"`
+	Unknown  *string         `json:"unknown,omitempty"`
+	Plan     json.RawMessage `json:"plan,omitempty"`
 }
 
 // decodeNodeBodyAnswer reads exactly one JSON object with exactly the four string fields.
@@ -100,10 +142,20 @@ func decodeNodeBodyAnswer(raw json.RawMessage) (buildmodels.NodeBodyOutput, erro
 	if _, err := decoder.Token(); err != io.EOF {
 		return buildmodels.NodeBodyOutput{}, errors.New("there is more data after the object")
 	}
+	unknown := ""
+	if fields.Unknown != nil {
+		if strings.TrimSpace(*fields.Unknown) == "" {
+			return buildmodels.NodeBodyOutput{}, errors.New("unknown needs a reason")
+		}
+		unknown = strings.TrimSpace(*fields.Unknown)
+	}
+	if unknown != "" {
+		return buildmodels.NodeBodyOutput{Unknown: unknown}, nil
+	}
 	if missingField := missingNodeBodyField(fields); missingField != "" {
 		return buildmodels.NodeBodyOutput{}, errors.New("missing field " + missingField)
 	}
-	return buildmodels.NodeBodyOutput{NodeID: *fields.NodeID, BodyTS: *fields.BodyTS, PromptMD: *fields.PromptMD, Notes: *fields.Notes}, nil
+	return buildmodels.NodeBodyOutput{NodeID: *fields.NodeID, BodyTS: *fields.BodyTS, PromptMD: *fields.PromptMD, Notes: *fields.Notes, PlanJSON: fields.Plan}, nil
 }
 
 // missingNodeBodyField returns the first field that is missing or null, or "".
@@ -125,6 +177,12 @@ func missingNodeBodyField(fields nodeBodyAnswerFields) string {
 
 // nodeBodyAnswerProblem checks the §4.3 rules in table order and returns the first broken one, or "".
 func nodeBodyAnswerProblem(output buildmodels.NodeBodyOutput, node designmodels.SpecNode) string {
+	if strings.TrimSpace(output.Unknown) != "" {
+		if len(output.Unknown) > 300 {
+			return "unknown reason is longer than 300 bytes"
+		}
+		return ""
+	}
 	if output.NodeID != node.ID {
 		return fmt.Sprintf("node_id must be %q, got %q", node.ID, output.NodeID)
 	}

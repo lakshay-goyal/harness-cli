@@ -37,6 +37,7 @@ class AgentRunParams(TypedDict):
     resume_session_id: NotRequired[str]
     working_directory: NotRequired[str]
     thinking_level: NotRequired[str]
+    thinking_token_limit: NotRequired[int]
 
 
 class SessionModelUsage(TypedDict):

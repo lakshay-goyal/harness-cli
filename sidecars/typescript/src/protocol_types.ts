@@ -29,6 +29,7 @@ export type AgentRunParams = {
   resume_session_id?: string;
   working_directory?: string;
   thinking_level?: "off" | "low" | "medium" | "high";
+  thinking_token_limit?: number;
 };
 
 // ForkParams are the validated params of agent.fork.
@@ -83,7 +84,7 @@ export type Usage = {
 };
 
 // StopReason says why a run ended.
-export type StopReason = "completed" | "max_turns" | "budget" | "aborted" | "error";
+export type StopReason = "completed" | "max_turns" | "budget" | "aborted" | "error" | "length";
 
 // AgentRunResult is the answer to agent.run (also the "data" of its -32002/-32003/-32004 errors).
 export type AgentRunResult = {

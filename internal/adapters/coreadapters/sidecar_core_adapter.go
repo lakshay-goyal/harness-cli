@@ -97,20 +97,21 @@ func NewSidecarCoreAdapterWithPricer(starter types.SidecarStarter, decider types
 
 // agentRunParams are the params of agent.run.
 type agentRunParams struct {
-	RunID            string          `json:"run_id"`
-	Phase            string          `json:"phase"`
-	ProfileName      string          `json:"profile_name"`
-	SystemPrompt     string          `json:"system_prompt,omitempty"`
-	Prompt           string          `json:"prompt"`
-	Model            string          `json:"model"`
-	AllowedTools     []string        `json:"allowed_tools"`   // never null: [] when empty
-	WriteAllowlist   []string        `json:"write_allowlist"` // never null: [] when empty
-	MaxTurns         int             `json:"max_turns,omitempty"`
-	TokenBudget      int             `json:"token_budget,omitempty"`
-	OutputSchemaJSON json.RawMessage `json:"output_schema_json,omitempty"`
-	ResumeSessionID  string          `json:"resume_session_id,omitempty"`
-	WorkingDirectory string          `json:"working_directory"`
-	ThinkingLevel    string          `json:"thinking_level,omitempty"`
+	RunID              string          `json:"run_id"`
+	Phase              string          `json:"phase"`
+	ProfileName        string          `json:"profile_name"`
+	SystemPrompt       string          `json:"system_prompt,omitempty"`
+	Prompt             string          `json:"prompt"`
+	Model              string          `json:"model"`
+	AllowedTools       []string        `json:"allowed_tools"`   // never null: [] when empty
+	WriteAllowlist     []string        `json:"write_allowlist"` // never null: [] when empty
+	MaxTurns           int             `json:"max_turns,omitempty"`
+	TokenBudget        int             `json:"token_budget,omitempty"`
+	OutputSchemaJSON   json.RawMessage `json:"output_schema_json,omitempty"`
+	ResumeSessionID    string          `json:"resume_session_id,omitempty"`
+	WorkingDirectory   string          `json:"working_directory"`
+	ThinkingLevel      string          `json:"thinking_level,omitempty"`
+	ThinkingTokenLimit int             `json:"thinking_token_limit,omitempty"`
 }
 
 // agentRunWireResult is the result of agent.run, and the partial result a host puts in error.data.
@@ -367,20 +368,21 @@ func (adapter *sidecarCoreAdapter) registerRun(run *activeRun, request types.Age
 // talks to OpenRouter (ADR 0008).
 func toAgentRunParams(request types.AgentRunRequest, phase string) agentRunParams {
 	return agentRunParams{
-		RunID:            request.RunID,
-		Phase:            phase,
-		ProfileName:      request.ProfileName,
-		SystemPrompt:     request.SystemPrompt,
-		Prompt:           request.Prompt,
-		Model:            openrouteradapters.ToOpenRouterModel(request.Model),
-		AllowedTools:     emptyListWhenNil(request.AllowedTools),
-		WriteAllowlist:   emptyListWhenNil(request.WriteAllowlist),
-		MaxTurns:         request.MaxTurns,
-		TokenBudget:      request.TokenBudget,
-		OutputSchemaJSON: request.OutputSchemaJSON,
-		ResumeSessionID:  request.ResumeSessionID,
-		WorkingDirectory: request.WorkingDirectory,
-		ThinkingLevel:    request.ThinkingLevel,
+		RunID:              request.RunID,
+		Phase:              phase,
+		ProfileName:        request.ProfileName,
+		SystemPrompt:       request.SystemPrompt,
+		Prompt:             request.Prompt,
+		Model:              openrouteradapters.ToOpenRouterModel(request.Model),
+		AllowedTools:       emptyListWhenNil(request.AllowedTools),
+		WriteAllowlist:     emptyListWhenNil(request.WriteAllowlist),
+		MaxTurns:           request.MaxTurns,
+		TokenBudget:        request.TokenBudget,
+		OutputSchemaJSON:   request.OutputSchemaJSON,
+		ResumeSessionID:    request.ResumeSessionID,
+		WorkingDirectory:   request.WorkingDirectory,
+		ThinkingLevel:      request.ThinkingLevel,
+		ThinkingTokenLimit: request.ThinkingTokenLimit,
 	}
 }
 
