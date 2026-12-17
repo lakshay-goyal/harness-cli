@@ -23,6 +23,7 @@ const processShutdownLine = JSON.stringify({ jsonrpc: "2.0", id: 2, method: "sid
 type ProcessRun = {
   write: (line: string) => void;
   closeStdin: () => void;
+  sendSignalUntilExit: (signal: NodeJS.Signals) => void;
   stdout: () => string;
   stderr: () => string;
   waitForStdoutLines: (count: number) => Promise<void>;
@@ -54,6 +55,10 @@ function processStart(workingDirectory: string, nodeArguments: string[] = []): P
     },
     closeStdin: () => {
       child.stdin.end();
+    },
+    sendSignalUntilExit: (signal: NodeJS.Signals) => {
+      const timer = setInterval(() => child.kill(signal), 1);
+      void exited.then(() => clearInterval(timer));
     },
     stdout: () => stdoutText,
     stderr: () => stderrText,
@@ -164,6 +169,21 @@ test("real launcher exits 0 when stdin closes", { timeout: 20000 }, async () => 
   assert.equal(frames.length, 1, "nothing but the hello answer on stdout");
   assert.equal(frames[0].id, 1);
 });
+
+// A signal at any moment of the shutdown, also the last one, must not end the process in another way.
+for (const signal of ["SIGTERM", "SIGINT"] as const) {
+  test(`real launcher exits 0 when ${signal} keeps coming until it is gone`, { timeout: 20000 }, async () => {
+    const run = processStart(processPackageRoot);
+
+    run.write(processHelloLine);
+    await run.waitForStdoutLines(1);
+    run.sendSignalUntilExit(signal);
+    const exitCode = await run.waitForExit(processExitLimitMilliseconds);
+
+    assert.equal(exitCode, 0, `stderr:\n${run.stderr()}`);
+    assert.equal(processFrames(run.stdout()).length, 1, "nothing but the hello answer on stdout");
+  });
+}
 
 // T47 · §4.2 · edge case EC66 (decision: the launcher finds src/main.ts and the package root from its own file
 // location, so any working directory works, including one with spaces)
