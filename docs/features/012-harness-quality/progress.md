@@ -93,3 +93,4 @@ Live spend running total: see the last line that says `live spend`.
 - 2026-12-17 · coordinator · slice 2a and 1c · code review round 1 at ee52a965: 2a 0 blockers, 1 major, 5 minor, 1 nit; 1c 0 blockers, 0 majors, 2 minor. 1c goes back now (D111), 2a together with the result of its validation (D112)
 - 2026-12-17 · coordinator · slice 6 · N1 to N5 fixed at dcf17d4a with real installs; slices 1b and 8 being merged in, then validation
 - 2026-12-17 · coordinator · slice 6 · slices 1b and 8 merged in (17c32e86): go test ./... passes except one test of slice 8 that expected no n8n version; it expects the pinned version now (S01-145), lint 0 issues; third validation started
+- 2026-12-17 · coordinator · slice 1c · review findings closed at 08d38abb: 1C-1 needed no new code (D113), one Go test and one TypeScript test added, both red without the rule; make test-sidecars exit 0; goes into slice 2a
