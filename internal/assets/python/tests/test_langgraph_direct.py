@@ -1,0 +1,493 @@
+"""Slice 21: direct LangGraph runtime: real graph from design edges, shared engine steps, approval state, blocks."""
+
+import importlib.util
+import json
+import os
+import types
+from pathlib import Path
+
+import pytest
+
+from conftest import (
+    RUN_ID,
+    FakeClock,
+    FakeConnector,
+    connector_factory,
+    load_orchestrator,
+    node,
+    read_run_record,
+    read_trace,
+    write_project,
+)
+from forge_runtime.approvals import approval_file_path, approval_payload_hash, decide_approval
+from forge_runtime.entrypoint import check_project, run_once
+from forge_runtime.llm_client import LlmResponse
+from forge_runtime.proof import run_proof
+from forge_runtime.workflow import load_workflow
+
+
+class RecordingGraph:
+    """A small stand-in for langgraph.graph.StateGraph that records the graph and walks every conditional edge."""
+
+    def __init__(self, state_schema):
+        self.state_schema = state_schema
+        self.nodes = {}
+        self.edges = []
+        self.conditional_edges = {}
+        self.invocations = []
+
+    def add_node(self, name, action):
+        if name in self.state_schema.__annotations__:
+            raise ValueError(f"'{name}' is already being used as a state key")
+        self.nodes[name] = action
+
+    def add_edge(self, start, end):
+        self.edges.append((start, end))
+
+    def add_conditional_edges(self, source, path, path_map):
+        self.conditional_edges[source] = (path, path_map)
+
+    def compile(self):
+        return self
+
+    def invoke(self, state, config):
+        self.invocations.append(config)
+        waiting = [end for start, end in self.edges if start == "__start__"]
+        steps = 0
+        while waiting:
+            current = waiting.pop(0)
+            if current == "__end__":
+                continue
+            steps += 1
+            assert steps <= config["recursion_limit"]
+            update = self.nodes[current](state)
+            state = dict(state, **update)
+            path, path_map = self.conditional_edges[current]
+            route = path(state)
+            for target in (route if isinstance(route, list) else [route]):
+                waiting.append(path_map[target])
+        return state
+
+
+def fake_graph_module(graphs):
+    def build(state_schema):
+        graph = RecordingGraph(state_schema)
+        graphs.append(graph)
+        return graph
+
+    return types.SimpleNamespace(StateGraph=build, START="__start__", END="__end__")
+
+
+def block_body(block, settings):
+    return (
+        "from forge_runtime.blocks import run_block\n"
+        f"SETTINGS = {settings!r}\n"
+        "BLOCK_FRAMEWORK = 'langgraph'\n"
+        "def body(inputs, context):\n"
+        f"    return run_block({block!r}, SETTINGS, inputs, context)\n"
+    )
+
+
+def run_project(project, state, orchestrator, **kwargs):
+    return run_once(str(project), orchestrator, run_id=RUN_ID, environment={"FORGE_DIR": str(state)}, clock=FakeClock(), **kwargs)
+
+
+def use_fake_graph(monkeypatch, orchestrator):
+    graphs = []
+    monkeypatch.setattr(orchestrator, "framework_available", lambda: True)
+    monkeypatch.setattr(orchestrator, "_import_graph_module", lambda: fake_graph_module(graphs))
+    return graphs
+
+
+CHAIN_WORKFLOW = types.SimpleNamespace(
+    order=["start", "choose", "no", "yes"],
+    edges=[["start", "choose"], ["choose", "yes"], ["choose", "no"]],
+    nodes={
+        "start": {"id": "start", "kind": "trigger"},
+        "choose": {"id": "choose", "kind": "branch", "inputs": {}, "retry": {}},
+        "yes": {"id": "yes", "kind": "transform", "inputs": {}, "retry": {}},
+        "no": {"id": "no", "kind": "transform", "inputs": {}, "retry": {}},
+    },
+)
+
+
+# T1: build_graph uses spec edges; a design branch gives a graph branch; no straight-line chain.
+def test_build_graph_uses_design_edges_and_makes_branch_and_route_conditional_edges():
+    orchestrator = load_orchestrator("langgraph")
+    graphs = []
+    graph_module = fake_graph_module(graphs)
+
+    graph = orchestrator.build_graph(graph_module, CHAIN_WORKFLOW, None)
+
+    assert list(graph.nodes) == ["workflow_node_start", "workflow_node_choose", "workflow_node_no", "workflow_node_yes"]
+    assert graph.edges == [("__start__", "workflow_node_start")]
+    assert graph.conditional_edges["workflow_node_start"][1] == {"choose": "workflow_node_choose", "__end__": "__end__"}
+    choose_map = graph.conditional_edges["workflow_node_choose"][1]
+    assert choose_map == {"yes": "workflow_node_yes", "no": "workflow_node_no", "__end__": "__end__"}
+    # The order has "no" right after choose, but start does not chain to it: the graph follows edges only.
+    assert "no" not in graph.conditional_edges["workflow_node_start"][1]
+
+    routed = types.SimpleNamespace(
+        order=["start", "guard", "fix", "publish"],
+        edges=[["start", "guard"], ["guard", "fix"], ["guard", "publish"]],
+        nodes={
+            "start": {"id": "start", "kind": "trigger"},
+            "guard": {"id": "guard", "kind": "check", "on_fail": "route(fix)"},
+            "fix": {"id": "fix", "kind": "transform"},
+            "publish": {"id": "publish", "kind": "transform"},
+        },
+    )
+    check_graph = orchestrator.build_graph(graph_module, routed, None)
+    assert check_graph.conditional_edges["workflow_node_guard"][1] == {
+        "fix": "workflow_node_fix",
+        "publish": "workflow_node_publish",
+        "__end__": "__end__",
+    }
+
+
+# T1/T2: a branch in the design runs only the chosen graph branch; the shared engine records the skipped branch.
+def test_a_design_branch_picks_only_the_taken_graph_branch(tmp_path, monkeypatch):
+    orchestrator = load_orchestrator("langgraph")
+    use_fake_graph(monkeypatch, orchestrator)
+    choose_body = 'def body(inputs, context):\n    return {"take": ["yes"]}\n'
+    nodes = [node("start", "trigger"), node("choose", "branch", inputs={}), node("yes", "transform"), node("no", "transform")]
+    bodies = {"choose": choose_body, "yes": 'def body(inputs, context):\n    return {"chosen": "yes"}\n',
+              "no": 'def body(inputs, context):\n    return {"chosen": "no"}\n'}
+    project = write_project(tmp_path / "project", "langgraph", nodes,
+                            [["start", "choose"], ["choose", "yes"], ["choose", "no"]], bodies=bodies)
+    state = tmp_path / "state"
+
+    summary = run_project(project, state, orchestrator)
+
+    assert summary == {"run_id": RUN_ID, "status": "succeeded", "nodes_run": 3, "nodes_skipped": 1}
+    spans = {span["node_id"]: span for span in read_trace(state, RUN_ID)}
+    assert spans["yes"]["status"] == "ok" and spans["no"]["status"] == "skipped"
+    assert spans["yes"]["output"] == {"chosen": "yes"}
+
+
+# T2: each graph node calls the shared engine step and records LangGraph framework steps.
+def test_graph_node_calls_the_shared_engine_step_and_counts_framework_steps():
+    orchestrator = load_orchestrator("langgraph")
+    calls = []
+
+    class SpyRun:
+        def __init__(self):
+            self.workflow = types.SimpleNamespace(nodes={"a": {"id": "a"}, "b": {"id": "b"}}, order=["a", "b"], edges=[["a", "b"]])
+            self.active_edges = {("a", "b")}
+            self.outputs = {}
+            self.options = types.SimpleNamespace(framework_metrics={"framework_steps": 0})
+            self.last_stopped_node = None
+
+        def step(self, node_id):
+            calls.append(node_id)
+            return True
+
+        def _is_skipped(self, node_id):
+            return False
+
+    spy = SpyRun()
+    update = orchestrator.NodeStep(spy, "a")({})
+
+    assert calls == ["a"]
+    assert update["stopped"] is False
+    assert update["routes"] == {"a": ["b"]}
+    assert spy.options.framework_metrics["framework_steps"] == 1
+
+
+class ScriptedLlm:
+    """Answers each model call from a script of texts or JSON objects."""
+
+    def __init__(self, answers):
+        self.answers = list(answers)
+        self.requests = []
+
+    def complete(self, request):
+        self.requests.append(request)
+        answer = self.answers.pop(0) if self.answers else "done"
+        if isinstance(answer, dict):
+            return LlmResponse("", answer, "fake-model", "end_turn", 1, 1)
+        return LlmResponse(answer, None, "fake-model", "end_turn", 1, 1)
+
+
+class FakeToolRegistry:
+    def __init__(self, connector):
+        self.connector = connector
+
+    def get(self, name):
+        return self.connector
+
+    def close_all(self):
+        pass
+
+
+# T2: text.write, agent.task, approval.ask and code.custom run as LangGraph graph nodes.
+def test_langgraph_blocks_text_write_agent_task_approval_and_code_custom(tmp_path, monkeypatch):
+    orchestrator = load_orchestrator("langgraph")
+    use_fake_graph(monkeypatch, orchestrator)
+    text_settings = {"prompt": "Summarise the news."}
+    task_settings = {"prompt": "Find the news.", "tools": ["web_search"], "step_cap": 4}
+    ask_settings = {"channel": "cli", "message": "Send it?"}
+    source = "def body(inputs, context):\n    return {\"ok\": True}\n"
+    nodes = [
+        node("start", "trigger"),
+        node("write", "llm", block="text.write", settings=text_settings, inputs={}),
+        node("research", "agent", block="agent.task", settings=task_settings, inputs={"text": {"node": "write", "field": "text"}}),
+        node("ask", "human", block="approval.ask", settings=ask_settings, inputs={"text": {"node": "research", "field": "text"}},
+             human={"channel": "cli", "timeout_ms": 60000, "message": "Send it?"}),
+        node("shape", "transform", block="code.custom", settings={"source": source, "language": "python"}, inputs={}),
+    ]
+    bodies = {
+        "write": block_body("text.write", text_settings),
+        "research": block_body("agent.task", task_settings),
+        "ask": block_body("approval.ask", ask_settings),
+        "shape": source,
+    }
+    project = write_project(tmp_path / "project", "langgraph", nodes,
+                            [["start", "write"], ["write", "research"], ["research", "ask"], ["ask", "shape"]], bodies=bodies)
+    state = tmp_path / "state"
+    llm = ScriptedLlm(["A summary of the news.", '{"tool": "web_search", "input": {"query": "ai"}}', "Found the stories."])
+    tool = FakeConnector("web_search", [{"results": ["story one"]}])
+
+    summary = run_project(project, state, orchestrator, llm_client=llm,
+                          connectors_registry=FakeToolRegistry(tool), decide_approval=lambda question: "approved")
+
+    assert summary["status"] == "succeeded"
+    spans = {span["node_id"]: span for span in read_trace(state, RUN_ID) if span["status"] == "ok"}
+    assert spans["write"]["output"] == {"text": "A summary of the news."}
+    assert spans["research"]["output"] == {"text": "Found the stories."}
+    assert spans["ask"]["output"] == {"approved": True, "decided_by": "person"}
+    assert spans["shape"]["output"] == {"ok": True}
+    assert len(llm.requests) == 3
+    assert tool.calls and tool.calls[0]["input"] == {"query": "ai"}
+    assert len(tool.calls) == 1
+
+
+# T2: agent.task stops at its step cap instead of looping forever.
+def test_agent_task_uses_a_limited_tool_loop(tmp_path, monkeypatch):
+    orchestrator = load_orchestrator("langgraph")
+    use_fake_graph(monkeypatch, orchestrator)
+    settings = {"prompt": "Keep searching.", "tools": ["web_search"], "step_cap": 2}
+    nodes = [node("start", "trigger"), node("research", "agent", block="agent.task", settings=settings, inputs={})]
+    project = write_project(tmp_path / "project", "langgraph", nodes, [["start", "research"]],
+                            bodies={"research": block_body("agent.task", settings)})
+    state = tmp_path / "state"
+    tool_call = {"tool": "web_search", "input": {"query": "more"}}
+    llm = ScriptedLlm([tool_call, tool_call, tool_call])
+    tool = FakeConnector("web_search", [{"results": []}])
+
+    summary = run_project(project, state, orchestrator, llm_client=llm, connectors_registry=FakeToolRegistry(tool))
+
+    assert summary["status"] == "succeeded"
+    assert len(tool.calls) == 2
+    assert len(llm.requests) == 3  # two tool turns, then one final answer turn without tools
+
+
+NEWS_BODY = """
+import os
+
+
+def body(inputs, context):
+    folder = context.state_directory
+    os.makedirs(folder, exist_ok=True)
+    with open(os.path.join(folder, "news_calls.txt"), "a", encoding="utf-8") as handle:
+        handle.write("called\\n")
+    text_path = os.path.join(folder, "news_text.txt")
+    text = "first text"
+    if os.path.isfile(text_path):
+        with open(text_path, encoding="utf-8") as handle:
+            text = handle.read()
+    return {"text": text}
+"""
+
+APPROVAL_NODES = [
+    node("start", "trigger"),
+    node("news", "transform", inputs={"tick": {"node": "start"}}),
+    node("ask", "human", inputs={"text": {"node": "news", "field": "text"}},
+         human={"channel": "cli", "timeout_ms": 60000, "message": "Send?"}),
+    node("send", "action", effects="external_write", connector="gmail", operation="send_mail",
+         inputs={"approved": {"node": "ask"}}, idempotency_key=[{"run_id": True}]),
+]
+APPROVAL_EDGES = [["start", "news"], ["news", "ask"], ["ask", "send"]]
+
+
+def approval_project(tmp_path):
+    project = write_project(tmp_path / "project", "langgraph", APPROVAL_NODES, APPROVAL_EDGES,
+                            bodies={"news": NEWS_BODY}, connectors=["gmail"])
+    return project, tmp_path / "state"
+
+
+# T3: approval saves graph/workflow state, ends the graph, and resumes later without calling news again.
+def test_approval_saves_state_ends_graph_and_resumes_without_running_news_again(tmp_path, monkeypatch):
+    orchestrator = load_orchestrator("langgraph")
+    use_fake_graph(monkeypatch, orchestrator)
+    project, state = approval_project(tmp_path)
+    gmail = FakeConnector("gmail", [{"message_id": "m-1"}])
+    fakes = {"gmail": gmail}
+
+    waiting = run_project(project, state, orchestrator, connector_factory=connector_factory(fakes))
+
+    assert waiting == {"run_id": RUN_ID, "status": "waiting_approval", "nodes_run": 3, "nodes_skipped": 0}
+    assert (state / "news_calls.txt").read_text(encoding="utf-8").count("called") == 1
+    checkpoint = json.loads((state / "runs" / RUN_ID / "checkpoint.json").read_text(encoding="utf-8"))
+    assert checkpoint["status"] == "waiting_approval"
+    assert checkpoint["entry_nodes"] == ["ask"]
+    assert checkpoint["graph_state"]["routes"]["ask"] == []
+    checkpoint_mtime = (state / "runs" / RUN_ID / "checkpoint.json").stat().st_mtime_ns
+    clock = FakeClock()
+    decide_approval(approval_file_path(str(state), RUN_ID), RUN_ID, "ask", "approved", "person", clock)
+
+    resumed = run_project(project, state, orchestrator, connector_factory=connector_factory(fakes))
+
+    assert resumed["status"] == "succeeded"
+    assert (state / "news_calls.txt").read_text(encoding="utf-8").count("called") == 1
+    assert len(gmail.calls) == 1
+    spans = read_trace(state, RUN_ID)
+    assert [span["node_id"] for span in spans if span["status"] == "ok" and span["node_id"] == "news"] == ["news"]
+    checkpoint = json.loads((state / "runs" / RUN_ID / "checkpoint.json").read_text(encoding="utf-8"))
+    assert checkpoint["status"] == "succeeded"
+    assert checkpoint_mtime != 0
+
+
+# T3: a changed payload after approval stops with approval_mismatch and sends nothing.
+def test_a_changed_payload_after_approval_stops_with_approval_mismatch(tmp_path, monkeypatch):
+    orchestrator = load_orchestrator("langgraph")
+    use_fake_graph(monkeypatch, orchestrator)
+    project, state = approval_project(tmp_path)
+    gmail = FakeConnector("gmail", [{"message_id": "m-1"}])
+    fakes = {"gmail": gmail}
+    waiting = run_project(project, state, orchestrator, connector_factory=connector_factory(fakes))
+    assert waiting["status"] == "waiting_approval"
+    clock = FakeClock()
+    decide_approval(approval_file_path(str(state), RUN_ID), RUN_ID, "ask", "approved", "person", clock)
+    # The approved payload is edited with a valid hash, so the send must notice it is not what was approved.
+    path = Path(approval_file_path(str(state), RUN_ID))
+    approval_file = json.loads(path.read_text(encoding="utf-8"))
+    entry = approval_file["entries"][0]
+    entry["payload"]["text"] = "changed text"
+    entry["payload_sha256"] = approval_payload_hash(entry["payload"])
+    path.write_text(json.dumps(approval_file), encoding="utf-8")
+
+    summary = run_project(project, state, orchestrator, connector_factory=connector_factory(fakes))
+
+    assert summary["status"] == "failed"
+    assert summary["error_code"] == "approval_mismatch"
+    assert gmail.calls == []
+    assert (state / "news_calls.txt").read_text(encoding="utf-8").count("called") == 1
+
+
+# T3: a missing finished output is run again, and the changed news value then stops the send as approval_mismatch.
+def test_resume_with_a_missing_output_runs_that_step_and_refuses_a_changed_send(tmp_path, monkeypatch):
+    orchestrator = load_orchestrator("langgraph")
+    use_fake_graph(monkeypatch, orchestrator)
+    project, state = approval_project(tmp_path)
+    gmail = FakeConnector("gmail", [{"message_id": "m-1"}])
+    fakes = {"gmail": gmail}
+    waiting = run_project(project, state, orchestrator, connector_factory=connector_factory(fakes))
+    assert waiting["status"] == "waiting_approval"
+    clock = FakeClock()
+    decide_approval(approval_file_path(str(state), RUN_ID), RUN_ID, "ask", "approved", "person", clock)
+    (state / "news_text.txt").write_text("changed text", encoding="utf-8")
+    (state / "runs" / RUN_ID / "outputs" / "news.json").unlink()
+
+    summary = run_project(project, state, orchestrator, connector_factory=connector_factory(fakes))
+
+    assert summary["status"] == "failed"
+    assert summary["error_code"] == "approval_mismatch"
+    assert gmail.calls == []
+    assert (state / "news_calls.txt").read_text(encoding="utf-8").count("called") == 2
+
+
+# T1/T5: --check uses the metadata check and never imports langgraph.
+def test_check_reports_langgraph_version_without_importing_it(tmp_path, monkeypatch):
+    orchestrator = load_orchestrator("langgraph")
+    monkeypatch.setattr(orchestrator, "framework_available", lambda: True)
+    monkeypatch.setattr(orchestrator, "framework_version", lambda: "1.3.4")
+    monkeypatch.setattr(orchestrator.importlib, "import_module", lambda name: (_ for _ in ()).throw(AssertionError("imported langgraph")))
+    project = write_project(tmp_path / "project", "langgraph", [node("start", "trigger")], [])
+
+    line = check_project(str(project), orchestrator)
+
+    assert line["framework"] == "langgraph" and line["framework_available"] is True and line["framework_version"] == "1.3.4"
+
+
+def real_langgraph_installed():
+    return importlib.util.find_spec("langgraph") is not None
+
+
+def real_proof_project(tmp_path):
+    feed_settings = {"url": "https://example.com/feed.xml"}
+    branch_settings = {"field": "items", "not_equals": [], "true_node": "write_summary", "false_node": "nothing_new"}
+    write_settings = {"prompt": "Summarise the news items."}
+    ask_settings = {"channel": "cli", "message": "Send the news email?"}
+    send_settings = {"to": "owner@example.com", "subject": "Daily news", "body": {"$python_binding": "write_summary.out.text"}}
+    log_settings = {"message": "nothing new", "level": "info"}
+    nodes = [
+        node("start", "trigger"),
+        node("fetch_news", "action", block="feed.read", settings=feed_settings, inputs={}),
+        node("has_news", "branch", block="flow.condition", settings=branch_settings, inputs={"items": {"node": "fetch_news", "field": "items"}}),
+        node("write_summary", "llm", block="text.write", settings=write_settings, inputs={"items": {"node": "fetch_news", "field": "items"}}),
+        node("ask", "human", block="approval.ask", settings=ask_settings, inputs={"text": {"node": "write_summary", "field": "text"}},
+             human={"channel": "cli", "timeout_ms": 600000, "when": "before the next step", "message": "Send the news email?"}),
+        node("send_email", "action", block="email.send", effects="external_write", connector="gmail", operation="send",
+             idempotency_key=[{"run_id": True}, {"literal": "send_email"}], settings=send_settings, inputs={}),
+        node("nothing_new", "action", block="log.write", settings=log_settings, inputs={}),
+    ]
+    edges = [["start", "fetch_news"], ["fetch_news", "has_news"], ["has_news", "write_summary"],
+             ["has_news", "nothing_new"], ["write_summary", "ask"], ["ask", "send_email"]]
+    bodies = {
+        "fetch_news": block_body("feed.read", feed_settings),
+        "has_news": block_body("flow.condition", branch_settings),
+        "write_summary": block_body("text.write", write_settings),
+        "ask": block_body("approval.ask", ask_settings),
+        "send_email": block_body("email.send", send_settings),
+        "nothing_new": block_body("log.write", log_settings),
+    }
+    return write_project(tmp_path / "project", "langgraph", nodes, edges, bodies=bodies, connectors=["gmail"]), edges, nodes
+
+
+def proof_case(feed_body, case_id):
+    return {
+        "schema_version": 1, "id": case_id, "now": "2027-01-04T09:00:00Z",
+        "answers": {
+            "approval": "approved",
+            "feeds": {"*": {"status": 200, "headers": {"content-type": "application/rss+xml"}, "body": feed_body}},
+            "models": {"*": [{"returns": {"text": "Summary of Proof News: AI agents ship"}}]},
+            "connectors": {"gmail.send": [{"returns": {"message_id": "m-1"}}]},
+        },
+    }
+
+
+# T4: the real LangGraph package runs the proof, takes the branch, resumes after approval without rerunning old steps.
+@pytest.mark.skipif(not real_langgraph_installed(), reason="not done: LangGraph is not installed")
+def test_real_langgraph_package_proof_takes_branch_and_resumes_after_approval(tmp_path):
+    orchestrator = load_orchestrator("langgraph")
+    assert orchestrator.framework_available()
+    project, edges, nodes = real_proof_project(tmp_path)
+    feed_body = (
+        '<?xml version="1.0"?><rss version="2.0"><channel><item>'
+        "<title>Proof News: AI agents ship</title><link>https://example.com/news/1</link>"
+        "</item></channel></rss>"
+    )
+    case_path = tmp_path / "full.json"
+    case_path.write_text(json.dumps(proof_case(feed_body, "full")), encoding="utf-8")
+
+    line, exit_code = run_proof(str(project), orchestrator, str(case_path))
+
+    assert exit_code == 0 and line["status"] == "succeeded"
+    assert line["framework"] == "langgraph" and line["framework_steps"] > 0
+    assert line["graph_nodes"] == [item["id"] for item in nodes]
+    assert line["graph_edges"] == edges
+    assert line["branches"] == {"has_news": ["write_summary"]}
+    assert line["resumed_after_approval"] is True
+    assert line["rerun_steps"] == []
+    assert len(line["sends"]) == 1 and line["sends"][0]["connector"] == "gmail"
+    assert "Summary of Proof News: AI agents ship" in json.dumps(line["outputs"])
+
+    empty_body = '<?xml version="1.0"?><rss version="2.0"><channel></channel></rss>'
+    empty_case_path = tmp_path / "empty.json"
+    empty_case_path.write_text(json.dumps(proof_case(empty_body, "empty")), encoding="utf-8")
+    empty_line, empty_exit = run_proof(str(project), orchestrator, str(empty_case_path))
+    assert empty_exit == 0 and empty_line["status"] == "succeeded"
+    assert empty_line["branches"] == {"has_news": ["nothing_new"]}
+    assert empty_line["resumed_after_approval"] is False
+    assert empty_line["sends"] == []

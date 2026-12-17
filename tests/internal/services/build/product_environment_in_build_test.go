@@ -62,7 +62,8 @@ func TestBuildPreparesTheEnvironmentOfAPythonFrameworkWithoutAsking(t *testing.T
 func TestBuildThatWasNotRunApprovesNothingAndSaysHowToAllowTheInstall(t *testing.T) {
 	fixture := newBuildServiceFixture(t, buildServiceXPostingSpec())
 	fixture.intentService.intent.Target = &sharedmodels.ProductTarget{Framework: "langgraph", Hosting: sharedmodels.HostingThisComputer}
-	fixture.exportService.export = buildmodels.FrameworkExport{Framework: "langgraph", Exported: true, Directory: "exports/langgraph", Checked: true, BuiltNotRun: true}
+	fixture.compileService.builtNotRun = true
+	fixture.compileService.notRunReason = "langgraph is not installed in exports/langgraph/.venv"
 
 	result, err := fixture.run()
 
@@ -87,12 +88,13 @@ func TestBuildThatWasNotRunApprovesNothingAndSaysHowToAllowTheInstall(t *testing
 func TestBuildAfterTheYesFinishesWithoutPayingAgain(t *testing.T) {
 	fixture := newBuildServiceFixture(t, buildServiceXPostingSpec())
 	fixture.intentService.intent.Target = &sharedmodels.ProductTarget{Framework: "langgraph", Hosting: sharedmodels.HostingThisComputer}
-	fixture.exportService.export = buildmodels.FrameworkExport{Framework: "langgraph", Exported: true, Directory: "exports/langgraph", BuiltNotRun: true}
+	fixture.compileService.builtNotRun = true
+	fixture.compileService.notRunReason = "langgraph is not installed in exports/langgraph/.venv"
 	if _, err := fixture.run(); err == nil {
 		t.Fatalf("expected the first build to stop")
 	}
 	paidRuns := len(fixture.coreAdapter.requests)
-	fixture.exportService.export.BuiltNotRun = false
+	fixture.compileService.builtNotRun = false
 
 	result, err := fixture.run()
 
