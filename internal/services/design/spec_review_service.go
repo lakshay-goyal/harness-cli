@@ -253,12 +253,13 @@ func dropFindingsWithInventedEvidence(findings []designmodels.SpecReviewFinding,
 	searchable := normalizeEvidenceText(string(specJSON))
 	kept := []designmodels.SpecReviewFinding{}
 	for _, finding := range findings {
-		if strings.TrimSpace(finding.Evidence) != "" {
-			evidence := normalizeEvidenceText(finding.Evidence)
-			evidence = strings.TrimPrefix(evidence, "-")
-			if evidence != "" && !strings.Contains(searchable, evidence) {
-				continue
-			}
+		if strings.TrimSpace(finding.Evidence) == "" {
+			continue
+		}
+		evidence := normalizeEvidenceText(finding.Evidence)
+		evidence = strings.TrimPrefix(evidence, "-")
+		if evidence == "" || !strings.Contains(searchable, evidence) {
+			continue
 		}
 		kept = append(kept, finding)
 	}
