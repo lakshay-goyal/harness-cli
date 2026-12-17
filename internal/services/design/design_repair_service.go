@@ -71,7 +71,7 @@ func (service *DesignServiceImpl) RepairSpec(ctx context.Context, request types.
 	if err := guardPatchDoesNotTouchSignedFields(patch); err != nil {
 		return designmodels.SpecRepairOutcome{}, err
 	}
-	candidate, problems, err := service.applyRepairCandidate(oldSpec, patch, intent)
+	candidate, problems, err := service.applyRepairCandidate(oldSpec, patch)
 	if err != nil {
 		return designmodels.SpecRepairOutcome{}, err
 	}
@@ -153,8 +153,9 @@ func guardPatchDoesNotTouchSignedFields(patch designmodels.SpecPatch) error {
 	return nil
 }
 
-// applyRepairCandidate applies the patch to a copy and normalizes schema names.
-func (service *DesignServiceImpl) applyRepairCandidate(oldSpec *designmodels.WorkflowSpec, patch designmodels.SpecPatch, intent *intakemodels.IntentContract) (*designmodels.WorkflowSpec, []string, error) {
+// applyRepairCandidate applies the patch to a copy and normalizes schema names. It keeps the approval fields exactly
+// as patched, without filling defaults, so the signed-promise guard compares the raw change.
+func (service *DesignServiceImpl) applyRepairCandidate(oldSpec *designmodels.WorkflowSpec, patch designmodels.SpecPatch) (*designmodels.WorkflowSpec, []string, error) {
 	patched, err := ApplySpecPatch(oldSpec, patch)
 	if err != nil {
 		return nil, []string{err.Error()}, nil
@@ -163,7 +164,6 @@ func (service *DesignServiceImpl) applyRepairCandidate(oldSpec *designmodels.Wor
 	if len(nameProblems) > 0 {
 		return nil, proposalSpecProblemTexts(nameProblems), nil
 	}
-	applyDefaultApprovalPolicy(normalized, intent)
 	return normalized, nil, nil
 }
 
@@ -195,9 +195,7 @@ func (service *DesignServiceImpl) guardRepairKeepsSignedPromises(oldSpec *design
 	if !sameSchedule(oldSpec, newSpec) {
 		return designerrors.NewErrSpecRepairNeedsNewSignature("schedule", "the schedule is fixed by the signed intent")
 	}
-	oldForCompare := cloneWorkflowSpec(oldSpec)
-	applyDefaultApprovalPolicy(oldForCompare, intent)
-	if !sameApprovals(oldForCompare, newSpec) {
+	if !sameApprovals(oldSpec, newSpec) {
 		return designerrors.NewErrSpecRepairNeedsNewSignature("approval", "the approval rule is fixed by the signed intent")
 	}
 	if err := service.guardRepairSpendingLimit(oldSpec, newSpec, intent); err != nil {

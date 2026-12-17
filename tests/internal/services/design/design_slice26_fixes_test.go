@@ -88,6 +88,45 @@ func TestSlice26RepairSpecCompletesDesignWithRealPhaseService(t *testing.T) {
 	}
 }
 
+// Slice 26 validator: removing human.policy, human or the approval node is refused, never restored by defaults.
+func TestSlice26RepairRefusesApprovalFieldRemoval(t *testing.T) {
+	testCases := []struct {
+		name  string
+		patch string
+	}{
+		{"human.policy removed", `{"changes":[{"op":"remove","node":"approve","field":"human.policy"}]}`},
+		{"human removed", `{"changes":[{"op":"remove","node":"approve","field":"human"}]}`},
+		{"approval node removed", `{"changes":[{"op":"remove_node","node":"approve"}]}`},
+	}
+	for _, testCase := range testCases {
+		t.Run(testCase.name, func(t *testing.T) {
+			harness := newDesignTestHarness(t)
+			oldHash := slice26SaveSpec(t, harness, designTestSpec(t, "a"))
+			_, err := slice26RepairService(harness).RepairSpec(context.Background(), slice26Patch(t, testCase.patch), &slice26PersonPrompter{answers: []string{"yes"}})
+			var needsSignature *designerrors.ErrSpecRepairNeedsNewSignature
+			if !errors.As(err, &needsSignature) || needsSignature.Field != "approval" || harness.specHashAt(t, "spec.yaml") != oldHash || len(harness.phaseService.gates) != 0 {
+				t.Errorf("expected approval refusal with nothing saved, got %v hash %s", err, harness.specHashAt(t, "spec.yaml"))
+			}
+		})
+	}
+}
+
+// Slice 26 validator: the first design call's task card asks for the block plan, not the workflow spec proposal.
+func TestSlice26FirstCallTaskCardReturnsBlockPlan(t *testing.T) {
+	harness := newDesignTestHarness(t)
+	contextPrompt := designContextPrompt(t, harness)
+	if !strings.Contains(contextPrompt, "RETURN: JSON with the design block plan") {
+		t.Errorf("expected the first call's task card to ask for the block plan, got\n%s", contextPrompt[:min(len(contextPrompt), 500)])
+	}
+	if strings.Contains(contextPrompt, "RETURN: JSON with the workflow spec proposal") {
+		t.Errorf("the first call's task card must not ask for the workflow spec proposal")
+	}
+	fillPrompt := harness.coreAdapter.requestsWithKey(designmodels.VariantLetterA)[0].Prompt
+	if !strings.Contains(fillPrompt, "RETURN: JSON with the workflow spec proposal") {
+		t.Errorf("expected the fill call's task card to ask for the workflow spec proposal, got\n%s", fillPrompt[:min(len(fillPrompt), 500)])
+	}
+}
+
 // M01: a hand-edit check with a non-person prompter asks nothing and needs confirmation.
 func TestSlice26HandEditedSpecNonPersonNeedsConfirmation(t *testing.T) {
 	harness := newDesignTestHarness(t)
