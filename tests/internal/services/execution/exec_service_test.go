@@ -139,6 +139,16 @@ func (phase *execFakePhaseService) AddUnknownCostTokens(tokens int) error {
 	return errExecTestNotUsedError
 }
 
+// AddCodexUsage is the same for one Codex call.
+func (phase *execFakePhaseService) AddCodexUsage(tokens int) error {
+	return errExecTestNotUsedError
+}
+
+// CancelPhase is the same as BlockPhase: both stop the phase with a reason.
+func (phase *execFakePhaseService) CancelPhase(phaseToCancel sharedmodels.ProjectPhase, reason string) error {
+	return phase.BlockPhase(phaseToCancel, reason)
+}
+
 // AppendAudit is never used by forge exec.
 func (phase *execFakePhaseService) AppendAudit(entry sharedmodels.AuditEntry) error {
 	return errExecTestNotUsedError

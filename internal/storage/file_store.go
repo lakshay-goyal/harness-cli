@@ -8,7 +8,14 @@
 // the real disk for memory without changing any other code.
 package storage
 
-import "harness_cli/internal/types"
+import (
+	"bytes"
+
+	"harness_cli/internal/types"
+)
+
+// lineBreak ends a line of a text file.
+const lineBreak = '\n'
 
 // AsSecretFileStore returns the store itself when it can write secret files (LocalFileStore, MemoryFileStore).
 // Any other FileStore is wrapped so that WriteSecretFile fails with ErrSecretWritesNotSupported: a secret is never
@@ -29,4 +36,34 @@ type noSecretWritesFileStore struct {
 // WriteSecretFile refuses: the wrapped store cannot keep the file private.
 func (noSecretWritesFileStore) WriteSecretFile(string, []byte) error {
 	return ErrSecretWritesNotSupported
+}
+
+// AsLastLineFileStore returns the store itself when it can read a last line (LocalFileStore, MemoryFileStore).
+// Any other FileStore is wrapped: it reads the whole file and keeps the last line.
+func AsLastLineFileStore(fileStore types.FileStore) types.LastLineFileStore {
+	lastLineFileStore, canReadLastLine := fileStore.(types.LastLineFileStore)
+	if canReadLastLine {
+		return lastLineFileStore
+	}
+	return wholeFileLastLineStore{FileStore: fileStore}
+}
+
+// wholeFileLastLineStore is a FileStore that reads the whole file to find its last line.
+type wholeFileLastLineStore struct {
+	types.FileStore
+}
+
+// ReadLastLine returns the last line of the file.
+func (store wholeFileLastLineStore) ReadLastLine(relativePath string) ([]byte, error) {
+	data, err := store.ReadFile(relativePath)
+	if err != nil {
+		return nil, err
+	}
+	return lastLineOf(data), nil
+}
+
+// lastLineOf returns the text after the last line break. A line break at the very end only ends the last line.
+func lastLineOf(data []byte) []byte {
+	withoutLineEnd := bytes.TrimSuffix(data, []byte{lineBreak})
+	return withoutLineEnd[bytes.LastIndexByte(withoutLineEnd, lineBreak)+1:]
 }

@@ -8,7 +8,9 @@ import (
 	"testing"
 	"time"
 
+	"harness_cli/internal/apperrors/sharederrors"
 	research "harness_cli/internal/services/research"
+	"harness_cli/internal/testutil"
 	"harness_cli/internal/types"
 
 	"harness_cli/internal/models/researchmodels"
@@ -148,5 +150,44 @@ func TestRunFacetsKeepsEveryWorkerEventAndLogsNoDroppedWarning(t *testing.T) {
 	}
 	if count := researchFacetCountLogLines(researchFacetLogLines(t, fixture.logBuffer), "WARN", "facet events dropped"); count != 0 {
 		t.Errorf("expected no dropped-events warning, got %d", count)
+	}
+}
+
+// D91 point 5: losing every progress event stops nothing: all claims are there, and the log has one warning, not six.
+func TestRunFacetsSucceedsWithOneWarningWhenEveryProgressEventIsLost(t *testing.T) {
+	fixture := newResearchFacetTestFixture()
+	fixture.sink.progressError = sharederrors.NewErrSavingEvent(testutil.ErrDiskFull)
+
+	claims, err := fixture.runFacets()
+
+	if err != nil {
+		t.Fatalf("expected research to succeed without progress events, got %v", err)
+	}
+	if len(claims) != 12 {
+		t.Errorf("expected the two claims of each of the six facets, got %d", len(claims))
+	}
+	lines := researchFacetLogLines(t, fixture.logBuffer)
+	if count := researchFacetCountLogLines(lines, "WARN", "some research progress events could not be saved"); count != 1 {
+		t.Errorf("expected exactly one warning about lost progress events, got %d", count)
+	}
+}
+
+// S08-014: a lost event of a worker's agent still stops research: the sink error comes back unchanged and no claim is saved.
+func TestRunFacetsReturnsASinkFailureUnchangedAndSavesNoClaims(t *testing.T) {
+	fixture := newResearchFacetTestFixture()
+	sinkError := sharederrors.NewErrSavingEvent(testutil.ErrDiskFull)
+	fixture.sink.failOnCall = 2
+	fixture.sink.failError = sinkError
+	for _, facet := range researchFacetTestOrder() {
+		fixture.core.answers[facet] = facetFakeAnswer{structuredOutput: researchFacetValidOutput(facet, 1), eventCount: 2}
+	}
+
+	_, err := fixture.runFacets()
+
+	if !errors.Is(err, sinkError) || err.Error() != sinkError.Error() {
+		t.Fatalf("expected the sink error unchanged, got %v", err)
+	}
+	if researchFacetFileExists(t, fixture.memoryStore, researchFacetClaimsPath) {
+		t.Error("expected no claims after a sink failure")
 	}
 }

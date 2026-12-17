@@ -158,6 +158,9 @@ type SessionUsage struct {
 	// UnknownCostTokens are the tokens of calls whose cost OpenRouter did not send.
 	UnknownCostTokens int
 	HasUnknownCost    bool // OpenRouter sent no cost for some call, even when it sent no tokens either
+	// CodexCalls and CodexTokens count the Codex calls of the phases the session ran. They have no price.
+	CodexCalls  int
+	CodexTokens int
 }
 
 // ToolCall is one tool call the agent makes, as the observer sees it.
@@ -222,6 +225,10 @@ type AgentDependencies struct {
 	ConfigService ProjectConfigService
 	// ModelPrices refreshes the price list before the first turn when it is old; nil refreshes nothing.
 	ModelPrices ModelPriceService
+	// EventSink gets one waiting_for_user event when a question is shown and one when it is answered; nil sends none.
+	EventSink EventSink
+	// EventRunID returns the run id of those events. It is needed with EventSink.
+	EventRunID func() string
 }
 
 // TurnRecord collects what one turn did, for its episode.

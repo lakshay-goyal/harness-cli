@@ -17,6 +17,7 @@ import (
 	"harness_cli/internal/adapters/judgeadapters"
 	"harness_cli/internal/apperrors/sharederrors"
 	"harness_cli/internal/apperrors/verifyerrors"
+	"harness_cli/internal/testutil"
 	"harness_cli/internal/types"
 )
 
@@ -63,7 +64,7 @@ func TestJudgesRejectInvalidRequests(t *testing.T) {
 			core := &codexJudgeFakeCoreAdapter{Result: codexJudgeCompletedResult(`{"score":1}`)}
 			judges := map[string]types.JudgeAdapter{
 				"codex": judgeadapters.NewCodexJudgeAdapter("codex", runner),
-				"core":  judgeadapters.NewCoreJudgeAdapter(core, codexJudgeProfile()),
+				"core":  judgeadapters.NewCoreJudgeAdapter(core, codexJudgeProfile(), &testutil.RecordingEventSink{}),
 			}
 
 			for judgeName, judge := range judges {

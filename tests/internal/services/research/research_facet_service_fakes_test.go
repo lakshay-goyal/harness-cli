@@ -257,6 +257,16 @@ func (phase *fakeResearchPhaseService) AddBuildCost(float64, bool) error {
 func (phase *fakeResearchPhaseService) AddUnknownCostTokens(int) error {
 	return errors.New("research facets never add unknown cost tokens (D04)")
 }
+
+// AddCodexUsage is the same for one Codex call.
+func (phase *fakeResearchPhaseService) AddCodexUsage(int) error {
+	return errors.New("research facets never add codex usage (D04)")
+}
+
+// CancelPhase is the same as BlockPhase: both stop the phase with a reason.
+func (phase *fakeResearchPhaseService) CancelPhase(phaseToCancel sharedmodels.ProjectPhase, reason string) error {
+	return phase.BlockPhase(phaseToCancel, reason)
+}
 func (phase *fakeResearchPhaseService) AppendAudit(sharedmodels.AuditEntry) error {
 	return errors.New("research facets never append audit entries")
 }
@@ -337,12 +347,14 @@ func (profiles *fakeResearcherProfileService) GetToolCatalog() (*sharedmodels.To
 }
 
 // recordingFacetSink keeps every forwarded event. When failOnCall > 0 that call (1-based) returns failError
-// and saves a snapshot of facets.json, to prove the progress was saved before forwarding.
+// and saves a snapshot of facets.json. A progress event is kept but not counted for failOnCall: parallel workers send
+// them in any order, and losing one never stops research (D91 point 5).
 type recordingFacetSink struct {
 	mutex                   sync.Mutex // research workers emit from several goroutines since feature 012
 	events                  []types.Event
 	failOnCall              int
 	failError               error
+	progressError           error // when set, every progress event fails with it
 	calls                   int
 	progressStore           types.FileStore
 	progressAtFailure       *researchmodels.FacetProgress
@@ -353,12 +365,24 @@ type recordingFacetSink struct {
 func (sink *recordingFacetSink) Emit(event types.Event) error {
 	sink.mutex.Lock()
 	defer sink.mutex.Unlock()
+	if event.Type == eventadapters.EventTypeProgress {
+		return sink.keepProgressEvent(event)
+	}
 	sink.calls++
 	if sink.failOnCall > 0 && sink.calls == sink.failOnCall {
 		if sink.progressStore != nil {
 			sink.progressAtFailure, sink.progressAtFailureReadIn = researchFacetReadProgress(sink.progressStore)
 		}
 		return sink.failError
+	}
+	sink.events = append(sink.events, event)
+	return nil
+}
+
+// keepProgressEvent keeps a progress event, or fails when progressError is set. The caller holds the mutex.
+func (sink *recordingFacetSink) keepProgressEvent(event types.Event) error {
+	if sink.progressError != nil {
+		return sink.progressError
 	}
 	sink.events = append(sink.events, event)
 	return nil

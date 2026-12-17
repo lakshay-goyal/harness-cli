@@ -9,6 +9,7 @@ import (
 
 	"harness_cli/internal/adapters/eventadapters"
 	"harness_cli/internal/apperrors/sharederrors"
+	"harness_cli/internal/storage"
 	"harness_cli/internal/types"
 )
 
@@ -18,13 +19,20 @@ const eventLogFileName = "events.jsonl"
 // eventLogLineSeparator ends every line of events.jsonl.
 const eventLogLineSeparator = "\n"
 
+// numberedEventLine is the line of an event that has a number. Its own ElapsedMS takes the place of the event's, so the
+// first event of a run says "elapsed_ms":0 instead of leaving the field out.
+type numberedEventLine struct {
+	types.Event
+	ElapsedMS int64 `json:"elapsed_ms"`
+}
+
 type eventRepository struct {
-	fileStore types.FileStore
+	fileStore types.LastLineFileStore
 }
 
 // NewEventRepository creates an EventRepository on top of any FileStore.
 func NewEventRepository(fileStore types.FileStore) types.EventRepository {
-	return &eventRepository{fileStore: fileStore}
+	return &eventRepository{fileStore: storage.AsLastLineFileStore(fileStore)}
 }
 
 // AppendEvent writes the event as one line ending in "\n".
@@ -34,7 +42,11 @@ func (repository *eventRepository) AppendEvent(event types.Event) error {
 	// Keep "<", ">" and "&" as written, so the log reads like the text the agent saw.
 	encoder.SetEscapeHTML(false)
 	// Encode writes compact JSON followed by one "\n".
-	if err := encoder.Encode(event); err != nil {
+	var eventLine any = event
+	if event.Seq > 0 {
+		eventLine = numberedEventLine{Event: event, ElapsedMS: event.ElapsedMS}
+	}
+	if err := encoder.Encode(eventLine); err != nil {
 		return err
 	}
 	return repository.fileStore.AppendFile(eventLogFileName, line.Bytes())
@@ -67,6 +79,32 @@ func (repository *eventRepository) ListEvents() ([]types.Event, error) {
 	return events, nil
 }
 
+// FindLastSequence returns the highest seq of the log. The last line has it, because seq only rises.
+func (repository *eventRepository) FindLastSequence() (int64, error) {
+	lastLine, err := repository.fileStore.ReadLastLine(eventLogFileName)
+	if errors.Is(err, fs.ErrNotExist) {
+		return 0, nil
+	}
+	if err != nil {
+		return 0, err
+	}
+	var lastEvent types.Event
+	if err := json.Unmarshal(lastLine, &lastEvent); err == nil && lastEvent.Seq > 0 {
+		return lastEvent.Seq, nil
+	}
+
+	// An older Forge wrote the last line without a seq, so look through the whole log once.
+	events, err := repository.ListEvents()
+	if err != nil {
+		return 0, err
+	}
+	highestSequence := int64(0)
+	for _, event := range events {
+		highestSequence = max(highestSequence, event.Seq)
+	}
+	return highestSequence, nil
+}
+
 // decodeEventLine turns one line into an event, or ErrEventLogCorrupt naming the 1-based line number.
 func decodeEventLine(lineNumber int, line string) (types.Event, error) {
 	if strings.TrimSpace(line) == "" {
@@ -83,8 +121,8 @@ func decodeEventLine(lineNumber int, line string) (types.Event, error) {
 	if err := json.Unmarshal([]byte(line), &event); err != nil {
 		return types.Event{}, sharederrors.NewErrEventLogCorrupt(lineNumber, "not a valid event", err)
 	}
-	if event.SchemaVersion != eventadapters.CurrentEventSchemaVersion {
-		return types.Event{}, sharederrors.NewErrEventLogCorrupt(lineNumber, "schema_version must be 1", nil)
+	if !eventadapters.IsKnownEventSchemaVersion(event.SchemaVersion) {
+		return types.Event{}, sharederrors.NewErrEventLogCorrupt(lineNumber, "schema_version must be 1 or 2", nil)
 	}
 	return markOldRunCostAsLegacy(event), nil
 }

@@ -1,6 +1,9 @@
 package sharedmappers
 
-import "fmt"
+import (
+	"fmt"
+	"strconv"
+)
 
 // EstimateSuffix marks a cost that comes from a price list.
 const EstimateSuffix = " (estimate)"
@@ -58,4 +61,28 @@ func UnknownCostText(unknownCostTokens int) string {
 // LegacyCostText writes a cost an older Forge recorded. It belongs on its own line, never in a sum with new costs.
 func LegacyCostText(legacyCostUSD float64) string {
 	return DollarText(legacyCostUSD) + " (recorded by an older Forge with Claude prices; not exact, not in the total)"
+}
+
+// CodexUsageText writes the calls of the Codex judge on a line of their own, "Codex: 14 calls, 230,000 tokens, no price".
+// It is "" without a call.
+func CodexUsageText(calls int, tokens int) string {
+	if calls <= 0 {
+		return ""
+	}
+	callWord := "calls"
+	if calls == 1 {
+		callWord = "call"
+	}
+	return fmt.Sprintf("Codex: %d %s, %s tokens, no price", calls, callWord, withThousandsSeparators(tokens))
+}
+
+// withThousandsSeparators writes 230000 as "230,000".
+func withThousandsSeparators(number int) string {
+	digits := strconv.Itoa(number)
+	text := ""
+	for len(digits) > 3 {
+		text = "," + digits[len(digits)-3:] + text
+		digits = digits[:len(digits)-3]
+	}
+	return digits + text
 }

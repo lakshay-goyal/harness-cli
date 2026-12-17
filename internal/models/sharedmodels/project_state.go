@@ -94,6 +94,10 @@ type ProjectState struct {
 	// UnknownCostRuns counts the runs whose cost is unknown, also those without a counted token. A pipeline phase
 	// compares it before and after the phase. Absent in a state saved by an older Forge (0).
 	UnknownCostRuns int `json:"unknown_cost_runs,omitempty"`
+	// CodexCalls and CodexTokens count the calls of the Codex judge. They have no price, so they are in no cost and
+	// do not make the build cost unknown. Absent in a state saved by an older Forge (0).
+	CodexCalls  int `json:"codex_calls,omitempty"`
+	CodexTokens int `json:"codex_tokens,omitempty"`
 	CostQuality
 	CreatedAt time.Time `json:"created_at"`
 	UpdatedAt time.Time `json:"updated_at"`

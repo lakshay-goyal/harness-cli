@@ -901,70 +901,6 @@ func TestRunFacetsPicksTheErrorInTheStatedOrder(t *testing.T) {
 	})
 }
 
-// T20
-func TestRunFacetsForwardsBufferedEventsInFacetOrder(t *testing.T) {
-	t.Run("events reach the sink in facet order with the cap", func(t *testing.T) {
-		fixture := newResearchFacetTestFixture()
-		for _, facet := range researchFacetTestOrder() {
-			fixture.core.answers[facet] = facetFakeAnswer{structuredOutput: researchFacetValidOutput(facet, 1), eventCount: 3}
-		}
-		fixture.core.answers[researchmodels.ClaimFacetLegal] = facetFakeAnswer{structuredOutput: researchFacetValidOutput(researchmodels.ClaimFacetLegal, 1), eventCount: 2500}
-
-		_, err := fixture.runFacets()
-
-		if err != nil {
-			t.Fatalf("expected no error, got %v", err)
-		}
-		eventsPerFacet := map[string]int{}
-		lastFacetIndex := 0
-		for _, event := range fixture.sink.events {
-			facet := researchFacetEventFacet(t, event)
-			facetIndex := researchFacetTestIndex(facet)
-			if facetIndex < lastFacetIndex {
-				t.Fatalf("event of %s arrived after a later facet's events", facet)
-			}
-			lastFacetIndex = facetIndex
-			eventsPerFacet[facet]++
-		}
-		for _, facet := range researchFacetTestOrder() {
-			expectedCount := 3
-			if facet == researchmodels.ClaimFacetLegal {
-				expectedCount = 2000
-			}
-			if eventsPerFacet[facet] != expectedCount {
-				t.Errorf("expected %d events of %s, got %d", expectedCount, facet, eventsPerFacet[facet])
-			}
-		}
-		researchFacetRequireDroppedWarning(t, fixture.logBuffer)
-	})
-
-	t.Run("a sink failure is returned unchanged after facets.json is saved", func(t *testing.T) {
-		fixture := newResearchFacetTestFixture()
-		sinkError := sharederrors.NewErrSavingEvent(testutil.ErrDiskFull)
-		fixture.sink.failOnCall = 2
-		fixture.sink.failError = sinkError
-		fixture.sink.progressStore = fixture.memoryStore
-		for _, facet := range researchFacetTestOrder() {
-			fixture.core.answers[facet] = facetFakeAnswer{structuredOutput: researchFacetValidOutput(facet, 1), eventCount: 2}
-		}
-
-		_, err := fixture.runFacets()
-
-		if !errors.Is(err, sinkError) || err.Error() != sinkError.Error() {
-			t.Fatalf("expected the sink error unchanged, got %v", err)
-		}
-		if fixture.sink.progressAtFailureReadIn != nil || fixture.sink.progressAtFailure == nil {
-			t.Fatalf("expected facets.json to exist while forwarding, got %v", fixture.sink.progressAtFailureReadIn)
-		}
-		for _, facet := range researchFacetTestOrder() {
-			researchFacetRequireStatus(t, fixture.sink.progressAtFailure, facet, researchmodels.FacetStatusStaged)
-		}
-		if researchFacetFileExists(t, fixture.memoryStore, researchFacetClaimsPath) {
-			t.Error("expected no claims after a sink failure")
-		}
-	})
-}
-
 // researchFacetEventFacet reads the facet name the fake core put at the start of the event text.
 func researchFacetEventFacet(t *testing.T, event types.Event) string {
 	t.Helper()
@@ -974,24 +910,6 @@ func researchFacetEventFacet(t *testing.T, event types.Event) string {
 	}
 	facet, _, _ := strings.Cut(data.Text, " ")
 	return facet
-}
-
-// researchFacetRequireDroppedWarning fails unless exactly one Warn "facet events dropped" names legal and 500.
-func researchFacetRequireDroppedWarning(t *testing.T, logBuffer *bytes.Buffer) {
-	t.Helper()
-	lines := researchFacetLogLines(t, logBuffer)
-	if count := researchFacetCountLogLines(lines, "WARN", "facet events dropped"); count != 1 {
-		t.Fatalf("expected one Warn \"facet events dropped\", got %d", count)
-	}
-	for _, line := range lines {
-		if line["msg"] != "facet events dropped" {
-			continue
-		}
-		text := requireMarshalJSON(t, line)
-		if !strings.Contains(string(text), "500") || !strings.Contains(string(text), researchmodels.ClaimFacetLegal) {
-			t.Errorf("expected the warning to name legal and 500 dropped events, got %s", text)
-		}
-	}
 }
 
 // T21

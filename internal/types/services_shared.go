@@ -26,7 +26,8 @@ type ObservedEventLogService interface {
 }
 
 // PhaseService moves the project through its phases. It is used by one goroutine at a time (D23):
-// each method loads, changes and saves state.json, so callers never call it from RunBounded workers.
+// each method loads, changes and saves state.json, so callers never call it from RunBounded workers. The event log
+// calls it under its own lock, while the goroutine that started the workers waits for them.
 type PhaseService interface {
 	// CurrentState returns the saved project state, upgraded to the current version.
 	CurrentState() (*sharedmodels.ProjectState, error)
@@ -38,10 +39,15 @@ type PhaseService interface {
 	CompletePhase(phase sharedmodels.ProjectPhase) error
 	// BlockPhase stops a running phase with a reason.
 	BlockPhase(phase sharedmodels.ProjectPhase, reason string) error
+	// CancelPhase stops a running phase like BlockPhase, because the user cancelled it. The events then say cancelled
+	// instead of failed, without reading the reason.
+	CancelPhase(phase sharedmodels.ProjectPhase, reason string) error
 	// AddBuildCost adds an amount in US dollars to the project's build cost. isEstimate marks a list price.
 	AddBuildCost(costUSD float64, isEstimate bool) error
 	// AddUnknownCostTokens adds the tokens (0 or more) of a run whose cost is unknown, so status shows them instead of $0.
 	AddUnknownCostTokens(tokens int) error
+	// AddCodexUsage counts one Codex call and its tokens (0 or more). Codex has no price, so no cost changes.
+	AddCodexUsage(tokens int) error
 	// AppendAudit adds one entry to .forge/audit.jsonl.
 	AppendAudit(entry sharedmodels.AuditEntry) error
 	// ListAudit returns every audit entry, oldest first.
@@ -98,13 +104,21 @@ type ToolGateService interface {
 }
 
 // EventLogService is the EventSink every run writes to. It logs events, keeps session records and adds build cost.
-// It is used by one goroutine at a time; callers that fan out buffer events per worker and forward them afterwards.
+// It is the only writer of events.jsonl: it gives every event its number, phase and elapsed time. Workers may emit in
+// parallel.
 type EventLogService interface {
 	EventSink
+	EventAppender
 	// ListEvents returns the events of one run in file order (every event when runID is blank).
 	ListEvents(runID string) ([]Event, error)
 	// FindSession returns the saved record of one agent session.
 	FindSession(sessionID string) (*SessionRecord, error)
+}
+
+// EventAppender stores an event of a run that another program recorded. It counts no session and no cost.
+type EventAppender interface {
+	// AppendEvent gives the event its number and writes it as one line.
+	AppendEvent(event Event) error
 }
 
 // CostService prices model usage and projects a workflow's monthly run cost. It does no I/O and no logging.
@@ -195,6 +209,8 @@ type BuildCostRecorder interface {
 	AddBuildCost(costUSD float64, isEstimate bool) error
 	// AddUnknownCostTokens records the tokens of a run whose price is unknown.
 	AddUnknownCostTokens(tokens int) error
+	// AddCodexUsage counts one Codex call and its tokens.
+	AddCodexUsage(tokens int) error
 }
 
 // EventRedactor removes secrets from event text. S13 supplies the real one through wiring.

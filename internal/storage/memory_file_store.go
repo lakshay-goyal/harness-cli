@@ -63,6 +63,18 @@ func (store *MemoryFileStore) FileExists(relativePath string) (bool, error) {
 	return found, nil
 }
 
+// ReadLastLine returns a copy of the last line, or fs.ErrNotExist.
+func (store *MemoryFileStore) ReadLastLine(relativePath string) ([]byte, error) {
+	store.mutex.Lock()
+	defer store.mutex.Unlock()
+
+	data, found := store.files[cleanPath(relativePath)]
+	if !found {
+		return nil, fs.ErrNotExist
+	}
+	return append([]byte(nil), lastLineOf(data)...), nil
+}
+
 // AppendFile adds a copy of data to the end of the file, creating the file when missing.
 func (store *MemoryFileStore) AppendFile(relativePath string, data []byte) error {
 	store.mutex.Lock()

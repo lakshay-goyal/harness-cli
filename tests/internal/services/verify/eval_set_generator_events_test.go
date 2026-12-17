@@ -13,7 +13,7 @@ import (
 	"harness_cli/internal/testutil"
 )
 
-// Needs verify.NewEvalSetGeneratorWithSink and ModelCallData (feature 012, slice 2).
+// Needs verify.NewEvalSetGenerator and ModelCallData (feature 012, slice 2).
 
 // evalGeneratorModelCalls decodes the model_call events of a sink and counts the events of other types.
 func evalGeneratorModelCalls(t *testing.T, sink *testutil.RecordingEventSink) ([]types.ModelCallData, int) {
@@ -40,7 +40,7 @@ func TestGenerateEvalSetWithASinkKeepsTheRunEventsAndReportsOneModelCall(t *test
 	request := evalGeneratorRequest(t, "draft")
 	core := &evalGeneratorFakeCore{result: evalGeneratorCompleted(t, []map[string]any{evalGeneratorRowCase("r1", "C15")})}
 	sink := &testutil.RecordingEventSink{}
-	generator := verify.NewEvalSetGeneratorWithSink(core, testutil.DiscardLogger(), sink, testutil.FixedClock())
+	generator := verify.NewEvalSetGenerator(core, testutil.DiscardLogger(), sink, testutil.FixedClock())
 
 	_, err := generator.GenerateEvalSet(context.Background(), request)
 
@@ -61,7 +61,7 @@ func TestGenerateEvalSetThatFailsStillReportsOneModelCall(t *testing.T) {
 	request := evalGeneratorRequest(t, "draft")
 	core := &evalGeneratorFakeCore{err: errors.New("the core is down")}
 	sink := &testutil.RecordingEventSink{}
-	generator := verify.NewEvalSetGeneratorWithSink(core, testutil.DiscardLogger(), sink, testutil.FixedClock())
+	generator := verify.NewEvalSetGenerator(core, testutil.DiscardLogger(), sink, testutil.FixedClock())
 
 	_, err := generator.GenerateEvalSet(context.Background(), request)
 

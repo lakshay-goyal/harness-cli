@@ -7,6 +7,7 @@ import (
 	"io/fs"
 	"log/slog"
 	"strings"
+	"sync"
 	"time"
 
 	"harness_cli/internal/adapters/coreadapters"
@@ -44,6 +45,13 @@ type eventLogService struct {
 	redactor          types.EventRedactor
 	logger            *slog.Logger
 	currentTime       func() time.Time
+
+	// emitMutex lets one Emit or AppendEvent run at a time, because research workers emit in parallel (ADR 0005). It guards the
+	// three fields below, the order of the lines in the file, and the session and cost records.
+	emitMutex    sync.Mutex
+	lastSequence int64                // the seq of the event written last
+	currentPhase string               // the phase that runs now, "" between phases
+	runStartedAt map[string]time.Time // run id to the time of the run's first event
 }
 
 // NewEventLogService builds the service. Every dependency is passed in, so tests can use memory stores and a fixed clock.
@@ -62,11 +70,12 @@ func NewEventLogService(
 		redactor:          redactor,
 		logger:            logger,
 		currentTime:       currentTime,
+		runStartedAt:      map[string]time.Time{},
 	}
 }
 
 // Emit stores one event in events.jsonl. For a run_finished event it also saves the session
-// record and adds the run's new cost to the build cost, in that order.
+// record and adds the run's new cost to the build cost, in that order. Many goroutines may call it at once.
 func (service *eventLogService) Emit(event types.Event) error {
 	// 1. Check the event, and the run_finished payload, before anything is written.
 	if err := service.guardEventIsValid(event); err != nil {
@@ -77,24 +86,111 @@ func (service *eventLogService) Emit(event types.Event) error {
 		return err
 	}
 
-	// 2. Prepare what is stored: redacted, capped data, the time and the schema version.
+	// 2. From here on one event at a time, so the numbers rise in the order of the lines.
+	service.emitMutex.Lock()
+	defer service.emitMutex.Unlock()
+
+	// 3. Store it as one line. The log is the record of what happened, so it is written first.
+	if err := service.storeEvent(event); err != nil {
+		return err
+	}
+
+	// 4. A finished run has a session record and a cost. A Codex call has no cost, so its calls and tokens are counted.
+	switch event.Type {
+	case eventadapters.EventTypeRunFinished:
+		return service.recordFinishedRun(event.RunID, finishedRun)
+	case eventadapters.EventTypeModelCall:
+		return service.recordCodexUsage(event)
+	default:
+		return nil
+	}
+}
+
+// AppendEvent stores one event of a run that another program already recorded, such as an agent eval in its sandbox.
+// It gets a number like every event, but no session record and no build cost.
+func (service *eventLogService) AppendEvent(event types.Event) error {
+	if err := service.guardEventIsValid(event); err != nil {
+		return err
+	}
+	service.emitMutex.Lock()
+	defer service.emitMutex.Unlock()
+	return service.storeEvent(event)
+}
+
+// storeEvent adds the version, the times, the phase and the number, redacts and caps the data, and appends the line.
+// The caller holds emitMutex.
+func (service *eventLogService) storeEvent(event types.Event) error {
+	phase := service.phaseOfEvent(event)
 	event.Data = service.prepareEventData(event.Data)
+	event.SchemaVersion = eventadapters.CurrentEventSchemaVersion
 	if event.At.IsZero() {
 		event.At = service.currentTime()
 	}
-	event.SchemaVersion = eventadapters.CurrentEventSchemaVersion
+	event.ElapsedMS = service.elapsedSinceRunStart(event)
+	event.Phase = phase
+	event.Seq = service.nextSequence()
 
-	// 3. Append the event as one line. The log is the record of what happened, so it is written first.
 	if err := service.eventRepository.AppendEvent(event); err != nil {
 		service.logger.Error("appending an event failed", "run_id", event.RunID, "type", event.Type, "error", err)
 		return sharederrors.NewErrSavingEvent(err)
 	}
+	service.lastSequence = event.Seq
+	return nil
+}
 
-	// 4. Only a finished run has a session record and a cost.
-	if event.Type != eventadapters.EventTypeRunFinished {
-		return nil
+// nextSequence returns the number of the next event. The log is asked every time, because another Forge process may
+// have written to it. When it cannot be read, the numbers go on from the last event of this process.
+func (service *eventLogService) nextSequence() int64 {
+	savedSequence, err := service.eventRepository.FindLastSequence()
+	if err != nil {
+		service.logger.Warn("could not read the number of the last event", "error", err)
 	}
-	return service.recordFinishedRun(event.RunID, finishedRun)
+	return max(savedSequence, service.lastSequence) + 1
+}
+
+// phaseOfEvent returns the phase an event belongs to. A phase_started or phase_finished event also changes which
+// phase is running for the events after it.
+func (service *eventLogService) phaseOfEvent(event types.Event) string {
+	isStart := event.Type == eventadapters.EventTypePhaseStarted
+	isEnd := event.Type == eventadapters.EventTypePhaseFinished
+	if !isStart && !isEnd {
+		return service.currentPhase
+	}
+	var phaseData types.PhaseStartedData // both events name their phase in the same field
+	if err := json.Unmarshal(event.Data, &phaseData); err != nil {
+		service.logger.Warn("a phase event does not name its phase", "type", event.Type, "error", err)
+		return service.currentPhase
+	}
+	service.currentPhase = phaseData.Phase
+	if isEnd {
+		service.currentPhase = ""
+	}
+	return phaseData.Phase
+}
+
+// elapsedSinceRunStart returns the milliseconds since the first event of the event's run; the first event gets 0.
+func (service *eventLogService) elapsedSinceRunStart(event types.Event) int64 {
+	startedAt, hasStarted := service.runStartedAt[event.RunID]
+	if !hasStarted {
+		service.runStartedAt[event.RunID] = event.At
+		return 0
+	}
+	// Two workers can hand in their events in another order than they stamped them, so never go below 0.
+	return max(0, event.At.Sub(startedAt).Milliseconds())
+}
+
+// recordCodexUsage adds a Codex call to the project. Any other model call was already counted by its run_finished event.
+func (service *eventLogService) recordCodexUsage(event types.Event) error {
+	var modelCall types.ModelCallData
+	if err := json.Unmarshal(event.Data, &modelCall); err != nil || modelCall.Provider != eventadapters.ModelProviderCodex {
+		return nil //nolint:nilerr // data the redactor replaced by a marker names no provider, so there is nothing to count
+	}
+	tokens := modelCall.InputTokens + modelCall.OutputTokens
+	if err := service.buildCostRecorder.AddCodexUsage(tokens); err != nil {
+		service.logger.Error("counting a Codex call failed", "tokens", tokens, "error", err)
+		return sharederrors.NewErrRecordingBuildCost(err)
+	}
+	return nil
 }
 
 // recordFinishedRun saves the session record of a finished run and adds the run's new cost to the build cost.

@@ -7,8 +7,11 @@ import (
 	"harness_cli/internal/types"
 )
 
-// CurrentEventSchemaVersion is the version of one line of events.jsonl.
-const CurrentEventSchemaVersion = 1
+// CurrentEventSchemaVersion is the version of one line of events.jsonl. Version 2 added seq, phase and elapsed_ms.
+const CurrentEventSchemaVersion = 2
+
+// oldestEventSchemaVersion is the oldest version Forge still reads.
+const oldestEventSchemaVersion = 1
 
 // The event types. No other value is valid.
 const (
@@ -26,6 +29,44 @@ const (
 	EventTypeOutcomeCheck  = "outcome_check" // a final-state check of one agent eval run (S54 §4.4, S41 R05)
 	// EventTypeAblationApplied marks a forge exec run that switched off one part of Forge (S75 R11).
 	EventTypeAblationApplied = "ablation_applied"
+	EventTypePhaseStarted    = "phase_started"
+	EventTypePhaseFinished   = "phase_finished"
+	EventTypeProgress        = "progress"
+	EventTypeModelCall       = "model_call"
+	EventTypeRepair          = "repair"
+	EventTypeWaitingForUser  = "waiting_for_user"
+	// Nothing writes the next two types yet: the framework checks and the tool limits come later in feature 012.
+	EventTypeFrameworkCheck = "framework_check"
+	EventTypeToolLimit      = "tool_limit"
+)
+
+// The results of a phase_finished event.
+const (
+	PhaseResultPassed    = "passed"
+	PhaseResultFailed    = "failed"
+	PhaseResultCancelled = "cancelled"
+)
+
+// The providers of a model_call event.
+const (
+	ModelProviderCodex       = "codex"       // the Codex command; it has a subscription, so its calls have no price
+	ModelProviderCore        = "core"        // the agent core Forge uses for everything else
+	ModelProviderScripted    = "scripted"    // the fixed answers of the tests
+	ModelProviderUnavailable = "unavailable" // the judge settings are wrong, so every call fails
+)
+
+// The results of a model_call event.
+const (
+	ModelCallResultOK    = "ok"
+	ModelCallResultError = "error"
+)
+
+// The states and results of a waiting_for_user event.
+const (
+	WaitingStateStarted = "started"
+	WaitingStateEnded   = "ended"
+	WaitResultAnswered  = "answered"
+	WaitResultCancelled = "cancelled"
 )
 
 // EventTypes lists every valid event type in a fixed order (used by checks and tests).
@@ -43,6 +84,19 @@ var EventTypes = []string{
 	EventTypeAnswer,
 	EventTypeOutcomeCheck,
 	EventTypeAblationApplied,
+	EventTypePhaseStarted,
+	EventTypePhaseFinished,
+	EventTypeProgress,
+	EventTypeModelCall,
+	EventTypeRepair,
+	EventTypeWaitingForUser,
+	EventTypeFrameworkCheck,
+	EventTypeToolLimit,
+}
+
+// IsKnownEventSchemaVersion reports whether Forge can read an event of this version.
+func IsKnownEventSchemaVersion(version int) bool {
+	return version >= oldestEventSchemaVersion && version <= CurrentEventSchemaVersion
 }
 
 // IsJSONObject reports whether data is exactly one valid JSON object, such as {"text":"hi"}.
