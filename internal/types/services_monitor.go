@@ -341,6 +341,23 @@ type SimulationView struct {
 	RunID, Window string
 	Ledger        []string
 	Failures      []string
+	Proof         *ProofSheetView
+}
+
+// ProofSheetView is the S06 proof sheet shown in the report.
+type ProofSheetView struct {
+	Header         string
+	Product        string
+	Framework      string
+	FrameworkSteps int
+	Rows           []ProofRowView
+	Notes          []string
+}
+
+// ProofRowView is one proof sheet row shown in the report.
+type ProofRowView struct {
+	ID, Label, Status, StatusText, Detail string
+	Passed                                bool
 }
 
 // CriterionRowView is one L4 criterion row in a layer section.

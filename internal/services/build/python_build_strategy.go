@@ -63,17 +63,19 @@ func (strategy *pythonBuildStrategy) Build(ctx context.Context, publicRun *types
 		return result, err
 	}
 	// 3. Run the whole workflow once with sample data before the builder writes any body (S06 part 3).
-	if err := service.runWholeWorkflowSample(ctx, run, framework, "preflight", true); err != nil {
+	if err := service.runWholeWorkflowSample(ctx, run, framework, "preflight", allNodeIDs(run.spec)); err != nil {
 		return result, err
 	}
-	// 4. The builder writes every remaining part directly in Python, and each part is tested at once.
-	if err := service.buildEveryPythonNode(ctx, run, &result, framework, writer); err != nil {
+	// 4. The builder writes every remaining part directly in Python, and each part is tested at once. After each
+	//    finished step the whole workflow runs again with that step real and the remaining steps stubbed.
+	finished := map[string]bool{}
+	if err := service.buildEveryPythonNode(ctx, run, &result, framework, writer, func(node designmodels.SpecNode) error {
+		finished[node.ID] = true
+		return service.runWholeWorkflowSample(ctx, run, framework, "after-"+node.ID, stubNodesNotFinished(run.spec, finished))
+	}); err != nil {
 		return result, err
 	}
-	// 5. Run the whole workflow again with the real parts in place, then compile again for the load check.
-	if err := service.runWholeWorkflowSample(ctx, run, framework, "after-build", false); err != nil {
-		return result, err
-	}
+	// 5. Compile again for the load check.
 	compileResult, err = service.compileService.Compile(ctx, framework, buildCompileDefaultFolder)
 	if err != nil {
 		return result, buildCancelledWhenContextEnded(ctx, err)
@@ -109,19 +111,24 @@ func (service *buildService) preparePythonBuild(ctx context.Context, run *buildR
 	return writer, pythonProgram, nil
 }
 
-// buildEveryPythonNode builds and tests each body node in spec order and stops at the first failure.
-func (service *buildService) buildEveryPythonNode(ctx context.Context, run *buildRun, result *buildmodels.BuildResult, framework string, writer *pythonBodyWriter) error {
+// buildEveryPythonNode builds and tests each body node in spec order and stops at the first failure. afterNode runs
+// after each finished step.
+func (service *buildService) buildEveryPythonNode(ctx context.Context, run *buildRun, result *buildmodels.BuildResult, framework string, writer *pythonBodyWriter, afterNode func(designmodels.SpecNode) error) error {
 	for index, node := range run.spec.Nodes {
 		if ctx.Err() != nil {
 			return builderrors.NewErrBuildCancelled(ctx.Err())
 		}
 		if !definitions.NodeKindHasBody(node.Kind) {
 			result.Nodes[index].Action = buildmodels.NodeBuildTemplated
-			continue
-		}
-		if err := service.buildOnePythonNode(ctx, run, writer, framework, node, &result.Nodes[index]); err != nil {
+		} else if err := service.buildOnePythonNode(ctx, run, writer, framework, node, &result.Nodes[index]); err != nil {
 			result.FailedNodeID = node.ID
 			return err
+		}
+		if afterNode != nil {
+			if sampleError := afterNode(node); sampleError != nil {
+				result.FailedNodeID = node.ID
+				return sampleError
+			}
 		}
 		service.emitBuildProgress(index+1, len(run.spec.Nodes))
 	}

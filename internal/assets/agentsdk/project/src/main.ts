@@ -2,6 +2,7 @@
 //   --check                                              load every module and print the check line
 //   --run-once [--run-id <id>]                           run the agent once
 //   --eval-case <file> --run-id <id> --fixtures <dir>    run it once on an eval case, in a sandbox (Forge's eval runner)
+//   --proof <case>                                       answer one shared proof case (slice 22 wires the real runner)
 import { existsSync, readFileSync } from "node:fs";
 import { join, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
@@ -18,7 +19,7 @@ import type { RunAgentOptions } from "./forge/run_agent.ts";
 import { loadAgentSdk, pointSdkAtOpenRouter, readSavedOpenRouterApiKey } from "./forge/sdk_loader.ts";
 
 // usageText is printed on stderr for any other arguments.
-const usageText = "usage: node src/main.ts --check | --run-once [--run-id <id>] | --eval-case <file> --run-id <id> --fixtures <dir>";
+const usageText = "usage: node src/main.ts --check | --run-once [--run-id <id>] | --eval-case <file> --run-id <id> --fixtures <dir> | --proof <case>";
 
 // The folder of the project is the folder above src/; the state folder is FORGE_DIR, else .forge inside it.
 const projectDirectory = fileURLToPath(new URL("..", import.meta.url));
@@ -44,10 +45,36 @@ async function main(commandArguments: string[]): Promise<number> {
     if (mode === "--eval-case") {
       return await evaluateCase(commandArguments);
     }
+    if (mode === "--proof") {
+      return runProof(modeArguments);
+    }
     return usageFailure();
   } catch (thrown) {
     return reportFailure(thrown);
   }
+}
+
+// runProof answers one shared proof case. The direct Agent SDK runner is slice 22, so this mode reports not done
+// with the real framework name and zero framework steps instead of claiming a proof.
+function runProof(modeArguments: string[]): number {
+  const casePath = modeArguments[0];
+  if (casePath === undefined || modeArguments.length !== 1 || casePath.startsWith("--")) {
+    return usageFailure();
+  }
+  const proofCase = JSON.parse(readFileSync(resolve(projectDirectory, casePath), "utf8")) as Record<string, unknown>;
+  if (proofCase.schema_version !== 1) {
+    throw new AgentSetupError("proof case must have schema_version 1");
+  }
+  const line = {
+    schema_version: 1,
+    case_id: String(proofCase.id ?? ""),
+    framework: "agent-sdk",
+    framework_steps: 0,
+    status: "not_done",
+    reason: "not done: agent-sdk proof runner is not available yet",
+  };
+  process.stdout.write(`${JSON.stringify(line)}\n`);
+  return exitSucceeded;
 }
 
 // runOnce runs the agent once and prints its summary.

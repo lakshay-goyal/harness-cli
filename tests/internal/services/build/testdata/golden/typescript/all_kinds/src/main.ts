@@ -4,7 +4,7 @@
 //   --simulate --window <n>h|<n>d …  simulate it (S35's runtime/sim/run_simulation.ts; exit 4 = runs failed)
 //   --eval-node <id> --case <file>   evaluate one node (S40's eval_runner.ts)
 //   --proof <case>                   run one shared proof case with fake clock, connectors and model
-import { existsSync, mkdtempSync, readFileSync, rmSync } from "node:fs";
+import { existsSync, mkdtempSync, readdirSync, readFileSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
@@ -15,6 +15,9 @@ import { IdempotencyStore, idempotencyStorePath } from "./runtime/idempotency_st
 import { newRunId } from "./runtime/ledger.ts";
 import { createAnthropicLlmClient } from "./runtime/llm_client.ts";
 import type { LlmClient, LlmRequest, LlmResponse } from "./runtime/llm_client.ts";
+import { WorkflowError } from "./forge/workflow_errors.ts";
+import type { WorkflowErrorCode } from "./forge/workflow_errors.ts";
+import type { ApprovalDecision } from "./runtime/sim/simulation_types.ts";
 import { runTracePath } from "./runtime/tracing.ts";
 import { checkWorkflow } from "./forge/check_project.ts";
 import { LiveEffectGate, loadLiveConnectors } from "./forge/connectors.ts";
@@ -152,80 +155,243 @@ async function runProof(commandArguments: string[]): Promise<number> {
     throw new Error("proof case must have schema_version 1");
   }
   const sampleStubs = proofCase.sample_stubs === true;
-  const clock = new VirtualClock(new Date(proofCase.now ?? Date.now()));
-  const now = (): Date => clock.now();
+  const stubNodes = Array.isArray(proofCase.stub_nodes) ? new Set<string>(proofCase.stub_nodes.map((id: unknown) => String(id))) : undefined;
+  const answers = (proofCase.answers ?? {}) as Record<string, any>;
   const stateDirectory = mkdtempSync(join(tmpdir(), "forge-proof-"));
   try {
-    const runId = (proofCase.run_id as string | undefined) ?? newRunId(now);
-    const answers = (proofCase.answers ?? {}) as Record<string, any>;
-    const proofWorkflow = sampleStubs ? stubWorkflow(workflow) : workflow;
-    const summary = await runWorkflowOnce(proofWorkflow, {
-      runId,
-      mode: "simulate",
-      clock,
-      stateDirectory,
-      projectDirectory,
-      version: workflow.version,
-      llm: proofLlm(answers.models ?? {}),
-      connectors: proofConnectors(workflow, answers.connectors ?? {}, sampleStubs),
-      effectGate: new EffectGate({
+    const runsInput = Array.isArray(proofCase.runs) && proofCase.runs.length > 0
+      ? proofCase.runs
+      : [{ run_id: proofCase.run_id, now: proofCase.now }];
+    const sends: Record<string, unknown>[] = [];
+    const runs: Record<string, unknown>[] = [];
+    for (const runSpec of runsInput) {
+      const clock = new VirtualClock(new Date(runSpec.now ?? proofCase.now ?? Date.now()));
+      const now = (): Date => clock.now();
+      const runId = String(runSpec.run_id ?? proofCase.run_id ?? newRunId(now));
+      const runSends: Record<string, unknown>[] = [];
+      const proofWorkflow = workflowForProof(workflow, answers, sampleStubs, stubNodes, proofCase.stub_outputs);
+      const summary = await runWorkflowOnce(proofWorkflow, {
+        runId,
         mode: "simulate",
-        now,
-        ledgerPath: join(stateDirectory, "ledger.jsonl"),
-        simulateResult: (request: { node_id: string }) => sampleOutputOfNode(workflow, request.node_id, now()),
-      }),
-      idempotencyStore: new IdempotencyStore(idempotencyStorePath(stateDirectory), now),
-      seedBase: runId,
-      traceFile: join(stateDirectory, "trace.jsonl"),
-      decideApproval: async () => "approved",
-    });
+        clock,
+        stateDirectory,
+        projectDirectory,
+        version: workflow.version,
+        llm: proofLlm(answers.models ?? {}),
+        connectors: proofConnectors(workflow, answers.connectors ?? {}, sampleStubs),
+        effectGate: new ProofEffectGate({
+          stateDirectory,
+          now,
+          workflow,
+          sends: runSends,
+          refusal: proofRefusal(answers),
+          simulateResult: (request: { node_id: string }) => sampleOutputOfNode(workflow, request.node_id, now()),
+        }),
+        idempotencyStore: new IdempotencyStore(idempotencyStorePath(stateDirectory), now),
+        seedBase: runId,
+        traceFile: join(stateDirectory, "runs", runId, "trace.jsonl"),
+        decideApproval: proofApproval(answers),
+        fetchText: proofFetch(answers.feeds ?? {}),
+      });
+      sends.push(...runSends);
+      const runLine: Record<string, unknown> = {
+        run_id: runId,
+        status: summary.status,
+        nodes_run: summary.nodes_run,
+        nodes_skipped: summary.nodes_skipped,
+        outputs: readProofOutputs(stateDirectory, runId),
+        sends: runSends,
+      };
+      if (summary.failed_node !== undefined) {
+        runLine.failed_node = summary.failed_node;
+      }
+      if (summary.error_code !== undefined) {
+        runLine.error_code = summary.error_code;
+      }
+      runs.push(runLine);
+    }
+    let failureLogs = 0;
+    const failureLogPath = join(stateDirectory, "logs", "failures.log");
+    if (existsSync(failureLogPath)) {
+      failureLogs = readFileSync(failureLogPath, "utf8").split("\n").filter((line) => line.trim() !== "").length;
+    }
+    const lastRun = (runs[runs.length - 1] ?? { status: "failed", nodes_run: 0, nodes_skipped: 0 }) as Record<string, any>;
+    const status = runs.length > 0 && runs.every((run) => run.status === "succeeded") ? "succeeded" : "failed";
     const line: Record<string, unknown> = {
       schema_version: 1,
       case_id: String(proofCase.id ?? ""),
       framework: "typescript",
-      status: summary.status,
-      nodes_run: summary.nodes_run,
-      nodes_skipped: summary.nodes_skipped,
+      status,
+      nodes_run: lastRun.nodes_run,
+      nodes_skipped: lastRun.nodes_skipped,
       framework_steps: 0,
+      sends,
+      failure_logs: failureLogs,
+      runs,
+      outputs: lastRun.outputs ?? {},
     };
-    if (summary.failed_node !== undefined) {
-      line.failed_node = summary.failed_node;
+    if (lastRun.failed_node !== undefined) {
+      line.failed_node = lastRun.failed_node;
     }
-    if (summary.error_code !== undefined) {
-      line.error_code = summary.error_code;
+    if (lastRun.error_code !== undefined) {
+      line.error_code = lastRun.error_code;
     }
     process.stdout.write(`${JSON.stringify(line)}\n`);
     const expect = (proofCase.expect ?? {}) as Record<string, unknown>;
-    const failed = Object.entries(expect).some(([field, value]) => (summary as Record<string, unknown>)[field] !== value);
+    const failed = Object.entries(expect).some(([field, value]) => line[field] !== value && lastRun[field] !== value);
     return failed ? exitFailed : exitSucceeded;
   } finally {
     rmSync(stateDirectory, { recursive: true, force: true });
   }
 }
 
-// stubWorkflow replaces body-node runners with schema-sample stubs for the preflight run before the builder.
-function stubWorkflow(baseWorkflow: typeof workflow): typeof workflow {
-  const bodies = new Set(["llm", "agent", "transform", "check", "branch"]);
+// proofRefusal returns the refusal answer for sends, or undefined when sends succeed.
+function proofRefusal(answers: Record<string, any>): { code: WorkflowErrorCode; message: string } | undefined {
+  if (answers.email !== undefined && typeof answers.email === "object" && answers.email !== null) {
+    const email = answers.email as Record<string, any>;
+    const fails = typeof email.fails === "object" && email.fails !== null ? (email.fails as Record<string, any>) : email;
+    if (answers.refuse_sends === true || typeof fails.code === "string" || typeof fails.message === "string" || email.refuse === true) {
+      return { code: (String(fails.code ?? "send_failed") === "fetch_failed" ? "fetch_failed" : "send_failed"), message: String(fails.message ?? "the email was refused") };
+    }
+  }
+  if (answers.refuse_sends === true) {
+    return { code: "send_failed", message: "the email was refused" };
+  }
+  return undefined;
+}
+
+// proofApprovalDecision keeps only the three decisions a simulation may answer.
+function proofApprovalDecision(value: unknown): ApprovalDecision {
+  if (value === "approved" || value === "rejected" || value === "timed_out") {
+    return value;
+  }
+  return "approved";
+}
+
+// proofApproval answers human steps from the case approval answer.
+function proofApproval(answers: Record<string, any>): (question: { nodeId: string; summary: string }) => Promise<ApprovalDecision> {
+  const approval = answers.approval;
+  return async (question: { nodeId: string; summary: string }): Promise<ApprovalDecision> => {
+    if (typeof approval === "string") {
+      return proofApprovalDecision(approval);
+    }
+    if (typeof approval === "object" && approval !== null) {
+      const chosen = (approval as Record<string, unknown>)[question.nodeId];
+      if (typeof chosen === "string") {
+        return proofApprovalDecision(chosen);
+      }
+    }
+    return "approved";
+  };
+}
+
+// proofFetch answers feed/HTTP reads from the case's fixtures, never from the network.
+function proofFetch(feeds: Record<string, any>) {
+  return async (url: string): Promise<any> => {
+    const response = feeds[url] ?? feeds["*"];
+    if (response === undefined) {
+      throw new Error(`no proof fixture for ${url}`);
+    }
+    if (typeof response === "object" && response !== null && typeof response.fails === "object" && response.fails !== null) {
+      throw new Error(String(response.fails.message ?? "fixture failed"));
+    }
+    return response;
+  };
+}
+
+// readProofOutputs loads the saved step outputs of one proof run.
+function readProofOutputs(stateDirectory: string, runId: string): Record<string, unknown> {
+  const outputs: Record<string, unknown> = {};
+  const folder = join(stateDirectory, "runs", runId, "outputs");
+  if (!existsSync(folder)) {
+    return outputs;
+  }
+  for (const name of readdirSync(folder).sort()) {
+    if (!name.endsWith(".json")) {
+      continue;
+    }
+    try {
+      outputs[name.slice(0, -5)] = JSON.parse(readFileSync(join(folder, name), "utf8"));
+    } catch {
+      // Skip an unreadable output.
+    }
+  }
+  return outputs;
+}
+
+// ProofEffectGate captures writes, counts send attempts and refuses sends when asked.
+class ProofEffectGate extends EffectGate {
+  private readonly sends: Record<string, unknown>[];
+  private readonly refusal: { code: WorkflowErrorCode; message: string } | undefined;
+  constructor(options: {
+    stateDirectory: string; now: () => Date; workflow: typeof workflow; sends: Record<string, unknown>[];
+    refusal: { code: WorkflowErrorCode; message: string } | undefined; simulateResult: (request: { node_id: string }) => unknown;
+  }) {
+    super({ mode: "simulate", now: options.now, ledgerPath: join(options.stateDirectory, "ledger.jsonl"), simulateResult: options.simulateResult });
+    this.sends = options.sends;
+    this.refusal = options.refusal;
+  }
+  async perform(request: any): Promise<any> {
+    if (request.effects === "write" || request.effects === "external_write") {
+      this.sends.push({
+        node_id: request.node_id,
+        connector: request.connector,
+        operation: request.operation,
+        payload: request.payload,
+        refused: this.refusal !== undefined,
+      });
+      if (this.refusal !== undefined) {
+        throw new WorkflowError(this.refusal.code, request.node_id, this.refusal.message);
+      }
+    }
+    return super.perform(request);
+  }
+}
+
+// workflowForProof replaces stubbed steps with schema/block example outputs.
+function workflowForProof(
+  baseWorkflow: typeof workflow,
+  answers: Record<string, any>,
+  sampleStubs: boolean,
+  stubNodes: Set<string> | undefined,
+  topLevelStubOutputs: unknown,
+): typeof workflow {
+  const stubOutputs = (topLevelStubOutputs ?? answers.stub_outputs ?? {}) as Record<string, unknown>;
   const nodes: typeof baseWorkflow.nodes = {};
   for (const [nodeId, node] of Object.entries(baseWorkflow.nodes)) {
-    if (!bodies.has(node.definition.kind)) {
+    const kind = node.definition.kind;
+    const shouldStub = kind !== "trigger" && kind !== "human" && (sampleStubs || (stubNodes !== undefined && stubNodes.has(nodeId)));
+    if (!shouldStub) {
       nodes[nodeId] = node;
       continue;
     }
     nodes[nodeId] = {
       definition: node.definition,
       run: async (_context, inputs) => {
-        if (node.definition.kind === "check") {
+        if (Object.hasOwn(stubOutputs, nodeId)) {
+          const value = stubOutputs[nodeId];
+          if (kind === "branch" && value !== null && typeof value === "object" && !Array.isArray(value)) {
+            const successors = baseWorkflow.edges.filter((edge) => edge[0] === nodeId).map((edge) => edge[1]);
+            const take = (value as Record<string, unknown>).take;
+            if (!Array.isArray(take) || take.length === 0 || take.some((entry) => !successors.includes(String(entry)))) {
+              return { ...(value as Record<string, unknown>), take: successors };
+            }
+          }
+          return value;
+        }
+        if (kind === "check") {
           return { passed: true, failures: [] };
         }
-        if (node.definition.kind === "branch") {
+        if (kind === "branch") {
           return { take: baseWorkflow.edges.filter((edge) => edge[0] === nodeId).map((edge) => edge[1]) };
         }
-        const schemaName = node.definition.output_schema;
-        if (schemaName !== undefined && schemas[schemaName] !== undefined) {
-          return sampleFromSchema(schemas[schemaName], new Date(), nodeId);
+        if (kind === "store") {
+          return { key: "sample", seen: false };
         }
-        return { simulated: true };
+        if (kind === "map") {
+          return { items: [] };
+        }
+        return sampleOutputOfNode(baseWorkflow, nodeId, new Date());
       },
     };
   }

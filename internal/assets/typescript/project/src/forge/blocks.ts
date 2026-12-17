@@ -17,6 +17,8 @@ export async function runBlockNode(definition: NodeDefinition, context: NodeCont
     connectors: context.connectors,
     decideApproval: context.decideApproval,
     surroundings: { trigger: context.surroundings.trigger, firedAt: context.surroundings.firedAt },
+    fetchText: context.fetchText,
+    resolveHost: context.resolveHost,
   };
   if (definition.block === "email.send") {
     const writeDefinition: NodeDefinition = {
