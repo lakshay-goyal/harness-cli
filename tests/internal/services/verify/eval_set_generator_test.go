@@ -247,8 +247,8 @@ func TestGenerateEvalSetSendsOneVerifierRunWithDataBlock(t *testing.T) {
 	if runRequest.RunID != "evalgen-draft" || runRequest.ProfileName != "verifier" || runRequest.Model != "claude-golden-test" {
 		t.Errorf("expected run evalgen-draft on profile verifier with the asked model, got %q %q %q", runRequest.RunID, runRequest.ProfileName, runRequest.Model)
 	}
-	if len(runRequest.AllowedTools) != 0 || runRequest.MaxTurns != 3 || runRequest.TokenBudget != 50000 {
-		t.Errorf("expected no tools, 3 turns and 50000 tokens, got %v %d %d", runRequest.AllowedTools, runRequest.MaxTurns, runRequest.TokenBudget)
+	if len(runRequest.AllowedTools) != 0 || runRequest.MaxTurns != 4 || runRequest.TokenBudget != 50000 || runRequest.ToolBudget == nil {
+		t.Errorf("expected no tools, 4 turns, 50000 tokens and a budget, got %v %d %d %v", runRequest.AllowedTools, runRequest.MaxTurns, runRequest.TokenBudget, runRequest.ToolBudget)
 	}
 	if !llmEvalSameJSON(t, runRequest.OutputSchemaJSON, []byte(evalGeneratorGoldenSchemaJSON)) {
 		t.Errorf("expected the golden-case schema, got %s", runRequest.OutputSchemaJSON)

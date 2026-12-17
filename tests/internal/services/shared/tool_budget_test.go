@@ -122,8 +122,8 @@ func TestToolBudgetTwoUselessWebActionsStopSearching(t *testing.T) {
 
 	third, _ := budget.CheckCall("WebFetch", webFetchInput("https://docs.example/c"))
 
-	if third.Allow || !budget.LimitReached() {
-		t.Fatalf("expected searching to stop after two useless actions and the limit to be reached, got %+v", third)
+	if third.Allow || third.Rule != sharedmodels.RuleToolBudgetNoUsefulText {
+		t.Fatalf("expected searching to stop after two useless actions with its own rule, got %+v", third)
 	}
 	if !strings.Contains(third.Reason, "Answer with what you have, or unknown.") {
 		t.Errorf("expected the last-turn sentence in the refusal, got %q", third.Reason)
@@ -419,5 +419,87 @@ func TestToolBudgetSameSearchNormalizedQueryUsesTheSavedResult(t *testing.T) {
 
 	if second.Allow || second.Rule != sharedmodels.RuleToolBudgetRepeat || !strings.Contains(second.Reason, "saved search result") {
 		t.Errorf("expected the saved result for the normalized query, got %+v", second)
+	}
+}
+
+// M1 regression: hitting a per-tool cap refuses only that tool, not the whole task.
+func TestToolBudgetPerToolLimitDoesNotStopOtherTools(t *testing.T) {
+	options := toolBudgetOptions()
+	options.MaxWebCalls = 4
+	options.MaxCallsByTool = map[string]int{"search_web": 2, "read_page": 3}
+	budget := shared.NewToolBudget(options)
+	for index, query := range []string{"first query", "second query"} {
+		decision, _ := budget.CheckCall("WebSearch", webSearchInput(query))
+		if !decision.Allow {
+			t.Fatalf("search %d must be allowed, got %+v", index+1, decision)
+		}
+		recordWebResult(budget, "s"+string(rune('a'+index)), "WebSearch", webSearchInput(query), "How does CrewAI return used tokens? result", false)
+	}
+	overflow, _ := budget.CheckCall("WebSearch", webSearchInput("third query"))
+	if overflow.Allow || !strings.Contains(overflow.Reason, "WebSearch") || strings.Contains(overflow.Reason, "Answer with what you have") {
+		t.Fatalf("expected only the per-tool refusal, got %+v", overflow)
+	}
+	if budget.LimitReached() {
+		t.Errorf("a per-tool overflow must not set the task limit reached")
+	}
+	readDecision, _ := budget.CheckCall("WebFetch", webFetchInput("https://docs.example/read"))
+	if !readDecision.Allow {
+		t.Fatalf("a read tool must still be allowed after a search per-tool overflow, got %+v", readDecision)
+	}
+	// The second per-tool refusal removes WebSearch; WebFetch stays available.
+	_, _ = budget.CheckCall("WebSearch", webSearchInput("fourth query"))
+	removed, _ := budget.CheckCall("WebSearch", webSearchInput("fifth query"))
+	if removed.Allow || removed.Rule != sharedmodels.RuleToolBudgetRefusedTwice {
+		t.Errorf("expected WebSearch removed after two refusals, got %+v", removed)
+	}
+	stillRead, _ := budget.CheckCall("WebFetch", webFetchInput("https://docs.example/read2"))
+	if !stillRead.Allow {
+		t.Errorf("expected WebFetch still allowed after WebSearch was removed, got %+v", stillRead)
+	}
+}
+
+// M5 regression: two parallel gate requests for the same URL allow exactly one download.
+func TestToolBudgetParallelSameURLAllowsOneDownload(t *testing.T) {
+	budget := shared.NewToolBudget(toolBudgetOptions())
+	var allowed, denied atomic.Int64
+	var waitGroup sync.WaitGroup
+	for index := 0; index < 2; index++ {
+		waitGroup.Add(1)
+		go func() {
+			defer waitGroup.Done()
+			decision, _ := budget.CheckCall("WebFetch", webFetchInput("https://docs.example/same-parallel"))
+			if decision.Allow {
+				allowed.Add(1)
+			} else {
+				denied.Add(1)
+			}
+		}()
+	}
+	waitGroup.Wait()
+	if allowed.Load() != 1 || denied.Load() != 1 {
+		t.Fatalf("expected one allowed and one denied parallel duplicate, got %d allowed and %d denied", allowed.Load(), denied.Load())
+	}
+	if stats := budget.Stats(); stats.Used != 1 || stats.Repeated != 1 || stats.WebCalls != 1 || stats.TotalToolCalls != 1 {
+		t.Errorf("expected the duplicate not to consume budget, got %+v", stats)
+	}
+}
+
+// M7 regression: useless web text stops searching with its own rule and reason, not the generic limit.
+func TestToolBudgetNoUsefulTextReturnsItsOwnRuleAndReason(t *testing.T) {
+	budget := shared.NewToolBudget(toolBudgetOptions())
+	for index, url := range []string{"https://docs.example/empty1", "https://docs.example/empty2"} {
+		decision, _ := budget.CheckCall("WebFetch", webFetchInput(url))
+		if !decision.Allow {
+			t.Fatalf("call %d must be allowed, got %+v", index+1, decision)
+		}
+		recordWebResult(budget, "u"+string(rune('1'+index)), "WebFetch", webFetchInput(url), "cooking recipes only", false)
+	}
+	third, _ := budget.CheckCall("WebFetch", webFetchInput("https://docs.example/empty3"))
+
+	if third.Allow || third.Rule != sharedmodels.RuleToolBudgetNoUsefulText {
+		t.Fatalf("expected the no-useful-text rule, got %+v", third)
+	}
+	if !strings.Contains(strings.ToLower(third.Reason), "no new useful text") {
+		t.Errorf("expected the reason to name no new useful text, got %q", third.Reason)
 	}
 }

@@ -21,10 +21,9 @@ const (
 	TaskReviewerFactCheck           = "reviewer_fact_check"
 	TaskGapAnalysis                 = "gap_analysis"
 	TaskHelper                      = "helper"
-	CodeDefaultMaxTurns             = 6 // the largest task default, for the builder repair profile
-	CodeDefaultMaxToolCalls         = 4 // the builder repair default
-	CodeDefaultResearchWebCalls     = 3
 	CodeDefaultResearchRounds       = 5
+	CodeDefaultResearchToolCalls    = 3
+	CodeDefaultResearchWebCalls     = 3
 	CodeDefaultInterviewerRounds    = 2
 	CodeDefaultArchitectRounds      = 3
 	CodeDefaultReviewerRounds       = 2
@@ -36,7 +35,7 @@ const (
 	researchWord                    = "research"
 )
 
-// ProfileLimits are the three limits one embedded profile holds.
+// ProfileLimits are the three limits one embedded profile holds: rounds (max_turns), tool calls and web calls.
 type ProfileLimits struct {
 	MaxTurns     int
 	MaxToolCalls int
@@ -56,7 +55,7 @@ func DefaultProfileLimits(profileName string) ProfileLimits {
 	case sharedmodels.ProfileInterviewer:
 		return ProfileLimits{MaxTurns: CodeDefaultInterviewerRounds, MaxToolCalls: 0, MaxWebCalls: 0}
 	case sharedmodels.ProfileResearcher:
-		return ProfileLimits{MaxTurns: CodeDefaultResearchRounds, MaxToolCalls: CodeDefaultResearchWebCalls, MaxWebCalls: CodeDefaultResearchWebCalls}
+		return ProfileLimits{MaxTurns: CodeDefaultResearchRounds, MaxToolCalls: CodeDefaultResearchToolCalls, MaxWebCalls: CodeDefaultResearchWebCalls}
 	case sharedmodels.ProfileArchitect:
 		return ProfileLimits{MaxTurns: CodeDefaultArchitectRounds, MaxToolCalls: 0, MaxWebCalls: 0}
 	case sharedmodels.ProfileSpecReviewer:
@@ -79,7 +78,7 @@ func DefaultTaskLimits(task string) TaskLimits {
 	case TaskDesign, TaskBlockSettings:
 		return TaskLimits{MaxRounds: CodeDefaultArchitectRounds, MaxToolCalls: 0, MaxWebCalls: 0}
 	case TaskResearchWithOfficialLink, TaskResearchWithoutOfficialLink:
-		return TaskLimits{MaxRounds: CodeDefaultResearchRounds, MaxToolCalls: CodeDefaultResearchWebCalls, MaxWebCalls: CodeDefaultResearchWebCalls}
+		return TaskLimits{MaxRounds: CodeDefaultResearchRounds, MaxToolCalls: CodeDefaultResearchToolCalls, MaxWebCalls: CodeDefaultResearchWebCalls}
 	case TaskBuilderNewStep:
 		return TaskLimits{MaxRounds: CodeDefaultBuilderNewRounds, MaxToolCalls: CodeDefaultBuilderNewCalls, MaxWebCalls: 0}
 	case TaskBuilderRepair:
@@ -92,23 +91,40 @@ func DefaultTaskLimits(task string) TaskLimits {
 	return TaskLimits{MaxRounds: CodeDefaultArchitectRounds, MaxToolCalls: 0, MaxWebCalls: 0}
 }
 
-// EffectiveTaskLimits is the task's default lowered by the profile, and raised only by explicit deep research.
+// EffectiveTaskLimits is the task's default raised by explicit deep research and then lowered by the profile.
+// An explicit 0 in the profile file lowers a limit; a missing field keeps the default.
 func EffectiveTaskLimits(task string, profile sharedmodels.AgentProfile, deepResearch bool) TaskLimits {
 	limits := DefaultTaskLimits(task)
-	if profile.MaxTurns > 0 && profile.MaxTurns < limits.MaxRounds {
-		limits.MaxRounds = profile.MaxTurns
-	}
-	if profile.MaxToolCalls > 0 && profile.MaxToolCalls < limits.MaxToolCalls {
-		limits.MaxToolCalls = profile.MaxToolCalls
-	}
-	if profile.MaxWebCalls > 0 && isResearchTask(task) && profile.MaxWebCalls < limits.MaxWebCalls {
-		limits.MaxWebCalls = profile.MaxWebCalls
-	}
 	if deepResearch && isResearchTask(task) {
 		limits.MaxWebCalls = toolBudgetDeepPerQuestion
 		limits.MaxToolCalls = toolBudgetDeepPerQuestion
 	}
+	if profile.MaxTurns > 0 && profile.MaxTurns < limits.MaxRounds {
+		limits.MaxRounds = profile.MaxTurns
+	}
+	defaults := DefaultProfileLimits(profile.Name)
+	if isProfileLimitLowered(profile, profile.MaxToolCalls, profile.MaxToolCallsSet, defaults.MaxToolCalls) && profile.MaxToolCalls < limits.MaxToolCalls {
+		limits.MaxToolCalls = profile.MaxToolCalls
+	}
+	if isResearchTask(task) && isProfileLimitLowered(profile, profile.MaxWebCalls, profile.MaxWebCallsSet, defaults.MaxWebCalls) && profile.MaxWebCalls < limits.MaxWebCalls {
+		limits.MaxWebCalls = profile.MaxWebCalls
+	}
 	return limits
+}
+
+// isProfileLimitLowered reports whether a profile limit is an explicit lowering: a named field in an override
+// file, or a nonzero value below the profile's code default.
+func isProfileLimitLowered(profile sharedmodels.AgentProfile, value int, present bool, defaultValue int) bool {
+	if value < 0 {
+		return false
+	}
+	if profile.Source == sharedmodels.ProfileSourceOverride && present {
+		return true
+	}
+	if present && value < defaultValue {
+		return true
+	}
+	return !present && value != 0 && value < defaultValue
 }
 
 // isResearchTask reports whether the task searches and reads web pages.
@@ -182,13 +198,14 @@ func NewTaskToolBudget(options TaskBudgetOptions) *ToolBudget {
 		}
 		maxCallsByTool[ToolBudgetProductReadTool] = readLimit
 	}
-	if options.Task == TaskBuilderRepair && limits.MaxToolCalls > 0 {
+	if options.Task == TaskBuilderRepair {
 		maxCallsByTool["Read"] = limits.MaxToolCalls
 	}
 	return NewToolBudget(ToolBudgetOptions{
 		Role: options.Role, Question: options.Question, MaxCallsByTool: maxCallsByTool,
 		MaxWebCalls: limits.MaxWebCalls, MaxRounds: limits.MaxRounds, MaxToolCalls: limits.MaxToolCalls,
-		SharedWeb: options.SharedWeb, InitialState: options.InitialState,
+		SharedWeb: options.SharedWeb, WebCallsZero: isResearchTask(options.Task) && limits.MaxWebCalls == 0,
+		InitialState: options.InitialState,
 	})
 }
 

@@ -234,6 +234,9 @@ func TestExportFrameworkPortsEveryVerifiedBodyForPythonFamilies(t *testing.T) {
 		if len(request.AllowedTools) != 0 || len(request.WriteAllowlist) != 1 || !strings.HasPrefix(request.WriteAllowlist[0], "exports/crewai/nodes/") {
 			t.Errorf("expected no tools and the one export body path, got %v %v", request.AllowedTools, request.WriteAllowlist)
 		}
+		if request.MaxTurns != 5 || request.ToolBudget == nil {
+			t.Errorf("expected 5 max turns and a tool budget on the export request, got %d %v", request.MaxTurns, request.ToolBudget)
+		}
 		if !strings.Contains(request.Prompt, `<forge-data name="verified_typescript_body">`) {
 			t.Errorf("expected the verified TypeScript in the prompt, got %q", request.Prompt)
 		}
