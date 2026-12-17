@@ -144,6 +144,18 @@ func fillEventFields(summary *sharedmodels.RunSummary, events []types.Event, run
 			costSource = source
 		}
 	}
+	// A judge or helper call emits both a run_finished event and a model_call event for the same usage. Count the
+	// model_call and skip the matching run_finished usage and cost, keeping its cached token count.
+	modelCallUsages := map[usageSignature]int{}
+	for _, event := range events {
+		if event.Type != eventadapters.EventTypeModelCall {
+			continue
+		}
+		var data types.ModelCallData
+		if json.Unmarshal(event.Data, &data) == nil {
+			modelCallUsages[modelCallSignature(data)]++
+		}
+	}
 	for _, event := range events {
 		switch event.Type {
 		case eventadapters.EventTypeModelCall:
@@ -162,9 +174,14 @@ func fillEventFields(summary *sharedmodels.RunSummary, events []types.Event, run
 			if json.Unmarshal(event.Data, &data) != nil {
 				continue
 			}
+			summary.Tokens.Cached += data.Usage.CacheReadTokens + data.Usage.CacheWriteTokens
+			signature := runFinishedSignature(data)
+			if modelCallUsages[signature] > 0 {
+				modelCallUsages[signature]--
+				continue
+			}
 			summary.Tokens.Input += data.Usage.InputTokens
 			summary.Tokens.Output += data.Usage.OutputTokens
-			summary.Tokens.Cached += data.Usage.CacheReadTokens + data.Usage.CacheWriteTokens
 			if data.Usage.CostSource == types.CostSourceUnknown {
 				hasUnknownCost = true
 			} else {
@@ -218,6 +235,39 @@ func fillEventFields(summary *sharedmodels.RunSummary, events []types.Event, run
 		summary.CostSource = costSource
 		summary.CostUSD = nil
 	}
+}
+
+// usageSignature names the counted part of one model call's usage, so a model_call and its run_finished are counted once.
+type usageSignature struct {
+	inputTokens  int
+	outputTokens int
+	costUSD      float64
+	costSource   string
+}
+
+// modelCallSignature builds the signature of one model_call event.
+func modelCallSignature(data types.ModelCallData) usageSignature {
+	signature := usageSignature{inputTokens: data.InputTokens, outputTokens: data.OutputTokens, costSource: data.CostSource}
+	if data.CostUSD != nil && data.CostSource != types.CostSourceUnknown {
+		signature.costUSD = *data.CostUSD
+	} else {
+		signature.costSource = types.CostSourceUnknown
+	}
+	return signature
+}
+
+// runFinishedSignature builds the signature of one run_finished event.
+func runFinishedSignature(data types.RunFinishedData) usageSignature {
+	signature := usageSignature{inputTokens: data.Usage.InputTokens, outputTokens: data.Usage.OutputTokens, costSource: data.Usage.CostSource}
+	if data.Usage.CostSource == types.CostSourceUnknown {
+		return signature
+	}
+	if data.RunCostUSD != nil {
+		signature.costUSD = *data.RunCostUSD
+	} else {
+		signature.costUSD = data.Usage.CostUSD
+	}
+	return signature
 }
 
 func isWebToolName(name string) bool {

@@ -18,7 +18,7 @@ func TestSavedAnswersReadsOldAnswersFileAndWritesConfigJSON(t *testing.T) {
 	if err := store.WriteFile("answers.json", []byte(old)); err != nil {
 		t.Fatal(err)
 	}
-	if err := store.WriteFile("config.json", []byte(`{"schema_version":1,"framework":"python","answers":[],"decisions":[]}`)); err != nil {
+	if err := store.WriteFile("config.json", []byte(`{"schema_version":1,"framework":"python","decisions":[]}`)); err != nil {
 		t.Fatal(err)
 	}
 	repository := intakerepositories.NewSavedAnswersRepository(store)
@@ -53,7 +53,7 @@ func TestSavedAnswersReadsOldAnswersFileAndWritesConfigJSON(t *testing.T) {
 	if !strings.Contains(string(configData), `"slot": "budget"`) {
 		t.Errorf("config.json = %s, want the new answer", configData)
 	}
-	// Both paths still load, with config.json winning.
+	// Both paths still load, with config.json winning and the old entry dropped.
 	if err := store.WriteFile("answers.json", []byte(`{"schema_version":1,"answers":[{"slot":"schedule","question":"When?","values":["old"],"answered_at":"2026-11-28T09:00:00Z"}]}`)); err != nil {
 		t.Fatal(err)
 	}
@@ -61,9 +61,42 @@ func TestSavedAnswersReadsOldAnswersFileAndWritesConfigJSON(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	for _, answer := range both.Answers {
-		if answer.Slot == "schedule" && answer.Values[0] != "daily 09:00" {
-			t.Errorf("schedule = %+v, want the new config value to win", answer)
-		}
+	if len(both.Answers) != 2 ||
+		both.Answers[0].Slot != "schedule" || len(both.Answers[0].Values) != 1 || both.Answers[0].Values[0] != "daily 09:00" ||
+		both.Answers[1].Slot != "budget" || len(both.Answers[1].Values) != 1 || both.Answers[1].Values[0] != "20" {
+		t.Fatalf("answers = %+v, want exactly the two config answers with the new schedule value", both.Answers)
+	}
+}
+
+// M3: a legacy answers.json must not bring back a slot forgotten in config.json; an answers list in config.json,
+// even an empty one, is authoritative.
+func TestSavedAnswersConfigListWinsOverLegacyAnswersAfterForget(t *testing.T) {
+	store := storage.NewMemoryFileStore()
+	old := `{"schema_version":1,"answers":[` +
+		`{"slot":"schedule","question":"When?","values":["every hour"],"answered_at":"2026-11-28T09:00:00Z"},` +
+		`{"slot":"budget","question":"Budget?","values":["20"],"answered_at":"2026-11-28T09:01:00Z"}]}`
+	if err := store.WriteFile("answers.json", []byte(old)); err != nil {
+		t.Fatal(err)
+	}
+	if err := store.WriteFile("config.json", []byte(`{"schema_version":1,"answers":[{"slot":"budget","question":"Budget?","values":["20"],"answered_at":"2026-11-28T09:01:00Z"}],"decisions":[]}`)); err != nil {
+		t.Fatal(err)
+	}
+	repository := intakerepositories.NewSavedAnswersRepository(store)
+	found, err := repository.FindSavedAnswers()
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(found.Answers) != 1 || found.Answers[0].Slot != "budget" {
+		t.Fatalf("answers = %+v, want only budget (schedule was forgotten)", found.Answers)
+	}
+	if err := store.WriteFile("config.json", []byte(`{"schema_version":1,"answers":[],"decisions":[]}`)); err != nil {
+		t.Fatal(err)
+	}
+	empty, err := repository.FindSavedAnswers()
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(empty.Answers) != 0 {
+		t.Fatalf("answers = %+v, want none when config has an empty answers list", empty.Answers)
 	}
 }
