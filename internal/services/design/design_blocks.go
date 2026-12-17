@@ -1,0 +1,260 @@
+package design
+
+import (
+	"bytes"
+	"encoding/json"
+	"fmt"
+	"sort"
+	"strings"
+
+	"harness_cli/compile-target/definitions"
+	"harness_cli/internal/apperrors/designerrors"
+	"harness_cli/internal/models/designmodels"
+	"harness_cli/internal/models/intakemodels"
+	"harness_cli/internal/models/researchmodels"
+)
+
+// shortDesignBlock is one line of the short block list in the first design call: no schemas, no examples.
+type shortDesignBlock struct {
+	Block   string `json:"block"`
+	Kind    string `json:"kind"`
+	Effects string `json:"effects"`
+	Says    string `json:"says"`
+}
+
+// shortDesignBlocks lists the blocks ready for the framework in a compact form, sorted by block name.
+func shortDesignBlocks(framework string) ([]shortDesignBlock, error) {
+	catalogue, err := definitions.DefaultBlockCatalogue()
+	if err != nil {
+		return nil, err
+	}
+	blocks := []shortDesignBlock{}
+	for _, definition := range catalogue.BlocksForFramework(framework) {
+		blocks = append(blocks, shortDesignBlock{Block: definition.Block, Kind: definition.Kind, Effects: definition.Effects, Says: definition.Says})
+	}
+	sort.Slice(blocks, func(left int, right int) bool { return blocks[left].Block < blocks[right].Block })
+	return blocks, nil
+}
+
+// parseDesignBlockPlan decodes the first call's strict answer.
+func parseDesignBlockPlan(raw json.RawMessage) (designmodels.DesignBlockPlan, error) {
+	trimmed := bytes.TrimSpace(raw)
+	if len(trimmed) == 0 || string(trimmed) == "null" {
+		return designmodels.DesignBlockPlan{}, designerrors.NewErrDesignInternal("block plan", fmt.Errorf("structured output is missing"))
+	}
+	decoder := json.NewDecoder(bytes.NewReader(trimmed))
+	decoder.DisallowUnknownFields()
+	var plan designmodels.DesignBlockPlan
+	if err := decoder.Decode(&plan); err != nil {
+		return designmodels.DesignBlockPlan{}, designerrors.NewErrDesignInternal("block plan", fmt.Errorf("the block plan does not match its format: %w", err))
+	}
+	var trailing json.RawMessage
+	if err := decoder.Decode(&trailing); err == nil {
+		return designmodels.DesignBlockPlan{}, designerrors.NewErrDesignInternal("block plan", fmt.Errorf("there is data after the block plan"))
+	}
+	if len(plan.Blocks) == 0 {
+		return designmodels.DesignBlockPlan{}, designerrors.NewErrDesignInternal("block plan", fmt.Errorf("blocks must have at least one entry"))
+	}
+	if len(plan.Blocks) > 50 {
+		return designmodels.DesignBlockPlan{}, designerrors.NewErrDesignInternal("block plan", fmt.Errorf("blocks must have at most 50 entries"))
+	}
+	return plan, nil
+}
+
+// buildSpecSkeleton expands the chosen blocks into a spec skeleton with schemas and bindings from the catalogue.
+func buildSpecSkeleton(run designRun, plan designmodels.DesignBlockPlan) (*designmodels.WorkflowSpec, error) {
+	catalogue, err := definitions.DefaultBlockCatalogue()
+	if err != nil {
+		return nil, err
+	}
+	spec := &designmodels.WorkflowSpec{
+		Version: designmodels.CurrentWorkflowSpecVersion,
+		ID:      "design-plan",
+		Intent:  ".forge/intent.yaml",
+		Trigger: skeletonTrigger(run.inputs.Intent),
+		Schemas: map[string]designmodels.JSONSchemaSubset{},
+		Nodes:   []designmodels.SpecNode{},
+		Edges:   [][2]string{},
+	}
+	if run.inputs.Intent != nil && run.inputs.Intent.Target != nil {
+		target := *run.inputs.Intent.Target
+		spec.Target = &target
+	}
+	seenIDs := map[string]bool{}
+	for _, choice := range plan.Blocks {
+		choice.ID = strings.TrimSpace(choice.ID)
+		choice.Block = strings.TrimSpace(choice.Block)
+		if !NodeIDPattern.MatchString(choice.ID) || seenIDs[choice.ID] {
+			return nil, designerrors.NewErrDesignInternal("block plan", fmt.Errorf("node id %q is not a new valid id", choice.ID))
+		}
+		definition, found := catalogue.Definition(choice.Block)
+		if !found {
+			return nil, designerrors.NewErrDesignInternal("block plan", fmt.Errorf("unknown block %q", choice.Block))
+		}
+		if err := catalogue.SupportProblem(run.framework, choice.Block); err != nil {
+			return nil, designerrors.NewErrDesignInternal("block plan", err)
+		}
+		schemaName := SchemaTypeName(choice.ID) + "Out"
+		schema, schemaErr := definitionSchema(definition)
+		if schemaErr != nil {
+			return nil, designerrors.NewErrDesignInternal("block plan", schemaErr)
+		}
+		spec.Schemas[schemaName] = schema
+		node := designmodels.SpecNode{
+			ID: choice.ID, Kind: definition.Kind, Block: definition.Block,
+			Effects: definition.Effects, Out: designmodels.NodeOutput{Schema: schemaName},
+		}
+		if len(spec.Nodes) > 0 {
+			spec.Edges = append(spec.Edges, [2]string{spec.Nodes[len(spec.Nodes)-1].ID, node.ID})
+		}
+		spec.Nodes = append(spec.Nodes, node)
+		seenIDs[choice.ID] = true
+	}
+	applySkeletonBindings(spec)
+	return spec, nil
+}
+
+// definitionSchema turns a block's out schema object into the spec schema subset.
+func definitionSchema(definition definitions.BlockDefinition) (designmodels.JSONSchemaSubset, error) {
+	data, err := json.Marshal(definition.Out)
+	if err != nil {
+		return designmodels.JSONSchemaSubset{}, err
+	}
+	var schema designmodels.JSONSchemaSubset
+	if err := json.Unmarshal(data, &schema); err != nil {
+		return designmodels.JSONSchemaSubset{}, err
+	}
+	if schema.Type == "" {
+		schema.Type = "object"
+	}
+	return schema, nil
+}
+
+// skeletonTrigger copies the signed intent trigger into a spec trigger.
+func skeletonTrigger(intent *intakemodels.IntentContract) designmodels.SpecTrigger {
+	if intent == nil {
+		return designmodels.SpecTrigger{Type: designmodels.SpecTriggerManual}
+	}
+	triggerType := strings.TrimSpace(intent.Trigger.Type)
+	switch triggerType {
+	case designmodels.SpecTriggerSchedule:
+		trigger := designmodels.SpecTrigger{Type: designmodels.SpecTriggerSchedule, Cron: intent.Trigger.Cron, Every: intent.Trigger.Every, Timezone: intent.OwnerTimezone}
+		if trigger.Cron == "" && trigger.Every == "" {
+			trigger.Every = "1h"
+		}
+		if trigger.Cron != "" && trigger.Every != "" {
+			trigger.Every = ""
+		}
+		return trigger
+	case designmodels.SpecTriggerWebhook:
+		return designmodels.SpecTrigger{Type: designmodels.SpecTriggerWebhook}
+	case designmodels.SpecTriggerPoll:
+		trigger := designmodels.SpecTrigger{Type: designmodels.SpecTriggerPoll, Every: intent.Trigger.Every, Timezone: intent.OwnerTimezone}
+		if trigger.Every == "" {
+			trigger.Every = "1h"
+		}
+		return trigger
+	default:
+		return designmodels.SpecTrigger{Type: designmodels.SpecTriggerManual}
+	}
+}
+
+// applySkeletonBindings wires each block to the earlier output it reads, from the block catalogue's known inputs.
+func applySkeletonBindings(spec *designmodels.WorkflowSpec) {
+	for index := 1; index < len(spec.Nodes); index++ {
+		node := spec.Nodes[index]
+		previous := spec.Nodes[index-1]
+		previousFields := schemaFieldNames(spec, previous)
+		bindings := map[string]string{}
+		switch node.Block {
+		case "list.filter", "list.limit", "list.new_only":
+			if previousFields["items"] {
+				bindings["items"] = previous.ID + ".out.items"
+			} else if previousFields["text"] {
+				bindings["items"] = previous.ID + ".out.text"
+			}
+		case "list.combine":
+			if index >= 2 {
+				twoBack := spec.Nodes[index-2]
+				if schemaFieldNames(spec, twoBack)["items"] && previousFields["items"] {
+					bindings["first"] = twoBack.ID + ".out.items"
+					bindings["second"] = previous.ID + ".out.items"
+				}
+			}
+		case "fields.set", "flow.condition", "approval.ask", "code.custom":
+			if previousFields["items"] {
+				bindings["items"] = previous.ID + ".out.items"
+			} else if previousFields["text"] {
+				bindings["item"] = previous.ID + ".out.text"
+			} else if len(previousFields) > 0 {
+				bindings["item"] = previous.ID + ".out"
+			}
+		case "text.write", "agent.task":
+			if previousFields["items"] {
+				bindings["items"] = previous.ID + ".out.items"
+			} else if previousFields["text"] {
+				bindings["text"] = previous.ID + ".out.text"
+			}
+		}
+		if len(bindings) > 0 {
+			spec.Nodes[index].In = bindings
+		}
+	}
+}
+
+// schemaFieldNames returns the property names of the schema a node outputs.
+func schemaFieldNames(spec *designmodels.WorkflowSpec, node designmodels.SpecNode) map[string]bool {
+	names := map[string]bool{}
+	schema, found := spec.Schemas[node.Out.Schema]
+	if !found {
+		return names
+	}
+	for name := range schema.Properties {
+		names[name] = true
+	}
+	return names
+}
+
+// claimsForNodes keeps the research claims whose AppliesTo is empty (general) or names a chosen node.
+func claimsForNodes(claims []researchmodels.Claim, nodeIDs map[string]bool) []researchmodels.Claim {
+	filtered := []researchmodels.Claim{}
+	for _, claim := range claims {
+		if len(claim.AppliesTo) == 0 {
+			filtered = append(filtered, claim)
+			continue
+		}
+		for _, nodeID := range claim.AppliesTo {
+			if nodeIDs[nodeID] {
+				filtered = append(filtered, claim)
+				break
+			}
+		}
+	}
+	return filtered
+}
+
+// adoptedGaps keeps only the gaps the user adopted; unadopted gaps are not sent to fill settings.
+func adoptedGaps(gaps *researchmodels.GapList) []researchmodels.Gap {
+	if gaps == nil {
+		return []researchmodels.Gap{}
+	}
+	adopted := []researchmodels.Gap{}
+	for _, gap := range gaps.Gaps {
+		if gap.Decision == researchmodels.GapDecisionAdopted {
+			adopted = append(adopted, gap)
+		}
+	}
+	return adopted
+}
+
+// skeletonNodeIDs returns the chosen node ids as a set.
+func skeletonNodeIDs(skeleton *designmodels.WorkflowSpec) map[string]bool {
+	ids := map[string]bool{}
+	if skeleton == nil {
+		return ids
+	}
+	for _, node := range skeleton.Nodes {
+		ids[node.ID] = true
+	}
+	return ids
+}

@@ -85,3 +85,8 @@ func (repository *specRepository) SpecExists(path string) (bool, error) {
 func (repository *specRepository) StorageLocation(path string) string {
 	return repository.fileStore.RootDirectory() + "/" + path
 }
+
+// FileStore exposes the store for listing saved design snapshots.
+func (repository *specRepository) FileStore() types.FileStore {
+	return repository.fileStore
+}

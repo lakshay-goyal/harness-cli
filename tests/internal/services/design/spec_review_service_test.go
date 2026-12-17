@@ -311,13 +311,22 @@ func TestSpecReviewMaterialsHoldExactlyTheSpecFields(t *testing.T) {
 	if strings.Contains(string(judge.requests[0].MaterialsJSON), specReviewSessionIdentifier) {
 		t.Errorf("the materials must not hold the session id")
 	}
-	if len(fields) != 4 {
-		t.Errorf("expected exactly 4 keys, got %d", len(fields))
+	if len(fields) != 9 {
+		t.Errorf("expected exactly 9 keys, got %d", len(fields))
 	}
-	for _, key := range []string{"spec_path", "spec_hash", "node_ids", "spec"} {
+	for _, key := range []string{"spec_path", "spec_hash", "node_ids", "framework", "framework_line", "framework_page", "models", "blocks", "spec"} {
 		if _, found := fields[key]; !found {
 			t.Errorf("missing key %q", key)
 		}
+	}
+	if !strings.Contains(string(fields["framework_page"]), "# TypeScript") {
+		t.Errorf("expected the framework page in the reviewer facts")
+	}
+	if !strings.Contains(string(fields["models"]), "claude-haiku-5-5") {
+		t.Errorf("expected the model list in the reviewer facts")
+	}
+	if !strings.Contains(string(fields["blocks"]), "feed.read") || !strings.Contains(string(fields["blocks"]), "email.send") {
+		t.Errorf("expected the block catalogue in the reviewer facts")
 	}
 	var nodeIdentifiers []string
 	if err := json.Unmarshal(fields["node_ids"], &nodeIdentifiers); err != nil || strings.Join(nodeIdentifiers, ",") != "trigger,fetch,send" {

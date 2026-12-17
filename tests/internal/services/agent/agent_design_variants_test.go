@@ -32,6 +32,14 @@ func (service *designVariantFakeService) DiffVariants(string, string) (designmod
 	return designmodels.VariantDiff{}, nil
 }
 
+func (service *designVariantFakeService) RepairSpec(context.Context, types.SpecRepairRequest, types.Prompter) (designmodels.SpecRepairOutcome, error) {
+	return designmodels.SpecRepairOutcome{}, nil
+}
+
+func (service *designVariantFakeService) ConfirmHandEditedSpec(context.Context, types.Prompter) (designmodels.SpecEditOutcome, error) {
+	return designmodels.SpecEditOutcome{}, nil
+}
+
 // newDesignVariantToolbox builds a toolbox whose run_design records the count it is given.
 func newDesignVariantToolbox(t *testing.T) (*agent.Toolbox, *designVariantFakeService) {
 	t.Helper()
