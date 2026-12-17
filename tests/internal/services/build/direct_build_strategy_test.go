@@ -274,7 +274,7 @@ func TestPythonStrategyStopsWhenAPartFailsItsSharedCases(t *testing.T) {
 
 // T4: unfinished frameworks keep today's path and say "converted, not tested", never "tested".
 func TestUnfinishedFrameworksAreLabelledConvertedNotTested(t *testing.T) {
-	for _, framework := range []string{"langgraph", "n8n", "agent-sdk"} {
+	for _, framework := range []string{"n8n", "agent-sdk"} {
 		t.Run(framework, func(t *testing.T) {
 			fixture := newBuildServiceFixture(t, buildServiceXPostingSpec())
 			fixture.intentService.intent.Target = &sharedmodels.ProductTarget{Framework: framework, Hosting: sharedmodels.HostingThisComputer}
@@ -404,7 +404,7 @@ func TestDemoAndAcceptedSpecsCompileForTypeScriptPythonAndCrewAI(t *testing.T) {
 		"python":     {{"name in FrameworkOptions", true, ""}, {"build strategy", true, ""}, {"product program", true, ""}, {"pinned version", true, ""}, {"detector", false, "slice 5"}, {"block writers", false, "slice 16"}, {"framework page", false, "slice 16"}, {"one bench request", false, "slice 9"}},
 		"n8n":        {{"name in FrameworkOptions", true, ""}, {"build strategy", true, ""}, {"product program", true, ""}, {"pinned version", true, ""}, {"detector", false, "slice 5"}, {"block writers", false, "slice 19"}, {"framework page", false, "slice 16"}, {"one bench request", false, "slice 9"}},
 		"crewai":     {{"name in FrameworkOptions", true, ""}, {"build strategy", true, ""}, {"product program", true, ""}, {"pinned version", true, ""}, {"detector", false, "slice 5"}, {"block writers", true, ""}, {"framework page", false, "slice 16"}, {"one bench request", false, "slice 9"}},
-		"langgraph":  {{"name in FrameworkOptions", true, ""}, {"build strategy", true, ""}, {"product program", true, ""}, {"pinned version", true, ""}, {"detector", false, "slice 5"}, {"block writers", false, "slice 21"}, {"framework page", false, "slice 16"}, {"one bench request", false, "slice 9"}},
+		"langgraph":  {{"name in FrameworkOptions", true, ""}, {"build strategy", true, ""}, {"product program", true, ""}, {"pinned version", true, ""}, {"detector", false, "slice 5"}, {"block writers", true, ""}, {"framework page", false, "slice 16"}, {"one bench request", false, "slice 9"}},
 		"agent-sdk":  {{"name in FrameworkOptions", true, ""}, {"build strategy", true, ""}, {"product program", true, ""}, {"pinned version", true, ""}, {"detector", false, "slice 5"}, {"block writers", false, "slice 22"}, {"framework page", false, "slice 16"}, {"one bench request", false, "slice 9"}},
 	}
 	for _, framework := range intakemodels.FrameworkOptions() {

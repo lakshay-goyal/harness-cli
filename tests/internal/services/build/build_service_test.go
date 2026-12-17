@@ -234,6 +234,8 @@ type buildServiceFakeCompileService struct {
 	memoryStore    *storage.MemoryFileStore
 	specHash       string
 	warnings       []string      // the warnings the fake compile result carries
+	builtNotRun    bool          // the fake compile result says the product was built but not run
+	notRunReason   string        // why the fake product was not run
 	errorsByCall   map[int]error // 1-based call number → error
 	calls          int
 	targetNames    []string
@@ -259,6 +261,7 @@ func (service *buildServiceFakeCompileService) Compile(ctx context.Context, targ
 		Target: buildmodels.CompileTargetTypeScript, OutDirectory: buildServiceTestProjectDirectory,
 		TemplatedFiles: 48, LLMFiles: 3, LLMOwnedFiles: []string{}, KeptFiles: []string{},
 		SpecHash: service.specHash, SpecID: service.spec.ID, NodeCount: len(service.spec.Nodes), Checked: true, Warnings: service.warnings,
+		BuiltNotRun: service.builtNotRun, NotRunReason: service.notRunReason,
 	}, nil
 }
 

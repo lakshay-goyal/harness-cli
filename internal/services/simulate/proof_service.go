@@ -55,21 +55,26 @@ type ProofRunOutcome struct {
 // ProofOutcome is what one proof product run reports: what it tried to do (sends, failure logs, outputs) and
 // whether the framework really ran.
 type ProofOutcome struct {
-	Status         string
-	Framework      string
-	FrameworkSteps int
-	Agents         []string // agent roles that ran inside the framework (CrewAI)
-	Tokens         int      // tokens the framework reported as used (CrewAI)
-	NodesRun       int
-	NodesSkipped   int
-	FailedNode     string
-	ErrorCode      string
-	Reason         string
-	NotInstalled   bool
-	Outputs        map[string]any
-	Sends          []ProofSend
-	FailureLogs    int
-	Runs           []ProofRunOutcome
+	Status               string
+	Framework            string
+	FrameworkSteps       int
+	Agents               []string            // agent roles that ran inside the framework (CrewAI)
+	Tokens               int                 // tokens the framework reported as used (CrewAI)
+	Branches             map[string][]string // branch steps and the successors they took (LangGraph)
+	GraphNodes           []string            // the graph's nodes from forge_workflow.json (LangGraph)
+	GraphEdges           [][]string          // the graph's edges from forge_workflow.json (LangGraph)
+	ResumedAfterApproval bool                // the graph paused for approval and continued later (LangGraph)
+	RerunSteps           []string            // finished steps that ran again after approval (LangGraph)
+	NodesRun             int
+	NodesSkipped         int
+	FailedNode           string
+	ErrorCode            string
+	Reason               string
+	NotInstalled         bool
+	Outputs              map[string]any
+	Sends                []ProofSend
+	FailureLogs          int
+	Runs                 []ProofRunOutcome
 }
 
 // ProofScenario is one fixed scenario of the S06 proof list. The same list is shared by every framework.
@@ -282,6 +287,12 @@ func runOneProofScenario(ctx context.Context, sheet *verifymodels.ProofSheet, in
 			return "", nil
 		}
 	}
+	if framework == intakemodels.FrameworkLangGraph {
+		if passed, detail := judgeLangGraphProof(spec, scenario, outcome); !passed {
+			addProofRowResult(byRow, scenario.RowID, proofRowResult{detail: detail})
+			return "", nil
+		}
+	}
 	passed, detail := judgeProofScenario(spec, scenario, outcome)
 	addProofRowResult(byRow, scenario.RowID, proofRowResult{passed: passed, detail: detail})
 	return "", nil
@@ -317,6 +328,110 @@ func judgeCrewAIProof(spec *designmodels.WorkflowSpec, scenario ProofScenario, o
 		return false, "the framework reported no used tokens"
 	}
 	return true, ""
+}
+
+// judgeLangGraphProof checks the extra LangGraph full-run proof: the graph matches the design edges, a branch was
+// taken, and an approval paused the graph and continued later without running finished steps again. Older or fake
+// outcomes with no graph evidence are judged by the shared rules only.
+func judgeLangGraphProof(spec *designmodels.WorkflowSpec, scenario ProofScenario, outcome ProofOutcome) (bool, string) {
+	if scenario.ID != "full_run" {
+		return true, ""
+	}
+	if len(outcome.GraphNodes) == 0 && len(outcome.GraphEdges) == 0 && len(outcome.Branches) == 0 && !outcome.ResumedAfterApproval {
+		return true, ""
+	}
+	if detail := langGraphGraphMismatch(spec, outcome); detail != "" {
+		return false, detail
+	}
+	if len(outcome.RerunSteps) > 0 {
+		return false, "steps ran again after approval: " + strings.Join(outcome.RerunSteps, ", ")
+	}
+	if detail := langGraphBranchMismatch(spec, outcome); detail != "" {
+		return false, detail
+	}
+	if specHasApprovalStep(spec) && outcome.Status == "succeeded" && !outcome.ResumedAfterApproval {
+		return false, "the run did not continue after approval"
+	}
+	return true, ""
+}
+
+// langGraphGraphMismatch compares the graph the product reported with the design's nodes and edges.
+func langGraphGraphMismatch(spec *designmodels.WorkflowSpec, outcome ProofOutcome) string {
+	if len(outcome.GraphNodes) != len(spec.Nodes) {
+		return fmt.Sprintf("the graph has %d nodes, the design has %d", len(outcome.GraphNodes), len(spec.Nodes))
+	}
+	reportedNodes := map[string]bool{}
+	for _, nodeID := range outcome.GraphNodes {
+		reportedNodes[nodeID] = true
+	}
+	for _, node := range spec.Nodes {
+		if !reportedNodes[node.ID] {
+			return "the graph is missing step " + node.ID
+		}
+	}
+	reportedEdges := map[string]bool{}
+	for _, edge := range outcome.GraphEdges {
+		if len(edge) == 2 {
+			reportedEdges[edge[0]+"->"+edge[1]] = true
+		}
+	}
+	designEdges := map[string]bool{}
+	for _, edge := range spec.Edges {
+		designEdges[edge[0]+"->"+edge[1]] = true
+		if !reportedEdges[edge[0]+"->"+edge[1]] {
+			return fmt.Sprintf("the graph is missing edge %s -> %s", edge[0], edge[1])
+		}
+	}
+	if len(reportedEdges) != len(designEdges) {
+		return "the graph has edges the design does not name"
+	}
+	return ""
+}
+
+// langGraphBranchMismatch checks that a design with a branch took one, and every taken step is a direct successor.
+func langGraphBranchMismatch(spec *designmodels.WorkflowSpec, outcome ProofOutcome) string {
+	hasBranch := false
+	branchNodes := map[string]bool{}
+	for _, node := range spec.Nodes {
+		if node.Kind == designmodels.NodeKindBranch || node.Block == "flow.condition" {
+			hasBranch = true
+			branchNodes[node.ID] = true
+		}
+	}
+	if hasBranch && len(outcome.Branches) == 0 {
+		return "the graph took no branch"
+	}
+	for branchID, taken := range outcome.Branches {
+		if !branchNodes[branchID] {
+			return "the graph reported a branch at " + branchID + ", which is not a branch step"
+		}
+		if len(taken) == 0 {
+			return "branch " + branchID + " took no step"
+		}
+		for _, target := range taken {
+			direct := false
+			for _, edge := range spec.Edges {
+				if edge[0] == branchID && edge[1] == target {
+					direct = true
+					break
+				}
+			}
+			if !direct {
+				return fmt.Sprintf("branch %s took %s, which is not a direct successor", branchID, target)
+			}
+		}
+	}
+	return ""
+}
+
+// specHasApprovalStep reports whether a design asks a person to approve.
+func specHasApprovalStep(spec *designmodels.WorkflowSpec) bool {
+	for _, node := range spec.Nodes {
+		if node.Kind == designmodels.NodeKindHuman || node.Block == "approval.ask" {
+			return true
+		}
+	}
+	return false
 }
 
 // proofNotDoneText makes sure a not-done detail starts with the fixed wording, once.
@@ -863,20 +978,25 @@ func parseProofOutcome(stdout string) (ProofOutcome, bool) {
 			continue
 		}
 		var parsed struct {
-			Status         string            `json:"status"`
-			Framework      string            `json:"framework"`
-			FrameworkSteps int               `json:"framework_steps"`
-			Agents         []string          `json:"agents"`
-			Tokens         int               `json:"tokens"`
-			NodesRun       int               `json:"nodes_run"`
-			NodesSkipped   int               `json:"nodes_skipped"`
-			FailedNode     string            `json:"failed_node"`
-			ErrorCode      string            `json:"error_code"`
-			Reason         string            `json:"reason"`
-			Sends          []ProofSend       `json:"sends"`
-			FailureLogs    int               `json:"failure_logs"`
-			Outputs        map[string]any    `json:"outputs"`
-			Runs           []ProofRunOutcome `json:"runs"`
+			Status               string              `json:"status"`
+			Framework            string              `json:"framework"`
+			FrameworkSteps       int                 `json:"framework_steps"`
+			Agents               []string            `json:"agents"`
+			Tokens               int                 `json:"tokens"`
+			Branches             map[string][]string `json:"branches"`
+			GraphNodes           []string            `json:"graph_nodes"`
+			GraphEdges           [][]string          `json:"graph_edges"`
+			ResumedAfterApproval bool                `json:"resumed_after_approval"`
+			RerunSteps           []string            `json:"rerun_steps"`
+			NodesRun             int                 `json:"nodes_run"`
+			NodesSkipped         int                 `json:"nodes_skipped"`
+			FailedNode           string              `json:"failed_node"`
+			ErrorCode            string              `json:"error_code"`
+			Reason               string              `json:"reason"`
+			Sends                []ProofSend         `json:"sends"`
+			FailureLogs          int                 `json:"failure_logs"`
+			Outputs              map[string]any      `json:"outputs"`
+			Runs                 []ProofRunOutcome   `json:"runs"`
 		}
 		if err := json.Unmarshal([]byte(line), &parsed); err != nil {
 			continue
@@ -884,6 +1004,8 @@ func parseProofOutcome(stdout string) (ProofOutcome, bool) {
 		return ProofOutcome{
 			Status: parsed.Status, Framework: parsed.Framework, FrameworkSteps: parsed.FrameworkSteps,
 			Agents: parsed.Agents, Tokens: parsed.Tokens,
+			Branches: parsed.Branches, GraphNodes: parsed.GraphNodes, GraphEdges: parsed.GraphEdges,
+			ResumedAfterApproval: parsed.ResumedAfterApproval, RerunSteps: parsed.RerunSteps,
 			NodesRun: parsed.NodesRun, NodesSkipped: parsed.NodesSkipped, FailedNode: parsed.FailedNode,
 			ErrorCode: parsed.ErrorCode, Reason: parsed.Reason, Sends: parsed.Sends, FailureLogs: parsed.FailureLogs,
 			Outputs: parsed.Outputs, Runs: parsed.Runs,

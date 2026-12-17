@@ -188,10 +188,34 @@ func (product productFolder) failedPythonConditions(framework string) []failedCo
 	if framework == intakemodels.FrameworkCrewAI && !workflow.hasAIStep() {
 		failed = append(failed, failedCondition{reason: ForgeWorkflowFile + " has no AI step for CrewAI"})
 	}
-	if framework == intakemodels.FrameworkLangGraph && !workflow.hasEdges() {
-		failed = append(failed, failedCondition{reason: ForgeWorkflowFile + " has no edges for the graph"})
+	if framework == intakemodels.FrameworkLangGraph {
+		if !workflow.hasEdges() {
+			failed = append(failed, failedCondition{reason: ForgeWorkflowFile + " has no edges for the graph"})
+		}
+		if !product.orchestratorBuildsGraphFromEdges() {
+			failed = append(failed, failedCondition{reason: pythonOrchestrator + " does not build the graph from the workflow edges"})
+		}
 	}
 	return failed
+}
+
+// orchestratorBuildsGraphFromEdges reports whether orchestrator.py reads workflow.edges, so its graph comes from
+// the design's edges rather than a straight-line run order.
+func (product productFolder) orchestratorBuildsGraphFromEdges() bool {
+	text := stripPythonComments(product.readText(pythonOrchestrator))
+	return strings.Contains(text, "workflow.edges")
+}
+
+// stripPythonComments removes full-line comments so a condition cannot pass on a comment alone.
+func stripPythonComments(text string) string {
+	lines := []string{}
+	for _, line := range strings.Split(text, "\n") {
+		if strings.HasPrefix(strings.TrimSpace(line), "#") {
+			continue
+		}
+		lines = append(lines, line)
+	}
+	return strings.Join(lines, "\n")
 }
 
 // failedRequirementConditions: plain Python installs neither framework; CrewAI and LangGraph install their own.

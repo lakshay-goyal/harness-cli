@@ -170,12 +170,12 @@ func otherThan(framework string) string {
 	return "python"
 }
 
-// Since slice 17 TypeScript and Python are built directly and tested; the other four frameworks still test the
-// TypeScript project and their text is "converted, not tested", never "tested".
+// Since slice 17 TypeScript and Python are built directly and tested, CrewAI since slice 20 and LangGraph since
+// slice 21; n8n and Agent SDK still test the TypeScript project and their text is "converted, not tested".
 func TestOnlyTypeScriptPythonAndCrewAICountAsTestedUntilTheDirectBuilds(t *testing.T) {
 	for _, framework := range everyFrameworkName() {
 		want := "converted, not tested"
-		if framework == "typescript" || framework == "python" || framework == "crewai" {
+		if framework == "typescript" || framework == "python" || framework == "crewai" || framework == "langgraph" {
 			want = "tested"
 		}
 		if got := intake.FrameworkTestStatus(framework); got != want {

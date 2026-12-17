@@ -1436,7 +1436,7 @@ func TestFindLatestSimulationRejectsDanglingOrHostilePointer(t *testing.T) {
 // The run and its layer result carry the target of the signed contract.
 func TestSimulateCopiesTheSignedTarget(t *testing.T) {
 	fixture := newSimulationServiceFixture(t)
-	fixture.intentService.intent.Target = &sharedmodels.ProductTarget{Framework: "langgraph", Hosting: sharedmodels.HostingThisComputer}
+	fixture.intentService.intent.Target = &sharedmodels.ProductTarget{Framework: "agent-sdk", Hosting: sharedmodels.HostingThisComputer}
 
 	layer, runID, err := fixture.build().Simulate(context.Background(), simulationDefaultRequest())
 
@@ -1444,7 +1444,7 @@ func TestSimulateCopiesTheSignedTarget(t *testing.T) {
 		t.Fatalf("expected a simulation, got %v", err)
 	}
 	run := fixture.savedRun(t, runID)
-	if run.Target == nil || run.Target.Framework != "langgraph" || layer.Simulation.Target == nil || layer.Simulation.Target.Framework != "langgraph" {
-		t.Errorf("run target = %+v, layer target = %+v; want langgraph in both", run.Target, layer.Simulation.Target)
+	if run.Target == nil || run.Target.Framework != "agent-sdk" || layer.Simulation.Target == nil || layer.Simulation.Target.Framework != "agent-sdk" {
+		t.Errorf("run target = %+v, layer target = %+v; want agent-sdk in both", run.Target, layer.Simulation.Target)
 	}
 }
