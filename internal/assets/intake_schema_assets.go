@@ -11,3 +11,9 @@ var IntakeQuestionsSchemaJSON []byte
 //
 //go:embed schemas/criterion_rewrite.schema.json
 var CriterionRewriteSchemaJSON []byte
+
+// CriterionQuotesSchemaJSON is the draft-07 JSON Schema of the first criteria call, which lists what the user asked
+// for with exact quotes.
+//
+//go:embed schemas/criterion_quotes.schema.json
+var CriterionQuotesSchemaJSON []byte

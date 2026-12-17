@@ -101,12 +101,20 @@ type IrreversibleAction struct {
 	Financial bool   `yaml:"financial" json:"financial"`
 }
 
+// Criterion origin values: the user's own words or a Forge suggestion.
+const (
+	CriterionOriginUser  = "user"
+	CriterionOriginForge = "forge"
+)
+
 // SuccessCriterion is one testable promise: deterministic, judged against a rubric, or checked on a simulated clock.
 type SuccessCriterion struct {
-	ID     string `yaml:"id" json:"id"`
-	Text   string `yaml:"text" json:"text"`
-	Check  string `yaml:"check" json:"check"`
-	Rubric string `yaml:"rubric,omitempty" json:"rubric,omitempty"`
+	ID       string `yaml:"id" json:"id"`
+	Text     string `yaml:"text" json:"text"`
+	Check    string `yaml:"check" json:"check"`
+	Rubric   string `yaml:"rubric,omitempty" json:"rubric,omitempty"`
+	Origin   string `yaml:"origin,omitempty" json:"origin,omitempty"`
+	Evidence string `yaml:"evidence,omitempty" json:"evidence,omitempty"`
 }
 
 // IntentBudget is how much the workflow may spend on LLM calls each month.
@@ -122,9 +130,10 @@ type FailurePolicy struct {
 
 // Assumption is one interview slot's value, and whether Forge assumed it instead of the user answering.
 type Assumption struct {
-	Slot    string `yaml:"slot" json:"slot"`
-	Value   string `yaml:"value" json:"value"`
-	Assumed bool   `yaml:"assumed" json:"assumed"`
+	Slot       string `yaml:"slot" json:"slot"`
+	Value      string `yaml:"value" json:"value"`
+	Assumed    bool   `yaml:"assumed" json:"assumed"`
+	Unresolved bool   `yaml:"unresolved,omitempty" json:"unresolved,omitempty"`
 }
 
 // IntentSignature records who approved the contract, when, and the content hash they approved.

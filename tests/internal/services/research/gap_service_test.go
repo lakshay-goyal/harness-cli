@@ -1184,7 +1184,7 @@ func TestDecideGapsAsksMustGapsFirstWithTheRightOptions(t *testing.T) {
 		t.Errorf("expected adopt_all, G3, G1, G2, got %v", prompter.askedIDs())
 	}
 	adoptAllQuestion := prompter.askedQuestion(t, "adopt_all")
-	if adoptAllQuestion.Kind != sharedmodels.QuestionKindConfirm || adoptAllQuestion.Text != "Adopt all 3 gaps?" {
+	if adoptAllQuestion.Kind != sharedmodels.QuestionKindFreeText || !strings.Contains(adoptAllQuestion.Text, "1. G3") || adoptAllQuestion.Default != "looks right" {
 		t.Errorf("unexpected adopt_all question %+v", adoptAllQuestion)
 	}
 	mustQuestion := prompter.askedQuestion(t, "G3")

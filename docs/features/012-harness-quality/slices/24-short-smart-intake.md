@@ -31,3 +31,19 @@ Spec: S03 both parts, steps 1 to 5 + prompt for small models + tests/done. Depen
 
 ## Out of scope
 S08/S09/S10 remaining slices, design/block content, direct builds (17-23), live bench money beyond approved limit.
+
+## Review fixes
+- `--answers` file values apply to every slot before derive/default assumptions; an unknown framework is refused.
+- Criterion evidence counts only the goal and user answers (`assumed: false`), never Forge's derived defaults.
+- Criteria rewrite calls carry `evidence` and `origin`; a rewrite that turns a user criterion into Forge's is dropped.
+- Follow-up defaults are concrete passing values; placeholders and bare source keywords are rejected.
+- The assumption screen hides `framework` and refuses `change framework`.
+- Number derivation uses the injected clock and needs an explicit period or schedule context.
+- E2E scripted interviewers (`wave_04`, fake Agent SDK) answer `list_criteria_quotes` and return evidence; criteria stay `origin: user`.
+- Bench scoring reads `must_ask` / `must_not_ask` from question events into `must_ask_missed` / `must_not_ask_asked`.
+- A valid source follow-up (typed URL or default option) counts for the slot and signs; `only_me` rewrites the output recipient to `me`.
+- A follow-up default answer stores the chosen option text as a user answer, not the slot's own default.
+- Invalid ask-never values in `--answers` (budget, time zone) fail with `intake_answer_rejected`.
+- Valid schedule answers are converted (12-hour am/pm included) and stored in canonical cron shorthand.
+- Generic filler words (`news feed please`, `search the internet please`) are rejected as sources while concrete URLs, named systems, feeds and search phrases pass.
+- Note: `TestHelperCallCost*` e2e fails on pre-slice24 batch4 commit `67645b10` too (fake SDK lacks `complexity_facts` answer); unrelated to slice 24.

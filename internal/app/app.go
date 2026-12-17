@@ -1003,7 +1003,8 @@ func addIntakeInterviewer(application *App, builtRepositories RepositorySet, pro
 		IntentService: application.IntentService, IntentRepository: builtRepositories.intentRepository,
 		ProfileService: application.ProfileService, CoreAdapter: application.CoreAdapter,
 		EventSink: application.EventLogService, SavedAnswers: application.SavedAnswerService,
-		Config: application.ConfigService,
+		Config: application.ConfigService, PythonFinder: application.PythonFinder,
+		LookPath: application.ProcessRunner.LookPath,
 	}, types.IntakeSettings{WorkingDirectory: projectDirectory}, application.Logger, application.CurrentTime)
 }
 

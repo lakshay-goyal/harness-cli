@@ -67,6 +67,17 @@ func NewAnswerFilePrompter(path string) (*AnswerFilePrompter, error) {
 	return &AnswerFilePrompter{path: path, answers: answers, usedKeys: map[string]bool{}}, nil
 }
 
+// AnswerForSlot returns the file's answer for a slot without asking or using the key, so a never-asked slot
+// such as framework can still use the value the file supplied.
+func (prompter *AnswerFilePrompter) AnswerForSlot(slotID string) ([]string, bool) {
+	for key, texts := range prompter.answers {
+		if key == slotID && !isOneBlankText(texts) {
+			return append([]string{}, texts...), true
+		}
+	}
+	return nil, false
+}
+
 // Ask answers the question from the file, by question id first and slot second.
 func (prompter *AnswerFilePrompter) Ask(question sharedmodels.Question) (sharedmodels.Answer, error) {
 	// 1. Check the question itself before looking anything up.

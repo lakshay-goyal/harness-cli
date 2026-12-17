@@ -330,6 +330,7 @@ func checkSuccessCriteria(criteria []intakemodels.SuccessCriterion) []sharedmode
 		problems = append(problems, checkCriterionText(criterionPath, criterion.Text)...)
 		problems = append(problems, checkCriterionCheck(criterionPath, criterion.Check)...)
 		problems = append(problems, checkCriterionRubric(criterionPath, criterion)...)
+		problems = append(problems, checkCriterionOrigin(criterionPath, criterion)...)
 		seenIDs[criterion.ID] = true
 	}
 	return problems
@@ -379,6 +380,14 @@ func checkCriterionRubric(criterionPath string, criterion intakemodels.SuccessCr
 		problems = append(problems, oneProblem(rubricPath, "rubric must be a relative path inside the project")...)
 	}
 	return problems
+}
+
+// checkCriterionOrigin checks that a stated origin is user or forge; older files without origin stay valid.
+func checkCriterionOrigin(criterionPath string, criterion intakemodels.SuccessCriterion) []sharedmodels.ValidationProblem {
+	if criterion.Origin == "" || criterion.Origin == intakemodels.CriterionOriginUser || criterion.Origin == intakemodels.CriterionOriginForge {
+		return nil
+	}
+	return oneProblem(criterionPath+".origin", "origin must be user or forge")
 }
 
 // checkBudget is V26: the monthly LLM budget is a real number above 0.
