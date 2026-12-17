@@ -119,6 +119,20 @@ func (phase *adoptFakePhaseService) AddUnknownCostTokens(tokens int) error {
 	return nil
 }
 
+// AddCodexUsage is the same for one Codex call.
+func (phase *adoptFakePhaseService) AddCodexUsage(tokens int) error {
+	phase.calls = append(phase.calls, "AddCodexUsage")
+	return nil
+}
+
+// ContinuePhase changes nothing, like the real one.
+func (*adoptFakePhaseService) ContinuePhase(sharedmodels.ProjectPhase) error { return nil }
+
+// CancelPhase is the same as BlockPhase: both stop the phase with a reason.
+func (phase *adoptFakePhaseService) CancelPhase(phaseToCancel sharedmodels.ProjectPhase, reason string) error {
+	return phase.BlockPhase(phaseToCancel, reason)
+}
+
 // AppendAudit keeps the entry unless it is scripted to fail.
 func (phase *adoptFakePhaseService) AppendAudit(entry sharedmodels.AuditEntry) error {
 	phase.calls = append(phase.calls, "AppendAudit "+entry.Kind)
@@ -383,6 +397,7 @@ func (harness *adoptTestHarness) useStores(projectStore types.FileStore, forgeSt
 		ForgeFileStore:         forgeStore,
 		N8nNodeTypesJSON:       assets.N8nNodeTypesJSON,
 		Logger:                 logger,
+		CurrentTime:            testutil.FixedClock(),
 	}
 }
 
@@ -493,6 +508,7 @@ func TestNewAdoptServiceWithNilDependencyReturnsMisconfigured(t *testing.T) {
 		{"ForgeFileStore", func(dependencies *types.AdoptDependencies) { dependencies.ForgeFileStore = nil }},
 		{"N8nNodeTypesJSON", func(dependencies *types.AdoptDependencies) { dependencies.N8nNodeTypesJSON = nil }},
 		{"Logger", func(dependencies *types.AdoptDependencies) { dependencies.Logger = nil }},
+		{"CurrentTime", func(dependencies *types.AdoptDependencies) { dependencies.CurrentTime = nil }},
 	}
 	for _, test := range tests {
 		t.Run(test.dependency, func(t *testing.T) {

@@ -3,6 +3,7 @@ package types
 import (
 	"context"
 	"log/slog"
+	"time"
 
 	"harness_cli/internal/models/adoptmodels"
 )
@@ -37,4 +38,5 @@ type AdoptDependencies struct {
 	ForgeFileStore         FileStore      // deletes intent.yaml and spec.yaml after a failed save
 	N8nNodeTypesJSON       []byte         // assets.N8nNodeTypesJSON (S57)
 	Logger                 *slog.Logger
+	CurrentTime            func() time.Time // measures the model calls
 }

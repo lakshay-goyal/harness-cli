@@ -2,9 +2,11 @@ package agentcommands
 
 import (
 	"context"
+	"encoding/json"
 
 	tea "github.com/charmbracelet/bubbletea"
 
+	"harness_cli/internal/adapters/eventadapters"
 	"harness_cli/internal/apperrors/sharederrors"
 	"harness_cli/internal/models/sharedmodels"
 	"harness_cli/internal/types"
@@ -59,16 +61,32 @@ func (observer ScreenObserver) ToolFinished(call types.ToolCall, result types.To
 }
 
 // forwardEvent turns an event of a phase service's own agent into a progress line on screen. A notice from Forge
-// itself stays on screen.
+// itself stays on screen. A Codex call is also counted for /cost, because the agent's own session does not know about it.
 func (observer ScreenObserver) forwardEvent(event types.Event) {
 	if notice := noticeOfEvent(event); notice != "" {
 		observer.Sender.send(types.NoticeMessage{Text: notice})
 		return
 	}
+	tokens, isCodexCall := codexTokensOf(event)
+	if isCodexCall {
+		observer.Sender.send(types.CodexCallMessage{Tokens: tokens})
+	}
 	line := subEventLine(event)
 	if line != "" {
 		observer.Sender.send(types.SubEventMessage{Line: line})
 	}
+}
+
+// codexTokensOf returns the tokens of a Codex call, and false for every other event.
+func codexTokensOf(event types.Event) (int, bool) {
+	if event.Type != eventadapters.EventTypeModelCall {
+		return 0, false
+	}
+	var modelCall types.ModelCallData
+	if json.Unmarshal(event.Data, &modelCall) != nil || modelCall.Provider != eventadapters.ModelProviderCodex {
+		return 0, false
+	}
+	return modelCall.InputTokens + modelCall.OutputTokens, true
 }
 
 // ScreenPrompter shows the phase services' questions on screen and waits for the answer. One prompter serves

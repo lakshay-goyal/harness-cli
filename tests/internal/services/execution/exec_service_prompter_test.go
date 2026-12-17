@@ -402,3 +402,18 @@ func TestHeadlessPrompterApprovesOnlyTheGatesThePersonaLists(t *testing.T) {
 		}
 	})
 }
+
+// personAnswerSource is an answer source with a person behind it.
+type personAnswerSource struct{ execution.DefaultsOnlyPrompter }
+
+func (personAnswerSource) AsksPerson() bool { return true }
+
+// D102 (B1): the headless prompter says what its source says: the defaults are no person.
+func TestHeadlessPrompterPassesOnWhetherAPersonAnswers(t *testing.T) {
+	if prompter := (&execution.HeadlessPrompter{Source: execution.DefaultsOnlyPrompter{}}); prompter.AsksPerson() {
+		t.Error("expected no person behind the defaults")
+	}
+	if prompter := (&execution.HeadlessPrompter{Source: personAnswerSource{}}); !prompter.AsksPerson() {
+		t.Error("expected the person behind the source")
+	}
+}

@@ -1269,4 +1269,5 @@ func TestInterruptDuringBuildExitsWithTheCancelledCode(t *testing.T) {
 	if !strings.Contains(statusOutput, "Running: build") {
 		t.Errorf("expected the build phase left running so forge build resumes it:\n%s", statusOutput)
 	}
+	cancelledPhasesCheckLastEnd(t, workingDirectory, "build")
 }

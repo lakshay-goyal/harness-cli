@@ -52,6 +52,7 @@ func TestNewUpdateServiceWithNilDependencyReturnsMisconfigured(t *testing.T) {
 		{field: "CoreAdapter", clear: func(dependencies *types.UpdateDependencies) { dependencies.CoreAdapter = nil }},
 		{field: "EventSink", clear: func(dependencies *types.UpdateDependencies) { dependencies.EventSink = nil }},
 		{field: "WorkspaceRepository", clear: func(dependencies *types.UpdateDependencies) { dependencies.WorkspaceRepository = nil }},
+		{field: "StateLock", clear: func(dependencies *types.UpdateDependencies) { dependencies.StateLock = nil }},
 		{field: "CandidateFactory", clear: func(dependencies *types.UpdateDependencies) { dependencies.CandidateFactory = nil }},
 		{field: "ShadowRunService", clear: func(dependencies *types.UpdateDependencies) { dependencies.ShadowRunService = nil }},
 		{field: "Logger", clear: func(dependencies *types.UpdateDependencies) { dependencies.Logger = nil }},

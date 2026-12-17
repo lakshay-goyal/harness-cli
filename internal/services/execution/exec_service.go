@@ -422,6 +422,11 @@ type execAnswerEventData struct {
 	From           string `json:"from,omitempty"`
 }
 
+// AsksPerson says what the answer source says: an answers file, a persona and the defaults are no person.
+func (prompter *HeadlessPrompter) AsksPerson() bool {
+	return prompteradapters.AsksPerson(prompter.Source)
+}
+
 // Ask answers one question by the headless rules: an override is never asked and is always no, a default yes
 // becomes no, and every other answer comes from the source unchanged.
 func (prompter *HeadlessPrompter) Ask(question sharedmodels.Question) (sharedmodels.Answer, error) {

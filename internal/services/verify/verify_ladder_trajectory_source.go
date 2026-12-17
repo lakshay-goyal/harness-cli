@@ -52,7 +52,8 @@ func (source *eventLogTrajectorySource) CollectTrajectories(ctx context.Context,
 		return nil, err
 	}
 
-	// 2. Read the event log once.
+	// 2. Read the event log once. This is strict, because the events prove what the agent did: a line that cannot be read
+	//    could be the one that fails the run.
 	events, err := source.eventRepository.ListEvents()
 	if err != nil {
 		return nil, err

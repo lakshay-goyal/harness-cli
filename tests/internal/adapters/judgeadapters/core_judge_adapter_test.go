@@ -14,6 +14,7 @@ import (
 	"harness_cli/internal/adapters/judgeadapters"
 	"harness_cli/internal/apperrors/sharederrors"
 	"harness_cli/internal/apperrors/verifyerrors"
+	"harness_cli/internal/testutil"
 	"harness_cli/internal/types"
 )
 
@@ -22,7 +23,7 @@ func TestCoreJudgeRunsFreshContextWithoutTools(t *testing.T) {
 	core := &codexJudgeFakeCoreAdapter{Result: codexJudgeCompletedResult(`{"score":2}`)}
 	request := codexJudgeValidRequest()
 
-	_, err := judgeadapters.NewCoreJudgeAdapter(core, codexJudgeProfile()).Judge(context.Background(), request)
+	_, err := judgeadapters.NewCoreJudgeAdapter(core, codexJudgeProfile(), &testutil.RecordingEventSink{}).Judge(context.Background(), request)
 
 	if err != nil {
 		t.Fatalf("expected no error, got %v", err)
@@ -61,7 +62,7 @@ func TestCoreJudgeRequestModelWinsOverProfileModel(t *testing.T) {
 	request := codexJudgeValidRequest()
 	request.Model = "claude-opus-5-5"
 
-	_, err := judgeadapters.NewCoreJudgeAdapter(core, codexJudgeProfile()).Judge(context.Background(), request)
+	_, err := judgeadapters.NewCoreJudgeAdapter(core, codexJudgeProfile(), &testutil.RecordingEventSink{}).Judge(context.Background(), request)
 
 	if err != nil || core.Requests[0].Model != "claude-opus-5-5" {
 		t.Errorf("expected the request model, got %v, %+v", err, core.Requests)
@@ -73,7 +74,7 @@ func TestCoreJudgeVerdictRules(t *testing.T) {
 	t.Run("completed with an object is the verdict", func(t *testing.T) {
 		core := &codexJudgeFakeCoreAdapter{Result: codexJudgeCompletedResult(`{ "score": 2 }`)}
 
-		result, err := judgeadapters.NewCoreJudgeAdapter(core, codexJudgeProfile()).Judge(context.Background(), codexJudgeValidRequest())
+		result, err := judgeadapters.NewCoreJudgeAdapter(core, codexJudgeProfile(), &testutil.RecordingEventSink{}).Judge(context.Background(), codexJudgeValidRequest())
 
 		if err != nil {
 			t.Fatalf("expected no error, got %v", err)
@@ -101,7 +102,7 @@ func TestCoreJudgeVerdictRules(t *testing.T) {
 		t.Run(testCase.name, func(t *testing.T) {
 			core := &codexJudgeFakeCoreAdapter{Result: testCase.result}
 
-			_, err := judgeadapters.NewCoreJudgeAdapter(core, codexJudgeProfile()).Judge(context.Background(), codexJudgeValidRequest())
+			_, err := judgeadapters.NewCoreJudgeAdapter(core, codexJudgeProfile(), &testutil.RecordingEventSink{}).Judge(context.Background(), codexJudgeValidRequest())
 
 			var invalid *verifyerrors.ErrJudgeVerdictInvalid
 			if !errors.As(err, &invalid) || invalid.Judge != "core" || invalid.Reason == "" {
@@ -113,7 +114,7 @@ func TestCoreJudgeVerdictRules(t *testing.T) {
 	t.Run("the stop reason is named in the reason", func(t *testing.T) {
 		core := &codexJudgeFakeCoreAdapter{Result: types.AgentRunResult{StopReason: coreadapters.StopReasonMaxTurns}}
 
-		_, err := judgeadapters.NewCoreJudgeAdapter(core, codexJudgeProfile()).Judge(context.Background(), codexJudgeValidRequest())
+		_, err := judgeadapters.NewCoreJudgeAdapter(core, codexJudgeProfile(), &testutil.RecordingEventSink{}).Judge(context.Background(), codexJudgeValidRequest())
 
 		if err == nil || !strings.Contains(err.Error(), "max_turns") {
 			t.Errorf("expected max_turns in the message, got %v", err)
@@ -124,7 +125,7 @@ func TestCoreJudgeVerdictRules(t *testing.T) {
 		upstream := sharederrors.NewErrSidecarUnavailable("typescript", "no node", nil)
 		core := &codexJudgeFakeCoreAdapter{Result: codexJudgeCompletedResult(`{"score":1}`), RunError: upstream}
 
-		result, err := judgeadapters.NewCoreJudgeAdapter(core, codexJudgeProfile()).Judge(context.Background(), codexJudgeValidRequest())
+		result, err := judgeadapters.NewCoreJudgeAdapter(core, codexJudgeProfile(), &testutil.RecordingEventSink{}).Judge(context.Background(), codexJudgeValidRequest())
 
 		if !errors.Is(err, upstream) {
 			t.Errorf("expected the same error, got %v", err)
@@ -140,7 +141,7 @@ func TestCoreJudgeWithUnwritableTempFolderReturnsPreparingError(t *testing.T) {
 	t.Setenv("TMPDIR", filepath.Join(t.TempDir(), "missing"))
 	core := &codexJudgeFakeCoreAdapter{Result: codexJudgeCompletedResult(`{"score":1}`)}
 
-	_, err := judgeadapters.NewCoreJudgeAdapter(core, codexJudgeProfile()).Judge(context.Background(), codexJudgeValidRequest())
+	_, err := judgeadapters.NewCoreJudgeAdapter(core, codexJudgeProfile(), &testutil.RecordingEventSink{}).Judge(context.Background(), codexJudgeValidRequest())
 
 	var preparing *verifyerrors.ErrPreparingJudge
 	if !errors.As(err, &preparing) || len(core.Requests) != 0 {

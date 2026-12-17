@@ -125,8 +125,8 @@ func TestAblationAppliedIsAValidEventType(t *testing.T) {
 	if eventadapters.EventTypeAblationApplied != "ablation_applied" {
 		t.Errorf("expected the type ablation_applied, got %q", eventadapters.EventTypeAblationApplied)
 	}
-	if len(eventadapters.EventTypes) != 13 || eventadapters.EventTypes[12] != eventadapters.EventTypeAblationApplied {
-		t.Fatalf("expected 13 event types ending in ablation_applied, got %v", eventadapters.EventTypes)
+	if len(eventadapters.EventTypes) != 21 || eventadapters.EventTypes[12] != eventadapters.EventTypeAblationApplied {
+		t.Fatalf("expected 21 event types with ablation_applied as the 13th, got %v", eventadapters.EventTypes)
 	}
 	seen := map[string]bool{}
 	for _, eventType := range eventadapters.EventTypes {

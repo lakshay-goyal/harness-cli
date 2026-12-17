@@ -59,6 +59,7 @@ type pipelineStepOutcome struct {
 	blockedReason string
 	costUSD       float64
 	hasUnknownRun bool // the step ran a model call with an unknown cost and no counted token
+	codexTokens   int  // the tokens of one Codex call the step made; 0 = no call
 	afterStep     func()
 }
 
@@ -258,6 +259,11 @@ func (fixture *pipelineTestFixture) finishStep(phase sharedmodels.ProjectPhase) 
 	fixture.t.Helper()
 	outcome := fixture.outcomes[phase]
 	fixture.addCost(outcome.costUSD)
+	if outcome.codexTokens > 0 {
+		if err := fixture.realPhaseService.AddCodexUsage(outcome.codexTokens); err != nil {
+			fixture.t.Fatal(err)
+		}
+	}
 	if outcome.hasUnknownRun {
 		if err := fixture.realPhaseService.AddUnknownCostTokens(0); err != nil {
 			fixture.t.Fatalf("could not add the unknown cost: %v", err)
@@ -436,6 +442,20 @@ func (service *pipelineRecordingPhaseService) AddBuildCost(costUSD float64, isEs
 func (service *pipelineRecordingPhaseService) AddUnknownCostTokens(tokens int) error {
 	service.fixture.record("AddUnknownCostTokens")
 	return service.fixture.realPhaseService.AddUnknownCostTokens(tokens)
+}
+
+// AddCodexUsage is the same for one Codex call.
+func (service *pipelineRecordingPhaseService) AddCodexUsage(tokens int) error {
+	service.fixture.record("AddCodexUsage")
+	return service.fixture.realPhaseService.AddCodexUsage(tokens)
+}
+
+// ContinuePhase changes nothing, like the real one.
+func (*pipelineRecordingPhaseService) ContinuePhase(sharedmodels.ProjectPhase) error { return nil }
+
+// CancelPhase is the same as BlockPhase: both stop the phase with a reason.
+func (service *pipelineRecordingPhaseService) CancelPhase(phase sharedmodels.ProjectPhase, reason string) error {
+	return service.BlockPhase(phase, reason)
 }
 
 // AppendAudit passes through to the real service.
