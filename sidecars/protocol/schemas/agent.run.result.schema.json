@@ -64,6 +64,7 @@
             "additionalProperties": false
           }
         },
+        "has_unreadable_helper_calls": {"type": "boolean", "description": "True when the host saw a helper call, or an export that can hold one, that it could not read. The run is then an estimate. Absent otherwise."},
         "over_budget_tokens": {"type": "integer", "minimum": 1, "description": "How many tokens a finished run used above its token budget. Absent within the budget."}
       },
       "additionalProperties": false

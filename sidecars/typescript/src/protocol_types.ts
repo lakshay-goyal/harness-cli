@@ -68,6 +68,8 @@ export type Usage = {
   reported_cost?: ReportedCost;
   // Left out when the host saw no helper call.
   helper_calls?: HelperCall[];
+  // True when the host saw a helper call, or an export that can hold one, that it could not read. Left out otherwise.
+  has_unreadable_helper_calls?: boolean;
   // How many tokens a finished run used above its token budget. Left out for a run within its budget.
   over_budget_tokens?: number;
 };

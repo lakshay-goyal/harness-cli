@@ -148,10 +148,15 @@ def has_none(path: Path, variable_pattern: re.Pattern[str], setting_names: tuple
     return isinstance(variables, dict) and not any(variable_pattern.fullmatch(name) for name in variables)
 
 
+def refuse_constant(name: str) -> None:
+    """Python reads NaN and Infinity, but they are not JSON: the TypeScript host calls such a file broken too."""
+    raise ValueError(f"{name} is not JSON")
+
+
 def parsed_settings(content: bytes) -> object:
     """Reads the JSON of a settings file; None when it is broken. A file can start with a byte order mark."""
     try:
-        return json.loads(content.decode("utf-8-sig", errors="replace"))
+        return json.loads(content.decode("utf-8-sig", errors="replace"), parse_constant=refuse_constant)
     except (ValueError, RecursionError):
         return None
 
