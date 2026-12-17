@@ -27,8 +27,32 @@ type PythonCheckSettings struct {
 type CompileTarget interface {
 	// Name is the --target name, for example "typescript".
 	Name() string
+	// CheckSpec lists every part of the spec this target cannot build, in a fixed order; empty means it can.
+	// It writes nothing and starts nothing. Compile calls it first, so lint and build always agree.
+	CheckSpec(spec *designmodels.WorkflowSpec, intent *intakemodels.IntentContract) []designmodels.SpecValidationProblem
 	// Compile writes the project of the spec into out and says what it wrote.
 	Compile(spec *designmodels.WorkflowSpec, intent *intakemodels.IntentContract, out FileStore) (buildmodels.CompileResult, error)
+}
+
+// UnsupportedSpecPart is one part of a spec a compile target cannot build.
+type UnsupportedSpecPart struct {
+	Path    string // where it is in the spec, for example "nodes[2].on_fail"
+	Refusal error  // the error Compile returns for it
+	Warning bool   // true: the build accepts the spec in spite of it (a rule new in slice 8 meeting a spec without a target)
+}
+
+// SpecBuildChecker says whether Forge can build a spec for a framework, without building it. Lint rule L0-17 uses it.
+type SpecBuildChecker interface {
+	// CheckSpecForFramework lists every part of the spec a build for this framework would refuse; empty means none.
+	// A framework Forge cannot check is an error, never an empty list.
+	CheckSpecForFramework(framework string, spec *designmodels.WorkflowSpec, intent *intakemodels.IntentContract) ([]designmodels.SpecValidationProblem, error)
+}
+
+// CheckingCompileService is what NewCompileService returns: one value that builds a spec and checks it, so both use
+// the same targets.
+type CheckingCompileService interface {
+	CompileService
+	SpecBuildChecker
 }
 
 // CompileService is `forge compile`: it turns spec.yaml into a project and checks that the project loads.

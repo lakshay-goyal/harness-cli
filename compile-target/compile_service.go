@@ -16,6 +16,7 @@ import (
 	"harness_cli/internal/models/buildmodels"
 	"harness_cli/internal/models/designmodels"
 	"harness_cli/internal/models/intakemodels"
+	"harness_cli/internal/services/design"
 	"harness_cli/internal/services/intake"
 	"harness_cli/internal/storage"
 	"harness_cli/internal/types"
@@ -58,7 +59,7 @@ type compileService struct {
 // NewCompileService builds the compile service. Every target must have a name no other target has.
 func NewCompileService(specService types.SpecService, intentService types.IntentService, targets []types.CompileTarget,
 	projectFileStore types.FileStore, openOutputStore func(directory string) types.FileStore,
-	nodeRunner types.NodeRunner, pythonCheck types.PythonCheckSettings, checkTimeout time.Duration, logger *slog.Logger) (types.CompileService, error) {
+	nodeRunner types.NodeRunner, pythonCheck types.PythonCheckSettings, checkTimeout time.Duration, logger *slog.Logger) (types.CheckingCompileService, error) {
 	targetsByName := map[string]types.CompileTarget{}
 	targetNames := []string{}
 	for _, target := range targets {
@@ -109,12 +110,12 @@ func (service *compileService) Compile(ctx context.Context, targetName string, o
 	if err != nil {
 		return service.compileFailed(target.Name(), err)
 	}
-	// 4. Load spec.yaml; S05's rules must all pass.
+	// 4. Load spec.yaml; the spec rules must all pass.
 	spec, err := service.specService.GetSpec(designmodels.DefaultSpecPath)
 	if err != nil {
 		return service.compileFailed(target.Name(), err)
 	}
-	if err := guardSpecHasNoProblems(service.specService.CheckSpec(spec)); err != nil {
+	if err := guardSpecHasNoProblems(service.findSpecRuleProblems(spec)); err != nil {
 		return service.compileFailed(target.Name(), err)
 	}
 	// 5. Load the intent (it gives the owner's time zone).
@@ -124,6 +125,10 @@ func (service *compileService) Compile(ctx context.Context, targetName string, o
 	}
 	// 6. Compile: the target writes every file of the project.
 	result, err := target.Compile(spec, intent, outputStore)
+	if err != nil {
+		return service.compileFailed(target.Name(), explainMissedRefusal(target, spec, intent, err))
+	}
+	result.Warnings, err = service.warningTexts(spec, intent)
 	if err != nil {
 		return service.compileFailed(target.Name(), err)
 	}
@@ -166,10 +171,106 @@ func (service *compileService) CheckTargetCanCompile(targetName string, spec *de
 		return err
 	}
 	if _, err := target.Compile(spec, intent, storage.NewMemoryFileStore()); err != nil {
-		_, err = service.compileFailed(target.Name(), err)
+		_, err = service.compileFailed(target.Name(), explainMissedRefusal(target, spec, intent, err))
 		return err
 	}
 	return nil
+}
+
+// findSpecRuleProblems lists every broken spec rule, each with a fix text. Compile and CheckSpecForFramework both call
+// it, so lint and build say the same.
+func (service *compileService) findSpecRuleProblems(spec *designmodels.WorkflowSpec) []designmodels.SpecValidationProblem {
+	return design.WithFixTexts(service.specService.CheckSpec(spec))
+}
+
+// CheckSpecForFramework lists every part of the spec a build for this framework would refuse: broken spec rules
+// first, then what the targets refuse. It only reads the spec: no file is written and no program is started.
+func (service *compileService) CheckSpecForFramework(framework string, spec *designmodels.WorkflowSpec, intent *intakemodels.IntentContract) ([]designmodels.SpecValidationProblem, error) {
+	// 1. A framework without a target cannot be checked.
+	frameworkTarget, err := service.findTarget(framework)
+	if err != nil {
+		return nil, err
+	}
+	// 2. The build checks the spec rules before any target runs.
+	problems := appendNewProblems(service.findSpecRuleProblems(spec), frameworkTarget.CheckSpec(spec, intent))
+	if frameworkTarget.Name() == buildmodels.CompileTargetTypeScript {
+		return problems, nil
+	}
+	// 3. Forge always builds and tests the TypeScript project first and exports it afterwards, so a design for
+	//    another framework must pass the TypeScript check too.
+	typeScriptTarget, err := service.findTarget(buildmodels.CompileTargetTypeScript)
+	if err != nil {
+		return nil, err
+	}
+	return appendNewProblems(problems, typeScriptTarget.CheckSpec(spec, intent)), nil
+}
+
+// appendNewProblems adds the problems whose path is not in the list yet, so one wrong part is reported once. A warning
+// already in the list gives way to an error at the same path: the build refuses that part, so it must show as an error.
+func appendNewProblems(problems []designmodels.SpecValidationProblem, moreProblems []designmodels.SpecValidationProblem) []designmodels.SpecValidationProblem {
+	positionsByPath := map[string]int{}
+	for position, problem := range problems {
+		positionsByPath[problem.Path] = position
+	}
+	for _, problem := range moreProblems {
+		position, isReported := positionsByPath[problem.Path]
+		if !isReported {
+			positionsByPath[problem.Path] = len(problems)
+			problems = append(problems, problem)
+			continue
+		}
+		if problems[position].Warning && !problem.Warning {
+			problems[position] = problem
+		}
+	}
+	return problems
+}
+
+// explainMissedRefusal marks a refusal the target's own CheckSpec did not report as a Forge bug, so nobody edits a
+// good design because of it. Every other error (a disk error, a broken template) comes back unchanged.
+func explainMissedRefusal(target types.CompileTarget, spec *designmodels.WorkflowSpec, intent *intakemodels.IntentContract, err error) error {
+	if !isSpecRefusal(err) || countErrorProblems(target.CheckSpec(spec, intent)) > 0 {
+		return err
+	}
+	return builderrors.NewErrBuildCheckMissedRefusal(target.Name(), err)
+}
+
+// warningTexts returns "<path>: <message>" for every warning of the build check for the framework of the intent. It is the
+// same check lint runs, so build, lint, verify and update show the same warnings.
+func (service *compileService) warningTexts(spec *designmodels.WorkflowSpec, intent *intakemodels.IntentContract) ([]string, error) {
+	framework, err := intake.FrameworkOf(intent)
+	if err != nil {
+		return nil, err
+	}
+	problems, err := service.CheckSpecForFramework(framework, spec, intent)
+	if err != nil {
+		return nil, err
+	}
+	warnings := []string{}
+	for _, problem := range problems {
+		if problem.Warning {
+			warnings = append(warnings, problem.Path+": "+problem.Message)
+		}
+	}
+	return warnings, nil
+}
+
+// countErrorProblems counts the problems that are not warnings: a warning is not a refusal the check reported.
+func countErrorProblems(problems []designmodels.SpecValidationProblem) int {
+	count := 0
+	for _, problem := range problems {
+		if !problem.Warning {
+			count++
+		}
+	}
+	return count
+}
+
+// isSpecRefusal says whether an error means "this target cannot build this design".
+func isSpecRefusal(err error) bool {
+	var unsupportedError *builderrors.ErrCompileSpecUnsupported
+	var n8nError *builderrors.ErrN8nConstructsUnsupported
+	return errors.As(err, &unsupportedError) || errors.As(err, &n8nError)
 }
 
 // compileFailed logs a failed compile once, with the target and the error code, and returns the error unchanged.
