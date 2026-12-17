@@ -85,8 +85,9 @@ type GapSettings struct {
 
 // QuoteVerifierSettings holds the judge model, from CoreConfig.HelperModel (S07).
 type QuoteVerifierSettings struct {
-	HelperModel  string
-	CheckTimeout time.Duration // 0 means the 3-minute limit of the whole check step
+	HelperModel        string
+	CheckTimeout       time.Duration // wall-clock limit of the whole check step; 0 means 3 minutes
+	JudgePulseInterval time.Duration // interval of progress pulses while a judge call waits; 0 means 10 seconds
 }
 
 // ClaimCheck is the detail of one checked claim (not stored).

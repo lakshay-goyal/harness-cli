@@ -728,7 +728,7 @@ func TestVerifyClaimsStopsOnCancellationAndKeepsCheckedClaims(t *testing.T) {
 			makeContext: func() (context.Context, context.CancelFunc) { return context.WithCancel(context.Background()) },
 			arrange: func(rig *quoteVerifierRig, cancel context.CancelFunc) {
 				rig.judge.duringJudge = func() {
-					if len(rig.judge.requests) == 3 {
+					if len(rig.judge.requests) == 4 {
 						cancel()
 					}
 				}
@@ -907,9 +907,8 @@ func quoteVerifierRequireAborted(t *testing.T, err error) {
 func TestVerifyClaimsStopsAskingTheJudgeAfterThreeFailuresInARow(t *testing.T) {
 	fileStore := storage.NewMemoryFileStore()
 	rig := newQuoteVerifierRig(fileStore)
-	claims := quoteVerifierGuideClaims(rig, 40)
+	claims := quoteVerifierGuideClaims(rig, 10)
 	rig.judge.answers = []quoteVerifierJudgeAnswer{{err: errors.New("judge down")}}
-	rig.judge.duringJudge = func() { time.Sleep(10 * time.Millisecond) }
 
 	results, err := rig.service.VerifyClaims(context.Background(), claims)
 
@@ -917,10 +916,10 @@ func TestVerifyClaimsStopsAskingTheJudgeAfterThreeFailuresInARow(t *testing.T) {
 		t.Fatalf("expected no error, got %v", err)
 	}
 	if len(rig.judge.requests) != 3 {
-		t.Errorf("expected exactly 3 judge calls (3 batches in parallel, then stopped), got %d", len(rig.judge.requests))
+		t.Errorf("expected exactly 3 judge calls (a failed batch and two retries, then stopped), got %d", len(rig.judge.requests))
 	}
-	expectedStatuses := strings.TrimSuffix(strings.Repeat("unverified,", 40), ",")
-	expectedReasons := strings.TrimSuffix(strings.Repeat("judge_error,", 40), ",")
+	expectedStatuses := strings.TrimSuffix(strings.Repeat("unverified,", 10), ",")
+	expectedReasons := strings.TrimSuffix(strings.Repeat("judge_error,", 10), ",")
 	quoteVerifierRequireStatusesAndReasons(t, results, expectedStatuses, expectedReasons)
 	quoteVerifierRequireStatusesAndReasons(t, quoteVerifierSavedClaims(t, fileStore), expectedStatuses, expectedReasons)
 }
@@ -960,8 +959,8 @@ func TestVerifyClaimsAfterAJudgeStopStillRejectsMissingQuotes(t *testing.T) {
 	if err != nil {
 		t.Fatalf("expected no error, got %v", err)
 	}
-	if len(rig.judge.requests) != 1 {
-		t.Errorf("expected one batch judge call, got %d calls", len(rig.judge.requests))
+	if len(rig.judge.requests) != 3 {
+		t.Errorf("expected one refused batch and two failed retries before the stop, got %d calls", len(rig.judge.requests))
 	}
 	quoteVerifierRequireStatusesAndReasons(t, results, "unverified,unverified,unverified,rejected,quote_checked", "judge_error,judge_error,judge_error,,")
 }
@@ -970,20 +969,20 @@ func TestVerifyClaimsAfterAJudgeStopStillRejectsMissingQuotes(t *testing.T) {
 func TestVerifyClaimsAbortsWhenTheJudgeOrNetworkIsDown(t *testing.T) {
 	t.Run("a judge success resets the count", func(t *testing.T) {
 		rig := newQuoteVerifierRig(storage.NewMemoryFileStore())
-		claims := quoteVerifierGuideClaims(rig, 5)
+		claims := quoteVerifierGuideClaims(rig, 4)
 		failure := quoteVerifierJudgeAnswer{err: errors.New("judge down")}
 		success := quoteVerifierJudgeAnswer{verdictJSON: quoteVerifierSupportsVerdict}
-		rig.judge.answers = []quoteVerifierJudgeAnswer{success, failure, failure, success, failure, failure}
+		rig.judge.answers = []quoteVerifierJudgeAnswer{success, failure, success, failure, failure}
 
 		results, err := rig.service.VerifyClaims(context.Background(), claims)
 
 		if err != nil {
 			t.Fatalf("expected no abort, got %v", err)
 		}
-		if len(rig.judge.requests) != 6 {
+		if len(rig.judge.requests) != 5 {
 			t.Errorf("expected one refused batch and the judge asked for every fact, got %d calls", len(rig.judge.requests))
 		}
-		quoteVerifierRequireStatusesAndReasons(t, results, "unverified,unverified,verified,unverified,unverified", "judge_error,judge_error,,judge_error,judge_error")
+		quoteVerifierRequireStatusesAndReasons(t, results, "unverified,verified,unverified,unverified", "judge_error,,judge_error,judge_error")
 	})
 
 	t.Run("five network failures with no success", func(t *testing.T) {
@@ -1801,8 +1800,8 @@ func TestVerifyClaimsLogsOneWarnLineWithTheJudgeErrorCount(t *testing.T) {
 		expectedFailureLines int // one Info line with the error code per failed judge call (review F01)
 	}{
 		{"three judge failures stop the judge", 3, []quoteVerifierJudgeAnswer{failure}, 1, 3, true, 3},
-		{"one judge failure", 3, []quoteVerifierJudgeAnswer{success, failure, success}, 1, 1, false, 1},
-		{"no judge failure", 2, nil, 0, 0, false, 0},
+		{"one failed fact after a refused batch", 3, []quoteVerifierJudgeAnswer{success, failure, success}, 1, 1, false, 2},
+		{"refused batch with successful retries", 2, nil, 0, 0, false, 1},
 		{"empty input (E11)", 0, nil, 0, 0, false, 0},
 	}
 

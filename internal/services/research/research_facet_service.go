@@ -705,7 +705,7 @@ func (run *FacetRun) recordFailure(workerContext context.Context, facetContext c
 // facet is stopped through the shared context (R11).
 func (run *FacetRun) stageOutput(output facetClaimsOutput) {
 	stagedOutput := &researchmodels.FacetOutput{
-		SchemaVersion: researchmodels.CurrentFacetProgressSchemaVersion,
+		SchemaVersion: researchmodels.CurrentFacetOutputSchemaVersion,
 		Facet:         run.Facet,
 		RunID:         run.request.RunID,
 		Claims:        toFacetClaims(output, run.Facet, run.retrievedDate),
