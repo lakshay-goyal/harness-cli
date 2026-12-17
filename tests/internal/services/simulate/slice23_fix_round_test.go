@@ -166,7 +166,8 @@ func TestFixF7N8nWrapperCarriesSharedBlockCases(t *testing.T) {
 		if runs == 1 {
 			return types.N8nContainerRun{Available: false, UnavailableReason: "shared cases container stopped"}, nil
 		}
-		return types.N8nContainerRun{Available: true, RunExitCodes: []int{0, 0}, Runs: []map[string]any{{}, {}}, ExitCode: 0}, nil
+		readableRun := map[string]any{"Check": []any{map[string]any{"json": map[string]any{"ok": true}}}}
+		return types.N8nContainerRun{Available: true, RunExitCodes: []int{0, 0}, Runs: []map[string]any{readableRun, readableRun}, ExitCode: 0}, nil
 	}
 	report, err := simulate.CheckProduct(context.Background(), simulate.ProductCheckRequest{
 		Framework: "n8n", Store: store, Folder: "exports/n8n", Spec: proofDemoSpec(), SpecHash: n8nSlice19TestHash,
