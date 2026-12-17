@@ -117,11 +117,17 @@ func TestCanBeBuiltRuleWithANilSpecGivesNoFinding(t *testing.T) {
 	policyAssertFindings(t, nil, findings)
 }
 
-// T6: the rule list of the application ends with L0-17, so both lint paths (design and lint_spec) run it.
-func TestNewLintRulesEndsWithTheCanBeBuiltRule(t *testing.T) {
+// T6: the rule list of the application includes L0-17, so both lint paths (design and lint_spec) run it.
+func TestNewLintRulesIncludesTheCanBeBuiltRule(t *testing.T) {
 	rules := app.NewLintRules(nil, substringSecretFinder{marker: "x"}, &canBeBuiltFakeChecker{})
 
-	if len(rules) != 10 || rules[len(rules)-1].ID() != "L0-17" {
-		t.Errorf("expected ten rules ending with L0-17, got %d", len(rules))
+	found := false
+	for _, rule := range rules {
+		if rule.ID() == "L0-17" {
+			found = true
+		}
+	}
+	if len(rules) != 11 || !found || rules[len(rules)-1].ID() != "L0-18" {
+		t.Errorf("expected eleven rules including L0-17 and ending with L0-18, got %d", len(rules))
 	}
 }

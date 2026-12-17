@@ -14,3 +14,4 @@ tests/nodes/support/human_tests.ts
 tests/nodes/support/node_test_kit.ts
 tests/nodes/support/transform_tests.ts
 tests/nodes/support/trigger_tests.ts
+tests/nodes/support/value_rules.json

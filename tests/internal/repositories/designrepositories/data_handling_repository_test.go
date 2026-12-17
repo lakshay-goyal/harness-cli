@@ -25,7 +25,7 @@ func dataHandlingRepositoryTestRecord() *designmodels.DataHandlingRecord {
 	return &designmodels.DataHandlingRecord{
 		SchemaVersion: designmodels.CurrentDataHandlingSchemaVersion,
 		Variant:       "b",
-		Style:         "balanced",
+		Style:         "cheapest",
 		SpecHash:      dataHandlingRepositoryTestHash,
 		RecordedAt:    time.Date(2026, 12, 9, 9, 0, 0, 0, time.UTC),
 		Summary: designmodels.DataHandlingSummary{
@@ -91,7 +91,7 @@ func TestDataHandlingRepositorySaveThenFindReturnsEqualRecord(t *testing.T) {
 
 // T02 (R18, E13, E33): unknown fields, trailing data, other versions, empty and null files are corrupt (exit 2).
 func TestDataHandlingRepositoryRejectsUnknownFieldsTrailingDataAndOtherVersions(t *testing.T) {
-	validJSON := `{"schema_version": 1, "variant": "b", "style": "balanced", "spec_hash": "x", "recorded_at": "2026-12-09T09:00:00Z", ` +
+	validJSON := `{"schema_version": 1, "variant": "b", "style": "cheapest", "spec_hash": "x", "recorded_at": "2026-12-09T09:00:00Z", ` +
 		`"summary": {"stays_local": true, "flows": [], "undeclared_node_ids": [], "hosts": []}}`
 	testCases := []struct {
 		name    string

@@ -78,7 +78,7 @@ func testGenerationXPostingSpec(t *testing.T) *designmodels.WorkflowSpec {
 	return spec
 }
 
-// testGenerationSupportPaths lists the seven §4.3 support files in byte order.
+// testGenerationSupportPaths lists the eight §4.3 support files in byte order.
 func testGenerationSupportPaths() []string {
 	return []string{
 		"tests/nodes/support/action_tests.ts",
@@ -88,6 +88,7 @@ func testGenerationSupportPaths() []string {
 		"tests/nodes/support/node_test_kit.ts",
 		"tests/nodes/support/transform_tests.ts",
 		"tests/nodes/support/trigger_tests.ts",
+		"tests/nodes/support/value_rules.json",
 	}
 }
 

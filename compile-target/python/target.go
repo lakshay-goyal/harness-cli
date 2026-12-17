@@ -87,6 +87,11 @@ func NewTarget(framework string, projectFiles fs.FS, bodyStubTemplate string, ha
 	if err != nil {
 		return nil, err
 	}
+	staticFiles = append(staticFiles, types.RenderedFile{
+		Path:    "tests/nodes/support/value_rules.json",
+		Content: assets.ValueRulesJSON,
+		Source:  assets.ValueRulesAssetPath,
+	})
 	stubTemplate, err := template.New(pythonBodyStubTemplateName).Delims(compiletarget.TemplateLeftDelimiter, compiletarget.TemplateRightDelimiter).
 		Option(compiletarget.TemplateMissingKeyOption).Parse(bodyStubTemplate)
 	if err != nil {
