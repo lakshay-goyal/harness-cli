@@ -4,7 +4,7 @@ import (
 	"fmt"
 	"strings"
 
-	"harness_cli/internal/apperrors/builderrors"
+	"harness_cli/internal/apperrors/sharederrors"
 	"harness_cli/internal/models/designmodels"
 	"harness_cli/internal/models/intakemodels"
 )
@@ -20,7 +20,7 @@ var setupAccountsFixedOrder = []string{"Gmail", "OpenRouter", "n8n"}
 // every framework except n8n.
 func SetupGuideFor(spec *designmodels.WorkflowSpec, framework string) (string, error) {
 	if spec == nil {
-		return "", builderrors.NewErrTemplateInvalid("", "there is no spec to write SETUP.md from")
+		return "", sharederrors.NewErrInvalidInput("spec", "there is no spec to write SETUP.md from")
 	}
 	folder, startCommand, switchOn, err := setupDeliveryFor(framework)
 	if err != nil {
@@ -71,7 +71,7 @@ func setupDeliveryFor(framework string) (string, string, string, error) {
 		return "The product is in `exports/agent-sdk/`.", "npm start",
 			"In the `exports/agent-sdk/` folder run `npm start`. It runs once, so use your system scheduler to run it on the schedule.", nil
 	}
-	return "", "", "", builderrors.NewErrTemplateInvalid("", "unknown framework "+framework)
+	return "", "", "", sharederrors.NewErrInvalidInput("framework", "unknown framework "+framework)
 }
 
 // setupAccountsOf returns the accounts a workflow needs, in fixed order, with the block-based reason for each.

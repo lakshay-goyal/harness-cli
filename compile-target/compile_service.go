@@ -236,7 +236,7 @@ func (service *compileService) checkPythonProjectRuns(ctx context.Context, outpu
 	result.BuiltNotRun = !isReady || !hasPinnedFramework
 	if result.BuiltNotRun {
 		if !isReady {
-			result.NotRunReason = environment.Reason
+			result.NotRunReason = notCheckedReasonPrefix + environment.Reason
 		} else {
 			result.NotRunReason = notCheckedReasonPrefix + pinnedFrameworkNotSeenReason
 		}

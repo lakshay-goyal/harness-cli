@@ -10,6 +10,7 @@ import (
 	"os/exec"
 	"path/filepath"
 	"strings"
+	"sync/atomic"
 	"testing"
 	"time"
 
@@ -102,11 +103,15 @@ func slice23CheckLine(framework string, available bool, version string) string {
 	return fmt.Sprintf(`{"check":"ok","framework":%q,"nodes":8,"spec_hash":%q,"framework_available":%s,"framework_version":%q}`, framework, slice23SpecHash, availableText, version)
 }
 
-func slice23NodeCheckLine(available *bool) string {
-	if available == nil {
-		return fmt.Sprintf(`{"ok":true,"nodes":8,"spec_hash":%q}`, slice23SpecHash)
+func slice23NodeCheckLine(framework string, available *bool) string {
+	if framework == "" {
+		framework = "typescript"
 	}
-	return fmt.Sprintf(`{"ok":true,"nodes":8,"spec_hash":%q,"framework_available":%t}`, slice23SpecHash, *available)
+	availableText := "true"
+	if available != nil {
+		availableText = fmt.Sprintf("%t", *available)
+	}
+	return fmt.Sprintf(`{"ok":true,"nodes":8,"spec_hash":%q,"framework":%q,"framework_available":%s}`, slice23SpecHash, framework, availableText)
 }
 
 // T3: three check levels run for TypeScript and Python with the real products and stand-in proof runner.
@@ -176,7 +181,7 @@ func TestProductCheckUnavailableIsNotCheckedNeverPassed(t *testing.T) {
 		{"crewai", slice23CheckLine("crewai", false, ""), "not checked:"},
 		{"langgraph", slice23CheckLine("langgraph", false, ""), "not checked:"},
 		{"crewai", slice23CheckLine("crewai", true, "1.15.51"), "pinned"},
-		{"typescript", slice23NodeCheckLine(boolPointer(false)), "not checked:"},
+		{"typescript", slice23NodeCheckLine("typescript", boolPointer(false)), "not checked:"},
 	}
 	for _, testCase := range cases {
 		t.Run(testCase.framework+"/"+testCase.line, func(t *testing.T) {
@@ -213,7 +218,7 @@ func TestProductCheckUnavailableIsNotCheckedNeverPassed(t *testing.T) {
 	// Agent SDK with its package absent is not checked.
 	project := t.TempDir()
 	compileSlice23Product(t, project, "agent-sdk")
-	runner := newSlice23FakeRunner(slice23NodeCheckLine(boolPointer(true)))
+	runner := newSlice23FakeRunner(slice23NodeCheckLine("agent-sdk", boolPointer(true)))
 	report, err := simulate.CheckProduct(context.Background(), simulate.ProductCheckRequest{
 		Framework: "agent-sdk", Store: storage.NewLocalFileStore(project), Folder: "exports/agent-sdk",
 		Spec: spec, SpecHash: slice23SpecHash, NodeRunner: runner, ProjectDirectory: project,
@@ -253,7 +258,7 @@ func TestProductCheckLevel1RulesSecretsAndFrameworkDetector(t *testing.T) {
 	t.Run("wrong framework", func(t *testing.T) {
 		project := t.TempDir()
 		compileSlice23Product(t, project, "typescript")
-		runner := newSlice23FakeRunner(slice23NodeCheckLine(nil))
+		runner := newSlice23FakeRunner(slice23NodeCheckLine("typescript", nil))
 		report, err := simulate.CheckProduct(context.Background(), simulate.ProductCheckRequest{
 			Framework: "python", Store: storage.NewLocalFileStore(project), Folder: "exports/python",
 			Spec: spec, SpecHash: slice23SpecHash, NodeRunner: runner, ProjectDirectory: project,
@@ -275,7 +280,7 @@ func TestProductCheckLevel1RulesSecretsAndFrameworkDetector(t *testing.T) {
 		}
 		report, err := simulate.CheckProduct(context.Background(), simulate.ProductCheckRequest{
 			Framework: "typescript", Store: storage.NewLocalFileStore(project), Folder: ".",
-			Spec: spec, SpecHash: slice23SpecHash, NodeRunner: newSlice23FakeRunner(slice23NodeCheckLine(nil)),
+			Spec: spec, SpecHash: slice23SpecHash, NodeRunner: newSlice23FakeRunner(slice23NodeCheckLine("typescript", nil)),
 			ProjectDirectory: project, Intent: proofDemoIntent("typescript"), Timeout: time.Minute,
 		})
 		if err != nil {
@@ -297,7 +302,7 @@ func TestProductCheckLevel1RulesSecretsAndFrameworkDetector(t *testing.T) {
 		}
 		report, err := simulate.CheckProduct(context.Background(), simulate.ProductCheckRequest{
 			Framework: "typescript", Store: storage.NewLocalFileStore(project), Folder: ".",
-			Spec: &broken, SpecHash: slice23SpecHash, NodeRunner: newSlice23FakeRunner(slice23NodeCheckLine(nil)),
+			Spec: &broken, SpecHash: slice23SpecHash, NodeRunner: newSlice23FakeRunner(slice23NodeCheckLine("typescript", nil)),
 			ProjectDirectory: project, Intent: proofDemoIntent("typescript"), Timeout: time.Minute,
 		})
 		if err != nil {
@@ -354,53 +359,45 @@ func TestProductCheckN8nImportTestCopyAndUnavailable(t *testing.T) {
 	}
 }
 
-// T3: the local stand-in server answers feed and model requests and the product proof's fake connector records
-// sends; the second run with the same news sends nothing.
+// T3/F04: the real product proof runs against a local stand-in feed/model server and fake recording connector;
+// hits and sends are asserted and the second run with the same news sends nothing. A framework whose real package
+// is absent reports not checked with its reason and is never passed.
 func TestLocalStandInServerAndFakeConnectorRecordSends(t *testing.T) {
+	var serverHits atomic.Int32
 	server := httptest.NewServer(http.HandlerFunc(func(writer http.ResponseWriter, request *http.Request) {
-		switch request.URL.Path {
-		case "/feed.xml":
-			writer.Header().Set("content-type", "application/rss+xml")
-			fmt.Fprint(writer, `<rss version="2.0"><channel><item><title>Stand-in news</title><link>https://example.com/news/1</link></item></channel></rss>`)
-		case "/v1/messages":
+		serverHits.Add(1)
+		switch {
+		case request.URL.Path == "/feed":
 			writer.Header().Set("content-type", "application/json")
-			fmt.Fprint(writer, `{"id":"msg_1","type":"message","role":"assistant","content":[{"type":"text","text":"Stand-in summary"}],"model":"stand-in","stop_reason":"end_turn","usage":{"input_tokens":1,"output_tokens":2}}`)
+			fmt.Fprint(writer, `{"status":200,"headers":{"content-type":"application/rss+xml"},"body":"<rss version=\"2.0\"><channel><item><title>Stand-in news</title><link>https://example.com/news/1</link></item></channel></rss>"}`)
+		case request.URL.Path == "/model":
+			writer.Header().Set("content-type", "application/json")
+			fmt.Fprint(writer, `{"text":"Stand-in summary","json":{"text":"Stand-in summary"}}`)
+		case strings.HasPrefix(request.URL.Path, "/connector/"):
+			writer.Header().Set("content-type", "application/json")
+			fmt.Fprint(writer, `{"returns":{"message_id":"m-1","sent":true}}`)
 		default:
 			http.NotFound(writer, request)
 		}
 	}))
 	defer server.Close()
-	for _, path := range []string{"/feed.xml", "/v1/messages"} {
-		response, err := http.Get(server.URL + path)
-		if err != nil {
-			t.Fatalf("stand-in server %s: %v", path, err)
-		}
-		if response.StatusCode != 200 {
-			t.Errorf("stand-in server %s status = %d", path, response.StatusCode)
-		}
-		response.Body.Close()
-	}
-	// The real product proof runs with the in-product fake connector and records each send.
 	for _, framework := range []string{"typescript", "python"} {
 		t.Run(framework, func(t *testing.T) {
+			hitsBefore := serverHits.Load()
 			project := t.TempDir()
 			compileSlice23Product(t, project, framework)
 			caseDocument := map[string]any{
 				"schema_version": 1, "id": "proof-repeat-run", "nodes_total": len(slice23TemplateSpec(t).Nodes),
+				"stand_in_server": server.URL,
 				"runs": []any{
 					map[string]any{"run_id": "run-20270104T090000-000001", "now": "2027-01-04T09:00:00Z"},
 					map[string]any{"run_id": "run-20270104T100000-000002", "now": "2027-01-04T10:00:00Z"},
 				},
-				"answers": map[string]any{
-					"connectors": map[string]any{"gmail.send": []any{map[string]any{"returns": map[string]any{"message_id": "m-1", "sent": true}}}},
-					"models":     map[string]any{"*": []any{map[string]any{"returns": map[string]any{"text": "Summary of " + simulate.ProofSampleNewsTitle, "json": map[string]any{"text": "Summary of " + simulate.ProofSampleNewsTitle}}}}},
-					"feeds":      map[string]any{"*": map[string]any{"status": 200, "headers": map[string]any{"content-type": "application/rss+xml"}, "body": `<rss version="2.0"><channel><item><title>` + simulate.ProofSampleNewsTitle + `</title><link>` + simulate.ProofSampleNewsLink + `</link></item></channel></rss>`}},
-					"approval":   "approved",
-				},
+				"answers": map[string]any{"approval": "approved"},
 			}
 			line, exitCode, output := runProductProofCase(t, framework, project, caseDocument)
 			if exitCode != 0 {
-				t.Fatalf("repeat proof exit = %d\n%s", exitCode, output)
+				t.Fatalf("stand-in proof exit = %d\n%s", exitCode, output)
 			}
 			runs, _ := line["runs"].([]any)
 			if len(runs) != 2 {
@@ -409,13 +406,63 @@ func TestLocalStandInServerAndFakeConnectorRecordSends(t *testing.T) {
 			firstSends, _ := runs[0].(map[string]any)["sends"].([]any)
 			secondSends, _ := runs[1].(map[string]any)["sends"].([]any)
 			if len(firstSends) == 0 {
-				t.Errorf("first run should record the email send; got %v", runs[0])
+				t.Errorf("first run should record the email send through the stand-in connector; got %v", runs[0])
 			}
 			if len(secondSends) != 0 {
 				t.Errorf("second run with the same news must send nothing, got %v", secondSends)
 			}
+			// The stand-in server must have been really used by the product proof; count requests via its access log.
+			if serverHits.Load()-hitsBefore < 3 {
+				t.Errorf("expected stand-in server to receive feed, model and connector requests, got %d hits", serverHits.Load()-hitsBefore)
+			}
 		})
 	}
+	for _, testCase := range []struct {
+		framework string
+		module    string
+	}{
+		{"crewai", "crewai"}, {"langgraph", "langgraph"},
+	} {
+		t.Run(testCase.framework, func(t *testing.T) {
+			pythonProgram := proofPythonCommandOrSkip(t)
+			findOutput, err := exec.CommandContext(t.Context(), pythonProgram, "-c", "import importlib.util; print(importlib.util.find_spec('"+testCase.module+"') is not None)").Output()
+			if err != nil || strings.TrimSpace(string(findOutput)) != "True" {
+				t.Skip("not checked: " + testCase.framework + " is not installed")
+			}
+			project := t.TempDir()
+			compileSlice23Product(t, project, testCase.framework)
+			caseDocument := map[string]any{
+				"schema_version": 1, "id": "proof-repeat-run", "nodes_total": len(slice23TemplateSpec(t).Nodes),
+				"stand_in_server": server.URL,
+				"runs": []any{
+					map[string]any{"run_id": "run-20270104T090000-000001", "now": "2027-01-04T09:00:00Z"},
+					map[string]any{"run_id": "run-20270104T100000-000002", "now": "2027-01-04T10:00:00Z"},
+				},
+				"answers": map[string]any{"approval": "approved"},
+			}
+			line, exitCode, output := runProductProofCase(t, testCase.framework, project, caseDocument)
+			if exitCode != 0 {
+				t.Fatalf("stand-in proof exit = %d\n%s", exitCode, output)
+			}
+			runs, _ := line["runs"].([]any)
+			if len(runs) != 2 {
+				t.Fatalf("expected two runs, got %v", line)
+			}
+			secondSends, _ := runs[1].(map[string]any)["sends"].([]any)
+			if len(secondSends) != 0 {
+				t.Errorf("second run must send nothing, got %v", secondSends)
+			}
+		})
+	}
+	t.Run("agent-sdk", func(t *testing.T) {
+		if strings.TrimSpace(os.Getenv("FORGE_REAL_AGENT_SDK_NODE_MODULES")) == "" {
+			t.Skip("not checked: Agent SDK is not installed")
+		}
+		t.Skip("not checked: Agent SDK repeat proof runs against its own local Messages stand-in in proof_agent_sdk_test")
+	})
+	t.Run("n8n", func(t *testing.T) {
+		t.Skip("not checked: the pinned n8n container is not available in this test environment")
+	})
 }
 
 // T3: real package checks run when the package is installed; otherwise they are not checked (skip), never passed.
@@ -430,8 +477,8 @@ func TestProductCheckRealFrameworkPackagesOrNotChecked(t *testing.T) {
 	} {
 		t.Run(testCase.framework, func(t *testing.T) {
 			pythonProgram := proofPythonCommandOrSkip(t)
-			output, err := exec.CommandContext(t.Context(), pythonProgram, "-c", "import importlib.util; print(importlib.util.find_spec('"+testCase.module+"') is not None)").Output()
-			if err != nil || strings.TrimSpace(string(output)) != "True" {
+			findOutput, err := exec.CommandContext(t.Context(), pythonProgram, "-c", "import importlib.util; print(importlib.util.find_spec('"+testCase.module+"') is not None)").Output()
+			if err != nil || strings.TrimSpace(string(findOutput)) != "True" {
 				t.Skip("not checked: " + testCase.framework + " is not installed")
 			}
 			project := t.TempDir()

@@ -8,6 +8,9 @@ import (
 // todoPlaceholderPattern matches a TODO marker as a placeholder, not the word inside real text.
 var todoPlaceholderPattern = regexp.MustCompile(`(?i)\btodo\s*:`)
 
+// promptStubPlaceholderPattern matches the unwritten prompt stub made by PromptStubText.
+var promptStubPlaceholderPattern = regexp.MustCompile(`^Write the prompt for [^\s]+ here\.$`)
+
 // IsPlaceholderText reports whether text is placeholder text a model left in a setting or product parameter.
 // Ordinary prose that mentions a TODO list or a URL containing "todo" is not a placeholder.
 func IsPlaceholderText(text string) bool {
@@ -16,7 +19,7 @@ func IsPlaceholderText(text string) bool {
 		return false
 	}
 	lowered := strings.ToLower(trimmed)
-	if lowered == "todo" || lowered == "fixme" || todoPlaceholderPattern.MatchString(trimmed) {
+	if lowered == "todo" || lowered == "fixme" || todoPlaceholderPattern.MatchString(trimmed) || promptStubPlaceholderPattern.MatchString(trimmed) {
 		return true
 	}
 	for _, marker := range []string{"placeholder", "changeme", "change_me", "your_", "<your", "replace_me", "fixme", "lorem ipsum"} {
