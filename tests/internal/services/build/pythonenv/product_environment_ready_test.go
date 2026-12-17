@@ -73,6 +73,7 @@ func newReadyFixture(t *testing.T, product readyProduct, install readyInstall, r
 	files := map[string]string{
 		exportDirectory + "requirements.txt": "# Written by Forge.\n" + product.packages,
 		exportDirectory + ".venv/bin/python": "#!python\n",
+		exportDirectory + ".venv/pyvenv.cfg": "home = /usr/bin\nversion = 3.12.4\n",
 	}
 	if install.hasMark {
 		files[exportDirectory+".venv/forge-ready.txt"] = product.packages
@@ -90,6 +91,7 @@ func newReadyFixture(t *testing.T, product readyProduct, install readyInstall, r
 	switch install.name {
 	case "package missing":
 		removePackageFile(t, fixture.projectStore, packagesPrefix+"/pydantic-2.0.0.dist-info/METADATA")
+		removePackageFile(t, fixture.projectStore, packagesPrefix+"/pydantic-2.0.0.dist-info/RECORD")
 		removePackageFile(t, fixture.projectStore, packagesPrefix+"/pydantic/__init__.py")
 	case "package folder deleted":
 		removePackageFile(t, fixture.projectStore, packagesPrefix+"/mcp/__init__.py")
@@ -97,7 +99,11 @@ func newReadyFixture(t *testing.T, product readyProduct, install readyInstall, r
 		removePackageFile(t, fixture.projectStore, packagesPrefix+"/mcp/client/stdio.py")
 	case "wrong version":
 		removePackageFile(t, fixture.projectStore, packagesPrefix+"/mcp-1.30.0.dist-info/METADATA")
+		removePackageFile(t, fixture.projectStore, packagesPrefix+"/mcp-1.30.0.dist-info/RECORD")
 		if err := fixture.projectStore.WriteFile(packagesPrefix+"/mcp-1.0.0.dist-info/METADATA", []byte("Metadata-Version: 2.1\nName: mcp\nVersion: 1.0.0\n")); err != nil {
+			t.Fatal(err)
+		}
+		if err := fixture.projectStore.WriteFile(packagesPrefix+"/mcp-1.0.0.dist-info/RECORD", []byte("METADATA,,\n")); err != nil {
 			t.Fatal(err)
 		}
 	}
@@ -386,5 +392,75 @@ func TestPrepareProductEnvironmentSaysThatALongInstallStillRuns(t *testing.T) {
 	}
 	if build.InstallProgressInterval != 15*time.Second {
 		t.Errorf("interval = %s, want 15 seconds", build.InstallProgressInterval)
+	}
+}
+
+// F2: deleting a module file of a required distribution while its metadata remains is not ready.
+func TestACrewAIRequiredDependencyWithAMissingModuleFileIsNotReady(t *testing.T) {
+	product := readyProducts[0]
+	fixture, service := newReadyFixture(t, product, readyInstalls[0], "yes", readyForcedPythons[2])
+	removePackageFile(t, fixture.projectStore, "exports/crewai/.venv/packages/pydantic/__init__.py")
+
+	environment, err := service.CheckProductEnvironment(context.Background(), types.ProductEnvironmentRequest{Framework: "crewai"})
+
+	if err != nil || environment.Status != types.ProductEnvironmentNotReady || !strings.Contains(environment.Reason, "pydantic") {
+		t.Errorf("environment = %+v, err = %v; want not ready because pydantic is incomplete", environment, err)
+	}
+	if len(fixture.runner.Requests) != 0 {
+		t.Errorf("ran %q, want no Python started for the file-only check", fixture.runner.CommandLines())
+	}
+}
+
+// F2: deleting a module file inside crewai/ while its metadata and __init__.py remain is not ready.
+func TestACrewAIWithAMissingPackageFileIsNotReady(t *testing.T) {
+	product := readyProducts[0]
+	fixture, service := newReadyFixture(t, product, readyInstalls[0], "yes", readyForcedPythons[2])
+	removePackageFile(t, fixture.projectStore, "exports/crewai/.venv/packages/crewai/agent.py")
+
+	environment, err := service.CheckProductEnvironment(context.Background(), types.ProductEnvironmentRequest{Framework: "crewai"})
+
+	if err != nil || environment.Status != types.ProductEnvironmentNotReady || !strings.Contains(environment.Reason, "crewai") {
+		t.Errorf("environment = %+v, err = %v; want not ready because crewai is incomplete", environment, err)
+	}
+	if len(fixture.runner.Requests) != 0 {
+		t.Errorf("ran %q, want no Python started for the file-only check", fixture.runner.CommandLines())
+	}
+}
+
+// F6: the file-only check reads the environment's Python version from pyvenv.cfg and reports it.
+func TestACrewAIEnvironmentWithAWrongPythonVersionIsNotReadyWithoutStartingPython(t *testing.T) {
+	for _, version := range []string{"3.10.9", "3.14.0"} {
+		t.Run(version, func(t *testing.T) {
+			fixture, service := newReadyFixture(t, readyProducts[0], readyInstalls[0], "yes", readyForcedPythons[2])
+			if err := fixture.projectStore.WriteFile("exports/crewai/.venv/pyvenv.cfg", []byte("home = /usr/bin\nversion = "+version+"\n")); err != nil {
+				t.Fatal(err)
+			}
+
+			environment, err := service.CheckProductEnvironment(context.Background(), types.ProductEnvironmentRequest{Framework: "crewai"})
+
+			if err != nil || environment.Status != types.ProductEnvironmentNotReady {
+				t.Fatalf("environment = %+v, err = %v; want not ready for Python %s", environment, err, version)
+			}
+			if !strings.Contains(environment.Reason, "Python "+version) || !strings.Contains(environment.Reason, "3.11 or newer, below 3.14") {
+				t.Errorf("reason = %q, want the version and the supported range", environment.Reason)
+			}
+			if len(fixture.runner.Requests) != 0 {
+				t.Errorf("ran %q, want no Python started for the file-only check", fixture.runner.CommandLines())
+			}
+		})
+	}
+}
+
+// F6: a ready CrewAI environment reports its Python version.
+func TestACrewAIEnvironmentReportsItsPythonVersion(t *testing.T) {
+	fixture, service := newReadyFixture(t, readyProducts[0], readyInstalls[0], "yes", readyForcedPythons[2])
+
+	environment, err := service.CheckProductEnvironment(context.Background(), types.ProductEnvironmentRequest{Framework: "crewai"})
+
+	if err != nil || environment.Status != types.ProductEnvironmentReady || environment.PythonVersion != "3.12.4" {
+		t.Errorf("environment = %+v, err = %v; want ready with Python 3.12.4", environment, err)
+	}
+	if len(fixture.runner.Requests) != 0 {
+		t.Errorf("ran %q, want no Python started for the file-only check", fixture.runner.CommandLines())
 	}
 }

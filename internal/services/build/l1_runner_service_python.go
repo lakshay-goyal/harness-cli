@@ -25,6 +25,11 @@ type pythonTestReport struct {
 	Failure string `json:"failure"`
 }
 
+// isDirectPythonProduct reports whether a product is built directly for Python and has its own node tests.
+func isDirectPythonProduct(program shared.ProductProgram) bool {
+	return program.Runtime == shared.RuntimePython && program.Status == shared.TestStatusTested
+}
+
 // runPythonNodeTests runs each node's shared cases through the Python product's main.py --test-node.
 func (service *L1RunnerServiceImpl) runPythonNodeTests(ctx context.Context, program shared.ProductProgram, nodes []designmodels.SpecNode) (verifymodels.LayerResult, error) {
 	if err := ctx.Err(); err != nil {

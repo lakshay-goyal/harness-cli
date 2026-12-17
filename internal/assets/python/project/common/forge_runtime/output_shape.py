@@ -31,6 +31,11 @@ def require_output_shape(definition, context, output, schemas):
         )
 
 
+def find_shape_problems(value, schema):
+    """Returns the problems of value against a JSON Schema, each a short text."""
+    return _find_shape_problems("$", value, schema)
+
+
 def _find_shape_problems(path, value, schema):
     type_name = schema.get("type")
     if isinstance(type_name, str) and not _matches_type(value, type_name):

@@ -16,6 +16,16 @@ PROMPT = "Say hello.\n"
 LLM_CASE = {"node_id": "draft", "case_id": "case-1", "inputs": {}}
 
 
+def block_body(block, settings):
+    return (
+        "from forge_runtime.blocks import run_block\n"
+        f"SETTINGS = {settings!r}\n"
+        "BLOCK_FRAMEWORK = 'python'\n"
+        "def body(inputs, context):\n"
+        f"    return run_block({block!r}, SETTINGS, inputs, context)\n"
+    )
+
+
 def run_main(project_directory, *arguments, extra_environment=None):
     environment = dict(os.environ, PYTHONDONTWRITEBYTECODE="1")
     if extra_environment:
@@ -280,3 +290,123 @@ def test_edge_test_without_a_case_exits_two_with_usage(tmp_path):
     write_project(project, "python", [node("shape", "transform")], [])
     result = run_main(project, "--edge-test")
     assert result.returncode == 2 and result.stderr.startswith("usage: python3 main.py")
+
+
+def test_edge_test_runs_a_feed_read_block_producer_and_consumer(tmp_path, monkeypatch):
+    from conftest import load_orchestrator
+    from forge_runtime import blocks
+    from forge_runtime.edge_case import run_edge_case
+
+    project = tmp_path / "project"
+    copy_runnable_project(project, "python")
+    feed = node("feed", "action", block="feed.read", settings={"url": "https://example.com/feed.xml"}, effects="read", inputs={})
+    consume_body = (
+        "def body(inputs, context):\n"
+        "    items = inputs['items']\n"
+        "    return {'seen': items[0]['title']}\n"
+    )
+    consume = node("consume", "transform", inputs={"items": {"node": "feed", "field": "items"}})
+    bodies = {
+        "feed": block_body("feed.read", {"url": "https://example.com/feed.xml"}),
+        "consume": consume_body,
+    }
+    write_project(project, "python", [feed, consume], [["feed", "consume"]], bodies=bodies)
+    xml = '<?xml version="1.0"?><rss><channel><item><title>Fresh news</title><link>https://example.com/a</link></item></channel></rss>'
+    monkeypatch.setattr(blocks, "_safe_fetch", lambda *_args, **_kwargs: {"status": 200, "headers": {}, "body": xml})
+    case_path = tmp_path / "edge.json"
+    case_path.write_text(json.dumps({
+        "schema_version": 1, "from": "feed", "to": "consume", "samples": 1,
+        "nodes": {
+            "feed": {"kind": "action", "out_schema": "Feed", "inputs": []},
+            "consume": {"kind": "transform", "out_schema": "Seen", "inputs": [{"input": "items", "producer": "feed", "path": ["items"]}]},
+        },
+        "schemas": {
+            "Feed": {"type": "object", "required": ["items"], "properties": {"items": {"type": "array", "items": {
+                "type": "object", "required": ["title", "link"], "properties": {"title": {"type": "string"}, "link": {"type": "string"}}}}}},
+            "Seen": {"type": "object", "required": ["seen"], "properties": {"seen": {"type": "string"}}},
+        },
+    }), encoding="utf-8")
+
+    line, code = run_edge_case(str(project), load_orchestrator("python"), str(case_path))
+
+    assert code == 0 and line["edge"] == "ok", line
+
+
+def test_edge_test_runs_a_text_write_block_producer_and_consumer(tmp_path):
+    project = tmp_path / "project"
+    copy_runnable_project(project, "python")
+    settings = {"prompt": "Summarise the news."}
+    write = node("write", "llm", block="text.write", settings=settings, inputs={})
+    consume_body = "def body(inputs, context):\n    return {'seen': inputs['text']}\n"
+    consume = node("consume", "transform", inputs={"text": {"node": "write", "field": "text"}})
+    bodies = {"write": block_body("text.write", settings), "consume": consume_body}
+    write_project(project, "python", [write, consume], [["write", "consume"]], bodies=bodies)
+    fixture_path = tmp_path / "llm_fixture.json"
+    fixture_path.write_text(json.dumps([{"text": "Fresh summary", "json": {"text": "Fresh summary"}, "model": "fixture",
+                                         "stop_reason": "end_turn", "input_tokens": 1, "output_tokens": 1}]), encoding="utf-8")
+    case_path = tmp_path / "edge.json"
+    case_path.write_text(json.dumps({
+        "schema_version": 1, "from": "write", "to": "consume", "samples": 1,
+        "nodes": {
+            "write": {"kind": "llm", "out_schema": "Text", "inputs": []},
+            "consume": {"kind": "transform", "out_schema": "Seen", "inputs": [{"input": "text", "producer": "write", "path": ["text"]}]},
+        },
+        "schemas": {
+            "Text": {"type": "object", "required": ["text"], "properties": {"text": {"type": "string"}}},
+            "Seen": {"type": "object", "required": ["seen"], "properties": {"seen": {"type": "string"}}},
+        },
+    }), encoding="utf-8")
+
+    result = run_main(project, "--edge-test", str(case_path), extra_environment={"FORGE_EVAL_LLM_FIXTURE": str(fixture_path)})
+
+    assert result.returncode == 0, result.stderr
+    line = json.loads(result.stdout.strip().splitlines()[-1])
+    assert line["edge"] == "ok", line
+
+
+def test_edge_test_runs_an_approval_ask_block_producer_and_consumer(tmp_path):
+    project = tmp_path / "project"
+    copy_runnable_project(project, "python")
+    settings = {"channel": "cli", "message": "Send it?"}
+    ask = node("ask", "human", block="approval.ask", settings=settings, human={"channel": "cli", "timeout_ms": 60000}, inputs={})
+    consume_body = "def body(inputs, context):\n    if not inputs.get('approved'):\n        raise ValueError('not approved')\n    return {'seen': 'yes'}\n"
+    consume = node("consume", "transform", inputs={"approved": {"node": "ask", "field": "approved"}})
+    bodies = {"ask": block_body("approval.ask", settings), "consume": consume_body}
+    write_project(project, "python", [ask, consume], [["ask", "consume"]], bodies=bodies)
+    case_path = tmp_path / "edge.json"
+    case_path.write_text(json.dumps({
+        "schema_version": 1, "from": "ask", "to": "consume", "samples": 1,
+        "nodes": {
+            "ask": {"kind": "human", "out_schema": "Approval", "inputs": []},
+            "consume": {"kind": "transform", "out_schema": "Seen", "inputs": [{"input": "approved", "producer": "ask", "path": ["approved"]}]},
+        },
+        "schemas": {
+            "Approval": {"type": "object", "required": ["approved"], "properties": {"approved": {"type": "boolean"}, "decided_by": {"type": "string"}}},
+            "Seen": {"type": "object", "required": ["seen"], "properties": {"seen": {"type": "string"}}},
+        },
+    }), encoding="utf-8")
+
+    result = run_main(project, "--edge-test", str(case_path))
+
+    assert result.returncode == 0, result.stderr
+    line = json.loads(result.stdout.strip().splitlines()[-1])
+    assert line["edge"] == "ok", line
+
+
+def test_test_node_routes_approval_ask_block_cases_through_the_engine(tmp_path):
+    project = tmp_path / "project"
+    copy_runnable_project(project, "python")
+    settings = {"channel": "cli", "message": "Send it?"}
+    ask = node("ask", "human", block="approval.ask", settings=settings, human={"channel": "cli", "timeout_ms": 60000}, inputs={})
+    write_project(project, "python", [ask], [], bodies={"ask": block_body("approval.ask", settings)})
+    fixtures = project / "tests" / "fixtures" / "ask" / "cases"
+    fixtures.mkdir(parents=True)
+    (fixtures / "approved.json").write_text(json.dumps({
+        "inputs": {}, "expected": {"approved": True, "decided_by": "person"},
+    }), encoding="utf-8")
+
+    result = run_main(project, "--test-node", "ask")
+
+    assert result.returncode == 0, result.stderr
+    line = json.loads(result.stdout.strip().splitlines()[-1])
+    assert line == {"test": "ok", "cases": 1, "mutants": 0}

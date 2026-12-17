@@ -13,7 +13,7 @@ import json
 import os
 from pathlib import Path
 
-from forge_runtime.errors import ConnectorError, FrameworkNotInstalledError
+from forge_runtime.errors import ConnectorError, FrameworkNotInstalledError, MalformedResponseError
 from forge_runtime.llm_client import (
     DEFAULT_LLM_MODEL,
     OPENROUTER_OPENAI_BASE_URL,
@@ -24,6 +24,7 @@ from forge_runtime.llm_client import (
     require_valid_request,
     to_openrouter_model,
 )
+from forge_runtime.output_shape import find_shape_problems
 from forge_runtime.run_workflow import run_workflow_once
 
 FRAMEWORK = "crewai"
@@ -122,6 +123,8 @@ class CrewAiLlmClient:
             language_model = self._language_model(crewai, step.request)
             models.append(language_model)
             role, goal, backstory = agent_profile(step.node)
+            if isinstance(step.request.system, str) and step.request.system:
+                backstory = backstory + "\n\n" + step.request.system
             agent_settings = {
                 "role": role,
                 "goal": goal,
@@ -218,6 +221,8 @@ class CrewWorkflowLlm:
         prompt = str(settings.get("prompt", "")) if block in _AI_BLOCKS else _prompt_file_text(node, self.options.project_directory)
         if not prompt.strip():
             prompt = f"Complete workflow step {node_id}."
+        if node.get("inputs"):
+            prompt += "\n\nInput data:\nThe result of the previous task is the input data for this step."
         request = LlmRequest(prompt=prompt, max_tokens=4096)
         model = settings.get("model") if block in _AI_BLOCKS else node.get("model")
         if isinstance(model, str) and model and not model.startswith("tier:"):
@@ -448,11 +453,15 @@ def effective_output_schema(step):
 
 
 def _task_description(request, output_schema=None):
+    parts = []
+    if isinstance(request.system, str) and request.system:
+        parts.append("Instructions:\n" + request.system)
+    parts.append(request.prompt)
     schema = request.output_schema if request.output_schema is not None else output_schema
     if schema is not None:
         schema_text = json.dumps(schema, indent=2)
-        return f"{request.prompt}\n\nAnswer with one JSON object only, matching this JSON Schema:\n{schema_text}\n"
-    return request.prompt
+        parts.append(f"Answer with one JSON object only, matching this JSON Schema:\n{schema_text}\n")
+    return "\n\n".join(parts)
 
 
 def _expected_output(output_schema=None):
@@ -485,7 +494,13 @@ def _responses_of(steps, output, models, before):
         if step.request.output_schema is not None:
             parsed = parse_json_object(_without_code_fence(text), _CREWAI_CONNECTOR_NAME, _CREWAI_OPERATION_NAME)
         elif step.output_schema is not None:
-            parsed = _block_json_answer(text)
+            parsed = parse_json_object(_without_code_fence(text), _CREWAI_CONNECTOR_NAME, _CREWAI_OPERATION_NAME)
+            problems = find_shape_problems(parsed, step.output_schema)
+            if problems:
+                raise MalformedResponseError(
+                    _CREWAI_CONNECTOR_NAME, _CREWAI_OPERATION_NAME,
+                    "output does not match the block JSON Schema: " + "; ".join(problems[:5]),
+                )
         prompt_tokens, completion_tokens, _step_total = usage[index]
         total_tokens += prompt_tokens + completion_tokens
         model = to_openrouter_model(step.request.model or DEFAULT_LLM_MODEL)
@@ -564,17 +579,6 @@ def _record_metrics(metrics, roles, tokens):
     for role in roles:
         agents.append(role)
 
-
-def _block_json_answer(text):
-    """Parses a block task's JSON answer when the model gave one; a plain-text answer stays text."""
-    candidate = _without_code_fence(text)
-    if not candidate.startswith("{"):
-        return None
-    try:
-        parsed = json.loads(candidate)
-    except (TypeError, ValueError):
-        return None
-    return parsed if isinstance(parsed, dict) else None
 
 
 def _without_code_fence(text):

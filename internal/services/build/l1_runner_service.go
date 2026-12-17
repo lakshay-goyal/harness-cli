@@ -101,7 +101,7 @@ func (service *L1RunnerServiceImpl) RunNodeTests(ctx context.Context, nodeIDs []
 
 	// 3b. A directly built Python product runs its own node tests, never the TypeScript test files.
 	program, programError := shared.ProductProgramFor(spec.Target)
-	if programError == nil && program.Runtime == shared.RuntimePython && service.pythonRunner != nil && service.environmentChecker != nil {
+	if programError == nil && isDirectPythonProduct(program) && service.pythonRunner != nil && service.environmentChecker != nil {
 		layer, err := service.runPythonNodeTests(ctx, program, selectedNodes)
 		if err != nil {
 			return verifymodels.LayerResult{}, err
