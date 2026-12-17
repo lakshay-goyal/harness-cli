@@ -388,3 +388,29 @@ func TestUpdateCommandReinstallPrintsResult(t *testing.T) {
 		}
 	})
 }
+
+// 012 slice 8, round 2: the user reads which schema names Forge corrected; without a correction nothing is printed.
+func TestUpdateCommandPrintsTheCorrectedSchemaNames(t *testing.T) {
+	result := updateCommandCanaryResult()
+	result.SchemaNote = "Schema names corrected: digest is now Digest."
+	updateService := &updateCommandFakeService{updateResult: result}
+
+	output := clitest.RunCommand(t, monitorcommands.NewUpdateCommand(updateService), "", "publish on LinkedIn too")
+
+	if output.ExitCode != sharederrors.ExitCodeSuccess || !strings.Contains(output.Stdout, "\nSchema names corrected: digest is now Digest.\nnext: forge update --check\n") {
+		t.Errorf("expected the line before the next step, got %+v", output)
+	}
+}
+
+// 012 slice 8 review 2, R02: every warning of the proposal is printed on its own line before the next step.
+func TestUpdateCommandPrintsTheWarnings(t *testing.T) {
+	result := updateCommandCanaryResult()
+	result.Warnings = []string{"lint warning L0-17 nodes[1].on_fail: the generated project ignores this text"}
+	updateService := &updateCommandFakeService{updateResult: result}
+
+	output := clitest.RunCommand(t, monitorcommands.NewUpdateCommand(updateService), "", "publish on LinkedIn too")
+
+	if !strings.Contains(output.Stdout, "\nWarning: lint warning L0-17 nodes[1].on_fail: the generated project ignores this text\nnext: forge update --check\n") {
+		t.Errorf("expected the warning line before the next step, got %+v", output)
+	}
+}

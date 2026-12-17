@@ -7,31 +7,15 @@ package lintrules
 
 import (
 	"fmt"
-	"strconv"
 	"strings"
 
 	"harness_cli/internal/models/designmodels"
+	"harness_cli/internal/services/shared"
 )
 
-// DisplayName returns text unchanged when it is non-empty and uses only [A-Za-z0-9_.-], otherwise strconv.Quote(text).
-// Every piece of spec text in a message goes through it, so spec text cannot inject terminal control characters.
+// DisplayName is shared.DisplayName: every piece of spec text in a message goes through it.
 func DisplayName(text string) string {
-	if text == "" {
-		return strconv.Quote(text)
-	}
-	for _, character := range text {
-		if !isSimpleNameCharacter(character) {
-			return strconv.Quote(text)
-		}
-	}
-	return text
-}
-
-// isSimpleNameCharacter reports whether the character is an ASCII letter, a digit, '_', '.' or '-'.
-func isSimpleNameCharacter(character rune) bool {
-	isLetter := (character >= 'a' && character <= 'z') || (character >= 'A' && character <= 'Z')
-	isDigit := character >= '0' && character <= '9'
-	return isLetter || isDigit || character == '_' || character == '.' || character == '-'
+	return shared.DisplayName(text)
 }
 
 // newLintFinding builds one finding.

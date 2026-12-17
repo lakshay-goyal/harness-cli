@@ -14,6 +14,11 @@ Ledger: all rows with slice 5 (`awk` on the ledger). Spec: S01 Part A "How the c
   `simulation_service.go:80-105`; acceptance `acceptance_service.go:281,442`; deploy `deploy_service.go:217`, run `:378,460`; report
   `agent_tools.go:463`. Old check to replace: `guardFrameworkExportExists` `deploy_service_guards.go:131`.
 
+- Since slices 4 and 8 (line numbers above are older; find by name): `intake.CheckFramework`, `CheckSpecTarget` and
+  `frameworkCheckedPhaseService` already compare config, contract and spec at a stage start. Extend them; no second check beside them.
+  `exports/<fw>` folders and `CheckSpecForFramework` exist. The event types of slice 2a are not merged yet: add only `framework_check`.
+- Old deployed products (D61 to D63, D104): no label or hash gives a warning on a run; a different framework stops it.
+
 ## Behaviour
 1. `I/services/intake/framework_match.go`: `FrameworkEvidence` and the pure `CheckFrameworkMatch(intent, evidence)` with the five rules of
    the spec. It uses no model, clock, network or file.

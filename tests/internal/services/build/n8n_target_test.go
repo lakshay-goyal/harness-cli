@@ -592,7 +592,7 @@ func TestN8nCompileIsDeterministic(t *testing.T) {
 // T22 (E40, E41): CompileService runs no Node for n8n, leaves Checked false and passes the typed error through.
 func TestCompileServiceSkipsNodeForTheN8nTarget(t *testing.T) {
 	fixture := newCompileServiceFixture()
-	fixture.targets = []types.CompileTarget{n8nTestNewTarget(t)}
+	fixture.targets = append(fixture.targets, n8nTestNewTarget(t)) // like the app: the warnings come from all targets of the framework
 	fixture.nodeRunner.versionError = errors.New("node must not be called for n8n")
 	compileService := fixture.build(t)
 

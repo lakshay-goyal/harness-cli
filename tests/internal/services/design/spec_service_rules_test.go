@@ -403,6 +403,8 @@ func timeoutAndRouteRuleTestCases() []ruleTestCase {
 			[]designmodels.SpecValidationProblem{problem("nodes[0].on_fail", `on_fail routes to unknown node "ghost"`)}},
 		ruleTestCase{"on_fail route to nothing", changeFetch(func(node *designmodels.SpecNode) { node.OnFail = "route()" }),
 			[]designmodels.SpecValidationProblem{problem("nodes[0].on_fail", `on_fail routes to unknown node ""`)}},
+		ruleTestCase{"on_fail route after a leading space", changeFetch(func(node *designmodels.SpecNode) { node.OnFail = " route(nobody)" }),
+			[]designmodels.SpecValidationProblem{problem("nodes[0].on_fail", `on_fail routes to unknown node "nobody"`)}},
 		ruleTestCase{"on_fail route with spaces", changeFetch(func(node *designmodels.SpecNode) { node.OnFail = "route( store )" }),
 			[]designmodels.SpecValidationProblem{problem("nodes[0].on_fail", `on_fail routes to unknown node " store "`)}},
 		ruleTestCase{"on_fail route to a node with a control character", changeFetch(func(node *designmodels.SpecNode) { node.OnFail = "route(gh\x1bost)" }),

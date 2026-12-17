@@ -4,6 +4,8 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
+	"reflect"
+	"regexp"
 	"strings"
 	"testing"
 
@@ -316,4 +318,125 @@ func TestInferSpecFromScriptRedactsSecretsInTheProposal(t *testing.T) {
 			t.Errorf("%q must be redacted, got:\n%s", secret, text)
 		}
 	}
+}
+
+// 012 slice 8, round 2: the build accepts only type names and object answers, so a script's llm schema gets both
+// without a repair, and the user sees each change as an assumption.
+func TestInferSpecFromScriptMakesSchemasTheBuildAccepts(t *testing.T) {
+	harness := newAdoptTestHarness(t)
+
+	workflow, err := adoptTestInfer(t, harness, nil)
+
+	if err != nil || len(harness.core.requests) != 1 {
+		t.Fatalf("expected success with one model call, got %v after %d", err, len(harness.core.requests))
+	}
+	wantSchemas := map[string]designmodels.JSONSchemaSubset{"NoteOutput": {
+		Type: "object", Required: []string{"text"}, Properties: map[string]designmodels.JSONSchemaSubset{"text": {Type: "string"}},
+	}}
+	if !reflect.DeepEqual(workflow.Spec.Schemas, wantSchemas) {
+		t.Errorf("expected %+v, got %+v", wantSchemas, workflow.Spec.Schemas)
+	}
+	if schemaName := adoptTestFindNode(t, workflow, "draft_note").Out.Schema; schemaName != "NoteOutput" {
+		t.Errorf("expected the node to use NoteOutput, got %q", schemaName)
+	}
+	for slot, value := range map[string]string{"spec.schemas": "Schema names corrected: note_output is now NoteOutput.", "spec.nodes.draft_note.out.schema": "an object with the field text"} {
+		if !adoptTestHasAssumption(workflow.Assumptions, slot, value) {
+			t.Errorf("expected the assumption %s = %q, got %+v", slot, value, workflow.Assumptions)
+		}
+	}
+}
+
+// 012 slice 8 review F04: a text schema that an llm node shares with another node becomes an object for the llm node
+// only. The other node keeps the text schema it had.
+func TestInferSpecFromScriptGivesTheLLMNodeItsOwnSchemaWhenAnotherNodeSharesIt(t *testing.T) {
+	harness := newAdoptTestHarness(t)
+	reply := adoptCoreReply{structuredOutput: adoptTestProposalWith(t, func(proposal map[string]any) {
+		pushNode := adoptTestSpecNodes(proposal)[3].(map[string]any)
+		pushNode["kind"] = "transform"
+		delete(pushNode, "uses")
+		pushNode["out"] = map[string]any{"schema": "note_output"}
+	})}
+
+	workflow, err := adoptTestInfer(t, harness, []adoptCoreReply{reply})
+
+	if err != nil || len(harness.core.requests) != 1 {
+		t.Fatalf("expected success with one model call, got %v after %d", err, len(harness.core.requests))
+	}
+	draftSchemaName := adoptTestFindNode(t, workflow, "draft_note").Out.Schema
+	if draftSchemaName == "NoteOutput" {
+		t.Fatalf("expected the llm node to get its own schema, it still uses the shared %q", draftSchemaName)
+	}
+	if workflow.Spec.Schemas[draftSchemaName].Type != "object" {
+		t.Errorf("expected %q to be an object, got %+v", draftSchemaName, workflow.Spec.Schemas[draftSchemaName])
+	}
+	if pushSchemaName := adoptTestFindNode(t, workflow, "push_contacts").Out.Schema; pushSchemaName != "NoteOutput" || workflow.Spec.Schemas["NoteOutput"].Type != "string" {
+		t.Errorf("expected push_contacts to keep the text schema NoteOutput, got %q = %+v", pushSchemaName, workflow.Spec.Schemas["NoteOutput"])
+	}
+}
+
+// 012 slice 8, round 2: what Forge cannot correct by itself goes to the one repair.
+func TestInferSpecFromScriptRepairsSchemasItCannotCorrect(t *testing.T) {
+	validProposal := adoptTestValidProposalText()
+	oldSchemas := `"schemas": {"note_output": {"type": "string"}}`
+	testCases := []struct {
+		name        string
+		schemas     string
+		wantProblem string
+	}{
+		{"a list as llm answer", `"schemas": {"note_output": {"type": "array", "items": {"type": "string"}}}`, `the output schema "note_output" of llm node "draft_note" must be an object`},
+		{"two names that become equal", `"schemas": {"note_output": {"type": "string"}, "NoteOutput": {"type": "object"}}`, "would both become NoteOutput"},
+	}
+	for _, testCase := range testCases {
+		t.Run(testCase.name, func(t *testing.T) {
+			harness := newAdoptTestHarness(t)
+			if !strings.Contains(validProposal, oldSchemas) {
+				t.Fatal("the fixture no longer holds the schema this test changes")
+			}
+			badProposal := strings.Replace(validProposal, oldSchemas, testCase.schemas, 1)
+
+			_, err := adoptTestInfer(t, harness, []adoptCoreReply{{structuredOutput: badProposal}, {structuredOutput: validProposal}})
+
+			if err != nil || len(harness.core.requests) != 2 {
+				t.Fatalf("expected one repair and success, got %v after %d", err, len(harness.core.requests))
+			}
+			if !strings.Contains(harness.core.requests[1].Prompt, testCase.wantProblem) {
+				t.Errorf("expected the repair to name the problem, got %q", harness.core.requests[1].Prompt)
+			}
+		})
+	}
+}
+
+// 012 slice 8 review 2, R05: an adopted spec has a target, so the build refuses free text in on_fail. The schema the
+// architect answers with must not allow it either.
+func TestAdoptScriptProposalSchemaAllowsOnlyStopOrRouteInOnFail(t *testing.T) {
+	var schema map[string]any
+	if err := json.Unmarshal([]byte(adopt.AdoptScriptProposalSchemaJSON), &schema); err != nil {
+		t.Fatalf("the schema is not JSON: %v", err)
+	}
+	onFail := adoptTestSchemaPath(t, schema, "properties", "spec", "properties", "nodes", "items", "properties", "on_fail")
+	pattern, isText := onFail["pattern"].(string)
+	if !isText {
+		t.Fatalf("the on_fail of a node needs a pattern, got %v", onFail)
+	}
+	onFailPattern := regexp.MustCompile(pattern)
+	for onFailText, isAllowed := range map[string]bool{"stop": true, "route(approve)": true, "tell the owner": false, "route()": false, "Stop": false} {
+		if onFailPattern.MatchString(onFailText) != isAllowed {
+			t.Errorf("on_fail %q: expected allowed=%v by %s", onFailText, isAllowed, pattern)
+		}
+	}
+}
+
+// adoptTestSchemaPath follows the keys down a decoded JSON schema.
+func adoptTestSchemaPath(t *testing.T, schema map[string]any, keys ...string) map[string]any {
+	t.Helper()
+
+	current := schema
+	for _, key := range keys {
+		next, isObject := current[key].(map[string]any)
+		if !isObject {
+			t.Fatalf("the schema has no object at %q (path %v)", key, keys)
+		}
+		current = next
+	}
+	return current
 }

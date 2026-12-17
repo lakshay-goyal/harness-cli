@@ -18,6 +18,7 @@ import (
 	"harness_cli/internal/types"
 
 	"harness_cli/internal/adapters/coreadapters"
+	"harness_cli/internal/apperrors/designerrors"
 	"harness_cli/internal/apperrors/sharederrors"
 	"harness_cli/internal/models/buildmodels"
 	"harness_cli/internal/models/deploymodels"
@@ -520,6 +521,43 @@ func (repository updateFakeSpecRepository) SaveSpec(specPath string, spec *desig
 	return repository.saveError
 }
 
+// updateFakeLintService answers one scripted list of findings per call and records the spec each call found on disk.
+// Without a script every lint passes.
+type updateFakeLintService struct {
+	findingsByCall [][]designmodels.LintFinding
+	err            error // returned instead of a report
+	specRepository types.SpecRepository
+	lintedSpecs    []*designmodels.WorkflowSpec
+}
+
+func (service *updateFakeLintService) LintSpec(specPath string) (designmodels.LintReport, error) {
+	spec, err := service.specRepository.FindSpec(specPath)
+	if err != nil {
+		return designmodels.LintReport{}, err
+	}
+	callIndex := len(service.lintedSpecs)
+	service.lintedSpecs = append(service.lintedSpecs, spec)
+	if service.err != nil {
+		return designmodels.LintReport{}, service.err
+	}
+	report := designmodels.LintReport{SpecPath: specPath, Passed: true}
+	if callIndex >= len(service.findingsByCall) {
+		return report, nil
+	}
+	report.Findings = service.findingsByCall[callIndex]
+	errorCount := 0
+	for _, finding := range report.Findings {
+		if finding.Severity == designmodels.LintSeverityError {
+			errorCount++
+		}
+	}
+	if errorCount == 0 {
+		return report, nil
+	}
+	report.Passed = false
+	return report, designerrors.NewErrLintFailed(specPath, errorCount)
+}
+
 // updateFactoryOpen is one recorded OpenWorkspace call.
 type updateFactoryOpen struct {
 	workspace  monitormodels.UpdateWorkspace
@@ -535,6 +573,7 @@ type updateFakeCandidateFactory struct {
 	phaseServices  map[string]*updateFakePhaseService
 	buildServices  map[string]*updateFakeBuildService
 	verifyServices map[string]*updateFakeVerifyService
+	candidateLint  *updateFakeLintService
 	failOpen       map[string]error // "<name>/<n>" (n = 1 for the first open of that name)
 	specSaveError  error            // makes the candidate SpecRepository.SaveSpec fail
 	opens          []updateFactoryOpen
@@ -547,6 +586,7 @@ func newUpdateFakeCandidateFactory(forgeStore types.FileStore, callOrder *[]stri
 		phaseServices:  map[string]*updateFakePhaseService{},
 		buildServices:  map[string]*updateFakeBuildService{},
 		verifyServices: map[string]*updateFakeVerifyService{},
+		candidateLint:  &updateFakeLintService{},
 		failOpen:       map[string]error{},
 	}
 	for _, name := range []string{"baseline", "candidate"} {
@@ -587,10 +627,12 @@ func (factory *updateFakeCandidateFactory) OpenWorkspace(workspace monitormodels
 	build.projectStore = projectStore
 	workspaceVerify := factory.verifyServices[workspace.Name]
 	workspaceVerify.forgeStore = forgeStore
+	factory.candidateLint.specRepository = specRepository
 	open.services = types.CandidateServices{
 		PhaseService:         factory.phaseServices[workspace.Name],
 		SpecService:          design.NewSpecService(specRepository, testutil.DiscardLogger()),
 		SpecRepository:       specRepository,
+		SpecLintService:      factory.candidateLint,
 		BuildService:         build,
 		VerifyService:        workspaceVerify,
 		SimulationService:    &shadowFakeSimulationService{side: workspace.Name},
