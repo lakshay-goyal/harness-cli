@@ -4,7 +4,7 @@
 // Only input + output tokens count against the budget; cache tokens do not.
 
 import { isPlainObject } from "./json_rpc.ts";
-import type { ReportedCost, Usage } from "./protocol_types.ts";
+import type { HelperCall, ReportedCost, Usage } from "./protocol_types.ts";
 import type { SdkAssistantMessage, SdkMessage } from "./sdk_types.ts";
 
 // structuredOutputToolName is the tool the SDK uses for the answer of a run with an output schema.
@@ -15,6 +15,8 @@ type CountedCall = { inputTokens: number; outputTokens: number; cacheReadTokens:
 
 // UsageTracker adds up the tokens and the reported cost of a run's calls to the model.
 export class UsageTracker {
+  // The calls the SDK made on its own. The telemetry receiver of the run fills this list.
+  helperCalls: HelperCall[] = [];
   private tokenBudget: number | undefined;
   private calls = new Map<string, CountedCall>();
   private streamedCallId = "";
@@ -103,12 +105,15 @@ export class UsageTracker {
     return this.calls.size > 0;
   }
 
-  // usage is everything counted so far. Helper calls of the SDK (such as page reading) are not in it.
+  // usage is everything counted so far. The tokens of helper calls (such as page reading) are not in it, only their ids.
   usage(model: string): Usage {
     const usage: Usage = { ...tokenSums(model, [...this.calls.values()]), cost_usd: 0 };
     const reportedCost = this.reportedCost(model);
     if (reportedCost !== null) {
       usage.reported_cost = reportedCost;
+    }
+    if (this.helperCalls.length > 0) {
+      usage.helper_calls = [...this.helperCalls];
     }
     return usage;
   }

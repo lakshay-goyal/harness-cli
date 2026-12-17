@@ -48,6 +48,8 @@ class UsageTracker:
     def __init__(self, token_budget: int | None) -> None:
         self.token_budget = token_budget
         self.calls: dict[str, CountedCall] = {}
+        # The calls the SDK made on its own. The telemetry receiver of the run fills this list.
+        self.helper_calls: list[dict] = []
         self.streamed_call_id = ""
         # What the answer being streamed did so far.
         self.streamed_tool_names: list[str] = []
@@ -131,11 +133,13 @@ class UsageTracker:
         return len(self.calls) > 0
 
     def usage(self, model: str) -> dict:
-        """Everything counted so far. Helper calls of the SDK (such as page reading) are not in it."""
+        """Everything counted so far. The tokens of helper calls (such as page reading) are not in it, only their ids."""
         usage = {**token_sums(model, list(self.calls.values())), "cost_usd": 0.0}
         reported_cost = self.reported_cost(model)
         if reported_cost is not None:
             usage["reported_cost"] = reported_cost
+        if self.helper_calls:
+            usage["helper_calls"] = list(self.helper_calls)
         return usage
 
     def reported_cost(self, model: str) -> dict | None:

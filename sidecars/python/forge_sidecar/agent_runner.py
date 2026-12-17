@@ -1,7 +1,8 @@
 """One agent.run from prompt to answer: stream events, ask the gate, build the result (R12–R16, R19)."""
 
 import asyncio
-from dataclasses import dataclass
+import os
+from dataclasses import dataclass, replace
 
 from forge_sidecar.event_mapper import build_forge_event, to_forge_events
 from forge_sidecar.host_services import ABORT_REASON_BUDGET, ABORT_REASON_SHUTDOWN, HostServices, RunHandle
@@ -20,6 +21,7 @@ from forge_sidecar.result_mapper import (
     RunState,
     to_agent_run_result,
 )
+from forge_sidecar.telemetry_receiver import start_telemetry_receiver
 from forge_sidecar.tool_gate import ToolGate
 from forge_sidecar.usage_tracker import UsageTracker
 
@@ -74,7 +76,12 @@ async def run_agent(params: AgentRunParams, services: HostServices, handle: RunH
     gate = ToolGate(services, run.run_id, params["phase"], params["profile_name"], run.send_event)
     handle.deny_pending_gate_asks = gate.deny_pending
     options = to_query_options(params, gate, services.logger)
-    # 2. Talk to the SDK until it gives a result, the budget runs out, the run is aborted or the SDK fails.
+    # 2. Listen for the calls the SDK makes on its own, so Forge can ask what they cost.
+    telemetry_receiver = start_telemetry_receiver(os.environ)
+    if telemetry_receiver is not None:
+        options = replace(options, environment=telemetry_receiver.environment)
+        run.usage_tracker.helper_calls = telemetry_receiver.helper_calls
+    # 3. Talk to the SDK until it gives a result, the budget runs out, the run is aborted or the SDK fails.
     sdk_failure: Exception | None = None
     try:
         async with services.agent_sdk.open_session(options) as session:
@@ -86,9 +93,12 @@ async def run_agent(params: AgentRunParams, services: HostServices, handle: RunH
             handle.abort_reason = ABORT_REASON_SHUTDOWN
     except Exception as error:
         sdk_failure = error
-    # 3. A raise after the result keeps the result; no result and no abort is an SDK failure.
+    finally:
+        if telemetry_receiver is not None:
+            telemetry_receiver.close()
+    # 4. A raise after the result keeps the result; no result and no abort is an SDK failure.
     sdk_failure = keep_result_over_late_failure(run, sdk_failure)
-    # 4. Build the result and say whether it is an answer or an error.
+    # 5. Build the result and say whether it is an answer or an error.
     run.run_state.abort_reason = handle.abort_reason
     result = to_agent_run_result(run.result_message, run.run_state)
     if sdk_failure is not None and result["stop_reason"] == STOP_REASON_ERROR:

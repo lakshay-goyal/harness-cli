@@ -214,7 +214,7 @@ func (adapter *sidecarCoreAdapter) Run(ctx context.Context, request types.AgentR
 
 	// 9. Work out what the run cost, from what OpenRouter charged and, for the rest, from the list prices.
 	if adapter.pricer != nil {
-		outcome.result.Usage = adapter.pricer.PriceReportedUsage(outcome.result.Usage, request.ResumeSessionID)
+		outcome.result.Usage = adapter.pricer.PriceReportedUsage(ctx, outcome.result.Usage, request.ResumeSessionID)
 	}
 
 	// 10. Emit the closing events, unless the sink already failed.

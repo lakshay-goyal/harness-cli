@@ -146,8 +146,9 @@ type RunCostService interface {
 
 // RunUsagePricer prices the usage a core reported for one run. The sidecar core calls it before it reports the run.
 type RunUsagePricer interface {
-	// PriceReportedUsage returns the usage with its cost. resumedSessionID is "" for a new session.
-	PriceReportedUsage(usage Usage, resumedSessionID string) Usage
+	// PriceReportedUsage returns the usage with its cost. resumedSessionID is "" for a new session. For a run with
+	// helper calls it waits some seconds for their real cost, until ctx ends.
+	PriceReportedUsage(ctx context.Context, usage Usage, resumedSessionID string) Usage
 	// RecordForkedSession notes that a forked session starts counting its tokens at zero.
 	RecordForkedSession(sourceSessionID string, forkedSessionID string)
 }
