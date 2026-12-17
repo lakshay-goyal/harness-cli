@@ -61,13 +61,13 @@ func TestBuildPreparesTheEnvironmentOfAPythonFrameworkWithoutAsking(t *testing.T
 // missing and how to allow the install without a person. The .env names are still written.
 func TestBuildThatWasNotRunApprovesNothingAndSaysHowToAllowTheInstall(t *testing.T) {
 	fixture := newBuildServiceFixture(t, buildServiceXPostingSpec())
-	fixture.intentService.intent.Target = &sharedmodels.ProductTarget{Framework: "crewai", Hosting: sharedmodels.HostingThisComputer}
-	fixture.exportService.export = buildmodels.FrameworkExport{Framework: "crewai", Exported: true, Directory: "exports/crewai", Checked: true, BuiltNotRun: true}
+	fixture.intentService.intent.Target = &sharedmodels.ProductTarget{Framework: "langgraph", Hosting: sharedmodels.HostingThisComputer}
+	fixture.exportService.export = buildmodels.FrameworkExport{Framework: "langgraph", Exported: true, Directory: "exports/langgraph", Checked: true, BuiltNotRun: true}
 
 	result, err := fixture.run()
 
 	buildServiceRequireExitCode(t, err, sharederrors.ExitCodeBlocked)
-	for _, wanted := range []string{"built, not run", "crewai", "exports/crewai/.venv", `{"id":"python_environment.crewai","values":["yes"]}`, ".forge/config.json"} {
+	for _, wanted := range []string{"built, not run", "langgraph", "exports/langgraph/.venv", `{"id":"python_environment.langgraph","values":["yes"]}`, ".forge/config.json"} {
 		if !strings.Contains(err.Error(), wanted) {
 			t.Errorf("error = %q, want %q in it", err, wanted)
 		}
@@ -86,8 +86,8 @@ func TestBuildThatWasNotRunApprovesNothingAndSaysHowToAllowTheInstall(t *testing
 // After the yes the second build finishes: every body of the first one is reused, so no builder run is paid again.
 func TestBuildAfterTheYesFinishesWithoutPayingAgain(t *testing.T) {
 	fixture := newBuildServiceFixture(t, buildServiceXPostingSpec())
-	fixture.intentService.intent.Target = &sharedmodels.ProductTarget{Framework: "crewai", Hosting: sharedmodels.HostingThisComputer}
-	fixture.exportService.export = buildmodels.FrameworkExport{Framework: "crewai", Exported: true, Directory: "exports/crewai", BuiltNotRun: true}
+	fixture.intentService.intent.Target = &sharedmodels.ProductTarget{Framework: "langgraph", Hosting: sharedmodels.HostingThisComputer}
+	fixture.exportService.export = buildmodels.FrameworkExport{Framework: "langgraph", Exported: true, Directory: "exports/langgraph", BuiltNotRun: true}
 	if _, err := fixture.run(); err == nil {
 		t.Fatalf("expected the first build to stop")
 	}

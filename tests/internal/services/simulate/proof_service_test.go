@@ -199,19 +199,20 @@ func TestMissingFrameworkMakesProofRowsNotDone(t *testing.T) {
 }
 
 // F01: a product that prints another framework or no framework fails, and a framework that must run its steps
-// (CrewAI, LangGraph, Agent SDK) fails with framework_steps 0.
+// (CrewAI, LangGraph, Agent SDK) fails the full-run row with framework_steps 0. Other scenarios may run no AI step.
 func TestProofRejectsAWrongFrameworkOrZeroFrameworkSteps(t *testing.T) {
 	testCases := []struct {
-		name      string
-		framework string
-		printed   string
-		steps     int
+		name       string
+		framework  string
+		printed    string
+		steps      int
+		allRowsBad bool
 	}{
-		{"wrong printed framework", "typescript", "python", 1},
-		{"empty printed framework", "typescript", "", 1},
-		{"crewai uses no crewai step", "crewai", "crewai", 0},
-		{"langgraph uses no langgraph step", "langgraph", "langgraph", 0},
-		{"agent-sdk uses no sdk step", "agent-sdk", "agent-sdk", 0},
+		{"wrong printed framework", "typescript", "python", 1, true},
+		{"empty printed framework", "typescript", "", 1, true},
+		{"crewai uses no crewai step", "crewai", "crewai", 0, false},
+		{"langgraph uses no langgraph step", "langgraph", "langgraph", 0, false},
+		{"agent-sdk uses no sdk step", "agent-sdk", "agent-sdk", 0, false},
 	}
 	for _, testCase := range testCases {
 		t.Run(testCase.name, func(t *testing.T) {
@@ -228,9 +229,69 @@ func TestProofRejectsAWrongFrameworkOrZeroFrameworkSteps(t *testing.T) {
 				t.Fatalf("expected the proof sheet to fail, got %+v", sheet)
 			}
 			for _, row := range sheet.Rows {
-				if row.ID != verifymodels.ProofRowRealEmail && row.Status != verifymodels.ProofStatusFailed {
+				if row.ID == verifymodels.ProofRowRealEmail {
+					continue
+				}
+				shouldFail := testCase.allRowsBad || row.ID == verifymodels.ProofRowFullRun
+				if shouldFail && row.Status != verifymodels.ProofStatusFailed {
 					t.Errorf("row %s should fail, got %+v", row.ID, row)
 				}
+				if !shouldFail && row.Status != verifymodels.ProofStatusPassed {
+					t.Errorf("row %s should pass, got %+v", row.ID, row)
+				}
+			}
+		})
+	}
+}
+
+// T5 (S06-071): a CrewAI product proves its expected agents ran and used tokens are above 0.
+func TestCrewAIProofNeedsExpectedAgentsAndUsedTokens(t *testing.T) {
+	spec := proofTestSpec()
+	spec.Nodes = append(spec.Nodes, designmodels.SpecNode{ID: "write_summary", Kind: designmodels.NodeKindLLM, Block: "text.write"})
+	scenarios := []simulate.ProofScenario{}
+	for _, scenario := range simulate.ProofScenarios() {
+		if scenario.ID == "full_run" {
+			scenarios = append(scenarios, scenario)
+		}
+	}
+	cases := []struct {
+		name       string
+		outcome    simulate.ProofOutcome
+		wantFail   bool
+		wantDetail string
+	}{
+		{"expected agent and tokens", simulate.ProofOutcome{Status: "succeeded", Framework: "crewai", FrameworkSteps: 1, Agents: []string{"News editor"}, Tokens: 42}, false, ""},
+		{"no expected agent", simulate.ProofOutcome{Status: "succeeded", Framework: "crewai", FrameworkSteps: 1, Agents: []string{"Other"}, Tokens: 42}, true, "expected agents did not run"},
+		{"no tokens", simulate.ProofOutcome{Status: "succeeded", Framework: "crewai", FrameworkSteps: 1, Agents: []string{"News editor"}, Tokens: 0}, true, "no used tokens"},
+	}
+	for _, testCase := range cases {
+		t.Run(testCase.name, func(t *testing.T) {
+			runner := proofFakeRunner{run: func(scenario simulate.ProofScenario) (simulate.ProofOutcome, error) {
+				outcome := proofPassingOutcome(scenario, "crewai")
+				outcome.FrameworkSteps = testCase.outcome.FrameworkSteps
+				outcome.Agents = testCase.outcome.Agents
+				outcome.Tokens = testCase.outcome.Tokens
+				for index := range outcome.Runs {
+					outcome.Runs[index].NodesRun = 3
+				}
+				return outcome, nil
+			}}
+			sheet, err := simulate.RunProofScenarios(context.Background(), spec, proofTestIntent("crewai"), "crewai", runner, scenarios)
+			if err != nil {
+				t.Fatal(err)
+			}
+			var row verifymodels.ProofRow
+			for _, candidate := range sheet.Rows {
+				if candidate.ID == verifymodels.ProofRowFullRun {
+					row = candidate
+				}
+			}
+			if testCase.wantFail {
+				if row.Status != verifymodels.ProofStatusFailed || !strings.Contains(row.Detail, testCase.wantDetail) {
+					t.Errorf("row = %+v, want failed with %q", row, testCase.wantDetail)
+				}
+			} else if row.Status != verifymodels.ProofStatusPassed {
+				t.Errorf("row = %+v, want passed", row)
 			}
 		})
 	}

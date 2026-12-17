@@ -1990,7 +1990,7 @@ func TestVerifyReportsTheTestedFolderAndTheConvertedStatus(t *testing.T) {
 	}{
 		{framework: "", wantFolder: "src", wantStatus: "tested"},
 		{framework: "python", wantFolder: "exports/python", wantStatus: "tested"},
-		{framework: "crewai", wantFolder: "src", wantStatus: "converted, not tested"},
+		{framework: "crewai", wantFolder: "exports/crewai", wantStatus: "tested"},
 		{framework: "langgraph", wantFolder: "src", wantStatus: "converted, not tested"},
 		{framework: "n8n", wantFolder: "src", wantStatus: "converted, not tested"},
 		{framework: "agent-sdk", wantFolder: "src", wantStatus: "converted, not tested"},

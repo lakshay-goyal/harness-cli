@@ -85,6 +85,9 @@ type SpecNode struct {
 	Kind           string            `yaml:"kind" json:"kind"`
 	Block          string            `yaml:"block,omitempty" json:"block,omitempty"`
 	Settings       map[string]any    `yaml:"settings,omitempty" json:"settings,omitempty"`
+	Role           string            `yaml:"role,omitempty" json:"role,omitempty"`           // CrewAI agent role; default by block
+	Goal           string            `yaml:"goal,omitempty" json:"goal,omitempty"`           // CrewAI agent goal; default by block
+	Backstory      string            `yaml:"backstory,omitempty" json:"backstory,omitempty"` // CrewAI agent backstory; default by block
 	Uses           string            `yaml:"uses,omitempty" json:"uses,omitempty"`
 	Effects        string            `yaml:"effects,omitempty" json:"effects,omitempty"`
 	Model          string            `yaml:"model,omitempty" json:"model,omitempty"`

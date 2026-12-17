@@ -58,6 +58,8 @@ type ProofOutcome struct {
 	Status         string
 	Framework      string
 	FrameworkSteps int
+	Agents         []string // agent roles that ran inside the framework (CrewAI)
+	Tokens         int      // tokens the framework reported as used (CrewAI)
 	NodesRun       int
 	NodesSkipped   int
 	FailedNode     string
@@ -264,13 +266,59 @@ func runOneProofScenario(ctx context.Context, sheet *verifymodels.ProofSheet, in
 		addProofRowResult(byRow, scenario.RowID, proofRowResult{detail: proofNotDoneText(reason)})
 		return proofNotDoneText(reason), nil
 	}
-	if err := intake.CheckFrameworkRunProof(intent, intake.FrameworkRunProof{PrintedFramework: outcome.Framework, FrameworkSteps: outcome.FrameworkSteps}); err != nil {
+	// The full run proves the framework ran a step. Other scenarios may rightly run no AI step (empty input,
+	// failed source), so their row still checks the printed framework but not a step count.
+	runProof := intake.FrameworkRunProof{PrintedFramework: outcome.Framework, FrameworkSteps: outcome.FrameworkSteps}
+	if scenario.ID != "full_run" && runProof.FrameworkSteps == 0 {
+		runProof.FrameworkSteps = 1
+	}
+	if err := intake.CheckFrameworkRunProof(intent, runProof); err != nil {
 		addProofRowResult(byRow, scenario.RowID, proofRowResult{detail: err.Error()})
 		return "", nil
+	}
+	if framework == intakemodels.FrameworkCrewAI {
+		if passed, detail := judgeCrewAIProof(spec, scenario, outcome); !passed {
+			addProofRowResult(byRow, scenario.RowID, proofRowResult{detail: detail})
+			return "", nil
+		}
 	}
 	passed, detail := judgeProofScenario(spec, scenario, outcome)
 	addProofRowResult(byRow, scenario.RowID, proofRowResult{passed: passed, detail: detail})
 	return "", nil
+}
+
+// judgeCrewAIProof checks the extra CrewAI full-run row: the expected agents ran and the framework reported used
+// tokens above 0. A spec with no AI step has nothing to prove here; its full-run step count is checked above.
+func judgeCrewAIProof(spec *designmodels.WorkflowSpec, scenario ProofScenario, outcome ProofOutcome) (bool, string) {
+	if scenario.ID != "full_run" {
+		return true, ""
+	}
+	expectedRoles := definitions.CrewAIAgentRoles(spec)
+	if len(expectedRoles) == 0 {
+		return true, ""
+	}
+	ranRoles := map[string]bool{}
+	for _, role := range outcome.Agents {
+		ranRoles[role] = true
+	}
+	missing := []string{}
+	seen := map[string]bool{}
+	for _, role := range expectedRoles {
+		if seen[role] {
+			continue
+		}
+		seen[role] = true
+		if !ranRoles[role] {
+			missing = append(missing, role)
+		}
+	}
+	if len(missing) > 0 {
+		return false, "expected agents did not run: " + strings.Join(missing, ", ")
+	}
+	if outcome.Tokens <= 0 {
+		return false, "the framework reported no used tokens"
+	}
+	return true, ""
 }
 
 // proofNotDoneText makes sure a not-done detail starts with the fixed wording, once.
@@ -820,6 +868,8 @@ func parseProofOutcome(stdout string) (ProofOutcome, bool) {
 			Status         string            `json:"status"`
 			Framework      string            `json:"framework"`
 			FrameworkSteps int               `json:"framework_steps"`
+			Agents         []string          `json:"agents"`
+			Tokens         int               `json:"tokens"`
 			NodesRun       int               `json:"nodes_run"`
 			NodesSkipped   int               `json:"nodes_skipped"`
 			FailedNode     string            `json:"failed_node"`
@@ -835,6 +885,7 @@ func parseProofOutcome(stdout string) (ProofOutcome, bool) {
 		}
 		return ProofOutcome{
 			Status: parsed.Status, Framework: parsed.Framework, FrameworkSteps: parsed.FrameworkSteps,
+			Agents: parsed.Agents, Tokens: parsed.Tokens,
 			NodesRun: parsed.NodesRun, NodesSkipped: parsed.NodesSkipped, FailedNode: parsed.FailedNode,
 			ErrorCode: parsed.ErrorCode, Reason: parsed.Reason, Sends: parsed.Sends, FailureLogs: parsed.FailureLogs,
 			Outputs: parsed.Outputs, Runs: parsed.Runs,
