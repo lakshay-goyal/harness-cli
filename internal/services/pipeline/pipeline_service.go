@@ -393,11 +393,11 @@ func (service *pipelineService) loadOrInterviewIntent(ctx context.Context, run *
 // answer was exactly yes.
 func (service *pipelineService) askToSignIntent(intent *intakemodels.IntentContract, prompter types.Prompter) (string, bool, error) {
 	question := pipelineSignQuestion(intent)
-	framework, err := intake.FrameworkToSign(service.dependencies.FrameworkChangeService, intent)
+	framework, isFromLogin, err := intake.FrameworkToSign(service.dependencies.FrameworkChangeService, intent)
 	if err != nil {
 		return "", false, err
 	}
-	question.Why = shared.FrameworkLoginLine(framework) + " · " + question.Why
+	question.Why = shared.FrameworkSignLine(framework, isFromLogin) + " · " + question.Why
 	answer, err := prompter.Ask(question)
 	if err != nil {
 		return "", false, err

@@ -219,7 +219,7 @@ func (toolbox *Toolbox) signIntent(ctx context.Context, _ json.RawMessage, promp
 		}
 		return toolbox.dependencies.IntakeService.SignIntent(ctx, signRequest)
 	}
-	shownFramework, err := intake.FrameworkToSign(toolbox.dependencies.FrameworkChangeService, intent)
+	shownFramework, isFromLogin, err := intake.FrameworkToSign(toolbox.dependencies.FrameworkChangeService, intent)
 	if err != nil {
 		return nil, err
 	}
@@ -227,7 +227,7 @@ func (toolbox *Toolbox) signIntent(ctx context.Context, _ json.RawMessage, promp
 		ID:          signIntentQuestionID,
 		Kind:        sharedmodels.QuestionKindConfirm,
 		Text:        "Sign the intent contract in .forge/intent.yaml and start research?",
-		Why:         shared.FrameworkLoginLine(shownFramework) + ". Signing fixes what Forge will build. Everything after this is checked against it.",
+		Why:         shared.FrameworkSignLine(shownFramework, isFromLogin) + ". Signing fixes what Forge will build. Everything after this is checked against it.",
 		Default:     sharedmodels.ConfirmAnswerNo,
 		Recommended: sharedmodels.ConfirmAnswerYes,
 	}

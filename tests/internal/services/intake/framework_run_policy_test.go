@@ -99,7 +99,7 @@ func TestAMissingFrameworkCheckServiceIsAnError(t *testing.T) {
 	if err := intake.CheckFrameworkBeforeRun(nil, "n8n"); errorCodeOf(err) != "framework_check_missing" {
 		t.Errorf("CheckFrameworkBeforeRun: err = %v, want framework_check_missing", err)
 	}
-	if _, err := intake.FrameworkToSign(nil, &intakemodels.IntentContract{Target: &sharedmodels.ProductTarget{Framework: "n8n"}}); errorCodeOf(err) != "framework_check_missing" {
+	if _, _, err := intake.FrameworkToSign(nil, &intakemodels.IntentContract{Target: &sharedmodels.ProductTarget{Framework: "n8n"}}); errorCodeOf(err) != "framework_check_missing" {
 		t.Errorf("FrameworkToSign: err = %v, want framework_check_missing", err)
 	}
 }
@@ -225,6 +225,37 @@ func TestSigningAfterTheConfigChangedAsksOnce(t *testing.T) {
 			t.Errorf("target = %+v, want crewai", signed.Target)
 		}
 	})
+	// N1: the reverse. The person was shown crewai, the config went back to typescript (the contract's own answer)
+	// while the question was open. The yes was for crewai, so signing asks again naming crewai, or stops with exit 6.
+	prepareReverse := func(t *testing.T) *intakeTestHarness {
+		t.Helper()
+		harness := prepare(t)
+		editFrameworkInConfig(t, harness, "typescript")
+		return harness
+	}
+	t.Run("the reverse: a yes for crewai while the config went back to typescript", func(t *testing.T) {
+		harness, person := prepareReverse(t), &frameworkChangePrompter{answer: sharedmodels.ConfirmAnswerYes}
+		signed, err := sign(harness, requests.SignIntentRequest{Prompter: person, ConfirmedFramework: "crewai"})
+		requireNoError(t, err, "SignIntent")
+		if len(person.questions) != 1 || !strings.Contains(person.questions[0].Text, "crewai") || !strings.Contains(person.questions[0].Text, "typescript") {
+			t.Errorf("questions = %+v, want one signing question naming crewai and typescript", person.questions)
+		}
+		if signed.Target == nil || signed.Target.Framework != "typescript" {
+			t.Errorf("target = %+v, want typescript", signed.Target)
+		}
+	})
+	t.Run("the reverse and nobody to ask", func(t *testing.T) {
+		harness := prepareReverse(t)
+		before := harness.fileBytes(t, "intent.yaml")
+		_, err := sign(harness, requests.SignIntentRequest{ConfirmedFramework: "crewai"})
+		requireExitCode(t, err, 6)
+		if err != nil && (!strings.Contains(err.Error(), "crewai") || !strings.Contains(err.Error(), "typescript")) {
+			t.Errorf("err = %v, want both frameworks named", err)
+		}
+		if !bytes.Equal(before, harness.fileBytes(t, "intent.yaml")) {
+			t.Error("the refused signing changed intent.yaml")
+		}
+	})
 	t.Run("a yes for another framework and nobody to ask", func(t *testing.T) {
 		harness := prepare(t)
 		before := harness.fileBytes(t, "intent.yaml")
@@ -298,5 +329,83 @@ func TestAnInterviewAsksTheFrameworkInsteadOfTakingAnOldCopy(t *testing.T) {
 	requireNoError(t, err, "RunIntake")
 	if len(harness.frameworkQuestionsAsked()) == 0 {
 		t.Error("the interview did not ask the framework: it took the old copy silently")
+	}
+}
+
+// N3: the whole signing question, for a blank config (the other framework is the contract's own answer) and for a
+// saved one (it comes from the settings). The words say where the framework really comes from.
+func TestSigningQuestionNamesTheRealSourceOfTheChosenFramework(t *testing.T) {
+	cases := []struct {
+		name       string
+		configText string
+		wantText   string
+		wantWhy    string
+	}{
+		{"blank config", "", "The contract says crewai, its own framework answer says n8n. Sign for n8n?",
+			"With yes, the contract is signed for n8n. With no, nothing is signed."},
+		{"saved config", `{"schema_version":1,"framework":"typescript","answers":[],"decisions":[]}`,
+			"The contract says crewai, your settings say typescript. Sign for typescript?",
+			"With yes, the contract is signed for typescript. With no, nothing is signed."},
+	}
+	for _, testCase := range cases {
+		t.Run(testCase.name, func(t *testing.T) {
+			harness := deployedN8nProject(t)
+			harness.memoryStore.DeleteFile("config.json") //nolint:errcheck // the file may not matter for the test
+			if testCase.configText != "" {
+				requireNoError(t, harness.memoryStore.WriteFile("config.json", []byte(testCase.configText)), "writing config.json")
+			}
+			editIntent(t, harness, func(intent *intakemodels.IntentContract) {
+				intent.Target.Framework = "crewai"
+				intent.Assumptions[0].Value = "n8n"
+			})
+			person := &frameworkChangePrompter{answer: sharedmodels.ConfirmAnswerNo}
+
+			_, _ = harness.service.SignIntent(context.Background(), requests.SignIntentRequest{SignedBy: requests.DefaultSignerName, Prompter: person})
+
+			if len(person.questions) != 1 || person.questions[0].Text != testCase.wantText || person.questions[0].Why != testCase.wantWhy {
+				t.Errorf("questions = %+v, want text %q and why %q", person.questions, testCase.wantText, testCase.wantWhy)
+			}
+		})
+	}
+}
+
+// N2: the sign question says "from your login" only when config.json names the framework.
+func TestFrameworkToSignSaysWhetherTheLoginChoseIt(t *testing.T) {
+	harness := newTestIntakeService(t, intakeTestOptions{withConfig: true})
+	draft := intakeSignableIntent()
+	draft.Assumptions[0].Value = "typescript"
+	harness.saveIntent(t, draft)
+	changeService := newFrameworkChangeService(harness)
+
+	framework, isFromLogin, err := changeService.FrameworkToSign(draft)
+	requireNoError(t, err, "FrameworkToSign")
+	if framework != "typescript" || isFromLogin {
+		t.Errorf("blank config: framework = %q, from login = %v; want typescript from the contract's answer", framework, isFromLogin)
+	}
+
+	editFrameworkInConfig(t, harness, "crewai")
+	framework, isFromLogin, err = changeService.FrameworkToSign(draft)
+	requireNoError(t, err, "FrameworkToSign")
+	if framework != "crewai" || !isFromLogin {
+		t.Errorf("saved config: framework = %q, from login = %v; want crewai from the login", framework, isFromLogin)
+	}
+}
+
+// N2: a contract that is signed already has its framework from the contract; the login is named only when config.json holds it.
+func TestFrameworkToSignOfASignedContractNamesTheLoginOnlyWhenConfigHoldsIt(t *testing.T) {
+	harness := deployedN8nProject(t)
+	signed := harness.savedIntent(t)
+	harness.memoryStore.DeleteFile("config.json") //nolint:errcheck // a blank config is the case
+
+	_, isFromLogin, err := newFrameworkChangeService(harness).FrameworkToSign(signed)
+	requireNoError(t, err, "FrameworkToSign")
+	if isFromLogin {
+		t.Error("blank config: from login = true, want false")
+	}
+	editFrameworkInConfig(t, harness, "n8n")
+	_, isFromLogin, err = newFrameworkChangeService(harness).FrameworkToSign(signed)
+	requireNoError(t, err, "FrameworkToSign")
+	if !isFromLogin {
+		t.Error("saved config: from login = false, want true")
 	}
 }
