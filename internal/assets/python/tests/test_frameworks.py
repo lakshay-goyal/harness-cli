@@ -50,14 +50,19 @@ class FakeStateGraph:
 
     def invoke(self, state, config):
         self.invocations.append(config)
-        current = self.edges["__start__"]
+        waiting = [self.edges["__start__"]]
         steps = 0
-        while current != "__end__":
+        while waiting:
+            current = waiting.pop(0)
+            if current == "__end__":
+                continue
             steps += 1
             assert steps <= config["recursion_limit"]
             state = dict(state, **self.nodes[current](state))
             path, path_map = self.conditional_edges[current]
-            current = path_map[path(state)]
+            route = path(state)
+            for target in (route if isinstance(route, list) else [route]):
+                waiting.append(path_map[target])
         return state
 
 
@@ -91,8 +96,8 @@ def test_langgraph_walks_one_graph_node_per_workflow_node_and_stops_at_an_approv
     graph = graphs[0]
     assert list(graph.nodes) == ["workflow_node_tick", "workflow_node_draft", "workflow_node_review", "workflow_node_send"]
     assert graph.edges == {"__start__": "workflow_node_tick"}
-    assert graph.conditional_edges["workflow_node_review"][1] == {"continue": "workflow_node_send", "stop": "__end__"}
-    assert graph.conditional_edges["workflow_node_send"][1] == {"continue": "__end__", "stop": "__end__"}
+    assert graph.conditional_edges["workflow_node_review"][1] == {"send": "workflow_node_send", "__end__": "__end__"}
+    assert graph.conditional_edges["workflow_node_send"][1] == {"__end__": "__end__"}
     assert graph.invocations == [{"recursion_limit": 14}]
     assert fakes["gmail"].calls == []
 

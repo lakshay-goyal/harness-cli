@@ -181,7 +181,7 @@ func runDemoProof(t *testing.T, framework string) *verifymodels.ProofSheet {
 	project := compileProofProduct(t, framework)
 	pythonProgram := ""
 	runner := execNodeRunner{}
-	if framework == "python" || framework == "crewai" {
+	if framework == "python" || framework == "crewai" || framework == "langgraph" {
 		pythonProgram = proofPythonCommandOrSkip(t)
 	} else {
 		runner.nodeCommand = proofNodeCommandOrSkip(t)
@@ -274,6 +274,40 @@ func TestCrewAIDemoProofSheetPassesEveryRowExceptRealEmail(t *testing.T) {
 		}
 		if row.Status != verifymodels.ProofStatusPassed {
 			t.Errorf("row %s (%s) should pass for CrewAI: %+v", row.ID, row.Label, row)
+		}
+	}
+}
+
+// proofLangGraphInstalledOrSkip skips with the S06 wording when the real LangGraph package is missing.
+func proofLangGraphInstalledOrSkip(t *testing.T, command string) {
+	t.Helper()
+	output, err := exec.CommandContext(t.Context(), command, "-c", "import importlib.util; print(importlib.util.find_spec('langgraph') is not None)").Output()
+	if err != nil || strings.TrimSpace(string(output)) != "True" {
+		t.Skip("not done: LangGraph is not installed")
+	}
+}
+
+// T4 (S06-071, S06-101): the demo workflow passes every proof sheet row except the real email in LangGraph, and the
+// proof uses the real package to take the expected branch and continue after approval without rerunning steps.
+func TestLangGraphDemoProofSheetPassesEveryRowExceptRealEmail(t *testing.T) {
+	command := proofPythonCommandOrSkip(t)
+	proofLangGraphInstalledOrSkip(t, command)
+	t.Setenv("FORGE_PYTHON_COMMAND", command)
+
+	sheet := runDemoProof(t, "langgraph")
+
+	if sheet.Framework != "langgraph" || sheet.FrameworkSteps <= 0 {
+		t.Errorf("expected LangGraph framework steps above 0, got %+v", sheet)
+	}
+	for _, row := range sheet.Rows {
+		if row.ID == verifymodels.ProofRowRealEmail {
+			if row.Status != verifymodels.ProofStatusNotDone || !strings.Contains(row.Detail, "send one test") {
+				t.Errorf("real email row must be not done: %+v", row)
+			}
+			continue
+		}
+		if row.Status != verifymodels.ProofStatusPassed {
+			t.Errorf("row %s (%s) should pass for LangGraph: %+v", row.ID, row.Label, row)
 		}
 	}
 }

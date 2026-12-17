@@ -114,8 +114,10 @@ def run_block(block, raw_settings, raw_inputs, context):
         return _run_approval_ask(settings, inputs, context, node_id)
     if block == "log.write":
         return _run_log_write(settings, context, node_id)
-    if block in ("text.write", "agent.task"):
+    if block == "text.write":
         return _run_text_write(settings, inputs, context, node_id)
+    if block == "agent.task":
+        return _run_agent_task(settings, inputs, context, node_id)
     if block == "code.custom":
         raise _error("code_custom_written", node_id, "code.custom source runs from its generated file, not run_block")
     raise _error("unknown_block", node_id, f"unknown block {block}")
@@ -656,27 +658,115 @@ def _run_log_write(settings, context, node_id):
 # text.write and agent.task
 # ---------------------------------------------------------------------------
 
-def _run_text_write(settings, inputs, context, node_id):
-    llm = getattr(context, "llm", None)
-    if llm is None:
-        raise _error("llm_not_configured", node_id, "this block needs a model client")
+def _start_prompt(settings, inputs):
     prompt = str(settings.get("prompt", ""))
     if isinstance(inputs, dict) and inputs:
         prompt += "\n\nInput data:\n" + _canonical_item(inputs)
+    return prompt
+
+
+def _llm_request(settings, prompt):
     request = LlmRequest(prompt=prompt, max_tokens=4096)
     if isinstance(settings.get("model"), str) and settings.get("model"):
         request.model = settings["model"]
     if isinstance(settings.get("system"), str) and settings.get("system"):
         request.system = settings["system"]
+    return request
+
+
+def _complete_once(llm, request, node_id):
     try:
-        response = llm.complete(request)
+        return llm.complete(request)
     except Exception as cause:
         raise _error("llm_failed", node_id, f"model call failed: {cause}") from cause
+
+
+def _answer_text(response):
     parsed = getattr(response, "json", None) if not isinstance(response, str) else None
     if isinstance(parsed, dict) and isinstance(parsed.get("text"), str):
-        return {"text": parsed["text"]}
+        return parsed["text"]
     if isinstance(response, str):
-        text = response
-    else:
-        text = getattr(response, "text", "") or ""
-    return {"text": text}
+        return response
+    return getattr(response, "text", "") or ""
+
+
+def _json_answer(response):
+    parsed = getattr(response, "json", None) if not isinstance(response, str) else None
+    if isinstance(parsed, dict):
+        return parsed
+    text = response if isinstance(response, str) else (getattr(response, "text", "") or "")
+    candidate = text.strip()
+    if candidate.startswith("```"):
+        lines = candidate.split("\n")
+        if len(lines) >= 2 and lines[-1].strip() == "```":
+            candidate = "\n".join(lines[1:-1]).strip()
+    if not candidate.startswith("{"):
+        return None
+    try:
+        loaded = json.loads(candidate)
+    except (TypeError, ValueError):
+        return None
+    return loaded if isinstance(loaded, dict) else None
+
+
+def _run_text_write(settings, inputs, context, node_id):
+    llm = getattr(context, "llm", None)
+    if llm is None:
+        raise _error("llm_not_configured", node_id, "this block needs a model client")
+    request = _llm_request(settings, _start_prompt(settings, inputs))
+    response = _complete_once(llm, request, node_id)
+    return {"text": _answer_text(response)}
+
+
+def _run_agent_task(settings, inputs, context, node_id):
+    llm = getattr(context, "llm", None)
+    if llm is None:
+        raise _error("llm_not_configured", node_id, "this block needs a model client")
+    tools = [str(tool) for tool in settings.get("tools", []) if isinstance(tool, str) and tool]
+    step_cap = settings.get("step_cap")
+    if isinstance(step_cap, bool) or not isinstance(step_cap, int) or step_cap < 1:
+        step_cap = max(1, len(tools) or 5)
+    prompt = _start_prompt(settings, inputs)
+    for _step in range(step_cap):
+        response = _complete_once(llm, _llm_request(settings, prompt), node_id)
+        tool_call = _tool_call_of(response, tools)
+        if tool_call is None:
+            return {"text": _answer_text(response)}
+        tool_name, tool_input = tool_call
+        tool_result = _call_agent_tool(tool_name, tool_input, context, node_id)
+        prompt += "\n\nTool result for " + tool_name + ":\n" + _canonical_item(tool_result)
+    final_response = _complete_once(llm, _llm_request(settings, prompt + "\n\nStep limit reached. Answer with what you have."), node_id)
+    return {"text": _answer_text(final_response)}
+
+
+def _tool_call_of(response, tools):
+    candidate = _json_answer(response)
+    if not isinstance(candidate, dict):
+        return None
+    tool_name = candidate.get("tool") or candidate.get("tool_name")
+    if not isinstance(tool_name, str) or tool_name not in tools:
+        return None
+    tool_input = candidate.get("input", candidate.get("arguments", {}))
+    if not isinstance(tool_input, dict):
+        tool_input = {"value": tool_input}
+    return tool_name, tool_input
+
+
+def _call_agent_tool(tool_name, tool_input, context, node_id):
+    operation = tool_input.get("operation") if isinstance(tool_input.get("operation"), str) else "call"
+    arguments = {key: value for key, value in tool_input.items() if key != "operation"}
+    connector_name = tool_name
+    if "." in tool_name:
+        connector_name, operation = tool_name.split(".", 1)
+    connectors = getattr(context, "connectors", None)
+    if connectors is None:
+        return {"tool": tool_name, "error": "tool is not available in this offline environment"}
+    try:
+        connector = connectors.get(connector_name)
+        return connector.call(operation, arguments)
+    except WorkflowError as cause:
+        if cause.code in ("connector_not_configured", "sdk_missing"):
+            return {"tool": tool_name, "error": "tool is not available in this offline environment"}
+        raise
+    except Exception as cause:  # noqa: BLE001 - the agent gets the tool failure as its next input
+        return {"tool": tool_name, "error": f"{type(cause).__name__}: {cause}"}
