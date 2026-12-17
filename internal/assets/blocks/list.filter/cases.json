@@ -1,0 +1,71 @@
+{
+  "block": "list.filter",
+  "cases": [
+    {
+      "name": "keeps items with a date and preserves capital links",
+      "settings": {
+        "field": "published_at",
+        "exists": true
+      },
+      "inputs": {
+        "items": [
+          {
+            "title": "A",
+            "link": "https://example.com/A",
+            "published_at": "2026-12-16"
+          },
+          {
+            "title": "B",
+            "link": "https://example.com/B"
+          }
+        ]
+      },
+      "expect": {
+        "items": [
+          {
+            "title": "A",
+            "link": "https://example.com/A",
+            "published_at": "2026-12-16"
+          }
+        ]
+      }
+    },
+    {
+      "name": "empty list stays empty",
+      "settings": {
+        "field": "title",
+        "contains": "AI"
+      },
+      "inputs": {
+        "items": []
+      },
+      "expect": {
+        "items": []
+      }
+    },
+    {
+      "name": "equals compares values",
+      "settings": {
+        "field": "tag",
+        "equals": "ニュース"
+      },
+      "inputs": {
+        "items": [
+          {
+            "tag": "ニュース"
+          },
+          {
+            "tag": "other"
+          }
+        ]
+      },
+      "expect": {
+        "items": [
+          {
+            "tag": "ニュース"
+          }
+        ]
+      }
+    }
+  ]
+}

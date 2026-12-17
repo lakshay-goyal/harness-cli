@@ -121,7 +121,7 @@ func TestCanBeBuiltRuleWithANilSpecGivesNoFinding(t *testing.T) {
 func TestNewLintRulesEndsWithTheCanBeBuiltRule(t *testing.T) {
 	rules := app.NewLintRules(nil, substringSecretFinder{marker: "x"}, &canBeBuiltFakeChecker{})
 
-	if len(rules) != 10 || rules[len(rules)-1].ID() != "L0-17" {
-		t.Errorf("expected ten rules ending with L0-17, got %d", len(rules))
+	if len(rules) != 11 || rules[len(rules)-1].ID() != "L0-17" {
+		t.Errorf("expected eleven rules ending with L0-17, got %d", len(rules))
 	}
 }

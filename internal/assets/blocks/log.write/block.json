@@ -1,0 +1,55 @@
+{
+  "block": "log.write",
+  "kind": "action",
+  "effects": "write",
+  "says": "Write a line to the failure log file.",
+  "settings": {
+    "type": "object",
+    "additionalProperties": false,
+    "required": [
+      "message"
+    ],
+    "properties": {
+      "message": {
+        "type": "string",
+        "minLength": 1
+      },
+      "level": {
+        "type": "string",
+        "enum": [
+          "info",
+          "warn",
+          "error"
+        ]
+      }
+    }
+  },
+  "out": {
+    "type": "object",
+    "required": [
+      "logged",
+      "path"
+    ],
+    "properties": {
+      "logged": {
+        "type": "boolean"
+      },
+      "path": {
+        "type": "string"
+      }
+    }
+  },
+  "example_settings": {
+    "message": "The news email failed",
+    "level": "error"
+  },
+  "example_out": {
+    "logged": true,
+    "path": ".forge/logs/failures.log"
+  },
+  "writers": [
+    "node",
+    "python",
+    "n8n"
+  ]
+}
