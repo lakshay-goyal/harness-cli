@@ -13,3 +13,5 @@ Worktree `../harness-cli-worktrees/012-08-one-build-check`.
 | F07 | minor | `design_mapper.go:65` | The rename line is shown twice in `forge design` with a pick | Once, on its own line |
 
 At the merge: keep `DisplayName` in `internal/services/shared/display_name.go`; turn an error of `FrameworkOf` (slice 4) into a finding in `can_be_built_rule.go`.
+
+State after 38895df: F02 to F06 fixed. F07 is open again (D64). F01 waits for the merge of slice 4 (D59, D60).
