@@ -19,7 +19,7 @@ import { isJsonObject, simulationLedgerPath } from "../../../src/runtime/ledger.
 import type { LlmClient, LlmResponse } from "../../../src/runtime/llm_client.ts";
 import { createNodeContext } from "../../../src/forge/node_context.ts";
 import type { ConnectorRegistry, NodeContext, NodeContextOptions, NodeDefinition } from "../../../src/forge/node_context.ts";
-import { resolveInputs } from "../../../src/forge/run_node.ts";
+import { resolveInputs } from "../../../src/forge/input_bindings.ts";
 import { WorkflowError } from "../../../src/forge/workflow_errors.ts";
 
 // PlanAssert is one verify.assert entry; problem is set when it is outside the `out.<path> ==|!= <literal>` grammar.
