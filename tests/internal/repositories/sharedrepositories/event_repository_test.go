@@ -184,6 +184,39 @@ func (store *indexWriteFailingStore) AppendFile(relativePath string, data []byte
 	return store.MemoryFileStore.AppendFile(relativePath, data)
 }
 
+// M2: the in-run readers read only runs/<run-id>/events.jsonl; strict fails on a corrupt line, readable counts it.
+func TestEventRepositoryInRunReadersAreStrictAndReadable(t *testing.T) {
+	store := storage.NewMemoryFileStore()
+	const runID = "run-2"
+	runEvent := `{"at":"2026-11-28T09:00:00Z","run_id":"run-2","type":"usage","data":{},"schema_version":1}` + "\n"
+	if err := store.WriteFile("runs/"+runID+"/events.jsonl", []byte(runEvent+"\n"+runEvent)); err != nil {
+		t.Fatal(err)
+	}
+	repository := sharedrepositories.NewEventRepository(store)
+	strictLister, ok := repository.(interface {
+		ListEventsInRun(string) ([]types.Event, error)
+	})
+	if !ok {
+		t.Fatal("event repository has no strict in-run reader")
+	}
+
+	events, err := strictLister.ListEventsInRun(runID)
+	var corruptError *sharederrors.ErrEventLogCorrupt
+	if !errors.As(err, &corruptError) || corruptError.LineNumber != 2 || len(events) != 0 {
+		t.Fatalf("ListEventsInRun = %+v (%v), want ErrEventLogCorrupt naming line 2", events, err)
+	}
+	readableLister, ok := repository.(interface {
+		ListReadableEventsInRun(string) ([]types.Event, int, error)
+	})
+	if !ok {
+		t.Fatal("event repository has no readable in-run reader")
+	}
+	readableEvents, skippedLines, err := readableLister.ListReadableEventsInRun(runID)
+	if err != nil || len(readableEvents) != 2 || skippedLines != 1 {
+		t.Fatalf("ListReadableEventsInRun = %d events, %d skipped (%v), want 2 and 1", len(readableEvents), skippedLines, err)
+	}
+}
+
 // m5: a failed run index write is a typed save error, not ignored.
 func TestEventRepositoryAppendReturnsSavingEventWhenIndexWriteFails(t *testing.T) {
 	cause := errors.New("disk full")

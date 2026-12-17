@@ -143,8 +143,19 @@ func (repository *eventRepository) listEvents(readable bool) ([]types.Event, int
 	return repository.listEventsFromPaths(readable, paths)
 }
 
-// ListReadableEventsInRun reads the readable events stored in runs/<run-id>/events.jsonl only.
+// ListEventsInRun reads runs/<run-id>/events.jsonl only and fails on the first line that is not an event.
+func (repository *eventRepository) ListEventsInRun(runID string) ([]types.Event, error) {
+	events, _, err := repository.listEventsInRun(runID, false)
+	return events, err
+}
+
+// ListReadableEventsInRun reads runs/<run-id>/events.jsonl only, leaves out bad lines and counts them.
 func (repository *eventRepository) ListReadableEventsInRun(runID string) ([]types.Event, int, error) {
+	return repository.listEventsInRun(runID, true)
+}
+
+// listEventsInRun reads one run's log; readable drops bad lines and counts them, strict fails on the first.
+func (repository *eventRepository) listEventsInRun(runID string, readable bool) ([]types.Event, int, error) {
 	if !IsSafeRunID(runID) {
 		return nil, 0, &fs.PathError{Op: "list run events", Path: runID, Err: fs.ErrInvalid}
 	}
@@ -156,7 +167,7 @@ func (repository *eventRepository) ListReadableEventsInRun(runID string) ([]type
 	if !exists {
 		return []types.Event{}, 0, nil
 	}
-	return repository.listEventsFromPaths(true, []string{eventPath})
+	return repository.listEventsFromPaths(readable, []string{eventPath})
 }
 
 // listEventsFromPaths decodes the event files in order.

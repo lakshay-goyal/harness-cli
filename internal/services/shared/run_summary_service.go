@@ -46,7 +46,7 @@ func (service *runSummaryService) BuildRunSummary(runID string, runError error) 
 		CostSource:    types.CostSourceUnknown,
 	}
 	service.fillProjectFields(summary)
-	fillEventFields(summary, events, runID)
+	fillEventFields(summary, events)
 	service.fillResearchFields(summary)
 	service.fillProofFields(summary)
 	summary.Target = service.redacted(summary.Target)
@@ -61,14 +61,18 @@ func (service *runSummaryService) runEvents(runID string) []types.Event {
 	if lister, canList := service.dependencies.EventRepository.(interface {
 		ListReadableEventsInRun(string) ([]types.Event, int, error)
 	}); canList {
-		if runEvents, _, err := lister.ListReadableEventsInRun(runID); err == nil && len(runEvents) > 0 {
-			return runEvents
+		if runEvents, skippedLines, err := lister.ListReadableEventsInRun(runID); err == nil {
+			service.logSkippedLines(runID, skippedLines)
+			if len(runEvents) > 0 {
+				return runEvents
+			}
 		}
 	}
-	events, _, err := service.dependencies.EventRepository.ListReadableEvents()
+	events, skippedLines, err := service.dependencies.EventRepository.ListReadableEvents()
 	if err != nil {
 		return []types.Event{}
 	}
+	service.logSkippedLines(runID, skippedLines)
 	runEvents := []types.Event{}
 	for _, event := range events {
 		if event.RunID == runID {
@@ -76,6 +80,13 @@ func (service *runSummaryService) runEvents(runID string) []types.Event {
 		}
 	}
 	return runEvents
+}
+
+// logSkippedLines reports the corrupt lines the readable event reader had to skip.
+func (service *runSummaryService) logSkippedLines(runID string, skippedLines int) {
+	if skippedLines > 0 && service.dependencies.Logger != nil {
+		service.dependencies.Logger.Info("the event log has lines that cannot be read", "run_id", runID, "skipped_lines", skippedLines)
+	}
 }
 
 // runResultOf turns how a run ended into ready, needs_you or failed.
@@ -117,122 +128,185 @@ func targetOfIntent(intent *intakemodels.IntentContract) string {
 	return intent.Target.Framework
 }
 
+// eventTotals counts the numbers of one run's events before they go into the summary.
+type eventTotals struct {
+	tokens                sharedmodels.RunTokenCounts
+	frameworkChecksPassed int
+	frameworkChecksTotal  int
+	webCalls              int
+	questions             int
+	deniedCalls           int
+	repairs               int
+	costUSD               float64
+	hasCost               bool
+	hasUnknownCost        bool
+	costSource            string
+	modelCallUsages       map[usageSignature]int
+}
+
 // fillEventFields sums the numbers of the run's events.
-func fillEventFields(summary *sharedmodels.RunSummary, events []types.Event, runID string) {
+func fillEventFields(summary *sharedmodels.RunSummary, events []types.Event) {
 	split := SplitRunTime(events, "")
 	summary.MinutesWorking = roundMinutes(split.WorkingMS)
 	summary.MinutesWaiting = roundMinutes(split.WaitingMS)
-	frameworkChecksPassed, frameworkChecksTotal := 0, 0
-	costUSD := 0.0
-	hasCost := false
-	hasUnknownCost := false
-	costSource := ""
-	addCost := func(cost *float64, source string) {
-		if source == types.CostSourceUnknown {
-			hasUnknownCost = true
-			return
-		}
-		if cost == nil {
-			if source != "" {
-				hasUnknownCost = true
-			}
-			return
-		}
-		costUSD += *cost
-		hasCost = true
-		if source != "" {
-			costSource = source
-		}
+	totals := countEvents(events)
+	summary.Tokens = totals.tokens
+	summary.FrameworkChecks = twoNumbers(totals.frameworkChecksPassed, totals.frameworkChecksTotal)
+	summary.Questions = totals.questions
+	summary.WebCalls = totals.webCalls
+	summary.DeniedCalls = totals.deniedCalls
+	summary.Repairs = totals.repairs
+	totals.applyCost(summary)
+}
+
+// countEvents adds up every event of a run.
+func countEvents(events []types.Event) *eventTotals {
+	totals := &eventTotals{modelCallUsages: countModelCallUsages(events)}
+	for _, event := range events {
+		totals.addEvent(event)
 	}
-	// A judge or helper call emits both a run_finished event and a model_call event for the same usage. Count the
-	// model_call and skip the matching run_finished usage and cost, keeping its cached token count.
-	modelCallUsages := map[usageSignature]int{}
+	return totals
+}
+
+// countModelCallUsages indexes the model_call events so a matching run_finished is not counted twice.
+func countModelCallUsages(events []types.Event) map[usageSignature]int {
+	usages := map[usageSignature]int{}
 	for _, event := range events {
 		if event.Type != eventadapters.EventTypeModelCall {
 			continue
 		}
 		var data types.ModelCallData
 		if json.Unmarshal(event.Data, &data) == nil {
-			modelCallUsages[modelCallSignature(data)]++
+			usages[modelCallSignature(data)]++
 		}
 	}
-	for _, event := range events {
-		switch event.Type {
-		case eventadapters.EventTypeModelCall:
-			var data types.ModelCallData
-			if json.Unmarshal(event.Data, &data) != nil {
-				continue
-			}
-			summary.Tokens.Input += data.InputTokens
-			summary.Tokens.Output += data.OutputTokens
-			addCost(data.CostUSD, data.CostSource)
-			if isWebToolName(data.Role) {
-				summary.WebCalls++
-			}
-		case eventadapters.EventTypeRunFinished:
-			var data types.RunFinishedData
-			if json.Unmarshal(event.Data, &data) != nil {
-				continue
-			}
-			summary.Tokens.Cached += data.Usage.CacheReadTokens + data.Usage.CacheWriteTokens
-			signature := runFinishedSignature(data)
-			if modelCallUsages[signature] > 0 {
-				modelCallUsages[signature]--
-				continue
-			}
-			summary.Tokens.Input += data.Usage.InputTokens
-			summary.Tokens.Output += data.Usage.OutputTokens
-			if data.Usage.CostSource == types.CostSourceUnknown {
-				hasUnknownCost = true
-			} else {
-				runCost := data.RunCostUSD
-				if runCost == nil {
-					runCost = &data.Usage.CostUSD
-				}
-				addCost(runCost, data.Usage.CostSource)
-			}
-		case eventadapters.EventTypeFrameworkCheck:
-			var data types.FrameworkCheckData
-			if json.Unmarshal(event.Data, &data) != nil {
-				continue
-			}
-			frameworkChecksTotal++
-			if data.Result == "ok" {
-				frameworkChecksPassed++
-			}
-		case eventadapters.EventTypeQuestion:
-			summary.Questions++
-		case eventadapters.EventTypeToolCall:
-			var data types.ToolCallData
-			if json.Unmarshal(event.Data, &data) != nil {
-				continue
-			}
-			if isWebToolName(data.ToolName) {
-				summary.WebCalls++
-			}
-		case eventadapters.EventTypeGateDecision:
-			var data types.GateDecisionData
-			if json.Unmarshal(event.Data, &data) != nil {
-				continue
-			}
-			if data.Decision == "deny" {
-				summary.DeniedCalls++
-			}
-		case eventadapters.EventTypeRepair:
-			summary.Repairs++
-		}
+	return usages
+}
+
+// addEvent counts one event by its type.
+func (totals *eventTotals) addEvent(event types.Event) {
+	switch event.Type {
+	case eventadapters.EventTypeModelCall:
+		totals.addModelCall(event)
+	case eventadapters.EventTypeRunFinished:
+		totals.addRunFinished(event)
+	case eventadapters.EventTypeFrameworkCheck:
+		totals.addFrameworkCheck(event)
+	case eventadapters.EventTypeQuestion:
+		totals.questions++
+	case eventadapters.EventTypeToolCall:
+		totals.addToolCall(event)
+	case eventadapters.EventTypeGateDecision:
+		totals.addGateDecision(event)
+	case eventadapters.EventTypeRepair:
+		totals.repairs++
 	}
-	summary.FrameworkChecks = twoNumbers(frameworkChecksPassed, frameworkChecksTotal)
+}
+
+// addModelCall counts a model_call event's tokens, cost and web use.
+func (totals *eventTotals) addModelCall(event types.Event) {
+	var data types.ModelCallData
+	if json.Unmarshal(event.Data, &data) != nil {
+		return
+	}
+	totals.tokens.Input += data.InputTokens
+	totals.tokens.Output += data.OutputTokens
+	totals.addCost(data.CostUSD, data.CostSource)
+	if isWebToolName(data.Role) {
+		totals.webCalls++
+	}
+}
+
+// addRunFinished counts a run_finished event, keeping cached tokens even when its call was already counted.
+func (totals *eventTotals) addRunFinished(event types.Event) {
+	var data types.RunFinishedData
+	if json.Unmarshal(event.Data, &data) != nil {
+		return
+	}
+	totals.tokens.Cached += data.Usage.CacheReadTokens + data.Usage.CacheWriteTokens
+	signature := runFinishedSignature(data)
+	if totals.modelCallUsages[signature] > 0 {
+		totals.modelCallUsages[signature]--
+		return
+	}
+	totals.tokens.Input += data.Usage.InputTokens
+	totals.tokens.Output += data.Usage.OutputTokens
+	if data.Usage.CostSource == types.CostSourceUnknown {
+		totals.hasUnknownCost = true
+		return
+	}
+	runCost := data.RunCostUSD
+	if runCost == nil {
+		runCost = &data.Usage.CostUSD
+	}
+	totals.addCost(runCost, data.Usage.CostSource)
+}
+
+// addFrameworkCheck counts one framework check and whether it passed.
+func (totals *eventTotals) addFrameworkCheck(event types.Event) {
+	var data types.FrameworkCheckData
+	if json.Unmarshal(event.Data, &data) != nil {
+		return
+	}
+	totals.frameworkChecksTotal++
+	if data.Result == "ok" {
+		totals.frameworkChecksPassed++
+	}
+}
+
+// addToolCall counts a web tool call.
+func (totals *eventTotals) addToolCall(event types.Event) {
+	var data types.ToolCallData
+	if json.Unmarshal(event.Data, &data) != nil {
+		return
+	}
+	if isWebToolName(data.ToolName) {
+		totals.webCalls++
+	}
+}
+
+// addGateDecision counts a denied gate call.
+func (totals *eventTotals) addGateDecision(event types.Event) {
+	var data types.GateDecisionData
+	if json.Unmarshal(event.Data, &data) != nil {
+		return
+	}
+	if data.Decision == "deny" {
+		totals.deniedCalls++
+	}
+}
+
+// addCost adds one known cost, or marks the run's cost as unknown.
+func (totals *eventTotals) addCost(cost *float64, source string) {
+	if source == types.CostSourceUnknown {
+		totals.hasUnknownCost = true
+		return
+	}
+	if cost == nil {
+		if source != "" {
+			totals.hasUnknownCost = true
+		}
+		return
+	}
+	totals.costUSD += *cost
+	totals.hasCost = true
+	if source != "" {
+		totals.costSource = source
+	}
+}
+
+// applyCost writes the counted cost into the summary.
+func (totals *eventTotals) applyCost(summary *sharedmodels.RunSummary) {
 	switch {
-	case hasUnknownCost || costSource == "":
+	case totals.hasUnknownCost || totals.costSource == "":
 		summary.CostSource = types.CostSourceUnknown
 		summary.CostUSD = nil
-	case hasCost:
-		rounded := math.Round(costUSD*1e8) / 1e8
+	case totals.hasCost:
+		rounded := math.Round(totals.costUSD*1e8) / 1e8
 		summary.CostUSD = &rounded
-		summary.CostSource = costSource
+		summary.CostSource = totals.costSource
 	default:
-		summary.CostSource = costSource
+		summary.CostSource = totals.costSource
 		summary.CostUSD = nil
 	}
 }

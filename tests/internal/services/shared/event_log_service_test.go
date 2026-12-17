@@ -969,6 +969,36 @@ func TestListEventsReturnsLoadingErrorForCorruptOrUnreadableLog(t *testing.T) {
 	})
 }
 
+// M2: ListEvents of the invocation run folder is strict: a corrupt line is ErrLoadingEvents naming its line.
+func TestListEventsOfInvocationRunFolderRejectsACorruptLineWithItsNumber(t *testing.T) {
+	const invocationRunID = "run-20261128T090000-invoc"
+	fileStore := storage.NewMemoryFileStore()
+	service := shared.NewEventLogService(
+		sharedrepositories.NewEventRepository(fileStore, invocationRunID),
+		sharedrepositories.NewSessionRepository(fileStore),
+		&testutil.RecordingBuildCostRecorder{},
+		shared.NewPassThroughEventRedactor(),
+		sharedrepositories.NewEventTextRepository(fileStore),
+		testutil.DiscardLogger(), testutil.FixedClock(), invocationRunID)
+	if err := service.Emit(types.Event{RunID: "run-child", Type: eventadapters.EventTypeQuestion, Data: json.RawMessage(`{"question_id":"q1","text":"q"}`)}); err != nil {
+		t.Fatalf("Emit: %v", err)
+	}
+	if err := fileStore.AppendFile("runs/"+invocationRunID+"/events.jsonl", []byte("\n")); err != nil {
+		t.Fatalf("AppendFile: %v", err)
+	}
+
+	_, err := service.ListEvents(invocationRunID)
+
+	var loadingError *sharederrors.ErrLoadingEvents
+	if !errors.As(err, &loadingError) {
+		t.Fatalf("expected ErrLoadingEvents, got %v", err)
+	}
+	var corruptError *sharederrors.ErrEventLogCorrupt
+	if !errors.As(err, &corruptError) || corruptError.LineNumber != 2 {
+		t.Fatalf("expected ErrEventLogCorrupt naming line 2, got %v", err)
+	}
+}
+
 // T31 (R25, edge cases E36, E64): FindSession returns the record, or the right error for unsafe, missing, unreadable or corrupt.
 func TestFindSessionHandlesUnsafeMissingAndUnreadableIds(t *testing.T) {
 	t.Run("a saved record is found", func(t *testing.T) {

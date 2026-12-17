@@ -308,9 +308,9 @@ func (service *eventLogService) logRunTimeSplit(runID string) {
 func (service *eventLogService) ListEvents(runID string) ([]types.Event, error) {
 	if service.storageRunID != "" && strings.TrimSpace(runID) == service.storageRunID {
 		if lister, canList := service.eventRepository.(interface {
-			ListReadableEventsInRun(string) ([]types.Event, int, error)
+			ListEventsInRun(string) ([]types.Event, error)
 		}); canList {
-			runEvents, _, listErr := lister.ListReadableEventsInRun(runID)
+			runEvents, listErr := lister.ListEventsInRun(runID)
 			if listErr != nil {
 				service.logger.Error("loading events failed", "error", listErr)
 				return nil, sharederrors.NewErrLoadingEvents(listErr)

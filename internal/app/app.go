@@ -299,6 +299,7 @@ func NewApplication(appConfig types.Config, forgeFileStore types.FileStore, proj
 		SpecRepository:     builtRepositories.specRepository,
 		ProofRepository:    builtRepositories.runProofRepository,
 		Redactor:           scannerEventRedactor{scanner: application.SecretScanner},
+		Logger:             application.Logger,
 	})
 	application.RunCleanupService = shared.NewRunCleanupService(forgeFileStore)
 	projectRepository := builtRepositories.projectRepository

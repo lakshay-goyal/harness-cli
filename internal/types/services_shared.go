@@ -469,6 +469,7 @@ type RunSummaryDependencies struct {
 	SpecRepository     SpecRepository
 	ProofRepository    RunProofRepository
 	Redactor           EventRedactor
+	Logger             *slog.Logger
 }
 
 // RunCleanupResult says what a cleanup removed and kept.

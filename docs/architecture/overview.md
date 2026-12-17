@@ -195,8 +195,9 @@ everything the stage works with is for that framework (feature 012, slice 5). No
 
 ## The event log
 
-`.forge/events.jsonl` is the record of what happened in a project: one JSON line per event, written while the work goes
-on. Every event goes through `EventLogService`, the only writer (feature 012, slice 2).
+`.forge/runs/<run-id>/events.jsonl` is the record of what happened in a run: one JSON line per event, written while the
+work goes on. An older top-level `.forge/events.jsonl` is still read and merged by `seq`. Every event goes through
+`EventLogService`, the only writer (feature 012, slice 2).
 
 | Field | Meaning |
 |---|---|

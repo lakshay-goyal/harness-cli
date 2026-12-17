@@ -1,8 +1,10 @@
 package shared_test
 
 import (
+	"bytes"
 	"encoding/json"
 	"errors"
+	"log/slog"
 	"strings"
 	"testing"
 	"time"
@@ -245,6 +247,36 @@ func TestRunSummaryRedactsSecrets(t *testing.T) {
 	}
 	if strings.Contains(string(data), secret) || strings.Contains(summary.Target, secret) {
 		t.Fatalf("summary holds the secret: %s", data)
+	}
+}
+
+// M2: the summary reads events in readable mode and reports the corrupt lines it skipped.
+func TestRunSummaryLogsSkippedCorruptLines(t *testing.T) {
+	store := storage.NewMemoryFileStore()
+	eventRepository := sharedrepositories.NewEventRepository(store)
+	const runID = "run-summary-corrupt"
+	event := summaryTestEvent(t, runID, 1, 0, eventadapters.EventTypeQuestion, types.QuestionData{QuestionID: "q1", Text: "q"})
+	if err := eventRepository.AppendEvent(event); err != nil {
+		t.Fatalf("AppendEvent: %v", err)
+	}
+	if err := store.AppendFile("runs/"+runID+"/events.jsonl", []byte("\n")); err != nil {
+		t.Fatalf("AppendFile: %v", err)
+	}
+	var logText bytes.Buffer
+	service := shared.NewRunSummaryService(types.RunSummaryDependencies{
+		SummaryRepository: sharedrepositories.NewRunSummaryRepository(store),
+		EventRepository:   eventRepository,
+		Logger:            slog.New(slog.NewTextHandler(&logText, nil)),
+	})
+	summary, err := service.BuildRunSummary(runID, nil)
+	if err != nil {
+		t.Fatalf("BuildRunSummary: %v", err)
+	}
+	if summary.Questions != 1 {
+		t.Errorf("questions = %d, want 1", summary.Questions)
+	}
+	if !strings.Contains(logText.String(), "skipped_lines=1") {
+		t.Errorf("expected skipped_lines=1 in %q", logText.String())
 	}
 }
 
