@@ -124,8 +124,8 @@ func TestAnOldConfigCopyNeverBeatsTheSignedFrameworkWithTheRealBinary(t *testing
 	}
 }
 
-// D62, D63: forge status shows one line when config.json says another framework than the signed contract, and none
-// when they agree.
+// D62, D63, S08-081: forge status always shows the framework line. It says "ok" and warns of nothing when config.json
+// and the signed contract agree; it shows the notice when config.json says another framework or cannot be read.
 func TestStatusShowsTheFrameworkNoticeWithTheRealBinary(t *testing.T) {
 	workingDirectory := t.TempDir()
 	environment := waveTwelveDeployedProject(t, workingDirectory)
@@ -138,8 +138,8 @@ func TestStatusShowsTheFrameworkNoticeWithTheRealBinary(t *testing.T) {
 	}
 	unreadable, _, _ := runForgeWithEnvironment(t, workingDirectory, environment, "status")
 
-	if strings.Contains(agreeing, "Framework  ") {
-		t.Errorf("agreeing status = %q, want no framework line", agreeing)
+	if !strings.Contains(agreeing, "Framework   typescript = typescript, ok") || strings.Contains(agreeing, "config.json") {
+		t.Errorf("agreeing status = %q, want the framework line with ok and no warning", agreeing)
 	}
 	if !strings.Contains(different, "Framework  typescript") || !strings.Contains(different, "config.json says python") {
 		t.Errorf("different status = %q", different)

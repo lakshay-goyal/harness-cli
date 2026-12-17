@@ -29,7 +29,7 @@ compile-target/
 | Target name | Go package | Folder | Output | Embedded assets |
 |---|---|---|---|---|
 | `typescript` | `compile-target/typescript` | `typescript/` | TypeScript project in the project root or `--out` | `internal/assets/typescript/{project,nodes,runtime}` |
-| `n8n` | `compile-target/n8n` | `n8n/` | `n8n/workflow.json`, `n8n/workflow.mock.json`, `n8n/compile-report.json` | `internal/assets/n8n/node_types.json` |
+| `n8n` | `compile-target/n8n` | `n8n/` | `n8n/workflow.json`, `n8n/workflow.mock.json`, `n8n/compile-report.json`, `n8n/forge_workflow.json` (the framework and the spec hash; n8n never imports it) | `internal/assets/n8n/node_types.json` |
 | `agent-sdk` | `compile-target/agent-sdk` | `agent-sdk/` | Claude Agent SDK project | `internal/assets/agentsdk/project` |
 | `python` | `compile-target/python` | `python/` | Python export with sequential orchestrator | `internal/assets/python/project/common` + `python` |
 | `crewai` | `compile-target/python` | `python/` | Python export with CrewAI orchestrator | `internal/assets/python/project/common` + `crewai` |

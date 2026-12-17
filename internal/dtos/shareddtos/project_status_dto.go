@@ -17,6 +17,7 @@ type ProjectStatusDTO struct {
 	Phases             []PhaseStatusDTO  `json:"phases"`                     // always 8, pipeline order
 	Gates              []GateDecisionDTO `json:"gates"`                      // every record, oldest first; [] when none
 	StoppedRun         *StoppedRunDTO    `json:"stopped_run,omitempty"`      // the last run, only when it was stopped before it started
+	FrameworkLine      string            `json:"framework_line,omitempty"`   // "Framework   crewai = crewai, ok"; only with a signed contract
 	FrameworkNotice    string            `json:"framework_notice,omitempty"` // only when config.json disagrees with the signed framework
 	RunsError          string            `json:"runs_error,omitempty"`       // why the runs could not be read; then StoppedRun says nothing
 }

@@ -289,14 +289,20 @@ type designFakePhaseService struct {
 	blockError       error
 	appendAuditError error
 	designPassed     bool
+	designRunning    bool
 }
 
 func (phase *designFakePhaseService) record(call string) {
 	*phase.callOrder = append(*phase.callOrder, call)
 }
 
-// CurrentState returns an empty state; the design service does not need it.
+// CurrentState returns the saved design phase status when a test sets it, else an empty state.
 func (phase *designFakePhaseService) CurrentState() (*sharedmodels.ProjectState, error) {
+	if phase.designRunning {
+		return &sharedmodels.ProjectState{Phases: map[sharedmodels.ProjectPhase]sharedmodels.PhaseRecord{
+			sharedmodels.PhaseDesign: {Status: sharedmodels.PhaseStatusRunning},
+		}}, nil
+	}
 	return &sharedmodels.ProjectState{}, nil
 }
 

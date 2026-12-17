@@ -17,9 +17,10 @@ import (
 	"harness_cli/internal/types"
 )
 
-// The three files an n8n compile writes, and the names and limits its workflow uses.
+// The files an n8n compile writes, and the names and limits its workflow uses.
 const (
 	N8nReportPath       = "n8n/compile-report.json"
+	N8nLabelPath        = "n8n/forge_workflow.json"
 	N8nWorkflowPath     = "n8n/workflow.json"
 	N8nMockWorkflowPath = "n8n/workflow.mock.json"
 	n8nTriggerName      = "Trigger"
@@ -102,7 +103,7 @@ func (target *n8nTarget) CheckSpec(spec *designmodels.WorkflowSpec, _ *intakemod
 	return findN8nUnsupported(spec)
 }
 
-// Compile writes n8n/compile-report.json, n8n/workflow.json and n8n/workflow.mock.json into out.
+// Compile writes n8n/compile-report.json, n8n/workflow.json, n8n/workflow.mock.json and n8n/forge_workflow.json into out.
 func (target *n8nTarget) Compile(spec *designmodels.WorkflowSpec, intent *intakemodels.IntentContract, out types.FileStore) (buildmodels.CompileResult, error) {
 	// 1. A missing spec is a bug in the caller.
 	if spec == nil {
@@ -121,11 +122,12 @@ func (target *n8nTarget) Compile(spec *designmodels.WorkflowSpec, intent *intake
 	triggerNode := findN8nTriggerNode(spec)
 	mappedNodes := target.mapEveryNode(spec, triggerNode)
 	workflow := target.assembleWorkflow(spec, intent, triggerNode.ID, mappedNodes)
-	// 5. Build the three files in memory: report, import file, mock file with pinned data.
+	// 5. Build the files in memory: report, import file, mock file with pinned data, and the label of the product.
 	report := target.buildReport(spec, intent, specHash, mappedNodes, workflow)
 	mockWorkflow := addN8nPinData(workflow, spec, mappedNodes)
-	// 6. Write them in byte order of path.
-	if err := writeN8nFiles(out, report, workflow, mockWorkflow); err != nil {
+	label := n8nProductLabel{SchemaVersion: currentN8nLabelVersion, Framework: target.Name(), SpecID: spec.ID, SpecHash: specHash}
+	// 6. Write them.
+	if err := writeN8nFiles(out, label, report, workflow, mockWorkflow); err != nil {
 		return buildmodels.CompileResult{}, err
 	}
 	// 7. Say what was written.
@@ -637,12 +639,26 @@ func sampleOfString(schema designmodels.JSONSchemaSubset) string {
 	return "sample text"
 }
 
-// writeN8nFiles encodes the three files and writes them in byte order of path; a failed write names its path.
-func writeN8nFiles(out types.FileStore, report buildmodels.N8nCompileReport, workflow buildmodels.N8nWorkflow, mockWorkflow buildmodels.N8nWorkflow) error {
+// currentN8nLabelVersion is the format version of n8n/forge_workflow.json.
+const currentN8nLabelVersion = 1
+
+// n8nProductLabel is n8n/forge_workflow.json: which framework and which spec the workflow was made for. It is a file of
+// its own, so workflow.json stays exactly what n8n imports.
+type n8nProductLabel struct {
+	SchemaVersion int    `json:"schema_version"`
+	Framework     string `json:"framework"`
+	SpecID        string `json:"spec_id"`
+	SpecHash      string `json:"spec_hash"`
+}
+
+// writeN8nFiles encodes the files and writes them one by one, the label last: a product that was only half
+// written then carries no new label. A failed write names its path.
+func writeN8nFiles(out types.FileStore, label n8nProductLabel, report buildmodels.N8nCompileReport,
+	workflow buildmodels.N8nWorkflow, mockWorkflow buildmodels.N8nWorkflow) error {
 	files := []struct {
 		path  string
 		value any
-	}{{N8nReportPath, report}, {N8nWorkflowPath, workflow}, {N8nMockWorkflowPath, mockWorkflow}}
+	}{{N8nReportPath, report}, {N8nWorkflowPath, workflow}, {N8nMockWorkflowPath, mockWorkflow}, {N8nLabelPath, label}}
 	for _, file := range files {
 		content, err := json.MarshalIndent(file.value, "", "  ")
 		if err != nil {
@@ -660,8 +676,8 @@ func buildN8nCompileResult(spec *designmodels.WorkflowSpec, specHash string, out
 	return buildmodels.CompileResult{
 		Target:         buildmodels.CompileTargetN8n,
 		OutDirectory:   outDirectory,
-		Files:          []string{N8nReportPath, N8nWorkflowPath, N8nMockWorkflowPath},
-		TemplatedFiles: 3,
+		Files:          []string{N8nReportPath, N8nLabelPath, N8nWorkflowPath, N8nMockWorkflowPath},
+		TemplatedFiles: 4,
 		LLMFiles:       0,
 		LLMOwnedFiles:  []string{},
 		KeptFiles:      []string{},

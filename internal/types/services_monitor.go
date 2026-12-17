@@ -89,6 +89,9 @@ type RenderedReportFile struct {
 	OutputPath  string // store-relative
 	DisplayPath string // filepath.Join(store.RootDirectory(), OutputPath)
 	Verdict     string // the report verdict as stored (redacted)
+	// FrameworkChain is the chain of saved framework checks and FrameworkProven says every stage ended ok.
+	FrameworkChain  string
+	FrameworkProven bool
 }
 
 // NorthStarProjectOpener builds the read-only repositories of one project folder.
