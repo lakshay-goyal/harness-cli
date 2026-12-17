@@ -59,7 +59,8 @@ type AgentRunResult struct {
 	StructuredOutputJSON json.RawMessage `json:"structured_output,omitempty"`
 	Usage                Usage           `json:"usage"`
 	StopReason           string          `json:"stop_reason"`
-	NumTurns             int             `json:"num_turns"`
+	// NumTurns is how many turns the agent took. 0 means nobody knows, so it is left out of what Forge saves.
+	NumTurns int `json:"num_turns,omitempty"`
 }
 
 // SessionRecord is what Forge keeps about one agent session in sessions/<session-id>.json.

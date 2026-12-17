@@ -6,6 +6,7 @@
 import { isPlainObject } from "./json_rpc.ts";
 import type { ReportedCost, Usage } from "./protocol_types.ts";
 import type { SdkAssistantMessage, SdkMessage } from "./sdk_types.ts";
+import type { TelemetryReceiver } from "./telemetry_receiver.ts";
 
 // structuredOutputToolName is the tool the SDK uses for the answer of a run with an output schema.
 const structuredOutputToolName = "StructuredOutput";
@@ -15,6 +16,8 @@ type CountedCall = { inputTokens: number; outputTokens: number; cacheReadTokens:
 
 // UsageTracker adds up the tokens and the reported cost of a run's calls to the model.
 export class UsageTracker {
+  // The receiver that finds the calls the SDK makes on its own, or null when the run has none.
+  telemetryReceiver: TelemetryReceiver | null = null;
   private tokenBudget: number | undefined;
   private calls = new Map<string, CountedCall>();
   private streamedCallId = "";
@@ -103,12 +106,24 @@ export class UsageTracker {
     return this.calls.size > 0;
   }
 
-  // usage is everything counted so far. Helper calls of the SDK (such as page reading) are not in it.
+  // usage is everything counted so far. The tokens of helper calls (such as page reading) are not in it, only their ids.
   usage(model: string): Usage {
     const usage: Usage = { ...tokenSums(model, [...this.calls.values()]), cost_usd: 0 };
     const reportedCost = this.reportedCost(model);
     if (reportedCost !== null) {
       usage.reported_cost = reportedCost;
+    }
+    return { ...usage, ...this.helperCallUsage() };
+  }
+
+  // helperCallUsage is what the receiver knows about the SDK's own calls, without the keys that have nothing to say.
+  helperCallUsage(): Pick<Usage, "helper_calls" | "has_unreadable_helper_calls"> {
+    const usage: Pick<Usage, "helper_calls" | "has_unreadable_helper_calls"> = {};
+    if (this.telemetryReceiver !== null && this.telemetryReceiver.helperCalls.length > 0) {
+      usage.helper_calls = [...this.telemetryReceiver.helperCalls];
+    }
+    if (this.telemetryReceiver?.hasUnreadableCalls) {
+      usage.has_unreadable_helper_calls = true;
     }
     return usage;
   }

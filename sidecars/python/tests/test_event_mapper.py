@@ -22,7 +22,7 @@ MAX_EVENT_INPUT_BYTES = 32768
 
 def forge_event(event_type: str, data: dict) -> dict:
     """The full ForgeEvent the mapper must build at FIXED_TIME."""
-    return {"at": FIXED_TIME_TEXT, "run_id": RUN_ID, "type": event_type, "data": data, "schema_version": 1}
+    return {"at": FIXED_TIME_TEXT, "run_id": RUN_ID, "type": event_type, "data": data, "schema_version": 2}
 
 
 def tool_input_of_json_bytes(byte_count: int) -> dict:

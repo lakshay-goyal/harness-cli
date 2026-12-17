@@ -143,6 +143,28 @@ def test_real_sidecar_exits_zero_when_stdin_closes(ending):
     assert b"Traceback" not in standard_error, ending
 
 
+@pytest.mark.parametrize("stop_signal", [signal.SIGTERM, signal.SIGINT])
+def test_real_sidecar_exits_zero_when_signals_keep_coming_until_it_is_gone(stop_signal):
+    # A signal at any moment of the shutdown, also the last one, must not end the process in another way.
+    process = start_sidecar()
+    reader = ProcessLineReader(process)
+    try:
+        send(process, HELLO_LINE)
+        reader.read_line(START_UP_SECONDS)
+
+        deadline = time.monotonic() + EXIT_SECONDS
+        while process.poll() is None and time.monotonic() < deadline:
+            process.send_signal(stop_signal)
+            time.sleep(0.0005)
+        exit_code = process.poll()
+        standard_error = process.stderr.read() if exit_code is not None else b""
+    finally:
+        stop_if_running(process)
+
+    assert exit_code == 0
+    assert b"Traceback" not in standard_error
+
+
 # T54
 def test_real_sidecar_exits_one_when_start_up_fails():
     # The same host starts normally first, so exit 1 below comes from the failed start-up, not a missing package.

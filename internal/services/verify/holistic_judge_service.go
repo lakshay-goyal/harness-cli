@@ -275,6 +275,7 @@ func (service *holisticJudgeService) newHolisticJudgeRequest(inputs judgeInputs)
 		MaterialsJSON:    materialsJSON,
 		OutputSchemaJSON: assets.HolisticVerdictSchemaJSON,
 		Model:            "",
+		Role:             types.ModelRoleHolisticJudge,
 	}, nil
 }
 

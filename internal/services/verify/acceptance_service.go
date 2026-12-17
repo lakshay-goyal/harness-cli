@@ -282,7 +282,10 @@ func (service *acceptanceService) makeSureSimulatePhaseIsRunning(ctx context.Con
 		return err
 	}
 	if state.Phases[sharedmodels.PhaseSimulate].Status == sharedmodels.PhaseStatusRunning {
-		return intake.CheckFrameworkAndSpec(ctx, service.frameworkChangeService)
+		if err := intake.CheckFrameworkAndSpec(ctx, service.frameworkChangeService); err != nil {
+			return err
+		}
+		return service.phaseService.ContinuePhase(sharedmodels.PhaseSimulate)
 	}
 	return service.phaseService.StartPhase(sharedmodels.PhaseSimulate)
 }

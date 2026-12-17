@@ -41,6 +41,11 @@ stderr carries logs. Shutdown order: `sidecar.shutdown`, then close stdin, then 
 | sidecar → Forge (notification) | `agent.event` | `{run_id, event}` |
 | sidecar → Forge (request) | `gate.decide_tool_call` | `ToolCallRequest` → `ToolCallDecision` |
 
+`AgentRunResult` has an optional `num_turns`: how many turns the agent took. The host sends 0 when the SDK gives no usable
+number, and leaves the field out when the run ended without an SDK result. Forge treats both as "not known" and saves no
+number. An event in `agent.event` has `schema_version` 2. The host does not send `seq`, `phase` or `elapsed_ms`: Forge's
+event log adds them. A thinking block gives no event.
+
 ## 6. Error codes
 
 | code | meaning |

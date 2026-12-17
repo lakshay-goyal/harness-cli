@@ -50,6 +50,8 @@ type SessionModel struct {
 	runningTool   *types.ToolCall
 	subEvents     []string
 	Usage         types.SessionUsage
+	codexCalls    int // Codex calls of the phases this conversation ran
+	codexTokens   int
 
 	Question   *questionPanel
 	LoginInput *textinput.Model
@@ -70,6 +72,9 @@ type SessionModel struct {
 	PendingOutput    []string
 	printInFlight    bool
 	QuitAfterPrinted bool
+
+	// turnEnded is closed when the goroutine of the last turn ended (ADR 0005, amendment 2026-12-17).
+	turnEnded <-chan struct{}
 }
 
 // NewSessionModel builds the screen and queues the welcome header.
@@ -173,6 +178,9 @@ func (model *SessionModel) routeAgentMessage(message tea.Msg) tea.Cmd {
 		model.handleToolFinished(typed.Call, typed.Result)
 	case types.SubEventMessage:
 		model.addSubEvent(typed.Line)
+	case types.CodexCallMessage:
+		model.codexCalls++
+		model.codexTokens += typed.Tokens
 	case types.NoticeMessage:
 		model.commitStreams()
 		model.Print(renderNotice(model.styles, SanitizeScreenText(typed.Text)))

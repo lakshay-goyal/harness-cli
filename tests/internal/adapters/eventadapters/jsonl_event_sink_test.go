@@ -148,7 +148,7 @@ func TestJSONLEventSinkWritesVersionedEnvelopesWithSequence(t *testing.T) {
 	if len(lines) != len(events) {
 		t.Fatalf("expected %d lines, got %d: %q", len(events), len(lines), standardOutput.String())
 	}
-	expectedFirstLine := `{"schema_version":1,"kind":"event","seq":1,"event":{"at":"2026-11-28T09:00:00Z","run_id":"run-20261128T090000-a1b2c3","type":"question","data":{"question_id":"q3","text":"How much should run without you?"},"schema_version":1}}`
+	expectedFirstLine := `{"schema_version":1,"kind":"event","seq":1,"event":{"at":"2026-11-28T09:00:00Z","run_id":"run-20261128T090000-a1b2c3","type":"question","data":{"question_id":"q3","text":"How much should run without you?"},"schema_version":2}}`
 	if lines[0] != expectedFirstLine {
 		t.Errorf("unexpected first line\nexpected %s\ngot      %s", expectedFirstLine, lines[0])
 	}

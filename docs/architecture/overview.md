@@ -158,15 +158,72 @@ Each is loaded by the owning spec's `internal/config/<domain>_config.go`.
 There is no environment variable for a model API key. Every model call goes to OpenRouter with the key the user
 saved with `forge login` in `<FORGE_DIR>/credentials.json` ([ADR 0008](../decisions/0008-openrouter-with-per-user-keys.md)).
 
+## The event log
+
+`.forge/events.jsonl` is the record of what happened in a project: one JSON line per event, written while the work goes
+on. Every event goes through `EventLogService`, the only writer (feature 012, slice 2).
+
+| Field | Meaning |
+|---|---|
+| `at`, `run_id`, `type`, `data` | when, in which run, what, and its details |
+| `schema_version` | 2. Forge still reads version 1, which has none of the three fields below. |
+| `seq` | 1, 2, 3 … in the order of the lines. A log that began in version 1 starts at 1 with its first new event. |
+| `phase` | the phase that was running; left out outside a phase |
+| `elapsed_ms` | time since the first event of the same `run_id` |
+
+| Type | Sent by | Says |
+|---|---|---|
+| `phase_started`, `phase_finished` | `NewEventEmittingPhaseService`, around the phase service | the phase; at the end also the time and `passed`, `failed` or `cancelled` |
+| `progress` | research, after each topic | how many topics are done |
+| `model_call` | `NewEventEmittingJudgeAdapter`, around every judge; `RunHelperModel`, for every helper call of the core; `callHelperModel`, for the chat's own helper calls | role, provider, model, tokens, time, result and cost; `cost_usd` is null when nobody knows the cost |
+| `repair` | the fix loop, design, update and adopt | what is wrong, at most 200 characters, and which repair this is |
+| `waiting_for_user` | `NewWaitingEventPrompter`, around the agent session's prompter | the question, when the wait starts and when it ends |
+| `framework_check`, `tool_limit` | nothing yet | reserved for later slices |
+
+- **A lost event.** A failed write of a `progress`, `phase_…`, `repair`, `model_call` or `waiting_for_user` event stops
+  nothing. A failed write of a run's own events, such as `run_finished` with its cost, still stops the phase.
+- **Every phase ends.** A phase that a command or a tool call of the chat leaves open gets its `phase_finished` when that
+  call ends (`PhaseRunReporter.EndRun`): `cancelled` after Ctrl-C or Esc, `failed` after another error. Only the event is
+  added; `state.json` still says "running", so `forge resume` goes on with the phase. A phase that waits for the user at a
+  gate is not over.
+- **A phase can go on in a later process.** Which phase is open, and since when, is read from this file and not from
+  memory. So a phase that waited at a gate, or whose process was killed, keeps its one `phase_started`, gets one
+  `phase_finished` with the time since that start, and every event in between carries the phase. A service that finds its
+  phase already running calls `PhaseService.ContinuePhase`: after a cancel that sends a new `phase_started`. When an
+  earlier phase starts again, a later phase that is still open ends as `cancelled`.
+- **The repairs of verify belong to verify.** The fix loop calls `PhaseRunReporter.KeepPhaseOpen`, so a failed try blocks
+  the phase in `state.json` as always but does not end it here. The phase ends once, after the last try.
+- **Secrets go first.** The event log removes secrets from a text before it shortens the text.
+- **A half-written last line** (a process was killed while it wrote) costs only that line. The next event starts on its
+  own line, and the numbers go on from the last readable event.
+- **A helper call is counted once.** A helper call of the core has a `run_finished` and a `model_call` event. Only
+  `run_finished` adds to the cost.
+- **Codex has no price.** The event log counts the calls and tokens of Codex in `state.json`. `forge status` and `/cost`
+  show them on their own line, and the phase lines of `forge new` next to the dollars, never as "$0.00". A scripted judge
+  is free, so it adds nothing. A Codex call counts also when its event could not be written. Every change of `state.json`
+  holds a lock on the `.forge` folder (`NewLockedPhaseService`), so parallel Forge processes lose no count and no cost.
+- **A `seq` can repeat** when two Forge processes write at the same moment. No reader sorts or filters by it.
+- **Thinking text is never in the log**, only the number of thinking tokens.
+
+### `forge exec --json`
+
+Each line of its output has its own `seq`: the number of the line in this output. The event inside such a line has no
+`seq`, `phase` or `elapsed_ms`, because the event log adds these when it writes `events.jsonl`. The two numbers count
+different things, so do not compare them.
+
 ## How a cost is worked out
 
 OpenRouter names the real cost of a call in its answer. Forge uses that cost, and a list price only for the tokens no
-answer named a cost for. There is one lookup and one pricer (feature 012, slice 1).
+answer named a cost for. There is one lookup, one price calculation (`CostService.PriceUsage`)
+and one pricer (feature 012, slices 1 and 1b).
 
 ```
-sidecar usage (session_models = totals of the whole session, per model; reported_cost = what the answers named)
+sidecar usage (session_models = totals of the whole session, per model; reported_cost = what the answers named;
+               helper_calls = ids of the calls the SDK made on its own, such as reading a page)
   → SidecarCoreAdapter → RunUsagePricer: run tokens = session totals − totals saved with the resumed session
-  → run cost = reported cost + list price of the other tokens × (reported cost / its list price, same model)
+  → GenerationCostReader: the real cost of every helper call, from OpenRouter's record of that id
+  → run cost = reported cost + costs of the helper calls
+               + list price of the other tokens × (reported cost / its list price, same model)
                + one fee per web search of a model that has other tokens
   → ModelPriceService: OpenRouter list, then the Claude list inside Forge
   → Usage{cost_usd, cost_source, session_cost_usd, session_cost_source} → run_finished event → build cost in state.json
@@ -174,12 +231,29 @@ sidecar usage (session_models = totals of the whole session, per model; reported
 
 - **The SDK's `total_cost_usd` is not used.** It has Claude prices only and adds up over a resumed session.
 - **Real or estimate.** `openrouter_cost` is a run whose every token has a real cost. `openrouter_list_price` and
-  `claude_list_price` are estimates, for example when the SDK's page reading helper ran: its calls carry no cost. Every
+  `claude_list_price` are estimates, for example when the cost of a helper call could not be read. Every
   sum with one estimate in it is shown with "(estimate)".
-- **A page read can be estimated too low**, mostly by up to about 6 percent, once by 39.5 percent: the helper call can
-  go to a dearer provider than the main loop, and nothing Forge reads today says so (D49, D52).
+- **A page read and a web search have a real cost too** (D50). The Agent SDK makes these calls on its own and shows them
+  only in its telemetry. For one run, the sidecar is the receiver of that telemetry: a small server on 127.0.0.1 with a
+  free port and a secret path. It keeps the generation id and the model of each helper call, and drops everything else.
+  Forge then asks `GET /v1/generation?id=…`, at the address of the chat calls, what each one cost.
+- **This waits at most 15 seconds**, and only after a run with helper calls: OpenRouter's record appears 6 to 11 seconds
+  late. Forge says once that it waits, and Ctrl-C ends the wait at once. It asks for all missing records in turn, so one
+  that never comes does not take the time of the others. After a lookup that ran out of time, the next ones wait at most
+  2 seconds, until one succeeds again.
+- **The run stays an estimate**, with its mark, when the cost of a helper call that was seen is not in the sum (no record
+  in time, OpenRouter refuses, the record does not fit the tokens, the sidecar could not read the call), when Forge may
+  not listen, and when the main answers name no cost. Such an estimate was mostly up to 6 percent too low, once 39.5 percent (D49).
+- **Telemetry of the user or an administrator comes first** (D98). Forge starts no receiver when a telemetry variable or a
+  proxy is set in one of the places the SDK's child process reads: the environment, managed settings (the file and the
+  drop-in folder) and the user's global config (`~/.claude.json`). It also starts none when there are settings it cannot
+  read for sure: a device policy, a broken or unreadable file, Windows and WSL. The saved copy of settings from a server is
+  read in the same way (D100). With or without such a copy, Forge listens only when the child process has Forge's own
+  address and key, because then the settings of a server do not reach it. So Forge never switches such telemetry on, sends it elsewhere or takes it
+  away. The exact list is in
+  [`sidecars/protocol/README.md`](../../sidecars/protocol/README.md).
 - **A web search has a fee** on top of its tokens: the fee of the price list, or 0.007 USD for a model that uses
-  OpenRouter's own search (D46). It is an estimate.
+  OpenRouter's own search (D46). This fee is an estimate. A real cost contains the fee already.
 - **The session has its own source**, the weakest one of its runs. One unknown run makes the session total unknown; a
   later run still has its own cost (D47).
 - **A cost of 0** is "not reported", unless the model's list price is 0.

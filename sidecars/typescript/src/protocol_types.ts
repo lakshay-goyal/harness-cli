@@ -52,6 +52,9 @@ export type ReportedCost = {
   cost_usd: number;
 };
 
+// HelperCall is one call the SDK made on its own, such as reading a web page. Forge asks OpenRouter what it cost.
+export type HelperCall = { generation_id: string; model: string };
+
 // Usage is what one run cost. session_models is left out when the SDK reports no per-model totals, reported_cost when
 // the provider names no cost.
 export type Usage = {
@@ -63,6 +66,10 @@ export type Usage = {
   cost_usd: number;
   session_models?: SessionModelUsage[];
   reported_cost?: ReportedCost;
+  // Left out when the host saw no helper call.
+  helper_calls?: HelperCall[];
+  // True when the host saw a helper call, or an export that can hold one, that it could not read. Left out otherwise.
+  has_unreadable_helper_calls?: boolean;
   // How many tokens a finished run used above its token budget. Left out for a run within its budget.
   over_budget_tokens?: number;
 };
@@ -77,10 +84,12 @@ export type AgentRunResult = {
   structured_output_json?: unknown;
   usage: Usage;
   stop_reason: StopReason;
+  // How many turns the agent took; 0 when the SDK's number is unusable. Left out for a run that ended without a result.
+  num_turns?: number;
 };
 
 // ForgeEvent is one event of a run, sent to Forge inside an agent.event notification.
-export type ForgeEvent = { at: string; run_id: string; type: string; data: Record<string, unknown>; schema_version: 1 };
+export type ForgeEvent = { at: string; run_id: string; type: string; data: Record<string, unknown>; schema_version: 2 };
 
 // ToolCallRequestParams are the params of the gate.decide_tool_call request the host sends to Forge.
 export type ToolCallRequestParams = { run_id: string; phase: string; profile_name: string; tool_name: string; input_json: unknown };

@@ -163,12 +163,26 @@ func checkResultOrFailure(hasResult bool, failure *scriptFailure) string {
 	return ""
 }
 
+// forgeWrittenEventTypes are the types only Forge itself writes, so a script may not play them.
+var forgeWrittenEventTypes = []string{
+	eventadapters.EventTypeRunStarted,
+	eventadapters.EventTypeUsage,
+	eventadapters.EventTypeRunFinished,
+	eventadapters.EventTypeOutcomeCheck,
+	eventadapters.EventTypePhaseStarted,
+	eventadapters.EventTypePhaseFinished,
+	eventadapters.EventTypeProgress,
+	eventadapters.EventTypeModelCall,
+	eventadapters.EventTypeRepair,
+	eventadapters.EventTypeWaitingForUser,
+	eventadapters.EventTypeFrameworkCheck,
+	eventadapters.EventTypeToolLimit,
+}
+
 // checkScriptEvents checks each scripted event has an allowed type and object data.
-// run_started, usage and run_finished are added by the adapter; outcome_check is never replayed.
 func checkScriptEvents(events []scriptEvent) string {
-	notAllowedTypes := []string{eventadapters.EventTypeRunStarted, eventadapters.EventTypeUsage, eventadapters.EventTypeRunFinished, eventadapters.EventTypeOutcomeCheck}
 	for eventIndex, event := range events {
-		if !isOneOf(event.Type, eventadapters.EventTypes) || isOneOf(event.Type, notAllowedTypes) {
+		if !isOneOf(event.Type, eventadapters.EventTypes) || isOneOf(event.Type, forgeWrittenEventTypes) {
 			return fmt.Sprintf("event type %q is not allowed in a script", event.Type)
 		}
 		if !eventadapters.IsJSONObject(event.Data) {

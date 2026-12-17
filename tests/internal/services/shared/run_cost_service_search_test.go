@@ -43,7 +43,7 @@ func TestPriceRunAddsTheFeeOfEveryWebSearch(t *testing.T) {
 		t.Run(testCase.name, func(t *testing.T) {
 			usage := types.Usage{SessionModels: []types.SessionModelUsage{testCase.sessionTokens}, ReportedCost: testCase.reportedCost}
 
-			priced := newTestRunCostService(testCase.price).PriceRun(usage, testCase.saved)
+			priced := newTestRunCostService(t, testCase.price).PriceRun(usage, testCase.saved)
 
 			requireCostClose(t, "run cost", testCase.expectedRunUSD, priced.CostUSD)
 			if priced.CostSource != testCase.expectedSource {
@@ -59,9 +59,9 @@ func TestPriceRunTakesACostOfZeroOnlyForAFreeModel(t *testing.T) {
 	freeModel.InputPerMillionUSD, freeModel.OutputPerMillionUSD, freeModel.CacheReadPerMillionUSD = 0, 0, 0
 	usage := types.Usage{SessionModels: []types.SessionModelUsage{qwenTokens(1000000, 0)}, ReportedCost: qwenReportedCost(1000000, 0, 0)}
 
-	paid := newTestRunCostService(qwenListPrice()).PriceRun(usage, nil)
-	free := newTestRunCostService(freeModel).PriceRun(usage, nil)
-	unlisted := newTestRunCostService().PriceRun(usage, nil)
+	paid := newTestRunCostService(t, qwenListPrice()).PriceRun(usage, nil)
+	free := newTestRunCostService(t, freeModel).PriceRun(usage, nil)
+	unlisted := newTestRunCostService(t).PriceRun(usage, nil)
 
 	requireCostClose(t, "cost of the paid model", 0.1, paid.CostUSD)
 	if paid.CostSource != types.CostSourceOpenRouterListPrice || free.CostSource != types.CostSourceOpenRouterCost || unlisted.CostSource != types.CostSourceUnknown {
@@ -89,7 +89,7 @@ func TestPriceRunKeepsItsOwnCostWhateverTheSessionCost(t *testing.T) {
 				SessionCostUSD: testCase.savedSessionUSD, SessionCostSource: testCase.savedSource}
 			usage := types.Usage{SessionModels: []types.SessionModelUsage{qwenTokens(3000, 0)}, ReportedCost: qwenReportedCost(2000, 0, 0.25)}
 
-			priced := newTestRunCostService(qwenListPrice()).PriceRun(usage, savedRecord)
+			priced := newTestRunCostService(t, qwenListPrice()).PriceRun(usage, savedRecord)
 
 			requireCostClose(t, "run cost", 0.25, priced.CostUSD)
 			requireCostClose(t, "session cost", testCase.expectedSessionUSD, priced.SessionCostUSD)
@@ -108,7 +108,7 @@ func TestPriceRunWithTwoModelsInOneMainLoopIsUnknown(t *testing.T) {
 		ReportedCost:  qwenReportedCost(1000, 0, 0.5),
 	}
 
-	priced := newTestRunCostService(qwenListPrice(), opusListPrice()).PriceRun(usage, nil)
+	priced := newTestRunCostService(t, qwenListPrice(), opusListPrice()).PriceRun(usage, nil)
 
 	if priced.CostSource != types.CostSourceUnknown || priced.UnknownCostTokens != 1000 {
 		t.Errorf("expected unknown for 1000 tokens, got %q for %d", priced.CostSource, priced.UnknownCostTokens)
