@@ -9,6 +9,7 @@ import (
 	"io/fs"
 	"log/slog"
 	"strings"
+	"sync"
 	"testing"
 	"time"
 
@@ -338,6 +339,7 @@ func (profiles *fakeResearcherProfileService) GetToolCatalog() (*sharedmodels.To
 // recordingFacetSink keeps every forwarded event. When failOnCall > 0 that call (1-based) returns failError
 // and saves a snapshot of facets.json, to prove the progress was saved before forwarding.
 type recordingFacetSink struct {
+	mutex                   sync.Mutex // research workers emit from several goroutines since feature 012
 	events                  []types.Event
 	failOnCall              int
 	failError               error
@@ -349,6 +351,8 @@ type recordingFacetSink struct {
 
 // Emit keeps the event, or fails on the configured call.
 func (sink *recordingFacetSink) Emit(event types.Event) error {
+	sink.mutex.Lock()
+	defer sink.mutex.Unlock()
 	sink.calls++
 	if sink.failOnCall > 0 && sink.calls == sink.failOnCall {
 		if sink.progressStore != nil {

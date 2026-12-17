@@ -82,7 +82,7 @@ test("runAgent streams events then returns the completed result", { timeout: 500
   for (const event of harness.events) {
     assert.equal(event.at, fixedTimeText);
     assert.equal(event.run_id, agentRunnerRunId);
-    assert.equal(event.schema_version, 1);
+    assert.equal(event.schema_version, 2);
   }
   assert.equal(harness.asks.length, 1, "the gate was asked before the tool");
   assert.deepEqual(harness.sdk.toolOutcomes.map((outcome) => outcome.allowed), [true]);

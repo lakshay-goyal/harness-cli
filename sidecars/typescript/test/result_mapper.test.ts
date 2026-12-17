@@ -62,10 +62,12 @@ test("toAgentRunResult maps every result subtype", async (t) => {
     assert.deepEqual(mapped.json.structured_output_json, { title: "Hello", tags: ["a"] });
   });
 
-  await t.test("no num_turns on the wire (Q01)", () => {
+  // Feature 012 slice 2 reverses the old "no num_turns on the wire (Q01)": the turns now go to Forge.
+  await t.test("num_turns is on the wire", () => {
     const mapped = resultMapperMap(resultMapperMessage("success"), resultMapperRunState());
 
-    assert.deepEqual(Object.keys(mapped.json).sort(), ["final_text", "session_id", "stop_reason", "usage"]);
+    assert.deepEqual(Object.keys(mapped.json).sort(), ["final_text", "num_turns", "session_id", "stop_reason", "usage"]);
+    assert.equal(mapped.json.num_turns, 3);
   });
 });
 

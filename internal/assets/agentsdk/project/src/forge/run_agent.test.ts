@@ -269,3 +269,18 @@ test("toRunSummary saves the model and the tokens per model, never the SDK's dol
     { model: "broken", input_tokens: 0, output_tokens: 0, cache_read_tokens: 0, cache_write_tokens: 0 },
   ]);
 });
+
+// Feature 012, slice 2: the events this runtime writes are version 2, the version Forge reads (it also reads 1).
+test("runAgentOnce writes every event of agent_events.jsonl as schema version 2", async () => {
+  const { sdk } = runTestSdk(async function* () { yield runTestInit; yield runTestSuccess; });
+  const { options, stateDirectory } = runTestOptions(sdk);
+
+  await runAgentOnce(options);
+
+  const eventsText = fs.readFileSync(path.join(stateDirectory, "runs", runTestRunId, "agent_events.jsonl"), "utf8");
+  const events = eventsText.split("\n").filter((line) => line.trim() !== "").map((line) => JSON.parse(line));
+  assert.ok(events.length >= 2, "expected run_started and run_finished at least");
+  for (const event of events) {
+    assert.equal(event.schema_version, 2, `${event.type} has the wrong version`);
+  }
+});

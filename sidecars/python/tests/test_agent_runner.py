@@ -86,7 +86,7 @@ def test_run_agent_streams_events_then_returns_completed_result():
         assert params["run_id"] == RUN_ID
         assert params["event"]["run_id"] == RUN_ID
         assert params["event"]["at"] == FIXED_TIME_TEXT
-        assert params["event"]["schema_version"] == 1
+        assert params["event"]["schema_version"] == 2
     assert events[2]["data"]["tool_name"] == "Read"
     assert events[2]["data"]["decision"] == "allow"
     assert session.prompts == [PROMPT_WITH_UNUSUAL_TEXT]

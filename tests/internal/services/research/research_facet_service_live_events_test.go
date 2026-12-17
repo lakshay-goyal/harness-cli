@@ -1,0 +1,152 @@
+package research_test
+
+import (
+	"context"
+	"encoding/json"
+	"errors"
+	"sync"
+	"testing"
+	"time"
+
+	research "harness_cli/internal/services/research"
+	"harness_cli/internal/types"
+
+	"harness_cli/internal/models/researchmodels"
+	"harness_cli/internal/repositories/researchrepositories"
+)
+
+// T2: research events reach the shared sink while the worker still runs (feature 012, slice 2).
+
+// blockingFacetCore lets some facets send one event and then wait, so a test can look at the sink while they wait.
+type blockingFacetCore struct {
+	blockedFacets map[string]bool
+	release       chan struct{}
+	mutex         sync.Mutex
+	returned      map[string]bool
+}
+
+// Run sends one event of the facet, waits when the facet is blocked, then answers with one valid claim.
+func (core *blockingFacetCore) Run(ctx context.Context, request types.AgentRunRequest, sink types.EventSink) (types.AgentRunResult, error) {
+	facet := researchFacetFromPrompt(request.Prompt)
+	if err := researchFacetEmitEvents(sink, request.RunID, facet, 1); err != nil {
+		return types.AgentRunResult{}, err
+	}
+	if core.blockedFacets[facet] {
+		select {
+		case <-core.release:
+		case <-ctx.Done():
+			return types.AgentRunResult{}, ctx.Err()
+		}
+	}
+	core.mutex.Lock()
+	core.returned[facet] = true
+	core.mutex.Unlock()
+	return researchFacetResult(facet, facetFakeAnswer{structuredOutput: researchFacetValidOutput(facet, 1)}), nil
+}
+
+// Fork is never used by the research facet service.
+func (core *blockingFacetCore) Fork(ctx context.Context, sessionID string) (string, error) {
+	return "", errors.New("the research facet service never forks a session")
+}
+
+// hasReturned says whether the facet's worker already finished.
+func (core *blockingFacetCore) hasReturned(facet string) bool {
+	core.mutex.Lock()
+	defer core.mutex.Unlock()
+	return core.returned[facet]
+}
+
+// facetsWithEvents returns the facets that have an event in the sink right now.
+func facetsWithEvents(t *testing.T, sink *recordingFacetSink) map[string]bool {
+	t.Helper()
+	sink.mutex.Lock()
+	defer sink.mutex.Unlock()
+	facets := map[string]bool{}
+	for _, event := range sink.events {
+		facets[researchFacetEventFacet(t, event)] = true
+	}
+	return facets
+}
+
+// T2 (S08-030): the event of worker A is in the sink while worker A is still blocked. A test that only looks after
+// RunFacets returned proves nothing, because the old code also delivered every event by then.
+func TestRunFacetsSendsWorkerEventsToTheSinkWhileTheWorkersStillRun(t *testing.T) {
+	fixture := newResearchFacetTestFixture()
+	core := &blockingFacetCore{
+		blockedFacets: map[string]bool{researchmodels.ClaimFacetBestPractice: true, researchmodels.ClaimFacetPlatform: true},
+		release:       make(chan struct{}),
+		returned:      map[string]bool{},
+	}
+	service := research.NewResearchFacetService(types.ResearchFacetDependencies{
+		PhaseService: fixture.phase, IntentService: fixture.intentService, ProfileService: fixture.profiles, CoreAdapter: core,
+		EventSink:               fixture.sink,
+		ResearchRepository:      researchrepositories.NewResearchRepository(fixture.fileStore),
+		FacetProgressRepository: researchrepositories.NewFacetProgressRepository(fixture.fileStore),
+	}, fixture.settings, fixture.logger, fixture.clock)
+	var releaseOnce sync.Once
+	releaseWorkers := func() { releaseOnce.Do(func() { close(core.release) }) }
+	defer releaseWorkers()
+	finished := make(chan error, 1)
+	go func() {
+		_, err := service.RunFacets(context.Background(), researchFacetSignedIntent())
+		finished <- err
+	}()
+
+	deadline := time.Now().Add(2 * time.Second)
+	seen := map[string]bool{}
+	for time.Now().Before(deadline) {
+		seen = facetsWithEvents(t, fixture.sink)
+		if seen[researchmodels.ClaimFacetBestPractice] && seen[researchmodels.ClaimFacetPlatform] {
+			break
+		}
+		time.Sleep(5 * time.Millisecond)
+	}
+
+	if !seen[researchmodels.ClaimFacetBestPractice] || !seen[researchmodels.ClaimFacetPlatform] {
+		t.Fatalf("expected the events of both blocked workers in the sink before they end, got %v", seen)
+	}
+	if core.hasReturned(researchmodels.ClaimFacetBestPractice) || core.hasReturned(researchmodels.ClaimFacetPlatform) {
+		t.Fatal("the workers were meant to be blocked while the events were looked at")
+	}
+	releaseWorkers()
+	select {
+	case err := <-finished:
+		if err != nil {
+			t.Errorf("expected no error after the release, got %v", err)
+		}
+	case <-time.After(5 * time.Second):
+		t.Fatal("RunFacets did not return after the release")
+	}
+}
+
+// T2 (S08-014): the buffer and its cap are gone: a worker that sends 2500 events has all 2500 in the sink,
+// in its own order, and no "facet events dropped" warning is logged.
+func TestRunFacetsKeepsEveryWorkerEventAndLogsNoDroppedWarning(t *testing.T) {
+	fixture := newResearchFacetTestFixture()
+	fixture.core.answers[researchmodels.ClaimFacetLegal] = facetFakeAnswer{structuredOutput: researchFacetValidOutput(researchmodels.ClaimFacetLegal, 1), eventCount: 2500}
+
+	_, err := fixture.runFacets()
+
+	if err != nil {
+		t.Fatalf("expected no error, got %v", err)
+	}
+	legalTexts := []string{}
+	for _, event := range fixture.sink.events {
+		if researchFacetEventFacet(t, event) == researchmodels.ClaimFacetLegal {
+			var data types.AssistantTextData
+			if err := json.Unmarshal(event.Data, &data); err != nil {
+				t.Fatalf("event data is not assistant text: %s", event.Data)
+			}
+			legalTexts = append(legalTexts, data.Text)
+		}
+	}
+	if len(legalTexts) != 2500 {
+		t.Fatalf("expected all 2500 events of legal in the sink, got %d", len(legalTexts))
+	}
+	if legalTexts[0] != "legal event 1" || legalTexts[2499] != "legal event 2500" {
+		t.Errorf("expected the events of one worker in the order sent, got %q ... %q", legalTexts[0], legalTexts[2499])
+	}
+	if count := researchFacetCountLogLines(researchFacetLogLines(t, fixture.logBuffer), "WARN", "facet events dropped"); count != 0 {
+		t.Errorf("expected no dropped-events warning, got %d", count)
+	}
+}
