@@ -54,6 +54,7 @@ function approvalExpectedPendingEntry(): any {
     channel: "cli",
     summary: 'would post to x: "Shipping notes for week 49"',
     payload: { text: "Shipping notes for week 49" },
+    payload_sha256: "480a4233b77df1c58b49362faed9bbe462240bd4fca85cee00e97fa3743e327f",
     requested_at: approvalRequestedTime,
     timeout_at: approvalTimeoutTime,
   };

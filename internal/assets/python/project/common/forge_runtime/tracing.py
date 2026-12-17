@@ -42,6 +42,13 @@ def run_record_path(state_directory, run_id):
     return os.path.join(state_directory, "runs", run_id, "run.json")
 
 
+def run_output_path(state_directory, run_id, node_id):
+    """Returns <state>/runs/<run_id>/outputs/<node_id>.json."""
+    require_run_id(run_id)
+    require_node_id(node_id)
+    return os.path.join(state_directory, "runs", run_id, "outputs", f"{node_id}.json")
+
+
 def hash_inputs(value):
     """The SHA-256 of the canonical JSON of a node's inputs."""
     try:

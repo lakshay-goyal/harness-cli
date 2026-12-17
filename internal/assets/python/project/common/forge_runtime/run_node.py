@@ -6,12 +6,16 @@ with the node's policy; writes go through the idempotency store and the effect g
 
 import os
 
+from .approval_payload import asked_payload_of, require_approval_covers, require_approved_inputs
 from .approvals import approval_file_path, check_approval, request_approval
 from .connectors import call_mapped
 from .errors import WorkflowError
+from .failure_route import route_target_of
 from .files import RUNTIME_SCHEMA_VERSION, append_json_line, canonical_json, format_time, read_json_lines, sha256_hex
+from .input_bindings import read_binding, resolve_inputs
 from .llm_client import LlmRequest
 from .retry import seed_from_text, with_retry
+from .trigger_window import build_trigger_output
 from .workflow import prompt_file_of
 
 LLM_MAX_TOKENS = 4096
@@ -27,28 +31,6 @@ def retry_policy_for(definition, seed_base):
     return dict(definition["retry"], seed=seed_from_text(f"{seed_base}:{definition['id']}"))
 
 
-def resolve_inputs(definition, outputs):
-    """Reads every input binding of a node from the outputs so far, or raises missing_input."""
-    inputs = {}
-    for input_name, binding in (definition.get("inputs") or {}).items():
-        inputs[input_name] = _read_binding(definition["id"], binding, outputs)
-    return inputs
-
-
-def _read_binding(node_id, binding, outputs):
-    if binding["node"] not in outputs:
-        raise WorkflowError("missing_input", node_id, f"node {node_id} needs the output of {binding['node']}, which has none")
-    output = outputs[binding["node"]]
-    field = binding.get("field")
-    if field is None:
-        return output
-    if not isinstance(output, dict) or field not in output:
-        raise WorkflowError(
-            "missing_input", node_id, f"node {node_id} needs field {field} of {binding['node']}, which has none"
-        )
-    return output[field]
-
-
 def idempotency_key_for(definition, context):
     """The SHA-256 of the canonical JSON of the node's key parts: run ids and input values."""
     values = []
@@ -56,7 +38,7 @@ def idempotency_key_for(definition, context):
         if part.get("run_id"):
             values.append(context.run_id)
         else:
-            values.append(_read_binding(definition["id"], part, context.outputs))
+            values.append(read_binding(definition["id"], part, context.outputs))
     return sha256_hex(canonical_json(values))
 
 
@@ -73,6 +55,7 @@ def call_connector(definition, context, input):
 
 def perform_write(definition, context, payload):
     """Writes through the idempotency store and the effect gate, so the write happens at most once per key."""
+    require_approved_inputs(definition, context, payload)
     key = idempotency_key_for(definition, context)
     request = {
         "run_id": context.run_id,
@@ -112,7 +95,13 @@ def run_action_node(definition, context, inputs):
 
 
 def run_trigger_node(definition, context, inputs):
-    return {"fired_at": format_time(context.clock.now())}
+    """Returns the five fields every trigger gives; a resumed run keeps its first values."""
+    return build_trigger_output(
+        context.trigger,
+        context.fired_at if context.fired_at is not None else context.clock.now(),
+        context.run_id,
+        context.state_directory,
+    )
 
 
 def run_llm_node(definition, context, inputs, build_prompt, schemas):
@@ -157,10 +146,7 @@ def _is_check_result(value):
 
 def check_route_target(definition):
     """The node a failed check routes to (on_fail "route(<id>)"), or None."""
-    on_fail = definition.get("on_fail") or ""
-    if not on_fail.startswith(_ROUTE_PREFIX) or not on_fail.endswith(_ROUTE_SUFFIX):
-        return None
-    return on_fail[len(_ROUTE_PREFIX) : len(on_fail) - len(_ROUTE_SUFFIX)]
+    return route_target_of(definition)
 
 
 def run_branch_node(definition, context, inputs, body):
@@ -188,20 +174,25 @@ def run_wait_node(definition, context, inputs):
 
 def run_human_node(definition, context, inputs):
     """Asks for approval once, stops the run while it is pending, and passes the inputs on once approved."""
+    asked = asked_payload_of(definition, inputs, context)
+    not_known_yet = asked["not_known_yet"]
     summary = f"approve what node {definition['id']} passes on"
+    if not_known_yet:
+        summary = f"{summary}; not known yet: {', '.join(not_known_yet)}"
     path = approval_file_path(context.state_directory, context.run_id)
     entry = check_approval(path, definition["id"], context.clock)
     if entry is None:
         human = definition.get("human") or {"channel": "", "timeout_ms": 0}
         request_approval(
-            path, context.run_id, definition["id"], human["channel"], summary, inputs, human["timeout_ms"], context.clock
+            path, context.run_id, definition["id"], human["channel"], summary, asked["payload"],
+            human["timeout_ms"], context.clock, not_known_yet=not_known_yet,
         )
+    if entry is None or entry["status"] == "pending":
         raise WorkflowError("awaiting_approval", definition["id"], f"node {definition['id']} is waiting for approval")
-    if entry["status"] == "pending":
-        raise WorkflowError("awaiting_approval", definition["id"], f"node {definition['id']} is waiting for approval")
-    if entry["status"] == "approved":
-        return inputs
-    raise WorkflowError("approval_rejected", definition["id"], f"node {definition['id']} was not approved ({entry['status']})")
+    if entry["status"] != "approved":
+        raise WorkflowError("approval_rejected", definition["id"], f"node {definition['id']} was not approved ({entry['status']})")
+    require_approval_covers(definition, entry, asked, context)
+    return inputs
 
 
 def run_store_node(definition, context, inputs):

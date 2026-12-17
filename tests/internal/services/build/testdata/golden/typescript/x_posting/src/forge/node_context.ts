@@ -8,6 +8,7 @@ import type { IdempotencyStore, ReplayPolicy } from "../runtime/idempotency_stor
 import type { LlmClient, RuntimeMode } from "../runtime/llm_client.ts";
 import type { RetryPolicy } from "../runtime/retry.ts";
 import type { ApprovalDecision, ApprovalQuestion, NodeFailure } from "../runtime/sim/simulation_types.ts";
+import type { TriggerSchedule } from "../runtime/trigger_window.ts";
 
 // NodeKind is one of the 11 node kinds of a workflow spec.
 export type NodeKind = "trigger" | "action" | "llm" | "agent" | "transform" | "check" | "branch" | "map" | "wait" | "human" | "store";
@@ -16,6 +17,8 @@ export type NodeKind = "trigger" | "action" | "llm" | "agent" | "transform" | "c
 export interface InputBinding {
   node: string;
   field?: string;
+  // optional is a binding that ends in "?": it gives null when the output has no such field.
+  optional?: boolean;
 }
 
 // KeyPart is one part of an idempotency key: an earlier node's output (or one field of it), or the run id.
@@ -67,6 +70,19 @@ export interface NodeContext {
   readonly traceFile: string;
   // Set only in simulate mode (S35): a human node asks this instead of the approvals file.
   readonly decideApproval?: (question: ApprovalQuestion) => Promise<ApprovalDecision>;
+  // The fields below are what the run knows about a step; a test that runs one step alone leaves them out.
+  readonly surroundings: StepSurroundings;
+}
+
+// StepSurroundings is what a step needs to know about its run and about the steps around it.
+export interface StepSurroundings {
+  // trigger and firedAt are for the trigger step: the schedule, and when the run first started.
+  trigger?: TriggerSchedule;
+  firedAt?: Date;
+  // nextWrites is for a human step: the external writes that run because of its approval.
+  nextWrites?: NodeDefinition[];
+  // approvers is for an external write: the human steps whose approval covers it.
+  approvers?: NodeDefinition[];
 }
 
 // NodeContextOptions are the parts of a NodeContext that are the same for every node of one run.
@@ -94,7 +110,7 @@ export interface NodeContextOptions {
 }
 
 // createNodeContext builds the context of one node from the run's options.
-export function createNodeContext(options: NodeContextOptions, nodeId: string, outputs: Map<string, unknown>): NodeContext {
+export function createNodeContext(options: NodeContextOptions, nodeId: string, outputs: Map<string, unknown>, surroundings: StepSurroundings = {}): NodeContext {
   return {
     runId: options.runId,
     nodeId,
@@ -111,5 +127,6 @@ export function createNodeContext(options: NodeContextOptions, nodeId: string, o
     seedBase: options.seedBase,
     traceFile: options.traceFile,
     decideApproval: options.decideApproval,
+    surroundings,
   };
 }

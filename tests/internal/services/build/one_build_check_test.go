@@ -214,8 +214,10 @@ func TestCheckSpecReportsEveryProblemOfTheN8nTargetInAFixedOrder(t *testing.T) {
 
 	problems := target.CheckSpec(spec, testutil.NewXPostingIntent())
 
-	if !reflect.DeepEqual(oneCheckPaths(problems), []string{"trigger.type", "nodes[2].kind", "nodes[3].kind"}) {
-		t.Fatalf("expected three problems, trigger first and then nodes in order, got %+v", problems)
+	// 012 slice 14a (D45, D117): the map node keeps a route on_fail, and n8n now warns about a route on a step that
+	// is not a check. The warning comes right after that node's kind problem.
+	if !reflect.DeepEqual(oneCheckPaths(problems), []string{"trigger.type", "nodes[2].kind", "nodes[2].on_fail", "nodes[3].kind"}) {
+		t.Fatalf("expected four problems, trigger first and then nodes in order, got %+v", problems)
 	}
 	if !reflect.DeepEqual(problems, target.CheckSpec(spec, testutil.NewXPostingIntent())) {
 		t.Errorf("a second call must give the same problems in the same order")
