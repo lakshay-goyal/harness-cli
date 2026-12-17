@@ -43,7 +43,7 @@ const waveFiveGapsRejectAnswers = `{"schema_version":1,"answers":{"adopt_all":"n
 const waveFiveGapsOverrideAnswers = `{"schema_version":1,"answers":{"adopt_all":"no","G1":"reject","G1_reason":"Not needed for this test","G1_override":"yes","G2":"adopt"}}`
 
 // waveFiveDesignPickBAnswers answers the design gate with variant b.
-const waveFiveDesignPickBAnswers = `{"schema_version":1,"answers":{"design.pick_variant":"b"}}`
+const waveFiveDesignPickBAnswers = `{"schema_version":1,"answers":{"design.pick_variant":"b","design.single_variant":"accept"}}`
 
 // waveFiveUsage is the usage block of every scripted core result.
 var waveFiveUsage = map[string]any{
