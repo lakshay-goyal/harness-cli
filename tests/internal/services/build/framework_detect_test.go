@@ -94,7 +94,7 @@ func TestEachDetectorFailsAndNamesTheConditionThatIsChanged(t *testing.T) {
 		}, []string{"orchestrator.py"}},
 		{"python: requirements name crewai", "python", func(t *testing.T, p *frameworkProduct) {
 			t.Helper()
-			p.replaceInFile(t, p.filePath("requirements.txt"), "mcp>=1.0", "mcp>=1.0\ncrewai>=0.80")
+			p.replaceInFile(t, p.filePath("requirements.txt"), "mcp==", "crewai>=0.80\nmcp==")
 		}, []string{"requirements"}},
 		{"crewai: requirements without crewai, comment stays", "crewai", func(t *testing.T, p *frameworkProduct) {
 			t.Helper()

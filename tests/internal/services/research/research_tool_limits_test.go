@@ -72,7 +72,7 @@ func (core *searchingFacetCore) answerLastTurn(request types.AgentRunRequest, si
 	if core.failLastTurns[facet] {
 		return types.AgentRunResult{SessionID: request.ResumeSessionID, StopReason: coreadapters.StopReasonError, FinalText: ""}, nil
 	}
-	output := `{"facet":"` + facet + `","claims":[{"claim":"final claim for ` + facet + `","level":"must","applies_to":["draft"],"sources":[{"url":"https://example.com/doc","quote":"quote","primary":true}]}]}`
+	output := `{"facet":"` + facet + `","claims":[{"fact":"final claim for ` + facet + `","meaning":"final meaning for ` + facet + `","level":"must","applies_to":["draft"],"sources":[{"url":"https://example.com/doc","quote":"quote","primary":true}]}]}`
 	emitNotices(request.RunID, nil, sink)
 	return types.AgentRunResult{SessionID: request.ResumeSessionID, StopReason: coreadapters.StopReasonCompleted, FinalText: "final answer",
 		StructuredOutputJSON: json.RawMessage(output)}, nil
