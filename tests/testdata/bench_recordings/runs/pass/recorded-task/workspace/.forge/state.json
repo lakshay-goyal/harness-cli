@@ -1,0 +1,13 @@
+{
+  "schema_version": 3,
+  "name": "recorded",
+  "goal": "Email me a short digest every morning.",
+  "phase": "verify",
+  "phases": {},
+  "gates": [],
+  "build_cost_usd": 0.01,
+  "legacy_build_cost_usd": 0,
+  "unknown_cost_tokens": 0,
+  "created_at": "2026-11-28T09:00:00Z",
+  "updated_at": "2026-11-28T09:01:00Z"
+}

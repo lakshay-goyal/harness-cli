@@ -3,6 +3,7 @@ package bench
 import (
 	"errors"
 	"fmt"
+	"math"
 	"path/filepath"
 	"regexp"
 	"strings"
@@ -22,6 +23,15 @@ const (
 	benchFieldFilter      = "filter"
 	benchFieldLabel       = "label"
 	benchFieldOut         = "out"
+	benchFieldRepetitions = "repetitions"
+	benchFieldModels      = "models"
+	benchFieldMaxCost     = "max-cost"
+)
+
+// The limits of the new run options.
+const (
+	MaxBenchRepetitions   = 5
+	maxBenchModelIDLength = 200
 )
 
 // The reasons of a bench task that breaks a rule (R08, R09).
@@ -70,7 +80,67 @@ func (service *benchRunnerService) guardBenchRunOptions(options benchmodels.Benc
 	if options.Label != "" && !BenchRunnerLabelPattern.MatchString(options.Label) {
 		return sharederrors.NewErrInvalidInput(benchFieldLabel, "must match [a-z0-9][a-z0-9-]{0,39}")
 	}
-	return service.guardOutputDirectory(options.OutputDirectory)
+	if err := guardBenchRepetitions(options.Repetitions); err != nil {
+		return err
+	}
+	if err := guardBenchModels(options.Models); err != nil {
+		return err
+	}
+	if err := service.guardOutputDirectory(options.OutputDirectory); err != nil {
+		return err
+	}
+	return guardBenchMaxCost(options.MaxCostUSD, options.Models, service.hasSavedOpenRouterKey())
+}
+
+// guardBenchRepetitions accepts the zero default and 1 to 5 repetitions.
+func guardBenchRepetitions(repetitions int) error {
+	if repetitions == 0 || (repetitions >= 1 && repetitions <= MaxBenchRepetitions) {
+		return nil
+	}
+	return sharederrors.NewErrInvalidInput(benchFieldRepetitions, fmt.Sprintf("must be between 1 and %d", MaxBenchRepetitions))
+}
+
+// guardBenchModels accepts a comma list of short plain model ids.
+func guardBenchModels(modelsText string) error {
+	for _, part := range strings.Split(modelsText, ",") {
+		model := strings.TrimSpace(part)
+		if model == "" {
+			continue
+		}
+		if len(model) > maxBenchModelIDLength {
+			return sharederrors.NewErrInvalidInput(benchFieldModels, fmt.Sprintf("each model id must be at most %d bytes", maxBenchModelIDLength))
+		}
+		for _, character := range model {
+			if unicode.IsSpace(character) || !unicode.IsPrint(character) {
+				return sharederrors.NewErrInvalidInput(benchFieldModels, "model ids must not hold spaces or control characters")
+			}
+		}
+	}
+	return nil
+}
+
+// guardBenchMaxCost requires a positive limit whenever a paid model may be used: a model is named, or a saved
+// login key lets each task call paid models. A non-positive or non-number limit is always refused.
+func guardBenchMaxCost(maxCostUSD *float64, modelsText string, liveKey bool) error {
+	if maxCostUSD == nil {
+		if len(benchModelList(modelsText)) > 0 || liveKey {
+			return sharederrors.NewErrInvalidInput(benchFieldMaxCost, "is required when a paid model may be used")
+		}
+		return nil
+	}
+	if math.IsNaN(*maxCostUSD) || math.IsInf(*maxCostUSD, 0) || *maxCostUSD <= 0 {
+		return sharederrors.NewErrInvalidInput(benchFieldMaxCost, "must be a positive amount in US dollars")
+	}
+	return nil
+}
+
+// hasSavedOpenRouterKey reports whether a saved login key may let a task call a paid model.
+func (service *benchRunnerService) hasSavedOpenRouterKey() bool {
+	if service.loginService == nil {
+		return false
+	}
+	apiKey, err := service.loginService.SavedOpenRouterAPIKey()
+	return err == nil && strings.TrimSpace(apiKey) != ""
 }
 
 // guardBenchFilter allows at most 100 bytes of valid, printable UTF-8.

@@ -1,0 +1,56 @@
+# ForgeBench reference workflow for webhook-lead-intake. Hidden from Forge during a bench run.
+version: 1
+id: webhook-lead-intake
+intent: .forge/intent.yaml
+trigger: { type: schedule, cron: "*/5 * * * *", tz: Europe/London }
+schemas:
+  Lead:
+    type: object
+    required: [email]
+    properties:
+      email: { type: string }
+      name: { type: string }
+  SendResult:
+    type: object
+    required: [message_id]
+    properties:
+      message_id: { type: string }
+nodes:
+  - id: submissions
+    kind: action
+    uses: mcp:webhook/list_submissions
+    effects: read
+    out: { schema: Lead }
+    covers: [SC1]
+  - id: dedupe
+    kind: check
+    in: { submissions: submissions.out }
+    rules: [has_email, not_already_in_crm]
+  - id: save_lead
+    kind: action
+    uses: mcp:hubspot/create_lead
+    effects: external_write
+    in: { dedupe: dedupe.out }
+    idempotency_key: "sha256(email)"
+    replay: unsafe
+    retry: { "on": ["429", "5xx"], max: 3, backoff: exponential }
+    timeout: 30s
+    data_egress: [api.hubspot.com]
+    covers: [SC2]
+  - id: notify
+    kind: action
+    uses: mcp:slack/send_message
+    effects: external_write
+    in: { save_lead: save_lead.out }
+    out: { schema: SendResult }
+    idempotency_key: "sha256(email + channel)"
+    replay: unsafe
+    retry: { "on": ["429", "5xx"], max: 3, backoff: exponential }
+    timeout: 30s
+    data_egress: [api.slack.com]
+    covers: [SC3]
+edges:
+  - [submissions, dedupe]
+  - [dedupe, save_lead]
+  - [save_lead, notify]
+on_error: { notify: intent.failure_policy }

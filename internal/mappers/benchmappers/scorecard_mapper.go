@@ -29,13 +29,52 @@ func ToScorecardDTO(scorecard *benchmodels.Scorecard) benchdtos.ScorecardDTO {
 		headlineDTO := toScorecardHeadlineDTO(*scorecard.Headline)
 		scorecardDTO.Headline = &headlineDTO
 	}
+	if scorecard.Summary != nil {
+		scorecardDTO.Summary = toBenchScoreSummaryDTO(*scorecard.Summary)
+	}
 	return scorecardDTO
+}
+
+// toBenchScoreSummaryDTO copies the pass summary.
+func toBenchScoreSummaryDTO(summary benchmodels.BenchScoreSummary) *benchdtos.BenchScoreSummaryDTO {
+	return &benchdtos.BenchScoreSummaryDTO{
+		Total:      toBenchScoreRowDTO(summary.Total),
+		Requests:   toBenchScoreRowDTOs(summary.Requests),
+		Frameworks: toBenchScoreRowDTOs(summary.Frameworks),
+		Models:     toBenchScoreRowDTOs(summary.Models),
+	}
+}
+
+// toBenchScoreRowDTOs copies a list of summary rows.
+func toBenchScoreRowDTOs(rows []benchmodels.BenchScoreRow) []benchdtos.BenchScoreRowDTO {
+	copied := []benchdtos.BenchScoreRowDTO{}
+	for _, row := range rows {
+		copied = append(copied, toBenchScoreRowDTO(row))
+	}
+	return copied
+}
+
+// toBenchScoreRowDTO copies one summary row.
+func toBenchScoreRowDTO(row benchmodels.BenchScoreRow) benchdtos.BenchScoreRowDTO {
+	return benchdtos.BenchScoreRowDTO{Key: row.Key, RequestsPassed: row.RequestsPassed, RequestsTotal: row.RequestsTotal,
+		RequestsNotRun: row.RequestsNotRun, RunsPassed: row.RunsPassed, RunsTotal: row.RunsTotal, NotRun: row.NotRun,
+		PassRate: row.PassRate, RunsPassRate: row.RunsPassRate, Lowest: row.Lowest, Highest: row.Highest}
 }
 
 // toScorecardTaskDTO copies one task row.
 func toScorecardTaskDTO(task benchmodels.ScorecardTask) benchdtos.ScorecardTaskDTO {
+	measures := []benchdtos.BenchMeasureDTO{}
+	for _, measure := range task.Measures {
+		measures = append(measures, benchdtos.BenchMeasureDTO{Name: measure.Name, Outcome: measure.Outcome, Reason: measure.Reason, Value: measure.Value})
+	}
 	return benchdtos.ScorecardTaskDTO{
 		TaskID:               task.TaskID,
+		CombinationID:        task.CombinationID,
+		Framework:            task.Framework,
+		Model:                task.Model,
+		Repetition:           task.Repetition,
+		Measures:             measures,
+		Passed:               task.Passed,
 		Status:               task.Status,
 		BlockedReason:        task.BlockedReason,
 		Recall:               toScorecardRateDTO(task.HiddenRequirementRecall),

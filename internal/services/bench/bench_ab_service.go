@@ -211,6 +211,10 @@ func (service *benchABService) newABResult(request requests.BenchABRequest, base
 	}
 	baselineFirstCount, candidateFirstCount := verify.CountFirstArms(pairs)
 
+	repetitions := request.Repetitions
+	if repetitions < 1 {
+		repetitions = 1
+	}
 	return &benchmodels.ABResult{
 		SchemaVersion:       benchmodels.CurrentABResultSchemaVersion,
 		RunID:               runID,
@@ -224,6 +228,9 @@ func (service *benchABService) newABResult(request requests.BenchABRequest, base
 		OutputDirectory:     request.OutputDirectory,
 		TaskTimeoutSeconds:  int(request.TaskTimeout / time.Second),
 		Workers:             request.Workers,
+		Repetitions:         repetitions,
+		Models:              benchModelList(request.Models),
+		MaxCostUSD:          request.MaxCostUSD,
 		BaselineFirstCount:  baselineFirstCount,
 		CandidateFirstCount: candidateFirstCount,
 		Pairs:               pairs,
@@ -300,6 +307,9 @@ func newBenchABArmOptions(request requests.BenchABRequest, arm string, binaryPat
 		TaskTimeout:     request.TaskTimeout,
 		BinaryPath:      binaryPath,
 		Label:           label,
+		Repetitions:     request.Repetitions,
+		Models:          request.Models,
+		MaxCostUSD:      request.MaxCostUSD,
 	}
 }
 
@@ -327,17 +337,17 @@ type benchABScoring struct {
 func (service *benchABService) scoreAllArms(ctx context.Context, request requests.BenchABRequest, pairs []benchmodels.ABPair, pairRuns []benchABPairRuns) benchABScoring {
 	scoring := benchABScoring{}
 	for pairIndex, pair := range pairs {
-		baselineRow, err := service.scoreArm(ctx, request, pair.TaskID, pairRuns[pairIndex].baselineRun, "")
+		baselineRows, err := service.scoreArm(ctx, request, pair.TaskID, pairRuns[pairIndex].baselineRun, "")
 		if err != nil {
 			return recordBenchABScoringFailure(scoring, benchmodels.ABArmBaseline, pair.Index, err)
 		}
-		candidateRow, err := service.scoreArm(ctx, request, pair.TaskID, pairRuns[pairIndex].candidateRun, request.Ablation)
+		candidateRows, err := service.scoreArm(ctx, request, pair.TaskID, pairRuns[pairIndex].candidateRun, request.Ablation)
 		if err != nil {
 			return recordBenchABScoringFailure(scoring, benchmodels.ABArmCandidate, pair.Index, err)
 		}
-		scoring.baselineRows = append(scoring.baselineRows, baselineRow)
-		scoring.candidateRows = append(scoring.candidateRows, candidateRow)
-		blockedArmTexts := blockedScorecardArmTexts(baselineRow, candidateRow)
+		scoring.baselineRows = append(scoring.baselineRows, baselineRows...)
+		scoring.candidateRows = append(scoring.candidateRows, candidateRows...)
+		blockedArmTexts := blockedScorecardArmTexts(baselineRows, candidateRows)
 		if len(blockedArmTexts) > 0 {
 			scoring.blockedTaskIDs = append(scoring.blockedTaskIDs, pair.TaskID)
 			scoring.blockedReasons = append(scoring.blockedReasons, benchABBlockedPairReason(pair, blockedArmTexts))
@@ -346,21 +356,24 @@ func (service *benchABService) scoreAllArms(ctx context.Context, request request
 	return scoring
 }
 
-// scoreArm scores one arm's one-task run with S66 and returns the task's row (R09). ablation is the one the arm
-// ran with ("" for the baseline), so S66 can check the task's events against it (S75 R28).
-func (service *benchABService) scoreArm(ctx context.Context, request requests.BenchABRequest, taskID string, benchRun *benchmodels.BenchRun, ablation string) (benchmodels.ScorecardTask, error) {
+// scoreArm scores every saved run entry of one arm's one-task run with S66 and returns all of the task's rows
+// (R09). ablation is the one the arm ran with ("" for the baseline), so S66 can check the task's events against
+// it (S75 R28). ScoreRun reads the saved run.json entries (folder, framework, model, repetition) itself.
+func (service *benchABService) scoreArm(ctx context.Context, request requests.BenchABRequest, taskID string, benchRun *benchmodels.BenchRun, ablation string) ([]benchmodels.ScorecardTask, error) {
 	scoreRequest := types.ScoreRunRequest{
 		RunDirectory:      benchrepositories.BenchRunFolder(request.OutputDirectory, benchRun.RunID),
 		TasksDirectory:    request.TaskDirectory,
-		TaskIDs:           []string{taskID},
 		InfraBlockedTasks: BenchInfraBlockedTasks(benchRun),
 		Ablation:          ablation,
 	}
 	scorecard, err := service.scorecardService.ScoreRun(ctx, scoreRequest)
 	if err != nil {
-		return benchmodels.ScorecardTask{}, err
+		return nil, err
 	}
-	return findScorecardRowOfTask(scorecard, taskID), nil
+	if len(scorecard.Tasks) == 0 {
+		return []benchmodels.ScorecardTask{missingScorecardRowOfTask(taskID)}, nil
+	}
+	return scorecard.Tasks, nil
 }
 
 // recordBenchABScoringFailure keeps which arm of which pair could not be scored.

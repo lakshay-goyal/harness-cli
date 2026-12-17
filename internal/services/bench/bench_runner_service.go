@@ -147,14 +147,15 @@ func (service *benchRunnerService) runTasksWithAblation(ctx context.Context, opt
 	if err := service.guardBenchRunIsNew(options.OutputDirectory, runID); err != nil {
 		return nil, service.logBenchFailure(err, runID)
 	}
-	// 4. Save run.json with status running and every task pending, before any task starts.
-	run := newRunningBenchRun(runID, startedAt, options, binaryPath, tasks)
+	// 4. Plan one job per request, framework, model and repetition, and save run.json with every job pending.
+	jobs := PlanBenchRunJobs(tasks, options.Models, options.Repetitions)
+	run := newRunningBenchRun(runID, startedAt, options, binaryPath, tasks, jobs)
 	if err := service.benchRunRepository.SaveBenchRun(options.OutputDirectory, *run); err != nil {
 		savingError := bencherrors.NewErrSavingBenchRun(BenchRunFilePath(options.OutputDirectory, runID), err)
 		return nil, service.logBenchFailure(savingError, runID)
 	}
-	// 5. Run every task, at most options.Parallelism at once.
-	taskRuns, firstSaveError := service.runAllBenchTasks(ctx, run, tasks, options, binaryPath, ablation)
+	// 5. Run every job, at most options.Parallelism at once, or one by one when a cost limit needs a running total.
+	taskRuns, firstSaveError := service.runAllBenchJobs(ctx, run, tasks, jobs, options, binaryPath, ablation)
 	// 6. Record the result and save the final run.json, even when a task's files could not be saved.
 	finishBenchRun(run, taskRuns, ctx.Err(), service.clock().UTC())
 	if err := service.benchRunRepository.SaveBenchRun(options.OutputDirectory, *run); err != nil {
@@ -253,8 +254,13 @@ func filterBenchTasks(tasks []benchmodels.BenchTask, filter string) []benchmodel
 		return tasks
 	}
 	keptTasks := []benchmodels.BenchTask{}
+	tenTaskIDs := map[string]bool{}
+	for _, taskID := range benchmodels.BenchTenTaskIDs() {
+		tenTaskIDs[taskID] = true
+	}
 	for _, task := range tasks {
-		if benchRunnerListHolds(terms, task.ID) || benchRunnerListHolds(terms, task.Category) {
+		isTenTask := benchRunnerListHolds(terms, benchmodels.BenchTaskSetTenFilter) && tenTaskIDs[task.ID]
+		if isTenTask || benchRunnerListHolds(terms, task.ID) || benchRunnerListHolds(terms, task.Category) {
 			keptTasks = append(keptTasks, task)
 		}
 	}
@@ -277,11 +283,12 @@ func BenchRunFilePath(outputDirectory string, runID string) string {
 	return path.Join(benchrepositories.BenchRunFolder(outputDirectory, runID), benchrepositories.BenchRunFileName)
 }
 
-// newRunningBenchRun builds the run.json saved before any task starts: status running, every task pending.
-func newRunningBenchRun(runID string, startedAt time.Time, options benchmodels.BenchRunOptions, binaryPath string, tasks []benchmodels.BenchTask) *benchmodels.BenchRun {
+// newRunningBenchRun builds the run.json saved before any task starts: status running, every job pending.
+func newRunningBenchRun(runID string, startedAt time.Time, options benchmodels.BenchRunOptions, binaryPath string, tasks []benchmodels.BenchTask, jobs []BenchRunJob) *benchmodels.BenchRun {
 	pendingTasks := []benchmodels.BenchTaskRun{}
-	for _, task := range tasks {
-		pendingTasks = append(pendingTasks, newPendingBenchTaskRun(runID, task, options.OutputDirectory))
+	for _, job := range jobs {
+		task := tasks[job.TaskIndex]
+		pendingTasks = append(pendingTasks, newPendingBenchTaskRun(runID, task, job, options.OutputDirectory))
 	}
 	return &benchmodels.BenchRun{
 		SchemaVersion:      benchmodels.CurrentBenchRunSchemaVersion,
@@ -294,46 +301,71 @@ func newRunningBenchRun(runID string, startedAt time.Time, options benchmodels.B
 		OutputDirectory:    options.OutputDirectory,
 		Parallelism:        options.Parallelism,
 		TaskTimeoutSeconds: int(options.TaskTimeout / time.Second),
+		Repetitions:        normalizedBenchRepetitions(options.Repetitions),
+		Models:             benchModelList(options.Models),
+		MaxCostUSD:         options.MaxCostUSD,
 		StartedAt:          startedAt,
 		Tasks:              pendingTasks,
 	}
 }
 
 // newPendingBenchTaskRun is a task that has not run yet; its exit code is -1 until a child exits.
-func newPendingBenchTaskRun(runID string, task benchmodels.BenchTask, outputDirectory string) benchmodels.BenchTaskRun {
+func newPendingBenchTaskRun(runID string, task benchmodels.BenchTask, job BenchRunJob, outputDirectory string) benchmodels.BenchTaskRun {
 	return benchmodels.BenchTaskRun{
-		SchemaVersion: benchmodels.CurrentBenchRunSchemaVersion,
-		RunID:         runID,
-		TaskID:        task.ID,
-		Category:      task.Category,
-		Difficulty:    task.Difficulty,
-		Status:        benchmodels.BenchTaskStatusPending,
-		ExitCode:      benchExitCodeNotExited,
-		TaskFolder:    benchrepositories.BenchTaskFolder(outputDirectory, runID, task.ID),
+		SchemaVersion:  benchmodels.CurrentBenchRunSchemaVersion,
+		RunID:          runID,
+		TaskID:         task.ID,
+		Category:       task.Category,
+		Difficulty:     task.Difficulty,
+		CombinationID:  job.CombinationID,
+		Framework:      job.Framework,
+		Model:          job.Model,
+		Repetition:     job.Repetition,
+		Status:         benchmodels.BenchTaskStatusPending,
+		ExitCode:       benchExitCodeNotExited,
+		TaskFolder:     benchrepositories.BenchTaskFolder(outputDirectory, runID, job.FolderName),
+		TaskFolderName: benchTaskFolderNameForJob(task, job),
 	}
 }
 
-// runAllBenchTasks runs every task through RunBounded; each job writes only its own slot (R22).
-// A task RunBounded never started (the run was cancelled) still goes through runOneBenchTask, which sees the
-// cancelled context and records it as cancelled with its empty output files, task.json and log line (R16, R19, R20).
-// It returns the results in task order and the first save error, in task order.
-func (service *benchRunnerService) runAllBenchTasks(ctx context.Context, run *benchmodels.BenchRun, tasks []benchmodels.BenchTask, options benchmodels.BenchRunOptions, binaryPath string, ablation string) ([]benchmodels.BenchTaskRun, error) {
-	taskRuns := make([]benchmodels.BenchTaskRun, len(tasks))
-	jobs := []func(context.Context) error{}
-	for index := range tasks {
-		taskIndex := index
-		jobs = append(jobs, func(jobContext context.Context) error {
-			taskRun, saveError := service.runOneBenchTask(jobContext, run, tasks[taskIndex], options, binaryPath, ablation)
-			taskRuns[taskIndex] = taskRun
+// benchTaskFolderNameForJob keeps the folder under the run folder for combination and multi-run jobs.
+func benchTaskFolderNameForJob(task benchmodels.BenchTask, job BenchRunJob) string {
+	if job.CombinationID != "" || job.FolderName != task.ID {
+		return job.FolderName
+	}
+	return ""
+}
+
+// normalizedBenchRepetitions turns the zero value into the default of one and leaves 1 to 5 as given.
+func normalizedBenchRepetitions(repetitions int) int {
+	if repetitions < 1 {
+		return 1
+	}
+	return repetitions
+}
+
+// runAllBenchJobs runs every job, in order; with a cost limit it runs one by one so the running total decides
+// whether the next job may start. Each job writes only its own slot.
+func (service *benchRunnerService) runAllBenchJobs(ctx context.Context, run *benchmodels.BenchRun, tasks []benchmodels.BenchTask, jobs []BenchRunJob, options benchmodels.BenchRunOptions, binaryPath string, ablation string) ([]benchmodels.BenchTaskRun, error) {
+	if options.MaxCostUSD != nil {
+		return service.runAllBenchJobsWithCostLimit(ctx, run, tasks, jobs, options, binaryPath, ablation)
+	}
+	taskRuns := make([]benchmodels.BenchTaskRun, len(jobs))
+	jobErrors := make([]error, len(jobs))
+	functions := []func(context.Context) error{}
+	for index := range jobs {
+		jobIndex := index
+		functions = append(functions, func(jobContext context.Context) error {
+			taskRun, saveError := service.runOneBenchJob(jobContext, run, tasks[jobs[jobIndex].TaskIndex], jobs[jobIndex], options, binaryPath, ablation)
+			taskRuns[jobIndex] = taskRun
 			return saveError
 		})
 	}
-	jobErrors := shared.RunBounded(ctx, jobs, options.Parallelism)
-
+	jobErrors = shared.RunBounded(ctx, functions, options.Parallelism)
 	var firstSaveError error
-	for index := range tasks {
+	for index := range jobs {
 		if taskRuns[index].TaskID == "" {
-			taskRuns[index], jobErrors[index] = service.runOneBenchTask(ctx, run, tasks[index], options, binaryPath, ablation)
+			taskRuns[index], jobErrors[index] = service.runOneBenchJob(ctx, run, tasks[jobs[index].TaskIndex], jobs[index], options, binaryPath, ablation)
 		}
 		if firstSaveError == nil {
 			firstSaveError = jobErrors[index]
@@ -342,12 +374,41 @@ func (service *benchRunnerService) runAllBenchTasks(ctx context.Context, run *be
 	return taskRuns, firstSaveError
 }
 
-// runOneBenchTask runs one task in its own folder and saves its files. The error is only a save failure (R25).
-func (service *benchRunnerService) runOneBenchTask(ctx context.Context, run *benchmodels.BenchRun, task benchmodels.BenchTask, options benchmodels.BenchRunOptions, binaryPath string, ablation string) (benchmodels.BenchTaskRun, error) {
-	// 1. Plan the task's folders and its environment, and note when it started.
-	workspace := PlanBenchWorkspace(service.settings.ProjectDirectory, options.OutputDirectory, run.RunID, task.ID)
+// runAllBenchJobsWithCostLimit runs jobs one by one and stops starting new runs once the known cost plus the
+// allowance for unknown costs reaches the limit. A stopped run is not_run, never passed or failed.
+func (service *benchRunnerService) runAllBenchJobsWithCostLimit(ctx context.Context, run *benchmodels.BenchRun, tasks []benchmodels.BenchTask, jobs []BenchRunJob, options benchmodels.BenchRunOptions, binaryPath string, ablation string) ([]benchmodels.BenchTaskRun, error) {
+	taskRuns := make([]benchmodels.BenchTaskRun, 0, len(jobs))
+	var firstSaveError error
+	spentUSD := 0.0
+	for _, job := range jobs {
+		task := tasks[job.TaskIndex]
+		if ctx.Err() == nil && spentUSD >= *options.MaxCostUSD {
+			taskRun, saveError := service.recordNotRunBenchJob(ctx, run, task, job, options, benchmodels.BenchInfraReasonCostLimit, ablation)
+			taskRuns = append(taskRuns, taskRun)
+			if firstSaveError == nil {
+				firstSaveError = saveError
+			}
+			continue
+		}
+		taskRun, saveError := service.runOneBenchJob(ctx, run, task, job, options, binaryPath, ablation)
+		taskRuns = append(taskRuns, taskRun)
+		if firstSaveError == nil {
+			firstSaveError = saveError
+		}
+		spentUSD += taskRun.CostUSD
+		if taskRun.UnknownCost {
+			spentUSD += BenchUnknownCostAllowanceUSD
+		}
+	}
+	return taskRuns, firstSaveError
+}
+
+// runOneBenchJob runs one job in its own folder and saves its files. The error is only a save failure (R25).
+func (service *benchRunnerService) runOneBenchJob(ctx context.Context, run *benchmodels.BenchRun, task benchmodels.BenchTask, job BenchRunJob, options benchmodels.BenchRunOptions, binaryPath string, ablation string) (benchmodels.BenchTaskRun, error) {
+	// 1. Plan the job's folders and its environment, and note when it started.
+	workspace := PlanBenchWorkspace(service.settings.ProjectDirectory, options.OutputDirectory, run.RunID, job.FolderName)
 	environment := BuildBenchEnvironment(service.settings.BaseEnvironment, service.settings.ProjectDirectory, workspace)
-	taskRun := newPendingBenchTaskRun(run.RunID, task, options.OutputDirectory)
+	taskRun := newPendingBenchTaskRun(run.RunID, task, job, options.OutputDirectory)
 	startedAt := service.clock().UTC()
 
 	// 2. A cancelled run never starts the task; it is recorded as cancelled (R16).
@@ -356,9 +417,9 @@ func (service *benchRunnerService) runOneBenchTask(ctx context.Context, run *ben
 		return service.saveBenchTaskResult(options.OutputDirectory, taskRun, startedAt, outcome, environment, ablation)
 	}
 
-	// 3. Write persona.yaml, the workspace marker, tmp/.keep and the user's OpenRouter key; when that fails the child
-	//    never starts (R13, R21, ADR 0008).
-	if err := service.prepareBenchWorkspace(options.OutputDirectory, run.RunID, task, workspace.ForgeFolder); err != nil {
+	// 3. Write persona.yaml, the workspace marker, tmp/.keep, the user's key and the framework config; when that
+	//    fails the child never starts (R13, R21, ADR 0008).
+	if err := service.prepareBenchWorkspace(options.OutputDirectory, run.RunID, task, job, taskRun.TaskFolder, workspace.ForgeFolder); err != nil {
 		service.logger.Error("preparing a bench task folder failed", "run_id", run.RunID, "task_id", task.ID, "error", err)
 		outcome := newNotStartedBenchTaskOutcome(benchmodels.BenchTaskStatusErrorInfra, benchmodels.BenchInfraReasonWorkspaceFailed)
 		return service.saveBenchTaskResult(options.OutputDirectory, taskRun, startedAt, outcome, environment, ablation)
@@ -368,6 +429,16 @@ func (service *benchRunnerService) runOneBenchTask(ctx context.Context, run *ben
 	outcome := service.runBenchExec(ctx, task, options, binaryPath, workspace, environment, ablation)
 
 	// 5. Record the outcome, save the redacted output and task.json, and log one line (R19, R20).
+	return service.saveBenchTaskResult(options.OutputDirectory, taskRun, startedAt, outcome, environment, ablation)
+}
+
+// recordNotRunBenchJob records a job that was stopped before it started (cost limit), without starting a child.
+func (service *benchRunnerService) recordNotRunBenchJob(ctx context.Context, run *benchmodels.BenchRun, task benchmodels.BenchTask, job BenchRunJob, options benchmodels.BenchRunOptions, reason benchmodels.BenchInfraReason, ablation string) (benchmodels.BenchTaskRun, error) {
+	workspace := PlanBenchWorkspace(service.settings.ProjectDirectory, options.OutputDirectory, run.RunID, job.FolderName)
+	environment := BuildBenchEnvironment(service.settings.BaseEnvironment, service.settings.ProjectDirectory, workspace)
+	taskRun := newPendingBenchTaskRun(run.RunID, task, job, options.OutputDirectory)
+	startedAt := service.clock().UTC()
+	outcome := newNotStartedBenchTaskOutcome(benchmodels.BenchTaskStatusNotRun, reason)
 	return service.saveBenchTaskResult(options.OutputDirectory, taskRun, startedAt, outcome, environment, ablation)
 }
 
@@ -387,22 +458,41 @@ func newNotStartedBenchTaskOutcome(status benchmodels.BenchTaskStatus, reason be
 	}
 }
 
-// prepareBenchWorkspace writes persona.yaml beside the workspace, the workspace marker and tmp/.keep (R13), and
-// copies the user's OpenRouter key into the task's own forge folder.
-func (service *benchRunnerService) prepareBenchWorkspace(outputDirectory string, runID string, task benchmodels.BenchTask, taskForgeFolder string) error {
-	if err := service.benchRunRepository.SaveBenchPersona(outputDirectory, runID, task.ID, task.Persona); err != nil {
+// prepareBenchWorkspace writes persona.yaml beside the workspace, the workspace marker and tmp/.keep (R13),
+// the job's framework and model config, and copies the user's OpenRouter key into the task's own forge folder.
+func (service *benchRunnerService) prepareBenchWorkspace(outputDirectory string, runID string, task benchmodels.BenchTask, job BenchRunJob, taskFolder string, taskForgeFolder string) error {
+	if err := service.benchRunRepository.SaveBenchPersonaInFolder(outputDirectory, taskFolder, task.Persona); err != nil {
 		return err
 	}
-	if err := service.benchRunRepository.SaveBenchTaskMarkers(outputDirectory, runID, task.ID); err != nil {
+	if err := service.benchRunRepository.SaveBenchTaskMarkersInFolder(outputDirectory, taskFolder, task.ID); err != nil {
 		return err
 	}
-	return service.copySavedKeyIntoTask(taskForgeFolder)
+	if task.InputFixture != "" {
+		if err := service.benchRunRepository.SaveBenchInputFixtureInFolder(outputDirectory, taskFolder, task.InputFixture, task.InputFixtureContent); err != nil {
+			return err
+		}
+	}
+	if err := service.saveBenchTaskConfig(outputDirectory, taskFolder, task, job); err != nil {
+		return err
+	}
+	return service.copySavedKeyIntoTask(taskForgeFolder, job)
+}
+
+// saveBenchTaskConfig writes the job's framework and model config into the task's forge folder, in the new
+// top-level form and the old preferences and answers copies, so an old binary also reads it.
+func (service *benchRunnerService) saveBenchTaskConfig(outputDirectory string, taskFolder string, task benchmodels.BenchTask, job BenchRunJob) error {
+	hasAnswers := len(task.Answers) > 0
+	if job.Framework == "" && job.Model == "" && !hasAnswers {
+		return nil
+	}
+	config := BuildBenchTaskConfig(task, job)
+	return service.benchRunRepository.SaveBenchTaskConfigInFolder(outputDirectory, taskFolder, config)
 }
 
 // copySavedKeyIntoTask gives the task's forge folder a copy of the user's OpenRouter key, so a child that calls a
 // model uses the same key (ADR 0008). Without a saved key nothing is copied: a task on the scripted core needs
 // none, and a task that calls a model then fails inside with not_logged_in, which its output shows.
-func (service *benchRunnerService) copySavedKeyIntoTask(taskForgeFolder string) error {
+func (service *benchRunnerService) copySavedKeyIntoTask(taskForgeFolder string, job BenchRunJob) error {
 	apiKey, err := service.loginService.SavedOpenRouterAPIKey()
 	var notLoggedInError *sharederrors.ErrNotLoggedIn
 	if errors.As(err, &notLoggedInError) {
@@ -411,7 +501,8 @@ func (service *benchRunnerService) copySavedKeyIntoTask(taskForgeFolder string) 
 	if err != nil {
 		return err
 	}
-	credentials := sharedmodels.Credentials{SchemaVersion: sharedmodels.CredentialsSchemaVersion, OpenRouterAPIKey: apiKey}
+	credentials := sharedmodels.Credentials{SchemaVersion: sharedmodels.CredentialsSchemaVersion, OpenRouterAPIKey: apiKey,
+		Model: job.Model, Framework: job.Framework}
 	return service.openTaskCredentials(taskForgeFolder).SaveCredentials(credentials)
 }
 
@@ -437,6 +528,7 @@ func (service *benchRunnerService) runBenchExec(ctx context.Context, task benchm
 // one Info line (R19, R20); an ablated run adds the ablation to that line (S75 R07). The error is only a save failure.
 func (service *benchRunnerService) saveBenchTaskResult(outputDirectory string, taskRun benchmodels.BenchTaskRun, startedAt time.Time, outcome benchTaskOutcome, environment []string, ablation string) (benchmodels.BenchTaskRun, error) {
 	recordBenchTaskOutcome(&taskRun, outcome, startedAt, service.clock().UTC())
+	taskRun.CostUSD, taskRun.UnknownCost = benchCostFromStdout(outcome.result.Stdout)
 	saveError := service.saveBenchTaskFiles(outputDirectory, taskRun, outcome.result, environment)
 	logAttributes := []any{shared.LogKeyRunID, taskRun.RunID, "task_id", taskRun.TaskID, "status", string(taskRun.Status),
 		shared.LogKeyReason, string(taskRun.InfraReason), "exit_code", taskRun.ExitCode}
@@ -467,11 +559,11 @@ func (service *benchRunnerService) saveBenchTaskFiles(outputDirectory string, ta
 	var firstSaveError error
 	stdout := service.redactSavedKey(RedactBenchOutput(result.Stdout, environment))
 	stderr := service.redactSavedKey(RedactBenchOutput(result.Stderr, environment))
-	if err := service.benchRunRepository.SaveBenchTaskOutput(outputDirectory, taskRun.RunID, taskRun.TaskID, stdout, stderr); err != nil {
+	if err := service.benchRunRepository.SaveBenchTaskOutputInFolder(outputDirectory, taskRun.TaskFolder, stdout, stderr); err != nil {
 		outputPath := path.Join(taskRun.TaskFolder, benchrepositories.BenchStdoutFileName)
 		firstSaveError = service.keepFirstSaveError(firstSaveError, bencherrors.NewErrSavingBenchRun(outputPath, err), taskRun.RunID)
 	}
-	if err := service.benchRunRepository.SaveBenchTaskRun(outputDirectory, taskRun); err != nil {
+	if err := service.benchRunRepository.SaveBenchTaskRunInFolder(outputDirectory, taskRun.TaskFolder, taskRun); err != nil {
 		taskFilePath := path.Join(taskRun.TaskFolder, benchrepositories.BenchTaskRunFileName)
 		firstSaveError = service.keepFirstSaveError(firstSaveError, bencherrors.NewErrSavingBenchRun(taskFilePath, err), taskRun.RunID)
 	}
@@ -510,6 +602,8 @@ func finishBenchRun(run *benchmodels.BenchRun, taskRuns []benchmodels.BenchTaskR
 			run.Counts.ErrorInfra++
 		case benchmodels.BenchTaskStatusCancelled:
 			run.Counts.Cancelled++
+		case benchmodels.BenchTaskStatusNotRun:
+			run.Counts.NotRun++
 		default:
 			// Pending tasks are not counted.
 		}

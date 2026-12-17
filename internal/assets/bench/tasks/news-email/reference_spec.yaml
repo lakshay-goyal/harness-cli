@@ -1,0 +1,52 @@
+# ForgeBench reference workflow for news-email. Hidden from Forge during a bench run.
+version: 1
+id: news-email
+intent: .forge/intent.yaml
+trigger: { type: schedule, cron: "0 7 * * *", tz: Europe/London }
+schemas:
+  NewsSummary:
+    type: object
+    required: [items]
+    properties:
+      items: { type: array, items: { type: string } }
+  SendResult:
+    type: object
+    required: [message_id]
+    properties:
+      message_id: { type: string }
+secrets: [EMAIL_TOKEN]
+nodes:
+  - id: news
+    kind: action
+    uses: mcp:rss/list_items
+    effects: read
+    out: { schema: NewsSummary }
+    covers: [SC1]
+  - id: summarise
+    kind: llm
+    model: tier:fast
+    prompt: prompts/news.md@1
+    in: { news: news.out }
+    out: { schema: NewsSummary }
+    covers: [SC2]
+  - id: check_links
+    kind: check
+    in: { summarise: summarise.out }
+    rules: [only_new_items, has_links]
+  - id: send
+    kind: action
+    uses: mcp:email/send_email
+    effects: external_write
+    in: { check_links: check_links.out }
+    out: { schema: SendResult }
+    idempotency_key: "sha256(run_id)"
+    replay: unsafe
+    retry: { "on": ["429", "5xx"], max: 3, backoff: exponential }
+    timeout: 30s
+    data_egress: [api.email.com]
+    covers: [SC3]
+edges:
+  - [news, summarise]
+  - [summarise, check_links]
+  - [check_links, send]
+on_error: { notify: intent.failure_policy }
