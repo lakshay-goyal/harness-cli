@@ -54,6 +54,22 @@ type PhaseService interface {
 	ListAudit() ([]sharedmodels.AuditEntry, error)
 }
 
+// PhaseRunReporter makes sure that every phase_started event gets its phase_finished event, also when a command or a tool
+// call stops in the middle of a phase. It changes no saved phase: state.json keeps "running", so the phase can go on.
+type PhaseRunReporter interface {
+	// EndRun tells how a command or a tool call ended. A phase it started and left open is reported as cancelled or
+	// failed. A phase that waits for the user stays open.
+	EndRun(ctx context.Context, runError error)
+	// AddCandidate makes the next EndRun also end the phases of a candidate project, which keeps its own event log.
+	AddCandidate(candidate PhaseRunReporter)
+}
+
+// EventEmittingPhaseService is a PhaseService that reports its phases as events.
+type EventEmittingPhaseService interface {
+	PhaseService
+	PhaseRunReporter
+}
+
 // LoginService keeps the user's own OpenRouter API key. Forge has no shared key: every model call uses the key
 // saved here by `forge login` (ADR 0008).
 type LoginService interface {

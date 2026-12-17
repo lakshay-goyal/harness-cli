@@ -251,7 +251,7 @@ func (service *deployService) Deploy(ctx context.Context, target string) (*deplo
 		return nil, err
 	}
 	if err := service.deployer.Install(ctx, entry); err != nil {
-		return nil, service.blockDeployPhase(service.schedulerError("install", err))
+		return nil, service.blockDeployPhase(ctx, service.schedulerError("install", err))
 	}
 
 	// 7. Save the canary deployment; when that fails, take the entry out again.
@@ -725,10 +725,15 @@ func schedulerUnavailableReason(startError *exec.Error) string {
 	return startError.Err.Error()
 }
 
-// blockDeployPhase blocks phase deploy with the install failure as the reason and returns that failure.
-func (service *deployService) blockDeployPhase(installError error) error {
+// blockDeployPhase blocks (or, after Ctrl-C, cancels) phase deploy with the install failure as the reason and returns
+// that failure. The saved phase is the same for both.
+func (service *deployService) blockDeployPhase(ctx context.Context, installError error) error {
 	service.logger.Error("installing the scheduler entry failed", "error", installError)
-	if err := service.phaseService.BlockPhase(sharedmodels.PhaseDeploy, installError.Error()); err != nil {
+	stopPhase := service.phaseService.BlockPhase
+	if errors.Is(ctx.Err(), context.Canceled) {
+		stopPhase = service.phaseService.CancelPhase
+	}
+	if err := stopPhase(sharedmodels.PhaseDeploy, installError.Error()); err != nil {
 		service.logger.Error("blocking phase deploy failed", "error", err)
 	}
 	return installError

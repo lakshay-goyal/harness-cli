@@ -94,6 +94,9 @@ func (toolbox *Toolbox) Run(ctx context.Context, call types.ToolCall, prompter t
 		arguments = json.RawMessage("{}")
 	}
 	output, err := tool.handler(ctx, arguments, prompter)
+	if toolbox.dependencies.PhaseRuns != nil {
+		toolbox.dependencies.PhaseRuns.EndRun(ctx, err)
+	}
 	if err != nil {
 		toolbox.dependencies.Logger.Warn("agent tool failed", "tool", call.Name, "error", err)
 		return errorToolResult(err)

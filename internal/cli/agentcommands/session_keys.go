@@ -103,6 +103,19 @@ func (model *SessionModel) interruptTurn() {
 	}
 }
 
+// WaitForInterruptedTurn cancels a turn that still runs after the screen closed and waits until it ended, at most for
+// the limit. A tool then has the time to write how its phase ended to the event log.
+func (model *SessionModel) WaitForInterruptedTurn(limit time.Duration) {
+	if !model.Busy || model.turnEnded == nil {
+		return
+	}
+	model.interruptTurn()
+	select {
+	case <-model.turnEnded:
+	case <-time.After(limit):
+	}
+}
+
 // recallHistory puts an earlier prompt in the box.
 func (model *SessionModel) recallHistory(direction string) {
 	if len(model.History) == 0 {
@@ -155,7 +168,10 @@ func (model *SessionModel) startTurn(prompt string) tea.Cmd {
 	session := model.Session
 	prompter := NewScreenPrompter(turnContext, model.Sender)
 	observer := ScreenObserver{Sender: model.Sender}
+	turnEnded := make(chan struct{})
+	model.turnEnded = turnEnded
 	runTurn := func() tea.Msg {
+		defer close(turnEnded)
 		err := agentService.RunTurn(turnContext, session, prompt, prompter, observer)
 		return types.TurnFinishedMessage{Err: err}
 	}
