@@ -59,8 +59,13 @@ func (service *forgeIndexingPhaseService) BlockPhase(phase sharedmodels.ProjectP
 }
 
 // AddBuildCost goes straight to the inner service.
-func (service *forgeIndexingPhaseService) AddBuildCost(costUSD float64) error {
-	return service.inner.AddBuildCost(costUSD)
+func (service *forgeIndexingPhaseService) AddBuildCost(costUSD float64, isEstimate bool) error {
+	return service.inner.AddBuildCost(costUSD, isEstimate)
+}
+
+// AddUnknownCostTokens goes straight to the inner service.
+func (service *forgeIndexingPhaseService) AddUnknownCostTokens(tokens int) error {
+	return service.inner.AddUnknownCostTokens(tokens)
 }
 
 // AppendAudit goes straight to the inner service.

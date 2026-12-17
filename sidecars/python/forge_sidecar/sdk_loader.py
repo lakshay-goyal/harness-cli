@@ -94,6 +94,8 @@ def build_claude_agent_options(options: QueryOptions, sdk_module: ModuleType, ca
         "can_use_tool": callbacks.can_use_tool,
         "hooks": {"PreToolUse": [gate_hook]},
         "stderr": options.on_sdk_stderr,
+        # Only the stream events have the final tokens of each call and the cost OpenRouter names.
+        "include_partial_messages": True,
     }
     if options.system_prompt is not None:
         settings["system_prompt"] = options.system_prompt
@@ -204,6 +206,8 @@ def to_message_dict(message: object, sdk_module: ModuleType) -> dict | None:
         return {"type": "user", "content": [content_block_dict(block, sdk_module) for block in content]}
     if isinstance(message, sdk_module.ResultMessage):
         return result_message_dict(message)
+    if isinstance(message, sdk_module.StreamEvent):
+        return {"type": "stream_event", "event": message.event}
     return None
 
 
@@ -216,8 +220,8 @@ def system_message_dict(message: object) -> dict | None:
 
 
 def result_message_dict(message: object) -> dict:
-    """The fields of a ResultMessage the result mapper reads."""
-    return {
+    """The fields of a ResultMessage the result mapper reads. An older SDK has no model_usage, so then the key is absent."""
+    message_fields = {
         "type": "result",
         "subtype": message.subtype,
         "is_error": message.is_error,
@@ -228,6 +232,9 @@ def result_message_dict(message: object) -> dict:
         "result": getattr(message, "result", None),
         "structured_output": getattr(message, "structured_output", None),
     }
+    if getattr(message, "model_usage", None) is not None:
+        message_fields["model_usage"] = message.model_usage
+    return message_fields
 
 
 def content_block_dict(block: object, sdk_module: ModuleType) -> dict:

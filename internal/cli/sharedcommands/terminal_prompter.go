@@ -41,6 +41,9 @@ func NewTerminalPrompter(input io.Reader, output io.Writer) *TerminalPrompter {
 	}
 }
 
+// AsksPerson says that a person answers here: at the terminal, or with the answers they typed into the pipe.
+func (prompter *TerminalPrompter) AsksPerson() bool { return true }
+
 // Ask writes the question, reads answers until one is valid, and returns it.
 func (prompter *TerminalPrompter) Ask(question sharedmodels.Question) (sharedmodels.Answer, error) {
 	// 1. Check the question before writing or reading anything.

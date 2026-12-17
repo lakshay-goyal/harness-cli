@@ -24,6 +24,7 @@ import (
 	"harness_cli/internal/models/sharedmodels"
 	"harness_cli/internal/models/verifymodels"
 	"harness_cli/internal/repositories/deployrepositories"
+	"harness_cli/internal/repositories/designrepositories"
 	"harness_cli/internal/services/design"
 	"harness_cli/internal/testutil"
 )
@@ -39,6 +40,7 @@ func TestNewUpdateServiceWithNilDependencyReturnsMisconfigured(t *testing.T) {
 		{field: "SpecService", clear: func(dependencies *types.UpdateDependencies) { dependencies.SpecService = nil }},
 		{field: "DeploymentRepository", clear: func(dependencies *types.UpdateDependencies) { dependencies.DeploymentRepository = nil }},
 		{field: "DeployService", clear: func(dependencies *types.UpdateDependencies) { dependencies.DeployService = nil }},
+		{field: "FrameworkChangeService", clear: func(dependencies *types.UpdateDependencies) { dependencies.FrameworkChangeService = nil }},
 		{field: "VersionService", clear: func(dependencies *types.UpdateDependencies) { dependencies.VersionService = nil }},
 		{field: "VersionRepository", clear: func(dependencies *types.UpdateDependencies) { dependencies.VersionRepository = nil }},
 		{field: "SpecDiffService", clear: func(dependencies *types.UpdateDependencies) { dependencies.SpecDiffService = nil }},
@@ -2853,5 +2855,29 @@ func TestUpdateStopsWhenTheLintCannotRun(t *testing.T) {
 
 	if !errors.Is(err, kit.factory.candidateLint.err) || len(kit.core.requests) != 1 {
 		t.Errorf("expected the lint error after one model call, got %v after %d", err, len(kit.core.requests))
+	}
+}
+
+// An update keeps the live framework: the architect does not see the target and cannot change it.
+func TestUpdateKeepsTheLiveTarget(t *testing.T) {
+	kit := newUpdateTestKit(t)
+	liveSpec := updateTestLiveSpec(t)
+	liveSpec.Target = &sharedmodels.ProductTarget{Framework: "crewai", Hosting: sharedmodels.HostingThisComputer}
+	kit.replaceLiveSpec(t, liveSpec)
+	proposedSpec := updateTestCandidateSpec(t)
+	proposedSpec.Target = &sharedmodels.ProductTarget{Framework: "n8n"}
+	kit.core.replies[0].structuredOutput = updateTestProposalJSON(t, proposedSpec)
+
+	kit.runUpdateToCanary(t)
+
+	savedSpec, err := designrepositories.NewSpecRepository(kit.forgeStore).FindSpec(designmodels.DefaultSpecPath)
+	if err != nil {
+		t.Fatalf("could not load the updated spec: %v", err)
+	}
+	if savedSpec.Target == nil || savedSpec.Target.Framework != "crewai" {
+		t.Errorf("target = %+v, want crewai kept", savedSpec.Target)
+	}
+	if strings.Contains(kit.core.requests[0].Prompt, "this_computer") {
+		t.Error("the architect's prompt shows the target")
 	}
 }

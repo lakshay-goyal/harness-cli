@@ -157,7 +157,7 @@ func (service *researchFacetService) RunFacets(ctx context.Context, intent *inta
 	// 3. Load research/facets.json, or start a new one for this intent.
 	// 4. Finish an append of claims that a crash interrupted.
 	now := service.currentTime().UTC()
-	progress, err := service.loadProgressAndFinishAppend(intent.Signature.ContentHash, now)
+	progress, err := service.loadProgressAndFinishAppend(intent, now)
 	if err != nil {
 		return nil, service.logResearchFailure(err)
 	}
@@ -203,8 +203,8 @@ func (service *researchFacetService) loadSafeResearcherProfile() (types.Research
 
 // loadProgressAndFinishAppend loads research/facets.json (or starts a new one) and finishes an append of claims
 // that a crash interrupted.
-func (service *researchFacetService) loadProgressAndFinishAppend(contentHash string, now time.Time) (*researchmodels.FacetProgress, error) {
-	progress, err := service.loadOrStartFacetProgress(contentHash, now)
+func (service *researchFacetService) loadProgressAndFinishAppend(intent *intakemodels.IntentContract, now time.Time) (*researchmodels.FacetProgress, error) {
+	progress, err := service.loadOrStartFacetProgress(intent, now)
 	if err != nil {
 		return nil, err
 	}
@@ -443,6 +443,8 @@ func markFacetRunning(record *researchmodels.FacetRecord, runID string, now time
 	record.ClaimCount = 0
 	record.PlannedClaimIDs = nil
 	record.CostUSD = 0
+	record.UnknownCostTokens = 0
+	record.CostQuality = sharedmodels.CostQuality{}
 	record.FailureCode = ""
 	record.FailureReason = ""
 }
@@ -717,6 +719,8 @@ func (service *researchFacetService) recordFacetResults(progress *researchmodels
 func recordFacetRunResult(record *researchmodels.FacetRecord, result facetRunResult, finishedAt time.Time) {
 	record.SessionID = result.agentResult.SessionID
 	record.CostUSD = result.agentResult.Usage.CostUSD
+	record.UnknownCostTokens = shared.UnknownCostTokensOf(result.agentResult.Usage)
+	record.CostQuality = shared.CostQualityOf(result.agentResult.Usage)
 	if result.output != nil {
 		markFacetStaged(record, len(result.output.Claims))
 		record.FinishedAt = &finishedAt
@@ -838,14 +842,18 @@ func researchClaimNumber(identifier string) (int, bool) {
 func (service *researchFacetService) logFacetResults(progress *researchmodels.FacetProgress) {
 	totalClaims := 0
 	totalCostUSD := 0.0
+	totalQuality := sharedmodels.CostQuality{}
 	for _, record := range progress.Facets {
 		service.logger.Info("research facet",
 			"facet", record.Facet, "run_id", record.RunID, "status", record.Status,
-			"claims", record.ClaimCount, "cost_usd", record.CostUSD)
+			"claims", record.ClaimCount, "cost_usd", record.CostUSD, "unknown_cost_tokens", record.UnknownCostTokens,
+			"has_unknown_cost", record.HasUnknownCost, "cost_is_estimate", record.CostIsEstimate)
 		totalClaims += record.ClaimCount
 		totalCostUSD += record.CostUSD
+		totalQuality = shared.MergeCostQuality(totalQuality, record.CostQuality)
 	}
-	service.logger.Info("research facets finished", "facet_count", len(progress.Facets), "claims", totalClaims, "cost_usd", totalCostUSD)
+	service.logger.Info("research facets finished", "facet_count", len(progress.Facets), "claims", totalClaims, "cost_usd", totalCostUSD,
+		"has_unknown_cost", totalQuality.HasUnknownCost, "cost_is_estimate", totalQuality.CostIsEstimate)
 }
 
 // anyFacetHasStatus reports whether at least one facet has the status.

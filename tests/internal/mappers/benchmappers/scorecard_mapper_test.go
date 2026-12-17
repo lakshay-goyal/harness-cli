@@ -32,6 +32,7 @@ func scorecardMapperScoredRow() benchmodels.ScorecardTask {
 		Verified:                true,
 		OracleChecks:            scorecardMapperRate(1, 2),
 		OracleFailedCheckIDs:    []string{"O2"},
+		OracleReason:            "the simulation layer did not pass (fail)",
 		FalsePass:               true,
 		CostUSD:                 1.42,
 		WallSeconds:             90,
@@ -82,6 +83,9 @@ func TestToScorecardDTOCopiesRowsHeadlineAndCounts(t *testing.T) {
 	}
 	if !reflect.DeepEqual(scoredDTO.OracleFailedCheckIDs, []string{"O2"}) {
 		t.Errorf("expected failed ids [O2], got %v", scoredDTO.OracleFailedCheckIDs)
+	}
+	if scoredDTO.OracleReason != "the simulation layer did not pass (fail)" {
+		t.Errorf("expected the oracle reason, got %q", scoredDTO.OracleReason)
 	}
 	if scoredDTO.WallMinutes != 1.5 {
 		t.Errorf("expected 90 seconds to be 1.5 minutes, got %v", scoredDTO.WallMinutes)

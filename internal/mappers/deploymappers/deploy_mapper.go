@@ -60,12 +60,14 @@ func ToRunLogDTO(runLog *deploymodels.RunLog) deploydtos.RunLogDTO {
 	}
 	for _, span := range runLog.Spans {
 		logDTO.Spans = append(logDTO.Spans, deploydtos.SpanDTO{
-			NodeID:    span.NodeID,
-			Status:    span.Status,
-			ErrorCode: span.ErrorCode,
-			LatencyMS: span.LatencyMS,
-			CostUSD:   span.CostUSD,
-			Output:    span.Output,
+			NodeID:     span.NodeID,
+			Status:     span.Status,
+			ErrorCode:  span.ErrorCode,
+			LatencyMS:  span.LatencyMS,
+			CostUSD:    span.CostUSD,
+			CostSource: span.CostSource,
+			Tokens:     span.Tokens,
+			Output:     span.Output,
 		})
 	}
 	return logDTO
@@ -93,7 +95,12 @@ func ToApprovalListDTO(pending []deploymodels.PendingApproval) deploydtos.Approv
 func toRunRowDTOs(entries []deploymodels.RunIndexEntry) []deploydtos.RunRowDTO {
 	rows := []deploydtos.RunRowDTO{}
 	for _, entry := range entries {
+		refusedReason := ""
+		if entry.Status == deploymodels.RunStatusRefused {
+			refusedReason = entry.Reason
+		}
 		rows = append(rows, deploydtos.RunRowDTO{
+			Reason:     refusedReason,
 			RunID:      entry.RunID,
 			Status:     entry.Status,
 			Trigger:    entry.Trigger,

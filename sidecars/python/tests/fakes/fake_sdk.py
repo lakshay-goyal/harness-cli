@@ -244,3 +244,21 @@ def result_message(
         "result": result,
         "structured_output": structured_output,
     }
+
+
+def model_call_messages(message_id: str, input_tokens: int, output_tokens: int, cache_read_tokens: object = None, cost_usd: object = None) -> list[dict]:
+    """The bridge dicts of the two stream events that carry one call's usage, as OpenRouter sends them."""
+    final_usage = {
+        "input_tokens": input_tokens,
+        "output_tokens": output_tokens,
+        "cache_read_input_tokens": cache_read_tokens,
+        "cache_creation_input_tokens": None,
+    }
+    if cost_usd is not None:
+        final_usage["cost"] = cost_usd
+        final_usage["is_byok"] = False
+    first_usage = {"input_tokens": 0, "output_tokens": 0}
+    return [
+        {"type": "stream_event", "event": {"type": "message_start", "message": {"id": message_id, "usage": first_usage}}},
+        {"type": "stream_event", "event": {"type": "message_delta", "usage": final_usage}},
+    ]

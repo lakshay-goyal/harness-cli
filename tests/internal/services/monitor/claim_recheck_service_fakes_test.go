@@ -166,9 +166,15 @@ func (phase *claimRecheckFakePhaseService) BlockPhase(sharedmodels.ProjectPhase,
 	phase.forbiddenCalls = append(phase.forbiddenCalls, "BlockPhase")
 	return errors.New("claim re-check never blocks a phase")
 }
-func (phase *claimRecheckFakePhaseService) AddBuildCost(float64) error {
+func (phase *claimRecheckFakePhaseService) AddBuildCost(float64, bool) error {
 	phase.forbiddenCalls = append(phase.forbiddenCalls, "AddBuildCost")
 	return errors.New("claim re-check never adds build cost")
+}
+
+// AddUnknownCostTokens is the same for tokens without a known price.
+func (phase *claimRecheckFakePhaseService) AddUnknownCostTokens(int) error {
+	phase.forbiddenCalls = append(phase.forbiddenCalls, "AddUnknownCostTokens")
+	return errors.New("claim re-check never adds unknown cost tokens")
 }
 
 // recordEvent adds one step to the shared ordering list when there is one.

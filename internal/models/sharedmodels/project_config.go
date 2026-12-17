@@ -9,7 +9,7 @@ const CurrentProjectConfigSchemaVersion = 1
 // decision. It never holds a secret: the OpenRouter API key stays in credentials.json.
 type ProjectConfig struct {
 	SchemaVersion int               `json:"schema_version"`
-	Framework     string            `json:"framework,omitempty"`
+	Framework     string            `json:"framework,omitempty"` // the only place of the framework; fixed after the first login
 	Model         string            `json:"model,omitempty"`
 	Preferences   map[string]string `json:"preferences,omitempty"`
 	Answers       []ConfigAnswer    `json:"answers"`

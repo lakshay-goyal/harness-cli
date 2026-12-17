@@ -14,6 +14,7 @@ import (
 	"harness_cli/internal/models/intakemodels"
 	"harness_cli/internal/models/sharedmodels"
 	"harness_cli/internal/requests"
+	"harness_cli/internal/services/shared"
 	"harness_cli/internal/types"
 )
 
@@ -24,14 +25,14 @@ const LoginPrompt = "OpenRouter API key (from https://openrouter.ai/settings/key
 // ModelPromptFormat asks for the model the forge agent uses; Enter keeps the default shown in brackets.
 const ModelPromptFormat = "Model for the forge agent (any OpenRouter model id) [%s]: "
 
-// FrameworkPromptFormat asks for the framework Forge builds workflows with; Enter keeps typescript. The answer is
-// saved in .forge/config.json together with the model, so intake reads it before asking and skips the question.
+// FrameworkPromptFormat asks for the framework Forge builds workflows with; Enter keeps typescript. Only the first
+// login asks it: the answer is saved in .forge/config.json and is fixed for the project from then on.
 const FrameworkPromptFormat = "Framework Forge builds your workflows with (%s) [%s]: "
 
 // loginTakesNoArgumentsReason explains where the key goes instead.
 const loginTakesNoArgumentsReason = "forge login takes no arguments: run it and paste the key when asked, or pipe it in"
 
-// loginLineCount is how many lines `forge login` reads: the key, the model and the framework.
+// loginLineCount is how many lines `forge login` reads: the key, the model and, on the first login, the framework.
 const loginLineCount = 3
 
 // maxLoginLineBytes bounds the line read, so piping a large file in cannot use much memory.
@@ -45,13 +46,13 @@ func NewLoginCommand(loginService types.LoginService) *cobra.Command {
 		Long: "Asks for your OpenRouter API key, the model the forge agent should use and the framework Forge builds your\n" +
 			"workflows with (typescript, python, n8n, crewai, langgraph or agent-sdk), checks the key with OpenRouter, and\n" +
 			"saves the key in credentials.json and the model and framework in .forge/config.json. Forge and the workflows\n" +
-			"it builds call models with this key, and intake reads the framework from the config so it does not ask which\n" +
-			"framework or service to build with again (change it in .forge/config.json or with start_project). Press Enter\n" +
-			"at the model or framework question to keep the default.\n" +
+			"it builds call models with this key. Press Enter at the model or framework question to keep the default.\n" +
+			"The framework is fixed for this project after the first login: a later login changes only the key and the\n" +
+			"model. To change the framework, edit \"framework\" in .forge/config.json yourself.\n" +
 			"You can also pipe them in, one per line (key, model, framework): forge login < login.txt",
 		Args: refuseLoginArguments,
 		RunE: func(command *cobra.Command, arguments []string) error {
-			// 1. Read the key, the model and the framework into a request.
+			// 1. Read the key, the model and, when the project has none yet, the framework into a request.
 			lineReader := bufio.NewReader(io.LimitReader(command.InOrStdin(), loginLineCount*maxLoginLineBytes))
 			apiKey, err := askLoginLine(command.OutOrStdout(), lineReader, LoginPrompt)
 			if err != nil {
@@ -61,12 +62,13 @@ func NewLoginCommand(loginService types.LoginService) *cobra.Command {
 			if err != nil {
 				return err
 			}
-			frameworkPrompt := fmt.Sprintf(FrameworkPromptFormat, strings.Join(intakemodels.FrameworkOptions(), ", "), intakemodels.FrameworkTypeScript)
-			framework, err := askLoginLine(command.OutOrStdout(), lineReader, frameworkPrompt)
+			request := requests.LoginRequest{APIKey: apiKey, Model: model}
+			_, isFrameworkFixed := loginService.FixedFramework()
+			isSettledAtSigning := loginService.FrameworkSettledAtSigning()
+			request.Framework, err = askLoginFrameworkIfOpen(command.OutOrStdout(), lineReader, isFrameworkFixed || isSettledAtSigning)
 			if err != nil {
 				return err
 			}
-			request := requests.LoginRequest{APIKey: apiKey, Model: model, Framework: strings.ToLower(framework)}
 
 			// 2. Check the shape of the input.
 			if err := request.Validate(); err != nil {
@@ -81,11 +83,28 @@ func NewLoginCommand(loginService types.LoginService) *cobra.Command {
 
 			// 4. Map to a DTO and print.
 			loginDTO := sharedmappers.ToLoginDTO(credentials)
+			if isSettledAtSigning {
+				fmt.Fprintf(command.OutOrStdout(), "\nLogged in to %s with key %s. The forge agent uses %s. %s\n",
+					loginDTO.Provider, loginDTO.MaskedKey, loginDTO.Model, shared.FrameworkSettledAtSigningLine)
+				return nil
+			}
 			fmt.Fprintf(command.OutOrStdout(), "\nLogged in to %s with key %s. The forge agent uses %s. New workflows are built with %s.\n",
 				loginDTO.Provider, loginDTO.MaskedKey, loginDTO.Model, loginDTO.Framework)
+			if isFrameworkFixed {
+				fmt.Fprintln(command.OutOrStdout(), sharederrors.FrameworkFixedMessage(loginDTO.Framework, intakemodels.FrameworkOptions()))
+			}
 			return nil
 		},
 	}
+}
+
+// askLoginFrameworkIfOpen asks the framework question only when the project has no framework and no contract that
+// settles it at signing (D89); otherwise it asks nothing and returns "".
+func askLoginFrameworkIfOpen(output io.Writer, lineReader *bufio.Reader, isSettled bool) (string, error) {
+	if isSettled {
+		return "", nil
+	}
+	return askLoginFramework(output, lineReader)
 }
 
 // refuseLoginArguments rejects any argument without repeating it: a user who typed their key as an argument must
@@ -95,6 +114,14 @@ func refuseLoginArguments(command *cobra.Command, arguments []string) error {
 		return nil
 	}
 	return sharederrors.NewErrInvalidInput("arguments", loginTakesNoArgumentsReason)
+}
+
+// askLoginFramework says that the choice is fixed afterwards, then asks for the framework.
+func askLoginFramework(output io.Writer, lineReader *bufio.Reader) (string, error) {
+	prompt := shared.FrameworkBecomesFixedLine + "\n" +
+		fmt.Sprintf(FrameworkPromptFormat, strings.Join(intakemodels.FrameworkOptions(), ", "), intakemodels.FrameworkTypeScript)
+	framework, err := askLoginLine(output, lineReader, prompt)
+	return strings.ToLower(framework), err
 }
 
 // askLoginLine prints the prompt and reads one line, trimmed. Input that ends without a line ending still counts

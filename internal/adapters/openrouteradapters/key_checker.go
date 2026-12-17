@@ -34,13 +34,22 @@ func (e *UnexpectedStatusError) Error() string {
 	return unexpectedStatusPrefix + strconv.Itoa(e.StatusCode)
 }
 
+// UnsafeBaseURLError is returned when the key would leave this computer without https.
+type UnsafeBaseURLError struct {
+	BaseURL string
+}
+
+func (e *UnsafeBaseURLError) Error() string {
+	return "refusing to send the API key to " + e.BaseURL + " (https, or http on this computer only)"
+}
+
 type keyChecker struct {
 	apiBaseURL string
 	httpClient *http.Client
 }
 
-// NewKeyChecker builds a checker that calls apiBaseURL + "/v1/key". Production passes APIBaseURL; tests pass
-// the address of a local test server. Redirects are not followed, so the key is never sent anywhere else.
+// NewKeyChecker builds a checker that calls apiBaseURL + "/v1/key". Production passes the address of the agent
+// settings (OpenRouter, or FORGE_AGENT_API_BASE_URL); tests pass the address of a local test server. Redirects are not followed, so the key is never sent anywhere else.
 func NewKeyChecker(apiBaseURL string) types.KeyChecker {
 	return &keyChecker{
 		apiBaseURL: apiBaseURL,
@@ -51,8 +60,12 @@ func NewKeyChecker(apiBaseURL string) types.KeyChecker {
 	}
 }
 
-// CheckKey sends GET /v1/key with the key as a bearer token and reads only the status.
+// CheckKey sends GET /v1/key with the key as a bearer token and reads only the status. Like the chat client it
+// refuses an address that is neither https nor this computer.
 func (checker *keyChecker) CheckKey(ctx context.Context, apiKey string) (types.KeyCheckResult, error) {
+	if !isSafeChatBaseURL(checker.apiBaseURL) {
+		return types.KeyCheckResult{}, &UnsafeBaseURLError{BaseURL: checker.apiBaseURL}
+	}
 	request, err := http.NewRequestWithContext(ctx, http.MethodGet, checker.apiBaseURL+keyCheckPath, http.NoBody)
 	if err != nil {
 		return types.KeyCheckResult{}, err

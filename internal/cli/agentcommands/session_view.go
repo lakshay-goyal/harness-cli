@@ -6,6 +6,8 @@ import (
 	"time"
 
 	"github.com/charmbracelet/lipgloss"
+
+	"harness_cli/internal/mappers/sharedmappers"
 )
 
 // View draws the live area under the scrollback: what is streaming now, the spinner, and the prompt box (or the
@@ -92,15 +94,12 @@ func (model *SessionModel) footerView() string {
 	if model.FooterNotice != "" {
 		left = "  " + model.FooterNotice
 	}
-	right := fmt.Sprintf("%s · ● %s · %s  ", model.Session.Model, effortLabel(model.Session.ReasoningEffort), formatCost(model.Usage.CostUSD))
+	costText := sharedmappers.CostText(sharedmappers.CostParts{
+		KnownUSD: model.Usage.CostUSD, UnknownTokens: model.Usage.UnknownCostTokens, HasUnknown: model.Usage.HasUnknownCost})
+	right := fmt.Sprintf("%s · ● %s · %s  ", model.Session.Model, effortLabel(model.Session.ReasoningEffort), costText)
 	gap := safeWidth(model.width) - lipgloss.Width(left) - lipgloss.Width(right)
 	if gap < 1 {
 		return model.styles.faint.Render(left)
 	}
 	return model.styles.faint.Render(left) + strings.Repeat(" ", gap) + model.styles.dim.Render(right)
-}
-
-// formatCost writes a cost in dollars.
-func formatCost(costUSD float64) string {
-	return fmt.Sprintf("$%.2f", costUSD)
 }

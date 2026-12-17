@@ -3,6 +3,7 @@ package commands
 import (
 	"fmt"
 
+	"harness_cli/internal/mappers/sharedmappers"
 	"harness_cli/internal/types"
 )
 
@@ -22,12 +23,8 @@ func newCostCommand() Command {
 // UsageSummary describes what the session used.
 func UsageSummary(modelID string, usage types.SessionUsage) string {
 	return "Model " + modelID + " · ↑ " + CompactNumber(usage.PromptTokens) + " tokens in · ↓ " +
-		CompactNumber(usage.CompletionTokens) + " tokens out · " + formatCost(usage.CostUSD)
-}
-
-// formatCost writes a cost in dollars.
-func formatCost(costUSD float64) string {
-	return fmt.Sprintf("$%.2f", costUSD)
+		CompactNumber(usage.CompletionTokens) + " tokens out · " + sharedmappers.CostText(sharedmappers.CostParts{
+		KnownUSD: usage.CostUSD, UnknownTokens: usage.UnknownCostTokens, HasUnknown: usage.HasUnknownCost})
 }
 
 // CompactNumber writes 1234 as 1.2k.

@@ -3,6 +3,7 @@ package sharedrepositories_test
 import (
 	"errors"
 	"io/fs"
+	"reflect"
 	"strings"
 	"testing"
 	"time"
@@ -47,7 +48,7 @@ func TestSessionRepositorySavesAndFindsARecord(t *testing.T) {
 		t.Errorf("expected pretty JSON starting with schema_version, got %s", storedData)
 	}
 	if foundRecord.SessionID != savedRecord.SessionID || foundRecord.RunID != savedRecord.RunID || foundRecord.RunCount != 1 ||
-		foundRecord.LastReportedCostUSD != 0.0315 || foundRecord.Usage != savedRecord.Usage || !foundRecord.CreatedAt.Equal(savedAt) {
+		foundRecord.LastReportedCostUSD != 0.0315 || !reflect.DeepEqual(foundRecord.Usage, savedRecord.Usage) || !foundRecord.CreatedAt.Equal(savedAt) {
 		t.Errorf("expected %+v, got %+v", savedRecord, foundRecord)
 	}
 	if !errors.Is(missingError, fs.ErrNotExist) {

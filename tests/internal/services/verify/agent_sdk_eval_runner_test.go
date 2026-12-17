@@ -12,6 +12,7 @@ import (
 	"testing"
 	"time"
 
+	"harness_cli/internal/services/shared"
 	verify "harness_cli/internal/services/verify"
 	"harness_cli/internal/types"
 
@@ -211,6 +212,7 @@ func agentEvalDefaultDependencies(t *testing.T, script agentEvalScript) (types.A
 		FixturesDirectory:   filepath.Join(root, "fixtures"),
 		SDKModulesDirectory: filepath.Join(root, "node_modules"),
 		LoginService:        testutil.LoggedInLoginService(),
+		RunCostService:      shared.NewRunCostService(agentEvalPrices()),
 	}, nodeRunner, eventStore
 }
 
@@ -297,6 +299,7 @@ func TestNewAgentSDKEvalRunnerRejectsMissingDependencies(t *testing.T) {
 		{name: "blank fixtures", change: func(d *types.AgentSDKEvalRunnerDependencies) { d.FixturesDirectory = "  " }, dependency: "FixturesDirectory"},
 		{name: "relative modules", change: func(d *types.AgentSDKEvalRunnerDependencies) { d.SDKModulesDirectory = "node_modules" }, dependency: "SDKModulesDirectory"},
 		{name: "no login service", change: func(d *types.AgentSDKEvalRunnerDependencies) { d.LoginService = nil }, dependency: "LoginService"},
+		{name: "no run cost service", change: func(d *types.AgentSDKEvalRunnerDependencies) { d.RunCostService = nil }, dependency: "RunCostService"},
 		{name: "two missing: the earlier field is named", change: func(d *types.AgentSDKEvalRunnerDependencies) {
 			d.SandboxDirectory = ""
 			d.NodeRunner = nil
@@ -888,5 +891,58 @@ func TestRunAgentEvalNeverReadsJudgeFiles(t *testing.T) {
 				t.Errorf("expected no judge field, got %s", dependenciesType.Field(fieldIndex).Name)
 			}
 		}
+	}
+}
+
+// agentEvalPrices knows one model: $1 per million input tokens and $2 per million output tokens.
+func agentEvalPrices() testutil.FakeModelPrices {
+	return testutil.FakeModelPrices{"cheap/model": {Model: "cheap/model", InputPerMillionUSD: 1, OutputPerMillionUSD: 2, Source: types.CostSourceOpenRouterListPrice}}
+}
+
+// D40: Forge prices the tokens an Agent SDK product saved, and never copies the SDK's own dollars into the event log.
+func TestRunAgentEvalPricesTheRunFinishedEvent(t *testing.T) {
+	testCases := []struct {
+		name           string
+		usage          types.Usage
+		expectedUSD    float64
+		expectedSource string
+	}{
+		{name: "a model with a price", expectedUSD: 0.04, expectedSource: types.CostSourceOpenRouterListPrice,
+			usage: types.Usage{Model: "cheap/model", InputTokens: 20000, OutputTokens: 10000, CostSource: types.CostSourceUnknown,
+				SessionModels: []types.SessionModelUsage{{Model: "cheap/model", InputTokens: 20000, OutputTokens: 10000}}}},
+		{name: "a product of an older Forge with the SDK's dollars and no model", expectedSource: types.CostSourceUnknown,
+			usage: types.Usage{InputTokens: 20000, OutputTokens: 10000, CostUSD: 0.75}},
+	}
+	for _, testCase := range testCases {
+		t.Run(testCase.name, func(t *testing.T) {
+			events := agentEvalDefaultEvents()
+			events[len(events)-1] = agentEvalMakeEvent(eventadapters.EventTypeRunFinished, 5,
+				types.RunFinishedData{ProfileName: "agent-sdk:triage", SessionID: "s1", StopReason: "completed", NumTurns: 2, Usage: testCase.usage})
+			environment := newAgentEvalEnvironment(t, agentEvalScript{events: events})
+
+			if err := environment.run(context.Background(), agentEvalTriageNode()); err != nil {
+				t.Fatalf("expected the eval run to be recorded, got %v", err)
+			}
+
+			runFinished := types.RunFinishedData{}
+			for _, event := range environment.appendedEvents(t) {
+				if event.Type != eventadapters.EventTypeRunFinished {
+					continue
+				}
+				if err := json.Unmarshal(event.Data, &runFinished); err != nil {
+					t.Fatalf("expected a run_finished payload, got %v", err)
+				}
+			}
+			difference := runFinished.Usage.CostUSD - testCase.expectedUSD
+			if difference > 1e-9 || difference < -1e-9 || runFinished.Usage.CostSource != testCase.expectedSource {
+				t.Errorf("expected %v from %s, got %+v", testCase.expectedUSD, testCase.expectedSource, runFinished.Usage)
+			}
+			if isKnown := runFinished.RunCostUSD != nil; isKnown != (testCase.expectedSource != types.CostSourceUnknown) {
+				t.Errorf("expected run_cost_usd only for a known cost, got %v", runFinished.RunCostUSD)
+			}
+			if runFinished.SessionID != "s1" || runFinished.NumTurns != 2 {
+				t.Errorf("expected the other fields unchanged, got %+v", runFinished)
+			}
+		})
 	}
 }

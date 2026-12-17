@@ -34,11 +34,13 @@ class GateRequestFailed(Exception):
 
 @dataclass
 class RunHandle:
-    """One running agent.run: its task, why it was stopped ("" while it runs normally) and how to deny its gate asks."""
+    """One running agent.run: its task, why it was stopped ("" while it runs normally), how to deny its gate asks and
+    how to read the usage counted so far (None before the first call to the model)."""
 
     task: asyncio.Task | None = None
     abort_reason: str = ""
     deny_pending_gate_asks: Callable[[str], None] | None = None
+    usage_so_far: Callable[[], dict | None] | None = None
 
 
 @dataclass

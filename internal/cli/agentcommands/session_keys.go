@@ -8,10 +8,12 @@ import (
 	"github.com/charmbracelet/bubbles/textinput"
 	tea "github.com/charmbracelet/bubbletea"
 
+	"harness_cli/internal/apperrors/sharederrors"
 	"harness_cli/internal/commands"
 	"harness_cli/internal/models/intakemodels"
 	"harness_cli/internal/models/sharedmodels"
 	"harness_cli/internal/requests"
+	"harness_cli/internal/services/shared"
 	"harness_cli/internal/types"
 )
 
@@ -282,8 +284,8 @@ func (model *SessionModel) openLoginModelInput(apiKey string) {
 	model.LoginInput = &modelInput
 }
 
-// openLoginFrameworkInput shows the third login box: the framework Forge builds workflows with, filled with the
-// saved one so Enter keeps it. The answer is saved in .forge/config.json and reused by intake without asking.
+// openLoginFrameworkInput shows the third login box of a project's first login: the framework Forge builds workflows
+// with, filled with the default. The answer is saved in .forge/config.json and is fixed from then on.
 func (model *SessionModel) openLoginFrameworkInput(modelID string) {
 	frameworkInput := textinput.New()
 	frameworkInput.Prompt = "Framework: "
@@ -291,13 +293,14 @@ func (model *SessionModel) openLoginFrameworkInput(modelID string) {
 	frameworkInput.SetValue(model.Dependencies.LoginService.SavedFramework())
 	frameworkInput.CursorEnd()
 	frameworkInput.Focus()
+	model.Print(renderNotice(model.styles, shared.FrameworkBecomesFixedLine))
 	model.LoginStep = loginStepFramework
 	model.LoginModel = modelID
 	model.LoginInput = &frameworkInput
 }
 
 // handleLoginKey types into the login box. Enter on the key asks for the model, Enter on the model asks for the
-// framework, and Enter on the framework checks the key and saves all three. Esc cancels any step.
+// framework when the project has none yet, and the last Enter checks the key and saves. Esc cancels any step.
 func (model *SessionModel) handleLoginKey(key tea.KeyMsg) tea.Cmd {
 	switch key.String() {
 	case "esc", "ctrl+c":
@@ -312,20 +315,27 @@ func (model *SessionModel) handleLoginKey(key tea.KeyMsg) tea.Cmd {
 	return nextCommand
 }
 
-// advanceLogin takes the typed value of the current step and opens the next box, or saves after the last one.
+// advanceLogin takes the typed value of the current step and opens the next box, or saves after the last one. The
+// model is the last step when the project's framework is already fixed.
 func (model *SessionModel) advanceLogin(typedValue string) tea.Cmd {
 	if model.LoginStep == LoginStepKey {
 		model.openLoginModelInput(typedValue)
 		return nil
 	}
-	if model.LoginStep == loginStepModel {
-		model.openLoginFrameworkInput(typedValue)
-		return nil
+	if model.LoginStep == loginStepFramework {
+		return model.finishLoginInput(model.LoginKey, model.LoginModel, strings.ToLower(typedValue))
 	}
-	apiKey := model.LoginKey
-	modelID := model.LoginModel
+	if _, isFrameworkFixed := model.Dependencies.LoginService.FixedFramework(); isFrameworkFixed || model.Dependencies.LoginService.FrameworkSettledAtSigning() {
+		return model.finishLoginInput(model.LoginKey, typedValue, "")
+	}
+	model.openLoginFrameworkInput(typedValue)
+	return nil
+}
+
+// finishLoginInput closes the login box and saves what was typed.
+func (model *SessionModel) finishLoginInput(apiKey string, modelID string, framework string) tea.Cmd {
 	model.closeLoginInput()
-	return model.saveLogin(apiKey, modelID, strings.ToLower(typedValue))
+	return model.saveLogin(apiKey, modelID, framework)
 }
 
 // closeLoginInput hides the login box and forgets the typed key and model.
@@ -346,11 +356,13 @@ func (model *SessionModel) saveLogin(apiKey string, modelID string, framework st
 	}
 	model.Print(renderNotice(model.styles, "Checking the key with OpenRouter…"))
 	loginService := model.Dependencies.LoginService
+	_, wasFrameworkFixed := loginService.FixedFramework()
 	turnContext, cancel := model.Dependencies.NewTurnContext()
 	return func() tea.Msg {
 		defer cancel()
 		credentials, err := loginService.Login(turnContext, request)
-		return types.LoginFinishedMessage{MaskedKey: maskAPIKey(apiKey), Model: credentials.Model, Framework: credentials.Framework, Err: err}
+		return types.LoginFinishedMessage{MaskedKey: maskAPIKey(apiKey), Model: credentials.Model, Framework: credentials.Framework,
+			WasFrameworkFixed: wasFrameworkFixed, Err: err}
 	}
 }
 
@@ -372,8 +384,16 @@ func (model *SessionModel) handleLoginFinished(message types.LoginFinishedMessag
 	if message.Model != "" {
 		loggedInModel = message.Model
 	}
+	frameworkText := " · framework " + SanitizeScreenText(message.Framework)
+	if message.Framework == "" {
+		frameworkText = " · " + shared.FrameworkSettledAtSigningLine
+	}
 	model.Print(model.styles.bulletDone.Render(glyphBullet) + " Logged in to OpenRouter with key " + message.MaskedKey +
-		" · model " + SanitizeScreenText(loggedInModel) + " · framework " + SanitizeScreenText(message.Framework))
+		" · model " + SanitizeScreenText(loggedInModel) + frameworkText)
+	if message.WasFrameworkFixed {
+		fixedFramework, _ := model.Dependencies.LoginService.FixedFramework()
+		model.Print(renderNotice(model.styles, sharederrors.FrameworkFixedMessage(fixedFramework, intakemodels.FrameworkOptions())))
+	}
 	return nil
 }
 

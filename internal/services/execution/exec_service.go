@@ -284,6 +284,8 @@ func (service *execService) fillExecResult(result types.ExecResult, pipelineResu
 	result.Status = execStatusOf(pipelineResult)
 	result.LastPhase = string(pipelineResult.LastPhase)
 	result.TotalCostUSD = pipelineResult.TotalCostUSD
+	result.TotalUnknownCostTokens = pipelineResult.TotalUnknownCostTokens
+	result.CostQuality = pipelineResult.CostQuality
 	result.Phases = service.readPhaseStatuses()
 	result.QuestionsAsked = prompter.QuestionsAsked
 	result.AnswersFromDefaults = prompter.AnswersFromDefaults

@@ -31,21 +31,25 @@ const (
 
 // VerifyReport is one saved run of `forge verify` (PRD §10.6).
 type VerifyReport struct {
-	SchemaVersion   int                    `json:"schema_version"`
-	Workflow        string                 `json:"workflow"`
-	SpecHash        string                 `json:"spec_hash"`
-	Verdict         string                 `json:"verdict"`
-	MandatoryLayers []string               `json:"mandatory_layers,omitempty"`
-	Layers          map[string]LayerResult `json:"layers"`
-	Cost            ReportCost             `json:"cost"`
-	CreatedAt       time.Time              `json:"created_at"`
-	JudgeFellBack   bool                   `json:"judge_fell_back"`
+	SchemaVersion   int                         `json:"schema_version"`
+	Workflow        string                      `json:"workflow"`
+	SpecHash        string                      `json:"spec_hash"`
+	Target          *sharedmodels.ProductTarget `json:"target,omitempty"` // copied from the signed intent
+	Verdict         string                      `json:"verdict"`
+	MandatoryLayers []string                    `json:"mandatory_layers,omitempty"`
+	Layers          map[string]LayerResult      `json:"layers"`
+	Cost            ReportCost                  `json:"cost"`
+	CreatedAt       time.Time                   `json:"created_at"`
+	JudgeFellBack   bool                        `json:"judge_fell_back"`
 }
 
 // ReportCost is what the build cost and what one month of runs is expected to cost, in US dollars.
 type ReportCost struct {
-	BuildUSD             float64 `json:"build_usd"`
-	ProjectedRunUSDMonth float64 `json:"projected_run_usd_month"`
+	BuildUSD                 float64 `json:"build_usd"`                           // the known costs only
+	BuildUnknownCostTokens   int     `json:"build_unknown_cost_tokens,omitempty"` // tokens without a known price
+	sharedmodels.CostQuality         // of BuildUSD
+	LegacyBuildUSD           float64 `json:"legacy_build_usd,omitempty"` // recorded by an older Forge; not in BuildUSD
+	ProjectedRunUSDMonth     float64 `json:"projected_run_usd_month"`
 }
 
 // LayerResult is the result of one ladder layer. Only the fields the layer uses are set.
@@ -81,6 +85,7 @@ type EdgeResult struct {
 // SimulationResult is the L3 summary of one simulation run. Ledger values are text.
 type SimulationResult struct {
 	RunID    string                      `json:"run_id,omitempty"`
+	Target   *sharedmodels.ProductTarget `json:"target,omitempty"` // copied from the simulation run
 	Window   string                      `json:"sim_window"`
 	Ledger   map[string]string           `json:"ledger,omitempty"`
 	Failures []sharedmodels.CheckFailure `json:"failures,omitempty"`

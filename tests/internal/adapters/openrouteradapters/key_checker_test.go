@@ -5,6 +5,7 @@ import (
 	"errors"
 	"net/http"
 	"net/http/httptest"
+	"strings"
 	"testing"
 
 	openrouteradapters "harness_cli/internal/adapters/openrouteradapters"
@@ -132,5 +133,17 @@ func TestCheckKeyDoesNotFollowARedirect(t *testing.T) {
 	}
 	if targetCalls != 0 {
 		t.Errorf("expected the redirect target never to be called, got %d calls", targetCalls)
+	}
+}
+
+// FORGE_AGENT_API_BASE_URL can name any server, so the key only leaves this computer over https.
+func TestCheckKeyRefusesPlainHTTPToAnotherComputer(t *testing.T) {
+	checker := openrouteradapters.NewKeyChecker("http://openrouter.example.com/api")
+
+	_, err := checker.CheckKey(context.Background(), testKey)
+
+	var unsafeError *openrouteradapters.UnsafeBaseURLError
+	if !errors.As(err, &unsafeError) || strings.Contains(err.Error(), testKey) {
+		t.Errorf("err = %v, want UnsafeBaseURLError without the key", err)
 	}
 }

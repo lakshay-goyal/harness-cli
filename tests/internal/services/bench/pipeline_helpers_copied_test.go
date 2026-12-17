@@ -141,6 +141,8 @@ func (fixture *pipelineTestFixture) dependencies() types.PipelineDependencies {
 		Logger:               slog.New(slog.NewTextHandler(fixture.logOutput, nil)),
 		Clock:                testutil.FixedClock(),
 		RandomSource:         fixture.randomSource,
+		// A fake that agrees: the check service is never nil.
+		FrameworkChangeService: &testutil.FakeFrameworkChangeService{SignFramework: "typescript"},
 	}
 }
 
@@ -199,7 +201,7 @@ func (fixture *pipelineTestFixture) addCost(costUSD float64) {
 	if costUSD == 0 {
 		return
 	}
-	if err := fixture.realPhaseService.AddBuildCost(costUSD); err != nil {
+	if err := fixture.realPhaseService.AddBuildCost(costUSD, false); err != nil {
 		fixture.t.Fatalf("could not add the build cost: %v", err)
 	}
 }
@@ -340,9 +342,15 @@ func (service *pipelineRecordingPhaseService) BlockPhase(phase sharedmodels.Proj
 }
 
 // AddBuildCost records the call; the pipeline keeps no cost bookkeeping of its own (D07).
-func (service *pipelineRecordingPhaseService) AddBuildCost(costUSD float64) error {
+func (service *pipelineRecordingPhaseService) AddBuildCost(costUSD float64, isEstimate bool) error {
 	service.fixture.record("AddBuildCost")
-	return service.fixture.realPhaseService.AddBuildCost(costUSD)
+	return service.fixture.realPhaseService.AddBuildCost(costUSD, isEstimate)
+}
+
+// AddUnknownCostTokens is the same for tokens without a known price.
+func (service *pipelineRecordingPhaseService) AddUnknownCostTokens(tokens int) error {
+	service.fixture.record("AddUnknownCostTokens")
+	return service.fixture.realPhaseService.AddUnknownCostTokens(tokens)
 }
 
 // AppendAudit passes through to the real service.
