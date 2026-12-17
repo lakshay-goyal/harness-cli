@@ -1389,7 +1389,10 @@ func (service *deployService) runNodeWithAutoApproval(ctx context.Context, deplo
 // runNodeOnce runs `node src/main.ts --run-once --run-id <id>`, saves its redacted output and reads its result.
 func (service *deployService) runNodeOnce(ctx context.Context, run liveRun, trigger string, deployment *deploymodels.Deployment) (liveRunResult, error) {
 	attemptStartedAt := service.currentTime()
-	runner, request := service.liveRunProgram(deployment, run)
+	runner, request, err := service.liveRunProgram(deployment, run)
+	if err != nil {
+		return liveRunResult{status: deploymodels.RunStatusFailed}, err
+	}
 	nodeResult, err := runner.Run(ctx, request)
 	if err != nil {
 		return liveRunStartFailure(ctx, deployment, err)
@@ -1401,11 +1404,11 @@ func (service *deployService) runNodeOnce(ctx context.Context, run liveRun, trig
 	return result, nil
 }
 
-// liveRunProgram picks what one live run starts (D1671): `python3 main.py --run-once --run-id <id>` in
-// exports/<framework> for python, crewai and langgraph; `node src/main.ts --run-once --run-id <id>` in
-// exports/agent-sdk for the Agent SDK; and the verified TypeScript project for typescript and n8n (an n8n export
-// runs inside n8n, not under Forge's scheduler). A Python export starts the python that was checked before the run.
-func (service *deployService) liveRunProgram(deployment *deploymodels.Deployment, run liveRun) (types.NodeRunner, types.NodeRunRequest) {
+// liveRunProgram picks what one live run starts through productProgram: `node src/main.ts --run-once --run-id <id>`
+// for Node products and `<environment>/python main.py --run-once --run-id <id>` for Python products. n8n has an
+// explicit legacy branch until slice 19 makes it run inside n8n; an unknown framework returns its typed error and
+// never falls back to the TypeScript project.
+func (service *deployService) liveRunProgram(deployment *deploymodels.Deployment, run liveRun) (types.NodeRunner, types.NodeRunRequest, error) {
 	framework := deployment.Framework
 	runID := run.runID
 	request := types.NodeRunRequest{
@@ -1413,16 +1416,15 @@ func (service *deployService) liveRunProgram(deployment *deploymodels.Deployment
 		Timeout:     service.settings.RunTimeout,
 	}
 	if framework == intakemodels.FrameworkN8n {
-		// Slice 19 makes an n8n deployment run inside n8n; until then today's verified project runs.
+		// Legacy until slice 19: the n8n export itself runs inside n8n, so today's verified TypeScript project runs.
+		service.logger.Warn("n8n live runs use the legacy TypeScript project until slice 19", "run_id", runID)
 		request.Directory = service.settings.ProjectDirectory
 		request.Arguments = append(append([]string{}, liveRunNodeArguments...), runID)
-		return service.nodeRunner, request
+		return service.nodeRunner, request, nil
 	}
 	program, err := shared.ProductProgramFor(&sharedmodels.ProductTarget{Framework: framework})
 	if err != nil {
-		request.Directory = service.settings.ProjectDirectory
-		request.Arguments = append(append([]string{}, liveRunNodeArguments...), runID)
-		return service.nodeRunner, request
+		return nil, types.NodeRunRequest{}, err
 	}
 	request.Directory = program.DirectoryIn(service.settings.ProjectDirectory)
 	request.Arguments = program.RunArguments(runID)
@@ -1430,9 +1432,9 @@ func (service *deployService) liveRunProgram(deployment *deploymodels.Deployment
 		request.Program = run.pythonPath
 		request.Environment = withProjectDirectory(compiletarget.WithoutForeignPythonVariables(request.Environment), service.settings.ProjectDirectory)
 		request.Environment = compiletarget.WithCrewAIStorage(request.Environment, filepath.Join(service.settings.ProjectDirectory, filepath.FromSlash(compiletarget.CrewAIStorageDirectory)))
-		return service.pythonRunner, request
+		return service.pythonRunner, request, nil
 	}
-	return service.nodeRunner, request
+	return service.nodeRunner, request, nil
 }
 
 // withProjectDirectory sets FORGE_PROJECT_DIR to the Forge project folder, so a Python export finds the project's

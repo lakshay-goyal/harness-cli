@@ -58,15 +58,21 @@ func (strategy *pythonBuildStrategy) Build(ctx context.Context, publicRun *types
 	}
 	run.specHash = compileResult.SpecHash
 	result := newBuildResult(run, compileResult)
-	// 3. The whole-workflow sample-data run joins here in slice 18 (preflight). Today the compile load check runs.
 	if err := service.writePythonSharedCases(run, framework); err != nil {
+		return result, err
+	}
+	// 3. Run the whole workflow once with sample data before the builder writes any body (S06 part 3).
+	if err := service.runWholeWorkflowSample(ctx, run, framework, "preflight", true); err != nil {
 		return result, err
 	}
 	// 4. The builder writes every remaining part directly in Python, and each part is tested at once.
 	if err := service.buildEveryPythonNode(ctx, run, &result, framework); err != nil {
 		return result, err
 	}
-	// 5. Compile again, so the load check runs with the bodies the builder wrote.
+	// 5. Run the whole workflow again with the real parts in place, then compile again for the load check.
+	if err := service.runWholeWorkflowSample(ctx, run, framework, "after-build", false); err != nil {
+		return result, err
+	}
 	compileResult, err = service.compileService.Compile(ctx, framework, buildCompileDefaultFolder)
 	if err != nil {
 		return result, buildCancelledWhenContextEnded(ctx, err)
