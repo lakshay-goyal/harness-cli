@@ -191,6 +191,39 @@ func TestAgentSDKStrategyBuildsDirectlyIntoTheExport(t *testing.T) {
 	}
 }
 
+// Slice 22 re-review F1: a fresh compile marks BuiltNotRun because node_modules is absent, then the recorded-yes
+// install makes the environment ready; after-<node> whole-workflow samples must still run.
+func TestAgentSDKFreshCompileAfterReadyInstallRunsAfterNodeSamples(t *testing.T) {
+	fixture := newBuildServiceFixture(t, buildServiceXPostingSpec())
+	fixture.intentService.intent.Target = &sharedmodels.ProductTarget{Framework: "agent-sdk", Hosting: sharedmodels.HostingThisComputer}
+	fixture.environmentService = &testutil.FakeProductEnvironmentService{
+		Checked:  types.ProductEnvironment{Status: types.ProductEnvironmentReady},
+		Prepared: types.ProductEnvironment{Status: types.ProductEnvironmentReady},
+	}
+	fixture.compileService.builtNotRunByCall = map[int]bool{1: true}
+	stages := map[string]bool{}
+	fixture.nodeRunner.onRun = func(request types.NodeRunRequest) {
+		if len(request.Arguments) == 0 {
+			return
+		}
+		path := request.Arguments[len(request.Arguments)-1]
+		for _, part := range strings.Split(path, "case-") {
+			if strings.HasSuffix(part, ".json") {
+				stages[strings.TrimSuffix(part, ".json")] = true
+			}
+		}
+	}
+
+	if _, err := directBuildRun(fixture, directBuildDependencies(fixture, nil, nil)); err != nil {
+		t.Fatalf("agent-sdk direct build after ready install: %v", err)
+	}
+	for _, stage := range []string{"preflight", "after-next_post", "after-draft", "after-guard", "after-approve", "after-publish", "after-record"} {
+		if !stages[stage] {
+			t.Errorf("expected sample run %s after ready install, got %v", stage, stages)
+		}
+	}
+}
+
 // T1: the real Agent SDK package runs in proof; without the package the proof mode prints not done, never passed.
 func TestAgentSDKProofModeWithoutThePackageIsNotDone(t *testing.T) {
 	nodeCommand := typeScriptNodeCommandOrSkip(t)
