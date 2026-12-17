@@ -33,10 +33,12 @@ func TestRunFacetsKeepsTheCostMarksInTheRecordAndTheLog(t *testing.T) {
 		t.Errorf("expected no mark for an exact cost, got %+v", record.CostQuality)
 	}
 	for _, line := range researchFacetLogLines(t, fixture.logBuffer) {
-		if line["facet"] == unknownFacet && line["has_unknown_cost"] != true {
+		hasUnknownCost, _ := line["has_unknown_cost"].(bool)
+		costIsEstimate, _ := line["cost_is_estimate"].(bool)
+		if line["facet"] == unknownFacet && !hasUnknownCost {
 			t.Errorf("expected has_unknown_cost in the log line of %s, got %v", unknownFacet, line)
 		}
-		if line["facet"] == estimateFacet && line["cost_is_estimate"] != true {
+		if line["facet"] == estimateFacet && !costIsEstimate {
 			t.Errorf("expected cost_is_estimate in the log line of %s, got %v", estimateFacet, line)
 		}
 	}
