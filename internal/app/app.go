@@ -33,6 +33,7 @@ import (
 	"harness_cli/internal/logger"
 	"harness_cli/internal/models/benchmodels"
 	"harness_cli/internal/models/deploymodels"
+	"harness_cli/internal/models/designmodels"
 	"harness_cli/internal/models/intakemodels"
 	"harness_cli/internal/models/monitormodels"
 	"harness_cli/internal/models/sharedmodels"
@@ -601,16 +602,55 @@ func (application *App) eventRunID() string {
 	return application.EventRunID
 }
 
-// addFrameworkCheck makes every stage start compare the framework in config.json with the signed contract. It runs
-// before the stage services are built, so they all read the checked PhaseService.
+// addFrameworkCheck makes every stage compare config.json, the files of the stage and the product itself with the signed
+// contract, at its start and its end. It runs before the stage services are built, so they all read the checked
+// PhaseService.
 func addFrameworkCheck(application *App, builtRepositories RepositorySet) {
-	application.FrameworkChangeService = intake.NewFrameworkChangeService(types.IntakeDependencies{
+	evidenceSource := compiletarget.NewFrameworkEvidenceSource(newFrameworkEvidenceDependencies(application, builtRepositories))
+	application.FrameworkChangeService = intake.NewFrameworkChangeServiceWithEvidence(types.IntakeDependencies{
 		PhaseService: application.PhaseService, IntentService: application.IntentService,
 		IntentRepository: builtRepositories.intentRepository, EventSink: application.EventLogService,
 		Config: application.ConfigService, SpecRepository: builtRepositories.specRepository,
-	}, application.Logger, application.CurrentTime)
+		EventRepository: builtRepositories.eventRepository,
+	}, application.Logger, application.CurrentTime, evidenceSource)
 	application.uncheckedPhaseService = application.PhaseService
 	application.PhaseService = intake.NewFrameworkCheckedPhaseService(application.PhaseService, application.FrameworkChangeService)
+}
+
+// newFrameworkEvidenceDependencies says where the framework check reads its evidence. The compile and spec services are
+// built later, so the functions look them up when a stage is checked.
+func newFrameworkEvidenceDependencies(application *App, builtRepositories RepositorySet) compiletarget.FrameworkEvidenceDependencies {
+	return compiletarget.FrameworkEvidenceDependencies{
+		ProjectStore:            application.ProjectFileStore,
+		DeploymentRepository:    builtRepositories.deploymentRepository,
+		IntentRepository:        builtRepositories.intentRepository,
+		SpecRepository:          builtRepositories.specRepository,
+		ResearchRepository:      builtRepositories.researchRepository,
+		FacetProgressRepository: builtRepositories.facetProgressRepository,
+		SignedFramework: func() (string, error) {
+			intent, err := builtRepositories.intentRepository.FindIntent()
+			if err != nil {
+				return "", err
+			}
+			return intake.FrameworkOf(intent)
+		},
+		SpecHash: func() (string, error) {
+			spec, err := application.SpecService.GetSpec(designmodels.DefaultSpecPath)
+			if err != nil {
+				return "", err
+			}
+			return application.SpecService.SpecHash(spec)
+		},
+		CompileTargetNames: func() []string { return application.CompileService.TargetNames() },
+		SpecBuildChecker:   func() types.SpecBuildChecker { return application.SpecBuildChecker },
+		BuildHasPassed: func() (bool, error) {
+			state, err := application.uncheckedPhaseService.CurrentState()
+			if err != nil {
+				return false, err
+			}
+			return state.Phases[sharedmodels.PhaseBuild].Status == sharedmodels.PhaseStatusPassed, nil
+		},
+	}
 }
 
 // addAgentServices builds the event log that every agent writes to, the framework check of every stage, the profile
