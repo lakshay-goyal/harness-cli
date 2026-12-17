@@ -219,7 +219,7 @@ func (toolbox *Toolbox) signIntent(ctx context.Context, _ json.RawMessage, promp
 		}
 		return toolbox.dependencies.IntakeService.SignIntent(ctx, signRequest)
 	}
-	frameworkLine, err := toolbox.signFrameworkLine(intent)
+	shownFramework, err := intake.FrameworkToSign(toolbox.dependencies.FrameworkChangeService, intent)
 	if err != nil {
 		return nil, err
 	}
@@ -227,7 +227,7 @@ func (toolbox *Toolbox) signIntent(ctx context.Context, _ json.RawMessage, promp
 		ID:          signIntentQuestionID,
 		Kind:        sharedmodels.QuestionKindConfirm,
 		Text:        "Sign the intent contract in .forge/intent.yaml and start research?",
-		Why:         frameworkLine + "Signing fixes what Forge will build. Everything after this is checked against it.",
+		Why:         shared.FrameworkLoginLine(shownFramework) + ". Signing fixes what Forge will build. Everything after this is checked against it.",
 		Default:     sharedmodels.ConfirmAnswerNo,
 		Recommended: sharedmodels.ConfirmAnswerYes,
 	}
@@ -238,8 +238,8 @@ func (toolbox *Toolbox) signIntent(ctx context.Context, _ json.RawMessage, promp
 	if len(answer.Values) == 0 || answer.Values[0] != sharedmodels.ConfirmAnswerYes {
 		return "the user did not sign the intent; ask what they want to change", nil
 	}
-	// The question above named the framework signing fixes, so the yes covers it (D89).
-	signRequest.FrameworkConfirmed = true
+	// The yes covers the framework the question named, and only that one (D89, F1).
+	signRequest.ConfirmedFramework = shownFramework
 	return toolbox.dependencies.IntakeService.SignIntent(ctx, signRequest)
 }
 
@@ -250,15 +250,6 @@ func (toolbox *Toolbox) isSignedAndUnchanged(intent *intakemodels.IntentContract
 	}
 	description, err := toolbox.dependencies.IntentService.DescribeIntent()
 	return description.SignatureMatches, err
-}
-
-// signFrameworkLine is the framework the signature fixes, as the first line of the sign question's explanation.
-func (toolbox *Toolbox) signFrameworkLine(intent *intakemodels.IntentContract) (string, error) {
-	framework, err := intake.FrameworkToSign(toolbox.dependencies.FrameworkChangeService, intent)
-	if err != nil {
-		return "", err
-	}
-	return shared.FrameworkLoginLine(framework) + ". ", nil
 }
 
 // runResearchArguments are the arguments of run_research.
