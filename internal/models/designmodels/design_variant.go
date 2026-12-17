@@ -73,6 +73,8 @@ type DesignVariant struct {
 	Lint   VariantLint   `json:"lint"`
 	Review SpecReview    `json:"review"`
 	Score  DesignScore   `json:"score"`
+	// SchemaNote tells the user which schema names Forge corrected in this run; "" for none. It is not saved.
+	SchemaNote string `json:"schema_note,omitempty"`
 }
 
 // DesignOutcome is the result of forge design.

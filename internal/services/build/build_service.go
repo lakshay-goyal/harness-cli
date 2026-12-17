@@ -251,6 +251,7 @@ func newBuildResult(run *buildRun, compileResult buildmodels.CompileResult) buil
 		TemplatedFiles: compileResult.TemplatedFiles,
 		LLMFiles:       compileResult.LLMFiles,
 		TestFiles:      []string{},
+		Warnings:       compileResult.Warnings,
 	}
 }
 

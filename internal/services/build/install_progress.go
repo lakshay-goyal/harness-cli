@@ -81,7 +81,7 @@ func (service *productEnvironmentService) sayProgress(text string) {
 	now := service.dependencies.CurrentTime()
 	runID, err := intake.NewIntakeRunID(now)
 	if err == nil {
-		err = intake.EmitNotice(service.dependencies.EventSink, runID, now, text)
+		err = shared.EmitNotice(service.dependencies.EventSink, runID, now, text)
 	}
 	if err != nil {
 		service.dependencies.Logger.Warn("could not show the install progress", "error", err)

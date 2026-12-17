@@ -49,7 +49,7 @@ Required fields are **bold**. Raw JSON fields (`output_schema_json`, `structured
 | method | direction | params | result |
 |---|---|---|---|
 | `sidecar.hello` | Forge → sidecar | **forge_version**, **protocol_version** | **protocol_version**, **language** (`typescript`\|`python`), **sdk_version**, **capabilities** (string array) |
-| `agent.run` | Forge → sidecar | **run_id**, **phase**, **profile_name**, system_prompt, **prompt**, **model**, allowed_tools, write_allowlist, max_turns, token_budget, output_schema_json, resume_session_id, working_directory | **session_id**, final_text, structured_output_json, **usage** {model, input_tokens, output_tokens, cache_read_tokens, cache_write_tokens, cost_usd, session_models?, reported_cost?, over_budget_tokens?}, **stop_reason** (`completed`\|`max_turns`\|`budget`\|`aborted`\|`error`) |
+| `agent.run` | Forge → sidecar | **run_id**, **phase**, **profile_name**, system_prompt, **prompt**, **model**, allowed_tools, write_allowlist, max_turns, token_budget, output_schema_json, resume_session_id, working_directory | **session_id**, final_text, structured_output_json, **usage** {model, input_tokens, output_tokens, cache_read_tokens, cache_write_tokens, cost_usd, session_models?, reported_cost?, helper_calls?, has_unreadable_helper_calls?, over_budget_tokens?}, **stop_reason** (`completed`\|`max_turns`\|`budget`\|`aborted`\|`error`) |
 | `agent.fork` | Forge → sidecar | **session_id**, working_directory | **session_id** |
 | `agent.abort` | Forge → sidecar | **run_id** | **aborted** (bool), usage (as in `agent.run`) |
 | `text.extract` | Forge → sidecar (Python) | **html**, **url** | **text**, title |
@@ -67,9 +67,35 @@ session before, and prices the rest itself; it never trusts `cost_usd` for that.
 it is 0; OpenRouter charges a fee for each search.
 `usage.reported_cost` is {model, input_tokens, output_tokens, cache_read_tokens, cache_write_tokens, cost_usd}: the cost
 OpenRouter names in the last stream event of each answer (`message_delta`, `usage.cost`), added up over this run, with
-the tokens of those answers. Helper calls of the SDK (page reading) are not streamed, so they are in `session_models`
-only. A host leaves the key out when no answer named a cost, and for calls made with the user's own provider key. A call
+the tokens of those answers. Helper calls of the SDK (page reading) are not streamed, so their tokens are in
+`session_models` only. A host leaves the key out when no answer named a cost, and for calls made with the user's own provider key. A call
 with a cost of 0 counts only when every call of the run has a cost of 0: next to paid calls the 0 is a missing number.
+`usage.helper_calls` is a list of {generation_id, model}: the calls the SDK made on its own. A host finds them with a
+receiver on 127.0.0.1, with a free port and a secret path, that runs for one `agent.run`. The SDK's child process sends
+its OpenTelemetry log events there (only the log variables are set, and for the child only). The host keeps the
+`request_id` and `model` of every `api_request` event whose `query_source` is not `sdk`, each id once, and drops
+everything else; an export above 4 MiB is refused. Forge then reads the cost of each id from OpenRouter.
+`usage.has_unreadable_helper_calls` is true when such an event has no id of OpenRouter (`gen-…`) or no model, and when an
+export is too large or not JSON, because it can hold such an event. The cost of that call is missing, so Forge calls the
+run an estimate. A host leaves the key out when it could read everything.
+A host starts no receiver, and leaves `usage.helper_calls` out, when the user or an administrator has telemetry. Both
+hosts look in the same places (`telemetry_settings.ts`, `telemetry_settings.py`). These reach the SDK's child process
+although the hosts load no settings files (measured with Claude Code 2.1.332; the copy of a server's settings reaches it
+only without Forge's address and key):
+
+| Place | No receiver when |
+|---|---|
+| the environment | a telemetry variable (`OTEL_*`, `CLAUDE_CODE_ENABLE_TELEMETRY`, tracing) or a proxy is set |
+| `managed-settings.json` and `managed-settings.d/*.json` in `/Library/Application Support/ClaudeCode` (macOS) or `/etc/claude-code` (Linux) | `env` names such a variable, a program makes settings or headers (`policyHelper`, `otelHeadersHelper`), or the file is broken or cannot be read |
+| `com.anthropic.claudecode.plist` in `/Library/Managed Preferences`, or in a user's folder there | it exists |
+| `remote-settings.json` in `CLAUDE_CONFIG_DIR` or `~/.claude` (the copy of a server's settings) | as for managed settings |
+| the address and the key, also without such a copy, because a server's settings can arrive while the child process starts | the child process does not have Forge's own: the environment must have `ANTHROPIC_BASE_URL=https://openrouter.ai/api`, a key in `ANTHROPIC_AUTH_TOKEN` and no other provider variable (`ANTHROPIC_API_KEY`, `ANTHROPIC_UNIX_SOCKET`, `CLAUDE_CODE_USE_*`, `_CLAUDE_CODE_ASSUME_FIRST_PARTY_BASE_URL`), and no managed settings or global config may set one (`env`, `apiKeyHelper`) |
+| `state/hybrid-settings.json` in the same folder (such a copy in another form) | it exists |
+| `.claude.json` in `CLAUDE_CONFIG_DIR` or the home folder, and the older `.config.json` in `CLAUDE_CONFIG_DIR` or `~/.claude` | as for managed settings |
+| Windows and WSL | always, because a policy can be in the registry |
+
+`settings.json` files of the user and the project do not reach the child process, so a host does not look at them.
+
 `usage.over_budget_tokens` is set when a finished answer passed the token budget with its last numbers. The answer is
 kept, because it is already paid. A run that still wants to call a tool or the model is stopped with -32004.
 A run that ends early (budget, abort, SDK failure) has no result message; its `usage` then holds the tokens the host
@@ -118,6 +144,7 @@ Example `agent.event` line:
 - `fake_core` is a language-neutral script each host turns into its stubbed SDK:
   - `model_calls`: `{id, input_tokens, output_tokens, cache_read_tokens, cache_write_tokens, cost_usd}` items, streamed
     before the events as the SDK's `message_start` and `message_delta`;
+  - `telemetry_calls`: `{request_id, model, query_source}` items the SDK's child process sends as telemetry before the events;
   - `events`: `{type, data}` items the run emits, in order, as `agent.event` notifications;
   - `tool_calls`: `{tool_use_id, tool_name, input}` items the run attempts, in order, after the events; each one goes
     through `gate.decide_tool_call` and emits one `gate_decision` event;

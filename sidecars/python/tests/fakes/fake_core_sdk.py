@@ -4,6 +4,7 @@ from fakes.fake_sdk import (
     FakeAgentSdk,
     FakeAgentSession,
     RaiseStep,
+    TelemetryStep,
     ToolCallStep,
     WaitForCancelStep,
     assistant_message,
@@ -14,6 +15,7 @@ from fakes.fake_sdk import (
     tool_use_block,
     user_message,
 )
+from fakes.fake_telemetry import api_request, telemetry_body
 
 # The SDK result subtype that makes the host report each Forge stop reason (S07 section 4.1).
 SUBTYPE_FOR_STOP_REASON = {
@@ -25,7 +27,7 @@ SUBTYPE_FOR_STOP_REASON = {
 
 
 def fake_agent_sdk_from_fake_core(fake_core: dict) -> FakeAgentSdk:
-    """Builds a FakeAgentSdk whose one session plays fake_core: model calls, events, then tool calls, then the end."""
+    """Builds a FakeAgentSdk whose one session plays fake_core: model calls, telemetry, events, then tool calls, then the end."""
     script: list = []
     if "result" in fake_core:
         script.append(init_message(fake_core["result"]["session_id"], fake_core["result"]["usage"]["model"]))
@@ -33,6 +35,9 @@ def fake_agent_sdk_from_fake_core(fake_core: dict) -> FakeAgentSdk:
         script += model_call_messages(
             call["id"], call["input_tokens"], call["output_tokens"], call["cache_read_tokens"], call["cost_usd"]
         )
+    if "telemetry_calls" in fake_core:
+        calls = [api_request(call["request_id"], call["model"], call["query_source"]) for call in fake_core["telemetry_calls"]]
+        script.append(TelemetryStep(telemetry_body(calls)))
     for index, event in enumerate(fake_core.get("events", [])):
         script.append(message_for_event(event, index))
     for tool_call in fake_core.get("tool_calls", []):

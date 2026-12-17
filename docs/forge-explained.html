@@ -671,7 +671,7 @@ stateDiagram-v2
       <div class="card"><h4>human</h4><p>Waits for your approval</p></div>
       <div class="card"><h4>store</h4><p>Saves or reads data</p></div>
     </div>
-    <h4>The 9 lint rules (one file each in <code>services/lintrules/</code>)</h4>
+    <h4>The 10 lint rules (one file each in <code>services/lintrules/</code>)</h4>
     <table>
       <tr><th>Rule</th><th>In plain words</th></tr>
       <tr><td>L0-01 dag</td><td>Steps form a proper graph: one trigger, every step reachable, and loops only through a <i>map</i> node.</td></tr>
@@ -683,6 +683,7 @@ stateDiagram-v2
       <tr><td>L0-07 traceability</td><td>Every success criterion is covered by a step that has a verify block (and by a test, once tests exist).</td></tr>
       <tr><td>L0-08 cost-budget</td><td>The projected monthly cost fits your budget (a warning when it's close).</td></tr>
       <tr><td>L0-09 data-egress</td><td>Every step that sends data off your machine names the host it goes to (e.g. <code>api.x.com</code>).</td></tr>
+      <tr><td>L0-17 can-be-built</td><td>The builder for your chosen framework can build this design. The rule asks the builder itself, so a design that passes lint is never refused later.</td></tr>
     </table>
     <ol class="steps">
       <li><b>validate:</b> check the path is safe → load the spec → run 6 rule groups (header, trigger, schemas, secrets, nodes, edges) → hash it (SHA-256 of canonical JSON).</li>
@@ -752,7 +753,7 @@ stateDiagram-v2
     <div class="diagram">
 <pre class="mermaid">
 flowchart LR
-  L0["L0 · lint<br/>9 rules on spec.yaml"] --> FP{"read-only and<br/>low risk?"}
+  L0["L0 · lint<br/>10 rules on spec.yaml"] --> FP{"read-only and<br/>low risk?"}
   FP -->|"yes (fast path)"| R
   FP -->|"no"| L1["L1 · nodes<br/>unit tests, llm evals,<br/>agent trajectories"]
   L1 --> L2["L2 · edges<br/>do steps fit together?"]
@@ -1249,7 +1250,7 @@ Nodes:    6
 Edges:    5
 
 <span class="p">$</span> forge lint
-<span class="p">Lint spec.yaml: PASS · 0 errors · 1 warning · 9 rules</span>
+<span class="p">Lint spec.yaml: PASS · 0 errors · 1 warning · 10 rules</span>
 <span class="y">warning L0-02 nodes[4].in.link: input link of publish binds draft.out.link, which DraftPost does not require; publish may receive no value</span></pre></div>
 
   <div class="twocol">
