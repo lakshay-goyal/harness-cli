@@ -421,7 +421,7 @@ func (service *pipelineService) runResearchStep(ctx context.Context, run *pipeli
 	if err := intake.CheckFramework(ctx, service.dependencies.FrameworkChangeService, nil); err != nil {
 		return err
 	}
-	if err := research.GuardResearchCanStart(ctx, service.dependencies.PythonFinder, service.dependencies.IntentService); err != nil {
+	if err := research.GuardResearchCanStart(ctx, service.dependencies.ProductPythonGuard, service.dependencies.IntentService, run.prompter); err != nil {
 		return err
 	}
 	// 2. Start (or resume) research. Restarting a passed research marks the later phases stale.

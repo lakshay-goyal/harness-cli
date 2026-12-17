@@ -256,3 +256,17 @@ func IsTemporaryFileName(fileName string) bool {
 func (store *LocalFileStore) fullPath(relativePath string) string {
 	return filepath.Join(store.rootDirectory, relativePath)
 }
+
+// DeleteFolder removes a folder with everything in it. os.RemoveAll removes a link and never follows it.
+func (store *LocalFileStore) DeleteFolder(relativeDirectory string) error {
+	if !isFolderBelowRoot(relativeDirectory) {
+		return ErrNotInsideStore
+	}
+	return os.RemoveAll(store.fullPath(relativeDirectory))
+}
+
+// isFolderBelowRoot is false for the root folder itself and for a path that leaves it.
+func isFolderBelowRoot(relativeDirectory string) bool {
+	cleanDirectory := path.Clean(relativeDirectory)
+	return cleanDirectory != "." && filepath.IsLocal(filepath.FromSlash(cleanDirectory))
+}

@@ -172,15 +172,16 @@ func (service *buildService) writeSecretsAndCompletePhase(run *buildRun, result 
 		return err
 	}
 	if result.Export.BuiltNotRun {
-		return service.blockBuildThatWasNotRun(result.Export.Framework)
+		return service.blockBuildThatWasNotRun(result.Export)
 	}
 	return service.recordGateAndCompletePhase(*result)
 }
 
 // blockBuildThatWasNotRun blocks the build phase, so `forge status` says what is missing, and returns the same reason.
-func (service *buildService) blockBuildThatWasNotRun(framework string) error {
-	notRunError := builderrors.NewErrBuiltNotRun(framework, compiletarget.PythonEnvironmentDirectoryOf(framework), pythonEnvironmentQuestionPrefix+framework)
-	service.logger.Warn("the product was built but not run", "framework", framework)
+func (service *buildService) blockBuildThatWasNotRun(export buildmodels.FrameworkExport) error {
+	notRunError := builderrors.NewErrBuiltNotRun(export.Framework, compiletarget.PythonEnvironmentDirectoryOf(export.Framework),
+		pythonEnvironmentQuestionPrefix+export.Framework, export.NotRunReason)
+	service.logger.Warn("the product was built but not run", "framework", export.Framework, "reason", export.NotRunReason)
 	if err := service.phaseService.BlockPhase(sharedmodels.PhaseBuild, notRunError.Error()); err != nil {
 		return err
 	}

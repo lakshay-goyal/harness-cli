@@ -105,12 +105,14 @@ const (
 	undeployedPhaseReason            = "undeployed by forge undeploy before the canary passed; run forge deploy to deploy again"
 	autoApprovalReasonFormat         = "auto-approved after the canary (%s)"
 	deployNodeNotFoundReason         = "not found on PATH"
-	deployPythonNotFoundReason       = "not found on PATH (set FORGE_PYTHON_COMMAND)"
 	// agentSDKPackageManifest is the file npm install writes for the Agent SDK in an agent-sdk export.
 	agentSDKPackageManifest       = "node_modules/@anthropic-ai/claude-agent-sdk/package.json"
 	deploySchedulerNotFoundReason = "not found on PATH"
 	deployNodeCannotStartReason   = "cannot be started"
-	deployPythonCannotStartReason = "cannot be started; undeploy, build again so its .venv is made again, then deploy"
+	deployPythonCannotStartReason = "cannot be started; " + deployRepairPythonStep
+	deployRepairPythonStep        = "run forge update --reinstall, which installs its Python packages again"
+	deployPythonNotCheckedReason  = "nobody checked its Python environment"
+	deployRestoredWarningFormat   = "the version that ran before is deployed again, but its Python environment is not ready (%s), so its runs fail. To repair it, " + deployRepairPythonStep
 	liveRunRandomSourceProgram    = "random source"
 	liveRunRandomSourceReason     = "cannot read random bytes for a run id"
 )
@@ -141,6 +143,7 @@ type deployService struct {
 	loginService           types.LoginService
 	secretEnvFileService   types.SecretEnvFileService
 	frameworkChangeService types.FrameworkChangeService
+	environmentChecker     types.ProductEnvironmentChecker
 	logger                 *slog.Logger
 	currentTime            func() time.Time
 	randomSource           io.Reader
@@ -169,6 +172,7 @@ func NewDeployService(dependencies types.DeployDependencies, settings types.Depl
 		loginService:           dependencies.LoginService,
 		secretEnvFileService:   dependencies.SecretEnvFileService,
 		frameworkChangeService: dependencies.FrameworkChangeService,
+		environmentChecker:     dependencies.ProductEnvironmentChecker,
 		logger:                 dependencies.Logger,
 		currentTime:            dependencies.CurrentTime,
 		randomSource:           dependencies.RandomSource,
@@ -184,6 +188,8 @@ type liveRun struct {
 	startedAt time.Time
 	// secrets is Forge's environment plus the filled .env values, read once when the run's secrets are checked.
 	secrets buildmodels.SecretEnvironment
+	// pythonPath is the python this run starts, checked right before the run; "" for a product that runs on node.
+	pythonPath string
 }
 
 // liveRunResult is how a run (or one node attempt) ended, as written into the index.
@@ -224,24 +230,47 @@ func (service *deployService) Deploy(ctx context.Context, target string) (*deplo
 		return nil, err
 	}
 
-	// 2. Deploy the product of the framework the spec is for.
-	return service.deployProduct(ctx, "")
+	// 2. Deploy the product of the framework the spec is for, with the Python that is ready for it.
+	return service.deployProduct(ctx, nil)
 }
 
-// RestoreDeployment puts back the version that ran before an update, with the framework it ran on.
-func (service *deployService) RestoreDeployment(ctx context.Context, target string, framework string) (*deploymodels.Deployment, error) {
+// RestoreDeployment puts back the version that ran before an update, with the framework and the Python it ran with.
+func (service *deployService) RestoreDeployment(ctx context.Context, request types.RestoreDeploymentRequest) (types.RestoredDeployment, error) {
 	// 1. The same checks as a deploy.
-	if err := service.guardDeployCanStart(ctx, target); err != nil {
-		return nil, err
+	if err := service.guardDeployCanStart(ctx, request.Target); err != nil {
+		return types.RestoredDeployment{}, err
 	}
 
-	// 2. Deploy the product of the framework that ran before, whatever the contract names by now.
-	return service.deployProduct(ctx, framework)
+	// 2. Deploy the product of the framework that ran before, whatever the contract names by now. Its Python is not
+	//    checked yet: the workflow must be deployed again whatever the answer is.
+	deployment, err := service.deployProduct(ctx, &request)
+	if err != nil {
+		return types.RestoredDeployment{}, err
+	}
+
+	// 3. Say when that Python cannot run it, and how to repair it.
+	return types.RestoredDeployment{Deployment: deployment, Warning: service.restoreWarning(ctx, deployment)}, nil
 }
 
-// deployProduct installs the product of the framework in the local scheduler; a blank framework means the one the spec
-// is for.
-func (service *deployService) deployProduct(ctx context.Context, framework string) (*deploymodels.Deployment, error) {
+// restoreWarning is "" when the restored version can run. Else it says why not and which one command repairs it.
+func (service *deployService) restoreWarning(ctx context.Context, deployment *deploymodels.Deployment) string {
+	if !intake.IsPythonFamilyFramework(deployment.Framework) {
+		return ""
+	}
+	environment, err := service.checkProductEnvironment(ctx, types.ProductEnvironmentRequest{Framework: deployment.Framework, DeployedPython: deployment.PythonPath})
+	reason := environment.Reason
+	if err != nil {
+		reason = err.Error()
+	}
+	if err == nil && environment.Status == types.ProductEnvironmentReady {
+		return ""
+	}
+	service.logger.Warn("the restored version cannot run", "framework", deployment.Framework, "python", deployment.PythonPath, "reason", reason)
+	return fmt.Sprintf(deployRestoredWarningFormat, reason)
+}
+
+// deployProduct installs a product in the local scheduler: the one the spec is for, or the version to restore.
+func (service *deployService) deployProduct(ctx context.Context, versionToRestore *types.RestoreDeploymentRequest) (*deploymodels.Deployment, error) {
 	// 1. Load the intent; an autonomy level this workflow may not have is refused.
 	intent, err := service.loadIntentAllowedToDeploy()
 	if err != nil {
@@ -256,7 +285,7 @@ func (service *deployService) deployProduct(ctx context.Context, framework strin
 	}
 
 	// 3. Find node (and python for a python-family export) and the project of the framework.
-	project, err := service.findRunnableProject(ctx, intent, spec, framework)
+	project, err := service.findRunnableProject(ctx, intent, spec, versionToRestore)
 	if err != nil {
 		return nil, err
 	}
@@ -436,8 +465,8 @@ func (service *deployService) StartRun(ctx context.Context, scheduled bool) (dep
 		return deploymodels.RunOutcome{}, err
 	}
 
-	// 5. Refuse a changed spec and a missing secret (in the environment or .env) before node starts.
-	if err := service.refuseUnrunnableDeployment(deployment, &run); err != nil {
+	// 5. Refuse a changed spec, a missing secret (in the environment or .env) and a Python that is not ready.
+	if err := service.refuseUnrunnableDeployment(ctx, deployment, &run); err != nil {
 		return deploymodels.RunOutcome{}, err
 	}
 
@@ -521,13 +550,43 @@ func (service *deployService) claimWhenScheduled(deployment *deploymodels.Deploy
 	return service.claimFireTime(deployment)
 }
 
-// refuseUnrunnableDeployment refuses a changed spec and a missing secret. It keeps the run's secret environment in
-// run, so node gets the same values that were checked.
-func (service *deployService) refuseUnrunnableDeployment(deployment *deploymodels.Deployment, run *liveRun) error {
+// refuseUnrunnableDeployment refuses a changed spec, a missing secret and a Python that is not ready. It keeps the
+// run's secret environment and python in run, so the run gets the same ones that were checked.
+func (service *deployService) refuseUnrunnableDeployment(ctx context.Context, deployment *deploymodels.Deployment, run *liveRun) error {
 	if err := service.refuseChangedSpec(deployment, *run); err != nil {
 		return err
 	}
-	return service.refuseMissingSecrets(deployment, run)
+	if err := service.refuseMissingSecrets(deployment, run); err != nil {
+		return err
+	}
+	return service.refusePythonThatIsNotReady(ctx, deployment, run)
+}
+
+// refusePythonThatIsNotReady stops a run of a Python product that cannot start; the run ends failed with the reason,
+// because nobody reads the output of a scheduled run.
+func (service *deployService) refusePythonThatIsNotReady(ctx context.Context, deployment *deploymodels.Deployment, run *liveRun) error {
+	if !intake.IsPythonFamilyFramework(deployment.Framework) {
+		return nil
+	}
+	pythonPath := service.pythonOfDeployment(deployment.Framework, deployment.PythonPath)
+	environment, err := service.checkProductEnvironment(ctx, types.ProductEnvironmentRequest{Framework: deployment.Framework, DeployedPython: pythonPath})
+	if ctx.Err() != nil {
+		return ctx.Err()
+	}
+	if err == nil && environment.Status == types.ProductEnvironmentReady {
+		run.pythonPath = environment.PythonPath
+		return nil
+	}
+	reason := environment.Reason
+	if err != nil {
+		reason = err.Error()
+	}
+	notReadyError := deployerrors.NewErrDeployDependencyUnavailable(deployPythonProgramName, reason+"; "+deployRepairPythonStep, err)
+	result := liveRunResult{status: deploymodels.RunStatusFailed, errorCode: liveRunErrorPythonUnavailable, reason: reason}
+	if _, err := service.finishRun(deployment, *run, result); err != nil {
+		return err
+	}
+	return notReadyError
 }
 
 // DecideRun is `forge approve` / `forge reject`: it decides a waiting run's approval and resumes the run.
@@ -553,13 +612,13 @@ func (service *deployService) DecideRun(ctx context.Context, decision deploymode
 	}
 	defer service.releaseRunLock(heldLock)
 
-	// 4. Under the lock, read the deployment again; refuse a changed spec, a missing secret and, for an
-	//    approval, another framework before deciding.
+	// 4. Under the lock, read the deployment again; refuse a changed spec, a missing secret, a Python that is not
+	//    ready and, for an approval, another framework before deciding.
 	deployment, err := service.loadActiveDeployment()
 	if err != nil {
 		return deploymodels.RunOutcome{}, err
 	}
-	if err := service.refuseUnrunnableDeployment(deployment, &run); err != nil {
+	if err := service.refuseUnrunnableDeployment(ctx, deployment, &run); err != nil {
 		return deploymodels.RunOutcome{}, err
 	}
 	if err := service.checkFrameworkBeforeApproval(deployment, decision); err != nil {
@@ -665,10 +724,14 @@ func productFramework(intent *intakemodels.IntentContract, spec *designmodels.Wo
 }
 
 // findRunnableProject returns the absolute path of node (it goes into the scheduler entry), checks that the project
-// folder holds the compiled src/main.ts, and for a framework export also finds its program and entry file. A blank
-// framework means the one the spec is for.
-func (service *deployService) findRunnableProject(ctx context.Context, intent *intakemodels.IntentContract, spec *designmodels.WorkflowSpec, framework string) (types.RunnableProject, error) {
-	framework, err := productFramework(intent, spec, framework)
+// folder holds the compiled src/main.ts, and for a framework export also finds its program and entry file. A version
+// to restore names its framework and its Python itself.
+func (service *deployService) findRunnableProject(ctx context.Context, intent *intakemodels.IntentContract, spec *designmodels.WorkflowSpec, versionToRestore *types.RestoreDeploymentRequest) (types.RunnableProject, error) {
+	restoredFramework := ""
+	if versionToRestore != nil {
+		restoredFramework = versionToRestore.Framework
+	}
+	framework, err := productFramework(intent, spec, restoredFramework)
 	if err != nil {
 		service.logger.Error("the contract's framework is unknown", "error", err)
 		return types.RunnableProject{}, err
@@ -688,26 +751,56 @@ func (service *deployService) findRunnableProject(ctx context.Context, intent *i
 	if !intake.IsPythonFamilyFramework(project.Framework) {
 		return project, nil
 	}
-	project.PythonPath, err = service.findExportPython(ctx, project.Framework)
+	if versionToRestore != nil {
+		project.PythonPath = service.pythonOfDeployment(project.Framework, versionToRestore.PythonPath)
+		return project, nil
+	}
+	project.PythonPath, err = service.findReadyPython(ctx, project.Framework)
 	return project, err
 }
 
-// findExportPython returns the python of exports/<framework>/.venv when it exists. An export without an environment
-// keeps running on FORGE_PYTHON_COMMAND, when that python has the framework's package.
-func (service *deployService) findExportPython(ctx context.Context, framework string) (string, error) {
+// findReadyPython is the python a deploy of today starts. A product that is not ready is refused, because every
+// scheduled run would fail.
+func (service *deployService) findReadyPython(ctx context.Context, framework string) (string, error) {
+	environment, err := service.checkProductEnvironment(ctx, types.ProductEnvironmentRequest{Framework: framework})
+	if err != nil {
+		return "", err
+	}
+	if environment.Status != types.ProductEnvironmentReady {
+		service.logger.Error("the product's Python environment is not ready", "framework", framework, "status", environment.Status, "reason", environment.Reason)
+		return "", deployerrors.NewErrFrameworkExportNotInstalled(framework, environment.Reason, pythonPackagesInstallStep)
+	}
+	return environment.PythonPath, nil
+}
+
+// checkProductEnvironment asks the one function that knows whether a Python product can run.
+func (service *deployService) checkProductEnvironment(ctx context.Context, request types.ProductEnvironmentRequest) (types.ProductEnvironment, error) {
+	if service.environmentChecker == nil {
+		return types.ProductEnvironment{Status: types.ProductEnvironmentNotAllowed, Reason: deployPythonNotCheckedReason}, nil
+	}
+	return service.environmentChecker.CheckProductEnvironment(ctx, request)
+}
+
+// pythonOfDeployment is the python a deployed version runs with: the saved one. A record from before it was saved uses
+// the product's own environment when there is one, else FORGE_PYTHON_COMMAND, else it stays "".
+func (service *deployService) pythonOfDeployment(framework string, savedPython string) string {
+	if savedPython != "" {
+		return savedPython
+	}
 	environmentProgram := compiletarget.PythonEnvironmentProgramOf(framework)
 	hasEnvironment, err := service.projectFileStore.FileExists(environmentProgram)
 	if err != nil {
-		return "", shared.LoadingDeployFilesError(service.logger, err)
+		service.logger.Warn("could not look for the product's Python environment", "framework", framework, "error", err)
 	}
-	pythonPath := filepath.Join(service.settings.ProjectDirectory, filepath.FromSlash(environmentProgram))
-	if !hasEnvironment {
-		pythonPath, err = service.processRunner.LookPath(service.settings.PythonCommand)
-		if err != nil {
-			return "", deployerrors.NewErrDeployDependencyUnavailable(deployPythonProgramName, deployPythonNotFoundReason, err)
-		}
+	if hasEnvironment {
+		return filepath.Join(service.settings.ProjectDirectory, filepath.FromSlash(environmentProgram))
 	}
-	return pythonPath, service.guardFrameworkPackageInstalled(ctx, framework, pythonPath)
+	pythonPath, err := service.processRunner.LookPath(service.settings.PythonCommand)
+	if err != nil {
+		service.logger.Warn("no python found for a deployment that saved none", "framework", framework, "error", err)
+		return ""
+	}
+	return pythonPath
 }
 
 // buildSchedulerEntry builds the entry: absolute paths, a minimal PATH, the log file and no secret value (R08, D07).
@@ -1179,8 +1272,7 @@ func (service *deployService) runNodeOnce(ctx context.Context, run liveRun, trig
 // liveRunProgram picks what one live run starts (D1671): `python3 main.py --run-once --run-id <id>` in
 // exports/<framework> for python, crewai and langgraph; `node src/main.ts --run-once --run-id <id>` in
 // exports/agent-sdk for the Agent SDK; and the verified TypeScript project for typescript and n8n (an n8n export
-// runs inside n8n, not under Forge's scheduler). A Python export starts the python saved at deploy; a deployment
-// saved before that path existed starts the runner's own python.
+// runs inside n8n, not under Forge's scheduler). A Python export starts the python that was checked before the run.
 func (service *deployService) liveRunProgram(deployment *deploymodels.Deployment, run liveRun) (types.NodeRunner, types.NodeRunRequest) {
 	framework := deployment.Framework
 	runID := run.runID
@@ -1193,8 +1285,9 @@ func (service *deployService) liveRunProgram(deployment *deploymodels.Deployment
 	if intake.IsPythonFamilyFramework(framework) {
 		request.Directory = filepath.Join(service.settings.ProjectDirectory, filepath.FromSlash(compiletarget.ExportDirectoryOf(framework)))
 		request.Arguments = append(append([]string{}, liveRunPythonArguments...), runID)
-		request.Program = deployment.PythonPath
+		request.Program = run.pythonPath
 		request.Environment = withProjectDirectory(compiletarget.WithoutForeignPythonVariables(request.Environment), service.settings.ProjectDirectory)
+		request.Environment = compiletarget.WithCrewAIStorage(request.Environment, filepath.Join(service.settings.ProjectDirectory, filepath.FromSlash(compiletarget.CrewAIStorageDirectory)))
 		return service.pythonRunner, request
 	}
 	if framework == intakemodels.FrameworkAgentSDK {

@@ -118,7 +118,7 @@ func printBuildExportLine(output io.Writer, exportDTO builddtos.BuildExportDTO) 
 // check (n8n JSON).
 func buildExportCheckText(exportDTO builddtos.BuildExportDTO) string {
 	if exportDTO.BuiltNotRun {
-		return "built, not run: the " + exportDTO.Framework + " version it needs is not installed in " + exportDTO.Directory + "/.venv"
+		return "built, not run: " + exportDTO.NotRunReason
 	}
 	if exportDTO.Checked {
 		return "load check passed"

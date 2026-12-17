@@ -14,3 +14,6 @@ const TemporaryFileSuffix = ".tmp"
 
 // ErrSecretWritesNotSupported is returned by the WriteSecretFile of a store that cannot set file modes.
 var ErrSecretWritesNotSupported = errors.New("storage: this store cannot write owner-only files")
+
+// ErrNotInsideStore is returned when DeleteFolder is given the root folder itself or a path that leaves it.
+var ErrNotInsideStore = errors.New("storage: path is not a folder inside the store")

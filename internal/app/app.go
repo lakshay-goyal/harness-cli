@@ -88,6 +88,7 @@ type App struct {
 	IntentService        types.IntentService
 	SpecService          types.SpecService
 	EventLogService      types.EventLogService
+	installNoticeSink    types.EventSink               // the live project's, in a candidate App; nil means EventLogService
 	EventObserver        types.ObservedEventLogService // ADR 0009: the agent's TUI watches every event
 	AgentService         types.AgentService            // ADR 0009: the interactive agent `forge` runs
 	AgentToolbox         types.AgentToolbox            // ADR 0009: the tools the agent calls (tests call them too)
@@ -229,7 +230,7 @@ func NewApplication(appConfig types.Config, forgeFileStore types.FileStore, proj
 	if err != nil {
 		return nil, err
 	}
-	useLiveForgeIndex(application, sharedAdapters)
+	useLiveProjectOutputs(application, sharedAdapters)
 	wrapPhaseServiceToGrowForgeIndex(application, sharedAdapters)
 	addContractServices(application, builtRepositories)
 	addEventLogService(application, builtRepositories)
@@ -297,7 +298,7 @@ func addForgeAgentService(application *App, builtRepositories RepositorySet, for
 		SavedAnswerService: application.SavedAnswerService, ConfigService: application.ConfigService,
 		MemoryService: memoryService, Logger: application.Logger,
 		FrameworkChangeService: application.FrameworkChangeService,
-		PythonFinder:           application.PythonFinder, ProductEnvironmentService: application.ProductEnvironmentService,
+		ProductPythonGuard:     application.ProductEnvironmentService, ProductEnvironmentService: application.ProductEnvironmentService,
 	}, types.ToolboxSettings{ProjectDirectory: application.AbsoluteProjectDirectory})
 	application.AgentToolbox = toolbox
 	chatClient := openrouteradapters.NewChatClient(agentConfig.APIBaseURL, application.LoginService.SavedOpenRouterAPIKey)
@@ -512,6 +513,13 @@ func useLiveLogin(application *App, sharedAdapters *types.AgentAdapters) error {
 	return nil
 }
 
+// useLiveProjectOutputs makes a candidate App read and tell the live project what only the live project has: its FORGE.md
+// and the place that shows the progress of an install.
+func useLiveProjectOutputs(application *App, sharedAdapters *types.AgentAdapters) {
+	useLiveForgeIndex(application, sharedAdapters)
+	useLiveInstallNotices(application, sharedAdapters)
+}
+
 // useLiveForgeIndex makes a candidate App's agents read the live project's FORGE.md (D91). It changes nothing for the
 // live App or for shared adapters without a ForgeIndexService (D96).
 func useLiveForgeIndex(application *App, sharedAdapters *types.AgentAdapters) {
@@ -519,6 +527,13 @@ func useLiveForgeIndex(application *App, sharedAdapters *types.AgentAdapters) {
 		return
 	}
 	application.ForgeIndexService = sharedAdapters.ForgeIndexService
+}
+
+// useLiveInstallNotices makes a candidate App show the progress of an install where the live project shows it.
+func useLiveInstallNotices(application *App, sharedAdapters *types.AgentAdapters) {
+	if sharedAdapters != nil {
+		application.installNoticeSink = sharedAdapters.InstallNoticeSink
+	}
 }
 
 // wrapPhaseServiceToGrowForgeIndex makes the live App's completed phases grow FORGE.md. A candidate App
@@ -829,9 +844,19 @@ func addPythonServices(application *App, builtRepositories RepositorySet) error 
 	application.ProductEnvironmentService = build.NewProductEnvironmentService(types.ProductEnvironmentDependencies{
 		PythonFinder: application.PythonFinder, ProcessRunner: application.ProcessRunner, ProjectStore: projectStore,
 		Config: application.ConfigService, Environment: pythonConfig.InstallEnvironment,
+		SpecService: application.SpecService, IntentService: application.IntentService,
+		EventSink: installNoticeSink(application), CurrentTime: application.CurrentTime,
 		DeploymentRepository: builtRepositories.deploymentRepository, Logger: application.Logger,
 	})
 	return nil
+}
+
+// installNoticeSink is where the progress of an install goes: an update candidate tells the person of the live project.
+func installNoticeSink(application *App) types.EventSink {
+	if application.installNoticeSink != nil {
+		return application.installNoticeSink
+	}
+	return application.EventLogService
 }
 
 // projectStoreWithFullPaths is the project store with an absolute root, because an environment's python is started by
@@ -850,7 +875,7 @@ func addResearchHelpers(application *App, builtRepositories RepositorySet, proje
 		ProfileService: application.ProfileService, CoreAdapter: application.CoreAdapter,
 		EventSink: application.EventLogService, ResearchRepository: builtRepositories.researchRepository,
 		FacetProgressRepository: builtRepositories.facetProgressRepository,
-		PythonFinder:            application.PythonFinder,
+		ProductPythonGuard:      application.ProductEnvironmentService,
 	}, types.ResearchFacetSettings{WorkingDirectory: projectDirectory}, application.Logger, application.CurrentTime)
 	webFetcher := webadapters.NewWebFetcher(webadapters.DefaultWebFetcherSettings(version.Version))
 	textExtractor := webadapters.NewTextExtractor(nil) // D05: Go extractor until S69 wires the Python sidecar
@@ -886,7 +911,8 @@ func addCompileService(application *App) error {
 	}
 	compileService, err := compiletarget.NewCompileService(application.SpecService, application.IntentService,
 		compileTargets, application.ProjectFileStore, openLocalFileStore,
-		application.NodeRunner, types.PythonCheckSettings{ProcessRunner: application.ProcessRunner, Command: pythonConfig.Command, Environment: pythonConfig.CheckEnvironment},
+		application.NodeRunner, types.PythonCheckSettings{ProcessRunner: application.ProcessRunner, Command: pythonConfig.Command,
+			Environment: pythonConfig.CheckEnvironment, EnvironmentChecker: application.ProductEnvironmentService},
 		config.NodeCheckTimeout, application.Logger)
 	if err != nil {
 		return sharederrors.NewErrBuildingApplication(compileTargetsPart, err)
@@ -1135,8 +1161,9 @@ func addDeployServices(application *App, builtRepositories RepositorySet, forgeF
 		RunLock:          deployadapters.NewFileRunLock(filepath.Join(forgeDirectory, "deploy", "run.lock")),
 		ProjectFileStore: application.ProjectFileStore, SecretScanner: application.SecretScanner,
 		LoginService: application.LoginService, SecretEnvFileService: application.SecretEnvFileService,
-		FrameworkChangeService: application.FrameworkChangeService,
-		Logger:                 application.Logger, CurrentTime: application.CurrentTime, RandomSource: rand.Reader,
+		FrameworkChangeService:    application.FrameworkChangeService,
+		ProductEnvironmentChecker: application.ProductEnvironmentService,
+		Logger:                    application.Logger, CurrentTime: application.CurrentTime, RandomSource: rand.Reader,
 	}
 	settings := NewDeploySettings(deployConfig, application.NodeConfig, application.PythonConfig, forgeDirectory, projectDirectory)
 	application.DeployService = deploy.NewDeployService(dependencies, settings)
@@ -1180,9 +1207,9 @@ func (service UnavailableDeployService) Deploy(ctx context.Context, target strin
 }
 
 // RestoreDeployment returns the settings error.
-func (service UnavailableDeployService) RestoreDeployment(ctx context.Context, target string,
-	framework string) (*deploymodels.Deployment, error) {
-	return nil, service.Reason
+func (service UnavailableDeployService) RestoreDeployment(ctx context.Context,
+	request types.RestoreDeploymentRequest) (types.RestoredDeployment, error) {
+	return types.RestoredDeployment{}, service.Reason
 }
 
 // Undeploy returns the settings error.
@@ -1549,7 +1576,8 @@ func addUpdateService(application *App, builtRepositories RepositorySet, forgeFi
 		LiveConfig: application.Config, forgeDirectory: forgeDirectory, logger: application.Logger,
 		SharedAdapters: types.AgentAdapters{ProcessRunner: application.ProcessRunner, CoreAdapter: application.CoreAdapter,
 			JudgeAdapter: application.JudgeAdapter, LoginService: application.LoginService,
-			CredentialsDirectory: application.CredentialsDirectory, ForgeIndexService: application.ForgeIndexService},
+			CredentialsDirectory: application.CredentialsDirectory, ForgeIndexService: application.ForgeIndexService,
+			InstallNoticeSink: application.EventLogService},
 	}
 	updateService, err := monitor.NewUpdateService(NewUpdateDependencies(application, builtRepositories, forgeFileStore))
 	if err != nil {
@@ -1577,7 +1605,7 @@ func NewUpdateDependencies(application *App, builtRepositories RepositorySet,
 		CandidateFactory:    application.CandidateServicesFactory,
 		ShadowRunService:    simulate.NewShadowRunService(application.Logger),
 		Logger:              application.Logger, CurrentTime: application.CurrentTime, RandomSource: rand.Reader,
-		LiveProbeService: application.LiveProbeService,
+		LiveProbeService: application.LiveProbeService, ProductEnvironmentService: application.ProductEnvironmentService,
 	}
 }
 
@@ -1670,7 +1698,7 @@ func newPipelineDependencies(application *App, builtRepositories RepositorySet) 
 		AcceptanceService: application.AcceptanceService, EventLog: application.EventLogService,
 		SecretEnvFileService:   application.SecretEnvFileService,
 		FrameworkChangeService: application.FrameworkChangeService,
-		PythonFinder:           application.PythonFinder, ProductEnvironmentService: application.ProductEnvironmentService,
+		ProductPythonGuard:     application.ProductEnvironmentService, ProductEnvironmentService: application.ProductEnvironmentService,
 		Logger: application.Logger, Clock: application.CurrentTime, RandomSource: rand.Reader,
 	}
 }

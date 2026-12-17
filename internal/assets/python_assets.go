@@ -28,3 +28,9 @@ var PythonNodeBodyStubTemplate string
 //
 //go:embed python/node_context_api.txt
 var PythonNodeContextAPI string
+
+// PythonEnvironmentStart is the short real start of a product's Python. It imports the framework and the product's
+// packages, calls nothing, and opens no network connection.
+//
+//go:embed python/environment_start.py
+var PythonEnvironmentStart string

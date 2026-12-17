@@ -123,7 +123,7 @@ type ResearchFacetDependencies struct {
 	EventSink               EventSink               // S07 EventLogService in production
 	ResearchRepository      ResearchRepository      // S06
 	FacetProgressRepository FacetProgressRepository // this spec
-	PythonFinder            PythonFinder            // finds the Python of the picked framework before any call; nil skips
+	ProductPythonGuard      ProductPythonGuard      // checks the Python of the picked framework before any call; nil skips
 }
 
 // ResearchFacetSettings are plain values from wiring.

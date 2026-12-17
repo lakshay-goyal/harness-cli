@@ -59,8 +59,8 @@ func printCompileSummary(output io.Writer, result buildmodels.CompileResult) {
 	fmt.Fprintf(output, "Compiled spec %s to %s in %s\n", result.SpecID, result.Target, result.OutDirectory)
 	fmt.Fprintf(output, "  files:  %d (templated %d, LLM-owned %d, kept %d)\n", len(result.Files), result.TemplatedFiles, result.LLMFiles, len(result.KeptFiles))
 	if result.BuiltNotRun {
-		fmt.Fprintf(output, "  check:  built, not run: python loaded %s (%d nodes), but the %s version it needs is not installed\n",
-			compilePythonCheckedMainFile, result.NodeCount, result.Target)
+		fmt.Fprintf(output, "  check:  built, not run: python loaded %s (%d nodes), but it cannot run yet: %s\n",
+			compilePythonCheckedMainFile, result.NodeCount, result.NotRunReason)
 		return
 	}
 	if result.Checked && intake.IsPythonFamilyFramework(result.Target) {

@@ -82,7 +82,7 @@ func (service *updateCommandFakeService) AbortUpdate(ctx context.Context) (monit
 	return service.abortResult, service.abortError
 }
 
-func (service *updateCommandFakeService) ReinstallLiveVersion(ctx context.Context) (monitormodels.UpdateResult, error) {
+func (service *updateCommandFakeService) ReinstallLiveVersion(ctx context.Context, prompter types.Prompter) (monitormodels.UpdateResult, error) {
 	service.calls = append(service.calls, "reinstall")
 	return service.reinstallResult, service.reinstallError
 }
@@ -339,10 +339,29 @@ func TestUpdateCommandPrintsRollbackBeforeError(t *testing.T) {
 	}
 }
 
+// V01, D76: an abort that brought a version back which cannot run yet says so after its result, with the repair command;
+// --json has the same text.
+func TestUpdateCommandAbortPrintsTheWarningOfTheRestoredVersion(t *testing.T) {
+	aborted := updateCommandResultWith(monitormodels.UpdateStatusAborted, 0)
+	aborted.Warning = "its Python environment is not ready; run forge update --reinstall"
+	updateService := &updateCommandFakeService{abortResult: aborted}
+
+	result := clitest.RunCommand(t, monitorcommands.NewUpdateCommand(updateService), "", "--abort")
+
+	if result.ExitCode != sharederrors.ExitCodeSuccess || !strings.HasSuffix(result.Stdout, "Warning: its Python environment is not ready; run forge update --reinstall.\n") {
+		t.Errorf("exit = %d, stdout = %q; want the warning last", result.ExitCode, result.Stdout)
+	}
+	jsonResult := clitest.RunCommand(t, monitorcommands.NewUpdateCommand(updateService), "", "--abort", "--json")
+	if warning := updateCommandDecodeOneObject(t, jsonResult.Stdout)["warning"]; warning != aborted.Warning {
+		t.Errorf("warning = %v, want %q", warning, aborted.Warning)
+	}
+}
+
 // T38 (R06, R40, R45, R47; spec E44): --reinstall prints the reinstalled or nothing-to-do line, refuses a change next
 // to it with exit 2, and the live-mismatch error of a plain update reaches the user once with exit 4.
 func TestUpdateCommandReinstallPrintsResult(t *testing.T) {
 	reinstalled := monitormodels.UpdateResult{UpdateID: updateCommandTestUpdateID, Status: monitormodels.UpdateStatusReinstalled, LiveVersion: "v1.2.0", CandidateVersion: "v1.2.0", ReportPath: "reports/verify-2026-11-28T09-00.json", CanaryRunsRequired: 3}
+	repaired := monitormodels.UpdateResult{Status: monitormodels.UpdateStatusRepaired, LiveVersion: "v1.2.0", CandidateVersion: "v1.2.0"}
 	upToDate := monitormodels.UpdateResult{Status: monitormodels.UpdateStatusUpToDate, LiveVersion: "v1.2.0", CandidateVersion: "v1.2.0"}
 	lineCases := []struct {
 		name   string
@@ -350,6 +369,7 @@ func TestUpdateCommandReinstallPrintsResult(t *testing.T) {
 		want   string
 	}{
 		{name: "reinstalled", result: reinstalled, want: "Reinstalled v1.2.0: it is deployed again (canary of 3 runs); report: reports/verify-2026-11-28T09-00.json.\n"},
+		{name: "only the Python packages", result: repaired, want: "Installed the Python packages of the deployed version again; its next run can start.\n"},
 		{name: "up to date", result: upToDate, want: "Nothing to reinstall: v1.2.0 is already deployed.\n"},
 	}
 	for _, testCase := range lineCases {

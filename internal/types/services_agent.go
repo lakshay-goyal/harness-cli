@@ -28,8 +28,8 @@ type ToolboxDependencies struct {
 	SpecLintService        SpecLintService
 	SpecDiagramService     SpecDiagramService
 	BuildService           BuildService
-	// PythonFinder checks the picked framework's Python before research forgets anything; nil skips the check.
-	PythonFinder PythonFinder
+	// ProductPythonGuard checks the picked framework's Python before research forgets anything; nil skips the check.
+	ProductPythonGuard ProductPythonGuard
 	// ProductEnvironmentService asks before the build whether the product's Python packages may be installed; nil skips.
 	ProductEnvironmentService ProductEnvironmentService
 	SecretEnvFileService      SecretEnvFileService

@@ -35,16 +35,16 @@ type notRunBuildService struct{ calls int }
 func (service *notRunBuildService) Build(context.Context) (buildmodels.BuildResult, error) {
 	service.calls++
 	return buildmodels.BuildResult{Export: buildmodels.FrameworkExport{Framework: "crewai", Exported: true, BuiltNotRun: true}},
-		builderrors.NewErrBuiltNotRun("crewai", "exports/crewai/.venv", "python_environment.crewai")
+		builderrors.NewErrBuiltNotRun("crewai", "exports/crewai/.venv", "python_environment.crewai", "its packages are not installed")
 }
 
 // Behaviour 7: the chat's run_research looks for the Python first. Without one, nothing is wiped, started or paid.
 func TestRunResearchToolWithoutAFittingPythonStartsNothing(t *testing.T) {
 	log := &researchCallLog{}
-	finder := &testutil.FakePythonFinder{Error: sharederrors.NewErrFrameworkRuntimeMissing("langgraph", "no Python was found", "uv python install 3.12")}
+	pythonGuard := &testutil.FakeProductEnvironmentService{GuardError: sharederrors.NewErrFrameworkRuntimeMissing("langgraph", "no Python was found", "uv python install 3.12")}
 	toolbox := agent.NewToolbox(types.ToolboxDependencies{
 		PhaseService: &fakeResearchPhaseService{log: log}, ResearchFacetService: &fakeResearchFacetService{log: log},
-		IntentService: frameworkIntentService{framework: "langgraph"}, PythonFinder: finder,
+		IntentService: frameworkIntentService{framework: "langgraph"}, ProductPythonGuard: pythonGuard,
 		FrameworkChangeService: &testutil.FakeFrameworkChangeService{},
 		ResearchRepository:     researchrepositories.NewResearchRepository(storage.NewMemoryFileStore()), Logger: testutil.DiscardLogger(),
 	}, types.ToolboxSettings{ProjectDirectory: t.TempDir()})
@@ -58,22 +58,25 @@ func TestRunResearchToolWithoutAFittingPythonStartsNothing(t *testing.T) {
 	if len(log.calls) != 0 {
 		t.Errorf("calls = %v, want none", log.calls)
 	}
+	if len(pythonGuard.GuardPrompters) != 1 || pythonGuard.GuardPrompters[0] != types.Prompter(prompter) {
+		t.Errorf("asked with %v, want the chat's prompter once", pythonGuard.GuardPrompters)
+	}
 }
 
-// A framework that does not run on Python needs no finder answer.
+// A framework that does not run on Python needs no Python.
 func TestRunResearchToolLooksForNoPythonForTypeScript(t *testing.T) {
 	log := &researchCallLog{}
-	finder := &testutil.FakePythonFinder{Error: sharederrors.NewErrFrameworkRuntimeMissing("typescript", "not asked", "nothing")}
+	pythonGuard := &testutil.FakeProductEnvironmentService{GuardError: sharederrors.NewErrFrameworkRuntimeMissing("typescript", "not asked", "nothing")}
 	toolbox := agent.NewToolbox(types.ToolboxDependencies{
 		PhaseService:  &fakeResearchPhaseService{log: log, startError: sharederrors.NewErrInvalidInput("phase", "stop here")},
-		IntentService: frameworkIntentService{framework: "typescript"}, PythonFinder: finder, Logger: testutil.DiscardLogger(),
+		IntentService: frameworkIntentService{framework: "typescript"}, ProductPythonGuard: pythonGuard, Logger: testutil.DiscardLogger(),
 		FrameworkChangeService: &testutil.FakeFrameworkChangeService{},
 	}, types.ToolboxSettings{ProjectDirectory: t.TempDir()})
 
 	runResearchTool(toolbox, `{}`, &testutil.FakeQuestionPrompter{})
 
-	if len(finder.Asked) != 0 || len(log.calls) != 1 {
-		t.Errorf("asked = %v, calls = %v; want no lookup and the phase started", finder.Asked, log.calls)
+	if len(pythonGuard.GuardFrameworks) != 0 || len(log.calls) != 1 {
+		t.Errorf("asked = %v, calls = %v; want no lookup and the phase started", pythonGuard.GuardFrameworks, log.calls)
 	}
 }
 
@@ -125,21 +128,21 @@ func TestRunBuildToolWithoutAFittingPythonBuildsNothing(t *testing.T) {
 func TestStageToolsCheckTheFrameworkBeforeThePython(t *testing.T) {
 	for _, toolName := range []string{"run_research", "run_build"} {
 		log := &researchCallLog{}
-		finder := &testutil.FakePythonFinder{}
+		pythonGuard := &testutil.FakeProductEnvironmentService{}
 		environmentService := &testutil.FakeProductEnvironmentService{}
 		buildService := &notRunBuildService{}
 		toolbox := agent.NewToolbox(types.ToolboxDependencies{
 			PhaseService: &fakeResearchPhaseService{log: log}, ResearchFacetService: &fakeResearchFacetService{log: log},
-			IntentService: frameworkIntentService{framework: "crewai"}, PythonFinder: finder, BuildService: buildService,
+			IntentService: frameworkIntentService{framework: "crewai"}, ProductPythonGuard: pythonGuard, BuildService: buildService,
 			ProductEnvironmentService: environmentService, Logger: testutil.DiscardLogger(),
 			FrameworkChangeService: &testutil.FakeFrameworkChangeService{CheckError: sharederrors.NewErrFrameworkMismatch("langgraph", "crewai")},
 		}, types.ToolboxSettings{ProjectDirectory: t.TempDir()})
 
 		result := toolbox.Run(context.Background(), types.ToolCall{ID: "call", Name: toolName}, &testutil.FakeQuestionPrompter{})
 
-		if !result.IsError || len(finder.Asked) != 0 || len(environmentService.Frameworks) != 0 || len(log.calls) != 0 || buildService.calls != 0 {
-			t.Errorf("%s: result = %+v, finder %v, environment %v, research %v, builds %d; want only the mismatch",
-				toolName, result, finder.Asked, environmentService.Frameworks, log.calls, buildService.calls)
+		if !result.IsError || len(pythonGuard.GuardFrameworks) != 0 || len(environmentService.Frameworks) != 0 || len(log.calls) != 0 || buildService.calls != 0 {
+			t.Errorf("%s: result = %+v, guard %v, environment %v, research %v, builds %d; want only the mismatch",
+				toolName, result, pythonGuard.GuardFrameworks, environmentService.Frameworks, log.calls, buildService.calls)
 		}
 	}
 }

@@ -14,12 +14,12 @@ import (
 // T7 (S01-107): an export built without its framework installed prints "built, not run", never "load check passed".
 func TestBuildCommandPrintsBuiltNotRunForAnExportWithoutItsFramework(t *testing.T) {
 	notRunResult := buildCommandSuccessResult()
-	exportJSON := `{"framework":"crewai","exported":true,"directory":"exports/crewai","files":31,"checked":true,"built_not_run":true}`
+	exportJSON := `{"framework":"crewai","exported":true,"directory":"exports/crewai","files":31,"checked":true,"built_not_run":true,"not_run_reason":"its packages are not installed"}`
 	if err := json.Unmarshal([]byte(exportJSON), &notRunResult.Export); err != nil {
 		t.Fatalf("could not decode the export: %v", err)
 	}
 	notRunResult.GateApproved = false
-	notRunError := builderrors.NewErrBuiltNotRun("crewai", "exports/crewai/.venv", "python_environment.crewai")
+	notRunError := builderrors.NewErrBuiltNotRun("crewai", "exports/crewai/.venv", "python_environment.crewai", "its packages are not installed")
 	buildService := &buildCommandFakeService{result: notRunResult, err: notRunError}
 
 	result := clitest.RunCommand(t, buildcommands.NewBuildCommand(buildService), "")
@@ -28,7 +28,7 @@ func TestBuildCommandPrintsBuiltNotRunForAnExportWithoutItsFramework(t *testing.
 		t.Errorf("exit = %d, stderr = %q, stdout = %q; want exit 7, an open gate and no next step", result.ExitCode, result.Stderr, result.Stdout)
 	}
 
-	if !strings.Contains(result.Stdout, "built, not run") || strings.Contains(result.Stdout, "load check passed") {
+	if !strings.Contains(result.Stdout, "built, not run: its packages are not installed") || strings.Contains(result.Stdout, "load check passed") {
 		t.Errorf("expected \"built, not run\" and no \"load check passed\", got %q", result.Stdout)
 	}
 }

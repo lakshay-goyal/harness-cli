@@ -11,6 +11,7 @@ import (
 
 	"harness_cli/internal/apperrors/deployerrors"
 	"harness_cli/internal/models/deploymodels"
+	"harness_cli/internal/testutil"
 	"harness_cli/internal/types"
 )
 
@@ -72,10 +73,7 @@ func TestDeployOfAPythonExportUsesAndSavesTheEnvironmentPython(t *testing.T) {
 	fixture := newDeployServiceFixture(t)
 	deployPickFramework(t, fixture, "crewai", "main.py")
 	environmentPython := pythonEnvironmentPathOf("crewai")
-	fixture.processRunner.paths[environmentPython] = environmentPython
-	if err := fixture.projectStore.WriteFile("exports/crewai/.venv/bin/python", []byte("#!python\n")); err != nil {
-		t.Fatal(err)
-	}
+	fixture.environmentChecker = &testutil.FakeProductEnvironmentService{Checked: types.ProductEnvironment{Status: types.ProductEnvironmentReady, PythonPath: environmentPython}}
 
 	_, err := fixture.build().Deploy(context.Background(), deploymodels.DeployTargetLocalCron)
 
@@ -132,20 +130,116 @@ func TestScheduledRunStartsTheSavedPython(t *testing.T) {
 	}
 }
 
-// T5 (S01-105): a deployment.json from before the path was saved still runs, with the runner's own program.
-func TestRunOfADeploymentWithoutASavedPythonStillRuns(t *testing.T) {
+// V09 (S01-105): a deployment.json from before the path was saved runs with the product's own environment when there is
+// one, else with the python on PATH. It never falls back to whatever the runner starts.
+func TestRunOfADeploymentWithoutASavedPythonFindsItsPython(t *testing.T) {
+	for _, testCase := range []struct {
+		name           string
+		hasEnvironment bool
+		wantProgram    string
+	}{
+		{name: "with .venv", hasEnvironment: true, wantProgram: pythonEnvironmentPathOf("crewai")},
+		{name: "without .venv", wantProgram: deployTestPythonPath},
+	} {
+		t.Run(testCase.name, func(t *testing.T) {
+			fixture := newDeployServiceFixture(t)
+			writeDeploymentWithPythonPath(t, fixture, "crewai", "")
+			fixture.processRunner.paths["python3"] = deployTestPythonPath
+			if testCase.hasEnvironment {
+				if err := fixture.projectStore.WriteFile("exports/crewai/.venv/bin/python", []byte("#!python\n")); err != nil {
+					t.Fatal(err)
+				}
+			}
+			fixture.clock.now = deployTestMonday
+			fixture.pythonRunner.steps = []deployNodeStep{{exitCode: 0, stdout: deploySummaryLine(deploymodels.RunStatusSucceeded, "", "")}}
+
+			outcome, err := fixture.build().StartRun(context.Background(), true)
+
+			if err != nil || outcome.Status != deploymodels.RunStatusSucceeded {
+				t.Fatalf("expected an older deployment to run, got %+v %v", outcome, err)
+			}
+			if len(fixture.pythonRunner.requests) != 1 || deployProgramOf(fixture.pythonRunner.requests[0]) != testCase.wantProgram {
+				t.Errorf("requests = %+v, want %s", fixture.pythonRunner.requests, testCase.wantProgram)
+			}
+		})
+	}
+}
+
+// D85, V02: a live run asks the same check as a build. A product that is not ready never starts; the run is saved as
+// failed with the reason and the command that repairs it.
+func TestLiveRunOfAProductThatIsNotReadyFailsWithTheReason(t *testing.T) {
 	fixture := newDeployServiceFixture(t)
-	writeDeploymentWithPythonPath(t, fixture, "crewai", "")
+	writeDeploymentWithPythonPath(t, fixture, "crewai", pythonEnvironmentPathOf("crewai"))
+	checker := &testutil.FakeProductEnvironmentService{Checked: types.ProductEnvironment{Status: types.ProductEnvironmentNotReady, Reason: "pydantic is not installed"}}
+	fixture.environmentChecker = checker
+	fixture.clock.now = deployTestMonday
+
+	_, err := fixture.build().StartRun(context.Background(), true)
+
+	if err == nil || !strings.Contains(err.Error(), "pydantic is not installed") || !strings.Contains(err.Error(), "forge update --reinstall") {
+		t.Errorf("err = %v, want the reason and the repair command", err)
+	}
+	if len(fixture.pythonRunner.requests) != 0 {
+		t.Errorf("started %+v, want nothing started", fixture.pythonRunner.requests)
+	}
+	entries := fixture.indexEntries(t)
+	if len(entries) != 1 || entries[0].Status != deploymodels.RunStatusFailed {
+		t.Errorf("run index = %+v, want one failed run", entries)
+	}
+	if len(checker.CheckRequests) != 1 || checker.CheckRequests[0] != (types.ProductEnvironmentRequest{Framework: "crewai", DeployedPython: pythonEnvironmentPathOf("crewai")}) {
+		t.Errorf("asked %+v, want the deployed python checked once", checker.CheckRequests)
+	}
+	deployRequireLockReleased(t, fixture)
+}
+
+// V12, D87: CrewAI writes its own files inside the project, for every live run.
+func TestLiveRunKeepsCrewAIFilesInTheProject(t *testing.T) {
+	fixture := newDeployServiceFixture(t)
+	writeDeploymentWithPythonPath(t, fixture, "crewai", pythonEnvironmentPathOf("crewai"))
 	fixture.clock.now = deployTestMonday
 	fixture.pythonRunner.steps = []deployNodeStep{{exitCode: 0, stdout: deploySummaryLine(deploymodels.RunStatusSucceeded, "", "")}}
 
-	outcome, err := fixture.build().StartRun(context.Background(), true)
-
-	if err != nil || outcome.Status != deploymodels.RunStatusSucceeded {
-		t.Fatalf("expected an older deployment to run, got %+v %v", outcome, err)
+	if _, err := fixture.build().StartRun(context.Background(), true); err != nil {
+		t.Fatal(err)
 	}
-	if len(fixture.pythonRunner.requests) != 1 || deployProgramOf(fixture.pythonRunner.requests[0]) != "" {
-		t.Errorf("expected the runner's own program, got %+v", fixture.pythonRunner.requests)
+
+	wantEntry := "CREWAI_STORAGE_DIR=" + filepath.Join(deployTestProjectDirectory, "exports", "crewai", ".crewai")
+	if !deployContains(fixture.pythonRunner.requests[0].Environment, wantEntry) {
+		t.Errorf("environment = %q, want %s", fixture.pythonRunner.requests[0].Environment, wantEntry)
+	}
+}
+
+// V01, D76: the version that ran before comes back with its own Python whatever the check says. The answer is only a
+// warning with the one repair command.
+func TestRestoreDeploysTheOldPythonEvenWhenItCannotRun(t *testing.T) {
+	savedPython := pythonEnvironmentPathOf("crewai")
+	for _, testCase := range []struct {
+		name        string
+		checker     *testutil.FakeProductEnvironmentService
+		wantWarning string
+	}{
+		{name: "ready", checker: &testutil.FakeProductEnvironmentService{}},
+		{name: "not ready", wantWarning: "its packages are not installed", checker: &testutil.FakeProductEnvironmentService{Checked: types.ProductEnvironment{Status: types.ProductEnvironmentNotAllowed, Reason: "its packages are not installed"}}},
+		{name: "the check fails", wantWarning: "disk is gone", checker: &testutil.FakeProductEnvironmentService{CheckError: errors.New("disk is gone")}},
+	} {
+		t.Run(testCase.name, func(t *testing.T) {
+			fixture := newDeployServiceFixture(t)
+			deployPickFramework(t, fixture, "crewai", "main.py")
+			fixture.environmentChecker = testCase.checker
+
+			restored, err := fixture.build().RestoreDeployment(context.Background(),
+				types.RestoreDeploymentRequest{Target: deploymodels.DeployTargetLocalCron, Framework: "crewai", PythonPath: savedPython})
+
+			if err != nil || restored.Deployment.PythonPath != savedPython || len(fixture.deployer.installedEntries) != 1 {
+				t.Fatalf("restored = %+v, err = %v; want the old version scheduled with %s", restored, err, savedPython)
+			}
+			if testCase.wantWarning == "" && restored.Warning != "" {
+				t.Errorf("warning = %q, want none", restored.Warning)
+			}
+			if testCase.wantWarning != "" && (!strings.Contains(restored.Warning, testCase.wantWarning) || !strings.Contains(restored.Warning, "forge update --reinstall")) {
+				t.Errorf("warning = %q, want %q and the repair command", restored.Warning, testCase.wantWarning)
+			}
+		})
 	}
 }
 
@@ -169,43 +263,46 @@ func TestPythonRunGetsNeitherPythonPathNorVirtualEnv(t *testing.T) {
 	}
 }
 
-// Behaviour 5: a python3 without the framework's package cannot run the product, so deploy says what is missing
-// instead of installing a schedule whose every run fails.
-func TestDeployWithoutAnEnvironmentSaysThatTheFrameworkIsMissing(t *testing.T) {
-	fixture := newDeployServiceFixture(t)
-	deployPickFramework(t, fixture, "crewai", "main.py")
-	fixture.processRunner.paths["python3"] = deployTestPythonPath
-	fixture.processRunner.packageResult = &types.ProcessResult{ExitCode: 3}
+// Behaviour 5: a product whose packages are not ready cannot run, so deploy says what is missing instead of installing
+// a schedule whose every run fails.
+func TestDeployOfAProductThatIsNotReadySaysWhy(t *testing.T) {
+	for _, framework := range []string{"crewai", "langgraph", "python"} {
+		for _, status := range []string{types.ProductEnvironmentNotReady, types.ProductEnvironmentNotAllowed} {
+			t.Run(framework+" "+status, func(t *testing.T) {
+				fixture := newDeployServiceFixture(t)
+				deployPickFramework(t, fixture, framework, "main.py")
+				fixture.processRunner.paths["python3"] = deployTestPythonPath
+				fixture.environmentChecker = &testutil.FakeProductEnvironmentService{Checked: types.ProductEnvironment{Status: status, Reason: "mcp is not installed"}}
 
-	_, err := fixture.build().Deploy(context.Background(), deploymodels.DeployTargetLocalCron)
+				_, err := fixture.build().Deploy(context.Background(), deploymodels.DeployTargetLocalCron)
 
-	var notInstalledError *deployerrors.ErrFrameworkExportNotInstalled
-	if !errors.As(err, &notInstalledError) || !strings.Contains(err.Error(), "package crewai for "+deployTestPythonPath) {
-		t.Errorf("err = %v, want it to name the missing package and the python", err)
-	}
-	if len(fixture.deployer.installedEntries) != 0 {
-		t.Errorf("expected no scheduler entry")
+				var notInstalledError *deployerrors.ErrFrameworkExportNotInstalled
+				if !errors.As(err, &notInstalledError) || !strings.Contains(err.Error(), "mcp is not installed") {
+					t.Errorf("err = %v, want it to name the missing package", err)
+				}
+				if len(fixture.deployer.installedEntries) != 0 {
+					t.Errorf("expected no scheduler entry")
+				}
+			})
+		}
 	}
 }
 
-// A python3 that has the package, and plain python that needs none, keep deploying without an environment.
-func TestDeployWithoutAnEnvironmentStillWorksWhenPythonFits(t *testing.T) {
-	for framework, wantQuestions := range map[string]int{"crewai": 1, "python": 0} {
-		t.Run(framework, func(t *testing.T) {
-			fixture := newDeployServiceFixture(t)
-			deployPickFramework(t, fixture, framework, "main.py")
-			fixture.processRunner.paths["python3"] = deployTestPythonPath
-			fixture.processRunner.packageResult = &types.ProcessResult{}
+// A forced Python that does not fit stops a deploy with the error of the check (D86), and plain python without packages
+// deploys with the Python the check found.
+func TestDeployUsesTheAnswerOfTheCheck(t *testing.T) {
+	fixture := newDeployServiceFixture(t)
+	deployPickFramework(t, fixture, "python", "main.py")
+	checkError := errors.New("stand-in for ErrFrameworkRuntimeMissing")
+	fixture.environmentChecker = &testutil.FakeProductEnvironmentService{CheckError: checkError}
+	if _, err := fixture.build().Deploy(context.Background(), deploymodels.DeployTargetLocalCron); !errors.Is(err, checkError) {
+		t.Errorf("err = %v, want the check's error", err)
+	}
 
-			deployment, err := fixture.build().Deploy(context.Background(), deploymodels.DeployTargetLocalCron)
-
-			if err != nil || deployment.PythonPath != deployTestPythonPath {
-				t.Errorf("deployment = %+v, err = %v; want python3 saved", deployment, err)
-			}
-			if len(fixture.processRunner.requests) != wantQuestions {
-				t.Errorf("asked python %d times, want %d", len(fixture.processRunner.requests), wantQuestions)
-			}
-		})
+	fixture.environmentChecker = &testutil.FakeProductEnvironmentService{Checked: types.ProductEnvironment{Status: types.ProductEnvironmentReady, PythonPath: deployTestPythonPath}}
+	deployment, err := fixture.build().Deploy(context.Background(), deploymodels.DeployTargetLocalCron)
+	if err != nil || deployment.PythonPath != deployTestPythonPath {
+		t.Errorf("deployment = %+v, err = %v; want the Python of the check saved", deployment, err)
 	}
 }
 
