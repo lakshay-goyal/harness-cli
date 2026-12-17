@@ -229,19 +229,19 @@ func checkSigning(t *testing.T, state actionState, who string) {
 	before := runStopsBefore(t, state)
 	person := &frameworkChangePrompter{answer: sharedmodels.ConfirmAnswerYes}
 	request := requests.SignIntentRequest{SignedBy: requests.DefaultSignerName}
-	switch who {
-	case "terminal yes":
-		request.Prompter = person
-	case "chat after yes":
-		request.Prompter, request.FrameworkConfirmed = person, true
-	}
-
-	_, err := harness.service.SignIntent(context.Background(), request)
-
 	chosen := frameworkOfName[state.config]
 	if chosen == "" {
 		chosen = "typescript" // the contract's own answer
 	}
+	switch who {
+	case "terminal yes":
+		request.Prompter = person
+	case "chat after yes":
+		request.Prompter, request.ConfirmedFramework = person, chosen
+	}
+
+	_, err := harness.service.SignIntent(context.Background(), request)
+
 	contractFramework := "typescript"
 	if state.contract == "edited" {
 		contractFramework = "crewai"

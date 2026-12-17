@@ -134,7 +134,7 @@ func TestFrameworkToSignIsTheLoginFramework(t *testing.T) {
 	draft := intakeSignableIntent()
 	draft.Target = &sharedmodels.ProductTarget{Framework: "n8n"}
 
-	framework, err := newFrameworkChangeService(harness).FrameworkToSign(draft)
+	framework, _, err := newFrameworkChangeService(harness).FrameworkToSign(draft)
 
 	requireNoError(t, err, "FrameworkToSign")
 	if framework != "python" {
