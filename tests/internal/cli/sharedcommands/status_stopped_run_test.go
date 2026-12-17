@@ -6,6 +6,8 @@ import (
 	"testing"
 	"time"
 
+	"github.com/spf13/cobra"
+
 	sharedcommands "harness_cli/internal/cli/sharedcommands"
 	"harness_cli/internal/types"
 
@@ -57,13 +59,21 @@ func TestStatusShowsTheLastRunWhenItWasStopped(t *testing.T) {
 	}
 }
 
-// A run index that cannot be read is an error, not a project without stopped runs.
-func TestStatusReturnsTheErrorOfAnUnreadableRunIndex(t *testing.T) {
+// F03: a run index that cannot be read (one torn line) never hides the project's status. The status is shown, and it
+// says that the runs could not be read and why; it does not claim there is no stopped run.
+func TestStatusShowsTheProjectAndSaysThatTheRunIndexCannotBeRead(t *testing.T) {
 	readError := errors.New("permission denied")
+	command := func() *cobra.Command {
+		return sharedcommands.NewStatusCommandWithRuns(newTestProjectService(newStatusTestStore(t)), statusFakeRunQueryService{err: readError})
+	}
 
-	result := runCommandForTest(t, sharedcommands.NewStatusCommandWithRuns(newTestProjectService(newStatusTestStore(t)), statusFakeRunQueryService{err: readError}), "")
+	text := runCommandForTest(t, command(), "")
+	asJSON := runCommandForTest(t, command(), "", "--json")
 
-	if result.ExitCode == 0 || !strings.Contains(result.Stderr, readError.Error()) {
-		t.Errorf("exit = %d, stderr = %q; want the read error", result.ExitCode, result.Stderr)
+	if text.ExitCode != 0 || !strings.Contains(text.Stdout, "PHASE") || !strings.Contains(text.Stdout, "Runs:") || !strings.Contains(text.Stdout, "could not be read: "+readError.Error()) {
+		t.Errorf("exit = %d, stdout = %q, stderr = %q; want the status and the notice", text.ExitCode, text.Stdout, text.Stderr)
+	}
+	if asJSON.ExitCode != 0 || !strings.Contains(asJSON.Stdout, `"runs_error": "permission denied"`) {
+		t.Errorf("exit = %d, JSON = %s; want runs_error", asJSON.ExitCode, asJSON.Stdout)
 	}
 }

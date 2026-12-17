@@ -11,6 +11,7 @@ type ProjectStatusDTO struct {
 	Phases       []PhaseStatusDTO  `json:"phases"`                // always 8, pipeline order
 	Gates        []GateDecisionDTO `json:"gates"`                 // every record, oldest first; [] when none
 	StoppedRun   *StoppedRunDTO    `json:"stopped_run,omitempty"` // the last run, only when it was stopped before it started
+	RunsError    string            `json:"runs_error,omitempty"`  // why the runs could not be read; then StoppedRun says nothing
 }
 
 // StoppedRunDTO is a run of the deployed workflow that Forge stopped before it started.

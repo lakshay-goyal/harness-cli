@@ -68,6 +68,14 @@ type LoginService interface {
 	FixedFramework() (string, bool)
 }
 
+// SignedFrameworkSource tells which framework the signed contract is for, so the login can follow it when config.json
+// has no framework. It only reads.
+type SignedFrameworkSource interface {
+	// SignedFramework returns the framework of the signed contract, and false when there is no signed contract or
+	// it cannot be read.
+	SignedFramework() (string, bool)
+}
+
 // ProjectConfigService reads and updates .forge/config.json. It is the first place Forge looks before asking the
 // user a question: login choices, intake answers and records of the agent's questions and major decisions live there.
 type ProjectConfigService interface {

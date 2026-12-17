@@ -525,6 +525,9 @@ func (fixture *deployServiceFixture) build() types.RestoringDeployService {
 		runStore = fixture.forgeStore
 	}
 	logger := slog.New(slog.NewJSONHandler(fixture.logOutput, &slog.HandlerOptions{Level: slog.LevelDebug}))
+	if fixture.frameworkChangeService == nil {
+		fixture.frameworkChangeService = &testutil.FakeFrameworkChangeService{}
+	}
 	approvalService := deploy.NewApprovalService(deployrepositories.NewApprovalRepository(fixture.forgeStore), deployFakeSecretScanner{}, logger, fixture.clock.currentTime)
 	dependencies := types.DeployDependencies{
 		PhaseService:           fixture.phaseService,
