@@ -83,6 +83,12 @@ type FrameworkNoticeSource interface {
 	FrameworkNotice() string
 }
 
+// FrameworkStatusLineSource gives the status line "Framework   crewai = crewai, ok" (S08 example, S01 step 2).
+// STUB for the red tests of slice 5. A source that also has this method gets the line printed by `forge status`.
+type FrameworkStatusLineSource interface {
+	FrameworkStatusLine() string
+}
+
 // FrameworkChangeService notices when the user edited the framework in .forge/config.json after signing.
 type FrameworkChangeService interface {
 	FrameworkNoticeSource
@@ -100,6 +106,19 @@ type FrameworkChangeService interface {
 	FrameworkToSign(intent *intakemodels.IntentContract) (framework string, isFromLogin bool, err error)
 	// AnnounceFramework shows which framework the stage that just started works for.
 	AnnounceFramework()
+	// GuardFrameworkMatches checks the framework at the start or end of one stage and saves one framework_check
+	// event. STUB for the red tests of slice 5: the real one is built in the slice.
+	GuardFrameworkMatches(ctx context.Context, prompter Prompter, stage string, moment string) error
+}
+
+// FrameworkCheckData is the payload of a framework_check event (S08 event list, S01 step 2). STUB (slice 5 red tests).
+type FrameworkCheckData struct {
+	Stage    string `json:"stage"`
+	Moment   string `json:"moment"` // start | end
+	Expected string `json:"expected"`
+	Found    string `json:"found"`
+	Source   string `json:"source"`
+	Result   string `json:"result"` // ok | warning | mismatch | not_proven
 }
 
 // IntakeDependencies groups the services and ports the intake uses (all required, none nil).
