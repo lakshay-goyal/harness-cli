@@ -98,14 +98,15 @@ func pythonBuildScript(t *testing.T) string {
 	}
 	coreEntries := script["core"].([]any)
 	for _, node := range waveSixBodyNodes {
-		entry := waveFiveCoreEntry("builder", fmt.Sprintf("Port the verified TypeScript body of workflow node %q", node.id), "ported",
-			"sess-port-"+node.id, map[string]any{"node_id": node.id, "body_py": pythonPortBodies[node.id], "notes": "e2e fixture"})
-		entry["max_uses"] = 1
-		coreEntries = append(coreEntries, entry)
 		directPrompt := ""
 		if node.kind == "llm" {
 			directPrompt = "Write one post of at most 280 characters in the brand voice.\n"
 		}
+		entry := waveFiveCoreEntry("builder", fmt.Sprintf("Port the verified TypeScript body of workflow node %q", node.id), "ported",
+			"sess-port-"+node.id, map[string]any{
+				"node_id": node.id, "body_py": pythonPortBodies[node.id], "prompt_md": directPrompt, "notes": "e2e fixture"})
+		entry["max_uses"] = 1
+		coreEntries = append(coreEntries, entry)
 		directEntry := waveFiveCoreEntry("builder", fmt.Sprintf("Write the body of workflow node %q (kind %s) in Python", node.id, node.kind),
 			"body written", "sess-direct-"+node.id, map[string]any{
 				"node_id": node.id, "body_py": pythonPortBodies[node.id], "prompt_md": directPrompt, "notes": "e2e fixture"})

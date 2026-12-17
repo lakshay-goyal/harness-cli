@@ -7,7 +7,7 @@
 - Test helper extension: `buildServiceNodeIDOfRequest` also recognizes `exports/<framework>/nodes/<id>_body.py`, so
   Python strategy tests reuse the existing core-adapter fake without changing any existing assertion.
 - Unfinished frameworks (CrewAI, LangGraph, n8n, Agent SDK) keep today's path and their build, verify and simulate
-  results carry `tested_status: "converted, not tested"` and `tested_folder` evidence; they never say `tested`.
+  results carry `test_status: "converted, not tested"` and `tested_folder` evidence; they never say `tested`.
 - The update workspace mirrors `exports/` product code recursively on install and copy, skipping `.venv`,
   `node_modules`, `.crewai` and caches, so the canary runs new product code while the live environment stays (D88).
 - Out of scope by the slice brief and absent on this base: framework detectors/pages/block writers (slices 5, 16) and
@@ -32,3 +32,11 @@
   into live and the canary's `runs start` loads the new guard body and writes its marker in the live project folder.
 - Python `main.py --simulate` uses the product folder for the workflow and `--project` for the Forge `.forge/sim`
   output folder, so the real plain-Python simulate e2e (`TestSimulatePlainPythonProductRunsThroughMainPy`) passes.
+
+## Review fix round (af218b28)
+
+- Confirmed the only TypeScript golden change is `src/main.ts` (the `--proof` driver and its temporary state folder);
+  every other TypeScript golden file stays byte-identical.
+- The default builder profile now lists the Python export write paths explicitly (`exports/*/nodes/*_body.py` and
+  `exports/*/prompts/*.md`); the Python build checks the profile allowlist before compiling or calling the builder.
+- Proof runs keep their state in a temporary folder and remove it; update skips a leftover `.forge-proof` folder.

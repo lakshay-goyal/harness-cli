@@ -225,7 +225,7 @@ func (service *compileService) CheckSpecForFramework(framework string, spec *des
 	}
 	// 2. The build checks the spec rules before any target runs.
 	problems := appendNewProblems(service.findSpecRuleProblems(spec), frameworkTarget.CheckSpec(spec, intent))
-	if frameworkTarget.Name() == buildmodels.CompileTargetTypeScript || frameworkTarget.Name() == "python" {
+	if frameworkTarget.Name() == buildmodels.CompileTargetTypeScript || frameworkTarget.Name() == intakemodels.FrameworkPython {
 		// TypeScript and plain Python are built directly, without a TypeScript intermediate.
 		return problems, nil
 	}

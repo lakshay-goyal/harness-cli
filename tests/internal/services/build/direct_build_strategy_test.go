@@ -30,11 +30,12 @@ import (
 
 // directBuildFakePythonRunner records the python test requests and returns a fixed exit code.
 type directBuildFakePythonRunner struct {
-	requests       []types.NodeRunRequest
-	exitCode       int
-	stderr         string
-	err            error
-	failSubcommand string
+	requests         []types.NodeRunRequest
+	exitCode         int
+	stderr           string
+	err              error
+	failSubcommand   string
+	failTestNodeOnce map[string]int // remaining failures of each node's --test-node run
 }
 
 func (runner *directBuildFakePythonRunner) Run(ctx context.Context, request types.NodeRunRequest) (types.NodeRunResult, error) {
@@ -43,11 +44,25 @@ func (runner *directBuildFakePythonRunner) Run(ctx context.Context, request type
 	if runner.failSubcommand != "" && !containsArgument(request.Arguments, runner.failSubcommand) {
 		exitCode = 0
 	}
+	if nodeID := testNodeIDOfArguments(request.Arguments); nodeID != "" && runner.failTestNodeOnce[nodeID] > 0 {
+		runner.failTestNodeOnce[nodeID]--
+		exitCode = 1
+	}
 	stderr := runner.stderr
 	if exitCode == 0 {
 		stderr = ""
 	}
 	return types.NodeRunResult{ExitCode: exitCode, Stderr: []byte(stderr)}, runner.err
+}
+
+// testNodeIDOfArguments returns the node id of a --test-node run, or "".
+func testNodeIDOfArguments(arguments []string) string {
+	for index, argument := range arguments {
+		if argument == "--test-node" && index+1 < len(arguments) {
+			return arguments[index+1]
+		}
+	}
+	return ""
 }
 
 func containsArgument(arguments []string, wanted string) bool {
@@ -501,6 +516,9 @@ func TestSharedNodeCasesGiveTheSameResultInNodeAndPython(t *testing.T) {
 	if output, err := proofRun.CombinedOutput(); err != nil {
 		t.Fatalf("expected python --proof to pass: %v\n%s", err, output)
 	}
+	if _, statError := os.Stat(filepath.Join(proofFolder, ".forge-proof")); !os.IsNotExist(statError) {
+		t.Errorf("expected --proof to leave no .forge-proof folder, got %v", statError)
+	}
 }
 
 func writeSharedFixture(t *testing.T, root string, nodeID string, folder string, name string, content string) {
@@ -650,6 +668,9 @@ func TestNodeProductProofModeRunsTheSharedCase(t *testing.T) {
 	if output, err := run.CombinedOutput(); err != nil {
 		t.Fatalf("expected node --proof in sample_stubs mode to pass: %v\n%s", err, output)
 	}
+	if _, statError := os.Stat(filepath.Join(project, ".forge-proof")); !os.IsNotExist(statError) {
+		t.Errorf("expected --proof to leave no .forge-proof folder, got %v", statError)
+	}
 }
 
 // S01-082: the Python strategy runs the whole workflow sample data before the builder and again after it.
@@ -676,5 +697,128 @@ func TestPythonStrategyFollowsTheWholeWorkflowBuildOrder(t *testing.T) {
 	}
 	if !strings.Contains(pythonRunner.requests[3].Arguments[len(pythonRunner.requests[3].Arguments)-1], "after-build") {
 		t.Errorf("last python run must be the after-build whole-workflow run, got %v", pythonRunner.requests[3].Arguments)
+	}
+}
+
+// F1: the Python build runs the prepared product Python, with the scrubbed environment, no secret and a timeout.
+func TestPythonBuildRunsWithThePreparedPythonAndScrubbedEnvironment(t *testing.T) {
+	fixture := newBuildServiceFixture(t, buildServiceXPostingSpec())
+	fixture.intentService.intent.Target = &sharedmodels.ProductTarget{Framework: "python", Hosting: sharedmodels.HostingThisComputer}
+	fixture.coreAdapter.answersByNode["draft"] = []buildServiceCoreAnswer{buildServiceAnswer(string(directBuildPythonAnswer(t,
+		"draft", "def build_prompt(prompt_text, inputs):\n    return prompt_text\n", "Write the post.\n")), 0.2)}
+	fixture.coreAdapter.answersByNode["guard"] = []buildServiceCoreAnswer{buildServiceAnswer(string(directBuildPythonAnswer(t,
+		"guard", "def body(inputs, context):\n    return {\"passed\": True, \"failures\": []}\n", "")), 0.3)}
+	t.Setenv("OPENROUTER_API_KEY", "secret-key-must-not-leak")
+	fixture.settings.PythonCheckEnvironment = []string{
+		"PATH=/usr/bin", "HOME=/tmp/home", "PYTHONDONTWRITEBYTECODE=1",
+		"PYTHONPATH=/tmp/foreign", "VIRTUAL_ENV=/tmp/foreign-venv",
+	}
+	environmentService := &testutil.FakeProductEnvironmentService{Checked: types.ProductEnvironment{
+		Status: types.ProductEnvironmentReady, PythonPath: "/opt/uv/cpython-3.12/bin/python",
+	}}
+	fixture.environmentService = environmentService
+	pythonRunner := &directBuildFakePythonRunner{}
+	strategies := build.NewBuildStrategies(directBuildDependencies(fixture, nil, pythonRunner), fixture.settings, testutil.DiscardLogger(), fixture.clock)
+
+	if _, err := directBuildRun(fixture, directBuildDependencies(fixture, strategies, pythonRunner)); err != nil {
+		t.Fatalf("expected the python build to pass, got %v", err)
+	}
+	if len(environmentService.CheckRequests) == 0 || environmentService.CheckRequests[0].Framework != "python" {
+		t.Errorf("expected CheckProductEnvironment for python, got %+v", environmentService.CheckRequests)
+	}
+	if len(pythonRunner.requests) == 0 {
+		t.Fatal("expected python product runs")
+	}
+	for _, request := range pythonRunner.requests {
+		if request.Program != "/opt/uv/cpython-3.12/bin/python" {
+			t.Errorf("expected the prepared product python, got %q", request.Program)
+		}
+		if request.Timeout <= 0 {
+			t.Errorf("expected a nonzero timeout, got %v", request.Timeout)
+		}
+		if !strings.Contains(strings.Join(request.Environment, "\n"), "PYTHONDONTWRITEBYTECODE=1") {
+			t.Errorf("expected PYTHONDONTWRITEBYTECODE=1 in %v", request.Environment)
+		}
+		joined := strings.Join(request.Environment, "\n")
+		for _, forbidden := range []string{"OPENROUTER_API_KEY", "secret-key-must-not-leak", "PYTHONPATH", "VIRTUAL_ENV"} {
+			if strings.Contains(joined, forbidden) {
+				t.Errorf("expected no %s in the scrubbed environment, got %v", forbidden, request.Environment)
+			}
+		}
+		if strings.Contains(joined, "PATH=/usr/bin") == false {
+			t.Errorf("expected PATH in %v", request.Environment)
+		}
+	}
+}
+
+// F4: a marked Python body whose shared cases fail is rebuilt with the failures quoted, then tested again.
+func TestPythonStrategyRebuildsAMarkedBodyThatFailsSharedCases(t *testing.T) {
+	fixture := newBuildServiceFixture(t, buildServiceXPostingSpec())
+	fixture.intentService.intent.Target = &sharedmodels.ProductTarget{Framework: "python", Hosting: sharedmodels.HostingThisComputer}
+	fixture.coreAdapter.answersByNode["guard"] = []buildServiceCoreAnswer{buildServiceAnswer(string(directBuildPythonAnswer(t,
+		"guard", "def body(inputs, context):\n    return {\"passed\": True, \"failures\": []}\n", "")), 0.3)}
+	if err := fixture.memoryStore.WriteFile("exports/python/nodes/draft_body.py", []byte("# forge:builder node=draft spec="+nodeBodyTestSpecHash+
+		"\ndef build_prompt(prompt_text, inputs):\n    return prompt_text\n")); err != nil {
+		t.Fatalf("could not mark draft: %v", err)
+	}
+	if err := fixture.memoryStore.WriteFile("exports/python/nodes/guard_body.py", []byte("# forge:builder node=guard spec="+nodeBodyTestSpecHash+
+		"\ndef body(inputs, context):\n    return {\"passed\": False, \"failures\": [\"old\"]}\n")); err != nil {
+		t.Fatalf("could not mark guard: %v", err)
+	}
+	pythonRunner := &directBuildFakePythonRunner{
+		failTestNodeOnce: map[string]int{"guard": 1},
+		stderr:           "mutant duplicate_post is rejected: guard returned ok",
+	}
+	strategies := build.NewBuildStrategies(directBuildDependencies(fixture, nil, pythonRunner), fixture.settings, testutil.DiscardLogger(), fixture.clock)
+
+	result, err := directBuildRun(fixture, directBuildDependencies(fixture, strategies, pythonRunner))
+	if err != nil {
+		t.Fatalf("expected the python build to pass after the rebuild, got %v", err)
+	}
+	if !reflect.DeepEqual(fixture.coreAdapter.requestNodeIDs, []string{"guard"}) {
+		t.Fatalf("expected only guard rebuilt, got %v", fixture.coreAdapter.requestNodeIDs)
+	}
+	failuresText, present := buildPromptBlock(fixture.coreAdapter.requests[0].Prompt, "earlier_failures")
+	if !present || !strings.Contains(failuresText, "mutant duplicate_post is rejected: guard returned ok") {
+		t.Errorf("expected the earlier failure quoted, got %q", failuresText)
+	}
+	if buildServiceNodeRecord(t, result, "guard").Action != buildmodels.NodeBuildRebuilt || buildServiceNodeRecord(t, result, "guard").L1Status != sharedmodels.CheckStatusPass {
+		t.Errorf("expected guard rebuilt and passing, got %+v", buildServiceNodeRecord(t, result, "guard"))
+	}
+	if buildServiceNodeRecord(t, result, "draft").Action != buildmodels.NodeBuildReused {
+		t.Errorf("expected draft reused, got %+v", buildServiceNodeRecord(t, result, "draft"))
+	}
+	guardTests := 0
+	for _, request := range pythonRunner.requests {
+		if testNodeIDOfArguments(request.Arguments) == "guard" {
+			guardTests++
+		}
+	}
+	if guardTests != 2 {
+		t.Errorf("expected guard tested before and after the rebuild, got %d", guardTests)
+	}
+	if !result.GateApproved {
+		t.Errorf("expected the gate approved, got %+v", result)
+	}
+}
+
+// F5 (R04): the Python strategy checks the profile allowlist before compiling or calling the builder.
+func TestPythonStrategyRefusesANarrowedAllowlistBeforeSpending(t *testing.T) {
+	fixture := newBuildServiceFixture(t, buildServiceXPostingSpec())
+	fixture.intentService.intent.Target = &sharedmodels.ProductTarget{Framework: "python", Hosting: sharedmodels.HostingThisComputer}
+	fixture.profileService.profile.WriteAllowlist = []string{"src/nodes/*/body.ts", "prompts/**"}
+	pythonRunner := &directBuildFakePythonRunner{}
+	strategies := build.NewBuildStrategies(directBuildDependencies(fixture, nil, pythonRunner), fixture.settings, testutil.DiscardLogger(), fixture.clock)
+
+	_, err := directBuildRun(fixture, directBuildDependencies(fixture, strategies, pythonRunner))
+
+	var notAllowed *builderrors.ErrBuildWriteNotAllowed
+	if !errors.As(err, &notAllowed) || notAllowed.Path != "exports/python/prompts/draft.md" {
+		t.Fatalf("expected ErrBuildWriteNotAllowed for the python prompt, got %v", err)
+	}
+	buildServiceRequireExitCode(t, err, sharederrors.ExitCodeInvalidInput)
+	if fixture.compileService.calls != 0 || len(fixture.coreAdapter.requests) != 0 || len(pythonRunner.requests) != 0 || len(fixture.recordingStore.writtenPaths) != 0 {
+		t.Errorf("expected no compile, builder, product run or write, got %v, %d requests, %d writes",
+			fixture.callLog.calls, len(fixture.coreAdapter.requests), len(fixture.recordingStore.writtenPaths))
 	}
 }

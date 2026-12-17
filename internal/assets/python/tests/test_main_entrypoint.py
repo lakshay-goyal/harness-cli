@@ -151,3 +151,35 @@ def test_run_once_refuses_a_run_id_of_the_wrong_shape(tmp_path):
     assert result.returncode == 1
     assert "run id does not match" in result.stderr
     assert not (tmp_path / "state").exists()
+
+
+def test_test_node_without_an_id_exits_two_with_usage(tmp_path):
+    project = write_two_node_project(tmp_path, "python", TRANSFORM_BODY)
+
+    result = run_main(project, "--test-node")
+
+    assert result.returncode == 2
+    assert result.stderr.startswith("usage: python3 main.py")
+
+
+def test_test_modes_reject_unknown_flags(tmp_path):
+    project = write_two_node_project(tmp_path, "python", TRANSFORM_BODY)
+
+    for arguments in (("--test-node", "--bogus"), ("--test", "--bogus"), ("--test", "--test-node")):
+        result = run_main(project, *arguments)
+
+        assert result.returncode == 2, arguments
+        assert result.stderr.startswith("usage: python3 main.py"), arguments
+
+
+def test_test_node_with_an_id_runs_only_that_nodes_cases(tmp_path):
+    project = write_two_node_project(tmp_path, "python", 'def body(inputs, context):\n    return {"ok": True}\n')
+    fixtures = project / "tests" / "fixtures" / "draft" / "cases"
+    fixtures.mkdir(parents=True)
+    (fixtures / "good.json").write_text(json.dumps({"inputs": {}, "expected": {"ok": True}}), encoding="utf-8")
+
+    result = run_main(project, "--test-node", "draft")
+
+    assert result.returncode == 0, result.stderr
+    line = json.loads(result.stdout.strip().splitlines()[-1])
+    assert line == {"test": "ok", "cases": 1, "mutants": 0}

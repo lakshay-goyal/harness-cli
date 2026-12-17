@@ -7,6 +7,7 @@ import (
 	"path/filepath"
 	"strings"
 
+	"harness_cli/compile-target/definitions"
 	"harness_cli/internal/apperrors/builderrors"
 	"harness_cli/internal/models/designmodels"
 	"harness_cli/internal/models/sharedmodels"
@@ -38,11 +39,16 @@ func (service *buildService) runWholeWorkflowSample(ctx context.Context, run *bu
 	if err := os.WriteFile(casePath, caseText, 0o600); err != nil {
 		return builderrors.NewErrPreparingBuild(err)
 	}
-	result, runError := runner.Run(ctx, types.NodeRunRequest{
+	request := types.NodeRunRequest{
 		Directory: program.DirectoryIn(service.settings.ProjectDirectory),
 		Arguments: program.TestArguments(casePath),
-		Timeout:   0,
-	})
+		Timeout:   pythonBuildRunTimeout,
+	}
+	if program.Runtime == shared.RuntimePython {
+		request.Program = run.productPythonProgram
+		request.Environment = service.pythonBuildEnvironment()
+	}
+	result, runError := runner.Run(ctx, request)
 	if runError != nil {
 		if ctx.Err() != nil {
 			return builderrors.NewErrBuildCancelled(ctx.Err())
@@ -74,8 +80,8 @@ func buildSampleCase(spec *designmodels.WorkflowSpec, stage string, sampleStubs 
 	for _, node := range spec.Nodes {
 		sample := sampleOutputForNode(spec, node)
 		if node.Kind == designmodels.NodeKindAction && node.Uses != "" {
-			connector, operation := splitConnectorUse(node.Uses)
-			if connector != "" && operation != "" {
+			connector, operation, ok := definitions.SplitUses(node.Uses)
+			if ok {
 				connectors[connector+"."+operation] = []any{map[string]any{"returns": sample}}
 			}
 		}
@@ -92,16 +98,6 @@ func buildSampleCase(spec *designmodels.WorkflowSpec, stage string, sampleStubs 
 		"answers":        map[string]any{"connectors": connectors, "models": map[string]any{"*": modelAnswers}},
 		"expect":         map[string]any{"status": "succeeded"},
 	}
-}
-
-// splitConnectorUse turns "mcp:google-sheets/read_rows" into "google-sheets" and "read_rows".
-func splitConnectorUse(uses string) (string, string) {
-	trimmed := strings.TrimPrefix(strings.TrimSpace(uses), "mcp:")
-	connector, operation, found := strings.Cut(trimmed, "/")
-	if !found {
-		return "", ""
-	}
-	return connector, operation
 }
 
 // sampleOutputForNode builds a schema-shaped sample output for one spec node.
