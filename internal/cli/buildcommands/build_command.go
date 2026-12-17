@@ -86,6 +86,9 @@ func printBuildText(output io.Writer, buildDTO builddtos.BuildDTO) {
 		}
 	}
 	fmt.Fprintf(output, "Files: %d templated, %d written by the builder · %d test files\n", buildDTO.TemplatedFiles, buildDTO.LLMFiles, buildDTO.TestFiles)
+	for _, warning := range buildDTO.Warnings {
+		fmt.Fprintf(output, "Warning: %s\n", warning)
+	}
 	printBuildExportLine(output, buildDTO.Export)
 	printBuildSecretLine(output, buildDTO.Secrets)
 	fmt.Fprintf(output, "Builder cost this run: %s · gate %s %s\n", buildDTO.CostText, sharedmodels.GateBuildCompiled, buildGateText(buildDTO.GateApproved))
