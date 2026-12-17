@@ -64,7 +64,10 @@ func newAppWithChangedFramework(t *testing.T) *app.App {
 	if err := sharedrepositories.NewCredentialsRepository(storage.AsSecretFileStore(store)).SaveCredentials(testutil.LoggedInCredentials()); err != nil {
 		t.Fatal(err)
 	}
-	return newAppOnStore(t, store)
+	application := newAppOnStore(t, store)
+	// This test covers the framework question on the command path; setup is covered by the setup check tests.
+	application.SetupCheckService = nil
+	return application
 }
 
 // signContractForN8n saves a contract that the user signed for n8n.

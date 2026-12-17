@@ -24,5 +24,6 @@ whole spec.
 
 ## Answer
 Answer only the JSON object of the schema, with no other text:
-`{"findings": [{"severity": "...", "node": "...", "problem": "...", "fix": "..."}]}`.
-Answer `{"findings": []}` when there is nothing to report. Keep every `problem` and `fix` under 1000 characters.
+`{"findings": [{"severity": "...", "node": "...", "problem": "...", "fix": "...", "evidence": "..."}]}`.
+Answer `{"findings": []}` when there is nothing to report. Keep every `problem`, `fix` and `evidence` under 1000 characters.
+`evidence` is the exact line of the spec the finding is about; a finding whose evidence is not in the spec is dropped.

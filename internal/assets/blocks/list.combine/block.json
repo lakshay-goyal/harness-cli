@@ -1,0 +1,50 @@
+{
+  "block": "list.combine",
+  "kind": "transform",
+  "effects": "none",
+  "says": "Combine two lists into one list, optionally removing repeats.",
+  "settings": {
+    "type": "object",
+    "additionalProperties": false,
+    "required": [
+      "unique"
+    ],
+    "properties": {
+      "unique": {
+        "type": "boolean"
+      },
+      "key": {
+        "type": "string",
+        "minLength": 1
+      }
+    }
+  },
+  "out": {
+    "type": "object",
+    "required": [
+      "items"
+    ],
+    "properties": {
+      "items": {
+        "type": "array"
+      }
+    }
+  },
+  "example_settings": {
+    "unique": true,
+    "key": "link"
+  },
+  "example_out": {
+    "items": [
+      {
+        "title": "Example",
+        "link": "https://example.com/A"
+      }
+    ]
+  },
+  "writers": [
+    "node",
+    "python",
+    "n8n"
+  ]
+}

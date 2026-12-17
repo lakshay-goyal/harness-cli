@@ -5,6 +5,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"log/slog"
 	"slices"
 	"strings"
 	"sync"
@@ -74,6 +75,7 @@ type activeRun struct {
 	runID, phase, profileName string
 	allowedTools              []string
 	wantsStructuredOutput     bool // the run sent an output schema
+	budget                    types.ToolCallBudget
 	sink                      types.EventSink
 	cancelCall                context.CancelFunc
 	sinkError                 error // first emit failure inside a handler
@@ -108,6 +110,7 @@ type agentRunParams struct {
 	OutputSchemaJSON json.RawMessage `json:"output_schema_json,omitempty"`
 	ResumeSessionID  string          `json:"resume_session_id,omitempty"`
 	WorkingDirectory string          `json:"working_directory"`
+	ThinkingLevel    string          `json:"thinking_level,omitempty"`
 }
 
 // agentRunWireResult is the result of agent.run, and the partial result a host puts in error.data.
@@ -296,10 +299,23 @@ func (adapter *sidecarCoreAdapter) ensureClient(ctx context.Context) (types.Clie
 		return nil, err
 	}
 	if err := guardRequiredCapabilities(adapter.starter.Language(), client.Capabilities()); err != nil {
+		logCapabilityRefusal(adapter.starter, err)
 		return nil, closeRefusedClient(ctx, client, err)
 	}
 	adapter.client = client
 	return client, nil
+}
+
+// logCapabilityRefusal writes the technical method name to the log while the user sees only the setup fix.
+func logCapabilityRefusal(starter types.SidecarStarter, err error) {
+	loggerHolder, hasLogger := starter.(interface{ Logger() *slog.Logger })
+	if !hasLogger || loggerHolder.Logger() == nil {
+		return
+	}
+	var capabilityError *sharederrors.ErrCapabilityNotSupported
+	if errors.As(err, &capabilityError) {
+		loggerHolder.Logger().Warn("the sidecar does not offer a required method", "language", capabilityError.Language, "capability", capabilityError.Capability)
+	}
 }
 
 // closeRefusedClient closes a host that was refused, and returns the refusal (joined with a close failure, if any).
@@ -318,6 +334,7 @@ func newActiveRun(request types.AgentRunRequest, sink types.EventSink, cancelCal
 		profileName:           request.ProfileName,
 		allowedTools:          request.AllowedTools,
 		wantsStructuredOutput: len(request.OutputSchemaJSON) > 0,
+		budget:                request.ToolBudget,
 		sink:                  sink,
 		cancelCall:            cancelCall,
 	}
@@ -363,6 +380,7 @@ func toAgentRunParams(request types.AgentRunRequest, phase string) agentRunParam
 		OutputSchemaJSON: request.OutputSchemaJSON,
 		ResumeSessionID:  request.ResumeSessionID,
 		WorkingDirectory: request.WorkingDirectory,
+		ThinkingLevel:    request.ThinkingLevel,
 	}
 }
 
@@ -424,17 +442,33 @@ func resultOutcome(request types.AgentRunRequest, wireResult agentRunWireResult,
 	if problem != "" {
 		return failedRunOutcome(request, nil, StopReasonError, sharederrors.NewErrSidecarProtocolViolation(language, problem))
 	}
-	result := toAgentRunResult(wireResult, request.Model)
+	result := toAgentRunResult(wireResult, request.Model, request.ResumeSessionID)
 	return runOutcome{result: result, recordedSessionID: result.SessionID}
 }
 
 // toAgentRunResult turns a checked wire result into an AgentRunResult. A blank usage model takes the request's model.
-func toAgentRunResult(wireResult agentRunWireResult, requestModel string) types.AgentRunResult {
+func toAgentRunResult(wireResult agentRunWireResult, requestModel string, resumeSessionID string) types.AgentRunResult {
+	usage := eventadapters.UsageWithModel(usageWithForgeModel(wireResult.Usage, requestModel), requestModel)
+	if resumeSessionID == "" && len(usage.SessionModels) > 0 {
+		thinkingTokens := 0
+		allKnown := true
+		for _, sessionModel := range usage.SessionModels {
+			if !sessionModel.ThinkingTokensKnown {
+				allKnown = false
+				break
+			}
+			thinkingTokens += sessionModel.ThinkingTokens
+		}
+		if allKnown {
+			usage.ThinkingTokens = thinkingTokens
+			usage.ThinkingTokensKnown = true
+		}
+	}
 	return types.AgentRunResult{
 		SessionID:            wireResult.SessionID,
 		FinalText:            wireResult.FinalText,
 		StructuredOutputJSON: presentJSONOrNil(wireResult.StructuredOutputJSON),
-		Usage:                eventadapters.UsageWithModel(usageWithForgeModel(wireResult.Usage, requestModel), requestModel),
+		Usage:                usage,
 		StopReason:           wireResult.StopReason,
 		NumTurns:             wireResult.NumTurns,
 	}
@@ -509,7 +543,7 @@ func partialResultFrom(callError error, requestModel string) (types.AgentRunResu
 	if partialResultProblem(wireResult) != "" {
 		return types.AgentRunResult{}, false
 	}
-	return toAgentRunResult(wireResult, requestModel), true
+	return toAgentRunResult(wireResult, requestModel, ""), true
 }
 
 // placeholderSessionID is the session id a run without a usable result is recorded under.
@@ -670,7 +704,12 @@ func (adapter *sidecarCoreAdapter) handleNotification(method string, params json
 		return
 	}
 	// A failed emit has already stopped the run, so there is nothing more to do with the error here.
-	_ = emitForRun(run, event)
+	if emitForRun(run, event) != nil {
+		return
+	}
+	// 5. Feed the run's tool budget, so repeats, failed inputs and usefulness use the real result text.
+	notices := observeBudgetEvent(run.budget, eventParams.Event)
+	_ = emitToolLimitNotices(run, notices)
 }
 
 // handleRequest answers one sidecar request. Only gate.decide_tool_call is answered; it never returns an error.
@@ -700,32 +739,35 @@ func (adapter *sidecarCoreAdapter) handleGateRequest(params json.RawMessage) sha
 		return denyDecision(sharedmodels.RuleInvalidRequest, decisionNotRecordedReason)
 	}
 
-	// 3. Decide, using the run's own phase and profile.
-	decision := adapter.decideForRun(run, gateParams)
+	// 3. Decide, using the run's own phase and profile, and feed the run's tool budget.
+	decision, notices := adapter.decideForRun(run, gateParams)
 
 	// 4. Record the decision before answering. A decision that cannot be recorded becomes a deny, and the run stops.
 	if err := emitGateDecision(run, gateParams.ToolName, decision); err != nil {
+		return denyDecision(sharedmodels.RuleInvalidRequest, decisionNotRecordedReason)
+	}
+	if err := emitToolLimitNotices(run, notices); err != nil {
 		return denyDecision(sharedmodels.RuleInvalidRequest, decisionNotRecordedReason)
 	}
 	return decision
 }
 
 // decideForRun checks the request against the run, then asks the decider (R14, R15).
-// A capture never allows the tool to run.
-func (adapter *sidecarCoreAdapter) decideForRun(run *activeRun, gateParams gateRequestParams) sharedmodels.ToolCallDecision {
+// A capture never allows the tool to run. The run's tool budget is asked before an allowed call starts.
+func (adapter *sidecarCoreAdapter) decideForRun(run *activeRun, gateParams gateRequestParams) (sharedmodels.ToolCallDecision, []types.ToolLimitData) {
 	if problem := gateRequestProblem(run, gateParams); problem != "" {
-		return denyDecision(sharedmodels.RuleInvalidRequest, problem)
+		return denyDecision(sharedmodels.RuleInvalidRequest, problem), nil
 	}
 	// The SDK hands back a run's output schema answer by calling its own StructuredOutput tool. The tool only
-	// records JSON, so a run that asked for structured output may always use it.
+	// records JSON, so a run that asked for structured output may always use it. It is not a task tool call.
 	if run.wantsStructuredOutput && gateParams.ToolName == structuredOutputToolName {
-		return sharedmodels.ToolCallDecision{Allow: true, Capture: false, Rule: sharedmodels.RuleStructuredOutput, Reason: structuredOutputReason}
+		return sharedmodels.ToolCallDecision{Allow: true, Capture: false, Rule: sharedmodels.RuleStructuredOutput, Reason: structuredOutputReason}, nil
 	}
 	if !slices.Contains(run.allowedTools, gateParams.ToolName) {
-		return denyDecision(sharedmodels.RuleToolNotAllowed, fmt.Sprintf(toolNotAllowedReasonTemplate, gateParams.ToolName))
+		return denyDecision(sharedmodels.RuleToolNotAllowed, fmt.Sprintf(toolNotAllowedReasonTemplate, gateParams.ToolName)), nil
 	}
 	if adapter.decider == nil {
-		return denyDecision(sharedmodels.RuleGateMisconfigured, gateMisconfiguredReason)
+		return denyDecision(sharedmodels.RuleGateMisconfigured, gateMisconfiguredReason), nil
 	}
 	decision := adapter.decider.DecideToolCall(sharedmodels.ToolCallRequest{
 		Phase:       run.phase,
@@ -738,7 +780,66 @@ func (adapter *sidecarCoreAdapter) decideForRun(run *activeRun, gateParams gateR
 	if decision.Capture {
 		decision.Allow = false
 	}
-	return decision
+	return applyToolBudget(run, gateParams, decision)
+}
+
+// applyToolBudget notes a gate refusal and asks the budget before an allowed call starts.
+func applyToolBudget(run *activeRun, gateParams gateRequestParams, decision sharedmodels.ToolCallDecision) (sharedmodels.ToolCallDecision, []types.ToolLimitData) {
+	if run.budget == nil {
+		return decision, nil
+	}
+	if !decision.Allow {
+		return decision, run.budget.RecordRefusal(gateParams.ToolName)
+	}
+	budgetDecision, notices := run.budget.CheckToolCall(gateParams.ToolName, gateParams.InputJSON)
+	if !budgetDecision.Allow {
+		return budgetDecision, notices
+	}
+	if budgetDecision.Reason != "" {
+		if decision.Reason == "" {
+			decision.Reason = budgetDecision.Reason
+		} else {
+			decision.Reason += " " + budgetDecision.Reason
+		}
+	}
+	return decision, notices
+}
+
+// observeBudgetEvent feeds one host tool_call or tool_result event into the run's budget.
+func observeBudgetEvent(budget types.ToolCallBudget, event agentWireEvent) []types.ToolLimitData {
+	if budget == nil {
+		return nil
+	}
+	switch event.Type {
+	case eventadapters.EventTypeToolCall:
+		var data types.ToolCallData
+		if err := json.Unmarshal(event.Data, &data); err != nil {
+			return nil
+		}
+		budget.ObserveToolCall(data.ToolUseID, data.ToolName, data.Input)
+	case eventadapters.EventTypeToolResult:
+		var data types.ToolResultData
+		if err := json.Unmarshal(event.Data, &data); err != nil {
+			return nil
+		}
+		return budget.ObserveToolResult(data.ToolUseID, data.IsError, data.Text)
+	}
+	return nil
+}
+
+// emitToolLimitNotices records one tool_limit event for each notice. The caller holds stateMutex.
+func emitToolLimitNotices(run *activeRun, notices []types.ToolLimitData) error {
+	for _, notice := range notices {
+		event, err := eventadapters.NewEvent(run.runID, eventadapters.EventTypeToolLimit, notice)
+		if err != nil {
+			stopRunAfterSinkFailure(run, err)
+			return err
+		}
+		if err := emitForRun(run, event); err != nil {
+			return err
+		}
+	}
+	return nil
 }
 
 // denyDecision is a deny with a rule and a reason. It never captures.

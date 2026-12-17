@@ -71,13 +71,13 @@ func TestRecheckClaimsConfirmsAnUnchangedClaim(t *testing.T) {
 			t.Errorf("claim %s: expected verified, not stale, CheckedAt %v, got %+v", claim.ID, testutil.FixedTime, claim)
 		}
 	}
-	if saved[0].Claim != "x api basic tier allows  100 posts per 24 hours per user." {
-		t.Errorf("a confirmed claim stores the checked claim, got %q", saved[0].Claim)
+	if saved[0].Fact != "x api basic tier allows  100 posts per 24 hours per user." {
+		t.Errorf("a confirmed claim stores the checked claim, got %q", saved[0].Fact)
 	}
 	if fixture.repository.replaceCalls != 1 || len(fixture.phase.audit) != 0 {
 		t.Errorf("expected one ReplaceClaims and no audit, got %d and %d", fixture.repository.replaceCalls, len(fixture.phase.audit))
 	}
-	if (*fixture.events)[0] != "current_state" || !reflect.DeepEqual(fixture.specs.getSpecPaths, []string{"spec.yaml"}) {
+	if len(*fixture.events) == 0 || (*fixture.events)[0] != "current_state" || !reflect.DeepEqual(fixture.specs.getSpecPaths, []string{"spec.yaml"}) {
 		t.Errorf("expected CurrentState first and GetSpec(spec.yaml), got %v and %v", *fixture.events, fixture.specs.getSpecPaths)
 	}
 	if len(fixture.phase.forbiddenCalls) != 0 {
@@ -88,7 +88,7 @@ func TestRecheckClaimsConfirmsAnUnchangedClaim(t *testing.T) {
 // T08 (R11, R17, R18, E17): a changed limit is audited, saved under the same id, and planned for re-verification.
 func TestRecheckClaimsWithChangedLimitRecordsAuditAndImpact(t *testing.T) {
 	claims := testutil.NewXPostingClaims()
-	claims[0].Claim = claimRecheckTestOldText
+	claims[0].Fact = claimRecheckTestOldText
 	fixture := newClaimRecheckFixture(t, claims, claimRecheckTestLoadXPostingSpec(t))
 	fixture.core.answers["C7"] = claimRecheckCoreAnswer{output: claimRecheckTestAnswer(researchmodels.ClaimFacetPlatform, claimRecheckTestNewText, researchmodels.ClaimLevelMust)}
 
@@ -105,7 +105,7 @@ func TestRecheckClaimsWithChangedLimitRecordsAuditAndImpact(t *testing.T) {
 		t.Errorf("expected bound [publish], changed [C7], spec found, got %+v", result)
 	}
 	saved := fixture.savedClaims(t)
-	if len(saved) != 1 || saved[0].ID != "C7" || saved[0].Claim != claimRecheckTestNewText || saved[0].CheckedAt == nil || !saved[0].CheckedAt.Equal(testutil.FixedTime) || saved[0].Stale {
+	if len(saved) != 1 || saved[0].ID != "C7" || saved[0].Fact != claimRecheckTestNewText || saved[0].CheckedAt == nil || !saved[0].CheckedAt.Equal(testutil.FixedTime) || saved[0].Stale {
 		t.Errorf("expected C7 saved with the new text and CheckedAt now, got %+v", saved)
 	}
 	if len(fixture.phase.audit) != 1 {
@@ -141,8 +141,8 @@ func claimRecheckContains(list []string, text string) bool {
 // T09 (R08, R12, R14, R19; E08 to E12, E15, E30): every way a claim stays unconfirmed, and the next claim still runs.
 func TestRecheckClaimsKeepsUnconfirmedClaimsStaleAndReturnsBlocked(t *testing.T) {
 	twoClaims := `{"facet":"platform","claims":[` +
-		`{"claim":"A","level":"must","sources":[{"url":"https://example.com/a","quote":"q"}],"applies_to":[]},` +
-		`{"claim":"B","level":"must","sources":[{"url":"https://example.com/b","quote":"q"}],"applies_to":[]}]}`
+		`{"fact":"A","meaning":"advice","level":"must","sources":[{"url":"https://example.com/a","quote":"q"}],"applies_to":[]},` +
+		`{"fact":"B","meaning":"advice","level":"must","sources":[{"url":"https://example.com/b","quote":"q"}],"applies_to":[]}]}`
 	testCases := []struct {
 		name       string
 		answer     claimRecheckCoreAnswer

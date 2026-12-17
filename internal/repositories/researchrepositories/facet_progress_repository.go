@@ -7,6 +7,7 @@ import (
 	"io"
 
 	"harness_cli/internal/apperrors/researcherrors"
+	"harness_cli/internal/migrations"
 	"harness_cli/internal/models/researchmodels"
 	"harness_cli/internal/types"
 )
@@ -38,7 +39,7 @@ func (repository *facetProgressRepository) FindFacetProgress() (*researchmodels.
 		return nil, err
 	}
 	var progress researchmodels.FacetProgress
-	if err := decodeFacetFile(FacetProgressFile, data, &progress); err != nil {
+	if err := decodeFacetFile(FacetProgressFile, data, &progress, researchmodels.CurrentFacetProgressSchemaVersion); err != nil {
 		return nil, err
 	}
 	return &progress, nil
@@ -63,8 +64,15 @@ func (repository *facetProgressRepository) FindFacetOutput(facet string) (*resea
 	if err != nil {
 		return nil, err
 	}
+	if err := checkFacetFileVersion(outputPath, data, researchmodels.CurrentFacetOutputSchemaVersion); err != nil {
+		return nil, err
+	}
+	upgradedData, err := migrations.UpgradeFacetOutput(data)
+	if err != nil {
+		return nil, researcherrors.NewErrFacetProgressCorrupt(outputPath, "cannot decode: "+err.Error(), err)
+	}
 	var output researchmodels.FacetOutput
-	if err := decodeFacetFile(outputPath, data, &output); err != nil {
+	if err := decodeFacetJSON(outputPath, upgradedData, &output); err != nil {
 		return nil, err
 	}
 	return &output, nil
@@ -112,10 +120,15 @@ func facetOutputPath(facet string) (string, error) {
 }
 
 // decodeFacetFile checks the schema version, then decodes the whole file strictly into target.
-func decodeFacetFile(fileName string, data []byte, target any) error {
-	if err := checkFacetFileVersion(fileName, data); err != nil {
+func decodeFacetFile(fileName string, data []byte, target any, supportedVersion int) error {
+	if err := checkFacetFileVersion(fileName, data, supportedVersion); err != nil {
 		return err
 	}
+	return decodeFacetJSON(fileName, data, target)
+}
+
+// decodeFacetJSON decodes one whole JSON object strictly into target.
+func decodeFacetJSON(fileName string, data []byte, target any) error {
 	decoder := json.NewDecoder(bytes.NewReader(data))
 	decoder.DisallowUnknownFields()
 	if err := decoder.Decode(target); err != nil {
@@ -128,9 +141,9 @@ func decodeFacetFile(fileName string, data []byte, target any) error {
 	return nil
 }
 
-// checkFacetFileVersion accepts only schema_version 1: missing, not a whole number or below 1 is corrupt,
-// above 1 was written by a newer forge.
-func checkFacetFileVersion(fileName string, data []byte) error {
+// checkFacetFileVersion accepts versions up to supportedVersion: missing, not a whole number or below 1 is
+// corrupt, and a newer version was written by a later forge.
+func checkFacetFileVersion(fileName string, data []byte, supportedVersion int) error {
 	var header facetFileHeader
 	if err := json.Unmarshal(data, &header); err != nil {
 		return researcherrors.NewErrFacetProgressCorrupt(fileName, "cannot decode: "+err.Error(), err)
@@ -142,8 +155,8 @@ func checkFacetFileVersion(fileName string, data []byte) error {
 	if version < 1 {
 		return researcherrors.NewErrFacetProgressCorrupt(fileName, fmt.Sprintf("schema_version %d is not valid", version), nil)
 	}
-	if version > researchmodels.CurrentFacetProgressSchemaVersion {
-		return researcherrors.NewErrUnsupportedFacetProgressVersion(fileName, version, researchmodels.CurrentFacetProgressSchemaVersion)
+	if version > supportedVersion {
+		return researcherrors.NewErrUnsupportedFacetProgressVersion(fileName, version, supportedVersion)
 	}
 	return nil
 }

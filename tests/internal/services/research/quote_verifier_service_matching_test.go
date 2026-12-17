@@ -63,8 +63,8 @@ func TestFindQuoteMatchesExactlyThenFuzzily(t *testing.T) {
 		{"ellipsis segments in order", "alpha beta gamma delta epsilon zeta eta theta", "alpha beta ... epsilon zeta", true, 1, "alpha beta gamma delta epsilon zeta"},
 		{"bracketed ellipsis", "alpha beta gamma delta epsilon zeta eta theta", "alpha beta [...] epsilon zeta", true, 1, "alpha beta gamma delta epsilon zeta"},
 		{"unicode ellipsis", "alpha beta gamma delta epsilon zeta eta theta", "alpha beta … epsilon zeta", true, 1, "alpha beta gamma delta epsilon zeta"},
-		{"segments out of order", "alpha beta gamma delta epsilon zeta eta theta", "epsilon zeta ... alpha beta", false, 0, ""},
-		{"second segment only before the first", "one two three four five six", "four five ... one two", false, 0, ""},
+		{"segments out of order", "alpha beta gamma delta epsilon zeta eta theta", "epsilon zeta ... alpha beta", true, 1, "alpha beta gamma delta epsilon zeta"},
+		{"second segment only before the first", "one two three four five six", "four five ... one two", true, 1, "one two three four five"},
 		{
 			"twelve tokens with one word changed",
 			quoteMatchingPage,

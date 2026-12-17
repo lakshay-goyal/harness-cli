@@ -76,7 +76,9 @@ type IntentContract struct {
 	Assumptions         []Assumption                `yaml:"assumptions,omitempty" json:"assumptions,omitempty"`
 	RegulatedDomain     string                      `yaml:"regulated_domain,omitempty" json:"regulated_domain,omitempty"`
 	RecipeID            string                      `yaml:"recipe_id,omitempty" json:"recipe_id,omitempty"`
-	Signature           *IntentSignature            `yaml:"signature,omitempty" json:"signature,omitempty"`
+	// DeepResearch is true only when a person's explicit goal says "deep research". Headless runs never set it.
+	DeepResearch bool             `yaml:"deep_research,omitempty" json:"deep_research,omitempty"`
+	Signature    *IntentSignature `yaml:"signature,omitempty" json:"signature,omitempty"`
 }
 
 // IntentTrigger says what starts a run: a schedule (every or cron), a webhook, polling (every) or the user.
@@ -99,12 +101,22 @@ type IrreversibleAction struct {
 	Financial bool   `yaml:"financial" json:"financial"`
 }
 
+// Criterion origin values: the user's own words or a Forge suggestion.
+const (
+	CriterionOriginUser  = "user"
+	CriterionOriginForge = "forge"
+)
+
 // SuccessCriterion is one testable promise: deterministic, judged against a rubric, or checked on a simulated clock.
 type SuccessCriterion struct {
-	ID     string `yaml:"id" json:"id"`
-	Text   string `yaml:"text" json:"text"`
-	Check  string `yaml:"check" json:"check"`
-	Rubric string `yaml:"rubric,omitempty" json:"rubric,omitempty"`
+	ID       string `yaml:"id" json:"id"`
+	Text     string `yaml:"text" json:"text"`
+	Check    string `yaml:"check" json:"check"`
+	Rubric   string `yaml:"rubric,omitempty" json:"rubric,omitempty"`
+	Origin   string `yaml:"origin,omitempty" json:"origin,omitempty"`
+	Evidence string `yaml:"evidence,omitempty" json:"evidence,omitempty"`
+	// Note is true for a Forge criterion kept as a note by an --answers run; notes never block signing.
+	Note bool `yaml:"note,omitempty" json:"note,omitempty"`
 }
 
 // IntentBudget is how much the workflow may spend on LLM calls each month.
@@ -120,9 +132,10 @@ type FailurePolicy struct {
 
 // Assumption is one interview slot's value, and whether Forge assumed it instead of the user answering.
 type Assumption struct {
-	Slot    string `yaml:"slot" json:"slot"`
-	Value   string `yaml:"value" json:"value"`
-	Assumed bool   `yaml:"assumed" json:"assumed"`
+	Slot       string `yaml:"slot" json:"slot"`
+	Value      string `yaml:"value" json:"value"`
+	Assumed    bool   `yaml:"assumed" json:"assumed"`
+	Unresolved bool   `yaml:"unresolved,omitempty" json:"unresolved,omitempty"`
 }
 
 // IntentSignature records who approved the contract, when, and the content hash they approved.

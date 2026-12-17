@@ -98,6 +98,7 @@ type llmEvalService struct {
 	evalSetGenerator   types.EvalSetGenerator
 	nodeRunner         types.NodeRunner
 	judge              types.JudgeAdapter
+	promptContext      types.JudgePromptContext
 	settings           types.LLMEvalSettings
 	logger             *slog.Logger
 	currentTime        func() time.Time
@@ -107,7 +108,12 @@ type llmEvalService struct {
 func NewLLMEvalService(specService types.SpecService, intentRepository types.IntentRepository,
 	researchRepository types.ResearchRepository, evalRepository types.EvalRepository,
 	evalSetGenerator types.EvalSetGenerator, nodeRunner types.NodeRunner, judge types.JudgeAdapter,
-	settings types.LLMEvalSettings, logger *slog.Logger, currentTime func() time.Time) types.LLMEvalService {
+	settings types.LLMEvalSettings, logger *slog.Logger, currentTime func() time.Time,
+	contexts ...types.JudgePromptContext) types.LLMEvalService {
+	var promptContext types.JudgePromptContext
+	if len(contexts) > 0 {
+		promptContext = contexts[0]
+	}
 	return &llmEvalService{
 		specService:        specService,
 		intentRepository:   intentRepository,
@@ -116,6 +122,7 @@ func NewLLMEvalService(specService types.SpecService, intentRepository types.Int
 		evalSetGenerator:   evalSetGenerator,
 		nodeRunner:         nodeRunner,
 		judge:              judge,
+		promptContext:      promptContext,
 		settings:           settings,
 		logger:             logger,
 		currentTime:        currentTime,
@@ -573,9 +580,18 @@ func (service *llmEvalService) evalEnvironment() []string {
 // It returns the output line, or the last infrastructure reason when every attempt failed.
 func (service *llmEvalService) runNodeWithRetry(ctx context.Context, run *llmEvalRun, evalCase verifymodels.EvalCase, absoluteCasePath string) (evalNodeOutputLine, string, error) {
 	nodeID := run.inputs.node.ID
+	program, err := shared.ProductProgramFor(run.inputs.intent.Target)
+	if err != nil {
+		return evalNodeOutputLine{}, "", err
+	}
+	if program.Status == shared.TestStatusConverted {
+		// Until slices 19 to 22 finish these frameworks, verify tests today's TypeScript product.
+		program, _ = shared.ProductProgramFor(nil)
+	}
 	request := types.NodeRunRequest{
-		Directory:   service.settings.ProjectDirectory,
-		Arguments:   []string{evalMainScript, evalNodeFlag, nodeID, evalCaseFlag, absoluteCasePath},
+		Directory:   program.DirectoryIn(service.settings.ProjectDirectory),
+		Arguments:   program.EvalNodeArguments(nodeID, absoluteCasePath),
+		Program:     service.productExecutable(ctx, program),
 		Environment: service.evalEnvironment(),
 		Timeout:     service.sampleTimeout(),
 	}
@@ -592,6 +608,23 @@ func (service *llmEvalService) runNodeWithRetry(ctx context.Context, run *llmEva
 		infraReason = problem
 	}
 	return evalNodeOutputLine{}, infraReason, nil
+}
+
+// productExecutable returns the python program for a python-family product, or "" for node.
+func (service *llmEvalService) productExecutable(ctx context.Context, program shared.ProductProgram) string {
+	if program.Runtime != shared.RuntimePython {
+		return ""
+	}
+	if service.settings.PythonProgram != "" {
+		return service.settings.PythonProgram
+	}
+	if service.settings.ProductEnvironmentChecker != nil {
+		environment, err := service.settings.ProductEnvironmentChecker.CheckProductEnvironment(ctx, types.ProductEnvironmentRequest{Framework: program.Framework})
+		if err == nil && environment.Status == types.ProductEnvironmentReady && environment.PythonPath != "" {
+			return environment.PythonPath
+		}
+	}
+	return program.EnvironmentProgramIn(service.settings.ProjectDirectory)
 }
 
 // sampleTimeout is the settings' sample timeout, or DefaultSampleTimeout when it is not set.
@@ -676,6 +709,9 @@ func (service *llmEvalService) judgeSample(ctx context.Context, run *llmEvalRun,
 	}
 	request := types.JudgeRequest{RubricText: run.rubricText, MaterialsJSON: materialsJSON, OutputSchemaJSON: json.RawMessage(assets.EvalVerdictSchemaJSON),
 		Role: types.ModelRoleLLMEval}
+	request.TaskCard, request.ThinkingLevel = shared.JudgeCallPrompt(service.promptContext, shared.ThinkingTaskReviewDesign,
+		"review_design: score one llm eval sample against the rubric", "Score output of node "+nodeID+".",
+		"changing the rubric, the request or the output", "an output the rubric cannot judge", "JSON with the eval verdict")
 	infraReason := ""
 	for attempt := 1; attempt <= MaxInfraAttempts; attempt++ {
 		request.RunID = evalJudgeRunID(nodeID, evalCase.ID, sample.Index, attempt)

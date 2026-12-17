@@ -9,10 +9,19 @@ const pageReadTokens = 200;
 const answers = [
   ["Classify this automation request.", { decision: "allow", category: "none", regulated_domain: "none", reasons: ["A personal weather summary."] }],
   ["Task: propose_questions.", { prefills: [], questions: [] }],
-  ["Task: draft_criteria.", { criteria: [
-    { id: "SC1", text: "At most 1 weather summary is written per day", check: "deterministic" },
-    { id: "SC2", text: "The summary is written by 07:30 in the owner time zone", check: "simulated-clock" },
+  ["Task: list_criteria_quotes.", { quotes: [
+    { ask: "write a short weather summary every morning", quote: "Summarise the Berlin weather forecast for me every morning" },
   ] }],
+  ["Task: draft_criteria.", { criteria: [
+    { id: "SC1", text: "At most 1 weather summary is written per day", check: "deterministic", evidence: "every morning" },
+    { id: "SC2", text: "The summary is written in the owner time zone", check: "simulated-clock", evidence: "every morning" },
+  ] }],
+  ["complexity_facts", { steps: { value: "up to 4", quote: "weather summary" },
+    outside_services: { value: "up to 2", quote: "weather summary" },
+    decisions: { value: "none", quote: "weather summary" },
+    ai_work: { value: "none or one text", quote: "weather summary" },
+    own_logic: { value: "none", quote: "weather summary" },
+    risk: { value: "sends only to the user", quote: "weather summary" } }],
 ];
 
 export async function* query({ prompt, options }) {

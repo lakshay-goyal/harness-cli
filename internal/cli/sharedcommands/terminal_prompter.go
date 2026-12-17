@@ -147,7 +147,7 @@ func parseTerminalLine(question sharedmodels.Question, line string) (sharedmodel
 		}
 		texts = numberedTexts
 	}
-	values, err := prompteradapters.ResolveAnswerTexts(question, texts)
+	values, err := prompteradapters.ResolvePersonAnswerTexts(question, texts)
 	if err != nil {
 		return sharedmodels.Answer{}, prompteradapters.InvalidAnswerReason(err), nil
 	}

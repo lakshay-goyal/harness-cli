@@ -166,10 +166,10 @@ type typeScriptTrigger struct {
 
 // buildNodeDefinition checks one node and returns its canonical definition JSON.
 func buildNodeDefinition(spec *designmodels.WorkflowSpec, node designmodels.SpecNode, runPositions map[string]int) (string, error) {
-	if err := checkNodeIDShape(node); err != nil {
-		return "", err
+	if node.Block != "" {
+		return BuildBlockNodeDefinition(spec, node)
 	}
-	if err := checkNodeIDLength(node); err != nil && !IsOlderSpec(spec) {
+	if err := checkNodeIDForDefinition(spec, node); err != nil {
 		return "", err
 	}
 	definition := typeScriptNodeDefinition{
@@ -186,22 +186,43 @@ func buildNodeDefinition(spec *designmodels.WorkflowSpec, node designmodels.Spec
 		Rules:        node.Rules,
 		Covers:       node.Covers,
 	}
-	if err := fillConnector(&definition, node); err != nil {
+	if err := fillNodeDefinition(&definition, node, runPositions); err != nil {
 		return "", err
 	}
-	if err := fillInputsAndKey(&definition, node, runPositions); err != nil {
-		return "", err
-	}
-	if err := fillRetryAndTimeouts(&definition, node); err != nil {
-		return "", err
-	}
-	if err := CheckOnFailForm(node); err != nil && !IsOlderSpec(spec) {
-		return "", err
-	}
-	if err := checkNodeKindRules(spec, node); err != nil {
+	if err := validateNodeDefinition(spec, node); err != nil {
 		return "", err
 	}
 	return shared.JSONText(definition), nil
+}
+
+// checkNodeIDForDefinition checks the node id's shape and, for a new spec, its length.
+func checkNodeIDForDefinition(spec *designmodels.WorkflowSpec, node designmodels.SpecNode) error {
+	if err := checkNodeIDShape(node); err != nil {
+		return err
+	}
+	if err := checkNodeIDLength(node); err != nil && !IsOlderSpec(spec) {
+		return err
+	}
+	return nil
+}
+
+// fillNodeDefinition fills connector, bindings, retry and timeout fields from the node.
+func fillNodeDefinition(definition *typeScriptNodeDefinition, node designmodels.SpecNode, runPositions map[string]int) error {
+	if err := fillConnector(definition, node); err != nil {
+		return err
+	}
+	if err := fillInputsAndKey(definition, node, runPositions); err != nil {
+		return err
+	}
+	return fillRetryAndTimeouts(definition, node)
+}
+
+// validateNodeDefinition checks on_fail and the per-kind node rules.
+func validateNodeDefinition(spec *designmodels.WorkflowSpec, node designmodels.SpecNode) error {
+	if err := CheckOnFailForm(node); err != nil && !IsOlderSpec(spec) {
+		return err
+	}
+	return checkNodeKindRules(spec, node)
 }
 
 // checkNodeIDShape refuses an id that cannot be a folder name and a code name.
@@ -287,13 +308,22 @@ func checkNodeKindRules(spec *designmodels.WorkflowSpec, node designmodels.SpecN
 	return nil
 }
 
+// SplitUses splits "mcp:<connector>/<operation>" into its two parts; ok is false for any other text.
+func SplitUses(uses string) (connector string, operation string, ok bool) {
+	match := typeScriptUsesPattern.FindStringSubmatch(uses)
+	if match == nil {
+		return "", "", false
+	}
+	return match[1], match[2], true
+}
+
 // parseUses splits "mcp:<connector>/<operation>" into its two parts.
 func parseUses(node designmodels.SpecNode) (string, string, error) {
-	match := typeScriptUsesPattern.FindStringSubmatch(node.Uses)
-	if match == nil {
+	connector, operation, ok := SplitUses(node.Uses)
+	if !ok {
 		return "", "", builderrors.NewErrCompileSpecUnsupported(node.ID, "uses", unsupportedUsesReason)
 	}
-	return match[1], match[2], nil
+	return connector, operation, nil
 }
 
 // parseInputBinding turns "<node>.out" or "<node>.out.<field>" into a binding to a node that runs earlier.

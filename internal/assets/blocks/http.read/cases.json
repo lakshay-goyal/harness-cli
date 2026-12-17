@@ -1,0 +1,153 @@
+{
+  "block": "http.read",
+  "cases": [
+    {
+      "name": "returns status, lower-case headers and body",
+      "settings": {
+        "url": "https://example.com/News"
+      },
+      "inputs": {},
+      "context": {
+        "fetch": {
+          "status": 200,
+          "headers": {
+            "Content-Type": "text/plain"
+          },
+          "body": "Hello 世界"
+        }
+      },
+      "expect": {
+        "status": 200,
+        "headers": {
+          "content-type": "text/plain"
+        },
+        "body": "Hello 世界"
+      }
+    },
+    {
+      "name": "refuses localhost",
+      "settings": {
+        "url": "http://localhost:8080/a"
+      },
+      "inputs": {},
+      "expect_error": "unsafe_url"
+    },
+    {
+      "name": "refuses private addresses",
+      "settings": {
+        "url": "http://192.168.1.10/a"
+      },
+      "inputs": {},
+      "expect_error": "unsafe_url"
+    },
+    {
+      "name": "refuses https only",
+      "settings": {
+        "url": "ftp://example.com/a"
+      },
+      "inputs": {},
+      "expect_error": "unsafe_url"
+    },
+    {
+      "name": "refuses DOCTYPE",
+      "settings": {
+        "url": "https://example.com/a"
+      },
+      "inputs": {},
+      "context": {
+        "fetch": {
+          "status": 200,
+          "headers": {},
+          "body": "<!doctype html><html></html>"
+        }
+      },
+      "expect_error": "doctype_refused"
+    },
+    {
+      "name": "refuses oversized body",
+      "settings": {
+        "url": "https://example.com/a",
+        "max_bytes": 5
+      },
+      "inputs": {},
+      "context": {
+        "fetch": {
+          "status": 200,
+          "headers": {},
+          "body": "123456"
+        }
+      },
+      "expect_error": "response_too_large"
+    },
+    {
+      "name": "refuses a hostname whose DNS resolves to a private address",
+      "settings": {
+        "url": "https://local.example/a"
+      },
+      "inputs": {},
+      "context": {
+        "resolve": [
+          "10.0.0.8"
+        ]
+      },
+      "expect_error": "unsafe_url"
+    },
+    {
+      "name": "refuses a redirect to a metadata address",
+      "settings": {
+        "url": "https://example.com/a"
+      },
+      "inputs": {},
+      "context": {
+        "fetch": [
+          {
+            "status": 307,
+            "headers": {
+              "location": "http://169.254.169.254/latest/meta-data"
+            },
+            "body": ""
+          }
+        ]
+      },
+      "expect_error": "unsafe_url"
+    },
+    {
+      "name": "refuses an IPv4-mapped IPv6 address",
+      "settings": {
+        "url": "http://[::ffff:127.0.0.1]/a"
+      },
+      "inputs": {},
+      "expect_error": "unsafe_url"
+    },
+    {
+      "name": "refuses a read that passes the time limit",
+      "settings": {
+        "url": "https://example.com/a",
+        "timeout_seconds": 1
+      },
+      "inputs": {},
+      "context": {
+        "fetch": {
+          "hang": true
+        }
+      },
+      "expect_error": "timeout"
+    },
+    {
+      "name": "refuses localhost with a trailing dot",
+      "settings": {
+        "url": "http://localhost./a"
+      },
+      "inputs": {},
+      "expect_error": "unsafe_url"
+    },
+    {
+      "name": "refuses shorthand IPv4 loopback",
+      "settings": {
+        "url": "http://127.1/a"
+      },
+      "inputs": {},
+      "expect_error": "unsafe_url"
+    }
+  ]
+}

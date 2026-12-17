@@ -14,4 +14,4 @@ context.connectors.get(name).call(operation, input_dict)
                                      a read through a connector; returns a dict
 context.outputs                      a dict of every earlier node's output, by node id
 context.state_directory, context.project_directory, context.version
-raise WorkflowError(code, node_id, message)      where the TypeScript throws WorkflowError
+raise WorkflowError(code, node_id, message)      where the runtime throws WorkflowError

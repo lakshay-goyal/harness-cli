@@ -1,0 +1,951 @@
+package simulate
+
+import (
+	"context"
+	"encoding/json"
+	"fmt"
+	"log/slog"
+	"os"
+	"path/filepath"
+	"strings"
+	"time"
+
+	"harness_cli/compile-target/definitions"
+	"harness_cli/internal/cron"
+	"harness_cli/internal/models/designmodels"
+	"harness_cli/internal/models/intakemodels"
+	"harness_cli/internal/models/sharedmodels"
+	"harness_cli/internal/models/verifymodels"
+	"harness_cli/internal/services/intake"
+	"harness_cli/internal/services/shared"
+	"harness_cli/internal/types"
+)
+
+// Fixed wording and fixture values of the S06 proof runs.
+const (
+	DefaultProofTimeout    = 2 * time.Minute
+	ProofSampleNewsTitle   = "Proof News: AI agents ship"
+	ProofSampleNewsLink    = "https://example.com/news/1"
+	proofFeedURL           = "https://example.com/feed.xml"
+	proofScenarioIDPrefix  = "proof-"
+	proofJSONSchemaVersion = 1
+
+	proofScenarioFullRun          = "full_run"
+	proofScenarioRepeatRun        = "repeat_run"
+	proofScenarioEmptyInput       = "empty_input"
+	proofScenarioSourceFails      = "source_fails"
+	proofScenarioOutputRefused    = "output_refused"
+	proofScenarioApprovalRejected = "approval_rejected"
+	proofScenarioApprovalTimedOut = "approval_timed_out"
+	proofScenarioHours24          = "hours_24"
+
+	proofStatusNotDone   = "not_done"
+	proofStatusSucceeded = "succeeded"
+)
+
+// ProofSend is one send attempt the product made in a proof run.
+type ProofSend struct {
+	NodeID    string         `json:"node_id,omitempty"`
+	Connector string         `json:"connector,omitempty"`
+	Operation string         `json:"operation,omitempty"`
+	Payload   map[string]any `json:"payload,omitempty"`
+	Refused   bool           `json:"refused,omitempty"`
+}
+
+// ProofRunOutcome is what one run of the product in a proof scenario did.
+type ProofRunOutcome struct {
+	RunID        string         `json:"run_id,omitempty"`
+	Status       string         `json:"status"`
+	NodesRun     int            `json:"nodes_run"`
+	NodesSkipped int            `json:"nodes_skipped"`
+	FailedNode   string         `json:"failed_node,omitempty"`
+	ErrorCode    string         `json:"error_code,omitempty"`
+	Outputs      map[string]any `json:"outputs,omitempty"`
+	Sends        []ProofSend    `json:"sends,omitempty"`
+}
+
+// ProofOutcome is what one proof product run reports: what it tried to do (sends, failure logs, outputs) and
+// whether the framework really ran.
+type ProofOutcome struct {
+	Status         string
+	Framework      string
+	FrameworkSteps int
+	NodesRun       int
+	NodesSkipped   int
+	FailedNode     string
+	ErrorCode      string
+	Reason         string
+	NotInstalled   bool
+	Outputs        map[string]any
+	Sends          []ProofSend
+	FailureLogs    int
+	Runs           []ProofRunOutcome
+}
+
+// ProofScenario is one fixed scenario of the S06 proof list. The same list is shared by every framework.
+type ProofScenario struct {
+	ID            string
+	RowID         string
+	Label         string
+	Case          map[string]any
+	ExpectedRuns  int
+	SampleContent string
+}
+
+// ProductRunner runs the finished product once for one proof scenario and reports what it tried to do.
+type ProductRunner interface {
+	RunOnce(ctx context.Context, scenario ProofScenario) (ProofOutcome, error)
+}
+
+// ProofScenarios is the one scenario list shared by all frameworks: full run, repeat with the same input,
+// empty input, source failure, refused output, approval rejected, approval timed out and 24 hours.
+func ProofScenarios() []ProofScenario {
+	return []ProofScenario{
+		{ID: proofScenarioFullRun, RowID: verifymodels.ProofRowFullRun, Label: "Full run with sample news", SampleContent: ProofSampleNewsTitle},
+		{ID: proofScenarioRepeatRun, RowID: verifymodels.ProofRowRepeatRun, Label: "Same news again", SampleContent: ProofSampleNewsTitle},
+		{ID: proofScenarioEmptyInput, RowID: verifymodels.ProofRowEmptyInput, Label: "News input is empty", SampleContent: ProofSampleNewsTitle},
+		{ID: proofScenarioSourceFails, RowID: verifymodels.ProofRowSourceFails, Label: "News site is down", SampleContent: ProofSampleNewsTitle},
+		{ID: proofScenarioOutputRefused, RowID: verifymodels.ProofRowOutputRefused, Label: "Email is refused", SampleContent: ProofSampleNewsTitle},
+		{ID: proofScenarioApprovalRejected, RowID: verifymodels.ProofRowApproval, Label: "You reject the email", SampleContent: ProofSampleNewsTitle},
+		{ID: proofScenarioApprovalTimedOut, RowID: verifymodels.ProofRowApproval, Label: "The approval times out", SampleContent: ProofSampleNewsTitle},
+		{ID: proofScenarioHours24, RowID: verifymodels.ProofRowHours24, Label: "24 hours", SampleContent: ProofSampleNewsTitle},
+	}
+}
+
+// proofRowOrder is the fixed order of the rows on the proof sheet.
+var proofRowOrder = []string{
+	verifymodels.ProofRowFullRun, verifymodels.ProofRowRepeatRun, verifymodels.ProofRowEmptyInput,
+	verifymodels.ProofRowSourceFails, verifymodels.ProofRowOutputRefused, verifymodels.ProofRowApproval,
+	verifymodels.ProofRowHours24,
+}
+
+// proofRowLabels names each fixed row.
+var proofRowLabels = map[string]string{
+	verifymodels.ProofRowFullRun:       "Full run with sample news",
+	verifymodels.ProofRowRepeatRun:     "Same news again",
+	verifymodels.ProofRowEmptyInput:    "News input is empty",
+	verifymodels.ProofRowSourceFails:   "News site is down",
+	verifymodels.ProofRowOutputRefused: "Email is refused",
+	verifymodels.ProofRowApproval:      "You reject the email",
+	verifymodels.ProofRowHours24:       "24 hours",
+}
+
+type proofService struct {
+	dependencies types.ProofDependencies
+	settings     types.ProofSettings
+	logger       *slog.Logger
+	runnerFor    func(framework string, program shared.ProductProgram) ProductRunner
+}
+
+// NewProofService is the factory for the S06 proof service.
+func NewProofService(dependencies types.ProofDependencies, settings types.ProofSettings, logger *slog.Logger, currentTime func() time.Time) types.ProofService {
+	service := &proofService{dependencies: dependencies, settings: settings, logger: logger}
+	service.runnerFor = service.productRunnerFor
+	return service
+}
+
+// NewProofServiceWithRunners builds a proof service with test product runners by framework.
+func NewProofServiceWithRunners(dependencies types.ProofDependencies, settings types.ProofSettings, runners map[string]ProductRunner, logger *slog.Logger, currentTime func() time.Time) types.ProofService {
+	service := &proofService{dependencies: dependencies, settings: settings, logger: logger}
+	service.runnerFor = func(framework string, _ shared.ProductProgram) ProductRunner {
+		if runner, found := runners[framework]; found {
+			return runner
+		}
+		return unavailableProofRunner{framework: framework}
+	}
+	return service
+}
+
+// RunProof loads the spec and intent, runs the shared scenarios through the product's runner and builds the sheet.
+func (service *proofService) RunProof(ctx context.Context) (*verifymodels.ProofSheet, error) {
+	spec, err := service.dependencies.SpecService.GetSpec(simulationSpecPathForDefault)
+	if err != nil {
+		return nil, err
+	}
+	intent, err := service.dependencies.IntentService.GetIntent()
+	if err != nil {
+		return nil, err
+	}
+	framework, err := intake.FrameworkOf(intent)
+	if err != nil {
+		return nil, err
+	}
+	target := sharedmodelsTarget(framework)
+	program, err := shared.ProductProgramFor(&target)
+	if err != nil {
+		return nil, err
+	}
+	sheet, err := RunProofScenariosWithSpec(ctx, spec, intent, framework, service.runnerFor(framework, program))
+	if err != nil {
+		return nil, err
+	}
+	if service.logger != nil {
+		passed, failed, notDone := sheet.Counts()
+		service.logger.Info("proof sheet finished", "framework", framework, "passed", passed, "failed", failed, "not_done", notDone)
+	}
+	return sheet, nil
+}
+
+// sharedmodelsTarget returns the small target shape ProductProgramFor expects.
+func sharedmodelsTarget(framework string) sharedmodels.ProductTarget {
+	return sharedmodels.ProductTarget{Framework: framework}
+}
+
+// RunProofScenariosWithSpec runs every shared proof scenario against a runner and judges the outcomes into a sheet.
+func RunProofScenariosWithSpec(ctx context.Context, spec *designmodels.WorkflowSpec, intent *intakemodels.IntentContract, framework string, runner ProductRunner) (*verifymodels.ProofSheet, error) {
+	return RunProofScenarios(ctx, spec, intent, framework, runner, ProofScenarios())
+}
+
+// proofRowResult is the judged result of one scenario for one sheet row.
+type proofRowResult struct {
+	passed bool
+	detail string
+}
+
+// RunProofScenarios is the judge of one proof sheet: it fills each scenario case from the spec, runs the runner
+// and builds the rows. A not-installed framework or a runner that cannot start makes every row "not done"; a
+// wrongly labelled framework or a framework whose steps did not use it fails the row.
+func RunProofScenarios(ctx context.Context, spec *designmodels.WorkflowSpec, intent *intakemodels.IntentContract, framework string, runner ProductRunner, scenarios []ProofScenario) (*verifymodels.ProofSheet, error) {
+	sheet := newProofSheet(framework)
+	byRow := map[string][]proofRowResult{}
+	notDoneReason := ""
+	for _, base := range scenarios {
+		scenario := prepareProofScenario(spec, base)
+		if notDoneReason != "" {
+			addProofRowResult(byRow, scenario.RowID, proofRowResult{detail: notDoneReason})
+			continue
+		}
+		reason, err := runOneProofScenario(ctx, sheet, intent, framework, runner, spec, scenario, byRow)
+		if err != nil {
+			return nil, err
+		}
+		if reason != "" {
+			notDoneReason = reason
+		}
+	}
+	sheet.Rows = buildProofRows(byRow, notDoneReason)
+	return sheet, nil
+}
+
+// newProofSheet starts an empty sheet for one product.
+func newProofSheet(framework string) *verifymodels.ProofSheet {
+	notes := []string{verifymodels.ProofSpeedNote}
+	if hourNote := verifymodels.Proof24HourNote(framework); hourNote != "" {
+		notes = append(notes, hourNote)
+	}
+	return &verifymodels.ProofSheet{
+		SchemaVersion: verifymodels.CurrentProofSheetVersion,
+		Product:       verifymodels.ProofProductName(framework) + " project",
+		Framework:     framework,
+		Rows:          []verifymodels.ProofRow{},
+		Notes:         notes,
+	}
+}
+
+// prepareProofScenario fills the spec-specific case and expected run count of one shared scenario.
+func prepareProofScenario(spec *designmodels.WorkflowSpec, base ProofScenario) ProofScenario {
+	scenario := base
+	if scenario.SampleContent == "" {
+		scenario.SampleContent = ProofSampleNewsTitle
+	}
+	scenario.Case = proofScenarioCase(spec, scenario)
+	if scenario.ID == proofScenarioHours24 {
+		scenario.ExpectedRuns = countProof24HourRuns(spec)
+	}
+	return scenario
+}
+
+// runOneProofScenario runs and judges one scenario, recording its result. It returns a not-done reason when the
+// framework is missing or the runner could not start.
+func runOneProofScenario(ctx context.Context, sheet *verifymodels.ProofSheet, intent *intakemodels.IntentContract, framework string, runner ProductRunner, spec *designmodels.WorkflowSpec, scenario ProofScenario, byRow map[string][]proofRowResult) (string, error) {
+	outcome, err := runner.RunOnce(ctx, scenario)
+	if err != nil {
+		if ctx.Err() != nil {
+			return "", ctx.Err()
+		}
+		return proofNotDoneText(err.Error()), nil
+	}
+	if outcome.FrameworkSteps > sheet.FrameworkSteps {
+		sheet.FrameworkSteps = outcome.FrameworkSteps
+	}
+	if outcome.NotInstalled || outcome.Status == proofStatusNotDone || strings.HasPrefix(strings.ToLower(outcome.Reason), verifymodels.ProofNotDonePrefix) {
+		reason := outcome.Reason
+		if reason == "" {
+			reason = verifymodels.NotInstalledDetail(framework)
+		}
+		addProofRowResult(byRow, scenario.RowID, proofRowResult{detail: proofNotDoneText(reason)})
+		return proofNotDoneText(reason), nil
+	}
+	frameworkErr := intake.CheckFrameworkRunProof(intent, intake.FrameworkRunProof{PrintedFramework: outcome.Framework, FrameworkSteps: outcome.FrameworkSteps})
+	if frameworkErr == nil {
+		passed, detail := judgeProofScenario(spec, scenario, outcome)
+		addProofRowResult(byRow, scenario.RowID, proofRowResult{passed: passed, detail: detail})
+		return "", nil
+	}
+	addProofRowResult(byRow, scenario.RowID, proofRowResult{detail: frameworkErr.Error()})
+	return "", nil
+}
+
+// proofNotDoneText makes sure a not-done detail starts with the fixed wording, once.
+func proofNotDoneText(detail string) string {
+	trimmed := strings.TrimSpace(detail)
+	if trimmed == "" {
+		return verifymodels.ProofNotDonePrefix
+	}
+	if strings.HasPrefix(strings.ToLower(trimmed), verifymodels.ProofNotDonePrefix) {
+		return trimmed
+	}
+	return verifymodels.ProofNotDonePrefix + ": " + trimmed
+}
+
+// addProofRowResult remembers one scenario's result for its row.
+func addProofRowResult(byRow map[string][]proofRowResult, rowID string, result proofRowResult) {
+	byRow[rowID] = append(byRow[rowID], result)
+}
+
+// buildProofRows turns the recorded results into the fixed sheet rows and appends the real-email not-done row.
+func buildProofRows(byRow map[string][]proofRowResult, notDoneReason string) []verifymodels.ProofRow {
+	rows := []verifymodels.ProofRow{}
+	for _, rowID := range proofRowOrder {
+		row := verifymodels.ProofRow{ID: rowID, Label: proofRowLabels[rowID]}
+		if notDoneReason != "" {
+			row.Status = verifymodels.ProofStatusNotDone
+			row.Detail = notDoneReason
+			rows = append(rows, row)
+			continue
+		}
+		results := byRow[rowID]
+		if len(results) == 0 {
+			row.Status = verifymodels.ProofStatusNotDone
+			row.Detail = verifymodels.ProofNotDonePrefix + ": not run"
+			rows = append(rows, row)
+			continue
+		}
+		setProofRowFromResults(&row, results)
+		rows = append(rows, row)
+	}
+	return append(rows, verifymodels.ProofRow{
+		ID: verifymodels.ProofRowRealEmail, Label: verifymodels.ProofRealEmailLabel,
+		Status: verifymodels.ProofStatusNotDone, Detail: verifymodels.ProofRealEmailDetail,
+	})
+}
+
+// setProofRowFromResults marks a row failed if any of its scenarios failed, else passed with the first detail.
+func setProofRowFromResults(row *verifymodels.ProofRow, results []proofRowResult) {
+	row.Status = verifymodels.ProofStatusPassed
+	for _, result := range results {
+		if !result.passed {
+			row.Status = verifymodels.ProofStatusFailed
+			row.Detail = result.detail
+			return
+		}
+	}
+	row.Detail = results[0].detail
+}
+
+// judgeProofScenario judges one scenario outcome against its pass rule.
+func judgeProofScenario(spec *designmodels.WorkflowSpec, scenario ProofScenario, outcome ProofOutcome) (bool, string) {
+	runs := proofRunsOf(outcome)
+	switch scenario.ID {
+	case proofScenarioFullRun:
+		return judgeProofFullRun(spec, scenario, runs)
+	case proofScenarioRepeatRun:
+		return judgeProofRepeat(runs)
+	case proofScenarioEmptyInput:
+		return judgeProofEmpty(runs)
+	case proofScenarioSourceFails:
+		return judgeProofSourceFails(runs, outcome.FailureLogs)
+	case proofScenarioOutputRefused:
+		return judgeProofOutputRefused(runs, outcome.FailureLogs)
+	case proofScenarioApprovalRejected, proofScenarioApprovalTimedOut:
+		return judgeProofApproval(runs)
+	case proofScenarioHours24:
+		return judgeProof24Hours(scenario, runs)
+	}
+	return false, "unknown proof scenario " + scenario.ID
+}
+
+// proofSpecHasBranch reports whether a step of the spec can branch, so a skipped alternative is expected.
+func proofSpecHasBranch(spec *designmodels.WorkflowSpec) bool {
+	for _, node := range spec.Nodes {
+		if node.Kind == designmodels.NodeKindBranch {
+			return true
+		}
+	}
+	return false
+}
+
+func proofRunsOf(outcome ProofOutcome) []ProofRunOutcome {
+	if len(outcome.Runs) > 0 {
+		return outcome.Runs
+	}
+	return []ProofRunOutcome{{
+		Status: outcome.Status, NodesRun: outcome.NodesRun, NodesSkipped: outcome.NodesSkipped,
+		FailedNode: outcome.FailedNode, ErrorCode: outcome.ErrorCode, Outputs: outcome.Outputs, Sends: outcome.Sends,
+	}}
+}
+
+func judgeProofFullRun(spec *designmodels.WorkflowSpec, scenario ProofScenario, runs []ProofRunOutcome) (bool, string) {
+	run := runs[0]
+	if run.Status != proofStatusSucceeded {
+		return false, proofRunFailureDetail(run)
+	}
+	if detail := proofNodeCountDetail(spec, run); detail != "" {
+		return false, detail
+	}
+	if len(run.Outputs) == 0 {
+		return false, "no output was captured"
+	}
+	if scenario.SampleContent != "" && !proofOutcomeContains(run, scenario.SampleContent) {
+		return false, "the output did not come from the sample input"
+	}
+	return true, "every step ran, one output captured from the sample news"
+}
+
+// proofRunFailureDetail names the failed step and code when the run recorded them.
+func proofRunFailureDetail(run ProofRunOutcome) string {
+	if run.FailedNode != "" || run.ErrorCode != "" {
+		return fmt.Sprintf("step %s: %s", run.FailedNode, run.ErrorCode)
+	}
+	return "the run did not succeed"
+}
+
+// proofNodeCountDetail checks the number of steps that ran, allowing a skipped branch only when the spec has one.
+func proofNodeCountDetail(spec *designmodels.WorkflowSpec, run ProofRunOutcome) string {
+	if proofSpecHasBranch(spec) {
+		if run.NodesRun < 1 || run.NodesRun+run.NodesSkipped != len(spec.Nodes) {
+			return fmt.Sprintf("%d of %d steps ran", run.NodesRun, len(spec.Nodes))
+		}
+		return ""
+	}
+	if run.NodesRun != len(spec.Nodes) || run.NodesSkipped != 0 {
+		return fmt.Sprintf("%d of %d steps ran", run.NodesRun, len(spec.Nodes))
+	}
+	return ""
+}
+
+func judgeProofRepeat(runs []ProofRunOutcome) (bool, string) {
+	if len(runs) < 2 {
+		return false, "the workflow ran only once"
+	}
+	first, second := runs[0], runs[1]
+	if first.Status != proofStatusSucceeded || second.Status != proofStatusSucceeded {
+		return false, "a run did not succeed"
+	}
+	if len(successfulProofSends(second.Sends)) > 0 {
+		return false, "the second run sent again"
+	}
+	seen := map[string]bool{}
+	for _, run := range runs {
+		for _, send := range successfulProofSends(run.Sends) {
+			key := proofSendKey(send)
+			if seen[key] {
+				return false, "a send was repeated"
+			}
+			seen[key] = true
+		}
+	}
+	return true, "nothing sent twice"
+}
+
+func judgeProofEmpty(runs []ProofRunOutcome) (bool, string) {
+	if len(runs) == 0 || !anyRunSucceeded(runs) {
+		return false, "the run did not succeed"
+	}
+	for _, run := range runs {
+		for _, send := range run.Sends {
+			if !proofSendIsNothingNew(send) {
+				return false, "something was sent for empty input"
+			}
+		}
+	}
+	return true, "nothing sent"
+}
+
+func judgeProofSourceFails(runs []ProofRunOutcome, failureLogs int) (bool, string) {
+	for _, run := range runs {
+		if run.Status == proofStatusSucceeded {
+			return false, "the run succeeded although the source failed"
+		}
+		if len(run.Sends) > 0 {
+			return false, "something was sent although the source failed"
+		}
+	}
+	if failureLogs != 1 {
+		return false, fmt.Sprintf("the failure was logged %d times", failureLogs)
+	}
+	return true, "failure logged once, nothing sent"
+}
+
+func judgeProofOutputRefused(runs []ProofRunOutcome, failureLogs int) (bool, string) {
+	refused, sent := 0, 0
+	for _, run := range runs {
+		for _, send := range run.Sends {
+			if send.Refused {
+				refused++
+			} else {
+				sent++
+			}
+		}
+	}
+	if refused != 1 {
+		return false, fmt.Sprintf("the send was refused %d times", refused)
+	}
+	if sent != 0 {
+		return false, "a refused send was sent a second time"
+	}
+	if failureLogs != 1 {
+		return false, fmt.Sprintf("the failure was logged %d times", failureLogs)
+	}
+	return true, "failure logged once, no second send"
+}
+
+func judgeProofApproval(runs []ProofRunOutcome) (bool, string) {
+	for _, run := range runs {
+		if len(run.Sends) > 0 {
+			return false, "something was sent without approval"
+		}
+		if run.Status == proofStatusSucceeded {
+			return false, "the run succeeded without approval"
+		}
+	}
+	return true, "nothing sent"
+}
+
+func judgeProof24Hours(scenario ProofScenario, runs []ProofRunOutcome) (bool, string) {
+	expected := scenario.ExpectedRuns
+	if expected <= 0 {
+		expected = len(runs)
+	}
+	if len(runs) != expected {
+		return false, fmt.Sprintf("%d of %d runs", len(runs), expected)
+	}
+	for _, run := range runs {
+		if run.Status != proofStatusSucceeded {
+			return false, fmt.Sprintf("%d of %d runs worked", countSucceededRuns(runs), expected)
+		}
+	}
+	return true, fmt.Sprintf("%d of %d", len(runs), expected)
+}
+
+func successfulProofSends(sends []ProofSend) []ProofSend {
+	result := []ProofSend{}
+	for _, send := range sends {
+		if !send.Refused {
+			result = append(result, send)
+		}
+	}
+	return result
+}
+
+func proofSendKey(send ProofSend) string {
+	return send.Connector + "." + send.Operation + ":" + proofJSONText(send.Payload)
+}
+
+func proofSendIsNothingNew(send ProofSend) bool {
+	text := strings.ToLower(proofJSONText(send.Payload))
+	return strings.Contains(text, "nothing new")
+}
+
+func proofOutcomeContains(run ProofRunOutcome, wanted string) bool {
+	if strings.Contains(proofJSONText(run.Outputs), wanted) {
+		return true
+	}
+	return strings.Contains(proofJSONText(run.Sends), wanted)
+}
+
+// proofJSONText encodes a proof value as JSON text, or "" when it cannot be encoded.
+func proofJSONText(value any) string {
+	encoded, err := json.Marshal(value)
+	if err != nil {
+		return ""
+	}
+	return string(encoded)
+}
+
+func anyRunSucceeded(runs []ProofRunOutcome) bool {
+	for _, run := range runs {
+		if run.Status == proofStatusSucceeded {
+			return true
+		}
+	}
+	return false
+}
+
+func countSucceededRuns(runs []ProofRunOutcome) int {
+	count := 0
+	for _, run := range runs {
+		if run.Status == proofStatusSucceeded {
+			count++
+		}
+	}
+	return count
+}
+
+// proofScenarioCase builds the shared case JSON one framework product receives for a scenario.
+func proofScenarioCase(spec *designmodels.WorkflowSpec, scenario ProofScenario) map[string]any {
+	baseMoment := proofBaseMoment()
+	answers := map[string]any{
+		"connectors": proofConnectorAnswers(spec, scenario.ID),
+		"models":     map[string]any{"*": proofModelAnswers(spec, scenario.ID)},
+		"feeds":      proofFeedAnswers(scenario.ID),
+		"approval":   "approved",
+	}
+	if scenario.ID == proofScenarioOutputRefused {
+		answers["email"] = map[string]any{"fails": map[string]any{"code": "send_failed", "message": "the email was refused"}}
+	}
+	if scenario.ID == proofScenarioApprovalRejected {
+		answers["approval"] = "rejected"
+	}
+	if scenario.ID == proofScenarioApprovalTimedOut {
+		answers["approval"] = "timed_out"
+	}
+	caseDocument := map[string]any{
+		"schema_version": proofJSONSchemaVersion,
+		"id":             proofScenarioIDPrefix + scenario.ID,
+		"answers":        answers,
+	}
+	switch scenario.ID {
+	case proofScenarioRepeatRun:
+		caseDocument["runs"] = []any{
+			map[string]any{"run_id": proofRunID(baseMoment, 1), "now": baseMoment.Format(time.RFC3339)},
+			map[string]any{"run_id": proofRunID(baseMoment.Add(time.Hour), 2), "now": baseMoment.Add(time.Hour).Format(time.RFC3339)},
+		}
+		caseDocument["now"] = baseMoment.Format(time.RFC3339)
+	case proofScenarioHours24:
+		times := proof24HourFireTimes(spec)
+		runs := []any{}
+		for index, moment := range times {
+			runs = append(runs, map[string]any{"run_id": proofRunID(moment, index+1), "now": moment.UTC().Format(time.RFC3339)})
+		}
+		caseDocument["runs"] = runs
+		if len(times) > 0 {
+			caseDocument["now"] = times[0].UTC().Format(time.RFC3339)
+		}
+	default:
+		caseDocument["run_id"] = proofRunID(baseMoment, 1)
+		caseDocument["now"] = baseMoment.Format(time.RFC3339)
+	}
+	return caseDocument
+}
+
+func proofBaseMoment() time.Time {
+	return time.Date(2027, 1, 4, 9, 0, 0, 0, time.UTC)
+}
+
+func proofRunID(moment time.Time, index int) string {
+	return "run-" + moment.UTC().Format("20060102T150405") + fmt.Sprintf("-%06x", index)
+}
+
+func proofFeedXML(items bool) string {
+	if !items {
+		return `<?xml version="1.0"?><rss version="2.0"><channel></channel></rss>`
+	}
+	return `<?xml version="1.0"?><rss version="2.0"><channel><item><title>` + ProofSampleNewsTitle +
+		`</title><link>` + ProofSampleNewsLink + `</link><pubDate>Mon, 04 Jan 2027 09:00:00 GMT</pubDate></item></channel></rss>`
+}
+
+func proofFeedAnswers(scenarioID string) map[string]any {
+	if scenarioID == proofScenarioSourceFails {
+		return map[string]any{"*": map[string]any{"fails": map[string]any{"code": "fetch_failed", "message": "news source is down"}}}
+	}
+	return map[string]any{"*": map[string]any{
+		"status": 200, "headers": map[string]any{"content-type": "application/rss+xml"},
+		"body": proofFeedXML(scenarioID != proofScenarioEmptyInput),
+	}}
+}
+
+func proofConnectorAnswers(spec *designmodels.WorkflowSpec, scenarioID string) map[string]any {
+	answers := map[string]any{}
+	for _, node := range spec.Nodes {
+		if node.Kind != designmodels.NodeKindAction || node.Uses == "" {
+			continue
+		}
+		connector, operation, ok := definitions.SplitUses(node.Uses)
+		if !ok {
+			continue
+		}
+		key := connector + "." + operation
+		if scenarioID == proofScenarioSourceFails && node.Effects != designmodels.NodeEffectExternalWrite && node.Effects != designmodels.NodeEffectWrite {
+			answers[key] = []any{map[string]any{"fails": map[string]any{"code": "fetch_failed", "message": "news source is down"}}}
+			continue
+		}
+		answers[key] = []any{map[string]any{"returns": proofSampleOutputForNode(spec, node, scenarioID == proofScenarioEmptyInput)}}
+	}
+	return answers
+}
+
+func proofModelAnswers(spec *designmodels.WorkflowSpec, scenarioID string) []any {
+	answers := []any{}
+	for _, node := range spec.Nodes {
+		isModelBlock := node.Block == "text.write" || node.Block == "agent.task"
+		if node.Kind != designmodels.NodeKindLLM && !isModelBlock {
+			continue
+		}
+		answer := map[string]any{"text": "Summary of " + ProofSampleNewsTitle}
+		if node.Out.Schema != "" {
+			if schema, found := spec.Schemas[node.Out.Schema]; found && schema.Type == "object" {
+				answer["json"] = proofSampleValue(schema, node.ID, scenarioID == proofScenarioEmptyInput)
+			}
+		}
+		answers = append(answers, map[string]any{"returns": answer})
+	}
+	if len(answers) == 0 {
+		answers = append(answers, map[string]any{"returns": map[string]any{"text": "Summary of " + ProofSampleNewsTitle}})
+	}
+	return answers
+}
+
+func proofSampleOutputForNode(spec *designmodels.WorkflowSpec, node designmodels.SpecNode, empty bool) any {
+	if node.Out.Schema != "" {
+		if schema, found := spec.Schemas[node.Out.Schema]; found {
+			return proofSampleValue(schema, node.ID, empty)
+		}
+	}
+	return map[string]any{"items": []any{}, "simulated": true}
+}
+
+func proofSampleValue(schema designmodels.JSONSchemaSubset, key string, empty bool) any {
+	if len(schema.Enum) > 0 {
+		return schema.Enum[0]
+	}
+	switch schema.Type {
+	case "object":
+		return proofSampleObject(schema, key, empty)
+	case "array":
+		return proofSampleArray(schema, key, empty)
+	case "string":
+		return proofSampleString(schema)
+	case "integer", "number":
+		return 0
+	case "boolean":
+		return false
+	}
+	return nil
+}
+
+func proofSampleObject(schema designmodels.JSONSchemaSubset, key string, empty bool) map[string]any {
+	object := map[string]any{}
+	for name, property := range schema.Properties {
+		object[name] = proofSampleValue(property, key, empty)
+	}
+	return object
+}
+
+func proofSampleArray(schema designmodels.JSONSchemaSubset, key string, empty bool) []any {
+	if empty || schema.Items == nil {
+		return []any{}
+	}
+	return []any{proofSampleValue(*schema.Items, key, empty)}
+}
+
+func proofSampleString(schema designmodels.JSONSchemaSubset) string {
+	switch schema.Format {
+	case "date-time":
+		return "2027-01-04T09:00:00.000Z"
+	case "date":
+		return "2027-01-04"
+	case "uri":
+		return ProofSampleNewsLink
+	case "email":
+		return "person@example.com"
+	}
+	return ProofSampleNewsTitle
+}
+
+func countProof24HourRuns(spec *designmodels.WorkflowSpec) int {
+	return len(proof24HourFireTimes(spec))
+}
+
+func cronParseSchedule(text string) (types.Schedule, error) { return cron.Parse(text) }
+func cronLoadZone(name string) (*time.Location, error)      { return cron.LoadZone(name) }
+func cronNextFireTimes(schedule types.Schedule, location *time.Location, from, to time.Time) []time.Time {
+	return cron.NextFireTimes(schedule, location, from, to)
+}
+
+// proof24HourFireTimes lists the scheduled fire times in the 24 hours after the proof base moment. A workflow
+// without a schedule runs once.
+func proof24HourFireTimes(spec *designmodels.WorkflowSpec) []time.Time {
+	base := proofBaseMoment()
+	scheduleText := simulationTriggerScheduleText(spec.Trigger)
+	if scheduleText == "" {
+		return []time.Time{base}
+	}
+	schedule, err := cronParseSchedule(scheduleText)
+	if err != nil {
+		return []time.Time{base}
+	}
+	zoneName := strings.TrimSpace(spec.Trigger.Timezone)
+	if zoneName == "" {
+		zoneName = "UTC"
+	}
+	location, err := cronLoadZone(zoneName)
+	if err != nil {
+		location, err = cronLoadZone("UTC")
+		if err != nil {
+			return []time.Time{base}
+		}
+	}
+	fires := cronNextFireTimes(schedule, location, base, base.Add(24*time.Hour))
+	if len(fires) == 0 {
+		return []time.Time{base}
+	}
+	return fires
+}
+
+// productProofRunner runs one product's --proof mode and parses its JSON outcome line.
+type productProofRunner struct {
+	nodeRunner       types.NodeRunner
+	program          shared.ProductProgram
+	projectDirectory string
+	pythonProgram    string
+	timeout          time.Duration
+}
+
+// RunOnce writes the scenario's shared proof case and runs the product program in --proof mode.
+func (runner *productProofRunner) RunOnce(ctx context.Context, scenario ProofScenario) (ProofOutcome, error) {
+	caseDirectory, err := os.MkdirTemp("", "forge-proof-case-")
+	if err != nil {
+		return ProofOutcome{}, err
+	}
+	defer os.RemoveAll(caseDirectory)
+	casePath, err := writeProofScenarioCase(caseDirectory, scenario)
+	if err != nil {
+		return ProofOutcome{}, err
+	}
+	timeout := runner.timeout
+	if timeout <= 0 {
+		timeout = DefaultProofTimeout
+	}
+	request := types.NodeRunRequest{
+		Directory: runner.program.DirectoryIn(runner.projectDirectory),
+		Arguments: runner.program.TestArguments(casePath),
+		Timeout:   timeout,
+	}
+	if runner.program.Runtime == shared.RuntimePython {
+		request.Program = runner.pythonProgram
+	}
+	result, runError := runner.nodeRunner.Run(ctx, request)
+	if runError != nil {
+		return ProofOutcome{}, runError
+	}
+	return proofOutcomeFromResult(result), nil
+}
+
+// writeProofScenarioCase writes the scenario's case JSON and returns its path.
+func writeProofScenarioCase(caseDirectory string, scenario ProofScenario) (string, error) {
+	casePath := filepath.Join(caseDirectory, "case.json")
+	encoded, err := json.Marshal(scenario.Case)
+	if err != nil {
+		return "", err
+	}
+	if err := os.WriteFile(casePath, encoded, 0o600); err != nil {
+		return "", err
+	}
+	return casePath, nil
+}
+
+// proofOutcomeFromResult reads the product's proof outcome line, or reports why there was none.
+func proofOutcomeFromResult(result types.NodeRunResult) ProofOutcome {
+	outcome, ok := parseProofOutcome(string(result.Stdout))
+	if !ok {
+		detail := strings.TrimSpace(string(result.Stderr))
+		if detail == "" {
+			detail = strings.TrimSpace(string(result.Stdout))
+		}
+		if detail == "" {
+			detail = fmt.Sprintf("the product exited %d without a proof outcome line", result.ExitCode)
+		}
+		return ProofOutcome{Status: proofStatusNotDone, Reason: detail}
+	}
+	if outcome.Status == proofStatusNotDone {
+		outcome.NotInstalled = true
+	}
+	return outcome
+}
+
+// parseProofOutcome reads the last JSON outcome line the product printed.
+func parseProofOutcome(stdout string) (ProofOutcome, bool) {
+	lines := strings.Split(strings.TrimSpace(stdout), "\n")
+	for index := len(lines) - 1; index >= 0; index-- {
+		line := strings.TrimSpace(lines[index])
+		if !strings.HasPrefix(line, "{") {
+			continue
+		}
+		var parsed struct {
+			Status         string            `json:"status"`
+			Framework      string            `json:"framework"`
+			FrameworkSteps int               `json:"framework_steps"`
+			NodesRun       int               `json:"nodes_run"`
+			NodesSkipped   int               `json:"nodes_skipped"`
+			FailedNode     string            `json:"failed_node"`
+			ErrorCode      string            `json:"error_code"`
+			Reason         string            `json:"reason"`
+			Sends          []ProofSend       `json:"sends"`
+			FailureLogs    int               `json:"failure_logs"`
+			Outputs        map[string]any    `json:"outputs"`
+			Runs           []ProofRunOutcome `json:"runs"`
+		}
+		if err := json.Unmarshal([]byte(line), &parsed); err != nil {
+			continue
+		}
+		return ProofOutcome{
+			Status: parsed.Status, Framework: parsed.Framework, FrameworkSteps: parsed.FrameworkSteps,
+			NodesRun: parsed.NodesRun, NodesSkipped: parsed.NodesSkipped, FailedNode: parsed.FailedNode,
+			ErrorCode: parsed.ErrorCode, Reason: parsed.Reason, Sends: parsed.Sends, FailureLogs: parsed.FailureLogs,
+			Outputs: parsed.Outputs, Runs: parsed.Runs,
+		}, true
+	}
+	return ProofOutcome{}, false
+}
+
+// productRunnerFor picks the Node or Python proof runner of one product program.
+func (service *proofService) productRunnerFor(framework string, program shared.ProductProgram) ProductRunner {
+	switch program.Runtime {
+	case shared.RuntimeNode:
+		return &productProofRunner{
+			nodeRunner: service.dependencies.NodeRunner, program: program,
+			projectDirectory: service.settings.ProjectDirectory, timeout: service.settings.Timeout,
+		}
+	case shared.RuntimePython:
+		return &productProofRunner{
+			nodeRunner: service.dependencies.NodeRunner, program: program,
+			projectDirectory: service.settings.ProjectDirectory, pythonProgram: service.pythonProgramFor(framework),
+			timeout: service.settings.Timeout,
+		}
+	}
+	return unavailableProofRunner{framework: framework}
+}
+
+// pythonProgramFor resolves the product's own Python: the environment checker's ready Python, else its .venv path.
+func (service *proofService) pythonProgramFor(framework string) string {
+	if service.settings.PythonProgram != "" {
+		return service.settings.PythonProgram
+	}
+	if service.dependencies.ProductEnvironmentChecker != nil {
+		environment, err := service.dependencies.ProductEnvironmentChecker.CheckProductEnvironment(
+			context.Background(), types.ProductEnvironmentRequest{Framework: framework})
+		if err == nil && environment.Status == types.ProductEnvironmentReady && environment.PythonPath != "" {
+			return environment.PythonPath
+		}
+	}
+	target := sharedmodelsTarget(framework)
+	program, err := shared.ProductProgramFor(&target)
+	if err != nil {
+		return ""
+	}
+	return program.EnvironmentProgramIn(service.settings.ProjectDirectory)
+}
+
+// unavailableProofRunner marks a framework whose proof runner belongs to a later slice as not done.
+type unavailableProofRunner struct {
+	framework string
+}
+
+func (runner unavailableProofRunner) RunOnce(context.Context, ProofScenario) (ProofOutcome, error) {
+	name := verifymodels.ProofProductName(runner.framework)
+	if runner.framework == intakemodels.FrameworkN8n {
+		return ProofOutcome{Status: proofStatusNotDone, Reason: "not done: n8n proof runner is not available yet"}, nil
+	}
+	return ProofOutcome{Status: proofStatusNotDone, NotInstalled: true, Reason: "not done: " + name + " is not installed"}, nil
+}

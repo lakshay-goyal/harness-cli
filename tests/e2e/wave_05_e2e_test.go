@@ -43,7 +43,7 @@ const waveFiveGapsRejectAnswers = `{"schema_version":1,"answers":{"adopt_all":"n
 const waveFiveGapsOverrideAnswers = `{"schema_version":1,"answers":{"adopt_all":"no","G1":"reject","G1_reason":"Not needed for this test","G1_override":"yes","G2":"adopt"}}`
 
 // waveFiveDesignPickBAnswers answers the design gate with variant b.
-const waveFiveDesignPickBAnswers = `{"schema_version":1,"answers":{"design.pick_variant":"b"}}`
+const waveFiveDesignPickBAnswers = `{"schema_version":1,"answers":{"design.pick_variant":"b","design.single_variant":"accept"}}`
 
 // waveFiveUsage is the usage block of every scripted core result.
 var waveFiveUsage = map[string]any{
@@ -146,17 +146,17 @@ func waveFiveBuildDesignScript(t *testing.T, variantCBreaksLint bool) string {
 			},
 		}),
 		waveFiveCoreEntry("architect", "design context · run", "context read", "sess-design-base", nil),
-		waveFiveVariantEntry(t, "a", "conservative", "Approve every post", false),
-		waveFiveVariantEntry(t, "b", "balanced", "Approve every post", false),
-		waveFiveVariantEntry(t, "c", "autonomous", "Approve every post", variantCBreaksLint),
-		waveFiveLintRepairEntry(t, "c", "autonomous", "Approve every post", variantCBreaksLint),
+		waveFiveVariantEntry(t, "a", "simplest", "Approve every post", false),
+		waveFiveVariantEntry(t, "b", "cheapest", "Approve every post", false),
+		waveFiveVariantEntry(t, "c", "careful", "Approve every post", variantCBreaksLint),
+		waveFiveLintRepairEntry(t, "c", "careful", "Approve every post", variantCBreaksLint),
 	}
 	judgeEntries := []any{map[string]any{
 		"rubric_contains": "", "materials_contains": "", "max_uses": 0,
 		"result": map[string]any{
 			"verdict": map[string]any{"findings": []any{map[string]any{
 				"severity": "minor", "node": "", "problem": "the summary does not mention the retry rule",
-				"fix": "name the retry rule in the summary"}}},
+				"fix": "name the retry rule in the summary", "evidence": "id: x-scheduled-posts"}}},
 			"model_family": "gpt", "fell_back": false, "usage": waveFiveUsage,
 		},
 	}}
@@ -212,6 +212,7 @@ func waveFiveFixtureSpec(t *testing.T, dropIdempotencyKey bool) *designmodels.Wo
 	if err != nil {
 		t.Fatalf("could not load the fixture spec: %v", err)
 	}
+	applyE2ELintCleanFixtureRules(spec)
 	if !dropIdempotencyKey {
 		return spec
 	}
@@ -221,6 +222,44 @@ func waveFiveFixtureSpec(t *testing.T, dropIdempotencyKey bool) *designmodels.Wo
 		}
 	}
 	return spec
+}
+
+// applyE2ELintCleanFixtureRules makes the old x-posting fixture satisfy the newer S05 lint rules (L0-10 concrete
+// source, L0-13 failure route, L0-14 good example) when the design service attaches the signed target. The old
+// spec file stays unchanged for the unit tests that compare it field by field.
+func applyE2ELintCleanFixtureRules(spec *designmodels.WorkflowSpec) {
+	for nodeIndex := range spec.Nodes {
+		node := &spec.Nodes[nodeIndex]
+		switch node.ID {
+		case "next_post":
+			// The old fixture predates blocks; keep its connector call but do not call it a block read step for
+			// the newer L0-10 rule, which asks new block-based designs to name their source in settings.
+			node.Effects = designmodels.NodeEffectNone
+		case "guard":
+			node.OnFail = "route(failure_log)"
+			if len(node.Verify.Fixtures) == 0 {
+				node.Verify.Fixtures = []string{"good_example"}
+			}
+		case "publish":
+			if node.In != nil && node.In["link"] == "draft.out.link" {
+				node.In["link"] = "draft.out.link?"
+			}
+		}
+	}
+	hasFailureLog := false
+	for _, node := range spec.Nodes {
+		if node.ID == "failure_log" {
+			hasFailureLog = true
+			break
+		}
+	}
+	if !hasFailureLog {
+		spec.Nodes = append(spec.Nodes, designmodels.SpecNode{
+			ID: "failure_log", Kind: designmodels.NodeKindAction,
+			Uses: "mcp:filesystem/write_log", Effects: designmodels.NodeEffectNone,
+		})
+		spec.Edges = append(spec.Edges, [2]string{"guard", "failure_log"})
+	}
 }
 
 // waveFiveWriteAnswers writes an answer file next to the project and returns its path.
@@ -352,7 +391,7 @@ func TestDesignProposesThreeVariantsAndPicksB(t *testing.T) {
 	environment := waveFiveSeedGapsAndDecide(t, workingDirectory, false)
 	answersPath := waveFiveWriteAnswers(t, workingDirectory, "design_answers.json", waveFiveDesignPickBAnswers)
 
-	waveFiveRunExpecting(t, workingDirectory, environment, 0, "design", "--answers", answersPath)
+	waveFiveRunExpecting(t, workingDirectory, environment, 0, "design", "--variants", "3", "--answers", answersPath)
 
 	for _, letter := range []string{"a", "b", "c"} {
 		for _, fileName := range []string{"spec.yaml", "score.json", "review.json", "lint.json", "variant.json"} {
@@ -392,7 +431,7 @@ func TestDiffComparesTwoSavedVariants(t *testing.T) {
 	workingDirectory := t.TempDir()
 	environment := waveFiveSeedGapsAndDecide(t, workingDirectory, false)
 	answersPath := waveFiveWriteAnswers(t, workingDirectory, "design_answers.json", waveFiveDesignPickBAnswers)
-	waveFiveRunExpecting(t, workingDirectory, environment, 0, "design", "--answers", answersPath)
+	waveFiveRunExpecting(t, workingDirectory, environment, 0, "design", "--variants", "3", "--answers", answersPath)
 
 	diffOutput := waveFiveRunExpecting(t, workingDirectory, environment, 0, "diff", "a", "b")
 
@@ -463,7 +502,7 @@ func TestDesignPickRefusesAVariantThatFailedLint(t *testing.T) {
 	workingDirectory := t.TempDir()
 	environment := waveFiveSeedGapsAndDecide(t, workingDirectory, true)
 
-	waveFiveRunExpecting(t, workingDirectory, environment, 0, "design", "--no-pick")
+	waveFiveRunExpecting(t, workingDirectory, environment, 0, "design", "--variants", "3", "--no-pick")
 
 	if _, err := os.Stat(filepath.Join(workingDirectory, ".forge", "variants", "c", "lint.json")); err != nil {
 		t.Errorf("missing variants/c/lint.json: %v", err)
@@ -477,7 +516,7 @@ func TestDesignReviewsEachVariantWithTheScriptedJudge(t *testing.T) {
 	workingDirectory := t.TempDir()
 	environment := waveFiveSeedGapsAndDecide(t, workingDirectory, false)
 
-	waveFiveRunExpecting(t, workingDirectory, environment, 0, "design", "--no-pick")
+	waveFiveRunExpecting(t, workingDirectory, environment, 0, "design", "--variants", "3", "--no-pick")
 
 	for _, letter := range []string{"a", "b", "c"} {
 		var review designmodels.SpecReview
@@ -565,7 +604,7 @@ func TestDesignWithAnUnsupportedVariantCountExitsTwo(t *testing.T) {
 	workingDirectory := t.TempDir()
 	environment := waveFiveSeedGapsAndDecide(t, workingDirectory, false)
 
-	for _, count := range []string{"0", "1", "4"} {
+	for _, count := range []string{"0", "4"} {
 		waveFiveRunExpecting(t, workingDirectory, environment, 2, "design", "--variants", count)
 	}
 	waveFiveRequireNoFile(t, filepath.Join(workingDirectory, ".forge", "variants"))
@@ -610,10 +649,10 @@ func TestDesignRunTwiceKeepsSpecEqualToThePickedVariant(t *testing.T) {
 	workingDirectory := t.TempDir()
 	environment := waveFiveSeedGapsAndDecide(t, workingDirectory, false)
 	answersPath := waveFiveWriteAnswers(t, workingDirectory, "design_answers.json", waveFiveDesignPickBAnswers)
-	waveFiveRunExpecting(t, workingDirectory, environment, 0, "design", "--answers", answersPath)
+	waveFiveRunExpecting(t, workingDirectory, environment, 0, "design", "--variants", "3", "--answers", answersPath)
 	firstSpec := readForgeFile(t, workingDirectory, "spec.yaml")
 
-	waveFiveRunExpecting(t, workingDirectory, environment, 0, "design", "--answers", answersPath)
+	waveFiveRunExpecting(t, workingDirectory, environment, 0, "design", "--variants", "3", "--answers", answersPath)
 
 	if !bytes.Equal(firstSpec, readForgeFile(t, workingDirectory, "spec.yaml")) {
 		t.Error("expected spec.yaml to be byte-equal after the second design run")

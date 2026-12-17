@@ -69,7 +69,12 @@ func TestClassifyRequestQuotesTheGoalAsData(t *testing.T) {
 		t.Fatalf("expected no error, got %v", err)
 	}
 	request := coreAdapter.requests[0]
-	expectedPrompt := "Classify this automation request.\n<user_goal>\n" + policyTestBenignGoal + "\n</user_goal>"
+	card := shared.BuildTaskCard(shared.TaskCardInput{
+		Task: "form: classify the request against Forge's use policy", Framework: "typescript",
+		Request: policyTestBenignGoal, NotPartOfThisTask: "building the workflow, writing code or changing the request",
+		Open: "a rule that matches or a regulated domain when one applies", Return: "JSON with the policy verdict",
+	})
+	expectedPrompt := shared.PrependTaskCard(card, "Classify this automation request.\n<user_goal>\n"+policyTestBenignGoal+"\n</user_goal>")
 	if request.Prompt != expectedPrompt {
 		t.Errorf("expected prompt\n%s\ngot\n%s", expectedPrompt, request.Prompt)
 	}

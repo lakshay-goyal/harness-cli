@@ -174,8 +174,63 @@ func (repository *updateWorkspaceRepository) copyLiveFiles(workspace monitormode
 	if err := projectCopy.copyOptionalFiles(updateOptionalProjectFiles); err != nil {
 		return projectCopy.written, err
 	}
-	err := projectCopy.copyDirectories(updateProjectDirectoriesFor(nodeIDs))
-	return projectCopy.written, err
+	if err := projectCopy.copyDirectories(updateProjectDirectoriesFor(nodeIDs)); err != nil {
+		return projectCopy.written, err
+	}
+	copyError := projectCopy.copyTree(updateExportsDirectory, workspace.ProjectDirectory)
+	return projectCopy.written, copyError
+}
+
+// recursiveFileLister is implemented by the local and memory stores; old fakes without it keep today's files.
+type recursiveFileLister interface {
+	ListAllFiles(relativeDirectory string) ([]string, error)
+}
+
+// isEnvironmentFile reports whether an export path belongs to an installed environment or cache that is never
+// copied between workspaces and live. Every computer keeps its own environment (ADR 0010).
+func isEnvironmentFile(relativePath string) bool {
+	for _, part := range strings.Split(relativePath, "/") {
+		switch part {
+		case ".venv", "node_modules", ".crewai", "__pycache__", ".git", ".forge-proof":
+			return true
+		}
+	}
+	return false
+}
+
+// updateFileCopy copies files from one store into a folder of another store and remembers what it wrote.
+type updateFileCopy struct {
+	from     types.FileStore
+	to       types.FileStore
+	toPrefix string
+	written  []string
+}
+
+// copyTree copies the export product files of one folder recursively, skipping environments.
+func (fileCopy *updateFileCopy) copyTree(directory string, toPrefix string) error {
+	lister, canList := fileCopy.from.(recursiveFileLister)
+	if !canList {
+		return nil
+	}
+	paths, err := lister.ListAllFiles(directory)
+	if err != nil {
+		return err
+	}
+	for _, relativePath := range paths {
+		if isEnvironmentFile(relativePath) {
+			continue
+		}
+		sourceData, readError := fileCopy.from.ReadFile(relativePath)
+		if readError != nil {
+			return readError
+		}
+		targetPath := path.Join(toPrefix, relativePath)
+		if err := fileCopy.to.WriteFile(targetPath, sourceData); err != nil {
+			return err
+		}
+		fileCopy.written = append(fileCopy.written, targetPath)
+	}
+	return nil
 }
 
 // updateProjectDirectoriesFor lists the fixed project folders plus the three folders of every node.
@@ -191,14 +246,6 @@ func updateProjectDirectoriesFor(nodeIDs []string) []string {
 		}
 	}
 	return directories
-}
-
-// updateFileCopy copies files from one store into a folder of another store and remembers what it wrote.
-type updateFileCopy struct {
-	from     types.FileStore
-	to       types.FileStore
-	toPrefix string
-	written  []string
 }
 
 // copyFile copies one file; a missing source file gives found false and no error.
@@ -297,7 +344,7 @@ func (repository *updateWorkspaceRepository) InstallIntoLive(source monitormodel
 			return err
 		}
 	}
-	return nil
+	return projectMirror.mirrorTree(updateExportsDirectory)
 }
 
 // updateMirror makes files of a live store equal to the files of a workspace folder.
@@ -327,6 +374,63 @@ func (mirror updateMirror) mirrorFile(relativePath string) error {
 		return err
 	}
 	return mirror.to.WriteFile(relativePath, data)
+}
+
+// mirrorTree mirrors one product folder recursively, skipping environments: new product code reaches live and old
+// files the candidate no longer has are deleted, while the live environment stays untouched (D88).
+func (mirror updateMirror) mirrorTree(directory string) error {
+	sourceLister, sourceCanList := mirror.from.(recursiveFileLister)
+	liveLister, liveCanList := mirror.to.(recursiveFileLister)
+	if !sourceCanList || !liveCanList {
+		return nil
+	}
+	sourcePaths, err := sourceLister.ListAllFiles(path.Join(mirror.fromPrefix, directory))
+	if err != nil {
+		return err
+	}
+	sourceByLivePath, err := mirror.copySourceFiles(sourcePaths)
+	if err != nil {
+		return err
+	}
+	livePaths, err := liveLister.ListAllFiles(directory)
+	if err != nil {
+		return err
+	}
+	return mirror.deleteMissingLiveFiles(livePaths, sourceByLivePath)
+}
+
+// copySourceFiles writes each source product file that is not an environment and returns which paths it wrote.
+func (mirror updateMirror) copySourceFiles(sourcePaths []string) (map[string]bool, error) {
+	sourceByLivePath := map[string]bool{}
+	sourcePrefix := mirror.fromPrefix + "/"
+	for _, sourcePath := range sourcePaths {
+		relativePath := strings.TrimPrefix(sourcePath, sourcePrefix)
+		if isEnvironmentFile(relativePath) {
+			continue
+		}
+		sourceByLivePath[relativePath] = true
+		data, err := mirror.from.ReadFile(sourcePath)
+		if err != nil {
+			return nil, err
+		}
+		if err := mirror.to.WriteFile(relativePath, data); err != nil {
+			return nil, err
+		}
+	}
+	return sourceByLivePath, nil
+}
+
+// deleteMissingLiveFiles deletes every live file the candidate no longer has, skipping live environments.
+func (mirror updateMirror) deleteMissingLiveFiles(livePaths []string, sourceByLivePath map[string]bool) error {
+	for _, livePath := range livePaths {
+		if sourceByLivePath[livePath] || isEnvironmentFile(livePath) {
+			continue
+		}
+		if err := mirror.to.DeleteFile(livePath); err != nil {
+			return err
+		}
+	}
+	return nil
 }
 
 // copyReport copies the verify report and, when present, the .html page beside it. "" copies nothing.

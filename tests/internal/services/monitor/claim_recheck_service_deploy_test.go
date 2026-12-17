@@ -88,7 +88,7 @@ func TestRecheckBeforeDeployBlocksOnPendingBoundChanges(t *testing.T) {
 func TestRecheckBeforeDeployBlocksOnClaimsFoundByTheCheckItself(t *testing.T) {
 	t.Run("changed now", func(t *testing.T) {
 		claims := testutil.NewXPostingClaims()
-		claims[0].Claim = claimRecheckTestOldText
+		claims[0].Fact = claimRecheckTestOldText
 		fixture := newClaimRecheckFixture(t, claims, claimRecheckTestLoadXPostingSpec(t))
 		fixture.core.answers["C7"] = claimRecheckCoreAnswer{output: claimRecheckTestAnswer(researchmodels.ClaimFacetPlatform, claimRecheckTestNewText, researchmodels.ClaimLevelMust)}
 

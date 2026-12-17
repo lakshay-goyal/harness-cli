@@ -127,3 +127,24 @@ test("toQueryOptions maps a request to SDK options and never pre-approves tools"
     assert.equal(outputSchema.$schema, "https://json-schema.org/draft/2020-12/schema", "the request is not changed");
   });
 });
+
+test("toQueryOptions sends the fixed thinking level and absent leaves today's options", () => {
+  const logger = createLogger("error", () => {});
+  const fakeGate = optionsMapperGate();
+
+  for (const [level, expectedThinking, expectedEffort] of [
+    ["off", { type: "disabled" }, undefined],
+    ["low", { type: "adaptive" }, "low"],
+    ["medium", { type: "adaptive" }, "medium"],
+    ["high", { type: "adaptive" }, "high"],
+  ] as const) {
+    const request = { ...optionsMapperMinimalRequest(), thinking_level: level };
+    const options = toQueryOptions(request, fakeGate.gate as never, new AbortController(), logger) as unknown as Record<string, unknown>;
+    assert.deepEqual(options.thinking, expectedThinking);
+    assert.equal(options.effort, expectedEffort);
+  }
+
+  const absent = toQueryOptions(optionsMapperMinimalRequest(), fakeGate.gate as never, new AbortController(), logger) as unknown as Record<string, unknown>;
+  assert.equal("thinking" in absent, false);
+  assert.equal("effort" in absent, false);
+});

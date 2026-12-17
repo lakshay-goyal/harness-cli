@@ -41,6 +41,9 @@ type VerifyReport struct {
 	Cost            ReportCost                  `json:"cost"`
 	CreatedAt       time.Time                   `json:"created_at"`
 	JudgeFellBack   bool                        `json:"judge_fell_back"`
+	// TestedFolder and TestStatus say which product was tested: "tested" or "converted, not tested".
+	TestedFolder string `json:"tested_folder,omitempty"`
+	TestStatus   string `json:"test_status,omitempty"`
 }
 
 // ReportCost is what the build cost and what one month of runs is expected to cost, in US dollars.
@@ -89,6 +92,7 @@ type SimulationResult struct {
 	Window   string                      `json:"sim_window"`
 	Ledger   map[string]string           `json:"ledger,omitempty"`
 	Failures []sharedmodels.CheckFailure `json:"failures,omitempty"`
+	Proof    *ProofSheet                 `json:"proof,omitempty"`
 }
 
 // CriterionResult is the L4 status of one success criterion (SC1…).

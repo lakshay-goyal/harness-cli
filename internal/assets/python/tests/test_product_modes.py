@@ -1,0 +1,230 @@
+"""The product modes verify and simulate use: --eval-node and --simulate."""
+
+import json
+import os
+import subprocess
+import sys
+
+from conftest import copy_runnable_project, node, write_project
+
+TRANSFORM_BODY = """
+def body(inputs, context):
+    return {"ok": True, "seen": inputs.get("seed", "")}
+"""
+
+PROMPT = "Say hello.\n"
+LLM_CASE = {"node_id": "draft", "case_id": "case-1", "inputs": {}}
+
+
+def run_main(project_directory, *arguments, extra_environment=None):
+    environment = dict(os.environ, PYTHONDONTWRITEBYTECODE="1")
+    if extra_environment:
+        environment.update(extra_environment)
+    return subprocess.run(
+        [sys.executable, "main.py", *arguments],
+        cwd=project_directory,
+        env=environment,
+        capture_output=True,
+        text=True,
+        timeout=60,
+    )
+
+
+def test_eval_node_prints_one_ok_line_with_the_output(tmp_path):
+    project = tmp_path / "project"
+    copy_runnable_project(project, "python")
+    nodes = [node("shape", "transform", inputs={"seed": {"node": "start", "field": "run_id"}})]
+    write_project(project, "python", nodes, [], bodies={"shape": TRANSFORM_BODY})
+    case_path = tmp_path / "case.json"
+    case_path.write_text(json.dumps({"node_id": "shape", "case_id": "c1", "inputs": {"seed": "hello"}}), encoding="utf-8")
+
+    result = run_main(project, "--eval-node", "shape", "--case", str(case_path))
+
+    assert result.returncode == 0, result.stderr
+    line = json.loads(result.stdout.strip().splitlines()[-1])
+    assert line == {"schema_version": 1, "node_id": "shape", "case_id": "c1", "status": "ok", "output": {"ok": True, "seen": "hello"}}
+
+
+def test_eval_node_answers_a_llm_node_from_the_fixture(tmp_path):
+    project = tmp_path / "project"
+    copy_runnable_project(project, "python")
+    schemas = {"Draft": {"type": "object", "additionalProperties": False, "properties": {"text": {"type": "string"}}}}
+    nodes = [node("draft", "llm", prompt_file="prompts/draft.md", output_schema="Draft", inputs={})]
+    write_project(project, "python", nodes, [], bodies={"draft": "def build_prompt(prompt_text, inputs):\n    return prompt_text\n"},
+                  prompts={"draft": PROMPT}, schemas=schemas)
+    fixture_path = tmp_path / "llm_fixture.json"
+    fixture_path.write_text(json.dumps([{"text": "{\"text\": \"hi\"}", "json": {"text": "hi"}, "model": "fixture",
+                                         "stop_reason": "end_turn", "input_tokens": 1, "output_tokens": 1}]), encoding="utf-8")
+    case_path = tmp_path / "case.json"
+    case_path.write_text(json.dumps(LLM_CASE), encoding="utf-8")
+
+    result = run_main(project, "--eval-node", "draft", "--case", str(case_path),
+                      extra_environment={"FORGE_EVAL_LLM_FIXTURE": str(fixture_path)})
+
+    assert result.returncode == 0, result.stderr
+    line = json.loads(result.stdout.strip().splitlines()[-1])
+    assert line["status"] == "ok" and line["output"] == {"text": "hi"}
+
+
+def test_eval_node_reports_a_node_error_as_one_json_line(tmp_path):
+    project = tmp_path / "project"
+    copy_runnable_project(project, "python")
+    nodes = [node("shape", "transform", inputs={})]
+    write_project(project, "python", nodes, [], bodies={"shape": "def body(inputs, context):\n    raise ValueError(\"boom\")\n"})
+    case_path = tmp_path / "case.json"
+    case_path.write_text(json.dumps({"inputs": {}}), encoding="utf-8")
+
+    result = run_main(project, "--eval-node", "shape", "--case", str(case_path))
+
+    assert result.returncode == 0, result.stderr
+    line = json.loads(result.stdout.strip().splitlines()[-1])
+    assert line["status"] == "node_error" and "boom" in line["error"]
+
+
+def test_eval_node_usage_error_exits_two(tmp_path):
+    project = tmp_path / "project"
+    copy_runnable_project(project, "python")
+    write_project(project, "python", [node("shape", "transform")], [], bodies={"shape": TRANSFORM_BODY})
+
+    result = run_main(project, "--eval-node", "shape")
+
+    assert result.returncode == 2 and result.stderr.startswith("usage: python3 main.py")
+
+
+def test_simulate_runs_the_fires_and_writes_summary_ledger_and_transcript(tmp_path):
+    project = tmp_path / "project"
+    copy_runnable_project(project, "python")
+    write_project(project, "python", [node("shape", "transform", inputs={})], [], bodies={"shape": TRANSFORM_BODY})
+    workflow_path = project / "forge_workflow.json"
+    workflow = json.loads(workflow_path.read_text(encoding="utf-8"))
+    workflow["trigger"]["every"] = "every 1 hour"
+    workflow_path.write_text(json.dumps(workflow), encoding="utf-8")
+    (project / "tests" / "fixtures").mkdir(parents=True, exist_ok=True)
+    run_id = "run-20261128T090000-0a1b2c"
+
+    result = run_main(project, "--simulate", "--window", "2h", "--start", "2026-11-28T09:00:00Z",
+                      "--run-id", run_id, "--seed", "1", "--project", str(project))
+
+    assert result.returncode == 0, result.stderr
+    assert result.stdout.startswith(f"simulation {run_id} completed: 2 fires, 2 succeeded, 0 failed")
+    run_dir = project / ".forge" / "sim" / run_id
+    summary = json.loads((run_dir / "summary.json").read_text(encoding="utf-8"))
+    assert summary["schema_version"] == 1 and summary["status"] == "completed"
+    assert summary["fires"] == {"planned": 2, "succeeded": 2, "failed": 0, "waiting_approval": 0}
+    events = [json.loads(line) for line in (run_dir / "transcript.jsonl").read_text(encoding="utf-8").splitlines() if line]
+    finished = [event for event in events if event["type"] == "fire_finished"]
+    assert [event["data"]["fire"] for event in finished] == [1, 2]
+    assert all(event["data"]["status"] == "succeeded" for event in finished)
+    assert (run_dir / "ledger.jsonl").exists()
+
+
+def test_simulate_refuses_a_bad_window_with_exit_two(tmp_path):
+    project = tmp_path / "project"
+    copy_runnable_project(project, "python")
+    write_project(project, "python", [node("shape", "transform")], [], bodies={"shape": TRANSFORM_BODY})
+
+    result = run_main(project, "--simulate", "--window", "soon")
+
+    assert result.returncode == 2 and "invalid window" in result.stderr
+
+
+def test_simulate_runs_approval_and_a_simulated_write_into_the_ledger(tmp_path):
+    project = tmp_path / "project"
+    copy_runnable_project(project, "python")
+    schemas = {"Post": {"type": "object", "required": ["post_id"], "properties": {"post_id": {"type": "string"}}}}
+    nodes = [
+        node("tick", "trigger"),
+        node("shape", "transform", inputs={}),
+        node("ask", "human", inputs={"shape": {"node": "shape"}}, human={"channel": "cli", "timeout_ms": 60000}),
+        node("send", "action", effects="external_write", connector="gmail", operation="send_mail",
+             inputs={"mail": {"node": "ask"}}, idempotency_key=[{"run_id": True}], output_schema="Post"),
+    ]
+    write_project(project, "python", nodes, [["tick", "shape"], ["shape", "ask"], ["ask", "send"]],
+                  bodies={"shape": TRANSFORM_BODY}, schemas=schemas)
+    workflow_path = project / "forge_workflow.json"
+    workflow = json.loads(workflow_path.read_text(encoding="utf-8"))
+    workflow["trigger"]["every"] = "every 1 hour"
+    workflow_path.write_text(json.dumps(workflow), encoding="utf-8")
+    run_id = "run-20261128T090000-0a1b2c"
+
+    result = run_main(project, "--simulate", "--window", "1h", "--start", "2026-11-28T09:00:00Z",
+                      "--run-id", run_id, "--seed", "1", "--project", str(project))
+
+    assert result.returncode == 0, result.stderr
+    run_dir = project / ".forge" / "sim" / run_id
+    summary = json.loads((run_dir / "summary.json").read_text(encoding="utf-8"))
+    assert summary["status"] == "completed" and summary["fires"]["succeeded"] == 1
+    ledger = [json.loads(line) for line in (run_dir / "ledger.jsonl").read_text(encoding="utf-8").splitlines() if line]
+    assert len(ledger) == 1 and ledger[0]["node_id"] == "send" and ledger[0]["effects"] == "external_write"
+
+
+def test_proof_cleans_its_state_folder_from_the_product(tmp_path):
+    project = tmp_path / "project"
+    copy_runnable_project(project, "python")
+    nodes = [node("start", "trigger"), node("shape", "transform", inputs={})]
+    write_project(project, "python", nodes, [["start", "shape"]], bodies={"shape": TRANSFORM_BODY})
+    case_path = tmp_path / "case.json"
+    case_path.write_text(json.dumps({"schema_version": 1, "id": "one", "expect": {"status": "succeeded"}}), encoding="utf-8")
+
+    result = run_main(project, "--proof", str(case_path))
+
+    assert result.returncode == 0, result.stderr
+    assert not (project / ".forge-proof").exists()
+
+
+def test_proof_reports_failed_when_an_earlier_run_failed_and_the_last_succeeded(tmp_path):
+    project = tmp_path / "project"
+    copy_runnable_project(project, "python")
+    body = (
+        "def body(inputs, context):\n"
+        "    if context.run_id.endswith('000001'):\n"
+        "        raise RuntimeError('first run fails')\n"
+        "    return {'ok': True}\n"
+    )
+    nodes = [node("start", "trigger"), node("shape", "transform", inputs={})]
+    write_project(project, "python", nodes, [["start", "shape"]], bodies={"shape": body})
+    case_path = tmp_path / "case.json"
+    case_path.write_text(json.dumps({
+        "schema_version": 1, "id": "two-runs",
+        "runs": [
+            {"run_id": "run-20270104T090000-000001", "now": "2027-01-04T09:00:00Z"},
+            {"run_id": "run-20270104T090001-000002", "now": "2027-01-04T09:00:01Z"},
+        ],
+    }), encoding="utf-8")
+
+    result = run_main(project, "--proof", str(case_path))
+
+    assert result.returncode == 0, result.stderr
+    line = json.loads(result.stdout.strip().splitlines()[-1])
+    assert line["status"] == "failed"
+    assert [run["status"] for run in line["runs"]] == ["failed", "succeeded"]
+
+
+def test_proof_routes_through_the_shared_run_once_seam(tmp_path, monkeypatch):
+    project = tmp_path / "project"
+    copy_runnable_project(project, "python")
+    nodes = [node("start", "trigger"), node("shape", "transform", inputs={})]
+    write_project(project, "python", nodes, [["start", "shape"]], bodies={"shape": TRANSFORM_BODY})
+    case_path = tmp_path / "case.json"
+    case_path.write_text(json.dumps({
+        "schema_version": 1, "id": "seam",
+        "runs": [{"run_id": "run-20270104T090000-000001", "now": "2027-01-04T09:00:00Z"}],
+    }), encoding="utf-8")
+    import forge_runtime.entrypoint as entrypoint
+    calls = []
+
+    def fake_run_once(project_directory, orchestrator, **kwargs):
+        calls.append(kwargs)
+        return {"status": "succeeded", "nodes_run": 2, "nodes_skipped": 0}
+
+    monkeypatch.setattr(entrypoint, "run_once", fake_run_once)
+    from conftest import load_orchestrator
+    from forge_runtime.proof import run_proof
+
+    line, code = run_proof(str(project), load_orchestrator("python"), str(case_path))
+
+    assert code == 0 and line["status"] == "succeeded"
+    assert len(calls) == 1
+    kwargs = calls[0]
+    for key in ("clock", "llm_client", "connectors_registry", "effect_gate_factory", "fetch_text", "decide_approval"):
+        assert kwargs.get(key) is not None, key

@@ -48,7 +48,7 @@ Required fields are **bold**. Raw JSON fields (`output_schema_json`, `structured
 
 | method | direction | params | result |
 |---|---|---|---|
-| `sidecar.hello` | Forge → sidecar | **forge_version**, **protocol_version** | **protocol_version**, **language** (`typescript`\|`python`), **sdk_version**, **capabilities** (string array) |
+| `sidecar.hello` | Forge → sidecar | **forge_version**, **protocol_version** | **protocol_version**, **language** (`typescript`\|`python`), **sdk_version**, **capabilities** (string array), unavailable? {code: `sdk_not_installed`\|`sdk_incomplete`} |
 | `agent.run` | Forge → sidecar | **run_id**, **phase**, **profile_name**, system_prompt, **prompt**, **model**, allowed_tools, write_allowlist, max_turns, token_budget, output_schema_json, resume_session_id, working_directory | **session_id**, final_text, structured_output_json, **usage** {model, input_tokens, output_tokens, cache_read_tokens, cache_write_tokens, cost_usd, session_models?, reported_cost?, helper_calls?, has_unreadable_helper_calls?, over_budget_tokens?}, **stop_reason** (`completed`\|`max_turns`\|`budget`\|`aborted`\|`error`) |
 | `agent.fork` | Forge → sidecar | **session_id**, working_directory | **session_id** |
 | `agent.abort` | Forge → sidecar | **run_id** | **aborted** (bool), usage (as in `agent.run`) |
@@ -60,11 +60,12 @@ Required fields are **bold**. Raw JSON fields (`output_schema_json`, `structured
 `working_directory`, `max_turns` and `token_budget` may be left out; a host then uses its own default.
 A host drops the top-level `$schema` key of `output_schema_json` before handing it to the SDK: Claude Code checks
 the schema with a validator that knows no draft 2020-12 meta-schema, and fails the run when one is declared.
-`usage.session_models` is a list of {model, input_tokens, output_tokens, thinking_tokens, cache_read_tokens,
-cache_write_tokens, web_search_requests?}: the totals of the whole session per model, from the SDK's `modelUsage` (TypeScript) or
-`model_usage` (Python). A host leaves the key out when the SDK gives none. Forge subtracts the totals it saved for the
-session before, and prices the rest itself; it never trusts `cost_usd` for that. `web_search_requests` is left out when
-it is 0; OpenRouter charges a fee for each search.
+`usage.session_models` is a list of {model, input_tokens, output_tokens, thinking_tokens, thinking_tokens_known,
+cache_read_tokens, cache_write_tokens, web_search_requests?}: the totals of the whole session per model, from the SDK's
+`modelUsage` (TypeScript) or `model_usage` (Python). `thinking_tokens_known` is true only when the SDK reported
+`thinkingTokens` for that model, so a missing count stays unknown instead of a measured 0. A host leaves the key out when
+the SDK gives none. Forge subtracts the totals it saved for the session before, and prices the rest itself; it never
+trusts `cost_usd` for that. `web_search_requests` is left out when it is 0; OpenRouter charges a fee for each search.
 `usage.reported_cost` is {model, input_tokens, output_tokens, cache_read_tokens, cache_write_tokens, cost_usd}: the cost
 OpenRouter names in the last stream event of each answer (`message_delta`, `usage.cost`), added up over this run, with
 the tokens of those answers. Helper calls of the SDK (page reading) are not streamed, so their tokens are in
@@ -145,7 +146,12 @@ sidecar sends `text_too_long: true` instead of `full_text`; Forge then saves no 
 }
 ```
 
+- `unavailable` (optional, S11): when a helper has no agent capabilities it says why with a code only, never local path or
+  error text: `{"code": "sdk_not_installed"}` when the SDK package is missing, or `{"code": "sdk_incomplete"}` when
+  it loaded partially. A hello result without the field still works; Forge treats it as "reason unknown".
 - `requires_capabilities`: a host skips (and reports by name) a transcript whose methods it does not announce.
+- `sdk_unavailable` (optional, S11): names an unavailable code (`sdk_not_installed` or `sdk_incomplete`); a host
+  replays the transcript as if the SDK did not load with that code. Used by the hello reason cases 12 and 13.
 - `fake_core` is a language-neutral script each host turns into its stubbed SDK:
   - `model_calls`: `{id, input_tokens, output_tokens, cache_read_tokens, cache_write_tokens, cost_usd}` items, streamed
     before the events as the SDK's `message_start` and `message_delta`;
@@ -178,3 +184,5 @@ sidecar sends `text_too_long: true` instead of `full_text`; Forge then saves no 
 | `09_agent_run_session_models.json` | `usage` carries the session totals per model, with the web searches |
 | `10_agent_abort_usage.json` | `agent.abort` and the aborted run both answer with the tokens and the cost counted so far |
 | `11_agent_run_reported_cost.json` | `usage` carries the cost the provider named in its answers |
+| `12_hello_sdk_not_installed.json` | hello carries `unavailable.code` `sdk_not_installed` when the SDK package is missing |
+| `13_hello_sdk_incomplete.json` | hello carries `unavailable.code` `sdk_incomplete` when the SDK package is incomplete |

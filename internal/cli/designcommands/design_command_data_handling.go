@@ -33,7 +33,7 @@ func NewDisclosedDesignCommand(designService types.DisclosingDesignService) *cob
 
 	designCommand := &cobra.Command{
 		Use:   "design",
-		Short: "Propose 2 or 3 spec variants, score them, show where data goes and pick one",
+		Short: "Propose 1 to 3 spec variants, score them, show where data goes and pick one",
 		Args:  requireNoDesignArguments,
 		RunE: func(command *cobra.Command, arguments []string) error {
 			// 1. Check that the flags fit together.

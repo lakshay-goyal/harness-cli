@@ -32,7 +32,7 @@ func TestBindingsRuleAcceptsAnOptionalBindingToAFieldTheSchemaDoesNotRequire(t *
 	optional := optionalBindingFindings(t, optionalBindingSpec("draft.out.link?"))
 
 	if len(normal) != 1 || normal[0].Severity != designmodels.LintSeverityWarning {
-		t.Fatalf("sanity: a normal binding to an optional field must give one warning, got %+v", normal)
+		t.Fatalf("sanity: an old spec's normal binding to an optional field must give one warning, got %+v", normal)
 	}
 	if len(optional) != 0 {
 		t.Errorf("an optional binding must give no finding, got %+v", optional)

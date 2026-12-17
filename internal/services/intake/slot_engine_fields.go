@@ -165,3 +165,15 @@ func upsertAssumption(intent *intakemodels.IntentContract, slotID string, value 
 	}
 	intent.Assumptions = append(intent.Assumptions, newAssumption)
 }
+
+// upsertUnresolvedAssumption records a slot whose answer stayed too vague after one follow-up.
+func upsertUnresolvedAssumption(intent *intakemodels.IntentContract, slotID string, value string) {
+	newAssumption := intakemodels.Assumption{Slot: slotID, Value: value, Assumed: true, Unresolved: true}
+	for index, assumption := range intent.Assumptions {
+		if assumption.Slot == slotID {
+			intent.Assumptions[index] = newAssumption
+			return
+		}
+	}
+	intent.Assumptions = append(intent.Assumptions, newAssumption)
+}

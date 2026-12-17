@@ -63,7 +63,7 @@ func TestRegistrableDomainAndLoadBearingRules(t *testing.T) {
 		}
 		for _, testCase := range testCases {
 			t.Run(testCase.name, func(t *testing.T) {
-				claim := researchmodels.Claim{ID: "C1", Facet: researchmodels.ClaimFacetPlatform, Claim: testCase.claimText, Level: testCase.level}
+				claim := researchmodels.Claim{ID: "C1", Facet: researchmodels.ClaimFacetPlatform, Fact: testCase.claimText, Level: testCase.level}
 
 				loadBearing := research.IsLoadBearingClaim(claim)
 

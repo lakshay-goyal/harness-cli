@@ -186,6 +186,29 @@ func (e *ErrBuildCancelled) Unwrap() error     { return e.Err }
 func (e *ErrBuildCancelled) ExitCode() int     { return sharederrors.ExitCodeCancelled }
 func (e *ErrBuildCancelled) ErrorCode() string { return "build_cancelled" }
 
+// ErrExampleRun means one check example step could not run through the product runtime.
+type ErrExampleRun struct {
+	NodeID string
+	Reason string
+	Err    error
+}
+
+// NewErrExampleRun creates an ErrExampleRun.
+func NewErrExampleRun(nodeID string, reason string, err error) error {
+	return &ErrExampleRun{NodeID: nodeID, Reason: reason, Err: err}
+}
+
+func (e *ErrExampleRun) Error() string {
+	if e.Err != nil {
+		return fmt.Sprintf("could not derive a check example on node %q: %s: %v", e.NodeID, e.Reason, e.Err)
+	}
+	return fmt.Sprintf("could not derive a check example on node %q: %s", e.NodeID, e.Reason)
+}
+
+func (e *ErrExampleRun) Unwrap() error     { return e.Err }
+func (e *ErrExampleRun) ExitCode() int     { return sharederrors.ExitCodeInternalError }
+func (e *ErrExampleRun) ErrorCode() string { return "check_example_run_failed" }
+
 // ErrBuildNodeFailed means a node's L1 tests failed, so the build stopped at that node.
 type ErrBuildNodeFailed struct {
 	NodeID    string
@@ -240,3 +263,21 @@ func (e *ErrBuildInfrastructure) Error() string {
 
 func (e *ErrBuildInfrastructure) ExitCode() int     { return sharederrors.ExitCodeDependencyUnavailable }
 func (e *ErrBuildInfrastructure) ErrorCode() string { return "build_infra_error" }
+
+// ErrBuildPreflightFailed means the whole-workflow sample run before or after the builder failed.
+type ErrBuildPreflightFailed struct {
+	Stage  string
+	Detail string
+}
+
+// NewErrBuildPreflightFailed creates an ErrBuildPreflightFailed.
+func NewErrBuildPreflightFailed(stage string, detail string) error {
+	return &ErrBuildPreflightFailed{Stage: stage, Detail: detail}
+}
+
+func (e *ErrBuildPreflightFailed) Error() string {
+	return "the whole-workflow sample run (" + e.Stage + ") failed: " + e.Detail + "; fix the design and build again"
+}
+
+func (e *ErrBuildPreflightFailed) ExitCode() int     { return sharederrors.ExitCodeCheckFailed }
+func (e *ErrBuildPreflightFailed) ErrorCode() string { return "build_preflight_failed" }

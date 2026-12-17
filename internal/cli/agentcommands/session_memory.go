@@ -47,7 +47,7 @@ func (model *SessionModel) startReflection(next int) tea.Cmd {
 }
 
 // handleReflectionFinished reports what the reflection changed, then clears or quits when that was asked.
-func (model *SessionModel) handleReflectionFinished(message types.ReflectionFinishedMessage) tea.Cmd {
+func (model *SessionModel) handleReflectionFinished(message types.ReflectionFinishedMessage) {
 	model.endWork()
 	model.closeQuestion()
 	model.switchToPendingModel()
@@ -63,7 +63,6 @@ func (model *SessionModel) handleReflectionFinished(message types.ReflectionFini
 	case AfterReflectionQuit:
 		model.QuitAfterPrinted = true
 	}
-	return nil
 }
 
 // printReflectionOutcome prints one line about the reflection, plus one per refused change.

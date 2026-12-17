@@ -20,6 +20,12 @@ type FakeFrameworkChangeService struct {
 	Announcements    int
 	// DeployedFrameworks are the frameworks given to CheckFrameworkBeforeRun, in order.
 	DeployedFrameworks []string
+	// GuardCalls are the calls of GuardFrameworkMatches as "<stage> <moment>", in order (slice 5).
+	GuardCalls []string
+	// ContinueCalls are the stages checked by ContinueFrameworkStage, in order.
+	ContinueCalls []string
+	// GuardErrors holds the error GuardFrameworkMatches returns for a "<stage> <moment>" key (slice 5).
+	GuardErrors map[string]error
 }
 
 // CheckFrameworkBeforeStage records the prompter and returns the fixed error.
@@ -52,3 +58,31 @@ func (service *FakeFrameworkChangeService) AnnounceFramework() {
 
 // FrameworkNotice returns the fixed notice.
 func (service *FakeFrameworkChangeService) FrameworkNotice() string { return service.Notice }
+
+// GuardFrameworkMatches records "<stage> <moment>", returns the error set for that key, and otherwise runs the same
+// checks the real guard runs inside it: the old contract/config check and the spec target check.
+func (service *FakeFrameworkChangeService) GuardFrameworkMatches(ctx context.Context, prompter types.Prompter, stage string, moment string) error {
+	key := stage + " " + moment
+	service.GuardCalls = append(service.GuardCalls, key)
+	if err := service.GuardErrors[key]; err != nil {
+		return err
+	}
+	if err := service.CheckFrameworkBeforeStage(ctx, prompter); err != nil {
+		return err
+	}
+	return service.CheckSpecTarget()
+}
+
+// ContinueFrameworkStage records a continuation check without adding a start GuardCalls entry, and lets the same
+// errors stop the phase.
+func (service *FakeFrameworkChangeService) ContinueFrameworkStage(ctx context.Context, prompter types.Prompter, stage string) error {
+	service.ContinueCalls = append(service.ContinueCalls, stage)
+	key := stage + " start"
+	if err := service.GuardErrors[key]; err != nil {
+		return err
+	}
+	if err := service.CheckFrameworkBeforeStage(ctx, prompter); err != nil {
+		return err
+	}
+	return service.CheckSpecTarget()
+}

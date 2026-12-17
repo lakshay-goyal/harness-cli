@@ -70,6 +70,8 @@ nodes:
     channel: email
     timeout: 4h
     when: intent.autonomy in [L1] || (intent.autonomy == L2 && run_index < 10)
+    policy: every_run
+    shows: [draft.out.text, draft.out.link]
   id: approve
   in:
     draft: draft.out

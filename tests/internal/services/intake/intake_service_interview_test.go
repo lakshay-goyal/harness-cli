@@ -48,7 +48,8 @@ func intakeRequireAnswerRejected(t *testing.T, err error, slot string) {
 	requireExitCode(t, err, sharederrors.ExitCodeInvalidInput)
 }
 
-// T10 (R11, D04): the high-leverage slots come first (framework first of all), round one asks at most 9, and ambiguity 0 ends the interview.
+// T10 (S03): autonomy comes first, framework/timezone/irreversible actions are never asked, the slot budget is
+// 5 (plus the assumption screen), and optional slots wait while required slots are open.
 func TestRunIntakeAsksHighLeverageSlotsFirstAndStopsAtAmbiguityZero(t *testing.T) {
 	harness := newTestIntakeService(t, intakeTestOptions{})
 
@@ -56,19 +57,23 @@ func TestRunIntakeAsksHighLeverageSlotsFirstAndStopsAtAmbiguityZero(t *testing.T
 
 	requireNoError(t, err, "RunIntake")
 	askedSlots := harness.prompter.askedSlots()
-	if len(askedSlots) < 4 || !reflect.DeepEqual(askedSlots[:4], []string{"framework", "autonomy", "irreversible_actions", "accounts"}) {
-		t.Fatalf("expected framework, autonomy, irreversible_actions, accounts first, got %v", askedSlots)
+	wantSlots := []string{"autonomy", "accounts", "schedule", "outputs", "inputs", "assumption_screen"}
+	if !reflect.DeepEqual(askedSlots, wantSlots) {
+		t.Fatalf("asked %v, want exactly 5 slot questions plus the assumption screen %v", askedSlots, wantSlots)
 	}
-	if len(askedSlots) > intakeTestRoundOneLimit {
-		t.Errorf("expected at most 9 questions, got %d: %v", len(askedSlots), askedSlots)
+	if len(askedSlots) != intakeTestRoundOneLimit+1 {
+		t.Errorf("asked %d questions, want %d", len(askedSlots), intakeTestRoundOneLimit+1)
+	}
+	if harness.prompter.askCount("framework") != 0 || harness.prompter.askCount("owner_timezone") != 0 || harness.prompter.askCount("irreversible_actions") != 0 {
+		t.Errorf("framework/timezone/irreversible actions must never be asked, got %v", askedSlots)
 	}
 	if harness.prompter.askCount("failure_notify") != 0 || harness.prompter.askCount("constraints") != 0 {
-		t.Errorf("expected no second round once ambiguity is 0, asked %v", askedSlots)
+		t.Errorf("expected no optional second round once required slots are filled, asked %v", askedSlots)
 	}
 }
 
-// T11 (R11, R19, E-36): a recipe with 20 required slots gets exactly 16 questions; the rest are assumed.
-func TestRunIntakeNeverAsksMoreThanSixteenQuestions(t *testing.T) {
+// T11 (S03): a recipe with 20 required slots is capped by the 5-question budget; the rest are assumed.
+func TestRunIntakeNeverAsksMoreThanTheBudget(t *testing.T) {
 	harness := newTestIntakeService(t, intakeTestOptions{})
 	recipeSlots := []intakemodels.RecipeSlot{}
 	for number := 1; number <= 20; number++ {
@@ -84,8 +89,12 @@ func TestRunIntakeNeverAsksMoreThanSixteenQuestions(t *testing.T) {
 	if err != nil && !errors.As(err, new(*intakeerrors.ErrIntakeDraftIncomplete)) {
 		t.Fatalf("expected a saved draft, got %v", err)
 	}
-	if len(harness.prompter.asked) != 16 {
-		t.Errorf("expected exactly 16 questions, got %d: %v", len(harness.prompter.asked), harness.prompter.askedSlots())
+	if !strings.Contains(harness.logOutput.String(), "question budget spent") {
+		t.Errorf("expected a warning when must-have slots needed more than the 5-question budget")
+	}
+	wantAsked := []string{"autonomy", "accounts", "recipe_slot_01", "recipe_slot_02", "recipe_slot_03", "schedule", "outputs", "assumption_screen"}
+	if got := harness.prompter.askedSlots(); !reflect.DeepEqual(got, wantAsked) {
+		t.Errorf("asked %v, want exactly %v", got, wantAsked)
 	}
 	saved := harness.savedIntent(t)
 	assumedRecipeSlots := 0
@@ -99,7 +108,7 @@ func TestRunIntakeNeverAsksMoreThanSixteenQuestions(t *testing.T) {
 		}
 	}
 	if assumedRecipeSlots == 0 {
-		t.Errorf("expected the slots beyond the 16 questions to be assumed")
+		t.Errorf("expected the slots beyond the budget to be assumed")
 	}
 }
 
@@ -110,7 +119,7 @@ func TestRunIntakeWithUseDefaultsAsksOnlyRequiredSlotsWithoutDefault(t *testing.
 	_, err := harness.runIntake(requests.IntakeRequest{Goal: intakeTestGoal, UseDefaults: true})
 
 	requireNoError(t, err, "RunIntake with defaults")
-	expectedSlots := []string{"accounts", "schedule", "outputs", "budget"}
+	expectedSlots := []string{"accounts", "schedule", "outputs", "assumption_screen"}
 	if !reflect.DeepEqual(harness.prompter.askedSlots(), expectedSlots) {
 		t.Errorf("expected asked %v, got %v", expectedSlots, harness.prompter.askedSlots())
 	}
@@ -142,8 +151,11 @@ func TestRunIntakeProposalCallUsesInterviewerProfileAndDataBlock(t *testing.T) {
 	if request.AllowedTools == nil || len(request.AllowedTools) != 0 || request.WriteAllowlist == nil || len(request.WriteAllowlist) != 0 {
 		t.Errorf("expected non-nil empty tools and allowlist, got %#v %#v", request.AllowedTools, request.WriteAllowlist)
 	}
-	if request.MaxTurns != 20 || request.TokenBudget != 100000 || request.WorkingDirectory != intakeTestWorkingDirectory {
+	if request.MaxTurns != 4 || request.TokenBudget != 100000 || request.WorkingDirectory != intakeTestWorkingDirectory {
 		t.Errorf("unexpected turns, budget or directory: %d %d %q", request.MaxTurns, request.TokenBudget, request.WorkingDirectory)
+	}
+	if request.ToolBudget == nil {
+		t.Errorf("expected a tool budget on the interviewer request")
 	}
 	if !bytes.Equal(request.OutputSchemaJSON, assets.IntakeQuestionsSchemaJSON) {
 		t.Errorf("expected the intake_questions schema bytes")
@@ -154,7 +166,11 @@ func TestRunIntakeProposalCallUsesInterviewerProfileAndDataBlock(t *testing.T) {
 	if !harness.core.hadDeadline[0] || harness.core.timeLeft[0] > 120*time.Second || harness.core.timeLeft[0] < 100*time.Second {
 		t.Errorf("expected a deadline of about 120 s, got %v (set %v)", harness.core.timeLeft[0], harness.core.hadDeadline[0])
 	}
-	promptLines := strings.Split(strings.TrimRight(request.Prompt, "\n"), "\n")
+	card, restPrompt, hasCard := strings.Cut(request.Prompt, "\n\n")
+	if !hasCard || !strings.HasPrefix(card, "TASK: propose_questions:") || !strings.Contains(card, "FRAMEWORK: ") || !strings.Contains(card, "THE USER ASKED FOR:") {
+		t.Errorf("expected the task card first, got %q", request.Prompt[:min(len(request.Prompt), 200)])
+	}
+	promptLines := strings.Split(strings.TrimRight(restPrompt, "\n"), "\n")
 	if promptLines[0] != "Task: propose_questions." || promptLines[1] != intakeTestPromptDataWarning {
 		t.Errorf("unexpected first prompt lines: %q", promptLines[:2])
 	}
@@ -202,23 +218,23 @@ func TestRunIntakeAppliesOnlyEvidencedSafePrefills(t *testing.T) {
 			scheduleIndex := harness.prompter.askIndex("schedule")
 			saved := harness.savedIntent(t)
 			if testCase.expectApplied {
-				if scheduleIndex < intakeTestRoundOneLimit {
-					t.Errorf("expected schedule skipped in round one, asked at %d: %v", scheduleIndex, harness.prompter.askedSlots())
+				if scheduleIndex != -1 {
+					t.Errorf("expected schedule not asked again after its prefill, asked %v", harness.prompter.askedSlots())
 				}
-				confirmation := harness.prompter.askedQuestion(t, "schedule")
-				if confirmation.Default != "daily 09:00" || confirmation.Recommended != "daily 09:00" {
-					t.Errorf("expected default and recommended daily 09:00, got %q %q", confirmation.Default, confirmation.Recommended)
+				prefilled := intakeFindAssumption(t, saved, "schedule")
+				if prefilled.Value != "daily 09:00" || !prefilled.Assumed {
+					t.Errorf("expected the prefill kept as assumed, got %+v", prefilled)
 				}
 				if saved.Trigger.Every != "daily 09:00" {
-					t.Errorf("expected the default answer to keep the prefill, got %q", saved.Trigger.Every)
+					t.Errorf("expected the prefill in the trigger, got %q", saved.Trigger.Every)
 				}
 				return
 			}
-			if scheduleIndex < 0 || scheduleIndex >= intakeTestRoundOneLimit {
-				t.Errorf("expected schedule asked in round one, asked at %d: %v", scheduleIndex, harness.prompter.askedSlots())
+			if scheduleIndex < 0 {
+				t.Errorf("expected schedule asked, asked %v", harness.prompter.askedSlots())
 			}
-			if harness.prompter.askCount("owner_timezone") != 1 || saved.OwnerTimezone != "UTC" {
-				t.Errorf("expected owner_timezone asked once and UTC kept, got %d %q", harness.prompter.askCount("owner_timezone"), saved.OwnerTimezone)
+			if harness.prompter.askCount("owner_timezone") != 0 || saved.OwnerTimezone != "UTC" {
+				t.Errorf("expected owner_timezone never asked and UTC kept, got %d %q", harness.prompter.askCount("owner_timezone"), saved.OwnerTimezone)
 			}
 			if testCase.checkAutonomyL1 && (harness.prompter.askCount("autonomy") != 1 || saved.Autonomy != intakemodels.AutonomyApproveEach) {
 				t.Errorf("expected autonomy asked and answered L1, got %q", saved.Autonomy)
@@ -227,9 +243,9 @@ func TestRunIntakeAppliesOnlyEvidencedSafePrefills(t *testing.T) {
 	}
 }
 
-// T14c: the framework is never pre-filled from the goal. It is always the first question, with the
-// typescript default, and the user's answer is what intent.yaml keeps.
-func TestRunIntakeNeverPrefillsTheFrameworkAndAsksItFirst(t *testing.T) {
+// T14c (S03): the framework is never pre-filled from the goal and never asked; it is taken from login (or the
+// typescript default), so a goal or prefill naming n8n changes nothing.
+func TestRunIntakeNeverPrefillsOrAsksTheFramework(t *testing.T) {
 	harness := newTestIntakeService(t, intakeTestOptions{})
 	harness.core.script(intakeTestTaskPropose, intakeReply(intakeProposalJSON(`[{"slot":"framework","value":"n8n","evidence":"Post my"}]`, `[]`)))
 	harness.prompter.answers["framework"] = []string{"python"}
@@ -237,22 +253,18 @@ func TestRunIntakeNeverPrefillsTheFrameworkAndAsksItFirst(t *testing.T) {
 	_, err := harness.runIntake(intakeTestRequest())
 
 	requireNoError(t, err, "RunIntake")
-	if harness.prompter.askIndex("framework") != 0 || harness.prompter.askCount("framework") != 1 {
-		t.Fatalf("expected framework asked once, first, got %v", harness.prompter.askedSlots())
-	}
-	question := harness.prompter.askedQuestion(t, "framework")
-	if question.Default != "typescript" || question.Recommended != "typescript" {
-		t.Errorf("expected the typescript default, not the pre-fill, got %q %q", question.Default, question.Recommended)
+	if harness.prompter.askCount("framework") != 0 {
+		t.Fatalf("framework must never be asked, got %v", harness.prompter.askedSlots())
 	}
 	framework := intakeFindAssumption(t, harness.savedIntent(t), "framework")
-	if framework.Value != "python" || framework.Assumed {
-		t.Errorf("expected framework python answered by the user, got %+v", framework)
+	if framework.Value != "typescript" || !framework.Assumed {
+		t.Errorf("expected framework typescript assumed, got %+v", framework)
 	}
 }
 
 // T14b (R14, D02, review F02): a pre-fill the user keeps with the default answer is the user's answer;
 // a pre-fill on an optional slot that is never confirmed stays assumed, so the user reviews it.
-func TestRunIntakeRecordsPrefillsAsAssumedUntilTheUserConfirmsThem(t *testing.T) {
+func TestRunIntakeRecordsPrefillsAsAssumedWithNoConfirmationRound(t *testing.T) {
 	testCases := []struct {
 		name            string
 		prefills        string
@@ -261,15 +273,15 @@ func TestRunIntakeRecordsPrefillsAsAssumedUntilTheUserConfirmsThem(t *testing.T)
 		expectedAsked   int
 		expectedAssumed bool
 	}{
-		{name: "required prefill kept with the default answer", prefills: `[{"slot":"schedule","value":"daily 09:00","evidence":"every day at 9am"}]`, slot: "schedule", expectedValue: "daily 09:00", expectedAsked: 1, expectedAssumed: false},
-		{name: "optional prefill never confirmed", prefills: `[{"slot":"inputs","value":"content calendar","evidence":"my content calendar"}]`, slot: "inputs", expectedValue: "content calendar", expectedAsked: 0, expectedAssumed: true},
+		{name: "required prefill is assumed, not asked again", prefills: `[{"slot":"schedule","value":"daily 09:00","evidence":"every day at 9am"}]`, slot: "schedule", expectedValue: "daily 09:00", expectedAsked: 0, expectedAssumed: true},
+		{name: "specific source prefill is assumed", prefills: `[{"slot":"inputs","value":"Gmail job alerts","evidence":"my content calendar"}]`, slot: "inputs", expectedValue: "Gmail job alerts", expectedAsked: 0, expectedAssumed: true},
 	}
 
 	for _, testCase := range testCases {
 		t.Run(testCase.name, func(t *testing.T) {
 			harness := newTestIntakeService(t, intakeTestOptions{})
 			harness.core.script(intakeTestTaskPropose, intakeReply(intakeProposalJSON(testCase.prefills, `[]`)))
-			delete(harness.prompter.answers, testCase.slot) // when asked, the user keeps the pre-filled default
+			delete(harness.prompter.answers, testCase.slot)
 
 			_, err := harness.runIntake(intakeTestRequest())
 
@@ -375,7 +387,11 @@ func TestRunIntakeFallsBackToEngineQuestionsWhenInterviewerFails(t *testing.T) {
 				requireNoError(t, err, "RunIntake")
 			}
 			for _, asked := range harness.prompter.asked {
-				if asked.Text != engineQuestions[asked.Slot].Text {
+				engineQuestion, isSlotQuestion := engineQuestions[asked.Slot]
+				if !isSlotQuestion {
+					continue
+				}
+				if asked.Text != engineQuestion.Text {
 					t.Errorf("expected the engine text for %s, got %q", asked.Slot, asked.Text)
 				}
 			}
@@ -398,10 +414,10 @@ func TestRunIntakeEmitsQuestionAndAnswerEvents(t *testing.T) {
 	if len(asked) == 0 {
 		t.Fatalf("expected questions to be asked")
 	}
-	// The two interviewer calls (propose questions, draft criteria) send one model_call each (S08-018, D94).
+	// The three interviewer calls (propose, quotes, draft) and the one complexity facts call send one model_call each.
 	modelCalls, questionEvents := testutil.SplitModelCalls(t, harness.sink.Events)
-	if len(modelCalls) != 2 {
-		t.Fatalf("expected 2 model_call events, got %+v", modelCalls)
+	if len(modelCalls) != 4 {
+		t.Fatalf("expected 4 model_call events, got %+v", modelCalls)
 	}
 	if len(questionEvents) != 2*len(asked) {
 		t.Fatalf("expected %d events, got %d", 2*len(asked), len(questionEvents))
@@ -437,15 +453,16 @@ func TestRunIntakeEmitsQuestionAndAnswerEvents(t *testing.T) {
 
 // T18 (R17, E20, E21, E-28): a rejected answer is asked again, at most 3 times in all.
 func TestRunIntakeRejectsBadAnswerAfterThreeTries(t *testing.T) {
-	t.Run("budget twenty three times", func(t *testing.T) {
+	t.Run("budget changed to twenty three times", func(t *testing.T) {
 		harness := newTestIntakeService(t, intakeTestOptions{})
+		harness.prompter.answers["assumption_screen"] = []string{"change budget"}
 		harness.prompter.answers["budget"] = []string{"twenty"}
 
 		_, err := harness.runIntake(intakeTestRequest())
 
 		intakeRequireAnswerRejected(t, err, "budget")
 		if harness.prompter.askCount("budget") != 3 {
-			t.Errorf("expected budget asked 3 times, got %d", harness.prompter.askCount("budget"))
+			t.Errorf("expected budget asked 3 times after changing it, got %d", harness.prompter.askCount("budget"))
 		}
 		harness.requireNoIntentFile(t)
 	})
@@ -460,18 +477,19 @@ func TestRunIntakeRejectsBadAnswerAfterThreeTries(t *testing.T) {
 		harness.requireNoIntentFile(t)
 	})
 
-	t.Run("timezone Local then UTC", func(t *testing.T) {
+	t.Run("timezone changed Local then Berlin", func(t *testing.T) {
 		harness := newTestIntakeService(t, intakeTestOptions{})
-		harness.prompter.answers["owner_timezone"] = []string{"Local", "UTC"}
+		harness.prompter.answers["assumption_screen"] = []string{"change owner_timezone"}
+		harness.prompter.answers["owner_timezone"] = []string{"Local", "Europe/Berlin"}
 
 		_, err := harness.runIntake(intakeTestRequest())
 
 		requireNoError(t, err, "RunIntake")
 		if harness.prompter.askCount("owner_timezone") != 2 {
-			t.Errorf("expected owner_timezone asked twice, got %d", harness.prompter.askCount("owner_timezone"))
+			t.Errorf("expected owner_timezone asked twice after changing it, got %d", harness.prompter.askCount("owner_timezone"))
 		}
-		if saved := harness.savedIntent(t); saved.OwnerTimezone != "UTC" {
-			t.Errorf("expected UTC saved, got %q", saved.OwnerTimezone)
+		if saved := harness.savedIntent(t); saved.OwnerTimezone != "Europe/Berlin" {
+			t.Errorf("expected Europe/Berlin saved, got %q", saved.OwnerTimezone)
 		}
 	})
 }
@@ -591,9 +609,10 @@ func TestFillStructuredFieldsFromAssumptions(t *testing.T) {
 	testCases := []struct {
 		name    string
 		answers map[string]string
+		saved   map[string]string
 		check   func(t *testing.T, intent *intakemodels.IntentContract)
 	}{
-		{name: "budget with dollar sign and per month", answers: map[string]string{"budget": "$20 per month"}, check: func(t *testing.T, intent *intakemodels.IntentContract) {
+		{name: "budget with dollar sign and per month", saved: map[string]string{"budget": "$20 per month"}, check: func(t *testing.T, intent *intakemodels.IntentContract) {
 			t.Helper()
 
 			if intent.Budget.LLMUSDPerMonth != 20 {
@@ -607,10 +626,10 @@ func TestFillStructuredFieldsFromAssumptions(t *testing.T) {
 				t.Errorf("expected no inputs, got %+v", intent.Inputs)
 			}
 		}},
-		{name: "inputs named source", answers: map[string]string{"inputs": "my content sheet"}, check: func(t *testing.T, intent *intakemodels.IntentContract) {
+		{name: "inputs named source", answers: map[string]string{"inputs": "my Gmail job alerts"}, check: func(t *testing.T, intent *intakemodels.IntentContract) {
 			t.Helper()
 
-			if !reflect.DeepEqual(intent.Inputs, []intakemodels.NamedSource{{Name: "source", Value: "my content sheet"}}) {
+			if !reflect.DeepEqual(intent.Inputs, []intakemodels.NamedSource{{Name: "source", Value: "my Gmail job alerts"}}) {
 				t.Errorf("expected one source input, got %+v", intent.Inputs)
 			}
 		}},
@@ -621,7 +640,7 @@ func TestFillStructuredFieldsFromAssumptions(t *testing.T) {
 				t.Errorf("expected one destination output, got %+v", intent.Outputs)
 			}
 		}},
-		{name: "irreversible actions split and financial marked", answers: map[string]string{"irreversible_actions": "send email; pay invoice"}, check: func(t *testing.T, intent *intakemodels.IntentContract) {
+		{name: "irreversible actions split and financial marked", saved: map[string]string{"irreversible_actions": "send email; pay invoice"}, check: func(t *testing.T, intent *intakemodels.IntentContract) {
 			t.Helper()
 
 			expected := []intakemodels.IrreversibleAction{{Action: "send email"}, {Action: "pay invoice", Financial: true}}
@@ -629,7 +648,7 @@ func TestFillStructuredFieldsFromAssumptions(t *testing.T) {
 				t.Errorf("expected %+v, got %+v", expected, intent.IrreversibleActions)
 			}
 		}},
-		{name: "commas, blanks and fail-closed financial words", answers: map[string]string{"irreversible_actions": "upload payload, , delete files;"}, check: func(t *testing.T, intent *intakemodels.IntentContract) {
+		{name: "commas, blanks and fail-closed financial words", saved: map[string]string{"irreversible_actions": "upload payload, , delete files;"}, check: func(t *testing.T, intent *intakemodels.IntentContract) {
 			t.Helper()
 
 			expected := []intakemodels.IrreversibleAction{{Action: "upload payload", Financial: true}, {Action: "delete files"}}
@@ -655,6 +674,9 @@ func TestFillStructuredFieldsFromAssumptions(t *testing.T) {
 			harness := newTestIntakeService(t, intakeTestOptions{})
 			for slot, answer := range testCase.answers {
 				harness.prompter.answers[slot] = []string{answer}
+			}
+			for slot, value := range testCase.saved {
+				requireNoError(t, harness.savedAnswers.RememberAnswer(intakemodels.SavedAnswer{Slot: slot, Goal: intakeTestGoal, Question: slot, Values: []string{value}}), "saving "+slot)
 			}
 
 			_, err := harness.runIntake(intakeTestRequest())
@@ -763,6 +785,7 @@ func TestRunIntakeChecksBudgetAndTimezoneValues(t *testing.T) {
 	for _, testCase := range testCases {
 		t.Run(testCase.name, func(t *testing.T) {
 			harness := newTestIntakeService(t, intakeTestOptions{})
+			harness.prompter.answers["assumption_screen"] = []string{"change " + testCase.slot}
 			harness.prompter.answers[testCase.slot] = []string{testCase.answer}
 
 			_, err := harness.runIntake(intakeTestRequest())
@@ -792,8 +815,10 @@ func TestRunIntakeRejectsABadRecipeDefault(t *testing.T) {
 
 	_, err := harness.runIntake(intakeTestRequest())
 
-	intakeRequireAnswerRejected(t, err, "budget")
-	harness.requireNoIntentFile(t)
+	incomplete := intakeRequireDraftIncomplete(t, err)
+	if intakeProblemWithPrefix(incomplete.Problems, "budget.llm_usd_per_month") == "" {
+		t.Errorf("expected a budget signing problem, got %v", incomplete.Problems)
+	}
 }
 
 // intakeTestJSONEscapedText is the text as json.Marshal writes it inside a JSON string (quotes removed), so

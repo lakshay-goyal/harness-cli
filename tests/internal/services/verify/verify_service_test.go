@@ -1979,3 +1979,46 @@ func TestVerifyCopiesTheSignedTargetIntoTheReport(t *testing.T) {
 		t.Errorf("target = %+v, want the signed crewai target", outcome.Report.Target)
 	}
 }
+
+// Slice 17: verify reports which folder was tested: tested for direct TypeScript/Python, converted, not tested for the
+// unfinished frameworks that still test today's TypeScript product.
+func TestVerifyReportsTheTestedFolderAndTheConvertedStatus(t *testing.T) {
+	testCases := []struct {
+		framework  string
+		wantFolder string
+		wantStatus string
+	}{
+		{framework: "", wantFolder: "src", wantStatus: "tested"},
+		{framework: "python", wantFolder: "exports/python", wantStatus: "tested"},
+		{framework: "crewai", wantFolder: "src", wantStatus: "converted, not tested"},
+		{framework: "langgraph", wantFolder: "src", wantStatus: "converted, not tested"},
+		{framework: "n8n", wantFolder: "src", wantStatus: "converted, not tested"},
+		{framework: "agent-sdk", wantFolder: "src", wantStatus: "converted, not tested"},
+	}
+	for _, testCase := range testCases {
+		name := testCase.framework
+		if name == "" {
+			name = "typescript"
+		}
+		t.Run(name, func(t *testing.T) {
+			fixture := newVerifyLadderServiceFixture(t)
+			if testCase.framework != "" {
+				fixture.intent.Target = &sharedmodels.ProductTarget{Framework: testCase.framework, Hosting: sharedmodels.HostingThisComputer}
+			}
+			outcome, _ := fixture.runWithReport(t, requests.VerifyRequest{})
+			if outcome.Report == nil {
+				t.Fatal("expected a report")
+			}
+			if outcome.Report.TestedFolder != testCase.wantFolder || outcome.Report.TestStatus != testCase.wantStatus {
+				t.Errorf("report tested folder/status = %q/%q, want %q/%q", outcome.Report.TestedFolder, outcome.Report.TestStatus, testCase.wantFolder, testCase.wantStatus)
+			}
+			note := "tested folder: " + testCase.wantFolder + " (" + testCase.wantStatus + ")"
+			if !verifyLadderHasNote(outcome.Report.Layers[verifymodels.LayerL0].Notes, note) {
+				t.Errorf("expected the note %q on L0, got %v", note, outcome.Report.Layers[verifymodels.LayerL0].Notes)
+			}
+			if testCase.wantStatus != "tested" && strings.Contains(outcome.Report.TestStatus, "done") {
+				t.Errorf("an unfinished framework must never say done: %q", outcome.Report.TestStatus)
+			}
+		})
+	}
+}

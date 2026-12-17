@@ -102,10 +102,17 @@ func findN8nUnsupported(spec *designmodels.WorkflowSpec) []designmodels.SpecVali
 	problems := findN8nTriggerProblems(spec.Trigger)
 	for nodeIndex, node := range spec.Nodes {
 		nodePath := definitions.NodePath(nodeIndex)
+		if node.Block != "" {
+			continue
+		}
 		problems = append(problems, findN8nNodeProblems(node, nodePath)...)
 		problems = append(problems, findN8nOnFailProblems(spec, node, nodePath)...)
 	}
-	return append(problems, findN8nCycleProblems(spec)...)
+	problems = append(problems, findN8nCycleProblems(spec)...)
+	for _, part := range definitions.BlockProblems(spec, "n8n") {
+		problems = append(problems, designmodels.SpecValidationProblem{Path: part.Path, Message: part.Refusal.Error(), Warning: part.Warning})
+	}
+	return problems
 }
 
 // n8nProblemTexts returns the text of each problem that is not a warning, in order, for the error Compile returns.

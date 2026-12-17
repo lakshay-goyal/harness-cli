@@ -20,6 +20,17 @@ type JudgeRequest struct {
 	Model            string          `json:"model"`
 	// Role says what the call is for, such as "quote_verifier". It is only for the model_call event: no judge ever sees it.
 	Role string `json:"-"`
+	// TaskCard is the fixed task card prepended to the judge prompt. It is data for the task, never a model choice.
+	TaskCard string `json:"-"`
+	// ThinkingLevel is the level sent to a core judge; blank sends no thinking option.
+	ThinkingLevel string `json:"-"`
+}
+
+// JudgePromptContext gives judge-using services the signed intent, fixed framework and difficulty they need for the
+// task card and thinking level of a judge call. Both fields may be nil.
+type JudgePromptContext struct {
+	IntentService IntentService
+	PhaseService  PhaseService
 }
 
 // JudgeResult is the verdict and which model family gave it.
@@ -46,4 +57,13 @@ const (
 	ModelRoleAdoptInference = "adopt_inference"
 	ModelRoleChatSummary    = "chat_summary"
 	ModelRoleChatReflection = "chat_reflection"
+	ModelRoleComplexity     = "complexity_facts"
+	ModelRoleResearchFacet  = "research_facet"
+	ModelRoleDesign         = "design_architect"
+	ModelRoleDesignRepair   = "design_repair"
+	ModelRoleBuildNode      = "build_node"
+	ModelRoleFrameworkPort  = "framework_port"
+	ModelRoleFixLoop        = "fix_loop"
+	ModelRoleUpdate         = "update_architect"
+	ModelRoleChat           = "chat_agent"
 )

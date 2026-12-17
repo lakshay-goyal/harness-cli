@@ -318,17 +318,20 @@ func TestAnAnswersFileFollowsTheOldCopyWithANoticeAfterSavingAnotherAnswer(t *te
 	}
 }
 
-// F2, D75: an interview (no answers file) never takes an old copy silently: no contract and a copy python in the
-// preferences, so the person is asked the framework, and the copy is left as it was.
-func TestAnInterviewAsksTheFrameworkInsteadOfTakingAnOldCopy(t *testing.T) {
+// S03/D14: the framework is never asked in intake. With no login framework saved, intake assumes the default
+// from config/old copy and stays silent about the framework question.
+func TestAnInterviewNeverAsksTheFramework(t *testing.T) {
 	harness := newTestIntakeService(t, intakeTestOptions{withConfig: true})
 	requireNoError(t, harness.memoryStore.WriteFile("config.json", []byte(`{"schema_version":1,"preferences":{"framework":"python"},"answers":[],"decisions":[]}`)), "writing config.json")
 
-	_, err := harness.runIntake(intakeTestRequest())
+	intent, err := harness.runIntake(intakeTestRequest())
 
 	requireNoError(t, err, "RunIntake")
-	if len(harness.frameworkQuestionsAsked()) == 0 {
-		t.Error("the interview did not ask the framework: it took the old copy silently")
+	if len(harness.frameworkQuestionsAsked()) != 0 {
+		t.Error("the interview asked the framework; S03 says it is never asked here")
+	}
+	if answer, found := intake.FindAssumption(intent, "framework"); !found || answer.Value != "python" {
+		t.Errorf("framework answer = %+v, want python from the config copy", answer)
 	}
 }
 

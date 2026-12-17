@@ -177,6 +177,15 @@ func waveSixWriteFixtures(t *testing.T, workingDirectory string) {
 		fixtureFiles[filepath.Join("guard", "mutants", mutantName+".json")] = map[string]any{
 			"schema_version": 1, "node_id": "guard", "name": mutantName, "inputs": inputs}
 	}
+	// Filled guard good example: the new L0-14 rule asks for one, and Python shared cases need its inputs.
+	fixtureFiles[filepath.Join("guard", "cases", "good_example.json")] = map[string]any{
+		"schema_version": 1, "node_id": "guard", "name": "good_example", "origin": "generated",
+		"inputs": map[string]any{
+			"draft": map[string]any{"text": "Fixture post", "link": "https://example.com/post"},
+			"row":   map[string]any{"row_id": "row-1", "text": "Fixture post", "status": "queued", "scheduled_for": "2026-01-01T09:00:00Z"},
+		},
+		"expected": nil,
+	}
 	for fileName, content := range fixtureFiles {
 		encoded, err := json.MarshalIndent(content, "", "  ")
 		if err != nil {
@@ -253,7 +262,7 @@ func waveSixDesignedProject(t *testing.T, workingDirectory string) []string {
 	gapsAnswers := waveFiveWriteAnswers(t, workingDirectory, "gaps_answers.json", waveFiveGapsAdoptAnswers)
 	waveFiveRunExpecting(t, workingDirectory, environment, 0, "gaps", "decide", "--answers", gapsAnswers)
 	designAnswers := waveFiveWriteAnswers(t, workingDirectory, "design_answers.json", waveFiveDesignPickBAnswers)
-	waveFiveRunExpecting(t, workingDirectory, environment, 0, "design", "--answers", designAnswers)
+	waveFiveRunExpecting(t, workingDirectory, environment, 0, "design", "--variants", "3", "--answers", designAnswers)
 	return environment
 }
 
@@ -402,7 +411,7 @@ func TestBuildRefusesNarrowedWriteAllowlist(t *testing.T) {
 	environment := waveSixDesignedProject(t, workingDirectory)
 	narrowedProfile := "schema_version: 1\nname: builder\nmodel: claude-opus-5-5\nsystem_prompt_file: builder.md\nmode: build\n" +
 		"allowed_tools: [Read, Glob, Grep, Write, Edit]\nwrite_allowlist:\n  - src/nodes/*/body.ts\n" +
-		"read_denylist:\n  - .forge/judge/**\nmax_turns: 60\ntoken_budget: 300000\nexternal_writes: capture\n"
+		"read_denylist:\n  - .forge/judge/**\nmax_turns: 6\nmax_tool_calls: 4\ntoken_budget: 300000\nexternal_writes: capture\n"
 	waveSixWriteForgeSubfolderFile(t, workingDirectory, filepath.Join("profiles", "builder.yaml"), narrowedProfile)
 
 	_, errorOutput, exitCode := runForgeWithEnvironment(t, workingDirectory, environment, "build")
