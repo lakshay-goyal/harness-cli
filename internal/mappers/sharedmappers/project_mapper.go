@@ -5,6 +5,7 @@ import (
 	"time"
 
 	"harness_cli/internal/dtos/shareddtos"
+	"harness_cli/internal/models/deploymodels"
 	"harness_cli/internal/models/sharedmodels"
 	"harness_cli/internal/requests"
 )
@@ -61,6 +62,16 @@ func ToProjectStatusDTO(state *sharedmodels.ProjectState) shareddtos.ProjectStat
 		Phases:             toPhaseStatusDTOs(state),
 		Gates:              toGateDecisionDTOs(state.Gates),
 	}
+}
+
+// ToStoppedRunDTO shows the newest run when Forge stopped it before it started. It is nil for any other newest run and
+// when there is no run.
+func ToStoppedRunDTO(newestRuns []deploymodels.RunIndexEntry) *shareddtos.StoppedRunDTO {
+	if len(newestRuns) == 0 || newestRuns[0].Status != deploymodels.RunStatusRefused {
+		return nil
+	}
+	newestRun := newestRuns[0]
+	return &shareddtos.StoppedRunDTO{RunID: newestRun.RunID, StartedAt: newestRun.StartedAt.Format(displayTimeFormat), Reason: newestRun.Reason}
 }
 
 // ToProjectInitDTO turns the init outcome into the three printed lines' contents. A nil State gives an empty Name and Phase.

@@ -22,17 +22,18 @@ const (
 
 // BuildResult is what one `forge build` did. It is printed, not stored.
 type BuildResult struct {
-	Workflow          string            `json:"workflow"`
-	SpecHash          string            `json:"spec_hash"`
-	Status            string            `json:"status"`
-	Nodes             []NodeBuildRecord `json:"nodes"`
-	FailedNodeID      string            `json:"failed_node_id,omitempty"`
-	TemplatedFiles    int               `json:"templated_files"`
-	LLMFiles          int               `json:"llm_files"`
-	TestFiles         []string          `json:"test_files"`
-	BuilderRuns       int               `json:"builder_runs"`
-	CostUSD           float64           `json:"cost_usd"`                      // the known costs only
-	UnknownCostTokens int               `json:"unknown_cost_tokens,omitempty"` // tokens without a known price
+	Workflow          string                      `json:"workflow"`
+	SpecHash          string                      `json:"spec_hash"`
+	Target            *sharedmodels.ProductTarget `json:"target,omitempty"` // copied from the signed intent
+	Status            string                      `json:"status"`
+	Nodes             []NodeBuildRecord           `json:"nodes"`
+	FailedNodeID      string                      `json:"failed_node_id,omitempty"`
+	TemplatedFiles    int                         `json:"templated_files"`
+	LLMFiles          int                         `json:"llm_files"`
+	TestFiles         []string                    `json:"test_files"`
+	BuilderRuns       int                         `json:"builder_runs"`
+	CostUSD           float64                     `json:"cost_usd"`                      // the known costs only
+	UnknownCostTokens int                         `json:"unknown_cost_tokens,omitempty"` // tokens without a known price
 	sharedmodels.CostQuality
 	GateApproved bool            `json:"gate_approved"`
 	Export       FrameworkExport `json:"export"`  // the framework picked in intake (D1671)

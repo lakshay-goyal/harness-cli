@@ -39,7 +39,9 @@ func TestRunSimulationToolKeepsTheDefaultWindowUnlessTheModelNamesOne(t *testing
 	for _, testCase := range testCases {
 		t.Run(testCase.name, func(t *testing.T) {
 			simulationService := &recordingSimulationService{}
-			toolbox := agent.NewToolbox(types.ToolboxDependencies{SimulationService: simulationService, Logger: testutil.DiscardLogger()}, types.ToolboxSettings{ProjectDirectory: t.TempDir()})
+			toolbox := agent.NewToolbox(types.ToolboxDependencies{
+				SimulationService: simulationService, FrameworkChangeService: &testutil.FakeFrameworkChangeService{}, Logger: testutil.DiscardLogger(),
+			}, types.ToolboxSettings{ProjectDirectory: t.TempDir()})
 
 			result := toolbox.Run(context.Background(), types.ToolCall{ID: "call", Name: "run_simulation", Arguments: testCase.arguments}, &testutil.FakeQuestionPrompter{})
 

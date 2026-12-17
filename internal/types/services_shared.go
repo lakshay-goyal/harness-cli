@@ -16,6 +16,13 @@ type Prompter interface {
 	Ask(question sharedmodels.Question) (sharedmodels.Answer, error)
 }
 
+// PersonPrompter is a Prompter that says whether a person reads its questions. A prompter without this method (an
+// answers file, defaults only, a simulated persona) never counts as a person, so it cannot sign a contract again.
+type PersonPrompter interface {
+	Prompter
+	AsksPerson() bool
+}
+
 // ObservedEventLogService is the event log plus one listener that sees every event as it is written. The forge
 // agent's terminal UI listens, so the user sees the tool calls the phase services' own agents make (ADR 0009).
 type ObservedEventLogService interface {
@@ -57,8 +64,45 @@ type LoginService interface {
 	SavedOpenRouterAPIKey() (string, error)
 	// SavedAgentModel returns the model `forge login` saved, or sharedmodels.DefaultAgentModel when none is saved.
 	SavedAgentModel() string
-	// SavedFramework returns the framework `forge login` saved, or typescript when none (or an unknown one) is saved.
+	// SavedFramework returns the framework the first login fixed, or typescript when none is saved yet.
 	SavedFramework() string
+	// FixedFramework returns the framework the first login fixed, and false when none is saved yet.
+	FixedFramework() (string, bool)
+	// FrameworkSettledAtSigning is true when a contract file exists but names no framework the project can use yet
+	// (unsigned, edited or unreadable) and config.json has none: login then asks no framework question and saves only
+	// the key and the model. The framework is settled when the contract is signed (D89).
+	FrameworkSettledAtSigning() bool
+}
+
+// Where a found framework came from (FrameworkFinding.Source).
+const (
+	FrameworkSourceConfig   = "config.json"
+	FrameworkSourceContract = "the signed contract"
+	FrameworkSourceOldCopy  = "an old copy"
+)
+
+// FrameworkFinding is the answer to "which framework does this project use, and where does that come from" (D75).
+type FrameworkFinding struct {
+	// Framework is the answer, lower-cased but not checked against the known names; "" when nothing is known.
+	Framework string
+	// Source says where Framework came from: one of the FrameworkSource constants, or "" when it is blank.
+	Source string
+	// Config is what config.json says ("" = none). Signed is the framework of a signed contract ("" = no signed contract).
+	Config string
+	Signed string
+	// SignatureFits is true when the signed contract was not edited after signing.
+	SignatureFits bool
+	// ContractExists is true when intent.yaml exists, signed or not. Then no old copy is ever used.
+	ContractExists bool
+	// ContractError is set when intent.yaml exists but cannot be read; then only config.json counts.
+	ContractError error
+}
+
+// FrameworkFinder finds the project's framework with one rule: config.json, then the signed contract when its
+// signature fits, then an old copy (preferences, answers, credentials.json) only when no contract exists. It only
+// reads. An error means config.json cannot be read.
+type FrameworkFinder interface {
+	FindFramework() (FrameworkFinding, error)
 }
 
 // ProjectConfigService reads and updates .forge/config.json. It is the first place Forge looks before asking the
@@ -71,6 +115,8 @@ type ProjectConfigService interface {
 	// EnsureConfig creates an empty config file when none exists yet.
 	EnsureConfig() error
 	// SetPreferences saves login and other persistent inputs (framework, model, ...), creating the file if needed.
+	// Another framework than the saved one is refused with ErrFrameworkIsFixed. RememberAnswer and ForgetAnswers
+	// refuse the framework slot in the same way.
 	SetPreferences(preferences map[string]string) error
 	// RememberAnswer saves one answer, replacing an earlier answer for the same slot or question text.
 	RememberAnswer(answer sharedmodels.ConfigAnswer) error

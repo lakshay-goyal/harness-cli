@@ -31,7 +31,10 @@ func (service *fakeModelPriceService) RefreshModelPrices(context.Context) error 
 func (service *fakeModelPriceService) RefreshModelPricesIfStale(context.Context) error { return nil }
 
 func newTestLoginServiceWithPrices(fileStore types.SecretFileStore, keyChecker *testutil.FakeKeyChecker, prices types.ModelPriceService) types.LoginService {
-	return shared.NewLoginServiceWithConfigAndModelPrices(sharedrepositories.NewCredentialsRepository(fileStore), keyChecker, nil, prices, testutil.DiscardLogger())
+	configService := shared.NewProjectConfigService(sharedrepositories.NewProjectConfigRepository(fileStore), testutil.DiscardLogger(), testutil.FixedClock())
+	credentialsRepository := sharedrepositories.NewCredentialsRepository(fileStore)
+	frameworkFinder := testutil.ConfigAndCredentialsFinder{Config: configService, Credentials: credentialsRepository}
+	return shared.NewLoginService(credentialsRepository, keyChecker, configService, frameworkFinder, prices, testutil.DiscardLogger())
 }
 
 // T5: login fetches the price list once after the key is accepted.
