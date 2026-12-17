@@ -14,10 +14,10 @@ import (
 	"harness_cli/internal/services/shared"
 )
 
-// guardVariantCount accepts only 2 or 3 variants (R01).
+// guardVariantCount accepts only 1 to 3 variants (S05-021).
 func guardVariantCount(count int) error {
 	if count < minimumVariantCount || count > maximumVariantCount {
-		return sharederrors.NewErrInvalidInput("variants", "must be 2 or 3")
+		return sharederrors.NewErrInvalidInput("variants", "must be 1 to 3")
 	}
 	return nil
 }

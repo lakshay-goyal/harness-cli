@@ -31,9 +31,9 @@ import (
 	"harness_cli/internal/types"
 )
 
-// Limits and fixed names of the design phase (spec S38 §4.5).
+// Limits and fixed names of the design phase (spec S38 §4.5, S05).
 const (
-	minimumVariantCount             = 2
+	minimumVariantCount             = 1
 	maximumVariantCount             = 3
 	proposalAttempts                = 2
 	maximumProposalBytes            = 1 << 20
@@ -64,6 +64,17 @@ const (
 	designIntentFileName        = "intent.yaml"
 	pickQuestionText            = "Pick a design variant"
 	pickQuestionWhy             = "Highest weighted design score among variants that passed lint."
+	singleActionIdentifier      = "design.single_variant"
+	singleActionSlot            = "decision"
+	singleActionText            = "What do you want to do with this design?"
+	singleActionWhy             = "Accept saves this design as your spec. Change something asks once and designs again. Show alternatives adds two more designs to choose from."
+	singleActionAccept          = "accept"
+	singleActionChange          = "change"
+	singleActionAlternatives    = "alternatives"
+	changeQuestionIdentifier    = "design.change_variant"
+	changeQuestionSlot          = "change"
+	changeQuestionText          = "What should change in this design?"
+	changePromptDataName        = "change_request"
 )
 
 // The fixed lines of the design prompts (spec S38 §4.6).
@@ -73,12 +84,17 @@ const (
 	contextPromptCitationLine  = "When a node follows a research claim, cite it as research://claims/<claim id> in that node's rate_limit or rules. Cite every \"must\" claim the design follows."
 	contextPromptRuleListLine  = "Every spec must pass these lint rules:"
 	contextPromptSchemaLine    = "The spec of every proposal must follow the JSON Schema in the spec_schema block: field names, types and the fields each node kind needs."
+	contextPromptChangeLine    = "Apply change_request to the design and keep every other requirement, quoted data unchanged."
 	variantPromptReturnLine    = "Return exactly one proposal through the output schema: \"variant\" is \"%s\", \"style\" is \"%s\", and \"spec\" is a complete workflow spec that passes every lint rule listed in the design context."
 	repairPromptRejectedLine   = "Your proposal for variant %s was rejected. The problems are listed as data below. Return a corrected proposal through the output schema."
 	lintRepairPromptLine       = "Your proposal for variant %s failed these lint rules. The errors are listed as data below. Return the whole corrected proposal through the output schema."
-	conservativeStyleLine      = "Draft only. A human approves every external write before it happens. Use the fewest moving parts."
-	balancedStyleLine          = "A human approves the first runs (a canary). After enough approved runs, external writes are automatic and watched by monitors."
-	autonomousStyleLine        = "External writes are fully automatic, guarded by checks and monitors, with no routine human approval."
+	simplestStyleLine          = "Make this variant the simplest that works. Keep the fewest moving parts."
+	cheapestStyleLine          = "Make this variant the cheapest to run."
+	carefulStyleLine           = "Make this variant the most careful with errors."
+	approvalDraftOnlyLine      = "No external write. Save drafts only."
+	approvalApproveEachLine    = "A person approves every external write, every run. Never auto-approve."
+	approvalApproveFirstFormat = "A person approves the first %d runs. Later runs are automatic and watched."
+	approvalAutomaticLine      = "External writes are automatic, with checks and an off switch."
 )
 
 // DesignServiceImpl is the default DesignService implementation.
@@ -112,6 +128,7 @@ type designRun struct {
 	systemPrompt          string
 	inputs                types.DesignInputs
 	baseSessionIdentifier string
+	changeNote            string
 }
 
 // acceptedProposal is a proposal that passed every check, with what it cost to get it.
@@ -158,7 +175,7 @@ func NewDesignService(dependencies types.DesignServiceDependencies) types.Design
 	}
 }
 
-// ProposeVariants proposes, checks and saves 2 or 3 spec variants (forge design, before the pick).
+// ProposeVariants proposes, checks and saves 1 to 3 spec variants (forge design, before the pick).
 func (service *DesignServiceImpl) ProposeVariants(ctx context.Context, count int) ([]designmodels.DesignVariant, error) {
 	// 1. Check the count before anything is touched.
 	if err := guardVariantCount(count); err != nil {
@@ -218,39 +235,148 @@ func (service *DesignServiceImpl) proposeAllVariants(ctx context.Context, run de
 	return variants, nil
 }
 
-// RunDesign proposes the variants and, with a prompter, asks the user to pick one (forge design).
+// RunDesign proposes the variants and, with a prompter, lets the user accept, change, ask for alternatives or pick (forge design).
 func (service *DesignServiceImpl) RunDesign(ctx context.Context, count int, prompter types.Prompter) (designmodels.DesignOutcome, error) {
 	// 1. Propose, check and save the variants.
 	variants, err := service.ProposeVariants(ctx, count)
 	if err != nil {
 		return designmodels.DesignOutcome{}, err
 	}
-	// 2. Recommend the pickable variant with the highest score.
-	outcome := designmodels.DesignOutcome{
-		DesignRunID: variants[0].Record.DesignRunID,
-		Variants:    variants,
-		Recommended: recommendedLetter(variants),
+	// 2. Recommend the pickable variant with the highest score and carry the framework and approval rule.
+	outcome, err := service.buildOutcome(variants)
+	if err != nil {
+		return designmodels.DesignOutcome{}, err
 	}
 	// 3. A run where no variant passed lint cannot be picked from.
 	if err := guardSomeVariantPickable(variants); err != nil {
 		return outcome, err
 	}
-	// 4. Without a prompter the user picks later with forge design pick.
+	// 4. Without a prompter the user decides later with forge design pick.
 	if prompter == nil {
 		return outcome, nil
 	}
-	// 5. Ask once which variant to pick.
-	answer, err := prompter.Ask(buildPickQuestion(variants, outcome.Recommended))
+	// 5. One variant offers accept, change or alternatives; several keep the pick question.
+	if count == 1 {
+		return service.runSingleVariantChoice(ctx, outcome, prompter)
+	}
+	return service.askAndPickVariant(ctx, outcome, prompter)
+}
+
+// buildOutcome fills the outcome's run id, recommendation, framework and kept approval rule.
+func (service *DesignServiceImpl) buildOutcome(variants []designmodels.DesignVariant) (designmodels.DesignOutcome, error) {
+	intent, err := service.intentService.GetIntent()
+	if err != nil {
+		return designmodels.DesignOutcome{}, err
+	}
+	framework, err := intake.FrameworkOf(intent)
+	if err != nil {
+		return designmodels.DesignOutcome{}, err
+	}
+	return designmodels.DesignOutcome{
+		DesignRunID:  variants[0].Record.DesignRunID,
+		Variants:     variants,
+		Recommended:  recommendedLetter(variants),
+		Framework:    framework,
+		ApprovalRule: approvalRuleText(intent),
+	}, nil
+}
+
+// approvalRuleText is the plain rule the signed level keeps, for the checks line.
+func approvalRuleText(intent *intakemodels.IntentContract) string {
+	if intent == nil {
+		return ""
+	}
+	switch intent.Autonomy {
+	case intakemodels.AutonomyDraftOnly:
+		return "no external write"
+	case intakemodels.AutonomyApproveEach:
+		return "approve every external write"
+	case intakemodels.AutonomyApproveFirstRuns:
+		return fmt.Sprintf("approve the first %d runs", intent.CanaryRuns)
+	case intakemodels.AutonomyAutomatic:
+		return "external writes are automatic"
+	}
+	return ""
+}
+
+// askAndPickVariant asks once which variant to pick and records the pick.
+func (service *DesignServiceImpl) askAndPickVariant(ctx context.Context, outcome designmodels.DesignOutcome, prompter types.Prompter) (designmodels.DesignOutcome, error) {
+	answer, err := prompter.Ask(buildPickQuestion(outcome.Variants, outcome.Recommended))
 	if err != nil {
 		return outcome, err
 	}
-	// 6. Pick the answered letter. pickVariant runs every pick check again.
 	pickedLetter := firstAnswerValue(answer)
 	if err := service.pickVariant(ctx, pickedLetter, false); err != nil {
 		return outcome, err
 	}
 	outcome.Picked = pickedLetter
 	return outcome, nil
+}
+
+// runSingleVariantChoice asks accept, change or alternatives until the user decides.
+func (service *DesignServiceImpl) runSingleVariantChoice(ctx context.Context, outcome designmodels.DesignOutcome, prompter types.Prompter) (designmodels.DesignOutcome, error) {
+	for {
+		answer, err := prompter.Ask(buildSingleVariantQuestion(outcome.Variants[0]))
+		if err != nil {
+			return outcome, err
+		}
+		switch firstAnswerValue(answer) {
+		case singleActionAccept:
+			letter := outcome.Variants[0].Record.Letter
+			if err := service.pickVariant(ctx, letter, false); err != nil {
+				return outcome, err
+			}
+			outcome.Picked = letter
+			return outcome, nil
+		case singleActionAlternatives:
+			return service.showAlternatives(ctx, outcome, prompter)
+		case singleActionChange:
+			outcome, err = service.changeSingleVariant(ctx, outcome, prompter)
+			if err != nil {
+				return outcome, err
+			}
+		default:
+			return outcome, sharederrors.NewErrInvalidInput(singleActionSlot, "must be accept, change or alternatives")
+		}
+	}
+}
+
+// showAlternatives adds two more variants and asks the pick question.
+func (service *DesignServiceImpl) showAlternatives(ctx context.Context, outcome designmodels.DesignOutcome, prompter types.Prompter) (designmodels.DesignOutcome, error) {
+	variants, err := service.extendVariants(ctx, outcome.Variants)
+	if err != nil {
+		return outcome, err
+	}
+	outcome.Variants = variants
+	outcome.Recommended = recommendedLetter(variants)
+	if err := guardSomeVariantPickable(variants); err != nil {
+		return outcome, err
+	}
+	return service.askAndPickVariant(ctx, outcome, prompter)
+}
+
+// changeSingleVariant asks what to change once and re-runs the one design with that change.
+func (service *DesignServiceImpl) changeSingleVariant(ctx context.Context, outcome designmodels.DesignOutcome, prompter types.Prompter) (designmodels.DesignOutcome, error) {
+	answer, err := prompter.Ask(buildChangeQuestion())
+	if err != nil {
+		return outcome, err
+	}
+	changeText := strings.TrimSpace(firstAnswerValue(answer))
+	if changeText == "" {
+		return outcome, sharederrors.NewErrInvalidInput(changeQuestionSlot, "the change must not be blank")
+	}
+	variants, err := service.reproposeChangedSingle(ctx, outcome, changeText)
+	if err != nil {
+		return outcome, err
+	}
+	changedOutcome, err := service.buildOutcome(variants)
+	if err != nil {
+		return outcome, err
+	}
+	if err := guardSomeVariantPickable(variants); err != nil {
+		return changedOutcome, err
+	}
+	return changedOutcome, nil
 }
 
 // PickVariant makes one checked variant the project's spec.yaml and passes the design phase (forge design pick).
@@ -481,6 +607,9 @@ func (service *DesignServiceImpl) buildDesignContextPrompt(run designRun) (strin
 	prompt.WriteString(contextPromptRuleListLine + "\n")
 	prompt.WriteString(formatLintRuleList(service.lintRules))
 	prompt.WriteString(contextPromptSchemaLine + "\n")
+	if strings.TrimSpace(run.changeNote) != "" {
+		prompt.WriteString(contextPromptChangeLine + "\n")
+	}
 	var referenceValue any = noneRecordedText
 	if run.inputs.Reference != nil {
 		referenceValue = run.inputs.Reference
@@ -499,7 +628,144 @@ func (service *DesignServiceImpl) buildDesignContextPrompt(run designRun) (strin
 	if blockErrors != nil {
 		return "", designerrors.NewErrDesignInternal("prompt", blockErrors)
 	}
+	if strings.TrimSpace(run.changeNote) != "" {
+		if err := writeDataBlock(&prompt, changePromptDataName, run.changeNote); err != nil {
+			return "", designerrors.NewErrDesignInternal("prompt", err)
+		}
+	}
 	return prompt.String(), nil
+}
+
+// extendVariants proposes the letters a one-variant run is missing, keeping the saved variant.
+// A failure removes any partially saved new letters and leaves the old variant and phase unchanged.
+func (service *DesignServiceImpl) extendVariants(ctx context.Context, existing []designmodels.DesignVariant) ([]designmodels.DesignVariant, error) {
+	runIdentifier := existing[0].Record.DesignRunID
+	inputs, err := service.LoadDesignInputs()
+	if err != nil {
+		return nil, err
+	}
+	profile, systemPrompt, err := service.loadArchitect()
+	if err != nil {
+		return nil, err
+	}
+	run := designRun{
+		runIdentifier: runIdentifier,
+		startedAt:     service.clock().UTC(),
+		profile:       profile,
+		systemPrompt:  systemPrompt,
+		inputs:        inputs,
+	}
+	run.baseSessionIdentifier, err = service.runDesignContext(ctx, run)
+	if err != nil {
+		return nil, err
+	}
+	missingLetters := missingVariantLetters(existing)
+	expanded := append([]designmodels.DesignVariant{}, existing...)
+	cleanup := func(original error) error {
+		if cleanupError := service.deleteVariantLetters(missingLetters); cleanupError != nil {
+			service.logger.Error("removing partial alternatives failed", "run_id", runIdentifier)
+			return errors.Join(original, cleanupError)
+		}
+		return original
+	}
+	for _, letter := range missingLetters {
+		variant, err := service.proposeAndSaveVariant(ctx, run, letter)
+		if err != nil {
+			return nil, cleanup(err)
+		}
+		expanded = append(expanded, variant)
+	}
+	if err := service.recordVariantsProposed(runIdentifier, expanded[len(existing):]); err != nil {
+		return nil, cleanup(err)
+	}
+	return expanded, nil
+}
+
+// deleteVariantLetters removes every file of the given letters.
+func (service *DesignServiceImpl) deleteVariantLetters(letters []string) error {
+	for _, letter := range letters {
+		if err := service.variantRepository.DeleteVariant(letter); err != nil {
+			return designerrors.NewErrSavingVariant(letter, designVariantsDirectory+"/"+letter, err)
+		}
+	}
+	return nil
+}
+
+// missingVariantLetters lists the letters a...c that the existing variants do not have, in order.
+func missingVariantLetters(existing []designmodels.DesignVariant) []string {
+	present := map[string]bool{}
+	for _, variant := range existing {
+		present[variant.Record.Letter] = true
+	}
+	missing := []string{}
+	for _, letter := range allVariantLetters() {
+		if !present[letter] {
+			missing = append(missing, letter)
+		}
+	}
+	return missing
+}
+
+// reproposeChangedSingle replaces the one variant with a new design that includes the requested change.
+// On any failure all five files of the old variant are restored and the phase stays running.
+func (service *DesignServiceImpl) reproposeChangedSingle(ctx context.Context, outcome designmodels.DesignOutcome, changeText string) ([]designmodels.DesignVariant, error) {
+	runIdentifier := outcome.DesignRunID
+	letter := outcome.Variants[0].Record.Letter
+	previous, err := service.loadVariant(letter)
+	if err != nil {
+		return nil, err
+	}
+	inputs, err := service.LoadDesignInputs()
+	if err != nil {
+		return nil, err
+	}
+	profile, systemPrompt, err := service.loadArchitect()
+	if err != nil {
+		return nil, err
+	}
+	restore := func(original error) error {
+		if restoreError := service.restoreVariant(previous); restoreError != nil {
+			service.logger.Error("restoring the previous variant failed", "letter", letter, "run_id", runIdentifier)
+			return errors.Join(original, restoreError)
+		}
+		return original
+	}
+	if err := service.deleteOldVariants(); err != nil {
+		return nil, restore(err)
+	}
+	run := designRun{
+		runIdentifier: runIdentifier,
+		startedAt:     service.clock().UTC(),
+		profile:       profile,
+		systemPrompt:  systemPrompt,
+		inputs:        inputs,
+		changeNote:    strings.TrimSpace(changeText),
+	}
+	run.baseSessionIdentifier, err = service.runDesignContext(ctx, run)
+	if err != nil {
+		return nil, restore(err)
+	}
+	variants, err := service.proposeAllVariants(ctx, run, 1)
+	if err != nil {
+		return nil, restore(err)
+	}
+	if err := service.recordVariantsProposed(runIdentifier, variants); err != nil {
+		return nil, restore(err)
+	}
+	return variants, nil
+}
+
+// restoreVariant writes all five saved files of a variant back, record last.
+func (service *DesignServiceImpl) restoreVariant(variant designmodels.DesignVariant) error {
+	letter := variant.Record.Letter
+	specPath := service.variantRepository.VariantSpecPath(letter)
+	return errors.Join(
+		service.specRepository.SaveSpec(specPath, variant.Spec),
+		service.variantRepository.SaveVariantLint(letter, &variant.Lint),
+		service.variantRepository.SaveVariantReview(letter, &variant.Review),
+		service.variantRepository.SaveVariantScore(letter, &variant.Score),
+		service.variantRepository.SaveVariantRecord(&variant.Record),
+	)
 }
 
 // formatLintRuleList writes one "- <rule id> <rule title>" line per rule, sorted by id.
@@ -670,7 +936,8 @@ func (service *DesignServiceImpl) forkBaseSession(ctx context.Context, run desig
 // proposeVariant asks the architect for one variant and repairs a bad proposal once in the same session (R08–R10).
 func (service *DesignServiceImpl) proposeVariant(ctx context.Context, run designRun, letter string, forkSessionIdentifier string) (acceptedProposal, error) {
 	style := variantStyleForLetter(letter)
-	request := service.buildAgentRequest(run, run.runIdentifier+"-"+letter, buildVariantPrompt(letter, style), forkSessionIdentifier, assets.VariantProposalSchemaJSON)
+	approvalLine := approvalPromptLine(run.inputs.Intent)
+	request := service.buildAgentRequest(run, run.runIdentifier+"-"+letter, buildVariantPrompt(letter, style, approvalLine), forkSessionIdentifier, assets.VariantProposalSchemaJSON)
 	totalCostUSD := 0.0
 	unknownCostTokens := 0
 	costQuality := sharedmodels.CostQuality{}
@@ -712,32 +979,51 @@ func sessionToResume(result types.AgentRunResult, request types.AgentRunRequest)
 	return result.SessionID
 }
 
-// variantStyleForLetter returns the fixed style of a letter (D01).
+// variantStyleForLetter returns the variation style of a letter: simplest, cheapest or careful.
 func variantStyleForLetter(letter string) string {
 	if letter == designmodels.VariantLetterA {
-		return designmodels.VariantStyleConservative
+		return designmodels.VariantStyleSimplest
 	}
 	if letter == designmodels.VariantLetterB {
-		return designmodels.VariantStyleBalanced
+		return designmodels.VariantStyleCheapest
 	}
-	return designmodels.VariantStyleAutonomous
+	return designmodels.VariantStyleCareful
 }
 
-// variantStyleLine returns the prompt line that describes a style.
+// variantStyleLine returns the prompt line that describes a variation style.
 func variantStyleLine(style string) string {
-	if style == designmodels.VariantStyleConservative {
-		return conservativeStyleLine
+	if style == designmodels.VariantStyleSimplest {
+		return simplestStyleLine
 	}
-	if style == designmodels.VariantStyleBalanced {
-		return balancedStyleLine
+	if style == designmodels.VariantStyleCheapest {
+		return cheapestStyleLine
 	}
-	return autonomousStyleLine
+	return carefulStyleLine
 }
 
-// buildVariantPrompt writes the prompt that asks for one variant (spec §4.6).
-func buildVariantPrompt(letter string, style string) string {
+// approvalPromptLine returns the exact approval line of the signed level.
+func approvalPromptLine(intent *intakemodels.IntentContract) string {
+	if intent == nil {
+		return approvalApproveEachLine
+	}
+	switch intent.Autonomy {
+	case intakemodels.AutonomyDraftOnly:
+		return approvalDraftOnlyLine
+	case intakemodels.AutonomyApproveEach:
+		return approvalApproveEachLine
+	case intakemodels.AutonomyApproveFirstRuns:
+		return fmt.Sprintf(approvalApproveFirstFormat, intent.CanaryRuns)
+	case intakemodels.AutonomyAutomatic:
+		return approvalAutomaticLine
+	}
+	return approvalApproveEachLine
+}
+
+// buildVariantPrompt writes the prompt that asks for one variant (spec §4.6, S05).
+func buildVariantPrompt(letter string, style string, approvalLine string) string {
 	return "variant: " + letter + " · style: " + style + "\n" +
 		variantStyleLine(style) + "\n" +
+		approvalLine + "\n" +
 		fmt.Sprintf(variantPromptReturnLine, letter, style) + "\n"
 }
 
@@ -1030,6 +1316,36 @@ func recommendedLetter(variants []designmodels.DesignVariant) string {
 		}
 	}
 	return recommended
+}
+
+// buildSingleVariantQuestion builds the one-variant question: accept, change something or show alternatives.
+func buildSingleVariantQuestion(variant designmodels.DesignVariant) sharedmodels.Question {
+	summary := designmappers.ToVariantSummaryDTO(variant)
+	return sharedmodels.Question{
+		ID:   singleActionIdentifier,
+		Slot: singleActionSlot,
+		Kind: sharedmodels.QuestionKindSingleChoice,
+		Text: singleActionText,
+		Options: []sharedmodels.QuestionOption{
+			{Value: singleActionAccept, Label: "accept", Description: designmappers.ToVariantLineText(summary)},
+			{Value: singleActionChange, Label: "change something"},
+			{Value: singleActionAlternatives, Label: "show alternatives"},
+		},
+		Recommended: singleActionAccept,
+		Default:     "",
+		Why:         singleActionWhy,
+	}
+}
+
+// buildChangeQuestion asks once what should change in the one design.
+func buildChangeQuestion() sharedmodels.Question {
+	return sharedmodels.Question{
+		ID:      changeQuestionIdentifier,
+		Slot:    changeQuestionSlot,
+		Kind:    sharedmodels.QuestionKindFreeText,
+		Text:    changeQuestionText,
+		Default: "",
+	}
 }
 
 // buildPickQuestion builds the §4.7 question with one option per pickable variant.

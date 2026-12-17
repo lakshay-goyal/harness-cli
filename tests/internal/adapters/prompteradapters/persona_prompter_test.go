@@ -133,6 +133,12 @@ func personaTestDesignPickQuestion(recommended string) sharedmodels.Question {
 	return sharedmodels.Question{ID: "design.pick_variant", Kind: sharedmodels.QuestionKindSingleChoice, Text: "Pick a design variant", Options: personaTestOptions("a", "b"), Recommended: recommended}
 }
 
+// personaTestSingleDesignQuestion is the S05 one-variant design question with accept, change and alternatives.
+func personaTestSingleDesignQuestion() sharedmodels.Question {
+	return sharedmodels.Question{ID: "design.single_variant", Kind: sharedmodels.QuestionKindSingleChoice, Text: "What do you want to do with this design?",
+		Options: personaTestOptions("accept", "change", "alternatives"), Recommended: "accept"}
+}
+
 // personaTestAcceptQuestion is the S49 acceptance gate question.
 func personaTestAcceptQuestion() sharedmodels.Question {
 	return sharedmodels.Question{ID: "acceptance.decision", Kind: sharedmodels.QuestionKindConfirm, Text: "Accept the labelled samples?", Default: sharedmodels.ConfirmAnswerNo}
@@ -607,7 +613,7 @@ func TestPersonaIsDeterministic(t *testing.T) {
 
 // T25 (R19, E33–E37): gate questions are answered only from the gates block, fail closed, and never from hidden requirements.
 func TestPersonaAnswersGateQuestionsOnlyFromTheGatesBlock(t *testing.T) {
-	gateIDs := map[string]string{"pipeline.sign_intent": "sign_intent", "design.pick_variant": "design_pick", "acceptance.decision": "accept"}
+	gateIDs := map[string]string{"pipeline.sign_intent": "sign_intent", "design.pick_variant": "design_pick", "design.single_variant": "design_pick", "acceptance.decision": "accept"}
 	for questionID, expectedGate := range gateIDs {
 		gate, isGate := prompteradapters.GateForQuestion(sharedmodels.Question{ID: questionID})
 		if !isGate || gate != expectedGate {
@@ -687,6 +693,71 @@ func TestPersonaAnswersGateQuestionsOnlyFromTheGatesBlock(t *testing.T) {
 			}
 			if len(prompter.Transcript()) != 0 {
 				t.Errorf("expected nothing recorded, got %+v", prompter.Transcript())
+			}
+		})
+	}
+}
+
+// M1 (S05-028): the one-variant design question is the design_pick gate: recommended and letter a accept,
+// a missing gate fails closed with exit 5, any other letter is not an option.
+func TestPersonaAnswersSingleDesignGateAndFailsClosed(t *testing.T) {
+	approveCases := []struct {
+		name      string
+		gateValue string
+		expected  []string
+	}{
+		{name: "recommended", gateValue: sharedmodels.PersonaGatePickRecommended, expected: []string{"accept"}},
+		{name: "letter a", gateValue: "a", expected: []string{"accept"}},
+	}
+	for _, testCase := range approveCases {
+		t.Run(testCase.name, func(t *testing.T) {
+			persona := personaTestJobSearchPersona()
+			persona.Gates = map[string]string{sharedmodels.PersonaGateDesignPick: testCase.gateValue}
+			prompter := personaTestNewPrompter(t, persona, nil)
+
+			answer := personaTestAsk(t, prompter, personaTestSingleDesignQuestion())
+
+			if !reflect.DeepEqual(answer.Values, testCase.expected) || answer.UsedDefault {
+				t.Errorf("expected %q, got %q (default %v)", testCase.expected, answer.Values, answer.UsedDefault)
+			}
+			exchange := personaTestLastExchange(t, prompter)
+			if exchange.Gate != sharedmodels.PersonaGateDesignPick || !exchange.PersonaApproved {
+				t.Errorf("expected gate design_pick approved, got %+v", exchange)
+			}
+			if strings.Join(prompter.ApprovedGates(), ",") != sharedmodels.PersonaGateDesignPick {
+				t.Errorf("expected design_pick in approved gates, got %v", prompter.ApprovedGates())
+			}
+		})
+	}
+
+	refusedCases := []struct {
+		name           string
+		gates          map[string]string
+		expectedReason string
+	}{
+		{name: "not listed", gates: map[string]string{sharedmodels.PersonaGateSignIntent: sharedmodels.PersonaGateApprove}, expectedReason: "not listed in gates"},
+		{name: "letter b not available", gates: map[string]string{sharedmodels.PersonaGateDesignPick: "b"}, expectedReason: `variant "b" is not an option`},
+	}
+	for _, testCase := range refusedCases {
+		t.Run(testCase.name, func(t *testing.T) {
+			persona := personaTestJobSearchPersona()
+			persona.Gates = testCase.gates
+			prompter := personaTestNewPrompter(t, persona, nil)
+
+			_, err := prompter.Ask(personaTestSingleDesignQuestion())
+
+			var unanswered *bencherrors.ErrPersonaGateUnanswered
+			if !errors.As(err, &unanswered) {
+				t.Fatalf("expected ErrPersonaGateUnanswered, got %T: %v", err, err)
+			}
+			if unanswered.Gate != sharedmodels.PersonaGateDesignPick || unanswered.Reason != testCase.expectedReason {
+				t.Errorf("expected design_pick / %q, got %+v", testCase.expectedReason, unanswered)
+			}
+			if sharederrors.ExitCodeFor(err) != sharederrors.ExitCodeGateNotPassed {
+				t.Errorf("expected exit 5, got %d", sharederrors.ExitCodeFor(err))
+			}
+			if len(prompter.Transcript()) != 0 || len(prompter.ApprovedGates()) != 0 {
+				t.Errorf("expected no transcript and no approved gates, got %+v and %v", prompter.Transcript(), prompter.ApprovedGates())
 			}
 		})
 	}

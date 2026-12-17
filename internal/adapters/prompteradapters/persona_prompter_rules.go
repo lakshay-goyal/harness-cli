@@ -95,6 +95,9 @@ func GateForQuestion(question sharedmodels.Question) (string, bool) {
 			return gateID, true
 		}
 	}
+	if gateID, isAlias := sharedmodels.PersonaGateQuestionAliases[question.ID]; isAlias {
+		return gateID, true
+	}
 	return "", false
 }
 
@@ -303,6 +306,9 @@ func answerPersonaDesignPickGate(persona *sharedmodels.Persona, gateValue string
 	if !isListed {
 		return nil, false, bencherrors.NewErrPersonaGateUnanswered(persona.ID, sharedmodels.PersonaGateDesignPick, personaGateReasonNotListed)
 	}
+	if question.ID == sharedmodels.PersonaGateDesignSingleQuestionID {
+		return answerPersonaSingleDesignGate(persona, gateValue, question)
+	}
 	chosenVariant := gateValue
 	if gateValue == sharedmodels.PersonaGatePickRecommended {
 		chosenVariant = question.Recommended
@@ -313,5 +319,24 @@ func answerPersonaDesignPickGate(persona *sharedmodels.Persona, gateValue string
 		}
 	}
 	reason := fmt.Sprintf(personaGateReasonNotAnOption, chosenVariant)
+	return nil, false, bencherrors.NewErrPersonaGateUnanswered(persona.ID, sharedmodels.PersonaGateDesignPick, reason)
+}
+
+// answerPersonaSingleDesignGate answers the one-variant question: recommended or letter a means accept;
+// any other letter is not an option.
+func answerPersonaSingleDesignGate(persona *sharedmodels.Persona, gateValue string, question sharedmodels.Question) ([]string, bool, error) {
+	chosenAction := gateValue
+	if gateValue == sharedmodels.PersonaGatePickRecommended {
+		chosenAction = question.Recommended
+	}
+	if chosenAction == "a" {
+		chosenAction = "accept"
+	}
+	for _, option := range question.Options {
+		if option.Value == chosenAction {
+			return []string{option.Value}, true, nil
+		}
+	}
+	reason := fmt.Sprintf(personaGateReasonNotAnOption, chosenAction)
 	return nil, false, bencherrors.NewErrPersonaGateUnanswered(persona.ID, sharedmodels.PersonaGateDesignPick, reason)
 }

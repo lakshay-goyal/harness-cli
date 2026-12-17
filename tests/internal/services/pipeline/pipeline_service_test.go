@@ -254,7 +254,7 @@ func TestRunNewRunsEveryPhaseInOrderAndNeverDeploys(t *testing.T) {
 		"InitProject",
 		"GetIntent", "RunIntake", "Ask(" + pipeline.PipelineSignQuestionID + ")", "SignIntent",
 		"StartPhase(research)", "GetIntent", "RunFacets", "FindClaims", "VerifyClaims", "LoadOrAnalyzeGaps(false)", "DecideGaps",
-		"RunDesign(3)",
+		"RunDesign(1)",
 		"Build",
 		"VerifyUntilGreen",
 		"SimulatePhase", "CollectAcceptance(" + pipelineTestSimulationRunID + ")",
@@ -586,7 +586,7 @@ func TestRunPipelineStopsAfterTheRequestedPhase(t *testing.T) {
 		if err != nil {
 			t.Fatalf("expected no error, got %v", err)
 		}
-		if pipelineCallsContain(fixture.calls, "RunDesign(3)") {
+		if pipelineCallsContain(fixture.calls, "RunDesign(1)") {
 			t.Errorf("expected design never called, got %v", fixture.calls)
 		}
 		if result.Status != pipelinemodels.PipelineStatusStoppedAfter || result.LastPhase != sharedmodels.PhaseResearch {
@@ -686,7 +686,7 @@ func TestResumeStartsAtTheFirstPhaseNotPassed(t *testing.T) {
 		if err != nil {
 			t.Fatalf("expected no error, got %v", err)
 		}
-		if len(fixture.calls) == 0 || fixture.calls[0] != "RunDesign(3)" {
+		if len(fixture.calls) == 0 || fixture.calls[0] != "RunDesign(1)" {
 			t.Errorf("expected the resume to start at design, got %v", fixture.calls)
 		}
 	})
@@ -714,7 +714,7 @@ func TestRunResearchResetsFacetsAndRefreshesGaps(t *testing.T) {
 		if !pipelineCallsContain(fixture.calls, "LoadOrAnalyzeGaps(true)") || pipelineCallsContain(fixture.calls, "LoadOrAnalyzeGaps(false)") {
 			t.Errorf("expected the gaps refreshed, got %v", fixture.calls)
 		}
-		if !pipelineCallsContain(fixture.calls, "DecideGaps") || pipelineCallsContain(fixture.calls, "RunDesign(3)") {
+		if !pipelineCallsContain(fixture.calls, "DecideGaps") || pipelineCallsContain(fixture.calls, "RunDesign(1)") {
 			t.Errorf("expected DecideGaps and no design, got %v", fixture.calls)
 		}
 		if status := fixture.phaseStatus(sharedmodels.PhaseResearch); status != sharedmodels.PhaseStatusPassed {
@@ -788,7 +788,7 @@ func TestRunResearchResetsFacetsAndRefreshesGaps(t *testing.T) {
 		if !pipelineCallsContain(fixture.calls, "DecideGaps") || result.LastPhase != sharedmodels.PhaseResearch {
 			t.Errorf("expected research to run to its end, got last phase %q and calls %v", result.LastPhase, fixture.calls)
 		}
-		if pipelineCallsContain(fixture.calls, "RunDesign(3)") {
+		if pipelineCallsContain(fixture.calls, "RunDesign(1)") {
 			t.Errorf("expected no design, got %v", fixture.calls)
 		}
 	})
