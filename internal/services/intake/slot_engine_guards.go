@@ -129,7 +129,7 @@ const (
 
 var knownSlotAskModes = []string{SlotAskAlways, SlotAskWhenUnclear, SlotAskNever}
 var knownSlotDerives = []string{"", "from_config", "from_goal", "machine_zone", "default_irreversible", "framework_hosting", "packages_needed", "process_goal", "default_budget", "default_failure_notify"}
-var knownSlotSpecifics = []string{"", "source", "recipient", "schedule"}
+var knownSlotSpecifics = []string{"", slotSpecificSource, "recipient", slotSpecificSchedule}
 
 // findSlotDefinitionProblem returns the first rule one slot breaks, or "" when the slot is fine.
 func findSlotDefinitionProblem(slot intakemodels.IntentSlotDefinition, seenIdentifiers map[string]bool) string {
@@ -142,6 +142,20 @@ func findSlotDefinitionProblem(slot intakemodels.IntentSlotDefinition, seenIdent
 	if IsBlank(slot.Question) {
 		return "question is blank"
 	}
+	if rule := slotFieldProblem(slot); rule != "" {
+		return rule
+	}
+	if rule := slotOptionProblem(slot); rule != "" {
+		return rule
+	}
+	if slot.Leverage < 0 {
+		return "leverage must not be negative"
+	}
+	return ""
+}
+
+// slotFieldProblem checks the field, ask, derive and specificity values of one slot.
+func slotFieldProblem(slot intakemodels.IntentSlotDefinition) string {
 	if !isIntentFieldKnown(slot.IntentField) {
 		return fmt.Sprintf("unknown intent field %q", slot.IntentField)
 	}
@@ -154,11 +168,13 @@ func findSlotDefinitionProblem(slot intakemodels.IntentSlotDefinition, seenIdent
 	if !shared.IsOneOf(slot.Specific, knownSlotSpecifics) {
 		return fmt.Sprintf("unknown specific %q", slot.Specific)
 	}
+	return ""
+}
+
+// slotOptionProblem checks that a default value is one of the slot's options.
+func slotOptionProblem(slot intakemodels.IntentSlotDefinition) string {
 	if len(slot.Options) > 0 && slot.Default != "" && !shared.IsOneOf(slot.Default, slot.Options) {
 		return fmt.Sprintf("default %q is not one of the options", slot.Default)
-	}
-	if slot.Leverage < 0 {
-		return "leverage must not be negative"
 	}
 	return ""
 }

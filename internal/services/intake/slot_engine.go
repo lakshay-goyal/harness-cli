@@ -272,37 +272,55 @@ const (
 // NextQuestions returns the questions to ask next: open slots only, required first, then by leverage, then by id.
 func (engine *slotEngine) NextQuestions(states []intakemodels.SlotState, budgetLeft int) []sharedmodels.Question {
 	// 1. Work out how many questions fit.
-	questionLimit := budgetLeft
-	if questionLimit > RoundOneQuestionBudget {
-		questionLimit = RoundOneQuestionBudget
-	}
+	questionLimit := questionLimitForBudget(budgetLeft)
 	if questionLimit <= 0 {
 		return []sharedmodels.Question{}
 	}
 	// 2. Keep the open slots and put them in asking order (on a copy).
 	openStates := sortOpenStates(states)
-	hasRequiredOpen := false
+	// 3. Build one question per slot, up to the limit. Optional slots wait until no required slot is open.
+	return questionsForOpenStates(openStates, questionLimit, hasRequiredOpenSlot(openStates))
+}
+
+// questionLimitForBudget caps the budget at one round's limit.
+func questionLimitForBudget(budgetLeft int) int {
+	if budgetLeft > RoundOneQuestionBudget {
+		return RoundOneQuestionBudget
+	}
+	return budgetLeft
+}
+
+// hasRequiredOpenSlot reports whether any open slot is required.
+func hasRequiredOpenSlot(openStates []intakemodels.SlotState) bool {
 	for _, state := range openStates {
 		if state.Slot.Required && state.Slot.Ask != SlotAskNever {
-			hasRequiredOpen = true
-			break
+			return true
 		}
 	}
-	// 3. Build one question per slot, up to the limit. Optional slots wait until no required slot is open.
+	return false
+}
+
+// questionsForOpenStates builds one question per slot, up to the limit, required slots first.
+func questionsForOpenStates(openStates []intakemodels.SlotState, questionLimit int, hasRequiredOpen bool) []sharedmodels.Question {
 	questions := []sharedmodels.Question{}
 	for _, state := range openStates {
 		if len(questions) == questionLimit {
 			break
 		}
-		if state.Slot.Ask == SlotAskNever {
-			continue
-		}
-		if hasRequiredOpen && !state.Slot.Required {
+		if !shouldAskSlot(state.Slot, hasRequiredOpen) {
 			continue
 		}
 		questions = append(questions, buildQuestion(state))
 	}
 	return questions
+}
+
+// shouldAskSlot reports whether the slot is askable in this round.
+func shouldAskSlot(slot intakemodels.RecipeSlot, hasRequiredOpen bool) bool {
+	if slot.Ask == SlotAskNever {
+		return false
+	}
+	return !hasRequiredOpen || slot.Required
 }
 
 // sortOpenStates copies the open states and sorts the copy: required first, leverage high to low, id A to Z.

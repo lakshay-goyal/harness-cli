@@ -121,9 +121,10 @@ func printIntakeResult(output io.Writer, resultDTO intakedtos.IntakeResultDTO) {
 			checkText += " " + criterion.Rubric
 		}
 		originText := ""
-		if criterion.Origin == intakemodels.CriterionOriginForge {
+		switch criterion.Origin {
+		case intakemodels.CriterionOriginForge:
 			originText = " (Forge suggests)"
-		} else if criterion.Origin == intakemodels.CriterionOriginUser {
+		case intakemodels.CriterionOriginUser:
 			originText = " (you said)"
 		}
 		fmt.Fprintf(output, "  %s [%s] %s%s\n", criterion.ID, checkText, criterion.Text, originText)

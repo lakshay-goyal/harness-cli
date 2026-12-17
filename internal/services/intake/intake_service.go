@@ -131,32 +131,44 @@ func (service *intakeService) RunIntake(ctx context.Context, request requests.In
 	if err != nil {
 		return nil, err
 	}
+	intent, progress, err := service.prepareIntakeInterview(ctx, start, prompter)
+	if err != nil {
+		return nil, err
+	}
+	return service.finishIntakeRun(ctx, intent, start, prompter, progress)
+}
+
+// prepareIntakeInterview starts the draft, fills derived assumptions and interviews the user.
+func (service *intakeService) prepareIntakeInterview(ctx context.Context, start intakeRunStart, prompter types.Prompter) (*intakemodels.IntentContract, *intakeProgress, error) {
 	// 7. Start the draft with only the goal and the recipe, then fill in every answer the user already gave in an
 	//    earlier interview, so it is not asked again.
 	intent, progress, err := service.startDraftWithSavedAnswers(start.goal, start.recipe, start.request, prompter)
 	if err != nil {
-		return nil, err
+		return nil, nil, err
 	}
 	intent.DeepResearch = shared.DeepResearchRequested(start.goal) && prompteradapters.AsksPerson(prompter)
 	// 8. Fill ask-never slots and clear values from the request/config as assumptions; then say framework-fit warnings.
-	if err := service.applyDerivedAssumptions(intent, start.recipe, start.request, prompter); err != nil {
-		return nil, err
-	}
+	service.applyDerivedAssumptions(intent, start.recipe, start.request, prompter)
 	if err := service.emitFrameworkFitWarnings(ctx, intent, progress); err != nil {
-		return nil, err
+		return nil, nil, err
 	}
 	// 9. Score the request right after the prompt with what Go knows, so intake already has a number.
 	if err := service.saveProvisionalComplexity(); err != nil {
-		return nil, err
+		return nil, nil, err
 	}
 	// 10. Interview the user within the budget, then check contradictions and show the assumption screen.
 	if err := service.interviewAndAssumeDefaults(ctx, intent, start.recipe, start.request.UseDefaults, prompter, progress); err != nil {
-		return nil, err
+		return nil, nil, err
 	}
 	// 11. Score again after the last answer, because answers change the facts; the number is then fixed for the run.
 	if err := service.updateComplexity(ctx, intent, progress); err != nil {
-		return nil, err
+		return nil, nil, err
 	}
+	return intent, progress, nil
+}
+
+// finishIntakeRun fills the structured fields, drafts criteria and saves the draft.
+func (service *intakeService) finishIntakeRun(ctx context.Context, intent *intakemodels.IntentContract, start intakeRunStart, prompter types.Prompter, progress *intakeProgress) (*intakemodels.IntentContract, error) {
 	// 12. Turn the answers into the structured intent fields.
 	service.fillStructuredFields(intent)
 	// 12. A regulated goal never leaves intake with autonomy above L1.
@@ -239,7 +251,7 @@ func (service *intakeService) startDraftWithSavedAnswers(goal string, recipe *in
 		return nil, nil, err
 	}
 	if request.AnswersFlagGiven {
-		if err := service.applyAnswersFileValues(intent, recipe, request, prompter); err != nil {
+		if err := service.applyAnswersFileValues(intent, recipe, prompter); err != nil {
 			return nil, nil, err
 		}
 	}
@@ -394,7 +406,7 @@ func (service *intakeService) interviewAndAssumeDefaults(ctx context.Context, in
 	if err := service.assumeIntakeDefaults(intent, recipe); err != nil {
 		return err
 	}
-	if err := service.askContradictions(ctx, intent, prompter, progress); err != nil {
+	if err := service.askContradictions(intent, prompter, progress); err != nil {
 		return err
 	}
 	if err := service.assumeIntakeDefaults(intent, recipe); err != nil {
@@ -617,7 +629,7 @@ func (service *intakeService) askWithRetries(ctx context.Context, intent *intake
 			continue
 		}
 		if slot.Specific != "" && !IsSpecificValue(slot.Specific, firstAnswerText(intakeAnswerValues(question, answer))) {
-			return service.askSpecificityFollowUp(ctx, intent, slot, question, answer, prompter, progress)
+			return service.askSpecificityFollowUp(intent, slot, prompter, progress)
 		}
 		if rejectionReason = service.applyAcceptedAnswer(intent, slot, answer); rejectionReason == "" {
 			return service.rememberSlotAnswer(intent, slot.ID, question, answer, progress)
@@ -643,7 +655,7 @@ func (service *intakeService) applyAcceptedAnswer(intent *intakemodels.IntentCon
 }
 
 // askSpecificityFollowUp asks one follow-up with valid options and saves unresolved if the answer stays vague.
-func (service *intakeService) askSpecificityFollowUp(ctx context.Context, intent *intakemodels.IntentContract, slot intakemodels.RecipeSlot, originalQuestion sharedmodels.Question, originalAnswer sharedmodels.Answer, prompter types.Prompter, progress *intakeProgress) error {
+func (service *intakeService) askSpecificityFollowUp(intent *intakemodels.IntentContract, slot intakemodels.RecipeSlot, prompter types.Prompter, progress *intakeProgress) error {
 	options := FollowUpOptions(slot.ID, progress.modelOptions[slot.ID])
 	followUp := buildSpecificityFollowUpQuestion(slot, options)
 	progress.questionsAsked++
@@ -682,11 +694,11 @@ func buildSpecificityFollowUpQuestion(slot intakemodels.RecipeSlot, options []st
 // specificityFollowUpText explains what a specific answer needs for each check.
 func specificityFollowUpText(check string) string {
 	switch check {
-	case "source":
+	case slotSpecificSource:
 		return "Which source? Give a web address, a feed, a search phrase, or a named system and what to read in it."
 	case "recipient":
 		return "Who receives it? Give an email address, a channel, or me."
-	case "schedule":
+	case slotSpecificSchedule:
 		return "When should it run? Give a schedule such as daily 09:00 or every 1 hours."
 	}
 	return "Give a specific answer."
@@ -895,35 +907,58 @@ func decodeIntakeStructuredOutput(structuredOutput json.RawMessage, target any) 
 
 // applyPrefills writes each safe, evidenced prefill into the intent; every other prefill is dropped silently.
 func (service *intakeService) applyPrefills(intent *intakemodels.IntentContract, states []intakemodels.SlotState, prefills []intakeProposedPrefill, progress *intakeProgress) {
+	openSlotsByID := openSlotsForPrefills(states)
+	normalizedGoal := normalizeIntakeEvidence(intent.Goal)
+	for _, prefill := range prefills {
+		service.applyPrefill(intent, openSlotsByID, prefill, normalizedGoal, progress)
+	}
+}
+
+// openSlotsForPrefills indexes the open slots by id for prefill checks.
+func openSlotsForPrefills(states []intakemodels.SlotState) map[string]intakemodels.RecipeSlot {
 	openSlotsByID := map[string]intakemodels.RecipeSlot{}
 	for _, state := range states {
 		if isSlotStateOpen(state) {
 			openSlotsByID[state.Slot.ID] = state.Slot
 		}
 	}
-	normalizedGoal := normalizeIntakeEvidence(intent.Goal)
-	for _, prefill := range prefills {
-		slot, isOpen := openSlotsByID[prefill.Slot]
-		if !isOpen || slot.Ask == SlotAskAlways || slot.Ask == SlotAskNever ||
-			!service.isPrefillAllowed(slot.ID, prefill.Evidence, normalizedGoal, progress) {
-			continue
-		}
-		value := normalizeScheduleSlotValue(slot, sanitizeIntakeModelText(prefill.Value))
-		if !service.isModelTextAcceptable(value) || service.checkSlotValue(slot.ID, []string{value}) != "" {
-			continue
-		}
-		if slot.Specific != "" && !IsSpecificValue(slot.Specific, value) {
-			continue
-		}
-		answer := sharedmodels.Answer{QuestionID: slot.ID, Values: []string{value}}
-		if err := service.dependencies.SlotEngine.ApplyAnswer(intent, slot, answer); err != nil {
-			continue
-		}
-		progress.appliedPrefills[slot.ID] = true
-		if appliedAssumption, isRecorded := FindAssumption(intent, slot.ID); isRecorded {
-			upsertAssumption(intent, slot.ID, appliedAssumption.Value, true)
-		}
+	return openSlotsByID
+}
+
+// applyPrefill writes one prefill when its slot is eligible and its value passes every check.
+func (service *intakeService) applyPrefill(intent *intakemodels.IntentContract, openSlotsByID map[string]intakemodels.RecipeSlot, prefill intakeProposedPrefill, normalizedGoal string, progress *intakeProgress) {
+	slot, isOpen := openSlotsByID[prefill.Slot]
+	if !isOpen || !service.isPrefillSlotEligible(slot, prefill, normalizedGoal, progress) {
+		return
 	}
+	value := normalizeScheduleSlotValue(slot, sanitizeIntakeModelText(prefill.Value))
+	if !service.isPrefillValueAllowed(slot, value) {
+		return
+	}
+	answer := sharedmodels.Answer{QuestionID: slot.ID, Values: []string{value}}
+	if err := service.dependencies.SlotEngine.ApplyAnswer(intent, slot, answer); err != nil {
+		return
+	}
+	progress.appliedPrefills[slot.ID] = true
+	if appliedAssumption, isRecorded := FindAssumption(intent, slot.ID); isRecorded {
+		upsertAssumption(intent, slot.ID, appliedAssumption.Value, true)
+	}
+}
+
+// isPrefillSlotEligible reports whether the slot may be prefilled with the given evidence.
+func (service *intakeService) isPrefillSlotEligible(slot intakemodels.RecipeSlot, prefill intakeProposedPrefill, normalizedGoal string, progress *intakeProgress) bool {
+	if slot.Ask == SlotAskAlways || slot.Ask == SlotAskNever {
+		return false
+	}
+	return service.isPrefillAllowed(slot.ID, prefill.Evidence, normalizedGoal, progress)
+}
+
+// isPrefillValueAllowed reports whether the prefilled value is clean and fits its slot.
+func (service *intakeService) isPrefillValueAllowed(slot intakemodels.RecipeSlot, value string) bool {
+	if !service.isModelTextAcceptable(value) || service.checkSlotValue(slot.ID, []string{value}) != "" {
+		return false
+	}
+	return slot.Specific == "" || IsSpecificValue(slot.Specific, value)
 }
 
 // rewordQuestion uses the interviewer's text (and recommendation) for the question when it is clean and
@@ -1104,21 +1139,54 @@ func normalizeIntakeEvidence(text string) string {
 // fillStructuredFields writes Budget, Inputs, Outputs, FailurePolicy and IrreversibleActions from the
 // assumptions (spec S29 §4.6). It overwrites each field every time, so a rerun gives the same intent.
 func (service *intakeService) fillStructuredFields(intent *intakemodels.IntentContract) {
-	if budget, found := FindAssumption(intent, "budget"); found && !budget.Unresolved {
-		intent.Budget.LLMUSDPerMonth = 0
-		if amount, isValid := parseIntakeBudget(budget.Value); isValid {
-			intent.Budget.LLMUSDPerMonth = amount
-		}
+	fillBudgetField(intent)
+	fillOutputsField(intent)
+	fillInputsField(intent)
+	fillIrreversibleActionsField(intent)
+	fillFailureNotifyField(intent)
+}
+
+// fillBudgetField writes the monthly LLM budget from a resolved budget assumption.
+func fillBudgetField(intent *intakemodels.IntentContract) {
+	budget, found := FindAssumption(intent, "budget")
+	if !found || budget.Unresolved {
+		return
 	}
-	if outputs, found := FindAssumption(intent, "outputs"); found && !outputs.Unresolved {
-		intent.Outputs = []intakemodels.NamedSource{{Name: "destination", Value: outputs.Value}}
+	intent.Budget.LLMUSDPerMonth = 0
+	if amount, isValid := parseIntakeBudget(budget.Value); isValid {
+		intent.Budget.LLMUSDPerMonth = amount
 	}
-	if inputs, found := FindAssumption(intent, "inputs"); found && !inputs.Unresolved {
-		intent.Inputs = intakeInputsFromValue(inputs.Value)
+}
+
+// fillOutputsField writes the destination from a resolved outputs assumption.
+func fillOutputsField(intent *intakemodels.IntentContract) {
+	outputs, found := FindAssumption(intent, "outputs")
+	if !found || outputs.Unresolved {
+		return
 	}
-	if actions, found := FindAssumption(intent, "irreversible_actions"); found && !actions.Unresolved {
-		intent.IrreversibleActions = intakeIrreversibleActionsFromValue(actions.Value)
+	intent.Outputs = []intakemodels.NamedSource{{Name: "destination", Value: outputs.Value}}
+}
+
+// fillInputsField writes the inputs from a resolved inputs assumption.
+func fillInputsField(intent *intakemodels.IntentContract) {
+	inputs, found := FindAssumption(intent, "inputs")
+	if !found || inputs.Unresolved {
+		return
 	}
+	intent.Inputs = intakeInputsFromValue(inputs.Value)
+}
+
+// fillIrreversibleActionsField writes the irreversible actions from a resolved assumption.
+func fillIrreversibleActionsField(intent *intakemodels.IntentContract) {
+	actions, found := FindAssumption(intent, "irreversible_actions")
+	if !found || actions.Unresolved {
+		return
+	}
+	intent.IrreversibleActions = intakeIrreversibleActionsFromValue(actions.Value)
+}
+
+// fillFailureNotifyField writes the failure policy, defaulting a missing notify assumption.
+func fillFailureNotifyField(intent *intakemodels.IntentContract) {
 	notify, found := FindAssumption(intent, "failure_notify")
 	if !found || IsBlank(notify.Value) || notify.Unresolved {
 		notify = intakemodels.Assumption{Slot: "failure_notify", Value: defaultIntakeFailureNotify, Assumed: true}
@@ -1132,7 +1200,7 @@ func intakeInputsFromValue(value string) []intakemodels.NamedSource {
 	if strings.EqualFold(strings.TrimSpace(value), "none") {
 		return nil
 	}
-	return []intakemodels.NamedSource{{Name: "source", Value: value}}
+	return []intakemodels.NamedSource{{Name: slotSpecificSource, Value: value}}
 }
 
 // intakeFinancialWords mark an irreversible action as financial; more words only block L3 more often (fail closed).
@@ -1235,10 +1303,7 @@ type intakeUntestableCriterionData struct {
 // draftCriteria drafts success criteria in two short calls: exact requested quotes, then one check each. It keeps
 // user criteria, and keeps Forge criteria only when accepted (or as notes in an --answers run).
 func (service *intakeService) draftCriteria(ctx context.Context, intent *intakemodels.IntentContract, prompter types.Prompter, progress *intakeProgress) error {
-	data := intakeDraftCriteriaData{Goal: intent.Goal, Slots: []intakeAnsweredSlotData{}}
-	for _, assumption := range intent.Assumptions {
-		data.Slots = append(data.Slots, intakeAnsweredSlotData{Slot: assumption.Slot, Value: assumption.Value, Assumed: assumption.Assumed})
-	}
+	data := buildDraftCriteriaData(intent)
 	quotes, err := service.listCriteriaQuotes(ctx, intent, data, progress)
 	if err != nil {
 		return err
@@ -1248,8 +1313,28 @@ func (service *intakeService) draftCriteria(ctx context.Context, intent *intakem
 	if err != nil || !isUsable {
 		return err
 	}
+	userCriteria, forgeCriteria := service.collectDraftCriteria(intent, proposal.Criteria)
+	keptForge, err := service.chooseForgeCriteria(forgeCriteria, prompter, progress)
+	if err != nil {
+		return err
+	}
+	intent.SuccessCriteria = renumberCriteria(userCriteria, keptForge)
+	return nil
+}
+
+// buildDraftCriteriaData lists the goal and every assumption for the draft criteria call.
+func buildDraftCriteriaData(intent *intakemodels.IntentContract) intakeDraftCriteriaData {
+	data := intakeDraftCriteriaData{Goal: intent.Goal, Slots: []intakeAnsweredSlotData{}}
+	for _, assumption := range intent.Assumptions {
+		data.Slots = append(data.Slots, intakeAnsweredSlotData{Slot: assumption.Slot, Value: assumption.Value, Assumed: assumption.Assumed})
+	}
+	return data
+}
+
+// collectDraftCriteria splits the accepted proposed criteria into user and Forge criteria.
+func (service *intakeService) collectDraftCriteria(intent *intakemodels.IntentContract, proposedCriteria []intakeProposedCriterion) ([]intakemodels.SuccessCriterion, []intakemodels.SuccessCriterion) {
 	userCriteria, forgeCriteria := []intakemodels.SuccessCriterion{}, []intakemodels.SuccessCriterion{}
-	for _, proposedCriterion := range proposal.Criteria {
+	for _, proposedCriterion := range proposedCriteria {
 		criterion, isAccepted := service.acceptCriterion(proposedCriterion, intent, nil)
 		if !isAccepted {
 			continue
@@ -1260,23 +1345,29 @@ func (service *intakeService) draftCriteria(ctx context.Context, intent *intakem
 		}
 		userCriteria = append(userCriteria, criterion)
 	}
-	keptForge := forgeCriteria
-	if len(forgeCriteria) > 0 && !progress.answersRun {
-		accepted, err := service.askForgeCriteria(ctx, intent, forgeCriteria, prompter, progress)
-		if err != nil {
-			return err
-		}
-		keptForge = accepted
+	return userCriteria, forgeCriteria
+}
+
+// chooseForgeCriteria keeps Forge criteria only when the user accepts them, or in an --answers run.
+func (service *intakeService) chooseForgeCriteria(forgeCriteria []intakemodels.SuccessCriterion, prompter types.Prompter, progress *intakeProgress) ([]intakemodels.SuccessCriterion, error) {
+	if len(forgeCriteria) == 0 || progress.answersRun {
+		return forgeCriteria, nil
 	}
-	acceptedCriteria := append(userCriteria, keptForge...)
+	return service.askForgeCriteria(forgeCriteria, prompter, progress)
+}
+
+// renumberCriteria combines the criteria, caps the list and numbers the ids SC1, SC2, ...
+func renumberCriteria(userCriteria []intakemodels.SuccessCriterion, keptForge []intakemodels.SuccessCriterion) []intakemodels.SuccessCriterion {
+	acceptedCriteria := make([]intakemodels.SuccessCriterion, 0, len(userCriteria)+len(keptForge))
+	acceptedCriteria = append(acceptedCriteria, userCriteria...)
+	acceptedCriteria = append(acceptedCriteria, keptForge...)
 	if len(acceptedCriteria) > maxSuccessCriteria {
 		acceptedCriteria = acceptedCriteria[:maxSuccessCriteria]
 	}
 	for index := range acceptedCriteria {
 		acceptedCriteria[index].ID = fmt.Sprintf("SC%d", index+1)
 	}
-	intent.SuccessCriteria = acceptedCriteria
-	return nil
+	return acceptedCriteria
 }
 
 // listCriteriaQuotes asks the first short criteria call for what the user asked for, with exact quotes.
@@ -1300,7 +1391,7 @@ func (service *intakeService) listCriteriaQuotes(ctx context.Context, intent *in
 }
 
 // askForgeCriteria shows Forge's suggested criteria separately and keeps only the accepted ones.
-func (service *intakeService) askForgeCriteria(ctx context.Context, intent *intakemodels.IntentContract, forgeCriteria []intakemodels.SuccessCriterion, prompter types.Prompter, progress *intakeProgress) ([]intakemodels.SuccessCriterion, error) {
+func (service *intakeService) askForgeCriteria(forgeCriteria []intakemodels.SuccessCriterion, prompter types.Prompter, progress *intakeProgress) ([]intakemodels.SuccessCriterion, error) {
 	lines := []string{}
 	for index, criterion := range forgeCriteria {
 		lines = append(lines, fmt.Sprintf("%d) %s", index+1, criterion.Text))
@@ -1324,17 +1415,32 @@ func forgeCriteriaAccepted(values []string, forgeCriteria []intakemodels.Success
 	if answer == "drop" || answer == "" {
 		return nil
 	}
-	if strings.HasPrefix(answer, "accept all") || answer == "accept" || answer == "yes" || answer == "keep" {
+	if isAcceptAllForgeAnswer(answer) {
 		return forgeCriteria
 	}
+	return acceptedForgeCriteriaNumbers(answer, forgeCriteria)
+}
+
+// isAcceptAllForgeAnswer reports whether the answer accepts every Forge criterion.
+func isAcceptAllForgeAnswer(answer string) bool {
+	return strings.HasPrefix(answer, "accept all") || answer == "accept" || answer == "yes" || answer == "keep"
+}
+
+// acceptedForgeCriteriaNumbers keeps the criteria named by "accept <number> ...".
+func acceptedForgeCriteriaNumbers(answer string, forgeCriteria []intakemodels.SuccessCriterion) []intakemodels.SuccessCriterion {
 	kept := []intakemodels.SuccessCriterion{}
 	for _, field := range strings.Fields(strings.TrimPrefix(answer, "accept")) {
 		number, err := strconv.Atoi(strings.Trim(field, ",;"))
-		if err == nil && number >= 1 && number <= len(forgeCriteria) {
+		if err == nil && isForgeCriterionNumber(number, len(forgeCriteria)) {
 			kept = append(kept, forgeCriteria[number-1])
 		}
 	}
 	return kept
+}
+
+// isForgeCriterionNumber reports whether number names one of the offered Forge criteria.
+func isForgeCriterionNumber(number int, criterionCount int) bool {
+	return number >= 1 && number <= criterionCount
 }
 
 // rewriteUntestableCriteria asks for rewrites of the untestable criteria, at most maxCriterionRewriteRounds times.
@@ -1706,7 +1812,7 @@ type slotAnswerPeeker interface {
 // applyAnswersFileValues applies every answer an --answers file gives for a still-open slot before Forge derives
 // defaults or assumes accounts. A value that no longer fits its slot is left for the normal interview; an unknown
 // framework is refused.
-func (service *intakeService) applyAnswersFileValues(intent *intakemodels.IntentContract, recipe *intakemodels.Recipe, request requests.IntakeRequest, prompter types.Prompter) error {
+func (service *intakeService) applyAnswersFileValues(intent *intakemodels.IntentContract, recipe *intakemodels.Recipe, prompter types.Prompter) error {
 	peeker, canPeek := prompter.(slotAnswerPeeker)
 	if !canPeek {
 		return nil
@@ -1720,57 +1826,87 @@ func (service *intakeService) applyAnswersFileValues(intent *intakemodels.Intent
 		if !found || len(values) == 0 {
 			continue
 		}
-		values, err := answersFileValuesForSlot(slot, values)
-		if err != nil {
+		if err := service.applyAnswersFileSlotAnswer(intent, slot, values); err != nil {
 			return err
 		}
-		replayQuestion := sharedmodels.Question{ID: slot.ID, Slot: slot.ID, Default: slot.Default}
-		answer := sharedmodels.Answer{QuestionID: slot.ID, Values: values}
-		if rejection := service.acceptAnswer(intent, slot, replayQuestion, answer); rejection != "" {
-			if slot.Ask == SlotAskNever {
-				return intakeerrors.NewErrIntakeAnswerRejected(slot.ID, maxAnswerAttempts, rejection)
-			}
-			service.logger.Info("an answers file value no longer fits its slot; asking again", "slot", slot.ID)
-		}
 	}
-	if _, found := FindAssumption(intent, "nothing_new"); !found {
-		if values, hasAnswer := peeker.AnswerForSlot("nothing_new"); hasAnswer && len(values) > 0 && !IsBlank(values[0]) {
-			upsertAssumption(intent, "nothing_new", strings.TrimSpace(values[0]), false)
-		}
-	}
+	applyNothingNewFileAnswer(intent, peeker)
 	return nil
+}
+
+// applyAnswersFileSlotAnswer applies one slot's answers file values, or rejects a bad ask-never value.
+func (service *intakeService) applyAnswersFileSlotAnswer(intent *intakemodels.IntentContract, slot intakemodels.RecipeSlot, values []string) error {
+	values, err := answersFileValuesForSlot(slot, values)
+	if err != nil {
+		return err
+	}
+	replayQuestion := sharedmodels.Question{ID: slot.ID, Slot: slot.ID, Default: slot.Default}
+	answer := sharedmodels.Answer{QuestionID: slot.ID, Values: values}
+	rejection := service.acceptAnswer(intent, slot, replayQuestion, answer)
+	if rejection == "" {
+		return nil
+	}
+	if slot.Ask == SlotAskNever {
+		return intakeerrors.NewErrIntakeAnswerRejected(slot.ID, maxAnswerAttempts, rejection)
+	}
+	service.logger.Info("an answers file value no longer fits its slot; asking again", "slot", slot.ID)
+	return nil
+}
+
+// applyNothingNewFileAnswer saves a nothing_new answer from the answers file when none is recorded.
+func applyNothingNewFileAnswer(intent *intakemodels.IntentContract, peeker slotAnswerPeeker) {
+	if _, found := FindAssumption(intent, "nothing_new"); found {
+		return
+	}
+	values, hasAnswer := peeker.AnswerForSlot("nothing_new")
+	if hasAnswer && len(values) > 0 && !IsBlank(values[0]) {
+		upsertAssumption(intent, "nothing_new", strings.TrimSpace(values[0]), false)
+	}
 }
 
 // answersFileValuesForSlot trims an --answers value, checks a framework name and matches slot options ignoring case.
 func answersFileValuesForSlot(slot intakemodels.RecipeSlot, values []string) ([]string, error) {
 	cleanedValues := []string{}
 	for _, value := range values {
-		cleaned := strings.TrimSpace(value)
-		if cleaned == "" {
-			continue
+		cleaned, isKept, err := answersFileValueForSlot(slot, value)
+		if err != nil {
+			return nil, err
 		}
-		if slot.ID == intakemodels.FrameworkSlot {
-			framework, err := knownFramework(cleaned)
-			if err != nil {
-				return nil, err
-			}
-			cleaned = framework
+		if isKept {
+			cleanedValues = append(cleanedValues, cleaned)
 		}
-		if len(slot.Options) > 0 {
-			for _, option := range slot.Options {
-				if strings.EqualFold(option, cleaned) {
-					cleaned = option
-					break
-				}
-			}
-		}
-		cleanedValues = append(cleanedValues, cleaned)
 	}
 	return cleanedValues, nil
 }
 
+// answersFileValueForSlot cleans one --answers value and reports whether it is non-blank.
+func answersFileValueForSlot(slot intakemodels.RecipeSlot, value string) (string, bool, error) {
+	cleaned := strings.TrimSpace(value)
+	if cleaned == "" {
+		return "", false, nil
+	}
+	if slot.ID == intakemodels.FrameworkSlot {
+		framework, err := knownFramework(cleaned)
+		if err != nil {
+			return "", false, err
+		}
+		cleaned = framework
+	}
+	return matchingSlotOption(slot.Options, cleaned), true, nil
+}
+
+// matchingSlotOption returns the first option that matches ignoring case, or the value itself.
+func matchingSlotOption(options []string, cleaned string) string {
+	for _, option := range options {
+		if strings.EqualFold(option, cleaned) {
+			return option
+		}
+	}
+	return cleaned
+}
+
 // applyDerivedAssumptions fills ask-never slots and clear values Go can derive, all recorded as assumed.
-func (service *intakeService) applyDerivedAssumptions(intent *intakemodels.IntentContract, recipe *intakemodels.Recipe, request requests.IntakeRequest, prompter types.Prompter) error {
+func (service *intakeService) applyDerivedAssumptions(intent *intakemodels.IntentContract, recipe *intakemodels.Recipe, request requests.IntakeRequest, prompter types.Prompter) {
 	states := service.interviewStates(intent, recipe)
 	statesByID := map[string]intakemodels.SlotState{}
 	for _, state := range states {
@@ -1797,27 +1933,53 @@ func (service *intakeService) applyDerivedAssumptions(intent *intakemodels.Inten
 			upsertAssumption(intent, "accounts", account, true)
 		}
 	}
-	return nil
 }
 
 // fillFrameworkAssumption fills the framework slot from config, an --answers file, or the default typescript.
 func (service *intakeService) fillFrameworkAssumption(intent *intakemodels.IntentContract, statesByID map[string]intakemodels.SlotState, request requests.IntakeRequest, prompter types.Prompter) {
-	if state, known := statesByID[intakemodels.FrameworkSlot]; known && state.Filled && !IsBlank(state.Value) {
+	if isFrameworkSlotFilled(statesByID) {
 		return
 	}
-	if service.dependencies.Config != nil {
-		if finding, err := service.findFramework(); err == nil && !IsBlank(finding.Framework) {
-			upsertAssumption(intent, intakemodels.FrameworkSlot, finding.Framework, false)
-			return
-		}
+	if service.fillFrameworkFromConfig(intent) {
+		return
 	}
-	if peeker, canPeek := prompter.(slotAnswerPeeker); canPeek && request.AnswersFlagGiven {
-		if values, found := peeker.AnswerForSlot(intakemodels.FrameworkSlot); found && len(values) > 0 && !IsBlank(values[0]) {
-			upsertAssumption(intent, intakemodels.FrameworkSlot, strings.TrimSpace(values[0]), false)
-			return
-		}
+	if fillFrameworkFromAnswersFile(intent, request, prompter) {
+		return
 	}
 	upsertAssumption(intent, intakemodels.FrameworkSlot, intakemodels.FrameworkTypeScript, true)
+}
+
+// isFrameworkSlotFilled reports whether the framework slot already holds a value.
+func isFrameworkSlotFilled(statesByID map[string]intakemodels.SlotState) bool {
+	state, known := statesByID[intakemodels.FrameworkSlot]
+	return known && state.Filled && !IsBlank(state.Value)
+}
+
+// fillFrameworkFromConfig writes the framework from project config when it is set.
+func (service *intakeService) fillFrameworkFromConfig(intent *intakemodels.IntentContract) bool {
+	if service.dependencies.Config == nil {
+		return false
+	}
+	finding, err := service.findFramework()
+	if err != nil || IsBlank(finding.Framework) {
+		return false
+	}
+	upsertAssumption(intent, intakemodels.FrameworkSlot, finding.Framework, false)
+	return true
+}
+
+// fillFrameworkFromAnswersFile writes the framework from an --answers file answer when present.
+func fillFrameworkFromAnswersFile(intent *intakemodels.IntentContract, request requests.IntakeRequest, prompter types.Prompter) bool {
+	peeker, canPeek := prompter.(slotAnswerPeeker)
+	if !canPeek || !request.AnswersFlagGiven {
+		return false
+	}
+	values, found := peeker.AnswerForSlot(intakemodels.FrameworkSlot)
+	if !found || len(values) == 0 || IsBlank(values[0]) {
+		return false
+	}
+	upsertAssumption(intent, intakemodels.FrameworkSlot, strings.TrimSpace(values[0]), false)
+	return true
 }
 
 // fillOpenDerivedSlot writes one derived value as an assumption when the slot is still open.
@@ -1919,7 +2081,7 @@ func (service *intakeService) askFrameworkExtraQuestion(ctx context.Context, int
 
 // askContradictions asks each pure contradiction guard's question and applies the answer. In an --answers run
 // the stricter choice stays and nothing is asked.
-func (service *intakeService) askContradictions(ctx context.Context, intent *intakemodels.IntentContract, prompter types.Prompter, progress *intakeProgress) error {
+func (service *intakeService) askContradictions(intent *intakemodels.IntentContract, prompter types.Prompter, progress *intakeProgress) error {
 	if progress.answersRun || !progress.askedAnyQuestion {
 		return nil
 	}
@@ -1959,7 +2121,7 @@ func (service *intakeService) applyContradictionAnswer(intent *intakemodels.Inte
 			upsertAssumption(intent, "autonomy", "L3", false)
 		}
 	case "contradiction.recipient_only_me":
-		if value == "only_me" {
+		if value == slotAnswerOnlyMe {
 			upsertAssumption(intent, "outputs", "me", false)
 		}
 		if value == "allow" {
