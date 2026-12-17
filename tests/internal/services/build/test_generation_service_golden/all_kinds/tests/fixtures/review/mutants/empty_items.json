@@ -2,5 +2,11 @@
   "schema_version": 1,
   "node_id": "review",
   "name": "empty_items",
-  "inputs": null
+  "origin": "generated",
+  "inputs": {
+    "shape": {
+      "count": 1,
+      "items": []
+    }
+  }
 }

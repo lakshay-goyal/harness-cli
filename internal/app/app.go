@@ -1221,7 +1221,13 @@ func newDesignDependencies(application *App, builtRepositories RepositorySet,
 
 // addNodeTestServices builds test generation (S39), the one shared test-file runner, L1 (S42) and L2 (S43).
 func addNodeTestServices(application *App) error {
-	testGenerationService, err := build.NewTestGenerationService(assets.NodeTestTemplateFiles, application.Logger)
+	testGenerationService, err := build.NewTestGenerationServiceWithExamples(assets.NodeTestTemplateFiles,
+		types.CheckExampleSettings{
+			CoreAdapter:      application.CoreAdapter,
+			Model:            HelperModelName(application.LoginModel),
+			Runner:           build.NewTypeScriptCheckExampleRunner(application.NodeRunner, application.AbsoluteProjectDirectory),
+			WorkingDirectory: application.AbsoluteProjectDirectory,
+		}, application.Logger)
 	if err != nil {
 		return sharederrors.NewErrBuildingApplication(nodeTestTemplatesPart, err)
 	}
