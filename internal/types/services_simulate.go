@@ -51,6 +51,8 @@ type ProofDependencies struct {
 	IntentService             IntentService
 	NodeRunner                NodeRunner
 	ProductEnvironmentChecker ProductEnvironmentChecker
+	ProjectFileStore          FileStore          // reads the built n8n product for its proof runner
+	N8nContainer              N8nContainerRunner // optional temporary n8n import/test-copy check runner
 }
 
 // ProofSettings are the folders and limit of a proof run.

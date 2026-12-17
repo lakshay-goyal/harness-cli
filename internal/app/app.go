@@ -1275,9 +1275,15 @@ func addEvalServices(application *App, builtRepositories RepositorySet, projectD
 
 // addSimulationService builds the L3 simulation service (S44).
 func addSimulationService(application *App, builtRepositories RepositorySet, projectDirectory string, forgeDirectory string) {
+	n8nImage := processadapters.DescribeN8nImage("2.50.14")
+	if version, versionErr := shared.FrameworkVersionOf("n8n"); versionErr == nil && version.Version != "" {
+		n8nImage = processadapters.DescribeN8nImage(version.Version)
+	}
 	proofService := simulate.NewProofService(types.ProofDependencies{
 		SpecService: application.SpecService, IntentService: application.IntentService,
 		NodeRunner: application.NodeRunner, ProductEnvironmentChecker: application.ProductEnvironmentService,
+		ProjectFileStore: application.ProjectFileStore,
+		N8nContainer:     processadapters.NewN8nContainerRunner(application.ProcessRunner, n8nImage),
 	}, types.ProofSettings{ProjectDirectory: projectDirectory}, application.Logger, application.CurrentTime)
 	application.SimulationService = simulate.NewSimulationService(types.SimulationDependencies{
 		PhaseService: application.PhaseService, SpecService: application.SpecService,

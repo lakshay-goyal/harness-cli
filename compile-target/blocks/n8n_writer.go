@@ -3,6 +3,7 @@ package blocks
 import (
 	"encoding/json"
 	"regexp"
+	"sort"
 	"strings"
 
 	"harness_cli/compile-target/definitions"
@@ -18,30 +19,49 @@ func (n8nWriter) Runtime() string { return definitions.BlockRuntimeN8n }
 
 // The n8n node types and versions the block writer emits; they match internal/assets/n8n/node_types.json.
 const (
-	n8nTypeScheduleTrigger   = "n8n-nodes-base.scheduleTrigger"
-	n8nTypeWebhook           = "n8n-nodes-base.webhook"
-	n8nTypeRssFeedRead       = "n8n-nodes-base.rssFeedRead"
-	n8nTypeHTTPRequest       = "n8n-nodes-base.httpRequest"
-	n8nTypeFilter            = "n8n-nodes-base.filter"
-	n8nTypeIf                = "n8n-nodes-base.if"
-	n8nTypeLimit             = "n8n-nodes-base.limit"
-	n8nTypeAggregate         = "n8n-nodes-base.aggregate"
-	n8nTypeSet               = "n8n-nodes-base.set"
-	n8nTypeRemoveDuplicates  = "n8n-nodes-base.removeDuplicates"
-	n8nTypeGmail             = "n8n-nodes-base.gmail"
-	n8nTypeDataTable         = "n8n-nodes-base.dataTable"
-	n8nTypeCode              = "n8n-nodes-base.code"
-	n8nTypeChainLLM          = "@n8n/n8n-nodes-langchain.chainLlm"
-	n8nTypeOpenRouterChat    = "@n8n/n8n-nodes-langchain.lmChatOpenRouter"
-	n8nGmailCredentialType   = "gmailOAuth2"
-	n8nOpenRouterCredential  = "openRouterApi"
-	n8nNoteNewOnlyDifference = "n8n removeDuplicates marks items seen when it runs, before the email send; if the send fails, retry the send and write the titles and links to the failure log"
-	n8nNoteLogWriteSetup     = "choose the data table and column in n8n"
-	n8nNoteApprovalWaitLimit = "approval: set options.limitWaitTime and connect Gmail"
-	n8nParamConditions       = "conditions"
-	n8nParamOperation        = "operation"
-	n8nConditionTypeString   = "string"
-	n8nParamType             = "type"
+	n8nTypeScheduleTrigger    = "n8n-nodes-base.scheduleTrigger"
+	n8nTypeWebhook            = "n8n-nodes-base.webhook"
+	n8nTypeRssFeedRead        = "n8n-nodes-base.rssFeedRead"
+	n8nTypeHTTPRequest        = "n8n-nodes-base.httpRequest"
+	n8nTypeFilter             = "n8n-nodes-base.filter"
+	n8nTypeIf                 = "n8n-nodes-base.if"
+	n8nTypeLimit              = "n8n-nodes-base.limit"
+	n8nTypeAggregate          = "n8n-nodes-base.aggregate"
+	n8nTypeSet                = "n8n-nodes-base.set"
+	n8nTypeRemoveDuplicates   = "n8n-nodes-base.removeDuplicates"
+	n8nTypeGmail              = "n8n-nodes-base.gmail"
+	n8nTypeDataTable          = "n8n-nodes-base.dataTable"
+	n8nTypeCode               = "n8n-nodes-base.code"
+	n8nTypeChainLLM           = "@n8n/n8n-nodes-langchain.chainLlm"
+	n8nTypeOpenRouterChat     = "@n8n/n8n-nodes-langchain.lmChatOpenRouter"
+	n8nGmailCredentialType    = "gmailOAuth2"
+	n8nOpenRouterCredential   = "openRouterApi"
+	n8nDefaultOpenRouterModel = "openrouter/auto"
+	n8nDataTableID            = "forge_failures_log"
+	n8nDataTableColumnMessage = "message"
+	n8nDataTableColumnLevel   = "level"
+	n8nDataTableDefaultLevel  = "error"
+	n8nNoteNewOnlyDifference  = "n8n removeDuplicates marks items seen when it runs, before the email send; if the send fails, retry the send and write the titles and links to the failure log; the Node/Python versions mark items seen only after the send succeeds"
+	n8nNoteApprovalDifference = "n8n approval is an email (gmail sendAndWait): approving every email means two emails each run (the approval email and the final email); Forge can send directly instead only if the user agrees"
+	n8nNoteSafeReadingPrefix  = "safe reading: n8n cannot enforce http/https-only, private or DNS-resolved local address blocking, response size, time limit or XML DOCTYPE refusal; put the host behind an egress proxy or verify those rules before enabling this node"
+	n8nNoteGmailSetup         = "connect Gmail in n8n"
+	n8nNoteDataTableSetup     = "create the data table forge_failures_log with columns message and level in n8n"
+	n8nNoteOpenRouterSetup    = "connect OpenRouter in n8n with the openRouterApi credential"
+	n8nNoteCodePython         = "the n8n code node runs JavaScript; port the Python source"
+	n8nParamConditions        = "conditions"
+	n8nParamOperation         = "operation"
+	n8nConditionTypeString    = "string"
+	n8nParamType              = "type"
+	n8nParamOnError           = "continueErrorOutput"
+)
+
+// Exported notes of the n8n writer, used by the compile report and tests.
+const (
+	N8nApprovalDifferenceNote = n8nNoteApprovalDifference
+	N8nNewOnlyDifferenceNote  = n8nNoteNewOnlyDifference
+	N8nSafeReadingNote        = n8nNoteSafeReadingPrefix
+	N8nDataTableSetupNote     = n8nNoteDataTableSetup
+	N8nGmailSetupNote         = n8nNoteGmailSetup
 )
 
 // n8nFieldNamePattern allows only a simple or dotted identifier in field and key expressions.
@@ -93,8 +113,7 @@ func buildN8nSourceBlockNode(step BlockStep, definition definitions.BlockDefinit
 		return result, nil
 	case "feed.read":
 		params := map[string]any{"url": n8nSettingText(settings, "url")}
-		note := builderrors.NewErrN8nSafeReadingUnsupported("feed.read").Error()
-		return blockN8nNode(step, definition, n8nTypeRssFeedRead, 1.2, params, nil, buildmodels.N8nNodeStatusNeedsSetup, []string{note}), nil
+		return blockN8nNode(step, definition, n8nTypeRssFeedRead, 1.2, params, nil, buildmodels.N8nNodeStatusMapped, []string{n8nNoteSafeReadingPrefix}), nil
 	case "http.read":
 		method := n8nSettingText(settings, "method")
 		if method == "" {
@@ -105,8 +124,7 @@ func buildN8nSourceBlockNode(step BlockStep, definition definitions.BlockDefinit
 			timeoutMilliseconds = int(timeoutSeconds * 1000)
 		}
 		params := map[string]any{"method": method, "url": n8nSettingText(settings, "url"), "options": map[string]any{"timeout": timeoutMilliseconds}}
-		note := builderrors.NewErrN8nSafeReadingUnsupported("http.read").Error()
-		return blockN8nNode(step, definition, n8nTypeHTTPRequest, 4.2, params, nil, buildmodels.N8nNodeStatusNeedsSetup, []string{note}), nil
+		return blockN8nNode(step, definition, n8nTypeHTTPRequest, 4.2, params, nil, buildmodels.N8nNodeStatusMapped, []string{n8nNoteSafeReadingPrefix}), nil
 	}
 	return N8nNodeOutput{}, builderrors.NewErrBlockNotForFramework(step.Node.Block, step.Framework, nil)
 }
@@ -128,22 +146,24 @@ func buildN8nConditionBlockNode(step BlockStep, definition definitions.BlockDefi
 func buildN8nListBlockNode(step BlockStep, definition definitions.BlockDefinition, settings map[string]any) (N8nNodeOutput, error) {
 	switch step.Node.Block {
 	case "list.limit":
-		params := map[string]any{"maxItems": step.Node.Settings["max"]}
+		keep := "firstItems"
 		if fromEnd, ok := step.Node.Settings["from_end"].(bool); ok && fromEnd {
-			params["keep"] = "lastItems"
+			keep = "lastItems"
 		}
+		params := map[string]any{"maxItems": step.Node.Settings["max"], "keep": keep}
 		return blockN8nNode(step, definition, n8nTypeLimit, 1, params, nil, buildmodels.N8nNodeStatusMapped, nil), nil
 	case "list.combine":
 		return blockN8nNode(step, definition, n8nTypeAggregate, 1, map[string]any{"aggregate": "aggregateAllItemData"}, nil, buildmodels.N8nNodeStatusMapped, nil), nil
 	case "fields.set":
-		return blockN8nNode(step, definition, n8nTypeSet, 3.4, map[string]any{"fields": settings["fields"]}, nil, buildmodels.N8nNodeStatusMapped, nil), nil
+		fields, _ := settings["fields"].(map[string]any)
+		return blockN8nNode(step, definition, n8nTypeSet, 3.4, n8nSetParameters(fields), nil, buildmodels.N8nNodeStatusMapped, nil), nil
 	case "list.new_only":
 		key, err := n8nFieldName(step.Node.Block, settings, "key")
 		if err != nil {
 			return N8nNodeOutput{}, err
 		}
 		params := map[string]any{n8nParamOperation: "removeItemsSeenInPreviousExecutions", "logic": "removeItemsWithAlreadySeenKeyValues", "dedupeValue": "={{ $json[" + n8nJSONString(key) + "] }}"}
-		return blockN8nNode(step, definition, n8nTypeRemoveDuplicates, 2, params, nil, buildmodels.N8nNodeStatusNeedsSetup, []string{n8nNoteNewOnlyDifference}), nil
+		return blockN8nNode(step, definition, n8nTypeRemoveDuplicates, 2, params, nil, buildmodels.N8nNodeStatusMapped, []string{n8nNoteNewOnlyDifference}), nil
 	}
 	return N8nNodeOutput{}, builderrors.NewErrBlockNotForFramework(step.Node.Block, step.Framework, nil)
 }
@@ -153,24 +173,38 @@ func buildN8nActionBlockNode(step BlockStep, definition definitions.BlockDefinit
 	switch step.Node.Block {
 	case "email.send":
 		params := map[string]any{n8nParamOperation: "send", "sendTo": n8nSettingText(settings, "to"), "subject": n8nSettingText(settings, "subject"), "emailType": "text", "message": n8nSettingText(settings, "body")}
-		return blockN8nNode(step, definition, n8nTypeGmail, 2.1, params, map[string]string{n8nGmailCredentialType: "forge gmail"}, buildmodels.N8nNodeStatusNeedsSetup, []string{"connect Gmail in n8n"}), nil
+		return blockN8nNode(step, definition, n8nTypeGmail, 2.2, params, map[string]string{n8nGmailCredentialType: "forge gmail"}, buildmodels.N8nNodeStatusMapped, []string{n8nNoteGmailSetup}), nil
 	case "approval.ask":
-		params := map[string]any{n8nParamOperation: "sendAndWait", "sendTo": n8nSettingText(settings, "channel"), "subject": "Approval needed", "message": n8nSettingText(settings, "message"), "responseType": "approval"}
-		return blockN8nNode(step, definition, n8nTypeGmail, 2.1, params, map[string]string{n8nGmailCredentialType: "forge gmail"}, buildmodels.N8nNodeStatusNeedsSetup, []string{n8nNoteApprovalWaitLimit}), nil
+		params := map[string]any{n8nParamOperation: "sendAndWait", "sendTo": n8nApprovalRecipient(n8nSettingText(settings, "channel")), "subject": "Approval needed", "message": n8nSettingText(settings, "message"), "responseType": "approval", "options": map[string]any{"limitWaitTime": true}}
+		notes := []string{n8nNoteGmailSetup, n8nNoteApprovalDifference}
+		return blockN8nNode(step, definition, n8nTypeGmail, 2.2, params, map[string]string{n8nGmailCredentialType: "forge gmail"}, buildmodels.N8nNodeStatusMapped, notes), nil
 	case "log.write":
-		return blockN8nNode(step, definition, n8nTypeDataTable, 1, map[string]any{"message": n8nSettingText(settings, "message")}, nil, buildmodels.N8nNodeStatusNeedsSetup, []string{n8nNoteLogWriteSetup}), nil
-	case "text.write":
-		chainParams := map[string]any{"promptType": "define", "text": n8nSettingText(settings, "prompt")}
-		modelParams := map[string]any{}
-		notes := []string{}
-		status := buildmodels.N8nNodeStatusMapped
-		if model := n8nSettingText(settings, "model"); model != "" {
-			modelParams["model"] = model
-		} else {
-			status = buildmodels.N8nNodeStatusNeedsSetup
-			notes = append(notes, "choose a model in the model node")
+		level := n8nSettingText(settings, "level")
+		if level == "" {
+			level = n8nDataTableDefaultLevel
 		}
-		result := blockN8nNode(step, definition, n8nTypeChainLLM, 1.4, chainParams, nil, status, notes)
+		params := map[string]any{
+			"resource": "row", n8nParamOperation: "create", "dataTableId": n8nDataTableID,
+			"columns": map[string]any{"mappingMode": "defineBelow", "value": map[string]any{
+				n8nDataTableColumnMessage: n8nSettingText(settings, "message"), n8nDataTableColumnLevel: level,
+			}},
+		}
+		return blockN8nNode(step, definition, n8nTypeDataTable, 1, params, nil, buildmodels.N8nNodeStatusMapped, []string{n8nNoteDataTableSetup}), nil
+	case "text.write":
+		promptText := n8nSettingText(settings, "prompt")
+		if system := n8nSettingText(settings, "system"); system != "" {
+			promptText = system + "\n\n" + promptText
+		}
+		chainParams := map[string]any{"promptType": "define", "text": promptText}
+		model := n8nSettingText(settings, "model")
+		if model == "" {
+			model = step.Node.Model
+		}
+		if model == "" {
+			model = n8nDefaultOpenRouterModel
+		}
+		modelParams := map[string]any{"model": model}
+		result := blockN8nNode(step, definition, n8nTypeChainLLM, 1.4, chainParams, nil, buildmodels.N8nNodeStatusMapped, []string{n8nNoteOpenRouterSetup})
 		modelNode := newBlockN8nNode(step.Spec.ID, step.Node.ID+" model", n8nTypeOpenRouterChat, 1, modelParams)
 		modelNode.Credentials = n8nCredentialMap(n8nOpenRouterCredential, "forge openrouter")
 		result.Model = &modelNode
@@ -179,9 +213,9 @@ func buildN8nActionBlockNode(step BlockStep, definition definitions.BlockDefinit
 		source, _ := step.Node.Settings["source"].(string)
 		notes := []string{}
 		if language, _ := step.Node.Settings["language"].(string); language == "python" {
-			notes = append(notes, "the n8n code node runs JavaScript; port the Python source")
+			notes = append(notes, n8nNoteCodePython)
 		}
-		return blockN8nNode(step, definition, n8nTypeCode, 2, map[string]any{"jsCode": source}, nil, buildmodels.N8nNodeStatusNeedsSetup, notes), nil
+		return blockN8nNode(step, definition, n8nTypeCode, 2, map[string]any{"jsCode": source}, nil, buildmodels.N8nNodeStatusMapped, notes), nil
 	}
 	return N8nNodeOutput{}, builderrors.NewErrBlockNotForFramework(step.Node.Block, step.Framework, nil)
 }
@@ -239,6 +273,46 @@ func n8nNumberSetting(settings map[string]any, key string) (float64, bool) {
 		return float64(value), true
 	}
 	return 0, false
+}
+
+// n8nApprovalRecipient turns the approval channel into the email address n8n sends the approval email to.
+func n8nApprovalRecipient(channel string) string {
+	trimmed := strings.TrimSpace(channel)
+	if strings.HasPrefix(strings.ToLower(trimmed), "email:") {
+		return strings.TrimSpace(trimmed[len("email:"):])
+	}
+	return trimmed
+}
+
+// n8nSetParameters builds the n8n Set node v3.4 manual assignment parameters in deterministic field order.
+func n8nSetParameters(fields map[string]any) map[string]any {
+	names := make([]string, 0, len(fields))
+	for name := range fields {
+		names = append(names, name)
+	}
+	sort.Strings(names)
+	assignments := make([]any, 0, len(names))
+	for _, name := range names {
+		value := fields[name]
+		assignments = append(assignments, map[string]any{
+			"id": name, "name": name, "type": n8nAssignmentType(value), "value": value,
+		})
+	}
+	return map[string]any{
+		"mode": "manual", "includeOtherFields": true,
+		"assignments": map[string]any{"assignments": assignments},
+	}
+}
+
+// n8nAssignmentType names the Set node value type of one setting value.
+func n8nAssignmentType(value any) string {
+	switch value.(type) {
+	case bool:
+		return "boolean"
+	case int, int64, float64:
+		return "number"
+	}
+	return "string"
 }
 
 // n8nFieldName returns a literal field or key name that is safe inside an n8n expression.
