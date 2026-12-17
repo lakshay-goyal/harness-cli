@@ -155,7 +155,7 @@ func (service *compileService) checkProjectLoads(ctx context.Context, target typ
 			// The old single-agent project keeps its simple shape and no node load check.
 			return result, nil
 		}
-		if err := service.checkCompiledProject(ctx, outputStore, result); err != nil {
+		if err := service.checkCompiledProject(ctx, target, outputStore, result); err != nil {
 			return result, err
 		}
 		result.Checked = true
@@ -442,14 +442,14 @@ func (service *compileService) checkNodeBeforeCompiling(ctx context.Context, tar
 // checkCompiledProject runs `node src/main.ts --check` in the output folder and checks what it printed.
 // A timeout is a check that ran and failed (exit 6); a cancel comes back unchanged; anything else means node
 // cannot start (exit 9).
-func (service *compileService) checkCompiledProject(ctx context.Context, outputStore types.FileStore, result buildmodels.CompileResult) error {
+func (service *compileService) checkCompiledProject(ctx context.Context, target types.CompileTarget, outputStore types.FileStore, result buildmodels.CompileResult) error {
 	checkResult, err := service.nodeRunner.Run(ctx, types.NodeRunRequest{
 		Directory: outputStore.RootDirectory(),
 		Arguments: compileCheckArguments,
 		Timeout:   service.checkTimeout,
 	})
 	if err == nil {
-		return EvaluateCompileCheck(checkResult, result.NodeCount, result.SpecHash)
+		return EvaluateCompileCheck(checkResult, result.NodeCount, result.SpecHash, target.Name())
 	}
 	if errors.Is(err, context.DeadlineExceeded) && ctx.Err() == nil {
 		return builderrors.NewErrCompileCheckFailed(timedOutExitCode, timedOutDetail(service.checkTimeout))

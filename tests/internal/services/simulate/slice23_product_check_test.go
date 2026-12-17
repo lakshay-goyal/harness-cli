@@ -359,31 +359,85 @@ func TestProductCheckN8nImportTestCopyAndUnavailable(t *testing.T) {
 	}
 }
 
-// T3/F04: the real product proof runs against a local stand-in feed/model server and fake recording connector;
-// hits and sends are asserted and the second run with the same news sends nothing. A framework whose real package
-// is absent reports not checked with its reason and is never passed.
-func TestLocalStandInServerAndFakeConnectorRecordSends(t *testing.T) {
-	var serverHits atomic.Int32
+// standInHitCounts records how many requests the local stand-in server answered per endpoint.
+type standInHitCounts struct {
+	feed      atomic.Int32
+	model     atomic.Int32
+	connector atomic.Int32
+}
+
+type standInHitsSnapshot struct {
+	feed      int32
+	model     int32
+	connector int32
+}
+
+func (counts *standInHitCounts) snapshot() standInHitsSnapshot {
+	return standInHitsSnapshot{feed: counts.feed.Load(), model: counts.model.Load(), connector: counts.connector.Load()}
+}
+
+func newStandInServer(t *testing.T, counts *standInHitCounts) *httptest.Server {
+	t.Helper()
 	server := httptest.NewServer(http.HandlerFunc(func(writer http.ResponseWriter, request *http.Request) {
-		serverHits.Add(1)
 		switch {
 		case request.URL.Path == "/feed":
+			counts.feed.Add(1)
 			writer.Header().Set("content-type", "application/json")
 			fmt.Fprint(writer, `{"status":200,"headers":{"content-type":"application/rss+xml"},"body":"<rss version=\"2.0\"><channel><item><title>Stand-in news</title><link>https://example.com/news/1</link></item></channel></rss>"}`)
 		case request.URL.Path == "/model":
+			counts.model.Add(1)
 			writer.Header().Set("content-type", "application/json")
 			fmt.Fprint(writer, `{"text":"Stand-in summary","json":{"text":"Stand-in summary"}}`)
 		case strings.HasPrefix(request.URL.Path, "/connector/"):
+			counts.connector.Add(1)
 			writer.Header().Set("content-type", "application/json")
 			fmt.Fprint(writer, `{"returns":{"message_id":"m-1","sent":true}}`)
 		default:
 			http.NotFound(writer, request)
 		}
 	}))
-	defer server.Close()
+	t.Cleanup(server.Close)
+	return server
+}
+
+// assertStandInProofHits checks the first-run send, second-run silence and per-endpoint stand-in hits of one repeat
+// proof. The template's only connector use is email.send, which proof mode records in sends through the effect gate
+// without calling the connector endpoint; model answers come from /model except for the Agent SDK, whose real SDK
+// talks to its own local Messages stand-in.
+func assertStandInProofHits(t *testing.T, framework string, line map[string]any, before, after standInHitsSnapshot, expectModel bool) {
+	t.Helper()
+	runs, _ := line["runs"].([]any)
+	if len(runs) != 2 {
+		t.Fatalf("%s: expected two proof runs, got %d in %v", framework, len(runs), line)
+	}
+	firstSends, _ := runs[0].(map[string]any)["sends"].([]any)
+	secondSends, _ := runs[1].(map[string]any)["sends"].([]any)
+	if len(firstSends) == 0 {
+		t.Errorf("%s: first run should record the email send through the stand-in recording; got %v", framework, runs[0])
+	}
+	if len(secondSends) != 0 {
+		t.Errorf("%s: second run with the same news must send nothing, got %v", framework, secondSends)
+	}
+	if after.feed-before.feed < 2 {
+		t.Errorf("%s: expected both proof runs to read /feed from the stand-in server, got %d hits", framework, after.feed-before.feed)
+	}
+	if expectModel && after.model-before.model < 1 {
+		t.Errorf("%s: expected the first proof run to call the stand-in /model endpoint, got %d hits", framework, after.model-before.model)
+	}
+	if after.connector-before.connector != 0 {
+		t.Errorf("%s: proof email.send must be captured by the effect gate, not sent to /connector, got %d hits", framework, after.connector-before.connector)
+	}
+}
+
+// T3/F04R: the real product proof runs against a local stand-in feed/model server and records sends; hits and sends
+// are asserted and the second run with the same news sends nothing. CrewAI/LangGraph/Agent SDK run when their real
+// package is installed and skip only when it is absent; n8n has no product --proof runner and says so.
+func TestLocalStandInServerAndFakeConnectorRecordSends(t *testing.T) {
+	counts := &standInHitCounts{}
+	server := newStandInServer(t, counts)
 	for _, framework := range []string{"typescript", "python"} {
 		t.Run(framework, func(t *testing.T) {
-			hitsBefore := serverHits.Load()
+			before := counts.snapshot()
 			project := t.TempDir()
 			compileSlice23Product(t, project, framework)
 			caseDocument := map[string]any{
@@ -399,22 +453,7 @@ func TestLocalStandInServerAndFakeConnectorRecordSends(t *testing.T) {
 			if exitCode != 0 {
 				t.Fatalf("stand-in proof exit = %d\n%s", exitCode, output)
 			}
-			runs, _ := line["runs"].([]any)
-			if len(runs) != 2 {
-				t.Fatalf("expected two proof runs, got %d in %v", len(runs), line)
-			}
-			firstSends, _ := runs[0].(map[string]any)["sends"].([]any)
-			secondSends, _ := runs[1].(map[string]any)["sends"].([]any)
-			if len(firstSends) == 0 {
-				t.Errorf("first run should record the email send through the stand-in connector; got %v", runs[0])
-			}
-			if len(secondSends) != 0 {
-				t.Errorf("second run with the same news must send nothing, got %v", secondSends)
-			}
-			// The stand-in server must have been really used by the product proof; count requests via its access log.
-			if serverHits.Load()-hitsBefore < 3 {
-				t.Errorf("expected stand-in server to receive feed, model and connector requests, got %d hits", serverHits.Load()-hitsBefore)
-			}
+			assertStandInProofHits(t, framework, line, before, counts.snapshot(), true)
 		})
 	}
 	for _, testCase := range []struct {
@@ -429,6 +468,7 @@ func TestLocalStandInServerAndFakeConnectorRecordSends(t *testing.T) {
 			if err != nil || strings.TrimSpace(string(findOutput)) != "True" {
 				t.Skip("not checked: " + testCase.framework + " is not installed")
 			}
+			before := counts.snapshot()
 			project := t.TempDir()
 			compileSlice23Product(t, project, testCase.framework)
 			caseDocument := map[string]any{
@@ -444,24 +484,37 @@ func TestLocalStandInServerAndFakeConnectorRecordSends(t *testing.T) {
 			if exitCode != 0 {
 				t.Fatalf("stand-in proof exit = %d\n%s", exitCode, output)
 			}
-			runs, _ := line["runs"].([]any)
-			if len(runs) != 2 {
-				t.Fatalf("expected two runs, got %v", line)
-			}
-			secondSends, _ := runs[1].(map[string]any)["sends"].([]any)
-			if len(secondSends) != 0 {
-				t.Errorf("second run must send nothing, got %v", secondSends)
-			}
+			assertStandInProofHits(t, testCase.framework, line, before, counts.snapshot(), true)
 		})
 	}
 	t.Run("agent-sdk", func(t *testing.T) {
-		if strings.TrimSpace(os.Getenv("FORGE_REAL_AGENT_SDK_NODE_MODULES")) == "" {
-			t.Skip("not checked: Agent SDK is not installed")
+		realModules := realAgentSDKNodeModulesOrSkip(t)
+		before := counts.snapshot()
+		project := t.TempDir()
+		compileSlice23Product(t, project, "agent-sdk")
+		if err := os.Symlink(realModules, filepath.Join(project, "exports", "agent-sdk", "node_modules")); err != nil {
+			t.Fatal(err)
 		}
-		t.Skip("not checked: Agent SDK repeat proof runs against its own local Messages stand-in in proof_agent_sdk_test")
+		caseDocument := map[string]any{
+			"schema_version": 1, "id": "proof-repeat-run", "nodes_total": len(slice23TemplateSpec(t).Nodes),
+			"stand_in_server": server.URL,
+			"runs": []any{
+				map[string]any{"run_id": "run-20270104T090000-000001", "now": "2027-01-04T09:00:00Z"},
+				map[string]any{"run_id": "run-20270104T100000-000002", "now": "2027-01-04T10:00:00Z"},
+			},
+			"answers": map[string]any{
+				"approval": "approved",
+				"models":   map[string]any{"*": []any{map[string]any{"returns": map[string]any{"text": "Stand-in summary", "json": map[string]any{"text": "Stand-in summary"}}}}},
+			},
+		}
+		line, exitCode, output := runProductProofCase(t, "agent-sdk", project, caseDocument)
+		if exitCode != 0 {
+			t.Fatalf("stand-in proof exit = %d\n%s", exitCode, output)
+		}
+		assertStandInProofHits(t, "agent-sdk", line, before, counts.snapshot(), false)
 	})
 	t.Run("n8n", func(t *testing.T) {
-		t.Skip("not checked: the pinned n8n container is not available in this test environment")
+		t.Skip("not checked: n8n has no product --proof runner; its import, test copy and repeat run are checked in the pinned container by n8n_proof_check_test")
 	})
 }
 

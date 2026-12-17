@@ -375,11 +375,16 @@ func runProductProofCase(t *testing.T, framework, project string, caseDocument m
 	var command string
 	var arguments []string
 	var directory string
-	if framework == "typescript" {
+	switch framework {
+	case "typescript":
 		command = proofNodeCommandOrSkip(t)
 		arguments = []string{"src/main.ts", "--proof", casePath}
 		directory = project
-	} else {
+	case "agent-sdk":
+		command = proofNodeCommandOrSkip(t)
+		arguments = []string{"src/main.ts", "--proof", casePath}
+		directory = filepath.Join(project, "exports", "agent-sdk")
+	default:
 		command = proofPythonCommandOrSkip(t)
 		arguments = []string{"main.py", "--proof", casePath}
 		directory = filepath.Join(project, "exports", framework)

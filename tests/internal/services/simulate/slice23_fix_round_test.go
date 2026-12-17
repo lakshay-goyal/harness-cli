@@ -203,6 +203,38 @@ func TestFixF08ProductFileReadErrorFailsLevel1(t *testing.T) {
 	}
 }
 
+// N01: TypeScript's product folder is the project root, so level 1 must skip Forge's metadata folder. Dirty
+// .forge state/research/log files with secrets, placeholders and raw bindings must not fail the product check.
+func TestFixN01Level1IgnoresForgeMetadataFolders(t *testing.T) {
+	project := t.TempDir()
+	compileSlice23Product(t, project, "typescript")
+	dirtyFiles := map[string]string{
+		".forge/state.json":           `{"goal":"token sk-ant-` + strings.Repeat("a", 30) + `"}`,
+		".forge/research/notes.md":    "TODO: research note\nWrite the prompt for draft here.\n",
+		".forge/logs/run.log":         "raw binding {{ ghost.out.text }}\n",
+		".forge/profiles/override.md": "Use the Forge prompt template here.\n",
+		".forge/audit.jsonl":          `{"secret":"sk-ant-` + strings.Repeat("b", 30) + `"}` + "\n",
+	}
+	for relativePath, content := range dirtyFiles {
+		fullPath := filepath.Join(project, filepath.FromSlash(relativePath))
+		if err := os.MkdirAll(filepath.Dir(fullPath), 0o755); err != nil {
+			t.Fatal(err)
+		}
+		if err := os.WriteFile(fullPath, []byte(content), 0o644); err != nil {
+			t.Fatal(err)
+		}
+	}
+	request := slice23RequestFor(t, "typescript", project, ".")
+	request.SkipProof = true
+	report, err := simulate.CheckProduct(context.Background(), request)
+	if err != nil {
+		t.Fatalf("CheckProduct: %v", err)
+	}
+	if level := report.Level(1); level.Status != simulate.ProductCheckPassed {
+		t.Errorf("level 1 must ignore dirty .forge metadata files, got %+v", level)
+	}
+}
+
 type slice23ReadErrorStore struct {
 	types.FileStore
 	failingSuffix string

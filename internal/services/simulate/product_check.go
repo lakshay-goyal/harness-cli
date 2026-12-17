@@ -356,20 +356,25 @@ func listProductFiles(store types.FileStore, folder string) ([]string, error) {
 	return result, nil
 }
 
-// productFolderSkipped skips installed packages, environments and framework storage.
+// productFolderSkipped skips installed packages, environments, framework storage and Forge's own metadata folder
+// (.forge state, research, profiles, logs and audit files are not product files).
 func productFolderSkipped(folder string) bool {
 	cleaned := path.Clean(folder)
 	for _, segment := range strings.Split(cleaned, "/") {
 		switch segment {
-		case "node_modules", ".venv", ".crewai", "__pycache__", ".git":
+		case "node_modules", ".venv", ".crewai", "__pycache__", ".git", ".forge":
 			return true
 		}
 	}
 	return false
 }
 
-// productFileSkipped skips lock files and generated package locks whose hashes are not secrets.
+// productFileSkipped skips lock files, generated package locks whose hashes are not secrets, and a symlinked
+// dependency/env folder that ListFiles reports as one entry instead of walking it.
 func productFileSkipped(filePath string) bool {
+	if productFolderSkipped(filePath) {
+		return true
+	}
 	base := path.Base(filePath)
 	return base == "package-lock.json" || strings.HasSuffix(base, ".pyc")
 }
