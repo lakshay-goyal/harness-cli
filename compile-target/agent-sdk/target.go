@@ -263,6 +263,11 @@ func (target *AgentSDKTarget) Compile(spec *designmodels.WorkflowSpec, intent *i
 	if err != nil {
 		return buildmodels.CompileResult{}, err
 	}
+	setupGuide, err := definitions.SetupGuideFor(spec, target.Name())
+	if err != nil {
+		return buildmodels.CompileResult{}, err
+	}
+	renderedFiles = append(renderedFiles, types.RenderedFile{Path: definitions.SetupGuideFile, Content: []byte(setupGuide), Source: "generated:" + definitions.SetupGuideFile})
 	// 6. Two sources for one output path is an error.
 	if err := compiletarget.GuardOneSourcePerOutputPath(renderedFiles); err != nil {
 		return buildmodels.CompileResult{}, err

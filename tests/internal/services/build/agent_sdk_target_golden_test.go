@@ -100,7 +100,7 @@ func agentSDKExpectedPackageJSON(specIdentifier string) string {
 `
 }
 
-// T13 (R12, R16, R19, E27): the job_search_agent project equals its golden folder file for file; 17 files, 16 templated, 1 LLM.
+// T13 (R12, R16, R19, E27): the job_search_agent project equals its golden folder file for file; 18 files, 17 templated, 1 LLM.
 // S58 §4.3 lists 15 templated files; T13's "13/1" in the plan is a typo (decision D??).
 func TestAgentSDKTargetMatchesGoldenJobSearchAgent(t *testing.T) {
 	result, outputStore := agentSDKCompileOrFail(t, newAgentSDKJobSearchSpec())
@@ -110,8 +110,8 @@ func TestAgentSDKTargetMatchesGoldenJobSearchAgent(t *testing.T) {
 	if !reflect.DeepEqual(result.Files, agentSDKExpectedGoldenFiles) {
 		t.Errorf("expected the §4.3 files %v, got %v", agentSDKExpectedGoldenFiles, result.Files)
 	}
-	if result.TemplatedFiles != 16 || result.LLMFiles != 1 || !reflect.DeepEqual(result.LLMOwnedFiles, []string{"prompts/find_jobs.md"}) {
-		t.Errorf("expected 16 templated and 1 LLM file, got %d, %d, %v", result.TemplatedFiles, result.LLMFiles, result.LLMOwnedFiles)
+	if result.TemplatedFiles != 17 || result.LLMFiles != 1 || !reflect.DeepEqual(result.LLMOwnedFiles, []string{"prompts/find_jobs.md"}) {
+		t.Errorf("expected 17 templated and 1 LLM file, got %d, %d, %v", result.TemplatedFiles, result.LLMFiles, result.LLMOwnedFiles)
 	}
 	if result.Target != "agent-sdk" || result.Checked || result.NodeVersion != "" || result.SpecHash != typeScriptTargetTestHash {
 		t.Errorf("expected target agent-sdk, unchecked, no node version, the spec hash; got %+v", result)
